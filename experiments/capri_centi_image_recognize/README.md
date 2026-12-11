@@ -103,6 +103,28 @@ $run/centi-v2 train --data data/nist-sd19 --run $run --width 64 --heads 4 --dept
 build/centi-v2 draw --run $run --limit 100 --eval-batch 100 --output $run/given-seed17.png
 ```
 
+## centi-v3 — the two-pass model of `model_v3.md`
+
+`centi-v3` implements the two-pass model of `model_v3.md` of the capri_centi notes (commit `53445a5`). It keeps the canvas, the snake, the positions, the size token, the targets over the whole vocabulary, the training and the kernels of `centi-v2`, and changes three things:
+
+- **Pass 1.** A tile is read alone again, without KV_pre: pixel k of a tile is row k of its sequence. RoPE is relative, so a tile's row depends only on its bytes and its walk, one of four set by the parities of its strip and its column. Pass 1 therefore reads each distinct pair once, at positions counted from the tile's top left corner. In a batch of 256 SD19 digits, about 5,300 of the 73,984 tiles are distinct. As in `centi-two-pass`, pass 1 runs once per batch without autograd. Micro-batches then run pass 2 with autograd, and the gradients of the tile rows return through pass 1, recomputed `--encode-chunk` tiles at a time.
+- **EOS.** The vocabulary has 272 tokens. EOS, 271, is the target of the last row of an example and never a row. Every row predicts the first token of the next row, with no exception, so per image the image loss has 23,414 targets: 23,409 pixels and five tokens.
+- **Drawing.** Each step of a tile's fork takes the tile's pixels up to the next one to draw, and the fork stops at the last drawn pixel. The output of a tile row is the prediction of the pixel the next tile starts with.
+
+The sources are the [header](v3.hpp), [model](v3_model.cpp), [sampler](v3_draw.cpp), [checks](v3_check.cpp) and [command line](v3_main.cpp). `check` runs the kernel checks of `centi-v2` and the following:
+
+- The canvas and the positions, as for `centi-v2`. Every tile follows the walk that its strip and column select, and the targets of both orders end with EOS. With Emb = 0, L_img of a 128 × 128 image is 23,414 ln 272 in both orders.
+- Pass 1 in FP64, each distinct tile once and three tiles a call, against its definition. The definition runs every tile as one sequence at its positions in either order, with the attention written out from its formula. On six 20 × 27 images, 34 of whose 90 tiles are distinct, the rows agree within 1.1e-14.
+- The batch gradient in FP64 against plain autograd through that definition, with every tile read. It agrees within 1.3e-15 with modality normalization and within 9.5e-12 of gradients up to 3,287 without.
+- The sampler against teacher forcing, as for `centi-v2`, also on 9 × 9 and 25 × 25 images. Their canvases have no padding, so the size row draws the first pixel. The sampler agrees within 7.9e-16 in FP64 and within 6.0e-7 in FP32.
+- A whole FP32 update through the kernels against FP64, within 4.0e-6 of gradients up to 0.24.
+
+A one-off comparison outside `check` gave the same FP64 weights and images to this program and to the code of `model_v3.md` at `53445a5`. The model had width 16, two heads, three blocks and two middle loops, and the batch held four 128 × 128 images and four 20 × 27 ones. The losses of each example in both orders agreed within a relative 7.1e-16, and the recognition log-probabilities within 1.4e-14. The batch gradient agreed within 1.1e-14 of its largest entry, with and without modality normalization.
+
+```bash
+build/centi-v3 check
+```
+
 ## History
 
 This directory first held `centi-recognize`, a prefix-stream model that read each digit through 361 overlapping windows in one pass. The same program also drew sums of two digits modulo a supplied number, trained on image batches for Capri-Micro's division table modulo 97 and ran a MaskEdit image-edit pilot. It was removed after commit `598a48881` together with its README sections, scripts, queues and the `digit_sum` crate. `git show 598a48881:experiments/capri_centi_image_recognize/README.md` prints its record, and its runs stay untracked under `runs/`.
