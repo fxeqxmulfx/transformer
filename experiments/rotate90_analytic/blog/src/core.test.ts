@@ -50,18 +50,6 @@ describe("navigation", () => {
   });
 });
 
-describe("digit stream order", () => {
-  it("starts in recognition order, switches order from step zero, and clamps to the chosen stream", () => {
-    const start = initialState("#/notes/capri-centi-explained");
-    expect(start.digitOrder).toEqual({ order: "recognize", step: 0 });
-    const walked = transition(start, { type: "set-digit-step", step: 9 });
-    expect(walked.digitOrder.step).toBe(6);
-    const drawn = transition(walked, { type: "set-digit-order", order: "draw" });
-    expect(drawn.digitOrder).toEqual({ order: "draw", step: 0 });
-    expect(transition(drawn, { type: "set-digit-step", step: 9 }).digitOrder.step).toBe(6);
-  });
-});
-
 describe("normalization graph", () => {
   it("starts at Capri-Norm, toggles a site, and resets the mask at the chosen depth", () => {
     const initial = initialState(normalization);
@@ -181,35 +169,5 @@ describe("Zustand store", () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(store.getState().maskGrid.depth).toBe(128);
     expect(store.getInitialState()).toBe(initial);
-  });
-});
-
-describe("step-through figures", () => {
-  it("plays to the last frame, stops there, and restarts on the next play", () => {
-    let state = initialState("#/notes/capri-centi-explained");
-    expect(state.explainers.split).toEqual({ step: 0, playing: false });
-    expect(transition(state, { type: "control-explainer", id: "split", action: "tick" })).toBe(state);
-    state = transition(state, { type: "control-explainer", id: "split", action: "toggle" });
-    const last = state.explainers.split.step + 9;
-    for (let i = 0; i < 20; ++i) state = transition(state, { type: "control-explainer", id: "split", action: "tick" });
-    expect(state.explainers.split).toEqual({ step: last, playing: false });
-    state = transition(state, { type: "control-explainer", id: "split", action: "toggle" });
-    expect(state.explainers.split).toEqual({ step: 0, playing: true });
-  });
-
-  it("clamps a chosen frame and pauses", () => {
-    const playing = transition(initialState(""), { type: "control-explainer", id: "split", action: "toggle" });
-    expect(transition(playing, { type: "set-explainer-step", id: "split", step: 99 }).explainers.split).toEqual({ step: 9, playing: false });
-    expect(transition(playing, { type: "set-explainer-step", id: "split", step: Number.NaN }).explainers.split.step).toBe(0);
-    expect(transition(playing, { type: "control-explainer", id: "split", action: "previous" }).explainers.split).toEqual({ step: 0, playing: false });
-  });
-});
-
-describe("SSMax gap choice", () => {
-  it("accepts only the offered gaps", () => {
-    const start = initialState("#/notes/capri-centi-explained");
-    expect(start.ssmaxGap).toBe(1.5);
-    expect(transition(start, { type: "set-ssmax-gap", gap: 1 }).ssmaxGap).toBe(1);
-    expect(transition(start, { type: "set-ssmax-gap", gap: 3 })).toBe(start);
   });
 });

@@ -1,12 +1,6 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
-import { clampDigitStep } from "./figures/digit-order.ts";
-import type { DigitOrder } from "./figures/digit-order.ts";
-import { clampFrame, explainerIds, playbackStep } from "./figures/explainers.ts";
-import type { ExplainerId, Playback, PlaybackAction } from "./figures/explainers.ts";
-import { defaultGap, isGap } from "./figures/ssmax-fade.ts";
-import type { SsmaxGap } from "./figures/ssmax-fade.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
@@ -50,9 +44,6 @@ export interface State {
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
-  readonly digitOrder: { readonly order: DigitOrder; readonly step: number };
-  readonly explainers: Readonly<Record<ExplainerId, Playback>>;
-  readonly ssmaxGap: SsmaxGap;
 }
 
 export type Message =
@@ -71,12 +62,7 @@ export type Message =
   | { type: "load-division-results"; results: DivisionResults | null }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
-  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
-  | { type: "set-digit-order"; order: DigitOrder }
-  | { type: "set-digit-step"; step: number }
-  | { type: "control-explainer"; id: ExplainerId; action: PlaybackAction }
-  | { type: "set-explainer-step"; id: ExplainerId; step: number }
-  | { type: "set-ssmax-gap"; gap: number };
+  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
 
 export type Send = (message: Message) => void;
 
@@ -90,9 +76,6 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
-  digitOrder: { order: "recognize", step: 0 },
-  explainers: Object.fromEntries(explainerIds.map((id) => [id, { step: 0, playing: false }])) as Record<ExplainerId, Playback>,
-  ssmaxGap: defaultGap,
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -174,19 +157,6 @@ export function transition(state: State, message: Message): State {
       return { ...state, comparisonValues: { ...state.comparisonValues, [message.kind]: message.value } };
     case "set-comparison-depth":
       return { ...state, comparisonDepths: { ...state.comparisonDepths, [message.kind]: message.depth } };
-    case "set-digit-order":
-      return { ...state, digitOrder: { order: message.order, step: 0 } };
-    case "set-digit-step":
-      return { ...state, digitOrder: { ...state.digitOrder, step: clampDigitStep(message.step, state.digitOrder.order) } };
-    case "control-explainer": {
-      const current = state.explainers[message.id];
-      const next = playbackStep(message.id, current, message.action);
-      return next === current ? state : { ...state, explainers: { ...state.explainers, [message.id]: next } };
-    }
-    case "set-explainer-step":
-      return { ...state, explainers: { ...state.explainers, [message.id]: { step: clampFrame(message.id, message.step), playing: false } } };
-    case "set-ssmax-gap":
-      return isGap(message.gap) ? { ...state, ssmaxGap: message.gap } : state;
   }
 }
 
