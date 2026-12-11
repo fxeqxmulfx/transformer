@@ -127,7 +127,7 @@ build/centi-v3 check
 
 ## centi-v3-cuda — the same model in plain CUDA
 
-`centi-v3-cuda` trains and evaluates the model of `centi-v3` without LibTorch. The matrix products run through cuBLAS, in TF32 with FP32 accumulation as LibTorch ran them. The attention uses the kernels of `two_pass_attention.cu`, and the RMS of Emb those of `two_pass_rows.cu`. The program's own kernels cover the projection, the residual RMS steps, SiLU, the cross-entropy over the vocabulary, the gathers and scatters of rows, and AdamW. Every backward pass is written out by hand. The options, batches, schedule and log are those of `centi-v3`. The checkpoint, `model.bin`, is a binary file of its own, so drawing (§13) still runs in `centi-v3`.
+`centi-v3-cuda` trains and evaluates the model of `centi-v3` without LibTorch. The matrix products run through cuBLAS, in TF32 with FP32 accumulation as LibTorch ran them. The attention uses the kernels of `two_pass_attention.cu`, and the RMS of Emb those of `two_pass_rows.cu`. The program's own kernels cover the projection, the residual RMS steps, SiLU, the cross-entropy over the vocabulary, the gathers and scatters of rows, and AdamW. Every backward pass is written out by hand. The options, batches, schedule and log are those of `centi-v3`. The checkpoint, `model.bin`, is a binary file of its own. The program does not draw (§13), and `centi-v3` draws only from its own `model.pt`, so its runs have no drawings yet.
 
 An update has the shape it has in `centi-v3`. Pass 1 runs once per distinct tile, micro-batches then run pass 2, and pass 1 runs again from the gradients of the tile rows. Each kind of row (the main stream, the forks, the tiles of pass 1) keeps the activations of every visit, and the backward pass recomputes only q, k and v. Three changes made it faster than a direct port:
 
@@ -145,6 +145,15 @@ The sources are the [header](v3_cuda.hpp), the [kernels and the update](v3_cuda.
 - One AdamW step against its formula, without decay on δ and κ, and a checkpoint written and read back.
 
 Each of five mutants makes the check fail: a fork that sees one row less of the main stream, dδ without its factor θ, a pixel scatter that drops its last run of rows, both gradients of modality normalization sharing one buffer in pass 1, and a tile row that predicts the second pixel of the next tile.
+
+| run | model | updates of 256 | images | training | validation | HSF 4 | digit cross-entropy, validation / HSF 4 | label gain, validation / HSF 4 |
+|---|---|---|---|---|---|---|---|---|
+| `two-pass-w64-both` | `model_en.md`, 256 tiles | 1,650 | 422,390 | 3.9 h | 98.76% | 95.55% | 0.042 / 0.145 | 1.25 / 0.84 |
+| `v3-cuda-w64` | `model_v3.md`, two passes, 289 tiles | 1,700 | 435,200 | 3.7 h | 98.29% | 94.74% | 0.057 / 0.171 | 1.47 / 1.17 |
+
+`v3-cuda-w64` has the width, heads, blocks, FFN, batch, peak rate and modality normalization of `two-pass-w64-both`, and half of each batch is read in each order. It trained 1.58 epochs in 13,279 s, at 32.8 images per second from the first update to the last, and evaluation took 133 s on validation and 123 s on HSF 4. The rate held at 0.003 from update 18 to 1,530 and fell by the cosine over the last 170. A batch held 5,444 distinct tiles of 73,984 on average.
+
+The v3 model recognizes worse than the model of `model_en.md` after as many images. Errors rise from 1.24% to 1.71% of the validation split and from 4.45% to 5.26% of HSF 4, gaps of 7.2 and 6.5 standard errors of their difference. Each design has one run, so part of the gap may come from the seed. The two models differ in the canvas, the tiles, the vocabulary, the targets and the size token at once, so the gap credits no single difference. The digit cross-entropy of a training batch fell from 55.7 at update 1 to 2.0 at update 100 and 0.29 at update 400. Until the cosine began, it then varied between 0.02 and 0.26, and over the last 170 updates between 0.02 and 0.19. In the drawing order the digit costs 2.303 and 2.302 nats, ln 10 = 2.3026: nothing before it tells which digit comes. Knowing the label lowers the image loss by 1.47 nats on validation and 1.17 on HSF 4, against 1.25 and 0.84. The image losses themselves, 253.3 and 250.3 nats per image in the recognition order, are not comparable with those of `two-pass-w64-both`: an image has 23,414 targets here against 20,736 there.
 
 ```bash
 build/centi-v3-cuda-check
