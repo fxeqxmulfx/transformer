@@ -148,14 +148,16 @@ Each of five mutants makes the check fail: a fork that sees one row less of the 
 
 `centi-v3 import` was checked on the checkpoint of `v3-cuda-w64`. A one-off program outside the repository compared the `model.pt` it wrote with `model.bin`: the options, the step count and the 3 × 148,504 floats of the parameters and both moments agree bit for bit. `centi-v3 eval` of the imported model then counted 67,684 correct validation images and 55,560 on HSF 4, against 67,685 and 55,561 by `centi-v3-cuda` at the end of training. The digit cross-entropy agrees within a relative 1e-4 and the image losses of both orders within 1.2e-5: the two programs run their TF32 products and sums in different orders.
 
-| run | model | updates of 256 | images | training | validation | HSF 4 | digit cross-entropy, validation / HSF 4 | label gain, validation / HSF 4 |
-|---|---|---|---|---|---|---|---|---|
-| `two-pass-w64-both` | `model_en.md`, 256 tiles | 1,650 | 422,390 | 3.9 h | 98.76% | 95.55% | 0.042 / 0.145 | 1.25 / 0.84 |
-| `v3-cuda-w64` | `model_v3.md`, two passes, 289 tiles | 1,700 | 435,200 | 3.7 h | 98.29% | 94.74% | 0.057 / 0.171 | 1.47 / 1.17 |
+| run | model | updates of 256 | images | training | validation | HSF 4 | digit cross-entropy, validation / HSF 4 | label gain, validation / HSF 4 | drawn as asked |
+|---|---|---|---|---|---|---|---|---|---|
+| `two-pass-w64-both` | `model_en.md`, 256 tiles | 1,650 | 422,390 | 3.9 h | 98.76% | 95.55% | 0.042 / 0.145 | 1.25 / 0.84 | 28 / 100 |
+| `v3-cuda-w64` | `model_v3.md`, two passes, 289 tiles | 1,700 | 435,200 | 3.7 h | 98.29% | 94.74% | 0.057 / 0.171 | 1.47 / 1.17 | 16 / 100 |
 
 `v3-cuda-w64` has the width, heads, blocks, FFN, batch, peak rate and modality normalization of `two-pass-w64-both`, and half of each batch is read in each order. It trained 1.58 epochs in 13,279 s, at 32.8 images per second from the first update to the last, and evaluation took 133 s on validation and 123 s on HSF 4. The rate held at 0.003 from update 18 to 1,530 and fell by the cosine over the last 170. A batch held 5,444 distinct tiles of 73,984 on average.
 
 The v3 model recognizes worse than the model of `model_en.md` after as many images. Errors rise from 1.24% to 1.71% of the validation split and from 4.45% to 5.26% of HSF 4, gaps of 7.2 and 6.5 standard errors of their difference. Each design has one run, so part of the gap may come from the seed. The two models differ in the canvas, the tiles, the vocabulary, the targets and the size token at once, so the gap credits no single difference. The digit cross-entropy of a training batch fell from 55.7 at update 1 to 2.0 at update 100 and 0.29 at update 400. Until the cosine began, it then varied between 0.02 and 0.26, and over the last 170 updates between 0.02 and 0.19. In the drawing order the digit costs 2.303 and 2.302 nats, ln 10 = 2.3026: nothing before it tells which digit comes. Knowing the label lowers the image loss by 1.47 nats on validation and 1.17 on HSF 4, against 1.25 and 0.84. The image losses themselves, 253.3 and 250.3 nats per image in the recognition order, are not comparable with those of `two-pass-w64-both`: an image has 23,414 targets here against 20,736 there.
+
+`centi-v3 draw` drew ten of each digit from the imported checkpoint at seed 17, 100 in 27 s. Its sheet puts the asked digit above each column and the number of the sample before each row. The same model reads 16 of the 100 drawings as the asked digit, against 28 for `two-pass-w64-both`, a gap of about two binomial standard errors of the difference. Ones come out as asked 6 times of 10 and threes 3 times, and zeros, fives and sixes never do. One of the six ones has only 9 dark pixels, and one six is the empty canvas, which the sampler drew with ln p = −5.0. As in the sheets of the earlier models, most drawings are no digit: a small cluster of strokes near the center, often with specks beside it.
 
 ```bash
 build/centi-v3-cuda-check
@@ -166,6 +168,7 @@ $run/centi-v3-cuda train --data data/nist-sd19 --run $run --width 64 --heads 4 -
   --save-every 50 --eval-batch 16 --eval-images 4096 >> $run/train.log
 build/centi-v3 import --run $run
 build/centi-v3 eval --data data/nist-sd19 --run $run --eval-batch 16 --eval-images 4096 > $run/import-eval.log
+build/centi-v3 draw --run $run --limit 100 --eval-batch 100 --output $run/given-seed17.png > $run/draw.log
 ```
 
 ## History
