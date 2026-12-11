@@ -1,381 +1,249 @@
 import type { Article } from "./articles.ts";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
-import loader from "../../../capri_centi_image_recognize/sd19.hpp?url&no-inline";
-import twoPassModel from "../../../capri_centi_image_recognize/two_pass_model.cpp?url&no-inline";
-import twoPassMain from "../../../capri_centi_image_recognize/two_pass_main.cpp?url&no-inline";
-import twoPassAttention from "../../../capri_centi_image_recognize/two_pass_attention.cu?url&no-inline";
-import twoPassRows from "../../../capri_centi_image_recognize/two_pass_rows.cu?url&no-inline";
-import twoPassDraw from "../../../capri_centi_image_recognize/two_pass_draw.cpp?url&no-inline";
-import leanTiles from "../../../../src/Transformer/CapriCenti/TwoPass/Tiles.lean?url&no-inline";
-import leanLayout from "../../../../src/Transformer/CapriCenti/TwoPass/Layout.lean?url&no-inline";
-import leanModel from "../../../../src/Transformer/CapriCenti/TwoPass/Model.lean?url&no-inline";
-import leanTraining from "../../../../src/Transformer/CapriCenti/TwoPass/Training.lean?url&no-inline";
-import milliBlock from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
-import initLaw from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
-import centiSchedule from "../../../../src/Transformer/CapriCenti/Training.lean?url&no-inline";
-import modelPseudocode from "./capri-centi-explained-pseudocode.txt?raw";
+import constants from "./capri-centi-explained/section-00.txt?raw";
+import read from "./capri-centi-explained/section-01.txt?raw";
+import embeddings from "./capri-centi-explained/section-02.txt?raw";
+import block from "./capri-centi-explained/section-03.txt?raw";
+import passOne from "./capri-centi-explained/section-04.txt?raw";
+import passTwo from "./capri-centi-explained/section-05.txt?raw";
+import passThree from "./capri-centi-explained/section-06.txt?raw";
+import losses from "./capri-centi-explained/section-07.txt?raw";
+import batch from "./capri-centi-explained/section-08.txt?raw";
+import optimizer from "./capri-centi-explained/section-09.txt?raw";
+import recognition from "./capri-centi-explained/section-10.txt?raw";
+import data from "./capri-centi-explained/section-11.txt?raw";
+import training from "./capri-centi-explained/section-12.txt?raw";
+import drawing from "./capri-centi-explained/section-13.txt?raw";
 
-const readme = { label: "Capri-Centi README: the two-pass model and its run", href: dataset };
+const readme = { label: "Capri-Centi README: the runs in C++", href: dataset };
 
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
-  title: "Capri-Centi: read a digit, then draw one (WIP)",
-  lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders, and the picture has to be cut up before either can happen.",
+  title: "Capri-Centi (SD19): mathematical pseudocode, v3 (WIP)",
+  lead: "The whole v3 model of Capri-Centi, one stream that reads a handwritten digit and names it or is given a digit and draws it, as mathematics and its PyTorch code. This is an English translation of the working notes, model_v3.md at revision 20f247b, and a work in progress.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-09T07:35:55Z",
-  minutes: 40,
+  updatedAt: "2026-12-11T11:27:33Z",
+  minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit and names it, and the same 148,376 weights are trained to draw a digit someone asks for. Reading needs the picture before the name and drawing needs the name before the picture, so the examples of each batch alternate between the two orders. The picture enters as 256 overlapping 9 × 9 tiles, and every tile is read twice: once alone, which turns it into one row of the stream, and once more pixel by pixel, after the stream rows before it, which is where its pixels are predicted. A 3.9-hour run on a laptop GPU named 98.8% of the held-out validation digits and 95.5% of NIST's HSF 4. Its drawings fare worse: the model itself named only 28 of 100 drawings as the digit they were asked to be. The two orders also disagree. Naming the digit first saved 1.25 nats per picture where one consistent model would save 2.26, and under the true distribution the saving can never exceed ln 10 ≈ 2.30. Step-through figures take the machinery apart: the tiles and their snake, the two passes, where every row sits, how drawing fills the canvas, SSMax, RMSNorm, the starting weights, AdamW and the number formats.",
+        "Capri-Centi puts a digit and its 128 × 128 picture into one causal stream, the picture as 289 overlapping 9 × 9 tiles in one unbroken snake. Every tile is read twice, all tiles at once both times: alone in pass 1, which turns it into one vector of the stream, and in pass 2 as a continuation of the stream before it, where its pixels are predicted. Every row predicts the first token of the next row, with no exception, and one loss over the whole vocabulary trains recognition and drawing together.",
+      ],
+    },
+    {
+      title: "The model in brief",
+      paragraphs: [
+        "We lay out the whole context and assign positions (§1). We have B contexts at once, padded with PAD to the length of the longest; the rows of a context are tokens and tiles.",
+        "In each context the picture is padded with the background, 255, to a canvas with an odd number of tiles along each axis. For SD19, 128 × 128 becomes 137 × 137, with 17 × 17 = 289 tiles; half of the padding goes above and on the left, the rest below and on the right. The canvas is cut into s × s tiles with a stride of s − 1: neighbouring tiles share a row or a column of pixels.",
+        "The tiles follow one snake: the strips of tiles run alternately left to right and right to left, and inside a tile the snake runs along its rows. A tile starts at the last pixel of the previous one, and every step goes to a neighbouring pixel, so the snake is unbroken across the whole picture and runs from the top left corner of the canvas to the bottom right one. That is what the odd number of tiles is for: with an even number across, the snake breaks at the turns; with an even number down, it ends in the bottom left corner.",
+        "Positions are two-dimensional: tokens go along the diagonal, and a pixel sits at its cell of the canvas. Positions are assigned before the canvas is cut into tiles, so a pixel shared by neighbouring tiles has the same position in both. The row of a tile sits at the center of its tile. RoPE sees only differences of positions.",
+        "Pass 1 (§4) is the first reading of the tiles: all tiles at once and independently, each without context, only its own pixels. The rms of the output of step at the last pixel gives the vector of the tile. Nothing is predicted in pass 1 and no loss is computed: its pixel rows would predict the same pixels as the continuation in pass 2, only without context, and such a prediction would never be used. Nothing gets linked here either: the tiles are linked neither to each other, nor to the text, nor to the size, nor to their place on the canvas. A tile read alone, with relative RoPE, knows of its place only the parities of its strip and its column: its walk depends on them.",
+        "Pass 2 (§5) is one pass; everything in it is computed at once. The vectors of the tiles take the places of their tiles in the stream, at the positions of their centers, and the same step runs through the stream by one rule, without exceptions: a row, given all the rows before it, predicts the first token of the next row. That is the token itself if the next row is a token, and the pixel the tile starts with if it is a tile. The last row of the context predicts EOS, and PAD rows predict nothing. So the size row predicts the first pixel of the canvas (padding, for SD19), the row of a tile before a tile predicts its own last pixel, which the next tile starts with, and the row of the last tile predicts END_IMAGE. This is where the vectors get linked: to each other, to the text, to IMAGE and the size, and to their places on the canvas, through the attention of the stream and the 2D positions.",
+        "The same pass holds the second reading of the tiles: for each tile, the stream before it is continued with all the pixels of the tile by the same rule (in the code, this is the branch of the tile). The only new rows here are pixel rows; the stream rows before the tile are the same as in the stream. The row of each pixel predicts the next pixel of the tile, and the row of the last one predicts the same as the row of the tile in the stream: the next tile starts with this very pixel, so it is a copy; after the last tile, END_IMAGE. The tile does not see its own vector here: the vector already knows all of its pixels. This is where the pixels get linked: the pixels of a tile see the stream rows before the tile, namely the text (the digit) if it stands before the picture, as in a drawing example, IMAGE, the size row and the vectors of all earlier tiles at their positions, and through the positions the place of their own tile on the canvas. The stream and the continuations read only the vectors of pass 1 and do not wait for each other. The output at the last pixel, a summary of the tile in context, is computed but does not go into the stream: the stream keeps the vector read without context.",
+        "So every tile is read twice, and both times all tiles at once: in pass 1 without context, for its vector, and in pass 2 on top of the stream, for the predictions of its pixels. This is the price of parallel training with a short stream: otherwise a tile would wait for the previous one, or all pixels would go in one long stream, which for SD19 costs 30 to 50 times more in attention.",
+        "Neighbouring tiles are linked in two more ways. The first is the overlap: shared pixels lie in both tiles, and the pixels of a tile that come after the shared ones in its snake see their values, in training the bytes of the picture, in drawing what the neighbour has already drawn: shared pixels are taken from the canvas.",
+        "The junction, the last pixel of the previous tile, always comes first in the snake of a tile.",
+        "The column shared with the previous tile of the strip comes at the start or at the end of each row of the tile.",
+        "The row shared with the tile above comes first in tiles with an even g_x and last in tiles with an odd one, and then it does not help the other pixels of the tile.",
+        "The second is the gradient: the loss of the pixels of later tiles reaches pass 1 through attention to the vectors, and a vector learns to keep what its neighbours need; the loss of the text reaches there too.",
+        "The loss (§7) is a sum of cross-entropies over the whole vocabulary, and all of it is computed in pass 2. The stream rows predict the first tokens of the next rows. The loss covers all pixels of every tile, each once within its own tile: the pixel a tile starts with is predicted by the stream row before the tile, and each next one by the row of the previous pixel in the continuation; the pixel the next tile starts with is copied once more by the row of the last pixel.",
+        "So a shared pixel is a target in every tile it lies in: in two, and an interior corner of the grid of tiles in four, and these predictions differ. The first time, it is predicted by the tile that comes before all others. In every later tile the pixel is already known from the vectors of the earlier ones, if they kept it; the junction after the row of a tile is that row's own last pixel. Padding is a target too.",
+        "For SD19 this makes 289·81 + 288 = 23,697 pixel targets per picture against 137² = 18,769 pixels of the canvas.",
+        "16,384 are the predictions the picture is drawn from, each of its pixels once, where the snake first meets it.",
+        "2,385 are padding, which is given in drawing.",
+        "4,928 are repeated predictions of shared pixels, padding among them, which in drawing are taken from the canvas.",
+        "In a batch (§8) even examples come in recognition order (the picture, then the digit) and odd ones in drawing order (the digit, then the picture). The loss is split into the text and everything else, and with modalityNorm each part gives a gradient of unit norm.",
+        "Recognition (§10) is the softmax of the TEXT row after the picture: it needs pass 1 and the stream of pass 2, but no continuations.",
+        "Drawing (§13) runs on top of the cache: the prompt in one step, then tile after tile. The first pixel of the canvas is predicted by the size row in the stream; for SD19 it is padding, and it is given. The pixels of a tile are drawn while the stream before it is continued: a step of the continuation takes all pixels up to the next one to draw, and that one is drawn from the output of the last row of the step; the rows from the last drawn pixel of the tile on are not computed: they predict no pixel that is drawn, and no other row sees the branch. Padding is given, and the already drawn pixels of the overlap, including the last pixel of the previous tile, which the next one starts with, are taken from the canvas. A finished tile is read once more without context, as in pass 1, and its vector goes into the stream. So in drawing, too, every tile is read twice: on top of the stream while it is drawn, and without context once it is finished.",
+        "The document describes two models, the two-pass and the three-pass one (§4–§6), but the two-pass model is the one to be used: it recognizes well. Its scheme, tiles without context and then the stream and the branches, gave 98.76% on validation and 95.55% on hsf_4 in the C++ run two-pass-w64-both. The three-pass model is described for comparison and has not been trained.",
       ],
       sources: [readme],
     },
     {
-      title: "One picture, two questions",
+      title: "Notation and configuration",
       paragraphs: [
-        "Picture a handwritten 7 on a 128 × 128 grid: 16,384 pixels, each one a grey level from 0, ink, to 255, paper. Two questions can be asked about it. What digit is this? And the other way round: draw me a 7.",
-        "The model reads a row of tokens from left to right and predicts each token from the ones before it. Before reading on, try to answer: where in that row must the name sit for each question?",
-        "For the first question, recognition, the name comes after the picture: the picture is the input and the name is the output. For the second, drawing, the name comes first: it is the input and the picture is the output. One row has to carry both, and the name sits at opposite ends.",
+        "Notation. [n] = {0..n−1}. A^n is the set of vectors of length n with elements from A. A^{m × n} is the set of matrices of m rows and n columns with elements from A, for example [256]^{H_img × W_img}; likewise A^{m × n × k} for arrays with three axes. Seq[A] is the set of finite sequences of elements of A; A | B is an element of A or of B, for example Seq[Text | Image]. {x : condition} is the set of x for which the condition holds.",
+        "Configuration. d is the length of the vectors of the context (the embeddings and the elements of the residual stream). H is the number of attention heads. I is the width of the hidden layer of the MLP (inner in the code). depth is the number of blocks in the stack. loops is how many times the middle blocks run (see E in §3). dh = d/H is the size of one head, even. passes is the number of passes, 2 or 3: the two-pass or the three-pass model (§4–§6); passes = 2 is used.",
       ],
     },
     {
-      title: "Two orders of one stream",
+      title: "0. Constants",
       paragraphs: [
-        "This row of tokens is called a stream. In recognition order it is IMAGE, the picture, END_IMAGE, TEXT, the digit and END_TEXT. When the model names the digit, the whole picture is already in the stream before it. In drawing order it is TEXT, the digit, END_TEXT, then IMAGE, the picture and END_IMAGE: the name is there before the first pixel.",
-        "The picture is not 16,384 tokens here. It is 256 rows, one per tile, and how a tile becomes one row is what the next sections are about. For now, step through both orders and watch where the digit sits relative to the picture.",
+        "Image = [256]^{H_img × W_img} is a picture: a matrix of H_img × W_img bytes; its size token gives its size, and a tile is an s × s submatrix of its canvas (§1).",
+        "s = 9 is the side of a tile, odd: neighbouring tiles share a row or a column of pixels, and the snake goes from tile to tile through a shared corner (§1).",
+        "bytes = [256] are the bytes of the pixels of a picture.",
+        "TEXT = 0 is a control token: the start of a text. D_c = TEXT + 1 + c, c ∈ [10], is a text token: the digit c. END_TEXT = 11 is a control token: the end of a text. Text = Seq[{tok : TEXT < tok < END_TEXT}] is a text: the tokens between TEXT and END_TEXT.",
+        "IMAGE = 12 is a control token: the start of a picture. pixel(v) = IMAGE + 1 + v, v ∈ bytes, is the token of a pixel with the byte v, between IMAGE and END_IMAGE. END_IMAGE = 269 is a control token: the end of a picture. MEDIUM_IMAGE = 270 is a size control token: a 128 × 128 picture, SD19.",
+        "EOS = 271 is a control token: the end of an example; it never enters X as a row, it is the target of the last row of an example (§1). V = 272 is the size of the vocabulary.",
+        "TILE = −1 is not a token: it marks a tile row in X (§1). PAD = −2 is not a token: a row after the end of an example in a batch (§1); as a target, it means nothing (§1).",
       ],
-      centiFigure: "digit-order",
-      closingParagraphs: [
-        "You might object that a recognition-order model can already draw, and it can: started from IMAGE, it samples a picture, closes it and then names the digit it drew. But nobody chose that digit. To draw a chosen digit, the digit has to come first.",
-        "The digit is scored by a ten-way cross-entropy: the score of the true digit against the other nine. A model that guesses uniformly pays ln 10, about 2.30 nats.",
-      ],
-      sources: [
-        { label: "Both orders of the main stream in Lean", href: leanLayout },
-        { label: "Layout in two_pass_model.cpp", href: twoPassModel },
-      ],
+      pseudocode: constants,
     },
     {
-      title: "Cutting the picture into tiles",
+      title: "1. Tokenization and linearization of the input by a Peano-type curve",
       paragraphs: [
-        "Why not feed the 16,384 pixels to the stream one by one? Then the row that names the digit would attend over 16,384 earlier rows, and so would nearly every pixel near the end. So the picture is cut into small tiles, and each tile will become a single row. The question is how to cut it.",
-        "The tiles are 9 × 9, and a new one starts every 8 pixels, so neighbouring tiles share an edge. Why share? When the model draws, a tile then begins with a row or column of pixels its neighbour has already drawn, and the hope is that strokes continue across the seam. It is a hope: no run here compares tiles that share edges with tiles that do not.",
-        "Before stepping through, try the arithmetic for a real digit. Tiles of 9, every 8 pixels, across 128 pixels: how many fit, and what has to happen at the edge? The figure does it first on a toy 7 of 24 × 24 pixels, small enough to see every pixel.",
+        "A position p = (p_y, p_x) ∈ ℕ² gives the row first, then the column.",
+        "The input is seq ∈ Seq[Text | Image] (§0); reading is a pure function of the input, and the parameters of the model take no part in it.",
+        "The output is L rows of the context X ∈ ([V] ∪ {TILE})^L and their positions P ∈ ℕ^{L × 2}; a row is a token or a tile, and a tile has TILE in X. The pixels of the n_t tiles of all pictures are the bytes v ∈ bytes^{n_t × s²} and the positions p ∈ ℕ^{n_t × s² × 2}: pixel k of tile j is the byte v[j, k] at the position p[j, k]. Tile j is the j-th TILE row of X: a tile has no index in X, and only this order ties its row to its pixels.",
+        "The layout of X: a text is TEXT, its tokens, END_TEXT; a picture is IMAGE, the size token, the tiles, END_IMAGE; N is the row of the size token.",
+        "The size token is MEDIUM_IMAGE; read accepts neither a picture of another size nor a text with a token outside TEXT < tok < END_TEXT.",
+        "The canvas is the picture padded at the edges with the background 255 to n_y × n_x tiles, H_c × W_c = (n_y·(s − 1) + 1) × (n_x·(s − 1) + 1) pixels: n_y and n_x are the smallest odd numbers no less than ⌈(H_img − 1)/(s − 1)⌉ and ⌈(W_img − 1)/(s − 1)⌉. With an even n_x the snake breaks at the turns, and with an even n_y it ends in the bottom left corner.",
+        "The padding: above and on the left, half of it rounded down; the rest below and on the right.",
+        "Positions are set by a cursor c ∈ ℕ², at first (0, 0): a token sits at the cursor and moves it by (1, 1); a canvas starts at the cursor and moves it by its size. Positions after a picture depend on its size, not on the number of its tiles. A token: p = c, then c = c + (1, 1). Pixel (y, x) of the canvas: p = c + (y, x), and after the canvas c = c + (H_c, W_c). A tile: p is the position of its center, pixel (s² − 1)/2. Before the first picture the token in row t sits at (t, t), and pixel (y, x) of its canvas at (N + 1 + y, N + 1 + x); a square canvas leaves the cursor on the diagonal: for SD19 the canvas is 137 × 137.",
+        "segment lays out a text or a picture from its start: the rows, their positions, the pixels of the tiles and the shift of the cursor; read joins the pieces, and the cursor at the start of each is the sum of the shifts of the ones before.",
+        "Pixels get their positions before the canvas is cut into tiles, so a pixel shared by neighbouring tiles has the same position in both.",
+        "Tiles are s × s submatrices of the canvas with a stride of s − 1: neighbouring tiles share a row or a column of pixels.",
+        "The order is one snake: the strips of tiles run alternately left to right and right to left; a tile with an even column index g_x goes through its rows top to bottom, one with an odd index bottom to top, each row as a snake; a tile starts at the last pixel of the previous one, and every step goes to a neighbouring pixel. The snake runs from the top left corner of the canvas to the bottom right one, so the cursor enters and leaves the canvas by a step of (1, 1).",
+        "walk gives the canvas cell of pixel k of tile j for all pixels at once: each of the four levels, the strip, the tile in it, the row of the tile and the pixel in the row, has its own axis of the array; snake chooses the direction elementwise by parity.",
+        "The row of a tile sits at its center: with s odd every tile has a center, and it lies in that tile only, the shared pixels being on the edges. In any walk it is pixel (s² − 1)/2 of the snake of the tile: the middle row and in it the middle column. So different tiles have different positions, and RoPE tells their rows apart. The last pixel of a tile is a corner of the grid of tiles, and two diagonal neighbours often end in one corner: for SD19 the 289 tile rows would share 161 corners.",
+        "unread(X, v) is the inverse of read: unread(X, v) = seq for X, P, v, p = read(seq); the canvas is put back together by walk, and the size of the picture comes from its size token.",
+        "target(X, v) gives the targets of the main stream (§5, §6): the first tokens of the rows, shifted by one, and EOS after the last. Row t predicts the first token of row t + 1, and the last row of an example predicts EOS. The first token of a token is the token itself, and of tile j the token of the pixel the tile starts with, pixel(v[j, 0]): after the size row this is the first pixel of the canvas, after a tile row it is the row's own last pixel, shared with the neighbour. There are no exceptions. The target that means nothing is PAD, which the PAD rows of a stack batch get. The other pixels of a tile are predicted by the rows of its branch (§5, §7). EOS never enters X as a row: read also lays out the prompt that the model continues in recognition and drawing.",
+        "stack is a batch of B reads: X and P are padded at the end with PAD rows at the position (0, 0) to the length of the longest example, and the tiles of all examples go one after another, example after example, so tile j is the j-th TILE row of the batch when X is walked row by row. The PAD rows come after all rows of their example, so the rows of the example do not see them (§3).",
+        "Constants holds the values of §0; other values are allowed if the layout is valid: s odd and s ≥ 3, at least 10 tokens in the block of the text, exactly 256 in the block of the picture, the blocks, the size token and EOS filling [V] once each, and a picture of at least 1 × 1.",
       ],
-      centiFigure: "tile-cut",
-      closingParagraphs: [
-        "Sixteen tiles span 16 · 8 + 1 = 129 pixels, one more than the picture has. So the picture is padded by one, copying its last row and column, and 128 pads to 129 the same way the toy's 24 pads to 25. Training asks for every pixel of every tile, 20,736 predictions per picture, though the padded picture has only 16,641 places. The other 4,095 predictions repeat places on shared edges, inside a later tile.",
-        "The Lean formalization proves the counting. Call a prediction fresh when it is the first to reach its place. Then every place of the padded picture is fresh at exactly one tile and pixel, the first tile in snake order that holds it, so n × n tiles make exactly (8n + 1)² fresh predictions. Drawing leans on this: it samples each place exactly once.",
-      ],
-      sources: [
-        { label: "Tiles, snakes and fresh pixels in Lean", href: leanTiles },
-        { label: "Geometry in two_pass_model.cpp", href: twoPassModel },
-      ],
+      pseudocode: read,
     },
     {
-      title: "Two passes",
+      title: "2. Embeddings and angles",
       paragraphs: [
-        "Each tile must become one row of the stream, and its pixels must still be predicted one by one. Which row should stand for a tile? A natural answer is the output of its last pixel, read after everything before it in the stream. But then the row of tile 9 depends on the rows of tiles 0 to 8, which depend on theirs, and the stream can only be built one tile after another.",
-        "Capri-Centi splits the work into two passes. Pass 1 reads each tile alone, with nothing else in view, and the output of its last pixel, divided by its RMS, becomes the tile's row. That row depends on the tile's 81 bytes and nothing else, so all 256 rows can be computed at once. Pass 2 runs the stream over those rows, and beside it, for every tile, a fork: the stream rows before the tile, then the tile's own pixels, each predicting the next.",
-        "So every tile is read twice: alone, to make its row, and in context, to predict its pixels. Before stepping through, a question to keep in mind: the fork of tile 4 sees the rows of tiles 0 to 3. Why must it not see the row of tile 4?",
+        "The rows the block works on (§3), and their angles; e is Euler's number. A token enters as its row of the embedding table Ê, a pixel of a tile as the row of its token, a tile row in the stream as its enc (§4), and in pass 3 of the three-pass model as a clean row (§6). Ê and the angles depend on the parameters, so they are computed anew on every forward pass.",
+        "rms(x) = x / √(mean(x²) + ε), ε = 10⁻⁵, normalizes along the last axis, without weights.",
+        "Emb ∈ ℝ^{V × d}, initialized with elements ~ N(0, 1/d). The rows of Emb are both the input and the output of the model. Ê = rms(Emb) row by row: the table is normalized once rather than every input row, rms(Emb[tok]) = Ê[tok].",
+        "LeRoPE gives the angles of a position p = (p_y, p_x): θ_j = pos_j·ω_j, ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/dh}, j ∈ [dh/2], where pos_j = p_y for even j and p_x for odd j. δ ∈ ℝ^{dh/2} is one parameter for all blocks and heads, initialized to 0. The angles only rotate the queries and keys in the block (§3) and do not change the rows of the stream, so attention sees only the shift p_t − p_u along each axis.",
+        "pixels(v, p) gives the rows Ê[pixel(v)] and the angles rope(p) of pixels, of all tiles at once: the input of enc (§4) and of the branches (§5).",
+        "The arrays of read and stack (numpy) become tensors once, at the input of the forward pass; the functions work over leading axes, so one read and a stack batch (§1), rows [B, L] and the tiles of all examples one after another [n_t, s²], go through them unchanged.",
       ],
-      centiFigure: "two-passes",
-      closingParagraphs: [
-        "Because that row was made from the very pixels the fork is asked to predict. A fork that could read it would have its answers handed to it, and the training loss would reward copying instead of drawing.",
-        "Pass 1 has a pleasant side effect. A tile's row depends only on its bytes, and most of a digit is blank paper, which gives the same 81 bytes in every picture. A batch of 256 digits holds 65,536 tiles, but at the updates the training log records it held between 4,581 and 5,063 distinct ones, 4,859 on average. The trainer runs pass 1 once per distinct tile, about 7% of the work it would otherwise do.",
-        "The forks save work in a different way. Attention is causal, so the stream rows before tile j come out the same whether a fork recomputes them or not. The trainer computes the stream once and lends each fork the keys and values of the rows it may see. The Lean model writes each fork out in full, as one causal list of rows, which is the same arithmetic.",
-      ],
-      sources: [
-        { label: "Pass 1, the main stream and the forks in Lean", href: leanModel },
-        { label: "encode, stream and accumulate_update in two_pass_model.cpp", href: twoPassModel },
-        { label: "The fork attention kernels in two_pass_attention.cu", href: twoPassAttention },
-      ],
+      pseudocode: embeddings,
     },
     {
-      title: "Where does each row sit?",
+      title: "3. The block and the stack",
       paragraphs: [
-        "Attention compares a query with keys by dot products, and a dot product has no sense of place. Unless something marks where each row sits, a stroke two pixels away and one two hundred pixels away look alike. Capri-Centi gives every row a position, a pair of numbers, and the next section shows how attention reads it.",
-        "For a pixel the natural position is its row and column in the picture. For a token it is its place in the stream. Both have to live in one plane. Before stepping through: where would you put the row that stands for a whole tile?",
+        "The block works over a sequence of rows (§2): the stream (§5, §6), a tile in enc (§4) or a branch (§5). Row t sees the rows u ≤ t of its sequence.",
+        "rot(x, θ) rotates the pairs (x_j, x_{dh/2 + j}) by the angles θ_j: concat(cos θ ⊙ x_lo − sin θ ⊙ x_hi, sin θ ⊙ x_lo + cos θ ⊙ x_hi).",
+        "The parameters of a block: W_q, W_k, W_v, W_O ∈ ℝ^{d × d}, W_up ∈ ℝ^{d × I}, W_down ∈ ℝ^{I × d}, κ ∈ ℝ^H. Initialization: the elements of W_q, W_k, W_v, W_O, W_up ~ N(0, 1/d), the elements of W_down ~ N(0, 1/I), κ = 1.",
+        "The projections of head h: Q = (S·W_q)_h, K = (S·W_k)_h, v = (S·W_v)_h; concat(q, k) = rms(concat(Q, K)), one divisor for q and k of the head, the mean taken over 2·dh, so the ratio of their lengths is kept; q̂ = rot(q, θ), k̂ = rot(k, θ).",
+        "The attention of row t: r_u = q̂[t, h]·k̂[u, h] over the visible rows u ≤ t, σ = √(mean(r²) + ε) over the same rows, a = softmax(κ_h·ln(t + e)·r/σ), the ssmax of t + 1 visible rows; att[t, h] = Σ_u a_u·v[u, h]. All rows, heads and sequences are computed at once: the scores are one matrix, and visibility is a mask.",
+        "The output: Y = S + γ·rms(concat(att[h] : h ∈ [H])·W_O), OUT = Y + γ·rms(silu(Y·W_up)·W_down).",
+        "The stack: visits = (0, (1, …, depth − 2) loops times, depth − 1), and for depth = 1 just (0). E = |visits| is the number of visits of blocks per step, and γ = 1/√(2E) is the scale of the residual connection. step(S, θ) goes through the visits in order: visit e gets the output of visit e − 1, so the visits run one after another, and a block that is passed several times gets its own input at each visit.",
+        "There is no normalization of its own after SiLU: it would add nothing but a floor. For b = a·W, rms(rms(a)·W) = b/√(mean(b²) + ε·(mean(a²) + ε)), while rms(a·W) = b/√(mean(b²) + ε). So the inner rms only changes the ε floor of the outer one from ε to ε·(mean(a²) + ε).",
+        "Only attention mixes rows; row t reads the rows u < t only through their k̂[u], v[u], and its own index only in ln(t + e). So for rows A followed by rows B, the output of the block on the rows A does not depend on B, and on the rows B it depends on A only through the k̂, v of the rows A.",
+        "The cache. The stack is causal, like the block: visit e gets, on the rows A, the output of the earlier visits on A, and that does not depend on the rows B after them. So the output of step(concat(A, B), concat(θ_A, θ_B)) on the rows B depends on A only through the k̂, v of the rows A at every visit, the cache KV_A. We write this output, together with the cache KV of the rows concat(A, B), as step(B, θ_B, KV_A). It costs |B| new rows on top of the cache, not all |A| + |B| rows anew; step(S, θ) without a cache gives the output and the cache of the rows S.",
+        "Several sequences on top of one cache are computed at once, and each may see only the start of the cache: m is how many first rows of the cache it sees. Row i of such a sequence is row t = m + i: it sees the rows u < m of the cache and its own rows up to i. This is how the branch of the tile in row t sees the rows 0 … t − 1 of the stream of pass 2, the tokens before the picture and the rows of all tiles before it in snake order, and, of its own rows, its pixels up to the current one (§5).",
       ],
-      centiFigure: "row-places",
-      closingParagraphs: [
-        "A token in stream row t sits at (t, t). Pixel (y, x) sits at (N + 1 + y, N + 1 + x), where N counts the rows before IMAGE: 0 in recognition order and 3 in drawing order. A tile's row sits at its last pixel. The notes that specify the model write a pixel's two coordinates the other way round, column first; the code puts the row first, and this article follows the code.",
-        "Pass 1 uses yet another placement: a tile read alone puts its pixels at in-tile coordinates, 0 to 8 on each axis. That moves all 81 pixels by the same amount, and the Lean model proves that every offset between them stays the one they have in the picture. Whether rotary attention really depends only on offsets is the subject of the next section.",
-      ],
-      sources: [
-        { label: "Positions of tokens, pixels and tile rows in Lean", href: leanLayout },
-        { label: "Layout in two_pass_model.cpp", href: twoPassModel },
-      ],
+      pseudocode: block,
     },
     {
-      title: "How a head reads an offset",
+      title: "4. Pass 1: the tile rows",
       paragraphs: [
-        "Take one head, 16 numbers wide. Read its query as eight pairs, called bands, each a point in a plane. Before the dot product, every pair is turned by an angle: position times the band's speed. The key's pairs are turned by the key's position. Turning two vectors by the same angle leaves their dot product alone, so the score depends only on how far apart query and key are. This is rotary position embedding, RoPE.",
-        "A position has two coordinates, so the bands split the work. Even bands turn with the first coordinate, odd bands with the second, and each even band shares its speed with the odd band beside it. The four speeds are 10,000^(−k/4) radians per step for k = 0, 1, 2 and 3: 1, 0.1, 0.01 and 0.001.",
-        "Before reading on: one pixel to the right turns the fastest column band by a whole radian. What can that band tell about a key 64 pixels away?",
+        "Each tile is compressed into a vector, one row of the stream: the rms of the output of step (§3) at the last pixel of the tile. A tile is read without context: only its own pixels, without the rows of the stream and without other tiles. So all tiles are read in parallel, and pass 2 (§5) stitches their rows into the stream. Nothing is predicted in pass 1 and no loss is computed: the pixel rows would predict the same pixels as the branches in pass 2 (§5), only without context, and such a prediction would never be used. Pass 1 is the same in both models; in the three-pass model its tile row is a draft: in pass 3 the clean row takes its place (§6).",
+        "enc(T) = rms(OUT[s² − 1]), where OUT, _ = step(pixels(T)), is the vector of the tile T, its row in the stream; there it sits at the center of the tile (§1).",
+        "All tiles, of all pictures of all examples of a batch, are computed at once, by one call of step: each tile is its own sequence of s² rows, and pixel k is its row k.",
+        "The stream: S[b, t] = Ê[X[b, t]] for a token, enc(T_j) for the j-th TILE row, tile j (§1), and 0 for PAD; the angles are θ = rope(P); the input is one read or a stack batch (§1).",
+        "A tile does not read the history before its picture. Otherwise the tiles of the second picture would wait for the stream before it, and with it the tile rows of the first: the passes would run one after another, one per picture. Reading only the rows before the first tile of the example would not help: the second picture would get the history of the first, without its own IMAGE and without the text between the pictures. Nor does a tile read the size row: that row predicts the first pixel of the canvas in pass 2, and the pixels of the tiles see it there (§5).",
+        "A tile row depends only on the bytes of the tile and on the differences of the positions of its pixels: attention sees only shifts of positions (§2), and ssmax the index of the pixel in the tile. So tiles with the same bytes in the same walk give one row wherever they stand. The place of the tile on the canvas reaches its row in the stream, where the row stands at the center of the tile, and its pixels in the branch, where they see the rows of the stream at their positions (§5).",
       ],
-      centiFigure: "lerope-dials",
-      closingParagraphs: [
-        "Very little. Its angle repeats every 2π ≈ 6.3 pixels, and 64 pixels turn it about ten times. The slowest band has moved only 0.064 radians. Fast bands resolve the neighbourhood, slow bands the distance.",
-        "The paper that introduced LeRoPE, Learnable RoPE Frequencies, multiplies each band's speed by e^δ and trains δ from zero, so training starts as plain RoPE. Capri-Centi does the same with eight offsets, one per band, shared by every head and block. AdamW leaves them out of weight decay and clips their gradient to length 1 on its own. Splitting the bands between two coordinates is Capri-Centi's addition, not the paper's.",
-      ],
-      sources: [
-        { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
-        { label: "Su et al., RoFormer: rotary position embedding", href: "https://arxiv.org/abs/2104.09864" },
-        { label: "LeRoPE rotation of one head in Lean", href: milliBlock },
-      ],
+      pseudocode: passOne,
     },
     {
-      title: "How sharp is attention?",
+      title: "5. Pass 2: the stream and the branches",
       paragraphs: [
-        "The main stream is 261 rows long, and the fork of the last tile in drawing order sees the 259 stream rows before that tile plus up to 81 pixels: 340 keys. Softmax spreads one unit of attention over whatever a query sees. Here is the trouble that causes.",
-        "Suppose one key matters, say the tile row just above, and its score beats every other score by a fixed gap. With N keys visible, softmax gives it e^gap / (e^gap + N − 1). Read it out: the key's own share on top, and below it that share plus one for each of the other N − 1 keys. The top stays put while the bottom grows with N, so the one key that matters fades as the stream gets longer.",
-        "Scalable-Softmax, SSMax for short, multiplies every score by s · ln N before the softmax. Now e^gap becomes N^(s · gap), and the key's weight is N^(s · gap) / (N^(s · gap) + N − 1). Top and bottom both grow as powers of N. The learned number s, one per head and block, starts at 1.",
-        "Before reading on: with s = 1, which gap is the dividing line between a key that keeps its attention and one that fades?",
+        "The stream reads the rows of pass 1; the branch of a tile reads on through all pixels of the tile after the rows of the stream before it.",
+        "The stream: OUT, KV = step(S, θ), where S, θ = stream(X, P, v, p) (§4) and KV is the cache of its rows at every visit (§3).",
+        "The branch of the tile in row t of example b: branch(t) = step(concat(S[b, 0 : t], S_T), concat(θ[b, 0 : t], θ_T))[t :], where S_T, θ_T = pixels(v[j], p[j]) (§2) are all s² pixels of the tile. Row k of the branch is pixel k, and for k < s² − 1 it predicts pixel k + 1 (§7). The row of the last pixel predicts the same as the row of the tile in the stream, y[b, t] (§1): the branch is the stream with the tile unfolded into its pixels, and after the last pixel comes the row of the stream after the tile. Its first token is the pixel the next tile starts with, that is, this row's own pixel, and after the last tile END_IMAGE.",
+        "The tile's own row S[b, t] does not enter the branch: it knows all pixels of the tile.",
+        "The row of the stream before the tile predicts, by the rule of the stream, the pixel the tile starts with (§1, target): after the size row the first pixel of the canvas, after the row of the previous tile the last pixel of that tile. The branch does not compute this row: it takes the rows of the stream before the tile as they are, and its own rows are only the pixel rows.",
+        "By the cache (§3) the rows S[b, 0 : t] of the branch coincide with the rows of the stream at every visit; so branch(t) = step(S_T, θ_T, KV[b]) with m = t: the branch computes only its s² rows and sees the rows 0 … t − 1 of the stream, the tokens before the picture and the rows of all tiles before it in snake order, each at its position.",
+        "The branches of all tiles of a batch are computed at once, by one call of step: the branch of tile j reads the cache of its example b_j and sees its first m = t_j rows. No branch sees PAD rows: they come after all rows of the example.",
+        "The stream and the branches read only the rows of pass 1 and do not wait for each other, so this is one pass. Thus every tile is read twice: in pass 1 without context, for its row, and in a branch on top of the stream, for the predictions of its pixels.",
+        "In the two-pass model the output of the branch at the last pixel, a summary of the tile in context, predicts the same as the row of the tile in the stream but does not go into the stream; the stream keeps the tile row of pass 1, read without context. The stream is the main one: its rows predict the first tokens of the next rows, target (§1, §7), and the rows before tiles predict the pixels the tiles start with.",
+        "In the three-pass model the rms of the output of the branch at the last pixel is the clean row of the tile (§6), a summary of the tile in context: the text and the draft rows of earlier tiles. The stream here is the stream of draft rows: its rows predict nothing and only give the branches context. target is predicted by the stream of pass 3, including the pixels the tiles start with: the size row with the same output as here, since the rows before the first tile are tokens only, and a tile row with its clean row. The branches do not wait for the clean rows: they see the earlier tiles as drafts.",
       ],
-      centiFigure: "ssmax-fade",
-      closingParagraphs: [
-        "Gap 1. Then the top is N and the bottom is about 2N, so the weight settles near one half. Above 1, the top outgrows the bottom and the weight climbs toward 1: at gap 1.5 and 340 keys SSMax keeps 95% where softmax keeps 1.3%. Below 1 it fades, only more slowly than under softmax. Training moves s, and with it the line, which sits at a gap of about 1/s.",
-        "Capri-Centi writes the multiplier as s · ln(n + e), where n + 1 keys are visible. On the first row it is s · ln e = s exactly, where ln(n + 1) would be zero. Further on it tracks ln of the key count: with 340 keys the two differ by about 0.005.",
-        "One step comes before SSMax. The row of raw scores is divided by its own RMS, bit 8192 of mask 12290 in the next section. So the gap is measured in units of the row's own spread, not in the raw size of the dot products.",
-      ],
-      sources: [
-        { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
-        { label: "Attention with score RMSNorm and SSMax in Lean", href: milliBlock },
-        { label: "The attention kernels in two_pass_attention.cu", href: twoPassAttention },
-      ],
+      pseudocode: passTwo,
     },
     {
-      title: "Where the norms sit: masks 675 and 12290",
+      title: "6. Pass 3: the clean rows",
       paragraphs: [
-        "Capri-Centi divides a row by its root mean square, RMS, at some sites and not at others. The sites were not chosen for this model. Two earlier searches on division modulo 97 settled them, and Field Notes names the results: mask 675, Capri-Norm, for the embedding table and the feed-forward branch, and mask 12290 for attention.",
-        "A mask is a sum of switches, one bit per site: 675 = 512 + 128 + 32 + 2 + 1, and 12290 = 8192 + 4096 + 2. The two masks number their sites separately, so bit 2 of 675, the second embedding of the division task, has nothing to do with bit 2 of 12290, the attention write.",
-        "RMSNorm itself is one line: divide the row by the square root of the mean of its squares plus ε, here 10⁻⁵. Whatever size the row came in, it leaves with RMS 1. Step through one block and watch where that happens, and where it deliberately does not.",
-        "Before reading on: at the third site, query and key share one divisor instead of getting one each. What does sharing keep that two separate divisors would lose?",
+        "Pass 3 exists only in the three-pass model. The stream of pass 2 gets clean rows in the places of the tiles and goes through step anew.",
+        "S¹ = S except the tile rows: S¹[b, t] = rms(branch(t)[s² − 1]); OUT = step(S¹, θ) is the main stream of the three-pass model. The angles are the same: a clean row stands at the center of its tile.",
+        "The rows of OUT predict the first tokens of the next rows, target (§1, §7), like the stream of the two-pass model; the rows before the first tile are tokens only, and in passes 2 and 3 they coincide.",
+        "Pass 3 waits for the branches: the clean rows are their outputs. So there are three sequential passes, however many tiles there are.",
+        "Drawing (§13) does not need pass 3: the pixels are predicted by the size row and the branches, and those see the draft rows. The clean rows are needed by the rows after the picture, END_IMAGE and the text.",
+        "Model holds the parameters of both models, and passes chooses the model: forward is all of its passes over a batch.",
       ],
-      centiFigure: "norm-sites",
-      closingParagraphs: [
-        "The ratio of their lengths. With a divisor each, query and key would both leave at RMS 1, and only the angle between them would count. With one shared divisor, a key that is short next to its query stays short. Scaling the whole token row changes neither, since both lengths move together.",
-        "Three places stay raw on purpose. The projections read the residual row as it is, Up reads the sum after attention as it is, and the final row scores the tokens raw. That last one matters: the table rows it is scored against are normalized, so the final row's length alone decides how sharp a softmax over bytes, digits or controls can get.",
-        "Every normalized write is then multiplied by γ = 1/√(2E), where E counts block evaluations. Four blocks visited once give E = 4 and γ = 1/√8 ≈ 0.354, so each block adds two writes of a fixed size to a sum that entered at RMS 1.",
-      ],
-      sources: [
-        { label: "Part 1: Capri-Norm, mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" },
-        { label: "Part 2: attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" },
-        { label: "The mask-12290 block in Lean", href: milliBlock },
-        { label: "The projection and RMS kernels in two_pass_rows.cu", href: twoPassRows },
-      ],
+      pseudocode: passThree,
     },
     {
-      title: "Drawing, one tile at a time",
+      title: "7. Losses",
       paragraphs: [
-        "Training predicts every pixel of every tile, and so 4,095 predictions land on places another tile also holds. Drawing cannot draw a place twice: the picture has one pixel there. So what should the sampler do when a tile reaches a place an earlier tile already drew?",
-        "Before stepping through, try to answer, and check one more thing as you go: which row samples the very first pixel of the picture?",
+        "Every row that has something to predict gives a cross-entropy of a softmax over the whole vocabulary: the logits are the scalar products of the output row with the rows of Ê. The vocabulary is whole because the kind of the next token is not always known: after a text token comes a text token or END_TEXT, after END_TEXT comes TEXT, IMAGE or EOS.",
+        "ce(o, tok) = ln Σ_u e^{z_u} − z_tok, with z = o·Êᵀ, the same table as at the input (§2).",
+        "The rows and their targets: a row of the main stream predicts the first token of the next row, y (§1), a token or the pixel a tile starts with, except the rows whose target is PAD; row k < s² − 1 of the branch of a tile predicts its pixel k + 1; the row of the last pixel predicts the target y of the row of this tile in the stream (§5).",
+        "loss is the sum of ce over all these rows. The targets are the same in both models; y is predicted by the stream of pass 2 in the two-pass model and of pass 3 in the three-pass one (§5, §6).",
+        "Within its tile every pixel is the target of exactly one row: the pixel the tile starts with of the row of the stream before the tile, pixel k ≥ 1 of row k − 1 of its branch. On top of that, the pixel tile j starts with is the target of the row of the last pixel of the branch of tile j − 1; this is a copy, as for the row of tile j − 1 in the stream: the pixel is that row's own. After the last tile this row predicts END_IMAGE. So a pixel of the canvas is a target as many times as the tiles it lies in, and a junction once more: the last pixel of tile j − 1, which tile j starts with, is a target three times, in the branch of tile j − 1 by the rows of the second to last and the last pixel, and after the row of this tile in the stream; the shared columns and rows of neighbouring tiles are targets in both tiles. Padding is a target too. For SD19 a picture has 289·81 + 288 = 23,697 pixel targets against 137² = 18,769 pixels of the canvas: 16,384 are the predictions the picture is drawn from (§13), each of its pixels once, where the snake first meets it; 2,385 are padding, which is given in drawing; 4,928 are repeated predictions of shared pixels, padding among them, which in drawing are taken from the canvas.",
       ],
-      centiFigure: "draw-steps",
-      closingParagraphs: [
-        "A place already drawn is copied from the canvas, and the fork reads the copy as context for the pixels after it. Only the first pixel of the picture comes from the main stream, from the IMAGE row; every later tile starts on a corner some earlier tile drew. Each finished tile goes through pass 1, exactly as in training, and its row joins the stream before the next tile begins.",
-        "That makes drawing strictly sequential where training was not: the fork of tile 9 needs the row of tile 8, which needs tile 8's pixels. A hundred drawings take 32 seconds on the laptop GPU. A drawing can also be checked against training. Read back in its own order by the trainer's code, each of a hundred drawings cost within 0.053 nats of what the sampler paid for it, out of 21 to 450 nats per picture.",
-      ],
-      sources: [
-        { label: "The sampler in two_pass_draw.cpp", href: twoPassDraw },
-        { label: "Fresh pixels, which drawing samples once each, in Lean", href: leanTiles },
-      ],
+      pseudocode: losses,
     },
     {
-      title: "One objective for both orders",
+      title: "8. The batch",
       paragraphs: [
-        "The obvious alternative is two models, one for each order. The README asks a different question: can one set of weights do both? The hope is that what the weights learn about the shape of a 7 while reading serves them while drawing, and the other way round. It stays a hope until a run checks it.",
-        "With --both-orders, the even examples of a batch use the recognition order and the odd ones the drawing order. In both, every next token is a target. In recognition order that means the 20,736 pixel predictions, three control tokens and the digit. The drawing order has the same 20,736 pixels and three controls, and a digit too: the one right after TEXT.",
-        "Before reading on: what can the drawing order's digit prediction teach the model?",
-        "Only how often each digit occurs. Right after TEXT nothing about the example is in the stream yet, so the best possible loss there is the entropy of the digit frequencies, 2.301 nats in the training pool. At the end of training the model paid 2.31. The three control tokens are easier still, since the layout fixes them: together they cost less than a thousandth of a nat per picture.",
-        "The digit's losses form one objective and everything else the other, each summed over the batch and divided by its size. Their gradients are normalized separately before AdamW sees them, two sections below.",
+        "A batch is B pairs (img_i, c_i): an SD19 picture and its digit. Even examples are read in recognition order, odd ones in drawing order. All examples of a batch are one stack (§1) and one forward pass. The losses are split by the kind of target: a text token, or everything else, the pixels and the control tokens.",
+        "L_text, L_img = (1/B)·Σ_i losses(example(i)) (§7).",
+        "modalityNorm: g = ∇L_text/max(‖∇L_text‖, 10⁻³⁰) + ∇L_img/max(‖∇L_img‖, 10⁻³⁰), where ‖·‖ is the norm over all parameters together; otherwise g = ∇(L_text + L_img).",
       ],
-      sources: [
-        { label: "The losses of both orders in Lean", href: leanModel },
-        { label: "The objectives and the update in Lean", href: leanTraining },
-      ],
+      pseudocode: batch,
     },
     {
-      title: "What naming first can save",
+      title: "9. The optimizer",
       paragraphs: [
-        "Naming the digit first changes the picture's loss too. A model that knows it is drawing a 7 should pay fewer nats for the pixels than one that must allow for every digit. The README calls the difference label_gain: the nats per picture that naming the digit first saves on the pixels and on END_IMAGE. Evaluation reads 4,096 pictures of each held-out set in both orders to measure it.",
-        "How large can that saving be? Before reading on, try to bound it. A hint: the cost of a picture together with its digit does not depend on which of the two is written first.",
-        "Under the true distribution, the pair costs the picture plus the digit given the picture, or the digit plus the picture given the digit, and the two sums are equal. Move the terms around, and the saving on the picture from knowing the digit equals the saving on the digit from seeing the picture. In symbols, label_gain = H(digit) − H(digit | picture). H is entropy, the average surprise in nats, and the vertical bar means given. This quantity has a name: the mutual information of picture and digit.",
-        "The first term is at most ln 10 ≈ 2.30, reached when the ten digits are equally frequent. The second is what a perfect reader would still pay on the digit, and it cannot be negative. That's all the bound is saying: naming the digit first saves at most what the digit costs to guess blind.",
-        "That identity belongs to the true distribution, not to a trained model. The model's two orders are separate predictors and nothing forces them to agree, so a measured label_gain can even fall below zero or rise above ln 10. If the two orders were one consistent model with the digits at their true frequencies, label_gain would equal the entropy of the digit minus the digit loss. The distance between those two numbers is a sign of how far the orders disagree.",
+        "AdamW with warmup and cosine decay: k is the number of the step, from 1, K is the number of steps, and g is the gradient of the batch (§8).",
+        "lr(k, K): a linear warmup over max(1, ⌊K/100⌋) steps to η_max = 0.003, then a constant rate, and over the last ⌊K/10⌋ steps a cosine decay η_max/2·(1 + cos(π·(k − start)/(cool + 1))): it would reach 0 at step K + 1, so the last step is not empty.",
+        "AdamW: β1 = 0.9, β2 = 0.98, ε = 10⁻⁸, decay λ = 0.1 on all parameters except δ of LeRoPE (§2) and κ of the blocks (§3). The decay θ·(1 − η·λ) comes before the Adam step, and ε is added after the bias corrections, as torch.optim.AdamW computes it.",
       ],
+      pseudocode: optimizer,
     },
     {
-      title: "Whose handwriting is held out?",
+      title: "10. Recognition",
       paragraphs: [
-        "So far the digits have simply been there. Before any training they have to be split, and the obvious way of doing it hides a trap. NIST's training pool, the partitions HSF 0, 1, 2, 3, 6 and 7, holds 344,307 digits by 3,079 writers, between 11 and 213 digits each. Draw 20% of the images at random for validation, and nearly every writer lands on both sides. Validation would then partly measure how well the model knows people it has already seen.",
-        "So the loader holds out whole writers. Before reading on: the writers have very different numbers of digits. How would you choose whole writers whose digits add up to exactly 20% of the pool?",
-        "This is the subset-sum problem, and the loader solves it the textbook way. It puts the writers in a fixed random order and walks down the list, keeping track of every total it can reach with the writers seen so far. When the target becomes reachable, it stops and traces back the writers that reached it. Watch it on ten made-up writers.",
+        "Recognition is the distribution of the token after the TEXT row that follows the picture: the same softmax over the whole vocabulary as in the losses (§7); the probability of the digit c is its element D_c. The TEXT row sees only the rows before it, so the rows after it are not needed. In the two-pass model it needs pass 1 and the stream of pass 2, without the branches. In the three-pass model it needs all three passes: the tile rows in the stream of pass 3 are clean rows, and the branches give them.",
       ],
-      centiFigure: "writer-split",
-      closingParagraphs: [
-        "The random order comes from a Mersenne Twister seeded with 17 inside the loader, so the split does not depend on the training seed. Changing that seed reshuffles the training digits and leaves both memberships alone. The target is the nearest whole number to 20% of the pool, 68,861 digits, and it is met exactly. Training keeps the other 275,446.",
-        "HSF 4 is a different matter. It is NIST's own test partition, 58,646 digits written by a different population. The run reports its accuracy, but it never supplies a gradient.",
-      ],
-      sources: [{ label: "The SD19 loader and its writer split", href: loader }, readme],
+      pseudocode: recognition,
     },
     {
-      title: "Where does training start?",
+      title: "11. Data",
       paragraphs: [
-        "Before the first update, each of the model's 148,376 numbers needs a value. Zero is the natural guess, and it fails. If every unit of a layer starts with the same weights, every unit computes the same thing and receives the same gradient, so nothing ever tells them apart. The numbers have to start random. The real question is how large.",
-        "Take one row of 64 numbers with RMS 1 and multiply it by a 64 × 64 matrix whose entries are drawn independently with mean 0 and variance σ². Each output is a sum of 64 products. Its variance is σ² times the sum of the row's squares, and that sum is 64. So the output keeps RMS 1, on average, exactly when σ² = 1/64.",
-        "The number of inputs each output adds up is called the fan-in, and the rule is variance 1 over the fan-in. Capri-Centi draws its attention matrices and Up this way, with standard deviation 1/8. Its table of 270 rows, one per byte, digit and control token, gets the same law, though a lookup has no fan-in: the rows are simply drawn at the width they will be normalized at anyway.",
-        "Before reading on: Down reads the 128 outputs of SiLU, not 64 numbers. Which variance should it get?",
+        "The digits of NIST SD19 and their split by writers, as in C++: training and validation are the partitions hsf_{0,1,2,3,6,7}, and the test is hsf_4, other writers. An example is a pair (PNG, c).",
+        "load reads a grey PNG: SD19 stores RGB with R = G = B, so grey is exact; 0 is ink and 255 the background.",
+        "The writer of a file comes from writer-index/3c/hsf_p.mit.",
+        "Validation is whole writers, ⌊(n + 2)/5⌋ of n examples, the closest to 20%: the writers go in the order (r_w, w), where r_w are the 32-bit numbers of mt19937(17), one per writer in the order of their names. A 0/1 subset sum in this order stops as soon as the goal is reached, and parent[m] is the first writer at which the sum m is reached.",
+        "The test hsf_4: the digits in order, and the files of a digit in the order of their names.",
       ],
-      centiFigure: "init-draws",
-      closingParagraphs: [
-        "1/128, standard deviation about 0.088, the narrowest histogram in the figure. The gains and offsets are not drawn at all. Each SSMax gain starts at 1, so the multiplier begins as plain ln(n + e), and each LeRoPE offset at 0, so every band begins at its base speed. AdamW's two moments start at zero for all 148,376 numbers.",
-        "You might reasonably ask why the scale matters at all after the last section. For most of these matrices the forward pass barely sees it. Scale W_V, W_O or Down by any positive factor and the normalized write comes out the same. The table is normalized at every lookup and at the readout. Scaling W_Q and W_K together cancels in their shared divisor. Only Up, whose output passes through SiLU before any norm, feels its own scale. All of this holds up to the ε inside RMSNorm.",
-        "What the scale still sets is the pace of learning. AdamW moves an entry by at most about the learning rate per update, whatever the gradient's size. An entry that starts near 0.125 therefore changes by a larger fraction of itself than one near 1 would. For a matrix whose scale the function ignores, that fraction is what moves the function. So the initial size is a learning-rate setting in disguise, and weight decay keeps adjusting it.",
-      ],
-      sources: [
-        { label: "The initialization law in Lean", href: initLaw },
-        { label: "The draws in two_pass_model.cpp, Model::Model", href: twoPassModel },
-      ],
+      pseudocode: data,
     },
     {
-      title: "Two sweeps, two norms",
+      title: "12. Training",
       paragraphs: [
-        "With --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit objective, the other from the picture's. Each gradient is divided by its own length, the L2 norm over all weights, before the two are added and passed to AdamW.",
-        "Why normalize? Count the terms. A picture adds 20,736 pixel losses and three control losses; the digit adds one. A loss with twenty thousand terms need not have a gradient twenty thousand times larger, but that is the worry: summed plainly, the picture could decide where the shared weights go. With the division, the gradient AdamW receives is the sum of two unit vectors, and the digit and the picture get an equal say in it.",
-        "Before reading on, guess: in this run, how much larger was the picture's gradient than the digit's?",
-        "The training log records both lengths before the division, at 166 updates. The picture's was the larger every time, by a factor between 48 and 11,443, with a median of 389; at the last update it was 63. Summed plainly, the digit would have had almost no say in the direction of an update. This run does not measure what training without the division would have done, though.",
+        "K updates (§9) on batches of B examples (§8). The examples go by epochs, each in a new random order; a batch can take the end of one epoch and the start of the next. The evaluation is recognition (§10): the answer is the most probable digit.",
+        "The settings of the C++ run two-pass-w64-both: d = 64, H = 4, I = 128, depth = 4, loops = 1, K = 1650, B = 256, η_max = 0.003, modalityNorm. main is this run: training on the training part of SD19 (§11), with passes = 2 by default, then the accuracy and ce on validation; report prints the losses of every update. The v3 model has not been trained, in either two or three passes.",
       ],
-      sources: [
-        { label: "accumulate_update in two_pass_model.cpp", href: twoPassModel },
-        { label: "The modality-normalized gradient in Lean", href: leanTraining },
-      ],
-    },
-    {
-      title: "What AdamW does with a gradient",
-      paragraphs: [
-        "Plain gradient descent moves each weight by the learning rate times its gradient. A weight whose gradients run a thousand times larger then moves a thousand times further, and no single learning rate suits both. AdamW gives every weight its own sense of scale.",
-        "It keeps two running averages per weight. The first, m, averages the gradients: each update keeps 0.9 of the old m and adds 0.1 of the new gradient. That 0.9 is β₁, and it remembers roughly the last 1/(1 − 0.9) = 10 updates. The second, v, averages the squared gradients with β₂ = 0.98, a memory of about 50 updates.",
-        "Both start at zero, so early on both are too small. Dividing m by 1 − β₁^k and v by 1 − β₂^k, where k counts updates, corrects that. The corrected values are written m̂ and v̂. The step is then the learning rate times m̂ / (√v̂ + ε): the recent mean of the gradient over its recent typical size. ε = 10⁻⁸ only keeps the division safe.",
-        "Before reading on: if every gradient were a thousand times larger, how much larger would each step be?",
-      ],
-      centiFigure: "adamw-steps",
-      closingParagraphs: [
-        "Not larger at all. m̂ and √v̂ both grow a thousand times, and their ratio stays as long as √v̂ is far above ε. So the division in the previous section does not set the size of the steps. What it sets is the mix: how the digit and the picture share each update, and, since the two lengths change from batch to batch, how much each batch counts against the others.",
-        "The figure shows the second thing AdamW does. While the sign holds, the step stays close to the learning rate. Once the gradient turns to noise, positive and negative values cancel in m̂ but not in v̂, and the step shrinks to a small fraction of it.",
-        "The W stands for weight decay, applied apart from the gradient. Before each step, the trainer multiplies every weight by 1 − rate × λ, with λ = 0.1, for the table, the projection matrices and the SSMax gains. A weight that no gradient touched would end the run at 63% of its starting size, as the second small plot shows. The eight LeRoPE offsets are exempt, and their gradient is first scaled to length at most 1.",
-        "The rate itself follows the schedule in the first small plot. It climbs over the first 16 updates, 1% of 1,650, holds at the peak of 0.003 until update 1,485, and falls along half a cosine to zero over the last 165. The very last update runs at rate zero, so it changes only the moments.",
-      ],
-      sources: [
-        { label: "Kingma and Ba, Adam", href: "https://arxiv.org/abs/1412.6980" },
-        { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization", href: "https://arxiv.org/abs/1711.05101" },
-        { label: "Adam::step and rate in two_pass_main.cpp", href: twoPassMain },
-        { label: "The schedule in Lean", href: centiSchedule },
-        { label: "The two-pass update in Lean", href: leanTraining },
-      ],
-    },
-    {
-      title: "How many digits does a number need?",
-      paragraphs: [
-        "Every number so far has been a 32-bit float, FP32. Capri-Centi's matrix products do not use all of it: the operands of every projection, feed-forward and readout product are rounded to TF32 in both passes, and the products are added in FP32. Why throw digits away, and why only there?",
-        "A float stores a sign, an exponent and a mantissa, and means ±1.mantissa × 2^exponent: scientific notation in base two. The exponent sets the range. The mantissa sets the precision, and each mantissa bit halves the gap between neighboring numbers.",
-        "FP32 spends 8 bits on the exponent and 23 on the mantissa. TF32, NVIDIA's TensorFloat-32, keeps the 8 and only the first 10 of the 23. BF16, Google Brain's bfloat16, keeps the 8 and 7, which makes it exactly the upper half of an FP32 word. Capri-Centi does not use BF16; it is in the figure because many mixed-precision runs do. The figure follows one number, 0.1, through all three, then one matrix product, then one update.",
-        "Before reading on: if a TF32 product is good to about one part in 2,900, why not keep the weights themselves in TF32?",
-      ],
-      centiFigure: "precision-bits",
-      closingParagraphs: [
-        "Because the updates are small. A change smaller than half the gap to the next number rounds away. Near 0.1 that gap is 0.000061 in TF32 and 0.00049 in BF16. At update 1,640, deep in the cooldown, the rate is 0.000027, so even a full-rate step vanishes in both, while FP32's gap there is 0.0000000075. Mixed-precision training keeps an FP32 master copy of the weights for this reason, and Capri-Centi keeps its weights and AdamW's moments in FP32.",
-        "Then why round at all? Tensor cores, the matrix units of NVIDIA GPUs since Ampere, take TF32 or BF16 operands and add their products in FP32. Strict FP32 operands go to the ordinary CUDA cores instead. Here the rounding stays inside LibTorch's matrix products. Attention, RMSNorm and the rotation run in the experiment's own CUDA kernels in FP32, and each kernel was checked against the same arithmetic in FP64, to within 5 × 10⁻⁶.",
-        "Where does the time go, then? With these kernels an update took about 8.4 seconds of GPU time on the laptop: 40% in attention, a quarter in the projection and RMS kernels and a fifth in the TF32 matrix products. The rounding touches only the smallest of the three.",
-      ],
-      sources: [
-        { label: "Micikevicius et al., Mixed Precision Training", href: "https://arxiv.org/abs/1710.03740" },
-        { label: "Kalamkar et al., A Study of BFLOAT16 for Deep Learning Training", href: "https://arxiv.org/abs/1905.12322" },
-        { label: "The TF32 setting in two_pass_main.cpp", href: twoPassMain },
-        { label: "The FP32 row kernels in two_pass_rows.cu", href: twoPassRows },
-        readme,
-      ],
-    },
-    {
-      title: "The whole model in one listing",
-      paragraphs: [
-        "Each piece has had a section of its own: the tiles, the two passes, the positions, the block, the norms, the starting values, the optimizer and the sampler. Here they are in one listing, in the order the code runs them, so one piece can be checked against another.",
-        "Before reading it, try one question: in recognition order, which rows does pixel 30 of tile 100 see?",
-        "To read it: rows are vectors of 64 numbers, row numbers start at 0, and · between a row and a matrix is a matrix product. The header names the code and the Lean each part follows.",
-      ],
-      pseudocode: modelPseudocode,
-      closingParagraphs: [
-        "Pixel 30 of tile 100 sees 101 stream rows, IMAGE and the rows of tiles 0 to 99, then pixels 0 to 30 of its own tile: 132 keys. Of everything the earlier tiles held, only their rows remain, one row of 64 numbers each.",
-        "The listing leaves out how the trainer makes this fast: pass 1 once per distinct tile, the stream's keys and values lent to every fork, micro-batches of four pictures, and the fused kernels. These change the speed and the last digits of some sums, not the arithmetic written here.",
-        "The listing is written by hand. The Lean files state the same model formally, and the proofs check what they state: every padded pixel is fresh exactly once, a picture costs 20,736 ln 256 + 3 ln 4 nats at zero weights and the digit ln 10, and every loss is differentiable in every weight through both passes. Nothing checks the Lean against the C++, so the code stays the referee for what was trained.",
-      ],
-      sources: [
-        { label: "The two-pass model in two_pass_model.cpp", href: twoPassModel },
-        { label: "The training loop and AdamW in two_pass_main.cpp", href: twoPassMain },
-        { label: "The sampler in two_pass_draw.cpp", href: twoPassDraw },
-        { label: "Tiles in Lean", href: leanTiles },
-        { label: "Layout in Lean", href: leanLayout },
-        { label: "The two passes and their losses in Lean", href: leanModel },
-        { label: "The update in Lean", href: leanTraining },
-      ],
-    },
-    {
-      title: "What the code reports",
-      paragraphs: [
-        "Three commands report on the model: training, evaluation, and draw with --given-digits. These are the fields that the sections above lean on.",
-      ],
-      table: {
-        caption: "Logged fields of centi-two-pass",
-        headings: ["Log field", "Written by", "What it measures"],
-        rows: [
-          ["digit_grad_norm, image_grad_norm", "Training", "Length of each objective's gradient before the division."],
-          ["distinct_tiles", "Training", "Distinct tiles of the batch, which pass 1 reads, out of 65,536."],
-          ["prior_digit_ce", "Training and evaluation", "Digit loss in the drawing order, where only TEXT precedes the digit."],
-          ["byte_loss, given_byte_loss", "Evaluation", "Nats per picture for the 20,736 pixel predictions, picture first and name first."],
-          ["label_gain", "Evaluation", "Nats per picture that naming the digit first saves on the pixels and END_IMAGE."],
-          ["recognized_as_asked", "draw --given-digits", "Drawings of an asked digit that the same model, reading them picture first, names as asked."],
-        ],
-      },
-      sources: [{ label: "The log lines in two_pass_main.cpp", href: twoPassMain }, readme],
-    },
-    {
-      title: "What has been measured",
-      paragraphs: [
-        "The run two-pass-w64-both trained this model, 148,376 weights, with --both-orders and --modality-norm on an RTX 3050 Laptop GPU. A budget of four hours at 30.2 pictures per second fit 1,650 updates of 256 pictures: 422,390 pictures, 1.53 passes over the 275,446 training digits. Training took 3.9 hours, and evaluating both held-out sets took another 4.7 minutes.",
-        "There is one run and no baseline in this article, so the numbers below say how this model did, not how much any one design choice helped. Before looking, place a bet: of 100 drawings, ten of each asked digit, how many will the model itself read back as the digit it was asked to draw?",
-      ],
-      table: {
-        caption: "two-pass-w64-both; losses in nats",
-        headings: ["Measure", "Validation", "HSF 4"],
-        rows: [
-          ["Digits named correctly", "98.76%", "95.55%"],
-          ["Digit loss", "0.042", "0.145"],
-          ["Pixels per picture, picture first", "214.6", "211.0"],
-          ["Pixels per picture, name first", "213.4", "210.2"],
-          ["label_gain", "1.25", "0.84"],
-          ["Drawings named as asked", "28 of 100", "—"],
-        ],
-      },
-      closingParagraphs: [
-        "It names digits well. With 68,861 and 58,646 digits, the standard error of each accuracy is at most 0.11 points. That does not cover the luck of the training seed, and there is only one seed. HSF 4, written by a different population, comes out 3.2 points lower.",
-        "A picture costs about 214 nats, or 0.0104 per pixel prediction: about 310 bits for all 20,736 predictions. Most pixels are paper, and the model predicts them almost for free. The last training batch cost about as much per prediction as validation, 0.0107 against 0.0104 nats, so after 1.53 passes there is no sign of memorizing.",
-        "Now the consistency check from earlier. Try it: the ten digits are close to equally frequent, with an entropy of 2.301 nats in the training pool and in HSF 4 alike. What label_gain would a consistent model show?",
-        "It predicts 2.301 − 0.042 = 2.26 nats on validation and 2.301 − 0.145 = 2.16 on HSF 4. The measured gains are 1.25 and 0.84, a nat or more below both. The two orders disagree by 1.01 and 1.32 nats per picture, in the same direction on both sets. The gap says only that the orders disagree. It cannot say which of them is off.",
-        "Then the drawings. draw --given-digits drew 100 pictures at seed 17, ten of each digit, and the same weights read each one picture first. They named 28 as asked, where chance would give 10. The digits 1, 2 and 7 come out best, in 7, 6 and 7 of their ten tries, while 0, 4 and 5 never do, and the reader calls 16 of the hundred a 1 and 16 a 2. Most drawings are one or two connected strokes of a pen's width, centered where a digit would be, but most are still no numeral at all, and two are almost empty, with 5 and 53 dark pixels.",
-      ],
+      pseudocode: training,
       sources: [readme],
     },
     {
-      title: "What is still open",
+      title: "13. Drawing",
       paragraphs: [
-        "Of the two questions, the run answers one. Does a model trained on both orders draw a 7 that it then recognizes as a 7? Mostly not yet: 28 of 100. Does training on drawing cost recognition anything? That needs a pair this run does not supply: a recognition-only run of the same model on the same budget.",
-        "The count has a catch, and it cuts one way. The drawings are graded by the weights that drew them, so a high count would only show that the two orders agree with each other, not that a person would read the drawing as a 7. A low count is harder to explain away. The same reader names 98.8% of real validation digits, and it does not see the asked digit in most of the model's own drawings.",
-        "Where would better drawings come from? The hope is size and time: at 148,376 weights and 1.53 passes, the model has learned the texture of handwriting but, for most digits, not its shape. A wider model or a longer run would test that hope. Why the two orders disagree by a nat per picture is open too, and so is whether the shared tile edges earn their 4,095 extra predictions: a run whose tiles do not overlap would tell.",
+        "Drawing is reading a drawing example ((D_c), img) (§8) in which the pixels are chosen along the way: a pixel is drawn from the row that predicts it in the losses (§7). That a pixel comes next is known from the layout, so the softmax over the whole vocabulary under this condition is the softmax over the pixel tokens.",
+        "The rows go on top of the cache of the rows before them (§3): the stream is the prompt TEXT, D_c, END_TEXT, IMAGE, MEDIUM_IMAGE in one step, then the rows of finished tiles one by one; the branch of tile j is its pixels on top of the cache of the stream before the tile. A step of the branch takes all pixels up to the next one to draw, and that one is drawn from the output of the last row of the step; the pixels known by then, padding and those shared with earlier tiles, need no steps of their own.",
+        "The branch does not compute the rows from the last drawn pixel of the tile on: they predict nothing that is drawn, and the cache of the branch is not needed after the tile.",
+        "The first pixel of the canvas is predicted by the size row in the stream (§1, §5), and pixel k ≥ 1 of a tile by row k − 1 of its branch; if the first pixel of the canvas is padding, as for SD19, the prediction of the size row is not needed.",
+        "The pixels of the padding are given: the background 255, as in reading. A pixel shared with an earlier tile is taken from the canvas: its value was already chosen where reading first meets it. The last pixel of tile j − 1, which tile j starts with, is taken the same way.",
+        "A finished tile is read once more, without context, as in pass 1 (§4), and its row goes into the stream: so in drawing, too, every tile is read twice, by its branch while it is drawn and without context once it is finished. Of a tile row only its cache k̂, v is needed, for the rows after it: the branches of the next tiles, and for the last tile the END_IMAGE row and the rows after it. The tile row itself predicts the last pixel of this tile, which is already on the canvas, and for the last tile the token END_IMAGE, which the layout gives.",
+        "Drawing is the same in both models: in the three-pass model neither the clean rows nor pass 3 are needed, and the branches see the draft rows, as in training.",
+        "All B digits are drawn at once: the prompts have one length, and the pictures one layout.",
+        "Every row is computed once on top of the cache of all rows before it, so drawing computes the same rows as reading a drawing example for training, only in parts, without the tile rows from the last drawn pixel on and without the END_IMAGE row: the ln p of the chosen pixels is the −ce of their rows in the losses under the softmax over the pixel tokens.",
       ],
-      sources: [readme],
+      pseudocode: drawing,
     },
   ],
 };

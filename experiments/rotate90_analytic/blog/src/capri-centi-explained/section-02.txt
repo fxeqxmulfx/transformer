@@ -1,0 +1,84 @@
+import math
+
+import torch
+from torch import Tensor, nn
+
+EPS = 1e-5  # ε
+
+
+def rms(x: Tensor) -> Tensor:
+    """rms(x) = x / √(mean(x²) + ε), no weights.
+
+    Args:
+        x: rows [..., n], normalized along the last axis.
+
+    Returns:
+        The rows [..., n] of x, each divided by √(mean(x²) + ε) over its own n entries.
+    """
+    return x / torch.sqrt(x.square().mean(-1, keepdim=True) + EPS)
+
+
+class Embedding(nn.Module):
+    """Emb ∈ ℝ^{V×d}, init N(0, 1/d): its rows are both the input and the output of the model."""
+
+    def __init__(self, V: int, d: int) -> None:
+        """Draw Emb.
+
+        Args:
+            V: the size of the vocabulary.
+            d: the width of a row.
+        """
+        super().__init__()
+        self.emb = nn.Parameter(torch.randn(V, d) / math.sqrt(d))
+
+    def forward(self) -> Tensor:
+        """Ê = rms(Emb) [V, d], row by row: once per forward pass, then rms(Emb[tok]) = Ê[tok].
+
+        Returns:
+            Ê [V, d]: Ê[tok] is the input row of tok, and o·Ê[tok] its logit at an output row o.
+        """
+        return rms(self.emb)
+
+
+class LeRoPE(nn.Module):
+    """δ ∈ ℝ^{dh/2}, init 0: one for all blocks and heads."""
+
+    def __init__(self, dh: int) -> None:
+        """Set δ = 0.
+
+        Args:
+            dh: the width of a head, even: δ has dh/2 entries, one per band.
+        """
+        super().__init__()
+        self.delta = nn.Parameter(torch.zeros(dh // 2))
+
+    def forward(self, P: Tensor) -> Tensor:
+        """θ_j = pos_j·ω_j, ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/dh}: even bands follow p_y, odd bands p_x.
+
+        Args:
+            P: positions [..., 2] = (p_y, p_x), integer or real.
+
+        Returns:
+            θ [..., dh/2]: the angle of band j at each position.
+        """
+        dh = 2 * self.delta.numel()
+        j = torch.arange(dh // 2, device=self.delta.device)
+        omega = self.delta.exp() * 10000 ** (-4 * (j // 2).to(self.delta.dtype) / dh)
+        return P[..., j % 2].to(self.delta.dtype) * omega
+
+
+def pixels(v: Tensor, p: Tensor, table: Tensor, rope: LeRoPE, const: Constants) -> tuple[Tensor, Tensor]:
+    """The rows and angles of pixels: the input of enc (§4) and of the branches (§5).
+
+    Args:
+        v: the bytes [..., n] of n pixels, e.g. [n_t, s²] for the pixels of all n_t tiles.
+        p: their positions [..., n, 2].
+        table: Ê [V, d].
+        rope: LeRoPE, which gives the angles.
+        const: the constants of §0; here the pixel token of a byte.
+
+    Returns:
+        S: the rows [..., n, d]: Ê[pixel(v)] of each pixel.
+        θ: the angles [..., n, dh/2]: rope(p) of each pixel.
+    """
+    return table[const.pixel(v.long())], rope(p)

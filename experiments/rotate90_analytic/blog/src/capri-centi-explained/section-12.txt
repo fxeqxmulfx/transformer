@@ -1,0 +1,111 @@
+import argparse
+import itertools
+import random
+from collections.abc import Callable, Iterator
+from functools import partial
+
+
+def epochs(examples: list[Example], seed: int) -> Iterator[Example]:
+    """The examples without end, every epoch in a new random order.
+
+    Args:
+        examples: the examples of one epoch.
+        seed: the seed of the orders.
+
+    Yields:
+        The examples, epoch after epoch, each epoch a new permutation of examples.
+    """
+    rng = random.Random(seed)
+    while True:
+        yield from rng.sample(examples, len(examples))
+
+
+def train(
+    model: Model,
+    examples: list[Example],
+    K: int,
+    B: int,
+    modality_norm: bool,
+    seed: int,
+    log: Callable[[int, float, float], None],
+    peak: float = PEAK,
+) -> None:
+    """K updates (§9) by the gradient of batches of B examples (§8); log(k, L_text, L_img) after each.
+
+    Args:
+        model: the model; its parameters change in place.
+        examples: the training examples (PNG, digit).
+        K: the number of updates.
+        B: the number of examples in a batch.
+        modality_norm: whether g scales ∇L_text and ∇L_img to norm 1 each (§8).
+        seed: the seed of the order of the examples.
+        log: called with (k, L_text, L_img) after update k.
+        peak: η_max.
+    """
+    adamw = optimizer(model)
+    for k, batch in zip(range(1, K + 1), itertools.batched(epochs(examples, seed), B), strict=False):
+        L_text, L_img = gradient(model, [(load(path), c) for path, c in batch], modality_norm)
+        update(adamw, k, K, peak)
+        log(k, L_text, L_img)
+
+
+def evaluate(model: Model, examples: list[Example], B: int) -> tuple[float, float]:
+    """The accuracy and the mean −ln p(D_c) of the digits c of examples, by recognize (§10) in batches of B.
+
+    The answer to an image is the digit whose token is most probable after its TEXT row.
+
+    Args:
+        model: the model.
+        examples: the examples (PNG, digit), all images of the size MEDIUM_SIZE.
+        B: the number of images that recognize takes at once; the last batch may be shorter.
+
+    Returns:
+        accuracy: the share of the examples whose answer is their digit.
+        ce: the mean of −ln p(D_c) over the examples.
+    """
+    digits = [model.const.D(c) for c in range(10)]
+    correct = 0
+    ce = 0.0
+    with torch.no_grad():
+        for batch in itertools.batched(examples, B):
+            p = recognize(model, [load(path) for path, _ in batch])[:, digits]  # p(D_c) of the ten digits
+            labels = torch.tensor([c for _, c in batch], device=p.device)
+            correct += int((p.argmax(1) == labels).sum())
+            ce -= float(p[torch.arange(len(batch)), labels].log().sum())
+    return correct / len(examples), ce / len(examples)
+
+
+def report(K: int, k: int, L_text: float, L_img: float) -> None:
+    """Print the losses of update k of K.
+
+    Args:
+        K: the number of updates.
+        k: the update, 1 ≤ k ≤ K.
+        L_text: the mean text loss of its batch.
+        L_img: the mean image loss of its batch.
+    """
+    print(f"update={k}/{K} L_text={L_text:.4f} L_img={L_img:.2f}", flush=True)
+
+
+def main() -> None:
+    """Train on SD19 with the settings of the C++ run two-pass-w64-both, then evaluate on validation."""
+    args = argparse.ArgumentParser(description=main.__doc__)
+    args.add_argument("root", type=Path, help="the SD19 directory: by_class and writer-index")
+    args.add_argument("--passes", type=int, choices=(2, 3), default=2, help="the two-pass or the three-pass model")
+    args.add_argument("--updates", type=int, default=1650)
+    args.add_argument("--batch", type=int, default=256)
+    args.add_argument("--lr", type=float, default=PEAK)
+    args.add_argument("--no-modality-norm", action="store_true")
+    args.add_argument("--seed", type=int, default=0)
+    args.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args.add_argument("--save", type=Path, help="where to save the trained parameters")
+    a = args.parse_args()
+    torch.manual_seed(a.seed)
+    model = Model(Constants(), d=64, heads=4, inner=128, depth=4, loops=1, passes=a.passes).to(a.device)
+    examples, validation = holdout(a.root)
+    train(model, examples, a.updates, a.batch, not a.no_modality_norm, a.seed, partial(report, a.updates), a.lr)
+    if a.save:
+        torch.save(model.state_dict(), a.save)
+    accuracy, ce = evaluate(model, validation, a.batch)
+    print(f"validation accuracy={accuracy:.4f} digit_ce={ce:.4f}")
+

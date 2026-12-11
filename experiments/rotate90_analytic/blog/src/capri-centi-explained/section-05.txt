@@ -1,0 +1,24 @@
+def branches(
+    X: Tensor, v: Tensor, p: Tensor, kv: list[KV], table: Tensor, rope: LeRoPE, step: Step, const: Constants
+) -> Tensor:
+    """The rows of the branches of all tiles: branch(t) = step(concat(S[b, 0 : t], S_T))[t :], S_T every pixel.
+
+    By the cache lemma (§3) the rows S[b, 0 : t] are those of the stream at every visit, so their k̂, v come from its
+    cache with m = t, and a branch computes only its s² rows.
+
+    Args:
+        X: the rows [B, L] of a batch of stack (§1); one read is a batch of one.
+        v: the bytes [n_t, s²] of all tiles: tile j is the j-th row TILE of X (§1).
+        p: the positions [n_t, s², 2] of their pixels.
+        kv: for every visit, k̂, v [B, L, H, dh] of the rows of the stream of pass 2.
+        table: Ê [V, d].
+        rope: LeRoPE, which gives the angles.
+        step: the stack of blocks (§3).
+        const: the constants of §0; here the pixel token of a byte.
+
+    Returns:
+        The rows [n_t, s², d] of the branches, in the order of the tiles: row k is pixel k.
+    """
+    b, t = (X == TILE).nonzero(as_tuple=True)  # the example and the row of each tile, in the order of the tiles
+    out, _ = step(*pixels(v, p, table, rope, const), [tuple(x[b] for x in visit) for visit in kv], t)
+    return out

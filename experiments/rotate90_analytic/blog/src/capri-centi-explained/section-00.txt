@@ -1,0 +1,19 @@
+Image        = [256]^{H_img × W_img}        # a picture: H_img × W_img bytes
+s            = 9                            # the side of a tile, odd
+bytes        = [256]                        # the bytes of the pixels
+
+TEXT         = 0                            # control: the start of a text
+D_c          = TEXT + 1 + c,  c ∈ [10]      # a text token: the digit c
+END_TEXT     = 11                           # control: the end of a text
+Text         = Seq[{tok : TEXT < tok < END_TEXT}]
+
+IMAGE        = 12                           # control: the start of a picture
+pixel(v)     = IMAGE + 1 + v,  v ∈ bytes    # the token of a pixel with the byte v
+END_IMAGE    = 269                          # control: the end of a picture
+MEDIUM_IMAGE = 270                          # size: a 128 × 128 picture, SD19
+
+EOS          = 271                          # control: the end of an example, only a target
+V            = 272                          # the size of the vocabulary
+
+TILE         = −1                           # not a token: a tile row in X
+PAD          = −2                           # not a token: a row after the example; as a target, nothing

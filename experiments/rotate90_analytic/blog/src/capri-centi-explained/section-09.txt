@@ -1,0 +1,49 @@
+PEAK = 0.003  # η_max
+
+
+def lr(k: int, K: int, peak: float = PEAK) -> float:
+    """The rate at step k ∈ 1..K: a linear warmup, then peak, then a cosine cooldown over the last ⌊K/10⌋ steps.
+
+    Args:
+        k: the step, 1 ≤ k ≤ K.
+        K: the number of steps.
+        peak: η_max, the rate between warmup and cooldown.
+
+    Returns:
+        η_k, the rate of step k: it would reach 0 at step K + 1, so the last step is not empty.
+    """
+    warm = max(1, K // 100)
+    cool = K // 10
+    start = K - cool
+    if k <= start:
+        return peak * min(1, k / warm)
+    return peak / 2 * (1 + math.cos(math.pi * (k - start) / (cool + 1)))
+
+
+def optimizer(model: Model) -> torch.optim.AdamW:
+    """AdamW with β1 = 0.9, β2 = 0.98, ε = 10⁻⁸ and decay λ = 0.1 on every parameter but δ and the gains κ.
+
+    Args:
+        model: the model whose parameters it updates.
+
+    Returns:
+        AdamW over two groups, the decayed parameters and δ, κ without decay; update sets the rate of each step.
+    """
+    free = [model.rope.delta, *(block.gain for block in model.step.blocks)]
+    rest = [p for p in model.parameters() if not any(p is f for f in free)]
+    groups = [{"params": rest}, {"params": free, "weight_decay": 0.0}]
+    return torch.optim.AdamW(groups, lr=PEAK, betas=(0.9, 0.98), eps=1e-8, weight_decay=0.1)
+
+
+def update(adamw: torch.optim.AdamW, k: int, K: int, peak: float = PEAK) -> None:
+    """Step k of K by the gradient g in .grad (§8): AdamW at the rate lr(k, K); the parameters change in place.
+
+    Args:
+        adamw: the optimizer of optimizer(model).
+        k: the step, 1 ≤ k ≤ K.
+        K: the number of steps.
+        peak: η_max.
+    """
+    for group in adamw.param_groups:
+        group["lr"] = lr(k, K, peak)
+    adamw.step()

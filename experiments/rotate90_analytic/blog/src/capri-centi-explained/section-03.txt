@@ -1,0 +1,184 @@
+type KV = tuple[Tensor, Tensor]  # k̂, v [..., n, H, dh] of n rows at one visit
+
+
+def rot(x: Tensor, theta: Tensor) -> Tensor:
+    """rot(x, θ) = concat(cos θ ⊙ x_lo − sin θ ⊙ x_hi, sin θ ⊙ x_lo + cos θ ⊙ x_hi).
+
+    Args:
+        x: vectors [..., dh]: x_lo is the first half, x_hi the second.
+        theta: angles θ [..., dh/2] that broadcast against x without its last axis.
+
+    Returns:
+        rot(x, θ) [..., dh]: for each j ∈ [dh/2], the pair (x_lo[j], x_hi[j]) turned by θ_j.
+    """
+    lo, hi = x.chunk(2, dim=-1)
+    cos, sin = theta.cos(), theta.sin()
+    return torch.cat((cos * lo - sin * hi, sin * lo + cos * hi), dim=-1)
+
+
+class Projection(nn.Module):
+    """W_q, W_k, W_v ∈ ℝ^{d×d}, init N(0, 1/d)."""
+
+    def __init__(self, d: int, heads: int) -> None:
+        """Draw W_q, W_k, W_v.
+
+        Args:
+            d: the width of a row.
+            heads: H, the number of heads: a row splits into H parts of dh = d/H, dh even.
+        """
+        super().__init__()
+        self.heads = heads
+        self.w_q, self.w_k, self.w_v = (nn.Parameter(torch.randn(d, d) / math.sqrt(d)) for _ in range(3))
+
+    def forward(self, S: Tensor, theta: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """q̂, k̂, v of rows S at angles θ.
+
+        Q = S·W_q, K = S·W_k, V = S·W_v; concat(q_h, k_h) = rms(concat(Q_h, K_h));
+        q̂_h = rot(q_h, θ), k̂_h = rot(k_h, θ).
+
+        Args:
+            S: the rows [..., R, d].
+            theta: their angles θ [..., R, dh/2], the same for every head.
+
+        Returns:
+            q̂: the queries [..., R, H, dh], normalized together with the keys and rotated.
+            k̂: the keys [..., R, H, dh], normalized together with the queries and rotated.
+            v: the values [..., R, H, dh], neither normalized nor rotated.
+        """
+        q, k, v = ((S @ w).unflatten(-1, (self.heads, -1)) for w in (self.w_q, self.w_k, self.w_v))
+        q, k = rms(torch.cat((q, k), dim=-1)).chunk(2, dim=-1)  # one divisor per head: the ratio of |q| to |k| stays
+        theta = theta.unsqueeze(-2)  # the same angles for every head
+        return rot(q, theta), rot(k, theta), v
+
+
+def attention(q: Tensor, k: Tensor, v: Tensor, gain: Tensor, m: Tensor) -> Tensor:
+    """att [..., R, H, dh] of R rows that follow n cached rows: each mixes v over the rows it sees.
+
+    Own row i sees the cached rows u < m and the own rows up to i, so it is row t = m + i of its sequence:
+    r_u = q̂[i, h]·k̂[u, h], σ = √(mean(r²) + ε) and a = softmax(κ_h·ln(t + e)·r/σ), both over the rows it sees.
+
+    Args:
+        q: q̂ [..., R, H, dh] of the R own rows.
+        k: k̂ [..., n + R, H, dh]: the n cached rows, then the own ones.
+        v: v [..., n + R, H, dh], in the order of k.
+        gain: κ [H], the gain of each head.
+        m: how many of the n cached rows each sequence sees, [...] with m ≤ n.
+
+    Returns:
+        att [..., R, H, dh]: at own row i, Σ_u a_u·v[u] over the rows u it sees.
+    """
+    R = q.size(-3)
+    n = k.size(-3) - R
+    i = torch.arange(R, device=q.device)[:, None]  # the own row
+    u = torch.arange(n + R, device=q.device)  # the row of k and v
+    sees = torch.where(u < n, u < m[..., None, None], u - n <= i).unsqueeze(-3)  # [..., 1, R, n + R]
+    t = (m[..., None] + torch.arange(R, device=q.device)).to(q.dtype).unsqueeze(-2)  # [..., 1, R], real for ln(t + e)
+    r = torch.einsum("...ihd,...uhd->...hiu", q, k)  # [..., H, R, n + R]
+    sigma = torch.sqrt(torch.where(sees, r.square(), 0).sum(-1) / (t + 1) + EPS)  # [..., H, R]
+    z = gain[:, None, None] * torch.log(t + math.e)[..., None] * r / sigma[..., None]
+    a = torch.softmax(z.masked_fill(~sees, -torch.inf), dim=-1)
+    return torch.einsum("...hiu,...uhd->...ihd", a, v)
+
+
+class Block(nn.Module):
+    """W_O ∈ ℝ^{d×d}, W_up ∈ ℝ^{d×I}, init N(0, 1/d); W_down ∈ ℝ^{I×d}, init N(0, 1/I); κ ∈ ℝ^H, init 1."""
+
+    def __init__(self, d: int, heads: int, inner: int) -> None:
+        """Draw W_q, W_k, W_v, W_O, W_up, W_down; κ = 1.
+
+        Args:
+            d: the width of a row.
+            heads: H, the number of heads.
+            inner: I, the width of the hidden layer of the MLP.
+        """
+        super().__init__()
+        self.projection = Projection(d, heads)
+        self.w_o = nn.Parameter(torch.randn(d, d) / math.sqrt(d))
+        self.w_up = nn.Parameter(torch.randn(d, inner) / math.sqrt(d))
+        self.w_down = nn.Parameter(torch.randn(inner, d) / math.sqrt(inner))
+        self.gain = nn.Parameter(torch.ones(heads))
+
+    def forward(
+        self, S: Tensor, theta: Tensor, gamma: float, cache: KV | None = None, m: Tensor | None = None
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """OUT of rows S after the n rows of the cache, and k̂, v of all n + R rows.
+
+        Y = S + γ·rms(concat_h(att[h])·W_O), OUT = Y + γ·rms(silu(Y·W_up)·W_down).
+
+        Args:
+            S: the rows [..., R, d].
+            theta: their angles θ [..., R, dh/2].
+            gamma: γ, the scale of both residual branches.
+            cache: k̂, v [..., n, H, dh] of the n rows before S, from this block at the same visit; None when n = 0.
+            m: how many of the n cached rows each sequence sees, [...]; None when it sees all n.
+
+        Returns:
+            OUT: the rows [..., R, d] after the block.
+            k̂: the keys [..., n + R, H, dh] of all n + R rows, those of the cache first.
+            v: the values [..., n + R, H, dh] of all n + R rows, those of the cache first.
+        """
+        q, k, v = self.projection(S, theta)
+        if cache is not None:
+            k, v = torch.cat((cache[0], k), dim=-3), torch.cat((cache[1], v), dim=-3)
+        if m is None:  # every sequence sees all n cached rows
+            m = torch.full(S.shape[:-2], k.size(-3) - S.size(-2), device=S.device)
+        Y = S + gamma * rms(attention(q, k, v, self.gain, m).flatten(-2) @ self.w_o)
+        return Y + gamma * rms(nn.functional.silu(Y @ self.w_up) @ self.w_down), k, v
+
+
+def visits(depth: int, loops: int) -> list[int]:
+    """The order of the blocks: 0, the middle ones loops times, depth − 1; just (0) when depth = 1.
+
+    Args:
+        depth: the number of blocks, at least 1.
+        loops: how many times the middle blocks 1, …, depth − 2 run.
+
+    Returns:
+        The block of each visit in order; its length E is 2 + (depth − 2)·loops when depth ≥ 2.
+    """
+    if depth == 1:
+        return [0]
+    return [0, *list(range(1, depth - 1)) * loops, depth - 1]
+
+
+class Step(nn.Module):
+    """depth blocks, each with its own parameters; the middle ones run loops times."""
+
+    def __init__(self, d: int, heads: int, inner: int, depth: int, loops: int) -> None:
+        """Draw the blocks.
+
+        Args:
+            d: the width of a row.
+            heads: H, the number of heads of each block.
+            inner: I, the width of the hidden layer of the MLP of each block.
+            depth: the number of blocks, at least 1.
+            loops: how many times the middle blocks run.
+        """
+        super().__init__()
+        self.blocks = nn.ModuleList(Block(d, heads, inner) for _ in range(depth))
+        self.loops = loops
+
+    def forward(
+        self, S: Tensor, theta: Tensor, cache: list[KV] | None = None, m: Tensor | None = None
+    ) -> tuple[Tensor, list[KV]]:
+        """step(S, θ): the visits in order, each on the output of the one before; and k̂, v of every visit.
+
+        With a cache of n rows the result is the last R rows of step over the n + R rows, by the cache lemma.
+
+        Args:
+            S: the rows [..., R, d].
+            theta: their angles θ [..., R, dh/2].
+            cache: for every visit, k̂, v [..., n, H, dh] of the n rows before S; None when n = 0.
+            m: how many of the n cached rows each sequence sees, [...]; None when it sees all n.
+
+        Returns:
+            S: step(S, θ) [..., R, d].
+            kv: for every visit, k̂, v [..., n + R, H, dh] of all n + R rows: the cache of a later step.
+        """
+        order = visits(len(self.blocks), self.loops)
+        gamma = 1 / math.sqrt(2 * len(order))  # γ = 1/√(2E), E = |visits|
+        kv = []
+        for e, i in enumerate(order):  # each visit reads the output of the one before
+            S, k, v = self.blocks[i](S, theta, gamma, None if cache is None else cache[e], m)
+            kv.append((k, v))
+        return S, kv

@@ -1,0 +1,59 @@
+@torch.no_grad()
+def draw(model: Model, c: Sequence[int], generator: torch.Generator) -> tuple[np.ndarray, Tensor]:
+    """Images of the digits c, all drawn at once, and Σ ln p of the sampled pixels of each.
+
+    The rows are those of reading ((D_c), img) for training (§8), made piece by piece over the cache of the rows
+    before them (§3): a step of a branch takes the pixels up to the next drawn one, which is drawn from the output
+    of its last row. The rows from the last drawn pixel of a tile on, and the row END_IMAGE, predict nothing drawn and
+    are not made.
+
+    A pixel is drawn from the softmax over the pixel tokens: the softmax over the whole vocabulary given that a pixel
+    comes next, which the layout tells. A pixel of the padding is given, 255; a pixel shared with an earlier tile is
+    taken from the canvas; every other pixel is drawn once.
+
+    Args:
+        model: the model; MEDIUM_SIZE of its constants is the size of the images.
+        c: the B ≥ 1 digits, each in [10].
+        generator: the source of the random draws, on the device of the model.
+
+    Returns:
+        img: the images [B, H_img, W_img] of bytes, (H_img, W_img) = MEDIUM_SIZE.
+        log_p: [B], Σ ln p of the drawn pixels of each image; the given and the shared ones add nothing.
+    """
+    const, rope, step = model.const, model.rope, model.step
+    table = model.embedding()
+    B, s2 = len(c), const.s**2
+    H_img, W_img = const.MEDIUM_SIZE
+    C, n_y, n_x, a_y, a_x = canvas(H_img, W_img, const)
+    blank = np.full(const.MEDIUM_SIZE, 255, np.uint8)
+    arrays = stack([read([[const.D(x)], blank], const) for x in c])  # the layout of reading ((D_c), img)
+    X, P, _, p = (torch.as_tensor(a, device=table.device) for a in arrays)
+    p = p.unflatten(0, (B, -1))  # [B, n_t, s², 2]: tile j of example b
+    cy, cx = walk(n_y, n_x, const.s)  # the canvas cell [n_t, s²] of pixel k of tile j
+    first = np.zeros(cy.size, dtype=bool)
+    first[np.unique(cy * C.shape[1] + cx, return_index=True)[1]] = True  # where reading meets a cell first
+    inside = (a_y <= cy) & (cy < a_y + H_img) & (a_x <= cx) & (cx < a_x + W_img)
+    drawn = first.reshape(cy.shape) & inside  # a pixel of the image, met for the first time: drawn there
+    img = torch.full((B, *C.shape), 255, device=table.device)  # the canvases; the padding stays 255
+    N = 4  # the size row: TEXT, D_c, END_TEXT, IMAGE, MEDIUM_IMAGE
+    out, kv = step(table[X[:, : N + 1]], rope(P[:, : N + 1]))  # the stream up to the size row
+    o = out[:, N]  # the size row predicts the first pixel (§5)
+    pixel_rows = table[const.pixel(0) : const.pixel(255) + 1]  # Ê of the pixel tokens, in the order of bytes
+    log_p = table.new_zeros(B)
+    for j in range(n_y * n_x):
+        branch, start = kv, 0  # the branch of tile j reads the rows of the stream before the tile
+        for k in np.flatnonzero(drawn[j]):  # pixel k is drawn from the row before it
+            if k > start:  # the rows of pixels start … k − 1, all known by now, in one step
+                rows = table[const.pixel(img[:, cy[j, start:k], cx[j, start:k]])]
+                out, branch = step(rows, rope(p[:, j, start:k]), branch)
+                o = out[:, -1]
+            logp = torch.log_softmax(o @ pixel_rows.T, dim=-1)
+            byte = torch.multinomial(logp.exp(), 1, generator=generator)
+            log_p += logp.gather(-1, byte)[:, 0]
+            img[:, cy[j, k], cx[j, k]] = byte[:, 0]
+            start = k
+        # The rows from the last drawn pixel on predict nothing that is drawn: the branch stops before them.
+        row = enc(img[:, cy[j], cx[j]], p[:, j], table, rope, step, const)  # tile j alone, as in pass 1
+        # Only its k̂, v, for the rows after it: it predicts the last pixel of tile j, on the canvas, or END_IMAGE.
+        _, kv = step(row[:, None], rope(P[:, N + 1 + j])[:, None], kv)
+    return img[:, a_y : a_y + H_img, a_x : a_x + W_img].to(torch.uint8).cpu().numpy(), log_p

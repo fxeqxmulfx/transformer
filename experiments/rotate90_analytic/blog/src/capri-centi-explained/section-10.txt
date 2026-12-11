@@ -1,0 +1,21 @@
+def recognize(model: Model, images: Sequence[Image]) -> Tensor:
+    """The distribution [B, V] of the token after the TEXT row that follows each of B images.
+
+    Args:
+        model: the model.
+        images: B ≥ 1 images of the size MEDIUM_SIZE, read at once.
+
+    Returns:
+        p [B, V]: row i is the softmax over the whole vocabulary at the TEXT row after image i.
+    """
+    const, rope, step = model.const, model.rope, model.step
+    table = model.embedding()
+    arrays = stack([read([img, []], const) for img in images])  # IMAGE, size, tiles, END_IMAGE, TEXT, END_TEXT
+    X, P, v, p = (torch.as_tensor(a, device=table.device) for a in arrays)
+    t = X.size(-1) - 2  # the TEXT row
+    X, P = X[:, : t + 1], P[:, : t + 1]
+    if model.passes == 2:  # pass 1 and the main stream of pass 2: the branches are not needed
+        OUT, _ = step(*stream(X, P, v, p, table, rope, step, const))
+    else:  # the clean rows of pass 3 come from the branches
+        OUT, _ = model(X, P, v, p, table)
+    return torch.softmax(OUT[:, t] @ table.T, dim=-1)

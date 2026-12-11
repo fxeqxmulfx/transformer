@@ -1,0 +1,94 @@
+from pathlib import Path
+
+from PIL import Image as PIL
+
+type Example = tuple[Path, int]  # a PNG and its digit
+TRAIN = "012367"  # the partitions hsf_p of train and validation
+
+
+def load(path: Path) -> Image:
+    """A digit: 0 ink, 255 background; the PNG is RGB with R = G = B, so its gray is exact.
+
+    Args:
+        path: the PNG file.
+
+    Returns:
+        The image [H_img, W_img] of bytes.
+    """
+    return np.asarray(PIL.open(path).convert("L"))
+
+
+def writers(root: Path) -> dict[str, list[Example]]:
+    """The examples of train and validation by writer: writer-index/3c/hsf_p.mit gives the writer of every file.
+
+    Args:
+        root: the SD19 directory, with by_class and writer-index.
+
+    Returns:
+        For each writer, the examples (PNG, digit) of the partitions hsf_p, p ∈ TRAIN, in the order of the indexes.
+
+    Raises:
+        ValueError: if an index file lists fewer or more files than it declares.
+    """
+    out: dict[str, list[Example]] = {}
+    for c in range(10):
+        for p in TRAIN:
+            declared, *pairs = (root / "writer-index" / f"3{c}" / f"hsf_{p}.mit").read_text().split()
+            if len(pairs) != 2 * int(declared):
+                raise ValueError(f"incomplete writer index 3{c}/hsf_{p}")
+            for file, origin in zip(pairs[0::2], pairs[1::2], strict=True):
+                writer = origin[: origin.index("_")]
+                out.setdefault(writer, []).append((root / "by_class" / f"3{c}" / f"hsf_{p}" / file, c))
+    return out
+
+
+def holdout(root: Path) -> tuple[list[Example], list[Example]]:
+    """train and validation: validation is whole writers with ⌊(n + 2)/5⌋ of the n images, the nearest 20 %.
+
+    Writers in the order of (r_w, w), r_w the 32-bit numbers of mt19937(17) drawn in the order of the names w; the
+    0/1 subset sum over that order stops once the target is reached, and parent[m] is the first writer reaching m.
+
+    Args:
+        root: the SD19 directory, with by_class and writer-index.
+
+    Returns:
+        train: the examples of the other writers.
+        validation: the examples of the held-out writers, ⌊(n + 2)/5⌋ of all n.
+
+    Raises:
+        ValueError: if no set of whole writers has exactly that many examples, or an index file is incomplete.
+    """
+    groups = writers(root)
+    rng = np.random.RandomState(17)  # seeded as std::mt19937(17): the same 32-bit numbers
+    order = sorted((int(rng.randint(2**32, dtype=np.uint32)), w) for w in sorted(groups))
+    counts = [len(groups[w]) for _, w in order]
+    goal = (sum(counts) + 2) // 5
+    parent = np.full(goal + 1, -1)
+    parent[0] = 0
+    for i, count in enumerate(counts):
+        if parent[goal] >= 0:
+            break
+        reach = (parent[count:] < 0) & (parent[: goal + 1 - count] >= 0)  # before writer i: a 0/1 sum
+        parent[count:][reach] = i
+    if parent[goal] < 0:
+        raise ValueError("no set of whole writers has the validation size")
+    held = set()
+    m = goal
+    while m > 0:
+        held.add(int(parent[m]))
+        m -= counts[parent[m]]
+    train = [e for i, (_, w) in enumerate(order) if i not in held for e in groups[w]]
+    validation = [e for i, (_, w) in enumerate(order) if i in held for e in groups[w]]
+    return train, validation
+
+
+def hsf_4(root: Path) -> list[Example]:
+    """The test set: hsf_4, other writers than train and validation; every digit in name order.
+
+    Args:
+        root: the SD19 directory, with by_class.
+
+    Returns:
+        The examples (PNG, digit) of hsf_4: digit 0 first, and the files of a digit in name order.
+    """
+    return [(path, c) for c in range(10) for path in sorted((root / "by_class" / f"3{c}" / "hsf_4").glob("*.png"))]

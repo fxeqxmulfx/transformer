@@ -1,0 +1,44 @@
+def example(i: int, img: Image, c: int, const: Constants) -> list[Text | Image]:
+    """Example i of a batch: even ones for recognition, the image then its digit; odd ones for drawing, the reverse.
+
+    Args:
+        i: the index of the example in its batch.
+        img: the image.
+        c: its digit, c ∈ [10].
+        const: the constants of §0; here the text token D_c.
+
+    Returns:
+        seq, the input of read: [img, [D_c]] for even i, [[D_c], img] for odd i.
+    """
+    return [img, [const.D(c)]] if i % 2 == 0 else [[const.D(c)], img]
+
+
+def gradient(model: Model, batch: Sequence[tuple[Image, int]], modality_norm: bool) -> tuple[float, float]:
+    """Put g into the .grad of the parameters; return L_text, L_img = (1/B)·Σ_i losses(example(i)).
+
+    Args:
+        model: the model; the .grad of its parameters is overwritten with g.
+        batch: B ≥ 1 pairs (img, c) of an image and its digit; pair i becomes example(i).
+        modality_norm: whether g scales ∇L_text and ∇L_img to norm 1 each before adding them.
+
+    Returns:
+        L_text: the mean text loss of the batch, a number.
+        L_img: the mean image loss of the batch, a number.
+    """
+    const = model.const
+    table = model.embedding()
+    arrays = stack([read(example(i, img, c, const), const) for i, (img, c) in enumerate(batch)])
+    y = target(arrays[0], arrays[2], const)
+    X, P, v, p, y = (torch.as_tensor(a, device=table.device) for a in (*arrays, y))
+    L_text, L_img = (L / len(batch) for L in losses(*model(X, P, v, p, table), X, y, v, table, const))
+    params = list(model.parameters())
+    if modality_norm:
+        g_text = torch.autograd.grad(L_text, params, retain_graph=True, materialize_grads=True)
+        g_img = torch.autograd.grad(L_img, params, materialize_grads=True)
+        n_text, n_img = (max(math.sqrt(sum(float(d.square().sum()) for d in g)), 1e-30) for g in (g_text, g_img))
+        g = [d_text / n_text + d_img / n_img for d_text, d_img in zip(g_text, g_img, strict=True)]
+    else:
+        g = torch.autograd.grad(L_text + L_img, params, materialize_grads=True)
+    for param, d in zip(params, g, strict=True):
+        param.grad = d
+    return L_text.item(), L_img.item()

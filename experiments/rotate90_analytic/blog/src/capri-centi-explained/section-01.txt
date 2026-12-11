@@ -1,0 +1,336 @@
+from collections.abc import Sequence
+from math import ceil
+
+import numpy as np
+from torch import Tensor
+
+type Text = list[int]  # Seq[{tok : TEXT < tok < END_TEXT}]: the tokens between TEXT and END_TEXT
+type Image = np.ndarray[tuple[int, int], np.dtype[np.uint8]]  # [256]^{H_img × W_img}
+type Pos = tuple[int, int]  # (p_y, p_x)
+TILE = -1  # the row of a tile in X: not a token
+PAD = -2  # a row after the end of an example in a batch: not a token
+
+
+class Constants:
+    """The constants of §0. Other values are allowed when the layout stays correct."""
+
+    __slots__ = (
+        "END_IMAGE",
+        "END_TEXT",
+        "EOS",
+        "IMAGE",
+        "MEDIUM_IMAGE",
+        "MEDIUM_SIZE",
+        "TEXT",
+        "V",
+        "s",
+    )
+
+    def __init__(
+        self,
+        s: int = 9,
+        TEXT: int = 0,
+        END_TEXT: int = 11,
+        IMAGE: int = 12,
+        END_IMAGE: int = 269,
+        MEDIUM_IMAGE: int = 270,
+        EOS: int = 271,
+        V: int = 272,
+        MEDIUM_SIZE: tuple[int, int] = (128, 128),
+    ) -> None:
+        """Check that the layout stays correct with these values.
+
+        Args:
+            s: the side of a tile in pixels, odd and at least 3.
+            TEXT: the token that opens a text.
+            END_TEXT: the token that closes a text; the text tokens lie between TEXT and END_TEXT, at least ten.
+            IMAGE: the token that opens an image.
+            END_IMAGE: the token that closes an image; the 256 pixel tokens lie between IMAGE and END_IMAGE.
+            MEDIUM_IMAGE: the size token of an image of the size MEDIUM_SIZE.
+            EOS: the token that ends an example: the target of its last row, never a row of X.
+            V: the size of the vocabulary: the two blocks, the size token and EOS fill [V], each token once.
+            MEDIUM_SIZE: (H_img, W_img) of an image of MEDIUM_IMAGE, at least 1 × 1.
+
+        Raises:
+            ValueError: if one of these conditions fails.
+        """
+        if s < 3 or s % 2 == 0:
+            raise ValueError(f"tile side s = {s}: odd and at least 3, else the snake breaks")
+        if END_TEXT - TEXT - 1 < 10:
+            raise ValueError("the text block TEXT < tok < END_TEXT holds at least the ten digits")
+        if END_IMAGE - IMAGE - 1 != 256:
+            raise ValueError("the image block IMAGE < tok < END_IMAGE holds exactly the 256 bytes")
+        tokens = [*range(TEXT, END_TEXT + 1), *range(IMAGE, END_IMAGE + 1), MEDIUM_IMAGE, EOS]
+        if sorted(tokens) != list(range(V)):
+            raise ValueError("the two blocks, the size token and EOS fill [V], each token once")
+        if min(MEDIUM_SIZE) < 1:
+            raise ValueError("the image size is at least 1 × 1")
+        self.s = s  # tile side, odd: neighbouring tiles share a row or column of pixels
+        self.TEXT = TEXT
+        self.END_TEXT = END_TEXT
+        self.IMAGE = IMAGE
+        self.END_IMAGE = END_IMAGE
+        self.MEDIUM_IMAGE = MEDIUM_IMAGE
+        self.EOS = EOS
+        self.V = V
+        self.MEDIUM_SIZE = MEDIUM_SIZE  # (H_img, W_img) of the image of MEDIUM_IMAGE, SD19
+
+    def D(self, c: int) -> int:
+        """The text token of a digit.
+
+        Args:
+            c: the digit, c ∈ [10].
+
+        Returns:
+            D_c = TEXT + 1 + c, a token between TEXT and END_TEXT.
+        """
+        return self.TEXT + 1 + c
+
+    def pixel[T: (int, np.ndarray, Tensor)](self, v: T) -> T:
+        """The pixel token of a byte; elementwise on an array of bytes.
+
+        Args:
+            v: the byte, v ∈ [256], or an integer array of bytes, numpy or torch, wide enough to hold IMAGE + 256.
+
+        Returns:
+            pixel(v) = IMAGE + 1 + v, a token between IMAGE and END_IMAGE, of the type of v.
+        """
+        return self.IMAGE + 1 + v
+
+
+def read(
+    seq: Sequence[Text | Image], const: Constants
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Read the input into the rows of the context, their positions, and the pixels of its tiles (§1).
+
+    A text becomes TEXT, its tokens, END_TEXT; an image becomes IMAGE, the size token, its tiles in the order of the
+    snake, END_IMAGE. The cursor starts at (0, 0); a token sits at the cursor and moves it by (1, 1), a canvas starts
+    at the cursor and moves it by its size. segment lays out each text or image from its own start, so the cursor at
+    its start is the sum of the moves of those before.
+
+    Args:
+        seq: the input, texts and images in order. A text is the list of its tokens TEXT < tok < END_TEXT; an image is
+            an array [H_img, W_img] of bytes of the size MEDIUM_SIZE.
+        const: the constants of §0.
+
+    Returns:
+        X: the L rows [L] of the context: a token, or TILE for a tile; tile j is the j-th row TILE.
+        P: the positions [L, 2] of the rows; the position of a tile is that of its center, pixel (s² − 1)/2.
+        v: the bytes [n_t, s²] of the n_t tiles of all images, in order: v[j, k] is pixel k of tile j.
+        p: the positions [n_t, s², 2] of those pixels.
+
+    Raises:
+        ValueError: if a text holds a token outside TEXT < tok < END_TEXT, or an image is not of the size MEDIUM_SIZE.
+    """
+    s2 = const.s**2
+    # The pieces, joined at the end; the empty first ones keep the shapes when no text or image adds to them.
+    X, P = [np.empty(0, np.int64)], [np.empty((0, 2), np.int64)]
+    v, p = [np.empty((0, s2), np.uint8)], [np.empty((0, s2, 2), np.int64)]
+    c = np.zeros(2, np.int64)  # the cursor
+    for x in seq:
+        X_seg, P_seg, v_seg, p_seg, move = segment(x, const)
+        X.append(X_seg)
+        P.append(c + P_seg)
+        v.append(v_seg)
+        p.append(c + p_seg)
+        c = c + move
+    return np.concatenate(X), np.concatenate(P), np.concatenate(v), np.concatenate(p)
+
+
+def segment(
+    x: Text | Image, const: Constants
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The rows of one text or image, with positions counted from the cursor at its start (§1).
+
+    Args:
+        x: a text, the list of its tokens TEXT < tok < END_TEXT, or an image [H_img, W_img] of the size MEDIUM_SIZE.
+        const: the constants of §0.
+
+    Returns:
+        X: its rows [m]: TEXT, the tokens, END_TEXT; or IMAGE, MEDIUM_IMAGE, TILE for each tile, END_IMAGE.
+        P: their positions [m, 2] from its start: a token one diagonal step after the row before, a tile at its center.
+        v: the bytes [n_t, s²] of the pixels of its n_t tiles; none for a text.
+        p: the positions [n_t, s², 2] of those pixels from its start.
+        move: how far it moves the cursor: (m, m) for a text; for an image three tokens and the size of its canvas.
+
+    Raises:
+        ValueError: if a text holds a token outside TEXT < tok < END_TEXT, or an image is not of the size MEDIUM_SIZE.
+    """
+    s2 = const.s**2
+    if isinstance(x, list):  # x ∈ Text
+        tok = np.array(x, np.int64)
+        if not np.all((const.TEXT < tok) & (tok < const.END_TEXT)):
+            raise ValueError("a text holds only the tokens between TEXT and END_TEXT")
+        X = np.concatenate(([const.TEXT], tok, [const.END_TEXT]))
+        P = np.repeat(np.arange(len(X))[:, None], 2, axis=1)  # row i at (i, i)
+        return X, P, np.empty((0, s2), np.uint8), np.empty((0, s2, 2), np.int64), np.array([len(X), len(X)])
+    if x.shape != const.MEDIUM_SIZE:
+        raise ValueError(f"an image is {const.MEDIUM_SIZE}, the size of MEDIUM_IMAGE")
+    v, p = tiles(x, (2, 2), const)  # the canvas starts after IMAGE and the size token
+    C, *_ = canvas(*x.shape, const)
+    end = 2 + np.array(C.shape)  # END_IMAGE: the canvas moves the cursor by its size
+    X = np.concatenate(([const.IMAGE, const.MEDIUM_IMAGE], np.full(len(v), TILE), [const.END_IMAGE]))
+    P = np.concatenate(([(0, 0), (1, 1)], p[:, s2 // 2], [end]))  # a tile at its center, pixel (s² − 1)/2
+    return X, P, v, p, end + 1
+
+
+def canvas(H_img: int, W_img: int, const: Constants) -> tuple[Image, int, int, int, int]:
+    """The empty canvas of background 255 for n_y × n_x tiles; the image goes into it shifted by (a_y, a_x).
+
+    Args:
+        H_img: the height of the image in pixels, at least 1.
+        W_img: the width of the image in pixels, at least 1.
+        const: the constants of §0; here s, the side of a tile.
+
+    Returns:
+        C: the canvas [H_c, W_c] of background 255, H_c = n_y·(s − 1) + 1 and W_c = n_x·(s − 1) + 1.
+        n_y: the number of strips of tiles: the least odd number with n_y·(s − 1) + 1 ≥ H_img.
+        n_x: the number of tiles in a strip: the least odd number with n_x·(s − 1) + 1 ≥ W_img.
+        a_y: the rows of padding above the image: half of H_c − H_img, rounded down; the rest is below.
+        a_x: the columns of padding left of the image: half of W_c − W_img, rounded down; the rest is on the right.
+    """
+    s = const.s
+    n_y = 2 * (ceil((H_img - 1) / (s - 1)) // 2) + 1  # n_y odd, else the snake ends at the bottom left corner
+    n_x = 2 * (ceil((W_img - 1) / (s - 1)) // 2) + 1  # n_x odd, else the snake breaks at the turns
+    H_c = n_y * (s - 1) + 1
+    W_c = n_x * (s - 1) + 1
+    a_y = (H_c - H_img) // 2
+    a_x = (W_c - W_img) // 2  # padding above and left, the rest below and right
+    C: Image = np.full((H_c, W_c), 255, dtype=np.uint8)
+    return C, n_y, n_x, a_y, a_x
+
+
+def tiles(img: Image, c: Pos, const: Constants) -> tuple[np.ndarray, np.ndarray]:
+    """The tiles of the canvas of an image, in the order of one snake (§1): the bytes and positions of their pixels.
+
+    Tiles are s × s with stride s − 1, so neighbours share a row or a column of pixels; walk gives the order.
+
+    Args:
+        img: the image [H_img, W_img] of bytes; it goes into the canvas shifted by (a_y, a_x), the padding is 255.
+        c: the cursor (c_y, c_x) at which the canvas starts: canvas pixel (y, x) sits at position (c_y + y, c_x + x).
+        const: the constants of §0; here s, the side of a tile.
+
+    Returns:
+        v: the bytes [n_y·n_x, s²]: v[j, k] is pixel k of tile j, tiles and pixels in the order of the snake.
+        p: the positions [n_y·n_x, s², 2] of those pixels.
+    """
+    H_img, W_img = img.shape
+    C, n_y, n_x, a_y, a_x = canvas(H_img, W_img, const)
+    C[a_y : a_y + H_img, a_x : a_x + W_img] = img
+    y, x = walk(n_y, n_x, const.s)
+    return C[y, x], np.stack((c[0] + y, c[1] + x), axis=-1)
+
+
+def walk(n_y: int, n_x: int, s: int) -> tuple[np.ndarray, np.ndarray]:
+    """The canvas pixel (y, x) of pixel k of tile j in one snake over n_y × n_x tiles of s × s (§1).
+
+    The strips go top to bottom, by turns left to right and right to left; a tile with even g_x walks its rows top to
+    bottom, with odd g_x bottom to top, each row as a snake. So a tile starts at the last pixel of the previous one.
+    Each of the four has its own axis: the strip g_y, the tile in it, the row dy of the tile and the pixel in the row.
+
+    Args:
+        n_y: the number of strips, odd.
+        n_x: the number of tiles in a strip, odd.
+        s: the side of a tile, odd.
+
+    Returns:
+        y: the canvas rows [n_y·n_x, s²] of the pixels.
+        x: the canvas columns [n_y·n_x, s²] of the pixels.
+    """
+    g_y = np.arange(n_y)[:, None, None, None]  # the strip
+    g_x = snake(g_y, np.arange(n_x)[:, None, None], n_x)  # the tile in it: [n_y, n_x, 1, 1]
+    dy = snake(g_x, np.arange(s)[:, None], s)  # the row of the tile: [n_y, n_x, s, 1]
+    dx = snake(g_y + dy, np.arange(s), s)  # the pixel in the row: [n_y, n_x, s, s]
+    y = np.broadcast_to(g_y * (s - 1) + dy, dx.shape)
+    x = g_x * (s - 1) + dx
+    return y.reshape(n_y * n_x, s * s), x.reshape(n_y * n_x, s * s)
+
+
+def snake(r: np.ndarray, i: np.ndarray, m: int) -> np.ndarray:
+    """Cell i of row r of a snake over m cells: forward in an even row, backward in an odd one; elementwise.
+
+    Args:
+        r: the numbers of the rows; only their parity matters.
+        i: the steps along the rows, in [m]; broadcast against r.
+        m: the length of a row.
+
+    Returns:
+        i where r is even, m − 1 − i where r is odd.
+    """
+    return np.where(r % 2 == 0, i, m - 1 - i)
+
+
+def unread(X: np.ndarray, v: np.ndarray, const: Constants) -> list[Text | Image]:
+    """The inverse of read on its outputs: unread(X, v) = seq for X, P, v, p = read(seq).
+
+    Args:
+        X: the rows [L] of a context made by read.
+        v: the bytes [n_t, s²] of its tiles. The positions are not needed: walk tells where each pixel lies on the
+            canvas, and the size of an image comes from its size token.
+        const: the constants of §0.
+
+    Returns:
+        The input seq: a text as the list of its tokens, an image as the array [H_img, W_img] without the padding.
+    """
+    seq: list[Text | Image] = []
+    t = j = 0  # the row and the tile at which the next text or image starts
+    while t < len(X):
+        if X[t] == const.TEXT:
+            end = t + X[t:].tolist().index(const.END_TEXT)
+            seq.append(X[t + 1 : end].tolist())
+            t = end + 1
+        else:  # IMAGE, MEDIUM_IMAGE, the tiles, END_IMAGE
+            H_img, W_img = const.MEDIUM_SIZE
+            C, n_y, n_x, a_y, a_x = canvas(H_img, W_img, const)
+            y, x = walk(n_y, n_x, const.s)
+            C[y, x] = v[j : j + n_y * n_x]  # a pixel shared by two tiles has one byte in both
+            seq.append(C[a_y : a_y + H_img, a_x : a_x + W_img].copy())  # the image without the padding
+            t, j = t + 3 + n_y * n_x, j + n_y * n_x
+    return seq
+
+
+def target(X: np.ndarray, v: np.ndarray, const: Constants) -> np.ndarray:
+    """The targets of the main stream (§1): the first tokens of the rows, shifted by one, and EOS after the last.
+
+    Row t predicts the first token of row t + 1, and the last row of an example EOS. The first token of a token is
+    itself, that of a tile the token of the pixel the tile starts with: after the size token the first pixel of the
+    canvas, after a row TILE the last pixel of that tile, shared with the next. The target PAD means nothing: in a
+    batch of stack the rows PAD get it.
+
+    Args:
+        X: the rows [L] of a context made by read, or [B, L] of a batch made by stack.
+        v: the bytes [n_t, s²] of its tiles: tile j is the j-th row TILE of X.
+        const: the constants of §0.
+
+    Returns:
+        The tokens [..., L] that the rows predict, one per row; PAD where a row predicts nothing.
+    """
+    end = np.full((*X.shape[:-1], 1), PAD)  # after the last row
+    first = X.copy()
+    # Tile j is the j-th row TILE; int64, as IMAGE + 1 + v leaves the bytes.
+    first[X == TILE] = const.pixel(v[:, 0].astype(np.int64))
+    y = np.concatenate((first, end), axis=-1)[..., 1:]  # the first token of the next row
+    after = np.concatenate((X, end), axis=-1)[..., 1:]  # the next row
+    y[(X != PAD) & (after == PAD)] = const.EOS  # the last row of an example: nothing follows it
+    return y
+
+
+def stack(
+    reads: Sequence[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A batch of B reads: the rows padded at the end with PAD to the longest example, the tiles of all in a row.
+
+    Args:
+        reads: B ≥ 1 results X, P, v, p of read.
+
+    Returns:
+        X: the rows [B, L] of the examples, L the length of the longest; PAD after the end of a shorter one.
+        P: the positions [B, L, 2] of the rows; (0, 0) at a row PAD.
+        v: the bytes [n_t, s²] of the tiles of all examples, example by example: tile j is the j-th row TILE of X.
+        p: the positions [n_t, s², 2] of their pixels.
+    """
+    Xs, Ps, vs, ps = zip(*reads, strict=True)
+    L = max(len(X) for X in Xs)
+    X = np.stack([np.pad(X, (0, L - len(X)), constant_values=PAD) for X in Xs])
+    P = np.stack([np.pad(P, ((0, L - len(P)), (0, 0))) for P in Ps])
+    return X, P, np.concatenate(vs), np.concatenate(ps)

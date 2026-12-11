@@ -1,0 +1,45 @@
+def enc(v: Tensor, p: Tensor, table: Tensor, rope: LeRoPE, step: Step, const: Constants) -> Tensor:
+    """The rows of tiles: enc(T) = rms(OUT[s² − 1]), OUT, _ = step(pixels(T)).
+
+    Each tile is read without context, as the sequence of its s² pixels: the tiles do not see each other or the
+    stream, so all run at once.
+
+    Args:
+        v: the bytes [..., s²] of the tiles (§1), e.g. [n_t, s²] for the n_t tiles of a batch.
+        p: the positions [..., s², 2] of their pixels.
+        table: Ê [V, d].
+        rope: LeRoPE, which gives the angles.
+        step: the stack of blocks (§3).
+        const: the constants of §0; here the pixel token of a byte.
+
+    Returns:
+        The rows [..., d] of the tiles: rms of the output at pixel s² − 1, the last of each.
+    """
+    out, _ = step(*pixels(v, p, table, rope, const))
+    return rms(out[..., -1, :])
+
+
+def stream(
+    X: Tensor, P: Tensor, v: Tensor, p: Tensor, table: Tensor, rope: LeRoPE, step: Step, const: Constants
+) -> tuple[Tensor, Tensor]:
+    """S, θ of the stream of pass 2: Ê[X[t]] for a token, enc of its tile for a row TILE, 0 for PAD.
+
+    Args:
+        X: the rows [..., L] of one read, or [B, L] of a batch of stack (§1): a token, TILE, or PAD.
+        P: the positions [..., L, 2] of the rows.
+        v: the bytes [n_t, s²] of all tiles: tile j is the j-th row TILE of X (§1).
+        p: the positions [n_t, s², 2] of their pixels.
+        table: Ê [V, d].
+        rope: LeRoPE, which gives the angles.
+        step: the stack of blocks (§3).
+        const: the constants of §0; here the pixel token of a byte.
+
+    Returns:
+        S: the rows [..., L, d]: Ê[X[t]] for a token, enc(T) of the tile T of a row TILE, 0 for PAD.
+        θ: the angles [..., L, dh/2] of the rows.
+    """
+    tile, token = X == TILE, X >= 0
+    S = table.new_zeros(*X.shape, table.size(-1))  # a row PAD stays 0
+    S[token] = table[X[token]]
+    S[tile] = enc(v, p, table, rope, step, const)  # tile j is the j-th row TILE (§1)
+    return S, rope(P)

@@ -1,0 +1,53 @@
+class Model(nn.Module):
+    """Emb in Embedding, δ in LeRoPE, the blocks in Step; passes chooses the two-pass or the three-pass model."""
+
+    def __init__(self, const: Constants, d: int, heads: int, inner: int, depth: int, loops: int, passes: int) -> None:
+        """Draw Emb and the blocks; δ = 0.
+
+        Args:
+            const: the constants of §0.
+            d: the width of a row.
+            heads: H, the number of heads: dh = d/H, even.
+            inner: I, the width of the hidden layer of the MLP of each block.
+            depth: the number of blocks, at least 1.
+            loops: how many times the middle blocks run.
+            passes: 2 or 3, the number of passes.
+
+        Raises:
+            ValueError: if passes is neither 2 nor 3.
+        """
+        super().__init__()
+        if passes not in (2, 3):
+            raise ValueError(f"passes = {passes}: the model has two or three passes")
+        self.const = const
+        self.passes = passes
+        self.embedding = Embedding(const.V, d)
+        self.rope = LeRoPE(d // heads)
+        self.step = Step(d, heads, inner, depth, loops)
+
+    def forward(self, X: Tensor, P: Tensor, v: Tensor, p: Tensor, table: Tensor) -> tuple[Tensor, Tensor]:
+        """Every pass over a batch: the main stream, and the rows of the branches that predict the pixels.
+
+        Args:
+            X: the rows [B, L] of a batch of stack (§1); one read is a batch of one.
+            P: the positions [B, L, 2] of the rows.
+            v: the bytes [n_t, s²] of all tiles: tile j is the j-th row TILE of X.
+            p: the positions [n_t, s², 2] of their pixels.
+            table: Ê [V, d] of this forward pass.
+
+        Returns:
+            OUT: the outputs [B, L, d] of the main stream, which predict the first tokens of the next rows: pass 2
+                in the two-pass model, pass 3 in the three-pass one.
+            rows: the rows [n_t, s², d] of the branches: row k < s² − 1 of tile j predicts its pixel k + 1, the row of
+                the last pixel what the row of tile j predicts in the stream.
+        """
+        const, rope, step = self.const, self.rope, self.step
+        S, theta = stream(X, P, v, p, table, rope, step, const)  # pass 1: the rows of the tiles
+        OUT, kv = step(S, theta)  # pass 2: the stream, and the branches of all tiles over it
+        rows = branches(X, v, p, kv, table, rope, step, const)
+        if self.passes == 2:
+            return OUT, rows
+        S = S.clone()
+        S[X == TILE] = rms(rows[:, -1])  # the clean rows: rms of each branch at the last pixel
+        OUT, _ = step(S, theta)  # pass 3
+        return OUT, rows

@@ -1,0 +1,27 @@
+def losses(
+    OUT: Tensor, rows: Tensor, X: Tensor, y: Tensor, v: Tensor, table: Tensor, const: Constants
+) -> tuple[Tensor, Tensor]:
+    """Σ ce over every row that predicts something, split by the target tok: the text tokens, and the rest.
+
+    ce(o, tok) = ln Σ_u e^{z_u} − z_tok with the logits z = o·Êᵀ over the whole vocabulary.
+
+    Args:
+        OUT: the outputs [B, L, d] of the main stream.
+        rows: the rows [n_t, s², d] of the branches.
+        X: the rows [B, L] of the batch (§1): tile j is the j-th row TILE.
+        y: the targets [B, L] of the main stream (§1, target): PAD where a row predicts nothing.
+        v: the bytes [n_t, s²] of the tiles: pixel k + 1 of a tile is the target of row k < s² − 1 of its branch.
+        table: Ê [V, d].
+        const: the constants of §0.
+
+    Returns:
+        L_text: Σ ce over the targets TEXT < tok < END_TEXT, a scalar.
+        L_img: Σ ce over the other targets, the pixels and the control tokens, a scalar.
+    """
+    keep = y != PAD
+    w = torch.cat((const.pixel(v[:, 1:].long()), y[X == TILE][:, None]), dim=1)  # the last pixel: as its tile row
+    o = torch.cat((OUT[keep], rows.flatten(0, 1)))
+    tok = torch.cat((y[keep], w.flatten()))
+    ce = nn.functional.cross_entropy(o @ table.T, tok, reduction="none")
+    text = (const.TEXT < tok) & (tok < const.END_TEXT)
+    return ce[text].sum(), ce[~text].sum()
