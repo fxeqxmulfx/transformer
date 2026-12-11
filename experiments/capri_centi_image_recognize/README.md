@@ -136,7 +136,7 @@ An update has the shape it has in `centi-v3`. Pass 1 runs once per distinct tile
 - **Pass 1 backward.** The two gradients of modality normalization return through pass 1 together, visit by visit, so q, k and v are recomputed once for both.
 - **SiLU.** silu(U) is kept from the forward pass instead of being recomputed.
 
-On the RTX 3050 Laptop GPU, with `--micro 8 --encode-chunk 2048`, an update of 256 images took 7.8 s when a fork read 80 pixels, 33.0 images per second against 27.5 for `centi-v3` with `--micro 4`, in 3.4 GB. In an Nsight Systems profile, the attention kernels take 47% of the GPU time, the matrix products 23%, elementwise kernels 17% and the projection 10%. The attention computes its scores in FP32 on the CUDA cores, one thread per query row, and is what to speed up next.
+On the RTX 3050 Laptop GPU, with `--micro 8 --encode-chunk 2048`, an update of 256 images took 7.8 s when a fork read 80 pixels, 33.0 images per second against 27.5 for `centi-v3` with `--micro 4`, in 3.4 GB. In an Nsight Systems profile, the attention kernels take 47% of the GPU time, the matrix products 23%, elementwise kernels 17% and the projection 10%. The attention computes its scores in FP32 on the CUDA cores, one thread per query row, and was what to speed up next: see [Speed on this GPU](#speed-on-this-gpu).
 
 The sources are the [header](v3_cuda.hpp), the [kernels and the update](v3_cuda.cu), the [command line](v3_cuda_main.cpp) and the [check](v3_cuda_check.cpp). `centi-v3-cuda-check` links `centi-v3` and gives both programs the same FP64 weights, with δ and κ perturbed, and the same images, whose top three quarters are background:
 
@@ -161,6 +161,7 @@ After as many images, this run makes more errors than `two-pass-w64-both`: 1.71%
 `centi-v3 draw` drew ten of each digit from the imported checkpoint at seed 17, 100 in 27 s. Its sheet puts the asked digit above each column and the number of the sample before each row. The same model reads 16 of the 100 drawings as the asked digit, against 28 for `two-pass-w64-both`, a gap of about two binomial standard errors of the difference, from one training run and one sampling seed each. Ones come out as asked 6 times of 10 and threes 3 times, and zeros, fives and sixes never do. One of the six ones has only 9 dark pixels, and one six is the empty canvas, which the sampler drew with ln p = −5.0. As in the sheets of the earlier models, most drawings are no digit: a small cluster of strokes near the center, often with specks beside it.
 
 ```bash
+build/centi-attention-check && build/centi-attention-check --time
 build/centi-v3-cuda-check
 run=runs/v3-cuda-w64
 mkdir -p $run && cp build/centi-v3-cuda $run/
@@ -171,6 +172,14 @@ build/centi-v3 import --run $run
 build/centi-v3 eval --data data/nist-sd19 --run $run --eval-batch 16 --eval-images 4096 > $run/import-eval.log
 build/centi-v3 draw --run $run --limit 100 --eval-batch 100 --output $run/given-seed17.png > $run/draw.log
 ```
+
+### Speed on this GPU
+
+The time of an update below is the mean of updates 2 and 3 of the `v3-cuda-w64` command with `--steps 3`, and the median of three runs, the builds alternating run by run because the laptop's clock is not pinned. At the commit before this work an update took 7.73 s (7.69 to 7.75 in three runs). Nsight Systems then gave the four attention kernels of the forks 3.36 s of each update: their rows read their keys one row per thread, and Nsight Compute found the forward kernel limited by its shared-memory loads, one 16-byte load per four FMAs, with 81 rows in blocks of 96 threads.
+
+- **Grouped attention.** Groups of at most 96 rows, the forks and pass 1, take kernels in which one warp reads one group and each lane holds three of its rows (keys in the backward kernels of dk and dv): rows l, l + 27 and l + 54 of a tile. A key read from shared memory serves three rows. The keys are swept in ranges with a fixed number of live slots, the slots interleaved without branches. A row that does not read a key adds exact zeros there, and every row and key runs the arithmetic of the one-row kernels in their order, so the outputs agree bit for bit. An update takes 7.15 s (7.12 to 7.16).
+
+`centi-attention-check` runs both kernels on the shapes of a fork batch in both orders, on pass 1 and on edge cases (groups of 1, 2, 50, 95 and 96 rows, heads of 8 and 16 channels, 17 chunks of groups) and compares every output bit. With `--time` it times both, alternating, on the shapes of training. compute-sanitizer's memcheck, racecheck, synccheck and initcheck find no error in it.
 
 ## History
 

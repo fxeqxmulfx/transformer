@@ -40,3 +40,7 @@ target_link_libraries(centi-v3-cuda-check PRIVATE CUDA::cudart CUDA::cublas PNG:
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
   target_link_libraries(centi-v3-cuda-check PRIVATE "${${component}_library}")
 endforeach()
+
+# The grouped attention kernels against the one-row kernels, bit for bit, and their speed (--time).
+add_executable(centi-attention-check attention_check.cu two_pass_attention.cu)
+target_link_libraries(centi-attention-check PRIVATE CUDA::cudart)
