@@ -1,6 +1,7 @@
 // centi-attention-check: the grouped attention kernels of two_pass_attention.cu against the one-row
-// kernels on the shapes of centi-v3-cuda (the forks of both orders and pass 1) and on edge cases. Every
-// output must agree bit for bit. Then both are timed, alternating, on the shapes of a training update.
+// kernels on the shapes of centi-v3-cuda (the forks of both orders and pass 1) and on edge cases, with out
+// and dout heads first and in rows. Every output must agree bit for bit, and those of the grouped kernels
+// across the two layouts. Then both are timed, alternating, on the shapes of a training update.
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cmath>
@@ -15,13 +16,13 @@ extern bool two_pass_attention_grouped;
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
-                                int dh, cudaStream_t stream);
+                                int dh, bool rows, cudaStream_t stream);
 void two_pass_attention_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                  const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
                                  const float *dout, const float *lse, const float *f, const float *s2, float *dq,
                                  float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
                                  float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
-                                 cudaStream_t stream);
+                                 bool rows, cudaStream_t stream);
 int two_pass_attention_row_blocks(int P);
 
 namespace {
@@ -78,6 +79,8 @@ struct Outputs {
 struct Run {
     const Case &c;
     int BH, chunks, vis0;
+    bool inRows = false;          // out and dout in rows [B, T·P, H·dh] instead of heads first
+    std::vector<float> doutHeads; // dout heads first
     Dev<float> q, k, v, kp, vp, gain, lam, cnt, dout;
     Dev<int> visible;
     Dev<float> out, lse, f, s2, dq, dk, dv, ds, D, dgain, dkp, dvp;
@@ -91,7 +94,21 @@ struct Run {
           s2(size_t(BH) * c.T * c.P), dq(size_t(BH) * c.T * c.P * c.dh), dk(size_t(BH) * c.T * c.P * c.dh),
           dv(size_t(BH) * c.T * c.P * c.dh), ds(size_t(BH) * c.T * c.P), D(size_t(BH) * c.T * c.P),
           dgain(size_t(BH) * c.T * two_pass_attention_row_blocks(c.P)), dkp(size_t(chunks) * BH * c.Lp * c.dh),
-          dvp(size_t(chunks) * BH * c.Lp * c.dh) {}
+          dvp(size_t(chunks) * BH * c.Lp * c.dh) {
+        doutHeads = dout.get();
+    }
+    // Element (b, h, r, i) of a tensor heads first, at its place in rows: R = T·P rows a head.
+    size_t in_rows(size_t o) const {
+        const size_t R = size_t(c.T) * c.P, i = o % c.dh, r = o / c.dh % R, bh = o / c.dh / R;
+        return ((bh / c.H * R + r) * c.H + bh % c.H) * c.dh + i;
+    }
+    void layout(bool rowsLayout) {
+        inRows = rowsLayout;
+        std::vector<float> x(doutHeads.size());
+        for (size_t o = 0; o < x.size(); ++o)
+            x[inRows ? in_rows(o) : o] = doutHeads[o];
+        ok(cudaMemcpy(dout.p, x.data(), x.size() * sizeof(float), cudaMemcpyHostToDevice), "upload");
+    }
     // ln(t + e) or t + 1 for the causal index t of row p of group j.
     std::vector<float> table(bool lambda) const {
         std::vector<float> x(size_t(c.T) * c.P);
@@ -105,12 +122,12 @@ struct Run {
     const int *vis() const { return c.visible.size() > 1 ? visible.p : nullptr; }
     void forward() {
         two_pass_attention_forward(q.p, k.p, v.p, c.Lp ? kp.p : k.p, c.Lp ? vp.p : v.p, gain.p, lam.p, cnt.p, vis(), vis0,
-                                   out.p, lse.p, f.p, s2.p, BH, c.H, c.T, c.P, c.Lp, c.dh, nullptr);
+                                   out.p, lse.p, f.p, s2.p, BH, c.H, c.T, c.P, c.Lp, c.dh, inRows, nullptr);
     }
     void backward() {
         two_pass_attention_backward(q.p, k.p, v.p, c.Lp ? kp.p : k.p, c.Lp ? vp.p : v.p, lam.p, cnt.p, vis(), vis0, out.p,
                                     dout.p, lse.p, f.p, s2.p, dq.p, dk.p, dv.p, ds.p, D.p, dgain.p, dkp.p, dvp.p, chunks,
-                                    BH, c.H, c.T, c.P, c.Lp, c.dh, nullptr);
+                                    BH, c.H, c.T, c.P, c.Lp, c.dh, inRows, nullptr);
     }
     Outputs both(bool grouped) {
         for (auto *b : {&out, &lse, &f, &s2, &dq, &dk, &dv, &ds, &D, &dgain, &dkp, &dvp})
@@ -124,6 +141,12 @@ struct Run {
         o.names = {"out", "lse", "f", "s2", "dq", "dk", "dv", "ds", "D", "dgain"};
         for (auto *b : {&out, &lse, &f, &s2, &dq, &dk, &dv, &ds, &D, &dgain})
             o.all.push_back(b->get());
+        if (inRows) { // out heads first, to compare the layouts
+            std::vector<float> x(o.all[0].size());
+            for (size_t e = 0; e < x.size(); ++e)
+                x[e] = o.all[0][in_rows(e)];
+            o.all[0] = x;
+        }
         if (c.Lp > 0) {
             o.names.insert(o.names.end(), {"dkp", "dvp"});
             o.all.push_back(dkp.get()), o.all.push_back(dvp.get());
@@ -147,11 +170,9 @@ std::vector<int> fork_visible(int T, int first) {
     return v;
 }
 
-bool compare(const Case &c, std::mt19937 &rng) {
-    Run run(c, rng, gains_of(c.H));
-    const Outputs a = run.both(false), b = run.both(true);
+// Whether every output of a and b agrees bit for bit; prints those that do not.
+bool agree(const Outputs &a, const Outputs &b, const char *what) {
     bool same = true;
-    std::printf("%-26s", c.name.c_str());
     for (size_t i = 0; i < a.all.size(); ++i) {
         const auto &x = a.all[i], &y = b.all[i];
         size_t bad = 0, first = x.size();
@@ -160,10 +181,24 @@ bool compare(const Case &c, std::mt19937 &rng) {
                 bad += 1, first = std::min(first, e);
         if (bad) {
             same = false;
-            std::printf("\n  %s: %zu of %zu differ, first at %zu: %.9g vs %.9g", a.names[i].c_str(), bad, x.size(), first,
-                        double(x[first]), double(y[first]));
+            std::printf("\n  %s, %s: %zu of %zu differ, first at %zu: %.9g vs %.9g", what, a.names[i].c_str(), bad,
+                        x.size(), first, double(x[first]), double(y[first]));
         }
     }
+    return same;
+}
+
+// The one-row and the grouped kernels, heads first and in rows; the grouped kernels in both layouts.
+bool compare(const Case &c, std::mt19937 &rng) {
+    Run run(c, rng, gains_of(c.H));
+    std::printf("%-26s", c.name.c_str());
+    run.layout(false);
+    const Outputs heads = run.both(true);
+    bool same = agree(run.both(false), heads, "heads first");
+    run.layout(true);
+    const Outputs rows = run.both(true);
+    same = agree(run.both(false), rows, "rows") && same;
+    same = agree(heads, rows, "grouped, heads first against rows") && same;
     std::printf(same ? " identical\n" : "\n");
     return same;
 }

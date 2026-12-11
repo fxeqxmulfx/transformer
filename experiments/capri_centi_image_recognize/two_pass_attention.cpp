@@ -11,13 +11,13 @@ int two_pass_attention_row_blocks(int P);
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
-                                int dh, cudaStream_t stream);
+                                int dh, bool rows, cudaStream_t stream);
 void two_pass_attention_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                  const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
                                  const float *dout, const float *lse, const float *f, const float *s2, float *dq,
                                  float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
                                  float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
-                                 cudaStream_t stream);
+                                 bool rows, cudaStream_t stream);
 
 namespace twopass {
 namespace {
@@ -77,7 +77,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                                        count.data_ptr<float>(), vis.defined() ? vis.data_ptr<int>() : nullptr,
                                        int(visible[0]), out.data_ptr<float>(), stats[0].data_ptr<float>(),
                                        stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), int(B * H), int(H),
-                                       int(q.size(2)), int(P), int(kp.size(2)), int(dh), stream());
+                                       int(q.size(2)), int(P), int(kp.size(2)), int(dh), false, stream());
             C10_CUDA_KERNEL_LAUNCH_CHECK();
             ctx->save_for_backward({q, k, v, kp, vp, gain, lambda, count, out, stats});
             return out;
@@ -143,7 +143,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                 stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), dq.data_ptr<float>(), dk.data_ptr<float>(),
                 dv.data_ptr<float>(), rowStats[0].data_ptr<float>(), rowStats[1].data_ptr<float>(),
                 dgainPart.data_ptr<float>(), parts[0].data_ptr<float>(), parts[1].data_ptr<float>(), int(chunks),
-                int(B * H), int(H), int(T), int(P), int(Lp), int(dh), stream());
+                int(B * H), int(H), int(T), int(P), int(Lp), int(dh), false, stream());
             C10_CUDA_KERNEL_LAUNCH_CHECK();
             auto dkp = Lp ? parts[0].sum(0) : torch::zeros_like(kp), dvp = Lp ? parts[1].sum(0) : torch::zeros_like(vp);
             return {dq, dk, dv, dkp, dvp, dgainPart.sum({0, 2}), Tensor(), Tensor(), Tensor()};

@@ -23,7 +23,16 @@ constexpr float Eps = 1e-5f;
 
 struct Shapes {
     int H, T, P, Lp;
+    int os; // floats from a row of out and dout to the next: DH heads first, H·DH in rows
 };
+
+// Where row p of group j of head bh starts in out and dout: heads first [B, H, T·P, DH] when os = DH, or
+// in rows [B, T·P, H·DH], the layout of the matrix products, when os = H·DH.
+template <int DH> __device__ size_t out_row(const Shapes &s, int bh, int j, int p) {
+    const size_t r = size_t(j) * s.P + p;
+    return s.os == DH ? (size_t(bh) * s.T * s.P + r) * DH
+                      : (size_t(bh / s.H) * s.T * s.P + r) * s.os + size_t(bh % s.H) * DH;
+}
 
 template <int DH> struct Keys {
     const float *own, *pre; // [P][DH] of this group, [Lp][DH] of this (b, h)
@@ -109,7 +118,7 @@ __global__ void __launch_bounds__(Rows) forward_kernel(const float *__restrict__
     if (valid) {
 #pragma unroll
         for (int d = 0; d < DH; ++d)
-            out[row * DH + d] = acc[d] / den;
+            out[out_row<DH>(s, bh, j, p) + d] = acc[d] / den;
         lse[row] = m + logf(den);
         fo[row] = f;
         s2o[row] = s2;
@@ -142,8 +151,8 @@ __global__ void __launch_bounds__(Rows) rows_kernel(const float *__restrict__ q,
 #pragma unroll
     for (int d = 0; d < DH; ++d) {
         qr[d] = valid ? q[row * DH + d] : 0.f;
-        dor[d] = valid ? dout[row * DH + d] : 0.f;
-        D = fmaf(dor[d], valid ? out[row * DH + d] : 0.f, D);
+        dor[d] = valid ? dout[out_row<DH>(s, bh, j, p) + d] : 0.f;
+        D = fmaf(dor[d], valid ? out[out_row<DH>(s, bh, j, p) + d] : 0.f, D);
     }
     const float l = valid ? lse[row] : 0.f, f = valid ? fo[row] : 0.f, s2 = valid ? s2o[row] : 1.f;
     // dq = Σ dr k with dr = f a (da - D) + 2 ds r, and ds needs df over every key first: one pass
@@ -195,12 +204,13 @@ __global__ void __launch_bounds__(Rows) rows_kernel(const float *__restrict__ q,
 // The query rows a key kernel reads, RT at a time: q, do and the row scalars f, lse, D, ds.
 template <int DH> struct RowTile {
     float q[RT][DH], g[RT][DH], f[RT], l[RT], D[RT], ds[RT];
-    __device__ void load(const float *q0, const float *g0, const float *f0, const float *l0, const float *D0,
+    // g0: rows gs floats apart.
+    __device__ void load(const float *q0, const float *g0, int gs, const float *f0, const float *l0, const float *D0,
                          const float *ds0, int n) {
         for (int i = threadIdx.x; i < RT * DH; i += blockDim.x) {
             const int r = i / DH, d = i % DH;
             q[r][d] = r < n ? q0[size_t(r) * DH + d] : 0.f;
-            g[r][d] = r < n ? g0[size_t(r) * DH + d] : 0.f;
+            g[r][d] = r < n ? g0[size_t(r) * gs + d] : 0.f;
         }
         for (int r = threadIdx.x; r < RT; r += blockDim.x) {
             f[r] = r < n ? f0[r] : 0.f;
@@ -246,8 +256,8 @@ __global__ void __launch_bounds__(Rows) own_kernel(const float *__restrict__ q, 
     }
     for (int p0 = blockIdx.z * Rows; p0 < s.P; p0 += RT) {
         const int n = min(RT, s.P - p0);
-        tile.load(q + (base + p0) * DH, dout + (base + p0) * DH, fo + base + p0, lse + base + p0, Dbuf + base + p0,
-                  dsbuf + base + p0, n);
+        tile.load(q + (base + p0) * DH, dout + out_row<DH>(s, bh, j, p0), s.os, fo + base + p0, lse + base + p0,
+                  Dbuf + base + p0, dsbuf + base + p0, n);
         __syncthreads();
         if (valid)
             for (int r = max(0, kk - p0); r < n; ++r)
@@ -288,7 +298,7 @@ __global__ void __launch_bounds__(Rows) prefix_kernel(const float *__restrict__ 
         const size_t base = (size_t(bh) * s.T + j) * s.P;
         for (int p0 = 0; p0 < s.P; p0 += RT) {
             const int n = min(RT, s.P - p0);
-            tile.load(q + (base + p0) * DH, dout + (base + p0) * DH, fo + base + p0, lse + base + p0,
+            tile.load(q + (base + p0) * DH, dout + out_row<DH>(s, bh, j, p0), s.os, fo + base + p0, lse + base + p0,
                       Dbuf + base + p0, dsbuf + base + p0, n);
             __syncthreads();
             if (valid && u < vis)
@@ -455,7 +465,7 @@ __global__ void __launch_bounds__(GW * 32) forward_grouped(const float *__restri
             const size_t row = size_t(g) * s.P + lane + S * i;
 #pragma unroll
             for (int d = 0; d < DH; ++d)
-                out[row * DH + d] = acc[i][d] / den[i];
+                out[out_row<DH>(s, bh, j, lane + S * i) + d] = acc[i][d] / den[i];
             lse[row] = mx[i] + logf(den[i]);
             fo[row] = f[i];
             s2o[row] = s2[i];
@@ -489,15 +499,15 @@ __global__ void __launch_bounds__(GW * 32) rows_grouped(const float *__restrict_
     for (int i = 0; i < G; ++i) {
         const int p = lane + S * i;
         const bool valid = lane < S && p < s.P;
-        const size_t row = size_t(g) * s.P + (valid ? p : 0);
+        const size_t row = size_t(g) * s.P + (valid ? p : 0), o = out_row<DH>(s, bh, j, valid ? p : 0);
         nRow[i] = valid ? vis + p + 1 : 0;
         last[i] = vis + min(s.P, S * (i + 1));
         D[i] = 0;
 #pragma unroll
         for (int d = 0; d < DH; ++d) {
             qr[i][d] = valid ? q[row * DH + d] : 0.f;
-            dor[i][d] = valid ? dout[row * DH + d] : 0.f;
-            D[i] = fmaf(dor[i][d], valid ? out[row * DH + d] : 0.f, D[i]);
+            dor[i][d] = valid ? dout[o + d] : 0.f;
+            D[i] = fmaf(dor[i][d], valid ? out[o + d] : 0.f, D[i]);
         }
         l[i] = valid ? lse[row] : 0.f, f[i] = valid ? fo[row] : 0.f, s2[i] = valid ? s2o[row] : 1.f;
     }
@@ -561,12 +571,12 @@ __global__ void __launch_bounds__(GW * 32) rows_grouped(const float *__restrict_
 template <int DH> struct WarpRows {
     float q[GT][DH], g[GT][DH];
     float4 x[GT]; // f, lse, D, ds
-    // Lane l loads row l of the GT rows from q0 on, if it is below n.
-    __device__ void load(const float *q0, const float *g0, const float *f0, const float *l0, const float *D0,
+    // Lane l loads row l of the GT rows from q0 on (from g0 on, rows gs floats apart), if it is below n.
+    __device__ void load(const float *q0, const float *g0, int gs, const float *f0, const float *l0, const float *D0,
                          const float *ds0, int lane, int n) {
         if (lane < n) {
             copy_row<DH>(q[lane], q0 + size_t(lane) * DH);
-            copy_row<DH>(g[lane], g0 + size_t(lane) * DH);
+            copy_row<DH>(g[lane], g0 + size_t(lane) * gs);
             x[lane] = make_float4(f0[lane], l0[lane], D0[lane], ds0[lane]);
         }
     }
@@ -644,8 +654,8 @@ __global__ void __launch_bounds__(GW * 32) own_grouped(const float *__restrict__
     };
     for (int p0 = 0; p0 < s.P; p0 += GT) {
         const int n = min(GT, s.P - p0);
-        tile.load(q + (base + p0) * DH, dout + (base + p0) * DH, fo + base + p0, lse + base + p0, Dbuf + base + p0,
-                  dsbuf + base + p0, lane, n);
+        tile.load(q + (base + p0) * DH, dout + out_row<DH>(s, g / s.T, g % s.T, p0), s.os, fo + base + p0,
+                  lse + base + p0, Dbuf + base + p0, dsbuf + base + p0, lane, n);
         __syncwarp();
         int r = 0;
         for (; r < min(n, S - p0); ++r)
@@ -707,8 +717,8 @@ __global__ void __launch_bounds__(32) prefix_grouped(const float *__restrict__ q
         const size_t base = (size_t(bh) * s.T + j) * s.P;
         for (int p0 = 0; p0 < s.P; p0 += GT) {
             const int n = min(GT, s.P - p0);
-            tile.load(q + (base + p0) * DH, dout + (base + p0) * DH, fo + base + p0, lse + base + p0, Dbuf + base + p0,
-                      dsbuf + base + p0, lane, n);
+            tile.load(q + (base + p0) * DH, dout + out_row<DH>(s, bh, j, p0), s.os, fo + base + p0, lse + base + p0,
+                      Dbuf + base + p0, dsbuf + base + p0, lane, n);
             __syncwarp();
             if (live == 1)
                 rows(Const<1>{}, n);
@@ -787,8 +797,8 @@ int two_pass_attention_row_blocks(int P) { return (P + Rows - 1) / Rows; }
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
-                                int dh, cudaStream_t stream) {
-    const Shapes s{H, T, P, Lp};
+                                int dh, bool rows, cudaStream_t stream) {
+    const Shapes s{H, T, P, Lp, rows ? H * dh : dh};
     if (dh == 16)
         forward_dh<16>(q, k, v, kp, vp, gain, lam, cnt, visible, vis0, out, lse, f, s2, BH, s, stream);
     else
@@ -800,8 +810,8 @@ void two_pass_attention_backward(const float *q, const float *k, const float *v,
                                  const float *dout, const float *lse, const float *f, const float *s2, float *dq,
                                  float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
                                  float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
-                                 cudaStream_t stream) {
-    const Shapes s{H, T, P, Lp};
+                                 bool rows, cudaStream_t stream) {
+    const Shapes s{H, T, P, Lp, rows ? H * dh : dh};
     if (dh == 16)
         backward_dh<16>(q, k, v, kp, vp, lam, cnt, visible, vis0, out, dout, lse, f, s2, dq, dk, dv, ds, D, dgainPart,
                         dkpPart, dvpPart, chunks, BH, s, stream);

@@ -19,13 +19,13 @@ int two_pass_attention_row_blocks(int P);
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
-                                int dh, cudaStream_t stream);
+                                int dh, bool rows, cudaStream_t stream);
 void two_pass_attention_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                  const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
                                  const float *dout, const float *lse, const float *f, const float *s2, float *dq,
                                  float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
                                  float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
-                                 cudaStream_t stream);
+                                 bool rows, cudaStream_t stream);
 void two_pass_rms_forward(const float *x, float *y, float *inv, long rows, int d, cudaStream_t stream);
 void two_pass_rms_backward(const float *x, const float *inv, const float *dy, float *dx, long rows, int d,
                            cudaStream_t stream);
@@ -170,24 +170,6 @@ __global__ void silu_backward(const float *__restrict__ U, const float *dS, floa
         const float u = U[i], sg = 1.f / (1.f + expf(-u));
         dU[i] = dS[i] * sg * (1.f + u * (1.f - sg));
     }
-}
-
-// A[b, r, h·dh + i] = att[((b H + h) R + r) dh + i] and back.
-__global__ void heads_to_rows(const float *__restrict__ att, float *__restrict__ A, long total, int H, int R, int dh) {
-    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
-    if (o >= total)
-        return;
-    const int i = int(o % dh), h = int(o / dh % H);
-    const long br = o / (long(dh) * H), r = br % R, b = br / R;
-    A[o] = att[((b * H + h) * R + r) * dh + i];
-}
-__global__ void rows_to_heads(const float *__restrict__ A, float *__restrict__ att, long total, int H, int R, int dh) {
-    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
-    if (o >= total)
-        return;
-    const int i = int(o % dh), h = int(o / dh % H);
-    const long br = o / (long(dh) * H), r = br % R, b = br / R;
-    att[((b * H + h) * R + r) * dh + i] = A[o];
 }
 
 // X[r] = Ê[src[r]] for a token, the row of distinct tile −1 − src[r] for a tile.
@@ -505,10 +487,10 @@ struct Angles {
 };
 
 // The activations of up to `cap` rows of one kind at every visit e < E: the input X_e (X_E is the
-// output), W_qkv's output, the attention's output and statistics, W_O's output O and its RMS, the
-// sum Y, W_up's output U and silu(U), W_down's output Dn and its RMS. q, k, v of the current visit
-// are recomputed from W_qkv's output when needed. cap is a multiple of four, so every array starts
-// on 16 bytes.
+// output), W_qkv's output, the attention's output (in rows, as the products read it) and statistics,
+// W_O's output O and its RMS, the sum Y, W_up's output U and silu(U), W_down's output Dn and its RMS.
+// q, k, v of the current visit are recomputed from W_qkv's output when needed. cap is a multiple of
+// four, so every array starts on 16 bytes.
 struct Kind {
     long cap = 0;
     int E = 0, d = 0, I = 0, H = 0;
@@ -683,7 +665,7 @@ struct Net {
     Attention mainAttention[2], forkAttention[2], tileAttention;
     Kind main, forks; // pass 1 uses the forks' activations
     // Scratch of the backward pass, sized for the largest kind.
-    Buf<float> t64a, t64b, dAtt, dU, dqkv, dp, ds, Dm, dgain, dkpPart, dvpPart, extraDk, extraDv;
+    Buf<float> t64a, dAtt, dU, dqkv, dp, ds, Dm, dgain, dkpPart, dvpPart, extraDk, extraDv;
     Buf<float> logits, mainLogits, mainLogits2, tileRows, tileInv, dTiles[2];
     Buf<int> mainSrc, mainTarget, forkTarget;
     Buf<uint8_t> batchTiles, distinctBytes;
@@ -737,10 +719,9 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     project(n, k, b, e);
     two_pass_attention_forward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), n.params.p + n.off.gain[l], a.lam.p,
                                a.cnt.p, a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
-                               b.B * H, H, a.T, a.Pg, a.Lp, n.dh, S(n));
+                               b.B * H, H, a.T, a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
-    heads_to_rows<<<blocks(R * d), Threads, 0, S(n)>>>(k.att(e), n.t64a.p, R * d, H, b.R, n.dh);
-    gemm(n, false, false, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], k.O(e));
+    gemm(n, false, false, R, d, d, k.att(e), n.params.p + n.off.wo[l], k.O(e));
     residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
     gemm(n, false, false, R, I, d, k.Y(e), n.params.p + n.off.wup[l], k.U(e));
     silu_forward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), k.Su(e), R * I);
@@ -766,10 +747,8 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     gemm(n, false, true, R, d, I, n.dU.p, n.params.p + n.off.wup[l], dX, 1);
     // Y = X + γ rms(att W_O)
     residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
-    heads_to_rows<<<blocks(R * d), Threads, 0, S(n)>>>(k.att(e), n.t64b.p, R * d, H, b.R, n.dh);
-    gemm(n, true, false, d, d, R, n.t64b.p, n.t64a.p, g + n.off.wo[l], 1);
-    gemm(n, false, true, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], n.t64b.p);
-    rows_to_heads<<<blocks(R * d), Threads, 0, S(n)>>>(n.t64b.p, n.dAtt.p, R * d, H, b.R, n.dh);
+    gemm(n, true, false, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l], 1);
+    gemm(n, false, true, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], n.dAtt.p);
     LAUNCHED();
     // att = attention(q, k, v, prefix)
     float *dq = n.dqkv.p, *dk = dq + R * d, *dv = dk + R * d;
@@ -777,7 +756,7 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     two_pass_attention_backward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), a.lam.p, a.cnt.p,
                                 a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), n.dAtt.p, k.lse(e), k.f(e), k.s2(e), dq,
                                 dk, dv, n.ds.p, n.Dm.p, n.dgain.p, n.dkpPart.p, n.dvpPart.p, chunks, b.B * H, H, a.T,
-                                a.Pg, a.Lp, n.dh, S(n));
+                                a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
     const long perHead = long(a.T) * two_pass_attention_row_blocks(a.Pg);
     gain_grad<<<dim3(std::min<long>(64, blocks(long(b.B) * perHead)), H), Threads, 0, S(n)>>>(
@@ -1058,7 +1037,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     const long Rf = std::max(long(micro) * T * P, long(chunk) * P), Rm = long(micro) * L;
     n->forks.alloc(Rf, n->E, d, I, Hh);
     n->main.alloc(Rm, n->E, d, I, Hh);
-    n->t64a.alloc(Rf * d), n->t64b.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
+    n->t64a.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
     n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d);
     n->ds.alloc(Rf * Hh), n->Dm.alloc(Rf * Hh), n->dgain.alloc(Rf * Hh);
     const long prefix = long(micro) * Hh * L * n->dh;
