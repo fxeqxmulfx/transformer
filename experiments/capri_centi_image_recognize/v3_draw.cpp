@@ -7,8 +7,8 @@ namespace centi_v3 {
 // step of the fork of a tile takes its pixels up to the next one to draw, which is drawn from the output
 // of the step's last row over the pixel tokens; a pixel of the padding is given, 255, and a pixel shared
 // with an earlier tile is taken from the canvas. The rows from the last drawn pixel of a tile on predict
-// nothing drawn, and the fork stops before them. A finished tile is read alone (enc), and its row joins
-// the main stream at the tile's center, except the last, which no fork reads.
+// nothing drawn and no other row sees the fork, so it stops before them. A finished tile is read alone
+// (enc), and its row joins the main stream at the tile's center, the last tile's too.
 Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
     centi::require(lay.drawing, "draw reads in the drawing order");
     torch::NoGradGuard guard;
@@ -16,7 +16,7 @@ Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
     const int64_t b = digits.size(0), T = c.tiles, N = lay.N, d = m.cfg.d;
     auto table = rms(m.emb);
     auto pixels = table.narrow(0, pixel(0), 256).t(); // Ê of the pixel tokens, in the order of bytes
-    Cache main(m, b, N + T, floats); // the prompt and the rows of the tiles but the last
+    Cache main(m, b, N + 1 + T, floats); // the prompt and the rows of the tiles
     std::vector<Tensor> prompt;
     for (int64_t r = 0; r <= N; ++r)
         prompt.push_back(lay.tokens[r] == Digit ? table.index_select(0, digits + D(0)).unsqueeze(1)
@@ -45,11 +45,10 @@ Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
             out.canvas.select(1, atAt[j][k]).copy_(v.squeeze(1));
             start = k;
         }
-        if (j + 1 < T) {
-            auto row = encode(m, c, out.canvas.index_select(1, at), c.walks[j]).unsqueeze(1);
-            // The row of tile j predicts the pixel tile j + 1 starts with.
-            o = advance(m, main, row, lay.posMain.narrow(0, N + 1 + j, 1)).select(1, 0);
-        }
+        auto row = encode(m, c, out.canvas.index_select(1, at), c.walks[j]).unsqueeze(1);
+        // Only its keys and values, for the rows after it: it predicts the last pixel of tile j, on the
+        // canvas, or after the last tile END_IMAGE, which the layout gives.
+        advance(m, main, row, lay.posMain.narrow(0, N + 1 + j, 1));
     }
     return out;
 }
