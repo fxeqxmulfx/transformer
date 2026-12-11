@@ -20,7 +20,7 @@ const readme = { label: "Capri-Centi README: the runs in C++", href: dataset };
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
   title: "Capri-Centi (SD19): mathematical pseudocode, v3 (WIP)",
-  lead: "The whole v3 model of Capri-Centi, one stream that reads a handwritten digit and names it or is given a digit and draws it, as mathematics and its PyTorch code. This is an English translation of the working notes, model_v3.md at revision 20f247b with the count of junction targets in §7 corrected, and a work in progress.",
+  lead: "The whole v3 model of Capri-Centi, one stream that reads a handwritten digit and names it or is given a digit and draws it, as mathematics and its PyTorch code. This is an English translation of the working notes, model_v3.md at revision b00cc0a, and a work in progress.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
   updatedAt: "2026-12-11T11:32:51Z",
