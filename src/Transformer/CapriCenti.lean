@@ -6,6 +6,7 @@ public import Transformer.CapriCenti.Stream
 public import Transformer.CapriCenti.Training
 public import Transformer.CapriCenti.TwoPass
 public import Transformer.CapriCenti.V2
+public import Transformer.CapriCenti.V3
 
 /-!
 # Capri-Centi
@@ -27,6 +28,10 @@ V2 formalizes `model_v2.md` of the capri_centi notes at revision `7c546c2`: one 
 of tiles over a padded canvas, positions placed by a cursor, the 271-token vocabulary with a size
 token, a feed-forward without the RMSNorm after SiLU, cross-entropy over the whole vocabulary
 split into text and image parts, and AdamW without decay on δ and κ.
+
+V3 formalizes `model_v3.md` at revision `5466351`: v2's canvas and positions with EOS, `target`
+by one rule, every tile read alone in pass 1, the branch of a tile reading all its pixels, its last
+row predicting what the tile row predicts, and the two-pass and three-pass models.
 
 Stream formalizes the typed causal sequence of the earlier prefix-stream program, whose code is
 in Git history at `598a48881`. Tile summaries add 2D window-grid offsets to the prefix length
