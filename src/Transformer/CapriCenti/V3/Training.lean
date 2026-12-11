@@ -6,7 +6,7 @@ public import Transformer.CapriCenti.V2.Training
 /-!
 # Capri-Centi v3: one update
 
-Source: the capri_centi notes, `model_v3.md` §8, §9 and §12 at revision `5466351`. The training is
+Source: the capri_centi notes, `model_v3.md` §8, §9 and §12 at revision `20f247b`. The training is
 that of v2, for the model chosen by `passes`. A batch holds `B` pairs of an SD19 image and its
 digit; example `i` is read in recognition order for even `i` and in drawing order for odd `i`.
 `L_text` and `L_img` sum their terms over the batch and divide by `B`. With `modalityNorm` the

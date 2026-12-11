@@ -5,7 +5,7 @@ public import Transformer.CapriCenti.V3.Block
 /-!
 # Capri-Centi v3: passes 2 and 3 and recognition
 
-Source: the capri_centi notes, `model_v3.md` §4–§6 and §10 at revision `5466351`. A token enters
+Source: the capri_centi notes, `model_v3.md` §4–§6 and §10 at revision `20f247b`. A token enters
 as its row of `Ê`, a pixel as the row of its token, at its position (`V2.pixelPoint`). In pass 2
 the stream reads a token as its row and a tile as its pass-1 row `enc(T)` at the position of its
 center (`streamHidden`); the branch of the tile at row `t` reads the stream rows

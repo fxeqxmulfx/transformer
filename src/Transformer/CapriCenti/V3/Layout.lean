@@ -5,7 +5,7 @@ public import Transformer.CapriCenti.V2.Layout
 /-!
 # Capri-Centi v3: tokens, `read` and `target`
 
-Source: the capri_centi notes, `model_v3.md` §0 and §1 at revision `5466351`, `read` and `target`.
+Source: the capri_centi notes, `model_v3.md` §0 and §1 at revision `20f247b`, `read` and `target`.
 The vocabulary is that of v2 and EOS: TEXT = 0, the digits `D_c = 1 + c`, END_TEXT = 11, IMAGE =
 12, the pixels `pixel(v) = 13 + v`, END_IMAGE = 269, the size token MEDIUM_IMAGE = 270 of a
 128 × 128 image, and EOS = 271, 272 tokens. EOS is never a row: it is the target of the last row

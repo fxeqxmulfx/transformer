@@ -7,15 +7,15 @@ public import Transformer.CapriCenti.V2.Loss
 /-!
 # Capri-Centi v3: the losses
 
-Source: the capri_centi notes, `model_v3.md` §5 and §7 at revision `5466351`. Every row with
-something to predict adds a cross-entropy over the whole vocabulary: main row `t` its `target`
-(from pass 2 in the two-pass model, from pass 3 in the three-pass one); row `k < 80` of the
-branch of a tile its pixel `k + 1`; and the row of the branch's last pixel what the tile's row
-predicts, its own pixel or END_IMAGE (`branchTerm`). The targets are the same in both models.
-`losses` splits the terms by their target: a text token goes to `L_text`, all others to `L_img`
-(`loss_eq`). At the zero checkpoint every prediction costs `ln 272`: an SD19 example in either
-order costs `ln 272` of text and `23,703 ln 272` of image, five control tokens, `289·81 + 288`
-pixels and END_IMAGE once more.
+Source: the capri_centi notes, `model_v3.md` §5 and §7 at revision `20f247b`. Every row with
+something to predict adds a cross-entropy over the whole vocabulary, `ce`, against every row of
+`Ê` (`ce_zero`): main row `t` its `target` (from pass 2 in the two-pass model, from pass 3 in the
+three-pass one); row `k < 80` of the branch of a tile its pixel `k + 1`; and the row of the
+branch's last pixel what the tile's row predicts, its own pixel or END_IMAGE (`branchTerm`). The
+targets are the same in both models. `losses` splits the terms by their target: a text token goes
+to `L_text`, all others to `L_img` (`loss_eq`). At the zero checkpoint every prediction costs
+`ln 272`: an SD19 example in either order costs `ln 272` of text and `23,703 ln 272` of image,
+five control tokens, `289·81 + 288` pixels and END_IMAGE once more.
 -/
 
 @[expose] public section
@@ -24,6 +24,27 @@ namespace Transformer.CapriCenti.V3
 
 open Capri
 open V2 (Image Pos pair sum_ite_countP)
+open Landscape.Neural (crossEntropy rmsNorm)
+
+section Ce
+
+variable {s : Shape}
+
+/-- §7, `ce(o, tok) = ln Σ_u e^{z_u} − z_tok` with the logits `z = o·Êᵀ` over the whole vocabulary. -/
+noncomputable def ce (w : Weights s) (o : Row s ℝ) (tok : Token s) : ℝ :=
+  crossEntropy (tiedLogit w o) tok
+
+theorem tiedLogit_zero (h : Row s ℝ) (q : Token s) : tiedLogit (0 : Weights s) h q = 0 := by
+  simp [tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, rmsNorm]
+
+/-- With all weights zero every logit is zero, and every prediction is uniform over the
+vocabulary. -/
+theorem ce_zero (o : Row s ℝ) (tok : Token s) : ce (0 : Weights s) o tok = Real.log (s.vocab : ℕ) := by
+  rw [ce, show tiedLogit 0 o = fun _ => 0 from funext (tiedLogit_zero o)]
+  simp only [crossEntropy, Real.exp_zero, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+    nsmul_eq_mul, mul_one, sub_zero]
+
+end Ce
 
 variable (stack : StackConfig) (w : Weights shape)
 

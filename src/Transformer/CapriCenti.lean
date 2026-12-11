@@ -29,7 +29,7 @@ of tiles over a padded canvas, positions placed by a cursor, the 271-token vocab
 token, a feed-forward without the RMSNorm after SiLU, cross-entropy over the whole vocabulary
 split into text and image parts, and AdamW without decay on δ and κ.
 
-V3 formalizes `model_v3.md` at revision `5466351`: v2's canvas and positions with EOS, `target`
+V3 formalizes `model_v3.md` at revision `20f247b`: v2's canvas and positions with EOS, `target`
 by one rule, every tile read alone in pass 1, the branch of a tile reading all its pixels, its last
 row predicting what the tile row predicts, and the two-pass and three-pass models.
 

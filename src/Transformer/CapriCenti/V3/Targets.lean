@@ -7,7 +7,7 @@ public import Transformer.CapriCenti.V2.Fresh
 /-!
 # Capri-Centi v3: the targets of an SD19 example
 
-Source: the capri_centi notes, `model_v3.md` §1, §5 and §7 at revision `5466351`. Whether row `t`
+Source: the capri_centi notes, `model_v3.md` §1, §5 and §7 at revision `20f247b`. Whether row `t`
 has a target, and whether that target is a text token, depends only on the kinds of the rows
 (`V2.Kind`): the kind of row `t + 1`, and for the last row EOS, which is no text. An SD19 example
 has 295 rows in either order, and every row has a target: one predicts the digit, five a control

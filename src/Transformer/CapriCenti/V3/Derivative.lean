@@ -6,7 +6,7 @@ public import Transformer.CapriMilli.V1.StackDerivative
 /-!
 # Capri-Centi v3: both objectives are differentiable
 
-Source: the capri_centi notes, `model_v3.md` §3–§8 at revision `5466351`. Every loss is
+Source: the capri_centi notes, `model_v3.md` §3–§8 at revision `20f247b`. Every loss is
 differentiable in all weights, through pass 1, the stream and the branches of pass 2 and, in the
 three-pass model, the clean rows and pass 3, for any stack configuration; so the coordinate
 partials of `gradient` are the gradient. The attention write is differentiable by Milli v1's

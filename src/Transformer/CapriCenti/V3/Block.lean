@@ -6,22 +6,24 @@ public import Transformer.CapriCenti.V3.Layout
 /-!
 # Capri-Centi v3: the block, the stack and pass 1
 
-Source: the capri_centi notes, `model_v3.md` §2–§4 at revision `5466351`. The block is that of
-v2, here for any shape: per head one RMS divisor for the concatenated `Q, K` (ε = 10⁻⁵), then
-LeRoPE with `ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/d_h}` (`pairedBaseFrequency`), even bands reading `p_y`;
-the scores over their RMS (ε = 10⁻⁵) times the SSMax `κ_h·ln(t + e)` on sequence row `t`;
-`Y = S + γ·rms(att·W_O)` and `OUT = Y + γ·rms(silu(Y·W_up)·W_down)`, without an RMSNorm after SiLU
-(`NormFloor`). Both writes use `γ = 1/√(2E)`, and the middle blocks are visited `loops` times
-(`ringSchedule`). `hiddenAt` runs the causal stack over the rows `0..t` of a sequence at their
-positions and reads row `t`; it reads nothing after row `t` (`hiddenAt_congr`). `ce` is the
-cross-entropy of an output row against every row of `Ê`, the logits `o·Êᵀ` of §7. LeRoPE turns a
+Source: the capri_centi notes, `model_v3.md`, its opening and §1–§4, at revision `20f247b`. The
+block is that of v2, here for any shape: per head one RMS divisor for the concatenated `Q, K`
+(ε = 10⁻⁵), then LeRoPE with `ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/d_h}` (`pairedBaseFrequency`), even
+bands reading `p_y`; the scores over their RMS (ε = 10⁻⁵) times the SSMax `κ_h·ln(t + e)` on
+sequence row `t`; `Y = S + γ·rms(att·W_O)` and `OUT = Y + γ·rms(silu(Y·W_up)·W_down)`, without an
+RMSNorm after SiLU (`NormFloor`). Both writes use `γ = 1/√(2E)`, and the middle blocks are visited
+`loops` times (`ringSchedule`). `hiddenAt` runs the causal stack over the rows `0..t` of a sequence at their
+positions and reads row `t`; it reads nothing after row `t` (`hiddenAt_congr`). LeRoPE turns a
 query and a key by the angles of their own positions, so in each band their score sees only the
 difference of the two angles (`dot_rotateHeadAt_shift`): moving every position of a sequence by
 the same amount keeps every row (`hiddenAt_shift`). Pass 1 reads a tile alone, pixel `k` at
 sequence row `k`, and keeps `rms` of the output of the last pixel (`enc`). So a tile row depends
 only on the tile's bytes and the differences of its pixels' positions (`enc_eq_of_shift`): the
-same bytes in the same order give the same row wherever the tile stands (`enc_shift`); its place
-the row gets only in the stream, at its tile's center.
+same bytes in the same order give the same row wherever the tile stands (`enc_shift`). Of its
+place a lone tile knows only the parities of its strip and its column, which set its walk
+(`offset_parity`): two tiles whose strips and columns have the same parities and whose windows
+hold the same bytes have the same row, in any image and at any place (`enc_tileOf_eq`). The rest
+of its place the row gets in the stream, at its tile's center.
 -/
 
 @[expose] public section
@@ -30,9 +32,8 @@ namespace Transformer.CapriCenti.V3
 
 open Capri
 open CapriMilli.V1 (embeddingRow rotateHeadAt queryKeyAtWith attentionWriteAtWith)
-open Landscape.Neural (rmsNorm crossEntropy silu)
-open V2 (Pos Tile point pixelPoint)
-
+open Landscape.Neural (rmsNorm silu)
+open V2 (Pos Tile cell canvas tileOf point pixelPoint)
 
 variable {s : Shape}
 
@@ -69,20 +70,6 @@ theorem hiddenAt_congr (stack : StackConfig) (w : Weights s) {t : ℕ} {point po
 example (stack : StackConfig) (w : Weights s) (t : ℕ) (input : ℕ → Row s ℝ) :
     hiddenAt stack w t Stream.globalPoint input = hiddenAt stack w t (fun i => V2.point (i, i)) input :=
   hiddenAt_congr stack w (fun _ _ => rfl) (fun _ _ => rfl)
-
-/-- §7, `ce(o, tok) = ln Σ_u e^{z_u} − z_tok` with the logits `z = o·Êᵀ` over the whole vocabulary. -/
-noncomputable def ce (w : Weights s) (o : Row s ℝ) (tok : Token s) : ℝ :=
-  crossEntropy (tiedLogit w o) tok
-
-theorem tiedLogit_zero (h : Row s ℝ) (q : Token s) : tiedLogit (0 : Weights s) h q = 0 := by
-  simp [tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, rmsNorm]
-
-/-- With all weights zero every logit is zero, and every prediction is uniform over the
-vocabulary. -/
-theorem ce_zero (o : Row s ℝ) (tok : Token s) : ce (0 : Weights s) o tok = Real.log (s.vocab : ℕ) := by
-  rw [ce, show tiedLogit 0 o = fun _ => 0 from funext (tiedLogit_zero o)]
-  simp only [crossEntropy, Real.exp_zero, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-    nsmul_eq_mul, mul_one, sub_zero]
 
 /-- One band: turning both vectors by `φ` more keeps their scalar product. -/
 theorem band_shift (A B φ x₀ x₁ y₀ y₁ : ℝ) :
@@ -123,7 +110,8 @@ theorem hiddenAt_shift (stack : StackConfig) (w : Weights s) (t : ℕ) {point po
     (c : Fin 2 → ℤ) (input : ℕ → Row s ℝ) (h : ∀ i a, (point' i).get a = (point i).get a + c a) :
     hiddenAt stack w t point' input = hiddenAt stack w t point input := by
   have e : (fun (i : Fin (t + 1)) (j : Band s) => (((point' i).get (axialBandAxis 2 j) : ℤ) : ℝ)) =
-      fun (i : Fin (t + 1)) (j : Band s) => ((point i).get (axialBandAxis 2 j) : ℝ) + ((c (axialBandAxis 2 j) : ℤ) : ℝ) := by
+      fun (i : Fin (t + 1)) (j : Band s) =>
+        ((point i).get (axialBandAxis 2 j) : ℝ) + ((c (axialBandAxis 2 j) : ℤ) : ℝ) := by
     funext i j
     rw [h]
     push_cast
@@ -168,6 +156,35 @@ theorem enc_shift (T : Tile) (d : Pos) : enc stack w (fun k => ((T k).1, (T k).2
   enc_eq_of_shift stack w ![(d.1 : ℤ), d.2] (fun _ => rfl) (fun k a => by fin_cases a <;> simp [point, Vector.get])
 
 example (T : Tile) (d : Pos) : enc stack w T = enc stack w (fun k => ((T k).1, (T k).2 + d)) :=
-  enc_eq_of_shift stack w ![-(d.1 : ℤ), -d.2] (fun _ => rfl) (fun k a => by fin_cases a <;> simp [point, Vector.get])
+  enc_eq_of_shift stack w ![-(d.1 : ℤ), -d.2] (fun _ => rfl)
+    (fun k a => by fin_cases a <;> simp [point, Vector.get])
+
+
+/-- §1: the walk of a tile depends on its strip and its column only through their parities. -/
+theorem offset_parity (g : ℕ × ℕ) (k : ℕ) : V2.offset g k = V2.offset (g.1 % 2, g.2 % 2) k := by
+  unfold V2.offset TwoPass.snake
+  split_ifs <;> simp only [Prod.mk.injEq] <;> omega
+
+/-- The opening of `model_v3.md`, §1 and §4: two tiles whose strips and columns have the same
+parities and whose 9 × 9 windows hold the same bytes have the same row, in any images and from any
+cursors. -/
+theorem enc_tileOf_eq {img img' : V2.Image} (c c' : Pos) {j j' : Fin 289}
+    (hy : (cell 17 j').1 % 2 = (cell 17 j).1 % 2) (hx : (cell 17 j').2 % 2 = (cell 17 j).2 % 2)
+    (hw : ∀ dy < 9, ∀ dx < 9, canvas img' (8 * (cell 17 j').1 + dy) (8 * (cell 17 j').2 + dx) =
+      canvas img (8 * (cell 17 j).1 + dy) (8 * (cell 17 j).2 + dx)) :
+    enc stack w (tileOf img' c' j') = enc stack w (tileOf img c j) := by
+  have ho (k : ℕ) : V2.offset (cell 17 j') k = V2.offset (cell 17 j) k := by
+    rw [offset_parity, offset_parity (cell 17 j), hy, hx]
+  refine enc_eq_of_shift stack w
+    ![((c'.1 + 8 * (cell 17 j').1 : ℕ) : ℤ) - (c.1 + 8 * (cell 17 j).1 : ℕ),
+      ((c'.2 + 8 * (cell 17 j').2 : ℕ) : ℤ) - (c.2 + 8 * (cell 17 j).2 : ℕ)] (fun k => ?_) (fun k a => ?_)
+  · simp only [tileOf, V2.place, ho]
+    exact hw _ (TwoPass.snake_lt (by omega)) _ (TwoPass.snake_lt (by omega))
+  · fin_cases a <;> simp [tileOf, V2.place, ho, point, Vector.get] <;> ring
+
+/-- A tile has the same row in both orders: the canvas starts at `(2, 2)` in recognition and at
+`(5, 5)` in drawing. -/
+example (img : V2.Image) (j : Fin 289) : enc stack w (tileOf img (5, 5) j) = enc stack w (tileOf img (2, 2) j) :=
+  enc_tileOf_eq stack w _ _ rfl rfl (fun _ _ _ _ => rfl)
 
 end Transformer.CapriCenti.V3
