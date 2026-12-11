@@ -125,6 +125,36 @@ A one-off comparison outside `check` gave the same FP64 weights and images to th
 build/centi-v3 check
 ```
 
+## centi-v3-cuda — the same model in plain CUDA
+
+`centi-v3-cuda` trains and evaluates the model of `centi-v3` without LibTorch. The matrix products run through cuBLAS, in TF32 with FP32 accumulation as LibTorch ran them. The attention uses the kernels of `two_pass_attention.cu`, and the RMS of Emb those of `two_pass_rows.cu`. The program's own kernels cover the projection, the residual RMS steps, SiLU, the cross-entropy over the vocabulary, the gathers and scatters of rows, and AdamW. Every backward pass is written out by hand. The options, batches, schedule and log are those of `centi-v3`. The checkpoint, `model.bin`, is a binary file of its own, so drawing (§13) still runs in `centi-v3`.
+
+An update has the shape it has in `centi-v3`. Pass 1 runs once per distinct tile, micro-batches then run pass 2, and pass 1 runs again from the gradients of the tile rows. Each kind of row (the main stream, the forks, the tiles of pass 1) keeps the activations of every visit, and the backward pass recomputes only q, k and v. Three changes made it faster than a direct port:
+
+- **Projection.** One thread holds one pair of bands of one head, so the threads of a warp read whole rows of W_qkv's output. The cosines and sines of the angles are computed once per update, not once per head and example, and the backward kernel sums dδ itself. The two projection kernels took a quarter of the GPU time and now take a tenth.
+- **Pass 1 backward.** The two gradients of modality normalization return through pass 1 together, visit by visit, so q, k and v are recomputed once for both.
+- **SiLU.** silu(U) is kept from the forward pass instead of being recomputed.
+
+On the RTX 3050 Laptop GPU, with `--micro 8 --encode-chunk 2048`, an update of 256 images takes 7.8 s, 33.0 images per second against 27.5 for `centi-v3` with `--micro 4`, in 3.4 GB. In an Nsight Systems profile, the attention kernels take 47% of the GPU time, the matrix products 23%, elementwise kernels 17% and the projection 10%. The attention computes its scores in FP32 on the CUDA cores, one thread per query row, and is what to speed up next.
+
+The sources are the [header](v3_cuda.hpp), the [kernels and the update](v3_cuda.cu), the [command line](v3_cuda_main.cpp) and the [check](v3_cuda_check.cpp). `centi-v3-cuda-check` links `centi-v3` and gives both programs the same FP64 weights, with δ and κ perturbed, and the same images, whose top three quarters are background:
+
+- The canvas, the tiles, the rows, positions and targets of both orders, and the number of image targets agree on 128 × 128 and five small images.
+- The FP32 batch gradient, with TF32 off, against FP64, with and without modality normalization. The four cases are 20 × 27 at width 64, 20 × 27 at width 32 with three blocks and two middle loops, 128 × 128, and 9 × 9, a single tile. Without normalization the gradient agrees within 1.1e-6, 1.8e-6, 1.5e-5 and 5.7e-7 of its largest entry; with it, within 5.8e-6, 4.2e-6, 9.7e-5 and 1.4e-6. The losses of both orders agree within a relative 6.1e-7, the distinct tiles exactly. With TF32 the gradient differs by up to about 0.2% of its largest entry.
+- The losses of both orders as evaluation computes them, and recognition: ln p within 1.3e-6 of the largest |ln p|.
+- One AdamW step against its formula, without decay on δ and κ, and a checkpoint written and read back.
+
+Each of five mutants makes the check fail: a fork that sees one row less of the main stream, dδ without its factor θ, a pixel scatter that drops its last run of rows, both gradients of modality normalization sharing one buffer in pass 1, and a tile row that predicts the second pixel of the next tile.
+
+```bash
+build/centi-v3-cuda-check
+run=runs/v3-cuda-w64
+mkdir -p $run && cp build/centi-v3-cuda $run/
+$run/centi-v3-cuda train --data data/nist-sd19 --run $run --width 64 --heads 4 --depth 4 --ffn 128 \
+  --batch 256 --lr 0.003 --updates 1700 --modality-norm --micro 8 --encode-chunk 2048 --log-every 10 \
+  --save-every 50 --eval-batch 16 --eval-images 4096 >> $run/train.log
+```
+
 ## History
 
 This directory first held `centi-recognize`, a prefix-stream model that read each digit through 361 overlapping windows in one pass. The same program also drew sums of two digits modulo a supplied number, trained on image batches for Capri-Micro's division table modulo 97 and ran a MaskEdit image-edit pilot. It was removed after commit `598a48881` together with its README sections, scripts, queues and the `digit_sum` crate. `git show 598a48881:experiments/capri_centi_image_recognize/README.md` prints its record, and its runs stay untracked under `runs/`.
