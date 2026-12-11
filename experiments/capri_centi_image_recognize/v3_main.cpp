@@ -131,6 +131,48 @@ void load(const std::string &path, Model &model, Adam *adam, const Options &o) {
     }
 }
 
+// The next numel() floats of `in` into each of `tensors`, in their order.
+void read_floats(std::ifstream &in, const std::vector<Tensor> &tensors, const std::string &path) {
+    for (const auto &t : tensors) {
+        auto host = torch::empty({t.numel()}, torch::kFloat32);
+        in.read(reinterpret_cast<char *>(host.data_ptr<float>()), t.numel() * sizeof(float));
+        require(bool(in), "Truncated checkpoint " + path);
+        t.view({-1}).copy_(host);
+    }
+}
+// A checkpoint of centi-v3-cuda, run/model.bin, as run/model.pt: the same options, step count,
+// parameters and AdamW moments. centi-v3-cuda keeps its parameters and moments as floats in the order of
+// Model::parameters(), each flattened, after "CV3C", the number of options, the options and the step count.
+int import_checkpoint(const Options &o) {
+    require(!o.run.empty(), "Supply --run DIR");
+    const auto from = o.run + "/model.bin", to = o.run + "/model.pt";
+    require(!std::filesystem::exists(to), "Checkpoint exists: " + to);
+    std::ifstream in(from, std::ios::binary);
+    char magic[4];
+    in.read(magic, 4);
+    require(in && std::string(magic, 4) == "CV3C", "Not a centi-v3-cuda checkpoint: " + from);
+    int64_t count = 0;
+    in.read(reinterpret_cast<char *>(&count), 8);
+    require(in && count == 10, "Unexpected options in " + from);
+    std::vector<int64_t> saved(count);
+    in.read(reinterpret_cast<char *>(saved.data()), count * 8);
+    Options s = o;
+    s.cfg = {saved[0], saved[1], saved[2], saved[3], saved[4]};
+    s.batch = saved[5], s.updates = saved[6], s.modalityNorm = saved[7] != 0, s.seed = int(saved[8]), s.lr = saved[9] / 1e6;
+    require(config_tensor(s).equal(torch::tensor(saved)), "Options do not survive the import");
+    Model model(s.cfg, torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA));
+    Adam adam(model);
+    in.read(reinterpret_cast<char *>(&adam.k), 8);
+    torch::NoGradGuard guard;
+    read_floats(in, model.parameters(), from);
+    read_floats(in, adam.m, from);
+    read_floats(in, adam.v, from);
+    require(in.peek() == std::ifstream::traits_type::eof(), "Checkpoint longer than its model: " + from);
+    save(to, model, adam, s);
+    std::cout << "imported=" << from << " into=" << to << " steps=" << adam.k << std::endl;
+    return 0;
+}
+
 // §12: the training examples without end, epoch e in the order of shuffle_digits with seed + e; a batch
 // may take the end of one epoch and the start of the next.
 struct Epochs {
@@ -327,7 +369,7 @@ int run(const std::string &mode, const Options &o) {
 } // namespace
 
 int main(int argc, char **argv) try {
-    require(argc >= 2, "Usage: centi-v3 check | train | eval | draw [options]");
+    require(argc >= 2, "Usage: centi-v3 check | train | eval | draw | import [options]");
     std::string mode = argv[1];
     require(torch::cuda::is_available(), "CUDA device unavailable");
     if (mode == "check") {
@@ -345,6 +387,8 @@ int main(int argc, char **argv) try {
     // Matrix products in TF32 with FP32 accumulation; everything else FP32.
     at::globalContext().setFloat32MatmulPrecision("high");
     auto o = parse(argc, argv);
+    if (mode == "import")
+        return import_checkpoint(o);
     require(mode == "train" || mode == "eval" || mode == "draw", "Unknown mode " + mode);
     return run(mode, o);
 } catch (const std::exception &e) {

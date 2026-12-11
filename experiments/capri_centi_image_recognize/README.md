@@ -127,7 +127,7 @@ build/centi-v3 check
 
 ## centi-v3-cuda — the same model in plain CUDA
 
-`centi-v3-cuda` trains and evaluates the model of `centi-v3` without LibTorch. The matrix products run through cuBLAS, in TF32 with FP32 accumulation as LibTorch ran them. The attention uses the kernels of `two_pass_attention.cu`, and the RMS of Emb those of `two_pass_rows.cu`. The program's own kernels cover the projection, the residual RMS steps, SiLU, the cross-entropy over the vocabulary, the gathers and scatters of rows, and AdamW. Every backward pass is written out by hand. The options, batches, schedule and log are those of `centi-v3`. The checkpoint, `model.bin`, is a binary file of its own. The program does not draw (§13), and `centi-v3` draws only from its own `model.pt`, so its runs have no drawings yet.
+`centi-v3-cuda` trains and evaluates the model of `centi-v3` without LibTorch. The matrix products run through cuBLAS, in TF32 with FP32 accumulation as LibTorch ran them. The attention uses the kernels of `two_pass_attention.cu`, and the RMS of Emb those of `two_pass_rows.cu`. The program's own kernels cover the projection, the residual RMS steps, SiLU, the cross-entropy over the vocabulary, the gathers and scatters of rows, and AdamW. Every backward pass is written out by hand. The options, batches, schedule and log are those of `centi-v3`. The checkpoint, `model.bin`, is a binary file of its own: the options, the step count, then the parameters and AdamW's moments as floats in the order of `centi-v3`. The program does not draw (§13). `centi-v3 import --run DIR` writes the same checkpoint as `DIR/model.pt`, from which `centi-v3` draws, evaluates or resumes training.
 
 An update has the shape it has in `centi-v3`. Pass 1 runs once per distinct tile, micro-batches then run pass 2, and pass 1 runs again from the gradients of the tile rows. Each kind of row (the main stream, the forks, the tiles of pass 1) keeps the activations of every visit, and the backward pass recomputes only q, k and v. Three changes made it faster than a direct port:
 
@@ -146,6 +146,8 @@ The sources are the [header](v3_cuda.hpp), the [kernels and the update](v3_cuda.
 
 Each of five mutants makes the check fail: a fork that sees one row less of the main stream, dδ without its factor θ, a pixel scatter that drops its last run of rows, both gradients of modality normalization sharing one buffer in pass 1, and a tile row that predicts the second pixel of the next tile.
 
+`centi-v3 import` was checked on the checkpoint of `v3-cuda-w64`. A one-off program outside the repository compared the `model.pt` it wrote with `model.bin`: the options, the step count and the 3 × 148,504 floats of the parameters and both moments agree bit for bit. `centi-v3 eval` of the imported model then counted 67,684 correct validation images and 55,560 on HSF 4, against 67,685 and 55,561 by `centi-v3-cuda` at the end of training. The digit cross-entropy agrees within a relative 1e-4 and the image losses of both orders within 1.2e-5: the two programs run their TF32 products and sums in different orders.
+
 | run | model | updates of 256 | images | training | validation | HSF 4 | digit cross-entropy, validation / HSF 4 | label gain, validation / HSF 4 |
 |---|---|---|---|---|---|---|---|---|
 | `two-pass-w64-both` | `model_en.md`, 256 tiles | 1,650 | 422,390 | 3.9 h | 98.76% | 95.55% | 0.042 / 0.145 | 1.25 / 0.84 |
@@ -162,6 +164,8 @@ mkdir -p $run && cp build/centi-v3-cuda $run/
 $run/centi-v3-cuda train --data data/nist-sd19 --run $run --width 64 --heads 4 --depth 4 --ffn 128 \
   --batch 256 --lr 0.003 --updates 1700 --modality-norm --micro 8 --encode-chunk 2048 --log-every 10 \
   --save-every 50 --eval-batch 16 --eval-images 4096 >> $run/train.log
+build/centi-v3 import --run $run
+build/centi-v3 eval --data data/nist-sd19 --run $run --eval-batch 16 --eval-images 4096 > $run/import-eval.log
 ```
 
 ## History
