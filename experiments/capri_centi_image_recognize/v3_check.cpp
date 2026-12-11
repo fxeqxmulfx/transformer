@@ -90,10 +90,12 @@ void check_canvas() {
             }
             require(int64_t(tileRows.size()) == c.tiles, "No two tile rows sit at one position");
         }
-        const int64_t forkTargets = c.tiles * (P - 1);
+        // Pixel targets: the row before each tile, rows 0 … P − 2 of each fork, and the row of the last pixel
+        // of every fork but the last; each pixel of the canvas is new at one of them.
+        const int64_t pixelTargets = c.tiles * (P + 1) - 1;
         std::cout << "canvas image=" << H << "x" << W << " canvas=" << c.Hc << "x" << c.Wc << " tiles=" << c.ny << "x"
-                  << c.nx << " offset=" << c.ay << "," << c.ax << " fork_targets=" << forkTargets
-                  << " repeated=" << forkTargets - (c.Hc * c.Wc - 1) << '\n';
+                  << c.nx << " offset=" << c.ay << "," << c.ax << " pixel_targets=" << pixelTargets
+                  << " repeated=" << pixelTargets - c.Hc * c.Wc << '\n';
     }
     Canvas sd19(128, 128, torch::kCPU);
     require(sd19.Hc == 137 && sd19.Wc == 137 && sd19.tiles == 289 && sd19.ay == 4 && sd19.ax == 4,
@@ -110,7 +112,8 @@ void check_canvas() {
             "The targets of the drawing order");
     // With Emb = 0 every target costs ln V: one in L_text, and in L_img five tokens and every pixel of
     // every tile once, the pixel a tile starts with from the row before the tile and pixel k ≥ 1 from
-    // row k − 1 of its fork.
+    // row k − 1 of its fork, and once more the target of each tile row, from the row of the last pixel of
+    // its fork.
     torch::manual_seed(3);
     Model m(Config{8, 2, 1, 8, 1}, torch::kFloat64);
     torch::NoGradGuard guard;
@@ -124,9 +127,32 @@ void check_canvas() {
         auto loss = losses(m, *lay, stream(m, *lay, tiles, labels, rows, true), tiles, labels);
         std::cout << "zero_emb order=" << (lay->drawing ? "drawing" : "recognition") << " L_text/lnV="
                   << loss.text.item<double>() / lnV << " L_img/lnV=" << loss.image.item<double>() / lnV << '\n';
-        require(lay->imageTargets == 5 + sd19.tiles * P && std::abs(loss.text.item<double>() / lnV - 1) < 1e-12 &&
+        require(lay->imageTargets == 5 + sd19.tiles * (P + 1) && std::abs(loss.text.item<double>() / lnV - 1) < 1e-12 &&
                     std::abs(loss.image.item<double>() / lnV - lay->imageTargets) < 1e-9,
-                "Every pixel of every tile is the target of one term");
+                "Every pixel of every tile is the target of one term, and every tile row's target of one more");
+    }
+    // The row of the last pixel of the fork of tile j predicts what tile row j does: its own last pixel,
+    // which tile j + 1 starts with, and after the last tile END_IMAGE. Its terms are what L_img loses when
+    // that row is zero, and each then costs ln V.
+    torch::manual_seed(4);
+    Model random(Config{8, 2, 2, 8, 1}, torch::kFloat64);
+    Canvas small(20, 27, torch::kCPU);
+    for (bool order : {false, true}) {
+        Layout lay(small, order, torch::kFloat64);
+        auto pictures = torch::randint(0, 256, {2, 20, 27}, torch::kUInt8);
+        auto digits = torch::tensor({4, 7}, torch::kInt64);
+        auto t = small.tiles_of(pictures);
+        auto out = stream(random, lay, t, digits, tile_rows(random, small, t, 64), true);
+        auto blank = out.forks.clone();
+        blank.select(2, P - 1).zero_();
+        auto gap = losses(random, lay, out, t, digits).image - losses(random, lay, Outputs{out.main, blank}, t, digits).image;
+        auto own = t.select(2, P - 1).to(torch::kInt64) + pixel(0);
+        own.select(1, small.tiles - 1).fill_(END_IMAGE);
+        auto z = torch::matmul(out.forks.select(2, P - 1), rms(random.emb).t());
+        auto want = (z.logsumexp(-1) - z.gather(-1, own.unsqueeze(-1)).squeeze(-1)).sum(1) - small.tiles * lnV;
+        const double worst = (gap - want).abs().max().item<double>();
+        std::cout << "last_fork_row order=" << (order ? "drawing" : "recognition") << " max_difference=" << worst << '\n';
+        require(worst < 1e-10, "The row of the last pixel of a fork predicts its own last pixel, END_IMAGE after the last tile");
     }
 }
 
@@ -262,7 +288,7 @@ void check_draw() {
             };
             auto fresh = c.fresh.to(k.opt.dtype());
             auto paid = logp(read.main.select(1, lay.N), tiles.select(1, 0).select(1, 0)) * fresh[0][0] +
-                        (logp(read.forks, tiles.narrow(2, 1, P - 1)) * fresh.narrow(1, 1, P - 1)).sum({1, 2});
+                        (logp(read.forks.narrow(2, 0, P - 1), tiles.narrow(2, 1, P - 1)) * fresh.narrow(1, 1, P - 1)).sum({1, 2});
             const double worst = ((paid - drawn.logp).abs().max() / drawn.logp.abs().max().clamp_min(1)).item<double>();
             auto padding = drawn.canvas.view({b, c.Hc, c.Wc}).clone();
             padding.narrow(1, c.ay, H).narrow(2, c.ax, W).fill_(255);

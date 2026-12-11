@@ -2,8 +2,9 @@
 // Capri-Centi as `model_v3.md` of the capri_centi notes describes it, the two-pass model. Pass 1 reads
 // every 9 × 9 tile of a canvas padded with background alone. Pass 2 runs the main stream over the tile
 // rows and, for each tile, a fork that reads its pixels after the rows of the stream before the tile.
-// Every row predicts the first token of the next row, and the last row EOS. The block, LeRoPE, the KV
-// cache and the CUDA kernels are those of two_pass.hpp. Section numbers in comments refer to model_v3.md.
+// Every row predicts the first token of the next row, and the last row EOS; the row of the last pixel of
+// a fork predicts what the row of its tile does. The block, LeRoPE, the KV cache and the CUDA kernels are
+// those of two_pass.hpp. Section numbers in comments refer to model_v3.md.
 #include "two_pass.hpp"
 #include <cstdint>
 #include <vector>
@@ -47,7 +48,7 @@ struct Layout {
     std::vector<int64_t> visible;  // [T]: the fork of tile j reads S[0 : N + 1 + j]
     Tensor posMain, posPix;        // [L, 2] and [T, P, 2]: (p_y, p_x), a tile row at the center of its tile
     Tensor lamMain, countMain;     // [1, L]: ln(t + e) and t + 1
-    Tensor lamFork, countFork;     // [T, P − 1]
+    Tensor lamFork, countFork;     // [T, P]
     Tensor rows, targets;          // [M]: the rows of the main stream that predict a token, and the
                                    // token or Digit; row N + j predicts the first pixel of tile j
     int64_t imageTargets;          // targets per example outside the text: main stream and forks
@@ -99,7 +100,8 @@ Tensor encode_distinct(Model &m, const Canvas &c, const Distinct &u, int64_t chu
 Tensor tile_rows(Model &m, const Canvas &c, const Tensor &tiles, int64_t chunk);
 
 // Pass 2 (§5) given the tile rows [b, T, d]: OUT of the main stream [b, L, d] and, when `forks`, of
-// the forks [b, T, P − 1, d]: the row of the last pixel of a tile predicts nothing, and nothing reads it.
+// the forks [b, T, P, d]: row k < P − 1 predicts pixel k + 1 of its tile, the row of the last pixel what
+// the row of the tile predicts.
 struct Outputs {
     Tensor main, forks;
 };

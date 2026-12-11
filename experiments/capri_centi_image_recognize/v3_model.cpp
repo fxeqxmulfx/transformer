@@ -92,13 +92,13 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
     auto t = torch::arange(L, floats).view({1, L});
     lamMain = (t + std::exp(1.)).log();
     countMain = t + 1;
-    auto tf = torch::tensor(visible, floats).view({T, 1}) + torch::arange(P - 1, floats).view({1, P - 1});
+    auto tf = torch::tensor(visible, floats).view({T, 1}) + torch::arange(P, floats).view({1, P});
     lamFork = (tf + std::exp(1.)).log();
     countFork = tf + 1;
     // §1, target: row t predicts the first token of row t + 1 and the last row EOS. The first token of a
     // tile is the pixel it starts with: after the size token the first pixel of the canvas, after a tile
     // that tile's own last pixel. Rows N … N + T − 1 stand before the tiles; losses reads their targets
-    // from the bytes.
+    // from the bytes. Every row of every fork predicts too: T·P rows more.
     std::vector<int64_t> r, tok;
     for (int64_t u = 0; u < L; ++u)
         if (u + 1 == L)
@@ -107,7 +107,7 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
             r.push_back(u), tok.push_back(tokens[u + 1]);
     rows = longs(r, {int64_t(r.size())}, dev);
     targets = longs(tok, {int64_t(tok.size())}, dev);
-    imageTargets = std::count_if(tok.begin(), tok.end(), [](int64_t x) { return x != Digit; }) + T * P;
+    imageTargets = std::count_if(tok.begin(), tok.end(), [](int64_t x) { return x != Digit; }) + T + T * P;
 }
 
 Model::Model(Config c, torch::TensorOptions floats) : cfg(c) {
@@ -240,13 +240,11 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
     }
     auto S = torch::cat(parts, 1); // [b, L, d]
     auto thetaMain = m.angles(lay.posMain);
-    // A fork reads the first F = P − 1 pixels of its tile: the row of the last one predicts nothing.
-    constexpr int64_t F = P - 1;
+    // A fork reads all P pixels of its tile.
     Tensor xp, thetaPix;
     if (forks) {
-        auto first = tiles.narrow(2, 0, F).to(torch::kInt64) + pixel(0);
-        xp = table.index_select(0, first.reshape({-1})).view({b, T * F, d});
-        thetaPix = m.angles(lay.posPix.narrow(1, 0, F).reshape({T * F, 2}));
+        xp = table.index_select(0, (tiles.to(torch::kInt64) + pixel(0)).reshape({-1})).view({b, T * P, d});
+        thetaPix = m.angles(lay.posPix.reshape({T * P, 2}));
     }
     auto empty = S.new_empty({b, H, 0, d / H});
     for (int l : m.visits()) {
@@ -254,15 +252,15 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
         auto att = attend(m, l, qm.unsqueeze(2), km.unsqueeze(2), vm.unsqueeze(2), empty, empty, lay.lamMain,
                           lay.countMain, {0});
         if (forks) {
-            // The fork of tile j: its F rows after the rows S[0 : N + 1 + j] of the main stream at this visit.
+            // The fork of tile j: its P rows after the rows S[0 : N + 1 + j] of the main stream at this visit.
             auto [qf, kf, vf] = project(m, l, xp, thetaPix);
-            auto groups = [&](const Tensor &y) { return y.view({b, H, T, F, d / H}); };
+            auto groups = [&](const Tensor &y) { return y.view({b, H, T, P, d / H}); };
             auto attF = attend(m, l, groups(qf), groups(kf), groups(vf), km, vm, lay.lamFork, lay.countFork, lay.visible);
-            xp = tail(m, l, xp, heads_last(attF, d).reshape({b, T * F, d}));
+            xp = tail(m, l, xp, heads_last(attF, d).reshape({b, T * P, d}));
         }
         S = tail(m, l, S, heads_last(att, d).reshape({b, L, d}));
     }
-    return {S, forks ? xp.view({b, T, F, d}) : Tensor()};
+    return {S, forks ? xp.view({b, T, P, d}) : Tensor()};
 }
 
 Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &tiles, const Tensor &labels) {
@@ -276,8 +274,14 @@ Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &til
     Losses result{torch::where(text, main, 0).sum(1), torch::where(text, 0, main).sum(1)};
     // Row N + j, before tile j, predicts the pixel the tile starts with.
     result.image = result.image + ce(torch::matmul(out.main.narrow(1, lay.N, T), table), bytes.select(2, 0) + pixel(0)).sum(1);
-    if (out.forks.defined()) // row k of a fork predicts pixel k + 1
-        result.image = result.image + ce(torch::matmul(out.forks, table), bytes.narrow(2, 1, P - 1) + pixel(0)).sum({1, 2});
+    if (out.forks.defined()) {
+        // Row k < P − 1 of a fork predicts pixel k + 1. The row of the last pixel predicts what the row of
+        // its tile does: the pixel the next tile starts with, and after the last tile END_IMAGE.
+        auto end = torch::full({b, 1}, END_IMAGE, bytes.options());
+        auto next = torch::cat({bytes.select(2, 0).narrow(1, 1, T - 1) + pixel(0), end}, 1);
+        auto tok = torch::cat({bytes.narrow(2, 1, P - 1) + pixel(0), next.unsqueeze(2)}, 2);
+        result.image = result.image + ce(torch::matmul(out.forks, table), tok).sum({1, 2});
+    }
     return result;
 }
 

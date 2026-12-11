@@ -252,11 +252,13 @@ void scatter_pixels(const uint8_t *bytes, const float *dX, float *dTable, long n
     const long warps = (n * take + Run - 1) / Run;
     scatter_pixels<<<blocks(warps * 32), Threads, 0, s>>>(bytes, dX, dTable, n, take, d);
 }
-// target[(i take) + k] = pixel(bytes[i P + k + 1]): row k of a fork predicts pixel k + 1.
-__global__ void fork_targets(const uint8_t *__restrict__ bytes, int *__restrict__ target, long n, int take) {
+// The targets of the forks of n tiles, T per example: target[i P + k] = pixel(bytes[i P + k + 1]). Row
+// k < P − 1 of a fork predicts pixel k + 1. The row of the last pixel predicts what the tile row does: the
+// pixel the next tile starts with, bytes[(i + 1) P], and after the last tile of an example `after`.
+__global__ void fork_targets(const uint8_t *__restrict__ bytes, int *__restrict__ target, long n, int T, int after) {
     const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
-    if (o < n * take)
-        target[o] = Pixel0 + bytes[o / take * P + o % take + 1];
+    if (o < n * P)
+        target[o] = o % P + 1 < P || (o / P + 1) % T != 0 ? Pixel0 + bytes[o + 1] : after;
 }
 
 // A warp per row of logits Z [rows, V]: with t = target ≥ 0, ce = lse − z_t joins sums[text or image]
@@ -648,10 +650,10 @@ Order::Order(const Canvas &c, bool draws) : drawing(draws) {
     }
     for (int v : c.yx)
         posPix.push_back(N + 1 + v);
-    imageTargets = T * P;
+    imageTargets = T * (P + 1); // the row before each tile and every row of each fork
     for (int r = 0; r < L; ++r) {
         target.push_back(r + 1 == L ? EOS : tokens[r + 1]);
-        imageTargets += target.back() >= 0; // the digit is text, a tile counted in T·P
+        imageTargets += target.back() >= 0; // the digit is text, a tile counted in T·(P + 1)
     }
 }
 
@@ -860,11 +862,11 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
     std::vector<int> src, target;
     main_rows(n, ord, labels, inverse, tiles, first, b, src, target);
     n.mainSrc.upload(src, S(n)), n.mainTarget.upload(target, S(n));
-    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * F, &n.forkAngles[o], &n.forkAttention[o]};
+    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * P, &n.forkAngles[o], &n.forkAttention[o]};
     const long Rm = bm.rows(), Rf = bf.rows();
     gather_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.table.p, n.tileRows.p, n.main.X(0), Rm, d);
     const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
-    gather_pixels<<<blocks(Rf * d), Threads, 0, S(n)>>>(bytes, n.table.p, n.forks.X(0), long(b) * T, F, d);
+    gather_pixels<<<blocks(Rf * d), Threads, 0, S(n)>>>(bytes, n.table.p, n.forks.X(0), long(b) * T, P, d);
     LAUNCHED();
     for (int e = 0; e < n.E; ++e) {
         forward_visit(n, n.main, bm, e, nullptr, nullptr);
@@ -872,7 +874,7 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
     }
     gemm(n, false, true, Rm, V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
     gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
-    fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, long(b) * T, F);
+    fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, long(b) * T, T, ord.target[ord.N + T]);
     if (split) {
         CK(cudaMemcpyAsync(n.mainLogits2.p, n.mainLogits.p, size_t(Rm) * V * sizeof(float), cudaMemcpyDeviceToDevice, S(n)));
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, 0, sums);
@@ -886,7 +888,7 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
 void backward2(Net &n, int o, int first, int b, int part, const float *dZmain, bool forks) {
     const Order &ord = n.orders[o];
     const int d = n.cfg.d, T = n.canvas.tiles;
-    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * F, &n.forkAngles[o], &n.forkAttention[o]};
+    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * P, &n.forkAngles[o], &n.forkAttention[o]};
     const long Rm = bm.rows(), Rf = bf.rows();
     float *dT = n.dTable[part].p;
     gemm(n, false, false, Rm, d, V, dZmain, n.table.p, n.main.dX.p);
@@ -909,7 +911,7 @@ void backward2(Net &n, int o, int first, int b, int part, const float *dZmain, b
     scatter_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.main.dX.p, dT, n.dTiles[part].p, Rm, d);
     if (forks) {
         const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
-        scatter_pixels(bytes, n.forks.dX.p, dT, long(b) * T, F, d, S(n));
+        scatter_pixels(bytes, n.forks.dX.p, dT, long(b) * T, P, d, S(n));
     }
     LAUNCHED();
 }
@@ -1033,7 +1035,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
         std::vector<int> fp, ft, visible, mt;
         for (int j = 0; j < T; ++j) {
             visible.push_back(ord.N + 1 + j);
-            for (int q = 0; q < F; ++q) {
+            for (int q = 0; q < P; ++q) {
                 fp.insert(fp.end(), {ord.posPix[(j * P + q) * 2], ord.posPix[(j * P + q) * 2 + 1]});
                 ft.push_back(ord.N + 1 + j + q);
             }
@@ -1042,7 +1044,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
             mt.push_back(r);
         n->forkAngles[k].set(fp, n->bands, n->stream);
         n->mainAttention[k].set(1, ord.L, 0, {}, mt, n->stream);
-        n->forkAttention[k].set(T, F, ord.L, visible, ft, n->stream);
+        n->forkAttention[k].set(T, P, ord.L, visible, ft, n->stream);
     }
     std::vector<int> pt;
     for (int q = 0; q < P; ++q)
@@ -1053,7 +1055,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     n->tileAttention.set(1, P, 0, {}, pt, n->stream);
     // Activations and scratch: pass 2 of `micro` examples, pass 1 of `chunk` tiles.
     const int L = n->orders[0].L;
-    const long Rf = std::max(long(micro) * T * F, long(chunk) * P), Rm = long(micro) * L;
+    const long Rf = std::max(long(micro) * T * P, long(chunk) * P), Rm = long(micro) * L;
     n->forks.alloc(Rf, n->E, d, I, Hh);
     n->main.alloc(Rm, n->E, d, I, Hh);
     n->t64a.alloc(Rf * d), n->t64b.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
@@ -1061,8 +1063,8 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     n->ds.alloc(Rf * Hh), n->Dm.alloc(Rf * Hh), n->dgain.alloc(Rf * Hh);
     const long prefix = long(micro) * Hh * L * n->dh;
     n->dkpPart.alloc(16 * prefix), n->dvpPart.alloc(16 * prefix), n->extraDk.alloc(prefix), n->extraDv.alloc(prefix);
-    n->logits.alloc(size_t(long(micro) * T * F) * V), n->mainLogits.alloc(Rm * V), n->mainLogits2.alloc(Rm * V);
-    n->forkTarget.alloc(long(micro) * T * F);
+    n->logits.alloc(size_t(long(micro) * T * P) * V), n->mainLogits.alloc(Rm * V), n->mainLogits2.alloc(Rm * V);
+    n->forkTarget.alloc(long(micro) * T * P);
     n->sums.alloc(4), n->squares.alloc(2);
     CK(cudaStreamSynchronize(n->stream));
     return n;

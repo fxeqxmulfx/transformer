@@ -9,7 +9,7 @@
 
 namespace v3cuda {
 // §0: the tile side and the vocabulary.
-inline constexpr int s = 9, P = s * s, F = P - 1;
+inline constexpr int s = 9, P = s * s;
 inline constexpr int TEXT = 0, END_TEXT = 11, IMAGE = 12, END_IMAGE = 269, MEDIUM_IMAGE = 270, EOS = 271, V = 272;
 inline constexpr int D(int c) { return TEXT + 1 + c; }      // text token: digit c
 inline constexpr int pixel(int v) { return IMAGE + 1 + v; } // pixel token: byte v
