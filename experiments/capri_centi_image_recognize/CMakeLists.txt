@@ -29,3 +29,14 @@ foreach(target centi-two-pass centi-v2 centi-v3)
     target_link_libraries(${target} PRIVATE "${${component}_library}")
   endforeach()
 endforeach()
+
+# The two-pass model of model_v3.md in plain CUDA: cuBLAS and kernels, no LibTorch.
+add_executable(centi-v3-cuda v3_cuda_main.cpp v3_cuda.cu two_pass_attention.cu two_pass_rows.cu)
+target_link_libraries(centi-v3-cuda PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
+# Its check against centi-v3 in FP64.
+add_executable(centi-v3-cuda-check v3_cuda_check.cpp v3_cuda.cu v3_model.cpp ${KERNELS})
+target_include_directories(centi-v3-cuda-check SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
+target_link_libraries(centi-v3-cuda-check PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
+foreach(component torch torch_cuda torch_cpu c10_cuda c10)
+  target_link_libraries(centi-v3-cuda-check PRIVATE "${${component}_library}")
+endforeach()

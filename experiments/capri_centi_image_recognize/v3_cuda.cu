@@ -1,0 +1,1271 @@
+// centi-v3-cuda (v3_cuda.hpp): the two-pass model of model_v3.md in plain CUDA. Rows are row-major
+// [rows, width] float arrays. A kind of rows (the main stream, the forks, the tiles of pass 1) keeps
+// every activation its backward pass needs, visit by visit; the backward pass is written out below.
+#include "records.hpp"
+#include "v3_cuda.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <cublas_v2.h>
+#include <cuda_runtime.h>
+#include <fstream>
+#include <random>
+#include <string_view>
+#include <unordered_map>
+
+// two_pass_attention.cu and two_pass_rows.cu
+int two_pass_attention_row_blocks(int P);
+void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                                const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
+                                float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
+                                int dh, cudaStream_t stream);
+void two_pass_attention_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                                 const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
+                                 const float *dout, const float *lse, const float *f, const float *s2, float *dq,
+                                 float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
+                                 float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
+                                 cudaStream_t stream);
+void two_pass_rms_forward(const float *x, float *y, float *inv, long rows, int d, cudaStream_t stream);
+void two_pass_rms_backward(const float *x, const float *inv, const float *dy, float *dx, long rows, int d,
+                           cudaStream_t stream);
+
+namespace v3cuda {
+using centi::require;
+
+namespace {
+void ok(cudaError_t e, const char *what) { require(e == cudaSuccess, std::string(what) + ": " + cudaGetErrorString(e)); }
+void ok(cublasStatus_t e, const char *what) {
+    require(e == CUBLAS_STATUS_SUCCESS, std::string(what) + ": cuBLAS status " + std::to_string(int(e)));
+}
+#define CK(x) ok((x), #x)
+#define LAUNCHED() ok(cudaGetLastError(), "kernel launch")
+
+// A device array.
+template <class T> struct Buf {
+    T *p = nullptr;
+    size_t n = 0;
+    Buf() = default;
+    Buf(const Buf &) = delete;
+    Buf &operator=(const Buf &) = delete;
+    ~Buf() { release(); }
+    void release() {
+        if (p)
+            cudaFree(p);
+        p = nullptr, n = 0;
+    }
+    void alloc(size_t count) {
+        release();
+        n = count;
+        if (n)
+            CK(cudaMalloc(&p, n * sizeof(T)));
+    }
+    void zero(cudaStream_t s) {
+        if (n)
+            CK(cudaMemsetAsync(p, 0, n * sizeof(T), s));
+    }
+    void upload(const T *host, size_t count, cudaStream_t s) {
+        require(count <= n, "upload beyond its buffer");
+        if (count)
+            CK(cudaMemcpyAsync(p, host, count * sizeof(T), cudaMemcpyHostToDevice, s));
+    }
+    void upload(const std::vector<T> &host, cudaStream_t s) {
+        if (n < host.size())
+            alloc(host.size());
+        upload(host.data(), host.size(), s);
+    }
+};
+
+constexpr int Threads = 256;
+constexpr float Eps = 1e-5f;
+constexpr int Pixel0 = pixel(0); // the token of byte v is Pixel0 + v, in kernels too
+unsigned blocks(long threads) { return unsigned((threads + Threads - 1) / Threads); }
+
+__device__ float warp_sum(float x) {
+    for (int o = 16; o > 0; o /= 2)
+        x += __shfl_xor_sync(0xffffffff, x, o);
+    return x;
+}
+__device__ float warp_max(float x) {
+    for (int o = 16; o > 0; o /= 2)
+        x = fmaxf(x, __shfl_xor_sync(0xffffffff, x, o));
+    return x;
+}
+
+// Y = X + γ O r with r = (mean O² + ε)^(-1/2), a warp per row; inv = r.
+__global__ void residual_rms_forward(const float *__restrict__ X, const float *__restrict__ O, float *__restrict__ Y,
+                                     float *__restrict__ inv, long rows, int d, float gamma) {
+    const long row = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (row >= rows)
+        return;
+    const float *o = O + row * d;
+    float s = 0;
+    for (int i = lane; i < d; i += 32)
+        s = fmaf(o[i], o[i], s);
+    const float r = rsqrtf(warp_sum(s) / d + Eps);
+    for (int i = lane; i < d; i += 32)
+        Y[row * d + i] = X[row * d + i] + gamma * (o[i] * r);
+    if (lane == 0)
+        inv[row] = r;
+}
+// dO = γ (r dY − O r³ (dY·O)/d).
+__global__ void residual_rms_backward(const float *__restrict__ O, const float *__restrict__ inv,
+                                      const float *__restrict__ dY, float *__restrict__ dO, long rows, int d,
+                                      float gamma) {
+    const long row = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (row >= rows)
+        return;
+    const float *o = O + row * d, *g = dY + row * d;
+    float s = 0;
+    for (int i = lane; i < d; i += 32)
+        s = fmaf(o[i], g[i], s);
+    const float r = inv[row], c = r * r * r * warp_sum(s) / d;
+    for (int i = lane; i < d; i += 32)
+        dO[row * d + i] = gamma * (r * g[i] - o[i] * c);
+}
+// rows[i] = rms(X[i P + P − 1]): the output at the last pixel of each tile.
+__global__ void rms_last_forward(const float *__restrict__ X, float *__restrict__ out, float *__restrict__ inv, long n,
+                                 int P, int d) {
+    const long i = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (i >= n)
+        return;
+    const float *x = X + (i * P + P - 1) * d;
+    float s = 0;
+    for (int c = lane; c < d; c += 32)
+        s = fmaf(x[c], x[c], s);
+    const float r = rsqrtf(warp_sum(s) / d + Eps);
+    for (int c = lane; c < d; c += 32)
+        out[i * d + c] = x[c] * r;
+    if (lane == 0)
+        inv[i] = r;
+}
+// dX at the last pixel of each tile; the other rows of dX are left as they are (zero).
+__global__ void rms_last_backward(const float *__restrict__ X, const float *__restrict__ inv,
+                                  const float *__restrict__ dOut, float *__restrict__ dX, long n, int P, int d) {
+    const long i = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (i >= n)
+        return;
+    const float *x = X + (i * P + P - 1) * d, *g = dOut + i * d;
+    float s = 0;
+    for (int c = lane; c < d; c += 32)
+        s = fmaf(x[c], g[c], s);
+    const float r = inv[i], k = r * r * r * warp_sum(s) / d;
+    for (int c = lane; c < d; c += 32)
+        dX[(i * P + P - 1) * d + c] = r * g[c] - x[c] * k;
+}
+
+__global__ void silu_forward(const float *__restrict__ U, float *__restrict__ S, long n) {
+    const long i = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (i < n)
+        S[i] = U[i] / (1.f + expf(-U[i]));
+}
+// dU = dS σ(U) (1 + U (1 − σ(U))), in place over dS allowed.
+__global__ void silu_backward(const float *__restrict__ U, const float *dS, float *dU, long n) {
+    const long i = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (i < n) {
+        const float u = U[i], sg = 1.f / (1.f + expf(-u));
+        dU[i] = dS[i] * sg * (1.f + u * (1.f - sg));
+    }
+}
+
+// A[b, r, h·dh + i] = att[((b H + h) R + r) dh + i] and back.
+__global__ void heads_to_rows(const float *__restrict__ att, float *__restrict__ A, long total, int H, int R, int dh) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= total)
+        return;
+    const int i = int(o % dh), h = int(o / dh % H);
+    const long br = o / (long(dh) * H), r = br % R, b = br / R;
+    A[o] = att[((b * H + h) * R + r) * dh + i];
+}
+__global__ void rows_to_heads(const float *__restrict__ A, float *__restrict__ att, long total, int H, int R, int dh) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= total)
+        return;
+    const int i = int(o % dh), h = int(o / dh % H);
+    const long br = o / (long(dh) * H), r = br % R, b = br / R;
+    att[((b * H + h) * R + r) * dh + i] = A[o];
+}
+
+// X[r] = Ê[src[r]] for a token, the row of distinct tile −1 − src[r] for a tile.
+__global__ void gather_rows(const int *__restrict__ src, const float *__restrict__ table, const float *__restrict__ tiles,
+                            float *__restrict__ X, long rows, int d) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= rows * d)
+        return;
+    const int s = src[o / d];
+    X[o] = s >= 0 ? table[long(s) * d + o % d] : tiles[long(-1 - s) * d + o % d];
+}
+__global__ void scatter_rows(const int *__restrict__ src, const float *__restrict__ dX, float *__restrict__ dTable,
+                             float *__restrict__ dTiles, long rows, int d) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= rows * d)
+        return;
+    const int s = src[o / d];
+    atomicAdd(s >= 0 ? dTable + long(s) * d + o % d : dTiles + long(-1 - s) * d + o % d, dX[o]);
+}
+// X[i take + k] = Ê[pixel(bytes[i P + k])] for the first `take` pixels of each of n tiles.
+__global__ void gather_pixels(const uint8_t *__restrict__ bytes, const float *__restrict__ table, float *__restrict__ X,
+                              long n, int take, int d) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= n * take * d)
+        return;
+    const long row = o / d, i = row / take, k = row % take;
+    X[o] = table[long((Pixel0 + bytes[i * P + k])) * d + o % d];
+}
+// dÊ[pixel(v)] += Σ dX over the rows of byte v, the rows of pixels [i P + k] for k < take of n tiles. A
+// warp sums a run of Run rows, lane c holding channels c, c + 32, …, and adds the sum to dÊ only where
+// the byte changes: neighbouring pixels mostly share theirs, the background above all.
+constexpr int Run = 64, MaxWidth = 128;
+__global__ void scatter_pixels(const uint8_t *__restrict__ bytes, const float *__restrict__ dX, float *__restrict__ dTable,
+                               long n, int take, int d) {
+    const long warp = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32, rows = n * take;
+    const int lane = threadIdx.x % 32;
+    const long r0 = warp * Run, r1 = min(rows, r0 + Run);
+    float acc[MaxWidth / 32] = {};
+    int current = -1;
+    for (long r = r0; r < r1; ++r) {
+        const int v = bytes[r / take * P + r % take];
+        if (v != current) {
+            if (current >= 0)
+#pragma unroll
+                for (int i = 0; i < MaxWidth / 32; ++i)
+                    if (lane + 32 * i < d)
+                        atomicAdd(dTable + long(Pixel0 + current) * d + lane + 32 * i, acc[i]), acc[i] = 0;
+            current = v;
+        }
+#pragma unroll
+        for (int i = 0; i < MaxWidth / 32; ++i)
+            if (lane + 32 * i < d)
+                acc[i] += dX[r * d + lane + 32 * i];
+    }
+    if (current >= 0)
+#pragma unroll
+        for (int i = 0; i < MaxWidth / 32; ++i)
+            if (lane + 32 * i < d)
+                atomicAdd(dTable + long(Pixel0 + current) * d + lane + 32 * i, acc[i]);
+}
+void scatter_pixels(const uint8_t *bytes, const float *dX, float *dTable, long n, int take, int d, cudaStream_t s) {
+    const long warps = (n * take + Run - 1) / Run;
+    scatter_pixels<<<blocks(warps * 32), Threads, 0, s>>>(bytes, dX, dTable, n, take, d);
+}
+// target[(i take) + k] = pixel(bytes[i P + k + 1]): row k of a fork predicts pixel k + 1.
+__global__ void fork_targets(const uint8_t *__restrict__ bytes, int *__restrict__ target, long n, int take) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o < n * take)
+        target[o] = Pixel0 + bytes[o / take * P + o % take + 1];
+}
+
+// A warp per row of logits Z [rows, V]: with t = target ≥ 0, ce = lse − z_t joins sums[text or image]
+// and the row becomes w (softmax − onehot_t), w = wText for TEXT < t < END_TEXT, else wImage; with no
+// target the row becomes 0.
+__global__ void cross_entropy(float *__restrict__ Z, const int *__restrict__ target, long rows, float wText,
+                              float wImage, double *__restrict__ sums) {
+    __shared__ float part[2][Threads / 32];
+    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+    const long row = blockIdx.x * long(Threads / 32) + warp;
+    float loss[2] = {0, 0};
+    if (row < rows) {
+        float *z = Z + row * V;
+        const int t = target[row];
+        if (t < 0) {
+            for (int u = lane; u < V; u += 32)
+                z[u] = 0;
+        } else {
+            float m = -INFINITY;
+            for (int u = lane; u < V; u += 32)
+                m = fmaxf(m, z[u]);
+            m = warp_max(m);
+            float e = 0;
+            for (int u = lane; u < V; u += 32)
+                e += expf(z[u] - m);
+            const float lse = m + logf(warp_sum(e));
+            const bool text = TEXT < t && t < END_TEXT;
+            const float w = text ? wText : wImage;
+            const float zt = z[t];
+            for (int u = lane; u < V; u += 32)
+                z[u] = w * (expf(z[u] - lse) - (u == t ? 1.f : 0.f));
+            loss[text ? 0 : 1] = lse - zt;
+        }
+    }
+    if (lane == 0)
+        part[0][warp] = loss[0], part[1][warp] = loss[1];
+    __syncthreads();
+    if (threadIdx.x < 2 && sums) {
+        float total = 0;
+        for (int w = 0; w < Threads / 32; ++w)
+            total += part[threadIdx.x][w];
+        if (total != 0)
+            atomicAdd(sums + threadIdx.x, double(total));
+    }
+}
+
+// θ[r, j] = pos[r, j mod 2] exp(δ_j + base_j), base_j = −(4/dh) ln(10000) ⌊j/2⌋, and its cosine and sine.
+__global__ void angles(const int *__restrict__ pos, const float *__restrict__ delta, float *__restrict__ theta,
+                       float *__restrict__ cosine, float *__restrict__ sine, long rows, int bands, int dh) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= rows * bands)
+        return;
+    const int j = int(o % bands);
+    const float base = float(-(4.0 / dh) * log(10000.0)) * float(j / 2);
+    theta[o] = float(pos[o / bands * 2 + j % 2]) * expf(delta[j] + base);
+    sincosf(theta[o], sine + o, cosine + o);
+}
+
+// The projection's tail: q, k and v of a row from W_qkv's output p [B·R, 3, H, DH], q and k RMS-normalized
+// together per head and rotated by θ, written heads first [B, H, R, DH]. Thread o = ((b R + r) H + h)
+// Bands + j holds bands j and j + Bands of head h of row b R + r: the threads of a row read it whole,
+// and the Bands threads of a head add their squares by shuffles. total = B R H Bands is a multiple of
+// Bands, so a head's threads are all in range or all out.
+struct Band {
+    long n, out; // the row b R + r, and where its head starts in q, k, v
+    int r, h, j;
+    bool valid;
+};
+template <int DH> __device__ Band band(long total, int H, int R) {
+    constexpr int Bands = DH / 2;
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    Band a;
+    a.valid = o < total;
+    const long t = a.valid ? o : 0;
+    a.j = int(t % Bands);
+    a.h = int(t / Bands % H);
+    a.n = t / Bands / H;
+    a.r = int(a.n % R);
+    a.out = ((a.n / R * H + a.h) * R + a.r) * DH;
+    return a;
+}
+template <int DH> __device__ float group_sum(float x) {
+    for (int m = 1; m < DH / 2; m *= 2)
+        x += __shfl_xor_sync(0xffffffff, x, m);
+    return x;
+}
+template <int DH>
+__global__ void __launch_bounds__(Threads) project_forward(const float *__restrict__ p, const float *__restrict__ cosine,
+                                                           const float *__restrict__ sine, float *__restrict__ q,
+                                                           float *__restrict__ k, float *__restrict__ v, long total,
+                                                           int H, int R) {
+    constexpr int Bands = DH / 2;
+    const Band a = band<DH>(total, H, R);
+    const float *in = p + a.n * 3 * H * DH + a.h * DH + a.j;
+    const float ql = in[0], qh = in[Bands], kl = in[H * DH], kh = in[H * DH + Bands];
+    const float inv = rsqrtf(group_sum<DH>(ql * ql + qh * qh + kl * kl + kh * kh) / (2 * DH) + Eps);
+    if (!a.valid)
+        return;
+    const float c = cosine[long(a.r) * Bands + a.j], s = sine[long(a.r) * Bands + a.j];
+    const long o = a.out + a.j;
+    q[o] = (c * ql - s * qh) * inv, q[o + Bands] = (s * ql + c * qh) * inv;
+    k[o] = (c * kl - s * kh) * inv, k[o + Bands] = (s * kl + c * kh) * inv;
+    v[o] = in[2 * H * DH], v[o + Bands] = in[2 * H * DH + Bands];
+}
+// With q̂ = q inv and q' = Rot(θ) q̂: ∂q'_j/∂θ_j = −q'_{j+B}, ∂q'_{j+B}/∂θ_j = q'_j, dq̂ = Rot(θ)ᵀ dq', and
+// inv = (Σ(q² + k²)/(2 DH) + ε)^(−1/2) gives dq = inv dq̂ + 2 q dss with dss = −inv³/(4 DH) Σ(dq̂ q + dk̂ k).
+// dδ_j = Σ dθ_j θ_j over the rows and heads joins ddelta: the lanes of band j add theirs by shuffles,
+// then the warps of the block.
+template <int DH>
+__global__ void __launch_bounds__(Threads)
+    project_backward(const float *__restrict__ p, const float *__restrict__ theta, const float *__restrict__ cosine,
+                     const float *__restrict__ sine, const float *__restrict__ dq, const float *__restrict__ dk,
+                     const float *__restrict__ dv, float *__restrict__ dp, float *__restrict__ ddelta, long total, int H,
+                     int R) {
+    constexpr int Bands = DH / 2;
+    __shared__ float part[Threads / 32][Bands];
+    const Band a = band<DH>(total, H, R);
+    const float *in = p + a.n * 3 * H * DH + a.h * DH + a.j;
+    const float ql = in[0], qh = in[Bands], kl = in[H * DH], kh = in[H * DH + Bands];
+    const float inv = rsqrtf(group_sum<DH>(ql * ql + qh * qh + kl * kl + kh * kh) / (2 * DH) + Eps);
+    const long at = long(a.r) * Bands + a.j, o = a.out + a.j;
+    const float c = a.valid ? cosine[at] : 0.f, s = a.valid ? sine[at] : 0.f;
+    const float q1 = (c * ql - s * qh) * inv, q2 = (s * ql + c * qh) * inv;
+    const float k1 = (c * kl - s * kh) * inv, k2 = (s * kl + c * kh) * inv;
+    const float gq1 = a.valid ? dq[o] : 0.f, gq2 = a.valid ? dq[o + Bands] : 0.f;
+    const float gk1 = a.valid ? dk[o] : 0.f, gk2 = a.valid ? dk[o + Bands] : 0.f;
+    const float dql = c * gq1 + s * gq2, dqh = c * gq2 - s * gq1, dkl = c * gk1 + s * gk2, dkh = c * gk2 - s * gk1;
+    const float dss = -group_sum<DH>(dql * ql + dqh * qh + dkl * kl + dkh * kh) * inv * inv * inv / (4 * DH);
+    float dd = a.valid ? (gq2 * q1 - gq1 * q2 + gk2 * k1 - gk1 * k2) * theta[at] : 0.f;
+    for (int m = Bands; m < 32; m *= 2)
+        dd += __shfl_xor_sync(0xffffffff, dd, m);
+    if (threadIdx.x % 32 < Bands)
+        part[threadIdx.x / 32][threadIdx.x % 32] = dd;
+    if (a.valid) {
+        float *out = dp + a.n * 3 * H * DH + a.h * DH + a.j;
+        out[0] = fmaf(dql, inv, 2 * ql * dss), out[Bands] = fmaf(dqh, inv, 2 * qh * dss);
+        out[H * DH] = fmaf(dkl, inv, 2 * kl * dss), out[H * DH + Bands] = fmaf(dkh, inv, 2 * kh * dss);
+        out[2 * H * DH] = dv[o], out[2 * H * DH + Bands] = dv[o + Bands];
+    }
+    __syncthreads();
+    if (threadIdx.x < Bands) {
+        float x = 0;
+        for (int w = 0; w < Threads / 32; ++w)
+            x += part[w][threadIdx.x];
+        atomicAdd(ddelta + threadIdx.x, x);
+    }
+}
+// dκ_h += Σ over b and i of part[(b H + h) n + i].
+__global__ void gain_grad(const float *__restrict__ part, float *__restrict__ dgain, int B, int H, long n) {
+    __shared__ float acc[Threads];
+    const int h = blockIdx.y;
+    float x = 0;
+    for (long o = blockIdx.x * long(blockDim.x) + threadIdx.x; o < B * n; o += long(gridDim.x) * blockDim.x)
+        x += part[(o / n * H + h) * n + o % n];
+    acc[threadIdx.x] = x;
+    __syncthreads();
+    for (int s = Threads / 2; s > 0; s /= 2) {
+        if (threadIdx.x < s)
+            acc[threadIdx.x] += acc[threadIdx.x + s];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        atomicAdd(dgain + h, acc[0]);
+}
+// out += Σ_c parts[c].
+__global__ void add_chunks(const float *__restrict__ parts, float *__restrict__ out, long n, int chunks) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= n)
+        return;
+    float x = 0;
+    for (int c = 0; c < chunks; ++c)
+        x += parts[c * n + o];
+    out[o] += x;
+}
+__global__ void add_into(const float *__restrict__ x, float *__restrict__ y, long n) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o < n)
+        y[o] += x[o];
+}
+// Σ x² over n numbers, in FP64.
+__global__ void square_sum(const float *__restrict__ x, long n, double *__restrict__ out) {
+    __shared__ double acc[Threads];
+    double s = 0;
+    for (long o = blockIdx.x * long(blockDim.x) + threadIdx.x; o < n; o += long(gridDim.x) * blockDim.x)
+        s += double(x[o]) * x[o];
+    acc[threadIdx.x] = s;
+    __syncthreads();
+    for (int k = Threads / 2; k > 0; k /= 2) {
+        if (threadIdx.x < k)
+            acc[threadIdx.x] += acc[threadIdx.x + k];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        atomicAdd(out, acc[0]);
+}
+// g = a g + b h with a = 1/max(‖g‖, 10⁻³⁰), b = 1/max(‖h‖, 10⁻³⁰) from the squared norms.
+__global__ void unit_sum(float *__restrict__ g, const float *__restrict__ h, const double *__restrict__ squares, long n) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= n)
+        return;
+    const float a = float(1.0 / fmax(sqrt(squares[0]), 1e-30)), b = float(1.0 / fmax(sqrt(squares[1]), 1e-30));
+    g[o] = g[o] * a + h[o] * b;
+}
+__global__ void adamw_step(float *__restrict__ p, const float *__restrict__ g, float *__restrict__ m, float *__restrict__ v,
+                           const uint8_t *__restrict__ decays, long n, float lr, float bc1, float bc2) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= n)
+        return;
+    const float gr = g[o];
+    m[o] = m[o] * 0.9f + 0.1f * gr;
+    v[o] = v[o] * 0.98f + 0.02f * gr * gr;
+    if (decays[o])
+        p[o] *= 1 - lr * 0.1f;
+    p[o] -= lr / bc1 * m[o] / (sqrtf(v[o]) / bc2 + 1e-8f);
+}
+
+// The attention of one kind of rows: T groups of Pg rows after the first visible[j] of Lp prefix rows;
+// lam and cnt [T·Pg] are ln(t + e) and t + 1 for the causal index t of each row.
+struct Attention {
+    int T = 1, Pg = 1, Lp = 0, vis0 = 0;
+    Buf<int> visible;
+    Buf<float> lam, cnt;
+    void set(int T_, int Pg_, int Lp_, const std::vector<int> &visibleRows, const std::vector<int> &t, cudaStream_t s) {
+        T = T_, Pg = Pg_, Lp = Lp_;
+        vis0 = visibleRows.empty() ? 0 : visibleRows[0];
+        if (visibleRows.size() > 1)
+            visible.upload(visibleRows, s);
+        std::vector<float> l(t.size()), c(t.size());
+        for (size_t i = 0; i < t.size(); ++i)
+            l[i] = float(std::log(t[i] + std::exp(1.0))), c[i] = float(t[i] + 1);
+        lam.upload(l, s), cnt.upload(c, s);
+    }
+};
+// Positions [R, 2], their angles [R, bands] and the cosines and sines of these.
+struct Angles {
+    long R = 0;
+    Buf<int> pos;
+    Buf<float> theta, cosine, sine;
+    void set(const std::vector<int> &p, int bands, cudaStream_t s) {
+        R = long(p.size() / 2);
+        pos.upload(p, s);
+        theta.alloc(R * bands), cosine.alloc(R * bands), sine.alloc(R * bands);
+    }
+};
+
+// The activations of up to `cap` rows of one kind at every visit e < E: the input X_e (X_E is the
+// output), W_qkv's output, the attention's output and statistics, W_O's output O and its RMS, the
+// sum Y, W_up's output U and silu(U), W_down's output Dn and its RMS. q, k, v of the current visit
+// are recomputed from W_qkv's output when needed. cap is a multiple of four, so every array starts
+// on 16 bytes.
+struct Kind {
+    long cap = 0;
+    int E = 0, d = 0, I = 0, H = 0;
+    Buf<float> mem, qkv, dX, dX2; // dX2: the second part's, in pass 1
+    long perVisit() const { return 3L * d + d + 3L * H + d + 1 + d + I + d + 1 + I; }
+    void alloc(long rows, int E_, int d_, int I_, int H_) {
+        cap = (rows + 3) / 4 * 4, E = E_, d = d_, I = I_, H = H_;
+        mem.alloc(size_t(cap) * ((E + 1) * d + E * perVisit()));
+        qkv.alloc(size_t(cap) * 3 * d);
+        dX.alloc(size_t(cap) * d), dX2.alloc(size_t(cap) * d);
+    }
+    float *X(int e) const { return mem.p + size_t(e) * cap * d; }
+    float *at(int e, long offset) const { return mem.p + size_t(E + 1) * cap * d + size_t(e) * cap * perVisit() + cap * offset; }
+    float *pqkv(int e) const { return at(e, 0); }
+    float *att(int e) const { return at(e, 3L * d); }
+    float *lse(int e) const { return at(e, 4L * d); }
+    float *f(int e) const { return at(e, 4L * d + H); }
+    float *s2(int e) const { return at(e, 4L * d + 2L * H); }
+    float *O(int e) const { return at(e, 4L * d + 3L * H); }
+    float *invO(int e) const { return at(e, 5L * d + 3L * H); }
+    float *Y(int e) const { return at(e, 5L * d + 3L * H + 1); }
+    float *U(int e) const { return at(e, 6L * d + 3L * H + 1); }
+    float *Dn(int e) const { return at(e, 6L * d + 3L * H + 1 + I); }
+    float *invD(int e) const { return at(e, 7L * d + 3L * H + 1 + I); }
+    float *Su(int e) const { return at(e, 7L * d + 3L * H + 2 + I); }
+    float *q() const { return qkv.p; }
+    float *k() const { return qkv.p + size_t(cap) * d; }
+    float *v() const { return qkv.p + 2 * size_t(cap) * d; }
+};
+
+// A batch of rows of one kind: B sequences of R rows that share their angles.
+struct Batch {
+    int B, R;
+    const Angles *angles;
+    const Attention *attention;
+    long rows() const { return long(B) * R; }
+};
+
+// The distinct tiles of a batch: bytes [n·P] by walk, walk w at rows starts[w] …, and the distinct
+// tile of each tile.
+struct Distinct {
+    std::vector<uint8_t> bytes;
+    std::vector<int> starts, inverse;
+};
+Distinct distinct_tiles(const Canvas &c, const std::vector<uint8_t> &tiles, int count) {
+    std::vector<std::unordered_map<std::string_view, int>> seen(4);
+    std::vector<std::vector<int>> first(4); // the first tile of each distinct one, per walk
+    std::vector<int> local(size_t(count) * c.tiles);
+    for (int i = 0; i < count; ++i)
+        for (int j = 0; j < c.tiles; ++j) {
+            const int w = c.walk[j];
+            const long at = (long(i) * c.tiles + j) * P;
+            std::string_view key(reinterpret_cast<const char *>(tiles.data() + at), P);
+            auto [it, fresh] = seen[w].try_emplace(key, int(first[w].size()));
+            if (fresh)
+                first[w].push_back(int(at / P));
+            local[long(i) * c.tiles + j] = it->second;
+        }
+    Distinct u;
+    u.starts = {0};
+    for (int w = 0; w < 4; ++w)
+        u.starts.push_back(u.starts.back() + int(first[w].size()));
+    u.bytes.resize(size_t(u.starts[4]) * P);
+    for (int w = 0; w < 4; ++w)
+        for (size_t k = 0; k < first[w].size(); ++k)
+            std::memcpy(u.bytes.data() + (u.starts[w] + k) * P, tiles.data() + size_t(first[w][k]) * P, P);
+    u.inverse.resize(local.size());
+    for (int i = 0; i < count; ++i)
+        for (int j = 0; j < c.tiles; ++j)
+            u.inverse[long(i) * c.tiles + j] = u.starts[c.walk[j]] + local[long(i) * c.tiles + j];
+    return u;
+}
+
+// Row r of a snake of length m.
+std::vector<int> snake(int r, int m) {
+    std::vector<int> out(m);
+    for (int i = 0; i < m; ++i)
+        out[i] = r % 2 == 0 ? i : m - 1 - i;
+    return out;
+}
+} // namespace
+
+Canvas::Canvas(int h, int w) : H(h), W(w) {
+    require(H >= 1 && W >= 1, "An image is at least 1 x 1");
+    ny = 2 * (((H - 1) + (s - 2)) / (s - 1) / 2) + 1; // odd, else the snake ends at the bottom left corner
+    nx = 2 * (((W - 1) + (s - 2)) / (s - 1) / 2) + 1; // odd, else the snake breaks at the turns
+    Hc = ny * (s - 1) + 1, Wc = nx * (s - 1) + 1;
+    ay = (Hc - H) / 2, ax = (Wc - W) / 2; // padding above and left, the rest below and right
+    tiles = ny * nx;
+    std::vector<bool> seen(size_t(Hc) * Wc);
+    for (int gy = 0; gy < ny; ++gy)
+        for (int gx : snake(gy, nx)) {
+            walk.push_back(2 * (gy % 2) + gx % 2);
+            for (int dy : snake(gx, s))
+                for (int dx : snake(gy + dy, s)) {
+                    const int y = gy * (s - 1) + dy, x = gx * (s - 1) + dx;
+                    at.push_back(y * Wc + x);
+                    yx.insert(yx.end(), {y, x});
+                    fresh.push_back(ay <= y && y < ay + H && ax <= x && x < ax + W && !seen[size_t(y) * Wc + x]);
+                    seen[size_t(y) * Wc + x] = true;
+                }
+        }
+    for (int gy = 0; gy < 2; ++gy)
+        for (int gx = 0; gx < 2; ++gx)
+            for (int dy : snake(gx, s))
+                for (int dx : snake(gy + dy, s))
+                    local.insert(local.end(), {dy, dx});
+}
+void Canvas::tiles_of(const uint8_t *image, uint8_t *out) const {
+    for (int i = 0; i < tiles * P; ++i) {
+        const int y = at[i] / Wc - ay, x = at[i] % Wc - ax;
+        out[i] = 0 <= y && y < H && 0 <= x && x < W ? image[y * W + x] : 255;
+    }
+}
+
+Order::Order(const Canvas &c, bool draws) : drawing(draws) {
+    const int T = c.tiles;
+    const std::vector<int> words{TEXT, Digit, END_TEXT}, image{IMAGE, MEDIUM_IMAGE};
+    if (drawing)
+        tokens = words;
+    tokens.insert(tokens.end(), image.begin(), image.end());
+    N = int(tokens.size()) - 1;
+    tokens.insert(tokens.end(), T, Tile);
+    tokens.push_back(END_IMAGE);
+    if (!drawing)
+        tokens.insert(tokens.end(), words.begin(), words.end());
+    L = int(tokens.size());
+    text = int(std::find(tokens.begin(), tokens.end(), TEXT) - tokens.begin());
+    // The cursor: a token at row t ≤ N sits at (t, t), canvas pixel (y, x) at (N + 1 + y, N + 1 + x), the
+    // token at row N + 1 + T + i at (N + 1 + Hc + i, N + 1 + Wc + i), a tile row at its tile's center.
+    for (int r = 0; r < L; ++r) {
+        if (r <= N)
+            pos.insert(pos.end(), {r, r});
+        else if (r <= N + T) {
+            const int j = r - N - 1, k = (P - 1) / 2;
+            pos.insert(pos.end(), {N + 1 + c.yx[(j * P + k) * 2], N + 1 + c.yx[(j * P + k) * 2 + 1]});
+        } else
+            pos.insert(pos.end(), {r - T + c.Hc, r - T + c.Wc});
+    }
+    for (int v : c.yx)
+        posPix.push_back(N + 1 + v);
+    imageTargets = T * P;
+    for (int r = 0; r < L; ++r) {
+        target.push_back(r + 1 == L ? EOS : tokens[r + 1]);
+        imageTargets += target.back() >= 0; // the digit is text, a tile counted in T·P
+    }
+}
+
+struct Net {
+    Config cfg;
+    Canvas canvas;
+    Order orders[2];
+    int micro, chunk, E, dh, bands;
+    float gamma;
+    std::vector<int> visits;
+    cudaStream_t stream;
+    cublasHandle_t blas;
+    // The parameters, laid out as centi-v3 lists them, and their gradients for L_text (or the whole
+    // loss) and L_img; AdamW's moments.
+    struct Offsets {
+        long emb, delta;
+        std::vector<long> wqkv, wo, wup, wdown, gain;
+        long total;
+    } off;
+    Buf<float> params, grads[2], m, v;
+    Buf<uint8_t> decays;
+    int64_t steps = 0;
+    // Ê = rms(Emb) and its RMS, and dÊ per part.
+    Buf<float> table, tableInv, dTable[2];
+    // Angles: the main stream and the forks of each order, and pass 1 per walk.
+    Angles mainAngles[2], forkAngles[2], tileAngles[4];
+    Attention mainAttention[2], forkAttention[2], tileAttention;
+    Kind main, forks; // pass 1 uses the forks' activations
+    // Scratch of the backward pass, sized for the largest kind.
+    Buf<float> t64a, t64b, dAtt, dU, dqkv, dp, ds, Dm, dgain, dkpPart, dvpPart, extraDk, extraDv;
+    Buf<float> logits, mainLogits, mainLogits2, tileRows, tileInv, dTiles[2];
+    Buf<int> mainSrc, mainTarget, forkTarget;
+    Buf<uint8_t> batchTiles, distinctBytes;
+    Buf<double> sums, squares;
+
+    Net(const Config &c, int H, int W, int micro_, int chunk_)
+        : cfg(c), canvas(H, W), orders{Order(canvas, false), Order(canvas, true)}, micro(micro_), chunk(chunk_) {}
+};
+
+namespace {
+cudaStream_t S(const Net &n) { return n.stream; }
+
+// C[M, N] = op(A) op(B) + β C, row-major, op(A) [M, K] and op(B) [K, N].
+void gemm(Net &n, bool ta, bool tb, long M, long N, long K, const float *A, const float *B, float *C, float beta = 0) {
+    const float one = 1;
+    CK(cublasSgemm(n.blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, int(N), int(M), int(K), &one, B,
+                   int(tb ? K : N), A, int(ta ? M : K), &beta, C, int(N)));
+}
+float *grad(Net &n, int part) { return n.grads[part].p; }
+
+// q, k, v of visit e of the rows of b, from W_qkv's output.
+void project(Net &n, Kind &k, const Batch &b, int e) {
+    const long total = b.rows() * n.cfg.heads * n.bands;
+    const float *c = b.angles->cosine.p, *s = b.angles->sine.p;
+    if (n.dh == 16)
+        project_forward<16><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, k.q(), k.k(), k.v(), total, n.cfg.heads, b.R);
+    else
+        project_forward<8><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, k.q(), k.k(), k.v(), total, n.cfg.heads, b.R);
+    LAUNCHED();
+}
+// The gradient n.dp of W_qkv's output from dq, dk, dv of visit e; dδ joins ddelta.
+void project_back(Net &n, Kind &k, const Batch &b, int e, const float *dq, const float *dk, const float *dv, float *ddelta) {
+    const long total = b.rows() * n.cfg.heads * n.bands;
+    const Angles &a = *b.angles;
+    if (n.dh == 16)
+        project_backward<16><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), a.theta.p, a.cosine.p, a.sine.p, dq, dk, dv,
+                                                                  n.dp.p, ddelta, total, n.cfg.heads, b.R);
+    else
+        project_backward<8><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), a.theta.p, a.cosine.p, a.sine.p, dq, dk, dv,
+                                                                 n.dp.p, ddelta, total, n.cfg.heads, b.R);
+    LAUNCHED();
+}
+
+// Visit e of block l over the rows of `b` (inputs X_e, output X_{e+1}), reading the keys and values kp, vp
+// of the prefix (the main stream at this visit) when the attention has one.
+void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, const float *vp) {
+    const int l = n.visits[e], d = n.cfg.d, H = n.cfg.heads, I = n.cfg.inner;
+    const long R = b.rows();
+    const Attention &a = *b.attention;
+    gemm(n, false, false, R, 3 * d, d, k.X(e), n.params.p + n.off.wqkv[l], k.pqkv(e));
+    project(n, k, b, e);
+    two_pass_attention_forward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), n.params.p + n.off.gain[l], a.lam.p,
+                               a.cnt.p, a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
+                               b.B * H, H, a.T, a.Pg, a.Lp, n.dh, S(n));
+    LAUNCHED();
+    heads_to_rows<<<blocks(R * d), Threads, 0, S(n)>>>(k.att(e), n.t64a.p, R * d, H, b.R, n.dh);
+    gemm(n, false, false, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], k.O(e));
+    residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
+    gemm(n, false, false, R, I, d, k.Y(e), n.params.p + n.off.wup[l], k.U(e));
+    silu_forward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), k.Su(e), R * I);
+    gemm(n, false, false, R, d, I, k.Su(e), n.params.p + n.off.wdown[l], k.Dn(e));
+    residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Y(e), k.Dn(e), k.X(e + 1), k.invD(e), R, d, n.gamma);
+    LAUNCHED();
+}
+// The backward pass of visit e: k.dX holds ∂L/∂X_{e+1} and becomes ∂L/∂X_e; the parameter gradients
+// join part `part`. With a prefix, its key and value gradients join dkp, dvp; extraDk, extraDv (the
+// forks' gradients of these rows' keys and values) join the own ones. q, k, v must hold visit e.
+void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part, const float *kp, const float *vp,
+                    float *dkp, float *dvp, const float *extraDk, const float *extraDv) {
+    const int l = n.visits[e], d = n.cfg.d, H = n.cfg.heads, I = n.cfg.inner;
+    const long R = b.rows();
+    const Attention &a = *b.attention;
+    float *g = grad(n, part);
+    // OUT = Y + γ rms(silu(Y W_up) W_down)
+    residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Dn(e), k.invD(e), dX, n.t64a.p, R, d, n.gamma);
+    gemm(n, true, false, I, d, R, k.Su(e), n.t64a.p, g + n.off.wdown[l], 1);
+    gemm(n, false, true, R, I, d, n.t64a.p, n.params.p + n.off.wdown[l], n.dU.p);
+    silu_backward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), n.dU.p, n.dU.p, R * I);
+    gemm(n, true, false, d, I, R, k.Y(e), n.dU.p, g + n.off.wup[l], 1);
+    gemm(n, false, true, R, d, I, n.dU.p, n.params.p + n.off.wup[l], dX, 1);
+    // Y = X + γ rms(att W_O)
+    residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
+    heads_to_rows<<<blocks(R * d), Threads, 0, S(n)>>>(k.att(e), n.t64b.p, R * d, H, b.R, n.dh);
+    gemm(n, true, false, d, d, R, n.t64b.p, n.t64a.p, g + n.off.wo[l], 1);
+    gemm(n, false, true, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], n.t64b.p);
+    rows_to_heads<<<blocks(R * d), Threads, 0, S(n)>>>(n.t64b.p, n.dAtt.p, R * d, H, b.R, n.dh);
+    LAUNCHED();
+    // att = attention(q, k, v, prefix)
+    float *dq = n.dqkv.p, *dk = dq + R * d, *dv = dk + R * d;
+    const int chunks = std::min(a.T, 16);
+    two_pass_attention_backward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), a.lam.p, a.cnt.p,
+                                a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), n.dAtt.p, k.lse(e), k.f(e), k.s2(e), dq,
+                                dk, dv, n.ds.p, n.Dm.p, n.dgain.p, n.dkpPart.p, n.dvpPart.p, chunks, b.B * H, H, a.T,
+                                a.Pg, a.Lp, n.dh, S(n));
+    LAUNCHED();
+    const long perHead = long(a.T) * two_pass_attention_row_blocks(a.Pg);
+    gain_grad<<<dim3(std::min<long>(64, blocks(long(b.B) * perHead)), H), Threads, 0, S(n)>>>(
+        n.dgain.p, g + n.off.gain[l], b.B, H, perHead);
+    if (a.Lp > 0) {
+        const long prefix = long(b.B) * H * a.Lp * n.dh;
+        add_chunks<<<blocks(prefix), Threads, 0, S(n)>>>(n.dkpPart.p, dkp, prefix, chunks);
+        add_chunks<<<blocks(prefix), Threads, 0, S(n)>>>(n.dvpPart.p, dvp, prefix, chunks);
+    }
+    if (extraDk) {
+        add_into<<<blocks(R * d), Threads, 0, S(n)>>>(extraDk, dk, R * d);
+        add_into<<<blocks(R * d), Threads, 0, S(n)>>>(extraDv, dv, R * d);
+    }
+    LAUNCHED();
+    // q, k, v = rotate_heads(X W_qkv, θ)
+    project_back(n, k, b, e, dq, dk, dv, g + n.off.delta);
+    gemm(n, true, false, d, 3 * d, R, k.X(e), n.dp.p, g + n.off.wqkv[l], 1);
+    gemm(n, false, true, R, d, 3 * d, n.dp.p, n.params.p + n.off.wqkv[l], dX, 1);
+}
+
+void set_angles(Net &n, Angles &a) {
+    angles<<<blocks(a.R * n.bands), Threads, 0, S(n)>>>(a.pos.p, n.params.p + n.off.delta, a.theta.p, a.cosine.p, a.sine.p, a.R,
+                                                         n.bands, n.dh);
+    LAUNCHED();
+}
+// Ê = rms(Emb) and the angles of every kind of rows for the current δ.
+void prepare(Net &n) {
+    two_pass_rms_forward(n.params.p + n.off.emb, n.table.p, n.tableInv.p, V, n.cfg.d, S(n));
+    LAUNCHED();
+    for (int o = 0; o < 2; ++o)
+        set_angles(n, n.mainAngles[o]), set_angles(n, n.forkAngles[o]);
+    for (auto &a : n.tileAngles)
+        set_angles(n, a);
+}
+
+// Pass 1 over distinct tiles [first, first + count) of walk w, bytes on the device: the output rows of
+// every visit stay in the forks' activations.
+void encode(Net &n, const uint8_t *bytes, int w, int count) {
+    Kind &k = n.forks;
+    const Batch b{count, P, &n.tileAngles[w], &n.tileAttention};
+    gather_pixels<<<blocks(long(count) * P * n.cfg.d), Threads, 0, S(n)>>>(bytes, n.table.p, k.X(0), count, P, n.cfg.d);
+    LAUNCHED();
+    for (int e = 0; e < n.E; ++e)
+        forward_visit(n, k, b, e, nullptr, nullptr);
+}
+// The rows of the distinct tiles [n·d] and their RMS, chunk by chunk.
+void encode_all(Net &n, const Distinct &u) {
+    for (int w = 0; w < 4; ++w)
+        for (int i = u.starts[w]; i < u.starts[w + 1]; i += n.chunk) {
+            const int c = std::min(n.chunk, u.starts[w + 1] - i);
+            encode(n, n.distinctBytes.p + size_t(i) * P, w, c);
+            rms_last_forward<<<blocks(long(c) * 32), Threads, 0, S(n)>>>(n.forks.X(n.E), n.tileRows.p + size_t(i) * n.cfg.d,
+                                                                         n.tileInv.p + i, c, P, n.cfg.d);
+            LAUNCHED();
+        }
+}
+
+// The rows of the main stream of b examples of order o: their sources (Ê or a distinct tile) and
+// targets (−1 for none).
+void main_rows(const Net &n, const Order &ord, const std::vector<int> &labels, const std::vector<int> &inverse,
+               const std::vector<uint8_t> &tiles, int first, int b, std::vector<int> &src, std::vector<int> &target) {
+    const int T = n.canvas.tiles;
+    src.clear(), target.clear();
+    for (int i = first; i < first + b; ++i)
+        for (int r = 0; r < ord.L; ++r) {
+            const int x = ord.tokens[r], t = ord.target[r];
+            src.push_back(x == Tile ? -1 - inverse[long(i) * T + r - ord.N - 1] : x == Digit ? D(labels[i]) : x);
+            if (t == Tile) // the row before tile j predicts the pixel it starts with
+                target.push_back(pixel(tiles[(long(i) * T + r + 1 - ord.N - 1) * P]));
+            else
+                target.push_back(t == Digit ? D(labels[i]) : t);
+        }
+}
+
+// Pass 2 over examples [first, first + b) of the batch in order o, then the logits and the
+// cross-entropies with weights wText, wImage. Leaves the logits' gradients in n.mainLogits (and with
+// `split`, the text part there and the image part in n.mainLogits2) and n.logits.
+void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, const std::vector<int> &inverse,
+           const std::vector<uint8_t> &tiles, bool split, float wText, float wImage, double *sums) {
+    const Order &ord = n.orders[o];
+    const int d = n.cfg.d, T = n.canvas.tiles;
+    std::vector<int> src, target;
+    main_rows(n, ord, labels, inverse, tiles, first, b, src, target);
+    n.mainSrc.upload(src, S(n)), n.mainTarget.upload(target, S(n));
+    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * F, &n.forkAngles[o], &n.forkAttention[o]};
+    const long Rm = bm.rows(), Rf = bf.rows();
+    gather_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.table.p, n.tileRows.p, n.main.X(0), Rm, d);
+    const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
+    gather_pixels<<<blocks(Rf * d), Threads, 0, S(n)>>>(bytes, n.table.p, n.forks.X(0), long(b) * T, F, d);
+    LAUNCHED();
+    for (int e = 0; e < n.E; ++e) {
+        forward_visit(n, n.main, bm, e, nullptr, nullptr);
+        forward_visit(n, n.forks, bf, e, n.main.k(), n.main.v());
+    }
+    gemm(n, false, true, Rm, V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
+    gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
+    fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, long(b) * T, F);
+    if (split) {
+        CK(cudaMemcpyAsync(n.mainLogits2.p, n.mainLogits.p, size_t(Rm) * V * sizeof(float), cudaMemcpyDeviceToDevice, S(n)));
+        cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, 0, sums);
+        cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits2.p, n.mainTarget.p, Rm, 0, wImage, nullptr);
+    } else
+        cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, wImage, sums);
+    cross_entropy<<<blocks(Rf * 32), Threads, 0, S(n)>>>(n.logits.p, n.forkTarget.p, Rf, wText, wImage, sums);
+    LAUNCHED();
+}
+// The backward pass of pass 2 for one part: dZ of the main stream and, when `forks`, of the forks.
+void backward2(Net &n, int o, int first, int b, int part, const float *dZmain, bool forks) {
+    const Order &ord = n.orders[o];
+    const int d = n.cfg.d, T = n.canvas.tiles;
+    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * F, &n.forkAngles[o], &n.forkAttention[o]};
+    const long Rm = bm.rows(), Rf = bf.rows();
+    float *dT = n.dTable[part].p;
+    gemm(n, false, false, Rm, d, V, dZmain, n.table.p, n.main.dX.p);
+    gemm(n, true, false, V, d, Rm, dZmain, n.main.X(n.E), dT, 1);
+    if (forks) {
+        gemm(n, false, false, Rf, d, V, n.logits.p, n.table.p, n.forks.dX.p);
+        gemm(n, true, false, V, d, Rf, n.logits.p, n.forks.X(n.E), dT, 1);
+    }
+    for (int e = n.E - 1; e >= 0; --e) {
+        project(n, n.main, bm, e);
+        if (forks) {
+            n.extraDk.zero(S(n)), n.extraDv.zero(S(n));
+            project(n, n.forks, bf, e);
+            backward_visit(n, n.forks, bf, e, n.forks.dX.p, part, n.main.k(), n.main.v(), n.extraDk.p, n.extraDv.p, nullptr,
+                           nullptr);
+        }
+        backward_visit(n, n.main, bm, e, n.main.dX.p, part, nullptr, nullptr, nullptr, nullptr, forks ? n.extraDk.p : nullptr,
+                       forks ? n.extraDv.p : nullptr);
+    }
+    scatter_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.main.dX.p, dT, n.dTiles[part].p, Rm, d);
+    if (forks) {
+        const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
+        scatter_pixels(bytes, n.forks.dX.p, dT, long(b) * T, F, d, S(n));
+    }
+    LAUNCHED();
+}
+// Pass 1 again with its activations, and its backward pass from the gradients of the tile rows of
+// each part, the parts one after the other at each visit.
+void backward1(Net &n, const Distinct &u, int parts) {
+    const int d = n.cfg.d;
+    Kind &k = n.forks;
+    float *dX[2] = {k.dX.p, k.dX2.p};
+    for (int w = 0; w < 4; ++w)
+        for (int i = u.starts[w]; i < u.starts[w + 1]; i += n.chunk) {
+            const int c = std::min(n.chunk, u.starts[w + 1] - i);
+            const uint8_t *bytes = n.distinctBytes.p + size_t(i) * P;
+            encode(n, bytes, w, c);
+            const Batch b{c, P, &n.tileAngles[w], &n.tileAttention};
+            for (int part = 0; part < parts; ++part) {
+                CK(cudaMemsetAsync(dX[part], 0, size_t(c) * P * d * sizeof(float), S(n)));
+                rms_last_backward<<<blocks(long(c) * 32), Threads, 0, S(n)>>>(
+                    k.X(n.E), n.tileInv.p + i, n.dTiles[part].p + size_t(i) * d, dX[part], c, P, d);
+                LAUNCHED();
+            }
+            for (int e = n.E - 1; e >= 0; --e) {
+                project(n, k, b, e);
+                for (int part = 0; part < parts; ++part)
+                    backward_visit(n, k, b, e, dX[part], part, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+            }
+            for (int part = 0; part < parts; ++part)
+                scatter_pixels(bytes, dX[part], n.dTable[part].p, c, P, d, S(n));
+            LAUNCHED();
+        }
+}
+
+// host[from …] ~ N(0, sd²).
+void fill_normal(std::vector<float> &host, std::mt19937 &rng, long from, long count, double sd) {
+    std::normal_distribution<float> dist(0, float(sd));
+    for (long i = 0; i < count; ++i)
+        host[from + i] = dist(rng);
+}
+
+// The tiles of B images [B·H·W] in the order `order` of the examples.
+std::vector<uint8_t> tiles_of(const Net &n, const uint8_t *images, const std::vector<int> &order) {
+    const long per = long(n.canvas.tiles) * P;
+    std::vector<uint8_t> tiles(order.size() * per);
+    for (size_t i = 0; i < order.size(); ++i)
+        n.canvas.tiles_of(images + size_t(order[i]) * n.canvas.H * n.canvas.W, tiles.data() + i * per);
+    return tiles;
+}
+// Pass 1 of a set of tiles: its distinct tiles on the device and their rows in n.tileRows.
+Distinct pass1(Net &n, const std::vector<uint8_t> &tiles, int count) {
+    auto u = distinct_tiles(n.canvas, tiles, count);
+    n.distinctBytes.upload(u.bytes, S(n));
+    const int distinct = u.starts[4];
+    if (n.tileRows.n < size_t(distinct) * n.cfg.d) {
+        n.tileRows.alloc(size_t(distinct) * n.cfg.d), n.tileInv.alloc(distinct);
+        for (auto &g : n.dTiles)
+            g.alloc(size_t(distinct) * n.cfg.d);
+    }
+    encode_all(n, u);
+    return u;
+}
+} // namespace
+
+Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed) {
+    require(cfg.d % cfg.heads == 0 && (cfg.d / cfg.heads == 8 || cfg.d / cfg.heads == 16),
+            "The kernels take heads of 8 or 16 channels");
+    auto *n = new Net(cfg, H, W, micro, chunk);
+    CK(cudaStreamCreate(&n->stream));
+    CK(cublasCreate(&n->blas));
+    CK(cublasSetStream(n->blas, n->stream));
+    CK(cublasSetMathMode(n->blas, CUBLAS_TF32_TENSOR_OP_MATH));
+    n->visits = {0};
+    if (cfg.depth >= 3)
+        for (int t = 0; t < cfg.loops; ++t)
+            for (int i = 1; i < cfg.depth - 1; ++i)
+                n->visits.push_back(i);
+    if (cfg.depth >= 2)
+        n->visits.push_back(cfg.depth - 1);
+    n->E = int(n->visits.size());
+    n->gamma = float(1 / std::sqrt(2.0 * n->E));
+    n->dh = cfg.d / cfg.heads, n->bands = n->dh / 2;
+    const int d = cfg.d, I = cfg.inner, Hh = cfg.heads;
+    auto &o = n->off;
+    long at = 0;
+    o.emb = at, at += long(V) * d;
+    o.delta = at, at += n->bands;
+    for (int i = 0; i < cfg.depth; ++i) {
+        o.wqkv.push_back(at), at += 3L * d * d;
+        o.wo.push_back(at), at += long(d) * d;
+        o.wup.push_back(at), at += long(d) * I;
+        o.wdown.push_back(at), at += long(I) * d;
+        o.gain.push_back(at), at += Hh;
+    }
+    o.total = at;
+    // Emb, W ~ N(0, 1/d), W_down ~ N(0, 1/I), δ = 0, κ = 1.
+    std::vector<float> host(at, 0.f);
+    std::vector<uint8_t> decay(at, 1);
+    std::mt19937 rng(seed);
+    fill_normal(host, rng, o.emb, long(V) * d, 1 / std::sqrt(double(d)));
+    std::fill(decay.begin() + o.delta, decay.begin() + o.delta + n->bands, 0);
+    for (int i = 0; i < cfg.depth; ++i) {
+        fill_normal(host, rng, o.wqkv[i], 3L * d * d, 1 / std::sqrt(double(d)));
+        fill_normal(host, rng, o.wo[i], long(d) * d, 1 / std::sqrt(double(d)));
+        fill_normal(host, rng, o.wup[i], long(d) * I, 1 / std::sqrt(double(d)));
+        fill_normal(host, rng, o.wdown[i], long(I) * d, 1 / std::sqrt(double(I)));
+        std::fill(host.begin() + o.gain[i], host.begin() + o.gain[i] + Hh, 1.f);
+        std::fill(decay.begin() + o.gain[i], decay.begin() + o.gain[i] + Hh, 0);
+    }
+    n->params.alloc(at), n->grads[0].alloc(at), n->grads[1].alloc(at), n->m.alloc(at), n->v.alloc(at);
+    n->params.upload(host, n->stream);
+    n->decays.upload(decay, n->stream);
+    n->m.zero(n->stream), n->v.zero(n->stream);
+    n->table.alloc(size_t(V) * d), n->tableInv.alloc(V);
+    for (auto &t : n->dTable)
+        t.alloc(size_t(V) * d);
+    // Angles and attention layouts.
+    const Canvas &c = n->canvas;
+    const int T = c.tiles;
+    for (int k = 0; k < 2; ++k) {
+        const Order &ord = n->orders[k];
+        n->mainAngles[k].set(ord.pos, n->bands, n->stream);
+        std::vector<int> fp, ft, visible, mt;
+        for (int j = 0; j < T; ++j) {
+            visible.push_back(ord.N + 1 + j);
+            for (int q = 0; q < F; ++q) {
+                fp.insert(fp.end(), {ord.posPix[(j * P + q) * 2], ord.posPix[(j * P + q) * 2 + 1]});
+                ft.push_back(ord.N + 1 + j + q);
+            }
+        }
+        for (int r = 0; r < ord.L; ++r)
+            mt.push_back(r);
+        n->forkAngles[k].set(fp, n->bands, n->stream);
+        n->mainAttention[k].set(1, ord.L, 0, {}, mt, n->stream);
+        n->forkAttention[k].set(T, F, ord.L, visible, ft, n->stream);
+    }
+    std::vector<int> pt;
+    for (int q = 0; q < P; ++q)
+        pt.push_back(q);
+    for (int w = 0; w < 4; ++w)
+        n->tileAngles[w].set(std::vector<int>(c.local.begin() + w * P * 2, c.local.begin() + (w + 1) * P * 2), n->bands,
+                             n->stream);
+    n->tileAttention.set(1, P, 0, {}, pt, n->stream);
+    // Activations and scratch: pass 2 of `micro` examples, pass 1 of `chunk` tiles.
+    const int L = n->orders[0].L;
+    const long Rf = std::max(long(micro) * T * F, long(chunk) * P), Rm = long(micro) * L;
+    n->forks.alloc(Rf, n->E, d, I, Hh);
+    n->main.alloc(Rm, n->E, d, I, Hh);
+    n->t64a.alloc(Rf * d), n->t64b.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
+    n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d);
+    n->ds.alloc(Rf * Hh), n->Dm.alloc(Rf * Hh), n->dgain.alloc(Rf * Hh);
+    const long prefix = long(micro) * Hh * L * n->dh;
+    n->dkpPart.alloc(16 * prefix), n->dvpPart.alloc(16 * prefix), n->extraDk.alloc(prefix), n->extraDv.alloc(prefix);
+    n->logits.alloc(size_t(long(micro) * T * F) * V), n->mainLogits.alloc(Rm * V), n->mainLogits2.alloc(Rm * V);
+    n->forkTarget.alloc(long(micro) * T * F);
+    n->sums.alloc(4), n->squares.alloc(2);
+    CK(cudaStreamSynchronize(n->stream));
+    return n;
+}
+void destroy(Net *n) {
+    cublasDestroy(n->blas);
+    cudaStreamDestroy(n->stream);
+    delete n;
+}
+const Canvas &canvas(const Net *n) { return n->canvas; }
+const Order &order(const Net *n, bool drawing) { return n->orders[drawing ? 1 : 0]; }
+
+std::vector<float> parameters(const Net *n) {
+    std::vector<float> out(n->off.total);
+    CK(cudaMemcpy(out.data(), n->params.p, out.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    return out;
+}
+void set_parameters(Net *n, const std::vector<float> &values) {
+    require(long(values.size()) == n->off.total, "Wrong number of parameters");
+    n->params.upload(values.data(), values.size(), n->stream);
+    CK(cudaStreamSynchronize(n->stream));
+}
+std::vector<std::pair<std::string, int64_t>> parameter_sizes(const Net *n) {
+    const int d = n->cfg.d, I = n->cfg.inner;
+    std::vector<std::pair<std::string, int64_t>> out{{"emb", int64_t(V) * d}, {"delta", n->bands}};
+    for (int i = 0; i < n->cfg.depth; ++i) {
+        const auto k = std::to_string(i);
+        out.insert(out.end(), {{"wqkv_" + k, 3L * d * d}, {"wo_" + k, long(d) * d}, {"wup_" + k, long(d) * I},
+                               {"wdown_" + k, long(I) * d}, {"gain_" + k, n->cfg.heads}});
+    }
+    return out;
+}
+std::vector<float> gradient_values(const Net *n) {
+    std::vector<float> out(n->off.total);
+    CK(cudaMemcpy(out.data(), n->grads[0].p, out.size() * sizeof(float), cudaMemcpyDeviceToHost));
+    return out;
+}
+
+Update gradient(Net *net, const uint8_t *images, const int *labelsIn, int B, bool modalityNorm) {
+    Net &n = *net;
+    const int parts = modalityNorm ? 2 : 1;
+    // Examples in the batch's order: the even ones recognize, the odd ones draw.
+    std::vector<int> order, labels;
+    for (int start : {0, 1})
+        for (int i = start; i < B; i += 2)
+            order.push_back(i), labels.push_back(labelsIn[i]);
+    const int recognizing = (B + 1) / 2;
+    auto tiles = tiles_of(n, images, order);
+    n.batchTiles.upload(tiles, S(n));
+    for (auto &g : n.grads)
+        g.zero(S(n));
+    for (auto &t : n.dTable)
+        t.zero(S(n));
+    n.sums.zero(S(n));
+    prepare(n);
+    auto u = pass1(n, tiles, B);
+    for (int p = 0; p < parts; ++p)
+        CK(cudaMemsetAsync(n.dTiles[p].p, 0, size_t(u.starts[4]) * n.cfg.d * sizeof(float), S(n)));
+    const float w = 1.f / B;
+    for (int o = 0; o < 2; ++o) {
+        const int from = o ? recognizing : 0, to = o ? B : recognizing;
+        for (int first = from; first < to; first += n.micro) {
+            const int b = std::min(n.micro, to - first);
+            pass2(n, o, first, b, labels, u.inverse, tiles, modalityNorm, w, w, n.sums.p + 2 * o);
+            if (modalityNorm) {
+                backward2(n, o, first, b, 1, n.mainLogits2.p, true);
+                backward2(n, o, first, b, 0, n.mainLogits.p, false);
+            } else
+                backward2(n, o, first, b, 0, n.mainLogits.p, true);
+        }
+    }
+    backward1(n, u, parts);
+    // Ê = rms(Emb): the gradient of Emb from that of Ê.
+    for (int p = 0; p < parts; ++p)
+        two_pass_rms_backward(n.params.p + n.off.emb, n.tableInv.p, n.dTable[p].p, grad(n, p) + n.off.emb, V, n.cfg.d, S(n));
+    LAUNCHED();
+    Update result;
+    result.distinct = u.starts[4];
+    if (modalityNorm) {
+        n.squares.zero(S(n));
+        for (int p = 0; p < 2; ++p)
+            square_sum<<<256, Threads, 0, S(n)>>>(grad(n, p), n.off.total, n.squares.p + p);
+        unit_sum<<<blocks(n.off.total), Threads, 0, S(n)>>>(grad(n, 0), grad(n, 1), n.squares.p, n.off.total);
+        LAUNCHED();
+        double squares[2];
+        CK(cudaMemcpyAsync(squares, n.squares.p, sizeof squares, cudaMemcpyDeviceToHost, S(n)));
+        CK(cudaStreamSynchronize(S(n)));
+        result.sums[4] = std::sqrt(squares[0]), result.sums[5] = std::sqrt(squares[1]);
+    }
+    CK(cudaMemcpyAsync(result.sums, n.sums.p, 4 * sizeof(double), cudaMemcpyDeviceToHost, S(n)));
+    CK(cudaStreamSynchronize(S(n)));
+    return result;
+}
+
+void adamw(Net *n, double lr) {
+    ++n->steps;
+    const float bc1 = float(1 - std::pow(0.9, double(n->steps))), bc2 = float(std::sqrt(1 - std::pow(0.98, double(n->steps))));
+    adamw_step<<<blocks(n->off.total), Threads, 0, n->stream>>>(n->params.p, n->grads[0].p, n->m.p, n->v.p, n->decays.p,
+                                                                n->off.total, float(lr), bc1, bc2);
+    LAUNCHED();
+}
+int64_t adam_steps(const Net *n) { return n->steps; }
+void tf32(Net *n, bool on) { CK(cublasSetMathMode(n->blas, on ? CUBLAS_TF32_TENSOR_OP_MATH : CUBLAS_DEFAULT_MATH)); }
+
+std::vector<float> recognize(Net *net, const uint8_t *images, int B) {
+    Net &n = *net;
+    const Order &ord = n.orders[0];
+    const int d = n.cfg.d;
+    prepare(n);
+    std::vector<float> out(size_t(B) * V);
+    for (int first = 0; first < B; first += n.micro) {
+        const int b = std::min(n.micro, B - first);
+        std::vector<int> order;
+        for (int i = first; i < first + b; ++i)
+            order.push_back(i);
+        auto tiles = tiles_of(n, images, order);
+        auto u = pass1(n, tiles, b);
+        // The rows after TEXT, the digit among them, do not reach the TEXT row: any digit does.
+        std::vector<int> src, target, zeros(b, 0);
+        main_rows(n, ord, zeros, u.inverse, tiles, 0, b, src, target);
+        n.mainSrc.upload(src, S(n));
+        const Batch bm{b, ord.L, &n.mainAngles[0], &n.mainAttention[0]};
+        gather_rows<<<blocks(bm.rows() * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.table.p, n.tileRows.p, n.main.X(0),
+                                                                 bm.rows(), d);
+        LAUNCHED();
+        for (int e = 0; e < n.E; ++e)
+            forward_visit(n, n.main, bm, e, nullptr, nullptr);
+        gemm(n, false, true, bm.rows(), V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
+        std::vector<float> logits(size_t(bm.rows()) * V);
+        CK(cudaMemcpyAsync(logits.data(), n.mainLogits.p, logits.size() * sizeof(float), cudaMemcpyDeviceToHost, S(n)));
+        CK(cudaStreamSynchronize(S(n)));
+        for (int i = 0; i < b; ++i) {
+            const float *z = logits.data() + (size_t(i) * ord.L + ord.text) * V;
+            const float m = *std::max_element(z, z + V);
+            double e = 0;
+            for (int t = 0; t < V; ++t)
+                e += std::exp(double(z[t] - m));
+            const float lse = m + float(std::log(e));
+            for (int t = 0; t < V; ++t)
+                out[(size_t(first) + i) * V + t] = z[t] - lse;
+        }
+    }
+    return out;
+}
+
+std::pair<double, double> losses(Net *net, const uint8_t *images, const int *labelsIn, int B, bool drawing) {
+    Net &n = *net;
+    prepare(n);
+    n.sums.zero(S(n));
+    for (int first = 0; first < B; first += n.micro) {
+        const int b = std::min(n.micro, B - first);
+        std::vector<int> order, labels;
+        for (int i = first; i < first + b; ++i)
+            order.push_back(i), labels.push_back(labelsIn[i]);
+        auto tiles = tiles_of(n, images, order);
+        n.batchTiles.upload(tiles, S(n));
+        auto u = pass1(n, tiles, b);
+        pass2(n, drawing ? 1 : 0, 0, b, labels, u.inverse, tiles, false, 0, 0, n.sums.p);
+    }
+    double sums[2];
+    CK(cudaMemcpyAsync(sums, n.sums.p, sizeof sums, cudaMemcpyDeviceToHost, S(n)));
+    CK(cudaStreamSynchronize(S(n)));
+    return {sums[0], sums[1]};
+}
+
+void save(const Net *n, const std::string &path, const std::vector<int64_t> &options) {
+    std::vector<float> host(n->off.total);
+    std::ofstream out(path + ".tmp", std::ios::binary);
+    out.write("CV3C", 4);
+    const int64_t count = options.size();
+    out.write(reinterpret_cast<const char *>(&count), 8);
+    out.write(reinterpret_cast<const char *>(options.data()), count * 8);
+    out.write(reinterpret_cast<const char *>(&n->steps), 8);
+    for (const Buf<float> *b : {&n->params, &n->m, &n->v}) {
+        CK(cudaMemcpy(host.data(), b->p, host.size() * sizeof(float), cudaMemcpyDeviceToHost));
+        out.write(reinterpret_cast<const char *>(host.data()), host.size() * sizeof(float));
+    }
+    require(bool(out), "Cannot write " + path);
+    out.close();
+    std::filesystem::rename(path + ".tmp", path);
+}
+void load(Net *n, const std::string &path, const std::vector<int64_t> &options, bool withAdam) {
+    std::ifstream in(path, std::ios::binary);
+    char magic[4];
+    in.read(magic, 4);
+    require(in && std::string(magic, 4) == "CV3C", "Not a centi-v3-cuda checkpoint: " + path);
+    int64_t count = 0;
+    in.read(reinterpret_cast<char *>(&count), 8);
+    std::vector<int64_t> saved(count);
+    in.read(reinterpret_cast<char *>(saved.data()), count * 8);
+    require(count >= 5 && std::equal(saved.begin(), saved.begin() + 5, options.begin()), "Architecture differs from checkpoint");
+    require(!withAdam || saved == options, "Training options differ from checkpoint");
+    int64_t steps = 0;
+    in.read(reinterpret_cast<char *>(&steps), 8);
+    std::vector<float> host(n->off.total);
+    for (Buf<float> *b : {&n->params, &n->m, &n->v}) {
+        in.read(reinterpret_cast<char *>(host.data()), host.size() * sizeof(float));
+        require(bool(in), "Truncated checkpoint " + path);
+        if (b == &n->params || withAdam)
+            b->upload(host.data(), host.size(), n->stream);
+    }
+    if (withAdam)
+        n->steps = steps;
+    CK(cudaStreamSynchronize(n->stream));
+}
+} // namespace v3cuda
