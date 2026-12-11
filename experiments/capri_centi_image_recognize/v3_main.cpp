@@ -2,6 +2,7 @@
 // two-pass model, on NIST SD19 digits.
 #include "sd19.hpp"
 #include "v3.hpp"
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -244,6 +245,54 @@ void evaluate(Model &model, const Canvas &c, const Layout &rec, const Layout &dr
     std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
 
+// A 5 × 7 bitmap font for the labels of a sheet: per glyph seven rows, bit 4 the leftmost column.
+constexpr int GlyphW = 5, GlyphH = 7;
+constexpr uint8_t Digits[10][GlyphH] = {
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}};
+constexpr uint8_t Letters[26][GlyphH] = {
+    {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}, {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1E}, // a b
+    {0x00, 0x00, 0x0E, 0x10, 0x10, 0x11, 0x0E}, {0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F}, // c d
+    {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E}, {0x06, 0x09, 0x08, 0x1C, 0x08, 0x08, 0x08}, // e f
+    {0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E}, {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11}, // g h
+    {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E}, {0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C}, // i j
+    {0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12}, {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}, // k l
+    {0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11}, {0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11}, // m n
+    {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E}, {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10}, // o p
+    {0x00, 0x00, 0x0D, 0x13, 0x0F, 0x01, 0x01}, {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10}, // q r
+    {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E}, {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06}, // s t
+    {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D}, {0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04}, // u v
+    {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A}, {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11}, // w x
+    {0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E}, {0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F}}; // y z
+constexpr int64_t TextScale = 3, TextH = GlyphH * TextScale, Margin = 8;
+
+// The width in pixels of `text` at TextScale: GlyphW columns and one blank per character.
+int64_t text_width(const std::string &text) { return std::max<int64_t>(0, int64_t(text.size()) * (GlyphW + 1) - 1) * TextScale; }
+// `text` (digits, lowercase letters and spaces) in black into the sheet [height, width], its top left
+// corner at (y, x). Upright it reads left to right; turned, it reads bottom to top from (y, x) as its top
+// left corner after the turn.
+void put_text(Tensor &sheet, const std::string &text, int64_t y, int64_t x, bool turned) {
+    auto at = sheet.accessor<uint8_t, 2>();
+    const int64_t w = text_width(text);
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        require(ch == ' ' || std::isdigit(ch) || std::islower(ch), std::string("No glyph for ") + ch);
+        if (ch == ' ')
+            continue;
+        const uint8_t *glyph = std::isdigit(ch) ? Digits[ch - '0'] : Letters[ch - 'a'];
+        for (int64_t gy = 0; gy < TextH; ++gy)
+            for (int64_t gx = 0; gx < GlyphW * TextScale; ++gx) {
+                if (!(glyph[gy / TextScale] >> (GlyphW - 1 - gx / TextScale) & 1))
+                    continue;
+                const int64_t tx = int64_t(i) * (GlyphW + 1) * TextScale + gx; // in the upright text
+                at[turned ? y + w - 1 - tx : y + gy][turned ? x + gy : x + tx] = 0;
+            }
+    }
+}
+
 void write_png(const std::string &file, const Tensor &gray) {
     auto rgb = gray.cpu().unsqueeze(-1).expand({-1, -1, 3}).contiguous();
     png_image image{};
@@ -262,7 +311,25 @@ int draw_sheet(Model &model, const Canvas &c, const Layout &rec, const Layout &d
     torch::NoGradGuard guard;
     const int64_t count = o.evalLimit ? o.evalLimit : 20, columns = std::min<int64_t>(10, count);
     const int64_t gap = 4, rows = (count + columns - 1) / columns;
-    auto sheet = torch::full({rows * (c.H + gap) - gap, columns * (c.W + gap) - gap}, 128, torch::kUInt8);
+    // The grid of drawings, gray between them, under the digit asked for in each column and after the
+    // number of each row's sample, in white margins.
+    const std::string across = "asked digit", down = "sample";
+    const int64_t gridH = rows * (c.H + gap) - gap, gridW = columns * (c.W + gap) - gap;
+    const int64_t top = 2 * (Margin + TextH) + Margin;
+    const int64_t left = Margin + TextH + Margin + text_width(std::to_string(rows)) + Margin;
+    auto sheet = torch::full({top + std::max(gridH, text_width(down)) + Margin, left + std::max(gridW, text_width(across)) + Margin},
+                             255, torch::kUInt8);
+    sheet.narrow(0, top, gridH).narrow(1, left, gridW).fill_(128);
+    put_text(sheet, across, Margin, left + std::max<int64_t>(0, gridW - text_width(across)) / 2, false);
+    for (int64_t j = 0; j < columns; ++j) {
+        const auto digit = std::to_string(j);
+        put_text(sheet, digit, 2 * Margin + TextH, left + j * (c.W + gap) + (c.W - text_width(digit)) / 2, false);
+    }
+    put_text(sheet, down, top + std::max<int64_t>(0, gridH - text_width(down)) / 2, Margin, true);
+    for (int64_t r = 0; r < rows; ++r) {
+        const auto number = std::to_string(r + 1);
+        put_text(sheet, number, top + r * (c.H + gap) + (c.H - TextH) / 2, left - Margin - text_width(number), false);
+    }
     int64_t agree = 0;
     for (int64_t first = 0; first < count; first += o.evalBatch) {
         const int64_t b = std::min(o.evalBatch, count - first);
@@ -274,7 +341,7 @@ int draw_sheet(Model &model, const Canvas &c, const Layout &rec, const Layout &d
         auto read = recognize(model, c, rec, images, o.encodeChunk).narrow(1, D(0), 10).exp().cpu();
         auto host = images.cpu();
         for (int64_t i = 0; i < b; ++i) {
-            const int64_t k = first + i, y = k / columns * (c.H + gap), x = k % columns * (c.W + gap);
+            const int64_t k = first + i, y = top + k / columns * (c.H + gap), x = left + k % columns * (c.W + gap);
             sheet.narrow(0, y, c.H).narrow(1, x, c.W).copy_(host[i]);
             const int64_t reading = read[i].argmax().item<int64_t>();
             agree += reading == k % 10;
