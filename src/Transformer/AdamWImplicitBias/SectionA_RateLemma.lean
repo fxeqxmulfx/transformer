@@ -44,30 +44,34 @@ theorem harmonic_rates :
   exact Real.tendsto_sum_range_one_div_nat_succ_atTop
 
 /-- Lemma A.1, upper half: for a sequence bounded below, every `ε > 0` eventually bounds
-`a_t`. The source's `C > 0` is not needed. -/
+`a_t`. The source's `C > 0` is not needed, and the recursion need only hold eventually. -/
 theorem eventually_le_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ η (t + 1))
     (hη0 : Tendsto η atTop (𝓝 0))
     (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop)
     (hbdd : BddBelow (Set.range a))
-    (ha : ∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ t in atTop, a t ≤ ε := by
+    (ha : ∀ᶠ t in atTop, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) {ε : ℝ}
+    (hε : 0 < ε) : ∀ᶠ t in atTop, a t ≤ ε := by
   obtain ⟨B, hB⟩ := hbdd
   have hlow (t : ℕ) : B ≤ a t := hB ⟨t, rfl⟩
   have h1 : ∀ᶠ t in atTop, η t ≤ 1 := hη0.eventually (ge_mem_nhds one_pos)
   have h2 : ∀ᶠ t in atTop, C * η t ≤ ε / 2 :=
     (hη0.const_mul C).eventually (ge_mem_nhds (by rw [mul_zero]; exact half_pos hε))
-  obtain ⟨N, hN⟩ := eventually_atTop.1 (h1.and h2)
+  obtain ⟨N₁, hN₁⟩ := eventually_atTop.1 (h1.and h2)
+  obtain ⟨N₂, hN₂⟩ := eventually_atTop.1 ha
+  set N := max N₁ N₂
+  have hN (t : ℕ) (ht : N ≤ t) := hN₁ t (le_of_max_le_left ht)
+  have ha' (t : ℕ) (ht : N ≤ t) := hN₂ t (le_of_max_le_right ht)
   -- Past `N`, a value at most `ε` stays at most `ε`.
   have hstay (t : ℕ) (ht : N ≤ t) (hat : a t ≤ ε) : a (t + 1) ≤ ε := by
     obtain ⟨hη1, hCη⟩ := hN (t + 1) (by omega)
-    have h := ha t
+    have h := ha' t ht
     nlinarith [mul_le_mul_of_nonneg_left hat (sub_nonneg.2 hη1),
       mul_le_mul_of_nonneg_left hCη (hη t), mul_nonneg (hη t) hε.le]
   -- Past `N`, a value above `ε` drops by at least `η_{t+1} ε/2`.
   have hdrop (t : ℕ) (ht : N ≤ t) (hat : ε < a t) :
       a (t + 1) ≤ a t - ε / 2 * η (t + 1) := by
     obtain ⟨-, hCη⟩ := hN (t + 1) (by omega)
-    have h := ha t
+    have h := ha' t ht
     nlinarith [mul_le_mul_of_nonneg_left hat.le (hη t),
       mul_le_mul_of_nonneg_left hCη (hη t)]
   set S : ℕ → ℝ := fun T => ∑ t ∈ Finset.Icc 1 T, η t
@@ -103,7 +107,8 @@ theorem eventually_le_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤
 example := eventually_le_of_rate (η := fun t => 1 / (t : ℝ)) (a := fun _ => 0) (C := 1)
   (fun t => by positivity) harmonic_rates.1 harmonic_rates.2
   ⟨0, by rintro _ ⟨t, rfl⟩; exact le_rfl⟩
-  (fun t => by simp only [mul_zero, zero_add, one_mul]; positivity) one_pos
+  (Eventually.of_forall fun t => by simp only [mul_zero, zero_add, one_mul]; positivity)
+  one_pos
 
 /-- Lemma A.1 with the missing hypothesis `a_t ≥ 0` for every `t` (the source assumes only
 `a_0 ≥ 0`): then `a_t → 0`. The source's `C > 0` is not needed. -/
@@ -116,7 +121,7 @@ theorem tendsto_zero_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ 
   refine tendsto_order.2 ⟨fun b hb => Eventually.of_forall fun t => hb.trans_le (hnn t),
     fun b hb => ?_⟩
   filter_upwards [eventually_le_of_rate hη hη0 hsum ⟨0, by rintro _ ⟨t, rfl⟩; exact hnn t⟩
-    ha (half_pos hb)] with t ht
+    (Eventually.of_forall ha) (half_pos hb)] with t ht
   linarith
 
 example : Tendsto (fun _ : ℕ => (0 : ℝ)) atTop (𝓝 0) :=

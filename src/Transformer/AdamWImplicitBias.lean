@@ -8,6 +8,7 @@ public import Transformer.AdamWImplicitBias.Section3_ConvexRates
 public import Transformer.AdamWImplicitBias.Section3_DescentLemma
 public import Transformer.AdamWImplicitBias.Section3_SyntheticExample
 public import Transformer.AdamWImplicitBias.Section3_KKT
+public import Transformer.AdamWImplicitBias.Section3_RunBounds
 public import Transformer.AdamWImplicitBias.Section4_Algorithm
 public import Transformer.AdamWImplicitBias.Section4_UpdateBound
 public import Transformer.AdamWImplicitBias.Section4_IterateBound

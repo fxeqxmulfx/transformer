@@ -1,7 +1,7 @@
 module
 
 public import Transformer.AdamWImplicitBias.Section3_ConvexSetting
-public import Transformer.AdamWImplicitBias.Section3_DescentLemma
+public import Transformer.AdamWImplicitBias.Section3_RunBounds
 
 /-!
 # §3.1 Convergence rates in the convex setting
@@ -11,7 +11,10 @@ Xie and Li, arXiv:2404.04454, §3.1, with the proofs of Appendix A.2. The loss i
 weight decay `λ` is positive and the learning rates are nonnegative, as the source assumes
 without stating.
 
-* Theorem 3.4 (`tendsto_loss_nsdwd`): with `η_t → 0` and `∑ η_t = ∞`, `L(x_t) → L(x*)`.
+* Theorem 3.4 (`tendsto_loss_nsdwd`): with `η_t → 0` and `∑ η_t = ∞`, `L(x_t) → L(x*)`. The
+  source applies Lemma A.1 to `L(x_t) − L(x*)`, which can be negative outside the ball, where
+  the lemma fails; the proof here takes the upper limit from its upper half and the lower limit
+  from `Section3_RunBounds`.
 * Theorem 3.5 (`loss_sub_le_harmonic`): the `O(1/t)` rate for `η_t = 2/(λ(t + 1))`. Its proof
   bounds `‖x_t‖` by Lemma 3.1 at `λη_1 = 1`, outside the lemma's `λη_t < 1`; the bound holds
   for `λη_t ≤ 1` as well.
@@ -38,7 +41,48 @@ theorem tendsto_loss_nsdwd {L : E → ℝ} {H decay : ℝ} {η : ℕ → ℝ} {x
     (hrun : IsNSDWD L decay η x Δ) (hstar : ‖xstar‖ ≤ 1 / decay)
     (hmin : ∀ y, ‖y‖ ≤ 1 / decay → L xstar ≤ L y) :
     Tendsto (fun t => L (x t)) atTop (𝓝 (L xstar)) := by
-  sorry
+  have hΔ (t : ℕ) : ‖Δ (t + 1)‖ ≤ 1 := (hrun t).1.1
+  have hx (t : ℕ) := (hrun t).2
+  obtain ⟨M, hM, hxM⟩ := exists_norm_le_of_run hdecay hη hη0 hΔ hx
+  set G0 := ‖fderiv ℝ L 0‖ + H / decay
+  have hG0 : 0 ≤ G0 := by positivity
+  have hlow (t : ℕ) := sub_ge_of_minimizer hconv hdiff hlip hdecay hmin (x t)
+  have hη' : Tendsto (fun t => decay * η t) atTop (𝓝 0) := by
+    simpa using hη0.const_mul decay
+  have hsum' : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, decay * η t) atTop atTop := by
+    simpa [Finset.mul_sum] using hsum.const_mul_atTop hdecay
+  -- `L(x_t) − L(x*)` is eventually below every `ε > 0`, by Lemmas 3.3 and A.1.
+  have hupper (ε : ℝ) (hε : 0 < ε) : ∀ᶠ t in atTop, L (x t) - L xstar ≤ ε := by
+    set C := H / 2 * (1 + decay * M) ^ 2 / decay ^ 2
+    refine eventually_le_of_rate (a := fun t => L (x t) - L xstar) (C := C)
+      (fun t => mul_nonneg hdecay.le (hη t)) hη' hsum' ⟨-(G0 * M), ?_⟩
+      (Eventually.of_forall fun t => ?_) hε
+    · rintro _ ⟨t, rfl⟩
+      have h2 : max (‖x t‖ - 1 / decay) 0 ≤ M :=
+        max_le (by linarith [hxM t, one_div_pos.2 hdecay]) (by linarith [one_div_pos.2 hdecay])
+      nlinarith [hlow t, mul_le_mul_of_nonneg_left h2 hG0]
+    · have h := loss_sub_le_of_step hconv hdiff hH hlip hdecay (hη t) hstar (hrun t).1
+      rw [← hx t] at h
+      have hK : (1 + decay * ‖x t‖) ^ 2 ≤ (1 + decay * M) ^ 2 :=
+        pow_le_pow_left₀ (by positivity) (by nlinarith [hxM t]) 2
+      have hC : C * (decay * η (t + 1)) ^ 2 = H / 2 * η (t + 1) ^ 2 * (1 + decay * M) ^ 2 := by
+        simp only [C]
+        field_simp
+      rw [hC]
+      nlinarith [mul_le_mul_of_nonneg_left hK (by positivity : 0 ≤ H / 2 * η (t + 1) ^ 2)]
+  -- `L(x_t) − L(x*)` is eventually above every `−δ < 0`, as `x_t` approaches the ball.
+  have hlower (δ : ℝ) (hδ : 0 < δ) : ∀ᶠ t in atTop, -δ ≤ L (x t) - L xstar := by
+    filter_upwards [tendsto_excess_of_run hdecay hη hη0 hsum hΔ hx
+      (by positivity : 0 < δ / (G0 + 1))] with t ht
+    have h1 : G0 * max (‖x t‖ - 1 / decay) 0 ≤ (G0 + 1) * (δ / (G0 + 1)) :=
+      mul_le_mul (by linarith) ht (le_max_right _ _) (by positivity)
+    have h2 : (G0 + 1) * (δ / (G0 + 1)) = δ := by field_simp
+    linarith [hlow t]
+  refine tendsto_order.2 ⟨fun b hb => ?_, fun b hb => ?_⟩
+  · filter_upwards [hlower ((L xstar - b) / 2) (by linarith)] with t ht
+    linarith
+  · filter_upwards [hupper ((b - L xstar) / 2) (by linarith)] with t ht
+    linarith
 
 example :=
   tendsto_loss_nsdwd (E := ℝ) (H := 1) (decay := 1) (η := fun t => 1 / (t : ℝ))
