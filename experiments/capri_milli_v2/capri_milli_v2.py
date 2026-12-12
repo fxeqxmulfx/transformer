@@ -4,8 +4,10 @@ characters of Tiny Shakespeare.
 Stack mask 643: RMS-normalized tied embedding rows serve lookup and classifier,
 and the FFN writes rms(Down(SiLU(Up x))). Attention mask 26 = 24 + 2: RMSNorm on
 each projected Q and K head, then 1D LeRoPE, and RMSNorm on the attention write.
-Both writes are scaled by 1/sqrt(2L). SSMax multiplies query row n, counted from
-zero, by s * ln(n + e). Every matrix and the table start from N(0, 1/fan-in).
+The blocks run in Capri-Centi's loop: the first, the middle ones `loops` times,
+then the last. Both writes of every visit are scaled by 1/sqrt(2E), E visits.
+SSMax multiplies query row n, counted from zero, by s * ln(n + e). Every matrix
+and the table start from N(0, 1/fan-in).
 """
 
 import math
@@ -29,8 +31,14 @@ class Config:
     width: int = 128
     heads: int = 4
     ffn: int = 512
-    layers: int = 2
+    layers: int = 2  # stored blocks
+    loops: int = 1  # how many times the middle blocks 1, ..., layers - 2 run
     context: int = 64
+
+
+def visits(layers: int, loops: int) -> list[int]:
+    """The block of each visit, in order: 0, the middle blocks `loops` times, then the last."""
+    return [0] if layers == 1 else [0, *list(range(1, layers - 1)) * loops, layers - 1]
 
 
 def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
@@ -43,7 +51,7 @@ class Block(nn.Module):
     def __init__(self, c: Config):
         super().__init__()
         d, H = c.width, c.ffn
-        self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * c.layers)
+        self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * len(visits(c.layers, c.loops)))
         # Each matrix maps its columns (inputs) to its rows (outputs), drawn from N(0, 1/inputs).
         self.qkv = nn.Parameter(torch.randn(3 * d, d) / math.sqrt(d))  # Q, K, V: N(0, 1/d)
         self.out = nn.Parameter(torch.randn(d, d) / math.sqrt(d))  # attention output: N(0, 1/d)
@@ -86,6 +94,7 @@ class CapriMilliV2(nn.Module):
         self.table = nn.Parameter(torch.randn(c.vocab, c.width) / math.sqrt(c.width))  # tied table: N(0, 1/d)
         self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0
         self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
+        self.order = visits(c.layers, c.loops)
         n = torch.arange(c.context, dtype=torch.float32)
         self.register_buffer("position", n, persistent=False)
         self.register_buffer("base", 10000.0 ** (-2 * torch.arange(head // 2) / head), persistent=False)
@@ -98,21 +107,21 @@ class CapriMilliV2(nn.Module):
         angle = self.position[:T, None] * (self.base * self.offset.exp())
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
         x = table[tokens]
-        for block in self.blocks:
-            x = block(x, cos, sin, self.ssmax[:T])
+        for i in self.order:
+            x = self.blocks[i](x, cos, sin, self.ssmax[:T])
         return x @ table.T
 
     def step(self, tokens: Tensor, t: int, caches: Tensor) -> Tensor:
-        """Logits after `tokens` (batch,) at position t, each block reading and filling its
-        cache in `caches` (layers, 2, batch, heads, context, head width). LeRoPE turns by the
+        """Logits after `tokens` (batch,) at position t, each visit reading and filling its
+        cache in `caches` (visits, 2, batch, heads, context, head width). LeRoPE turns by the
         absolute position, which leaves every score unchanged. SSMax takes the query's row in
         its window of at most `context` keys."""
         table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
         angle = t * (self.base * self.offset.exp())
         cos, sin, ssmax = angle.cos(), angle.sin(), self.ssmax[min(t, len(self.position) - 1)]
         x = table[tokens][:, None]
-        for block, cache in zip(self.blocks, caches):
-            x = block(x, cos, sin, ssmax, cache, t)
+        for i, cache in zip(self.order, caches):
+            x = self.blocks[i](x, cos, sin, ssmax, cache, t)
         return x[:, 0] @ table.T
 
 
@@ -180,10 +189,10 @@ def update(model: CapriMilliV2, opt: torch.optim.Optimizer, loss: Callable[[Tens
 @torch.no_grad()
 def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     """`n` characters drawn after a newline. Each position is computed once: a KV cache keeps
-    the keys and values of the last `context` positions of every block, and the new position
+    the keys and values of the last `context` positions of every visit, and the new position
     attends to them. Past `context`, keys of later blocks carry what their positions saw
     before the window, unlike a model rerun on the last `context` characters."""
-    caches = torch.zeros(c.layers, 2, 1, c.heads, c.context, c.width // c.heads, device="cuda")
+    caches = torch.zeros(len(model.order), 2, 1, c.heads, c.context, c.width // c.heads, device="cuda")
     tokens = [(chars == ord("\n")).nonzero()[0].cuda()]
     for t in range(n):
         probs = model.step(tokens[-1], t, caches).softmax(-1)

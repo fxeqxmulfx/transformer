@@ -12,8 +12,11 @@ attention mask 12290 and stack mask 675. Version 2 changes three sites:
 - There is no RMSNorm on the score row before SSMax (8192 is off).
 - There is no RMSNorm between SiLU and Down (675 − 32 = 643).
 
-Version 2 also runs each block once. It is the same as v1 with a single
-middle-stack pass, apart from those three sites.
+Version 2 also loops its blocks the way Capri-Centi does, not the way v1
+replays its middle stack. The blocks run in the order 0, then the middle
+blocks 1, …, L − 2 `loops` times, then L − 1. Each visit reads the output of
+the one before, and nothing from an earlier pass is added back. With
+`loops = 1` (the default) or with L ≤ 2, every block runs once.
 
 The program is Python, by the user's request of 2026-12-12, an exception
 to the Rust/Kernite rule of `AGENTS.md`. It is one file,
@@ -25,7 +28,8 @@ to the Rust/Kernite rule of `AGENTS.md`. It is one file,
 | --- | --- |
 | Tokens | The 65 distinct characters of the text |
 | Embedding | One table, its rows RMS-normalized (ε = 10⁻⁵), for both lookup and classifier (stack mask 643) |
-| Block | `x += γ · rms(Out(attention))`, then `x += γ · rms(Down(SiLU(Up x)))`, with `γ = 1/√(2L)` |
+| Block | `x += γ · rms(Out(attention))`, then `x += γ · rms(Down(SiLU(Up x)))` |
+| Stack | L stored blocks visited in Capri-Centi's loop: 0, the middle ones `loops` times, L − 1; E = 2 + (L − 2) · `loops` visits for L ≥ 2, and `γ = 1/√(2E)` |
 | Attention input | The raw residual stream; no norm on V or on the mix of values |
 | Q and K | RMSNorm on each projected head, separately (bit 24, ε = 2⁻²³), then 1D LeRoPE |
 | LeRoPE | Split-half pairs, band `j` at frequency `10000^(−2j/head) · exp(α_j)`; one learned `α` per band, shared by all layers and heads |
@@ -63,8 +67,9 @@ user's choice of 2026-12-12. Each update is one CUDA graph replay of the
 compiled forward and backward, followed by fused AdamW. The text stays on
 the GPU at a static address.
 
-Sampling uses a KV cache. Each block keeps the rotated keys and the values
-of the last 64 positions in a ring buffer, and each new position is computed
+Sampling uses a KV cache. Each visit keeps the rotated keys and the values
+of the last 64 positions in a ring buffer. A looped block has one cache per
+visit, because it sees a different input each time. Each new position is computed
 once and attends to them. LeRoPE turns by the absolute position, which
 leaves every score unchanged, and SSMax takes the query's row in its window.
 For the first 64 positions this is the model itself. Past 64, it is the
@@ -72,7 +77,11 @@ model with a sliding window: a later block's key still carries what its
 position saw before the window, unlike rerunning the model on the last 64
 characters. In float64, `step` agrees with `forward` on the first positions
 to 5 · 10⁻¹⁵. Over 13 positions with a window of 5, it agrees with an
-independently written forward under a band mask to 9 · 10⁻¹⁵.
+independently written forward under a band mask to 9 · 10⁻¹⁵. With 4 blocks
+and `loops = 3`, i.e. 8 visits in the order 0, 1, 2, 1, 2, 1, 2, 3, the same
+reference walks the visits itself and computes γ = 1/√16 on its own.
+`forward` agrees with it to 1.1 · 10⁻¹⁴ within the window and `step` to
+1.2 · 10⁻¹⁴ over 13 positions.
 
 ## Running
 
@@ -90,7 +99,9 @@ uv run ty check capri_milli_v2.py
 | `fp32-10k` | FP32, weight decay on the SSMax gains, 10 warmup updates, then a constant rate | 10,000 | 0 |
 | `fp32-10k-renamed` | As `fp32-10k`, after the KV cache and the rename | 10,000 | 0 |
 | `fp32-10k-ssmax-free` | As `fp32-10k`, without weight decay on the SSMax gains | 10,000 | 0 |
-| `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (the current code) | 10,000 | 0 |
+| `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (the current code: 2 blocks, `loops = 1`) | 10,000 | 0 |
+| `fp32-10k-wsd-l4-loops1` | As `fp32-10k-wsd`, with 4 stored blocks visited once each (E = 4) | 10,000 | 0 |
+| `fp32-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops1`, with the middle blocks run twice (E = 6) | 10,000 | 0 |
 
 ## Findings
 
@@ -107,6 +118,24 @@ the residual stream is the normalized embedding of the current character,
 so the logit of that same character is about d = 128. On one batch of the
 text at seed 0 it averaged 129.3, the other 64 logits −0.08, and the loss
 was 127 nats per character.
+
+Capri-Centi's loop reuses parameters for more visits. Two runs with the
+same 4 stored blocks (794,784 parameters) differ only in `loops`:
+
+| Run | Visits | Validation | Test | ms per update |
+| --- | ---: | ---: | ---: | ---: |
+| `fp32-10k-wsd` (2 blocks) | 2 | 1.5109 | 1.6939 | 3.0 |
+| `fp32-10k-wsd-l4-loops1` | 4 | 1.4740 | 1.6704 | 5.9 |
+| `fp32-10k-wsd-l4-loops2` | 6 | 1.4622 | 1.6536 | 8.9 |
+
+The time per update leaves out compilation, which took about 25 s for each
+new shape. It grows roughly with the number of visits. Running the middle
+blocks twice lowered validation by 0.012 and test by 0.017, for 1.5 times
+the time. The validation gap is larger than the 0.0007 between the two
+identical runs at the last score. But those runs differed by up to 0.013
+along the way and by 0.03 on test, so one run per setting cannot settle
+it. All three runs are lowest at or near the last score: `loops = 2` dips
+to 1.4616 at update 9,750.
 
 `fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3905
 training, 1.5563 validation and 1.7195 test nats per character. Its lowest
