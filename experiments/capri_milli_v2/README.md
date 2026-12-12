@@ -226,7 +226,12 @@ The profile found one more cost. In BF16 the backward of the lookup
 `table[tokens]` ran ATen's sort-based indexing kernel, 133 µs per update.
 `F.embedding` computes the same lookup, and its compiled backward
 accumulates in FP32 in one Triton kernel of 19 µs. The switch took the
-update from 1.689 to 1.534 ms, alternated in one process. BF16 autocast on
+update from 1.689 to 1.534 ms, alternated in one process. It also made the
+table gradient more accurate. With 2,048 rows of gradient over 4 token ids,
+`table[tokens]` summed in BF16, eager or compiled: it erred by 2.8 · 10⁻²
+against the exact sum, as much as a running BF16 sum. Compiled `F.embedding`
+erred by 1.6 · 10⁻³, a single BF16 rounding of the exact sum. Eager
+`F.embedding` erred by 1.0 · 10⁻², so its sum is only partly FP32. BF16 autocast on
 an earlier version of the code took 1.46 ms (below). That measurement used
 separate processes and FP32 masters in the model, so the two times are not
 directly comparable.

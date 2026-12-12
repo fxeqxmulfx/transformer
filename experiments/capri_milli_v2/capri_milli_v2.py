@@ -134,7 +134,7 @@ class CapriMilliV2(nn.Module):
         table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
         angle = self.position[:T, None] * (self.base * self.offset.exp())
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
-        x = F.embedding(tokens, table)  # its backward accumulates in FP32; table[tokens] sorts
+        x = F.embedding(tokens, table)  # compiled, its backward sums in FP32; table[tokens] sums in BF16 and sorts
         for i in self.order:
             x = self.blocks[i](x, cos, sin, self.ssmax[:T])
         return Logits.apply(x, table)
