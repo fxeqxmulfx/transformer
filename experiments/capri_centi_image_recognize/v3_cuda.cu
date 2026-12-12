@@ -49,6 +49,11 @@ void v3_out_forward(const float *att, const float *X, const float *W, float *Y, 
 void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
                      cudaStream_t stream);
 
+// v3_wgrad.cu
+bool v3_wgrad_fits(int M, int N);
+long v3_wgrad_work();
+void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
+
 namespace v3cuda {
 using centi::require;
 
@@ -685,7 +690,7 @@ struct Net {
     Attention mainAttention[2], forkAttention[2], tileAttention;
     Kind main, forks; // pass 1 uses the forks' activations
     // Scratch of the backward pass, sized for the largest kind.
-    Buf<float> t64a, dAtt, dU, dqkv, dp, ds, Dm, dgain, dkpPart, dvpPart, extraDk, extraDv;
+    Buf<float> t64a, dAtt, dU, dqkv, dp, ds, Dm, dgain, dkpPart, dvpPart, extraDk, extraDv, wgradWork;
     Buf<float> logits, mainLogits, mainLogits2, tileRows, tileInv, dTiles[2];
     Buf<int> mainSrc, mainTarget, forkTarget;
     Buf<uint8_t> batchTiles, distinctBytes;
@@ -705,6 +710,15 @@ void gemm(Net &n, bool ta, bool tb, long M, long N, long K, const float *A, cons
                    int(tb ? K : N), A, int(ta ? M : K), &beta, C, int(N)));
 }
 float *grad(Net &n, int part) { return n.grads[part].p; }
+// C[M, N] += Aᵀ B over K rows, the gradient of a weight of a block: in v3_wgrad.cu with TF32 on and the
+// shapes it serves, else in cuBLAS.
+void wgrad(Net &n, long M, long N, long K, const float *A, const float *B, float *C) {
+    if (two_pass_attention_tensor && v3_wgrad_fits(int(M), int(N))) {
+        v3_wgrad(A, B, C, int(M), int(N), K, n.wgradWork.p, S(n));
+        LAUNCHED();
+    } else
+        gemm(n, true, false, M, N, K, A, B, C, 1);
+}
 // The feed-forward half of a block runs in v3_ffn.cu, one kernel each way, with TF32 on and the widths it serves;
 // the kernels keep silu(U), W_down's output and its RMS out of memory, so Su, Dn and invD then stay unused in
 // the forward pass, and the backward pass writes Su for the gradient of W_down.
@@ -815,8 +829,8 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
         silu_backward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), n.dU.p, n.dU.p, R * I);
         gemm(n, false, true, R, d, I, n.dU.p, Wup, dX, 1);
     }
-    gemm(n, true, false, I, d, R, k.Su(e), n.t64a.p, g + n.off.wdown[l], 1);
-    gemm(n, true, false, d, I, R, k.Y(e), n.dU.p, g + n.off.wup[l], 1);
+    wgrad(n, I, d, R, k.Su(e), n.t64a.p, g + n.off.wdown[l]);
+    wgrad(n, d, I, R, k.Y(e), n.dU.p, g + n.off.wup[l]);
     // Y = X + γ rms(att W_O)
     const float *Wo = n.params.p + n.off.wo[l];
     if (fused_out(n)) {
@@ -825,7 +839,7 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
         residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
         gemm(n, false, true, R, d, d, n.t64a.p, Wo, n.dAtt.p);
     }
-    gemm(n, true, false, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l], 1);
+    wgrad(n, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l]);
     LAUNCHED();
     // att = attention(q, k, v, prefix)
     const Heads h = heads(n, k, e);
@@ -859,7 +873,7 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
         project_back(n, k, b, e, dq, dk, dv, g + n.off.delta);
         gemm(n, false, true, R, d, 3 * d, n.dp.p, Wqkv, dX, 1);
     }
-    gemm(n, true, false, d, 3 * d, R, k.X(e), n.dp.p, g + n.off.wqkv[l], 1);
+    wgrad(n, d, 3 * d, R, k.X(e), n.dp.p, g + n.off.wqkv[l]);
 }
 
 void set_angles(Net &n, Angles &a) {
@@ -1124,7 +1138,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     n->forks.alloc(Rf, n->E, d, I, Hh);
     n->main.alloc(Rm, n->E, d, I, Hh);
     n->t64a.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
-    n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d);
+    n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d), n->wgradWork.alloc(v3_wgrad_work());
     n->ds.alloc(Rf * Hh), n->Dm.alloc(Rf * Hh), n->dgain.alloc(Rf * Hh);
     const long prefix = long(micro) * Hh * L * n->dh;
     n->dkpPart.alloc(16 * prefix), n->dvpPart.alloc(16 * prefix), n->extraDk.alloc(prefix), n->extraDv.alloc(prefix);

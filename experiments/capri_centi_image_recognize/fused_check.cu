@@ -1,9 +1,9 @@
-// centi-fused-check: the fused row kernels of centi-v3-cuda (v3_ffn.cu, v3_qkv.cu, v3_out.cu) against FP64
-// references on the CPU. Step by step, a reference rounds the operands of every product to TF32 as the
-// kernels do (to nearest, ties away) and takes them from the kernels' own output of the step before, so that
-// each output differs from the kernels' only by the order and precision of its sums: any slip in the
-// fragments, heads or bands shows as a large gap. The plain FP64 definition then gives the error of TF32
-// itself. With --time, it times the kernels on the rows of half a micro-batch of forks.
+// centi-fused-check: the fused row kernels of centi-v3-cuda (v3_ffn.cu, v3_qkv.cu, v3_out.cu) and its weight
+// gradients (v3_wgrad.cu) against FP64 references on the CPU. Step by step, a reference rounds the operands of
+// every product to TF32 as the kernels do (to nearest, ties away) and takes them from the kernels' own output
+// of the step before, so that each output differs from the kernels' only by the order and precision of its
+// sums: any slip in the fragments, heads or bands shows as a large gap. The plain FP64 definition then gives
+// the error of TF32 itself. With --time, it times the kernels on the rows of half a micro-batch of forks.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +30,9 @@ bool v3_out_fits(int d);
 void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
 void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
                      cudaStream_t stream);
+bool v3_wgrad_fits(int M, int N);
+long v3_wgrad_work();
+void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
 
 namespace {
 constexpr int D = 64;
@@ -425,14 +428,67 @@ void time_kernels() {
                 fb / fwd / 1e6, bwd, bb / bwd / 1e6);
 }
 } // namespace out
+
+// The weight gradients: C += Aᵀ B over K rows.
+namespace wg {
+// C0 + Aᵀ B on the CPU in FP64, with operands rounded to TF32 or not.
+std::vector<double> reference(const std::vector<float> &A, const std::vector<float> &B, const std::vector<float> &C0,
+                              int M, int N, long K, bool tf32) {
+    std::vector<double> c(C0.begin(), C0.end()), a(M), b(N);
+    for (long r = 0; r < K; ++r) {
+        for (int m = 0; m < M; ++m)
+            a[m] = operand(A[r * M + m], tf32);
+        for (int n = 0; n < N; ++n)
+            b[n] = operand(B[r * N + n], tf32);
+        for (int m = 0; m < M; ++m)
+            for (int n = 0; n < N; ++n)
+                c[m * N + n] += a[m] * b[n];
+    }
+    return c;
+}
+bool check(int M, int N, long K, Dev &work, std::mt19937 &rng) {
+    const auto A = normal(K * M, 1, rng), B = normal(K * N, 1, rng), C0 = normal(M * N, 10, rng);
+    Dev a(A), b(B), c(C0);
+    v3_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr);
+    ok(cudaGetLastError(), "wgrad");
+    ok(cudaDeviceSynchronize(), "kernels");
+    const std::vector<float> out[1] = {c.get()};
+    const auto s = reference(A, B, C0, M, N, K, true), p = reference(A, B, C0, M, N, K, false);
+    const std::vector<double> *stepwise[1] = {&s}, *plain[1] = {&p};
+    const char *names[1] = {"C"};
+    std::printf("weight gradient %d x %d, %ld rows:", M, N, K);
+    return report(out, stepwise, plain, names);
+}
+bool checks() {
+    std::mt19937 rng(31);
+    Dev work(static_cast<size_t>(v3_wgrad_work()));
+    bool pass = v3_wgrad_fits(64, 192) && v3_wgrad_fits(64, 64) && v3_wgrad_fits(64, 128) && v3_wgrad_fits(128, 64) &&
+                !v3_wgrad_fits(32, 96) && !v3_wgrad_fits(128, 128) && !v3_wgrad_fits(192, 64);
+    // Less than a stage, a partial stage, fewer rows than blocks, many stages per block.
+    for (const auto &[M, N] : {std::pair<int, int>{64, 192}, {64, 64}, {64, 128}, {128, 64}})
+        for (long K : {5L, 37L, 333L, 20011L})
+            pass = check(M, N, K, work, rng) && pass;
+    return pass;
+}
+void time_kernels() {
+    const long K = TimedRows;
+    std::mt19937 rng(5);
+    Dev a(normal(K * 128, 1, rng)), b(normal(K * 192, 1, rng)), c(std::vector<float>(192 * 64, 0.f)),
+        work(static_cast<size_t>(v3_wgrad_work()));
+    for (const auto &[M, N] : {std::pair<int, int>{64, 192}, {64, 64}, {64, 128}, {128, 64}}) {
+        const float t = milliseconds([&] { v3_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr); });
+        std::printf("weight gradient %d x %d, %ld rows: %.3f ms (%.0f GB/s)\n", M, N, K, t, K * 4.0 * (M + N) / t / 1e6);
+    }
+}
+} // namespace wg
 } // namespace
 
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--time") {
-        ffn::time_kernels(), qkv::time_kernels(), out::time_kernels();
+        ffn::time_kernels(), qkv::time_kernels(), out::time_kernels(), wg::time_kernels();
         return 0;
     }
-    const bool pass = ffn::checks() & qkv::checks() & out::checks();
+    const bool pass = ffn::checks() & qkv::checks() & out::checks() & wg::checks();
     std::printf(pass ? "the fused kernels agree with the references\n" : "MISMATCH\n");
     return pass ? 0 : 1;
 }
