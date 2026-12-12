@@ -88,6 +88,7 @@ public import Transformer.Grokking.FlatSpectrum.WeightDecay
 public import Transformer.Grokking.FlatSpectrum.ReadoutChoice
 public import Transformer.Grokking.FlatSpectrum.CoupledTasks
 public import Transformer.Grokking.FlatSpectrum.QuadOneHot
+public import Transformer.Grokking.FlatSpectrum.QuadCycleDegenerate
 public import Transformer.Grokking.FlatSpectrum.FewestCells
 public import Transformer.Grokking.FlatSpectrum.ProductCells
 public import Transformer.Grokking.FlatSpectrum.DiagonalsMinusCell
