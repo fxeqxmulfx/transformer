@@ -1,5 +1,5 @@
-"""Capri-Milli v2, the model of the Field Notes article "How to build a transformer v1",
-trained in FP32 on the characters of Tiny Shakespeare.
+"""Capri-Milli v2, the model of its Field Notes article, trained in FP32 on the
+characters of Tiny Shakespeare.
 
 Stack mask 643: RMS-normalized tied embedding rows serve lookup and classifier,
 and the FFN writes rms(Down(SiLU(Up x))). Attention mask 26 = 24 + 2: RMSNorm on

@@ -1,9 +1,9 @@
 # Capri-Milli v2 on Tiny Shakespeare
 
-Capri-Milli v2, the model of the Field Notes article "How to build a
-transformer v1", in the smallest compiled PyTorch program that trains it.
-How low does its test cross entropy go on the characters of Tiny
-Shakespeare, and how fast does it train on one RTX 3050 Laptop GPU?
+The model of the Field Notes article "Capri-Milli v2", in the smallest
+compiled PyTorch program that trains it. How low does its test cross
+entropy go on the characters of Tiny Shakespeare, and how fast does it
+train on one RTX 3050 Laptop GPU?
 
 [Capri-Milli v1](../../src/Transformer/CapriMilli/V1.lean) uses
 attention mask 12290 and stack mask 675. Version 2 changes three sites:
