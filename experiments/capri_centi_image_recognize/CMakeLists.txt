@@ -52,3 +52,8 @@ target_link_libraries(centi-attention-check PRIVATE CUDA::cudart)
 # and their speed (--time).
 add_executable(centi-fused-check fused_check.cu v3_ffn.cu v3_qkv.cu v3_out.cu v3_wgrad.cu v3_logits.cu)
 target_link_libraries(centi-fused-check PRIVATE CUDA::cudart)
+
+# The attention alone with its scores divided by √16 in one pass (flash_mma.cu) instead of by their RMS:
+# against FP64, and its speed against two_pass_mma.cu (--time).
+add_executable(centi-flash-bench flash_bench.cu flash_mma.cu two_pass_mma.cu)
+target_link_libraries(centi-flash-bench PRIVATE CUDA::cudart)
