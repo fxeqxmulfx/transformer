@@ -1,9 +1,12 @@
 // Capri-Milli v2 in one CUDA file: the model, its training and its sampler of capri_milli_v2.py.
 //
 // The model, the data, the schedule, AdamW with FP32 masters, the CUDA graph of one update and
-// the KV-cache sampler follow the Python program. The matrix products run in cuBLAS, attention's
-// as one batched call over every (window, head) pair; everything else is written out below,
-// forward and backward. The same templates build two precisions:
+// the KV-cache sampler follow the Python program. Every matrix product runs in cuBLAS: the linear
+// layers, attention's as one batched call over every (window, head) pair, and the sampler's over
+// each head's KV cache. Everything else is written out below, forward and backward, for any
+// shape: any width that splits into heads of even width, any feed-forward width, context, depth
+// and loops. Only the training visits keep their activations, so memory grows with depth by the
+// training batch. The same templates build two precisions:
 //
 //   BF16 (default): weights, table, activations and their gradients in BF16, every product
 //     summing in FP32, as in the Python program. RMSNorm, SiLU, softmax and LeRoPE compute in
@@ -15,8 +18,9 @@
 //
 // Build and run from this directory:
 //   nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
-//   build/capri_milli_v2 [--fp32] [--layers L] [--loops P] [--seed S] [--text PATH]
-//       train and sample, as the Python file
+//   build/capri_milli_v2 [--fp32] [--width D] [--heads H] [--ffn F] [--context C] [--layers L]
+//                        [--loops P] [--seed S] [--text PATH]
+//       train and sample, as the Python file; the shape defaults to Config's
 //   build/capri_milli_v2 check DIR [--fp32]
 //       one update on the weights in DIR
 // compare.py writes DIR and compares both programs with the float64 model.
@@ -123,6 +127,7 @@ struct Layout {
 
 struct Dims {
   int d, heads, dh, ctx;  // width, heads, head width, context
+  int group;              // lanes per (row, head) in qk_prep and qk_bwd: a power of two, at most 32
   float qk_eps, base;
 };
 
@@ -201,75 +206,101 @@ __global__ void angles(const float* offset, float* cs, float* sm, int pos0, int 
   if (b == 0) sm[t] = logf(float(min(p, D.ctx - 1)) + E_F) / sqrtf(float(D.dh));
 }
 
-/** Q and K of each (row, head), a thread per band b, which turns channel b with b + dh/2:
-    RMSNorm, LeRoPE at the position of row % window in the angle table, and on Q the SSMax
-    factor times the head's gain. */
-template <typename T>
+/** Q and K of each (row, head), a group of D.group lanes each: lane l takes the bands b = l,
+    l + group, ... below dh/2, and band b turns channel b with b + dh/2. RMSNorm, LeRoPE at the
+    position of row % window in the angle table, and on Q the SSMax factor times the head's gain.
+    With One, the group spans dh/2, so a lane has at most one band, and the compiler knows it. */
+template <typename T, bool One>
 __global__ void qk_prep(const T* qkv, T* qs, T* kr, float* rq, float* rk, const float* cs, const float* sm,
                         const float* gain, int rows, int window, Dims D) {
-  int half = D.dh / 2;
+  int half = D.dh / 2, g = D.group;
   size_t id = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  bool live = id < size_t(rows) * D.heads * half;
-  int item = int(id / half), b = int(id % half), row = item / D.heads, hh = item % D.heads, t = row % window;
-  size_t qo = size_t(row) * 3 * D.d + hh * D.dh + b, oo = size_t(row) * D.d + hh * D.dh + b;
-  float a1 = 0, a2 = 0, b1 = 0, b2 = 0;
-  if (live) a1 = f32(qkv[qo]), a2 = f32(qkv[qo + half]), b1 = f32(qkv[qo + D.d]), b2 = f32(qkv[qo + D.d + half]);
-  float r1 = 1 / sqrtf(group_sum(a1 * a1 + a2 * a2, half) / D.dh + D.qk_eps);
-  float r2 = 1 / sqrtf(group_sum(b1 * b1 + b2 * b2, half) / D.dh + D.qk_eps);
+  int item = int(id / g), lane = int(id % g), row = item / D.heads, hh = item % D.heads, t = row % window;
+  bool live = item < rows * D.heads;  // dead lanes still take part in the group's sums
+  size_t qo = size_t(row) * 3 * D.d + hh * D.dh, oo = size_t(row) * D.d + hh * D.dh;
+  float sq = 0, sk = 0;
+  for (int b = lane; live && b < half; b = One ? half : b + g) {
+    float a1 = f32(qkv[qo + b]), a2 = f32(qkv[qo + b + half]), b1 = f32(qkv[qo + D.d + b]), b2 = f32(qkv[qo + D.d + b + half]);
+    sq += a1 * a1 + a2 * a2, sk += b1 * b1 + b2 * b2;
+  }
+  float r1 = 1 / sqrtf(group_sum(sq, g) / D.dh + D.qk_eps), r2 = 1 / sqrtf(group_sum(sk, g) / D.dh + D.qk_eps);
   if (!live) return;
-  const float* e = cs + (size_t(t) * half + b) * 3;
-  float c = e[0], s = e[1], scale = gain[hh] * sm[t];
-  a1 *= r1, a2 *= r1, b1 *= r2, b2 *= r2;
-  qs[oo] = to<T>((a1 * c - a2 * s) * scale), qs[oo + half] = to<T>((a2 * c + a1 * s) * scale);
-  kr[oo] = to<T>(b1 * c - b2 * s), kr[oo + half] = to<T>(b2 * c + b1 * s);
-  if (b == 0) rq[item] = r1, rk[item] = r2;
+  float scale = gain[hh] * sm[t];
+  for (int b = lane; b < half; b = One ? half : b + g) {
+    const float* e = cs + (size_t(t) * half + b) * 3;
+    float c = e[0], s = e[1];
+    float a1 = f32(qkv[qo + b]) * r1, a2 = f32(qkv[qo + b + half]) * r1;
+    float b1 = f32(qkv[qo + D.d + b]) * r2, b2 = f32(qkv[qo + D.d + b + half]) * r2;
+    qs[oo + b] = to<T>((a1 * c - a2 * s) * scale), qs[oo + b + half] = to<T>((a2 * c + a1 * s) * scale);
+    kr[oo + b] = to<T>(b1 * c - b2 * s), kr[oo + b + half] = to<T>(b2 * c + b1 * s);
+  }
+  if (lane == 0) rq[item] = r1, rk[item] = r2;
 }
 
-/** Backward of qk_prep over training windows, a thread per (row, head, band): dQ and dK into
-    dqkv, and the offset and gain gradients summed per block, then added once per block. The
-    grid's thread count is a multiple of dh/2, so each thread keeps one band. */
-template <typename T>
-__global__ void qk_bwd(const T* qkv, const float* rq, const float* rk, const T* dqs, const T* dkr, T* dqkv,
-                       const float* cs, const float* sm, const float* gain, float* doffset, float* dgain, int rows, Dims D) {
-  __shared__ float s_off[32], s_gain[32];
-  if (threadIdx.x < 32) s_off[threadIdx.x] = s_gain[threadIdx.x] = 0;
+/** Backward of qk_prep over training windows. A block's lane groups stride over the (row, head)
+    items: dQ and dK go into dqkv, and the offset and gain gradients are summed in the block's
+    shared memory, dh/2 + heads floats, then added to doffset and dgain once per block. For each
+    item a first pass over the bands sums what the norms' backward needs; a second writes each
+    band's gradients, keeping a lane's first band and recomputing others. One as in qk_prep. */
+template <typename T, bool One>
+__global__ void qk_bwd(const T* qkv, const float* rq, const float* rk, const T* dqs, const T* dkr, T* dqkv, const float* cs,
+                       const float* sm, const float* gain, float* doffset, float* dgain, int rows, Dims D) {
+  int half = D.dh / 2, g = D.group, items = rows * D.heads, lane = threadIdx.x % g;
+  extern __shared__ float sums[];  // the offsets' dh/2 sums, then the gains' heads sums
+  for (int i = threadIdx.x; i < half + D.heads; i += blockDim.x) sums[i] = 0;
   __syncthreads();
-  int half = D.dh / 2, b = int((size_t(blockIdx.x) * blockDim.x + threadIdx.x) % half);
-  size_t n = size_t(rows) * D.heads * half;  // a multiple of 32: rows are whole windows
-  float acc = 0;
-  for (size_t id = size_t(blockIdx.x) * blockDim.x + threadIdx.x; id < n; id += size_t(gridDim.x) * blockDim.x) {
-    int item = int(id / half), row = item / D.heads, hh = item % D.heads, t = row % D.ctx;
-    size_t qo = size_t(row) * 3 * D.d + hh * D.dh + b, oo = size_t(row) * D.d + hh * D.dh + b;
-    const float* e = cs + (size_t(t) * half + b) * 3;
-    float c = e[0], s = e[1], th = e[2], scale = gain[hh] * sm[t], r1 = rq[item], r2 = rk[item];
-    float a1 = f32(qkv[qo]) * r1, a2 = f32(qkv[qo + half]) * r1;
-    float y1 = a1 * c - a2 * s, y2 = a2 * c + a1 * s, g1 = f32(dqs[oo]), g2 = f32(dqs[oo + half]);
-    float h1 = g1 * scale, h2 = g2 * scale, dth = h2 * y1 - h1 * y2;
-    float dq1 = h1 * c + h2 * s, dq2 = h2 * c - h1 * s;
-    float b1 = f32(qkv[qo + D.d]) * r2, b2 = f32(qkv[qo + D.d + half]) * r2;
-    float z1 = b1 * c - b2 * s, z2 = b2 * c + b1 * s, e1 = f32(dkr[oo]), e2 = f32(dkr[oo + half]);
-    dth += e2 * z1 - e1 * z2;
-    float dk1 = e1 * c + e2 * s, dk2 = e2 * c - e1 * s;
-    acc += dth * th;  // d theta / d offset = theta
-    float dotq = group_sum(dq1 * a1 + dq2 * a2, half) / D.dh, dotk = group_sum(dk1 * b1 + dk2 * b2, half) / D.dh;
-    float dg = group_sum(g1 * y1 + g2 * y2, half) * sm[t];
-    if (b == 0) atomicAdd(&s_gain[hh], dg);
-    dqkv[qo] = to<T>((dq1 - a1 * dotq) * r1), dqkv[qo + half] = to<T>((dq2 - a2 * dotq) * r1);
-    dqkv[qo + D.d] = to<T>((dk1 - b1 * dotk) * r2), dqkv[qo + D.d + half] = to<T>((dk2 - b2 * dotk) * r2);
+  struct Band { float a1, a2, y1, y2, g1, g2, dq1, dq2, b1, b2, dk1, dk2, dth; };
+  float acc = 0;  // the lane's part of the offset gradient at its first band, b = lane
+  // Every lane of a block takes as many rounds, for the group sums: blockDim is a multiple of g.
+  for (size_t base = size_t(blockIdx.x) * blockDim.x; base < size_t(items) * g; base += size_t(gridDim.x) * blockDim.x) {
+    int item = int((base + threadIdx.x) / g), row = item / D.heads, hh = item % D.heads, t = row % D.ctx;
+    bool live = item < items;
+    size_t qo = size_t(row) * 3 * D.d + hh * D.dh, oo = size_t(row) * D.d + hh * D.dh;
+    float r1 = live ? rq[item] : 0, r2 = live ? rk[item] : 0, scale = live ? gain[hh] * sm[t] : 0;
+    auto band = [&](int b) {
+      const float* e = cs + (size_t(t) * half + b) * 3;
+      float c = e[0], s = e[1];
+      Band x;
+      x.a1 = f32(qkv[qo + b]) * r1, x.a2 = f32(qkv[qo + b + half]) * r1;
+      x.y1 = x.a1 * c - x.a2 * s, x.y2 = x.a2 * c + x.a1 * s, x.g1 = f32(dqs[oo + b]), x.g2 = f32(dqs[oo + b + half]);
+      float h1 = x.g1 * scale, h2 = x.g2 * scale;
+      x.dq1 = h1 * c + h2 * s, x.dq2 = h2 * c - h1 * s;
+      x.b1 = f32(qkv[qo + D.d + b]) * r2, x.b2 = f32(qkv[qo + D.d + b + half]) * r2;
+      float z1 = x.b1 * c - x.b2 * s, z2 = x.b2 * c + x.b1 * s, e1 = f32(dkr[oo + b]), e2 = f32(dkr[oo + b + half]);
+      x.dk1 = e1 * c + e2 * s, x.dk2 = e2 * c - e1 * s;
+      x.dth = (h2 * x.y1 - h1 * x.y2 + e2 * z1 - e1 * z2) * e[2];  // d theta / d offset = theta
+      return x;
+    };
+    float dotq = 0, dotk = 0, dg = 0;
+    Band first = live && lane < half ? band(lane) : Band{};
+    for (int b = lane; live && b < half; b = One ? half : b + g) {
+      Band x = b == lane ? first : band(b);
+      if (b == lane) acc += x.dth;
+      else atomicAdd(&sums[b], x.dth);
+      dotq += x.dq1 * x.a1 + x.dq2 * x.a2, dotk += x.dk1 * x.b1 + x.dk2 * x.b2, dg += x.g1 * x.y1 + x.g2 * x.y2;
+    }
+    dotq = group_sum(dotq, g) / D.dh, dotk = group_sum(dotk, g) / D.dh, dg = group_sum(dg, g);
+    if (live && lane == 0) atomicAdd(&sums[half + hh], dg * sm[t]);
+    for (int b = lane; live && b < half; b = One ? half : b + g) {
+      Band x = b == lane ? first : band(b);
+      dqkv[qo + b] = to<T>((x.dq1 - x.a1 * dotq) * r1), dqkv[qo + b + half] = to<T>((x.dq2 - x.a2 * dotq) * r1);
+      dqkv[qo + D.d + b] = to<T>((x.dk1 - x.b1 * dotk) * r2), dqkv[qo + D.d + b + half] = to<T>((x.dk2 - x.b2 * dotk) * r2);
+    }
   }
-  atomicAdd(&s_off[b], acc);
+  if (lane < half) atomicAdd(&sums[lane], acc);
   __syncthreads();
-  if (threadIdx.x < half) atomicAdd(&doffset[threadIdx.x], s_off[threadIdx.x]);
-  if (threadIdx.x < D.heads) atomicAdd(&dgain[threadIdx.x], s_gain[threadIdx.x]);
+  for (int i = threadIdx.x; i < half; i += blockDim.x) atomicAdd(&doffset[i], sums[i]);
+  for (int i = threadIdx.x; i < D.heads; i += blockDim.x) atomicAdd(&dgain[i], sums[half + i]);
 }
 
 /** Attention runs as batched cuBLAS products over the (window, head) pairs, item w * heads + h,
     with the C x C score matrices of the items stored one after another. */
 
-/** P = softmax of each score row i over keys j <= i, zero above the diagonal, computed in FP32;
-    a warp per row. */
-template <typename T> __global__ void causal_softmax(const T* S, T* P, int rows, int C) {
-  int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, i = r % C;
+/** P = softmax of each score row over its keys, computed in FP32, zero beyond them; a warp per
+    row of C. Row r keeps the keys j <= r % C, causally, or with filled > 0 the first `filled`,
+    the slots of a KV cache. */
+template <typename T> __global__ void softmax_rows(const T* S, T* P, int rows, int C, int filled) {
+  int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, i = filled > 0 ? filled - 1 : r % C;
   if (r >= rows) return;
   const T* s = S + size_t(r) * C;
   float mx = -INFINITY, sum = 0;
@@ -292,37 +323,6 @@ __global__ void softmax_bwd(const T* P, const T* dP, const T* o, const T* da, T*
   for (int c = lane; c < D.dh; c += 32) delta += f32(da[at + c]) * f32(o[at + c]);
   delta = warp_sum(delta);
   for (int j = lane; j < C; j += 32) dS[size_t(r) * C + j] = to<T>(f32(P[size_t(r) * C + j]) * (f32(dP[size_t(r) * C + j]) - delta));
-}
-
-/** One new position of each head (a block each) against the KV cache of a visit: its key and
-    value fill slot `slot`, and its query attends to the `filled` slots. */
-template <typename T>
-__global__ void attend_cache(const T* qs, const T* kr, const T* qkv, T* cache, int slot, int filled, T* out, Dims D) {
-  int hh = blockIdx.x, dh = D.dh;
-  T *K = cache + size_t(hh) * D.ctx * dh, *V = cache + size_t(D.heads + hh) * D.ctx * dh;
-  extern __shared__ float sh[];
-  float *q = sh, *p = q + dh;
-  for (int c = threadIdx.x; c < dh; c += blockDim.x)
-    K[slot * dh + c] = kr[hh * dh + c], V[slot * dh + c] = qkv[2 * D.d + hh * dh + c], q[c] = f32(qs[hh * dh + c]);
-  __syncthreads();
-  for (int j = threadIdx.x; j < filled; j += blockDim.x) {
-    float s = 0;
-    for (int c = 0; c < dh; ++c) s += q[c] * f32(K[j * dh + c]);
-    p[j] = s;
-  }
-  __syncthreads();
-  if (threadIdx.x == 0) {
-    float mx = -INFINITY, sum = 0;
-    for (int j = 0; j < filled; ++j) mx = fmaxf(mx, p[j]);
-    for (int j = 0; j < filled; ++j) sum += p[j] = expf(p[j] - mx);
-    for (int j = 0; j < filled; ++j) p[j] /= sum;
-  }
-  __syncthreads();
-  for (int c = threadIdx.x; c < dh; c += blockDim.x) {
-    float o = 0;
-    for (int j = 0; j < filled; ++j) o += p[j] * f32(V[j * dh + c]);
-    out[hh * dh + c] = to<T>(o);
-  }
 }
 
 template <typename T> __global__ void silu(const T* u, T* s, size_t n) {
@@ -402,8 +402,10 @@ __global__ void read_windows(const uint8_t* text, size_t first, int rows, int* t
 /** One warp: caps the offsets' gradient at norm 1, advances the schedule, adds the loss. */
 __global__ void finish_backward(State* st, float* doffset, int bands, int rows) {
   int lane = threadIdx.x;
-  float g = lane < bands ? doffset[lane] : 0.f, norm = sqrtf(warp_sum(g * g));
-  if (lane < bands) doffset[lane] = g / fmaxf(norm, 1.f);
+  float sq = 0;
+  for (int b = lane; b < bands; b += 32) sq += doffset[b] * doffset[b];
+  float cap = fmaxf(sqrtf(warp_sum(sq)), 1.f);
+  for (int b = lane; b < bands; b += 32) doffset[b] /= cap;
   if (lane == 0) {
     int step = ++st->step;
     st->lr = float(RATE * wsd(step)), st->bc1 = float(1 - pow(BETA1, step)), st->bc2_sqrt = float(sqrt(1 - pow(BETA2, step)));
@@ -433,13 +435,21 @@ template <typename T> __global__ void round_into(const float* p, T* low, size_t 
 
 // ---- The model and its training.
 
+/** What a visit writes besides the stream, for up to some number of windows: the activations that
+    its backward pass reads, and the pointer arrays of its batched attention, item w * heads + h. */
+template <typename T> struct Visit {
+  T *x1, *qkv, *qs, *kr, *a, *o, *u, *s, *f, *P;  // P: attention's probabilities
+  float *rq, *rk, *ro, *rf;                       // 1/rms of each Q and K head and of both writes
+  void **Qp, **Kp, **Vp, **Op, **Pp;
+};
+
 template <typename T>
 struct Model {
   static constexpr cudaDataType TT = std::is_same_v<T, bf16> ? CUDA_R_16BF : CUDA_R_32F;
   Config c;
   Layout L;
   std::vector<int> order;
-  int E, rows_max;
+  int E, train_windows, score_windows;
   float gamma;
   Dims D;
   cudaStream_t stream;
@@ -450,23 +460,27 @@ struct Model {
   T *tn, *dlogits, *cache;
   float *rt, *dtn, *logits, *cs, *smt;  // cs, smt: LeRoPE angles and SSMax factors by position
   int *tokens, *targets;
-  std::vector<T*> xs, x1, qkv, qs, kr, a, o, u, s, f;  // saved for the backward pass, per visit
-  std::vector<float*> rq, rk, ro, rf;
-  std::vector<T*> P;  // attention probabilities, per visit
-  T *S, *dP, *dS;     // scores, the gradients of P and of the scores, one visit at a time
-  // Pointer arrays of the batched attention products, item w * heads + h: per visit Q, K, V, O, P.
-  std::vector<void**> Qp, Kp, Vp, Op, Pp;
+  std::vector<T*> xs;           // in training, the stream before each visit and after the last
+  std::vector<Visit<T>> saved;  // in training, what each visit keeps for the backward pass
+  T* ys[2];                     // in scoring and sampling, which keep nothing, the stream, alternating
+  Visit<T> scratch;             // and the buffers that every visit there shares
+  T *S, *dP, *dS;               // scores, the gradients of P and of the scores, one visit at a time
   void **Sp, **dPp, **dSp, **dOp, **dQp, **dKp, **dVp;
   T *dx, *dqkv, *dqs, *dkr, *da, *dout, *ds, *df;
 
-  Model(const Config& cfg, int windows_max) : c(cfg), L(cfg), order(visits(cfg.layers, cfg.loops)) {
-    E = int(order.size()), rows_max = windows_max * c.context, gamma = float(1 / std::sqrt(2.0 * E));
-    size_t R = rows_max, d = c.width, H = c.ffn, V = c.vocab, h = c.heads, C = c.context;
-    D = {c.width, c.heads, c.width / c.heads, c.context, c.qk_eps, c.rotary_base};
-    if (c.width % c.heads || D.dh > 64 || (D.dh / 2 & (D.dh / 2 - 1)) || c.heads > 32) {
-      fprintf(stderr, "unsupported shape: head width a power of two up to 64, at most 32 heads\n");
+  /** A model that trains on `train_windows` windows at a time and scores `score_windows`. */
+  Model(const Config& cfg, int train_windows, int score_windows)
+      : c(cfg), L(cfg), order(visits(cfg.layers, cfg.loops)), train_windows(train_windows), score_windows(score_windows) {
+    E = int(order.size()), gamma = float(1 / std::sqrt(2.0 * E));
+    if (c.width < 2 || c.heads < 1 || c.width % (2 * c.heads) || c.ffn < 1 || c.context < 1 || c.layers < 1 || c.loops < 0) {
+      fprintf(stderr, "unsupported shape: the width must split into heads of even width\n");
       exit(1);
     }
+    int group = 1;
+    while (group < c.width / c.heads / 2 && group < 32) group *= 2;
+    D = {c.width, c.heads, c.width / c.heads, c.context, group, c.qk_eps, c.rotary_base};
+    size_t R = size_t(train_windows) * c.context, Rs = size_t(score_windows) * c.context, Rmax = std::max(R, Rs);
+    size_t d = c.width, H = c.ffn, V = c.vocab, h = c.heads, C = c.context;
     CUDA(cudaStreamCreate(&stream));
     CUBLAS(cublasCreate(&blas));
     CUBLAS(cublasSetStream(blas, stream));
@@ -474,28 +488,32 @@ struct Model {
     master = alloc<float>(L.total), grad = alloc<float>(L.total), m1 = alloc<float>(L.total), m2 = alloc<float>(L.total);
     low = alloc<T>(L.decayed), state = alloc<State>(1);
     tn = alloc<T>(V * d), rt = alloc<float>(V), dtn = alloc<float>(V * d);
-    tokens = alloc<int>(R), targets = alloc<int>(R), logits = alloc<float>(R * V), dlogits = alloc<T>(R * V);
+    tokens = alloc<int>(Rmax), targets = alloc<int>(Rmax), logits = alloc<float>(Rmax * V), dlogits = alloc<T>(R * V);
     for (int e = 0; e <= E; ++e) xs.push_back(alloc<T>(R * d));
-    for (int e = 0; e < E; ++e) {
-      x1.push_back(alloc<T>(R * d)), qkv.push_back(alloc<T>(R * 3 * d)), qs.push_back(alloc<T>(R * d));
-      kr.push_back(alloc<T>(R * d)), a.push_back(alloc<T>(R * d)), o.push_back(alloc<T>(R * d));
-      u.push_back(alloc<T>(R * H)), s.push_back(alloc<T>(R * H)), f.push_back(alloc<T>(R * d));
-      rq.push_back(alloc<float>(R * h)), rk.push_back(alloc<float>(R * h)), P.push_back(alloc<T>(R * h * C));
-      ro.push_back(alloc<float>(R)), rf.push_back(alloc<float>(R));
-    }
+    for (int e = 0; e < E; ++e) saved.push_back(visit(train_windows));
+    ys[0] = alloc<T>(Rs * d), ys[1] = alloc<T>(Rs * d), scratch = visit(score_windows);
     dx = alloc<T>(R * d), dqkv = alloc<T>(R * 3 * d), dqs = alloc<T>(R * d), dkr = alloc<T>(R * d);
     da = alloc<T>(R * d), dout = alloc<T>(R * d), ds = alloc<T>(R * H), df = alloc<T>(R * d);
     cache = alloc<T>(E * 2 * h * C * D.dh), cs = alloc<float>(C * D.dh / 2 * 3), smt = alloc<float>(C);
-    S = alloc<T>(R * h * C), dP = alloc<T>(R * h * C), dS = alloc<T>(R * h * C);
+    S = alloc<T>(Rmax * h * C), dP = alloc<T>(R * h * C), dS = alloc<T>(R * h * C);
     size_t row = C * d, row3 = C * 3 * d, item = C * C;  // per window
-    for (int e = 0; e < E; ++e) {
-      Qp.push_back(pointers(qs[e], row, D.dh)), Kp.push_back(pointers(kr[e], row, D.dh));
-      Vp.push_back(pointers(qkv[e] + 2 * d, row3, D.dh)), Op.push_back(pointers(a[e], row, D.dh));
-      Pp.push_back(pointers(P[e], h * item, item));
-    }
-    Sp = pointers(S, h * item, item), dPp = pointers(dP, h * item, item), dSp = pointers(dS, h * item, item);
-    dOp = pointers(da, row, D.dh), dQp = pointers(dqs, row, D.dh), dKp = pointers(dkr, row, D.dh);
-    dVp = pointers(dqkv + 2 * d, row3, D.dh);
+    Sp = pointers(S, std::max(train_windows, score_windows), h * item, item);
+    dPp = pointers(dP, train_windows, h * item, item), dSp = pointers(dS, train_windows, h * item, item);
+    dOp = pointers(da, train_windows, row, D.dh), dQp = pointers(dqs, train_windows, row, D.dh);
+    dKp = pointers(dkr, train_windows, row, D.dh), dVp = pointers(dqkv + 2 * d, train_windows, row3, D.dh);
+  }
+  /** The buffers of a visit over `windows` windows. */
+  Visit<T> visit(int windows) {
+    size_t R = size_t(windows) * c.context, d = c.width, H = c.ffn, h = c.heads, C = c.context;
+    Visit<T> v;
+    v.x1 = alloc<T>(R * d), v.qkv = alloc<T>(R * 3 * d), v.qs = alloc<T>(R * d), v.kr = alloc<T>(R * d);
+    v.a = alloc<T>(R * d), v.o = alloc<T>(R * d), v.u = alloc<T>(R * H), v.s = alloc<T>(R * H), v.f = alloc<T>(R * d);
+    v.P = alloc<T>(R * h * C), v.rq = alloc<float>(R * h), v.rk = alloc<float>(R * h);
+    v.ro = alloc<float>(R), v.rf = alloc<float>(R);
+    v.Qp = pointers(v.qs, windows, C * d, D.dh), v.Kp = pointers(v.kr, windows, C * d, D.dh);
+    v.Vp = pointers(v.qkv + 2 * d, windows, C * 3 * d, D.dh), v.Op = pointers(v.a, windows, C * d, D.dh);
+    v.Pp = pointers(v.P, windows, h * C * C, C * C);
+    return v;
   }
   ~Model() {
     CUDA(cudaStreamSynchronize(stream));
@@ -507,9 +525,9 @@ struct Model {
 
   T* w(size_t at) { return low + at; }
   /** A device array of the address of each (window, head) item: base + w * window + h * head. */
-  template <typename X> void** pointers(X* base, size_t window, size_t head) {
+  template <typename X> void** pointers(X* base, int windows, size_t window, size_t head) {
     std::vector<void*> p;
-    for (int w = 0; w < rows_max / c.context; ++w)
+    for (int w = 0; w < windows; ++w)
       for (int hh = 0; hh < c.heads; ++hh) p.push_back(base + w * window + hh * head);
     void** dev = alloc<void*>(p.size());
     CUDA(cudaMemcpy(dev, p.data(), p.size() * sizeof(void*), cudaMemcpyHostToDevice));
@@ -522,28 +540,53 @@ struct Model {
     CUBLAS(cublasGemmBatchedEx(blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, N, M, K, &alpha, B, bt,
                                ldb, A, at, lda, &beta, Cm, ct, ldc, items, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
   }
-  /** Causal attention of visit e over whole windows: S = Q K^T, P = softmax, O = P V. */
-  void attend(int e, int rows) {
+  /** The same product for `items` items, operand X of item i at X + i * sX. */
+  void strided(bool ta, bool tb, int M, int N, int K, const T* A, int lda, long long sa, const T* B, int ldb, long long sb,
+               T* Cm, int ldc, long long sc, int items) {
+    float alpha = 1, beta = 0;
+    CUBLAS(cublasGemmStridedBatchedEx(blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, N, M, K, &alpha, B,
+                                      TT, ldb, sb, A, TT, lda, sa, &beta, Cm, TT, ldc, sc, items, CUBLAS_COMPUTE_32F,
+                                      CUBLAS_GEMM_DEFAULT));
+  }
+  /** Causal attention of a visit over whole windows: S = Q K^T, P = softmax, O = P V. */
+  void attend(Visit<T>& v, int rows) {
     int C = c.context, items = rows / C * c.heads, d = c.width;
-    batched(false, true, C, C, D.dh, Qp[e], TT, d, Kp[e], TT, d, Sp, TT, C, items);
-    causal_softmax<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(S, P[e], items * C, C);
-    batched(false, false, C, D.dh, C, Pp[e], TT, C, Vp[e], TT, 3 * d, Op[e], TT, d, items);
+    batched(false, true, C, C, D.dh, v.Qp, TT, d, v.Kp, TT, d, Sp, TT, C, items);
+    softmax_rows<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(S, v.P, items * C, C, 0);
+    batched(false, false, C, D.dh, C, v.Pp, TT, C, v.Vp, TT, 3 * d, v.Op, TT, d, items);
   }
   /** Its backward, from dO in da: dP = dO V^T, dS, then dQ = dS K, dK = dS^T Q and dV = P^T dO. */
-  void attend_bwd(int e, int rows) {
+  void attend_bwd(Visit<T>& v, int rows) {
     int C = c.context, items = rows / C * c.heads, d = c.width;
-    batched(false, true, C, C, D.dh, dOp, TT, d, Vp[e], TT, 3 * d, dPp, TT, C, items);
-    softmax_bwd<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(P[e], dP, a[e], da, dS, items * C, D);
-    batched(false, false, C, D.dh, C, dSp, TT, C, Kp[e], TT, d, dQp, TT, d, items);
-    batched(true, false, C, D.dh, C, dSp, TT, C, Qp[e], TT, d, dKp, TT, d, items);
-    batched(true, false, C, D.dh, C, Pp[e], TT, C, dOp, TT, d, dVp, TT, 3 * d, items);
+    batched(false, true, C, C, D.dh, dOp, TT, d, v.Vp, TT, 3 * d, dPp, TT, C, items);
+    softmax_bwd<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(v.P, dP, v.a, da, dS, items * C, D);
+    batched(false, false, C, D.dh, C, dSp, TT, C, v.Kp, TT, d, dQp, TT, d, items);
+    batched(true, false, C, D.dh, C, dSp, TT, C, v.Qp, TT, d, dKp, TT, d, items);
+    batched(true, false, C, D.dh, C, v.Pp, TT, C, dOp, TT, d, dVp, TT, 3 * d, items);
   }
-  /** Q and K of every visit-e row, at positions pos0 + row % window. */
-  void prepare_qk(int e, int rows, int window, int pos0) {
+  /** The sampler's attention in visit e at position t, one row: its key and value fill slot
+      t mod C of the visit's KV cache, then each head's query attends to the filled slots, with a
+      product over the heads each way. */
+  void attend_cache(int e, Visit<T>& v, int t) {
+    int C = c.context, h = c.heads, dh = D.dh, filled = std::min(t + 1, C);
+    long long head = (long long)C * dh;
+    T *K = cache + size_t(e) * 2 * h * head, *Vc = K + h * head;
+    size_t pitch = head * sizeof(T), piece = dh * sizeof(T);
+    CUDA(cudaMemcpy2DAsync(K + (t % C) * dh, pitch, v.kr, piece, piece, h, cudaMemcpyDeviceToDevice, stream));
+    CUDA(cudaMemcpy2DAsync(Vc + (t % C) * dh, pitch, v.qkv + 2 * c.width, piece, piece, h, cudaMemcpyDeviceToDevice, stream));
+    strided(false, true, 1, filled, dh, v.qs, dh, dh, K, dh, head, S, C, C, h);
+    softmax_rows<<<cdiv(h, 8), 256, 0, stream>>>(S, v.P, h, C, filled);
+    strided(false, false, 1, dh, filled, v.P, C, C, Vc, dh, head, v.a, dh, dh, h);
+  }
+  /** Q and K of every row of a visit of block b, at positions pos0 + row % window. */
+  void prepare_qk(Visit<T>& v, int b, int rows, int window, int pos0) {
     angles<<<cdiv(size_t(window) * D.dh / 2, 256), 256, 0, stream>>>(master + L.offset, cs, smt, pos0, window, D);
-    qk_prep<<<cdiv(size_t(rows) * c.heads * D.dh / 2, 256), 256, 0, stream>>>(qkv[e], qs[e], kr[e], rq[e], rk[e], cs, smt,
-                                                                              master + L.gain[order[e]], rows, window, D);
+    auto kernel = one_band() ? qk_prep<T, true> : qk_prep<T, false>;
+    kernel<<<cdiv(size_t(rows) * c.heads * D.group, 256), 256, 0, stream>>>(v.qkv, v.qs, v.kr, v.rq, v.rk, cs, smt,
+                                                                           master + L.gain[b], rows, window, D);
   }
+  /** Whether a lane group spans a head's dh/2 bands, so that each lane has at most one. */
+  bool one_band() const { return D.group >= D.dh / 2; }
   float* g(size_t at) { return grad + at; }
 
   /** Row-major C[M, N] = op(A)[M, K] op(B)[K, N] + beta C, summed in FP32. */
@@ -581,51 +624,60 @@ struct Model {
   /** The table normalized for lookup and classifier. */
   void normalize_table() { rms_rows<<<cdiv(c.vocab, 8), 256, 0, stream>>>(w(L.table), tn, rt, c.vocab, c.width, c.row_eps); }
 
-  /** The rest of a visit after attention wrote `a[e]`: Out, the write, the feed-forward write. */
-  void finish_visit(int e, int rows) {
-    int b = order[e], d = c.width, H = c.ffn;
-    linear(a[e], w(L.out[b]), o[e], rows, d, d);
-    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(xs[e], o[e], x1[e], ro[e], rows, d, c.row_eps, gamma);
-    linear(x1[e], w(L.up[b]), u[e], rows, d, H);
-    silu<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(u[e], s[e], size_t(rows) * H);
-    linear(s[e], w(L.down[b]), f[e], rows, H, d);
-    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(x1[e], f[e], xs[e + 1], rf[e], rows, d, c.row_eps, gamma);
+  /** The rest of a visit of block b from stream x after attention wrote v.a: Out, the write, the
+      feed-forward write into stream y. */
+  void finish_visit(Visit<T>& v, int b, const T* x, T* y, int rows) {
+    int d = c.width, H = c.ffn;
+    linear(v.a, w(L.out[b]), v.o, rows, d, d);
+    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(x, v.o, v.x1, v.ro, rows, d, c.row_eps, gamma);
+    linear(v.x1, w(L.up[b]), v.u, rows, d, H);
+    silu<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(v.u, v.s, size_t(rows) * H);
+    linear(v.s, w(L.down[b]), v.f, rows, H, d);
+    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(v.x1, v.f, y, v.rf, rows, d, c.row_eps, gamma);
   }
 
-  /** Logits and losses of the windows in tokens/targets; with `train`, also the logits' gradient. */
+  /** Logits and losses of the windows in tokens/targets; with `train`, also the logits' gradient
+      and every visit's activations for the backward pass. */
   void forward(int rows, float* loss, bool train) {
     int d = c.width, V = c.vocab;
     normalize_table();
-    embed<<<cdiv(size_t(rows) * d, 256), 256, 0, stream>>>(tn, tokens, xs[0], rows, d);
+    T* x = train ? xs[0] : ys[0];
+    embed<<<cdiv(size_t(rows) * d, 256), 256, 0, stream>>>(tn, tokens, x, rows, d);
     for (int e = 0; e < E; ++e) {
       int b = order[e];
-      linear(xs[e], w(L.qkv[b]), qkv[e], rows, d, 3 * d);
-      prepare_qk(e, rows, c.context, 0);
-      attend(e, rows);
-      finish_visit(e, rows);
+      Visit<T>& v = train ? saved[e] : scratch;
+      T* y = train ? xs[e + 1] : ys[(e + 1) % 2];
+      linear(x, w(L.qkv[b]), v.qkv, rows, d, 3 * d);
+      prepare_qk(v, b, rows, c.context, 0);
+      attend(v, rows);
+      finish_visit(v, b, x, y, rows);
+      x = y;
     }
-    gemm(false, true, rows, V, d, xs[E], TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
+    gemm(false, true, rows, V, d, x, TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
     cross_entropy<<<cdiv(rows, 8), 256, 0, stream>>>(logits, targets, train ? dlogits : (T*)nullptr, loss, rows, V);
   }
 
   void backward(int rows) {
     int d = c.width, H = c.ffn, V = c.vocab;
+    size_t sums = (D.dh / 2 + c.heads) * sizeof(float);  // qk_bwd's shared memory
     gemm(false, false, rows, d, V, dlogits, TT, V, tn, TT, d, dx, TT, d, 0);
     gemm(true, false, V, d, rows, dlogits, TT, V, xs[E], TT, d, dtn, CUDA_R_32F, d, 0);
     for (int e = E - 1; e >= 0; --e) {  // dx holds the gradient of xs[e + 1]
       int b = order[e];
-      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, f[e], rf[e], df, rows, d, gamma);
+      Visit<T>& v = saved[e];
+      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, v.f, v.rf, df, rows, d, gamma);
       linear_dx(df, w(L.down[b]), ds, rows, H, d, 0);
-      linear_dw(df, s[e], g(L.down[b]), rows, H, d);
-      silu_bwd<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(ds, u[e], size_t(rows) * H);
-      linear_dw(ds, x1[e], g(L.up[b]), rows, d, H);
+      linear_dw(df, v.s, g(L.down[b]), rows, H, d);
+      silu_bwd<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(ds, v.u, size_t(rows) * H);
+      linear_dw(ds, v.x1, g(L.up[b]), rows, d, H);
       linear_dx(ds, w(L.up[b]), dx, rows, d, H, 1);
-      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, o[e], ro[e], dout, rows, d, gamma);
+      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, v.o, v.ro, dout, rows, d, gamma);
       linear_dx(dout, w(L.out[b]), da, rows, d, d, 0);
-      linear_dw(dout, a[e], g(L.out[b]), rows, d, d);
-      attend_bwd(e, rows);
-      qk_bwd<<<std::min(cdiv(size_t(rows) * c.heads * D.dh / 2, 256), 128u), 256, 0, stream>>>(
-          qkv[e], rq[e], rk[e], dqs, dkr, dqkv, cs, smt, master + L.gain[b], g(L.offset), g(L.gain[b]), rows, D);
+      linear_dw(dout, v.a, g(L.out[b]), rows, d, d);
+      attend_bwd(v, rows);
+      auto kernel = one_band() ? qk_bwd<T, true> : qk_bwd<T, false>;
+      kernel<<<std::min(cdiv(size_t(rows) * c.heads * D.group, 256), 128u), 256, sums, stream>>>(
+          v.qkv, v.rq, v.rk, dqs, dkr, dqkv, cs, smt, master + L.gain[b], g(L.offset), g(L.gain[b]), rows, D);
       linear_dw(dqkv, xs[e], g(L.qkv[b]), rows, d, 3 * d);
       linear_dx(dqkv, w(L.qkv[b]), dx, rows, d, 3 * d, 1);
     }
@@ -663,18 +715,20 @@ struct Model {
 
   /** Logits after `token` at position t, each visit reading and filling its KV cache. */
   std::vector<float> step(int token, int t) {
-    int d = c.width, V = c.vocab, C = c.context;
+    int d = c.width, V = c.vocab;
     CUDA(cudaMemcpyAsync(tokens, &token, sizeof(int), cudaMemcpyHostToDevice, stream));
-    embed<<<cdiv(d, 256), 256, 0, stream>>>(tn, tokens, xs[0], 1, d);
+    T* x = ys[0];
+    embed<<<cdiv(d, 256), 256, 0, stream>>>(tn, tokens, x, 1, d);
     for (int e = 0; e < E; ++e) {
       int b = order[e];
-      linear(xs[e], w(L.qkv[b]), qkv[e], 1, d, 3 * d);
-      prepare_qk(e, 1, 1, t);
-      attend_cache<<<c.heads, 64, (D.dh + C) * sizeof(float), stream>>>(
-          qs[e], kr[e], qkv[e], cache + size_t(e) * 2 * c.heads * C * D.dh, t % C, std::min(t + 1, C), a[e], D);
-      finish_visit(e, 1);
+      T* y = ys[(e + 1) % 2];
+      linear(x, w(L.qkv[b]), scratch.qkv, 1, d, 3 * d);
+      prepare_qk(scratch, b, 1, 1, t);
+      attend_cache(e, scratch, t);
+      finish_visit(scratch, b, x, y, 1);
+      x = y;
     }
-    gemm(false, true, 1, V, d, xs[E], TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
+    gemm(false, true, 1, V, d, x, TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
     std::vector<float> z(V);
     CUDA(cudaMemcpyAsync(z.data(), logits, V * sizeof(float), cudaMemcpyDeviceToHost, stream));
     CUDA(cudaStreamSynchronize(stream));
@@ -752,7 +806,7 @@ template <typename T> static void train(Config c, const std::string& path, uint6
   size_t n = data.size(), valid = n * 9 / 10, test = n * 19 / 20;
   uint8_t* text = alloc<uint8_t>(n);
   CUDA(cudaMemcpy(text, data.data(), n, cudaMemcpyHostToDevice));
-  Model<T> model(c, std::max(BATCH, SCORE_WINDOWS));
+  Model<T> model(c, BATCH, SCORE_WINDOWS);
   model.load(initial(model.L, c, seed, std::is_same_v<T, bf16>));
   auto start = std::chrono::steady_clock::now();
   model.update(text, valid, seed);  // the first update runs eagerly, so cuBLAS picks its kernels before the capture
@@ -787,7 +841,7 @@ template <typename T> static void check(const std::string& dir) {
   for (int w = 0; w < count; ++w)
     for (int t = 0; t < c.context; ++t)
       tokens.push_back(windows[w * (c.context + 1) + t]), targets.push_back(windows[w * (c.context + 1) + t + 1]);
-  Model<T> model(c, count);
+  Model<T> model(c, count, 1);
   std::vector<float> params = read_vector<float>(dir + "/params.f32");
   if (params.size() != model.L.total) { fprintf(stderr, "params.f32 holds %zu values, not %zu\n", params.size(), model.L.total); exit(1); }
   model.load(params);
@@ -822,14 +876,20 @@ int main(int argc, char** argv) {
   uint64_t seed = 0;  // of the initial weights, the windows and the sample
   std::string mode = "train", dir, text = "tinyshakespeare.txt";
   Config c;
+  std::pair<std::string, int*> shape[] = {{"--width", &c.width},     {"--heads", &c.heads},   {"--ffn", &c.ffn},
+                                          {"--context", &c.context}, {"--layers", &c.layers}, {"--loops", &c.loops}};
   for (size_t i = 0; i < args.size(); ++i) {
-    if (args[i] == "--fp32") fp32 = true;
-    else if (args[i] == "--layers" && i + 1 < args.size()) c.layers = std::stoi(args[++i]);
-    else if (args[i] == "--loops" && i + 1 < args.size()) c.loops = std::stoi(args[++i]);
+    auto option = std::find_if(std::begin(shape), std::end(shape), [&](const auto& o) { return o.first == args[i]; });
+    if (option != std::end(shape) && i + 1 < args.size()) *option->second = std::stoi(args[++i]);
+    else if (args[i] == "--fp32") fp32 = true;
     else if (args[i] == "--text" && i + 1 < args.size()) text = args[++i];
     else if (args[i] == "--seed" && i + 1 < args.size()) seed = std::stoull(args[++i]);
     else if (args[i] == "check" && i + 1 < args.size()) mode = "check", dir = args[++i];
-    else if (args[i] != "train") { fprintf(stderr, "usage: %s [train] [--fp32] [--layers L] [--loops P] [--text PATH] [--seed S] | check DIR [--fp32]\n", argv[0]); return 2; }
+    else if (args[i] != "train") {
+      fprintf(stderr, "usage: %s [train] [--fp32] [--width D] [--heads H] [--ffn F] [--context C] [--layers L] [--loops P]\n"
+                      "  [--text PATH] [--seed S] | check DIR [--fp32]\n", argv[0]);
+      return 2;
+    }
   }
   if (mode == "check") fp32 ? check<float>(dir) : check<bf16>(dir);
   else fp32 ? train<float>(c, text, seed) : train<bf16>(c, text, seed);

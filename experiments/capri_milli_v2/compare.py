@@ -2,8 +2,9 @@
 
 `uv run compare.py` writes one set of weights and training windows, runs the CUDA program on
 them in FP32 and in BF16 and the PyTorch model in BF16, and measures each against the PyTorch
-model in float64: the logits, the loss, every gradient and the first AdamW update.
-`uv run compare.py --train ROUNDS` then trains with each program at seeds 0, …, ROUNDS − 1,
+model in float64: the logits, the loss, every gradient and the first AdamW update. --width,
+--heads, --ffn, --context, --layers and --loops set the shape of this comparison.
+`uv run compare.py --train ROUNDS` then trains, in the default shape, with each program at seeds 0, …, ROUNDS − 1,
 alternating, and compares their scores and times. Build the CUDA program first (see its header).
 """
 
@@ -102,10 +103,10 @@ def rel(a: Tensor, b: Tensor) -> float:
     return ((a.reshape(b.shape) - b).norm() / b.norm()).item()
 
 
-def numbers(layers: int, loops: int, windows: int) -> None:
+def numbers(shape: cm.Config, windows: int) -> None:
     torch.manual_seed(0)
     chars, train, _, _ = cm.load(HERE / "tinyshakespeare.txt")
-    c = cm.Config(len(chars), layers=layers, loops=loops)
+    c = dataclasses.replace(shape, vocab=len(chars))
     model = cm.CapriMilliV2(c).cuda()
     with torch.no_grad():  # move the offsets and gains off their starting values, so their gradients mean something
         for n, p in model.named_parameters():
@@ -125,7 +126,10 @@ def numbers(layers: int, loops: int, windows: int) -> None:
         ref = float64(model, x)
         runs = {"CUDA FP32": cuda(folder, model, True), "CUDA BF16": cuda(folder, model, False), "PyTorch BF16": pytorch_bf16(model, x)}
         steps = {name: steps_of(folder, name.split()[1].lower()) for name in ("CUDA FP32", "CUDA BF16")}
-    print(f"{layers} blocks, loops = {loops}, {windows} windows of {c.context}: errors against the float64 model")
+    print(
+        f"width {c.width}, {c.heads} heads, feed-forward {c.ffn}, {c.layers} blocks, loops = {c.loops},"
+        f" {windows} windows of {c.context}: errors against the float64 model"
+    )
     print(f"{'':14} {'logits':>9} {'loss':>9} {'grad median':>12} {'grad worst':>24} {'update median':>14} {'update worst':>24}")
     for name, (logits, loss, grads, after) in runs.items():
         g = {n: rel(grads[n], ref[2][n]) for n in names(model)}
@@ -169,12 +173,16 @@ def trainings(rounds: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--layers", type=int, default=2)
-    parser.add_argument("--loops", type=int, default=1)
+    default = cm.Config(0)
+    for name in ("width", "heads", "ffn", "context", "layers", "loops"):
+        parser.add_argument(f"--{name}", type=int, default=getattr(default, name))
     parser.add_argument("--windows", type=int, default=8)
     parser.add_argument("--train", type=int, default=0, metavar="ROUNDS")
     a = parser.parse_args()
-    numbers(a.layers, a.loops, a.windows)
+    shape = dataclasses.replace(
+        default, width=a.width, heads=a.heads, ffn=a.ffn, context=a.context, layers=a.layers, loops=a.loops
+    )
+    numbers(shape, a.windows)
     if a.train:
         trainings(a.train)
 
