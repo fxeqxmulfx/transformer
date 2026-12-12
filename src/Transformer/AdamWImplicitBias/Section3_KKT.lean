@@ -160,7 +160,11 @@ theorem nsdwd_isKKT {L : E → ℝ} {decay : ℝ} {η : ℕ → ℝ} {x Δ : ℕ
     (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop)
     (hrun : IsNSDWD L decay η x Δ) (hlim : Tendsto x atTop (𝓝 xinf)) :
     IsKKT L decay xinf := by
-  sorry
+  obtain ⟨-, h2, h3⟩ := nsdwd_limit hL hη hsum hrun hlim
+  refine (isKKT_iff hdecay xinf).2 ⟨?_, h2⟩
+  rw [norm_smul, norm_neg, Real.norm_eq_abs, abs_of_pos hdecay] at h3
+  rw [le_div_iff₀ hdecay]
+  linarith
 
 example := nsdwd_isKKT (E := ℝ) (L := fun _ => 0) (η := fun _ => 1) one_pos contDiff_const
   (fun _ => zero_le_one) (by simpa using tendsto_natCast_atTop_atTop)
