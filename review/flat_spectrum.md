@@ -11380,3 +11380,83 @@ addressed by content the analog of Theorem A is open. LP5's one gated pass for e
 hand. So are LP6's parity at a small `ε > 0`, the orders of `3(2s − 3)`, of `1/‖B z‖`, of
 `SiLU(−s ln 2)` and of `1/(1 + 2^s)`, the remark that the message's norm varies in LP2's loop,
 and LP9's reading of Phasor's attention at `a_h = 0` as SSMax at `s = 1`.
+
+## The six tasks of a spectral-edge paper (added)
+
+Source: Y. Xu, *Spectral Edge Dynamics Reveal Functional Modes of Learning* (2026),
+`papers/arXiv-2604.06256v1/main.tex`, added on 2026-12-13. A two-layer transformer (width 128,
+4 heads, AdamW with learning rate 10⁻³, weight decay 1.0 and β₂ = 0.98) is trained on six tasks
+modulo `p = 97` from half of the table, with three seeds. `a + b`, `a − b`, `a b` and `a² + b²`
+grok, passing 95% test accuracy within 5000 steps; `a² + a b + b²` and `a³ + a b` do not (§2.1).
+The paper measures the updates rather than the tasks. A gap opens at the top of the spectrum
+of the Gram matrix of 20 consecutive attention updates in all 12 grokking runs and in 1 of the
+6 runs of the other two tasks at weight decay 1.0 (§4, Table 1). Its two conjectures (§3.3) say
+that the leading update directions align with the characters of the task's group and that
+shared training reuses the modes of component tasks. Both concern training dynamics, and
+neither is stated in Lean.
+
+### XS1. The cross term decides
+
+Each of the six tasks has the form `f(a, b) = g(a) + h(b) + c a b`. Read through `ψ_r`, `r ≠ 0`:
+
+- `c = 0`, separable: `[ψ_r(f)] = ψ_r(g) ψ_r(h)ᵀ` has rank 1. M recovers it exactly from `Ω`
+  when the cells of `Ω` connect the rows with the columns and contain the graph of a permutation
+  (Theorem E with graphs).
+- `c ≠ 0`, coupled: `(K Kᴴ)(a, a') = ψ_r(g a − g a') ∑_b ψ(r c (a − a') b) = p [a = a']`, so
+  `K Kᴴ = p I` whatever `g` and `h` are. `K` is flat, and by Theorem A no proper `Ω` has `K` as
+  the minimum of M.
+
+| Task | `g`, `h`, `c` | Through `ψ_r` | Through a nontrivial multiplicative `χ` | Xu §2.1 |
+| --- | --- | --- | --- | --- |
+| `a + b` | `a`, `b`, 0 | rank 1 | `C* C = p I − J`, `r_eff = p − 1` | groks |
+| `a − b` | `a`, `−b`, 0 | rank 1 | not computed | groks |
+| `a² + b²` | `a²`, `b²`, 0 | rank 1 | not computed | groks |
+| `a b` | 0, 0, 1 | flat | rank 1 | groks |
+| `a² + a b + b²` | `a²`, `b²`, 1 | flat | open | does not |
+| `a³ + a b` | `a³`, 0, 1 | flat | rank `(p − 1)/2`, `r_eff` ≈ 48 at `p = 97` | does not |
+
+Every task that groks has a character readout of rank 1. Every task that does not is flat through
+every nontrivial additive character. Flatness through `ψ_r` alone does not predict failure: `a b`
+is flat there and rank 1 only through `χ`. The paper finds the same split in the updates: for
+`a b` they are diffuse in the additive Fourier basis and concentrate on one frequency in the
+discrete-logarithm basis (§6.3, Figure 1 b–c).
+
+### XS2. `a² + b²` against `a² + a b + b²`
+
+The two quadratic tasks differ only by the term `a b`, and that term moves the kernel from rank
+1 to flat. The paper explains `a² + b²` as a composition, `(a + b)² − 2 a b` (§3.3, §6.5). The
+same identity gives `a² + a b + b² = (a + b)² − a b`, a task that does not grok in the same runs.
+So composition through `a + b` and `a b` does not separate the two tasks; the kernel does.
+
+Through `ψ_r`, `a² + b²` is the addition of the operands `a²` and `b²`, which an embedding table
+can store per token. The flat-spectrum reading therefore predicts addition's single frequency in
+the coordinates `(a², b²)`. The paper finds no dominant mode for `a² + b²` in any of five bases,
+the two-dimensional Fourier transform in squared-input coordinates among them (§6.5). Its probe
+is the perturbation field `‖Δh_k‖²` of an update direction, not the kernel, so the two need not
+conflict, but the prediction is not confirmed there. In the three-task model the `a² + b²` head
+takes the frequency `ω = 26` of the addition head (§6.6, Table 4), which agrees with this
+reading.
+
+### XS3. Open
+
+- Other readouts of `a² + a b + b²`. The readout-free bound (`norm_sq_sum_poly_add_mul_le`)
+  covers `P(a) + a b` only. With the term `b²`, `b ↦ f(a, b)` is no longer injective for fixed
+  `a`, and no bound is proved. For `p ≡ 1 mod 3` (97 is one),
+  `a² + a b + b² = (a − ω b)(a − ω² b)` with `ω³ = 1`, `ω ≠ 1`, so
+  `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not computed.
+- The kernel and the updates. Nothing here shows that the gap in the spectrum of the updates
+  stays closed for a flat task. Table 1 of the paper agrees with that, but the connection is a
+  hypothesis.
+
+### Lean
+
+All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` unless named otherwise, proved
+without `sorry`.
+
+| Item | Lean | Differences |
+| --- | --- | --- |
+| XS1, separable | `taskKernel_separable`, `rank_taskKernel_separable`, `forall_isMinOn_taskKernel_separable_iff_connected`, `rank_taskKernel_sub` | Any `g, h : ZMod p → ZMod p`, any `r` (including `r = 0`) and any `p ≠ 0`. |
+| XS1, coupled | `taskKernel_coupled_mul_conjTranspose`, `isFlat_taskKernel_coupled`, `not_isMinOn_taskKernel_coupled`, `isFlat_taskKernel_sq_add_mul_add_sq`, `isFlat_taskKernel_cube_add_mul`, `not_isMinOn_taskKernel_sq_add_mul_add_sq` | Prime `p`. For `a³ + a b`, Theorem A is `not_isMinOn_taskKernel_coupled` with `g = a³`, `h = 0`. |
+| XS1, the table | `rank_one_and_flat_sixTasks`; the other cells are `conjTranspose_mul_taskKernel_mul` and `not_isMinOn_taskKernel_mul` (`a b` through `ψ_r`), `conjTranspose_mul_taskKernel_add` and `effectiveRank_taskKernel_add` (`a + b` through `χ`), `rank_cubicKernelMulChar` and `effectiveRank_cubicKernelMulChar` (`a³ + a b` through `χ`) | The conjunction has the four rank-one cells and the flat cells of the two tasks that do not grok. |
+
+Not in Lean: the paper's measurements and conjectures, XS2, and XS3.
