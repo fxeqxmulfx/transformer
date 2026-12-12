@@ -508,7 +508,8 @@ struct Angles {
 // The activations of up to `cap` rows of one kind at every visit e < E: the input X_e (X_E is the
 // output), W_qkv's output, the attention's output (in rows, as the products read it) and statistics,
 // W_O's output O and its RMS, the sum Y, W_up's output U and silu(U), W_down's output Dn and its RMS.
-// q, k, v of the current visit are recomputed when needed, from W_qkv's output, or from X_e in v3_qkv.cu.
+// The fused projection of v3_qkv.cu keeps q, k and v of each visit in the place of W_qkv's output;
+// otherwise q, k, v of the current visit are recomputed from W_qkv's output when needed.
 // cap is a multiple of four, so every array starts on 16 bytes.
 struct Kind {
     long cap = 0;
@@ -709,26 +710,44 @@ float *grad(Net &n, int part) { return n.grads[part].p; }
 // the forward pass, and the backward pass writes Su for the gradient of W_down.
 bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v3_ffn_fits(n.cfg.d, n.cfg.inner); }
 // The product with W_qkv and the projection's tail run in v3_qkv.cu, one kernel each way, with TF32 on and
-// the widths and heads it serves: q, k, v come straight from X, and W_qkv's output stays unused.
+// the widths and heads it serves: q, k, v come straight from X, and take the place of W_qkv's output.
 bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v3_qkv_fits(n.cfg.d, n.cfg.heads); }
 // The product with W_O and the residual RMS after it run in v3_out.cu, one kernel each way, with TF32 on and
 // the width it serves: O and its RMS stay out of memory, and the backward pass recomputes them from att.
 bool fused_out(const Net &n) { return two_pass_attention_tensor && v3_out_fits(n.cfg.d); }
 
+// q, k, v of visit e of kind k, heads first. The fused projection keeps them for every visit, where W_qkv's
+// output would be; otherwise they are those of the visit last projected.
+struct Heads {
+    float *q, *k, *v;
+};
+Heads heads(const Net &n, const Kind &k, int e) {
+    if (!fused_qkv(n))
+        return {k.q(), k.k(), k.v()};
+    float *p = k.pqkv(e);
+    return {p, p + size_t(k.cap) * k.d, p + 2 * size_t(k.cap) * k.d};
+}
+
 // q, k, v of visit e of the rows of b: from X_e in v3_qkv.cu, or from W_qkv's output.
 void project(Net &n, Kind &k, const Batch &b, int e) {
     const float *c = b.angles->cosine.p, *s = b.angles->sine.p;
+    const Heads h = heads(n, k, e);
     if (fused_qkv(n)) {
-        v3_qkv_forward(k.X(e), n.params.p + n.off.wqkv[n.visits[e]], c, s, k.q(), k.k(), k.v(), b.rows(), b.R, S(n));
+        v3_qkv_forward(k.X(e), n.params.p + n.off.wqkv[n.visits[e]], c, s, h.q, h.k, h.v, b.rows(), b.R, S(n));
         LAUNCHED();
         return;
     }
     const long total = b.rows() * n.cfg.heads * n.bands;
     if (n.dh == 16)
-        project_forward<16><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, k.q(), k.k(), k.v(), total, n.cfg.heads, b.R);
+        project_forward<16><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, h.q, h.k, h.v, total, n.cfg.heads, b.R);
     else
-        project_forward<8><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, k.q(), k.k(), k.v(), total, n.cfg.heads, b.R);
+        project_forward<8><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, h.q, h.k, h.v, total, n.cfg.heads, b.R);
     LAUNCHED();
+}
+// q, k, v of visit e at hand again for its backward pass: the fused projection has kept them.
+void restore(Net &n, Kind &k, const Batch &b, int e) {
+    if (!fused_qkv(n))
+        project(n, k, b, e);
 }
 // The gradient n.dp of W_qkv's output from dq, dk, dv of visit e; dδ joins ddelta.
 void project_back(Net &n, Kind &k, const Batch &b, int e, const float *dq, const float *dk, const float *dv, float *ddelta) {
@@ -752,7 +771,8 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     if (!fused_qkv(n))
         gemm(n, false, false, R, 3 * d, d, k.X(e), n.params.p + n.off.wqkv[l], k.pqkv(e));
     project(n, k, b, e);
-    two_pass_attention_forward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), n.params.p + n.off.gain[l], a.lam.p,
+    const Heads h = heads(n, k, e);
+    two_pass_attention_forward(h.q, h.k, h.v, kp ? kp : h.k, vp ? vp : h.v, n.params.p + n.off.gain[l], a.lam.p,
                                a.cnt.p, a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
                                b.B * H, H, a.T, a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
@@ -777,7 +797,7 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
 }
 // The backward pass of visit e: k.dX holds ∂L/∂X_{e+1} and becomes ∂L/∂X_e; the parameter gradients
 // join part `part`. With a prefix, its key and value gradients join dkp, dvp; extraDk, extraDv (the
-// forks' gradients of these rows' keys and values) join the own ones. q, k, v must hold visit e.
+// forks' gradients of these rows' keys and values) join the own ones. q, k, v of visit e must be at hand.
 void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part, const float *kp, const float *vp,
                     float *dkp, float *dvp, const float *extraDk, const float *extraDv) {
     const int l = n.visits[e], d = n.cfg.d, H = n.cfg.heads, I = n.cfg.inner;
@@ -808,9 +828,10 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     gemm(n, true, false, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l], 1);
     LAUNCHED();
     // att = attention(q, k, v, prefix)
+    const Heads h = heads(n, k, e);
     float *dq = n.dqkv.p, *dk = dq + R * d, *dv = dk + R * d;
     const int chunks = std::min(a.T, 16);
-    two_pass_attention_backward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), a.lam.p, a.cnt.p,
+    two_pass_attention_backward(h.q, h.k, h.v, kp ? kp : h.k, vp ? vp : h.v, a.lam.p, a.cnt.p,
                                 a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), n.dAtt.p, k.lse(e), k.f(e), k.s2(e), dq,
                                 dk, dv, n.ds.p, n.Dm.p, n.dgain.p, n.dkpPart.p, n.dvpPart.p, chunks, b.B * H, H, a.T,
                                 a.Pg, a.Lp, n.dh, true, S(n));
@@ -913,7 +934,8 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
     LAUNCHED();
     for (int e = 0; e < n.E; ++e) {
         forward_visit(n, n.main, bm, e, nullptr, nullptr);
-        forward_visit(n, n.forks, bf, e, n.main.k(), n.main.v());
+        const Heads m = heads(n, n.main, e);
+        forward_visit(n, n.forks, bf, e, m.k, m.v);
     }
     gemm(n, false, true, Rm, V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
     gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
@@ -941,12 +963,12 @@ void backward2(Net &n, int o, int first, int b, int part, const float *dZmain, b
         gemm(n, true, false, V, d, Rf, n.logits.p, n.forks.X(n.E), dT, 1);
     }
     for (int e = n.E - 1; e >= 0; --e) {
-        project(n, n.main, bm, e);
+        restore(n, n.main, bm, e);
+        const Heads m = heads(n, n.main, e);
         if (forks) {
             n.extraDk.zero(S(n)), n.extraDv.zero(S(n));
-            project(n, n.forks, bf, e);
-            backward_visit(n, n.forks, bf, e, n.forks.dX.p, part, n.main.k(), n.main.v(), n.extraDk.p, n.extraDv.p, nullptr,
-                           nullptr);
+            restore(n, n.forks, bf, e);
+            backward_visit(n, n.forks, bf, e, n.forks.dX.p, part, m.k, m.v, n.extraDk.p, n.extraDv.p, nullptr, nullptr);
         }
         backward_visit(n, n.main, bm, e, n.main.dX.p, part, nullptr, nullptr, nullptr, nullptr, forks ? n.extraDk.p : nullptr,
                        forks ? n.extraDv.p : nullptr);
@@ -977,7 +999,7 @@ void backward1(Net &n, const Distinct &u, int parts) {
                 LAUNCHED();
             }
             for (int e = n.E - 1; e >= 0; --e) {
-                project(n, k, b, e);
+                restore(n, k, b, e);
                 for (int part = 0; part < parts; ++part)
                     backward_visit(n, k, b, e, dX[part], part, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
             }
