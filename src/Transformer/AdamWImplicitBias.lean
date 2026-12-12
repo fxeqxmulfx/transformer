@@ -4,6 +4,8 @@ public import Transformer.AdamWImplicitBias.Section1_Introduction
 public import Transformer.AdamWImplicitBias.Section2_Preliminaries
 public import Transformer.AdamWImplicitBias.Section2_SteepestDescent
 public import Transformer.AdamWImplicitBias.Section3_ConvexSetting
+public import Transformer.AdamWImplicitBias.Section3_ConvexRates
+public import Transformer.AdamWImplicitBias.Section3_DescentLemma
 public import Transformer.AdamWImplicitBias.Section3_SyntheticExample
 public import Transformer.AdamWImplicitBias.Section3_KKT
 public import Transformer.AdamWImplicitBias.Section4_Algorithm

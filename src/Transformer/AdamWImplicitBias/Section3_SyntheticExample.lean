@@ -1,6 +1,6 @@
 module
 
-public import Transformer.AdamWImplicitBias.Section3_ConvexSetting
+public import Transformer.AdamWImplicitBias.Section3_ConvexRates
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.NumberTheory.ZetaValues
 

@@ -1,8 +1,7 @@
 module
 
-public import Transformer.AdamWImplicitBias.Section2_Preliminaries
+public import Transformer.AdamWImplicitBias.Section3_DescentLemma
 public import Mathlib.Analysis.Calculus.ContDiff.Basic
-public import Mathlib.Analysis.Convex.Deriv
 
 /-!
 # §3.2 The non-convex setting: limits of normalized steepest descent are KKT points
@@ -42,30 +41,6 @@ def IsKKT (L : E → ℝ) (decay : ℝ) (x : E) : Prop :=
 /-- The `η`-weighted average `∑_{t=1}^T η_t Δ_t / ∑_{t=1}^T η_t` of Lemmas 3.9 and 4.1. -/
 def weightedAverage (η : ℕ → ℝ) (Δ : ℕ → E) (T : ℕ) : E :=
   (∑ t ∈ Finset.Icc 1 T, η t)⁻¹ • ∑ t ∈ Finset.Icc 1 T, η t • Δ t
-
-/-- A convex `L` differentiable at `x` lies above its tangent plane there. Adapted from
-`Transformer.AMSGrad.convex_first_order` (`Vec d`) to a normed space. -/
-theorem convexOn_first_order {L : E → ℝ} (hconv : ConvexOn ℝ Set.univ L) {x : E}
-    (hdiff : DifferentiableAt ℝ L x) (y : E) : L x + fderiv ℝ L x (y - x) ≤ L y := by
-  set g : ℝ → ℝ := fun s => L (x + s • (y - x))
-  have hline : HasDerivAt (fun s : ℝ => x + s • (y - x)) (y - x) 0 := by
-    simpa using ((hasDerivAt_id (0 : ℝ)).smul_const (y - x)).const_add x
-  have hg : HasDerivAt g (fderiv ℝ L x (y - x)) 0 := by
-    have := (by simpa using hdiff : DifferentiableAt ℝ L (x + (0 : ℝ) • (y - x))).hasFDerivAt
-      |>.comp_hasDerivAt (0 : ℝ) hline
-    rwa [zero_smul, add_zero] at this
-  have hgc : ConvexOn ℝ Set.univ g := by
-    refine ⟨convex_univ, fun a _ b _ p q hp hq hpq => ?_⟩
-    have h := hconv.2 (Set.mem_univ (x + a • (y - x))) (Set.mem_univ (x + b • (y - x)))
-      hp hq hpq
-    simp only [g, smul_eq_mul]
-    convert h using 2
-    rw [smul_add, smul_add, add_add_add_comm, ← add_smul, hpq, one_smul, smul_smul, smul_smul,
-      ← add_smul]
-  have h := hgc.deriv_le_slope (Set.mem_univ 0) (Set.mem_univ 1) one_pos hg.differentiableAt
-  rw [hg.deriv, slope_def_field] at h
-  simp only [g, zero_smul, add_zero, one_smul, add_sub_cancel, sub_zero, div_one] at h
-  linarith
 
 /-- §3.2, after Definition 3.6: for a convex `L` every KKT point minimizes `L` over the ball
 `‖y‖ ≤ 1/λ`. -/
@@ -176,8 +151,5 @@ example : IsKKT (fun _ : ℝ => (0 : ℝ)) 1 0 :=
 example {y : ℝ} (hy : ‖y‖ ≤ 1 / 1) : (fun _ : ℝ => (0 : ℝ)) 0 ≤ (fun _ : ℝ => (0 : ℝ)) y :=
   IsKKT.le_of_convexOn ((isKKT_iff one_pos 0).2 ⟨by simp, by simp⟩)
     (convexOn_const 0 convex_univ) (differentiableAt_const 0) hy
-
-example (y : ℝ) := convexOn_first_order (L := id) (x := (0 : ℝ)) (convexOn_id convex_univ)
-  differentiableAt_id y
 
 end Transformer.AdamWImplicitBias
