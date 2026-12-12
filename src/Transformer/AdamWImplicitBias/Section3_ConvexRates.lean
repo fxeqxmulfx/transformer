@@ -59,7 +59,78 @@ theorem loss_sub_le_harmonic {L : E → ℝ} {H decay : ℝ} {x Δ : ℕ → E} 
     (hrun : IsNSDWD L decay (fun t => 2 / (decay * (t + 1))) x Δ)
     (hstar : ‖xstar‖ ≤ 1 / decay) {t : ℕ} (ht : 1 ≤ t) :
     L (x t) - L xstar ≤ harmonicRateBound H decay (max ‖x 0‖ (1 / decay)) t := by
-  sorry
+  set η : ℕ → ℝ := fun t => 2 / (decay * (t + 1)) with hηdef
+  set B := max ‖x 0‖ (1 / decay)
+  have hdB : 1 ≤ decay * B := by
+    have := le_max_right ‖x 0‖ (1 / decay)
+    rw [div_le_iff₀ hdecay] at this
+    linarith
+  have hdη (t : ℕ) : decay * η (t + 1) = 2 / ((t : ℝ) + 2) := by
+    simp only [hηdef]
+    push_cast
+    field_simp
+    ring
+  have hη0 (t : ℕ) : 0 ≤ η (t + 1) := by
+    simp only [hηdef]
+    positivity
+  have hr (t : ℕ) : 0 ≤ 1 - decay * η (t + 1) := by
+    rw [hdη, sub_nonneg, div_le_one (by positivity)]
+    linarith [(Nat.cast_nonneg t : (0 : ℝ) ≤ t)]
+  -- Every iterate lies in the ball of radius `B`.
+  have hxB (t : ℕ) : ‖x t‖ ≤ B := by
+    induction t with
+    | zero => exact le_max_left _ _
+    | succ t ih =>
+      obtain ⟨hΔ, hx⟩ := hrun t
+      rw [hx]
+      calc _ ≤ ‖(1 - decay * η (t + 1)) • x t‖ + ‖η (t + 1) • Δ (t + 1)‖ := norm_sub_le _ _
+        _ = (1 - decay * η (t + 1)) * ‖x t‖ + η (t + 1) * ‖Δ (t + 1)‖ := by
+          rw [norm_smul, norm_smul, Real.norm_of_nonneg (hr t), Real.norm_of_nonneg (hη0 t)]
+        _ ≤ B := by
+          nlinarith [mul_le_mul_of_nonneg_left ih (hr t),
+            mul_le_mul_of_nonneg_left hΔ.1 (hη0 t), mul_le_mul_of_nonneg_left hdB (hη0 t)]
+  set K := (1 + decay * B) ^ 2
+  have hstep (t : ℕ) : L (x (t + 1)) - L xstar ≤
+      (1 - decay * η (t + 1)) * (L (x t) - L xstar) + H / 2 * η (t + 1) ^ 2 * K := by
+    obtain ⟨hΔ, hx⟩ := hrun t
+    have h := loss_sub_le_of_step hconv hdiff hH hlip hdecay (hη0 t) hstar hΔ
+    rw [← hx] at h
+    have hK : (1 + decay * ‖x t‖) ^ 2 ≤ K :=
+      pow_le_pow_left₀ (by positivity) (by nlinarith [hxB t]) 2
+    nlinarith [mul_le_mul_of_nonneg_left hK (by positivity : 0 ≤ H / 2 * η (t + 1) ^ 2)]
+  set c := H * K / decay ^ 2
+  have hc : 0 ≤ c := by positivity
+  have hq (t : ℕ) : H / 2 * η (t + 1) ^ 2 * K = 2 * c / ((t : ℝ) + 2) ^ 2 := by
+    simp only [hηdef, c]
+    push_cast
+    field_simp
+    ring
+  have htarget (t : ℕ) : harmonicRateBound H decay B t = 2 * c / ((t : ℝ) + 2) := by
+    simp only [harmonicRateBound, c, K]
+    field_simp
+  rw [htarget]
+  induction t, ht using Nat.le_induction with
+  | base =>
+    have h := hstep 0
+    rw [hq, hdη] at h
+    norm_num at h ⊢
+    linarith
+  | succ t ht ih =>
+    have h := hstep t
+    rw [hq, hdη] at h
+    have hts : (1 : ℝ) ≤ t := by exact_mod_cast ht
+    have hcoef : 0 ≤ 1 - 2 / ((t : ℝ) + 2) := by
+      rw [sub_nonneg, div_le_one (by positivity)]
+      linarith
+    have h2 := mul_le_mul_of_nonneg_left ih hcoef
+    have h3 : (1 - 2 / ((t : ℝ) + 2)) * (2 * c / ((t : ℝ) + 2)) + 2 * c / ((t : ℝ) + 2) ^ 2 ≤
+        2 * c / (((t + 1 : ℕ) : ℝ) + 2) := by
+      push_cast
+      rw [show (1 - 2 / ((t : ℝ) + 2)) * (2 * c / ((t : ℝ) + 2)) + 2 * c / ((t : ℝ) + 2) ^ 2 =
+          2 * c * (t + 1) / ((t : ℝ) + 2) ^ 2 by field_simp; ring,
+        div_le_div_iff₀ (by positivity) (by positivity)]
+      nlinarith
+    linarith
 
 example :=
   loss_sub_le_harmonic (E := ℝ) (H := 1) (decay := 1) (x := fun _ => 0) (Δ := fun _ => 0)
