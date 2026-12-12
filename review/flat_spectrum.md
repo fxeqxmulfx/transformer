@@ -11443,7 +11443,10 @@ reading.
   covers `P(a) + a b` only. With the term `b²`, `b ↦ f(a, b)` is no longer injective for fixed
   `a`, and no bound is proved. For `p ≡ 1 mod 3` (97 is one),
   `a² + a b + b² = (a − ω b)(a − ω² b)` with `ω³ = 1`, `ω ≠ 1`, so
-  `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not computed.
+  `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not derived. Numerically
+  (`experiments/six_task_readouts`, `p` = 89, 97, 101 and 103), no multiplicative character
+  brings its effective rank below 0.65`p`, and no one-hot readout with `c ≠ 0` below 0.43`p`. For
+  `a³ + a b` the least values are 0.49`p` and 0.32`p`.
 - The kernel and the updates. Nothing here shows that the gap in the spectrum of the updates
   stays closed for a flat task. Table 1 of the paper agrees with that, but the connection is a
   hypothesis.
