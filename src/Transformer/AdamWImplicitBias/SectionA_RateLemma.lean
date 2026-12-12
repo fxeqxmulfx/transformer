@@ -44,17 +44,64 @@ theorem harmonic_rates :
   exact Real.tendsto_sum_range_one_div_nat_succ_atTop
 
 /-- Lemma A.1, upper half: for a sequence bounded below, every `ε > 0` eventually bounds
-`a_t`. -/
+`a_t`. The source's `C > 0` is not needed. -/
 theorem eventually_le_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ η (t + 1))
     (hη0 : Tendsto η atTop (𝓝 0))
-    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop) (hC : 0 ≤ C)
+    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop)
     (hbdd : BddBelow (Set.range a))
     (ha : ∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ t in atTop, a t ≤ ε := by
-  sorry
+  obtain ⟨B, hB⟩ := hbdd
+  have hlow (t : ℕ) : B ≤ a t := hB ⟨t, rfl⟩
+  have h1 : ∀ᶠ t in atTop, η t ≤ 1 := hη0.eventually (ge_mem_nhds one_pos)
+  have h2 : ∀ᶠ t in atTop, C * η t ≤ ε / 2 :=
+    (hη0.const_mul C).eventually (ge_mem_nhds (by rw [mul_zero]; exact half_pos hε))
+  obtain ⟨N, hN⟩ := eventually_atTop.1 (h1.and h2)
+  -- Past `N`, a value at most `ε` stays at most `ε`.
+  have hstay (t : ℕ) (ht : N ≤ t) (hat : a t ≤ ε) : a (t + 1) ≤ ε := by
+    obtain ⟨hη1, hCη⟩ := hN (t + 1) (by omega)
+    have h := ha t
+    nlinarith [mul_le_mul_of_nonneg_left hat (sub_nonneg.2 hη1),
+      mul_le_mul_of_nonneg_left hCη (hη t), mul_nonneg (hη t) hε.le]
+  -- Past `N`, a value above `ε` drops by at least `η_{t+1} ε/2`.
+  have hdrop (t : ℕ) (ht : N ≤ t) (hat : ε < a t) :
+      a (t + 1) ≤ a t - ε / 2 * η (t + 1) := by
+    obtain ⟨-, hCη⟩ := hN (t + 1) (by omega)
+    have h := ha t
+    nlinarith [mul_le_mul_of_nonneg_left hat.le (hη t),
+      mul_le_mul_of_nonneg_left hCη (hη t)]
+  set S : ℕ → ℝ := fun T => ∑ t ∈ Finset.Icc 1 T, η t
+  have hS (T : ℕ) : S (T + 1) = S T + η (T + 1) := Finset.sum_Icc_succ_top (by omega) _
+  -- Since `∑ η_t = ∞` and `a` is bounded below, `a` cannot stay above `ε` past `N`.
+  have hex : ∃ t, N ≤ t ∧ a t ≤ ε := by
+    by_contra hcon
+    simp only [not_exists, not_and, not_le] at hcon
+    have hk (k : ℕ) : a (N + k) ≤ a N - ε / 2 * (S (N + k) - S N) := by
+      induction k with
+      | zero => simp
+      | succ k ih =>
+        have := hdrop (N + k) (by omega) (hcon _ (by omega))
+        rw [← Nat.add_assoc, hS]
+        linarith
+    obtain ⟨T₀, hT₀⟩ := eventually_atTop.1
+      (hsum.eventually (eventually_ge_atTop (S N + 2 * (a N - B) / ε + 1)))
+    have hT := hT₀ (N + T₀) (by omega)
+    have := hk T₀
+    have hlt : a N - ε / 2 * (S (N + T₀) - S N) < B := by
+      have : ε / 2 * (S (N + T₀) - S N) ≥ ε / 2 * (2 * (a N - B) / ε + 1) :=
+        mul_le_mul_of_nonneg_left (by simp only [S] at hT ⊢; linarith) (by positivity)
+      have : ε / 2 * (2 * (a N - B) / ε + 1) = a N - B + ε / 2 := by
+        field_simp
+      linarith
+    linarith [hlow (N + T₀)]
+  obtain ⟨t₀, ht₀N, ht₀⟩ := hex
+  refine eventually_atTop.2 ⟨t₀, fun t ht => ?_⟩
+  induction t, ht using Nat.le_induction with
+  | base => exact ht₀
+  | succ t ht ih => exact hstay t (by omega) ih
 
 example := eventually_le_of_rate (η := fun t => 1 / (t : ℝ)) (a := fun _ => 0) (C := 1)
-  (fun t => by positivity) harmonic_rates.1 harmonic_rates.2 zero_le_one
+  (fun t => by positivity) harmonic_rates.1 harmonic_rates.2
   ⟨0, by rintro _ ⟨t, rfl⟩; exact le_rfl⟩
   (fun t => by simp only [mul_zero, zero_add, one_mul]; positivity) one_pos
 
