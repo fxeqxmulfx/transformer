@@ -3,7 +3,7 @@
 `uv run compare.py` writes one set of weights and training windows, runs the CUDA program on
 them in FP32 and in BF16 and the PyTorch model in BF16, and measures each against the PyTorch
 model in float64: the logits, the loss, every gradient and the first AdamW update. --width,
---heads, --ffn, --context, --layers and --loops set the shape of this comparison.
+--heads, --ffn, --context and --layers set the shape of this comparison.
 `uv run compare.py --train ROUNDS` then trains, in the default shape, with each program at seeds 0, …, ROUNDS − 1,
 alternating, and compares their scores and times. Build the CUDA program first (see its header).
 """
@@ -127,7 +127,7 @@ def numbers(shape: cm.Config, windows: int) -> None:
         runs = {"CUDA FP32": cuda(folder, model, True), "CUDA BF16": cuda(folder, model, False), "PyTorch BF16": pytorch_bf16(model, x)}
         steps = {name: steps_of(folder, name.split()[1].lower()) for name in ("CUDA FP32", "CUDA BF16")}
     print(
-        f"width {c.width}, {c.heads} heads, feed-forward {c.ffn}, {c.layers} blocks, loops = {c.loops},"
+        f"width {c.width}, {c.heads} heads, feed-forward {c.ffn}, {c.layers} blocks,"
         f" {windows} windows of {c.context}: errors against the float64 model"
     )
     print(f"{'':14} {'logits':>9} {'loss':>9} {'grad median':>12} {'grad worst':>24} {'update median':>14} {'update worst':>24}")
@@ -174,14 +174,12 @@ def trainings(rounds: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     default = cm.Config(0)
-    for name in ("width", "heads", "ffn", "context", "layers", "loops"):
+    for name in ("width", "heads", "ffn", "context", "layers"):
         parser.add_argument(f"--{name}", type=int, default=getattr(default, name))
     parser.add_argument("--windows", type=int, default=8)
     parser.add_argument("--train", type=int, default=0, metavar="ROUNDS")
     a = parser.parse_args()
-    shape = dataclasses.replace(
-        default, width=a.width, heads=a.heads, ffn=a.ffn, context=a.context, layers=a.layers, loops=a.loops
-    )
+    shape = dataclasses.replace(default, width=a.width, heads=a.heads, ffn=a.ffn, context=a.context, layers=a.layers)
     numbers(shape, a.windows)
     if a.train:
         trainings(a.train)

@@ -48,7 +48,7 @@ export const cudaSections: Article["sections"] = [
       "Everything so far leans on PyTorch. Autograd differentiates the model, Inductor writes the elementwise kernels, cuBLAS runs the products. How much of that would we have to write ourselves to train the same model?",
       "All of it but the products. capri_milli_v2.cu is the same program in one CUDA file: cuBLAS for the matrix products, and every other kernel written out by hand, forward and backward. The next sections show it whole, in the order of the file.",
       "It computes the same model. In FP32 its logits agree with the float64 model to 4.5 · 10⁻⁷ and its gradients to 1.5 · 10⁻⁶ at the median, the rounding of FP32 sums; in BF16 its errors are the size of the Python program's. And it is faster: 11.6 to 11.8 s for updates 1,000 to 10,000, against 12.6 to 12.7 s, five seeds each.",
-      "It also takes any shape the command line asks for: any width that splits into heads of even width, any feed-forward width, context and depth. The float64 check agrees to FP32 rounding at heads of 2, 24, 48, 96 and 128 channels, at 40 heads, and at 4 blocks looped twice.",
+      "It also takes any shape the command line asks for: any width that splits into heads of even width, any feed-forward width, context and depth. The float64 check agrees to FP32 rounding at heads of 2, 24, 48, 96 and 128 channels, at 40 heads, and at 1, 3 and 5 blocks.",
       "The file opens as the Python one does: how to build and run it, the same Config, the same training constants.",
     ],
     listing: header,
@@ -61,7 +61,7 @@ export const cudaSections: Article["sections"] = [
     title: "What does the GPU need before the first kernel?",
     paragraphs: [
       "A few tools come first. CUDA and CUBLAS stop the program at a failing call and name its line. alloc zeroes every buffer it allocates and remembers it, so that free_all can release them all at exit; compute-sanitizer's leak check caught a first version that left them to the driver.",
-      "visits and wsd are the Python functions of the same names. wsd is marked __host__ __device__ because the update computes its own learning rate on the GPU, inside the CUDA graph.",
+      "wsd is the Python function of the same name. It is marked __host__ __device__ because the update computes its own learning rate on the GPU, inside the CUDA graph.",
       "Layout lays every parameter out in one flat FP32 array: the table and the matrices first, then the 16 offsets and the gains. AdamW then is one kernel over one array. The first decayed entries are those that get weight decay, and those that the model also keeps as BF16.",
       "Dims carries the shape to the kernels, together with the size of a lane group, which the Q/K kernels need. State holds what the graph reads and writes on the GPU between updates: the update count, the rate, AdamW's bias corrections and the loss sums.",
     ],
@@ -79,7 +79,7 @@ export const cudaSections: Article["sections"] = [
   {
     title: "How do queries and keys get their angles?",
     paragraphs: [
-      "angles fills a small table for each visit: for each position t and pair b, cos θ, sin θ and θ itself, with θ = t · 10000^(−b/16) · exp(α_b), and the SSMax factor ln(min(t, 63) + e)/√32 of each row.",
+      "angles fills a small table for each block: for each position t and pair b, cos θ, sin θ and θ itself, with θ = t · 10000^(−b/16) · exp(α_b), and the SSMax factor ln(min(t, 63) + e)/√32 of each row.",
       "qk_prep gives each (row, head) a group of lanes: a power of two up to 32, as wide as the head's pairs of channels when it can be. At the default shape a head has 16 pairs, its group 16 lanes, one pair each, and two heads share a warp. A head of 128 channels has 64 pairs, and each of its 32 lanes takes two. The lanes of a group add their squares with group_sum, a shuffle sum over the group, so both RMSNorms, the rotation and the SSMax scale happen in registers, between one BF16 read and one BF16 write.",
       "The template flag One marks the common case, a group that spans all the pairs. Then each lane's loop runs at most once, and the compiler, knowing it, keeps the pair in registers. Without the flag the general loops made qk_prep 7% slower and qk_bwd 28% slower at the default shape.",
       "qk_bwd runs the chain backwards, through the scale, the rotation and both norms, and collects two small gradients on the way. The angle of pair b is θ = t · 10000^(−b/16) · exp(α_b), so ∂θ/∂α_b = θ, and the offset's gradient is the sum of dθ · θ over every row and head. The scaled query is the turned query times s and the SSMax factor, so a gain's gradient is the sum of the scaled query's gradient times the turned query, times the SSMax factor. A first pass over a lane's pairs sums what the norms' backward needs; after the group sums, a second pass writes the gradients. Each block of threads sums the two small gradients in shared memory, dh/2 + heads floats, and adds them to the global sums once.",
@@ -115,8 +115,8 @@ export const cudaSections: Article["sections"] = [
   {
     title: "Where does the model keep its tensors?",
     paragraphs: [
-      "Model allocates everything once. A Visit holds everything a visit writes except the stream it hands to the next visit, and that is what the backward pass will need: the stream between attention and the feed-forward network, q, k and v, the attention output, the projections, the reciprocal RMS of every norm, and P. The gradients flow through a few buffers that the visits share.",
-      "How many Visits? Training needs one per visit, since the backward pass reads them all, but only for the 32 windows of an update. Scoring and sampling read nothing back, so all their visits share a single Visit, sized for the 128 windows of a scoring pass, and pass the stream back and forth between the two buffers ys. Memory therefore grows with depth by the training batch alone: 18 visits take 287 MiB, where sizing every visit for scoring took 816 MiB.",
+      "Model allocates everything once. Activations holds everything a block writes except the stream it hands to the next block, and that is what the backward pass will need: the stream between attention and the feed-forward network, q, k and v, the attention output, the projections, the reciprocal RMS of every norm, and P. The gradients flow through a few buffers that the blocks share.",
+      "How many sets of Activations? Training needs one per block, since the backward pass reads them all, but only for the 32 windows of an update. Scoring and sampling read nothing back, so all their blocks share a single set, sized for the 128 windows of a scoring pass, and pass the stream back and forth between the two buffers ys. Memory therefore grows with depth by the training batch alone.",
       "Attention's products run over 32 windows × 4 heads = 128 small matrices at once. cublasGemmBatchedEx takes them as arrays of pointers on the GPU, one per (window, head), and pointers builds those arrays once. Since no buffer ever moves, the CUDA graph can replay the same calls for every update.",
       "The constructor checks the one thing the kernels assume, a width that splits into heads of even width, since LeRoPE turns channels in pairs. Then it picks the size of a lane group.",
     ],
@@ -126,9 +126,9 @@ export const cudaSections: Article["sections"] = [
     title: "How are the products called?",
     paragraphs: [
       "strided is batched's sibling for operands that sit at a fixed stride, with no pointer arrays. attend is attention in three calls: S = QKᵀ for all 128 matrices, the softmax, and O = PV. attend_bwd runs the four products of its backward around softmax_bwd.",
-      "attend_cache is the sampler's attention at one position. Two strided copies put every head's new key and value into slot t mod 64 of the visit's cache. Two strided products, one item per head, then score the query against the filled slots and mix their values, around the same softmax_rows. The scores and probabilities are BF16 where the forward pass rounds them, so at the default shape the sampler's logits agree with the forward pass to 9.4 · 10⁻⁵.",
+      "attend_cache is the sampler's attention at one position. Two strided copies put every head's new key and value into slot t mod 64 of the block's cache. Two strided products, one item per head, then score the query against the filled slots and mix their values, around the same softmax_rows. The scores and probabilities are BF16 where the forward pass rounds them, so at the default shape the sampler's logits agree with the forward pass to 9.4 · 10⁻⁵.",
       "prepare_qk fills the angle table and calls qk_prep, with One when one_band says the lane groups span the heads' pairs.",
-      "cuBLAS reads matrices column by column, as the transposes of our row-major ones. A row-major product C = AB is therefore the column-major product Cᵀ = BᵀAᵀ, so gemm passes B before A. linear, linear_dx and linear_dw are the three products of a linear layer: forward, the gradient of its input, and the gradient of its weight. The weight's gradient goes straight into the FP32 gradient buffer with beta = 1, so that the visits of a looped block add up.",
+      "cuBLAS reads matrices column by column, as the transposes of our row-major ones. A row-major product C = AB is therefore the column-major product Cᵀ = BᵀAᵀ, so gemm passes B before A. linear, linear_dx and linear_dw are the three products of a linear layer: forward, the gradient of its input, and the gradient of its weight. The weight's gradient goes straight into the FP32 gradient buffer, which every update clears first.",
       "Every call asks cuBLAS for FP32 sums, CUBLAS_COMPUTE_32F. With BF16 operands that runs on tensor cores. With float operands it is exact FP32, without TF32, the precision the float64 check needs.",
     ],
     listing: products,
@@ -136,8 +136,8 @@ export const cudaSections: Article["sections"] = [
   {
     title: "What do forward and backward look like without autograd?",
     paragraphs: [
-      "forward is the Python forward with the loop written out: normalize the table and look up the characters; for each visit qkv, the queries and keys, attention, and the rest of the block in finish_visit; at the end the classifier's product into FP32 logits, and the loss. In training each visit writes into its own Visit and the next stream buffer of xs; when scoring, into the shared Visit and the other of the two ys.",
-      "backward is the same list read from the bottom up, each line answered by its mirror: rms_bwd for add_rms, linear_dx and linear_dw for linear, silu_bwd for silu, attend_bwd for attend, qk_bwd for qk_prep. dx carries the gradient of the residual stream from visit to visit. The two writes of a visit add their gradients into it with beta = 1, because the stream reached both.",
+      "forward is the Python forward written out: normalize the table and look up the characters; for each block qkv, the queries and keys, attention, and the rest of the block in finish_block; at the end the classifier's product into FP32 logits, and the loss. In training each block writes into its own Activations and the next stream buffer of xs; when scoring, into the shared set and the other of the two ys.",
+      "backward is the same list read from the bottom up, each line answered by its mirror: rms_bwd for add_rms, linear_dx and linear_dw for linear, silu_bwd for silu, attend_bwd for attend, qk_bwd for qk_prep. dx carries the gradient of the residual stream from block to block. The two writes of a block add their gradients into it with beta = 1, because the stream reached both.",
       "The table gets gradients from both ends, from the classifier and from the lookup. Both go into one FP32 buffer, and one rms_bwd carries them back through the table's normalization.",
     ],
     listing: passes,
@@ -146,7 +146,7 @@ export const cudaSections: Article["sections"] = [
     title: "How does it train, score and sample?",
     paragraphs: [
       "update is what the CUDA graph records: clear the gradients, draw the windows, forward, backward, finish_backward and adamw. Nothing in it reads back to the CPU, so all of it can be captured.",
-      "score reads a split in consecutive windows, 128 at a time, and sums the loss on the GPU. step is one position of the KV-cache path: embed one character, then for each visit the projections and attend_cache against that visit's ring of keys and values. sample draws a character from step's logits on the CPU, 500 times.",
+      "score reads a split in consecutive windows, 128 at a time, and sums the loss on the GPU. step is one position of the KV-cache path: embed one character, then for each block the projections and attend_cache against that block's ring of keys and values. sample draws a character from step's logits on the CPU, 500 times.",
     ],
     listing: training,
   },
@@ -166,7 +166,7 @@ export const cudaSections: Article["sections"] = [
     ],
     listing: entry,
     closingParagraphs: [
-      "The four tools of compute-sanitizer, memcheck, racecheck, initcheck and synccheck, found no error, race or leak in either precision. They ran check at three shapes: the default heads with 4 blocks and loops = 2, width 192 with 2 heads of 96, where the lane loops take two bands, and 40 heads of 2. They also ran training, shortened to 3 updates with its scoring and a sample, at the default shape and at width 192. On training, racecheck watched only the file's own kernels: with cuBLAS's kernels included, it ran out of memory.",
+      "The four tools of compute-sanitizer, memcheck, racecheck, initcheck and synccheck, found no error, race or leak in either precision. On this version of the file they ran check at the default shape and with 3 blocks at width 64. Earlier versions also passed them at width 192 with 2 heads of 96, where the lane loops take two bands, at 40 heads of 2, and in training shortened to 3 updates with its scoring and a sample. On training, racecheck watched only the file's own kernels: with cuBLAS's kernels included, it ran out of memory.",
     ],
     sources: [code, check],
   },

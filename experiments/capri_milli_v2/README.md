@@ -12,12 +12,6 @@ attention mask 12290 and stack mask 675. Version 2 changes three sites:
 - There is no RMSNorm on the score row before SSMax (8192 is off).
 - There is no RMSNorm between SiLU and Down (675 − 32 = 643).
 
-Version 2 also loops its blocks the way Capri-Centi does, not the way v1
-replays its middle stack. The blocks run in the order 0, then the middle
-blocks 1, …, L − 2 `loops` times, then L − 1. Each visit reads the output of
-the one before, and nothing from an earlier pass is added back. With
-`loops = 1` (the default) or with L ≤ 2, every block runs once.
-
 The program is Python, by the user's request of 2026-12-12, an exception
 to the Rust/Kernite rule of `AGENTS.md`. It is one file,
 [`capri_milli_v2.py`](capri_milli_v2.py), run with uv and checked with ty.
@@ -32,7 +26,7 @@ writes the same program in one CUDA file, and [`compare.py`](compare.py) compare
 | Tokens | The 65 distinct characters of the text |
 | Embedding | One table, its rows RMS-normalized (ε = 10⁻⁵), for both lookup and classifier (stack mask 643) |
 | Block | `x += γ · rms(Out(attention))`, then `x += γ · rms(Down(SiLU(Up x)))` |
-| Stack | L stored blocks visited in Capri-Centi's loop: 0, the middle ones `loops` times, L − 1; E = 2 + (L − 2) · `loops` visits for L ≥ 2, and `γ = 1/√(2E)` |
+| Stack | L blocks (2 by default), each run once, and `γ = 1/√(2L)` |
 | Attention input | The raw residual stream; no norm on V or on the mix of values |
 | Q and K | RMSNorm on each projected head, separately (bit 24, ε = 2⁻²³), then 1D LeRoPE |
 | LeRoPE | Split-half pairs, band `j` at frequency `10000^(−2j/head) · exp(α_j)`; one learned `α` per band, shared by all layers and heads |
@@ -47,7 +41,7 @@ shows that it changes the write only through ε. The attention mask is
 products of unit-RMS heads.
 
 The same code runs in float64 after `model.double()`. In float64 it was
-checked against an independent loop-by-loop reference with 4 heads,
+checked against an independent reference, written index by index, with 4 heads,
 7 positions, and random LeRoPE offsets and SSMax gains. The logits agreed to
 within 1.1 · 10⁻¹⁴. The BF16 checks are under Precision.
 
@@ -76,9 +70,8 @@ schedule sets between replays: a plain number would be fixed in the graph.
 Validation scores are their own CUDA graph. The text stays on the GPU at a
 static address.
 
-Sampling uses a KV cache. Each visit keeps the rotated keys and the values
-of the last 64 positions in a ring buffer. A looped block has one cache per
-visit, because it sees a different input each time. Each new position is computed
+Sampling uses a KV cache. Each block keeps the rotated keys and the values
+of the last 64 positions in a ring buffer. Each new position is computed
 once and attends to them. LeRoPE turns by the absolute position, which
 leaves every score unchanged, and SSMax takes the query's row in its window.
 For the first 64 positions this is the model itself. Past 64, it is the
@@ -86,12 +79,9 @@ model with a sliding window: a later block's key still carries what its
 position saw before the window, unlike rerunning the model on the last 64
 characters. In float64, `step` agrees with `forward` on the first positions
 to 5 · 10⁻¹⁵. Over 13 positions with a window of 5, it agrees with an
-independently written forward under a band mask to 1.1 · 10⁻¹⁴. With 4 blocks
-and `loops = 3`, i.e. 8 visits in the order 0, 1, 2, 1, 2, 1, 2, 3, the same
-reference walks the visits itself and computes γ = 1/√16 on its own.
-`forward` agrees with it to 5 · 10⁻¹⁵ within the window and `step` to
-1.8 · 10⁻¹⁴ over 13 positions. In BF16, `step` agrees with `forward` to
-7 · 10⁻⁸ relative over the 64 positions of a window.
+independently written forward under a band mask to 1.1 · 10⁻¹⁴. In BF16,
+`step` agrees with `forward` to 7 · 10⁻⁸ relative over the 64 positions of a
+window.
 
 ## Precision
 
@@ -143,12 +133,10 @@ Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
 64 and random offsets and gains:
 
 - Against the float64 model on the same weights, the logits differ by
-  0.6% relative with 2 blocks and 0.9% with 4 blocks and `loops = 2`, by
-  at most 1.3 and 1.8 at logits of 160–170. The losses agree to 0.007 and
-  0.0004 nats. The parameter gradients differ by 2.3% and 4.1% at the
-  median. The worst is the LeRoPE offset gradient of the 4-block model,
-  off by 25%.
-- The residual stream is BF16 after every visit, the logits are FP32, and
+  0.6% relative with 2 blocks, by at most 1.3 at logits of 160–170. The
+  losses agree to 0.007 nats. The parameter gradients differ by 2.3% at the
+  median.
+- The residual stream is BF16 after every block, the logits are FP32, and
   the profiler showed PyTorch's flash kernels forward and backward. With
   attention written out, it shows none: the six products of attention run as
   BF16 CUTLASS kernels, so Inductor's pass that rewrites written-out
@@ -159,7 +147,7 @@ Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
 ## CUDA program
 
 [`capri_milli_v2.cu`](capri_milli_v2.cu) is the same program in one CUDA file of
-about 900 lines, with no library but cuBLAS. It has the same model, data split, WSD
+about 890 lines, with no library but cuBLAS. It has the same model, data split, WSD
 schedule, AdamW with FP32 masters, offset cap, scores, CUDA graph and KV-cache
 sampler, and it prints the same lines. Every matrix product is a cuBLAS call. The
 linear layers are `cublasGemmEx` products. Attention's six products (S = QKᵀ, P·V and
@@ -174,12 +162,12 @@ replayed for every later update. The graph reads the step from a counter on the
 GPU, computes the WSD rate there, and draws its own window starts.
 
 Any shape whose width splits into heads of even width works: `--width`, `--heads`,
-`--ffn`, `--context`, `--layers` and `--loops` set it. The Q/K kernels give each
+`--ffn`, `--context` and `--layers` set it. The Q/K kernels give each
 (row, head) a group of lanes, a power of two up to 32, and a lane takes every
 group-th band of the head. When the group spans the head's dh/2 bands, a
-compile-time path keeps each lane's single band in registers. Only the training
-visits keep their activations, sized for the 32 windows of an update. Scoring and
-sampling keep nothing, so all their visits share one set of buffers sized for 128 windows.
+compile-time path keeps each lane's single band in registers. Only in training does
+every block keep its activations, sized for the 32 windows of an update. Scoring and
+sampling keep nothing, so all their blocks share one set of buffers sized for 128 windows.
 
 One template builds two precisions. The default, BF16, follows the Python program's
 recipe: BF16 weights, activations and activation gradients, every product summing in
@@ -228,9 +216,8 @@ uv run ty check capri_milli_v2.py compare.py
 # The CUDA program (built with nvcc 13.5; BF16 products need compute capability 8.0 or later)
 nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
 build/capri_milli_v2 [--fp32] [--width D] [--heads H] [--ffn F] [--context C] \
-    [--layers L] [--loops P] [--seed S] | tee runs/LABEL.log
-uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] \
-    [--layers L] [--loops P]                 # errors against float64
+    [--layers L] [--seed S] | tee runs/LABEL.log
+uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L]   # errors against float64
 uv run compare.py --train 3                  # then three seeds of each program
 ```
 
@@ -241,18 +228,14 @@ uv run compare.py --train 3                  # then three seeds of each program
 | `fp32-10k` | FP32, weight decay on the SSMax gains, 10 warmup updates, then a constant rate | 10,000 | 0 |
 | `fp32-10k-renamed` | As `fp32-10k`, after the KV cache and the rename | 10,000 | 0 |
 | `fp32-10k-ssmax-free` | As `fp32-10k`, without weight decay on the SSMax gains | 10,000 | 0 |
-| `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (2 blocks, `loops = 1`) | 10,000 | 0 |
-| `fp32-10k-wsd-l4-loops1` | As `fp32-10k-wsd`, with 4 stored blocks visited once each (E = 4) | 10,000 | 0 |
-| `fp32-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops1`, with the middle blocks run twice (E = 6) | 10,000 | 0 |
+| `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (2 blocks) | 10,000 | 0 |
+| `fp32-10k-wsd-l4` | As `fp32-10k-wsd`, with 4 blocks | 10,000 | 0 |
 | `mixed-10k-wsd` | As `fp32-10k-wsd`, in mixed precision with the masters in the optimizer (commit 369636202) | 10,000 | 0 |
 | `mixed-10k-wsd-2` | As `mixed-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
-| `mixed-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in mixed precision | 10,000 | 0 |
 | `bf16-10k-wsd` | As `fp32-10k-wsd`, in BF16 wherever Transformer Engine allows, with an FP32 classifier product (commit 41166c0f0) | 10,000 | 0 |
 | `bf16-10k-wsd-2` | As `bf16-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
-| `bf16-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in BF16 | 10,000 | 0 |
 | `bf16-cls-10k-wsd` | As `bf16-10k-wsd`, with the classifier's product in BF16 and FP32 logits (commit c3fd3cf6d) | 10,000 | 0 |
 | `bf16-cls-10k-wsd-2` | As `bf16-cls-10k-wsd`, rerun | 10,000 | 0 |
-| `bf16-cls-10k-wsd-l4-loops2` | As `bf16-10k-wsd-l4-loops2`, with the classifier's product in BF16 | 10,000 | 0 |
 | `graph-10k-wsd` | As `bf16-cls-10k-wsd`, with every update after the third in one CUDA graph (the current code) | 10,000 | 0 |
 | `pytorch-bf16-seed1`, `-seed2`, `-seed3` | As `graph-10k-wsd`, at seeds 1, 2 and 3 | 10,000 | 1–3 |
 | `cuda-bf16-10k-wsd`, `-2`, `-3`, `-4` | The CUDA program in BF16, at four successive builds during the speed work (17.0 to 11.9 s for updates 1,000–10,000) | 10,000 | 0 |
@@ -269,7 +252,7 @@ uv run compare.py --train 3                  # then three seeds of each program
 ## Findings
 
 BF16 wherever Transformer Engine allows trained the default model 2.0 times
-and the looped 4-block model 2.2 times as fast as FP32. Validation changed by
+as fast as FP32. Validation changed by
 no more than one seed changes it:
 
 | Run | Precision | Validation | Test | s, updates 1,000–10,000 |
@@ -282,17 +265,9 @@ no more than one seed changes it:
 | `bf16-cls-10k-wsd` | BF16, BF16 classifier | 1.5122 | 1.6706 | 13.3 |
 | `bf16-cls-10k-wsd-2` | BF16, BF16 classifier | 1.5112 | 1.6667 | 13.3 |
 | `graph-10k-wsd` | BF16, BF16 classifier, one graph | 1.5094 | 1.6778 | 13.1 |
-| `fp32-10k-wsd-l4-loops2` | FP32 | 1.4622 | 1.6536 | 79.9 |
-| `mixed-10k-wsd-l4-loops2` | mixed | 1.4647 | 1.6689 | 73.4 |
-| `bf16-10k-wsd-l4-loops2` | BF16 | 1.4582 | 1.6699 | 36.9 |
-| `bf16-cls-10k-wsd-l4-loops2` | BF16, BF16 classifier | 1.4623 | 1.6934 | 36.5 |
 
 Identical runs differ here by up to 0.007 on validation and 0.018 on test,
-and two identical FP32 runs differed by 0.03 on test (below). At 4 blocks
-with `loops = 2`, though, the four test scores rise as precision falls, from
-1.6536 to 1.6934, while validation stays within 1.4582–1.4647. With one run
-each and test swings of 0.03–0.05 from noise alone, this cannot say whether
-precision costs anything on test. The time
+and two identical FP32 runs differed by 0.03 on test (below). The time
 column starts at update 1,000 to leave out compilation, whose length depends
 on Inductor's cache: a graph compiled for the first time adds about 15 s.
 For that reason `mixed-10k-wsd` and `bf16-10k-wsd` took 46.4 and 32.6 s in
@@ -304,7 +279,6 @@ of seven rounds) gave these times per update:
 | Model | FP32, ms | Mixed, ms | BF16, ms |
 | --- | ---: | ---: | ---: |
 | 2 blocks | 2.941 | 2.782 | 1.538 |
-| 4 blocks, `loops = 2` | 8.590 | 7.966 | 4.001 |
 
 A profile of 100 updates at 2 blocks shows where the time goes:
 
@@ -337,8 +311,7 @@ directly comparable.
 
 The last FP32 matrix product, the classifier's, now takes BF16 operands and
 still returns FP32 logits. Alternated against the FP32 product in one
-process, it cut the update from 1.536 to 1.438 ms at 2 blocks and from 3.987
-to 3.939 ms at 4 blocks with `loops = 2`.
+process, it cut the update from 1.536 to 1.438 ms at 2 blocks.
 
 Until then only the forward and the backward ran as CUDA graphs. Each update
 also launched 22 kernels of its own: the window starts, the offset cap,
@@ -370,23 +343,19 @@ so the logit of that same character is about d = 128. On one batch of the
 text at seed 0 it averaged 129.3, the other 64 logits −0.08, and the loss
 was 127 nats per character.
 
-Capri-Centi's loop reuses parameters for more visits. Two runs with the
-same 4 stored blocks (794,784 parameters) differ only in `loops`:
+Four blocks instead of two, in FP32:
 
-| Run | Visits | Validation | Test | ms per update |
-| --- | ---: | ---: | ---: | ---: |
-| `fp32-10k-wsd` (2 blocks) | 2 | 1.5109 | 1.6939 | 3.0 |
-| `fp32-10k-wsd-l4-loops1` | 4 | 1.4740 | 1.6704 | 5.9 |
-| `fp32-10k-wsd-l4-loops2` | 6 | 1.4622 | 1.6536 | 8.9 |
+| Run | Blocks | Parameters | Validation | Test | ms per update |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `fp32-10k-wsd` | 2 | 401,560 | 1.5109 | 1.6939 | 3.0 |
+| `fp32-10k-wsd-l4` | 4 | 794,784 | 1.4740 | 1.6704 | 5.9 |
 
 The time per update leaves out compilation, which took about 25 s for each
-new shape. It grows roughly with the number of visits. Running the middle
-blocks twice lowered validation by 0.012 and test by 0.017, for 1.5 times
-the time. The validation gap is larger than the 0.0007 between the two
-identical runs at the last score. But those runs differed by up to 0.013
-along the way and by 0.03 on test, so one run per setting cannot settle
-it. All three runs are lowest at or near the last score: `loops = 2` dips
-to 1.4616 at update 9,750.
+new shape. Two more blocks lowered validation by 0.037 and test by 0.024,
+for twice the time. The validation gap is larger than the 0.013 by which two
+identical runs differed along the way, though it is one run per setting, and
+the test gap is within the 0.03 by which they differed on test. Both runs are
+lowest at or near the last score.
 
 `fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3905
 training, 1.5563 validation and 1.7195 test nats per character. Its lowest
@@ -480,9 +449,6 @@ one forward pass, backward pass and AdamW update gave these relative errors:
 | 2 blocks: CUDA, FP32 | 4.5 · 10⁻⁷ | 6.0 · 10⁻⁹ | 1.5 · 10⁻⁶ | 8.2 · 10⁻⁶ | 8.8 · 10⁻⁵ |
 | 2 blocks: CUDA, BF16 | 5.5 · 10⁻³ | 2.4 · 10⁻⁴ | 1.5 · 10⁻² | 0.15 | 0.11 |
 | 2 blocks: Python, BF16 | 6.3 · 10⁻³ | 1.9 · 10⁻⁴ | 1.8 · 10⁻² | 0.075 | 0.12 |
-| 4 blocks, `loops = 2`: CUDA, FP32 | 5.4 · 10⁻⁷ | 6.3 · 10⁻⁸ | 2.0 · 10⁻⁶ | 1.1 · 10⁻⁵ | 8.8 · 10⁻⁵ |
-| 4 blocks, `loops = 2`: CUDA, BF16 | 8.5 · 10⁻³ | 3.2 · 10⁻⁴ | 2.8 · 10⁻² | 0.14 | 0.19 |
-| 4 blocks, `loops = 2`: Python, BF16 | 9.1 · 10⁻³ | 2.0 · 10⁻⁴ | 3.0 · 10⁻² | 0.11 | 0.20 |
 
 In FP32 the CUDA program agrees with float64 to the rounding of FP32 sums, so the
 arithmetic of every kernel, forward and backward, is the model's. In BF16 its errors
@@ -522,18 +488,16 @@ the causal softmax (50), the residual add with its RMSNorm (47) and the Q/K back
 (44). None of them is tuned, so the elementwise half of the update is where more speed
 would come from. A first version wrote attention's products out as kernels too: thread
 per row, then tiled in registers. The tiled one took 95 µs forward and 234 µs backward
-per visit and was bound by instruction issue (IPC 1.47 in Nsight Compute), so cuBLAS
+per block and was bound by instruction issue (IPC 1.47 in Nsight Compute), so cuBLAS
 replaced it.
 
 All four tools of `compute-sanitizer` (memcheck, racecheck, initcheck and synccheck)
 report 0 errors and 0 hazards, in BF16 and in FP32, and memcheck's leak check finds no
 leak in training:
 
-- on `check` with 4 blocks, `loops = 2` and 4 windows, which steps the KV cache past
-  its 64 slots;
-- on training shortened to 3 updates, scored at update 3, sampling 70 characters, with
-  4 blocks and `loops = 2`. It runs the window draws, the eager first update, the
-  capture and a replay of the CUDA graph, the scores and the sampler. memcheck also
+- on `check` with 4 windows, which steps the KV cache past its 64 slots;
+- on training shortened to 3 updates, scored at update 3, sampling 70 characters. It
+  runs the window draws, the eager first update, the capture and a replay of the CUDA graph, the scores and the sampler. memcheck also
   passed on 30 updates with 2 blocks and 500 sampled characters.
 
 On training, racecheck checks only the program's own kernels. With cuBLAS's kernels
@@ -577,9 +541,8 @@ FP32, and 1.5103, 1.6995 and 12.7 s for the Python program.
 
 Against float64 the errors grew a little. With 2 blocks, the BF16 logits moved from
 5.5 · 10⁻³ to 5.9 · 10⁻³ (CUDA) and from 6.3 · 10⁻³ to 6.7 · 10⁻³ (Python), the median
-gradient from 1.5 · 10⁻² to 1.7 · 10⁻² and from 1.8 · 10⁻² to 1.8 · 10⁻². With 4 blocks
-and `loops = 2`: logits 8.5 → 8.8 · 10⁻³ and 9.1 → 9.6 · 10⁻³, gradients 2.8 → 3.2 · 10⁻²
-and 3.0 → 3.3 · 10⁻². The FP32 path is unchanged.
+gradient from 1.5 · 10⁻² to 1.7 · 10⁻² and from 1.8 · 10⁻² to 1.8 · 10⁻². The FP32 path
+is unchanged.
 
 The scores show no effect that the noise does not cover. Validation fell at all five
 Python seeds, by 0.0002 to 0.006, and rose at four of five CUDA seeds, by 0.001 to
@@ -589,42 +552,38 @@ chance with probability 0.11, and two runs of one seed have differed by 0.035 on
 so a test cost of about 0.01 is neither shown nor excluded.
 
 All four tools of `compute-sanitizer` report 0 errors, 0 hazards and no leak on the new
-kernels, in BF16 and in FP32: on training shortened to 3 updates with 4 blocks and
-`loops = 2`, where racecheck watches only the program's own kernels, and on `check`,
-where it watches cuBLAS's kernels too.
+kernels, in BF16 and in FP32: on training shortened to 3 updates, where racecheck
+watches only the program's own kernels, and on `check`, where it watches cuBLAS's
+kernels too.
 
 ### Any shape
 
 The CUDA program first accepted only heads of 2 to 64 channels, a power of two, and at
 most 32 heads. Its Q/K kernels summed a head over exactly dh/2 shuffle lanes, and kept
-the offset and gain sums in arrays of 32. Every visit also kept its activations for the
+the offset and gain sums in arrays of 32. Every block also kept its activations for the
 128 windows of a scoring pass, four times the 32 of an update. Now each (row, head) gets
 a group of lanes that covers any number of bands. The offsets' and gains' block sums sit
 in shared memory of dh/2 + heads floats, and `finish_backward` loops over the bands. The
 sampler's attention is two strided-batched cuBLAS products around the training softmax.
-Only the training visits keep activations.
+Only training keeps activations.
 
 `compare.py` takes the same shape options. Against float64, in FP32, with 8 windows:
 
 | Shape | Logits | Gradients, median | Gradients, worst | KV-cache steps |
 | --- | ---: | ---: | ---: | ---: |
 | width 128, 4 heads, 2 blocks (default) | 4.5 · 10⁻⁷ | 1.5 · 10⁻⁶ | 9.2 · 10⁻⁶ | 3.5 · 10⁻⁷ |
-| the same, 4 blocks, `loops = 2` | 5.3 · 10⁻⁷ | 1.9 · 10⁻⁶ | 9.5 · 10⁻⁶ | 4.2 · 10⁻⁷ |
 | the same, 1 block | 3.6 · 10⁻⁷ | 8.0 · 10⁻⁷ | 6.0 · 10⁻⁶ | 2.9 · 10⁻⁷ |
 | width 96, 2 heads of 48 | 5.2 · 10⁻⁷ | 1.5 · 10⁻⁶ | 1.2 · 10⁻⁵ | 4.8 · 10⁻⁷ |
 | width 192, 2 heads of 96 (two bands on some lanes) | 5.0 · 10⁻⁷ | 2.3 · 10⁻⁶ | 9.9 · 10⁻⁶ | 2.8 · 10⁻⁷ |
 | width 256, 2 heads of 128 (two bands per lane) | 5.1 · 10⁻⁷ | 2.7 · 10⁻⁶ | 3.3 · 10⁻⁵ | 3.0 · 10⁻⁷ |
 | width 80, 40 heads of 2 | 9.3 · 10⁻⁷ | 2.0 · 10⁻⁵ | 1.6 · 10⁻⁴ (offset) | 1.0 · 10⁻⁶ |
-| width 72, 3 heads of 24, feed-forward 300, context 100, 3 blocks, `loops = 2` | 7.4 · 10⁻⁷ | 1.7 · 10⁻⁶ | 6.0 · 10⁻⁶ | 5.4 · 10⁻⁷ |
 
 Forty heads of 2 channels are the hard case. Each has a single band, whose offset
 gradient sums 512 × 40 terms here. The median gradient error there is 13 times the
 default's in FP32, and the Python program's BF16 error grows by as much, so this points
 to the shape rather than to the kernels. In BF16 the CUDA program's logits stay below
 the Python program's at every shape. So do its median gradients, except at 40 heads,
-0.28 against 0.22. `compare.py` cannot check `loops = 0`: the middle
-blocks then never run, and the Python program's `MasterAdamW` requires a gradient for
-every parameter.
+0.28 against 0.22.
 
 The sampler now rounds its scores and probabilities to BF16 where the forward pass
 does, as the Python program's sampler does. At the default shape its BF16 logits moved
@@ -634,12 +593,10 @@ forward pass.
 
 Device memory, counted over every allocation of the program:
 
-| Shape | Visits | Before | Now |
-| --- | ---: | ---: | ---: |
-| default | 2 | 164 MiB | 118 MiB |
-| 4 blocks, `loops = 8` | 18 | 816 MiB | 287 MiB |
-| 3 blocks, `loops = 100` | 102 | out of memory (4 GiB GPU) | 1,133 MiB |
-| width 512, 8 heads, feed-forward 2,048 | 2 | not accepted | 421 MiB |
+| Shape | Before | Now |
+| --- | ---: | ---: |
+| default | 164 MiB | 118 MiB |
+| width 512, 8 heads, feed-forward 2,048 | not accepted | 421 MiB |
 
 Generality first cost 4% per update, in two places. One was a first version that
 summed the 24 offset and gain gradients in cuBLAS, as products of each row's parts with
@@ -659,9 +616,38 @@ repeated seeds.
 
 All four tools of `compute-sanitizer` report 0 errors, 0 hazards and no leak on this
 code, in BF16 and in FP32: five programs per tool and precision, 40 runs in all. Three
-ran `check`, where racecheck watches cuBLAS's kernels too: the default heads with 4
-blocks and `loops = 2`; width 192 with 2 heads of 96 (the general lane loops), 3 blocks
-and `loops = 2`; and width 80 with 40 heads of 2. Two ran training shortened to 3
-updates, with its scoring and a 500-character sample, where racecheck watches only the
-program's own kernels: the default shape, and width 192 with 2 heads, 3 blocks and
-`loops = 2`.
+ran `check`, where racecheck watches cuBLAS's kernels too: the default heads, width 192
+with 2 heads of 96 (the general lane loops), and width 80 with 40 heads of 2. Two ran
+training shortened to 3 updates, with its scoring and a 500-character sample, where
+racecheck watches only the program's own kernels: the default shape, and width 192 with
+2 heads.
+
+### Checks of the current version
+
+At 3 blocks, alternated three times with the programs of commit 32cb09cf6
+(its CUDA program, `compare.py` and Python program), with other work on the
+GPU, the current programs gave the same logit, median gradient and KV-cache
+errors. The loss and the worst gradient moved between runs of either, by
+the order of the GPU's atomic sums: the loss error from 4.9 · 10⁻⁸ to
+1.1 · 10⁻⁷ for the old programs and 1.1 · 10⁻⁷ for the new, the worst
+gradient between 1.3 and 1.4 · 10⁻⁵ for both. Against float64, in FP32, over several runs:
+
+| Shape | Logits | Gradients, median | Gradients, worst | KV-cache steps |
+| --- | ---: | ---: | ---: | ---: |
+| width 128, 4 heads, 2 blocks (default) | 4.5 · 10⁻⁷ | 1.5 · 10⁻⁶ | 9.1–9.4 · 10⁻⁶ | 3.5 · 10⁻⁷ |
+| the same, 3 blocks | 4.8 · 10⁻⁷ | 1.8 · 10⁻⁶ | 1.3–1.4 · 10⁻⁵ | 3.7 · 10⁻⁷ |
+| width 96, 3 heads, context 48, 5 blocks | 4.8 · 10⁻⁷ | 1.6 · 10⁻⁶ | 4.4–4.5 · 10⁻⁶ | 4.4 · 10⁻⁷ |
+| width 72, 3 heads of 24, feed-forward 300, context 100, 3 blocks | 6.9 · 10⁻⁷ | 1.6 · 10⁻⁶ | 5.2–5.3 · 10⁻⁶ | 5.2 · 10⁻⁷ |
+
+The same comparison shows one BF16 number that stands out: at 3 blocks the
+CUDA program's worst gradient error, on the LeRoPE offsets, is 0.38, against
+0.16 for the Python program. Commit 32cb09cf6 gave the same 0.38, so it is
+not new; its cause is not yet known.
+
+All four tools of `compute-sanitizer` report 0 errors, 0 hazards and no
+leak, in BF16 and in FP32, on `check` at the default shape and with 3 blocks
+at width 64 (2 heads, feed-forward 128), where racecheck watches cuBLAS's
+kernels too.
+
+A full run at the default shape and seed 0 ended at 1.5052 validation and
+1.6913 test, inside the spread of the runs above.

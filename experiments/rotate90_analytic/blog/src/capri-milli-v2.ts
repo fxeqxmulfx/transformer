@@ -48,10 +48,10 @@ const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: r
 export const capriMilliV2: Article = {
   id: "capri-milli-v2",
   title: "Capri-Milli v2 (WIP)",
-  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time, and then the same program as one CUDA file of 900 lines that takes any width and depth.",
+  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time, and then the same program as one CUDA file of 890 lines that takes any width and depth.",
   topic: "methods",
   createdAt: "2026-12-12T15:14:31Z",
-  updatedAt: "2026-12-12T18:15:00Z",
+  updatedAt: "2026-12-12T21:10:00Z",
   minutes: 55,
   sections: [
     {
@@ -60,7 +60,7 @@ export const capriMilliV2: Article = {
         "Work in progress (WIP).",
         "Capri-Milli v2 is one Python file of 300 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 to 17.6 seconds, with the compiled kernels already cached, and over five seeds end at a median of 1.505 nats per character on validation and 1.688 on test.",
         "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Three smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. From the fourth update on, each update is one replay of a CUDA graph, 1.5%. And attention is written out, so that its scores and their gradients are BF16 tensors, as in Transformer Engine's own unfused attention, 4.5%.",
-        "The article then shows the same program again as one CUDA file of 900 lines, with cuBLAS for every matrix product and every other kernel written by hand, the backward pass included. In FP32 it agrees with a float64 model to the rounding of FP32 sums. In BF16 its scores over five seeds overlap the Python program's, and an update takes 1.31 ms instead of 1.41 ms: writing everything out by hand bought 7%. Its width, heads, feed-forward width, context and depth are options on the command line.",
+        "The article then shows the same program again as one CUDA file of 890 lines, with cuBLAS for every matrix product and every other kernel written by hand, the backward pass included. In FP32 it agrees with a float64 model to the rounding of FP32 sums. In BF16 its scores over five seeds overlap the Python program's, and an update takes 1.31 ms instead of 1.41 ms: writing everything out by hand bought 7%. Its width, heads, feed-forward width, context and depth are options on the command line.",
       ],
       sources: [code, notes],
     },
@@ -68,7 +68,7 @@ export const capriMilliV2: Article = {
       title: "What is Capri-Milli v2?",
       paragraphs: [
         "The Capri models describe where a transformer normalizes as the bits of two masks, one for the stack of blocks and one for attention. Capri-Milli v2 is the setting the docstring below names, stack mask 643 and attention mask 26. It differs from Capri-Milli v1 at three sites. Projected queries and keys each get their own RMSNorm instead of sharing one divisor. The scores are not normalized before SSMax. And there is no RMSNorm between SiLU and Down.",
-        "Version 2 also loops its blocks the way Capri-Centi does. The docstring's first paragraph is the whole model in seven lines, and the rest of this article unpacks it. The paragraph after it is about precision; we will meet each of its FP32 exceptions at the line where it happens.",
+        "The docstring's first paragraph is the whole model in six lines, and the rest of this article unpacks it. The paragraph after it is about precision; we will meet each of its FP32 exceptions at the line where it happens.",
       ],
       listing: header,
       relatedArticle: "capri-milli-attention-ablations",
@@ -76,13 +76,12 @@ export const capriMilliV2: Article = {
     {
       title: "How big is one update?",
       paragraphs: [
-        "Start with the budget. An update reads BATCH = 32 windows of 64 characters and predicts the next character at every position: 2,048 predictions. 10,000 updates make 20.5 million predictions, about 20 times the million characters of the training text.",
-        "The model itself is small: width 128, four heads of 32 channels, a feed-forward layer 512 wide, and two stored blocks.",
-        "The field loops needs an example. Before reading visits, try it: with four stored blocks and loops = 2, which blocks run, and in which order?",
+        "Start with the budget. An update reads BATCH = 32 windows of 64 characters and predicts the next character at every position: 2,048 predictions. Before reading on, estimate: how many times does a run of 10,000 updates go over the million characters of the training text?",
+        "The model itself is small: width 128, four heads of 32 channels, a feed-forward layer 512 wide, and two blocks.",
       ],
       listing: settings,
       closingParagraphs: [
-        "Block 0 runs first, the middle blocks 1 and 2 run twice in turn, and block 3 runs last: 0, 1, 2, 1, 2, 3. That is six visits from four blocks of parameters, the way Capri-Centi loops its blocks. Each visit reads the output of the one before, and nothing from an earlier pass is added back. With the default two blocks there is no middle, and the list is just 0, 1.",
+        "About 20 times: 10,000 updates make 20.5 million predictions, and the training text has a million characters. The windows start at random, so that is an average, not a schedule.",
         "Config also holds the model's three constants. The two epsilons belong to two kinds of RMSNorm: row_eps = 10⁻⁵ for rows of the width 128, the table's and the writes into the residual stream, and qk_eps = 2⁻²³ for the 32-channel heads of the queries and keys. rotary_base = 10000 sets LeRoPE's frequencies, which come next.",
       ],
     },
@@ -133,7 +132,7 @@ export const capriMilliV2: Article = {
       title: "What does a block do?",
       paragraphs: [
         "A block makes two writes into the residual stream, one from attention and one from the feed-forward layer. Both have the same shape: compute something, project it back to width 128, RMS-normalize it, scale it by γ, add it.",
-        "Why normalize a write before adding it? Then every write has RMS 1 before γ, however large the weights grow. γ = 1/√(2E), with E visits, sets how much each write counts. With two visits there are four writes and γ = 1/2. If the four writes pointed in unrelated directions, a simplification, together they would have RMS 1, as the embedding does.",
+        "Why normalize a write before adding it? Then every write has RMS 1 before γ, however large the weights grow. γ = 1/√(2L), with L blocks, sets how much each write counts. With two blocks there are four writes and γ = 1/2. If the four writes pointed in unrelated directions, a simplification, together they would have RMS 1, as the embedding does.",
         "Attention starts with one product, qkv, which makes the query, key and value of every head at once. The query and key of each head are RMS-normalized on their own, with ε = 2⁻²³, then turned by LeRoPE. Then comes SSMax.",
         "SSMax answers a problem of long rows. Query row n, counted from zero, chooses among n + 1 keys, and the more keys there are, the thinner softmax spreads unless the scores grow. So row n multiplies its scores by s · ln(n + e), where s is a learned gain of each head and e ≈ 2.718. Row 0 gets s, row 1 gets 1.31 s, and row 63, which chooses among 64 keys, gets 4.19 s.",
         "The code folds this factor and the usual 1/√32 into the query, which is why attention multiplies queries by keys with no scale of its own. The rotation and the scaling run in FP32, because cos, sin and the gain are FP32. Then .to(x.dtype) rounds the query back to BF16 for attention's products.",
@@ -148,7 +147,7 @@ export const capriMilliV2: Article = {
     {
       title: "How do the blocks become a model?",
       paragraphs: [
-        "The model owns four things: the table with one row for each of the 65 characters, the 16 LeRoPE offsets, the stored blocks, and the order in which to visit them.",
+        "The model owns three things: the table with one row for each of the 65 characters, the 16 LeRoPE offsets, and the blocks.",
         "Count the parameters before reading on. Each block has qkv (3 · 128 · 128 entries), out (128 · 128), Up and Down (512 · 128 each) and 4 gains. The table has 65 · 128 entries.",
       ],
       listing: model,
@@ -239,7 +238,7 @@ export const capriMilliV2: Article = {
     {
       title: "How does it sample?",
       paragraphs: [
-        "sample starts after a newline and draws 500 characters, each from the softmax of step's logits. The caches hold the keys and values of the last 64 positions for every visit. A looped block has one cache per visit, because it sees a different input each time.",
+        "sample starts after a newline and draws 500 characters, each from the softmax of step's logits. The caches hold the keys and values of the last 64 positions of every block.",
       ],
       listing: sampling,
     },
@@ -296,8 +295,7 @@ export const capriMilliV2: Article = {
       title: "What is left?",
       paragraphs: [
         "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.035 between identical runs, so no cost of precision can be read from them at this size.",
-        "The bigger model is the warning. Four stored blocks with loops = 2, six visits, reached 1.4582 to 1.4647 on validation under all four precisions. Yet their test scores rose as precision fell, from 1.6536 in FP32 to 1.6934 with FP32 logits alone. With one run each and test swings of 0.03 to 0.05 from noise alone, that cannot be told apart from chance. It is the next thing to measure.",
-        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but whether more visits of the same blocks buy back their time. Six visits cost 2.6 to 2.9 times the time of two in the same precision and gained about 0.05 on validation; on test, for the reason above, the gain is unclear.",
+        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but what it can learn.",
       ],
       sources: [notes],
     },

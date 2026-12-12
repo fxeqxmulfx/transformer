@@ -4,8 +4,7 @@ Tiny Shakespeare.
 Stack mask 643: RMS-normalized tied embedding rows serve lookup and classifier,
 and the FFN writes rms(Down(SiLU(Up x))). Attention mask 26 = 24 + 2: RMSNorm on
 each projected Q and K head, then 1D LeRoPE, and RMSNorm on the attention write.
-The blocks run in Capri-Centi's loop: the first, the middle ones `loops` times,
-then the last. Both writes of every visit are scaled by 1/sqrt(2E), E visits.
+Both writes of every block are scaled by 1/sqrt(2L), L blocks.
 SSMax multiplies query row n, counted from zero, by s * ln(n + e). Every matrix
 and the table start from N(0, 1/fan-in).
 
@@ -39,17 +38,11 @@ class Config:
     width: int = 128
     heads: int = 4
     ffn: int = 512
-    layers: int = 2  # stored blocks
-    loops: int = 1  # how many times the middle blocks 1, ..., layers - 2 run
+    layers: int = 2  # blocks
     context: int = 64
     row_eps: float = 1e-5  # RMSNorm of the table rows and of both writes
     qk_eps: float = 2.0**-23  # RMSNorm of each projected Q and K head
     rotary_base: float = 10000.0  # band b of a head turns by rotary_base^(-2b/head) * exp(offset b)
-
-
-def visits(layers: int, loops: int) -> list[int]:
-    """The block of each visit, in order: 0, the middle blocks `loops` times, then the last."""
-    return [0] if layers == 1 else [0, *list(range(1, layers - 1)) * loops, layers - 1]
 
 
 def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
@@ -90,7 +83,7 @@ class Block(nn.Module):
     def __init__(self, c: Config):
         super().__init__()
         d, H = c.width, c.ffn
-        self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * len(visits(c.layers, c.loops)))
+        self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * c.layers)
         self.row_eps, self.qk_eps = c.row_eps, c.qk_eps
         # Each matrix maps its columns (inputs) to its rows (outputs), drawn from N(0, 1/inputs)
         # and stored in BF16.
@@ -135,7 +128,6 @@ class CapriMilliV2(nn.Module):
         self.table = nn.Parameter((torch.randn(c.vocab, c.width) / math.sqrt(c.width)).bfloat16())  # tied: N(0, 1/d)
         self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0, in FP32
         self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
-        self.order = visits(c.layers, c.loops)
         n = torch.arange(c.context, dtype=torch.float32)
         self.register_buffer("position", n, persistent=False)
         self.register_buffer("base", c.rotary_base ** (-2 * torch.arange(head // 2) / head), persistent=False)
@@ -148,21 +140,21 @@ class CapriMilliV2(nn.Module):
         angle = self.position[:T, None] * (self.base * self.offset.exp())
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
         x = F.embedding(tokens, table)  # compiled, its backward sums in FP32; table[tokens] sums in BF16 and sorts
-        for i in self.order:
-            x = self.blocks[i](x, cos, sin, self.ssmax[:T])
+        for block in self.blocks:
+            x = block(x, cos, sin, self.ssmax[:T])
         return Logits.apply(x, table)
 
     def step(self, tokens: Tensor, t: int, caches: Tensor) -> Tensor:
-        """Logits after `tokens` (batch,) at position t, each visit reading and filling its
-        cache in `caches` (visits, 2, batch, heads, context, head width). LeRoPE turns by the
+        """Logits after `tokens` (batch,) at position t, each block reading and filling its
+        cache in `caches` (blocks, 2, batch, heads, context, head width). LeRoPE turns by the
         absolute position, which leaves every score unchanged. SSMax takes the query's row in
         its window of at most `context` keys."""
         table = F.rms_norm(self.table, (self.width,), eps=self.row_eps)
         angle = t * (self.base * self.offset.exp())
         cos, sin, ssmax = angle.cos(), angle.sin(), self.ssmax[min(t, len(self.position) - 1)]
         x = F.embedding(tokens, table)[:, None]
-        for i, cache in zip(self.order, caches):
-            x = self.blocks[i](x, cos, sin, ssmax, cache, t)
+        for block, cache in zip(self.blocks, caches):
+            x = block(x, cos, sin, ssmax, cache, t)
         return Logits.apply(x[:, 0], table)
 
 
@@ -263,10 +255,10 @@ def graphed(model: CapriMilliV2, opt: MasterAdamW, loss: Callable[[Tensor], Tens
 @torch.no_grad()
 def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     """`n` characters drawn after a newline. Each position is computed once: a KV cache keeps
-    the keys and values of the last `context` positions of every visit, and the new position
+    the keys and values of the last `context` positions of every block, and the new position
     attends to them. Past `context`, keys of later blocks carry what their positions saw
     before the window, unlike a model rerun on the last `context` characters."""
-    shape = (len(model.order), 2, 1, c.heads, c.context, c.width // c.heads)
+    shape = (c.layers, 2, 1, c.heads, c.context, c.width // c.heads)
     caches = torch.zeros(shape, dtype=model.table.dtype, device="cuda")
     tokens = [(chars == ord("\n")).nonzero()[0].cuda()]
     for t in range(n):
