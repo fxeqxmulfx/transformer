@@ -27,6 +27,8 @@ on:
       - 'src/Transformer/Rotate90/Scale/**'
       - 'src/Transformer/Rotate90/CapriMicro/**'
       - 'src/Transformer/Grokking/AdamW/**'
+      - 'experiments/capri_milli_v2/capri_milli_v2.py'
+      - 'experiments/capri_milli_v2/README.md'
   workflow_dispatch:
 
 concurrency:
@@ -68,6 +70,8 @@ jobs:
             /src/Transformer/Rotate90/Scale/
             /src/Transformer/Rotate90/CapriMicro/
             /src/Transformer/Grokking/AdamW/
+            /experiments/capri_milli_v2/capri_milli_v2.py
+            /experiments/capri_milli_v2/README.md
       - uses: actions/setup-node@v6
         with:
           node-version: 24

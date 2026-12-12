@@ -1,0 +1,283 @@
+import type { Article } from "./articles.ts";
+import source from "../../../capri_milli_v2/capri_milli_v2.py?raw";
+import program from "../../../capri_milli_v2/capri_milli_v2.py?url&no-inline";
+import readme from "../../../capri_milli_v2/README.md?url&no-inline";
+
+/** The lines that begin the pieces of the program after the first, in the order of the file. */
+const starts = [
+  "ROW_EPS, QK_EPS",
+  "def rotate(",
+  "class Logits(",
+  "class Block(",
+  "class CapriMilliV2(",
+  "    def forward(",
+  "    def step(",
+  "def load(",
+  "def wsd(",
+  "class MasterAdamW(",
+  "def compiled(",
+  "def update(",
+  "@torch.no_grad()",
+  "def main(",
+];
+
+/** The program cut before each of `starts`, so that the pieces show every line once, in order. */
+function cut(text: string) {
+  const lines = text.split("\n");
+  const first = [0];
+  for (const start of starts) {
+    const from = first[first.length - 1];
+    const at = lines.findIndex((line, i) => i > from && line.startsWith(start));
+    if (at < 0) throw new Error(`capri_milli_v2.py has no line starting with ${JSON.stringify(start)} after line ${from + 1}`);
+    first.push(at);
+  }
+  return first.map((from, i) => {
+    const text = lines.slice(from, first[i + 1]).join("\n").trimEnd();
+    return { label: `capri_milli_v2.py, lines ${from + 1}–${from + text.split("\n").length}`, text };
+  });
+}
+
+const [header, settings, rotation, logits, block, model, forward, step, data, schedule, masters, compiled, update, sampling, main] =
+  cut(source);
+
+const code = { label: "capri_milli_v2.py, the whole program", href: program };
+const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: readme };
+
+export const capriMilliV2: Article = {
+  id: "capri-milli-v2",
+  title: "Capri-Milli v2 (WIP)",
+  lead: "Read the whole Capri-Milli v2 program, 290 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time.",
+  topic: "methods",
+  createdAt: "2026-12-12T15:14:31Z",
+  updatedAt: "2026-12-12T15:14:31Z",
+  minutes: 25,
+  sections: [
+    {
+      title: "TL;DR",
+      paragraphs: [
+        "Work in progress (WIP).",
+        "Capri-Milli v2 is one Python file of 290 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 seconds, with the compiled kernels already cached, and end at 1.509 nats per character on validation and 1.678 on test (one run, seed 0).",
+        "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Two smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. And from the fourth update on, each update is one replay of a CUDA graph, 1.5%.",
+      ],
+      sources: [code, notes],
+    },
+    {
+      title: "What is Capri-Milli v2?",
+      paragraphs: [
+        "The Capri models describe where a transformer normalizes as the bits of two masks, one for the stack of blocks and one for attention. Capri-Milli v2 is the setting the docstring below names, stack mask 643 and attention mask 26. It differs from Capri-Milli v1 at three sites. Projected queries and keys each get their own RMSNorm instead of sharing one divisor. The scores are not normalized before SSMax. And there is no RMSNorm between SiLU and Down.",
+        "Version 2 also loops its blocks the way Capri-Centi does. The docstring's first paragraph is the whole model in seven lines, and the rest of this article unpacks it. The paragraph after it is about precision; we will meet each of its FP32 exceptions at the line where it happens.",
+      ],
+      listing: header,
+      relatedArticle: "capri-milli-attention-ablations",
+    },
+    {
+      title: "How big is one update?",
+      paragraphs: [
+        "Start with the budget. An update reads BATCH = 32 windows of 64 characters and predicts the next character at every position: 2,048 predictions. 10,000 updates make 20.5 million predictions, about 20 times the million characters of the training text.",
+        "The model itself is small: width 128, four heads of 32 channels, a feed-forward layer 512 wide, and two stored blocks.",
+        "The field loops needs an example. Before reading visits, try it: with four stored blocks and loops = 2, which blocks run, and in which order?",
+      ],
+      listing: settings,
+      closingParagraphs: [
+        "Block 0 runs first, the middle blocks 1 and 2 run twice in turn, and block 3 runs last: 0, 1, 2, 1, 2, 3. That is six visits from four blocks of parameters, the way Capri-Centi loops its blocks. Each visit reads the output of the one before, and nothing from an earlier pass is added back. With the default two blocks there is no middle, and the list is just 0, 1.",
+        "The two epsilons belong to two kinds of RMSNorm: ROW_EPS = 10⁻⁵ for rows of the width 128, the table's and the writes into the residual stream, and QK_EPS = 2⁻²³ for the 32-channel heads of the queries and keys.",
+      ],
+    },
+    {
+      title: "How does a position turn a vector?",
+      paragraphs: [
+        "Attention has to know how far apart two characters are. LeRoPE tells it by turning vectors. The 32 channels of a head form 16 pairs, channel j with channel j + 16, and each pair is a point in a plane that turns by an angle proportional to its position.",
+        "Read rotate as the formula for turning a point (a, b) by an angle: a cos − b sin, then b cos + a sin. The first half of the channels plays a, the second half b, and the 16 angles come in through cos and sin.",
+        "Pair b turns by θ_b = 10000^(−b/16) · exp(α_b) radians per position. With the learned offset α_b at its starting value 0, pair 0 turns by a full radian per position and pair 15 by only 1.8 · 10⁻⁴. Over a window of 64 characters, the first spins round about ten times and the last barely moves. The offset α_b lets training speed pair b up or slow it down, the same in every layer and head.",
+      ],
+      listing: rotation,
+      closingParagraphs: [
+        "Why does turning help? Turn a query at position m and a key at position n, and their dot product depends on m − n alone: turning both by the same extra angle changes nothing. Sampling will lean on that property.",
+      ],
+      sources: [{ label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" }],
+    },
+    {
+      title: "Why are the logits FP32?",
+      paragraphs: [
+        "Here is a fact about the untrained model. The residual stream at a position starts as the RMS-normalized row of its own character, whose squared length is the width, 128, and the blocks add writes in other, random directions. So the logit of the character itself starts near 128. On one batch at seed 0 it averaged 129.3, and the other 64 logits averaged −0.08.",
+        "Now store 129.3 in BF16. BF16 keeps 8 significant bits, so between 128 and 256 its numbers are 1 apart, and 129.3 becomes 129. Softmax compares logits by their differences, and a difference could be off by up to 1: a factor of e in the ratio of two probabilities.",
+        "That is why Transformer Engine's guide keeps the loss and exponentiation in high precision throughout. The product itself can still take BF16 operands. Inside the tensor cores, a product of BF16 numbers is summed in FP32, and torch.mm with out_dtype = float32 returns those sums before they are rounded. PyTorch has no derivative for that call, so Logits supplies the backward by hand. It rounds the incoming gradient to BF16 and runs both products in BF16, as every other product of the model does.",
+      ],
+      listing: logits,
+      closingParagraphs: [
+        "Against an FP32 product, the BF16 operands cut an update from 1.536 to 1.438 ms. The branch a @ b is for operands that are already FP32 or wider. It keeps the code runnable in float64, where it agreed with an independently written reference to 1.1 · 10⁻¹⁴.",
+      ],
+      sources: [{ label: "Transformer Engine, Introduction to low-precision training", href: "https://docs.nvidia.com/deeplearning/transformer-engine/features/low_precision_training/introduction/introduction.html" }],
+    },
+    {
+      title: "What does a block do?",
+      paragraphs: [
+        "A block makes two writes into the residual stream, one from attention and one from the feed-forward layer. Both have the same shape: compute something, project it back to width 128, RMS-normalize it, scale it by γ, add it.",
+        "Why normalize a write before adding it? Then every write has RMS 1 before γ, however large the weights grow. γ = 1/√(2E), with E visits, sets how much each write counts. With two visits there are four writes and γ = 1/2. If the four writes pointed in unrelated directions, a simplification, together they would have RMS 1, as the embedding does.",
+        "Attention starts with one product, qkv, which makes the query, key and value of every head at once. The query and key of each head are RMS-normalized on their own, with ε = 2⁻²³, then turned by LeRoPE. Then comes SSMax.",
+        "SSMax answers a problem of long rows. Query row n, counted from zero, chooses among n + 1 keys, and the more keys there are, the thinner softmax spreads unless the scores grow. So row n multiplies its scores by s · ln(n + e), where s is a learned gain of each head and e ≈ 2.718. Row 0 gets s, row 1 gets 1.31 s, and row 63, which chooses among 64 keys, gets 4.19 s.",
+        "The code folds this factor and the usual 1/√32 into the query, which is why scaled_dot_product_attention gets scale = 1.0. The rotation and the scaling run in FP32, because cos, sin and the gain are FP32. Then .to(x.dtype) rounds the query back to BF16 for PyTorch's flash kernel.",
+        "The feed-forward write is Down(SiLU(Up x)), normalized and scaled the same way. Each matrix starts from N(0, 1/inputs): variance 1/128 for all of them but Down, and 1/512 for Down. That is Capri-Initialization v1, written out at each parameter.",
+      ],
+      listing: block,
+      closingParagraphs: [
+        "The branch with a cache is for writing one character at a time; we come back to it with step.",
+      ],
+      sources: [{ label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" }],
+    },
+    {
+      title: "How do the blocks become a model?",
+      paragraphs: [
+        "The model owns four things: the table with one row for each of the 65 characters, the 16 LeRoPE offsets, the stored blocks, and the order in which to visit them.",
+        "Count the parameters before reading on. Each block has qkv (3 · 128 · 128 entries), out (128 · 128), Up and Down (512 · 128 each) and 4 gains. The table has 65 · 128 entries.",
+      ],
+      listing: model,
+      closingParagraphs: [
+        "That is 196,612 for each block and 393,224 for two, plus 8,320 for the table and 16 offsets: 401,560 in all. Only the 16 offsets and the 8 gains are FP32; everything else is stored in BF16.",
+        "The three buffers are constants, not parameters: the positions 0 to 63, the base frequency of each pair, and the SSMax factor ln(n + e)/√32 of each row.",
+      ],
+    },
+    {
+      title: "What happens in a forward pass?",
+      paragraphs: [
+        "One table serves both ends of the model. Each call RMS-normalizes its rows, F.embedding looks the characters up in it, and at the end Logits scores the final stream against the same rows. In between, the angles are built once, position × base frequency × exp(offset), and every visit gets the same cos and sin.",
+        "The comment on the lookup line records a measurement. table[tokens] computes the same lookup, but in BF16 its backward ran a sort-based indexing kernel, 133 µs per update, and summed the gradient rows in BF16. Compiled F.embedding sums them in FP32, in one Triton kernel of 19 µs. The switch cut an update from 1.689 to 1.534 ms.",
+        "It also made the table's gradient more accurate. In a test that summed 2,048 gradient rows into 4 rows of the table, table[tokens] erred by 2.8 · 10⁻², as much as a running BF16 sum. Compiled F.embedding erred by 1.6 · 10⁻³: a single BF16 rounding of the exact sum.",
+      ],
+      listing: forward,
+    },
+    {
+      title: "How does it write one character at a time?",
+      paragraphs: [
+        "To write, the model predicts a character, appends it, and predicts again. Rerunning the whole window for each new character would repeat almost all the work. step computes only the new position and keeps the keys and values of the earlier ones in a cache.",
+        "Before reading on: each cached key was turned by LeRoPE at its own position. Does the new query need anything special to match them?",
+      ],
+      listing: step,
+      closingParagraphs: [
+        "No. step turns the new query and key by the absolute position t, and since a score depends only on the difference of the positions, the old keys match as they are. The cache is a ring of 64 slots: position t writes slot t mod 64, and SSMax takes the query's row within its window, at most 63.",
+        "For the first 64 characters this is the model itself: in float64, step agreed with forward to 5 · 10⁻¹⁵. Past 64, it is the model with a sliding window, not the model rerun on the last 64 characters, because a later block's key still carries what its position saw before the window. At this size the cache does not even save time: drawing 500 characters took 0.57–0.59 s with it and 0.57–0.58 s by rerunning the window, since both issue about the same number of small kernels per character.",
+      ],
+    },
+    {
+      title: "Where does the text come from?",
+      paragraphs: [
+        "How many different characters does Shakespeare need? In Tiny Shakespeare, the 1,115,393-character file of Karpathy's char-rnn, the answer is 65: newline and space, ten marks such as ! and ?, the digit 3, and 52 letters.",
+        "load sorts the distinct bytes and replaces each byte of the text by its place among them, so the model sees numbers from 0 to 64 and nothing else. The whole text goes to the GPU once and stays there.",
+        "The split is by position. The first 90% trains (1,003,853 characters), the next 5% validates (55,770), and the last 5% tests (55,770). In these runs the test score sits 0.15 to 0.20 nats above the validation score.",
+      ],
+      listing: data,
+    },
+    {
+      title: "How fast should it learn?",
+      paragraphs: [
+        "The learning rate follows a schedule called WSD: warm up, stay, decay. Updates 1 to 100 climb linearly from 1% of the peak rate 3 · 10⁻³ to all of it. Updates 101 to 9,000 stay at the peak. The last 1,000 fall along half a cosine, to 0 at update 10,000.",
+        "Is the last tenth worth its updates? Look at validation in the run of this very file: 1.5803 at update 7,000, 1.5651 at 9,000 and 1.5094 at 10,000.",
+      ],
+      listing: schedule,
+      closingParagraphs: [
+        "The 1,000 updates of the cooldown lowered validation by 0.056, the 2,000 before them by 0.015. The usual explanation is that at the peak rate the noise of each step keeps the weights bouncing around a valley, and a falling rate lets them settle into it. This run shows the effect, not the reason.",
+      ],
+    },
+    {
+      title: "Where do the FP32 weights live?",
+      paragraphs: [
+        "Take a weight of 0.1, stored in BF16. Between 0.0625 and 0.125, BF16 numbers are 2⁻¹¹ ≈ 0.00049 apart, so any change smaller than 2⁻¹² ≈ 0.00024 rounds back to 0.1.",
+        "As a rough rule, AdamW moves a weight by about the learning rate or less. At the peak, 0.003, that is large enough. But from update 9,816 on, deep in the cooldown, the rate itself is below 0.00024. Weight decay is smaller still: 10⁻⁴ × 0.003 × 0.1 = 3 · 10⁻⁸ per update at the peak. A weight kept only in BF16 would ignore such steps.",
+        "So MasterAdamW keeps an FP32 master of every BF16 parameter beside the AdamW moments. Each step moves the BF16 gradients into the masters as FP32, lets fused AdamW update the masters, and rounds them back into the parameters. The 16 offsets and the 8 gains are FP32 already; they are updated in place and without weight decay. Transformer Engine's guide calls this keeping the master weights in the optimizer.",
+      ],
+      listing: masters,
+      closingParagraphs: [
+        "Two details serve the CUDA graph further down. The learning rate is a tensor on the GPU, so a captured step reads its current value rather than a number frozen at capture, and capturable = True keeps AdamW's step counts on the GPU too. And LambdaLR asks for the rate of update s + 1, because it calls its function with 0 first.",
+      ],
+    },
+    {
+      title: "What is compiled?",
+      paragraphs: [
+        "Two functions go through torch.compile, which fuses the elementwise work around the matrix products into a few Triton kernels.",
+        "loss draws nothing itself. It receives the starts of 32 windows, gathers 65 characters for each straight from the training text on the GPU, and returns the mean cross-entropy of the 64 predictions of every window. It is compiled for capture into the graph of the whole update.",
+        "score reads a whole split in consecutive windows: 871 windows of 64 for validation, 55,744 predictions. It runs in a CUDA graph of its own, mode = \"reduce-overhead\".",
+      ],
+      listing: compiled,
+      closingParagraphs: [
+        "mark_static_address tells the compiler that the text never moves. Without it, every replay copied the 8 MB of training text into the graph's own memory. In a profile of the FP32 version, that copy took 90 µs per update, and 2 µs once the text was marked.",
+      ],
+    },
+    {
+      title: "Why capture a whole update?",
+      paragraphs: [
+        "update is one AdamW step: forward and backward through loss, a cap that shrinks the offsets' gradient to norm 1 when it is longer, the optimizer's step, and clearing the gradients.",
+        "Each kernel launched from Python costs some CPU time. A CUDA graph records a sequence of kernels once and replays it with one call. Before this version, the forward and the backward already ran in compiled graphs, but each update still launched 22 kernels of its own: the window starts, the cap, 9 gradient conversions, 7 for AdamW and the copy back, a fill, and the loss total.",
+        "graphed records all of it, the drawing of the window starts included. torch.randint inside the capture draws fresh numbers on every replay, and total accumulates the loss on the GPU, so nothing comes back to the CPU between reports.",
+        "Before reading on, guess the gain. Those 22 kernels took 127 µs of GPU time per update, against 1,417 µs inside the graphs.",
+      ],
+      listing: update,
+      closingParagraphs: [
+        "1.5%: 1.430 ms against 1.409 ms per update, alternated in one process. The update was already bound by the GPU, and the CPU had queued the 22 kernels ahead of it, so the graph removed only the gaps between them.",
+        "Three checks guard the capture. The learning-rate tensor matched the schedule at every one of the 10,000 updates, to 2 · 10⁻¹⁰. At learning rate 0, five replays gave five different losses while the weights stayed fixed, so every replay draws new windows. And on fixed window starts, 23 updates through the graph equaled 23 eager updates bit for bit, in the loss and in every parameter.",
+      ],
+    },
+    {
+      title: "How does it sample?",
+      paragraphs: [
+        "sample starts after a newline and draws 500 characters, each from the softmax of step's logits. The caches hold the keys and values of the last 64 positions for every visit. A looped block has one cache per visit, because it sees a different input each time.",
+      ],
+      listing: sampling,
+    },
+    {
+      title: "How do the pieces run together?",
+      paragraphs: [
+        "main runs the first three updates eagerly on a side stream. They compile the loss and allocate the optimizer's state, which must not happen during a capture. graphed then records update 4 without running it, and updates 4 to 10,000 are its 9,997 replays, with the schedule stepped after each one.",
+        "Every 250 updates main prints the mean training loss and scores the whole validation split. At the end it scores the test split once and prints a sample.",
+      ],
+      listing: main,
+    },
+    {
+      title: "What did it reach?",
+      paragraphs: [
+        "Here is the end of the output of this very file, the run graph-10k-wsd: its test score, then the start of its sample.",
+      ],
+      listing: {
+        label: "graph-10k-wsd, the end of its output",
+        text: [
+          "test 1.6778",
+          "",
+          "Made they disbury, make hind in they are goes foul restrained feast,",
+          "Two spit wherefore father the lion instinguish a holy mountain within.",
+          "",
+          "MENENIUS:",
+          "I stand thus;",
+          "Geener:",
+          "Now, gentle",
+          "Shall given, by with the arms and grave. all to put furnished, tears,",
+        ].join("\n"),
+      },
+      closingParagraphs: [
+        "It is not Shakespeare, but it has the shape of Shakespeare: names in capitals before a colon, lines of verse, words that are mostly words.",
+        "How much did the precision cost? The table compares the versions of the file that led here, each on the same default model and seed.",
+      ],
+      table: {
+        caption: "The default model (2 blocks) after 10,000 updates at seed 0, in nats per character. Time runs from update 1,000 to 10,000 and leaves out compilation.",
+        headings: ["Run", "Precision", "Validation", "Test", "Seconds"],
+        rows: [
+          ["fp32-10k-wsd", "FP32", "1.5109", "1.6939", "27.1"],
+          ["mixed-10k-wsd", "BF16 forward products, TF32 backward", "1.5012", "1.6985", "25.4"],
+          ["mixed-10k-wsd-2", "the same, rerun", "1.5085", "1.6809", "25.5"],
+          ["bf16-10k-wsd", "BF16, FP32 classifier product", "1.5088", "1.6806", "14.2"],
+          ["bf16-10k-wsd-2", "the same, rerun", "1.5070", "1.6893", "14.1"],
+          ["bf16-cls-10k-wsd", "BF16, FP32 logits", "1.5122", "1.6706", "13.3"],
+          ["bf16-cls-10k-wsd-2", "the same, rerun", "1.5112", "1.6667", "13.3"],
+          ["graph-10k-wsd", "BF16, FP32 logits, one graph per update", "1.5094", "1.6778", "13.1"],
+        ],
+      },
+    },
+    {
+      title: "What is left?",
+      paragraphs: [
+        "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.018 between identical runs, so no cost of precision can be read from them at this size.",
+        "The bigger model is the warning. Four stored blocks with loops = 2, six visits, reached 1.4582 to 1.4647 on validation under all four precisions. Yet their test scores rose as precision fell, from 1.6536 in FP32 to 1.6934 with FP32 logits alone. With one run each and test swings of 0.03 to 0.05 from noise alone, that cannot be told apart from chance. It is the next thing to measure.",
+        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last two changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. So the next question is not how to compute the same model faster, but whether more visits of the same blocks buy back their time. Six visits cost 2.6 to 2.9 times the time of two in the same precision and gained about 0.05 on validation; on test, for the reason above, the gain is unclear.",
+      ],
+      sources: [notes],
+    },
+  ],
+};

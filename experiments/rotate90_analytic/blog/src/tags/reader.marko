@@ -29,6 +29,13 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>
+      <if=section.listing>
+        <const/listing=section.listing/>
+        <figure class="article-listing">
+          <figcaption>${listing.label}</figcaption>
+          <pre class="article-code" tabindex=0 aria-label=listing.label><code>${listing.text}</code></pre>
+        </figure>
+      </if>
       <const/related=section.relatedArticle && findArticle(section.relatedArticle)/>
       <if=related>
         <p class="article-source"><a href=pageHref(true, {page: "article", id: related.id})>${related.title}</a></p>

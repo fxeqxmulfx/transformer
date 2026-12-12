@@ -128,6 +128,9 @@ h1, h2, h3, p, figure { margin: 0; }
   line-height: 1.6;
 }
 .article-code:focus-visible { outline: 2px solid #408761; outline-offset: 2px; }
+.article-listing { margin: 1.5rem 0 0; }
+.article-listing figcaption { color: var(--muted); font-size: .88rem; }
+.article-listing .article-code { margin-top: .45rem; }
 .table-scroll:focus-visible { outline: 2px solid #408761; outline-offset: 4px; }
 .article-table { width: 100%; border-collapse: collapse; color: var(--ink); font-size: .94rem; line-height: 1.48; }
 .article-table caption { padding-bottom: .7rem; text-align: left; color: var(--muted); font-size: .88rem; }
