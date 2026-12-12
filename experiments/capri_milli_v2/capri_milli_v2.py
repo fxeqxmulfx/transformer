@@ -265,8 +265,8 @@ def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     return bytes(chars[torch.cat(tokens).cpu()].tolist()).decode()
 
 
-def main() -> None:
-    torch.manual_seed(0)
+def main(seed: int = 0) -> None:
+    torch.manual_seed(seed)
     chars, train, valid, test = load(Path(__file__).with_name("tinyshakespeare.txt"))
     c = Config(len(chars))
     model = CapriMilliV2(c).cuda()

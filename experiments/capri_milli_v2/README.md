@@ -21,6 +21,9 @@ the one before, and nothing from an earlier pass is added back. With
 The program is Python, by the user's request of 2026-12-12, an exception
 to the Rust/Kernite rule of `AGENTS.md`. It is one file,
 [`capri_milli_v2.py`](capri_milli_v2.py), run with uv and checked with ty.
+By the user's later request of the same day, [`capri_milli_v2.cu`](capri_milli_v2.cu)
+writes the same program in one CUDA file, and [`compare.py`](compare.py) compares the two
+(see CUDA program).
 
 ## Model
 
@@ -145,13 +148,67 @@ Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
 - After an update, each BF16 parameter equals its FP32 master rounded to
   BF16, and its BF16 gradient is cleared.
 
+## CUDA program
+
+[`capri_milli_v2.cu`](capri_milli_v2.cu) is the same program in one CUDA file of
+about 830 lines, with no library but cuBLAS. It has the same model, data split, WSD
+schedule, AdamW with FP32 masters, offset cap, scores, CUDA graph and KV-cache
+sampler, and it prints the same lines. The linear layers are `cublasGemmEx` products. Attention's six
+products (S = QKᵀ, P·V and the four of the backward pass) are one
+`cublasGemmBatchedEx` call each over every (window, head) pair. Everything else is
+written out as kernels, forward and backward: the RMS-normalized table and its
+lookup, the Q/K norms with LeRoPE, the causal softmax with SSMax, the write
+norms, SiLU, the loss, the window draws and AdamW. The first update runs eagerly,
+so that cuBLAS picks its kernels. The second is captured as one CUDA graph and
+replayed for every later update. The graph reads the step from a counter on the
+GPU, computes the WSD rate there, and draws its own window starts.
+
+One template builds two precisions. The default, BF16, follows the Python program's
+recipe: BF16 weights, activations and activation gradients, every product summing in
+FP32, and FP32 logits, loss, masters, offsets and gains. The norms, SiLU, softmax and LeRoPE
+compute in FP32 inside each kernel. As in flash attention, P and dS are rounded to BF16
+before they enter a product. The lookup's table gradient sums in FP32 atomics, as
+compiled `F.embedding` does. `--fp32` makes every buffer FP32 with exact FP32
+products (no TF32), to check the arithmetic against float64.
+
+The two programs differ in four ways:
+
+- **Random draws.** The CUDA program draws the initial weights with `mt19937_64`
+  and the window starts from a splitmix hash of (seed, update, window). The laws are
+  the same, but the draws are not, so seed 0 of one program is unrelated to seed 0 of the other.
+- **Attention kernels.** PyTorch fuses attention into flash kernels. The CUDA program
+  stores S and P for each window and head, 64 × 64 per pair.
+- **Weight gradients.** cuBLAS writes the FP32 sums of the weight and table gradients
+  straight into the optimizer's FP32 buffer. The Python program's parameters are BF16,
+  so their gradients are rounded to BF16 before `MasterAdamW` widens them.
+- **Sampling precision.** The CUDA program's KV-cache sampler keeps P in FP32, while
+  its BF16 forward pass rounds it.
+
+[`compare.py`](compare.py) imports the Python model and checks the CUDA program
+against it. Without arguments it draws one set of weights at seed 0, with LeRoPE
+offsets from N(0, 0.3) and SSMax gains from U(0.5, 2) so that neither sits at its
+initial value. It also draws 8 training windows. It writes these inputs to a temporary
+directory and runs `build/capri_milli_v2 check DIR`, which makes one forward pass,
+one backward pass and one AdamW update. It writes the logits, the loss, the
+gradients, the updated masters, and the KV-cache logits over the first window.
+The same update runs in the PyTorch model in float64 and in BF16. The script
+prints each result's relative error against float64. `--train ROUNDS` then
+trains the CUDA program in BF16 and FP32 and the Python program at seeds
+0, …, ROUNDS − 1, alternating, and prints the medians.
+
 ## Running
 
 ```sh
 cd experiments/capri_milli_v2
 uv sync                                   # torch 2.15.0+cu134, the newest CUDA build
 uv run capri_milli_v2.py | tee runs/LABEL.log
-uv run ty check capri_milli_v2.py
+uv run ty check capri_milli_v2.py compare.py
+
+# The CUDA program (built with nvcc 13.5; BF16 products need compute capability 8.0 or later)
+nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
+build/capri_milli_v2 [--fp32] [--layers L] [--loops P] [--seed S] | tee runs/LABEL.log
+uv run compare.py [--layers L] [--loops P]   # errors against float64
+uv run compare.py --train 3                  # then three seeds of each program
 ```
 
 ## Runs
@@ -174,6 +231,12 @@ uv run ty check capri_milli_v2.py
 | `bf16-cls-10k-wsd-2` | As `bf16-cls-10k-wsd`, rerun | 10,000 | 0 |
 | `bf16-cls-10k-wsd-l4-loops2` | As `bf16-10k-wsd-l4-loops2`, with the classifier's product in BF16 | 10,000 | 0 |
 | `graph-10k-wsd` | As `bf16-cls-10k-wsd`, with every update after the third in one CUDA graph (the current code) | 10,000 | 0 |
+| `pytorch-bf16-seed1`, `-seed2`, `-seed3` | As `graph-10k-wsd`, at seeds 1, 2 and 3 | 10,000 | 1–3 |
+| `cuda-bf16-10k-wsd`, `-2`, `-3`, `-4` | The CUDA program in BF16, at four successive builds during the speed work (17.0 to 11.9 s for updates 1,000–10,000) | 10,000 | 0 |
+| `cuda-bf16-seed0`, …, `-seed4` | The CUDA program in BF16 at five seeds | 10,000 | 0–4 |
+| `compare-seed0-cuda-bf16-R`, `compare-seed0-cuda-fp32-R`, `compare-seed0-pytorch-bf16-R` | The first `compare.py --train 2`, both rounds at seed 0 | 10,000 | 0 |
+| `cuda-bf16-seed0-2`, …, `-seed4-2` | The CUDA program in BF16 at five seeds, again | 10,000 | 0–4 |
+| `graph-10k-wsd-seed0`, …, `-seed4` | As `graph-10k-wsd`, at five seeds | 10,000 | 0–4 |
 
 ## Findings
 
@@ -377,3 +440,84 @@ Made the letters. The holy age have return.
 Second Henry tongue mantle Montague,
 As I seas mething come ashing assister'd,--as were their queen foul to steel the city?
 ```
+
+### The CUDA program
+
+The CUDA program computes what the Python program does. Against the float64 model, on the
+weights and 8 windows that `compare.py` draws at seed 0, with random offsets and gains,
+one forward pass, backward pass and AdamW update gave these relative errors:
+
+| Program | Logits | Loss | Gradients, median | Gradients, worst | Update, median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 blocks: CUDA, FP32 | 4.5 · 10⁻⁷ | 6.0 · 10⁻⁹ | 1.5 · 10⁻⁶ | 8.2 · 10⁻⁶ | 8.8 · 10⁻⁵ |
+| 2 blocks: CUDA, BF16 | 5.5 · 10⁻³ | 2.4 · 10⁻⁴ | 1.5 · 10⁻² | 0.15 | 0.11 |
+| 2 blocks: Python, BF16 | 6.3 · 10⁻³ | 1.9 · 10⁻⁴ | 1.8 · 10⁻² | 0.075 | 0.12 |
+| 4 blocks, `loops = 2`: CUDA, FP32 | 5.4 · 10⁻⁷ | 6.3 · 10⁻⁸ | 2.0 · 10⁻⁶ | 1.1 · 10⁻⁵ | 8.8 · 10⁻⁵ |
+| 4 blocks, `loops = 2`: CUDA, BF16 | 8.5 · 10⁻³ | 3.2 · 10⁻⁴ | 2.8 · 10⁻² | 0.14 | 0.19 |
+| 4 blocks, `loops = 2`: Python, BF16 | 9.1 · 10⁻³ | 2.0 · 10⁻⁴ | 3.0 · 10⁻² | 0.11 | 0.20 |
+
+In FP32 the CUDA program agrees with float64 to the rounding of FP32 sums, so the
+arithmetic of every kernel, forward and backward, is the model's. In BF16 its errors
+are the size of the Python program's, though the two round in different places: the
+CUDA program keeps the weight and table gradients FP32, where the Python program's are
+BF16. The worst gradient errors fall on the SSMax gains and the LeRoPE
+offsets, the smallest gradients of the model. An update's error can reach 1 there, a
+flipped sign: AdamW's first step is about −rate · sign(gradient) for every parameter,
+so a gradient near zero can come out with either sign. The KV-cache sampler agrees with
+the forward pass over the first window to 4.3 · 10⁻⁷ in FP32 and to 4.6 · 10⁻³ in BF16
+at 2 blocks, where the sampler keeps P in FP32 and the forward pass rounds it.
+
+It also trains as well. Five seeds of each program, with five more CUDA runs and three
+more Python runs that repeat seeds, land in the same range:
+
+| Program | Runs | Validation (median) | Test (median) | s, updates 1,000–10,000 | s in all |
+| --- | --- | --- | --- | --- | --- |
+| CUDA, BF16 | 10: seeds 0–4, twice | 1.5037–1.5112 (1.506) | 1.6824–1.7189 (1.694) | 11.9–12.1 | 13.4–13.6 |
+| Python, BF16 | 8: seeds 0–4, and 1–3 again | 1.5039–1.5133 (1.509) | 1.6677–1.7147 (1.698) | 13.1–13.3 | 17.8–18.1 |
+
+The runs that repeat a seed show how much of this is noise. They draw the same weights
+and windows and differ only in the order of the GPU's atomic sums, yet their scores
+moved by up to 0.007 on validation and 0.015 on test in the CUDA program, and by up to
+0.035 on test in the Python program (seed 3: 1.6797 and 1.7147). A first comparison,
+with both programs at seed 0 only, had the CUDA program 0.03 worse on test with equal
+validation, which the other seeds do not repeat. For that reason `compare.py --train`
+runs round r of both programs at seed r.
+
+The CUDA program is 10% faster per update: 1.33 against 1.47 ms, scores
+included. Its first 1,000 updates take 1.5 s, of which 0.2 s is start-up. The Python
+program's take 4.7 s, even with every graph in the compile cache.
+
+A profile of 100 BF16 updates at 2 blocks counts 1,331 µs of kernels per update.
+cuBLAS takes 782 µs of them. The largest of the written-out kernels are the SiLU
+backward (94 µs per update), the SiLU forward (73), the softmax backward (68), AdamW (66),
+the causal softmax (50), the residual add with its RMSNorm (47) and the Q/K backward
+(44). None of them is tuned, so the elementwise half of the update is where more speed
+would come from. A first version wrote attention's products out as kernels too: thread
+per row, then tiled in registers. The tiled one took 95 µs forward and 234 µs backward
+per visit and was bound by instruction issue (IPC 1.47 in Nsight Compute), so cuBLAS
+replaced it.
+
+All four tools of `compute-sanitizer` (memcheck, racecheck, initcheck and synccheck)
+report 0 errors and 0 hazards, in BF16 and in FP32, and memcheck's leak check finds no
+leak in training:
+
+- on `check` with 4 blocks, `loops = 2` and 4 windows, which steps the KV cache past
+  its 64 slots;
+- on training shortened to 3 updates, scored at update 3, sampling 70 characters, with
+  4 blocks and `loops = 2`. It runs the window draws, the eager first update, the
+  capture and a replay of the CUDA graph, the scores and the sampler. memcheck also
+  passed on 30 updates with 2 blocks and 500 sampled characters.
+
+On training, racecheck checks only the program's own kernels. With cuBLAS's kernels
+included it ran out of memory: on 30 updates it reached 27 GB of host memory before
+the kernel's out-of-memory killer stopped it, and on 3 updates it passed a 6 GB cap.
+On `check`, with cuBLAS's kernels included, it finished clean.
+
+The leak check found one defect: the program left all its device memory to the
+driver at exit. It now frees every buffer, the graph, the cuBLAS handle and the stream.
+
+To repeat the shortened runs, replace `UPDATES = 10000, EVERY = 250` by
+`UPDATES = 3, EVERY = 3` and `sample(chars, 500, seed)` by `sample(chars, 70, seed)` in
+a copy of the file. Run each tool under a memory cap such as
+`systemd-run --user --scope -p MemoryMax=8G`, with one `--kernel-name kns=NAME` per
+kernel of the file for racecheck.

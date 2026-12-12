@@ -1,0 +1,836 @@
+// Capri-Milli v2 in one CUDA file: the model, its training and its sampler of capri_milli_v2.py.
+//
+// The model, the data, the schedule, AdamW with FP32 masters, the CUDA graph of one update and
+// the KV-cache sampler follow the Python program. The matrix products run in cuBLAS, attention's
+// as one batched call over every (window, head) pair; everything else is written out below,
+// forward and backward. The same templates build two precisions:
+//
+//   BF16 (default): weights, table, activations and their gradients in BF16, every product
+//     summing in FP32, as in the Python program. RMSNorm, SiLU, softmax and LeRoPE compute in
+//     FP32 inside. The logits, the loss, the LeRoPE offsets, the SSMax gains, the masters, the
+//     weight gradients and the table gradient are FP32.
+//   FP32 (--fp32): everything FP32, with exact FP32 products (no TF32), for the float64 check.
+//
+// Build and run from this directory:
+//   nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
+//   build/capri_milli_v2 [--fp32] [--layers L] [--loops P] [--seed S] [--text PATH]
+//       train and sample, as the Python file
+//   build/capri_milli_v2 check DIR [--fp32]
+//       one update on the weights in DIR
+// compare.py writes DIR and compares both programs with the float64 model.
+
+#include <cublas_v2.h>
+#include <cuda_bf16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+using bf16 = __nv_bfloat16;
+
+struct Config {
+  int vocab = 0;
+  int width = 128;
+  int heads = 4;
+  int ffn = 512;
+  int layers = 2;  // stored blocks
+  int loops = 1;   // how many times the middle blocks 1, ..., layers - 2 run
+  int context = 64;
+  float row_eps = 1e-5f;         // RMSNorm of the table rows and of both writes
+  float qk_eps = 0x1p-23f;       // RMSNorm of each projected Q and K head
+  float rotary_base = 10000.0f;  // band b of a head turns by rotary_base^(-2b/head) * exp(offset b)
+};
+
+constexpr double RATE = 3e-3;
+constexpr int UPDATES = 10000, EVERY = 250, BATCH = 32;
+constexpr double WARMUP = 0.01, COOLDOWN = 0.10;  // fractions of UPDATES
+constexpr double BETA1 = 0.9, BETA2 = 0.98, ADAM_EPS = 1e-8, DECAY = 1e-4;
+constexpr int SCORE_WINDOWS = 128;  // windows per forward pass when a split is scored
+constexpr float E_F = 2.718281828459045f;
+constexpr double PI = 3.141592653589793;
+
+#define CUDA(call) check_cuda((call), #call, __LINE__)
+#define CUBLAS(call) check_cublas((call), #call, __LINE__)
+static void check_cuda(cudaError_t e, const char* what, int line) {
+  if (e != cudaSuccess) { fprintf(stderr, "line %d: %s: %s\n", line, what, cudaGetErrorString(e)); exit(1); }
+}
+static void check_cublas(cublasStatus_t s, const char* what, int line) {
+  if (s != CUBLAS_STATUS_SUCCESS) { fprintf(stderr, "line %d: %s: cuBLAS status %d\n", line, what, int(s)); exit(1); }
+}
+static unsigned cdiv(size_t a, size_t b) { return unsigned((a + b - 1) / b); }
+static std::vector<void*> allocations;  // every device buffer, freed together by free_all
+template <typename X> static X* alloc(size_t n) {
+  X* p;
+  CUDA(cudaMalloc(&p, std::max<size_t>(n, 1) * sizeof(X)));
+  CUDA(cudaMemset(p, 0, std::max<size_t>(n, 1) * sizeof(X)));
+  allocations.push_back(p);
+  return p;
+}
+static void free_all() {
+  for (void* p : allocations) CUDA(cudaFree(p));
+  allocations.clear();
+}
+
+/** The block of each visit, in order: 0, the middle blocks `loops` times, then the last. */
+static std::vector<int> visits(int layers, int loops) {
+  std::vector<int> order{0};
+  if (layers == 1) return order;
+  for (int p = 0; p < loops; ++p)
+    for (int i = 1; i < layers - 1; ++i) order.push_back(i);
+  order.push_back(layers - 1);
+  return order;
+}
+
+/** The rate of update `step` (from 1) as a fraction of RATE: linear warmup, then a cosine cooldown. */
+__host__ __device__ double wsd(int step) {
+  int warmup = int(WARMUP * UPDATES + 0.5) > 1 ? int(WARMUP * UPDATES + 0.5) : 1;
+  int cooldown = UPDATES - int(COOLDOWN * UPDATES + 0.5);
+  if (step > cooldown) return 0.5 * (1 + cos(PI * (step - cooldown) / (UPDATES - cooldown)));
+  return step < warmup ? double(step) / warmup : 1.0;
+}
+
+/** Where each parameter sits in the flat FP32 buffers: the decayed table and matrices first. */
+struct Layout {
+  size_t table = 0, offset = 0, decayed = 0, total = 0;
+  std::vector<size_t> qkv, out, up, down, gain;
+  explicit Layout(const Config& c) {
+    size_t at = 0, d = c.width, H = c.ffn;
+    at += size_t(c.vocab) * d;
+    for (int b = 0; b < c.layers; ++b) {
+      qkv.push_back(at), at += 3 * d * d;
+      out.push_back(at), at += d * d;
+      up.push_back(at), at += H * d;
+      down.push_back(at), at += d * H;
+    }
+    decayed = offset = at, at += d / c.heads / 2;
+    for (int b = 0; b < c.layers; ++b) gain.push_back(at), at += c.heads;
+    total = at;
+  }
+};
+
+struct Dims {
+  int d, heads, dh, ctx;  // width, heads, head width, context
+  float qk_eps, base;
+};
+
+/** Device state of training: the schedule and the loss sums, readable inside a CUDA graph. */
+struct State {
+  int step;                  // updates done
+  float lr, bc1, bc2_sqrt;   // the current update's rate and AdamW bias corrections
+  float loss, total, score;  // this update's loss sum, training-loss total, a split's loss sum
+};
+
+template <typename T> __device__ __forceinline__ float f32(T x) { return static_cast<float>(x); }
+template <typename T> __device__ __forceinline__ T to(float x) { return static_cast<T>(x); }
+__device__ __forceinline__ float warp_sum(float s) {
+  for (int o = 16; o; o >>= 1) s += __shfl_xor_sync(~0u, s, o);
+  return s;
+}
+__device__ __forceinline__ float warp_max(float s) {
+  for (int o = 16; o; o >>= 1) s = fmaxf(s, __shfl_xor_sync(~0u, s, o));
+  return s;
+}
+
+// ---- Kernels. A warp per row unless said otherwise; blocks of 256 threads.
+
+/** y = rms(x) over rows of n, keeping 1/rms. */
+template <typename T>
+__global__ void rms_rows(const T* x, T* y, float* rinv, int rows, int n, float eps) {
+  int row = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32;
+  if (row >= rows) return;
+  const T* xr = x + size_t(row) * n;
+  float s = 0;
+  for (int i = lane; i < n; i += 32) s += f32(xr[i]) * f32(xr[i]);
+  float r = 1 / sqrtf(warp_sum(s) / n + eps);
+  for (int i = lane; i < n; i += 32) y[size_t(row) * n + i] = to<T>(f32(xr[i]) * r);
+  if (lane == 0) rinv[row] = r;
+}
+
+/** A write into the residual stream: out = x + gamma * rms(o), keeping 1/rms(o). */
+template <typename T>
+__global__ void add_rms(const T* x, const T* o, T* out, float* rinv, int rows, int n, float eps, float gamma) {
+  int row = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32;
+  if (row >= rows) return;
+  size_t at = size_t(row) * n;
+  float s = 0;
+  for (int i = lane; i < n; i += 32) s += f32(o[at + i]) * f32(o[at + i]);
+  float r = 1 / sqrtf(warp_sum(s) / n + eps);
+  for (int i = lane; i < n; i += 32) out[at + i] = to<T>(f32(x[at + i]) + gamma * (f32(o[at + i]) * r));
+  if (lane == 0) rinv[row] = r;
+}
+
+/** Backward of gamma * rms(src): out = gamma * r * (g - y * mean(g * y)), y = src * r. */
+template <typename G, typename S, typename O>
+__global__ void rms_bwd(const G* g, const S* src, const float* rinv, O* out, int rows, int n, float gamma) {
+  int row = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32;
+  if (row >= rows) return;
+  size_t at = size_t(row) * n;
+  float r = rinv[row], dot = 0;
+  for (int i = lane; i < n; i += 32) dot += f32(g[at + i]) * f32(src[at + i]) * r;
+  float mean = warp_sum(dot) / n;
+  for (int i = lane; i < n; i += 32) out[at + i] = to<O>(gamma * r * (f32(g[at + i]) - f32(src[at + i]) * r * mean));
+}
+
+/** Sum over aligned groups of `width` lanes, a power of two dividing 32. */
+__device__ __forceinline__ float group_sum(float s, int width) {
+  for (int o = width / 2; o; o >>= 1) s += __shfl_xor_sync(~0u, s, o);
+  return s;
+}
+
+/** For positions pos0, ..., pos0 + count - 1: the cosine, sine and angle of every LeRoPE band,
+    cs[t][b] = (cos, sin, theta), and the SSMax factor ln(min(pos, ctx - 1) + e) / sqrt(dh). */
+__global__ void angles(const float* offset, float* cs, float* sm, int pos0, int count, Dims D) {
+  int half = D.dh / 2, i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= count * half) return;
+  int t = i / half, b = i % half, p = pos0 + t;
+  float th = p * (powf(D.base, -2.f * b / D.dh) * expf(offset[b]));
+  cs[3 * i] = cosf(th), cs[3 * i + 1] = sinf(th), cs[3 * i + 2] = th;
+  if (b == 0) sm[t] = logf(float(min(p, D.ctx - 1)) + E_F) / sqrtf(float(D.dh));
+}
+
+/** Q and K of each (row, head), a thread per band b, which turns channel b with b + dh/2:
+    RMSNorm, LeRoPE at the position of row % window in the angle table, and on Q the SSMax
+    factor times the head's gain. */
+template <typename T>
+__global__ void qk_prep(const T* qkv, T* qs, T* kr, float* rq, float* rk, const float* cs, const float* sm,
+                        const float* gain, int rows, int window, Dims D) {
+  int half = D.dh / 2;
+  size_t id = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  bool live = id < size_t(rows) * D.heads * half;
+  int item = int(id / half), b = int(id % half), row = item / D.heads, hh = item % D.heads, t = row % window;
+  size_t qo = size_t(row) * 3 * D.d + hh * D.dh + b, oo = size_t(row) * D.d + hh * D.dh + b;
+  float a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+  if (live) a1 = f32(qkv[qo]), a2 = f32(qkv[qo + half]), b1 = f32(qkv[qo + D.d]), b2 = f32(qkv[qo + D.d + half]);
+  float r1 = 1 / sqrtf(group_sum(a1 * a1 + a2 * a2, half) / D.dh + D.qk_eps);
+  float r2 = 1 / sqrtf(group_sum(b1 * b1 + b2 * b2, half) / D.dh + D.qk_eps);
+  if (!live) return;
+  const float* e = cs + (size_t(t) * half + b) * 3;
+  float c = e[0], s = e[1], scale = gain[hh] * sm[t];
+  a1 *= r1, a2 *= r1, b1 *= r2, b2 *= r2;
+  qs[oo] = to<T>((a1 * c - a2 * s) * scale), qs[oo + half] = to<T>((a2 * c + a1 * s) * scale);
+  kr[oo] = to<T>(b1 * c - b2 * s), kr[oo + half] = to<T>(b2 * c + b1 * s);
+  if (b == 0) rq[item] = r1, rk[item] = r2;
+}
+
+/** Backward of qk_prep over training windows, a thread per (row, head, band): dQ and dK into
+    dqkv, and the offset and gain gradients summed per block, then added once per block. The
+    grid's thread count is a multiple of dh/2, so each thread keeps one band. */
+template <typename T>
+__global__ void qk_bwd(const T* qkv, const float* rq, const float* rk, const T* dqs, const T* dkr, T* dqkv,
+                       const float* cs, const float* sm, const float* gain, float* doffset, float* dgain, int rows, Dims D) {
+  __shared__ float s_off[32], s_gain[32];
+  if (threadIdx.x < 32) s_off[threadIdx.x] = s_gain[threadIdx.x] = 0;
+  __syncthreads();
+  int half = D.dh / 2, b = int((size_t(blockIdx.x) * blockDim.x + threadIdx.x) % half);
+  size_t n = size_t(rows) * D.heads * half;  // a multiple of 32: rows are whole windows
+  float acc = 0;
+  for (size_t id = size_t(blockIdx.x) * blockDim.x + threadIdx.x; id < n; id += size_t(gridDim.x) * blockDim.x) {
+    int item = int(id / half), row = item / D.heads, hh = item % D.heads, t = row % D.ctx;
+    size_t qo = size_t(row) * 3 * D.d + hh * D.dh + b, oo = size_t(row) * D.d + hh * D.dh + b;
+    const float* e = cs + (size_t(t) * half + b) * 3;
+    float c = e[0], s = e[1], th = e[2], scale = gain[hh] * sm[t], r1 = rq[item], r2 = rk[item];
+    float a1 = f32(qkv[qo]) * r1, a2 = f32(qkv[qo + half]) * r1;
+    float y1 = a1 * c - a2 * s, y2 = a2 * c + a1 * s, g1 = f32(dqs[oo]), g2 = f32(dqs[oo + half]);
+    float h1 = g1 * scale, h2 = g2 * scale, dth = h2 * y1 - h1 * y2;
+    float dq1 = h1 * c + h2 * s, dq2 = h2 * c - h1 * s;
+    float b1 = f32(qkv[qo + D.d]) * r2, b2 = f32(qkv[qo + D.d + half]) * r2;
+    float z1 = b1 * c - b2 * s, z2 = b2 * c + b1 * s, e1 = f32(dkr[oo]), e2 = f32(dkr[oo + half]);
+    dth += e2 * z1 - e1 * z2;
+    float dk1 = e1 * c + e2 * s, dk2 = e2 * c - e1 * s;
+    acc += dth * th;  // d theta / d offset = theta
+    float dotq = group_sum(dq1 * a1 + dq2 * a2, half) / D.dh, dotk = group_sum(dk1 * b1 + dk2 * b2, half) / D.dh;
+    float dg = group_sum(g1 * y1 + g2 * y2, half) * sm[t];
+    if (b == 0) atomicAdd(&s_gain[hh], dg);
+    dqkv[qo] = to<T>((dq1 - a1 * dotq) * r1), dqkv[qo + half] = to<T>((dq2 - a2 * dotq) * r1);
+    dqkv[qo + D.d] = to<T>((dk1 - b1 * dotk) * r2), dqkv[qo + D.d + half] = to<T>((dk2 - b2 * dotk) * r2);
+  }
+  atomicAdd(&s_off[b], acc);
+  __syncthreads();
+  if (threadIdx.x < half) atomicAdd(&doffset[threadIdx.x], s_off[threadIdx.x]);
+  if (threadIdx.x < D.heads) atomicAdd(&dgain[threadIdx.x], s_gain[threadIdx.x]);
+}
+
+/** Attention runs as batched cuBLAS products over the (window, head) pairs, item w * heads + h,
+    with the C x C score matrices of the items stored one after another. */
+
+/** P = softmax of each score row i over keys j <= i, zero above the diagonal; a warp per row. */
+template <typename T> __global__ void causal_softmax(const float* S, T* P, int rows, int C) {
+  int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, i = r % C;
+  if (r >= rows) return;
+  const float* s = S + size_t(r) * C;
+  float mx = -INFINITY, sum = 0;
+  for (int j = lane; j <= i; j += 32) mx = fmaxf(mx, s[j]);
+  mx = warp_max(mx);
+  for (int j = lane; j <= i; j += 32) sum += expf(s[j] - mx);
+  sum = warp_sum(sum);
+  for (int j = lane; j < C; j += 32) P[size_t(r) * C + j] = to<T>(j <= i ? expf(s[j] - mx) / sum : 0.f);
+}
+
+/** The softmax's backward: dS = P (dP - dO . O), the last product over the head's channels; a warp per row. */
+template <typename T>
+__global__ void softmax_bwd(const T* P, const float* dP, const T* o, const T* da, T* dS, int rows, Dims D) {
+  int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, C = D.ctx;
+  if (r >= rows) return;
+  int item = r / C, hh = item % D.heads;
+  size_t at = (size_t(item / D.heads) * C + r % C) * D.d + hh * D.dh;
+  float delta = 0;
+  for (int c = lane; c < D.dh; c += 32) delta += f32(da[at + c]) * f32(o[at + c]);
+  delta = warp_sum(delta);
+  for (int j = lane; j < C; j += 32) dS[size_t(r) * C + j] = to<T>(f32(P[size_t(r) * C + j]) * (dP[size_t(r) * C + j] - delta));
+}
+
+/** One new position of each head (a block each) against the KV cache of a visit: its key and
+    value fill slot `slot`, and its query attends to the `filled` slots. */
+template <typename T>
+__global__ void attend_cache(const T* qs, const T* kr, const T* qkv, T* cache, int slot, int filled, T* out, Dims D) {
+  int hh = blockIdx.x, dh = D.dh;
+  T *K = cache + size_t(hh) * D.ctx * dh, *V = cache + size_t(D.heads + hh) * D.ctx * dh;
+  extern __shared__ float sh[];
+  float *q = sh, *p = q + dh;
+  for (int c = threadIdx.x; c < dh; c += blockDim.x)
+    K[slot * dh + c] = kr[hh * dh + c], V[slot * dh + c] = qkv[2 * D.d + hh * dh + c], q[c] = f32(qs[hh * dh + c]);
+  __syncthreads();
+  for (int j = threadIdx.x; j < filled; j += blockDim.x) {
+    float s = 0;
+    for (int c = 0; c < dh; ++c) s += q[c] * f32(K[j * dh + c]);
+    p[j] = s;
+  }
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    float mx = -INFINITY, sum = 0;
+    for (int j = 0; j < filled; ++j) mx = fmaxf(mx, p[j]);
+    for (int j = 0; j < filled; ++j) sum += p[j] = expf(p[j] - mx);
+    for (int j = 0; j < filled; ++j) p[j] /= sum;
+  }
+  __syncthreads();
+  for (int c = threadIdx.x; c < dh; c += blockDim.x) {
+    float o = 0;
+    for (int j = 0; j < filled; ++j) o += p[j] * f32(V[j * dh + c]);
+    out[hh * dh + c] = to<T>(o);
+  }
+}
+
+template <typename T> __global__ void silu(const T* u, T* s, size_t n) {
+  size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < n) s[i] = to<T>(f32(u[i]) / (1 + expf(-f32(u[i]))));
+}
+
+/** ds becomes du = ds * silu'(u). */
+template <typename T> __global__ void silu_bwd(T* ds, const T* u, size_t n) {
+  size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= n) return;
+  float x = f32(u[i]), sg = 1 / (1 + expf(-x));
+  ds[i] = to<T>(f32(ds[i]) * sg * (1 + x * (1 - sg)));
+}
+
+template <typename T> __global__ void embed(const T* tn, const int* tokens, T* x, int rows, int d) {
+  size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < size_t(rows) * d) x[i] = tn[size_t(tokens[i / d]) * d + i % d];
+}
+
+/** The lookup's backward, summed in FP32. */
+template <typename T> __global__ void embed_bwd(const T* dx, const int* tokens, float* dtn, int rows, int d) {
+  size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < size_t(rows) * d) atomicAdd(&dtn[size_t(tokens[i / d]) * d + i % d], f32(dx[i]));
+}
+
+/** Cross-entropy of each row's FP32 logits, summed into *loss; with dlogits, also
+    (softmax - onehot) / rows, the gradient of the mean. */
+template <typename T>
+__global__ void cross_entropy(const float* logits, const int* targets, T* dlogits, float* loss, int rows, int V) {
+  __shared__ float part[8];
+  int warp = threadIdx.x / 32, lane = threadIdx.x % 32, row = blockIdx.x * 8 + warp;
+  float value = 0;
+  if (row < rows) {
+    const float* z = logits + size_t(row) * V;
+    float mx = -INFINITY, sum = 0;
+    for (int j = lane; j < V; j += 32) mx = fmaxf(mx, z[j]);
+    mx = warp_max(mx);
+    for (int j = lane; j < V; j += 32) sum += expf(z[j] - mx);
+    float lse = mx + logf(warp_sum(sum));
+    value = lse - z[targets[row]];
+    if (dlogits)
+      for (int j = lane; j < V; j += 32)
+        dlogits[size_t(row) * V + j] = to<T>((expf(z[j] - lse) - (j == targets[row])) / rows);
+  }
+  if (lane == 0) part[warp] = value;
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    float s = 0;
+    for (int w = 0; w < 8; ++w) s += part[w];
+    atomicAdd(loss, s);
+  }
+}
+
+__device__ uint64_t mix64(uint64_t z) {
+  z += 0x9e3779b97f4a7c15ull;
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31);
+}
+
+/** `windows` training windows at random starts in a text of length n, new for every update. */
+__global__ void draw_windows(const uint8_t* text, size_t n, int ctx, int windows, uint64_t seed, const State* st, int* tokens,
+                             int* targets) {
+  int r = blockIdx.x * blockDim.x + threadIdx.x;
+  if (r >= windows * ctx) return;
+  uint64_t start = mix64(seed ^ mix64(uint64_t(st->step) * windows + r / ctx)) % (n - ctx);
+  tokens[r] = text[start + r % ctx], targets[r] = text[start + r % ctx + 1];
+}
+
+/** Consecutive windows from text position `first`. */
+__global__ void read_windows(const uint8_t* text, size_t first, int rows, int* tokens, int* targets) {
+  int r = blockIdx.x * blockDim.x + threadIdx.x;
+  if (r < rows) tokens[r] = text[first + r], targets[r] = text[first + r + 1];
+}
+
+/** One warp: caps the offsets' gradient at norm 1, advances the schedule, adds the loss. */
+__global__ void finish_backward(State* st, float* doffset, int bands, int rows) {
+  int lane = threadIdx.x;
+  float g = lane < bands ? doffset[lane] : 0.f, norm = sqrtf(warp_sum(g * g));
+  if (lane < bands) doffset[lane] = g / fmaxf(norm, 1.f);
+  if (lane == 0) {
+    int step = ++st->step;
+    st->lr = float(RATE * wsd(step)), st->bc1 = float(1 - pow(BETA1, step)), st->bc2_sqrt = float(sqrt(1 - pow(BETA2, step)));
+    st->total += st->loss / rows;
+  }
+}
+
+/** AdamW on the FP32 masters, as PyTorch's, with weight decay on the first `decayed` entries,
+    which are then rounded into the model's own copies. */
+template <typename T>
+__global__ void adamw(float* p, const float* g, float* m, float* v, T* low, size_t n, size_t decayed, const State* st) {
+  float lr = st->lr, step_size = lr / st->bc1, bc2 = st->bc2_sqrt;
+  for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += size_t(gridDim.x) * blockDim.x) {
+    float x = p[i], gi = g[i];
+    if (i < decayed) x *= 1 - lr * float(DECAY);
+    float mi = m[i] + float(1 - BETA1) * (gi - m[i]), vi = float(BETA2) * v[i] + float(1 - BETA2) * gi * gi;
+    x -= step_size * mi / (sqrtf(vi) / bc2 + float(ADAM_EPS));
+    p[i] = x, m[i] = mi, v[i] = vi;
+    if (i < decayed) low[i] = to<T>(x);
+  }
+}
+
+template <typename T> __global__ void round_into(const float* p, T* low, size_t n) {
+  size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < n) low[i] = to<T>(p[i]);
+}
+
+// ---- The model and its training.
+
+template <typename T>
+struct Model {
+  static constexpr cudaDataType TT = std::is_same_v<T, bf16> ? CUDA_R_16BF : CUDA_R_32F;
+  Config c;
+  Layout L;
+  std::vector<int> order;
+  int E, rows_max;
+  float gamma;
+  Dims D;
+  cudaStream_t stream;
+  cublasHandle_t blas;
+  float *master, *grad, *m1, *m2;  // flat FP32 buffers in Layout order
+  T* low;                          // the table and the matrices as the model reads them
+  State* state;
+  T *tn, *dlogits, *cache;
+  float *rt, *dtn, *logits, *cs, *smt;  // cs, smt: LeRoPE angles and SSMax factors by position
+  int *tokens, *targets;
+  std::vector<T*> xs, x1, qkv, qs, kr, a, o, u, s, f;  // saved for the backward pass, per visit
+  std::vector<float*> rq, rk, ro, rf;
+  std::vector<T*> P;  // attention probabilities, per visit
+  float *S, *dP;      // scores and their gradient, one visit at a time
+  T* dS;
+  // Pointer arrays of the batched attention products, item w * heads + h: per visit Q, K, V, O, P.
+  std::vector<void**> Qp, Kp, Vp, Op, Pp;
+  void **Sp, **dPp, **dSp, **dOp, **dQp, **dKp, **dVp;
+  T *dx, *dqkv, *dqs, *dkr, *da, *dout, *ds, *df;
+
+  Model(const Config& cfg, int windows_max) : c(cfg), L(cfg), order(visits(cfg.layers, cfg.loops)) {
+    E = int(order.size()), rows_max = windows_max * c.context, gamma = float(1 / std::sqrt(2.0 * E));
+    size_t R = rows_max, d = c.width, H = c.ffn, V = c.vocab, h = c.heads, C = c.context;
+    D = {c.width, c.heads, c.width / c.heads, c.context, c.qk_eps, c.rotary_base};
+    if (c.width % c.heads || D.dh > 64 || (D.dh / 2 & (D.dh / 2 - 1)) || c.heads > 32) {
+      fprintf(stderr, "unsupported shape: head width a power of two up to 64, at most 32 heads\n");
+      exit(1);
+    }
+    CUDA(cudaStreamCreate(&stream));
+    CUBLAS(cublasCreate(&blas));
+    CUBLAS(cublasSetStream(blas, stream));
+    CUBLAS(cublasSetWorkspace(blas, alloc<char>(32 << 20), 32 << 20));
+    master = alloc<float>(L.total), grad = alloc<float>(L.total), m1 = alloc<float>(L.total), m2 = alloc<float>(L.total);
+    low = alloc<T>(L.decayed), state = alloc<State>(1);
+    tn = alloc<T>(V * d), rt = alloc<float>(V), dtn = alloc<float>(V * d);
+    tokens = alloc<int>(R), targets = alloc<int>(R), logits = alloc<float>(R * V), dlogits = alloc<T>(R * V);
+    for (int e = 0; e <= E; ++e) xs.push_back(alloc<T>(R * d));
+    for (int e = 0; e < E; ++e) {
+      x1.push_back(alloc<T>(R * d)), qkv.push_back(alloc<T>(R * 3 * d)), qs.push_back(alloc<T>(R * d));
+      kr.push_back(alloc<T>(R * d)), a.push_back(alloc<T>(R * d)), o.push_back(alloc<T>(R * d));
+      u.push_back(alloc<T>(R * H)), s.push_back(alloc<T>(R * H)), f.push_back(alloc<T>(R * d));
+      rq.push_back(alloc<float>(R * h)), rk.push_back(alloc<float>(R * h)), P.push_back(alloc<T>(R * h * C));
+      ro.push_back(alloc<float>(R)), rf.push_back(alloc<float>(R));
+    }
+    dx = alloc<T>(R * d), dqkv = alloc<T>(R * 3 * d), dqs = alloc<T>(R * d), dkr = alloc<T>(R * d);
+    da = alloc<T>(R * d), dout = alloc<T>(R * d), ds = alloc<T>(R * H), df = alloc<T>(R * d);
+    cache = alloc<T>(E * 2 * h * C * D.dh), cs = alloc<float>(C * D.dh / 2 * 3), smt = alloc<float>(C);
+    S = alloc<float>(R * h * C), dP = alloc<float>(R * h * C), dS = alloc<T>(R * h * C);
+    size_t row = C * d, row3 = C * 3 * d, item = C * C;  // per window
+    for (int e = 0; e < E; ++e) {
+      Qp.push_back(pointers(qs[e], row, D.dh)), Kp.push_back(pointers(kr[e], row, D.dh));
+      Vp.push_back(pointers(qkv[e] + 2 * d, row3, D.dh)), Op.push_back(pointers(a[e], row, D.dh));
+      Pp.push_back(pointers(P[e], h * item, item));
+    }
+    Sp = pointers(S, h * item, item), dPp = pointers(dP, h * item, item), dSp = pointers(dS, h * item, item);
+    dOp = pointers(da, row, D.dh), dQp = pointers(dqs, row, D.dh), dKp = pointers(dkr, row, D.dh);
+    dVp = pointers(dqkv + 2 * d, row3, D.dh);
+  }
+  ~Model() {
+    CUDA(cudaStreamSynchronize(stream));
+    CUBLAS(cublasDestroy(blas));
+    CUDA(cudaStreamDestroy(stream));
+  }
+  Model(const Model&) = delete;
+  Model& operator=(const Model&) = delete;
+
+  T* w(size_t at) { return low + at; }
+  /** A device array of the address of each (window, head) item: base + w * window + h * head. */
+  template <typename X> void** pointers(X* base, size_t window, size_t head) {
+    std::vector<void*> p;
+    for (int w = 0; w < rows_max / c.context; ++w)
+      for (int hh = 0; hh < c.heads; ++hh) p.push_back(base + w * window + hh * head);
+    void** dev = alloc<void*>(p.size());
+    CUDA(cudaMemcpy(dev, p.data(), p.size() * sizeof(void*), cudaMemcpyHostToDevice));
+    return dev;
+  }
+  /** The same product, op(A) op(B), for each (window, head) item, as gemm reads it. */
+  void batched(bool ta, bool tb, int M, int N, int K, const void* const* A, cudaDataType at, int lda,
+               const void* const* B, cudaDataType bt, int ldb, void* const* Cm, cudaDataType ct, int ldc, int items) {
+    float alpha = 1, beta = 0;
+    CUBLAS(cublasGemmBatchedEx(blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, N, M, K, &alpha, B, bt,
+                               ldb, A, at, lda, &beta, Cm, ct, ldc, items, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
+  }
+  /** Causal attention of visit e over whole windows: S = Q K^T, P = softmax, O = P V. */
+  void attend(int e, int rows) {
+    int C = c.context, items = rows / C * c.heads, d = c.width;
+    batched(false, true, C, C, D.dh, Qp[e], TT, d, Kp[e], TT, d, Sp, CUDA_R_32F, C, items);
+    causal_softmax<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(S, P[e], items * C, C);
+    batched(false, false, C, D.dh, C, Pp[e], TT, C, Vp[e], TT, 3 * d, Op[e], TT, d, items);
+  }
+  /** Its backward, from dO in da: dP = dO V^T, dS, then dQ = dS K, dK = dS^T Q and dV = P^T dO. */
+  void attend_bwd(int e, int rows) {
+    int C = c.context, items = rows / C * c.heads, d = c.width;
+    batched(false, true, C, C, D.dh, dOp, TT, d, Vp[e], TT, 3 * d, dPp, CUDA_R_32F, C, items);
+    softmax_bwd<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(P[e], dP, a[e], da, dS, items * C, D);
+    batched(false, false, C, D.dh, C, dSp, TT, C, Kp[e], TT, d, dQp, TT, d, items);
+    batched(true, false, C, D.dh, C, dSp, TT, C, Qp[e], TT, d, dKp, TT, d, items);
+    batched(true, false, C, D.dh, C, Pp[e], TT, C, dOp, TT, d, dVp, TT, 3 * d, items);
+  }
+  /** Q and K of every visit-e row, at positions pos0 + row % window. */
+  void prepare_qk(int e, int rows, int window, int pos0) {
+    angles<<<cdiv(size_t(window) * D.dh / 2, 256), 256, 0, stream>>>(master + L.offset, cs, smt, pos0, window, D);
+    qk_prep<<<cdiv(size_t(rows) * c.heads * D.dh / 2, 256), 256, 0, stream>>>(qkv[e], qs[e], kr[e], rq[e], rk[e], cs, smt,
+                                                                              master + L.gain[order[e]], rows, window, D);
+  }
+  float* g(size_t at) { return grad + at; }
+
+  /** Row-major C[M, N] = op(A)[M, K] op(B)[K, N] + beta C, summed in FP32. */
+  void gemm(bool ta, bool tb, int M, int N, int K, const void* A, cudaDataType at, int lda, const void* B,
+            cudaDataType bt, int ldb, void* Cm, cudaDataType ct, int ldc, float beta) {
+    float alpha = 1;
+    CUBLAS(cublasGemmEx(blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, N, M, K, &alpha, B, bt,
+                        ldb, A, at, lda, &beta, Cm, ct, ldc, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT));
+  }
+  /** Y[rows, out] = X[rows, in] W[out, in]^T */
+  void linear(const T* X, const T* W, T* Y, int rows, int in, int out) { gemm(false, true, rows, out, in, X, TT, in, W, TT, in, Y, TT, out, 0); }
+  /** dX[rows, in] = dY[rows, out] W[out, in] + beta dX */
+  void linear_dx(const T* dY, const T* W, T* dX, int rows, int in, int out, float beta) {
+    gemm(false, false, rows, in, out, dY, TT, out, W, TT, in, dX, TT, in, beta);
+  }
+  /** dW[out, in] += dY[rows, out]^T X[rows, in], in FP32 */
+  void linear_dw(const T* dY, const T* X, float* dW, int rows, int in, int out) {
+    gemm(true, false, out, in, rows, dY, TT, out, X, TT, in, dW, CUDA_R_32F, in, 1);
+  }
+
+  void load(const std::vector<float>& params) {
+    CUDA(cudaMemcpy(master, params.data(), L.total * sizeof(float), cudaMemcpyHostToDevice));
+    round_into<<<cdiv(L.decayed, 256), 256, 0, stream>>>(master, low, L.decayed);
+    CUDA(cudaMemsetAsync(m1, 0, L.total * sizeof(float), stream));
+    CUDA(cudaMemsetAsync(m2, 0, L.total * sizeof(float), stream));
+    CUDA(cudaMemsetAsync(state, 0, sizeof(State), stream));
+  }
+  State read_state() {
+    State st;
+    CUDA(cudaMemcpyAsync(&st, state, sizeof(State), cudaMemcpyDeviceToHost, stream));
+    CUDA(cudaStreamSynchronize(stream));
+    return st;
+  }
+
+  /** The table normalized for lookup and classifier. */
+  void normalize_table() { rms_rows<<<cdiv(c.vocab, 8), 256, 0, stream>>>(w(L.table), tn, rt, c.vocab, c.width, c.row_eps); }
+
+  /** The rest of a visit after attention wrote `a[e]`: Out, the write, the feed-forward write. */
+  void finish_visit(int e, int rows) {
+    int b = order[e], d = c.width, H = c.ffn;
+    linear(a[e], w(L.out[b]), o[e], rows, d, d);
+    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(xs[e], o[e], x1[e], ro[e], rows, d, c.row_eps, gamma);
+    linear(x1[e], w(L.up[b]), u[e], rows, d, H);
+    silu<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(u[e], s[e], size_t(rows) * H);
+    linear(s[e], w(L.down[b]), f[e], rows, H, d);
+    add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(x1[e], f[e], xs[e + 1], rf[e], rows, d, c.row_eps, gamma);
+  }
+
+  /** Logits and losses of the windows in tokens/targets; with `train`, also the logits' gradient. */
+  void forward(int rows, float* loss, bool train) {
+    int d = c.width, V = c.vocab;
+    normalize_table();
+    embed<<<cdiv(size_t(rows) * d, 256), 256, 0, stream>>>(tn, tokens, xs[0], rows, d);
+    for (int e = 0; e < E; ++e) {
+      int b = order[e];
+      linear(xs[e], w(L.qkv[b]), qkv[e], rows, d, 3 * d);
+      prepare_qk(e, rows, c.context, 0);
+      attend(e, rows);
+      finish_visit(e, rows);
+    }
+    gemm(false, true, rows, V, d, xs[E], TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
+    cross_entropy<<<cdiv(rows, 8), 256, 0, stream>>>(logits, targets, train ? dlogits : (T*)nullptr, loss, rows, V);
+  }
+
+  void backward(int rows) {
+    int d = c.width, H = c.ffn, V = c.vocab;
+    gemm(false, false, rows, d, V, dlogits, TT, V, tn, TT, d, dx, TT, d, 0);
+    gemm(true, false, V, d, rows, dlogits, TT, V, xs[E], TT, d, dtn, CUDA_R_32F, d, 0);
+    for (int e = E - 1; e >= 0; --e) {  // dx holds the gradient of xs[e + 1]
+      int b = order[e];
+      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, f[e], rf[e], df, rows, d, gamma);
+      linear_dx(df, w(L.down[b]), ds, rows, H, d, 0);
+      linear_dw(df, s[e], g(L.down[b]), rows, H, d);
+      silu_bwd<<<cdiv(size_t(rows) * H, 256), 256, 0, stream>>>(ds, u[e], size_t(rows) * H);
+      linear_dw(ds, x1[e], g(L.up[b]), rows, d, H);
+      linear_dx(ds, w(L.up[b]), dx, rows, d, H, 1);
+      rms_bwd<<<cdiv(rows, 8), 256, 0, stream>>>(dx, o[e], ro[e], dout, rows, d, gamma);
+      linear_dx(dout, w(L.out[b]), da, rows, d, d, 0);
+      linear_dw(dout, a[e], g(L.out[b]), rows, d, d);
+      attend_bwd(e, rows);
+      qk_bwd<<<std::min(cdiv(size_t(rows) * c.heads * D.dh / 2, 256), 128u), 256, 0, stream>>>(
+          qkv[e], rq[e], rk[e], dqs, dkr, dqkv, cs, smt, master + L.gain[b], g(L.offset), g(L.gain[b]), rows, D);
+      linear_dw(dqkv, xs[e], g(L.qkv[b]), rows, d, 3 * d);
+      linear_dx(dqkv, w(L.qkv[b]), dx, rows, d, 3 * d, 1);
+    }
+    embed_bwd<<<cdiv(size_t(rows) * d, 256), 256, 0, stream>>>(dx, tokens, dtn, rows, d);
+    rms_bwd<<<cdiv(V, 8), 256, 0, stream>>>(dtn, w(L.table), rt, g(L.table), V, d, 1.f);
+  }
+
+  void optimize(int rows) {
+    finish_backward<<<1, 32, 0, stream>>>(state, g(L.offset), D.dh / 2, rows);
+    adamw<<<cdiv(L.total, 256), 256, 0, stream>>>(master, grad, m1, m2, low, L.total, L.decayed, state);
+  }
+
+  /** One AdamW update on BATCH random windows of `text`, drawn from `seed`: capturable, all on the device. */
+  void update(const uint8_t* text, size_t n, uint64_t seed) {
+    int rows = BATCH * c.context;
+    CUDA(cudaMemsetAsync(grad, 0, L.total * sizeof(float), stream));
+    CUDA(cudaMemsetAsync(&state->loss, 0, sizeof(float), stream));
+    draw_windows<<<cdiv(rows, 256), 256, 0, stream>>>(text, n, c.context, BATCH, seed, state, tokens, targets);
+    forward(rows, &state->loss, true);
+    backward(rows);
+    optimize(rows);
+  }
+
+  /** Mean loss in nats per character of a text read in consecutive windows. */
+  double score(const uint8_t* text, size_t len) {
+    size_t windows = (len - 1) / c.context;
+    CUDA(cudaMemsetAsync(&state->score, 0, sizeof(float), stream));
+    for (size_t w0 = 0; w0 < windows; w0 += SCORE_WINDOWS) {
+      int rows = int(std::min<size_t>(SCORE_WINDOWS, windows - w0)) * c.context;
+      read_windows<<<cdiv(rows, 256), 256, 0, stream>>>(text, w0 * c.context, rows, tokens, targets);
+      forward(rows, &state->score, false);
+    }
+    return read_state().score / double(windows * c.context);
+  }
+
+  /** Logits after `token` at position t, each visit reading and filling its KV cache. */
+  std::vector<float> step(int token, int t) {
+    int d = c.width, V = c.vocab, C = c.context;
+    CUDA(cudaMemcpyAsync(tokens, &token, sizeof(int), cudaMemcpyHostToDevice, stream));
+    embed<<<cdiv(d, 256), 256, 0, stream>>>(tn, tokens, xs[0], 1, d);
+    for (int e = 0; e < E; ++e) {
+      int b = order[e];
+      linear(xs[e], w(L.qkv[b]), qkv[e], 1, d, 3 * d);
+      prepare_qk(e, 1, 1, t);
+      attend_cache<<<c.heads, 64, (D.dh + C) * sizeof(float), stream>>>(
+          qs[e], kr[e], qkv[e], cache + size_t(e) * 2 * c.heads * C * D.dh, t % C, std::min(t + 1, C), a[e], D);
+      finish_visit(e, 1);
+    }
+    gemm(false, true, 1, V, d, xs[E], TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
+    std::vector<float> z(V);
+    CUDA(cudaMemcpyAsync(z.data(), logits, V * sizeof(float), cudaMemcpyDeviceToHost, stream));
+    CUDA(cudaStreamSynchronize(stream));
+    return z;
+  }
+
+  /** Empties the KV caches before a text is stepped through. */
+  void start_steps() {
+    CUDA(cudaMemsetAsync(cache, 0, size_t(E) * 2 * c.heads * c.context * D.dh * sizeof(T), stream));
+    normalize_table();
+  }
+
+  /** `n` characters drawn after a newline, through the KV cache. */
+  std::string sample(const std::vector<uint8_t>& chars, int n, uint64_t seed) {
+    start_steps();
+    std::mt19937_64 rng(seed);
+    std::uniform_real_distribution<double> uniform(0, 1);
+    int token = int(std::find(chars.begin(), chars.end(), '\n') - chars.begin());
+    std::string text(1, '\n');
+    for (int t = 0; t < n; ++t) {
+      std::vector<float> z = step(token, t);
+      double mx = *std::max_element(z.begin(), z.end()), sum = 0, u = uniform(rng);
+      for (float zi : z) sum += std::exp(zi - mx);
+      for (token = 0; token < int(z.size()) - 1 && (u -= std::exp(z[token] - mx) / sum) > 0; ++token) {}
+      text += char(chars[token]);
+    }
+    return text;
+  }
+};
+
+/** Capri-Initialization v1: N(0, 1/fan-in) for the table and the matrices, offsets 0, gains 1.
+    In BF16 the masters start as BF16 values, as in the Python program. */
+static std::vector<float> initial(const Layout& L, const Config& c, uint64_t seed, bool bf16_values) {
+  std::vector<float> p(L.total, 0.f);
+  std::mt19937_64 rng(seed);
+  std::normal_distribution<double> normal(0, 1);
+  auto draw = [&](size_t at, size_t n, double fan_in) {
+    for (size_t i = 0; i < n; ++i) p[at + i] = float(normal(rng) / std::sqrt(fan_in));
+  };
+  size_t d = c.width, H = c.ffn;
+  draw(L.table, c.vocab * d, d);
+  for (int b = 0; b < c.layers; ++b)
+    draw(L.qkv[b], 3 * d * d, d), draw(L.out[b], d * d, d), draw(L.up[b], H * d, d), draw(L.down[b], d * H, H);
+  for (int b = 0; b < c.layers; ++b) std::fill_n(p.begin() + L.gain[b], c.heads, 1.f);
+  if (bf16_values)
+    for (size_t i = 0; i < L.decayed; ++i) p[i] = __bfloat162float(__float2bfloat16(p[i]));
+  return p;
+}
+
+template <typename X> static std::vector<X> read_vector(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) { fprintf(stderr, "cannot read %s\n", path.c_str()); exit(1); }
+  std::vector<char> bytes((std::istreambuf_iterator<char>(in)), {});
+  std::vector<X> v(bytes.size() / sizeof(X));
+  std::copy(bytes.begin(), bytes.begin() + v.size() * sizeof(X), reinterpret_cast<char*>(v.data()));
+  return v;
+}
+template <typename X> static void write_vector(const std::string& path, const X* data, size_t n) {
+  std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(data), n * sizeof(X));
+}
+template <typename X> static std::vector<X> download(const X* p, size_t n) {
+  std::vector<X> v(n);
+  CUDA(cudaMemcpy(v.data(), p, n * sizeof(X), cudaMemcpyDeviceToHost));
+  return v;
+}
+
+template <typename T> static void train(Config c, const std::string& path, uint64_t seed) {
+  std::vector<uint8_t> bytes = read_vector<uint8_t>(path), chars = bytes, data(bytes.size());
+  std::sort(chars.begin(), chars.end());
+  chars.erase(std::unique(chars.begin(), chars.end()), chars.end());
+  std::array<uint8_t, 256> index{};
+  for (size_t i = 0; i < chars.size(); ++i) index[chars[i]] = uint8_t(i);
+  for (size_t i = 0; i < bytes.size(); ++i) data[i] = index[bytes[i]];
+  c.vocab = int(chars.size());
+  size_t n = data.size(), valid = n * 9 / 10, test = n * 19 / 20;
+  uint8_t* text = alloc<uint8_t>(n);
+  CUDA(cudaMemcpy(text, data.data(), n, cudaMemcpyHostToDevice));
+  Model<T> model(c, std::max(BATCH, SCORE_WINDOWS));
+  model.load(initial(model.L, c, seed, std::is_same_v<T, bf16>));
+  auto start = std::chrono::steady_clock::now();
+  model.update(text, valid, seed);  // the first update runs eagerly, so cuBLAS picks its kernels before the capture
+  cudaGraph_t graph;
+  cudaGraphExec_t replay;
+  CUDA(cudaStreamBeginCapture(model.stream, cudaStreamCaptureModeGlobal));
+  model.update(text, valid, seed);
+  CUDA(cudaStreamEndCapture(model.stream, &graph));
+  CUDA(cudaGraphInstantiate(&replay, graph, 0));
+  for (int step = 2; step <= UPDATES; ++step) {
+    CUDA(cudaGraphLaunch(replay, model.stream));
+    if (step % EVERY == 0) {
+      State st = model.read_state();
+      double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      printf("%6d  train %.4f  valid %.4f  %6.1f s\n", step, st.total / EVERY, model.score(text + valid, test - valid), seconds);
+      fflush(stdout);
+      CUDA(cudaMemsetAsync(&model.state->total, 0, sizeof(float), model.stream));
+    }
+  }
+  printf("test %.4f\n%s\n", model.score(text + test, n - test), model.sample(chars, 500, seed).c_str());
+  CUDA(cudaGraphExecDestroy(replay));
+  CUDA(cudaGraphDestroy(graph));
+}
+
+/** One update on the weights and windows in `dir`, written back as <precision>.*.f32. */
+template <typename T> static void check(const std::string& dir) {
+  Config c;
+  std::ifstream(dir + "/config.txt") >> c.vocab >> c.width >> c.heads >> c.ffn >> c.layers >> c.loops >> c.context >>
+      c.row_eps >> c.qk_eps >> c.rotary_base;
+  std::vector<int> windows = read_vector<int>(dir + "/tokens.i32"), tokens, targets;
+  int count = int(windows.size()) / (c.context + 1), rows = count * c.context;
+  for (int w = 0; w < count; ++w)
+    for (int t = 0; t < c.context; ++t)
+      tokens.push_back(windows[w * (c.context + 1) + t]), targets.push_back(windows[w * (c.context + 1) + t + 1]);
+  Model<T> model(c, count);
+  std::vector<float> params = read_vector<float>(dir + "/params.f32");
+  if (params.size() != model.L.total) { fprintf(stderr, "params.f32 holds %zu values, not %zu\n", params.size(), model.L.total); exit(1); }
+  model.load(params);
+  CUDA(cudaMemcpy(model.tokens, tokens.data(), rows * sizeof(int), cudaMemcpyHostToDevice));
+  CUDA(cudaMemcpy(model.targets, targets.data(), rows * sizeof(int), cudaMemcpyHostToDevice));
+  CUDA(cudaMemsetAsync(model.grad, 0, model.L.total * sizeof(float), model.stream));
+  model.forward(rows, &model.state->loss, true);
+  model.backward(rows);
+  CUDA(cudaStreamSynchronize(model.stream));
+  std::string out = dir + (std::is_same_v<T, bf16> ? "/bf16." : "/fp32.");
+  float loss = model.read_state().loss / rows;
+  write_vector(out + "loss.f32", &loss, 1);
+  write_vector(out + "logits.f32", download(model.logits, size_t(rows) * c.vocab).data(), size_t(rows) * c.vocab);
+  write_vector(out + "grads.f32", download(model.grad, model.L.total).data(), model.L.total);
+  // The KV-cache path through the first window, whose logits must equal the forward pass's,
+  // then on through the next window, past the cache's length.
+  std::vector<float> steps;
+  model.start_steps();
+  for (int t = 0; t < std::min(2 * c.context, rows); ++t) {
+    std::vector<float> z = model.step(tokens[t], t);
+    if (t < c.context) steps.insert(steps.end(), z.begin(), z.end());
+  }
+  write_vector(out + "step.f32", steps.data(), steps.size());
+  model.optimize(rows);
+  CUDA(cudaStreamSynchronize(model.stream));
+  write_vector(out + "params.f32", download(model.master, model.L.total).data(), model.L.total);
+}
+
+int main(int argc, char** argv) {
+  std::vector<std::string> args(argv + 1, argv + argc);
+  bool fp32 = false;
+  uint64_t seed = 0;  // of the initial weights, the windows and the sample
+  std::string mode = "train", dir, text = "tinyshakespeare.txt";
+  Config c;
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "--fp32") fp32 = true;
+    else if (args[i] == "--layers" && i + 1 < args.size()) c.layers = std::stoi(args[++i]);
+    else if (args[i] == "--loops" && i + 1 < args.size()) c.loops = std::stoi(args[++i]);
+    else if (args[i] == "--text" && i + 1 < args.size()) text = args[++i];
+    else if (args[i] == "--seed" && i + 1 < args.size()) seed = std::stoull(args[++i]);
+    else if (args[i] == "check" && i + 1 < args.size()) mode = "check", dir = args[++i];
+    else if (args[i] != "train") { fprintf(stderr, "usage: %s [train] [--fp32] [--layers L] [--loops P] [--text PATH] [--seed S] | check DIR [--fp32]\n", argv[0]); return 2; }
+  }
+  if (mode == "check") fp32 ? check<float>(dir) : check<bf16>(dir);
+  else fp32 ? train<float>(c, text, seed) : train<bf16>(c, text, seed);
+  CUDA(cudaDeviceSynchronize());
+  free_all();
+  return 0;
+}
