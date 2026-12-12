@@ -29,7 +29,6 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-ROW_EPS, QK_EPS = 1e-5, 2.0**-23
 RATE, UPDATES, EVERY, BATCH = 3e-3, 10_000, 250, 32
 WARMUP, COOLDOWN = 0.01, 0.10  # fractions of UPDATES
 
@@ -43,6 +42,9 @@ class Config:
     layers: int = 2  # stored blocks
     loops: int = 1  # how many times the middle blocks 1, ..., layers - 2 run
     context: int = 64
+    row_eps: float = 1e-5  # RMSNorm of the table rows and of both writes
+    qk_eps: float = 2.0**-23  # RMSNorm of each projected Q and K head
+    rotary_base: float = 10000.0  # band b of a head turns by rotary_base^(-2b/head) * exp(offset b)
 
 
 def visits(layers: int, loops: int) -> list[int]:
@@ -79,6 +81,7 @@ class Block(nn.Module):
         super().__init__()
         d, H = c.width, c.ffn
         self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * len(visits(c.layers, c.loops)))
+        self.row_eps, self.qk_eps = c.row_eps, c.qk_eps
         # Each matrix maps its columns (inputs) to its rows (outputs), drawn from N(0, 1/inputs)
         # and stored in BF16.
         self.qkv = nn.Parameter((torch.randn(3 * d, d) / math.sqrt(d)).bfloat16())  # Q, K, V: N(0, 1/d)
@@ -96,8 +99,8 @@ class Block(nn.Module):
         B, T, d = x.shape
         h = self.heads
         q, k, v = F.linear(x, self.qkv).view(B, T, 3, h, d // h).unbind(2)
-        q = (rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)).to(x.dtype)
-        k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin).to(x.dtype)
+        q = (rotate(F.rms_norm(q, (d // h,), eps=self.qk_eps), cos, sin) * (self.gain * ssmax)).to(x.dtype)
+        k = rotate(F.rms_norm(k, (d // h,), eps=self.qk_eps), cos, sin).to(x.dtype)
         q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
         if cache is None:
             a = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1.0)
@@ -105,8 +108,8 @@ class Block(nn.Module):
             slot, filled = t % cache.shape[3], min(t + 1, cache.shape[3])
             cache[0, :, :, slot], cache[1, :, :, slot] = k[:, :, 0], v[:, :, 0]
             a = F.scaled_dot_product_attention(q, cache[0, :, :, :filled], cache[1, :, :, :filled], scale=1.0)
-        x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=ROW_EPS)
-        return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=ROW_EPS)
+        x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=self.row_eps)
+        return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=self.row_eps)
 
 
 class CapriMilliV2(nn.Module):
@@ -118,20 +121,20 @@ class CapriMilliV2(nn.Module):
         super().__init__()
         head = c.width // c.heads
         assert c.width % c.heads == 0 and head % 2 == 0
-        self.width = c.width
+        self.width, self.row_eps = c.width, c.row_eps
         self.table = nn.Parameter((torch.randn(c.vocab, c.width) / math.sqrt(c.width)).bfloat16())  # tied: N(0, 1/d)
         self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0, in FP32
         self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
         self.order = visits(c.layers, c.loops)
         n = torch.arange(c.context, dtype=torch.float32)
         self.register_buffer("position", n, persistent=False)
-        self.register_buffer("base", 10000.0 ** (-2 * torch.arange(head // 2) / head), persistent=False)
+        self.register_buffer("base", c.rotary_base ** (-2 * torch.arange(head // 2) / head), persistent=False)
         self.register_buffer("ssmax", (torch.log(n + math.e) / head**0.5)[:, None, None], persistent=False)
 
     def forward(self, tokens: Tensor) -> Tensor:
         """Logits of every position of `tokens` (batch, time) over the vocabulary."""
         T = tokens.shape[1]
-        table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
+        table = F.rms_norm(self.table, (self.width,), eps=self.row_eps)
         angle = self.position[:T, None] * (self.base * self.offset.exp())
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
         x = F.embedding(tokens, table)  # compiled, its backward sums in FP32; table[tokens] sums in BF16 and sorts
@@ -144,7 +147,7 @@ class CapriMilliV2(nn.Module):
         cache in `caches` (visits, 2, batch, heads, context, head width). LeRoPE turns by the
         absolute position, which leaves every score unchanged. SSMax takes the query's row in
         its window of at most `context` keys."""
-        table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
+        table = F.rms_norm(self.table, (self.width,), eps=self.row_eps)
         angle = t * (self.base * self.offset.exp())
         cos, sin, ssmax = angle.cos(), angle.sin(), self.ssmax[min(t, len(self.position) - 1)]
         x = F.embedding(tokens, table)[:, None]

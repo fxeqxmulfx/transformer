@@ -5,7 +5,7 @@ import readme from "../../../capri_milli_v2/README.md?url&no-inline";
 
 /** The lines that begin the pieces of the program after the first, in the order of the file. */
 const starts = [
-  "ROW_EPS, QK_EPS",
+  "RATE, UPDATES",
   "def rotate(",
   "class Logits(",
   "class Block(",
@@ -49,7 +49,7 @@ export const capriMilliV2: Article = {
   lead: "Read the whole Capri-Milli v2 program, 290 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time.",
   topic: "methods",
   createdAt: "2026-12-12T15:14:31Z",
-  updatedAt: "2026-12-12T15:14:31Z",
+  updatedAt: "2026-12-12T15:21:51Z",
   minutes: 25,
   sections: [
     {
@@ -80,7 +80,7 @@ export const capriMilliV2: Article = {
       listing: settings,
       closingParagraphs: [
         "Block 0 runs first, the middle blocks 1 and 2 run twice in turn, and block 3 runs last: 0, 1, 2, 1, 2, 3. That is six visits from four blocks of parameters, the way Capri-Centi loops its blocks. Each visit reads the output of the one before, and nothing from an earlier pass is added back. With the default two blocks there is no middle, and the list is just 0, 1.",
-        "The two epsilons belong to two kinds of RMSNorm: ROW_EPS = 10⁻⁵ for rows of the width 128, the table's and the writes into the residual stream, and QK_EPS = 2⁻²³ for the 32-channel heads of the queries and keys.",
+        "Config also holds the model's three constants. The two epsilons belong to two kinds of RMSNorm: row_eps = 10⁻⁵ for rows of the width 128, the table's and the writes into the residual stream, and qk_eps = 2⁻²³ for the 32-channel heads of the queries and keys. rotary_base = 10000 sets LeRoPE's frequencies, which come next.",
       ],
     },
     {
