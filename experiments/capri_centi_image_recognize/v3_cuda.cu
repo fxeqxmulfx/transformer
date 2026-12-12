@@ -53,6 +53,10 @@ void v3_out_backward(const float *att, const float *W, const float *dY, float *T
 bool v3_wgrad_fits(int M, int N);
 long v3_wgrad_work();
 void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
+// v3_logits.cu
+bool v3_logits_fits(int d);
+void v3_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
+               double *sums, cudaStream_t stream);
 
 namespace v3cuda {
 using centi::require;
@@ -729,6 +733,9 @@ bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v3_qkv_fits(n
 // The product with W_O and the residual RMS after it run in v3_out.cu, one kernel each way, with TF32 on and
 // the width it serves: O and its RMS stay out of memory, and the backward pass recomputes them from att.
 bool fused_out(const Net &n) { return two_pass_attention_tensor && v3_out_fits(n.cfg.d); }
+// The forks' logits, their cross-entropy and its gradient run in v3_logits.cu, one kernel, with TF32 on and
+// the width it serves: n.logits then only ever holds the gradient.
+bool fused_logits(const Net &n) { return two_pass_attention_tensor && v3_logits_fits(n.cfg.d); }
 
 // q, k, v of visit e of kind k, heads first. The fused projection keeps them for every visit, where W_qkv's
 // output would be; otherwise they are those of the visit last projected.
@@ -952,7 +959,8 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
         forward_visit(n, n.forks, bf, e, m.k, m.v);
     }
     gemm(n, false, true, Rm, V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
-    gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
+    if (!fused_logits(n))
+        gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
     fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, long(b) * T, T, ord.target[ord.N + T]);
     if (split) {
         CK(cudaMemcpyAsync(n.mainLogits2.p, n.mainLogits.p, size_t(Rm) * V * sizeof(float), cudaMemcpyDeviceToDevice, S(n)));
@@ -960,7 +968,10 @@ void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, cons
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits2.p, n.mainTarget.p, Rm, 0, wImage, nullptr);
     } else
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, wImage, sums);
-    cross_entropy<<<blocks(Rf * 32), Threads, 0, S(n)>>>(n.logits.p, n.forkTarget.p, Rf, wText, wImage, sums);
+    if (fused_logits(n))
+        v3_logits(n.forks.X(n.E), n.table.p, n.forkTarget.p, n.logits.p, Rf, wText, wImage, sums, S(n));
+    else
+        cross_entropy<<<blocks(Rf * 32), Threads, 0, S(n)>>>(n.logits.p, n.forkTarget.p, Rf, wText, wImage, sums);
     LAUNCHED();
 }
 // The backward pass of pass 2 for one part: dZ of the main stream and, when `forks`, of the forks.

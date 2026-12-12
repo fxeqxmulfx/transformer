@@ -1,9 +1,10 @@
-// centi-fused-check: the fused row kernels of centi-v3-cuda (v3_ffn.cu, v3_qkv.cu, v3_out.cu) and its weight
-// gradients (v3_wgrad.cu) against FP64 references on the CPU. Step by step, a reference rounds the operands of
-// every product to TF32 as the kernels do (to nearest, ties away) and takes them from the kernels' own output
-// of the step before, so that each output differs from the kernels' only by the order and precision of its
-// sums: any slip in the fragments, heads or bands shows as a large gap. The plain FP64 definition then gives
-// the error of TF32 itself. With --time, it times the kernels on the rows of half a micro-batch of forks.
+// centi-fused-check: the fused row kernels of centi-v3-cuda (v3_ffn.cu, v3_qkv.cu, v3_out.cu, v3_logits.cu)
+// and its weight gradients (v3_wgrad.cu) against FP64 references on the CPU. Step by step, a reference rounds
+// the operands of every product to TF32 as the kernels do (to nearest, ties away) and takes them from the
+// kernels' own output of the step before, so that each output differs from the kernels' only by the order
+// and precision of its sums: any slip in the fragments, heads or bands shows as a large gap. The plain FP64
+// definition then gives the error of TF32 itself. With --time, it times the kernels on the rows of half a
+// micro-batch of forks.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -33,6 +34,9 @@ void v3_out_backward(const float *att, const float *W, const float *dY, float *T
 bool v3_wgrad_fits(int M, int N);
 long v3_wgrad_work();
 void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
+bool v3_logits_fits(int d);
+void v3_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
+               double *sums, cudaStream_t stream);
 
 namespace {
 constexpr int D = 64;
@@ -481,14 +485,99 @@ void time_kernels() {
     }
 }
 } // namespace wg
+
+// The output of the forks: dZ = w (softmax(X tableᵀ) − onehot) and the cross-entropies.
+namespace lg {
+constexpr int V = 272, TextEnd = 11; // text targets 0 < t < 11, as in v3_cuda.hpp
+struct Outputs {
+    std::vector<double> dZ, sums;
+};
+// On the CPU in FP64, with the operands of the product rounded to TF32 or not.
+Outputs reference(const std::vector<float> &X, const std::vector<float> &table, const std::vector<int> &target, long R,
+                  float wText, float wImage, bool tf32) {
+    Outputs o;
+    o.dZ.assign(R * V, 0), o.sums.assign(2, 0);
+    std::vector<double> z(V);
+    for (long r = 0; r < R; ++r) {
+        const int goal = target[r];
+        if (goal < 0)
+            continue;
+        double m = -INFINITY;
+        for (int n = 0; n < V; ++n) {
+            double s = 0;
+            for (int k = 0; k < D; ++k)
+                s += operand(X[r * D + k], tf32) * operand(table[n * D + k], tf32);
+            z[n] = s, m = std::max(m, s);
+        }
+        double e = 0;
+        for (int n = 0; n < V; ++n)
+            e += std::exp(z[n] - m);
+        const double lse = m + std::log(e);
+        const bool text = 0 < goal && goal < TextEnd;
+        const double w = text ? wText : wImage;
+        for (int n = 0; n < V; ++n)
+            o.dZ[r * V + n] = w * (std::exp(z[n] - lse) - (n == goal ? 1 : 0));
+        o.sums[text ? 0 : 1] += lse - z[goal];
+    }
+    return o;
+}
+bool check(long R, std::mt19937 &rng) {
+    const float wText = 0.7f, wImage = 1.3f;
+    const auto X = normal(R * D, 1, rng), table = normal(V * D, 1 / std::sqrt(double(D)), rng);
+    std::vector<int> target(R);
+    std::uniform_int_distribution<int> pick(-1, V - 1);
+    for (long r = 0; r < R; ++r)
+        target[r] = r % 7 == 3 ? 1 + int(r / 7 % 10) : pick(rng); // text targets too, and some without a target
+    Dev x(X), tb(table), dz(std::vector<float>(R * V, 9.f));
+    int *tg;
+    double *sums;
+    ok(cudaMalloc(&tg, R * sizeof(int)), "cudaMalloc"), ok(cudaMalloc(&sums, 2 * sizeof(double)), "cudaMalloc");
+    ok(cudaMemcpy(tg, target.data(), R * sizeof(int), cudaMemcpyHostToDevice), "upload");
+    ok(cudaMemset(sums, 0, 2 * sizeof(double)), "memset");
+    v3_logits(x.p, tb.p, tg, dz.p, R, wText, wImage, sums, nullptr);
+    ok(cudaGetLastError(), "logits");
+    ok(cudaDeviceSynchronize(), "kernels");
+    double got[2];
+    ok(cudaMemcpy(got, sums, sizeof got, cudaMemcpyDeviceToHost), "download");
+    cudaFree(tg), cudaFree(sums);
+    const std::vector<float> out[3] = {dz.get(), {float(got[0])}, {float(got[1])}};
+    const Outputs s = reference(X, table, target, R, wText, wImage, true),
+                  p = reference(X, table, target, R, wText, wImage, false);
+    const std::vector<double> st = {s.sums[0]}, si = {s.sums[1]}, pt = {p.sums[0]}, pi = {p.sums[1]};
+    const std::vector<double> *stepwise[3] = {&s.dZ, &st, &si}, *plain[3] = {&p.dZ, &pt, &pi};
+    const char *names[3] = {"dZ", "text_ce", "image_ce"};
+    std::printf("fork output, %ld rows:", R);
+    return report(out, stepwise, plain, names);
+}
+bool checks() {
+    std::mt19937 rng(37);
+    bool pass = v3_logits_fits(D) && !v3_logits_fits(32);
+    for (long R : {5L, 16L, 371L, 20011L})
+        pass = check(R, rng) && pass;
+    return pass;
+}
+void time_kernels() {
+    const long R = TimedRows / 2; // the forks of a micro-batch of 8 images
+    std::mt19937 rng(5);
+    Dev x(normal(R * D, 1, rng)), tb(normal(V * D, 0.125, rng)), dz(R * V);
+    int *tg;
+    double *sums;
+    ok(cudaMalloc(&tg, R * sizeof(int)), "cudaMalloc"), ok(cudaMalloc(&sums, 2 * sizeof(double)), "cudaMalloc");
+    ok(cudaMemset(tg, 0, R * sizeof(int)), "memset"), ok(cudaMemset(sums, 0, 2 * sizeof(double)), "memset");
+    const float t = milliseconds([&] { v3_logits(x.p, tb.p, tg, dz.p, R, 0.7f, 1.3f, sums, nullptr); });
+    cudaFree(tg), cudaFree(sums);
+    // Bytes: X and the targets in, dZ out.
+    std::printf("fork output, %ld rows: %.3f ms (%.0f GB/s)\n", R, t, R * 4.0 * (D + 1 + V) / t / 1e6);
+}
+} // namespace lg
 } // namespace
 
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--time") {
-        ffn::time_kernels(), qkv::time_kernels(), out::time_kernels(), wg::time_kernels();
+        ffn::time_kernels(), qkv::time_kernels(), out::time_kernels(), wg::time_kernels(), lg::time_kernels();
         return 0;
     }
-    const bool pass = ffn::checks() & qkv::checks() & out::checks() & wg::checks();
+    const bool pass = ffn::checks() & qkv::checks() & out::checks() & wg::checks() & lg::checks();
     std::printf(pass ? "the fused kernels agree with the references\n" : "MISMATCH\n");
     return pass ? 0 : 1;
 }
