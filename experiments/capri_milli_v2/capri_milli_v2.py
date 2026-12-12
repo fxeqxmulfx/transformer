@@ -19,7 +19,8 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 ROW_EPS, QK_EPS = 1e-5, 2.0**-23
-RATE, WARMUP, UPDATES, EVERY, BATCH = 3e-3, 10, 10_000, 250, 32
+RATE, UPDATES, EVERY, BATCH = 3e-3, 10_000, 250, 32
+WARMUP, COOLDOWN = 0.01, 0.10  # fractions of UPDATES
 
 
 @dataclass(frozen=True)
@@ -125,14 +126,23 @@ def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     return chars, data[: n * 9 // 10], data[n * 9 // 10 : n * 19 // 20], data[n * 19 // 20 :]
 
 
+def wsd(step: int) -> float:
+    """The rate of update `step` (from 1) as a fraction of RATE: warm up linearly over the
+    first WARMUP of the updates, stay at 1, then cool down along a cosine to 0 over the last
+    COOLDOWN, the last update included."""
+    warmup, cooldown = max(round(WARMUP * UPDATES), 1), UPDATES - round(COOLDOWN * UPDATES)
+    if step > cooldown:
+        return 0.5 * (1 + math.cos(math.pi * (step - cooldown) / (UPDATES - cooldown)))
+    return min(step / warmup, 1.0)
+
+
 def optimizer(model: CapriMilliV2) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LambdaLR]:
-    """AdamW without weight decay on the LeRoPE offsets and the SSMax gains, and ten updates
-    of linear warmup."""
+    """AdamW without weight decay on the LeRoPE offsets and the SSMax gains, on the WSD schedule."""
     free = [p for name, p in model.named_parameters() if name == "offset" or name.endswith(".gain")]
     rest = [p for name, p in model.named_parameters() if not (name == "offset" or name.endswith(".gain"))]
     groups = [{"params": rest}, {"params": free, "weight_decay": 0.0}]
     opt = torch.optim.AdamW(groups, lr=RATE, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True)
-    return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(s + 1, WARMUP) / WARMUP)
+    return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: wsd(s + 1))
 
 
 def compiled(model: CapriMilliV2, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
@@ -186,12 +196,12 @@ def main() -> None:
     chars, train, valid, test = load(Path(__file__).with_name("tinyshakespeare.txt"))
     c = Config(len(chars))
     model = CapriMilliV2(c).cuda()
-    opt, warmup = optimizer(model)
+    opt, schedule = optimizer(model)
     loss, score = compiled(model, train, c.context)
     total, start = torch.zeros((), device="cuda"), time.perf_counter()
     for step in range(1, UPDATES + 1):
         total += update(model, opt, loss, torch.randint(len(train) - c.context, (BATCH,), device="cuda"))
-        warmup.step()
+        schedule.step()
         if step % EVERY == 0:
             seconds = time.perf_counter() - start
             print(f"{step:6d}  train {total.item() / EVERY:.4f}  valid {score(valid).item():.4f}  {seconds:6.1f} s")

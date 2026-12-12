@@ -51,8 +51,10 @@ validation and test, as in [`shakespeare_amsgradw`](../shakespeare_amsgradw).
 An update reads 32 windows of 64 characters at random starts and predicts
 every next character. AdamW uses rate 3 · 10⁻³, betas (0.9, 0.98),
 ε = 10⁻⁸ and weight decay 10⁻⁴ on everything except the LeRoPE offsets
-and the SSMax gains. The offsets' gradient is capped at norm 1. The rate warms up linearly over
-ten updates and then stays constant. The run makes 10,000 updates and
+and the SSMax gains. The offsets' gradient is capped at norm 1. The rate
+follows a WSD schedule, the shape of Capri's own. It warms up linearly over
+the first 1% of the updates (100), stays at its peak, and cools down along
+a cosine to 0 over the last 10% (1,000). The run makes 10,000 updates and
 scores the whole validation split, in windows of 64, every 250 updates. At
 the end it scores the final weights once on test and draws 500 characters.
 
@@ -85,11 +87,26 @@ uv run ty check capri_milli_v2.py
 
 | Label | Setup | Updates | Seed |
 | --- | --- | ---: | ---: |
-| `fp32-10k` | FP32, weight decay on the SSMax gains | 10,000 | 0 |
+| `fp32-10k` | FP32, weight decay on the SSMax gains, 10 warmup updates, then a constant rate | 10,000 | 0 |
 | `fp32-10k-renamed` | As `fp32-10k`, after the KV cache and the rename | 10,000 | 0 |
-| `fp32-10k-ssmax-free` | FP32, no weight decay on the SSMax gains (the current code) | 10,000 | 0 |
+| `fp32-10k-ssmax-free` | As `fp32-10k`, without weight decay on the SSMax gains | 10,000 | 0 |
+| `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (the current code) | 10,000 | 0 |
 
 ## Findings
+
+`fp32-10k-wsd`, the current code, ended at 1.3288 training, 1.5109
+validation and 1.6939 test nats per character, its validation lowest at the
+last score. The cooldown did most of it: from update 9,000 to 10,000,
+validation fell from 1.5659 to 1.5109. The three runs at a constant rate
+ended at 1.5541–1.5563 validation and 1.7195–1.7474 test. The validation
+gain of about 0.04 is several times the 0.0007 between the two identical runs
+at the last update, though it is one run. The longer warmup keeps the very
+large starting loss for longer: the mean training loss of the first 250
+updates was 11.02, against 5.56 with ten warmup updates. At initialization
+the residual stream is the normalized embedding of the current character,
+so the logit of that same character is about d = 128. On one batch of the
+text at seed 0 it averaged 129.3, the other 64 logits −0.08, and the loss
+was 127 nats per character.
 
 `fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3905
 training, 1.5563 validation and 1.7195 test nats per character. Its lowest
@@ -163,12 +180,11 @@ characters took 0.57–0.59 s with it and 0.57–0.58 s by rerunning the last
 2 blocks and 64 positions, either way issues about the same number of small
 kernels per character, and the launches set the time.
 
-The sample of `fp32-10k`, drawn before the KV cache by rerunning the last 64
-characters, begins:
+The sample of `fp32-10k-wsd`, drawn through the KV cache, begins:
 
 ```
-Made me sleep you have he name have retaints
-So El IICINIUS:
-Gentleman on Edward,
-As I sea thee here of ladging assister'd,
+Made the letters. The holy age have return.
+
+Second Henry tongue mantle Montague,
+As I seas mething come ashing assister'd,--as were their queen foul to steel the city?
 ```
