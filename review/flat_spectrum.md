@@ -11441,7 +11441,8 @@ reading.
 
 - Other readouts of `a² + a b + b²`. The readout-free bound (`norm_sq_sum_poly_add_mul_le`)
   covers `P(a) + a b` only. With the term `b²`, `b ↦ f(a, b)` is no longer injective for fixed
-  `a`, and no bound is proved; XS5 shows where the proof stops. For `p ≡ 1 mod 3` (97 is one),
+  `a`. XS5 proves `C = O(p^{7/8})` for every readout, below the `p − 1` of `a b` from `p = 83` on,
+  and shows where the proof of `O(√p)` stops. For `p ≡ 1 mod 3` (97 is one),
   `a² + a b + b² = (a − ω b)(a − ω² b)` with `ω³ = 1`, `ω ≠ 1`, so
   `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not derived. Numerically
   (`experiments/six_task_readouts`, `p` = 89, 97, 101 and 103), no multiplicative character
@@ -11467,7 +11468,7 @@ on `a`. At `p = 7`, `c = 1`, `D(0, 0) = N_0 = 2` (`b = ±1`) and `D(2, 2) = N_2 
 discriminant `−8 ≡ 6` is not a square mod 7). So the identity does not fix the spectrum, and the
 eigenvalues of `K` are not derived.
 
-### XS5. Every readout of `a² + a b + b²`: where the bound stops
+### XS5. Every readout of `a² + a b + b²`: `O(p^{7/8})`, and where `O(√p)` stops
 
 For a task `f`, let `C(f, p)` be the least constant with
 
@@ -11516,6 +11517,31 @@ other routes were worked by hand: the sum `Σ_t |gᵀ K_t h|²`, the Gram matrix
 whose coefficients are the sums `Σ_x χ(1 + x + x²) ψ(x)`. Each led back to a Legendre-weighted
 sum over four variables.
 
+**A two-variable estimate gives `O(p^{7/8})`.** The sum need not be `O(p) ‖h‖⁴` to beat `p − 1`;
+any power saving over `p²` does. Write `x = (b, d)`, `y = (b', d')`, `Φ(x) = h(b) conj h(d)` and
+`u = b − d`, `s = b + d`. Then `N = 1 + η(Δ)` exactly when `u² ≠ u'²`, with
+`Δ = m² − k (u² − u'²)`, `k = 3 s'² + 4 u'² − 3 s² − 4 u²`, `m = 3 (u' s' − u s)`. Call
+`A(x, y) = η(Δ)` on these generic pairs and 0 elsewhere. Cauchy–Schwarz in `x` bounds
+`|Σ_{x, y} Φ(x) conj Φ(y) A(x, y)|²` by `‖Φ‖² Σ_{y, z} |Φ(y)| |Φ(z)| |W(y, z)|`, where
+`W(y, z) = Σ_x A(x, y) A(x, z)` is a sum over the two variables `(u, s)`. For fixed `u`,
+`Δ` is a quadratic in `s` with discriminant `48 (u² − u'²)² (3 s'² + u'² − 4 u²)`, so each fiber
+of `W` is a one-variable Legendre sum of a quartic, at most `3 √p` by Weil, unless the quartic is
+a constant times a square. That happens on at most 5 values of `u` for each `y`, and otherwise
+only when the two quadratics are proportional. For each `u ≠ 0` and `y` at most `2p` points `z`
+give a quadratic proportional to that of `y`. Averaging over `y` and `z` with weights `w ≥ 0` gives
+`Σ_{y, z} w(y) w(z) |W(y, z)| ≤ 7 p³ √p Σ w²`, hence `|Σ Φ conj Φ A| ≤ √7 p^{7/4} ‖h‖⁴`: a
+saving of `p^{1/4}` over the trivial bound. On the nongeneric pairs `|N − 1| ≤ 1` except on the
+three families, and they give at most `8 p ‖h‖⁴`. Together,
+`Σ |M|² ≤ (8 p + √7 p^{7/4}) ‖h‖⁴`, and with `‖G‖² ≤ ‖g‖² (Σ |M|²)^{1/2}`,
+
+    C(a² + a b + b², p) ≤ √(8 p + √7 p^{7/4}) ≈ 1.63 p^{7/8}     for p ≥ 5.
+
+The bound is below `p − 1` for every `p ≥ 83` and above it for `p ≤ 82`. At `p = 97` it gives
+93.3 against 96, at `p = 307` 249.1 against 306. At `z = ± y` every fiber is bad and
+`W(y, z)` is of order `p²`, so no bound on a single `W(y, z)` suffices; the average over `(y, z)`
+absorbs these pairs. Everything in this paragraph except the numbers at 97 and 307 and the
+comparison with `p − 1` is in Lean.
+
 **Tao's classification.** Tao (`papers/arXiv-1211.2894v4/main.tex`, Theorem 1) shows that
 every polynomial `f(a, b)` of bounded degree over a finite field of large characteristic is of at
 least one of three kinds:
@@ -11539,13 +11565,17 @@ least-squares line through the ten values from 29 to 307 on log–log axes has s
 `a³ + a b` behaves alike, with slope 0.25, and stays below its Lean bound: 14.2 against 36.0 at
 307. `a ± b` reach `p`, `a b` reaches `p − 1`, and `a² + b²` slightly more than `p`.
 
-So for `a² + a b + b²` only the bound `C ≤ p − 1` from flatness is known, and only by hand.
+So for `a² + a b + b²` the proved bound is `C ≤ √(8 p + √7 p^{7/4})`, about `1.63 p^{7/8}`,
+while the numerical lower bounds above grow like `p^{0.24}`. It separates the task from `a b`
+for `p ≥ 83`, but only by a few percent at the paper's `p = 97`.
 
 ### Lean
 
 All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` except XS4, which is in
-`src/Transformer/Grokking/FlatSpectrum/QuadOneHot.lean`, all proved
-without `sorry`.
+`src/Transformer/Grokking/FlatSpectrum/QuadOneHot.lean`, and XS5, which is in `QuadFourCycle`,
+`QuadCycleDegenerate`, `QuadCyclePoly`, `QuadTwoVariable`, `QuadTwoVariableAverage`,
+`QuadCycleEnergy`, `QuadCycleResidual`, `QuadReadout` and `TaskFourCycles` in the same directory
+and in `src/Transformer/Weil/TwoVariable.lean`, all proved without `sorry`.
 
 | Item | Lean | Differences |
 | --- | --- | --- |
@@ -11553,6 +11583,8 @@ without `sorry`.
 | XS1, coupled | `taskKernel_coupled_mul_conjTranspose`, `isFlat_taskKernel_coupled`, `not_isMinOn_taskKernel_coupled`, `isFlat_taskKernel_sq_add_mul_add_sq`, `isFlat_taskKernel_cube_add_mul`, `not_isMinOn_taskKernel_sq_add_mul_add_sq` | Prime `p`. For `a³ + a b`, Theorem A is `not_isMinOn_taskKernel_coupled` with `g = a³`, `h = 0`. |
 | XS1, the table | `rank_one_and_flat_sixTasks`; the other cells are `conjTranspose_mul_taskKernel_mul` and `not_isMinOn_taskKernel_mul` (`a b` through `ψ_r`), `conjTranspose_mul_taskKernel_add` and `effectiveRank_taskKernel_add` (`a + b` through `χ`), `rank_cubicKernelMulChar` and `effectiveRank_cubicKernelMulChar` (`a³ + a b` through `χ`) | The conjunction has the four rank-one cells and the flat cells of the two tasks that do not grok. |
 | XS4 | `quad_eq_and_quad_eq_iff`, `conjTranspose_classKernel_quad`, `classKernel_quad_mul_self`, `conjTranspose_mul_classKernel_quad` | Prime `p`, any `c`. `K` is `classKernel (fun a b => a ^ 2 + a * b + b ^ 2) c`, and `D` is `diagonal fun a => N_a − if 3 * a ^ 2 = c then 1 else 0`. |
+| XS5 | `norm_sum_quad_readout_sq_le`, `sum_sum_norm_sq_taskCorr_quad_le`; the pieces `sum_norm_sq_taskFiber_le` and `sum_sum_norm_sq_taskCorr_eq` (any task), `quadCycles_eq` (`N = 1 + η(Δ)`), `quadCycles_le_one`, `quadCycles_le_one_of_neg`, `quadCycles_le` (the families), `norm_sum_sum_quadraticChar_bivariate_le` (the two-variable Weil estimate), `sum_sum_mul_norm_quadCycleCorr_le` (the average of `W`), `norm_sum_quadCycleGeneric_le`, `norm_sum_quadCycleResidual_le` | Prime `p ≥ 5`. The constant is `√(8p + √(7 p³ √p))`; `√(7 p³ √p) = √7 p^{7/4}`. The fiber bound `3 √p` is Weil's `(deg − 1) √p` for the quartic. |
 
-Not in Lean: the paper's measurements and conjectures, XS2, XS3, XS5 apart from the theorems it
-cites, and the remark after XS4's identity (`λ² = λ + d` and the example at `p = 7`).
+Not in Lean: the paper's measurements and conjectures, XS2, XS3, XS5's flatness bound `p − 1`
+and its attainment by `a b`, the three routes that failed, the comparison with Tao, the numerics,
+and the remark after XS4's identity (`λ² = λ + d` and the example at `p = 7`).
