@@ -6,7 +6,7 @@ import readme from "../../../capri_milli_v2/README.md?url&no-inline";
 
 /** The lines that begin the pieces of the program after the first, in the order of the file. */
 const starts = [
-  "RATE, UPDATES",
+  "EVERY, BATCH",
   "def rotate(",
   "class Logits(",
   "def attention(",
@@ -19,6 +19,9 @@ const starts = [
   "class MasterAdamW(",
   "def compiled(",
   "def update(",
+  "def norms(",
+  "@torch.no_grad()",
+  "# N-Hop Lookup",
   "@torch.no_grad()",
   "def main(",
 ];
@@ -39,8 +42,27 @@ function cut(text: string) {
   });
 }
 
-const [header, settings, rotation, logits, attention, block, model, forward, step, data, schedule, masters, compiled, update, sampling, main] =
-  cut(source);
+const [
+  header,
+  settings,
+  rotation,
+  logits,
+  attention,
+  block,
+  model,
+  forward,
+  step,
+  data,
+  schedule,
+  masters,
+  compiled,
+  update,
+  loop,
+  sampling,
+  lookup,
+  lookupScore,
+  main,
+] = cut(source);
 
 const code = { label: "capri_milli_v2.py, the whole program", href: program };
 const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: readme };
@@ -48,7 +70,7 @@ const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: r
 export const capriMilliV2: Article = {
   id: "capri-milli-v2",
   title: "Capri-Milli v2 (WIP)",
-  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time, and then the same program as one CUDA file of 1,070 lines that takes any width and depth.",
+  lead: "Read the whole Capri-Milli v2 program, 450 lines of PyTorch that train it on Tiny Shakespeare, in under 20 seconds on a laptop GPU, or on chains of lookups, one piece at a time, and then the same program as one CUDA file of 1,070 lines that takes any width and depth.",
   topic: "methods",
   createdAt: "2026-12-12T15:14:31Z",
   updatedAt: "2026-12-12T21:10:00Z",
@@ -58,9 +80,10 @@ export const capriMilliV2: Article = {
       title: "TL;DR",
       paragraphs: [
         "Work in progress (WIP).",
-        "Capri-Milli v2 is one Python file of 300 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 to 17.6 seconds, with the compiled kernels already cached, and over five seeds end at a median of 1.505 nats per character on validation and 1.688 on test.",
+        "Capri-Milli v2 is one Python file of 450 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 to 17.6 seconds, with the compiled kernels already cached, and over five seeds end at a median of 1.505 nats per character on validation and 1.688 on test.",
         "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Three smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. From the fourth update on, each update is one replay of a CUDA graph, 1.5%. And attention is written out, so that its scores and their gradients are BF16 tensors, as in Transformer Engine's own unfused attention, 4.5%.",
         "The article then shows the same program again as one CUDA file of 1,070 lines, with cuBLAS for every matrix product and every other kernel written by hand, the backward pass included. In FP32 it agrees with a float64 model to the rounding of FP32 sums. In BF16 its scores over five seeds overlap the Python program's, and an update takes 1.31 ms instead of 1.41 ms: writing everything out by hand bought 7%. Its width, heads, feed-forward width, context and depth are options on the command line.",
+        "Both programs can also train on N-Hop Lookup: tables of names printed in the context, and questions that follow a chain of n lookups through them. A model of three blocks learns to answer one lookup and, within 30,000 updates, never two.",
       ],
       sources: [code, notes],
     },
@@ -83,6 +106,7 @@ export const capriMilliV2: Article = {
       closingParagraphs: [
         "About 20 times: 10,000 updates make 20.5 million predictions, and the training text has a million characters. The windows start at random, so that is an average, not a schedule.",
         "Config also holds the model's three constants. The two epsilons belong to two kinds of RMSNorm: row_eps = 10⁻⁵ for rows of the width 128, the table's and the writes into the residual stream, and qk_eps = 2⁻²³ for the 32-channel heads of the queries and keys. rotary_base = 10000 sets LeRoPE's frequencies, which come next.",
+        "Training holds what a run may change without changing the model: the number of updates, AdamW's peak rate and weight decay, and whether each report adds the sizes of the matrices. All four are options on the command line, which the end of the file reads.",
       ],
     },
     {
@@ -190,7 +214,7 @@ export const capriMilliV2: Article = {
       title: "How fast should it learn?",
       paragraphs: [
         "The learning rate follows a schedule called WSD: warm up, stay, decay. Updates 1 to 100 climb linearly from 1% of the peak rate 3 · 10⁻³ to all of it. Updates 101 to 9,000 stay at the peak. The last 1,000 fall along half a cosine, to 0 at update 10,000.",
-        "Is the last tenth worth its updates? Look at validation in the run of this very file at seed 0: 1.5718 at update 7,000, 1.5653 at 9,000 and 1.4989 at 10,000.",
+        "Is the last tenth worth its updates? Look at validation in the run of this program at seed 0: 1.5718 at update 7,000, 1.5653 at 9,000 and 1.4989 at 10,000.",
       ],
       listing: schedule,
       closingParagraphs: [
@@ -226,7 +250,7 @@ export const capriMilliV2: Article = {
       paragraphs: [
         "update is one AdamW step: forward and backward through loss, a cap that shrinks the offsets' gradient to norm 1 when it is longer, the optimizer's step, and clearing the gradients.",
         "Each kernel launched from Python costs some CPU time. A CUDA graph records a sequence of kernels once and replays it with one call. Before this version, the forward and the backward already ran in compiled graphs, but each update still launched 22 kernels of its own: the window starts, the cap, 9 gradient conversions, 7 for AdamW and the copy back, a fill, and the loss total.",
-        "graphed records all of it, the drawing of the window starts included. torch.randint inside the capture draws fresh numbers on every replay, and total accumulates the loss on the GPU, so nothing comes back to the CPU between reports.",
+        "graphed records all of it, the drawing of the batch included. draw runs inside the capture, so the torch.randint that picks the window starts draws fresh numbers on every replay, and total accumulates the loss on the GPU, so nothing comes back to the CPU between reports.",
         "Before reading on, guess the gain. Those 22 kernels took 127 µs of GPU time per update, against 1,417 µs inside the graphs.",
       ],
       listing: update,
@@ -236,24 +260,58 @@ export const capriMilliV2: Article = {
       ],
     },
     {
+      title: "How do the pieces run together?",
+      paragraphs: [
+        "run runs the first three updates eagerly on a side stream. They compile the loss and allocate the optimizer's state, which must not happen during a capture. graphed then records update 4 without running it, and updates 4 to 10,000 are its 9,997 replays, with the schedule stepped after each one. Every 250 updates run prints the mean training loss and whatever report returns, the validation score for the text.",
+        "norms is there for a question about the optimizer. Almost every matrix of the model is followed by a norm that erases its scale: the table's rows, Q and K per head, and the two writes. Such a matrix gets a gradient orthogonal to itself, so a plain gradient step can only make it longer, and Adam's steps tend to do the same; a step of the same size then turns a longer matrix by a smaller angle, and weight decay is what pulls back. With --norms, every report adds the RMS of the table and of each kind of matrix, as a multiple of its initial 1/√(fan-in), so a run shows whether that growth happens.",
+      ],
+      listing: loop,
+    },
+    {
       title: "How does it sample?",
       paragraphs: [
         "sample starts after a newline and draws 500 characters, each from the softmax of step's logits. The caches hold the keys and values of the last 64 positions of every block.",
+        "train_text puts the text's pieces together: load, the model, the compiled loss and score, and run with a draw of 32 random window starts. At the end it scores the test split once and prints a sample.",
       ],
       listing: sampling,
     },
     {
-      title: "How do the pieces run together?",
+      title: "Can it follow a chain of lookups?",
       paragraphs: [
-        "main runs the first three updates eagerly on a side stream. They compile the loss and allocate the optimizer's state, which must not happen during a capture. graphed then records update 4 without running it, and updates 4 to 10,000 are its 9,997 replays, with the schedule stepped after each one.",
-        "Every 250 updates main prints the mean training loss and scores the whole validation split. At the end it scores the test split once and prints a sample.",
+        "Tiny Shakespeare rewards local statistics: most of what predicts a character sits in the few characters before it. A task that needs steps in series asks something else. N-Hop Lookup, from the stress tests this project collects, is one: follow a chain of lookups through tables printed in the context.",
+        "Here is the idea on a small scale. The names are tokens 0 to 59. A window first prints ten tables, each a bar token and then five rows, key before value. Table 1 maps five names onto five others, say 17 → 42 among its rows; table 2 maps those five onto five more, say 42 → 5. Then come the questions: a token that means \"2 hops\", then the name 17. The answer is where two lookups lead, 17 → 42 → 5, and the model has to give 5 at the position of 17.",
+        "Ten tables take 110 tokens. At a context of 256 the other 146 hold 73 questions, each of 1 to 10 hops. Only the names that start a question have a target; every other position gets −1, which cross_entropy skips. The answer to an n-hop question is always one of the five names of table n's values, so guessing among those five scores 20%. A model that has learned which names can answer, but not how to look them up, stops there.",
+      ],
+      listing: lookup,
+      closingParagraphs: [
+        "lookups draws a whole batch of windows with no loop over them. argsort of uniform numbers puts the 60 names of each window in a random order, and the first 55 become 11 pools of five. Name i of pool t maps to name i of pool t + 1: a random bijection, because the order inside each pool is random. A second argsort shuffles the rows of each table as printed, so a row's place says nothing about where its value leads, and the answer of n hops from name i of pool 0 is simply name i of pool n.",
+        "Everything here is a tensor operation on the GPU, so the draw runs inside the CUDA graph, as the text's window starts do. Given a generator with a fixed seed, the same function draws the validation and test windows, the same for every run.",
+      ],
+    },
+    {
+      title: "How does it learn a chain?",
+      paragraphs: [
+        "lookup_score reads windows 128 at a time and counts, for each hop count, the questions whose largest logit is the answer. A question's hop count is the token just before its name.",
+        "train_lookup is train_text for this task, with one addition. Asked evenly from 1 to 10 hops from the first update, models of three blocks learned the pools of five and never the lookup, not even the one-hop lookup, which the same model learned in 1,000 updates when asked nothing else (runs of the CUDA program further down). So the most hops asked rise from 1 to 10 over the first half of training, one more every 1,500 of 30,000 updates. done counts the updates on the GPU, where the captured draw reads it. --min-hops starts the questions at more than one hop; validation then asks from there, while the test always asks every count.",
+        "Before reading on, guess what the ramp teaches a model of 3 blocks in 30,000 updates.",
+      ],
+      listing: lookupScore,
+      closingParagraphs: [
+        "It teaches one hop and stops there. Run with --lookup --context 256 --layers 3 --updates 30000, this program answered all 59,765 one-hop test questions and 19.8% to 20.1% of every longer count, the 20% of guessing within the answer's pool. One hop came early: by update 1,000, while only one-hop questions were asked, it got 9.8% of the validation questions right, about the whole tenth that asks one hop. Every longer count ended at the pool's 20%.",
+        "The second link is a lookup keyed by the answer of the first, and in 30,000 updates the model never learned to chain the two. The CUDA program, with its own draws, ended the same way in two runs. Here, learning a lookup was not the hard part; feeding one lookup's answer into the next was.",
+      ],
+    },
+    {
+      title: "Where do the options come in?",
+      paragraphs: [
+        "main reads the command line: the shape, the four settings of Training, the seed, the text, and --lookup with --hops, --min-hops and --ramp. It seeds PyTorch's generators and hands over to train_text or train_lookup. Without options it trains the default model on Tiny Shakespeare.",
       ],
       listing: main,
     },
     {
       title: "What did it reach?",
       paragraphs: [
-        "Here is the end of the output of this very file at seed 0, the run unfused-10k-wsd-seed0: its test score, then the start of its sample.",
+        "Here is the end of the output of this program at seed 0, the run unfused-10k-wsd-seed0: its test score, then the start of its sample.",
       ],
       listing: {
         label: "unfused-10k-wsd-seed0, the end of its output",
@@ -295,7 +353,7 @@ export const capriMilliV2: Article = {
       title: "What is left?",
       paragraphs: [
         "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.035 between identical runs, so no cost of precision can be read from them at this size.",
-        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but what it can learn. N-Hop Lookup, in the CUDA program above, asks it to follow a chain of lookups; so far it learns one link and not two.",
+        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but what it can learn. N-Hop Lookup asks it to follow a chain of lookups, and so far it learns one link and not two.",
       ],
       sources: [notes],
     },

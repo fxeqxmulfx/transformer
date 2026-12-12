@@ -68,7 +68,8 @@ def float64(model: cm.CapriMilliV2, x: Tensor) -> tuple[Tensor, Tensor, dict[str
     decayed = [p for n, p in m.named_parameters() if n not in free_names]
     free = [p for n, p in m.named_parameters() if n in free_names]
     groups = [{"params": decayed}, {"params": free, "weight_decay": 0.0}]
-    opt = torch.optim.AdamW(groups, lr=cm.RATE * cm.wsd(1), betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4)
+    t = cm.Training()
+    opt = torch.optim.AdamW(groups, lr=t.rate * cm.wsd(1, t.updates), betas=(0.9, 0.98), eps=1e-8, weight_decay=t.decay)
     logits, loss, grads = run(m, x, opt)
     return logits, loss, grads, {n: p.detach().double() for n, p in m.named_parameters()}
 
@@ -151,7 +152,7 @@ def trainings(rounds: int) -> None:
     programs = {
         "CUDA BF16": lambda r: [str(BINARY), "--seed", str(r)],
         "CUDA FP32": lambda r: [str(BINARY), "--fp32", "--seed", str(r)],
-        "PyTorch BF16": lambda r: [sys.executable, "-c", f"import capri_milli_v2; capri_milli_v2.main({r})"],
+        "PyTorch BF16": lambda r: [sys.executable, "capri_milli_v2.py", "--seed", str(r)],
     }
     pattern = re.compile(r"^\s*(\d+)\s+train ([\d.]+)\s+valid ([\d.]+)\s+([\d.]+) s$", re.M)
     results: dict[str, list[tuple[float, float, float, float]]] = {name: [] for name in programs}

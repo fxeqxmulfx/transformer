@@ -59,6 +59,8 @@ the first 1% of the updates (100), stays at its peak, and cools down along
 a cosine to 0 over the last 10% (1,000). The run makes 10,000 updates and
 scores the whole validation split, in windows of 64, every 250 updates. At
 the end it scores the final weights once on test and draws 500 characters.
+These are the defaults; `--updates`, `--rate` and `--decay` change them, and
+the shape options change the model's (see Running and N-Hop Lookup).
 
 The first 3 updates run eagerly, which compiles the loss and allocates the
 optimizer state. Every later update is the replay of one CUDA graph. The
@@ -210,7 +212,11 @@ trains the CUDA program in BF16 and FP32 and the Python program at seeds
 ```sh
 cd experiments/capri_milli_v2
 uv sync                                   # torch 2.15.0+cu134, the newest CUDA build
-uv run capri_milli_v2.py | tee runs/LABEL.log
+uv run capri_milli_v2.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L] \
+    [--updates N] [--rate R] [--decay W] [--norms] [--seed S] | tee runs/LABEL.log
+uv run capri_milli_v2.py --lookup --context 256 --layers 3 --updates 30000 \
+    [--rate R] [--decay W] [--norms] [--min-hops N] [--hops H] [--ramp U] \
+    | tee runs/lookup/LABEL.log
 uv run ty check capri_milli_v2.py compare.py
 
 # The CUDA program (built with nvcc 13.5; BF16 products need compute capability 8.0 or later)
@@ -221,7 +227,7 @@ build/capri_milli_v2 --lookup --context 256 --layers 3 --updates 30000 \
     [--rate R] [--decay W] [--norms] [--min-hops N] [--hops H] [--ramp U] \
     | tee runs/lookup/LABEL.log
 uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L]   # errors against float64
-uv run compare.py --train 3                  # then three seeds of each program
+uv run compare.py --train 3                  # then three seeds of each program, on text
 ```
 
 ## Runs
@@ -647,19 +653,27 @@ pool n, so guessing among them scores 20%, as guessing a letter does. And
 each window asks 73 questions about the same tables instead of one, which
 gives 73 targets per window; no question sees another's answer.
 
-Every window is new, drawn on the GPU inside the CUDA graph from the seed
-and the update count. Validation uses 1,024 windows, about 7,500 questions
-per hop count, and test 8,192, about 60,000; both come from fixed seeds
-shared by every run. `--updates` sets the length of training, which the WSD
-schedule spans.
+Both programs take `--lookup` and the options below. Every window is new,
+drawn on the GPU inside the CUDA graph: the CUDA program hashes the seed and
+the update count, and the Python program draws from PyTorch's generator,
+whose state the graph advances on every replay. Validation uses 1,024
+windows, about 7,500 questions per hop count, and test 8,192, about 60,000;
+both come from fixed seeds shared by every run of one program. The two
+programs draw from the same law but not the same windows. `--updates` sets
+the length of training, which the WSD schedule spans.
 
-A host program checked the generator on 20,000 windows at context 129,
+A host program checked the CUDA generator on 20,000 windows at context 129,
 180,000 questions. Every target equals n lookups through the printed
 tables, every table is a bijection whose keys are the previous table's
 values, and every window holds 55 distinct names. Each hop count was asked
 17,823 to 18,167 times. A start name's row in table 1 matched the row of
 its answer in table 2 in 20,019 of 100,000 cases, so the row order gives
-nothing away.
+nothing away. The Python generator passed the same checks, decoded on the
+host: 2,000 windows at context 129 asked each hop count 1,750 to 1,883
+times, and windows at contexts 112, 113 and 256 and with fewest 2 or 3
+hops held only the counts asked; the row match was 19,770 of 100,000.
+Through the captured graph, 397 replays of 400 updates drew 397 different
+batches, and each asked exactly the hop counts the ramp below gives.
 
 All runs below have 3 blocks and seed 0. Questions of 1 to 10 hops drawn
 evenly from the first update did not train:
@@ -685,12 +699,17 @@ hops asked rise from N to `--hops`, every question asks at least N, and
 validation asks N to `--hops`; the test still asks 1 to 10. With N = 1
 the questions are the same as before the option.
 
-The ramp taught one hop and no more. `ramp-L3-u30k` ramps to 10 hops
-over 15,000 of 30,000 updates at context 256; `ramp-L3-u30k-2` repeats it
-with a later build of the program. Both answered 100% of the one-hop test questions and
-19.6–20.4% of every longer count, the pool's 20%; test loss 1.4557 and
-1.4525. Each further hop is another lookup, keyed by the answer of the one
-before; neither run learned the second within 30,000 updates.
+The ramp taught the CUDA program one hop and no more. `ramp-L3-u30k` ramps
+to 10 hops over 15,000 of 30,000 updates at context 256; `ramp-L3-u30k-2`
+repeats it with a later build of the program. Both answered 100% of the
+one-hop test questions and 19.6–20.4% of every longer count, the pool's 20%;
+test loss 1.4557 and 1.4525. Each further hop is another lookup, keyed by
+the answer of the one before; neither run learned the second within 30,000
+updates. The Python program, with its own draws, ended the same way
+(`python-ramp-L3-u30k`, the same settings): 100% of the 59,765 one-hop test
+questions, 19.80–20.09% of every longer count, test loss 1.4599. While only
+one-hop questions were asked, by update 1,000, it answered 9.8% of the
+validation questions, about the tenth that asks one hop.
 
 Three more options test whether the rate holds the runs back. `--rate R`
 and `--decay W` set AdamW's peak rate (3 · 10⁻³) and its decoupled weight
@@ -712,7 +731,13 @@ median and worst gradient at the default shape. As checks of the mechanics
 only, on text with 3 blocks: at `--rate 0`, after 250 updates, every ratio
 is within 0.6 % of 1, the spread of the random draw; after 500 updates the
 matrices are at 1.08–1.29 of their initial RMS with the default decay and at
-0.94–1.15 with `--decay 0.1`. No N-Hop run of this model has used them yet.
+0.94–1.15 with `--decay 0.1`. The Python program takes the same options,
+and with its defaults it trains as before: at seed 0 it ended at 1.5049
+validation and 1.6757 test, inside the range of its seeds above;
+`compare.py`, which now reads the rate and the decay from its `Training`,
+gives the errors above. With 3 blocks and `--norms`, its matrices were at
+1.08–1.29 of their initial RMS after 500 updates. No N-Hop run of this
+model has used these options yet.
 
 ### Checks of the current version
 
