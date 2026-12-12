@@ -1,0 +1,177 @@
+"""Transformer v1 of the Field Notes article "How to build a transformer v1",
+trained in FP32 on the characters of Tiny Shakespeare.
+
+Stack mask 643: RMS-normalized tied embedding rows serve lookup and classifier,
+and the FFN writes rms(Down(SiLU(Up x))). Attention mask 26 = 24 + 2: RMSNorm on
+each projected Q and K head, then 1D LeRoPE, and RMSNorm on the attention write.
+Both writes are scaled by 1/sqrt(2L). SSMax multiplies query row n, counted from
+zero, by s * ln(n + e). Every matrix and the table start from N(0, 1/fan-in).
+"""
+
+import math
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+ROW_EPS, QK_EPS = 1e-5, 2.0**-23
+RATE, WARMUP, UPDATES, EVERY, BATCH = 3e-3, 10, 10_000, 250, 32
+
+
+@dataclass(frozen=True)
+class Config:
+    vocab: int
+    width: int = 128
+    heads: int = 4
+    ffn: int = 512
+    layers: int = 2
+    context: int = 64
+
+
+def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
+    """Split-half LeRoPE pairs: channel j turns with channel j + bands."""
+    a, b = x.chunk(2, dim=-1)
+    return torch.cat((a * cos - b * sin, b * cos + a * sin), dim=-1)
+
+
+class Block(nn.Module):
+    def __init__(self, c: Config):
+        super().__init__()
+        self.heads, self.gamma = c.heads, (2 * c.layers) ** -0.5
+        self.qkv = nn.Linear(c.width, 3 * c.width, bias=False)
+        self.out = nn.Linear(c.width, c.width, bias=False)
+        self.up = nn.Linear(c.width, c.ffn, bias=False)
+        self.down = nn.Linear(c.ffn, c.width, bias=False)
+        self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head
+
+    def forward(self, x: Tensor, cos: Tensor, sin: Tensor, ssmax: Tensor) -> Tensor:
+        B, T, d = x.shape
+        h = self.heads
+        q, k, v = self.qkv(x).view(B, T, 3, h, d // h).unbind(2)
+        q = rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)
+        k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin)
+        a = F.scaled_dot_product_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True, scale=1.0
+        )
+        x = x + self.gamma * F.rms_norm(self.out(a.transpose(1, 2).reshape(B, T, d)), (d,), eps=ROW_EPS)
+        return x + self.gamma * F.rms_norm(self.down(F.silu(self.up(x))), (d,), eps=ROW_EPS)
+
+
+class Transformer(nn.Module):
+    position: Tensor  # 0, ..., context - 1
+    base: Tensor  # the rotary base frequency of each band
+    ssmax: Tensor  # ln(n + e) / sqrt(head width) of query row n
+
+    def __init__(self, c: Config):
+        super().__init__()
+        head = c.width // c.heads
+        assert c.width % c.heads == 0 and head % 2 == 0
+        self.width = c.width
+        self.table = nn.Parameter(torch.randn(c.vocab, c.width) * c.width**-0.5)
+        self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offsets
+        blocks = [Block(c) for _ in range(c.layers)]
+        for block in blocks:
+            for linear in (block.qkv, block.out, block.up, block.down):
+                nn.init.normal_(linear.weight, std=linear.in_features**-0.5)
+        self.blocks = nn.ModuleList(blocks)
+        n = torch.arange(c.context, dtype=torch.float32)
+        self.register_buffer("position", n, persistent=False)
+        self.register_buffer("base", 10000.0 ** (-2 * torch.arange(head // 2) / head), persistent=False)
+        self.register_buffer("ssmax", (torch.log(n + math.e) / head**0.5)[:, None, None], persistent=False)
+
+    def forward(self, tokens: Tensor) -> Tensor:
+        """Logits of every position of `tokens` (batch, time) over the vocabulary."""
+        T = tokens.shape[1]
+        table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
+        angle = self.position[:T, None] * (self.base * self.offset.exp())
+        cos, sin = angle.cos()[:, None], angle.sin()[:, None]
+        x = table[tokens]
+        for block in self.blocks:
+            x = block(x, cos, sin, self.ssmax[:T])
+        return x @ table.T
+
+
+def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """The sorted characters of the text, and the text as their indices on the GPU,
+    cut at 90% and 95% into train, validation and test."""
+    codes = torch.frombuffer(bytearray(path.read_bytes()), dtype=torch.uint8)
+    chars = codes.unique()
+    data = torch.searchsorted(chars, codes).cuda()
+    n = len(data)
+    return chars, data[: n * 9 // 10], data[n * 9 // 10 : n * 19 // 20], data[n * 19 // 20 :]
+
+
+def optimizer(model: Transformer) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LambdaLR]:
+    """AdamW without weight decay on the LeRoPE offsets, and ten updates of linear warmup."""
+    rest = [p for name, p in model.named_parameters() if name != "offset"]
+    groups = [{"params": rest}, {"params": [model.offset], "weight_decay": 0.0}]
+    opt = torch.optim.AdamW(groups, lr=RATE, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True)
+    return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(s + 1, WARMUP) / WARMUP)
+
+
+def compiled(model: Transformer, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
+    """Losses in nats per character, compiled into CUDA graphs: of the training windows
+    that begin at `starts`, and of a whole text read in consecutive windows."""
+    torch._dynamo.mark_static_address(train)  # no copy of the text into the graph per replay
+    span = torch.arange(T + 1, device="cuda")
+
+    @torch.compile(mode="reduce-overhead", fullgraph=True, dynamic=False)
+    def loss(starts: Tensor) -> Tensor:
+        x = train[starts[:, None] + span]
+        return F.cross_entropy(model(x[:, :-1]).flatten(0, 1), x[:, 1:].flatten())
+
+    @torch.compile(mode="reduce-overhead", fullgraph=True, dynamic=False)
+    @torch.no_grad()
+    def score(text: Tensor) -> Tensor:
+        m = (len(text) - 1) // T * T
+        return F.cross_entropy(model(text[:m].view(-1, T)).flatten(0, 1), text[1 : m + 1])
+
+    return loss, score
+
+
+def update(model: Transformer, opt: torch.optim.Optimizer, loss: Callable[[Tensor], Tensor], starts: Tensor) -> Tensor:
+    """One AdamW update; the gradient of the LeRoPE offsets is capped at norm 1."""
+    value = loss(starts)
+    value.backward()
+    g = model.offset.grad
+    assert g is not None
+    g.div_(g.norm().clamp_min(1.0))
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+    return value.detach()
+
+
+@torch.no_grad()
+def sample(model: Transformer, chars: Tensor, T: int, n: int = 500) -> str:
+    """`n` characters drawn after a newline, each from the last T characters."""
+    x = (chars == ord("\n")).nonzero().cuda()
+    for _ in range(n):
+        probs = model(x[:, -T:])[0, -1].softmax(-1)
+        x = torch.cat((x, torch.multinomial(probs, 1)[None]), 1)
+    return bytes(chars[x[0].cpu()].tolist()).decode()
+
+
+def main() -> None:
+    torch.manual_seed(0)
+    chars, train, valid, test = load(Path(__file__).with_name("tinyshakespeare.txt"))
+    c = Config(len(chars))
+    model = Transformer(c).cuda()
+    opt, warmup = optimizer(model)
+    loss, score = compiled(model, train, c.context)
+    total, start = torch.zeros((), device="cuda"), time.perf_counter()
+    for step in range(1, UPDATES + 1):
+        total += update(model, opt, loss, torch.randint(len(train) - c.context, (BATCH,), device="cuda"))
+        warmup.step()
+        if step % EVERY == 0:
+            seconds = time.perf_counter() - start
+            print(f"{step:6d}  train {total.item() / EVERY:.4f}  valid {score(valid).item():.4f}  {seconds:6.1f} s")
+            total.zero_()
+    print(f"test {score(test).item():.4f}\n{sample(model, chars, c.context)}")
+
+
+if __name__ == "__main__":
+    main()

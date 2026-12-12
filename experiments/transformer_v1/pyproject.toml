@@ -1,0 +1,23 @@
+[project]
+name = "transformer-v1"
+version = "0.1.0"
+description = "The minimal compiled PyTorch transformer v1 of the Field Notes article"
+requires-python = ">=3.15,<3.16"
+dependencies = ["numpy", "torch==2.15.0"]
+
+[tool.uv]
+package = false
+
+# The newest CUDA build of torch 2.15.0 (CUDA 13.4); the driver here runs CUDA 13.5.
+[tool.uv.sources]
+torch = { index = "pytorch-cu134" }
+
+[[tool.uv.index]]
+name = "pytorch-cu134"
+url = "https://download.pytorch.org/whl/cu134"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "ty>=1.4.0",
+]

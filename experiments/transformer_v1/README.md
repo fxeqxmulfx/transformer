@@ -1,0 +1,106 @@
+# Transformer v1 on Tiny Shakespeare
+
+The code of the Field Notes article "How to build a transformer v1": the
+smallest compiled PyTorch program that trains the model. How low does its
+test cross entropy go on the characters of Tiny Shakespeare, and how fast
+does it train on one RTX 3050 Laptop GPU?
+
+The program is Python, by the user's request of 2026-12-12, an exception
+to the Rust/Kernite rule of `AGENTS.md`. It is one file,
+[`transformer_v1.py`](transformer_v1.py), run with uv and checked with ty.
+
+## Model
+
+| Part | Transformer v1 |
+| --- | --- |
+| Tokens | The 65 distinct characters of the text |
+| Embedding | One table, its rows RMS-normalized (ε = 10⁻⁵), for both lookup and classifier (stack mask 643) |
+| Block | `x += γ · rms(Out(attention))`, then `x += γ · rms(Down(SiLU(Up x)))`, with `γ = 1/√(2L)` |
+| Attention input | The raw residual stream; no norm on V or on the mix of values |
+| Q and K | RMSNorm on each projected head, separately (bit 24, ε = 2⁻²³), then 1D LeRoPE |
+| LeRoPE | Split-half pairs, band `j` at frequency `10000^(−2j/head) · exp(α_j)`; one learned `α` per band, shared by all layers and heads |
+| SSMax | Query row `n`, counted from zero, scales its scores `q·k/√head` by `s · ln(n + e)`; one learned `s` per layer and head |
+| Attention write | RMSNorm after the output projection, before `γ` (bit 2) |
+| Initialization | Capri-Initialization v1: every matrix and the table from `N(0, 1/fan-in)`, `s = 1`, `α = 0` |
+
+Without bit 32 of Capri-Norm (675 − 32 = 643), the feed-forward branch has
+no RMSNorm between SiLU and Down. The Field Notes article on that norm
+shows that it changes the write only through ε. The attention mask is
+26 = 24 + 2, with no score norm, so `s` and `ln(n + e)` scale raw dot
+products of unit-RMS heads.
+
+A float64 version of the model was checked against an independent
+loop-by-loop reference with 4 heads, 7 positions, and random LeRoPE offsets
+and SSMax gains. The logits agreed to within 1.1 · 10⁻¹⁴.
+
+## Training
+
+The text, [`tinyshakespeare.txt`](tinyshakespeare.txt) (1,115,393
+characters, Karpathy's char-rnn corpus), splits at 90% and 95% into train,
+validation and test, as in [`shakespeare_amsgradw`](../shakespeare_amsgradw).
+An update reads 32 windows of 64 characters at random starts and predicts
+every next character. AdamW uses rate 3 · 10⁻³, betas (0.9, 0.98),
+ε = 10⁻⁸ and weight decay 10⁻⁴ on everything except the LeRoPE offsets.
+The offsets' gradient is capped at norm 1. The rate warms up linearly over
+ten updates and then stays constant. The run makes 10,000 updates and
+scores the whole validation split, in windows of 64, every 250 updates. At
+the end it scores the final weights once on test and draws 500 characters.
+
+Everything is FP32, matrix products included (no TF32 or BF16), by the
+user's choice of 2026-12-12. Each update is one CUDA graph replay of the
+compiled forward and backward, followed by fused AdamW. The text stays on
+the GPU at a static address.
+
+## Running
+
+```sh
+cd experiments/transformer_v1
+uv sync                                   # torch 2.15.0+cu134, the newest CUDA build
+uv run transformer_v1.py | tee runs/LABEL.log
+uv run ty check transformer_v1.py
+```
+
+## Runs
+
+| Label | Precision | Updates | Seed |
+| --- | --- | ---: | ---: |
+| `fp32-10k` | FP32 | 10,000 | 0 |
+
+## Findings
+
+`fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3977
+training, 1.5667 validation and 1.7669 test nats per character. Its lowest
+validation score was 1.5625, at update 9,750, and validation was still
+falling. Test runs higher than validation because the last 5% of the text
+is harder. On the same split, GPTMini's best-validation models under
+AMSGradW reached 1.6254 on test. Those runs used a tuned rate, early stopping
+and model selection, none of which v1 has yet, so the two numbers do not
+yet compare architectures.
+
+The 10,000 updates took 37.6 s after compilation, about 3.0 ms per
+update. With the GPU clock unpinned, separate processes alternated over
+two rounds (medians of five 300-update windows) gave these times per update:
+
+| Variant | ms per update |
+| --- | ---: |
+| FP32 with TF32 matrix products, SDPA | 2.645, 2.652 |
+| BF16 autocast, SDPA | 1.458, 1.463 |
+| FP32 with TF32, attention written out | 2.736, 2.741 |
+| BF16 autocast, attention written out | 1.390, 1.394 |
+
+The update is GPU-bound: kernel time per update (2.78 ms) about equals
+wall time (2.73 ms), so CUDA graphs already remove the launch overhead.
+Without `mark_static_address`, every replay copied the 8 MB training text
+into the graph. In a profile of the FP32 update, marking the text static cut
+that int64 copy from 90 µs to 2 µs per update, and the wall time from 3.03
+to 2.92 ms (one process each). These timings come from short bounded runs,
+not from the full run. BF16's effect on the loss has not been measured.
+
+The sample of `fp32-10k` begins:
+
+```
+Made the letter with.
+
+Think me they are to an this worry tongue.
+Anting on thy women office; they look in his hath For when you honour,
+```
