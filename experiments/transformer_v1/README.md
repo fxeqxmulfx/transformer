@@ -51,6 +51,17 @@ user's choice of 2026-12-12. Each update is one CUDA graph replay of the
 compiled forward and backward, followed by fused AdamW. The text stays on
 the GPU at a static address.
 
+Sampling uses a KV cache. Each block keeps the rotated keys and the values
+of the last 64 positions in a ring buffer, and each new position is computed
+once and attends to them. LeRoPE turns by the absolute position, which
+leaves every score unchanged, and SSMax takes the query's row in its window.
+For the first 64 positions this is the model itself. Past 64, it is the
+model with a sliding window: a later block's key still carries what its
+position saw before the window, unlike rerunning the model on the last 64
+characters. In float64, `step` agrees with `forward` on the first positions
+to 5 · 10⁻¹⁵. Over 13 positions with a window of 5, it agrees with an
+independently written forward under a band mask to 9 · 10⁻¹⁵.
+
 ## Running
 
 ```sh
@@ -102,7 +113,29 @@ that int64 copy from 90 µs to 2 µs per update, and the wall time from 3.03
 to 2.92 ms (one process each). These timings come from short bounded runs,
 not from the full run. BF16's effect on the loss has not been measured.
 
-The sample of `fp32-10k` begins:
+In FP32, alternated over two rounds, Inductor's `max-autotune` gave the
+same time as `reduce-overhead` (2.898 and 2.943 ms against 2.898 and
+2.949 ms). Larger batches use the GPU only a little better:
+
+| Batch | ms per update | Characters per second |
+| ---: | ---: | ---: |
+| 32 | 2.898, 2.949 | 707k, 694k |
+| 128 | 9.947, 10.076 | 824k, 813k |
+| 512 | 38.266, 38.522 | 856k, 851k |
+
+At about 5.3 GFLOP per update of 32 windows, batch 32 runs near
+1.8 TFLOP/s, roughly a quarter of the card's FP32 peak. Its matrices are
+only 128 wide. Putting several updates into one CUDA graph would save little,
+because the GPU is already busy for the whole update.
+
+The KV cache does not make sampling faster at this size. Drawing 500
+characters took 0.57–0.59 s with it and 0.57–0.58 s by rerunning the last
+64 positions for each character (three alternated rounds, after warm-up). At
+2 blocks and 64 positions, either way issues about the same number of small
+kernels per character, and the launches set the time.
+
+The sample of `fp32-10k`, drawn before the KV cache by rerunning the last 64
+characters, begins:
 
 ```
 Made me sleep you have he name have retaints

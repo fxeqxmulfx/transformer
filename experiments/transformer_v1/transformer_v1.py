@@ -50,15 +50,24 @@ class Block(nn.Module):
         self.down = nn.Parameter(torch.randn(d, H) / math.sqrt(H))  # Down: N(0, 1/H)
         self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head: 1
 
-    def forward(self, x: Tensor, cos: Tensor, sin: Tensor, ssmax: Tensor) -> Tensor:
+    def forward(
+        self, x: Tensor, cos: Tensor, sin: Tensor, ssmax: Tensor, cache: Tensor | None = None, t: int = 0
+    ) -> Tensor:
+        """Causal attention over the rows of x. With `cache` (2, batch, heads, context, head
+        width), x is one row at position t: its key and value fill slot t mod context, and
+        it attends to every filled slot."""
         B, T, d = x.shape
         h = self.heads
         q, k, v = F.linear(x, self.qkv).view(B, T, 3, h, d // h).unbind(2)
         q = rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)
         k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin)
-        a = F.scaled_dot_product_attention(
-            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True, scale=1.0
-        )
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        if cache is None:
+            a = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1.0)
+        else:
+            slot, filled = t % cache.shape[3], min(t + 1, cache.shape[3])
+            cache[0, :, :, slot], cache[1, :, :, slot] = k[:, :, 0], v[:, :, 0]
+            a = F.scaled_dot_product_attention(q, cache[0, :, :, :filled], cache[1, :, :, :filled], scale=1.0)
         x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=ROW_EPS)
         return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=ROW_EPS)
 
@@ -91,6 +100,19 @@ class Transformer(nn.Module):
         for block in self.blocks:
             x = block(x, cos, sin, self.ssmax[:T])
         return x @ table.T
+
+    def step(self, tokens: Tensor, t: int, caches: Tensor) -> Tensor:
+        """Logits after `tokens` (batch,) at position t, each block reading and filling its
+        cache in `caches` (layers, 2, batch, heads, context, head width). LeRoPE turns by the
+        absolute position, which leaves every score unchanged. SSMax takes the query's row in
+        its window of at most `context` keys."""
+        table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
+        angle = t * (self.base * self.offset.exp())
+        cos, sin, ssmax = angle.cos(), angle.sin(), self.ssmax[min(t, len(self.position) - 1)]
+        x = table[tokens][:, None]
+        for block, cache in zip(self.blocks, caches):
+            x = block(x, cos, sin, ssmax, cache, t)
+        return x[:, 0] @ table.T
 
 
 def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
@@ -144,13 +166,17 @@ def update(model: Transformer, opt: torch.optim.Optimizer, loss: Callable[[Tenso
 
 
 @torch.no_grad()
-def sample(model: Transformer, chars: Tensor, T: int, n: int = 500) -> str:
-    """`n` characters drawn after a newline, each from the last T characters."""
-    x = (chars == ord("\n")).nonzero().cuda()
-    for _ in range(n):
-        probs = model(x[:, -T:])[0, -1].softmax(-1)
-        x = torch.cat((x, torch.multinomial(probs, 1)[None]), 1)
-    return bytes(chars[x[0].cpu()].tolist()).decode()
+def sample(model: Transformer, chars: Tensor, c: Config, n: int = 500) -> str:
+    """`n` characters drawn after a newline. Each position is computed once: a KV cache keeps
+    the keys and values of the last `context` positions of every block, and the new position
+    attends to them. Past `context`, keys of later blocks carry what their positions saw
+    before the window, unlike a model rerun on the last `context` characters."""
+    caches = torch.zeros(c.layers, 2, 1, c.heads, c.context, c.width // c.heads, device="cuda")
+    tokens = [(chars == ord("\n")).nonzero()[0].cuda()]
+    for t in range(n):
+        probs = model.step(tokens[-1], t, caches).softmax(-1)
+        tokens.append(torch.multinomial(probs, 1)[:, 0])
+    return bytes(chars[torch.cat(tokens).cpu()].tolist()).decode()
 
 
 def main() -> None:
@@ -168,7 +194,7 @@ def main() -> None:
             seconds = time.perf_counter() - start
             print(f"{step:6d}  train {total.item() / EVERY:.4f}  valid {score(valid).item():.4f}  {seconds:6.1f} s")
             total.zero_()
-    print(f"test {score(test).item():.4f}\n{sample(model, chars, c.context)}")
+    print(f"test {score(test).item():.4f}\n{sample(model, chars, c)}")
 
 
 if __name__ == "__main__":
