@@ -126,9 +126,11 @@ def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
 
 
 def optimizer(model: CapriMilliV2) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LambdaLR]:
-    """AdamW without weight decay on the LeRoPE offsets, and ten updates of linear warmup."""
-    rest = [p for name, p in model.named_parameters() if name != "offset"]
-    groups = [{"params": rest}, {"params": [model.offset], "weight_decay": 0.0}]
+    """AdamW without weight decay on the LeRoPE offsets and the SSMax gains, and ten updates
+    of linear warmup."""
+    free = [p for name, p in model.named_parameters() if name == "offset" or name.endswith(".gain")]
+    rest = [p for name, p in model.named_parameters() if not (name == "offset" or name.endswith(".gain"))]
+    groups = [{"params": rest}, {"params": free, "weight_decay": 0.0}]
     opt = torch.optim.AdamW(groups, lr=RATE, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True)
     return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(s + 1, WARMUP) / WARMUP)
 

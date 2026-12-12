@@ -50,8 +50,8 @@ characters, Karpathy's char-rnn corpus), splits at 90% and 95% into train,
 validation and test, as in [`shakespeare_amsgradw`](../shakespeare_amsgradw).
 An update reads 32 windows of 64 characters at random starts and predicts
 every next character. AdamW uses rate 3 · 10⁻³, betas (0.9, 0.98),
-ε = 10⁻⁸ and weight decay 10⁻⁴ on everything except the LeRoPE offsets.
-The offsets' gradient is capped at norm 1. The rate warms up linearly over
+ε = 10⁻⁸ and weight decay 10⁻⁴ on everything except the LeRoPE offsets
+and the SSMax gains. The offsets' gradient is capped at norm 1. The rate warms up linearly over
 ten updates and then stays constant. The run makes 10,000 updates and
 scores the whole validation split, in windows of 64, every 250 updates. At
 the end it scores the final weights once on test and draws 500 characters.
@@ -83,10 +83,11 @@ uv run ty check capri_milli_v2.py
 
 ## Runs
 
-| Label | Precision | Updates | Seed |
+| Label | Setup | Updates | Seed |
 | --- | --- | ---: | ---: |
-| `fp32-10k` | FP32 | 10,000 | 0 |
-| `fp32-10k-renamed` | FP32, the same training after the KV cache and the rename | 10,000 | 0 |
+| `fp32-10k` | FP32, weight decay on the SSMax gains | 10,000 | 0 |
+| `fp32-10k-renamed` | As `fp32-10k`, after the KV cache and the rename | 10,000 | 0 |
+| `fp32-10k-ssmax-free` | FP32, no weight decay on the SSMax gains (the current code) | 10,000 | 0 |
 
 ## Findings
 
@@ -107,6 +108,14 @@ first score (update 250) and first differ at update 500, by 10⁻⁴ on
 validation. Over the 40 scores, they differ by at most 0.0018 in training
 loss and 0.0128 in validation loss. The likely cause is the GPU's
 nondeterministic reductions in the backward pass.
+
+Like the Rust Capri-Milli trainer, the first two runs decayed the SSMax
+gains toward 0, not toward their starting value of 1. At rate 3 · 10⁻³ that
+pull shrinks a gain by a factor of about 0.997 over 10,000 updates.
+`fp32-10k-ssmax-free` exempts the gains and ended at 1.3905 training,
+1.5541 validation and 1.7403 test, with its lowest validation score,
+1.5539, at update 9,750. That is within the spread of the two identical
+runs above, so this run cannot show any effect of the change.
 
 The initial draws alone move these numbers. An earlier version of the file
 built the matrices with `nn.Linear` and then redrew them, which consumed the
