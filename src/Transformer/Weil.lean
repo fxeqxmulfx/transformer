@@ -37,6 +37,7 @@ public import Transformer.Weil.PowRoot
 public import Transformer.Weil.PowUnit
 public import Transformer.Weil.PowExtension
 public import Transformer.Weil.PowWeilRoot
+public import Transformer.Weil.TwoVariable
 
 /-!
 # Stepanov's method for `y² = f(x)` and `y^p − y = f(x)`
@@ -151,6 +152,12 @@ A root of multiplicity prime to the order replaces `d` prime to `m`:
   bounds on `S_k` for these `k` alone suffice for `Rationality`;
 * `PowWeilRoot`: `|∑_{x ∈ 𝔽_p} χ(f(x))| ≤ (m − 1) √p` for `χ ≠ 1` of order `d` and `f = P^e Q`
   with `P` monic irreducible, `P ∤ Q` and `e` prime to `d`; `d` may share a factor with `m`.
+
+Two variables:
+
+* `TwoVariable`: for polynomials `P_u` of degree at most `d ≥ 1`, one for each `u ∈ s`,
+  `|∑_{u ∈ s} ∑_x χ₂(P_u(x))| ≤ #s (d − 1) √p + p · #{u ∈ s | P_u = c g²}` by `QuadraticWeil` on
+  every fiber; for a bivariate `F(u, x)` the fibers are `F(u, ·)`.
 
 The proofs are written from the mathematics (S. A. Stepanov, 1969; W. M. Schmidt, *Equations
 over Finite Fields*, Ch. I); no other formalization is used.
