@@ -707,7 +707,7 @@ tend to do the same; a step of the same size then turns a longer matrix by
 a smaller angle. A decay of 10⁻⁴ at rate 3 · 10⁻³ shrinks a matrix by
 3 · 10⁻⁷ of itself per update, at most 3 % over 10⁵ updates. The
 defaults leave the program as it was: `compare.py` gives the same errors as
-before, 4.5 · 10⁻⁷ for the logits and 1.5 · 10⁻⁶ and 9.1–9.2 · 10⁻⁶ for the
+before, 4.5 · 10⁻⁷ for the logits and 1.5 · 10⁻⁶ and 9.1–9.4 · 10⁻⁶ for the
 median and worst gradient at the default shape. As checks of the mechanics
 only, on text with 3 blocks: at `--rate 0`, after 250 updates, every ratio
 is within 0.6 % of 1, the spread of the random draw; after 500 updates the
@@ -740,10 +740,9 @@ racecheck and synccheck, found no error and no hazard in `check`, in BF16
 and in FP32, at four shapes: the default; width 64, 2 heads, feed-forward
 128, 3 blocks; width 192, 2 heads; width 80, 40 heads of width 2. Training
 runs of 3 updates with 3 blocks, which also score validation and test, were
-checked too, racecheck on the program's own kernels only: on text, all four
-tools found nothing in either precision; on N-Hop Lookup at context 128,
-with 2 to 4 hops, all four found nothing in BF16, and memcheck and
-initcheck found nothing in FP32.
+checked too, racecheck on the program's own kernels only: on text and on
+N-Hop Lookup at context 128 with 2 to 4 hops, all four tools found nothing
+in either precision.
 
 A full run at the default shape and seed 0 ended at 1.5106 validation and
 1.7003 test, inside the spread of the runs above.
