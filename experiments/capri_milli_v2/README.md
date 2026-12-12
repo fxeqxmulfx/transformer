@@ -43,10 +43,10 @@ shows that it changes the write only through ε. The attention mask is
 26 = 24 + 2, with no score norm, so `s` and `ln(n + e)` scale raw dot
 products of unit-RMS heads.
 
-A float64 version of the FP32 model (the code up to commit 8ca0bc011) was
+The same code runs in float64 after `model.double()`. In float64 it was
 checked against an independent loop-by-loop reference with 4 heads,
 7 positions, and random LeRoPE offsets and SSMax gains. The logits agreed to
-within 1.1 · 10⁻¹⁴. The mixed-precision checks are under Precision.
+within 1.1 · 10⁻¹⁴. The BF16 checks are under Precision.
 
 ## Training
 
@@ -64,8 +64,8 @@ scores the whole validation split, in windows of 64, every 250 updates. At
 the end it scores the final weights once on test and draws 500 characters.
 
 Each update is one CUDA graph replay of the compiled forward and backward,
-followed by fused AdamW on FP32 masters (see Precision). The text and the
-masters stay on the GPU at static addresses.
+followed by fused AdamW on FP32 masters (see Precision). The text stays on
+the GPU at a static address.
 
 Sampling uses a KV cache. Each visit keeps the rotated keys and the values
 of the last 64 positions in a ring buffer. A looped block has one cache per
@@ -75,63 +75,67 @@ leaves every score unchanged, and SSMax takes the query's row in its window.
 For the first 64 positions this is the model itself. Past 64, it is the
 model with a sliding window: a later block's key still carries what its
 position saw before the window, unlike rerunning the model on the last 64
-characters. In float64, before mixed precision, `step` agreed with `forward`
-on the first positions to 5 · 10⁻¹⁵. Over 13 positions with a window of 5, it agrees with an
-independently written forward under a band mask to 9 · 10⁻¹⁵. With 4 blocks
+characters. In float64, `step` agrees with `forward` on the first positions
+to 5 · 10⁻¹⁵. Over 13 positions with a window of 5, it agrees with an
+independently written forward under a band mask to 1.1 · 10⁻¹⁴. With 4 blocks
 and `loops = 3`, i.e. 8 visits in the order 0, 1, 2, 1, 2, 1, 2, 3, the same
 reference walks the visits itself and computes γ = 1/√16 on its own.
-`forward` agrees with it to 1.1 · 10⁻¹⁴ within the window and `step` to
-1.2 · 10⁻¹⁴ over 13 positions.
+`forward` agrees with it to 5 · 10⁻¹⁵ within the window and `step` to
+1.8 · 10⁻¹⁴ over 13 positions. In BF16, `step` agrees with `forward` to
+7 · 10⁻⁸ relative over the 64 positions of a window.
 
 ## Precision
 
-The matrix products of Q, K and V, the attention output, Up, Down and the
-tied classifier take BF16 operands and sum them in FP32 (`torch.mm` with
-`out_dtype`). Their backward products multiply the FP32 incoming gradient by
-the same BF16 operands in TF32 and return FP32 sums. Everything else is FP32:
-attention (SDPA's memory-efficient kernel), RMSNorm, LeRoPE, SSMax, SiLU, the
-residual stream, the loss, the table, the LeRoPE offsets and the SSMax gains.
-This is the split that the Field Notes article on Capri-Milli v1 proposes,
-with one change. The model stores Q, K, V, output, Up and Down in BF16, and
-their FP32 masters live in the optimizer beside the AdamW moments, by the
-user's choice of 2026-12-12. NVIDIA Transformer Engine's guide to
-low-precision training describes both placements of the masters, in the
-model or in the optimizer. Since the model holds only BF16 matrices, the
-backward products see the weights' BF16 values, where the article's recipe
-rounds FP32 weights to TF32.
+The code keeps FP32 only where NVIDIA Transformer Engine's guide to
+low-precision training asks for it, by the user's request of 2026-12-12 for
+the most speed the guide allows. Its section on BF16 training says that
+matrix multiplications "remain numerically stable at lower precision", that
+layer normalization and softmax "can work with low precision inputs and
+outputs, but may use high precision internally", and that "loss computation
+and exponentiation need high precision throughout". Its example asserts that
+a layer's output has the autocast dtype, so the state between layers is BF16
+too. The guide does not mention TF32.
 
-Autograd rounds a gradient to the dtype of its tensor, so a BF16 matrix
-would get a BF16 gradient. `Linear` therefore returns the FP32 weight
-gradient as the gradient of the matrix's FP32 master, which it receives but
-does not read, as Megatron's `main_grad` does. `MasterAdamW` runs fused
-AdamW on the masters, the table, the offsets and the gains, then rounds the
-masters into the BF16 matrices. Plain `torch.autocast` with FP32 parameters
-does not keep these gradients: every input and weight gradient of its linear
-layers was a BF16 value, though stored in FP32.
+So the matrices, the table, the activations and the residual stream are
+BF16. Every matrix product, forward and backward, takes BF16 operands,
+accumulates in FP32 and stores BF16. Attention runs in PyTorch's BF16 flash
+kernels, which keep the softmax in FP32 inside. RMSNorm, SiLU and the LeRoPE
+rotation compute in FP32 inside the compiled kernels and store BF16. FP32
+remains in four places:
 
-Checks against float64 on the GPU:
+- The tied classifier sums its logits in FP32 from the BF16 values of the
+  stream and the table, because they feed the loss. At initialization a
+  logit is near 129, where BF16 values are 1 apart.
+- The loss.
+- The LeRoPE offsets α and the angles, cosines and sines built from exp(α).
+- The SSMax gains.
 
-- `Linear` alone, 8 × 64 rows, 128 inputs, 256 outputs, against float64
-  products of the same BF16 operands: forward to 1.3 · 10⁻⁷ relative error,
-  input and weight gradients to 2.1 · 10⁻⁴ with TF32 and 2–3 · 10⁻⁷ without.
-  The weight gradient arrives in FP32 and is not BF16-representable.
-- A model of width 32 with 4 blocks and `loops = 2` (10 visits) and random
-  offsets and gains, against a float64 band-mask reference that rounds every
-  product operand to BF16: the logits agree to 2.6 · 10⁻⁸ relative. Against
-  the reference without rounding they differ by 2.3 · 10⁻³, the size of the
-  BF16 rounding itself.
-- `step` equals `forward` bit for bit within the window. Over 13 positions
-  with a window of 5, it agrees with the rounded reference to 2–4 · 10⁻⁸ at
-  the first 9 positions, then by 2 · 10⁻³ at position 9, fading to
-  6 · 10⁻⁴: an operand that rounds to the other BF16 neighbour in one of the
-  two. With `Linear` replaced by a float64 product, the same `step` agrees
-  with the unrounded reference to 1.8 · 10⁻¹⁴.
-- The gradients of the cross entropy that reach the optimizer (the 16
-  masters, the table, the offsets and a gain) agree with the rounded
-  reference's to 1.2 · 10⁻⁶ or better, all in FP32. These products are small
-  and show no TF32 rounding; presumably cuBLAS chose non-tensor-core
-  kernels for them.
-- After an update, each BF16 matrix equals its master rounded to BF16.
+The model holds BF16 weights and gets BF16 gradients. `MasterAdamW` keeps FP32
+masters of the BF16 parameters beside the AdamW moments. Each step it turns
+the BF16 gradients into the masters' FP32 gradients, runs fused AdamW, and
+rounds the masters back into the parameters. The guide calls this keeping
+master weights "in the optimizer", the user's choice of 2026-12-12, and
+describes keeping them in the model as the alternative. The LeRoPE offsets
+and the SSMax gains are updated in place.
+
+The previous version, commit 369636202 and the "mixed" arm below, kept
+attention, the norms, SiLU and the residual stream in FP32. It summed the
+forward products in FP32 and ran the backward products in TF32, with FP32
+weight gradients routed to the masters.
+
+Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
+64 and random offsets and gains:
+
+- Against the float64 model on the same weights, the logits differ by
+  0.6% relative with 2 blocks and 0.9% with 4 blocks and `loops = 2`, by
+  at most 1.3 and 1.8 at logits of 160–170. The losses agree to 0.007 and
+  0.0004 nats. The parameter gradients differ by 2.3% and 4.1% at the
+  median. The worst is the LeRoPE offset gradient of the 4-block model,
+  off by 25%.
+- The residual stream is BF16 after every visit, the logits are FP32, and
+  the profiler shows PyTorch's flash kernels forward and backward.
+- After an update, each BF16 parameter equals its FP32 master rounded to
+  BF16, and its BF16 gradient is cleared.
 
 ## Running
 
@@ -152,44 +156,68 @@ uv run ty check capri_milli_v2.py
 | `fp32-10k-wsd` | As `fp32-10k-ssmax-free`, on the WSD schedule (2 blocks, `loops = 1`) | 10,000 | 0 |
 | `fp32-10k-wsd-l4-loops1` | As `fp32-10k-wsd`, with 4 stored blocks visited once each (E = 4) | 10,000 | 0 |
 | `fp32-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops1`, with the middle blocks run twice (E = 6) | 10,000 | 0 |
-| `mixed-10k-wsd` | As `fp32-10k-wsd`, in mixed precision with the masters in the optimizer (the current code) | 10,000 | 0 |
+| `mixed-10k-wsd` | As `fp32-10k-wsd`, in mixed precision with the masters in the optimizer (commit 369636202) | 10,000 | 0 |
 | `mixed-10k-wsd-2` | As `mixed-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
 | `mixed-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in mixed precision | 10,000 | 0 |
+| `bf16-10k-wsd` | As `fp32-10k-wsd`, in BF16 wherever Transformer Engine allows (the current code) | 10,000 | 0 |
+| `bf16-10k-wsd-2` | As `bf16-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
+| `bf16-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in BF16 | 10,000 | 0 |
 
 ## Findings
 
-Mixed precision changed the loss by no more than one seed does, and the time
-per update by 5–8%:
+BF16 wherever Transformer Engine allows trained the default model 1.9 times
+and the looped 4-block model 2.2 times as fast as FP32. The loss changed by
+no more than one seed changes it:
 
 | Run | Precision | Validation | Test | s, updates 1,000–10,000 |
 | --- | --- | ---: | ---: | ---: |
 | `fp32-10k-wsd` | FP32 | 1.5109 | 1.6939 | 27.1 |
 | `mixed-10k-wsd` | mixed | 1.5012 | 1.6985 | 25.4 |
 | `mixed-10k-wsd-2` | mixed | 1.5085 | 1.6809 | 25.5 |
+| `bf16-10k-wsd` | BF16 | 1.5088 | 1.6806 | 14.2 |
+| `bf16-10k-wsd-2` | BF16 | 1.5070 | 1.6893 | 14.1 |
 | `fp32-10k-wsd-l4-loops2` | FP32 | 1.4622 | 1.6536 | 79.9 |
 | `mixed-10k-wsd-l4-loops2` | mixed | 1.4647 | 1.6689 | 73.4 |
+| `bf16-10k-wsd-l4-loops2` | BF16 | 1.4582 | 1.6699 | 36.9 |
 
-The two identical mixed runs differ by 0.007 on validation and 0.018 on
-test, and two identical FP32 runs differed by 0.03 on test (below). The time
-column starts at update 1,000 to leave out compilation. `mixed-10k-wsd` took
-46.4 s in all because the validation graph compiled for the first time,
-uncached, after update 250 (16 s); the rerun took 31.6 s, against 32.1 s
-for `fp32-10k-wsd`.
+Identical runs differ here by up to 0.007 on validation and 0.018 on test,
+and two identical FP32 runs differed by 0.03 on test (below). The time
+column starts at update 1,000 to leave out compilation, whose length depends
+on Inductor's cache: a graph compiled for the first time adds about 15 s.
+For that reason `mixed-10k-wsd` and `bf16-10k-wsd` took 46.4 and 32.6 s in
+all. Their reruns took 31.6 and 17.9 s, against 32.1 s for `fp32-10k-wsd`.
 
-Alternating 300-update rounds of the committed FP32 code and the mixed code in
-one process (medians of seven rounds) gave 2.905 against 2.763 ms per update
-at 2 blocks, and 8.489 against 7.943 ms at 4 blocks with `loops = 2`. A
-profile of 100 updates at 2 blocks shows where the time goes:
+Alternating 300-update rounds of the three versions in one process (medians
+of seven rounds) gave these times per update:
+
+| Model | FP32, ms | Mixed, ms | BF16, ms |
+| --- | ---: | ---: | ---: |
+| 2 blocks | 2.941 | 2.782 | 1.538 |
+| 4 blocks, `loops = 2` | 8.590 | 7.966 | 4.001 |
+
+A profile of 100 updates at 2 blocks shows where the time goes:
 
 | Kernels, ms per update | All | Matrix products | Inductor elementwise | Attention | AdamW |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FP32 | 2.88 | 1.44 | 0.76 | 0.52 | 0.08 |
-| Mixed | 2.75 | 1.15 | 0.90 | 0.51 | 0.10 |
+| FP32 | 2.90 | 1.45 | 0.76 | 0.53 | 0.08 |
+| Mixed | 2.76 | 1.15 | 0.90 | 0.51 | 0.10 |
+| BF16 | 1.52 | 0.58 | 0.48 | 0.34 | 0.10 |
 
-The products are small (2,048 rows, 128 to 512 wide), so BF16 and TF32 save
-only 0.29 ms on them, and the casts add 0.15 ms of elementwise work.
-Attention and the elementwise work stay FP32 by design. The 1.46 ms of BF16
-autocast (below) also ran attention, SiLU and the backward products in BF16.
+The products are small (2,048 rows, 128 to 512 wide). The mixed version
+saved only 0.30 ms on them, and its casts added 0.15 ms of elementwise work.
+BF16 also halves the bytes that every elementwise kernel moves, and moves
+attention to the flash kernels. The update stays GPU-bound: its kernels take
+as long as its wall time. The nine gradient conversions of `MasterAdamW`
+take 18 µs per update.
+
+The profile found one more cost. In BF16 the backward of the lookup
+`table[tokens]` ran ATen's sort-based indexing kernel, 133 µs per update.
+`F.embedding` computes the same lookup, and its compiled backward
+accumulates in FP32 in one Triton kernel of 19 µs. The switch took the
+update from 1.689 to 1.534 ms, alternated in one process. BF16 autocast on
+an earlier version of the code took 1.46 ms (below). That measurement used
+separate processes and FP32 masters in the model, so the two times are not
+directly comparable.
 
 `fp32-10k-wsd`, the last FP32 run of the default model, ended at 1.3288 training, 1.5109
 validation and 1.6939 test nats per character, its validation lowest at the

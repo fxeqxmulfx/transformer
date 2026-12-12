@@ -9,11 +9,13 @@ then the last. Both writes of every visit are scaled by 1/sqrt(2E), E visits.
 SSMax multiplies query row n, counted from zero, by s * ln(n + e). Every matrix
 and the table start from N(0, 1/fan-in).
 
-Precision: the matrix products of Q, K, V, the attention output, Up, Down and the tied
-classifier take BF16 operands and return FP32 sums; their backward products take TF32
-operands. Everything else is FP32: attention, RMSNorm, LeRoPE, SSMax, SiLU, the residual
-stream, the loss, the table, the LeRoPE offsets and the SSMax gains. The model stores the
-matrices in BF16; the optimizer keeps their FP32 masters beside the AdamW moments.
+Precision is what NVIDIA Transformer Engine's guide allows in BF16 training. The matrices,
+the table, the activations and the residual stream are BF16, and so are the matrix
+products, forward and backward, and attention. RMSNorm, SiLU and softmax compute in FP32
+inside. FP32 stays where the guide asks for high precision throughout: the loss, with the
+tied classifier summing its logits in FP32, and the exponentials behind LeRoPE's angles.
+The LeRoPE offsets and the SSMax gains are FP32. The optimizer keeps FP32 masters of the
+BF16 parameters beside the AdamW moments.
 """
 
 import math
@@ -29,7 +31,6 @@ from torch import Tensor, nn
 ROW_EPS, QK_EPS = 1e-5, 2.0**-23
 RATE, UPDATES, EVERY, BATCH = 3e-3, 10_000, 250, 32
 WARMUP, COOLDOWN = 0.01, 0.10  # fractions of UPDATES
-MATRICES = ("qkv", "out", "up", "down")  # the BF16 matrices of a block
 
 
 @dataclass(frozen=True)
@@ -54,24 +55,10 @@ def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
     return torch.cat((a * cos - b * sin, b * cos + a * sin), dim=-1)
 
 
-class Linear(torch.autograd.Function):
-    """x w^T from the BF16 values of x and w, summed in FP32. Backward multiplies the FP32
-    incoming gradient by the same BF16 operands in TF32 (main sets TF32 for FP32 products)
-    and returns the weight gradient in FP32 as the gradient of `master`: autograd would
-    round a gradient of the BF16 w itself to BF16. The values of `master` are never read."""
-
-    @staticmethod
-    def forward(ctx, x: Tensor, w: Tensor, master: Tensor) -> Tensor:
-        x16 = x.reshape(-1, x.shape[-1]).bfloat16()
-        ctx.shape = x.shape
-        ctx.save_for_backward(x16, w)
-        return torch.mm(x16, w.t(), out_dtype=torch.float32).view(*x.shape[:-1], w.shape[0])
-
-    @staticmethod
-    def backward(ctx, *grads: Tensor) -> tuple[Tensor, None, Tensor]:
-        x16, w = ctx.saved_tensors
-        g = grads[0].reshape(-1, w.shape[0])
-        return (g @ w.float()).view(ctx.shape), None, g.t() @ x16.float()
+def logits(x: Tensor, table: Tensor) -> Tensor:
+    """The tied classifier, summed in FP32 or wider: its logits feed the loss."""
+    dtype = torch.promote_types(x.dtype, torch.float32)
+    return F.linear(x.to(dtype), table.to(dtype))
 
 
 class Block(nn.Module):
@@ -80,18 +67,12 @@ class Block(nn.Module):
         d, H = c.width, c.ffn
         self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * len(visits(c.layers, c.loops)))
         # Each matrix maps its columns (inputs) to its rows (outputs), drawn from N(0, 1/inputs)
-        # and stored in BF16. The optimizer trains them through FP32 masters in `masters`.
-        self.qkv = nn.Parameter((torch.randn(3 * d, d) / math.sqrt(d)).bfloat16(), False)  # Q, K, V: N(0, 1/d)
-        self.out = nn.Parameter((torch.randn(d, d) / math.sqrt(d)).bfloat16(), False)  # attention output: N(0, 1/d)
-        self.up = nn.Parameter((torch.randn(H, d) / math.sqrt(d)).bfloat16(), False)  # Up: N(0, 1/d)
-        self.down = nn.Parameter((torch.randn(d, H) / math.sqrt(H)).bfloat16(), False)  # Down: N(0, 1/H)
-        self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head: 1
-        self.masters: dict[str, Tensor] = {}
-
-    def mm(self, x: Tensor, name: str) -> Tensor:
-        """x times the BF16 matrix `name`; its weight gradient goes to its FP32 master."""
-        w = getattr(self, name)
-        return Linear.apply(x, w, self.masters.get(name, w))
+        # and stored in BF16.
+        self.qkv = nn.Parameter((torch.randn(3 * d, d) / math.sqrt(d)).bfloat16())  # Q, K, V: N(0, 1/d)
+        self.out = nn.Parameter((torch.randn(d, d) / math.sqrt(d)).bfloat16())  # attention output: N(0, 1/d)
+        self.up = nn.Parameter((torch.randn(H, d) / math.sqrt(d)).bfloat16())  # Up: N(0, 1/d)
+        self.down = nn.Parameter((torch.randn(d, H) / math.sqrt(H)).bfloat16())  # Down: N(0, 1/H)
+        self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head: 1, in FP32
 
     def forward(
         self, x: Tensor, cos: Tensor, sin: Tensor, ssmax: Tensor, cache: Tensor | None = None, t: int = 0
@@ -101,9 +82,9 @@ class Block(nn.Module):
         it attends to every filled slot."""
         B, T, d = x.shape
         h = self.heads
-        q, k, v = self.mm(x, "qkv").view(B, T, 3, h, d // h).unbind(2)
-        q = rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)
-        k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin)
+        q, k, v = F.linear(x, self.qkv).view(B, T, 3, h, d // h).unbind(2)
+        q = (rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)).to(x.dtype)
+        k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin).to(x.dtype)
         q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
         if cache is None:
             a = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1.0)
@@ -111,8 +92,8 @@ class Block(nn.Module):
             slot, filled = t % cache.shape[3], min(t + 1, cache.shape[3])
             cache[0, :, :, slot], cache[1, :, :, slot] = k[:, :, 0], v[:, :, 0]
             a = F.scaled_dot_product_attention(q, cache[0, :, :, :filled], cache[1, :, :, :filled], scale=1.0)
-        x = x + self.gamma * F.rms_norm(self.mm(a.transpose(1, 2).reshape(B, T, d), "out"), (d,), eps=ROW_EPS)
-        return x + self.gamma * F.rms_norm(self.mm(F.silu(self.mm(x, "up")), "down"), (d,), eps=ROW_EPS)
+        x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=ROW_EPS)
+        return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=ROW_EPS)
 
 
 class CapriMilliV2(nn.Module):
@@ -125,8 +106,8 @@ class CapriMilliV2(nn.Module):
         head = c.width // c.heads
         assert c.width % c.heads == 0 and head % 2 == 0
         self.width = c.width
-        self.table = nn.Parameter(torch.randn(c.vocab, c.width) / math.sqrt(c.width))  # tied table: N(0, 1/d)
-        self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0
+        self.table = nn.Parameter((torch.randn(c.vocab, c.width) / math.sqrt(c.width)).bfloat16())  # tied: N(0, 1/d)
+        self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0, in FP32
         self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
         self.order = visits(c.layers, c.loops)
         n = torch.arange(c.context, dtype=torch.float32)
@@ -140,10 +121,10 @@ class CapriMilliV2(nn.Module):
         table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
         angle = self.position[:T, None] * (self.base * self.offset.exp())
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
-        x = table[tokens]
+        x = F.embedding(tokens, table)  # its backward accumulates in FP32; table[tokens] sorts
         for i in self.order:
             x = self.blocks[i](x, cos, sin, self.ssmax[:T])
-        return Linear.apply(x, table.bfloat16(), table)
+        return logits(x, table)
 
     def step(self, tokens: Tensor, t: int, caches: Tensor) -> Tensor:
         """Logits after `tokens` (batch,) at position t, each visit reading and filling its
@@ -153,10 +134,10 @@ class CapriMilliV2(nn.Module):
         table = F.rms_norm(self.table, (self.width,), eps=ROW_EPS)
         angle = t * (self.base * self.offset.exp())
         cos, sin, ssmax = angle.cos(), angle.sin(), self.ssmax[min(t, len(self.position) - 1)]
-        x = table[tokens][:, None]
+        x = F.embedding(tokens, table)[:, None]
         for i, cache in zip(self.order, caches):
             x = self.blocks[i](x, cos, sin, ssmax, cache, t)
-        return Linear.apply(x[:, 0], table.bfloat16(), table)
+        return logits(x[:, 0], table)
 
 
 def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
@@ -180,23 +161,23 @@ def wsd(step: int) -> float:
 
 
 class MasterAdamW(torch.optim.AdamW):
-    """AdamW that keeps an FP32 master of every BF16 matrix of the model beside its moments,
-    updates the masters, and rounds them back into the matrices. The table, the LeRoPE
-    offsets and the SSMax gains are FP32 and trained in place; the offsets and the gains
-    have no weight decay."""
+    """AdamW on FP32 masters of the model's BF16 parameters, kept here beside the moments:
+    each step moves the BF16 gradients into the masters, updates them and rounds them back
+    into the parameters. The FP32 parameters, the LeRoPE offsets and the SSMax gains, are
+    updated in place and without weight decay."""
 
     def __init__(self, model: CapriMilliV2):
-        blocks = [b for b in model.modules() if isinstance(b, Block)]
-        for b in blocks:
-            b.masters = {name: getattr(b, name).float().requires_grad_() for name in MATRICES}
-        self.low = [getattr(b, name) for b in blocks for name in MATRICES]
-        self.masters = [b.masters[name] for b in blocks for name in MATRICES]
-        free = [p for name, p in model.named_parameters() if name == "offset" or name.endswith(".gain")]
-        groups = [{"params": [*self.masters, model.table]}, {"params": free, "weight_decay": 0.0}]
+        self.low: list[Tensor] = [p for p in model.parameters() if p.dtype == torch.bfloat16]
+        self.masters = [p.detach().float() for p in self.low]
+        free = [p for p in model.parameters() if p.dtype != torch.bfloat16]
+        groups = [{"params": self.masters}, {"params": free, "weight_decay": 0.0}]
         super().__init__(groups, lr=RATE, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True)
 
     @torch.no_grad()
     def step(self, closure=None):
+        for low, master in zip(self.low, self.masters):
+            assert low.grad is not None
+            master.grad, low.grad = low.grad.float(), None
         loss = super().step(closure)
         torch._foreach_copy_(self.low, self.masters)
         return loss
@@ -208,13 +189,10 @@ def optimizer(model: CapriMilliV2) -> tuple[MasterAdamW, torch.optim.lr_schedule
     return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: wsd(s + 1))
 
 
-def compiled(
-    model: CapriMilliV2, opt: MasterAdamW, train: Tensor, T: int
-) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
+def compiled(model: CapriMilliV2, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
     """Losses in nats per character, compiled into CUDA graphs: of the training windows
     that begin at `starts`, and of a whole text read in consecutive windows."""
-    for t in (train, *opt.masters):
-        torch._dynamo.mark_static_address(t)  # no copy into the graph per replay
+    torch._dynamo.mark_static_address(train)  # no copy of the text into the graph per replay
     span = torch.arange(T + 1, device="cuda")
 
     @torch.compile(mode="reduce-overhead", fullgraph=True, dynamic=False)
@@ -249,7 +227,8 @@ def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     the keys and values of the last `context` positions of every visit, and the new position
     attends to them. Past `context`, keys of later blocks carry what their positions saw
     before the window, unlike a model rerun on the last `context` characters."""
-    caches = torch.zeros(len(model.order), 2, 1, c.heads, c.context, c.width // c.heads, device="cuda")
+    shape = (len(model.order), 2, 1, c.heads, c.context, c.width // c.heads)
+    caches = torch.zeros(shape, dtype=model.table.dtype, device="cuda")
     tokens = [(chars == ord("\n")).nonzero()[0].cuda()]
     for t in range(n):
         probs = model.step(tokens[-1], t, caches).softmax(-1)
@@ -259,12 +238,11 @@ def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
 
 def main() -> None:
     torch.manual_seed(0)
-    torch.backends.cuda.matmul.fp32_precision = "tf32"  # the backward products of Linear
     chars, train, valid, test = load(Path(__file__).with_name("tinyshakespeare.txt"))
     c = Config(len(chars))
     model = CapriMilliV2(c).cuda()
     opt, schedule = optimizer(model)
-    loss, score = compiled(model, opt, train, c.context)
+    loss, score = compiled(model, train, c.context)
     total, start = torch.zeros((), device="cuda"), time.perf_counter()
     for step in range(1, UPDATES + 1):
         total += update(model, opt, loss, torch.randint(len(train) - c.context, (BATCH,), device="cuda"))
