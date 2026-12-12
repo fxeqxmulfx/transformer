@@ -106,18 +106,22 @@ example := eventually_le_of_rate (η := fun t => 1 / (t : ℝ)) (a := fun _ => 0
   (fun t => by simp only [mul_zero, zero_add, one_mul]; positivity) one_pos
 
 /-- Lemma A.1 with the missing hypothesis `a_t ≥ 0` for every `t` (the source assumes only
-`a_0 ≥ 0`): then `a_t → 0`. -/
+`a_0 ≥ 0`): then `a_t → 0`. The source's `C > 0` is not needed. -/
 theorem tendsto_zero_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ η (t + 1))
     (hη0 : Tendsto η atTop (𝓝 0))
-    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop) (hC : 0 < C)
+    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop)
     (hnn : ∀ t, 0 ≤ a t)
     (ha : ∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) :
     Tendsto a atTop (𝓝 0) := by
-  sorry
+  refine tendsto_order.2 ⟨fun b hb => Eventually.of_forall fun t => hb.trans_le (hnn t),
+    fun b hb => ?_⟩
+  filter_upwards [eventually_le_of_rate hη hη0 hsum ⟨0, by rintro _ ⟨t, rfl⟩; exact hnn t⟩
+    ha (half_pos hb)] with t ht
+  linarith
 
 example : Tendsto (fun _ : ℕ => (0 : ℝ)) atTop (𝓝 0) :=
   tendsto_zero_of_rate (η := fun t => 1 / (t : ℝ)) (C := 1) (fun t => by positivity)
-    harmonic_rates.1 harmonic_rates.2 one_pos (fun _ => le_rfl) fun t => by
+    harmonic_rates.1 harmonic_rates.2 (fun _ => le_rfl) fun t => by
       simp only [mul_zero, zero_add, one_mul]; positivity
 
 /-- Lemma A.1 as stated is false: `η_t = 1/t`, `C = 1`, `a_0 = 0` and `a_t = −1` for `t ≥ 1`
