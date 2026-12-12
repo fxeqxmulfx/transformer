@@ -1,17 +1,27 @@
-# Transformer v1 on Tiny Shakespeare
+# Capri-Milli v2 on Tiny Shakespeare
 
-The code of the Field Notes article "How to build a transformer v1": the
-smallest compiled PyTorch program that trains the model. How low does its
-test cross entropy go on the characters of Tiny Shakespeare, and how fast
-does it train on one RTX 3050 Laptop GPU?
+Capri-Milli v2, the model of the Field Notes article "How to build a
+transformer v1", in the smallest compiled PyTorch program that trains it.
+How low does its test cross entropy go on the characters of Tiny
+Shakespeare, and how fast does it train on one RTX 3050 Laptop GPU?
+
+[Capri-Milli v1](../../src/Transformer/CapriMilli/V1.lean) uses
+attention mask 12290 and stack mask 675. Version 2 changes three sites:
+- Projected Q and K get separate RMSNorms (24) instead of one shared
+  divisor (4096).
+- There is no RMSNorm on the score row before SSMax (8192 is off).
+- There is no RMSNorm between SiLU and Down (675 − 32 = 643).
+
+Version 2 also runs each block once. It is the same as v1 with a single
+middle-stack pass, apart from those three sites.
 
 The program is Python, by the user's request of 2026-12-12, an exception
 to the Rust/Kernite rule of `AGENTS.md`. It is one file,
-[`transformer_v1.py`](transformer_v1.py), run with uv and checked with ty.
+[`capri_milli_v2.py`](capri_milli_v2.py), run with uv and checked with ty.
 
 ## Model
 
-| Part | Transformer v1 |
+| Part | Capri-Milli v2 |
 | --- | --- |
 | Tokens | The 65 distinct characters of the text |
 | Embedding | One table, its rows RMS-normalized (ε = 10⁻⁵), for both lookup and classifier (stack mask 643) |
@@ -65,10 +75,10 @@ independently written forward under a band mask to 9 · 10⁻¹⁵.
 ## Running
 
 ```sh
-cd experiments/transformer_v1
+cd experiments/capri_milli_v2
 uv sync                                   # torch 2.15.0+cu134, the newest CUDA build
-uv run transformer_v1.py | tee runs/LABEL.log
-uv run ty check transformer_v1.py
+uv run capri_milli_v2.py | tee runs/LABEL.log
+uv run ty check capri_milli_v2.py
 ```
 
 ## Runs
@@ -76,6 +86,7 @@ uv run ty check transformer_v1.py
 | Label | Precision | Updates | Seed |
 | --- | --- | ---: | ---: |
 | `fp32-10k` | FP32 | 10,000 | 0 |
+| `fp32-10k-renamed` | FP32, the same training after the KV cache and the rename | 10,000 | 0 |
 
 ## Findings
 
@@ -85,8 +96,17 @@ validation score was 1.5537, at update 9,750, and validation was still
 falling. Test runs higher than validation because the last 5% of the text
 is harder. On the same split, GPTMini's best-validation models under
 AMSGradW reached 1.6254 on test. Those runs used a tuned rate, early stopping
-and model selection, none of which v1 has yet, so the two numbers do not
+and model selection, none of which v2 has yet, so the two numbers do not
 yet compare architectures.
+
+Runs at one seed are not reproducible bit for bit on the GPU. Neither the
+KV cache nor the rename changes the training arithmetic. Still,
+`fp32-10k-renamed` ended at 1.3916 training, 1.5556 validation and 1.7474
+test, against 1.3905, 1.5563 and 1.7195. The two curves are equal at the
+first score (update 250) and first differ at update 500, by 10⁻⁴ on
+validation. Over the 40 scores, they differ by at most 0.0018 in training
+loss and 0.0128 in validation loss. The likely cause is the GPU's
+nondeterministic reductions in the backward pass.
 
 The initial draws alone move these numbers. An earlier version of the file
 built the matrices with `nn.Linear` and then redrew them, which consumed the

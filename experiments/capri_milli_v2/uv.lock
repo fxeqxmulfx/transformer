@@ -3,6 +3,29 @@ revision = 5
 requires-python = "==3.15.*"
 
 [[package]]
+name = "capri-milli-v2"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "numpy" },
+    { name = "torch" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy" },
+    { name = "torch", specifier = "==2.15.0", index = "https://download.pytorch.org/whl/cu134" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = ">=1.4.0" }]
+
+[[package]]
 name = "cuda-toolkit"
 version = "13.4.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -364,29 +387,6 @@ wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu134/torch-2.15.0%2Bcu134-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:0b4ec7cea3a52e8cf1bce4244b57dae15e5b7555c0d6093e50e6a1a5a161c95d", upload-time = "2026-10-28T17:36:35Z" },
     { url = "https://download-r2.pytorch.org/whl/cu134/torch-2.15.0%2Bcu134-cp315-cp315t-win_amd64.whl", hash = "sha256:4a16a3fb1af289e55775e078a530224d72a91b88240647b601e0a24ccb186aaa", upload-time = "2026-10-28T17:37:34Z" },
 ]
-
-[[package]]
-name = "transformer-v1"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "numpy" },
-    { name = "torch" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "ty" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "numpy" },
-    { name = "torch", specifier = "==2.15.0", index = "https://download.pytorch.org/whl/cu134" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "ty", specifier = ">=1.4.0" }]
 
 [[package]]
 name = "triton"

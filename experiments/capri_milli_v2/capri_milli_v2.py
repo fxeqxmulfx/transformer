@@ -1,4 +1,4 @@
-"""Transformer v1 of the Field Notes article "How to build a transformer v1",
+"""Capri-Milli v2, the model of the Field Notes article "How to build a transformer v1",
 trained in FP32 on the characters of Tiny Shakespeare.
 
 Stack mask 643: RMS-normalized tied embedding rows serve lookup and classifier,
@@ -72,7 +72,7 @@ class Block(nn.Module):
         return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=ROW_EPS)
 
 
-class Transformer(nn.Module):
+class CapriMilliV2(nn.Module):
     position: Tensor  # 0, ..., context - 1
     base: Tensor  # the rotary base frequency of each band
     ssmax: Tensor  # ln(n + e) / sqrt(head width) of query row n
@@ -125,7 +125,7 @@ def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     return chars, data[: n * 9 // 10], data[n * 9 // 10 : n * 19 // 20], data[n * 19 // 20 :]
 
 
-def optimizer(model: Transformer) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LambdaLR]:
+def optimizer(model: CapriMilliV2) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LambdaLR]:
     """AdamW without weight decay on the LeRoPE offsets, and ten updates of linear warmup."""
     rest = [p for name, p in model.named_parameters() if name != "offset"]
     groups = [{"params": rest}, {"params": [model.offset], "weight_decay": 0.0}]
@@ -133,7 +133,7 @@ def optimizer(model: Transformer) -> tuple[torch.optim.AdamW, torch.optim.lr_sch
     return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(s + 1, WARMUP) / WARMUP)
 
 
-def compiled(model: Transformer, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
+def compiled(model: CapriMilliV2, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
     """Losses in nats per character, compiled into CUDA graphs: of the training windows
     that begin at `starts`, and of a whole text read in consecutive windows."""
     torch._dynamo.mark_static_address(train)  # no copy of the text into the graph per replay
@@ -153,7 +153,7 @@ def compiled(model: Transformer, train: Tensor, T: int) -> tuple[Callable[[Tenso
     return loss, score
 
 
-def update(model: Transformer, opt: torch.optim.Optimizer, loss: Callable[[Tensor], Tensor], starts: Tensor) -> Tensor:
+def update(model: CapriMilliV2, opt: torch.optim.Optimizer, loss: Callable[[Tensor], Tensor], starts: Tensor) -> Tensor:
     """One AdamW update; the gradient of the LeRoPE offsets is capped at norm 1."""
     value = loss(starts)
     value.backward()
@@ -166,7 +166,7 @@ def update(model: Transformer, opt: torch.optim.Optimizer, loss: Callable[[Tenso
 
 
 @torch.no_grad()
-def sample(model: Transformer, chars: Tensor, c: Config, n: int = 500) -> str:
+def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     """`n` characters drawn after a newline. Each position is computed once: a KV cache keeps
     the keys and values of the last `context` positions of every block, and the new position
     attends to them. Past `context`, keys of later blocks carry what their positions saw
@@ -183,7 +183,7 @@ def main() -> None:
     torch.manual_seed(0)
     chars, train, valid, test = load(Path(__file__).with_name("tinyshakespeare.txt"))
     c = Config(len(chars))
-    model = Transformer(c).cuda()
+    model = CapriMilliV2(c).cuda()
     opt, warmup = optimizer(model)
     loss, score = compiled(model, train, c.context)
     total, start = torch.zeros((), device="cuda"), time.perf_counter()
