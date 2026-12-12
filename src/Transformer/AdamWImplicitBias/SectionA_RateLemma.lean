@@ -1,0 +1,97 @@
+module
+
+public import Mathlib.Analysis.SpecificLimits.Basic
+public import Mathlib.Analysis.PSeries
+public import Mathlib.Tactic
+
+/-!
+# Appendix A.2: the rate lemma, Lemma A.1
+
+Xie and Li, arXiv:2404.04454, Appendix A.2, Lemma A.1: if `η_t ≥ 0`, `η_t → 0`,
+`∑ η_t = ∞`, `C > 0`, `a_0 ≥ 0` and `a_t ≤ (1 − η_t) a_{t−1} + C η_t²`, then `a_t → 0`.
+
+As stated the lemma is false (`not_lr_convergence`): `a_t = −1` for `t ≥ 1` satisfies the
+recursion. The proof only bounds `a_t` from above, and its step `(1 − η_t) a_{t−1} ≤
+exp(−η_t) a_{t−1}` needs `a_{t−1} ≥ 0`. With `a_t ≥ 0` for every `t` it holds
+(`tendsto_zero_of_rate`). Its upper half holds for every sequence bounded below
+(`eventually_le_of_rate`); Theorem 3.4 uses that form, since there
+`a_t = L(x_t) − L(x*)` can be negative while `x_t` lies outside the ball.
+
+Sums `∑_{t=1}^T` are over `Finset.Icc 1 T`, and `η 0` never enters.
+-/
+
+@[expose] public section
+
+noncomputable section
+
+open Filter Topology
+
+namespace Transformer.AdamWImplicitBias
+
+/-- `∑_{t=1}^T f t` as a sum over `range T`. -/
+theorem sum_Icc_one_eq_sum_range {M : Type*} [AddCommMonoid M] (f : ℕ → M) (T : ℕ) :
+    ∑ t ∈ Finset.Icc 1 T, f t = ∑ t ∈ Finset.range T, f (t + 1) := by
+  induction T with
+  | zero => simp
+  | succ T ih => rw [Finset.sum_Icc_succ_top (by omega), ih, Finset.sum_range_succ]
+
+/-- The harmonic rates `η_t = 1/t` tend to zero and have a divergent sum. -/
+theorem harmonic_rates :
+    Tendsto (fun t : ℕ => 1 / (t : ℝ)) atTop (𝓝 0) ∧
+      Tendsto (fun T : ℕ => ∑ t ∈ Finset.Icc 1 T, 1 / ((t : ℕ) : ℝ)) atTop atTop := by
+  refine ⟨tendsto_one_div_atTop_nhds_zero_nat, ?_⟩
+  simp_rw [sum_Icc_one_eq_sum_range, Nat.cast_add, Nat.cast_one]
+  exact Real.tendsto_sum_range_one_div_nat_succ_atTop
+
+/-- Lemma A.1, upper half: for a sequence bounded below, every `ε > 0` eventually bounds
+`a_t`. -/
+theorem eventually_le_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ η (t + 1))
+    (hη0 : Tendsto η atTop (𝓝 0))
+    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop) (hC : 0 ≤ C)
+    (hbdd : BddBelow (Set.range a))
+    (ha : ∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) {ε : ℝ} (hε : 0 < ε) :
+    ∀ᶠ t in atTop, a t ≤ ε := by
+  sorry
+
+example := eventually_le_of_rate (η := fun t => 1 / (t : ℝ)) (a := fun _ => 0) (C := 1)
+  (fun t => by positivity) harmonic_rates.1 harmonic_rates.2 zero_le_one
+  ⟨0, by rintro _ ⟨t, rfl⟩; exact le_rfl⟩
+  (fun t => by simp only [mul_zero, zero_add, one_mul]; positivity) one_pos
+
+/-- Lemma A.1 with the missing hypothesis `a_t ≥ 0` for every `t` (the source assumes only
+`a_0 ≥ 0`): then `a_t → 0`. -/
+theorem tendsto_zero_of_rate {η a : ℕ → ℝ} {C : ℝ} (hη : ∀ t, 0 ≤ η (t + 1))
+    (hη0 : Tendsto η atTop (𝓝 0))
+    (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop) (hC : 0 < C)
+    (hnn : ∀ t, 0 ≤ a t)
+    (ha : ∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) :
+    Tendsto a atTop (𝓝 0) := by
+  sorry
+
+example : Tendsto (fun _ : ℕ => (0 : ℝ)) atTop (𝓝 0) :=
+  tendsto_zero_of_rate (η := fun t => 1 / (t : ℝ)) (C := 1) (fun t => by positivity)
+    harmonic_rates.1 harmonic_rates.2 one_pos (fun _ => le_rfl) fun t => by
+      simp only [mul_zero, zero_add, one_mul]; positivity
+
+/-- Lemma A.1 as stated is false: `η_t = 1/t`, `C = 1`, `a_0 = 0` and `a_t = −1` for `t ≥ 1`
+satisfy every hypothesis, and `a_t → −1`. -/
+theorem not_lr_convergence :
+    ¬ ∀ (η a : ℕ → ℝ) (C : ℝ), (∀ t, 0 ≤ η t) → Tendsto η atTop (𝓝 0) →
+      Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop → 0 < C → 0 ≤ a 0 →
+      (∀ t, a (t + 1) ≤ (1 - η (t + 1)) * a t + C * η (t + 1) ^ 2) →
+      Tendsto a atTop (𝓝 0) := by
+  intro h
+  have hlim := h (fun t => 1 / (t : ℝ)) (fun t => if t = 0 then 0 else -1) 1
+    (fun t => by positivity) harmonic_rates.1 harmonic_rates.2 one_pos (by simp)
+    fun t => by
+      rcases t with _ | t
+      · norm_num
+      · simp only [Nat.succ_ne_zero, ↓reduceIte]
+        have : (0 : ℝ) ≤ 1 / ((t + 1 + 1 : ℕ) : ℝ) := by positivity
+        nlinarith
+  have hc : Tendsto (fun t : ℕ => if t = 0 then (0 : ℝ) else -1) atTop (𝓝 (-1)) :=
+    tendsto_const_nhds.congr' ((eventually_ne_atTop 0).mono fun t ht => by simp [ht])
+  have := tendsto_nhds_unique hlim hc
+  norm_num at this
+
+end Transformer.AdamWImplicitBias

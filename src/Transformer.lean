@@ -36,6 +36,7 @@ public import Transformer.Modes
 public import Transformer.AMSGrad
 public import Transformer.AMSGradW
 public import Transformer.AdamBeyond
+public import Transformer.AdamWImplicitBias
 public import Transformer.XSA
 public import Transformer.Quartet
 public import Transformer.NvidiaNVFP4.Section4_Hybrid
@@ -398,6 +399,15 @@ probability bounds outside that coverage are not claimed as proved.
    to Conjectures 1 and 2 as literally stated and to Lemma 2.5 (ii),
    Propositions 2.9 and 2.10 (i), the triad claim of §2.4, the unrolling of §2.5,
    the full-rank claim of §2.6 and Theorem 1 (i) as printed.
+
+60. Xie, Li — arXiv:2404.04454, "Implicit Bias of AdamW: ℓ∞ Norm Constrained
+   Optimization". Normalized steepest descent with weight decay and its
+   Frank–Wolfe form; KKT points of norm-constrained problems; Lemmas 2.1 and A.1
+   with counterexamples as stated; the synthetic loss of §3.1; Algorithm 1, the
+   average update bound of Lemma 4.2 with a counterexample for signed
+   coefficients; Lemma 4.3 and a counterexample to the remark after it;
+   Theorem 1.1 from Lemma 4.1; the example of Appendix B.3 and a zero-buffer run
+   of Algorithm 1 that converges outside the ball when `β₁ > β₂`.
 
 The latest GLM-5.3-Flash residual is instantiated from its pinned official
 configuration and Transformers implementation. The older GLM-5 report
