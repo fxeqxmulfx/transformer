@@ -31,10 +31,10 @@ foreach(target centi-two-pass centi-v2 centi-v3)
 endforeach()
 
 # The two-pass model of model_v3.md in plain CUDA: cuBLAS and kernels, no LibTorch.
-add_executable(centi-v3-cuda v3_cuda_main.cpp v3_cuda.cu two_pass_attention.cu two_pass_mma.cu two_pass_rows.cu)
+add_executable(centi-v3-cuda v3_cuda_main.cpp v3_cuda.cu v3_ffn.cu two_pass_attention.cu two_pass_mma.cu two_pass_rows.cu)
 target_link_libraries(centi-v3-cuda PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
 # Its check against centi-v3 in FP64.
-add_executable(centi-v3-cuda-check v3_cuda_check.cpp v3_cuda.cu v3_model.cpp ${KERNELS})
+add_executable(centi-v3-cuda-check v3_cuda_check.cpp v3_cuda.cu v3_ffn.cu v3_model.cpp ${KERNELS})
 target_include_directories(centi-v3-cuda-check SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
 target_link_libraries(centi-v3-cuda-check PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
@@ -45,3 +45,8 @@ endforeach()
 # the grouped ones within the rounding of TF32, and their speed (--time).
 add_executable(centi-attention-check attention_check.cu two_pass_attention.cu two_pass_mma.cu)
 target_link_libraries(centi-attention-check PRIVATE CUDA::cudart)
+
+# The fused feed-forward kernels of centi-v3-cuda against an FP64 reference with TF32 operands, and their
+# speed (--time).
+add_executable(centi-ffn-check ffn_check.cu v3_ffn.cu)
+target_link_libraries(centi-ffn-check PRIVATE CUDA::cudart)

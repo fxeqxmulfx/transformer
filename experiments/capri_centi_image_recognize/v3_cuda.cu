@@ -16,7 +16,7 @@
 
 // two_pass_attention.cu and two_pass_rows.cu
 int two_pass_attention_row_blocks(int P);
-extern bool two_pass_attention_tensor; // the attention on tensor cores in TF32, with the matrix products
+extern bool two_pass_attention_tensor; // TF32 on: the attention and the feed-forward halves on tensor cores
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
@@ -30,6 +30,12 @@ void two_pass_attention_backward(const float *q, const float *k, const float *v,
 void two_pass_rms_forward(const float *x, float *y, float *inv, long rows, int d, cudaStream_t stream);
 void two_pass_rms_backward(const float *x, const float *inv, const float *dy, float *dx, long rows, int d,
                            cudaStream_t stream);
+// v3_ffn.cu
+bool v3_ffn_fits(int d, int inner);
+void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
+                    cudaStream_t stream);
+void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
+                     long R, float gamma, cudaStream_t stream);
 
 namespace v3cuda {
 using centi::require;
@@ -686,6 +692,10 @@ void gemm(Net &n, bool ta, bool tb, long M, long N, long K, const float *A, cons
                    int(tb ? K : N), A, int(ta ? M : K), &beta, C, int(N)));
 }
 float *grad(Net &n, int part) { return n.grads[part].p; }
+// The feed-forward half of a block runs in v3_ffn.cu, one kernel each way, with TF32 on and the widths it serves;
+// the kernels keep silu(U), W_down's output and its RMS out of memory, so Su, Dn and invD then stay unused in
+// the forward pass, and the backward pass writes Su for the gradient of W_down.
+bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v3_ffn_fits(n.cfg.d, n.cfg.inner); }
 
 // q, k, v of visit e of the rows of b, from W_qkv's output.
 void project(Net &n, Kind &k, const Batch &b, int e) {
@@ -724,9 +734,15 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     LAUNCHED();
     gemm(n, false, false, R, d, d, k.att(e), n.params.p + n.off.wo[l], k.O(e));
     residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
-    gemm(n, false, false, R, I, d, k.Y(e), n.params.p + n.off.wup[l], k.U(e));
+    const float *Wup = n.params.p + n.off.wup[l], *Wdown = n.params.p + n.off.wdown[l];
+    if (fused_ffn(n)) {
+        v3_ffn_forward(k.Y(e), Wup, Wdown, k.U(e), k.X(e + 1), R, n.gamma, S(n));
+        LAUNCHED();
+        return;
+    }
+    gemm(n, false, false, R, I, d, k.Y(e), Wup, k.U(e));
     silu_forward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), k.Su(e), R * I);
-    gemm(n, false, false, R, d, I, k.Su(e), n.params.p + n.off.wdown[l], k.Dn(e));
+    gemm(n, false, false, R, d, I, k.Su(e), Wdown, k.Dn(e));
     residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Y(e), k.Dn(e), k.X(e + 1), k.invD(e), R, d, n.gamma);
     LAUNCHED();
 }
@@ -740,12 +756,18 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     const Attention &a = *b.attention;
     float *g = grad(n, part);
     // OUT = Y + γ rms(silu(Y W_up) W_down)
-    residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Dn(e), k.invD(e), dX, n.t64a.p, R, d, n.gamma);
+    const float *Wup = n.params.p + n.off.wup[l], *Wdown = n.params.p + n.off.wdown[l];
+    if (fused_ffn(n)) {
+        v3_ffn_backward(k.U(e), Wup, Wdown, dX, k.Su(e), n.t64a.p, n.dU.p, R, n.gamma, S(n));
+        LAUNCHED();
+    } else {
+        residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Dn(e), k.invD(e), dX, n.t64a.p, R, d, n.gamma);
+        gemm(n, false, true, R, I, d, n.t64a.p, Wdown, n.dU.p);
+        silu_backward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), n.dU.p, n.dU.p, R * I);
+        gemm(n, false, true, R, d, I, n.dU.p, Wup, dX, 1);
+    }
     gemm(n, true, false, I, d, R, k.Su(e), n.t64a.p, g + n.off.wdown[l], 1);
-    gemm(n, false, true, R, I, d, n.t64a.p, n.params.p + n.off.wdown[l], n.dU.p);
-    silu_backward<<<blocks(R * I), Threads, 0, S(n)>>>(k.U(e), n.dU.p, n.dU.p, R * I);
     gemm(n, true, false, d, I, R, k.Y(e), n.dU.p, g + n.off.wup[l], 1);
-    gemm(n, false, true, R, d, I, n.dU.p, n.params.p + n.off.wup[l], dX, 1);
     // Y = X + γ rms(att W_O)
     residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
     gemm(n, true, false, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l], 1);

@@ -21,6 +21,7 @@
 // The loops are the cost: with 16 channels a score takes 32 multiply-adds on the tensor cores and about as
 // many instructions around them. Steps of 8 keys that every row of a warp sees run without masks, and the
 // exponentials are single ex2 instructions with log2(e) folded into f and the offsets.
+#include "tensor_core.cuh"
 #include <cuda_runtime.h>
 #include <cmath>
 #include <cstdint>
@@ -43,22 +44,10 @@ __device__ size_t out_row(const Shapes &s, int bh, int j, int p) {
                       : (size_t(bh / s.H) * s.T * s.P + r) * s.os + size_t(bh % s.H) * DH;
 }
 
-__device__ uint32_t tf32(float x) {
-    uint32_t r;
-    asm("cvt.rna.tf32.f32 %0, %1;" : "=r"(r) : "f"(x));
-    return r;
-}
 __device__ float ex2(float x) {
     float r;
     asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(r) : "f"(x));
     return r;
-}
-// c += a b: a 16 × 8, b 8 × 8, both TF32, c FP32.
-__device__ void mma(float (&c)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
-    asm("mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
-        "{%0,%1,%2,%3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 
 __device__ int place(int r) { return r ^ ((r >> 2) & 1); }
