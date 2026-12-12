@@ -98,14 +98,16 @@ too. The guide does not mention TF32.
 
 So the matrices, the table, the activations and the residual stream are
 BF16. Every matrix product, forward and backward, takes BF16 operands,
-accumulates in FP32 and stores BF16. Attention runs in PyTorch's BF16 flash
+accumulates in FP32 and, except for the logits, stores BF16. Attention runs in PyTorch's BF16 flash
 kernels, which keep the softmax in FP32 inside. RMSNorm, SiLU and the LeRoPE
 rotation compute in FP32 inside the compiled kernels and store BF16. FP32
 remains in four places:
 
-- The tied classifier sums its logits in FP32 from the BF16 values of the
-  stream and the table, because they feed the loss. At initialization a
-  logit is near 129, where BF16 values are 1 apart.
+- The logits. The tied classifier multiplies BF16 operands but returns the
+  FP32 sums, because they feed the loss: at initialization a logit is near
+  129, where BF16 values are 1 apart. `torch.mm` with `out_dtype` computes
+  this but has no derivative, so `Logits` supplies the backward. It rounds
+  the incoming gradient to BF16 and runs both products in BF16.
 - The loss.
 - The LeRoPE offsets α and the angles, cosines and sines built from exp(α).
 - The SSMax gains.
@@ -159,14 +161,17 @@ uv run ty check capri_milli_v2.py
 | `mixed-10k-wsd` | As `fp32-10k-wsd`, in mixed precision with the masters in the optimizer (commit 369636202) | 10,000 | 0 |
 | `mixed-10k-wsd-2` | As `mixed-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
 | `mixed-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in mixed precision | 10,000 | 0 |
-| `bf16-10k-wsd` | As `fp32-10k-wsd`, in BF16 wherever Transformer Engine allows (the current code) | 10,000 | 0 |
+| `bf16-10k-wsd` | As `fp32-10k-wsd`, in BF16 wherever Transformer Engine allows, with an FP32 classifier product (commit 41166c0f0) | 10,000 | 0 |
 | `bf16-10k-wsd-2` | As `bf16-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
 | `bf16-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in BF16 | 10,000 | 0 |
+| `bf16-cls-10k-wsd` | As `bf16-10k-wsd`, with the classifier's product in BF16 and FP32 logits (the current code) | 10,000 | 0 |
+| `bf16-cls-10k-wsd-2` | As `bf16-cls-10k-wsd`, rerun | 10,000 | 0 |
+| `bf16-cls-10k-wsd-l4-loops2` | As `bf16-10k-wsd-l4-loops2`, with the classifier's product in BF16 | 10,000 | 0 |
 
 ## Findings
 
-BF16 wherever Transformer Engine allows trained the default model 1.9 times
-and the looped 4-block model 2.2 times as fast as FP32. The loss changed by
+BF16 wherever Transformer Engine allows trained the default model 2.0 times
+and the looped 4-block model 2.2 times as fast as FP32. Validation changed by
 no more than one seed changes it:
 
 | Run | Precision | Validation | Test | s, updates 1,000–10,000 |
@@ -176,12 +181,19 @@ no more than one seed changes it:
 | `mixed-10k-wsd-2` | mixed | 1.5085 | 1.6809 | 25.5 |
 | `bf16-10k-wsd` | BF16 | 1.5088 | 1.6806 | 14.2 |
 | `bf16-10k-wsd-2` | BF16 | 1.5070 | 1.6893 | 14.1 |
+| `bf16-cls-10k-wsd` | BF16, BF16 classifier | 1.5122 | 1.6706 | 13.3 |
+| `bf16-cls-10k-wsd-2` | BF16, BF16 classifier | 1.5112 | 1.6667 | 13.3 |
 | `fp32-10k-wsd-l4-loops2` | FP32 | 1.4622 | 1.6536 | 79.9 |
 | `mixed-10k-wsd-l4-loops2` | mixed | 1.4647 | 1.6689 | 73.4 |
 | `bf16-10k-wsd-l4-loops2` | BF16 | 1.4582 | 1.6699 | 36.9 |
+| `bf16-cls-10k-wsd-l4-loops2` | BF16, BF16 classifier | 1.4623 | 1.6934 | 36.5 |
 
 Identical runs differ here by up to 0.007 on validation and 0.018 on test,
-and two identical FP32 runs differed by 0.03 on test (below). The time
+and two identical FP32 runs differed by 0.03 on test (below). At 4 blocks
+with `loops = 2`, though, the four test scores rise as precision falls, from
+1.6536 to 1.6934, while validation stays within 1.4582–1.4647. With one run
+each and test swings of 0.03–0.05 from noise alone, this cannot say whether
+precision costs anything on test. The time
 column starts at update 1,000 to leave out compilation, whose length depends
 on Inductor's cache: a graph compiled for the first time adds about 15 s.
 For that reason `mixed-10k-wsd` and `bf16-10k-wsd` took 46.4 and 32.6 s in
@@ -218,6 +230,11 @@ update from 1.689 to 1.534 ms, alternated in one process. BF16 autocast on
 an earlier version of the code took 1.46 ms (below). That measurement used
 separate processes and FP32 masters in the model, so the two times are not
 directly comparable.
+
+The last FP32 matrix product, the classifier's, now takes BF16 operands and
+still returns FP32 logits. Alternated against the FP32 product in one
+process, it cut the update from 1.536 to 1.438 ms at 2 blocks and from 3.987
+to 3.939 ms at 4 blocks with `loops = 2`.
 
 `fp32-10k-wsd`, the last FP32 run of the default model, ended at 1.3288 training, 1.5109
 validation and 1.6939 test nats per character, its validation lowest at the

@@ -13,7 +13,8 @@ Precision is what NVIDIA Transformer Engine's guide allows in BF16 training. The
 the table, the activations and the residual stream are BF16, and so are the matrix
 products, forward and backward, and attention. RMSNorm, SiLU and softmax compute in FP32
 inside. FP32 stays where the guide asks for high precision throughout: the loss, with the
-tied classifier summing its logits in FP32, and the exponentials behind LeRoPE's angles.
+tied classifier running its product in BF16 and returning FP32 logits, and the exponentials
+behind LeRoPE's angles.
 The LeRoPE offsets and the SSMax gains are FP32. The optimizer keeps FP32 masters of the
 BF16 parameters beside the AdamW moments.
 """
@@ -55,10 +56,22 @@ def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
     return torch.cat((a * cos - b * sin, b * cos + a * sin), dim=-1)
 
 
-def logits(x: Tensor, table: Tensor) -> Tensor:
-    """The tied classifier, summed in FP32 or wider: its logits feed the loss."""
-    dtype = torch.promote_types(x.dtype, torch.float32)
-    return F.linear(x.to(dtype), table.to(dtype))
+class Logits(torch.autograd.Function):
+    """The tied classifier x table^T: a product of BF16 operands that returns its FP32 sums,
+    since the logits feed the loss. Backward rounds the incoming gradient to BF16 and runs
+    both products in BF16. Wider operands keep their own dtype throughout."""
+
+    @staticmethod
+    def forward(ctx, x: Tensor, table: Tensor) -> Tensor:
+        ctx.save_for_backward(x, table)
+        a, b, out = x.flatten(0, -2), table.t(), torch.promote_types(x.dtype, torch.float32)
+        return (a @ b if out == x.dtype else torch.mm(a, b, out_dtype=out)).view(*x.shape[:-1], -1)
+
+    @staticmethod
+    def backward(ctx, *grads: Tensor) -> tuple[Tensor, Tensor]:
+        x, table = ctx.saved_tensors
+        g = grads[0].flatten(0, -2).to(x.dtype)
+        return (g @ table).view(x.shape), g.t() @ x.flatten(0, -2)
 
 
 class Block(nn.Module):
@@ -124,7 +137,7 @@ class CapriMilliV2(nn.Module):
         x = F.embedding(tokens, table)  # its backward accumulates in FP32; table[tokens] sorts
         for i in self.order:
             x = self.blocks[i](x, cos, sin, self.ssmax[:T])
-        return logits(x, table)
+        return Logits.apply(x, table)
 
     def step(self, tokens: Tensor, t: int, caches: Tensor) -> Tensor:
         """Logits after `tokens` (batch,) at position t, each visit reading and filling its
@@ -137,7 +150,7 @@ class CapriMilliV2(nn.Module):
         x = F.embedding(tokens, table)[:, None]
         for i, cache in zip(self.order, caches):
             x = self.blocks[i](x, cos, sin, ssmax, cache, t)
-        return logits(x[:, 0], table)
+        return Logits.apply(x[:, 0], table)
 
 
 def load(path: Path) -> tuple[Tensor, Tensor, Tensor, Tensor]:
