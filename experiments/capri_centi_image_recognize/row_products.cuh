@@ -1,7 +1,7 @@
 // Products of rows of 64 with small weights on tensor cores, for the fused row kernels of centi-v3-cuda
-// (v3_ffn.cu, v3_qkv.cu): a warp takes 16 rows, a block keeps the weights in shared memory as the B fragments
-// of its products, rounded to TF32. The products choose the order of their sums and of their 64-wide
-// outputs so that no value has to change lanes (see tensor_core.cuh for g and t):
+// (v3_ffn.cu, v3_qkv.cu, v3_out.cu): a warp takes 16 rows, a block keeps the weights in shared memory as
+// the B fragments of its products, rounded to TF32. The products choose the order of their sums and of their
+// 64-wide outputs so that no value has to change lanes (see tensor_core.cuh for g and t):
 // - a row of 64 sits in lane t as the four float4 at columns 16q + 4t, q < 4;
 // - k-step s of a product over 64 columns reads columns κ(s, t) = 16 (s / 2) + 4t + 2 (s % 2) and κ + 1 as
 //   its columns t and t + 4: both in the lane's float4 q = s / 2;
@@ -35,11 +35,12 @@ template <int Pairs> __device__ void stage_over64(float4 *S, const float *W, int
                            rounded(W[k * ldk + (n + 8) * ldn]), rounded(W[(k + 1) * ldk + (n + 8) * ldn]));
     }
 }
-// The B fragments of a product over 8 Steps columns (k-step j: rows 8j + 2t, 8j + 2t + 1) with a 64-wide
-// output in π order: float4 [j][mp][lane] = (b0, b1) of n-tiles 2mp and 2mp + 1.
-template <int Steps> __device__ void stage_into64(float4 *S, const float *W, int ldk, int ldn) {
+// The B fragments of a product into a 64-wide output in π order: float4 [j][mp][lane] = (b0, b1) of n-tiles
+// 2mp and 2mp + 1. Over 8 Steps columns of an output in natural order (k-step j: rows 8j + 2t, 8j + 2t + 1),
+// or, with Rows, over a row of 64 (8 k-steps, rows κ(j, t), κ + 1).
+template <int Steps, bool Rows = false> __device__ void stage_into64(float4 *S, const float *W, int ldk, int ldn) {
     for (int i = threadIdx.x; i < Steps * 4 * 32; i += blockDim.x) {
-        const int lane = i % 32, mp = i / 32 % 4, j = i / 128, k = 8 * j + 2 * (lane % 4);
+        const int lane = i % 32, mp = i / 32 % 4, j = i / 128, k = Rows ? kappa(j, lane % 4) : 8 * j + 2 * (lane % 4);
         const int n0 = pi(2 * mp, lane / 4), n1 = pi(2 * mp + 1, lane / 4);
         S[i] = make_float4(rounded(W[k * ldk + n0 * ldn]), rounded(W[(k + 1) * ldk + n0 * ldn]),
                            rounded(W[k * ldk + n1 * ldn]), rounded(W[(k + 1) * ldk + n1 * ldn]));

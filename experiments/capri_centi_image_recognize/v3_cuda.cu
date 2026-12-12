@@ -16,7 +16,7 @@
 
 // two_pass_attention.cu and two_pass_rows.cu
 int two_pass_attention_row_blocks(int P);
-extern bool two_pass_attention_tensor; // TF32 on: attention, projection and feed-forward on tensor cores
+extern bool two_pass_attention_tensor; // TF32 on: attention and the fused row kernels on tensor cores
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
@@ -43,6 +43,11 @@ void v3_qkv_forward(const float *X, const float *W, const float *cosine, const f
 void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
                      int R, cudaStream_t stream);
+// v3_out.cu
+bool v3_out_fits(int d);
+void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
+void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
+                     cudaStream_t stream);
 
 namespace v3cuda {
 using centi::require;
@@ -706,6 +711,9 @@ bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v3_ffn_fits(n
 // The product with W_qkv and the projection's tail run in v3_qkv.cu, one kernel each way, with TF32 on and
 // the widths and heads it serves: q, k, v come straight from X, and W_qkv's output stays unused.
 bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v3_qkv_fits(n.cfg.d, n.cfg.heads); }
+// The product with W_O and the residual RMS after it run in v3_out.cu, one kernel each way, with TF32 on and
+// the width it serves: O and its RMS stay out of memory, and the backward pass recomputes them from att.
+bool fused_out(const Net &n) { return two_pass_attention_tensor && v3_out_fits(n.cfg.d); }
 
 // q, k, v of visit e of the rows of b: from X_e in v3_qkv.cu, or from W_qkv's output.
 void project(Net &n, Kind &k, const Batch &b, int e) {
@@ -748,8 +756,13 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
                                a.cnt.p, a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
                                b.B * H, H, a.T, a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
-    gemm(n, false, false, R, d, d, k.att(e), n.params.p + n.off.wo[l], k.O(e));
-    residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
+    if (fused_out(n)) {
+        v3_out_forward(k.att(e), k.X(e), n.params.p + n.off.wo[l], k.Y(e), R, n.gamma, S(n));
+    } else {
+        gemm(n, false, false, R, d, d, k.att(e), n.params.p + n.off.wo[l], k.O(e));
+        residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
+    }
+    LAUNCHED();
     const float *Wup = n.params.p + n.off.wup[l], *Wdown = n.params.p + n.off.wdown[l];
     if (fused_ffn(n)) {
         v3_ffn_forward(k.Y(e), Wup, Wdown, k.U(e), k.X(e + 1), R, n.gamma, S(n));
@@ -785,9 +798,14 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     gemm(n, true, false, I, d, R, k.Su(e), n.t64a.p, g + n.off.wdown[l], 1);
     gemm(n, true, false, d, I, R, k.Y(e), n.dU.p, g + n.off.wup[l], 1);
     // Y = X + γ rms(att W_O)
-    residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
+    const float *Wo = n.params.p + n.off.wo[l];
+    if (fused_out(n)) {
+        v3_out_backward(k.att(e), Wo, dX, n.t64a.p, n.dAtt.p, R, n.gamma, S(n));
+    } else {
+        residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
+        gemm(n, false, true, R, d, d, n.t64a.p, Wo, n.dAtt.p);
+    }
     gemm(n, true, false, d, d, R, k.att(e), n.t64a.p, g + n.off.wo[l], 1);
-    gemm(n, false, true, R, d, d, n.t64a.p, n.params.p + n.off.wo[l], n.dAtt.p);
     LAUNCHED();
     // att = attention(q, k, v, prefix)
     float *dq = n.dqkv.p, *dk = dq + R * d, *dv = dk + R * d;
