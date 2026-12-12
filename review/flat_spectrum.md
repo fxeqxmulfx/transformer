@@ -11448,9 +11448,26 @@ reading.
   stays closed for a flat task. Table 1 of the paper agrees with that, but the connection is a
   hypothesis.
 
+### XS4. The one-hot readouts of `a² + a b + b²`: `K² = K + D`
+
+For a prime `p` and an answer `c`, let `K = [a² + a b + b² = c]` and
+`N_a = #{b | a² + a b + b² = c}`. As `f(a, b) = f(b, a)`, `K` is real and symmetric. Rows
+`a ≠ a'` can meet only where `f(a, b) − f(a', b) = (a − a')(a + a' + b)` vanishes, at
+`b = −a − a'`, and `f(a, −a − a') = f(a, a')`. So two rows share a 1 exactly when
+`K(a, a') = 1`, and
+
+    K² = Kᴴ K = K + D,   D = diag(N_a − [3 a² = c]).
+
+If `D` were `d I`, every eigenvalue of `K` would solve `λ² = λ + d`, which for `d = 1` gives
+`(1 ± √5)/2`. It is not in general: `N_a`, the number of roots of `b² + a b + a² − c`, depends
+on `a`. At `p = 7`, `c = 1`, `D(0, 0) = N_0 = 2` (`b = ±1`) and `D(2, 2) = N_2 = 0` (the
+discriminant `−8 ≡ 6` is not a square mod 7). So the identity does not fix the spectrum, and the
+eigenvalues of `K` are not derived.
+
 ### Lean
 
-All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` unless named otherwise, proved
+All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` except XS4, which is in
+`src/Transformer/Grokking/FlatSpectrum/QuadOneHot.lean`, all proved
 without `sorry`.
 
 | Item | Lean | Differences |
@@ -11458,5 +11475,7 @@ without `sorry`.
 | XS1, separable | `taskKernel_separable`, `rank_taskKernel_separable`, `forall_isMinOn_taskKernel_separable_iff_connected`, `rank_taskKernel_sub` | Any `g, h : ZMod p → ZMod p`, any `r` (including `r = 0`) and any `p ≠ 0`. |
 | XS1, coupled | `taskKernel_coupled_mul_conjTranspose`, `isFlat_taskKernel_coupled`, `not_isMinOn_taskKernel_coupled`, `isFlat_taskKernel_sq_add_mul_add_sq`, `isFlat_taskKernel_cube_add_mul`, `not_isMinOn_taskKernel_sq_add_mul_add_sq` | Prime `p`. For `a³ + a b`, Theorem A is `not_isMinOn_taskKernel_coupled` with `g = a³`, `h = 0`. |
 | XS1, the table | `rank_one_and_flat_sixTasks`; the other cells are `conjTranspose_mul_taskKernel_mul` and `not_isMinOn_taskKernel_mul` (`a b` through `ψ_r`), `conjTranspose_mul_taskKernel_add` and `effectiveRank_taskKernel_add` (`a + b` through `χ`), `rank_cubicKernelMulChar` and `effectiveRank_cubicKernelMulChar` (`a³ + a b` through `χ`) | The conjunction has the four rank-one cells and the flat cells of the two tasks that do not grok. |
+| XS4 | `quad_eq_and_quad_eq_iff`, `conjTranspose_classKernel_quad`, `classKernel_quad_mul_self`, `conjTranspose_mul_classKernel_quad` | Prime `p`, any `c`. `K` is `classKernel (fun a b => a ^ 2 + a * b + b ^ 2) c`, and `D` is `diagonal fun a => N_a − if 3 * a ^ 2 = c then 1 else 0`. |
 
-Not in Lean: the paper's measurements and conjectures, XS2, and XS3.
+Not in Lean: the paper's measurements and conjectures, XS2, XS3, and the remark after XS4's
+identity (`λ² = λ + d` and the example at `p = 7`).

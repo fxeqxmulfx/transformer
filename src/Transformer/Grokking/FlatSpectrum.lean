@@ -87,6 +87,7 @@ public import Transformer.Grokking.FlatSpectrum.ConnectedRecovery
 public import Transformer.Grokking.FlatSpectrum.WeightDecay
 public import Transformer.Grokking.FlatSpectrum.ReadoutChoice
 public import Transformer.Grokking.FlatSpectrum.CoupledTasks
+public import Transformer.Grokking.FlatSpectrum.QuadOneHot
 public import Transformer.Grokking.FlatSpectrum.FewestCells
 public import Transformer.Grokking.FlatSpectrum.ProductCells
 public import Transformer.Grokking.FlatSpectrum.DiagonalsMinusCell
@@ -326,7 +327,9 @@ Through `ψ_r`, `g(a) + h(b)` has rank 1 and M recovers it from the connected se
 `g(a) + h(b) + c a b`, `c, r ≠ 0`, has `K Kᴴ = p I` and is of least `‖·‖_S1` on no proper `Ω`.
 Of the six tasks of Xu (2026, §2.1), the four that grok there, `a + b`, `a − b`,
 `a² + b²` and `a b` (through `χ`), have a character readout of rank 1; the two that do not,
-`a² + a b + b²` and `a³ + a b`, are flat through every `ψ_r`, `r ≠ 0`.
+`a² + a b + b²` and `a³ + a b`, are flat through every `ψ_r`, `r ≠ 0`. For prime `p` the one-hot
+kernel `K = [a² + a b + b² = c]` has `Kᴴ = K` and `K² = K + diag(N_a − [3 a² = c])`, with
+`N_a = #{b | a² + a b + b² = c}`.
 Read at `x = a/p`, `y = b/p` and divided by `p`, the table of `a b` is `frac(p x y)`: for
 rational `α`, `frac(p α)` converges as `p → ∞` through the primes exactly when `2 α` is an
 integer, by Dirichlet's theorem on primes in arithmetic progressions, and the points of the plane
