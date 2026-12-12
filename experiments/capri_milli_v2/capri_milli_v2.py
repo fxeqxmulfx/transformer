@@ -11,10 +11,10 @@ and the table start from N(0, 1/fan-in).
 
 Precision is what NVIDIA Transformer Engine's guide allows in BF16 training. The matrices,
 the table, the activations and the residual stream are BF16, and so are the matrix
-products, forward and backward, and attention. RMSNorm, SiLU and softmax compute in FP32
-inside. FP32 stays where the guide asks for high precision throughout: the loss, with the
-tied classifier running its product in BF16 and returning FP32 logits, and the exponentials
-behind LeRoPE's angles.
+products, forward and backward, and attention's scores and their gradients. RMSNorm, SiLU
+and softmax compute in FP32 inside. FP32 stays where the guide asks for high precision
+throughout: the loss, with the tied classifier running its product in BF16 and returning
+FP32 logits, and the exponentials behind LeRoPE's angles.
 The LeRoPE offsets and the SSMax gains are FP32. The optimizer keeps FP32 masters of the
 BF16 parameters beside the AdamW moments.
 """
@@ -76,6 +76,16 @@ class Logits(torch.autograd.Function):
         return (g @ table).view(x.shape), g.t() @ x.flatten(0, -2)
 
 
+def attention(q: Tensor, k: Tensor, v: Tensor, causal: bool) -> Tensor:
+    """softmax(q k^T) v, written out as in Transformer Engine's unfused attention: the scores,
+    and in the backward the gradient of the probabilities, are BF16 tensors between their
+    products and the softmax, which computes in FP32 inside. Flash attention keeps both FP32."""
+    s = q @ k.transpose(-2, -1)
+    if causal:
+        s = s.masked_fill(torch.ones(s.shape[-2:], dtype=torch.bool, device=s.device).triu(1), -math.inf)
+    return s.softmax(-1) @ v
+
+
 class Block(nn.Module):
     def __init__(self, c: Config):
         super().__init__()
@@ -103,11 +113,11 @@ class Block(nn.Module):
         k = rotate(F.rms_norm(k, (d // h,), eps=self.qk_eps), cos, sin).to(x.dtype)
         q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
         if cache is None:
-            a = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1.0)
+            a = attention(q, k, v, causal=True)
         else:
             slot, filled = t % cache.shape[3], min(t + 1, cache.shape[3])
             cache[0, :, :, slot], cache[1, :, :, slot] = k[:, :, 0], v[:, :, 0]
-            a = F.scaled_dot_product_attention(q, cache[0, :, :, :filled], cache[1, :, :, :filled], scale=1.0)
+            a = attention(q, cache[0, :, :, :filled], cache[1, :, :, :filled], causal=False)
         x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=self.row_eps)
         return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=self.row_eps)
 

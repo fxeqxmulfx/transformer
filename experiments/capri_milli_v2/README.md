@@ -107,8 +107,13 @@ too. The guide does not mention TF32.
 
 So the matrices, the table, the activations and the residual stream are
 BF16. Every matrix product, forward and backward, takes BF16 operands,
-accumulates in FP32 and, except for the logits, stores BF16. Attention runs in PyTorch's BF16 flash
-kernels, which keep the softmax in FP32 inside. RMSNorm, SiLU and the LeRoPE
+accumulates in FP32 and, except for the logits, stores BF16. Attention is
+written out, as in Transformer Engine's unfused attention: the scores and, in
+the backward pass, the gradient of the probabilities are BF16 tensors between
+their products and the softmax, which computes in FP32 inside. The guide allows
+softmax "low precision inputs and outputs". Before this change attention ran in
+PyTorch's flash kernels, which keep both in FP32 registers (see Findings,
+"Attention's scores in BF16"). RMSNorm, SiLU and the LeRoPE
 rotation compute in FP32 inside the compiled kernels and store BF16. FP32
 remains in four places:
 
@@ -144,7 +149,10 @@ Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
   median. The worst is the LeRoPE offset gradient of the 4-block model,
   off by 25%.
 - The residual stream is BF16 after every visit, the logits are FP32, and
-  the profiler shows PyTorch's flash kernels forward and backward.
+  the profiler showed PyTorch's flash kernels forward and backward. With
+  attention written out, it shows none: the six products of attention run as
+  BF16 CUTLASS kernels, so Inductor's pass that rewrites written-out
+  attention into SDPA did not match it.
 - After an update, each BF16 parameter equals its FP32 master rounded to
   BF16, and its BF16 gradient is cleared.
 
@@ -166,8 +174,9 @@ GPU, computes the WSD rate there, and draws its own window starts.
 One template builds two precisions. The default, BF16, follows the Python program's
 recipe: BF16 weights, activations and activation gradients, every product summing in
 FP32, and FP32 logits, loss, masters, offsets and gains. The norms, SiLU, softmax and LeRoPE
-compute in FP32 inside each kernel. As in flash attention, P and dS are rounded to BF16
-before they enter a product. The lookup's table gradient sums in FP32 atomics, as
+compute in FP32 inside each kernel. As in the Python program, the scores S, the
+probabilities P and their gradients dP and dS are BF16 between the products and the
+softmax. The lookup's table gradient sums in FP32 atomics, as
 compiled `F.embedding` does. `--fp32` makes every buffer FP32 with exact FP32
 products (no TF32), to check the arithmetic against float64.
 
@@ -176,8 +185,11 @@ The two programs differ in four ways:
 - **Random draws.** The CUDA program draws the initial weights with `mt19937_64`
   and the window starts from a splitmix hash of (seed, update, window). The laws are
   the same, but the draws are not, so seed 0 of one program is unrelated to seed 0 of the other.
-- **Attention kernels.** PyTorch fuses attention into flash kernels. The CUDA program
-  stores S and P for each window and head, 64 × 64 per pair.
+- **Attention kernels.** Both programs store S, P, dP and dS, 64 × 64 for each window
+  and head. Inductor runs the products as CUTLASS kernels and fuses the mask and the
+  softmax into Triton kernels. The CUDA program makes one batched cuBLAS call per
+  product and has softmax kernels of its own, which compute δ = Σ P dP of the
+  backward as dO · O.
 - **Weight gradients.** cuBLAS writes the FP32 sums of the weight and table gradients
   straight into the optimizer's FP32 buffer. The Python program's parameters are BF16,
   so their gradients are rounded to BF16 before `MasterAdamW` widens them.
@@ -237,6 +249,9 @@ uv run compare.py --train 3                  # then three seeds of each program
 | `compare-seed0-cuda-bf16-R`, `compare-seed0-cuda-fp32-R`, `compare-seed0-pytorch-bf16-R` | The first `compare.py --train 2`, both rounds at seed 0 | 10,000 | 0 |
 | `cuda-bf16-seed0-2`, …, `-seed4-2` | The CUDA program in BF16 at five seeds, again | 10,000 | 0–4 |
 | `graph-10k-wsd-seed0`, …, `-seed4` | As `graph-10k-wsd`, at five seeds | 10,000 | 0–4 |
+| `cuda-bf16-s16-seed0`, …, `-seed4` | As `cuda-bf16-seed0-2`, …, with S and dP in BF16, each run right after its pair | 10,000 | 0–4 |
+| `unfused-10k-wsd-seed0`, …, `-seed4` | As `graph-10k-wsd-seed0`, …, with attention written out (the current code), each run right after its pair | 10,000 | 0–4 |
+| `compare-cuda-bf16-R`, `compare-cuda-fp32-R`, `compare-pytorch-bf16-R` | `compare.py --train 3` on the current code: both precisions of the CUDA program and the Python program, alternating | 10,000 | R = 0–2 |
 
 ## Findings
 
@@ -521,3 +536,46 @@ To repeat the shortened runs, replace `UPDATES = 10000, EVERY = 250` by
 a copy of the file. Run each tool under a memory cap such as
 `systemd-run --user --scope -p MemoryMax=8G`, with one `--kernel-name kns=NAME` per
 kernel of the file for racecheck.
+
+### Attention's scores in BF16
+
+Transformer Engine's guide lets softmax take "low precision inputs and outputs".
+Flash attention keeps the scores S and the gradient dP of the probabilities in FP32
+registers, and the CUDA program first stored them as FP32 tensors. Both programs now
+store them in BF16, as Transformer Engine's unfused attention does: the CUDA program
+through BF16 outputs of its batched products, the Python program by writing attention
+out (`attention`). Each run of the new code followed the run of the same seed of the
+old one, so the pairs share their weights and windows:
+
+| Program | S and dP | Validation, 5 seeds (median) | Test (median) | s, updates 1,000–10,000 |
+| --- | --- | --- | --- | --- |
+| CUDA | FP32 | 1.5037–1.5112 (1.5066) | 1.6832–1.7044 (1.6909) | 11.9–12.1 |
+| CUDA | BF16 | 1.5038–1.5126 (1.5108) | 1.6797–1.7068 (1.7033) | 11.7–11.8 |
+| Python | FP32, flash kernels | 1.5046–1.5130 (1.5090) | 1.6677–1.7126 (1.6797) | 13.2–13.3 |
+| Python | BF16, written out | 1.4989–1.5128 (1.5047) | 1.6801–1.7199 (1.6881) | 12.6–12.7 |
+
+The change made the CUDA program 2% faster and the Python program 4.5% faster. In a
+profile of the Python update, one process for each version, the flash kernels took
+392 µs per update; the six written-out products take 160 µs, and all kernels of the
+update 1,599 against 1,667 µs. The CUDA program stays ahead, 1.31 against 1.41 ms per
+update. `compare.py --train 3` on the current code gave medians of 1.5011 validation,
+1.6961 test and 11.8 s for the CUDA program in BF16, 1.5086, 1.7014 and 28.9 s in
+FP32, and 1.5103, 1.6995 and 12.7 s for the Python program.
+
+Against float64 the errors grew a little. With 2 blocks, the BF16 logits moved from
+5.5 · 10⁻³ to 5.9 · 10⁻³ (CUDA) and from 6.3 · 10⁻³ to 6.7 · 10⁻³ (Python), the median
+gradient from 1.5 · 10⁻² to 1.7 · 10⁻² and from 1.8 · 10⁻² to 1.8 · 10⁻². With 4 blocks
+and `loops = 2`: logits 8.5 → 8.8 · 10⁻³ and 9.1 → 9.6 · 10⁻³, gradients 2.8 → 3.2 · 10⁻²
+and 3.0 → 3.3 · 10⁻². The FP32 path is unchanged.
+
+The scores show no effect that the noise does not cover. Validation fell at all five
+Python seeds, by 0.0002 to 0.006, and rose at four of five CUDA seeds, by 0.001 to
+0.009: opposite directions. Test rose at four of five seeds in each program, by up to
+0.020, and fell at the fifth by 0.010 and 0.025. Eight rises in ten pairs would come by
+chance with probability 0.11, and two runs of one seed have differed by 0.035 on test,
+so a test cost of about 0.01 is neither shown nor excluded.
+
+All four tools of `compute-sanitizer` report 0 errors, 0 hazards and no leak on the new
+kernels, in BF16 and in FP32: on training shortened to 3 updates with 4 blocks and
+`loops = 2`, where racecheck watches only the program's own kernels, and on `check`,
+where it watches cuBLAS's kernels too.

@@ -7,8 +7,10 @@
 //
 //   BF16 (default): weights, table, activations and their gradients in BF16, every product
 //     summing in FP32, as in the Python program. RMSNorm, SiLU, softmax and LeRoPE compute in
-//     FP32 inside. The logits, the loss, the LeRoPE offsets, the SSMax gains, the masters, the
-//     weight gradients and the table gradient are FP32.
+//     FP32 inside. Attention's scores S and the gradient dP are BF16 between their product and
+//     the softmax, as in Transformer Engine's unfused attention; flash attention, which the
+//     Python program runs, keeps them FP32. The logits, the loss, the LeRoPE offsets, the SSMax
+//     gains, the masters, the weight gradients and the table gradient are FP32.
 //   FP32 (--fp32): everything FP32, with exact FP32 products (no TF32), for the float64 check.
 //
 // Build and run from this directory:
@@ -264,22 +266,24 @@ __global__ void qk_bwd(const T* qkv, const float* rq, const float* rk, const T* 
 /** Attention runs as batched cuBLAS products over the (window, head) pairs, item w * heads + h,
     with the C x C score matrices of the items stored one after another. */
 
-/** P = softmax of each score row i over keys j <= i, zero above the diagonal; a warp per row. */
-template <typename T> __global__ void causal_softmax(const float* S, T* P, int rows, int C) {
+/** P = softmax of each score row i over keys j <= i, zero above the diagonal, computed in FP32;
+    a warp per row. */
+template <typename T> __global__ void causal_softmax(const T* S, T* P, int rows, int C) {
   int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, i = r % C;
   if (r >= rows) return;
-  const float* s = S + size_t(r) * C;
+  const T* s = S + size_t(r) * C;
   float mx = -INFINITY, sum = 0;
-  for (int j = lane; j <= i; j += 32) mx = fmaxf(mx, s[j]);
+  for (int j = lane; j <= i; j += 32) mx = fmaxf(mx, f32(s[j]));
   mx = warp_max(mx);
-  for (int j = lane; j <= i; j += 32) sum += expf(s[j] - mx);
+  for (int j = lane; j <= i; j += 32) sum += expf(f32(s[j]) - mx);
   sum = warp_sum(sum);
-  for (int j = lane; j < C; j += 32) P[size_t(r) * C + j] = to<T>(j <= i ? expf(s[j] - mx) / sum : 0.f);
+  for (int j = lane; j < C; j += 32) P[size_t(r) * C + j] = to<T>(j <= i ? expf(f32(s[j]) - mx) / sum : 0.f);
 }
 
-/** The softmax's backward: dS = P (dP - dO . O), the last product over the head's channels; a warp per row. */
+/** The softmax's backward: dS = P (dP - dO . O), the last product over the head's channels,
+    computed in FP32; a warp per row. */
 template <typename T>
-__global__ void softmax_bwd(const T* P, const float* dP, const T* o, const T* da, T* dS, int rows, Dims D) {
+__global__ void softmax_bwd(const T* P, const T* dP, const T* o, const T* da, T* dS, int rows, Dims D) {
   int r = blockIdx.x * 8 + threadIdx.x / 32, lane = threadIdx.x % 32, C = D.ctx;
   if (r >= rows) return;
   int item = r / C, hh = item % D.heads;
@@ -287,7 +291,7 @@ __global__ void softmax_bwd(const T* P, const float* dP, const T* o, const T* da
   float delta = 0;
   for (int c = lane; c < D.dh; c += 32) delta += f32(da[at + c]) * f32(o[at + c]);
   delta = warp_sum(delta);
-  for (int j = lane; j < C; j += 32) dS[size_t(r) * C + j] = to<T>(f32(P[size_t(r) * C + j]) * (dP[size_t(r) * C + j] - delta));
+  for (int j = lane; j < C; j += 32) dS[size_t(r) * C + j] = to<T>(f32(P[size_t(r) * C + j]) * (f32(dP[size_t(r) * C + j]) - delta));
 }
 
 /** One new position of each head (a block each) against the KV cache of a visit: its key and
@@ -449,8 +453,7 @@ struct Model {
   std::vector<T*> xs, x1, qkv, qs, kr, a, o, u, s, f;  // saved for the backward pass, per visit
   std::vector<float*> rq, rk, ro, rf;
   std::vector<T*> P;  // attention probabilities, per visit
-  float *S, *dP;      // scores and their gradient, one visit at a time
-  T* dS;
+  T *S, *dP, *dS;     // scores, the gradients of P and of the scores, one visit at a time
   // Pointer arrays of the batched attention products, item w * heads + h: per visit Q, K, V, O, P.
   std::vector<void**> Qp, Kp, Vp, Op, Pp;
   void **Sp, **dPp, **dSp, **dOp, **dQp, **dKp, **dVp;
@@ -483,7 +486,7 @@ struct Model {
     dx = alloc<T>(R * d), dqkv = alloc<T>(R * 3 * d), dqs = alloc<T>(R * d), dkr = alloc<T>(R * d);
     da = alloc<T>(R * d), dout = alloc<T>(R * d), ds = alloc<T>(R * H), df = alloc<T>(R * d);
     cache = alloc<T>(E * 2 * h * C * D.dh), cs = alloc<float>(C * D.dh / 2 * 3), smt = alloc<float>(C);
-    S = alloc<float>(R * h * C), dP = alloc<float>(R * h * C), dS = alloc<T>(R * h * C);
+    S = alloc<T>(R * h * C), dP = alloc<T>(R * h * C), dS = alloc<T>(R * h * C);
     size_t row = C * d, row3 = C * 3 * d, item = C * C;  // per window
     for (int e = 0; e < E; ++e) {
       Qp.push_back(pointers(qs[e], row, D.dh)), Kp.push_back(pointers(kr[e], row, D.dh));
@@ -522,14 +525,14 @@ struct Model {
   /** Causal attention of visit e over whole windows: S = Q K^T, P = softmax, O = P V. */
   void attend(int e, int rows) {
     int C = c.context, items = rows / C * c.heads, d = c.width;
-    batched(false, true, C, C, D.dh, Qp[e], TT, d, Kp[e], TT, d, Sp, CUDA_R_32F, C, items);
+    batched(false, true, C, C, D.dh, Qp[e], TT, d, Kp[e], TT, d, Sp, TT, C, items);
     causal_softmax<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(S, P[e], items * C, C);
     batched(false, false, C, D.dh, C, Pp[e], TT, C, Vp[e], TT, 3 * d, Op[e], TT, d, items);
   }
   /** Its backward, from dO in da: dP = dO V^T, dS, then dQ = dS K, dK = dS^T Q and dV = P^T dO. */
   void attend_bwd(int e, int rows) {
     int C = c.context, items = rows / C * c.heads, d = c.width;
-    batched(false, true, C, C, D.dh, dOp, TT, d, Vp[e], TT, 3 * d, dPp, CUDA_R_32F, C, items);
+    batched(false, true, C, C, D.dh, dOp, TT, d, Vp[e], TT, 3 * d, dPp, TT, C, items);
     softmax_bwd<<<cdiv(size_t(items) * C, 8), 256, 0, stream>>>(P[e], dP, a[e], da, dS, items * C, D);
     batched(false, false, C, D.dh, C, dSp, TT, C, Kp[e], TT, d, dQp, TT, d, items);
     batched(true, false, C, D.dh, C, dSp, TT, C, Qp[e], TT, d, dKp, TT, d, items);

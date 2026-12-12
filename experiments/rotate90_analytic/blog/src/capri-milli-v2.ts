@@ -8,6 +8,7 @@ const starts = [
   "RATE, UPDATES",
   "def rotate(",
   "class Logits(",
+  "def attention(",
   "class Block(",
   "class CapriMilliV2(",
   "    def forward(",
@@ -37,7 +38,7 @@ function cut(text: string) {
   });
 }
 
-const [header, settings, rotation, logits, block, model, forward, step, data, schedule, masters, compiled, update, sampling, main] =
+const [header, settings, rotation, logits, attention, block, model, forward, step, data, schedule, masters, compiled, update, sampling, main] =
   cut(source);
 
 const code = { label: "capri_milli_v2.py, the whole program", href: program };
@@ -46,18 +47,18 @@ const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: r
 export const capriMilliV2: Article = {
   id: "capri-milli-v2",
   title: "Capri-Milli v2 (WIP)",
-  lead: "Read the whole Capri-Milli v2 program, 290 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time.",
+  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time.",
   topic: "methods",
   createdAt: "2026-12-12T15:14:31Z",
-  updatedAt: "2026-12-12T15:21:51Z",
+  updatedAt: "2026-12-12T16:33:13Z",
   minutes: 25,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Work in progress (WIP).",
-        "Capri-Milli v2 is one Python file of 290 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 seconds, with the compiled kernels already cached, and end at 1.509 nats per character on validation and 1.678 on test (one run, seed 0).",
-        "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Two smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. And from the fourth update on, each update is one replay of a CUDA graph, 1.5%.",
+        "Capri-Milli v2 is one Python file of 300 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 to 17.6 seconds, with the compiled kernels already cached, and over five seeds end at a median of 1.505 nats per character on validation and 1.688 on test.",
+        "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Three smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. From the fourth update on, each update is one replay of a CUDA graph, 1.5%. And attention is written out, so that its scores and their gradients are BF16 tensors, as in Transformer Engine's own unfused attention, 4.5%.",
       ],
       sources: [code, notes],
     },
@@ -110,13 +111,30 @@ export const capriMilliV2: Article = {
       sources: [{ label: "Transformer Engine, Introduction to low-precision training", href: "https://docs.nvidia.com/deeplearning/transformer-engine/features/low_precision_training/introduction/introduction.html" }],
     },
     {
+      title: "Why are the scores BF16?",
+      paragraphs: [
+        "The logits stayed FP32 because the loss exponentiates them. Attention exponentiates too: softmax turns each row of scores into weights. Should the scores stay FP32 as well?",
+        "Put numbers to it. A score is a query dotted with a key. Both are RMS-normalized over 32 channels, and the query also carries 1/√32 and the factor of SSMax, which the next section explains, so at the last row a score lies within ±32 · 0.74 · s ≈ ±24 s. Between 16 and 32, BF16 numbers are 0.125 apart, so rounding moves a score that large by up to 0.0625: a factor of about 1.06 in the ratio of two weights, against the factor of e the logits risked. Smaller scores round more finely still.",
+        "Transformer Engine's guide draws the line in the same place. Softmax, it says, \"can work with low precision inputs and outputs, but may use high precision internally\". The subtraction of the row's maximum and the exponentials run in FP32, inside one kernel.",
+        "PyTorch's scaled_dot_product_attention keeps more than the guide asks. Its flash kernels never store the scores at all: they keep them, and in the backward pass the gradient of the weights, in FP32 registers. Writing attention out, as attention below does, stores both as BF16 tensors between a product and the softmax. Transformer Engine's own unfused attention works the same way.",
+      ],
+      listing: attention,
+      closingParagraphs: [
+        "The mask hides the keys after each query by setting their scores to −∞, whose exponential is 0. With a cache, step passes causal = False, because a cache holds only positions that came before.",
+        "Before reading on: which is faster here, one fused kernel that never writes the scores to memory, or separate kernels that do?",
+        "The separate kernels, by 4.5%: 12.6 to 12.7 s against 13.2 to 13.3 s for updates 1,000 to 10,000, at five seeds each. A score matrix is only 64 × 64. In a profile, the flash kernels took 0.39 ms per update. The six products of the written-out attention take 0.16 ms, and with the softmax compiled into the kernels around them, the update's kernels take 4% less time in all. Against float64, the error of the logits rose from 6.3 · 10⁻³ to 6.7 · 10⁻³, and the median error of the gradients stayed at 1.8 · 10⁻².",
+        "And in training? Validation came out lower at all five seeds, by 0.0002 to 0.006; the same change in the CUDA version of this program raised it at four seeds of five, so validation shows no direction. Test rose at four seeds of five in both programs, by up to 0.02. That is a hint to check, not a result: two runs of the same seed have differed by 0.035 on test.",
+      ],
+      sources: [notes],
+    },
+    {
       title: "What does a block do?",
       paragraphs: [
         "A block makes two writes into the residual stream, one from attention and one from the feed-forward layer. Both have the same shape: compute something, project it back to width 128, RMS-normalize it, scale it by γ, add it.",
         "Why normalize a write before adding it? Then every write has RMS 1 before γ, however large the weights grow. γ = 1/√(2E), with E visits, sets how much each write counts. With two visits there are four writes and γ = 1/2. If the four writes pointed in unrelated directions, a simplification, together they would have RMS 1, as the embedding does.",
         "Attention starts with one product, qkv, which makes the query, key and value of every head at once. The query and key of each head are RMS-normalized on their own, with ε = 2⁻²³, then turned by LeRoPE. Then comes SSMax.",
         "SSMax answers a problem of long rows. Query row n, counted from zero, chooses among n + 1 keys, and the more keys there are, the thinner softmax spreads unless the scores grow. So row n multiplies its scores by s · ln(n + e), where s is a learned gain of each head and e ≈ 2.718. Row 0 gets s, row 1 gets 1.31 s, and row 63, which chooses among 64 keys, gets 4.19 s.",
-        "The code folds this factor and the usual 1/√32 into the query, which is why scaled_dot_product_attention gets scale = 1.0. The rotation and the scaling run in FP32, because cos, sin and the gain are FP32. Then .to(x.dtype) rounds the query back to BF16 for PyTorch's flash kernel.",
+        "The code folds this factor and the usual 1/√32 into the query, which is why attention multiplies queries by keys with no scale of its own. The rotation and the scaling run in FP32, because cos, sin and the gain are FP32. Then .to(x.dtype) rounds the query back to BF16 for attention's products.",
         "The feed-forward write is Down(SiLU(Up x)), normalized and scaled the same way. Each matrix starts from N(0, 1/inputs): variance 1/128 for all of them but Down, and 1/512 for Down. That is Capri-Initialization v1, written out at each parameter.",
       ],
       listing: block,
@@ -163,7 +181,7 @@ export const capriMilliV2: Article = {
       paragraphs: [
         "How many different characters does Shakespeare need? In Tiny Shakespeare, the 1,115,393-character file of Karpathy's char-rnn, the answer is 65: newline and space, ten marks such as ! and ?, the digit 3, and 52 letters.",
         "load sorts the distinct bytes and replaces each byte of the text by its place among them, so the model sees numbers from 0 to 64 and nothing else. The whole text goes to the GPU once and stays there.",
-        "The split is by position. The first 90% trains (1,003,853 characters), the next 5% validates (55,770), and the last 5% tests (55,770). In these runs the test score sits 0.15 to 0.20 nats above the validation score.",
+        "The split is by position. The first 90% trains (1,003,853 characters), the next 5% validates (55,770), and the last 5% tests (55,770). In these runs the test score sits 0.16 to 0.22 nats above the validation score.",
       ],
       listing: data,
     },
@@ -171,11 +189,11 @@ export const capriMilliV2: Article = {
       title: "How fast should it learn?",
       paragraphs: [
         "The learning rate follows a schedule called WSD: warm up, stay, decay. Updates 1 to 100 climb linearly from 1% of the peak rate 3 · 10⁻³ to all of it. Updates 101 to 9,000 stay at the peak. The last 1,000 fall along half a cosine, to 0 at update 10,000.",
-        "Is the last tenth worth its updates? Look at validation in the run of this very file: 1.5803 at update 7,000, 1.5651 at 9,000 and 1.5094 at 10,000.",
+        "Is the last tenth worth its updates? Look at validation in the run of this very file at seed 0: 1.5718 at update 7,000, 1.5653 at 9,000 and 1.4989 at 10,000.",
       ],
       listing: schedule,
       closingParagraphs: [
-        "The 1,000 updates of the cooldown lowered validation by 0.056, the 2,000 before them by 0.015. The usual explanation is that at the peak rate the noise of each step keeps the weights bouncing around a valley, and a falling rate lets them settle into it. This run shows the effect, not the reason.",
+        "The 1,000 updates of the cooldown lowered validation by 0.066, the 2,000 before them by 0.007. The usual explanation is that at the peak rate the noise of each step keeps the weights bouncing around a valley, and a falling rate lets them settle into it. This run shows the effect, not the reason.",
       ],
     },
     {
@@ -234,21 +252,21 @@ export const capriMilliV2: Article = {
     {
       title: "What did it reach?",
       paragraphs: [
-        "Here is the end of the output of this very file, the run graph-10k-wsd: its test score, then the start of its sample.",
+        "Here is the end of the output of this very file at seed 0, the run unfused-10k-wsd-seed0: its test score, then the start of its sample.",
       ],
       listing: {
-        label: "graph-10k-wsd, the end of its output",
+        label: "unfused-10k-wsd-seed0, the end of its output",
         text: [
-          "test 1.6778",
+          "test 1.6801",
           "",
-          "Made they disbury, make hind in they are goes foul restrained feast,",
-          "Two spit wherefore father the lion instinguish a holy mountain within.",
+          "Made me sleep you have heavy me to your lark his lar.",
           "",
-          "MENENIUS:",
-          "I stand thus;",
-          "Geener:",
-          "Now, gentle",
-          "Shall given, by with the arms and grave. all to put furnished, tears,",
+          "MERCUTIO:",
+          "And good pity country, farewell",
+          "Whom means your seized with you.",
+          "",
+          "DORCes, quench hyself attent much she some their long",
+          "The comes that distempore of encampral.",
         ].join("\n"),
       },
       closingParagraphs: [
@@ -267,15 +285,16 @@ export const capriMilliV2: Article = {
           ["bf16-cls-10k-wsd", "BF16, FP32 logits", "1.5122", "1.6706", "13.3"],
           ["bf16-cls-10k-wsd-2", "the same, rerun", "1.5112", "1.6667", "13.3"],
           ["graph-10k-wsd", "BF16, FP32 logits, one graph per update", "1.5094", "1.6778", "13.1"],
+          ["unfused-10k-wsd-seed0", "the same, with BF16 scores", "1.4989", "1.6801", "12.6"],
         ],
       },
     },
     {
       title: "What is left?",
       paragraphs: [
-        "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.018 between identical runs, so no cost of precision can be read from them at this size.",
+        "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.035 between identical runs, so no cost of precision can be read from them at this size.",
         "The bigger model is the warning. Four stored blocks with loops = 2, six visits, reached 1.4582 to 1.4647 on validation under all four precisions. Yet their test scores rose as precision fell, from 1.6536 in FP32 to 1.6934 with FP32 logits alone. With one run each and test swings of 0.03 to 0.05 from noise alone, that cannot be told apart from chance. It is the next thing to measure.",
-        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last two changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. So the next question is not how to compute the same model faster, but whether more visits of the same blocks buy back their time. Six visits cost 2.6 to 2.9 times the time of two in the same precision and gained about 0.05 on validation; on test, for the reason above, the gain is unclear.",
+        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. So the next question is not how to compute the same model faster, but whether more visits of the same blocks buy back their time. Six visits cost 2.6 to 2.9 times the time of two in the same precision and gained about 0.05 on validation; on test, for the reason above, the gain is unclear.",
       ],
       sources: [notes],
     },
