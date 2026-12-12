@@ -41,24 +41,26 @@ def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
 class Block(nn.Module):
     def __init__(self, c: Config):
         super().__init__()
-        self.heads, self.gamma = c.heads, (2 * c.layers) ** -0.5
-        self.qkv = nn.Linear(c.width, 3 * c.width, bias=False)
-        self.out = nn.Linear(c.width, c.width, bias=False)
-        self.up = nn.Linear(c.width, c.ffn, bias=False)
-        self.down = nn.Linear(c.ffn, c.width, bias=False)
-        self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head
+        d, H = c.width, c.ffn
+        self.heads, self.gamma = c.heads, 1 / math.sqrt(2 * c.layers)
+        # Each matrix maps its columns (inputs) to its rows (outputs), drawn from N(0, 1/inputs).
+        self.qkv = nn.Parameter(torch.randn(3 * d, d) / math.sqrt(d))  # Q, K, V: N(0, 1/d)
+        self.out = nn.Parameter(torch.randn(d, d) / math.sqrt(d))  # attention output: N(0, 1/d)
+        self.up = nn.Parameter(torch.randn(H, d) / math.sqrt(d))  # Up: N(0, 1/d)
+        self.down = nn.Parameter(torch.randn(d, H) / math.sqrt(H))  # Down: N(0, 1/H)
+        self.gain = nn.Parameter(torch.ones(c.heads, 1))  # SSMax s of each head: 1
 
     def forward(self, x: Tensor, cos: Tensor, sin: Tensor, ssmax: Tensor) -> Tensor:
         B, T, d = x.shape
         h = self.heads
-        q, k, v = self.qkv(x).view(B, T, 3, h, d // h).unbind(2)
+        q, k, v = F.linear(x, self.qkv).view(B, T, 3, h, d // h).unbind(2)
         q = rotate(F.rms_norm(q, (d // h,), eps=QK_EPS), cos, sin) * (self.gain * ssmax)
         k = rotate(F.rms_norm(k, (d // h,), eps=QK_EPS), cos, sin)
         a = F.scaled_dot_product_attention(
             q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True, scale=1.0
         )
-        x = x + self.gamma * F.rms_norm(self.out(a.transpose(1, 2).reshape(B, T, d)), (d,), eps=ROW_EPS)
-        return x + self.gamma * F.rms_norm(self.down(F.silu(self.up(x))), (d,), eps=ROW_EPS)
+        x = x + self.gamma * F.rms_norm(F.linear(a.transpose(1, 2).reshape(B, T, d), self.out), (d,), eps=ROW_EPS)
+        return x + self.gamma * F.rms_norm(F.linear(F.silu(F.linear(x, self.up)), self.down), (d,), eps=ROW_EPS)
 
 
 class Transformer(nn.Module):
@@ -71,13 +73,9 @@ class Transformer(nn.Module):
         head = c.width // c.heads
         assert c.width % c.heads == 0 and head % 2 == 0
         self.width = c.width
-        self.table = nn.Parameter(torch.randn(c.vocab, c.width) * c.width**-0.5)
-        self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offsets
-        blocks = [Block(c) for _ in range(c.layers)]
-        for block in blocks:
-            for linear in (block.qkv, block.out, block.up, block.down):
-                nn.init.normal_(linear.weight, std=linear.in_features**-0.5)
-        self.blocks = nn.ModuleList(blocks)
+        self.table = nn.Parameter(torch.randn(c.vocab, c.width) / math.sqrt(c.width))  # tied table: N(0, 1/d)
+        self.offset = nn.Parameter(torch.zeros(head // 2))  # LeRoPE log-frequency offset of each band: 0
+        self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
         n = torch.arange(c.context, dtype=torch.float32)
         self.register_buffer("position", n, persistent=False)
         self.register_buffer("base", 10000.0 ** (-2 * torch.arange(head // 2) / head), persistent=False)

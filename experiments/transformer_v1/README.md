@@ -21,7 +21,7 @@ to the Rust/Kernite rule of `AGENTS.md`. It is one file,
 | LeRoPE | Split-half pairs, band `j` at frequency `10000^(−2j/head) · exp(α_j)`; one learned `α` per band, shared by all layers and heads |
 | SSMax | Query row `n`, counted from zero, scales its scores `q·k/√head` by `s · ln(n + e)`; one learned `s` per layer and head |
 | Attention write | RMSNorm after the output projection, before `γ` (bit 2) |
-| Initialization | Capri-Initialization v1: every matrix and the table from `N(0, 1/fan-in)`, `s = 1`, `α = 0` |
+| Initialization | Capri-Initialization v1, written out at each parameter: table, Q, K, V, output and Up from `N(0, 1/d)`, Down from `N(0, 1/H)`, `s = 1`, `α = 0` |
 
 Without bit 32 of Capri-Norm (675 − 32 = 643), the feed-forward branch has
 no RMSNorm between SiLU and Down. The Field Notes article on that norm
@@ -68,16 +68,22 @@ uv run ty check transformer_v1.py
 
 ## Findings
 
-`fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3977
-training, 1.5667 validation and 1.7669 test nats per character. Its lowest
-validation score was 1.5625, at update 9,750, and validation was still
+`fp32-10k` (RTX 3050 Laptop, 401,560 parameters) ended at 1.3905
+training, 1.5563 validation and 1.7195 test nats per character. Its lowest
+validation score was 1.5537, at update 9,750, and validation was still
 falling. Test runs higher than validation because the last 5% of the text
 is harder. On the same split, GPTMini's best-validation models under
 AMSGradW reached 1.6254 on test. Those runs used a tuned rate, early stopping
 and model selection, none of which v1 has yet, so the two numbers do not
 yet compare architectures.
 
-The 10,000 updates took 37.6 s after compilation, about 3.0 ms per
+The initial draws alone move these numbers. An earlier version of the file
+built the matrices with `nn.Linear` and then redrew them, which consumed the
+random stream in a different order. It had the same law, seed and data order,
+and ended at 1.5667 validation and 1.7669 test. A difference of 0.05 on
+test is therefore within what one seed can show.
+
+The 10,000 updates took 33.9 s after compilation, about 3 ms per
 update. With the GPU clock unpinned, separate processes alternated over
 two rounds (medians of five 300-update windows) gave these times per update:
 
@@ -99,8 +105,8 @@ not from the full run. BF16's effect on the loss has not been measured.
 The sample of `fp32-10k` begins:
 
 ```
-Made the letter with.
-
-Think me they are to an this worry tongue.
-Anting on thy women office; they look in his hath For when you honour,
+Made me sleep you have he name have retaints
+So El IICINIUS:
+Gentleman on Edward,
+As I sea thee here of ladging assister'd,
 ```
