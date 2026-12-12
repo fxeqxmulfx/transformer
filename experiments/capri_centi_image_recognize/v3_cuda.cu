@@ -16,6 +16,7 @@
 
 // two_pass_attention.cu and two_pass_rows.cu
 int two_pass_attention_row_blocks(int P);
+extern bool two_pass_attention_tensor; // the attention on tensor cores in TF32, with the matrix products
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
@@ -960,7 +961,7 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     CK(cudaStreamCreate(&n->stream));
     CK(cublasCreate(&n->blas));
     CK(cublasSetStream(n->blas, n->stream));
-    CK(cublasSetMathMode(n->blas, CUBLAS_TF32_TENSOR_OP_MATH));
+    tf32(n, true);
     n->visits = {0};
     if (cfg.depth >= 3)
         for (int t = 0; t < cfg.loops; ++t)
@@ -1146,7 +1147,10 @@ void adamw(Net *n, double lr) {
     LAUNCHED();
 }
 int64_t adam_steps(const Net *n) { return n->steps; }
-void tf32(Net *n, bool on) { CK(cublasSetMathMode(n->blas, on ? CUBLAS_TF32_TENSOR_OP_MATH : CUBLAS_DEFAULT_MATH)); }
+void tf32(Net *n, bool on) {
+    CK(cublasSetMathMode(n->blas, on ? CUBLAS_TF32_TENSOR_OP_MATH : CUBLAS_DEFAULT_MATH));
+    two_pass_attention_tensor = on;
+}
 
 std::vector<float> recognize(Net *net, const uint8_t *images, int B) {
     Net &n = *net;

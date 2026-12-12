@@ -1,7 +1,9 @@
 // centi-attention-check: the grouped attention kernels of two_pass_attention.cu against the one-row
-// kernels on the shapes of centi-v3-cuda (the forks of both orders and pass 1) and on edge cases, with out
-// and dout heads first and in rows. Every output must agree bit for bit, and those of the grouped kernels
-// across the two layouts. Then both are timed, alternating, on the shapes of a training update.
+// kernels, and the tensor-core kernels of two_pass_mma.cu against the grouped ones, on the shapes of
+// centi-v3-cuda (the forks of both orders and pass 1) and on edge cases, with out and dout heads first and
+// in rows. The one-row and grouped kernels must agree bit for bit, the grouped and the tensor kernels each
+// across the two layouts, and the tensor kernels within tensorTolerance of the grouped ones. Then the
+// grouped and tensor kernels are timed, alternating, on the shapes of a training update.
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cmath>
@@ -12,7 +14,7 @@
 #include <string>
 #include <vector>
 
-extern bool two_pass_attention_grouped;
+extern bool two_pass_attention_grouped, two_pass_attention_tensor;
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
@@ -70,6 +72,9 @@ std::vector<float> rows(std::mt19937 &rng, size_t count, int dh, bool unit) {
     }
     return x;
 }
+
+enum Kernels { OneRow, Grouped, Tensor };
+const char *const kernelNames[] = {"one-row", "grouped", "tensor"};
 
 struct Outputs {
     std::vector<std::vector<float>> all;
@@ -129,14 +134,18 @@ struct Run {
                                     dout.p, lse.p, f.p, s2.p, dq.p, dk.p, dv.p, ds.p, D.p, dgain.p, dkp.p, dvp.p, chunks,
                                     BH, c.H, c.T, c.P, c.Lp, c.dh, inRows, nullptr);
     }
-    Outputs both(bool grouped) {
+    static void use(Kernels kernels) {
+        two_pass_attention_grouped = kernels != OneRow;
+        two_pass_attention_tensor = kernels == Tensor;
+    }
+    Outputs both(Kernels kernels) {
         for (auto *b : {&out, &lse, &f, &s2, &dq, &dk, &dv, &ds, &D, &dgain, &dkp, &dvp})
             b->fill();
-        two_pass_attention_grouped = grouped;
+        use(kernels);
         forward();
         backward();
         ok(cudaDeviceSynchronize(), "run");
-        two_pass_attention_grouped = true;
+        use(Grouped);
         Outputs o;
         o.names = {"out", "lse", "f", "s2", "dq", "dk", "dv", "ds", "D", "dgain"};
         for (auto *b : {&out, &lse, &f, &s2, &dq, &dk, &dv, &ds, &D, &dgain})
@@ -188,23 +197,56 @@ bool agree(const Outputs &a, const Outputs &b, const char *what) {
     return same;
 }
 
-// The one-row and the grouped kernels, heads first and in rows; the grouped kernels in both layouts.
+// Whether every output of a (tensor cores) lies within tolerance[i] · max |b| of b (FP32): prints the
+// largest gap of each output relative to max |b|. f = g λ / RMS of the scores turns the rounding of scores
+// near 0 into large changes of f, lse and ds (the first row of a tile in pass 1 sees one key, whose score
+// alone sets the RMS): these three are compared on the rows whose scores have an RMS of 0.1 or more.
+bool near(const Outputs &a, const Outputs &b, const std::vector<double> &tolerance) {
+    bool within = true;
+    const std::vector<float> &s2 = b.all[3];
+    for (size_t i = 0; i < a.all.size(); ++i) {
+        const auto &x = a.all[i], &y = b.all[i];
+        const bool conditioned = a.names[i] == "lse" || a.names[i] == "f" || a.names[i] == "ds";
+        double gap = 0, scale = 0;
+        for (size_t e = 0; e < x.size(); ++e) {
+            if (conditioned && s2[e] < 1e-2f)
+                continue;
+            gap = std::max(gap, std::isfinite(x[e]) ? std::abs(double(x[e]) - y[e]) : INFINITY);
+            scale = std::max(scale, std::abs(double(y[e])));
+        }
+        const double rel = scale > 0 ? gap / scale : gap;
+        const bool fine = rel <= tolerance[i];
+        within = within && fine;
+        std::printf(" %s %.1e%s", a.names[i].c_str(), rel, fine ? "" : " (too far)");
+    }
+    return within;
+}
+
+// The tolerances of the tensor kernels: out, lse, f, s2, dq, dk, dv, ds, D, dgain, dkp, dvp.
+const std::vector<double> tensorTolerance{1e-2, 1e-3, 2e-2, 1e-3, 1e-2, 1e-2, 1e-2, 2e-2, 1e-2, 1e-2, 1e-2, 1e-2};
+
+// The one-row and the grouped kernels, heads first and in rows, bit for bit; the grouped and the tensor
+// kernels in both layouts bit for bit; the tensor kernels within tensorTolerance of the grouped ones.
 bool compare(const Case &c, std::mt19937 &rng) {
     Run run(c, rng, gains_of(c.H));
     std::printf("%-26s", c.name.c_str());
     run.layout(false);
-    const Outputs heads = run.both(true);
-    bool same = agree(run.both(false), heads, "heads first");
+    const Outputs heads = run.both(Grouped), tensorHeads = run.both(Tensor);
+    bool same = agree(run.both(OneRow), heads, "heads first");
     run.layout(true);
-    const Outputs rows = run.both(true);
-    same = agree(run.both(false), rows, "rows") && same;
+    const Outputs rows = run.both(Grouped), tensorRows = run.both(Tensor);
+    same = agree(run.both(OneRow), rows, "rows") && same;
     same = agree(heads, rows, "grouped, heads first against rows") && same;
-    std::printf(same ? " identical\n" : "\n");
+    same = agree(tensorHeads, tensorRows, "tensor, heads first against rows") && same;
+    std::printf(same ? " identical;" : "\n  ");
+    std::printf(" tensor against grouped:");
+    same = near(tensorRows, rows, tensorTolerance) && same;
+    std::printf("\n");
     return same;
 }
 
-float time_ms(Run &run, bool grouped, bool backward) {
-    two_pass_attention_grouped = grouped;
+float time_ms(Run &run, Kernels kernels, bool backward) {
+    Run::use(kernels);
     cudaEvent_t a, b;
     ok(cudaEventCreate(&a), "event"), ok(cudaEventCreate(&b), "event");
     ok(cudaEventRecord(a), "record");
@@ -214,27 +256,31 @@ float time_ms(Run &run, bool grouped, bool backward) {
     float ms = 0;
     ok(cudaEventElapsedTime(&ms, a, b), "elapsed");
     cudaEventDestroy(a), cudaEventDestroy(b);
-    two_pass_attention_grouped = true;
+    Run::use(Grouped);
     return ms;
 }
 
 void bench(const Case &c, std::mt19937 &rng, int repeats) {
     Run run(c, rng, gains_of(c.H));
-    run.forward(), run.backward(); // warm up
+    run.layout(true); // as centi-v3-cuda calls them
+    const Kernels kernels[2] = {Grouped, Tensor};
+    for (Kernels k : kernels) // warm up
+        time_ms(run, k, false), time_ms(run, k, true);
     std::vector<float> t[2][2];
     for (int r = 0; r < repeats; ++r)
-        for (int grouped = 0; grouped < 2; ++grouped)
+        for (int i = 0; i < 2; ++i)
             for (int backward = 0; backward < 2; ++backward) {
                 if (backward) // the backward pass reads the forward's outputs of its own kernels
-                    time_ms(run, grouped, false);
-                t[grouped][backward].push_back(time_ms(run, grouped, backward));
+                    time_ms(run, kernels[i], false);
+                t[i][backward].push_back(time_ms(run, kernels[i], backward));
             }
     auto median = [](std::vector<float> x) {
         std::sort(x.begin(), x.end());
         return x[x.size() / 2];
     };
-    std::printf("%-26s forward %7.3f -> %7.3f ms   backward %7.3f -> %7.3f ms   (median of %d, alternating)\n",
-                c.name.c_str(), median(t[0][0]), median(t[1][0]), median(t[0][1]), median(t[1][1]), repeats);
+    std::printf("%-26s %s -> %s: forward %7.3f -> %7.3f ms   backward %7.3f -> %7.3f ms   (median of %d, "
+                "alternating)\n",
+                c.name.c_str(), kernelNames[kernels[0]], kernelNames[kernels[1]], median(t[0][0]), median(t[1][0]), median(t[0][1]), median(t[1][1]), repeats);
 }
 } // namespace
 
@@ -265,6 +311,6 @@ int main(int argc, char **argv) {
     bool all = true;
     for (const Case &c : cases)
         all = compare(c, rng) && all;
-    std::printf(all ? "all identical\n" : "MISMATCH\n");
+    std::printf(all ? "all identical, the tensor kernels within tolerance\n" : "MISMATCH\n");
     return all ? 0 : 1;
 }

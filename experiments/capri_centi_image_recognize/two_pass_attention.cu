@@ -14,6 +14,19 @@
 
 // Whether groups of at most 96 rows take the grouped kernels below; the checks turn it off to compare.
 bool two_pass_attention_grouped = true;
+// Whether groups of at most 96 rows of heads of 16 channels take the tensor-core kernels of two_pass_mma.cu,
+// which round the operands of the products to TF32: off by default; centi-v3-cuda turns it on with TF32.
+bool two_pass_attention_tensor = false;
+bool two_pass_mma_fits(int dh, int P);
+void two_pass_mma_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                          const float *gain, const float *lam, const float *cnt, const int *visible, int vis0, float *out,
+                          float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp, int os,
+                          cudaStream_t stream);
+void two_pass_mma_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                           const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
+                           const float *dout, const float *lse, const float *f, const float *s2, float *dq, float *dk,
+                           float *dv, float *ds, float *D, float *dgainPart, float *dkpPart, float *dvpPart, int chunks,
+                           int BH, int H, int T, int P, int Lp, int os, cudaStream_t stream);
 
 namespace {
 constexpr int Rows = 96; // query rows or keys per block
@@ -743,18 +756,27 @@ __global__ void __launch_bounds__(32) prefix_grouped(const float *__restrict__ q
     }
 }
 
-bool grouped_fits(int P, std::initializer_list<const void *> pointers) {
-    if (!two_pass_attention_grouped || P > G * 32)
-        return false;
+bool aligned(std::initializer_list<const void *> pointers) {
     for (const void *p : pointers)
         if (reinterpret_cast<uintptr_t>(p) % 16)
             return false;
     return true;
 }
+bool grouped_fits(int P, std::initializer_list<const void *> pointers) {
+    return two_pass_attention_grouped && P <= G * 32 && aligned(pointers);
+}
+bool tensor_fits(int dh, int P, std::initializer_list<const void *> pointers) {
+    return two_pass_attention_tensor && two_pass_mma_fits(dh, P) && aligned(pointers);
+}
 
 template <int DH> void forward_dh(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                   const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                   float *out, float *lse, float *f, float *s2, int BH, Shapes s, cudaStream_t stream) {
+    if (tensor_fits(DH, s.P, {q, k, v, kp, vp, out})) {
+        two_pass_mma_forward(q, k, v, kp, vp, gain, lam, cnt, visible, vis0, out, lse, f, s2, BH, s.H, s.T, s.P, s.Lp,
+                             s.os, stream);
+        return;
+    }
     if (grouped_fits(s.P, {k, v, kp, vp})) {
         const int groups = BH * s.T;
         forward_grouped<DH><<<(groups + GW - 1) / GW, GW * 32, 0, stream>>>(q, k, v, kp, vp, gain, lam, cnt, visible, vis0,
@@ -770,6 +792,11 @@ void backward_dh(const float *q, const float *k, const float *v, const float *kp
                  const float *f, const float *s2, float *dq, float *dk, float *dv, float *ds, float *D,
                  float *dgainPart, float *dkpPart, float *dvpPart, int chunks, int BH, Shapes s, cudaStream_t stream) {
     const int per = (s.T + chunks - 1) / chunks;
+    if (tensor_fits(DH, s.P, {q, k, v, kp, vp, out, dout})) {
+        two_pass_mma_backward(q, k, v, kp, vp, lam, cnt, visible, vis0, out, dout, lse, f, s2, dq, dk, dv, ds, D,
+                              dgainPart, dkpPart, dvpPart, chunks, BH, s.H, s.T, s.P, s.Lp, s.os, stream);
+        return;
+    }
     dim3 pg(BH, chunks, (s.Lp + Rows - 1) / Rows);
     if (grouped_fits(s.P, {q, k, v, kp, vp, dout})) {
         const int groups = BH * s.T, blocks = (groups + GW - 1) / GW;

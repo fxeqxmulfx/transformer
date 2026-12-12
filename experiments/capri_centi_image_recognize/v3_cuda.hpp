@@ -75,7 +75,7 @@ std::vector<float> gradient_values(const Net *net);
 // §9: one AdamW step by g at rate lr: β1 = 0.9, β2 = 0.98, ε = 10⁻⁸, decay 0.1 but on δ and κ.
 void adamw(Net *net, double lr);
 int64_t adam_steps(const Net *net);
-// Matrix products in TF32 (the default) or in full FP32.
+// Matrix products and the attention of the forks and of pass 1 in TF32 (the default), or all in full FP32.
 void tf32(Net *net, bool on);
 
 // §10: ln p [B·V] of the token after the TEXT row that follows each of B images.
