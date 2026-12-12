@@ -7,7 +7,7 @@ const lines = (text: string) => text.split("\n").filter((line) => line.trim() !=
 describe("Capri-Milli v2 article, CUDA program", () => {
   it("shows every line of the CUDA program once, in the order of the file", () => {
     const pieces = capriMilliV2.sections.flatMap(({ listing }) => (listing?.label.startsWith("capri_milli_v2.cu") ? [listing] : []));
-    expect(pieces).toHaveLength(13);
+    expect(pieces).toHaveLength(14);
     expect(pieces.flatMap((piece) => lines(piece.text))).toEqual(lines(source));
   });
 

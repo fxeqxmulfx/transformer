@@ -48,7 +48,7 @@ const notes = { label: "Capri-Milli v2 README: the runs and the checks", href: r
 export const capriMilliV2: Article = {
   id: "capri-milli-v2",
   title: "Capri-Milli v2 (WIP)",
-  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time, and then the same program as one CUDA file of 890 lines that takes any width and depth.",
+  lead: "Read the whole Capri-Milli v2 program, 300 lines of PyTorch that train it on Tiny Shakespeare in under 20 seconds on a laptop GPU, one piece at a time, and then the same program as one CUDA file of 1,070 lines that takes any width and depth.",
   topic: "methods",
   createdAt: "2026-12-12T15:14:31Z",
   updatedAt: "2026-12-12T21:10:00Z",
@@ -60,7 +60,7 @@ export const capriMilliV2: Article = {
         "Work in progress (WIP).",
         "Capri-Milli v2 is one Python file of 300 lines, and this article shows every line of it, in the order of the file. On one RTX 3050 Laptop GPU it trains the model, 401,560 parameters, on the characters of Tiny Shakespeare. 10,000 updates take 17.5 to 17.6 seconds, with the compiled kernels already cached, and over five seeds end at a median of 1.505 nats per character on validation and 1.688 on test.",
         "Most of the speed comes from one choice: everything that NVIDIA Transformer Engine's guide allows in BF16 is BF16. That made training twice as fast as in FP32, and validation moved no more than identical reruns move it. Part of the gain came from one line: the lookup uses F.embedding, whose compiled backward sums in FP32 instead of sorting, 9% per update. Three smaller steps followed. The classifier multiplies BF16 operands but returns FP32 logits, 6%. From the fourth update on, each update is one replay of a CUDA graph, 1.5%. And attention is written out, so that its scores and their gradients are BF16 tensors, as in Transformer Engine's own unfused attention, 4.5%.",
-        "The article then shows the same program again as one CUDA file of 890 lines, with cuBLAS for every matrix product and every other kernel written by hand, the backward pass included. In FP32 it agrees with a float64 model to the rounding of FP32 sums. In BF16 its scores over five seeds overlap the Python program's, and an update takes 1.31 ms instead of 1.41 ms: writing everything out by hand bought 7%. Its width, heads, feed-forward width, context and depth are options on the command line.",
+        "The article then shows the same program again as one CUDA file of 1,070 lines, with cuBLAS for every matrix product and every other kernel written by hand, the backward pass included. In FP32 it agrees with a float64 model to the rounding of FP32 sums. In BF16 its scores over five seeds overlap the Python program's, and an update takes 1.31 ms instead of 1.41 ms: writing everything out by hand bought 7%. Its width, heads, feed-forward width, context and depth are options on the command line.",
       ],
       sources: [code, notes],
     },
@@ -295,7 +295,7 @@ export const capriMilliV2: Article = {
       title: "What is left?",
       paragraphs: [
         "BF16 trained twice as fast as FP32, and validation moved by no more than identical reruns move it, up to 0.007 here. Test scores spread more, up to 0.035 between identical runs, so no cost of precision can be read from them at this size.",
-        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but what it can learn.",
+        "And the speed? The GPU is busy for the whole update. In a profile at 2 blocks, taken before the last three changes, its kernels took 1.52 ms: 0.58 ms of matrix products, 0.48 ms of elementwise kernels, 0.34 ms of attention and 0.10 ms of AdamW. No single part dominates, and in FP32 larger batches used the GPU only a little better. Writing every kernel by hand, as the CUDA program does, bought only 7%. So the next question is not how to compute the same model faster, but what it can learn. N-Hop Lookup, in the CUDA program above, asks it to follow a chain of lookups; so far it learns one link and not two.",
       ],
       sources: [notes],
     },

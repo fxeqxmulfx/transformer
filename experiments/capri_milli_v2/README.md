@@ -147,7 +147,7 @@ Checks of the BF16 model on the GPU, with the default shapes, 8 windows of
 ## CUDA program
 
 [`capri_milli_v2.cu`](capri_milli_v2.cu) is the same program in one CUDA file of
-about 890 lines, with no library but cuBLAS. It has the same model, data split, WSD
+about 1,070 lines, with no library but cuBLAS. It has the same model, data split, WSD
 schedule, AdamW with FP32 masters, offset cap, scores, CUDA graph and KV-cache
 sampler, and it prints the same lines. Every matrix product is a cuBLAS call. The
 linear layers are `cublasGemmEx` products. Attention's six products (S = QKᵀ, P·V and
@@ -216,7 +216,10 @@ uv run ty check capri_milli_v2.py compare.py
 # The CUDA program (built with nvcc 13.5; BF16 products need compute capability 8.0 or later)
 nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
 build/capri_milli_v2 [--fp32] [--width D] [--heads H] [--ffn F] [--context C] \
-    [--layers L] [--seed S] | tee runs/LABEL.log
+    [--layers L] [--updates N] [--rate R] [--decay W] [--norms] [--seed S] | tee runs/LABEL.log
+build/capri_milli_v2 --lookup --context 256 --layers 3 --updates 30000 \
+    [--rate R] [--decay W] [--norms] [--min-hops N] [--hops H] [--ramp U] \
+    | tee runs/lookup/LABEL.log
 uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L]   # errors against float64
 uv run compare.py --train 3                  # then three seeds of each program
 ```
@@ -622,15 +625,103 @@ training shortened to 3 updates, with its scoring and a 500-character sample, wh
 racecheck watches only the program's own kernels: the default shape, and width 192 with
 2 heads.
 
+### N-Hop Lookup
+
+Tiny Shakespeare rewards local statistics: most of a character's loss is
+settled by the few characters before it. A task that needs serial steps asks
+something else. Can the model follow several lookups in a row?
+
+`--lookup` adapts the [N-Hop Lookup](../../stress_tests_for_gpt.md#n-hop-lookup)
+of the stress catalog. Each window draws 55 of 60 names and splits them
+into 11 pools of five. Table t maps pool t onto pool t + 1 by a random
+bijection, printed as a bar token and its five rows, key then value, in a
+fresh random order: ten tables, 110 tokens. The rest of the window holds
+questions, a token for "n hops", n from 1 to 10, then a name of pool 0.
+The target at that name is the name that n lookups reach. No other position
+has a target (target −1: no loss, zero gradient). A context of 256 holds
+73 questions.
+
+Two things differ from the catalog. The model answers with the name, not
+with one of five letters; the answer is always one of the five names of
+pool n, so guessing among them scores 20%, as guessing a letter does. And
+each window asks 73 questions about the same tables instead of one, which
+gives 73 targets per window; no question sees another's answer.
+
+Every window is new, drawn on the GPU inside the CUDA graph from the seed
+and the update count. Validation uses 1,024 windows, about 7,500 questions
+per hop count, and test 8,192, about 60,000; both come from fixed seeds
+shared by every run. `--updates` sets the length of training, which the WSD
+schedule spans.
+
+A host program checked the generator on 20,000 windows at context 129,
+180,000 questions. Every target equals n lookups through the printed
+tables, every table is a bijection whose keys are the previous table's
+values, and every window holds 55 distinct names. Each hop count was asked
+17,823 to 18,167 times. A start name's row in table 1 matched the row of
+its answer in table 2 in 20,019 of 100,000 cases, so the row order gives
+nothing away.
+
+All runs below have 3 blocks and seed 0. Questions of 1 to 10 hops drawn
+evenly from the first update did not train:
+
+| Run | Context | Updates | What it learned | Test accuracy, any hop count |
+| --- | ---: | ---: | --- | ---: |
+| `try-L3` | 128 | 10,000 | nothing: loss ln 60 = 4.094 | 1.4–2.0% |
+| `try-c256-L3` | 256 | 10,000 | the answer's pool, from about update 6,000 | 19.4–20.3% |
+| `try-c256-L3-u30k` | 256 | 30,000 | the answer's pool, from about update 4,750 | 19.7–20.4% |
+
+They learned which five names can answer, the values of table n, but not
+the lookup itself. Trained on one-hop questions only (`--hops 1`,
+`try-c256-h1-L3`), the same model answered 98.6% of them at update 1,000
+and 99.86% on test. The lookup is learnable; mixed with questions that need
+it several times over, it did not form within 30,000 updates.
+
+So the hop count now ramps. In training the most hops asked rise from 1 to
+`--hops` over the first `--ramp` updates, by default half of them: one more
+every 1,500 of 30,000. `--ramp 0` asks every count from the start, as the
+runs above did. Validation and test always ask every hop count.
+`--min-hops N` (default 1) starts training at N hops instead: the most
+hops asked rise from N to `--hops`, every question asks at least N, and
+validation asks N to `--hops`; the test still asks 1 to 10. With N = 1
+the questions are the same as before the option.
+
+The ramp taught one hop and no more. `ramp-L3-u30k` ramps to 10 hops
+over 15,000 of 30,000 updates at context 256; `ramp-L3-u30k-2` repeats it
+with a later build of the program. Both answered 100% of the one-hop test questions and
+19.6–20.4% of every longer count, the pool's 20%; test loss 1.4557 and
+1.4525. Each further hop is another lookup, keyed by the answer of the one
+before; neither run learned the second within 30,000 updates.
+
+Three more options test whether the rate holds the runs back. `--rate R`
+and `--decay W` set AdamW's peak rate (3 · 10⁻³) and its decoupled weight
+decay of the table and the matrices (10⁻⁴). `--norms` adds to every report
+the RMS of the table and of each kind of matrix, pooled over the blocks, as
+a multiple of its initial 1/√(fan-in).
+The suspicion: almost every matrix's scale is erased by a norm that follows
+it. The table rows are normalized, Q and K are normalized per head, V and
+the output projection feed a normalized write, and so does the down
+projection; only the up projection feeds SiLU, which is not homogeneous.
+A scale-invariant matrix gets a gradient orthogonal to itself, so plain
+gradient steps only make it longer, and Adam's steps, of roughly fixed size,
+tend to do the same; a step of the same size then turns a longer matrix by
+a smaller angle. A decay of 10⁻⁴ at rate 3 · 10⁻³ shrinks a matrix by
+3 · 10⁻⁷ of itself per update, at most 3 % over 10⁵ updates. The
+defaults leave the program as it was: `compare.py` gives the same errors as
+before, 4.5 · 10⁻⁷ for the logits and 1.5 · 10⁻⁶ and 9.1–9.2 · 10⁻⁶ for the
+median and worst gradient at the default shape. As checks of the mechanics
+only, on text with 3 blocks: at `--rate 0`, after 250 updates, every ratio
+is within 0.6 % of 1, the spread of the random draw; after 500 updates the
+matrices are at 1.08–1.29 of their initial RMS with the default decay and at
+0.94–1.15 with `--decay 0.1`. No N-Hop run of this model has used them yet.
+
 ### Checks of the current version
 
 At 3 blocks, alternated three times with the programs of commit 32cb09cf6
-(its CUDA program, `compare.py` and Python program), with other work on the
-GPU, the current programs gave the same logit, median gradient and KV-cache
-errors. The loss and the worst gradient moved between runs of either, by
-the order of the GPU's atomic sums: the loss error from 4.9 · 10⁻⁸ to
-1.1 · 10⁻⁷ for the old programs and 1.1 · 10⁻⁷ for the new, the worst
-gradient between 1.3 and 1.4 · 10⁻⁵ for both. Against float64, in FP32, over several runs:
+(its CUDA program, `compare.py` and Python program), the current programs
+printed the same table to every printed digit. Between runs of either, the
+order of the GPU's atomic sums can still move the loss and the worst
+gradient: with other work on the GPU, the loss error ranged from 4.9 · 10⁻⁸
+to 1.7 · 10⁻⁷. Against float64, in FP32, over several runs:
 
 | Shape | Logits | Gradients, median | Gradients, worst | KV-cache steps |
 | --- | ---: | ---: | ---: | ---: |
@@ -644,10 +735,15 @@ CUDA program's worst gradient error, on the LeRoPE offsets, is 0.38, against
 0.16 for the Python program. Commit 32cb09cf6 gave the same 0.38, so it is
 not new; its cause is not yet known.
 
-All four tools of `compute-sanitizer` report 0 errors, 0 hazards and no
-leak, in BF16 and in FP32, on `check` at the default shape and with 3 blocks
-at width 64 (2 heads, feed-forward 128), where racecheck watches cuBLAS's
-kernels too.
+compute-sanitizer's four tools, memcheck (with leak checking), initcheck,
+racecheck and synccheck, found no error and no hazard in `check`, in BF16
+and in FP32, at four shapes: the default; width 64, 2 heads, feed-forward
+128, 3 blocks; width 192, 2 heads; width 80, 40 heads of width 2. Training
+runs of 3 updates with 3 blocks, which also score validation and test, were
+checked too, racecheck on the program's own kernels only: on text, all four
+tools found nothing in either precision; on N-Hop Lookup at context 128,
+with 2 to 4 hops, all four found nothing in BF16, and memcheck and
+initcheck found nothing in FP32.
 
-A full run at the default shape and seed 0 ended at 1.5052 validation and
-1.6913 test, inside the spread of the runs above.
+A full run at the default shape and seed 0 ended at 1.5106 validation and
+1.7003 test, inside the spread of the runs above.

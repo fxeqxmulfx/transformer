@@ -19,8 +19,12 @@
 // Build and run from this directory:
 //   nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas
 //   build/capri_milli_v2 [--fp32] [--width D] [--heads H] [--ffn F] [--context C] [--layers L]
-//                        [--seed S] [--text PATH]
-//       train and sample, as the Python file; the shape defaults to Config's
+//                        [--updates N] [--rate R] [--decay W] [--norms] [--seed S] [--text PATH]
+//       train and sample, as the Python file; the shape, length, peak rate and weight decay default
+//       to Config's. --norms adds the matrices' RMS to every report.
+//   build/capri_milli_v2 --lookup --context 256 [--min-hops N] [--hops H] [--ramp U] [the same options]
+//       train on N-Hop Lookup questions instead: of N hops (1) at first, of N to H hops (10) after U
+//       updates (half of them; 0: from the start); then score them by hop count, 1 to 10
 //   build/capri_milli_v2 check DIR [--fp32]
 //       one update on the weights in DIR
 // compare.py writes DIR and compares both programs with the float64 model.
@@ -52,15 +56,18 @@ struct Config {
   int ffn = 512;
   int layers = 2;
   int context = 64;
+  int updates = 10000;           // the length of training, which the rate schedule spans
+  double rate = 3e-3;            // AdamW's peak rate
+  double decay = 1e-4;           // AdamW's decoupled weight decay of the table and the matrices
+  bool norms = false;            // each report adds the matrices' RMS, as a multiple of the initial one
   float row_eps = 1e-5f;         // RMSNorm of the table rows and of both writes
   float qk_eps = 0x1p-23f;       // RMSNorm of each projected Q and K head
   float rotary_base = 10000.0f;  // band b of a head turns by rotary_base^(-2b/head) * exp(offset b)
 };
 
-constexpr double RATE = 3e-3;
-constexpr int UPDATES = 10000, EVERY = 250, BATCH = 32;
-constexpr double WARMUP = 0.01, COOLDOWN = 0.10;  // fractions of UPDATES
-constexpr double BETA1 = 0.9, BETA2 = 0.98, ADAM_EPS = 1e-8, DECAY = 1e-4;
+constexpr int EVERY = 250, BATCH = 32;
+constexpr double WARMUP = 0.01, COOLDOWN = 0.10;  // fractions of the updates
+constexpr double BETA1 = 0.9, BETA2 = 0.98, ADAM_EPS = 1e-8;
 constexpr int SCORE_WINDOWS = 128;  // windows per forward pass when a split is scored
 constexpr float E_F = 2.718281828459045f;
 constexpr double PI = 3.141592653589793;
@@ -87,11 +94,11 @@ static void free_all() {
   allocations.clear();
 }
 
-/** The rate of update `step` (from 1) as a fraction of RATE: linear warmup, then a cosine cooldown. */
-__host__ __device__ double wsd(int step) {
-  int warmup = int(WARMUP * UPDATES + 0.5) > 1 ? int(WARMUP * UPDATES + 0.5) : 1;
-  int cooldown = UPDATES - int(COOLDOWN * UPDATES + 0.5);
-  if (step > cooldown) return 0.5 * (1 + cos(PI * (step - cooldown) / (UPDATES - cooldown)));
+/** The rate of update `step` (from 1) of `updates` as a fraction of the peak rate: linear warmup, then a cosine cooldown. */
+__host__ __device__ double wsd(int step, int updates) {
+  int warmup = int(WARMUP * updates + 0.5) > 1 ? int(WARMUP * updates + 0.5) : 1;
+  int cooldown = updates - int(COOLDOWN * updates + 0.5);
+  if (step > cooldown) return 0.5 * (1 + cos(PI * (step - cooldown) / (updates - cooldown)));
   return step < warmup ? double(step) / warmup : 1.0;
 }
 
@@ -122,7 +129,7 @@ struct Dims {
 
 /** Device state of training: the schedule and the loss sums, readable inside a CUDA graph. */
 struct State {
-  int step;                  // updates done
+  int step, updates;         // updates done, and of how many
   float lr, bc1, bc2_sqrt;   // the current update's rate and AdamW bias corrections
   float loss, total, score;  // this update's loss sum, training-loss total, a split's loss sum
 };
@@ -339,13 +346,18 @@ template <typename T> __global__ void embed_bwd(const T* dx, const int* tokens, 
 }
 
 /** Cross-entropy of each row's FP32 logits, summed into *loss; with dlogits, also
-    (softmax - onehot) / rows, the gradient of the mean. */
+    (softmax - onehot) / counted, the gradient of the mean over the `counted` rows that have a
+    target. A row whose target is negative has none: no loss, and a zero gradient. */
 template <typename T>
-__global__ void cross_entropy(const float* logits, const int* targets, T* dlogits, float* loss, int rows, int V) {
+__global__ void cross_entropy(const float* logits, const int* targets, T* dlogits, float* loss, int rows, int V,
+                              int counted) {
   __shared__ float part[8];
   int warp = threadIdx.x / 32, lane = threadIdx.x % 32, row = blockIdx.x * 8 + warp;
   float value = 0;
-  if (row < rows) {
+  if (row < rows && targets[row] < 0) {
+    if (dlogits)
+      for (int j = lane; j < V; j += 32) dlogits[size_t(row) * V + j] = to<T>(0.f);
+  } else if (row < rows) {
     const float* z = logits + size_t(row) * V;
     float mx = -INFINITY, sum = 0;
     for (int j = lane; j < V; j += 32) mx = fmaxf(mx, z[j]);
@@ -355,7 +367,7 @@ __global__ void cross_entropy(const float* logits, const int* targets, T* dlogit
     value = lse - z[targets[row]];
     if (dlogits)
       for (int j = lane; j < V; j += 32)
-        dlogits[size_t(row) * V + j] = to<T>((expf(z[j] - lse) - (j == targets[row])) / rows);
+        dlogits[size_t(row) * V + j] = to<T>((expf(z[j] - lse) - (j == targets[row])) / counted);
   }
   if (lane == 0) part[warp] = value;
   __syncthreads();
@@ -388,8 +400,8 @@ __global__ void read_windows(const uint8_t* text, size_t first, int rows, int* t
   if (r < rows) tokens[r] = text[first + r], targets[r] = text[first + r + 1];
 }
 
-/** One warp: caps the offsets' gradient at norm 1, advances the schedule, adds the loss. */
-__global__ void finish_backward(State* st, float* doffset, int bands, int rows) {
+/** One warp: caps the offsets' gradient at norm 1, advances the schedule, adds the mean loss. */
+__global__ void finish_backward(State* st, float* doffset, int bands, int counted, double rate) {
   int lane = threadIdx.x;
   float sq = 0;
   for (int b = lane; b < bands; b += 32) sq += doffset[b] * doffset[b];
@@ -397,19 +409,21 @@ __global__ void finish_backward(State* st, float* doffset, int bands, int rows) 
   for (int b = lane; b < bands; b += 32) doffset[b] /= cap;
   if (lane == 0) {
     int step = ++st->step;
-    st->lr = float(RATE * wsd(step)), st->bc1 = float(1 - pow(BETA1, step)), st->bc2_sqrt = float(sqrt(1 - pow(BETA2, step)));
-    st->total += st->loss / rows;
+    st->lr = float(rate * wsd(step, st->updates));
+    st->bc1 = float(1 - pow(BETA1, step)), st->bc2_sqrt = float(sqrt(1 - pow(BETA2, step)));
+    st->total += st->loss / counted;
   }
 }
 
-/** AdamW on the FP32 masters, as PyTorch's, with weight decay on the first `decayed` entries,
+/** AdamW on the FP32 masters, as PyTorch's, with weight decay `decay` on the first `decayed` entries,
     which are then rounded into the model's own copies. */
 template <typename T>
-__global__ void adamw(float* p, const float* g, float* m, float* v, T* low, size_t n, size_t decayed, const State* st) {
+__global__ void adamw(float* p, const float* g, float* m, float* v, T* low, size_t n, size_t decayed, float decay,
+                      const State* st) {
   float lr = st->lr, step_size = lr / st->bc1, bc2 = st->bc2_sqrt;
   for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += size_t(gridDim.x) * blockDim.x) {
     float x = p[i], gi = g[i];
-    if (i < decayed) x *= 1 - lr * float(DECAY);
+    if (i < decayed) x *= 1 - lr * decay;
     float mi = m[i] + float(1 - BETA1) * (gi - m[i]), vi = float(BETA2) * v[i] + float(1 - BETA2) * gi * gi;
     x -= step_size * mi / (sqrtf(vi) / bc2 + float(ADAM_EPS));
     p[i] = x, m[i] = mi, v[i] = vi;
@@ -602,6 +616,7 @@ struct Model {
     CUDA(cudaMemsetAsync(m1, 0, L.total * sizeof(float), stream));
     CUDA(cudaMemsetAsync(m2, 0, L.total * sizeof(float), stream));
     CUDA(cudaMemsetAsync(state, 0, sizeof(State), stream));
+    CUDA(cudaMemcpyAsync(&state->updates, &c.updates, sizeof(int), cudaMemcpyHostToDevice, stream));
   }
   State read_state() {
     State st;
@@ -625,9 +640,9 @@ struct Model {
     add_rms<<<cdiv(rows, 8), 256, 0, stream>>>(v.x1, v.f, y, v.rf, rows, d, c.row_eps, gamma);
   }
 
-  /** Logits and losses of the windows in tokens/targets; with `train`, also the logits' gradient
-      and every block's activations for the backward pass. */
-  void forward(int rows, float* loss, bool train) {
+  /** Logits and losses of the windows in tokens/targets, `counted` rows of which have a target; with
+      `train`, also the logits' gradient and every block's activations for the backward pass. */
+  void forward(int rows, int counted, float* loss, bool train) {
     int d = c.width, V = c.vocab;
     normalize_table();
     T* x = train ? xs[0] : ys[0];
@@ -642,7 +657,8 @@ struct Model {
       x = y;
     }
     gemm(false, true, rows, V, d, x, TT, d, tn, TT, d, logits, CUDA_R_32F, V, 0);
-    cross_entropy<<<cdiv(rows, 8), 256, 0, stream>>>(logits, targets, train ? dlogits : (T*)nullptr, loss, rows, V);
+    cross_entropy<<<cdiv(rows, 8), 256, 0, stream>>>(logits, targets, train ? dlogits : (T*)nullptr, loss, rows, V,
+                                                      counted);
   }
 
   void backward(int rows) {
@@ -672,20 +688,21 @@ struct Model {
     rms_bwd<<<cdiv(V, 8), 256, 0, stream>>>(dtn, w(L.table), rt, g(L.table), V, d, 1.f);
   }
 
-  void optimize(int rows) {
-    finish_backward<<<1, 32, 0, stream>>>(state, g(L.offset), D.dh / 2, rows);
-    adamw<<<cdiv(L.total, 256), 256, 0, stream>>>(master, grad, m1, m2, low, L.total, L.decayed, state);
+  void optimize(int counted) {
+    finish_backward<<<1, 32, 0, stream>>>(state, g(L.offset), D.dh / 2, counted, c.rate);
+    adamw<<<cdiv(L.total, 256), 256, 0, stream>>>(master, grad, m1, m2, low, L.total, L.decayed, float(c.decay), state);
   }
 
-  /** One AdamW update on BATCH random windows of `text`, drawn from `seed`: capturable, all on the device. */
-  void update(const uint8_t* text, size_t n, uint64_t seed) {
+  /** One AdamW update on the BATCH windows that `draw` writes into tokens and targets, `counted` rows
+      with a target: capturable, all on the device. */
+  template <typename Draw> void update(Draw draw, int counted) {
     int rows = BATCH * c.context;
     CUDA(cudaMemsetAsync(grad, 0, L.total * sizeof(float), stream));
     CUDA(cudaMemsetAsync(&state->loss, 0, sizeof(float), stream));
-    draw_windows<<<cdiv(rows, 256), 256, 0, stream>>>(text, n, c.context, BATCH, seed, state, tokens, targets);
-    forward(rows, &state->loss, true);
+    draw();
+    forward(rows, counted, &state->loss, true);
     backward(rows);
-    optimize(rows);
+    optimize(counted);
   }
 
   /** Mean loss in nats per character of a text read in consecutive windows. */
@@ -695,7 +712,7 @@ struct Model {
     for (size_t w0 = 0; w0 < windows; w0 += SCORE_WINDOWS) {
       int rows = int(std::min<size_t>(SCORE_WINDOWS, windows - w0)) * c.context;
       read_windows<<<cdiv(rows, 256), 256, 0, stream>>>(text, w0 * c.context, rows, tokens, targets);
-      forward(rows, &state->score, false);
+      forward(rows, rows, &state->score, false);
     }
     return read_state().score / double(windows * c.context);
   }
@@ -781,6 +798,58 @@ template <typename X> static std::vector<X> download(const X* p, size_t n) {
   return v;
 }
 
+static std::string fixed(double x) {
+  char s[32];
+  snprintf(s, sizeof s, "%.4f", x);
+  return s;
+}
+
+/** The RMS of each kind of matrix, over every block, and of the table, as multiples of the initial
+    1/sqrt(fan-in). */
+template <typename T> static std::string norms(const Model<T>& model) {
+  const Config& c = model.c;
+  const Layout& L = model.L;
+  std::vector<float> p = download(model.master, L.total);
+  auto rms = [&](const std::vector<size_t>& at, size_t n) {
+    double sq = 0;
+    for (size_t a : at)
+      for (size_t i = a; i < a + n; ++i) sq += double(p[i]) * p[i];
+    return std::sqrt(sq / double(n * at.size()));
+  };
+  size_t d = c.width, H = c.ffn;
+  return "rms/init table " + fixed(rms({L.table}, c.vocab * d) * std::sqrt(d)) +
+         " qkv " + fixed(rms(L.qkv, 3 * d * d) * std::sqrt(d)) + " out " + fixed(rms(L.out, d * d) * std::sqrt(d)) +
+         " up " + fixed(rms(L.up, H * d) * std::sqrt(d)) + " down " + fixed(rms(L.down, d * H) * std::sqrt(H));
+}
+
+/** c.updates updates on the windows that `draw` writes, `counted` rows of them with a target, replayed
+    as one CUDA graph; every EVERY updates, the mean training loss and what `report` returns. */
+template <typename T, typename Draw, typename Report>
+static void run(Model<T>& model, int counted, Draw draw, Report report) {
+  auto start = std::chrono::steady_clock::now();
+  model.update(draw, counted);  // the first update runs eagerly, so cuBLAS picks its kernels before the capture
+  cudaGraph_t graph;
+  cudaGraphExec_t replay;
+  CUDA(cudaStreamBeginCapture(model.stream, cudaStreamCaptureModeGlobal));
+  model.update(draw, counted);
+  CUDA(cudaStreamEndCapture(model.stream, &graph));
+  CUDA(cudaGraphInstantiate(&replay, graph, 0));
+  for (int step = 2; step <= model.c.updates; ++step) {
+    CUDA(cudaGraphLaunch(replay, model.stream));
+    if (step % EVERY == 0) {
+      State st = model.read_state();
+      double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      std::string scores = report();
+      if (model.c.norms) scores += "  " + norms(model);
+      printf("%6d  train %.4f  %s  %6.1f s\n", step, st.total / EVERY, scores.c_str(), seconds);
+      fflush(stdout);
+      CUDA(cudaMemsetAsync(&model.state->total, 0, sizeof(float), model.stream));
+    }
+  }
+  CUDA(cudaGraphExecDestroy(replay));
+  CUDA(cudaGraphDestroy(graph));
+}
+
 template <typename T> static void train(Config c, const std::string& path, uint64_t seed) {
   std::vector<uint8_t> bytes = read_vector<uint8_t>(path), chars = bytes, data(bytes.size());
   std::sort(chars.begin(), chars.end());
@@ -794,34 +863,141 @@ template <typename T> static void train(Config c, const std::string& path, uint6
   CUDA(cudaMemcpy(text, data.data(), n, cudaMemcpyHostToDevice));
   Model<T> model(c, BATCH, SCORE_WINDOWS);
   model.load(initial(model.L, c, seed, std::is_same_v<T, bf16>));
-  auto start = std::chrono::steady_clock::now();
-  model.update(text, valid, seed);  // the first update runs eagerly, so cuBLAS picks its kernels before the capture
-  cudaGraph_t graph;
-  cudaGraphExec_t replay;
-  CUDA(cudaStreamBeginCapture(model.stream, cudaStreamCaptureModeGlobal));
-  model.update(text, valid, seed);
-  CUDA(cudaStreamEndCapture(model.stream, &graph));
-  CUDA(cudaGraphInstantiate(&replay, graph, 0));
-  for (int step = 2; step <= UPDATES; ++step) {
-    CUDA(cudaGraphLaunch(replay, model.stream));
-    if (step % EVERY == 0) {
-      State st = model.read_state();
-      double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-      printf("%6d  train %.4f  valid %.4f  %6.1f s\n", step, st.total / EVERY, model.score(text + valid, test - valid), seconds);
-      fflush(stdout);
-      CUDA(cudaMemsetAsync(&model.state->total, 0, sizeof(float), model.stream));
+  int rows = BATCH * c.context;
+  run(model, rows, [&] {
+    draw_windows<<<cdiv(rows, 256), 256, 0, model.stream>>>(text, valid, c.context, BATCH, seed, model.state, model.tokens,
+                                                           model.targets);
+  }, [&] { return "valid " + fixed(model.score(text + valid, test - valid)); });
+  printf("test %.4f\n%s\n", model.score(text + test, n - test), model.sample(chars, 500, seed).c_str());
+}
+
+// N-Hop Lookup (stress_tests_for_gpt.md): TABLES tables of POOL rows, table t mapping pool t of
+// fictional names onto pool t + 1, then questions: a hop count n and a name of pool 0, answered
+// at the name by the name that n lookups reach. Tokens: the names, the bar that opens a table,
+// and BAR + n for "n hops".
+constexpr int NAMES = 60, POOL = 5, TABLES = 10, BAR = NAMES, LOOKUP_VOCAB = NAMES + 1 + TABLES;
+constexpr int TABLE_TOKENS = TABLES * (1 + 2 * POOL);
+constexpr uint64_t VALID_SEED = 0x76616c6964, TEST_SEED = 0x74657374;  // questions shared by every run
+
+__device__ int below(uint64_t& s, int n) { return int(mix64(++s) % n); }
+
+/** Lookup windows, a thread each, from `seed` and counter (*step or 0) * windows + first + w:
+    pools of distinct names in random order, key i of pool t mapping to name i of pool t + 1,
+    each table printed as a bar and its rows in a fresh random order, then questions to the end,
+    of `fewest` to `hops` hops. In training (st given) the most hops asked rise from `fewest` to
+    `hops` over the first `ramp` updates, or start there if ramp is 0. Only the questions' names
+    have targets. */
+__global__ void draw_lookups(int ctx, int windows, int fewest, int hops, int ramp, uint64_t seed, const State* st,
+                             size_t first, int* tokens, int* targets) {
+  int w = blockIdx.x * blockDim.x + threadIdx.x;
+  if (w >= windows) return;
+  uint64_t s = mix64(seed ^ mix64((st ? uint64_t(st->step) : 0) * windows + first + w));
+  int span = hops - fewest + 1;  // the hop counts asked once the ramp is done
+  int most = st && ramp > 0 ? min(hops, fewest + int(int64_t(st->step) * span / ramp)) : hops;
+  uint8_t name[NAMES], next[NAMES], row[POOL];
+  for (int i = 0; i < NAMES; ++i) name[i] = uint8_t(i);
+  for (int i = 0; i < (TABLES + 1) * POOL; ++i) {  // a partial Fisher-Yates shuffle: pool p is name[p * POOL, ...]
+    int j = i + below(s, NAMES - i);
+    uint8_t x = name[i];
+    name[i] = name[j], name[j] = x;
+  }
+  int *tok = tokens + size_t(w) * ctx, *tgt = targets + size_t(w) * ctx, at = 0;
+  for (int t = 0; t < TABLES; ++t) {
+    for (int i = 0; i < POOL; ++i) {
+      int j = below(s, i + 1);
+      row[i] = row[j], row[j] = uint8_t(i);
+    }
+    tok[at] = BAR, tgt[at++] = -1;
+    for (int r = 0; r < POOL; ++r) {
+      int key = name[t * POOL + row[r]], value = name[(t + 1) * POOL + row[r]];
+      next[key] = uint8_t(value);
+      tok[at] = key, tgt[at++] = -1, tok[at] = value, tgt[at++] = -1;
     }
   }
-  printf("test %.4f\n%s\n", model.score(text + test, n - test), model.sample(chars, 500, seed).c_str());
-  CUDA(cudaGraphExecDestroy(replay));
-  CUDA(cudaGraphDestroy(graph));
+  if ((ctx - at) % 2) tok[at] = BAR, tgt[at++] = -1;
+  while (at < ctx) {
+    int n = fewest + below(s, most - fewest + 1), x = name[below(s, POOL)], y = x;
+    for (int k = 0; k < n; ++k) y = next[y];
+    tok[at] = BAR + n, tgt[at++] = -1, tok[at] = x, tgt[at++] = y;
+  }
+}
+
+/** For each hop count n, the questions whose largest logit (the first, on ties) is the target,
+    into hits[2n], and all questions, into hits[2n + 1]. A question's hop count is its first token. */
+__global__ void lookup_hits(const float* logits, const int* tokens, const int* targets, int rows, int V, int* hits) {
+  int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+  if (row >= rows || targets[row] < 0) return;
+  const float* z = logits + size_t(row) * V;
+  float best = -INFINITY;
+  int arg = V;
+  for (int j = lane; j < V; j += 32)
+    if (z[j] > best) best = z[j], arg = j;
+  for (int o = 16; o; o >>= 1) {
+    float b = __shfl_xor_sync(~0u, best, o);
+    int a = __shfl_xor_sync(~0u, arg, o);
+    if (b > best || (b == best && a < arg)) best = b, arg = a;
+  }
+  int n = tokens[row - 1] - BAR;
+  if (lane == 0) atomicAdd(&hits[2 * n], arg == targets[row]), atomicAdd(&hits[2 * n + 1], 1);
+}
+
+/** Loss per question, and lookup_hits' counts in `counts`, on `windows` lookup windows from `seed`. */
+template <typename T>
+static double lookup_score(Model<T>& m, int windows, int fewest, int hops, uint64_t seed, int* hits,
+                           std::vector<int>& counts) {
+  int questions = (m.c.context - TABLE_TOKENS) / 2;
+  CUDA(cudaMemsetAsync(&m.state->score, 0, sizeof(float), m.stream));
+  CUDA(cudaMemsetAsync(hits, 0, 2 * (TABLES + 1) * sizeof(int), m.stream));
+  for (int w0 = 0; w0 < windows; w0 += SCORE_WINDOWS) {
+    int count = std::min(SCORE_WINDOWS, windows - w0), rows = count * m.c.context;
+    draw_lookups<<<cdiv(count, 32), 32, 0, m.stream>>>(m.c.context, count, fewest, hops, 0, seed, nullptr, w0, m.tokens,
+                                                       m.targets);
+    m.forward(rows, count * questions, &m.state->score, false);
+    lookup_hits<<<cdiv(size_t(rows) * 32, 256), 256, 0, m.stream>>>(m.logits, m.tokens, m.targets, rows, m.c.vocab, hits);
+  }
+  double loss = m.read_state().score / (double(windows) * questions);
+  counts = download(hits, 2 * (TABLES + 1));
+  return loss;
+}
+
+/** N-Hop Lookup on fresh windows for every update, of `fewest` to `hops` hops; every EVERY updates,
+    the loss and accuracy on 1,024 validation windows of as many hops; at the end, accuracy by hop
+    count, 1 to TABLES, on 8,192 test windows. */
+template <typename T> static void train_lookup(Config c, int fewest, int hops, int ramp, uint64_t seed) {
+  int questions = (c.context - TABLE_TOKENS) / 2;
+  if (questions < 1 || fewest < 1 || hops < fewest || hops > TABLES) {
+    fprintf(stderr, "N-Hop Lookup needs a context of at least %d and 1 <= fewest <= most <= %d hops\n", TABLE_TOKENS + 2,
+            TABLES);
+    exit(1);
+  }
+  if (ramp < 0) ramp = c.updates / 2;
+  c.vocab = LOOKUP_VOCAB;
+  Model<T> model(c, BATCH, SCORE_WINDOWS);
+  model.load(initial(model.L, c, seed, std::is_same_v<T, bf16>));
+  int* hits = alloc<int>(2 * (TABLES + 1));
+  std::vector<int> counts;
+  auto share = [&](int from, int to) {  // of the questions with from..to hops, the share answered
+    int hit = 0, all = 0;
+    for (int n = from; n <= to; ++n) hit += counts[2 * n], all += counts[2 * n + 1];
+    return double(hit) / all;
+  };
+  run(model, BATCH * questions, [&] {
+    draw_lookups<<<cdiv(BATCH, 32), 32, 0, model.stream>>>(c.context, BATCH, fewest, hops, ramp, seed, model.state, 0,
+                                                           model.tokens, model.targets);
+  }, [&] {
+    double loss = lookup_score(model, 1024, fewest, hops, VALID_SEED, hits, counts);
+    return "valid " + fixed(loss) + "  accuracy " + fixed(share(fewest, hops));
+  });
+  printf("test %.4f\n", lookup_score(model, 8192, 1, TABLES, TEST_SEED, hits, counts));
+  for (int n = 1; n <= TABLES; ++n) printf("hops %2d  accuracy %.4f  of %d\n", n, share(n, n), counts[2 * n + 1]);
 }
 
 /** One update on the weights and windows in `dir`, written back as <precision>.*.f32. */
 template <typename T> static void check(const std::string& dir) {
   Config c;
-  std::ifstream(dir + "/config.txt") >> c.vocab >> c.width >> c.heads >> c.ffn >> c.layers >> c.context >>
-      c.row_eps >> c.qk_eps >> c.rotary_base;
+  std::ifstream config(dir + "/config.txt");
+  config >> c.vocab >> c.width >> c.heads >> c.ffn >> c.layers >> c.context >> c.row_eps >> c.qk_eps >>
+      c.rotary_base;
   std::vector<int> windows = read_vector<int>(dir + "/tokens.i32"), tokens, targets;
   int count = int(windows.size()) / (c.context + 1), rows = count * c.context;
   for (int w = 0; w < count; ++w)
@@ -834,7 +1010,7 @@ template <typename T> static void check(const std::string& dir) {
   CUDA(cudaMemcpy(model.tokens, tokens.data(), rows * sizeof(int), cudaMemcpyHostToDevice));
   CUDA(cudaMemcpy(model.targets, targets.data(), rows * sizeof(int), cudaMemcpyHostToDevice));
   CUDA(cudaMemsetAsync(model.grad, 0, model.L.total * sizeof(float), model.stream));
-  model.forward(rows, &model.state->loss, true);
+  model.forward(rows, rows, &model.state->loss, true);
   model.backward(rows);
   CUDA(cudaStreamSynchronize(model.stream));
   std::string out = dir + (std::is_same_v<T, bf16> ? "/bf16." : "/fp32.");
@@ -858,26 +1034,36 @@ template <typename T> static void check(const std::string& dir) {
 
 int main(int argc, char** argv) {
   std::vector<std::string> args(argv + 1, argv + argc);
-  bool fp32 = false;
+  bool fp32 = false, lookup = false;
+  int hops = TABLES, ramp = -1, fewest = 1;  // the most hops asked in training, reached after `ramp` updates (-1: half),
+                                             // and the fewest
   uint64_t seed = 0;  // of the initial weights, the windows and the sample
   std::string mode = "train", dir, text = "tinyshakespeare.txt";
   Config c;
-  std::pair<std::string, int*> shape[] = {{"--width", &c.width},     {"--heads", &c.heads},   {"--ffn", &c.ffn},
-                                          {"--context", &c.context}, {"--layers", &c.layers}};
+  std::pair<std::string, int*> shape[] = {{"--width", &c.width},     {"--heads", &c.heads},     {"--ffn", &c.ffn},
+                                          {"--context", &c.context}, {"--layers", &c.layers},   {"--updates", &c.updates},
+                                          {"--hops", &hops},         {"--min-hops", &fewest}, {"--ramp", &ramp}};
   for (size_t i = 0; i < args.size(); ++i) {
     auto option = std::find_if(std::begin(shape), std::end(shape), [&](const auto& o) { return o.first == args[i]; });
     if (option != std::end(shape) && i + 1 < args.size()) *option->second = std::stoi(args[++i]);
     else if (args[i] == "--fp32") fp32 = true;
+    else if (args[i] == "--lookup") lookup = true;
+    else if (args[i] == "--norms") c.norms = true;
+    else if (args[i] == "--rate" && i + 1 < args.size()) c.rate = std::stod(args[++i]);
+    else if (args[i] == "--decay" && i + 1 < args.size()) c.decay = std::stod(args[++i]);
     else if (args[i] == "--text" && i + 1 < args.size()) text = args[++i];
     else if (args[i] == "--seed" && i + 1 < args.size()) seed = std::stoull(args[++i]);
     else if (args[i] == "check" && i + 1 < args.size()) mode = "check", dir = args[++i];
     else if (args[i] != "train") {
       fprintf(stderr, "usage: %s [train] [--fp32] [--width D] [--heads H] [--ffn F] [--context C] [--layers L]\n"
-                      "  [--text PATH] [--seed S] | check DIR [--fp32]\n", argv[0]);
+                      "  [--updates N] [--rate R] [--decay W] [--norms] [--seed S]\n"
+                      "  [--text PATH | --lookup [--min-hops N] [--hops H] [--ramp U]] | check DIR [--fp32]\n",
+              argv[0]);
       return 2;
     }
   }
   if (mode == "check") fp32 ? check<float>(dir) : check<bf16>(dir);
+  else if (lookup) fp32 ? train_lookup<float>(c, fewest, hops, ramp, seed) : train_lookup<bf16>(c, fewest, hops, ramp, seed);
   else fp32 ? train<float>(c, text, seed) : train<bf16>(c, text, seed);
   CUDA(cudaDeviceSynchronize());
   free_all();

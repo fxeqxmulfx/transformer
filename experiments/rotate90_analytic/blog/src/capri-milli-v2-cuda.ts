@@ -16,6 +16,7 @@ const starts = [
   "  /** The table normalized",
   "  void optimize(",
   "/** Capri-Initialization v1",
+  "// N-Hop Lookup (stress",
   "/** One update on the weights",
 ];
 
@@ -35,7 +36,8 @@ function cut(text: string) {
   });
 }
 
-const [header, tools, norms, rotation, attention, elementwise, graph, memory, products, passes, training, setup, entry] = cut(source);
+const [header, tools, norms, rotation, attention, elementwise, graph, memory, products, passes, training, setup, lookup, entry] =
+  cut(source);
 
 const code = { label: "capri_milli_v2.cu, the whole program", href: program };
 const check = { label: "compare.py, the comparison of both programs with the float64 model", href: comparison };
@@ -49,7 +51,7 @@ export const cudaSections: Article["sections"] = [
       "All of it but the products. capri_milli_v2.cu is the same program in one CUDA file: cuBLAS for the matrix products, and every other kernel written out by hand, forward and backward. The next sections show it whole, in the order of the file.",
       "It computes the same model. In FP32 its logits agree with the float64 model to 4.5 · 10⁻⁷ and its gradients to 1.5 · 10⁻⁶ at the median, the rounding of FP32 sums; in BF16 its errors are the size of the Python program's. And it is faster: 11.6 to 11.8 s for updates 1,000 to 10,000, against 12.6 to 12.7 s, five seeds each.",
       "It also takes any shape the command line asks for: any width that splits into heads of even width, any feed-forward width, context and depth. The float64 check agrees to FP32 rounding at heads of 2, 24, 48, 96 and 128 channels, at 40 heads, and at 1, 3 and 5 blocks.",
-      "The file opens as the Python one does: how to build and run it, the same Config, the same training constants.",
+      "The file opens as the Python one does: how to build and run it, the same Config, the same training constants. Config has four fields more. updates is the length of training, a constant in the Python file; N-Hop Lookup, near the end of the file, trains for longer. rate and decay are AdamW's peak rate and weight decay, constants in the Python file. norms adds the size of the matrices to every report.",
     ],
     listing: header,
     closingParagraphs: [
@@ -61,9 +63,9 @@ export const cudaSections: Article["sections"] = [
     title: "What does the GPU need before the first kernel?",
     paragraphs: [
       "A few tools come first. CUDA and CUBLAS stop the program at a failing call and name its line. alloc zeroes every buffer it allocates and remembers it, so that free_all can release them all at exit; compute-sanitizer's leak check caught a first version that left them to the driver.",
-      "wsd is the Python function of the same name. It is marked __host__ __device__ because the update computes its own learning rate on the GPU, inside the CUDA graph.",
-      "Layout lays every parameter out in one flat FP32 array: the table and the matrices first, then the 16 offsets and the gains. AdamW then is one kernel over one array. The first decayed entries are those that get weight decay, and those that the model also keeps as BF16.",
-      "Dims carries the shape to the kernels, together with the size of a lane group, which the Q/K kernels need. State holds what the graph reads and writes on the GPU between updates: the update count, the rate, AdamW's bias corrections and the loss sums.",
+      "wsd is the Python function of the same name. It is marked __host__ __device__ because the update computes its own learning rate on the GPU, inside the CUDA graph, and it takes the number of updates as an argument, since here the length of training is an option.",
+      "Layout lays every parameter out in one flat FP32 array: the table and the matrices first, then the 16 offsets and the gains. AdamW then is one kernel over one array. The first decayed entries are those that get weight decay, and those that the model also keeps as BF16; the offsets and the gains get neither.",
+      "Dims carries the shape to the kernels, together with the size of a lane group, which the Q/K kernels need. State holds what the graph reads and writes on the GPU between updates: the update count and the number of updates, the rate, AdamW's bias corrections and the loss sums.",
     ],
     listing: tools,
   },
@@ -99,7 +101,7 @@ export const cudaSections: Article["sections"] = [
     paragraphs: [
       "silu and silu_bwd take one thread per number. The derivative of x · σ(x) is σ(x) · (1 + x · (1 − σ(x))), and silu_bwd overwrites the incoming gradient with the outgoing one.",
       "embed copies the normalized table row of each character into the residual stream. Its backward adds the gradient of every position into the row of its character with FP32 atomicAdd, the counterpart of compiled F.embedding's FP32 sum. The order of such atomic additions changes from run to run, one reason why two runs of one seed are not identical.",
-      "cross_entropy gives a warp to the 65 FP32 logits of a row: it subtracts their maximum, takes the log of the summed exponentials, and adds lse − z_target to the loss. In training it also writes the gradient of the mean loss, (softmax − one-hot)/rows, rounded to BF16 for the products that follow.",
+      "cross_entropy gives a warp to the 65 FP32 logits of a row: it subtracts their maximum, takes the log of the summed exponentials, and adds lse − z_target to the loss. In training it also writes the gradient of the mean loss, (softmax − one-hot)/counted, rounded to BF16 for the products that follow. counted is the number of rows that have a target. On text that is every row. N-Hop Lookup, at the end of the file, asks for an answer only at some positions and gives the others the target −1: they add no loss and get a zero gradient.",
     ],
     listing: elementwise,
   },
@@ -107,8 +109,8 @@ export const cudaSections: Article["sections"] = [
     title: "How does an update run without the CPU?",
     paragraphs: [
       "To replay an update as a CUDA graph, everything that changes from one update to the next has to be computed on the GPU. draw_windows draws the 32 window starts from a hash of the seed, the update count and the window index. mix64 is the mixing step of splitmix64, so a seed always gives the same windows, and every update new ones.",
-      "finish_backward is one warp. It caps the offsets' gradient at norm 1, counts the update, computes the update's learning rate from wsd and AdamW's bias corrections, and adds the loss to the running total.",
-      "adamw is PyTorch's AdamW on the FP32 masters, with decay on the first decayed entries. In the same pass it rounds each updated master into the model's BF16 copy, the job MasterAdamW does in the Python program.",
+      "finish_backward is one warp. It caps the offsets' gradient at norm 1, counts the update, computes the update's learning rate from the peak rate and wsd, and AdamW's bias corrections, and adds the update's mean loss to the running total.",
+      "adamw is PyTorch's AdamW on the FP32 masters, with Config's weight decay on the first decayed entries. In the same pass it rounds each updated master into the model's BF16 copy, the job MasterAdamW does in the Python program.",
     ],
     listing: graph,
   },
@@ -145,7 +147,7 @@ export const cudaSections: Article["sections"] = [
   {
     title: "How does it train, score and sample?",
     paragraphs: [
-      "update is what the CUDA graph records: clear the gradients, draw the windows, forward, backward, finish_backward and adamw. Nothing in it reads back to the CPU, so all of it can be captured.",
+      "update is what the CUDA graph records: clear the gradients, draw the windows, forward, backward, finish_backward and adamw. Nothing in it reads back to the CPU, so all of it can be captured. The draw comes in as a function, so that text and N-Hop Lookup share the rest.",
       "score reads a split in consecutive windows, 128 at a time, and sums the loss on the GPU. step is one position of the KV-cache path: embed one character, then for each block the projections and attend_cache against that block's ring of keys and values. sample draws a character from step's logits on the CPU, 500 times.",
     ],
     listing: training,
@@ -154,19 +156,32 @@ export const cudaSections: Article["sections"] = [
     title: "Where do the weights come from?",
     paragraphs: [
       "initial draws Capri-Initialization v1 on the CPU with mt19937_64: the table, Q, K, V, the output and Up from N(0, 1/128), Down from N(0, 1/512), offsets 0 and gains 1. In BF16 the masters start as BF16 values, as the Python program's do. The laws are the same as PyTorch's, but the draws are not, so seed 0 here is not seed 0 there.",
-      "train is the Python main. It loads and splits the text, runs the first update eagerly so that cuBLAS picks its kernels, captures the second update in a CUDA graph without running it, and replays the graph 9,999 times, printing a line every 250 updates.",
+      "run is the training loop that text and N-Hop Lookup share. It runs the first update eagerly so that cuBLAS picks its kernels, captures the second update in a CUDA graph without running it, and replays the graph to the last update, printing a line every 250 updates with whatever report returns. With --norms the line ends with what norms returns: it copies the masters back to the CPU and gives the RMS of the table and of each kind of matrix, over all blocks, as a multiple of its initial 1/√(fan-in). train is the Python main: it loads and splits the text, and gives run its window draw and the validation score.",
     ],
     listing: setup,
+  },
+  {
+    title: "How does it ask N-Hop Lookup questions?",
+    paragraphs: [
+      "Tiny Shakespeare rewards local statistics: most of what predicts a character sits in the few characters before it. A task that needs steps in series asks something else. N-Hop Lookup, from the stress tests this project collects, is one: follow a chain of lookups through tables printed in the context.",
+      "Here is the idea on a small scale. The names are tokens 0 to 59. A window first prints ten tables, each a bar token and then five rows, key before value. Table 1 maps five names onto five others, say 17 → 42 among its rows; table 2 maps those five onto five more, say 42 → 5. Then come the questions: a token that means \"2 hops\", then the name 17. The answer is where two lookups lead, 17 → 42 → 5, and the model has to give 5 at the position of 17.",
+      "Ten tables take 110 tokens. At a context of 256 the other 146 hold 73 questions, each of 1 to 10 hops. Only the names that start a question have a target; every other position gets −1, which is what counted in cross_entropy is for. The answer to an n-hop question is always one of the five names of table n's values, so guessing among those five scores 20%. A model that has learned which names can answer, but not how to look them up, stops there.",
+      "draw_lookups writes one window per thread, on the GPU and inside the CUDA graph, so every update sees new tables. A partial shuffle picks 55 of the 60 names as 11 groups of five, and table t maps group t onto group t + 1. Each table is printed in a fresh order of its rows, so a row's place says nothing about where its value leads. Validation and test windows come from fixed seeds, the same for every run.",
+      "lookup_hits counts, for each hop count, the questions whose largest logit is the answer. lookup_score runs the forward pass over 1,024 or 8,192 windows and returns the mean loss per question together with those counts.",
+      "train_lookup is train for this task, with one addition. Drawn evenly from 1 to 10 hops from the first update, the questions taught the model the groups of five and never the lookup, not even the one-hop lookup, which it learned in 1,000 updates when asked nothing else. So the most hops asked rise from 1 to 10 over the first half of training, one more every 1,500 of 30,000 updates. --min-hops starts the questions at more than one hop; validation then asks from there, while the test still asks every count.",
+      "Before reading on, guess what the ramp teaches a model of 3 blocks in 30,000 updates. One hop, and no more. In two runs it answered every one-hop test question, 100%, and 19.6% to 20.4% of every longer count, the guessing rate among five. The second lookup is keyed by the answer of the first, and that is what the model has not found.",
+    ],
+    listing: lookup,
   },
   {
     title: "How is it checked?",
     paragraphs: [
       "check is the entry point of compare.py. It reads the weights and windows that compare.py wrote, runs one forward and one backward pass, steps the KV cache through two windows, takes one AdamW step, and writes everything back for comparison with the float64 model.",
-      "main reads the options, the shape among them, and picks the precision. Building the program takes one command: nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas.",
+      "main reads the options, the shape among them, and picks the precision and the task. Building the program takes one command: nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v2 capri_milli_v2.cu -lcublas.",
     ],
     listing: entry,
     closingParagraphs: [
-      "The four tools of compute-sanitizer, memcheck, racecheck, initcheck and synccheck, found no error, race or leak in either precision. On this version of the file they ran check at the default shape and with 3 blocks at width 64. Earlier versions also passed them at width 192 with 2 heads of 96, where the lane loops take two bands, at 40 heads of 2, and in training shortened to 3 updates with its scoring and a sample. On training, racecheck watched only the file's own kernels: with cuBLAS's kernels included, it ran out of memory.",
+      "The four tools of compute-sanitizer, memcheck, racecheck, initcheck and synccheck, found no error, race or leak in either precision. They ran check at four shapes: the default, 3 blocks at width 64, width 192 with 2 heads of 96, where the lane loops take two bands, and 40 heads of 2. They also ran training with 3 blocks, shortened to 3 updates with its scoring, on text with a sample and on N-Hop Lookup. On training, racecheck watched only the file's own kernels: with cuBLAS's kernels included, it ran out of memory.",
     ],
     sources: [code, check],
   },
