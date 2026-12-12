@@ -10,6 +10,7 @@
 use num_complex::Complex64 as C;
 use rayon::prelude::*;
 use std::f64::consts::PI;
+use six_task_readouts::TASKS;
 use std::fmt::Write as _;
 
 const SWEEPS: usize = 60;
@@ -63,15 +64,6 @@ fn singular_values(mut a: Vec<C>, n: usize) -> Vec<f64> {
     sigma
 }
 
-/// The six tasks of Xu (2026, §2.1), in its order; the first four grok there.
-const TASKS: [(&str, fn(usize, usize, usize) -> usize); 6] = [
-    ("a + b", |a, b, p| (a + b) % p),
-    ("a − b", |a, b, p| (a + p - b) % p),
-    ("a b", |a, b, p| a * b % p),
-    ("a² + b²", |a, b, p| (a * a + b * b) % p),
-    ("a² + a b + b²", |a, b, p| (a * a + a * b + b * b) % p),
-    ("a³ + a b", |a, b, p| (a * a % p * a + a * b) % p),
-];
 const FAMILIES: [&str; 3] = ["ψ", "χ", "one-hot"];
 
 struct Kernel {

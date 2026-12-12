@@ -11441,7 +11441,7 @@ reading.
 
 - Other readouts of `a² + a b + b²`. The readout-free bound (`norm_sq_sum_poly_add_mul_le`)
   covers `P(a) + a b` only. With the term `b²`, `b ↦ f(a, b)` is no longer injective for fixed
-  `a`, and no bound is proved. For `p ≡ 1 mod 3` (97 is one),
+  `a`, and no bound is proved; XS5 shows where the proof stops. For `p ≡ 1 mod 3` (97 is one),
   `a² + a b + b² = (a − ω b)(a − ω² b)` with `ω³ = 1`, `ω ≠ 1`, so
   `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not derived. Numerically
   (`experiments/six_task_readouts`, `p` = 89, 97, 101 and 103), no multiplicative character
@@ -11467,6 +11467,80 @@ on `a`. At `p = 7`, `c = 1`, `D(0, 0) = N_0 = 2` (`b = ±1`) and `D(2, 2) = N_2 
 discriminant `−8 ≡ 6` is not a square mod 7). So the identity does not fix the spectrum, and the
 eigenvalues of `K` are not derived.
 
+### XS5. Every readout of `a² + a b + b²`: where the bound stops
+
+For a task `f`, let `C(f, p)` be the least constant with
+
+    |Σ_{a,b} ρ(f(a, b)) g(a) h(b)|² ≤ C ‖ρ‖² ‖g‖² ‖h‖²   for all ρ, g, h with Σ_b h(b) = 0.
+
+For given `g` and `h` the best `ρ` is the conjugate of `G(c) = Σ_{f(a, b) = c} g(a) h(b)`, so
+`C(f, p)` is also the largest `‖G‖² / (‖g‖² ‖h‖²)`. For given `ρ` and `h` the best `g` turns the
+left side into `Σ_a |Σ_b ρ(f(a, b)) h(b)|²`, the form of `sum_norm_sq_sum_poly_add_mul_le`,
+which proves `C(P(a) + a b, p) ≤ 1 + √((deg P − 1)(2p − 1))` for `deg P ≥ 2`. Everything below
+except the cited Lean theorems is by hand or numerical.
+
+**Flatness alone gives `p − 1`.** Write `ρ = p⁻¹ Σ_t ρ̂(t) ψ_t`. The term `t = 0` vanishes
+against `Σ h = 0`. If every kernel `K_t = [ψ_t(f(a, b))]` with `t ≠ 0` is flat, then
+`|gᵀ K_t h| ≤ √p ‖g‖ ‖h‖`, and Cauchy–Schwarz over `t`, with `Σ_t |ρ̂(t)|² = p ‖ρ‖²`, gives
+`C(f, p) ≤ p − 1`. By XS1 this covers every coupled task, and `a b` attains it: a nontrivial
+multiplicative `χ` with `ρ = χ` and `g = h = χ̄` gives `(p − 1)⁴ / (p − 1)³`. The separable
+`a ± b` reach `p` with `ρ = ψ_1`. So flatness through the `ψ_t` does not separate
+`a² + a b + b²` from `a b`.
+
+**The step that worked for `P(a) + a b`.** Expanding the square,
+`‖G‖² = Σ_{a, a'} g(a) conj g(a') M(a, a')` with `M(a, a') = Σ h(b) conj h(b')` over the pairs
+`(b, b')` with `f(a, b) = f(a', b')`. For `f = P(a) + a b` and `a' ≠ 0` these pairs form the graph
+of the affine map `b' = (P(a) − P(a') + a b)/a'`, so `M(a, a')` is an affine correlation of `h`.
+The affine correlations of a centered `h` have the exact energy `p ‖h‖⁴`
+(`sum_sum_norm_sq_affineCorr`), and the bound follows with `C = O(√p)`.
+
+**What changes for `a² + a b + b²`.** The pairs lie on the conic
+`(b + a/2)² − (b' + a'/2)² = 3 (a'² − a²)/4`, not on a line. The same step needs
+`Σ_{a, a'} |M(a, a')|²`, which weighs each `(b, b', d, d')` by the number `N` of `(a, a')` with
+`f(a, b) = f(a', b')` and `f(a, d) = f(a', d')`. Subtracting the two equations gives
+`(b − d)(a + b + d) = (b' − d')(a' + b' + d')`, a line in `(a, a')`, which meets the conic in at
+most two points unless it lies in it. A count at `p` = 11, 13, 17 and 19 agrees: `N ∈ {0, 1, 2}`
+except on three families of `p²` tuples (`b = d` and `b' = d'`; `(b', d') = (b, d)`;
+`(b', d') = −(b, d)`), where `p − 1 ≤ N ≤ 2p − 1`. Those families contribute `O(p) ‖h‖⁴`.
+Elsewhere `N` is the number of roots of a polynomial of degree at most 2, and `1 + η(Δ)` when the
+degree is 2, with `η` the Legendre symbol and `Δ` a polynomial in `(b, b', d, d')`. The constant
+1 vanishes against `Σ h = 0`, and what remains is
+
+    Σ_{b, b', d, d'} h(b) conj h(b') conj h(d) h(d') η(Δ(b, b', d, d')).
+
+Its trivial bound `p² ‖h‖⁴` gives back `C ≤ p`. For `C = O(√p)` it must be `O(p) ‖h‖⁴`:
+square-root cancellation in a sum over four variables. The Weil bounds of `Transformer.Weil` are
+for sums over one variable, and no route tried here gets the four-variable bound from them. Three
+other routes were worked by hand: the sum `Σ_t |gᵀ K_t h|²`, the Gram matrix of the vectors
+`K_t h`, whose entries are Gauss sums, and, for `p ≡ 1 mod 3`, the multiplicative characters,
+whose coefficients are the sums `Σ_x χ(1 + x + x²) ψ(x)`. Each led back to a Legendre-weighted
+sum over four variables.
+
+**Tao's classification.** Tao (`papers/arXiv-1211.2894v4/main.tex`, Theorem 1) shows that
+every polynomial `f(a, b)` of bounded degree over a finite field of large characteristic is of at
+least one of three kinds:
+
+- `Q(F₁(a) + F₂(b))`;
+- `Q(F₁(a) F₂(b))`;
+- moderate asymmetric expanders, with `|f(A, B)| ≫ p` whenever `|A| |B| ≥ C p^{2 − 1/8}`.
+
+Of the six tasks, `a ± b` and `a² + b²` are of the first kind, `a b` of the second, and
+`a² + a b + b²` and `a³ + a b`, the two that do not grok, of neither (by hand), so of the third.
+His proof bounds `Σ_{a ∈ A, b ∈ B} ρ(f(a, b))` for bounded `ρ` of mean zero. Two Cauchy–Schwarz
+steps reduce it to a sum over four-cycles of the same kind (after his equation `able`), which he
+controls through the Lang–Weil bound and the étale fundamental group, with no explicit constant.
+That estimate is for bounded `ρ` and sets `A, B`, not for `C(f, p)`. Whether it gives
+`C(a² + a b + b², p) = o(p)` is not worked out here, and it is not in Lean.
+
+**Numerically** (`experiments/six_task_readouts`, `every_readout`), an ascent over `ρ`, `g` and
+`h` from every `ψ_r`, `χ^j` and `[x = c]` and 64 random readouts finds lower bounds on `C`. For
+`a² + a b + b²` it reaches 8.0 at `p = 29` and 15.3 at `p = 307`, that is 0.28`p` and 0.05`p`. A
+least-squares line through the ten values from 29 to 307 on log–log axes has slope 0.24.
+`a³ + a b` behaves alike, with slope 0.25, and stays below its Lean bound: 14.2 against 36.0 at
+307. `a ± b` reach `p`, `a b` reaches `p − 1`, and `a² + b²` slightly more than `p`.
+
+So for `a² + a b + b²` only the bound `C ≤ p − 1` from flatness is known, and only by hand.
+
 ### Lean
 
 All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` except XS4, which is in
@@ -11480,5 +11554,5 @@ without `sorry`.
 | XS1, the table | `rank_one_and_flat_sixTasks`; the other cells are `conjTranspose_mul_taskKernel_mul` and `not_isMinOn_taskKernel_mul` (`a b` through `ψ_r`), `conjTranspose_mul_taskKernel_add` and `effectiveRank_taskKernel_add` (`a + b` through `χ`), `rank_cubicKernelMulChar` and `effectiveRank_cubicKernelMulChar` (`a³ + a b` through `χ`) | The conjunction has the four rank-one cells and the flat cells of the two tasks that do not grok. |
 | XS4 | `quad_eq_and_quad_eq_iff`, `conjTranspose_classKernel_quad`, `classKernel_quad_mul_self`, `conjTranspose_mul_classKernel_quad` | Prime `p`, any `c`. `K` is `classKernel (fun a b => a ^ 2 + a * b + b ^ 2) c`, and `D` is `diagonal fun a => N_a − if 3 * a ^ 2 = c then 1 else 0`. |
 
-Not in Lean: the paper's measurements and conjectures, XS2, XS3, and the remark after XS4's
-identity (`λ² = λ + d` and the example at `p = 7`).
+Not in Lean: the paper's measurements and conjectures, XS2, XS3, XS5 apart from the theorems it
+cites, and the remark after XS4's identity (`λ² = λ + d` and the example at `p = 7`).
