@@ -16,7 +16,7 @@
 
 // two_pass_attention.cu and two_pass_rows.cu
 int two_pass_attention_row_blocks(int P);
-extern bool two_pass_attention_tensor; // TF32 on: the attention and the feed-forward halves on tensor cores
+extern bool two_pass_attention_tensor; // TF32 on: attention, projection and feed-forward on tensor cores
 void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                 const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                 float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
@@ -36,6 +36,13 @@ void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float 
                     cudaStream_t stream);
 void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
                      long R, float gamma, cudaStream_t stream);
+// v3_qkv.cu
+bool v3_qkv_fits(int d, int heads);
+void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
+                    long rows, int R, cudaStream_t stream);
+void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
+                     const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
+                     int R, cudaStream_t stream);
 
 namespace v3cuda {
 using centi::require;
@@ -496,8 +503,8 @@ struct Angles {
 // The activations of up to `cap` rows of one kind at every visit e < E: the input X_e (X_E is the
 // output), W_qkv's output, the attention's output (in rows, as the products read it) and statistics,
 // W_O's output O and its RMS, the sum Y, W_up's output U and silu(U), W_down's output Dn and its RMS.
-// q, k, v of the current visit are recomputed from W_qkv's output when needed. cap is a multiple of
-// four, so every array starts on 16 bytes.
+// q, k, v of the current visit are recomputed when needed, from W_qkv's output, or from X_e in v3_qkv.cu.
+// cap is a multiple of four, so every array starts on 16 bytes.
 struct Kind {
     long cap = 0;
     int E = 0, d = 0, I = 0, H = 0;
@@ -696,11 +703,19 @@ float *grad(Net &n, int part) { return n.grads[part].p; }
 // the kernels keep silu(U), W_down's output and its RMS out of memory, so Su, Dn and invD then stay unused in
 // the forward pass, and the backward pass writes Su for the gradient of W_down.
 bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v3_ffn_fits(n.cfg.d, n.cfg.inner); }
+// The product with W_qkv and the projection's tail run in v3_qkv.cu, one kernel each way, with TF32 on and
+// the widths and heads it serves: q, k, v come straight from X, and W_qkv's output stays unused.
+bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v3_qkv_fits(n.cfg.d, n.cfg.heads); }
 
-// q, k, v of visit e of the rows of b, from W_qkv's output.
+// q, k, v of visit e of the rows of b: from X_e in v3_qkv.cu, or from W_qkv's output.
 void project(Net &n, Kind &k, const Batch &b, int e) {
-    const long total = b.rows() * n.cfg.heads * n.bands;
     const float *c = b.angles->cosine.p, *s = b.angles->sine.p;
+    if (fused_qkv(n)) {
+        v3_qkv_forward(k.X(e), n.params.p + n.off.wqkv[n.visits[e]], c, s, k.q(), k.k(), k.v(), b.rows(), b.R, S(n));
+        LAUNCHED();
+        return;
+    }
+    const long total = b.rows() * n.cfg.heads * n.bands;
     if (n.dh == 16)
         project_forward<16><<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), c, s, k.q(), k.k(), k.v(), total, n.cfg.heads, b.R);
     else
@@ -726,7 +741,8 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     const int l = n.visits[e], d = n.cfg.d, H = n.cfg.heads, I = n.cfg.inner;
     const long R = b.rows();
     const Attention &a = *b.attention;
-    gemm(n, false, false, R, 3 * d, d, k.X(e), n.params.p + n.off.wqkv[l], k.pqkv(e));
+    if (!fused_qkv(n))
+        gemm(n, false, false, R, 3 * d, d, k.X(e), n.params.p + n.off.wqkv[l], k.pqkv(e));
     project(n, k, b, e);
     two_pass_attention_forward(k.q(), k.k(), k.v(), kp ? kp : k.k(), vp ? vp : k.v(), n.params.p + n.off.gain[l], a.lam.p,
                                a.cnt.p, a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
@@ -795,9 +811,16 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     }
     LAUNCHED();
     // q, k, v = rotate_heads(X W_qkv, θ)
-    project_back(n, k, b, e, dq, dk, dv, g + n.off.delta);
+    const float *Wqkv = n.params.p + n.off.wqkv[l];
+    if (fused_qkv(n)) {
+        v3_qkv_backward(k.X(e), Wqkv, b.angles->theta.p, b.angles->cosine.p, b.angles->sine.p, dq, dk, dv, dX, n.dp.p,
+                        g + n.off.delta, R, b.R, S(n));
+        LAUNCHED();
+    } else {
+        project_back(n, k, b, e, dq, dk, dv, g + n.off.delta);
+        gemm(n, false, true, R, d, 3 * d, n.dp.p, Wqkv, dX, 1);
+    }
     gemm(n, true, false, d, 3 * d, R, k.X(e), n.dp.p, g + n.off.wqkv[l], 1);
-    gemm(n, false, true, R, d, 3 * d, n.dp.p, n.params.p + n.off.wqkv[l], dX, 1);
 }
 
 void set_angles(Net &n, Angles &a) {
