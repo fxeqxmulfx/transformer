@@ -63,9 +63,15 @@ a cosine to 0 over the last 10% (1,000). The run makes 10,000 updates and
 scores the whole validation split, in windows of 64, every 250 updates. At
 the end it scores the final weights once on test and draws 500 characters.
 
-Each update is one CUDA graph replay of the compiled forward and backward,
-followed by fused AdamW on FP32 masters (see Precision). The text stays on
-the GPU at a static address.
+The first 3 updates run eagerly, which compiles the loss and allocates the
+optimizer state. Every later update is the replay of one CUDA graph. The
+graph draws the window starts, then runs the compiled forward and backward,
+the offset cap, and fused AdamW on the FP32 masters (see Precision). It ends
+with the copy back into BF16 and the running loss total. AdamW is
+`capturable` and holds its learning rate as a GPU tensor, which the WSD
+schedule sets between replays: a plain number would be fixed in the graph.
+Validation scores are their own CUDA graph. The text stays on the GPU at a
+static address.
 
 Sampling uses a KV cache. Each visit keeps the rotated keys and the values
 of the last 64 positions in a ring buffer. A looped block has one cache per
@@ -164,9 +170,10 @@ uv run ty check capri_milli_v2.py
 | `bf16-10k-wsd` | As `fp32-10k-wsd`, in BF16 wherever Transformer Engine allows, with an FP32 classifier product (commit 41166c0f0) | 10,000 | 0 |
 | `bf16-10k-wsd-2` | As `bf16-10k-wsd`, rerun with every graph already in the compile cache | 10,000 | 0 |
 | `bf16-10k-wsd-l4-loops2` | As `fp32-10k-wsd-l4-loops2`, in BF16 | 10,000 | 0 |
-| `bf16-cls-10k-wsd` | As `bf16-10k-wsd`, with the classifier's product in BF16 and FP32 logits (the current code) | 10,000 | 0 |
+| `bf16-cls-10k-wsd` | As `bf16-10k-wsd`, with the classifier's product in BF16 and FP32 logits (commit c3fd3cf6d) | 10,000 | 0 |
 | `bf16-cls-10k-wsd-2` | As `bf16-cls-10k-wsd`, rerun | 10,000 | 0 |
 | `bf16-cls-10k-wsd-l4-loops2` | As `bf16-10k-wsd-l4-loops2`, with the classifier's product in BF16 | 10,000 | 0 |
+| `graph-10k-wsd` | As `bf16-cls-10k-wsd`, with every update after the third in one CUDA graph (the current code) | 10,000 | 0 |
 
 ## Findings
 
@@ -183,6 +190,7 @@ no more than one seed changes it:
 | `bf16-10k-wsd-2` | BF16 | 1.5070 | 1.6893 | 14.1 |
 | `bf16-cls-10k-wsd` | BF16, BF16 classifier | 1.5122 | 1.6706 | 13.3 |
 | `bf16-cls-10k-wsd-2` | BF16, BF16 classifier | 1.5112 | 1.6667 | 13.3 |
+| `graph-10k-wsd` | BF16, BF16 classifier, one graph | 1.5094 | 1.6778 | 13.1 |
 | `fp32-10k-wsd-l4-loops2` | FP32 | 1.4622 | 1.6536 | 79.9 |
 | `mixed-10k-wsd-l4-loops2` | mixed | 1.4647 | 1.6689 | 73.4 |
 | `bf16-10k-wsd-l4-loops2` | BF16 | 1.4582 | 1.6699 | 36.9 |
@@ -240,6 +248,22 @@ The last FP32 matrix product, the classifier's, now takes BF16 operands and
 still returns FP32 logits. Alternated against the FP32 product in one
 process, it cut the update from 1.536 to 1.438 ms at 2 blocks and from 3.987
 to 3.939 ms at 4 blocks with `loops = 2`.
+
+Until then only the forward and the backward ran as CUDA graphs. Each update
+also launched 22 kernels of its own: the window starts, the offset cap,
+9 gradient conversions, 7 for AdamW and the copy back, a fill and the loss
+total. Together they took 127 µs of GPU time, against 1,417 µs in the graphs.
+Capturing the whole update gained only 1.5%: 1.430 against 1.409 ms per
+update, alternated in one process. The update was already GPU-bound, and
+the CPU had queued those kernels ahead, so the graph removes only the gaps
+between them. Three checks on the captured update passed:
+
+- The learning-rate tensor matched RATE · wsd(k) at every one of the
+  10,000 updates, to 2 · 10⁻¹⁰.
+- At learning rate 0, five replays gave five different losses while the
+  weights stayed fixed, so each replay draws new windows.
+- On fixed window starts, 23 updates through the graph equal 23 eager
+  updates bit for bit, in loss and in every parameter.
 
 `fp32-10k-wsd`, the last FP32 run of the default model, ended at 1.3288 training, 1.5109
 validation and 1.6939 test nats per character, its validation lowest at the

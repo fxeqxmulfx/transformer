@@ -184,7 +184,8 @@ class MasterAdamW(torch.optim.AdamW):
         self.masters = [p.detach().float() for p in self.low]
         free = [p for p in model.parameters() if p.dtype != torch.bfloat16]
         groups = [{"params": self.masters}, {"params": free, "weight_decay": 0.0}]
-        super().__init__(groups, lr=RATE, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True)
+        rate = torch.tensor(RATE, device=self.masters[0].device)  # a tensor, so a captured step reads its current value
+        super().__init__(groups, lr=rate, betas=(0.9, 0.98), eps=1e-8, weight_decay=1e-4, fused=True, capturable=True)
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -203,12 +204,13 @@ def optimizer(model: CapriMilliV2) -> tuple[MasterAdamW, torch.optim.lr_schedule
 
 
 def compiled(model: CapriMilliV2, train: Tensor, T: int) -> tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]:
-    """Losses in nats per character, compiled into CUDA graphs: of the training windows
-    that begin at `starts`, and of a whole text read in consecutive windows."""
+    """Losses in nats per character, compiled: of the training windows that begin at
+    `starts`, for capture into the update's CUDA graph by `graphed`, and of a whole text read
+    in consecutive windows, in a CUDA graph of its own."""
     torch._dynamo.mark_static_address(train)  # no copy of the text into the graph per replay
     span = torch.arange(T + 1, device="cuda")
 
-    @torch.compile(mode="reduce-overhead", fullgraph=True, dynamic=False)
+    @torch.compile(fullgraph=True, dynamic=False)  # captured with the whole update in `graphed`
     def loss(starts: Tensor) -> Tensor:
         x = train[starts[:, None] + span]
         return F.cross_entropy(model(x[:, :-1]).flatten(0, 1), x[:, 1:].flatten())
@@ -234,6 +236,17 @@ def update(model: CapriMilliV2, opt: torch.optim.Optimizer, loss: Callable[[Tens
     return value.detach()
 
 
+def graphed(model: CapriMilliV2, opt: MasterAdamW, loss: Callable[[Tensor], Tensor], total: Tensor, n: int, T: int) -> Callable[[], None]:
+    """One whole update captured as a CUDA graph: random window starts in a text of length n,
+    forward, backward, the offset cap, AdamW and the copy back into BF16, and the loss added
+    into `total`. The caller has run a few updates first, so that nothing is compiled or
+    allocated for the first time during the capture."""
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        total += update(model, opt, loss, torch.randint(n - T, (BATCH,), device="cuda"))
+    return graph.replay
+
+
 @torch.no_grad()
 def sample(model: CapriMilliV2, chars: Tensor, c: Config, n: int = 500) -> str:
     """`n` characters drawn after a newline. Each position is computed once: a KV cache keeps
@@ -256,9 +269,16 @@ def main() -> None:
     model = CapriMilliV2(c).cuda()
     opt, schedule = optimizer(model)
     loss, score = compiled(model, train, c.context)
-    total, start = torch.zeros((), device="cuda"), time.perf_counter()
-    for step in range(1, UPDATES + 1):
-        total += update(model, opt, loss, torch.randint(len(train) - c.context, (BATCH,), device="cuda"))
+    total, start, warm = torch.zeros((), device="cuda"), time.perf_counter(), torch.cuda.Stream()
+    warm.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(warm):  # the first updates compile and allocate, off the capture's stream
+        for _ in range(3):
+            total += update(model, opt, loss, torch.randint(len(train) - c.context, (BATCH,), device="cuda"))
+            schedule.step()
+    torch.cuda.current_stream().wait_stream(warm)
+    replay = graphed(model, opt, loss, total, len(train), c.context)
+    for step in range(4, UPDATES + 1):
+        replay()
         schedule.step()
         if step % EVERY == 0:
             seconds = time.perf_counter() - start
