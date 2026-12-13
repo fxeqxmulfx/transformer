@@ -3,6 +3,7 @@ module
 public import Transformer.DirichletClocks.Candidates
 public import Transformer.DirichletClocks.Certificate
 public import Transformer.DirichletClocks.Characters
+public import Transformer.DirichletClocks.ClockMargins
 public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Legendre
 public import Transformer.DirichletClocks.Log97
@@ -35,4 +36,6 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
   hints?*, § *How can it answer a pair it never saw?*).
 * `Candidates`: one character points at 1 for `gcd(k, 96)` candidates, `χ₋ₖ` mirrors `χₖ`, and any
   entry of a character table follows from three others (§ *What does division do to the arrows?*).
+* `ClockMargins`: the margins `1 − cos(2π/96) ≈ 0.002` of `k = 1`, `0` of `k = 12`, and `48` of all
+  48 frequencies at weight 1, through the Dirichlet kernel (§ *How do you combine the hints?*).
 -/

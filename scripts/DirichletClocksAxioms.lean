@@ -75,3 +75,9 @@ import Transformer
 #print axioms Transformer.DirichletClocks.re_chi_neg
 #print axioms Transformer.DirichletClocks.chi_three_entries
 #print axioms Transformer.DirichletClocks.chi_div_of_three
+#print axioms Transformer.DirichletClocks.clockMargin_one
+#print axioms Transformer.DirichletClocks.clockMargin_one_bounds
+#print axioms Transformer.DirichletClocks.clockMargin_twelve
+#print axioms Transformer.DirichletClocks.two_sin_mul_sum_cos
+#print axioms Transformer.DirichletClocks.sum_cos_48
+#print axioms Transformer.DirichletClocks.clockMargin_all
