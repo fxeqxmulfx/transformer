@@ -84,6 +84,8 @@ public import Transformer.Grokking.FlatSpectrum.Training.AdamPenalty
 public import Transformer.Grokking.FlatSpectrum.Training.AdamSpread
 public import Transformer.Grokking.FlatSpectrum.Training.AdamNuclear
 public import Transformer.Grokking.FlatSpectrum.Training.AdamCritical
+public import Transformer.Grokking.FlatSpectrum.Training.AdamNearMin
+public import Transformer.Grokking.FlatSpectrum.Training.AdamTheoremA
 
 /-! Training the pure factorization with weight decay, `review/flat_spectrum.md`, Lemma 1's
 modeling step and *Training reaches the optimal fit* (added).
@@ -174,6 +176,17 @@ factorizations `X = U Vᴴ` of every width inside the box `λ|·| < 1` (`mul_nuc
 approached by spreading the columns thin (`spread`), and attained only at `X = 0`
 (`mul_nuclearNorm_mem_iff`), so no fit of a nonzero matrix has the least penalty
 (`exists_matrixPenalty_lt`).
+
+The penalized loss (WD18). An `η`-near-minimizer of `L(U Vᴴ) + ε (Σ h(U) + Σ h(V))` over the
+factorizations of every width inside the box (`IsAdamNearMin`) satisfies the inequality of WD2
+with the weight `ε λ`, up to `η` (`IsAdamNearMin.add_nuclearNorm_le`); near-minimizers exist for
+every `η > 0` when `L` is bounded below (`exists_isAdamNearMin`), and an exact one is the zero
+factorization (`IsAdamNearMin.eq_zero`). Theorem A follows with the tolerance `ε λ δ`: if `K` is
+not a minimum of M from `Ω`, some `δ > 0` has `‖U Vᴴ‖_S1 + δ ≤ ‖K‖_S1` for every near-minimizer
+of the squared loss within `ε λ δ`, for every `ε, λ > 0` and every width
+(`exists_isAdamNearMin_nuclearNorm_add_le`, `IsFlat.exists_isAdamNearMin_nuclearNorm_add_le`).
+For a loss that reads only `Ω`, a product `t K` has `|t| δ ≤ η/(ε λ)`
+(`exists_abs_mul_le_of_isAdamNearMin`).
 
 Any shape (`AnyShape`, item R4 of *Flat kernels of any shape*): the statements above about a
 square kernel with equal singular values use only that `K` is not a minimum of M from `Ω`. They

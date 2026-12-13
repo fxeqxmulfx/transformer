@@ -36,8 +36,8 @@ open Matrix Filter Topology
 variable {m n : Type*} [Fintype m] [Fintype n] [DecidableEq n] {lam : ℝ}
 
 /-- **Every factorization inside the box has penalty at least `λ ‖X‖_S1`**, by Lemma 1. -/
-theorem mul_nuclearNorm_le_matrixPenalty (hlam : 0 < lam) {r : ℕ} {U : Matrix m (Fin r) ℂ}
-    {V : Matrix n (Fin r) ℂ} (hU : InBox lam U) (hV : InBox lam V) :
+theorem mul_nuclearNorm_le_matrixPenalty (hlam : 0 < lam) {k : Type*} [Fintype k]
+    {U : Matrix m k ℂ} {V : Matrix n k ℂ} (hU : InBox lam U) (hV : InBox lam V) :
     lam * nuclearNorm (U * Vᴴ) ≤ matrixPenalty lam U + matrixPenalty lam V := by
   have h1 := mul_le_mul_of_nonneg_left (nuclearNorm_le_of_eq_mul U V rfl) hlam.le
   have h2 := mul_frobeniusSq_div_two_le hlam hU
