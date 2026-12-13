@@ -79,5 +79,31 @@ export const dirichletClocks: Article = {
         "And a circle of 96 notches is exactly where the waves of Figure 1 live.",
       ],
     },
+    {
+      title: "What does a wave look like on the remainders?",
+      paragraphs: [
+        "Put the two ideas together. Figure 1 has waves on a circle of 96 notches, and Figure 2 puts every remainder on such a circle, at notch log a. So read the wave of frequency k at the notch of a: χₖ(a) = exp(2πi · k · log a / 96). Read it as: find the notch of a, go around k times as fast, and point an arrow there. (χ is the Greek letter chi.)",
+        "You have met one of these already. For k = 1 the arrow χ₁(a) points at the place of a in the logarithmic order of Figure 2.",
+        "Numbers first. χ₁(5) is 1/96 of a turn, χ₁(25) is 2/96 of a turn and χ₁(28) is 3/96 of a turn. Multiplying two arrows of length 1 adds their angles, so χ₁(5) · χ₁(25) is 3/96 of a turn. It equals χ₁(28), and 28 is 5 × 25 mod 97.",
+        "That is the first property, and it holds at every frequency: χₖ(ab) = χₖ(a) · χₖ(b), because the logarithm turns the product into a sum of notches and the wave turns a sum of angles into a product of arrows. It is the remainder version of w(cx) = w(c) · w(x) for the waves exp(iω ln x). Multiplying the input only turns the arrow.",
+        "The second and third properties come straight from Figure 1. As a runs over the 96 remainders, log a runs over all 96 notches, so the overlap (1/96) Σₐ χₖ(a) χ̄ₘ(a) is the average of the wave of frequency k − m over the 96 points: 1 if k = m and 0 otherwise. And 96 orthogonal functions on 96 remainders form a basis, so every function of a nonzero remainder is a sum of the χₖ in exactly one way.",
+        "Functions with these properties are called Dirichlet characters. Dirichlet introduced them in 1837 to prove that an arithmetic progression a, a + m, a + 2m, …, whose first term and step share no common factor, contains infinitely many primes. We will call the 96 characters modulo 97 the Dirichlet basis. Choosing 5 was a convenience: another primitive root numbers the notches differently, but it yields the same 96 characters, only under different values of k.",
+        "One character deserves a second look. χ₄₈(a) = exp(πi · log a) = (−1)^(log a) is +1 when log a is even and −1 when it is odd. The remainders with an even logarithm are exactly the squares modulo 97, because 5^(2j) = (5^j)², so χ₄₈ answers the question “is a a square modulo 97?” Number theorists know it as the Legendre symbol.",
+      ],
+    },
+    {
+      title: "What does division do to the arrows?",
+      paragraphs: [
+        "Here is why characters suit our problem. Before reading on, write χₖ(a/b) in terms of χₖ(a) and χₖ(b).",
+        "Since b × (a/b) ≡ a, the first property gives χₖ(b) · χₖ(a/b) = χₖ(a). So χₖ(a/b) = χₖ(a) / χₖ(b) = χₖ(a) · χ̄ₖ(b): take the arrow of a and turn it back by the angle of the arrow of b. (Dividing by an arrow of length 1 is the same as multiplying by its conjugate.) In Figure 3, pick a and b and watch the three arrows. Change k and they all spin, but the rule holds at every frequency.",
+      ],
+      dirichlet: "characters",
+      closingParagraphs: [
+        "For the hidden cell (68, 52) at k = 1, the arrow of 68 sits at 61 notches and the arrow of 52 at 93. Turning back gives 61 − 93 = −32, which is 64 notches around the circle, and the remainder at notch 64 is 61, the answer.",
+        "Now turn the question around, the way a network meets it. It is given a and b and has to find q. For each candidate q, look at the arrow χₖ(a/(bq)) = χₖ(a) · χ̄ₖ(b) · χ̄ₖ(q). At the answer this arrow points straight at 1, at every frequency. Is that enough to pick out the answer?",
+        "At k = 1 it is, in principle: χ₁ gives every remainder its own notch, so only the answer points at 1. But the runner-up is one notch away, where the real part is cos(2π/96) ≈ 0.998, hardly different. At k = 12 the arrow points at 1 for twelve candidates at once, because the wave of frequency 12 comes around every 8 notches. Pause: at k = 48, how many candidates point at 1?",
+        "Forty-eight. χ₄₈ only knows whether a/(bq) is a square. No single character settles the question cleanly. Each one is a hint, and the next step is to combine them.",
+      ],
+    },
   ],
 };

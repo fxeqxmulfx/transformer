@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
 import { character, characterNotch, logs, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
 
 const residues = Array.from({ length: order }, (_, i) => i + 1);
@@ -75,5 +76,19 @@ describe("Dirichlet characters modulo 97", () => {
   it("gives χ_48 = +1 exactly on the squares modulo 97", () => {
     const squares = new Set(residues.map((n) => (n * n) % modulus));
     for (const a of residues) expect(character(48, a).x).toBeCloseTo(squares.has(a) ? 1 : -1, 12);
+  });
+});
+
+describe("Figure 3", () => {
+  it("turns the arrow of 68 at notch 61 back by that of 52 at notch 93, to notch 64 of the answer 61", () => {
+    const view = charactersView(1, 68, 52);
+    expect(view.q).toBe(61);
+    expect(view.notches).toEqual({ a: 61, b: 93, q: 64 });
+  });
+
+  it("finds gcd(k, 96) candidates q with χ_k(a/(bq)) = 1: one at k = 1, 12 at k = 12, 48 at k = 48", () => {
+    const gcd = (m: number, n: number): number => (n === 0 ? m : gcd(n, m % n));
+    for (let k = 0; k < order; k++) expect(candidates(k, 68, 52)).toHaveLength(gcd(k, order));
+    expect(candidates(1, 68, 52)).toEqual([61]);
   });
 });

@@ -1,0 +1,49 @@
+import { send } from "../browser.ts"
+import { order } from "../dirichlet.ts"
+import { charactersView } from "./dirichlet-characters.ts"
+import { subscript } from "./dirichlet-draw.ts"
+
+static const residues = Array.from({ length: 96 }, (_, i) => i + 1)
+
+<store-slice/choice select=(state => state.dirichlet.characters)/>
+<const/{ a, b, k }=choice/>
+<const/view=(charactersView(k, a, b))/>
+<const/chi=`χ${subscript(k)}`/>
+<const/shown=(view.candidates.length <= 8 ? view.candidates.join(", ") : `${view.candidates.slice(0, 6).join(", ")}, …`)/>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 3. The character χₖ at a, at b and at a / b: dividing turns the arrow of a back by the angle of b</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.45 -1.45 2.9 2.9" role="img" aria-label=(`At frequency ${k}, the arrow of ${a} is at ${view.notches.a} notches, that of ${b} at ${view.notches.b}, and that of ${a} / ${b} = ${view.q} at ${view.notches.q}`)>
+    <circle class="dirichlet-rim" r="1"/>
+    <line class="dirichlet-axis" x1="-1.3" x2="1.3" y1="0" y2="0"/>
+    <line class="dirichlet-axis" x1="0" x2="0" y1="-1.3" y2="1.3"/>
+    <if=view.turnB><path class="dirichlet-turn dirichlet-turn-b" d=view.turnB/></if>
+    <if=view.turnBack><path class="dirichlet-turn dirichlet-turn-back" d=view.turnBack/></if>
+    <for|item| of=view.arrows>
+      <line class=`dirichlet-hand dirichlet-hand-${item.name}` x1="0" y1="0" x2=item.x y2=item.y/>
+      <circle class=`dirichlet-knob dirichlet-hand-${item.name}` cx=item.x cy=item.y r="0.045"/>
+      <text class=`dirichlet-hand-label dirichlet-hand-${item.name}` x=item.text.x y=item.text.y text-anchor="middle" dominant-baseline="middle">${item.label}</text>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <label>
+      a
+      <select value=a valueChange=((value) => send({ type: "set-character", choice: { a: Number(value) } }))>
+        <for|value| of=residues><option value=value>${value}</option></for>
+      </select>
+    </label>
+    <label>
+      b
+      <select value=b valueChange=((value) => send({ type: "set-character", choice: { b: Number(value) } }))>
+        <for|value| of=residues><option value=value>${value}</option></for>
+      </select>
+    </label>
+    <label class="analysis-slider">
+      Frequency k: ${k}
+      <input type="range" min="0" max=(order - 1) step="1" value=k valueChange=((value) => send({ type: "set-character", choice: { k: Number(value) } }))/>
+    </label>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">
+    <span>${chi}(${a}) at ${view.notches.a} notches, ${chi}(${b}) at ${view.notches.b}; ${view.notches.a} − ${view.notches.b} ≡ ${view.notches.q} (mod 96), the notch of ${chi}(${view.q}), and ${a} / ${b} = ${view.q}.</span>
+    <span>${chi}(${a} / (${b} q)) = 1 for ${view.candidates.length === 1 ? "one candidate q: " : `${view.candidates.length} candidates q: `}${shown}</span>
+  </output>
+</figure>

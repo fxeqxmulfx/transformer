@@ -17,6 +17,11 @@ export function superscript(n: number) {
   return String(n).replace(/\d/g, (digit) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]);
 }
 
+/** A whole number in subscript digits, for indices. */
+export function subscript(n: number) {
+  return String(n).replace(/\d/g, (digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]);
+}
+
 /** SVG coordinates: the imaginary axis points up. */
 export const svg = ({ x, y }: Point) => ({ x, y: -y });
 

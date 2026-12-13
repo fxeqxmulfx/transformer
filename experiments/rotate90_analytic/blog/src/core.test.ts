@@ -212,6 +212,12 @@ describe("animated figures", () => {
     expect(back.motions.order).toEqual({ frame: halfway.motions.order.frame, target: 0 });
   });
 
+  it("change one of a, b and k in Figure 3 at a time, starting from the hidden cell (68, 52)", () => {
+    expect(start.dirichlet.characters).toEqual({ a: 68, b: 52, k: 1 });
+    const chosen = transition(transition(start, { type: "set-character", choice: { k: 12 } }), { type: "set-character", choice: { b: 5 } });
+    expect(chosen.dirichlet.characters).toEqual({ a: 68, b: 5, k: 12 });
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);

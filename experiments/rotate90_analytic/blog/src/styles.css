@@ -916,6 +916,18 @@ h1, h2, h3, p, figure { margin: 0; }
 .dirichlet-dial { font-size: .062px; fill: var(--muted); }
 .dirichlet-current { fill: var(--dirichlet-warm); font-weight: 700; }
 .dirichlet-thin { stroke-width: 1px; }
+.dirichlet-hand { stroke-width: 3px; stroke-linecap: round; }
+line.dirichlet-hand-a { stroke-width: 6px; }
+line.dirichlet-hand-b { stroke-width: 4px; }
+line.dirichlet-hand-q { stroke-width: 2px; }
+.dirichlet-hand-a { stroke: var(--dirichlet-ink); fill: var(--dirichlet-ink); }
+.dirichlet-hand-b { stroke: var(--dirichlet-warm); fill: var(--dirichlet-warm); }
+.dirichlet-hand-q { stroke: #5b4d8a; fill: #5b4d8a; }
+text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
+.dirichlet-turn { fill: none; stroke-width: 1.5px; stroke-dasharray: 4 3; }
+.dirichlet-turn-b { stroke: var(--dirichlet-warm); }
+.dirichlet-turn-back { stroke: #5b4d8a; }
+.dirichlet-readout { display: grid; gap: .2rem; }
 .dirichlet-wide { max-width: 26rem; }
 .dirichlet-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 650; }
 .dirichlet-choices span { margin-right: .2rem; }

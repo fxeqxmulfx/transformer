@@ -7,6 +7,7 @@ import DivisionProof from "../figures/division-proof.marko" with { load: "render
 import DivisionTable from "../figures/division-table.marko" with { load: "render" }
 import DirichletRoots from "../figures/dirichlet-roots.marko" with { load: "render" }
 import DirichletWalk from "../figures/dirichlet-walk.marko" with { load: "render" }
+import DirichletCharacters from "../figures/dirichlet-characters.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -64,6 +65,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.divisionTrace><DivisionTable view="DivisionTrace"/></if>
       <if=(section.dirichlet === "roots")><DirichletRoots/></if>
       <if=(section.dirichlet === "walk")><DirichletWalk/></if>
+      <if=(section.dirichlet === "characters")><DirichletCharacters/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <for|source| of=section.sources>

@@ -50,6 +50,12 @@ type Motions = Readonly<Record<MotionId, Motion>>;
 /** The frequencies Figure 1 of the Dirichlet note offers. */
 export const rootsFrequencies = [0, 1, 3, 32] as const;
 export type RootsFrequency = (typeof rootsFrequencies)[number];
+/** Figure 3 of the Dirichlet note: a numerator and denominator from 1 to 96 and a frequency from 0 to 95. */
+export interface CharacterChoice {
+  readonly a: number;
+  readonly b: number;
+  readonly k: number;
+}
 export interface State {
   readonly route: Route;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
@@ -62,7 +68,7 @@ export interface State {
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
   readonly motions: Motions;
-  readonly dirichlet: { readonly rootsFrequency: RootsFrequency };
+  readonly dirichlet: { readonly rootsFrequency: RootsFrequency; readonly characters: CharacterChoice };
 }
 
 export type Message =
@@ -87,7 +93,8 @@ export type Message =
   | { type: "seek-motion"; id: MotionId; frame: number }
   | { type: "advance-motions"; seconds: number }
   | { type: "set-roots-frequency"; k: RootsFrequency }
-  | { type: "set-walk-order"; byLog: boolean };
+  | { type: "set-walk-order"; byLog: boolean }
+  | { type: "set-character"; choice: Partial<CharacterChoice> };
 
 export type Send = (message: Message) => void;
 
@@ -106,7 +113,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     walk: { frame: motionSpans.walk.end, target: motionSpans.walk.end },
     order: { frame: 0, target: 0 },
   },
-  dirichlet: { rootsFrequency: 1 },
+  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 } },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -228,6 +235,8 @@ export function transition(state: State, message: Message): State {
     }
     case "set-roots-frequency":
       return { ...state, dirichlet: { ...state.dirichlet, rootsFrequency: message.k } };
+    case "set-character":
+      return { ...state, dirichlet: { ...state.dirichlet, characters: { ...state.dirichlet.characters, ...message.choice } } };
     case "set-walk-order":
       return setMotion(state, "order", { frame: state.motions.order.frame, target: message.byLog ? 1 : 0 });
   }
