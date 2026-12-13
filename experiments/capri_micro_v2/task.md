@@ -952,6 +952,44 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     five seeds, during s37. s11 and s31 never full (4639 and 4654 of 4656 at e10000); s17 first
     full e1760, last miss e9322; s23 e4030, last miss e4723; s29 e5907, last miss e6799.
   - Next (user): lr 0.001, wd 0, ε 1e-8, 10 seeds, up to 100,000 epochs, stopping a seed once
-    both halves are answered for 1000 epochs in a row (`--hold 1000`), to `runs/hold`: running.
+    both halves are answered for 1000 epochs in a row (`--hold 1000`), to `runs/hold`.
     Seed 11 replays the run above bit for bit (33 checkpoints to e8000 and all 8064 curve rows
-    equal) and stops at e8064 as it should.
+    equal) and stops at e8064 as it should. All 10 seeds reach the hold:
+
+    | seed | first full | lapses after | last miss | stop | held min at the last 5 checkpoints |
+    |------|-----------|--------------|-----------|------|------------------------------------|
+    | 11   | 2780      | 3708         | 7064      | 8064 | 0.09 0.32 0.33 0.49 0.57           |
+    | 17   | 602       | 145          | 1012      | 2012 | 0.31 0.60 0.67 0.85 0.85           |
+    | 23   | 519       | 67           | 659       | 1659 | 0.74 1.25 0.87 0.43 0.02           |
+    | 29   | 1440      | 598          | 2480      | 3480 | 0.21 0.46 0.45 0.67 0.78           |
+    | 31   | 627       | 35           | 695       | 1695 | 1.30 1.56 0.84 0.81 0.53           |
+    | 37   | 313       | 27           | 346       | 1346 | 2.07 1.41 0.98 1.01 1.02           |
+    | 41   | 405       | 4            | 425       | 1425 | 1.90 2.31 2.44 1.99 2.25           |
+    | 43   | 1040      | 83           | 1215      | 2215 | 0.15 1.59 1.75 2.33 2.48           |
+    | 47   | 558       | 68           | 664       | 1664 | 0.86 1.21 1.15 0.92 0.95           |
+    | 53   | 761       | 16           | 803       | 1803 | 1.51 1.58 1.44 1.72 1.80           |
+
+  - Does it converge on every seed (the user's conjecture)? Analysis of `runs/hold`
+    (`decompose` on every checkpoint, files `runs/hold/an-s*`; `resume ... mini` continuations,
+    `runs/hold/cont-s*`):
+    - At the stop every held-out minimum sits near the boundary: 0.02–2.48, against task margins
+      23–27. It falls at the stop on s23 and s31.
+    - A 1000-epoch hold is not convergence. Continued with its own batches (`resume` replays
+      e7250 of s11 bit for bit), s23 misses one held-out cell again from e1763, 104 epochs after
+      its stop, on 119 of the next 1000 epochs, the last at e2627. s31 holds all 1000.
+    - The weakest cell of s23 at the stop, (63,80) label 2 against 16: task 25.6, bias 0.8,
+      a −13.0, b −4.0, rest −9.4. From e1250 its a part fell −12.6 → −13.0 and its rest −8.8 → −9.4
+      while its task part rose 25.2 → 25.6.
+    - Label lift (new in `decompose`): the mean of the a, b and rest parts at the label, over
+      each half. The task part holds the mean over all cells, so the halves' lifts cancel exactly
+      (`n_train · train + n_held · held = 0`; a test checks it). At the stops: a ±0.32–0.43,
+      b ±0.42–0.47, rest ±0.37–0.53, train up and held-out down; together 1.1–1.5 against task
+      margins 23–27. On s11 it shrinks slowly: ±1.48 at e1000, ±1.25 at e8064. The mean
+      held-out penalty is small; the minimum is set by a tail of a few (cell, rival) pairs at
+      about 7 RMS of the parts (above).
+    - Late Adam is in the ε regime: at e7000 of s11 the median √v̂/ε is 0.003 and the share of
+      weights with √v̂ ≥ ε rounds to 0.000, so the step is lr·m̂/ε, momentum SGD at rate
+      lr/ε = 1e5. The scored training loss rounds to 0 in FP32 by e2659 (s23) and e2695 (s31).
+    - Reading: 10 of 10 seeds reach a 1000-epoch hold by e8064, which bounds the rate of seeds
+      that never do below 26% (95%), and says nothing of convergence. Whether the held-out
+      minimum stays positive needs longer runs.

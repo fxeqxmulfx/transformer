@@ -230,6 +230,29 @@ fn rest_rms(z: &[f64], parts: &Parts, held: &[bool]) -> (f64, f64) {
     ((sums[0] / counts[0] as f64).sqrt(), (sums[1] / counts[1] as f64).sqrt())
 }
 
+/// The mean lift of the label above the class mean in the a, b and rest parts, over the training
+/// and over the held-out unit cells: `A(i, l*)`, `B(j, l*)` and the rest at `l* = i − j`.
+/// The task part holds the mean lift over all unit cells, so these three lifts sum to 0 over them:
+/// what a part lifts on the training labels it takes from the held-out labels.
+pub fn label_lift(z: &[f64], parts: &Parts, held: &[bool]) -> [[f64; 3]; 2] {
+    let (_, log) = discrete_log();
+    let (mut sums, mut counts) = ([[0.0; 3]; 2], [0usize; 2]);
+    for a in 1..P {
+        for b in 1..P {
+            let (i, j) = (log[a], log[b]);
+            let l = (i + N - j) % N;
+            let p = parts.at(i, j, l);
+            let rest = z[(i * N + j) * N + l] - p.iter().sum::<f64>();
+            let k = usize::from(held[a * N + b - 1]);
+            for (s, x) in sums[k].iter_mut().zip([p[2], p[3], rest]) {
+                *s += x;
+            }
+            counts[k] += 1;
+        }
+    }
+    [0, 1].map(|k| sums[k].map(|x| x / counts[k] as f64))
+}
+
 /// One row of `HEADER` and one of amplitudes and phases for `late`, with the change from `early`
 /// when there is one, and a summary line.
 pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool]) -> (String, String, String) {
@@ -238,6 +261,7 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
     let (task_margin, task_rival) = parts.task_margin();
     let min = |h: bool| (0..P * N).filter(|&c| held[c] == h).map(|c| late.margins[c]).fold(f64::INFINITY, f64::min);
     let (rest_train, rest_held) = rest_rms(&late.z, &parts, held);
+    let lift = label_lift(&late.z, &parts, held);
     let g = Parts::of(&late.grad).powers(&late.grad);
     let mut fields = vec![epoch.to_string(), format!("{total:.4e}")];
     fields.extend(shares(powers, total));
@@ -253,7 +277,8 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
     let s = |x: f64| x / total;
     let mut summary = format!(
         "e{epoch} task {:.3} bias {:.3} a {:.3} b {:.3} rest {:.3} | task margin {task_margin:.2} (d {task_rival}) \
-         | min train {:.2} held {:.2} | rest rms {rest_train:.3}/{rest_held:.3} | grad task {:.3} rest {:.3}",
+         | min train {:.2} held {:.2} | rest rms {rest_train:.3}/{rest_held:.3} | grad task {:.3} rest {:.3} \
+         | label lift train/held: a {:.3}/{:.3} b {:.3}/{:.3} rest {:.3}/{:.3}",
         s(powers[0]),
         s(powers[1]),
         s(powers[2]),
@@ -262,7 +287,13 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
         min(false),
         min(true),
         g.0[0] / g.1,
-        g.0[4] / g.1
+        g.0[4] / g.1,
+        lift[0][0],
+        lift[1][0],
+        lift[0][1],
+        lift[1][1],
+        lift[0][2],
+        lift[1][2]
     );
     if let Some(early) = early {
         let delta: Vec<f64> = late.z.iter().zip(&early.z).map(|(x, y)| x - y).collect();
@@ -342,6 +373,23 @@ mod tests {
         let r = reading(|a, b, q| ((a * 7919 + b * 104729 + q * 1299709) % 1000) as f64 / 1000.0);
         let (p, total) = Parts::of(&r.z).powers(&r.z);
         assert!((p.iter().sum::<f64>() - total).abs() < 1e-12 * total && p[4] > 0.5 * total, "{p:?} {total}");
+    }
+
+    /// The parts other than the task have label lifts that sum to 0 over the unit cells:
+    /// `n_train · lift_train + n_held · lift_held = 0`, though each half's lift is not 0.
+    #[test]
+    fn label_lifts_of_the_halves_cancel() {
+        let held: Vec<bool> = (0..P * N).map(|c| (c * 7 + c / 5) % 3 == 0).collect();
+        let x = |a: usize, b: usize, q: usize| ((a * 31 + b * 17 + q * 7) as f64).sin() + (a * q % 11) as f64 / 4.0;
+        let r = read(|a, b| (0..P).map(|q| x(a, b, q)).collect(), &held);
+        let lift = label_lift(&r.z, &Parts::of(&r.z), &held);
+        let n_held = (1..P).flat_map(|a| (1..P).map(move |b| (a, b))).filter(|&(a, b)| held[a * N + b - 1]).count();
+        let (n_held, n_train) = (n_held as f64, (N * N - n_held) as f64);
+        for p in 0..3 {
+            let balance = n_train * lift[0][p] + n_held * lift[1][p];
+            assert!(balance.abs() < 1e-9, "part {p}: {balance}");
+        }
+        assert!(lift[0].iter().all(|x| x.abs() > 1e-5), "{lift:?}");
     }
 
     #[test]

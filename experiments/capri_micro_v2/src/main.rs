@@ -304,7 +304,9 @@ fn resume(args: &[String], input_norm: bool) -> Result<()> {
             Some(Sampler::new(s.parse()?, split.train.len()))
         }
     };
-    let start = State::load(&dir.join(format!("e{from:05}.bin")))?;
+    // Runs of 100000 epochs or more name their checkpoints with six digits.
+    let name = |digits: usize| dir.join(format!("e{from:0digits$}.bin"));
+    let start = State::load(&[name(5), name(6)].into_iter().find(|p| p.exists()).ok_or("no checkpoint FROM")?)?;
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &start.params)?;
     engine.restore(&start)?;
