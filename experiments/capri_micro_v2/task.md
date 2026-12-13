@@ -160,8 +160,18 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   from Ω iff Ω's graph is connected and holds a permutation's graph. The model's table is
   multiplicative (mul_top8 0.85–0.95, add_top8 0.09), so the readout that matters is χ, where
   the obstruction is absent.
-- S6 (proposed, open): Lean, M returns `χ(a b⁻¹)` on the units from the training half of
-  `mask97`: Theorem E plus a connectivity and perfect-matching witness. Positive counterpart of
-  `not_returned_div97`. Check first that no such theorem exists (`dt find`).
+- S6. Lean: M returns `χ(a b⁻¹)` on the units from the training half of `mask97`. Status: done.
+  - Existing: `powerKernel_minimum_iff` (FeatureCodes/PoweredDivision.lean): `[χ((a/b)^k)]` on
+    units, rank one, returned from any Ω with connected graph + permutation graph. Missing was
+    only the certificate for a real split (review: "Not formalized: ... certificates ... for the
+    training splits").
+  - `TablePart/DivUnits.lean`: `unitSeen97`, a Hamiltonian path c₀r₀…c₉₅r₉₅ of the training
+    graph as data (`div97Rows`, `div97Cols`, checked by `decide +kernel` in `div97_path`, ~5 s),
+    `connected_unitSeen97`, `exists_perm_unitSeen97`, `returned_div97` (∀ χ, k),
+    `readout_decides_div97` (k = 1, 5: ψ not returned ∧ χ returned). Axioms standard.
+  - Path generator: `div97_staircase` in `experiments/table_part` (Pósa rotations, SplitMix64(97));
+    test `lean_div97_staircase_is_generated`.
+  - Limits: units only (row a = 0 excluded); M is the min-nuclear-norm completion, not training.
+    Says nothing about the dynamics (S7).
 - S7 (proposed, open): dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it
   rise in drift (seed 29 from e1250).

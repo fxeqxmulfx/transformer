@@ -202,3 +202,7 @@ import Transformer
 #print axioms Transformer.Grokking.FlatSpectrum.smul_mulVec_of_certificate
 #print axioms Transformer.Grokking.FlatSpectrum.not_isMinOn_of_tests
 #print axioms Transformer.Grokking.FlatSpectrum.not_isMinOn_of_orbits
+#print axioms Transformer.Grokking.FlatSpectrum.TablePart.E6.connected_unitSeen97
+#print axioms Transformer.Grokking.FlatSpectrum.TablePart.E6.exists_perm_unitSeen97
+#print axioms Transformer.Grokking.FlatSpectrum.TablePart.E6.returned_div97
+#print axioms Transformer.Grokking.FlatSpectrum.TablePart.E6.readout_decides_div97

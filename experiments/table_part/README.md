@@ -96,7 +96,11 @@ this data. The FNV-1a hash of the order of the 9409 cells, which Lean computes f
 shuffle, is the hash of the split of all 33 tasks. Each of the twelve formulas in Lean is the table
 of exactly one task, and every cell and label of the 33 refutations is a training row of its task.
 For the tables without `b = 0` Lean does not run the shuffle: it takes the training cells as bit
-masks, and the tests check that they are the real ones. The other counts of this check, including
+masks, and the tests check that they are the real ones. For the readout through a multiplicative
+character (`TablePart/DivUnits.lean`) the training cells of `mask97` with `a, b ≠ 0` need a
+Hamiltonian path of their graph; `div97_staircase` finds one by extension and Pósa rotations, the
+ignored test `print_div97_staircase` prints it for Lean, and `lean_div97_staircase_is_generated`
+checks that Lean holds this path. The other counts of this check, including
 the table of random parts, are measurements rather than proofs. The class is given to the solve: a
 part determines a task only against the alternatives the class allows, so the solve is not a
 learner, and this says nothing about whether a model finds `H`. Labels are exact.

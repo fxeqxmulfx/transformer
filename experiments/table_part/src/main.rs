@@ -640,6 +640,74 @@ mod tests {
         Ok(())
     }
 
+    /// A Hamiltonian path `c₀ r₀ c₁ r₁ … c₉₅ r₉₅` of the graph of the training cells of `mask97`
+    /// with `a, b ≠ 0`, by extension to the free neighbour with the fewest free neighbours, and
+    /// rotations (Pósa) at pivots drawn by SplitMix64(97) when the end has none. Then `(r_i, c_i)`
+    /// and `(r_i, c_{i+1})` are training cells: a staircase in the order of the path. Returns the
+    /// rows `r_i = a` and the columns `c_i = b − 1`, numbered as in `mem_divPart`.
+    fn div97_staircase() -> (Vec<u32>, Vec<u32>) {
+        let n = 96;
+        let mask = lean_div_mask(97);
+        // Vertices below `n` are the columns `b − 1`, the others the rows `a − 1`.
+        let adjacent = |x: usize, y: usize| {
+            let (col, row) = if x < n { (x, y - n) } else { (y, x - n) };
+            (x < n) != (y < n) && mask[n * (row + 1) + col]
+        };
+        let free_neighbours =
+            |x: usize, on: &[bool]| (0..2 * n).filter(|&y| !on[y] && adjacent(x, y)).count();
+        let mut rng = super::SplitMix64(97);
+        let (mut path, mut on) = (vec![0], vec![false; 2 * n]);
+        on[0] = true;
+        for _ in 0..100_000 {
+            if path.len() == 2 * n {
+                let rows = path.iter().skip(1).step_by(2).map(|&x| (x - n + 1) as u32).collect();
+                let cols = path.iter().step_by(2).map(|&x| x as u32).collect();
+                return (rows, cols);
+            }
+            let end = *path.last().unwrap();
+            let next = (0..2 * n)
+                .filter(|&y| !on[y] && adjacent(end, y))
+                .min_by_key(|&y| free_neighbours(y, &on));
+            if let Some(next) = next {
+                on[next] = true;
+                path.push(next);
+            } else {
+                let pivots: Vec<usize> =
+                    (0..path.len() - 2).filter(|&i| adjacent(path[i], end)).collect();
+                let i = pivots[super::below(&mut rng, pivots.len())];
+                path[i + 1..].reverse();
+            }
+        }
+        panic!("no Hamiltonian path in 100000 steps");
+    }
+
+    /// Prints the staircase for `DivChar.lean`:
+    /// `cargo test --release -- --ignored print_div97_staircase --nocapture`.
+    #[test]
+    #[ignore = "prints the Lean lists"]
+    fn print_div97_staircase() {
+        let (rows, cols) = div97_staircase();
+        for (name, list) in [("div97Rows", rows), ("div97Cols", cols)] {
+            let items: Vec<String> = list.iter().map(u32::to_string).collect();
+            println!("{name} := [{}]", items.join(", "));
+        }
+    }
+
+    const LEAN_DIV_UNITS: &str =
+        include_str!("../../../src/Transformer/Grokking/FlatSpectrum/TablePart/DivUnits.lean");
+
+    /// The lists `div97Rows` and `div97Cols` of `DivUnits.lean` are the staircase made here.
+    #[test]
+    fn lean_div97_staircase_is_generated() {
+        let list = |name: &str| -> Vec<u32> {
+            let header = format!("def {name} : List ℕ := [");
+            let (_, rest) = LEAN_DIV_UNITS.split_once(&header).expect("the list");
+            let (body, _) = rest.split_once(']').expect("the end of the list");
+            body.split(',').map(|x| x.trim().parse().expect("a number")).collect()
+        };
+        assert_eq!((list("div97Rows"), list("div97Cols")), div97_staircase());
+    }
+
     /// Every cell and label of the rectangles in `E6DivParts.lean` is a training row of its task,
     /// with the task's `k`, and these are exactly the tasks the solve puts outside the class.
     #[test]

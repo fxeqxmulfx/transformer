@@ -11,6 +11,7 @@ public import Transformer.Grokking.FlatSpectrum.TablePart.DivDeficient
 public import Transformer.Grokking.FlatSpectrum.TablePart.DivFlat
 public import Transformer.Grokking.FlatSpectrum.TablePart.DivPart
 public import Transformer.Grokking.FlatSpectrum.TablePart.DivTasks
+public import Transformer.Grokking.FlatSpectrum.TablePart.DivUnits
 public import Transformer.Grokking.FlatSpectrum.TablePart.E6AbsBlind
 public import Transformer.Grokking.FlatSpectrum.TablePart.E6AbsMax
 public import Transformer.Grokking.FlatSpectrum.TablePart.E6BlindBlock
