@@ -1,12 +1,13 @@
-//! Causal attention of the BF16 recipe of `capri_milli_v2.cu` over windows of 3 positions, 4
+//! Causal attention of the BF16 recipe of `capri_milli_v2.cu` over windows of `T` positions, 4
 //! heads of 32 channels in a row of 128, each kernel one that kernite proves safe. The rows of a
 //! batch of `W` windows go by position: position `t` of window `w` is row `t W + w`, so that the
-//! three rows a thread writes are a whole grid apart. A head is 16 lanes, lane `x` its channels
-//! `2 x` and `2 x + 1`, word `x` of the head; LeRoPE turns channel `c` with `c ± 16`, of lane
-//! `x ± 8`, by band `c mod 16`. As in the CUDA program, `Q'` and `K'`, the scores `S`, the
-//! weights `P`, the output and, backward, `dP`, `dS`, `dQ`, `dK` and `dV` are rounded to BF16, and
-//! every sum, norm, exponential and quotient is in FP32. The angle tables `cosv`, `sinv` and
-//! `theta` hold band `b` of position `t` at `16 t + b`, as `angles` of `rows` writes them.
+//! `T` rows a thread writes are a whole grid apart; each kernel has an instance of `T = 3`, the
+//! window `a, b, c`, and of `T = 6`. A head is 16 lanes, lane `x` its channels `2 x` and `2 x + 1`,
+//! word `x` of the head; LeRoPE turns channel `c` with `c ± 16`, of lane `x ± 8`, by band
+//! `c mod 16`. As in the CUDA program, `Q'` and `K'`, the scores `S`, the weights `P`, the output
+//! and, backward, `dP`, `dS`, `dQ`, `dK` and `dV` are rounded to BF16, and every sum, norm,
+//! exponential and quotient is in FP32. The angle tables `cosv`, `sinv` and `theta` hold band `b`
+//! of position `t` at `16 t + b`, as `angles` of `rows` writes them.
 
 #[kernite_macros::kernels]
 pub mod kernels {
@@ -16,7 +17,8 @@ pub mod kernels {
     /// (`√(mean + eps)`), turned by LeRoPE at their position `t`, and `Q'` is times
     /// `gain[head] · smt[t]`, SSMax's factor. A block is `[16][4][4]`: lane `tid.x` of head `tid.y`
     /// of window `4 ctaid.x + tid.z`.
-    pub extern "ptx-kernel" fn attend(
+    #[instances(3, 6)]
+    pub extern "ptx-kernel" fn attend<const T: usize>(
         qkv: *const u32,
         cosv: *const f32,
         sinv: *const f32,
@@ -29,15 +31,15 @@ pub mod kernels {
         let (past, second): (pred, pred);
         let at: u64;
         let (wq, wk, wv): (u32, u32, u32);
-        let (q, k, v, cs, sn): ([f32; 6], [f32; 6], [f32; 6], [f32; 6], [f32; 6]);
-        let sm: [f32; 3];
+        let (q, k, v, cs, sn): ([f32; 2 * T], [f32; 2 * T], [f32; 2 * T], [f32; 2 * T], [f32; 2 * T]);
+        let sm: [f32; T];
         let (gh, sig, scale, o0, o1): (f32, f32, f32, f32, f32);
-        let (qs, kr): ([f32; 6], [f32; 6]);
-        let (rq, rk): ([f32; 3], [f32; 3]);
-        let (sc, p): ([f32; 9], [f32; 9]);
+        let (qs, kr): ([f32; 2 * T], [f32; 2 * T]);
+        let (rq, rk): ([f32; T], [f32; T]);
+        let (sc, p): ([f32; T * T], [f32; T * T]);
         let (top, total): (f32, f32);
         let pk: bf16x2;
-        let word: [u32; 3];
+        let word: [u32; T];
         mov.u32(x, tid.x);
         mov.u32(y, tid.y);
         mov.u32(z, tid.z);
@@ -48,7 +50,7 @@ pub mod kernels {
         and.b32(m, x, 7);
         setp.ge.u32(second, x, 8);
         selp.f32(sig, 1.0, -1.0, second);
-        for i in 0..6 {
+        for i in 0..2 * T {
             mov.f32(q[i], 0.0);
             mov.f32(k[i], 0.0);
             mov.f32(v[i], 0.0);
@@ -56,7 +58,7 @@ pub mod kernels {
             mov.f32(sn[i], 0.0);
         }
         mov.f32(gh, 0.0);
-        for t in 0..3 {
+        for t in 0..T {
             mov.f32(sm[t], 0.0);
         }
         setp.ge.u32(past, x, 16);
@@ -78,11 +80,13 @@ pub mod kernels {
         mad.wide.u32(at, y, 4, gain);
         ld.global.nc.f32(gh, [at]);
         ld.global.nc.f32(sm[0], [smt]);
-        ld.global.nc.f32(sm[1], [smt + 4]);
-        ld.global.nc.f32(sm[2], [smt + 8]);
+        for t in 1..T {
+            let o = (4 * t) as i64;
+            ld.global.nc.f32(sm[t], [smt + o]);
+        }
         let row: u32;
         mov.u32(row, w);
-        for t in 0..3 {
+        for t in 0..T {
             if t > 0 {
                 add.u32(row, row, big);
             }
@@ -103,41 +107,41 @@ pub mod kernels {
             ld.global.nc.v2.f32((sn[2 * t], sn[2 * t + 1]), [at]);
         }
         label(loaded);
-        for t in 0..3 {
+        for t in 0..T {
             mul.rn.f32(scale, gh, sm[t]);
             prepare(qs[2 * t], qs[2 * t + 1], kr[2 * t], kr[2 * t + 1], rq[t], rk[t], q[2 * t], q[2 * t + 1],
                     k[2 * t], k[2 * t + 1], cs[2 * t], cs[2 * t + 1], sn[2 * t], sn[2 * t + 1], sig, scale, eps);
         }
-        // The causal weights p[3 t + u] of query t over keys u ≤ t, each rounded to BF16; the
+        // The causal weights p[T t + u] of query t over keys u ≤ t, each rounded to BF16; the
         // first query's one key weighs 1.
-        for t in 1..3 {
+        for t in 1..T {
             for u in 0..t + 1 {
-                dot(sc[3 * t + u], qs[2 * t], qs[2 * t + 1], kr[2 * u], kr[2 * u + 1]);
-                round1(sc[3 * t + u]);
+                dot(sc[T * t + u], qs[2 * t], qs[2 * t + 1], kr[2 * u], kr[2 * u + 1]);
+                round1(sc[T * t + u]);
             }
-            max.f32(top, sc[3 * t], sc[3 * t + 1]);
-            if t == 2 {
-                max.f32(top, top, sc[8]);
-            }
-            for u in 0..t + 1 {
-                exp_below(p[3 * t + u], sc[3 * t + u], top);
-            }
-            add.rn.f32(total, p[3 * t], p[3 * t + 1]);
-            if t == 2 {
-                add.rn.f32(total, total, p[8]);
+            max.f32(top, sc[T * t], sc[T * t + 1]);
+            for u in 2..t + 1 {
+                max.f32(top, top, sc[T * t + u]);
             }
             for u in 0..t + 1 {
-                div.rn.f32(p[3 * t + u], p[3 * t + u], total);
-                round1(p[3 * t + u]);
+                exp_below(p[T * t + u], sc[T * t + u], top);
+            }
+            add.rn.f32(total, p[T * t], p[T * t + 1]);
+            for u in 2..t + 1 {
+                add.rn.f32(total, total, p[T * t + u]);
+            }
+            for u in 0..t + 1 {
+                div.rn.f32(p[T * t + u], p[T * t + u], total);
+                round1(p[T * t + u]);
             }
         }
         mov.f32(p[0], 1.0);
-        for t in 0..3 {
-            mul.rn.f32(o0, p[3 * t], v[0]);
-            mul.rn.f32(o1, p[3 * t], v[1]);
+        for t in 0..T {
+            mul.rn.f32(o0, p[T * t], v[0]);
+            mul.rn.f32(o1, p[T * t], v[1]);
             for u in 1..t + 1 {
-                fma.rn.f32(o0, p[3 * t + u], v[2 * u], o0);
-                fma.rn.f32(o1, p[3 * t + u], v[2 * u + 1], o1);
+                fma.rn.f32(o0, p[T * t + u], v[2 * u], o0);
+                fma.rn.f32(o1, p[T * t + u], v[2 * u + 1], o1);
             }
             cvt.rn.bf16x2.f32(pk, o1, o0);
             mov.b32(word[t], pk);
@@ -162,14 +166,15 @@ pub mod kernels {
         shl.b32(big, big, 6);
         mov.u32(nr, 0);
         label(each);
-        setp.ge.u32(past, nr, 3);
+        setp.ge.u32(past, nr, T as u32);
         if past {
             bra(done);
         }
         mad.wide.u32(at, e, 4, a);
         st.global.b32([at], word[0]);
-        mov.b32(word[0], word[1]);
-        mov.b32(word[1], word[2]);
+        for t in 0..T - 1 {
+            mov.b32(word[t], word[t + 1]);
+        }
         add.u32(e, e, big);
         add.u32(nr, nr, 1);
         bra(each);
@@ -182,7 +187,8 @@ pub mod kernels {
     /// `S` and `P` as `attend` does. A block is `[16][4][4]`, as of `attend`: lane `tid.x` of head
     /// `tid.y` of window `4 ctaid.x + tid.z` of `W = 4 nctaid.x`, writing the lane's channels of
     /// `Q`, `K` and `V`; the block sums its offsets' and gains' gradients in shared memory first.
-    pub extern "ptx-kernel" fn attend_back(
+    #[instances(3, 6)]
+    pub extern "ptx-kernel" fn attend_back<const T: usize>(
         qkv: *const u32,
         a: *const u32,
         da: *const u32,
@@ -197,24 +203,24 @@ pub mod kernels {
         eps: f32,
     ) {
         let sums: shared<[f32; 32], 16>;
-        let stage: shared<[u32; 2304], 16>;
+        let stage: shared<[u32; 768 * T], 16>;
         let (x, y, z, e, w, big, m, nr, base): (u32, u32, u32, u32, u32, u32, u32, u32, u32);
         let sb: u32;
         let (past, second): (pred, pred);
         let at: u64;
         let (wq, wk, wv, wo, wd): (u32, u32, u32, u32, u32);
-        let (q, k, v, o, d): ([f32; 6], [f32; 6], [f32; 6], [f32; 6], [f32; 6]);
-        let (cs, sn, th): ([f32; 6], [f32; 6], [f32; 6]);
-        let sm: [f32; 3];
+        let (q, k, v, o, d): ([f32; 2 * T], [f32; 2 * T], [f32; 2 * T], [f32; 2 * T], [f32; 2 * T]);
+        let (cs, sn, th): ([f32; 2 * T], [f32; 2 * T], [f32; 2 * T]);
+        let sm: [f32; T];
         let (gh, sig, scale, s, delta): (f32, f32, f32, f32, f32);
-        let (qs, kr): ([f32; 6], [f32; 6]);
-        let (rq, rk): ([f32; 3], [f32; 3]);
-        let (sc, p, ds): ([f32; 9], [f32; 9], [f32; 9]);
-        let (dq, dk, dv): ([f32; 6], [f32; 6], [f32; 6]);
+        let (qs, kr): ([f32; 2 * T], [f32; 2 * T]);
+        let (rq, rk): ([f32; T], [f32; T]);
+        let (sc, p, ds): ([f32; T * T], [f32; T * T], [f32; T * T]);
+        let (dq, dk, dv): ([f32; 2 * T], [f32; 2 * T], [f32; 2 * T]);
         let (top, total): (f32, f32);
         let pk: bf16x2;
-        // The words of Q, K and V of the three positions, Q's first.
-        let word: [u32; 9];
+        // The words of Q, K and V of the `T` positions, Q's first.
+        let word: [u32; 3 * T];
         mov.u32(x, tid.x);
         mov.u32(y, tid.y);
         mov.u32(z, tid.z);
@@ -245,7 +251,7 @@ pub mod kernels {
         st.shared.f32([e], 0.0);
         label(zeroed);
         bar.sync(0);
-        for i in 0..6 {
+        for i in 0..2 * T {
             mov.f32(q[i], 0.0);
             mov.f32(k[i], 0.0);
             mov.f32(v[i], 0.0);
@@ -256,7 +262,7 @@ pub mod kernels {
             mov.f32(th[i], 0.0);
         }
         mov.f32(gh, 0.0);
-        for t in 0..3 {
+        for t in 0..T {
             mov.f32(sm[t], 0.0);
         }
         setp.ge.u32(past, x, 16);
@@ -278,11 +284,13 @@ pub mod kernels {
         mad.wide.u32(at, y, 4, gain);
         ld.global.nc.f32(gh, [at]);
         ld.global.nc.f32(sm[0], [smt]);
-        ld.global.nc.f32(sm[1], [smt + 4]);
-        ld.global.nc.f32(sm[2], [smt + 8]);
+        for t in 1..T {
+            let o = (4 * t) as i64;
+            ld.global.nc.f32(sm[t], [smt + o]);
+        }
         let row: u32;
         mov.u32(row, w);
-        for t in 0..3 {
+        for t in 0..T {
             if t > 0 {
                 add.u32(row, row, big);
             }
@@ -314,64 +322,64 @@ pub mod kernels {
             ld.global.nc.v2.f32((th[2 * t], th[2 * t + 1]), [at]);
         }
         label(loaded);
-        for t in 0..3 {
+        for t in 0..T {
             mul.rn.f32(scale, gh, sm[t]);
             prepare(qs[2 * t], qs[2 * t + 1], kr[2 * t], kr[2 * t + 1], rq[t], rk[t], q[2 * t], q[2 * t + 1],
                     k[2 * t], k[2 * t + 1], cs[2 * t], cs[2 * t + 1], sn[2 * t], sn[2 * t + 1], sig, scale, eps);
         }
         // P as `attend` makes it.
-        for t in 1..3 {
+        for t in 1..T {
             for u in 0..t + 1 {
-                dot(sc[3 * t + u], qs[2 * t], qs[2 * t + 1], kr[2 * u], kr[2 * u + 1]);
-                round1(sc[3 * t + u]);
+                dot(sc[T * t + u], qs[2 * t], qs[2 * t + 1], kr[2 * u], kr[2 * u + 1]);
+                round1(sc[T * t + u]);
             }
-            max.f32(top, sc[3 * t], sc[3 * t + 1]);
-            if t == 2 {
-                max.f32(top, top, sc[8]);
-            }
-            for u in 0..t + 1 {
-                exp_below(p[3 * t + u], sc[3 * t + u], top);
-            }
-            add.rn.f32(total, p[3 * t], p[3 * t + 1]);
-            if t == 2 {
-                add.rn.f32(total, total, p[8]);
+            max.f32(top, sc[T * t], sc[T * t + 1]);
+            for u in 2..t + 1 {
+                max.f32(top, top, sc[T * t + u]);
             }
             for u in 0..t + 1 {
-                div.rn.f32(p[3 * t + u], p[3 * t + u], total);
-                round1(p[3 * t + u]);
+                exp_below(p[T * t + u], sc[T * t + u], top);
+            }
+            add.rn.f32(total, p[T * t], p[T * t + 1]);
+            for u in 2..t + 1 {
+                add.rn.f32(total, total, p[T * t + u]);
+            }
+            for u in 0..t + 1 {
+                div.rn.f32(p[T * t + u], p[T * t + u], total);
+                round1(p[T * t + u]);
             }
         }
         mov.f32(p[0], 1.0);
         // dS = P (dP − dO · O), of dP = dO Vᵀ, each rounded to BF16.
-        for t in 0..3 {
+        for t in 0..T {
             dot(delta, d[2 * t], d[2 * t + 1], o[2 * t], o[2 * t + 1]);
             for u in 0..t + 1 {
                 dot(s, d[2 * t], d[2 * t + 1], v[2 * u], v[2 * u + 1]);
                 round1(s);
                 sub.rn.f32(s, s, delta);
-                mul.rn.f32(ds[3 * t + u], p[3 * t + u], s);
-                round1(ds[3 * t + u]);
+                mul.rn.f32(ds[T * t + u], p[T * t + u], s);
+                round1(ds[T * t + u]);
             }
         }
         // dQ = dS K', dK = dSᵀ Q' and dV = Pᵀ dO, each rounded to BF16.
-        for t in 0..3 {
+        for t in 0..T {
             for c in 0..2 {
-                mul.rn.f32(dq[2 * t + c], ds[3 * t], kr[c]);
+                mul.rn.f32(dq[2 * t + c], ds[T * t], kr[c]);
                 for u in 1..t + 1 {
-                    fma.rn.f32(dq[2 * t + c], ds[3 * t + u], kr[2 * u + c], dq[2 * t + c]);
+                    fma.rn.f32(dq[2 * t + c], ds[T * t + u], kr[2 * u + c], dq[2 * t + c]);
                 }
-                mul.rn.f32(dk[2 * t + c], ds[3 * t + t], qs[2 * t + c]);
-                mul.rn.f32(dv[2 * t + c], p[3 * t + t], d[2 * t + c]);
-                for u in t + 1..3 {
-                    fma.rn.f32(dk[2 * t + c], ds[3 * u + t], qs[2 * u + c], dk[2 * t + c]);
-                    fma.rn.f32(dv[2 * t + c], p[3 * u + t], d[2 * u + c], dv[2 * t + c]);
+                mul.rn.f32(dk[2 * t + c], ds[T * t + t], qs[2 * t + c]);
+                mul.rn.f32(dv[2 * t + c], p[T * t + t], d[2 * t + c]);
+                for u in t + 1..T {
+                    fma.rn.f32(dk[2 * t + c], ds[T * u + t], qs[2 * u + c], dk[2 * t + c]);
+                    fma.rn.f32(dv[2 * t + c], p[T * u + t], d[2 * u + c], dv[2 * t + c]);
                 }
             }
             round2(dq[2 * t], dq[2 * t + 1]);
             round2(dk[2 * t], dk[2 * t + 1]);
             round2(dv[2 * t], dv[2 * t + 1]);
             cvt.rn.bf16x2.f32(pk, dv[2 * t + 1], dv[2 * t]);
-            mov.b32(word[6 + t], pk);
+            mov.b32(word[2 * T + t], pk);
         }
         // Through the norm, LeRoPE and SSMax of Q (`part` 0), then of K: with `n` the normed
         // channel, `n'` and the gradient's `h'` of the one it turns with, of lane `x ± 8`,
@@ -387,7 +395,7 @@ pub mod kernels {
         }
         mov.f32(dg, 0.0);
         for qk in 0..2 {
-            for t in 0..3 {
+            for t in 0..T {
                 if qk == 0 {
                     mov.f32(r, rq[t]);
                     mul.rn.f32(scale, gh, sm[t]);
@@ -435,7 +443,7 @@ pub mod kernels {
                     mul.rn.f32(g[c], t0, r);
                 }
                 cvt.rn.bf16x2.f32(pk, g[1], g[0]);
-                mov.b32(word[3 * qk + t], pk);
+                mov.b32(word[T * qk + t], pk);
             }
         }
         // The angles' gradients of lanes x and x + 8, of one band, summed into the block's sums,
@@ -462,10 +470,10 @@ pub mod kernels {
         mad.lo.u32(e, y, 16, e);
         add.u32(e, e, x);
         mad.lo.u32(e, e, 4, sb);
-        for t in 0..3 {
+        for t in 0..T {
             for part in 0..3 {
                 let o = (4 * (768 * t + 64 * part)) as u32;
-                st.shared.b32([e + o], word[3 * part + t]);
+                st.shared.b32([e + o], word[T * part + t]);
             }
         }
         setp.ge.u32(past, x, 8);
@@ -545,7 +553,7 @@ pub mod kernels {
         mul.lo.u32(big, big, 192);
         mov.u32(nr, 0);
         label(each);
-        setp.ge.u32(past, nr, 3);
+        setp.ge.u32(past, nr, T as u32);
         if past {
             bra(done);
         }

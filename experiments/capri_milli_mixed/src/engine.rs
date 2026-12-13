@@ -116,6 +116,9 @@ pub(crate) fn line(n: usize) -> Grid {
 impl Engine {
     pub fn new(cuda: &Cuda, shape: Shape, weights: &[f32], seqs: usize) -> Result<Self> {
         let shape = shape.check()?;
+        if (shape.tokens, shape.positions) != (P, T) {
+            return Err(format!("{shape:?}: the FP32 engine takes the window a, b, c of the {P} numbers").into());
+        }
         assert_eq!(weights.len(), shape.parameters());
         let (d, h, r) = (shape.width, shape.ffn, seqs * T);
         let n = shape.parameters();

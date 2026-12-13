@@ -11,6 +11,15 @@ pub const BATCH: usize = 512;
 /// A triple `a, b, c` and its answer `q = (a / b + c) mod 97`, as `[a, b, c, q]`.
 pub type Row = [u32; 4];
 
+/// The tokens past the 97 numbers of the windows `BOS a op b q EOS` of `recipe --quotient-and-sum`,
+/// whose table has `TOKENS` rows and which have `OP_POSITIONS` positions.
+pub const BOS: u32 = 97;
+pub const EOS: u32 = 98;
+pub const OVER: u32 = 99;
+pub const PLUS: u32 = 100;
+pub const TOKENS: usize = 101;
+pub const OP_POSITIONS: usize = 6;
+
 /// SplitMix64.
 pub struct Random(pub u64);
 
@@ -159,10 +168,10 @@ impl Batches {
 /// Capri Initialization v1: the table, Q, K, V, the output projection and Up from `N(0, 1/width)`,
 /// Down from `N(0, 1/ffn)`, the SSMax gains 1 and the LeRoPE offsets 0, in the order of `Shape`.
 pub fn initial(seed: u32, shape: Shape) -> Vec<f32> {
-    let Shape { width: w, ffn: h, layers, heads } = shape;
+    let Shape { width: w, ffn: h, layers, heads, tokens, .. } = shape;
     let mut random = Random(u64::from(seed) ^ 0x6d69786564000003);
     let (wide, hidden) = (1.0 / (w as f64).sqrt(), 1.0 / (h as f64).sqrt());
-    let mut weights = random.normals(P * w, wide);
+    let mut weights = random.normals(tokens * w, wide);
     for _ in 0..layers {
         weights.extend(random.normals(4 * w * w + h * w, wide));
         weights.extend(random.normals(w * h, hidden));
@@ -217,7 +226,7 @@ mod tests {
     /// The weights fall in the order and with the scales of `Shape`.
     #[test]
     fn initial_weights_follow_the_shape() {
-        let shape = Shape { width: 32, heads: 2, ffn: 64, layers: 2 };
+        let shape = Shape::new(32, 2, 64, 2);
         let w = initial(3, shape);
         let rms = |range: std::ops::Range<usize>| {
             (w[range.clone()].iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / range.len() as f64).sqrt()

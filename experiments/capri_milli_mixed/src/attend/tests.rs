@@ -1,7 +1,7 @@
-//! `attend` and `attend_back` against plain functions in binary64 that round to BF16 where the CUDA
-//! program does. Where the kernels' FP32 and binary64 fall on two sides of a rounding, a value
-//! moves by a BF16 step and what follows it by more, so each value has a loose bound, and only a
-//! few may be off by more than a step.
+//! `attend` and `attend_back`, of windows of 3 positions and of 6, against plain functions in
+//! binary64 that round to BF16 where the CUDA program does. Where the kernels' FP32 and binary64
+//! fall on two sides of a rounding, a value moves by a BF16 step and what follows it by more, so
+//! each value has a loose bound, and only a few may be off by more than a step.
 
 use super::kernels::Kernels;
 use crate::Result;
@@ -13,7 +13,6 @@ const D: usize = 128;
 const HEADS: usize = 4;
 const DH: usize = 32;
 const BANDS: usize = 16;
-const C: usize = 3;
 
 fn bf(x: f64) -> f64 {
     f64::from(value(bf16(x as f32)))
@@ -59,7 +58,7 @@ struct Angles {
 
 /// One head of one window as the forward pass makes it: the inverse RMS, the turned and normed
 /// `Q'` before its scale, `y`, and `K'`, `z`, unrounded, `qs` and `kr` rounded, and `P`.
-struct Head {
+struct Head<const C: usize> {
     rq: [f64; C],
     rk: [f64; C],
     n: [[f64; DH]; C],
@@ -82,7 +81,16 @@ fn turn(n: &[f64; DH], t: usize, an: &Angles) -> [f64; DH] {
     y
 }
 
-fn head(qkv: &[f64], windows: usize, w: usize, h: usize, an: &Angles, gain: f64, smt: &[f64], eps: f64) -> Head {
+fn head<const C: usize>(
+    qkv: &[f64],
+    windows: usize,
+    w: usize,
+    h: usize,
+    an: &Angles,
+    gain: f64,
+    smt: &[f64],
+    eps: f64,
+) -> Head<C> {
     let mut x = Head {
         rq: [0.0; C],
         rk: [0.0; C],
@@ -116,9 +124,16 @@ fn head(qkv: &[f64], windows: usize, w: usize, h: usize, an: &Angles, gain: f64,
     x
 }
 
+/// Both instances, of windows of 3 positions and of 6.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn attention_matches_plain_functions() -> Result<()> {
+    attention_of::<3>()?;
+    attention_of::<6>()
+}
+
+fn attention_of<const C: usize>() -> Result<()> {
+    println!("windows of {C} positions");
     let cuda = Cuda::new()?;
     let k = Kernels::load(&cuda)?;
     let mut random = Random(43);
@@ -142,9 +157,9 @@ fn attention_matches_plain_functions() -> Result<()> {
     let (gc, gs, gt) = (cuda.upload(&floats(&an.cos))?, cuda.upload(&floats(&an.sin))?, cuda.upload(&floats(&an.theta))?);
     let (gsmt, ggain) = (cuda.upload(&floats(&smt))?, cuda.upload(&floats(&gain))?);
     let mut ga = cuda.alloc::<u32>(rows * D / 2)?;
-    k.attend(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &gc, &gs, &gsmt, &ggain, &mut ga, eps as f32)?;
-    let heads: Vec<Vec<Head>> =
-        (0..windows).map(|w| (0..HEADS).map(|h| head(&qkv, windows, w, h, &an, gain[h], &smt, eps)).collect()).collect();
+    k.attend::<C>(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &gc, &gs, &gsmt, &ggain, &mut ga, eps as f32)?;
+    let heads: Vec<Vec<Head<C>>> =
+        (0..windows).map(|w| (0..HEADS).map(|h| head::<C>(&qkv, windows, w, h, &an, gain[h], &smt, eps)).collect()).collect();
     let mut want = vec![0.0; rows * D];
     for (w, hs) in heads.iter().enumerate() {
         for (h, x) in hs.iter().enumerate() {
@@ -163,7 +178,7 @@ fn attention_matches_plain_functions() -> Result<()> {
     let gda = cuda.upload(&words(&da))?;
     let mut gd = cuda.alloc::<u32>(rows * 3 * D / 2)?;
     let (mut goff, mut ggn) = (cuda.upload(&[0f32; BANDS])?, cuda.upload(&[0f32; HEADS])?);
-    k.attend_back(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff, &mut ggn, eps as f32)?;
+    k.attend_back::<C>(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff, &mut ggn, eps as f32)?;
     let mut want = vec![0.0; rows * 3 * D];
     let (mut doff, mut doff_abs) = ([0.0; BANDS], [0.0; BANDS]);
     let (mut dgain, mut dgain_abs) = ([0.0; HEADS], [0.0; HEADS]);

@@ -5,9 +5,9 @@
 
 use super::{NONE, Recipe};
 use crate::Result;
-use crate::data::{self, Divide};
+use crate::data::{self, BOS, Divide, EOS, OVER, PLUS};
 use crate::engine::Engine;
-use crate::model::{P, Shape};
+use crate::model::{self, P, Shape};
 use crate::tensor::{bf16, value};
 use kernite_cuda::Cuda;
 
@@ -24,7 +24,7 @@ fn apart(a: &[f32], b: &[f32]) -> f64 {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn one_step_matches_the_fp32_engine() -> Result<()> {
-    let shape = Shape { width: 128, heads: 4, ffn: 128, layers: 2 };
+    let shape = Shape::new(128, 4, 128, 2);
     let mut weights = data::initial(5, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
     // Gains and offsets away from 1 and 0, so that their gradients and LeRoPE's turns are not
@@ -91,5 +91,71 @@ fn one_step_matches_the_fp32_engine() -> Result<()> {
     let low = recipe.low_values()?;
     assert_eq!(low.len(), shape.gains());
     assert!(low.iter().zip(&after).all(|(&l, &p)| l == value(bf16(p))), "BF16 copies");
+    Ok(())
+}
+
+/// Windows of 6 positions and a table of 101 tokens, `BOS a op b q EOS` asked `q` at `b`, against
+/// the binary64 reference of `model.rs` on the same weights, the table and matrices BF16 values:
+/// the logits at `b` within 2%, the summed loss within 1%, and within 10% the gradient along a
+/// direction in the table, in each matrix of each block, in the SSMax gains and in the LeRoPE
+/// offsets, against central differences of the binary64 mean loss; on 2026-12-14 the worst was
+/// 4.3%.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn six_positions_match_binary64() -> Result<()> {
+    let shape = Shape::new(128, 4, 128, 2).window(data::TOKENS, data::OP_POSITIONS);
+    let mut weights = data::initial(9, shape);
+    weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
+    for (i, x) in weights[shape.gains()..].iter_mut().enumerate() {
+        *x += 0.3 * ((i as f32 * 0.7).sin());
+    }
+    let (windows, p) = (8, P as u32);
+    let pairs = &Divide::new(3).pairs;
+    let picked: Vec<[u32; 6]> = (0..windows)
+        .map(|w| {
+            let [a, b, _, q] = pairs[1163 * w + 5];
+            if w % 2 == 0 { [BOS, a, OVER, b, q, EOS] } else { [BOS, a, PLUS, b, (a + b) % p, EOS] }
+        })
+        .collect();
+    let cuda = Cuda::new()?;
+    let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 8, 1)?;
+    let (mut tokens, mut targets) = (vec![0; 6 * windows], vec![NONE; 6 * windows]);
+    for (w, x) in picked.iter().enumerate() {
+        (0..6).for_each(|t| tokens[t * windows + w] = x[t]);
+        targets[3 * windows + w] = x[4];
+    }
+    recipe.load(&tokens, &targets, &[1.0, 1e-2, 0.02f32.sqrt()])?;
+    recipe.backward(0)?;
+    let w: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();
+    let asked: Vec<(Vec<u32>, u32)> = picked.iter().map(|x| (x[..4].to_vec(), x[4])).collect();
+    let want: Vec<f32> = asked.iter().flat_map(|(x, _)| model::logits(&w, shape, x)).map(|z| z as f32).collect();
+    let logits = apart(&recipe.logits_at(windows, 3)?, &want);
+    println!("logits {logits:.2e}");
+    assert!(logits < 0.02, "logits {logits}");
+    let (got, loss) = (recipe.train_loss()?, windows as f64 * model::loss_of(&w, shape, &asked));
+    println!("loss {got:.4} of {loss:.4}");
+    assert!((got - loss).abs() < 0.01 * loss, "loss {got} of {loss}");
+    let grad = recipe.gradient()?;
+    let s = shape;
+    let mut groups = vec![("table", 0..s.q(0))];
+    for l in 0..s.layers {
+        groups.extend([("q", s.q(l)..s.k(l)), ("k", s.k(l)..s.v(l)), ("v", s.v(l)..s.out(l))]);
+        groups.extend([("out", s.out(l)..s.up(l)), ("up", s.up(l)..s.down(l)), ("down", s.down(l)..s.q(l + 1))]);
+    }
+    groups.extend([("gains", s.gains()..s.offsets()), ("offsets", s.offsets()..s.parameters())]);
+    for (name, group) in groups {
+        let (mut plus, mut minus, mut analytic) = (w.clone(), w.clone(), 0.0);
+        let h = 1e-6;
+        for i in group.clone() {
+            let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
+            plus[i] += h * direction;
+            minus[i] -= h * direction;
+            analytic += f64::from(grad[i]) * direction;
+        }
+        let numerical = (model::loss_of(&plus, s, &asked) - model::loss_of(&minus, s, &asked)) / (2.0 * h);
+        let off = (analytic - numerical).abs() / numerical.abs();
+        println!("{name:>8} {:>7}: GPU {analytic:+.5e}, binary64 {numerical:+.5e}, {off:.2e} apart", group.start);
+        assert!(off < 0.1, "{name} at {}: GPU {analytic}, binary64 {numerical}", group.start);
+    }
     Ok(())
 }

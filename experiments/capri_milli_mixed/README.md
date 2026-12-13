@@ -74,8 +74,9 @@ almost all of it in the naive matrix products.
 ## The BF16 recipe in Kernite
 
 `recipe` runs `capri_milli_v2.cu --divide` in Kernite at width 128, 4 heads of 32 and windows
-of 3, with no `unsafe`. Every kernel is one that Kernite proves safe, and the host launches them
-one after another on the null stream:
+of 3, with no `unsafe`; `--quotient-and-sum`, below, runs the same model over windows of 6
+positions and a table of 101 tokens. Every kernel is one that Kernite proves safe, and the host
+launches them one after another on the null stream:
 
 - `tensor.rs`: one BF16 tensor-core GEMM (`mma.m16n8k16`, FP32 sums) in seven instances, NT for
   the projections, NN for the input gradients, TN for the weight gradients, which split the
@@ -94,7 +95,9 @@ one after another on the null stream:
 - `attend.rs`: causal attention of a head of a window, 16 lanes, with the per-head RMSNorm of Q
   and K, LeRoPE and SSMax inside; its backward recomputes S and P, a thread a lane of Q, K and V
   together, writes them through shared memory, three words a thread, and sums the offsets' and
-  gains' gradients in shared memory first.
+  gains' gradients in shared memory first. Both are generic over the window's positions `T`, an
+  instance of 3 and one of 6; the instances of 3 compile to the PTX of the kernels of 3 alone that
+  they replaced, instruction for instruction.
 
 The numbers follow the CUDA program: BF16 weights, activations and their gradients, FP32
 masters, moments, weight gradients, logits and loss; S, P, dP and dS rounded to BF16; the norms,
@@ -112,9 +115,9 @@ the update's counter. What differs:
 Neither program repeats a run bit for bit: both sum by atomics in an order that varies.
 
 ```sh
-target/release/capri-milli-mixed recipe --layers 32 --ffn 128 --updates 30000 \
-    [--batch B] [--quotient-first [--learned A] | --quotient-only] [--rate R] [--decay W] [--seed S] \
-    | tee runs/LABEL.log
+target/release/capri-milli-mixed recipe --layers 32 --ffn 128 [--updates N | --epochs E] \
+    [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum] \
+    [--rate R] [--decay W] [--seed S] | tee runs/LABEL.log
 ```
 
 The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_v2.cu`: of the rates
@@ -125,13 +128,28 @@ alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs cut by the se
 halves of the pairs every 250 updates, and stops at the first report that answers every held-out
 pair. An epoch is then the 4,656 trained pairs.
 
+`--quotient-and-sum` asks both `a / b` and `a + b` mod 97 of the same half of the pairs, each
+pair in two windows of 6 tokens, `BOS a / b q EOS` and `BOS a + b q EOS`: the table has the 97
+numbers and then `BOS`, `EOS`, `/` and `+`, 101 rows. Each window is asked `q` at `b`, where it is
+the next token, among the 97 numbers; the loss is that of `q` alone, so that, the attention being
+causal, `q` and `EOS` in the window change nothing that is trained. An epoch is the 9,312
+windows of the 4,656 trained pairs, and the run stops at the first report that answers every
+held-out window of both. `--epochs E` sets the updates to `E` passes over the windows trained on,
+rounded up.
+
 ### Checks of the recipe
 
 - `gemm` against plain products on shapes that leave partial tiles, and no write past `C`; of
   three layers in one launch, each layer's sum its own and nothing written between them;
 - each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
   where the CUDA program does; attention is allowed one value in 50 more than a BF16 step off,
-  where FP32 and binary64 round apart (0 of 24,576 forward, 8 of 73,728 backward in the test);
+  where FP32 and binary64 round apart (0 of 24,576 forward, 8 of 73,728 backward in the test;
+  at 6 positions, 0 of 49,152 and 20 of 147,456);
+- at 6 positions and 101 tokens, a forward and backward pass of a 2-block model on 8 windows
+  `BOS a op b q EOS` against the binary64 model of `model.rs`: logits at `b` within 0.4%, the
+  loss within 0.03%, and the gradient along a direction in the table, in each matrix of each
+  block, in the gains and in the offsets within 0.008–4.3% of central differences of the
+  binary64 loss;
 - one update of a 2-block model on 64 windows against the FP32 engine of `engine.rs`, which is
   checked against binary64: logits within 0.4%, each weight's gradient within 0.6–0.9%, the
   gains' 2.4%, the offsets' 0.6%, then AdamW moves each weight by at most `10⁻³` and rounds the

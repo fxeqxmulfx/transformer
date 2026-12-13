@@ -493,7 +493,7 @@ fn attention_kernels_match_plain_functions() -> Result<()> {
 
 /// A small shape with nonzero LeRoPE offsets and gains away from 1.
 fn small() -> (Shape, Vec<f32>) {
-    let shape = Shape { width: 16, heads: 2, ffn: 16, layers: 2 };
+    let shape = Shape::new(16, 2, 16, 2);
     let mut weights = data::initial(11, shape);
     let mut random = Random(5);
     for (i, w) in weights[shape.gains()..].iter_mut().enumerate() {
@@ -514,7 +514,7 @@ fn gpu_matches_the_binary64_reference() -> Result<()> {
     let mut engine = Engine::new(&Cuda::new()?, shape, &weights, ROWS.len())?;
     engine.forward(&ROWS)?;
     let w: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();
-    let expected = ROWS.iter().flat_map(|&[a, b, c, _]| model::logits(&w, shape, [a, b, c]));
+    let expected = ROWS.iter().flat_map(|&[a, b, c, _]| model::logits(&w, shape, &[a, b, c]));
     for (actual, expected) in engine.read_logits(ROWS.len())?.into_iter().zip(expected) {
         let error = (f64::from(actual) - expected).abs();
         assert!(error < 1e-4 * expected.abs().max(1.0), "logit {actual} versus {expected}");

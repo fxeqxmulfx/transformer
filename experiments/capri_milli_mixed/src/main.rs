@@ -6,12 +6,14 @@
 //! WSD schedule (1% warmup, 10% cosine cooldown), peak rate 3 · 10⁻³ and decay 10⁻⁴ unless given.
 //! Every 250 updates it scores the first 16,384 triples of each half; at the end, both halves.
 //!
-//! `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
-//! [--quotient-first [--learned A] | --quotient-only]` runs `capri_milli_v2.cu --divide` at width
-//! 128 and 4 heads in the BF16 kernels of `recipe.rs`, each of which kernite proves safe, on the
-//! halves and windows that program draws from the same seed, peak rate 10⁻² (that program's is
-//! 3 · 10⁻³) and decay 0 (that program's is 10⁻⁴) unless given; `--quotient-only` asks `a / b`
-//! alone, of half of the pairs, until it answers every pair of the other half.
+//! `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
+//! [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum]` runs
+//! `capri_milli_v2.cu --divide` at width 128 and 4 heads in the BF16 kernels of `recipe.rs`, each
+//! of which kernite proves safe, on the halves and windows that program draws from the same seed,
+//! peak rate 10⁻² (that program's is 3 · 10⁻³) and decay 0 (that program's is 10⁻⁴) unless given.
+//! `--quotient-only` asks `a / b` alone, of half of the pairs, until it answers every pair of the
+//! other half; `--quotient-and-sum` asks `a / b` and `a + b` of half of the pairs, in windows
+//! `BOS a op b q EOS`, until it answers every window of the other half.
 //!
 //! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
 //! 32 blocks of FFN 128 unless given, then one of its reports.
@@ -69,7 +71,7 @@ fn train(args: &[String]) -> Result<()> {
         return Err("usage: train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE [DECAY [OUT.bin]]]".into());
     };
     let shape =
-        Shape { width: width.parse()?, heads: heads.parse()?, ffn: ffn.parse()?, layers: layers.parse()? }.check()?;
+        Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
     let (updates, seed): (usize, u32) = (updates.parse()?, seed.parse()?);
     let rate: f64 = rest.first().map_or(Ok(3e-3), |r| r.parse())?;
     let decay: f64 = rest.get(1).map_or(Ok(1e-4), |r| r.parse())?;
@@ -110,7 +112,7 @@ fn bench(args: &[String]) -> Result<()> {
         return Err("usage: bench WIDTH HEADS FFN LAYERS UPDATES".into());
     };
     let shape =
-        Shape { width: width.parse()?, heads: heads.parse()?, ffn: ffn.parse()?, layers: layers.parse()? }.check()?;
+        Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
     let updates: usize = updates.parse()?;
     let (split, mut batches, cuda) = (Split::new(0), Batches::new(0), Cuda::new()?);
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape), BATCH)?;
@@ -146,17 +148,29 @@ fn scalars(step: usize, updates: usize, rate: f64, decay: f64) -> [f32; 3] {
     [1.0 - lr * decay as f32, lr / bc1, root]
 }
 
+/// Window `[a, b, c]` of `row`, asked `q` at `c`, or with `quotient` `a / b = q − c` at `b`.
+fn asked([a, b, c, q]: Row, quotient: bool) -> ([u32; 3], [u32; 3]) {
+    let p = model::P as u32;
+    ([a, b, c], if quotient { [NONE, (q + p - c) % p, NONE] } else { [NONE, NONE, q] })
+}
+
+/// Window `BOS a op b q EOS`, asked `q` at `b`, where it is the next token.
+fn op_window(a: u32, op: u32, b: u32, q: u32) -> ([u32; data::OP_POSITIONS], [u32; data::OP_POSITIONS]) {
+    ([data::BOS, a, op, b, q, data::EOS], [NONE, NONE, NONE, q, NONE, NONE])
+}
+
+/// The mean loss and the share answered of `windows` of `N` positions, each with its targets.
+fn rated<const N: usize>(model: &mut Recipe, windows: &[([u32; N], [u32; N])]) -> Result<(f64, f64)> {
+    let (tokens, targets): (Vec<_>, Vec<_>) = windows.iter().copied().unzip();
+    let (loss, hits) = model.score(&tokens, &targets)?;
+    Ok((loss / windows.len() as f64, hits as f64 / windows.len() as f64))
+}
+
 /// The mean loss and the share answered of `rows`, asked `q` at `c`, or with `quotient`
 /// `a / b = q − c` at `b`.
 fn answered(model: &mut Recipe, rows: &[Row], quotient: bool) -> Result<(f64, f64)> {
-    let p = model::P as u32;
-    let windows: Vec<[u32; 3]> = rows.iter().map(|&[a, b, c, _]| [a, b, c]).collect();
-    let targets: Vec<[u32; 3]> = rows
-        .iter()
-        .map(|&[_, _, c, q]| if quotient { [NONE, (q + p - c) % p, NONE] } else { [NONE, NONE, q] })
-        .collect();
-    let (loss, hits) = model.score(&windows, &targets)?;
-    Ok((loss / rows.len() as f64, hits as f64 / rows.len() as f64))
+    let windows: Vec<_> = rows.iter().map(|&row| asked(row, quotient)).collect();
+    rated(model, &windows)
 }
 
 /// The scores of a report of `recipe`, as `capri_milli_v2.cu --divide` prints them, and of
@@ -198,31 +212,90 @@ struct Run {
     updates: usize,
     rate: f64,
     decay: f64,
-    quotient: bool,
 }
 
 impl Run {
-    /// The windows of updates `step + 1` to `step + n`, drawn from `from`, as `Recipe::load` takes
-    /// them, asked `a / b` at `b` of `quotient` and `q` at `c` otherwise, and AdamW's scalars of each.
-    fn windows(&self, from: &[Row], step: usize, n: usize) -> (Vec<u32>, Vec<u32>, Vec<f32>) {
-        let (batch, p, half) = (self.batch, model::P as u32, from.len());
-        let rows = 3 * batch;
+    /// The windows of updates `step + 1` to `step + n`, of `N` positions, as `Recipe::load` takes
+    /// them: `example(i)`, a window and its targets, of each `i` that `data::drawn` draws below
+    /// `count`; and AdamW's scalars of each update.
+    fn windows<const N: usize>(
+        &self,
+        count: usize,
+        example: impl Fn(usize) -> ([u32; N], [u32; N]),
+        step: usize,
+        n: usize,
+    ) -> (Vec<u32>, Vec<u32>, Vec<f32>) {
+        let (batch, rows) = (self.batch, N * self.batch);
         let (mut tokens, mut targets, mut hyper) = (vec![0; n * rows], vec![NONE; n * rows], Vec::with_capacity(3 * n));
         for j in 0..n {
             for w in 0..batch {
-                let [a, b, c, q] = from[data::drawn(self.seed, (step + j) as u64, batch, w, half)];
-                let at = j * rows + w;
-                (tokens[at], tokens[at + batch], tokens[at + 2 * batch]) = (a, b, c);
-                if self.quotient {
-                    targets[at + batch] = (q + p - c) % p;
-                } else {
-                    targets[at + 2 * batch] = q;
+                let (x, y) = example(data::drawn(self.seed, (step + j) as u64, batch, w, count));
+                for t in 0..N {
+                    (tokens[j * rows + t * batch + w], targets[j * rows + t * batch + w]) = (x[t], y[t]);
                 }
             }
             hyper.extend(scalars(step + j + 1, self.updates, self.rate, self.decay));
         }
         (tokens, targets, hyper)
     }
+}
+
+/// A task of `recipe --quotient-only` or `--quotient-and-sum`: its windows of `N` positions with
+/// their targets, of the trained pairs and of the held-out ones.
+struct Task<const N: usize> {
+    name: &'static str,
+    trained: Vec<([u32; N], [u32; N])>,
+    held: Vec<([u32; N], [u32; N])>,
+}
+
+impl<const N: usize> Task<N> {
+    fn new(name: &'static str, trained: &[Row], held: &[Row], window: impl Fn(Row) -> ([u32; N], [u32; N])) -> Self {
+        let windows = |rows: &[Row]| rows.iter().map(|&row| window(row)).collect();
+        Task { name, trained: windows(trained), held: windows(held) }
+    }
+}
+
+/// The mean loss and the share answered of each task's trained windows and of its held-out ones,
+/// and whether every held-out window of every task is answered.
+fn task_scores<const N: usize>(model: &mut Recipe, tasks: &[Task<N>]) -> Result<(String, bool)> {
+    let (mut line, mut all) = (Vec::new(), true);
+    for task in tasks {
+        let ((tl, ta), (hl, ha)) = (rated(model, &task.trained)?, rated(model, &task.held)?);
+        all &= ha >= 1.0;
+        line.push(format!("{}  trained {tl:.4} acc {ta:.4}  held-out {hl:.4} acc {ha:.4}", task.name));
+    }
+    Ok((line.join("  "), all))
+}
+
+/// `recipe` on the pairs: `run.updates` updates of windows drawn from the trained windows of
+/// `tasks`, every task scored every 250 updates, and a stop at the first report that answers
+/// every held-out window.
+fn on_pairs<const N: usize>(cuda: &Cuda, shape: Shape, run: &Run, tasks: &[Task<N>]) -> Result<()> {
+    let examples: Vec<_> = tasks.iter().flat_map(|task| task.trained.iter().copied()).collect();
+    let weights = data::initial(run.seed as u32, shape);
+    let mut model = Recipe::new(cuda, shape, &weights, run.batch, SCORE_WINDOWS, EVERY)?;
+    let start = Instant::now();
+    let mut step = 0;
+    while step < run.updates {
+        let n = EVERY.min(run.updates - step);
+        let (tokens, targets, hyper) = run.windows(examples.len(), |i| examples[i], step, n);
+        model.load(&tokens, &targets, &hyper)?;
+        (0..n).try_for_each(|j| model.update(j))?;
+        step += n;
+        if step % EVERY == 0 {
+            let train = model.train_loss()? / (EVERY * run.batch) as f64;
+            let epoch = (step * run.batch) as f64 / examples.len() as f64;
+            let (line, all) = task_scores(&mut model, tasks)?;
+            let seconds = start.elapsed().as_secs_f64();
+            println!("{step:6}  epoch {epoch:7.0}  train {train:.4}  {line}  {seconds:6.1} s");
+            if all {
+                println!("every held-out window answered at update {step}, epoch {epoch:.0}: stopped");
+                return Ok(());
+            }
+        }
+    }
+    println!("final  {}", task_scores(&mut model, tasks)?.0);
+    Ok(())
 }
 
 /// `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]`: the milliseconds of an update of
@@ -240,12 +313,12 @@ fn recipe_bench(args: &[String]) -> Result<()> {
             other => return Err(format!("recipe-bench: unknown option {other}").into()),
         }
     }
-    let shape = Shape { width: recipe::WIDTH, heads: recipe::HEADS, ffn, layers }.check()?;
+    let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, quotient: false };
-    let (tokens, targets, hyper) = run.windows(&data.seen, 0, EVERY);
+    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4 };
+    let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
     cuda.sync()?;
@@ -270,17 +343,20 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
-/// [--quotient-first [--learned A] | --quotient-only]`: `capri_milli_v2.cu --divide` at width 128
-/// and 4 heads, on the same halves and windows from the same seed, in the BF16 kernels of
-/// `recipe.rs`, peak rate 10⁻² and decay 0 unless given. `--quotient-only` asks `a / b` at
-/// `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs, scores both halves of
-/// the pairs every 250 updates, and stops at the first report that answers every pair held out.
+/// `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
+/// [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum]`:
+/// `capri_milli_v2.cu --divide` at width 128 and 4 heads, on the same halves and windows from the
+/// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
+/// epochs, passes over the windows trained on, set the updates in place of `N`.
+/// `--quotient-only` and `--quotient-and-sum` train on a half of the 9,312 pairs, cut by the seed,
+/// score both halves every 250 updates and stop at the first report that answers every held-out
+/// window: the first asks `a / b` at `b` of `(a, b, 0)`, the second `q` at `b`, where it is the
+/// next token, of the two windows of each pair, `BOS a / b q EOS` and `BOS a + b q EOS`.
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
-    let mut only = false;
+    let (mut only, mut both, mut epochs) = (false, false, None::<f64>);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -288,14 +364,16 @@ fn recipe(args: &[String]) -> Result<()> {
             "--layers" => layers = value()?.parse()?,
             "--ffn" => ffn = value()?.parse()?,
             "--updates" => updates = value()?.parse()?,
+            "--epochs" => epochs = Some(value()?.parse()?),
             "--batch" => batch = value()?.parse()?,
             "--rate" => rate = value()?.parse()?,
             "--decay" => decay = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
-            flag @ ("--quotient-first" | "--quotient-only") => {
+            flag @ ("--quotient-first" | "--quotient-only" | "--quotient-and-sum") => {
                 phases.first |= flag == "--quotient-first";
                 only |= flag == "--quotient-only";
+                both |= flag == "--quotient-and-sum";
                 i += 1;
                 continue;
             }
@@ -303,20 +381,47 @@ fn recipe(args: &[String]) -> Result<()> {
         }
         i += 2;
     }
-    if phases.first && only {
-        return Err("recipe: --quotient-first and --quotient-only exclude each other".into());
+    if [phases.first, only, both].iter().filter(|&&flag| flag).count() > 1 {
+        return Err("recipe: --quotient-first, --quotient-only and --quotient-and-sum exclude one another".into());
     }
-    let shape = Shape { width: recipe::WIDTH, heads: recipe::HEADS, ffn, layers }.check()?;
+    let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
     let data = Divide::new(seed);
-    let (trained, held) = data::pair_halves(&data.pairs, seed);
     let (half, p) = (data.seen.len(), model::P);
-    println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
-    if only {
-        let epochs = (updates * batch) as f64 / trained.len() as f64;
-        println!("a / b mod {p} at b alone: {} pairs trained, {} held out, {batch} windows an update, {updates} updates, {epochs:.0} epochs at most", trained.len(), held.len());
-    } else {
-        println!("(a / b + c) mod {p}: {} triples, {half} in each half, {batch} windows an update", 2 * half);
+    // The run, of `E` epochs of `examples` windows if given.
+    let run = |examples: usize| {
+        let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
+        Run { seed, batch, updates, rate, decay }
+    };
+    let header = |shape: Shape| {
+        println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
+    };
+    if only || both {
+        let (trained, held) = data::pair_halves(&data.pairs, seed);
+        let (t, h) = (trained.len(), held.len());
+        let cuda = Cuda::new()?;
+        if only {
+            let tasks = [Task::new("a/b", &trained, &held, |row| asked(row, true))];
+            let run = run(t);
+            header(shape);
+            println!("a / b mod {p} at b alone, of windows (a, b, 0): {t} pairs trained, {h} held out");
+            println!("{batch} windows an update, {} updates, {:.0} epochs of {t} windows at most", run.updates, (run.updates * batch) as f64 / t as f64);
+            return on_pairs(&cuda, shape, &run, &tasks);
+        }
+        let shape = shape.window(data::TOKENS, data::OP_POSITIONS).check()?;
+        let q = p as u32;
+        let tasks = [
+            Task::new("a/b", &trained, &held, |[a, b, _, quotient]| op_window(a, data::OVER, b, quotient)),
+            Task::new("a+b", &trained, &held, |[a, b, _, _]| op_window(a, data::PLUS, b, (a + b) % q)),
+        ];
+        let run = run(2 * t);
+        header(shape);
+        println!("BOS a / b q EOS and BOS a + b q EOS mod {p}, q asked at b: {t} pairs trained, {h} held out, both windows of each");
+        println!("{batch} windows an update, {} updates, {:.0} epochs of {} windows at most", run.updates, (run.updates * batch) as f64 / (2 * t) as f64, 2 * t);
+        return on_pairs(&cuda, shape, &run, &tasks);
     }
+    let run = run(half);
+    header(shape);
+    println!("(a / b + c) mod {p}: {} triples, {half} in each half, {batch} windows an update", 2 * half);
     if phases.first {
         let (learned, pairs) = (phases.learned, data.pairs.len());
         println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
@@ -326,34 +431,18 @@ fn recipe(args: &[String]) -> Result<()> {
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
     let start = Instant::now();
     let mut step = 0;
-    while step < updates {
-        let n = EVERY.min(updates - step);
-        let run = Run { seed, batch, updates, rate, decay, quotient: only || phases.quotient() };
-        let (tokens, targets, hyper) = run.windows(if only { &trained } else { &data.seen }, step, n);
+    while step < run.updates {
+        let n = EVERY.min(run.updates - step);
+        let quotient = phases.quotient();
+        let (tokens, targets, hyper) = run.windows(half, |i| asked(data.seen[i], quotient), step, n);
         model.load(&tokens, &targets, &hyper)?;
         (0..n).try_for_each(|j| model.update(j))?;
         step += n;
         if step % EVERY == 0 {
             let train = model.train_loss()? / (EVERY * batch) as f64;
-            let seconds = start.elapsed().as_secs_f64();
-            if only {
-                let epoch = (step * batch) as f64 / trained.len() as f64;
-                let ((tl, ta), (hl, ha)) = (answered(&mut model, &trained, true)?, answered(&mut model, &held, true)?);
-                println!("{step:6}  epoch {epoch:7.0}  train {train:.4}  trained {tl:.4} acc {ta:.4}  held-out {hl:.4} acc {ha:.4}  {seconds:6.1} s");
-                if ha >= 1.0 {
-                    println!("every held-out pair answered at update {step}, epoch {epoch:.0}: stopped");
-                    return Ok(());
-                }
-            } else {
-                let line = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
-                println!("{step:6}  train {train:.4}  {line}  {seconds:6.1} s");
-            }
+            let line = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
+            println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
         }
-    }
-    if only {
-        let ((tl, ta), (hl, ha)) = (answered(&mut model, &trained, true)?, answered(&mut model, &held, true)?);
-        println!("final  trained {tl:.4} acc {ta:.4}  held-out {hl:.4} acc {ha:.4}");
-        return Ok(());
     }
     println!("final  {}", phases.scores(&mut model, &data, half, step)?);
     if phases.first {

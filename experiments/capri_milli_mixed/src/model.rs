@@ -11,13 +11,14 @@
 //! (`ε = 2⁻²³`), then split-half LeRoPE: band `j` turns at position `t` by
 //! `t · 10000^(−2j/head) · e^(offset_j)`, one learned offset per band shared by every layer and head.
 //! SSMax scales query `t` by `s · ln(t + e)/√head`, one learned `s` per layer and head; the
-//! attention is causal. The other RMSNorms have `ε = 10⁻⁵`. The weights are the table (`97 ×
-//! width`), then per block Q, K, V, Out (`width × width`, output by input), Up (`ffn × width`) and
-//! Down (`width × ffn`), then the SSMax gains (`layers × heads`) and the LeRoPE offsets (`head / 2`).
+//! attention is causal. The other RMSNorms have `ε = 10⁻⁵`. The weights are the table (`tokens ×
+//! width`, 97 rows of the numbers and then any others), then per block Q, K, V, Out (`width ×
+//! width`, output by input), Up (`ffn × width`) and Down (`width × ffn`), then the SSMax gains
+//! (`layers × heads`) and the LeRoPE offsets (`head / 2`).
 
-/// The modulus: the number of tokens and of classes.
+/// The modulus: the number of classes, and of tokens of the window `a, b, c`.
 pub const P: usize = 97;
-/// The window: `a`, `b`, `c`.
+/// The window `a, b, c`.
 pub const POSITIONS: usize = 3;
 /// The `ε` of the table rows and of both writes.
 pub const ROW_EPS: f64 = 1e-5;
@@ -31,9 +32,23 @@ pub struct Shape {
     pub heads: usize,
     pub ffn: usize,
     pub layers: usize,
+    /// The table's rows: the 97 numbers, then any other tokens.
+    pub tokens: usize,
+    /// The positions of a window.
+    pub positions: usize,
 }
 
 impl Shape {
+    /// A model of the window `a, b, c` of the 97 numbers.
+    pub fn new(width: usize, heads: usize, ffn: usize, layers: usize) -> Self {
+        Shape { width, heads, ffn, layers, tokens: P, positions: POSITIONS }
+    }
+
+    /// This model with a table of `tokens` rows, over windows of `positions`.
+    pub fn window(self, tokens: usize, positions: usize) -> Self {
+        Shape { tokens, positions, ..self }
+    }
+
     pub fn head(self) -> usize {
         self.width / self.heads
     }
@@ -48,7 +63,7 @@ impl Shape {
 
     /// The first weight of Q, K, V, Out, Up and Down of block `l`.
     pub fn q(self, l: usize) -> usize {
-        P * self.width + l * self.block()
+        self.tokens * self.width + l * self.block()
     }
 
     pub fn k(self, l: usize) -> usize {
@@ -96,15 +111,18 @@ impl Shape {
 
     /// `ln(t + e)/√head` of each position `t`.
     pub fn ssmax(self) -> Vec<f64> {
-        (0..POSITIONS).map(|t| (t as f64 + std::f64::consts::E).ln() / (self.head() as f64).sqrt()).collect()
+        (0..self.positions).map(|t| (t as f64 + std::f64::consts::E).ln() / (self.head() as f64).sqrt()).collect()
     }
 
-    /// Checks what the kernels assume: whole heads of even width, and an FFN no narrower than the
-    /// residual stream.
+    /// Checks what the kernels assume: whole heads of even width, an FFN no narrower than the
+    /// residual stream, a row of the table for each number, and a window of 2 positions or more.
     pub fn check(self) -> crate::Result<Self> {
-        let Shape { width, heads, ffn, layers } = self;
+        let Shape { width, heads, ffn, layers, tokens, positions } = self;
         if heads == 0 || width % heads != 0 || self.head() % 2 != 0 || layers == 0 || ffn < width {
             return Err(format!("{self:?}: need whole heads of even width, layers ≥ 1, ffn ≥ width").into());
+        }
+        if tokens < P || positions < 2 {
+            return Err(format!("{self:?}: need a token for each of the {P} numbers and 2 positions or more").into());
         }
         Ok(self)
     }
@@ -142,11 +160,13 @@ pub fn turn(x: &[f64], theta: &[f64]) -> Vec<f64> {
     y
 }
 
-/// The 97 logits of the window `tokens`, read at its last position, in binary64: the reference
-/// the GPU kernels are checked against.
+/// The 97 logits of the classes, the numbers, read at the last of `tokens`, the first positions of
+/// a window, in binary64: the reference the GPU kernels are checked against. As the attention is
+/// causal, they are those of that position of the whole window.
 #[cfg(test)]
-pub fn logits(w: &[f64], shape: Shape, tokens: [u32; POSITIONS]) -> Vec<f64> {
-    let Shape { width: d, heads, ffn, layers } = shape;
+pub fn logits(w: &[f64], shape: Shape, tokens: &[u32]) -> Vec<f64> {
+    let Shape { width: d, heads, ffn, layers, .. } = shape;
+    let n = tokens.len();
     let (dh, g) = (shape.head(), shape.gamma());
     let row = |q: usize| rms_norm(&w[q * d..(q + 1) * d], ROW_EPS);
     let mut x: Vec<Vec<f64>> = tokens.iter().map(|&q| row(q as usize)).collect();
@@ -156,9 +176,9 @@ pub fn logits(w: &[f64], shape: Shape, tokens: [u32; POSITIONS]) -> Vec<f64> {
     for l in 0..layers {
         let matrix = |at: usize, rows: usize, cols: usize| &w[at..at + rows * cols];
         let project = |at: usize, x: &[f64]| apply(matrix(at, d, d), x, d);
-        let (mut q, mut k) = (vec![vec![0.0; d]; POSITIONS], vec![vec![0.0; d]; POSITIONS]);
+        let (mut q, mut k) = (vec![vec![0.0; d]; n], vec![vec![0.0; d]; n]);
         let v: Vec<Vec<f64>> = x.iter().map(|x| project(shape.v(l), x)).collect();
-        for t in 0..POSITIONS {
+        for t in 0..n {
             let theta: Vec<f64> = frequency.iter().map(|f| t as f64 * f).collect();
             let (qt, kt) = (project(shape.q(l), &x[t]), project(shape.k(l), &x[t]));
             for h in 0..heads {
@@ -169,7 +189,7 @@ pub fn logits(w: &[f64], shape: Shape, tokens: [u32; POSITIONS]) -> Vec<f64> {
                 k[t][head.clone()].copy_from_slice(&turn(&rms_norm(&kt[head], QK_EPS), &theta));
             }
         }
-        for t in 0..POSITIONS {
+        for t in 0..n {
             let mut mixed = vec![0.0; d];
             for h in 0..heads {
                 let head = h * dh..(h + 1) * dh;
@@ -190,20 +210,27 @@ pub fn logits(w: &[f64], shape: Shape, tokens: [u32; POSITIONS]) -> Vec<f64> {
             x[t].iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
         }
     }
-    let last = &x[POSITIONS - 1];
+    let last = &x[n - 1];
     (0..P).map(|q| row(q).iter().zip(last).map(|(r, x)| r * x).sum()).collect()
 }
 
-/// The mean cross-entropy of `rows`, in binary64.
+/// The mean cross-entropy of `rows`, `[a, b, c, q]` asked `q` at `c`, in binary64.
 #[cfg(test)]
 pub fn loss(w: &[f64], shape: Shape, rows: &[crate::data::Row]) -> f64 {
-    let total: f64 = rows
+    let asked: Vec<_> = rows.iter().map(|&[a, b, c, q]| (vec![a, b, c], q)).collect();
+    loss_of(w, shape, &asked)
+}
+
+/// The mean cross-entropy of windows asked a class at their last position, in binary64.
+#[cfg(test)]
+pub fn loss_of(w: &[f64], shape: Shape, asked: &[(Vec<u32>, u32)]) -> f64 {
+    let total: f64 = asked
         .iter()
-        .map(|&[a, b, c, q]| {
-            let z = logits(w, shape, [a, b, c]);
+        .map(|(tokens, q)| {
+            let z = logits(w, shape, tokens);
             let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            top - z[q as usize] + z.iter().map(|v| (v - top).exp()).sum::<f64>().ln()
+            top - z[*q as usize] + z.iter().map(|v| (v - top).exp()).sum::<f64>().ln()
         })
         .sum();
-    total / rows.len() as f64
+    total / asked.len() as f64
 }
