@@ -39,6 +39,33 @@ struct Summary {
     last_miss: usize,
     final_train: usize,
     final_heldout: usize,
+    /// Epochs trained: fewer than asked when the run stopped early.
+    epochs: usize,
+    /// Consecutive epochs, up to the last one, at which both halves were answered.
+    streak: usize,
+}
+
+impl Summary {
+    fn new() -> Self {
+        Summary { first_full: None, lapses: 0, last_miss: 0, final_train: 0, final_heldout: 0, epochs: 0, streak: 0 }
+    }
+
+    /// Record the scores after `epoch`; true once both halves have been answered for `hold`
+    /// consecutive epochs.
+    fn record(&mut self, epoch: usize, train: usize, heldout: usize, hold: Option<usize>) -> bool {
+        if train == HALF && heldout == HALF {
+            self.first_full.get_or_insert(epoch);
+            self.streak += 1;
+        } else {
+            self.last_miss = epoch;
+            self.streak = 0;
+            if self.first_full.is_some() {
+                self.lapses += 1;
+            }
+        }
+        (self.final_train, self.final_heldout, self.epochs) = (train, heldout, epoch);
+        hold.is_some_and(|k| self.streak >= k)
+    }
 }
 
 const CURVE: &str = "width,depth,hidden,seed,lr,wd,eps,epoch,train_correct,train_loss,heldout_correct,heldout_loss";
@@ -47,7 +74,9 @@ const SUMMARY: &str =
 
 /// Train `seed` for `epochs` epochs of ten updates at a constant `adamw.rate`, scoring both halves
 /// after each epoch, and append each epoch's row to `curve`. With `save = Some((dir, k))`, write
-/// the state after every `k`-th epoch, epoch 0 included, to `dir/e{epoch:05}.bin`.
+/// the state after every `k`-th epoch, epoch 0 included, to `dir/e{epoch:05}.bin` (six digits when
+/// `epochs` has six). With `hold = Some(k)`, stop once both halves have been answered for `k`
+/// consecutive epochs, saving that last state too.
 fn run(
     cuda: &Cuda,
     shape: Shape,
@@ -55,21 +84,24 @@ fn run(
     (adamw, recipe): (AdamW, recipe::Recipe),
     epochs: usize,
     curve: &mut impl Write,
-    save: Option<(&Path, usize)>,
+    (save, hold): (Option<(&Path, usize)>, Option<usize>),
 ) -> Result<Summary> {
     let split = Split::new(seed);
     let mut engine = Engine::new(cuda, shape, &data::initial(seed, shape.width, shape.depth, shape.hidden))?;
     let mut sampler = Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
-    let mut summary = Summary { first_full: None, lapses: 0, last_miss: 0, final_train: 0, final_heldout: 0 };
+    let mut summary = Summary::new();
     let Shape { width, depth, hidden, .. } = shape;
-    let checkpoint = |engine: &Engine, epoch: usize| -> Result<()> {
+    let digits = epochs.to_string().len().max(5);
+    let checkpoint = |engine: &Engine, epoch: usize, last: bool| -> Result<()> {
         match save {
-            Some((dir, every)) if epoch % every == 0 => engine.state()?.save(&dir.join(format!("e{epoch:05}.bin"))),
+            Some((dir, every)) if last || epoch % every == 0 => {
+                engine.state()?.save(&dir.join(format!("e{epoch:0digits$}.bin")))
+            }
             _ => Ok(()),
         }
     };
-    checkpoint(&engine, 0)?;
+    checkpoint(&engine, 0, false)?;
     for epoch in 1..=epochs {
         for _ in 0..updates {
             let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
@@ -82,18 +114,9 @@ fn run(
             "{width},{depth},{hidden},{seed},{},{},{},{epoch},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}",
             adamw.rate, adamw.decay, adamw.epsilon
         )?;
-        let full = train == HALF && heldout == HALF;
-        if full {
-            summary.first_full.get_or_insert(epoch);
-        } else {
-            summary.last_miss = epoch;
-            if summary.first_full.is_some() {
-                summary.lapses += 1;
-            }
-        }
-        (summary.final_train, summary.final_heldout) = (train, heldout);
-        checkpoint(&engine, epoch)?;
-        if !train_loss.is_finite() {
+        let held = summary.record(epoch, train, heldout, hold);
+        checkpoint(&engine, epoch, held)?;
+        if held || !train_loss.is_finite() {
             break;
         }
     }
@@ -692,6 +715,16 @@ fn take_mask(args: &mut Vec<String>) -> Result<bool> {
     }
 }
 
+/// Strip `FLAG N` from `args`: `Some(N)`, or `None` without the flag.
+fn take_count(args: &mut Vec<String>, flag: &str) -> Result<Option<usize>> {
+    let Some(i) = args.iter().position(|a| a == flag) else {
+        return Ok(None);
+    };
+    let count = args.get(i + 1).ok_or(format!("{flag} needs a count"))?.parse()?;
+    args.drain(i..i + 2);
+    Ok(Some(count))
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let input_norm = take_mask(&mut args)?;
@@ -736,13 +769,11 @@ fn main() -> Result<()> {
     {
         return measure(cmd, &args[1..], input_norm);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--mask 643|647]";
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--mask 643|647]";
+    let every = take_count(&mut args, "--save")?;
+    let hold = take_count(&mut args, "--hold")?;
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
         return Err(usage.into());
-    };
-    let (trials, every) = match trials {
-        [rest @ .., flag, every] if flag == "--save" => (rest, Some(every.parse::<usize>()?)),
-        _ => (trials, None),
     };
     if cmd != "train" || trials.is_empty() {
         return Err(usage.into());
@@ -784,20 +815,20 @@ fn main() -> Result<()> {
                 (adamw, recipe::Recipe::parse(trial)?),
                 epochs,
                 &mut curve,
-                every.map(|k| (dir.as_path(), k)),
+                (every.map(|k| (dir.as_path(), k)), hold),
             )?;
             curve.flush()?;
             let seconds = start.elapsed().as_secs_f64();
             let first = s.first_full.map_or("".into(), |e| e.to_string());
             writeln!(
                 summary,
-                "{},{},{},{seed},{rate},{decay},{epsilon},{epochs},{first},{},{},{},{},{seconds:.1}",
-                shape.width, shape.depth, shape.hidden, s.lapses, s.last_miss, s.final_train, s.final_heldout
+                "{},{},{},{seed},{rate},{decay},{epsilon},{},{first},{},{},{},{},{seconds:.1}",
+                shape.width, shape.depth, shape.hidden, s.epochs, s.lapses, s.last_miss, s.final_train, s.final_heldout
             )?;
             println!(
                 "lr {rate} wd {decay} eps {epsilon} seed {seed}: first full {first:>4}, lapses after {:>4}, last miss {:>4}, \
-                 final {}/{} train, {}/{} held out, {seconds:.1}s",
-                s.lapses, s.last_miss, s.final_train, HALF, s.final_heldout, HALF
+                 {} epochs, final {}/{} train, {}/{} held out, {seconds:.1}s",
+                s.lapses, s.last_miss, s.epochs, s.final_train, HALF, s.final_heldout, HALF
             );
         }
     }
@@ -807,6 +838,19 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hold counts only consecutive full epochs, a miss restarts it, and lapses count misses
+    /// after the first full epoch.
+    #[test]
+    fn hold_counts_consecutive_full_epochs() {
+        let mut s = Summary::new();
+        let scores = [(HALF, HALF - 1), (HALF, HALF), (HALF, HALF), (HALF - 1, HALF), (HALF, HALF), (HALF, HALF)];
+        let held: Vec<bool> = (1..).zip(scores).map(|(epoch, (t, h))| s.record(epoch, t, h, Some(3))).collect();
+        assert_eq!(held, [false; 6]);
+        assert!(s.record(7, HALF, HALF, Some(3)));
+        assert_eq!((s.first_full, s.lapses, s.last_miss, s.epochs, s.streak), (Some(2), 1, 4, 7, 3));
+        assert!(!s.record(8, HALF, HALF, None));
+    }
 
     /// The GPU's logits match the binary64 reference to FP32 accuracy, and its gradient matches
     /// central differences of the binary64 loss in the table and in each matrix, under masks 643

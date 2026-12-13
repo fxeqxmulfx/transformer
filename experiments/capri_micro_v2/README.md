@@ -62,12 +62,13 @@ target/release/capri-micro-v2 train 16 4 16 runs/OUT 11,17,23 EPOCHS LR:WD[:EPS]
 A trial `0.01:0:1e-4` trains at rate 0.01, decay 0 and Adam's `ε = 10⁻⁴`; `0.01:0` keeps
 `ε = 10⁻⁸`. `train` appends one row per epoch to `OUT/w16-d4-h16-curves.csv` (both halves' counts and mean
 losses) and one row per run to `OUT/w16-d4-h16-summary.csv`: the first full epoch, the epochs
-after it that miss some equation, the last such epoch and the final counts.
+after it that miss some equation, the last such epoch, the epochs trained and the final counts.
+With `--hold N`, a run stops once both halves have been answered for N consecutive epochs.
 
 With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
 count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
-and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/metrics.csv`
-(`src/probe.rs`), the metrics of `task.md`:
+and so on (six digits for runs of 100000 epochs or more), and the state at a `--hold` stop.
+`metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/metrics.csv` (`src/probe.rs`), the metrics of `task.md`:
 
 - the loss, hits and smallest margin `z_label − max_{q ≠ label} z_q` of each half, and the bound
   `W (2 + √(D/2))` on any logit;
