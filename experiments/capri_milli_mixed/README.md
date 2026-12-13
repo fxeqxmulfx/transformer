@@ -16,9 +16,10 @@ from a random half of it?
 
 ## The model
 
-Capri-Milli v2 of [`capri_milli_v2`](../capri_milli_v2), rewritten in Kernite 0.10.1 with every
-number in FP32 (the Python program runs its products in BF16). The window is `a, b, c`, the
-answer is read at `c`, and the RMS-normalized table serves both lookup and readout. Each block is
+Capri-Milli v2 of [`capri_milli_v2`](../capri_milli_v2), rewritten in Kernite 0.10.1 twice:
+`train` with every number in FP32, and `recipe` in the BF16 recipe of `capri_milli_v2.cu` (below).
+The window is `a, b, c`, the answer is read at `c`, and the RMS-normalized table serves both
+lookup and readout. Each block is
 
 ```text
 x ← x + γ · RMSNorm(Out · attention(x))
@@ -50,7 +51,7 @@ target/release/capri-milli-mixed train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE
 target/release/capri-milli-mixed bench WIDTH HEADS FFN LAYERS UPDATES   # ms per update
 ```
 
-## Checks
+## Checks of `train`
 
 `cargo test --release -- --include-ignored` (the GPU tests are ignored by default):
 
@@ -70,12 +71,88 @@ has no `unsafe`.
 At width 128, 4 heads, FFN 128 and 32 blocks an update takes 165 ms on the RTX 3050 Laptop GPU,
 almost all of it in the naive matrix products.
 
+## The BF16 recipe in Kernite
+
+`recipe` runs `capri_milli_v2.cu --divide` in Kernite at width 128, 4 heads of 32 and windows
+of 3, with no `unsafe`. Every kernel is one that Kernite proves safe, and the host launches them
+one after another on the null stream:
+
+- `tensor.rs`: one BF16 tensor-core GEMM (`mma.m16n8k16`, FP32 sums) in seven instances, NT for
+  the projections, NN for the input gradients, TN for the weight gradients, which split the
+  inner dimension into 4 parts added by FP32 atomics. The up-projection writes SiLU too, and the
+  down-projection's input gradient takes SiLU's slope, so neither needs a kernel of its own.
+- `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
+  lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
+  AdamW, and LeRoPE's angles.
+- `attend.rs`: causal attention of a head of a window, 16 lanes, with the per-head RMSNorm of Q
+  and K, LeRoPE and SSMax inside; its backward recomputes S and P and sums the offsets' and
+  gains' gradients in shared memory first.
+
+The numbers follow the CUDA program: BF16 weights, activations and their gradients, FP32
+masters, moments, weight gradients, logits and loss; S, P, dP and dS rounded to BF16; the norms,
+softmax, SiLU and LeRoPE in FP32. The halves of the table and each update's windows are those
+of `capri_milli_v2.cu` from the same `--seed`: the same shuffle by `mix64` and the same draw from
+the update's counter. What differs:
+
+- the initial weights are Capri Initialization v1 drawn by SplitMix64 (`data::initial`), not by
+  `std::mt19937_64`: the same distributions, other draws;
+- the angles' cosine and sine are `cos.approx` and `sin.approx` after reducing the angle by
+  whole turns, the softmax's exponential `ex2.approx`;
+- the weight gradients sum in 4 parts by atomics, and the training loss of 250 updates sums on
+  the GPU in FP32.
+
+Neither program repeats a run bit for bit: both sum by atomics in an order that varies.
+
+```sh
+target/release/capri-milli-mixed recipe --layers 32 --ffn 128 --updates 30000 \
+    [--batch B] [--quotient-first [--learned A]] [--rate R] [--decay W] [--seed S] \
+    | tee runs/LABEL.log
+```
+
+The report lines are those of `capri_milli_v2.cu --divide`.
+
+### Checks of the recipe
+
+- `gemm` against plain products on shapes that leave partial tiles, and no write past `C`;
+- each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
+  where the CUDA program does; attention is allowed one value in 50 more than a BF16 step off,
+  where FP32 and binary64 round apart (0 of 24,576 forward, 8 of 73,728 backward in the test);
+- one update of a 2-block model on 64 windows against the FP32 engine of `engine.rs`, which is
+  checked against binary64: logits within 0.4%, each weight's gradient within 0.6–0.9%, the
+  gains' 2.4%, the offsets' 0.6%, then AdamW moves each weight by at most `10⁻³` and rounds the
+  table and matrices into their BF16 copies;
+- the CUDA-compatible halves split the table and the pairs answer `a / b`.
+
+A mutation of each kernel test (the sign of the angles' gradient, the mean of the norm, the
+position of SSMax's factor) and of the engine's wiring (the wrong activation for Down's
+gradient) makes its test fail. compute-sanitizer's memcheck, initcheck, synccheck and racecheck
+report 0 errors and 0 hazards over every test.
+
+### Speed
+
+On the RTX 3050 Laptop GPU, 500 updates with two reports at width 128, 4 heads, FFN 128 and 32
+blocks, the two programs alternating, two runs each: `recipe` took 4.2 s and 4.2 s,
+`capri_milli_v2 --divide` 8.6 s and 8.7 s, 8.4 against 17.3 ms an update. At 2 blocks, 0.4 s
+against 0.8 s. The GPU's clock is not pinned, so these are a few runs, not a distribution.
+
 ## Runs
 
-| Label | Width / heads / FFN / blocks | Updates | Seed | Rate, decay |
-| --- | --- | ---: | ---: | --- |
-| `l32-w128-f128-s0-u30k` | 128 / 4 / 128 / 32 | 30,000 | 0 | 3 · 10⁻³, 10⁻⁴ |
+| Label | Program | Width / heads / FFN / blocks | Updates | Seed | Training |
+| --- | --- | --- | ---: | ---: | --- |
+| `divide/l32-w128-f128-s0-u30k` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 32 | 30,000 | 0 | `q` at `c` |
+| `divide/l2-f128-s0-u20k-quotient-first` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 2 | 20,000 | 0 | `a / b` at `b` until all 9,312 pairs are answered, then `q` at `c` |
+
+The logs are in `../capri_milli_v2/runs/`; the second is filtered to its report lines.
+Both: 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`.
 
 ## Findings
 
-Pending.
+Trained on `q` at `c` from the start, the BF16 model of 32 blocks does not learn the table in
+30,000 updates. Its training loss, 19.9 over the first 250 updates and 4.72 over the next 250,
+ends at 4.52, near `ln 97 = 4.57`; at the end it answers 2.3% of the seen half and 1.9% of the
+held-out half, against 1.0% by chance.
+
+Asked `a / b` at `b` first, the model of 2 blocks answers 99.4% of the pairs after 2,250 updates
+and all of them at the report of update 4,000; it then trains on `q` at `c` for 16,000 updates and
+answers 20.6% of the seen half and 18.1% of the held-out half. With the quotient in place, the
+sum is learned in part, and what is learned carries to the held-out half.

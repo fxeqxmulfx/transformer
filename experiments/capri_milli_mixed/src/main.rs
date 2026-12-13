@@ -6,6 +6,11 @@
 //! WSD schedule (1% warmup, 10% cosine cooldown), peak rate 3 · 10⁻³ and decay 10⁻⁴ unless given.
 //! Every 250 updates it scores the first 16,384 triples of each half; at the end, both halves.
 //!
+//! `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
+//! [--quotient-first [--learned A]]` runs `capri_milli_v2.cu --divide` at width 128 and 4 heads in
+//! the BF16 kernels of `recipe.rs`, each of which kernite proves safe, on the halves and windows that
+//! program draws from the same seed.
+//!
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
 //! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
@@ -15,21 +20,25 @@ mod engine;
 mod gpu;
 mod launches;
 mod model;
+mod recipe;
 mod rows;
 mod tensor;
 #[cfg(test)]
 mod tests;
 
-use data::{BATCH, Batches, Row, Split};
+use data::{BATCH, Batches, Divide, Row, Split};
 use engine::{AdamW, Engine};
 use kernite_cuda::Cuda;
 use model::Shape;
+use recipe::{NONE, Recipe};
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const EVERY: usize = 250;
 const SAMPLE: usize = 16_384;
+/// Windows a forward pass of `recipe` scores at a time, as `capri_milli_v2.cu --divide` does.
+const SCORE_WINDOWS: usize = 4096;
 
 /// The rate of update `step` (from 1) of `updates` as a fraction of the peak, as in
 /// `capri_milli_v2.py`: a linear warmup over the first 1% of the updates, then 1, then a cosine to
@@ -122,6 +131,139 @@ fn bench(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// AdamW's scalars of update `step` (from 1) of `updates`, as `finish_backward` and `adamw` of
+/// `capri_milli_v2.cu` make them in FP32: the decay's shrink `1 − rate · decay`, the step
+/// `rate / (1 − 0.9^step)` and `√(1 − 0.98^step)`.
+fn scalars(step: usize, updates: usize, rate: f64, decay: f64) -> [f32; 3] {
+    let lr = (rate * wsd(step, updates)) as f32;
+    let bc1 = (1.0 - 0.9f64.powi(step as i32)) as f32;
+    let root = (1.0 - 0.98f64.powi(step as i32)).sqrt() as f32;
+    [1.0 - lr * decay as f32, lr / bc1, root]
+}
+
+/// The mean loss and the share answered of `rows`, asked `q` at `c`, or with `quotient`
+/// `a / b = q − c` at `b`.
+fn answered(model: &mut Recipe, rows: &[Row], quotient: bool) -> Result<(f64, f64)> {
+    let p = model::P as u32;
+    let windows: Vec<[u32; 3]> = rows.iter().map(|&[a, b, c, _]| [a, b, c]).collect();
+    let targets: Vec<[u32; 3]> = rows
+        .iter()
+        .map(|&[_, _, c, q]| if quotient { [NONE, (q + p - c) % p, NONE] } else { [NONE, NONE, q] })
+        .collect();
+    let (loss, hits) = model.score(&windows, &targets)?;
+    Ok((loss / rows.len() as f64, hits as f64 / rows.len() as f64))
+}
+
+/// The scores of a report of `recipe`, as `capri_milli_v2.cu --divide` prints them, and of
+/// `--quotient-first` the pairs' first, which end phase 1 at update `step` once the share
+/// answered reaches `learned`.
+struct Phases {
+    first: bool,
+    learned: f64,
+    switched: usize,
+}
+
+impl Phases {
+    fn scores(&mut self, model: &mut Recipe, data: &Divide, count: usize, step: usize) -> Result<String> {
+        let mut line = String::new();
+        if self.first {
+            let (pl, pa) = answered(model, &data.pairs, true)?;
+            let phase = if self.switched > 0 { "phase 2" } else { "phase 1" };
+            line = format!("{phase}  a/b {pl:.4} acc {pa:.4}  ");
+            if self.switched == 0 && pa >= self.learned {
+                self.switched = step;
+                line = format!("phase 1  a/b {pl:.4} acc {pa:.4} learned, phase 2 next  ");
+            }
+        }
+        let (sl, sa) = answered(model, &data.seen[..count], false)?;
+        let (hl, ha) = answered(model, &data.held[..count], false)?;
+        Ok(format!("{line}seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}"))
+    }
+
+    /// Whether the windows of the next updates ask `a / b` at `b`.
+    fn quotient(&self) -> bool {
+        self.first && self.switched == 0
+    }
+}
+
+/// `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
+/// [--quotient-first [--learned A]]`: `capri_milli_v2.cu --divide` at width 128 and 4 heads, on
+/// the same halves and windows from the same seed, in the BF16 kernels of `recipe.rs`.
+fn recipe(args: &[String]) -> Result<()> {
+    let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
+    let (mut rate, mut decay, mut seed) = (3e-3, 1e-4, 0u64);
+    let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
+    let mut i = 0;
+    while i < args.len() {
+        let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
+        match args[i].as_str() {
+            "--layers" => layers = value()?.parse()?,
+            "--ffn" => ffn = value()?.parse()?,
+            "--updates" => updates = value()?.parse()?,
+            "--batch" => batch = value()?.parse()?,
+            "--rate" => rate = value()?.parse()?,
+            "--decay" => decay = value()?.parse()?,
+            "--seed" => seed = value()?.parse()?,
+            "--learned" => phases.learned = value()?.parse()?,
+            "--quotient-first" => {
+                phases.first = true;
+                i += 1;
+                continue;
+            }
+            other => return Err(format!("recipe: unknown option {other}").into()),
+        }
+        i += 2;
+    }
+    let shape = Shape { width: recipe::WIDTH, heads: recipe::HEADS, ffn, layers }.check()?;
+    let data = Divide::new(seed);
+    let (half, p) = (data.seen.len(), model::P);
+    println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
+    println!("(a / b + c) mod {p}: {} triples, {half} in each half, {batch} windows an update", 2 * half);
+    if phases.first {
+        let (learned, pairs) = (phases.learned, data.pairs.len());
+        println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
+    }
+    let cuda = Cuda::new()?;
+    let weights = data::initial(seed as u32, shape);
+    let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
+    let rows = 3 * batch;
+    let start = Instant::now();
+    let mut step = 0;
+    while step < updates {
+        let n = EVERY.min(updates - step);
+        let (mut tokens, mut targets, mut hyper) = (vec![0; n * rows], vec![NONE; n * rows], Vec::with_capacity(3 * n));
+        for j in 0..n {
+            for w in 0..batch {
+                let [a, b, c, q] = data.seen[data::drawn(seed, (step + j) as u64, batch, w, half)];
+                let at = j * rows + w;
+                (tokens[at], tokens[at + batch], tokens[at + 2 * batch]) = (a, b, c);
+                if phases.quotient() {
+                    targets[at + batch] = (q + p as u32 - c) % p as u32;
+                } else {
+                    targets[at + 2 * batch] = q;
+                }
+            }
+            hyper.extend(scalars(step + j + 1, updates, rate, decay));
+        }
+        model.load(&tokens, &targets, &hyper)?;
+        (0..n).try_for_each(|j| model.update(j))?;
+        step += n;
+        if step % EVERY == 0 {
+            let train = model.train_loss()? / (EVERY * batch) as f64;
+            let line = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
+            println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
+        }
+    }
+    println!("final  {}", phases.scores(&mut model, &data, half, step)?);
+    if phases.first {
+        match phases.switched {
+            0 => println!("phase 1 never ended"),
+            s => println!("phase 1 ended after update {s}"),
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -129,6 +271,7 @@ fn main() -> Result<()> {
         Some("bench") => bench(&args[1..]),
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),
+        Some("recipe") => recipe(&args[1..]),
         _ => Err("usage: capri-milli-mixed train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE [DECAY [OUT.bin]]]".into()),
     }
 }

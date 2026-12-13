@@ -90,6 +90,49 @@ impl Split {
     }
 }
 
+/// `mix64` of `capri_milli_v2.cu`: SplitMix64's step from `z`.
+pub fn mix64(z: u64) -> u64 {
+    Random(z).next()
+}
+
+/// The table of `capri_milli_v2.cu --divide` and its halves, as that program makes them from its
+/// seed: the triples by `a`, then `b` from 1, then `c`, shuffled by Fisher–Yates with
+/// `mix64(++state)`, `state` the seed xor `0x6469766964650001`, the first half seen in training
+/// and the second held out; and the 9,312 pairs `(a, b)` as triples `(a, b, 0, a / b)`.
+pub struct Divide {
+    pub seen: Vec<Row>,
+    pub held: Vec<Row>,
+    pub pairs: Vec<Row>,
+}
+
+impl Divide {
+    pub fn new(seed: u64) -> Self {
+        let (p, inverse) = (P as u32, inverses());
+        let (mut triples, mut pairs) = (Vec::with_capacity(2 * HALF), Vec::new());
+        for a in 0..p {
+            for b in 1..p {
+                pairs.push([a, b, 0, a * inverse[b as usize] % p]);
+                for c in 0..p {
+                    triples.push([a, b, c, (a * inverse[b as usize] + c) % p]);
+                }
+            }
+        }
+        let mut state = seed ^ 0x6469766964650001;
+        for i in (1..triples.len()).rev() {
+            state = state.wrapping_add(1);
+            triples.swap(i, (mix64(state) % (i as u64 + 1)) as usize);
+        }
+        let held = triples.split_off(HALF);
+        Self { seen: triples, held, pairs }
+    }
+}
+
+/// The index in the seen half of window `w` of update `step`, counted from 0, of `windows` an
+/// update, as `triple_windows` of `capri_milli_v2.cu` draws it.
+pub fn drawn(seed: u64, step: u64, windows: usize, w: usize, count: usize) -> usize {
+    (mix64(seed ^ mix64(step * windows as u64 + w as u64)) % count as u64) as usize
+}
+
 /// The minibatches of a run: `BATCH` triples of the training half per update, drawn uniformly and
 /// with replacement, from a generator of their own.
 pub struct Batches(Random);
@@ -139,6 +182,22 @@ mod tests {
             assert_eq!((b * ((q + p - c) % p)) % p, a, "{a} / {b} + {c} = {q}");
         }
         assert_ne!(Split::new(1).train[..8], split.train[..8]);
+    }
+
+    /// The halves of `capri_milli_v2.cu --divide` split the table, the pairs answer `a / b`, and
+    /// the draws fall in the seen half and change with the update.
+    #[test]
+    fn the_cuda_halves_split_the_table() {
+        let data = Divide::new(0);
+        assert_eq!((data.seen.len(), data.held.len(), data.pairs.len()), (HALF, HALF, P * (P - 1)));
+        let all: HashSet<_> = data.seen.iter().chain(&data.held).copied().collect();
+        assert_eq!(all, Split::new(0).train.iter().chain(&Split::new(0).heldout).copied().collect());
+        let p = P as u32;
+        assert!(data.pairs.iter().all(|&[a, b, c, q]| c == 0 && b * q % p == a));
+        assert_ne!(Divide::new(1).seen[..8], data.seen[..8]);
+        let first: Vec<_> = (0..8).map(|w| drawn(0, 0, 512, w, HALF)).collect();
+        assert!(first.iter().all(|&i| i < HALF));
+        assert_ne!(first, (0..8).map(|w| drawn(0, 1, 512, w, HALF)).collect::<Vec<_>>());
     }
 
     /// The weights fall in the order and with the scales of `Shape`.

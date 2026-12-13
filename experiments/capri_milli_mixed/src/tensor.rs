@@ -344,7 +344,10 @@ pub mod kernels {
                     shl.b32(col, bx, 6);
                     mad.lo.u32(col, c, 2, col);
                     add.u32(col, col, (8 * j) as u32);
-                    setp.ge.u32(past, col, cols);
+                    // Columns `col` and `col + 1` both below `cols`: as `col` is even, the same as
+                    // `col < cols`, but the bound kernite sees is `rows · cols` exactly.
+                    add.u32(e, col, 2);
+                    setp.gt.u32(past, e, cols);
                     if past {
                         bra(row_done);
                     }
@@ -517,6 +520,7 @@ pub fn pack(x: &[f32]) -> Vec<u32> {
 }
 
 /// The values of words of two BF16 values, the first in the low half.
+#[cfg(test)]
 pub fn unpack(words: &[u32]) -> Vec<f32> {
     words.iter().flat_map(|&w| [value(w as u16), value((w >> 16) as u16)]).collect()
 }
