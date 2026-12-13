@@ -1013,7 +1013,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     - SiLU, RMSNorm and a residual instead of x², so not homogeneous;
     - tied embeddings `r` read through Up and Down instead of free u, v, w;
     - a training half instead of the whole table;
-    - AdamW (late: momentum SGD in the ε regime, S13) instead of the λ → 0 limit;
+    - Adam (AdamW at wd 0), with no penalty, instead of the λ → 0 limit of a penalized loss.
+      Late it is momentum SGD in the ε regime (S13). So the link is the implicit bias of GD (Lyu &
+      Li 2020, arXiv 1906.05890, local): a KKT point of the ℓ2 max-margin problem, not the global
+      maximum for L_{2,3} that Wei et al. give;
     - 96 is not prime: the theorem is stated for prime p, and §6 says that for general groups
       only a subset of representations may be used.
   - Method: unit k of block 0, `u(a) = Up_k·r_a`, `v(b) = Up_k·J r_b`, `w(q) = Down_k·r_q`; exact
