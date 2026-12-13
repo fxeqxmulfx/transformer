@@ -179,6 +179,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   (12 → 15.4 along the flow, at nearly constant ‖A‖₂), and a cell-specific rest. The rest has RMS
   ≈ 2.6 on train and held-out cells alike, makes 70% of the late motion, and carries both drifts
   in full. Held-out margin ≥ task margin(A) − rest deviation: Γ lives in the rest.
+- Source of the rest (S11): intermodulation in the blocks, not the input or the readout. Other
+  products χ_k1(a)χ_k2(b) in the writes give 2/3, the per-cell RMSNorm scale 1/5, and
+  cross-talk 1/10. Half of the rest is a column-modulated clock with every column margin > 7; the
+  broadband third carries both drifts, from several blocks at once.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -762,3 +766,61 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     second is Γ in another form. Open:
     - the best margin/‖A‖₂ within the characters in use (not computed);
     - the source of the rest (S9: off-class products in the writes).
+- S11: where the rest comes from (`rest`, `src/rest.rs`).
+  - Method:
+    - the logits are exactly ⟨x₀, r_q⟩ + g Σ_l ⟨v_l/s_l, r_q⟩ (v_l the raw write, s_l its RMS),
+      and the rest is linear, so it splits exactly between sources:
+      - x₀ (no rest);
+      - per block, the write at fixed scale 1/s̄_l, split by the (k1,k2) class of each channel:
+        ab (k1 or k2 = 0, no rest), quotient, product, other;
+      - per block, the norm modulation v_l(1/s_l − 1/s̄_l);
+    - a separate split between the readout's character part r^χ (mean + the task's characters)
+      and the residual r^⊥;
+    - the rest split into the clock χ_k(a/(bq)) modulated by the column (functions of (b, a/q)),
+      by the row ((a, bq)), by the label ((q, a/b), cross-talk), and a broadband remainder;
+    - per source: shares of the rest, of the column part and of the remainder, and its part of a
+      cell's margin; column clock margins; the 3D spectrum.
+  - Tests:
+    - `sources_add_up_to_the_rest_of_the_logits` (against `model::logits`; x₀ and ab give no
+      rest);
+    - `modulations_find_their_clocks_and_are_orthogonal`;
+    - `the_spectrum_finds_a_product_of_characters`.
+  - Runs: `runs/probe-s7/rest-*.{csv,txt}`. Seed 29: e100, e500, flow e1250, e2000, e5000,
+    e6000. Seed 11: e2500, flow e11000. The sources add up to within 1e-12.
+  - Readout: χ part 0.89–0.96 of the rest, r^⊥ 0.04–0.11. x₀: 0.
+  - Source classes (shares of the rest):
+    - other products 0.62–0.69 (0.49 at e100); by block 0.09–0.12, 0.14–0.17, 0.20–0.23,
+      0.16–0.22;
+    - norm modulation 0.12–0.21 (0.36 at e100), blocks 0–1 0.06–0.09 each, block 3 ≈ 0;
+    - quotient (cross-talk) 0.10–0.14;
+    - product 0.02–0.12.
+  - Rest structure:
+    - column-modulated clock 0.47–0.62, made by other products (0.63–0.72) and the norm
+      (0.17–0.35);
+    - label (cross-talk) 0.10–0.14 (all from the quotient class); row 0.02–0.04;
+    - broadband remainder 0.25–0.37, made by other products (0.84–0.87) and the norm
+      (0.09–0.10); its top product is ≤ 1.2% of it;
+    - the top 12 products of the whole rest are column-modulated (k3 = −k1): 12 of 12 at
+      eq 20000, 11 of 12 at e1250 (the other is cross-talk (28,−28,28)). Example: (38,−19,−38) =
+      χ_38(a/(bq))χ_19(b).
+  - Column clock margins stay positive: min 7.5 (s29 e1250) to 11.4 (s11 eq 50000); column b = 1
+    12.9–17.2.
+  - Drifts are broadband:
+    - (92,1) vs 2, eq 1250 → 5000: rest at the cell −10.4 → −20.1, broadband −11.1 → −19.6,
+      column +0.7 → −0.4. Sources: block-2 other −3.2, block-2 norm −2.8, block-3 norm −1.2,
+      block-0 norm −0.7, block-0 other −0.5, block-1 norm +0.4.
+    - (14,1) vs 41, eq 20000 → 25000: rest −13.1 → −26.3, broadband −18.5 → −30.7, column
+      +5.2 → +4.8. Sources: block-3 other −4.6, block-2 other −3.8, block-0 norm −2.7,
+      block-1 norm −0.8, block-1 other −0.7.
+  - Result S11: the rest is intermodulation distortion in the blocks, not the input (0) or the
+    readout (r^⊥ ≤ 11%).
+    - SiLU of a sum of characters makes every pairwise product; the writes keep some products
+      of unrelated frequencies (2/3 of the rest, more in deeper blocks).
+    - The per-cell RMSNorm scale multiplies each write by a function of the cell (1/5).
+    - The quotient is read at wrong q frequencies (1/10).
+
+    Half of the rest rescales each column's clock and stays harmless (every column's clock
+    margin > 7). The broadband third carries both drifts, from several blocks at once. Open:
+    - why the writes cannot cancel the unrelated products (capacity: 32 hidden units per block?);
+    - whether a recipe or architecture change (no write norm, wider H) shrinks the broadband
+      part.

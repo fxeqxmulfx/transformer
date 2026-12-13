@@ -149,6 +149,32 @@ For each checkpoint `OUT.csv` gives:
 tests check that each kind of term lands in its part, that the parts are orthogonal, and that a
 known change to one cell is divided between the parts in the amounts computed by hand.
 
+`rest W D H OUT.csv FILE.bin... [--cell A B RIVAL]` (`src/rest.rs`, S11 of `task.md`) traces the
+rest of the logits to its sources. The logits are exactly `⟨x₀, r_q⟩ + g Σ_l ⟨v_l / s_l, r_q⟩`, with
+`v_l` the raw write of block `l` and `s_l` its RMS, so the rest splits exactly between:
+- `x₀`, which has none;
+- in each block, the write at a fixed scale, split by the class of each channel's products
+  `χ_k1(a) χ_k2(b)`: those with `k₁ = 0` or `k₂ = 0`, the quotient, the product and the other
+  pairs;
+- the modulation `v_l (1/s_l − 1/s̄_l)` by the normalization.
+
+Separately, it also splits between the readout's character part and its residual. The rest itself
+splits into four parts:
+- the clock `χ_k(a/(bq))` modulated by the column `b`, a function of `(b, a/q)`;
+- the clock modulated by the row, a function of `(a, bq)`;
+- the clock modulated by the label, a function of `(q, a/b)`: cross-talk;
+- a broadband remainder.
+
+For each source the command gives:
+- its share of the rest, of the column part and of the remainder;
+- its part of the margin of a chosen cell.
+
+It also gives each column's clock margin and the rest's strongest products. Three tests check
+that:
+- the sources add up to the rest of `model::logits`;
+- each modulated clock lands in its part, and the parts are orthogonal;
+- the 3D transform finds a product of characters.
+
 Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
 `src/average.rs`, `src/lazy.rs`, `src/velocity.rs`):
 
@@ -401,3 +427,34 @@ the real runs to epoch 2500, and the flows to equivalent epoch 50000:
 So a held-out cell is right as long as its rest deviation stays below the task margin. The task
 margin is a function of about 48 amplitudes and grows. The rest is where the generalization gap
 `Γ` lives.
+
+**Where the rest comes from: intermodulation in the blocks.** `rest` (S11 of `task.md`) traces the
+rest of seeds 29 and 11 at several checkpoints and across both drifts. The sources add up to it
+to within 10⁻¹².
+- The input and the readout do not make it. `x₀` gives exactly nothing. Of the rest, 89–96%
+  passes through the same characters of the readout that carry the task (seed 29: 14, 19, 28,
+  38, 45); the rows' residual outside them gives 4–11%.
+- The blocks make it by mixing characters. Several sources contribute:
+  - products `χ_k1(a) χ_k2(b)` of unrelated frequencies (`k₁ ≠ ±k₂`) in the writes give 62–69%
+    of it, more in deeper blocks: 0.09–0.12 in block 0, 0.16–0.23 in blocks 2 and 3;
+  - the RMSNorm of the writes, whose scale differs from cell to cell, gives 12–21%, mostly in
+    blocks 0 and 1 (36% at epoch 100);
+  - the quotient read at another frequency of `q` gives 10–14%;
+  - products `χ_k(ab)` give 2–12%.
+- Half the rest is harmless. 47–62% of it is the clock with amplitudes that depend on the column
+  `b`. Two thirds of that comes from the unrelated products and a third from the RMSNorm. Every
+  column keeps a positive clock margin: at least 7.5 in seed 29 at epoch 1250, and 12.9–16.5 in
+  column `b = 1`. Cross-talk adds 10–14% and the row 2–4%.
+- The drifts sit in the broadband remainder, 25–37% of the rest, whose strongest product holds at
+  most 1.2% of it. In cell (92,1), over equivalent epochs 1250–5000, the remainder goes
+  −11.1 → −19.6, and the column part moves by only −1.1. In cell (14,1), over 20000–25000, it
+  goes −18.5 → −30.7, and the column part by −0.3. Each drift has several sources:
+  - in (92,1), block 2's unrelated products (−3.2), block 2's RMSNorm (−2.8) and block 3's
+    (−1.2);
+  - in (14,1), the unrelated products of blocks 3 and 2 (−4.6, −3.8) and block 0's RMSNorm
+    (−2.7).
+
+So the rest is intermodulation distortion. The SiLU of a sum of characters makes products of
+every pair of them, and the RMSNorm multiplies each write by a function of the cell. Some of
+these products survive the write and are read through the clock's own characters. Its column
+half rescales each column's clock; its broadband part is what the late flow moves.

@@ -15,6 +15,7 @@ mod lazy;
 mod model;
 mod probe;
 mod recipe;
+mod rest;
 mod spectrum;
 mod sphere;
 mod velocity;
@@ -476,6 +477,86 @@ fn units(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `rest WIDTH DEPTH HIDDEN OUT.csv FILE.bin... [--cell A B RIVAL]` (S11 of `task.md`): the rest of
+/// each checkpoint's logits split between its sources (`rest::sources`), one row per source in
+/// `OUT.csv`, with its share, its power and its part of the margin of cell `(A, B)` against
+/// `RIVAL`, and a summary with the rest's spectrum on the standard output.
+fn rest(args: &[String]) -> Result<()> {
+    let (args, cell) = match args {
+        [rest @ .., flag, a, b, rival] if flag == "--cell" => (rest, Some((a.parse()?, b.parse()?, rival.parse()?))),
+        _ => (args, None),
+    };
+    let [width, depth, hidden, out, files @ ..] = args else {
+        return Err("usage: rest WIDTH DEPTH HIDDEN OUT.csv FILE.bin... [--cell A B RIVAL]".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let mut out = std::fs::File::create(out)?;
+    writeln!(out, "epoch,source,share,power,cell,column_share,other_share,cell_column,cell_other")?;
+    for file in files {
+        let file = Path::new(file);
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let w: Vec<f64> = State::load(file)?.params.into_iter().map(f64::from).collect();
+        let report = rest::sources(&w, shape, cell);
+        let (classes, top) = rest::spectrum(&report.rest);
+        println!("e{epoch}: rest rms {:.3}, sources add up to within {:.1e}", report.mean_square.sqrt(), report.gap);
+        for s in &report.sources {
+            writeln!(
+                out,
+                "{epoch},{},{:.5},{:.5},{:.4},{:.5},{:.5},{:.4},{:.4}",
+                s.name, s.share, s.power, s.cell, s.column_share, s.other_share, s.cell_column, s.cell_other
+            )?;
+            println!(
+                "  {:24} share {:+.3} power {:.3} | column {:+.3} other {:+.3} | cell {:+.3}: column {:+.3} other {:+.3}",
+                s.name, s.share, s.power, s.column_share, s.other_share, s.cell, s.cell_column, s.cell_other
+            );
+        }
+        let top: Vec<String> = top.iter().map(|((a, b, q), p)| format!("({a},{b},{q}) {p:.3}")).collect();
+        println!(
+            "  spectrum: clock by label (cross-talk) {:.3}, by row {:.3}, by column {:.3}, other {:.3}, leak {:.1e}\n    {}",
+            classes[0],
+            classes[1],
+            classes[2],
+            classes[3],
+            classes[4],
+            top.join(", ")
+        );
+        // The clocks of each column, row and label, and their margins.
+        let m = rest::Modulations::of(&report.rest);
+        let p = m.powers();
+        let (_, other_top) = rest::spectrum(&rest::other_of(&report.rest, &m));
+        let other_top: Vec<String> = other_top.iter().map(|((a, b, q), p)| format!("({a},{b},{q}) {p:.3}")).collect();
+        println!("  other part: {}", other_top.join(", "));
+        let (_, log) = spectrum::discrete_log();
+        let mut by_log = [0usize; data::P - 1];
+        for q in 1..data::P {
+            by_log[log[q]] = q;
+        }
+        for (name, (k, field)) in
+            ["column b", "row a", "label a/b"].iter().zip([&m.column, &m.row, &m.label].iter().enumerate())
+        {
+            let margins = rest::clock_margins(&report.task, field);
+            let mut order: Vec<usize> = (0..margins.len()).collect();
+            order.sort_by(|&x, &y| margins[x].total_cmp(&margins[y]));
+            let worst: Vec<String> = order[..4].iter().map(|&x| format!("{}: {:.2}", by_log[x], margins[x])).collect();
+            println!(
+                "  {name:9} share {:.3} | clock margins median {:.2}, at 1 {:.2}, least {}",
+                p[k] / report.mean_square,
+                margins[order[margins.len() / 2]],
+                margins[0],
+                worst.join(", ")
+            );
+        }
+        if let Some((a, b, rival)) = cell {
+            let label = a * (1..data::P).find(|i| b * i % data::P == 1).unwrap_or(0) % data::P;
+            let d = (log[label] + data::P - 1 - log[rival]) % (data::P - 1);
+            let by = m.at(log[a], log[b], d);
+            println!("  cell ({a},{b}) {label} vs {rival}: column {:+.3} row {:+.3} label {:+.3}", by[0], by[1], by[2]);
+        }
+    }
+    Ok(())
+}
+
 /// `decompose WIDTH DEPTH HIDDEN SEED OUT FILE.bin...` (S10 of `task.md`): the logits of each
 /// checkpoint split into the task, bias, `a`, `b` and rest parts (`decompose`). It writes one row of
 /// `decompose::HEADER` per checkpoint in `OUT.csv`, with the change since the previous file, and
@@ -618,6 +699,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "influence") {
         return influence(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "rest") {
+        return rest(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "decompose") {
         return decompose(&args[1..]);

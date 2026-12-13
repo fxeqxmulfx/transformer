@@ -44,7 +44,7 @@ impl Shape {
     }
 }
 
-fn rms_norm(row: &[f64]) -> Vec<f64> {
+pub fn rms_norm(row: &[f64]) -> Vec<f64> {
     let mean = row.iter().map(|x| x * x).sum::<f64>() / row.len() as f64;
     let s = (mean + RMS_EPS).sqrt();
     row.iter().map(|x| x / s).collect()
@@ -92,23 +92,43 @@ pub fn preactivations(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<Vec<f64>> 
     trace(w, shape, a, b).into_iter().map(|(pre, _)| pre).collect()
 }
 
-/// For each block, the pre-activations `Up_l · x` and the normalized write
-/// `RMSNorm(Down_l · SiLU(Up_l · x))` for `a / b`, in binary64 (S9 of `task.md`).
-pub fn trace(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<(Vec<f64>, Vec<f64>)> {
+/// One block on `a / b`: the pre-activations `Up_l · x`, the raw write `Down_l · SiLU(Up_l · x)`
+/// and the scale `s` of its RMSNorm, so that the write is `raw / s` (S11 of `task.md`).
+pub struct Block {
+    pub pre: Vec<f64>,
+    pub raw: Vec<f64>,
+    pub scale: f64,
+}
+
+/// The input `x₀ = r_a + J r_b` and every block for `a / b`, in binary64.
+pub fn blocks(w: &[f64], shape: Shape, a: u32, b: u32) -> (Vec<f64>, Vec<Block>) {
     let Shape { width, depth, hidden } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
     let (ra, rb) = (row(a as usize), row(b as usize));
     let mut x: Vec<f64> = (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
+    let x0 = x.clone();
     let g = shape.gain();
     let mut blocks = Vec::with_capacity(depth);
     for l in 0..depth {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
         let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| x[j] * up[j * hidden + k]).sum()).collect();
-        let write: Vec<f64> =
-            (0..width).map(|j| (0..hidden).map(|k| silu(pre[k]) * down[k * width + j]).sum()).collect();
-        let write = rms_norm(&write);
-        x.iter_mut().zip(&write).for_each(|(x, v)| *x += g * v);
-        blocks.push((pre, write));
+        let raw: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| silu(pre[k]) * down[k * width + j]).sum()).collect();
+        let scale = (raw.iter().map(|v| v * v).sum::<f64>() / width as f64 + RMS_EPS).sqrt();
+        x.iter_mut().zip(&raw).for_each(|(x, v)| *x += g * (v / scale));
+        blocks.push(Block { pre, raw, scale });
     }
-    blocks
+    (x0, blocks)
+}
+
+/// For each block, the pre-activations `Up_l · x` and the normalized write
+/// `RMSNorm(Down_l · SiLU(Up_l · x))` for `a / b`, in binary64 (S9 of `task.md`).
+pub fn trace(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<(Vec<f64>, Vec<f64>)> {
+    blocks(w, shape, a, b)
+        .1
+        .into_iter()
+        .map(|block| {
+            let write = block.raw.iter().map(|v| v / block.scale).collect();
+            (block.pre, write)
+        })
+        .collect()
 }
