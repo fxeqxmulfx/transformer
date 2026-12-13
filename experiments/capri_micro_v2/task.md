@@ -68,10 +68,100 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   were dropped.
 - S1. Optimizer regime: share of weights with √v̂ < ε; lr·λ_max(P⁻¹H), P = diag(√v̂ + ε), vs
   38 = 2(1+β₁)/(1−β₁); λ_max(H) of the full train loss. Expect hold < 38 after T, spike ≈ 38.
-  Status: open.
+  Status: dead end. `metrics.csv` in `runs/probe{,-long}/ckpt/*`, commits 92da6fbfc, 28823deb1.
+  - hold: gd share 0.10 (e50), 0.995 (e100), 1.0 from e200: Adam is heavy ball at rate lr/ε.
+    lr·λ_pre 13.9 (e50) → 4.1 (e1000) → 2.5 (e6000); λ_plain 0.18 → 0.0075. Minibatch max
+    ≤ 13.2, short batch ≤ 29.9 (≤ 6.3 and 13.4 from e500). 0/97 checkpoints ≥ 38.
+  - decay: collapse inside epoch 1212 from a smooth state (e1211: loss 7e-5, gd 1.0, lr·λ_pre
+    9.2, batch max 13.6, short 14.5; 36.0 at e1209). 0/97 full or batch ≥ 38, 1/97 short.
+    Second collapse e2250–2275 from 6.1/7.5/21.6. Precursor: step angle +30%/epoch, train min
+    margin 7.97 → 7.0. After it gd → 0 (sign regime), norms jump.
+  - spike: sign regime (gd 0.003). ≥ 38 at 3/97 full, 10/97 batch max, 12/97 short; all at
+    raised loss (≥ 1e-4), i.e. during a spike, not before it (25-epoch spacing).
+  - Transition (`runs/probe-fine`, every epoch): the solve runs in the sign regime (gd ≤ 0.003
+    through e40), lr·λ_pre 6–13 (seed 11) and 6–30 (seed 29), batch max ≤ 35; the GD regime
+    starts after the solve (gd 0.1–0.3 at e50–60, 0.86–0.98 at e80).
+  - So 38 is not necessary for collapse (decay) and does not separate hold from drift
+    (both 2–4). No proof route through edge-of-stability.
 - S2. Margins and angles: min margin train/held-out over the bound W(2+√(D/2)); norms and
-  momentum-step angles of E, Up, Down; the drifting held-out cell of `drift`. Status: open.
+  momentum-step angles of E, Up, Down; the drifting held-out cell of `drift`. Status: done; a
+  symptom, not a mechanism.
+  - Margins ≤ 8% of the bound 109.25 (train min ≈ 8 at e2500).
+  - hold: norms freeze (‖E‖ ≈ 91), step angle → 2e-5.
+  - drift: held-out min margin 3.0 (e1000) → 2.25 (e1125) → 1.3 (e1500) → 0.06 (e2000) →
+    −0.22 (e2500) while train min margin rises 7.0 → 7.9. Failing cell (92, 1): 3.63 (e1200) →
+    0.30 (e1775) → < 0.
+  - Row residuals of the table against mean + 8 strongest multiplicative frequencies: top rows
+    0.41–0.44, near the mean: no single bad embedding row.
 - S3. Flat spectrum in the χ basis: r_eff, energy on χ(a)χ̄(b), ‖K̂‖_S1 vs M, train vs
-  held-out. Status: open.
-- S4. Spectral edge (2604.06256): Gram of 20 updates, g₂₃, k*, F_k by discrete log. Status: open.
-- S5. Frank–Wolfe gap ⟨∇L, θ⟩ + ‖∇L‖₁/λ, ‖θ‖∞·λ for `decay` (2404.04454). Status: open.
+  held-out. Status: done; best signal. `spectra.csv`, commits 1aac64a9a, 2f626e50b.
+  - Rethink: through ψ_1 the task kernel is flat (r_eff 96), through χ_1 rank one (r_eff 1);
+    test `task_kernels_are_flat_through_psi_and_rank_one_through_chi`. Flatness is a property of
+    the additive basis, not of the task.
+  - mul_top8 (table power in 8 strongest multiplicative frequencies) leads accuracy: seed 11
+    0.11 → 0.38 at e24 (train 609/4656, held-out 141) → 0.95 at e27–36 with the solve; seed 29
+    0.20 → 0.82 over e12–24 (`runs/probe-fine`). Frequencies fixed by epoch 1–6 (s29: 19, 37,
+    45, 14; s11: 24, 7, 5, 26), same per seed across ε and wd. add_top8 stays 0.09–0.14.
+  - After the solve mul_top8 decays 0.93 → 0.85 by e2500 (spike 0.76); equal in hold and drift
+    (0.854, 0.851): no separation.
+  - r_eff(K̂ through χ_1), all 9312 cells, label-free (model outputs only): 40–47 in the
+    transition, then → 1. hold: falls 1.061 (e250) → 1.0061 (e2500) → 1.0030 (e6000). drift:
+    min 1.0133 at e1250, then up to 1.0217 (e2375); held-out min margin falls from e1125. Same
+    for χ_48.
+    Candidate Lyapunov quantity: r_eff(K̂_χ) − 1. Lags the margin by ~125 epochs. Rises per
+    step (25 epochs, from e250): hold 13/90, drift 35/90; per 100 epochs to e6000: 1/57 (ε 3e-4),
+    4/57 (ε 1e-3).
+  - Per-cell defect |K̂ − σ₁uv*| of the best rank-one fit through χ_1, label-free (commit
+    6188bc213). Train max: hold 2.3e-2 (e250) → 2.2e-3 (e2500) → 9.9e-4 (e6000); drift min 2.6e-3
+    at e1375, then up to 6.2e-3. Held-out max: hold 0.03–0.056 over e1000–2500, 0.0076 at e6000;
+    drift 0.04 (e1000) → 0.10 (e1250) → 0.20 (e1500) → 0.51 (e2500). Its argmax cell is the
+    least-margin held-out cell at e1000–1600 of drift (64:67 to e1375, 92:1 from e1400, switching
+    in the same checkpoint); over all checkpoints from e250: drift 76/91, hold 41/91, ε 1e-3
+    53/58. Locates the weak held-out cell without labels; does not lead the margin.
+  - Certificate through χ_1 alone is weak: |K̂ − χ_1(t)| < (1 − cos(2π/96))/2 = 1.07e-3 implies
+    p_t > 1/2 (a ≠ 0), but held-out defects are 1e-2–1e-1 at 100% accuracy. One character is too
+    coarse; a certificate needs all χ_k (p_t = Σ_k χ̄_k(t) K̂_k / 96 + p_0 term) or the orbits.
+- S4. Spectral edge (2604.06256): Gram of 20 updates, g₂₃, k*, F_k by discrete log. Status: dead
+  end. `edge` command, `runs/probe-dense` (400 epochs, deltas per epoch), commit 53f5b408b.
+  - Absolute g₂₃ falls 10³–10⁴× (hold 144 → 0.019, drift 91 → 0.005, decay 143 → 0.004), but
+    the trace falls 3342 → 1.36: step size shrinking, not consolidation. Holds at wd 0, against
+    the source's 0/12 wd-0 controls (there no grokking delay; here full by e40–120).
+  - Shares: s1 0.56–0.59 at e20 in all runs; then hold/drift 0.13–0.16, decay 0.25–0.38, spike
+    erratic (0.16–0.59, trace 28–4100). k* = 1 after e150 in hold/drift/decay.
+  - Does not separate hold from drift. F_k not run: S3 measures the character alignment of the
+    table directly.
+- S5. Frank–Wolfe gap ⟨∇L, θ⟩ + ‖∇L‖₁/λ, ‖θ‖∞·λ for `decay` (2404.04454). Status: dead end
+  (vacuous). Columns linf, grad_l1, grad_dot_theta of `metrics.csv`, commit 53f5b408b.
+  - decay: λ‖θ‖∞ ≤ 0.0052 from e250 (0.0016 at e2250): the ball is inactive, KKT = ∇L = 0. FW
+    gap ≈ ‖g‖₁/λ = 2.4–32 at smooth checkpoints, never → 0. Hypotheses of the source fail anyway
+    (constant lr, minibatches).
+  - ‖g‖₁: hold 2.5–6e-3, drift 1–5e-3 (e1000–2500); decay ~1e-2 in cycle 1, cycle 2 rises
+    2.4e-3 (e1500) → 1.1e-2 (e2200) before the collapse at e2250–2275. Weak precursor.
+  - |cos(g, θ)| ≤ 6e-3 in all four runs from e250 (bound ‖g‖₂ ≥ ‖g‖₁/√n). All groups but Up enter through an
+    RMSNorm (ε 1e-5, radial gain ε/r³: `rmsJacobian_radial`), so ⟨g_G, w_G⟩ ≈ 0.
+  - Mechanism of the decay failure (hand, not in Lean): in the GD regime a rest point of AdamW
+    has g = −λεθ, so λε‖w_G‖² = −⟨g_G, w_G⟩ ≈ 0: none with w_G ≠ 0. Norms shrink by e^{−ηλ} per
+    step (measured ×0.905 per 100 epochs = e^{−0.1}), the angular rate grows ∝ 1/‖w‖², and the
+    run collapses at ‖E‖ ≈ 32 (e1212) and 27 (e2267); norms jump ×1.75–1.95, period ≈ 1050
+    epochs. At wd 0 norms freeze (‖E‖ ≈ 91) and the angular rate decays. So wd > 0 cannot hold
+    at constant lr here; consistent with WD17–WD20.
+
+## Conclusion (2026-12-13)
+
+- Dead ends: sharpness vs 38 (S1), margins as mechanism (S2), spectral edge g₂₃ (S4), ℓ∞ FW
+  gap (S5).
+- Best metric: the table read through a multiplicative character (S3). mul_top8 leads accuracy;
+  r_eff(K̂_χ) − 1 falls while a run holds and rises in drift; the rank-one defect finds the weak
+  held-out cell without labels. None leads the held-out margin.
+- Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
+  does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
+  (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
+  (`forall_isMinOn_vecMulVec_iff_connected_of_entries`): M returns a unimodular rank-one kernel
+  from Ω iff Ω's graph is connected and holds a permutation's graph. The model's table is
+  multiplicative (mul_top8 0.85–0.95, add_top8 0.09), so the readout that matters is χ, where
+  the obstruction is absent.
+- S6 (proposed, open): Lean, M returns `χ(a b⁻¹)` on the units from the training half of
+  `mask97`: Theorem E plus a connectivity and perfect-matching witness. Positive counterpart of
+  `not_returned_div97`. Check first that no such theorem exists (`dt find`).
+- S7 (proposed, open): dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it
+  rise in drift (seed 29 from e1250).
