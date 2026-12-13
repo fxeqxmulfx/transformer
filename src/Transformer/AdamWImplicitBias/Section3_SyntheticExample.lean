@@ -1,7 +1,7 @@
 module
 
 public import Transformer.AdamWImplicitBias.Section3_ConvexRates
-public import Mathlib.Analysis.InnerProductSpace.PiL2
+public import Transformer.AdamWImplicitBias.Section3_DiagonalQuadratic
 public import Mathlib.NumberTheory.ZetaValues
 
 /-!
@@ -39,11 +39,29 @@ def syntheticLoss {d : ℕ} (xstar x : Fin d → ℝ) : ℝ :=
 def linftySmoothness (d : ℕ) : ℝ :=
   ∑ i : Fin d, 2 / (((i : ℕ) : ℝ) + 1) ^ 2
 
+/-- The gradient of eq. (3) at `y`: `∂_i g(y) = 2(y_i − x*_i)/i²`. -/
+theorem fderiv_syntheticLoss {d : ℕ} (xstar y : Fin d → ℝ) :
+    fderiv ℝ (syntheticLoss xstar) y =
+      ∑ i, (2 * (y i - xstar i) / (((i : ℕ) : ℝ) + 1) ^ 2) • ContinuousLinearMap.proj i :=
+  (hasFDerivAt_sum_sq_div (fun i => ContinuousLinearMap.proj i) xstar _ y).fderiv
+
 /-- §3.1: the Hessian of eq. (3) is diagonal with entries `2/i²`. -/
 theorem syntheticLoss_hessian {d : ℕ} (xstar x : Fin d → ℝ) (j k : Fin d) :
     fderiv ℝ (fun y => fderiv ℝ (syntheticLoss xstar) y (Pi.single j 1)) x (Pi.single k 1) =
       if j = k then 2 / (((j : ℕ) : ℝ) + 1) ^ 2 else 0 := by
-  sorry
+  have h : (fun y => fderiv ℝ (syntheticLoss xstar) y (Pi.single j 1)) =
+      fun y => (y j - xstar j) * (2 / (((j : ℕ) : ℝ) + 1) ^ 2) := by
+    ext y
+    simp [fderiv_syntheticLoss, Pi.single_apply]
+    ring
+  rw [h, (((hasFDerivAt_apply j x).sub_const (xstar j)).mul_const _).fderiv]
+  simp [Pi.single_apply]
+
+/-- The gradient of eq. (3) under `ℓ2`, on `EuclideanSpace ℝ (Fin d)`. -/
+theorem fderiv_syntheticLoss_l2 {d : ℕ} (xstar : Fin d → ℝ) (y : EuclideanSpace ℝ (Fin d)) :
+    fderiv ℝ (fun x : EuclideanSpace ℝ (Fin d) => syntheticLoss xstar (WithLp.ofLp x)) y =
+      ∑ i, (2 * (y i - xstar i) / (((i : ℕ) : ℝ) + 1) ^ 2) • EuclideanSpace.proj (𝕜 := ℝ) i :=
+  (hasFDerivAt_sum_sq_div (fun i => EuclideanSpace.proj (𝕜 := ℝ) i) xstar _ y).fderiv
 
 /-- §3.1: under `ℓ2` the smoothness coefficient of eq. (3) is `2`, the largest eigenvalue of its
 Hessian, for `d ≥ 1`. -/
@@ -52,7 +70,32 @@ theorem isLeast_smoothness_l2 {d : ℕ} (hd : 0 < d) (xstar : Fin d → ℝ) :
       ‖fderiv ℝ (fun x : EuclideanSpace ℝ (Fin d) => syntheticLoss xstar (WithLp.ofLp x)) y -
         fderiv ℝ (fun x : EuclideanSpace ℝ (Fin d) => syntheticLoss xstar (WithLp.ofLp x)) z‖ ≤
         H * ‖y - z‖} 2 := by
-  sorry
+  have hsub (y z : EuclideanSpace ℝ (Fin d)) :
+      fderiv ℝ (fun x : EuclideanSpace ℝ (Fin d) => syntheticLoss xstar (WithLp.ofLp x)) y -
+        fderiv ℝ (fun x : EuclideanSpace ℝ (Fin d) => syntheticLoss xstar (WithLp.ofLp x)) z =
+      ∑ i, (2 * (y i - z i) / (((i : ℕ) : ℝ) + 1) ^ 2) • EuclideanSpace.proj (𝕜 := ℝ) i := by
+    rw [fderiv_syntheticLoss_l2, fderiv_syntheticLoss_l2, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [← sub_smul]
+    congr 1
+    ring
+  refine ⟨⟨by norm_num, fun y z => ?_⟩, fun H ⟨_, h⟩ => ?_⟩
+  · rw [hsub]
+    refine (norm_sum_smul_euclideanProj_le _).trans ?_
+    rw [EuclideanSpace.norm_eq, EuclideanSpace.norm_eq, ← abs_two, ← Real.sqrt_sq_eq_abs,
+      ← Real.sqrt_mul (sq_nonneg _), Finset.mul_sum]
+    refine Real.sqrt_le_sqrt (Finset.sum_le_sum fun i _ => ?_)
+    have hq : (1 : ℝ) ≤ ((((i : ℕ) : ℝ) + 1) ^ 2) ^ 2 :=
+      one_le_pow₀ (one_le_pow₀ (by linarith [(i : ℕ).cast_nonneg (α := ℝ)]))
+    simp only [Real.norm_eq_abs, sq_abs, PiLp.sub_apply]
+    rw [div_pow]
+    calc (2 * (y i - z i)) ^ 2 / ((((i : ℕ) : ℝ) + 1) ^ 2) ^ 2 ≤ (2 * (y i - z i)) ^ 2 :=
+          div_le_self (sq_nonneg _) hq
+      _ = 2 ^ 2 * (y i - z i) ^ 2 := by ring
+  · have h0 := h (EuclideanSpace.single ⟨0, hd⟩ 1) 0
+    rw [hsub] at h0
+    have h1 := (abs_le_norm_sum_smul_euclideanProj _ ⟨0, hd⟩).trans h0
+    simpa using h1
 
 example := isLeast_smoothness_l2 (d := 1) one_pos 0
 
@@ -62,7 +105,30 @@ theorem isLeast_smoothness_linfty {d : ℕ} (xstar : Fin d → ℝ) :
     IsLeast {H : ℝ | 0 ≤ H ∧ ∀ y z : Fin d → ℝ,
       ‖fderiv ℝ (syntheticLoss xstar) y - fderiv ℝ (syntheticLoss xstar) z‖ ≤ H * ‖y - z‖}
       (linftySmoothness d) := by
-  sorry
+  have hsub (y z : Fin d → ℝ) :
+      fderiv ℝ (syntheticLoss xstar) y - fderiv ℝ (syntheticLoss xstar) z =
+      ∑ i, (2 * (y i - z i) / (((i : ℕ) : ℝ) + 1) ^ 2) • ContinuousLinearMap.proj i := by
+    rw [fderiv_syntheticLoss, fderiv_syntheticLoss, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    ext v
+    simp only [sub_apply, smul_apply, smul_eq_mul, ContinuousLinearMap.proj_apply]
+    ring
+  refine ⟨⟨by unfold linftySmoothness; positivity, fun y z => ?_⟩, fun H ⟨hH, h⟩ => ?_⟩
+  · rw [hsub, norm_sum_smul_proj, linftySmoothness, Finset.sum_mul]
+    refine Finset.sum_le_sum fun i _ => ?_
+    have hi := norm_le_pi_norm (y - z) i
+    rw [Real.norm_eq_abs, Pi.sub_apply] at hi
+    rw [mul_div_right_comm, abs_mul, abs_of_pos (by positivity)]
+    exact mul_le_mul_of_nonneg_left hi (by positivity)
+  · have h0 := h (fun _ => 1) 0
+    rw [hsub, norm_sum_smul_proj, sub_zero] at h0
+    have hn : ‖(fun _ => 1 : Fin d → ℝ)‖ ≤ 1 :=
+      pi_norm_le_iff_of_nonneg zero_le_one |>.2 fun _ => by simp
+    calc linftySmoothness d = ∑ i : Fin d, |2 * (1 - 0) / (((i : ℕ) : ℝ) + 1) ^ 2| := by
+          simp only [linftySmoothness, sub_zero, mul_one]
+          exact Finset.sum_congr rfl fun i _ => (abs_of_pos (by positivity)).symm
+      _ ≤ H * ‖(fun _ => 1 : Fin d → ℝ)‖ := by simpa using h0
+      _ ≤ H := by nlinarith
 
 /-- §3.1: `∑_{i=1}^∞ 2/i² = π²/3`. -/
 theorem hasSum_two_div_sq : HasSum (fun n : ℕ => 2 / ((n : ℝ) + 1) ^ 2) (π ^ 2 / 3) := by

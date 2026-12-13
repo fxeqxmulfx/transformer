@@ -6,6 +6,7 @@ public import Transformer.AdamWImplicitBias.Section2_SteepestDescent
 public import Transformer.AdamWImplicitBias.Section3_ConvexSetting
 public import Transformer.AdamWImplicitBias.Section3_ConvexRates
 public import Transformer.AdamWImplicitBias.Section3_DescentLemma
+public import Transformer.AdamWImplicitBias.Section3_DiagonalQuadratic
 public import Transformer.AdamWImplicitBias.Section3_SyntheticExample
 public import Transformer.AdamWImplicitBias.Section3_KKT
 public import Transformer.AdamWImplicitBias.Section3_RunBounds
