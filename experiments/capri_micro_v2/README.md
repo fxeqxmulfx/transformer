@@ -134,6 +134,16 @@ and one per block and kind of signal. Two tests check it:
   multiplicative products;
 - block 0's pre-activations are exactly `f(a) + g(b)`, and block 1's are not.
 
+`neurons W D H OUT.csv FILE.bin...` (`src/neurons.rs`, S14 of `task.md`) reads each unit of block 0
+as a max-margin neuron of Morwani et al. (arXiv 2311.07568, §4). Unit `k` reads `u(a) + v(b)` with
+`u(a) = Up_k · r_a` and `v(b) = Up_k · J r_b`, and its write reaches logit `q` through
+`w(q) = Down_k · r_q`, exactly at depth 1. For each of `u`, `v` and `w`, indexed by the discrete
+log, the command gives the dominant character `χ_k` (`k` and `96 − k` folded), its share of the
+power without the constant, and the alignment `cos(φ_u − φ_v − φ_w)` at the dominant `k` of `u`.
+The alignment is the sign with which the quadratic part of SiLU helps the label. Tests check
+that synthetic single-frequency units are read with their frequency and alignment, and that the
+signals rebuild the pre-activations and the depth-1 logits exactly.
+
 `decompose W D H SEED OUT FILE.bin...` (`src/decompose.rs`, S10 of `task.md`) follows the logits
 through characters. On the units `a, b, q ≠ 0`, it takes the logits less each cell's mean over
 `q` and splits them into five orthogonal parts:

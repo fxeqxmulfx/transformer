@@ -13,6 +13,7 @@ mod flow;
 mod gpu;
 mod lazy;
 mod model;
+mod neurons;
 mod probe;
 mod recipe;
 mod rest;
@@ -637,6 +638,32 @@ fn characters(args: &[String], input_norm: bool) -> Result<()> {
     Ok(())
 }
 
+/// `neurons WIDTH DEPTH HIDDEN OUT.csv FILE.bin...` (S14 of `task.md`): each unit of block 0 read
+/// as a max-margin neuron of arXiv 2311.07568, one row of `neurons::HEADER` per unit and checkpoint
+/// in `OUT.csv`, and a summary line per checkpoint.
+fn neurons(args: &[String], input_norm: bool) -> Result<()> {
+    let [width, depth, hidden, out, files @ ..] = args else {
+        return Err("usage: neurons WIDTH DEPTH HIDDEN OUT.csv FILE.bin...".into());
+    };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    if input_norm {
+        return Err("neurons reads mask 643, where block 0 reads x₀ itself".into());
+    }
+    let mut out = std::fs::File::create(out)?;
+    writeln!(out, "{}", neurons::HEADER)?;
+    for file in files {
+        let file = Path::new(file);
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let (rows, summary) = neurons::checkpoint(epoch, &State::load(file)?.params, shape);
+        for row in rows {
+            writeln!(out, "{row}")?;
+        }
+        println!("{summary}");
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -759,6 +786,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "characters") {
         return characters(&args[1..], input_norm);
+    }
+    if args.first().is_some_and(|c| c == "neurons") {
+        return neurons(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);

@@ -996,3 +996,58 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       as a false path. Every lapse seen here is one cell near zero margin while the held-out loss
       falls. The one contrary datum is from another recipe: W32/D4 seed 29 (lr 0.1, ε 3e-4) lapses
       again from e22871.
+- S14: why the Dirichlet basis: margin maximization (`neurons`, `src/neurons.rs`; user's choice).
+  - Source: Morwani et al., arXiv 2311.07568 (local in `papers/`), §3 and Theorem `thm:cyclic`
+    of §4. A network `Σ_i (u_i(a) + v_i(b))² w_i` (one hidden layer, x², no bias, one-hot inputs)
+    trained on the *whole* table of `ℤ_p`, `p` prime, `m ≥ 4(p − 1)`: every network of maximal
+    `L_{2,3}` margin has
+    - (P1) neurons of one frequency ζ in u, v and w;
+    - (P3) phases with θ_u + θ_v = θ_w;
+    - (P2) every frequency 1..(p−1)/2 used.
+
+    The link to training is Wei et al. 2019: as the L_{2,3} penalty λ → 0, the global minimizers'
+    normalized margin tends to the maximum. On the units, `a/b` is subtraction in ℤ/96 through
+    the discrete log, so the frequencies are the Dirichlet characters χ_k. Not in Lean (INDEX.md
+    has no 2311.07568).
+  - Gaps to this model:
+    - SiLU, RMSNorm and a residual instead of x², so not homogeneous;
+    - tied embeddings `r` read through Up and Down instead of free u, v, w;
+    - a training half instead of the whole table;
+    - AdamW (late: momentum SGD in the ε regime, S13) instead of the λ → 0 limit;
+    - 96 is not prime: the theorem is stated for prime p, and §6 says that for general groups
+      only a subset of representations may be used.
+  - Method: unit k of block 0, `u(a) = Up_k·r_a`, `v(b) = Up_k·J r_b`, `w(q) = Down_k·r_q`; exact
+    at D = 1 (tests rebuild the pre-activations and the D = 1 logits to 1e-12). Each is DFT'd over
+    ℤ/96 by discrete log, with ±k folded:
+    - conc: the dominant k's share of the power without the constant (the paper's "maximum
+      normalized power");
+    - same k: the share of strength `rms u · rms v · rms w` whose three dominant k agree;
+    - align: cos(φ_u − φ_v − φ_w) at u's k, the sign with which SiLU's x²/4 term helps the label
+      (division: log q = log a − log b).
+  - Runs: `runs/hold/neurons-s*.csv`, W128/D1/H128, lr 0.001, wd 0, ε 1e-8 (`runs/hold`), at
+    each seed's `--hold` stop; s11 also at e0–e8064.
+
+    | checkpoint      | conc u/v/w (median) | same k    | align median / weighted | k ≥ 1% of strength |
+    |-----------------|---------------------|-----------|-------------------------|--------------------|
+    | s11 e0          | 0.087/0.089/0.089   | 0.00      | −0.16 / −0.09           | 34                 |
+    | s11 e250        | 0.30/0.35/0.40      | 0.82      | 0.98 / 0.94             | 8                  |
+    | s11 e2750       | 0.73/0.69/0.75      | 0.90      | 0.97 / 0.93             | 10                 |
+    | s11 e8064       | 0.73/0.74/0.78      | 0.90      | 0.97 / 0.92             | 11                 |
+    | 10 seeds, stop  | 0.60–0.80           | 0.86–0.93 | 0.96–0.98 / 0.91–0.94   | 10–15              |
+
+  - Result:
+    - P3 holds: the phases sum as the max-margin neuron's, align 0.96–0.98 against −0.16 at
+      init, from e250 on.
+    - P1 half holds: u, v and w share one frequency on 86–93% of the strength, but each unit
+      keeps 60–80% of its power there, against ≈ 1 for x² with L_{2,3} and ≈ 0.9 for ReLU with
+      L2 in the paper.
+    - P2 fails: 10–15 frequencies carry ≥ 1% of the strength and 6–8 carry ≥ 8%, a different set
+      per seed (s11: 7, 12, 22, 23, 43, 45, 47; s17: 6, 7, 9, 10, 26, 37, 44, 19).
+    - Reading: the units have the shape of max-margin neurons, set early (e250). The network is
+      not at the full table's maximum margin, which uses every frequency and has every cell on
+      the margin.
+    - The open question for convergence: what the maximum margin is on the *training half*. On
+      the whole table it is the clock, uniform on every cell. On a half, the dual certificate
+      `q*` must live on the training cells, and the uniform `q` no longer diagonalizes in
+      characters. Whether the half's max-margin network still answers the held-out cells is
+      unknown. It decides whether margin maximization (the late flow, S7) generalizes.
