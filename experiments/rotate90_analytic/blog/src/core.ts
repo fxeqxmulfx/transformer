@@ -188,8 +188,13 @@ function setMotion(state: State, id: MotionId, motion: Motion): State {
   return { ...state, motions: { ...state.motions, [id]: motion } };
 }
 
-/** Moves every running animation toward its target by `seconds` of its speed; Infinity finishes them. */
+/**
+ * Moves every running animation toward its target by `seconds` of its speed; Infinity finishes
+ * them. Time that is not positive moves nothing: a display frame can report a moment before the
+ * animation was woken, and a step backward from frame 0 would leave a frame no figure draws.
+ */
 function advance(motions: Motions, seconds: number): Motions {
+  if (!(seconds > 0)) return motions;
   let next = motions;
   for (const id of Object.keys(motionSpans) as MotionId[]) {
     const { frame, target } = motions[id];

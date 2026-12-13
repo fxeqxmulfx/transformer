@@ -192,6 +192,20 @@ describe("animated figures", () => {
     expect(transition(done, { type: "advance-motions", seconds: 1 })).toBe(done);
   });
 
+  it("never step backward, whatever time a display frame reports", () => {
+    // A display frame's timestamp is when the frame began, which can come before the moment the
+    // animation was woken: the first step of a playback could then be negative, and frame 0 fell
+    // to -0.5, which no figure can draw.
+    const playing = transition(start, { type: "play-motion", id: "roots" });
+    expect(transition(playing, { type: "advance-motions", seconds: -0.03 })).toBe(playing);
+    const halfway = transition(transition(start, { type: "set-walk-order", byLog: true }), { type: "advance-motions", seconds: 0.5 });
+    const reversing = transition(halfway, { type: "set-walk-order", byLog: false });
+    expect(reversing.motions.order.frame).toBeGreaterThan(0);
+    expect(reversing.motions.order.target).toBe(0);
+    expect(transition(reversing, { type: "advance-motions", seconds: -1 })).toBe(reversing);
+    expect(transition(playing, { type: "advance-motions", seconds: Number.NaN })).toBe(playing);
+  });
+
   it("pause where they are, seek within their span, and finish at once for reduced motion", () => {
     const playing = transition(transition(start, { type: "seek-motion", id: "roots", frame: 10 }), { type: "play-motion", id: "roots" });
     expect(playing.motions.roots).toEqual({ frame: 10, target: 96 });

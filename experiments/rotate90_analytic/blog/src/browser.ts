@@ -40,9 +40,12 @@ export function startMotions() {
   let last = 0;
   const step = (time: number) => {
     request = 0;
-    const seconds = reduce.matches ? Infinity : Math.min(time - last, 100) / 1000;
+    // A frame's timestamp is when the frame began, and can precede the `last` that `wake` read.
+    const seconds = reduce.matches ? Infinity : Math.min(Math.max(time - last, 0), 100) / 1000;
     last = time;
     send({ type: "advance-motions", seconds });
+    // A step of zero seconds leaves the state as it was, so no subscriber asks for the next frame.
+    wake();
   };
   const wake = () => {
     if (request || !moving(store.getState())) return;
