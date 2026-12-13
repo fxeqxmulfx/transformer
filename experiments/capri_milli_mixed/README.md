@@ -86,7 +86,8 @@ one after another on the null stream:
   parts each: a launch of one block's 128 × 128 weights over 1,536 rows has 16 thread blocks
   for the 70 SMs of the RTX 5070 Ti, the batched one 256. Its tiles come through a ring of three
   stages in shared memory, each step of 32 values of the inner dimension copied by `cp.async`
-  two steps before the warps multiply it.
+  two steps before the warps multiply it. B keeps a run of `k` of its four pieces of 16 columns side by
+  side, so that one `ldmatrix.x4` takes two pieces.
 - `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
   lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
   AdamW, and LeRoPE's angles.
@@ -158,6 +159,7 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | the weights' gradients of all blocks at once | 2.22 | | 17.7 | |
 | attention's backward a thread a lane, not three | 2.09 | 4.29 | 17.3 | 2.67 |
 | the GEMM's tiles through a ring of 3 stages, `cp.async` | 1.85 | 4.20 | 17.3 | 2.62 |
+| B's fragments four 8 × 8 pieces a load, not two | 1.84 | 4.14 | 17.3 | 2.58 |
 
 ## Runs
 

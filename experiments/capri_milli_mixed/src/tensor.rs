@@ -61,7 +61,7 @@ pub mod kernels {
         cstride: u32,
     ) {
         let sa: shared<[u32; 3648], 16>;
-        let sb: shared<[u32; 3648], 16>;
+        let sb: shared<[u32; 3168], 16>;
         let (c, g, w, bx, by, ny, k8, kend8, e, row, unit): (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
         let past: pred;
         let at: u64;
@@ -109,11 +109,14 @@ pub mod kernels {
         let (base_a, base_b, put_a, put_b, get_a, get_b): (u32, u32, u32, u32, u32, u32);
         mov.u32(base_a, sa);
         mov.u32(base_b, sb);
-        // The pieces the thread copies, `72 w + 18 c + g` and 8 on, and the one lane `l` of warp `w`
-        // reads, `72 w + l` of A and `l` of B, of k's first run, in stage 0.
+        // The pieces the thread copies, `72 w + 18 c + g` of A and `66 c + 16 w + g` of B and 8 on,
+        // and the one lane `l` of warp `w` reads, `72 w + l` of A and `l` of B, of k's first run,
+        // in stage 0.
         mad.lo.u32(e, w, 72, g);
         mad.lo.u32(e, c, 18, e);
         mad.lo.u32(put_a, e, 16, base_a);
+        mad.lo.u32(e, c, 66, g);
+        mad.lo.u32(e, w, 16, e);
         mad.lo.u32(put_b, e, 16, base_b);
         mad.lo.u32(e, g, 4, c);
         mad.lo.u32(get_b, e, 16, base_b);
@@ -147,6 +150,7 @@ pub mod kernels {
         label(each_triple);
         for st in 0..3 {
             let (put, get) = ((4864 * st) as u32, (4864 * ((st + 1) % 3)) as u32);
+            let (putb, getb) = ((4224 * st) as u32, (4224 * ((st + 1) % 3)) as u32);
             // Never so of `split8` a multiple of 4; it keeps `rr` from wrapping.
             setp.ge.u32(past, rr, stop);
             if past {
@@ -212,7 +216,7 @@ pub mod kernels {
                 bra(copied);
             }
             for j in 0..2 {
-                let o = put + (128 * j) as u32;
+                let (o, ob) = (put + (128 * j) as u32, putb + (128 * j) as u32);
                 // A's piece j. Along k: row `rm` (j = 0) or `rm + 32 nctaid.y`, run `rr + c`. Down k:
                 // row `8 (rr + c) + g` of k, run `um` or `um + 4 nctaid.y`.
                 if TA == 0 {
@@ -258,7 +262,7 @@ pub mod kernels {
                     }
                 }
                 mad.wide.u32(at, e, 16, b);
-                cp.r#async.ca.shared.global([put_b + o], [at], 16);
+                cp.r#async.ca.shared.global([put_b + ob], [at], 16);
             }
             bra(copied);
             // A round at an edge of A or B: loads, zeros past them, and stores, of the stage alike.
@@ -376,9 +380,9 @@ pub mod kernels {
                 bra(copied);
             }
             for j in 0..2 {
-                let o = put + (128 * j) as u32;
+                let (o, ob) = (put + (128 * j) as u32, putb + (128 * j) as u32);
                 st.shared.v4.b32([put_a + o], (va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]));
-                st.shared.v4.b32([put_b + o], (vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]));
+                st.shared.v4.b32([put_b + ob], (vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]));
             }
             label(copied);
             setp.lt.u32(past, rr, kq);
@@ -387,7 +391,8 @@ pub mod kernels {
             }
             for ks in 0..2 {
                 // Of k's runs `2 ks` and `2 ks + 1`: a0 and a1, then a2 and a3, of the warp's 16 rows;
-                // and of pieces of 16 columns `t`, b0 of its two tiles of 8, then b1.
+                // and of pieces of 16 columns `t`, b0 of its two tiles of 8, then b1, of two pieces
+                // at once, `t = 2 tp` by lanes 0 to 15 and `2 tp + 1` by 16 to 31.
                 for half in 0..2 {
                     let o = get + (288 * (2 * ks + half)) as u32;
                     if TA == 0 {
@@ -395,13 +400,20 @@ pub mod kernels {
                     } else {
                         ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
                     }
-                    for t in 0..4 {
-                        let p = get + (1152 * t + 288 * (2 * ks + half)) as u32;
-                        let f = 4 * t + half;
+                    for tp in 0..2 {
+                        let p = getb + (1056 * (2 * ks + half) + 512 * tp) as u32;
+                        let f = 8 * tp + half;
                         if TB == 1 {
-                            ldmatrix.sync.aligned.m8n8.x2.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                            ldmatrix.sync.aligned.m8n8.x4.shared.b16((bf[f], bf[f + 2], bf[f + 4], bf[f + 6]), [get_b + p]);
                         } else {
-                            ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                            ldmatrix
+                                .sync
+                                .aligned
+                                .m8n8
+                                .x4
+                                .trans
+                                .shared
+                                .b16((bf[f], bf[f + 2], bf[f + 4], bf[f + 6]), [get_b + p]);
                         }
                     }
                 }
