@@ -1067,3 +1067,17 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     solution holds. The implication is the bound above: below 1.49e-4 every held-out cell is
     answered. The hypothesis is the limit. Not shown; W128/D1 at lr 0.01, ε 1e-8 bottomed at
     1.56e-3 and rose (S13).
+  - Under that hypothesis, does the model learn in the Dirichlet basis (user)?
+    - Output: yes. The task part f(a/(bq)) = Σ_k c_k χ_k(a)χ̄_k(b)χ̄_k(q) is the cell average of z̃,
+      so f(0) − f(d) is the mean over unit cells of z(label) − z(label shifted by d). Each term is
+      at least its cell's margin, so task margin ≥ mean margin ≥ min margin (s11 e10000: 26.2 ≥
+      20.3 train, 1.4 held). If both losses tend to 0, every margin grows without bound and so does
+      the clock's.
+    - Uniqueness: the characters are the joint eigenvectors of the group's shifts, the only basis
+      in which the task is diagonal, up to relabeling k. In Lean: flat through ψ
+      (`isFlat_divKernel`), rank one through each χ_k (`rank_one_and_flat_sixTasks`).
+    - Not implied:
+      - that the units are single-character (measured in S9 and S14, not derived; max margin
+        would derive it, the deferred hypothesis);
+      - which frequencies, or how many (f(0) > f(d) for d ≠ 0 needs only a few);
+      - that the rest vanishes.
