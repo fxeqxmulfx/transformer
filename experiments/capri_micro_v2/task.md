@@ -1051,8 +1051,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       `q*` must live on the training cells, and the uniform `q` no longer diagonalizes in
       characters. Whether the half's max-margin network still answers the held-out cells is
       unknown. It decides whether margin maximization (the late flow, S7) generalizes.
-  - Working hypothesis (user, 2026-12-14): the training half's max-margin network keeps the
-    solution, i.e. answers every held-out cell. Not computed. The check would be a CPU trainer
+  - Earlier working hypothesis (user, 2026-12-14), replaced below: the training half's max-margin
+    network keeps the solution, i.e. answers every held-out cell. Not computed. The check would be a CPU trainer
     of `Σ(u_a + v_b)² w` (384 units, CE + L_{2,3}, λ → 0) on ℤ/96: first the whole table against
     the theorem, then seed 11's half against its held-out cells; about 2–3 hours, with the risk of
     a KKT point short of the maximum. Deferred.
@@ -1063,6 +1063,7 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       again for 170, 44 and 33 epochs after its first crossing, with no miss.
     - s23's continuation lapses at 7.8e-4 while its loss falls 8.0e-4 → 5.6e-4 (e1759 → e2659).
       Above the threshold, lapses and a falling loss coexist.
-    - So "held-out loss → 0" implies permanent holding, the hypothesis in measurable form. That
-      it keeps falling to 0 is not shown. W128/D1 at lr 0.01, ε 1e-8 bottomed at 1.56e-3 and
-      rose (S13).
+  - Working hypothesis (user, 2026-12-14): along training the held-out loss tends to 0, so the
+    solution holds. The implication is the bound above: below 1.49e-4 every held-out cell is
+    answered. The hypothesis is the limit. Not shown; W128/D1 at lr 0.01, ε 1e-8 bottomed at
+    1.56e-3 and rose (S13).
