@@ -78,8 +78,9 @@ describe("translations", () => {
     (_, __, original, article) => {
       // A reference to a paper by one author keeps its name and English title in every language.
       const reference = /\(arXiv \d{4}\.\d{4,5}\)$/;
+      const oneAuthor = (text: string) => reference.test(text) && !/ et al\.|^[^,]*, [^,]* and /.test(text);
       const english = new Set(
-        texts(original).filter((text) => text.length > 40 && !text.startsWith("Lean:") && !reference.test(text)),
+        texts(original).filter((text) => text.length > 40 && !text.startsWith("Lean:") && !oneAuthor(text)),
       );
       for (const text of texts(article)) expect(english.has(text)).toBe(false);
     },
