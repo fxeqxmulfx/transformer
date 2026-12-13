@@ -54,5 +54,30 @@ export const dirichletClocks: Article = {
         "Waves on 96 points are the natural coordinates for addition modulo 96. Division modulo 97 does not look like addition at all. Or does it?",
       ],
     },
+    {
+      title: "What are the waves of multiplication?",
+      paragraphs: [
+        "Division undoes multiplication, so the waves we want should come through multiplication the way exp(ikθ) comes through a shift: multiplying the input should only turn them. On the positive real numbers you already know the tool for this. The natural logarithm turns multiplication into addition, ln(xy) = ln x + ln y.",
+        "So read a wave through the logarithm: w(x) = exp(iω ln x), an arrow that turns as ln x grows, at a rate set by the real number ω. Before reading on, work out what happens to w when x is multiplied by a constant c.",
+        "w(cx) = exp(iω(ln c + ln x)) = exp(iω ln c) · w(x). Multiplying the input by c only turns the arrow, by the angle ω ln c. These are the waves of multiplication, and they are nothing new: Fourier waves, read through the logarithm. (Analysts know this change of variables as the Mellin transform; we will not need it.)",
+        "Our numbers are the remainders 1, …, 96, multiplied modulo 97. To copy the trick, we need a logarithm for them: some way to turn multiplying remainders into adding numbers.",
+      ],
+    },
+    {
+      title: "Is there a logarithm for remainders?",
+      paragraphs: [
+        "Start at 1 and keep multiplying by 5, keeping only the remainder after division by 97: 1, 5, 25, then 125, which leaves 28, then 140, which leaves 43, then 215, which leaves 21. The walk goes on 8, 40, 6, 30. What comes after 30?",
+        "5 × 30 = 150, which leaves 53. Keep going and something remarkable happens: the walk visits every remainder from 1 to 96 exactly once, and only at step 96 does it return to 1. Not every starting number does this. The powers of 2 return to 1 after 48 steps, and so do the powers of 3, each having visited only half of the remainders; the powers of 4 return after 24. A number whose powers visit every nonzero remainder is called a primitive root, and 5 is the smallest primitive root modulo 97.",
+        "So every remainder a has a step number, the n with 5ⁿ ≡ a (mod 97). Call it the discrete logarithm of a and write it log a: log 1 = 0, log 5 = 1, log 25 = 2, log 28 = 3. Now test the property that made ln useful, on the smallest case we have. 5 × 25 = 125 ≡ 28, and log 5 + log 25 = 1 + 2 = 3 = log 28.",
+        "It holds in general, with one twist. If 5ⁿ ≡ a and 5ᵐ ≡ b, then ab ≡ 5ⁿ⁺ᵐ, so log(ab) = log a + log b, where the sum is counted modulo 96: the step numbers go around a circle of 96, because 5⁹⁶ ≡ 1 brings the walk back to its start. The remainder 0 has no logarithm, since no power of 5 is 0. Row 0 of the table, where every answer is 0, will get its own remark later.",
+        "Figure 2 draws the walk. The remainders sit around a circle, first in their natural order, 1 to 96 counterclockwise from the right, like the hours on a clock face run backwards. Before you switch the order, guess what the walk will look like when each remainder is placed by its logarithm instead.",
+      ],
+      dirichlet: "walk",
+      closingParagraphs: [
+        "In the natural order the walk is a tangle of chords: multiplying by 5 throws you across the circle with no visible rule. Placed by their logarithm, the same remainders line up so that every multiplication by 5 is a step of one notch, and the tangle unwinds into a polygon.",
+        "Multiplying by any remainder c is then a turn by log c notches, the same turn wherever you start. Multiplication modulo 97 has become rotation of a circle of 96 notches, which is addition modulo 96. Division is turning back: log(a/b) = log a − log b. For example, log 28 − log 5 = 3 − 1 = 2 = log 25, and indeed 28 / 5 = 25, since 5 × 25 = 125 ≡ 28.",
+        "And a circle of 96 notches is exactly where the waves of Figure 1 live.",
+      ],
+    },
   ],
 };

@@ -1,0 +1,43 @@
+import { motionSpans } from "../core.ts"
+import { send, startMotions } from "../browser.ts"
+import { order } from "../dirichlet.ts"
+import { walkView } from "./dirichlet-walk.ts"
+
+<store-slice/walk select=(state => state.motions.walk)/>
+<store-slice/reorder select=(state => state.motions.order)/>
+<const/steps=(Math.floor(walk.frame))/>
+<const/running=(walk.frame !== walk.target)/>
+<const/byLog=(reorder.target === 1)/>
+<const/view=(walkView(steps, reorder.frame))/>
+<script>
+  startMotions();
+</script>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 2. Multiplying by 5 again and again, modulo 97, with the remainders in their natural order or placed by their logarithm</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.35 -1.35 2.7 2.7" role="img" aria-label=(`The remainders 1 to 96 on a circle, ${byLog ? "placed by logarithm" : "in natural order"}; ${steps} steps of the walk drawn as chords`)>
+    <circle class="dirichlet-rim" r="1"/>
+    <for|tick| of=view.ticks>
+      <circle class="dirichlet-corner" cx=tick.x cy=tick.y r="0.016"/>
+    </for>
+    <path class="dirichlet-chain dirichlet-thin" d=view.path/>
+    <circle class="dirichlet-tip" cx=view.current.x cy=view.current.y r="0.04"/>
+    <for|label| of=view.labels>
+      <text class=(label.current ? "dirichlet-dial dirichlet-current" : "dirichlet-dial") x=label.x y=label.y transform=label.rotate text-anchor=label.anchor dominant-baseline="middle">${label.a}</text>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Order of the remainders">
+      <span>Order</span>
+      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-walk-order", byLog: false }))>Natural</button>
+      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-walk-order", byLog: true }))>By logarithm</button>
+    </div>
+    <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "walk" }))>
+      ${running ? "Pause" : "Play"}
+    </button>
+    <label class="analysis-slider">
+      Steps: ${steps} of ${order}
+      <input type="range" min="0" max=motionSpans.walk.end step="1" value=steps valueChange=((value) => send({ type: "seek-motion", id: "walk", frame: Number(value) }))/>
+    </label>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

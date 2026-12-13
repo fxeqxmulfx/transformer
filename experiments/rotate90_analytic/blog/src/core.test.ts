@@ -201,6 +201,17 @@ describe("animated figures", () => {
     expect(transition(playing, { type: "advance-motions", seconds: Infinity }).motions.roots).toEqual({ frame: 96, target: 96 });
   });
 
+  it("reorder the walk by logarithm and back, from wherever the reordering is", () => {
+    expect(start.motions.walk).toEqual({ frame: 96, target: 96 });
+    expect(start.motions.order).toEqual({ frame: 0, target: 0 });
+    const byLog = transition(start, { type: "set-walk-order", byLog: true });
+    expect(byLog.motions.order).toEqual({ frame: 0, target: 1 });
+    const halfway = transition(byLog, { type: "advance-motions", seconds: 0.5 });
+    expect(halfway.motions.order.frame).toBeCloseTo(0.3, 12);
+    const back = transition(halfway, { type: "set-walk-order", byLog: false });
+    expect(back.motions.order).toEqual({ frame: halfway.motions.order.frame, target: 0 });
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);

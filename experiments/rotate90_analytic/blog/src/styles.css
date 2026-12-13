@@ -913,6 +913,10 @@ h1, h2, h3, p, figure { margin: 0; }
 .dirichlet-origin { fill: var(--ink); }
 .dirichlet-chain { fill: none; stroke: var(--dirichlet-ink); stroke-width: 1.5px; stroke-linejoin: round; }
 .dirichlet-label { font-size: .12px; fill: var(--muted); }
+.dirichlet-dial { font-size: .062px; fill: var(--muted); }
+.dirichlet-current { fill: var(--dirichlet-warm); font-weight: 700; }
+.dirichlet-thin { stroke-width: 1px; }
+.dirichlet-wide { max-width: 26rem; }
 .dirichlet-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 650; }
 .dirichlet-choices span { margin-right: .2rem; }
 .dirichlet-choices button { min-width: 2.4rem; }

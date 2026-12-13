@@ -1,7 +1,8 @@
 import { motionSpans, rootsFrequencies } from "../core.ts"
 import { send, startMotions } from "../browser.ts"
 import { order } from "../dirichlet.ts"
-import { complex, rootsView } from "./dirichlet-roots.ts"
+import { complex } from "./dirichlet-draw.ts"
+import { rootsView } from "./dirichlet-roots.ts"
 
 <store-slice/k select=(state => state.dirichlet.rootsFrequency)/>
 <store-slice/motion select=(state => state.motions.roots)/>

@@ -37,6 +37,8 @@ type DepthComparison = "scale" | "beforeScale";
 /** The animated figures: where each one ends and how many frames it runs a second. */
 export const motionSpans = {
   roots: { end: 96, speed: 16 },
+  walk: { end: 96, speed: 8 },
+  order: { end: 1, speed: 0.6 },
 } as const;
 export type MotionId = keyof typeof motionSpans;
 /** An animation at `frame`, running toward `target`; it stands still when the two are equal. */
@@ -84,7 +86,8 @@ export type Message =
   | { type: "pause-motion"; id: MotionId }
   | { type: "seek-motion"; id: MotionId; frame: number }
   | { type: "advance-motions"; seconds: number }
-  | { type: "set-roots-frequency"; k: RootsFrequency };
+  | { type: "set-roots-frequency"; k: RootsFrequency }
+  | { type: "set-walk-order"; byLog: boolean };
 
 export type Send = (message: Message) => void;
 
@@ -98,7 +101,11 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
-  motions: { roots: { frame: motionSpans.roots.end, target: motionSpans.roots.end } },
+  motions: {
+    roots: { frame: motionSpans.roots.end, target: motionSpans.roots.end },
+    walk: { frame: motionSpans.walk.end, target: motionSpans.walk.end },
+    order: { frame: 0, target: 0 },
+  },
   dirichlet: { rootsFrequency: 1 },
 };
 
@@ -221,6 +228,8 @@ export function transition(state: State, message: Message): State {
     }
     case "set-roots-frequency":
       return { ...state, dirichlet: { ...state.dirichlet, rootsFrequency: message.k } };
+    case "set-walk-order":
+      return setMotion(state, "order", { frame: state.motions.order.frame, target: message.byLog ? 1 : 0 });
   }
 }
 
