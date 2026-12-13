@@ -105,6 +105,28 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
+Four commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
+
+- `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
+  checkpoints it gives the held-out cell of least margin. It also extrapolates the first
+  checkpoint's AdamW step over the epochs between them and compares the predicted margin changes
+  of the held-out cells with the actual ones.
+- `rivals W D H DIR SEED LR:WD:EPS` writes `DIR/rivals.csv`. It takes the 8 held-out cells of
+  least margin at the last checkpoint and gives, at every checkpoint, each cell's strongest wrong
+  class and its margin.
+- `readout W DIR` writes `DIR/readout.csv`, the geometry of the readout rows `r_q` of the units
+  ordered by `log₅`:
+  - `d_Δ = mean_q ‖r_q − r_{q·5^Δ}‖² / mean_q ‖r_q‖²` for `Δ = 1..48`;
+  - the power `p_k` at multiplicative frequency `k`, with `96 − k` folded in.
+
+  A test checks `d_Δ = 2 Σ_k p_k (1 − cos 2πkΔ/96)`.
+- `attribute W D H EARLY LATE A B RIVAL` prints the margin of cell `(A, B)` against `RIVAL` at
+  two checkpoints. For each group of weights (the embedding rows of `A`, `B`, the label and the
+  rival; the other rows; `up` and `down` of every block) it also prints two changes of that
+  margin:
+  - from reverting the group to `EARLY` inside `LATE`;
+  - from moving the group alone to `LATE` inside `EARLY`.
+
 ## Runs
 
 All runs use β = (0.9, 0.98), batches of 512 and a constant rate. A trial is rate : decay : ε.

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod data;
+mod drift;
 mod edge;
 mod engine;
 mod gpu;
@@ -103,9 +104,10 @@ fn adamw(trial: &str) -> Result<AdamW> {
     Ok(AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? })
 }
 
-/// `metrics|spectra WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS`: for each checkpoint `DIR/e*.bin` of
+/// `metrics|spectra|drift WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS`: for each checkpoint `DIR/e*.bin` of
 /// that run, one row of `probe::HEADER` in `DIR/metrics.csv` (S1, S2 of `task.md`), or one row of
-/// `spectrum::HEADER` in `DIR/spectra.csv` (S3).
+/// `spectrum::HEADER` in `DIR/spectra.csv` (S3), or one row of `drift::HEADER` per pair of
+/// consecutive checkpoints in `DIR/drift.csv` (S7a).
 fn measure(cmd: &str, args: &[String]) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial] = args else {
         return Err(format!("usage: {cmd} WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS").into());
@@ -121,10 +123,48 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
     files.sort();
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
-    let (name, header) =
-        if cmd == "metrics" { ("metrics.csv", probe::HEADER) } else { ("spectra.csv", spectrum::HEADER) };
+    let (name, header) = match cmd {
+        "metrics" => ("metrics.csv", probe::HEADER),
+        "spectra" => ("spectra.csv", spectrum::HEADER),
+        "drift" => ("drift.csv", drift::HEADER),
+        _ => ("rivals.csv", "epoch,cells"),
+    };
     let mut out = std::fs::File::create(dir.join(name))?;
     writeln!(out, "{header}")?;
+    if cmd == "rivals" {
+        // S7: the 8 held-out cells of least margin at the last checkpoint, and their rivals at each.
+        let last = State::load(files.last().ok_or("no checkpoint")?)?;
+        engine.restore(&last)?;
+        let (_, _, m) = probe::margins(&mut engine, &split.heldout)?;
+        let mut order: Vec<usize> = (0..m.len()).collect();
+        order.sort_by(|&i, &j| m[i].total_cmp(&m[j]));
+        let cells: Vec<data::Row> = order[..8].iter().map(|&i| split.heldout[i]).collect();
+        for file in files {
+            let epoch: usize =
+                file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+            engine.restore(&State::load(&file)?)?;
+            let row = format!("{epoch},{}", drift::rivals(&mut engine, &cells)?);
+            writeln!(out, "{row}")?;
+            println!("{row}");
+        }
+        return Ok(());
+    }
+    if cmd == "drift" {
+        // S7a: each checkpoint after the first update against the next one.
+        let mut previous: Option<(usize, State)> = None;
+        for file in files {
+            let epoch: usize =
+                file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+            let state = State::load(&file)?;
+            if let Some((e0, s0)) = previous.as_ref().filter(|(_, s)| s.step > 0) {
+                let row = drift::row(&mut engine, &split, adamw, (*e0, s0), (epoch, &state))?;
+                writeln!(out, "{row}")?;
+                println!("{row}");
+            }
+            previous = Some((epoch, state));
+        }
+        return Ok(());
+    }
     // S3 reads every cell, `(a, b)` at `a·96 + (b − 1)`, and marks the held-out ones.
     let cells: Vec<data::Row> = (0..data::P as u32).flat_map(|a| (1..data::P as u32).map(move |b| [a, b, 0])).collect();
     let heldout: Vec<bool> = {
@@ -153,6 +193,53 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
         };
         writeln!(out, "{row}")?;
         println!("{row}");
+    }
+    Ok(())
+}
+
+/// `attribute WIDTH DEPTH HIDDEN EARLY LATE A B RIVAL`: the weights that carry the change of the
+/// margin of cell `(A, B)` against `RIVAL` between two checkpoints (S7b of `task.md`).
+fn attribute(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, early, late, a, b, rival] = args else {
+        return Err("usage: attribute WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B RIVAL".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (a, b, rival): (u32, u32, usize) = (a.parse()?, b.parse()?, rival.parse()?);
+    let p = data::P as u32;
+    let label = a * (1..p).find(|i| b * i % p == 1).ok_or("b = 0")? % p;
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+    let (early, late) = (State::load(Path::new(early))?.params, State::load(Path::new(late))?.params);
+    println!("{}", drift::attribute(&mut engine, shape, &early, &late, [a, b, label], rival)?);
+    Ok(())
+}
+
+/// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
+/// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
+/// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
+fn readout(args: &[String]) -> Result<()> {
+    let [width, dir] = args else {
+        return Err("usage: readout WIDTH DIR".into());
+    };
+    let (width, dir): (usize, _) = (width.parse()?, Path::new(dir));
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+        .collect();
+    files.sort();
+    let mut out = std::fs::File::create(dir.join("readout.csv"))?;
+    let names: Vec<String> = (1..=48).map(|d| format!("d{d}")).chain((0..=48).map(|k| format!("p{k}"))).collect();
+    writeln!(out, "epoch,{}", names.join(","))?;
+    for file in files {
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let table = probe::normalized_table(&State::load(&file)?.params, width);
+        let (d, p) = spectrum::readout_geometry(&table, width);
+        let folded = (0..=48).map(|k| if k == 0 || k == 48 { p[k] } else { p[k] + p[96 - k] });
+        let fields: Vec<String> = d[1..=48].iter().copied().chain(folded).map(|x| format!("{x:.5}")).collect();
+        writeln!(out, "{epoch},{}", fields.join(","))?;
     }
     Ok(())
 }
@@ -194,10 +281,16 @@ fn edge(args: &[String]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|c| c == "attribute") {
+        return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "readout") {
+        return readout(&args[1..]);
+    }
     if args.first().is_some_and(|c| c == "edge") {
         return edge(&args[1..]);
     }
-    if let Some(cmd @ ("metrics" | "spectra")) = args.first().map(String::as_str) {
+    if let Some(cmd @ ("metrics" | "spectra" | "drift" | "rivals")) = args.first().map(String::as_str) {
         return measure(cmd, &args[1..]);
     }
     let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY]";

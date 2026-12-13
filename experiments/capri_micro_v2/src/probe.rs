@@ -44,7 +44,7 @@ fn top_eigenvalue(engine: &mut Engine, train: &[Row], theta: &[f32], scale: &[f6
 }
 
 /// Mean cross-entropy, hits and the margin `z_label − max_{q ≠ label} z_q` of each row.
-fn margins(engine: &mut Engine, rows: &[Row]) -> Result<(f64, usize, Vec<f64>)> {
+pub fn margins(engine: &mut Engine, rows: &[Row]) -> Result<(f64, usize, Vec<f64>)> {
     engine.forward(rows)?;
     let logits = engine.read_logits(rows.len())?;
     let (mut loss, mut hits, mut margins) = (0.0, 0, Vec::with_capacity(rows.len()));

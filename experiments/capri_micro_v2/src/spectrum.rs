@@ -121,6 +121,43 @@ pub fn effective_rank(k: &[C], rows: usize, cols: usize) -> f64 {
     s.iter().sum::<f64>().powi(2) / s.iter().map(|x| x * x).sum::<f64>()
 }
 
+/// S7: the readout rows `r_q` of the 96 units against the multiplicative structure. `d[Δ]`,
+/// `Δ = 0..96`, is the mean of `‖r_q − r_{q·5^Δ}‖²` over the units over the mean of `‖r_q‖²`;
+/// `p[k]` is the share of `Σ_q ‖r_q‖²` at the multiplicative frequency `k` (over `q = 5^j`), so
+/// that `d[Δ] = 2 Σ_k p[k] (1 − cos 2πkΔ/96)`.
+pub fn readout_geometry(table: &[f64], width: usize) -> (Vec<f64>, Vec<f64>) {
+    let (_, log) = discrete_log();
+    let n = P - 1;
+    let mut by_log = vec![0usize; n];
+    for q in 1..P {
+        by_log[log[q]] = q;
+    }
+    let row = |j: usize| &table[by_log[j % n] * width..(by_log[j % n] + 1) * width];
+    let total: f64 = (0..n).map(|j| row(j).iter().map(|x| x * x).sum::<f64>()).sum();
+    let d = (0..n)
+        .map(|delta| {
+            let s: f64 =
+                (0..n).map(|j| row(j).iter().zip(row(j + delta)).map(|(x, y)| (x - y).powi(2)).sum::<f64>()).sum();
+            s / total
+        })
+        .collect();
+    let p = (0..n)
+        .map(|k| {
+            (0..width)
+                .map(|c| {
+                    let s = (0..n).fold((0.0, 0.0), |s, j| {
+                        let z = turn(-((k * j) as f64) / n as f64);
+                        (s.0 + row(j)[c] * z.0, s.1 + row(j)[c] * z.1)
+                    });
+                    s.0 * s.0 + s.1 * s.1
+                })
+                .sum::<f64>()
+                / (n as f64 * total)
+        })
+        .collect();
+    (d, p)
+}
+
 /// The best rank-one approximation `σ₁ u v*` of a complex `rows × cols` matrix, from the leading
 /// right singular vector `v` by 200 rounds of power iteration on `K* K`: `(K v) v*`.
 pub fn rank_one_fit(k: &[C], rows: usize, cols: usize) -> Vec<C> {
@@ -305,6 +342,21 @@ mod tests {
         let one = singular_values(&kernel(Readout::Mul(1)), P, P - 1);
         assert!((one[0] - 96.0).abs() < 1e-9 && one[1..].iter().all(|s| s.abs() < 1e-5), "{:?}", &one[..3]);
         assert!((effective_rank(&kernel(Readout::Mul(1)), P, P - 1) - 1.0).abs() < 1e-5);
+    }
+
+    /// On a table of pseudo-random rows, `d[Δ] = 2 Σ_k p[k] (1 − cos 2πkΔ/96)` and `Σ_k p[k] = 1`.
+    #[test]
+    fn readout_distances_are_the_power_spectrum() {
+        let width = 5;
+        let table: Vec<f64> = (0..P * width).map(|i| ((i * 7919 + 17) % 113) as f64 / 56.0 - 1.0).collect();
+        let (d, p) = readout_geometry(&table, width);
+        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        for delta in 0..P - 1 {
+            let s: f64 = (0..P - 1)
+                .map(|k| 2.0 * p[k] * (1.0 - (std::f64::consts::TAU * (k * delta) as f64 / 96.0).cos()))
+                .sum();
+            assert!((d[delta] - s).abs() < 1e-10, "{delta}: {} {s}", d[delta]);
+        }
     }
 
     /// The rank-one fit of the task's kernel through `χ_1` is the kernel; after one cell is moved by

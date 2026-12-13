@@ -178,5 +178,40 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     data.
   - Limits: units only (row a = 0 excluded); M is the min-nuclear-norm completion, not training.
     Says nothing about the dynamics (S7).
-- S7 (proposed, open): dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it
-  rise in drift (seed 29 from e1250).
+- S7: dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it rise in drift
+  (seed 29 from e1250). Status: where the drift lives, done; why, open.
+  - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
+    cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
+    6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
+    is a dip that does not turn, and it starts at e500, before r_eff rises.
+  - S7a `drift`: extrapolate one checkpoint's step, θ' = θ − K·lr·m̂/(√v̂+ε), K = 25 epochs.
+    Predicted held-out margin change ~ −10, actual ±0.3; corr ≈ 0; sign agreement on the 50
+    weakest 0.2–0.5. The step is ~40× the net drift: oscillation dominates (heavy ball, rate lr/ε);
+    m̂ follows the last 48-cell batch. Dead end.
+  - `rivals`: 7 of the 8 weakest held-out cells of seed 29 at e2500 have a rival at Δlog₅ = ±15
+    from the label. Seed 29's top frequencies are 14, 19, 45, 38 and 28. At Δ = 15 the phase gaps
+    of 19, 45 and 38 are 3/96, 3/96 and 6/96: nearly aliased. S3's k = 37 is early only; p37 ≈ 0.001
+    later.
+  - `readout`: D(Δ) = mean_q ‖r_q − r_{q·5^Δ}‖² / mean ‖r‖² = 2 Σ_k p_k (1 − cos 2πkΔ/96) (test
+    `readout_distances_are_the_power_spectrum`). min_Δ D rises in both seeds, because power
+    spreads: seed 29 0.58 → 0.73 (Δ = 15, 41); seed 11 0.62 → 0.77. Readout geometry does not
+    separate drift from hold. Dead end.
+  - S7b `attribute`: forward attribution, which applies one group's change early→late to the early
+    weights.
+    - Seed 29, cell (92,1), e500 → e2500: Δm = −11.54; the group sum is −11.3, so the groups are
+      additive.
+    - Groups that cut the margin: up2 −10.5, up0 −5.0, up3 −1.6, E1 −1.3, down0 −1.3.
+    - Groups that help: E2 +2.4, down1 +2.0, E92 +1.8, down2 +1.2, down3 +1.2.
+    - The same picture holds in both halves: up2 −7.1 (e500 → e1250) and −8.4 (e1250 → e2500).
+    - The reverse attribution (revert one group in late) is not additive: its sum is +32.
+  - Contrast cells, where every group has |Δ| ≤ 3 and none dominates:
+    - seed 29 (64,67), e1000 → e2500: Δm −1.6;
+    - seed 11 (45,45), e500 → e2500: Δm −2.4;
+    - seed 11 (91,58), e500 → e2500: Δm +1.3.
+  - Result: the drift is one held-out cell, carried by the Up weights (W → H) of block 2 and,
+    second, of block 0. The cell's own embedding rows and the readout rows move to help. The drift
+    shows neither in the readout geometry nor in a one-step extrapolation.
+  - Open:
+    - which training cells push up2 against (92,1): influence g_test·g_i in the GD regime
+      (√v̂ < ε, where AdamW is heavy ball with rate lr/ε);
+    - why r_eff(K̂_χ) → 1 at all (not addressed).
