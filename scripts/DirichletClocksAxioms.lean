@@ -81,3 +81,10 @@ import Transformer
 #print axioms Transformer.DirichletClocks.two_sin_mul_sum_cos
 #print axioms Transformer.DirichletClocks.sum_cos_48
 #print axioms Transformer.DirichletClocks.clockMargin_all
+#print axioms Transformer.DirichletClocks.abs_silu_sub_taylor_le
+#print axioms Transformer.DirichletClocks.taylor_add
+#print axioms Transformer.DirichletClocks.cos_mul_cos_mul_cos
+#print axioms Transformer.DirichletClocks.unit_product
+#print axioms Transformer.DirichletClocks.cos_logs_eq_cos_notch
+#print axioms Transformer.DirichletClocks.unit_vote
+#print axioms Transformer.DirichletClocks.wave_mul_wave

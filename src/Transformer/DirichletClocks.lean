@@ -8,6 +8,7 @@ public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Legendre
 public import Transformer.DirichletClocks.Log97
 public import Transformer.DirichletClocks.Notches
+public import Transformer.DirichletClocks.Products
 public import Transformer.DirichletClocks.Waves
 
 /-!
@@ -38,4 +39,7 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
   entry of a character table follows from three others (§ *What does division do to the arrows?*).
 * `ClockMargins`: the margins `1 − cos(2π/96) ≈ 0.002` of `k = 1`, `0` of `k = 12`, and `48` of all
   48 frequencies at weight 1, through the Dirichlet kernel (§ *How do you combine the hints?*).
+* `Products`: SiLU near 0 with an explicit remainder, the product `uv/2` in the square of a sum, and
+  the wave `(ABC/8) cos(2π · k · d / 96 + φ_u − φ_v − φ_w)` that one unit votes into the clock
+  (§ *How can a sum make a product?*).
 -/
