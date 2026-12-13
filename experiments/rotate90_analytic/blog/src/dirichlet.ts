@@ -77,3 +77,32 @@ export function margin(scores: readonly number[]) {
   for (let d = 2; d < scores.length; d++) if (scores[d] > scores[rival]) rival = d;
   return { margin: scores[0] - scores[rival], rival };
 }
+
+/** The clock f(d) − c₀ = Σ_k amplitude_k cos(2π·k·d/96 + phase_k), for k = 1, …, 48. */
+export function measuredClock(amplitude: readonly number[], phase: readonly number[]): readonly number[] {
+  return Array.from({ length: order }, (_, d) =>
+    amplitude.reduce((score, a, i) => score + a * Math.cos((2 * Math.PI * (i + 1) * d) / order + phase[i]), 0),
+  );
+}
+
+/** X(m) = Σ_t x_t exp(−2πi·m·t/96) at m = k. */
+export function fourier(x: readonly number[], k: number): Point {
+  let [re, im] = [0, 0];
+  x.forEach((value, t) => {
+    const angle = (-2 * Math.PI * mod(k * t, order)) / order;
+    re += value * Math.cos(angle);
+    im += value * Math.sin(angle);
+  });
+  return { x: re, y: im };
+}
+
+/** The power at frequencies 1, …, 48, with k and 96 − k added together, as shares of the total without the constant. */
+export function foldedPower(x: readonly number[]): readonly number[] {
+  const power = (m: number) => {
+    const { x: re, y: im } = fourier(x, m);
+    return re * re + im * im;
+  };
+  const folded = Array.from({ length: order / 2 }, (_, i) => (i + 1 === order / 2 ? power(i + 1) : power(i + 1) + power(order - i - 1)));
+  const total = folded.reduce((sum, p) => sum + p, 0);
+  return folded.map((p) => p / total);
+}

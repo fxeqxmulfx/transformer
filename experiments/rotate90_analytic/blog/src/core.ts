@@ -39,6 +39,7 @@ export const motionSpans = {
   roots: { end: 96, speed: 16 },
   walk: { end: 96, speed: 8 },
   order: { end: 1, speed: 0.6 },
+  training: { end: 3, speed: 0.8 },
 } as const;
 export type MotionId = keyof typeof motionSpans;
 /** An animation at `frame`, running toward `target`; it stands still when the two are equal. */
@@ -71,8 +72,12 @@ export interface State {
   readonly dirichlet: {
     readonly rootsFrequency: RootsFrequency;
     readonly characters: CharacterChoice;
-    /** The frequencies of Figure 4's clock, increasing, from 1 to 48. */
+    /** The frequencies of Figure 4's clock, increasing, from 1 to 48, at weight 1 each. */
     readonly clock: readonly number[];
+    /** Whether Figure 4 shows seed 11's trained clock instead. */
+    readonly clockTrained: boolean;
+    /** Which of the four traced units Figure 5 shows. */
+    readonly unit: number;
   };
 }
 
@@ -101,7 +106,9 @@ export type Message =
   | { type: "set-walk-order"; byLog: boolean }
   | { type: "set-character"; choice: Partial<CharacterChoice> }
   | { type: "toggle-clock-frequency"; k: number }
-  | { type: "set-clock-frequencies"; frequencies: readonly number[] };
+  | { type: "set-clock-frequencies"; frequencies: readonly number[] }
+  | { type: "show-trained-clock" }
+  | { type: "set-traced-unit"; index: number };
 
 export type Send = (message: Message) => void;
 
@@ -119,8 +126,9 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     roots: { frame: motionSpans.roots.end, target: motionSpans.roots.end },
     walk: { frame: motionSpans.walk.end, target: motionSpans.walk.end },
     order: { frame: 0, target: 0 },
+    training: { frame: motionSpans.training.end, target: motionSpans.training.end },
   },
-  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1] },
+  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0 },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -247,10 +255,16 @@ export function transition(state: State, message: Message): State {
     case "toggle-clock-frequency": {
       const { clock } = state.dirichlet;
       const next = clock.includes(message.k) ? clock.filter((k) => k !== message.k) : [...clock, message.k].sort((p, q) => p - q);
-      return { ...state, dirichlet: { ...state.dirichlet, clock: next } };
+      return { ...state, dirichlet: { ...state.dirichlet, clock: next, clockTrained: false } };
     }
-    case "set-clock-frequencies":
-      return { ...state, dirichlet: { ...state.dirichlet, clock: [...new Set(message.frequencies)].sort((p, q) => p - q) } };
+    case "set-clock-frequencies": {
+      const clock = [...new Set(message.frequencies)].sort((p, q) => p - q);
+      return { ...state, dirichlet: { ...state.dirichlet, clock, clockTrained: false } };
+    }
+    case "show-trained-clock":
+      return { ...state, dirichlet: { ...state.dirichlet, clockTrained: true } };
+    case "set-traced-unit":
+      return { ...state, dirichlet: { ...state.dirichlet, unit: message.index } };
     case "set-walk-order":
       return setMotion(state, "order", { frame: state.motions.order.frame, target: message.byLog ? 1 : 0 });
   }

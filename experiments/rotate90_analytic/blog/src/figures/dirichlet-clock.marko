@@ -1,12 +1,13 @@
 import { send } from "../browser.ts"
-import { clockFrequencies, clockPresets, clockView } from "./dirichlet-clock.ts"
+import { clockFrequencies, clockPresets, clockView, trainedFrequencies } from "./dirichlet-clock.ts"
 
 <store-slice/frequencies select=(state => state.dirichlet.clock)/>
-<const/view=(clockView(frequencies))/>
-<const/chosen=(new Set(frequencies))/>
+<store-slice/trained select=(state => state.dirichlet.clockTrained)/>
+<const/view=(clockView(frequencies, trained))/>
+<const/chosen=(new Set(trained ? trainedFrequencies : frequencies))/>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>Figure 4. The clock f(d) = Σ cos(2π·k·d/96) over the chosen frequencies, at weight 1 each. The answer is notch d = 0 at the top; bars point out for positive scores and in for negative ones</figcaption>
-  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.15 -1.15 2.3 2.3" role="img" aria-label=(view.empty ? "An empty dial: no frequency chosen" : `The clock over ${frequencies.length} frequencies: ${view.readout}`)>
+  <figcaption>Figure 4. The clock f(d) = Σ cos(2π·k·d/96) over the chosen frequencies, at weight 1 each, or the trained clock of seed 11 with its own weights and phases. The answer is notch d = 0 at the top; bars point out for positive scores and in for negative ones</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.15 -1.15 2.3 2.3" role="img" aria-label=(view.empty ? "An empty dial: no frequency chosen" : `The clock ${trained ? "of seed 11 after training" : `over ${frequencies.length} frequencies`}: ${view.readout}`)>
     <circle class="dirichlet-rim" r=view.rings.zero/>
     <if=!view.empty>
       <circle class="dirichlet-ring dirichlet-ring-answer" r=view.rings.answer/>
@@ -24,6 +25,7 @@ import { clockFrequencies, clockPresets, clockView } from "./dirichlet-clock.ts"
       <for|preset| of=clockPresets>
         <button type="button" onClick=(() => send({ type: "set-clock-frequencies", frequencies: preset.frequencies }))>${preset.label}</button>
       </for>
+      <button type="button" aria-pressed=(trained ? "true" : "false") onClick=(() => send({ type: "show-trained-clock" }))>Seed 11, trained</button>
     </div>
     <div class="dirichlet-frequency-grid" role="group" aria-label="Frequencies k from 1 to 48">
       <for|k| of=clockFrequencies>

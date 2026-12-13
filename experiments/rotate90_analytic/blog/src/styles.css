@@ -903,7 +903,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .dirichlet-panel { display: grid; gap: .35rem; align-content: start; }
 .dirichlet-panel p { color: var(--muted); font-size: .8rem; text-align: center; }
 .dirichlet-plot { display: block; width: 100%; max-width: 22rem; margin-inline: auto; aspect-ratio: 1; overflow: visible; }
-.dirichlet-plot :is(line, path, circle) { vector-effect: non-scaling-stroke; }
+.dirichlet-figure svg :is(line, path, circle) { vector-effect: non-scaling-stroke; }
 .dirichlet-rim { fill: none; stroke: var(--line); stroke-width: 1.5px; }
 .dirichlet-axis { stroke: var(--line); stroke-width: 1px; }
 .dirichlet-corner { fill: var(--dirichlet-faint); }
@@ -938,6 +938,15 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 .dirichlet-clock-controls { display: grid; gap: .6rem; }
 .dirichlet-frequency-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .25rem; }
 .analysis-controls .dirichlet-frequency-grid button { min-height: 1.9rem; padding: .1rem 0; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.dirichlet-signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .8rem 1rem; }
+.dirichlet-signal { display: grid; gap: .3rem; align-content: start; }
+.dirichlet-signal p { color: var(--muted); font-size: .8rem; }
+.dirichlet-trace { display: block; width: 100%; height: 4.5rem; }
+.dirichlet-spectrum { display: block; width: 100%; height: 2.6rem; background: #eef2ec; }
+.dirichlet-power { fill: #9fb2a5; }
+.dirichlet-dominant { fill: var(--dirichlet-warm); }
+.dirichlet-dial-small { max-width: 11rem; margin-inline: 0; }
+.dirichlet-dial-small .dirichlet-label { font-size: .2px; }
 @media (max-width: 35rem) { .dirichlet-frequency-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .dirichlet-wide { max-width: 26rem; }
 .dirichlet-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 650; }

@@ -226,6 +226,20 @@ describe("animated figures", () => {
     expect(transition(more, { type: "set-clock-frequencies", frequencies: [48, 7, 7] }).dirichlet.clock).toEqual([7, 48]);
   });
 
+  it("switch Figure 4 to the trained clock and back to equal weights on any frequency change", () => {
+    const trained = transition(start, { type: "show-trained-clock" });
+    expect(trained.dirichlet.clockTrained).toBe(true);
+    expect(transition(trained, { type: "toggle-clock-frequency", k: 7 }).dirichlet).toMatchObject({ clock: [1, 7], clockTrained: false });
+    expect(transition(trained, { type: "set-clock-frequencies", frequencies: [] }).dirichlet.clockTrained).toBe(false);
+  });
+
+  it("step Figure 5 through its four saved epochs and keep the chosen unit", () => {
+    expect(start.motions.training).toEqual({ frame: 3, target: 3 });
+    const replay = transition(transition(start, { type: "set-traced-unit", index: 2 }), { type: "play-motion", id: "training" });
+    expect(replay.dirichlet.unit).toBe(2);
+    expect(transition(replay, { type: "advance-motions", seconds: 2.5 }).motions.training.frame).toBe(2);
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);

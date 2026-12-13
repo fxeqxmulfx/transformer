@@ -9,6 +9,7 @@ import DirichletRoots from "../figures/dirichlet-roots.marko" with { load: "rend
 import DirichletWalk from "../figures/dirichlet-walk.marko" with { load: "render" }
 import DirichletCharacters from "../figures/dirichlet-characters.marko" with { load: "render" }
 import DirichletClock from "../figures/dirichlet-clock.marko" with { load: "render" }
+import DirichletNeurons from "../figures/dirichlet-neurons.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -68,6 +69,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.dirichlet === "walk")><DirichletWalk/></if>
       <if=(section.dirichlet === "characters")><DirichletCharacters/></if>
       <if=(section.dirichlet === "clock")><DirichletClock/></if>
+      <if=(section.dirichlet === "neurons")><DirichletNeurons/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <for|source| of=section.sources>

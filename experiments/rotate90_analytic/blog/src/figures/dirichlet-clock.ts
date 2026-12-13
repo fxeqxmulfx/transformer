@@ -1,4 +1,5 @@
-import { clock, margin, order } from "../dirichlet.ts";
+import { clock, margin, measuredClock, order } from "../dirichlet.ts";
+import { runs } from "../dirichlet-runs.ts";
 import { signed } from "./dirichlet-draw.ts";
 
 /** Frequency sets the figure offers in one click. */
@@ -21,14 +22,18 @@ function dial(d: number, radius: number) {
 const zero = 0.62;
 const reach = 0.36;
 
-/** Figure 4: the clock of equal weights on `frequencies`, as bars around a dial. */
-export function clockView(frequencies: readonly number[]) {
-  const scores = clock(new Map(frequencies.map((k) => [k, 1])));
+const trainedRun = runs.seeds[0];
+/** The frequencies of seed 11's trained clock with an amplitude above 0.5. */
+export const trainedFrequencies = trainedRun.clock.amplitude.flatMap((a, i) => (a > 0.5 ? [i + 1] : []));
+
+/** Figure 4: the clock of equal weights on `frequencies`, or seed 11's trained clock, as bars around a dial. */
+export function clockView(frequencies: readonly number[], trained: boolean) {
+  const scores = trained ? measuredClock(trainedRun.clock.amplitude, trainedRun.clock.phase) : clock(new Map(frequencies.map((k) => [k, 1])));
   const { margin: gap, rival } = margin(scores);
   const scale = reach / Math.max(...scores.map(Math.abs), 1e-9);
   const level = (score: number) => zero + scale * score;
   return {
-    empty: frequencies.length === 0,
+    empty: !trained && frequencies.length === 0,
     bars: scores.map((score, d) => {
       const [from, to] = [dial(d, zero), dial(d, level(score))];
       return { d, x1: from.x, y1: from.y, x2: to.x, y2: to.y, kind: d === 0 ? "answer" : d === rival ? "rival" : "other" };

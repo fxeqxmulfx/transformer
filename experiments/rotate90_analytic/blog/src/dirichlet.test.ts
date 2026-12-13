@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
-import { character, characterNotch, clock, logs, margin, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
+import { runs } from "./dirichlet-runs.ts";
+import { character, characterNotch, clock, foldedPower, fourier, logs, margin, measuredClock, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
 
 const residues = Array.from({ length: order }, (_, i) => i + 1);
 
@@ -111,5 +112,38 @@ describe("clocks", () => {
 
   it("give seed 11's nine frequencies a margin of 6.20 out of 9 at equal weights", () => {
     expect(equal([7, 12, 22, 23, 39, 43, 45, 47, 48]).margin).toBeCloseTo(6.2021, 4);
+  });
+});
+
+describe("the runs of the hold cohort", () => {
+  it("rebuild seed 11's trained clock from its amplitudes and phases, margin 25.88 at d = 4", () => {
+    const { clock: trained } = runs.seeds[0];
+    const { margin: gap, rival } = margin(measuredClock(trained.amplitude, trained.phase));
+    expect(runs.seeds[0].seed).toBe(11);
+    expect(gap).toBeCloseTo(trained.margin, 1);
+    expect(gap).toBeCloseTo(25.88, 1);
+    expect(rival).toBe(4);
+  });
+
+  it("read the traced units as the Rust reader does: dominant frequencies, concentration, alignment", () => {
+    for (const unit of runs.traced.units) {
+      unit.signals.forEach(([u, v, w], e) => {
+        const reading = unit.readings[e];
+        const shares = [u, v, w].map(foldedPower);
+        const dominant = shares.map((s) => s.indexOf(Math.max(...s)) + 1);
+        expect(dominant).toEqual([...reading.k]);
+        shares.forEach((s, i) => expect(s[dominant[i] - 1]).toBeCloseTo(reading.conc[i], 2));
+        const phase = (x: readonly number[]) => {
+          const { x: re, y: im } = fourier(x, reading.k[0]);
+          return Math.atan2(im, re);
+        };
+        expect(Math.cos(phase(u) - phase(v) - phase(w))).toBeCloseTo(reading.align, 2);
+      });
+    }
+  });
+
+  it("mark the hidden cell (68, 52) held out for seed 11, and half of the 9,312 cells", () => {
+    expect(runs.held[68 * 96 + 52 - 1]).toBe("1");
+    expect([...runs.held].filter((c) => c === "1")).toHaveLength(4656);
   });
 });

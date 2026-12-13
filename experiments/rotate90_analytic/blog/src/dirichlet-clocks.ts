@@ -1,4 +1,29 @@
 import type { Article } from "./articles.ts";
+import { runs } from "./dirichlet-runs.ts";
+
+const two = (x: number) => x.toFixed(2).replace("-", "−");
+const range = (values: readonly number[]) => `${two(Math.min(...values))} to ${two(Math.max(...values))}`;
+/** The frequencies carrying at least 5% of a seed's unit strength. */
+const main = (frequencies: readonly (readonly [number, number])[]) => frequencies.filter(([, share]) => share >= 0.05).map(([k]) => k);
+const [start, early, , stop] = runs.traced.summaries;
+const traced = runs.seeds[0];
+const mains = runs.seeds.map((run) => main(run.units.frequencies).length);
+
+const TRAINED_CLOCK = `The button “Seed 11, trained” shows the clock that a trained network actually computes. To get it, take the network's scores on the cells with a ≠ 0, subtract each cell's mean score, and average over all cells in which the candidate sits the same number of notches d from the answer. What is left is a function of d alone. Its weights are far from equal, but its main frequencies are the same nine, its phases are within 0.01 radians of 0, and its margin is ${traced.clock.margin.toFixed(1)}.`;
+const TRACED_STORY = `At epoch 0 the units are noise: the median unit puts ${Math.round(100 * start.conc[0])}% of its power on its dominant frequency, and the median alignment is ${two(start.alignMedian)}. By epoch 250 the frequencies have formed: ${Math.round(100 * early.sameK)}% of the strength sits in units whose u, v and w share one frequency, and the median alignment is ${two(early.alignMedian)}. After that the picture sharpens slowly. At the stop, epoch ${traced.stop.toLocaleString("en")}, the median concentration is ${range(stop.conc)}, and the frequencies carrying at least 5% of the strength each are ${main(stop.frequencies).sort((p, q) => p - q).join(", ")}: the same nine that Figure 4's preset “Seed 11” switched on.`;
+const TABLE_INTRO = `The ten seeds tell the same story. Each settles on its own set of ${Math.min(...mains)} to ${Math.max(...mains)} main frequencies, those carrying at least 5% of the strength, and the sets differ from seed to seed, so no particular frequency is required. The median concentration ranges from ${range(runs.seeds.flatMap((run) => run.units.conc))}, so most units are a dominant wave plus a sizable remainder, and the median alignment from ${range(runs.seeds.map((run) => run.units.alignMedian))}.`;
+const UNIT_TABLE = {
+  caption: "The units of each seed at its stop: median concentration of u, v and w; share of strength in units whose u, v and w share a frequency; median alignment, with the strength-weighted mean in parentheses; and the main frequencies, those carrying at least 5% of the strength, largest first.",
+  headings: ["Seed", "Stop epoch", "Concentration u / v / w", "Same frequency", "Alignment", "Main frequencies"],
+  rows: runs.seeds.map((run) => [
+    String(run.seed),
+    run.stop.toLocaleString("en"),
+    run.units.conc.map(two).join(" / "),
+    two(run.units.sameK),
+    `${two(run.units.alignMedian)} (${two(run.units.alignWeighted)})`,
+    main(run.units.frequencies).join(", "),
+  ]),
+};
 
 export const dirichletClocks: Article = {
   id: "capri-micro-dirichlet-clocks",
@@ -20,12 +45,15 @@ export const dirichletClocks: Article = {
       title: "Half of a table, hidden",
       paragraphs: [
         "Here is a table of 9,312 cells. Row a runs from 0 to 96, column b from 1 to 96, and the cell holds the quotient a / b mod 97: the number q from 0 to 96 with b × q ≡ a (mod 97). Shuffle the cells, hide half of them, and train a small network on the visible half. Then ask it about the hidden half.",
-        "The network in this note is Capri-Micro with a single block. On ten random seeds, each with its own random half, it learned to answer every hidden cell.",
+        "This is the experiment in which Power et al. first saw a network generalize long after fitting its training data: division modulo 97, with half of the table for training. The network in this note is Capri-Micro with a single block. On ten random seeds, each with its own random half, it learned to answer every hidden cell.",
         "Before reading on, think about what that takes. Say the cell (68, 52) is hidden. Its answer is 61, since 52 × 61 = 3,172 = 32 × 97 + 68. The network never saw 68 divided by 52. What could the visible cells have taught it about this pair?",
         "The answer we found runs through a piece of nineteenth-century number theory: waves that Peter Gustav Lejeune Dirichlet built to study prime numbers. We will build them from scratch. All it takes is the complex exponential and the idea of an average, the kind you compute with an integral.",
         "How the table itself is built, and why each cell has exactly one answer, is the subject of an earlier note.",
       ],
       relatedArticle: "modular-division-mod-97",
+      sources: [
+        { label: "Power et al., Grokking: generalization beyond overfitting on small algorithmic datasets (arXiv 2201.02177)", href: "https://arxiv.org/abs/2201.02177" },
+      ],
     },
     {
       title: "What does a shift do to a wave?",
@@ -76,6 +104,7 @@ export const dirichletClocks: Article = {
       closingParagraphs: [
         "In the natural order the walk is a tangle of chords: multiplying by 5 throws you across the circle with no visible rule. Placed by their logarithm, the same remainders line up so that every multiplication by 5 is a step of one notch, and the tangle unwinds into a polygon.",
         "Multiplying by any remainder c is then a turn by log c notches, the same turn wherever you start. Multiplication modulo 97 has become rotation of a circle of 96 notches, which is addition modulo 96. Division is turning back: log(a/b) = log a − log b. For example, log 28 − log 5 = 3 − 1 = 2 = log 25, and indeed 28 / 5 = 25, since 5 × 25 = 125 ≡ 28.",
+        "Power et al. made the same observation about their experiment: once every nonzero remainder is written as a power of a primitive root, division modulo 97 and subtraction modulo 96 are the same table with the symbols renamed. A network that sees each number only as a symbol cannot tell them apart.",
         "And a circle of 96 notches is exactly where the waves of Figure 1 live.",
       ],
     },
@@ -118,7 +147,57 @@ export const dirichletClocks: Article = {
         "On its own, k = 1 has a margin of 1 − cos(2π/96) ≈ 0.002: the answer barely beats its neighbours. On its own, k = 12 has none, because every eighth notch ties with the answer. Each frequency is blind in its own way, but they are blind in different places. Switch on more of them and the bar at d = 0 grows by 1 with every frequency, while the wrong candidates’ scores partly cancel. With all 48 at weight 1, the answer scores 48 and every wrong candidate scores 0 or −1, a margin of 48.",
         "A few frequencies already do well. The preset “Seed 11” switches on 7, 12, 22, 23, 39, 43, 45, 47 and 48, the frequencies that one of our trained networks ended up using, as we will see. At equal weights they give a margin of 6.20 out of a possible 9.",
         "We will call such a sum a clock, after the way Figure 4 draws it: a dial of 96 notches that strikes at the answer.",
+        TRAINED_CLOCK,
         "Notice what we never had to assume. Suppose some machine scores the candidates, and its score depends on a, b and q only through a/(bq). Then its score is a function of the single notch number d, and every function on 96 notches is a sum of waves in exactly one way. So the scores of anything that divides this way form a clock in the Dirichlet basis, automatically. All the freedom is in the weights and phases. That is a statement about outputs only: it says nothing about how a network computes its scores inside. That is where we go next.",
+      ],
+    },
+    {
+      title: "Meet Capri-Micro",
+      paragraphs: [
+        "Now the network. Capri-Micro is small enough to describe completely, so let us do that, one piece at a time.",
+        "Each remainder r from 0 to 96 owns a list of 128 numbers, its embedding E_r, which training is free to change. Think of it as a point in a 128-dimensional space. Before it is used, the list is rescaled to a root mean square of 1, an operation called RMSNorm: r = E / rms(E), where rms(E) is the square root of the mean of the squares of the 128 entries. (A tiny 10⁻⁵ is added under that root so that nothing is ever divided by 0; we will ignore it.)",
+        "The question (a, b) becomes one point, x₀ = r_a + J r_b. Here J turns each consecutive pair of entries a quarter turn, (s, t) ↦ (−t, s), so that the network can tell the numerator from the denominator: without it, (a, b) and (b, a) would look the same.",
+        "Then comes the only block. It computes 128 numbers h = Up · x₀, each a weighted sum of the entries of x₀; each of them is called a unit. Every unit is bent by the same function, SiLU(h) = h / (1 + e^(−h)), which is close to 0 for large negative h and close to h for large positive h. A second weighted sum, Down, maps the 128 bent units back to 128 entries, RMSNorm rescales the result, and a factor g = 1/√2 sets its size before it is added to x₀: x = x₀ + g · RMSNorm(Down · SiLU(Up · x₀)).",
+        "Finally every candidate q gets a score, the dot product z_q = ⟨x, r_q⟩ of x with the normalized embedding of q. That is all: 97 embeddings and two 128 × 128 matrices, 45,184 numbers in total.",
+        "Scores become probabilities through softmax, p_q = e^(z_q) / Σ_r e^(z_r), and on each cell the network is graded by the cross-entropy loss −ln p_label: near 0 when it is sure of the right answer, large when it is sure of a wrong one. For scores 3, 1 and 0 over three candidates, the first gets probability e³ / (e³ + e¹ + e⁰) ≈ 0.84, and if it is the right one, the loss is about 0.17.",
+        "Think of the 45,184 numbers as one point θ. The average loss over the training half, L(θ), is then a function on a 45,184-dimensional space, and training walks downhill on it, roughly dθ/dt = −∇L. Our runs use a refinement called Adam, which smooths the gradient over recent steps and scales each coordinate's step by a running estimate of that coordinate's gradient size. The settings: learning rate 0.001, β = (0.9, 0.98), ε = 10⁻⁸, no weight decay, batches of 512 cells, ten steps per epoch, 32-bit floating point. Each of the ten seeds fixes its own random start, its own random half of the table and the order of its batches.",
+      ],
+    },
+    {
+      title: "How can a sum make a product?",
+      paragraphs: [
+        "Look at what one unit sees. Its input is Up_k · x₀ = Up_k · r_a + Up_k · J r_b: a number that depends on a, plus a number that depends on b. Call them u(a) and v(b). Nothing before the bend multiplies anything about a by anything about b. Yet division through characters needs exactly that, χ(a) · χ̄(b). Pause here: how can a unit that only adds produce a product?",
+        "The bend does it. Near 0, SiLU(h) = h/2 + h²/4 − h⁴/48 + …, and the square of a sum contains a product: (u + v)² = u² + 2uv + v². So the unit's output contains uv/2.",
+        "Now suppose u and v are waves over the logarithm: u(a) = A cos(α + φ_u) with α = 2π · k · log a / 96, and v(b) = B cos(β + φ_v) with β = 2π · k · log b / 96. The product-to-sum rule of trigonometry gives uv = (AB/2) [cos(α − β + φ_u − φ_v) + cos(α + β + φ_u + φ_v)]. The first wave depends on log a − log b = log(a/b): it is a character of the quotient, which is what division needs. The second depends on log(ab), the product, which division does not need.",
+        "The unit then writes into every score through Down: candidate q receives the unit's output times a number w(q) = Down_k · r_q, up to the normalization and the factor g. If w is a wave too, w(q) = C cos(γ + φ_w) with γ = 2π · k · log q / 96, then uv/2 · w contains (ABC/8) cos(2π · k · d / 96 + φ_u − φ_v − φ_w), where d is again the number of notches between q and the answer. That is one wave of the clock of Figure 4, at frequency k, shifted by the phase φ_u − φ_v − φ_w.",
+        "Before reading on: for this wave to peak at the answer, d = 0, what must φ_u − φ_v − φ_w be?",
+        "Zero, or a whole number of turns. Then the unit's vote is largest at the answer. If its phases are off by half a turn, it votes for every candidate except the answer. So cos(φ_u − φ_v − φ_w), which we will call the unit's alignment, says how well it votes: 1 for perfectly, −1 for perfectly wrong.",
+        "This is a picture, not a derivation. The units are not small, so SiLU is more than its first two Taylor terms, and the other pieces, u², v², the wave of log(ab) and the higher powers, also land in the scores. They will come back later as noise. The hope is that training makes u, v and w waves of one frequency, with aligned phases. Whether it does, we can measure.",
+      ],
+    },
+    {
+      title: "What do the units look like?",
+      paragraphs: [
+        "To read a unit, list u(a) for the 96 remainders a in the order of their logarithm, and likewise v(b) and w(q). Each list is a function on 96 notches, so the Fourier transform of Figure 1 splits it into frequencies. Three readings summarize a unit: the dominant frequency of each of u, v and w; their concentration, the dominant frequency's share of the power with the constant left out (1 for a pure wave); and the alignment, read at the dominant frequency of u. A unit's strength is rms(u) · rms(v) · rms(w), the size of its product term.",
+        "Figure 5 follows the four strongest units of seed 11 through training. Before you press Play, think about what the units should look like at epoch 0, when every weight is random.",
+      ],
+      dirichlet: "neurons",
+      closingParagraphs: [
+        TRACED_STORY,
+        TABLE_INTRO,
+      ],
+      table: UNIT_TABLE,
+    },
+    {
+      title: "Have networks been caught doing this before?",
+      paragraphs: [
+        "Yes, for addition. Nanda et al. reverse-engineered a one-layer transformer trained on addition modulo 113 and found it computing with sines and cosines at five key frequencies, combined through the same trigonometric identities. Morwani et al. proved that one-hidden-layer networks with the bend x² that reach the maximum margin, measured in a particular norm, on the whole addition table of ℤ_p for a prime p consist of units with a single frequency whose phases add up, and use every frequency; they also note that ReLU networks trained with weight decay come out nearly, but not exactly, single-frequency.",
+        "Our setting differs in almost every respect: SiLU and normalization instead of x², half of the table instead of all of it, a circle of 96 notches instead of a prime, and Adam without any penalty instead of a maximum-margin problem. Their theorem does not apply here. Still, the comparison is telling. Our units match theirs in the alignment, nearly match in the single frequency, and differ in using only a handful of frequencies, as the key frequencies of Nanda et al. do.",
+        "So here is the second working hypothesis of this note. H2: trained until it has held every answer for 1,000 epochs, Capri-Micro's units are in the Dirichlet basis: each reads one character of a and the same character of b, writes the same character of q, and lines up its phases. The ten seeds support it, with the caveat that the units are far from pure. We have no proof.",
+      ],
+      sources: [
+        { label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" },
+        { label: "Morwani et al., Feature emergence via margin maximization: case studies in algebraic tasks (arXiv 2311.07568)", href: "https://arxiv.org/abs/2311.07568" },
       ],
     },
   ],
