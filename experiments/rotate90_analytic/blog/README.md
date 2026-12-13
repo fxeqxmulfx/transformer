@@ -61,3 +61,11 @@ cd experiments/capri_micro_v2
 cargo build --release
 target/release/capri-micro-v2 figures 128 1 128 runs/hold ../rotate90_analytic/blog/src/dirichlet-runs.json
 ```
+
+## Translations
+
+An article can have translations. English stays at `/notes/<id>/`; a translation is served at `/notes/<id>/<lang>/` and has the hash route `#/notes/<id>/<lang>`. The supported languages, the reader's own words (byline, navigation, language switch) and the number formats of each language are in `src/i18n.ts`. A translation is a separate article object with the same id, sections, figures, sources and tables as the original; register it under the original's id in `translations` in `src/articles.ts`. The reader then shows a language switch, and every version links the others with `hreflang`.
+
+The Dirichlet-clocks article is translated. Its measured numbers are computed once in `src/dirichlet-facts.ts` and formatted per language. Its figure texts are in `src/figures/dirichlet-text.ts`, one `DirichletText` per language. `src/translations.test.ts` checks that each translation keeps the original's structure, has no untranslated paragraphs and fills every figure readout.
+
+To add a language, add its code to `languages` in `src/i18n.ts` with its name, reader words and decimal separator; write the article object and the figure texts for it; and add its number formats to `src/translations.test.ts`.

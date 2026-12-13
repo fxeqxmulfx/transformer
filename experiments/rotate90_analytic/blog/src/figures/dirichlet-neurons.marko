@@ -1,16 +1,22 @@
 import { send, startMotions } from "../browser.ts"
+import type { Lang } from "../i18n.ts"
 import { neuronView, notches, tracedEpochs, tracedUnits } from "./dirichlet-neurons.ts"
+import { dirichletText } from "./dirichlet-text.ts"
+
+export interface Input { lang?: Lang }
+<const/lang=(input.lang ?? "en")/>
+<const/t=dirichletText[lang]/>
 
 <store-slice/index select=(state => state.dirichlet.unit)/>
 <store-slice/motion select=(state => state.motions.training)/>
 <const/step=(Math.floor(motion.frame))/>
 <const/running=(motion.frame !== motion.target)/>
-<const/view=(neuronView(index, step))/>
+<const/view=(neuronView(index, step, lang))/>
 <script>
   startMotions();
 </script>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>Figure 5. One unit of seed 11 through training: u, v and w over the 96 notches of the logarithm (each scaled to its own largest value), their power at frequencies 1 to 48, and the phase φu − φv − φw at the dominant frequency of u</figcaption>
+  <figcaption>${t.neurons.caption}</figcaption>
   <div class="dirichlet-signals">
     <for|panel| of=view.panels>
       <div class="dirichlet-signal">
@@ -19,7 +25,7 @@ import { neuronView, notches, tracedEpochs, tracedUnits } from "./dirichlet-neur
           <line class="dirichlet-axis" x1="0" x2=notches y1="0" y2="0"/>
           <path class="dirichlet-chain" d=panel.line/>
         </svg>
-        <svg class="dirichlet-spectrum" viewBox="0 0 48 1" preserveAspectRatio="none" role="img" aria-label=(`Power of ${panel.name} by frequency`)>
+        <svg class="dirichlet-spectrum" viewBox="0 0 48 1" preserveAspectRatio="none" role="img" aria-label=t.neurons.power(panel.name)>
           <for|bar| of=panel.bars>
             <rect class=(bar.dominant ? "dirichlet-power dirichlet-dominant" : "dirichlet-power") x=(bar.k - 0.9) width="0.8" y=(1 - bar.share) height=bar.share/>
           </for>
@@ -27,30 +33,30 @@ import { neuronView, notches, tracedEpochs, tracedUnits } from "./dirichlet-neur
       </div>
     </for>
     <div class="dirichlet-signal">
-      <p>Phase φu − φv − φw</p>
-      <svg class="dirichlet-plot dirichlet-dial-small" viewBox="-1.3 -1.3 3.4 2.6" role="img" aria-label="The unit's phase difference as an arrow; pointing right means it votes for the answer">
+      <p>${t.neurons.phase}</p>
+      <svg class="dirichlet-plot dirichlet-dial-small" viewBox="-1.3 -1.3 3.4 2.6" role="img" aria-label=t.neurons.phaseLabel>
         <circle class="dirichlet-rim" r="1"/>
         <line class="dirichlet-axis" x1="0" x2="1.25" y1="0" y2="0"/>
-        <text class="dirichlet-label" x="1.08" y="-0.12">for the</text>
-        <text class="dirichlet-label" x="1.08" y="0.24">answer</text>
+        <text class="dirichlet-label" x="1.08" y="-0.12">${t.neurons.forAnswer[0]}</text>
+        <text class="dirichlet-label" x="1.08" y="0.24">${t.neurons.forAnswer[1]}</text>
         <line class="dirichlet-hand dirichlet-hand-b" x1="0" y1="0" x2=view.hand.x y2=view.hand.y/>
         <circle class="dirichlet-knob dirichlet-hand-b" cx=view.hand.x cy=view.hand.y r="0.07"/>
       </svg>
     </div>
   </div>
   <div class="analysis-controls">
-    <div class="dirichlet-choices" role="group" aria-label="Unit">
-      <span>Unit</span>
+    <div class="dirichlet-choices" role="group" aria-label=t.neurons.unit>
+      <span>${t.neurons.unit}</span>
       <for|item, i| of=tracedUnits>
         <button type="button" aria-pressed=(i === index ? "true" : "false") onClick=(() => send({ type: "set-traced-unit", index: i }))>${item.unit} (k = ${item.k})</button>
       </for>
     </div>
-    <div class="dirichlet-choices" role="group" aria-label="Epoch">
-      <span>Epoch</span>
+    <div class="dirichlet-choices" role="group" aria-label=t.neurons.epoch>
+      <span>${t.neurons.epoch}</span>
       <for|epoch, i| of=tracedEpochs>
-        <button type="button" aria-pressed=(i === step ? "true" : "false") onClick=(() => send({ type: "seek-motion", id: "training", frame: i }))>${epoch.toLocaleString("en")}</button>
+        <button type="button" aria-pressed=(i === step ? "true" : "false") onClick=(() => send({ type: "seek-motion", id: "training", frame: i }))>${t.numbers.int(epoch)}</button>
       </for>
-      <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "training" }))>${running ? "Pause" : "Play"}</button>
+      <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "training" }))>${running ? t.pause : t.play}</button>
     </div>
   </div>
   <output class="dirichlet-readout" aria-live="polite">

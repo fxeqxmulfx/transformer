@@ -1,6 +1,7 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
+import { dirichletClocksRu } from "./dirichlet-clocks-ru.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
 import { capriMilli } from "./capri-milli.ts";
@@ -10,6 +11,8 @@ import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 import { normAfterSilu } from "./norm-after-silu.ts";
 import type { ResidualComparisonKind } from "./core.ts";
+import { languages } from "./i18n.ts";
+import type { Lang } from "./i18n.ts";
 
 export const topics = {
   experiments: "Experiments",
@@ -67,6 +70,17 @@ export const articles: readonly Article[] = [
   modularDivision,
 ];
 
-export function findArticle(id: string) {
-  return articles.find((article) => article.id === id);
+/** The translations of the notes that have them, by note id. */
+const translations: Readonly<Record<string, Readonly<Partial<Record<Lang, Article>>>>> = {
+  [dirichletClocks.id]: { ru: dirichletClocksRu },
+};
+
+/** A note in `lang`: the original in English, a translation in any other language. */
+export function findArticle(id: string, lang: Lang = "en"): Article | undefined {
+  return lang === "en" ? articles.find((article) => article.id === id) : translations[id]?.[lang];
+}
+
+/** The languages a note can be read in, English first. */
+export function articleLanguages(id: string): Lang[] {
+  return languages.filter((lang) => findArticle(id, lang));
 }

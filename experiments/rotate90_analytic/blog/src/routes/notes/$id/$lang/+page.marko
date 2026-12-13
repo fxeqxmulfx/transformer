@@ -1,0 +1,4 @@
+import { findArticle } from "../../../../articles.ts"
+import type { Lang } from "../../../../i18n.ts"
+<const/lang=($global.params.lang as Lang)/>
+<reader article=findArticle($global.params.id, lang)! lang=lang/>

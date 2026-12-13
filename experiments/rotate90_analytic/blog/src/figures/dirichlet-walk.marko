@@ -1,20 +1,26 @@
 import { motionSpans } from "../core.ts"
 import { send, startMotions } from "../browser.ts"
 import { order } from "../dirichlet.ts"
+import type { Lang } from "../i18n.ts"
+import { dirichletText } from "./dirichlet-text.ts"
 import { walkView } from "./dirichlet-walk.ts"
+
+export interface Input { lang?: Lang }
+<const/lang=(input.lang ?? "en")/>
+<const/t=dirichletText[lang]/>
 
 <store-slice/walk select=(state => state.motions.walk)/>
 <store-slice/reorder select=(state => state.motions.order)/>
 <const/steps=(Math.floor(walk.frame))/>
 <const/running=(walk.frame !== walk.target)/>
 <const/byLog=(reorder.target === 1)/>
-<const/view=(walkView(steps, reorder.frame))/>
+<const/view=(walkView(steps, reorder.frame, lang))/>
 <script>
   startMotions();
 </script>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>Figure 2. Multiplying by 5 again and again, modulo 97, with the remainders in their natural order or placed by their logarithm</figcaption>
-  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.35 -1.35 2.7 2.7" role="img" aria-label=(`The remainders 1 to 96 on a circle, ${byLog ? "placed by logarithm" : "in natural order"}; ${steps} steps of the walk drawn as chords`)>
+  <figcaption>${t.walk.caption}</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.35 -1.35 2.7 2.7" role="img" aria-label=t.walk.label(byLog, steps)>
     <circle class="dirichlet-rim" r="1"/>
     <for|tick| of=view.ticks>
       <circle class="dirichlet-corner" cx=tick.x cy=tick.y r="0.016"/>
@@ -26,16 +32,16 @@ import { walkView } from "./dirichlet-walk.ts"
     </for>
   </svg>
   <div class="analysis-controls">
-    <div class="dirichlet-choices" role="group" aria-label="Order of the remainders">
-      <span>Order</span>
-      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-walk-order", byLog: false }))>Natural</button>
-      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-walk-order", byLog: true }))>By logarithm</button>
+    <div class="dirichlet-choices" role="group" aria-label=t.walk.group>
+      <span>${t.order}</span>
+      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-walk-order", byLog: false }))>${t.natural}</button>
+      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-walk-order", byLog: true }))>${t.byLogarithm}</button>
     </div>
     <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "walk" }))>
-      ${running ? "Pause" : "Play"}
+      ${running ? t.pause : t.play}
     </button>
     <label class="analysis-slider">
-      Steps: ${steps} of ${order}
+      ${t.walk.steps(steps, order)}
       <input type="range" min="0" max=motionSpans.walk.end step="1" value=steps valueChange=((value) => send({ type: "seek-motion", id: "walk", frame: Number(value) }))/>
     </label>
   </div>

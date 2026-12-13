@@ -19,13 +19,25 @@ for (const section of sections) {
   pages.push(...Array.from(links, href => href.slice(2)));
 }
 
-for (const path of pages) {
+// Translations are reached through each note's language links, which also fix each page's language.
+const languageOf = new Map(pages.map(path => [path, "en"]));
+for (let i = 0; i < pages.length; i++) {
+  const path = pages[i];
   const html = await read(path + "index.html");
   const url = new URL(path, site);
   assert.match(html, /<h1\b[^>]*>[^<]+<\/h1>/);
+  assert.match(html, new RegExp(`<html lang="?${languageOf.get(path)}[\\s">]`), url.pathname + " has the wrong language");
   if (path.startsWith("notes/")) {
     assert.match(html, /<article\b/);
     assert.match(html, /TL;DR/);
+    for (const [, href, lang] of html.matchAll(/<a\b[^>]*\bhref="?([^"\s>]*)"?[^>]*\bhreflang="?([a-z-]+)/g)) {
+      const target = decodeURIComponent(new URL(href, url).pathname.slice(site.pathname.length));
+      if (languageOf.has(target)) assert.equal(languageOf.get(target), lang, target + " is linked under two languages");
+      else {
+        languageOf.set(target, lang);
+        pages.push(target);
+      }
+    }
   }
   for (const [, attribute] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     const link = new URL(attribute, url);
@@ -39,4 +51,4 @@ for (const path of pages) {
 
 // GitHub Pages serves this exact filename for unknown paths.
 await copyFile(join(root, "404/index.html"), join(root, "404.html"));
-console.log("Verified static HTML and local links for " + pages.length + " journal, topic and article URLs.");
+console.log("Verified static HTML and local links for " + pages.length + " journal, topic, article and translation URLs.");

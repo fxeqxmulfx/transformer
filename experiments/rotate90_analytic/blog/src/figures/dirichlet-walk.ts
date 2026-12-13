@@ -1,6 +1,8 @@
 import { logs, order, powers } from "../dirichlet.ts";
 import type { Point } from "../dirichlet.ts";
+import type { Lang } from "../i18n.ts";
 import { ease, polyline, superscript, svg } from "./dirichlet-draw.ts";
+import { dirichletText } from "./dirichlet-text.ts";
 
 /**
  * Where remainder a sits, a fraction `byLog` of the way along the shorter arc from its natural
@@ -22,7 +24,8 @@ function label(a: number, byLog: number, current: boolean) {
 }
 
 /** Figure 2 after `steps` multiplications by 5, with the order `reorder` of the way to logarithmic. */
-export function walkView(steps: number, reorder: number) {
+export function walkView(steps: number, reorder: number, lang: Lang = "en") {
+  const text = dirichletText[lang].walk;
   const byLog = ease(reorder);
   const at = (a: number, radius = 1) => svg(place(a, byLog, radius));
   const reached = powers[steps % order];
@@ -31,11 +34,6 @@ export function walkView(steps: number, reorder: number) {
     path: polyline(Array.from({ length: steps + 1 }, (_, n) => place(powers[n % order], byLog))),
     current: at(reached),
     labels: powers.map((a) => label(a, byLog, a === reached)),
-    readout:
-      steps === 0
-        ? "5⁰ = 1, so log 1 = 0"
-        : steps === order
-          ? "5⁹⁶ ≡ 1 (mod 97): back at the start after visiting all 96 remainders"
-          : `5${superscript(steps)} ≡ ${reached} (mod 97), so log ${reached} = ${steps}`,
+    readout: steps === 0 ? text.start : steps === order ? text.back : text.step(superscript(steps), reached, steps),
   };
 }

@@ -1,17 +1,5 @@
 import type { Point } from "../dirichlet.ts";
 
-/** A number with a true minus sign, `digits` decimals, and no "−0". */
-export function signed(value: number, digits = 2) {
-  const text = value.toFixed(digits);
-  return (Number(text) === 0 ? (0).toFixed(digits) : text).replace("-", "−");
-}
-
-/** A complex number x + iy as text. */
-export function complex({ x, y }: Point) {
-  const imaginary = signed(Math.abs(y));
-  return `${signed(x)} ${y < 0 && Number(imaginary) !== 0 ? "−" : "+"} ${imaginary}i`;
-}
-
 /** A whole number in superscript digits, for powers. */
 export function superscript(n: number) {
   return String(n).replace(/\d/g, (digit) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]);

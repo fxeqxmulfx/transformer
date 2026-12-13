@@ -1,16 +1,11 @@
 import { runs } from "../dirichlet-runs.ts";
 import type { SeedRun } from "../dirichlet-runs.ts";
+import { numbers, power } from "../i18n.ts";
+import type { Lang } from "../i18n.ts";
+import { dirichletText } from "./dirichlet-text.ts";
 
 /** x · 10^e written with Unicode superscripts, to two significant digits: 5.6 × 10⁻⁴. */
-export function scientific(x: number): string {
-  const [mantissa, exponent] = x.toExponential(1).split("e");
-  return `${mantissa} × 10${power(Number(exponent))}`;
-}
-
-/** An exponent in superscript, with a true minus. */
-export function power(e: number): string {
-  return String(e).replace(/-/g, "⁻").replace(/\d/g, (digit) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]);
-}
+export const scientific = numbers("en").scientific;
 
 const count = (list: readonly { from: number; to: number }[]) => list.reduce((n, m) => n + m.to - m.from + 1, 0);
 
@@ -37,7 +32,8 @@ const plot = { left: 13, right: 95, top: 4, bottom: 56, strip: 61, stripHeight: 
 export const lossBox = { width: 100, height: 72 } as const;
 
 /** Figure 8: every seed's held-out loss against the epoch, both on log scales, with `seed` in front. */
-export function lossView(seed: number, seeds: readonly SeedRun[] = runs.seeds) {
+export function lossView(seed: number, seeds: readonly SeedRun[] = runs.seeds, lang: Lang = "en") {
+  const { numbers: n, loss: text } = dirichletText[lang];
   const losses = seeds.flatMap((run) => run.curve.heldLoss);
   const low = Math.floor(Math.log10(Math.min(...losses)));
   const high = Math.ceil(Math.log10(Math.max(...losses)));
@@ -50,30 +46,24 @@ export function lossView(seed: number, seeds: readonly SeedRun[] = runs.seeds) {
   const { before, after } = lapses(run);
   const last = run.curve.heldLoss.at(-1)!;
   const threshold = runs.certificate;
-  const lines = [
-    `Seed ${run.seed}: every answer right for the first time at epoch ${run.firstFull.toLocaleString("en")}. After that, wrong answers in ${before.epochs} epochs, never more than ${before.most} ${before.most === 1 ? "cell" : "cells"} at once, the last at epoch ${run.lastMiss.toLocaleString("en")}; then 1,000 epochs with every answer right, and the stop at epoch ${run.stop.toLocaleString("en")}.`,
-  ];
+  const lines = [text.history(run.seed, run.firstFull, before.epochs, before.most, run.lastMiss, run.stop)];
   if (run.continued > run.stop) {
-    lines.push(
-      after.epochs
-        ? `Continued to epoch ${run.continued.toLocaleString("en")}: wrong again in ${after.epochs} epochs from ${after.first!.toLocaleString("en")} to ${after.last!.toLocaleString("en")}, never more than ${after.most} hidden ${after.most === 1 ? "cell" : "cells"} at once.`
-        : `Continued to epoch ${run.continued.toLocaleString("en")} with every answer right.`,
-    );
+    lines.push(after.epochs ? text.wrongAgain(run.continued, after.epochs, after.first!, after.last!, after.most) : text.allRight(run.continued));
   }
   lines.push(
     run.curve.belowFrom !== null
-      ? `Held-out loss below ln 2 / 4,656 first at epoch ${run.curve.firstBelow!.toLocaleString("en")}, and at every epoch from ${run.curve.belowFrom.toLocaleString("en")} to the end, ${scientific(last)}.`
-      : `Held-out loss at the end ${scientific(last)}, ${last < threshold ? "below" : "above"} ln 2 / 4,656${run.curve.firstBelow !== null ? `, which it first dipped under at epoch ${run.curve.firstBelow.toLocaleString("en")}` : ""}.`,
+      ? text.below(run.curve.firstBelow!, run.curve.belowFrom, n.scientific(last))
+      : text.end(n.scientific(last), last < threshold, run.curve.firstBelow),
   );
   return {
     box: lossBox,
     plot,
     others: seeds.filter((r) => r !== run).map(path),
     chosen: path(run),
-    threshold: { y: y(threshold), label: "ln 2 / 4,656" },
+    threshold: { y: y(threshold), label: text.threshold },
     stop: { x: x(run.stop) },
     misses: run.curve.misses.map(([from, to]) => ({ x: x(from), width: Math.max(0.35, x(to + 1) - x(from)) })),
-    xTicks: Array.from({ length: right + 1 }, (_, e) => ({ x: x(10 ** e), label: (10 ** e).toLocaleString("en") })),
+    xTicks: Array.from({ length: right + 1 }, (_, e) => ({ x: x(10 ** e), label: n.int(10 ** e) })),
     yTicks: Array.from({ length: high - low + 1 }, (_, i) => ({ y: y(10 ** (low + i)), label: low + i === 0 ? "1" : `10${power(low + i)}` })),
     readout: lines,
   };

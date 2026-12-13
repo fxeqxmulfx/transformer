@@ -1,13 +1,16 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
+import { isLang } from "./i18n.ts";
+import type { Lang } from "./i18n.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
 export type Filter = Topic | "all";
+/** A page; an article without `lang` is the English original. */
 export type Route =
   | { readonly page: "journal"; readonly filter: Filter }
-  | { readonly page: "article"; readonly id: string };
+  | { readonly page: "article"; readonly id: string; readonly lang?: Lang };
 
 const comparisonValues = {
   scale: 2,
@@ -145,14 +148,15 @@ export function maskForLayout(bits: number, layout: number): number {
 }
 
 export function routeFromHash(hash: string): Route {
-  const match = /^#\/(notes|topic)\/([a-z0-9-]+)$/.exec(hash);
+  const match = /^#\/(notes|topic)\/([a-z0-9-]+)(?:\/([a-z]+))?$/.exec(hash);
   if (!match) return journal;
-  const [, kind, name] = match;
+  const [, kind, name, lang] = match;
   if (kind === "notes") {
     const id = name === "capri-nvfp4" ? "capri-four-bit-training" : name;
-    if (findArticle(id)) return { page: "article", id };
+    if (lang === undefined && findArticle(id)) return { page: "article", id };
+    if (lang !== undefined && lang !== "en" && isLang(lang) && findArticle(id, lang)) return { page: "article", id, lang };
   }
-  if (kind === "topic" && Object.hasOwn(topics, name)) {
+  if (kind === "topic" && lang === undefined && Object.hasOwn(topics, name)) {
     return { page: "journal", filter: name as Topic };
   }
   return journal;
@@ -163,8 +167,13 @@ export function pagePath(route: Route): string {
     case "journal":
       return route.filter === "all" ? "/" : "/topic/" + route.filter + "/";
     case "article":
-      return "/notes/" + route.id + "/";
+      return "/notes/" + route.id + "/" + (route.lang && route.lang !== "en" ? route.lang + "/" : "");
   }
+}
+
+/** How many directories below the site root a page sits: 0 for the journal, 3 for a translation. */
+export function pageDepth(route: Route): number {
+  return pagePath(route).split("/").filter(Boolean).length;
 }
 
 export function routeToHash(route: Route): string {
@@ -289,7 +298,12 @@ export function articlesFor(filter: Filter) {
   return filter === "all" ? articles : articles.filter((article) => article.topic === filter);
 }
 
-/** A relative link works at the domain root and under the GitHub Pages project prefix. */
+/** A link from a page `depth` directories below the root; it works at the domain root and under the GitHub Pages project prefix. */
+export function relativeHref(depth: number, route: Route) {
+  return (depth ? "../".repeat(depth) : "./") + pagePath(route).slice(1);
+}
+
+/** A link from the journal, or from a page two directories below it when `nested`. */
 export function pageHref(nested: boolean, route: Route) {
-  return (nested ? "../../" : "./") + pagePath(route).slice(1);
+  return relativeHref(nested ? 2 : 0, route);
 }

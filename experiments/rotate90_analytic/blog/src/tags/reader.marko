@@ -1,6 +1,8 @@
-import { findArticle, topics } from "../articles.ts"
+import { articleLanguages, findArticle } from "../articles.ts"
 import type { Article } from "../articles.ts"
-import { pageHref } from "../core.ts"
+import { pageDepth, relativeHref } from "../core.ts"
+import { chrome, languageNames } from "../i18n.ts"
+import type { Lang } from "../i18n.ts"
 import AttentionEffects from "../figures/attention-norm-effects.marko" with { load: "render" }
 import MilliGraph from "../figures/capri-milli-graph.marko" with { load: "render" }
 import DivisionProof from "../figures/division-proof.marko" with { load: "render" }
@@ -16,19 +18,30 @@ import DirichletLoss from "../figures/dirichlet-loss.marko" with { load: "render
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
-export interface Input { article: Article }
+export interface Input { article: Article; lang?: Lang }
 static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC")
 <const/article=input.article/>
+<const/lang=(input.lang ?? "en")/>
+<const/words=chrome[lang]/>
+<const/depth=pageDepth({ page: "article", id: article.id, lang })/>
+<const/versions=articleLanguages(article.id)/>
 <article class="reader">
   <header class="reader-head">
-    <a class="return-link" href=pageHref(true, {page: "journal", filter: article.topic})>${topics[article.topic]}</a>
+    <a class="return-link" href=relativeHref(depth, {page: "journal", filter: article.topic})>${words.topics[article.topic]}</a>
     <h1>${article.title}</h1>
     <p class="reader-lead">${article.lead}</p>
     <p class="byline">
-      <span>Created <time datetime=article.createdAt>${utc(article.createdAt)}</time></span>
-      <span>Updated <time datetime=article.updatedAt>${utc(article.updatedAt)}</time></span>
-      <span>${article.minutes} min read</span>
+      <span>${words.created} <time datetime=article.createdAt>${utc(article.createdAt)}</time></span>
+      <span>${words.updated} <time datetime=article.updatedAt>${utc(article.updatedAt)}</time></span>
+      <span>${words.minutes(article.minutes)}</span>
     </p>
+    <if=(versions.length > 1)>
+      <nav class="language-switch" aria-label=words.languages>
+        <for|code| of=versions>
+          <a href=relativeHref(depth, { page: "article", id: article.id, lang: code }) hreflang=code lang=code aria-current=(code === lang ? "page" : undefined)>${languageNames[code]}</a>
+        </for>
+      </nav>
+    </if>
   </header>
   <for|section| of=article.sections>
     <section class="reader-section">
@@ -46,7 +59,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       </if>
       <const/related=section.relatedArticle && findArticle(section.relatedArticle)/>
       <if=related>
-        <p class="article-source"><a href=pageHref(true, {page: "article", id: related.id})>${related.title}</a></p>
+        <p class="article-source"><a href=relativeHref(depth, {page: "article", id: related.id})>${related.title}${words.inEnglish}</a></p>
       </if>
       <if=section.table>
         <const/table=section.table/>
@@ -68,14 +81,14 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.divisionTable><DivisionTable view="DivisionTable"/></if>
       <if=section.divisionProof><DivisionProof/></if>
       <if=section.divisionTrace><DivisionTable view="DivisionTrace"/></if>
-      <if=(section.dirichlet === "roots")><DirichletRoots/></if>
-      <if=(section.dirichlet === "walk")><DirichletWalk/></if>
-      <if=(section.dirichlet === "characters")><DirichletCharacters/></if>
-      <if=(section.dirichlet === "clock")><DirichletClock/></if>
-      <if=(section.dirichlet === "neurons")><DirichletNeurons/></if>
-      <if=(section.dirichlet === "table")><DirichletTable/></if>
-      <if=(section.dirichlet === "margins")><DirichletMargins/></if>
-      <if=(section.dirichlet === "loss")><DirichletLoss/></if>
+      <if=(section.dirichlet === "roots")><DirichletRoots lang=lang/></if>
+      <if=(section.dirichlet === "walk")><DirichletWalk lang=lang/></if>
+      <if=(section.dirichlet === "characters")><DirichletCharacters lang=lang/></if>
+      <if=(section.dirichlet === "clock")><DirichletClock lang=lang/></if>
+      <if=(section.dirichlet === "neurons")><DirichletNeurons lang=lang/></if>
+      <if=(section.dirichlet === "table")><DirichletTable lang=lang/></if>
+      <if=(section.dirichlet === "margins")><DirichletMargins lang=lang/></if>
+      <if=(section.dirichlet === "loss")><DirichletLoss lang=lang/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <for|source| of=section.sources>

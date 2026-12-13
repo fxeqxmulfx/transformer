@@ -1,6 +1,8 @@
 import { logs, modulus, order, powers, quotient } from "../dirichlet.ts";
 import { runs } from "../dirichlet-runs.ts";
+import type { Lang } from "../i18n.ts";
 import { ease } from "./dirichlet-draw.ts";
+import { dirichletText } from "./dirichlet-text.ts";
 
 /**
  * The row of numerator a, a fraction `byLog` of the way from its natural row, a, to its row by
@@ -38,7 +40,8 @@ const cell = (x: number, y: number) => `M${x.toFixed(2)} ${y.toFixed(2)}h1v1h-1z
  * Figure 6 with the order `reorder` of the way to logarithmic and the cell (a, b) chosen: the
  * training cells, and the cells whose answer is that of (a, b), as SVG paths of unit squares.
  */
-export function tableView(reorder: number, a: number, b: number, held = runs.held) {
+export function tableView(reorder: number, a: number, b: number, held = runs.held, lang: Lang = "en") {
+  const text = dirichletText[lang].table;
   const byLog = ease(reorder);
   const q = quotient(a, b);
   const paths: Record<"seen" | "seenAnswer" | "hiddenAnswer", string[]> = { seen: [], seenAnswer: [], hiddenAnswer: [] };
@@ -59,13 +62,7 @@ export function tableView(reorder: number, a: number, b: number, held = runs.hel
     seenAnswer: paths.seenAnswer.join(""),
     hiddenAnswer: paths.hiddenAnswer.join(""),
     ring: { x: columnAt(b, byLog) + 0.5, y: rowAt(a, byLog) + 0.5 },
-    readout: [
-      `${a} / ${b} = ${q}, and seed 11 ${hidden ? "never saw this cell" : "trained on this cell"}.`,
-      `${count} of the 96 cells whose answer is ${q} are in its training half.`,
-      a === 0
-        ? "Row 0 has no logarithm and stays on top: every answer in it is 0."
-        : `By logarithm they lie on one diagonal: log a − log b ≡ log ${q} = ${logs[q]} (mod 96).`,
-    ],
+    readout: [text.cell(a, b, q, hidden), text.count(count, q), a === 0 ? text.rowZero : text.diagonal(q, logs[q])],
   };
 }
 
