@@ -1,5 +1,5 @@
 /** The languages a page can be read in; English is the original of every note. */
-export const languages = ["en", "ru"] as const;
+export const languages = ["en", "ru", "fr"] as const;
 export type Lang = (typeof languages)[number];
 
 export function isLang(value: string): value is Lang {
@@ -10,6 +10,7 @@ export function isLang(value: string): value is Lang {
 export const languageNames: Readonly<Record<Lang, string>> = {
   en: "English",
   ru: "Русский",
+  fr: "Français",
 };
 
 /** The site's own words around an article. */
@@ -51,6 +52,17 @@ export const chrome: Readonly<Record<Lang, Chrome>> = {
     repository: "Репозиторий на GitHub",
     inEnglish: " (на английском)",
   },
+  fr: {
+    navigation: "Navigation principale",
+    journal: "Journal",
+    created: "Créé",
+    updated: "Mis à jour",
+    minutes: (minutes) => `${minutes} min de lecture`,
+    languages: "Langues",
+    topics: { experiments: "Expériences", methods: "Méthodes" },
+    repository: "Dépôt GitHub",
+    inEnglish: " (en anglais)",
+  },
 };
 
 /** How a language writes numbers: grouped digits, its decimal sign and a true minus sign. */
@@ -73,7 +85,7 @@ export function power(e: number): string {
 }
 
 /** Languages that write the decimal sign as a comma. */
-const decimalComma: ReadonlySet<Lang> = new Set(["ru"]);
+const decimalComma: ReadonlySet<Lang> = new Set(["ru", "fr"]);
 
 export function numbers(lang: Lang): Numbers {
   const point = decimalComma.has(lang) ? "," : ".";
@@ -94,4 +106,29 @@ export function numbers(lang: Lang): Numbers {
       return `${fixed(x)} ${y < 0 && Number(Math.abs(y).toFixed(2)) !== 0 ? "−" : "+"} ${imaginary}i`;
     },
   };
+}
+
+/** A no-break space, to keep two words on one line. */
+export const nbsp = "\u00a0";
+
+/**
+ * French spacing: a no-break space before a colon and inside « », and a narrow
+ * no-break space before ; ! ? and %. Write the text with plain spaces; this puts
+ * the right ones in.
+ */
+export function frenchSpacing(text: string): string {
+  return text
+    .replace(/ ([;!?%])/g, "\u202f$1")
+    .replace(/ :/g, "\u00a0:")
+    .replace(/« /g, "«\u00a0")
+    .replace(/ »/g, "\u00a0»");
+}
+
+/** `value` with `f` applied to every string in it, including the strings its functions return. */
+export function mapStrings<T>(value: T, f: (text: string) => string): T {
+  if (typeof value === "string") return f(value) as T;
+  if (typeof value === "function") return ((...args: unknown[]) => mapStrings((value as (...args: unknown[]) => unknown)(...args), f)) as T;
+  if (Array.isArray(value)) return value.map((item) => mapStrings(item, f)) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, f)])) as T;
+  return value;
 }

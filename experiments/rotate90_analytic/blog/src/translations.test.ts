@@ -10,7 +10,10 @@ import { neuronView } from "./figures/dirichlet-neurons.ts";
 import { tableView } from "./figures/dirichlet-table.ts";
 import { dirichletText } from "./figures/dirichlet-text.ts";
 import { walkView } from "./figures/dirichlet-walk.ts";
-import { chrome, languages, numbers } from "./i18n.ts";
+import { chrome, frenchSpacing, languages, nbsp as NBSP, numbers } from "./i18n.ts";
+
+/** The narrow no-break space that French puts before ; ? ! % and between digit groups. */
+const THIN = String.fromCharCode(0x202f);
 
 /** Every piece of text a reader sees in an article. */
 function texts(article: Article): string[] {
@@ -89,6 +92,24 @@ describe("numbers", () => {
   it("take a decimal comma and spaced digit groups in Russian", () => {
     const n = numbers("ru");
     expect([n.int(4656), n.fixed(-0.5), n.plus(0.42), n.scientific(1.49e-4)]).toEqual(["4 656", "−0,50", "+0,42", "1,5 × 10⁻⁴"]);
+  });
+
+  it("take a decimal comma and thin digit groups in French", () => {
+    const n = numbers("fr");
+    expect([n.int(4656), n.fixed(-0.5), n.plus(0.42), n.scientific(1.49e-4)]).toEqual([`4${THIN}656`, "−0,50", "+0,42", "1,5 × 10⁻⁴"]);
+  });
+});
+
+describe("French text", () => {
+  const french = translated.filter(({ lang }) => lang === "fr").flatMap(({ article }) => texts(article));
+
+  it("has no-break spaces before : ; ? ! % and inside « »", () => {
+    expect(french.length).toBeGreaterThan(0);
+    for (const text of french) expect(text).not.toMatch(/ [:;?!%»]|« /);
+  });
+
+  it("is spaced by frenchSpacing", () => {
+    expect(frenchSpacing("« a » : b ; c ? 5 %")).toBe(`«${NBSP}a${NBSP}»${NBSP}: b${THIN}; c${THIN}? 5${THIN}%`);
   });
 });
 
