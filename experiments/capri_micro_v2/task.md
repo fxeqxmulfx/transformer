@@ -883,3 +883,25 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       better; none of the paired differences passes p < 0.05 on ten seeds. Mirror clocks occur
       under both masks and are not fatal by themselves. Not checked: that the failing cells'
       rival is b/a.
+- S13: a wide, shallow model, W128/D1, against the W32/D4/H32 control of S12.
+  - Why: S11 leaves open whether the writes cannot cancel the unrelated products for lack of
+    capacity, and W = 128 > p gives the readout a 31-dimensional kernel, where a write is
+    invisible to the logits. The user: at width 128 depth 1 is enough. Never tried: the search
+    and narrow cohorts stop at width 32, and narrower holds worse there (e1500, lr 0.1: W32/H16
+    1 of 5 seeds, W24/H24 3 of 5, W32/H32 5 of 5).
+  - Runs: `runs/wide`, W128/D1/H128, recipe 0.1:0:3e-4, seeds 11–53, 10,000 epochs, a
+    checkpoint every 250. At e200 seeds 11 and 29 solve the training half and hold 4501 and
+    4628 of 4656 held-out cells. A W128/D1/H32 cohort was dropped: the user's rule is that the
+    FFN is never narrower than the embedding, H ≥ W.
+  - lr 0.1: stopped after two seeds. Neither solves the held-out half by e10000: s11 4632 and
+    s17 4595 of 4656. The training half is solved early, and the held-out count rises without a
+    lapse (s11 4556 at e1000 → 4632 at e10000, held-out loss 0.074 → 0.019): slow
+    generalization, not drift. lr 0.1 was tuned for W32/D4, and at D = 1 the write gain is
+    g = 1/√2, not 1/√8.
+  - lr 0.01, wd 0, ε 3e-4: stopped at seed 11 e4000 for the user's ε. Same picture: training half
+    solved by e500, held-out 4516 → 4604 at e4000, rising without a lapse.
+  - lr 0.01, wd 0, Adam ε 1e-8 (the user's recipe): stopped by the user during seed 11, about
+    e9800 (curve rows to e9665, checkpoints to e9750). Faster to 99.9%: held-out 4621 at e1000,
+    4653 at e2500, against 4548–4584 for the other recipes. Then a plateau: 4641–4655 of 4656
+    from e2000 on, never full; 4652–4654 from e6000. Held-out loss bottoms at 1.56e-3 near
+    e6000 and creeps up to 1.77e-3 at e9000.
