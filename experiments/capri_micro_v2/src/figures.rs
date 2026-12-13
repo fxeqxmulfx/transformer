@@ -29,6 +29,13 @@ pub fn intervals(epochs: &[usize]) -> Vec<(usize, usize)> {
     runs
 }
 
+/// The most wrong answers `(epoch, wrong)` reaches within each run of epochs, inclusive.
+pub fn worst(points: &[(usize, usize)], runs: &[(usize, usize)]) -> Vec<usize> {
+    runs.iter()
+        .map(|&(a, b)| points.iter().filter(|p| (a..=b).contains(&p.0)).map(|p| p.1).max().unwrap_or(0))
+        .collect()
+}
+
 /// The first epoch with a loss below `threshold`, and the first from which every later loss is.
 pub fn crossings(curve: &[(usize, f64)], threshold: f64) -> (Option<usize>, Option<usize>) {
     let first = curve.iter().find(|p| p.1 < threshold).map(|p| p.0);
@@ -128,12 +135,15 @@ fn curve_fields(points: &[Point]) -> String {
     let last = points.last().map_or(0, |p| p.epoch);
     let shown: Vec<&Point> = points.iter().filter(|p| p.epoch % 10 == 0 || p.epoch == 1 || p.epoch == last).collect();
     let misses: Vec<usize> = points.iter().filter(|p| p.train < HALF || p.held < HALF).map(|p| p.epoch).collect();
+    let runs = intervals(&misses);
+    let wrong: Vec<(usize, usize)> = points.iter().map(|p| (p.epoch, 2 * HALF - p.train - p.held)).collect();
     let (below, stays) = crossings(&points.iter().map(|p| (p.epoch, p.loss)).collect::<Vec<_>>(), certificate());
     format!(
-        "\"curve\":{{\"epochs\":{},\"heldLoss\":{},\"misses\":{},\"firstBelow\":{},\"belowFrom\":{}}}",
+        "\"curve\":{{\"epochs\":{},\"heldLoss\":{},\"misses\":{},\"missWrong\":{},\"firstBelow\":{},\"belowFrom\":{}}}",
         list(&shown, |p| p.epoch.to_string()),
         list(&shown, |p| format!("{:.4e}", p.loss)),
-        list(intervals(&misses), |(a, b)| format!("[{a},{b}]")),
+        list(&runs, |(a, b)| format!("[{a},{b}]")),
+        list(worst(&wrong, &runs), |n| n.to_string()),
         optional(below),
         optional(stays),
     )
@@ -246,6 +256,8 @@ mod tests {
     fn misses_merge_into_runs() {
         assert_eq!(intervals(&[3, 4, 5, 9, 11, 12]), vec![(3, 5), (9, 9), (11, 12)]);
         assert!(intervals(&[]).is_empty());
+        let wrong = [(3, 2), (4, 7), (5, 1), (9, 1), (11, 1), (12, 3)];
+        assert_eq!(worst(&wrong, &[(3, 5), (9, 9), (11, 12)]), vec![7, 1, 3]);
     }
 
     #[test]

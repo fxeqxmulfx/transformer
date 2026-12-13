@@ -149,7 +149,8 @@ signals rebuild the pre-activations and the depth-1 logits exactly.
 `DIR/wW-dD-hH-summary.csv`, its hold summary; at its stop checkpoint, the clock's amplitudes and
 phases, the weakest held-out cell split into parts, the smallest margins, the label lifts and the
 summary of the units; its held-out loss every tenth epoch, with `DIR/cont-sSEED/curve.csv` appended
-when there is one, the epochs with a wrong answer, and when the loss first falls below
+when there is one, the epochs with a wrong answer and the most cells wrong in each run of them,
+and when the loss first falls below
 `log 2 / 4656` and when it stays there. For the first seed it adds four units' `u`, `v`, `w` at
 epochs 0, 250, 2750 and the stop, and its held-out cells. The article's copy is regenerated with
 

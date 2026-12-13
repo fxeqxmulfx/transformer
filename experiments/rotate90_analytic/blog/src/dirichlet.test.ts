@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
 import { marginsView, waterfall } from "./figures/dirichlet-margins.ts";
+import { lapses, lossView, scientific } from "./figures/dirichlet-loss.ts";
 import { cellAt, columnAt, pick, rowAt, seenWithAnswer, tableBox, tableView } from "./figures/dirichlet-table.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { character, characterNotch, clock, foldedPower, fourier, logs, margin, measuredClock, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
@@ -219,5 +220,29 @@ describe("Figure 7 and the margins", () => {
       const total = train * runs.seeds[0].lift.train[part] + held * runs.seeds[0].lift.held[part];
       expect(Math.abs(total)).toBeLessThan(0.5 * 1e-4 * (train + held));
     }
+  });
+});
+
+describe("Figure 8 and the certificate", () => {
+  it("sets the threshold at ln 2 / 4,656: a wrong hidden cell alone costs ln 2, so the mean over 4,656 is at least that", () => {
+    expect(runs.certificate).toBeCloseTo(Math.LN2 / 4656, 9);
+    expect(scientific(5.6e-4)).toBe("5.6 × 10⁻⁴");
+  });
+
+  it("counts the same lapses before each stop as the exporter, and none after it but seed 23's single cells", () => {
+    for (const run of runs.seeds) {
+      const { before, after } = lapses(run);
+      expect(before.epochs).toBe(run.lapsesAfter);
+      expect(before.last).toBe(run.lastMiss);
+      expect(run.stop - run.lastMiss).toBe(1000);
+      if (run.seed !== 23) expect(after.epochs).toBe(0);
+    }
+    const late = lapses(runs.seeds.find((run) => run.seed === 23)!).after;
+    expect(late).toMatchObject({ runs: 56, epochs: 119, most: 1, first: 1763, last: 2627 });
+  });
+
+  it("finds three seeds below the threshold at every epoch to the end: 53, 43 and 31", () => {
+    expect(runs.seeds.filter((run) => run.curve.belowFrom !== null).map((run) => [run.seed, run.curve.belowFrom])).toEqual([[31, 2367], [43, 1964], [53, 1783]]);
+    expect(lossView(23).readout).toHaveLength(3);
   });
 });

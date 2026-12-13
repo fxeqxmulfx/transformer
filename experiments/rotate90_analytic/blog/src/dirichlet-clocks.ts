@@ -1,6 +1,7 @@
 import type { Article } from "./articles.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { seenWithAnswer } from "./figures/dirichlet-table.ts";
+import { lapses, scientific } from "./figures/dirichlet-loss.ts";
 
 const two = (x: number) => x.toFixed(2).replace("-", "−");
 const range = (values: readonly number[]) => `${two(Math.min(...values))} to ${two(Math.max(...values))}`;
@@ -25,6 +26,38 @@ const seedOf = (pick: (values: number[]) => number) => {
 };
 const LIFTS = `On training cells they help. Measure each part's lift of the answer: the part's value at the answer, which says how far it raises the answer above an average candidate, since every part averages to 0 over the candidates of a cell. For seed 11, averaged over its training cells, the a, b and rest parts lift the answer by ${traced.lift.train.map(signedTwo).join(", ")}. Averaged over its hidden cells, by ${traced.lift.held.map(signedTwo).join(", ")}. The same numbers with the opposite sign. Is that a coincidence?`;
 const BILL = `Very little. The clock's lead on these cells ranges from ${partRange(0)}, and the a, b and rest parts take almost all of it: the margin left over ranges from ${two(Math.min(...runs.seeds.map((run) => run.weakest.margin)))} on seed ${seedOf((m) => Math.min(...m))} to ${two(Math.max(...runs.seeds.map((run) => run.weakest.margin)))} on seed ${seedOf((m) => Math.max(...m))}. The biggest bites come from the rest, which takes ${takeRange(4)}, and the a part, ${takeRange(2)}; the b part takes ${takeRange(3)}, and the bias moves the margin by ${partRange(1)}. Compare the training half, whose smallest margin ranges from ${range(runs.seeds.map((run) => run.minMargin.train))} over the seeds. The same parts that carry the training answers that far cost the weakest hidden answers nearly everything.`;
+const seed23 = runs.seeds.find((run) => run.seed === 23)!;
+const late23 = lapses(seed23).after;
+const end = (run: (typeof runs.seeds)[number]) => run.curve.heldLoss.at(-1)!;
+const crossed = runs.seeds.filter((run) => run.curve.belowFrom !== null);
+const above = runs.seeds.filter((run) => run.curve.belowFrom === null).map(end);
+const mostWrong = Math.max(...runs.seeds.flatMap((run) => [lapses(run).before.most, lapses(run).after.most]));
+const at = (epoch: number) => epoch.toLocaleString("en");
+const SEED_23 = `Seed 23 stopped at epoch ${at(seed23.stop)} with the smallest hidden margin of the ten, ${two(seed23.weakest.margin)} (Figure 7). In its next 1,000 epochs a hidden answer went wrong again, in ${late23.epochs} epochs between ${at(late23.first!)} and ${at(late23.last!)}, never more than one cell at a time, while every training answer stayed right. Its held-out loss ended at ${scientific(end(seed23))}, ${(end(seed23) / runs.certificate).toFixed(1)} times the threshold, so the certificate never promised anything. Seed 31, continued the same way, made no mistake.`;
+const CROSSED = `Three seeds crossed the line and stayed below it to the end of their runs: ${crossed
+  .slice()
+  .sort((p, q) => p.curve.belowFrom! - q.curve.belowFrom!)
+  .map((run) => `seed ${run.seed} from epoch ${at(run.curve.belowFrom!)}${run.continued > run.stop ? ", in its continuation" : ""} (first under it at ${at(run.curve.firstBelow!)})`)
+  .reduce((text, item, i, all) => (i === 0 ? item : `${text}${i === all.length - 1 ? " and " : ", "}${item}`), "")}. At every one of those epochs every hidden answer of those seeds was right, and the certificate says so without looking at a single cell. The other seven ended above the line, between ${scientific(Math.min(...above))} and ${scientific(Math.max(...above))}.`;
+const H1 = `So here is the first working hypothesis of this note. H1: with this recipe, one block of width 128 trained by Adam at learning rate 0.001 with β = (0.9, 0.98) and ε = 10⁻⁸, the held-out loss goes to 0 as training goes on. If it does, it eventually stays below ln 2 / 4,656, and from then on every hidden answer is right for good. Three of the ten seeds got below the line and stayed there to the end of their runs, and after its first epoch with every answer right, no seed ever had more than ${mostWrong} cells wrong at once. Seed 23 shows what H1 would add to our stopping rule: 1,000 right epochs alone promise nothing. We have not proved H1, and Figure 7 shows why it is not obvious: training keeps shaping the parts that cost the hidden cells, and it never sees what they cost.`;
+const HOLD_TABLE = {
+  caption: "How each seed held its answers: the first epoch with every answer right; the epochs with a wrong answer after it, the most cells wrong at once and the last such epoch; the stop, 1,000 epochs later; the last epoch run, past the stop for seeds 23 and 31; the held-out loss there; and the epoch from which it stayed below ln 2 / 4,656.",
+  headings: ["Seed", "First all right", "Wrong epochs after it", "Most wrong at once", "Last wrong before stop", "Stop", "End of run", "Held-out loss at end", "Below ln 2 / 4,656 from"],
+  rows: runs.seeds.map((run) => {
+    const { before, after } = lapses(run);
+    return [
+      String(run.seed),
+      at(run.firstFull),
+      after.epochs ? `${before.epochs} + ${after.epochs} after the stop` : String(before.epochs),
+      String(Math.max(before.most, after.most)),
+      at(run.lastMiss),
+      at(run.stop),
+      at(run.continued),
+      scientific(end(run)),
+      run.curve.belowFrom === null ? "—" : at(run.curve.belowFrom),
+    ];
+  }),
+};
 const MARGIN_TABLE = {
   caption: "The weakest hidden cell of each seed at its stop, a ≠ 0: its answer and strongest rival, the five parts of its margin, the margin, and the smallest margin over the training cells for comparison.",
   headings: ["Seed", "Cell", "Answer / rival", "Clock", "Bias", "a part", "b part", "Rest", "Margin", "Smallest training margin"],
@@ -60,14 +93,14 @@ export const dirichletClocks: Article = {
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T19:39:52Z",
-  minutes: 30,
+  updatedAt: "2026-12-13T20:20:44Z",
+  minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Micro, one block of width 128, is trained with plain Adam on a random half of the 9,312 cells of a / b mod 97. On each of the 10 seeds we ran, it reaches a stretch of 1,000 epochs in which it answers every cell of the other half. Inside, its hidden units respond to Dirichlet characters, waves over the discrete logarithm, and their votes add up to a clock that strikes at the answer. Every unseen answer is a quotient the model has already seen, on other pairs.",
-        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; once it is below log 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound keeps every held-out answer right. H2: the hidden units learn exactly this basis.",
+        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound shows that every held-out answer is right, and three of the ten seeds got there. H2: the hidden units learn exactly this basis.",
       ],
     },
     {
@@ -269,6 +302,26 @@ export const dirichletClocks: Article = {
         "The picture, then, is a race between two things: the clock, shared by every cell and fitted on all the training cells together, and the parts that fit individual cells, which help the training half and cost the hidden half. At the stop the clock wins on every hidden cell of every seed. On the weakest ones, though, it wins by a hair. Does a hair last?",
       ],
       table: MARGIN_TABLE,
+    },
+    {
+      title: "Does the answer stay right?",
+      paragraphs: [
+        "Every seed was trained until it had answered every cell, in both halves, for 1,000 epochs in a row, and stopped there. That rule is ours, not a law of nature: nothing in it promises the next epoch. Training never looks at the hidden half, and Figure 7 showed that what it learns besides the clock pushes the hidden answers down. Some of them sit a hair above the line. So we let two seeds, 23 and 31, run 1,000 epochs past their stops.",
+        "Is there one number we could watch that would vouch for all 4,656 hidden answers at once, without checking them one by one? Try to find it before reading on. A hint: think about what a single wrong cell does to an average.",
+        "There is, and it is the held-out loss: the average of −ln p_answer over the hidden cells, the same cross-entropy that training minimizes on the other half. Suppose one hidden cell is wrong, so some rival scores at least as high as the answer. Softmax then gives the rival at least as much probability as the answer, so the answer gets at most 1/2, and that cell alone has a loss of at least ln 2. Every other loss is positive. So the average over the 4,656 hidden cells is at least ln 2 / 4,656 ≈ 1.49 × 10⁻⁴. Turned around: whenever the held-out loss is below ln 2 / 4,656, every hidden answer is right. That is the whole argument, and it needs nothing about the network.",
+        "Figure 8 plots the held-out loss of all ten seeds, with the threshold as a dashed line; the strip underneath marks every epoch with a wrong answer in either half. It opens on seed 23. Then look at seeds 53, 43 and 31.",
+      ],
+      dirichlet: "loss",
+      closingParagraphs: [SEED_23, CROSSED, H1],
+      table: HOLD_TABLE,
+    },
+    {
+      title: "What is still open?",
+      paragraphs: [
+        "Here is where things stand. Two statements are proved in Lean: the table of division written with the plain wave exp(2πi · q / 97) is flat, so the nuclear-norm method never fills it in from a part, and the character table of products is a column times a row. Four more arguments are short enough to check on paper, and we checked each one against the runs: anything that scores the candidates through a/(bq) alone is a clock; a clock that is right on one cell is right on all of them; the a, b and rest parts lift the answers by exactly 0 over the whole table; and a held-out loss below ln 2 / 4,656 means that every hidden answer is right. Two hypotheses are supported by the ten seeds and not proved: H1, the held-out loss goes to 0, and H2, the units learn the Dirichlet basis.",
+        "The deepest gap is the one H2 papers over. Nothing in Capri-Micro knows about logarithms, primitive roots or Dirichlet. Its loss is a sum of softmax terms over 4,656 cells, and its units add an embedding of a to a turned embedding of b and bend the sum. Yet by epoch 250 most of seed 11's unit strength sits in units that read one character each, with their phases lined up. Something in the gradient of that loss prefers the characters, and we have not found what.",
+        "So the question to end on is the one Figure 5 raised. When a network that can only add and bend is trained on half of a division table, why does it reach for the waves that Dirichlet built to count primes?",
+      ],
     },
   ],
 };

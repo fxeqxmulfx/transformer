@@ -48,6 +48,8 @@ export interface SeedRun {
     readonly heldLoss: readonly number[];
     /** Runs of epochs with a wrong answer in either half, inclusive. */
     readonly misses: readonly (readonly [number, number])[];
+    /** The most wrong answers, over both halves, at any epoch of each run of misses. */
+    readonly missWrong: readonly number[];
     readonly firstBelow: number | null;
     readonly belowFrom: number | null;
   };

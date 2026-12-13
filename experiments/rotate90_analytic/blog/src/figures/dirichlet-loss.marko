@@ -1,0 +1,47 @@
+import { send } from "../browser.ts"
+import { runs } from "../dirichlet-runs.ts"
+import { lossView } from "./dirichlet-loss.ts"
+
+<store-slice/seed select=(state => state.dirichlet.lossSeed)/>
+<const/view=(lossView(seed))/>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 8. The held-out loss of the ten seeds against the epoch, both on logarithmic scales, with one seed in front; the dashed line is ln 2 / 4,656, and the strip below marks the epochs with a wrong answer in either half</figcaption>
+  <svg class="dirichlet-loss" viewBox=`0 0 ${view.box.width} ${view.box.height}` role="img" aria-label=(`Held-out loss of seed ${seed} against the epoch, with the other nine seeds in grey. ${view.readout.join(" ")}`)>
+    <for|tick| of=view.yTicks>
+      <line class="dirichlet-grid" x1=view.plot.left x2=view.plot.right y1=tick.y y2=tick.y/>
+      <text class="dirichlet-tick" x=(view.plot.left - 1) y=(tick.y + 0.8) text-anchor="end">${tick.label}</text>
+    </for>
+    <for|tick| of=view.xTicks>
+      <line class="dirichlet-grid" x1=tick.x x2=tick.x y1=view.plot.top y2=view.plot.bottom/>
+      <text class="dirichlet-tick" x=tick.x y=(view.plot.strip + view.plot.stripHeight + 3.4) text-anchor="middle">${tick.label}</text>
+    </for>
+    <text class="dirichlet-tick" x=view.plot.left y=(view.plot.top - 1.4)>held-out loss</text>
+    <text class="dirichlet-tick" x=((view.plot.left + view.plot.right) / 2) y=(view.plot.strip + view.plot.stripHeight + 7.6) text-anchor="middle">epoch</text>
+    <for|d| of=view.others>
+      <path class="dirichlet-loss-other" d=d/>
+    </for>
+    <line class="dirichlet-zero" x1=view.plot.left x2=view.plot.right y1=view.threshold.y y2=view.threshold.y/>
+    <text class="dirichlet-tick" x=(view.plot.left + 1) y=(view.threshold.y - 1)>${view.threshold.label}</text>
+    <line class="dirichlet-stop" x1=view.stop.x x2=view.stop.x y1=view.plot.top y2=(view.plot.strip + view.plot.stripHeight)/>
+    <text class="dirichlet-tick" x=(view.stop.x + 0.6) y=(view.plot.top + 2)>stop</text>
+    <path class="dirichlet-loss-chosen" d=view.chosen/>
+    <text class="dirichlet-tick" x=(view.plot.left - 1) y=(view.plot.strip + 1.9) text-anchor="end">wrong</text>
+    <rect class="dirichlet-strip" x=view.plot.left y=view.plot.strip width=(view.plot.right - view.plot.left) height=view.plot.stripHeight/>
+    <for|miss| of=view.misses>
+      <rect class="dirichlet-miss" x=miss.x y=view.plot.strip width=miss.width height=view.plot.stripHeight/>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Seed in front">
+      <span>Seed</span>
+      <for|run| of=runs.seeds>
+        <button type="button" aria-pressed=(run.seed === seed ? "true" : "false") onClick=(() => send({ type: "set-loss-seed", seed: run.seed }))>${run.seed}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">
+    <for|line| of=view.readout>
+      <span>${line}</span>
+    </for>
+  </output>
+</figure>

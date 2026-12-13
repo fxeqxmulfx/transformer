@@ -81,6 +81,8 @@ export interface State {
     readonly unit: number;
     /** The cell of Figure 6: a row from 0 to 96 and a column from 1 to 96. */
     readonly cell: { readonly a: number; readonly b: number };
+    /** The seed whose held-out loss Figure 8 brings forward. */
+    readonly lossSeed: number;
   };
 }
 
@@ -113,7 +115,8 @@ export type Message =
   | { type: "show-trained-clock" }
   | { type: "set-traced-unit"; index: number }
   | { type: "set-table-order"; byLog: boolean }
-  | { type: "set-table-cell"; cell: Partial<State["dirichlet"]["cell"]> };
+  | { type: "set-table-cell"; cell: Partial<State["dirichlet"]["cell"]> }
+  | { type: "set-loss-seed"; seed: number };
 
 export type Send = (message: Message) => void;
 
@@ -134,7 +137,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     training: { frame: motionSpans.training.end, target: motionSpans.training.end },
     table: { frame: 0, target: 0 },
   },
-  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 } },
+  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -277,6 +280,8 @@ export function transition(state: State, message: Message): State {
       return setMotion(state, "table", { frame: state.motions.table.frame, target: message.byLog ? 1 : 0 });
     case "set-table-cell":
       return { ...state, dirichlet: { ...state.dirichlet, cell: { ...state.dirichlet.cell, ...message.cell } } };
+    case "set-loss-seed":
+      return { ...state, dirichlet: { ...state.dirichlet, lossSeed: message.seed } };
   }
 }
 

@@ -249,6 +249,11 @@ describe("animated figures", () => {
     expect(transition(start, { type: "set-table-cell", cell: { b: 5 } }).dirichlet.cell).toEqual({ a: 68, b: 5 });
   });
 
+  it("bring a chosen seed forward in Figure 8, seed 23 first", () => {
+    expect(start.dirichlet.lossSeed).toBe(23);
+    expect(transition(start, { type: "set-loss-seed", seed: 53 }).dirichlet.lossSeed).toBe(53);
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);
