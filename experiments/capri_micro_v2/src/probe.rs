@@ -64,7 +64,7 @@ fn margins(engine: &mut Engine, rows: &[Row]) -> Result<(f64, usize, Vec<f64>)> 
 
 pub const HEADER: &str = "epoch,step,train_loss,heldout_loss,train_hits,heldout_hits,train_min_margin,\
 heldout_min_margin,margin_bound,gd_fraction,lr_lambda_pre,lambda_plain,norm_e,norm_up,norm_down,\
-angle_e,angle_up,angle_down,worst_heldout,batch_max_lr_lambda_pre,short_lr_lambda_pre";
+angle_e,angle_up,angle_down,worst_heldout,batch_max_lr_lambda_pre,short_lr_lambda_pre,linf,grad_l1,grad_dot_theta";
 
 /// One CSV row of S1 and S2 metrics for the checkpoint `state` taken after `epoch` epochs.
 /// `batches` are the minibatches of the next epoch: the sharpness of each one's loss, through
@@ -94,6 +94,13 @@ pub fn row(
     let ones = vec![1.0; root.len()];
     let lambda_pre = top_eigenvalue(engine, &split.train, &state.params, &pre, 1e-5)?;
     let lambda_plain = top_eigenvalue(engine, &split.train, &state.params, &ones, 1e-5)?;
+    // S5: the full-batch gradient against the ℓ∞ ball of AdamW (arXiv:2404.04454): the Frank–Wolfe
+    // gap of `min L` over `‖x‖_∞ ≤ 1/λ` is `⟨g, θ⟩ + ‖g‖₁/λ`.
+    let g = gradient(engine, &split.train, &state.params)?;
+    engine.set_weights(&state.params)?;
+    let linf = state.params.iter().fold(0f64, |m, &x| m.max(f64::from(x).abs()));
+    let grad_l1: f64 = g.iter().map(|x| x.abs()).sum();
+    let grad_dot: f64 = g.iter().zip(&state.params).map(|(a, &b)| a * f64::from(b)).sum();
     let (mut batch_max, mut short) = (f64::NAN, f64::NAN);
     for batch in batches {
         let lambda = adamw.rate * top_eigenvalue(engine, batch, &state.params, &pre, 1e-5)?;
@@ -125,7 +132,7 @@ pub fn row(
         .collect();
     Ok(format!(
         "{epoch},{},{train_loss:.6e},{heldout_loss:.6e},{train_hits},{heldout_hits},{:.4},{:.4},{bound:.2},{gd:.4},\
-         {:.3},{lambda_plain:.4e},{:.4},{:.4},{:.4},{angle_e:.3e},{:.3e},{:.3e},{},{batch_max:.3},{short:.3}",
+         {:.3},{lambda_plain:.4e},{:.4},{:.4},{:.4},{angle_e:.3e},{:.3e},{:.3e},{},{batch_max:.3},{short:.3},{linf:.4},{grad_l1:.4e},{grad_dot:.4e}",
         state.step,
         min(&train_m),
         min(&heldout_m),

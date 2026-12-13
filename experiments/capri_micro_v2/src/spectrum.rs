@@ -51,7 +51,7 @@ impl Readout {
 }
 
 /// The eigenvalues of a real symmetric `n × n` matrix, row-major, by cyclic Jacobi rotations.
-fn symmetric_eigenvalues(mut m: Vec<f64>, n: usize) -> Vec<f64> {
+pub fn symmetric_eigenvalues(mut m: Vec<f64>, n: usize) -> Vec<f64> {
     for _ in 0..60 {
         let off: f64 = (0..n)
             .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))

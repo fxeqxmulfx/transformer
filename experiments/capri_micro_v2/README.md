@@ -77,7 +77,17 @@ and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/me
   `lr · m̂/(√v̂ + ε)` against them (the table's row by row, averaged);
 - the three held-out equations of least margin;
 - the same preconditioned sharpness for the loss of each minibatch of the next epoch, replayed
-  from the seed: the largest over the nine batches of 512, and the short last batch of 48.
+  from the seed: the largest over the nine batches of 512, and the short last batch of 48;
+- for the ℓ∞ ball of AdamW (arXiv:2404.04454) the largest weight `‖θ‖_∞`, and of the full-batch
+  training gradient `g` the norm `‖g‖₁` and `⟨g, θ⟩`: the Frank–Wolfe gap of `min L` over
+  `‖θ‖_∞ ≤ 1/λ` is `⟨g, θ⟩ + ‖g‖₁/λ`.
+
+`edge DIR` writes `DIR/edge.csv` (`src/edge.rs`): the spectral edge of arXiv:2604.06256 §2.3 on
+the checkpoints. For each window of 20 consecutive changes `δθ_i` of all weights between
+checkpoints it gives the trace of the Gram matrix `⟨δθ_i, δθ_j⟩`, its four largest eigenvalues
+and `g₂₃ = σ₂ − σ₃` as shares of the trace, and `k* ≤ 5` of the largest `σ_k/σ_{k+1}`. The source
+takes single updates of the attention weights; with checkpoints every epoch a change here spans
+the ten updates of an epoch.
 
 `spectra W D H DIR SEED LR:WD:EPS` writes `DIR/spectra.csv` (`src/spectrum.rs`). It reads the
 model's table through a readout φ of the quotient: `K̂(a, b) = Σ_q p_q(a, b) φ(q)`, with `p` the

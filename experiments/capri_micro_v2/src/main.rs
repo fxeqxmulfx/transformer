@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod data;
+mod edge;
 mod engine;
 mod gpu;
 mod model;
@@ -156,8 +157,46 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `edge DIR`: for each window of `edge::WINDOW` consecutive deltas between the checkpoints
+/// `DIR/e*.bin`, one row of `edge::HEADER` in `DIR/edge.csv` (S4 of `task.md`).
+fn edge(args: &[String]) -> Result<()> {
+    let [dir] = args else {
+        return Err("usage: edge DIR".into());
+    };
+    let dir = Path::new(dir);
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+        .collect();
+    files.sort();
+    let mut out = std::fs::File::create(dir.join("edge.csv"))?;
+    writeln!(out, "{}", edge::HEADER)?;
+    let (mut previous, mut deltas): (Option<Vec<f64>>, Vec<Vec<f64>>) = (None, Vec::new());
+    for file in files {
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let params: Vec<f64> = State::load(&file)?.params.into_iter().map(f64::from).collect();
+        if let Some(p) = previous {
+            deltas.push(params.iter().zip(&p).map(|(a, b)| a - b).collect());
+            if deltas.len() > edge::WINDOW {
+                deltas.remove(0);
+            }
+            if deltas.len() == edge::WINDOW {
+                writeln!(out, "{}", edge::row(epoch, &deltas))?;
+            }
+        }
+        previous = Some(params);
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|c| c == "edge") {
+        return edge(&args[1..]);
+    }
     if let Some(cmd @ ("metrics" | "spectra")) = args.first().map(String::as_str) {
         return measure(cmd, &args[1..]);
     }
