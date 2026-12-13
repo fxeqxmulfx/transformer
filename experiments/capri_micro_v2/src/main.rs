@@ -135,7 +135,15 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
             file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
         let state = State::load(&file)?;
         let row = if cmd == "metrics" {
-            probe::row(&mut engine, shape, &split, adamw, epoch, &state)?
+            // The sampler is a function of the seed alone: replay it to the batches of epoch + 1.
+            let mut sampler = Sampler::new(seed.parse()?, split.train.len());
+            let updates = split.train.len().div_ceil(data::BATCH);
+            for _ in 0..epoch * updates {
+                sampler.next();
+            }
+            let batches: Vec<Vec<data::Row>> =
+                (0..updates).map(|_| sampler.next().iter().map(|&i| split.train[i]).collect()).collect();
+            probe::row(&mut engine, shape, &split, adamw, epoch, &state, &batches)?
         } else {
             engine.restore(&state)?;
             let probabilities = probe::probabilities(&mut engine, &cells)?;

@@ -75,7 +75,9 @@ and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/me
   `10⁻⁴` it overestimates `λ`: twice at epoch 1000 of the holding run and 60 times at epoch 6000;
 - the norms of the table, the `Up` and the `Down` matrices, and the size of the momentum step
   `lr · m̂/(√v̂ + ε)` against them (the table's row by row, averaged);
-- the three held-out equations of least margin.
+- the three held-out equations of least margin;
+- the same preconditioned sharpness for the loss of each minibatch of the next epoch, replayed
+  from the seed: the largest over the nine batches of 512, and the short last batch of 48.
 
 `spectra W D H DIR SEED LR:WD:EPS` writes `DIR/spectra.csv` (`src/spectrum.rs`). It reads the
 model's table through a readout φ of the quotient: `K̂(a, b) = Σ_q p_q(a, b) φ(q)`, with `p` the

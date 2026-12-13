@@ -7,11 +7,11 @@ use crate::data::{HALF, P, Row, Split};
 use crate::engine::{AdamW, Engine, State};
 use crate::model::Shape;
 
-/// The full-batch gradient of the mean training cross-entropy at `weights`.
-fn gradient(engine: &mut Engine, train: &[Row], weights: &[f32]) -> Result<Vec<f64>> {
+/// The gradient of the mean cross-entropy of `rows` at `weights`.
+fn gradient(engine: &mut Engine, rows: &[Row], weights: &[f32]) -> Result<Vec<f64>> {
     engine.set_weights(weights)?;
-    engine.forward(train)?;
-    engine.backward(HALF)?;
+    engine.forward(rows)?;
+    engine.backward(rows.len())?;
     Ok(engine.gradient()?.into_iter().map(f64::from).collect())
 }
 
@@ -64,9 +64,11 @@ fn margins(engine: &mut Engine, rows: &[Row]) -> Result<(f64, usize, Vec<f64>)> 
 
 pub const HEADER: &str = "epoch,step,train_loss,heldout_loss,train_hits,heldout_hits,train_min_margin,\
 heldout_min_margin,margin_bound,gd_fraction,lr_lambda_pre,lambda_plain,norm_e,norm_up,norm_down,\
-angle_e,angle_up,angle_down,worst_heldout";
+angle_e,angle_up,angle_down,worst_heldout,batch_max_lr_lambda_pre,short_lr_lambda_pre";
 
 /// One CSV row of S1 and S2 metrics for the checkpoint `state` taken after `epoch` epochs.
+/// `batches` are the minibatches of the next epoch: the sharpness of each one's loss, through
+/// the same preconditioner, gives the largest over the full ones and the value of the short last.
 pub fn row(
     engine: &mut Engine,
     shape: Shape,
@@ -74,6 +76,7 @@ pub fn row(
     adamw: AdamW,
     epoch: usize,
     state: &State,
+    batches: &[Vec<Row>],
 ) -> Result<String> {
     engine.restore(state)?;
     let (train_loss, train_hits, train_m) = margins(engine, &split.train)?;
@@ -91,6 +94,15 @@ pub fn row(
     let ones = vec![1.0; root.len()];
     let lambda_pre = top_eigenvalue(engine, &split.train, &state.params, &pre, 1e-5)?;
     let lambda_plain = top_eigenvalue(engine, &split.train, &state.params, &ones, 1e-5)?;
+    let (mut batch_max, mut short) = (f64::NAN, f64::NAN);
+    for batch in batches {
+        let lambda = adamw.rate * top_eigenvalue(engine, batch, &state.params, &pre, 1e-5)?;
+        if batch.len() == crate::data::BATCH {
+            batch_max = if batch_max.is_nan() { lambda } else { batch_max.max(lambda) };
+        } else {
+            short = lambda;
+        }
+    }
 
     // S2: group norms and the size of the momentum step lr·m̂/(√v̂ + ε) against them.
     let step: Vec<f64> =
@@ -113,7 +125,7 @@ pub fn row(
         .collect();
     Ok(format!(
         "{epoch},{},{train_loss:.6e},{heldout_loss:.6e},{train_hits},{heldout_hits},{:.4},{:.4},{bound:.2},{gd:.4},\
-         {:.3},{lambda_plain:.4e},{:.4},{:.4},{:.4},{angle_e:.3e},{:.3e},{:.3e},{}",
+         {:.3},{lambda_plain:.4e},{:.4},{:.4},{:.4},{angle_e:.3e},{:.3e},{:.3e},{},{batch_max:.3},{short:.3}",
         state.step,
         min(&train_m),
         min(&heldout_m),
