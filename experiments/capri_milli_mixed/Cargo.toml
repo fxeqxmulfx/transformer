@@ -1,0 +1,30 @@
+[package]
+name = "capri-milli-mixed"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace]
+
+[workspace.metadata.kernite]
+name = "capri_milli_mixed"
+
+[dependencies]
+kernite = "=0.10.1"
+kernite-build = "=0.10.1"
+kernite-compile = "=0.10.1"
+kernite-core = "=0.10.1"
+kernite-cpu = "=0.10.1"
+kernite-cuda = "=0.10.1"
+kernite-dense = "=0.10.1"
+kernite-graph = "=0.10.1"
+kernite-graph-engine = "=0.10.1"
+kernite-lang = "=0.10.1"
+kernite-launch = "=0.10.1"
+kernite-macros = "=0.10.1"
+kernite-ptx = "=0.10.1"
+kernite-x86 = "=0.10.1"
+
+[profile.release]
+opt-level = 3
