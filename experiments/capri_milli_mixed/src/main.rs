@@ -9,8 +9,9 @@
 //! `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
 //! [--quotient-first [--learned A] | --quotient-only]` runs `capri_milli_v2.cu --divide` at width
 //! 128 and 4 heads in the BF16 kernels of `recipe.rs`, each of which kernite proves safe, on the
-//! halves and windows that program draws from the same seed; `--quotient-only` asks `a / b` alone,
-//! of half of the pairs, until it answers every pair of the other half.
+//! halves and windows that program draws from the same seed, peak rate 10⁻² (that program's is
+//! 3 · 10⁻³) and decay 0 (that program's is 10⁻⁴) unless given; `--quotient-only` asks `a / b`
+//! alone, of half of the pairs, until it answers every pair of the other half.
 //!
 //! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
 //! 32 blocks of FFN 128 unless given, then one of its reports.
@@ -272,12 +273,12 @@ fn recipe_bench(args: &[String]) -> Result<()> {
 /// `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
 /// [--quotient-first [--learned A] | --quotient-only]`: `capri_milli_v2.cu --divide` at width 128
 /// and 4 heads, on the same halves and windows from the same seed, in the BF16 kernels of
-/// `recipe.rs`. `--quotient-only` asks `a / b` at `b` alone, of windows `(a, b, 0)` drawn from a
-/// half of the 9,312 pairs, scores both halves of the pairs every 250 updates, and stops at the
-/// first report that answers every pair held out.
+/// `recipe.rs`, peak rate 10⁻² and decay 0 unless given. `--quotient-only` asks `a / b` at
+/// `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs, scores both halves of
+/// the pairs every 250 updates, and stops at the first report that answers every pair held out.
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
-    let (mut rate, mut decay, mut seed) = (3e-3, 1e-4, 0u64);
+    let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let mut only = false;
     let mut i = 0;
