@@ -172,11 +172,12 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | `divide/l2-f128-s0-u20k-quotient-first` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 2 | 20,000 | 0 | `a / b` at `b` until all 9,312 pairs are answered, then `q` at `c` |
 | `quotient-only/l4-w128-f128-b2048-lr1e-3-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 22,735 | 0 | `a / b` at `b` of 4,656 pairs, 2,048 windows an update, rate `10⁻³`, decay 0: 10,000 epochs, or until every held-out pair is answered |
 | `quotient-only/l4-w128-f128-b2048-lr1e-2-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 20,750 of 22,735 | 0 | as the one above it, rate `10⁻²` |
+| `quotient-only/l4-w128-f128-b2048-lr1e-1-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 12,000 of 22,735 | 0 | as the two above it, rate `10⁻¹` |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
-lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The third's and fourth's
-logs and GPU power are in `runs/`, their commands in `command.txt` beside them. AdamW has
-`β = (0.9, 0.98)` and `ε = 10⁻⁸` in all four, on the warmup-stable-decay schedule of
+lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The other three's logs and
+GPU power are in `runs/`, their commands in `command.txt` beside them. AdamW has
+`β = (0.9, 0.98)` and `ε = 10⁻⁸` in all five, on the warmup-stable-decay schedule of
 `capri_milli_v2`.
 
 ## Findings
@@ -207,3 +208,11 @@ of the reports, at worst 94.2% of them; the held-out half climbs from chance: pa
 epoch 9,127, it answers all 4,656 held-out pairs, and the run stops, 289 updates into the cooldown
 that begins after update 20,461, at 96% of the peak rate. Without weight decay, this model learns
 `a / b` of half of the pairs at `10⁻²` and not at `10⁻³` in 10,000 epochs, of one seed each.
+
+At `10⁻¹` it generalizes almost at once. At update 500, epoch 220, it answers every trained pair
+and 64.9% of the held-out ones; at update 750, 96.5%; at update 1,500, epoch 660, 99.6%. Then the
+held-out half wavers between 92.6% (update 1,750) and 99.94% (update 4,250) for ten thousand
+updates, while the trained pairs stay answered but for 2 of the 46 reports after update 500, at
+worst 99.7% of them. At update 12,000, epoch 5,278, at the peak rate, it answers all 4,656
+held-out pairs, and the run stops. Without weight decay, ten times the rate brought the first 99%
+of the held-out half from epoch 8,467 to epoch 660, of one seed each.
