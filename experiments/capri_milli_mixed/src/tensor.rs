@@ -25,10 +25,14 @@ pub mod kernels {
     /// `w = tid.z`, of a tile of 64 columns, `64 ctaid.x` on, and 64 rows, two parts of 32 a grid
     /// apart, as kernite proves each thread's writes its own: warp `w` has rows `32 ctaid.y + 8 w`
     /// on and `32 nctaid.y` past them, 8 each. Launch it on
-    /// `⌈cols / 64⌉ × ⌈rows / 64⌉ × layers · splits` blocks. Each round stages 32 values of `k` of
-    /// both tiles in shared memory, as pieces of 8 values, 16 bytes, zero past the matrices, then
-    /// each warp takes its fragments by `ldmatrix`,
-    /// `.trans` where the tile is stored with `k` down its rows, and makes 16 products. Both tiles
+    /// `⌈cols / 64⌉ × ⌈rows / 64⌉ × layers · splits` blocks. Shared memory is a ring of 3 stages,
+    /// each 32 values of `k` of both tiles, as pieces of 8 values, 16 bytes: round `i` copies step
+    /// `i` to stage `i % 3` by `cp.async` through L1, and each warp makes the 16 products of step
+    /// `i − 2`, so that the copies of two steps are in flight while the tensor cores work. Its
+    /// fragments it takes by `ldmatrix`, `.trans` where the tile is stored with `k` down its rows.
+    /// A round whose pieces are not all inside A and B, at an edge of either, loads them instead,
+    /// zero past the matrices, and stores them. (`cp.async.cg`, past L1, took twice as long on the
+    /// RTX 5070 Ti.) Both tiles
     /// keep piece `(t, i, s)` at `72 t + 18 i + s`, of four pieces of 16 rows `t`, `i` the run of 8
     /// values of `k`, or of `k` two runs of 8 rows of `k`, and `s` the row, or the run of 8 of the
     /// row and the row of `k`: so the 16 rows of an `ldmatrix.x2` are 16 pieces in a row, lane `l`
@@ -56,8 +60,8 @@ pub mod kernels {
         bstride: u32,
         cstride: u32,
     ) {
-        let sa: shared<[u32; 1216], 16>;
-        let sb: shared<[u32; 1216], 16>;
+        let sa: shared<[u32; 3648], 16>;
+        let sb: shared<[u32; 3648], 16>;
         let (c, g, w, bx, by, ny, k8, kend8, e, row, unit): (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
         let past: pred;
         let at: u64;
@@ -105,8 +109,8 @@ pub mod kernels {
         let (base_a, base_b, put_a, put_b, get_a, get_b): (u32, u32, u32, u32, u32, u32);
         mov.u32(base_a, sa);
         mov.u32(base_b, sb);
-        // The pieces the thread stages, `72 w + 18 c + g` and 8 on, and the one lane `l` of warp `w`
-        // reads, `72 w + l` of A and `l` of B, of k's first run.
+        // The pieces the thread copies, `72 w + 18 c + g` and 8 on, and the one lane `l` of warp `w`
+        // reads, `72 w + l` of A and `l` of B, of k's first run, in stage 0.
         mad.lo.u32(e, w, 72, g);
         mad.lo.u32(e, c, 18, e);
         mad.lo.u32(put_a, e, 16, base_a);
@@ -115,187 +119,309 @@ pub mod kernels {
         mad.lo.u32(get_b, e, 16, base_b);
         mad.lo.u32(e, w, 72, e);
         mad.lo.u32(get_a, e, 16, base_a);
-        let va: [u32; 8];
-        let vb: [u32; 8];
         let af: [bf16x2; 4];
         let bf: [bf16x2; 16];
-        // Rounds of staging and products, in a pipeline: the loads of the run `k8` are in flight
-        // while the warps make the products of the run before it, which shared memory holds.
-        let k0: u32;
-        mov.u32(k0, k8);
-        label(top);
-        // Never so of `split8` a multiple of 4; it keeps `k8` from wrapping.
-        setp.gt.u32(past, k8, kend8);
-        if past {
+        let (rr, kq, stop, q, tail_a, tail_b): (u32, u32, u32, u32, u32, u32);
+        let va: [u32; 8];
+        let vb: [u32; 8];
+        // Past the block's last row of A, of TA = 0, or its last run of 8 rows, of TA = 1; and
+        // past its last row of B, of TB = 1, or its last run of 8 columns, of TB = 0.
+        add.u32(e, by, ny);
+        if TA == 0 {
+            mad.lo.u32(tail_a, e, 32, 32);
+        } else {
+            mad.lo.u32(tail_a, e, 4, 4);
+        }
+        if TB == 1 {
+            mad.lo.u32(tail_b, bx, 64, 64);
+        } else {
+            mad.lo.u32(tail_b, bx, 8, 8);
+        }
+        // Round `i`, of the runs `rr = k8 + 4 i` on, copies them to stage `i % 3`, `cp.async`, and
+        // makes the products of those of round `i − 2`, which its wait and barrier saw in: the
+        // copies of two rounds are in flight while the warps multiply. Stage `i % 3` held the runs
+        // of round `i − 3`, whose products every warp made before the barrier.
+        add.u32(kq, k8, 8);
+        add.u32(stop, kend8, 8);
+        mov.u32(rr, k8);
+        label(each_triple);
+        for st in 0..3 {
+            let (put, get) = ((4864 * st) as u32, (4864 * ((st + 1) % 3)) as u32);
+            // Never so of `split8` a multiple of 4; it keeps `rr` from wrapping.
+            setp.ge.u32(past, rr, stop);
+            if past {
+                bra(leave);
+            }
+            bra(stay);
+            // A thread leaves with none of its copies in flight.
+            label(leave);
+            cp.r#async.wait_all();
             bra(done);
-        }
-        for j in 0..2 {
-            for i in 0..4 {
-                mov.u32(va[4 * j + i], 0);
-                mov.u32(vb[4 * j + i], 0);
+            label(stay);
+            cp.r#async.wait_group(1);
+            bar.sync(0);
+            setp.ge.u32(past, rr, kend8);
+            if past {
+                bra(copied);
             }
-            // A's piece j. Along k: row `rm` (j = 0) or `rm + 32 nctaid.y`, run `k8 + c`. Down k:
-            // row `8 (k8 + c) + g` of k, run `um` or `um + 4 nctaid.y`.
+            // The round's runs and the block's rows all inside A and B: copies, of no compare of a
+            // thread's own, so that the compares that keep its reads of A and B inside them are the
+            // block's alone. Else the round loads and stores, as `slow` does.
+            add.u32(q, rr, 4);
+            setp.gt.u32(past, q, kend8);
+            if past {
+                bra(slow);
+            }
+            setp.gt.u32(past, q, inner8);
+            if past {
+                bra(slow);
+            }
+            shl.b32(q, q, 3);
+            setp.gt.u32(past, q, inner);
+            if past {
+                bra(slow);
+            }
             if TA == 0 {
-                mov.u32(row, rm);
-                if j == 1 {
-                    add.u32(row, row, sm);
-                }
-                add.u32(unit, k8, c);
-                setp.ge.u32(past, row, rows);
-                if past {
-                    bra(loaded_a);
-                }
-                setp.ge.u32(past, unit, kend8);
-                if past {
-                    bra(loaded_a);
-                }
-                setp.ge.u32(past, unit, inner8);
-                if past {
-                    bra(loaded_a);
-                }
-                mad.lo.u32(e, row, inner8, unit);
+                setp.gt.u32(past, tail_a, rows);
             } else {
-                add.u32(row, k8, c);
-                shl.b32(row, row, 3);
-                add.u32(row, row, g);
-                mov.u32(unit, um);
-                if j == 1 {
-                    mad.lo.u32(unit, ny, 4, unit);
-                }
-                add.u32(e, k8, c);
-                setp.ge.u32(past, e, kend8);
-                if past {
-                    bra(loaded_a);
-                }
-                setp.ge.u32(past, row, inner);
-                if past {
-                    bra(loaded_a);
-                }
-                setp.ge.u32(past, unit, rows8);
-                if past {
-                    bra(loaded_a);
-                }
-                mad.lo.u32(e, row, rows8, unit);
-                mad.lo.u32(e, layer, astride, e);
+                setp.gt.u32(past, tail_a, rows8);
             }
-            mad.wide.u32(at, e, 16, a);
-            ld.global.nc.v4.b32((va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]), [at]);
-            label(loaded_a);
+            if past {
+                bra(slow);
+            }
             if TB == 1 {
-                mov.u32(row, rn);
-                if j == 1 {
-                    add.u32(row, row, 8);
-                }
-                add.u32(unit, k8, c);
-                setp.ge.u32(past, row, cols);
-                if past {
-                    bra(loaded_b);
-                }
-                setp.ge.u32(past, unit, kend8);
-                if past {
-                    bra(loaded_b);
-                }
-                setp.ge.u32(past, unit, inner8);
-                if past {
-                    bra(loaded_b);
-                }
-                mad.lo.u32(e, row, inner8, unit);
+                setp.gt.u32(past, tail_b, cols);
             } else {
-                add.u32(row, k8, c);
-                shl.b32(row, row, 3);
-                add.u32(row, row, g);
-                mov.u32(unit, un);
-                if j == 1 {
-                    add.u32(unit, unit, 1);
-                }
-                add.u32(e, k8, c);
-                setp.ge.u32(past, e, kend8);
-                if past {
-                    bra(loaded_b);
-                }
-                setp.ge.u32(past, row, inner);
-                if past {
-                    bra(loaded_b);
-                }
-                setp.ge.u32(past, unit, cols8);
-                if past {
-                    bra(loaded_b);
-                }
-                mad.lo.u32(e, row, cols8, unit);
-                if TA == 1 {
-                    mad.lo.u32(e, layer, bstride, e);
-                }
+                setp.gt.u32(past, tail_b, cols8);
             }
-            mad.wide.u32(at, e, 16, b);
-            ld.global.nc.v4.b32((vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]), [at]);
-            label(loaded_b);
-        }
-        setp.eq.u32(past, k8, k0);
-        if past {
-            bra(computed);
-        }
-        for ks in 0..2 {
-            // Of k's runs `2 ks` and `2 ks + 1`: a0 and a1, then a2 and a3, of the warp's 16 rows;
-            // and of pieces of 16 columns `t`, b0 of its two tiles of 8, then b1.
-            for half in 0..2 {
-                let o = (288 * (2 * ks + half)) as u32;
+            if past {
+                bra(slow);
+            }
+            // None copies but the threads of a block of `[4][8][4]`: the compares tell kernite how
+            // far apart the threads' pieces are.
+            setp.ge.u32(past, c, 4);
+            if past {
+                bra(copied);
+            }
+            setp.ge.u32(past, g, 8);
+            if past {
+                bra(copied);
+            }
+            setp.ge.u32(past, w, 4);
+            if past {
+                bra(copied);
+            }
+            for j in 0..2 {
+                let o = put + (128 * j) as u32;
+                // A's piece j. Along k: row `rm` (j = 0) or `rm + 32 nctaid.y`, run `rr + c`. Down k:
+                // row `8 (rr + c) + g` of k, run `um` or `um + 4 nctaid.y`.
                 if TA == 0 {
-                    ldmatrix.sync.aligned.m8n8.x2.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                    mov.u32(row, rm);
+                    if j == 1 {
+                        add.u32(row, row, sm);
+                    }
+                    add.u32(unit, rr, c);
+                    mad.lo.u32(e, row, inner8, unit);
                 } else {
-                    ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                    add.u32(row, rr, c);
+                    shl.b32(row, row, 3);
+                    add.u32(row, row, g);
+                    mov.u32(unit, um);
+                    if j == 1 {
+                        mad.lo.u32(unit, ny, 4, unit);
+                    }
+                    mad.lo.u32(e, row, rows8, unit);
+                    mad.lo.u32(e, layer, astride, e);
                 }
-                for t in 0..4 {
-                    let p = (1152 * t + 288 * (2 * ks + half)) as u32;
-                    let f = 4 * t + half;
-                    if TB == 1 {
-                        ldmatrix.sync.aligned.m8n8.x2.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
-                    } else {
-                        ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                mad.wide.u32(at, e, 16, a);
+                cp.r#async.ca.shared.global([put_a + o], [at], 16);
+                // B's: of TB = 1 row `rn` or `rn + 8`, run `rr + c`; of TB = 0 row `8 (rr + c) + g`
+                // of k, run `un` or `un + 1`.
+                if TB == 1 {
+                    mov.u32(row, rn);
+                    if j == 1 {
+                        add.u32(row, row, 8);
+                    }
+                    add.u32(unit, rr, c);
+                    mad.lo.u32(e, row, inner8, unit);
+                } else {
+                    add.u32(row, rr, c);
+                    shl.b32(row, row, 3);
+                    add.u32(row, row, g);
+                    mov.u32(unit, un);
+                    if j == 1 {
+                        add.u32(unit, unit, 1);
+                    }
+                    mad.lo.u32(e, row, cols8, unit);
+                    if TA == 1 {
+                        mad.lo.u32(e, layer, bstride, e);
                     }
                 }
+                mad.wide.u32(at, e, 16, b);
+                cp.r#async.ca.shared.global([put_b + o], [at], 16);
             }
-            // Tile nj of 8 columns, `4 (nj / 2) + 2 (nj % 2)`: b0 and b1 of `bf`.
-            for nj in 0..8 {
-                let k = 4 * nj;
-                let f = 4 * (nj / 2) + 2 * (nj % 2);
-                mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32(
-                    (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
-                    (af[0], af[1], af[2], af[3]),
-                    (bf[f], bf[f + 1]),
-                    (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
-                );
+            bra(copied);
+            // A round at an edge of A or B: loads, zeros past them, and stores, of the stage alike.
+            label(slow);
+            for j in 0..2 {
+                for i in 0..4 {
+                    mov.u32(va[4 * j + i], 0);
+                    mov.u32(vb[4 * j + i], 0);
+                }
+                if TA == 0 {
+                    mov.u32(row, rm);
+                    if j == 1 {
+                        add.u32(row, row, sm);
+                    }
+                    add.u32(unit, rr, c);
+                    setp.ge.u32(past, row, rows);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    setp.ge.u32(past, unit, kend8);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    setp.ge.u32(past, unit, inner8);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    mad.lo.u32(e, row, inner8, unit);
+                } else {
+                    add.u32(row, rr, c);
+                    shl.b32(row, row, 3);
+                    add.u32(row, row, g);
+                    mov.u32(unit, um);
+                    if j == 1 {
+                        mad.lo.u32(unit, ny, 4, unit);
+                    }
+                    add.u32(e, rr, c);
+                    setp.ge.u32(past, e, kend8);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    setp.ge.u32(past, row, inner);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    setp.ge.u32(past, unit, rows8);
+                    if past {
+                        bra(loaded_a);
+                    }
+                    mad.lo.u32(e, row, rows8, unit);
+                    mad.lo.u32(e, layer, astride, e);
+                }
+                mad.wide.u32(at, e, 16, a);
+                ld.global.nc.v4.b32((va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]), [at]);
+                label(loaded_a);
+                if TB == 1 {
+                    mov.u32(row, rn);
+                    if j == 1 {
+                        add.u32(row, row, 8);
+                    }
+                    add.u32(unit, rr, c);
+                    setp.ge.u32(past, row, cols);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    setp.ge.u32(past, unit, kend8);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    setp.ge.u32(past, unit, inner8);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    mad.lo.u32(e, row, inner8, unit);
+                } else {
+                    add.u32(row, rr, c);
+                    shl.b32(row, row, 3);
+                    add.u32(row, row, g);
+                    mov.u32(unit, un);
+                    if j == 1 {
+                        add.u32(unit, unit, 1);
+                    }
+                    add.u32(e, rr, c);
+                    setp.ge.u32(past, e, kend8);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    setp.ge.u32(past, row, inner);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    setp.ge.u32(past, unit, cols8);
+                    if past {
+                        bra(loaded_b);
+                    }
+                    mad.lo.u32(e, row, cols8, unit);
+                    if TA == 1 {
+                        mad.lo.u32(e, layer, bstride, e);
+                    }
+                }
+                mad.wide.u32(at, e, 16, b);
+                ld.global.nc.v4.b32((vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]), [at]);
+                label(loaded_b);
             }
+            setp.ge.u32(past, c, 4);
+            if past {
+                bra(copied);
+            }
+            setp.ge.u32(past, g, 8);
+            if past {
+                bra(copied);
+            }
+            setp.ge.u32(past, w, 4);
+            if past {
+                bra(copied);
+            }
+            for j in 0..2 {
+                let o = put + (128 * j) as u32;
+                st.shared.v4.b32([put_a + o], (va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]));
+                st.shared.v4.b32([put_b + o], (vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]));
+            }
+            label(copied);
+            setp.lt.u32(past, rr, kq);
+            if past {
+                bra(multiplied);
+            }
+            for ks in 0..2 {
+                // Of k's runs `2 ks` and `2 ks + 1`: a0 and a1, then a2 and a3, of the warp's 16 rows;
+                // and of pieces of 16 columns `t`, b0 of its two tiles of 8, then b1.
+                for half in 0..2 {
+                    let o = get + (288 * (2 * ks + half)) as u32;
+                    if TA == 0 {
+                        ldmatrix.sync.aligned.m8n8.x2.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                    } else {
+                        ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                    }
+                    for t in 0..4 {
+                        let p = get + (1152 * t + 288 * (2 * ks + half)) as u32;
+                        let f = 4 * t + half;
+                        if TB == 1 {
+                            ldmatrix.sync.aligned.m8n8.x2.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                        } else {
+                            ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                        }
+                    }
+                }
+                // Tile nj of 8 columns, `4 (nj / 2) + 2 (nj % 2)`: b0 and b1 of `bf`.
+                for nj in 0..8 {
+                    let k = 4 * nj;
+                    let f = 4 * (nj / 2) + 2 * (nj % 2);
+                    mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32(
+                        (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
+                        (af[0], af[1], af[2], af[3]),
+                        (bf[f], bf[f + 1]),
+                        (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
+                    );
+                }
+            }
+            label(multiplied);
+            cp.r#async.commit_group();
+            add.u32(rr, rr, 4);
         }
-        label(computed);
-        bar.sync(0);
-        setp.ge.u32(past, k8, kend8);
-        if past {
-            bra(done);
-        }
-        // None stages but the threads of a block of `[4][8][4]`: the compares tell kernite how far
-        // apart the threads' pieces are.
-        setp.ge.u32(past, c, 4);
-        if past {
-            bra(staged);
-        }
-        setp.ge.u32(past, g, 8);
-        if past {
-            bra(staged);
-        }
-        setp.ge.u32(past, w, 4);
-        if past {
-            bra(staged);
-        }
-        for j in 0..2 {
-            let o = (128 * j) as u32;
-            st.shared.v4.b32([put_a + o], (va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]));
-            st.shared.v4.b32([put_b + o], (vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]));
-        }
-        label(staged);
-        bar.sync(0);
-        add.u32(k8, k8, 4);
-        bra(top);
+        bra(each_triple);
         label(done);
         // Of row `g + 8 h` of the warp's 16, the thread has columns `8 j + 2 c` and the next, `j` of
         // 0 to 7, in `acc[4 j + 2 h]` and `acc[4 j + 2 h + 1]`.

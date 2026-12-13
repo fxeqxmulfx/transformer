@@ -84,7 +84,9 @@ one after another on the null stream:
   The backward pass keeps each block's gradients of its four products' outputs and makes the
   weights' gradients of all 32 blocks at its end, one launch for each of the four matrices, in 2
   parts each: a launch of one block's 128 × 128 weights over 1,536 rows has 16 thread blocks
-  for the 70 SMs of the RTX 5070 Ti, the batched one 256.
+  for the 70 SMs of the RTX 5070 Ti, the batched one 256. Its tiles come through a ring of three
+  stages in shared memory, each step of 32 values of the inner dimension copied by `cp.async`
+  two steps before the warps multiply it.
 - `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
   lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
   AdamW, and LeRoPE's angles.
@@ -141,19 +143,21 @@ blocks, the two programs alternating, two runs each: `recipe` took 4.2 s and 4.2
 `capri_milli_v2 --divide` 8.6 s and 8.7 s, 8.4 against 17.3 ms an update. At 2 blocks, 0.4 s
 against 0.8 s. The GPU's clock is not pinned, so these are a few runs, not a distribution.
 
-On the RTX 5070 Ti, `recipe-bench` times 1,000 updates of width 128, 4 heads, FFN 128, 32 blocks
-and 512 windows, after two that it does not time, then one report, the scores of 16,384 windows
-of each half, which `recipe` makes every 250 updates:
+On the RTX 5070 Ti, `recipe-bench` times updates of width 128, 4 heads, FFN 128, 32 blocks, after
+two that it does not time, then one report, the scores of 16,384 windows of each half, which
+`recipe` makes every 250 updates. An epoch, the 451,632 windows of the training half, is 882
+updates of 512 windows or 221 of 2,048:
 
 ```sh
 target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]
 ```
 
-| Kernels | ms an update | ms a report | s for 10,000 updates and their reports |
-| --- | ---: | ---: | ---: |
-| as on the RTX 3050 | 2.86 | 17.6 | 29.3 |
-| the weights' gradients of all blocks at once | 2.22 | 17.7 | 22.9 |
-| attention's backward a thread a lane, not three | 2.09 | 17.3 | 21.6 |
+| Kernels | ms an update of 512 windows | of 2,048 | ms a report | h for 10,000 epochs of 2,048, with reports |
+| --- | ---: | ---: | ---: | ---: |
+| as on the RTX 3050 | 2.86 | | 17.6 | |
+| the weights' gradients of all blocks at once | 2.22 | | 17.7 | |
+| attention's backward a thread a lane, not three | 2.09 | 4.29 | 17.3 | 2.67 |
+| the GEMM's tiles through a ring of 3 stages, `cp.async` | 1.85 | 4.20 | 17.3 | 2.62 |
 
 ## Runs
 
