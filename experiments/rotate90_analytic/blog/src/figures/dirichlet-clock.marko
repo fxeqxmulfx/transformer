@@ -1,0 +1,35 @@
+import { send } from "../browser.ts"
+import { clockFrequencies, clockPresets, clockView } from "./dirichlet-clock.ts"
+
+<store-slice/frequencies select=(state => state.dirichlet.clock)/>
+<const/view=(clockView(frequencies))/>
+<const/chosen=(new Set(frequencies))/>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 4. The clock f(d) = Σ cos(2π·k·d/96) over the chosen frequencies, at weight 1 each. The answer is notch d = 0 at the top; bars point out for positive scores and in for negative ones</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.15 -1.15 2.3 2.3" role="img" aria-label=(view.empty ? "An empty dial: no frequency chosen" : `The clock over ${frequencies.length} frequencies: ${view.readout}`)>
+    <circle class="dirichlet-rim" r=view.rings.zero/>
+    <if=!view.empty>
+      <circle class="dirichlet-ring dirichlet-ring-answer" r=view.rings.answer/>
+      <circle class="dirichlet-ring dirichlet-ring-rival" r=view.rings.rival/>
+      <for|bar| of=view.bars>
+        <line class=`dirichlet-bar dirichlet-bar-${bar.kind}` x1=bar.x1 y1=bar.y1 x2=bar.x2 y2=bar.y2/>
+      </for>
+    </if>
+    <if=!view.empty>
+      <text class="dirichlet-label dirichlet-current" x="0" y=(-view.rings.answer - 0.07) text-anchor="middle">answer</text>
+    </if>
+  </svg>
+  <div class="analysis-controls dirichlet-clock-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Presets">
+      <for|preset| of=clockPresets>
+        <button type="button" onClick=(() => send({ type: "set-clock-frequencies", frequencies: preset.frequencies }))>${preset.label}</button>
+      </for>
+    </div>
+    <div class="dirichlet-frequency-grid" role="group" aria-label="Frequencies k from 1 to 48">
+      <for|k| of=clockFrequencies>
+        <button type="button" aria-pressed=(chosen.has(k) ? "true" : "false") onClick=(() => send({ type: "toggle-clock-frequency", k }))>${k}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.empty ? "Choose at least one frequency." : view.readout}</output>
+</figure>

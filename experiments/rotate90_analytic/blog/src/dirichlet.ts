@@ -61,3 +61,19 @@ export function characterNotch(k: number, a: number) {
 export function character(k: number, a: number) {
   return arrow(characterNotch(k, a) / order);
 }
+
+/** The clock f(d) = Σ_k w_k cos(2π·k·d/96) at d = 0, …, 95, for weights `w` keyed by frequency. */
+export function clock(weights: ReadonlyMap<number, number>): readonly number[] {
+  return Array.from({ length: order }, (_, d) => {
+    let score = 0;
+    for (const [k, w] of weights) score += w * Math.cos((2 * Math.PI * k * d) / order);
+    return score;
+  });
+}
+
+/** The margin f(0) − max f(d) over d ≠ 0, and the best wrong notch. */
+export function margin(scores: readonly number[]) {
+  let rival = 1;
+  for (let d = 2; d < scores.length; d++) if (scores[d] > scores[rival]) rival = d;
+  return { margin: scores[0] - scores[rival], rival };
+}

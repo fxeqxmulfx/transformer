@@ -218,6 +218,14 @@ describe("animated figures", () => {
     expect(chosen.dirichlet.characters).toEqual({ a: 68, b: 5, k: 12 });
   });
 
+  it("toggle the clock's frequencies and keep them sorted", () => {
+    expect(start.dirichlet.clock).toEqual([1]);
+    const more = transition(transition(start, { type: "toggle-clock-frequency", k: 12 }), { type: "toggle-clock-frequency", k: 7 });
+    expect(more.dirichlet.clock).toEqual([1, 7, 12]);
+    expect(transition(more, { type: "toggle-clock-frequency", k: 1 }).dirichlet.clock).toEqual([7, 12]);
+    expect(transition(more, { type: "set-clock-frequencies", frequencies: [48, 7, 7] }).dirichlet.clock).toEqual([7, 48]);
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);

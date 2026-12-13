@@ -105,5 +105,21 @@ export const dirichletClocks: Article = {
         "Forty-eight. χ₄₈ only knows whether a/(bq) is a square. No single character settles the question cleanly. Each one is a hint, and the next step is to combine them.",
       ],
     },
+    {
+      title: "How do you combine the hints?",
+      paragraphs: [
+        "Let every candidate q get a score, and let the answer be the candidate with the highest score. Each character offers a score of its own, the real part of its arrow: Re χₖ(a/(bq)) = cos(2π · k · d / 96). Here d = log a − log b − log q, counted modulo 96, is the number of notches between the candidate and the answer. At the answer d = 0 and the score is cos 0 = 1, as high as a cosine goes.",
+        "To combine the hints, add them up, each with a weight: f(d) = Σₖ wₖ cos(2π · k · d / 96). Every term peaks at d = 0, so the sum does too. The question is by how much. Here is a piece of jargon we will use all the way through: the margin is f(0) − max f(d), the score of the answer minus the best score of a wrong candidate, d ≠ 0. A positive margin means the right answer wins, and the larger the margin, the more noise it can absorb.",
+        "Two simplifications are hiding in that formula. The frequencies run only from 1 to 48, because χ₉₆₋ₖ is the mirror image of χₖ and has the same real part, while k = 0 adds the same constant to every candidate and never changes the winner. And every term is a plain cosine. A general function of d would also allow shifted waves, cos(2π · k · d / 96 + φₖ) with a phase φₖ; in the trained networks of this note the phases of all the main frequencies are within 0.05 radians of 0, so we leave them out.",
+        "Before you open Figure 4, estimate the margin of k = 1 on its own, and of k = 12 on its own.",
+      ],
+      dirichlet: "clock",
+      closingParagraphs: [
+        "On its own, k = 1 has a margin of 1 − cos(2π/96) ≈ 0.002: the answer barely beats its neighbours. On its own, k = 12 has none, because every eighth notch ties with the answer. Each frequency is blind in its own way, but they are blind in different places. Switch on more of them and the bar at d = 0 grows by 1 with every frequency, while the wrong candidates’ scores partly cancel. With all 48 at weight 1, the answer scores 48 and every wrong candidate scores 0 or −1, a margin of 48.",
+        "A few frequencies already do well. The preset “Seed 11” switches on 7, 12, 22, 23, 39, 43, 45, 47 and 48, the frequencies that one of our trained networks ended up using, as we will see. At equal weights they give a margin of 6.20 out of a possible 9.",
+        "We will call such a sum a clock, after the way Figure 4 draws it: a dial of 96 notches that strikes at the answer.",
+        "Notice what we never had to assume. Suppose some machine scores the candidates, and its score depends on a, b and q only through a/(bq). Then its score is a function of the single notch number d, and every function on 96 notches is a sum of waves in exactly one way. So the scores of anything that divides this way form a clock in the Dirichlet basis, automatically. All the freedom is in the weights and phases. That is a statement about outputs only: it says nothing about how a network computes its scores inside. That is where we go next.",
+      ],
+    },
   ],
 };

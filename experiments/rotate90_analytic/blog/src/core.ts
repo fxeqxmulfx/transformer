@@ -68,7 +68,12 @@ export interface State {
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
   readonly motions: Motions;
-  readonly dirichlet: { readonly rootsFrequency: RootsFrequency; readonly characters: CharacterChoice };
+  readonly dirichlet: {
+    readonly rootsFrequency: RootsFrequency;
+    readonly characters: CharacterChoice;
+    /** The frequencies of Figure 4's clock, increasing, from 1 to 48. */
+    readonly clock: readonly number[];
+  };
 }
 
 export type Message =
@@ -94,7 +99,9 @@ export type Message =
   | { type: "advance-motions"; seconds: number }
   | { type: "set-roots-frequency"; k: RootsFrequency }
   | { type: "set-walk-order"; byLog: boolean }
-  | { type: "set-character"; choice: Partial<CharacterChoice> };
+  | { type: "set-character"; choice: Partial<CharacterChoice> }
+  | { type: "toggle-clock-frequency"; k: number }
+  | { type: "set-clock-frequencies"; frequencies: readonly number[] };
 
 export type Send = (message: Message) => void;
 
@@ -113,7 +120,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     walk: { frame: motionSpans.walk.end, target: motionSpans.walk.end },
     order: { frame: 0, target: 0 },
   },
-  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 } },
+  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1] },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -237,6 +244,13 @@ export function transition(state: State, message: Message): State {
       return { ...state, dirichlet: { ...state.dirichlet, rootsFrequency: message.k } };
     case "set-character":
       return { ...state, dirichlet: { ...state.dirichlet, characters: { ...state.dirichlet.characters, ...message.choice } } };
+    case "toggle-clock-frequency": {
+      const { clock } = state.dirichlet;
+      const next = clock.includes(message.k) ? clock.filter((k) => k !== message.k) : [...clock, message.k].sort((p, q) => p - q);
+      return { ...state, dirichlet: { ...state.dirichlet, clock: next } };
+    }
+    case "set-clock-frequencies":
+      return { ...state, dirichlet: { ...state.dirichlet, clock: [...new Set(message.frequencies)].sort((p, q) => p - q) } };
     case "set-walk-order":
       return setMotion(state, "order", { frame: state.motions.order.frame, target: message.byLog ? 1 : 0 });
   }

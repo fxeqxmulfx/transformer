@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
-import { character, characterNotch, logs, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
+import { character, characterNotch, clock, logs, margin, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
 
 const residues = Array.from({ length: order }, (_, i) => i + 1);
 
@@ -90,5 +90,26 @@ describe("Figure 3", () => {
     const gcd = (m: number, n: number): number => (n === 0 ? m : gcd(n, m % n));
     for (let k = 0; k < order; k++) expect(candidates(k, 68, 52)).toHaveLength(gcd(k, order));
     expect(candidates(1, 68, 52)).toEqual([61]);
+  });
+});
+
+describe("clocks", () => {
+  const equal = (frequencies: readonly number[]) => margin(clock(new Map(frequencies.map((k) => [k, 1]))));
+
+  it("give k = 1 alone a margin of 1 − cos(2π/96) ≈ 0.002, and k = 12 or 48 alone none", () => {
+    expect(equal([1]).margin).toBeCloseTo(1 - Math.cos((2 * Math.PI) / 96), 12);
+    expect(equal([1]).margin).toBeCloseTo(0.0021, 4);
+    expect(equal([12]).margin).toBeCloseTo(0, 12);
+    expect(equal([48]).margin).toBeCloseTo(0, 12);
+  });
+
+  it("score 48 at the answer and 0 or −1 elsewhere with all 48 frequencies", () => {
+    const scores = clock(new Map(Array.from({ length: 48 }, (_, i) => [i + 1, 1])));
+    expect(scores[0]).toBeCloseTo(48, 9);
+    for (let d = 1; d < order; d++) expect(scores[d]).toBeCloseTo(d % 2 === 0 ? 0 : -1, 9);
+  });
+
+  it("give seed 11's nine frequencies a margin of 6.20 out of 9 at equal weights", () => {
+    expect(equal([7, 12, 22, 23, 39, 43, 45, 47, 48]).margin).toBeCloseTo(6.2021, 4);
   });
 });
