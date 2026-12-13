@@ -11,8 +11,8 @@ publish = false
 name = "capri_micro_v2"
 
 [dependencies]
-kernite-cuda = "=0.10.0"
-kernite-macros = "=0.10.0"
+kernite-cuda = "=0.10.1"
+kernite-macros = "=0.10.1"
 
 [profile.release]
 opt-level = 3
