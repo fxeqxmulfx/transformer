@@ -91,6 +91,7 @@ public import Transformer.Grokking.FlatSpectrum.QuadOneHot
 public import Transformer.Grokking.FlatSpectrum.QuadCycleDegenerate
 public import Transformer.Grokking.FlatSpectrum.QuadReadout
 public import Transformer.Grokking.FlatSpectrum.ScaleBlocks
+public import Transformer.Grokking.FlatSpectrum.QuadCycleTwist
 public import Transformer.Grokking.FlatSpectrum.FewestCells
 public import Transformer.Grokking.FlatSpectrum.ProductCells
 public import Transformer.Grokking.FlatSpectrum.DiagonalsMinusCell
