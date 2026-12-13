@@ -1081,3 +1081,13 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
         would derive it, the deferred hypothesis);
       - which frequencies, or how many (f(0) > f(d) for d ≠ 0 needs only a few);
       - that the rest vanishes.
+  - Second working hypothesis (user, 2026-12-14), H2: the units learn the Dirichlet basis. Each
+    unit's u(a), v(b) and w(q) lie on one character χ_k, with phases aligned for a/(bq). Supported
+    numerically, not derived:
+    - S9, W32/D4, 10 seeds: Up pre-activations 88–99% on 4 pairs χ_k1(a)χ_k2(b), against 7–14% on ψ;
+    - S14, W128/D1, 10 seeds: 86–93% of the strength on a k shared by u, v and w; alignment
+      0.96–0.98, against −0.16 at init; 60–80% of each unit's power on its k.
+
+    With H1 (held-out loss → 0), the chain reads: the units are χ_k (H2) → the logits hold the
+    clock, whose margin bounds every cell's from below (shown) → the solution holds (H1 plus the
+    1.49e-4 bound).
