@@ -55,7 +55,10 @@ theorem adamW_isMinOn {L : (Fin d → ℝ) → ℝ} {β₁ β₂ decay : ℝ} {�
     (hrun : IsAdamW L β₁ β₂ decay η x m v) (hlim : Tendsto x atTop (𝓝 xinf)) :
     xinf ∈ Metric.closedBall 0 (1 / decay) ∧
       IsMinOn L (Metric.closedBall 0 (1 / decay)) xinf := by
-  sorry
+  have h := adamW_isKKT hdecay hL hβ₁ hβ hβ₂ hmono hsum hrun hlim
+  refine ⟨mem_closedBall_zero_iff.2 h.choose_spec.2.1, isMinOn_iff.2 fun y hy => ?_⟩
+  exact h.le_of_convexOn hconv (hL.differentiable one_ne_zero xinf)
+    (mem_closedBall_zero_iff.1 hy)
 
 example := adamW_isMinOn (d := 2) (L := fun _ => 0) (β₁ := 1 / 2) (β₂ := 1 / 2) (decay := 1)
   (η := fun _ => 1) one_pos contDiff_const (convexOn_const 0 convex_univ) (by norm_num) le_rfl
