@@ -167,6 +167,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   to within a few epochs. Seed 11 holds to eq 50000, with Γ widening −3.8 → −5.7. Seed 29's split
   meets the recovery condition (S6), so the failure is in the dynamics: the late flow maximizes
   train margins and leaves the held-out cells free.
+- Recipe that holds (S8): stop the flow inside the clean window. `wsd=600-1200` (rate to 0 by
+  e1200, flow time τ = 900) holds 10/10 for good. τ < 576 freezes unsettled seeds, and τ > 1845
+  freezes seed 29 inside its drift; both edges were confirmed. Loss changes do not hold.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -208,6 +211,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     held-out min = train min + Γ;
   - S7l: a second drift of seed 29, cell (14,1), from e22871 (flow eq 22865, real run confirmed),
     carried by Up₀; Γ down to −14.1; held-out convergence fails on seed 29. Status: answered.
+  - S8: stopping the flow inside the clean window, `wsd=600-1200` (τ = 900), holds 10/10; the
+    window edges (τ 576, 1845) are confirmed from both sides; loss changes (cap, ls, Up decay,
+    Up freeze) do not hold.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -559,3 +565,64 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     weights that no training cell holds. So no train-side metric can prove held-out convergence
     for this recipe: the statement is false on seed 29 over the horizon tested, although its
     split meets the recovery condition (S6).
+- S8: a recipe change that keeps the held-out cells (`src/recipe.rs`; a recipe is the fourth field
+  of a trial, `LR:WD:EPS:ls=A+cap=M+up=L+freeze=E+wsd=S-E`). From the solve on, the update is the
+  gradient flow of the train loss (S7h): lr and ε only rescale its time while √v̂ ≪ ε. So only the
+  loss, a regularizer or the schedule can act. The plain recipe stays bit-for-bit the same
+  (resume from e1250 matches `probe-s7/e01300`). Tests: the smoothed gradient against binary64,
+  and the cap silencing exactly the rows past it.
+  - Screen on seed 29 from e1250, full batch at lr 0.5 (`runs/probe-s7/recipe/s29-*`). At eq 5000,
+    plain has held-out min −2.4 and Γ −11.1.
+    - up=1e-8 (ℓ² on Up only, g_up += λθ_up): same as plain (min −2.77).
+    - up=1e-7: unstable (train loss to 7e-3 at eq 6250); drift at eq 1705–3455, Γ −10.2 at
+      eq 10000.
+    - freeze=1250 (no Up gradient): no miss to eq 6420, then (92,1) again; min 2.02 → −0.64 by
+      eq 10000; the train min stalls at 7.81.
+    - ls=0.01 and ls=0.1 switched on at e1250: the first update collapses the net (train
+      1356/4656), since the smoothed gradient at margins ≈ 10 is ~10²× the CE one at rate
+      lr/ε = 1667. It re-solves within ~10 epochs. Afterwards Γ is −1.3…−1.7 (ls=0.01) and
+      −0.85 (ls=0.1), against −5…−11 plain: smoothing equalizes the margins. A switch is not the
+      recipe, so it was tested from scratch.
+  - From scratch, 10 seeds (11, 17, 23, 29, 31, 37, 41, 43, 47, 53), minibatch, lr 0.1, ε 3e-4,
+    wd 0 (`runs/recipe-*`):
+
+    | Recipe | Epochs | Hold (final 4656/4656) | Last misses of the holding seeds | Failures |
+    | --- | ---: | ---: | --- | --- |
+    | plain (`confirm`) | 2500 | 9/10 to e2500 | 69–576 | 29 (drift, S7j/S7l) |
+    | ls=0.01 | stopped | 0/2 | — | 29: jumps on both halves to e2407; 37: 4647/4623 at e2500 |
+    | cap=6 | 2500 | 7/10 | 59–236 | 17 (4649), 31 (4655), 37 (4655) |
+    | cap=7 | 2500 | 9/10 | 63–865 | 31 (4654) |
+    | wsd=600-1200 | 1300 | 10/10 | 69–576 | — |
+
+  - ls=0.01 from scratch: seed 29 is full at e44–78, then jumps on both halves at e1357–1363
+    (train 4603, held-out 4566). These are the jumps of failure mode (a): with smoothing, per-cell
+    gradients do not vanish, so Adam leaves the √v̂ ≪ ε regime. The run was stopped after 2 seeds.
+  - cap=M (cells with margin ≥ M give no gradient) stops by itself. Seed 29 at cap 6 has weights
+    identical from e500 to e2500 (‖δ‖ = 0; only Adam's moments differ), train loss 2.7103e-3
+    throughout, held-out 4656 from e237. But it freezes whatever holds when it stops. Seed 31 at
+    cap 7 is 4656 at e200, misses from e300 and stops at e895; at cap 6 it is 4656 at e600 and
+    stops at e640 with a miss. Training only the cells below M leaves the others unsupported, so
+    held-out cells move during the capped phase as in the late flow.
+  - wsd=600-1200 (rate constant to e600, linear to 0 at e1200, 0 after): 10/10, with every last
+    miss before the decay ends (≤ e576), and the weights are fixed from e1200 on. Its flow time
+    is τ = 600 + 300 = 900 lr-0.1 epochs. That lies after every seed's last plain miss (τ ≤ 576)
+    and before seed 29's drift (τ = 1845, S7j).
+  - The WSD window decides by its flow time τ alone (`runs/recipe-wsd-{early,late,past}`):
+
+    | Window | τ (lr-0.1 epochs) | Hold | Flow prediction |
+    | --- | ---: | ---: | --- |
+    | wsd=300-600 | 450 | 8/10 (17, 31: 4655) | before plain last misses of 17, 31 (e555, e558) |
+    | wsd=600-1200 | 900 | 10/10 | inside (576, 1845) |
+    | wsd=1200-2400 | 1800 | 10/10 | inside, 45 before seed 29's drift (eq 1845, S7j) |
+    | wsd=1500-2500 | 2000 | seed 29: 4655 | past the drift: (92,1) at −0.21 in the flow |
+
+  - Result S8: on this recipe, the change that keeps the held-out cells is to stop the flow. The
+    rate falls to 0 so that the total flow time τ = ∫ lr dt / 0.1 lies in the clean window
+    (576, 1845) of all 10 seeds. Then the weights are fixed and the held-out cells stay right.
+    `wsd=600-1200` (τ = 900) gives 10/10. The window's edges are those of the flow: the last
+    held-out miss of any seed under plain training, and the start of seed 29's drift. Each was
+    confirmed from both sides. Changing the loss does not help: margin caps stop at a time set
+    by the margins, not by the held-out cells (7/10, 9/10). Smoothing and Up decay bring back
+    optimizer jumps, and freezing Up only delays the drift. Limits: 10 seeds of one shape. The
+    window is measured, not derived. No train-only signal of its edges was found, and the edges
+    depend on the seed (seed 29's right edge is the earliest seen).

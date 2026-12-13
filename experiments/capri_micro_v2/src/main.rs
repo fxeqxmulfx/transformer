@@ -12,6 +12,7 @@ mod gpu;
 mod lazy;
 mod model;
 mod probe;
+mod recipe;
 mod spectrum;
 mod sphere;
 mod velocity;
@@ -48,7 +49,7 @@ fn run(
     cuda: &Cuda,
     shape: Shape,
     seed: u32,
-    adamw: AdamW,
+    (adamw, recipe): (AdamW, recipe::Recipe),
     epochs: usize,
     curve: &mut impl Write,
     save: Option<(&Path, usize)>,
@@ -69,9 +70,7 @@ fn run(
     for epoch in 1..=epochs {
         for _ in 0..updates {
             let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
-            engine.forward(&batch)?;
-            engine.backward(batch.len())?;
-            engine.update(adamw)?;
+            recipe.step(&mut engine, shape, &batch, adamw, epoch)?;
         }
         let (train, train_loss) = engine.score(&split.train)?;
         let (heldout, heldout_loss) = engine.score(&split.heldout)?;
@@ -98,13 +97,14 @@ fn run(
     Ok(summary)
 }
 
-/// `LR:WD` or `LR:WD:EPS` with `β = (0.9, 0.98)`; `ε = 10⁻⁸` when it is left out.
+/// `LR:WD`, `LR:WD:EPS` or `LR:WD:EPS:RECIPE` with `β = (0.9, 0.98)`; `ε = 10⁻⁸` when it is left
+/// out. The recipe (`recipe::Recipe`) is read apart.
 fn adamw(trial: &str) -> Result<AdamW> {
     let fields: Vec<&str> = trial.split(':').collect();
     let (rate, decay, epsilon) = match fields[..] {
         [rate, decay] => (rate, decay, "1e-8"),
-        [rate, decay, epsilon] => (rate, decay, epsilon),
-        _ => return Err("a trial is LR:WD or LR:WD:EPS".into()),
+        [rate, decay, epsilon] | [rate, decay, epsilon, _] => (rate, decay, epsilon),
+        _ => return Err("a trial is LR:WD, LR:WD:EPS or LR:WD:EPS:RECIPE".into()),
     };
     Ok(AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? })
 }
@@ -260,6 +260,7 @@ fn resume(args: &[String]) -> Result<()> {
     };
     let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
     let (dir, out, adamw, seed) = (Path::new(dir), Path::new(out), adamw(trial)?, seed.parse::<u32>()?);
+    let recipe = recipe::Recipe::parse(trial)?;
     let (from, epochs): (usize, usize) = (from.parse()?, epochs.parse()?);
     let split = Split::new(seed);
     let updates = split.train.len().div_ceil(data::BATCH);
@@ -290,15 +291,10 @@ fn resume(args: &[String]) -> Result<()> {
             match &mut sampler {
                 Some(sampler) => {
                     let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
-                    engine.forward(&batch)?;
-                    engine.backward(batch.len())?;
+                    recipe.step(&mut engine, shape, &batch, adamw, epoch)?;
                 }
-                None => {
-                    engine.forward(&split.train)?;
-                    engine.backward(split.train.len())?;
-                }
+                None => recipe.step(&mut engine, shape, &split.train, adamw, epoch)?,
             }
-            engine.update(adamw)?;
         }
         let (train, train_loss) = engine.score(&split.train)?;
         let (heldout, heldout_loss) = engine.score(&split.heldout)?;
@@ -616,7 +612,15 @@ fn main() -> Result<()> {
             if every.is_some() {
                 std::fs::create_dir_all(&dir)?;
             }
-            let s = run(&cuda, shape, seed, adamw, epochs, &mut curve, every.map(|k| (dir.as_path(), k)))?;
+            let s = run(
+                &cuda,
+                shape,
+                seed,
+                (adamw, recipe::Recipe::parse(trial)?),
+                epochs,
+                &mut curve,
+                every.map(|k| (dir.as_path(), k)),
+            )?;
             curve.flush()?;
             let seconds = start.elapsed().as_secs_f64();
             let first = s.first_full.map_or("".into(), |e| e.to_string());

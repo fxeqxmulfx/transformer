@@ -241,6 +241,51 @@ impl Engine {
         self.backprop(n)
     }
 
+    /// The gradient of the mean cross-entropy of the `n` rows of the last forward pass, shaped two
+    /// ways (S8 of `task.md`). Labels are smoothed by `alpha`, `(1 − α) e_y + α/97`, so
+    /// `∂/∂z = p − e_y + α (e_y − 1/97)`, over `n`. With `cap = Some(M)`, a row whose margin
+    /// `z_y − max_{q ≠ y} z_q` is at least `M` gives no gradient. The mean stays over all `n` rows.
+    pub fn backward_shaped(&mut self, n: usize, alpha: f64, cap: Option<f64>) -> Result<()> {
+        if alpha == 0.0 && cap.is_none() {
+            return self.backward(n);
+        }
+        self.k.xent(
+            matrix(n, P),
+            &self.logits.part(0..n * P)?,
+            &self.labels.part(0..n)?,
+            &mut self.dlogits.part_mut(0..n * P)?,
+            n,
+            P,
+            (1.0 / n as f64) as f32,
+        )?;
+        let mut d = self.dlogits.part(0..n * P)?.read()?;
+        let labels = self.labels.part(0..n)?.read()?;
+        let logits = if cap.is_some() { self.logits.part(0..n * P)?.read()? } else { Vec::new() };
+        let (shift, uniform) = (alpha / n as f64, alpha / (n * P) as f64);
+        for (r, (row, &label)) in d.chunks_mut(P).zip(&labels).enumerate() {
+            let label = label as usize;
+            if let Some(cap) = cap {
+                let z = &logits[r * P..(r + 1) * P];
+                let rival = (0..P).filter(|&q| q != label).map(|q| z[q]).fold(f32::NEG_INFINITY, f32::max);
+                if f64::from(z[label] - rival) >= cap {
+                    row.fill(0.0);
+                    continue;
+                }
+            }
+            row.iter_mut().for_each(|x| *x -= uniform as f32);
+            row[label] += shift as f32;
+        }
+        self.dlogits.part_mut(0..n * P)?.write(&d)?;
+        self.backprop(n)
+    }
+
+    /// Replace the gradient of the last backward pass.
+    pub fn set_gradient(&mut self, gradient: &[f32]) -> Result<()> {
+        assert_eq!(gradient.len(), self.grads.len());
+        self.grads.part_mut(0..gradient.len())?.write(gradient)?;
+        Ok(())
+    }
+
     /// The gradient of the margin `z_label − z_rival` of the first row of the last forward pass.
     pub fn backward_margin(&mut self, label: usize, rival: usize) -> Result<()> {
         let mut d = vec![0.0f32; P];

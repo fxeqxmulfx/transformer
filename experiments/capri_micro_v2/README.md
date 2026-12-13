@@ -202,7 +202,11 @@ Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow
 
 ## Runs
 
-All runs use β = (0.9, 0.98), batches of 512 and a constant rate. A trial is rate : decay : ε.
+All runs use β = (0.9, 0.98) and batches of 512. A trial is rate : decay : ε, with a constant rate,
+or rate : decay : ε : recipe (`src/recipe.rs`, S8 of `task.md`). A recipe joins with `+` the changes
+`ls=A` (labels smoothed by A), `cap=M` (no gradient from a cell of margin ≥ M), `up=L` (ℓ² on `Up`),
+`freeze=E` (no `Up` gradient from epoch E) and `wsd=S-E` (rate constant to epoch S, then linear to 0
+at epoch E).
 `grid` ran on `rotate90-analytic capri-micro-v2 W D H runs/capri-micro-v2/grid 11,17,23 TRIALS
 --full-table --whole`; it records the held-out count of each epoch and the first epoch at which
 both halves are full. Every other run is `target/release/capri-micro-v2 train` with the trials
@@ -219,6 +223,8 @@ listed.
 | narrow | W32/D2/H32, W32/D4/H16 | 11, 17, 23, 29, 31 | 1500 | 0.03 : 0 : 3e-4; 0.1 : 0 : {3e-4, 1e-3} |
 | narrow | W24/D4/H24 | 11, 17, 23, 29, 31 | 1500 | {0.03, 0.1} : 0 : {3e-4, 1e-3} |
 | confirm | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 2500 | {0.1, 0.2} : 0 : {3e-4, 1e-3}; 0.1 : 0.001 : 3e-4; 0.03 : 0 : 3e-4 |
+| recipe | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 700–2500 | 0.1 : 0 : 3e-4 : {cap=6, cap=7, wsd=300-600, wsd=600-1200, wsd=1200-2400}; ls=0.01 on 29, 37 |
+| recipe | W32/D4/H32 | 29 | 2600 | 0.1 : 0 : 3e-4 : wsd=1500-2500 |
 
 A run *holds* when it has no miss in the last third of its epochs.
 
@@ -279,3 +285,21 @@ The neighbours do worse:
 | 0.2 : 0 : 3e-4 | 10/10 | 42–1977 | 8/10 |
 | 0.2 : 0 : 1e-3 | 9/10 | 60–1404 | 8/10 |
 | 0.03 : 0 : 3e-4 | 9/10 | 68–272 | 9/10 |
+
+**What holds the held-out cells: stopping the flow in time.** Since the late phase is the gradient
+flow of the training loss, lr and ε only set its speed. A recipe can act only through the loss, a
+regularizer or the schedule (S8 of `task.md`). On the 10 seeds of the recommended trial:
+
+| Change | Hold |
+| --- | ---: |
+| rate to 0 over epochs 600–1200 (`wsd=600-1200`) | 10/10 |
+| no gradient from cells of margin ≥ 7 (`cap=7`) | 9/10 |
+| the same at margin 6 (`cap=6`) | 7/10 |
+| labels smoothed by 0.01 (`ls=0.01`) | 0/2, optimizer jumps |
+
+With `wsd` the weights are fixed from epoch 1200. What decides is the flow time τ, the epochs at
+rate 0.1 that the schedule amounts to. τ = 450 (`wsd=300-600`) freezes seeds 17 and 31 before
+their last miss: 8/10. τ = 900 and τ = 1800 hold 10/10. τ = 2000 (`wsd=1500-2500`) freezes seed 29
+inside its drift, which the flow starts at τ = 1845. The margin caps stop by themselves, but at a
+time the margins set: three seeds at cap 6, and one at cap 7, stop with a held-out cell wrong.
+The window (576, 1845) is measured on these 10 seeds, not derived.
