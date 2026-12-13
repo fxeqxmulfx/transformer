@@ -125,12 +125,59 @@ example := abs_iterate_le_of_log_le (d := 1) (β := 1 / 2) (decay := 1) (η := 1
   (by norm_num) one_pos (by norm_num) (by norm_num) rfl rfl (fun _ => by simp) one_pos
   (by simp) 0
 
-/-- §4.1, the remark after Lemma 4.3 is false as stated: with `β₁ = β₂ = 1/4`, `λ = 1`,
-`η = 1/2`, `L(x) = −x` and `x_0 = 2`, AdamW keeps `|x_T| > 1/λ` for every `T`. -/
+/-- §4.1, the remark after Lemma 4.3 is false as stated. The source says: "When β₁ = β₂, we only
+need `T = Ω(log ‖x_0‖_∞ / (λη))` to guarantee that `|x_{T,j}|` is no larger than `1/λ` for any
+`λη ≤ 1`." With `β₁ = β₂ = 1/4`, `λ = 1`, `η = 1/2`, `L(x) = −x` and `x_0 = 2`, AdamW keeps
+`|x_T| > 1/λ` for every `T`: Lemma 4.3 only gives `|x_T| ≤ 1/λ + (1 − λη)^T |x_0|`. -/
 theorem exists_abs_iterate_gt_of_eq :
     ∃ (L : (Fin 1 → ℝ) → ℝ) (x m v : ℕ → Fin 1 → ℝ), ContDiff ℝ 1 L ∧
       IsAdamW L (1 / 4) (1 / 4) 1 (fun _ => 1 / 2) x m v ∧ ∀ T, 1 / 1 < |x T 0| := by
-  sorry
+  let y : ℕ → ℝ := fun t => Nat.rec (2 : ℝ) (fun t yt => yt / 2 + √(1 - (1 / 4) ^ (t + 1)) / 2) t
+  have hy0 : y 0 = 2 := rfl
+  have hys (t : ℕ) : y (t + 1) = y t / 2 + √(1 - (1 / 4 : ℝ) ^ (t + 1)) / 2 := rfl
+  have hderiv (z : Fin 1 → ℝ) :
+      fderiv ℝ (fun z : Fin 1 → ℝ => -z 0) z (Pi.single 0 1) = -1 := by
+    have h : HasFDerivAt (fun z : Fin 1 → ℝ => -z 0)
+        (-ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin 1 => ℝ) 0) z :=
+      (hasFDerivAt_apply 0 z).neg
+    rw [h.fderiv]
+    simp
+  refine ⟨fun z => -z 0, fun t _ => y t, fun t _ => -(1 - (1 / 4) ^ t),
+    fun t _ => 1 - (1 / 4) ^ t, (by fun_prop),
+    ⟨by ext; simp, by ext; simp, fun t => ⟨?_, ?_, ?_⟩⟩, fun T => ?_⟩
+  · ext j
+    obtain rfl := Subsingleton.elim j 0
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, coordGrad, hderiv]
+    ring
+  · ext j
+    obtain rfl := Subsingleton.elim j 0
+    simp only [Pi.add_apply, Pi.smul_apply, Pi.pow_apply, smul_eq_mul, coordGrad, hderiv]
+    ring
+  · ext j
+    obtain rfl := Subsingleton.elim j 0
+    simp only [Pi.sub_apply, Pi.smul_apply, smul_eq_mul, adamDirection, hys]
+    rw [neg_div, Real.div_sqrt]
+    ring
+  -- `y_t − 1 ≥ (2^{−t} + 4^{−t})/2`
+  have key (T : ℕ) : ((1 / 2 : ℝ) ^ T + (1 / 4) ^ T) / 2 ≤ y T - 1 := by
+    induction T with
+    | zero => norm_num [hy0]
+    | succ T ih =>
+      rw [hys]
+      have ha : (1 / 4 : ℝ) ^ (T + 1) ≤ 1 := pow_le_one₀ (by norm_num) (by norm_num)
+      have hs : 1 - (1 / 4 : ℝ) ^ (T + 1) ≤ √(1 - (1 / 4) ^ (T + 1)) := by
+        calc 1 - (1 / 4 : ℝ) ^ (T + 1) = √((1 - (1 / 4) ^ (T + 1)) ^ 2) :=
+              (Real.sqrt_sq (by linarith)).symm
+          _ ≤ √(1 - (1 / 4) ^ (T + 1)) :=
+              Real.sqrt_le_sqrt (by nlinarith [pow_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 4) (T + 1)])
+      have e1 : (1 / 2 : ℝ) ^ (T + 1) = (1 / 2) ^ T * (1 / 2) := pow_succ _ _
+      have e2 : (1 / 4 : ℝ) ^ (T + 1) = (1 / 4) ^ T * (1 / 4) := pow_succ _ _
+      linarith
+  have hT := key T
+  have hpos : 0 < ((1 / 2 : ℝ) ^ T + (1 / 4) ^ T) / 2 := by positivity
+  show 1 / 1 < |y T|
+  rw [abs_of_pos (by linarith)]
+  linarith
 
 /-- §4.1, after Lemma 4.3: for `0 ≤ β₁ < 1 − λη`, `0 < λη` and `β₂ < 1`, the right side of
 Lemma 4.3 tends to `Cλη(β₂ − β₁)/((1 − β₂)(1 − λη − β₁))` as `T → ∞`, for every `|x_{0,j}| = a`. -/
