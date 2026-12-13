@@ -15,6 +15,8 @@ public import Transformer.AdamWImplicitBias.Section4_Coordinate
 public import Transformer.AdamWImplicitBias.Section4_EpsilonRemark
 public import Transformer.AdamWImplicitBias.Section4_UpdateBound
 public import Transformer.AdamWImplicitBias.Section4_IterateBound
+public import Transformer.AdamWImplicitBias.Section4_IterateRemarks
+public import Transformer.AdamWImplicitBias.Section4_IterateSums
 public import Transformer.AdamWImplicitBias.Section4_Limit
 public import Transformer.AdamWImplicitBias.Section4_MomentumEMA
 public import Transformer.AdamWImplicitBias.Section4_Restart

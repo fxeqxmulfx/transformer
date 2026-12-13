@@ -1,36 +1,29 @@
 module
 
 public import Transformer.AdamWImplicitBias.Section4_UpdateBound
-public import Mathlib.Analysis.SpecialFunctions.Exp
+public import Transformer.AdamWImplicitBias.Section4_IterateSums
 
 /-!
-# §4.1 The `ℓ∞` norm of AdamW's iterates and its hyperparameters
+# §4.1 Lemma 4.3: the `ℓ∞` norm of AdamW's iterates
 
 Xie and Li, arXiv:2404.04454, §4.1, "Relationship of `ℓ∞` norm and hyperparameters", with the
 proof of Appendix B.4. The gradients `g_t` are arbitrary, as the source allows ("it allows any
 sequence of gradients", §5.1).
 
-* Lemma 4.3 (`iterate_bound`): for constant `η` and `λ`,
-  `λ|x_{T,j}| − 1 ≤ (1 − λη)^T λ|x_{0,j}|
-    + λη(β₂ − β₁)(2C + β₁^T + (1 − λη)^T)/(2(1 − β₂)|1 − λη − β₁|)`, for every `C` bounding
-  `|ln(v_{t,j}/v_{1,j})|` over `1 ≤ t ≤ T`; the source's `C` is the least one. The hypotheses
-  `0 ≤ β₁ ≤ β₂ < 1` (those of Lemma 4.2), `λ > 0`, `η > 0`, `λη ≤ 1`, `v_{1,j} > 0`,
-  `1 − λη − β₁ ≠ 0` and `T ≥ 1` are implicit in the source and its proof.
-* The remark after it says that for `β₁ = β₂`, `T = Ω(log‖x_0‖_∞/(λη))` "guarantees that
-  `|x_{T,j}|` is no larger than `1/λ`". That is false: a run with `β₁ = β₂` stays outside the
-  ball for every `T` (`exists_abs_iterate_gt_of_eq`). What the bound gives is
-  `|x_{T,j}| ≤ 1/λ + (1 − λη)^T|x_{0,j}|` (`abs_iterate_le_of_eq`), so
-  `λη T ≥ ln(‖x_0‖_∞/δ)` brings `x_T` within `δ` of the ball (`abs_iterate_le_of_log_le`).
-* For `β₁ < 1 − λη` the right side of Lemma 4.3 tends to
-  `Cλη(β₂ − β₁)/((1 − β₂)(1 − λη − β₁))`, the term the source calls dominating
-  (`tendsto_iterate_bound`).
+Lemma 4.3 (`iterate_bound`): for constant `η` and `λ`,
+`λ|x_{T,j}| − 1 ≤ (1 − λη)^T λ|x_{0,j}|
+  + λη(β₂ − β₁)(2C + β₁^T + (1 − λη)^T)/(2(1 − β₂)|1 − λη − β₁|)`, for every `C` bounding
+`|ln(v_{t,j}/v_{1,j})|` over `1 ≤ t ≤ T`; the source's `C` is the least one. The hypotheses
+`0 ≤ β₁ ≤ β₂ < 1` (those of Lemma 4.2), `λ > 0`, `η > 0`, `λη ≤ 1`, `v_{1,j} > 0`,
+`1 − λη − β₁ ≠ 0` and `T ≥ 1` are implicit in the source and its proof. The remarks after the
+lemma are in `Section4_IterateRemarks`.
 -/
 
 @[expose] public section
 
 noncomputable section
 
-open Filter Finset Real Topology
+open Finset Real
 
 namespace Transformer.AdamWImplicitBias
 
@@ -45,139 +38,120 @@ theorem iterate_bound {β₁ β₂ decay η C : ℝ} {g x m v : ℕ → Fin d �
     decay * |x T j| - 1 ≤ (1 - decay * η) ^ T * decay * |x 0 j| +
       decay * η * (β₂ - β₁) * (2 * C + β₁ ^ T + (1 - decay * η) ^ T) /
         (2 * (1 - β₂) * |1 - decay * η - β₁|) := by
-  sorry
-
-/-- The coordinates of a run of `AdamWRecursion` with `β₁ = β₂` and zero buffers have updates of
-size at most `1`. -/
-theorem abs_adamDirection_le_one {β decay : ℝ} {η : ℕ → ℝ} {g x m v : ℕ → Fin d → ℝ}
-    (hβ₀ : 0 ≤ β) (hβ₁ : β < 1) (hm0 : m 0 = 0) (hv0 : v 0 = 0)
-    (hrun : AdamWRecursion β β decay η g x m v) (t : ℕ) (j : Fin d) :
-    |m t j / √(v t j)| ≤ 1 := by
-  have hm t : m (t + 1) j = β * m t j + (1 - β) * g (t + 1) j := by
+  obtain ⟨N, rfl⟩ : ∃ N, T = N + 1 := ⟨T - 1, by omega⟩
+  have hdη : 0 < decay * η := mul_pos hdecay hη
+  set r := 1 - decay * η with hr_def
+  have hr0 : 0 ≤ r := by linarith
+  have hr1 : r < 1 := by linarith
+  have h1β₂ : 0 < 1 - β₂ := sub_pos.2 hβ₂
+  have h1β₁ : 0 < 1 - β₁ := by linarith
+  have hk : 0 ≤ (β₂ - β₁) / (1 - β₂) := div_nonneg (by linarith) h1β₂.le
+  have hrβ : 0 < |r - β₁| := abs_pos.2 hne
+  have hm t : m (t + 1) j = β₁ * m t j + (1 - β₁) * g (t + 1) j := by
     simpa using congrFun (hrun t).1 j
-  have hv t : v (t + 1) j = β * v t j + (1 - β) * g (t + 1) j ^ 2 := by
+  have hv t : v (t + 1) j = β₂ * v t j + (1 - β₂) * g (t + 1) j ^ 2 := by
     simpa using congrFun (hrun t).2.1 j
-  exact abs_div_sqrt_le_one (g := fun t => g t j) (m := fun t => m t j) (v := fun t => v t j)
-    hβ₀ hβ₁.le (by simp [hv0]) (fun t => by simp only [hv t]; linarith) (by simp [hm0, hv0])
-    hm t
-
-example := abs_adamDirection_le_one (d := 1) (β := 1 / 2) (decay := 1) (η := fun _ => 1)
-  (g := fun _ => 0) (x := fun _ => 0) (m := fun _ => 0) (v := fun _ => 0) (by norm_num)
-  (by norm_num) rfl rfl (fun _ => by simp) 0 0
-
-/-- §4.1, the remark after Lemma 4.3, corrected: for `β₁ = β₂`,
-`|x_{T,j}| ≤ 1/λ + (1 − λη)^T|x_{0,j}|`. -/
-theorem abs_iterate_le_of_eq {β decay η : ℝ} {g x m v : ℕ → Fin d → ℝ} (hβ₀ : 0 ≤ β)
-    (hβ₁ : β < 1) (hdecay : 0 < decay) (hη : 0 ≤ η) (hηd : decay * η ≤ 1) (hm0 : m 0 = 0)
-    (hv0 : v 0 = 0) (hrun : AdamWRecursion β β decay (fun _ => η) g x m v) (T : ℕ)
-    (j : Fin d) : |x T j| ≤ 1 / decay + (1 - decay * η) ^ T * |x 0 j| := by
-  have hx t : x (t + 1) j =
-      (1 - decay * η) * x t j - η * (m (t + 1) j / √(v (t + 1) j)) := by
+  have hx t : x (t + 1) j = r * x t j - η * (m (t + 1) j / √(v (t + 1) j)) := by
     have := congrFun (hrun t).2.2 j
     simp only [Pi.sub_apply, Pi.smul_apply, smul_eq_mul, adamDirection] at this
     rw [this]
     ring
-  have hr : 0 ≤ 1 - decay * η := by linarith
-  have key : ∀ T, |x T j| - 1 / decay ≤ (1 - decay * η) ^ T * (|x 0 j| - 1 / decay) := by
-    intro T
-    induction T with
-    | zero => simp
-    | succ T ih =>
-      have hΔ := abs_adamDirection_le_one hβ₀ hβ₁ hm0 hv0 hrun (T + 1) j
-      have h1 : |x (T + 1) j| ≤ (1 - decay * η) * |x T j| + η := by
-        rw [hx T]
-        refine (abs_sub _ _).trans ?_
-        rw [abs_mul, abs_mul, abs_of_nonneg hr, abs_of_nonneg hη]
-        nlinarith
-      have h2 : (1 - decay * η) / decay + η - 1 / decay = 0 := by
-        field_simp
-        ring
-      calc |x (T + 1) j| - 1 / decay
-          ≤ (1 - decay * η) * (|x T j| - 1 / decay) := by
-            have : (1 - decay * η) * (|x T j| - 1 / decay) =
-                (1 - decay * η) * |x T j| + η - 1 / decay := by
-              rw [← sub_eq_zero]
-              linear_combination -h2
-            linarith
-        _ ≤ (1 - decay * η) * ((1 - decay * η) ^ T * (|x 0 j| - 1 / decay)) :=
-            mul_le_mul_of_nonneg_left ih hr
-        _ = (1 - decay * η) ^ (T + 1) * (|x 0 j| - 1 / decay) := by ring
-  have := key T
-  have : 0 ≤ (1 - decay * η) ^ T * (1 / decay) := by positivity
-  nlinarith
-
-example := abs_iterate_le_of_eq (d := 1) (β := 1 / 2) (decay := 1) (η := 1 / 2)
-  (g := fun _ => 0) (x := fun _ => 0) (m := fun _ => 0) (v := fun _ => 0) (by norm_num)
-  (by norm_num) one_pos (by norm_num) (by norm_num) rfl rfl (fun _ => by simp) 3 0
-
-/-- §4.1, the remark after Lemma 4.3, corrected: for `β₁ = β₂` and `δ > 0`, once
-`λη T ≥ ln(‖x_0‖_∞/δ)`, `|x_{T,j}| ≤ 1/λ + δ`. -/
-theorem abs_iterate_le_of_log_le {β decay η δ : ℝ} {g x m v : ℕ → Fin d → ℝ} (hβ₀ : 0 ≤ β)
-    (hβ₁ : β < 1) (hdecay : 0 < decay) (hη : 0 ≤ η) (hηd : decay * η ≤ 1) (hm0 : m 0 = 0)
-    (hv0 : v 0 = 0) (hrun : AdamWRecursion β β decay (fun _ => η) g x m v) (hδ : 0 < δ)
-    {T : ℕ} (hT : log (‖x 0‖ / δ) ≤ decay * η * T) (j : Fin d) :
-    |x T j| ≤ 1 / decay + δ := by
-  have h := abs_iterate_le_of_eq hβ₀ hβ₁ hdecay hη hηd hm0 hv0 hrun T j
-  have hx0 : |x 0 j| ≤ ‖x 0‖ := by simpa using norm_le_pi_norm (x 0) j
-  have hr : 0 ≤ 1 - decay * η := by linarith
-  have hexp : (1 - decay * η) ^ T ≤ exp (-(decay * η * T)) := by
-    calc (1 - decay * η) ^ T ≤ exp (-(decay * η)) ^ T :=
-          pow_le_pow_left₀ hr (by linarith [add_one_le_exp (-(decay * η))]) T
-      _ = exp (-(decay * η * T)) := by rw [← exp_natCast_mul]; ring_nf
-  rcases (norm_nonneg (x 0)).eq_or_lt with h0 | hpos
-  · have : |x 0 j| = 0 := le_antisymm (h0 ▸ hx0) (abs_nonneg _)
-    rw [this, mul_zero] at h
+  have hxT := iterate_eq_sum (y := fun t => x t j) (Δ := fun t => m t j / √(v t j)) hx (N + 1)
+  have h42 := abs_weighted_sum_le (g := fun t => g t j) (m := fun t => m t j)
+    (v := fun t => v t j) (η := fun t => η * r ^ (N + 1 - t)) hβ₁ hβ hβ₂ (by simp [hv0]) hv1
+    (fun t => le_of_eq (by rw [hv t]; ring)) (by simp [hm0, hv0]) hm
+    (fun t => mul_nonneg hη.le (pow_nonneg hr0 _)) (N + 1)
+  have hC0 : 0 ≤ C := (abs_nonneg _).trans (hC 1 (by simp))
+  -- `λ∑_{t=1}^T η_t = 1 − r^T`
+  have hS : decay * ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) = 1 - r ^ (N + 1) := by
+    rw [← mul_sum, ← mul_assoc, show decay * η = 1 - r by rw [hr_def]; ring,
+      one_sub_mul_sum_pow]
+  -- the second term of eq. (4)
+  have hP : ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) * β₁ ^ (t - 1) ≤
+      η * (β₁ ^ (N + 1) + r ^ (N + 1)) / |r - β₁| := by
+    have h := sub_mul_sum_pow_mul_pow r β₁ (N + 1)
+    rw [le_div_iff₀ hrβ]
+    have e : ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) * β₁ ^ (t - 1) =
+        η * ∑ t ∈ Icc 1 (N + 1), r ^ (N + 1 - t) * β₁ ^ (t - 1) := by
+      rw [mul_sum]
+      exact sum_congr rfl fun t _ => by ring
+    rw [e]
+    calc η * (∑ t ∈ Icc 1 (N + 1), r ^ (N + 1 - t) * β₁ ^ (t - 1)) * |r - β₁|
+        ≤ η * |(r - β₁) * ∑ t ∈ Icc 1 (N + 1), r ^ (N + 1 - t) * β₁ ^ (t - 1)| := by
+          rw [abs_mul, mul_comm |r - β₁|, ← mul_assoc]
+          exact mul_le_mul_of_nonneg_right
+            (mul_le_mul_of_nonneg_left (le_abs_self _) hη.le) hrβ.le
+      _ ≤ η * (β₁ ^ (N + 1) + r ^ (N + 1)) := by
+          rw [h]
+          refine mul_le_mul_of_nonneg_left ((abs_sub _ _).trans (le_of_eq ?_)) hη.le
+          rw [abs_of_nonneg (pow_nonneg hr0 _), abs_of_nonneg (pow_nonneg hβ₁ _), add_comm]
+  -- the last term of eq. (4)
+  have hQ : ∑ t ∈ Icc 2 (N + 1), (η * r ^ (N + 1 - t) * (1 - β₁ ^ (t - 1)) / (1 - β₁) -
+      ∑ i ∈ Icc 1 (N + 1 - t), η * r ^ (N + 1 - (t + i)) * β₁ ^ (i - 1)) *
+        log (v t j / v 1 j) ≤ 2 * η / ((1 - β₁) * |r - β₁|) * C := by
+    have hmul := mul_le_mul_of_nonneg_right
+      (sum_abs_coeff_le hβ₁ (by linarith) hr0 hr1.le hne hη.le N) hC0
+    rw [sum_mul] at hmul
+    refine (sum_le_sum fun t ht => ?_).trans hmul
+    refine (le_abs_self _).trans ?_
+    rw [abs_mul]
+    exact mul_le_mul_of_nonneg_left (hC t (mem_Icc.2 ⟨by have := (mem_Icc.1 ht).1; omega,
+      (mem_Icc.1 ht).2⟩)) (abs_nonneg _)
+  unfold averageUpdateBound at h42
+  rw [hxT]
+  generalize ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) * (m t j / √(v t j)) = X at h42 ⊢
+  generalize ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) = S at h42 hS
+  generalize ∑ t ∈ Icc 1 (N + 1), η * r ^ (N + 1 - t) * β₁ ^ (t - 1) = P at h42 hP
+  generalize ∑ t ∈ Icc 2 (N + 1), (η * r ^ (N + 1 - t) * (1 - β₁ ^ (t - 1)) / (1 - β₁) -
+      ∑ i ∈ Icc 1 (N + 1 - t), η * r ^ (N + 1 - (t + i)) * β₁ ^ (i - 1)) *
+        log (v t j / v 1 j) = Q at h42 hQ
+  have hrT : r ^ (N + 1) < 1 := pow_lt_one₀ hr0 hr1 (by omega)
+  have hSpos : 0 < S := by
+    by_contra hneg
+    nlinarith [mul_le_mul_of_nonneg_left (le_of_not_gt hneg) hdecay.le]
+  have hdS : decay * S ≤ 1 := by linarith [pow_nonneg hr0 (N + 1)]
+  set Z := (β₂ - β₁) / (1 - β₂) * (η * (2 * C + β₁ ^ (N + 1) + r ^ (N + 1)) / |r - β₁|)
+  have hZ : 0 ≤ Z := mul_nonneg hk (div_nonneg (mul_nonneg hη.le (by positivity)) hrβ.le)
+  have hinner : 1 + (β₂ - β₁) / (1 - β₂) * P / S +
+      (β₂ - β₁) * (1 - β₁) / ((1 - β₂) * S) * Q ≤ 1 + Z / S := by
+    have e1 : (β₂ - β₁) / (1 - β₂) * P / S ≤
+        (β₂ - β₁) / (1 - β₂) * (η * (β₁ ^ (N + 1) + r ^ (N + 1)) / |r - β₁|) / S :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hP hk) hSpos.le
+    have e2 : (β₂ - β₁) * (1 - β₁) / ((1 - β₂) * S) * Q ≤
+        (β₂ - β₁) * (1 - β₁) / ((1 - β₂) * S) * (2 * η / ((1 - β₁) * |r - β₁|) * C) :=
+      mul_le_mul_of_nonneg_left hQ
+        (div_nonneg (mul_nonneg (by linarith) h1β₁.le) (mul_nonneg h1β₂.le hSpos.le))
+    have e3 : (β₂ - β₁) / (1 - β₂) * (η * (β₁ ^ (N + 1) + r ^ (N + 1)) / |r - β₁|) / S +
+        (β₂ - β₁) * (1 - β₁) / ((1 - β₂) * S) * (2 * η / ((1 - β₁) * |r - β₁|) * C) =
+          Z / S := by
+      simp only [Z]
+      field_simp
+      ring
     linarith
-  · have hle : exp (-(decay * η * T)) ≤ δ / ‖x 0‖ := by
-      rw [← exp_log (div_pos hδ hpos)]
-      refine exp_le_exp.2 ?_
-      rw [log_div hδ.ne' hpos.ne']
-      rw [log_div hpos.ne' hδ.ne'] at hT
-      linarith
-    have : (1 - decay * η) ^ T * |x 0 j| ≤ δ / ‖x 0‖ * ‖x 0‖ :=
-      mul_le_mul (hexp.trans hle) hx0 (abs_nonneg _) (by positivity)
-    rw [div_mul_cancel₀ _ hpos.ne'] at this
-    linarith
-
-example := abs_iterate_le_of_log_le (d := 1) (β := 1 / 2) (decay := 1) (η := 1 / 2) (δ := 1)
-  (g := fun _ => 0) (x := fun _ => 0) (m := fun _ => 0) (v := fun _ => 0) (T := 0) (by norm_num)
-  (by norm_num) one_pos (by norm_num) (by norm_num) rfl rfl (fun _ => by simp) one_pos
-  (by simp) 0
-
-/-- §4.1, the remark after Lemma 4.3 is false as stated: with `β₁ = β₂ = 1/4`, `λ = 1`,
-`η = 1/2`, `L(x) = −x` and `x_0 = 2`, AdamW keeps `|x_T| > 1/λ` for every `T`. -/
-theorem exists_abs_iterate_gt_of_eq :
-    ∃ (L : (Fin 1 → ℝ) → ℝ) (x m v : ℕ → Fin 1 → ℝ), ContDiff ℝ 1 L ∧
-      IsAdamW L (1 / 4) (1 / 4) 1 (fun _ => 1 / 2) x m v ∧ ∀ T, 1 / 1 < |x T 0| := by
-  sorry
-
-/-- §4.1, after Lemma 4.3: for `0 ≤ β₁ < 1 − λη`, `0 < λη` and `β₂ < 1`, the right side of
-Lemma 4.3 tends to `Cλη(β₂ − β₁)/((1 − β₂)(1 − λη − β₁))` as `T → ∞`, for every `|x_{0,j}| = a`. -/
-theorem tendsto_iterate_bound {β₁ β₂ decay η C a : ℝ} (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1 - decay * η) (hβ₂ : β₂ < 1) (hpos : 0 < decay * η) :
-    Tendsto (fun T : ℕ => (1 - decay * η) ^ T * decay * a +
-      decay * η * (β₂ - β₁) * (2 * C + β₁ ^ T + (1 - decay * η) ^ T) /
-        (2 * (1 - β₂) * |1 - decay * η - β₁|)) atTop
-      (𝓝 (C * decay * η * (β₂ - β₁) / ((1 - β₂) * (1 - decay * η - β₁)))) := by
-  have hr : Tendsto (fun T : ℕ => (1 - decay * η) ^ T) atTop (𝓝 0) :=
-    tendsto_pow_atTop_nhds_zero_of_lt_one (by linarith) (by linarith)
-  have hb : Tendsto (fun T : ℕ => β₁ ^ T) atTop (𝓝 0) :=
-    tendsto_pow_atTop_nhds_zero_of_lt_one hβ₁ (by linarith)
-  have h := (hr.mul_const (decay * a)).add
-    ((((hb.add hr).const_add (2 * C)).const_mul (decay * η * (β₂ - β₁))).div_const
-      (2 * (1 - β₂) * |1 - decay * η - β₁|))
-  rw [abs_of_pos (by linarith : 0 < 1 - decay * η - β₁)] at h ⊢
-  convert h using 1
-  · ext T
-    ring
-  · have : 1 - β₂ ≠ 0 := by linarith
-    have : 1 - decay * η - β₁ ≠ 0 := by linarith
-    congr 1
+  have hX : |X| ≤ S * √(1 + Z / S) := by
+    have := h42.trans (Real.sqrt_le_sqrt hinner)
+    rwa [div_le_iff₀ hSpos, mul_comm] at this
+  have hsq : (decay * S * √(1 + Z / S)) ^ 2 ≤ (1 + decay * Z / 2) ^ 2 := by
+    rw [mul_pow, Real.sq_sqrt (by positivity)]
+    have e : (decay * S) ^ 2 * (1 + Z / S) = (decay * S) ^ 2 + decay * Z * (decay * S) := by
+      field_simp
+    rw [e]
+    nlinarith [mul_le_mul_of_nonneg_left hdS (mul_nonneg hdecay.le hZ),
+      mul_le_mul hdS hdS (by positivity) zero_le_one, sq_nonneg (decay * Z)]
+  have hdX : decay * |X| ≤ 1 + decay * Z / 2 := by
+    refine le_trans ?_ ((pow_le_pow_iff_left₀ (by positivity) (by positivity)
+      two_ne_zero).1 hsq)
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left hX hdecay.le
+  have habs : |r ^ (N + 1) * x 0 j - X| ≤ r ^ (N + 1) * |x 0 j| + |X| := by
+    refine (abs_sub _ _).trans (le_of_eq ?_)
+    rw [abs_mul, abs_of_nonneg (pow_nonneg hr0 _)]
+  have hfin : decay * Z / 2 = decay * η * (β₂ - β₁) * (2 * C + β₁ ^ (N + 1) + r ^ (N + 1)) /
+      (2 * (1 - β₂) * |r - β₁|) := by
+    simp only [Z]
     field_simp
-    ring
-
-example := tendsto_iterate_bound (β₁ := 0.9) (β₂ := 0.95) (decay := 1) (η := 0.01) (C := 1)
-  (a := 1) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  rw [← hfin]
+  nlinarith [mul_le_mul_of_nonneg_left habs hdecay.le]
 
 example := iterate_bound (d := 1) (β₁ := 0) (β₂ := 0) (decay := 1) (η := 1 / 2) (C := 0)
   (g := fun _ _ => 1) (x := fun _ _ => -1) (m := fun t _ => if t = 0 then 0 else 1)
