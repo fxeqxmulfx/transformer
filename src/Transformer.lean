@@ -17,6 +17,7 @@ public import Transformer.CapriMilli.V1
 public import Transformer.CapriMilli.V1.ReadoutDerivative
 public import Transformer.CapriMilli.V1.RMSBackward
 public import Transformer.CapriInitialization
+public import Transformer.DirichletClocks
 public import Transformer.Rotate90.CapriMicro.V1LogitGradient
 public import Transformer.RASP
 public import Transformer.RASPL
