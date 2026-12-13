@@ -36,7 +36,11 @@ theorem adamW_isKKT {L : (Fin d → ℝ) → ℝ} {β₁ β₂ decay : ℝ} {η 
     (hsum : Tendsto (fun T => ∑ t ∈ Icc 1 T, η t) atTop atTop)
     (hrun : IsAdamW L β₁ β₂ decay η x m v) (hlim : Tendsto x atTop (𝓝 xinf)) :
     IsKKT L decay xinf := by
-  sorry
+  obtain ⟨-, h2, h3⟩ := adamW_limit hL hβ₁ hβ hβ₂ hmono hsum hrun hlim
+  refine (isKKT_iff hdecay xinf).2 ⟨?_, by rw [h2, opNorm_eq_sum_abs]⟩
+  rw [norm_smul, norm_neg, Real.norm_eq_abs, abs_of_pos hdecay] at h3
+  rw [le_div_iff₀ hdecay]
+  linarith
 
 example := adamW_isKKT (d := 2) (L := fun _ => 0) (β₁ := 1 / 2) (β₂ := 1 / 2) (decay := 1)
   (η := fun _ => 1) one_pos contDiff_const (by norm_num) le_rfl (by norm_num) (fun _ => le_rfl)
