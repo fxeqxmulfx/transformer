@@ -182,6 +182,16 @@ the end all of both. The model, its BF16 recipe, AdamW, the schedule and the CUD
 those of the text; the vocabulary is the 97 residues and the context 3. Training keeps
 activations for the `--batch` windows of an update, and scoring shares buffers for 4,096.
 
+`--quotient-first` splits that training into two phases. Phase 1 asks `a · b⁻¹ mod 97` at
+`b` of the same windows, with no target at `c`; causal attention keeps that answer blind to
+`c`, so this is the task `a / b mod 97` on windows of two tokens. Every 250 updates the
+program also scores it on all 9,312 pairs `(a, b)`. Once it answers the share `--learned` of
+them (1, all of them), phase 2 asks `q` at `c` from the next update on, with no target at
+`b`. The switch is a flag on the GPU that the draw kernel reads, so the update stays one CUDA
+graph, and nothing else changes at it: one WSD schedule spans both phases, and AdamW keeps its
+moments. The scores of `a / b` go on through phase 2, untrained, and each line names the
+phase.
+
 One template builds two precisions. The default, BF16, follows the Python program's
 recipe: BF16 weights, activations and activation gradients, every product summing in
 FP32, and FP32 logits, loss, masters, offsets and gains. The norms, SiLU, softmax and LeRoPE
@@ -238,7 +248,8 @@ build/capri_milli_v2 --lookup --context 256 --layers 3 --updates 30000 \
     [--rate R] [--decay W] [--norms] [--min-hops N] [--hops H] [--ramp U] \
     | tee runs/lookup/LABEL.log
 build/capri_milli_v2 --divide --layers 32 --width 128 --heads 4 --ffn 128 --updates 30000 \
-    [--batch B] [--rate R] [--decay W] [--norms] [--seed S] | tee runs/divide/LABEL.log
+    [--batch B] [--quotient-first [--learned A]] [--rate R] [--decay W] [--norms] [--seed S] \
+    | tee runs/divide/LABEL.log
 uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L]   # errors against float64
 uv run compare.py --train 3                  # then three seeds of each program, on text
 ```
