@@ -14,3 +14,17 @@ import Transformer
 #print axioms Transformer.DirichletClocks.lift_balance
 #print axioms Transformer.DirichletClocks.mean_margin_le_clock
 #print axioms Transformer.DirichletClocks.clock_lt_of_forall
+#print axioms Transformer.DirichletClocks.orderOf_two
+#print axioms Transformer.DirichletClocks.orderOf_three
+#print axioms Transformer.DirichletClocks.orderOf_four
+#print axioms Transformer.DirichletClocks.orderOf_five
+#print axioms Transformer.DirichletClocks.five_least_primitive_root
+#print axioms Transformer.DirichletClocks.dlog_mul
+#print axioms Transformer.DirichletClocks.dlog_five
+#print axioms Transformer.DirichletClocks.dlog_bijective
+#print axioms Transformer.DirichletClocks.dlog_eq_iff
+#print axioms Transformer.DirichletClocks.log_mul
+#print axioms Transformer.DirichletClocks.log_div
+#print axioms Transformer.DirichletClocks.log_eq_iff
+#print axioms Transformer.DirichletClocks.five_pow_log
+#print axioms Transformer.DirichletClocks.log_values
