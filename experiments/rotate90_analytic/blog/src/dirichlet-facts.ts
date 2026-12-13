@@ -1,5 +1,5 @@
 import { runs } from "./dirichlet-runs.ts";
-import type { SeedRun } from "./dirichlet-runs.ts";
+import type { RowZero, SeedRun } from "./dirichlet-runs.ts";
 import { lapses } from "./figures/dirichlet-loss.ts";
 import { seenWithAnswer } from "./figures/dirichlet-table.ts";
 
@@ -48,3 +48,28 @@ export const mostWrong = Math.max(...runs.seeds.flatMap((run) => [lapses(run).be
 /** All median concentrations of u, v and w over the seeds. */
 export const concSpan = span(runs.seeds.flatMap((run) => run.units.conc));
 export const alignSpan = span(runs.seeds.map((run) => run.units.alignMedian));
+/** One number of row 0 and candidate 0 over the seeds, at epoch 0 or at the stop. */
+const rowZeroSpan = (at: "start" | "stop", pick: (row: RowZero) => number) => span(runs.seeds.map((run) => pick(run.rowZero[at])));
+/** Row 0 and candidate 0 over the seeds; spans are [smallest, largest], terms ordered a, b, block. */
+export const rowZero = {
+  marginStart: rowZeroSpan("start", (r) => r.margin),
+  margin: rowZeroSpan("stop", (r) => r.margin),
+  /** Candidate 0's mean lead on row 0 from the a term, the b term, and what the block takes back. */
+  lead: rowZeroSpan("stop", (r) => r.lead[0]),
+  leadB: rowZeroSpan("stop", (r) => r.lead[1]),
+  takeBack: rowZeroSpan("stop", (r) => -r.lead[2]),
+  voteStart: rowZeroSpan("start", (r) => r.vote[0]),
+  vote: rowZeroSpan("stop", (r) => r.vote[0]),
+  /** How much the block writes against q = a. */
+  against: rowZeroSpan("stop", (r) => -r.vote[2]),
+  axisStart: rowZeroSpan("start", (r) => r.axis),
+  axis: rowZeroSpan("stop", (r) => r.axis),
+  /** The mean overlap ⟨r_p, r_q⟩ of two nonzero rows, 128 times their mean cosine. */
+  overlap: rowZeroSpan("stop", (r) => 128 * r.cosine),
+  zeroCos: Math.max(...runs.seeds.map((run) => Math.abs(run.rowZero.stop.zeroCos))),
+  share: rowZeroSpan("stop", (r) => r.share),
+  /** A random direction's expected share of the same span. */
+  random: rowZeroSpan("stop", (r) => r.dimension / 128),
+  below: rowZeroSpan("stop", (r) => r.below),
+  zeroRival: Math.max(...runs.seeds.map((run) => run.rowZero.stop.zeroRival)),
+};

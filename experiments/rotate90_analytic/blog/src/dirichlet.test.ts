@@ -149,6 +149,23 @@ describe("the runs of the hold cohort", () => {
     expect(runs.held[68 * 96 + 52 - 1]).toBe("1");
     expect([...runs.held].filter((c) => c === "1")).toHaveLength(4656);
   });
+
+  it("answer row 0 from epoch 0 on, and never make 0 the strongest rival on the other rows at the stop", () => {
+    for (const { rowZero } of runs.seeds) {
+      const { start, stop } = rowZero;
+      expect(start.margin).toBeGreaterThan(0);
+      expect(stop.margin).toBeGreaterThan(0);
+      // The three mean leads add up to the mean margin of row 0, which is at least its smallest.
+      expect(stop.lead[0] + stop.lead[1] + stop.lead[2]).toBeGreaterThanOrEqual(stop.margin);
+      expect(stop.zeroRival).toBe(0);
+      expect(stop.below).toBeGreaterThan(0);
+      // The block writes against q = a; the nonzero rows gather on an axis that r_0 stays off.
+      expect(stop.vote[2]).toBeLessThan(0);
+      expect(start.axis).toBeLessThan(0.02);
+      expect(stop.axis).toBeGreaterThan(0.5);
+      expect(Math.abs(stop.zeroCos)).toBeLessThanOrEqual(0.2);
+    }
+  });
 });
 
 describe("Figure 6", () => {

@@ -1,5 +1,5 @@
 import type { Article } from "./articles.ts";
-import { aboveSpan, answer61, answerSpan, concSpan, crossed, early, end, heldLift, main, mains, marginSpan, mostWrong, late23, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
+import { aboveSpan, answer61, answerSpan, concSpan, crossed, early, end, heldLift, main, mains, marginSpan, rowZero, mostWrong, late23, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { lapses } from "./figures/dirichlet-loss.ts";
 import { numbers } from "./i18n.ts";
@@ -62,6 +62,18 @@ const UNIT_TABLE = {
   ]),
 };
 
+const whole = (x: number) => fixed(x, 0);
+const wholes = (s: readonly number[]) => `${whole(s[0])} to ${whole(s[1])}`;
+const mid = (s: readonly number[]) => (s[0] + s[1]) / 2;
+const tens = (x: number) => int(10 * Math.round(x / 10));
+const pct = (x: number) => `${Math.round(100 * x)}%`;
+const ROW_ZERO = [
+  "A remark on row 0. The remainder 0 has no logarithm, so the cells (0, b), whose answer is always 0, and the candidate q = 0 on every cell lie outside the clock. How does the network get them right? Before reading on, notice what is special about row 0: 0 / b = 0, so the answer is the numerator itself.",
+  `The network has a path that votes for exactly that. The input x₀ = r_a + J r_b reaches the scores directly, and candidate q reads it through the same normalized embedding, so the term ⟨r_a, r_q⟩ puts q = a ahead of every other candidate. Call it the identity vote. At initialization, when the embeddings point in random directions of a 128-dimensional space, it is about ${whole(mid(rowZero.voteStart))}. On row 0 it is right. On every other row it is wrong, except in column b = 1.`,
+  `Training answers it in two ways. The block learns to write against q = a, by about ${whole(mid(rowZero.against))} on every seed. And the 96 nonzero embeddings gather around a common axis, which carries ${pct(rowZero.axis[0])} to ${pct(rowZero.axis[1])} of their power at the stop, against about ${pct(mid(rowZero.axisStart))} at initialization; any two of them now overlap by about ${tens(mid(rowZero.overlap))}, so q = a leads the average nonzero candidate by only ${wholes(rowZero.vote)}. What is left of the vote belongs to the a part of the next section.`,
+  `The embedding of 0 is left out of that axis: its cosine with it stays at most ${two(rowZero.zeroCos)}, the level of a random direction, and nothing pushes it out of the circle either, where it keeps ${pct(rowZero.share[0])} to ${pct(rowZero.share[1])} of its power, against ${pct(rowZero.random[0])} to ${pct(rowZero.random[1])} for a random direction. So on row 0 the identity vote survives almost whole. It gives candidate 0 a mean lead of ${wholes(rowZero.lead)}; the block takes back ${wholes(rowZero.takeBack)} and the term ⟨J r_b, r_q⟩ moves it by ${plus(rowZero.leadB[0], 0)} to ${plus(rowZero.leadB[1], 0)}, which leaves a smallest margin of ${wholes(rowZero.margin)} on row 0 at the stop, while the weakest hidden cells of the other rows keep ${two(marginSpan[0])} to ${two(marginSpan[1])}. Row 0 was right already at initialization, with a smallest margin of ${wholes(rowZero.marginStart)}. On the other rows, candidate 0 lacks the overlap of about ${tens(mid(rowZero.overlap))} that every nonzero candidate shares, so it stays ${wholes(rowZero.below)} below the answer and is never the strongest rival.`,
+];
+
 const PROVED = "Proved in Lean";
 const CHECKED = "Proved in Lean, checked on the runs";
 const MEASURED = "Measured on the ten seeds";
@@ -82,6 +94,7 @@ const STATUS_TABLE = {
     ["Written with exp(2πi · q / 97), the table of division is flat, and the nuclear-norm method never fills it in from a part", PROVED],
     ["Written through any character, the table is filled in from the training half of seed 11", PROVED],
     ["Every seed answers every cell for 1,000 epochs in a row, and its units concentrate on a few frequencies with aligned phases", MEASURED],
+    ["Row 0 is answered by the identity vote, and candidate 0 is never the strongest rival on the other rows", MEASURED],
     [`At the stop every hidden answer is right, on each seed's weakest cell by a margin of ${two(marginSpan[0])} to ${two(marginSpan[1])}`, MEASURED],
     [`Of the ten seeds, ${crossed.length} end their runs below ln 2 / 4,656, and seed 23 goes wrong again after its stop`, MEASURED],
     ["H1: the held-out loss eventually stays below ln 2 / 4,656", SUPPOSED],
@@ -95,7 +108,7 @@ export const dirichletClocks: Article = {
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T22:44:33Z",
+  updatedAt: "2026-12-13T23:17:23Z",
   minutes: 45,
   sections: [
     {
@@ -312,7 +325,7 @@ export const dirichletClocks: Article = {
         "Now count what the training half pins down. A network that merely memorized it would know nothing about the 4,656 hidden cells: their 97 scores each, 451,632 numbers in all, could be anything without changing a single training score. A clock has no such freedom. Its score for candidate q on cell (a, b) is f(d), one function on 96 notches shared by every cell, and seed 11's clock is mostly nine frequencies, a weight and a phase each, about 18 numbers. Better still, whether a clock answers a cell correctly does not depend on the cell at all. On every cell with a ≠ 0, the 96 nonzero candidates sit at the 96 notches d = 0, 1, …, 95, once each, so the answer wins exactly when f(0) beats every other value of f. A clock that is right on one such cell is right on all of them, seen or hidden.",
         "That is how the clock carries what the network learned to cells it never saw. Notice that it took the right coordinates. A standard generic method for filling in a partly known table, completion by minimum nuclear norm, fills in the missing entries so that the whole table is as simple as possible, roughly meaning close to a sum of a few tables of the form column times row; we will not need the exact definition. Encode each answer q by the arrow exp(2πi · q / 97), the plain wave on the remainders that knows nothing of logarithms. Then the 96 columns of the table are perpendicular to each other and all of the same length, as far from simple as a table can be, and we proved in Lean that the method then prefers some other table to the true one, from any part of it that leaves out even one cell.",
         "Encode the answer through a character instead. χₖ(a/b) = χₖ(a) · χ̄ₖ(b) is a column times a row, the simplest table there is. For a ≠ 0, any entry follows from three others, χₖ(a′/b′) = χₖ(a′/b) · χₖ(a/b′) / χₖ(a/b), so chains of known cells reach all the rest. For seed 11 we proved in Lean that the nuclear-norm method then returns the true table [χₖ(a/b)] on the cells with a, b ≠ 0, for every k. What the proof takes from the training half is one chain of a particular shape: a path that alternates between columns and rows, b₀, a₀, b₁, a₁, …, visits each of the 96 nonzero columns and the 96 nonzero rows once, and steps only along training cells. Such a path connects every row with every column, and its cells (aᵢ, bᵢ) put a known cell in each row and each column; together these two facts pin the method to the true table. The data are the same in both encodings. The coordinates make the difference. The analogy has a limit, though: the theorem is about a convex method that is given the character coordinates, while the network neither runs that method nor is given the coordinates, and how it finds them is what H2 leaves open.",
-        "A remark on row 0. The remainder 0 has no logarithm, so the cells (0, b), whose answer is always 0, and the candidate q = 0 on every cell lie outside the clock. The network handles them with its other parts, and at the stop every seed answers all of row 0 correctly.",
+        ...ROW_ZERO,
         `That would be the end of the story if the network's scores were a pure clock. They are not. Subtract the clock and what remains still contains a part that depends on a alone, a part that depends on b alone, and a rest that depends on the whole cell. Unlike the clock, those parts are fitted on the training half only, and on a hidden cell nothing holds them in check. On seed 11's weakest hidden cell, which is (68, 52) itself, the clock puts the answer ${weakest.parts[0].toFixed(1)} ahead of the strongest rival, ${weakest.rival}, and the other parts eat all of that lead but ${weakest.margin.toFixed(2)}. How much they eat, seed by seed, is the next question.`,
       ],
       sources: [

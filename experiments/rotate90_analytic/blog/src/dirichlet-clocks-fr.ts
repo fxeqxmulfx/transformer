@@ -1,5 +1,5 @@
 import type { Article } from "./articles.ts";
-import { aboveSpan, answer61, answerSpan, concSpan, crossed, early, end, heldLift, late23, main, mains, marginSpan, mostWrong, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
+import { aboveSpan, answer61, answerSpan, concSpan, crossed, early, end, heldLift, late23, main, mains, marginSpan, rowZero, mostWrong, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { lapses } from "./figures/dirichlet-loss.ts";
 import { frenchSpacing, mapStrings, nbsp, numbers } from "./i18n.ts";
@@ -71,6 +71,17 @@ const UNIT_TABLE = {
     main(run.units.frequencies).join(", "),
   ]),
 };
+const whole = (x: number) => fixed(x, 0);
+const wholes = (s: readonly number[]) => `de ${whole(s[0])} à ${whole(s[1])}`;
+const mid = (s: readonly number[]) => (s[0] + s[1]) / 2;
+const tens = (x: number) => int(10 * Math.round(x / 10));
+const ROW_ZERO = [
+  "Une remarque sur la ligne 0. Le reste 0 n’a pas de logarithme, donc les cases (0, b), dont la réponse est toujours 0, et le candidat q = 0 sur chaque case échappent à l’horloge. Comment le réseau y répond-il juste ? Avant de lire la suite, remarquez ce que la ligne 0 a de particulier : 0 / b = 0, donc la réponse est le numérateur lui-même.",
+  `Le réseau a un chemin qui vote exactement pour cela. L’entrée x₀ = r_a + J r_b atteint directement les scores, et le candidat q la lit à travers le même plongement normalisé, si bien que le terme ⟨r_a, r_q⟩ place q = a devant tous les autres candidats. Appelons-le le vote de l’identité. À l’initialisation, quand les plongements pointent dans des directions aléatoires d’un espace de dimension 128, il vaut environ ${whole(mid(rowZero.voteStart))}. Sur la ligne 0, il a raison. Sur toutes les autres lignes, il a tort, sauf dans la colonne b = 1.`,
+  `L’entraînement y répond de deux façons. Le bloc apprend à écrire contre q = a, d’environ ${whole(mid(rowZero.against))} sur chaque graine. Et les 96 plongements non nuls se rassemblent autour d’un axe commun, qui porte de ${percent(rowZero.axis[0])} à ${percent(rowZero.axis[1])} de leur puissance à l’arrêt, contre environ ${percent(mid(rowZero.axisStart))} à l’initialisation ; deux d’entre eux se recouvrent désormais d’environ ${tens(mid(rowZero.overlap))}, si bien que q = a ne devance le candidat non nul moyen que ${wholes(rowZero.vote)}. Ce qui reste du vote appartient à la partie a de la section suivante.`,
+  `Le plongement de 0 reste en dehors de cet axe : son cosinus avec lui ne dépasse pas ${two(rowZero.zeroCos)}, le niveau d’une direction aléatoire, et rien ne le pousse non plus hors du cercle, où il garde de ${percent(rowZero.share[0])} à ${percent(rowZero.share[1])} de sa puissance, contre ${percent(rowZero.random[0])} à ${percent(rowZero.random[1])} pour une direction aléatoire. Sur la ligne 0, le vote de l’identité survit donc presque entier. Il donne au candidat 0 une avance moyenne ${wholes(rowZero.lead)} ; le bloc en reprend ${wholes(rowZero.takeBack)} et le terme ⟨J r_b, r_q⟩ la déplace de ${plus(rowZero.leadB[0], 0)} à ${plus(rowZero.leadB[1], 0)}, ce qui laisse sur la ligne 0 une marge minimale ${wholes(rowZero.margin)} à l’arrêt, tandis que les cases cachées les plus faibles des autres lignes gardent ${range(marginSpan)}. La ligne 0 était déjà juste à l’initialisation, avec une marge minimale ${wholes(rowZero.marginStart)}. Sur les autres lignes, il manque au candidat 0 le recouvrement d’environ ${tens(mid(rowZero.overlap))} que partagent tous les candidats non nuls, si bien qu’il reste ${wholes(rowZero.below)} sous la réponse et n’est jamais le rival le plus fort.`,
+];
+
 const PROVED = "Démontré en Lean";
 const CHECKED = "Démontré en Lean, vérifié sur les entraînements";
 const MEASURED = "Mesuré sur les dix graines";
@@ -91,6 +102,7 @@ const STATUS_TABLE = {
     ["Écrit avec exp(2πi · q / 97), le tableau de la division est plat, et la méthode de la norme nucléaire ne le complète jamais à partir d’une partie", PROVED],
     ["Écrit à travers n’importe quel caractère, le tableau est complété à partir de la moitié d’entraînement de la graine 11", PROVED],
     [`Chaque graine répond juste à toutes les cases pendant ${int(1000)} époques d’affilée, et ses neurones se concentrent sur quelques fréquences aux phases alignées`, MEASURED],
+    ["La ligne 0 est tranchée par le vote de l’identité, et le candidat 0 n’est jamais le rival le plus fort sur les autres lignes", MEASURED],
     [`À l’arrêt, toutes les réponses cachées sont justes, sur la case la plus faible de chaque graine avec une marge de ${two(marginSpan[0])} à ${two(marginSpan[1])}`, MEASURED],
     [`Sur les dix graines, ${crossed.length} finissent leur entraînement sous ${THRESHOLD}, et la graine 23 se trompe de nouveau après son arrêt`, MEASURED],
     [`H1 : la perte sur la moitié cachée finit par rester sous ${THRESHOLD}`, SUPPOSED],
@@ -106,7 +118,7 @@ const article: Article = {
   lead: "Entraînez un réseau d’un seul bloc sur la moitié du tableau a / b mod 97, et il complète l’autre moitié. Comment peut-il répondre à 68 / 52 alors qu’il n’a jamais vu cette paire ? La réponse passe par des ondes que Dirichlet a construites en 1837 pour étudier les nombres premiers.",
   topic: "experiments",
   createdAt: "2026-12-13T22:12:29Z",
-  updatedAt: "2026-12-13T22:44:33Z",
+  updatedAt: "2026-12-13T23:17:23Z",
   minutes: 45,
   sections: [
     {
@@ -320,7 +332,7 @@ const article: Article = {
         `Comptons maintenant ce que la moitié d’entraînement fixe. Un réseau qui l’aurait simplement apprise par cœur ne saurait rien des ${int(4656)} cases cachées : leurs 97 scores chacune, ${int(451632)} nombres en tout, pourraient valoir n’importe quoi sans changer un seul score d’entraînement. Une horloge n’a pas cette liberté. Son score pour le candidat q sur la case (a, b) est f(d), une seule fonction sur 96 crans partagée par toutes les cases, et l’horloge de la graine 11 se réduit pour l’essentiel à neuf fréquences, avec un poids et une phase chacune, soit environ 18 nombres. Mieux encore, qu’une horloge réponde juste sur une case ne dépend pas du tout de la case. Sur chaque case où a ≠ 0, les 96 candidats non nuls occupent les 96 crans d = 0, 1, …, 95, une fois chacun, donc la réponse gagne exactement quand f(0) bat toutes les autres valeurs de f. Une horloge juste sur une telle case est juste sur toutes, vues ou cachées.`,
         "Voilà comment l’horloge transporte ce que le réseau a appris vers des cases qu’il n’a jamais vues. Remarquez qu’il a fallu les bonnes coordonnées. Une méthode générique standard pour compléter un tableau partiellement connu, la complétion par norme nucléaire minimale, remplit les cases manquantes de sorte que le tableau entier soit aussi simple que possible, ce qui veut dire à peu près proche d’une somme de quelques tableaux de la forme colonne fois ligne ; nous n’aurons pas besoin de la définition exacte. Codez chaque réponse q par la flèche exp(2πi · q / 97), l’onde ordinaire sur les restes, qui ignore tout des logarithmes. Alors les 96 colonnes du tableau sont perpendiculaires entre elles et toutes de même longueur, aussi loin d’être simples qu’un tableau puisse l’être, et nous avons démontré en Lean que la méthode préfère alors un autre tableau au vrai, à partir de n’importe quelle partie qui omet ne serait-ce qu’une case.",
         "Codez plutôt la réponse par un caractère. χₖ(a/b) = χₖ(a) · χ̄ₖ(b) est une colonne fois une ligne, le tableau le plus simple qui soit. Pour a ≠ 0, toute case se déduit de trois autres, χₖ(a′/b′) = χₖ(a′/b) · χₖ(a/b′) / χₖ(a/b), donc des chaînes de cases connues atteignent toutes les autres. Pour la graine 11, nous avons démontré en Lean que la méthode de la norme nucléaire renvoie alors le vrai tableau [χₖ(a/b)] sur les cases où a, b ≠ 0, pour tout k. Ce que la preuve prend dans la moitié d’entraînement, c’est une chaîne d’une forme particulière : un chemin qui alterne entre colonnes et lignes, b₀, a₀, b₁, a₁, …, visite une fois chacune des 96 colonnes non nulles et des 96 lignes non nulles, et ne passe que par des cases d’entraînement. Un tel chemin relie chaque ligne à chaque colonne, et ses cases (aᵢ, bᵢ) mettent une case connue dans chaque ligne et chaque colonne ; ensemble, ces deux faits contraignent la méthode au vrai tableau. Les données sont les mêmes dans les deux codages. Ce sont les coordonnées qui font la différence. L’analogie a pourtant une limite : le théorème porte sur une méthode convexe à laquelle on donne les coordonnées des caractères, alors que le réseau n’exécute pas cette méthode et ne reçoit pas ces coordonnées ; comment il les trouve, c’est ce que H2 laisse ouvert.",
-        "Une remarque sur la ligne 0. Le reste 0 n’a pas de logarithme, donc les cases (0, b), dont la réponse est toujours 0, et le candidat q = 0 sur chaque case échappent à l’horloge. Le réseau les traite avec ses autres parties, et à l’arrêt chaque graine répond juste sur toute la ligne 0.",
+        ...ROW_ZERO,
         `L’histoire s’arrêterait là si les scores du réseau étaient une horloge pure. Ils ne le sont pas. Retranchez l’horloge, et ce qui reste contient encore une partie qui ne dépend que de a, une partie qui ne dépend que de b, et un reste qui dépend de toute la case. Contrairement à l’horloge, ces parties ne sont ajustées que sur la moitié d’entraînement, et sur une case cachée rien ne les tient en bride. Sur la case cachée la plus faible de la graine 11, qui est justement (68, 52), l’horloge place la réponse ${fixed(weakest.parts[0], 1)} devant le rival le plus fort, ${weakest.rival}, et les autres parties mangent toute cette avance sauf ${two(weakest.margin)}. Combien elles mangent, graine par graine, c’est la question suivante.`,
       ],
       sources: [
