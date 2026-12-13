@@ -416,3 +416,59 @@ pub fn kkt_violation(u: &[f64; 6], v: &[f64; 6], aw: &[[f64; 6]; 6], aq: &[[f64;
     let excess = u.iter().chain(v.iter()).map(|x| (x.abs() - 1.0).max(0.0)).fold(0.0, f64::max);
     gap(u, aw, v).max(gap(v, aq, u)) + excess
 }
+
+/// A pair (A, B) of 6 × 6 real matrices acting on (u, v).
+pub type Symmetry = ([[f64; 6]; 6], [[f64; 6]; 6]);
+
+/// Pairs (A, B) of signed permutations of the six real coordinates with A M = M B, M = `aw`.
+/// They map partial optima to partial optima, and critical points at ε > 0 to critical points.
+pub fn symmetries(aw: &[[f64; 6]; 6]) -> Vec<Symmetry> {
+    let mut perms: Vec<Vec<usize>> = vec![vec![]];
+    for _ in 0..6 {
+        let mut next = vec![];
+        for p in &perms {
+            for i in 0..6 {
+                if !p.contains(&i) {
+                    let mut q = p.clone();
+                    q.push(i);
+                    next.push(q);
+                }
+            }
+        }
+        perms = next;
+    }
+    let mut group = vec![];
+    for p in &perms {
+        for s in 0..64u32 {
+            let mut a = [[0.0; 6]; 6];
+            for r in 0..6 {
+                a[r][p[r]] = if s >> r & 1 == 1 { -1.0 } else { 1.0 };
+            }
+            let mut am = [[0.0; 6]; 6];
+            for i in 0..6 {
+                for j in 0..6 {
+                    am[i][j] = (0..6).map(|k| a[i][k] * aw[k][j]).sum();
+                }
+            }
+            // (A M) e_j = M B e_j = ± M e_{π(j)}
+            let mut b = [[0.0; 6]; 6];
+            let mut ok = true;
+            for j in 0..6 {
+                let mut found = false;
+                for i in 0..6 {
+                    for sg in [1.0, -1.0] {
+                        if !found && (0..6).all(|r| (am[r][j] - sg * aw[r][i]).abs() < 1e-12) {
+                            b[i][j] = sg;
+                            found = true;
+                        }
+                    }
+                }
+                ok &= found;
+            }
+            if ok {
+                group.push((a, b));
+            }
+        }
+    }
+    group
+}

@@ -24,7 +24,26 @@ U Vᴴ = c K with c > 0.
   they come closer as the width grows: 0.15% in L1 at width 60, unseen cell included.
 
 So the KKT condition at ε = 0 does not separate the flat kernel from its neighbours. It does not
-support Theorem A for AdamW. Nothing here is in Lean.
+support Theorem A for AdamW.
+
+**With ε > 0** (section *AdamW with ε > 0*), the picture changes. The limit identity of WD13
+leaves no free coordinates: each column is one of finitely many critical points at the gain
+`μ = κ(c)/(λε)`.
+
+- Exact `U Vᴴ = c K` is not forced by any symmetry, for any Ω, all cells seen included. It would
+  need several equations to hold at one μ.
+- The robust question has a numerical answer. That question is the distance `d(μ)` of K from the
+  cone of the column products, and `d(μ) > 0` excludes every width.
+  - With every cell seen, `d = 0`.
+  - When one cell is unseen and c K is asked at every cell, `d(μ) > 0.077` at every grid point
+    from the threshold to 10⁴ if the unseen cell is (0,0), (0,1), (1,2) or (2,2), and
+    `d(μ) > 0.047` if it is (0,2). These are the cells where `K = 1`.
+  - If the unseen cell is (1,0), (1,1), (2,0) or (2,1) (`K = ω` or `ω²`), then `d = 0` for μ
+    between about 80 and 1250.
+  - With c K asked on Ω alone, `d = 0` from μ ≈ 2.4 on, for every Ω. What is excluded is the
+    unseen cell's value, as in Theorem A.
+
+Nothing here is in Lean.
 
 ## Setting
 
@@ -75,8 +94,8 @@ support Theorem A for AdamW. Nothing here is in Lean.
 
 - The list of vertices comes from floating-point enumeration. Each vertex is verified exactly,
   but the completeness of the list is not proved.
-- Only ε = 0 is covered. The experiments of the note use ε = 10⁻⁸. At ε > 0 the limit satisfies
-  WD13's identity, and there are no free coordinates.
+- This part covers ε = 0 only. The experiments of the note use ε = 10⁻⁸; ε > 0 is the section
+  *AdamW with ε > 0* below.
 
 ## Runs
 
@@ -85,6 +104,8 @@ support Theorem A for AdamW. Nothing here is in Lean.
 | `certificate` | Ω = all; each of the 9 cells unseen, with and without `--fill` | exact cells, W, J and the integrality certificate |
 | `search` | Ω = all; (0,0) and (0,2) unseen, on Ω | a KKT point with product exactly c K, from families with J = 0 |
 | `near` | (0,0) unseen, `--fill`, c = 2, 5, 10, 20, 40, 120 s each | closest KKT product to c K |
+| `symmetry` | Ω = all; (0,0), (1,0), (0,2) unseen; `--fill` | ε > 0: symmetries, and whether their invariant products are the line of K |
+| `smooth` | Ω = all with `--fill`; each of the 9 cells unseen, with and without `--fill`; 31 values of μ from 0.3 to 10⁴; three checks with 200,000 random starts and one with 10⁶ | ε > 0: the columns at gain μ and the distance d(μ) of K from their cone |
 
 ## Findings
 
@@ -139,6 +160,122 @@ the MILP stops at its time limit. Repeated runs vary slightly: an earlier run ha
 slope is about −1.8. Integer combinations `Σ A_k + √3 Σ B_k` can be made as small as wanted, so only the
 exact fit is excluded.
 
+## AdamW with ε > 0
+
+### Setting
+
+WD13 gives the identity for a limit of AdamW with weight decay λ and ε > 0; the identity is
+`decay_mul_eq_of_tendsto_adamRun` in `src/Transformer/Grokking/Protocol/AdamLimit.lean`. In
+every coordinate,
+
+```
+λθ = −g/(|g| + ε).
+```
+
+- **Columns.** At X = c K, `g = −κ(c) (K_Ω V, K_Ωᴴ U)`, where
+  `κ(c) = 3e^{−3c/2}/(1 + 2e^{−3c/2})` (`ceLoss` sums over the seen cells). With `ũ = λu` and
+  `ṽ = λv`, every column satisfies
+
+  ```
+  ũ = ψ(μ K_Ω ṽ),   ṽ = ψ(μ K_Ωᴴ ũ),   ψ(t) = t/(1 + |t|),   μ = κ(c)/(λε),
+  ```
+
+  and `U Vᴴ = Σ ũṽᴴ/λ²`.
+- **No free coordinates.** A coordinate whose gradient vanishes is 0, not free. The columns are
+  the critical points of `H(ũ) + H(ṽ) − μ Re(ũᴴ K_Ω ṽ)` with `H′ = ψ⁻¹`, and they are finitely many
+  for each μ.
+- **What μ is.** μ is the size of the gradient against ε. Any μ is reached by some λ and ε, so a
+  sweep over μ covers every choice of hyperparameters.
+  - With λ = 1 and the protocol's ε = 10⁻⁸, the grid's μ from 0.6 to 10⁴ is `c` from 13.4 down
+    to 6.9. Smaller c gives a larger μ.
+  - Below the threshold `μ = 1/σ_max(K_Ω)` the only column is 0. The threshold is 1/√3 with every
+    cell seen and 1/2 with one cell unseen (`σ_max = 2`). There no point has c > 0.
+
+### Exact fits
+
+The symmetries of this problem are the pairs of signed permutations (A, B) of the real
+coordinates with `A K_Ω = K_Ω B` (`symmetry`).
+
+| Setting | Symmetries | Dimension of the image of the invariant products |
+| --- | ---: | ---: |
+| Ω = all | 32 | 5 |
+| (0,0) unseen | 8 | 9 |
+| (0,2) unseen | 32 | 5 |
+| (1,0) unseen | 4 | 18 |
+
+All settings ask c K at every cell.
+
+The image is never the line of K, so no orbit of columns sums to a multiple of K by symmetry.
+An exact fit would need a nonnegative integer combination of finitely many products, which
+move with μ, to lie on the line of K. That is at least four equations at a single μ. So exact
+fits are not expected for any Ω, all cells seen included. The exact question stops telling the
+settings apart, and the robust one below replaces it.
+
+### The distance of K from the cone
+
+`smooth` computes, at each μ:
+- the columns: Newton's method from random starts, sign vectors and the vertices of the
+  ε = 0 cells, closed under the symmetries and continued along the grid of μ;
+- `d(μ) = min over w ≥ 0 of ‖Σ w_p p − K‖₁ / ‖K‖₁` over their products, on the asked cells.
+
+If d(μ) > 0, no limit at this μ, at any width, has `‖U Vᴴ/t − K‖₁ < d(μ)‖K‖₁` for any t > 0.
+
+Values of d(μ):
+
+| Unseen cell | c K asked on | μ = 0.60 | 1.20 | 2.41 | 9.65 | 38.7 | 110 | 880 | 10⁴ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none | all | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| (0,0), (0,1), (1,2), (2,2) | all | 0.369 | 0.125 | 0.111 | 0.105 | 0.097 | 0.078 | 0.077 | 0.077 |
+| (0,2) | all | 0.334 | 0.099 | 0.111 | 0.063 | 0.051 | 0.049 | 0.048 | 0.048 |
+| (1,0), (1,1), (2,0), (2,1) | all | 0.421 | 0.183 | 0.174 | 0.103 | 0.015 | 0 | 0 | 0.003 |
+| (0,0), (0,1), (1,2), (2,2) | Ω | 0.250 | 0.014 | 0 | 0 | 0 | 0 | 0 | 0 |
+| (0,2) | Ω | 0.211 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| (1,0), (1,1), (2,0), (2,1) | Ω | 0.257 | 0.063 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Each row gives the values of its first cell. Its cells agree exactly at all 31 grid points, with
+one exception: the (1,0) row from μ ≈ 880 on. There (1,1) has 0.002 at μ = 880 where the others
+have 0, and from μ ≈ 1760 the four cells have values between 0.002 and 0.017 that differ from
+cell to cell. That is where the search loses columns in this row. The row's 10⁴ entry is from the
+check with 200,000 starts.
+
+- **All cells seen.** `d = 0` at every μ above the threshold, so stationary points near c K exist
+  at large width. As at ε = 0, an exact fit needs arithmetic luck.
+- **c K on Ω alone.** `d = 0` from μ ≈ 2.4 on, for every unseen cell. Stationary points can fit
+  the seen cells.
+- **c K at every cell, unseen cell with `K = 1`.** At every grid point from the threshold to 10⁴,
+  `d > 0.077` for (0,0), (0,1), (1,2) and (2,2), and `d > 0.047` for (0,2). So at these μ and
+  every width, no limit comes within 7.7% (4.7%) in relative L1 of the K-ray. The excess falls on
+  the unseen cell. This is Theorem A's statement for these limits.
+- **Unseen cell with `K = ω` or `ω²`.** For (1,0), (1,1), (2,0) and (2,1), K is in the cone for
+  μ from about 80 to 1250. With λ = 1 and ε = 10⁻⁸ that is c between 8.3 and 10.1. So nothing is
+  excluded there. Above μ ≈ 1250 the grid gives `d` up to 0.017, but more starts bring it down
+  (see *Checks*). The box's axes are the real and imaginary parts, so the unseen phase matters.
+- **Against ε = 0.** At ε = 0 every partial optimum, a whole polytope per cell, is admissible,
+  and K is in their cone. At ε > 0 the critical points are isolated. As μ grows they tend to
+  one point per cell, as a barrier's central path does. For the five cells above, that finite
+  set keeps K at a fixed distance. The limit ε → 0 does not commute with the question.
+
+**Checks.**
+- **Completeness.** The search is not exhaustive. A missed column can only raise d, so `d = 0` is
+  certain (the weights are explicit), while `d > 0` rests on completeness. Repeated with more
+  starts, the positive values held:
+  - (0,0) at μ = 1000 with 10⁶ starts: 0.077440, as on the grid;
+  - (0,0) at μ from 0.6 to 30 with 200,000 starts: 0.369, 0.115, 0.105 and 0.098 at μ = 0.6,
+    2.2, 8.1 and 30, in line with the grid;
+  - (0,2) at μ = 1000 and 10⁴ with 200,000 starts: 0.0479 and 0.0478.
+- **Column counts.** The number of columns found still varies between runs (140 to 168 for (0,0)
+  at μ ≈ 1000) without changing d.
+- **The (1,0) row at large μ.** The grid's 0.015 at μ = 10⁴ fell to 0.003 with 200,000 starts,
+  and 0.002 at 5000, so the values above μ ≈ 1250 there are not reliable.
+- **Large μ.** Above μ ≈ 10⁴ double precision cannot resolve `1 − |ũ|`, and columns are lost.
+
+**Limits.**
+- This is numerical, and there is no proof of completeness.
+- It is about stationary points of the limit identity. It says nothing about which ones a run
+  reaches.
+- It covers X = c K exactly. A neighbourhood of the K-ray is excluded only by continuity, without
+  a size, if the critical points are nondegenerate.
+
 ## Reproduce
 
 ```sh
@@ -155,6 +292,20 @@ target/release/search 0,2 > runs/search/omega-02.txt
 for c in 2 5 10 20 40; do
   target/release/near 0,0 --fill --c $c --time 120 > runs/near/fill-00-c$c.txt
 done
+mkdir -p runs/smooth
+for c in "" 0,0 0,1 0,2 1,0 1,1 1,2 2,0 2,1 2,2; do
+  target/release/symmetry $c --fill
+done
+target/release/smooth --fill --points 31 --from 0.3 --to 10000 > runs/smooth/fill-all.txt
+for c in 0,0 0,1 0,2 1,0 1,1 1,2 2,0 2,1 2,2; do
+  target/release/smooth $c --fill --points 31 --from 0.3 --to 10000 > runs/smooth/fill-${c/,/}.txt
+  target/release/smooth $c --points 31 --from 0.3 --to 10000 > runs/smooth/omega-${c/,/}.txt
+done
+target/release/smooth 0,0 --fill --from 999 --to 1001 --points 2 --starts 1000000
+target/release/smooth 0,0 --fill --from 0.6 --to 30 --points 4 --starts 200000
+target/release/smooth 0,2 --fill --from 1000 --to 10000 --points 2 --starts 200000
+target/release/smooth 1,0 --fill --from 5000 --to 10000 --points 2 --starts 200000
 ```
 
 `certificate` takes about 7 s per setting, `search` a few minutes, and `near` its time limit.
+`smooth` takes 1–3 minutes per setting on the grid; the run with 10⁶ starts takes 14 minutes.
