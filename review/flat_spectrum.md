@@ -11442,7 +11442,7 @@ reading.
 - Other readouts of `a² + a b + b²`. The readout-free bound (`norm_sq_sum_poly_add_mul_le`)
   covers `P(a) + a b` only. With the term `b²`, `b ↦ f(a, b)` is no longer injective for fixed
   `a`. XS5 proves `C = O(p^{7/8})` for every readout, below the `p − 1` of `a b` from `p = 83` on,
-  and shows where the proof of `O(√p)` stops. For `p ≡ 1 mod 3` (97 is one),
+  then `C = O(p^{3/4})`, smaller from `p = 173` on, and shows where the proof of `O(√p)` stops. For `p ≡ 1 mod 3` (97 is one),
   `a² + a b + b² = (a − ω b)(a − ω² b)` with `ω³ = 1`, `ω ≠ 1`, so
   `χ(f) = χ(a − ω b) χ(a − ω² b)`. Its spectrum is not derived. Numerically
   (`experiments/six_task_readouts`, `p` = 89, 97, 101 and 103), no multiplicative character
@@ -11468,7 +11468,7 @@ on `a`. At `p = 7`, `c = 1`, `D(0, 0) = N_0 = 2` (`b = ±1`) and `D(2, 2) = N_2 
 discriminant `−8 ≡ 6` is not a square mod 7). So the identity does not fix the spectrum, and the
 eigenvalues of `K` are not derived.
 
-### XS5. Every readout of `a² + a b + b²`: `O(p^{7/8})`, and where `O(√p)` stops
+### XS5. Every readout of `a² + a b + b²`: `O(p^{3/4})`, and where `O(√p)` stops
 
 For a task `f`, let `C(f, p)` be the least constant with
 
@@ -11565,6 +11565,36 @@ So the gap is one statement: `‖A‖ ≤ K p` on the arrays with zero row and c
 pairs, it gives `Σ |M|² ≤ (8 + K) p ‖h‖⁴`. It asks for square-root cancellation over all four
 variables, and no route tried here gives it.
 
+**Scaling blocks give `O(p^{3/4})`.** The route through `W` stops at `O(p^{7/8})`. A different
+one reaches `O(p^{3/4})`, the value the optimal `W` bound would give. As `Δ` is a quartic form,
+`A(c x, c y) = A(x, y)` for `c ≠ 0`. The characters `χ` of `𝔽_p^×` split the form into blocks
+with the twisted kernels `A_χ(x, y) = Σ_ν χ(ν) A(x, ν y)`. If `|A_χ| ≤ B` for every `χ` and every
+row and column of `B` sums to at most `R`, the form is at most `R/(p − 1) ‖Φ‖²`.
+
+Along the line through `y`, `Δ(x, ν y) = lead(y) ν⁴ + mid(x, y) ν² + lead(x)` with
+`lead(b, d) = 4 u² (3 s² + u²)`, an even quartic in `ν`. For `χ(−1) = −1` the twisted sum
+vanishes. Otherwise `χ = ψ²`, and the sum over `μ = ν²` splits into two sums
+`Σ_μ φ(μ) η(a ((μ + β)² − δ))`. Parametrizing the hyperbola `w² = v² − δ` turns each into one
+character sum, at most `2 √p` by Weil's bound for `χ(P^e Q)` through `deg(P Q)`. So
+`|A_χ(x, y)| ≤ 4 √p + 2` unless `lead(y) = 0` or the discriminant `mid² − 4 lead(x) lead(y)`
+vanishes. For `lead(x) ≠ 0` the discriminant vanishes for at most `4p` points `y`, a quartic in
+`s'` with leading coefficient `9 u⁴`. `lead = 0` holds on at most `4p` points, and their rows and
+columns cost `4 p √p` by Cauchy–Schwarz. Altogether `|Σ Φ conj Φ A| ≤ (9 √p + 7) p ‖Φ‖²` for
+`p ≥ 5`, so
+
+    C(a² + a b + b², p) ≤ √((9 √p + 15) p) ≈ 3 p^{3/4}     for p ≥ 5.
+
+It is below `p − 1` for every `p ≥ 113` and below the `O(p^{7/8})` bound for every `p ≥ 173`
+(both ratios decrease in `p`). At `p = 97` it gives 100.3, at `p = 307` 230.3 against 249.1.
+Everything in this paragraph except the numbers and the comparisons is in Lean.
+
+The blocks also locate the remaining gap (by hand). On the `p + 1` lines through `0` the block of
+`χ` is the `(p + 1) × (p + 1)` matrix of the `A_χ` between representatives, and `‖A‖` is at most
+the largest norm of these matrices. Their entries are mostly `O(√p)`, so the trivial bound on
+their norm is `O(p^{3/2})`. `‖A‖ = O(p)` would need norm `O(p)`, the size of a random matrix with
+such entries: cancellation between the entries of a row, a sum over a one-parameter family of
+Weil sums, which the entrywise bound does not see.
+
 **Tao's classification.** Tao (`papers/arXiv-1211.2894v4/main.tex`, Theorem 1) shows that
 every polynomial `f(a, b)` of bounded degree over a finite field of large characteristic is of at
 least one of three kinds:
@@ -11588,18 +11618,22 @@ least-squares line through the ten values from 29 to 307 on log–log axes has s
 `a³ + a b` behaves alike, with slope 0.25, and stays below its Lean bound: 14.2 against 36.0 at
 307. `a ± b` reach `p`, `a b` reaches `p − 1`, and `a² + b²` slightly more than `p`.
 
-So for `a² + a b + b²` the proved bound is `C ≤ √(8 p + √7 p^{7/4})`, about `1.63 p^{7/8}`,
-while the numerical lower bounds above grow like `p^{0.24}`. It separates the task from `a b`
-for `p ≥ 83`, but only by a few percent at the paper's `p = 97`. The four-variable estimate
-that would give `O(√p)` holds numerically and is open.
+So for `a² + a b + b²` the proved bound is the smaller of `√(8 p + √7 p^{7/4})`, about
+`1.63 p^{7/8}`, and `√((9 √p + 15) p)`, about `3 p^{3/4}`, while the numerical lower bounds above
+grow like `p^{0.24}`. It separates the task from `a b` for `p ≥ 83`, but only by a few percent
+at the paper's `p = 97`. The four-variable estimate that would give `O(√p)` holds numerically
+and is open.
 
 ### Lean
 
 All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` except XS4, which is in
 `src/Transformer/Grokking/FlatSpectrum/QuadOneHot.lean`, and XS5, which is in `QuadFourCycle`,
 `QuadCycleDegenerate`, `QuadCyclePoly`, `QuadTwoVariable`, `QuadTwoVariableAverage`,
-`QuadCycleEnergy`, `QuadCycleResidual`, `QuadReadout` and `TaskFourCycles` in the same directory
-and in `src/Transformer/Weil/TwoVariable.lean`, all proved without `sorry`.
+`QuadCycleEnergy`, `QuadCycleResidual`, `QuadCycleResidualEnergy`, `QuadReadout`,
+`TaskFourCycles`, `ScaleTwist`, `ScaleBlocks`, `QuadCycleTwist`, `QuadCycleTwistCount`,
+`QuadCycleBlocks` and `QuadReadoutBlocks` in the same directory and in
+`src/Transformer/Weil/TwoVariable.lean`, `RadicalUnit.lean`, `PowRadical.lean`, `Hyperbola.lean`
+and `EvenQuartic.lean`, all proved without `sorry`.
 
 | Item | Lean | Differences |
 | --- | --- | --- |
@@ -11608,7 +11642,9 @@ and in `src/Transformer/Weil/TwoVariable.lean`, all proved without `sorry`.
 | XS1, the table | `rank_one_and_flat_sixTasks`; the other cells are `conjTranspose_mul_taskKernel_mul` and `not_isMinOn_taskKernel_mul` (`a b` through `ψ_r`), `conjTranspose_mul_taskKernel_add` and `effectiveRank_taskKernel_add` (`a + b` through `χ`), `rank_cubicKernelMulChar` and `effectiveRank_cubicKernelMulChar` (`a³ + a b` through `χ`) | The conjunction has the four rank-one cells and the flat cells of the two tasks that do not grok. |
 | XS4 | `quad_eq_and_quad_eq_iff`, `conjTranspose_classKernel_quad`, `classKernel_quad_mul_self`, `conjTranspose_mul_classKernel_quad` | Prime `p`, any `c`. `K` is `classKernel (fun a b => a ^ 2 + a * b + b ^ 2) c`, and `D` is `diagonal fun a => N_a − if 3 * a ^ 2 = c then 1 else 0`. |
 | XS5 | `norm_sum_quad_readout_sq_le`, `sum_sum_norm_sq_taskCorr_quad_le`; the pieces `sum_norm_sq_taskFiber_le` and `sum_sum_norm_sq_taskCorr_eq` (any task), `quadCycles_eq` (`N = 1 + η(Δ)`), `quadCycles_le_one`, `quadCycles_le_one_of_neg`, `quadCycles_le` (the families), `norm_sum_sum_quadraticChar_bivariate_le` (the two-variable Weil estimate), `sum_sum_mul_norm_quadCycleCorr_le` (the average of `W`), `norm_sum_quadCycleGeneric_le`, `norm_sum_quadCycleResidual_le` | Prime `p ≥ 5`. The constant is `√(8p + √(7 p³ √p))`; `√(7 p³ √p) = √7 p^{7/4}`. The fiber bound `3 √p` is Weil's `(deg − 1) √p` for the quartic. |
+| XS5, blocks | `norm_sum_quad_readout_sq_le_blocks`, `sum_sum_norm_sq_taskCorr_quad_le_blocks`, `norm_sum_quadCycleGeneric_le_blocks`; the pieces `norm_sum_sum_mul_le_of_scaleTwist` (the blocks), `norm_sum_mulChar_mul_quadraticChar_sq_le` (the even quartic), `norm_sum_mulChar_mul_quadraticChar_le` (the hyperbola), `norm_sum_mulChar_eval_le_of_pow_mul_mul` (`χ(P^e Q)`), `norm_scaleTwist_quadCycleGeneric_le`, `card_filter_quadCycleDiscr_le`, `card_filter_quadCycleLead_le`, `norm_sum_quadCycleGenericOff_le`, `norm_sum_quadCycleGeneric_sub_off_le`; `sum_sum_norm_sq_taskCorr_quad_le_of` and `norm_sum_quad_readout_sq_le_of` take any bound on the generic part | Prime `p ≥ 5`. The constant is `√((9 √p + 15) p)`, with the twisted-entry bound `4 √p + 2` and the counts `4p`. |
 
 Not in Lean: the paper's measurements and conjectures, XS2, XS3, XS5's flatness bound `p − 1`
-and its attainment by `a b`, the three routes that failed, the comparison with Tao, the numerics,
-and the remark after XS4's identity (`λ² = λ + d` and the example at `p = 7`).
+and its attainment by `a b`, the three routes that failed, the block form of the remaining gap,
+the comparison with Tao, the numerics, and the remark after XS4's identity (`λ² = λ + d` and
+the example at `p = 7`).
