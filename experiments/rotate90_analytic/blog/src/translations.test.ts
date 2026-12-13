@@ -76,7 +76,11 @@ describe("translations", () => {
   it.each(translated.map(({ original, lang, article }) => [original.id, lang, original, article] as const))(
     "%s in %s translates every paragraph",
     (_, __, original, article) => {
-      const english = new Set(texts(original).filter((text) => text.length > 40 && !text.startsWith("Lean:")));
+      // A reference to a paper by one author keeps its name and English title in every language.
+      const reference = /\(arXiv \d{4}\.\d{4,5}\)$/;
+      const english = new Set(
+        texts(original).filter((text) => text.length > 40 && !text.startsWith("Lean:") && !reference.test(text)),
+      );
       for (const text of texts(article)) expect(english.has(text)).toBe(false);
     },
   );
