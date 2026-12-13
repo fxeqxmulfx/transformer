@@ -2,6 +2,7 @@
 //! AdamW at a constant rate. See `README.md`.
 #![forbid(unsafe_code)]
 
+mod average;
 mod data;
 mod drift;
 mod edge;
@@ -215,6 +216,41 @@ fn attribute(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `average WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS`: replays the run of
+/// `DIR` update by update from its checkpoint of epoch `FROM`, in `WINDOWS` windows of `EPOCHS`
+/// epochs, and compares the motion of the windows' centers with three averaged models (S7e of
+/// `task.md`, `average::rows`), in `DIR/average-EPOCHS.csv`.
+fn average(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, dir, seed, trial, from, windows, epochs] = args else {
+        return Err("usage: average WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, adamw, seed) = (Path::new(dir), adamw(trial)?, seed.parse::<u32>()?);
+    let (from, windows, epochs): (usize, usize, usize) = (from.parse()?, windows.parse()?, epochs.parse()?);
+    let split = Split::new(seed);
+    let mut sampler = Sampler::new(seed, split.train.len());
+    for _ in 0..from * split.train.len().div_ceil(data::BATCH) {
+        sampler.next();
+    }
+    let start = State::load(&dir.join(format!("e{from:05}.bin")))?;
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+    let (lines, group_lines, checked, differed) =
+        average::rows(&mut engine, (&split, adamw, &mut sampler), (dir, from, &start), (shape, windows, epochs))?;
+    for (name, header, lines) in [
+        (format!("average-{epochs}.csv"), average::HEADER.to_string(), lines),
+        (format!("average-{epochs}-groups.csv"), average::group_header(shape), group_lines),
+    ] {
+        let mut out = std::fs::File::create(dir.join(name))?;
+        writeln!(out, "{header}")?;
+        for line in lines {
+            writeln!(out, "{line}")?;
+        }
+    }
+    println!("replay: {checked} epochs with a checkpoint, {differed} differ");
+    Ok(())
+}
+
 /// The checkpoints `DIR/e*.bin` of epochs `FROM..=TO`, in order.
 fn checkpoints(dir: &Path, from: usize, to: usize) -> Result<Vec<(usize, std::path::PathBuf)>> {
     let mut found = Vec::new();
@@ -361,6 +397,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "average") {
+        return average(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "flow") {
         return flow(&args[1..]);

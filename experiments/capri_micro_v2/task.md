@@ -184,7 +184,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     training cells (S7c);
   - done (S7d): r_eff → 1 decomposed into a net motion of the held-out table plus a positive
     roughness term;
-  - open: which averaged flow drives the net motion.
+  - S7e: averaged models fit the slow motion in the weights, not in the table; open: the
+    normalized groups (Down_l, E) on their spheres.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -306,5 +307,44 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     - a bound on the roughness of K̂ in the tail directions per epoch.
 
     Neither is built.
-  - Open: what drives the net downhill motion of the held-out table in hold, and which averaged
-    flow models it.
+  - S7e `average` (`src/average.rs`): averaged dynamics.
+    - Replay: training is replayed update by update from e250: the sampler skips 10·FROM batches,
+      and every replayed epoch is compared with its checkpoint, 2250/2250 bit-identical per seed.
+    - Windows of N = 250 updates (25 epochs), 90 per seed over e250–2500. The window's center θ̄
+      is the mean of its weights.
+    - Three models predict the step from one center to the next (the mean over both windows):
+      - snapshot −N·lr·P₀∇L(θ₀);
+      - center −N·lr·P̄∇L(θ̄);
+      - time −lr Σ_t P_t∇L(θ_t).
+
+      The oscillation term is time − center.
+    - Medians by phase follow (250–750, 750–1250, 1250–1750, 1750–2500; both seeds).
+      `average-25.csv`, `average-25-groups.csv`.
+    - (1) The center path is smooth. The first order of r with the midpoint gradient equals the
+      actual Δr to 3 digits in every phase (s11 e250–750: −0.0402 against −0.0401). Swing (RMS of
+      the weights about the center) / step = 0.35–0.41.
+    - (2) In the weights, averaging works. The center and time models give cos 0.60–0.84 with
+      the actual step and a norm ratio of 1.12–1.30; time ≈ center. The snapshot gives cos
+      0.09–0.17 and a ratio of 5–10.
+    - (3) In the table, both fail. Predicted ΔK̂ is 6.5–208× the actual, with cos −0.2–0. On
+      training cells it is 20–635×, on held-out cells 6–163×. The actual ΔK̂ lies 97–99.9% on
+      held-out cells.
+    - (4) By group: each group's part of the step applied alone, ‖ΔK̂‖ over the actual ‖ΔK̂‖.
+      - Actual: 0.1–1.8 per group, additive (the sum is within 0.04–0.30 of the actual).
+      - Center model: down0 1.9–6.4, down1 2.2–7.5, E 1.3–3.9, down2 0.6–2.5, up3 0.3–2.7,
+        up2 1.4–2.5, and up0, up1 0.4–0.9 like the actual.
+      - So the overshoot sits in the groups whose output passes RMSNorm (rows of E; Down_l).
+        Their actual motion hardly moves K̂; the averaged gradient moves it 2–7× more.
+    - (5) Δr: fo_center has the actual's sign in 7 of 8 phase cells, at 0.8–10× its size. It
+      is wrong in s29 e1250–1750: −0.014 against +0.0063. The oscillation term changes fo by
+      −0.024 to +0.065, which is not small for r.
+    - (6) Drift (s29 after e1250): the largest actual group is up2 (1.3–1.8), as in S7b, and the
+      center model gets it (1.4–2.2).
+    - r at the centers ≈ r at the checkpoints (|difference| ≤ 6e-4, no fixed sign).
+  - Result S7e: averaging fixes the motion in the weights (cos 0.1 → 0.6–0.8) but not in the
+    table. The averaged gradient's error lies in the normalized groups (Down_l, E): there it moves
+    K̂ 2–7× more than the real motion does. Neither model is a model of K̂'s slow motion, so
+    neither gives r's.
+  - Open: the dynamics of the normalized groups on their spheres. Compare the angular velocity of
+    each center direction θ̄_g/‖θ̄_g‖ with the predicted tangential step; check whether the actual
+    motion there is radial or oscillating.

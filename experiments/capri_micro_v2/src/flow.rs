@@ -22,11 +22,11 @@ predicted_train,predicted_heldout,decay,cos_p,dk_ratio,dk_cos,predicted_nonlinea
 
 /// The table through `χ_1` at one checkpoint: `K̂` on the `97 × 96` cells, `r`, `V`, and the
 /// weights `W`.
-struct Table {
-    k: Vec<C>,
-    reff: f64,
+pub(crate) struct Table {
+    pub(crate) k: Vec<C>,
+    pub(crate) reff: f64,
     v: f64,
-    w: Vec<C>,
+    pub(crate) w: Vec<C>,
 }
 
 /// `r`, `V` and `W` of a complex `97 × 96` matrix.
@@ -49,7 +49,7 @@ fn table(probabilities: &[Vec<f64>], chi: &[C]) -> Table {
 }
 
 /// The cell of `row` in the `97 × 96` table.
-fn index(row: &Row) -> usize {
+pub(crate) fn index(row: &Row) -> usize {
     row[0] as usize * (P - 1) + row[1] as usize - 1
 }
 
@@ -60,7 +60,7 @@ fn look(engine: &mut Engine, split: &Split, state: &State, chi: &[C]) -> Result<
 }
 
 /// The probabilities of each half and the table over both, at the engine's weights.
-fn read(engine: &mut Engine, split: &Split, chi: &[C]) -> Result<(Table, [Vec<Vec<f64>>; 2])> {
+pub(crate) fn read(engine: &mut Engine, split: &Split, chi: &[C]) -> Result<(Table, [Vec<Vec<f64>>; 2])> {
     let halves = [probabilities(engine, &split.train)?, probabilities(engine, &split.heldout)?];
     let mut all = vec![Vec::new(); P * (P - 1)];
     for (rows, p) in [&split.train, &split.heldout].into_iter().zip(&halves) {
@@ -71,9 +71,20 @@ fn read(engine: &mut Engine, split: &Split, chi: &[C]) -> Result<(Table, [Vec<Ve
     Ok((table(&all, chi), halves))
 }
 
+/// `K̂` alone, at the engine's weights.
+pub(crate) fn kernel(engine: &mut Engine, split: &Split, chi: &[C]) -> Result<Vec<C>> {
+    let mut k = vec![(0.0, 0.0); P * (P - 1)];
+    for rows in [&split.train, &split.heldout] {
+        for (row, p) in rows.iter().zip(probabilities(engine, rows)?) {
+            k[index(row)] = p.iter().zip(chi).fold((0.0, 0.0), |s, (x, f)| (s.0 + x * f.0, s.1 + x * f.1));
+        }
+    }
+    Ok(k)
+}
+
 /// The gradient of `Re Σ_c conj(W_c) K̂_c` over `rows`, at the weights of the last `look`:
 /// `∂K̂_c/∂z_q = p_q (χ(q) − K̂_c)`.
-fn gradient_of(engine: &mut Engine, rows: &[Row], p: &[Vec<f64>], w: &[C], chi: &[C]) -> Result<Vec<f32>> {
+pub(crate) fn gradient_of(engine: &mut Engine, rows: &[Row], p: &[Vec<f64>], w: &[C], chi: &[C]) -> Result<Vec<f32>> {
     let mut d = Vec::with_capacity(rows.len() * P);
     for (row, p) in rows.iter().zip(p) {
         let wc = w[index(row)];

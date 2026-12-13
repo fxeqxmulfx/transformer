@@ -105,7 +105,7 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Six commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`):
+Seven commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`, `src/average.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
   checkpoints it gives the held-out cell of least margin. It also extrapolates the first
@@ -149,6 +149,19 @@ Six commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs
   the polar factor, which one-sided Jacobi gives (`spectrum::polar`). Tests check two things:
   - this formula and the singular values against central differences and `singular_values`;
   - the GPU gradient of `Re⟨W, K̂⟩` against the binary64 model.
+- `average W D H DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS` (`src/average.rs`) replays the run
+  update by update from `DIR/e{FROM}.bin`, after skipping `10·FROM` batches of the sampler. It
+  checks every replayed epoch bit for bit against its checkpoint and reports how many differ.
+  The replay is cut into `WINDOWS` windows of `EPOCHS` epochs, and each window has a center, the
+  mean of its weights. Three models predict the step from one center to the next:
+  - the full-batch gradient at the window's first weights;
+  - the full-batch gradient at the center;
+  - the full-batch gradient averaged over the window's weights.
+
+  Each model's gradient is taken under Adam's preconditioner. The models are compared with the
+  actual step in the weights, in `K̂` and in the first order of `r`, in
+  `DIR/average-EPOCHS.csv`. Each weight group's part of the actual step and of the center
+  model's step goes into `DIR/average-EPOCHS-groups.csv`.
 
 ## Runs
 

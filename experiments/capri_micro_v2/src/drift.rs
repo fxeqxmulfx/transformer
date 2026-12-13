@@ -94,7 +94,7 @@ pub fn attribute(
 }
 
 /// The weight groups of S7c: all table rows `E`, then `up` and `down` of each layer.
-fn weight_groups(shape: crate::model::Shape) -> Vec<(String, std::ops::Range<usize>)> {
+pub(crate) fn weight_groups(shape: crate::model::Shape) -> Vec<(String, std::ops::Range<usize>)> {
     let w = shape.width;
     let mut groups = vec![("E".to_string(), 0..crate::data::P * w)];
     for l in 0..shape.depth {
