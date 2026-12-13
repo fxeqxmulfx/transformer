@@ -18,7 +18,7 @@ function label(a: number, byLog: number, current: boolean) {
   const { x, y } = place(a, byLog, 1.05);
   const degrees = (Math.atan2(y, x) * 180) / Math.PI;
   const left = x < 0;
-  return { a, x, y: -y, rotate: `rotate(${(left ? 180 - degrees : -degrees).toFixed(2)} ${x.toFixed(4)} ${(-y).toFixed(4)})`, anchor: left ? "end" : "start", current };
+  return { a, x, y: -y, rotate: `rotate(${(left ? 180 - degrees : -degrees).toFixed(2)} ${x.toFixed(4)} ${(-y).toFixed(4)})`, anchor: left ? ("end" as const) : ("start" as const), current };
 }
 
 /** Figure 2 after `steps` multiplications by 5, with the order `reorder` of the way to logarithmic. */
