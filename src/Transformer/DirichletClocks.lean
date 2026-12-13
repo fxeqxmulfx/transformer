@@ -1,6 +1,7 @@
 module
 
 public import Transformer.DirichletClocks.Certificate
+public import Transformer.DirichletClocks.Characters
 public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Log97
 public import Transformer.DirichletClocks.Waves
@@ -21,4 +22,7 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
 * `Waves`: a shift only turns a wave, waves are orthogonal on the circle and on 96 points, and every
   function on 96 points is a sum of waves in exactly one way (§ *What does a shift do to a wave?*,
   § *What if the circle has only 96 points?*).
+* `Characters`: the Dirichlet characters `χₖ(a) = exp(2πi · k · log a / 96)`, multiplicative,
+  orthogonal and a basis, with `χₖ(a / b) = χₖ(a) · conj χₖ(b)` (§ *What does a wave look like on
+  the remainders?*, § *What does division do to the arrows?*).
 -/

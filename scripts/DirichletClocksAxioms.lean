@@ -37,3 +37,16 @@ import Transformer
 #print axioms Transformer.DirichletClocks.sum_wave_mul_conj_freq
 #print axioms Transformer.DirichletClocks.wave_expansion_iff
 #print axioms Transformer.DirichletClocks.existsUnique_wave_expansion
+#print axioms Transformer.DirichletClocks.chi_unit
+#print axioms Transformer.DirichletClocks.chi_apply_of_ne
+#print axioms Transformer.DirichletClocks.chi_eq_exp
+#print axioms Transformer.DirichletClocks.chi_zero
+#print axioms Transformer.DirichletClocks.chi_mul
+#print axioms Transformer.DirichletClocks.norm_chi
+#print axioms Transformer.DirichletClocks.chi_eq_one_iff
+#print axioms Transformer.DirichletClocks.sum_chi_mul_conj
+#print axioms Transformer.DirichletClocks.chi_five_pow
+#print axioms Transformer.DirichletClocks.existsUnique_chi_expansion
+#print axioms Transformer.DirichletClocks.chi_div
+#print axioms Transformer.DirichletClocks.chi_one_values
+#print axioms Transformer.DirichletClocks.chi_one_hidden
