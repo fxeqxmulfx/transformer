@@ -215,7 +215,7 @@ mod tests {
     #[ignore = "requires NVIDIA CUDA"]
     fn table_gradient_matches_the_binary64_reference() -> Result<()> {
         use crate::model::{Shape, logits};
-        let shape = Shape { width: 16, depth: 4, hidden: 16 };
+        let shape = Shape::new(16, 4, 16);
         let weights = crate::data::initial(11, shape.width, shape.depth, shape.hidden);
         let mut engine = Engine::new(&kernite_cuda::Cuda::new()?, shape, &weights)?;
         let rows: Vec<Row> = vec![[7, 7, 1], [0, 9, 0], [6, 3, 2], [96, 95, 50], [5, 1, 5]];

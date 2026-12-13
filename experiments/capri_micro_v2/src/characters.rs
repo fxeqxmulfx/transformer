@@ -292,7 +292,7 @@ mod tests {
     fn first_block_preactivations_are_sums() {
         // `Up₀ · x₀ = Up₀ r_a + Up₀ J r_b`, so block 0's pre-activations hold no product of two
         // nonzero frequencies; block 1's do.
-        let shape = Shape { width: 8, depth: 2, hidden: 4 };
+        let shape = Shape::new(8, 2, 4);
         let w: Vec<f64> = crate::data::initial(3, 8, 2, 4).into_iter().map(f64::from).collect();
         for (l, kind, _, grid) in signals(&w, shape).iter().filter(|s| s.1 == "pre") {
             let (mul, add) = spectra(grid);

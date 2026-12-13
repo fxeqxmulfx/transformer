@@ -103,7 +103,7 @@ mod gpu_tests {
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn smoothed_gradient_matches_the_binary64_reference() -> Result<()> {
-        let shape = Shape { width: 16, depth: 4, hidden: 16 };
+        let shape = Shape::new(16, 4, 16);
         let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
         let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
         let rows = [[92, 1, 92], [7, 7, 1], [0, 9, 0], [96, 95, 50], [5, 1, 5]];
@@ -145,7 +145,7 @@ mod cap_tests {
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn cap_silences_exactly_the_rows_past_it() -> Result<()> {
-        let shape = Shape { width: 16, depth: 4, hidden: 16 };
+        let shape = Shape::new(16, 4, 16);
         let mut engine = Engine::new(&Cuda::new()?, shape, &data::initial(11, 16, 4, 16))?;
         let rows = [[92, 1, 92], [7, 7, 1], [0, 9, 0], [96, 95, 50], [5, 1, 5]];
         let mut gradient = |cap: Option<f64>| -> Result<Vec<f32>> {

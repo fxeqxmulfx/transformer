@@ -82,7 +82,7 @@ pub fn row(
     let (train_loss, train_hits, train_m) = margins(engine, &split.train)?;
     let (heldout_loss, heldout_hits, heldout_m) = margins(engine, &split.heldout)?;
     let min = |m: &[f64]| m.iter().cloned().fold(f64::INFINITY, f64::min);
-    let Shape { width: w, depth, hidden: h } = shape;
+    let Shape { width: w, depth, hidden: h, .. } = shape;
     let bound = w as f64 * (2.0 + (depth as f64 / 2.0).sqrt());
 
     // S1: Adam's denominator √v̂ + ε, the share of weights where ε dominates it, and the sharpness.

@@ -1,5 +1,5 @@
-//! Capri-Micro v2 on division modulo 97: mask 643 with SiLU, every weight and product in FP32,
-//! AdamW at a constant rate. See `README.md`.
+//! Capri-Micro v2 on division modulo 97: mask 643 with SiLU, or mask 647 with `--mask 647`, every
+//! weight and product in FP32, AdamW at a constant rate. See `README.md`.
 #![forbid(unsafe_code)]
 
 mod average;
@@ -62,7 +62,7 @@ fn run(
     let mut sampler = Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
     let mut summary = Summary { first_full: None, lapses: 0, last_miss: 0, final_train: 0, final_heldout: 0 };
-    let Shape { width, depth, hidden } = shape;
+    let Shape { width, depth, hidden, .. } = shape;
     let checkpoint = |engine: &Engine, epoch: usize| -> Result<()> {
         match save {
             Some((dir, every)) if epoch % every == 0 => engine.state()?.save(&dir.join(format!("e{epoch:05}.bin"))),
@@ -116,11 +116,11 @@ fn adamw(trial: &str) -> Result<AdamW> {
 /// that run, one row of `probe::HEADER` in `DIR/metrics.csv` (S1, S2 of `task.md`), or one row of
 /// `spectrum::HEADER` in `DIR/spectra.csv` (S3), or one row of `drift::HEADER` per pair of
 /// consecutive checkpoints in `DIR/drift.csv` (S7a).
-fn measure(cmd: &str, args: &[String]) -> Result<()> {
+fn measure(cmd: &str, args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial] = args else {
         return Err(format!("usage: {cmd} WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS").into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let mut files: Vec<_> = std::fs::read_dir(dir)?
         .map(|e| e.map(|e| e.path()))
@@ -228,11 +228,11 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
 
 /// `attribute WIDTH DEPTH HIDDEN EARLY LATE A B RIVAL`: the weights that carry the change of the
 /// margin of cell `(A, B)` against `RIVAL` between two checkpoints (S7b of `task.md`).
-fn attribute(args: &[String]) -> Result<()> {
+fn attribute(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, early, late, a, b, rival] = args else {
         return Err("usage: attribute WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B RIVAL".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (a, b, rival): (u32, u32, usize) = (a.parse()?, b.parse()?, rival.parse()?);
     let p = data::P as u32;
     let label = a * (1..p).find(|i| b * i % p == 1).ok_or("b = 0")? % p;
@@ -257,11 +257,11 @@ fn adam_regime(state: &State, adamw: AdamW) -> (f64, f64) {
 /// `MODE`: `mini`, the run's own batches; `mini:S`, batches from the sampler of seed `S`; `full`,
 /// the whole training half. Writes `OUT/curve.csv`, a line per epoch, and the state every 25
 /// epochs, `FROM` included; prints the share of weights with `√v̂ ≥ ε` at the start and the end.
-fn resume(args: &[String]) -> Result<()> {
+fn resume(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, epochs, mode, out] = args else {
         return Err("usage: resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, out, adamw, seed) = (Path::new(dir), Path::new(out), adamw(trial)?, seed.parse::<u32>()?);
     let recipe = recipe::Recipe::parse(trial)?;
     let (from, epochs): (usize, usize) = (from.parse()?, epochs.parse()?);
@@ -318,11 +318,11 @@ fn resume(args: &[String]) -> Result<()> {
 /// `DIR` update by update from its checkpoint of epoch `FROM`, in `WINDOWS` windows of `EPOCHS`
 /// epochs, and compares the motion of the windows' centers with three averaged models (S7e of
 /// `task.md`, `average::rows`), in `DIR/average-EPOCHS.csv`.
-fn average(args: &[String]) -> Result<()> {
+fn average(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, windows, epochs] = args else {
         return Err("usage: average WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, adamw, seed) = (Path::new(dir), adamw(trial)?, seed.parse::<u32>()?);
     let (from, windows, epochs): (usize, usize, usize) = (from.parse()?, windows.parse()?, epochs.parse()?);
     let split = Split::new(seed);
@@ -371,7 +371,7 @@ fn checkpoints(dir: &Path, from: usize, to: usize) -> Result<Vec<(usize, std::pa
 /// of epochs `FROM, FROM + STRIDE, …` up to `TO`, the change of the effective rank of `K̂` through
 /// `χ_1` and its first-order parts (S7d of `task.md`, `flow::rows`), in `DIR/flow.csv`, or
 /// `DIR/flow-STRIDE.csv` when `STRIDE` is given.
-fn flow(args: &[String]) -> Result<()> {
+fn flow(args: &[String], input_norm: bool) -> Result<()> {
     let usage = "usage: flow WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM TO [STRIDE]";
     let (fixed, stride) = match args {
         [fixed @ .., stride] if args.len() == 9 => (fixed, Some(stride.parse::<usize>()?)),
@@ -380,7 +380,7 @@ fn flow(args: &[String]) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, to] = fixed else {
         return Err(usage.into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let from: usize = from.parse()?;
     let mut found = checkpoints(dir, from, to.parse()?)?;
@@ -400,11 +400,11 @@ fn flow(args: &[String]) -> Result<()> {
 /// `DIR/e*.bin` of epochs `FROM..=TO`, which training cells move the margin of `(A, B)` against
 /// `RIVAL` (S7c of `task.md`, `drift::influence`). Writes `DIR/influence-A-B.csv`, a line per
 /// pair of checkpoints, and `DIR/influence-A-B-cells.csv`, a line per training cell.
-fn influence(args: &[String]) -> Result<()> {
+fn influence(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, a, b, rival, from, to] = args else {
         return Err("usage: influence WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS A B RIVAL FROM TO".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let (a, b, rival, from, to): (u32, u32, usize, usize, usize) =
         (a.parse()?, b.parse()?, rival.parse()?, from.parse()?, to.parse()?);
@@ -431,11 +431,11 @@ fn influence(args: &[String]) -> Result<()> {
 /// `linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...` (S7i of `task.md`, `lazy::row`): prints, for
 /// each `TO`, how well the model linearized at `DIR/e{FROM}.bin` gives the logits of
 /// `DIR/e{TO}.bin`, with central-difference steps `10⁻⁴` and `10⁻³` of `‖θ‖`.
-fn linear(args: &[String]) -> Result<()> {
+fn linear(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, from, tos @ ..] = args else {
         return Err("usage: linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, split, from) = (Path::new(dir), Split::new(seed.parse()?), from.parse::<usize>()?);
     let load = |epoch: usize| State::load(&dir.join(format!("e{epoch:05}.bin")));
     let start = load(from)?;
@@ -455,11 +455,11 @@ fn linear(args: &[String]) -> Result<()> {
 /// `units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B` (S7l of `task.md`): the hidden units whose
 /// pre-activation on `a / b` changes sign from `EARLY` to `LATE`, block after block, with both
 /// values, in binary64.
-fn units(args: &[String]) -> Result<()> {
+fn units(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, early, late, a, b] = args else {
         return Err("usage: units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
     let load = |path: &str| -> Result<Vec<f64>> {
         Ok(State::load(Path::new(path))?.params.into_iter().map(f64::from).collect())
@@ -481,7 +481,7 @@ fn units(args: &[String]) -> Result<()> {
 /// each checkpoint's logits split between its sources (`rest::sources`), one row per source in
 /// `OUT.csv`, with its share, its power and its part of the margin of cell `(A, B)` against
 /// `RIVAL`, and a summary with the rest's spectrum on the standard output.
-fn rest(args: &[String]) -> Result<()> {
+fn rest(args: &[String], input_norm: bool) -> Result<()> {
     let (args, cell) = match args {
         [rest @ .., flag, a, b, rival] if flag == "--cell" => (rest, Some((a.parse()?, b.parse()?, rival.parse()?))),
         _ => (args, None),
@@ -489,7 +489,7 @@ fn rest(args: &[String]) -> Result<()> {
     let [width, depth, hidden, out, files @ ..] = args else {
         return Err("usage: rest WIDTH DEPTH HIDDEN OUT.csv FILE.bin... [--cell A B RIVAL]".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let mut out = std::fs::File::create(out)?;
     writeln!(out, "epoch,source,share,power,cell,column_share,other_share,cell_column,cell_other")?;
     for file in files {
@@ -562,11 +562,11 @@ fn rest(args: &[String]) -> Result<()> {
 /// `decompose::HEADER` per checkpoint in `OUT.csv`, with the change since the previous file, and
 /// the task part's character amplitudes and phases in `OUT-frequencies.csv`. The split of `SEED`
 /// marks the held-out cells.
-fn decompose(args: &[String]) -> Result<()> {
+fn decompose(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, seed, out, files @ ..] = args else {
         return Err("usage: decompose WIDTH DEPTH HIDDEN SEED OUT FILE.bin...".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let held = decompose::held_mask(&Split::new(seed.parse()?));
     let mut rows = std::fs::File::create(format!("{out}.csv"))?;
     writeln!(rows, "{}", decompose::HEADER)?;
@@ -592,11 +592,11 @@ fn decompose(args: &[String]) -> Result<()> {
 /// SiLU and write channel of each checkpoint read through products of characters, one row of
 /// `characters::HEADER` each in `OUT.csv`, and a summary per block on the standard output. The
 /// epoch is read from the file name `e*.bin`.
-fn characters(args: &[String]) -> Result<()> {
+fn characters(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, out, files @ ..] = args else {
         return Err("usage: characters WIDTH DEPTH HIDDEN OUT.csv FILE.bin...".into());
     };
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let mut out = std::fs::File::create(out)?;
     writeln!(out, "{}", characters::HEADER)?;
     for file in files {
@@ -677,37 +677,53 @@ fn edge(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Takes `--mask 643|647` out of `args`: whether `Up` reads the normalized state (647). Without the
+/// option the mask is 643.
+fn take_mask(args: &mut Vec<String>) -> Result<bool> {
+    let Some(i) = args.iter().position(|a| a == "--mask") else {
+        return Ok(false);
+    };
+    let mask = args.get(i + 1).cloned().ok_or("--mask needs 643 or 647")?;
+    args.drain(i..i + 2);
+    match mask.as_str() {
+        "643" => Ok(false),
+        "647" => Ok(true),
+        _ => Err(format!("mask {mask}: the masks are 643 and 647").into()),
+    }
+}
+
 fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let input_norm = take_mask(&mut args)?;
     if args.first().is_some_and(|c| c == "attribute") {
-        return attribute(&args[1..]);
+        return attribute(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "units") {
-        return units(&args[1..]);
+        return units(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "linear") {
-        return linear(&args[1..]);
+        return linear(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "resume") {
-        return resume(&args[1..]);
+        return resume(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "average") {
-        return average(&args[1..]);
+        return average(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "flow") {
-        return flow(&args[1..]);
+        return flow(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "influence") {
-        return influence(&args[1..]);
+        return influence(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "rest") {
-        return rest(&args[1..]);
+        return rest(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "decompose") {
-        return decompose(&args[1..]);
+        return decompose(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "characters") {
-        return characters(&args[1..]);
+        return characters(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
@@ -718,9 +734,9 @@ fn main() -> Result<()> {
     if let Some(cmd @ ("metrics" | "spectra" | "drift" | "rivals" | "margins" | "velocity")) =
         args.first().map(String::as_str)
     {
-        return measure(cmd, &args[1..]);
+        return measure(cmd, &args[1..], input_norm);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY]";
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--mask 643|647]";
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
         return Err(usage.into());
     };
@@ -731,12 +747,14 @@ fn main() -> Result<()> {
     if cmd != "train" || trials.is_empty() {
         return Err(usage.into());
     }
-    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let epochs: usize = epochs.parse()?;
     let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
-    let name = format!("w{}-d{}-h{}", shape.width, shape.depth, shape.hidden);
+    // Runs of mask 643 keep the names they had before mask 647.
+    let prefix = if input_norm { "m647-" } else { "" };
+    let name = format!("{prefix}w{}-d{}-h{}", shape.width, shape.depth, shape.hidden);
     let open = |file: String, header: &str| -> Result<std::fs::File> {
         let path = out.join(file);
         let fresh = !path.exists();
@@ -749,7 +767,7 @@ fn main() -> Result<()> {
     let mut curve = std::io::BufWriter::new(open(format!("{name}-curves.csv"), CURVE)?);
     let mut summary = open(format!("{name}-summary.csv"), SUMMARY)?;
     let cuda = Cuda::new()?;
-    println!("Capri-Micro v2 {name}, {} weights, on {}", shape.parameters(), cuda.name());
+    println!("Capri-Micro v2 mask {} {name}, {} weights, on {}", shape.mask(), shape.parameters(), cuda.name());
     for trial in trials {
         let adamw = adamw(trial)?;
         let (rate, decay, epsilon) = (adamw.rate, adamw.decay, adamw.epsilon);
@@ -791,11 +809,13 @@ mod tests {
     use super::*;
 
     /// The GPU's logits match the binary64 reference to FP32 accuracy, and its gradient matches
-    /// central differences of the binary64 loss in the table and in each matrix.
+    /// central differences of the binary64 loss in the table and in each matrix, under masks 643
+    /// and 647.
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn gpu_matches_the_binary64_reference() -> Result<()> {
-        for shape in [Shape { width: 16, depth: 4, hidden: 16 }, Shape { width: 24, depth: 2, hidden: 32 }] {
+        let masks = |shape: Shape| [shape, Shape { input_norm: true, ..shape }];
+        for shape in [Shape::new(16, 4, 16), Shape::new(24, 2, 32)].into_iter().flat_map(masks) {
             let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
             let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
             let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2], [96, 95, 50], [5, 1, 5]];
@@ -833,41 +853,42 @@ mod tests {
     }
 
     /// The GPU's gradient of one cell's margin `z_t − z_r` matches central differences of the
-    /// binary64 margin in the table and in each matrix.
+    /// binary64 margin in the table and in each matrix, under masks 643 and 647.
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn margin_gradient_matches_the_binary64_reference() -> Result<()> {
-        let shape = Shape { width: 16, depth: 4, hidden: 16 };
-        let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
-        let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
-        let (row, rival) = ([92, 1, 92], 2);
-        engine.forward(&[row])?;
-        engine.backward_margin(92, rival)?;
-        let grad = engine.gradient()?;
-        let w: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();
-        let margin = |w: &[f64]| {
-            let z = model::logits(w, shape, row[0], row[1]);
-            z[92] - z[rival]
-        };
-        let mut groups = vec![0..data::P * shape.width];
-        for l in 0..shape.depth {
-            groups.push(shape.up(l)..shape.down(l));
-            groups.push(shape.down(l)..shape.down(l) + shape.width * shape.hidden);
-        }
-        for group in groups {
-            let (mut plus, mut minus, mut analytic) = (w.clone(), w.clone(), 0.0);
-            let h = 1e-6;
-            for i in group.clone() {
-                let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
-                plus[i] += h * direction;
-                minus[i] -= h * direction;
-                analytic += f64::from(grad[i]) * direction;
+        for shape in [Shape::new(16, 4, 16), Shape { input_norm: true, ..Shape::new(16, 4, 16) }] {
+            let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
+            let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
+            let (row, rival) = ([92, 1, 92], 2);
+            engine.forward(&[row])?;
+            engine.backward_margin(92, rival)?;
+            let grad = engine.gradient()?;
+            let w: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();
+            let margin = |w: &[f64]| {
+                let z = model::logits(w, shape, row[0], row[1]);
+                z[92] - z[rival]
+            };
+            let mut groups = vec![0..data::P * shape.width];
+            for l in 0..shape.depth {
+                groups.push(shape.up(l)..shape.down(l));
+                groups.push(shape.down(l)..shape.down(l) + shape.width * shape.hidden);
             }
-            let numerical = (margin(&plus) - margin(&minus)) / (2.0 * h);
-            assert!(
-                (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
-                "weights {group:?}: GPU {analytic}, binary64 {numerical}"
-            );
+            for group in groups {
+                let (mut plus, mut minus, mut analytic) = (w.clone(), w.clone(), 0.0);
+                let h = 1e-6;
+                for i in group.clone() {
+                    let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
+                    plus[i] += h * direction;
+                    minus[i] -= h * direction;
+                    analytic += f64::from(grad[i]) * direction;
+                }
+                let numerical = (margin(&plus) - margin(&minus)) / (2.0 * h);
+                assert!(
+                    (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
+                    "weights {group:?}: GPU {analytic}, binary64 {numerical}"
+                );
+            }
         }
         Ok(())
     }
@@ -877,7 +898,7 @@ mod tests {
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn first_update_is_a_signed_step() -> Result<()> {
-        let shape = Shape { width: 16, depth: 1, hidden: 16 };
+        let shape = Shape::new(16, 1, 16);
         let weights = data::initial(17, 16, 1, 16);
         let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
         engine.forward(&Split::new(17).train[..512])?;

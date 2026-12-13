@@ -7,7 +7,8 @@
 //! ```
 //!
 //! and the logit of class `q` is `⟨x, r_q⟩`. This is mask 643 of the normalization search, mask 675
-//! of Capri-Norm without the RMSNorm after the activation. Every RMSNorm has `ε = 10⁻⁵`. The
+//! of Capri-Norm without the RMSNorm after the activation. Mask 647 adds bit 4, the RMSNorm of the
+//! block's input: `Up · RMSNorm(x)` in place of `Up · x`. Every RMSNorm has `ε = 10⁻⁵`. The
 //! weights are the table `E` (`97 × width`), then `Up` (`width × hidden`) and `Down`
 //! (`hidden × width`) of each block, each row after row.
 
@@ -16,15 +17,37 @@ use crate::data::P;
 /// The `ε` of every RMSNorm.
 pub const RMS_EPS: f64 = 1e-5;
 
-/// Width of the residual stream, number of blocks, width of the FFN.
+/// Width of the residual stream, number of blocks, width of the FFN, and whether `Up` reads the
+/// normalized state (mask 647) or the state itself (mask 643).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub width: usize,
     pub depth: usize,
     pub hidden: usize,
+    pub input_norm: bool,
 }
 
 impl Shape {
+    /// Mask 643.
+    pub fn new(width: usize, depth: usize, hidden: usize) -> Self {
+        Self { width, depth, hidden, input_norm: false }
+    }
+
+    /// `WIDTH DEPTH HIDDEN` of a command line, with the mask `--mask` gave.
+    pub fn parse(width: &str, depth: &str, hidden: &str, input_norm: bool) -> crate::Result<Self> {
+        Ok(Self { input_norm, ..Self::new(width.parse()?, depth.parse()?, hidden.parse()?) })
+    }
+
+    /// The mask of the normalization search: 643, or 647 with the block's input normalized.
+    pub fn mask(self) -> u32 {
+        if self.input_norm { 647 } else { 643 }
+    }
+
+    /// What `Up` reads: the state `x`, or `RMSNorm(x)` under mask 647.
+    pub fn input(self, x: &[f64]) -> Vec<f64> {
+        if self.input_norm { rms_norm(x) } else { x.to_vec() }
+    }
+
     pub fn parameters(self) -> usize {
         P * self.width + 2 * self.depth * self.width * self.hidden
     }
@@ -57,14 +80,16 @@ pub fn silu(x: f64) -> f64 {
 
 /// The 97 logits of `a / b`, in binary64: the reference the GPU kernels are checked against.
 pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
-    let Shape { width, depth, hidden } = shape;
+    let Shape { width, depth, hidden, .. } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
     let (ra, rb) = (row(a as usize), row(b as usize));
     let mut x: Vec<f64> = (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
     let g = shape.gain();
     for l in 0..depth {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
-        let act: Vec<f64> = (0..hidden).map(|k| silu((0..width).map(|j| x[j] * up[j * hidden + k]).sum())).collect();
+        let input = shape.input(&x);
+        let act: Vec<f64> =
+            (0..hidden).map(|k| silu((0..width).map(|j| input[j] * up[j * hidden + k]).sum())).collect();
         let write: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| act[k] * down[k * width + j]).sum()).collect();
         let write = rms_norm(&write);
         x.iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
@@ -93,7 +118,8 @@ pub fn preactivations(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<Vec<f64>> 
 }
 
 /// One block on `a / b`: the pre-activations `Up_l · x`, the raw write `Down_l · SiLU(Up_l · x)`
-/// and the scale `s` of its RMSNorm, so that the write is `raw / s` (S11 of `task.md`).
+/// and the scale `s` of its RMSNorm, so that the write is `raw / s` (S11 of `task.md`). Under mask
+/// 647, `RMSNorm(x)` stands for `x` in both.
 pub struct Block {
     pub pre: Vec<f64>,
     pub raw: Vec<f64>,
@@ -102,7 +128,7 @@ pub struct Block {
 
 /// The input `x₀ = r_a + J r_b` and every block for `a / b`, in binary64.
 pub fn blocks(w: &[f64], shape: Shape, a: u32, b: u32) -> (Vec<f64>, Vec<Block>) {
-    let Shape { width, depth, hidden } = shape;
+    let Shape { width, depth, hidden, .. } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
     let (ra, rb) = (row(a as usize), row(b as usize));
     let mut x: Vec<f64> = (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
@@ -111,7 +137,8 @@ pub fn blocks(w: &[f64], shape: Shape, a: u32, b: u32) -> (Vec<f64>, Vec<Block>)
     let mut blocks = Vec::with_capacity(depth);
     for l in 0..depth {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
-        let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| x[j] * up[j * hidden + k]).sum()).collect();
+        let input = shape.input(&x);
+        let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| input[j] * up[j * hidden + k]).sum()).collect();
         let raw: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| silu(pre[k]) * down[k * width + j]).sum()).collect();
         let scale = (raw.iter().map(|v| v * v).sum::<f64>() / width as f64 + RMS_EPS).sqrt();
         x.iter_mut().zip(&raw).for_each(|(x, v)| *x += g * (v / scale));

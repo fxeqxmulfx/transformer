@@ -98,7 +98,7 @@ mod tests {
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn jvp_matches_the_binary64_reference() -> Result<()> {
-        let shape = Shape { width: 16, depth: 4, hidden: 16 };
+        let shape = Shape::new(16, 4, 16);
         let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
         let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
         let theta: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();

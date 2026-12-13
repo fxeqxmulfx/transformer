@@ -19,6 +19,10 @@ x ← x + g · RMSNorm(Down · SiLU(Up · x))      in each of D blocks, g = 1/�
 z_q = ⟨x, r_q⟩
 ```
 
+Mask 647 adds bit 4 of the search, the RMSNorm of each block's input:
+`x ← x + g · RMSNorm(Down · SiLU(Up · RMSNorm(x)))`. Every command takes `--mask 647`; `train`
+names its files and checkpoints `m647-w…`. Without the option the mask is 643.
+
 Every RMSNorm has `ε = 10⁻⁵`. Width `W`, depth `D` and FFN width `H` give `97 W + 2 D W H` weights.
 The weights start as Capri Initialization v1: the table and each `Up` of variance `1/W`, each
 `Down` of variance `1/H`.
@@ -42,9 +46,9 @@ draw as `rotate90_analytic` does.
 
 Checks (`cargo test --release -- --include-ignored`, the GPU tests are ignored by default):
 
-- at W16/D4/H16 and W24/D2/H32 the GPU logits match a binary64 forward pass to a relative
-  `10⁻⁴`, and the gradient matches central differences of the binary64 loss to a relative
-  `10⁻³` in the table and in each matrix;
+- at W16/D4/H16 and W24/D2/H32, under masks 643 and 647, the GPU logits match a binary64
+  forward pass to a relative `10⁻⁴`, and the gradient matches central differences of the
+  binary64 loss to a relative `10⁻³` in the table and in each matrix;
 - the first AdamW update moves each weight by the rate against its gradient's sign, after the
   decay;
 - the split holds each equation once, and an epoch covers the training half;

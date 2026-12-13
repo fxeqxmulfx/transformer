@@ -824,3 +824,22 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     - why the writes cannot cancel the unrelated products (capacity: 32 hidden units per block?);
     - whether a recipe or architecture change (no write norm, wider H) shrinks the broadband
       part.
+- S12: mask 647, the RMSNorm of each block's input (bit 4), against mask 643.
+  - Why: S11 puts 1/5 of the rest, and by the largest sources 27–45% of the two drifts, in the
+    per-cell scale of the write norm. Without an input norm, `Up` reads the raw state, whose
+    length varies by cell (|x₀|² = 2W + 2⟨r_a, J r_b⟩), so SiLU works at a different point of
+    its curve on each cell. Under ReLU with the write norm on (the Field Notes sweep, step 9),
+    bit 4 only changes the effective ε of the write norm, ε → εd², because ReLU and both
+    matrices pass a positive factor; that is why it looked neutral there. SiLU does not pass
+    it, so under SiLU 647 is a different model. Bit 4 leaves the write norm's modulation 1/s
+    in place.
+  - Code: `Shape::input_norm`, `--mask 647` on every command; runs are named `m647-w…`. The
+    engine normalizes the state into `inputs[l]` before `Up` and carries the gradient back
+    through `norm_back`; no new kernel.
+  - Checks: the GPU logits, the loss gradient and the margin gradient against the binary64
+    model and central differences under both masks; skipping the input-norm backward fails the
+    test; all four compute-sanitizer tools report 0 on a 647 run; 643 replays seed 29 bit for
+    bit through e200 against its old checkpoints.
+  - Runs: `runs/mask647`, W32/D4/H32, recipe 0.1:0:3e-4, seeds 11–53 as in `runs/confirm`,
+    10,000 epochs, a checkpoint every 250; mask 647 first, then mask 643 as the control at the
+    same length.

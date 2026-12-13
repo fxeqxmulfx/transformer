@@ -67,6 +67,8 @@ pub struct Engine {
     b: Buffer<u32>,
     labels: Buffer<u32>,
     states: Vec<Buffer<f32>>,
+    /// What `Up` of each block read under mask 647, `RMSNorm` of its state; empty under 643.
+    inputs: Vec<Buffer<f32>>,
     pres: Vec<Buffer<f32>>,
     acts: Vec<Buffer<f32>>,
     writes: Vec<Buffer<f32>>,
@@ -114,6 +116,7 @@ impl Engine {
             b: cuda.alloc(HALF)?,
             labels: cuda.alloc(HALF)?,
             states: many(d + 1, HALF * w)?,
+            inputs: many(if shape.input_norm { d } else { 0 }, HALF * w)?,
             pres: many(d, HALF * h)?,
             acts: many(d, HALF * h)?,
             writes: many(d, HALF * w)?,
@@ -184,7 +187,7 @@ impl Engine {
         self.a.part_mut(0..n)?.write(&column(0))?;
         self.b.part_mut(0..n)?.write(&column(1))?;
         self.labels.part_mut(0..n)?.write(&column(2))?;
-        let Shape { width: w, depth, hidden: h } = self.shape;
+        let Shape { width: w, depth, hidden: h, input_norm } = self.shape;
         let (k, eps) = (&self.k, RMS_EPS as f32);
         k.norm_rows(matrix(P, w), &self.params.part(0..P * w)?, &mut self.table, P, w, eps)?;
         k.operands(matrix(n, w), &self.a, &self.b, &self.table, &mut self.states[0].part_mut(0..n * w)?, n, P, w)?;
@@ -193,7 +196,13 @@ impl Engine {
             let (x, y) = (&before[l], &mut after[0]);
             let up = self.params.part(self.shape.up(l)..self.shape.down(l))?;
             let down = self.params.part(self.shape.down(l)..self.shape.down(l) + h * w)?;
-            k.mm_nn(matrix(n, h), &x.part(0..n * w)?, &up, &mut self.pres[l].part_mut(0..n * h)?, n, w, h)?;
+            let input = if input_norm {
+                k.norm_rows(matrix(n, w), &x.part(0..n * w)?, &mut self.inputs[l].part_mut(0..n * w)?, n, w, eps)?;
+                self.inputs[l].part(0..n * w)?
+            } else {
+                x.part(0..n * w)?
+            };
+            k.mm_nn(matrix(n, h), &input, &up, &mut self.pres[l].part_mut(0..n * h)?, n, w, h)?;
             k.silu(line(n * h), &self.pres[l].part(0..n * h)?, &mut self.acts[l].part_mut(0..n * h)?, n * h)?;
             k.mm_nn(
                 matrix(n, w),
@@ -305,7 +314,7 @@ impl Engine {
 
     /// The gradient of every weight from the gradient of the logits of the `n` rows in `dlogits`.
     fn backprop(&mut self, n: usize) -> Result<()> {
-        let Shape { width: w, depth, hidden: h } = self.shape;
+        let Shape { width: w, depth, hidden: h, input_norm } = self.shape;
         let (k, eps) = (&self.k, RMS_EPS as f32);
         let dlogits = self.dlogits.part(0..n * P)?;
         let [d0, d1] = &mut self.dx;
@@ -345,15 +354,19 @@ impl Engine {
             )?;
             let dpre = self.dpre.part(0..n * h)?;
             let x = self.states[l].part(0..n * w)?;
-            k.mm_tn(matrix(w, h), &x, &dpre, &mut self.grads.part_mut(up..down)?, w, n, h)?;
+            let input = if input_norm { self.inputs[l].part(0..n * w)? } else { self.states[l].part(0..n * w)? };
+            k.mm_tn(matrix(w, h), &input, &dpre, &mut self.grads.part_mut(up..down)?, w, n, h)?;
             k.mm_nt(matrix(n, w), &dpre, &self.params.part(up..down)?, &mut self.dtmp.part_mut(0..n * w)?, n, h, w)?;
-            k.add(
-                line(n * w),
-                &upstream.part(0..n * w)?,
-                &self.dtmp.part(0..n * w)?,
-                &mut other.part_mut(0..n * w)?,
-                n * w,
-            )?;
+            // `dtmp` is the gradient of what `Up` read; under mask 647 carry it back through
+            // `RMSNorm(x)` to `x`, into `dw`.
+            let branch = if input_norm {
+                let dinput = self.dtmp.part(0..n * w)?;
+                k.norm_back(matrix(n, w), &x, &dinput, &mut self.dw.part_mut(0..n * w)?, n, w, 1.0, eps)?;
+                self.dw.part(0..n * w)?
+            } else {
+                self.dtmp.part(0..n * w)?
+            };
+            k.add(line(n * w), &upstream.part(0..n * w)?, &branch, &mut other.part_mut(0..n * w)?, n * w)?;
             std::mem::swap(&mut upstream, &mut other);
         }
         k.operand_grad(

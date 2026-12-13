@@ -548,23 +548,24 @@ mod tests {
     fn sources_add_up_to_the_rest_of_the_logits() {
         // The rest from the logits of `model::logits` equals the sum of the block sources' rests,
         // computed from the raw writes, their scales and the class filters. `x₀` and the `ab`
-        // classes have no rest, and the two readout parts add up to the rest too.
-        let shape = Shape { width: 8, depth: 2, hidden: 4 };
-        let w: Vec<f64> = crate::data::initial(3, 8, 2, 4).into_iter().map(f64::from).collect();
-        let logits = crate::decompose::read(|a, b| model::logits(&w, shape, a as u32, b as u32), &[false; P * N]);
-        let reference = rest_of(&logits.z);
-        let Report { sources, rest, gap, .. } = sources(&w, shape, Some((5, 2, 9)));
-        let scale = reference.iter().map(|x| x.abs()).fold(0.0, f64::max);
-        let differ = rest.iter().zip(&reference).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
-        assert!(differ < 1e-9 * scale && gap < 1e-9 * scale && scale > 1e-3, "{differ} {gap} {scale}");
-        let share = |name: &str| sources.iter().find(|s| s.name.starts_with(name)).unwrap().share;
-        for silent in ["x0", "0:ab", "1:ab"] {
-            assert!(share(silent).abs() < 1e-12, "{silent}");
+        // classes have no rest, and the two readout parts add up to the rest too. Under both masks.
+        for shape in [Shape::new(8, 2, 4), Shape { input_norm: true, ..Shape::new(8, 2, 4) }] {
+            let w: Vec<f64> = crate::data::initial(3, 8, 2, 4).into_iter().map(f64::from).collect();
+            let logits = crate::decompose::read(|a, b| model::logits(&w, shape, a as u32, b as u32), &[false; P * N]);
+            let reference = rest_of(&logits.z);
+            let Report { sources, rest, gap, .. } = sources(&w, shape, Some((5, 2, 9)));
+            let scale = reference.iter().map(|x| x.abs()).fold(0.0, f64::max);
+            let differ = rest.iter().zip(&reference).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+            assert!(differ < 1e-9 * scale && gap < 1e-9 * scale && scale > 1e-3, "{shape:?}: {differ} {gap} {scale}");
+            let share = |name: &str| sources.iter().find(|s| s.name.starts_with(name)).unwrap().share;
+            for silent in ["x0", "0:ab", "1:ab"] {
+                assert!(share(silent).abs() < 1e-12, "{shape:?}: {silent}");
+            }
+            let blocks: f64 = sources.iter().filter(|s| !s.name.starts_with("readout")).map(|s| s.share).sum();
+            let readout: f64 = sources.iter().filter(|s| s.name.starts_with("readout")).map(|s| s.share).sum();
+            assert!((blocks - 1.0).abs() < 1e-9 && (readout - 1.0).abs() < 1e-9, "{shape:?}: {blocks} {readout}");
+            assert!(sources.iter().any(|s| s.name.ends_with(":norm") && s.share.abs() > 1e-6));
         }
-        let blocks: f64 = sources.iter().filter(|s| !s.name.starts_with("readout")).map(|s| s.share).sum();
-        let readout: f64 = sources.iter().filter(|s| s.name.starts_with("readout")).map(|s| s.share).sum();
-        assert!((blocks - 1.0).abs() < 1e-9 && (readout - 1.0).abs() < 1e-9, "{blocks} {readout}");
-        assert!(sources.iter().any(|s| s.name.ends_with(":norm") && s.share.abs() > 1e-6));
     }
 
     #[test]
