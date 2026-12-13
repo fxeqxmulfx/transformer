@@ -99,16 +99,20 @@ theorem exists_isNormalizedStep_of_isSteepestStep {G : StrongDual ℝ E} {Δ : E
       (mul_le_of_le_one_right (norm_nonneg G) hΔ'))
   · rw [smul_smul, mul_inv_cancel₀ hnpos.ne', one_smul]
 
+/-- A functional on `ι → ℝ` in coordinates: `G x = ∑_j x_j ⟨G, e_j⟩`. -/
+theorem apply_eq_sum_mul {ι : Type*} [Fintype ι] [DecidableEq ι] (G : StrongDual ℝ (ι → ℝ))
+    (x : ι → ℝ) : G x = ∑ j, x j * G (Pi.single j 1) := by
+  conv_lhs => rw [← Finset.univ_sum_single x]
+  rw [map_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [show Pi.single j (x j) = x j • Pi.single j (1 : ℝ) by
+    ext k; by_cases hk : k = j <;> simp [hk], map_smul, smul_eq_mul]
+
 /-- The dual norm of the sup norm on `ι → ℝ` is the `ℓ₁` norm of the coordinates,
 `‖G‖_* = ∑_j |⟨G, e_j⟩|` (§3.1 and §4 with `‖·‖∞`). -/
 theorem opNorm_eq_sum_abs {ι : Type*} [Fintype ι] [DecidableEq ι] (G : StrongDual ℝ (ι → ℝ)) :
     ‖G‖ = ∑ j, |G (Pi.single j 1)| := by
-  have hsum (x : ι → ℝ) : G x = ∑ j, x j * G (Pi.single j 1) := by
-    conv_lhs => rw [← Finset.univ_sum_single x]
-    rw [map_sum]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    rw [show Pi.single j (x j) = x j • Pi.single j (1 : ℝ) by
-      ext k; by_cases hk : k = j <;> simp [hk], map_smul, smul_eq_mul]
+  have hsum := apply_eq_sum_mul G
   apply le_antisymm
   · refine ContinuousLinearMap.opNorm_le_bound _
       (Finset.sum_nonneg fun j _ => abs_nonneg _) fun x => ?_

@@ -15,8 +15,9 @@ and 4.1, and the facts about them that the proof of Lemma 3.9 (Appendix A.3) use
 * Averages of vectors of norm at most `1` have norm at most `1` (`norm_weightedAverage_le`).
 * Averages of real sequences are monotone (`weightedAverage_mono`) and commute with linear
   functionals (`map_weightedAverage`).
-* Along a run of eq. (1) that converges to `x∞`, the averaged updates tend to `−λx∞`
-  (`tendsto_weightedAverage_run`): the first step of the proof of Lemma 3.9.
+* Along a run `x_t = (1 − λη_t)x_{t−1} − η_tΔ_t` that converges to `x∞`, of eq. (1) or of
+  Algorithm 1, the averaged updates tend to `−λx∞` (`tendsto_weightedAverage_run`): the first
+  step of the proofs of Lemmas 3.9 and 4.1.
 -/
 
 @[expose] public section
@@ -80,16 +81,18 @@ theorem map_weightedAverage (G : StrongDual ℝ E) (w : ℕ → ℝ) (y : ℕ �
     G (weightedAverage w y T) = weightedAverage w (fun t => G (y t)) T := by
   simp [weightedAverage, map_sum, map_smul]
 
-/-- Appendix A.3, first step of the proof of Lemma 3.9: along a run of eq. (1) with nonnegative
-learning rates of divergent sum that converges to `x∞`, the averaged updates tend to `−λx∞`. -/
-theorem tendsto_weightedAverage_run {L : E → ℝ} {decay : ℝ} {η : ℕ → ℝ} {x Δ : ℕ → E}
+/-- Appendix A.3, first step of the proof of Lemma 3.9, and part 1 of Lemma 4.1: along a run
+`x_t = (1 − λη_t)x_{t−1} − η_tΔ_t` with nonnegative learning rates of divergent sum that
+converges to `x∞`, the averaged updates tend to `−λx∞`. -/
+theorem tendsto_weightedAverage_run {decay : ℝ} {η : ℕ → ℝ} {x Δ : ℕ → E}
     {xinf : E} (hη : ∀ t, 0 ≤ η (t + 1))
     (hsum : Tendsto (fun T => ∑ t ∈ Finset.Icc 1 T, η t) atTop atTop)
-    (hrun : IsNSDWD L decay η x Δ) (hlim : Tendsto x atTop (𝓝 xinf)) :
+    (hx : ∀ t, x (t + 1) = (1 - decay * η (t + 1)) • x t - η (t + 1) • Δ (t + 1))
+    (hlim : Tendsto x atTop (𝓝 xinf)) :
     Tendsto (weightedAverage η Δ) atTop (𝓝 (-decay • xinf)) := by
   have hstep (t : ℕ) :
       η (t + 1) • Δ (t + 1) = (x t - x (t + 1)) - decay • (η (t + 1) • x t) := by
-    rw [(hrun t).2, sub_smul, one_smul, smul_smul]
+    rw [hx t, sub_smul, one_smul, smul_smul]
     abel
   have hid (T : ℕ) : weightedAverage η Δ T = (∑ t ∈ Finset.Icc 1 T, η t)⁻¹ • (x 0 - x T) -
       decay • weightedAverage η (fun t => x (t - 1)) T := by
@@ -114,8 +117,8 @@ example := norm_weightedAverage_le (E := ℝ) (w := fun _ => 1) (y := fun _ => 0
 example := weightedAverage_mono (w := fun _ => 1) (u := fun _ => 0) (v := fun _ => 1)
   (fun _ => zero_le_one) (fun _ => zero_le_one) 3
 
-example := tendsto_weightedAverage_run (E := ℝ) (L := fun _ => 0) (decay := 1)
-  (η := fun _ => 1) (fun _ => zero_le_one) (by simpa using tendsto_natCast_atTop_atTop)
-  (isNSDWD_const 0 1 _) tendsto_const_nhds
+example := tendsto_weightedAverage_run (E := ℝ) (decay := 1) (η := fun _ => 1) (x := fun _ => 0)
+  (Δ := fun _ => 0) (fun _ => zero_le_one) (by simpa using tendsto_natCast_atTop_atTop)
+  (fun _ => by simp) tendsto_const_nhds
 
 end Transformer.AdamWImplicitBias

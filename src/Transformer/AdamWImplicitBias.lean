@@ -11,11 +11,14 @@ public import Transformer.AdamWImplicitBias.Section3_KKT
 public import Transformer.AdamWImplicitBias.Section3_RunBounds
 public import Transformer.AdamWImplicitBias.Section3_WeightedAverage
 public import Transformer.AdamWImplicitBias.Section4_Algorithm
+public import Transformer.AdamWImplicitBias.Section4_Coordinate
 public import Transformer.AdamWImplicitBias.Section4_EpsilonRemark
 public import Transformer.AdamWImplicitBias.Section4_UpdateBound
 public import Transformer.AdamWImplicitBias.Section4_IterateBound
 public import Transformer.AdamWImplicitBias.Section4_Limit
 public import Transformer.AdamWImplicitBias.Section4_MomentumEMA
+public import Transformer.AdamWImplicitBias.Section4_Restart
+public import Transformer.AdamWImplicitBias.Section4_TailBound
 public import Transformer.AdamWImplicitBias.Section5_Experiments
 public import Transformer.AdamWImplicitBias.SectionA_RateLemma
 public import Transformer.AdamWImplicitBias.SectionB_Counterexample

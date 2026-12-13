@@ -123,7 +123,7 @@ theorem nsdwd_limit {L : E → ℝ} {decay : ℝ} {η : ℕ → ℝ} {x Δ : ℕ
     Tendsto (weightedAverage η Δ) atTop (𝓝 (-decay • xinf)) ∧
       fderiv ℝ L xinf (-decay • xinf) = ‖fderiv ℝ L xinf‖ ∧ ‖-decay • xinf‖ ≤ 1 := by
   set G := fderiv ℝ L xinf
-  have h1 := tendsto_weightedAverage_run hη hsum hrun hlim
+  have h1 := tendsto_weightedAverage_run hη hsum (fun t => (hrun t).2) hlim
   have h3 : ‖-decay • xinf‖ ≤ 1 :=
     le_of_tendsto' h1.norm fun T => norm_weightedAverage_le hη (fun t => (hrun t).1.1) T
   refine ⟨h1, le_antisymm ((Real.le_norm_self _).trans ((G.le_opNorm _).trans
