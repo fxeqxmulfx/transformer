@@ -1051,3 +1051,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       `q*` must live on the training cells, and the uniform `q` no longer diagonalizes in
       characters. Whether the half's max-margin network still answers the held-out cells is
       unknown. It decides whether margin maximization (the late flow, S7) generalizes.
+  - Working hypothesis (user, 2026-12-14): the training half's max-margin network keeps the
+    solution, i.e. answers every held-out cell. Not computed. The check would be a CPU trainer
+    of `Σ(u_a + v_b)² w` (384 units, CE + L_{2,3}, λ → 0) on ℤ/96: first the whole table against
+    the theorem, then seed 11's half against its held-out cells; about 2–3 hours, with the risk of
+    a KKT point short of the maximum. Deferred.
