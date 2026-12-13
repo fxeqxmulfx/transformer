@@ -116,7 +116,8 @@ Neither program repeats a run bit for bit: both sum by atomics in an order that 
 
 ```sh
 target/release/capri-milli-mixed recipe --layers 32 --ffn 128 [--updates N | --epochs E] \
-    [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum] \
+    [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
+    --quotient-then-sum] \
     [--rate R] [--decay W] [--seed S] | tee runs/LABEL.log
 ```
 
@@ -134,7 +135,10 @@ numbers and then `BOS`, `EOS`, `/` and `+`, 101 rows. Each window is asked `q` a
 the next token, among the 97 numbers; the loss is that of `q` alone, so that, the attention being
 causal, `q` and `EOS` in the window change nothing that is trained. An epoch is the 9,312
 windows of the 4,656 trained pairs, and the run stops at the first report that answers every
-held-out window of both. `--epochs E` sets the updates to `E` passes over the windows trained on,
+held-out window of both. `--quotient-then-sum` asks the same windows in turn: those of `a / b`
+alone until a report answers every held-out one, then those of `a + b` alone until a report
+answers every held-out one of it, every report scoring both; an epoch is then the 4,656 windows
+of one task. `--epochs E` sets the updates to `E` passes over the windows trained on at a time,
 rounded up.
 
 ### Checks of the recipe
