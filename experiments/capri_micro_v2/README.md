@@ -105,7 +105,7 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Eleven commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
+Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
 `src/average.rs`, `src/lazy.rs`, `src/velocity.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
@@ -196,6 +196,9 @@ Eleven commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow
   - the train velocities: least, median, and the mean weighted by loss, which is ≈ 1;
   - the held-out velocities: least with its cell, median, and how many are below 0;
   - the margin and velocity of the weakest held-out cell.
+- `units W D H EARLY LATE A B` prints, for each block, the mean `|Up·x|` on cell `(A, B)` and the
+  hidden units whose pre-activation there changes sign between the two checkpoints, in binary64
+  (`model::preactivations`).
 
 ## Runs
 
@@ -261,10 +264,12 @@ full by epoch 38–120 (median 59), and 9 hold. Their last misses fall at epochs
 Seed 29 is the exception. It has no miss from epoch 251 to 1750. Then one held-out equation is
 missed on most epochs to the end, while the training loss falls smoothly from 9·10⁻⁵ to 7·10⁻⁵.
 That is a slow drift, not a jump. It ends later. Continued with its own batches, the run flickers
-over epochs 7466–7552 and has no miss from epoch 7553 to 8500. So all 10 seeds hold, seed 29 from
-epoch 7553. From epoch 1250 the training is the gradient flow of the training loss: full batches
-and rates 0.025–0.5 at the same rate × time give the same margins (S7g–S7h of `task.md`). That
-flow puts the end of the drift at epoch 7550.
+over epochs 7466–7552 and has no miss from epoch 7553 to 8500. From epoch 1250 the training is the
+gradient flow of the training loss: full batches and rates 0.025–0.5 at the same rate × time give
+the same margins (S7g–S7h of `task.md`). That flow puts the end of the drift at epoch 7550. It also
+predicts a second drift, and the run confirms it. Another held-out cell, (14, 1), is missed from
+epoch 22,871 on: to epoch 25,000 in the run, and to the equivalent of 50,000 in the flow. So seed 29
+does not hold (S7l of `task.md`).
 
 The neighbours do worse:
 

@@ -453,6 +453,31 @@ fn linear(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B` (S7l of `task.md`): the hidden units whose
+/// pre-activation on `a / b` changes sign from `EARLY` to `LATE`, block after block, with both
+/// values, in binary64.
+fn units(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, early, late, a, b] = args else {
+        return Err("usage: units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
+    let load = |path: &str| -> Result<Vec<f64>> {
+        Ok(State::load(Path::new(path))?.params.into_iter().map(f64::from).collect())
+    };
+    let (before, after) =
+        (model::preactivations(&load(early)?, shape, a, b), model::preactivations(&load(late)?, shape, a, b));
+    for (l, (x, y)) in before.iter().zip(&after).enumerate() {
+        let flips: Vec<String> = (0..shape.hidden)
+            .filter(|&k| (x[k] > 0.0) != (y[k] > 0.0))
+            .map(|k| format!("{k}:{:.2}→{:.2}", x[k], y[k]))
+            .collect();
+        let scale = x.iter().map(|v| v.abs()).sum::<f64>() / x.len() as f64;
+        println!("block {l}: mean |pre| {scale:.2}, flips {}", flips.join(" "));
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -522,6 +547,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "units") {
+        return units(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "linear") {
         return linear(&args[1..]);

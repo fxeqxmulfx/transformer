@@ -49,7 +49,7 @@ per-epoch curves are in `runs/{eps,search,narrow,confirm}`.
 - Two failure modes. (a) Optimizer jumps at small ε, on both halves. (b) Seed 29 above is
   clean from epoch 251 to 1750; then one held-out equation is wrong on most epochs while the
   train loss falls smoothly (9e-5 → 7e-5). That is a drift of generalization, not an
-  optimizer jump. S7j: it is transient; the run has no held-out miss from e7553 (to e8500).
+  optimizer jump. S7j, S7l: it ends at e7553, and a second one starts at e22871.
 - Hence the runs that converge and hold have wd = 0, so Lemma 1's penalty is absent. Every
   weight except `Up` enters through an RMSNorm, so the loss is scale-invariant in it.
 
@@ -158,10 +158,15 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   gradient flow of L_train (S7h). Along it L falls, so s rises, and with N·L ≤ 1 the train
   minimum γ ≥ s − log(2N) rises with it (`margin_of_crossEntropy_le` per cell; measured
   γ ≈ s − 1.4…1.7). Held-out accuracy is 1 exactly when γ + Γ > 0. A convergence proof
-  therefore needs (i) γ → large along the flow, a train-only
-  statement, and (ii) a uniform lower bound on Γ, the open generalization statement. Measured Γ
-  lies in [−11.1, −3.2] (seeds 11, 29, eq ≤ 15250). The one failure seen, seed 29 at
-  e1845–7552, is γ + Γ < 0 while γ is still 8–8.5; it ends when Γ recovers.
+  therefore needs (i) γ → large along the flow, a train-only statement, and (ii) a uniform lower
+  bound on Γ, the generalization statement.
+- Both fail on this recipe (S7l), so the target is false here. Over eq ≤ 50000, (i) γ grows like
+  0.4·log τ (9.15 → 9.35 over eq 26250–46250). For (ii), Γ makes excursions of 10–14, carried by
+  Up weights that no training cell holds. Seed 29 misses a held-out cell over e1845–7552 and from
+  e22871 on (real run to e25000, flow to eq 50000). The flow predicts each drift of the real run
+  to within a few epochs. Seed 11 holds to eq 50000, with Γ widening −3.8 → −5.7. Seed 29's split
+  meets the recovery condition (S6), so the failure is in the dynamics: the late flow maximizes
+  train margins and leaves the held-out cells free.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -200,7 +205,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - S7h–S7k (2026-12-13): from e1250 training is the gradient flow of the train loss (rate- and
     noise-free below lr·λ_pre = 38); not lazy; seed 29's drift ends at e7553 (predicted by the
     flow, confirmed by the real run). Margins in loss time s = −log L: train min ≈ s + const,
-    held-out min = train min + Γ, Γ ∈ [−11.1, −3.2] on both seeds. Open: a bound on Γ.
+    held-out min = train min + Γ;
+  - S7l: a second drift of seed 29, cell (14,1), from e22871 (flow eq 22865, real run confirmed),
+    carried by Up₀; Γ down to −14.1; held-out convergence fails on seed 29. Status: answered.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -503,10 +510,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     minibatch run (`resume … 2500 6000 mini`, `runs/probe-s7/resume/s29-mini-long`, bit-for-bit
     the original training) flickers over e7466–7552 and has no held-out miss from e7553 to
     e8500. The flow's prediction (eq 7550) is the real epoch.
-  - Result S7j: the drift of seed 29 is not a failure of convergence. It is an excursion of the
-    gap Γ below −γ (γ = train min margin) while γ is still small, and it ends at e7553. The 2500-
-    epoch runs stopped inside it. With S7g–S7h, all 10 seeds of W32/D4/H32 at lr 0.1, wd 0, ε 3e-4
-    end with 4656/4656 held-out (9 by e576, seed 29 from e7553).
+  - Result S7j: the first drift of seed 29 is an excursion of the gap Γ below −γ (γ = train min
+    margin) while γ is still small, and it ends at e7553. The 2500-epoch runs stopped inside it.
+    (Corrected by S7l: a second drift starts at e22871, so seed 29 does not hold.)
 - S7k: the margins' velocity in loss time (`velocity`, `src/velocity.rs`). Under the flow,
   ds/dτ = ‖∇L‖²/(εL), so each cell's margin obeys dm_c/ds = v_c = ⟨∇m_c, G⟩/‖G‖², G = −∇L/L,
   free of ε and lr. J·G is a central difference (S7i). Checks: the loss-weighted mean of train
@@ -525,3 +531,31 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     time the train minimum moves at ~1 and the bulk at ~1.1–1.5, while single held-out cells
     swing between −31 and +35 and change sign. A sign condition on v is
     therefore no certificate. What stays bounded in the data is Γ.
+- S7l: the flow to eq 50000 and a second drift (`runs/probe-s7/resume/s{11,29}-flow`, `units`,
+  `attribute`; real run `runs/probe-s7/resume/s29-mini-long2`, e8500 → e25000 with the run's own
+  batches).
+  - Seed 11: 4656/4656 at every epoch to eq 50000. Held-out min 3.8–5.7; Γ −3.2 → −5.7, widening
+    from eq 21250 (−3.8) to eq 46250 (−5.7) while the train min gains only 9.55 → 9.82.
+  - Seed 29: the flow misses a second cell, (14,1), label 14, rivals 72 → 41 → 39, from eq 22865
+    to the end. Its margin goes 12.67 (eq 17500, above the train min 9.0) → 9.26 → 1.01 (eq
+    22500) → −4.68 (eq 30000) → −1.04 (eq 46250), with v down to −151. Γ: −14.1 (eq 26250),
+    −10.4 (eq 46250). The real minibatch run misses from e22871 (flow: eq 22865), on 2106 of the
+    2130 epochs to e25000, with held-out loss 1.2e-4 → 9.3e-4.
+  - `attribute`, eq 20000 → 25000 (margin 9.26 → −4.04): Up₀ carries it. Reverting Up₀ alone to
+    eq 20000 gives +12.0; moving Up₀ alone to eq 25000 gives −10.5; every other group is ≤ 1.2.
+    The first drift (92,1), e1250 → e2500, was mostly in Up₂ (+9.4/−8.4), then Up₀ and Down₁.
+  - Not a kink crossing: mean |pre-activation| on (14,1) is 4.4–10. Over eq 20000 → 22500, where
+    the margin falls 9.26 → 1.01, no unit of any block changes sign on (14,1) (`units`). The few
+    sign changes elsewhere are at |pre| < 0.7.
+  - Column b = 1: (92,1) and (14,1) lie in it, and so do most of the least v (S7k). It
+    is not thin data: seed 29's training half holds 48 cells of column 1, the median over columns
+    (seed 11: 60).
+  - Loss time slows down: s 10.98 → 11.20 over eq 26250–46250 (L ∝ τ^−0.4), and the train min
+    gains 0.2 over it.
+  - Result S7l: the recipe does not converge on held-out for seed 29. The flow predicts every
+    drift of the real run to a few epochs. Seed 29 misses a held-out cell over eq 1845–7552 and
+    from eq 22865 to at least eq 50000. In the reduction of S7h–S7k, (i) γ grows like 0.4·log τ in
+    the late flow, and (ii) Γ makes excursions of 10–14 against γ ≈ 9. Both are carried by Up
+    weights that no training cell holds. So no train-side metric can prove held-out convergence
+    for this recipe: the statement is false on seed 29 over the horizon tested, although its
+    split meets the recovery condition (S6).
