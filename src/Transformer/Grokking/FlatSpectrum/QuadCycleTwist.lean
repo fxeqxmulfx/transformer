@@ -53,6 +53,17 @@ lemma quadCycleDisc_smul_right (x y : ZMod p × ZMod p) (ν : ZMod p) :
     quadCycleMid]
   ring
 
+/-- `lead(c x) = (c²)² lead(x)`. -/
+lemma quadCycleLead_smul (c : ZMod p) (x : ZMod p × ZMod p) :
+    quadCycleLead (c • x) = (c ^ 2) ^ 2 * quadCycleLead x := by
+  simp only [quadCycleLead, Prod.smul_fst, Prod.smul_snd, smul_eq_mul]
+  ring
+
+/-- The discriminant is symmetric. -/
+lemma quadCycleDiscr_comm (x y : ZMod p × ZMod p) : quadCycleDiscr x y = quadCycleDiscr y x := by
+  simp only [quadCycleDiscr, quadCycleMid, quadCycleLead]
+  ring
+
 /-- **Scaling**: `A(c x, c y) = A(x, y)` for `c ≠ 0`, as `Δ(c x, c y) = (c²)² Δ(x, y)`. -/
 lemma quadCycleGeneric_smul {c : ZMod p} (hc : c ≠ 0) (x y : ZMod p × ZMod p) :
     quadCycleGeneric (c • x) (c • y) = quadCycleGeneric x y := by
