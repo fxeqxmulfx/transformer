@@ -70,7 +70,9 @@ and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/me
 - the share of weights whose `√v̂` is below ε, where Adam takes a gradient step;
 - `lr · λ_max(P^{−1/2} H P^{−1/2})` with `P = diag(√v̂ + ε)`, and `λ_max(H)`, `H` the Hessian of
   the mean training loss, by 30 rounds of power iteration on central differences of the GPU
-  gradient with `‖h w‖ = 10⁻³ ‖θ‖` (100 rounds and `10⁻⁴` agree to 3%; `10⁻²` does not);
+  gradient with `‖h w‖ = 10⁻⁵ ‖θ‖`. Steps of `10⁻⁴`, `10⁻⁵` and `10⁻⁶` agree to 0.5% from epoch 25 to
+  6000, and 100 rounds agree with 30. A step of `10⁻³` agrees early, but where the loss is below
+  `10⁻⁴` it overestimates `λ`: twice at epoch 1000 of the holding run and 60 times at epoch 6000;
 - the norms of the table, the `Up` and the `Down` matrices, and the size of the momentum step
   `lr · m̂/(√v̂ + ε)` against them (the table's row by row, averaged);
 - the three held-out equations of least margin.
@@ -83,8 +85,9 @@ kernel `φ(a b⁻¹)` has rank one; through `ψ` it is flat. For each readout th
 `r_eff(K̂) = (‖K̂‖_S1/‖K̂‖_S2)²` and the cosine of `K̂` with the task's kernel, on each half. It
 also gives the share of the normalized table's power in its 8 strongest multiplicative
 frequencies (over `q = 5^j`) and in its 8 strongest additive ones, and the 4 strongest
-multiplicative frequencies `k ≤ 48`. A test checks the two extremes: `r_eff = 96` exactly through
-`ψ_1` and `1` through `χ_1`.
+multiplicative frequencies `k ≤ 48`. It names the three units `q` whose rows the mean and the 8
+strongest multiplicative frequencies reconstruct worst, with `‖r_q − r̂_q‖/‖r_q‖`. A test checks the
+two extremes: `r_eff = 96` exactly through `ψ_1` and `1` through `χ_1`.
 
 ## Runs
 

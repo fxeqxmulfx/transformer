@@ -127,7 +127,7 @@ pub const READOUTS: [Readout; 4] = [Readout::Mul(1), Readout::Mul(48), Readout::
 
 pub const HEADER: &str = "epoch,reff_chi1,cos_train_chi1,cos_heldout_chi1,reff_chi48,cos_train_chi48,\
 cos_heldout_chi48,reff_chi32,cos_train_chi32,cos_heldout_chi32,reff_psi1,cos_train_psi1,cos_heldout_psi1,\
-mul_top8,add_top8,mul_peaks";
+mul_top8,add_top8,mul_peaks,worst_rows";
 
 /// `|Σ conj(K) K̂| / √(Σ |K|² Σ |K̂|²)` over the cells listed.
 fn cosine(target: &[C], model: &[C], cells: &[usize]) -> f64 {
@@ -196,6 +196,33 @@ pub fn row(epoch: usize, probabilities: &[Vec<f64>], heldout: &[bool], table: &[
     fields.push(format!("{mul_share:.4}"));
     fields.push(format!("{add_share:.4}"));
     fields.push(peaks.join(" "));
+    // Each unit's row against its reconstruction from the mean and the 8 strongest multiplicative
+    // frequencies: the three rows that the Fourier structure explains worst, `q:‖r − r̂‖/‖r‖`.
+    let kept: Vec<usize> = std::iter::once(0).chain(mul_order[..8].iter().map(|&i| i + 1)).collect();
+    let mut residual: Vec<(usize, f64)> = (1..P)
+        .map(|q| {
+            let j = log[q] as f64 / cols as f64;
+            let (mut err, mut norm) = (0.0, 0.0);
+            for d in 0..width {
+                let fit: f64 = kept
+                    .iter()
+                    .map(|&k| {
+                        let c = units.iter().fold((0.0, 0.0), |s, &(u, fraction)| {
+                            let z = turn(-(k as f64) * fraction);
+                            (s.0 + table[u * width + d] * z.0, s.1 + table[u * width + d] * z.1)
+                        });
+                        let z = turn(k as f64 * j);
+                        (c.0 * z.0 - c.1 * z.1) / cols as f64
+                    })
+                    .sum();
+                err += (table[q * width + d] - fit).powi(2);
+                norm += table[q * width + d].powi(2);
+            }
+            (q, (err / norm).sqrt())
+        })
+        .collect();
+    residual.sort_by(|x, y| y.1.total_cmp(&x.1));
+    fields.push(residual[..3].iter().map(|(q, r)| format!("{q}:{r:.3}")).collect::<Vec<_>>().join(" "));
     fields.join(",")
 }
 

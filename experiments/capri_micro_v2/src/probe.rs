@@ -89,8 +89,8 @@ pub fn row(
     let gd = root.iter().filter(|&&r| r < adamw.epsilon).count() as f64 / root.len() as f64;
     let pre: Vec<f64> = root.iter().map(|r| 1.0 / (r + adamw.epsilon).sqrt()).collect();
     let ones = vec![1.0; root.len()];
-    let lambda_pre = top_eigenvalue(engine, &split.train, &state.params, &pre, 1e-3)?;
-    let lambda_plain = top_eigenvalue(engine, &split.train, &state.params, &ones, 1e-3)?;
+    let lambda_pre = top_eigenvalue(engine, &split.train, &state.params, &pre, 1e-5)?;
+    let lambda_plain = top_eigenvalue(engine, &split.train, &state.params, &ones, 1e-5)?;
 
     // S2: group norms and the size of the momentum step lr·m̂/(√v̂ + ε) against them.
     let step: Vec<f64> =
