@@ -27,9 +27,9 @@ struct Summary {
     final_heldout: usize,
 }
 
-const CURVE: &str = "width,depth,hidden,seed,lr,wd,epoch,train_correct,train_loss,heldout_correct,heldout_loss";
+const CURVE: &str = "width,depth,hidden,seed,lr,wd,eps,epoch,train_correct,train_loss,heldout_correct,heldout_loss";
 const SUMMARY: &str =
-    "width,depth,hidden,seed,lr,wd,epochs,first_full,lapses_after,last_miss,final_train,final_heldout,seconds";
+    "width,depth,hidden,seed,lr,wd,eps,epochs,first_full,lapses_after,last_miss,final_train,final_heldout,seconds";
 
 /// Train `seed` for `epochs` epochs of ten updates at a constant `adamw.rate`, scoring both halves
 /// after each epoch, and append each epoch's row to `curve`.
@@ -58,8 +58,8 @@ fn run(
         let (heldout, heldout_loss) = engine.score(&split.heldout)?;
         writeln!(
             curve,
-            "{width},{depth},{hidden},{seed},{},{},{epoch},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}",
-            adamw.rate, adamw.decay
+            "{width},{depth},{hidden},{seed},{},{},{},{epoch},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}",
+            adamw.rate, adamw.decay, adamw.epsilon
         )?;
         let full = train == HALF && heldout == HALF;
         if full {
@@ -81,10 +81,10 @@ fn run(
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
-        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD...".into());
+        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]...".into());
     };
     if cmd != "train" || trials.is_empty() {
-        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD...".into());
+        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]...".into());
     }
     let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
     let epochs: usize = epochs.parse()?;
@@ -106,8 +106,14 @@ fn main() -> Result<()> {
     let cuda = Cuda::new()?;
     println!("Capri-Micro v2 {name}, {} weights, on {}", shape.parameters(), cuda.name());
     for trial in trials {
-        let (rate, decay) = trial.split_once(':').ok_or("a trial is LR:WD")?;
-        let adamw = AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: 1e-8 };
+        let fields: Vec<&str> = trial.split(':').collect();
+        let (rate, decay, epsilon) = match fields[..] {
+            [rate, decay] => (rate, decay, "1e-8"),
+            [rate, decay, epsilon] => (rate, decay, epsilon),
+            _ => return Err("a trial is LR:WD or LR:WD:EPS".into()),
+        };
+        let adamw =
+            AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? };
         for &seed in &seeds {
             let start = Instant::now();
             let s = run(&cuda, shape, seed, adamw, epochs, &mut curve)?;
@@ -116,11 +122,11 @@ fn main() -> Result<()> {
             let first = s.first_full.map_or("".into(), |e| e.to_string());
             writeln!(
                 summary,
-                "{},{},{},{seed},{rate},{decay},{epochs},{first},{},{},{},{},{seconds:.1}",
+                "{},{},{},{seed},{rate},{decay},{epsilon},{epochs},{first},{},{},{},{},{seconds:.1}",
                 shape.width, shape.depth, shape.hidden, s.lapses, s.last_miss, s.final_train, s.final_heldout
             )?;
             println!(
-                "lr {rate} wd {decay} seed {seed}: first full {first:>4}, lapses after {:>4}, last miss {:>4}, \
+                "lr {rate} wd {decay} eps {epsilon} seed {seed}: first full {first:>4}, lapses after {:>4}, last miss {:>4}, \
                  final {}/{} train, {}/{} held out, {seconds:.1}s",
                 s.lapses, s.last_miss, s.final_train, HALF, s.final_heldout, HALF
             );

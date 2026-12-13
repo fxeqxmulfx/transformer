@@ -25,8 +25,8 @@ The weights start as Capri Initialization v1: the table and each `Up` of varianc
 
 Training follows the Capri-Micro protocol of `experiments/rotate90_analytic`: the split of the
 seed, minibatches of 512 (ten updates an epoch), the mean cross-entropy, and AdamW with
-`β = (0.9, 0.98)`, `ε = 10⁻⁸`, one decoupled decay for every weight and a rate that is constant
-from the first update. After each epoch the trainer scores both halves of the table, 4,656
+`β = (0.9, 0.98)`, `ε = 10⁻⁸` unless a trial sets it, one decoupled decay for every weight and a
+rate that is constant from the first update. After each epoch the trainer scores both halves of the table, 4,656
 equations each. A run is *full* at an epoch where it answers all 9,312 equations, its first
 highest logit at the quotient.
 
@@ -51,10 +51,11 @@ Checks (`cargo test --release -- --include-ignored`, the GPU tests are ignored b
 
 ```sh
 cargo build --release
-target/release/capri-micro-v2 train 16 4 16 runs/OUT 11,17,23 EPOCHS LR:WD...
+target/release/capri-micro-v2 train 16 4 16 runs/OUT 11,17,23 EPOCHS LR:WD[:EPS]...
 ```
 
-`train` appends one row per epoch to `OUT/w16-d4-h16-curves.csv` (both halves' counts and mean
+A trial `0.01:0:1e-4` trains at rate 0.01, decay 0 and Adam's `ε = 10⁻⁴`; `0.01:0` keeps
+`ε = 10⁻⁸`. `train` appends one row per epoch to `OUT/w16-d4-h16-curves.csv` (both halves' counts and mean
 losses) and one row per run to `OUT/w16-d4-h16-summary.csv`: the first full epoch, the epochs
 after it that miss some equation, the last such epoch and the final counts.
 
