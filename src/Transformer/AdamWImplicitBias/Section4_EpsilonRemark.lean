@@ -44,15 +44,29 @@ theorem sq_add_sub_le {β₂ v₀ g ε : ℝ} (hβ₀ : 0 ≤ β₂) (hβ₁ : �
 example := sq_add_sub_le (β₂ := 1 / 2) (v₀ := 1) (g := 1) (ε := 1) (by norm_num) (by norm_num)
   zero_le_one zero_le_one
 
-/-- §4.1, after the remark on `ε`: with `|g_t| ≤ G`, both `v_t` and `v_1` in `[0, G²]`, the
+/-- §4.1, after the remark on `ε`: with `|g_t| ≤ G`, so `v_t, v_1 ≤ G²`, the
 logarithms in Lemma 4.2 for `v'_t = (√v_t + ε)²` are at most `2 ln((G + ε)/ε)`, logarithmic in
-`1/ε`. -/
-theorem abs_log_ratio_le {G ε a b : ℝ} (hε : 0 < ε) (ha : 0 ≤ a) (haG : a ≤ G ^ 2)
-    (hb : 0 ≤ b) (hbG : b ≤ G ^ 2) (hG : 0 ≤ G) :
+`1/ε`. The source has `v_t ≥ 0` as well; the bound does not need it. -/
+theorem abs_log_ratio_le {G ε a b : ℝ} (hε : 0 < ε) (haG : a ≤ G ^ 2) (hbG : b ≤ G ^ 2)
+    (hG : 0 ≤ G) :
     |log ((√a + ε) ^ 2 / (√b + ε) ^ 2)| ≤ 2 * log ((G + ε) / ε) := by
-  sorry
+  have hp : ε ≤ √a + ε := by linarith [Real.sqrt_nonneg a]
+  have hq : ε ≤ √b + ε := by linarith [Real.sqrt_nonneg b]
+  have hpG : √a + ε ≤ G + ε := by linarith [Real.sqrt_le_sqrt haG, Real.sqrt_sq hG]
+  have hqG : √b + ε ≤ G + ε := by linarith [Real.sqrt_le_sqrt hbG, Real.sqrt_sq hG]
+  have hp0 : 0 < √a + ε := hε.trans_le hp
+  have hq0 : 0 < √b + ε := hε.trans_le hq
+  rw [Real.log_div (by positivity) (by positivity), Real.log_pow, Real.log_pow,
+    Real.log_div (by linarith) hε.ne']
+  have h1 := Real.log_le_log hp0 hpG
+  have h2 := Real.log_le_log hε hp
+  have h3 := Real.log_le_log hq0 hqG
+  have h4 := Real.log_le_log hε hq
+  push_cast
+  rw [abs_le]
+  constructor <;> linarith
 
-example := abs_log_ratio_le (G := 1) (a := 1) (b := 0) one_pos zero_le_one (by norm_num)
-  le_rfl (by norm_num) zero_le_one
+example := abs_log_ratio_le (G := 1) (a := 1) (b := 0) one_pos (by norm_num)
+  (by norm_num) zero_le_one
 
 end Transformer.AdamWImplicitBias
