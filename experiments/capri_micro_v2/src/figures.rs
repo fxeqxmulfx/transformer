@@ -1,7 +1,8 @@
 //! The data of the Field Notes article “Capri-Micro divides with Dirichlet clocks”, read from a
 //! `--hold` cohort directory (`runs/hold` of S13): for each seed, its hold summary, the clock, the
-//! weakest held-out cell and the units at the stop checkpoint, and its held-out loss curve; for the
-//! first seed, four units through training and its held-out cells. One JSON object, written by
+//! weakest held-out cell and the units at the stop checkpoint, row 0 and candidate 0 at epoch 0 and
+//! at the stop (`row_zero`), and its held-out loss curve; for the first seed, four units through
+//! training and its held-out cells. One JSON object, written by
 //! hand: the crate has no serializer.
 
 use crate::Result;
@@ -10,6 +11,7 @@ use crate::decompose::{self, Parts};
 use crate::engine::State;
 use crate::model::Shape;
 use crate::neurons;
+use crate::row_zero::{self, RowZero};
 use std::path::Path;
 
 /// `log 2 / 4656`: below this mean held-out loss, every held-out cell has its label above 1/2.
@@ -129,6 +131,33 @@ fn units_summary(params: &[f32], shape: Shape) -> String {
     )
 }
 
+fn row_zero_summary(r: &RowZero) -> String {
+    format!(
+        "{{\"margin\":{},\"lead\":{},\"vote\":{},\"axis\":{},\"cosine\":{},\"zeroCos\":{},\"frequencies\":{},\
+         \"dimension\":{},\"share\":{},\"below\":{},\"zeroRival\":{}}}",
+        number(r.margin),
+        list(r.lead, number),
+        list(r.vote, number),
+        number(r.axis),
+        number(r.cosine),
+        number(r.zero_cos),
+        list(&r.frequencies, |k| k.to_string()),
+        r.dimension,
+        number(r.share),
+        number(r.below),
+        r.zero_rival,
+    )
+}
+
+/// Row 0 and candidate 0 at epoch 0 and at the stop.
+fn row_zero_fields(start: &[f32], stop: &[f32], shape: Shape) -> String {
+    format!(
+        "\"rowZero\":{{\"start\":{},\"stop\":{}}}",
+        row_zero_summary(&row_zero::read(start, shape)),
+        row_zero_summary(&row_zero::read(stop, shape)),
+    )
+}
+
 /// The held-out loss every tenth epoch and at the ends, the epochs with a wrong answer as runs,
 /// and the certificate crossings, over the cohort's run and its continuation if there is one.
 fn curve_fields(points: &[Point]) -> String {
@@ -218,19 +247,21 @@ pub fn export(shape: Shape, dir: &Path) -> Result<String> {
         let split = Split::new(seed.parse()?);
         let held = decompose::held_mask(&split);
         let params = State::load(&ckpt.join(format!("e{stop:06}.bin")))?.params;
+        let initial = State::load(&ckpt.join("e000000.bin"))?.params;
         let mut points = read_curve(&curves, Some(seed))?;
         let continuation = dir.join(format!("cont-s{seed}")).join("curve.csv");
         if continuation.exists() {
             points.extend(read_curve(&continuation, None)?);
         }
         seeds.push(format!(
-            "{{\"seed\":{seed},\"stop\":{stop},\"firstFull\":{},\"lapsesAfter\":{},\"lastMiss\":{},\"continued\":{},{},{},{}}}",
+            "{{\"seed\":{seed},\"stop\":{stop},\"firstFull\":{},\"lapsesAfter\":{},\"lastMiss\":{},\"continued\":{},{},{},{},{}}}",
             f[8],
             f[9],
             f[10],
             points.last().map_or(stop, |p| p.epoch),
             logits_fields(&params, shape, &held),
             units_fields(&params, shape),
+            row_zero_fields(&initial, &params, shape),
             curve_fields(&points),
         ));
         if first.is_none() {

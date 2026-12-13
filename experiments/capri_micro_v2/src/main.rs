@@ -18,6 +18,7 @@ mod neurons;
 mod probe;
 mod recipe;
 mod rest;
+mod row_zero;
 mod spectrum;
 mod sphere;
 mod velocity;

@@ -17,6 +17,30 @@ export interface UnitSummary {
   readonly frequencies: readonly (readonly [number, number])[];
 }
 
+/**
+ * Row 0 and candidate 0 on one checkpoint. A score is the sum of three terms, ordered a, b, block:
+ * ⟨r_a, r_q⟩, ⟨J r_b, r_q⟩ and g⟨RMSNorm(Down · SiLU(Up · x₀)), r_q⟩.
+ */
+export interface RowZero {
+  /** The smallest margin over the cells (0, b), whose answer is 0. */
+  readonly margin: number;
+  /** The mean over b of candidate 0's lead over the strongest rival of (0, b), in each term. */
+  readonly lead: Triple;
+  /** The identity vote: over the cells with a ≠ 0 and b ≠ 1, the mean of s(a) − mean over q ≠ 0 of s(q), in each term. */
+  readonly vote: Triple;
+  /** |mean of the nonzero rows r_q|² / 128, their mean pairwise cosine, and cos(r_0, that mean). */
+  readonly axis: number;
+  readonly cosine: number;
+  readonly zeroCos: number;
+  /** The frequencies k ≥ 1 carrying at least 5% of the nonzero rows' power without the constant, the dimension of the span of their waves Σ_q cos(2πk · log q / 96) r_q and Σ_q sin(…) r_q, and r_0's share of power in that span. */
+  readonly frequencies: readonly number[];
+  readonly dimension: number;
+  readonly share: number;
+  /** On the rows a ≠ 0: the smallest z_answer − z_0, and the number of cells where 0 is the strongest rival. */
+  readonly below: number;
+  readonly zeroRival: number;
+}
+
 export interface SeedRun {
   readonly seed: number;
   /** The epoch at which the run had held every answer for 1,000 epochs, and stopped. */
@@ -43,6 +67,8 @@ export interface SeedRun {
   /** Mean lift of the label by the a, b and rest parts over the training and held-out cells with a ≠ 0. */
   readonly lift: { readonly train: Triple; readonly held: Triple };
   readonly units: UnitSummary;
+  /** Row 0 and candidate 0 at epoch 0 and at the stop. */
+  readonly rowZero: { readonly start: RowZero; readonly stop: RowZero };
   readonly curve: {
     readonly epochs: readonly number[];
     readonly heldLoss: readonly number[];

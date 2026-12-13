@@ -151,7 +151,17 @@ phases, the weakest held-out cell split into parts, the smallest margins, the la
 summary of the units; its held-out loss every tenth epoch, with `DIR/cont-sSEED/curve.csv` appended
 when there is one, the epochs with a wrong answer and the most cells wrong in each run of them,
 and when the loss first falls below
-`log 2 / 4656` and when it stays there. For the first seed it adds four units' `u`, `v`, `w` at
+`log 2 / 4656` and when it stays there. At epoch 0 and at the stop it reads row 0 and candidate 0,
+which the clock leaves out (`src/row_zero.rs`), splitting each score into the a term
+`⟨r_a, r_q⟩`, the b term `⟨J r_b, r_q⟩` and the block term: row 0's smallest margin and the mean
+lead of candidate 0 over each cell's strongest rival in each term; the identity vote
+`s(a) − mean_{q≠0} s(q)` over the cells with `a ≠ 0`, `b ≠ 1`; the common axis of the nonzero
+rows (`|mean|² / 128`, their mean cosine, `cos(r_0, mean)`); `r_0`'s share of power in the span of
+the rows' waves at the frequencies with at least 5% of their power without the constant, beside
+`dimension / 128` for a random direction; and on the other rows, the smallest `z_answer − z_0` and
+the cells where 0 is the strongest rival. `cargo test --release row_zero -- --ignored` checks
+on seed 11's stop checkpoint that the three terms keep the margin 0.5681 of the cell (68, 52).
+For the first seed it adds four units' `u`, `v`, `w` at
 epochs 0, 250, 2750 and the stop, and its held-out cells. The article's copy is regenerated with
 
 ```sh
