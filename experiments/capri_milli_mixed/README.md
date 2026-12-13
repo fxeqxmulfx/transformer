@@ -171,11 +171,13 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | `divide/l32-w128-f128-s0-u30k` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 32 | 30,000 | 0 | `q` at `c` |
 | `divide/l2-f128-s0-u20k-quotient-first` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 2 | 20,000 | 0 | `a / b` at `b` until all 9,312 pairs are answered, then `q` at `c` |
 | `quotient-only/l4-w128-f128-b2048-lr1e-3-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 22,735 | 0 | `a / b` at `b` of 4,656 pairs, 2,048 windows an update, rate `10⁻³`, decay 0: 10,000 epochs, or until every held-out pair is answered |
+| `quotient-only/l4-w128-f128-b2048-lr1e-2-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 20,750 of 22,735 | 0 | as the one above it, rate `10⁻²` |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
-lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The third's log and GPU
-power are in `runs/`, its command in `command.txt` beside them. AdamW has `β = (0.9, 0.98)` and
-`ε = 10⁻⁸` in all three, on the warmup-stable-decay schedule of `capri_milli_v2`.
+lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The third's and fourth's
+logs and GPU power are in `runs/`, their commands in `command.txt` beside them. AdamW has
+`β = (0.9, 0.98)` and `ε = 10⁻⁸` in all four, on the warmup-stable-decay schedule of
+`capri_milli_v2`.
 
 ## Findings
 
@@ -196,3 +198,12 @@ them for a report. The held-out half stays at chance through the 10,000 epochs: 
 it answered, 1.07% at the end, against 1.03%. Its loss rises from 12.6 at update 250 to 27.4 at
 update 15,250 and falls in the cooldown to 14.3: the model grows surer of wrong answers. So the
 run never stopped early. 22,735 updates took about 17 s with the reports, at about 188 W.
+
+At ten times the rate, `10⁻²`, still without weight decay, the same model generalizes, slowly and
+at the peak rate. It answers every trained pair at update 1,000, epoch 440, and after it but for 4
+of the reports, at worst 94.2% of them; the held-out half climbs from chance: past 2% at update
+4,500 (epoch 1,979), 10% at 10,000, 50% at 14,500 (epoch 6,378), 90% at 16,750 and 99% at 19,250
+(epoch 8,467), while its loss falls from 21.8 at update 500 to 0.03 at 20,000. At update 20,750, epoch 9,127, it answers all 4,656 held-out pairs,
+and the run stops, 289 updates into the cooldown that begins after update 20,461, at 96% of the
+peak rate. Without weight decay, this model learns `a / b` of half of the pairs at `10⁻²` and not
+at `10⁻³` in 10,000 epochs, of one seed each.
