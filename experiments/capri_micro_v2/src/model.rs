@@ -50,7 +50,8 @@ fn rms_norm(row: &[f64]) -> Vec<f64> {
     row.iter().map(|x| x / s).collect()
 }
 
-fn silu(x: f64) -> f64 {
+/// SiLU, `x σ(x)`.
+pub fn silu(x: f64) -> f64 {
     x / (1.0 + (-x).exp())
 }
 
@@ -89,20 +90,26 @@ pub fn loss(w: &[f64], shape: Shape, rows: &[[u32; 3]]) -> f64 {
 /// The pre-activations `Up_l · x` of every block for `a / b`, in binary64, block after block (S7l
 /// of `task.md`).
 pub fn preactivations(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<Vec<f64>> {
+    trace(w, shape, a, b).into_iter().map(|(pre, _)| pre).collect()
+}
+
+/// For each block, the pre-activations `Up_l · x` and the normalized write
+/// `RMSNorm(Down_l · SiLU(Up_l · x))` for `a / b`, in binary64 (S9 of `task.md`).
+pub fn trace(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<(Vec<f64>, Vec<f64>)> {
     let Shape { width, depth, hidden } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
     let (ra, rb) = (row(a as usize), row(b as usize));
     let mut x: Vec<f64> = (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
     let g = shape.gain();
-    let mut pres = Vec::with_capacity(depth);
+    let mut blocks = Vec::with_capacity(depth);
     for l in 0..depth {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
         let pre: Vec<f64> = (0..hidden).map(|k| (0..width).map(|j| x[j] * up[j * hidden + k]).sum()).collect();
         let write: Vec<f64> =
             (0..width).map(|j| (0..hidden).map(|k| silu(pre[k]) * down[k * width + j]).sum()).collect();
         let write = rms_norm(&write);
-        x.iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
-        pres.push(pre);
+        x.iter_mut().zip(&write).for_each(|(x, v)| *x += g * v);
+        blocks.push((pre, write));
     }
-    pres
+    blocks
 }

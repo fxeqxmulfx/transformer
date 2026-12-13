@@ -170,6 +170,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
 - Recipe that holds (S8): stop the flow inside the clean window. `wsd=600-1200` (rate to 0 by
   e1200, flow time τ = 900) holds 10/10 for good. τ < 576 freezes unsettled seeds, and τ > 1845
   freezes seed 29 inside its drift; both edges were confirmed. Loss changes do not hold.
+- Dirichlet basis (S9): the units compute in it, not only the table. On 10 seeds Up
+  pre-activations are 88–99% on 4 pairs of χ_k1(a)χ_k2(b), against 7–14% through ψ. SiLU makes
+  χ(a/b) and χ(ab) equally, and the writes keep χ(a/b) (0.67–0.78 by block 3) and drop χ(ab).
+  The basis appears with the solve and does not change in drifts.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -626,3 +630,67 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     optimizer jumps, and freezing Up only delays the drift. Limits: 10 seeds of one shape. The
     window is measured, not derived. No train-only signal of its edges was found, and the edges
     depend on the seed (seed 29's right edge is the earliest seen).
+- S9: does the model compute in the Dirichlet basis, beyond the table (S3)? (`characters`,
+  `src/characters.rs`.)
+  - Method:
+    - each hidden signal u(a,b) on a,b ≠ 0, indexed by (log₅ a, log₅ b), gets a 2D DFT over
+      ℤ/96, which gives its power on χ_k1(a)χ_k2(b);
+    - classes: a (k2 = 0), b (k1 = 0), quotient (k1 + k2 ≡ 0, a function of a/b), product
+      (k1 = k2), other;
+    - top8 is the share of the 8 strongest products, as a median over units; the control is the
+      same through ψ_r1(a)ψ_r2(b) on 97×97;
+    - signals: pre = Up_l·x, act = SiLU(pre), write = RMSNorm(Down·act) channels; binary64,
+      label-free.
+  - Tests:
+    - `characters_land_in_their_class`: χ(a/b) by modular inverse → quotient; χ(ab) → product;
+      3 + χ(a) → a, with Parseval; ψ(a−b) → additive top8 1, multiplicative < 0.05;
+    - `first_block_preactivations_are_sums`: block-0 pre is exactly f(a) + g(b), block 1's is
+      not.
+  - Runs:
+    - `runs/probe-s7/characters-s{11,29}{,-flow}.{csv,txt}`: e0–2500, and the flow to eq 50000;
+    - `runs/recipe-cap7/characters-s*.{csv,txt}`: 10 seeds at e2500 (cap=7 recipe).
+  - Init (e0): pre top8 is 0.16–0.19 through χ and 0.15–0.17 through ψ; quotient ≤ 0.002 for
+    every signal.
+  - Trained (s11, s29 at e100–2500; 10 cap7 seeds at e2500): pre top8 is 0.88–0.99 through χ
+    against 0.07–0.14 through ψ, in every block. The peaks are at the table's frequencies:
+    - s11: (0,±26), (0,±24), (±5,∓5), (±44,∓44);
+    - s29: (±14,0), (0,±19), (±45,∓45), (±38,∓38), and (±28,∓28), with 28 = 2·14 a SiLU
+      harmonic;
+    - s23's table uses 48, the Legendre symbol.
+  - Path of a/b (10 seeds):
+    - block-0 pre is f(a) + g(b) exactly (quotient 0);
+    - SiLU makes quotient and product in equal parts: block-0 act 0.089–0.111 against
+      0.084–0.100;
+    - the write keeps the quotient and drops the product: block-0 write 0.34–0.50 against
+      0.020–0.024;
+    - the write quotient rises with depth to 0.67–0.78 in block 3 (product ≤ 0.013); the pre
+      quotient goes 0 → 0.03–0.05 → 0.09–0.18 → 0.16–0.46.
+  - Writes are less concentrated: block-3 write top8 is 0.69–0.80 (ψ 0.02–0.05) and other is
+    0.07–0.12. In block-0 writes, a alone stays at 0.36–0.50 while b alone is 0.03–0.11.
+    Unexplained; a guess is that it cancels ⟨r_a, r_q⟩, not checked.
+  - Timing:
+    - s29 at e20 (train 894/4656): block-0 pre top8 0.59, block-3 write quotient 0.51;
+    - s11 at e20 (train 469): 0.23 and 0.006; at e30 (train 3478): 0.71 and 0.34.
+
+    The basis appears with the solve.
+  - Drifts: no change of basis. The s29 flow at e1500/e2000 (inside drift 1) and at e5500/e6000
+    (eq 22500/25000, around drift 2 at eq 22865) matches the neighbouring checkpoints and seed 11
+    to within 0.01–0.03 in every class share and top8. The drift moves coefficients inside the
+    basis (cf. S7c, S7l).
+  - The `key` column (products of the table's 4 strongest frequencies) is fragile, because the
+    table's ranking changes along the flow:
+    - s29: 14 leaves the top 4 by eq 20000, while block-0 units still peak at 14;
+    - s11: 24 is replaced by 10 at eq 35000, while block 2 still peaks at (0,±24).
+
+    Use top8 instead.
+  - Result S9: yes, for the units and not only for the table. On 10 seeds:
+    - every Up pre-activation is 88–99% on 4 conjugate pairs of products χ_k1(a)χ_k2(b), against
+      7–14% through additive characters;
+    - SiLU makes χ(a/b) and χ(ab) terms equally;
+    - the writes keep χ(a/b) (quotient 0.67–0.78 by block 3) and drop χ(ab) (≤ 0.013).
+
+    This is the multiplicative clock: cos(ω log a), cos(ω log b) → product →
+    cos(ω(log a − log b)). Limits:
+    - one shape and one recipe (8 seeds only under cap=7);
+    - shares, not a proof;
+    - the dynamics are not decomposed by character.

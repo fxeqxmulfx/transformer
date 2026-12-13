@@ -105,6 +105,29 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
+`characters W D H OUT.csv FILE.bin...` (`src/characters.rs`, S9 of `task.md`) reads the hidden
+signals of each checkpoint through products of characters. The signals are:
+- each pre-activation `Up_l · x`;
+- its SiLU;
+- each channel of the normalized write `RMSNorm(Down_l · SiLU(Up_l · x))`.
+
+On the units `a, b ≠ 0`, ordered by `(log₅ a, log₅ b)`, the Fourier transform over `ℤ/96 × ℤ/96`
+gives a signal's power on each product `χ_{k₁}(a) χ_{k₂}(b)`. Without the constant, the power
+falls in five classes:
+- `a` alone (`k₂ = 0`);
+- `b` alone (`k₁ = 0`);
+- the quotient (`k₁ + k₂ ≡ 0`, a function of `a / b`);
+- the product (`k₁ = k₂`, a function of `a b`);
+- the rest.
+
+The file also gives the share of the 8 strongest products, and the same share through the additive
+characters `ψ_{r₁}(a) ψ_{r₂}(b)` on all `97 × 97` cells as a control. It gives one row per signal
+and one per block and kind of signal. Two tests check it:
+- `χ(a/b)`, computed with the modular inverse, lands in the quotient; `χ(ab)` lands in the
+  product; `3 + χ(a)` lands in `a` with the right powers; `ψ(a − b)` spreads over the
+  multiplicative products;
+- block 0's pre-activations are exactly `f(a) + g(b)`, and block 1's are not.
+
 Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
 `src/average.rs`, `src/lazy.rs`, `src/velocity.rs`):
 
@@ -303,3 +326,28 @@ their last miss: 8/10. τ = 900 and τ = 1800 hold 10/10. τ = 2000 (`wsd=1500-2
 inside its drift, which the flow starts at τ = 1845. The margin caps stop by themselves, but at a
 time the margins set: three seeds at cap 6, and one at cap 7, stop with a held-out cell wrong.
 The window (576, 1845) is measured on these 10 seeds, not derived.
+
+**The units compute in Dirichlet characters.** `characters` (S9 of `task.md`) reads every hidden
+signal through the products `χ_{k₁}(a) χ_{k₂}(b)` of multiplicative characters, and through
+additive ones as a control. The table holds the 10 seeds of `cap=7` at epoch 2500, and
+initialization for seeds 11 and 29. The top-8 shares are medians over the units of a block:
+
+| Signal | Top 8, `χ` | Top 8, `ψ` | Quotient `k₁ + k₂ ≡ 0` | Product `k₁ = k₂` |
+| --- | ---: | ---: | ---: | ---: |
+| any signal at initialization | 0.14–0.19 | 0.13–0.17 | ≤ 0.002 | ≤ 0.002 |
+| `Up₀ · x` | 0.96–0.99 | 0.10–0.12 | 0 | 0 |
+| `SiLU(Up₀ · x)` | 0.83–0.90 | 0.09–0.10 | 0.09–0.11 | 0.08–0.10 |
+| write of block 0 | 0.62–0.71 | 0.08–0.14 | 0.34–0.50 | 0.02 |
+| `Up₃ · x` | 0.88–0.94 | 0.07–0.14 | 0.16–0.46 | ≤ 0.01 |
+| write of block 3 | 0.69–0.80 | 0.02–0.05 | 0.67–0.78 | ≤ 0.013 |
+
+The chain runs in three steps:
+- each pre-activation lies on a few products of the table's own frequencies, and block 0's is
+  exactly a sum `f(a) + g(b)`;
+- SiLU makes functions of `a / b` and of `a b` in equal parts;
+- the writes keep the quotient and drop the product.
+
+This is a clock on logarithms: `cos(ω log a)` and `cos(ω log b)` become `cos(ω (log a − log b))`.
+The basis appears with the solve (seed 29: epoch 20, train 894/4656; seed 11: epoch 30). It does
+not change in seed 29's drifts: these move coefficients inside it. Limits: one shape, eight of the
+ten seeds only under `cap=7`, and the dynamics have not been decomposed by character.

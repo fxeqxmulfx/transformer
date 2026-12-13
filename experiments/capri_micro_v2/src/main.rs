@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod average;
+mod characters;
 mod data;
 mod drift;
 mod edge;
@@ -474,6 +475,30 @@ fn units(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `characters WIDTH DEPTH HIDDEN OUT.csv FILE.bin...` (S9 of `task.md`): every pre-activation,
+/// SiLU and write channel of each checkpoint read through products of characters, one row of
+/// `characters::HEADER` each in `OUT.csv`, and a summary per block on the standard output. The
+/// epoch is read from the file name `e*.bin`.
+fn characters(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, out, files @ ..] = args else {
+        return Err("usage: characters WIDTH DEPTH HIDDEN OUT.csv FILE.bin...".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let mut out = std::fs::File::create(out)?;
+    writeln!(out, "{}", characters::HEADER)?;
+    for file in files {
+        let file = Path::new(file);
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let (rows, summary) = characters::checkpoint(epoch, &State::load(file)?.params, shape);
+        for row in rows {
+            writeln!(out, "{row}")?;
+        }
+        summary.iter().for_each(|line| println!("{line}"));
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -561,6 +586,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "influence") {
         return influence(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "characters") {
+        return characters(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
