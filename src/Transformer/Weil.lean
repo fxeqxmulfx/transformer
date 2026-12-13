@@ -40,6 +40,7 @@ public import Transformer.Weil.PowWeilRoot
 public import Transformer.Weil.RadicalUnit
 public import Transformer.Weil.PowRadical
 public import Transformer.Weil.Hyperbola
+public import Transformer.Weil.EvenQuartic
 public import Transformer.Weil.TwoVariable
 
 /-!
@@ -164,7 +165,9 @@ Only the roots of `f` count, not their multiplicities:
   `PowWeilRoot`;
 * `Hyperbola`: `|∑_μ φ(μ) η(a ((μ + b)² − δ))| ≤ 2 √p` for `φ ≠ 1`, `η` the Legendre symbol and
   `δ ≠ 0`, by the points `((s + δ/s)/2, (δ/s − s)/2)` of `w² = v² − δ` and `PowRadical` at
-  `X^{p − 2} (X² − 2 b X + δ)`.
+  `X^{p − 2} (X² − 2 b X + δ)`;
+* `EvenQuartic`: `|∑_ν χ(ν) η(a ((ν² + b)² − δ))| ≤ 4 √p` for every `χ`: `0` for `χ(−1) = −1`, and
+  for `χ = ψ²` the sum over `μ = ν²` is `∑_μ ψ(μ) η(G(μ)) + ∑_μ (ψ η)(μ) η(G(μ))`.
 
 Two variables:
 

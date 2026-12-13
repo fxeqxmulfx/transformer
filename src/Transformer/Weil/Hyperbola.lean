@@ -66,16 +66,15 @@ theorem sum_mul_card_sq_eq_sub_sq (hp : p ≠ 2) {δ : ZMod p} (hδ : δ ≠ 0) 
     field_simp
     ring
 
-/-- **Weil's bound for `φ(μ) η(G(μ))`, `G` quadratic**: for `p` odd, `φ ≠ 1`, `η` the Legendre
-symbol and `δ ≠ 0`, `|∑_μ φ(μ) η(a ((μ + b)² − δ))| ≤ 2 √p`. -/
-theorem norm_sum_mulChar_mul_quadraticChar_le (hp : p ≠ 2) {φ : MulChar (ZMod p) ℂ} (hφ : φ ≠ 1)
+/-- **The hyperbola identity**: for `p` odd, any character `φ` and `δ ≠ 0`,
+`∑_μ φ(μ) η(a ((μ + b)² − δ)) = η(a) (∑_{s ≠ 0} φ((s + δ/s)/2 − b) − ∑_v φ(v − b))`. -/
+theorem sum_mulChar_mul_quadraticChar_eq (hp : p ≠ 2) (φ : MulChar (ZMod p) ℂ)
     {a b δ : ZMod p} (hδ : δ ≠ 0) :
-    ‖∑ μ, φ μ * (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ)
-      (a * ((μ + b) ^ 2 - δ))‖ ≤ 2 * √p := by
+    ∑ μ, φ μ * (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ) (a * ((μ + b) ^ 2 - δ)) =
+      (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ) a *
+        (∑ s ∈ univ.filter (· ≠ (0 : ZMod p)), φ ((s + δ / s) / 2 - b) - ∑ v, φ (v - b)) := by
   set η := (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ)
   have hF : ringChar (ZMod p) ≠ 2 := by rwa [ZMod.ringChar_zmod_n]
-  have h2 : (2 : ZMod p) ≠ 0 := Ring.two_ne_zero hF
-  have hp3 : 3 ≤ p := by have := (Fact.out : p.Prime).two_le; omega
   have hcard (c : ZMod p) : η c = ((univ.filter fun w : ZMod p => w ^ 2 = c).card : ℂ) - 1 := by
     have h := quadraticChar_card_sqrts hF c
     rw [Set.toFinset_ofPred] at h
@@ -90,12 +89,25 @@ theorem norm_sum_mulChar_mul_quadraticChar_le (hp : p ≠ 2) {φ : MulChar (ZMod
     refine sum_congr rfl fun v _ => ?_
     simp only [Equiv.subRight_apply, sub_add_cancel, map_mul]
     ring
+  rw [hshift]
+  congr 1
+  simp_rw [hcard, mul_sub, mul_one, sum_sub_distrib]
+  rw [sum_mul_card_sq_eq_sub_sq hp hδ (fun v => φ (v - b))]
+
+example := sum_mulChar_mul_quadraticChar_eq (p := 3) (by norm_num) 1 (a := 1) (b := 0) one_ne_zero
+
+/-- **Weil's bound for `φ(μ) η(G(μ))`, `G` quadratic**: for `p` odd, `φ ≠ 1`, `η` the Legendre
+symbol and `δ ≠ 0`, `|∑_μ φ(μ) η(a ((μ + b)² − δ))| ≤ 2 √p`. -/
+theorem norm_sum_mulChar_mul_quadraticChar_le (hp : p ≠ 2) {φ : MulChar (ZMod p) ℂ} (hφ : φ ≠ 1)
+    {a b δ : ZMod p} (hδ : δ ≠ 0) :
+    ‖∑ μ, φ μ * (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ)
+      (a * ((μ + b) ^ 2 - δ))‖ ≤ 2 * √p := by
+  set η := (quadraticChar (ZMod p)).ringHomComp (Int.castRingHom ℂ)
+  have hF : ringChar (ZMod p) ≠ 2 := by rwa [ZMod.ringChar_zmod_n]
+  have h2 : (2 : ZMod p) ≠ 0 := Ring.two_ne_zero hF
+  have hp3 : 3 ≤ p := by have := (Fact.out : p.Prime).two_le; omega
   have hzero : ∑ v, φ (v - b) = 0 :=
     (Equiv.sum_comp (Equiv.subRight b) φ).trans (MulChar.sum_eq_zero_of_ne_one hφ)
-  have hhyp : ∑ v, φ (v - b) * η (v ^ 2 - δ) =
-      ∑ s ∈ univ.filter (· ≠ (0 : ZMod p)), φ ((s + δ / s) / 2 - b) := by
-    simp_rw [hcard, mul_sub, mul_one, sum_sub_distrib, hzero, sub_zero]
-    exact sum_mul_card_sq_eq_sub_sq hp hδ (fun v => φ (v - b))
   set Q : (ZMod p)[X] := C (2 ^ (p - 2)) * X ^ 2 + C (-(2 ^ (p - 2) * (2 * b))) * X +
     C (2 ^ (p - 2) * δ) with hQ
   have hpoly : ∑ s ∈ univ.filter (· ≠ (0 : ZMod p)), φ ((s + δ / s) / 2 - b) =
@@ -130,7 +142,7 @@ theorem norm_sum_mulChar_mul_quadraticChar_le (hp : p ≠ 2) {φ : MulChar (ZMod
     exact Nat.Coprime.coprime_dvd_left hd (Nat.coprime_self_add_left.mpr (Nat.coprime_one_left _))
   have hW := norm_sum_mulChar_eval_le_of_pow_mul_mul hφ monic_X irreducible_X hXQ hco
   rw [natDegree_mul X_ne_zero hQ0, natDegree_X, hQ2] at hW
-  rw [hshift, hhyp, hpoly, norm_mul]
+  rw [sum_mulChar_mul_quadraticChar_eq hp φ hδ, hzero, sub_zero, hpoly, norm_mul]
   calc ‖η a‖ * ‖∑ s, φ ((X ^ (p - 2) * Q).eval s)‖ ≤ 1 * (((1 + 2 : ℕ) : ℝ) - 1) * √p := by
         rw [mul_assoc]
         exact mul_le_mul (DirichletCharacter.norm_le_one _ _) hW (norm_nonneg _) zero_le_one
