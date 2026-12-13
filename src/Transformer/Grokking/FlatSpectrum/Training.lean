@@ -80,6 +80,9 @@ public import Transformer.Grokking.FlatSpectrum.Training.RealEntries
 public import Transformer.Grokking.FlatSpectrum.Training.SignReal
 public import Transformer.Grokking.FlatSpectrum.Training.SignRealRun
 public import Transformer.Grokking.FlatSpectrum.Training.Scope
+public import Transformer.Grokking.FlatSpectrum.Training.AdamPenalty
+public import Transformer.Grokking.FlatSpectrum.Training.AdamSpread
+public import Transformer.Grokking.FlatSpectrum.Training.AdamNuclear
 
 /-! Training the pure factorization with weight decay, `review/flat_spectrum.md`, Lemma 1's
 modeling step and *Training reaches the optimal fit* (added).
@@ -161,6 +164,15 @@ run of width `p` converges a fixed distance below `‖K‖_S1`
 (`exists_pos_ae_tendsto_decayRun_nuclearNorm_add_le`). Below the width `min(m, n)` the claim
 fails: for the squared loss on all cells of the `2 × 2` identity and `0 ≤ λ < 1` no
 factorization of width one is a decayed minimum (`not_isDecayedMin_width_one`).
+
+AdamW with `ε > 0` (WD17). A limit of AdamW with weight decay `λ` is a critical point of
+`L + ε Σ h` for the penalty `h(t) = −|t| − log(1 − λ|t|)/λ` of every real coordinate
+(`adamPenalty`; on paper). Lemma 1 holds for `h` with the weight `λ` and an infimum in place of
+the minimum: `λ ‖X‖_S1` is the infimum of `Σ h(U) + Σ h(V)` over the factorizations
+`X = U Vᴴ` of every width inside the box `λ|·| < 1` (`mul_nuclearNorm_isGLB`), approached by
+spreading the columns thin (`spread`), and attained only at `X = 0`
+(`mul_nuclearNorm_mem_iff`), so no fit of a nonzero matrix has the least penalty
+(`exists_matrixPenalty_lt`).
 
 Any shape (`AnyShape`, item R4 of *Flat kernels of any shape*): the statements above about a
 square kernel with equal singular values use only that `K` is not a minimum of M from `Ω`. They
