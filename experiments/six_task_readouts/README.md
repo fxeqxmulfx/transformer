@@ -270,3 +270,87 @@ What the runs found:
   about the limit.
 - Nothing here proves `‖A‖ = O(p)`. `A(x, y) = η(Δ(x, y))` is a `±1` matrix of size `p²`, and
   its norm is `O(p)` only with square-root cancellation over all four variables.
+
+## The scaling blocks of the generic part
+
+Lean proves `‖A‖ ≤ (9 √p + 7) p` for the generic part (`norm_sum_quadCycleGeneric_le_blocks`,
+`review/flat_spectrum.md`, XS5). `A` is invariant under scaling, so the characters `χ` of
+`𝔽_p^×` split it into blocks, `(p + 1) × (p + 1)` Hermitian matrices on the lines through `0`:
+
+    M_χ(L, L') = Σ_ν χ(ν) A(x_L, ν x_L').
+
+`‖A‖` is at most the largest `‖M_χ‖`, and `M_χ = 0` when `χ(−1) = −1`. Lean bounds every entry by
+`4 √p + 2`, which gives only `O(p^{3/2})` for the norm of a block. The question here: is each
+`‖M_χ‖` of order `p`, and if so, is it because the blocks have an exact structure (all
+singular values alike, as for a multiple of a unitary) or because they behave like random
+matrices?
+
+### What is measured
+
+- **`chi_blocks`** builds every block of `A` and reports, with `n = p + 1`, `H = M M*` and
+  `σ² = tr H / n²` (the mean `|M(L, L')|²`):
+  - `‖M‖` from 400 steps of power iteration on `H`, a lower bound;
+  - the moments `m_k = tr (H / (n σ²))^k / n` for `k = 2, 3, 4`. A multiple of a unitary has
+    `m_k = 1`; a random matrix with independent entries has the Marchenko–Pastur values 2, 5
+    and 14 and `‖M‖ ≈ 2 σ √n`.
+- **`cone_pairing`** tests an exact description of the blocks. In `u = b − d`, `s = b + d`,
+  `Δ(x, y) = q(φ(y) − φ(x))` with `φ(u, s) = (u s, 3 s² + 4 u², u²)` and `q(z) = 9 z₁² + z₂ z₃`, and
+  `Σ_{ξ₁² + 36 ξ₂ ξ₃ = 0} ψ(ξ · w) = p η(q(w)) + p² [w = 0]` (by hand, with quadratic Gauss
+  sums). Splitting the cone `ξ₁² + 36 ξ₂ ξ₃ = 0` and the image of `φ` into their lines predicts,
+  for `χ = θ²`, that the block `B_χ` of the full `[η(Δ)]` is unitarily equivalent to
+
+      K_χ = T_θ* T_θ + T_θη* T_θη − 2p,   T_θ(L*, L) = θ(c(L*, L)),
+
+  where `c(a, b; u, s) = 3 (a s + b u)² + 4 u² (a² − b²)` pairs the line `(a : b)` of the cone with
+  the line `(u : s)`. If so, every block is at least `−2p`, and `‖B_χ‖ = O(p)` exactly when
+  `‖T_θ‖ = O(√p)` for both square roots `θ` of `χ`. The program compares `tr B_χ^k` with
+  `tr K_χ^k` for `k = 1, …, 4`, gives the extreme eigenvalues of `B_χ` (power iteration), and
+  measures `‖T_θ‖²` and the moments of `T_θ* T_θ`, normalized as above. A random `n × n` matrix
+  with entries of modulus 1 has `‖T‖² ≈ 4n` and moments 2, 5 and 14.
+
+### Runs
+
+`cargo run --release --bin chi_blocks -- 31 37 61 101 151 199` writes `runs/chi_blocks/p<p>.md`
+(3.6 s on 12 threads); `cargo run --release --bin cone_pairing -- 31 37 61 101 151 199` writes
+`runs/cone_pairing/p<p>.md` (9.3 s).
+
+### Result
+
+Over the nontrivial even `χ` (the trivial `χ` is close to the mean); `‖M‖`, `σ²`, `λ` and `‖T‖²`
+are divided by `p`:
+
+| `p` | `‖M_χ‖`, range | mean `σ²` | mean `m₂, m₃, m₄` of `M_χ` | `λ_min(B_χ)` ≥ | `λ_max(B_χ)` ≤ | largest `‖T_θ‖²` | mean moments of `T_θ* T_θ` | largest `\|tr B^k / tr K^k − 1\|` |
+| ---: | --- | ---: | --- | ---: | ---: | ---: | --- | ---: |
+| 31 | 2.76–3.64 | 1.72 | 2.49, 9.8, 48 | −1.868 | 3.650 | 3.849 | 1.94, 4.72, 12.85 | 3·10⁻¹⁵ |
+| 37 | 2.87–3.84 | 1.76 | 2.47, 9.4, 45 | −1.817 | 3.790 | 3.895 | 1.95, 4.74, 12.93 | 9·10⁻¹⁵ |
+| 61 | 3.05–3.76 | 1.85 | 2.46, 9.3, 44 | −1.826 | 3.802 | 3.931 | 1.97, 4.84, 13.33 | 9·10⁻¹⁵ |
+| 101 | 3.07–3.88 | 1.91 | 2.44, 9.1, 42 | −1.883 | 3.914 | 3.948 | 1.98, 4.89, 13.48 | 1·10⁻¹⁴ |
+| 151 | 3.25–3.87 | 1.94 | 2.48, 9.5, 45 | −1.863 | 3.861 | 3.978 | 1.99, 4.94, 13.73 | 3·10⁻¹⁴ |
+| 199 | 3.33–3.85 | 1.95 | 2.50, 9.7, 47 | −1.872 | 3.872 | 3.991 | 1.99, 4.95, 13.80 | 3·10⁻¹⁴ |
+
+What the runs found:
+
+- **Every block has norm 3–4`p`, with no upward trend up to 199.** The odd blocks vanish to
+  `3·10⁻¹⁴`. The entries have mean square about `2p`, so the blocks are far from the trivial
+  `(p + 1) · O(√p)`.
+- **The blocks have no exact structure.** Their moments (about 2.5, 9.5, 46) are far from a
+  multiple of a unitary (1, 1, 1) and stable in `p`.
+- **The prediction `B_χ ≅ T_θ* T_θ + T_θη* T_θη − 2p` holds to rounding** at every prime, and
+  the spectrum of each block lies between −1.9`p` and 3.9`p`. So the large side is the top, and
+  it is set by `‖T_θ‖`.
+- **`T_θ` behaves like a random matrix with entries of modulus 1.** The moments of `T_θ* T_θ`
+  approach the Marchenko–Pastur values 2, 5 and 14, and `‖T_θ‖² / p` approaches the edge 4
+  (3.85 at 31, 3.99 at 199). So `‖M_χ‖ = O(p)` holds here for the reason a random matrix has
+  norm `O(√n)`, not through an algebraic identity.
+
+### What this does not show
+
+- The powers of `B_χ` and `K_χ` agree in four traces, not in the whole spectrum, and the
+  identity behind them is by hand here.
+- The norms and extreme eigenvalues come from power iteration, so they are lower bounds, and six
+  primes up to 199 say nothing about the limit.
+- `‖T_θ‖ = O(√p)` is the optimal operator norm for a matrix of values of a multiplicative
+  character of a two-variable polynomial. `c` is irreducible over the algebraic closure, so it is
+  not a quadratic function of a single group law `t ⋆ τ` on the lines, and `T_θ` is not visibly a
+  convolution (by hand). Weil's estimate on the entries of `T_θ* T_θ`, one-variable character
+  sums, gives only `‖T_θ‖ = O(p^{3/4})`, the `O(p^{3/2})` that Lean has for the blocks.
