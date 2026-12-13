@@ -5,6 +5,7 @@
 mod average;
 mod characters;
 mod data;
+mod decompose;
 mod drift;
 mod edge;
 mod engine;
@@ -475,6 +476,37 @@ fn units(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `decompose WIDTH DEPTH HIDDEN SEED OUT FILE.bin...` (S10 of `task.md`): the logits of each
+/// checkpoint split into the task, bias, `a`, `b` and rest parts (`decompose`). It writes one row of
+/// `decompose::HEADER` per checkpoint in `OUT.csv`, with the change since the previous file, and
+/// the task part's character amplitudes and phases in `OUT-frequencies.csv`. The split of `SEED`
+/// marks the held-out cells.
+fn decompose(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, seed, out, files @ ..] = args else {
+        return Err("usage: decompose WIDTH DEPTH HIDDEN SEED OUT FILE.bin...".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let held = decompose::held_mask(&Split::new(seed.parse()?));
+    let mut rows = std::fs::File::create(format!("{out}.csv"))?;
+    writeln!(rows, "{}", decompose::HEADER)?;
+    let mut frequencies = std::fs::File::create(format!("{out}-frequencies.csv"))?;
+    let names: Vec<String> = (1..=48).map(|k| format!("amp{k}")).chain((1..=48).map(|k| format!("phase{k}"))).collect();
+    writeln!(frequencies, "epoch,{}", names.join(","))?;
+    let mut previous: Option<decompose::Reading> = None;
+    for file in files {
+        let file = Path::new(file);
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let reading = decompose::read(decompose::model_logits(&State::load(file)?.params, shape), &held);
+        let (row, amplitudes, summary) = decompose::row(epoch, &reading, previous.as_ref(), &held);
+        writeln!(rows, "{row}")?;
+        writeln!(frequencies, "{amplitudes}")?;
+        println!("{summary}");
+        previous = Some(reading);
+    }
+    Ok(())
+}
+
 /// `characters WIDTH DEPTH HIDDEN OUT.csv FILE.bin...` (S9 of `task.md`): every pre-activation,
 /// SiLU and write channel of each checkpoint read through products of characters, one row of
 /// `characters::HEADER` each in `OUT.csv`, and a summary per block on the standard output. The
@@ -586,6 +618,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "influence") {
         return influence(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "decompose") {
+        return decompose(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "characters") {
         return characters(&args[1..]);

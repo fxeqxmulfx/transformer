@@ -174,6 +174,11 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   pre-activations are 88–99% on 4 pairs of χ_k1(a)χ_k2(b), against 7–14% through ψ. SiLU makes
   χ(a/b) and χ(ab) equally, and the writes keep χ(a/b) (0.67–0.78 by block 3) and drop χ(ab).
   The basis appears with the solve and does not change in drifts.
+- Dynamics by character (S10): the logits split into a task part f(a/(bq)) =
+  Σ_k c_k χ_k(a)χ̄_k(b)χ̄_k(q), with phases 0 and a uniform margin that rises monotonically
+  (12 → 15.4 along the flow, at nearly constant ‖A‖₂), and a cell-specific rest. The rest has RMS
+  ≈ 2.6 on train and held-out cells alike, makes 70% of the late motion, and carries both drifts
+  in full. Held-out margin ≥ task margin(A) − rest deviation: Γ lives in the rest.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -694,3 +699,66 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     - one shape and one recipe (8 seeds only under cap=7);
     - shares, not a proof;
     - the dynamics are not decomposed by character.
+- S10: training dynamics by character (`decompose`, `src/decompose.rs`).
+  - Method:
+    - take z̃, the logits on units a,b,q ≠ 0 less each cell's mean over q;
+    - split z̃ into 5 orthogonal parts:
+      - task f(log a − log b − log q) = Σ_k c_k χ_k(a)χ̄_k(b)χ̄_k(q); the same margin for every
+        cell, task margin = f(0) − max_{d≠0} f(d);
+      - bias h(q);
+      - a-part (a,q);
+      - b-part (b,q);
+      - rest;
+    - the same split for the train gradient p − y in the logits and for Δz̃ between checkpoints;
+    - the weakest held-out cell's margin change splits exactly between the parts;
+    - A_k = 2|c_k|, with phases arg c_k.
+  - Tests:
+    - `parts_find_their_terms_and_are_orthogonal`;
+    - `a_margin_change_is_split_between_the_parts`, with exact hand values.
+  - Runs: `runs/probe-s7/decompose-s{11,29}{,-flow}{.csv,-frequencies.csv,.txt}`.
+  - Init: a 0.54, b 0.40 (⟨r_a, r_q⟩ and ⟨J r_b, r_q⟩: x₀ copies its inputs); task 0.
+  - Solve, one character first:
+    - s29: χ_19 alone, A 0.56 (e15) → 8.5 (e20) → 15.6 (e30). The task share goes 0 → 0.86 by
+      e20, but the task margin is 0.07 (19·5 ≡ −1, rival d = 5) and train is 894/4656. χ_14
+      enters at e40 (6.6), with train 4312.
+    - s11: χ_26 first (e25–30), with 5 and 24 just behind; task share 0.12 (e25) → 0.67 (e30) →
+      0.89 (e40).
+  - e40–1250:
+    - characters keep entering (s29: 45, 38, 28; s11: 44, 48), and amplitude leaves the first
+      ones (s29 χ_19 15.6 → 5.8; s11 χ_26 12.3 → 7.0);
+    - the task margin goes 2.5 → 12.1 (s29) and 4.9 → 11.9 (s11);
+    - |arg c_k| ≤ 0.09: every character peaks at the label.
+  - Late flow (eq 1250 → 50000):
+    - ‖A‖₂ stays nearly constant (s29 14.5–15.4, s11 14.1–14.9);
+    - the task margin goes 12.1 → 15.4 (s29) and 11.9 → 15.6 (s11), so margin/‖A‖₂ rises
+      monotonically, 0.81 → 1.00 and 0.80 → 1.10;
+    - amplitude is redistributed: s29 χ_14 9.8 → 4.9, χ_28 3.2 → 7.5, χ_38 5.4 → 8.2; s11 χ_5
+      10.0 → 7.6, χ_10 < 0.3 → 4.8;
+    - the a-part falls 0.084 → 0.057.
+  - Rest:
+    - its share of the z̃ power is 0.05–0.06, but its RMS per logit is 2.5–2.8, the same on train
+      and held-out cells: s29 2.80/2.83 (e1250) and 2.66/2.71 (eq 50000); s11 gap ≤ 0.006;
+    - it does not shrink late (s29 2.54 at eq 7500 → 2.66 at eq 50000);
+    - held-out min ≈ task margin − rest deviation (s29 at eq 50000: 15.4 against −0.96).
+  - Motion:
+    - the rest's share of ‖Δz̃‖² goes 0.35–0.38 (eq 1250–2500) → 0.68–0.74 (from eq 20000);
+      the task share goes 0.56 → 0.04;
+    - gradient: rest share 0.83 → 0.88, task 0.16 → 0.11; at e5–30 about half is task.
+  - Drifts are rest:
+    - (92,1), flow eq 1250–5000: rest −0.52, −0.54, −1.46, with task +0.12…+0.41; recovery
+      eq 5000–7500: rest +2.32 of dm +2.16;
+    - (14,1), eq 20000–22500: dm −3.98 = rest −3.95, task +0.04, others ≤ 0.07;
+    - the real run (e1250–1750: rest −2.24, −1.49) and s11's (45,45) dip (rest −0.56, −0.32)
+      split the same way.
+  - Result S10: the dynamics split in two.
+    - (i) The task part is a clock with phases 0. Its uniform margin rises monotonically
+      (12 → 15.4) as amplitude is redistributed at nearly constant ‖A‖₂; it generalizes
+      exactly.
+    - (ii) A cell-specific rest of RMS ≈ 2.6, equal on train and held-out cells, makes 70% of
+      the late motion, takes 83–88% of the gradient, and carries both drifts in full.
+
+    A held-out cell fails where its rest deviation exceeds the task margin. For a proof: margin
+    ≥ task margin(A) − max rest deviation. The first term is a function of 48 amplitudes; the
+    second is Γ in another form. Open:
+    - the best margin/‖A‖₂ within the characters in use (not computed);
+    - the source of the rest (S9: off-class products in the writes).

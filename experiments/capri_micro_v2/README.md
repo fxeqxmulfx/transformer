@@ -128,6 +128,27 @@ and one per block and kind of signal. Two tests check it:
   multiplicative products;
 - block 0's pre-activations are exactly `f(a) + g(b)`, and block 1's are not.
 
+`decompose W D H SEED OUT FILE.bin...` (`src/decompose.rs`, S10 of `task.md`) follows the logits
+through characters. On the units `a, b, q ≠ 0`, it takes the logits less each cell's mean over
+`q` and splits them into five orthogonal parts:
+- the task part, a function of `a / (b q)` alone, that is `Σ_k c_k χ_k(a) χ̄_k(b) χ̄_k(q)`. It
+  gives every cell the same margin, the *task margin*;
+- the bias, a function of `q`;
+- the `a` part, a function of `(a, q)` less the bias;
+- the `b` part, a function of `(b, q)` less the bias;
+- the rest, which differs from cell to cell.
+
+For each checkpoint `OUT.csv` gives:
+- the parts' shares of the power and the task margin with its rival offset;
+- the least margins and the rest's size on each half;
+- the same split for the training gradient in the logits, and for the change since the previous
+  file;
+- the change in the margin of the weakest held-out cell, divided exactly between the parts.
+
+`OUT-frequencies.csv` gives the task part's amplitude `2|c_k|` and phase for each character. Two
+tests check that each kind of term lands in its part, that the parts are orthogonal, and that a
+known change to one cell is divided between the parts in the amounts computed by hand.
+
 Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
 `src/average.rs`, `src/lazy.rs`, `src/velocity.rs`):
 
@@ -351,3 +372,32 @@ This is a clock on logarithms: `cos(ω log a)` and `cos(ω log b)` become `cos(�
 The basis appears with the solve (seed 29: epoch 20, train 894/4656; seed 11: epoch 30). It does
 not change in seed 29's drifts: these move coefficients inside it. Limits: one shape, eight of the
 ten seeds only under `cap=7`, and the dynamics have not been decomposed by character.
+
+**The training dynamics in characters: a clock that generalizes, and a rest that does not.**
+`decompose` (S10 of `task.md`) splits the logits into a task part, a function of `a / (b q)` and
+hence of the characters `χ_k(a) χ̄_k(b) χ̄_k(q)`, and parts that depend on the cell. Seeds 11 and 29,
+the real runs to epoch 2500, and the flows to equivalent epoch 50000:
+- At initialization the logits copy the inputs. The `a` and `b` parts, `⟨r_a, r_q⟩` and
+  `⟨J r_b, r_q⟩`, hold 0.54 and 0.40 of the power.
+- The solve recruits characters one at a time. Seed 29 builds `χ_19` alone, from amplitude 0.56
+  at epoch 15 to 15.6 at epoch 30, and by epoch 20 the task part already holds 0.86 of the power.
+  But one character cannot separate the classes: `19 · 5 ≡ −1`, so the task margin stays 0.07.
+  `χ_14` arrives at epoch 40 (amplitude 6.6), when 4312 of 4656 training cells are right. More
+  characters follow (45, 38, 28), and amplitude moves away from the first ones. Every phase stays
+  within 0.09 of 0: each character peaks at the label.
+- Late, the task part is a clock that only improves. The ℓ² norm of its amplitudes holds at
+  14–15, while the task margin rises 12.1 → 15.4 (seed 29) and 11.9 → 15.6 (seed 11). The flow
+  moves amplitude between characters: in seed 29, `χ_14` 9.8 → 4.9 and `χ_38` 5.4 → 8.2; in seed
+  11 a new character, `χ_10`, grows to 4.8. This margin is the same on every cell, held-out or
+  not.
+- The rest is the part that differs from cell to cell. It is small in power (0.05–0.06) but has
+  an RMS of 2.5–2.8 per logit, the same on training and held-out cells, and it does not shrink
+  late. From equivalent epoch 20000 it makes 68–74% of the logits' motion, and 83–88% of the
+  training gradient lies in it.
+- Both drifts of seed 29 are rest. Cell (14,1) loses 3.98 of margin over equivalent epochs
+  20000–22500: 3.95 of it is rest, and the task part gains 0.04. The first drift, its recovery,
+  and seed 11's dips divide the same way.
+
+So a held-out cell is right as long as its rest deviation stays below the task margin. The task
+margin is a function of about 48 amplitudes and grows. The rest is where the generalization gap
+`Γ` lives.

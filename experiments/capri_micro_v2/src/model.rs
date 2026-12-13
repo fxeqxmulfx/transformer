@@ -56,7 +56,6 @@ pub fn silu(x: f64) -> f64 {
 }
 
 /// The 97 logits of `a / b`, in binary64: the reference the GPU kernels are checked against.
-#[cfg(test)]
 pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
     let Shape { width, depth, hidden } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
