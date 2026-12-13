@@ -417,7 +417,7 @@ impl Recipe {
             mm!(t, 0, 0, 0, (r, WIDTH, WIDTH, 1), &dout, &weight(s.out(l), WIDTH * WIDTH)?, &*u, da, sx, sf)?;
             let gains = p.part(s.gains() + l * HEADS..s.gains() + (l + 1) * HEADS)?;
             #[rustfmt::skip]
-            k.att.attend_back(Grid::of([w, 1, 1], [16, 4, 3]), &a.qkv, &kept.a.part(lw..lw + rw)?, &*da, &ang.cosv,
+            k.att.attend_back(Grid::of([w / 4, 1, 1], [16, 4, 4]), &a.qkv, &kept.a.part(lw..lw + rw)?, &*da, &ang.cosv,
                               &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv, doffset,
                               &mut dgain.part_mut(l * HEADS..(l + 1) * HEADS)?, QK_EPS as f32)?;
             mm!(t, 0, 0, 1, (r, 3 * WIDTH, WIDTH, 1), &dqkv, &weight(s.q(l), 3 * WIDTH * WIDTH)?, &*u, dx, sx, sf)?;

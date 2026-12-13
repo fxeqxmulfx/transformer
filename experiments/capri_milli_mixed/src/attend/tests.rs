@@ -163,7 +163,7 @@ fn attention_matches_plain_functions() -> Result<()> {
     let gda = cuda.upload(&words(&da))?;
     let mut gd = cuda.alloc::<u32>(rows * 3 * D / 2)?;
     let (mut goff, mut ggn) = (cuda.upload(&[0f32; BANDS])?, cuda.upload(&[0f32; HEADS])?);
-    k.attend_back(Grid::of([windows, 1, 1], [16, 4, 3]), &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff, &mut ggn, eps as f32)?;
+    k.attend_back(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff, &mut ggn, eps as f32)?;
     let mut want = vec![0.0; rows * 3 * D];
     let (mut doff, mut doff_abs) = ([0.0; BANDS], [0.0; BANDS]);
     let (mut dgain, mut dgain_abs) = ([0.0; HEADS], [0.0; HEADS]);

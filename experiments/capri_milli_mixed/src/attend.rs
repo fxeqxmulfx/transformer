@@ -179,9 +179,9 @@ pub mod kernels {
     /// The backward of `attend`, of `da`, the gradient of its output `a`: into `dqkv` the
     /// gradients of `Q`, `K` and `V`, through the norms, LeRoPE and SSMax, and added to `doffset`
     /// and `dgain` those of LeRoPE's offsets, by `theta`, and of the heads' gains. It recomputes
-    /// `S` and `P` as `attend` does. A block is `[16][4][3]`, of window `ctaid.x` of `W =
-    /// nctaid.x`: lane `tid.x` of head `tid.y`, writing `Q`, `K` or `V` by `tid.z`; the block sums
-    /// its offsets' and gains' gradients in shared memory first.
+    /// `S` and `P` as `attend` does. A block is `[16][4][4]`, as of `attend`: lane `tid.x` of head
+    /// `tid.y` of window `4 ctaid.x + tid.z` of `W = 4 nctaid.x`, writing the lane's channels of
+    /// `Q`, `K` and `V`; the block sums its offsets' and gains' gradients in shared memory first.
     pub extern "ptx-kernel" fn attend_back(
         qkv: *const u32,
         a: *const u32,
@@ -197,8 +197,10 @@ pub mod kernels {
         eps: f32,
     ) {
         let sums: shared<[f32; 32], 16>;
+        let stage: shared<[u32; 2304], 16>;
         let (x, y, z, e, w, big, m, nr, base): (u32, u32, u32, u32, u32, u32, u32, u32, u32);
-        let (past, second, isq, isv): (pred, pred, pred, pred);
+        let sb: u32;
+        let (past, second): (pred, pred);
         let at: u64;
         let (wq, wk, wv, wo, wd): (u32, u32, u32, u32, u32);
         let (q, k, v, o, d): ([f32; 6], [f32; 6], [f32; 6], [f32; 6], [f32; 6]);
@@ -211,17 +213,19 @@ pub mod kernels {
         let (dq, dk, dv): ([f32; 6], [f32; 6], [f32; 6]);
         let (top, total): (f32, f32);
         let pk: bf16x2;
-        let word: [u32; 3];
+        // The words of Q, K and V of the three positions, Q's first.
+        let word: [u32; 9];
         mov.u32(x, tid.x);
         mov.u32(y, tid.y);
         mov.u32(z, tid.z);
-        mov.u32(w, ctaid.x);
+        mov.u32(e, ctaid.x);
+        mad.lo.u32(w, e, 4, z);
         mov.u32(big, nctaid.x);
+        shl.b32(big, big, 2);
         and.b32(m, x, 7);
         setp.ge.u32(second, x, 8);
         selp.f32(sig, 1.0, -1.0, second);
-        setp.lt.u32(isq, z, 1);
-        setp.ge.u32(isv, z, 2);
+        mov.u32(sb, stage);
         mov.u32(base, sums);
         // The block's sums, of bands 0 to 15 and then of heads 0 to 3, start at 0.
         setp.gt.u32(past, z, 0);
@@ -263,7 +267,7 @@ pub mod kernels {
         if past {
             bra(loaded);
         }
-        setp.ge.u32(past, z, 3);
+        setp.ge.u32(past, z, 4);
         if past {
             bra(loaded);
         }
@@ -366,71 +370,103 @@ pub mod kernels {
             round2(dq[2 * t], dq[2 * t + 1]);
             round2(dk[2 * t], dk[2 * t + 1]);
             round2(dv[2 * t], dv[2 * t + 1]);
+            cvt.rn.bf16x2.f32(pk, dv[2 * t + 1], dv[2 * t]);
+            mov.b32(word[6 + t], pk);
         }
-        // Through the norm, LeRoPE and SSMax of the group's part, Q or K: with `n` the normed
+        // Through the norm, LeRoPE and SSMax of Q (`part` 0), then of K: with `n` the normed
         // channel, `n'` and the gradient's `h'` of the one it turns with, of lane `x ± 8`,
         // `y = n cos + sig n' sin` and `y' = n' cos − sig n sin` the turned two, the gradient of
-        // `n` is `h cos − sig h' sin`, of `h = g scale`; of the angle, `sig h y'` of each channel.
+        // `n` is `h cos − sig h' sin`, of `h = g scale`; of the angle, `sig h y'` of each channel,
+        // summed in `acc` of Q's and in `acc` of K's apart.
         let (n, g, hh, dn): ([f32; 2], [f32; 2], [f32; 2], [f32; 2]);
-        let (np, hp, yv, yp, acc): ([f32; 2], [f32; 2], [f32; 2], [f32; 2], [f32; 2]);
+        let (np, hp, yv, yp): ([f32; 2], [f32; 2], [f32; 2], [f32; 2]);
+        let acc: [f32; 4];
         let (r, dg, part, t0): (f32, f32, f32, f32);
-        mov.f32(acc[0], 0.0);
-        mov.f32(acc[1], 0.0);
+        for i in 0..4 {
+            mov.f32(acc[i], 0.0);
+        }
         mov.f32(dg, 0.0);
-        for t in 0..3 {
-            selp.f32(r, rq[t], rk[t], isq);
-            mul.rn.f32(scale, gh, sm[t]);
-            selp.f32(scale, scale, 1.0, isq);
-            for c in 0..2 {
-                selp.f32(n[c], q[2 * t + c], k[2 * t + c], isq);
-                mul.rn.f32(n[c], n[c], r);
-                selp.f32(g[c], dq[2 * t + c], dk[2 * t + c], isq);
-                mul.rn.f32(hh[c], g[c], scale);
-                shfl.sync.bfly.b32(np[c], n[c], 8, 31, 0xffffffff);
-                shfl.sync.bfly.b32(hp[c], hh[c], 8, 31, 0xffffffff);
+        for qk in 0..2 {
+            for t in 0..3 {
+                if qk == 0 {
+                    mov.f32(r, rq[t]);
+                    mul.rn.f32(scale, gh, sm[t]);
+                } else {
+                    mov.f32(r, rk[t]);
+                    mov.f32(scale, 1.0);
+                }
+                for c in 0..2 {
+                    if qk == 0 {
+                        mul.rn.f32(n[c], q[2 * t + c], r);
+                        mov.f32(g[c], dq[2 * t + c]);
+                    } else {
+                        mul.rn.f32(n[c], k[2 * t + c], r);
+                        mov.f32(g[c], dk[2 * t + c]);
+                    }
+                    mul.rn.f32(hh[c], g[c], scale);
+                    shfl.sync.bfly.b32(np[c], n[c], 8, 31, 0xffffffff);
+                    shfl.sync.bfly.b32(hp[c], hh[c], 8, 31, 0xffffffff);
+                }
+                for c in 0..2 {
+                    mul.rn.f32(t0, np[c], sn[2 * t + c]);
+                    mul.rn.f32(t0, t0, sig);
+                    fma.rn.f32(yv[c], n[c], cs[2 * t + c], t0);
+                    mul.rn.f32(t0, n[c], sn[2 * t + c]);
+                    mul.rn.f32(t0, t0, sig);
+                    neg.f32(t0, t0);
+                    fma.rn.f32(yp[c], np[c], cs[2 * t + c], t0);
+                    mul.rn.f32(t0, hp[c], sn[2 * t + c]);
+                    mul.rn.f32(t0, t0, sig);
+                    neg.f32(t0, t0);
+                    fma.rn.f32(dn[c], hh[c], cs[2 * t + c], t0);
+                    mul.rn.f32(t0, hh[c], yp[c]);
+                    mul.rn.f32(t0, t0, sig);
+                    fma.rn.f32(acc[2 * qk + c], t0, th[2 * t + c], acc[2 * qk + c]);
+                }
+                if qk == 0 {
+                    dot(part, g[0], g[1], yv[0], yv[1]);
+                    fma.rn.f32(dg, part, sm[t], dg);
+                }
+                dot(part, dn[0], dn[1], n[0], n[1]);
+                mul.rn.f32(part, part, 0.03125);
+                for c in 0..2 {
+                    mul.rn.f32(t0, n[c], part);
+                    sub.rn.f32(t0, dn[c], t0);
+                    mul.rn.f32(g[c], t0, r);
+                }
+                cvt.rn.bf16x2.f32(pk, g[1], g[0]);
+                mov.b32(word[3 * qk + t], pk);
             }
-            for c in 0..2 {
-                mul.rn.f32(t0, np[c], sn[2 * t + c]);
-                mul.rn.f32(t0, t0, sig);
-                fma.rn.f32(yv[c], n[c], cs[2 * t + c], t0);
-                mul.rn.f32(t0, n[c], sn[2 * t + c]);
-                mul.rn.f32(t0, t0, sig);
-                neg.f32(t0, t0);
-                fma.rn.f32(yp[c], np[c], cs[2 * t + c], t0);
-                mul.rn.f32(t0, hp[c], sn[2 * t + c]);
-                mul.rn.f32(t0, t0, sig);
-                neg.f32(t0, t0);
-                fma.rn.f32(dn[c], hh[c], cs[2 * t + c], t0);
-                mul.rn.f32(t0, hh[c], yp[c]);
-                mul.rn.f32(t0, t0, sig);
-                fma.rn.f32(acc[c], t0, th[2 * t + c], acc[c]);
-            }
-            dot(part, g[0], g[1], yv[0], yv[1]);
-            fma.rn.f32(dg, part, sm[t], dg);
-            dot(part, dn[0], dn[1], n[0], n[1]);
-            mul.rn.f32(part, part, 0.03125);
-            for c in 0..2 {
-                mul.rn.f32(t0, n[c], part);
-                sub.rn.f32(t0, dn[c], t0);
-                mul.rn.f32(g[c], t0, r);
-                selp.f32(g[c], dv[2 * t + c], g[c], isv);
-            }
-            cvt.rn.bf16x2.f32(pk, g[1], g[0]);
-            mov.b32(word[t], pk);
         }
         // The angles' gradients of lanes x and x + 8, of one band, summed into the block's sums,
-        // by the groups of Q and K; the gains' of the groups of Q, by their first lane.
-        shfl.sync.bfly.b32(t0, acc[0], 8, 31, 0xffffffff);
-        add.rn.f32(acc[0], acc[0], t0);
-        shfl.sync.bfly.b32(t0, acc[1], 8, 31, 0xffffffff);
-        add.rn.f32(acc[1], acc[1], t0);
-        setp.ge.u32(past, z, 2);
+        // Q's and then K's; the gains' by the first lane of each head. The words of each position
+        // go to `stage` as the block's four windows have them in `dqkv`, of rows of 192 words:
+        // window `z`, then Q, K and V, then head `y`, then lane `x`.
+        for i in 0..4 {
+            shfl.sync.bfly.b32(t0, acc[i], 8, 31, 0xffffffff);
+            add.rn.f32(acc[i], acc[i], t0);
+        }
+        setp.ge.u32(past, z, 4);
         if past {
             bra(summed);
         }
         setp.ge.u32(past, y, 4);
         if past {
             bra(summed);
+        }
+        setp.ge.u32(past, x, 16);
+        if past {
+            bra(summed);
+        }
+        mul.lo.u32(e, z, 192);
+        mad.lo.u32(e, y, 16, e);
+        add.u32(e, e, x);
+        mad.lo.u32(e, e, 4, sb);
+        for t in 0..3 {
+            for part in 0..3 {
+                let o = (4 * (768 * t + 64 * part)) as u32;
+                st.shared.b32([e + o], word[3 * part + t]);
+            }
         }
         setp.ge.u32(past, x, 8);
         if past {
@@ -439,11 +475,9 @@ pub mod kernels {
         mad.lo.u32(e, x, 8, base);
         red.shared.add.f32([e], acc[0]);
         red.shared.add.f32([e + 4], acc[1]);
+        red.shared.add.f32([e], acc[2]);
+        red.shared.add.f32([e + 4], acc[3]);
         label(banded);
-        setp.ge.u32(past, z, 1);
-        if past {
-            bra(summed);
-        }
         setp.gt.u32(past, x, 0);
         if past {
             bra(summed);
@@ -483,7 +517,9 @@ pub mod kernels {
         mad.wide.u32(at, x, 4, dgain);
         red.global.add.f32([at], s);
         label(reduced);
-        // Position t's word at `192 (t W + w) + 64 part + 16 head + x`, as `attend` writes its own.
+        // Position t's 768 words of the block's windows at `192 (t W + 4 ctaid.x)` on, three a
+        // thread, `3 i` on of thread `i = 64 z + 16 y + x`: a loop whose round writes position t's
+        // and goes a grid of the blocks past it.
         setp.ge.u32(past, x, 16);
         if past {
             bra(done);
@@ -492,14 +528,20 @@ pub mod kernels {
         if past {
             bra(done);
         }
-        setp.ge.u32(past, z, 3);
+        setp.ge.u32(past, z, 4);
         if past {
             bra(done);
         }
-        mul.lo.u32(e, w, 192);
-        mad.lo.u32(e, z, 64, e);
-        mad.lo.u32(e, y, 16, e);
-        add.u32(e, e, x);
+        let (i, from): (u32, u32);
+        let out: [u32; 3];
+        shl.b32(i, z, 6);
+        mad.lo.u32(i, y, 16, i);
+        add.u32(i, i, x);
+        mul.lo.u32(i, i, 3);
+        mad.lo.u32(from, i, 4, sb);
+        mov.u32(e, ctaid.x);
+        mul.lo.u32(e, e, 768);
+        add.u32(e, e, i);
         mul.lo.u32(big, big, 192);
         mov.u32(nr, 0);
         label(each);
@@ -507,15 +549,20 @@ pub mod kernels {
         if past {
             bra(done);
         }
+        ld.shared.b32(out[0], [from]);
+        ld.shared.b32(out[1], [from + 4]);
+        ld.shared.b32(out[2], [from + 8]);
         mad.wide.u32(at, e, 4, dqkv);
-        st.global.b32([at], word[0]);
-        mov.b32(word[0], word[1]);
-        mov.b32(word[1], word[2]);
+        st.global.b32([at], out[0]);
+        st.global.b32([at + 4], out[1]);
+        st.global.b32([at + 8], out[2]);
+        add.u32(from, from, 3072);
         add.u32(e, e, big);
         add.u32(nr, nr, 1);
         bra(each);
         label(done);
     }
+
 
     /// Of a position's `Q` and `K` channels, `q` and `k`: `rq` and `rk`, their inverse RMS over
     /// the head, and `qs` and `kr`, LeRoPE of `q rq` times `scale` and of `k rk`, by the cosines

@@ -89,7 +89,8 @@ one after another on the null stream:
   lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
   AdamW, and LeRoPE's angles.
 - `attend.rs`: causal attention of a head of a window, 16 lanes, with the per-head RMSNorm of Q
-  and K, LeRoPE and SSMax inside; its backward recomputes S and P and sums the offsets' and
+  and K, LeRoPE and SSMax inside; its backward recomputes S and P, a thread a lane of Q, K and V
+  together, writes them through shared memory, three words a thread, and sums the offsets' and
   gains' gradients in shared memory first.
 
 The numbers follow the CUDA program: BF16 weights, activations and their gradients, FP32
@@ -152,6 +153,7 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | --- | ---: | ---: | ---: |
 | as on the RTX 3050 | 2.86 | 17.6 | 29.3 |
 | the weights' gradients of all blocks at once | 2.22 | 17.7 | 22.9 |
+| attention's backward a thread a lane, not three | 2.09 | 17.3 | 21.6 |
 
 ## Runs
 
