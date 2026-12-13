@@ -1,0 +1,291 @@
+//! Capri-Micro v2 on the GPU: the forward pass, its gradient and AdamW, every number an FP32 one,
+//! with no `unsafe`: each kernel is one kernite proves safe, and each launch checks what the proof
+//! leaves to it.
+
+use crate::Result;
+use crate::data::{HALF, P, Row};
+use crate::gpu::kernels::Kernels;
+use crate::model::{RMS_EPS, Shape};
+use kernite_cuda::{Buffer, Cuda, Grid};
+
+/// AdamW with a constant rate: `β₁`, `β₂` and `ε` of the original trainer, and one decay for every
+/// weight.
+#[derive(Clone, Copy, Debug)]
+pub struct AdamW {
+    pub rate: f64,
+    pub decay: f64,
+    pub beta1: f64,
+    pub beta2: f64,
+    pub epsilon: f64,
+}
+
+/// The weights, their moments and gradient, and the activations of up to `HALF` equations.
+pub struct Engine {
+    k: Kernels,
+    shape: Shape,
+    params: Buffer<f32>,
+    moments: Buffer<f32>,
+    variances: Buffer<f32>,
+    grads: Buffer<f32>,
+    table: Buffer<f32>,
+    a: Buffer<u32>,
+    b: Buffer<u32>,
+    labels: Buffer<u32>,
+    states: Vec<Buffer<f32>>,
+    pres: Vec<Buffer<f32>>,
+    acts: Vec<Buffer<f32>>,
+    writes: Vec<Buffer<f32>>,
+    logits: Buffer<f32>,
+    dlogits: Buffer<f32>,
+    dx: [Buffer<f32>; 2],
+    dtmp: Buffer<f32>,
+    dw: Buffer<f32>,
+    dact: Buffer<f32>,
+    dpre: Buffer<f32>,
+    dclass: Buffer<f32>,
+    dtable: Buffer<f32>,
+    losses: Buffer<f32>,
+    hits: Buffer<u32>,
+    step: u32,
+}
+
+/// A thread for each element of a `rows × cols` matrix: columns along x, rows along y.
+fn matrix(rows: usize, cols: usize) -> Grid {
+    Grid::of([cols.div_ceil(16), rows.div_ceil(16), 1], [16, 16, 1])
+}
+
+/// A thread for each of `n` elements.
+fn line(n: usize) -> Grid {
+    Grid::of([n.div_ceil(256), 1, 1], [256, 1, 1])
+}
+
+impl Engine {
+    pub fn new(cuda: &Cuda, shape: Shape, weights: &[f32]) -> Result<Self> {
+        assert_eq!(weights.len(), shape.parameters());
+        assert!(shape.width % 2 == 0);
+        let k = Kernels::load(cuda)?;
+        let (w, h, d) = (shape.width, shape.hidden, shape.depth);
+        let n = shape.parameters();
+        let alloc = |len: usize| cuda.alloc::<f32>(len);
+        let many = |count: usize, len: usize| (0..count).map(|_| alloc(len)).collect::<std::result::Result<Vec<_>, _>>();
+        Ok(Self {
+            params: cuda.upload(weights)?,
+            moments: alloc(n)?,
+            variances: alloc(n)?,
+            grads: alloc(n)?,
+            table: alloc(P * w)?,
+            a: cuda.alloc(HALF)?,
+            b: cuda.alloc(HALF)?,
+            labels: cuda.alloc(HALF)?,
+            states: many(d + 1, HALF * w)?,
+            pres: many(d, HALF * h)?,
+            acts: many(d, HALF * h)?,
+            writes: many(d, HALF * w)?,
+            logits: alloc(HALF * P)?,
+            dlogits: alloc(HALF * P)?,
+            dx: [alloc(HALF * w)?, alloc(HALF * w)?],
+            dtmp: alloc(HALF * w)?,
+            dw: alloc(HALF * w)?,
+            dact: alloc(HALF * h)?,
+            dpre: alloc(HALF * h)?,
+            dclass: alloc(P * w)?,
+            dtable: alloc(P * w)?,
+            losses: alloc(HALF)?,
+            hits: cuda.alloc(HALF)?,
+            step: 0,
+            k,
+            shape,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn weights(&self) -> Result<Vec<f32>> {
+        Ok(self.params.read()?)
+    }
+
+    #[cfg(test)]
+    pub fn gradient(&self) -> Result<Vec<f32>> {
+        Ok(self.grads.read()?)
+    }
+
+    /// The logits of the last forward pass, `rows × 97`.
+    #[cfg(test)]
+    pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {
+        Ok(self.logits.part(0..rows * P)?.read()?)
+    }
+
+    /// The logits of `rows`, at most `HALF` of them.
+    pub fn forward(&mut self, rows: &[Row]) -> Result<()> {
+        let n = rows.len();
+        assert!(0 < n && n <= HALF);
+        let column = |i: usize| rows.iter().map(|row| row[i]).collect::<Vec<_>>();
+        self.a.part_mut(0..n)?.write(&column(0))?;
+        self.b.part_mut(0..n)?.write(&column(1))?;
+        self.labels.part_mut(0..n)?.write(&column(2))?;
+        let Shape { width: w, depth, hidden: h } = self.shape;
+        let (k, eps) = (&self.k, RMS_EPS as f32);
+        k.norm_rows(matrix(P, w), &self.params.part(0..P * w)?, &mut self.table, P, w, eps)?;
+        k.operands(
+            matrix(n, w),
+            &self.a,
+            &self.b,
+            &self.table,
+            &mut self.states[0].part_mut(0..n * w)?,
+            n,
+            P,
+            w,
+        )?;
+        for l in 0..depth {
+            let (before, after) = self.states.split_at_mut(l + 1);
+            let (x, y) = (&before[l], &mut after[0]);
+            let up = self.params.part(self.shape.up(l)..self.shape.down(l))?;
+            let down = self.params.part(self.shape.down(l)..self.shape.down(l) + h * w)?;
+            k.mm_nn(matrix(n, h), &x.part(0..n * w)?, &up, &mut self.pres[l].part_mut(0..n * h)?, n, w, h)?;
+            k.silu(line(n * h), &self.pres[l].part(0..n * h)?, &mut self.acts[l].part_mut(0..n * h)?, n * h)?;
+            k.mm_nn(
+                matrix(n, w),
+                &self.acts[l].part(0..n * h)?,
+                &down,
+                &mut self.writes[l].part_mut(0..n * w)?,
+                n,
+                h,
+                w,
+            )?;
+            k.residual(
+                matrix(n, w),
+                &x.part(0..n * w)?,
+                &self.writes[l].part(0..n * w)?,
+                &mut y.part_mut(0..n * w)?,
+                n,
+                w,
+                self.shape.gain() as f32,
+                eps,
+            )?;
+        }
+        k.mm_nt(
+            matrix(n, P),
+            &self.states[depth].part(0..n * w)?,
+            &self.table,
+            &mut self.logits.part_mut(0..n * P)?,
+            n,
+            w,
+            P,
+        )?;
+        Ok(())
+    }
+
+    /// The gradient of the mean cross-entropy of the `n` rows of the last forward pass.
+    pub fn backward(&mut self, n: usize) -> Result<()> {
+        let Shape { width: w, depth, hidden: h } = self.shape;
+        let (k, eps) = (&self.k, RMS_EPS as f32);
+        k.xent(
+            matrix(n, P),
+            &self.logits.part(0..n * P)?,
+            &self.labels.part(0..n)?,
+            &mut self.dlogits.part_mut(0..n * P)?,
+            n,
+            P,
+            (1.0 / n as f64) as f32,
+        )?;
+        let dlogits = self.dlogits.part(0..n * P)?;
+        let [d0, d1] = &mut self.dx;
+        k.mm_nn(matrix(n, w), &dlogits, &self.table, &mut d0.part_mut(0..n * w)?, n, P, w)?;
+        k.mm_tn(matrix(P, w), &dlogits, &self.states[depth].part(0..n * w)?, &mut self.dclass, P, n, w)?;
+        let (mut upstream, mut other) = (d0, d1);
+        for l in (0..depth).rev() {
+            let (up, down) = (self.shape.up(l), self.shape.down(l));
+            k.norm_back(
+                matrix(n, w),
+                &self.writes[l].part(0..n * w)?,
+                &upstream.part(0..n * w)?,
+                &mut self.dw.part_mut(0..n * w)?,
+                n,
+                w,
+                self.shape.gain() as f32,
+                eps,
+            )?;
+            let dw = self.dw.part(0..n * w)?;
+            let acts = self.acts[l].part(0..n * h)?;
+            k.mm_tn(matrix(h, w), &acts, &dw, &mut self.grads.part_mut(down..down + h * w)?, h, n, w)?;
+            k.mm_nt(matrix(n, h), &dw, &self.params.part(down..down + h * w)?, &mut self.dact.part_mut(0..n * h)?, n, w, h)?;
+            k.silu_back(
+                line(n * h),
+                &self.pres[l].part(0..n * h)?,
+                &self.dact.part(0..n * h)?,
+                &mut self.dpre.part_mut(0..n * h)?,
+                n * h,
+            )?;
+            let dpre = self.dpre.part(0..n * h)?;
+            let x = self.states[l].part(0..n * w)?;
+            k.mm_tn(matrix(w, h), &x, &dpre, &mut self.grads.part_mut(up..down)?, w, n, h)?;
+            k.mm_nt(matrix(n, w), &dpre, &self.params.part(up..down)?, &mut self.dtmp.part_mut(0..n * w)?, n, h, w)?;
+            k.add(line(n * w), &upstream.part(0..n * w)?, &self.dtmp.part(0..n * w)?, &mut other.part_mut(0..n * w)?, n * w)?;
+            std::mem::swap(&mut upstream, &mut other);
+        }
+        k.operand_grad(
+            matrix(P, w),
+            &self.a.part(0..n)?,
+            &self.b.part(0..n)?,
+            &upstream.part(0..n * w)?,
+            &self.dclass,
+            &mut self.dtable,
+            n,
+            P,
+            w,
+        )?;
+        k.norm_back(
+            matrix(P, w),
+            &self.params.part(0..P * w)?,
+            &self.dtable,
+            &mut self.grads.part_mut(0..P * w)?,
+            P,
+            w,
+            1.0,
+            eps,
+        )?;
+        Ok(())
+    }
+
+    /// One AdamW update of every weight by the gradient of the last backward pass.
+    pub fn update(&mut self, adamw: AdamW) -> Result<()> {
+        self.step += 1;
+        let t = self.step as i32;
+        let n = self.params.len();
+        self.k.adamw(
+            line(n),
+            &mut self.params,
+            &mut self.moments,
+            &mut self.variances,
+            &self.grads,
+            n,
+            (adamw.rate / (1.0 - adamw.beta1.powi(t))) as f32,
+            (1.0 - adamw.rate * adamw.decay) as f32,
+            (1.0 - adamw.beta2.powi(t)).sqrt() as f32,
+            (1.0 - adamw.beta1) as f32,
+            adamw.beta2 as f32,
+            (1.0 - adamw.beta2) as f32,
+            adamw.epsilon as f32,
+        )?;
+        Ok(())
+    }
+
+    /// How many of `rows` the model answers, its first highest logit at the quotient, and their
+    /// mean cross-entropy.
+    pub fn score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
+        self.forward(rows)?;
+        let n = rows.len();
+        self.k.score(
+            line(n),
+            &self.logits.part(0..n * P)?,
+            &self.labels.part(0..n)?,
+            &mut self.losses.part_mut(0..n)?,
+            &mut self.hits.part_mut(0..n)?,
+            n,
+            P,
+        )?;
+        let hits = self.hits.part(0..n)?.read()?;
+        let losses = self.losses.part(0..n)?.read()?;
+        let loss = losses.iter().map(|&l| f64::from(l)).sum::<f64>() / n as f64;
+        Ok((hits.iter().map(|&h| h as usize).sum(), loss))
+    }
+}

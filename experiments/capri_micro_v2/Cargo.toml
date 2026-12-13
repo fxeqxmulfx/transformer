@@ -1,0 +1,18 @@
+[package]
+name = "capri-micro-v2"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace]
+
+[workspace.metadata.kernite]
+name = "capri_micro_v2"
+
+[dependencies]
+kernite-cuda = "=0.10.0"
+kernite-macros = "=0.10.0"
+
+[profile.release]
+opt-level = 3

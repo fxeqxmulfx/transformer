@@ -1,0 +1,93 @@
+//! Capri-Micro v2 and its weights. The equation `a / b` enters as `x₀ = r_a + J r_b`, where
+//! `r_q = RMSNorm(E_q)` is the normalized row of token `q` and `J` turns each pair of channels a
+//! quarter, `(u, v) ↦ (−v, u)`. Each of the `depth` blocks adds a normalized, scaled write,
+//!
+//! ```text
+//! x ← x + g · RMSNorm(Down · SiLU(Up · x)),   g = 1/√(2 · depth),
+//! ```
+//!
+//! and the logit of class `q` is `⟨x, r_q⟩`. This is mask 643 of the normalization search, mask 675
+//! of Capri-Norm without the RMSNorm after the activation. Every RMSNorm has `ε = 10⁻⁵`. The
+//! weights are the table `E` (`97 × width`), then `Up` (`width × hidden`) and `Down`
+//! (`hidden × width`) of each block, each row after row.
+
+use crate::data::P;
+
+/// The `ε` of every RMSNorm.
+pub const RMS_EPS: f64 = 1e-5;
+
+/// Width of the residual stream, number of blocks, width of the FFN.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub width: usize,
+    pub depth: usize,
+    pub hidden: usize,
+}
+
+impl Shape {
+    pub fn parameters(self) -> usize {
+        P * self.width + 2 * self.depth * self.width * self.hidden
+    }
+
+    /// The first weight of the table, of `Up` of block `l`, and of its `Down`.
+    pub fn up(self, l: usize) -> usize {
+        P * self.width + 2 * l * self.width * self.hidden
+    }
+
+    pub fn down(self, l: usize) -> usize {
+        self.up(l) + self.width * self.hidden
+    }
+
+    /// The residual gain, `1/√(2 · depth)`.
+    pub fn gain(self) -> f64 {
+        (2.0 * self.depth as f64).sqrt().recip()
+    }
+}
+
+#[cfg(test)]
+fn rms_norm(row: &[f64]) -> Vec<f64> {
+    let mean = row.iter().map(|x| x * x).sum::<f64>() / row.len() as f64;
+    let s = (mean + RMS_EPS).sqrt();
+    row.iter().map(|x| x / s).collect()
+}
+
+#[cfg(test)]
+fn silu(x: f64) -> f64 {
+    x / (1.0 + (-x).exp())
+}
+
+/// The 97 logits of `a / b`, in binary64: the reference the GPU kernels are checked against.
+#[cfg(test)]
+pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
+    let Shape { width, depth, hidden } = shape;
+    let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
+    let (ra, rb) = (row(a as usize), row(b as usize));
+    let mut x: Vec<f64> =
+        (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
+    let g = shape.gain();
+    for l in 0..depth {
+        let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
+        let act: Vec<f64> = (0..hidden)
+            .map(|k| silu((0..width).map(|j| x[j] * up[j * hidden + k]).sum()))
+            .collect();
+        let write: Vec<f64> =
+            (0..width).map(|j| (0..hidden).map(|k| act[k] * down[k * width + j]).sum()).collect();
+        let write = rms_norm(&write);
+        x.iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
+    }
+    (0..P).map(|q| row(q).iter().zip(&x).map(|(r, x)| r * x).sum()).collect()
+}
+
+/// The mean cross-entropy of `rows`.
+#[cfg(test)]
+pub fn loss(w: &[f64], shape: Shape, rows: &[[u32; 3]]) -> f64 {
+    let total: f64 = rows
+        .iter()
+        .map(|&[a, b, q]| {
+            let z = logits(w, shape, a, b);
+            let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            top - z[q as usize] + z.iter().map(|v| (v - top).exp()).sum::<f64>().ln()
+        })
+        .sum();
+    total / rows.len() as f64
+}
