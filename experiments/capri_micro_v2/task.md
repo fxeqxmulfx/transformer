@@ -991,5 +991,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       weights with √v̂ ≥ ε rounds to 0.000, so the step is lr·m̂/ε, momentum SGD at rate
       lr/ε = 1e5. The scored training loss rounds to 0 in FP32 by e2659 (s23) and e2695 (s31).
     - Reading: 10 of 10 seeds reach a 1000-epoch hold by e8064, which bounds the rate of seeds
-      that never do below 26% (95%), and says nothing of convergence. Whether the held-out
-      minimum stays positive needs longer runs.
+      that never do below 26% (95%). The user (2026-12-13): holding is the long-term behaviour,
+      with at most rare oscillations; the proposed 100,000-epoch run without `--hold` is declined
+      as a false path. Every lapse seen here is one cell near zero margin while the held-out loss
+      falls. The one contrary datum is from another recipe: W32/D4 seed 29 (lr 0.1, ε 3e-4) lapses
+      again from e22871.
