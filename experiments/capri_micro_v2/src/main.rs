@@ -7,6 +7,7 @@ mod engine;
 mod gpu;
 mod model;
 mod probe;
+mod spectrum;
 
 use data::{HALF, Sampler, Split};
 use engine::{AdamW, Engine, State};
@@ -101,11 +102,12 @@ fn adamw(trial: &str) -> Result<AdamW> {
     Ok(AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? })
 }
 
-/// `metrics WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS`: one row of `probe::HEADER` for each checkpoint
-/// `DIR/e*.bin` of that run, in `DIR/metrics.csv`.
-fn metrics(args: &[String]) -> Result<()> {
+/// `metrics|spectra WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS`: for each checkpoint `DIR/e*.bin` of
+/// that run, one row of `probe::HEADER` in `DIR/metrics.csv` (S1, S2 of `task.md`), or one row of
+/// `spectrum::HEADER` in `DIR/spectra.csv` (S3).
+fn measure(cmd: &str, args: &[String]) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial] = args else {
-        return Err("usage: metrics WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS".into());
+        return Err(format!("usage: {cmd} WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS").into());
     };
     let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
@@ -118,12 +120,28 @@ fn metrics(args: &[String]) -> Result<()> {
     files.sort();
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
-    let mut out = std::fs::File::create(dir.join("metrics.csv"))?;
-    writeln!(out, "{}", probe::HEADER)?;
+    let (name, header) =
+        if cmd == "metrics" { ("metrics.csv", probe::HEADER) } else { ("spectra.csv", spectrum::HEADER) };
+    let mut out = std::fs::File::create(dir.join(name))?;
+    writeln!(out, "{header}")?;
+    // S3 reads every cell, `(a, b)` at `a·96 + (b − 1)`, and marks the held-out ones.
+    let cells: Vec<data::Row> = (0..data::P as u32).flat_map(|a| (1..data::P as u32).map(move |b| [a, b, 0])).collect();
+    let heldout: Vec<bool> = {
+        let held: std::collections::HashSet<(u32, u32)> = split.heldout.iter().map(|r| (r[0], r[1])).collect();
+        cells.iter().map(|r| held.contains(&(r[0], r[1]))).collect()
+    };
     for file in files {
         let epoch: usize =
             file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
-        let row = probe::row(&mut engine, shape, &split, adamw, epoch, &State::load(&file)?)?;
+        let state = State::load(&file)?;
+        let row = if cmd == "metrics" {
+            probe::row(&mut engine, shape, &split, adamw, epoch, &state)?
+        } else {
+            engine.restore(&state)?;
+            let probabilities = probe::probabilities(&mut engine, &cells)?;
+            let table = probe::normalized_table(&state.params, shape.width);
+            spectrum::row(epoch, &probabilities, &heldout, &table, shape.width)
+        };
         writeln!(out, "{row}")?;
         println!("{row}");
     }
@@ -132,8 +150,8 @@ fn metrics(args: &[String]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|c| c == "metrics") {
-        return metrics(&args[1..]);
+    if let Some(cmd @ ("metrics" | "spectra")) = args.first().map(String::as_str) {
+        return measure(cmd, &args[1..]);
     }
     let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY]";
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {

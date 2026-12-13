@@ -126,3 +126,30 @@ pub fn row(
         worst.join(" ")
     ))
 }
+
+/// The softmax of the logits of each of `cells`, `HALF` at a time.
+pub fn probabilities(engine: &mut Engine, cells: &[Row]) -> Result<Vec<Vec<f64>>> {
+    let mut out = Vec::with_capacity(cells.len());
+    for chunk in cells.chunks(HALF) {
+        engine.forward(chunk)?;
+        for z in engine.read_logits(chunk.len())?.chunks(P) {
+            let top = z.iter().map(|&x| f64::from(x)).fold(f64::NEG_INFINITY, f64::max);
+            let e: Vec<f64> = z.iter().map(|&x| (f64::from(x) - top).exp()).collect();
+            let sum: f64 = e.iter().sum();
+            out.push(e.into_iter().map(|x| x / sum).collect());
+        }
+    }
+    Ok(out)
+}
+
+/// The rows `r_q = RMSNorm(E_q)` of the table, as the model reads them.
+pub fn normalized_table(params: &[f32], width: usize) -> Vec<f64> {
+    params[..P * width]
+        .chunks(width)
+        .flat_map(|row| {
+            let ms = row.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() / width as f64;
+            let scale = 1.0 / (ms + crate::model::RMS_EPS).sqrt();
+            row.iter().map(move |&x| f64::from(x) * scale)
+        })
+        .collect()
+}

@@ -75,6 +75,17 @@ and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/me
   `lr · m̂/(√v̂ + ε)` against them (the table's row by row, averaged);
 - the three held-out equations of least margin.
 
+`spectra W D H DIR SEED LR:WD:EPS` writes `DIR/spectra.csv` (`src/spectrum.rs`). It reads the
+model's table through a readout φ of the quotient: `K̂(a, b) = Σ_q p_q(a, b) φ(q)`, with `p` the
+softmax, on the 97 × 96 cells with `b ≠ 0`. The readouts are the multiplicative characters `χ_1`,
+`χ_48` and `χ_32` (`χ_k(x) = e^{2πi k log₅ x / 96}`) and the additive `ψ_1`. Through `χ` the task's
+kernel `φ(a b⁻¹)` has rank one; through `ψ` it is flat. For each readout the file gives
+`r_eff(K̂) = (‖K̂‖_S1/‖K̂‖_S2)²` and the cosine of `K̂` with the task's kernel, on each half. It
+also gives the share of the normalized table's power in its 8 strongest multiplicative
+frequencies (over `q = 5^j`) and in its 8 strongest additive ones, and the 4 strongest
+multiplicative frequencies `k ≤ 48`. A test checks the two extremes: `r_eff = 96` exactly through
+`ψ_1` and `1` through `χ_1`.
+
 ## Runs
 
 All runs use β = (0.9, 0.98), batches of 512 and a constant rate. A trial is rate : decay : ε.
