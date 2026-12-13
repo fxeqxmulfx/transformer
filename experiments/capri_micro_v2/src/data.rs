@@ -67,9 +67,7 @@ pub struct Split {
 impl Split {
     pub fn new(seed: u32) -> Self {
         let prime = P as u32;
-        let inverses: Vec<_> = (1..prime)
-            .map(|b| (1..prime).find(|i| (b * i) % prime == 1).unwrap())
-            .collect();
+        let inverses: Vec<_> = (1..prime).map(|b| (1..prime).find(|i| (b * i) % prime == 1).unwrap()).collect();
         let mut rows = Vec::with_capacity(2 * HALF);
         for a in 0..prime {
             for (i, inv) in inverses.iter().enumerate() {
@@ -92,11 +90,7 @@ pub struct Sampler {
 impl Sampler {
     pub fn new(seed: u32, rows: usize) -> Self {
         assert!(rows > 0);
-        Self {
-            rng: Random(u64::from(seed) ^ 0x6261746368657303),
-            order: (0..rows).collect(),
-            next: rows,
-        }
+        Self { rng: Random(u64::from(seed) ^ 0x6261746368657303), order: (0..rows).collect(), next: rows }
     }
 
     pub fn next(&mut self) -> &[usize] {

@@ -62,16 +62,12 @@ pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
     let Shape { width, depth, hidden } = shape;
     let row = |q: usize| rms_norm(&w[q * width..(q + 1) * width]);
     let (ra, rb) = (row(a as usize), row(b as usize));
-    let mut x: Vec<f64> =
-        (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
+    let mut x: Vec<f64> = (0..width).map(|c| ra[c] + if c % 2 == 0 { -rb[c + 1] } else { rb[c - 1] }).collect();
     let g = shape.gain();
     for l in 0..depth {
         let (up, down) = (&w[shape.up(l)..], &w[shape.down(l)..]);
-        let act: Vec<f64> = (0..hidden)
-            .map(|k| silu((0..width).map(|j| x[j] * up[j * hidden + k]).sum()))
-            .collect();
-        let write: Vec<f64> =
-            (0..width).map(|j| (0..hidden).map(|k| act[k] * down[k * width + j]).sum()).collect();
+        let act: Vec<f64> = (0..hidden).map(|k| silu((0..width).map(|j| x[j] * up[j * hidden + k]).sum())).collect();
+        let write: Vec<f64> = (0..width).map(|j| (0..hidden).map(|k| act[k] * down[k * width + j]).sum()).collect();
         let write = rms_norm(&write);
         x.iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
     }
