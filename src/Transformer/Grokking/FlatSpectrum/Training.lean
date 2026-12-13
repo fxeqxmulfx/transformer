@@ -88,6 +88,9 @@ public import Transformer.Grokking.FlatSpectrum.Training.AdamNearMin
 public import Transformer.Grokking.FlatSpectrum.Training.AdamTheoremA
 public import Transformer.Grokking.FlatSpectrum.Training.AdamPad
 public import Transformer.Grokking.FlatSpectrum.Training.AdamFixedWidth
+public import Transformer.Grokking.FlatSpectrum.Training.AdamCoords
+public import Transformer.Grokking.FlatSpectrum.Training.AdamRunLimit
+public import Transformer.Grokking.FlatSpectrum.Training.AdamRunCritical
 
 /-! Training the pure factorization with weight decay, `review/flat_spectrum.md`, Lemma 1's
 modeling step and *Training reaches the optimal fit* (added).
@@ -196,6 +199,17 @@ every width of at least some `r₀` columns a factorization of `X` has penalty b
 near-minimizers at a fixed width (`IsAdamNearMinAt`) with the tolerance `ε λ δ`, at every width
 above an `r₀` that depends on `λ` but not on `ε` (`exists_isAdamNearMinAt_nuclearNorm_add_le`,
 `IsFlat.exists_isAdamNearMinAt_nuclearNorm_add_le`).
+
+The run itself (WD20). AdamW on the factors runs on their real coordinates (`pairCoords`) with
+the field `pairField G`, which for a convex `L` with the gradient `G` is the gradient of
+`θ ↦ L(U Vᴴ)` along every line (`hasDerivAt_pairField`); the penalty summed over the
+coordinates is `Σ h(U) + Σ h(V)` (`sum_adamPenalty_pairCoords`). Every limit with `λ > 0` and
+`ε > 0` has `ε λ ‖U Vᴴ‖_S1 ≤ −⟨G(U Vᴴ), U Vᴴ⟩` (`mul_nuclearNorm_le_of_tendsto_adamRun`). For
+the squared loss it fits `K` on `Ω` only if `U = V = 0` (`eq_zero_of_tendsto_adamRun_of_fit`),
+and a nonzero limit keeps the loss `(ε λ)²/2` (`sq_mul_le_fitLoss_of_tendsto_adamRun`). A run
+started where the identity of WD13 holds rests there
+(`Protocol.tendsto_adamRun_of_decay_mul_eq`), and a limit is a critical point of the penalized
+loss of WD18 along every direction `(A, B)` (`hasDerivAt_adamLoss_of_tendsto_adamRun`).
 
 Any shape (`AnyShape`, item R4 of *Flat kernels of any shape*): the statements above about a
 square kernel with equal singular values use only that `K` is not a minimum of M from `Ω`. They

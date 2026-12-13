@@ -43,6 +43,7 @@ public import Transformer.Grokking.Protocol.TargetMean
 public import Transformer.Grokking.Protocol.ReadoutGradient
 public import Transformer.Grokking.Protocol.ReadoutPairing
 public import Transformer.Grokking.Protocol.AdamStationary
+public import Transformer.Grokking.Protocol.AdamRest
 public import Transformer.Grokking.Protocol.ReadoutStationary
 public import Transformer.Grokking.Protocol.ReadoutWitness
 public import Transformer.Grokking.Protocol.DecayedLogits
@@ -94,7 +95,8 @@ the batches as functions of a run's shuffles; the author's Adam and AdamW update
 schedule, statement by statement as in the code, the bounds of its moments, how far it can
 move a parameter whatever the gradients, and the equation `wd · θ = −g / (|g| + ε)` of a limit
 of a run on one gradient field, which the minimizers of a weight-decayed loss fail in two
-witnesses; the law of a run and the three modes of
+witnesses and which holds exactly at the points where a run started there rests; the law of a
+run and the three modes of
 convergence; a model that generalizes beside one that does not; the decoder in exact reals
 with every parameter group, its loss, and the gradient of the source's backward pass with its
 rule at the kinks of the activation, which is the derivative of the loss with frozen gates at
