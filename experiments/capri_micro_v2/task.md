@@ -171,6 +171,11 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     `readout_decides_div97` (k = 1, 5: ψ not returned ∧ χ returned). Axioms standard.
   - Path generator: `div97_staircase` in `experiments/table_part` (Pósa rotations, SplitMix64(97));
     test `lean_div97_staircase_is_generated`.
+  - Capri-Micro v2 splits differ from `mask97` (seeded shuffle). Numerically (test
+    `training_halves_meet_the_character_recovery_condition`, `src/data.rs`): the training halves
+    of seeds 11 and 29 are connected on the units and hold a perfect matching. So M returns
+    `[χ(a/b)]` from the drifting seed-29 half too: drift is a failure of the dynamics, not of the
+    data.
   - Limits: units only (row a = 0 excluded); M is the min-nuclear-norm completion, not training.
     Says nothing about the dynamics (S7).
 - S7 (proposed, open): dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it

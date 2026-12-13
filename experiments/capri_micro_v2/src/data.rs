@@ -134,6 +134,52 @@ mod tests {
         assert_eq!(all.len(), 2 * HALF);
     }
 
+    /// The condition of `powerKernel_minimum_iff` (Lean, `FeatureCodes/PoweredDivision.lean`) on
+    /// the training halves of seeds 11 and 29: the cells with `a, b ≠ 0` connect the 96 rows with
+    /// the 96 columns (search from row 1) and hold the graph of a permutation (augmenting paths).
+    /// So M returns `[χ(a/b)]` on the units from both halves, the drifting seed 29 included.
+    #[test]
+    fn training_halves_meet_the_character_recovery_condition() {
+        for seed in [11, 29] {
+            let mut adjacent = vec![vec![false; 97]; 97];
+            for &[a, b, _] in Split::new(seed).train.iter().filter(|r| r[0] != 0) {
+                adjacent[a as usize][b as usize] = true;
+            }
+            // Vertices: row a is a, column b is 97 + b; units only.
+            let (mut seen, mut stack) = (vec![false; 194], vec![1]);
+            seen[1] = true;
+            while let Some(x) = stack.pop() {
+                let next: Vec<usize> = if x < 97 {
+                    (1..97).filter(|&b| adjacent[x][b]).map(|b| 97 + b).collect()
+                } else {
+                    (1..97).filter(|&a| adjacent[a][x - 97]).collect()
+                };
+                for y in next {
+                    if !seen[y] {
+                        seen[y] = true;
+                        stack.push(y);
+                    }
+                }
+            }
+            assert!((1..97).all(|v| seen[v] && seen[97 + v]), "seed {seed}: not connected");
+            fn augment(a: usize, adjacent: &[Vec<bool>], used: &mut [bool], owner: &mut [usize]) -> bool {
+                for b in 1..97 {
+                    if adjacent[a][b] && !used[b] {
+                        used[b] = true;
+                        if owner[b] == 0 || augment(owner[b], adjacent, used, owner) {
+                            owner[b] = a;
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            let mut owner = vec![0; 97];
+            let matched = (1..97).filter(|&a| augment(a, &adjacent, &mut vec![false; 97], &mut owner)).count();
+            assert_eq!(matched, 96, "seed {seed}: no perfect matching");
+        }
+    }
+
     #[test]
     fn epochs_cover_the_training_half_in_ten_batches() {
         let mut sampler = Sampler::new(17, HALF);
