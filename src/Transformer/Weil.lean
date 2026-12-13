@@ -37,6 +37,9 @@ public import Transformer.Weil.PowRoot
 public import Transformer.Weil.PowUnit
 public import Transformer.Weil.PowExtension
 public import Transformer.Weil.PowWeilRoot
+public import Transformer.Weil.RadicalUnit
+public import Transformer.Weil.PowRadical
+public import Transformer.Weil.Hyperbola
 public import Transformer.Weil.TwoVariable
 
 /-!
@@ -152,6 +155,16 @@ A root of multiplicity prime to the order replaces `d` prime to `m`:
   bounds on `S_k` for these `k` alone suffice for `Rationality`;
 * `PowWeilRoot`: `|∑_{x ∈ 𝔽_p} χ(f(x))| ≤ (m − 1) √p` for `χ ≠ 1` of order `d` and `f = P^e Q`
   with `P` monic irreducible, `P ∤ Q` and `e` prime to `d`; `d` may share a factor with `m`.
+
+Only the roots of `f` count, not their multiplicities:
+
+* `RadicalUnit`: the weight of `f = P^e Q` sees `g` modulo `P Q`, so a unit `u` modulo `P Q` with
+  `χ(Res(f, u)) ≠ χ(λ)^N` gives `c_n = 0` for `n ≥ deg (P Q)`;
+* `PowRadical`: `|∑_{x ∈ 𝔽_p} χ(f(x))| ≤ (deg (P Q) − 1) √p` under the hypotheses of
+  `PowWeilRoot`;
+* `Hyperbola`: `|∑_μ φ(μ) η(a ((μ + b)² − δ))| ≤ 2 √p` for `φ ≠ 1`, `η` the Legendre symbol and
+  `δ ≠ 0`, by the points `((s + δ/s)/2, (δ/s − s)/2)` of `w² = v² − δ` and `PowRadical` at
+  `X^{p − 2} (X² − 2 b X + δ)`.
 
 Two variables:
 
