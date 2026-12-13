@@ -183,6 +183,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   products χ_k1(a)χ_k2(b) in the writes give 2/3, the per-cell RMSNorm scale 1/5, and
   cross-talk 1/10. Half of the rest is a column-modulated clock with every column margin > 7; the
   broadband third carries both drifts, from several blocks at once.
+- Mask 647 (S12): normalizing each block's input removes no part of the rest; it moves power
+  into the write-norm modulation. On ten paired seeds it solves later (8 of 10) and holds no
+  better (late misses on 4 seeds against 643's 1). Mirror clocks χ_k(aq/b) occur under both
+  masks.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -843,3 +847,39 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Runs: `runs/mask647`, W32/D4/H32, recipe 0.1:0:3e-4, seeds 11–53 as in `runs/confirm`,
     10,000 epochs, a checkpoint every 250; mask 647 first, then mask 643 as the control at the
     same length.
+  - Result S12: `runs/mask647/{decompose,rest}-{643,m647}-s*` (`decompose-643-ctl-s*` for the
+    control). The control's curves equal `runs/confirm` through e2500 (all 25,000 rows), and the
+    committed binary reproduces the 647 checkpoints of s11 and s53 at e250 bit for bit.
+    - First full: 647 later on 8 of 10 seeds (median 126 vs 59 epochs; s29 2882, s53 2237);
+      sign test 8:2, p = 0.11.
+    - Last miss: 643 holds from e600 on 9 of 10 seeds, s29 misses to e7552. 647 misses after
+      e2500 on s17 (to e8032), s29 and s37 (to e10000) and s53 (to e3790): worse on 3 seeds,
+      better on none, s29 bad under both (p = 0.25).
+    - Least held-out margin after e2500, 643 → 647: s11 3.14 → 4.09, s17 3.73 → −0.33,
+      s23 2.93 → 0.64, s29 −2.59 → −1.44, s31 2.98 → 0.34, s37 0.90 → −0.96, s41 4.06 → 2.71,
+      s43 1.17 → 2.18, s47 4.68 → 1.88, s53 3.92 → −0.38: higher on 3, lower on 7 (p = 0.34).
+    - Rest RMS at e10000: higher under 647 on 8 of 10 (2.52–4.40 vs 2.31–3.45; lower on s31,
+      s43), p = 0.11. Write-norm modulation power at e10000: higher on 7 of 10 (lower on s29,
+      s37, s53, where the cross-talk takes most of the rest).
+    - Two groups by the label (cross-talk) share of the rest:
+      - holding s11, s23, s31, s41, s43, s47: label 0.10–0.24 at e2500 (0.10–0.20 at e5000), rest
+        RMS 2.44–2.90, least held-out margin after e2500 ≥ 0.34;
+      - failing or marginal s17, s29, s37, s53: label 0.28–0.43 at e2500 (0.42–0.61 at e5000),
+        rest RMS 3.29–4.08, least held-out margin −1.44 to 1.24; on s37 and s53 the label share
+        and the RMS keep rising (0.35 → 0.67, 0.28 → 0.52).
+      The split does not carry over to 643: there s31 holds (least held-out margin after e2500
+      2.98) with label 0.46–0.52 and RMS 3.3–3.4, and s29 fails (−2.59) with label 0.11–0.12.
+    - The cross-talk is mirror clocks: products (k, −k, k) = χ_k(aq/b) at the task's own
+      frequencies, which peak at q = b/a, not a/b. Largest on 647 s17 k = 15 (0.15 of the
+      rest), s37 k = 20, 15, 33 (0.19, 0.11, 0.08), s53 k = 45, 4 (0.19, 0.11), s29 k = 40. Source:
+      the quotient class of the writes. They are not new with 647: 643 s31 has k = 42, 28 (0.18,
+      0.10) and 643 s17 k = 22 (0.18), and both hold with margin ≈ 3.
+    - On the first five pairs (s11, s17, s23, s29, s31; absolute powers, share × RMS²):
+      write-norm modulation higher on 5 of 5 at e2500 (1.05–3.16 vs 0.91–1.52); other products
+      lower on 4 of 5 at e2500 (s23 5.30 → 2.52) but on 1 of 5 at e10000; broadband higher on 4
+      of 5 at e10000.
+    - Reading: bit 4 removes no part of the rest; it moves power into the write-norm
+      modulation, and on no metric is 647 better across seeds. It solves later and holds no
+      better; none of the paired differences passes p < 0.05 on ten seeds. Mirror clocks occur
+      under both masks and are not fatal by themselves. Not checked: that the failing cells'
+      rival is b/a.

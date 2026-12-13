@@ -462,3 +462,29 @@ So the rest is intermodulation distortion. The SiLU of a sum of characters makes
 every pair of them, and the RMSNorm multiplies each write by a function of the cell. Some of
 these products survive the write and are read through the clock's own characters. Its column
 half rescales each column's clock; its broadband part is what the late flow moves.
+
+**Mask 647: the input norm does not remove the rest.** Bit 4 of the normalization search puts
+an RMSNorm before `Up`, so SiLU sees a state of the same length on every cell. Under ReLU with
+the write norm on, that only changes the write norm's effective `ε`; under SiLU it is a different
+model. Both masks trained 10,000 epochs on the seeds of `runs/confirm` (`runs/mask647`, a
+checkpoint every 250):
+
+| Run | Mask | Seeds | Recipe | Epochs |
+|---|---|---|---|---|
+| `m647-w32-d4-h32` | 647 | 11–53 | 0.1:0:3e-4 | 10,000 |
+| `w32-d4-h32` (control) | 643 | 11–53 | 0.1:0:3e-4 | 10,000 |
+
+The control repeats `runs/confirm` row for row through epoch 2500. Mask 647:
+
+- solves later on 8 of 10 seeds: median 126 epochs against 59, and 2882 and 2237 on seeds 29
+  and 53;
+- misses held-out cells after epoch 2500 on seeds 17, 29, 37 and 53, where 643 misses only on
+  seed 29;
+- has the lower least held-out margin after epoch 2500 on 7 of 10 seeds, and the larger rest
+  on 8 of 10 at epoch 10,000.
+
+None of these splits passes p < 0.05 on ten seeds; what holds is that 647 is better on none.
+The rest keeps its broadband part, and the write norm's modulation grows. On the seeds that fail
+under 647, most of the rest is cross-talk: mirror clocks `χ_k(aq/b)` at the task's own
+frequencies, which point at `b/a`. Mask 643 has them too, on seeds 17 and 31, and holds there
+with margin ≈ 3, so they are not fatal by themselves.
