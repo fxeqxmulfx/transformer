@@ -1,0 +1,525 @@
+//! The BF16 kernels of the recipe of `capri_milli_v2.cu`, each one kernite proves safe. A BF16
+//! tensor is stored as words of two values, the first in the low half, so that its pointer is a
+//! `u32` one; its rows have an even count of values.
+
+#[kernite_macros::kernels]
+pub mod kernels {
+    /// `C[r][j] = Σ_k A(r, k) B(k, j)` of BF16 `A` and `B`, summed in FP32 on the tensor cores
+    /// (`mma` of `m16n8k16`), for `r < rows`, `j < cols` and `k` of the split `ctaid.z`, the
+    /// `split8` runs of 8 from `ctaid.z · split8` on that are below `inner`, `split8` a multiple
+    /// of 4. `A` is `rows × inner` of `TA = 0` and `inner × rows` of `TA = 1`; `B` is
+    /// `cols × inner` of `TB = 1` and `inner × cols` of `TB = 0`. `inner` is a multiple of 8, and
+    /// so is `rows` of `TA = 1`;
+    /// `cols` is a multiple of 16, but of `OUT = 5` of 8; `rows8`, `cols8` and `inner8` are the
+    /// three divided by 8.
+    ///
+    /// What it writes, of `OUT`: 0, `C` in BF16 to `cb`; 1, `cb + C`, in BF16; 2, `C` in FP32 to
+    /// `cf`; 3, `u = C` in BF16 to `cb` and `silu(u)` to `cs`; 4, `d · silu'(u)` in BF16 to `cb`,
+    /// of `d = C` and `u` in `aux`, each rounded to BF16 first; 5, `C` added to `cf` by atomics, a
+    /// split's part of a sum.
+    ///
+    /// A block is `[4][8][4]`, `tid.x = c` and `tid.y = g` of lane `l = c + 4 g` of warp
+    /// `w = tid.z`, of a tile of 64 columns, `64 ctaid.x` on, and 64 rows, two parts of 32 a grid
+    /// apart, as kernite proves each thread's writes its own: warp `w` has rows `32 ctaid.y + 8 w`
+    /// on and `32 nctaid.y` past them, 8 each. Launch it on `⌈cols / 64⌉ × ⌈rows / 64⌉ × splits`
+    /// blocks. Each round stages 32 values of `k` of both tiles in shared memory, as pieces of 8
+    /// values, 16 bytes, zero past the matrices, then each warp takes its fragments by `ldmatrix`,
+    /// `.trans` where the tile is stored with `k` down its rows, and makes 16 products. Both tiles
+    /// keep piece `(t, i, s)` at `72 t + 18 i + s`, of four pieces of 16 rows `t`, `i` the run of 8
+    /// values of `k`, or of `k` two runs of 8 rows of `k`, and `s` the row, or the run of 8 of the
+    /// row and the row of `k`: so the 16 rows of an `ldmatrix.x2` are 16 pieces in a row, lane `l`
+    /// the `l`-th, and the 8 pieces that 8 lanes stage at once are of no bank alike. At the end the
+    /// four lanes of a row trade their values by `shfl`, so that each writes 16 columns in a row.
+    #[instances((0, 1, 0), (0, 1, 2), (0, 1, 3), (0, 0, 0), (0, 0, 1), (0, 0, 4), (1, 0, 5))]
+    #[reqntid(4, 8, 4)]
+    pub extern "ptx-kernel" fn gemm<const TA: usize, const TB: usize, const OUT: usize>(
+        a: *const u32,
+        b: *const u32,
+        aux: *const u32,
+        cb: *mut u32,
+        cs: *mut u32,
+        cf: *mut f32,
+        rows: u32,
+        cols: u32,
+        inner: u32,
+        rows8: u32,
+        cols8: u32,
+        inner8: u32,
+        split8: u32,
+    ) {
+        let sa: shared<[u32; 1216], 16>;
+        let sb: shared<[u32; 1216], 16>;
+        let (c, g, w, bx, by, ny, k8, kend8, e, row, unit): (u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32);
+        let past: pred;
+        let at: u64;
+        mov.u32(c, tid.x);
+        mov.u32(g, tid.y);
+        mov.u32(w, tid.z);
+        mov.u32(bx, ctaid.x);
+        mov.u32(by, ctaid.y);
+        mov.u32(ny, nctaid.y);
+        mov.u32(e, ctaid.z);
+        mul.lo.u32(k8, e, split8);
+        add.u32(kend8, k8, split8);
+        // The rows of A the thread stages, `rm` and `rm + 32 nctaid.y`, of TA = 0, or their runs of
+        // 8 of TA = 1, `um` and `um + 4 nctaid.y`; of B, the runs `un = 8 ctaid.x + 2 w` and
+        // `un + 1`, or of TB = 1 their rows `g`, `rn` and `rn + 8`.
+        let (rm, um, un, rn, sm): (u32, u32, u32, u32, u32);
+        shl.b32(rm, by, 5);
+        mad.lo.u32(rm, w, 8, rm);
+        add.u32(rm, rm, g);
+        shl.b32(um, by, 2);
+        add.u32(um, um, w);
+        shl.b32(un, bx, 3);
+        mad.lo.u32(un, w, 2, un);
+        shl.b32(rn, un, 3);
+        add.u32(rn, rn, g);
+        shl.b32(sm, ny, 5);
+        let acc: [f32; 32];
+        for i in 0..32 {
+            mov.f32(acc[i], 0.0);
+        }
+        let (base_a, base_b, put_a, put_b, get_a, get_b): (u32, u32, u32, u32, u32, u32);
+        mov.u32(base_a, sa);
+        mov.u32(base_b, sb);
+        // The pieces the thread stages, `72 w + 18 c + g` and 8 on, and the one lane `l` of warp `w`
+        // reads, `72 w + l` of A and `l` of B, of k's first run.
+        mad.lo.u32(e, w, 72, g);
+        mad.lo.u32(e, c, 18, e);
+        mad.lo.u32(put_a, e, 16, base_a);
+        mad.lo.u32(put_b, e, 16, base_b);
+        mad.lo.u32(e, g, 4, c);
+        mad.lo.u32(get_b, e, 16, base_b);
+        mad.lo.u32(e, w, 72, e);
+        mad.lo.u32(get_a, e, 16, base_a);
+        let va: [u32; 8];
+        let vb: [u32; 8];
+        let af: [bf16x2; 4];
+        let bf: [bf16x2; 16];
+        // Rounds of staging and products, in a pipeline: the loads of the run `k8` are in flight
+        // while the warps make the products of the run before it, which shared memory holds.
+        let k0: u32;
+        mov.u32(k0, k8);
+        label(top);
+        // Never so of `split8` a multiple of 4; it keeps `k8` from wrapping.
+        setp.gt.u32(past, k8, kend8);
+        if past {
+            bra(done);
+        }
+        for j in 0..2 {
+            for i in 0..4 {
+                mov.u32(va[4 * j + i], 0);
+                mov.u32(vb[4 * j + i], 0);
+            }
+            // A's piece j. Along k: row `rm` (j = 0) or `rm + 32 nctaid.y`, run `k8 + c`. Down k:
+            // row `8 (k8 + c) + g` of k, run `um` or `um + 4 nctaid.y`.
+            if TA == 0 {
+                mov.u32(row, rm);
+                if j == 1 {
+                    add.u32(row, row, sm);
+                }
+                add.u32(unit, k8, c);
+                setp.ge.u32(past, row, rows);
+                if past {
+                    bra(loaded_a);
+                }
+                setp.ge.u32(past, unit, kend8);
+                if past {
+                    bra(loaded_a);
+                }
+                setp.ge.u32(past, unit, inner8);
+                if past {
+                    bra(loaded_a);
+                }
+                mad.lo.u32(e, row, inner8, unit);
+            } else {
+                add.u32(row, k8, c);
+                shl.b32(row, row, 3);
+                add.u32(row, row, g);
+                mov.u32(unit, um);
+                if j == 1 {
+                    mad.lo.u32(unit, ny, 4, unit);
+                }
+                add.u32(e, k8, c);
+                setp.ge.u32(past, e, kend8);
+                if past {
+                    bra(loaded_a);
+                }
+                setp.ge.u32(past, row, inner);
+                if past {
+                    bra(loaded_a);
+                }
+                setp.ge.u32(past, unit, rows8);
+                if past {
+                    bra(loaded_a);
+                }
+                mad.lo.u32(e, row, rows8, unit);
+            }
+            mad.wide.u32(at, e, 16, a);
+            ld.global.nc.v4.b32((va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]), [at]);
+            label(loaded_a);
+            if TB == 1 {
+                mov.u32(row, rn);
+                if j == 1 {
+                    add.u32(row, row, 8);
+                }
+                add.u32(unit, k8, c);
+                setp.ge.u32(past, row, cols);
+                if past {
+                    bra(loaded_b);
+                }
+                setp.ge.u32(past, unit, kend8);
+                if past {
+                    bra(loaded_b);
+                }
+                setp.ge.u32(past, unit, inner8);
+                if past {
+                    bra(loaded_b);
+                }
+                mad.lo.u32(e, row, inner8, unit);
+            } else {
+                add.u32(row, k8, c);
+                shl.b32(row, row, 3);
+                add.u32(row, row, g);
+                mov.u32(unit, un);
+                if j == 1 {
+                    add.u32(unit, unit, 1);
+                }
+                add.u32(e, k8, c);
+                setp.ge.u32(past, e, kend8);
+                if past {
+                    bra(loaded_b);
+                }
+                setp.ge.u32(past, row, inner);
+                if past {
+                    bra(loaded_b);
+                }
+                setp.ge.u32(past, unit, cols8);
+                if past {
+                    bra(loaded_b);
+                }
+                mad.lo.u32(e, row, cols8, unit);
+            }
+            mad.wide.u32(at, e, 16, b);
+            ld.global.nc.v4.b32((vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]), [at]);
+            label(loaded_b);
+        }
+        setp.eq.u32(past, k8, k0);
+        if past {
+            bra(computed);
+        }
+        for ks in 0..2 {
+            // Of k's runs `2 ks` and `2 ks + 1`: a0 and a1, then a2 and a3, of the warp's 16 rows;
+            // and of pieces of 16 columns `t`, b0 of its two tiles of 8, then b1.
+            for half in 0..2 {
+                let o = (288 * (2 * ks + half)) as u32;
+                if TA == 0 {
+                    ldmatrix.sync.aligned.m8n8.x2.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                } else {
+                    ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((af[2 * half], af[2 * half + 1]), [get_a + o]);
+                }
+                for t in 0..4 {
+                    let p = (1152 * t + 288 * (2 * ks + half)) as u32;
+                    let f = 4 * t + half;
+                    if TB == 1 {
+                        ldmatrix.sync.aligned.m8n8.x2.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                    } else {
+                        ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16((bf[f], bf[f + 2]), [get_b + p]);
+                    }
+                }
+            }
+            // Tile nj of 8 columns, `4 (nj / 2) + 2 (nj % 2)`: b0 and b1 of `bf`.
+            for nj in 0..8 {
+                let k = 4 * nj;
+                let f = 4 * (nj / 2) + 2 * (nj % 2);
+                mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32(
+                    (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
+                    (af[0], af[1], af[2], af[3]),
+                    (bf[f], bf[f + 1]),
+                    (acc[k], acc[k + 1], acc[k + 2], acc[k + 3]),
+                );
+            }
+        }
+        label(computed);
+        bar.sync(0);
+        setp.ge.u32(past, k8, kend8);
+        if past {
+            bra(done);
+        }
+        // None stages but the threads of a block of `[4][8][4]`: the compares tell kernite how far
+        // apart the threads' pieces are.
+        setp.ge.u32(past, c, 4);
+        if past {
+            bra(staged);
+        }
+        setp.ge.u32(past, g, 8);
+        if past {
+            bra(staged);
+        }
+        setp.ge.u32(past, w, 4);
+        if past {
+            bra(staged);
+        }
+        for j in 0..2 {
+            let o = (128 * j) as u32;
+            st.shared.v4.b32([put_a + o], (va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]));
+            st.shared.v4.b32([put_b + o], (vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]));
+        }
+        label(staged);
+        bar.sync(0);
+        add.u32(k8, k8, 4);
+        bra(top);
+        label(done);
+        // Of row `g + 8 h` of the warp's 16, the thread has columns `8 j + 2 c` and the next, `j` of
+        // 0 to 7, in `acc[4 j + 2 h]` and `acc[4 j + 2 h + 1]`.
+        let (col, x0, x1): (u32, f32, f32);
+        let t: [f32; 32];
+        if OUT != 5 {
+            // The four threads of a row trade their values, so that thread `c` has columns `16 c`
+            // to `16 c + 15`, in `t[16 h + p]`: in round `r` it takes from thread `(c + r) mod 4`,
+            // which gives it its columns `8 (2 c + i) + 2 ((c + r) mod 4)` and the next, `i` of 0
+            // and 1. Each pick of a register by `c` is a chain of `selp`, as of `is[k]`, `c = k`.
+            let is: [pred; 4];
+            for k in 0..4 {
+                setp.eq.u32(is[k], c, k as u32);
+            }
+            let from: [u32; 4];
+            for r in 0..4 {
+                add.u32(e, c, r as u32);
+                and.b32(e, e, 3);
+                mad.lo.u32(from[r], g, 4, e);
+            }
+            let (sent, got): (f32, [f32; 16]);
+            for h in 0..2 {
+                for r in 0..4 {
+                    for i in 0..2 {
+                        for s in 0..2 {
+                            // To thread `m = (c − r) mod 4` its run `2 m + i`: `m = k` where `c = (k + r) mod 4`.
+                            mov.f32(sent, acc[4 * i + 2 * h + s]);
+                            for k in 1..4 {
+                                selp.f32(sent, acc[4 * (2 * k + i) + 2 * h + s], sent, is[(k + r) % 4]);
+                            }
+                            shfl.sync.idx.b32(got[4 * r + 2 * i + s], sent, from[r], 31, 0xffffffff);
+                        }
+                    }
+                }
+                // Column `16 c + 8 i + 2 q + s` came in round `r = (q − c) mod 4`: `c = (q − r) mod 4`.
+                for i in 0..2 {
+                    for q in 0..4 {
+                        for s in 0..2 {
+                            let p = 16 * h + 8 * i + 2 * q + s;
+                            mov.f32(t[p], got[2 * i + s]);
+                            for r in 1..4 {
+                                selp.f32(t[p], got[4 * r + 2 * i + s], t[p], is[(q + 4 - r) % 4]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        setp.ge.u32(past, c, 4);
+        if past {
+            bra(stored);
+        }
+        setp.ge.u32(past, g, 8);
+        if past {
+            bra(stored);
+        }
+        setp.ge.u32(past, w, 4);
+        if past {
+            bra(stored);
+        }
+        if OUT == 5 {
+            // Atomics, which race with none: each value where the thread has it.
+            for h in 0..2 {
+                mov.u32(row, rm);
+                if h == 1 {
+                    add.u32(row, row, sm);
+                }
+                setp.ge.u32(past, row, rows);
+                if past {
+                    bra(row_done);
+                }
+                for j in 0..8 {
+                    shl.b32(col, bx, 6);
+                    mad.lo.u32(col, c, 2, col);
+                    add.u32(col, col, (8 * j) as u32);
+                    setp.ge.u32(past, col, cols);
+                    if past {
+                        bra(row_done);
+                    }
+                    mul.lo.u32(e, row, cols8);
+                    shl.b32(e, e, 3);
+                    add.u32(e, e, col);
+                    mad.wide.u32(at, e, 4, cf);
+                    red.global.add.f32([at], acc[4 * j + 2 * h]);
+                    red.global.add.f32([at + 4], acc[4 * j + 2 * h + 1]);
+                }
+                label(row_done);
+            }
+        } else {
+            // Rows `rm` and `rm + 32 nctaid.y`: a loop, whose round writes the first 16 and moves the
+            // others down, so that kernite sees each thread's rows a grid apart.
+            let (nr, word): (u32, u32);
+            let (y0, y1, s0, s1): (f32, f32, f32, f32);
+            let (old, bits): (u32, u32);
+            let packed: [bf16x2; 8];
+            let ol: [u32; 8];
+            // The thread's first column, of 16, and its first word.
+            shl.b32(col, bx, 6);
+            mad.lo.u32(col, c, 16, col);
+            mov.u32(row, rm);
+            mov.u32(nr, 0);
+            label(each_row);
+            setp.ge.u32(past, nr, 2);
+            if past {
+                bra(stored);
+            }
+            setp.ge.u32(past, row, rows);
+            if past {
+                bra(stored);
+            }
+            // Rows of `8 cols8` values, so that kernite sees each 16 bytes from where the row starts.
+            add.u32(e, col, 16);
+            shl.b32(word, cols8, 3);
+            setp.gt.u32(past, e, word);
+            if past {
+                bra(stored);
+            }
+            if OUT == 2 {
+                mul.lo.u32(e, row, cols8);
+                shl.b32(e, e, 3);
+                add.u32(e, e, col);
+                mad.wide.u32(at, e, 4, cf);
+                for v in 0..4 {
+                    let o = (16 * v) as i64;
+                    st.global.v4.f32([at + o], (t[4 * v], t[4 * v + 1], t[4 * v + 2], t[4 * v + 3]));
+                }
+            } else {
+                mul.lo.u32(word, row, cols8);
+                shl.b32(word, word, 2);
+                shl.b32(e, bx, 5);
+                mad.lo.u32(e, c, 8, e);
+                add.u32(word, word, e);
+                mad.wide.u32(at, word, 4, cb);
+                if OUT == 1 {
+                    ld.global.v4.b32((ol[0], ol[1], ol[2], ol[3]), [at]);
+                    ld.global.v4.b32((ol[4], ol[5], ol[6], ol[7]), [at + 16]);
+                }
+                if OUT == 4 {
+                    mad.wide.u32(at, word, 4, aux);
+                    ld.global.nc.v4.b32((ol[0], ol[1], ol[2], ol[3]), [at]);
+                    ld.global.nc.v4.b32((ol[4], ol[5], ol[6], ol[7]), [at + 16]);
+                }
+                for v in 0..8 {
+                    mov.f32(x0, t[2 * v]);
+                    mov.f32(x1, t[2 * v + 1]);
+                    if OUT == 1 {
+                        shl.b32(bits, ol[v], 16);
+                        mov.b32(y0, bits);
+                        and.b32(bits, ol[v], 0xffff0000);
+                        mov.b32(y1, bits);
+                        add.rn.f32(x0, x0, y0);
+                        add.rn.f32(x1, x1, y1);
+                    }
+                    cvt.rn.bf16x2.f32(packed[v], x1, x0);
+                    if OUT == 4 {
+                        // `d` as BF16, times the slope at `u` of `aux`.
+                        mov.b32(old, packed[v]);
+                        shl.b32(bits, old, 16);
+                        mov.b32(x0, bits);
+                        and.b32(bits, old, 0xffff0000);
+                        mov.b32(x1, bits);
+                        shl.b32(bits, ol[v], 16);
+                        mov.b32(y0, bits);
+                        and.b32(bits, ol[v], 0xffff0000);
+                        mov.b32(y1, bits);
+                        silu_slope(s0, y0);
+                        silu_slope(s1, y1);
+                        mul.rn.f32(x0, x0, s0);
+                        mul.rn.f32(x1, x1, s1);
+                        cvt.rn.bf16x2.f32(packed[v], x1, x0);
+                    }
+                }
+                mad.wide.u32(at, word, 4, cb);
+                st.global.v4.b32([at], (packed[0], packed[1], packed[2], packed[3]));
+                st.global.v4.b32([at + 16], (packed[4], packed[5], packed[6], packed[7]));
+                if OUT == 3 {
+                    // `silu` of `u` as BF16, as the next kernel would read it.
+                    for v in 0..8 {
+                        mov.b32(old, packed[v]);
+                        shl.b32(bits, old, 16);
+                        mov.b32(x0, bits);
+                        and.b32(bits, old, 0xffff0000);
+                        mov.b32(x1, bits);
+                        silu(s0, x0);
+                        silu(s1, x1);
+                        cvt.rn.bf16x2.f32(packed[v], s1, s0);
+                    }
+                    mad.wide.u32(at, word, 4, cs);
+                    st.global.v4.b32([at], (packed[0], packed[1], packed[2], packed[3]));
+                    st.global.v4.b32([at + 16], (packed[4], packed[5], packed[6], packed[7]));
+                }
+            }
+            for i in 0..16 {
+                mov.f32(t[i], t[i + 16]);
+            }
+            add.u32(row, row, sm);
+            add.u32(nr, nr, 1);
+            bra(each_row);
+        }
+        label(stored);
+    }
+
+    /// `s = x σ(x)`, of `σ(x) = 1 / (1 + 2^(-x log₂ e))`, the power and the reciprocal those of the
+    /// special function units, each within 2 ULP: far below the BF16 that `s` is rounded to.
+    fn silu(s: f32, x: f32) {
+        let z: f32;
+        mul.rn.f32(z, x, -1.4426950408889634);
+        ex2.approx.ftz.f32(z, z);
+        add.rn.f32(z, z, 1.0);
+        rcp.approx.ftz.f32(z, z);
+        mul.rn.f32(s, x, z);
+    }
+
+    /// `d silu / dx = σ(x) (1 + x (1 − σ(x)))`, into `s`, `σ` as [`silu`] has it.
+    fn silu_slope(s: f32, x: f32) {
+        let (z, one_minus): (f32, f32);
+        mul.rn.f32(z, x, -1.4426950408889634);
+        ex2.approx.ftz.f32(z, z);
+        add.rn.f32(z, z, 1.0);
+        rcp.approx.ftz.f32(z, z);
+        mov.f32(one_minus, 1.0);
+        sub.rn.f32(one_minus, one_minus, z);
+        fma.rn.f32(one_minus, x, one_minus, 1.0);
+        mul.rn.f32(s, z, one_minus);
+    }
+}
+
+/// `x` rounded to BF16, to nearest and ties to even, as `cvt.rn.bf16x2.f32` does it.
+pub fn bf16(x: f32) -> u16 {
+    let bits = x.to_bits();
+    if x.is_nan() {
+        return ((bits >> 16) | 0x40) as u16;
+    }
+    let lsb = (bits >> 16) & 1;
+    ((bits + 0x7fff + lsb) >> 16) as u16
+}
+
+/// The value of BF16 `h`.
+pub fn value(h: u16) -> f32 {
+    f32::from_bits(u32::from(h) << 16)
+}
+
+/// `x` in BF16, two values a word, the first in the low half; a last value alone has 0 beside it.
+pub fn pack(x: &[f32]) -> Vec<u32> {
+    x.chunks(2).map(|p| u32::from(bf16(p[0])) | u32::from(bf16(*p.get(1).unwrap_or(&0.0))) << 16).collect()
+}
+
+/// The values of words of two BF16 values, the first in the low half.
+pub fn unpack(words: &[u32]) -> Vec<f32> {
+    words.iter().flat_map(|&w| [value(w as u16), value((w >> 16) as u16)]).collect()
+}
+
+#[cfg(test)]
+mod tests;

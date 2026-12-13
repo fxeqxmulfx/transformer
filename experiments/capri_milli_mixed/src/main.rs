@@ -5,11 +5,16 @@
 //! the table, minibatches of 512 windows drawn with replacement, AdamW of `capri_milli_v2` on its
 //! WSD schedule (1% warmup, 10% cosine cooldown), peak rate 3 · 10⁻³ and decay 10⁻⁴ unless given.
 //! Every 250 updates it scores the first 16,384 triples of each half; at the end, both halves.
+//!
+//! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
+//! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
 mod data;
 mod engine;
 mod gpu;
+mod launches;
 mod model;
+mod tensor;
 #[cfg(test)]
 mod tests;
 
@@ -120,6 +125,8 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("train") => train(&args[1..]),
         Some("bench") => bench(&args[1..]),
+        Some("launches") => launches::launches(&args[1..]),
+        Some("gemms") => launches::gemms(&args[1..]),
         _ => Err("usage: capri-milli-mixed train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE [DECAY [OUT.bin]]]".into()),
     }
 }
