@@ -1,0 +1,65 @@
+import { motionSpans, rootsFrequencies } from "../core.ts"
+import { send, startMotions } from "../browser.ts"
+import { order } from "../dirichlet.ts"
+import { complex, rootsView } from "./dirichlet-roots.ts"
+
+<store-slice/k select=(state => state.dirichlet.rootsFrequency)/>
+<store-slice/motion select=(state => state.motions.roots)/>
+<const/laid=(Math.floor(motion.frame))/>
+<const/running=(motion.frame !== motion.target)/>
+<const/view=(rootsView(k, laid))/>
+<const/unit=view.box.unit/>
+<script>
+  startMotions();
+</script>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 1. The 96 arrows of one wave, exp(2πi·kt/96) for t = 0, …, 95, laid tip to tail</figcaption>
+  <div class="dirichlet-panels">
+    <div class="dirichlet-panel">
+    <svg class="dirichlet-plot" viewBox="-1.3 -1.3 2.6 2.6" role="img" aria-label=(`The 96 points on the unit circle; the ${laid} arrows laid so far point at ${view.visited.size} of them`)>
+      <circle class="dirichlet-rim" r="1"/>
+      <line class="dirichlet-axis" x1="-1.2" x2="1.2" y1="0" y2="0"/>
+      <line class="dirichlet-axis" x1="0" x2="0" y1="-1.2" y2="1.2"/>
+      <for|corner, t| of=view.corners>
+        <circle class=(view.visited.has(t) ? "dirichlet-corner dirichlet-visited" : "dirichlet-corner") cx=corner.x cy=corner.y r=(view.visited.has(t) ? 0.035 : 0.018)/>
+      </for>
+      <if=laid>
+        <line class="dirichlet-arrow" x1="0" y1="0" x2=view.tip.x y2=view.tip.y/>
+        <circle class="dirichlet-tip" cx=view.tip.x cy=view.tip.y r="0.05"/>
+      </if>
+      <text class="dirichlet-label" x="1.1" y="0.16">1</text>
+    </svg>
+    <p>Each arrow from 0</p>
+    </div>
+    <div class="dirichlet-panel">
+    <svg class="dirichlet-plot" viewBox=view.box.viewBox role="img" aria-label=(`The first ${laid} arrows tip to tail; they end at ${complex(view.sum)}`)>
+      <path class="dirichlet-chain" d=view.chain/>
+      <if=view.last><path class="dirichlet-arrow" d=view.last/></if>
+      <circle class="dirichlet-origin" r=(1.4 * unit)/>
+      <circle class="dirichlet-tip" cx=view.end.x cy=view.end.y r=(1.4 * unit)/>
+    </svg>
+    <p>The same arrows tip to tail</p>
+    </div>
+  </div>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Frequency k">
+      <span>Frequency k</span>
+      <for|value| of=rootsFrequencies>
+        <button type="button" aria-pressed=(value === k ? "true" : "false") onClick=(() => send({ type: "set-roots-frequency", k: value }))>${value}</button>
+      </for>
+    </div>
+    <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "roots" }))>
+      ${running ? "Pause" : "Play"}
+    </button>
+    <label class="analysis-slider">
+      Arrows laid: ${laid} of ${order}
+      <input type="range" min="0" max=motionSpans.roots.end step="1" value=laid valueChange=((value) => send({ type: "seek-motion", id: "roots", frame: Number(value) }))/>
+    </label>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">
+    Sum of the ${laid} arrows: ${complex(view.sum)}
+    <if=(laid === order)>
+      ${" "}· average over all 96: ${complex({ x: view.sum.x / order, y: view.sum.y / order })}
+    </if>
+  </output>
+</figure>

@@ -898,6 +898,27 @@ h1, h2, h3, p, figure { margin: 0; }
   .milli-attention-paths .milli-norm { grid-template-columns: 1fr; }
 }
 
+.dirichlet-figure { --dirichlet-ink: #244c3c; --dirichlet-warm: #87551b; --dirichlet-faint: #c9d3c9; }
+.dirichlet-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.dirichlet-panel { display: grid; gap: .35rem; align-content: start; }
+.dirichlet-panel p { color: var(--muted); font-size: .8rem; text-align: center; }
+.dirichlet-plot { display: block; width: 100%; max-width: 22rem; margin-inline: auto; aspect-ratio: 1; overflow: visible; }
+.dirichlet-plot :is(line, path, circle) { vector-effect: non-scaling-stroke; }
+.dirichlet-rim { fill: none; stroke: var(--line); stroke-width: 1.5px; }
+.dirichlet-axis { stroke: var(--line); stroke-width: 1px; }
+.dirichlet-corner { fill: var(--dirichlet-faint); }
+.dirichlet-visited { fill: var(--dirichlet-ink); }
+.dirichlet-arrow { fill: none; stroke: var(--dirichlet-warm); stroke-width: 3px; stroke-linecap: round; }
+.dirichlet-tip { fill: var(--dirichlet-warm); }
+.dirichlet-origin { fill: var(--ink); }
+.dirichlet-chain { fill: none; stroke: var(--dirichlet-ink); stroke-width: 1.5px; stroke-linejoin: round; }
+.dirichlet-label { font-size: .12px; fill: var(--muted); }
+.dirichlet-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 650; }
+.dirichlet-choices span { margin-right: .2rem; }
+.dirichlet-choices button { min-width: 2.4rem; }
+.dirichlet-play { min-width: 4.5rem; }
+.dirichlet-readout { font-size: .86rem; font-variant-numeric: tabular-nums; line-height: 1.5; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }

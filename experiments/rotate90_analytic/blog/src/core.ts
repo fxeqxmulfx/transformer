@@ -33,6 +33,21 @@ export const divisionScoreModes = 2048 | 8192 | 32768;
 type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
 export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Readonly<Record<number, DivisionRun>>>>>>;
 type DepthComparison = "scale" | "beforeScale";
+
+/** The animated figures: where each one ends and how many frames it runs a second. */
+export const motionSpans = {
+  roots: { end: 96, speed: 16 },
+} as const;
+export type MotionId = keyof typeof motionSpans;
+/** An animation at `frame`, running toward `target`; it stands still when the two are equal. */
+export interface Motion {
+  readonly frame: number;
+  readonly target: number;
+}
+type Motions = Readonly<Record<MotionId, Motion>>;
+/** The frequencies Figure 1 of the Dirichlet note offers. */
+export const rootsFrequencies = [0, 1, 3, 32] as const;
+export type RootsFrequency = (typeof rootsFrequencies)[number];
 export interface State {
   readonly route: Route;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
@@ -44,6 +59,8 @@ export interface State {
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
+  readonly motions: Motions;
+  readonly dirichlet: { readonly rootsFrequency: RootsFrequency };
 }
 
 export type Message =
@@ -62,7 +79,12 @@ export type Message =
   | { type: "load-division-results"; results: DivisionResults | null }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
-  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
+  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
+  | { type: "play-motion"; id: MotionId }
+  | { type: "pause-motion"; id: MotionId }
+  | { type: "seek-motion"; id: MotionId; frame: number }
+  | { type: "advance-motions"; seconds: number }
+  | { type: "set-roots-frequency"; k: RootsFrequency };
 
 export type Send = (message: Message) => void;
 
@@ -76,6 +98,8 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
+  motions: { roots: { frame: motionSpans.roots.end, target: motionSpans.roots.end } },
+  dirichlet: { rootsFrequency: 1 },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -111,6 +135,27 @@ export function routeToHash(route: Route): string {
 
 export function initialState(hash: string): State {
   return { ...initialInteractions, route: routeFromHash(hash), divisionResults: undefined };
+}
+
+function setMotion(state: State, id: MotionId, motion: Motion): State {
+  return { ...state, motions: { ...state.motions, [id]: motion } };
+}
+
+/** Moves every running animation toward its target by `seconds` of its speed; Infinity finishes them. */
+function advance(motions: Motions, seconds: number): Motions {
+  let next = motions;
+  for (const id of Object.keys(motionSpans) as MotionId[]) {
+    const { frame, target } = motions[id];
+    if (frame === target) continue;
+    const step = motionSpans[id].speed * seconds;
+    const moved = frame < target ? Math.min(target, frame + step) : Math.max(target, frame - step);
+    next = { ...next, [id]: { frame: moved, target } };
+  }
+  return next;
+}
+
+export function moving(state: State) {
+  return Object.values(state.motions).some(({ frame, target }) => frame !== target);
 }
 
 function navigate(state: State, route: Route): State {
@@ -157,6 +202,25 @@ export function transition(state: State, message: Message): State {
       return { ...state, comparisonValues: { ...state.comparisonValues, [message.kind]: message.value } };
     case "set-comparison-depth":
       return { ...state, comparisonDepths: { ...state.comparisonDepths, [message.kind]: message.depth } };
+    case "play-motion": {
+      const { end } = motionSpans[message.id];
+      const { frame } = state.motions[message.id];
+      return setMotion(state, message.id, { frame: frame >= end ? 0 : frame, target: end });
+    }
+    case "pause-motion": {
+      const { frame } = state.motions[message.id];
+      return setMotion(state, message.id, { frame, target: frame });
+    }
+    case "seek-motion": {
+      const frame = Math.min(Math.max(message.frame, 0), motionSpans[message.id].end);
+      return setMotion(state, message.id, { frame, target: frame });
+    }
+    case "advance-motions": {
+      const motions = advance(state.motions, message.seconds);
+      return motions === state.motions ? state : { ...state, motions };
+    }
+    case "set-roots-frequency":
+      return { ...state, dirichlet: { ...state.dirichlet, rootsFrequency: message.k } };
   }
 }
 

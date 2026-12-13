@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { character, characterNotch, logs, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
+
+const residues = Array.from({ length: order }, (_, i) => i + 1);
+
+describe("the discrete logarithm modulo 97", () => {
+  it("walks 1, 5, 25, 28, 43, … through every nonzero remainder once", () => {
+    expect(powers.slice(0, 11)).toEqual([1, 5, 25, 28, 43, 21, 8, 40, 6, 30, 53]);
+    expect([...powers].sort((p, q) => p - q)).toEqual(residues);
+    expect((powers[order - 1] * 5) % modulus).toBe(1);
+  });
+
+  it("has 5 as the smallest number whose powers reach every remainder", () => {
+    const reach = (g: number) => new Set(residues.map((n) => powers.slice(0, n).reduce((r) => (r * g) % modulus, 1))).size;
+    expect(residues.filter((g) => g < 5).map(reach)).toEqual([1, 48, 48, 24]);
+    expect(reach(5)).toBe(order);
+  });
+
+  it("turns products into sums modulo 96", () => {
+    expect([logs[5], logs[25], logs[28]]).toEqual([1, 2, 3]);
+    for (const a of residues) for (const b of residues) expect(logs[(a * b) % modulus]).toBe(mod(logs[a] + logs[b], order));
+  });
+
+  it("divides: b × (a / b) ≡ a, and 68 / 52 = 61", () => {
+    for (let a = 0; a < modulus; a++) for (const b of residues) expect((b * quotient(a, b)) % modulus).toBe(a);
+    expect(quotient(68, 52)).toBe(61);
+    expect(quotient(28, 5)).toBe(25);
+  });
+});
+
+describe("waves on 96 points", () => {
+  it("sum to 0 for every frequency but 0, whose 96 arrows sum to 96", () => {
+    for (let k = 0; k < order; k++) {
+      const total = partialSums(k)[order];
+      expect(total.x).toBeCloseTo(k === 0 ? order : 0, 9);
+      expect(total.y).toBeCloseTo(0, 9);
+    }
+  });
+
+  it("are turned, not distorted, by a shift", () => {
+    for (const [k, t, s] of [[1, 5, 7], [3, 90, 10], [32, 4, 95]]) {
+      const turned = wave(k, s);
+      const before = wave(k, t);
+      const after = wave(k, t + s);
+      expect(after.x).toBeCloseTo(turned.x * before.x - turned.y * before.y, 12);
+      expect(after.y).toBeCloseTo(turned.x * before.y + turned.y * before.x, 12);
+    }
+  });
+});
+
+describe("Dirichlet characters modulo 97", () => {
+  it("are multiplicative: the notches of χ_k(a) and χ_k(b) add up to that of χ_k(ab)", () => {
+    for (const k of [1, 7, 12, 48]) {
+      for (const a of residues) {
+        for (const b of residues) expect(characterNotch(k, (a * b) % modulus)).toBe(mod(characterNotch(k, a) + characterNotch(k, b), order));
+      }
+    }
+  });
+
+  it("are orthogonal: the average of χ_k times the conjugate of χ_m is 1 for k = m and 0 otherwise", () => {
+    for (const [k, m] of [[1, 1], [1, 2], [7, 12], [48, 48], [0, 48]]) {
+      const overlap = residues.reduce(
+        (sum, a) => {
+          const p = character(k, a);
+          const q = character(m, a);
+          return { x: sum.x + p.x * q.x + p.y * q.y, y: sum.y + p.y * q.x - p.x * q.y };
+        },
+        { x: 0, y: 0 },
+      );
+      expect(overlap.x / order).toBeCloseTo(k === m ? 1 : 0, 12);
+      expect(overlap.y / order).toBeCloseTo(0, 12);
+    }
+  });
+
+  it("gives χ_48 = +1 exactly on the squares modulo 97", () => {
+    const squares = new Set(residues.map((n) => (n * n) % modulus));
+    for (const a of residues) expect(character(48, a).x).toBeCloseTo(squares.has(a) ? 1 : -1, 12);
+  });
+});

@@ -18,13 +18,14 @@ const fourBitId = "capri-four-bit-training";
 const explainedId = "capri-centi-explained";
 const normAfterSiluId = "capri-centi-norm-after-silu";
 const milliV2Id = "capri-milli-v2";
+const dirichletId = "capri-micro-dirichlet-clocks";
 
 describe("navigation", () => {
   it("resolves the previous Capri NVFP4 URL to the renamed article", () => {
     expect(routeToHash(routeFromHash("#/notes/capri-nvfp4"))).toBe("#/notes/" + fourBitId);
   });
 
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division, "#/notes/" + dirichletId])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -36,8 +37,8 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, siluId, attentionNormId, normalizationId]);
+    expect(journal).toEqual([dirichletId, milliV2Id, normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([dirichletId, milliId, siluId, attentionNormId, normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([milliV2Id, normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
   });
 
@@ -170,5 +171,39 @@ describe("Zustand store", () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(store.getState().maskGrid.depth).toBe(128);
     expect(store.getInitialState()).toBe(initial);
+  });
+});
+
+describe("animated figures", () => {
+  const start = initialState("#/notes/" + dirichletId);
+
+  it("start finished, so the static page shows the whole picture", () => {
+    expect(start.motions.roots).toEqual({ frame: 96, target: 96 });
+    expect(start.dirichlet.rootsFrequency).toBe(1);
+  });
+
+  it("restart from the beginning when played at the end, and advance at their speed", () => {
+    const playing = transition(start, { type: "play-motion", id: "roots" });
+    expect(playing.motions.roots).toEqual({ frame: 0, target: 96 });
+    const later = transition(playing, { type: "advance-motions", seconds: 0.5 });
+    expect(later.motions.roots).toEqual({ frame: 8, target: 96 });
+    const done = transition(later, { type: "advance-motions", seconds: 60 });
+    expect(done.motions.roots).toEqual({ frame: 96, target: 96 });
+    expect(transition(done, { type: "advance-motions", seconds: 1 })).toBe(done);
+  });
+
+  it("pause where they are, seek within their span, and finish at once for reduced motion", () => {
+    const playing = transition(transition(start, { type: "seek-motion", id: "roots", frame: 10 }), { type: "play-motion", id: "roots" });
+    expect(playing.motions.roots).toEqual({ frame: 10, target: 96 });
+    const paused = transition(transition(playing, { type: "advance-motions", seconds: 0.25 }), { type: "pause-motion", id: "roots" });
+    expect(paused.motions.roots).toEqual({ frame: 14, target: 14 });
+    expect(transition(paused, { type: "seek-motion", id: "roots", frame: 500 }).motions.roots).toEqual({ frame: 96, target: 96 });
+    expect(transition(playing, { type: "advance-motions", seconds: Infinity }).motions.roots).toEqual({ frame: 96, target: 96 });
+  });
+
+  it("keep the chosen frequency until the reader leaves the page", () => {
+    const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
+    expect(chosen.dirichlet.rootsFrequency).toBe(32);
+    expect(transition(chosen, { type: "show-journal" }).dirichlet.rootsFrequency).toBe(1);
   });
 });

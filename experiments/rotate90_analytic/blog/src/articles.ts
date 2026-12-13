@@ -1,5 +1,6 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
+import { dirichletClocks } from "./dirichlet-clocks.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
 import { capriMilli } from "./capri-milli.ts";
@@ -16,6 +17,8 @@ export const topics = {
 } as const;
 
 export type Topic = keyof typeof topics;
+/** The figures of the Dirichlet note, in reading order. */
+export type DirichletFigure = "roots";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {
@@ -39,6 +42,7 @@ export interface Article {
     readonly divisionTable?: boolean;
     readonly divisionProof?: boolean;
     readonly divisionTrace?: boolean;
+    readonly dirichlet?: DirichletFigure;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -50,6 +54,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  dirichletClocks,
   capriMilliV2,
   normAfterSilu,
   capriCentiExplained,
