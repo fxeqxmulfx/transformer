@@ -87,6 +87,7 @@ const STATUS_TABLE = {
     ["Une horloge juste sur une case est juste sur toutes", CHECKED],
     ["Les parties a, b et le reste relèvent les réponses d’exactement 0 sur tout le tableau", CHECKED],
     [`Une perte sur la moitié cachée sous ${THRESHOLD} rend juste chaque réponse cachée`, CHECKED],
+    ["Aucun score ne dépasse (2 + 1/√2) · 128 ≈ 346 en valeur absolue, donc la perte de chaque case reste au-dessus de 10⁻²⁹⁹", PROVED],
     ["Écrit avec exp(2πi · q / 97), le tableau de la division est plat, et la méthode de la norme nucléaire ne le complète jamais à partir d’une partie", PROVED],
     ["Écrit à travers n’importe quel caractère, le tableau est complété à partir de la moitié d’entraînement de la graine 11", PROVED],
     [`Chaque graine répond juste à toutes les cases pendant ${int(1000)} époques d’affilée, et ses neurones se concentrent sur quelques fréquences aux phases alignées`, MEASURED],
@@ -105,7 +106,7 @@ const article: Article = {
   lead: "Entraînez un réseau d’un seul bloc sur la moitié du tableau a / b mod 97, et il complète l’autre moitié. Comment peut-il répondre à 68 / 52 alors qu’il n’a jamais vu cette paire ? La réponse passe par des ondes que Dirichlet a construites en 1837 pour étudier les nombres premiers.",
   topic: "experiments",
   createdAt: "2026-12-13T22:12:29Z",
-  updatedAt: "2026-12-13T22:21:48Z",
+  updatedAt: "2026-12-13T22:34:47Z",
   minutes: 45,
   sections: [
     {
@@ -362,6 +363,7 @@ const article: Article = {
       table: HOLD_TABLE,
       sources: [
         { label: "Lean : forall_correct_of_mean_lt, une perte sur la moitié cachée sous ln 2 / N rend juste chaque réponse cachée", href: lean + "DirichletClocks/Certificate.lean" },
+        { label: "Lean : abs_score_le et crossEntropy_score_gt, aucun score ne dépasse (2 + 1/√2) · 128 en valeur absolue, donc la perte de chaque case reste au-dessus de 10⁻²⁹⁹", href: lean + "DirichletClocks/LossFloor.lean" },
       ],
     },
     {

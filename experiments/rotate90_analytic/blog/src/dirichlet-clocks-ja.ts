@@ -81,6 +81,7 @@ const STATUS_TABLE = {
     ["一つのマスで正しい時計は、すべてのマスで正しい", CHECKED],
     ["a 部分、b 部分、残りは、表全体で答えをちょうど 0 だけ押し上げる", CHECKED],
     [`隠した半分での損失が ${THRESHOLD} 未満なら、隠した答えはすべて正しい`, CHECKED],
+    ["どのスコアも絶対値が (2 + 1/√2) · 128 ≈ 346 を超えないので、どのマスの損失も 10⁻²⁹⁹ より大きい", PROVED],
     ["exp(2πi · q / 97) で書いた割り算の表は平坦で、核ノルムの方法は一部からそれを埋めることがない", PROVED],
     ["任意の指標で書いた表は、シード 11 の訓練用の半分から埋まる", PROVED],
     [`どのシードも ${int(1000)} エポック続けてすべてのマスに正解し、そのニューロンは位相のそろった少数の周波数に集中する`, MEASURED],
@@ -99,7 +100,7 @@ export const dirichletClocksJa: Article = {
   lead: "1 ブロックだけのネットワークを a / b mod 97 の表の半分で訓練すると、残りの半分も埋めてしまいます。一度も見たことのない 68 / 52 に、どうして答えられるのでしょうか。答えは、ディリクレが 1837 年に素数を調べるために作った波を通って見えてきます。",
   topic: "experiments",
   createdAt: "2026-12-13T22:22:15Z",
-  updatedAt: "2026-12-13T22:22:15Z",
+  updatedAt: "2026-12-13T22:34:47Z",
   minutes: 45,
   sections: [
     {
@@ -356,6 +357,7 @@ export const dirichletClocksJa: Article = {
       table: HOLD_TABLE,
       sources: [
         { label: "Lean：forall_correct_of_mean_lt、隠した半分での損失が ln 2 / N 未満なら隠した答えはすべて正しい", href: lean + "DirichletClocks/Certificate.lean" },
+        { label: "Lean：abs_score_le と crossEntropy_score_gt、どのスコアも絶対値が (2 + 1/√2) · 128 を超えず、どのマスの損失も 10⁻²⁹⁹ より大きい", href: lean + "DirichletClocks/LossFloor.lean" },
       ],
     },
     {

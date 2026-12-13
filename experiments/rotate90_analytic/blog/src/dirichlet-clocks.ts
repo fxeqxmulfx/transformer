@@ -78,6 +78,7 @@ const STATUS_TABLE = {
     ["A clock that is right on one cell is right on all of them", CHECKED],
     ["The a, b and rest parts lift the answers by exactly 0 over the whole table", CHECKED],
     ["A held-out loss below ln 2 / 4,656 makes every hidden answer right", CHECKED],
+    ["No score exceeds (2 + 1/√2) · 128 ≈ 346 in size, so the loss of every cell stays above 10⁻²⁹⁹", PROVED],
     ["Written with exp(2πi · q / 97), the table of division is flat, and the nuclear-norm method never fills it in from a part", PROVED],
     ["Written through any character, the table is filled in from the training half of seed 11", PROVED],
     ["Every seed answers every cell for 1,000 epochs in a row, and its units concentrate on a few frequencies with aligned phases", MEASURED],
@@ -94,7 +95,7 @@ export const dirichletClocks: Article = {
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T22:21:48Z",
+  updatedAt: "2026-12-13T22:34:47Z",
   minutes: 45,
   sections: [
     {
@@ -354,6 +355,7 @@ export const dirichletClocks: Article = {
       table: HOLD_TABLE,
       sources: [
         { label: "Lean: forall_correct_of_mean_lt, a held-out loss below ln 2 / N makes every held-out answer right", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Certificate.lean" },
+        { label: "Lean: abs_score_le and crossEntropy_score_gt, no score exceeds (2 + 1/√2) · 128 in size, so the loss of every cell stays above 10⁻²⁹⁹", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/LossFloor.lean" },
       ],
     },
     {
