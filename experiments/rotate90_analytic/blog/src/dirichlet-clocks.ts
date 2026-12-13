@@ -93,14 +93,14 @@ export const dirichletClocks: Article = {
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T20:20:44Z",
+  updatedAt: "2026-12-13T21:13:57Z",
   minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Micro, one block of width 128, is trained with plain Adam on a random half of the 9,312 cells of a / b mod 97. On each of the 10 seeds we ran, it reaches a stretch of 1,000 epochs in which it answers every cell of the other half. Inside, its hidden units respond to Dirichlet characters, waves over the discrete logarithm, and their votes add up to a clock that strikes at the answer. Every unseen answer is a quotient the model has already seen, on other pairs.",
-        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound shows that every held-out answer is right, and three of the ten seeds got there. H2: the hidden units learn exactly this basis.",
+        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound, proved in Lean, shows that every held-out answer is right, and three of the ten seeds got there. H2: the hidden units learn exactly this basis.",
       ],
     },
     {
@@ -128,6 +128,9 @@ export const dirichletClocks: Article = {
         "The integrand is exp(iθ) · exp(−2iθ) = exp(−iθ), an arrow that turns once, backwards. Its antiderivative i·exp(−iθ) takes the same value at θ = 0 and at θ = 2π, so the integral is 0. The same happens for any two different frequencies k and m: the integrand exp(i(k − m)θ) turns a whole number of times and averages to 0. For k = m the integrand is 1, and so is the average. Waves with this property are called orthogonal, the word for perpendicular vectors, whose dot product is 0.",
         "These two facts are why Fourier analysis builds functions out of waves. The overlap of a function with the wave of frequency k says how much of that wave the function contains, and shifting the function only turns each of those amounts.",
       ],
+      sources: [
+        { label: "Lean: wave_shift and wave_overlap, a shift only turns a wave, and different waves have overlap 0", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Waves.lean" },
+      ],
     },
     {
       title: "What if the circle has only 96 points?",
@@ -142,6 +145,9 @@ export const dirichletClocks: Article = {
         "Here is why, for every frequency k from 1 to 95. Turn all the arrows by one more step, exp(2πi·k/96). Arrow t becomes arrow t + 1 and the last becomes the first, so the sum S of all 96 does not change: exp(2πi·k/96) · S = S. A turn by less than a full turn moves every point except the origin, so S = 0.",
         "So on 96 points the waves k = 0, 1, …, 95 are still orthogonal: each has overlap 1 with itself and 0 with every other. Orthogonal functions are independent: none of them can be built out of the others. There are as many of these as there are points, so every function on the points is a sum of waves, in exactly one way: f(t) = Σₖ cₖ exp(2πi·kt/96). To find the amount cₖ, take the overlap of f with wave k; orthogonality wipes out every other term. This is the discrete Fourier transform.",
         "Waves on 96 points are the natural coordinates for addition modulo 96. Division modulo 97 does not look like addition at all. Or does it?",
+      ],
+      sources: [
+        { label: "Lean: sum_wave, sum_wave_mul_conj and existsUnique_wave_expansion, the waves on 96 points", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Waves.lean" },
       ],
     },
     {
@@ -169,6 +175,9 @@ export const dirichletClocks: Article = {
         "Power et al. made the same observation about their experiment: once every nonzero remainder is written as a power of a primitive root, division modulo 97 and subtraction modulo 96 are the same table with the symbols renamed. A network that sees each number only as a symbol cannot tell them apart.",
         "And a circle of 96 notches is exactly where the waves of Figure 1 live.",
       ],
+      sources: [
+        { label: "Lean: five_least_primitive_root, log_mul and log_div, the discrete logarithm modulo 97", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Log97.lean" },
+      ],
     },
     {
       title: "What does a wave look like on the remainders?",
@@ -180,6 +189,10 @@ export const dirichletClocks: Article = {
         "The second and third properties come straight from Figure 1. As a runs over the 96 remainders, log a runs over all 96 notches, so the overlap (1/96) Σₐ χₖ(a) χ̄ₘ(a) is the average of the wave of frequency k − m over the 96 points: 1 if k = m and 0 otherwise. And 96 orthogonal functions on 96 remainders form a basis, so every function of a nonzero remainder is a sum of the χₖ in exactly one way.",
         "Functions with these properties are called Dirichlet characters. Dirichlet introduced them in 1837 to prove that an arithmetic progression a, a + m, a + 2m, …, whose first term and step share no common factor, contains infinitely many primes. We will call the 96 characters modulo 97 the Dirichlet basis. Choosing 5 was a convenience: another primitive root numbers the notches differently, but it yields the same 96 characters, only under different values of k.",
         "One character deserves a second look. χ₄₈(a) = exp(πi · log a) = (−1)^(log a) is +1 when log a is even and −1 when it is odd. The remainders with an even logarithm are exactly the squares modulo 97, because 5^(2j) = (5^j)², so χ₄₈ answers the question “is a a square modulo 97?” Number theorists know it as the Legendre symbol.",
+      ],
+      sources: [
+        { label: "Lean: chi_mul, sum_chi_mul_conj and existsUnique_chi_expansion, the three properties of the characters", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Characters.lean" },
+        { label: "Lean: existsUnique_chi and chi_48_eq_legendreSym, every character is some χₖ, and χ₄₈ is the Legendre symbol", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Legendre.lean" },
       ],
     },
     {
@@ -194,6 +207,10 @@ export const dirichletClocks: Article = {
         "Now turn the question around, the way a network meets it. It is given a and b and has to find q. For each candidate q, look at the arrow χₖ(a/(bq)) = χₖ(a) · χ̄ₖ(b) · χ̄ₖ(q). At the answer this arrow points straight at 1, at every frequency. Is that enough to pick out the answer?",
         "At k = 1 it is, in principle: χ₁ gives every remainder its own notch, so only the answer points at 1. But the runner-up is one notch away, where the real part is cos(2π/96) ≈ 0.998, hardly different. At k = 12 the arrow points at 1 for twelve candidates at once, because the wave of frequency 12 comes around every 8 notches. Pause: at k = 48, how many candidates point at 1?",
         "Forty-eight. χ₄₈ only knows whether a/(bq) is a square. No single character settles the question cleanly. Each one is a hint, and the next step is to combine them.",
+      ],
+      sources: [
+        { label: "Lean: chi_div and chi_one_hidden, division turns the arrow back, and the hidden cell (68, 52)", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Characters.lean" },
+        { label: "Lean: card_chi_eq_one, one character points at 1 for gcd(k, 96) candidates", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Candidates.lean" },
       ],
     },
     {
@@ -212,6 +229,10 @@ export const dirichletClocks: Article = {
         TRAINED_CLOCK,
         "Notice what we never had to assume. Suppose some machine scores the candidates, and its score depends on a, b and q only through a/(bq). Then its score is a function of the single notch number d, and every function on 96 notches is a sum of waves in exactly one way. So the scores of anything that divides this way form a clock in the Dirichlet basis, automatically. All the freedom is in the weights and phases. That is a statement about outputs only: it says nothing about how a network computes its scores inside. That is where we go next.",
       ],
+      sources: [
+        { label: "Lean: clockMargin_one, clockMargin_twelve and clockMargin_all, the margins of k = 1, of k = 12 and of all 48", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/ClockMargins.lean" },
+        { label: "Lean: existsUnique_clock, scores of a/(bq) alone are a clock", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Notches.lean" },
+      ],
     },
     {
       title: "Meet Capri-Micro",
@@ -224,6 +245,9 @@ export const dirichletClocks: Article = {
         "Scores become probabilities through softmax, p_q = e^(z_q) / Σ_r e^(z_r), and on each cell the network is graded by the cross-entropy loss −ln p_label: near 0 when it is sure of the right answer, large when it is sure of a wrong one. For scores 3, 1 and 0 over three candidates, the first gets probability e³ / (e³ + e¹ + e⁰) ≈ 0.84, and if it is the right one, the loss is about 0.17.",
         "Think of the 45,184 numbers as one point θ. The average loss over the training half, L(θ), is then a function on a 45,184-dimensional space, and training walks downhill on it, roughly dθ/dt = −∇L. Our runs use a refinement called Adam, which smooths the gradient over recent steps and scales each coordinate's step by a running estimate of that coordinate's gradient size. The settings: learning rate 0.001, β = (0.9, 0.98), ε = 10⁻⁸, no weight decay, batches of 512 cells, ten steps per epoch, 32-bit floating point. Each of the ten seeds fixes its own random start, its own random half of the table and the order of its batches.",
       ],
+      sources: [
+        { label: "Lean: Capri-Micro as described here, card_paramIndex and softmax_example", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Model.lean" },
+      ],
     },
     {
       title: "How can a sum make a product?",
@@ -235,6 +259,9 @@ export const dirichletClocks: Article = {
         "Before reading on: for this wave to peak at the answer, d = 0, what must φ_u − φ_v − φ_w be?",
         "Zero, or a whole number of turns. Then the unit's vote is largest at the answer. If its phases are off by half a turn, it votes for every candidate except the answer. So cos(φ_u − φ_v − φ_w), which we will call the unit's alignment, says how well it votes: 1 for perfectly, −1 for perfectly wrong.",
         "This is a picture, not a derivation. The units are not small, so SiLU is more than its first two Taylor terms, and the other pieces, u², v², the wave of log(ab) and the higher powers, also land in the scores. They will come back later as noise. The hope is that training makes u, v and w waves of one frequency, with aligned phases. Whether it does, we can measure.",
+      ],
+      sources: [
+        { label: "Lean: abs_silu_sub_taylor_le, unit_vote and forall_cos_add_le_iff, the bend, one unit's vote and its phase", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Products.lean" },
       ],
     },
     {
@@ -283,6 +310,8 @@ export const dirichletClocks: Article = {
         { label: "Lean: isFlat_divKernel and not_returned_div, the flat table of exp(2πi · (a/b)ᵏ / p)", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/TablePart/DivFlat.lean" },
         { label: "Lean: rank_taskKernel_mul_mulChar, the character table of a × b has rank 1", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/CharacterBases.lean" },
         { label: "Lean: forall_isMinOn_taskKernel_mul_mulChar_iff_connected, when the nuclear-norm method recovers it", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean" },
+        { label: "Lean: notch_bijOn and clock_right_iff_right, a clock right on one cell is right on all of them", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Notches.lean" },
+        { label: "Lean: chi_div_of_three, any entry of a character table follows from three others", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Candidates.lean" },
       ],
     },
     {
@@ -302,6 +331,9 @@ export const dirichletClocks: Article = {
         "The picture, then, is a race between two things: the clock, shared by every cell and fitted on all the training cells together, and the parts that fit individual cells, which help the training half and cost the hidden half. At the stop the clock wins on every hidden cell of every seed. On the weakest ones, though, it wins by a hair. Does a hair last?",
       ],
       table: MARGIN_TABLE,
+      sources: [
+        { label: "Lean: lift_balance and mean_margin_le_clock, the zero lifts and the clock's lead over the mean margin", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Ledger.lean" },
+      ],
     },
     {
       title: "Does the answer stay right?",
@@ -314,13 +346,19 @@ export const dirichletClocks: Article = {
       dirichlet: "loss",
       closingParagraphs: [SEED_23, CROSSED, H1],
       table: HOLD_TABLE,
+      sources: [
+        { label: "Lean: forall_correct_of_mean_lt, a held-out loss below ln 2 / N makes every held-out answer right", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Certificate.lean" },
+      ],
     },
     {
       title: "What is still open?",
       paragraphs: [
-        "Here is where things stand. Two statements are proved in Lean: the table of division written with the plain wave exp(2πi · q / 97) is flat, so the nuclear-norm method never fills it in from a part, and the character table of products is a column times a row. Four more arguments are short enough to check on paper, and we checked each one against the runs: anything that scores the candidates through a/(bq) alone is a clock; a clock that is right on one cell is right on all of them; the a, b and rest parts lift the answers by exactly 0 over the whole table; and a held-out loss below ln 2 / 4,656 means that every hidden answer is right. Two hypotheses are supported by the ten seeds and not proved: H1, the held-out loss goes to 0, and H2, the units learn the Dirichlet basis.",
+        "Here is where things stand. The arguments of this note are proved in Lean; the numbers it reads off the runs and the figures are measurements, not theorems. The proofs cover the mathematics of the opening sections: the discrete logarithm with 5 as the smallest primitive root, the orthogonality of the waves and of the characters, χ₄₈ as the Legendre symbol, the margins of k = 1, of k = 12 and of all 48 frequencies, and the wave that one unit votes into the clock, with a bound on how far SiLU strays from its first terms. They cover the four arguments the later sections rest on, each of which we also checked against the runs: anything that scores the candidates through a/(bq) alone is a clock; a clock that is right on one cell is right on all of them; the a, b and rest parts lift the answers by exactly 0 over the whole table; and a held-out loss below ln 2 / 4,656 means that every hidden answer is right. And they cover two statements about filling in tables: the table of division written with the plain wave exp(2πi · q / 97) is flat, so the nuclear-norm method never fills it in from a part, and the character table of products is a column times a row. Two hypotheses are supported by the ten seeds and not proved: H1, the held-out loss goes to 0, and H2, the units learn the Dirichlet basis.",
         "The deepest gap is the one H2 papers over. Nothing in Capri-Micro knows about logarithms, primitive roots or Dirichlet. Its loss is a sum of softmax terms over 4,656 cells, and its units add an embedding of a to a turned embedding of b and bend the sum. Yet by epoch 250 most of seed 11's unit strength sits in units that read one character each, with their phases lined up. Something in the gradient of that loss prefers the characters, and we have not found what.",
         "So the question to end on is the one Figure 5 raised. When a network that can only add and bend is trained on half of a division table, why does it reach for the waves that Dirichlet built to count primes?",
+      ],
+      sources: [
+        { label: "Lean: Transformer.DirichletClocks, the note's arguments module by module", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks.lean" },
       ],
     },
   ],
