@@ -1,0 +1,34 @@
+import { marginsView, partNames } from "./dirichlet-margins.ts"
+
+<const/view=(marginsView())/>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 7. The weakest hidden cell of each seed at its stop: the clock’s lead of the answer over the strongest rival, then what each other part adds or takes, down to the margin that is left</figcaption>
+  <ul class="dirichlet-key" aria-label="Parts">
+    <for|name, part| of=partNames>
+      <li><span class=`dirichlet-swatch dirichlet-part-${part}` aria-hidden="true"/>${name}</li>
+    </for>
+  </ul>
+  <svg class="dirichlet-margins" viewBox=`0 0 ${view.width} ${view.height}` role="img" aria-label="For each of the ten seeds, the clock gives the weakest hidden cell a lead of 23 to 30 points, and the a, b and rest parts take all of it but a margin between 0.02 and 2.5; the table below gives the numbers">
+    <for|tick| of=view.ticks>
+      <line class="dirichlet-grid" x1=tick.x x2=tick.x y1=view.zero.top y2=view.axis.y/>
+      <text class="dirichlet-tick" x=tick.x y=(view.axis.y + 2.8) text-anchor="middle">${tick.label}</text>
+    </for>
+    <text class="dirichlet-tick" x=view.axis.middle y=view.axis.label text-anchor="middle">lead of the answer over its strongest rival</text>
+    <text class="dirichlet-tick" x=view.marginColumn y=(view.zero.top + 0.4) text-anchor="middle">margin</text>
+    <for|row| of=view.rows>
+      <text class="dirichlet-row-name" x="0" y=row.name.y>${row.name.text}</text>
+      <text class="dirichlet-tick" x="0" y=row.name.cell>${row.name.detail}</text>
+      <for|link| of=row.links>
+        <line class="dirichlet-link" x1=link.x x2=link.x y1=link.y1 y2=link.y2/>
+      </for>
+      <for|bar| of=row.bars>
+        <rect class=`dirichlet-part-${bar.part}` x=bar.x y=bar.y width=bar.width height="1.25" rx="0.3">
+          <title>${bar.title}</title>
+        </rect>
+      </for>
+      <circle class="dirichlet-margin-dot" cx=row.margin.x cy=row.margin.y r="0.9"/>
+      <text class="dirichlet-row-value" x=view.marginColumn y=(row.margin.y + 1) text-anchor="middle">${row.margin.text}</text>
+    </for>
+    <line class="dirichlet-zero" x1=view.zero.x x2=view.zero.x y1=view.zero.top y2=view.zero.bottom/>
+  </svg>
+</figure>

@@ -13,6 +13,30 @@ const weakest = traced.weakest;
 const ANSWER_61 = seenWithAnswer(runs.held, 61);
 const answerCounts = Array.from({ length: 96 }, (_, i) => seenWithAnswer(runs.held, i + 1));
 const ANSWER_RANGE = `${Math.min(...answerCounts)} to ${Math.max(...answerCounts)}`;
+const signedTwo = (x: number) => (x > 0 ? "+" : "") + two(x);
+/** The values of one part of the weakest hidden margin over the seeds, as a range. */
+const partRange = (part: number) => range(runs.seeds.map((run) => run.weakest.parts[part]));
+/** How much one part takes from the weakest hidden margin over the seeds, as a range of positive numbers. */
+const takeRange = (part: number) => range(runs.seeds.map((run) => -run.weakest.parts[part]));
+const HELD_LIFT = two(Math.max(...runs.seeds.flatMap((run) => run.lift.held.map(Math.abs))));
+const seedOf = (pick: (values: number[]) => number) => {
+  const margins = runs.seeds.map((run) => run.weakest.margin);
+  return runs.seeds[margins.indexOf(pick(margins))].seed;
+};
+const LIFTS = `On training cells they help. Measure each part's lift of the answer: the part's value at the answer, which says how far it raises the answer above an average candidate, since every part averages to 0 over the candidates of a cell. For seed 11, averaged over its training cells, the a, b and rest parts lift the answer by ${traced.lift.train.map(signedTwo).join(", ")}. Averaged over its hidden cells, by ${traced.lift.held.map(signedTwo).join(", ")}. The same numbers with the opposite sign. Is that a coincidence?`;
+const BILL = `Very little. The clock's lead on these cells ranges from ${partRange(0)}, and the a, b and rest parts take almost all of it: the margin left over ranges from ${two(Math.min(...runs.seeds.map((run) => run.weakest.margin)))} on seed ${seedOf((m) => Math.min(...m))} to ${two(Math.max(...runs.seeds.map((run) => run.weakest.margin)))} on seed ${seedOf((m) => Math.max(...m))}. The biggest bites come from the rest, which takes ${takeRange(4)}, and the a part, ${takeRange(2)}; the b part takes ${takeRange(3)}, and the bias moves the margin by ${partRange(1)}. Compare the training half, whose smallest margin ranges from ${range(runs.seeds.map((run) => run.minMargin.train))} over the seeds. The same parts that carry the training answers that far cost the weakest hidden answers nearly everything.`;
+const MARGIN_TABLE = {
+  caption: "The weakest hidden cell of each seed at its stop, a ≠ 0: its answer and strongest rival, the five parts of its margin, the margin, and the smallest margin over the training cells for comparison.",
+  headings: ["Seed", "Cell", "Answer / rival", "Clock", "Bias", "a part", "b part", "Rest", "Margin", "Smallest training margin"],
+  rows: runs.seeds.map((run) => [
+    String(run.seed),
+    `(${run.weakest.a}, ${run.weakest.b})`,
+    `${run.weakest.label} / ${run.weakest.rival}`,
+    ...run.weakest.parts.map(two),
+    two(run.weakest.margin),
+    two(run.minMargin.train),
+  ]),
+};
 
 const TRAINED_CLOCK = `The button “Seed 11, trained” shows the clock that a trained network actually computes. To get it, take the network's scores on the cells with a ≠ 0, subtract each cell's mean score, and average over all cells in which the candidate sits the same number of notches d from the answer. What is left is a function of d alone. Its weights are far from equal, but its main frequencies are the same nine, its phases are within 0.01 radians of 0, and its margin is ${traced.clock.margin.toFixed(1)}.`;
 const TRACED_STORY = `At epoch 0 the units are noise: the median unit puts ${Math.round(100 * start.conc[0])}% of its power on its dominant frequency, and the median alignment is ${two(start.alignMedian)}. By epoch 250 the frequencies have formed: ${Math.round(100 * early.sameK)}% of the strength sits in units whose u, v and w share one frequency, and the median alignment is ${two(early.alignMedian)}. After that the picture sharpens slowly. At the stop, epoch ${traced.stop.toLocaleString("en")}, the median concentration is ${range(stop.conc)}, and the frequencies carrying at least 5% of the strength each are ${main(stop.frequencies).sort((p, q) => p - q).join(", ")}: the same nine that Figure 4's preset “Seed 11” switched on.`;
@@ -227,6 +251,24 @@ export const dirichletClocks: Article = {
         { label: "Lean: rank_taskKernel_mul_mulChar, the character table of a × b has rank 1", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/CharacterBases.lean" },
         { label: "Lean: forall_isMinOn_taskKernel_mul_mulChar_iff_connected, when the nuclear-norm method recovers it", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean" },
       ],
+    },
+    {
+      title: "What eats the clock's lead?",
+      paragraphs: [
+        "To see what happens on a hidden cell, split the network's scores into pieces. Take the cells and candidates with a, b and q all nonzero, where logarithms exist, and subtract from every score the mean score of its cell. What is left splits into five parts: the clock f(d), a function of a/(bq) alone; a bias h(q), a function of the candidate alone; an a part, a function of a and q; a b part, a function of b and q; and a rest, everything else. Each is found by averaging. The clock is the average over all cells at the same notch d, as for the trained clock of Figure 4; the bias is the average over all cells for one candidate; the a part is the average along a row, less the bias, and the b part the average down a column, less the bias. This split is bookkeeping, not mechanism: the parts are averages of the network's outputs, not pieces of its wiring.",
+        "The margin of a cell splits the same way. The answer's score minus the strongest rival's score is the clock's share plus the shares of the bias, the a part, the b part and the rest. The clock's share is f(0) − f(d) at the rival's notch, so it is at least the clock's margin, on every cell alike. The other shares change from cell to cell. Before reading on: on a cell the network was trained on, would you expect the a, b and rest parts to help the answer or to hurt it? And on a hidden cell?",
+        LIFTS,
+        "It is not, and the reason fits in a paragraph. Take the a part. On cell (a, b) it lifts the answer by A(a, a/b). Fix a row a and let b run over the 96 columns: the answer a/b runs over all 96 nonzero remainders, once each. So the row's total lift is the sum of A(a, q) over all candidates q, which is 0, since the part averages to 0 over the candidates. Summed over the whole table, the a part lifts the answers by exactly 0. The same argument runs down the columns for the b part. For the rest, the total lift over the table is 96² times its average over the cells at d = 0, and that average is 0, because everything that depends on d alone went into the clock. So for each of the three parts, the number of training cells times their mean lift plus the number of hidden cells times theirs is 0. Off row 0, seed 11 has 4,612 training cells and 4,604 hidden ones, nearly equal numbers, so the two means are nearly opposite.",
+        `So whatever the network learns beyond the clock has a price, and the hidden half pays it. Training raises every training answer by whatever means it has, and each time it uses the a, b or rest part to do so, it lowers the hidden answers by the same total. On average that is little, at most ${HELD_LIFT} per part on any seed. On an unlucky cell it can be much more.`,
+        "Figure 7 shows the bill on the unluckiest cell of each seed, the hidden cell with the smallest margin at the stop. The blue bar is the clock's lead of the answer over the strongest rival; each bar below it adds or takes what one more part contributes. Before you look, guess: of a clock's lead of about 25, how much is left?",
+      ],
+      dirichlet: "margins",
+      closingParagraphs: [
+        BILL,
+        "Could the network get every cell right without the clock, by the other parts alone? No, and the argument is again an average. Fix a wrong notch d. The clock's lead f(0) − f(d) is the average, over all cells, of the answer's score minus the score of the candidate d notches away. On each cell that difference is at least the cell's margin, since the margin subtracts the strongest rival, the worst case. Averaging, f(0) − f(d) is at least the mean margin, for every d ≠ 0. So the clock's margin is at least the average margin of the cells, which is at least the smallest. If every cell is right, the clock is right.",
+        "The picture, then, is a race between two things: the clock, shared by every cell and fitted on all the training cells together, and the parts that fit individual cells, which help the training half and cost the hidden half. At the stop the clock wins on every hidden cell of every seed. On the weakest ones, though, it wins by a hair. Does a hair last?",
+      ],
+      table: MARGIN_TABLE,
     },
   ],
 };

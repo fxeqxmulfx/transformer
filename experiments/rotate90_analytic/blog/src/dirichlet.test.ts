@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
+import { marginsView, waterfall } from "./figures/dirichlet-margins.ts";
 import { cellAt, columnAt, pick, rowAt, seenWithAnswer, tableBox, tableView } from "./figures/dirichlet-table.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { character, characterNotch, clock, foldedPower, fourier, logs, margin, measuredClock, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
@@ -191,6 +192,32 @@ describe("Figure 6", () => {
         const notch = (x: number, y: number) => characterNotch(k, quotient(x, y));
         expect(mod(notch(a2, b) + notch(a, b2) - notch(a, b), order)).toBe(notch(a2, b2));
       }
+    }
+  });
+});
+
+describe("Figure 7 and the margins", () => {
+  it("builds each seed's weakest hidden margin from its five parts", () => {
+    for (const run of runs.seeds) {
+      const steps = waterfall(run.weakest.parts);
+      expect(steps.at(-1)!.to).toBeCloseTo(run.weakest.margin, 3);
+      expect(run.weakest.margin).toBe(run.minMargin.held);
+    }
+    expect(marginsView().rows.map((row) => row.bars.length)).toEqual(runs.seeds.map(() => 5));
+  });
+
+  it("orders clock margin ≥ smallest margin on both halves, as the averaging argument requires", () => {
+    for (const run of runs.seeds) expect(run.clock.margin).toBeGreaterThanOrEqual(Math.max(run.minMargin.train, run.minMargin.held));
+  });
+
+  it("balances seed 11's lifts: n_train × training lift + n_held × hidden lift = 0 for the a, b and rest parts", () => {
+    let train = 0;
+    for (let a = 1; a < modulus; a++) for (let b = 1; b < modulus; b++) if (runs.held[a * order + b - 1] === "0") train++;
+    const held = order * order - train;
+    expect([train, held]).toEqual([4612, 4604]);
+    for (let part = 0; part < 3; part++) {
+      const total = train * runs.seeds[0].lift.train[part] + held * runs.seeds[0].lift.held[part];
+      expect(Math.abs(total)).toBeLessThan(0.5 * 1e-4 * (train + held));
     }
   });
 });

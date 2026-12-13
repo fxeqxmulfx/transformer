@@ -11,6 +11,7 @@ import DirichletCharacters from "../figures/dirichlet-characters.marko" with { l
 import DirichletClock from "../figures/dirichlet-clock.marko" with { load: "render" }
 import DirichletNeurons from "../figures/dirichlet-neurons.marko" with { load: "render" }
 import DirichletTable from "../figures/dirichlet-table.marko" with { load: "render" }
+import DirichletMargins from "../figures/dirichlet-margins.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -72,6 +73,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.dirichlet === "clock")><DirichletClock/></if>
       <if=(section.dirichlet === "neurons")><DirichletNeurons/></if>
       <if=(section.dirichlet === "table")><DirichletTable/></if>
+      <if=(section.dirichlet === "margins")><DirichletMargins/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <for|source| of=section.sources>
