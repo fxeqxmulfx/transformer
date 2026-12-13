@@ -88,3 +88,6 @@ import Transformer
 #print axioms Transformer.DirichletClocks.cos_logs_eq_cos_notch
 #print axioms Transformer.DirichletClocks.unit_vote
 #print axioms Transformer.DirichletClocks.wave_mul_wave
+#print axioms Transformer.DirichletClocks.card_paramIndex
+#print axioms Transformer.DirichletClocks.hidden_eq_add
+#print axioms Transformer.DirichletClocks.softmax_example
