@@ -105,7 +105,7 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Four commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
+Five commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
   checkpoints it gives the held-out cell of least margin. It also extrapolates the first
@@ -126,6 +126,16 @@ Four commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
   margin:
   - from reverting the group to `EARLY` inside `LATE`;
   - from moving the group alone to `LATE` inside `EARLY`.
+- `influence W D H DIR SEED LR:WD:EPS A B RIVAL FROM TO` takes the checkpoints of epochs
+  `FROM..=TO`. Between consecutive ones it predicts the change of that margin to first order: the
+  margin's gradient against the step `−S·lr·g/(√v̂ + ε)` over the `S` updates, with `g` the
+  full-batch training gradient and `v̂` read from the first checkpoint. It writes two files:
+  - `DIR/influence-A-B.csv`, with the prediction per pair and per weight group;
+  - `DIR/influence-A-B-cells.csv`, with each training cell's share of the prediction, summed
+    over the pairs.
+
+  A test checks the GPU gradient of the margin against central differences of the binary64
+  model.
 
 ## Runs
 

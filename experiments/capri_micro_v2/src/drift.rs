@@ -93,6 +93,96 @@ pub fn attribute(
     Ok(fields.join(" "))
 }
 
+/// The weight groups of S7c: all table rows `E`, then `up` and `down` of each layer.
+fn weight_groups(shape: crate::model::Shape) -> Vec<(String, std::ops::Range<usize>)> {
+    let w = shape.width;
+    let mut groups = vec![("E".to_string(), 0..crate::data::P * w)];
+    for l in 0..shape.depth {
+        groups.push((format!("up{l}"), shape.up(l)..shape.down(l)));
+        groups.push((format!("down{l}"), shape.down(l)..shape.down(l) + shape.hidden * w));
+    }
+    groups
+}
+
+/// `Σ_j u_j g_j` over all weights, then over each of `groups`.
+fn dot_by_group(u: &[f64], g: &[f32], groups: &[(String, std::ops::Range<usize>)]) -> Vec<f64> {
+    let dot = |r: std::ops::Range<usize>| r.map(|j| u[j] * f64::from(g[j])).sum::<f64>();
+    std::iter::once(dot(0..u.len())).chain(groups.iter().map(|(_, r)| dot(r.clone()))).collect()
+}
+
+/// The header of S7c's lines per pair of checkpoints, then of its lines per training cell.
+pub fn influence_headers(shape: crate::model::Shape) -> (String, String) {
+    let names: Vec<String> = weight_groups(shape).into_iter().map(|(name, _)| name).collect();
+    let names = names.join(",");
+    (format!("epoch,next,margin,actual,decay,predicted,{names}"), format!("a,b,label,total,{names}"))
+}
+
+/// S7c: which training cells move the margin `z_t − z_rival` of `row`. Between consecutive
+/// `states` the weights are taken to follow the full-batch gradient `g` of the training loss under
+/// the first checkpoint's preconditioner: `Δθ = −S·lr·(g/(√v̂ + ε) + wd·θ)` over its `S` updates,
+/// `v̂` bias-corrected. To first order the margin changes by `∇m·Δθ`, and the gradient term is the
+/// mean of the training cells' terms. Returns a line per pair: the margin, its actual change, the
+/// predicted change from decay and from the gradient, and the gradient term by weight group. Then
+/// a line per training cell: its term summed over the pairs, over all weights and by group.
+pub fn influence(
+    engine: &mut Engine,
+    shape: crate::model::Shape,
+    (split, adamw): (&Split, AdamW),
+    states: &[(usize, State)],
+    row: Row,
+    rival: usize,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let (groups, t, n) = (weight_groups(shape), row[2] as usize, split.train.len());
+    let margin = |engine: &mut Engine| -> Result<f64> {
+        engine.forward(&[row])?;
+        let z = engine.read_logits(1)?;
+        Ok(f64::from(z[t] - z[rival]))
+    };
+    let mut pairs = Vec::new();
+    let mut cells = vec![vec![0.0; groups.len() + 1]; n];
+    for window in states.windows(2) {
+        let [(epoch, state), (next_epoch, next)] = window else { unreachable!() };
+        engine.restore(next)?;
+        let actual = margin(engine)?;
+        engine.restore(state)?;
+        let m = margin(engine)?;
+        engine.backward_margin(t, rival)?;
+        let grad = engine.gradient()?;
+        let (steps, bc2) = (f64::from(next.step - state.step), 1.0 - adamw.beta2.powi(state.step as i32));
+        // u: the margin's change, over the S updates, per unit of each weight's gradient.
+        let u: Vec<f64> = grad
+            .iter()
+            .zip(&state.variances)
+            .map(|(&g, &v)| -steps * adamw.rate * f64::from(g) / ((f64::from(v) / bc2).sqrt() + adamw.epsilon))
+            .collect();
+        let decay = -steps
+            * adamw.rate
+            * adamw.decay
+            * grad.iter().zip(&state.params).map(|(&g, &p)| f64::from(g) * f64::from(p)).sum::<f64>();
+        engine.forward(&split.train)?;
+        engine.backward(n)?;
+        let full = dot_by_group(&u, &engine.gradient()?, &groups);
+        for (i, &cell) in split.train.iter().enumerate() {
+            engine.forward(&[cell])?;
+            engine.backward(1)?;
+            let parts = dot_by_group(&u, &engine.gradient()?, &groups);
+            cells[i].iter_mut().zip(parts).for_each(|(c, p)| *c += p / n as f64);
+        }
+        let full: Vec<String> = full.iter().map(|x| format!("{x:.4}")).collect();
+        pairs.push(format!("{epoch},{next_epoch},{m:.4},{:.4},{decay:.4},{}", actual - m, full.join(",")));
+    }
+    let cells = split
+        .train
+        .iter()
+        .zip(cells)
+        .map(|(row, parts)| {
+            let parts: Vec<String> = parts.iter().map(|x| format!("{x:.6}")).collect();
+            format!("{},{},{},{}", row[0], row[1], row[2], parts.join(","))
+        })
+        .collect();
+    Ok((pairs, cells))
+}
+
 fn cell(row: &Row) -> String {
     format!("{}:{}", row[0], row[1])
 }

@@ -214,6 +214,45 @@ fn attribute(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `influence WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS A B RIVAL FROM TO`: on the checkpoints
+/// `DIR/e*.bin` of epochs `FROM..=TO`, which training cells move the margin of `(A, B)` against
+/// `RIVAL` (S7c of `task.md`, `drift::influence`). Writes `DIR/influence-A-B.csv`, a line per
+/// pair of checkpoints, and `DIR/influence-A-B-cells.csv`, a line per training cell.
+fn influence(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, dir, seed, trial, a, b, rival, from, to] = args else {
+        return Err("usage: influence WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS A B RIVAL FROM TO".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
+    let (a, b, rival, from, to): (u32, u32, usize, usize, usize) =
+        (a.parse()?, b.parse()?, rival.parse()?, from.parse()?, to.parse()?);
+    let p = data::P as u32;
+    let label = a * (1..p).find(|i| b * i % p == 1).ok_or("b = 0")? % p;
+    let mut states = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let epoch = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')?.strip_suffix(".bin"));
+        if let Some(epoch) = epoch.map(str::parse::<usize>).transpose()?
+            && (from..=to).contains(&epoch)
+        {
+            states.push((epoch, State::load(&path)?));
+        }
+    }
+    states.sort_by_key(|&(epoch, _)| epoch);
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+    let (pairs, cells) = drift::influence(&mut engine, shape, (&split, adamw), &states, [a, b, label], rival)?;
+    let (pair_header, cell_header) = drift::influence_headers(shape);
+    for (name, header, lines) in [("", pair_header, pairs), ("-cells", cell_header, cells)] {
+        let mut out = std::fs::File::create(dir.join(format!("influence-{a}-{b}{name}.csv")))?;
+        writeln!(out, "{header}")?;
+        for line in lines {
+            writeln!(out, "{line}")?;
+        }
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -283,6 +322,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "influence") {
+        return influence(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
@@ -393,6 +435,46 @@ mod tests {
                     "{shape:?}, weights {group:?}: GPU {analytic}, binary64 {numerical}"
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// The GPU's gradient of one cell's margin `z_t − z_r` matches central differences of the
+    /// binary64 margin in the table and in each matrix.
+    #[test]
+    #[ignore = "requires NVIDIA CUDA"]
+    fn margin_gradient_matches_the_binary64_reference() -> Result<()> {
+        let shape = Shape { width: 16, depth: 4, hidden: 16 };
+        let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
+        let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;
+        let (row, rival) = ([92, 1, 92], 2);
+        engine.forward(&[row])?;
+        engine.backward_margin(92, rival)?;
+        let grad = engine.gradient()?;
+        let w: Vec<f64> = weights.iter().map(|&x| f64::from(x)).collect();
+        let margin = |w: &[f64]| {
+            let z = model::logits(w, shape, row[0], row[1]);
+            z[92] - z[rival]
+        };
+        let mut groups = vec![0..data::P * shape.width];
+        for l in 0..shape.depth {
+            groups.push(shape.up(l)..shape.down(l));
+            groups.push(shape.down(l)..shape.down(l) + shape.width * shape.hidden);
+        }
+        for group in groups {
+            let (mut plus, mut minus, mut analytic) = (w.clone(), w.clone(), 0.0);
+            let h = 1e-6;
+            for i in group.clone() {
+                let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
+                plus[i] += h * direction;
+                minus[i] -= h * direction;
+                analytic += f64::from(grad[i]) * direction;
+            }
+            let numerical = (margin(&plus) - margin(&minus)) / (2.0 * h);
+            assert!(
+                (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
+                "weights {group:?}: GPU {analytic}, binary64 {numerical}"
+            );
         }
         Ok(())
     }

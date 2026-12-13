@@ -179,7 +179,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Limits: units only (row a = 0 excluded); M is the min-nuclear-norm completion, not training.
     Says nothing about the dynamics (S7).
 - S7: dynamics. Why training drives r_eff(K̂_χ) → 1 at wd 0 and what makes it rise in drift
-  (seed 29 from e1250). Status: where the drift lives, done; why, open.
+  (seed 29 from e1250). Status:
+  - done: where the drift lives (S7b) and that it is first-order gradient flow, diffuse over the
+    training cells (S7c);
+  - open: why r_eff → 1.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -211,7 +214,39 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Result: the drift is one held-out cell, carried by the Up weights (W → H) of block 2 and,
     second, of block 0. The cell's own embedding rows and the readout rows move to help. The drift
     shows neither in the readout geometry nor in a one-step extrapolation.
-  - Open:
-    - which training cells push up2 against (92,1): influence g_test·g_i in the GD regime
-      (√v̂ < ε, where AdamW is heavy ball with rate lr/ε);
-    - why r_eff(K̂_χ) → 1 at all (not addressed).
+  - S7c `influence`: Δm ≈ ∇m·Δθ, with Δθ = −S·lr·g/(√v̂ + ε). Here g is the full-batch training
+    gradient (not m̂) and v̂ comes from the checkpoint. g is the mean of the cells' gradients g_i,
+    so the change splits over training cells (TracIn with Adam's preconditioner).
+    - Every 25 epochs (e500 → e2500, 80 pairs) it is too noisy:
+      - Σ = −30 ± 30 (1 SE) against −11.5 actual; per-pair corr 0.04;
+      - only up2 stands out, at −17.5 ± 6.6.
+    - Every epoch (`runs/probe-s7`, `train 32 4 32 runs/probe-s7 29 1250 0.1:0:3e-4 --save 1`,
+      which matches `probe` bit for bit at e500 and e1250; 750 pairs over e500 → e1250):
+      - Σ predicted −6.7 ± 5.1 against −8.0 actual; per-pair corr 0.29.
+      - By group: up2 −10.1 ± 1.0, up3 −2.5 ± 0.35, up0 −2.1 ± 0.23, E +2.5 ± 0.56, down2
+        +1.5 ± 0.56, down3 +0.9 ± 0.33. This matches S7b's attribution over e500 → e1250.
+      - So the drift is first order in the full-batch gradient flow under Adam's preconditioner.
+        It is neither minibatch noise nor second order. S7a failed through m̂ and sparse
+        sampling.
+    - By training cell (dense run): the terms nearly cancel. The 466 most negative cells sum to
+      −880 and the 466 most positive to +872; the net is −6.7. Class sums, total / up2:
+
+      | Class | n | Total | up2 |
+      | --- | ---: | ---: | ---: |
+      | label = rival 2 | 42 | −15.3 | −13.5 |
+      | label = 92 | 58 | +6.4 | +17.8 |
+      | same a = 92 | 48 | −12.2 | +0.6 |
+      | same b = 1 | 48 | +17.7 | +2.2 |
+      | the other 4459 | 4459 | −2.7 | −16.9 |
+
+      In up2 the drift is the diffuse bulk plus the rival's cells, against the label's cells.
+    - By the label's offset d = log₅ label − log₅ 92: up2 is most negative at d = 81 (the rival,
+      −13.7), then d = 40, 18 and 70 (≈ −8 each). It is most positive at d = 0 (+17.8) and d = 55
+      (+10.5). d = ±15 (the aliasing of the rivals) is not singled out.
+    - No SE per class: the per-cell file sums over the pairs.
+  - Result S7c: no small set of training cells drives the drift. It is the slightly negative
+    residual of the whole training gradient's push on up2, a sum that nearly cancels. Nothing in
+    the data singles out (92,1). This matches S6, where M recovers χ from the seed-29 half.
+  - Open: why r_eff(K̂_χ) → 1 at all (not addressed). A proof route would need the sign of
+    ∇m·P·g_full on held-out cells along the flow. Here it is a small residual of large cancelling
+    terms, so no per-cell bound will give it.

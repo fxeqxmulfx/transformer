@@ -230,9 +230,7 @@ impl Engine {
 
     /// The gradient of the mean cross-entropy of the `n` rows of the last forward pass.
     pub fn backward(&mut self, n: usize) -> Result<()> {
-        let Shape { width: w, depth, hidden: h } = self.shape;
-        let (k, eps) = (&self.k, RMS_EPS as f32);
-        k.xent(
+        self.k.xent(
             matrix(n, P),
             &self.logits.part(0..n * P)?,
             &self.labels.part(0..n)?,
@@ -241,6 +239,22 @@ impl Engine {
             P,
             (1.0 / n as f64) as f32,
         )?;
+        self.backprop(n)
+    }
+
+    /// The gradient of the margin `z_label − z_rival` of the first row of the last forward pass.
+    pub fn backward_margin(&mut self, label: usize, rival: usize) -> Result<()> {
+        let mut d = vec![0.0f32; P];
+        d[label] = 1.0;
+        d[rival] = -1.0;
+        self.dlogits.part_mut(0..P)?.write(&d)?;
+        self.backprop(1)
+    }
+
+    /// The gradient of every weight from the gradient of the logits of the `n` rows in `dlogits`.
+    fn backprop(&mut self, n: usize) -> Result<()> {
+        let Shape { width: w, depth, hidden: h } = self.shape;
+        let (k, eps) = (&self.k, RMS_EPS as f32);
         let dlogits = self.dlogits.part(0..n * P)?;
         let [d0, d1] = &mut self.dx;
         k.mm_nn(matrix(n, w), &dlogits, &self.table, &mut d0.part_mut(0..n * w)?, n, P, w)?;
