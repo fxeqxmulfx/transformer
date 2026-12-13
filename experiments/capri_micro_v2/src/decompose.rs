@@ -253,13 +253,19 @@ pub fn label_lift(z: &[f64], parts: &Parts, held: &[bool]) -> [[f64; 3]; 2] {
     [0, 1].map(|k| sums[k].map(|x| x / counts[k] as f64))
 }
 
+/// The smallest margin over the training cells and over the held-out cells, every class counted.
+pub fn min_margins(reading: &Reading, held: &[bool]) -> (f64, f64) {
+    let min = |h: bool| (0..P * N).filter(|&c| held[c] == h).map(|c| reading.margins[c]).fold(f64::INFINITY, f64::min);
+    (min(false), min(true))
+}
+
 /// One row of `HEADER` and one of amplitudes and phases for `late`, with the change from `early`
 /// when there is one, and a summary line.
 pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool]) -> (String, String, String) {
     let parts = Parts::of(&late.z);
     let (powers, total) = parts.powers(&late.z);
     let (task_margin, task_rival) = parts.task_margin();
-    let min = |h: bool| (0..P * N).filter(|&c| held[c] == h).map(|c| late.margins[c]).fold(f64::INFINITY, f64::min);
+    let (train_min, held_min) = min_margins(late, held);
     let (rest_train, rest_held) = rest_rms(&late.z, &parts, held);
     let lift = label_lift(&late.z, &parts, held);
     let g = Parts::of(&late.grad).powers(&late.grad);
@@ -268,8 +274,8 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
     fields.extend([
         format!("{task_margin:.4}"),
         task_rival.to_string(),
-        format!("{:.4}", min(false)),
-        format!("{:.4}", min(true)),
+        format!("{train_min:.4}"),
+        format!("{held_min:.4}"),
         format!("{rest_train:.4}"),
         format!("{rest_held:.4}"),
     ]);
@@ -284,8 +290,8 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
         s(powers[2]),
         s(powers[3]),
         s(powers[4]),
-        min(false),
-        min(true),
+        train_min,
+        held_min,
         g.0[0] / g.1,
         g.0[4] / g.1,
         lift[0][0],

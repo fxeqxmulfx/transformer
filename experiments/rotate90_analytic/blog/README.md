@@ -49,3 +49,15 @@ cargo run --manifest-path experiments/capri/Cargo.toml --release --locked --offl
 The snapshot is keyed by depth, seed, and mask. Each value gives the
 peak number of correct answers, the first perfect step when reached,
 and whether the run used CPU.
+
+The Dirichlet-clocks article reads the versioned `src/dirichlet-runs.json`
+snapshot of the Capri-Micro v2 hold cohort (W128/D1/H128, ten seeds). The
+cohort's checkpoints and curves are in `experiments/capri_micro_v2/runs/hold`,
+which is not versioned. Regenerate the snapshot from that experiment's
+directory with its Rust tool and commit it with the article.
+
+```sh
+cd experiments/capri_micro_v2
+cargo build --release
+target/release/capri-micro-v2 figures 128 1 128 runs/hold ../rotate90_analytic/blog/src/dirichlet-runs.json
+```

@@ -113,12 +113,47 @@ fn median(mut v: Vec<f64>) -> f64 {
     v[v.len() / 2]
 }
 
-/// One CSV row per unit and a summary line: the median concentration of `u`, `v`, `w`; the share
-/// of strength whose three dominant frequencies agree; the median alignment and its
-/// strength-weighted mean; and the frequencies of `u` that carry at least 1% of the strength.
-pub fn checkpoint(epoch: usize, params: &[f32], shape: Shape) -> (Vec<String>, String) {
+/// What a checkpoint's units have in common.
+pub struct Summary {
+    /// The median concentration of `u`, `v` and `w`.
+    pub conc: [f64; 3],
+    /// The share of strength in units whose three dominant frequencies agree.
+    pub same_k: f64,
+    /// The median alignment and its strength-weighted mean.
+    pub align_median: f64,
+    pub align_weighted: f64,
+    /// The frequencies of `u` that carry at least 1% of the strength, with their shares, largest first.
+    pub frequencies: Vec<(usize, f64)>,
+}
+
+/// The units of block 0 of a checkpoint, read through characters.
+pub fn units(params: &[f32], shape: Shape) -> Vec<Neuron> {
     let w: Vec<f64> = params.iter().copied().map(f64::from).collect();
-    let units: Vec<Neuron> = signals(&w, shape).iter().map(|[u, v, o]| read(u, v, o)).collect();
+    signals(&w, shape).iter().map(|[u, v, o]| read(u, v, o)).collect()
+}
+
+pub fn summarize(units: &[Neuron]) -> Summary {
+    let total: f64 = units.iter().map(|n| n.strength).sum();
+    let agree: f64 = units.iter().filter(|n| n.k[0] == n.k[1] && n.k[1] == n.k[2]).map(|n| n.strength).sum();
+    let mut by_k = vec![0.0; N / 2 + 1];
+    for n in units {
+        by_k[n.k[0]] += n.strength / total;
+    }
+    let mut frequencies: Vec<(usize, f64)> = (1..=N / 2).map(|k| (k, by_k[k])).filter(|&(_, s)| s >= 0.01).collect();
+    frequencies.sort_by(|x, y| y.1.total_cmp(&x.1));
+    let conc = |c: usize| median(units.iter().map(|n| n.conc[c]).collect());
+    Summary {
+        conc: [conc(0), conc(1), conc(2)],
+        same_k: agree / total,
+        align_median: median(units.iter().map(|n| n.align).collect()),
+        align_weighted: units.iter().map(|n| n.strength * n.align).sum::<f64>() / total,
+        frequencies,
+    }
+}
+
+/// One CSV row per unit and a summary line (`Summary`).
+pub fn checkpoint(epoch: usize, params: &[f32], shape: Shape) -> (Vec<String>, String) {
+    let units = units(params, shape);
     let rows = units
         .iter()
         .enumerate()
@@ -129,27 +164,19 @@ pub fn checkpoint(epoch: usize, params: &[f32], shape: Shape) -> (Vec<String>, S
             )
         })
         .collect();
-    let total: f64 = units.iter().map(|n| n.strength).sum();
-    let agree: f64 = units.iter().filter(|n| n.k[0] == n.k[1] && n.k[1] == n.k[2]).map(|n| n.strength).sum();
-    let weighted_align: f64 = units.iter().map(|n| n.strength * n.align).sum::<f64>() / total;
-    let mut by_k = vec![0.0; N / 2 + 1];
-    for n in &units {
-        by_k[n.k[0]] += n.strength / total;
-    }
-    let mut used: Vec<(usize, f64)> = (1..=N / 2).map(|k| (k, by_k[k])).filter(|&(_, s)| s >= 0.01).collect();
-    used.sort_by(|x, y| y.1.total_cmp(&x.1));
-    let list: Vec<String> = used.iter().map(|(k, s)| format!("{k}:{s:.2}")).collect();
-    let conc = |c: usize| median(units.iter().map(|n| n.conc[c]).collect());
+    let s = summarize(&units);
+    let list: Vec<String> = s.frequencies.iter().map(|(k, x)| format!("{k}:{x:.2}")).collect();
     let summary = format!(
-        "e{epoch} conc u/v/w {:.3}/{:.3}/{:.3} | same k {agree_share:.3} | align median {:.3} weighted {weighted_align:.3} \
+        "e{epoch} conc u/v/w {:.3}/{:.3}/{:.3} | same k {:.3} | align median {:.3} weighted {:.3} \
          | {} frequencies ≥ 1%: {}",
-        conc(0),
-        conc(1),
-        conc(2),
-        median(units.iter().map(|n| n.align).collect()),
-        used.len(),
+        s.conc[0],
+        s.conc[1],
+        s.conc[2],
+        s.same_k,
+        s.align_median,
+        s.align_weighted,
+        s.frequencies.len(),
         list.join(" "),
-        agree_share = agree / total
     );
     (rows, summary)
 }

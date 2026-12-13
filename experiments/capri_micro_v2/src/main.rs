@@ -9,6 +9,7 @@ mod decompose;
 mod drift;
 mod edge;
 mod engine;
+mod figures;
 mod flow;
 mod gpu;
 mod lazy;
@@ -664,6 +665,20 @@ fn neurons(args: &[String], input_norm: bool) -> Result<()> {
     Ok(())
 }
 
+/// `figures WIDTH DEPTH HIDDEN DIR OUT.json`: the data of the Field Notes article on Dirichlet
+/// clocks from the `--hold` cohort in `DIR` (`figures::export`).
+fn figures(args: &[String], input_norm: bool) -> Result<()> {
+    let [width, depth, hidden, dir, out] = args else {
+        return Err("usage: figures WIDTH DEPTH HIDDEN DIR OUT.json".into());
+    };
+    if input_norm {
+        return Err("figures reads mask 643, where block 0 reads x₀ itself".into());
+    }
+    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    std::fs::write(out, figures::export(shape, Path::new(dir))?)?;
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -792,6 +807,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "figures") {
+        return figures(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "edge") {
         return edge(&args[1..]);

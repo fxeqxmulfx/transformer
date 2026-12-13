@@ -144,6 +144,19 @@ The alignment is the sign with which the quadratic part of SiLU helps the label.
 that synthetic single-frequency units are read with their frequency and alignment, and that the
 signals rebuild the pre-activations and the depth-1 logits exactly.
 
+`figures W D H DIR OUT.json` (`src/figures.rs`) writes the data of the Field Notes article
+“Capri-Micro divides with Dirichlet clocks” from a `--hold` cohort in `DIR`: for each seed of
+`DIR/wW-dD-hH-summary.csv`, its hold summary; at its stop checkpoint, the clock's amplitudes and
+phases, the weakest held-out cell split into parts, the smallest margins, the label lifts and the
+summary of the units; its held-out loss every tenth epoch, with `DIR/cont-sSEED/curve.csv` appended
+when there is one, the epochs with a wrong answer, and when the loss first falls below
+`log 2 / 4656` and when it stays there. For the first seed it adds four units' `u`, `v`, `w` at
+epochs 0, 250, 2750 and the stop, and its held-out cells. The article's copy is regenerated with
+
+```sh
+target/release/capri-micro-v2 figures 128 1 128 runs/hold ../rotate90_analytic/blog/src/dirichlet-runs.json
+```
+
 `decompose W D H SEED OUT FILE.bin...` (`src/decompose.rs`, S10 of `task.md`) follows the logits
 through characters. On the units `a, b, q ≠ 0`, it takes the logits less each cell's mean over
 `q` and splits them into five orthogonal parts:
