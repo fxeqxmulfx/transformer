@@ -171,6 +171,17 @@ compile-time path keeps each lane's single band in registers. Only in training d
 every block keep its activations, sized for the 32 windows of an update. Scoring and
 sampling keep nothing, so all their blocks share one set of buffers sized for 128 windows.
 
+`--divide` changes only the input, for the question of
+[`capri_milli_mixed`](../capri_milli_mixed): every triple `(a, b, c)` of residues mod 97 with
+`b ≠ 0` is a window of three tokens, whose target at `c` is `q = a · b⁻¹ + c mod 97`; `a` and
+`b` have none. A shuffle seeded by `--seed` splits the 903,264 triples into two halves. Each
+update draws `--batch` windows (512) from the first half with replacement, from the seed and
+the update's counter, as the text's windows are drawn. Every 250 updates the program scores
+the first 16,384 triples of each half, loss and the share whose largest logit is `q`, and at
+the end all of both. The model, its BF16 recipe, AdamW, the schedule and the CUDA graph are
+those of the text; the vocabulary is the 97 residues and the context 3. Training keeps
+activations for the `--batch` windows of an update, and scoring shares buffers for 4,096.
+
 One template builds two precisions. The default, BF16, follows the Python program's
 recipe: BF16 weights, activations and activation gradients, every product summing in
 FP32, and FP32 logits, loss, masters, offsets and gains. The norms, SiLU, softmax and LeRoPE
@@ -226,6 +237,8 @@ build/capri_milli_v2 [--fp32] [--width D] [--heads H] [--ffn F] [--context C] \
 build/capri_milli_v2 --lookup --context 256 --layers 3 --updates 30000 \
     [--rate R] [--decay W] [--norms] [--min-hops N] [--hops H] [--ramp U] \
     | tee runs/lookup/LABEL.log
+build/capri_milli_v2 --divide --layers 32 --width 128 --heads 4 --ffn 128 --updates 30000 \
+    [--batch B] [--rate R] [--decay W] [--norms] [--seed S] | tee runs/divide/LABEL.log
 uv run compare.py [--width D] [--heads H] [--ffn F] [--context C] [--layers L]   # errors against float64
 uv run compare.py --train 3                  # then three seeds of each program, on text
 ```

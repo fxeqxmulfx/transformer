@@ -25,6 +25,9 @@
 //   build/capri_milli_v2 --lookup --context 256 [--min-hops N] [--hops H] [--ramp U] [the same options]
 //       train on N-Hop Lookup questions instead: of N hops (1) at first, of N to H hops (10) after U
 //       updates (half of them; 0: from the start); then score them by hop count, 1 to 10
+//   build/capri_milli_v2 --divide [--batch B] [the same options]
+//       train on (a / b + c) mod 97 instead: windows a, b, c answered by q at c, B (512) an update,
+//       drawn from a random half of the triples; score both halves
 //   build/capri_milli_v2 check DIR [--fp32]
 //       one update on the weights in DIR
 // compare.py writes DIR and compares both programs with the float64 model.
@@ -378,7 +381,7 @@ __global__ void cross_entropy(const float* logits, const int* targets, T* dlogit
   }
 }
 
-__device__ uint64_t mix64(uint64_t z) {
+__host__ __device__ uint64_t mix64(uint64_t z) {
   z += 0x9e3779b97f4a7c15ull;
   z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
   z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
@@ -693,10 +696,10 @@ struct Model {
     adamw<<<cdiv(L.total, 256), 256, 0, stream>>>(master, grad, m1, m2, low, L.total, L.decayed, float(c.decay), state);
   }
 
-  /** One AdamW update on the BATCH windows that `draw` writes into tokens and targets, `counted` rows
-      with a target: capturable, all on the device. */
+  /** One AdamW update on the train_windows windows that `draw` writes into tokens and targets,
+      `counted` rows with a target: capturable, all on the device. */
   template <typename Draw> void update(Draw draw, int counted) {
-    int rows = BATCH * c.context;
+    int rows = train_windows * c.context;
     CUDA(cudaMemsetAsync(grad, 0, L.total * sizeof(float), stream));
     CUDA(cudaMemsetAsync(&state->loss, 0, sizeof(float), stream));
     draw();
@@ -992,6 +995,92 @@ template <typename T> static void train_lookup(Config c, int fewest, int hops, i
   for (int n = 1; n <= TABLES; ++n) printf("hops %2d  accuracy %.4f  of %d\n", n, share(n, n), counts[2 * n + 1]);
 }
 
+// (a / b + c) mod 97: every triple with b != 0 is a window of three tokens, a, b and c, answered at
+// c by q = a b^(-1) + c mod 97. A seeded shuffle splits the 903,264 triples into two halves:
+// training draws windows from the first, with replacement, and the second is held out.
+constexpr int MODULUS = 97, DIVIDE_SCORE_WINDOWS = 4096;
+constexpr size_t DIVIDE_SAMPLE = 16384;  // triples of each half scored every EVERY updates
+
+/** Windows of the `count` triples [a, b, c, q] in `data`, a thread each: in training (st given)
+    drawn with replacement from `seed` and the update's counter, else triples first, first + 1, ... */
+__global__ void triple_windows(const int* data, size_t count, int windows, uint64_t seed, const State* st, size_t first,
+                               int* tokens, int* targets) {
+  int w = blockIdx.x * blockDim.x + threadIdx.x;
+  if (w >= windows) return;
+  size_t i = st ? mix64(seed ^ mix64(uint64_t(st->step) * windows + w)) % count : first + w;
+  const int* e = data + 4 * i;
+  for (int t = 0; t < 3; ++t) tokens[3 * w + t] = e[t], targets[3 * w + t] = t == 2 ? e[3] : -1;
+}
+
+/** Of the rows with a target, those whose largest logit (the first, on ties) is the target, into *hits. */
+__global__ void answer_hits(const float* logits, const int* targets, int rows, int V, int* hits) {
+  int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+  if (row >= rows || targets[row] < 0) return;
+  const float* z = logits + size_t(row) * V;
+  float best = -INFINITY;
+  int arg = V;
+  for (int j = lane; j < V; j += 32)
+    if (z[j] > best) best = z[j], arg = j;
+  for (int o = 16; o; o >>= 1) {
+    float b = __shfl_xor_sync(~0u, best, o);
+    int a = __shfl_xor_sync(~0u, arg, o);
+    if (b > best || (b == best && a < arg)) best = b, arg = a;
+  }
+  if (lane == 0) atomicAdd(hits, arg == targets[row]);
+}
+
+/** Loss per triple and the share answered, of the first `count` triples of `data`; the loss of
+    each forward pass is summed on the host, in double. */
+template <typename T> static std::pair<double, double> divide_score(Model<T>& m, const int* data, size_t count, int* hits) {
+  double loss = 0;
+  CUDA(cudaMemsetAsync(hits, 0, sizeof(int), m.stream));
+  for (size_t w0 = 0; w0 < count; w0 += m.score_windows) {
+    int n = int(std::min<size_t>(m.score_windows, count - w0)), rows = 3 * n;
+    CUDA(cudaMemsetAsync(&m.state->score, 0, sizeof(float), m.stream));
+    triple_windows<<<cdiv(n, 256), 256, 0, m.stream>>>(data, count, n, 0, nullptr, w0, m.tokens, m.targets);
+    m.forward(rows, n, &m.state->score, false);
+    answer_hits<<<cdiv(size_t(rows) * 32, 256), 256, 0, m.stream>>>(m.logits, m.targets, rows, m.c.vocab, hits);
+    loss += m.read_state().score;
+  }
+  return {loss / double(count), double(download(hits, 1)[0]) / double(count)};
+}
+
+/** (a / b + c) mod 97 on `batch` windows of the training half for every update; every EVERY
+    updates, loss and accuracy on the first DIVIDE_SAMPLE triples of each half, and on all of
+    both at the end. */
+template <typename T> static void train_divide(Config c, int batch, uint64_t seed) {
+  c.vocab = MODULUS, c.context = 3;
+  std::vector<int> inverse(MODULUS, 0);
+  for (int b = 1; b < MODULUS; ++b)
+    for (int x = 1; x < MODULUS; ++x)
+      if (b * x % MODULUS == 1) inverse[b] = x;
+  std::vector<std::array<int, 4>> triples;
+  for (int a = 0; a < MODULUS; ++a)
+    for (int b = 1; b < MODULUS; ++b)
+      for (int s = 0; s < MODULUS; ++s) triples.push_back({a, b, s, (a * inverse[b] + s) % MODULUS});
+  uint64_t state = seed ^ 0x6469766964650001ull;  // a Fisher-Yates shuffle, then halves
+  for (size_t i = triples.size() - 1; i > 0; --i) std::swap(triples[i], triples[mix64(++state) % (i + 1)]);
+  size_t half = triples.size() / 2;
+  int* data = alloc<int>(4 * triples.size());
+  CUDA(cudaMemcpy(data, triples.data(), triples.size() * sizeof(triples[0]), cudaMemcpyHostToDevice));
+  const int *seen = data, *held = data + 4 * half;
+  printf("(a / b + c) mod %d: %zu triples, %zu in each half, %d windows an update\n", MODULUS, triples.size(), half,
+         batch);
+  Model<T> model(c, batch, DIVIDE_SCORE_WINDOWS);
+  model.load(initial(model.L, c, seed, std::is_same_v<T, bf16>));
+  int* hits = alloc<int>(1);
+  auto both = [&](size_t count) {
+    auto [sl, sa] = divide_score(model, seen, count, hits);
+    auto [hl, ha] = divide_score(model, held, count, hits);
+    return "seen " + fixed(sl) + " acc " + fixed(sa) + "  held-out " + fixed(hl) + " acc " + fixed(ha);
+  };
+  run(model, batch, [&] {
+    triple_windows<<<cdiv(batch, 256), 256, 0, model.stream>>>(seen, half, batch, seed, model.state, 0, model.tokens,
+                                                               model.targets);
+  }, [&] { return both(std::min(DIVIDE_SAMPLE, half)); });
+  printf("final  %s\n", both(half).c_str());
+}
+
 /** One update on the weights and windows in `dir`, written back as <precision>.*.f32. */
 template <typename T> static void check(const std::string& dir) {
   Config c;
@@ -1034,7 +1123,8 @@ template <typename T> static void check(const std::string& dir) {
 
 int main(int argc, char** argv) {
   std::vector<std::string> args(argv + 1, argv + argc);
-  bool fp32 = false, lookup = false;
+  bool fp32 = false, lookup = false, divide = false;
+  int batch = 512;  // windows an update of --divide
   int hops = TABLES, ramp = -1, fewest = 1;  // the most hops asked in training, reached after `ramp` updates (-1: half),
                                              // and the fewest
   uint64_t seed = 0;  // of the initial weights, the windows and the sample
@@ -1042,12 +1132,14 @@ int main(int argc, char** argv) {
   Config c;
   std::pair<std::string, int*> shape[] = {{"--width", &c.width},     {"--heads", &c.heads},     {"--ffn", &c.ffn},
                                           {"--context", &c.context}, {"--layers", &c.layers},   {"--updates", &c.updates},
-                                          {"--hops", &hops},         {"--min-hops", &fewest}, {"--ramp", &ramp}};
+                                          {"--hops", &hops},         {"--min-hops", &fewest}, {"--ramp", &ramp},
+                                          {"--batch", &batch}};
   for (size_t i = 0; i < args.size(); ++i) {
     auto option = std::find_if(std::begin(shape), std::end(shape), [&](const auto& o) { return o.first == args[i]; });
     if (option != std::end(shape) && i + 1 < args.size()) *option->second = std::stoi(args[++i]);
     else if (args[i] == "--fp32") fp32 = true;
     else if (args[i] == "--lookup") lookup = true;
+    else if (args[i] == "--divide") divide = true;
     else if (args[i] == "--norms") c.norms = true;
     else if (args[i] == "--rate" && i + 1 < args.size()) c.rate = std::stod(args[++i]);
     else if (args[i] == "--decay" && i + 1 < args.size()) c.decay = std::stod(args[++i]);
@@ -1057,13 +1149,15 @@ int main(int argc, char** argv) {
     else if (args[i] != "train") {
       fprintf(stderr, "usage: %s [train] [--fp32] [--width D] [--heads H] [--ffn F] [--context C] [--layers L]\n"
                       "  [--updates N] [--rate R] [--decay W] [--norms] [--seed S]\n"
-                      "  [--text PATH | --lookup [--min-hops N] [--hops H] [--ramp U]] | check DIR [--fp32]\n",
+                      "  [--text PATH | --lookup [--min-hops N] [--hops H] [--ramp U] | --divide [--batch B]]\n"
+                      "  | check DIR [--fp32]\n",
               argv[0]);
       return 2;
     }
   }
   if (mode == "check") fp32 ? check<float>(dir) : check<bf16>(dir);
   else if (lookup) fp32 ? train_lookup<float>(c, fewest, hops, ramp, seed) : train_lookup<bf16>(c, fewest, hops, ramp, seed);
+  else if (divide) fp32 ? train_divide<float>(c, batch, seed) : train_divide<bf16>(c, batch, seed);
   else fp32 ? train<float>(c, text, seed) : train<bf16>(c, text, seed);
   CUDA(cudaDeviceSynchronize());
   free_all();
