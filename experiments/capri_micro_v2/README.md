@@ -105,7 +105,7 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Five commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
+Six commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
   checkpoints it gives the held-out cell of least margin. It also extrapolates the first
@@ -136,6 +136,19 @@ Five commands look at the dynamics (S7 of `task.md`, `src/drift.rs`):
 
   A test checks the GPU gradient of the margin against central differences of the binary64
   model.
+- `flow W D H DIR SEED LR:WD:EPS FROM TO [STRIDE]` (`src/flow.rs`) takes the checkpoints of
+  epochs `FROM, FROM + STRIDE, …` up to `TO`. Between consecutive ones it writes three groups of
+  numbers to `DIR/flow.csv`, or to `DIR/flow-STRIDE.csv` when a stride is given:
+  - the change of the effective rank `r` of `K̂` through `χ_1`;
+  - its first order along the actual change of `K̂`, split into training and held-out cells;
+  - the same quantities for the step of the full-batch gradient under Adam's preconditioner.
+    This includes how far that step moves `K̂` against the actual change, and the exact change
+    of `r` that it causes.
+
+  The first order uses `dr = Re Σ conj(W) dK̂` with `W = (2S₁/S₂²)(Q − (S₁/S₂²)K̂)`. Here `Q` is
+  the polar factor, which one-sided Jacobi gives (`spectrum::polar`). Tests check two things:
+  - this formula and the singular values against central differences and `singular_values`;
+  - the GPU gradient of `Re⟨W, K̂⟩` against the binary64 model.
 
 ## Runs
 

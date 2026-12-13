@@ -182,7 +182,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   (seed 29 from e1250). Status:
   - done: where the drift lives (S7b) and that it is first-order gradient flow, diffuse over the
     training cells (S7c);
-  - open: why r_eff → 1.
+  - done (S7d): r_eff → 1 decomposed into a net motion of the held-out table plus a positive
+    roughness term;
+  - open: which averaged flow drives the net motion.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -247,6 +249,62 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Result S7c: no small set of training cells drives the drift. It is the slightly negative
     residual of the whole training gradient's push on up2, a sum that nearly cancels. Nothing in
     the data singles out (92,1). This matches S6, where M recovers χ from the seed-29 half.
-  - Open: why r_eff(K̂_χ) → 1 at all (not addressed). A proof route would need the sign of
-    ∇m·P·g_full on held-out cells along the flow. Here it is a small residual of large cancelling
-    terms, so no per-cell bound will give it.
+  - S7d `flow` (`src/flow.rs`): why r_eff(K̂_χ1) → 1.
+    - Exact first order: dr = Re Σ_c conj(W_c) dK̂_c, with W = (2S₁/S₂²)(Q − (S₁/S₂²)K̂).
+      Here S₁ = Σσ_i, S₂² = Σσ_i² and Q = UV* is the polar factor, from one-sided Jacobi
+      (`spectrum::polar`).
+    - Tests:
+      - `polar`'s σ equal `singular_values`;
+      - the formula for dr matches central differences;
+      - the GPU gradient of Re⟨W, K̂⟩ matches the binary64 model.
+    - V = 1 − σ₁²/S₂² is not a proxy for r − 1. V ≈ 2e-6 when r − 1 ≈ 0.014, because
+      r − 1 ≈ 2Σ_{i≥2}σ_i/σ₁ is set by many small σ_i.
+    - Runs: `runs/probe-s7`, seeds 11 and 29, a checkpoint every epoch over e0–2500
+      (`train 32 4 32 runs/probe-s7 11,29 2500 0.1:0:3e-4 --save 1`), bit-identical to `probe`.
+      Stride-1 sums, where fo is the first order along the actual ΔK̂ and residual = actual − fo:
+
+      | Seed | Window | actual | fo train | fo held-out | residual |
+      | --- | --- | ---: | ---: | ---: | ---: |
+      | 11 | 250–750 | −0.046 | −0.006 | −0.200 | +0.160 |
+      | 11 | 750–1250 | −0.0058 | −0.0007 | −0.031 | +0.026 |
+      | 11 | 1250–1750 | −0.0018 | −0.0005 | −0.017 | +0.016 |
+      | 11 | 1750–2500 | −0.0015 | −0.0005 | −0.018 | +0.017 |
+      | 29 | 250–750 | −0.063 | −0.004 | −0.223 | +0.164 |
+      | 29 | 750–1250 | −0.0053 | −0.0006 | −0.032 | +0.027 |
+      | 29 | 1250–1750 | +0.0053 | −0.0002 | −0.009 | +0.015 |
+      | 29 | 1750–2500 | +0.0026 | −0.0002 | −0.010 | +0.012 |
+
+      Before e250 the first order is not valid: in e0–60 r falls 7.9 → 2.2 in one sweep.
+    - (1) Where: about 98% of the first order after e250 comes from held-out cells. So r_eff → 1
+      is the held-out table approaching rank one; the training cells are already fitted.
+    - (2) The residual is > 0 in 100% of the epochs after e250, in both seeds. It shrinks with the
+      stride: in seed 11, e1250–1750, it is 0.0161, 0.0049 and 0.0013 at strides 1, 5 and 25
+      (`flow … 250 2500 STRIDE`). So it is the Bregman term of the convex nuclear norm over the
+      epoch-scale roughness of K̂, not curvature of the net path.
+    - (3) At stride 25 the first order is within 20–40% of the actual change.
+      - Seed 11 (hold) moves downhill: −0.0031 (e1250–1750) and −0.0026 (e1750–2500).
+      - Seed 29 (drift) moves uphill: +0.0042 and +0.0018.
+      - The roughness is the same in both: 0.0013 and 0.0011 against 0.0011 and 0.0009.
+      - So the drift is a net uphill motion of the held-out table, not more noise.
+    - (4) The gradient flow at the checkpoints does not model the table's motion. Medians over
+      e1000–1250 (`flow-1.csv`), seed 11 / seed 29:
+      - the step −S·lr·P·g moves K̂ 193× / 15× more than the actual epoch;
+      - the cosine with the actual ΔK̂ is 0.08 / 0.40;
+      - its exact Δr sums to +130 / +6.7, against an actual −0.002 / −0.001;
+      - its first-order Δr is 40–600× the actual change, with the right sign: cos_P(∇r, g) > 0
+        in 57–100% of the epochs.
+
+      The motion per epoch is a small residual of an oscillation (heavy ball at the rate
+      lr/ε = 333). It follows the gradient more in drift (cos 0.40 against 0.08), as S7c found
+      for the margin.
+  - Result S7d: r_eff → 1 is the held-out table approaching rank one under a slow net motion. Per
+    epoch, the roughness of K̂ adds a positive convexity term that is as large as the first order.
+    In drift the net motion turns uphill while the roughness stays as it is.
+  - Consequence for a proof: r − 1 (≈ 2‖tail‖_*/σ₁) is no Lyapunov function of the gradient
+    flow, since that flow is not the motion (4). A proof needs two things:
+    - an averaged flow for the oscillating regime, under which the held-out tail shrinks;
+    - a bound on the roughness of K̂ in the tail directions per epoch.
+
+    Neither is built.
+  - Open: what drives the net downhill motion of the held-out table in hold, and which averaged
+    flow models it.

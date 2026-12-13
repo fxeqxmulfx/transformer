@@ -247,8 +247,16 @@ impl Engine {
         let mut d = vec![0.0f32; P];
         d[label] = 1.0;
         d[rival] = -1.0;
-        self.dlogits.part_mut(0..P)?.write(&d)?;
-        self.backprop(1)
+        self.backward_logits(&d)
+    }
+
+    /// The gradient of `Σ_{r,q} d[r·97 + q] z_q(r)` over the first `d.len()/97` rows of the last
+    /// forward pass.
+    pub fn backward_logits(&mut self, d: &[f32]) -> Result<()> {
+        let n = d.len() / P;
+        assert!(d.len() == n * P && n <= HALF);
+        self.dlogits.part_mut(0..n * P)?.write(d)?;
+        self.backprop(n)
     }
 
     /// The gradient of every weight from the gradient of the logits of the `n` rows in `dlogits`.

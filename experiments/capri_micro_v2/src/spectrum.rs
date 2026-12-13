@@ -121,6 +121,62 @@ pub fn effective_rank(k: &[C], rows: usize, cols: usize) -> f64 {
     s.iter().sum::<f64>().powi(2) / s.iter().map(|x| x * x).sum::<f64>()
 }
 
+/// The singular values, largest first, and the polar factor `Q = U V*` of a complex `rows × cols`
+/// matrix of full column rank, `rows ≥ cols`. One-sided Jacobi on its real form
+/// `[[Re, −Im], [Im, Re]]`, accurate in the small singular values too; the real form of `Q` is the
+/// polar factor of the real form, where each singular value appears twice.
+pub fn polar(k: &[C], rows: usize, cols: usize) -> (Vec<f64>, Vec<C>) {
+    assert!(rows >= cols);
+    let n = 2 * cols;
+    let mut g: Vec<Vec<f64>> = (0..n)
+        .map(|j| {
+            let (c, imaginary) = (j % cols, j >= cols);
+            let (re, im): (Vec<f64>, Vec<f64>) = (0..rows).map(|r| k[r * cols + c]).unzip();
+            if imaginary { im.iter().map(|x| -x).chain(re).collect() } else { re.into_iter().chain(im).collect() }
+        })
+        .collect();
+    let mut v: Vec<Vec<f64>> = (0..n).map(|j| (0..n).map(|i| f64::from(u8::from(i == j))).collect()).collect();
+    let dot = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(a, b)| a * b).sum::<f64>();
+    let rotate = |x: &mut Vec<f64>, y: &mut Vec<f64>, c: f64, s: f64| {
+        for (a, b) in x.iter_mut().zip(y.iter_mut()) {
+            (*a, *b) = (c * *a - s * *b, s * *a + c * *b);
+        }
+    };
+    for _ in 0..60 {
+        let mut rotated = false;
+        for p in 0..n {
+            for q in p + 1..n {
+                let (alpha, beta, gamma) = (dot(&g[p], &g[p]), dot(&g[q], &g[q]), dot(&g[p], &g[q]));
+                if gamma.abs() <= 1e-15 * (alpha * beta).sqrt() {
+                    continue;
+                }
+                rotated = true;
+                let zeta = (beta - alpha) / (2.0 * gamma);
+                let t = zeta.signum() / (zeta.abs() + (1.0 + zeta * zeta).sqrt());
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let (left, right) = g.split_at_mut(q);
+                rotate(&mut left[p], &mut right[0], c, c * t);
+                let (left, right) = v.split_at_mut(q);
+                rotate(&mut left[p], &mut right[0], c, c * t);
+            }
+        }
+        if !rotated {
+            break;
+        }
+    }
+    let sigma: Vec<f64> = g.iter().map(|x| dot(x, x).sqrt()).collect();
+    let q: Vec<C> = (0..rows * cols)
+        .map(|cell| {
+            let (r, c) = (cell / cols, cell % cols);
+            let entry = |row: usize| (0..n).map(|j| g[j][row] / sigma[j] * v[j][c]).sum::<f64>();
+            (entry(r), entry(rows + r))
+        })
+        .collect();
+    let mut sigma = sigma;
+    sigma.sort_by(|a, b| b.total_cmp(a));
+    (sigma.into_iter().step_by(2).collect(), q)
+}
+
 /// S7: the readout rows `r_q` of the 96 units against the multiplicative structure. `d[Δ]`,
 /// `Δ = 0..96`, is the mean of `‖r_q − r_{q·5^Δ}‖²` over the units over the mean of `‖r_q‖²`;
 /// `p[k]` is the share of `Σ_q ‖r_q‖²` at the multiplicative frequency `k` (over `q = 5^j`), so

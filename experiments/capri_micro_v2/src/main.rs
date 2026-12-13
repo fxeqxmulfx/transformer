@@ -6,6 +6,7 @@ mod data;
 mod drift;
 mod edge;
 mod engine;
+mod flow;
 mod gpu;
 mod model;
 mod probe;
@@ -214,6 +215,51 @@ fn attribute(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The checkpoints `DIR/e*.bin` of epochs `FROM..=TO`, in order.
+fn checkpoints(dir: &Path, from: usize, to: usize) -> Result<Vec<(usize, std::path::PathBuf)>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let epoch = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')?.strip_suffix(".bin"));
+        if let Some(epoch) = epoch.map(str::parse::<usize>).transpose()?
+            && (from..=to).contains(&epoch)
+        {
+            found.push((epoch, path));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// `flow WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM TO [STRIDE]`: on the checkpoints `DIR/e*.bin`
+/// of epochs `FROM, FROM + STRIDE, …` up to `TO`, the change of the effective rank of `K̂` through
+/// `χ_1` and its first-order parts (S7d of `task.md`, `flow::rows`), in `DIR/flow.csv`, or
+/// `DIR/flow-STRIDE.csv` when `STRIDE` is given.
+fn flow(args: &[String]) -> Result<()> {
+    let usage = "usage: flow WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM TO [STRIDE]";
+    let (fixed, stride) = match args {
+        [fixed @ .., stride] if args.len() == 9 => (fixed, Some(stride.parse::<usize>()?)),
+        _ => (args, None),
+    };
+    let [width, depth, hidden, dir, seed, trial, from, to] = fixed else {
+        return Err(usage.into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
+    let from: usize = from.parse()?;
+    let mut found = checkpoints(dir, from, to.parse()?)?;
+    found.retain(|(epoch, _)| (epoch - from).is_multiple_of(stride.unwrap_or(1)));
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+    let name = stride.map_or("flow.csv".into(), |s| format!("flow-{s}.csv"));
+    let mut out = std::fs::File::create(dir.join(name))?;
+    writeln!(out, "{}", flow::HEADER)?;
+    for line in flow::rows(&mut engine, &split, adamw, &found)? {
+        writeln!(out, "{line}")?;
+    }
+    Ok(())
+}
+
 /// `influence WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS A B RIVAL FROM TO`: on the checkpoints
 /// `DIR/e*.bin` of epochs `FROM..=TO`, which training cells move the margin of `(A, B)` against
 /// `RIVAL` (S7c of `task.md`, `drift::influence`). Writes `DIR/influence-A-B.csv`, a line per
@@ -228,17 +274,10 @@ fn influence(args: &[String]) -> Result<()> {
         (a.parse()?, b.parse()?, rival.parse()?, from.parse()?, to.parse()?);
     let p = data::P as u32;
     let label = a * (1..p).find(|i| b * i % p == 1).ok_or("b = 0")? % p;
-    let mut states = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let epoch = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')?.strip_suffix(".bin"));
-        if let Some(epoch) = epoch.map(str::parse::<usize>).transpose()?
-            && (from..=to).contains(&epoch)
-        {
-            states.push((epoch, State::load(&path)?));
-        }
-    }
-    states.sort_by_key(|&(epoch, _)| epoch);
+    let states = checkpoints(dir, from, to)?
+        .into_iter()
+        .map(|(epoch, path)| Ok((epoch, State::load(&path)?)))
+        .collect::<Result<Vec<_>>>()?;
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
     let (pairs, cells) = drift::influence(&mut engine, shape, (&split, adamw), &states, [a, b, label], rival)?;
@@ -322,6 +361,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "flow") {
+        return flow(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "influence") {
         return influence(&args[1..]);
