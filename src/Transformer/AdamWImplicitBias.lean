@@ -25,6 +25,7 @@ public import Transformer.AdamWImplicitBias.Section4_TailBound
 public import Transformer.AdamWImplicitBias.Section5_Experiments
 public import Transformer.AdamWImplicitBias.SectionA_RateLemma
 public import Transformer.AdamWImplicitBias.SectionB_Counterexample
+public import Transformer.AdamWImplicitBias.SectionB_OutsideBall
 
 /-!
 Formalization of:
