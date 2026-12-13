@@ -91,3 +91,4 @@ import Transformer
 #print axioms Transformer.DirichletClocks.card_paramIndex
 #print axioms Transformer.DirichletClocks.hidden_eq_add
 #print axioms Transformer.DirichletClocks.softmax_example
+#print axioms Transformer.DirichletClocks.forall_cos_add_le_iff

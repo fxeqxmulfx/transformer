@@ -18,6 +18,8 @@ the note's picture of how its bend makes the product that division needs:
 * `cos_logs_eq_cos_notch`, `unit_vote`: "uv/2 · w contains (ABC/8) cos(2π · k · d / 96 + φ_u − φ_v −
   φ_w), where d is again the number of notches between q and the answer", with the other three
   cosines written out.
+* `forall_cos_add_le_iff`: "for this wave to peak at the answer, d = 0, what must φ_u − φ_v − φ_w
+  be? Zero, or a whole number of turns."
 -/
 
 @[expose] public section
@@ -145,6 +147,19 @@ theorem unit_vote (k : ℕ) (A B C φu φv φw : ℝ) (a b q : ZMod 97) :
               2 * π * k * (log q).val / 96 + (φu + φv + φw))) := by
   rw [unit_product, cos_logs_eq_cos_notch]
   ring
+
+/-- **The vote peaks at the answer exactly when the phase is a whole number of turns**: the wave
+`cos(θ + φ)` is largest at `θ = 0` if and only if `φ = 2πn` for an integer `n`. -/
+theorem forall_cos_add_le_iff (φ : ℝ) :
+    (∀ θ : ℝ, cos (θ + φ) ≤ cos (0 + φ)) ↔ ∃ n : ℤ, φ = n * (2 * π) := by
+  constructor
+  · intro h
+    have h1 : cos φ = 1 := le_antisymm (cos_le_one φ) (by simpa using h (-φ))
+    obtain ⟨n, hn⟩ := (cos_eq_one_iff φ).mp h1
+    exact ⟨n, hn.symm⟩
+  · rintro ⟨n, rfl⟩ θ
+    rw [zero_add, cos_int_mul_two_pi]
+    exact cos_le_one _
 
 example := abs_silu_sub_taylor_le (h := 1 / 2) (by norm_num [abs_of_pos])
 
