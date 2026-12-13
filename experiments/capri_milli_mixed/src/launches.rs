@@ -90,6 +90,7 @@ pub fn gemms(args: &[String]) -> Result<()> {
             ($ta:literal, $tb:literal, $out:literal, $cb:expr, $cs:expr) => {
                 k.gemm::<$ta, $tb, $out>(
                     grid, &x, &x, &x, $cb, $cs, &mut f, args.0, args.1, args.2, args.3, args.4, args.5, args.6,
+                    splits as u32, 1, 0, 0, 0,
                 )
             };
         }

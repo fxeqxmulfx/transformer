@@ -9,6 +9,11 @@
 //! that the logits are rows of 128 of which the first 97 are the classes'. The host writes the
 //! windows, targets and AdamW's scalars of a run of updates at once, so that no update waits for
 //! the host.
+//!
+//! The backward pass keeps each block's gradients of its four products' outputs, and makes the
+//! weights' gradients of all the blocks at its end, one launch for each of the four matrices: so
+//! that each launch has blocks enough for the GPU, where the product of one block's 128 × 128
+//! weights over 1,536 rows has 16.
 
 use crate::Result;
 use crate::attend::kernels::Kernels as Attend;
@@ -26,8 +31,9 @@ const WORDS: usize = WIDTH / 2;
 const PADDED: usize = 128;
 /// LeRoPE's bands of a head.
 const BANDS: usize = WIDTH / HEADS / 2;
-/// The splits of `k` of a weight's gradient.
+/// The splits of `k` of the classifier's gradient, and of each block's weights' gradients.
 const SPLITS: usize = 4;
+const LAYER_SPLITS: usize = 2;
 /// A row without a target.
 pub const NONE: u32 = u32::MAX;
 
@@ -40,7 +46,26 @@ macro_rules! mm {
         let s8 = (inner / 8).div_ceil(splits).next_multiple_of(4) as u32;
         #[rustfmt::skip]
         let done = $k.gemm::<$ta, $tb, $out>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
-                                            (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s8);
+                                            (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s8,
+                                            splits as u32, 1, 0, 0, 0);
+        done
+    }};
+}
+
+/// The weights' gradients of every block at once, `rows × cols` over the batch's `inner` rows
+/// each: `A` and `B` of block `l` the `l`-th of their memory, `C` `cstride` values past block
+/// `l − 1`'s, added in `LAYER_SPLITS` parts of `inner`.
+macro_rules! weights {
+    ($k:expr, $layers:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr, $cstride:expr,
+     $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
+        let (layers, rows, inner, cols): (usize, usize, usize, usize) = ($layers, $rows, $inner, $cols);
+        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), layers * LAYER_SPLITS], [4, 8, 4]);
+        let s8 = (inner / 8).div_ceil(LAYER_SPLITS).next_multiple_of(4) as u32;
+        let (astride, bstride) = ((inner * rows / 8) as u32, (inner * cols / 8) as u32);
+        #[rustfmt::skip]
+        let done = $k.gemm::<1, 0, 5>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
+                                     (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s8,
+                                     LAYER_SPLITS as u32, layers as u32, astride, bstride, $cstride as u32);
         done
     }};
 }
@@ -50,14 +75,11 @@ fn by_rows(rows: usize) -> Grid {
     Grid::of([rows.div_ceil(8), 1, 1], [32, 8, 1])
 }
 
-/// What a block writes for its backward pass, of some count of rows.
+/// What a block writes for its backward pass but the weights' gradients read, of some count of rows.
 struct Acts {
     qkv: Buffer<u32>,
-    a: Buffer<u32>,
     o: Buffer<u32>,
-    x1: Buffer<u32>,
     u: Buffer<u32>,
-    s: Buffer<u32>,
     f: Buffer<u32>,
     ro: Buffer<f32>,
     rf: Buffer<f32>,
@@ -67,14 +89,50 @@ impl Acts {
     fn new(cuda: &Cuda, rows: usize, ffn: usize) -> Result<Self> {
         Ok(Self {
             qkv: cuda.alloc(rows * 3 * WORDS)?,
-            a: cuda.alloc(rows * WORDS)?,
             o: cuda.alloc(rows * WORDS)?,
-            x1: cuda.alloc(rows * WORDS)?,
             u: cuda.alloc(rows * ffn / 2)?,
-            s: cuda.alloc(rows * ffn / 2)?,
             f: cuda.alloc(rows * WORDS)?,
             ro: cuda.alloc(rows)?,
             rf: cuda.alloc(rows)?,
+        })
+    }
+}
+
+/// What the blocks write that the weights' gradients read, of `layers` blocks of `rows` rows each,
+/// block `l` the `l`-th: the attention's output `a`, the stream `x1` after the attention and
+/// SiLU's output `s`.
+struct Kept {
+    a: Buffer<u32>,
+    x1: Buffer<u32>,
+    s: Buffer<u32>,
+}
+
+impl Kept {
+    fn new(cuda: &Cuda, layers: usize, rows: usize, ffn: usize) -> Result<Self> {
+        Ok(Self {
+            a: cuda.alloc(layers * rows * WORDS)?,
+            x1: cuda.alloc(layers * rows * WORDS)?,
+            s: cuda.alloc(layers * rows * ffn / 2)?,
+        })
+    }
+}
+
+/// The gradients of the four products' outputs of `layers` blocks of `rows` rows each, block `l`
+/// the `l`-th: of Down's `f`, of Up's `u` through SiLU, of Out's `o` and of `Q`, `K` and `V`.
+struct Grads {
+    df: Buffer<u32>,
+    ds: Buffer<u32>,
+    dout: Buffer<u32>,
+    dqkv: Buffer<u32>,
+}
+
+impl Grads {
+    fn new(cuda: &Cuda, layers: usize, rows: usize, ffn: usize) -> Result<Self> {
+        Ok(Self {
+            df: cuda.alloc(layers * rows * WORDS)?,
+            ds: cuda.alloc(layers * rows * ffn / 2)?,
+            dout: cuda.alloc(layers * rows * WORDS)?,
+            dqkv: cuda.alloc(layers * rows * 3 * WORDS)?,
         })
     }
 }
@@ -125,18 +183,19 @@ pub struct Recipe {
     targets: Buffer<u32>,
     stokens: Buffer<u32>,
     stargets: Buffer<u32>,
-    xs: Vec<Buffer<u32>>,
+    /// The stream before each block of training, and after the last, `layers + 1` of `3 W` rows.
+    xs: Buffer<u32>,
     acts: Vec<Acts>,
-    ys: Vec<Buffer<u32>>,
+    kept: Kept,
+    grads: Grads,
+    /// The stream of a pass that scores, two of `3 W` rows of `score_windows`, by turns.
+    ys: Buffer<u32>,
     scratch: Acts,
+    skept: Kept,
     logits: Buffer<f32>,
     dlogits: Buffer<u32>,
     dx: Buffer<u32>,
-    df: Buffer<u32>,
-    ds: Buffer<u32>,
-    dout: Buffer<u32>,
     da: Buffer<u32>,
-    dqkv: Buffer<u32>,
     sums: Buffer<f32>,
     hits: Buffer<u32>,
     ssums: Buffer<f32>,
@@ -144,7 +203,8 @@ pub struct Recipe {
     spare: Spare,
 }
 
-/// Block `l` forward over `w` windows, from stream `x` into stream `y`, keeping what it writes in `v`.
+/// Block `l` forward over `w` windows, from the stream `x` words into `xs` on into the stream `y`
+/// words on, keeping what it writes in `v` and in `kept`, its rows `at` rows on in each of those.
 #[allow(clippy::too_many_arguments)]
 fn block(
     k: &Kits,
@@ -154,33 +214,39 @@ fn block(
     p: &Buffer<f32>,
     low: &Buffer<u32>,
     ang: &Angles,
-    x: &Buffer<u32>,
+    xs: &mut Buffer<u32>,
+    (x, y): (usize, usize),
     v: &mut Acts,
-    y: &mut Buffer<u32>,
+    kept: &mut Kept,
+    at: usize,
     spare: &mut Spare,
 ) -> Result<()> {
     let (r, h) = (POSITIONS * w, s.ffn);
     let (gamma, eps) = (s.gamma() as f32, ROW_EPS as f32);
     let weight = |at: usize, n: usize| low.part(at / 2..(at + n) / 2);
-    let x = x.part(0..r * WORDS)?;
+    let (rw, rh) = (r * WORDS, r * h / 2);
+    let (aw, ah) = (at * WORDS, at * h / 2);
     let t = &k.ten;
-    mm!(t, 0, 1, 0, (r, WIDTH, 3 * WIDTH, 1), &x, &weight(s.q(l), 3 * WIDTH * WIDTH)?, &spare.u,
-        &mut v.qkv.part_mut(0..r * 3 * WORDS)?, &mut spare.w, &mut spare.f)?;
-    let gains = p.part(s.gains() + l * HEADS..s.gains() + (l + 1) * HEADS)?;
+    {
+        let x = xs.part(x..x + rw)?;
+        mm!(t, 0, 1, 0, (r, WIDTH, 3 * WIDTH, 1), &x, &weight(s.q(l), 3 * WIDTH * WIDTH)?, &spare.u,
+            &mut v.qkv.part_mut(0..r * 3 * WORDS)?, &mut spare.w, &mut spare.f)?;
+        let gains = p.part(s.gains() + l * HEADS..s.gains() + (l + 1) * HEADS)?;
+        #[rustfmt::skip]
+        k.att.attend(Grid::of([w / 4, 1, 1], [16, 4, 4]), &v.qkv.part(0..r * 3 * WORDS)?, &ang.cosv, &ang.sinv,
+                     &ang.smt, &gains, &mut kept.a.part_mut(aw..aw + rw)?, QK_EPS as f32)?;
+        mm!(t, 0, 1, 0, (r, WIDTH, WIDTH, 1), &kept.a.part(aw..aw + rw)?, &weight(s.out(l), WIDTH * WIDTH)?,
+            &spare.u, &mut v.o.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
+        #[rustfmt::skip]
+        k.rows.add_norm(by_rows(r), &x, &v.o.part(0..rw)?, &mut kept.x1.part_mut(aw..aw + rw)?,
+                        &mut v.ro.part_mut(0..r)?, r as u32, eps, gamma)?;
+    }
+    mm!(t, 0, 1, 3, (r, WIDTH, h, 1), &kept.x1.part(aw..aw + rw)?, &weight(s.up(l), h * WIDTH)?, &spare.u,
+        &mut v.u.part_mut(0..rh)?, &mut kept.s.part_mut(ah..ah + rh)?, &mut spare.f)?;
+    mm!(t, 0, 1, 0, (r, h, WIDTH, 1), &kept.s.part(ah..ah + rh)?, &weight(s.down(l), WIDTH * h)?, &spare.u,
+        &mut v.f.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
     #[rustfmt::skip]
-    k.att.attend(Grid::of([w / 4, 1, 1], [16, 4, 4]), &v.qkv.part(0..r * 3 * WORDS)?, &ang.cosv, &ang.sinv, &ang.smt,
-                 &gains, &mut v.a.part_mut(0..r * WORDS)?, QK_EPS as f32)?;
-    mm!(t, 0, 1, 0, (r, WIDTH, WIDTH, 1), &v.a.part(0..r * WORDS)?, &weight(s.out(l), WIDTH * WIDTH)?, &spare.u,
-        &mut v.o.part_mut(0..r * WORDS)?, &mut spare.w, &mut spare.f)?;
-    #[rustfmt::skip]
-    k.rows.add_norm(by_rows(r), &x, &v.o.part(0..r * WORDS)?, &mut v.x1.part_mut(0..r * WORDS)?,
-                    &mut v.ro.part_mut(0..r)?, r as u32, eps, gamma)?;
-    mm!(t, 0, 1, 3, (r, WIDTH, h, 1), &v.x1.part(0..r * WORDS)?, &weight(s.up(l), h * WIDTH)?, &spare.u,
-        &mut v.u.part_mut(0..r * h / 2)?, &mut v.s.part_mut(0..r * h / 2)?, &mut spare.f)?;
-    mm!(t, 0, 1, 0, (r, h, WIDTH, 1), &v.s.part(0..r * h / 2)?, &weight(s.down(l), WIDTH * h)?, &spare.u,
-        &mut v.f.part_mut(0..r * WORDS)?, &mut spare.w, &mut spare.f)?;
-    #[rustfmt::skip]
-    k.rows.add_norm(by_rows(r), &v.x1.part(0..r * WORDS)?, &v.f.part(0..r * WORDS)?, &mut y.part_mut(0..r * WORDS)?,
+    k.rows.add_norm(by_rows(r), &kept.x1.part(aw..aw + rw)?, &v.f.part(0..rw)?, &mut xs.part_mut(y..y + rw)?,
                     &mut v.rf.part_mut(0..r)?, r as u32, eps, gamma)?;
     Ok(())
 }
@@ -234,18 +300,17 @@ impl Recipe {
             targets: cuda.alloc(chunk * r)?,
             stokens: cuda.alloc(rs)?,
             stargets: cuda.alloc(rs)?,
-            xs: (0..=s.layers).map(|_| cuda.alloc(r * WORDS)).collect::<std::result::Result<_, _>>()?,
+            xs: cuda.alloc((s.layers + 1) * r * WORDS)?,
             acts: (0..s.layers).map(|_| Acts::new(cuda, r, h)).collect::<Result<_>>()?,
-            ys: (0..2).map(|_| cuda.alloc(r.max(rs) * WORDS)).collect::<std::result::Result<_, _>>()?,
+            kept: Kept::new(cuda, s.layers, r, h)?,
+            grads: Grads::new(cuda, s.layers, r, h)?,
+            ys: cuda.alloc(2 * rs * WORDS)?,
             scratch: Acts::new(cuda, rs, h)?,
+            skept: Kept::new(cuda, 1, rs, h)?,
             logits: cuda.alloc(r.max(rs) * PADDED)?,
             dlogits: cuda.alloc(r * PADDED / 2)?,
             dx: cuda.alloc(r * WORDS)?,
-            df: cuda.alloc(r * WORDS)?,
-            ds: cuda.alloc(r * h / 2)?,
-            dout: cuda.alloc(r * WORDS)?,
             da: cuda.alloc(r * WORDS)?,
-            dqkv: cuda.alloc(r * 3 * WORDS)?,
             sums: cuda.alloc(1)?,
             hits: cuda.alloc(1)?,
             ssums: cuda.alloc(1)?,
@@ -273,9 +338,11 @@ impl Recipe {
     /// the logits: of training, keeping what the backward pass reads.
     fn forward(&mut self, w: usize, train: Option<usize>) -> Result<()> {
         #[rustfmt::skip]
-        let Recipe { shape: s, k, p, low, ang, tn, rt, tokens, stokens, xs, acts, ys, scratch, logits, spare, .. } = self;
+        let Recipe { shape: s, k, p, low, ang, tn, rt, tokens, stokens, xs, acts, kept, ys, scratch, skept, logits,
+                     spare, .. } = self;
         let s = *s;
         let r = POSITIONS * w;
+        let rw = r * WORDS;
         let table = low.part(0..P * WORDS)?;
         k.rows.norm_rows(by_rows(P), &table, &mut tn.part_mut(0..P * WORDS)?, rt, P as u32, ROW_EPS as f32)?;
         let offsets = p.part(s.offsets()..s.offsets() + BANDS)?;
@@ -286,29 +353,20 @@ impl Recipe {
             Some(i) => tokens.part(i * r..(i + 1) * r)?,
             None => stokens.part(0..r)?,
         };
-        let first = match train {
-            Some(_) => &mut xs[0],
-            None => &mut ys[0],
-        };
-        k.rows.embed(by_rows(r), tn, &tokens, &mut first.part_mut(0..r * WORDS)?, r as u32, P as u32)?;
-        for l in 0..s.layers {
+        // The stream's buffer, and where the stream is before block `l`: of training, each its own,
+        // of a pass that scores, two by turns.
+        let stream = if train.is_some() { xs } else { ys };
+        let slot = |l: usize| if train.is_some() { l * rw } else { (l % 2) * rw };
+        k.rows.embed(by_rows(r), tn, &tokens, &mut stream.part_mut(0..rw)?, r as u32, P as u32)?;
+        for (l, v) in acts.iter_mut().enumerate() {
+            let at = (slot(l), slot(l + 1));
             match train {
-                Some(_) => {
-                    let (before, after) = xs.split_at_mut(l + 1);
-                    block(k, s, l, w, p, low, ang, &before[l], &mut acts[l], &mut after[0], spare)?;
-                }
-                None => {
-                    let (y0, y1) = ys.split_at_mut(1);
-                    let (x, y) = if l % 2 == 0 { (&y0[0], &mut y1[0]) } else { (&y1[0], &mut y0[0]) };
-                    block(k, s, l, w, p, low, ang, x, scratch, y, spare)?;
-                }
+                Some(_) => block(k, s, l, w, p, low, ang, stream, at, v, kept, l * r, spare)?,
+                None => block(k, s, l, w, p, low, ang, stream, at, scratch, skept, 0, spare)?,
             }
         }
-        let top = match train {
-            Some(_) => &xs[s.layers],
-            None => &ys[s.layers % 2],
-        };
-        mm!(k.ten, 0, 1, 2, (r, WIDTH, PADDED, 1), &top.part(0..r * WORDS)?, &*tn, &spare.u, &mut spare.w,
+        let top = slot(s.layers);
+        mm!(k.ten, 0, 1, 2, (r, WIDTH, PADDED, 1), &stream.part(top..top + rw)?, &*tn, &spare.u, &mut spare.w,
             &mut spare.x, &mut logits.part_mut(0..r * PADDED)?)?;
         Ok(())
     }
@@ -324,14 +382,15 @@ impl Recipe {
     fn backward(&mut self, i: usize) -> Result<()> {
         let (w, s) = (self.windows, self.shape);
         let (r, h) = (POSITIONS * w, s.ffn);
+        let (rw, rh) = (r * WORDS, r * h / 2);
         self.g.zero()?;
         self.dgain.zero()?;
         self.doffset.zero()?;
         self.dtn.zero()?;
         self.forward(w, Some(i))?;
         #[rustfmt::skip]
-        let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, targets, xs, acts, logits, dlogits, dx, df,
-                     ds, dout, da, dqkv, sums, hits, spare, .. } = self;
+        let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, targets, xs, acts, kept, grads, logits,
+                     dlogits, dx, da, sums, hits, spare, .. } = self;
         let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
         let t = &k.ten;
         let gamma = s.gamma() as f32;
@@ -340,30 +399,39 @@ impl Recipe {
         k.rows.xent::<1>(by_rows(r), &logits.part(0..r * PADDED)?, &targets, dlogits, sums, hits, r as u32, P as u32,
                          1.0 / w as f32)?;
         mm!(t, 0, 0, 0, (r, PADDED, WIDTH, 1), &*dlogits, &*tn, &*u, dx, sx, sf)?;
-        mm!(t, 1, 0, 5, (PADDED, r, WIDTH, SPLITS), &*dlogits, &xs[s.layers], &*u, sw, sx, dtn)?;
+        let top = s.layers * rw;
+        mm!(t, 1, 0, 5, (PADDED, r, WIDTH, SPLITS), &*dlogits, &xs.part(top..top + rw)?, &*u, sw, sx, dtn)?;
         let weight = |at: usize, n: usize| low.part(at / 2..(at + n) / 2);
+        let Grads { df, ds, dout, dqkv } = grads;
         for l in (0..s.layers).rev() {
             let a = &acts[l];
-            k.rows.norm_back::<0>(by_rows(r), &*dx, &*f2, &a.f, &a.rf, df, sf, r as u32, gamma)?;
-            mm!(t, 0, 0, 4, (r, WIDTH, h, 1), &*df, &weight(s.down(l), WIDTH * h)?, &a.u, ds, sx, sf)?;
-            mm!(t, 1, 0, 5, (WIDTH, r, h, SPLITS), &*df, &a.s, &*u, sw, sx,
-                &mut g.part_mut(s.down(l)..s.down(l) + WIDTH * h)?)?;
-            mm!(t, 1, 0, 5, (h, r, WIDTH, SPLITS), &*ds, &a.x1, &*u, sw, sx,
-                &mut g.part_mut(s.up(l)..s.up(l) + h * WIDTH)?)?;
-            mm!(t, 0, 0, 1, (r, h, WIDTH, 1), &*ds, &weight(s.up(l), h * WIDTH)?, &*u, dx, sx, sf)?;
-            k.rows.norm_back::<0>(by_rows(r), &*dx, &*f2, &a.o, &a.ro, dout, sf, r as u32, gamma)?;
-            mm!(t, 0, 0, 0, (r, WIDTH, WIDTH, 1), &*dout, &weight(s.out(l), WIDTH * WIDTH)?, &*u, da, sx, sf)?;
-            mm!(t, 1, 0, 5, (WIDTH, r, WIDTH, SPLITS), &*dout, &a.a, &*u, sw, sx,
-                &mut g.part_mut(s.out(l)..s.out(l) + WIDTH * WIDTH)?)?;
+            let (lw, lh) = (l * rw, l * rh);
+            let mut df = df.part_mut(lw..lw + rw)?;
+            let mut ds = ds.part_mut(lh..lh + rh)?;
+            let mut dout = dout.part_mut(lw..lw + rw)?;
+            let mut dqkv = dqkv.part_mut(3 * lw..3 * (lw + rw))?;
+            k.rows.norm_back::<0>(by_rows(r), &*dx, &*f2, &a.f, &a.rf, &mut df, sf, r as u32, gamma)?;
+            mm!(t, 0, 0, 4, (r, WIDTH, h, 1), &df, &weight(s.down(l), WIDTH * h)?, &a.u, &mut ds, sx, sf)?;
+            mm!(t, 0, 0, 1, (r, h, WIDTH, 1), &ds, &weight(s.up(l), h * WIDTH)?, &*u, dx, sx, sf)?;
+            k.rows.norm_back::<0>(by_rows(r), &*dx, &*f2, &a.o, &a.ro, &mut dout, sf, r as u32, gamma)?;
+            mm!(t, 0, 0, 0, (r, WIDTH, WIDTH, 1), &dout, &weight(s.out(l), WIDTH * WIDTH)?, &*u, da, sx, sf)?;
             let gains = p.part(s.gains() + l * HEADS..s.gains() + (l + 1) * HEADS)?;
             #[rustfmt::skip]
-            k.att.attend_back(Grid::of([w, 1, 1], [16, 4, 3]), &a.qkv, &a.a, &*da, &ang.cosv, &ang.sinv, &ang.theta,
-                              &ang.smt, &gains, dqkv, doffset, &mut dgain.part_mut(l * HEADS..(l + 1) * HEADS)?,
-                              QK_EPS as f32)?;
-            mm!(t, 1, 0, 5, (3 * WIDTH, r, WIDTH, SPLITS), &*dqkv, &xs[l], &*u, sw, sx,
-                &mut g.part_mut(s.q(l)..s.q(l) + 3 * WIDTH * WIDTH)?)?;
-            mm!(t, 0, 0, 1, (r, 3 * WIDTH, WIDTH, 1), &*dqkv, &weight(s.q(l), 3 * WIDTH * WIDTH)?, &*u, dx, sx, sf)?;
+            k.att.attend_back(Grid::of([w, 1, 1], [16, 4, 3]), &a.qkv, &kept.a.part(lw..lw + rw)?, &*da, &ang.cosv,
+                              &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv, doffset,
+                              &mut dgain.part_mut(l * HEADS..(l + 1) * HEADS)?, QK_EPS as f32)?;
+            mm!(t, 0, 0, 1, (r, 3 * WIDTH, WIDTH, 1), &dqkv, &weight(s.q(l), 3 * WIDTH * WIDTH)?, &*u, dx, sx, sf)?;
         }
+        // The weights' gradients of every block, each matrix of all of them at once.
+        let (n, per, end) = (s.layers, s.q(1) - s.q(0), s.gains());
+        #[rustfmt::skip]
+        weights!(t, n, (3 * WIDTH, r, WIDTH), &*dqkv, &*xs, per, &*u, sw, sx, &mut g.part_mut(s.q(0)..end)?)?;
+        #[rustfmt::skip]
+        weights!(t, n, (WIDTH, r, WIDTH), &*dout, &kept.a, per, &*u, sw, sx, &mut g.part_mut(s.out(0)..end)?)?;
+        #[rustfmt::skip]
+        weights!(t, n, (h, r, WIDTH), &*ds, &kept.x1, per, &*u, sw, sx, &mut g.part_mut(s.up(0)..end)?)?;
+        #[rustfmt::skip]
+        weights!(t, n, (WIDTH, r, h), &*df, &kept.s, per, &*u, sw, sx, &mut g.part_mut(s.down(0)..end)?)?;
         let tokens = tokens.part(i * r..(i + 1) * r)?;
         k.rows.embed_back(by_rows(r), &*dx, &tokens, dtn, r as u32, P as u32)?;
         #[rustfmt::skip]

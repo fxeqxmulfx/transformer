@@ -108,6 +108,11 @@ macro_rules! gemm {
             (s.cols / 8) as u32,
             (s.inner / 8) as u32,
             s.split8(),
+            s.splits as u32,
+            1,
+            0,
+            0,
+            0,
         )
     }};
 }
@@ -200,5 +205,44 @@ fn gemm_matches_plain_products() -> Result<()> {
         check(&format!("TN split {what}"), &got[..n], &sum, &err);
         assert!(got[n..].iter().all(|v| v.to_bits() == BEYOND), "TN {what}: wrote past C");
     }
+    Ok(())
+}
+
+/// The weights' gradients of several layers in one launch: layer `l`'s `A`, `B` and `C` a stride
+/// past layer `l − 1`'s, each stride longer than its matrix, so that each layer's sum is its own
+/// and the values between two layers' `C` are left as they were.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gemm_sums_each_layer_apart() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let k = Kernels::load(&cuda)?;
+    let mut random = Random(31);
+    let none_u = cuda.upload(&[0u32])?;
+    let (mut none_s, mut none_t) = (cuda.upload(&[0u32])?, cuda.upload(&[0u32])?);
+    let (layers, rows, inner, cols, splits) = (3, 136, 304, 72, 3);
+    // Strides of `A` and `B` in runs of 8 values, of `C` in values.
+    let (sa, sb, sc) = (inner * rows / 8 + 3, inner * cols / 8 + 5, rows * cols + 40);
+    let (a, b) = (values(&mut random, layers * sa * 8, 1.0), values(&mut random, layers * sb * 8, 1.0));
+    let (ga, gb) = (cuda.upload(&words(&a))?, cuda.upload(&words(&b))?);
+    let start: Vec<f32> = (0..layers * sc).map(|_| (2.0 * random.unit() - 1.0) as f32).collect();
+    let mut cf = cuda.upload(&[start.clone(), vec![f32::from_bits(BEYOND); 2 * PAST]].concat())?;
+    let s = Shape { rows, inner, cols, splits };
+    let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), layers * splits], [4, 8, 4]);
+    #[rustfmt::skip]
+    k.gemm::<1, 0, 5>(grid, &ga, &gb, &none_u, &mut none_s, &mut none_t, &mut cf, rows as u32, cols as u32,
+                      inner as u32, (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s.split8(),
+                      splits as u32, layers as u32, sa as u32, sb as u32, sc as u32)?;
+    let got = cf.read()?;
+    let n = rows * cols;
+    for l in 0..layers {
+        let (al, bl) = (&a[l * sa * 8..][..inner * rows], &b[l * sb * 8..][..inner * cols]);
+        let (want, mag) = product(al, bl, (true, false), rows, inner, cols);
+        let sum: Vec<f64> = start[l * sc..][..n].iter().zip(&want).map(|(&o, w)| f64::from(o) + w).collect();
+        let err: Vec<f64> = mag.iter().map(|&m| summed(inner, m) + 1e-6).collect();
+        check(&format!("TN layer {l}"), &got[l * sc..][..n], &sum, &err);
+        let gap = l * sc + n..(l + 1) * sc;
+        assert_eq!(got[gap.clone()], start[gap], "TN layer {l}: wrote between the layers");
+    }
+    assert!(got[layers * sc..].iter().all(|v| v.to_bits() == BEYOND), "TN layers: wrote past C");
     Ok(())
 }

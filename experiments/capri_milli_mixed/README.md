@@ -79,8 +79,12 @@ one after another on the null stream:
 
 - `tensor.rs`: one BF16 tensor-core GEMM (`mma.m16n8k16`, FP32 sums) in seven instances, NT for
   the projections, NN for the input gradients, TN for the weight gradients, which split the
-  inner dimension into 4 parts added by FP32 atomics. The up-projection writes SiLU too, and the
+  inner dimension into parts added by FP32 atomics. The up-projection writes SiLU too, and the
   down-projection's input gradient takes SiLU's slope, so neither needs a kernel of its own.
+  The backward pass keeps each block's gradients of its four products' outputs and makes the
+  weights' gradients of all 32 blocks at its end, one launch for each of the four matrices, in 2
+  parts each: a launch of one block's 128 × 128 weights over 1,536 rows has 16 thread blocks
+  for the 70 SMs of the RTX 5070 Ti, the batched one 256.
 - `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
   lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
   AdamW, and LeRoPE's angles.
@@ -98,8 +102,8 @@ the update's counter. What differs:
   `std::mt19937_64`: the same distributions, other draws;
 - the angles' cosine and sine are `cos.approx` and `sin.approx` after reducing the angle by
   whole turns, the softmax's exponential `ex2.approx`;
-- the weight gradients sum in 4 parts by atomics, and the training loss of 250 updates sums on
-  the GPU in FP32.
+- the weight gradients sum in 2 parts by atomics, the classifier's in 4, and the training
+  loss of 250 updates sums on the GPU in FP32.
 
 Neither program repeats a run bit for bit: both sum by atomics in an order that varies.
 
@@ -113,7 +117,8 @@ The report lines are those of `capri_milli_v2.cu --divide`.
 
 ### Checks of the recipe
 
-- `gemm` against plain products on shapes that leave partial tiles, and no write past `C`;
+- `gemm` against plain products on shapes that leave partial tiles, and no write past `C`; of
+  three layers in one launch, each layer's sum its own and nothing written between them;
 - each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
   where the CUDA program does; attention is allowed one value in 50 more than a BF16 step off,
   where FP32 and binary64 round apart (0 of 24,576 forward, 8 of 73,728 backward in the test);
@@ -134,6 +139,19 @@ On the RTX 3050 Laptop GPU, 500 updates with two reports at width 128, 4 heads, 
 blocks, the two programs alternating, two runs each: `recipe` took 4.2 s and 4.2 s,
 `capri_milli_v2 --divide` 8.6 s and 8.7 s, 8.4 against 17.3 ms an update. At 2 blocks, 0.4 s
 against 0.8 s. The GPU's clock is not pinned, so these are a few runs, not a distribution.
+
+On the RTX 5070 Ti, `recipe-bench` times 1,000 updates of width 128, 4 heads, FFN 128, 32 blocks
+and 512 windows, after two that it does not time, then one report, the scores of 16,384 windows
+of each half, which `recipe` makes every 250 updates:
+
+```sh
+target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]
+```
+
+| Kernels | ms an update | ms a report | s for 10,000 updates and their reports |
+| --- | ---: | ---: | ---: |
+| as on the RTX 3050 | 2.86 | 17.6 | 29.3 |
+| the weights' gradients of all blocks at once | 2.22 | 17.7 | 22.9 |
 
 ## Runs
 

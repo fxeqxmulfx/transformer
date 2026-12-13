@@ -11,6 +11,9 @@
 //! the BF16 kernels of `recipe.rs`, each of which kernite proves safe, on the halves and windows that
 //! program draws from the same seed.
 //!
+//! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
+//! 32 blocks of FFN 128 unless given, then one of its reports.
+//!
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
 //! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
@@ -186,6 +189,85 @@ impl Phases {
     }
 }
 
+/// What the windows of a run of `recipe` are drawn by.
+struct Run {
+    seed: u64,
+    batch: usize,
+    updates: usize,
+    rate: f64,
+    decay: f64,
+    quotient: bool,
+}
+
+impl Run {
+    /// The windows of updates `step + 1` to `step + n`, as `Recipe::load` takes them, asked `a / b`
+    /// at `b` of `quotient` and `q` at `c` otherwise, and AdamW's scalars of each.
+    fn windows(&self, data: &Divide, step: usize, n: usize) -> (Vec<u32>, Vec<u32>, Vec<f32>) {
+        let (batch, p, half) = (self.batch, model::P as u32, data.seen.len());
+        let rows = 3 * batch;
+        let (mut tokens, mut targets, mut hyper) = (vec![0; n * rows], vec![NONE; n * rows], Vec::with_capacity(3 * n));
+        for j in 0..n {
+            for w in 0..batch {
+                let [a, b, c, q] = data.seen[data::drawn(self.seed, (step + j) as u64, batch, w, half)];
+                let at = j * rows + w;
+                (tokens[at], tokens[at + batch], tokens[at + 2 * batch]) = (a, b, c);
+                if self.quotient {
+                    targets[at + batch] = (q + p - c) % p;
+                } else {
+                    targets[at + 2 * batch] = q;
+                }
+            }
+            hyper.extend(scalars(step + j + 1, self.updates, self.rate, self.decay));
+        }
+        (tokens, targets, hyper)
+    }
+}
+
+/// `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]`: the milliseconds of an update of
+/// `recipe` over `N` updates after two unmeasured ones, inside the region that Nsight Systems and
+/// Nsight Compute are told to profile, then of one report's scores, of 16,384 windows of each half.
+fn recipe_bench(args: &[String]) -> Result<()> {
+    let (mut layers, mut ffn, mut updates, mut batch) = (32, 128, 500, 512);
+    for pair in args.chunks(2) {
+        let [name, value] = pair else { return Err(format!("recipe-bench: {} needs a value", pair[0]).into()) };
+        match name.as_str() {
+            "--layers" => layers = value.parse()?,
+            "--ffn" => ffn = value.parse()?,
+            "--updates" => updates = value.parse()?,
+            "--batch" => batch = value.parse()?,
+            other => return Err(format!("recipe-bench: unknown option {other}").into()),
+        }
+    }
+    let shape = Shape { width: recipe::WIDTH, heads: recipe::HEADS, ffn, layers }.check()?;
+    let data = Divide::new(0);
+    let cuda = Cuda::new()?;
+    let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
+    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, quotient: false };
+    let (tokens, targets, hyper) = run.windows(&data, 0, EVERY);
+    model.load(&tokens, &targets, &hyper)?;
+    (0..2).try_for_each(|j| model.update(j))?;
+    cuda.sync()?;
+    let start = Instant::now();
+    let mut failure = None;
+    cuda.profile(|| {
+        failure = (0..updates).try_for_each(|j| model.update((j + 2) % EVERY)).err();
+        cuda.sync()
+    })?;
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    let update = start.elapsed().as_secs_f64() * 1e3 / updates as f64;
+    model.train_loss()?;
+    let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
+    let start = Instant::now();
+    phases.scores(&mut model, &data, SAMPLE.min(data.seen.len()), updates)?;
+    let report = start.elapsed().as_secs_f64() * 1e3;
+    let per = update + report / EVERY as f64;
+    println!("{shape:?}, {batch} windows: {update:.3} ms an update, {report:.1} ms a report of every {EVERY}");
+    println!("with reports {per:.3} ms an update: {:.1} s for 10,000 updates", per * 10.0);
+    Ok(())
+}
+
 /// `recipe [--layers L] [--ffn F] [--updates N] [--batch B] [--rate R] [--decay W] [--seed S]
 /// [--quotient-first [--learned A]]`: `capri_milli_v2.cu --divide` at width 128 and 4 heads, on
 /// the same halves and windows from the same seed, in the BF16 kernels of `recipe.rs`.
@@ -226,25 +308,12 @@ fn recipe(args: &[String]) -> Result<()> {
     let cuda = Cuda::new()?;
     let weights = data::initial(seed as u32, shape);
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
-    let rows = 3 * batch;
     let start = Instant::now();
     let mut step = 0;
     while step < updates {
         let n = EVERY.min(updates - step);
-        let (mut tokens, mut targets, mut hyper) = (vec![0; n * rows], vec![NONE; n * rows], Vec::with_capacity(3 * n));
-        for j in 0..n {
-            for w in 0..batch {
-                let [a, b, c, q] = data.seen[data::drawn(seed, (step + j) as u64, batch, w, half)];
-                let at = j * rows + w;
-                (tokens[at], tokens[at + batch], tokens[at + 2 * batch]) = (a, b, c);
-                if phases.quotient() {
-                    targets[at + batch] = (q + p as u32 - c) % p as u32;
-                } else {
-                    targets[at + 2 * batch] = q;
-                }
-            }
-            hyper.extend(scalars(step + j + 1, updates, rate, decay));
-        }
+        let run = Run { seed, batch, updates, rate, decay, quotient: phases.quotient() };
+        let (tokens, targets, hyper) = run.windows(&data, step, n);
         model.load(&tokens, &targets, &hyper)?;
         (0..n).try_for_each(|j| model.update(j))?;
         step += n;
@@ -272,6 +341,7 @@ fn main() -> Result<()> {
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),
         Some("recipe") => recipe(&args[1..]),
+        Some("recipe-bench") => recipe_bench(&args[1..]),
         _ => Err("usage: capri-milli-mixed train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE [DECAY [OUT.bin]]]".into()),
     }
 }

@@ -5,13 +5,16 @@
 #[kernite_macros::kernels]
 pub mod kernels {
     /// `C[r][j] = Σ_k A(r, k) B(k, j)` of BF16 `A` and `B`, summed in FP32 on the tensor cores
-    /// (`mma` of `m16n8k16`), for `r < rows`, `j < cols` and `k` of the split `ctaid.z`, the
-    /// `split8` runs of 8 from `ctaid.z · split8` on that are below `inner`, `split8` a multiple
-    /// of 4. `A` is `rows × inner` of `TA = 0` and `inner × rows` of `TA = 1`; `B` is
-    /// `cols × inner` of `TB = 1` and `inner × cols` of `TB = 0`. `inner` is a multiple of 8, and
-    /// so is `rows` of `TA = 1`;
+    /// (`mma` of `m16n8k16`), for `r < rows`, `j < cols` and `k` of the split `p`, the `split8`
+    /// runs of 8 from `p · split8` on that are below `inner`, `split8` a multiple of 4, where
+    /// `ctaid.z = l · splits + p`. `A` is `rows × inner` of `TA = 0` and `inner × rows` of
+    /// `TA = 1`; `B` is `cols × inner` of `TB = 1` and `inner × cols` of `TB = 0`. `inner` is a
+    /// multiple of 8, and so is `rows` of `TA = 1`;
     /// `cols` is a multiple of 16, but of `OUT = 5` of 8; `rows8`, `cols8` and `inner8` are the
-    /// three divided by 8.
+    /// three divided by 8. Of `TA = 1`, the blocks of `l` below `layers` make the product of layer
+    /// `l`, of the `A`, `B` and `C` that are `l · astride` and `l · bstride` runs of 8 and
+    /// `l · cstride` values on: the weights' gradients of all the layers at once. Of `TA = 0`,
+    /// launch it on `splits = layers = 1`.
     ///
     /// What it writes, of `OUT`: 0, `C` in BF16 to `cb`; 1, `cb + C`, in BF16; 2, `C` in FP32 to
     /// `cf`; 3, `u = C` in BF16 to `cb` and `silu(u)` to `cs`; 4, `d · silu'(u)` in BF16 to `cb`,
@@ -21,9 +24,10 @@ pub mod kernels {
     /// A block is `[4][8][4]`, `tid.x = c` and `tid.y = g` of lane `l = c + 4 g` of warp
     /// `w = tid.z`, of a tile of 64 columns, `64 ctaid.x` on, and 64 rows, two parts of 32 a grid
     /// apart, as kernite proves each thread's writes its own: warp `w` has rows `32 ctaid.y + 8 w`
-    /// on and `32 nctaid.y` past them, 8 each. Launch it on `⌈cols / 64⌉ × ⌈rows / 64⌉ × splits`
-    /// blocks. Each round stages 32 values of `k` of both tiles in shared memory, as pieces of 8
-    /// values, 16 bytes, zero past the matrices, then each warp takes its fragments by `ldmatrix`,
+    /// on and `32 nctaid.y` past them, 8 each. Launch it on
+    /// `⌈cols / 64⌉ × ⌈rows / 64⌉ × layers · splits` blocks. Each round stages 32 values of `k` of
+    /// both tiles in shared memory, as pieces of 8 values, 16 bytes, zero past the matrices, then
+    /// each warp takes its fragments by `ldmatrix`,
     /// `.trans` where the tile is stored with `k` down its rows, and makes 16 products. Both tiles
     /// keep piece `(t, i, s)` at `72 t + 18 i + s`, of four pieces of 16 rows `t`, `i` the run of 8
     /// values of `k`, or of `k` two runs of 8 rows of `k`, and `s` the row, or the run of 8 of the
@@ -46,6 +50,11 @@ pub mod kernels {
         cols8: u32,
         inner8: u32,
         split8: u32,
+        splits: u32,
+        layers: u32,
+        astride: u32,
+        bstride: u32,
+        cstride: u32,
     ) {
         let sa: shared<[u32; 1216], 16>;
         let sb: shared<[u32; 1216], 16>;
@@ -58,8 +67,22 @@ pub mod kernels {
         mov.u32(bx, ctaid.x);
         mov.u32(by, ctaid.y);
         mov.u32(ny, nctaid.y);
+        // `ctaid.z = layer · splits + part`: of `TA = 1`, the block's product is that of `layer`,
+        // whose A, B and C are `astride` and `bstride` runs of 8 and `cstride` values past the
+        // layer's before; `part` is its split.
+        let (layer, part): (u32, u32);
         mov.u32(e, ctaid.z);
-        mul.lo.u32(k8, e, split8);
+        div.u32(layer, e, splits);
+        rem.u32(part, e, splits);
+        setp.ge.u32(past, layer, layers);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, part, splits);
+        if past {
+            ret();
+        }
+        mul.lo.u32(k8, part, split8);
         add.u32(kend8, k8, split8);
         // The rows of A the thread stages, `rm` and `rm + 32 nctaid.y`, of TA = 0, or their runs of
         // 8 of TA = 1, `um` and `um + 4 nctaid.y`; of B, the runs `un = 8 ctaid.x + 2 w` and
@@ -154,6 +177,7 @@ pub mod kernels {
                     bra(loaded_a);
                 }
                 mad.lo.u32(e, row, rows8, unit);
+                mad.lo.u32(e, layer, astride, e);
             }
             mad.wide.u32(at, e, 16, a);
             ld.global.nc.v4.b32((va[4 * j], va[4 * j + 1], va[4 * j + 2], va[4 * j + 3]), [at]);
@@ -199,6 +223,9 @@ pub mod kernels {
                     bra(loaded_b);
                 }
                 mad.lo.u32(e, row, cols8, unit);
+                if TA == 1 {
+                    mad.lo.u32(e, layer, bstride, e);
+                }
             }
             mad.wide.u32(at, e, 16, b);
             ld.global.nc.v4.b32((vb[4 * j], vb[4 * j + 1], vb[4 * j + 2], vb[4 * j + 3]), [at]);
@@ -354,6 +381,7 @@ pub mod kernels {
                     mul.lo.u32(e, row, cols8);
                     shl.b32(e, e, 3);
                     add.u32(e, e, col);
+                    mad.lo.u32(e, layer, cstride, e);
                     mad.wide.u32(at, e, 4, cf);
                     red.global.add.f32([at], acc[4 * j + 2 * h]);
                     red.global.add.f32([at + 4], acc[4 * j + 2 * h + 1]);
