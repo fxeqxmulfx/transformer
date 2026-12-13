@@ -57,3 +57,19 @@ per-epoch curves are in `runs/{eps,search,narrow,confirm}`.
 
 Format: `S<n>`, then the goal, the status (open/done/dead end) and the result, citing a
 file, a declaration or a commit.
+
+Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
+`hold` = seed 11, wd 0, ε 3e-4; `drift` = seed 29, wd 0, ε 3e-4; `spike` = seed 11, wd 0,
+ε 1e-8; `decay` = seed 11, wd 1e-3, ε 3e-4.
+
+- S0. Checkpoints (params, m, v, step) and a `metrics` command. Status: done. `train --save K`,
+  `metrics`, `src/probe.rs`; λ by 30 power rounds, FD step 1e-3·‖θ‖ (100 rounds, 1e-4 agree ≤ 3%).
+- S1. Optimizer regime: share of weights with √v̂ < ε; lr·λ_max(P⁻¹H), P = diag(√v̂ + ε), vs
+  38 = 2(1+β₁)/(1−β₁); λ_max(H) of the full train loss. Expect hold < 38 after T, spike ≈ 38.
+  Status: open.
+- S2. Margins and angles: min margin train/held-out over the bound W(2+√(D/2)); norms and
+  momentum-step angles of E, Up, Down; the drifting held-out cell of `drift`. Status: open.
+- S3. Flat spectrum in the χ basis: r_eff, energy on χ(a)χ̄(b), ‖K̂‖_S1 vs M, train vs
+  held-out. Status: open.
+- S4. Spectral edge (2604.06256): Gram of 20 updates, g₂₃, k*, F_k by discrete log. Status: open.
+- S5. Frank–Wolfe gap ⟨∇L, θ⟩ + ‖∇L‖₁/λ, ‖θ‖∞·λ for `decay` (2404.04454). Status: open.

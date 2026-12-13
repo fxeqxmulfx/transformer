@@ -47,7 +47,8 @@ Checks (`cargo test --release -- --include-ignored`, the GPU tests are ignored b
   `10⁻³` in the table and in each matrix;
 - the first AdamW update moves each weight by the rate against its gradient's sign, after the
   decay;
-- the split holds each equation once, and an epoch covers the training half.
+- the split holds each equation once, and an epoch covers the training half;
+- a checkpoint reads back bit for bit.
 
 ```sh
 cargo build --release
@@ -58,6 +59,21 @@ A trial `0.01:0:1e-4` trains at rate 0.01, decay 0 and Adam's `ε = 10⁻⁴`; `
 `ε = 10⁻⁸`. `train` appends one row per epoch to `OUT/w16-d4-h16-curves.csv` (both halves' counts and mean
 losses) and one row per run to `OUT/w16-d4-h16-summary.csv`: the first full epoch, the epochs
 after it that miss some equation, the last such epoch and the final counts.
+
+With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
+count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
+and so on. `metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/metrics.csv`
+(`src/probe.rs`), the metrics of `task.md`:
+
+- the loss, hits and smallest margin `z_label − max_{q ≠ label} z_q` of each half, and the bound
+  `W (2 + √(D/2))` on any logit;
+- the share of weights whose `√v̂` is below ε, where Adam takes a gradient step;
+- `lr · λ_max(P^{−1/2} H P^{−1/2})` with `P = diag(√v̂ + ε)`, and `λ_max(H)`, `H` the Hessian of
+  the mean training loss, by 30 rounds of power iteration on central differences of the GPU
+  gradient with `‖h w‖ = 10⁻³ ‖θ‖` (100 rounds and `10⁻⁴` agree to 3%; `10⁻²` does not);
+- the norms of the table, the `Up` and the `Down` matrices, and the size of the momentum step
+  `lr · m̂/(√v̂ + ε)` against them (the table's row by row, averaged);
+- the three held-out equations of least margin.
 
 ## Runs
 

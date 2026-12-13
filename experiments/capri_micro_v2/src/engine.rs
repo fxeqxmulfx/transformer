@@ -19,6 +19,41 @@ pub struct AdamW {
     pub epsilon: f64,
 }
 
+/// What a checkpoint holds: the weights, Adam's first and second moments, and the step count.
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    pub params: Vec<f32>,
+    pub moments: Vec<f32>,
+    pub variances: Vec<f32>,
+    pub step: u32,
+}
+
+impl State {
+    /// Little-endian: the step and the length as `u32`, then the three vectors.
+    pub fn save(&self, path: &std::path::Path) -> Result<()> {
+        let n = self.params.len();
+        let mut bytes = Vec::with_capacity(8 + 12 * n);
+        bytes.extend(self.step.to_le_bytes());
+        bytes.extend(u32::try_from(n)?.to_le_bytes());
+        for x in self.params.iter().chain(&self.moments).chain(&self.variances) {
+            bytes.extend(x.to_le_bytes());
+        }
+        std::fs::write(path, bytes)?;
+        Ok(())
+    }
+
+    pub fn load(path: &std::path::Path) -> Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let word = |i: usize| u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (step, n) = (word(0), word(1) as usize);
+        if bytes.len() != 8 + 12 * n {
+            return Err(format!("{}: {} bytes for {n} weights", path.display(), bytes.len()).into());
+        }
+        let vector = |k: usize| (0..n).map(|i| f32::from_bits(word(2 + k * n + i))).collect::<Vec<_>>();
+        Ok(Self { params: vector(0), moments: vector(1), variances: vector(2), step })
+    }
+}
+
 /// The weights, their moments and gradient, and the activations of up to `HALF` equations.
 pub struct Engine {
     k: Kernels,
@@ -67,7 +102,8 @@ impl Engine {
         let (w, h, d) = (shape.width, shape.hidden, shape.depth);
         let n = shape.parameters();
         let alloc = |len: usize| cuda.alloc::<f32>(len);
-        let many = |count: usize, len: usize| (0..count).map(|_| alloc(len)).collect::<std::result::Result<Vec<_>, _>>();
+        let many =
+            |count: usize, len: usize| (0..count).map(|_| alloc(len)).collect::<std::result::Result<Vec<_>, _>>();
         Ok(Self {
             params: cuda.upload(weights)?,
             moments: alloc(n)?,
@@ -103,13 +139,40 @@ impl Engine {
         Ok(self.params.read()?)
     }
 
-    #[cfg(test)]
+    /// Replace the weights, keeping Adam's moments and step.
+    pub fn set_weights(&mut self, weights: &[f32]) -> Result<()> {
+        assert_eq!(weights.len(), self.params.len());
+        self.params.part_mut(0..weights.len())?.write(weights)?;
+        Ok(())
+    }
+
+    /// The weights, Adam's two moments and the number of updates made.
+    pub fn state(&self) -> Result<State> {
+        Ok(State {
+            params: self.params.read()?,
+            moments: self.moments.read()?,
+            variances: self.variances.read()?,
+            step: self.step,
+        })
+    }
+
+    /// Put back a state that `state` returned.
+    pub fn restore(&mut self, state: &State) -> Result<()> {
+        let n = self.params.len();
+        assert!(state.params.len() == n && state.moments.len() == n && state.variances.len() == n);
+        self.params.part_mut(0..n)?.write(&state.params)?;
+        self.moments.part_mut(0..n)?.write(&state.moments)?;
+        self.variances.part_mut(0..n)?.write(&state.variances)?;
+        self.step = state.step;
+        Ok(())
+    }
+
+    /// The gradient of the last backward pass.
     pub fn gradient(&self) -> Result<Vec<f32>> {
         Ok(self.grads.read()?)
     }
 
     /// The logits of the last forward pass, `rows × 97`.
-    #[cfg(test)]
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {
         Ok(self.logits.part(0..rows * P)?.read()?)
     }
@@ -125,16 +188,7 @@ impl Engine {
         let Shape { width: w, depth, hidden: h } = self.shape;
         let (k, eps) = (&self.k, RMS_EPS as f32);
         k.norm_rows(matrix(P, w), &self.params.part(0..P * w)?, &mut self.table, P, w, eps)?;
-        k.operands(
-            matrix(n, w),
-            &self.a,
-            &self.b,
-            &self.table,
-            &mut self.states[0].part_mut(0..n * w)?,
-            n,
-            P,
-            w,
-        )?;
+        k.operands(matrix(n, w), &self.a, &self.b, &self.table, &mut self.states[0].part_mut(0..n * w)?, n, P, w)?;
         for l in 0..depth {
             let (before, after) = self.states.split_at_mut(l + 1);
             let (x, y) = (&before[l], &mut after[0]);
@@ -207,7 +261,15 @@ impl Engine {
             let dw = self.dw.part(0..n * w)?;
             let acts = self.acts[l].part(0..n * h)?;
             k.mm_tn(matrix(h, w), &acts, &dw, &mut self.grads.part_mut(down..down + h * w)?, h, n, w)?;
-            k.mm_nt(matrix(n, h), &dw, &self.params.part(down..down + h * w)?, &mut self.dact.part_mut(0..n * h)?, n, w, h)?;
+            k.mm_nt(
+                matrix(n, h),
+                &dw,
+                &self.params.part(down..down + h * w)?,
+                &mut self.dact.part_mut(0..n * h)?,
+                n,
+                w,
+                h,
+            )?;
             k.silu_back(
                 line(n * h),
                 &self.pres[l].part(0..n * h)?,
@@ -219,7 +281,13 @@ impl Engine {
             let x = self.states[l].part(0..n * w)?;
             k.mm_tn(matrix(w, h), &x, &dpre, &mut self.grads.part_mut(up..down)?, w, n, h)?;
             k.mm_nt(matrix(n, w), &dpre, &self.params.part(up..down)?, &mut self.dtmp.part_mut(0..n * w)?, n, h, w)?;
-            k.add(line(n * w), &upstream.part(0..n * w)?, &self.dtmp.part(0..n * w)?, &mut other.part_mut(0..n * w)?, n * w)?;
+            k.add(
+                line(n * w),
+                &upstream.part(0..n * w)?,
+                &self.dtmp.part(0..n * w)?,
+                &mut other.part_mut(0..n * w)?,
+                n * w,
+            )?;
             std::mem::swap(&mut upstream, &mut other);
         }
         k.operand_grad(

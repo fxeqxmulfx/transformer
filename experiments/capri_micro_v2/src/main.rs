@@ -6,12 +6,14 @@ mod data;
 mod engine;
 mod gpu;
 mod model;
+mod probe;
 
 use data::{HALF, Sampler, Split};
-use engine::{AdamW, Engine};
+use engine::{AdamW, Engine, State};
 use kernite_cuda::Cuda;
 use model::Shape;
 use std::io::Write;
+use std::path::Path;
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -32,7 +34,8 @@ const SUMMARY: &str =
     "width,depth,hidden,seed,lr,wd,eps,epochs,first_full,lapses_after,last_miss,final_train,final_heldout,seconds";
 
 /// Train `seed` for `epochs` epochs of ten updates at a constant `adamw.rate`, scoring both halves
-/// after each epoch, and append each epoch's row to `curve`.
+/// after each epoch, and append each epoch's row to `curve`. With `save = Some((dir, k))`, write
+/// the state after every `k`-th epoch, epoch 0 included, to `dir/e{epoch:05}.bin`.
 fn run(
     cuda: &Cuda,
     shape: Shape,
@@ -40,6 +43,7 @@ fn run(
     adamw: AdamW,
     epochs: usize,
     curve: &mut impl Write,
+    save: Option<(&Path, usize)>,
 ) -> Result<Summary> {
     let split = Split::new(seed);
     let mut engine = Engine::new(cuda, shape, &data::initial(seed, shape.width, shape.depth, shape.hidden))?;
@@ -47,6 +51,13 @@ fn run(
     let updates = split.train.len().div_ceil(data::BATCH);
     let mut summary = Summary { first_full: None, lapses: 0, last_miss: 0, final_train: 0, final_heldout: 0 };
     let Shape { width, depth, hidden } = shape;
+    let checkpoint = |engine: &Engine, epoch: usize| -> Result<()> {
+        match save {
+            Some((dir, every)) if epoch % every == 0 => engine.state()?.save(&dir.join(format!("e{epoch:05}.bin"))),
+            _ => Ok(()),
+        }
+    };
+    checkpoint(&engine, 0)?;
     for epoch in 1..=epochs {
         for _ in 0..updates {
             let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
@@ -71,6 +82,7 @@ fn run(
             }
         }
         (summary.final_train, summary.final_heldout) = (train, heldout);
+        checkpoint(&engine, epoch)?;
         if !train_loss.is_finite() {
             break;
         }
@@ -78,18 +90,66 @@ fn run(
     Ok(summary)
 }
 
+/// `LR:WD` or `LR:WD:EPS` with `β = (0.9, 0.98)`; `ε = 10⁻⁸` when it is left out.
+fn adamw(trial: &str) -> Result<AdamW> {
+    let fields: Vec<&str> = trial.split(':').collect();
+    let (rate, decay, epsilon) = match fields[..] {
+        [rate, decay] => (rate, decay, "1e-8"),
+        [rate, decay, epsilon] => (rate, decay, epsilon),
+        _ => return Err("a trial is LR:WD or LR:WD:EPS".into()),
+    };
+    Ok(AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? })
+}
+
+/// `metrics WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS`: one row of `probe::HEADER` for each checkpoint
+/// `DIR/e*.bin` of that run, in `DIR/metrics.csv`.
+fn metrics(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, dir, seed, trial] = args else {
+        return Err("usage: metrics WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
+    let mut files: Vec<_> = std::fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+        .collect();
+    files.sort();
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
+    let mut out = std::fs::File::create(dir.join("metrics.csv"))?;
+    writeln!(out, "{}", probe::HEADER)?;
+    for file in files {
+        let epoch: usize =
+            file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let row = probe::row(&mut engine, shape, &split, adamw, epoch, &State::load(&file)?)?;
+        writeln!(out, "{row}")?;
+        println!("{row}");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|c| c == "metrics") {
+        return metrics(&args[1..]);
+    }
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY]";
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
-        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]...".into());
+        return Err(usage.into());
+    };
+    let (trials, every) = match trials {
+        [rest @ .., flag, every] if flag == "--save" => (rest, Some(every.parse::<usize>()?)),
+        _ => (trials, None),
     };
     if cmd != "train" || trials.is_empty() {
-        return Err("usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]...".into());
+        return Err(usage.into());
     }
     let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
     let epochs: usize = epochs.parse()?;
     let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
-    let out = std::path::Path::new(out);
+    let out = Path::new(out);
     std::fs::create_dir_all(out)?;
     let name = format!("w{}-d{}-h{}", shape.width, shape.depth, shape.hidden);
     let open = |file: String, header: &str| -> Result<std::fs::File> {
@@ -106,17 +166,15 @@ fn main() -> Result<()> {
     let cuda = Cuda::new()?;
     println!("Capri-Micro v2 {name}, {} weights, on {}", shape.parameters(), cuda.name());
     for trial in trials {
-        let fields: Vec<&str> = trial.split(':').collect();
-        let (rate, decay, epsilon) = match fields[..] {
-            [rate, decay] => (rate, decay, "1e-8"),
-            [rate, decay, epsilon] => (rate, decay, epsilon),
-            _ => return Err("a trial is LR:WD or LR:WD:EPS".into()),
-        };
-        let adamw =
-            AdamW { rate: rate.parse()?, decay: decay.parse()?, beta1: 0.9, beta2: 0.98, epsilon: epsilon.parse()? };
+        let adamw = adamw(trial)?;
+        let (rate, decay, epsilon) = (adamw.rate, adamw.decay, adamw.epsilon);
         for &seed in &seeds {
             let start = Instant::now();
-            let s = run(&cuda, shape, seed, adamw, epochs, &mut curve)?;
+            let dir = out.join("ckpt").join(format!("{name}-s{seed}-{}", trial.replace(':', "_")));
+            if every.is_some() {
+                std::fs::create_dir_all(&dir)?;
+            }
+            let s = run(&cuda, shape, seed, adamw, epochs, &mut curve, every.map(|k| (dir.as_path(), k)))?;
             curve.flush()?;
             let seconds = start.elapsed().as_secs_f64();
             let first = s.first_full.map_or("".into(), |e| e.to_string());
@@ -198,6 +256,29 @@ mod tests {
             let expected = f64::from(before) * (1.0 - 0.001) - 0.01 * f64::from(g) / (f64::from(g).abs() + 1e-8);
             assert!((f64::from(after) - expected).abs() < 1e-6, "{before} → {after}, expected {expected}");
         }
+        Ok(())
+    }
+
+    /// A checkpoint reads back bit for bit, and a file of the wrong length is refused.
+    #[test]
+    fn state_reads_back_bit_for_bit() -> Result<()> {
+        let state = State {
+            params: vec![1.5, -0.0, f32::MIN_POSITIVE, 3e-41],
+            moments: vec![0.25, 1e-20, -7.0, 0.0],
+            variances: vec![1e-30, 2.0, 0.5, 9.0],
+            step: 4321,
+        };
+        let path = std::env::temp_dir().join(format!("capri-micro-v2-state-{}.bin", std::process::id()));
+        state.save(&path)?;
+        let back = State::load(&path)?;
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!((back.step, bits(&back.params)), (state.step, bits(&state.params)));
+        assert_eq!((bits(&back.moments), bits(&back.variances)), (bits(&state.moments), bits(&state.variances)));
+        let mut bytes = std::fs::read(&path)?;
+        bytes.pop();
+        std::fs::write(&path, bytes)?;
+        assert!(State::load(&path).is_err());
+        std::fs::remove_file(&path)?;
         Ok(())
     }
 }
