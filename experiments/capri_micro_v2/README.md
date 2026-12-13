@@ -99,7 +99,11 @@ also gives the share of the normalized table's power in its 8 strongest multipli
 frequencies (over `q = 5^j`) and in its 8 strongest additive ones, and the 4 strongest
 multiplicative frequencies `k ≤ 48`. It names the three units `q` whose rows the mean and the 8
 strongest multiplicative frequencies reconstruct worst, with `‖r_q − r̂_q‖/‖r_q‖`. A test checks the
-two extremes: `r_eff = 96` exactly through `ψ_1` and `1` through `χ_1`.
+two extremes: `r_eff = 96` exactly through `ψ_1` and `1` through `χ_1`. Through `χ_1` it also fits
+`K̂` with its best rank-one matrix `σ₁ u v*` (200 rounds of power iteration) and gives the largest
+distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out cells, the held-out cell
+where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
+`a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
 ## Runs
 

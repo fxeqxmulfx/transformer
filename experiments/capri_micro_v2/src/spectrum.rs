@@ -121,13 +121,42 @@ pub fn effective_rank(k: &[C], rows: usize, cols: usize) -> f64 {
     s.iter().sum::<f64>().powi(2) / s.iter().map(|x| x * x).sum::<f64>()
 }
 
+/// The best rank-one approximation `σ₁ u v*` of a complex `rows × cols` matrix, from the leading
+/// right singular vector `v` by 200 rounds of power iteration on `K* K`: `(K v) v*`.
+pub fn rank_one_fit(k: &[C], rows: usize, cols: usize) -> Vec<C> {
+    let conj = |x: C| (x.0, -x.1);
+    let times = |v: &[C]| -> Vec<C> {
+        (0..rows)
+            .map(|r| {
+                (0..cols)
+                    .fold((0.0, 0.0), |s, c| (s.0 + mul(k[r * cols + c], v[c]).0, s.1 + mul(k[r * cols + c], v[c]).1))
+            })
+            .collect()
+    };
+    let mut v: Vec<C> = (0..cols).map(|c| (1.0 + c as f64 / cols as f64, 0.5)).collect();
+    for _ in 0..200 {
+        let u = times(&v);
+        let w: Vec<C> = (0..cols)
+            .map(|c| {
+                (0..rows).fold((0.0, 0.0), |s, r| {
+                    (s.0 + mul(conj(k[r * cols + c]), u[r]).0, s.1 + mul(conj(k[r * cols + c]), u[r]).1)
+                })
+            })
+            .collect();
+        let norm = w.iter().map(|x| x.0 * x.0 + x.1 * x.1).sum::<f64>().sqrt();
+        v = w.iter().map(|x| (x.0 / norm, x.1 / norm)).collect();
+    }
+    let u = times(&v);
+    (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).map(|(r, c)| mul(u[r], conj(v[c]))).collect()
+}
+
 /// The readouts S3 reads the table through: `χ_1` (faithful), `χ_48` (Legendre), `χ_32` (order 3)
 /// and `ψ_1`.
 pub const READOUTS: [Readout; 4] = [Readout::Mul(1), Readout::Mul(48), Readout::Mul(32), Readout::Add(1)];
 
 pub const HEADER: &str = "epoch,reff_chi1,cos_train_chi1,cos_heldout_chi1,reff_chi48,cos_train_chi48,\
 cos_heldout_chi48,reff_chi32,cos_train_chi32,cos_heldout_chi32,reff_psi1,cos_train_psi1,cos_heldout_psi1,\
-mul_top8,add_top8,mul_peaks,worst_rows";
+mul_top8,add_top8,mul_peaks,worst_rows,rank1_defect_train,rank1_defect_heldout,rank1_worst_heldout,rank1_fit_error_heldout";
 
 /// `|Σ conj(K) K̂| / √(Σ |K|² Σ |K̂|²)` over the cells listed.
 fn cosine(target: &[C], model: &[C], cells: &[usize]) -> f64 {
@@ -159,6 +188,7 @@ pub fn row(epoch: usize, probabilities: &[Vec<f64>], heldout: &[bool], table: &[
     let train: Vec<usize> = (0..labels.len()).filter(|&c| !heldout[c]).collect();
     let held: Vec<usize> = (0..labels.len()).filter(|&c| heldout[c]).collect();
     let mut fields = vec![epoch.to_string()];
+    let mut rank_one = String::new();
     for readout in READOUTS {
         let phi = readout.values(&log);
         let target: Vec<C> = labels.iter().map(|&q| phi[q]).collect();
@@ -169,6 +199,20 @@ pub fn row(epoch: usize, probabilities: &[Vec<f64>], heldout: &[bool], table: &[
         fields.push(format!("{:.4}", effective_rank(&model, P, cols)));
         fields.push(format!("{:.5}", cosine(&target, &model, &train)));
         fields.push(format!("{:.5}", cosine(&target, &model, &held)));
+        if let Readout::Mul(1) = readout {
+            // Label-free: each cell's distance from the best rank-one fit of the whole table.
+            let fit = rank_one_fit(&model, P, cols);
+            let defect = |c: usize| (model[c].0 - fit[c].0).hypot(model[c].1 - fit[c].1);
+            let worst =
+                |cells: &[usize]| cells.iter().copied().max_by(|&x, &y| defect(x).total_cmp(&defect(y))).unwrap();
+            let (t, h) = (worst(&train), worst(&held));
+            let fit_error = held
+                .iter()
+                .filter(|&&c| c >= cols)
+                .map(|&c| (fit[c].0 - target[c].0).hypot(fit[c].1 - target[c].1))
+                .fold(0f64, f64::max);
+            rank_one = format!("{:.3e},{:.3e},{}:{},{fit_error:.3e}", defect(t), defect(h), h / cols, h % cols + 1);
+        }
     }
     // The table's power at each multiplicative frequency k = 1..95 (over q = g^j) and each additive
     // frequency r = 1..96 (over q = 0..96), summed over the channels.
@@ -223,6 +267,7 @@ pub fn row(epoch: usize, probabilities: &[Vec<f64>], heldout: &[bool], table: &[
         .collect();
     residual.sort_by(|x, y| y.1.total_cmp(&x.1));
     fields.push(residual[..3].iter().map(|(q, r)| format!("{q}:{r:.3}")).collect::<Vec<_>>().join(" "));
+    fields.push(rank_one);
     fields.join(",")
 }
 
@@ -260,5 +305,21 @@ mod tests {
         let one = singular_values(&kernel(Readout::Mul(1)), P, P - 1);
         assert!((one[0] - 96.0).abs() < 1e-9 && one[1..].iter().all(|s| s.abs() < 1e-5), "{:?}", &one[..3]);
         assert!((effective_rank(&kernel(Readout::Mul(1)), P, P - 1) - 1.0).abs() < 1e-5);
+    }
+
+    /// The rank-one fit of the task's kernel through `χ_1` is the kernel; after one cell is moved by
+    /// 0.5 the largest distance from the fit is at that cell.
+    #[test]
+    fn rank_one_fit_finds_a_changed_cell() {
+        let k = kernel(Readout::Mul(1));
+        let distance = |k: &[C], fit: &[C], c: usize| (k[c].0 - fit[c].0).hypot(k[c].1 - fit[c].1);
+        let fit = rank_one_fit(&k, P, P - 1);
+        assert!((0..k.len()).all(|c| distance(&k, &fit, c) < 1e-9));
+        let mut moved = k.clone();
+        let cell = 92 * (P - 1);
+        moved[cell].0 += 0.5;
+        let fit = rank_one_fit(&moved, P, P - 1);
+        let worst = (0..k.len()).max_by(|&x, &y| distance(&moved, &fit, x).total_cmp(&distance(&moved, &fit, y)));
+        assert_eq!(worst, Some(cell));
     }
 }
