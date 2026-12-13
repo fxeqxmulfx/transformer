@@ -905,3 +905,52 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     4653 at e2500, against 4548–4584 for the other recipes. Then a plateau: 4641–4655 of 4656
     from e2000 on, never full; 4652–4654 from e6000. Held-out loss bottoms at 1.56e-3 near
     e6000 and creeps up to 1.77e-3 at e9000.
+  - lr 0.001, wd 0, Adam ε 1e-8: seed 11 only (complete), then stopped for the user's lr 0.0001.
+    First full at e2780; one cell flips until the last miss at e7064, then all 4656 held through
+    e10000 (2936 epochs). Held-out loss falls throughout: 1.83e-3 at e2000, 1.38e-3 at e4000,
+    1.04e-3 at e7000, 7.5e-4 at e10000, unlike lr 0.01.
+  - Analysis of that seed (S10 `decompose`, S11 `rest`, S9 `characters`; CPU, binary64; files
+    `runs/wide/an-lr0001-s11-*`, control `runs/wide/an-ctl643-s11-*` = W32/D4/H32 seed 11 at
+    0.1:0:3e-4 from S12). `decompose` now also prints the weakest held-out cell's margin by part.
+    The two runs differ in shape, lr and ε at once.
+
+    | e10000 (e2500)         | W128/D1, lr 0.001, ε 1e-8 | W32/D4, lr 0.1, ε 3e-4 |
+    |------------------------|---------------------------|------------------------|
+    | task margin            | 26.2 (24.7)               | 14.5 (12.7)            |
+    | min train / held       | 20.3 / 1.38 (19.2 / −0.26) | 9.2 / 4.18 (7.7 / 3.15) |
+    | RMS task / a / b / rest | 9.2 / 2.7 / 1.3 / 2.5     | 10.4 / 2.7 / 0.8 / 2.5 |
+    | rest RMS train / held  | 2.466 / 2.543             | 2.463 / 2.465          |
+    | weakest held cell      | (22,38) 21 vs 89          | (30,32) 7 vs 34        |
+    | its margin = task + bias + a + b + rest | 27.0 + 0.6 − 12.7 − 3.3 − 10.3 | 15.5 + 0.3 − 1.3 − 4.5 − 5.8 |
+
+    - The parts have about the same RMS in both, yet the wide model's task margin is twice the
+      control's: its task part is more peaked at the label. Margin below the task margin: on the
+      training half 5.9 (wide) and 5.3 (control) at e10000; on the held-out half 24.8 and 10.3.
+      At the weakest held-out cell the a, b and rest parts take 26–28 in the wide model, 6.8–7.1
+      times their joint RMS 3.9, and 9.7–11.6 in the control, 2.5–3.1 times its 3.7–3.9 (e2500,
+      e10000). So the wide model's a, b and rest parts are more specific to the training cells.
+      Its rest is 3% larger on held-out cells than on training cells, against 0.1% in the control.
+    - The flipping cell is (68,52), label 61 against 96: the weakest held-out cell at e2000 and at
+      every checkpoint from e2750 to e9500. Its margin is −0.38, 0.16 and 1.22 at e5000, e7000 and
+      e9500: task 26.8 / 27.5 / 28.2, bias 1.5 / 1.7 / 1.6, a −11.0 at all three, b −4.7 / −4.4 /
+      −4.2, rest −13.1 / −13.5 / −13.4. From e2750 to e7000 the task part adds 1.75 there and the
+      rest takes 1.95 back (−0.01 to −0.25 per 250 epochs). From e7250 to e9500 the task adds 0.74
+      and the rest 0.12, and the margin turns positive.
+    - The rest at (68,52) against 96, by source, e2500 → e10000: the block's broadband products
+      ("other") −7.5 → −10.3, quotient −1.4 → −1.9, product −0.5 → −1.1, write norm −2.2 → 0.0.
+      Over all cells: other 0.67–0.69 of the rest, quotient 0.16–0.18, product 0.06–0.07, norm
+      0.10 → 0.07. The control's, summed over its blocks at e2500: other 0.62, quotient 0.14,
+      norm 0.18. The rest's spectrum has more broadband than the control's (e2500, e5000): column
+      0.44 against 0.53–0.57, other 0.33 against 0.26–0.28. The share outside the readout's
+      characters ("readout ⊥") is 0.14–0.16, against 0.08–0.11.
+    - Up as in S9: a unit's pre-activation holds 79–83% of its power in its 8 strongest products
+      χ_k1(a)χ_k2(b), against 14% in its 8 strongest additive characters; keys {7, 12, 22, 23}.
+      The single block's write is mostly quotient (0.57–0.58), then a (0.35).
+    - Why the held-out loss keeps falling: the task margin grows about 0.2 per 1000 epochs and the
+      held-out rest RMS falls slowly (2.62 → 2.54), while the weakest cell's losses stay near 27.
+  - lr 0.0001, wd 0, Adam ε 1e-8 (the user's next step), 10 seeds, 10,000 epochs: running. A
+    seed takes about 2.1 minutes. First four: s11 never full (4639 at e10000); s17 first full
+    e1760, last miss e9322; s23 e4030, last miss e4723; s29 e5907, last miss e6799.
+  - Next (user): lr 0.001, wd 0, ε 1e-8, 10 seeds, up to 100,000 epochs, stopping a seed once
+    both halves are answered for 1000 epochs in a row (`--hold 1000`). Queued behind lr 0.0001,
+    to `runs/hold`. Seed 11 should replay the run above and stop at e8064.

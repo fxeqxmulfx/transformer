@@ -164,9 +164,13 @@ pub fn model_logits(params: &[f32], shape: Shape) -> impl Fn(usize, usize) -> Ve
     move |a, b| model::logits(&w, shape, a as u32, b as u32)
 }
 
+/// A cell `(a, b)`, its label and a rival class.
+pub type Cell = (usize, usize, usize, usize);
+
 /// The weakest held-out unit cell of `late`, its label and its strongest unit rival, as values; and
-/// the change of `z(label) − z(rival)` there from `early` to `late`, whole and by part.
-pub fn attribute(early: &Reading, late: &Reading, held: &[bool]) -> ((usize, usize, usize, usize), f64, [f64; 5]) {
+/// the change of `z(label) − z(rival)` there from `early` to `late`, whole and by part; and its value
+/// at `late`, whole and by part.
+pub fn attribute(early: &Reading, late: &Reading, held: &[bool]) -> (Cell, f64, [f64; 5], (f64, [f64; 5])) {
     let (_, log) = discrete_log();
     let inverse = |b: usize| (1..P).find(|i| b * i % P == 1).unwrap();
     let (a, b) = (1..P)
@@ -197,7 +201,7 @@ pub fn attribute(early: &Reading, late: &Reading, held: &[bool]) -> ((usize, usi
     for p in 0..5 {
         change[p] = l[p] - e[p];
     }
-    ((a, b, label, rival), wl - we, change)
+    ((a, b, label, rival), wl - we, change, (wl, l))
 }
 
 pub const HEADER: &str = "epoch,total,task,bias,a,b,rest,task_margin,task_rival,train_min,held_min,\
@@ -265,12 +269,13 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
         let d = Parts::of(&delta).powers(&delta);
         fields.push(format!("{:.4e}", d.1));
         fields.extend(shares(d.0, d.1));
-        let ((a, b, label, rival), dm, by) = attribute(early, late, held);
+        let ((a, b, label, rival), dm, by, (margin, level)) = attribute(early, late, held);
         fields.extend([format!("{a}:{b}"), label.to_string(), rival.to_string(), format!("{dm:.4}")]);
         fields.extend(by.iter().map(|x| format!("{x:.4}")));
         summary += &format!(
             "\n  change: task {:.3} bias {:.3} a {:.3} b {:.3} rest {:.3} | ({a},{b}) {label} vs {rival}: dm {dm:.3} = \
-             task {:.3} bias {:.3} a {:.3} b {:.3} rest {:.3}",
+             task {:.3} bias {:.3} a {:.3} b {:.3} rest {:.3} | margin {margin:.3} = task {:.3} bias {:.3} a {:.3} \
+             b {:.3} rest {:.3}",
             d.0[0] / d.1,
             d.0[1] / d.1,
             d.0[2] / d.1,
@@ -280,7 +285,12 @@ pub fn row(epoch: usize, late: &Reading, early: Option<&Reading>, held: &[bool])
             by[1],
             by[2],
             by[3],
-            by[4]
+            by[4],
+            level[0],
+            level[1],
+            level[2],
+            level[3],
+            level[4]
         );
     } else {
         fields.extend(std::iter::repeat_n(String::new(), 15));
@@ -359,7 +369,8 @@ mod tests {
             }
         };
         assert!(held[5 * N + 2 - 1]);
-        let ((a, b, label, rival), dm, by) = attribute(&read(logits(0.0), &held), &read(logits(1.0), &held), &held);
+        let ((a, b, label, rival), dm, by, (margin, level)) =
+            attribute(&read(logits(0.0), &held), &read(logits(1.0), &held), &held);
         assert_eq!((a, b, label, rival), (5, 2, 51, 9));
         let bias = 0.3 * (wave(label) - wave(rival));
         let (e, n) = (12.0 / (N * N) as f64, N as f64);
@@ -368,5 +379,7 @@ mod tests {
             assert!((x - y).abs() < 1e-9, "{}: {x} against {y}", PARTS[p]);
         }
         assert!((dm - (bias - 12.0)).abs() < 1e-9, "{dm}");
+        assert!((margin - (10.0 + bias - 12.0)).abs() < 1e-9, "{margin}");
+        assert!((level.iter().sum::<f64>() - margin).abs() < 1e-9, "{level:?}");
     }
 }

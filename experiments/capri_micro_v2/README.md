@@ -68,7 +68,8 @@ With `--hold N`, a run stops once both halves have been answered for N consecuti
 With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
 count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
 and so on (six digits for runs of 100000 epochs or more), and the state at a `--hold` stop.
-`metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/metrics.csv` (`src/probe.rs`), the metrics of `task.md`:
+`metrics W D H DIR SEED LR:WD:EPS` reads them back and writes `DIR/metrics.csv`
+(`src/probe.rs`), the metrics of `task.md`:
 
 - the loss, hits and smallest margin `z_label − max_{q ≠ label} z_q` of each half, and the bound
   `W (2 + √(D/2))` on any logit;
