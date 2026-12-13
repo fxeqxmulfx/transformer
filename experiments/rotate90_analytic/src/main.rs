@@ -632,7 +632,10 @@ fn main() -> Result<()> {
             )
         }
         [cmd, width, depth, hidden, table, seeds, rest @ ..]
-            if matches!(cmd.as_str(), "capri-micro" | "capri-micro-v1-silu" | "capri-micro-v1-relu") =>
+            if matches!(
+                cmd.as_str(),
+                "capri-micro" | "capri-micro-v1-silu" | "capri-micro-v1-relu" | "capri-micro-v2"
+            ) =>
         {
             let seeds = seeds
                 .split(',')
@@ -766,6 +769,22 @@ fn main() -> Result<()> {
                     None => return Err(format!("unknown option {flag}").into()),
                 }
             }
+            let v2 = cmd == "capri-micro-v2";
+            if v2
+                && (narrow
+                    || encoder.is_some()
+                    || tf32.is_some()
+                    || mma_forward.is_some()
+                    || rms_epsilon.is_some()
+                    || forward46
+                    || backward_rotation.is_some()
+                    || coverage.is_some()
+                    || native
+                    || decoded
+                    || coins.is_some())
+            {
+                return Err("capri-micro-v2 multiplies in FP32 and takes no precision option".into());
+            }
             if mma_forward.is_some() && (cmd == "capri-micro" || forward46 || encoder.is_some()) {
                 return Err("the MMA forward modes require dense Micro v1 projections".into());
             }
@@ -807,8 +826,14 @@ fn main() -> Result<()> {
                     .collect::<Result<_>>()?,
             };
             let vocabulary = task.as_ref().map_or(data::P, |task: &micro::Task| task.vocabulary);
-            let mut lab =
-                micro::Lab::new(width.parse()?, depth.parse()?, hidden.parse()?, vocabulary)?;
+            let mask = if v2 { micro::CAPRI_MICRO_V2 } else { micro::CAPRI_NORM };
+            let mut lab = micro::Lab::with_mask(
+                width.parse()?,
+                depth.parse()?,
+                hidden.parse()?,
+                vocabulary,
+                mask,
+            )?;
             let flags = (race, whole);
             if forward46 && encoder.is_some_and(|(_, mode)| mode.mixed_precision()) {
                 return Err("--recipe specifies its own forward path".into());
@@ -819,7 +844,12 @@ fn main() -> Result<()> {
             lab.gpu.narrow_products = narrow;
             lab.full_table = full_table;
             let mut output = Path::new(table).to_owned();
-            if cmd != "capri-micro" {
+            if v2 {
+                lab.configure_v1(true);
+                lab.gpu.fp32_products();
+                let criterion = if full_table { "-full" } else { "" };
+                output = output.join(format!("{cmd}-w{width}-d{depth}-h{hidden}{criterion}.csv"));
+            } else if cmd != "capri-micro" {
                 lab.configure_v1(cmd.ends_with("silu"));
                 let kernel = if narrow { "-narrow" } else { "" };
                 let mut suffix = String::new();

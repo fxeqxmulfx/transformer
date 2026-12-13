@@ -395,6 +395,13 @@ impl Engine {
         }
     }
 
+    /// Multiply in FP32 in the forward pass too, as the backward pass already does: no operand of
+    /// a product is rounded to BF16, so every weight and activation stays an FP32 number.
+    pub(crate) fn fp32_products(&mut self) {
+        self.rounded_operands = None;
+        self.narrow_products = false;
+    }
+
     pub(crate) fn enable_tf32(&mut self, forward: Option<MmaFactors>, gradients: Tf32Gradients) -> Result<()> {
         let slots = match gradients {
             Tf32Gradients::Off => 0,

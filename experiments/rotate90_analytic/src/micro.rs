@@ -1,5 +1,5 @@
-//! AdamW for capri-micro, the capri-norm stack of mask 675, at any residual and FFN width of the
-//! layer-by-layer engine. A trial is a setting of AdamW and a budget of epochs. Each of its seeds
+//! AdamW for capri-micro, the capri-norm stack of mask 675 (v2: mask 643 with SiLU, in FP32), at
+//! any residual and FFN width of the layer-by-layer engine. A trial is a setting of AdamW and a budget of epochs. Each of its seeds
 //! trains from its own weights and minibatches, on its own division split or on the fixed split of
 //! a task, scores all the held-out equations after every epoch, and stops at the first epoch
 //! without a mistake.
@@ -21,6 +21,9 @@ pub(crate) use task::Task;
 pub(crate) const UPDATES: u32 = HALF.div_ceil(BATCH) as u32;
 /// The model that step 12 of the normalization order selects.
 pub(crate) const CAPRI_NORM: Placement = Placement(675);
+/// Capri-Micro v2: mask 675 without the RMSNorm after the activation, so that one norm, after
+/// Down, remains in each block: `x + g · RMSNorm(Down · SiLU(Up · x))`.
+pub(crate) const CAPRI_MICRO_V2: Placement = Placement(643);
 const HEADER: &str = "schedule,epochs,lr,wd,embedding_wd,beta1,beta2,epsilon,seed,first99,first100,best_epoch,best_correct,last_epoch,seconds,curve";
 
 /// AdamW and its schedule, over a budget of epochs.
@@ -211,6 +214,17 @@ pub(crate) struct Lab {
 impl Lab {
     /// A model with `vocabulary` tokens and classes: 97 for division, or that of its task.
     pub fn new(width: usize, depth: NonZeroU16, hidden: usize, vocabulary: usize) -> Result<Self> {
+        Self::with_mask(width, depth, hidden, vocabulary, CAPRI_NORM)
+    }
+
+    /// The same with the RMSNorm sites of `mask` in place of those of mask 675.
+    pub fn with_mask(
+        width: usize,
+        depth: NonZeroU16,
+        hidden: usize,
+        vocabulary: usize,
+        mask: Placement,
+    ) -> Result<Self> {
         if !matches!(width, 8 | 16 | 24 | 32 | 64 | 128)
             || !matches!(hidden, 8 | 16 | 24 | 32 | 64 | 128 | 256 | 512)
         {
@@ -224,7 +238,7 @@ impl Lab {
             depth,
             width,
             hidden,
-            mask: CAPRI_NORM,
+            mask,
         };
         Ok(Self {
             gpu: Engine::with_vocabulary(arm, 0, vocabulary)?,

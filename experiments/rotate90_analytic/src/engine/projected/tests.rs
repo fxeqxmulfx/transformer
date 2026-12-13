@@ -1,5 +1,5 @@
 use super::{Engine, P, Placement, Result, initial, initial_in, parameters, parameters_in};
-use crate::micro::CAPRI_NORM;
+use crate::micro::{CAPRI_MICRO_V2, CAPRI_NORM};
 use crate::{Arm, data::Row, initialization::Initialization};
 use kernite_cuda::bf16;
 
@@ -242,6 +242,61 @@ fn gpu_tf32_forward_matches_scalar_silu_logits() -> Result<()> {
                 "{actual} versus {reference}"
             );
         }
+    }
+    Ok(())
+}
+
+/// Capri-Micro v2 multiplies in FP32: its logits match the binary64 reference to FP32 accuracy, and
+/// its gradient matches central differences of the binary64 loss, in every weight group.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_capri_micro_v2_matches_scalar_fp32_forward_and_gradients() -> Result<()> {
+    let (width, hidden, depth) = (16, 16, 4);
+    let arm = Arm::CapriProjectedStack {
+        depth: depth.try_into()?,
+        width,
+        hidden,
+        mask: CAPRI_MICRO_V2,
+    };
+    let mut gpu = Engine::new(arm, 11)?;
+    gpu.micro_silu = true;
+    gpu.fp32_products();
+    let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2], [96, 95, 50]];
+    let shape = (width, hidden, P);
+    let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
+    gpu.forward(&rows)?;
+    let expected = rows
+        .iter()
+        .flat_map(|&row| logits(&weights, shape, CAPRI_MICRO_V2, row, std::convert::identity, true));
+    for (actual, expected) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
+        assert!(
+            (f64::from(actual) - expected).abs() < 1e-4 * expected.abs().max(1.0),
+            "{actual} versus {expected}"
+        );
+    }
+    gpu.backward(rows.len())?;
+    let grad = gpu.gradients.read()?;
+    let ranges: Vec<_> = std::iter::once(0)
+        .chain((0..=2 * depth as usize).map(|i| width * (P + i * hidden)))
+        .collect();
+    for group in ranges.windows(2) {
+        let (mut plus, mut minus, mut analytic) = (weights.clone(), weights.clone(), 0.0);
+        let eps = 1e-6;
+        for i in group[0]..group[1] {
+            let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
+            plus[i] += eps * direction;
+            minus[i] -= eps * direction;
+            analytic += f64::from(grad[i]) * direction;
+        }
+        let numerical = (loss(&plus, shape, CAPRI_MICRO_V2, &rows, true)
+            - loss(&minus, shape, CAPRI_MICRO_V2, &rows, true))
+            / (2.0 * eps);
+        assert!(
+            (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
+            "weights {}..{}: GPU {analytic}, scalar {numerical}",
+            group[0],
+            group[1],
+        );
     }
     Ok(())
 }

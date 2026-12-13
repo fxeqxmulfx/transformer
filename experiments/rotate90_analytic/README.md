@@ -2049,6 +2049,23 @@ cargo test --release --locked engine::quartet::tests -- --ignored --test-threads
 cargo test --release --locked gpu_projected_ffn_matches_scalar_forward_and_gradients -- --ignored
 ```
 
+#### Capri-Micro v2 on this engine
+
+`capri-micro-v2 W D H TABLE SEEDS TRIAL...` trains [Capri-Micro v2](../capri_micro_v2/README.md)
+on this layer-by-layer engine: mask 643 (mask 675 without the RMSNorm after the activation),
+SiLU, the v1 initialization, and FP32 operands in every forward product as in the backward
+ones. It takes no precision option. Its trials and table are those of `capri-micro`, with the
+`constant` schedule for a rate with no warmup or decay. It is the reference that the safe
+Kernite 0.10 kernels of `capri_micro_v2` are checked against: their held-out counts match it
+epoch by epoch. `gpu_capri_micro_v2_matches_scalar_fp32_forward_and_gradients` checks it against
+the binary64 forward pass and central differences.
+
+```sh
+target/release/rotate90-analytic capri-micro-v2 16 4 16 runs/capri-micro-v2/probe 11,17 \
+    constant,5,0.01,0.01,0.01,0.9,0.98,1e-8 --whole
+cargo test --release --locked gpu_capri_micro_v2 -- --ignored
+```
+
 #### BF16 forward and TF32 backward on W16/D4/H16 SiLU
 
 Can 3,600 weights still divide modulo 97 when both RMSNorm and AdamW use
