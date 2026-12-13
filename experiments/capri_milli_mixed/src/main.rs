@@ -9,11 +9,13 @@
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
 //! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
+mod attend;
 mod data;
 mod engine;
 mod gpu;
 mod launches;
 mod model;
+mod rows;
 mod tensor;
 #[cfg(test)]
 mod tests;
