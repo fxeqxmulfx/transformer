@@ -1056,3 +1056,13 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     of `Σ(u_a + v_b)² w` (384 units, CE + L_{2,3}, λ → 0) on ℤ/96: first the whole table against
     the theorem, then seed 11's half against its held-out cells; about 2–3 hours, with the risk of
     a KKT point short of the maximum. Deferred.
+  - The user: the held-out loss falls. Measured (`runs/hold`): it falls near the stop on all 10
+    seeds, with bumps of ≤ 5% per 250 epochs. A held-out mean loss below log 2/4656 = 1.49e-4
+    certifies every held-out cell: each cell's loss ≤ 4656·mean < log 2, so p_label > 1/2.
+    - s53 first crosses at e1486, s43 at e1877, and s31 at e2301 (continuation). Each is above
+      again for 170, 44 and 33 epochs after its first crossing, with no miss.
+    - s23's continuation lapses at 7.8e-4 while its loss falls 8.0e-4 → 5.6e-4 (e1759 → e2659).
+      Above the threshold, lapses and a falling loss coexist.
+    - So "held-out loss → 0" implies permanent holding, the hypothesis in measurable form. That
+      it keeps falling to 0 is not shown. W128/D1 at lr 0.01, ε 1e-8 bottomed at 1.56e-3 and
+      rose (S13).
