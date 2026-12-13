@@ -948,9 +948,10 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
       The single block's write is mostly quotient (0.57–0.58), then a (0.35).
     - Why the held-out loss keeps falling: the task margin grows about 0.2 per 1000 epochs and the
       held-out rest RMS falls slowly (2.62 → 2.54), while the weakest cell's losses stay near 27.
-  - lr 0.0001, wd 0, Adam ε 1e-8 (the user's next step), 10 seeds, 10,000 epochs: running. A
-    seed takes about 2.1 minutes. First four: s11 never full (4639 at e10000); s17 first full
-    e1760, last miss e9322; s23 e4030, last miss e4723; s29 e5907, last miss e6799.
+  - lr 0.0001, wd 0, Adam ε 1e-8 (the user's next step), 10,000 epochs: skipped by the user after
+    five seeds, during s37. s11 and s31 never full (4639 and 4654 of 4656 at e10000); s17 first
+    full e1760, last miss e9322; s23 e4030, last miss e4723; s29 e5907, last miss e6799.
   - Next (user): lr 0.001, wd 0, ε 1e-8, 10 seeds, up to 100,000 epochs, stopping a seed once
-    both halves are answered for 1000 epochs in a row (`--hold 1000`). Queued behind lr 0.0001,
-    to `runs/hold`. Seed 11 should replay the run above and stop at e8064.
+    both halves are answered for 1000 epochs in a row (`--hold 1000`), to `runs/hold`: running.
+    Seed 11 replays the run above bit for bit (33 checkpoints to e8000 and all 8064 curve rows
+    equal) and stops at e8064 as it should.
