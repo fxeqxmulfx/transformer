@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { candidates, charactersView } from "./figures/dirichlet-characters.ts";
+import { cellAt, columnAt, pick, rowAt, seenWithAnswer, tableBox, tableView } from "./figures/dirichlet-table.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { character, characterNotch, clock, foldedPower, fourier, logs, margin, measuredClock, mod, modulus, order, partialSums, powers, quotient, wave } from "./dirichlet.ts";
 
@@ -145,5 +146,51 @@ describe("the runs of the hold cohort", () => {
   it("mark the hidden cell (68, 52) held out for seed 11, and half of the 9,312 cells", () => {
     expect(runs.held[68 * 96 + 52 - 1]).toBe("1");
     expect([...runs.held].filter((c) => c === "1")).toHaveLength(4656);
+  });
+});
+
+describe("Figure 6", () => {
+  it("puts every cell with answer q ≠ 0 on one diagonal by logarithm, row − 1 − column ≡ log q (mod 96)", () => {
+    for (let a = 1; a < modulus; a++) {
+      for (let b = 1; b < modulus; b++) expect(mod(rowAt(a, 1) - 1 - columnAt(b, 1), order)).toBe(logs[quotient(a, b)]);
+    }
+    for (let b = 1; b < modulus; b++) expect([rowAt(0, 1), quotient(0, b)]).toEqual([0, 0]);
+  });
+
+  it("finds the cell under each row and column in both orders, and under a click", () => {
+    for (let a = 0; a < modulus; a++) {
+      for (let b = 1; b < modulus; b++) {
+        expect(cellAt(rowAt(a, 0), columnAt(b, 0), false)).toEqual({ a, b });
+        expect(cellAt(rowAt(a, 1), columnAt(b, 1), true)).toEqual({ a, b });
+      }
+    }
+    const at = (a: number, b: number) => [(columnAt(b, 1) + 0.5 - tableBox.x) / tableBox.width, (rowAt(a, 1) + 0.5 - tableBox.y) / tableBox.height] as const;
+    expect(pick(...at(68, 52), true)).toEqual({ a: 68, b: 52 });
+    expect(pick(0.01, 0.5, true)).toBeNull();
+  });
+
+  it("counts 46 of the 96 cells with answer 61 in seed 11's training half, and 36 to 63 for each answer", () => {
+    expect(seenWithAnswer(runs.held, 61)).toBe(46);
+    const counts = Array.from({ length: order }, (_, i) => seenWithAnswer(runs.held, i + 1));
+    expect([Math.min(...counts), Math.max(...counts)]).toEqual([36, 63]);
+    const view = tableView(1, 68, 52);
+    const squares = (path: string) => path.split("M").length - 1;
+    expect([squares(view.seenAnswer), squares(view.hiddenAnswer), squares(view.seen)]).toEqual([46, 50, 4656 - 46]);
+  });
+
+  it("gives every cell with a ≠ 0 the 96 nonzero candidates at the 96 notches, once each", () => {
+    for (const [a, b] of [[68, 52], [1, 1], [96, 5]]) {
+      const notches = new Set(powers.map((q) => mod(logs[a] - logs[b] - logs[q], order)));
+      expect(notches.size).toBe(order);
+    }
+  });
+
+  it("fills a character table from three cells: χ(a′/b′) = χ(a′/b) χ(a/b′) / χ(a/b)", () => {
+    for (const k of [1, 7, 48]) {
+      for (const [a, b, a2, b2] of [[68, 52, 3, 9], [5, 96, 40, 2]]) {
+        const notch = (x: number, y: number) => characterNotch(k, quotient(x, y));
+        expect(mod(notch(a2, b) + notch(a, b2) - notch(a, b), order)).toBe(notch(a2, b2));
+      }
+    }
   });
 });

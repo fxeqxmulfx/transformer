@@ -40,6 +40,7 @@ export const motionSpans = {
   walk: { end: 96, speed: 8 },
   order: { end: 1, speed: 0.6 },
   training: { end: 3, speed: 0.8 },
+  table: { end: 1, speed: 0.5 },
 } as const;
 export type MotionId = keyof typeof motionSpans;
 /** An animation at `frame`, running toward `target`; it stands still when the two are equal. */
@@ -78,6 +79,8 @@ export interface State {
     readonly clockTrained: boolean;
     /** Which of the four traced units Figure 5 shows. */
     readonly unit: number;
+    /** The cell of Figure 6: a row from 0 to 96 and a column from 1 to 96. */
+    readonly cell: { readonly a: number; readonly b: number };
   };
 }
 
@@ -108,7 +111,9 @@ export type Message =
   | { type: "toggle-clock-frequency"; k: number }
   | { type: "set-clock-frequencies"; frequencies: readonly number[] }
   | { type: "show-trained-clock" }
-  | { type: "set-traced-unit"; index: number };
+  | { type: "set-traced-unit"; index: number }
+  | { type: "set-table-order"; byLog: boolean }
+  | { type: "set-table-cell"; cell: Partial<State["dirichlet"]["cell"]> };
 
 export type Send = (message: Message) => void;
 
@@ -127,8 +132,9 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     walk: { frame: motionSpans.walk.end, target: motionSpans.walk.end },
     order: { frame: 0, target: 0 },
     training: { frame: motionSpans.training.end, target: motionSpans.training.end },
+    table: { frame: 0, target: 0 },
   },
-  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0 },
+  dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 } },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -267,6 +273,10 @@ export function transition(state: State, message: Message): State {
       return { ...state, dirichlet: { ...state.dirichlet, unit: message.index } };
     case "set-walk-order":
       return setMotion(state, "order", { frame: state.motions.order.frame, target: message.byLog ? 1 : 0 });
+    case "set-table-order":
+      return setMotion(state, "table", { frame: state.motions.table.frame, target: message.byLog ? 1 : 0 });
+    case "set-table-cell":
+      return { ...state, dirichlet: { ...state.dirichlet, cell: { ...state.dirichlet.cell, ...message.cell } } };
   }
 }
 

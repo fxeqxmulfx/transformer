@@ -1,0 +1,56 @@
+import { send, startMotions } from "../browser.ts"
+import { modulus } from "../dirichlet.ts"
+import { pick, tableBox, tableView } from "./dirichlet-table.ts"
+
+<store-slice/reorder select=(state => state.motions.table)/>
+<store-slice/chosen select=(state => state.dirichlet.cell)/>
+<const/byLog=(reorder.target === 1)/>
+<const/view=(tableView(reorder.frame, chosen.a, chosen.b))/>
+<const/numerators=(Array.from({ length: modulus }, (_, a) => a))/>
+<script>
+  startMotions();
+</script>
+<figure class="analysis-figure dirichlet-figure">
+  <figcaption>Figure 6. The table a / b mod 97 with seed 11’s training half in grey and the cells that share the chosen cell’s answer in color, in natural order or by logarithm. Click a cell to choose it.</figcaption>
+  <svg class="dirichlet-table" viewBox=`${tableBox.x} ${tableBox.y} ${tableBox.width} ${tableBox.height}` role="img" aria-label=(`The table of a / b mod 97, ${byLog ? "rows and columns placed by logarithm" : "in natural order"}; the cells with answer ${view.q} are highlighted`) onClick=((event: MouseEvent, element: Element) => {
+      const box = element.getBoundingClientRect();
+      const cell = pick((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, byLog);
+      if (cell) send({ type: "set-table-cell", cell });
+    })>
+    <rect class="dirichlet-table-ground" x="0" y="0" width="96" height="97"/>
+    <path class="dirichlet-table-seen" d=view.seen/>
+    <path class="dirichlet-table-hidden-answer" d=view.hiddenAnswer/>
+    <path class="dirichlet-table-seen-answer" d=view.seenAnswer/>
+    <circle class="dirichlet-table-ring" cx=view.ring.x cy=view.ring.y r="2.6"/>
+    <text class="dirichlet-table-axis" x="48" y="-2.2" text-anchor="middle">${byLog ? "column b, by log b →" : "column b →"}</text>
+    <text class="dirichlet-table-axis" x="-2.2" y="48.5" text-anchor="middle" transform="rotate(-90 -2.2 48.5)">${byLog ? "← row a, by log a" : "← row a"}</text>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Order of rows and columns">
+      <span>Order</span>
+      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-table-order", byLog: false }))>Natural</button>
+      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-table-order", byLog: true }))>By logarithm</button>
+    </div>
+    <label>
+      Numerator a
+      <select value=chosen.a valueChange=((value) => send({ type: "set-table-cell", cell: { a: Number(value) } }))>
+        <for|a| of=numerators>
+          <option value=a>${a}</option>
+        </for>
+      </select>
+    </label>
+    <label>
+      Denominator b
+      <select value=chosen.b valueChange=((value) => send({ type: "set-table-cell", cell: { b: Number(value) } }))>
+        <for|b| of=numerators.slice(1)>
+          <option value=b>${b}</option>
+        </for>
+      </select>
+    </label>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">
+    <for|line| of=view.readout>
+      <span>${line}</span>
+    </for>
+  </output>
+</figure>

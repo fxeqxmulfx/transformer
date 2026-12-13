@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import { runs } from "./dirichlet-runs.ts";
+import { seenWithAnswer } from "./figures/dirichlet-table.ts";
 
 const two = (x: number) => x.toFixed(2).replace("-", "−");
 const range = (values: readonly number[]) => `${two(Math.min(...values))} to ${two(Math.max(...values))}`;
@@ -8,6 +9,10 @@ const main = (frequencies: readonly (readonly [number, number])[]) => frequencie
 const [start, early, , stop] = runs.traced.summaries;
 const traced = runs.seeds[0];
 const mains = runs.seeds.map((run) => main(run.units.frequencies).length);
+const weakest = traced.weakest;
+const ANSWER_61 = seenWithAnswer(runs.held, 61);
+const answerCounts = Array.from({ length: 96 }, (_, i) => seenWithAnswer(runs.held, i + 1));
+const ANSWER_RANGE = `${Math.min(...answerCounts)} to ${Math.max(...answerCounts)}`;
 
 const TRAINED_CLOCK = `The button “Seed 11, trained” shows the clock that a trained network actually computes. To get it, take the network's scores on the cells with a ≠ 0, subtract each cell's mean score, and average over all cells in which the candidate sits the same number of notches d from the answer. What is left is a function of d alone. Its weights are far from equal, but its main frequencies are the same nine, its phases are within 0.01 radians of 0, and its margin is ${traced.clock.margin.toFixed(1)}.`;
 const TRACED_STORY = `At epoch 0 the units are noise: the median unit puts ${Math.round(100 * start.conc[0])}% of its power on its dominant frequency, and the median alignment is ${two(start.alignMedian)}. By epoch 250 the frequencies have formed: ${Math.round(100 * early.sameK)}% of the strength sits in units whose u, v and w share one frequency, and the median alignment is ${two(early.alignMedian)}. After that the picture sharpens slowly. At the stop, epoch ${traced.stop.toLocaleString("en")}, the median concentration is ${range(stop.conc)}, and the frequencies carrying at least 5% of the strength each are ${main(stop.frequencies).sort((p, q) => p - q).join(", ")}: the same nine that Figure 4's preset “Seed 11” switched on.`;
@@ -198,6 +203,29 @@ export const dirichletClocks: Article = {
       sources: [
         { label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" },
         { label: "Morwani et al., Feature emergence via margin maximization: case studies in algebraic tasks (arXiv 2311.07568)", href: "https://arxiv.org/abs/2311.07568" },
+      ],
+    },
+    {
+      title: "How can it answer a pair it never saw?",
+      paragraphs: [
+        "Back to the question from the beginning. The cell (68, 52) is hidden from seed 11, and its answer is 61. We now know the shape of the network's scores: a clock, plus whatever else the units write. Set the rest aside for a moment and ask what a clock needs to know about this cell.",
+        "The clock scores candidate q by f(d), with d = log a − log b − log q. Before reading on: which other cells of the table give every candidate exactly the same clock score as (68, 52) does?",
+        `Every cell with the same answer. If a / b = 61, then log a − log b ≡ log 61 (mod 96) whatever a and b are, so every candidate q sits at the same notch d = log 61 − log q. There are 96 such cells, one in each column, (61b mod 97, b), and ${ANSWER_61} of them are in seed 11's training half. The network never saw 68 divided by 52, but it saw the answer 61 ${ANSWER_61} times, on other pairs, and a clock cannot tell those cells from this one.`,
+        "Figure 6 draws the whole table for seed 11, with its training cells in grey and its hidden cells in white. The cells whose answer equals that of the chosen cell are colored, dark where the network trained on them and light where it did not. In the natural order they are scattered over the table. Before you switch to the order of the logarithm, the way Figure 2 rearranged the circle, guess what shape they will form.",
+      ],
+      dirichlet: "table",
+      closingParagraphs: [
+        `A diagonal. With rows and columns placed by their logarithm, the answer in a cell depends only on its row minus its column, counted around the circle of 96, so the cells with one answer form a stripe at 45 degrees that wraps around the edges of the table. This is the renaming of Power et al. made visible: the table of division has become the table of subtraction modulo 96. Every stripe is roughly half grey and half white; the random half holds ${ANSWER_RANGE} cells of each nonzero answer.`,
+        "Now count what the training half pins down. A network that merely memorized it would know nothing about the 4,656 hidden cells: their 97 scores each, 451,632 numbers in all, could be anything without changing a single training score. A clock has no such freedom. Its score for candidate q on cell (a, b) is f(d), one function on 96 notches shared by every cell, and seed 11's clock is mostly nine frequencies, a weight and a phase each, about 18 numbers. Better still, whether a clock answers a cell correctly does not depend on the cell at all. On every cell with a ≠ 0, the 96 nonzero candidates sit at the 96 notches d = 0, 1, …, 95, once each, so the answer wins exactly when f(0) beats every other value of f. A clock that is right on one such cell is right on all of them, seen or hidden.",
+        "That is how the clock carries what the network learned to cells it never saw. Notice that it took the right coordinates. A standard generic method for filling in a partly known table, completion by minimum nuclear norm, fills in the missing entries so that the whole table is as simple as possible, roughly meaning close to a sum of a few tables of the form column times row; we will not need the exact definition. Encode each answer q by the arrow exp(2πi · q / 97), the plain wave on the remainders that knows nothing of logarithms. Then the 96 columns of the table are perpendicular to each other and all of the same length, as far from simple as a table can be, and we proved in Lean that the method then prefers some other table to the true one, from any part of it that leaves out even one cell.",
+        "Encode the answer through a character instead. χₖ(a/b) = χₖ(a) · χ̄ₖ(b) is a column times a row, the simplest table there is. For a ≠ 0, any entry follows from three others, χₖ(a′/b′) = χₖ(a′/b) · χₖ(a/b′) / χₖ(a/b), so chains of known cells reach all the rest. (For products a × b, the Lean library also states when the nuclear-norm method recovers the character table: exactly when the known cells off row and column 0 connect every nonzero row with every nonzero column and include one cell in each such row and each such column.) The data are the same in both encodings. The coordinates make the difference.",
+        "A remark on row 0. The remainder 0 has no logarithm, so the cells (0, b), whose answer is always 0, and the candidate q = 0 on every cell lie outside the clock. The network handles them with its other parts, and at the stop every seed answers all of row 0 correctly.",
+        `That would be the end of the story if the network's scores were a pure clock. They are not. Subtract the clock and what remains still contains a part that depends on a alone, a part that depends on b alone, and a rest that depends on the whole cell. Unlike the clock, those parts are fitted on the training half only, and on a hidden cell nothing holds them in check. On seed 11's weakest hidden cell, which is (68, 52) itself, the clock puts the answer ${weakest.parts[0].toFixed(1)} ahead of the strongest rival, ${weakest.rival}, and the other parts eat all of that lead but ${weakest.margin.toFixed(2)}. How much they eat, seed by seed, is the next question.`,
+      ],
+      sources: [
+        { label: "Lean: isFlat_divKernel and not_returned_div, the flat table of exp(2πi · (a/b)ᵏ / p)", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/TablePart/DivFlat.lean" },
+        { label: "Lean: rank_taskKernel_mul_mulChar, the character table of a × b has rank 1", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/CharacterBases.lean" },
+        { label: "Lean: forall_isMinOn_taskKernel_mul_mulChar_iff_connected, when the nuclear-norm method recovers it", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/Grokking/FlatSpectrum/ConnectedRecovery.lean" },
       ],
     },
   ],

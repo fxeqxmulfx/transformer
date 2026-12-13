@@ -240,6 +240,15 @@ describe("animated figures", () => {
     expect(transition(replay, { type: "advance-motions", seconds: 2.5 }).motions.training.frame).toBe(2);
   });
 
+  it("reorder Figure 6 by logarithm and change its cell one coordinate at a time", () => {
+    expect(start.motions.table).toEqual({ frame: 0, target: 0 });
+    expect(start.dirichlet.cell).toEqual({ a: 68, b: 52 });
+    const byLog = transition(start, { type: "set-table-order", byLog: true });
+    expect(byLog.motions.table).toEqual({ frame: 0, target: 1 });
+    expect(transition(byLog, { type: "advance-motions", seconds: 1 }).motions.table.frame).toBeCloseTo(0.5, 12);
+    expect(transition(start, { type: "set-table-cell", cell: { b: 5 } }).dirichlet.cell).toEqual({ a: 68, b: 5 });
+  });
+
   it("keep the chosen frequency until the reader leaves the page", () => {
     const chosen = transition(start, { type: "set-roots-frequency", k: 32 });
     expect(chosen.dirichlet.rootsFrequency).toBe(32);

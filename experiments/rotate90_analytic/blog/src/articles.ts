@@ -18,7 +18,7 @@ export const topics = {
 
 export type Topic = keyof typeof topics;
 /** The figures of the Dirichlet note, in reading order. */
-export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons";
+export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons" | "table";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {

@@ -958,3 +958,10 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+.dirichlet-table { display: block; width: 100%; max-width: 34rem; margin-inline: auto; cursor: pointer; }
+.dirichlet-table-ground { fill: #fbfcfa; stroke: var(--line); stroke-width: .3; }
+.dirichlet-table-seen { fill: #c3ccc4; }
+.dirichlet-table-seen-answer { fill: var(--dirichlet-warm); }
+.dirichlet-table-hidden-answer { fill: #e0a24f; }
+.dirichlet-table-ring { fill: none; stroke: var(--dirichlet-ink); stroke-width: 2px; }
+.dirichlet-table-axis { font-size: 3.2px; fill: var(--muted); }
