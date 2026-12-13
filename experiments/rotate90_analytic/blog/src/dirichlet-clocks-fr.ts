@@ -24,7 +24,7 @@ const SEED_23 = `La graine 23 s’est arrêtée à l’époque ${int(seed23.stop
 const CROSSED = `Trois graines ont franchi la ligne et sont restées en dessous jusqu’à la fin de leurs entraînements : ${crossed
   .map((run) => `la graine ${run.seed} à partir de l’époque ${int(run.curve.belowFrom!)}${run.continued > run.stop ? ", dans son prolongement" : ""} (pour la première fois en dessous à l’époque ${int(run.curve.firstBelow!)})`)
   .reduce((text, item, i, all) => (i === 0 ? item : `${text}${i === all.length - 1 ? " et " : ", "}${item}`), "")}. À chacune de ces époques, toutes les réponses cachées de ces graines étaient justes, et le certificat le dit sans regarder une seule case. Les sept autres ont fini au-dessus de la ligne, entre ${scientific(aboveSpan[0])} et ${scientific(aboveSpan[1])}.`;
-const H1 = `Voici donc la première hypothèse de travail de cette note. H1 : avec cette recette, un bloc de largeur 128 entraîné par Adam au taux d’apprentissage ${fixed(0.001, 3)} avec ${BETA} et ε = 10⁻⁸, la perte sur la moitié cachée tend vers 0 à mesure que l’entraînement se poursuit. Si c’est le cas, elle finit par rester sous ${THRESHOLD}, et à partir de là chaque réponse cachée est juste pour de bon. Trois des dix graines sont passées sous la ligne et y sont restées jusqu’à la fin de leurs entraînements, et après sa première époque avec toutes les réponses justes, aucune graine n’a jamais eu plus de ${mostWrong} case${s(mostWrong)} fausse${s(mostWrong)} à la fois. La graine 23 montre ce que H1 ajouterait à notre règle d’arrêt : ${int(1000)} époques justes, à elles seules, ne promettent rien. Nous n’avons pas démontré H1, et la figure 7 montre pourquoi elle n’a rien d’évident : l’entraînement continue de façonner les parties qui coûtent aux cases cachées, et il ne voit jamais ce qu’elles coûtent.`;
+const H1 = `Voici donc la première hypothèse de travail de cette note. H1 : avec cette recette, un bloc de largeur 128 entraîné par Adam au taux d’apprentissage ${fixed(0.001, 3)} avec ${BETA} et ε = 10⁻⁸, la perte sur la moitié cachée finit par passer sous ${THRESHOLD} et y reste pour de bon, si bien qu’à partir de là chaque réponse cachée est juste. Elle ne peut pas descendre jusqu’à 0 : chaque vecteur normalisé a une longueur d’au plus √128, donc aucun score ne dépasse (2 + 1/√2) · 128 ≈ 346 en valeur absolue, et la perte de chaque case reste au-dessus d’environ 10⁻²⁹⁹. C’est la ligne qui compte. Trois des dix graines sont passées sous la ligne et y sont restées jusqu’à la fin de leurs entraînements, et après sa première époque avec toutes les réponses justes, aucune graine n’a jamais eu plus de ${mostWrong} case${s(mostWrong)} fausse${s(mostWrong)} à la fois. La graine 23 montre ce que H1 ajouterait à notre règle d’arrêt : ${int(1000)} époques justes, à elles seules, ne promettent rien. Nous n’avons pas démontré H1, et la figure 7 montre pourquoi elle n’a rien d’évident : l’entraînement continue de façonner les parties qui coûtent aux cases cachées, et il ne voit jamais ce qu’elles coûtent.`;
 const HOLD_TABLE = {
   caption: `Comment chaque graine a tenu ses réponses : la première époque avec toutes les réponses justes ; les époques avec une réponse fausse après elle, le plus grand nombre de cases fausses à la fois et la dernière de ces époques ; l’arrêt, ${int(1000)} époques plus tard ; la dernière époque entraînée, au-delà de l’arrêt pour les graines 23 et 31 ; la perte sur la moitié cachée à ce moment ; et l’époque à partir de laquelle elle est restée sous ${THRESHOLD}.`,
   headings: ["Graine", "Première fois tout juste", "Époques fausses ensuite", "Plus de cases fausses à la fois", "Dernière erreur avant l’arrêt", "Arrêt", "Fin de l’entraînement", "Perte cachée à la fin", `Sous ${THRESHOLD} à partir de`],
@@ -92,7 +92,7 @@ const STATUS_TABLE = {
     [`Chaque graine répond juste à toutes les cases pendant ${int(1000)} époques d’affilée, et ses neurones se concentrent sur quelques fréquences aux phases alignées`, MEASURED],
     [`À l’arrêt, toutes les réponses cachées sont justes, sur la case la plus faible de chaque graine avec une marge de ${two(marginSpan[0])} à ${two(marginSpan[1])}`, MEASURED],
     [`Sur les dix graines, ${crossed.length} finissent leur entraînement sous ${THRESHOLD}, et la graine 23 se trompe de nouveau après son arrêt`, MEASURED],
-    ["H1 : la perte sur la moitié cachée tend vers 0", SUPPOSED],
+    [`H1 : la perte sur la moitié cachée finit par rester sous ${THRESHOLD}`, SUPPOSED],
     ["H2 : les neurones s’approchent de la base de Dirichlet", SUPPOSED],
   ],
 };
@@ -105,14 +105,14 @@ const article: Article = {
   lead: "Entraînez un réseau d’un seul bloc sur la moitié du tableau a / b mod 97, et il complète l’autre moitié. Comment peut-il répondre à 68 / 52 alors qu’il n’a jamais vu cette paire ? La réponse passe par des ondes que Dirichlet a construites en 1837 pour étudier les nombres premiers.",
   topic: "experiments",
   createdAt: "2026-12-13T22:12:29Z",
-  updatedAt: "2026-12-13T22:12:29Z",
+  updatedAt: "2026-12-13T22:21:48Z",
   minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         `Capri-Micro, un seul bloc de largeur 128, est entraîné avec Adam ordinaire sur une moitié aléatoire des ${int(9312)} cases de a / b mod 97. Sur chacune des 10 graines que nous avons lancées, il atteint une période de ${int(1000)} époques pendant laquelle il répond juste à toutes les cases de l’autre moitié. À l’intérieur, ses neurones cachés réagissent à des caractères de Dirichlet, des ondes sur le logarithme discret, et leurs votes s’additionnent en une horloge qui sonne sur la réponse. Chaque réponse qu’il n’a jamais vue est un quotient qu’il a déjà vu, sur d’autres paires.`,
-        `Deux hypothèses de travail sont étayées par ces entraînements, sans être démontrées. H1 : la perte sur la moitié cachée tend vers 0 ; dès qu’elle passe sous ${THRESHOLD} ≈ ${scientific(1.49e-4)}, une borne d’une ligne, démontrée en Lean, montre que toutes les réponses cachées sont justes, et trois graines sur dix y sont parvenues. H2 : au fil de l’entraînement, les neurones cachés s’approchent exactement de cette base : chacun en vient à lire un seul caractère, le même pour a, b et q, avec ses phases alignées.`,
+        `Deux hypothèses de travail sont étayées par ces entraînements, sans être démontrées. H1 : la perte sur la moitié cachée finit par passer sous ${THRESHOLD} ≈ ${scientific(1.49e-4)} et y reste ; sous ce seuil, une borne d’une ligne, démontrée en Lean, montre que toutes les réponses cachées sont justes, et trois graines sur dix y sont parvenues. H2 : au fil de l’entraînement, les neurones cachés s’approchent exactement de cette base : chacun en vient à lire un seul caractère, le même pour a, b et q, avec ses phases alignées.`,
       ],
     },
     {

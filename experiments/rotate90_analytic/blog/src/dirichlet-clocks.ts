@@ -14,7 +14,7 @@ const SEED_23 = `Seed 23 stopped at epoch ${at(seed23.stop)} with the smallest h
 const CROSSED = `Three seeds crossed the line and stayed below it to the end of their runs: ${crossed
   .map((run) => `seed ${run.seed} from epoch ${at(run.curve.belowFrom!)}${run.continued > run.stop ? ", in its continuation" : ""} (first under it at ${at(run.curve.firstBelow!)})`)
   .reduce((text, item, i, all) => (i === 0 ? item : `${text}${i === all.length - 1 ? " and " : ", "}${item}`), "")}. At every one of those epochs every hidden answer of those seeds was right, and the certificate says so without looking at a single cell. The other seven ended above the line, between ${scientific(aboveSpan[0])} and ${scientific(aboveSpan[1])}.`;
-const H1 = `So here is the first working hypothesis of this note. H1: with this recipe, one block of width 128 trained by Adam at learning rate 0.001 with β = (0.9, 0.98) and ε = 10⁻⁸, the held-out loss goes to 0 as training goes on. If it does, it eventually stays below ln 2 / 4,656, and from then on every hidden answer is right for good. Three of the ten seeds got below the line and stayed there to the end of their runs, and after its first epoch with every answer right, no seed ever had more than ${mostWrong} cells wrong at once. Seed 23 shows what H1 would add to our stopping rule: 1,000 right epochs alone promise nothing. We have not proved H1, and Figure 7 shows why it is not obvious: training keeps shaping the parts that cost the hidden cells, and it never sees what they cost.`;
+const H1 = `So here is the first working hypothesis of this note. H1: with this recipe, one block of width 128 trained by Adam at learning rate 0.001 with β = (0.9, 0.98) and ε = 10⁻⁸, the held-out loss eventually falls below ln 2 / 4,656 and stays below it for good, so from then on every hidden answer is right. It cannot go all the way to 0: each normalized vector has length at most √128, so no score exceeds (2 + 1/√2) · 128 ≈ 346 in size, and the loss of every cell stays above about 10⁻²⁹⁹. The line is what matters. Three of the ten seeds got below the line and stayed there to the end of their runs, and after its first epoch with every answer right, no seed ever had more than ${mostWrong} cells wrong at once. Seed 23 shows what H1 would add to our stopping rule: 1,000 right epochs alone promise nothing. We have not proved H1, and Figure 7 shows why it is not obvious: training keeps shaping the parts that cost the hidden cells, and it never sees what they cost.`;
 const HOLD_TABLE = {
   caption: "How each seed held its answers: the first epoch with every answer right; the epochs with a wrong answer after it, the most cells wrong at once and the last such epoch; the stop, 1,000 epochs later; the last epoch run, past the stop for seeds 23 and 31; the held-out loss there; and the epoch from which it stayed below ln 2 / 4,656.",
   headings: ["Seed", "First all right", "Wrong epochs after it", "Most wrong at once", "Last wrong before stop", "Stop", "End of run", "Held-out loss at end", "Below ln 2 / 4,656 from"],
@@ -83,7 +83,7 @@ const STATUS_TABLE = {
     ["Every seed answers every cell for 1,000 epochs in a row, and its units concentrate on a few frequencies with aligned phases", MEASURED],
     [`At the stop every hidden answer is right, on each seed's weakest cell by a margin of ${two(marginSpan[0])} to ${two(marginSpan[1])}`, MEASURED],
     [`Of the ten seeds, ${crossed.length} end their runs below ln 2 / 4,656, and seed 23 goes wrong again after its stop`, MEASURED],
-    ["H1: the held-out loss goes to 0", SUPPOSED],
+    ["H1: the held-out loss eventually stays below ln 2 / 4,656", SUPPOSED],
     ["H2: the units approach the Dirichlet basis", SUPPOSED],
   ],
 };
@@ -94,14 +94,14 @@ export const dirichletClocks: Article = {
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T22:04:08Z",
+  updatedAt: "2026-12-13T22:21:48Z",
   minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Micro, one block of width 128, is trained with plain Adam on a random half of the 9,312 cells of a / b mod 97. On each of the 10 seeds we ran, it reaches a stretch of 1,000 epochs in which it answers every cell of the other half. Inside, its hidden units respond to Dirichlet characters, waves over the discrete logarithm, and their votes add up to a clock that strikes at the answer. Every unseen answer is a quotient the model has already seen, on other pairs.",
-        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound, proved in Lean, shows that every held-out answer is right, and three of the ten seeds got there. H2: as training goes on, the hidden units approach exactly this basis: each comes to read one character, the same for a, b and q, with its phases lined up.",
+        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss eventually falls below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴ and stays there; below that line, a one-line bound, proved in Lean, shows that every held-out answer is right, and three of the ten seeds got there. H2: as training goes on, the hidden units approach exactly this basis: each comes to read one character, the same for a, b and q, with its phases lined up.",
       ],
     },
     {
