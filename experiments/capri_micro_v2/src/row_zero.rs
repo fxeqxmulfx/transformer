@@ -55,8 +55,11 @@ pub fn terms(w: &[f64], shape: Shape, rows: &[Vec<f64>], a: usize, b: usize) -> 
     [&rows[a], &turned, &write].map(|v| rows.iter().map(|r| dot(v, r)).collect())
 }
 
-/// The share of `v`'s power in the span of `vectors`, and the dimension of the span.
+/// The share of `v`'s power in the span of `vectors`, and the dimension of the span. A vector adds a
+/// direction when what is left of it after the earlier ones exceeds `10⁻⁹` times the longest of
+/// `vectors`: rounding noise in a vector that is 0 in exact arithmetic adds none.
 fn span_share(vectors: &[Vec<f64>], v: &[f64]) -> (f64, usize) {
+    let scale = vectors.iter().map(|u| dot(u, u).sqrt()).fold(0.0, f64::max);
     let mut basis: Vec<Vec<f64>> = Vec::new();
     for u in vectors {
         let mut r = u.clone();
@@ -65,11 +68,39 @@ fn span_share(vectors: &[Vec<f64>], v: &[f64]) -> (f64, usize) {
             r.iter_mut().zip(e).for_each(|(x, y)| *x -= c * y);
         }
         let norm = dot(&r, &r).sqrt();
-        if norm > 1e-9 * dot(u, u).sqrt() {
+        if norm > 1e-9 * scale {
             basis.push(r.iter().map(|x| x / norm).collect());
         }
     }
     (basis.iter().map(|e| dot(v, e).powi(2)).sum::<f64>() / dot(v, v), basis.len())
+}
+
+/// The circle of the nonzero rows `rows[1..]`: the frequencies `k ≥ 1` that carry at least 5% of
+/// their power without the constant, the dimension of the span of those frequencies' waves, and
+/// `rows[0]`'s share of power in it. Frequency 48 has only the wave `C_48`: its sine is
+/// `sin(π · log q) = 0` for every `q`.
+fn circle(rows: &[Vec<f64>]) -> (Vec<usize>, usize, f64) {
+    let width = rows[0].len();
+    let (_, log) = discrete_log();
+    let wave = |k: usize, f: fn(f64) -> f64| -> Vec<f64> {
+        let mut v = vec![0.0; width];
+        for q in 1..P {
+            let c = f(std::f64::consts::TAU * (k * log[q]) as f64 / N as f64);
+            v.iter_mut().zip(&rows[q]).for_each(|(x, r)| *x += c * r);
+        }
+        v
+    };
+    let waves: Vec<Vec<Vec<f64>>> = (1..=N / 2)
+        .map(|k| if k == N / 2 { vec![wave(k, f64::cos)] } else { vec![wave(k, f64::cos), wave(k, f64::sin)] })
+        .collect();
+    let power: Vec<f64> = (1..=N / 2)
+        .map(|k| (if k == N / 2 { 1.0 } else { 2.0 }) * waves[k - 1].iter().map(|v| dot(v, v)).sum::<f64>())
+        .collect();
+    let total: f64 = power.iter().sum();
+    let frequencies: Vec<usize> = (1..=N / 2).filter(|&k| power[k - 1] >= 0.05 * total).collect();
+    let vectors: Vec<Vec<f64>> = frequencies.iter().flat_map(|&k| waves[k - 1].clone()).collect();
+    let (share, dimension) = span_share(&vectors, &rows[0]);
+    (frequencies, dimension, share)
 }
 
 /// Row 0, the identity vote, the axis, the circle and candidate 0 on the other rows, in binary64.
@@ -110,25 +141,7 @@ pub fn read(params: &[f32], shape: Shape) -> RowZero {
         .flat_map(|p| (1..P).filter(move |&q| q != p).map(move |q| (p, q)))
         .map(|(p, q)| cos(&rows[p], &rows[q]))
         .sum();
-    let (_, log) = discrete_log();
-    let wave = |k: usize, f: fn(f64) -> f64| -> Vec<f64> {
-        let mut v = vec![0.0; width];
-        for q in 1..P {
-            let c = f(std::f64::consts::TAU * (k * log[q]) as f64 / N as f64);
-            v.iter_mut().zip(&rows[q]).for_each(|(x, r)| *x += c * r);
-        }
-        v
-    };
-    let waves: Vec<[Vec<f64>; 2]> = (1..=N / 2).map(|k| [wave(k, f64::cos), wave(k, f64::sin)]).collect();
-    let power: Vec<f64> = waves
-        .iter()
-        .enumerate()
-        .map(|(i, [c, s])| (if i + 1 == N / 2 { 1.0 } else { 2.0 }) * (dot(c, c) + dot(s, s)))
-        .collect();
-    let total: f64 = power.iter().sum();
-    let frequencies: Vec<usize> = (1..=N / 2).filter(|&k| power[k - 1] >= 0.05 * total).collect();
-    let vectors: Vec<Vec<f64>> = frequencies.iter().flat_map(|&k| waves[k - 1].clone()).collect();
-    let (share, dimension) = span_share(&vectors, &rows[0]);
+    let (frequencies, dimension, share) = circle(&rows);
     RowZero {
         margin,
         lead,
@@ -169,6 +182,43 @@ mod tests {
         let vectors = [vec![1.0, 1.0, 0.0, 0.0], vec![2.0, 2.0, 0.0, 0.0], e(2)];
         assert_eq!(span_share(&vectors, &[3.0, 3.0, 4.0, 0.0]), (1.0, 2));
         assert_eq!(span_share(&vectors, &e(3)).0, 0.0);
+    }
+
+    /// Rows on frequencies 3 and 48 of the logarithm, plus a little noise: frequency 48 has one wave,
+    /// so the span has dimension 3, not 4, though its sine wave is rounding noise, not exactly 0.
+    #[test]
+    fn frequency_48_adds_one_direction() {
+        let (_, log) = discrete_log();
+        let noise = initial(5, 8, 1, 8);
+        let rows: Vec<Vec<f64>> = (0..P)
+            .map(|q| {
+                let t = std::f64::consts::TAU * log[q] as f64 / N as f64;
+                let tone = if q == 0 { [0.0; 3] } else { [(3.0 * t).cos(), (3.0 * t).sin(), (48.0 * t).cos()] };
+                (0..8).map(|c| tone.get(c).copied().unwrap_or(0.0) + 0.01 * f64::from(noise[q * 8 + c])).collect()
+            })
+            .collect();
+        let (frequencies, dimension, share) = circle(&rows);
+        assert_eq!(frequencies, vec![3, 48]);
+        assert_eq!(dimension, 2 * frequencies.len() - 1);
+        let first3: f64 = rows[0][..3].iter().map(|x| x * x).sum::<f64>() / dot(&rows[0], &rows[0]);
+        assert!((share - first3).abs() < 1e-3, "{share} {first3}");
+    }
+
+    /// Seed 11's stop checkpoint in `runs/hold`, when it is there: its main frequencies include 48,
+    /// whose single wave makes the span `2 · 9 − 1 = 17`-dimensional, and `r_0` has 13.0% of its
+    /// power in it.
+    #[test]
+    #[ignore]
+    fn seed_11_circle_counts_48_once() {
+        let dir = "runs/hold/ckpt/w128-d1-h128-s11-0.001_0_1e-8/e008064.bin";
+        let params = crate::engine::State::load(std::path::Path::new(dir)).unwrap().params;
+        let w: Vec<f64> = params.iter().copied().map(f64::from).collect();
+        let rows: Vec<Vec<f64>> = (0..P).map(|q| model::rms_norm(&w[q * 128..(q + 1) * 128])).collect();
+        let (frequencies, dimension, share) = circle(&rows);
+        assert!(frequencies.contains(&48));
+        assert_eq!(dimension, 2 * frequencies.len() - 1);
+        assert_eq!(dimension, 17);
+        assert!((share - 0.130).abs() < 5e-4, "{share}");
     }
 
     /// The stop checkpoint of seed 11 in `runs/hold`, when it is there: its weakest held-out cell
