@@ -184,8 +184,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     training cells (S7c);
   - done (S7d): r_eff → 1 decomposed into a net motion of the held-out table plus a positive
     roughness term;
-  - S7e: averaged models fit the slow motion in the weights, not in the table; open: the
-    normalized groups (Down_l, E) on their spheres.
+  - S7e, S7f: averaged models fit the slow motion in the weights, not in the table; the normalized
+    groups keep their radii and turn off the gradient (E rows); next: minibatch noise.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -345,6 +345,45 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     table. The averaged gradient's error lies in the normalized groups (Down_l, E): there it moves
     K̂ 2–7× more than the real motion does. Neither model is a model of K̂'s slow motion, so
     neither gives r's.
-  - Open: the dynamics of the normalized groups on their spheres. Compare the angular velocity of
-    each center direction θ̄_g/‖θ̄_g‖ with the predicted tangential step; check whether the actual
-    motion there is radial or oscillating.
+  - S7f: the normalized groups on their spheres (`src/sphere.rs`, `average-25-spheres.csv`, same
+    replay as S7e). Medians by phase.
+    - Units: each E row (97 spheres in R³², by RMSNorm of the row) and each Down_l (one sphere,
+      by RMSNorm of the block's output). Each Up_l is a control. RMS_EPS = 1e-5 against mean
+      squares ≈ 1/32, so the invariance holds to ~3e-4.
+    - (1) The radii are frozen.
+      - E rows are at ρ ≈ 9.2 (s11) and 9.8 (s29), about 9× the initial 1.0. The matrices are at
+        41–47, about 7.5× the initial 5.7.
+      - Per 25 epochs |Δρ/ρ| ≤ 1.6e-4, falling to 1e-6–1e-5. E and Down grow; Up shrinks.
+      - 95% of the growth is first order (the radial part of Adam's per-coordinate step); 5% is
+        centrifugal Σ‖s⊥‖²/2ρ.
+      - So the error of the averaged models is not radial.
+    - (2) The directions oscillate. Over a window, the angular path is 2–8× the net turn of the
+      center, and swing/net is 0.3–0.54.
+    - (3) The center model's turn against the actual turn: its size pred/net is 1.0–1.5. Their
+      cosine across θ̄, pooled over the units of a group:
+
+      | Group | s11 e250–750 | s11 e1750–2500 | s29 e250–750 | s29 e1750–2500 |
+      | --- | ---: | ---: | ---: | ---: |
+      | E | 0.66 | 0.31 | 0.65 | 0.54 |
+      | down0 | 0.83 | 0.68 | 0.86 | 0.76 |
+      | down1 | 0.85 | 0.70 | 0.87 | 0.75 |
+      | up3 | 0.73 | 0.56 | 0.88 | 0.83 |
+      | down3 | 0.90 | 0.86 | 0.97 | 0.95 |
+      | up0 | 0.90 | 0.83 | 0.91 | 0.83 |
+
+      Across groups and phases the cosine falls as path/net rises: down3 has path/net 1.9–3.7
+      and cos 0.86–0.97; E has 5–6.8 and 0.31–0.66.
+    - (4) Within each sphere, the actual net turn and the predicted one differ by 0.6–0.9 of the
+      turn. In S7e the actual turn moves K̂ 2–7× less than the predicted one does. So the actual
+      turn runs along directions where the table hardly changes, and the error points across
+      them.
+    - (5) In hold (s11) the oscillation grows against the net turn as training goes on, and the
+      gradient explains less: the cosine for E falls to 0.31. In drift (s29) the net turn stays
+      closer to the gradient (E 0.54), as S7c–S7e found.
+  - Result S7f: the error is not radial. The normalized groups keep their radii and oscillate in
+    angle 2–8× their net turn. The smaller a group's net turn against its path, the worse the
+    averaged full-batch gradient predicts it, with E rows the worst. In hold, the slow motion of
+    the E rows is mostly not the averaged full-batch gradient.
+  - Next: minibatch noise, which every full-batch model leaves out. Test it by intervention:
+    continue from e1250 with full-batch updates (the same Adam, 10 updates per epoch), and compare
+    r_eff and the held-out margins with the minibatch run.

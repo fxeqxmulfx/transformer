@@ -19,6 +19,7 @@ use crate::drift::weight_groups;
 use crate::engine::{AdamW, Engine, State};
 use crate::flow::{gradient_of, index, kernel, read};
 use crate::spectrum::{C, Readout, discrete_log};
+use crate::sphere::{Tracker, Units};
 
 pub const HEADER: &str = "epoch,swing,step,reff,reff_end,actual,fo_actual,fo_center,fo_oscillation,fo_snapshot,\
 cos_center,ratio_center,cos_time,ratio_time,cos_snapshot,ratio_snapshot,kcos_center,kratio_center,kcos_time,\
@@ -36,6 +37,18 @@ struct Window {
     precondition: Vec<f64>,
     /// `r` at the window's last weights, a checkpoint.
     reff_end: f64,
+    spheres: Tracker,
+}
+
+/// What `rows` returns: the lines of `HEADER`, of `group_header` and of the spheres' header, one
+/// per pair of consecutive windows, and how many replayed epochs had a checkpoint and how many of
+/// those differed from it.
+pub struct Output {
+    pub lines: Vec<String>,
+    pub groups: Vec<String>,
+    pub spheres: Vec<String>,
+    pub checked: usize,
+    pub differed: usize,
 }
 
 /// What the analysis needs at a window's center.
@@ -74,16 +87,15 @@ fn as_f32(x: &[f64]) -> Vec<f32> {
 }
 
 /// Replays `windows` windows of `epochs` epochs each from `start`, the checkpoint of epoch
-/// `from` in `dir`, with `sampler` already at that epoch. Returns the lines of `HEADER` and of
-/// `group_header`, one per pair of consecutive windows, and how many replayed epochs had a
-/// checkpoint and how many of those differed from it.
+/// `from` in `dir`, with `sampler` already at that epoch.
 pub fn rows(
     engine: &mut Engine,
     (split, adamw, sampler): (&Split, AdamW, &mut Sampler),
     (dir, from, start): (&std::path::Path, usize, &State),
     (shape, windows, epochs): (crate::model::Shape, usize, usize),
-) -> Result<(Vec<String>, Vec<String>, usize, usize)> {
-    let (groups, mut group_lines) = (weight_groups(shape), Vec::new());
+) -> Result<Output> {
+    let (groups, mut group_lines, mut sphere_lines) = (weight_groups(shape), Vec::new(), Vec::new());
+    let units = &Units::new(shape);
     let (_, log) = discrete_log();
     let chi = Readout::Mul(1).values(&log);
     let updates = split.train.len().div_ceil(BATCH);
@@ -93,7 +105,7 @@ pub fn rows(
     let mut list = Vec::new();
     for _ in 0..windows {
         let (mut sum, mut squares, mut time, mut mean_p) = (vec![0.0; len], 0.0, vec![0.0; len], vec![0.0; len]);
-        let mut snapshot = Vec::new();
+        let (mut snapshot, mut spheres) = (Vec::new(), Tracker::new(units));
         for t in 0..n {
             let state = engine.state()?;
             let g = full_gradient(engine, split)?;
@@ -112,6 +124,7 @@ pub fn rows(
             engine.forward(&batch)?;
             engine.backward(batch.len())?;
             engine.update(adamw)?;
+            spheres.step(units, &state.params, &engine.weights()?);
             if (t + 1) % updates == 0 {
                 epoch += 1;
                 let path = dir.join(format!("e{epoch:05}.bin"));
@@ -124,7 +137,7 @@ pub fn rows(
         let center: Vec<f64> = sum.iter().map(|s| s / n as f64).collect();
         let swing = (squares / n as f64 - dot(&center, &center)).max(0.0).sqrt();
         let (end, _) = read(engine, split, &chi)?;
-        list.push(Window { epoch, center, swing, time, snapshot, precondition: mean_p, reff_end: end.reff });
+        list.push(Window { epoch, center, swing, time, snapshot, precondition: mean_p, reff_end: end.reff, spheres });
     }
     let mut centers = Vec::new();
     for w in &list {
@@ -217,8 +230,9 @@ pub fn rows(
         parts.push(format!("{:.4}", gap(&sums[0])));
         parts.push(format!("{:.4}", dot(&sums[1], &sums[1]).sqrt() / scale));
         group_lines.push(parts.join(","));
+        sphere_lines.push(w.spheres.fields(units, w.epoch, &w.center, &list[i + 1].center, &by_center));
     }
-    Ok((lines, group_lines, checked, differed))
+    Ok(Output { lines, groups: group_lines, spheres: sphere_lines, checked, differed })
 }
 
 /// The header of the lines per group: for each weight group, the norm of the change of `K̂` that

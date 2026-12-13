@@ -134,7 +134,6 @@ impl Engine {
         })
     }
 
-    #[cfg(test)]
     pub fn weights(&self) -> Result<Vec<f32>> {
         Ok(self.params.read()?)
     }

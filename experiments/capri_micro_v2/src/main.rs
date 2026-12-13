@@ -12,6 +12,7 @@ mod gpu;
 mod model;
 mod probe;
 mod spectrum;
+mod sphere;
 
 use data::{HALF, Sampler, Split};
 use engine::{AdamW, Engine, State};
@@ -235,11 +236,13 @@ fn average(args: &[String]) -> Result<()> {
     let start = State::load(&dir.join(format!("e{from:05}.bin")))?;
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
-    let (lines, group_lines, checked, differed) =
+    let output =
         average::rows(&mut engine, (&split, adamw, &mut sampler), (dir, from, &start), (shape, windows, epochs))?;
+    let (checked, differed) = (output.checked, output.differed);
     for (name, header, lines) in [
-        (format!("average-{epochs}.csv"), average::HEADER.to_string(), lines),
-        (format!("average-{epochs}-groups.csv"), average::group_header(shape), group_lines),
+        (format!("average-{epochs}.csv"), average::HEADER.to_string(), output.lines),
+        (format!("average-{epochs}-groups.csv"), average::group_header(shape), output.groups),
+        (format!("average-{epochs}-spheres.csv"), sphere::Units::new(shape).header(), output.spheres),
     ] {
         let mut out = std::fs::File::create(dir.join(name))?;
         writeln!(out, "{header}")?;

@@ -161,7 +161,14 @@ Seven commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.
   Each model's gradient is taken under Adam's preconditioner. The models are compared with the
   actual step in the weights, in `K̂` and in the first order of `r`, in
   `DIR/average-EPOCHS.csv`. Each weight group's part of the actual step and of the center
-  model's step goes into `DIR/average-EPOCHS-groups.csv`.
+  model's step goes into `DIR/average-EPOCHS-groups.csv`. `DIR/average-EPOCHS-spheres.csv`
+  (`src/sphere.rs`) follows the rows of `E` and each `Down_l`, which the table sees only through
+  their directions, and each `Up_l` as a control. For each one it gives:
+  - the radius, its growth over the window, and the first-order and centrifugal parts of that
+    growth;
+  - the angular path within the window and the angular swing about the center;
+  - the angle the center's direction turns, the angle the center model would turn it, and the
+    cosine of the two turns.
 
 ## Runs
 
