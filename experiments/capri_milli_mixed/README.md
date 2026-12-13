@@ -203,7 +203,7 @@ At ten times the rate, `10⁻²`, still without weight decay, the same model gen
 at the peak rate. It answers every trained pair at update 1,000, epoch 440, and after it but for 4
 of the reports, at worst 94.2% of them; the held-out half climbs from chance: past 2% at update
 4,500 (epoch 1,979), 10% at 10,000, 50% at 14,500 (epoch 6,378), 90% at 16,750 and 99% at 19,250
-(epoch 8,467), while its loss falls from 21.8 at update 500 to 0.03 at 20,000. At update 20,750, epoch 9,127, it answers all 4,656 held-out pairs,
-and the run stops, 289 updates into the cooldown that begins after update 20,461, at 96% of the
-peak rate. Without weight decay, this model learns `a / b` of half of the pairs at `10⁻²` and not
-at `10⁻³` in 10,000 epochs, of one seed each.
+(epoch 8,467), while its loss falls from 21.8 at update 500 to 0.03 at 20,000. At update 20,750,
+epoch 9,127, it answers all 4,656 held-out pairs, and the run stops, 289 updates into the cooldown
+that begins after update 20,461, at 96% of the peak rate. Without weight decay, this model learns
+`a / b` of half of the pairs at `10⁻²` and not at `10⁻³` in 10,000 epochs, of one seed each.
