@@ -37,15 +37,19 @@ may hold many false paths and dead ends. The flat-spectrum picture itself may ne
 
 ## Data from this experiment (2026-12-13)
 
-Constant rate, β = (0.9, 0.98), batch 512; runs in `runs/search`.
+Constant rate, β = (0.9, 0.98), batch 512. Details and the run table are in `README.md`;
+per-epoch curves are in `runs/{eps,search,narrow,confirm}`.
 
 - W16/D4/H16: never full in 2000 epochs, for lr ∈ {0.01, 0.03, 0.1}, wd ∈ {0, 0.01} and
   ε ∈ {1e-8, 1e-4}. Best 9308/9312.
-- W32/D4/H32, wd 0: lr ∈ {0.01, 0.03} with ε ∈ {1e-4, 3e-4}, and lr 0.1 with ε 3e-4, give
-  5/5 seeds full and no miss in the last 500 of 1500 epochs (last miss ≤ 978). At lr 0.1 and
-  ε 3e-4, full by epoch 38–62 and last miss ≤ 576.
+- W32/D4/H32 at lr 0.1, wd 0, ε 3e-4 (10 seeds, 2500 epochs): full by epoch 38–120, and
+  9/10 have no miss after epoch ≤ 576.
 - Same model, ε ≤ 1e-6: full, then train-loss spikes from 1e-4 to 1e-2 and misses to the end.
-- wd ∈ {0.01, 0.1}: never holds.
+- wd ≥ 0.001: does not hold (2/10 at wd 0.001, 0/5 at 0.01 and 0.1).
+- Two failure modes. (a) Optimizer jumps at small ε, on both halves. (b) Seed 29 above is
+  clean from epoch 251 to 1750; then one held-out equation is wrong on most epochs while the
+  train loss falls smoothly (9e-5 → 7e-5). That is a drift of generalization, not an
+  optimizer jump.
 - Hence the runs that converge and hold have wd = 0, so Lemma 1's penalty is absent. Every
   weight except `Up` enters through an RMSNorm, so the loss is scale-invariant in it.
 

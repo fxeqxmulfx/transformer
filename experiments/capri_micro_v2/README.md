@@ -61,13 +61,74 @@ after it that miss some equation, the last such epoch and the final counts.
 
 ## Runs
 
-| Run | Shape | Seeds | Epochs | Rate : decay |
+All runs use β = (0.9, 0.98), batches of 512 and a constant rate. A trial is rate : decay : ε.
+`grid` ran on `rotate90-analytic capri-micro-v2 W D H runs/capri-micro-v2/grid 11,17,23 TRIALS
+--full-table --whole`; it records the held-out count of each epoch and the first epoch at which
+both halves are full. Every other run is `target/release/capri-micro-v2 train` with the trials
+listed.
+
+| Run | Shapes | Seeds | Epochs | Trials |
 | --- | --- | --- | ---: | --- |
-| cross-check | W16/D4/H16 | 11, 17 | 5 | 0.01 : 0.01 |
+| cross-check | W16/D4/H16 | 11, 17 | 5 | 0.01 : 0.01 : 1e-8 |
+| grid | W16/D4/H16, W16/D8/H16, W24/D4/H24, W32/D4/H32 | 11, 17, 23 | 600 | {0.003, 0.01, 0.03, 0.1} : {0, 0.001, 0.01, 0.1} : 1e-8 |
+| eps | W32/D4/H32 | 11, 17, 23 | 1000 | 0.01 : 0 : {1e-8, 1e-6, 1e-5, 1e-4, 1e-3} |
+| search | W32/D4/H32 | 11, 17, 23, 29, 31 | 1500 | {0.01, 0.03, 0.1} : 0 : {1e-8, 3e-5, 1e-4, 3e-4}; 0.01 : {0.01, 0.1} : 1e-4 |
+| search | W16/D4/H16 | 11, 17, 23 | 2000 | {0.01, 0.03, 0.1} : {0, 0.01} : {1e-8, 1e-4} |
+| search | W24/D4/H24, W16/D8/H16 | 11, 17, 23, 29, 31 | 1500 | {0.01, 0.03} : 0 : {1e-8, 1e-4} |
+| narrow | W32/D2/H32, W32/D4/H16 | 11, 17, 23, 29, 31 | 1500 | 0.03 : 0 : 3e-4; 0.1 : 0 : {3e-4, 1e-3} |
+| narrow | W24/D4/H24 | 11, 17, 23, 29, 31 | 1500 | {0.03, 0.1} : 0 : {3e-4, 1e-3} |
+| confirm | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 2500 | {0.1, 0.2} : 0 : {3e-4, 1e-3}; 0.1 : 0.001 : 3e-4; 0.03 : 0 : 3e-4 |
+
+A run *holds* when it has no miss in the last third of its epochs.
 
 ## Findings
 
 **The kernels reproduce the original engine.** On the cross-check, the held-out count of every
 epoch equals that of `rotate90-analytic capri-micro-v2 16 4 16`, the same model on the
 layer-by-layer engine of `rotate90_analytic` with FP32 products: 76, 77, 79, 83, 91 on seed 11 and
-82, 83, 82, 80, 90 on seed 17.
+82, 83, 82, 80, 90 on seed 17. The first search run of W32/D4/H32 (seed 11, 0.01 : 0) repeats
+the grid's epochs too: full at 117, then misses to the end.
+
+**At Adam's usual ε = 10⁻⁸, no rate and no decay keeps the answer.** In `grid`, W16/D4/H16 is
+never full; its best held-out count is 4,645. The three larger shapes reach full on most runs,
+then miss again. Over the runs full before epoch 500, held-out misses fall on 32–100% of the
+later epochs for W16/D8, 5–95% for W24/D4 and 17–81% for W32/D4. Only 1 of 92 such runs has
+no miss in epochs 501–600. The misses hit the training half too. In W32/D4 at 0.01 : 0, the
+training loss falls to about 10⁻⁴ but jumps to 10⁻² every few dozen epochs, through epoch 1000.
+
+**A larger ε stops the jumps.** In `eps`, at ε ≤ 10⁻⁶ the jumps go on to the end. At ε = 10⁻⁵
+seed 11 is quiet after its last miss at epoch 743. At ε = 10⁻⁴ seed 11's loss falls smoothly from
+about epoch 300; the last misses of the three seeds are at epochs 249, 525 and 434. At ε = 10⁻³
+seed 11 stalls with the loss near 10⁻³, and one held-out equation flickers to the end. ε barely
+moves the first full epoch: 117–240 at every ε. A hypothesis, not measured here: while
+`√v̂ ≫ ε`, Adam's step is about the rate however small the gradient, too large near a minimum
+with a small loss; once `√v̂ < ε` it becomes a gradient step of rate `lr/ε`, which shrinks with
+the gradient.
+
+**Decay breaks the hold.** W32/D4/H32 at 0.01 : 0 : 1e-4 holds on 5/5 seeds; with decay 0.01 or
+0.1 on none, with last misses at epochs 1002–1500. In `confirm`, decay 0.001 at 0.1 : · : 3e-4
+holds on 2/10 seeds against 9/10 without it. A hypothesis: the table and each `Down` reach the
+loss only through an RMSNorm. Decay shrinks them without changing the function, and that turns
+each step through a larger angle.
+
+**The smallest model that holds is W32/D4/H32, 11,296 weights.** W16/D4/H16 is never full in
+2000 epochs at any of its 12 trials; the best run answers 9,308 of 9,312. W16/D8/H16 (5,648
+weights), W24/D4/H24 (6,936), W32/D2/H32 and W32/D4/H16 (7,200 each) are full on most seeds.
+But apart from one run of W32/D4/H16, none holds, at ε 10⁻⁴ to 10⁻³ as well. On W24/D4/H24
+at 0.01 : 0 : 1e-4, the training loss stays between 2·10⁻³ and 3·10⁻² in epochs 1251–1500.
+
+**Recommended trial: W32/D4/H32 at 0.1 : 0 : 3e-4.** On 10 seeds and 2500 epochs, every seed is
+full by epoch 38–120 (median 59), and 9 hold. Their last misses fall at epochs 69–576.
+
+Seed 29 is the exception. It has no miss from epoch 251 to 1750. Then one held-out equation is
+missed on most epochs to the end, while the training loss falls smoothly from 9·10⁻⁵ to 7·10⁻⁵.
+That is a slow drift, not a jump.
+
+The neighbours do worse:
+
+| Trial | Full | Full by epoch | Hold |
+| --- | ---: | --- | ---: |
+| 0.1 : 0 : 1e-3 | 10/10 | 42–262 | 8/10 |
+| 0.2 : 0 : 3e-4 | 10/10 | 42–1977 | 8/10 |
+| 0.2 : 0 : 1e-3 | 9/10 | 60–1404 | 8/10 |
+| 0.03 : 0 : 3e-4 | 9/10 | 68–272 | 9/10 |
