@@ -217,6 +217,81 @@ fn attribute(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The share of weights where Adam's `√v̂` is at least `ε`, and the median of `√v̂/ε`.
+fn adam_regime(state: &State, adamw: AdamW) -> (f64, f64) {
+    let bc2 = 1.0 - adamw.beta2.powi(state.step as i32);
+    let mut ratios: Vec<f64> = state.variances.iter().map(|&v| (f64::from(v) / bc2).sqrt() / adamw.epsilon).collect();
+    ratios.sort_by(f64::total_cmp);
+    let above = ratios.iter().filter(|&&r| r >= 1.0).count() as f64 / ratios.len() as f64;
+    (above, ratios[ratios.len() / 2])
+}
+
+/// `resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT` (S7g of `task.md`): continues
+/// the run of `DIR` from its checkpoint of epoch `FROM` for `EPOCHS` epochs of ten updates, each on
+/// `MODE`: `mini`, the run's own batches; `mini:S`, batches from the sampler of seed `S`; `full`,
+/// the whole training half. Writes `OUT/curve.csv`, a line per epoch, and the state every 25
+/// epochs, `FROM` included; prints the share of weights with `√v̂ ≥ ε` at the start and the end.
+fn resume(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, dir, seed, trial, from, epochs, mode, out] = args else {
+        return Err("usage: resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, out, adamw, seed) = (Path::new(dir), Path::new(out), adamw(trial)?, seed.parse::<u32>()?);
+    let (from, epochs): (usize, usize) = (from.parse()?, epochs.parse()?);
+    let split = Split::new(seed);
+    let updates = split.train.len().div_ceil(data::BATCH);
+    let mut sampler = match mode.as_str() {
+        "full" => None,
+        "mini" => {
+            let mut sampler = Sampler::new(seed, split.train.len());
+            for _ in 0..from * updates {
+                sampler.next();
+            }
+            Some(sampler)
+        }
+        other => {
+            let s = other.strip_prefix("mini:").ok_or("MODE is mini, mini:S or full")?;
+            Some(Sampler::new(s.parse()?, split.train.len()))
+        }
+    };
+    let start = State::load(&dir.join(format!("e{from:05}.bin")))?;
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &start.params)?;
+    engine.restore(&start)?;
+    std::fs::create_dir_all(out)?;
+    start.save(&out.join(format!("e{from:05}.bin")))?;
+    let mut curve = std::fs::File::create(out.join("curve.csv"))?;
+    writeln!(curve, "epoch,train_correct,train_loss,heldout_correct,heldout_loss")?;
+    for epoch in from + 1..=from + epochs {
+        for _ in 0..updates {
+            match &mut sampler {
+                Some(sampler) => {
+                    let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+                    engine.forward(&batch)?;
+                    engine.backward(batch.len())?;
+                }
+                None => {
+                    engine.forward(&split.train)?;
+                    engine.backward(split.train.len())?;
+                }
+            }
+            engine.update(adamw)?;
+        }
+        let (train, train_loss) = engine.score(&split.train)?;
+        let (heldout, heldout_loss) = engine.score(&split.heldout)?;
+        writeln!(curve, "{epoch},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}")?;
+        if (epoch - from) % 25 == 0 {
+            engine.state()?.save(&out.join(format!("e{epoch:05}.bin")))?;
+        }
+    }
+    let (before, after) = (adam_regime(&start, adamw), adam_regime(&engine.state()?, adamw));
+    println!(
+        "{mode}: share with √v̂ ≥ ε {:.3} → {:.3}, median √v̂/ε {:.3} → {:.3}",
+        before.0, after.0, before.1, after.1
+    );
+    Ok(())
+}
+
 /// `average WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS`: replays the run of
 /// `DIR` update by update from its checkpoint of epoch `FROM`, in `WINDOWS` windows of `EPOCHS`
 /// epochs, and compares the motion of the windows' centers with three averaged models (S7e of
@@ -400,6 +475,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "resume") {
+        return resume(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "average") {
         return average(&args[1..]);

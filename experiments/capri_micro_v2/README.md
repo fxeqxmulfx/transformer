@@ -105,7 +105,7 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Seven commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`, `src/average.rs`):
+Eight commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`, `src/average.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
   checkpoints it gives the held-out cell of least margin. It also extrapolates the first
@@ -169,6 +169,16 @@ Seven commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.
   - the angular path within the window and the angular swing about the center;
   - the angle the center's direction turns, the angle the center model would turn it, and the
     cosine of the two turns.
+- `resume W D H DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT` continues the run from
+  `DIR/e{FROM}.bin`, AdamW state included, for `EPOCHS` epochs of 10 updates each. It writes
+  `OUT/curve.csv` and a checkpoint every 25 epochs, so `spectra` and `drift` read `OUT` as a run.
+  `MODE` sets the batches:
+  - `mini` uses the run's own sampler and skips `10·FROM` batches, which reproduces the run;
+  - `mini:S` uses a sampler with seed `S`;
+  - `full` takes every update on the whole training half.
+
+  It prints the share of weights with `√v̂ ≥ ε` and the median `√v̂/ε`, at the start and at the
+  end.
 
 ## Runs
 

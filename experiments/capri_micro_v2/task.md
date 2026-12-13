@@ -185,7 +185,9 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - done (S7d): r_eff → 1 decomposed into a net motion of the held-out table plus a positive
     roughness term;
   - S7e, S7f: averaged models fit the slow motion in the weights, not in the table; the normalized
-    groups keep their radii and turn off the gradient (E rows); next: minibatch noise.
+    groups keep their radii and turn off the gradient (E rows);
+  - S7g: not minibatch noise: full-batch updates from e1250 reproduce r_eff and the seed-29 drift
+    within the spread of three noise realizations; next: step size (discreteness vs flow).
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
@@ -387,3 +389,41 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Next: minibatch noise, which every full-batch model leaves out. Test it by intervention:
     continue from e1250 with full-batch updates (the same Adam, 10 updates per epoch), and compare
     r_eff and the held-out margins with the minibatch run.
+- S7g: minibatch noise by intervention (`resume`, `runs/probe-s7/resume/s{11,29}-{mini,mini1,mini2,full}`).
+  From `probe-s7/e01250.bin`, 1250 more epochs of 10 updates each, the same AdamW state and
+  hyperparameters. `mini` is the run's own sampler, and it reproduces the checkpoints
+  `probe-s7/e01275`, `e01300` bit for bit. `mini1` and `mini2` use samplers with seeds 1 and 2.
+  `full` takes every update on all 4656 training cells.
+  - Regime: at e1250 no weight has √v̂ ≥ ε, and the median √v̂/ε is 0.004–0.005; at e2500 it is
+    0.002–0.003 in mini and < 0.0005 in full. So P = 1/(√v̂+ε) is 1/ε to within 0.5% in every run,
+    and `full` is heavy-ball GD at rate lr/ε ≈ 333. It differs from `mini` only by the noise.
+  - r_eff(K̂_χ₁) and the held-out min margin (`spectra`, `drift`):
+
+    | Seed | Run | r e1500 | r e2000 | r e2500 | min e1750 | min e2000 | min e2475 |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 11 | mini | 1.0082 | 1.0073 | 1.0061 | 3.66 | 3.50 | 3.07 |
+    | 11 | mini1 | 1.0083 | 1.0073 | 1.0062 | 3.45 | 3.47 | 3.19 |
+    | 11 | mini2 | 1.0084 | 1.0073 | 1.0062 | 3.58 | 3.48 | 3.03 |
+    | 11 | full | 1.0082 | 1.0073 | 1.0061 | 3.56 | 3.47 | 3.22 |
+    | 29 | mini | 1.0158 | 1.0210 | 1.0212 | 0.45 | 0.06 | −0.12 |
+    | 29 | mini1 | 1.0150 | 1.0218 | 1.0231 | 0.10 | −0.13 | −0.67 |
+    | 29 | mini2 | 1.0154 | 1.0230 | 1.0220 | 0.21 | −0.42 | −0.29 |
+    | 29 | full | 1.0155 | 1.0220 | 1.0224 | 0.23 | −0.21 | −0.33 |
+
+    At e1250: s11 r 1.0094, min 3.81; s29 r 1.0133, min 2.02.
+  - The weakest cells are the same in all four runs. For s29 it is (92,1) from e1500, and every
+    run misclassifies it by e2000–e2250 (4655/4656). For s11 it moves among (45,45), (67,58),
+    (56,58) and (50,14). At e2475 the train loss agrees to 1% within each seed: 7.3e-5 (s29),
+    9.8e-5 (s11).
+  - `full` lies inside the spread of the three noise realizations and near their mean; for s29 at
+    e2000, r is 1.0220 against a mean of 1.0219. The noise only scatters the path: ±0.001 in r and
+    ±0.3 in the margin over 1250 epochs.
+  - Result S7g: the noise does not set the slow motion. Without it, r_eff still falls in hold
+    (s11) and rises in drift (s29) at the same speed, and cell (92,1) still fails. The slow motion
+    belongs to the deterministic map θ ↦ heavy-ball step at rate 333. The S7e–S7f averaged
+    gradient models miss it in the table. Since noise is now excluded, what they leave out is the
+    map's deterministic oscillation (the 2–8× angular path of S7f).
+  - Next: the step size by intervention. Run `full` from e1250 at lr 0.05 and 0.025 for 2× and 4×
+    the epochs (the same lr·t). If r_eff and the margins then follow lr·t, the flow sets the slow
+    motion and the S7e models fail only in their averaging. If they change with lr, the
+    discreteness (the oscillation) sets it.
