@@ -28,3 +28,12 @@ import Transformer
 #print axioms Transformer.DirichletClocks.log_eq_iff
 #print axioms Transformer.DirichletClocks.five_pow_log
 #print axioms Transformer.DirichletClocks.log_values
+#print axioms Transformer.DirichletClocks.wave_shift
+#print axioms Transformer.DirichletClocks.wave_overlap
+#print axioms Transformer.DirichletClocks.sum_wave
+#print axioms Transformer.DirichletClocks.wave_natCast
+#print axioms Transformer.DirichletClocks.wave_add
+#print axioms Transformer.DirichletClocks.sum_wave_mul_conj
+#print axioms Transformer.DirichletClocks.sum_wave_mul_conj_freq
+#print axioms Transformer.DirichletClocks.wave_expansion_iff
+#print axioms Transformer.DirichletClocks.existsUnique_wave_expansion

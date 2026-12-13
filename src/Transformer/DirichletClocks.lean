@@ -3,6 +3,7 @@ module
 public import Transformer.DirichletClocks.Certificate
 public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Log97
+public import Transformer.DirichletClocks.Waves
 
 /-!
 # Capri-Micro divides with Dirichlet clocks
@@ -17,4 +18,7 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
   parts, and the clock's lead as a bound on the mean margin (§ *What eats the clock's lead?*).
 * `Log97`: the orders of 2, 3, 4 and 5 modulo 97, and the discrete logarithm to the base 5, which
   turns products into sums modulo 96 (§ *Is there a logarithm for remainders?*).
+* `Waves`: a shift only turns a wave, waves are orthogonal on the circle and on 96 points, and every
+  function on 96 points is a sum of waves in exactly one way (§ *What does a shift do to a wave?*,
+  § *What if the circle has only 96 points?*).
 -/
