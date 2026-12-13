@@ -295,18 +295,22 @@ matrices?
     and 14 and `‖M‖ ≈ 2 σ √n`.
 - **`cone_pairing`** tests an exact description of the blocks. In `u = b − d`, `s = b + d`,
   `Δ(x, y) = q(φ(y) − φ(x))` with `φ(u, s) = (u s, 3 s² + 4 u², u²)` and `q(z) = 9 z₁² + z₂ z₃`, and
-  `Σ_{ξ₁² + 36 ξ₂ ξ₃ = 0} ψ(ξ · w) = p η(q(w)) + p² [w = 0]` (by hand, with quadratic Gauss
-  sums). Splitting the cone `ξ₁² + 36 ξ₂ ξ₃ = 0` and the image of `φ` into their lines predicts,
-  for `χ = θ²`, that the block `B_χ` of the full `[η(Δ)]` is unitarily equivalent to
+  `Σ_{ξ₁² + 36 ξ₂ ξ₃ = 0} ψ(ξ · w) = p η(q(w)) + p² [w = 0]`. Lean proves this identity, rescaled
+  to the cone `ξ₁² + 4 ξ₂ ξ₃ = 0` and `φ = (3 u s, 3 s² + 4 u², u²)` (`sum_cone_stdAddChar`).
+  Splitting the cone `ξ₁² + 36 ξ₂ ξ₃ = 0` and the image of `φ` into their lines predicts, for
+  `χ = θ²`, that the block `B_χ` of the full `[η(Δ)]` is unitarily equivalent to
 
       K_χ = T_θ* T_θ + T_θη* T_θη − 2p,   T_θ(L*, L) = θ(c(L*, L)),
 
   where `c(a, b; u, s) = 3 (a s + b u)² + 4 u² (a² − b²)` pairs the line `(a : b)` of the cone with
   the line `(u : s)`. If so, every block is at least `−2p`, and `‖B_χ‖ = O(p)` exactly when
-  `‖T_θ‖ = O(√p)` for both square roots `θ` of `χ`. The program compares `tr B_χ^k` with
-  `tr K_χ^k` for `k = 1, …, 4`, gives the extreme eigenvalues of `B_χ` (power iteration), and
-  measures `‖T_θ‖²` and the moments of `T_θ* T_θ`, normalized as above. A random `n × n` matrix
-  with entries of modulus 1 has `‖T‖² ≈ 4n` and moments 2, 5 and 14.
+  `‖T_θ‖ = O(√p)` for both square roots `θ` of `χ`. The lower bounds need no prediction: Lean
+  proves that the form of `[η(Δ)]` is at least `−2p ‖Φ‖²` and every block of `A` at least `−4p`
+  (`neg_two_mul_le_re_sum_quadCycleLegendre`, `neg_le_re_sum_scaleTwist_quadCycleGeneric`).
+  The program compares `tr B_χ^k` with `tr K_χ^k` for `k = 1, …, 4`, gives the extreme
+  eigenvalues of `B_χ` (power iteration), and measures `‖T_θ‖²` and the moments of `T_θ* T_θ`,
+  normalized as above. A random `n × n` matrix with entries of modulus 1 has `‖T‖² ≈ 4n` and
+  moments 2, 5 and 14.
 
 ### Runs
 
@@ -346,7 +350,7 @@ What the runs found:
 ### What this does not show
 
 - The powers of `B_χ` and `K_χ` agree in four traces, not in the whole spectrum, and the
-  identity behind them is by hand here.
+  reduction from the cone to `T_θ` is by hand here; the cone identity itself is in Lean.
 - The norms and extreme eigenvalues come from power iteration, so they are lower bounds, and six
   primes up to 199 say nothing about the limit.
 - `‖T_θ‖ = O(√p)` is the optimal operator norm for a matrix of values of a multiplicative

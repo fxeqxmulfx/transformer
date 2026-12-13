@@ -99,6 +99,7 @@ public import Transformer.Grokking.FlatSpectrum.ConeSums
 public import Transformer.Grokking.FlatSpectrum.ConeFourier
 public import Transformer.Grokking.FlatSpectrum.QuadCycleCone
 public import Transformer.Grokking.FlatSpectrum.QuadCycleConeBound
+public import Transformer.Grokking.FlatSpectrum.QuadCycleConeBlocks
 public import Transformer.Grokking.FlatSpectrum.FewestCells
 public import Transformer.Grokking.FlatSpectrum.ProductCells
 public import Transformer.Grokking.FlatSpectrum.DiagonalsMinusCell

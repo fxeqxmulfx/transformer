@@ -108,6 +108,37 @@ lemma norm_sum_sum_star_mul_le {ι : Type*} [Fintype ι] (T : ι → ℂ) (k : �
 
 example := norm_sum_sum_star_mul_le (ι := Unit) (fun _ => 1) (fun _ _ => 1) (fun _ _ => 1)
   (fun _ _ => by simp) (R := 1) (fun _ => by simp) (fun _ => by simp)
+
+/-- For `K` invariant under scaling,
+`(p − 1)² ∑ Φ(x) conj Φ(y) K_χ(x, y) = ∑ T_χ(x) conj T_χ(y) K_χ(x, y)`. -/
+lemma natCast_sq_mul_sum_scaleTwist {K : ZMod p × ZMod p → ZMod p × ZMod p → ℂ}
+    (hK : ∀ c : ZMod p, c ≠ 0 → ∀ x y, K (c • x) (c • y) = K x y) (χ : MulChar (ZMod p) ℂ)
+    (Φ : ZMod p × ZMod p → ℂ) :
+    ((p - 1 : ℕ) : ℂ) ^ 2 * ∑ x, ∑ y, Φ x * star (Φ y) * scaleTwist χ K x y =
+      ∑ x, ∑ y, scaleComp χ Φ x * star (scaleComp χ Φ y) * scaleTwist χ K x y := by
+  calc ((p - 1 : ℕ) : ℂ) ^ 2 * ∑ x, ∑ y, Φ x * star (Φ y) * scaleTwist χ K x y
+      = ((p - 1 : ℕ) : ℂ) * ∑ x, Φ x *
+          (((p - 1 : ℕ) : ℂ) * ∑ y, star (Φ y) * scaleTwist χ K x y) := by
+        simp_rw [mul_sum]
+        refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
+        ring
+    _ = ((p - 1 : ℕ) : ℂ) * ∑ y, star (scaleComp χ Φ y) *
+          ∑ x, Φ x * scaleTwist χ K x y := by
+        simp_rw [natCast_mul_sum_scaleTwist_right χ Φ, mul_sum]
+        rw [sum_comm]
+        refine sum_congr rfl fun y _ => sum_congr rfl fun x _ => ?_
+        ring
+    _ = ∑ x, ∑ y, scaleComp χ Φ x * star (scaleComp χ Φ y) * scaleTwist χ K x y := by
+        rw [mul_sum]
+        simp_rw [mul_left_comm ((p - 1 : ℕ) : ℂ), natCast_mul_sum_scaleTwist_left hK χ Φ,
+          mul_sum]
+        rw [sum_comm]
+        refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
+        ring
+
+example := natCast_sq_mul_sum_scaleTwist (p := 3) (K := fun _ _ => 0) (fun _ _ _ _ => rfl) 1
+  fun _ => 1
+
 /-- **A kernel invariant under scaling, through its twisted row sums**: if
 `K(c x, c y) = K(x, y)` for `c ≠ 0`, `|K_χ(x, y)| ≤ B(x, y)` for every character `χ` of `𝔽_p^×`
 and the rows and columns of `B` sum to at most `R`, then
@@ -122,28 +153,7 @@ theorem norm_sum_sum_mul_le_of_scaleTwist {K : ZMod p × ZMod p → ZMod p × ZM
   have hn : (0 : ℝ) < ((p - 1 : ℕ) : ℝ) := by
     have := (Fact.out : p.Prime).two_le
     exact_mod_cast (show 0 < p - 1 by omega)
-  have hS (χ : MulChar (ZMod p) ℂ) : (((p - 1 : ℕ) : ℂ) ^ 2 * ∑ x, ∑ y, Φ x * star (Φ y) *
-      scaleTwist χ K x y) = ∑ x, ∑ y, scaleComp χ Φ x * star (scaleComp χ Φ y) *
-        scaleTwist χ K x y := by
-    calc ((p - 1 : ℕ) : ℂ) ^ 2 * ∑ x, ∑ y, Φ x * star (Φ y) * scaleTwist χ K x y
-        = ((p - 1 : ℕ) : ℂ) * ∑ x, Φ x *
-            (((p - 1 : ℕ) : ℂ) * ∑ y, star (Φ y) * scaleTwist χ K x y) := by
-          simp_rw [mul_sum]
-          refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
-          ring
-      _ = ((p - 1 : ℕ) : ℂ) * ∑ y, star (scaleComp χ Φ y) *
-            ∑ x, Φ x * scaleTwist χ K x y := by
-          simp_rw [natCast_mul_sum_scaleTwist_right χ Φ, mul_sum]
-          rw [sum_comm]
-          refine sum_congr rfl fun y _ => sum_congr rfl fun x _ => ?_
-          ring
-      _ = ∑ x, ∑ y, scaleComp χ Φ x * star (scaleComp χ Φ y) * scaleTwist χ K x y := by
-          rw [mul_sum]
-          simp_rw [mul_left_comm ((p - 1 : ℕ) : ℂ), natCast_mul_sum_scaleTwist_left hK χ Φ,
-            mul_sum]
-          rw [sum_comm]
-          refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
-          ring
+  have hS (χ : MulChar (ZMod p) ℂ) := natCast_sq_mul_sum_scaleTwist hK χ Φ
   have hsum : ∑ χ : DirichletCharacter ℂ p, ∑ x, ∑ y, Φ x * star (Φ y) * scaleTwist χ K x y =
       ((p - 1 : ℕ) : ℂ) * ∑ x, ∑ y, Φ x * star (Φ y) * K x y := by
     calc ∑ χ : DirichletCharacter ℂ p, ∑ x, ∑ y, Φ x * star (Φ y) * scaleTwist χ K x y

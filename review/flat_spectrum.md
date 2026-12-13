@@ -11595,6 +11595,36 @@ their norm is `O(p^{3/2})`. `‖A‖ = O(p)` would need norm `O(p)`, the size of
 such entries: cancellation between the entries of a row, a sum over a one-parameter family of
 Weil sums, which the entrywise bound does not see.
 
+**The cone gives the lower half.** With `φ(b, d) = (3 u s, 3 s² + 4 u², u²)` the discriminant is
+a quadratic form of a difference, `Δ(x, y) = Q(φ(y) − φ(x))` with `Q(w) = w₁² + w₂ w₃`. The
+cone `ξ₁² + 4 ξ₂ ξ₃ = 0` is the Fourier dual of `η(Q)`: detecting it by `p⁻¹ Σ_t ψ(t ·)`, the
+sum over `ξ₁` is a quadratic Gauss sum, the sum over `ξ₂, ξ₃` is `p ψ(−w₂ w₃ / 4t)`, and with
+`G² = η(−1) p`
+
+    Σ_{ξ₁² + 4 ξ₂ ξ₃ = 0} ψ(ξ · w) = p η(Q(w)) + p² [w = 0].
+
+So for the Legendre matrix `L(x, y) = η(Δ(x, y))` on all pairs
+
+    p ⟨Φ, L Φ⟩ = Σ_{ξ in the cone} |Σ_x Φ(x) ψ(−ξ · φ(x))|² − p² Σ_{φ(x) = φ(y)} Φ(x) conj Φ(y).
+
+For `p ≠ 2, 3` the fibres of `φ` are `{x, −x}`, so `Re ⟨Φ, L Φ⟩ ≥ −2p ‖Φ‖²`. The pairs with
+`u² = u'²` change the form by at most `2p ‖Φ‖²`, so `Re ⟨Φ, A Φ⟩ ≥ −4p ‖Φ‖²`. On the
+`χ`-component `T_χ(x) = Σ_λ χ(λ) Φ(λ x)` the twisted kernel is `p − 1` copies of `A`, so
+`Re ⟨Φ, A_χ Φ⟩ ≥ −4p (p − 1) ‖Φ‖²`: every block is at least `−4p`. This paragraph is in Lean.
+
+The upper half is open. By the identity it is the extension estimate
+`Σ_{ξ in the cone} |Σ_x Φ(x) ψ(−ξ · φ(x))|² = O(p²) ‖Φ‖²` from the surface `φ(𝔽_p²)` to the
+cone; Plancherel over all of `𝔽_p³` gives `2 p³ ‖Φ‖²`, only the trivial `‖L‖ ≤ 2p²`. Split by
+the lines of the cone, the `θ²`-block of `L` is `T_θ* T_θ + T_{θη}* T_{θη} − 2p` (by hand), with
+`T_θ(L*, L) = θ(c(L*, L))` on pairs of lines and `c(a, b; u, s) = 3 (a s + b u)² + 4 u² (a² − b²)`,
+irreducible over the algebraic closure (by hand). So a block has norm `O(p)` exactly when
+`‖T_θ‖ = O(√p)`, an optimal bilinear bound for a character sum of a `(2, 2)` form; Weil's bound
+on the entries of `T_θ* T_θ` gives only `O(p^{3/4})`, the blocks' `O(p^{3/2})` again (by hand).
+Numerically (`experiments/six_task_readouts`, `chi_blocks` and `cone_pairing`, `31 ≤ p ≤ 199`)
+the reduction holds to `3 · 10⁻¹⁴` in the traces of the first four powers, the blocks of `L`
+lie in `[−1.89 p, 3.92 p]`, those of `A` have norm `2.8–3.9 p` with no upward trend, and
+`‖T_θ‖² / p` rises to 3.99, as for a random matrix with unimodular entries (Marchenko–Pastur's 4).
+
 **Tao's classification.** Tao (`papers/arXiv-1211.2894v4/main.tex`, Theorem 1) shows that
 every polynomial `f(a, b)` of bounded degree over a finite field of large characteristic is of at
 least one of three kinds:
@@ -11631,7 +11661,8 @@ All in `src/Transformer/Grokking/FlatSpectrum/CoupledTasks.lean` except XS4, whi
 `QuadCycleDegenerate`, `QuadCyclePoly`, `QuadTwoVariable`, `QuadTwoVariableAverage`,
 `QuadCycleEnergy`, `QuadCycleResidual`, `QuadCycleResidualEnergy`, `QuadReadout`,
 `TaskFourCycles`, `ScaleTwist`, `ScaleBlocks`, `QuadCycleTwist`, `QuadCycleTwistCount`,
-`QuadCycleBlocks` and `QuadReadoutBlocks` in the same directory and in
+`QuadCycleBlocks`, `QuadReadoutBlocks`, `ConeSums`, `ConeFourier`, `QuadCycleCone`,
+`QuadCycleConeBound` and `QuadCycleConeBlocks` in the same directory and in
 `src/Transformer/Weil/TwoVariable.lean`, `RadicalUnit.lean`, `PowRadical.lean`, `Hyperbola.lean`
 and `EvenQuartic.lean`, all proved without `sorry`.
 
@@ -11643,8 +11674,9 @@ and `EvenQuartic.lean`, all proved without `sorry`.
 | XS4 | `quad_eq_and_quad_eq_iff`, `conjTranspose_classKernel_quad`, `classKernel_quad_mul_self`, `conjTranspose_mul_classKernel_quad` | Prime `p`, any `c`. `K` is `classKernel (fun a b => a ^ 2 + a * b + b ^ 2) c`, and `D` is `diagonal fun a => N_a − if 3 * a ^ 2 = c then 1 else 0`. |
 | XS5 | `norm_sum_quad_readout_sq_le`, `sum_sum_norm_sq_taskCorr_quad_le`; the pieces `sum_norm_sq_taskFiber_le` and `sum_sum_norm_sq_taskCorr_eq` (any task), `quadCycles_eq` (`N = 1 + η(Δ)`), `quadCycles_le_one`, `quadCycles_le_one_of_neg`, `quadCycles_le` (the families), `norm_sum_sum_quadraticChar_bivariate_le` (the two-variable Weil estimate), `sum_sum_mul_norm_quadCycleCorr_le` (the average of `W`), `norm_sum_quadCycleGeneric_le`, `norm_sum_quadCycleResidual_le` | Prime `p ≥ 5`. The constant is `√(8p + √(7 p³ √p))`; `√(7 p³ √p) = √7 p^{7/4}`. The fiber bound `3 √p` is Weil's `(deg − 1) √p` for the quartic. |
 | XS5, blocks | `norm_sum_quad_readout_sq_le_blocks`, `sum_sum_norm_sq_taskCorr_quad_le_blocks`, `norm_sum_quadCycleGeneric_le_blocks`; the pieces `norm_sum_sum_mul_le_of_scaleTwist` (the blocks), `norm_sum_mulChar_mul_quadraticChar_sq_le` (the even quartic), `norm_sum_mulChar_mul_quadraticChar_le` (the hyperbola), `norm_sum_mulChar_eval_le_of_pow_mul_mul` (`χ(P^e Q)`), `norm_scaleTwist_quadCycleGeneric_le`, `card_filter_quadCycleDiscr_le`, `card_filter_quadCycleLead_le`, `norm_sum_quadCycleGenericOff_le`, `norm_sum_quadCycleGeneric_sub_off_le`; `sum_sum_norm_sq_taskCorr_quad_le_of` and `norm_sum_quad_readout_sq_le_of` take any bound on the generic part | Prime `p ≥ 5`. The constant is `√((9 √p + 15) p)`, with the twisted-entry bound `4 √p + 2` and the counts `4p`. |
+| XS5, lower half | `neg_le_re_sum_scaleTwist_quadCycleGeneric` (every block `≥ −4p`), `neg_four_mul_le_re_sum_quadCycleGeneric`, `neg_two_mul_le_re_sum_quadCycleLegendre`; the pieces `sum_cone_stdAddChar` (the cone), `mul_sum_quadCycleLegendre_eq` (the cone form), `quadCycleDisc_eq_cone`, `eq_or_eq_neg_of_quadConeMap_eq` (the fibres), `sum_stdAddChar_quadratic`, `sum_stdAddChar_hyperbolic`, `sum_sum_mul_scaleTwist_of_smul`, `natCast_sq_mul_sum_scaleTwist` | Prime `p ≠ 2, 3`; the cone for `p ≠ 2`. The block statement is for the twisted kernel `A_χ`, which is `p − 1` times the block. |
 
 Not in Lean: the paper's measurements and conjectures, XS2, XS3, XS5's flatness bound `p − 1`
-and its attainment by `a b`, the three routes that failed, the block form of the remaining gap,
+and its attainment by `a b`, the three routes that failed, the block form of the remaining gap and its reduction to `T_θ`,
 the comparison with Tao, the numerics, and the remark after XS4's identity (`λ² = λ + d` and
 the example at `p = 7`).
