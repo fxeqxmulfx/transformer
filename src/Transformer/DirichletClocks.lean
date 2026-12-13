@@ -10,6 +10,7 @@ public import Transformer.DirichletClocks.Log97
 public import Transformer.DirichletClocks.Model
 public import Transformer.DirichletClocks.Notches
 public import Transformer.DirichletClocks.Products
+public import Transformer.DirichletClocks.Recovery
 public import Transformer.DirichletClocks.Waves
 
 /-!
@@ -42,6 +43,8 @@ order of its sections; the arguments about a network's scores hold for any score
 * `Products`: SiLU near 0 with an explicit remainder, the product `uv/2` in the square of a sum, and
   the wave `(ABC/8) cos(2π · k · d / 96 + φ_u − φ_v − φ_w)` that one unit votes into the clock
   (§ *How can a sum make a product?*).
+* `Recovery`: the minimum-nuclear-norm method returns every character table `[χ((a / b)^k)]` on
+  the units from the training half of seed 11 (§ *How can it answer a pair it never saw?*).
 * `Ledger`: the five parts of the scores, the zero total lift of the bias, `a`, `b` and rest
   parts, and the clock's lead as a bound on the mean margin (§ *What eats the clock's lead?*).
 * `Certificate`: a mean held-out cross-entropy below `log 2 / N` makes every held-out answer

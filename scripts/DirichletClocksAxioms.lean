@@ -92,3 +92,13 @@ import Transformer
 #print axioms Transformer.DirichletClocks.hidden_eq_add
 #print axioms Transformer.DirichletClocks.softmax_example
 #print axioms Transformer.DirichletClocks.forall_cos_add_le_iff
+#print axioms Transformer.DirichletClocks.path11
+#print axioms Transformer.DirichletClocks.natCast_ne_zero_of_lt_97
+#print axioms Transformer.DirichletClocks.row11_bijective
+#print axioms Transformer.DirichletClocks.col11_bijective
+#print axioms Transformer.DirichletClocks.row11_col11_mem
+#print axioms Transformer.DirichletClocks.row11_col11_succ_mem
+#print axioms Transformer.DirichletClocks.connected_unitTrain11
+#print axioms Transformer.DirichletClocks.exists_perm_unitTrain11
+#print axioms Transformer.DirichletClocks.returned_div11
+#print axioms Transformer.DirichletClocks.returned_chi11

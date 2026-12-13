@@ -137,7 +137,8 @@ mod tests {
     /// The condition of `powerKernel_minimum_iff` (Lean, `FeatureCodes/PoweredDivision.lean`) on
     /// the training halves of seeds 11 and 29: the cells with `a, b ≠ 0` connect the 96 rows with
     /// the 96 columns (search from row 1) and hold the graph of a permutation (augmenting paths).
-    /// So M returns `[χ(a/b)]` on the units from both halves, the drifting seed 29 included.
+    /// So M returns `[χ(a/b)]` on the units from both halves, the drifting seed 29 included. For
+    /// seed 11 Lean proves it (`returned_div11`, `DirichletClocks/Recovery.lean`).
     #[test]
     fn training_halves_meet_the_character_recovery_condition() {
         for seed in [11, 29] {
@@ -178,6 +179,133 @@ mod tests {
             let matched = (1..97).filter(|&a| augment(a, &adjacent, &mut vec![false; 97], &mut owner)).count();
             assert_eq!(matched, 96, "seed {seed}: no perfect matching");
         }
+    }
+
+    /// The training cells of `Split::new(seed)`, one flag per cell `a · 96 + (b − 1)`.
+    fn training_bits(seed: u32) -> Vec<bool> {
+        let mut bits = vec![false; P * (P - 1)];
+        for &[a, b, _] in &Split::new(seed).train {
+            bits[a as usize * (P - 1) + b as usize - 1] = true;
+        }
+        bits
+    }
+
+    /// A uniform draw below `n`, by rejection.
+    fn below(rng: &mut Random, n: usize) -> usize {
+        let n = n as u64;
+        let threshold = n.wrapping_neg() % n;
+        loop {
+            let x = rng.next();
+            if x >= threshold {
+                return (x % n) as usize;
+            }
+        }
+    }
+
+    /// A Hamiltonian path `c₀ r₀ c₁ r₁ … c₉₅ r₉₅` of the graph of the training cells with
+    /// `a, b ≠ 0`, by extension to the free neighbour with the fewest free neighbours, and rotations
+    /// (Pósa) at pivots drawn by SplitMix64(11) when the end has none (the port of `div97_staircase`
+    /// of `experiments/table_part`). Then `(r_i, c_i)` and `(r_i, c_{i+1})` are training cells.
+    /// Returns the rows `r_i = a` and the columns `c_i = b`.
+    fn staircase(bits: &[bool]) -> (Vec<u32>, Vec<u32>) {
+        let n = P - 1;
+        // Vertices below `n` are the columns `b − 1`, the others the rows `a − 1`.
+        let adjacent = |x: usize, y: usize| {
+            (x < n) != (y < n) && {
+                let (col, row) = if x < n { (x, y - n) } else { (y, x - n) };
+                bits[n * (row + 1) + col]
+            }
+        };
+        let free_neighbours = |x: usize, on: &[bool]| (0..2 * n).filter(|&y| !on[y] && adjacent(x, y)).count();
+        let mut rng = Random(11);
+        let (mut path, mut on) = (vec![0], vec![false; 2 * n]);
+        on[0] = true;
+        for _ in 0..100_000 {
+            if path.len() == 2 * n {
+                let rows = path.iter().skip(1).step_by(2).map(|&x| (x - n + 1) as u32).collect();
+                let cols = path.iter().step_by(2).map(|&x| (x + 1) as u32).collect();
+                return (rows, cols);
+            }
+            let end = *path.last().unwrap();
+            let next = (0..2 * n).filter(|&y| !on[y] && adjacent(end, y)).min_by_key(|&y| free_neighbours(y, &on));
+            if let Some(next) = next {
+                on[next] = true;
+                path.push(next);
+            } else {
+                let pivots: Vec<usize> = (0..path.len() - 2).filter(|&i| adjacent(path[i], end)).collect();
+                let i = pivots[below(&mut rng, pivots.len())];
+                path[i + 1..].reverse();
+            }
+        }
+        panic!("no Hamiltonian path in 100000 steps");
+    }
+
+    /// Prints the data of `DirichletClocks/Recovery.lean`: the training half of seed 11 in words
+    /// of 368 bits, the lowest first, and its staircase.
+    /// `cargo test --release -- --ignored print_recovery11 --nocapture`.
+    #[test]
+    #[ignore = "prints the Lean data"]
+    fn print_recovery11() {
+        let bits = training_bits(11);
+        println!("def mask11 : ℕ := fromWords 368 [");
+        let words: Vec<String> = bits
+            .chunks(368)
+            .map(|word| {
+                let digits: String = (0..92)
+                    .rev()
+                    .map(|i| {
+                        let digit = (0..4).filter(|j| word.get(4 * i + j) == Some(&true)).map(|j| 1 << j).sum::<u32>();
+                        char::from_digit(digit, 16).unwrap()
+                    })
+                    .collect();
+                format!("  0x{digits}")
+            })
+            .collect();
+        println!("{}]", words.join(",\n"));
+        let (rows, cols) = staircase(&bits);
+        for (name, list) in [("rows11", rows), ("cols11", cols)] {
+            let items: Vec<String> = list.iter().map(u32::to_string).collect();
+            println!("def {name} : List ℕ := [{}]", items.join(", "));
+        }
+    }
+
+    const LEAN_RECOVERY: &str = include_str!("../../../src/Transformer/DirichletClocks/Recovery.lean");
+
+    /// The text between `header` and the next `]` of `Recovery.lean`.
+    fn lean_list(header: &str) -> &'static str {
+        let (_, rest) = LEAN_RECOVERY.split_once(header).expect("the header");
+        rest.split_once(']').expect("the end of the list").0
+    }
+
+    /// The mask `mask11` of `Recovery.lean` is the training half of seed 11, one bit per cell
+    /// `a · 96 + (b − 1)`, in words of 368 bits written with 92 hex digits, the lowest first.
+    #[test]
+    fn lean_mask11_is_the_training_half() {
+        let mut bits = vec![false; 26 * 368];
+        for (w, word) in lean_list("def mask11 : ℕ := fromWords 368 [").split(',').enumerate() {
+            let hex = word.trim().strip_prefix("0x").expect("a hex word");
+            assert_eq!(hex.len(), 92);
+            for (i, c) in hex.chars().rev().enumerate() {
+                let digit = c.to_digit(16).expect("a hex digit");
+                for j in (0..4).filter(|j| (digit >> j) & 1 == 1) {
+                    bits[w * 368 + 4 * i + j] = true;
+                }
+            }
+        }
+        assert!(bits[P * (P - 1)..].iter().all(|&x| !x));
+        bits.truncate(P * (P - 1));
+        assert_eq!(bits.iter().filter(|&&x| x).count(), HALF);
+        assert_eq!(bits, training_bits(11));
+    }
+
+    /// The lists `rows11` and `cols11` of `Recovery.lean` are the staircase made here.
+    #[test]
+    fn lean_staircase11_is_generated() {
+        let list = |name: &str| -> Vec<u32> {
+            let header = format!("def {name} : List ℕ := [");
+            lean_list(&header).split(',').map(|x| x.trim().parse().expect("a number")).collect()
+        };
+        assert_eq!((list("rows11"), list("cols11")), staircase(&training_bits(11)));
     }
 
     #[test]
