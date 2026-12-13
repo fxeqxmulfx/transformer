@@ -21,6 +21,7 @@ function texts(article: Article): string[] {
       section.title,
       ...section.paragraphs,
       ...(section.closingParagraphs ?? []),
+      ...(section.footnotes ?? []),
       ...(section.sources ?? []).map((source) => source.label),
       ...(section.table ? [section.table.caption, ...section.table.headings, ...section.table.rows.flat()] : []),
     ]),
@@ -36,6 +37,7 @@ function skeleton(article: Article) {
     sections: article.sections.map((section) => ({
       paragraphs: section.paragraphs.length,
       closing: section.closingParagraphs?.length ?? 0,
+      footnotes: section.footnotes?.length ?? 0,
       dirichlet: section.dirichlet,
       related: section.relatedArticle,
       sources: section.sources?.map((source) => source.href),

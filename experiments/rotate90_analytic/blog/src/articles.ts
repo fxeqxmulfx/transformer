@@ -38,6 +38,8 @@ export interface Article {
     readonly pseudocode?: string;
     readonly listing?: { readonly label: string; readonly text: string };
     readonly closingParagraphs?: readonly string[];
+    /** Notes printed at the end of the section; the text marks each with ¹, ², …, and so does its note. */
+    readonly footnotes?: readonly string[];
     readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
     readonly capriMilliGraph?: true | "division";

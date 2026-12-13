@@ -1,5 +1,5 @@
 import type { Article } from "./articles.ts";
-import { aboveSpan, answer61, answerSpan, crossed, early, end, heldLift, main, mains, marginSpan, mostWrong, late23, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
+import { aboveSpan, answer61, answerSpan, concSpan, crossed, early, end, heldLift, main, mains, marginSpan, mostWrong, late23, partSpan, seed23, seedOf, start, stop, takeSpan, traced, trainMarginSpan, weakest } from "./dirichlet-facts.ts";
 import { runs } from "./dirichlet-runs.ts";
 import { lapses } from "./figures/dirichlet-loss.ts";
 import { numbers } from "./i18n.ts";
@@ -62,20 +62,46 @@ const UNIT_TABLE = {
   ]),
 };
 
+const PROVED = "Proved in Lean";
+const CHECKED = "Proved in Lean, checked on the runs";
+const MEASURED = "Measured on the ten seeds";
+const SUPPOSED = "Working hypothesis";
+const STATUS_TABLE = {
+  caption: "What this note proves, what it measures and what it supposes.",
+  headings: ["Statement", "Status"],
+  rows: [
+    ["5 is the smallest primitive root modulo 97, and its logarithm turns multiplication modulo 97 into addition modulo 96", PROVED],
+    ["The waves on 96 points and the 96 characters are orthogonal, and χ₄₈ is the Legendre symbol", PROVED],
+    ["The clock's margin is 1 − cos(2π/96) for k = 1, 0 for k = 12 and 48 for all 48 frequencies", PROVED],
+    ["For |h| ≤ 1, SiLU(h) is within |h|⁶ / 100 of h/2 + h²/4 − h⁴/48, and a product of three waves of frequency k contains one wave of the clock, shifted by φu − φv − φw", PROVED],
+    ["Anything that scores the candidates through a/(bq) alone is a clock", CHECKED],
+    ["A clock that is right on one cell is right on all of them", CHECKED],
+    ["The a, b and rest parts lift the answers by exactly 0 over the whole table", CHECKED],
+    ["A held-out loss below ln 2 / 4,656 makes every hidden answer right", CHECKED],
+    ["Written with exp(2πi · q / 97), the table of division is flat, and the nuclear-norm method never fills it in from a part", PROVED],
+    ["Written through any character, the table is filled in from the training half of seed 11", PROVED],
+    ["Every seed answers every cell for 1,000 epochs in a row, and its units concentrate on a few frequencies with aligned phases", MEASURED],
+    [`At the stop every hidden answer is right, on each seed's weakest cell by a margin of ${two(marginSpan[0])} to ${two(marginSpan[1])}`, MEASURED],
+    [`Of the ten seeds, ${crossed.length} end their runs below ln 2 / 4,656, and seed 23 goes wrong again after its stop`, MEASURED],
+    ["H1: the held-out loss goes to 0", SUPPOSED],
+    ["H2: the units approach the Dirichlet basis", SUPPOSED],
+  ],
+};
+
 export const dirichletClocks: Article = {
   id: "capri-micro-dirichlet-clocks",
   title: "Capri-Micro divides with Dirichlet clocks (WIP)",
   lead: "Train a one-block network on half of the table a / b mod 97 and it fills in the other half. How can it answer 68 / 52 when it never saw that pair? The answer runs through waves that Dirichlet built in 1837 to study prime numbers.",
   topic: "experiments",
   createdAt: "2026-12-13T19:39:52Z",
-  updatedAt: "2026-12-13T21:32:04Z",
+  updatedAt: "2026-12-13T22:04:08Z",
   minutes: 45,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Micro, one block of width 128, is trained with plain Adam on a random half of the 9,312 cells of a / b mod 97. On each of the 10 seeds we ran, it reaches a stretch of 1,000 epochs in which it answers every cell of the other half. Inside, its hidden units respond to Dirichlet characters, waves over the discrete logarithm, and their votes add up to a clock that strikes at the answer. Every unseen answer is a quotient the model has already seen, on other pairs.",
-        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound, proved in Lean, shows that every held-out answer is right, and three of the ten seeds got there. H2: the hidden units learn exactly this basis.",
+        "Two working hypotheses are supported by these runs but not proved. H1: the held-out loss goes to 0; whenever it is below ln 2 / 4,656 ≈ 1.5 × 10⁻⁴, a one-line bound, proved in Lean, shows that every held-out answer is right, and three of the ten seeds got there. H2: as training goes on, the hidden units approach exactly this basis: each comes to read one character, the same for a, b and q, with its phases lined up.",
       ],
     },
     {
@@ -255,12 +281,17 @@ export const dirichletClocks: Article = {
     {
       title: "Have networks been caught doing this before?",
       paragraphs: [
-        "Yes, for addition. Nanda et al. reverse-engineered a one-layer transformer trained on addition modulo 113 and found it computing with sines and cosines at five key frequencies, combined through the same trigonometric identities. Morwani et al. proved that one-hidden-layer networks with the bend x² that reach the maximum margin, measured in a particular norm, on the whole addition table of ℤ_p for a prime p consist of units with a single frequency whose phases add up, and use every frequency; they also note that ReLU networks trained with weight decay come out nearly, but not exactly, single-frequency.",
+        "Yes, and not only for addition. Nanda et al. reverse-engineered a one-layer transformer trained on addition modulo 113 and found it computing with sines and cosines at five key frequencies, combined through the same trigonometric identities. Chughtai, Chan and Nanda then showed that this is one case of an algorithm for composition in any finite group, and found it in networks trained on seven groups: map each input to a matrix of an irreducible representation of the group, multiply the two matrices, and score each candidate c by a character, the trace of the representation at (ab)c⁻¹. For the cyclic group of addition modulo 113, the representations are rotations by multiples of 2πk/113, and the algorithm is the Fourier algorithm of Nanda et al.",
+        `Our task is of the same kind. The nonzero remainders under multiplication modulo 97 form a cyclic group of order 96, generated by 5, and its irreducible representations over the complex numbers are exactly the 96 Dirichlet characters. Chughtai et al. work over the real numbers, where for k from 1 to 47 the characters χₖ and χ₉₆₋ₖ merge into one rotation of the plane, whose character is 2 cos(2π · k · log x / 96), and χ₄₈ is the sign representation; that is why the clock needs only the frequencies 1 to 48. Division a / b is composition a · b⁻¹, which only renames the second input, so the clock of Figure 4 is what their algorithm outputs for this group, read through the logarithm.¹ They also report what they call weak universality: networks trained on one group from different seeds learn different sets of representations, and even different numbers of them. The table of units in the previous section shows the same thing here.`,
+        "Morwani et al. proved that one-hidden-layer networks with the bend x² that reach the maximum margin, measured in a particular norm, on the whole addition table of ℤ_p for a prime p consist of units with a single frequency whose phases add up, and use every frequency; they also note that ReLU networks trained with weight decay come out nearly, but not exactly, single-frequency.",
         "Our setting differs in almost every respect: SiLU and normalization instead of x², half of the table instead of all of it, a circle of 96 notches instead of a prime, and Adam without any penalty instead of a maximum-margin problem. Their theorem does not apply here. Still, the comparison is telling. Our units match theirs in the alignment, nearly match in the single frequency, and differ in using only a handful of frequencies, as the key frequencies of Nanda et al. do.",
-        "So here is the second working hypothesis of this note. H2: trained until it has held every answer for 1,000 epochs, Capri-Micro's units are in the Dirichlet basis: each reads one character of a and the same character of b, writes the same character of q, and lines up its phases. The ten seeds support it, with the caveat that the units are far from pure. We have no proof.",
+        `So here is the second working hypothesis of this note. H2: as training goes on, Capri-Micro's units approach the Dirichlet basis: each comes to read one character of a, the same character of b, writes the same character of q, and lines up its phases. At the stop they are not there yet: in the median unit, the dominant frequency holds ${Math.round(100 * concSpan[0])}% to ${Math.round(100 * concSpan[1])}% of the power. We have no proof.`,
       ],
+      footnotes: ["¹ Zhong et al. already call the algorithm of Nanda et al. the Clock. They also found networks trained on modular addition that compute a different algorithm, which they call the Pizza; we have not looked for one in our seeds."],
       sources: [
         { label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" },
+        { label: "Chughtai, Chan and Nanda, A toy model of universality: reverse engineering how networks learn group operations (arXiv 2302.03025)", href: "https://arxiv.org/abs/2302.03025" },
+        { label: "Zhong et al., The clock and the pizza: two stories in mechanistic explanation of neural networks (arXiv 2306.17844)", href: "https://arxiv.org/abs/2306.17844" },
         { label: "Morwani et al., Feature emergence via margin maximization: case studies in algebraic tasks (arXiv 2311.07568)", href: "https://arxiv.org/abs/2311.07568" },
       ],
     },
@@ -277,7 +308,7 @@ export const dirichletClocks: Article = {
         `A diagonal. With rows and columns placed by their logarithm, the answer in a cell depends only on its row minus its column, counted around the circle of 96, so the cells with one answer form a stripe at 45 degrees that wraps around the edges of the table. This is the renaming of Power et al. made visible: the table of division has become the table of subtraction modulo 96. Every stripe is roughly half grey and half white; the random half holds ${answerSpan[0]} to ${answerSpan[1]} cells of each nonzero answer.`,
         "Now count what the training half pins down. A network that merely memorized it would know nothing about the 4,656 hidden cells: their 97 scores each, 451,632 numbers in all, could be anything without changing a single training score. A clock has no such freedom. Its score for candidate q on cell (a, b) is f(d), one function on 96 notches shared by every cell, and seed 11's clock is mostly nine frequencies, a weight and a phase each, about 18 numbers. Better still, whether a clock answers a cell correctly does not depend on the cell at all. On every cell with a ≠ 0, the 96 nonzero candidates sit at the 96 notches d = 0, 1, …, 95, once each, so the answer wins exactly when f(0) beats every other value of f. A clock that is right on one such cell is right on all of them, seen or hidden.",
         "That is how the clock carries what the network learned to cells it never saw. Notice that it took the right coordinates. A standard generic method for filling in a partly known table, completion by minimum nuclear norm, fills in the missing entries so that the whole table is as simple as possible, roughly meaning close to a sum of a few tables of the form column times row; we will not need the exact definition. Encode each answer q by the arrow exp(2πi · q / 97), the plain wave on the remainders that knows nothing of logarithms. Then the 96 columns of the table are perpendicular to each other and all of the same length, as far from simple as a table can be, and we proved in Lean that the method then prefers some other table to the true one, from any part of it that leaves out even one cell.",
-        "Encode the answer through a character instead. χₖ(a/b) = χₖ(a) · χ̄ₖ(b) is a column times a row, the simplest table there is. For a ≠ 0, any entry follows from three others, χₖ(a′/b′) = χₖ(a′/b) · χₖ(a/b′) / χₖ(a/b), so chains of known cells reach all the rest. For seed 11 we proved in Lean that the nuclear-norm method then returns the true table [χₖ(a/b)] on the cells with a, b ≠ 0, for every k. What the proof takes from the training half is one chain of a particular shape: a path that alternates between columns and rows, b₀, a₀, b₁, a₁, …, visits each of the 96 nonzero columns and the 96 nonzero rows once, and steps only along training cells. Such a path connects every row with every column, and its cells (aᵢ, bᵢ) put a known cell in each row and each column; together these two facts pin the method to the true table. The data are the same in both encodings. The coordinates make the difference.",
+        "Encode the answer through a character instead. χₖ(a/b) = χₖ(a) · χ̄ₖ(b) is a column times a row, the simplest table there is. For a ≠ 0, any entry follows from three others, χₖ(a′/b′) = χₖ(a′/b) · χₖ(a/b′) / χₖ(a/b), so chains of known cells reach all the rest. For seed 11 we proved in Lean that the nuclear-norm method then returns the true table [χₖ(a/b)] on the cells with a, b ≠ 0, for every k. What the proof takes from the training half is one chain of a particular shape: a path that alternates between columns and rows, b₀, a₀, b₁, a₁, …, visits each of the 96 nonzero columns and the 96 nonzero rows once, and steps only along training cells. Such a path connects every row with every column, and its cells (aᵢ, bᵢ) put a known cell in each row and each column; together these two facts pin the method to the true table. The data are the same in both encodings. The coordinates make the difference. The analogy has a limit, though: the theorem is about a convex method that is given the character coordinates, while the network neither runs that method nor is given the coordinates, and how it finds them is what H2 leaves open.",
         "A remark on row 0. The remainder 0 has no logarithm, so the cells (0, b), whose answer is always 0, and the candidate q = 0 on every cell lie outside the clock. The network handles them with its other parts, and at the stop every seed answers all of row 0 correctly.",
         `That would be the end of the story if the network's scores were a pure clock. They are not. Subtract the clock and what remains still contains a part that depends on a alone, a part that depends on b alone, and a rest that depends on the whole cell. Unlike the clock, those parts are fitted on the training half only, and on a hidden cell nothing holds them in check. On seed 11's weakest hidden cell, which is (68, 52) itself, the clock puts the answer ${weakest.parts[0].toFixed(1)} ahead of the strongest rival, ${weakest.rival}, and the other parts eat all of that lead but ${weakest.margin.toFixed(2)}. How much they eat, seed by seed, is the next question.`,
       ],
@@ -328,7 +359,10 @@ export const dirichletClocks: Article = {
     {
       title: "What is still open?",
       paragraphs: [
-        "Here is where things stand. The arguments of this note are proved in Lean; the numbers it reads off the runs and the figures are measurements, not theorems. The proofs cover the mathematics of the opening sections: the discrete logarithm with 5 as the smallest primitive root, the orthogonality of the waves and of the characters, χ₄₈ as the Legendre symbol, the margins of k = 1, of k = 12 and of all 48 frequencies, and the wave that one unit votes into the clock, with a bound on how far SiLU strays from its first terms. They cover the four arguments the later sections rest on, each of which we also checked against the runs: anything that scores the candidates through a/(bq) alone is a clock; a clock that is right on one cell is right on all of them; the a, b and rest parts lift the answers by exactly 0 over the whole table; and a held-out loss below ln 2 / 4,656 means that every hidden answer is right. And they cover two statements about filling in tables: the table of division written with the plain wave exp(2πi · q / 97) is flat, so the nuclear-norm method never fills it in from a part, while written through any character it is filled in from the training half of seed 11. Two hypotheses are supported by the ten seeds and not proved: H1, the held-out loss goes to 0, and H2, the units learn the Dirichlet basis.",
+        "Here is where things stand. The arguments of this note are proved in Lean; the numbers it reads off the runs are measurements, not theorems; and two statements are working hypotheses, supported by the ten seeds and not proved. The table sorts them.",
+      ],
+      table: STATUS_TABLE,
+      closingParagraphs: [
         "The deepest gap is the one H2 papers over. Nothing in Capri-Micro knows about logarithms, primitive roots or Dirichlet. Its loss is a sum of softmax terms over 4,656 cells, and its units add an embedding of a to a turned embedding of b and bend the sum. Yet by epoch 250 most of seed 11's unit strength sits in units that read one character each, with their phases lined up. Something in the gradient of that loss prefers the characters, and we have not found what.",
         "So the question to end on is the one Figure 5 raised. When a network that can only add and bend is trained on half of a division table, why does it reach for the waves that Dirichlet built to count primes?",
       ],

@@ -150,6 +150,8 @@ h1, h2, h3, p, figure { margin: 0; }
 .article-table tbody th { font-weight: 560; }
 .reader-section .article-source { font-size: .91rem; }
 .article-source a { color: var(--accent); text-underline-offset: .15em; }
+.article-footnotes { margin-top: 1.1rem; padding-top: .55rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem; }
+.article-footnotes p { margin: .35rem 0; }
 .division-demo {
   display: grid;
   gap: .9rem;

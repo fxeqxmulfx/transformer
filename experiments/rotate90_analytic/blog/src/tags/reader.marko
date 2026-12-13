@@ -91,6 +91,9 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.dirichlet === "loss")><DirichletLoss lang=lang/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
+      <if=section.footnotes>
+        <div class="article-footnotes"><for|note| of=section.footnotes><p>${note}</p></for></div>
+      </if>
       <for|source| of=section.sources>
         <p class="article-source"><a href=source.href rel=(source.href.includes("/assets/") ? "enclosure" : undefined)>${source.label}</a></p>
       </for>
