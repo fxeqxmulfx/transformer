@@ -57,3 +57,13 @@ import Transformer
 #print axioms Transformer.DirichletClocks.log_even_iff_isSquare
 #print axioms Transformer.DirichletClocks.chi_48_eq_one_iff
 #print axioms Transformer.DirichletClocks.chi_48_eq_legendreSym
+#print axioms Transformer.DirichletClocks.log_div_mul
+#print axioms Transformer.DirichletClocks.chi_div_mul
+#print axioms Transformer.DirichletClocks.re_chi_div_mul
+#print axioms Transformer.DirichletClocks.notch_div
+#print axioms Transformer.DirichletClocks.notch_bijOn
+#print axioms Transformer.DirichletClocks.clock_right_iff
+#print axioms Transformer.DirichletClocks.clock_right_iff_right
+#print axioms Transformer.DirichletClocks.notch_eq_of_div_eq
+#print axioms Transformer.DirichletClocks.card_cells_div_eq
+#print axioms Transformer.DirichletClocks.existsUnique_clock

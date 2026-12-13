@@ -5,6 +5,7 @@ public import Transformer.DirichletClocks.Characters
 public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Legendre
 public import Transformer.DirichletClocks.Log97
+public import Transformer.DirichletClocks.Notches
 public import Transformer.DirichletClocks.Waves
 
 /-!
@@ -28,4 +29,7 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
   the remainders?*, § *What does division do to the arrows?*).
 * `Legendre`: every character modulo 97 is `χₖ` for exactly one `k`, and `χ₄₈` is the Legendre
   symbol, `+1` on the squares (§ *What does a wave look like on the remainders?*).
+* `Notches`: the candidates of a cell sit at the 96 notches once each, so a clock right on one cell
+  is right on all, and scores that depend only on `a / (bq)` form a clock (§ *How do you combine the
+  hints?*, § *How can it answer a pair it never saw?*).
 -/
