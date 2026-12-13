@@ -3,6 +3,7 @@ module
 public import Transformer.DirichletClocks.Certificate
 public import Transformer.DirichletClocks.Characters
 public import Transformer.DirichletClocks.Ledger
+public import Transformer.DirichletClocks.Legendre
 public import Transformer.DirichletClocks.Log97
 public import Transformer.DirichletClocks.Waves
 
@@ -25,4 +26,6 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
 * `Characters`: the Dirichlet characters `χₖ(a) = exp(2πi · k · log a / 96)`, multiplicative,
   orthogonal and a basis, with `χₖ(a / b) = χₖ(a) · conj χₖ(b)` (§ *What does a wave look like on
   the remainders?*, § *What does division do to the arrows?*).
+* `Legendre`: every character modulo 97 is `χₖ` for exactly one `k`, and `χ₄₈` is the Legendre
+  symbol, `+1` on the squares (§ *What does a wave look like on the remainders?*).
 -/

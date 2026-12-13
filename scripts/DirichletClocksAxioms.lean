@@ -50,3 +50,10 @@ import Transformer
 #print axioms Transformer.DirichletClocks.chi_div
 #print axioms Transformer.DirichletClocks.chi_one_values
 #print axioms Transformer.DirichletClocks.chi_one_hidden
+#print axioms Transformer.DirichletClocks.mulChar_ext_five
+#print axioms Transformer.DirichletClocks.existsUnique_chi
+#print axioms Transformer.DirichletClocks.chi_injective
+#print axioms Transformer.DirichletClocks.chi_48_eq_neg_one_pow
+#print axioms Transformer.DirichletClocks.log_even_iff_isSquare
+#print axioms Transformer.DirichletClocks.chi_48_eq_one_iff
+#print axioms Transformer.DirichletClocks.chi_48_eq_legendreSym
