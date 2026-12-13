@@ -10,7 +10,7 @@ const starts = [
   "/** Sum over aligned groups",
   "/** Attention runs as batched",
   "template <typename T> __global__ void silu(",
-  "__device__ uint64_t mix64(",
+  "__host__ __device__ uint64_t mix64(",
   "// ---- The model and its training.",
   "  /** The same product for `items` items",
   "  /** The table normalized",
