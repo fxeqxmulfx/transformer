@@ -102,3 +102,10 @@ import Transformer
 #print axioms Transformer.DirichletClocks.exists_perm_unitTrain11
 #print axioms Transformer.DirichletClocks.returned_div11
 #print axioms Transformer.DirichletClocks.returned_chi11
+#print axioms Transformer.DirichletClocks.sum_sq_rmsNorm_le
+#print axioms Transformer.DirichletClocks.sum_sq_quarterTurn
+#print axioms Transformer.DirichletClocks.abs_sum_mul_le
+#print axioms Transformer.DirichletClocks.abs_score_le
+#print axioms Transformer.DirichletClocks.log_le_crossEntropy
+#print axioms Transformer.DirichletClocks.numeric_floor
+#print axioms Transformer.DirichletClocks.crossEntropy_score_gt

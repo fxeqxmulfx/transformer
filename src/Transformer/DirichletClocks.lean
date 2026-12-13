@@ -7,6 +7,7 @@ public import Transformer.DirichletClocks.ClockMargins
 public import Transformer.DirichletClocks.Ledger
 public import Transformer.DirichletClocks.Legendre
 public import Transformer.DirichletClocks.Log97
+public import Transformer.DirichletClocks.LossFloor
 public import Transformer.DirichletClocks.Model
 public import Transformer.DirichletClocks.Notches
 public import Transformer.DirichletClocks.Products
@@ -49,4 +50,6 @@ order of its sections; the arguments about a network's scores hold for any score
   parts, and the clock's lead as a bound on the mean margin (§ *What eats the clock's lead?*).
 * `Certificate`: a mean held-out cross-entropy below `log 2 / N` makes every held-out answer
   right (§ *Does the answer stay right?*).
+* `LossFloor`: no score exceeds `(2 + 1/√2) · 128 ≈ 346` in size, so the loss of every cell stays
+  above `10⁻²⁹⁹` and the held-out loss never reaches 0 (§ *Does the answer stay right?*, H1).
 -/
