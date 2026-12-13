@@ -9,10 +9,11 @@ about them (`rank_one_and_flat_sixTasks`):
 - each of the four tasks that grok has a character readout of rank 1;
 - the other two are flat through every nontrivial additive character.
 
-For `a³ + a b` the readout-free bound covers every readout. For `a² + a b + b²` nothing is proved
-beyond the additive characters. So the question here is whether some other readout makes
-`a² + a b + b²` low-rank. A second program (the last section) asks how large the constant of a
-readout-free bound can be for each task.
+For `a³ + a b` the readout-free bound covers every readout. For `a² + a b + b²` the readout-free
+bound proved later is weaker, `O(p^{7/8})` (`review/flat_spectrum.md`, XS5). So the question here
+is whether some other readout makes `a² + a b + b²` low-rank. A second program asks how large
+the constant of a readout-free bound can be for each task, and a third (the last section) whether
+the four-variable estimate that would make that constant `O(√p)` for `a² + a b + b²` holds.
 
 ## What is measured
 
@@ -131,8 +132,9 @@ for `P(a) + a b` only, `sum_norm_sq_sum_poly_add_mul_le`: for `deg P ≥ 2`, eve
     Σ_a |Σ_b ρ(P(a) + a b) h(b)|² ≤ C ‖ρ‖² ‖h‖²,   C = 1 + √((deg P − 1)(2p − 1)).
 
 For a task `f`, let `C(f, p)` be the least `C` for which this holds with `f` in place of
-`P(a) + a b`. For `a² + a b + b²` no bound below `p − 1` is known, and that one holds for every
-flat task, `a b` included, which attains it (`review/flat_spectrum.md`, XS5, by hand). The second
+`P(a) + a b`. Every flat task has `C ≤ p − 1`, and `a b` attains it (`review/flat_spectrum.md`,
+XS5, by hand). For `a² + a b + b²` Lean proves `C ≤ √(8p + √7 p^{7/4})`, below `p − 1` from
+`p = 83` on (`norm_sum_quad_readout_sq_le`); this was added after the runs below. The second
 program, `every_readout`, asks how large `C(f, p)` is for each of the six tasks.
 
 ### What is measured
@@ -191,3 +193,80 @@ What the runs found:
 - An ascent finds local maxima, so a larger value may exist at every prime.
 - Ten primes up to 307 say nothing about the limit. The slope 0.24 is a fit, not a rate, and it does
   not show `C(a² + a b + b², p) = o(p)`.
+
+## The four-variable estimate for `a² + a b + b²`
+
+The Lean bound above comes from the energy of the row correlations
+`M(a, a') = Σ_{f(a, b) = f(a', b')} h(b) conj h(b')`: `C ≤ (Σ |M|²)^{1/2} / ‖h‖²`, and Lean proves
+`Σ |M|² ≤ (8p + √7 p^{7/4}) ‖h‖⁴` for centered `h`. A bound `Σ |M|² = O(p) ‖h‖⁴` would give
+`C = O(√p)`. It is a sum over four variables,
+
+    Σ |M|² = Σ_{b,d,b',d'} h(b) conj h(d) conj h(b') h(d') N(b, d, b', d'),
+
+where `N` counts the `(a, a')` with `f(a, b) = f(a', b')` and `f(a, d) = f(a', d')`
+(`review/flat_spectrum.md`, XS5). The third program, `four_cycles`, asks two questions. Does
+`O(p) ‖h‖⁴` hold? And can it hold as a bound on a matrix, which would let a proof forget that the
+four arguments are `h`, `conj h`, `conj h`, `h`?
+
+### What is measured
+
+- **The estimate itself.** An ascent over centered `h` maximizes `Σ |M|² / ‖h‖⁴`. Each step
+  replaces `h` by the centered, normalized `∇ + 4 Σ |M|² · h`, where `∇` is the gradient in
+  `conj h`. Every iterate is a centered unit vector, so the largest value reached is a lower bound
+  on the best constant. The starts are `[x = 0]`, `ψ(c x²)` for `c = 1, 2, 3`, the indicator of
+  `[0, p/2)` and 16 random vectors, with 150 steps each.
+- **Matrix norms.** The four variables can be paired in three ways. Each pairing makes `N` a
+  `p² × p²` matrix, and `h ⊗ conj h` (or `h ⊗ h`) lies in the arrays with zero row and column
+  sums. Power iteration, 300 steps on the square of the projected matrix, gives a lower bound on
+  its norm there for:
+  - `(b, d) | (b', d')`: `N` itself, and its generic part `A`, which is Lean's
+    `quadCycleGeneric` (`N − 1` where `(b − d)² ≠ (b' − d')²`, 0 elsewhere);
+  - `(b, b') | (d, d')`;
+  - `(b, d') | (d, b')`, only for `p ≤ 61` because a step costs `O(p⁴)`.
+
+### Runs
+
+`cargo run --release --bin four_cycles -- 29 31 59 61 97 101 149 151` writes
+`runs/four_cycles/p<p>.md`. It takes 86 s on 12 threads.
+
+### Result
+
+Every entry is divided by `p`:
+
+| `p` | `p mod 3` | `Σ \|M\|² / ‖h‖⁴` found | `N`, `(b, d) \| (b', d')` | its generic part `A` | `(b, b') \| (d, d')` | `(b, d') \| (d, b')` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 29 | 2 | 3.685 | 28.000 | 3.052 | 27.034 | 4.706 |
+| 31 | 1 | 3.794 | 30.069 | 2.935 | 29.032 | 5.380 |
+| 59 | 2 | 3.770 | 58.000 | 3.765 | 57.017 | 5.168 |
+| 61 | 1 | 3.664 | 60.034 | 3.510 | 59.016 | 5.618 |
+| 97 | 1 | 3.536 | 96.021 | 3.671 | 95.010 | |
+| 101 | 2 | 3.455 | 100.000 | 3.880 | 99.010 | |
+| 149 | 2 | 3.386 | 148.000 | 3.932 | 147.007 | |
+| 151 | 1 | 3.366 | 150.013 | 3.770 | 149.007 | |
+
+What the runs found:
+
+- **The estimate holds numerically with constant about 4.** The largest `Σ |M|² / ‖h‖⁴` found
+  stays between 3.4`p` and 3.8`p` and falls slowly from 31 to 151. If that is the truth,
+  `C ≤ 2√p`.
+- **It does not hold as a bound on `N` in either measured pairing.** In `(b, d) | (b', d')` the
+  norm is `p (p − 1)`, exactly for `p ≡ 2 mod 3` and slightly more for `p ≡ 1 mod 3`. In
+  `(b, b') | (d, d')` it is `(p − 1)²`. Both are of the trivial order `p²`. Both pairings contain a
+  family where every pair of points shares about `p` cycles: `b = d` in the first and `b = b'` in
+  the second. On such a family `h ⊗ conj h` has total weight `‖h‖²`, which costs about
+  `p ‖h‖⁴` (in the first pairing Lean's `norm_sum_quadCycleResidual_le` bounds all pairs with
+  `(b − d)² = (b' − d')²` by `8p ‖h‖⁴`), but a general array can concentrate on it.
+- **The generic part does hold as a matrix bound, numerically.** With the pairs
+  `(b − d)² = (b' − d')²` removed, the norm is 2.9–3.9`p`, and 3.5–3.9`p` from `p = 59` on with no
+  upward trend. Together with Lean's `8p` for the removed pairs, a bound `‖A‖ ≤ K p` on the
+  arrays with zero row and column sums would give `Σ |M|² ≤ (8 + K) p ‖h‖⁴` and `C = O(√p)`.
+- **The pairing `(b, d') | (d, b')` is between the two** at 4.7–5.6`p` up to 61, too few primes to
+  tell whether it grows.
+
+### What this does not show
+
+- Every number is a lower bound: an ascent and power iteration can stop below the maximum. The
+  flat ratios are evidence for `O(p)`, not upper bounds, and eight primes up to 151 say nothing
+  about the limit.
+- Nothing here proves `‖A‖ = O(p)`. `A(x, y) = η(Δ(x, y))` is a `±1` matrix of size `p²`, and
+  its norm is `O(p)` only with square-root cancellation over all four variables.

@@ -11542,6 +11542,29 @@ The bound is below `p − 1` for every `p ≥ 83` and above it for `p ≤ 82`. A
 absorbs these pairs. Everything in this paragraph except the numbers at 97 and 307 and the
 comparison with `p − 1` is in Lean.
 
+**What `O(√p)` needs.** `C = O(√p)` would follow from `Σ |M|² = O(p) ‖h‖⁴`, the four-variable
+estimate. The route above cannot reach it. Cauchy–Schwarz in `x` squares the problem, so even
+the optimal two-variable bound `|W(y, z)| = O(p)` off the exceptional pairs would give only
+`|Σ Φ conj Φ A| = O(p^{3/2}) ‖h‖⁴` and `C = O(p^{3/4})`. That bound is itself beyond one-variable
+Weil: for fixed `y, z` each nondegenerate fiber of `W` is, up to `± 1`, minus the trace of
+Frobenius of an elliptic curve, and `W` sums these over a one-parameter family of curves.
+Numerically (`experiments/six_task_readouts`, `four_cycles`, primes 29 to 151; every value is a
+lower bound from an ascent or from power iteration):
+
+- the estimate looks true with constant about 4: the largest `Σ |M|²` an ascent over centered
+  `h` finds is 3.4–3.8`p ‖h‖⁴`, which would give `C ≤ 2√p`;
+- it does not hold as a bound on the matrix `N`. With `x = (b, d)` against `y = (b', d')`, the
+  norm of `N` on arrays with zero row and column sums, where `h ⊗ conj h` lies, is `p (p − 1)`.
+  Pairing `(b, b')` with `(d, d')` gives `(p − 1)²`. The cause is the families `b = d`, and
+  `b = b'`, where every pair shares about `p` cycles; `h ⊗ conj h` pays only `O(p) ‖h‖⁴` there;
+- the generic part looks like a matrix bound: with the pairs `(b − d)² = (b' − d')²` removed,
+  the norm of `A` on those arrays is 3.5–3.9`p` from `p = 59` to 151, with no upward trend.
+
+So the gap is one statement: `‖A‖ ≤ K p` on the arrays with zero row and column sums, for the
+`p² × p²` matrix `A(x, y) = η(Δ(x, y))` on the generic pairs. With Lean's `8p` for the other
+pairs, it gives `Σ |M|² ≤ (8 + K) p ‖h‖⁴`. It asks for square-root cancellation over all four
+variables, and no route tried here gives it.
+
 **Tao's classification.** Tao (`papers/arXiv-1211.2894v4/main.tex`, Theorem 1) shows that
 every polynomial `f(a, b)` of bounded degree over a finite field of large characteristic is of at
 least one of three kinds:
@@ -11567,7 +11590,8 @@ least-squares line through the ten values from 29 to 307 on log–log axes has s
 
 So for `a² + a b + b²` the proved bound is `C ≤ √(8 p + √7 p^{7/4})`, about `1.63 p^{7/8}`,
 while the numerical lower bounds above grow like `p^{0.24}`. It separates the task from `a b`
-for `p ≥ 83`, but only by a few percent at the paper's `p = 97`.
+for `p ≥ 83`, but only by a few percent at the paper's `p = 97`. The four-variable estimate
+that would give `O(√p)` holds numerically and is open.
 
 ### Lean
 
