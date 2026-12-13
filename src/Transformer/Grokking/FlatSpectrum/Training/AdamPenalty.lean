@@ -13,8 +13,8 @@ the penalty
 
     h(t) = −|t| − log(1 − λ|t|) / λ = λ t²/2 + λ² |t|³/3 + λ³ t⁴/4 + …   (`adamPenalty`),
 
-so a limit is a critical point of `L + ε Σ h`; WD17 checks this rewriting on paper, and it is
-not formalized here. Near `0` the penalty is the weight decay `λ t²/2`, and it blows up at the
+so a limit is a critical point of `L + ε Σ h` (`hasFDerivAt_add_adamPenalty_eq_zero` in
+`AdamCritical`). Near `0` the penalty is the weight decay `λ t²/2`, and it blows up at the
 wall `λ |t| = 1` of the box of Xie and Li.
 
 This file bounds `h` on both sides of `λ t²/2` (`adamPenalty_lower`, `adamPenalty_le`): the

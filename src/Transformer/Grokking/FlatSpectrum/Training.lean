@@ -83,6 +83,7 @@ public import Transformer.Grokking.FlatSpectrum.Training.Scope
 public import Transformer.Grokking.FlatSpectrum.Training.AdamPenalty
 public import Transformer.Grokking.FlatSpectrum.Training.AdamSpread
 public import Transformer.Grokking.FlatSpectrum.Training.AdamNuclear
+public import Transformer.Grokking.FlatSpectrum.Training.AdamCritical
 
 /-! Training the pure factorization with weight decay, `review/flat_spectrum.md`, Lemma 1's
 modeling step and *Training reaches the optimal fit* (added).
@@ -167,10 +168,10 @@ factorization of width one is a decayed minimum (`not_isDecayedMin_width_one`).
 
 AdamW with `ε > 0` (WD17). A limit of AdamW with weight decay `λ` is a critical point of
 `L + ε Σ h` for the penalty `h(t) = −|t| − log(1 − λ|t|)/λ` of every real coordinate
-(`adamPenalty`; on paper). Lemma 1 holds for `h` with the weight `λ` and an infimum in place of
-the minimum: `λ ‖X‖_S1` is the infimum of `Σ h(U) + Σ h(V)` over the factorizations
-`X = U Vᴴ` of every width inside the box `λ|·| < 1` (`mul_nuclearNorm_isGLB`), approached by
-spreading the columns thin (`spread`), and attained only at `X = 0`
+(`hasFDerivAt_add_adamPenalty_eq_zero`). Lemma 1 holds for `h` with the weight `λ` and an
+infimum in place of the minimum: `λ ‖X‖_S1` is the infimum of `Σ h(U) + Σ h(V)` over the
+factorizations `X = U Vᴴ` of every width inside the box `λ|·| < 1` (`mul_nuclearNorm_isGLB`),
+approached by spreading the columns thin (`spread`), and attained only at `X = 0`
 (`mul_nuclearNorm_mem_iff`), so no fit of a nonzero matrix has the least penalty
 (`exists_matrixPenalty_lt`).
 

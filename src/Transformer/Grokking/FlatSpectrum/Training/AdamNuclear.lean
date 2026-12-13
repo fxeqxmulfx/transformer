@@ -7,9 +7,9 @@ public import Transformer.Grokking.FlatSpectrum.Training.AdamSpread
 
 Source: `review/flat_spectrum.md`, Lemma 1, `‖K‖_S1 = min{ ½(‖U‖² + ‖V‖²) : K = UV* }`, and
 item WD17. A limit of AdamW with weight decay `λ` and `ε > 0` is a critical point of
-`L + ε Σ h` (`adamPenalty`; WD17 on paper), so the counterpart of Lemma 1 is the least penalty
-`Σ h(U) + Σ h(V)` of a factorization `X = U Vᴴ` inside the box `λ|·| < 1` (`InBox`,
-`matrixPenalty`).
+`L + ε Σ h` (`hasFDerivAt_add_adamPenalty_eq_zero`), so the counterpart of Lemma 1 is the
+least penalty `Σ h(U) + Σ h(V)` of a factorization `X = U Vᴴ` inside the box `λ|·| < 1`
+(`InBox`, `matrixPenalty`).
 
 * **Lemma 1 for `h`** (`mul_nuclearNorm_isGLB`): over the factorizations of every width,
 
