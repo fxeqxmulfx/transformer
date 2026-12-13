@@ -127,6 +127,15 @@ impl Divide {
     }
 }
 
+/// The pairs of `Divide`, `(a, b, 0, a / b)`, shuffled by the seed and cut in two halves: the
+/// first trained on, the second held out.
+pub fn pair_halves(pairs: &[Row], seed: u64) -> (Vec<Row>, Vec<Row>) {
+    let mut rows = pairs.to_vec();
+    Random(seed ^ 0x7061697273000001).shuffle(&mut rows);
+    let held = rows.split_off(rows.len() / 2);
+    (rows, held)
+}
+
 /// The index in the seen half of window `w` of update `step`, counted from 0, of `windows` an
 /// update, as `triple_windows` of `capri_milli_v2.cu` draws it.
 pub fn drawn(seed: u64, step: u64, windows: usize, w: usize, count: usize) -> usize {
@@ -184,8 +193,8 @@ mod tests {
         assert_ne!(Split::new(1).train[..8], split.train[..8]);
     }
 
-    /// The halves of `capri_milli_v2.cu --divide` split the table, the pairs answer `a / b`, and
-    /// the draws fall in the seen half and change with the update.
+    /// The halves of `capri_milli_v2.cu --divide` split the table, the pairs answer `a / b` and split
+    /// in two halves, and the draws fall in the seen half and change with the update.
     #[test]
     fn the_cuda_halves_split_the_table() {
         let data = Divide::new(0);
@@ -195,6 +204,11 @@ mod tests {
         let p = P as u32;
         assert!(data.pairs.iter().all(|&[a, b, c, q]| c == 0 && b * q % p == a));
         assert_ne!(Divide::new(1).seen[..8], data.seen[..8]);
+        let (trained, held) = pair_halves(&data.pairs, 0);
+        assert_eq!((trained.len(), held.len()), (P * (P - 1) / 2, P * (P - 1) / 2));
+        let both: HashSet<_> = trained.iter().chain(&held).copied().collect();
+        assert_eq!(both, data.pairs.iter().copied().collect());
+        assert_ne!(pair_halves(&data.pairs, 1).0[..8], trained[..8]);
         let first: Vec<_> = (0..8).map(|w| drawn(0, 0, 512, w, HALF)).collect();
         assert!(first.iter().all(|&i| i < HALF));
         assert_ne!(first, (0..8).map(|w| drawn(0, 1, 512, w, HALF)).collect::<Vec<_>>());

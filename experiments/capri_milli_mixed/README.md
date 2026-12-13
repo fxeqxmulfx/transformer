@@ -113,11 +113,14 @@ Neither program repeats a run bit for bit: both sum by atomics in an order that 
 
 ```sh
 target/release/capri-milli-mixed recipe --layers 32 --ffn 128 --updates 30000 \
-    [--batch B] [--quotient-first [--learned A]] [--rate R] [--decay W] [--seed S] \
+    [--batch B] [--quotient-first [--learned A] | --quotient-only] [--rate R] [--decay W] [--seed S] \
     | tee runs/LABEL.log
 ```
 
-The report lines are those of `capri_milli_v2.cu --divide`.
+The report lines are those of `capri_milli_v2.cu --divide`. `--quotient-only` is not of that
+program: it asks `a / b` at `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs
+cut by the seed, scores both halves of the pairs every 250 updates, and stops at the first report
+that answers every held-out pair. An epoch is then the 4,656 trained pairs.
 
 ### Checks of the recipe
 
@@ -167,9 +170,12 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | --- | --- | --- | ---: | ---: | --- |
 | `divide/l32-w128-f128-s0-u30k` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 32 | 30,000 | 0 | `q` at `c` |
 | `divide/l2-f128-s0-u20k-quotient-first` | `capri_milli_v2.cu`, BF16 | 128 / 4 / 128 / 2 | 20,000 | 0 | `a / b` at `b` until all 9,312 pairs are answered, then `q` at `c` |
+| `quotient-only/l4-w128-f128-b2048-lr1e-3-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 22,735 | 0 | `a / b` at `b` of 4,656 pairs, 2,048 windows an update, rate `10⁻³`, decay 0: 10,000 epochs, or until every held-out pair is answered |
 
-The logs are in `../capri_milli_v2/runs/`; the second is filtered to its report lines.
-Both: 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`.
+The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
+lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The third's log and GPU
+power are in `runs/`, its command in `command.txt` beside them. AdamW has `β = (0.9, 0.98)` and
+`ε = 10⁻⁸` in all three, on the warmup-stable-decay schedule of `capri_milli_v2`.
 
 ## Findings
 
@@ -182,3 +188,11 @@ Asked `a / b` at `b` first, the model of 2 blocks answers 99.4% of the pairs aft
 and all of them at the report of update 4,000; it then trains on `q` at `c` for 16,000 updates and
 answers 20.6% of the seen half and 18.1% of the held-out half. With the quotient in place, the
 sum is learned in part, and what is learned carries to the held-out half.
+
+Asked `a / b` alone, of half of the pairs and without weight decay, 4 blocks learn the trained
+half and nothing else. At update 500, epoch 220, they answer all 4,656 trained pairs, and from
+then on, but for 8 of the 88 reports after it, where a spike of the loss costs at most 6.5% of
+them for a report. The held-out half stays at chance through the 10,000 epochs: at most 1.22% of
+it answered, 1.07% at the end, against 1.03%. Its loss rises from 12.6 at update 250 to 27.4 at
+update 15,250 and falls in the cooldown to 14.3: the model grows surer of wrong answers. So the
+run never stopped early. 22,735 updates took about 17 s with the reports, at about 188 W.
