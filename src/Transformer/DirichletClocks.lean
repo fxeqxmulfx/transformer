@@ -1,5 +1,6 @@
 module
 
+public import Transformer.DirichletClocks.Candidates
 public import Transformer.DirichletClocks.Certificate
 public import Transformer.DirichletClocks.Characters
 public import Transformer.DirichletClocks.Ledger
@@ -32,4 +33,6 @@ scores of a network trained on half of the table `a / b mod 97`, proved for any 
 * `Notches`: the candidates of a cell sit at the 96 notches once each, so a clock right on one cell
   is right on all, and scores that depend only on `a / (bq)` form a clock (§ *How do you combine the
   hints?*, § *How can it answer a pair it never saw?*).
+* `Candidates`: one character points at 1 for `gcd(k, 96)` candidates, `χ₋ₖ` mirrors `χₖ`, and any
+  entry of a character table follows from three others (§ *What does division do to the arrows?*).
 -/

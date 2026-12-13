@@ -67,3 +67,11 @@ import Transformer
 #print axioms Transformer.DirichletClocks.notch_eq_of_div_eq
 #print axioms Transformer.DirichletClocks.card_cells_div_eq
 #print axioms Transformer.DirichletClocks.existsUnique_clock
+#print axioms Transformer.DirichletClocks.card_chi_eq_one
+#print axioms Transformer.DirichletClocks.card_chi_one_eq_one
+#print axioms Transformer.DirichletClocks.card_chi_twelve_eq_one
+#print axioms Transformer.DirichletClocks.card_chi_48_eq_one
+#print axioms Transformer.DirichletClocks.chi_neg
+#print axioms Transformer.DirichletClocks.re_chi_neg
+#print axioms Transformer.DirichletClocks.chi_three_entries
+#print axioms Transformer.DirichletClocks.chi_div_of_three
