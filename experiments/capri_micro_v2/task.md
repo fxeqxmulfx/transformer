@@ -49,7 +49,7 @@ per-epoch curves are in `runs/{eps,search,narrow,confirm}`.
 - Two failure modes. (a) Optimizer jumps at small ε, on both halves. (b) Seed 29 above is
   clean from epoch 251 to 1750; then one held-out equation is wrong on most epochs while the
   train loss falls smoothly (9e-5 → 7e-5). That is a drift of generalization, not an
-  optimizer jump.
+  optimizer jump. S7j: it is transient; the run has no held-out miss from e7553 (to e8500).
 - Hence the runs that converge and hold have wd = 0, so Lemma 1's penalty is absent. Every
   weight except `Up` enters through an RMSNorm, so the loss is scale-invariant in it.
 
@@ -153,6 +153,15 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
 - Best metric: the table read through a multiplicative character (S3). mul_top8 leads accuracy;
   r_eff(K̂_χ) − 1 falls while a run holds and rises in drift; the rank-one defect finds the weak
   held-out cell without labels. None leads the held-out margin.
+- Metric for a proof (S7h–S7k): the margin gap Γ = min_heldout m − min_train m, read in loss
+  time s = −log L_train. From e1250 on (tested; the solve ends by e120), training is the
+  gradient flow of L_train (S7h). Along it L falls, so s rises, and with N·L ≤ 1 the train
+  minimum γ ≥ s − log(2N) rises with it (`margin_of_crossEntropy_le` per cell; measured
+  γ ≈ s − 1.4…1.7). Held-out accuracy is 1 exactly when γ + Γ > 0. A convergence proof
+  therefore needs (i) γ → large along the flow, a train-only
+  statement, and (ii) a uniform lower bound on Γ, the open generalization statement. Measured Γ
+  lies in [−11.1, −3.2] (seeds 11, 29, eq ≤ 15250). The one failure seen, seed 29 at
+  e1845–7552, is γ + Γ < 0 while γ is still 8–8.5; it ends when Γ recovers.
 - Rethink of the flat spectrum, already in Lean: through ψ the division kernel is flat and M
   does not return it (`isFlat_divKernel`, `not_returned_div97`); through every χ it has rank one
   (`rank_one_and_flat_sixTasks`, 4th conjunct, for a·b). Theorem E
@@ -187,11 +196,16 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - S7e, S7f: averaged models fit the slow motion in the weights, not in the table; the normalized
     groups keep their radii and turn off the gradient (E rows);
   - S7g: not minibatch noise: full-batch updates from e1250 reproduce r_eff and the seed-29 drift
-    within the spread of three noise realizations; next: step size (discreteness vs flow).
+    within the spread of three noise realizations;
+  - S7h–S7k (2026-12-13): from e1250 training is the gradient flow of the train loss (rate- and
+    noise-free below lr·λ_pre = 38); not lazy; seed 29's drift ends at e7553 (predicted by the
+    flow, confirmed by the real run). Margins in loss time s = −log L: train min ≈ s + const,
+    held-out min = train min + Γ, Γ ∈ [−11.1, −3.2] on both seeds. Open: a bound on Γ.
   - Held-out min margin (`drift`, column heldout_min). Seed 29: peak 3.15 (e750), −0.22 (e2500),
     cell (92,1) (label 92, rival 2), monotone from e500: 11.3 → −0.22. Seed 11 (`probe-long`,
     6000 ep): peak 3.95 (e1500), dip 3.11 (e2800, cell (45,45)), back to 4.03 (e5500). So a drift
-    is a dip that does not turn, and it starts at e500, before r_eff rises.
+    is a dip that does not turn by e2500 (S7j: it turns, and ends at e7553); it starts at e500,
+    before r_eff rises.
   - S7a `drift`: extrapolate one checkpoint's step, θ' = θ − K·lr·m̂/(√v̂+ε), K = 25 epochs.
     Predicted held-out margin change ~ −10, actual ±0.3; corr ≈ 0; sign agreement on the 50
     weakest 0.2–0.5. The step is ~40× the net drift: oscillation dominates (heavy ball, rate lr/ε);
@@ -389,7 +403,8 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Next: minibatch noise, which every full-batch model leaves out. Test it by intervention:
     continue from e1250 with full-batch updates (the same Adam, 10 updates per epoch), and compare
     r_eff and the held-out margins with the minibatch run.
-- S7g: minibatch noise by intervention (`resume`, `runs/probe-s7/resume/s{11,29}-{mini,mini1,mini2,full}`).
+- S7g: minibatch noise by intervention (`resume`,
+  `runs/probe-s7/resume/s{11,29}-{mini,mini1,mini2,full}`).
   From `probe-s7/e01250.bin`, 1250 more epochs of 10 updates each, the same AdamW state and
   hyperparameters. `mini` is the run's own sampler, and it reproduces the checkpoints
   `probe-s7/e01275`, `e01300` bit for bit. `mini1` and `mini2` use samplers with seeds 1 and 2.
@@ -421,9 +436,92 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
   - Result S7g: the noise does not set the slow motion. Without it, r_eff still falls in hold
     (s11) and rises in drift (s29) at the same speed, and cell (92,1) still fails. The slow motion
     belongs to the deterministic map θ ↦ heavy-ball step at rate 333. The S7e–S7f averaged
-    gradient models miss it in the table. Since noise is now excluded, what they leave out is the
-    map's deterministic oscillation (the 2–8× angular path of S7f).
+    gradient models miss it in the table: either through the map's discreteness or through their
+    averaging (S7h: the averaging).
   - Next: the step size by intervention. Run `full` from e1250 at lr 0.05 and 0.025 for 2× and 4×
     the epochs (the same lr·t). If r_eff and the margins then follow lr·t, the flow sets the slow
     motion and the S7e models fail only in their averaging. If they change with lr, the
     discreteness (the oscillation) sets it.
+- S7h: the step size by intervention (`resume … full`,
+  `runs/probe-s7/resume/s{11,29}-full-lr{1.0,0.5,0.2,0.05,0.025}`).
+  From e1250, full-batch updates at each lr for 1250·0.1/lr epochs, so lr·t is the same. A run's
+  epoch e is compared with the lr-0.1 epoch 1250 + (e − 1250)·lr/0.1.
+  - lr 0.025, 0.05, 0.2 and 0.5 reproduce lr 0.1 (`full` of S7g) at every equivalent epoch to
+    four digits in r_eff and 0.01 in the held-out min margin, in both seeds. The cells agree, and
+    so does the train loss, to three digits. Seed 29 at equivalent e2000: r 1.0219–1.0220, min −0.20
+    to −0.21 @ (92,1).
+  - lr 1.0: seed 29 also reproduces (r 1.0224 at equivalent e2500). Seed 11 collapses: train loss
+    0.1 and r_eff 4.8 at equivalent e1500, and 4655/4656 held-out at e2500. Here lr·λ_pre (S1) at
+    lr 0.1 is 3.9 for s11 and 2.5 for s29, so at lr 1.0 it is 39 and 25, against the heavy-ball
+    edge 2(1+β₁)/(1−β₁) = 38. The edge is confirmed: S1 found that it does not separate hold from
+    drift, and it does decide stability.
+  - Result S7h: from e1250 the motion is the gradient flow dθ/dτ = −∇L(θ)/ε of the train loss,
+    τ = lr·updates. Neither the rate nor the noise (S7g) enters while lr·λ_pre < 38. So S7a and S7e
+    failed through their own averaging. Each extrapolated a single step of 25 epochs = 250 updates
+    through a stiff system: lr·λ_pre ≈ 2–4 per update gives ~10³ along the stiff directions, hence
+    the overshoot of K̂ by 6–208×.
+- S7i: is the flow lazy? (`linear`, `src/lazy.rs`). On the `full` path, Δz from e1250 to e_T
+  against J(θ₁₂₅₀)·δ and J(θ_mid)·δ, δ = θ_T − θ₁₂₅₀. Logits are centered per cell, and JVPs are
+  central differences with steps 1e-4 and 1e-3 of ‖θ‖, which agree to 3 digits.
+
+  | e_T | ‖δ‖/‖θ‖ | rel. err. J(θ₀)δ s29 / s11 | rel. err. J(θ_mid)δ | held-out Δm corr, θ₀ / mid |
+  | --- | ---: | ---: | ---: | ---: |
+  | 1275 | 0.0034 | 0.018 / 0.019 | 1e-4 | 0.9999 / 1.0 |
+  | 1500 | 0.029 | 0.13 / 0.15 | 0.007 / 0.009 | 0.97 / 0.9999 |
+  | 2000 | 0.074 | 0.29 / 0.41 | 0.035 / 0.075 | 0.85 / 0.82, 0.998 / 0.995 |
+  | 2500 | 0.107 | 0.39 / 0.57 | 0.067 / 0.12 | 0.73 / 0.69, 0.99 / 0.985 |
+
+  (92,1) over e1250–2500: actual Δm −3.62, J(θ₀)δ −2.91, J(θ_mid)δ −4.32.
+  - Result S7i: not lazy. The tangent kernel changes at O(‖δ‖): the error of J(θ₀)δ is ≈ 4–5 ×
+    ‖δ‖/‖θ‖, and the midpoint error is third order. But the drift direction is present in J(θ₀)
+    along the realized δ (80% of the (92,1) drop). A frozen-kernel (convex, kernel-SVM) model of
+    the late phase is ruled out over 1250 epochs.
+- S7j: margin distributions along the flow (`margins`, `margins.csv`). Seed 29, `full`, e1250 →
+  e2500. Train: min 7.25 → 8.01, 1% quantile 7.94 → 8.64, median 10.36 → 11.22. Held-out: min
+  2.02 → −0.33, 1% quantile 5.65 → 5.87, median 9.73 → 10.60. The held-out bulk rises with the
+  train bulk (median +0.87 each). 496–566 held-out cells lie below the train min, and one cell
+  falls through 0. The 8 weakest held-out cells at e2500 are (92,1) −0.33 (rival 2), (64,67) 1.19
+  (rival 70), then 3.9–4.6. So drift is a tail of single held-out cells (rivals at Δlog₅ = ±15 from
+  the label, S7a), not a fall of the held-out half.
+  - Long flow (`resume … 0.5:0:3e-4 1250 9750 full`, `runs/probe-s7/resume/s{11,29}-flow`,
+    equivalent epoch eq = 1250 + 5(e − 1250); s = −log L_train):
+
+    | Seed | eq | s | train min | held-out min (cell) | gap Γ = held-out min − train min |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | 11 | 1250 | 8.67 | 7.01 | 3.81 | −3.20 |
+    | 11 | 9250 | 10.45 | 9.19 | 3.82 | −5.38 |
+    | 11 | 15250 | 10.84 | 9.43 | 5.51 | −3.92 |
+    | 29 | 1250 | 8.80 | 7.25 | 2.02 | −5.23 |
+    | 29 | 5750 | 10.20 | 8.42 | −2.66 (92,1) | −11.08 |
+    | 29 | 9250 | 10.48 | 8.69 | 3.80 | −4.89 |
+    | 29 | 15250 | 10.74 | 9.02 | 4.52 | −4.50 |
+
+    Train min, 1% quantile and median rise monotonically in s (min slope 0.9–1.1). The held-out
+    1% quantile and median keep a fixed offset to the train ones (median −0.55). Γ stays in
+    [−5.4, −3.2] for s11. For s29 it dips to −11.1 and returns to −4.5 from eq 9250.
+  - Seed 29 under the flow: (92,1) is wrong from eq 1845 to eq 7550, then right. The real
+    minibatch run (`resume … 2500 6000 mini`, `runs/probe-s7/resume/s29-mini-long`, bit-for-bit
+    the original training) flickers over e7466–7552 and has no held-out miss from e7553 to
+    e8500. The flow's prediction (eq 7550) is the real epoch.
+  - Result S7j: the drift of seed 29 is not a failure of convergence. It is an excursion of the
+    gap Γ below −γ (γ = train min margin) while γ is still small, and it ends at e7553. The 2500-
+    epoch runs stopped inside it. With S7g–S7h, all 10 seeds of W32/D4/H32 at lr 0.1, wd 0, ε 3e-4
+    end with 4656/4656 held-out (9 by e576, seed 29 from e7553).
+- S7k: the margins' velocity in loss time (`velocity`, `src/velocity.rs`). Under the flow,
+  ds/dτ = ‖∇L‖²/(εL), so each cell's margin obeys dm_c/ds = v_c = ⟨∇m_c, G⟩/‖G‖², G = −∇L/L,
+  free of ε and lr. J·G is a central difference (S7i). Checks: the loss-weighted mean of train
+  v is 1.01–1.06 (≈ 1 by construction), and Δm/Δs of (92,1) between checkpoints matches the
+  mean v at their ends (−7.0/−6.9, −3.15/−3.25, −0.92/−0.98, −0.11/−0.15).
+  - ‖G‖: 0.55 at the minibatch checkpoint e1250, 0.042 after 250 full-batch epochs, 0.021 at
+    eq 14250 (s29). A minibatch state lies off the slow manifold; this is the stiff part that
+    S7a/S7e extrapolated.
+  - Median v: 1.1–1.5 for both halves. The share of held-out cells with v < 0 rises from 22%
+    to 34% (s29, eq 1500 → 14250), and the least v falls from −10 to −31. These are mostly cells
+    (a, 1) at large margins: (75,1), (69,1), (57,1), (79,1). Train cells with v < 0 exist too
+    (min −5 to −26). The flow holds up only the cells that carry loss; the others wander.
+  - (92,1), s29: v −8.8 (eq 1500), ≈ 0 (eq 2500), −5.3, −6.6 (eq 3750, 5000), then +11.8, +27.5,
+    +35.1 (eq 6250–8750); the margin goes −0.32 → −2.45 → +2.73.
+  - Result S7k: v describes every margin exactly and is free of the rate and the noise. In loss
+    time the train minimum moves at ~1 and the bulk at ~1.1–1.5, while single held-out cells
+    swing between −31 and +35 and change sign. A sign condition on v is
+    therefore no certificate. What stays bounded in the data is Γ.

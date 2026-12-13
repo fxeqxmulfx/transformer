@@ -9,10 +9,12 @@ mod edge;
 mod engine;
 mod flow;
 mod gpu;
+mod lazy;
 mod model;
 mod probe;
 mod spectrum;
 mod sphere;
+mod velocity;
 
 use data::{HALF, Sampler, Split};
 use engine::{AdamW, Engine, State};
@@ -130,6 +132,8 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
         "metrics" => ("metrics.csv", probe::HEADER),
         "spectra" => ("spectra.csv", spectrum::HEADER),
         "drift" => ("drift.csv", drift::HEADER),
+        "margins" => ("margins.csv", probe::MARGINS_HEADER),
+        "velocity" => ("velocity.csv", velocity::HEADER),
         _ => ("rivals.csv", "epoch,cells"),
     };
     let mut out = std::fs::File::create(dir.join(name))?;
@@ -147,6 +151,25 @@ fn measure(cmd: &str, args: &[String]) -> Result<()> {
                 file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
             engine.restore(&State::load(&file)?)?;
             let row = format!("{epoch},{}", drift::rivals(&mut engine, &cells)?);
+            writeln!(out, "{row}")?;
+            println!("{row}");
+        }
+        return Ok(());
+    }
+    if cmd == "margins" {
+        for file in files {
+            let epoch: usize =
+                file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+            engine.restore(&State::load(&file)?)?;
+            writeln!(out, "{}", probe::margin_row(&mut engine, &split, epoch)?)?;
+        }
+        return Ok(());
+    }
+    if cmd == "velocity" {
+        for file in files {
+            let epoch: usize =
+                file.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+            let row = velocity::row(&mut engine, &split, epoch, &State::load(&file)?.params)?;
             writeln!(out, "{row}")?;
             println!("{row}");
         }
@@ -406,6 +429,30 @@ fn influence(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...` (S7i of `task.md`, `lazy::row`): prints, for
+/// each `TO`, how well the model linearized at `DIR/e{FROM}.bin` gives the logits of
+/// `DIR/e{TO}.bin`, with central-difference steps `10⁻⁴` and `10⁻³` of `‖θ‖`.
+fn linear(args: &[String]) -> Result<()> {
+    let [width, depth, hidden, dir, seed, from, tos @ ..] = args else {
+        return Err("usage: linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...".into());
+    };
+    let shape = Shape { width: width.parse()?, depth: depth.parse()?, hidden: hidden.parse()? };
+    let (dir, split, from) = (Path::new(dir), Split::new(seed.parse()?), from.parse::<usize>()?);
+    let load = |epoch: usize| State::load(&dir.join(format!("e{epoch:05}.bin")));
+    let start = load(from)?;
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &start.params)?;
+    println!("{}", lazy::HEADER);
+    for to in tos {
+        let to = to.parse::<usize>()?;
+        let end = load(to)?;
+        for step in [1e-4, 1e-3] {
+            println!("{}", lazy::row(&mut engine, &split, (from, to), (&start.params, &end.params), step)?);
+        }
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -476,6 +523,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "attribute") {
         return attribute(&args[1..]);
     }
+    if args.first().is_some_and(|c| c == "linear") {
+        return linear(&args[1..]);
+    }
     if args.first().is_some_and(|c| c == "resume") {
         return resume(&args[1..]);
     }
@@ -494,7 +544,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "edge") {
         return edge(&args[1..]);
     }
-    if let Some(cmd @ ("metrics" | "spectra" | "drift" | "rivals")) = args.first().map(String::as_str) {
+    if let Some(cmd @ ("metrics" | "spectra" | "drift" | "rivals" | "margins" | "velocity")) =
+        args.first().map(String::as_str)
+    {
         return measure(cmd, &args[1..]);
     }
     let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY]";

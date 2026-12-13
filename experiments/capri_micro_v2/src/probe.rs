@@ -172,3 +172,24 @@ pub fn normalized_table(params: &[f32], width: usize) -> Vec<f64> {
         })
         .collect()
 }
+
+pub const MARGINS_HEADER: &str = "epoch,train_loss,train_min,train_q01,train_median,heldout_loss,heldout_min,\
+heldout_q01,heldout_median,heldout_hits,heldout_below_train_min";
+
+/// S7j: the margins of both halves at one checkpoint, their minimum, 1% quantile and median, and
+/// how many held-out cells lie below the least training margin.
+pub fn margin_row(engine: &mut Engine, split: &Split, epoch: usize) -> Result<String> {
+    let quantiles = |mut m: Vec<f64>| {
+        m.sort_by(f64::total_cmp);
+        let at = |q: f64| m[((m.len() - 1) as f64 * q).round() as usize];
+        (at(0.0), at(0.01), at(0.5), m)
+    };
+    let (train_loss, _, train) = margins(engine, &split.train)?;
+    let (heldout_loss, hits, heldout) = margins(engine, &split.heldout)?;
+    let (t0, t1, t50, _) = quantiles(train);
+    let (h0, h1, h50, sorted) = quantiles(heldout);
+    let below = sorted.iter().filter(|&&m| m < t0).count();
+    Ok(format!(
+        "{epoch},{train_loss:.6e},{t0:.4},{t1:.4},{t50:.4},{heldout_loss:.6e},{h0:.4},{h1:.4},{h50:.4},{hits},{below}"
+    ))
+}

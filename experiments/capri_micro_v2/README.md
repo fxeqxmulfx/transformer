@@ -105,7 +105,8 @@ distance `|K̂ − σ₁ u v*|` over the training cells and over the held-out ce
 where it is largest, and, against the labels, the largest `|σ₁ u v* − K|` over held-out cells with
 `a ≠ 0`. The fit uses no label. A test moves one cell of the task's kernel and finds it.
 
-Eight commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.rs`, `src/average.rs`):
+Eleven commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow.rs`,
+`src/average.rs`, `src/lazy.rs`, `src/velocity.rs`):
 
 - `drift W D H DIR SEED LR:WD:EPS` writes `DIR/drift.csv`. For each pair of consecutive
   checkpoints it gives the held-out cell of least margin. It also extrapolates the first
@@ -179,6 +180,22 @@ Eight commands look at the dynamics (S7 of `task.md`, `src/drift.rs`, `src/flow.
 
   It prints the share of weights with `√v̂ ≥ ε` and the median `√v̂/ε`, at the start and at the
   end.
+- `linear W D H DIR SEED FROM TO...` prints, for each `TO`, how well the model linearized at
+  `DIR/e{FROM}.bin` gives the logits of `DIR/e{TO}.bin` (`src/lazy.rs`). It compares `Δz` with
+  `J(θ₀)·δ` and with the midpoint `J((θ₀ + θ₁)/2)·δ`, `δ = θ₁ − θ₀`, on both halves, after
+  subtracting each cell's mean over the classes. It also gives the correlation of the held-out
+  margin changes, each taken against the cell's final rival. `J·δ` is a central difference along
+  `δ`; a test checks it against the binary64 model.
+- `margins W D H DIR SEED LR:WD:EPS` writes `DIR/margins.csv`. For each checkpoint and half it
+  gives the loss and the least, 1% quantile and median margin, and it counts the held-out cells
+  below the least training margin.
+- `velocity W D H DIR SEED LR:WD:EPS` writes `DIR/velocity.csv` (`src/velocity.rs`). Under the
+  gradient flow of the train loss `L`, each margin moves in loss time `s = −log L` at
+  `v = ⟨∇m, G⟩/‖G‖²`, `G = −∇L/L`. For each checkpoint it gives:
+  - `s` and `‖G‖`;
+  - the train velocities: least, median, and the mean weighted by loss, which is ≈ 1;
+  - the held-out velocities: least with its cell, median, and how many are below 0;
+  - the margin and velocity of the weakest held-out cell.
 
 ## Runs
 
@@ -243,7 +260,11 @@ full by epoch 38–120 (median 59), and 9 hold. Their last misses fall at epochs
 
 Seed 29 is the exception. It has no miss from epoch 251 to 1750. Then one held-out equation is
 missed on most epochs to the end, while the training loss falls smoothly from 9·10⁻⁵ to 7·10⁻⁵.
-That is a slow drift, not a jump.
+That is a slow drift, not a jump. It ends later. Continued with its own batches, the run flickers
+over epochs 7466–7552 and has no miss from epoch 7553 to 8500. So all 10 seeds hold, seed 29 from
+epoch 7553. From epoch 1250 the training is the gradient flow of the training loss: full batches
+and rates 0.025–0.5 at the same rate × time give the same margins (S7g–S7h of `task.md`). That
+flow puts the end of the drift at epoch 7550.
 
 The neighbours do worse:
 

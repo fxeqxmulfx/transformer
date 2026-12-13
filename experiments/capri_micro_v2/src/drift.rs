@@ -13,7 +13,7 @@ pub const HEADER: &str = "epoch,next,heldout_min,min_cell,min_actual,min_predict
 sign_low50,faller,faller_margin,faller_predicted,faller_actual,epochs_to_zero";
 
 /// Pearson's correlation of `x` and `y` over `cells`.
-fn correlation(x: &[f64], y: &[f64], cells: &[usize]) -> f64 {
+pub(crate) fn correlation(x: &[f64], y: &[f64], cells: &[usize]) -> f64 {
     let n = cells.len() as f64;
     let (mx, my) = (cells.iter().map(|&c| x[c]).sum::<f64>() / n, cells.iter().map(|&c| y[c]).sum::<f64>() / n);
     let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
