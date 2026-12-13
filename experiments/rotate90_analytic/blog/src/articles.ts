@@ -2,6 +2,7 @@ import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
 import { dirichletClocksFr } from "./dirichlet-clocks-fr.ts";
+import { dirichletClocksJa } from "./dirichlet-clocks-ja.ts";
 import { dirichletClocksRu } from "./dirichlet-clocks-ru.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
@@ -75,7 +76,7 @@ export const articles: readonly Article[] = [
 
 /** The translations of the notes that have them, by note id. */
 const translations: Readonly<Record<string, Readonly<Partial<Record<Lang, Article>>>>> = {
-  [dirichletClocks.id]: { ru: dirichletClocksRu, fr: dirichletClocksFr },
+  [dirichletClocks.id]: { ru: dirichletClocksRu, fr: dirichletClocksFr, ja: dirichletClocksJa },
 };
 
 /** A note in `lang`: the original in English, a translation in any other language. */

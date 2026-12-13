@@ -1,6 +1,7 @@
 import { numbers } from "../i18n.ts";
 import type { Lang, Numbers } from "../i18n.ts";
 import { dirichletTextFr } from "./dirichlet-text-fr.ts";
+import { dirichletTextJa } from "./dirichlet-text-ja.ts";
 import { dirichletTextRu } from "./dirichlet-text-ru.ts";
 
 /** The presets of Figure 4 that have a name rather than a formula. */
@@ -216,4 +217,5 @@ export const dirichletText: Readonly<Record<Lang, DirichletText>> = {
   en: dirichletTextEn,
   ru: dirichletTextRu,
   fr: dirichletTextFr,
+  ja: dirichletTextJa,
 };

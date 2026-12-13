@@ -98,6 +98,11 @@ describe("numbers", () => {
     const n = numbers("fr");
     expect([n.int(4656), n.fixed(-0.5), n.plus(0.42), n.scientific(1.49e-4)]).toEqual([`4${THIN}656`, "−0,50", "+0,42", "1,5 × 10⁻⁴"]);
   });
+
+  it("take a decimal point and comma groups in Japanese", () => {
+    const n = numbers("ja");
+    expect([n.int(4656), n.fixed(-0.5), n.plus(0.42), n.scientific(1.49e-4)]).toEqual(["4,656", "−0.50", "+0.42", "1.5 × 10⁻⁴"]);
+  });
 });
 
 describe("French text", () => {

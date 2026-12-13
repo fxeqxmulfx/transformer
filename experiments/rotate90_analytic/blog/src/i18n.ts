@@ -1,5 +1,5 @@
 /** The languages a page can be read in; English is the original of every note. */
-export const languages = ["en", "ru", "fr"] as const;
+export const languages = ["en", "ru", "fr", "ja"] as const;
 export type Lang = (typeof languages)[number];
 
 export function isLang(value: string): value is Lang {
@@ -11,6 +11,7 @@ export const languageNames: Readonly<Record<Lang, string>> = {
   en: "English",
   ru: "Русский",
   fr: "Français",
+  ja: "日本語",
 };
 
 /** The site's own words around an article. */
@@ -62,6 +63,17 @@ export const chrome: Readonly<Record<Lang, Chrome>> = {
     topics: { experiments: "Expériences", methods: "Méthodes" },
     repository: "Dépôt GitHub",
     inEnglish: " (en anglais)",
+  },
+  ja: {
+    navigation: "メインナビゲーション",
+    journal: "ジャーナル",
+    created: "作成",
+    updated: "更新",
+    minutes: (minutes) => `${minutes}分で読めます`,
+    languages: "言語",
+    topics: { experiments: "実験", methods: "手法" },
+    repository: "GitHub リポジトリ",
+    inEnglish: "（英語）",
   },
 };
 
