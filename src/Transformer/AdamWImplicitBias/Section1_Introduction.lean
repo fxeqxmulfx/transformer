@@ -73,7 +73,43 @@ theorem adamL2_stationary {L : (Fin d → ℝ) → ℝ} {β₁ β₂ decay : ℝ
     (hsum : Tendsto (fun T => ∑ t ∈ Icc 1 T, η t) atTop atTop)
     (hrun : IsAdamL2 L β₁ β₂ decay η x m v) (hlim : Tendsto x atTop (𝓝 xinf)) (j : Fin d) :
     fderiv ℝ L xinf (Pi.single j 1) + decay * xinf j = 0 := by
-  sorry
+  obtain ⟨_, _, hrec⟩ := hrun
+  have h1 : Tendsto (weightedAverage η fun t => adamDirection (m t) (v t)) atTop
+      (𝓝 (-(0 : ℝ) • xinf)) :=
+    tendsto_weightedAverage_run hη hsum
+      (fun t => by rw [(hrec t).2.2, sub_smul, one_smul, sub_right_comm]) hlim
+  have hcoord : Tendsto (weightedAverage η fun t => m t j / √(v t j)) atTop (𝓝 0) := by
+    have h := tendsto_pi_nhds.1 h1 j
+    simp only [neg_zero, zero_smul, Pi.zero_apply] at h
+    exact h.congr fun T => by simp [weightedAverage, adamDirection, Finset.sum_apply]
+  set c := fderiv ℝ L xinf (Pi.single j 1) + decay * xinf j
+  have hx1 := hlim.comp (tendsto_sub_atTop_nat 1)
+  have hgrad : Tendsto (fun t => coordGrad L (x (t - 1)) j + decay * x (t - 1) j) atTop
+      (𝓝 c) :=
+    ((((hL.continuous_fderiv one_ne_zero).clm_apply continuous_const).tendsto xinf).comp
+      hx1).add ((((continuous_apply j).tendsto xinf).comp hx1).const_mul decay)
+  have hm' (t : ℕ) : m (t + 1) j = β₁ * m t j + (1 - β₁) *
+      (fun t => coordGrad L (x (t - 1)) j + decay * x (t - 1) j) (t + 1) := by
+    have h := congr_fun (hrec t).1 j
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, Nat.add_sub_cancel] at h
+    exact h
+  have hv' (t : ℕ) : v (t + 1) j = β₂ * v t j + (1 - β₂) *
+      (fun t => coordGrad L (x (t - 1)) j + decay * x (t - 1) j) (t + 1) ^ 2 := by
+    have h := congr_fun (hrec t).2.1 j
+    simp only [Pi.add_apply, Pi.smul_apply, Pi.pow_apply, smul_eq_mul, Nat.add_sub_cancel] at h
+    exact h
+  by_contra hc
+  have hc' : c ≠ 0 := hc
+  have hmlim := tendsto_ema (a := fun t => m t j) hβ₁ hβ₁' hm' hgrad
+  have hvlim := tendsto_ema (a := fun t => v t j)
+    (b := fun t => (coordGrad L (x (t - 1)) j + decay * x (t - 1) j) ^ 2) hβ₂ hβ₂' hv'
+    (hgrad.pow 2)
+  have hΔ : Tendsto (fun t => m t j / √(v t j)) atTop (𝓝 (c / |c|)) := by
+    rw [← Real.sqrt_sq_eq_abs]
+    exact hmlim.div hvlim.sqrt (Real.sqrt_ne_zero'.2 (by positivity))
+  have h0 := tendsto_nhds_unique (tendsto_weightedAverage hη hsum hΔ) hcoord
+  rw [div_eq_zero_iff, abs_eq_zero, or_self] at h0
+  exact hc' h0
 
 example := adamL2_stationary (d := 2) (L := fun _ => 0) (β₁ := 1 / 2) (β₂ := 1 / 2)
   (decay := 1) (η := fun _ => 1) contDiff_const (by norm_num) (by norm_num) (by norm_num)
