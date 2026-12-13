@@ -5,15 +5,14 @@ import { dirichletText } from "./dirichlet-text.ts"
 
 export interface Input { lang?: Lang }
 <const/lang=(input.lang ?? "en")/>
-<const/t=dirichletText[lang].clock/>
 
 <store-slice/frequencies select=(state => state.dirichlet.clock)/>
 <store-slice/trained select=(state => state.dirichlet.clockTrained)/>
 <const/view=(clockView(frequencies, trained, lang))/>
 <const/chosen=(new Set(trained ? trainedFrequencies : frequencies))/>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.caption}</figcaption>
-  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.15 -1.15 2.3 2.3" role="img" aria-label=(view.empty ? t.empty : t.label(trained, frequencies.length, view.readout))>
+  <figcaption>${dirichletText[lang].clock.caption}</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.15 -1.15 2.3 2.3" role="img" aria-label=(view.empty ? dirichletText[lang].clock.empty : dirichletText[lang].clock.label(trained, frequencies.length, view.readout))>
     <circle class="dirichlet-rim" r=view.rings.zero/>
     <if=!view.empty>
       <circle class="dirichlet-ring dirichlet-ring-answer" r=view.rings.answer/>
@@ -23,21 +22,21 @@ export interface Input { lang?: Lang }
       </for>
     </if>
     <if=!view.empty>
-      <text class="dirichlet-label dirichlet-current" x="0" y=(-view.rings.answer - 0.07) text-anchor="middle">${t.answer}</text>
+      <text class="dirichlet-label dirichlet-current" x="0" y=(-view.rings.answer - 0.07) text-anchor="middle">${dirichletText[lang].clock.answer}</text>
     </if>
   </svg>
   <div class="analysis-controls dirichlet-clock-controls">
-    <div class="dirichlet-choices" role="group" aria-label=t.presets>
+    <div class="dirichlet-choices" role="group" aria-label=dirichletText[lang].clock.presets>
       <for|preset| of=clockPresets>
         <button type="button" onClick=(() => send({ type: "set-clock-frequencies", frequencies: preset.frequencies }))>${presetLabel(preset.label, lang)}</button>
       </for>
-      <button type="button" aria-pressed=(trained ? "true" : "false") onClick=(() => send({ type: "show-trained-clock" }))>${t.trained}</button>
+      <button type="button" aria-pressed=(trained ? "true" : "false") onClick=(() => send({ type: "show-trained-clock" }))>${dirichletText[lang].clock.trained}</button>
     </div>
-    <div class="dirichlet-frequency-grid" role="group" aria-label=t.frequencies>
+    <div class="dirichlet-frequency-grid" role="group" aria-label=dirichletText[lang].clock.frequencies>
       <for|k| of=clockFrequencies>
         <button type="button" aria-pressed=(chosen.has(k) ? "true" : "false") onClick=(() => send({ type: "toggle-clock-frequency", k }))>${k}</button>
       </for>
     </div>
   </div>
-  <output class="dirichlet-readout" aria-live="polite">${view.empty ? t.choose : view.readout}</output>
+  <output class="dirichlet-readout" aria-live="polite">${view.empty ? dirichletText[lang].clock.choose : view.readout}</output>
 </figure>

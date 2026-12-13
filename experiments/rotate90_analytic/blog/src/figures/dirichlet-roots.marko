@@ -6,8 +6,7 @@ import { rootsView } from "./dirichlet-roots.ts"
 import { dirichletText } from "./dirichlet-text.ts"
 
 export interface Input { lang?: Lang }
-<const/t=dirichletText[input.lang ?? "en"]/>
-<const/complex=t.numbers.complex/>
+<const/lang=(input.lang ?? "en")/>
 
 <store-slice/k select=(state => state.dirichlet.rootsFrequency)/>
 <store-slice/motion select=(state => state.motions.roots)/>
@@ -19,10 +18,10 @@ export interface Input { lang?: Lang }
   startMotions();
 </script>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.roots.caption}</figcaption>
+  <figcaption>${dirichletText[lang].roots.caption}</figcaption>
   <div class="dirichlet-panels">
     <div class="dirichlet-panel">
-    <svg class="dirichlet-plot" viewBox="-1.3 -1.3 2.6 2.6" role="img" aria-label=t.roots.circleLabel(laid, view.visited.size)>
+    <svg class="dirichlet-plot" viewBox="-1.3 -1.3 2.6 2.6" role="img" aria-label=dirichletText[lang].roots.circleLabel(laid, view.visited.size)>
       <circle class="dirichlet-rim" r="1"/>
       <line class="dirichlet-axis" x1="-1.2" x2="1.2" y1="0" y2="0"/>
       <line class="dirichlet-axis" x1="0" x2="0" y1="-1.2" y2="1.2"/>
@@ -35,37 +34,37 @@ export interface Input { lang?: Lang }
       </if>
       <text class="dirichlet-label" x="1.1" y="0.16">1</text>
     </svg>
-    <p>${t.roots.circle}</p>
+    <p>${dirichletText[lang].roots.circle}</p>
     </div>
     <div class="dirichlet-panel">
-    <svg class="dirichlet-plot" viewBox=view.box.viewBox role="img" aria-label=t.roots.chainLabel(laid, complex(view.sum))>
+    <svg class="dirichlet-plot" viewBox=view.box.viewBox role="img" aria-label=dirichletText[lang].roots.chainLabel(laid, dirichletText[lang].numbers.complex(view.sum))>
       <path class="dirichlet-chain" d=view.chain/>
       <if=view.last><path class="dirichlet-arrow" d=view.last/></if>
       <circle class="dirichlet-origin" r=(1.4 * unit)/>
       <circle class="dirichlet-tip" cx=view.end.x cy=view.end.y r=(1.4 * unit)/>
     </svg>
-    <p>${t.roots.chain}</p>
+    <p>${dirichletText[lang].roots.chain}</p>
     </div>
   </div>
   <div class="analysis-controls">
-    <div class="dirichlet-choices" role="group" aria-label=t.roots.frequency>
-      <span>${t.roots.frequency}</span>
+    <div class="dirichlet-choices" role="group" aria-label=dirichletText[lang].roots.frequency>
+      <span>${dirichletText[lang].roots.frequency}</span>
       <for|value| of=rootsFrequencies>
         <button type="button" aria-pressed=(value === k ? "true" : "false") onClick=(() => send({ type: "set-roots-frequency", k: value }))>${value}</button>
       </for>
     </div>
     <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "roots" }))>
-      ${running ? t.pause : t.play}
+      ${running ? dirichletText[lang].pause : dirichletText[lang].play}
     </button>
     <label class="analysis-slider">
-      ${t.roots.laid(laid, order)}
+      ${dirichletText[lang].roots.laid(laid, order)}
       <input type="range" min="0" max=motionSpans.roots.end step="1" value=laid valueChange=((value) => send({ type: "seek-motion", id: "roots", frame: Number(value) }))/>
     </label>
   </div>
   <output class="dirichlet-readout" aria-live="polite">
-    ${t.roots.sum(laid, complex(view.sum))}
+    ${dirichletText[lang].roots.sum(laid, dirichletText[lang].numbers.complex(view.sum))}
     <if=(laid === order)>
-      ${t.roots.average(complex({ x: view.sum.x / order, y: view.sum.y / order }))}
+      ${dirichletText[lang].roots.average(dirichletText[lang].numbers.complex({ x: view.sum.x / order, y: view.sum.y / order }))}
     </if>
   </output>
 </figure>

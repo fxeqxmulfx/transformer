@@ -7,7 +7,6 @@ import { dirichletText } from "./dirichlet-text.ts"
 
 export interface Input { lang?: Lang }
 <const/lang=(input.lang ?? "en")/>
-<const/t=dirichletText[lang]/>
 
 <store-slice/reorder select=(state => state.motions.table)/>
 <store-slice/chosen select=(state => state.dirichlet.cell)/>
@@ -18,8 +17,8 @@ export interface Input { lang?: Lang }
   startMotions();
 </script>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.table.caption}</figcaption>
-  <svg class="dirichlet-table" viewBox=`${tableBox.x} ${tableBox.y} ${tableBox.width} ${tableBox.height}` role="img" aria-label=t.table.label(byLog, view.q) onClick=((event: MouseEvent, element: Element) => {
+  <figcaption>${dirichletText[lang].table.caption}</figcaption>
+  <svg class="dirichlet-table" viewBox=`${tableBox.x} ${tableBox.y} ${tableBox.width} ${tableBox.height}` role="img" aria-label=dirichletText[lang].table.label(byLog, view.q) onClick=((event: MouseEvent, element: Element) => {
       const box = element.getBoundingClientRect();
       const cell = pick((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, byLog);
       if (cell) send({ type: "set-table-cell", cell });
@@ -29,17 +28,17 @@ export interface Input { lang?: Lang }
     <path class="dirichlet-table-hidden-answer" d=view.hiddenAnswer/>
     <path class="dirichlet-table-seen-answer" d=view.seenAnswer/>
     <circle class="dirichlet-table-ring" cx=view.ring.x cy=view.ring.y r="2.6"/>
-    <text class="dirichlet-table-axis" x="48" y="-2.2" text-anchor="middle">${t.table.column(byLog)}</text>
-    <text class="dirichlet-table-axis" x="-2.2" y="48.5" text-anchor="middle" transform="rotate(-90 -2.2 48.5)">${t.table.row(byLog)}</text>
+    <text class="dirichlet-table-axis" x="48" y="-2.2" text-anchor="middle">${dirichletText[lang].table.column(byLog)}</text>
+    <text class="dirichlet-table-axis" x="-2.2" y="48.5" text-anchor="middle" transform="rotate(-90 -2.2 48.5)">${dirichletText[lang].table.row(byLog)}</text>
   </svg>
   <div class="analysis-controls">
-    <div class="dirichlet-choices" role="group" aria-label=t.table.group>
-      <span>${t.order}</span>
-      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-table-order", byLog: false }))>${t.natural}</button>
-      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-table-order", byLog: true }))>${t.byLogarithm}</button>
+    <div class="dirichlet-choices" role="group" aria-label=dirichletText[lang].table.group>
+      <span>${dirichletText[lang].order}</span>
+      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-table-order", byLog: false }))>${dirichletText[lang].natural}</button>
+      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-table-order", byLog: true }))>${dirichletText[lang].byLogarithm}</button>
     </div>
     <label>
-      ${t.table.numerator + " "}
+      ${dirichletText[lang].table.numerator + " "}
       <select value=chosen.a valueChange=((value) => send({ type: "set-table-cell", cell: { a: Number(value) } }))>
         <for|a| of=numerators>
           <option value=a>${a}</option>
@@ -47,7 +46,7 @@ export interface Input { lang?: Lang }
       </select>
     </label>
     <label>
-      ${t.table.denominator + " "}
+      ${dirichletText[lang].table.denominator + " "}
       <select value=chosen.b valueChange=((value) => send({ type: "set-table-cell", cell: { b: Number(value) } }))>
         <for|b| of=numerators.slice(1)>
           <option value=b>${b}</option>

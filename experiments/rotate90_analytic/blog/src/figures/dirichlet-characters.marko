@@ -6,7 +6,7 @@ import type { Lang } from "../i18n.ts"
 import { dirichletText } from "./dirichlet-text.ts"
 
 export interface Input { lang?: Lang }
-<const/t=dirichletText[input.lang ?? "en"].characters/>
+<const/lang=(input.lang ?? "en")/>
 
 static const residues = Array.from({ length: 96 }, (_, i) => i + 1)
 
@@ -16,8 +16,8 @@ static const residues = Array.from({ length: 96 }, (_, i) => i + 1)
 <const/chi=`χ${subscript(k)}`/>
 <const/shown=(view.candidates.length <= 8 ? view.candidates.join(", ") : `${view.candidates.slice(0, 6).join(", ")}, …`)/>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.caption}</figcaption>
-  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.45 -1.45 2.9 2.9" role="img" aria-label=t.label(k, a, b, view.q, view.notches)>
+  <figcaption>${dirichletText[lang].characters.caption}</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.45 -1.45 2.9 2.9" role="img" aria-label=dirichletText[lang].characters.label(k, a, b, view.q, view.notches)>
     <circle class="dirichlet-rim" r="1"/>
     <line class="dirichlet-axis" x1="-1.3" x2="1.3" y1="0" y2="0"/>
     <line class="dirichlet-axis" x1="0" x2="0" y1="-1.3" y2="1.3"/>
@@ -43,12 +43,12 @@ static const residues = Array.from({ length: 96 }, (_, i) => i + 1)
       </select>
     </label>
     <label class="analysis-slider">
-      ${t.frequency(k)}
+      ${dirichletText[lang].characters.frequency(k)}
       <input type="range" min="0" max=(order - 1) step="1" value=k valueChange=((value) => send({ type: "set-character", choice: { k: Number(value) } }))/>
     </label>
   </div>
   <output class="dirichlet-readout" aria-live="polite">
-    <span>${t.notches(chi, a, b, view.q, view.notches)}</span>
-    <span>${t.candidates(chi, a, b, view.candidates.length, shown)}</span>
+    <span>${dirichletText[lang].characters.notches(chi, a, b, view.q, view.notches)}</span>
+    <span>${dirichletText[lang].characters.candidates(chi, a, b, view.candidates.length, shown)}</span>
   </output>
 </figure>

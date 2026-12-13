@@ -7,7 +7,6 @@ import { walkView } from "./dirichlet-walk.ts"
 
 export interface Input { lang?: Lang }
 <const/lang=(input.lang ?? "en")/>
-<const/t=dirichletText[lang]/>
 
 <store-slice/walk select=(state => state.motions.walk)/>
 <store-slice/reorder select=(state => state.motions.order)/>
@@ -19,8 +18,8 @@ export interface Input { lang?: Lang }
   startMotions();
 </script>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.walk.caption}</figcaption>
-  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.35 -1.35 2.7 2.7" role="img" aria-label=t.walk.label(byLog, steps)>
+  <figcaption>${dirichletText[lang].walk.caption}</figcaption>
+  <svg class="dirichlet-plot dirichlet-wide" viewBox="-1.35 -1.35 2.7 2.7" role="img" aria-label=dirichletText[lang].walk.label(byLog, steps)>
     <circle class="dirichlet-rim" r="1"/>
     <for|tick| of=view.ticks>
       <circle class="dirichlet-corner" cx=tick.x cy=tick.y r="0.016"/>
@@ -32,16 +31,16 @@ export interface Input { lang?: Lang }
     </for>
   </svg>
   <div class="analysis-controls">
-    <div class="dirichlet-choices" role="group" aria-label=t.walk.group>
-      <span>${t.order}</span>
-      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-walk-order", byLog: false }))>${t.natural}</button>
-      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-walk-order", byLog: true }))>${t.byLogarithm}</button>
+    <div class="dirichlet-choices" role="group" aria-label=dirichletText[lang].walk.group>
+      <span>${dirichletText[lang].order}</span>
+      <button type="button" aria-pressed=(byLog ? "false" : "true") onClick=(() => send({ type: "set-walk-order", byLog: false }))>${dirichletText[lang].natural}</button>
+      <button type="button" aria-pressed=(byLog ? "true" : "false") onClick=(() => send({ type: "set-walk-order", byLog: true }))>${dirichletText[lang].byLogarithm}</button>
     </div>
     <button type="button" class="dirichlet-play" onClick=(() => send({ type: running ? "pause-motion" : "play-motion", id: "walk" }))>
-      ${running ? t.pause : t.play}
+      ${running ? dirichletText[lang].pause : dirichletText[lang].play}
     </button>
     <label class="analysis-slider">
-      ${t.walk.steps(steps, order)}
+      ${dirichletText[lang].walk.steps(steps, order)}
       <input type="range" min="0" max=motionSpans.walk.end step="1" value=steps valueChange=((value) => send({ type: "seek-motion", id: "walk", frame: Number(value) }))/>
     </label>
   </div>

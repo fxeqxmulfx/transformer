@@ -5,22 +5,21 @@ import { dirichletText } from "./dirichlet-text.ts"
 
 export interface Input { lang?: Lang }
 <const/lang=(input.lang ?? "en")/>
-<const/t=dirichletText[lang].margins/>
 <const/view=(marginsView(runs.seeds, lang))/>
 <figure class="analysis-figure dirichlet-figure">
-  <figcaption>${t.caption}</figcaption>
-  <ul class="dirichlet-key" aria-label=t.parts>
-    <for|name, part| of=t.partNames>
+  <figcaption>${dirichletText[lang].margins.caption}</figcaption>
+  <ul class="dirichlet-key" aria-label=dirichletText[lang].margins.parts>
+    <for|name, part| of=dirichletText[lang].margins.partNames>
       <li><span class=`dirichlet-swatch dirichlet-part-${part}` aria-hidden="true"/>${name}</li>
     </for>
   </ul>
-  <svg class="dirichlet-margins" viewBox=`0 0 ${view.width} ${view.height}` role="img" aria-label=t.label>
+  <svg class="dirichlet-margins" viewBox=`0 0 ${view.width} ${view.height}` role="img" aria-label=dirichletText[lang].margins.label>
     <for|tick| of=view.ticks>
       <line class="dirichlet-grid" x1=tick.x x2=tick.x y1=view.zero.top y2=view.axis.y/>
       <text class="dirichlet-tick" x=tick.x y=(view.axis.y + 2.8) text-anchor="middle">${tick.label}</text>
     </for>
-    <text class="dirichlet-tick" x=view.axis.middle y=view.axis.label text-anchor="middle">${t.lead}</text>
-    <text class="dirichlet-tick" x=view.marginColumn y=(view.zero.top + 0.4) text-anchor="middle">${t.margin}</text>
+    <text class="dirichlet-tick" x=view.axis.middle y=view.axis.label text-anchor="middle">${dirichletText[lang].margins.lead}</text>
+    <text class="dirichlet-tick" x=view.marginColumn y=(view.zero.top + 0.4) text-anchor="middle">${dirichletText[lang].margins.margin}</text>
     <for|row| of=view.rows>
       <text class="dirichlet-row-name" x="0" y=row.name.y>${row.name.text}</text>
       <text class="dirichlet-tick" x="0" y=row.name.cell>${row.name.detail}</text>
