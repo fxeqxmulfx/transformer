@@ -292,7 +292,7 @@ loss: the last output times the embeddings of all numbers, a softmax, and minus 
 right answer's probability; then the three figures of the default run, and `two_bases.py` in full.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif, after `article_figures.py` has drawn the figures of the default run in the article's words and
-notation into `../runs/python/article/`; `article.header.tex` sets its code small and wrapped, lets
+notation into `../runs/python/article/`, with a row more in where, the characters of a/b at c; `article.header.tex` sets its code small and wrapped, lets
 the figures float to the nearest place that fits before the listing, and sets its title without the
 room for an author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
 so the PDF never lists a stale copy, cut at the file's double blank lines into pieces that each
