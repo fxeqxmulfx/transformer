@@ -13,7 +13,7 @@
 \makeatletter
 \def\fps@figure{!htbp}
 \makeatother
-% The title alone, without the room of the article class for an author and a date.
+% The title and the line of the author under it, without the room of the article class for a date.
 \makeatletter
-\renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.5em}}
+\renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.4em}{\centering\@author\par}\vspace{0.6em}}
 \makeatother
