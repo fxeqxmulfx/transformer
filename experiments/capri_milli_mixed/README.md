@@ -255,13 +255,25 @@ cd experiments/capri_milli_mixed/python
 uv run two_bases.py [--seed S] [--epochs E] [--rate R] [--decay W] [--hide H]
 uv run pytest -q                 # every test, the whole run of seed 0 included
 uv run pytest -q -m "not slow"   # all but that run
+./report.sh                      # report.ipynb on that run, executed, and its PDF
 ```
 
 The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, `accuracy.png`
 (the three sets; the clock's, four waves' and six characters' shares of the scores),
 `frequencies.png` (each wave and character of `x` in the scores, over training) and `where.png`
 (the spectra at the end and, over training, the share of the stream in a few characters of `x`
-at `b`, waves of `x` at `c` and waves of `s` at `c`, by state).
+at `b`, waves of `x` at `c` and waves of `s` at `c`, by state), each sized for the text of an
+A4 page.
+
+`report.ipynb` is the write-up of a run: the question, the setting, the three figures with the
+text that reads them, and tables computed from the run's history (the end on every whole set, the
+updates of the jumps, the scores' shares at six updates, the stream by state at the end, and the
+readings behind each claim). Its text describes seed 0; its tables follow the run it loads. The
+copy here has no outputs. `report.sh` runs it on `TWO_BASES_RUN` (seed 0's directory by default,
+trained first if it has no history, about 9 minutes), and writes beside the history the executed
+`report.ipynb` and `report.pdf`: the notebook without its code, through pandoc and XeLaTeX on A4
+with 2 cm margins (`print.tex.j2`), its figures as vector PDF. On seed 0's history it takes 18 s
+and gives 6 pages.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
@@ -279,8 +291,9 @@ The weight gradients, `128 × 128` summed over 6,144 rows, are the rest of the g
 
 The tests check the split, the 405,664 weights, the model against a loop of `trace` in float64,
 the schedule, that decay shrinks the table and the matrices alone, the Gauss sums, the readings of
-a pure wave, a pure character and a pure additive clock, and a short run through the whole
-pipeline. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
+a pure wave, a pure character and a pure additive clock, a short run through the whole
+pipeline, and `report.sh` on that run's history: no error in the executed notebook, its three
+figures in vector form, an A4 PDF. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
 weights of `hidden-pairs/…-lr1e-2-wd1e-2-hide500/s0` with `load` and asks that its readings
 match `analyze` of them to `2 · 10⁻⁴` at both positions and every state, and that the whole table
 is answered as `analyze` counts. `test_the_hardest_setting_converges_on_an_additive_clock` trains

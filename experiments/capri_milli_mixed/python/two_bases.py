@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import PowerNorm
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -27,6 +28,7 @@ P, N = 97, 96  # the modulus, and the order of its multiplicative group
 HALF = P * N * P // 2  # triples in each half: 451,632 of the 903,264 with b ≠ 0
 POWER = torch.tensor([pow(5, n, P) for n in range(N)])  # 5ⁿ mod 97: the nonzero x in the order of their notch n = log x
 STATES = ["table"] + [f"{w}{l}" for l in range(1, 5) for w in ("attn", "ffn")]  # the stream after the table and each write
+HERE = Path(__file__).parent if "__file__" in globals() else Path.cwd()  # this directory, in a notebook too
 
 
 @dataclass
@@ -313,48 +315,74 @@ def train(cfg: Config, log=print):
 # ## Figures
 
 # %%
-def plot(history, out: Path):
-    """accuracy.png, frequencies.png and where.png of a run."""
+plt.rcParams.update({"font.size": 8, "axes.titlesize": 9, "legend.fontsize": 7, "pdf.fonttype": 42, "image.interpolation": "none"})
+WIDTH = 6.7  # inches: the text of an A4 page with 2 cm margins
+top = lambda shares, k: sum(sorted(shares)[-k:])  # the share of the k largest frequencies
+
+
+def heat(ax, data, extent, cmap="magma", **kw):
+    """A heatmap of data [columns, rows] with its colour bar."""
+    ax.figure.colorbar(ax.imshow(torch.tensor(data).T, aspect="auto", origin="lower", extent=extent, cmap=cmap, **kw), ax=ax, label="share")
+
+
+def accuracy(history):
+    """The accuracy of the three sets, and the shares of the scores that the clock, waves and characters carry."""
     s, r = torch.tensor(history["scores"]), history["readings"]
     u = [x["update"] / 1000 for x in r]  # thousands of updates
-    top = lambda shares, k: sum(sorted(shares)[-k:])  # the share of the k largest frequencies
-    heat = lambda ax, data, **kw: fig.colorbar(ax.imshow(torch.tensor(data).T, aspect="auto", origin="lower", **kw), ax=ax, label="share")
-
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(WIDTH, 5), sharex=True, layout="constrained")
     for i, name in enumerate(["training half", "other held-out triples", "hidden pairs"]):
         a1.plot(s[:, 0] / 1000, s[:, 1 + 2 * i], label=name)
     a1.set(ylabel="accuracy (16,384 triples)", title="Accuracy")
     a1.legend()
-    a2.plot(u, [x["clock"] for x in r], label="additive clock F(q − x − c)")
-    a2.plot(u, [top(x["waves"], 4) for x in r], label="4 largest waves of x")
-    a2.plot(u, [top(x["characters"], 6) for x in r], label="6 largest characters of x")
-    a2.set(xlabel="update (thousands)", ylabel="share of the scores' mean square", title="How the scores depend on x")
+    a2.plot(u, [x["clock"] for x in r], label="additive clock $F(q - x - c)$")
+    a2.plot(u, [top(x["waves"], 4) for x in r], label="4 largest waves of $x$")
+    a2.plot(u, [top(x["characters"], 6) for x in r], label="6 largest characters of $x$")
+    a2.set(xlabel="update (thousands)", ylabel="share of the scores", title="How the scores depend on $x$")
     a2.legend()
-    fig.tight_layout()
-    fig.savefig(out / "accuracy.png", dpi=120)
+    return fig
 
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+
+def frequencies(history):
+    """Every wave and every character of x in the scores, over training."""
+    r = history["readings"]
+    u = [x["update"] / 1000 for x in r]
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 2.6), sharey=True, layout="constrained")
     for ax, key in zip(axes, ["waves", "characters"]):
-        heat(ax, [x[key] for x in r], cmap="magma", extent=[u[0], u[-1], 0.5, 48.5])
-        ax.set(xlabel="update (thousands)", title=f"The scores: each {key[:-1]} of x")
+        heat(ax, [x[key] for x in r], [u[0], u[-1], 0.5, 48.5], norm=PowerNorm(0.5))  # a square-root scale shows the small shares
+        ax.set(xlabel="update (thousands)", title=f"The scores: {key} of $x$")
     axes[0].set_ylabel("frequency (with its mirror)")
-    fig.tight_layout()
-    fig.savefig(out / "frequencies.png", dpi=120)
+    return fig
 
-    # Where: the end spectra by state, and over training the share of the stream held in a few terms.
-    fig, axes = plt.subplots(2, 3, figsize=(16, 8))
-    views = [("bx", "characters", 6, "b", "characters of x"), ("cx", "waves", 8, "c", "waves of x"), ("cs", "waves", 8, "c", "waves of s = x + c")]
-    for col, (key, basis, k, at, name) in enumerate(views):
-        heat(axes[0, col], r[-1][key][basis], cmap="magma", extent=[-0.5, 8.5, 0.5, 48.5])
-        axes[0, col].set(title=f"End, at {at}: {name}, of the function", ylabel="frequency")
-        axes[0, col].set_xticks(range(9), STATES, rotation=45)
+
+def where(history):
+    """Where the bases form: a row a view (characters of x at b, waves of x at c, waves of s = x + c at c);
+    left, the spectrum after each write at the end; right, over training, the share of the stream in its k largest terms."""
+    r = history["readings"]
+    u = [x["update"] / 1000 for x in r]
+    views = [("bx", "characters", 6, "at $b$: characters of $x$"), ("cx", "waves", 8, "at $c$: waves of $x$"),
+             ("cs", "waves", 8, "at $c$: waves of $s = x + c$")]
+    fig, axes = plt.subplots(3, 2, figsize=(WIDTH, 7.5), layout="constrained")
+    for (left, right), (key, basis, k, name) in zip(axes, views):
+        heat(left, r[-1][key][basis], [-0.5, 8.5, 0.5, 48.5])
+        left.set(title=f"End, {name}", ylabel="frequency")
+        left.set_xticks(range(9), STATES, rotation=45)
         held = [[e * top(f, k) for e, f in zip(x[key]["explained"], x[key][basis])] for x in r]  # [readings, 9]
-        heat(axes[1, col], held, cmap="viridis", extent=[u[0], u[-1], -0.5, 8.5])
-        axes[1, col].set(title=f"At {at}: the stream in {k} {name}", xlabel="update (thousands)")
-        axes[1, col].set_yticks(range(9), STATES)
-    fig.tight_layout()
-    fig.savefig(out / "where.png", dpi=120)
+        heat(right, held, [u[0], u[-1], -0.5, 8.5], "viridis")
+        right.set(title=f"Over training: {k} largest {name.split(': ')[1]}", xlabel="update (thousands)")
+        right.set_yticks(range(9), STATES)
+    return fig
+
+
+def plot(history, out: Path):
+    """accuracy.png, frequencies.png and where.png of a run."""
+    for f in (accuracy, frequencies, where):
+        f(history).savefig(out / f"{f.__name__}.png", dpi=200)
     plt.close("all")
+
+
+def run_dir(cfg: Config) -> Path:
+    """Where a run of `cfg` keeps its history, figures and report."""
+    return HERE.parent / "runs" / "python" / f"s{cfg.seed}-lr{cfg.rate:g}-wd{cfg.decay:g}-hide{cfg.hide}-e{cfg.epochs}"
 
 # %%
 if __name__ == "__main__":
@@ -362,8 +390,7 @@ if __name__ == "__main__":
     for name, value in asdict(Config()).items():
         parser.add_argument(f"--{name}", type=type(value), default=value)
     cfg = Config(**vars(parser.parse_known_args()[0]))
-    here = Path(__file__).parent if "__file__" in globals() else Path.cwd()
-    out = here.parent / "runs" / "python" / f"s{cfg.seed}-lr{cfg.rate:g}-wd{cfg.decay:g}-hide{cfg.hide}-e{cfg.epochs}"
+    out = run_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
     history = train(cfg)
     (out / "history.json").write_text(json.dumps(history))

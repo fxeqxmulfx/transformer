@@ -7,8 +7,10 @@ dependencies = ["torch==2.13.0", "matplotlib>=3.10"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
+notebook = ["nbconvert>=7.16", "ipykernel>=6.29"]
 
 [tool.uv]
+default-groups = ["dev", "notebook"]
 package = false
 
 [tool.pytest.ini_options]

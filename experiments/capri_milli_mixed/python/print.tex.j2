@@ -1,0 +1,7 @@
+((*- extends 'index.tex.j2' -*))
+((#- The PDF of report.ipynb: A4 with 2 cm margins, figures the width of the text. -#))
+((* block docclass *))\documentclass[11pt,a4paper]{article}((* endblock docclass *))
+((* block margins *))\geometry{a4paper,margin=2cm}((* endblock margins *))
+((*- block figure scoped -*))
+    \begin{center}\adjustimage{max size={\linewidth}{0.9\paperheight}}{((( filename )))}\end{center}
+((*- endblock figure -*))

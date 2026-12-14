@@ -1,8 +1,11 @@
 """Tests of two_bases.py: the split, the model against a loop reference, the recipe, the readings,
-and the whole hardest run (`-m "not slow"` leaves it out)."""
+the report, and the whole hardest run (`-m "not slow"` leaves it out)."""
 
 import json
 import math
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -138,14 +141,32 @@ def test_the_readings_match_the_rust_analysis_of_the_same_weights():
     assert tb.score(model, tb.table("cuda")[0])[0] == right / 903_264
 
 
-@cuda
-def test_a_short_run_goes_through_the_whole_pipeline():
+@pytest.fixture(scope="module")
+def short():
     """A short run still on the plateau, as the full one is for its first ~20,000 updates."""
-    h = tb.train(tb.Config(epochs=20, report=1000, read=2000), log=lambda _: None)
+    return tb.train(tb.Config(epochs=20, report=1000, read=2000), log=lambda _: None)
+
+
+@cuda
+def test_a_short_run_goes_through_the_whole_pipeline(short):
+    h = short
     assert len(h["scores"]) == 5 and h["scores"][-1][0] == math.ceil(20 * tb.HALF / 2048)
     assert h["scores"][-1][2] < h["scores"][0][2] < math.log(97) + 0.1  # the training loss falls
     r = h["readings"][-1]
     assert len(r["cs"]["explained"]) == 9 and len(r["cs"]["waves"][0]) == len(r["waves"]) == 48 and 0 <= r["clock"] <= 1
+
+
+@cuda
+@pytest.mark.skipif(not all(map(shutil.which, ["pandoc", "xelatex", "pdfinfo"])), reason="needs pandoc, XeLaTeX and pdfinfo")
+def test_the_report_runs_and_prints(short, tmp_path):
+    """report.sh on a run's history: the executed notebook has its three figures and no error, and the PDF is A4."""
+    (tmp_path / "history.json").write_text(json.dumps(short))
+    subprocess.run(["./report.sh"], cwd=Path(__file__).parent, env=os.environ | {"TWO_BASES_RUN": str(tmp_path)}, check=True)
+    outputs = [o for c in json.loads((tmp_path / "report.ipynb").read_text())["cells"] for o in c.get("outputs", [])]
+    assert not [o for o in outputs if o["output_type"] == "error"]
+    assert sum("application/pdf" in o.get("data", {}) for o in outputs) == 3  # vector figures for the print
+    info = subprocess.run(["pdfinfo", tmp_path / "report.pdf"], capture_output=True, text=True, check=True).stdout
+    assert "(A4)" in info and int(info.split("Pages:")[1].split()[0]) >= 5
 
 
 @cuda
