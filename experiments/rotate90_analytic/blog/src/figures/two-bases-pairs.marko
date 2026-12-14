@@ -1,0 +1,37 @@
+import { send } from "../browser.ts"
+import { pairsView } from "./two-bases-pairs.ts"
+import { twoBasesText } from "./two-bases-text.ts"
+
+<store-slice/setting select=(state => state.twoBases.pairsSetting)/>
+<const/view=(pairsView(setting))/>
+<figure class="analysis-figure dirichlet-figure two-bases-figure">
+  <figcaption>${twoBasesText.en.pairs.caption}</figcaption>
+  <svg class="two-bases-units two-bases-pairs" viewBox="0 0 100 100" role="img" aria-label=view.label>
+    <line class="dirichlet-grid" x1="8" x2="96" y1="92" y2="92"/>
+    <line class="dirichlet-grid" x1="8" x2="8" y1="4" y2="92"/>
+    <line class="dirichlet-grid two-bases-half" x1="52" x2="52" y1="4" y2="92"/>
+    <line class="dirichlet-grid two-bases-half" x1="8" x2="96" y1="48" y2="48"/>
+    <for|path| of=view.paths>
+      <g class=`two-bases-run two-bases-run-${path.road}${path.chosen ? " two-bases-run-chosen" : ""}`>
+        <title>${path.title}</title>
+        <polyline points=path.points/>
+        <circle cx=path.end.cx cy=path.end.cy r=(path.chosen ? 1.6 : 1.1)/>
+      </g>
+    </for>
+    <text class="dirichlet-tick" x="8" y="98">0</text>
+    <text class="dirichlet-tick" x="50" y="98">50%</text>
+    <text class="dirichlet-tick" x="90" y="98">100%</text>
+    <text class="dirichlet-tick" x="0" y="50">50%</text>
+    <text class="dirichlet-tick" x="0" y="6">100%</text>
+  </svg>
+  <p class="two-bases-axes">${twoBasesText.en.pairs.across}.</p>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label=twoBasesText.en.pairs.choose>
+      <span>${twoBasesText.en.pairs.choose}</span>
+      <for|choice| of=view.settings>
+        <button type="button" aria-pressed=(choice.value === view.setting ? "true" : "false") onClick=(() => send({ type: "set-two-bases-pairs-setting", setting: choice.value }))>${choice.label}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

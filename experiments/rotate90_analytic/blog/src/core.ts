@@ -96,6 +96,8 @@ export interface State {
     readonly seed: number;
     /** The seed Figure 3 shows. */
     readonly unitsSeed: number;
+    /** The peak rate and weight decay, `rate/decay`, whose runs Figure 4 brings forward. */
+    readonly pairsSetting: string;
   };
 }
 
@@ -132,7 +134,8 @@ export type Message =
   | { type: "set-loss-seed"; seed: number }
   | { type: "set-two-bases-function"; kind?: BasisKind; k?: number }
   | { type: "set-two-bases-seed"; seed: number }
-  | { type: "set-two-bases-units-seed"; seed: number };
+  | { type: "set-two-bases-units-seed"; seed: number }
+  | { type: "set-two-bases-pairs-setting"; setting: string };
 
 export type Send = (message: Message) => void;
 
@@ -154,7 +157,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     table: { frame: 0, target: 0 },
   },
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
-  twoBases: { kind: "wave", k: 1, seed: 1, unitsSeed: 0 },
+  twoBases: { kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -318,6 +321,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, twoBases: { ...state.twoBases, seed: message.seed } };
     case "set-two-bases-units-seed":
       return { ...state, twoBases: { ...state.twoBases, unitsSeed: message.seed } };
+    case "set-two-bases-pairs-setting":
+      return { ...state, twoBases: { ...state.twoBases, pairsSetting: message.setting } };
   }
 }
 

@@ -1,5 +1,7 @@
 import { runs } from "./two-bases-runs.ts";
 import type { Reading, SeedRun } from "./two-bases-runs.ts";
+import { pairs } from "./two-bases-pairs.ts";
+import type { PairsRun } from "./two-bases-pairs.ts";
 
 /**
  * The numbers the two-bases note reads off the runs. Each is computed from the exported data, so
@@ -208,3 +210,61 @@ export const seed1Moves = Math.max(...[1, 3, 4].map((i) => Math.abs(seedOf(1).re
  * largest of n such spacings has mean Hₙ / n, here H₄₈ / 48.
  */
 export const randomBestWave = Array.from({ length: 48 }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0) / 48;
+
+/** The hidden-pairs runs: the road a run ends on, by its last analyzed model. */
+export const endRoad = (run: PairsRun) => run.roads[run.roads.length - 1];
+/**
+ * A run ends on the road of waves when the additive clock makes up more than half of its scores,
+ * on the road of characters when its six largest characters of x carry more than a quarter of its
+ * scores, and on neither otherwise.
+ */
+export function pairsRoad(run: PairsRun): "waves" | "characters" | "none" {
+  const r = endRoad(run);
+  if (r.clock > 0.5) return "waves";
+  return r.characters6 > 0.25 ? "characters" : "none";
+}
+/** A run learned when it ends with more than half of the other hidden triples right. */
+export const learned = (run: PairsRun) => run.log.end.held.accuracy > 0.5;
+/** A setting of the sweep, `rate/decay`. */
+export const settingOf = (run: PairsRun) => `${run.rate}/${run.decay}`;
+/** The settings in the order the note takes them: the note's recipe, a lower rate, then weight decay. */
+export const pairsSettings = ["0.01/0", "0.003/0", "0.01/1", "0.01/0.1", "0.01/0.01", "0.003/0.1"].filter((s) => pairs.runs.some((run) => settingOf(run) === s));
+export const runsOf = (setting: string) => pairs.runs.filter((run) => settingOf(run) === setting);
+export const pairsRunOf = (setting: string, seed: number) => runsOf(setting).find((run) => run.seed === seed)!;
+
+export const pairsWaves = pairs.runs.filter((run) => pairsRoad(run) === "waves");
+export const pairsCharacters = pairs.runs.filter((run) => pairsRoad(run) === "characters" && learned(run));
+/** Runs that end on characters but answer at most half of the other hidden triples. */
+export const pairsPartial = pairs.runs.filter((run) => pairsRoad(run) === "characters" && !learned(run));
+export const pairsNone = pairs.runs.filter((run) => pairsRoad(run) === "none");
+/** The runs that end on waves after a phase of answering 90% of the other hidden triples with the hidden pairs still below 5%. */
+export const pairsPhase = pairsWaves.filter((run) => run.log.first.pairsAtHeld90 !== null && run.log.first.pairsAtHeld90 < 0.05);
+
+const hidden = pairs.runs[0].hide;
+export const pairsFacts = {
+  hide: hidden,
+  hiddenTriples: hidden * 96,
+  /** Of the note's recipe with pairs hidden. */
+  recipe: runsOf("0.01/0"),
+  recipeLearned: runsOf("0.01/0").filter(learned),
+  waves: {
+    pairs: span(pairsWaves.map((run) => run.log.end.pairs.accuracy)),
+    held: span(pairsWaves.map((run) => run.log.end.held.accuracy)),
+    clock: span(pairsWaves.map((run) => endRoad(run).clock)),
+    waves4: span(pairsWaves.map((run) => endRoad(run).waves4)),
+    waves12: span(pairsWaves.map((run) => endRoad(run).waves12)),
+    characters6: span(pairsWaves.map((run) => endRoad(run).characters6)),
+    /** The most triples of the whole hidden half that a run on the clock answers wrong at the end. */
+    wrong: Math.max(...pairsWaves.map((run) => endRoad(run).wrong)),
+  },
+  characters: {
+    pairs: span(pairsCharacters.map((run) => run.log.end.pairs.accuracy)),
+    best: Math.max(...pairsCharacters.map((run) => run.log.bestPairs)),
+    loss: span(pairsCharacters.map((run) => run.log.end.pairs.loss)),
+    held: span(pairsCharacters.map((run) => run.log.end.held.accuracy)),
+    clock: span(pairsCharacters.map((run) => endRoad(run).clock)),
+    characters6: span(pairsCharacters.map((run) => endRoad(run).characters6)),
+  },
+  /** The best hidden-pair accuracy of any report of a run that never ends on waves. */
+  othersBest: Math.max(...pairs.runs.filter((run) => pairsRoad(run) !== "waves").map((run) => run.log.bestPairs)),
+};

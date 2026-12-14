@@ -41,7 +41,19 @@ import {
   weakestMargin,
   weakestRest,
   zeroHeld,
+  endRoad,
+  learned,
+  pairsCharacters,
+  pairsPartial,
+  pairsFacts,
+  pairsPhase,
+  pairsRoad,
+  pairsRunOf,
+  pairsSettings,
+  pairsWaves,
+  runsOf,
 } from "./two-bases-facts.ts";
+import type { PairsRun } from "./two-bases-pairs.ts";
 
 const { fixed, int, scientific } = numbers("en");
 const pct = (x: number, digits = 0) => `${(100 * x).toFixed(digits)}%`;
@@ -71,6 +83,30 @@ const seed2 = byBoth[0] ?? seedOf(2);
 const seed0 = seedOf(0);
 const seed3 = seedOf(3);
 const seed1Waves = largestFrequencies(seed1.final.through.waves, 4);
+
+/** The hidden-pairs runs the note reads. */
+const roadAt = (run: PairsRun, update: number) => run.roads.find((r) => r.update === update)!;
+const recipeRuns = runsOf("0.01/0");
+const recipeLearned = recipeRuns.filter(learned);
+const recipeStuck = recipeRuns.filter((run) => pairsRoad(run) === "none");
+const recipePartial = recipeRuns.filter((run) => pairsRoad(run) === "characters" && !learned(run));
+const decayed = [...runsOf("0.01/0.01"), ...runsOf("0.003/0.1")];
+const decayedWaves = decayed.filter((run) => pairsRoad(run) === "waves");
+const noDecay = pairsSettings.filter((setting) => setting.endsWith("/0")).flatMap(runsOf);
+const noDecayWaves = noDecay.filter((run) => pairsRoad(run) === "waves");
+/** The runs with decay that end on characters, having learned only in the last tenth of the schedule. */
+const lateCharacters = decayed.filter((run) => pairsRoad(run) === "characters");
+const lateList = (f: (run: PairsRun) => string) => list(lateCharacters.map(f));
+const switcher = pairsRunOf("0.01/0.01", 3);
+const [switchBefore, switchDuring, switchAfter] = [100000, 150000, 200000].map((update) => roadAt(switcher, update));
+const lowRateLearned = runsOf("0.003/0").filter(learned);
+/** The values of c that a quotient x still meets in training, on average, and the seeds of each setting. */
+const perX = 97 - pairsFacts.hide / 97;
+const settingName = (setting: string) => {
+  const [rate, decay] = setting.split("/").map(Number);
+  return `${rate === 0.01 ? "10⁻²" : "3 · 10⁻³"} with decay ${decay}`;
+};
+const seedCounts = pairsSettings.map((setting) => `${settingName(setting)}, ${words(runsOf(setting).length)}`);
 
 const HOLD_TABLE = {
   caption:
@@ -142,7 +178,9 @@ const STATUS_TABLE = {
     ["Seed 1 turns the quotient into additive waves in block 3 and answers with an additive clock; the character seeds answer with neither clock", MEASURED],
     ["In the character seeds, no writing of the rest in waves, characters or values over five coordinate systems, and no learned basis of one coordinate, holds most of it in few terms", MEASURED],
     ["The character seeds' last feed-forward layer writes most of the rest, and its units read x in characters and c in no basis", MEASURED],
-    ["H1: the character seeds add c pair by pair (x, c), and would fail on pairs whose triples are all hidden", SUPPOSED],
+    [`H1: with every triple of ${int(pairsFacts.hide)} pairs (x, c) hidden, the ${pairsCharacters.length} runs that end on characters with more than half of the other hidden triples right answer those pairs at chance, and the ${pairsWaves.length} runs that end with an additive clock answer at least ${pct(pairsFacts.waves.pairs[0], 1)} of them`, "Measured on the hidden-pairs runs"],
+    [`With weight decay 0.01 at the rate 10⁻², or 0.1 at 3 · 10⁻³, ${decayedWaves.length} of ${decayed.length} runs with pairs hidden end with an additive clock`, "Measured on the hidden-pairs runs"],
+    ["H2: weight decay puts these runs on the additive clock because the clock needs fewer weights than a function of every pair (x, c)", SUPPOSED],
   ],
 };
 
@@ -152,14 +190,15 @@ export const twoBases: Article = {
   lead: "Train a four-block network on half of the table (a / b + c) mod 97 and nine seeds of ten answer more than 99% of the other half. Division wants Dirichlet's characters, addition wants Fourier's waves, and no function is simple in both. Which does the network pick?",
   topic: "experiments",
   createdAt: "2026-12-14T02:09:57Z",
-  updatedAt: "2026-12-14T03:22:00Z",
-  minutes: 35,
+  updatedAt: "2026-12-14T11:24:00Z",
+  minutes: 40,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         `Capri-Milli, four blocks of width 128, is trained on a random half of the ${int(runs.triples)} triples of (a / b + c) mod 97. On ${held.length} of the 10 seeds we ran, it answers more than 99% of a fixed sample of the other half for 100 epochs in a row, and ends with ${pcts(endHeld, 1)} of the hidden triples right. The question has two operations with different natural coordinates: division turns Dirichlet characters, addition turns additive waves. No function of a remainder is simple in both: every Gauss sum has size √97, so each character is spread evenly over all 96 nonconstant waves, and back. That is proved in Lean.`,
         `The network finds two roads across. Seed 1 turns the quotient from a character into the additive wave ψ₄₃ inside its third block, and answers with an additive clock that makes up ${pct(seed1.final.clock.share)} of its scores. On ${byCharacters.length} other seeds the quotient reaches the scores through a handful of Dirichlet characters, in ${harmonicSeeds.length} of them one character and its first multiples, and neither clock explains the scores: what is left after both clocks and every part of one variable with the candidate is ${pcts(characterShares.rest)} of their mean square. That rest is simple in no basis we tried, neither waves nor characters nor bases fitted to it. Their last feed-forward layer writes it: its units read x as a character and c in no basis, and the work is spread over all 128 of them. Our working hypothesis is that these seeds add c pair by pair (x, c), which the random split allows.`,
+        `Hiding whole pairs tests it. With every triple of ${int(pairsFacts.hide)} random pairs (x, c) moved to the hidden half, each run that ends on characters answers those pairs at chance, while each run that ends with an additive clock answers at least ${pct(pairsFacts.waves.pairs[0], 1)} of them. Which road a run takes depends on weight decay: at two settings with it, ${decayedWaves.length} of ${decayed.length} runs end on the clock; without it, ${noDecayWaves.length === 0 ? "none" : noDecayWaves.length} of ${noDecay.length}.`,
       ],
     },
     {
@@ -288,7 +327,7 @@ export const twoBases: Article = {
       closingParagraphs: [
         `In seed 1 the units crowd the top right corner: ${pct(seedOf(1).rest.units.additive)} of their inputs' variance is a function of x plus a function of c, and the median unit holds ${pct(seed1Units.xWave)} of its x part and ${pct(seed1Units.cWave)} of its c part in one wave. That is the addition by waves Nanda et al. found in networks trained on a + b.`,
         `In the character seeds the units leave that corner. Only ${pcts(restFacts.additive)} of their inputs' variance is a function of x plus a function of c. The x part is a character: the median unit holds ${pcts(characterUnits.xCharacter)} of it in one. The c part is neither: the median unit holds ${pcts(characterUnits.cBest)} of it in its best wave or character, about what a random function of c holds in its best wave alone, ${pct(randomBestWave, 1)} on average. And no unit stands out: the 16 that carry the most rest, an eighth of the layer, carry ${pcts(restFacts.top16)} of it.`,
-        `So no third basis turned up. What we see is division in characters, then a function of the pair (x, c) that no basis we tried simplifies, spread over the whole last layer. How could such a function answer triples it never saw? Recall the count from the start: every pair (x, c) has between ${restMore.pairCoverage[0]} and ${restMore.pairCoverage[1]} of its 96 triples in training. A function of the pair can be learned from those and be right on the hidden ones too. That is our working hypothesis, H1, and it predicts a run we have not made: hide every triple of some pairs (x, c), and the character seeds should fail on those pairs, while a seed that adds in waves should not.`,
+        `So no third basis turned up. What we see is division in characters, then a function of the pair (x, c) that no basis we tried simplifies, spread over the whole last layer. How could such a function answer triples it never saw? Recall the count from the start: every pair (x, c) has between ${restMore.pairCoverage[0]} and ${restMore.pairCoverage[1]} of its 96 triples in training. A function of the pair can be learned from those and be right on the hidden ones too. That is our working hypothesis, H1, and it can be put to a test: hide every triple of some pairs (x, c), and the character seeds should fail on those pairs, while a seed that adds in waves should not.`,
       ],
       footnotes: [
         `Seed ${seven.seed}'s gain needs the part of the rest that varies with a and b beyond their quotient. Taking away only the rest's average over the pairs of each quotient, R(x, c, q), lowers it to ${pct(seven.rest.needs.accuracy[2], 1)} instead. Its scores are also the least a function of the quotient: ${pct(seven.final.profiles.quotient)} of their mean square, against ${pcts(span(byCharacters.filter((run) => run !== seven).map((run) => run.final.profiles.quotient)))} for the other character seeds.`,
@@ -300,12 +339,38 @@ export const twoBases: Article = {
       ],
     },
     {
+      title: "What if a pair is never seen?",
+      paragraphs: [
+        `Here is that test. Take ${int(pairsFacts.hide)} of the 9,409 pairs (x, c) at random and move every one of their triples to the hidden half, ${int(pairsFacts.hide)} × 96 = ${int(pairsFacts.hiddenTriples)} triples; to keep the halves the same size, as many ordinary hidden triples move into training. Now no triple in training has the quotient and the shift of a hidden pair together. But x and c on their own are seen as often as before: on average each quotient x still meets about ${Math.round(perX)} of the 97 values of c in training, and each c about as many quotients.`,
+        "Before reading on, decide what each road predicts on these triples.",
+        "An additive clock F(q − x − c) needs x and c only to add them, and the network knows both well, so a run on the road of waves should answer the hidden pairs like any other triple. A run that learns a function of each pair has nothing to learn these pairs from. It should answer them at chance, 1 time in 97, about 1.03%.",
+        `We trained the note's recipe on such a split, ten seeds for their whole 2,000 epochs, each seed hiding its own ${int(pairsFacts.hide)} pairs. This split is harder to learn than a random half. ${capital(words(recipeStuck.length))} seeds never generalize: they learn ${pcts(span(recipeStuck.map((run) => run.log.end.seen.accuracy)))} of their training half by rote and answer the other hidden triples at chance. ${capital(words(recipeLearned.length))} answer more than half of the other hidden triples, ${pcts(span(recipeLearned.map((run) => run.log.end.held.accuracy)), 1)}, ${recipePartial.length === 1 ? `and seed ${recipePartial[0].seed} answers ${pct(recipePartial[0].log.end.held.accuracy)}` : `and ${words(recipePartial.length)} more answer less than half`}; none reaches 99%, which ${words(held.length)} seeds of ten held on a random half. All of these ${words(recipeLearned.length + recipePartial.length)} take the road of characters. On the hidden pairs they answer ${pcts(span([...recipeLearned, ...recipePartial].map((run) => run.log.end.pairs.accuracy)), 1)}, and no report of any of the ten seeds got more than ${pct(Math.max(...recipeRuns.map((run) => run.log.bestPairs)), 1)} of them right. Their loss on those triples is ${span([...recipeLearned, ...recipePartial].map((run) => run.log.end.pairs.loss)).map((x) => x.toFixed(1)).join(" to ")}, where guessing uniformly would cost ln 97 ≈ 4.57. They are not unsure about the hidden pairs. They are sure, and wrong.`,
+        "That is what H1 predicts, but on its own it shows little. A run on the road of waves might fail on these triples too, for some reason we have not thought of, and without one we cannot tell. On a random half one seed in ten took that road; with pairs hidden, none did.",
+        `There is a knob known to favour waves. Weight decay multiplies each weight by 1 − rate × decay at every update, so a weight stays large only while the gradient keeps paying for it. Nanda et al. trained networks on a + b with it and found them ending on a few waves. Here it shrinks the table and the matrices; the attention's learned scale factors and rotary offsets are left alone. We trained more seeds, each hiding the same pairs as before, at ${words(pairsSettings.length - 1)} more settings of the peak rate and the decay. Figure 4 draws every run as a path through its training: across, how much of the other hidden triples it answers; up, how much of the hidden pairs. Before you choose a setting, guess where the two roads end.`,
+      ],
+      twoBases: "pairs",
+      closingParagraphs: [
+        `In the two right-hand corners, one above the other. With decay 0.01 at the rate 10⁻², and 0.1 at 3 · 10⁻³, ${decayedWaves.length} of ${decayed.length} runs end with an additive clock, ${pcts(pairsFacts.waves.clock)} of their scores, and every run of the sweep that ends with a clock answers at least ${pct(pairsFacts.waves.pairs[0], 1)} of the ${int(pairsFacts.hiddenTriples)} triples of its hidden pairs. Counted over the whole hidden half, ${int(runs.half)} triples with the hidden pairs among them, the worst of these runs gets ${int(pairsFacts.waves.wrong)} wrong at the end. Their waves are spread wider than seed 1's: the four largest carry ${pcts(pairsFacts.waves.waves4)} of the scores, the twelve largest ${pcts(pairsFacts.waves.waves12)}, so Figure 2's rule of four waves would call some of them both. The clock tells the roads apart more sharply. In the runs that end on characters it holds ${pcts(span([...pairsCharacters, ...pairsPartial].map((run) => endRoad(run).clock)))} of the scores.`,
+        `Every run that ends on characters is at chance on the hidden pairs, with decay or without: no report of any of them has more than ${pct(Math.max(...[...pairsCharacters, ...pairsPartial].map((run) => run.log.bestPairs)), 1)} right. The plainest cases are ${lateCharacters.length === 1 ? "one run" : `${words(lateCharacters.length)} runs`} at 3 · 10⁻³ and decay 0.1, seed${lateCharacters.length === 1 ? "" : "s"} ${lateList((run) => String(run.seed))}. They learned late, at updates ${lateList((run) => int(run.log.first.held90 ?? 0))}, in the last tenth of the schedule, and ended with ${lateList((run) => pct(run.log.end.held.accuracy, 1))} of the other hidden triples right and ${lateList((run) => pct(run.log.end.pairs.accuracy, 1))} of the hidden pairs; six characters carry ${lateList((run) => pct(endRoad(run).characters6))} of their scores, the clock ${lateList((run) => pct(endRoad(run).clock))}. So decay does not answer the hidden pairs by itself; the road does. A caveat: they learned while the rate, and with it the shrinking, had fallen to a small part of its peak.`,
+        `Some runs travel both roads, one after the other. ${capital(words(pairsPhase.length))} of the runs that end with a clock first went along the bottom of Figure 4. Take seed ${switcher.seed} at 10⁻² and decay 0.01. At update ${int(switcher.log.first.held90 ?? 0)} it answered 90% of the other hidden triples, and at update 100,000 ${pct(switchBefore.held ?? 0, 1)}, with ${pct(switchBefore.pairs ?? 0, 1)} of the hidden pairs. Its scores were on the road of characters then: six characters carried ${pct(switchBefore.characters6)} of them, the clock ${pct(switchBefore.clock)}. At update 150,000 the clock held ${pct(switchDuring.clock)} and the hidden pairs were at ${pct(switchDuring.pairs ?? 0, 1)}; at update 200,000 the clock held ${pct(switchAfter.clock)} and the pairs ${pct(switchAfter.pairs ?? 0, 1)}. The pairs went from 10% to 99% between updates ${int(switcher.log.first.pairs10 ?? 0)} and ${int(switcher.log.first.pairs99 ?? 0)}. We saved the weights only every 50,000 updates, so we can say that the clock and the hidden pairs came within the same stretch of training, not which came first.`,
+        `Now look at that run the way a random split would. By its held-out accuracy it was done at update 100,000, and what came after changed the answer of hardly any ordinary triple. Only the hidden pairs show that the network crossed from one road to the other.`,
+      ],
+      footnotes: [
+        `Here a run ends on the road of waves when the additive clock makes up more than half of its scores, on the road of characters when its six largest characters of x carry more than a quarter of its scores, and on neither otherwise. Seeds per setting: ${seedCounts.join("; ")}. We dropped a setting from the sweep once its runs kept failing to learn; of the lower rate without decay, ${lowRateLearned.length === 1 ? `one seed learned, seed ${lowRateLearned[0].seed}, on the road of characters and at chance on the hidden pairs` : `${words(lowRateLearned.length)} seeds learned`}.`,
+      ],
+      sources: [
+        { label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" },
+        { label: "Source: Divide::hiding, the split that hides whole pairs (x, c)", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/capri_milli_mixed/src/data.rs" },
+        { label: "Source: pairs-figures, which reads the runs for Figure 4", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/capri_milli_mixed/src/figures.rs" },
+      ],
+    },
+    {
       title: "What is still open?",
       paragraphs: ["The arguments of this note are proved in Lean; the numbers it reads off the runs are measurements; one statement is a working hypothesis. The table sorts them."],
       table: STATUS_TABLE,
       closingParagraphs: [
-        `Division alone drew the earlier network to the characters. Here the question ends with an addition, and ${words(characterAtB.length)} seeds of ten still hold the quotient as a character. One seed paid to turn it into waves, and its scores became a clean additive clock. The character seeds seem to add without a basis, through a function of each pair (x, c) spread over their last layer, and those that stopped got the hidden half just as right.`,
-        "So the question to end on is about the crossing. Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. One seed in ten pays it at the quotient. The character seeds seem to avoid paying by learning the addition pair by pair, which a random half of the table allows. Would they still find a road if it did not?",
+        `Division alone drew the earlier network to the characters. Here the question ends with an addition, and ${words(characterAtB.length)} seeds of ten still hold the quotient as a character. One seed paid to turn it into waves, and its scores became a clean additive clock. The character seeds seem to add without a basis, through a function of each pair (x, c) spread over their last layer, and a pair hidden whole is a guess to them.`,
+        `Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. On a random half a network can avoid paying by learning the addition pair by pair, and without weight decay most seeds do. With decay, ${decayedWaves.length} runs of ${decayed.length} pay instead and end on a clock that answers pairs it never saw. Why decay tips the balance we have not measured: H2, that the clock needs fewer weights, is the answer grokking studies suggest, not one we checked. And the runs without decay leave a puzzle of their own. Hiding just over 5% of the pairs kept half of the recipe's seeds from generalizing at all. Why should missing pairs make the road of characters harder to start?`,
       ],
       sources: [{ label: "Lean: Transformer.TwoBases, the note's arguments module by module", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases.lean" }],
     },

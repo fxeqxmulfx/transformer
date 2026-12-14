@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { initialState, transition } from "./core.ts";
 import { routeView } from "./figures/two-bases-route.ts";
 import { unitsView } from "./figures/two-bases-units.ts";
+import { pairsView } from "./figures/two-bases-pairs.ts";
+import { pairs } from "./two-bases-pairs.ts";
 import { spectraView } from "./figures/two-bases-spectra.ts";
 import { twoBases } from "./two-bases.ts";
 import {
@@ -21,6 +23,16 @@ import {
   restMore,
   seed1Moves,
   unitMedians,
+  endRoad,
+  learned,
+  pairsCharacters,
+  pairsFacts,
+  pairsPartial,
+  pairsPhase,
+  pairsRoad,
+  pairsRunOf,
+  pairsSettings,
+  runsOf,
 } from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
@@ -68,7 +80,7 @@ describe("the figures", () => {
 
   it("keeps the figures' choices in the store", () => {
     let state = initialState("");
-    expect(state.twoBases).toEqual({ kind: "wave", k: 1, seed: 1, unitsSeed: 0 });
+    expect(state.twoBases).toEqual({ kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" });
     state = transition(state, { type: "set-two-bases-function", kind: "character" });
     state = transition(state, { type: "set-two-bases-function", k: 60 });
     expect(state.twoBases).toMatchObject({ kind: "character", k: 48 });
@@ -76,6 +88,7 @@ describe("the figures", () => {
     expect(state.twoBases.k).toBe(1);
     expect(transition(state, { type: "set-two-bases-seed", seed: 3 }).twoBases.seed).toBe(3);
     expect(transition(state, { type: "set-two-bases-units-seed", seed: 1 }).twoBases.unitsSeed).toBe(1);
+    expect(transition(state, { type: "set-two-bases-pairs-setting", setting: "0.003/0.1" }).twoBases.pairsSetting).toBe("0.003/0.1");
   });
 });
 
@@ -164,5 +177,86 @@ describe("the rest", () => {
       expect(dot.cx).toBeGreaterThanOrEqual(8);
       expect(dot.cy).toBeLessThanOrEqual(92);
     }
+  });
+});
+
+describe("the hidden pairs", () => {
+  const onClock = pairs.runs.filter((run) => pairsRoad(run) === "waves");
+  const onCharacters = pairs.runs.filter((run) => pairsRoad(run) === "characters");
+
+  it("hides 500 pairs, just over 5% of the 9,409, in every run", () => {
+    expect(pairs.runs.every((run) => run.hide === 500)).toBe(true);
+    expect(500 / 9409).toBeGreaterThan(0.05);
+    expect(500 / 9409).toBeLessThan(0.055);
+    expect(pairsFacts.hiddenTriples).toBe(48000);
+  });
+
+  it("separates the two roads by the clock, as the text tells", () => {
+    expect(Math.min(...onClock.map((run) => endRoad(run).clock))).toBeGreaterThan(0.75);
+    expect(Math.max(...onCharacters.map((run) => endRoad(run).clock))).toBeLessThan(0.15);
+    // The four-wave rule of Figure 2 would not call every clock run waves.
+    expect(pairsFacts.waves.waves4[0]).toBeLessThan(0.75);
+  });
+
+  it("answers the hidden pairs on the clock and guesses them on characters", () => {
+    for (const run of onClock) {
+      expect(run.log.end.pairs.accuracy).toBeGreaterThanOrEqual(pairsFacts.waves.pairs[0]);
+      expect(endRoad(run).wrong).toBeLessThanOrEqual(pairsFacts.waves.wrong);
+    }
+    expect(pairsFacts.waves.pairs[0]).toBeGreaterThan(0.999);
+    expect(pairsFacts.waves.wrong).toBeLessThan(0.001 * 451632);
+    for (const run of onCharacters) expect(run.log.bestPairs).toBeLessThan(0.03);
+    expect(pairsCharacters.length).toBeGreaterThan(0);
+    expect(pairsPartial.length).toBeGreaterThan(0);
+  });
+
+  it("finds the clock only with weight decay", () => {
+    for (const run of onClock) expect(run.decay).toBeGreaterThan(0);
+    const decayed = [...runsOf("0.01/0.01"), ...runsOf("0.003/0.1")];
+    expect(2 * decayed.filter((run) => pairsRoad(run) === "waves").length).toBeGreaterThan(decayed.length);
+  });
+
+  it("has the recipe's seeds stuck or on characters, none at 99%", () => {
+    const recipe = runsOf("0.01/0");
+    expect(recipe).toHaveLength(10);
+    expect(Math.max(...recipe.map((run) => run.log.end.held.accuracy))).toBeLessThan(0.99);
+    for (const run of recipe.filter((r) => pairsRoad(r) === "none")) expect(run.log.end.held.accuracy).toBeLessThan(0.05);
+    expect(recipe.filter((r) => pairsRoad(r) === "characters" && !learned(r))).toHaveLength(1);
+  });
+
+  it("has runs with decay that learned late on characters", () => {
+    const late = [...runsOf("0.01/0.01"), ...runsOf("0.003/0.1")].filter((run) => pairsRoad(run) === "characters");
+    expect(late.length).toBeGreaterThan(0);
+    for (const run of late) {
+      expect(run.rate).toBe(0.003);
+      expect(run.log.end.held.accuracy).toBeGreaterThan(0.95);
+      expect(run.log.end.pairs.accuracy).toBeLessThan(0.02);
+      // In the last tenth of 441,047 updates, where the rate falls.
+      expect(run.log.first.held90!).toBeGreaterThan(0.9 * 441047);
+    }
+  });
+
+  it("follows seed 3 from characters to the clock", () => {
+    const run = pairsRunOf("0.01/0.01", 3);
+    expect(pairsPhase).toContain(run);
+    // The other hidden triples at 90% from update 64,250, the hidden pairs at 10% only from 153,000.
+    expect(run.log.first.pairs10! - run.log.first.held90!).toBeGreaterThan(80000);
+    const at = (update: number) => run.roads.find((r) => r.update === update)!;
+    expect(at(100000).characters6).toBeGreaterThan(at(100000).waves4);
+    expect(at(100000).clock).toBeLessThan(0.2);
+    expect(at(100000).pairs!).toBeLessThan(0.02);
+    expect(at(150000).clock).toBeLessThan(0.5);
+    expect(at(200000).clock).toBeGreaterThan(0.5);
+    expect(at(200000).pairs!).toBeGreaterThan(0.99);
+  });
+
+  it("draws Figure 4 with one path per run, the chosen setting on top", () => {
+    const view = pairsView("0.01/0.01");
+    expect(view.paths).toHaveLength(pairs.runs.length);
+    expect(view.paths[view.paths.length - 1].chosen).toBe(true);
+    expect(view.paths.filter((p) => p.chosen)).toHaveLength(runsOf("0.01/0.01").length);
+    expect(view.readout).toMatch(/^Rate 10⁻², decay 0.01: /);
+    expect(pairsView("nonsense").setting).toBe(pairsSettings[0]);
+    for (const path of view.paths) expect(path.points).toMatch(/^[\d.]+,[\d.]+( [\d.]+,[\d.]+)*$/);
   });
 });

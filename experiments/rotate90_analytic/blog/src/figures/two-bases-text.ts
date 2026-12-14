@@ -45,6 +45,20 @@ export const twoBasesText = {
       readout: (seed: number, additive: string, x: string, basis: string, c: string) =>
         `Seed ${seed}: ${additive} of the variance of the units' input is a function of x plus a function of c. The median unit holds ${x} of its dependence on x in one ${basis}, and ${c} of its dependence on c in one wave or character.`,
     },
+    pairs: {
+      caption:
+        "Figure 4. Every run with 500 pairs (x, c) hidden, as a path through its training, one point every 1,000 updates where it moved. Across: the share of the other hidden triples answered right; up: the share of the 48,000 triples of the hidden pairs. Each path ends in a dot: warm when the run ends with an additive clock in its scores, dark when it ends on characters, grey when on neither. Choose a peak rate and a weight decay to bring their runs forward.",
+      choose: "Rate, decay",
+      label: (setting: string) => `Runs with 500 pairs (x, c) hidden, the runs at ${setting} brought forward: the other hidden triples answered right across, the hidden pairs up`,
+      across: "Across: the other hidden triples. Up: the hidden pairs",
+      setting: (rate: number, decay: number) => `${rate === 0.01 ? "10⁻²" : rate === 0.003 ? "3 · 10⁻³" : String(rate)}, ${decay}`,
+      name: (rate: number, decay: number) => `Rate ${rate === 0.01 ? "10⁻²" : rate === 0.003 ? "3 · 10⁻³" : String(rate)}, decay ${decay}`,
+      road: { waves: "an additive clock", characters: "characters", none: "neither road" } as Record<"waves" | "characters" | "none", string>,
+      title: (name: string, seed: number, held: string, hidden: string, road: string, clock: string) =>
+        `${name}, seed ${seed}: ${held} of the other hidden triples and ${hidden} of the hidden pairs right at the end; ${road}, the clock ${clock} of the scores`,
+      readout: (name: string, runs: number, waves: number, characters: number, neither: number, held: string, hidden: string) =>
+        `${name}: ${runs} ${runs === 1 ? "seed" : "seeds"}; ${waves} ${waves === 1 ? "ends" : "end"} with an additive clock, ${characters} on characters, ${neither} on neither road. At the end they answer ${held} of the other hidden triples and ${hidden} of the hidden pairs.`,
+    },
   },
 } as const;
 
