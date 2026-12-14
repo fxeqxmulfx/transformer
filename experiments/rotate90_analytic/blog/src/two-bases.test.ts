@@ -230,6 +230,8 @@ describe("the hidden pairs", () => {
 
   it("puts weight decay first, with the shrink per update that each setting makes", () => {
     expect(twoBases.title.startsWith("With weight decay")).toBe(true);
+    // A Hacker News title is at most 80 characters; the site adds its " (WIP)".
+    expect(twoBases.title.replace(/ \(WIP\)$/, "").length).toBeLessThanOrEqual(80);
     expect(twoBases.sections[0].paragraphs![0].startsWith("With weight decay")).toBe(true);
     // The note names the clock settings by 10⁻⁴ and 3 · 10⁻⁴ per update, the failing ones by 10⁻³ or more.
     const shrink = (run: (typeof pairs.runs)[number]) => run.rate * run.decay;
@@ -326,6 +328,9 @@ describe("the hidden pairs", () => {
     const recipe = runsOf("0.01/0").filter((run) => pairsRoad(run) === "characters");
     const outside = recipe.filter((run) => Math.abs(run.log.end.pairs.accuracy - 1 / 97) > guessBand(48000));
     expect(outside.map((run) => run.seed).sort()).toEqual([4, 5, 7, 9]);
+    // One guess per hidden pair, as a function of the pair would make: 1.96 · √(1/97 · 96/97 / 500) = 0.00885, and all five inside.
+    expect(guessBand(500)).toBeCloseTo(0.00885, 5);
+    for (const run of recipe) expect(Math.abs(run.log.end.pairs.accuracy - 1 / 97)).toBeLessThan(guessBand(500));
   });
 
   it("counts the stalled seeds against a random half with Fisher's exact test", () => {

@@ -238,9 +238,9 @@ export const unitC = {
 };
 /**
  * How far the hidden-pair accuracy of a uniform guess strays from 1/97 nineteen times in twenty:
- * 1.96 standard deviations of the mean of `triples` draws.
+ * 1.96 standard deviations of the mean of `draws` independent guesses, one per triple or one per pair.
  */
-export const guessBand = (triples: number) => 1.96 * Math.sqrt(((1 / 97) * (96 / 97)) / triples);
+export const guessBand = (draws: number) => 1.96 * Math.sqrt(((1 / 97) * (96 / 97)) / draws);
 /**
  * The two-sided p-value of Fisher's exact test when `k` of `n` runs fail in one group and none of
  * `n` in the other: the groups have the same size, so each tail is C(n, k) / C(2n, k).
