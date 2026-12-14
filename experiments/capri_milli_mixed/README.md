@@ -271,9 +271,12 @@ updates of the jumps, the scores' shares at six updates, the stream by state at 
 readings behind each claim). Its text describes seed 0; its tables follow the run it loads. The
 copy here has no outputs. `report.sh` runs it on `TWO_BASES_RUN` (seed 0's directory by default,
 trained first if it has no history, about 9 minutes), and writes beside the history the executed
-`report.ipynb` and `report.pdf`: the notebook without its code, through pandoc and XeLaTeX on A4
-with 2 cm margins (`print.tex.j2`), its figures as vector PDF. On seed 0's history it takes 18 s
-and gives 6 pages.
+`report.ipynb` and `report.pdf`: the notebook through pandoc and XeLaTeX on A4 with 2 cm margins
+(`print.tex.j2`), under the name and email of `git config` (or of `REPORT_AUTHOR` and
+`REPORT_EMAIL`), for black-and-white print: grey curves told apart by their dashes, heatmaps from
+white to black, figures as vector PDF. The code cells are left out of the text; an appendix gives
+every file of the code in full, its lines numbered and wrapped. On seed 0's history it takes 20 s
+and gives 16 pages, 6 of text.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
@@ -293,7 +296,7 @@ The tests check the split, the 405,664 weights, the model against a loop of `tra
 the schedule, that decay shrinks the table and the matrices alone, the Gauss sums, the readings of
 a pure wave, a pure character and a pure additive clock, a short run through the whole
 pipeline, and `report.sh` on that run's history: no error in the executed notebook, its three
-figures in vector form, an A4 PDF. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
+figures in vector form, the code in the appendix, an A4 PDF. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
 weights of `hidden-pairs/…-lr1e-2-wd1e-2-hide500/s0` with `load` and asks that its readings
 match `analyze` of them to `2 · 10⁻⁴` at both positions and every state, and that the whole table
 is answered as `analyze` counts. `test_the_hardest_setting_converges_on_an_additive_clock` trains

@@ -1,6 +1,16 @@
 ((*- extends 'index.tex.j2' -*))
-((#- The PDF of report.ipynb: A4 with 2 cm margins, figures the width of the text. -#))
+((#- The PDF of report.ipynb: A4 with 2 cm margins, figures the width of the text, the code in an appendix. -#))
 ((* block docclass *))\documentclass[11pt,a4paper]{article}((* endblock docclass *))
+((* block packages *))
+((( super() )))
+\usepackage{fvextra} % the appendix's code: numbered lines that wrap
+\setmonofont{DejaVu Sans Mono}[Scale=MatchLowercase] % Greek, sub- and superscripts in the comments
+((* endblock packages *))
+((* block author *))
+((* if nb.metadata.authors *))
+\author{((* for a in nb.metadata.authors *))((( a.name | escape_latex )))((* if a.email *))\\ \texttt{((( a.email | escape_latex )))}((* endif *))((* if not loop.last *)) \and ((* endif *))((* endfor *))}
+((* endif *))
+((* endblock author *))
 ((* block margins *))\geometry{a4paper,margin=2cm}((* endblock margins *))
 ((*- block figure scoped -*))
     \begin{center}\adjustimage{max size={\linewidth}{0.9\paperheight}}{((( filename )))}\end{center}

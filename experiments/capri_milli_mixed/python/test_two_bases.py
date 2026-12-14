@@ -157,16 +157,21 @@ def test_a_short_run_goes_through_the_whole_pipeline(short):
 
 
 @cuda
-@pytest.mark.skipif(not all(map(shutil.which, ["pandoc", "xelatex", "pdfinfo"])), reason="needs pandoc, XeLaTeX and pdfinfo")
+@pytest.mark.skipif(not all(map(shutil.which, ["pandoc", "xelatex", "pdfinfo", "pdftotext"])), reason="needs pandoc, XeLaTeX and poppler")
 def test_the_report_runs_and_prints(short, tmp_path):
-    """report.sh on a run's history: the executed notebook has its three figures and no error, and the PDF is A4."""
+    """report.sh on a run's history: the executed notebook has its three figures, the code and no error, and
+    the PDF is A4 with its author."""
     (tmp_path / "history.json").write_text(json.dumps(short))
-    subprocess.run(["./report.sh"], cwd=Path(__file__).parent, env=os.environ | {"TWO_BASES_RUN": str(tmp_path)}, check=True)
+    who = {"REPORT_AUTHOR": "Ada Lovelace", "REPORT_EMAIL": "ada@example.org"}
+    subprocess.run(["./report.sh"], cwd=Path(__file__).parent, env=os.environ | who | {"TWO_BASES_RUN": str(tmp_path)}, check=True)
     outputs = [o for c in json.loads((tmp_path / "report.ipynb").read_text())["cells"] for o in c.get("outputs", [])]
     assert not [o for o in outputs if o["output_type"] == "error"]
     assert sum("application/pdf" in o.get("data", {}) for o in outputs) == 3  # vector figures for the print
+    assert any("def train" in "".join(o.get("data", {}).get("text/latex", "")) for o in outputs)  # the code in the appendix (ipynb keeps lines as a list)
     info = subprocess.run(["pdfinfo", tmp_path / "report.pdf"], capture_output=True, text=True, check=True).stdout
     assert "(A4)" in info and int(info.split("Pages:")[1].split()[0]) >= 5
+    title = subprocess.run(["pdftotext", "-l", "1", tmp_path / "report.pdf", "-"], capture_output=True, text=True, check=True).stdout
+    assert all(v in title for v in who.values())
 
 
 @cuda

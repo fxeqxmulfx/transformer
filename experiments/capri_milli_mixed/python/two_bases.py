@@ -315,13 +315,14 @@ def train(cfg: Config, log=print):
 # ## Figures
 
 # %%
-plt.rcParams.update({"font.size": 8, "axes.titlesize": 9, "legend.fontsize": 7, "pdf.fonttype": 42, "image.interpolation": "none"})
+plt.rcParams.update({"font.size": 8, "axes.titlesize": 9, "legend.fontsize": 7, "pdf.fonttype": 42, "image.interpolation": "none",
+                     "axes.prop_cycle": plt.cycler(color=["0", "0.5", "0.2"], linestyle=["-", "--", ":"]), "lines.linewidth": 1.3})  # for black-and-white print
 WIDTH = 6.7  # inches: the text of an A4 page with 2 cm margins
 top = lambda shares, k: sum(sorted(shares)[-k:])  # the share of the k largest frequencies
 
 
-def heat(ax, data, extent, cmap="magma", **kw):
-    """A heatmap of data [columns, rows] with its colour bar."""
+def heat(ax, data, extent, cmap="Greys", **kw):
+    """A heatmap of data [columns, rows] with its colour bar: white for 0, black for the largest."""
     ax.figure.colorbar(ax.imshow(torch.tensor(data).T, aspect="auto", origin="lower", extent=extent, cmap=cmap, **kw), ax=ax, label="share")
 
 
@@ -367,7 +368,7 @@ def where(history):
         left.set(title=f"End, {name}", ylabel="frequency")
         left.set_xticks(range(9), STATES, rotation=45)
         held = [[e * top(f, k) for e, f in zip(x[key]["explained"], x[key][basis])] for x in r]  # [readings, 9]
-        heat(right, held, [u[0], u[-1], -0.5, 8.5], "viridis")
+        heat(right, held, [u[0], u[-1], -0.5, 8.5])
         right.set(title=f"Over training: {k} largest {name.split(': ')[1]}", xlabel="update (thousands)")
         right.set_yticks(range(9), STATES)
     return fig
