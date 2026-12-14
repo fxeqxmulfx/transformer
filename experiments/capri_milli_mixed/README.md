@@ -289,13 +289,12 @@ operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, t
 one table whose normalized rows embed every number, and the transformer as a function of the
 three embeddings, whose output at a position sees that position and the earlier ones, and the
 loss: the last output times the embeddings of all numbers, a softmax, and minus the log of the
-right answer's probability; then how its `read` computes the spectra, with the three figures where
-they are read, and `two_bases.py` in full.
+right answer's probability; then the three figures of the default run, and `two_bases.py` in full.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif, after `article_figures.py` has drawn the figures of the default run in the article's words and
-notation into `../runs/python/article/`; `article.header.tex` sets its code small and wrapped, keeps
-each figure where the text speaks of it, and sets its title without the room for an
-author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
+notation into `../runs/python/article/`; `article.header.tex` sets its code small and wrapped, lets
+the figures float to the nearest place that fits before the listing, and sets its title without the
+room for an author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
 so the PDF never lists a stale copy, cut at the file's double blank lines into pieces that each
 stay on one page.
 
