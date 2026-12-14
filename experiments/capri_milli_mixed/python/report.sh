@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 unset VIRTUAL_ENV
-export TWO_BASES_RUN="${TWO_BASES_RUN:-../runs/python/s0-lr0.01-wd0.01-hide500-e2000}"
+export TWO_BASES_RUN="${TWO_BASES_RUN:-../runs/python/seed0-rate0.01-decay0.01-hidden500-epochs2000}"
 export REPORT_AUTHOR="${REPORT_AUTHOR-$(git config user.name)}" REPORT_EMAIL="${REPORT_EMAIL-$(git config user.email)}"
 export REPORT_NICK="${REPORT_NICK-fxeqxmulfx}"
 mkdir -p "$TWO_BASES_RUN"

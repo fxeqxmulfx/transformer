@@ -252,14 +252,14 @@ scores depend on `x`, the additive clock's share included.
 
 ```sh
 cd experiments/capri_milli_mixed/python
-uv run two_bases.py [--seed S] [--epochs E] [--rate R] [--decay W] [--hide H]
+uv run two_bases.py [--seed SEED] [--epochs EPOCHS] [--rate RATE] [--decay DECAY] [--hidden_pairs PAIRS]
 uv run pytest -q                 # every test, the whole run of seed 0 included
 uv run pytest -q -m "not slow"   # all but that run
 ./report.sh                      # the reports on that run, executed, and their PDFs
 ./article.sh                     # the PDF of the Russian draft below
 ```
 
-The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, `accuracy.png`
+The run writes `../runs/python/seed{SEED}-rate{RATE}-decay{DECAY}-hidden{PAIRS}-epochs{EPOCHS}/`: `history.json`, `accuracy.png`
 (the three sets; the clock's, four waves' and six characters' shares of the scores),
 `frequencies.png` (each wave and character of `x` in the scores, over training) and `where.png`
 (the spectra at the end and, over training, the share of the stream in a few characters of `x`
@@ -344,7 +344,7 @@ of more than half of the scores, and twelve waves above three quarters.
 | `seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0` … `s9` | `recipe --hold 0.99 100`, BF16 | 128 / 4 / 128 / 4 | 79,750 to 441,000 | 0 to 9 | as the first, 2,000 epochs, stopped after 100 epochs of reports above 99% held-out; weights saved every 10,000 updates |
 | `hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd0-hide500/s0` … `s9` | `recipe --hide-pairs 500`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the seeds above, without `--hold`: every triple of 500 pairs `(x, c)` held out, the whole schedule; weights every 50,000 updates. `s3-cut` is seed 3 stopped at update 186,750 and run again as `s3` |
 | `hidden-pairs/l4-w128-f128-b2048-lrR-wdW-hide500/sN` | `recipe --hide-pairs 500 --rate R --decay W`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the row above at other peak rates `R` and decays `W`: `3e-3`, 0 for seeds 0–4; `1e-2`, 1 for seed 0; `1e-2`, `1e-1` for seeds 0–4; `1e-2`, `1e-2` and `3e-3`, `1e-1` for seeds 0–9 |
-| `python/s0-lr0.01-wd0.01-hide500-e2000` | `python/two_bases.py`, BF16 autocast | 128 / 4 / 128 / 4 | 441,047 | 0 | rate `1e-2`, decay `1e-2`, 500 pairs `(x, c)` held out by its own split; readings of the whole table every 5,000 updates. Run twice; the second's history is kept |
+| `python/seed0-rate0.01-decay0.01-hidden500-epochs2000` | `python/two_bases.py`, BF16 autocast | 128 / 4 / 128 / 4 | 441,047 | 0 | rate `1e-2`, decay `1e-2`, 500 pairs `(x, c)` held out by its own split; readings of the whole table every 5,000 updates. Run twice; the second's history is kept |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
 lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The others' logs and GPU
