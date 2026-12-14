@@ -1,10 +1,10 @@
 #!/bin/sh
 # Builds article.ru.md into ../runs/python/article.ru.pdf: pandoc and XeLaTeX, A4 with 2 cm margins,
-# CMU Serif for the text and DejaVu Sans Mono for the code.
+# CMU Serif for the text and DejaVu Sans Mono for the code, two_bases.py read in at build time.
 set -e
 cd "$(dirname "$0")"
 mkdir -p ../runs/python
-pandoc article.ru.md -o ../runs/python/article.ru.pdf --pdf-engine=xelatex \
+pandoc article.ru.md -o ../runs/python/article.ru.pdf --pdf-engine=xelatex --lua-filter article.include.lua \
   -V lang=ru -V geometry:a4paper,margin=2cm -V fontsize=11pt -V mainfont=cmunrm.otf \
   -V mainfontoptions="BoldFont=cmunbx.otf, ItalicFont=cmunti.otf, BoldItalicFont=cmunbi.otf" \
   -V monofont="DejaVu Sans Mono" -V monofontoptions="Scale=MatchLowercase" -V colorlinks=true \

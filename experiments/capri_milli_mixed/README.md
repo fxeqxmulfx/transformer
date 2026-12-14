@@ -289,10 +289,11 @@ operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, t
 one table of embeddings for every number, and the transformer as a function of the three
 embeddings, whose output at a position sees that position and the earlier ones, and the loss: the
 last output times the table's transpose, a softmax, and minus the log of the right answer's
-probability.
+probability; then `two_bases.py` in full.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif; `article.header.tex` wraps its code and sets its title without the room for an author and a
-date.
+date, and `article.include.lua` reads `two_bases.py` into the listing at build time, so the PDF
+never lists a stale copy.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
