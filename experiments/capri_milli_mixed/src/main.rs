@@ -23,6 +23,10 @@
 //! `figures DIR OUT.json` writes the data of the Field Notes note on the two bases from the ten
 //! seeds of one `recipe --hold` cohort and their `analyze` outputs; see `figures.rs`.
 //!
+//! `bases DIR STEP` asks in which basis the scores of a saved model are simplest, what they need
+//! on the hidden half, which write makes their rest, and what the last layer's units read; see
+//! `bases.rs`.
+//!
 //! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
 //! 32 blocks of FFN 128 unless given, then one of its reports.
 //!
@@ -31,6 +35,7 @@
 
 mod analysis;
 mod attend;
+mod bases;
 mod data;
 mod figures;
 mod engine;
@@ -542,6 +547,7 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("train") => train(&args[1..]),
+        Some("bases") => bases::bases(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
         Some("bench") => bench(&args[1..]),

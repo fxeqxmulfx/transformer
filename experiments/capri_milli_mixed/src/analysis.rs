@@ -47,7 +47,7 @@ const N: usize = P - 1;
 const NAMES: [&str; 5] = ["a", "b", "c", "x", "s"];
 /// The parts of the scores: clock, Dirichlet part, bias, those of `a`, `b`, `c`, `x` and `s`, and
 /// the rest.
-const PARTS: usize = 9;
+pub(crate) const PARTS: usize = 9;
 /// The notch of the Dirichlet clock where exactly one of `x` and `q − c` is 0.
 const NONE: usize = N;
 /// The least share of a state's variance that a variable must explain for its spectra to be read.
@@ -189,7 +189,7 @@ impl Groups {
 /// The accumulated states of one worker: at positions 1 and 2, after the table and each write;
 /// the units of each block at position 2; and the centered scores of the triples of the values of
 /// `a` it took.
-struct Work {
+pub(crate) struct Work {
     first: Vec<Groups>,
     second: Vec<Groups>,
     units: Vec<Groups>,
@@ -214,7 +214,7 @@ impl Work {
 }
 
 /// The index of triple `(a, b, c)`, `b` from 1.
-fn index(a: usize, b: usize, c: usize) -> usize {
+pub(crate) fn index(a: usize, b: usize, c: usize) -> usize {
     (a * N + b - 1) * P + c
 }
 
@@ -233,7 +233,7 @@ fn spectra(name: &str, g: &[Vec<f64>], log: &[usize]) -> String {
 }
 
 /// Reads the shape and seed that `recipe --save` wrote to `dir/shape.txt`.
-fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
+pub(crate) fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
     let text = std::fs::read_to_string(dir.join("shape.txt"))?;
     let words: Vec<&str> = text.split_whitespace().collect();
     let field = |name: &str| -> Result<usize> {
@@ -245,7 +245,7 @@ fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
 }
 
 /// The weights `recipe --save` wrote at update `step`, in binary64.
-fn weights_of(dir: &Path, step: usize, shape: Shape) -> Result<Vec<f64>> {
+pub(crate) fn weights_of(dir: &Path, step: usize, shape: Shape) -> Result<Vec<f64>> {
     let bytes = std::fs::read(dir.join(format!("weights-{step}.f32")))?;
     if bytes.len() != 4 * shape.parameters() {
         return Err(format!("weights-{step}.f32 has {} bytes, not {}", bytes.len(), 4 * shape.parameters()).into());
@@ -254,7 +254,7 @@ fn weights_of(dir: &Path, step: usize, shape: Shape) -> Result<Vec<f64>> {
 }
 
 /// Runs the model on every triple, on every core: the merged sums and the centered scores.
-fn run(w: &[f64], shape: Shape) -> (Work, Vec<f32>) {
+pub(crate) fn run(w: &[f64], shape: Shape) -> (Work, Vec<f32>) {
     let (inverse, rows) = (inverses(), model::rows(w, shape));
     let next = AtomicUsize::new(0);
     let scores = Mutex::new(vec![0f32; P * N * P * P]);
@@ -318,7 +318,7 @@ fn notch(x: usize, q: usize, c: usize, log: &[usize]) -> usize {
 /// of what the clock leaves, the bias `h(q)`, and `A(a, q)`, `B(b, q)`, `C(c, q)`, `X(x, q)` and
 /// `S(s, q)` less the bias, `S` less the clock too; and, as a reading, the Dirichlet clock `M(n)`
 /// of the scores themselves.
-struct Parts {
+pub(crate) struct Parts {
     clock: Vec<f64>,
     dirichlet: Vec<f64>,
     bias: Vec<f64>,
@@ -327,7 +327,7 @@ struct Parts {
 }
 
 impl Parts {
-    fn new(scores: &[f32], inverse: &[u32], log: &[usize]) -> Self {
+    pub(crate) fn new(scores: &[f32], inverse: &[u32], log: &[usize]) -> Self {
         let (mut clock, mut bias) = (vec![0.0; P], vec![0.0; P]);
         let (mut reading, mut dirichlet, mut at) = (vec![0.0; N + 1], vec![0.0; N + 1], vec![0.0; N + 1]);
         let mut inputs: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; P * P]);
@@ -381,7 +381,7 @@ impl Parts {
 
     /// The parts of the score of candidate `q` on triple `(a, b, c)` of quotient `x` and answer
     /// `s`: clock, Dirichlet part, bias, `A`, `B`, `C`, `X`, `S`, and the rest of `z`.
-    fn of(&self, values: [usize; 5], q: usize, z: f64, log: &[usize]) -> [f64; PARTS] {
+    pub(crate) fn of(&self, values: [usize; 5], q: usize, z: f64, log: &[usize]) -> [f64; PARTS] {
         let mut parts = [0.0; PARTS];
         parts[0] = self.clock[(q + P - values[4]) % P];
         parts[1] = self.dirichlet[notch(values[3], q, values[2], log)];
