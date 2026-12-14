@@ -255,7 +255,7 @@ cd experiments/capri_milli_mixed/python
 uv run two_bases.py [--seed S] [--epochs E] [--rate R] [--decay W] [--hide H]
 uv run pytest -q                 # every test, the whole run of seed 0 included
 uv run pytest -q -m "not slow"   # all but that run
-./report.sh                      # report.ipynb on that run, executed, and its PDF
+./report.sh                      # the reports on that run, executed, and their PDFs
 ```
 
 The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, `accuracy.png`
@@ -265,18 +265,22 @@ The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, 
 at `b`, waves of `x` at `c` and waves of `s` at `c`, by state), each sized for the text of an
 A4 page.
 
-`report.ipynb` is the write-up of a run: the question, the setting, the three figures with the
+`report.en.ipynb` is the write-up of a run: the question, the setting, the three figures with the
 text that reads them, and tables computed from the run's history (the end on every whole set, the
 updates of the jumps, the scores' shares at six updates, the stream by state at the end, and the
-readings behind each claim). Its text describes seed 0; its tables follow the run it loads. The
-copy here has no outputs. `report.sh` runs it on `TWO_BASES_RUN` (seed 0's directory by default,
-trained first if it has no history, about 9 minutes), and writes beside the history the executed
-`report.ipynb` and `report.pdf`: the notebook through pandoc and XeLaTeX on A4 with 2 cm margins
-(`print.tex.j2`), under the name and email of `git config` (or of `REPORT_AUTHOR` and
-`REPORT_EMAIL`), for black-and-white print: grey curves told apart by their dashes, heatmaps from
+readings behind each claim). `report.ru.ipynb` and `report.fr.ipynb` are its Russian and French
+translations: the same code cells but the first, which holds the words of the figures and tables
+in the notebook's language, numbers written as that language writes them. Their text describes
+seed 0; their tables follow the run they load. The copies here have no outputs. `report.sh` runs
+the three on `TWO_BASES_RUN` (seed 0's directory by default, trained first if it has no history,
+about 9 minutes), and writes beside the history each executed notebook and `report.{en,ru,fr}.pdf`:
+the notebook through pandoc and XeLaTeX on A4 with 2 cm margins (`print.tex.j2`), in CMU Serif,
+with polyglossia's hyphenation, date and punctuation for the language, under the name, nickname and
+email of `REPORT_AUTHOR`, `REPORT_NICK` and `REPORT_EMAIL` (by default those of `git config` and
+`fxeqxmulfx`), for black-and-white print: grey curves told apart by their dashes, heatmaps from
 white to black, figures as vector PDF. The code cells are left out of the text; an appendix gives
-every file of the code in full, its lines numbered and wrapped. On seed 0's history it takes 20 s
-and gives 16 pages, 6 of text.
+`two_bases.py` and `pyproject.toml` in full, their lines numbered and wrapped. On seed 0's history
+the three take 60 s and give 12 pages each, 6 of text.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
@@ -295,8 +299,9 @@ The weight gradients, `128 × 128` summed over 6,144 rows, are the rest of the g
 The tests check the split, the 405,664 weights, the model against a loop of `trace` in float64,
 the schedule, that decay shrinks the table and the matrices alone, the Gauss sums, the readings of
 a pure wave, a pure character and a pure additive clock, a short run through the whole
-pipeline, and `report.sh` on that run's history: no error in the executed notebook, its three
-figures in vector form, the code in the appendix, an A4 PDF. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
+pipeline, `report.sh` on that run's history (no error in an executed notebook, its three figures
+in vector form, the code in the appendix, an A4 PDF in its language with its author), and that the
+three notebooks share their code and the keys of their words. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
 weights of `hidden-pairs/…-lr1e-2-wd1e-2-hide500/s0` with `load` and asks that its readings
 match `analyze` of them to `2 · 10⁻⁴` at both positions and every state, and that the whole table
 is answered as `analyze` counts. `test_the_hardest_setting_converges_on_an_additive_clock` trains

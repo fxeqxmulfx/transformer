@@ -159,19 +159,34 @@ def test_a_short_run_goes_through_the_whole_pipeline(short):
 @cuda
 @pytest.mark.skipif(not all(map(shutil.which, ["pandoc", "xelatex", "pdfinfo", "pdftotext"])), reason="needs pandoc, XeLaTeX and poppler")
 def test_the_report_runs_and_prints(short, tmp_path):
-    """report.sh on a run's history: the executed notebook has its three figures, the code and no error, and
-    the PDF is A4 with its author."""
+    """report.sh on a run's history: each executed notebook has its three figures, the code and no error, and
+    each PDF is A4, in its language, with its author."""
     (tmp_path / "history.json").write_text(json.dumps(short))
-    who = {"REPORT_AUTHOR": "Ada Lovelace", "REPORT_EMAIL": "ada@example.org"}
+    who = {"REPORT_AUTHOR": "Ada Lovelace", "REPORT_NICK": "ada", "REPORT_EMAIL": "ada@example.org"}
     subprocess.run(["./report.sh"], cwd=Path(__file__).parent, env=os.environ | who | {"TWO_BASES_RUN": str(tmp_path)}, check=True)
-    outputs = [o for c in json.loads((tmp_path / "report.ipynb").read_text())["cells"] for o in c.get("outputs", [])]
-    assert not [o for o in outputs if o["output_type"] == "error"]
-    assert sum("application/pdf" in o.get("data", {}) for o in outputs) == 3  # vector figures for the print
-    assert any("def train" in "".join(o.get("data", {}).get("text/latex", "")) for o in outputs)  # the code in the appendix (ipynb keeps lines as a list)
-    info = subprocess.run(["pdfinfo", tmp_path / "report.pdf"], capture_output=True, text=True, check=True).stdout
-    assert "(A4)" in info and int(info.split("Pages:")[1].split()[0]) >= 5
-    title = subprocess.run(["pdftotext", "-l", "1", tmp_path / "report.pdf", "-"], capture_output=True, text=True, check=True).stdout
-    assert all(v in title for v in who.values())
+    for lang, heading in [("en", "The question"), ("ru", "Вопрос"), ("fr", "La question")]:
+        outputs = [o for c in json.loads((tmp_path / f"report.{lang}.ipynb").read_text())["cells"] for o in c.get("outputs", [])]
+        assert not [o for o in outputs if o["output_type"] == "error"]
+        assert sum("application/pdf" in o.get("data", {}) for o in outputs) == 3  # vector figures for the print
+        assert any("def train" in "".join(o.get("data", {}).get("text/latex", "")) for o in outputs)  # the appendix; ipynb keeps lines as a list
+        pdf = tmp_path / f"report.{lang}.pdf"
+        assert "(A4)" in subprocess.run(["pdfinfo", pdf], capture_output=True, text=True, check=True).stdout
+        first = subprocess.run(["pdftotext", "-l", "1", pdf, "-"], capture_output=True, text=True, check=True).stdout
+        assert all(v in first for v in who.values()) and heading in first
+
+
+def test_the_three_reports_share_their_code():
+    """The notebooks differ only in their text and in their first code cell, the words of their language."""
+    here = Path(__file__).parent
+    books = {lang: json.loads((here / f"report.{lang}.ipynb").read_text()) for lang in ["en", "ru", "fr"]}
+    kinds = {lang: [c["cell_type"] for c in nb["cells"]] for lang, nb in books.items()}
+    code = {lang: ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"] for lang, nb in books.items()}
+    assert kinds["en"] == kinds["ru"] == kinds["fr"] and code["en"][1:] == code["ru"][1:] == code["fr"][1:]
+    words = {lang: {} for lang in code}
+    for lang, cells in code.items():
+        exec(cells[0], words[lang])
+    shape = lambda w: {k: len(v) if isinstance(v, list) else 1 for k, v in w["W"].items()}
+    assert shape(words["en"]) == shape(words["ru"]) == shape(words["fr"])
 
 
 @cuda

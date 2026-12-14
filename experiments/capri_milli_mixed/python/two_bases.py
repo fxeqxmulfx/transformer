@@ -319,57 +319,66 @@ plt.rcParams.update({"font.size": 8, "axes.titlesize": 9, "legend.fontsize": 7, 
                      "axes.prop_cycle": plt.cycler(color=["0", "0.5", "0.2"], linestyle=["-", "--", ":"]), "lines.linewidth": 1.3})  # for black-and-white print
 WIDTH = 6.7  # inches: the text of an A4 page with 2 cm margins
 top = lambda shares, k: sum(sorted(shares)[-k:])  # the share of the k largest frequencies
+LABELS = {  # the words of the figures; a report in another language passes its own
+    "sets": ["training half", "other held-out triples", "hidden pairs"], "accuracy": "Accuracy",
+    "accuracy axis": "accuracy (16,384 triples)", "clock": "additive clock $F(q - x - c)$", "waves": "4 largest waves of $x$",
+    "characters": "6 largest characters of $x$", "update": "update (thousands)", "scores share": "share of the scores",
+    "depend": "How the scores depend on $x$", "share": "share", "frequency": "frequency", "mirror": "frequency (with its mirror)",
+    "spectra": ["The scores: waves of $x$", "The scores: characters of $x$"],
+    "end": ["End, at $b$: characters of $x$", "End, at $c$: waves of $x$", "End, at $c$: waves of $s = x + c$"],
+    "over": ["Over training: 6 largest characters of $x$", "Over training: 8 largest waves of $x$",
+             "Over training: 8 largest waves of $s = x + c$"],
+}
 
 
-def heat(ax, data, extent, cmap="Greys", **kw):
+def heat(ax, data, extent, label, cmap="Greys", **kw):
     """A heatmap of data [columns, rows] with its colour bar: white for 0, black for the largest."""
-    ax.figure.colorbar(ax.imshow(torch.tensor(data).T, aspect="auto", origin="lower", extent=extent, cmap=cmap, **kw), ax=ax, label="share")
+    ax.figure.colorbar(ax.imshow(torch.tensor(data).T, aspect="auto", origin="lower", extent=extent, cmap=cmap, **kw), ax=ax, label=label)
 
 
-def accuracy(history):
+def accuracy(history, words=LABELS):
     """The accuracy of the three sets, and the shares of the scores that the clock, waves and characters carry."""
-    s, r = torch.tensor(history["scores"]), history["readings"]
+    s, r, w = torch.tensor(history["scores"]), history["readings"], words
     u = [x["update"] / 1000 for x in r]  # thousands of updates
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(WIDTH, 5), sharex=True, layout="constrained")
-    for i, name in enumerate(["training half", "other held-out triples", "hidden pairs"]):
+    for i, name in enumerate(w["sets"]):
         a1.plot(s[:, 0] / 1000, s[:, 1 + 2 * i], label=name)
-    a1.set(ylabel="accuracy (16,384 triples)", title="Accuracy")
+    a1.set(ylabel=w["accuracy axis"], title=w["accuracy"])
     a1.legend()
-    a2.plot(u, [x["clock"] for x in r], label="additive clock $F(q - x - c)$")
-    a2.plot(u, [top(x["waves"], 4) for x in r], label="4 largest waves of $x$")
-    a2.plot(u, [top(x["characters"], 6) for x in r], label="6 largest characters of $x$")
-    a2.set(xlabel="update (thousands)", ylabel="share of the scores", title="How the scores depend on $x$")
+    a2.plot(u, [x["clock"] for x in r], label=w["clock"])
+    a2.plot(u, [top(x["waves"], 4) for x in r], label=w["waves"])
+    a2.plot(u, [top(x["characters"], 6) for x in r], label=w["characters"])
+    a2.set(xlabel=w["update"], ylabel=w["scores share"], title=w["depend"])
     a2.legend()
     return fig
 
 
-def frequencies(history):
+def frequencies(history, words=LABELS):
     """Every wave and every character of x in the scores, over training."""
-    r = history["readings"]
+    r, w = history["readings"], words
     u = [x["update"] / 1000 for x in r]
     fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 2.6), sharey=True, layout="constrained")
-    for ax, key in zip(axes, ["waves", "characters"]):
-        heat(ax, [x[key] for x in r], [u[0], u[-1], 0.5, 48.5], norm=PowerNorm(0.5))  # a square-root scale shows the small shares
-        ax.set(xlabel="update (thousands)", title=f"The scores: {key} of $x$")
-    axes[0].set_ylabel("frequency (with its mirror)")
+    for ax, key, title in zip(axes, ["waves", "characters"], w["spectra"]):
+        heat(ax, [x[key] for x in r], [u[0], u[-1], 0.5, 48.5], w["share"], norm=PowerNorm(0.5))  # a square-root scale shows the small shares
+        ax.set(xlabel=w["update"], title=title)
+    axes[0].set_ylabel(w["mirror"])
     return fig
 
 
-def where(history):
+def where(history, words=LABELS):
     """Where the bases form: a row a view (characters of x at b, waves of x at c, waves of s = x + c at c);
     left, the spectrum after each write at the end; right, over training, the share of the stream in its k largest terms."""
-    r = history["readings"]
+    r, w = history["readings"], words
     u = [x["update"] / 1000 for x in r]
-    views = [("bx", "characters", 6, "at $b$: characters of $x$"), ("cx", "waves", 8, "at $c$: waves of $x$"),
-             ("cs", "waves", 8, "at $c$: waves of $s = x + c$")]
+    views = [("bx", "characters", 6), ("cx", "waves", 8), ("cs", "waves", 8)]
     fig, axes = plt.subplots(3, 2, figsize=(WIDTH, 7.5), layout="constrained")
-    for (left, right), (key, basis, k, name) in zip(axes, views):
-        heat(left, r[-1][key][basis], [-0.5, 8.5, 0.5, 48.5])
-        left.set(title=f"End, {name}", ylabel="frequency")
+    for (left, right), (key, basis, k), end, over in zip(axes, views, w["end"], w["over"]):
+        heat(left, r[-1][key][basis], [-0.5, 8.5, 0.5, 48.5], w["share"])
+        left.set(title=end, ylabel=w["frequency"])
         left.set_xticks(range(9), STATES, rotation=45)
         held = [[e * top(f, k) for e, f in zip(x[key]["explained"], x[key][basis])] for x in r]  # [readings, 9]
-        heat(right, held, [u[0], u[-1], -0.5, 8.5])
-        right.set(title=f"Over training: {k} largest {name.split(': ')[1]}", xlabel="update (thousands)")
+        heat(right, held, [u[0], u[-1], -0.5, 8.5], w["share"])
+        right.set(title=over, xlabel=w["update"])
         right.set_yticks(range(9), STATES)
     return fig
 

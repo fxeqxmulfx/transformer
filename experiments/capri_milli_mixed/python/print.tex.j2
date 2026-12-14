@@ -1,14 +1,20 @@
 ((*- extends 'index.tex.j2' -*))
-((#- The PDF of report.ipynb: A4 with 2 cm margins, figures the width of the text, the code in an appendix. -#))
+((#- The PDF of a report: A4 with 2 cm margins, figures the width of the text, the code in an appendix,
+     hyphenation, dates and punctuation in the notebook's language (metadata lang: en, ru or fr). -#))
 ((* block docclass *))\documentclass[11pt,a4paper]{article}((* endblock docclass *))
 ((* block packages *))
 ((( super() )))
 \usepackage{fvextra} % the appendix's code: numbered lines that wrap
-\setmonofont{DejaVu Sans Mono}[Scale=MatchLowercase] % Greek, sub- and superscripts in the comments
+\setmainfont{cmunrm.otf}[BoldFont=cmunbx.otf, ItalicFont=cmunti.otf, BoldItalicFont=cmunbi.otf] % CMU Serif: Latin, Cyrillic, Greek
+\setmonofont{DejaVu Sans Mono}[Scale=MatchLowercase] % Greek, sub- and superscripts in the code's comments
+\usepackage{polyglossia}
+((* set lang = nb.metadata.get('lang', 'en') *))
+\setdefaultlanguage{((( {'en': 'english', 'ru': 'russian', 'fr': 'french'}[lang] )))}
+((* if lang != 'en' *))\setotherlanguage{english}((* endif *))
 ((* endblock packages *))
 ((* block author *))
 ((* if nb.metadata.authors *))
-\author{((* for a in nb.metadata.authors *))((( a.name | escape_latex )))((* if a.email *))\\ \texttt{((( a.email | escape_latex )))}((* endif *))((* if not loop.last *)) \and ((* endif *))((* endfor *))}
+\author{((* for a in nb.metadata.authors *))((( (a.name ~ (' (' ~ a.nickname ~ ')' if a.nickname else '')) | escape_latex )))((* if a.email *))\\ \texttt{((( a.email | escape_latex )))}((* endif *))((* if not loop.last *)) \and ((* endif *))((* endfor *))}
 ((* endif *))
 ((* endblock author *))
 ((* block margins *))\geometry{a4paper,margin=2cm}((* endblock margins *))
