@@ -289,7 +289,7 @@ operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, t
 one table whose normalized rows embed every number, and the transformer as a function of the
 three embeddings, whose output at a position sees that position and the earlier ones, and the
 loss: the last output times the embeddings of all numbers, a softmax, and minus the log of the
-right answer's probability; then `two_bases.py` in full, and what its `read` does, in 17 steps.
+right answer's probability; then `two_bases.py` in full, and what its `read` does, in 15 steps.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif; `article.header.tex` sets its code small and wrapped and its title without the room for an
 author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
