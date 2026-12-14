@@ -14,8 +14,9 @@ WORDS = {  # the article calls the triples tasks and the answer q, and writes th
     "sets": ["обучение $D_{\\mathrm{train}}$", "отложенные $D_{\\mathrm{held}}$", "скрытые $D_{\\mathrm{hidden}}$"],
     "accuracy": "Точность", "accuracy axis": "точность (16 384 задачи)", "clock": "часы $F(n - q)$",
     "waves": "4 крупнейшие волны $a/b$", "characters": "6 крупнейших характеров $a/b$", "update": "обновление (тысячи)",
-    "scores share": "доля оценок $z_n$", "depend": "Как оценки $z_n$ зависят от $a/b$", "share": "доля", "frequency": "частота $k$",
+    "scores share": "доля оценок $z_n$", "depend": "Как оценки $z_n = \\langle h_c, e(n) \\rangle$ кандидатов $n$ зависят от $a/b$", "share": "доля", "frequency": "частота $k$",
     "mirror": "частота $k$", "spectra": ["Влияние $a/b$ на оценки $z_n$: волны", "Влияние $a/b$ на оценки $z_n$: характеры"],
+    "scores": "Оценки $z_n = \\langle h_c, e(n) \\rangle$ кандидатов $n$",  # the title over the spectra
 }
 VIEWS = [  # a row of where: the key of read, the basis, how many of its largest frequencies, the title
     ("quotient_at_b", "characters", 6, "Влияние $a/b$ на вектор на $b$: характеры"),
@@ -50,7 +51,9 @@ if __name__ == "__main__":
     output = two_bases.HERE.parent / "runs" / "python" / "article"
     output.mkdir(parents=True, exist_ok=True)
     two_bases.accuracy(history, WORDS).savefig(output / "accuracy.pdf")
-    two_bases.frequencies(history, WORDS).savefig(output / "frequencies.pdf")
+    frequencies = two_bases.frequencies(history, WORDS)
+    frequencies.suptitle(WORDS["scores"])
+    frequencies.savefig(output / "frequencies.pdf")
     where(history).savefig(output / "where.pdf")
     pyplot.close("all")
     print(f"wrote {output}")
