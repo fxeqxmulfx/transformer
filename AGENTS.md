@@ -196,6 +196,7 @@ In one sentence: the reader should feel they could have come up with the idea th
 ### Honesty
 
 - **Scientific rigor.** The finished text must meet the standard of mathematical and scientific correctness expected of an article in a Q1 journal. Verify claims, derivations, citations, and reported results, and state the assumptions and limits that affect each conclusion.
+- **Write out every step.** A step obvious to the writer is often invisible to the reader. Every claim on the page comes with what makes it checkable there: the derivation, each intermediate step, or the count or computation behind a number. A claim stated without its steps ("the denominator is the numerator plus the spread within the groups") is a gap, even when it is true. Shortening removes a claim together with its steps, never the steps alone. Before handing over a text, reread each claim and ask what the reader would need to check it.
 - **Call every simplification a simplification:** "for the sake of simplicity, we will pretend that…", "which is admittedly kind of an arbitrary choice", "we won't go into the details here".
 - **Name the limits of an analogy:** "sort of analogous to neurons in the brain — though by no means identical; it's a lot like the difference between a bird and an airplane".
 - **Present a design idea as a hope to be checked later:** "the hope is that each neuron in the second layer picks up on a little edge". If the check shows something else, say so plainly: often that's the most interesting place in the chapter.
@@ -227,6 +228,7 @@ Before calling a section done, check:
 6. No "obviously", "trivially", "it is easy to see", "it is not hard to show"? "Simply" and "just" are allowed only after an explanation, to cut it down to size ("a neuron is just a thing that holds a number"), never in place of one.
 7. How does the section end — with a thought, an image or a question rather than a recap?
 8. Is the reader left feeling they could have figured this out themselves?
+9. Is every detail written out: every claim with its derivation or computation, no intermediate step left for the reader to supply?
 
 ### Sources
 
