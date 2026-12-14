@@ -74,6 +74,13 @@ describe("the runs", () => {
     expect(byCharacters).toHaveLength(8);
   });
 
+  it("tells the counts the text spells out", () => {
+    const text = JSON.stringify(twoBases);
+    expect(text).toContain("In nine seeds the characters win at the position of b.");
+    expect(text).toContain("Three of the nine favour χ₄₈");
+    expect(text).toContain("Seed 9 began its streak only after epoch 1,800");
+  });
+
   it("balances the lifts of the two halves", () => {
     expect(liftImbalance).toBeLessThan(1e-3);
   });
