@@ -32,7 +32,9 @@ import {
   pairsRoad,
   pairsRunOf,
   pairsSettings,
+  rateFraction,
   runsOf,
+  scheduleUpdates,
 } from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
@@ -265,6 +267,18 @@ describe("the hidden pairs", () => {
       // In the last tenth of 441,047 updates, where the rate falls.
       expect(run.log.first.held90!).toBeGreaterThan(0.9 * 441047);
     }
+    // Seed 8 reached 90% with the rate still at about half its peak, seed 5 at about a tenth.
+    expect(late.map((run) => Math.round(100 * rateFraction(run.log.first.held90!)))).toEqual([11, 54]);
+  });
+
+  it("follows the trainer's schedule", () => {
+    expect(scheduleUpdates).toBe(441047);
+    expect(rateFraction(1)).toBeCloseTo(1 / 4410, 12);
+    expect(rateFraction(4410)).toBe(1);
+    expect(rateFraction(396942)).toBe(1);
+    expect(rateFraction(396943)).toBeLessThan(1);
+    expect(rateFraction(396942 + 22052.5)).toBeCloseTo(0.5, 12);
+    expect(rateFraction(441047)).toBeCloseTo(0, 12);
   });
 
   it("follows seed 3 from characters to the clock", () => {

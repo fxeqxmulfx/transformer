@@ -223,6 +223,19 @@ export function pairsRoad(run: PairsRun): "waves" | "characters" | "none" {
   if (r.clock > 0.5) return "waves";
   return r.characters6 > 0.25 ? "characters" : "none";
 }
+/** The updates of the schedule: 2,000 epochs of 451,632 triples, 2,048 an update, rounded up as the trainer does. */
+export const scheduleUpdates = Math.ceil((2000 * 451632) / 2048);
+/**
+ * The rate of update `step` (from 1) as a fraction of its peak, as `wsd` of the trainer's
+ * `main.rs` sets it: a linear warmup over the first 1% of the updates, then 1, then a cosine to 0
+ * over the last 10%. Weight decay shrinks each weight by the rate times the decay, so it falls too.
+ */
+export function rateFraction(step: number, updates = scheduleUpdates) {
+  const warmup = Math.max(1, Math.round(0.01 * updates));
+  const cooldown = updates - Math.round(0.1 * updates);
+  if (step > cooldown) return 0.5 * (1 + Math.cos((Math.PI * (step - cooldown)) / (updates - cooldown)));
+  return Math.min(1, step / warmup);
+}
 /** A run learned when it ends with more than half of the other hidden triples right. */
 export const learned = (run: PairsRun) => run.log.end.held.accuracy > 0.5;
 /** A setting of the sweep, `rate/decay`. */
