@@ -281,12 +281,16 @@ fn adam_regime(state: &State, adamw: AdamW) -> (f64, f64) {
 /// `resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT` (S7g of `task.md`): continues
 /// the run of `DIR` from its checkpoint of epoch `FROM` for `EPOCHS` epochs of ten updates, each on
 /// `MODE`: `mini`, the run's own batches; `mini:S`, batches from the sampler of seed `S`; `full`,
-/// the whole training half. Writes `OUT/curve.csv`, a line per epoch, and the state every 25
-/// epochs, `FROM` included; prints the share of weights with `√v̂ ≥ ε` at the start and the end.
-fn resume(args: &[String], input_norm: bool) -> Result<()> {
+/// the whole training half. Writes `OUT/curve.csv`, a line per epoch, and the state every `every`
+/// epochs (`--save EVERY`, 25 by default), `FROM` and the last included; prints the share of
+/// weights with `√v̂ ≥ ε` at the start and the end.
+fn resume(args: &[String], input_norm: bool, every: usize) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, epochs, mode, out] = args else {
-        return Err("usage: resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT".into());
+        return Err("usage: resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT [--save EVERY]".into());
     };
+    if every == 0 {
+        return Err("--save needs a positive count".into());
+    }
     let shape = Shape::parse(width, depth, hidden, input_norm)?;
     let (dir, out, adamw, seed) = (Path::new(dir), Path::new(out), adamw(trial)?, seed.parse::<u32>()?);
     let recipe = recipe::Recipe::parse(trial)?;
@@ -330,7 +334,7 @@ fn resume(args: &[String], input_norm: bool) -> Result<()> {
         let (train, train_loss) = engine.score(&split.train)?;
         let (heldout, heldout_loss) = engine.score(&split.heldout)?;
         writeln!(curve, "{epoch},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}")?;
-        if (epoch - from) % 25 == 0 {
+        if (epoch - from).is_multiple_of(every) || epoch == from + epochs {
             engine.state()?.save(&out.join(format!("e{epoch:05}.bin")))?;
         }
     }
@@ -783,7 +787,8 @@ fn main() -> Result<()> {
         return linear(&args[1..], input_norm);
     }
     if args.first().is_some_and(|c| c == "resume") {
-        return resume(&args[1..], input_norm);
+        let every = take_count(&mut args, "--save")?.unwrap_or(25);
+        return resume(&args[1..], input_norm, every);
     }
     if args.first().is_some_and(|c| c == "average") {
         return average(&args[1..], input_norm);

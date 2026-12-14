@@ -280,9 +280,10 @@ Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow
   - the angular path within the window and the angular swing about the center;
   - the angle the center's direction turns, the angle the center model would turn it, and the
     cosine of the two turns.
-- `resume W D H DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT` continues the run from
+- `resume W D H DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT [--save EVERY]` continues the run from
   `DIR/e{FROM}.bin`, AdamW state included, for `EPOCHS` epochs of 10 updates each. It writes
-  `OUT/curve.csv` and a checkpoint every 25 epochs, so `spectra` and `drift` read `OUT` as a run.
+  `OUT/curve.csv` and a checkpoint every `EVERY` epochs (25 by default) and at the last epoch, so
+  `spectra` and `drift` read `OUT` as a run and a later `resume` can continue it.
   `MODE` sets the batches:
   - `mini` uses the run's own sampler and skips `10·FROM` batches, which reproduces the run;
   - `mini:S` uses a sampler with seed `S`;
