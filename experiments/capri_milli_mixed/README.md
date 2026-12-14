@@ -198,12 +198,14 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | `quotient-only/l4-w128-f128-b2048-lr1e-3-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 22,735 | 0 | `a / b` at `b` of 4,656 pairs, 2,048 windows an update, rate `10⁻³`, decay 0: 10,000 epochs, or until every held-out pair is answered |
 | `quotient-only/l4-w128-f128-b2048-lr1e-2-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 20,750 of 22,735 | 0 | as the one above it, rate `10⁻²` |
 | `quotient-only/l4-w128-f128-b2048-lr1e-1-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 12,000 of 22,735 | 0 | as the two above it, rate `10⁻¹` |
+| `quotient-and-sum/l4-w128-f128-b2048-lr1e-2-wd0-s0-e100k` | `recipe --quotient-and-sum`, BF16 | 128 / 4 / 128 / 4 | 368,250 of 454,688, stopped | 0 | `BOS a / b q EOS` and `BOS a + b q EOS` of 4,656 pairs together, 2,048 windows an update, rate `10⁻²`, decay 0: 100,000 epochs of 9,312 windows |
+| `quotient-then-sum/l4-w128-f128-b2048-lr1e-2-wd0-s0-e100k` | `recipe --quotient-then-sum`, BF16 | 128 / 4 / 128 / 4 | 94,500 of 227,344, stopped | 0 | the same windows in turn, `a / b` until every held-out one is answered, then `a + b`: 100,000 epochs of 4,656 windows |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
-lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The other three's logs and
-GPU power are in `runs/`, their commands in `command.txt` beside them. AdamW has
-`β = (0.9, 0.98)` and `ε = 10⁻⁸` in all five, on the warmup-stable-decay schedule of
-`capri_milli_v2`.
+lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The other five's logs and
+GPU power are in `runs/`, their commands in `command.txt` beside them, the last two's commit in
+`commit.txt`; both were stopped by hand. AdamW has `β = (0.9, 0.98)` and `ε = 10⁻⁸` in all
+seven, on the warmup-stable-decay schedule of `capri_milli_v2`.
 
 ## Findings
 
@@ -241,3 +243,21 @@ updates, while the trained pairs stay answered but for 2 of the 46 reports after
 worst 99.7% of them. At update 12,000, epoch 5,278, at the peak rate, it answers all 4,656
 held-out pairs, and the run stops. Without weight decay, ten times the rate brought the first 99%
 of the held-out half from epoch 8,467 to epoch 660, of one seed each.
+
+In windows of 6 tokens over a table of 101, `BOS a / b q EOS` and `BOS a + b q EOS` together,
+the same 4 blocks at `10⁻²` and decay 0 first answer every trained window of both tasks at
+update 9,500 (epoch 2,089), and after it but for 216 of the 1,435 reports, at worst 94.5% of a
+task's; they answer none of the held-out ones. Through 80,990 epochs the held-out halves stay at
+chance, at most 1.72% of `a / b` and 1.35% of `a + b` answered, against 1.03%, while their loss
+falls from about 21 to at least 7.1 and 7.3. The run was stopped at update 368,250 of 454,688.
+
+Asked in turn, `a / b` alone first, the 6-token window generalizes too, but later than the
+window `(a, b, 0)`: past 2% of the held-out half at epoch 9,127 (1,979 in the 3-token window),
+50% at 13,966 (6,378), then 90% 330 epochs later and all of it at update 35,750, epoch 15,725
+(9,127). There the run turns to `a + b` alone, and within the next report, 250 updates on, the
+model answers 99.2% of the trained `a + b` windows and has lost `a / b`: 4.6% of its trained
+windows and 3.5% of its held-out ones answered, against 100%. `a + b` then stays at chance on its
+held-out half through 25,842 epochs, at most 1.70%, its loss falling from about 23 to 7.9; the
+run was stopped at update 94,500, epoch 41,567. One seed each: taught together, neither task
+carries to its held-out half here, and taught first, `a / b` neither survives `a + b` nor makes
+it generalize in the time `a / b` alone took. Both runs drew about 200 W.
