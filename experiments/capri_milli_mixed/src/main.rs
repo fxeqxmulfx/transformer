@@ -185,7 +185,8 @@ struct Phases {
 }
 
 impl Phases {
-    fn scores(&mut self, model: &mut Recipe, data: &Divide, count: usize, step: usize) -> Result<String> {
+    /// The report's line, and the share answered of the first `count` held-out triples.
+    fn scores(&mut self, model: &mut Recipe, data: &Divide, count: usize, step: usize) -> Result<(String, f64)> {
         let mut line = String::new();
         if self.first {
             let (pl, pa) = answered(model, &data.pairs, true)?;
@@ -198,7 +199,7 @@ impl Phases {
         }
         let (sl, sa) = answered(model, &data.seen[..count], false)?;
         let (hl, ha) = answered(model, &data.held[..count], false)?;
-        Ok(format!("{line}seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}"))
+        Ok((format!("{line}seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}"), ha))
     }
 
     /// Whether the windows of the next updates ask `a / b` at `b`.
@@ -365,6 +366,8 @@ fn recipe_bench(args: &[String]) -> Result<()> {
 /// next token, of the two windows of each pair, `BOS a / b q EOS` and `BOS a + b q EOS`.
 /// `--quotient-then-sum` asks the second's windows in turn: those of `a / b` alone until a report
 /// answers every held-out one, then those of `a + b` alone until it answers every held-out one.
+/// Of the table, a report that answers each of its 16,384 held-out triples stops the run, and the
+/// final line scores both whole halves.
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
@@ -460,11 +463,16 @@ fn recipe(args: &[String]) -> Result<()> {
         step += n;
         if step % EVERY == 0 {
             let train = model.train_loss()? / (EVERY * batch) as f64;
-            let line = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
+            let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
+            if held >= 1.0 {
+                let epoch = (step * batch) as f64 / half as f64;
+                println!("every held-out triple of the report answered at update {step}, epoch {epoch:.0}: stopped");
+                break;
+            }
         }
     }
-    println!("final  {}", phases.scores(&mut model, &data, half, step)?);
+    println!("final  {}", phases.scores(&mut model, &data, half, step)?.0);
     if phases.first {
         match phases.switched {
             0 => println!("phase 1 never ended"),
