@@ -210,6 +210,44 @@ export const seed1Moves = Math.max(...[1, 3, 4].map((i) => Math.abs(seedOf(1).re
  * largest of n such spacings has mean Hₙ / n, here H₄₈ / 48.
  */
 export const randomBestWave = Array.from({ length: 48 }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0) / 48;
+/** The binomial coefficient n choose k, in floating point. */
+export const choose = (n: number, k: number) => Array.from({ length: k }, (_, i) => (n - i) / (i + 1)).reduce((a, b) => a * b, 1);
+/**
+ * The probability that the largest of the n spacings of n − 1 uniform points is at most x:
+ * Σⱼ (−1)ʲ C(n, j) (1 − j x)₊ⁿ⁻¹ (Whitworth). With n = 48 it is the law of the best wave's share.
+ */
+export function largestSpacingBelow(x: number, n = 48) {
+  let sum = 0;
+  for (let j = 0; j <= n && j * x < 1; j++) sum += (j % 2 ? -1 : 1) * choose(n, j) * (1 - j * x) ** (n - 1);
+  return sum;
+}
+/** The median share of a random real function of one remainder in its best wave, by bisection on that law. */
+export const randomBestWaveMedian = (() => {
+  let [low, high] = [1 / 48, 1];
+  for (let i = 0; i < 60; i++) {
+    const middle = (low + high) / 2;
+    if (largestSpacingBelow(middle) < 0.5) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+})();
+/** The seeds' units: the median share of their function of c in its best wave, and in its best character. */
+export const unitC = {
+  wave: span(byCharacters.map((run) => unitMedians(run).cWave)),
+  character: span(byCharacters.map((run) => unitMedians(run).cCharacter)),
+};
+/**
+ * How far the hidden-pair accuracy of a uniform guess strays from 1/97 nineteen times in twenty:
+ * 1.96 standard deviations of the mean of `triples` draws.
+ */
+export const guessBand = (triples: number) => 1.96 * Math.sqrt(((1 / 97) * (96 / 97)) / triples);
+/**
+ * The two-sided p-value of Fisher's exact test when `k` of `n` runs fail in one group and none of
+ * `n` in the other: the groups have the same size, so each tail is C(n, k) / C(2n, k).
+ */
+export const fisherNoneOther = (k: number, n: number) => Math.min(1, (2 * choose(n, k)) / choose(2 * n, k));
+/** The gap between the accuracy the analysis finds on a seed's hidden half, in binary64, and the training program's, in BF16. */
+export const precisionGap = (run: SeedRun) => run.rest.needs.accuracy[0] - run.log.end.held.accuracy;
 
 /** The hidden-pairs runs: the road a run ends on, by its last analyzed model. */
 export const endRoad = (run: PairsRun) => run.roads[run.roads.length - 1];
@@ -236,6 +274,11 @@ export function rateFraction(step: number, updates = scheduleUpdates) {
   if (step > cooldown) return 0.5 * (1 + Math.cos((Math.PI * (step - cooldown)) / (updates - cooldown)));
   return Math.min(1, step / warmup);
 }
+/** The last update before the cooldown, where the rate starts to fall. */
+export const cooldownStart = scheduleUpdates - Math.round(0.1 * scheduleUpdates);
+/** A run's best report of the other hidden triples while the rate was at its peak, `[update, held, pairs]`. */
+export const bestAtPeak = (run: PairsRun) =>
+  run.log.path.filter((report) => report[0] <= cooldownStart).reduce((best, report) => (report[1] > best[1] ? report : best));
 /** A run learned when it ends with more than half of the other hidden triples right. */
 export const learned = (run: PairsRun) => run.log.end.held.accuracy > 0.5;
 /** A setting of the sweep, `rate/decay`. */

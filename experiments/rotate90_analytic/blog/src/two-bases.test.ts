@@ -35,6 +35,15 @@ import {
   rateFraction,
   runsOf,
   scheduleUpdates,
+  bestAtPeak,
+  choose,
+  cooldownStart,
+  fisherNoneOther,
+  guessBand,
+  largestSpacingBelow,
+  precisionGap,
+  randomBestWaveMedian,
+  unitC,
 } from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
@@ -147,6 +156,31 @@ describe("the rest", () => {
     expect(noiseLearned(32, 97, 97 * 97)).toBeLessThan(0.4);
     // H₄₈ / 48: the mean largest share of 48 uniform spacings.
     expect(randomBestWave).toBeCloseTo(0.0929, 4);
+  });
+
+  it("gives the best wave of a random function its median and mean", () => {
+    expect(largestSpacingBelow(1 / 48)).toBeCloseTo(0, 9);
+    expect(largestSpacingBelow(1)).toBeCloseTo(1, 12);
+    expect(largestSpacingBelow(randomBestWaveMedian)).toBeCloseTo(0.5, 9);
+    // The mean is the integral of 1 − F, which must give H₄₈ / 48.
+    const steps = 200000;
+    let mean = 0;
+    for (let i = 0; i < steps; i++) mean += (1 - largestSpacingBelow((i + 0.5) / steps)) / steps;
+    expect(mean).toBeCloseTo(randomBestWave, 4);
+    expect(randomBestWaveMedian).toBeGreaterThan(0.085);
+    expect(randomBestWaveMedian).toBeLessThan(randomBestWave);
+    // The units' c parts sit near that level in waves, and lower in characters, in every character seed.
+    expect(unitC.wave[0]).toBeGreaterThan(0.08);
+    expect(unitC.wave[1]).toBeLessThan(0.11);
+    expect(unitC.character[1]).toBeLessThan(unitC.wave[1]);
+  });
+
+  it("scores every seed higher in binary64 than the training program in BF16", () => {
+    for (const run of runs.seeds) expect(precisionGap(run)).toBeGreaterThan(0);
+    expect(precisionGap(missed[0])).toBeGreaterThan(0.002);
+    for (const run of runs.seeds.filter((r) => r !== missed[0])) expect(precisionGap(run)).toBeLessThan(0.0005);
+    // Every stop is the first report 22,250 updates, 100.9 epochs, after its streak's start.
+    for (const run of held) expect(run.log.hold!.to - run.log.hold!.from).toBe(22250);
   });
 
   it("is more than noise and less than simple in every character seed", () => {
@@ -269,6 +303,42 @@ describe("the hidden pairs", () => {
     }
     // Seed 8 reached 90% with the rate still at about half its peak, seed 5 at about a tenth.
     expect(late.map((run) => Math.round(100 * rateFraction(run.log.first.held90!)))).toEqual([11, 54]);
+  });
+
+  it("had the late learners short of 90% and near chance on the pairs at the full shrink", () => {
+    const late = [...runsOf("0.01/0.01"), ...runsOf("0.003/0.1")].filter((run) => pairsRoad(run) === "characters");
+    expect(cooldownStart).toBe(396942);
+    for (const run of late) {
+      const [update, other, hiddenPairs] = bestAtPeak(run);
+      expect(update).toBeLessThanOrEqual(cooldownStart);
+      expect(other).toBeLessThan(0.9);
+      expect(hiddenPairs).toBeLessThan(0.02);
+    }
+  });
+
+  it("answers every hidden triple on twelve clock runs", () => {
+    expect(pairs.runs.filter((run) => pairsRoad(run) === "waves" && endRoad(run).wrong === 0)).toHaveLength(12);
+  });
+
+  it("tells a uniform guess from the runs on characters", () => {
+    // 1.96 · √(1/97 · 96/97 / 48,000) = 0.000904.
+    expect(guessBand(48000)).toBeCloseTo(0.000904, 6);
+    const recipe = runsOf("0.01/0").filter((run) => pairsRoad(run) === "characters");
+    const outside = recipe.filter((run) => Math.abs(run.log.end.pairs.accuracy - 1 / 97) > guessBand(48000));
+    expect(outside.map((run) => run.seed).sort()).toEqual([4, 5, 7, 9]);
+  });
+
+  it("counts the stalled seeds against a random half with Fisher's exact test", () => {
+    const stalled = runsOf("0.01/0").filter((run) => run.log.end.seen.accuracy < 0.5);
+    expect(stalled).toHaveLength(5);
+    for (const run of stalled) {
+      expect(run.log.end.seen.accuracy).toBeGreaterThan(0.2);
+      expect(run.log.end.seen.accuracy).toBeLessThan(0.3);
+    }
+    expect(runs.seeds.filter((run) => run.log.end.seen.accuracy < 0.5)).toHaveLength(0);
+    // 2 · C(10, 5) / C(20, 5) = 2 · 252 / 15,504.
+    expect(choose(20, 5)).toBeCloseTo(15504, 9);
+    expect(fisherNoneOther(5, 10)).toBeCloseTo((2 * 252) / 15504, 12);
   });
 
   it("follows the trainer's schedule", () => {
