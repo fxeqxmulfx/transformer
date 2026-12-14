@@ -1,0 +1,16 @@
+[project]
+name = "two-bases"
+version = "0.1.0"
+description = "One seed of Capri-Milli on (a / b + c) mod 97 with weight decay and hidden pairs, in PyTorch"
+requires-python = ">=3.14"
+dependencies = ["torch==2.13.0", "matplotlib>=3.10"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+markers = ["slow: trains a whole run on the GPU, several minutes"]
+log_level = "WARNING"

@@ -236,6 +236,57 @@ target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
   ../rotate90_analytic/blog/src/two-bases-runs.json
 ```
 
+## One seed in PyTorch
+
+At the user's request of 2026-12-14, `python/two_bases.py` is one file of PyTorch, a uv project of
+its own, that trains one seed of the hardest setting of the note, 500 pairs `(x, c)` held out
+whole with decay `0.01` at the peak rate `10⁻²`, and reads where its bases form. Its model is
+that of `model.rs` and its recipe that of `recipe`: BF16 products and activations with FP32
+masters (autocast), AdamW with the decay of the table and the matrices alone, the offsets'
+gradient capped at norm 1, the WSD schedule, 2,048 triples an update with replacement. Its split
+is drawn by its own generator, not by that of `data.rs`. Every 1,000 updates it scores 16,384
+triples of each set; every 5,000 it reads, in FP32 on the whole table and as `analyze` does, the
+share of the stream that is a function of `x` at `b` and of `x` and of `s = x + c` at `c` after
+the table and each write, the spectra of those functions in waves and characters, and how the
+scores depend on `x`, the additive clock's share included.
+
+```sh
+cd experiments/capri_milli_mixed/python
+uv run two_bases.py [--seed S] [--epochs E] [--rate R] [--decay W] [--hide H]
+uv run pytest -q                 # every test, the whole run of seed 0 included
+uv run pytest -q -m "not slow"   # all but that run
+```
+
+The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, `accuracy.png`
+(the three sets; the clock's, four waves' and six characters' shares of the scores),
+`frequencies.png` (each wave and character of `x` in the scores, over training) and `where.png`
+(the spectra at the end and, over training, the share of the stream in a few characters of `x`
+at `b`, waves of `x` at `c` and waves of `s` at `c`, by state).
+
+An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
+gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
+GPU). The profile of 20 updates on the RTX 5070 Ti:
+
+| Version | GPU time an update |
+| --- | ---: |
+| attention by `einsum` (batched GEMV for a window of 3), FP32 with TF32 | 2.54 ms |
+| attention by products and sums, which the compiler fuses | 1.25 ms |
+| the same, `max-autotune` (over 10 min of compiling; not used) | 1.19 ms |
+| the same, BF16 autocast | 0.98 ms |
+
+The weight gradients, `128 × 128` summed over 6,144 rows, are the rest of the gap to Kernite's
+0.76 ms: cuBLAS gives them a handful of thread blocks, where Kernite splits the sum.
+
+The tests check the split, the 405,664 weights, the model against a loop of `trace` in float64,
+the schedule, that decay shrinks the table and the matrices alone, the Gauss sums, the readings of
+a pure wave, a pure character and a pure additive clock, and a short run through the whole
+pipeline. `test_the_readings_match_the_rust_analysis_of_the_same_weights` loads the last
+weights of `hidden-pairs/…-lr1e-2-wd1e-2-hide500/s0` with `load` and asks that its readings
+match `analyze` of them to `2 · 10⁻⁴` at both positions and every state, and that the whole table
+is answered as `analyze` counts. `test_the_hardest_setting_converges_on_an_additive_clock` trains
+seed 0 and asks for more than 99% of the other held-out triples and of the hidden pairs, a clock
+of more than half of the scores, and twelve waves above three quarters.
+
 ## Runs
 
 | Label | Program | Width / heads / FFN / blocks | Updates | Seed | Training |
@@ -258,6 +309,7 @@ target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
 | `seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0` … `s9` | `recipe --hold 0.99 100`, BF16 | 128 / 4 / 128 / 4 | 79,750 to 441,000 | 0 to 9 | as the first, 2,000 epochs, stopped after 100 epochs of reports above 99% held-out; weights saved every 10,000 updates |
 | `hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd0-hide500/s0` … `s9` | `recipe --hide-pairs 500`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the seeds above, without `--hold`: every triple of 500 pairs `(x, c)` held out, the whole schedule; weights every 50,000 updates. `s3-cut` is seed 3 stopped at update 186,750 and run again as `s3` |
 | `hidden-pairs/l4-w128-f128-b2048-lrR-wdW-hide500/sN` | `recipe --hide-pairs 500 --rate R --decay W`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the row above at other peak rates `R` and decays `W`: `3e-3`, 0 for seeds 0–4; `1e-2`, 1 for seed 0; `1e-2`, `1e-1` for seeds 0–4; `1e-2`, `1e-2` and `3e-3`, `1e-1` for seeds 0–9 |
+| `python/s0-lr0.01-wd0.01-hide500-e2000` | `python/two_bases.py`, BF16 autocast | 128 / 4 / 128 / 4 | 441,047 | 0 | rate `1e-2`, decay `1e-2`, 500 pairs `(x, c)` held out by its own split; readings of the whole table every 5,000 updates. Run twice; the second's history is kept |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
 lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The others' logs and GPU
@@ -471,4 +523,41 @@ neither otherwise.
   of them both. The clock separates the roads: 79–98% of the scores against 1–11% on characters.
 - Decay 1 or `1e-1` at the rate `1e-2` kept runs from generalizing past 28% held-out; the lower
   rate without decay rescued one seed of five.
-- The note's section "What if a pair is never seen?" and its Figure 4 read these runs.
+- The note's sections "What if a pair is never seen?" and "What does weight decay change?", and
+  its Figure 4, read these runs.
+
+### One seed in PyTorch: where the bases form
+
+`python/two_bases.py` trained seed 0 of rate `1e-2` and decay `1e-2` twice, with its own split
+of 500 hidden pairs; the GPU's varying order of sums makes the runs differ. Both end with every
+triple of the three whole sets right, losses below `10⁻⁶`.
+
+| Run | Seconds | Other held-out ≥ 90% | Hidden pairs ≥ 10% | ≥ 99% | Clock at the end |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| first, readings at `b` only; its log overwritten, ranges from its reports every 10,000 updates | 503 | 50,000–60,000 | 170,000–180,000 | 180,000–190,000 | 96.7% |
+| second, the history kept | 532 | 54,000 | 130,000 | 151,000 | 90.1% |
+
+Both take the two roads of the note's decay runs one after the other: first characters (the six
+largest of `x` carry up to 80% of the scores at update 20,000), the hidden pairs at chance with a
+loss of 12–17, then the clock, and the pairs from 10% to 99% in about 20,000 updates. At the end of the second the
+four largest waves of `x` carry 52% of the scores and the twelve largest 92%, six characters 14%.
+
+Where the change of basis happens (the second run, `where.png`):
+
+- At `b` the quotient stays a character after every write: from update 60,000 on, after the
+  first FFN and every later write, the six largest characters hold 83–100% of the function of `x`
+  there. At no reading and no state does a single wave hold more than 10% of it; its waves are
+  spread as a character's must be. This is not the road of seed 1 of the random half, which turned the
+  quotient into the wave `ψ₄₃` at `b` in block 3.
+- At `c` the function of `s = x + c` is almost nothing until the last FFN. From the switch on,
+  that layer leaves 33–66% of the stream at `c` a function of `s`, 75–83% of it in eight waves;
+  at the end those waves are 34, 41, 18, 39, 31, 14, 30 and 33, the eight largest waves of `x` in
+  the scores, in another order only at the last two.
+- Block 4's attention brings `x` to `c` already partly in waves: after it, the function of `x`
+  at `c` holds 44% in eight waves, seven of them the clock's (34, 31, 41, 39, 18, 14, 33, and 29).
+  The last FFN then makes the waves of `s`: the products `ψ(x) · ψ(c)` of an addition in waves.
+- Limits: one seed, two runs of it; and these are decompositions of the activations, which show
+  where each basis is, not that the network needs it there. A linear map cannot turn a character
+  of `x` into a few waves, so the change of basis needs a nonlinearity; which one is not measured.
+  `test_the_hardest_setting_converges_on_an_additive_clock` trained seed 0 a third time and passed.
+
