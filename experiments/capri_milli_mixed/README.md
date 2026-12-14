@@ -291,9 +291,10 @@ embeddings, whose output at a position sees that position and the earlier ones, 
 last output times the table's transpose, a softmax, and minus the log of the right answer's
 probability; then `two_bases.py` in full.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
-Serif; `article.header.tex` wraps its code and sets its title without the room for an author and a
-date, and `article.include.lua` reads `two_bases.py` into the listing at build time, so the PDF
-never lists a stale copy.
+Serif; `article.header.tex` sets its code small and wrapped and its title without the room for an
+author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
+so the PDF never lists a stale copy, cut at the file's double blank lines into pieces that each
+stay on one page.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the

@@ -1,7 +1,8 @@
-% Code blocks of article.ru.md wrap their long lines instead of running off the page.
+% Code blocks of article.ru.md are set small and wrap their long lines instead of running off the
+% page; article.include.lua keeps each piece of the listing on one page.
 \usepackage{fvextra}
-\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
-\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,fontsize=\footnotesize,commandchars=\\\{\}}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,fontsize=\footnotesize}
 % The title alone, without the room of the article class for an author and a date.
 \makeatletter
 \renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.5em}}
