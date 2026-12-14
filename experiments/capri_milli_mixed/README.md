@@ -256,6 +256,7 @@ target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
 | `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e2k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 24,750, stopped | 0 | as the first, 2,000 epochs |
 | `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e5k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 1,102,500 | 0 | as the first, 5,000 epochs |
 | `seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0` … `s9` | `recipe --hold 0.99 100`, BF16 | 128 / 4 / 128 / 4 | 79,750 to 441,000 | 0 to 9 | as the first, 2,000 epochs, stopped after 100 epochs of reports above 99% held-out; weights saved every 10,000 updates |
+| `hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd0-hide500/s0` … `s9` | `recipe --hide-pairs 500`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the seeds above, without `--hold`: every triple of 500 pairs `(x, c)` held out, the whole schedule; weights every 50,000 updates. `s3-cut` is seed 3 stopped at update 186,750 and run again as `s3` |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
 lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The others' logs and GPU
@@ -383,3 +384,34 @@ So the character seeds divide in characters and seem to add without a basis: a f
 28 to 69 of its 96 triples, so such a function can be learned pair by pair and still answer the
 hidden triples. That is a hypothesis; holding out every triple of some pairs `(x, c)` would test
 it.
+
+### Pairs `(x, c)` held out whole
+
+H1 of the note says the character seeds add `c` pair by pair `(x, c)`. If so, they should fail on
+pairs whose triples are all held out. `recipe --hide-pairs 500` holds out every triple of 500 of
+the 9,409 pairs, 48,000 triples, and moves as many other held-out triples into training (commit
+`cdda1b24a`). Ten seeds ran the whole 2,000 epochs, about 5.6 min each at about 200 W.
+
+| Seed | Training half | Other held-out triples | Hidden pairs (loss) | Road |
+| --- | --- | --- | --- | --- |
+| 0, 1, 2, 6, 8 | 24.5–25.5% | 1.8–1.9% | 0.4–1.4% (9.4–9.6) | none: never left the plateau |
+| 7 | 52.9% | 11.1% | 1.2% (15.7) | characters |
+| 3 | 80.8% | 51.0% | 1.0% (18.3) | characters |
+| 9 | 93.3% | 85.3% | 0.4% (16.9) | characters |
+| 4 | 98.1% | 91.3% | 0.6% (17.2) | characters |
+| 5 | 99.9% | 95.6% | 1.2% (20.1) | characters |
+| `s3-cut`, update 186,750 | 99.7% | 97.8% | 1.0% (16.8) | characters (update 150,000) |
+
+(Roads are by `analyze` of the last weights, as in the note: the four largest waves of `x` carry
+8–14% of the scores, the six largest characters 35–62%, the additive clock 5–13%.)
+
+- Every seed that learned answers the hidden pairs at chance (1/97 is 1.03%), at every report:
+  the best report of any seed is 1.8%. The loss of 16–20 means they answer them with confidence,
+  wrongly. On those seeds this is what H1 predicts.
+- No seed took the road of waves, so the run lacks its control: whether a wave seed would
+  answer hidden pairs is untested. In the first cohort one seed in ten did.
+- Hiding 5% of the pairs also changes training: five seeds never left the plateau near `ln 97`
+  in 2,000 epochs, and none of the others reached 99% of the other held-out triples. In the first
+  cohort every seed left the plateau by about update 60,000, and nine held 99%. A control of seed
+  0 without hidden pairs, at the same commit, left it by update 20,000 and reached 96% held-out
+  by update 90,000. Why whole missing pairs slow everything is open.
