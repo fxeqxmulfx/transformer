@@ -14,8 +14,8 @@ WORDS = {  # the article calls the triples tasks and the answer q, and writes th
     "sets": ["обучение $D_{\\mathrm{train}}$", "отложенные $D_{\\mathrm{held}}$", "скрытые $D_{\\mathrm{hidden}}$"],
     "accuracy": "Точность", "accuracy axis": "точность (16 384 задачи)", "clock": "часы $F(n - q)$",
     "waves": "4 крупнейшие волны $a/b$", "characters": "6 крупнейших характеров $a/b$", "update": "обновление (тысячи)",
-    "scores share": "доля оценок", "depend": "Как оценки зависят от $a/b$", "share": "доля", "frequency": "частота $k$",
-    "mirror": "частота $k$", "spectra": ["Оценки: волны $a/b$", "Оценки: характеры $a/b$"],
+    "scores share": "доля оценок $z_n$", "depend": "Как оценки $z_n$ зависят от $a/b$", "share": "доля", "frequency": "частота $k$",
+    "mirror": "частота $k$", "spectra": ["Влияние $a/b$ на оценки $z_n$: волны", "Влияние $a/b$ на оценки $z_n$: характеры"],
 }
 VIEWS = [  # a row of where: the key of read, the basis, how many of its largest frequencies, the title
     ("quotient_at_b", "characters", 6, "Влияние $a/b$ на вектор на $b$: характеры"),

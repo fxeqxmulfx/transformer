@@ -115,7 +115,7 @@ $$\frac{a}{b} = 5^t \mapsto \Bigl(\cos\frac{2\pi k t}{96},\ \sin\frac{2\pi k t}{
 
 ![Сверху — точность на трёх множествах по ходу обучения. Снизу — доли оценок: часы, 4 крупнейшие волны $a/b$ и 6 крупнейших характеров $a/b$.](../runs/python/article/accuracy.pdf){#fig:accuracy width=100%}
 
-![Доля каждой из 48 волн $a/b$ (слева) и 48 характеров $a/b$ (справа) в оценках по ходу обучения. Шкала — корень из доли, чтобы были видны малые доли.](../runs/python/article/frequencies.pdf){#fig:frequencies width=100%}
+![Доля каждой из 48 волн $a/b$ (слева) и 48 характеров $a/b$ (справа) в оценках $z_n$ по ходу обучения. Шкала — корень из доли, чтобы были видны малые доли.](../runs/python/article/frequencies.pdf){#fig:frequencies width=100%}
 
 \FloatBarrier
 
