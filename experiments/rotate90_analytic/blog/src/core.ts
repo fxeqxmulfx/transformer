@@ -5,6 +5,7 @@ import { isLang } from "./i18n.ts";
 import type { Lang } from "./i18n.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
+import type { BasisKind } from "./two-bases-math.ts";
 
 export type Filter = Topic | "all";
 /** A page; an article without `lang` is the English original. */
@@ -87,6 +88,13 @@ export interface State {
     /** The seed whose held-out loss Figure 8 brings forward. */
     readonly lossSeed: number;
   };
+  readonly twoBases: {
+    /** The function Figure 1 of the two-bases note writes in both bases, and its frequency from 1 to 48. */
+    readonly kind: BasisKind;
+    readonly k: number;
+    /** The seed Figure 2 shows. */
+    readonly seed: number;
+  };
 }
 
 export type Message =
@@ -119,7 +127,9 @@ export type Message =
   | { type: "set-traced-unit"; index: number }
   | { type: "set-table-order"; byLog: boolean }
   | { type: "set-table-cell"; cell: Partial<State["dirichlet"]["cell"]> }
-  | { type: "set-loss-seed"; seed: number };
+  | { type: "set-loss-seed"; seed: number }
+  | { type: "set-two-bases-function"; kind?: BasisKind; k?: number }
+  | { type: "set-two-bases-seed"; seed: number };
 
 export type Send = (message: Message) => void;
 
@@ -141,6 +151,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
     table: { frame: 0, target: 0 },
   },
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
+  twoBases: { kind: "wave", k: 1, seed: 1 },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -296,6 +307,12 @@ export function transition(state: State, message: Message): State {
       return { ...state, dirichlet: { ...state.dirichlet, cell: { ...state.dirichlet.cell, ...message.cell } } };
     case "set-loss-seed":
       return { ...state, dirichlet: { ...state.dirichlet, lossSeed: message.seed } };
+    case "set-two-bases-function": {
+      const k = message.k === undefined ? state.twoBases.k : Math.min(48, Math.max(1, Math.round(message.k)));
+      return { ...state, twoBases: { ...state.twoBases, kind: message.kind ?? state.twoBases.kind, k } };
+    }
+    case "set-two-bases-seed":
+      return { ...state, twoBases: { ...state.twoBases, seed: message.seed } };
   }
 }
 

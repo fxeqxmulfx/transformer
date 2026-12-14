@@ -4,6 +4,7 @@ import { dirichletClocks } from "./dirichlet-clocks.ts";
 import { dirichletClocksFr } from "./dirichlet-clocks-fr.ts";
 import { dirichletClocksJa } from "./dirichlet-clocks-ja.ts";
 import { dirichletClocksRu } from "./dirichlet-clocks-ru.ts";
+import { twoBases } from "./two-bases.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
 import { capriMilli } from "./capri-milli.ts";
@@ -24,6 +25,8 @@ export const topics = {
 export type Topic = keyof typeof topics;
 /** The figures of the Dirichlet note, in reading order. */
 export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons" | "table" | "margins" | "loss";
+/** The figures of the two-bases note, in reading order. */
+export type TwoBasesFigure = "spectra" | "route";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {
@@ -50,6 +53,7 @@ export interface Article {
     readonly divisionProof?: boolean;
     readonly divisionTrace?: boolean;
     readonly dirichlet?: DirichletFigure;
+    readonly twoBases?: TwoBasesFigure;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -61,6 +65,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  twoBases,
   dirichletClocks,
   capriMilliV2,
   normAfterSilu,

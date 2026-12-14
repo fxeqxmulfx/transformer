@@ -1,0 +1,246 @@
+import type { Article } from "./articles.ts";
+import { numbers } from "./i18n.ts";
+import { runs } from "./two-bases-runs.ts";
+import {
+  bestCharacterAtB,
+  span,
+  bestWaveAtB,
+  byBoth,
+  byCharacters,
+  characterShares,
+  clockMargins,
+  endHeld,
+  endLoss,
+  endWrong,
+  harmonicSeeds,
+  held,
+  largestFrequencies,
+  largestSum,
+  lastAtB,
+  liftImbalance,
+  liftLargest,
+  missed,
+  seed1,
+  seed1After,
+  seed1Before,
+  seed3Early,
+  seedOf,
+  streakStart,
+  weakestClock,
+  weakestMargin,
+  weakestRest,
+  zeroHeld,
+} from "./two-bases-facts.ts";
+
+const { fixed, int, scientific } = numbers("en");
+const pct = (x: number, digits = 0) => `${(100 * x).toFixed(digits)}%`;
+const pcts = (s: readonly number[], digits = 0) => `${pct(s[0], digits)} to ${pct(s[1], digits)}`;
+const two = (x: number) => fixed(x);
+const twos = (s: readonly number[]) => `${two(s[0])} to ${two(s[1])}`;
+const epoch = (x: number) => int(Math.round(x));
+const list = (items: readonly (string | number)[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+const chars = (ks: readonly number[]) => ks.map((k) => `χ${k}`).join(", ");
+const waves = (ms: readonly number[]) => ms.map((m) => `ψ${m}`).join(", ");
+
+const seven = missed[0];
+const seed2 = byBoth[0] ?? seedOf(2);
+const seed0 = seedOf(0);
+const seed3 = seedOf(3);
+const seed1Waves = largestFrequencies(seed1.final.through.waves, 4);
+
+const HOLD_TABLE = {
+  caption:
+    "How each seed trained: the epoch at which its last streak of reports above 99% held-out began, the stop 100 epochs later, and both whole halves at the end of the run. Seed 7 never held 99% and ran all 2,000 epochs.",
+  headings: ["Seed", "Streak from epoch", "Stop epoch", "Held-out accuracy", "Held-out loss", "Training accuracy"],
+  rows: runs.seeds.map((run) => [
+    String(run.seed),
+    run.log.hold ? epoch(run.log.hold.fromEpoch) : "—",
+    run.log.hold ? epoch(run.log.hold.toEpoch) : `${epoch(run.log.end.epoch)}, no stop`,
+    pct(run.log.end.held.accuracy, 2),
+    fixed(run.log.end.held.loss, 4),
+    pct(run.log.end.seen.accuracy, 2),
+  ]),
+};
+
+const B_TABLE = {
+  caption:
+    "At the position of b, after the last block: the share of the stream that is a function of the quotient x = a / b, and that function's largest character and largest additive wave with their shares of its power.",
+  headings: ["Seed", "Function of x", "Largest character", "Largest wave"],
+  rows: runs.seeds.map((run) => {
+    const b = lastAtB(run);
+    return [String(run.seed), pct(b.explained), `χ${b.character![0]}: ${pct(b.character![1])}`, `ψ${b.wave![0]}: ${pct(b.wave![1])}`];
+  }),
+};
+
+const ROAD_TABLE = {
+  caption:
+    "How the quotient reaches each seed's scores (Figure 2): the share of the scores carried by the four largest waves of x and by the six largest characters of x, and those characters; the additive clock's share of the scores without the answer's own value, and its margin; the same of the Dirichlet clock; and the share of the scores that is a function of x, c and q.",
+  headings: ["Seed", "4 waves", "6 characters", "Largest characters", "Additive clock: shape / margin", "Dirichlet clock: shape / margin", "Function of (x, c, q)"],
+  rows: runs.seeds.map((run) => {
+    const r = run.final;
+    return [
+      String(run.seed),
+      pct(largestSum(r.through.waves, 4)),
+      pct(largestSum(r.through.characters, 6)),
+      largestFrequencies(r.through.characters, 6).join(", "),
+      `${pct(r.clock.shapeShare)} / ${two(r.clock.margin)}`,
+      `${pct(r.dirichlet.shapeShare)} / ${two(r.dirichlet.margin)}`,
+      pct(r.profiles.quotient),
+    ];
+  }),
+};
+
+const MARGIN_TABLE = {
+  caption:
+    "The weakest hidden triple of each seed at its end: its answer and strongest rival, and its margin split into the parts of the ledger. Every one is answered wrong.",
+  headings: ["Seed", "Triple (a, b, c)", "Answer / rival", "Clock", "Dirichlet part", "Bias", "a, b, c, x, s parts", "Rest", "Margin"],
+  rows: runs.seeds.map((run) => {
+    const w = run.final.weakest;
+    const inputs = w.parts.slice(3, 8).reduce((a, b) => a + b, 0);
+    return [String(run.seed), `(${w.a}, ${w.b}, ${w.c})`, `${w.answer} / ${w.rival}`, two(w.parts[0]), two(w.parts[1]), two(w.parts[2]), two(inputs), two(w.parts[8]), two(w.margin)];
+  }),
+};
+
+const PROVED = "Proved in Lean";
+const CHECKED = "Proved in Lean, checked on the runs";
+const MEASURED = "Measured on the ten seeds";
+const SUPPOSED = "Working hypothesis";
+const STATUS_TABLE = {
+  caption: "What this note proves, what it measures and what it supposes.",
+  headings: ["Statement", "Status"],
+  rows: [
+    ["Every Gauss sum of a nontrivial character and a nonconstant wave modulo 97 has size √97", PROVED],
+    ["A nontrivial character holds the 96 nonconstant waves in amounts of size 1/√97, and a nonconstant wave holds the 95 nontrivial characters in amounts of size √97/96", PROVED],
+    ["An additive clock, and a Dirichlet clock on the triples with a ≠ 0 and the candidates q ≠ c, is right on one triple exactly when it is right on all", CHECKED],
+    ["The parts of a, b, c and x, the bias, and a part of the answer whose diagonal sums to 0, lift the answers by exactly 0 over the table", CHECKED],
+    [`${held.length} of 10 seeds hold more than 99% of a sample of 16,384 hidden triples right for 100 epochs`, MEASURED],
+    ["After the last block, the quotient at the position of b is mostly characters in every seed but seed 1", MEASURED],
+    ["Seed 1 turns the quotient into additive waves in block 3 and answers with an additive clock; the character seeds answer with neither clock", MEASURED],
+    ["H1: the character seeds' rest is the price of the shifted characters χₖ(q − c), which need all 96 waves", SUPPOSED],
+  ],
+};
+
+export const twoBases: Article = {
+  id: "capri-milli-two-bases",
+  title: "Capri-Milli computes a / b + c in two bases (WIP)",
+  lead: "Train a four-block network on half of the table (a / b + c) mod 97 and nine seeds of ten answer more than 99% of the other half. Division wants Dirichlet's characters, addition wants Fourier's waves, and no function is simple in both. Which does the network pick?",
+  topic: "experiments",
+  createdAt: "2026-12-14T02:30:00Z",
+  updatedAt: "2026-12-14T02:30:00Z",
+  minutes: 30,
+  sections: [
+    {
+      title: "TL;DR",
+      paragraphs: [
+        `Capri-Milli, four blocks of width 128, is trained on a random half of the ${int(runs.triples)} triples of (a / b + c) mod 97. On ${held.length} of the 10 seeds we ran, it answers more than 99% of a fixed sample of the other half for 100 epochs in a row, and ends with ${pcts(endHeld, 1)} of the hidden triples right. The question has two operations with different natural coordinates: division turns Dirichlet characters, addition turns additive waves. No function of a remainder is simple in both: every Gauss sum has size √97, so each character is spread evenly over all 96 nonconstant waves, and back. That is proved in Lean.`,
+        `The network finds two roads across. Seed 1 turns the quotient from a character into the additive wave ψ₄₃ inside its third block, and answers with an additive clock that makes up ${pct(seed1.final.clock.share)} of its scores. On ${byCharacters.length} other seeds the quotient reaches the scores through a handful of Dirichlet characters, in ${harmonicSeeds.length} of them one character and its first multiples, and neither clock explains the scores: what is left after both clocks and every part of a single input is ${pcts(characterShares.rest)} of their mean square, and we have not decoded it.`,
+      ],
+    },
+    {
+      title: "Divide, then add",
+      paragraphs: [
+        "Here is a question in two steps. Divide a by b modulo 97, then add c. Take the triple (68, 52, 1). First 68 / 52 = 61, because 52 × 61 = 3,172 = 32 × 97 + 68. Then 61 + 1 = 62. With a from 0 to 96, b from 1 to 96 and c from 0 to 96 there are 97 × 96 × 97 = 903,264 triples. Shuffle them, hide half, train a network on the other half, and ask it about the hidden half.",
+        "An earlier note followed a one-block network trained on division alone and found it computing through Dirichlet characters, waves read on the discrete logarithm. Networks trained on addition compute through ordinary waves, as Nanda et al. found. So what does a network do when one question asks for both?",
+        "Before reading on, think about what the hidden half can be learned from. Each pair (a, b) comes with 97 values of c, about half of them in training, so almost every pair is seen dozens of times; so is almost every pair of a quotient and a c. What is hidden is the combination. The network can learn to divide from the training half, and to add, and has to put the two together.",
+      ],
+      relatedArticle: "capri-micro-dirichlet-clocks",
+      sources: [{ label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" }],
+    },
+    {
+      title: "Two kinds of arrows",
+      paragraphs: [
+        "Two families of functions will do the work, one for each operation. The first is the additive wave of frequency m, ψₘ(v) = exp(2πi · m · v / 97). Read it as an arrow on the unit circle that turns m/97 of a full turn each time v grows by 1. Shift the input by c and the arrow only turns: ψₘ(v + c) = ψₘ(c) · ψₘ(v). These are the coordinates of addition modulo 97.",
+        "The second is the Dirichlet character of frequency k, χₖ(v) = exp(2πi · k · log v / 96), with χₖ(0) = 0. Here log v is the discrete logarithm to the base 5: the n with 5ⁿ ≡ v (mod 97). Read it as an arrow at the notch of v on a circle of 96 notches, turning k times as fast. Multiply the input by u and the arrow only turns: χₖ(uv) = χₖ(u) · χₖ(v). These are the coordinates of multiplication; the earlier note builds them from scratch.",
+        "So division is simple in characters: χₖ(a / b) = χₖ(a) · χ̄ₖ(b), the arrow of a turned back by the arrow of b. And addition is simple in waves: ψₘ(x + c) = ψₘ(x) · ψₘ(c). Pause here and try the crossed cases. What does a product do to a wave, and what does a shift do to a character?",
+        "A product only renames a wave: ψₘ(uv) = ψₘᵤ(v), the wave of frequency mu, at v. That is why the quotient is awkward for waves. The wave of a / b is the wave of a at the frequency m / b, which depends on b, so it is not a function of a times a function of b. A shift is worse for a character: χₖ(v + c) has no formula in χₖ(v) at all. To see how bad it is, write each basis in the other.",
+      ],
+    },
+    {
+      title: "Can one wave be simple in both bases?",
+      paragraphs: [
+        "Every function of a remainder is a sum of the 97 waves ψ₀, …, ψ₉₆ in exactly one way, and every function of a nonzero remainder is a sum of the 96 characters χ₀, …, χ₉₅ in exactly one way. The amount of a basis element in a function is their overlap: the sum of the function times the conjugate of the element, divided by the number of points. So take the simplest function of one basis, a single element, and write it in the other.",
+        "Before you open Figure 1, guess. How many characters does the wave ψ₁ need, and in what amounts? Then try other frequencies, and the characters.",
+      ],
+      twoBases: "spectra",
+      closingParagraphs: [
+        "All of them, and in equal amounts. The amount of χₖ in ψₘ is (1/96) Σᵥ ψₘ(v) χ̄ₖ(v). Up to the factor 1/96 this sum is a Gauss sum, named after Gauss, who studied the quadratic ones. For every nontrivial character and every nonconstant wave its size is exactly √97. So the 95 nontrivial characters each get √97/96 of the wave, about 0.103, and the trivial character χ₀ gets −1/96. In shares of the power: 97/9,216 ≈ 1.05% for each of the 95, and 1/9,216 ≈ 0.01% for χ₀. Going the other way, a nontrivial character holds each of the 96 nonconstant waves in an amount of size 1/√97, a share of 1/96 each, and the constant wave not at all.",
+        "We proved all of this in Lean, from one identity in Mathlib, G(χ, ψ) · G(χ⁻¹, ψ⁻¹) = 97, whose second factor is the complex conjugate of the first. The figure draws complex arrows. The network's numbers are real, and a real function pairs each frequency with its mirror, ψₘ with ψ₉₇₋ₘ and χₖ with χ₉₆₋ₖ, which is how we read the network below.",
+        "It is a cousin of the uncertainty principle, by which a sound that is short in time is spread out in frequency: what is simplest in one basis is as spread out as it can be in the other. We proved it only for single basis functions, which is all this note needs. For our question it means that there is no cheap way across. Suppose a network holds the quotient x as one character. To add c in waves it needs the wave of x, and every character to build it. Or it can bring c over to the side of the characters. Then for each candidate q it needs χₖ(q − c), a table of c and q that is a sum of the 96 nonconstant waves in equal amounts, each a function of q times a function of c. Whichever way it goes, one of the two operations has to be done the hard way.",
+      ],
+      sources: [
+        { label: "Lean: norm_gaussSum, chi_eq_sum_addWave, norm_chi_amount, addWave_eq_sum_chi and norm_addWave_amount, each basis in the other", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases/Gauss.lean" },
+        { label: "Lean: chi_sub_eq_sum, the shifted character as a sum over the waves of a function of q times a function of c", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases/Gauss.lean" },
+      ],
+    },
+    {
+      title: "Meet Capri-Milli",
+      paragraphs: [
+        "The network reads the three numbers as three tokens, a, b and c, at three positions. Each number from 0 to 96 owns a row of a table, 128 numbers that training is free to change, rescaled to a root mean square of 1 before use. The rows of the three tokens start three streams of 128 numbers each.",
+        "Four blocks follow, and each makes two writes into every stream. First attention: each position reads itself and the positions before it, so b reads a, and c reads a and b, through 4 heads of 32 numbers. Then a feed-forward layer bends each position on its own through 128 SiLU units. Each write is rescaled to a root mean square of 1 and added to the stream with a factor 1/√8. (Attention also normalizes its queries and keys, turns them by rotary positions and scales them with a learned factor; we will not need these details.) At the position of c, every candidate q gets a score, the dot product of the stream with q's normalized row of the same table. In all there are 405,664 numbers to train.",
+        `The training follows one recipe on every seed: AdamW with β = (0.9, 0.98), ε = 10⁻⁸ and no weight decay, ${int(runs.batch)} triples an update drawn from the training half with replacement, a learning rate that warms up to 10⁻² over the first 1% of 2,000 epochs and falls along a cosine over the last 10%, from epoch 1,800, and weights in BF16 with FP32 masters. An epoch is ${int(runs.half)} triples, about 220 updates. Every 250 updates the program scores the same 16,384 triples of each half, and it stops a seed once every report for 100 epochs has had more than 99% of those hidden triples right. The seed fixes the initial weights, the split and the batches, but the GPU adds some of its sums in a varying order, so two runs of one seed are not the same run: in an earlier pair of runs of one seed, on a longer schedule, one answered 99.1% of the hidden sample at update 59,750 and the other 40.5%. Read the seeds as ten samples of how this recipe trains.`,
+        `${held.length} of the 10 seeds stop. Their streaks begin anywhere from epoch ${epoch(streakStart[0])} to epoch ${epoch(streakStart[1])}, and at the stop they answer ${pcts(endHeld, 1)} of the whole hidden half. Seed ${seven.seed} never holds 99% and ends its 2,000 epochs at ${pct(seven.log.end.held.accuracy, 1)}. The triples with a = 0, whose quotient is 0 and whose answer is c, are answered at ${pcts(zeroHeld, 2)} on the hidden half.`,
+      ],
+      table: HOLD_TABLE,
+    },
+    {
+      title: "Where does the quotient live?",
+      paragraphs: [
+        `Start where the quotient first exists, the position of b, which has read a through attention. Its stream is a function of a and b. Average it over the 96 pairs with the same quotient x, and what is left is the part of the stream that depends on x alone. That part is a function of one remainder, so it can be written in waves and in characters. Expect it to be small: the stream also carries a and b apart, and after the last block the part that depends on x alone is ${pcts(span(runs.seeds.map((run) => lastAtB(run).explained)))} of it, depending on the seed.`,
+        "Which basis would you bet on? Division is a product, so the characters are the natural guess. But the next step is an addition, and the network has three more blocks to prepare for it.",
+      ],
+      closingParagraphs: [
+        `In nine seeds the characters win at the position of b. After the last block the largest character holds ${pcts(bestCharacterAtB)} of the function of x, the largest wave at most ${pct(bestWaveAtB[1])}, where a function spread evenly over the 48 would give each about 2%. Three of the nine favour χ₄₈, the Legendre symbol, which only says whether x is a square; the others take characters of larger order. Seed 1 is the exception. Its quotient is the character χ₁ after the second block (${pct(seed1.final.positionB[4].character![1])} of the function of x), a character that gives every nonzero remainder its own notch, and after the third block it is the wave ψ₄₃: ${pct(lastAtB(seed1).wave![1])} of the function of x at the end, with its largest character, χ${lastAtB(seed1).character![0]}, down to ${pct(lastAtB(seed1).character![1])}.`,
+      ],
+      table: B_TABLE,
+    },
+    {
+      title: "Two roads to the answer",
+      paragraphs: [
+        "At the position of c the network has to turn x and c into scores for the 97 candidates. There are two clean ways to do it, one per basis, and both are clocks in the sense of the earlier note: a score that depends on the triple and the candidate only through one number, which is 0 at the answer.",
+        "The additive clock scores q by a function F(q − s) of the distance from the answer s = x + c. It is what you get from waves: ψₘ(q) · ψ̄ₘ(x) · ψ̄ₘ(c) = ψₘ(q − s). The Dirichlet clock scores q by a function M of the notch log(q − c) − log x, which is 0 when q − c = x. It is what you get from characters, χₖ(q − c) · χ̄ₖ(x), if the network can make χₖ(q − c). Both have the property that made clocks generalize in the earlier note: the candidates of a triple sit at every distance, or every notch, once each (all but q = c, which has no notch when x ≠ 0), so a clock that is right on one triple is right on all of them, seen or hidden. We proved this in Lean for both clocks, for the Dirichlet clock on the triples with a ≠ 0 and the candidates q ≠ c.",
+        "Which clock is in the scores? Rather than fit either one, ask how the scores depend on x. Average them over the pairs (a, b) with the same quotient, and you get a function G(x, c, q). Write its dependence on x in characters and in waves. Figure 2 gives the shares for each seed. Before you look, guess which seeds will be different.",
+      ],
+      twoBases: "route",
+      closingParagraphs: [
+        `Seed 1 takes the road of waves: four waves of x, ${waves(seed1Waves)}, carry ${pct(largestSum(seed1.final.through.waves, 4))} of its scores. Written in characters, the same dependence on x is spread thin, as Figure 1 says a wave must be: no character of x carries more than ${pct(Math.max(...seed1.final.through.characters), 1)}. Its scores are an additive clock, ${pct(seed1.final.clock.share)} of their mean square, and ${pct(seed1.final.clock.shapeShare)} without the answer's own value. The change of basis is visible in training. At update 20,000, epoch ${epoch(seed1Before.epoch)}, seed 1 answered ${pct(seed1Before.held.accuracy, 1)} of the hidden sample, and the largest character of its quotient at the position of b was χ${seed1Before.positionB[8].character![0]}, with ${pct(seed1Before.positionB[8].character![1])} of the function of x. By update 30,000, epoch ${epoch(seed1After.epoch)}, it answered ${pct(seed1After.held.accuracy, 1)}, the quotient after its third block was the wave ψ₄₃ (${pct(seed1After.positionB[6].wave![1])} of the function of x), and the four waves carried ${pct(largestSum(seed1After.through.waves, 4))} of the scores. Generalization and the change of basis came together.`,
+        `Seed ${seed2.seed} goes part of the way: four waves carry ${pct(largestSum(seed2.final.through.waves, 4))} of its scores and six characters ${pct(largestSum(seed2.final.through.characters, 6))}.`,
+        `The other ${byCharacters.length} seeds take the road of characters. The six largest characters of x carry ${pcts(characterShares.characters)} of their scores, all the characters together ${pcts(characterShares.allCharacters)}, and the waves are flat. The characters are not random. In seeds ${list(harmonicSeeds.map((r) => r.seed))} the six largest are exactly the first six multiples of one character, folded onto 1 to 48: seed 0 has ${chars(largestFrequencies(seed0.final.through.characters, 6))}, the multiples of χ₄₅; seed 3 has ${chars(largestFrequencies(seed3.final.through.characters, 6))}. A function of the single arrow χₖ(x) is a sum of its powers χₖ(x)ʲ = χⱼₖ(x), so these seeds read the quotient as one arrow and score through a sharp function of its angle.`,
+        `Do they score with the Dirichlet clock, then? Only in part. Their scores are almost all a function of the quotient: ${pcts(characterShares.quotient)} of the mean square is a function of x, c and q. But only ${pcts(characterShares.quotientShift)} is a function of x and q − c, as either clock would be, and only ${pcts(characterShares.scaled)} is unchanged when x, c and q are multiplied by one number, a symmetry the Dirichlet clock has. Each character χₖ(x) pairs with a table Tₖ(c, q) of the shift and the candidate. For a Dirichlet clock it would be a function of q − c; for the largest character of each of these seeds, only ${pcts(characterShares.shifted)} of it is. The additive clock still has a margin of ${twos(clockMargins)} on every seed, but without the answer's own value it explains only ${pcts(characterShares.clockShape)} of the character seeds' scores, the Dirichlet clock ${pcts(characterShares.dirichletShape)}.`,
+        `So the road of characters ends in something that is neither clock. Seed 3 shows that this is not a late development. At epoch ${epoch(seed3Early.epoch)}, with ${pct(seed3Early.held.accuracy, 1)} of the hidden sample right, its six characters already carried ${pct(largestSum(seed3Early.through.characters, 6))} of the scores and the Dirichlet clock ${pct(seed3Early.dirichlet.shapeShare)} of them. Here is our working hypothesis. H1: the character seeds need χₖ(q − c) for every candidate, a table that holds all 96 nonconstant waves in equal amounts, and their rest is the price of building it only roughly. We have not tested it.`,
+      ],
+      table: ROAD_TABLE,
+      sources: [
+        { label: "Lean: addClock_right_iff_right and dirichletClock_right_iff_right, a clock right on one triple is right on all", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases/Clocks.lean" },
+        { label: "Lean: ratioNotch_mul, scaling x, c and q together keeps every notch of the Dirichlet clock", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases/Clocks.lean" },
+      ],
+    },
+    {
+      title: "What eats the clock's lead?",
+      paragraphs: [
+        `Every stopped seed still answers some hidden triples wrong: at the stop, ` + `${pcts(endWrong, 2)} of the hidden half. To see why, split the scores the way the earlier note did. Take each triple's scores less their mean. The additive clock F(q − s) is the average at each distance from the answer; it takes the whole lift of the answer on average. Then come a Dirichlet part, the average of what the clock leaves at each notch of the Dirichlet clock; a bias h(q) of the candidate alone; parts of a, of b, of c, of x and of s, each with the candidate; and a rest. This is bookkeeping, not mechanism: the parts are averages of the network's outputs, not pieces of its wiring.`,
+        "A part lifts the answer of a triple by its value at the answer. Before reading on: over the whole table, what is the total lift of the part of a?",
+        `Zero. Hold a and b fixed and let c run over its 97 values: the answer x + c runs over all 97 candidates once, and the part averages to 0 over the candidates. The same argument holds for b and for x, and for c with a running, since a / b + c runs over every candidate as a does. We proved these in Lean, and that the bias lifts by 0 too, and so does the part of s, whose mean lift at the answer the clock has already taken. The two halves have the same size, so on every seed the mean lifts of each part on the training half and on the hidden half are opposite: the largest is ${fixed(liftLargest, 3)}, and the two cancel to ${liftImbalance === 0 ? "every digit we export" : scientific(liftImbalance)}. Whatever a part fits on the training half, it costs the hidden half the same amount.`,
+        `On average the cost is small. On the weakest hidden triple of each seed it is everything. The clock puts the answer ${twos(weakestClock)} ahead of the strongest rival, and the rest takes ${twos(weakestRest.map(Math.abs).sort((p, q) => p - q))} away, leaving a margin of ${twos(weakestMargin)}.`,
+      ],
+      table: MARGIN_TABLE,
+      closingParagraphs: [
+        `The earlier note had a one-line certificate: a held-out loss below ln 2 / N makes every held-out answer right, because one wrong answer alone costs at least ln 2. Here N = ${int(runs.half)} and the line is ${scientific(runs.certificate)}, while the stopped seeds end with held-out losses of ${fixed(endLoss[0], 3)} to ${fixed(endLoss[1], 3)}. The certificate does not apply, and no run here is the whole table answered. What we can report is the criterion each stopped seed met: 100 epochs in a row with more than 99% of the hidden sample right.`,
+      ],
+      sources: [
+        { label: "Lean: sum_lift_input, sum_lift_answer and lift_balance, the parts that lift the answers by 0 over the table", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases/Ledger.lean" },
+        { label: "Lean: forall_correct_of_mean_lt, a held-out loss below ln 2 / N makes every held-out answer right", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/DirichletClocks/Certificate.lean" },
+      ],
+    },
+    {
+      title: "What is still open?",
+      paragraphs: ["The arguments of this note are proved in Lean; the numbers it reads off the runs are measurements; one statement is a working hypothesis. The table sorts them."],
+      table: STATUS_TABLE,
+      closingParagraphs: [
+        "Division alone drew the earlier network to the characters. Here the question ends with an addition, and nine seeds of ten still hold the quotient as a character. One seed paid to turn it into waves, and its scores became a clean additive clock. The others did something we cannot yet name, and got the hidden half just as right.",
+        "So the question to end on is about the crossing. Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. Why does one seed in ten pay it at the quotient, and what do the other nine build instead?",
+      ],
+      sources: [{ label: "Lean: Transformer.TwoBases, the note's arguments module by module", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases.lean" }],
+    },
+  ],
+};

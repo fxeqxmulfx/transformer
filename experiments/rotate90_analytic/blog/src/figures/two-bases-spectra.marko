@@ -1,0 +1,44 @@
+import { send } from "../browser.ts"
+import { spectraView } from "./two-bases-spectra.ts"
+import { twoBasesText } from "./two-bases-text.ts"
+
+<store-slice/kind select=(state => state.twoBases.kind)/>
+<store-slice/k select=(state => state.twoBases.k)/>
+<const/view=(spectraView(kind, k))/>
+<figure class="analysis-figure dirichlet-figure two-bases-figure">
+  <figcaption>${twoBasesText.en.spectra.caption}</figcaption>
+  <div class="dirichlet-panels">
+    <div class="dirichlet-panel">
+      <svg class="two-bases-bars" viewBox="0 0 100 44" role="img" aria-label=twoBasesText.en.spectra.label(view.name, twoBasesText.en.spectra.inWaves)>
+        <line class="dirichlet-grid" x1="0" x2="100" y1="42" y2="42"/>
+        <for|bar| of=view.waves.bars>
+          <rect class=(bar.chosen ? "two-bases-bar two-bases-chosen" : "two-bases-bar") x=bar.x y=(42 - bar.height) width=bar.width height=bar.height><title>${bar.title}</title></rect>
+        </for>
+        <text class="dirichlet-tick" x="0" y="3">${twoBasesText.en.percent(view.waves.top, 0)}</text>
+      </svg>
+      <p>${twoBasesText.en.spectra.inWaves}</p>
+    </div>
+    <div class="dirichlet-panel">
+      <svg class="two-bases-bars" viewBox="0 0 100 44" role="img" aria-label=twoBasesText.en.spectra.label(view.name, twoBasesText.en.spectra.inCharacters)>
+        <line class="dirichlet-grid" x1="0" x2="100" y1="42" y2="42"/>
+        <for|bar| of=view.characters.bars>
+          <rect class=(bar.chosen ? "two-bases-bar two-bases-chosen" : "two-bases-bar") x=bar.x y=(42 - bar.height) width=bar.width height=bar.height><title>${bar.title}</title></rect>
+        </for>
+        <text class="dirichlet-tick" x="0" y="3">${twoBasesText.en.percent(view.characters.top, 0)}</text>
+      </svg>
+      <p>${twoBasesText.en.spectra.inCharacters}</p>
+    </div>
+  </div>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label=twoBasesText.en.spectra.kind>
+      <span>${twoBasesText.en.spectra.kind}</span>
+      <button type="button" aria-pressed=(kind === "wave" ? "true" : "false") onClick=(() => send({ type: "set-two-bases-function", kind: "wave" }))>${twoBasesText.en.spectra.wave}</button>
+      <button type="button" aria-pressed=(kind === "character" ? "true" : "false") onClick=(() => send({ type: "set-two-bases-function", kind: "character" }))>${twoBasesText.en.spectra.character}</button>
+    </div>
+    <label class="analysis-slider">
+      ${twoBasesText.en.spectra.frequency(k)}
+      <input type="range" min="1" max="48" step="1" value=k valueChange=((value) => send({ type: "set-two-bases-function", k: Number(value) }))/>
+    </label>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

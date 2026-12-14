@@ -15,6 +15,8 @@ import DirichletNeurons from "../figures/dirichlet-neurons.marko" with { load: "
 import DirichletTable from "../figures/dirichlet-table.marko" with { load: "render" }
 import DirichletMargins from "../figures/dirichlet-margins.marko" with { load: "render" }
 import DirichletLoss from "../figures/dirichlet-loss.marko" with { load: "render" }
+import TwoBasesSpectra from "../figures/two-bases-spectra.marko" with { load: "render" }
+import TwoBasesRoute from "../figures/two-bases-route.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -89,6 +91,8 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.dirichlet === "table")><DirichletTable lang=lang/></if>
       <if=(section.dirichlet === "margins")><DirichletMargins lang=lang/></if>
       <if=(section.dirichlet === "loss")><DirichletLoss lang=lang/></if>
+      <if=(section.twoBases === "spectra")><TwoBasesSpectra/></if>
+      <if=(section.twoBases === "route")><TwoBasesRoute/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <if=section.footnotes>

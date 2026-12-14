@@ -1002,3 +1002,8 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 }
 :lang(ja) :is(h1, h2) { letter-spacing: -.01em; }
 :lang(ja) .reader-head h1 { line-height: 1.2; }
+.two-bases-bars { display: block; width: 100%; overflow: visible; }
+.two-bases-bar { fill: #7f9789; }
+.two-bases-chosen { fill: var(--dirichlet-warm); }
+.two-bases-character { fill: var(--dirichlet-ink); }
+.two-bases-wave { fill: var(--dirichlet-warm); }
