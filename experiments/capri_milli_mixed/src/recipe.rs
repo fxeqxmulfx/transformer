@@ -276,7 +276,7 @@ impl Recipe {
         chunk: usize,
     ) -> Result<Self> {
         let s = shape;
-        if s.width != WIDTH || s.heads != HEADS || s.ffn % 16 != 0 || windows % 4 != 0 || score_windows % 4 != 0 {
+        if s.width != WIDTH || s.heads != HEADS || !s.ffn.is_multiple_of(16) || !windows.is_multiple_of(4) || !score_windows.is_multiple_of(4) {
             return Err(format!("{s:?}: the BF16 kernels take width 128, 4 heads, an FFN of 16s, windows of 4s").into());
         }
         if !matches!(s.positions, 3 | 6) || s.tokens > PADDED {

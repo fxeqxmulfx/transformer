@@ -73,11 +73,11 @@ fn row_kernels_match_plain_functions() -> Result<()> {
     let r32: Vec<f64> = rinv.read()?.iter().map(|&v| f64::from(v)).collect();
     let back = |g: &[f64]| -> Vec<f64> {
         let mut out = vec![0.0; n];
-        for row in 0..rows {
+        for (row, &r) in r32.iter().enumerate().take(rows) {
             let at = row * WIDTH;
-            let y: Vec<f64> = (0..WIDTH).map(|c| o[at + c] * r32[row]).collect();
+            let y: Vec<f64> = (0..WIDTH).map(|c| o[at + c] * r).collect();
             let mean = (0..WIDTH).map(|c| g[at + c] * y[c]).sum::<f64>() / WIDTH as f64;
-            (0..WIDTH).for_each(|c| out[at + c] = gamma * r32[row] * (g[at + c] - y[c] * mean));
+            (0..WIDTH).for_each(|c| out[at + c] = gamma * r * (g[at + c] - y[c] * mean));
         }
         out
     };

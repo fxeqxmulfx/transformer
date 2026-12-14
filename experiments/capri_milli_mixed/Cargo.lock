@@ -6,20 +6,11 @@ version = 4
 name = "capri-milli-mixed"
 version = "0.1.0"
 dependencies = [
- "kernite",
- "kernite-build",
- "kernite-compile",
- "kernite-core",
  "kernite-cpu",
  "kernite-cuda",
- "kernite-dense",
  "kernite-graph",
- "kernite-graph-engine",
- "kernite-lang",
  "kernite-launch",
  "kernite-macros",
- "kernite-ptx",
- "kernite-x86",
 ]
 
 [[package]]
@@ -78,16 +69,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernite-dense"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbf98cf93c4074e1aa18f88e5213159c15252cc79e25bfe5e175c48f0ea9fac9"
-dependencies = [
- "kernite-cuda",
- "kernite-macros",
-]
-
-[[package]]
 name = "kernite-graph"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,17 +76,6 @@ checksum = "8a2b9a7c211af319a514c5330389abea1f815da226a97ded1ca0e788dcdd4427"
 dependencies = [
  "kernite-cpu",
  "kernite-cuda",
-]
-
-[[package]]
-name = "kernite-graph-engine"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "080cb84aec9f0933a1eb3ba79881be3490156e3ed9cb57fbb5c5af397aa9af17"
-dependencies = [
- "kernite-cpu",
- "kernite-cuda",
- "kernite-graph",
 ]
 
 [[package]]

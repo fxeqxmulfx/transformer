@@ -118,7 +118,7 @@ impl Shape {
     /// residual stream, a row of the table for each number, and a window of 2 positions or more.
     pub fn check(self) -> crate::Result<Self> {
         let Shape { width, heads, ffn, layers, tokens, positions } = self;
-        if heads == 0 || width % heads != 0 || self.head() % 2 != 0 || layers == 0 || ffn < width {
+        if heads == 0 || !width.is_multiple_of(heads) || !self.head().is_multiple_of(2) || layers == 0 || ffn < width {
             return Err(format!("{self:?}: need whole heads of even width, layers ≥ 1, ffn ≥ width").into());
         }
         if tokens < P || positions < 2 {

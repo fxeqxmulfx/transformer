@@ -266,9 +266,9 @@ mod plain {
                         .map(|u| (0..width).map(|i| dout[o + i] * v[row(s, u, h, positions, heads, width) + i]).sum())
                         .collect();
                     let inner: f64 = (0..positions).map(|u| p[at(s, h, t, u, positions, heads)] * dp[u]).sum();
-                    for u in 0..positions {
+                    for (u, &d) in dp.iter().enumerate() {
                         let e = at(s, h, t, u, positions, heads);
-                        ds[e] = p[e] * (dp[u] - inner);
+                        ds[e] = p[e] * (d - inner);
                     }
                 }
             }
@@ -521,7 +521,8 @@ fn gpu_matches_the_binary64_reference() -> Result<()> {
     }
     engine.backward(ROWS.len())?;
     let grad = engine.gradient()?;
-    let mut groups = vec![0..P * shape.width];
+    let table = 0..P * shape.width;
+    let mut groups = vec![table];
     for l in 0..shape.layers {
         for (at, end) in [(shape.q(l), shape.k(l)), (shape.k(l), shape.v(l)), (shape.v(l), shape.out(l))] {
             groups.push(at..end);

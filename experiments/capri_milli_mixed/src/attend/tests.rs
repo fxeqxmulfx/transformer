@@ -81,16 +81,18 @@ fn turn(n: &[f64; DH], t: usize, an: &Angles) -> [f64; DH] {
     y
 }
 
-fn head<const C: usize>(
-    qkv: &[f64],
+/// What every head of every window shares: the projected Q, K and V of the `windows` windows,
+/// the angles, the SSMax scales `smt` and the `ε` of the Q and K norms.
+struct Shared<'a> {
+    qkv: &'a [f64],
     windows: usize,
-    w: usize,
-    h: usize,
-    an: &Angles,
-    gain: f64,
-    smt: &[f64],
+    an: &'a Angles,
+    smt: &'a [f64],
     eps: f64,
-) -> Head<C> {
+}
+
+fn head<const C: usize>(shared: &Shared, w: usize, h: usize, gain: f64) -> Head<C> {
+    let Shared { qkv, windows, an, smt, eps } = *shared;
     let mut x = Head {
         rq: [0.0; C],
         rk: [0.0; C],
@@ -158,8 +160,9 @@ fn attention_of<const C: usize>() -> Result<()> {
     let (gsmt, ggain) = (cuda.upload(&floats(&smt))?, cuda.upload(&floats(&gain))?);
     let mut ga = cuda.alloc::<u32>(rows * D / 2)?;
     k.attend::<C>(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &gc, &gs, &gsmt, &ggain, &mut ga, eps as f32)?;
+    let shared = Shared { qkv: &qkv, windows, an: &an, smt: &smt, eps };
     let heads: Vec<Vec<Head<C>>> =
-        (0..windows).map(|w| (0..HEADS).map(|h| head::<C>(&qkv, windows, w, h, &an, gain[h], &smt, eps)).collect()).collect();
+        (0..windows).map(|w| (0..HEADS).map(|h| head::<C>(&shared, w, h, gain[h])).collect()).collect();
     let mut want = vec![0.0; rows * D];
     for (w, hs) in heads.iter().enumerate() {
         for (h, x) in hs.iter().enumerate() {
