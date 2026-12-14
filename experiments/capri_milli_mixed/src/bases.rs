@@ -15,7 +15,7 @@
 //! best writings.
 
 use crate::Result;
-use crate::analysis::{Parts, index, logs, run, shape_of, weights_of};
+use crate::analysis::{Parts, hidden_of, index, logs, run, shape_of, weights_of};
 use crate::data::{Divide, inverses};
 use crate::model::{self, P, Shape};
 use std::f64::consts::TAU;
@@ -230,7 +230,7 @@ pub fn bases(args: &[String]) -> Result<()> {
         }
     }
     let mut held = vec![false; P * N * P];
-    for &[a, b, c, _] in &Divide::new(seed).held {
+    for &[a, b, c, _] in &Divide::hiding(seed, hidden_of(dir)?).held {
         held[index(a as usize, b as usize, c as usize)] = true;
     }
     let needed = needs(&scores, &parts, &held, &r, &log, &inverse);

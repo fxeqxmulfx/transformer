@@ -112,6 +112,9 @@ pub struct Divide {
     pub seen: Vec<Row>,
     pub held: Vec<Row>,
     pub pairs: Vec<Row>,
+    /// The triples of the pairs `(x, c)` that [`Divide::hiding`] hides whole, the end of `held`;
+    /// empty otherwise.
+    pub hidden: Vec<Row>,
 }
 
 impl Divide {
@@ -132,7 +135,35 @@ impl Divide {
             triples.swap(i, (mix64(state) % (i as u64 + 1)) as usize);
         }
         let held = triples.split_off(HALF);
-        Self { seen: triples, held, pairs }
+        Self { seen: triples, held, pairs, hidden: Vec::new() }
+    }
+
+    /// The halves of [`Divide::new`] with every triple of `count` pairs `(x, c)` of quotient and
+    /// shift held out: the pairs are the first `count` of the 9,409 shuffled by the seed, their
+    /// triples of the seen half move to the held-out one, and as many held-out triples of the
+    /// other pairs, from its end, move to the seen half in their place. The halves keep their
+    /// size; the held-out half keeps its other triples first, in their order, and ends with
+    /// `hidden`, the triples of the hidden pairs, shuffled.
+    pub fn hiding(seed: u64, count: usize) -> Self {
+        let mut data = Self::new(seed);
+        if count == 0 {
+            return data;
+        }
+        let mut order: Vec<usize> = (0..P * P).collect();
+        Random(seed ^ 0x6869646570616972).shuffle(&mut order);
+        let mut chosen = vec![false; P * P];
+        order[..count].iter().for_each(|&i| chosen[i] = true);
+        // The pair of a triple `(a, b, c, q)`: `x = q − c` and `c`.
+        let hidden = |&[_, _, c, q]: &Row| chosen[(q as usize + P - c as usize) % P * P + c as usize];
+        let (moved, kept): (Vec<Row>, Vec<Row>) = data.seen.into_iter().partition(hidden);
+        let (mut away, mut others): (Vec<Row>, Vec<Row>) = data.held.into_iter().partition(hidden);
+        let back = others.split_off(others.len() - moved.len());
+        away.extend(moved);
+        Random(seed ^ 0x6869646570616973).shuffle(&mut away);
+        data.seen = kept.into_iter().chain(back).collect();
+        data.held = others.into_iter().chain(away.iter().copied()).collect();
+        data.hidden = away;
+        data
     }
 }
 
@@ -235,5 +266,27 @@ mod tests {
         assert!((rms(shape.down(1)..shape.gains()) * 64f64.sqrt() - 1.0).abs() < 0.05);
         assert!(w[shape.gains()..shape.offsets()].iter().all(|&g| g == 1.0));
         assert!(w[shape.offsets()..].iter().all(|&o| o == 0.0));
+    }
+
+    #[test]
+    fn hiding_holds_out_whole_pairs_and_keeps_the_halves() {
+        let (plain, hiding) = (Divide::new(3), Divide::hiding(3, 500));
+        assert_eq!((hiding.seen.len(), hiding.held.len()), (HALF, HALF));
+        assert_eq!(hiding.hidden.len(), 500 * 96);
+        let pair = |&[_, _, c, q]: &Row| (q as usize + P - c as usize) % P * P + c as usize;
+        let mut hidden = vec![false; P * P];
+        hiding.hidden.iter().for_each(|r| hidden[pair(r)] = true);
+        assert_eq!(hidden.iter().filter(|&&h| h).count(), 500);
+        assert!(hiding.seen.iter().all(|r| !hidden[pair(r)]));
+        assert_eq!(&hiding.held[HALF - hiding.hidden.len()..], &hiding.hidden[..]);
+        // The other held-out triples keep their order: a prefix of those of the plain split.
+        let others: Vec<Row> = plain.held.iter().copied().filter(|r| !hidden[pair(r)]).collect();
+        assert_eq!(&hiding.held[..HALF - hiding.hidden.len()], &others[..HALF - hiding.hidden.len()]);
+        // Every triple is in one half.
+        let mut all: Vec<Row> = hiding.seen.iter().chain(&hiding.held).copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), 2 * HALF);
+        assert_eq!(Divide::hiding(3, 0).held, plain.held);
     }
 }

@@ -211,8 +211,16 @@ impl Phases {
             }
         }
         let (sl, sa) = answered(model, &data.seen[..count], false)?;
-        let (hl, ha) = answered(model, &data.held[..count], false)?;
-        Ok((format!("{line}seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}"), ha))
+        // The held-out triples of the pairs `(x, c)` the training half has, and apart those of
+        // the pairs it lacks, at the end of the held-out half.
+        let others = data.held.len() - data.hidden.len();
+        let (hl, ha) = answered(model, &data.held[..count.min(others)], false)?;
+        line = format!("{line}seen {sl:.4} acc {sa:.4}  held-out {hl:.4} acc {ha:.4}");
+        if !data.hidden.is_empty() {
+            let (pl, pa) = answered(model, &data.hidden[..count.min(data.hidden.len())], false)?;
+            line = format!("{line}  pairs {pl:.4} acc {pa:.4}");
+        }
+        Ok((line, ha))
     }
 
     /// Whether the windows of the next updates ask `a / b` at `b`.
@@ -369,10 +377,11 @@ fn recipe_bench(args: &[String]) -> Result<()> {
 
 /// Writes the model's FP32 masters to `dir/weights-{step}.f32`, little-endian in the order of
 /// [`Shape`], and the shape and seed they belong to to `dir/shape.txt`.
-fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Recipe) -> Result<()> {
+fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usize, model: &Recipe) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let (w, h, f, l, t, n) = (shape.width, shape.heads, shape.ffn, shape.layers, shape.tokens, shape.positions);
-    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}\n"))?;
+    let hide = if hide > 0 { format!(" hide {hide}") } else { String::new() };
+    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}{hide}\n"))?;
     let bytes: Vec<u8> = model.weights()?.iter().flat_map(|x| x.to_le_bytes()).collect();
     std::fs::write(dir.join(format!("weights-{step}.f32")), bytes)?;
     Ok(())
@@ -380,7 +389,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Re
 
 /// `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
 /// [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
-/// --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E]`:
+/// --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E] [--hide-pairs K]`:
 /// `capri_milli_v2.cu --divide` at width 128 and 4 heads, on the same halves and windows from the
 /// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
 /// epochs, passes over the windows trained on, set the updates in place of `N`.
@@ -393,6 +402,10 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Re
 /// Of the table, a report that answers each of its 16,384 held-out triples stops the run, or with
 /// `--hold A E` the first report that ends `E` epochs of reports each answering more than `A` of
 /// them; the final line scores both whole halves.
+/// `--hide-pairs K` holds out every triple of `K` pairs `(x, c)` of quotient and shift, as
+/// [`Divide::hiding`] chooses them; the reports score those apart, as `pairs`, and their
+/// held-out accuracy is of the other held-out triples, and without `--hold` the run trains
+/// its whole schedule.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -401,7 +414,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
-    let mut hold = None::<(f64, f64)>;
+    let (mut hold, mut hide) = (None::<(f64, f64)>, 0usize);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -417,6 +430,7 @@ fn recipe(args: &[String]) -> Result<()> {
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
             "--save-every" => save_every = value()?.parse()?,
+            "--hide-pairs" => hide = value()?.parse()?,
             "--hold" => {
                 let epochs = args.get(i + 2).ok_or("--hold needs an accuracy and a number of epochs")?;
                 hold = Some((value()?.parse()?, epochs.parse()?));
@@ -441,11 +455,14 @@ fn recipe(args: &[String]) -> Result<()> {
     if save_every % EVERY != 0 {
         return Err(format!("recipe: --save-every must be a multiple of {EVERY}").into());
     }
-    if (save.is_some() || hold.is_some()) && (only || both || then) {
-        return Err("recipe: --save and --hold are for the table of (a / b + c) mod 97".into());
+    if (save.is_some() || hold.is_some() || hide > 0) && (only || both || then) {
+        return Err("recipe: --save, --hold and --hide-pairs are for the table of (a / b + c) mod 97".into());
+    }
+    if hide > model::P * model::P {
+        return Err("recipe: --hide-pairs takes at most 9,409 pairs".into());
     }
     let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
-    let data = Divide::new(seed);
+    let data = Divide::hiding(seed, hide);
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
@@ -488,6 +505,9 @@ fn recipe(args: &[String]) -> Result<()> {
     let run = run(half);
     header(shape);
     println!("(a / b + c) mod {p}: {} triples, {half} in each half, {batch} windows an update", 2 * half);
+    if hide > 0 {
+        println!("{hide} pairs (x, c) held out whole: their {} triples, reported as pairs", data.hidden.len());
+    }
     if phases.first {
         let (learned, pairs) = (phases.learned, data.pairs.len());
         println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
@@ -496,7 +516,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let weights = data::initial(seed as u32, shape);
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
     if let Some(dir) = &save {
-        saved(dir, shape, seed, 0, &model)?;
+        saved(dir, shape, seed, hide, 0, &model)?;
     }
     let start = Instant::now();
     let mut step = 0;
@@ -515,7 +535,7 @@ fn recipe(args: &[String]) -> Result<()> {
             let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
             if let Some(dir) = save.as_ref().filter(|_| save_every > 0 && step % save_every == 0) {
-                saved(dir, shape, seed, step, &model)?;
+                saved(dir, shape, seed, hide, step, &model)?;
             }
             if let Some((accuracy, epochs)) = hold {
                 let since = if held > accuracy { *above.get_or_insert(step) } else { above = None; continue };
@@ -524,7 +544,7 @@ fn recipe(args: &[String]) -> Result<()> {
                     println!("held-out above {accuracy} in every report from update {since}, epoch {from:.0}, to update {step}, epoch {now:.0}: stopped");
                     break;
                 }
-            } else if held >= 1.0 {
+            } else if held >= 1.0 && hide == 0 {
                 println!("every held-out triple of the report answered at update {step}, epoch {:.0}: stopped", epoch(step));
                 break;
             }
@@ -532,7 +552,7 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     println!("final  {}", phases.scores(&mut model, &data, half, step)?.0);
     if let Some(dir) = &save {
-        saved(dir, shape, seed, step, &model)?;
+        saved(dir, shape, seed, hide, step, &model)?;
     }
     if phases.first {
         match phases.switched {

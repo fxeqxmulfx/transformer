@@ -244,6 +244,17 @@ pub(crate) fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
     Ok((shape.check()?, field("seed")? as u64))
 }
 
+/// How many pairs `(x, c)` the run of `dir` held out whole, `hide` of its `shape.txt`: 0 if
+/// it has none.
+pub(crate) fn hidden_of(dir: &Path) -> Result<usize> {
+    let text = std::fs::read_to_string(dir.join("shape.txt"))?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    match words.iter().position(|w| *w == "hide") {
+        Some(at) => Ok(words.get(at + 1).ok_or("shape.txt ends early")?.parse()?),
+        None => Ok(0),
+    }
+}
+
 /// The weights `recipe --save` wrote at update `step`, in binary64.
 pub(crate) fn weights_of(dir: &Path, step: usize, shape: Shape) -> Result<Vec<f64>> {
     let bytes = std::fs::read(dir.join(format!("weights-{step}.f32")))?;
@@ -462,7 +473,7 @@ pub fn analyze(args: &[String]) -> Result<()> {
     let mut json = vec![format!("\"seed\":{seed}"), format!("\"step\":{step}"), format!("\"layers\":{}", shape.layers)];
 
     // Both halves.
-    let data = Divide::new(seed);
+    let data = Divide::hiding(seed, hidden_of(dir)?);
     let mut seen = vec![false; P * N * P];
     for &[a, b, c, _] in &data.seen {
         seen[index(a as usize, b as usize, c as usize)] = true;
