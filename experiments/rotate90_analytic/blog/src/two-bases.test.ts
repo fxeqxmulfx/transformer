@@ -43,6 +43,8 @@ import {
   largestSpacingBelow,
   precisionGap,
   randomBestWaveMedian,
+  randomBestEither,
+  randomBestShares,
   unitC,
 } from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
@@ -173,6 +175,16 @@ describe("the rest", () => {
     expect(unitC.wave[0]).toBeGreaterThan(0.08);
     expect(unitC.wave[1]).toBeLessThan(0.11);
     expect(unitC.character[1]).toBeLessThan(unitC.wave[1]);
+  });
+
+  it("draws the random baseline of Figure 3, best wave or character, and checks the draws on the best wave", () => {
+    const { wave, either } = randomBestShares(4000);
+    // The draws reproduce the exact mean of the best wave, H₄₈ / 48, within about three standard errors.
+    expect(Math.abs(wave - randomBestWave)).toBeLessThan(0.001);
+    expect(Math.abs(either - randomBestEither)).toBeLessThan(0.001);
+    expect(randomBestEither).toBeGreaterThan(randomBestWave);
+    const view = unitsView(0);
+    expect(view.random.x).toBeCloseTo(8 + 88 * randomBestEither, 9);
   });
 
   it("scores every seed higher in binary64 than the training program in BF16", () => {

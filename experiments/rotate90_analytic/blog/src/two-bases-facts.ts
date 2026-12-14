@@ -210,6 +210,59 @@ export const seed1Moves = Math.max(...[1, 3, 4].map((i) => Math.abs(seedOf(1).re
  * largest of n such spacings has mean Hₙ / n, here H₄₈ / 48.
  */
 export const randomBestWave = Array.from({ length: 48 }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0) / 48;
+/**
+ * The mean share of a random real function of one remainder in its best wave or character,
+ * whichever holds more, as Figure 3 places a unit: 10.5%, from 20,000 draws of
+ * `randomBestShares` (10.498% ± 0.016%). It has no closed form; the test draws it again.
+ */
+export const randomBestEither = 0.105;
+/**
+ * Draws `n` random real functions of one remainder, Gaussian at each of the 97 points and
+ * centered, and returns the mean of their best wave's share and of their best wave or character's,
+ * the shares as `best_frequencies` of `bases.rs` computes them: a wave pair's power over the
+ * centered function's, a character pair's over the 96 nonzero points.
+ */
+export function randomBestShares(n: number, seed = 12345) {
+  const p = 97, order = 96;
+  const log = new Array<number>(p).fill(-1);
+  for (let k = 0, v = 1; k < order; k++, v = (v * 5) % p) log[v] = k;
+  let state = seed | 0;
+  const uniform = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
+  /** For each frequency 1 to 48, its cosine and sine at every point; a point without an angle, 0. */
+  const table = (angle: (f: number, v: number) => number | null) =>
+    Array.from({ length: 48 }, (_, i) => {
+      const angles = Array.from({ length: p }, (_, v) => angle(i + 1, v));
+      return { cos: angles.map((t) => (t === null ? 0 : Math.cos(t))), sin: angles.map((t) => (t === null ? 0 : Math.sin(t))) };
+    });
+  const waves = table((m, v) => (2 * Math.PI * ((m * v) % p)) / p);
+  const characters = table((k, v) => (v === 0 ? null : (2 * Math.PI * ((k * log[v]) % order)) / order));
+  const power = (f: number[], { cos, sin }: { cos: number[]; sin: number[] }) => {
+    let [re, im] = [0, 0];
+    for (let v = 0; v < p; v++) {
+      re += f[v] * cos[v];
+      im += f[v] * sin[v];
+    }
+    return re * re + im * im;
+  };
+  let [wave, either] = [0, 0];
+  for (let t = 0; t < n; t++) {
+    const raw = Array.from({ length: p }, gauss);
+    const mean = raw.reduce((a, b) => a + b, 0) / p;
+    const f = raw.map((x) => x - mean);
+    const total = f.reduce((a, b) => a + b * b, 0);
+    const bestWave = Math.max(...waves.map((angles) => (2 * power(f, angles)) / p / total));
+    const bestCharacter = Math.max(...characters.map((angles, i) => ((i === 47 ? 1 : 2) * power(f, angles)) / order / total));
+    wave += bestWave / n;
+    either += Math.max(bestWave, bestCharacter) / n;
+  }
+  return { wave, either };
+}
 /** The binomial coefficient n choose k, in floating point. */
 export const choose = (n: number, k: number) => Array.from({ length: k }, (_, i) => (n - i) / (i + 1)).reduce((a, b) => a * b, 1);
 /**

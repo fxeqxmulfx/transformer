@@ -1,4 +1,4 @@
-import { median, randomBestWave } from "../two-bases-facts.ts";
+import { median, randomBestEither } from "../two-bases-facts.ts";
 import { runs } from "../two-bases-runs.ts";
 import { twoBasesText } from "./two-bases-text.ts";
 
@@ -26,8 +26,8 @@ export function unitsView(seed: number) {
   return {
     seed: run.seed,
     dots,
-    /** Where a random function of one remainder falls on average: its best wave holds H₄₈ / 48. */
-    random: { x: 8 + 88 * randomBestWave, y: 92 - 88 * randomBestWave },
+    /** Where a random function of one remainder falls on average: its best wave or character holds 10.5%. */
+    random: { x: 8 + 88 * randomBestEither, y: 92 - 88 * randomBestEither },
     readout: text.units.readout(run.seed, text.percent(additive, 0), text.percent(xBest, 0), characters * 2 >= dots.length ? "character" : "wave", text.percent(cBest, 0)),
   };
 }

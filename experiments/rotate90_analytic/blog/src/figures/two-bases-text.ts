@@ -37,7 +37,7 @@ export const twoBasesText = {
     },
     units: {
       caption:
-        "Figure 3. The 128 units of the last feed-forward layer, one dot each. Across: the share of the unit's input, averaged over x, that lies in its best single wave or character of c. Up: the same for x, averaged over c. A dot is dark when a character holds more of x than any wave does, warm when a wave does; the larger the unit's share of the rest, the larger the dot. The dashed lines mark where a random function falls on average.",
+        "Figure 3. The 128 units of the last feed-forward layer, one dot each. Across: the share of the unit's input, averaged over x, that lies in its best single wave or character of c. Up: the same for x, averaged over c. A dot is dark when a character holds more of x than any wave does, warm when a wave does; the larger the unit's share of the rest, the larger the dot. The dashed lines mark where a random function falls on average: its best wave or character holds 10.5% of it.",
       seed: "Seed",
       label: (seed: number) => `Seed ${seed}: the units of the last feed-forward layer, by how simple their inputs are in x and in c`,
       across: "Across: c. Up: x. Each the share of the unit's input in its best single wave or character",
