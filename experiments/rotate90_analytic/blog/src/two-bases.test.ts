@@ -184,6 +184,29 @@ describe("the hidden pairs", () => {
   const onClock = pairs.runs.filter((run) => pairsRoad(run) === "waves");
   const onCharacters = pairs.runs.filter((run) => pairsRoad(run) === "characters");
 
+  it("puts weight decay first, with the shrink per update that each setting makes", () => {
+    expect(twoBases.title.startsWith("With weight decay")).toBe(true);
+    expect(twoBases.sections[0].paragraphs![0].startsWith("With weight decay")).toBe(true);
+    // The note names the clock settings by 10⁻⁴ and 3 · 10⁻⁴ per update, the failing ones by 10⁻³ or more.
+    const shrink = (run: (typeof pairs.runs)[number]) => run.rate * run.decay;
+    for (const run of [...runsOf("0.01/0.01"), ...runsOf("0.003/0.1")]) expect([1e-4, 3e-4]).toContainEqual(Number(shrink(run).toPrecision(6)));
+    const strong = [...runsOf("0.01/0.1"), ...runsOf("0.01/1")];
+    expect(strong.length).toBeGreaterThan(0);
+    for (const run of strong) {
+      expect(shrink(run)).toBeGreaterThanOrEqual(1e-3);
+      expect(pairsRoad(run)).not.toBe("waves");
+      expect(run.log.end.held.accuracy).toBeLessThan(0.3);
+    }
+    // Without decay no run takes the clock, and every one that learned took characters.
+    const plain = pairs.runs.filter((run) => run.decay === 0);
+    expect(plain.length).toBeGreaterThan(10);
+    for (const run of plain) expect(pairsRoad(run)).not.toBe("waves");
+    for (const run of plain.filter(learned)) {
+      expect(pairsRoad(run)).toBe("characters");
+      expect(run.log.bestPairs).toBeLessThan(0.03);
+    }
+  });
+
   it("hides 500 pairs, just over 5% of the 9,409, in every run", () => {
     expect(pairs.runs.every((run) => run.hide === 500)).toBe(true);
     expect(500 / 9409).toBeGreaterThan(0.05);
