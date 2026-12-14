@@ -6,9 +6,13 @@
 \usepackage{fvextra}
 \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,breakcollapsespaces=false,fontsize=\fontsize{8.7pt}{10.6pt}\selectfont,commandchars=\\\{\}}
 \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,breakcollapsespaces=false,fontsize=\fontsize{8.7pt}{10.6pt}\selectfont}
-% A figure stands where the text speaks of it instead of floating to another page.
-\usepackage{float}
-\floatplacement{figure}{H}
+% Figures float to the nearest place that fits, even a little crowded, rather than leave a page half
+% empty; the text names them by \ref, so the numbers follow them, and \FloatBarrier before the listing
+% keeps them out of it.
+\usepackage{placeins}
+\makeatletter
+\def\fps@figure{!htbp}
+\makeatother
 % The title alone, without the room of the article class for an author and a date.
 \makeatletter
 \renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.5em}}
