@@ -9,15 +9,14 @@ from matplotlib import pyplot
 
 import two_bases
 
-WORDS = {  # the article calls the triples tasks and the answer q, and keeps x for the quotient
+WORDS = {  # the article calls the triples tasks and the answer q, and writes the quotient a/b
     "sets": ["обучение $D_{\\mathrm{train}}$", "отложенные $D_{\\mathrm{held}}$", "скрытые $D_{\\mathrm{hidden}}$"],
     "accuracy": "Точность", "accuracy axis": "точность (16 384 задачи)", "clock": "часы $F(n - q)$",
-    "waves": "4 крупнейшие волны $x$", "characters": "6 крупнейших характеров $x$", "update": "обновление (тысячи)",
-    "scores share": "доля оценок", "depend": "Как оценки зависят от $x$", "share": "доля", "frequency": "частота $k$",
-    "mirror": "частота $k$", "spectra": ["Оценки: волны $x$", "Оценки: характеры $x$"],
-    "end": ["В конце, на $b$: характеры $x$", "В конце, на $c$: волны $x$", "В конце, на $c$: волны $q$"],
-    "over": ["По ходу обучения: 6 крупнейших характеров $x$", "По ходу обучения: 8 крупнейших волн $x$",
-             "По ходу обучения: 8 крупнейших волн $q$"],
+    "waves": "4 крупнейшие волны $a/b$", "characters": "6 крупнейших характеров $a/b$", "update": "обновление (тысячи)",
+    "scores share": "доля оценок", "depend": "Как оценки зависят от $a/b$", "share": "доля", "frequency": "частота $k$",
+    "mirror": "частота $k$", "spectra": ["Оценки: волны $a/b$", "Оценки: характеры $a/b$"],
+    "end": ["Вектор на $b$: характеры $a/b$", "Вектор на $c$: волны $a/b$", "Вектор на $c$: волны $q$"],
+    "over": ["Вектор на $b$: характеры $a/b$", "Вектор на $c$: волны $a/b$", "Вектор на $c$: волны $q$"],
 }
 
 if __name__ == "__main__":
