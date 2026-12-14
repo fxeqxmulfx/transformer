@@ -2,3 +2,7 @@
 \usepackage{fvextra}
 \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+% The title alone, without the room of the article class for an author and a date.
+\makeatletter
+\renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.5em}}
+\makeatother

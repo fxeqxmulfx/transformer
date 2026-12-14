@@ -287,7 +287,8 @@ the three take 60 s and give 12 pages each, 6 of text.
 written as formulas with little text: so far the problem and the brute-force check that every
 operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, and the split.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
-Serif, its code wrapped by `article.header.tex`.
+Serif; `article.header.tex` wraps its code and sets its title without the room for an author and a
+date.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
