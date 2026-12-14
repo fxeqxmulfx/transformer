@@ -256,6 +256,7 @@ uv run two_bases.py [--seed S] [--epochs E] [--rate R] [--decay W] [--hide H]
 uv run pytest -q                 # every test, the whole run of seed 0 included
 uv run pytest -q -m "not slow"   # all but that run
 ./report.sh                      # the reports on that run, executed, and their PDFs
+./article.sh                     # the PDF of the Russian draft below
 ```
 
 The run writes `../runs/python/s{S}-lr{R}-wd{W}-hide{H}-e{E}/`: `history.json`, `accuracy.png`
@@ -281,6 +282,12 @@ email of `REPORT_AUTHOR`, `REPORT_NICK` and `REPORT_EMAIL` (by default those of 
 white to black, figures as vector PDF. The code cells are left out of the text; an appendix gives
 `two_bases.py` and `pyproject.toml` in full, their lines numbered and wrapped. On seed 0's history
 the three take 60 s and give 12 pages each, 6 of text.
+
+`article.ru.md` is the draft, in Russian and in progress since 2026-12-14, of a note on this file,
+written as formulas with little text: so far the problem and the brute-force check that every
+operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, and the split.
+`article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
+Serif, its code wrapped by `article.header.tex`.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
