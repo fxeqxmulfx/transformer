@@ -203,11 +203,18 @@ write, and the SiLU units at `c`, in two bases of the functions of a number: the
 `exp(2πi · k · v / 97)`, and the Dirichlet characters `exp(2πi · k · log v / 96)` of `v ≠ 0`, `log`
 to the base 5. Of each state it gives the share of the variance that is a function of each of
 `a`, `b`, `c`, `x` and `s`, and the spectra of those functions in both bases. The scores at `c`,
-less each triple's mean, it splits into a clock `F(q − s)`, the mean over the triples of the
-candidate's score at each distance from the answer; a bias `h(q)`; parts of `a`, `b`, `c`, `x`
-and `s`, each with the candidate, means less the bias (`s`'s less the clock too); and the rest. It
-gives each part's share of the scores' mean square and its mean lift of the answer on each half,
-and the hidden triple of the smallest margin with its margin split into the parts. The test
+less each triple's mean, it reads through two clocks: the additive clock `F(q − s)`, the mean over
+the triples of the candidate's score at each distance from the answer, and the Dirichlet clock
+`M(log(q − c) − log x)`, the mean at each notch of `(q − c) / x`; of each, its margin, weights,
+phases and share of the scores' mean square, with and without the answer's own value. It splits
+the scores into the clock, a Dirichlet part of what the clock leaves, a bias `h(q)`, parts of `a`,
+`b`, `c`, `x` and `s`, each with the candidate, means less the bias (`s`'s less the clock too), and
+the rest; it gives each part's share of the scores' mean square and its mean lift of the answer on
+each half, and the hidden triple of the smallest margin with its margin split into the parts. It
+gives the shares of the scores that are a function of `(x, c, q)`, of `(x, q − c)`, of
+`(c, q − x)`, and unchanged when `x`, `c` and `q` are multiplied by one `λ`; and the share of the
+scores carried by each character and by each additive wave of `x`, with, for each character, the
+share of its table of `(c, q)` that is a function of `q − c`. The test
 `a_wave_in_both_bases` checks the spectra on a pure additive wave, whose cosine is spread evenly
 over the 47 even nontrivial characters (the Gauss sums all have size √97), and on a character.
 

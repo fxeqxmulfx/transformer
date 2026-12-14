@@ -14,10 +14,20 @@
 //!   functions that explain more than 10⁻⁶ of it;
 //! - `units`: the same of each SiLU unit of each block at position 2;
 //! - `clock`: `F(t)`, the mean over the triples of the centered score of the candidate `s + t`,
-//!   its margin `F(0) − max F(t ≠ 0)`, and its additive weights and phases, `F(t) = Σₖ wₖ
-//!   cos(2πkt/97 + φₖ)`;
-//! - `parts`: the scores split into the clock, a bias `h(q)`, parts `A(a, q)`, `B(b, q)`, `C(c, q)`,
-//!   `X(x, q)` and `S(s, q)`, each a mean less the bias (`S` less the clock too), and the rest; each part's share of the scores' mean
+//!   its margin `F(0) − max F(t ≠ 0)`, its additive weights and phases, `F(t) = Σₖ wₖ
+//!   cos(2πkt/97 + φₖ)`, and its share of the scores' mean square, with and without `t = 0`;
+//! - `dirichlet`: the Dirichlet clock `M(n)`, the mean centered score at the notch
+//!   `n = log(q − c) − log x` (notch 0 for the answer of every triple, a last notch where exactly
+//!   one of `x` and `q − c` is 0), its margin over the notches 1 to 95, its weights and phases
+//!   over the characters, and its share likewise;
+//! - `quotientZero`: the share answered of the triples with `a = 0` in each half;
+//! - `profiles`: the shares of the scores' mean square that are a function of `x` and `q − c`, of
+//!   `c` and `q − x`, and of `x`, `c` and `q`;
+//! - `scaled`: the share of the scores' mean square that is unchanged when `x`, `c` and `q` are all
+//!   multiplied by one `λ ≠ 0`;
+//! - `parts`: the scores split into the clock, a Dirichlet part `D(n)` of what the clock leaves,
+//!   a bias `h(q)`, parts `A(a, q)`, `B(b, q)`, `C(c, q)`, `X(x, q)` and `S(s, q)`, each a mean
+//!   less the bias (`S` less the clock too), and the rest; each part's share of the scores' mean
 //!   square and its mean lift of the answer on each half; and the hidden triple with the
 //!   smallest margin, its rival and its margin split into the parts.
 
@@ -35,8 +45,11 @@ const FREQUENCIES: usize = 48;
 const N: usize = P - 1;
 /// The variables of position 2, `a`, `b`, `c`, `x` and `s`; position 1 has the first two and `x`.
 const NAMES: [&str; 5] = ["a", "b", "c", "x", "s"];
-/// The parts of the scores: clock, bias, those of `a`, `b`, `c`, `x` and `s`, and the rest.
-const PARTS: usize = 8;
+/// The parts of the scores: clock, Dirichlet part, bias, those of `a`, `b`, `c`, `x` and `s`, and
+/// the rest.
+const PARTS: usize = 9;
+/// The notch of the Dirichlet clock where exactly one of `x` and `q − c` is 0.
+const NONE: usize = N;
 /// The least share of a state's variance that a variable must explain for its spectra to be read.
 const MEANINGFUL: f64 = 1e-6;
 
@@ -289,17 +302,34 @@ fn run(w: &[f64], shape: Shape) -> (Work, Vec<f32>) {
     (total.into_inner().unwrap(), scores.into_inner().unwrap())
 }
 
-/// The parts of the scores, means over the triples: the clock `F(t)`, the bias `h(q)`, and
-/// `A(a, q)`, `B(b, q)`, `C(c, q)`, `X(x, q)` and `S(s, q)` less the bias, `S` less the clock too.
+/// The notch of candidate `q` against quotient `x` and shift `c` in the Dirichlet clock:
+/// `log(q − c) − log x` modulo 96 when both are nonzero, 0 when both are 0 (the answer, as at
+/// notch 0), and [`NONE`] when exactly one is 0.
+fn notch(x: usize, q: usize, c: usize, log: &[usize]) -> usize {
+    let y = (q + P - c) % P;
+    match (x, y) {
+        (0, 0) => 0,
+        (0, _) | (_, 0) => NONE,
+        _ => (log[y] + N - log[x]) % N,
+    }
+}
+
+/// The parts of the scores, means over the triples: the clock `F(t)`, the Dirichlet part `D(n)`
+/// of what the clock leaves, the bias `h(q)`, and `A(a, q)`, `B(b, q)`, `C(c, q)`, `X(x, q)` and
+/// `S(s, q)` less the bias, `S` less the clock too; and, as a reading, the Dirichlet clock `M(n)`
+/// of the scores themselves.
 struct Parts {
     clock: Vec<f64>,
+    dirichlet: Vec<f64>,
     bias: Vec<f64>,
     inputs: [Vec<f64>; 5],
+    reading: Vec<f64>,
 }
 
 impl Parts {
-    fn new(scores: &[f32], inverse: &[u32]) -> Self {
+    fn new(scores: &[f32], inverse: &[u32], log: &[usize]) -> Self {
         let (mut clock, mut bias) = (vec![0.0; P], vec![0.0; P]);
+        let (mut reading, mut dirichlet, mut at) = (vec![0.0; N + 1], vec![0.0; N + 1], vec![0.0; N + 1]);
         let mut inputs: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; P * P]);
         let mut counts: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; P]);
         for a in 0..P {
@@ -311,15 +341,19 @@ impl Parts {
                         counts[i][v] += 1.0;
                         inputs[i][v * P..(v + 1) * P].iter_mut().zip(z).for_each(|(o, &z)| *o += f64::from(z));
                     }
-                    for q in 0..P {
-                        bias[q] += f64::from(z[q]);
-                        clock[(q + P - s) % P] += f64::from(z[q]);
+                    for (q, &z) in z.iter().enumerate() {
+                        bias[q] += f64::from(z);
+                        clock[(q + P - s) % P] += f64::from(z);
+                        let n = notch(x, q, c, log);
+                        reading[n] += f64::from(z);
+                        at[n] += 1.0;
                     }
                 }
             }
         }
         let n = (P * N * P) as f64;
         clock.iter_mut().chain(bias.iter_mut()).for_each(|v| *v /= n);
+        reading.iter_mut().zip(&at).for_each(|(v, n)| *v /= n);
         for (i, part) in inputs.iter_mut().enumerate() {
             for v in 0..P {
                 for q in 0..P {
@@ -329,21 +363,88 @@ impl Parts {
                 }
             }
         }
-        Parts { clock, bias, inputs }
+        // What the clock leaves, by notch: 0 at notch 0, which is the answer of every triple.
+        for a in 0..P {
+            for b in 1..P {
+                let x = a * inverse[b] as usize % P;
+                for c in 0..P {
+                    let (s, z) = ((x + c) % P, &scores[index(a, b, c) * P..][..P]);
+                    for (q, &z) in z.iter().enumerate() {
+                        dirichlet[notch(x, q, c, log)] += f64::from(z) - clock[(q + P - s) % P];
+                    }
+                }
+            }
+        }
+        dirichlet.iter_mut().zip(&at).for_each(|(v, n)| *v /= n);
+        Parts { clock, dirichlet, bias, inputs, reading }
     }
 
     /// The parts of the score of candidate `q` on triple `(a, b, c)` of quotient `x` and answer
-    /// `s`: clock, bias, `A`, `B`, `C`, `X`, `S`, and the rest of `z`.
-    fn of(&self, values: [usize; 5], q: usize, z: f64) -> [f64; PARTS] {
+    /// `s`: clock, Dirichlet part, bias, `A`, `B`, `C`, `X`, `S`, and the rest of `z`.
+    fn of(&self, values: [usize; 5], q: usize, z: f64, log: &[usize]) -> [f64; PARTS] {
         let mut parts = [0.0; PARTS];
         parts[0] = self.clock[(q + P - values[4]) % P];
-        parts[1] = self.bias[q];
+        parts[1] = self.dirichlet[notch(values[3], q, values[2], log)];
+        parts[2] = self.bias[q];
         for (i, &v) in values.iter().enumerate() {
-            parts[2 + i] = self.inputs[i][v * P + q];
+            parts[3 + i] = self.inputs[i][v * P + q];
         }
         parts[PARTS - 1] = z - parts[..PARTS - 1].iter().sum::<f64>();
         parts
     }
+}
+
+/// How the scores' function `G(x, c, q)` of the quotient, the shift and the candidate, given by
+/// its sums `sums` over the 96 pairs `(a, b)` of each quotient, depends on `x`: the shares of the
+/// scores' mean square `total` carried by each character `k` of `x` from 1 to 48, over `x ≠ 0`,
+/// with its mirror, and by each additive wave of `x`; and for each character the share of its
+/// table `Tₖ(c, q) = (1/96) Σₓ G(x, c, q) χ̄ₖ(x)` that is a function of `q − c`.
+fn through(sums: &[f64], total: f64, log: &[usize]) -> String {
+    let g = |x: usize, c: usize, q: usize| sums[(x * P + c) * P + q] / N as f64;
+    let (mut characters, mut shifted, mut waves) = (Vec::new(), Vec::new(), Vec::new());
+    for k in 1..=FREQUENCIES {
+        let mirrors = if k == FREQUENCIES { 1.0 } else { 2.0 };
+        let (mut table_re, mut table_im) = (vec![0.0; P * P], vec![0.0; P * P]);
+        for (x, &place) in log.iter().enumerate().skip(1) {
+            let theta = TAU * (k * place % N) as f64 / N as f64;
+            let (cos, sin) = (theta.cos() / N as f64, theta.sin() / N as f64);
+            for c in 0..P {
+                for q in 0..P {
+                    table_re[c * P + q] += g(x, c, q) * cos;
+                    table_im[c * P + q] -= g(x, c, q) * sin;
+                }
+            }
+        }
+        let power: f64 = table_re.iter().zip(&table_im).map(|(r, i)| r * r + i * i).sum();
+        // 96 samples of each cell, 96 nonzero quotients: Σₓ |G|² = 96 Σₖ |Tₖ|².
+        characters.push(mirrors * (N * N) as f64 * power / total);
+        let (mut by_re, mut by_im) = (vec![0.0; P], vec![0.0; P]);
+        for c in 0..P {
+            for q in 0..P {
+                by_re[(q + P - c) % P] += table_re[c * P + q] / P as f64;
+                by_im[(q + P - c) % P] += table_im[c * P + q] / P as f64;
+            }
+        }
+        let circulant: f64 = P as f64 * by_re.iter().zip(&by_im).map(|(r, i)| r * r + i * i).sum::<f64>();
+        shifted.push(if power > 0.0 { circulant / power } else { 0.0 });
+    }
+    for m in 1..=FREQUENCIES {
+        let mut power = 0.0;
+        for c in 0..P {
+            for q in 0..P {
+                let (mut re, mut im) = (0.0, 0.0);
+                for x in 0..P {
+                    let theta = TAU * (m * x % P) as f64 / P as f64;
+                    re += g(x, c, q) * theta.cos() / P as f64;
+                    im -= g(x, c, q) * theta.sin() / P as f64;
+                }
+                power += re * re + im * im;
+            }
+        }
+        // 96 samples of each cell, 97 quotients: Σₓ |G|² = 97 Σₘ |Uₘ|².
+        waves.push(2.0 * (N * P) as f64 * power / total);
+    }
+    format!("{{\"characters\":{},\"shifted\":{},\"waves\":{}}}", list(&characters), list(&shifted), list(&waves))
 }
 
 /// `analyze DIR STEP [OUT.json]`; see the module documentation.
@@ -366,13 +467,15 @@ pub fn analyze(args: &[String]) -> Result<()> {
     for &[a, b, c, _] in &data.seen {
         seen[index(a as usize, b as usize, c as usize)] = true;
     }
-    let parts = Parts::new(&scores, &inverse);
+    let parts = Parts::new(&scores, &inverse, &log);
     // Per half: right, loss, smallest margin, lifts of the parts; and the hidden triple of the
     // smallest margin with its parts.
     let mut right = [0usize; 2];
     let (mut loss, mut least) = ([0.0f64; 2], [f64::INFINITY; 2]);
     let mut lifts = [[0.0f64; PARTS]; 2];
     let mut counts = [0usize; 2];
+    // Per half, the triples with `a = 0`, whose quotient is 0 and answer `c`: right, and all.
+    let mut zero = [[0usize; 2]; 2];
     let mut weakest = (f64::INFINITY, [0usize; 5], [0.0f64; PARTS]);
     let mut squares = [0.0f64; PARTS + 1];
     for a in 0..P {
@@ -386,19 +489,23 @@ pub fn analyze(args: &[String]) -> Result<()> {
                 let rival = (0..P).filter(|&q| q != s).max_by(|&p, &q| z[p].total_cmp(&z[q])).unwrap_or(0);
                 let margin = f64::from(z[s]) - f64::from(z[rival]);
                 right[half] += usize::from(margin > 0.0);
+                if a == 0 {
+                    zero[half][0] += usize::from(margin > 0.0);
+                    zero[half][1] += 1;
+                }
                 least[half] = least[half].min(margin);
                 let top = z.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
                 let sum: f64 = z.iter().map(|&v| (f64::from(v) - top).exp()).sum();
                 loss[half] += top + sum.ln() - f64::from(z[s]);
-                let at = parts.of([a, b, c, x, s], s, f64::from(z[s]));
+                let at = parts.of([a, b, c, x, s], s, f64::from(z[s]), &log);
                 lifts[half].iter_mut().zip(at).for_each(|(l, v)| *l += v);
                 for (q, &zq) in z.iter().enumerate() {
-                    let p = parts.of([a, b, c, x, s], q, f64::from(zq));
+                    let p = parts.of([a, b, c, x, s], q, f64::from(zq), &log);
                     squares[0] += f64::from(zq).powi(2);
                     squares[1..].iter_mut().zip(p).for_each(|(sq, v)| *sq += v * v);
                 }
                 if half == 1 && margin < weakest.0 {
-                    let r = parts.of([a, b, c, x, s], rival, f64::from(z[rival]));
+                    let r = parts.of([a, b, c, x, s], rival, f64::from(z[rival]), &log);
                     let split: Vec<f64> = at.iter().zip(r).map(|(a, r)| a - r).collect();
                     weakest = (margin, [a, b, c, s, rival], split.try_into().unwrap());
                 }
@@ -420,6 +527,8 @@ pub fn analyze(args: &[String]) -> Result<()> {
     };
     json.push(format!("\"seen\":{}", half(0)));
     json.push(format!("\"held\":{}", half(1)));
+    let share = |h: usize| num(zero[h][0] as f64 / zero[h][1] as f64);
+    json.push(format!("\"quotientZero\":{{\"seen\":{},\"held\":{}}}", share(0), share(1)));
     let (margin, [a, b, c, s, rival], split) = weakest;
     json.push(format!(
         "\"weakest\":{{\"a\":{a},\"b\":{b},\"c\":{c},\"answer\":{s},\"rival\":{rival},\"margin\":{},\"parts\":{}}}",
@@ -430,6 +539,7 @@ pub fn analyze(args: &[String]) -> Result<()> {
     // The share of the scores' mean square that is a function of `x` and `q − c`, and of `c`
     // and `q − x`: a profile in `q` for each quotient, shifted by `c`, and its mirror.
     let (mut by_x, mut by_c) = (vec![0.0f64; P * P], vec![0.0f64; P * P]);
+    let mut by_xcq = vec![0.0f64; P * P * P];
     for a in 0..P {
         for b in 1..P {
             let x = a * inverse[b] as usize % P;
@@ -438,14 +548,33 @@ pub fn analyze(args: &[String]) -> Result<()> {
                 for q in 0..P {
                     by_x[x * P + (q + P - c) % P] += f64::from(z[q]);
                     by_c[c * P + (q + P - x) % P] += f64::from(z[q]);
+                    by_xcq[(x * P + c) * P + q] += f64::from(z[q]);
                 }
             }
         }
     }
     let profile = |sums: &[f64], per: f64| sums.iter().map(|s| (s / per).powi(2) * per).sum::<f64>() / squares[0];
     let (each_x, each_c) = ((N * P) as f64, (N * P) as f64);
-    json.push(format!("\"profiles\":{{\"quotientShift\":{},\"shiftQuotient\":{}}}", num(profile(&by_x, each_x)), num(profile(&by_c, each_c))));
-    json.push(format!("\"partNames\":[\"clock\",\"bias\",\"a\",\"b\",\"c\",\"x\",\"s\",\"rest\"],\"partShares\":{}", list(&shares)));
+    json.push(format!(
+        "\"profiles\":{{\"quotientShift\":{},\"shiftQuotient\":{},\"quotient\":{}}}",
+        num(profile(&by_x, each_x)),
+        num(profile(&by_c, each_c)),
+        num(profile(&by_xcq, N as f64))
+    ));
+    // The share that stays when `x`, `c` and `q` are multiplied by one `λ`: the mean of `z` over the
+    // 96 multiples of each triple `(x, c, q)`.
+    let mut scaled = 0.0;
+    for x in 0..P {
+        for c in 0..P {
+            for q in 0..P {
+                let orbit: f64 = (1..P).map(|l| by_xcq[((l * x % P) * P + l * c % P) * P + l * q % P]).sum::<f64>() / N as f64;
+                scaled += (orbit / N as f64).powi(2) * N as f64;
+            }
+        }
+    }
+    json.push(format!("\"scaled\":{}", num(scaled / squares[0])));
+    json.push(format!("\"through\":{}", through(&by_xcq, squares[0], &log)));
+    json.push(format!("\"partNames\":[\"clock\",\"dirichlet\",\"bias\",\"a\",\"b\",\"c\",\"x\",\"s\",\"rest\"],\"partShares\":{}", list(&shares)));
 
     // The clock.
     let f = &parts.clock;
@@ -461,13 +590,48 @@ pub fn analyze(args: &[String]) -> Result<()> {
         weights.push(2.0 * (re * re + im * im).sqrt() / P as f64);
         phases.push(im.atan2(re));
     }
+    // Each triple has one candidate at each `t`: the clock's share of the scores' mean square, and
+    // without `t = 0`, the answer, the share of its shape.
+    let triples = (P * N * P) as f64;
+    let clock_share = triples * f.iter().map(|v| v * v).sum::<f64>() / squares[0];
+    let clock_shape = triples * f[1..].iter().map(|v| v * v).sum::<f64>() / squares[0];
     json.push(format!(
-        "\"clock\":{{\"values\":{},\"margin\":{},\"weights\":{},\"phases\":{},\"bias\":{}}}",
+        "\"clock\":{{\"values\":{},\"margin\":{},\"weights\":{},\"phases\":{},\"share\":{},\"shapeShare\":{},\"bias\":{}}}",
         list(f),
         num(clock_margin),
         list(&weights),
         list(&phases),
+        num(clock_share),
+        num(clock_shape),
         list(&parts.bias)
+    ));
+
+    // The Dirichlet clock `M(n)`, read off the scores themselves: notch 0 holds the answer of
+    // every triple, notches 1 to 95 one candidate of each triple with `x ≠ 0`, and the last the
+    // candidate `q = c` of those triples and the 96 candidates `q ≠ c` of those with `x = 0`.
+    let m = &parts.reading;
+    let dirichlet_margin = m[0] - m[1..N].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (mut weights, mut phases) = (Vec::new(), Vec::new());
+    for k in 1..=FREQUENCIES {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (t, v) in m[..N].iter().enumerate() {
+            let theta = TAU * (k * t % N) as f64 / N as f64;
+            re += v * theta.cos();
+            im -= v * theta.sin();
+        }
+        weights.push(if k == FREQUENCIES { 1.0 } else { 2.0 } * (re * re + im * im).sqrt() / N as f64);
+        phases.push(im.atan2(re));
+    }
+    let (each, none) = ((N * N * P) as f64, (2 * N * N * P) as f64);
+    let dirichlet_shape = (each * m[1..N].iter().map(|v| v * v).sum::<f64>() + none * m[NONE] * m[NONE]) / squares[0];
+    json.push(format!(
+        "\"dirichlet\":{{\"values\":{},\"margin\":{},\"weights\":{},\"phases\":{},\"share\":{},\"shapeShare\":{}}}",
+        list(m),
+        num(dirichlet_margin),
+        list(&weights),
+        list(&phases),
+        num(dirichlet_shape + triples * m[0] * m[0] / squares[0]),
+        num(dirichlet_shape)
     ));
 
     // The table.
