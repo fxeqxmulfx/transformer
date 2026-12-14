@@ -22,6 +22,8 @@
 //!
 //! `figures DIR OUT.json` writes the data of the Field Notes note on the two bases from the ten
 //! seeds of one `recipe --hold` cohort and their `analyze` outputs; see `figures.rs`.
+//! `pairs-figures ROOT OUT.json` writes that of its section on hidden pairs from every finished
+//! run of `recipe --hide-pairs` under `ROOT`.
 //!
 //! `bases DIR STEP [OUT.json]` asks in which basis the scores of a saved model are simplest, what they need
 //! on the hidden half, which write makes their rest, and what the last layer's units read; see
@@ -570,6 +572,7 @@ fn main() -> Result<()> {
         Some("bases") => bases::bases(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
+        Some("pairs-figures") => figures::export_pairs(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),
