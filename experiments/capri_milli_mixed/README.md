@@ -286,10 +286,10 @@ the three take 60 s and give 12 pages each, 6 of text.
 `article.ru.md` is the draft, in Russian and in progress since 2026-12-14, of a note on this file,
 written as formulas with little text: so far the problem and the brute-force check that every
 operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, the split, the
-one table of embeddings for every number, and the transformer as a function of the three
-embeddings, whose output at a position sees that position and the earlier ones, and the loss: the
-last output times the table's transpose, a softmax, and minus the log of the right answer's
-probability; then `two_bases.py` in full.
+one table whose normalized rows embed every number, and the transformer as a function of the
+three embeddings, whose output at a position sees that position and the earlier ones, and the
+loss: the last output times the embeddings of all numbers, a softmax, and minus the log of the
+right answer's probability; then `two_bases.py` in full.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif; `article.header.tex` sets its code small and wrapped and its title without the room for an
 author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
