@@ -23,7 +23,7 @@
 //! `figures DIR OUT.json` writes the data of the Field Notes note on the two bases from the ten
 //! seeds of one `recipe --hold` cohort and their `analyze` outputs; see `figures.rs`.
 //!
-//! `bases DIR STEP` asks in which basis the scores of a saved model are simplest, what they need
+//! `bases DIR STEP [OUT.json]` asks in which basis the scores of a saved model are simplest, what they need
 //! on the hidden half, which write makes their rest, and what the last layer's units read; see
 //! `bases.rs`.
 //!

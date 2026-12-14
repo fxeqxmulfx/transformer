@@ -19,6 +19,7 @@ use crate::analysis::{Parts, index, logs, run, shape_of, weights_of};
 use crate::data::{Divide, inverses};
 use crate::model::{self, P, Shape};
 use std::f64::consts::TAU;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -174,7 +175,7 @@ fn top(w: &Writing, n: usize) -> f64 {
     w.terms[..n].iter().map(|t| t.0).sum::<f64>() / w.total
 }
 
-fn report(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) {
+fn report(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Value {
     let mut all = writings(t, inverse, matrices);
     all.sort_by(|a, b| top(b, 1000).total_cmp(&top(a, 1000)));
     println!("\n{name}: shares of the power in the largest 10 / 100 / 1,000 / 10,000 terms, best first");
@@ -195,11 +196,18 @@ fn report(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) {
             .collect();
         println!("  largest terms of {} {letters}: {}", CHANGES[w.change].0, names.join(", "));
     }
+    let best = |n: usize| {
+        let w = all.iter().max_by(|a, b| top(a, n).total_cmp(&top(b, n))).unwrap();
+        json!({"coordinates": CHANGES[w.change].0, "bases": w.bases.iter().map(|b| b.letter()).collect::<String>(), "share": top(w, n)})
+    };
+    json!({"top1000": best(1000), "top10000": best(10000)})
 }
 
 pub fn bases(args: &[String]) -> Result<()> {
-    let [dir, step] = args else {
-        return Err("usage: bases DIR STEP".into());
+    let (dir, step, out) = match args {
+        [dir, step] => (dir, step, None),
+        [dir, step, out] => (dir, step, Some(out)),
+        _ => return Err("usage: bases DIR STEP [OUT.json]".into()),
     };
     let (dir, step): (&Path, usize) = (Path::new(dir), step.parse()?);
     let (shape, seed) = shape_of(dir)?;
@@ -225,14 +233,26 @@ pub fn bases(args: &[String]) -> Result<()> {
     for &[a, b, c, _] in &Divide::new(seed).held {
         held[index(a as usize, b as usize, c as usize)] = true;
     }
-    needs(&scores, &parts, &held, &r, &log, &inverse);
-    writes(&w, shape, &log, &inverse);
-    neurons(&w, shape, &log, &inverse);
+    let needed = needs(&scores, &parts, &held, &r, &log, &inverse);
+    let written = writes(&w, shape, &log, &inverse);
+    let units = neurons(&w, shape, &log, &inverse);
     let matrices = Basis::ALL.map(|b| b.matrix(&log));
-    report("G(x, c, q), the scores", &g, &inverse, &matrices);
-    report("R(x, c, q), the ledger's rest", &r, &inverse, &matrices);
-    ranks("G(x, c, q), the scores", &g, &inverse, &matrices);
-    ranks("R(x, c, q), the ledger's rest", &r, &inverse, &matrices);
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let data = json!({
+        "seed": seed,
+        "step": step,
+        "restShare": dot(&r, &r) / dot(&g, &g),
+        "scoresWritings": report("G(x, c, q), the scores", &g, &inverse, &matrices),
+        "restWritings": report("R(x, c, q), the ledger's rest", &r, &inverse, &matrices),
+        "scoresLearned": ranks("G(x, c, q), the scores", &g, &inverse, &matrices),
+        "restLearned": ranks("R(x, c, q), the ledger's rest", &r, &inverse, &matrices),
+        "needs": needed,
+        "writes": written,
+        "units": units,
+    });
+    if let Some(out) = out {
+        std::fs::write(out, format!("{}\n", serde_json::to_string(&data)?))?;
+    }
     Ok(())
 }
 
@@ -313,7 +333,8 @@ fn looks(f: &[f64], matrices: &[Vec<f64>; 3]) -> String {
 /// For each coordinate of each change, the shares of the power held by the best 1, 2, 4, …, 64
 /// functions of that coordinate, the eigenvalues of its Gram matrix, and what the best three
 /// look like in the waves and the characters.
-fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) {
+fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Value {
+    let mut curves = serde_json::Map::new();
     println!("\n{name}: shares of the power held by the best 1 / 2 / 4 / 8 / 16 / 32 / 64 functions of each coordinate");
     for (change, (label, map)) in CHANGES.iter().enumerate().filter(|(i, _)| [0, 1, 3].contains(i)) {
         let mut moved = vec![0.0; P * P * P];
@@ -332,18 +353,23 @@ fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) {
             let shares: Vec<String> = [1, 2, 4, 8, 16, 32, 64].iter().map(|&r| format!("{:5.1}%", 100.0 * pairs[..r].iter().map(|p| p.0).sum::<f64>() / total)).collect();
             println!("  {label:17} {name:7} {}", shares.join(" "));
             if change == 0 {
+                let curve: Vec<f64> = [1, 2, 4, 8, 16, 32, 64].iter().map(|&r| pairs[..r].iter().map(|p| p.0).sum::<f64>() / total).collect();
+                curves.insert((*name).to_string(), json!(curve));
+            }
+            if change == 0 {
                 for (i, (value, f)) in pairs.iter().take(3).enumerate() {
                     println!("      function {} ({:.1}%): {}", i + 1, 100.0 * value / total, looks(f, matrices));
                 }
             }
         }
     }
+    Value::Object(curves)
 }
 
 /// What the scores need: on the hidden half, the accuracy and mean loss of the scores with
 /// parts of the ledger taken away, and where the rest's power lies, by how far the candidate's
 /// score is below the answer's.
-fn needs(scores: &[f32], parts: &Parts, held: &[bool], r: &[f64], log: &[usize], inverse: &[u32]) {
+fn needs(scores: &[f32], parts: &Parts, held: &[bool], r: &[f64], log: &[usize], inverse: &[u32]) -> Value {
     const VARIANTS: [&str; 6] = ["the scores", "less the rest", "less R(x, c, q)", "less the parts of a, b, c, x, s", "less the Dirichlet part", "clock and rest"];
     let (mut right, mut loss) = ([0usize; 6], [0f64; 6]);
     let (mut count, mut bands, mut cells) = (0usize, [0f64; 4], [0usize; 4]);
@@ -390,6 +416,12 @@ fn needs(scores: &[f32], parts: &Parts, held: &[bool], r: &[f64], log: &[usize],
     for (i, name) in ["under 5", "5 to 10", "10 to 20", "20 or more"].iter().enumerate() {
         println!("    {name:10} {:5.1}% of the power on {:5.2}% of the cells", 100.0 * bands[i] / total, 100.0 * cells[i] as f64 / all as f64);
     }
+    json!({
+        "variants": VARIANTS,
+        "accuracy": right.iter().map(|&r| r as f64 / count as f64).collect::<Vec<_>>(),
+        "loss": loss.iter().map(|l| l / count as f64).collect::<Vec<_>>(),
+        "bands": {"below": [5, 10, 20], "power": bands.iter().map(|b| b / total).collect::<Vec<_>>(), "cells": cells.iter().map(|&c| c as f64 / all as f64).collect::<Vec<_>>()},
+    })
 }
 
 /// The rest of a function `G(x, c, q)`: `G` less the parts read from `G` itself, the clock
@@ -453,7 +485,7 @@ fn rest_of(g: &[f64], log: &[usize]) -> Vec<f64> {
 /// Each write's share of the scores' function `G(x, c, q)` and of its rest: the scores are the
 /// final stream at `c` against the rows, so they split exactly into the table row of `c` and the
 /// sixteen writes; a write's share is its covariance with the whole over the whole's power.
-fn writes(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) {
+fn writes(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
     let rows = model::rows(w, shape);
     let count = 2 * shape.layers + 1;
     let next = AtomicUsize::new(0);
@@ -494,11 +526,14 @@ fn writes(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) {
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
     let (gg, rr) = (dot(&whole, &whole), dot(&rest, &rest));
     println!("\nThe writes at c: share of G(x, c, q) / share of its rest / the write's own rest over its power (the rest is {:.1}% of G)", 100.0 * rr / gg);
+    let mut rowsout = Vec::new();
     for i in 0..count {
         let name = if i == 0 { "table row of c".to_string() } else { format!("{} {}", if i % 2 == 1 { "attention" } else { "FFN" }, i.div_ceil(2)) };
         let own = dot(&rests[i], &rests[i]) / dot(&parts[i], &parts[i]).max(1e-300);
         println!("  {name:15} {:6.1}%  {:6.1}%  {:6.1}%", 100.0 * dot(&parts[i], &whole) / gg, 100.0 * dot(&rests[i], &rest) / rr, 100.0 * own);
+        rowsout.push(json!({"write": name, "scores": dot(&parts[i], &whole) / gg, "rest": dot(&rests[i], &rest) / rr, "own": own}));
     }
+    json!({"restShare": rr / gg, "writes": rowsout})
 }
 
 /// The largest share of `f`'s centered power in one frequency of the waves and of the
@@ -522,7 +557,7 @@ fn best_frequencies(f: &[f64], log: &[usize]) -> (usize, f64, usize, f64) {
 /// The units of the last feed-forward layer at `c`: how much of each unit's input is a function
 /// of `x` plus a function of `c`, in which basis those two functions are simplest, and the
 /// unit's share of the last layer's write to the scores and to their rest.
-fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) {
+fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
     let (d, ffn, l) = (shape.width, shape.ffn, shape.layers - 1);
     let up = &w[shape.up(l)..shape.up(l) + ffn * d];
     let down = &w[shape.down(l)..shape.down(l) + d * ffn];
@@ -619,6 +654,14 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) {
             100.0 * r.0, 100.0 * r.1, 100.0 * r.2, 100.0 * r.3, 100.0 * r.4, r.5.0, 100.0 * r.5.1, r.5.2, 100.0 * r.5.3, r.6.0, 100.0 * r.6.1, r.6.2, 100.0 * r.6.3
         );
     }
+    json!({
+        "lastRest": rr / ww,
+        "quotient": quotient_sum / variance_sum,
+        "additive": additive_sum / variance_sum,
+        "top16": top_rest,
+        "columns": ["rest", "scores", "additive", "xWave", "xCharacter", "cWave", "cCharacter"],
+        "units": rowsout.iter().map(|r| json!([r.0, r.1, r.2, r.5.1, r.5.3, r.6.1, r.6.3])).collect::<Vec<_>>(),
+    })
 }
 
 #[cfg(test)]
@@ -658,5 +701,22 @@ mod tests {
             let residual: f64 = (0..P).map(|i| ((0..P).map(|j| m[i * P + j] * v[j]).sum::<f64>() - value * v[i]).powi(2)).sum();
             assert!(residual.sqrt() < 1e-9, "{value}: {residual}");
         }
+    }
+
+    /// The baselines the note gives for noise: the largest 1,000 and 10,000 of 97³ terms hold
+    /// about 1.4% and 9% of its power, the best 32 learned functions of one coordinate about 37%
+    /// (the Marchenko–Pastur law with ratio 97 / 97²).
+    #[test]
+    fn noise_has_the_baselines_of_the_note() {
+        let noise: Vec<f64> = crate::data::Random(7).normals(P * P * P, 1.0).into_iter().map(f64::from).collect();
+        let total: f64 = noise.iter().map(|z| z * z).sum();
+        let mut powers: Vec<f64> = noise.iter().map(|z| z * z).collect();
+        powers.sort_by(|a, b| b.total_cmp(a));
+        let largest = |n: usize| powers[..n].iter().sum::<f64>() / total;
+        assert!((largest(1000) - 0.0137).abs() < 0.002, "{}", largest(1000));
+        assert!((largest(10000) - 0.0906).abs() < 0.004, "{}", largest(10000));
+        let pairs = eigen(gram(&noise, 1));
+        let best = pairs[..32].iter().map(|p| p.0).sum::<f64>() / pairs.iter().map(|p| p.0).sum::<f64>();
+        assert!((best - 0.369).abs() < 0.01, "{best}");
     }
 }

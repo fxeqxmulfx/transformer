@@ -3,9 +3,12 @@
 //! seed, from `train.log`, its held-out accuracy every 1,000 updates, the streak that stopped it
 //! and the accuracies and losses of both whole halves at its end; and from the `analyze` output of
 //! its last saved update, the readings the note uses, every number to 4 significant digits. A seed
-//! with more than one `analyze` output adds them as snapshots of its training.
+//! with more than one `analyze` output adds them as snapshots of its training, and the `bases`
+//! output of its last model, `bases-STEP.json`, as `rest`.
 
 use crate::Result;
+use crate::data::{Divide, inverses};
+use crate::model::P;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -24,6 +27,16 @@ fn round(x: f64) -> f64 {
 
 fn number(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
+}
+
+/// `v` with every number in it rounded.
+fn rounded(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => json!(round(n.as_f64().unwrap_or(0.0))),
+        Value::Array(a) => Value::Array(a.iter().map(rounded).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), rounded(v))).collect()),
+        other => other.clone(),
+    }
 }
 
 /// The numbers of `v`, rounded.
@@ -170,6 +183,18 @@ fn readings(a: &Value) -> Value {
     })
 }
 
+/// The fewest and the most training triples of one pair `(x, c)` of quotient and shift, of the
+/// 96 it has, in the split of `seed`.
+fn pair_coverage(seed: u64) -> (usize, usize) {
+    let inverse = inverses();
+    let mut count = vec![0usize; P * P];
+    for &[a, b, c, _] in &Divide::new(seed).seen {
+        let x = a as usize * inverse[b as usize] as usize % P;
+        count[x * P + c as usize] += 1;
+    }
+    (*count.iter().min().unwrap_or(&0), *count.iter().max().unwrap_or(&0))
+}
+
 /// The `analyze` outputs of a seed's directory, by update.
 fn analyses(dir: &Path) -> Result<Vec<(u64, Value)>> {
     let mut found = Vec::new();
@@ -195,8 +220,13 @@ pub fn export(args: &[String]) -> Result<()> {
         let seed_dir = dir.join(format!("s{s}"));
         let log = log(&std::fs::read_to_string(seed_dir.join("train.log"))?)?;
         let found = analyses(&seed_dir)?;
-        let (_, last) = found.last().ok_or_else(|| format!("{} has no analysis", seed_dir.display()))?;
-        let mut seed = json!({"seed": s, "log": log, "final": readings(last)});
+        let (step, last) = found.last().ok_or_else(|| format!("{} has no analysis", seed_dir.display()))?;
+        let (fewest, most) = pair_coverage(s);
+        let mut seed = json!({"seed": s, "log": log, "final": readings(last), "pairCoverage": [fewest, most]});
+        // What `bases` read of the same model, when it has.
+        if let Ok(text) = std::fs::read_to_string(seed_dir.join(format!("bases-{step}.json"))) {
+            seed["rest"] = rounded(&serde_json::from_str(&text)?);
+        }
         if found.len() > 1 {
             seed["snapshots"] = found.iter().map(|(_, a)| readings(a)).collect();
         }

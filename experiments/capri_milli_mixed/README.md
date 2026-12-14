@@ -345,35 +345,41 @@ is answered wrong, and no held-out loss comes near the certificate `ln 2 / 451,6
 
 ### What the rest of the character seeds is
 
-`bases DIR STEP` (`src/bases.rs`, about 2 min a seed) reads the scores' function
+`bases DIR STEP [OUT.json]` (`src/bases.rs`, about 2 min a seed) reads the scores' function
 `G(x, c, q)` and its rest `R`, the ledger's rest of `analyze` averaged over the pairs of each
-quotient, on seeds 0 and 3, which take the road of characters, and seed 1,
-which takes the road of waves.
+quotient; `figures` adds its `bases-STEP.json` to the note's data. Run on the last model of every
+seed of the cohort: the character seeds 0, 3–9, seed 1 (waves) and seed 2 (both).
 
 - No basis of the three coordinates makes the rest simple. Written in the 135 products of the
   waves, the characters and the values, in `(x, c, q)` and in `(x, c, q − c)`,
-  `(x, c, q − x − c)`, `(x, c, (q − c)/x)` and `(x/c, c, q/c)`, the best 1,000 of its 912,673
-  terms hold at most 7.2% of seed 0's rest and the best 10,000 at most 24% (Gaussian noise: about
-  1.4% and 9%). Nor does a learned basis: the best 32 functions of `c` hold 44% of it, of `x`
-  76%, of `q` 79% (noise: 33%). The best learned functions of `x` and `q` are `cos χ₄₅` and
-  `sin χ₄₅`; those of `c` are no wave or character.
-- The rest is not idle. On the hidden half, taking it away lowers seed 0 from 99.76% to 99.36%
-  (loss 0.015 to 0.054) and seed 3 from 99.86% to 99.32%; taking away the parts of `a, b, c, x, s`
-  lowers them to 98.47% and 97.67%, and taking away the Dirichlet part raises them to 99.91% and
-  99.95%. Under the same three, seed 1 changes by at most 0.05 points. 86% of seed 0's rest lies on
-  candidates 10 or more below the answer.
+  `(x, c, q − x − c)`, `(x, c, (q − c)/x)` and `(x/c, c, q/c)`, the largest 1,000 of its
+  912,673 terms hold at most 7.2–14.7% of a character seed's rest and the largest 10,000 at most
+  23.7–32.2% (Gaussian noise: 1.4% and 9.1%). Seed 1's rest, 2.5% of its scores, keeps 74% in
+  1,000 terms of `(x, c, q − x − c)`. Nor does a learned basis: the best 32 functions of `c` hold
+  44–49% of a character seed's rest, of `x` 72–77%, of `q` 79–85% (Gaussian noise: 37%, by the
+  Marchenko–Pastur law; the test `noise_has_the_baselines_of_the_note` checks all three
+  baselines on a sample). Seed 0's best learned functions of `x` and `q` are `cos χ₄₅` and
+  `sin χ₄₅`.
+- Taking the rest away splits the character seeds. On the hidden half, seeds 0, 3, 4 and 9 lose
+  0.10–0.54 points, seeds 5, 6 and 8 gain 0.05–0.22, and seed 7, which never held, climbs from
+  93.11% to 99.78% (without only `R`, the average over the pairs of each quotient, it falls to
+  89.88%). Taking away the parts of `a, b, c, x, s` costs every character seed 1.1–3.3 points,
+  and taking away the Dirichlet part gains every one 0.04–1.57. The parts lean on one another;
+  none of these tests isolates a mechanism. Seed 1 moves by at most 0.05 points under the three.
+  (An earlier reading of seeds 0 and 3 alone took the rest for necessary; the cohort says no.)
 - The last feed-forward layer writes it. Split by write at `c` (the table row, then the eight
-  writes), FFN 4 makes 79% of seed 0's scores and 82% of their rest (seed 3: 83% and 85%), and its
-  own output is 66% rest (63%); seed 1's FFN 4 makes 81% of its scores and its output is 4% rest.
-- Its units read `x` in characters and `c` in no basis. 99% of the input variance of FFN 4's
-  units is a function of `(x, c)` on both character seeds, but only 45% (seed 0) and 52% (seed 3) a
-  function of `x` plus a function of `c`. Of the twelve units that carry the most rest, each one's
-  function of `x` holds 25–72% of its power in its best character (the family of `χ₄₅`, of `χ₅`), its function of `c` at most 17% in any wave
-  or character. The rest is spread over all 128 units: the 16 that carry the most carry 16% and
-  18% of it. Seed 1's units are the addition of Nanda et al.: 92% of their input is `f(x) + g(c)`,
-  each the same wave `ψₘ` of `x` (84–99%) and of `c` (98–100%).
+  writes), FFN 4 makes 72–83% of a character seed's scores and 73–85% of their rest, and its own
+  output is 63–69% rest; seed 1's FFN 4 makes 81% of its scores and its output is 3.7% rest.
+- Its units read `x` in characters and `c` in no basis. 98–99.6% of the input variance of FFN 4's
+  units is a function of `(x, c)` on the character seeds that held (seed 7: 78%), but only 38–63%
+  a function of `x` plus a function of `c`. The median unit holds 33–46% of its function of `x`
+  in one character, and 9–11% of its function of `c` in its best wave or character, which is what
+  a random function gets in its best wave, H₄₈/48 = 9.3% on average. The 16 units that carry the
+  most rest carry 16–18% of it. Seed 1's units are the wave addition of Nanda et al.: 92% of their
+  input is `f(x) + g(c)`, and the median unit holds 95% of `f` and 98% of `g` in one wave.
 
-So the character seeds divide in characters and add without a basis: a distributed function of
-`(x, c)` spread over the last layer's units. Every pair `(x, c)` has about 48 of its 96 triples
-in training, so such a function can be learned pair by pair and still answer the hidden triples.
-That is a hypothesis; holding out every triple of some pairs `(x, c)` would test it.
+So the character seeds divide in characters and seem to add without a basis: a function of
+`(x, c)` spread over the last layer's units. In every seed's training half each pair `(x, c)` has
+28 to 69 of its 96 triples, so such a function can be learned pair by pair and still answer the
+hidden triples. That is a hypothesis; holding out every triple of some pairs `(x, c)` would test
+it.
