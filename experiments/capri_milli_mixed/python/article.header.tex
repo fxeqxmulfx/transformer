@@ -6,6 +6,9 @@
 \usepackage{fvextra}
 \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,breakcollapsespaces=false,fontsize=\fontsize{8.7pt}{10.6pt}\selectfont,commandchars=\\\{\}}
 \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,breakcollapsespaces=false,fontsize=\fontsize{8.7pt}{10.6pt}\selectfont}
+% A figure stands where the text speaks of it instead of floating to another page.
+\usepackage{float}
+\floatplacement{figure}{H}
 % The title alone, without the room of the article class for an author and a date.
 \makeatletter
 \renewcommand{\maketitle}{{\centering\LARGE\@title\par}\vspace{0.5em}}
