@@ -257,6 +257,7 @@ target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
 | `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e5k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 1,102,500 | 0 | as the first, 5,000 epochs |
 | `seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0` … `s9` | `recipe --hold 0.99 100`, BF16 | 128 / 4 / 128 / 4 | 79,750 to 441,000 | 0 to 9 | as the first, 2,000 epochs, stopped after 100 epochs of reports above 99% held-out; weights saved every 10,000 updates |
 | `hidden-pairs/l4-w128-f128-b2048-lr1e-2-wd0-hide500/s0` … `s9` | `recipe --hide-pairs 500`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the seeds above, without `--hold`: every triple of 500 pairs `(x, c)` held out, the whole schedule; weights every 50,000 updates. `s3-cut` is seed 3 stopped at update 186,750 and run again as `s3` |
+| `hidden-pairs/l4-w128-f128-b2048-lrR-wdW-hide500/sN` | `recipe --hide-pairs 500 --rate R --decay W`, BF16 | 128 / 4 / 128 / 4 | 441,047 | 0 to 9 | as the row above at other peak rates `R` and decays `W`: `3e-3`, 0 for seeds 0–4; `1e-2`, 1 for seed 0; `1e-2`, `1e-1` for seeds 0–4; `1e-2`, `1e-2` and `3e-3`, `1e-1` for seeds 0–9 |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
 lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The others' logs and GPU
@@ -394,7 +395,7 @@ the 9,409 pairs, 48,000 triples, and moves as many other held-out triples into t
 
 | Seed | Training half | Other held-out triples | Hidden pairs (loss) | Road |
 | --- | --- | --- | --- | --- |
-| 0, 1, 2, 6, 8 | 24.5–25.5% | 1.8–1.9% | 0.4–1.4% (9.4–9.6) | none: never left the plateau |
+| 0, 1, 2, 6, 8 | 24.5–25.5% | 1.8–1.9% | 0.4–1.4% (9.4–9.6) | none: a quarter of the training half by rote |
 | 7 | 52.9% | 11.1% | 1.2% (15.7) | characters |
 | 3 | 80.8% | 51.0% | 1.0% (18.3) | characters |
 | 9 | 93.3% | 85.3% | 0.4% (16.9) | characters |
@@ -409,9 +410,65 @@ the 9,409 pairs, 48,000 triples, and moves as many other held-out triples into t
   the best report of any seed is 1.8%. The loss of 16–20 means they answer them with confidence,
   wrongly. On those seeds this is what H1 predicts.
 - No seed took the road of waves, so the run lacks its control: whether a wave seed would
-  answer hidden pairs is untested. In the first cohort one seed in ten did.
-- Hiding 5% of the pairs also changes training: five seeds never left the plateau near `ln 97`
-  in 2,000 epochs, and none of the others reached 99% of the other held-out triples. In the first
-  cohort every seed left the plateau by about update 60,000, and nine held 99%. A control of seed
-  0 without hidden pairs, at the same commit, left it by update 20,000 and reached 96% held-out
-  by update 90,000. Why whole missing pairs slow everything is open.
+  answer hidden pairs is untested here. In the first cohort one seed in ten did. Weight decay
+  supplies the control, below.
+- Hiding 5% of the pairs also changes training: five seeds never generalized in 2,000 epochs,
+  learning a quarter of their training half by rote (loss 3.2 there) while their held-out loss
+  rose to 6.1, above the `ln 97 ≈ 4.57` of a uniform guess, and none of the others reached 99% of
+  the other held-out triples. In the first cohort every seed generalized by about update 60,000,
+  and nine held 99%. A control of seed 0 without hidden pairs, at the same commit, reached 96%
+  held-out by update 90,000. Why whole missing pairs slow everything is open.
+
+### Weight decay and the hidden pairs
+
+The same split, seeds and 2,000 epochs at other peak rates and weight decays, to find runs on
+the road of waves: weight decay drives networks trained on `a + b` to a few waves (Nanda et al.,
+arXiv 2301.05217). Here it shrinks the table and the matrices by `1 − rate · decay` an update, not
+the SSMax gains or the LeRoPE offsets. A queue ran one run after another, 337 s each at 198 W on
+average while busy; a setting was dropped once its first seeds kept failing to generalize.
+
+```sh
+target/release/capri-milli-mixed recipe --layers 4 --batch 2048 --epochs 2000 --rate R --decay W \
+  --seed S --hide-pairs 500 --save runs/hidden-pairs/l4-w128-f128-b2048-lrR-wdW-hide500/sS \
+  --save-every 50000
+target/release/capri-milli-mixed analyze DIR 441047 DIR/analysis-441047.json
+target/release/capri-milli-mixed pairs-figures runs/hidden-pairs \
+  ../rotate90_analytic/blog/src/two-bases-pairs.json
+```
+
+`analyze` read the last weights of every run, and also seed 0 at `1e-2`, `1e-2` at updates 50,000
+and 100,000, seed 3 there at 100,000, 150,000 and 200,000, and seed 0 at `3e-3`, `1e-1` at
+100,000. A run ends on the clock when the additive clock is more than half of its scores, on
+characters when its six largest characters of `x` carry more than a quarter of them, and on
+neither otherwise.
+
+| Rate, decay | Seeds | Clock | Characters | Neither | Hidden pairs at the end |
+| --- | --- | --- | --- | --- | --- |
+| `1e-2`, 0 (above) | 0–9 | 0 | 5 | 5 | 0.4–1.4% |
+| `3e-3`, 0 | 0–4 | 0 | 1 (seed 0: 89.5% of the other held-out triples) | 4 | 0.4–1.4% |
+| `1e-2`, 1 | 0 | 0 | 0 | 1 | 1.0% |
+| `1e-2`, `1e-1` | 0–4 | 0 | 4 (2.2–27.6% of the other held-out triples) | 1 | 0.6–1.4% |
+| `1e-2`, `1e-2` | 0–9 | 10 | 0 | 0 | 99.92–100% |
+| `3e-3`, `1e-1` | 0–9 | 8 | 2 (seeds 5 and 8) | 0 | 100% on the clock; 1.2% and 1.4% on characters |
+
+- The control of H1 holds. Each of the 18 runs that end with a clock (79–98% of the scores)
+  answers at least 99.92% of its hidden pairs; counted over the whole hidden half, 451,632 triples
+  with the hidden pairs among them, the worst, seed 7 at `1e-2`, `1e-2`, gets 80 wrong and the
+  others at most 7. Every run on characters is at chance on the hidden pairs at every report
+  (best 1.8%).
+- Decay alone does not answer the hidden pairs. Seeds 5 and 8 at `3e-3`, `1e-1` learned only in
+  the cooldown (90% of the other held-out triples at updates 431,750 and 417,750), on characters,
+  and end with 97.9% and 100% of the other held-out triples but 1.2% and 1.4% of the hidden pairs.
+  In the cooldown, though, the shrink per update is a small part of what it is at the peak.
+- Seven clock runs first answered 90% of the other held-out triples with the hidden pairs below
+  5%, then switched. Seed 3 at `1e-2`, `1e-2` reached 90% at update 64,250; at 100,000 it had
+  98.6% held-out and 1.1% of the pairs, six characters 32% of the scores and the clock 14%; at
+  150,000 the clock 26% and the pairs 4.8%; at 200,000 the clock 73% and the pairs 99.6%. The
+  pairs rose from 10% to 99% between updates 153,000 and 160,500. Weights every 50,000 updates
+  cannot say whether the clock or the pairs came first.
+- The clock runs' waves are spread wider than seed 1's: the four largest carry 46–88% of the
+  scores, the twelve largest 85–98%, so the note's four-wave rule (more than 75%) would call some
+  of them both. The clock separates the roads: 79–98% of the scores against 1–11% on characters.
+- Decay 1 or `1e-1` at the rate `1e-2` kept runs from generalizing past 28% held-out; the lower
+  rate without decay rescued one seed of five.
+- The note's section "What if a pair is never seen?" and its Figure 4 read these runs.
