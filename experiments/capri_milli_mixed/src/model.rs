@@ -128,27 +128,23 @@ impl Shape {
     }
 }
 
-#[cfg(test)]
 pub fn rms_norm(row: &[f64], eps: f64) -> Vec<f64> {
     let mean = row.iter().map(|x| x * x).sum::<f64>() / row.len() as f64;
     let s = (mean + eps).sqrt();
     row.iter().map(|x| x / s).collect()
 }
 
-#[cfg(test)]
 pub fn silu(x: f64) -> f64 {
     x / (1.0 + (-x).exp())
 }
 
 /// `m · x` for `m` stored output by input.
-#[cfg(test)]
 fn apply(m: &[f64], x: &[f64], outputs: usize) -> Vec<f64> {
     let n = x.len();
     (0..outputs).map(|o| m[o * n..(o + 1) * n].iter().zip(x).map(|(a, b)| a * b).sum()).collect()
 }
 
 /// Split-half LeRoPE of one head by the angles `theta` of its bands.
-#[cfg(test)]
 pub fn turn(x: &[f64], theta: &[f64]) -> Vec<f64> {
     let b = theta.len();
     let mut y = x.to_vec();
@@ -160,16 +156,23 @@ pub fn turn(x: &[f64], theta: &[f64]) -> Vec<f64> {
     y
 }
 
-/// The 97 logits of the classes, the numbers, read at the last of `tokens`, the first positions of
-/// a window, in binary64: the reference the GPU kernels are checked against. As the attention is
-/// causal, they are those of that position of the whole window.
-#[cfg(test)]
-pub fn logits(w: &[f64], shape: Shape, tokens: &[u32]) -> Vec<f64> {
+/// The states of a window in binary64: `states[i][t]` is the residual stream at position `t`
+/// after `i` writes, the table's row at `i = 0`, then by turns each block's attention and FFN, and
+/// `units[l][t]` the `ffn` units of block `l`, `SiLU(Up · x)`.
+pub struct Trace {
+    pub states: Vec<Vec<Vec<f64>>>,
+    pub units: Vec<Vec<Vec<f64>>>,
+}
+
+/// The forward pass of `tokens`, the first positions of a window, keeping every state.
+pub fn trace(w: &[f64], shape: Shape, tokens: &[u32]) -> Trace {
     let Shape { width: d, heads, ffn, layers, .. } = shape;
     let n = tokens.len();
     let (dh, g) = (shape.head(), shape.gamma());
     let row = |q: usize| rms_norm(&w[q * d..(q + 1) * d], ROW_EPS);
     let mut x: Vec<Vec<f64>> = tokens.iter().map(|&q| row(q as usize)).collect();
+    let mut states = vec![x.clone()];
+    let mut units = Vec::with_capacity(layers);
     let offsets = &w[shape.offsets()..];
     let frequency: Vec<f64> = shape.base().iter().zip(offsets).map(|(b, o)| b * o.exp()).collect();
     let ssmax = shape.ssmax();
@@ -189,6 +192,7 @@ pub fn logits(w: &[f64], shape: Shape, tokens: &[u32]) -> Vec<f64> {
                 k[t][head.clone()].copy_from_slice(&turn(&rms_norm(&kt[head], QK_EPS), &theta));
             }
         }
+        let mut acts = Vec::with_capacity(n);
         for t in 0..n {
             let mut mixed = vec![0.0; d];
             for h in 0..heads {
@@ -205,13 +209,39 @@ pub fn logits(w: &[f64], shape: Shape, tokens: &[u32]) -> Vec<f64> {
             }
             let write = rms_norm(&project(shape.out(l), &mixed), ROW_EPS);
             x[t].iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
+        }
+        states.push(x.clone());
+        for t in 0..n {
             let act: Vec<f64> = apply(matrix(shape.up(l), ffn, d), &x[t], ffn).into_iter().map(silu).collect();
             let write = rms_norm(&apply(matrix(shape.down(l), d, ffn), &act, d), ROW_EPS);
             x[t].iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
+            acts.push(act);
         }
+        states.push(x.clone());
+        units.push(acts);
     }
-    let last = &x[n - 1];
-    (0..P).map(|q| row(q).iter().zip(last).map(|(r, x)| r * x).sum()).collect()
+    Trace { states, units }
+}
+
+/// The 97 normalized rows of the numbers, which score the classes.
+pub fn rows(w: &[f64], shape: Shape) -> Vec<Vec<f64>> {
+    let d = shape.width;
+    (0..P).map(|q| rms_norm(&w[q * d..(q + 1) * d], ROW_EPS)).collect()
+}
+
+/// The 97 scores of the classes for the state `x`, its dot products with `rows`.
+pub fn scores(rows: &[Vec<f64>], x: &[f64]) -> Vec<f64> {
+    rows.iter().map(|r| r.iter().zip(x).map(|(r, x)| r * x).sum()).collect()
+}
+
+/// The 97 logits of the classes, the numbers, read at the last of `tokens`, the first positions of
+/// a window, in binary64: the reference the GPU kernels are checked against. As the attention is
+/// causal, they are those of that position of the whole window.
+#[cfg(test)]
+pub fn logits(w: &[f64], shape: Shape, tokens: &[u32]) -> Vec<f64> {
+    let trace = trace(w, shape, tokens);
+    let last = &trace.states[2 * shape.layers][tokens.len() - 1];
+    scores(&rows(w, shape), last)
 }
 
 /// The mean cross-entropy of `rows`, `[a, b, c, q]` asked `q` at `c`, in binary64.

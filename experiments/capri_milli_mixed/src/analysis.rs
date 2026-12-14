@@ -1,0 +1,582 @@
+//! `analyze DIR STEP [OUT.json]` reads the model that `recipe --save DIR` saved at update `STEP`,
+//! in binary64, on every one of the 903,264 triples of `(a / b + c) mod 97`, in two bases of the
+//! functions of a number: the additive waves `exp(2πi · k · v / 97)` of `v` from 0 to 96, and the
+//! Dirichlet characters `exp(2πi · k · log v / 96)` of `v` from 1 to 96, `log` to the base 5.
+//!
+//! Write `x = a / b` for the quotient and `s = x + c` for the answer. The output, JSON, has
+//!
+//! - `accuracy`: of both whole halves, the share answered, the mean loss, the smallest margin;
+//! - `table`: the share of the 97 normalized rows' centered power at each frequency 1 to 48 of
+//!   either basis (`k` with its mirror, `97 − k` or `96 − k`);
+//! - `states`: at position 1 (token `b`) and 2 (token `c`), after the table and after each write
+//!   of each block, the share of the state's variance that is a function of each of `a`, `b`, `c`,
+//!   `x` and `s` (at position 1, of `a`, `b` and `x`), and the spectra in both bases of those
+//!   functions that explain more than 10⁻⁶ of it;
+//! - `units`: the same of each SiLU unit of each block at position 2;
+//! - `clock`: `F(t)`, the mean over the triples of the centered score of the candidate `s + t`,
+//!   its margin `F(0) − max F(t ≠ 0)`, and its additive weights and phases, `F(t) = Σₖ wₖ
+//!   cos(2πkt/97 + φₖ)`;
+//! - `parts`: the scores split into the clock, a bias `h(q)`, parts `A(a, q)`, `B(b, q)`, `C(c, q)`,
+//!   `X(x, q)` and `S(s, q)`, each a mean less the bias (`S` less the clock too), and the rest; each part's share of the scores' mean
+//!   square and its mean lift of the answer on each half; and the hidden triple with the
+//!   smallest margin, its rival and its margin split into the parts.
+
+use crate::Result;
+use crate::data::{Divide, inverses};
+use crate::model::{self, P, Shape};
+use std::f64::consts::TAU;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The frequencies of either basis read, 1 to 48.
+const FREQUENCIES: usize = 48;
+/// The order of the multiplicative group, `P − 1`.
+const N: usize = P - 1;
+/// The variables of position 2, `a`, `b`, `c`, `x` and `s`; position 1 has the first two and `x`.
+const NAMES: [&str; 5] = ["a", "b", "c", "x", "s"];
+/// The parts of the scores: clock, bias, those of `a`, `b`, `c`, `x` and `s`, and the rest.
+const PARTS: usize = 8;
+/// The least share of a state's variance that a variable must explain for its spectra to be read.
+const MEANINGFUL: f64 = 1e-6;
+
+/// `log[v]`, the discrete logarithm of `v` to the base 5 modulo 97, for `v` from 1 to 96.
+pub fn logs() -> Vec<usize> {
+    let mut log = vec![0; P];
+    let mut v = 1;
+    for n in 0..N {
+        log[v] = n;
+        v = v * 5 % P;
+    }
+    log
+}
+
+/// The mean of the vectors `g[v]` for `v` in `values`.
+fn mean_of(g: &[Vec<f64>], values: impl Iterator<Item = usize> + Clone) -> Vec<f64> {
+    let count = values.clone().count() as f64;
+    let mut mean = vec![0.0; g[0].len()];
+    for v in values {
+        mean.iter_mut().zip(&g[v]).for_each(|(m, x)| *m += x / count);
+    }
+    mean
+}
+
+/// The shares of the centered power of `g`, of `v` along `angle(v)` turns of `period`, at the
+/// frequencies 1 to 48, each with its mirror `period − k` when that is another frequency.
+fn spectrum(g: &[Vec<f64>], values: &[usize], angle: impl Fn(usize) -> usize, period: usize) -> Vec<f64> {
+    let mean = mean_of(g, values.iter().copied());
+    let centered: f64 = values.iter().map(|&v| g[v].iter().zip(&mean).map(|(x, m)| (x - m).powi(2)).sum::<f64>()).sum();
+    let total = centered * period as f64;
+    (1..=FREQUENCIES)
+        .map(|k| {
+            let (mut re, mut im) = (vec![0.0; mean.len()], vec![0.0; mean.len()]);
+            for &v in values {
+                let theta = TAU * (k * angle(v) % period) as f64 / period as f64;
+                let (cos, sin) = (theta.cos(), theta.sin());
+                for (j, x) in g[v].iter().enumerate() {
+                    re[j] += x * cos;
+                    im[j] += x * sin;
+                }
+            }
+            let power: f64 = re.iter().zip(&im).map(|(r, i)| r * r + i * i).sum();
+            let mirrors = if 2 * k == period { 1.0 } else { 2.0 };
+            if total > 0.0 { mirrors * power / total } else { 0.0 }
+        })
+        .collect()
+}
+
+/// The additive spectrum of `g` over `v` from 0 to 96.
+fn additive(g: &[Vec<f64>]) -> Vec<f64> {
+    let values: Vec<usize> = (0..P).collect();
+    spectrum(g, &values, |v| v, P)
+}
+
+/// The multiplicative spectrum of `g` over `v` from 1 to 96, placed by `log v`.
+fn multiplicative(g: &[Vec<f64>], log: &[usize]) -> Vec<f64> {
+    let values: Vec<usize> = (1..P).collect();
+    spectrum(g, &values, |v| log[v], N)
+}
+
+/// Sums of a state of `d` entries, over the samples and over the samples of each value of
+/// `vars` variables.
+#[derive(Clone)]
+struct Groups {
+    d: usize,
+    n: f64,
+    sum: Vec<f64>,
+    square: Vec<f64>,
+    by: Vec<f64>,
+    count: Vec<f64>,
+}
+
+impl Groups {
+    fn new(vars: usize, d: usize) -> Self {
+        Groups { d, n: 0.0, sum: vec![0.0; d], square: vec![0.0; d], by: vec![0.0; vars * P * d], count: vec![0.0; vars * P] }
+    }
+
+    fn add(&mut self, x: &[f64], values: &[usize]) {
+        self.n += 1.0;
+        for (j, &v) in x.iter().enumerate() {
+            self.sum[j] += v;
+            self.square[j] += v * v;
+        }
+        for (i, &value) in values.iter().enumerate() {
+            let at = (i * P + value) * self.d;
+            self.by[at..at + self.d].iter_mut().zip(x).for_each(|(s, v)| *s += v);
+            self.count[i * P + value] += 1.0;
+        }
+    }
+
+    fn merge(&mut self, other: &Groups) {
+        self.n += other.n;
+        let add = |a: &mut Vec<f64>, b: &Vec<f64>| a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+        add(&mut self.sum, &other.sum);
+        add(&mut self.square, &other.square);
+        add(&mut self.by, &other.by);
+        add(&mut self.count, &other.count);
+    }
+
+    /// The mean of the state over the samples of each value of variable `var`, the overall mean
+    /// for a value without samples.
+    fn means(&self, var: usize) -> Vec<Vec<f64>> {
+        (0..P)
+            .map(|v| {
+                let count = self.count[var * P + v];
+                let at = (var * P + v) * self.d;
+                (0..self.d).map(|j| if count > 0.0 { self.by[at + j] / count } else { self.sum[j] / self.n }).collect()
+            })
+            .collect()
+    }
+
+    /// The share of the variance of entry `j`, or of all entries for `None`, that is a function
+    /// of variable `var`.
+    fn explained(&self, var: usize, j: Option<usize>) -> f64 {
+        let entries: Vec<usize> = j.map_or((0..self.d).collect(), |j| vec![j]);
+        let (mut between, mut total) = (0.0, 0.0);
+        for &j in &entries {
+            let mean = self.sum[j] / self.n;
+            total += self.square[j] - self.n * mean * mean;
+            for v in 0..P {
+                let count = self.count[var * P + v];
+                if count > 0.0 {
+                    between += count * (self.by[(var * P + v) * self.d + j] / count - mean).powi(2);
+                }
+            }
+        }
+        if total > 0.0 { between / total } else { 0.0 }
+    }
+
+    /// The standard deviation of entry `j`.
+    fn deviation(&self, j: usize) -> f64 {
+        let mean = self.sum[j] / self.n;
+        (self.square[j] / self.n - mean * mean).max(0.0).sqrt()
+    }
+}
+
+/// The accumulated states of one worker: at positions 1 and 2, after the table and each write;
+/// the units of each block at position 2; and the centered scores of the triples of the values of
+/// `a` it took.
+struct Work {
+    first: Vec<Groups>,
+    second: Vec<Groups>,
+    units: Vec<Groups>,
+}
+
+impl Work {
+    fn new(shape: Shape) -> Self {
+        let checkpoints = 2 * shape.layers + 1;
+        Work {
+            first: vec![Groups::new(3, shape.width); checkpoints],
+            second: vec![Groups::new(5, shape.width); checkpoints],
+            units: vec![Groups::new(5, shape.ffn); shape.layers],
+        }
+    }
+
+    fn merge(&mut self, other: &Work) {
+        let all = |a: &mut Vec<Groups>, b: &Vec<Groups>| a.iter_mut().zip(b).for_each(|(a, b)| a.merge(b));
+        all(&mut self.first, &other.first);
+        all(&mut self.second, &other.second);
+        all(&mut self.units, &other.units);
+    }
+}
+
+/// The index of triple `(a, b, c)`, `b` from 1.
+fn index(a: usize, b: usize, c: usize) -> usize {
+    (a * N + b - 1) * P + c
+}
+
+/// A number for JSON.
+fn num(x: f64) -> String {
+    if x == 0.0 || (1e-3..1e6).contains(&x.abs()) { format!("{x:.6}") } else { format!("{x:.6e}") }
+}
+
+fn list(values: &[f64]) -> String {
+    format!("[{}]", values.iter().map(|&x| num(x)).collect::<Vec<_>>().join(","))
+}
+
+/// `"name":{"additive":[…],"multiplicative":[…]}` of `g`.
+fn spectra(name: &str, g: &[Vec<f64>], log: &[usize]) -> String {
+    format!("\"{name}\":{{\"additive\":{},\"multiplicative\":{}}}", list(&additive(g)), list(&multiplicative(g, log)))
+}
+
+/// Reads the shape and seed that `recipe --save` wrote to `dir/shape.txt`.
+fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
+    let text = std::fs::read_to_string(dir.join("shape.txt"))?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let field = |name: &str| -> Result<usize> {
+        let at = words.iter().position(|w| *w == name).ok_or_else(|| format!("shape.txt has no {name}"))?;
+        Ok(words.get(at + 1).ok_or("shape.txt ends early")?.parse()?)
+    };
+    let shape = Shape::new(field("width")?, field("heads")?, field("ffn")?, field("layers")?).window(field("tokens")?, field("positions")?);
+    Ok((shape.check()?, field("seed")? as u64))
+}
+
+/// The weights `recipe --save` wrote at update `step`, in binary64.
+fn weights_of(dir: &Path, step: usize, shape: Shape) -> Result<Vec<f64>> {
+    let bytes = std::fs::read(dir.join(format!("weights-{step}.f32")))?;
+    if bytes.len() != 4 * shape.parameters() {
+        return Err(format!("weights-{step}.f32 has {} bytes, not {}", bytes.len(), 4 * shape.parameters()).into());
+    }
+    Ok(bytes.as_chunks::<4>().0.iter().map(|&b| f64::from(f32::from_le_bytes(b))).collect())
+}
+
+/// Runs the model on every triple, on every core: the merged sums and the centered scores.
+fn run(w: &[f64], shape: Shape) -> (Work, Vec<f32>) {
+    let (inverse, rows) = (inverses(), model::rows(w, shape));
+    let next = AtomicUsize::new(0);
+    let scores = Mutex::new(vec![0f32; P * N * P * P]);
+    let total = Mutex::new(Work::new(shape));
+    let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut work = Work::new(shape);
+                loop {
+                    let a = next.fetch_add(1, Ordering::Relaxed);
+                    if a >= P {
+                        break;
+                    }
+                    let mut block = vec![0f32; N * P * P];
+                    for (b, &inv) in inverse.iter().enumerate().skip(1) {
+                        let x = a * inv as usize % P;
+                        let pair = model::trace(w, shape, &[a as u32, b as u32]);
+                        for (i, state) in pair.states.iter().enumerate() {
+                            work.first[i].add(&state[1], &[a, b, x]);
+                        }
+                        for c in 0..P {
+                            let s = (x + c) % P;
+                            let t = model::trace(w, shape, &[a as u32, b as u32, c as u32]);
+                            let values = [a, b, c, x, s];
+                            for (i, state) in t.states.iter().enumerate() {
+                                work.second[i].add(&state[2], &values);
+                            }
+                            for (l, units) in t.units.iter().enumerate() {
+                                work.units[l].add(&units[2], &values);
+                            }
+                            let z = model::scores(&rows, &t.states[2 * shape.layers][2]);
+                            let mean = z.iter().sum::<f64>() / P as f64;
+                            let at = ((b - 1) * P + c) * P;
+                            block[at..at + P].iter_mut().zip(&z).for_each(|(o, z)| *o = (z - mean) as f32);
+                        }
+                    }
+                    let at = index(a, 1, 0) * P;
+                    scores.lock().unwrap()[at..at + N * P * P].copy_from_slice(&block);
+                }
+                total.lock().unwrap().merge(&work);
+            });
+        }
+    });
+    (total.into_inner().unwrap(), scores.into_inner().unwrap())
+}
+
+/// The parts of the scores, means over the triples: the clock `F(t)`, the bias `h(q)`, and
+/// `A(a, q)`, `B(b, q)`, `C(c, q)`, `X(x, q)` and `S(s, q)` less the bias, `S` less the clock too.
+struct Parts {
+    clock: Vec<f64>,
+    bias: Vec<f64>,
+    inputs: [Vec<f64>; 5],
+}
+
+impl Parts {
+    fn new(scores: &[f32], inverse: &[u32]) -> Self {
+        let (mut clock, mut bias) = (vec![0.0; P], vec![0.0; P]);
+        let mut inputs: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; P * P]);
+        let mut counts: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; P]);
+        for a in 0..P {
+            for b in 1..P {
+                let x = a * inverse[b] as usize % P;
+                for c in 0..P {
+                    let (s, z) = ((x + c) % P, &scores[index(a, b, c) * P..][..P]);
+                    for (i, &v) in [a, b, c, x, s].iter().enumerate() {
+                        counts[i][v] += 1.0;
+                        inputs[i][v * P..(v + 1) * P].iter_mut().zip(z).for_each(|(o, &z)| *o += f64::from(z));
+                    }
+                    for q in 0..P {
+                        bias[q] += f64::from(z[q]);
+                        clock[(q + P - s) % P] += f64::from(z[q]);
+                    }
+                }
+            }
+        }
+        let n = (P * N * P) as f64;
+        clock.iter_mut().chain(bias.iter_mut()).for_each(|v| *v /= n);
+        for (i, part) in inputs.iter_mut().enumerate() {
+            for v in 0..P {
+                for q in 0..P {
+                    // The answer's part is what is left of its mean once the clock is taken.
+                    let clock = if i == 4 { clock[(q + P - v) % P] } else { 0.0 };
+                    part[v * P + q] = if counts[i][v] > 0.0 { part[v * P + q] / counts[i][v] - bias[q] - clock } else { 0.0 };
+                }
+            }
+        }
+        Parts { clock, bias, inputs }
+    }
+
+    /// The parts of the score of candidate `q` on triple `(a, b, c)` of quotient `x` and answer
+    /// `s`: clock, bias, `A`, `B`, `C`, `X`, `S`, and the rest of `z`.
+    fn of(&self, values: [usize; 5], q: usize, z: f64) -> [f64; PARTS] {
+        let mut parts = [0.0; PARTS];
+        parts[0] = self.clock[(q + P - values[4]) % P];
+        parts[1] = self.bias[q];
+        for (i, &v) in values.iter().enumerate() {
+            parts[2 + i] = self.inputs[i][v * P + q];
+        }
+        parts[PARTS - 1] = z - parts[..PARTS - 1].iter().sum::<f64>();
+        parts
+    }
+}
+
+/// `analyze DIR STEP [OUT.json]`; see the module documentation.
+pub fn analyze(args: &[String]) -> Result<()> {
+    let [dir, step, rest @ ..] = args else {
+        return Err("usage: analyze DIR STEP [OUT.json]".into());
+    };
+    let (dir, step): (&Path, usize) = (Path::new(dir), step.parse()?);
+    let (shape, seed) = shape_of(dir)?;
+    let w = weights_of(dir, step, shape)?;
+    let (log, inverse) = (logs(), inverses());
+    let started = std::time::Instant::now();
+    let (work, scores) = run(&w, shape);
+    eprintln!("{} triples in {:.1} s", P * N * P, started.elapsed().as_secs_f64());
+    let mut json = vec![format!("\"seed\":{seed}"), format!("\"step\":{step}"), format!("\"layers\":{}", shape.layers)];
+
+    // Both halves.
+    let data = Divide::new(seed);
+    let mut seen = vec![false; P * N * P];
+    for &[a, b, c, _] in &data.seen {
+        seen[index(a as usize, b as usize, c as usize)] = true;
+    }
+    let parts = Parts::new(&scores, &inverse);
+    // Per half: right, loss, smallest margin, lifts of the parts; and the hidden triple of the
+    // smallest margin with its parts.
+    let mut right = [0usize; 2];
+    let (mut loss, mut least) = ([0.0f64; 2], [f64::INFINITY; 2]);
+    let mut lifts = [[0.0f64; PARTS]; 2];
+    let mut counts = [0usize; 2];
+    let mut weakest = (f64::INFINITY, [0usize; 5], [0.0f64; PARTS]);
+    let mut squares = [0.0f64; PARTS + 1];
+    for a in 0..P {
+        for (b, &inv) in inverse.iter().enumerate().skip(1) {
+            let x = a * inv as usize % P;
+            for c in 0..P {
+                let i = index(a, b, c);
+                let (s, z) = ((x + c) % P, &scores[i * P..][..P]);
+                let half = usize::from(!seen[i]);
+                counts[half] += 1;
+                let rival = (0..P).filter(|&q| q != s).max_by(|&p, &q| z[p].total_cmp(&z[q])).unwrap_or(0);
+                let margin = f64::from(z[s]) - f64::from(z[rival]);
+                right[half] += usize::from(margin > 0.0);
+                least[half] = least[half].min(margin);
+                let top = z.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
+                let sum: f64 = z.iter().map(|&v| (f64::from(v) - top).exp()).sum();
+                loss[half] += top + sum.ln() - f64::from(z[s]);
+                let at = parts.of([a, b, c, x, s], s, f64::from(z[s]));
+                lifts[half].iter_mut().zip(at).for_each(|(l, v)| *l += v);
+                for (q, &zq) in z.iter().enumerate() {
+                    let p = parts.of([a, b, c, x, s], q, f64::from(zq));
+                    squares[0] += f64::from(zq).powi(2);
+                    squares[1..].iter_mut().zip(p).for_each(|(sq, v)| *sq += v * v);
+                }
+                if half == 1 && margin < weakest.0 {
+                    let r = parts.of([a, b, c, x, s], rival, f64::from(z[rival]));
+                    let split: Vec<f64> = at.iter().zip(r).map(|(a, r)| a - r).collect();
+                    weakest = (margin, [a, b, c, s, rival], split.try_into().unwrap());
+                }
+            }
+        }
+    }
+    let half = |h: usize| {
+        let n = counts[h] as f64;
+        let lift: Vec<f64> = lifts[h].iter().map(|l| l / n).collect();
+        format!(
+            "{{\"triples\":{},\"right\":{},\"accuracy\":{},\"loss\":{},\"leastMargin\":{},\"lift\":{}}}",
+            counts[h],
+            right[h],
+            num(right[h] as f64 / n),
+            num(loss[h] / n),
+            num(least[h]),
+            list(&lift)
+        )
+    };
+    json.push(format!("\"seen\":{}", half(0)));
+    json.push(format!("\"held\":{}", half(1)));
+    let (margin, [a, b, c, s, rival], split) = weakest;
+    json.push(format!(
+        "\"weakest\":{{\"a\":{a},\"b\":{b},\"c\":{c},\"answer\":{s},\"rival\":{rival},\"margin\":{},\"parts\":{}}}",
+        num(margin),
+        list(&split)
+    ));
+    let shares: Vec<f64> = squares[1..].iter().map(|v| v / squares[0]).collect();
+    // The share of the scores' mean square that is a function of `x` and `q − c`, and of `c`
+    // and `q − x`: a profile in `q` for each quotient, shifted by `c`, and its mirror.
+    let (mut by_x, mut by_c) = (vec![0.0f64; P * P], vec![0.0f64; P * P]);
+    for a in 0..P {
+        for b in 1..P {
+            let x = a * inverse[b] as usize % P;
+            for c in 0..P {
+                let z = &scores[index(a, b, c) * P..][..P];
+                for q in 0..P {
+                    by_x[x * P + (q + P - c) % P] += f64::from(z[q]);
+                    by_c[c * P + (q + P - x) % P] += f64::from(z[q]);
+                }
+            }
+        }
+    }
+    let profile = |sums: &[f64], per: f64| sums.iter().map(|s| (s / per).powi(2) * per).sum::<f64>() / squares[0];
+    let (each_x, each_c) = ((N * P) as f64, (N * P) as f64);
+    json.push(format!("\"profiles\":{{\"quotientShift\":{},\"shiftQuotient\":{}}}", num(profile(&by_x, each_x)), num(profile(&by_c, each_c))));
+    json.push(format!("\"partNames\":[\"clock\",\"bias\",\"a\",\"b\",\"c\",\"x\",\"s\",\"rest\"],\"partShares\":{}", list(&shares)));
+
+    // The clock.
+    let f = &parts.clock;
+    let clock_margin = f[0] - f[1..].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (mut weights, mut phases) = (Vec::new(), Vec::new());
+    for k in 1..=FREQUENCIES {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (t, v) in f.iter().enumerate() {
+            let theta = TAU * (k * t % P) as f64 / P as f64;
+            re += v * theta.cos();
+            im -= v * theta.sin();
+        }
+        weights.push(2.0 * (re * re + im * im).sqrt() / P as f64);
+        phases.push(im.atan2(re));
+    }
+    json.push(format!(
+        "\"clock\":{{\"values\":{},\"margin\":{},\"weights\":{},\"phases\":{},\"bias\":{}}}",
+        list(f),
+        num(clock_margin),
+        list(&weights),
+        list(&phases),
+        list(&parts.bias)
+    ));
+
+    // The table.
+    json.push(format!("\"table\":{{{}}}", spectra("rows", &model::rows(&w, shape), &log)));
+
+    // The states.
+    let checkpoint = |i: usize| match i {
+        0 => "table".to_string(),
+        i if i % 2 == 1 => format!("attention {}", i / 2 + 1),
+        i => format!("FFN {}", i / 2),
+    };
+    let states = |groups: &[Groups], names: &[&str]| -> String {
+        let items: Vec<String> = groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let explained: Vec<String> = names.iter().enumerate().map(|(v, n)| format!("\"{n}\":{}", num(g.explained(v, None)))).collect();
+                // A variable that explains next to nothing has the spectrum of rounding: left out.
+                let spec: Vec<String> = names
+                    .iter()
+                    .enumerate()
+                    .filter(|&(v, _)| g.explained(v, None) > MEANINGFUL)
+                    .map(|(v, n)| spectra(n, &g.means(v), &log))
+                    .collect();
+                format!("{{\"at\":\"{}\",\"explained\":{{{}}},\"spectra\":{{{}}}}}", checkpoint(i), explained.join(","), spec.join(","))
+            })
+            .collect();
+        format!("[{}]", items.join(","))
+    };
+    json.push(format!("\"first\":{}", states(&work.first, &["a", "b", "x"])));
+    json.push(format!("\"second\":{}", states(&work.second, &NAMES)));
+
+    // The units at position 2: deviation, shares explained, and the dominant frequency of the
+    // functions of `x` and `s` in either basis.
+    let dominant = |spectrum: Vec<f64>| -> (usize, f64) {
+        spectrum.iter().enumerate().fold((0, 0.0), |(k, m), (i, &v)| if v > m { (i + 1, v) } else { (k, m) })
+    };
+    let mut units = Vec::new();
+    for (l, g) in work.units.iter().enumerate() {
+        let (mx, ms) = (g.means(3), g.means(4));
+        for j in 0..shape.ffn {
+            let column = |m: &[Vec<f64>]| -> Vec<Vec<f64>> { m.iter().map(|row| vec![row[j]]).collect() };
+            let (xm, sm) = (column(&mx), column(&ms));
+            let (xa, xd) = (dominant(additive(&xm)), dominant(multiplicative(&xm, &log)));
+            let (sa, sd) = (dominant(additive(&sm)), dominant(multiplicative(&sm, &log)));
+            let explained: Vec<f64> = (0..5).map(|v| g.explained(v, Some(j))).collect();
+            units.push(format!(
+                "{{\"block\":{},\"unit\":{j},\"deviation\":{},\"explained\":{},\"x\":[{},{},{},{}],\"s\":[{},{},{},{}]}}",
+                l + 1,
+                num(g.deviation(j)),
+                list(&explained),
+                xa.0,
+                num(xa.1),
+                xd.0,
+                num(xd.1),
+                sa.0,
+                num(sa.1),
+                sd.0,
+                num(sd.1)
+            ));
+        }
+    }
+    json.push(format!("\"units\":[{}]", units.join(",")));
+
+    let out = format!("{{{}}}\n", json.join(","));
+    match rest.first() {
+        Some(path) => std::fs::write(path, out)?,
+        None => print!("{out}"),
+    }
+    eprintln!("analysis of {} at update {step} done in {:.1} s", dir.display(), started.elapsed().as_secs_f64());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 5 is a primitive root: its logarithms are 96 different numbers, and the logarithm of a
+    /// product is the sum of the logarithms modulo 96.
+    #[test]
+    fn logarithms_add() {
+        let log = logs();
+        let mut seen = [false; N];
+        (1..P).for_each(|v| seen[log[v]] = true);
+        assert!(seen.iter().all(|&s| s));
+        for a in 1..P {
+            for b in 1..P {
+                assert_eq!(log[a * b % P], (log[a] + log[b]) % N);
+            }
+        }
+    }
+
+    /// A pure additive wave has all its power at its frequency, and a cosine wave's power is spread
+    /// evenly over the 47 even nontrivial Dirichlet characters, since the Gauss sums all have size
+    /// √97 and the odd characters cancel between `v` and `−v`; a character's is at its frequency.
+    #[test]
+    fn a_wave_in_both_bases() {
+        let log = logs();
+        let wave: Vec<Vec<f64>> = (0..P).map(|v| vec![(TAU * 5.0 * v as f64 / P as f64).cos()]).collect();
+        let add = additive(&wave);
+        assert!((add[4] - 1.0).abs() < 1e-12, "{add:?}");
+        let mul = multiplicative(&wave, &log);
+        for (i, share) in mul.iter().enumerate() {
+            let k = i + 1;
+            let even = if k == 48 { 1.0 / 47.0 } else if k % 2 == 0 { 2.0 / 47.0 } else { 0.0 };
+            assert!((share - even).abs() < 1e-12, "{k}: {share}");
+        }
+        let character: Vec<Vec<f64>> = (0..P).map(|v| vec![if v == 0 { 0.0 } else { (TAU * 7.0 * log[v] as f64 / N as f64).cos() }]).collect();
+        let mul = multiplicative(&character, &log);
+        assert!((mul[6] - 1.0).abs() < 1e-12, "{mul:?}");
+    }
+}

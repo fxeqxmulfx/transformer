@@ -17,12 +17,16 @@
 //! `BOS a op b q EOS`, until it answers every window of the other half; `--quotient-then-sum` asks
 //! the same windows of `a / b` alone until it answers every held-out one, then of `a + b` alone.
 //!
+//! `analyze DIR STEP [OUT.json]` reads the model `recipe --save DIR` saved at update `STEP` on the
+//! whole table, in binary64, in the additive and the Dirichlet basis; see `analysis.rs`.
+//!
 //! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
 //! 32 blocks of FFN 128 unless given, then one of its reports.
 //!
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
 //! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
+mod analysis;
 mod attend;
 mod data;
 mod engine;
@@ -534,6 +538,7 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("train") => train(&args[1..]),
+        Some("analyze") => analysis::analyze(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),

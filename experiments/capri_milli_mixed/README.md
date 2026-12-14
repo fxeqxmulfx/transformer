@@ -193,6 +193,29 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | the GEMM's tiles through a ring of 3 stages, `cp.async` | 1.85 | 4.20 | 17.3 | 2.62 |
 | B's fragments four 8 × 8 pieces a load, not two | 1.84 | 4.14 | 17.3 | 2.58 |
 
+## Reading a trained model
+
+`analyze DIR STEP [OUT.json]` loads the weights `recipe --save DIR` wrote at update `STEP` and
+runs the binary64 reference of `model.rs` on all 903,264 triples, on every core, in about 30 s on
+this PC's 56 threads. Write `x = a / b` for the quotient and `s = x + c` for the answer. It reads
+the 97 table rows, the residual stream at positions `b` and `c` after the table and after every
+write, and the SiLU units at `c`, in two bases of the functions of a number: the additive waves
+`exp(2πi · k · v / 97)`, and the Dirichlet characters `exp(2πi · k · log v / 96)` of `v ≠ 0`, `log`
+to the base 5. Of each state it gives the share of the variance that is a function of each of
+`a`, `b`, `c`, `x` and `s`, and the spectra of those functions in both bases. The scores at `c`,
+less each triple's mean, it splits into a clock `F(q − s)`, the mean over the triples of the
+candidate's score at each distance from the answer; a bias `h(q)`; parts of `a`, `b`, `c`, `x`
+and `s`, each with the candidate, means less the bias (`s`'s less the clock too); and the rest. It
+gives each part's share of the scores' mean square and its mean lift of the answer on each half,
+and the hidden triple of the smallest margin with its margin split into the parts. The test
+`a_wave_in_both_bases` checks the spectra on a pure additive wave, whose cosine is spread evenly
+over the 47 even nontrivial characters (the Gauss sums all have size √97), and on a character.
+
+```sh
+target/release/capri-milli-mixed analyze runs/seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0 152250 \
+  runs/seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0/analysis-152250.json
+```
+
 ## Runs
 
 | Label | Program | Width / heads / FFN / blocks | Updates | Seed | Training |
