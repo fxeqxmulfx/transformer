@@ -108,115 +108,143 @@ $$\ell(a, b, c, q) = -\log p_q.$$
 ```{.python include="two_bases.py"}
 ```
 
-**Что делает `read`.**
+**Что делает `read`.** Все имена ниже — из кода `read`, `spectrum`, `fold` и `through`, индексы в квадратных скобках — как в коде. Буквы $a, b, c, q, x$, множества $D$, $D_{x,c}$, эмбеддинги $e(\cdot)$ и выходы $h_a, h_b, h_c$ — из начала статьи.
 
-1. **Когда и что на входе.** `train` вызывает `read` каждые 5000 шагов обучения и после последнего, 441 047-го: всего 89 раз. На входе только модель с её текущими весами. Градиенты не считаются (`no_grad`), веса не меняются.
+1. **Когда.** `train` вызывает `read(model)`, когда `update_number` делится на `read_every` = 5000, и на последнем обновлении, 441 047-м: 88 раз на обновлениях 5000, 10 000, …, 440 000 и ещё один раз, всего 89. На входе только `model` с текущими весами. Из-за `@torch.no_grad()` градиенты не считаются, веса не меняются.
 
-2. **Какие примеры.** Все 903 264 четвёрки $(a, b, c, q)$, включая скрытые. Берутся все, чтобы ниже в каждой кучке было одинаковое число четвёрок. Четвёрки — целые числа (`int64`). Они идут кусками по 65 536 строк, одна четвёрка в строке: 13 полных кусков и последний из 51 296.
+2. **Задачи.** Задача `task` — четвёрка $(a, b, c, q)$ из $D$, строка таблицы `table`. `rows` — все задачи, скрытые тоже, целыми числами `int64`. Строки упорядочены по $a$, при равных $a$ — по $b$ от 1, при равных $a$ и $b$ — по $c$ от 0 до 96. Первые строки `read` задают
+$$\mathtt{tasks} = 903\,264,\qquad \mathtt{outputs} = 2 \cdot 4 + 1 = 9,\qquad \mathtt{width} = 128:$$
+`tasks` — число строк `rows`; `outputs` — дважды число блоков плюс один (у `model.gain` по строке на блок); `width` — длина строки `model.table`. Задачи идут кусками `chunk` по 65 536 строк: $903\,264 = 13 \cdot 65\,536 + 51\,296$, то есть 13 полных кусков и последний из 51 296 строк.
 
-3. **Какие векторы берутся.** На куске модель прогоняется с `keep=True`. Обычно она отдаёт только последние векторы $h_a, h_b, h_c$, а с `keep=True` — ещё и все промежуточные. Получается массив $9 \times 65\,536 \times 3 \times 128$. Его оси:
-    - 9 — место. Место 0 — сразу после эмбеддинга, там просто $e(a), e(b), e(c)$. Дальше в каждом из 4 блоков два подслоя, внимание и FFN, и после каждого — своё место: внимание 1, FFN 1, …, внимание 4, FFN 4. Всего $1 + 4 \cdot 2 = 9$. В последнем месте лежат сами $h_a, h_b, h_c$.
-    - 65 536 — номер четвёрки в куске: модель считает все четвёрки куска разом. В последнем куске здесь 51 296.
-    - 3 — позиция: $a$, $b$, $c$, по одному вектору на операнд.
-    - 128 — координата: каждый вектор — 128 чисел FP32.
+3. **states.** `model(chunk[:, :3], keep=True)` получает $a, b, c$ без $q$. С `keep=True` модель отдаёт векторы всех своих выходов, а не только последнего: `states[output, task, position]` — вектор из `width` = 128 чисел FP32, где
+    - `output` от 0 до 8 — выход в порядке `OUTPUT_NAMES`: 0 — `table`, сами эмбеддинги $e(a), e(b), e(c)$; затем `attention1`, `feed_forward1`, …, `attention4`, `feed_forward4`, после каждого подслоя. Выход 8 — это $h_a, h_b, h_c$;
+    - `task` — номер задачи в куске;
+    - `position` — позиция: 0 у $a$, 1 у $b$, 2 у $c$.
 
-    Всего в массиве $9 \cdot 65\,536 \cdot 3 \cdot 128 \approx 2{,}3 \cdot 10^8$ чисел, 906 МБ. Весь $D$ разом дал бы 12,5 ГБ, поэтому он идёт кусками.
+    Массив куска — $9 \cdot 65\,536 \cdot 3 \cdot 128 \approx 2{,}3 \cdot 10^8$ чисел, 906 МБ; для всех задач сразу он занял бы 12,5 ГБ, поэтому задачи идут кусками.
 
-    `read` берёт векторы на позициях $b$ и $c$, два массива $9 \times 65\,536 \times 128$. Позицию $a$ пропускает: вектор там зависит только от $a$, а по одному $a$ не узнать $x$ (кроме $a = 0$: тогда $x = 0$).
+4. **quotient.** `quotient = (chunk[:, 3] - chunk[:, 2]) % MODULUS`, то есть у каждой задачи куска $\mathtt{quotient} = (q - c) \bmod 97$. Это $a/b \bmod 97$, то есть $x$ из начала статьи:
+$$\begin{gathered} q = \Bigl(\frac{a}{b} + c\Bigr) \bmod 97 \implies q \equiv \frac{a}{b} + c \pmod{97} \implies \\ q - c \equiv \frac{a}{b} \pmod{97} \implies (q - c) \bmod 97 = \frac{a}{b} \bmod 97. \end{gathered}$$
+Последний шаг: оба числа лежат среди $0, \dots, 96$ и сравнимы по модулю 97, а два разных числа из $0, \dots, 96$ несравнимы. Позицию $a$ `read` не берёт: `states[output, task, 0]` зависит только от $a$, а по одному $a$ `quotient` не узнать (кроме $a = 0$: тогда `quotient` = 0).
 
-4. **Как найти $x$.** Для каждой четвёрки $x = (q - c) \bmod 97$. Откуда это:
-$$q = (x + c) \bmod 97 \implies q \equiv x + c \pmod{97} \implies q - c \equiv x \pmod{97} \implies x = (q - c) \bmod 97.$$
-Последний шаг: среди чисел $0, \dots, 96$ с $q - c$ сравним только остаток $(q - c) \bmod 97$, а $x$ лежит среди них.
+5. **sums.** Цикл по `group` проходит три группы, по одной на ключ результата:
+    - `group` = 0, `quotient_at_b`: `position` = 1, `subgroup_of_task` = `quotient`;
+    - `group` = 1, `quotient_at_c`: `position` = 2, `subgroup_of_task` = `quotient`;
+    - `group` = 2, `answer_at_c`: `position` = 2, `subgroup_of_task` = `chunk[:, 3]`, то есть $q$.
 
-5. **Три вопроса.** В каждом из 9 мест: насколько вектор $u$ зависит от числа\ $v$?
-    - `quotient_at_b`: $u$ — вектор на позиции $b$, $v = x$;
-    - `quotient_at_c`: $u$ — вектор на позиции $c$, $v = x$;
-    - `answer_at_c`: $u$ — вектор на позиции $c$, $v = q$.
+    `index_add_` прибавляет вектор каждой задачи на позиции `position` к сумме подгруппы с номером её `subgroup_of_task`, во всех выходах сразу: внутри куска во FP32, между кусками во FP64 (`.double()`). После всех кусков, когда `task` пробегает все 903 264 задачи, для каждой подгруппы `subgroup` от 0 до 96
+$$\mathtt{sums}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] = \sum_{\mathtt{task}:\ \mathtt{subgroup\_of\_task} = \mathtt{subgroup}} \mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}].$$
+В каждой подгруппе 9312 задач. В `quotient_at_b` и `quotient_at_c` подгруппа `subgroup` — задачи с `quotient` = `subgroup`, то есть $D_{\mathtt{subgroup},\,c}$ при всех 97 значениях $c$, по 96 задач в каждом: $97 \cdot 96 = 9312$. В `answer_at_c` — задачи с $q$ = `subgroup`; так как $q = (x + c) \bmod 97$, это задачи с $\mathtt{quotient} = (\mathtt{subgroup} - c) \bmod 97$ (п. 4), то есть $D_{(\mathtt{subgroup} - c) \bmod 97,\ c}$ при каждом из 97 значений $c$: снова 9312.
 
-    Вектор $u$ четвёрки $\omega \in D$ обозначается $u_\omega \in \mathbb{R}^{128}$.
+    Например, у задачи $(68, 52, 1, 62)$ `quotient` = 61. Её вектор на $b$ идёт в подгруппу 61 группы `quotient_at_b`, а вектор на $c$ — в подгруппу 61 группы `quotient_at_c` и в подгруппу 62 группы `answer_at_c`.
 
-6. **Средние.** Кучка $Y_r$ — все четвёрки, у которых $v$ равно $r$, $r \in \{0, \dots, 96\}$. Кучки свои у каждого вопроса в каждом месте, и каждая состоит из 97 пар из начала статьи:
-    - в `quotient_at_b` и `quotient_at_c`, где $v = x$: $Y_r = \bigsqcup_{c} D_{r, c}$, четвёрки с $x = r$;
-    - в `answer_at_c`, где $v = q$: $Y_r = \bigsqcup_{c} D_{(r - c) \bmod 97,\ c}$, четвёрки с $q = r$, потому что $q = r$ значит $x = (r - c) \bmod 97$ (п. 4).
+6. **vector_sum и square_sum.** `states[:, :, 1:]` — позиции 1 и 2, то есть $b$ и $c$; в `vector_sum` и `square_sum` у них номера на единицу меньше, 0 и 1. Сумма векторов и сумма квадратов их длин по всем задачам, при `position` = 1 и 2:
+$$\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}] = \sum_{\mathtt{task}} \mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}],$$
+$$\mathtt{square\_sum}[\mathtt{position} - 1, \mathtt{output}] = \sum_{\mathtt{task}} \lVert \mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}] \rVert^2.$$
+Подгруппы одной группы делят все задачи без пересечений, поэтому
+$$\sum_{\mathtt{subgroup}=0}^{96} \mathtt{sums}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] = \mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}].$$
 
-    В каждой паре 96 четвёрок, поэтому $|Y_r| = 97 \cdot 96 = 9312$, а все кучки вместе — это $D = Y_0 \sqcup Y_1 \sqcup \dots \sqcup Y_{96}$. Среднее векторов кучки и среднее всех векторов:
-$$\mu(r) = \frac{1}{9312} \sum_{\omega \in Y_r} u_\omega,\qquad \bar\mu = \frac{1}{903\,264} \sum_{\omega \in D} u_\omega.$$
-Например, у $\omega = (68, 52, 1, 62)$ число $x = 61$ и $q = 62$, поэтому для `quotient_at_c` она лежит в $Y_{61}$, а для `answer_at_c` — в $Y_{62}$.
+7. **scores.** `states[-1, :, -1]` — выход 8 на позиции $c$, то есть $h_c$ каждой задачи куска; `root_mean_square_normalize(model.table, 1e-5)` — эмбеддинги $e(0), \dots, e(96)$. Их произведение — оценки всех кандидатов, как при обучении:
+$$\mathtt{scores}[\mathtt{task}, \mathtt{candidate}] = \langle \mathtt{states}[8, \mathtt{task}, 2],\ e(\mathtt{candidate}) \rangle,\qquad \mathtt{candidate} \in \{0, \dots, 96\}.$$
+После всех кусков `torch.cat(scores)` — матрица $903\,264 \times 97$, строки в порядке `rows`.
 
-    Код считает это за один проход по кускам: копит суммы кучек и сумму всех векторов (внутри куска во FP32, между кусками во FP64), а в конце делит на 9312 и на 903 264.
+8. **means.** `tasks / MODULUS` = 903 264 / 97 = 9312 — размер подгруппы (п. 5), поэтому
+$$\mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] = \frac{\mathtt{sums}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}]}{9312}$$
+— средний вектор подгруппы. `position_of_group` = [0, 1, 1] — номер позиции группы в `vector_sum` и `square_sum`, то есть `position` − 1: $b$ у `quotient_at_b`, $c$ у `quotient_at_c` и `answer_at_c`.
 
-7. **Доля `explained`.** Пронумеруем четвёрки кучки $Y_r$ числами $i = 1, \dots, 9312$ и назовём вектор $i$-й из них $u_{ir}$; тогда $\mu(r) = \frac{1}{9312} \sum_{i=1}^{9312} u_{ir}$. Отклонение $u_{ir}$ от общего среднего, $u_{ir} - \bar\mu$, складывается из отклонения среднего его кучки от общего и отклонения самого вектора от среднего своей кучки. Поэтому весь разброс делится на разброс между кучками и разброс внутри них:
-$$\begin{aligned} \sum_{r=0}^{96}\ \sum_{i=1}^{9312} \lVert u_{ir} - \bar\mu \rVert^2 &= \sum_{r=0}^{96}\ \sum_{i=1}^{9312} \bigl\lVert \bigl(\mu(r) - \bar\mu\bigr) + \bigl(u_{ir} - \mu(r)\bigr) \bigr\rVert^2 \\ &= \underbrace{9312 \sum_{r=0}^{96} \lVert \mu(r) - \bar\mu \rVert^2}_{\text{между кучками}} + \underbrace{\sum_{r=0}^{96}\ \sum_{i=1}^{9312} \lVert u_{ir} - \mu(r) \rVert^2}_{\text{внутри кучек}}. \end{aligned}$$
-Перекрёстные члены $2 \langle \mu(r) - \bar\mu,\ u_{ir} - \mu(r) \rangle$ в сумме по кучке дают 0, потому что $\sum_{i=1}^{9312} \bigl(u_{ir} - \mu(r)\bigr) = 0$ по определению $\mu(r)$. Доля `explained` — разброс между кучками, делённый на весь разброс. Поделим оба на $903\,264 = 97 \cdot 9312$:
-$$\text{explained} = \frac{\displaystyle \frac{1}{97} \sum_{r=0}^{96} \lVert \mu(r) - \bar\mu \rVert^2}{\displaystyle \frac{1}{903\,264} \sum_{r=0}^{96}\ \sum_{i=1}^{9312} \lVert u_{ir} - \bar\mu \rVert^2} = \frac{\text{средний квадрат отклонения среднего кучки}}{\text{средний квадрат отклонения вектора}}.$$
-Это разложение — основа дисперсионного анализа (ANOVA), а доля называется $\eta^2$, квадрат корреляционного отношения: часть дисперсии $u$, объяснённая числом $v$. Обычно $u$ — одно число; у нас это вектор, и квадраты сложены по его 128 координатам. Обе части разброса неотрицательны, поэтому доля лежит между 0 и 1. Она равна 0, когда средние всех кучек равны $\bar\mu$: в среднем вектор от $v$ не зависит. Она равна 1, когда разброса внутри кучек нет: все векторы кучки совпадают с её средним, и вектор целиком определяется числом $v$.
+9. **centered.** `vector_sum / tasks` — средний вектор всех задач; `[position_of_group]` берёт его на позиции группы, `None` повторяет его для всех 97 подгрупп:
+$$\begin{aligned} \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] = {}&\mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \\ &- \frac{\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{\mathtt{tasks}}. \end{aligned}$$
+Сумма по подгруппам равна 0: по п. 6 и 8 сумма `means` по подгруппам равна `vector_sum / 9312`, среднее вычитается 97 раз, а $\mathtt{tasks} = 97 \cdot 9312$:
+$$\begin{aligned} \sum_{\mathtt{subgroup}=0}^{96} \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] &= \frac{\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{9312} \\ &\quad - \frac{97 \cdot \mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{97 \cdot 9312} = 0. \end{aligned}$$
 
-    Пример нуля: в месте 0 у `quotient_at_b` вектор — это $e(b)$, а в каждой кучке $Y_r = \bigsqcup_c D_{r,c}$ каждое $b$ встречается 97 раз, по разу в каждой паре. Средние кучек одинаковы, доля 0 (в истории $10^{-12}$, ошибки округления).
+10. **explained.** Доля разброса между подгруппами во всём разбросе:
+$$\mathtt{explained}[\mathtt{group}][\mathtt{output}] = \frac{\text{разброс между подгруппами}}{\text{весь разброс}},$$
+$$\text{разброс между подгруппами} = 9312 \sum_{\mathtt{subgroup}=0}^{96} \lVert \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \rVert^2,$$
+$$\text{весь разброс} = \mathtt{square\_sum}[\mathtt{position} - 1, \mathtt{output}] - \frac{\lVert \mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}] \rVert^2}{\mathtt{tasks}}.$$
+Весь разброс — сумма квадратов отклонений векторов задач от их общего среднего `vector_sum / tasks`. Раскроем квадрат отклонения и сложим по задачам. Сумма $\lVert \mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}] \rVert^2$ — это `square_sum`. Удвоенное скалярное произведение суммы векторов, `vector_sum`, на среднее даёт $2 \lVert \mathtt{vector\_sum} \rVert^2 / \mathtt{tasks}$. Квадрат длины среднего, взятый `tasks` раз, даёт $\lVert \mathtt{vector\_sum} \rVert^2 / \mathtt{tasks}$. Итого $\mathtt{square\_sum} - 2 \lVert \mathtt{vector\_sum} \rVert^2 / \mathtt{tasks} + \lVert \mathtt{vector\_sum} \rVert^2 / \mathtt{tasks}$ — формула выше; индексы везде $[\mathtt{position} - 1, \mathtt{output}]$.
 
-8. **Волны.** Среднее кучки зависит от её номера: $\mu$ сопоставляет каждому $r \in \{0, \dots, 96\}$ вектор $\mu(r) \in \mathbb{R}^{128}$. Волна частоты $k$ — это $r \mapsto \mathrm{e}^{2\pi \mathrm{i} k r / 97}$: точка единичной окружности, которая с каждым шагом $r$ поворачивается на угол $2\pi k / 97$ и за 97 шагов делает $k$ оборотов, так что остаток по 97 ей не важен. Сдвиг на $c$, как в ответе $q = (x + c) \bmod 97$, лишь умножает волну на число: $\mathrm{e}^{2\pi \mathrm{i} k (r + c) / 97} = \mathrm{e}^{2\pi \mathrm{i} k c / 97}\, \mathrm{e}^{2\pi \mathrm{i} k r / 97}$. Поэтому волны удобны для сложения.
+    Отклонение вектора задачи от общего среднего складывается из `centered` её подгруппы и отклонения вектора от среднего подгруппы:
+$$\begin{aligned} &\mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}] - \frac{\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{\mathtt{tasks}} \\ &\quad = \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \\ &\qquad + \bigl(\mathtt{states}[\mathtt{output}, \mathtt{task}, \mathtt{position}] - \mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}]\bigr), \end{aligned}$$
+где `subgroup` — подгруппа задачи. Возведём в квадрат и сложим по 9312 задачам подгруппы. Квадрат `centered` даёт $9312 \lVert \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \rVert^2$. Перекрёстный член равен 0: сумма скобок по задачам подгруппы — это $\mathtt{sums}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] - 9312 \cdot \mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] = 0$ (п. 8). Остаётся сумма квадратов скобок — разброс внутри подгруппы. Сложив по подгруппам, получаем: весь разброс = разброс между подгруппами + разброс внутри подгрупп. Это разложение — основа дисперсионного анализа (ANOVA), а доля называется $\eta^2$, квадрат корреляционного отношения; обычно её считают для чисел, здесь квадраты сложены по 128 координатам.
 
-    `read` вычитает из всех $\mu(r)$ их среднее. Оно равно $\bar\mu$, потому что все кучки одного размера, 9312:
-$$\frac{1}{97} \sum_{r=0}^{96} \mu(r) = \frac{1}{97 \cdot 9312} \sum_{r=0}^{96}\ \sum_{\omega \in Y_r} u_\omega = \frac{1}{903\,264} \sum_{\omega \in D} u_\omega = \bar\mu.$$
-Первое равенство — определение $\mu(r)$ (п. 6), второе — $D = Y_0 \sqcup \dots \sqcup Y_{96}$ и $97 \cdot 9312 = 903\,264$. Остаток $\mu(r) - \bar\mu$ раскладывается по волнам дискретным преобразованием Фурье (БПФ, `torch.fft.fft`), по каждой из 128 координат:
-$$\hat\mu_k = \sum_{r=0}^{96} \bigl(\mu(r) - \bar\mu\bigr)\, \mathrm{e}^{-2\pi \mathrm{i} k r / 97},\qquad \mu(r) - \bar\mu = \frac{1}{97} \sum_{k=0}^{96} \hat\mu_k\, \mathrm{e}^{2\pi \mathrm{i} k r / 97}.$$
-Вторая формула верна, потому что $\sum_{r=0}^{96} \mathrm{e}^{2\pi \mathrm{i} m r / 97}$ равна 97 при $m \equiv 0$ и 0 иначе: это геометрическая прогрессия со знаменателем $\mathrm{e}^{2\pi \mathrm{i} m / 97} \neq 1$. Энергия частоты $k$ — $\lVert \hat\mu_k \rVert^2$, сумма квадратов модулей по 128 координатам. У частоты 0 она равна 0: среднее вычтено.
+    Обе части неотрицательны, поэтому `explained` лежит между 0 и 1. Она равна 0, когда все `centered` нулевые: среднее вектора от подгруппы не зависит. Она равна 1, когда разброса внутри подгрупп нет: вектор целиком определяется подгруппой.
 
-    Пример на модуле 7: $\varphi(r) = \cos(2\pi \cdot 2 r / 7) = \frac{1}{2} \mathrm{e}^{2\pi \mathrm{i} \cdot 2 r / 7} + \frac{1}{2} \mathrm{e}^{-2\pi \mathrm{i} \cdot 2 r / 7}$ — сумма волн частот 2 и $-2 \equiv 5$, каждая с множителем $\frac{1}{2}$. По второй формуле, с 7 вместо 97, $\hat\varphi_k$ — это 7, умноженное на множитель волны $k$: $\hat\varphi_2 = \hat\varphi_5 = 7/2$, остальные $\hat\varphi_k = 0$. Энергия делится поровну между частотами 2 и 5.
+    Пример нуля: в выходе 0 у `quotient_at_b` вектор задачи — это $e(b)$. В подгруппе каждое $b$ встречается 97 раз, по разу в каждом $D_{\mathtt{subgroup},\,c}$, поэтому $\mathtt{sums}[0][0, \mathtt{subgroup}] = 97 \sum_{b=1}^{96} e(b)$ во всех подгруппах, `means` одинаковы, `centered` = 0 и `explained` = 0. В истории там от $10^{-12}$ до $3{,}2 \cdot 10^{-11}$ — ошибки округления.
 
-9. **Характеры.** Для умножения нужны другие координаты. Сначала на модуле 7. Будем умножать на 3 и брать остаток:
+11. **result.** Для каждой группы `group` с ключом `key` `read` кладёт в `result[key]`:
+    - `explained` — `explained[group]`, 9 чисел, по одному на выход;
+    - `waves` — `spectrum(means[group], MODULUS)`, по 48 долей на выход (п. 12, 14);
+    - `characters` — `spectrum(means[group][:, POWERS_OF_5], NONZERO)`, тоже по 48 (п. 13, 14).
+
+12. **spectrum: волны.** Здесь `values` = `means[group]`, `period` = `MODULUS` = 97. `values.mean(-2, keepdim=True)` — среднее по 97 подгруппам; по п. 6 и 8 оно равно
+$$\begin{aligned} \frac{1}{97} \sum_{\mathtt{subgroup}=0}^{96} \mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] &= \frac{\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{97 \cdot 9312} \\ &= \frac{\mathtt{vector\_sum}[\mathtt{position} - 1, \mathtt{output}]}{\mathtt{tasks}}, \end{aligned}$$
+так что `values` минус среднее — это `centered[group]` (п. 9). `torch.fft.fft(..., dim=-2)` — дискретное преобразование Фурье по подгруппам, `.abs().square().sum(-1)` — квадраты модулей, сложенные по 128 координатам. Для каждой частоты `frequency` от 0 до 96
+$$\mathtt{energy}[\mathtt{output}, \mathtt{frequency}] = \Bigl\lVert \sum_{\mathtt{subgroup}=0}^{96} \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}]\, \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97} \Bigr\rVert^2;$$
+у комплексного вектора $\lVert \cdot \rVert^2$ — сумма квадратов модулей координат.
+
+    Число $\mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97} = \cos(2\pi\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97) + \mathrm{i} \sin(2\pi\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97)$ — точка единичной окружности. С каждым шагом `subgroup` она поворачивается на угол $2\pi\,\mathtt{frequency} / 97$ и за 97 шагов делает `frequency` оборотов, поэтому остаток по 97 ей не важен: $\mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency}} = 1$. Это волна частоты `frequency`. Волна суммы — произведение волн слагаемых, и так как $q \equiv \mathtt{quotient} + c \pmod{97}$,
+$$\mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot q / 97} = \mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{quotient} / 97} \cdot \mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot c / 97}:$$
+волны — координаты сложения.
+
+    Волны разных частот ортогональны. Для двух чисел из $0, \dots, 96$
+$$\sum_{\mathtt{frequency}=0}^{96} \mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot (\mathtt{subgroup} - \mathtt{subgroup}') / 97} = \begin{cases} 97, & \mathtt{subgroup} = \mathtt{subgroup}', \\ 0 & \text{иначе}, \end{cases}$$
+и так же по `subgroup` при двух частотах `frequency`, `frequency′`. При равенстве все 97 слагаемых равны 1. Иначе это геометрическая прогрессия со знаменателем $\mathrm{e}^{2\pi\mathrm{i}(\mathtt{subgroup} - \mathtt{subgroup}')/97} \ne 1$ (разность от $-96$ до 96 и не 0), и её сумма $\bigl(\mathrm{e}^{2\pi\mathrm{i}(\mathtt{subgroup} - \mathtt{subgroup}')} - 1\bigr) / \bigl(\mathrm{e}^{2\pi\mathrm{i}(\mathtt{subgroup} - \mathtt{subgroup}')/97} - 1\bigr)$ равна 0, потому что $\mathrm{e}^{2\pi\mathrm{i}(\mathtt{subgroup} - \mathtt{subgroup}')} = 1$.
+
+    Отсюда энергия всех частот вместе. Раскроем квадрат модуля (векторы `centered` вещественны) и сложим по частотам:
+$$\begin{aligned} &\sum_{\mathtt{frequency}=0}^{96} \mathtt{energy}[\mathtt{output}, \mathtt{frequency}] \\ &\quad = \sum_{\mathtt{subgroup},\ \mathtt{subgroup}'} \bigl\langle \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}],\ \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}'] \bigr\rangle \\ &\qquad\quad \cdot \sum_{\mathtt{frequency}=0}^{96} \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot (\mathtt{subgroup} - \mathtt{subgroup}') / 97} \\ &\quad = 97 \sum_{\mathtt{subgroup}=0}^{96} \lVert \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \rVert^2 \end{aligned}$$
+— это $97 / 9312$ разброса между подгруппами (п. 10). Значит, доля частоты, `energy` делённая на сумму `energy` по частотам, — это часть разброса между подгруппами, которую несёт её волна. У частоты 0 энергия 0 по п. 9:
+$$\mathtt{energy}[\mathtt{output}, 0] = \Bigl\lVert \sum_{\mathtt{subgroup}=0}^{96} \mathtt{centered}[\mathtt{group}][\mathtt{output}, \mathtt{subgroup}] \Bigr\rVert^2 = 0.$$
+
+13. **POWERS_OF_5: характеры.** Для умножения нужен другой порядок подгрупп. Сначала на модуле 7. Будем умножать на 3 и брать остаток:
 $$\begin{gathered} 3^0 = 1,\quad 3^1 = 3,\quad 3^2 = 9 \equiv 2,\quad 3^3 \equiv 2 \cdot 3 = 6, \\ 3^4 \equiv 6 \cdot 3 = 18 \equiv 4,\quad 3^5 \equiv 4 \cdot 3 = 12 \equiv 5,\quad 3^6 \equiv 5 \cdot 3 = 15 \equiv 1. \end{gathered}$$
-Ряд $1, 3, 2, 6, 4, 5$ содержит каждое ненулевое число ровно по разу, а $3^6 \equiv 1$ замыкает круг. Умножим весь ряд на 3: каждое $3^j$ станет следующим, $3^{j + 1}$, а последнее $3^5$ — первым, $3^6 \equiv 1$. Получится $3, 2, 6, 4, 5, 1$ — тот же ряд, сдвинутый по кругу на одну позицию. В этом порядке умножение становится сдвигом, а для сдвигов уже есть волны из п. 8. Число, степени которого дают все ненулевые остатки, называется *первообразным корнем*: для 7 это 3.
+Ряд $1, 3, 2, 6, 4, 5$ содержит каждое ненулевое число по разу. Умножение на 3 переводит каждый член в следующий, а последний, $3^5$, в $3^6 \equiv 1$: получается $3, 2, 6, 4, 5, 1$ — тот же ряд, сдвинутый по кругу на одну позицию. В этом порядке умножение — сдвиг, а для сдвигов есть волны.
 
-    С 97 то же самое, с числом 5. Умножая на 5 и беря остаток, получаем $5^0, 5^1, \dots, 5^{95} \equiv 1, 5, 25, 28, 43, 21, \dots$: 96 разных ненулевых чисел, то есть все числа $1, \dots, 96$, а $5^{96} \equiv 1$ замыкает круг. Это прямой счёт; в коде его можно повторить, `len(set(POWERS_OF_5.tolist())) == 96`. Значит, 5 — первообразный корень по модулю 97, и каждое $r \neq 0$ единственным образом записывается как $r = 5^j \bmod 97$, $j \in \{0, \dots, 95\}$. Умножение становится сложением показателей, $5^j \cdot 5^{j'} = 5^{j + j'}$, а так как $5^{96} \equiv 1$, показатель можно уменьшать на 96: показатели складываются по модулю 96.
+    С 97 то же с числом 5. `POWERS_OF_5[exponent]` $= 5^{\mathtt{exponent}} \bmod 97$ при `exponent` от 0 до 95: $1, 5, 25, 28, 43, 21, \dots$ Все 96 чисел разные и ненулевые — это прямой счёт, `len(set(POWERS_OF_5.tolist())) == 96`, — то есть это все числа $1, \dots, 96$, и $5^{96} \equiv 1$. Каждое ненулевое `subgroup` единственным образом равно `POWERS_OF_5[exponent]`, а умножение складывает показатели: $5^{\mathtt{exponent}} \cdot 5^{\mathtt{exponent}'} = 5^{\mathtt{exponent} + \mathtt{exponent}'}$, и так как $5^{96} \equiv 1$, по модулю 96. Характер частоты `frequency` — волна по показателю, $\mathtt{exponent} \mapsto \mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{exponent} / 96}$. Умножение числа на $5^{\mathtt{exponent}'}$ лишь умножает характер на $\mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{exponent}' / 96}$: характеры — координаты умножения, а $a/b$ — это $a$, умноженное на $b^{-1}$.
 
-    Характер частоты $k$ — волна по показателю: $5^j \mapsto \mathrm{e}^{2\pi \mathrm{i} k j / 96}$. Умножение на $5^{j'}$ лишь умножает его на число,
-$$5^j \cdot 5^{j'} = 5^{j + j'} \mapsto \mathrm{e}^{2\pi \mathrm{i} k (j + j') / 96} = \mathrm{e}^{2\pi \mathrm{i} k j / 96} \cdot \mathrm{e}^{2\pi \mathrm{i} k j' / 96},$$
-а уменьшение показателя на 96 ничего не меняет: $\mathrm{e}^{2\pi \mathrm{i} k \cdot 96 / 96} = 1$.
+    `means[group][:, POWERS_OF_5]` переставляет подгруппы в порядке $5^0, 5^1, \dots, 5^{95}$; подгруппа 0 выпадает, 0 — не степень 5. В `spectrum(..., NONZERO)` поэтому при `exponent` от 0 до 95
+$$\mathtt{values}[\mathtt{output}, \mathtt{exponent}] = \mathtt{means}[\mathtt{group}][\mathtt{output}, \mathtt{POWERS\_OF\_5}[\mathtt{exponent}]].$$
+`spectrum` вычитает среднее этих 96 векторов — оно не равно `vector_sum / tasks`, в нём нет подгруппы 0 — и раскладывает по показателю с периодом 96:
+$$\begin{aligned} \mathtt{energy}[\mathtt{output}, \mathtt{frequency}] = \Bigl\lVert \sum_{\mathtt{exponent}=0}^{95} \Bigl( &\mathtt{values}[\mathtt{output}, \mathtt{exponent}] \\ &- \frac{1}{96} \sum_{\mathtt{exponent}'=0}^{95} \mathtt{values}[\mathtt{output}, \mathtt{exponent}'] \Bigr) \\ &\cdot \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{exponent} / 96} \Bigr\rVert^2. \end{aligned}$$
+Всё сказанное в п. 12 о волнах верно и здесь, с 96 вместо 97 и `exponent` вместо `subgroup`.
 
-    `read` переставляет средние в порядке $\mu(5^0), \mu(5^1), \dots, \mu(5^{95})$ (кучка $Y_0$ выпадает: у нуля нет показателя), вычитает их среднее
-$$\bar\mu' = \frac{1}{96} \sum_{j=0}^{95} \mu(5^j)$$
-— оно не равно $\bar\mu$, потому что в нём нет кучки $Y_0$ — и раскладывает БПФ с периодом 96:
-$$\check\mu_k = \sum_{j=0}^{95} \bigl(\mu(5^j) - \bar\mu'\bigr)\, \mathrm{e}^{-2\pi \mathrm{i} k j / 96},\qquad k \in \{0, \dots, 95\}.$$
-Всё сказанное в п. 8 о волнах верно и здесь, с 96 вместо 97.
+14. **fold.** `spectrum` делит энергию каждой частоты на сумму энергий всех частот — доли `share` с суммой 1 — и передаёт их в `fold(share, period)`. Там `frequency` = 1, …, 48 и $\mathtt{mirror} = (\mathtt{period} - \mathtt{frequency}) \bmod \mathtt{period}$; к доле частоты прибавляется доля `mirror`, если `mirror` $\ne$ `frequency`.
 
-10. **Сжатие спектра.** Энергия каждой частоты делится на сумму энергий всех частот: получаются доли с суммой 1.
+    У зеркальной частоты та же энергия. Так как $\mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{subgroup}} = 1$,
+$$\mathrm{e}^{-2\pi\mathrm{i}\,(97 - \mathtt{frequency}) \cdot \mathtt{subgroup} / 97} = \mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97},$$
+и при вещественных `centered` сумма в `energy[output, 97 − frequency]` — комплексно сопряжённая к сумме в `energy[output, frequency]`, с теми же модулями. Вместе две частоты дают косинус и синус одной: $\cos(2\pi\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97) = \frac{1}{2}\bigl(\mathrm{e}^{2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97} + \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97}\bigr)$, а синус — та же разность, делённая на $2\mathrm{i}$. С периодом 96 и `exponent` так же.
 
-    Частоты $k$ и $97 - k$ — одна и та же волна, пройденная в обратную сторону: $\mathrm{e}^{2\pi \mathrm{i} (97 - k) r / 97} = \mathrm{e}^{2\pi \mathrm{i} r}\, \mathrm{e}^{-2\pi \mathrm{i} k r / 97} = \mathrm{e}^{-2\pi \mathrm{i} k r / 97}$, потому что $r$ целое. Энергия у них одна и та же, потому что все $\mu(r) - \bar\mu$ вещественны:
-$$\hat\mu_{97 - k} = \sum_{r=0}^{96} \bigl(\mu(r) - \bar\mu\bigr)\, \mathrm{e}^{2\pi \mathrm{i} k r / 97} = \overline{\hat\mu_k},\qquad \lVert \hat\mu_{97 - k} \rVert = \lVert \hat\mu_k \rVert.$$
-Вместе они описывают $\cos$ и $\sin$ частоты $k$, потому что $\cos\theta = \frac{1}{2}\bigl(\mathrm{e}^{\mathrm{i}\theta} + \mathrm{e}^{-\mathrm{i}\theta}\bigr)$ и $\sin\theta = \frac{1}{2\mathrm{i}}\bigl(\mathrm{e}^{\mathrm{i}\theta} - \mathrm{e}^{-\mathrm{i}\theta}\bigr)$: в примере на модуле 7 частоты 2 и 5 вместе дали $\cos(2\pi \cdot 2 r / 7)$.
+    При `period` = 97 пары $(1, 96), (2, 95), \dots, (48, 49)$ покрывают все ненулевые частоты по разу. При `period` = 96 пары $(1, 95), \dots, (47, 49)$, а частота 48 зеркальна сама себе, $96 - 48 = 48$, и берётся один раз: `torch.where` прибавляет 0. Частота 0 не берётся, её энергия 0 (п. 12). Поэтому 48 долей в сумме дают 1.
 
-    Поэтому частоты складываются парами. При периоде 97 пары $(1, 96), (2, 95), \dots, (48, 49)$ покрывают все ненулевые частоты, каждую один раз, и остаются частоты $1, \dots, 48$:
-$$\text{waves}_k = \frac{\lVert \hat\mu_k \rVert^2 + \lVert \hat\mu_{97 - k} \rVert^2}{\sum_{k'=0}^{96} \lVert \hat\mu_{k'} \rVert^2},\qquad k \in \{1, \dots, 48\}.$$
-У характеров пары $(1, 95), \dots, (47, 49)$, а частота 48 зеркальна сама себе ($96 - 48 = 48$) и берётся один раз. Частота 0 не берётся: её энергия 0 (п. 8; у характеров так же, $\check\mu_0 = \sum_j \bigl(\mu(5^j) - \bar\mu'\bigr) = 0$). Поэтому 48 долей в сумме дают 1. Итог: у каждого вопроса в каждом месте доля `explained` и два спектра по 48 долей, `waves` и `characters`.
+    Пример — `test_spectra_read_a_wave_and_a_character`: у `wave` 97 векторов из двух координат, $\cos(2\pi \cdot 5 \cdot \mathtt{subgroup} / 97)$ и $\sin(2\pi \cdot 5 \cdot \mathtt{subgroup} / 97)$. Их среднее 0 (п. 12, частоты 5 и 92 не 0). Косинус — половина волны частоты 5 плюс половина волны частоты $-5 \equiv 92$; по ортогональности (п. 12) его сумма с $\mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{subgroup} / 97}$ равна $97/2$ при `frequency` = 5 и 92 и 0 при остальных. У синуса так же, $97 / (2\mathrm{i})$ и $-97 / (2\mathrm{i})$. Энергии частот 5 и 92 — по $(97/2)^2 + (97/2)^2 = 97^2 / 2$, остальных — 0, доли — по $\frac{1}{2}$, и после `fold` у частоты 5 доля 1: `spectrum(wave, MODULUS)[4]` = 1, номер 4 — это частота 5.
 
-11. **Оценки модели.** Тот же прогон даёт $h_c$ в последнем месте, а из него оценки всех 97 кандидатов, как при обучении: $z = h_c\,\bigl(e(0)\ \cdots\ e(96)\bigr)$. Всего матрица $903\,264 \times 97$. У каждой четвёрки из её 97 оценок вычитается их среднее. На ответ это не влияет: если ко всем оценкам прибавить одно и то же число $\alpha$, то
-$$\frac{\exp(z_n + \alpha)}{\sum_{n'} \exp(z_{n'} + \alpha)} = \frac{\exp\alpha \cdot \exp z_n}{\exp\alpha \cdot \sum_{n'} \exp z_{n'}} = p_n,$$
-и наибольшая оценка остаётся наибольшей. Общая энергия $S$ — сумма квадратов всех центрированных оценок:
-$$\tilde z_n = z_n - \frac{1}{97} \sum_{n'=0}^{96} z_{n'},\qquad S = \sum_{\omega \in D} \sum_{n=0}^{96} \tilde z_n(\omega)^2.$$
+15. **through: оценки.** `through(torch.cat(scores))` сначала вычитает из 97 оценок каждой задачи их среднее; дальше `scores` — центрированные оценки. На вероятности это не влияет: числитель и знаменатель softmax из начала статьи умножаются на одно и то же число, $\exp$ от минус среднего, а наибольшая оценка остаётся наибольшей. Общая энергия — сумма квадратов всех центрированных оценок:
+$$\mathtt{total\_energy} = \sum_{\mathtt{task}} \sum_{\mathtt{candidate}=0}^{96} \mathtt{scores}[\mathtt{task}, \mathtt{candidate}]^2.$$
 
-12. **Таблица $G$.** Оценки усредняются по четвёркам каждой пары $D_{x,c}$, их 96, по одной на каждое $b$:
-$$G[x, c, n] = \frac{1}{96} \sum_{\omega \in D_{x,c}} \tilde z_n(\omega) = \frac{1}{96} \sum_{b=1}^{96} \tilde z_n\bigl(x b \bmod 97,\ b,\ c\bigr),$$
-получается таблица $97 \times 97 \times 97$ по $x$, $c$ и кандидату $n$. В коде $x = \frac{a}{b} \bmod 97$ берётся из строки с теми же $a$, $b$ и $c = 0$: там $q = (x + 0) \bmod 97 = x$. Строки идут по $a$ и $b$, а при них по $c$ от 0 до 96, поэтому строки с $c = 0$ — каждая 97-я.
+16. **mean_score.** `table()[0][::MODULUS, 3]` — столбец $q$ каждой 97-й строки таблицы. Строки идут по $a$ и $b$, а при них по $c$ от 0 до 96, поэтому каждая 97-я строка — с $c = 0$, и там $q = (x + 0) \bmod 97 = x$: так получается `quotient` каждого из $97 \cdot 96 = 9312$ сочетаний $(a, b)$. `scores.view(-1, MODULUS, MODULUS)` раскладывает оценки по $(a, b)$, $c$ и кандидату; `index_add_(0, quotient, ...)` складывает оценки всех $(a, b)$ с одним `quotient`, их 96, по одному $a = \mathtt{quotient} \cdot b \bmod 97$ на каждое $b$; деление на `NONZERO` = 96 даёт среднее:
+$$\mathtt{mean\_score}[\mathtt{quotient}, c, \mathtt{candidate}] = \frac{1}{96} \sum_{\mathtt{task} \in D_{\mathtt{quotient},\,c}} \mathtt{scores}[\mathtt{task}, \mathtt{candidate}],$$
+таблица $97 \times 97 \times 97$.
 
-13. **Спектры оценок.** При каждых $c$ и $n$ таблица $G$ — функция от $x$. Она раскладывается по $x$ так же, как средние: по волнам с периодом 97 и по характерам с периодом 96. Энергия частоты суммируется по всем $c$ и $n$ и делится на $S$:
-$$\hat G_k[c, n] = \sum_{x=0}^{96} G[x, c, n]\, \mathrm{e}^{-2\pi \mathrm{i} k x / 97},\qquad \check G_k[c, n] = \sum_{j=0}^{95} G[5^j, c, n]\, \mathrm{e}^{-2\pi \mathrm{i} k j / 96},$$
-$$\frac{96}{97} \cdot \frac{\sum_{c, n} |\hat G_k[c, n]|^2}{S},\qquad \frac{\sum_{c, n} |\check G_k[c, n]|^2}{S},$$
-затем частоты складываются с зеркальными, как в п. 10.
+17. **waves и characters оценок.** При каждых $c$ и `candidate` `mean_score` — функция от `quotient`. Она раскладывается так же, как средние: по волнам `quotient` с периодом 97 и, через `mean_score[POWERS_OF_5]`, по характерам с периодом 96. Квадраты модулей складываются по всем $c$ и `candidate` и делятся на `total_energy`; для `waves`
+$$\begin{aligned} \frac{96}{97} \cdot \frac{1}{\mathtt{total\_energy}} \sum_{c,\ \mathtt{candidate}} \Bigl| \sum_{\mathtt{quotient}=0}^{96} &\mathtt{mean\_score}[\mathtt{quotient}, c, \mathtt{candidate}] \\ &\cdot \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{quotient} / 97} \Bigr|^2, \end{aligned}$$
+для `characters`
+$$\begin{aligned} \frac{1}{\mathtt{total\_energy}} \sum_{c,\ \mathtt{candidate}} \Bigl| \sum_{\mathtt{exponent}=0}^{95} &\mathtt{mean\_score}[\mathtt{POWERS\_OF\_5}[\mathtt{exponent}], c, \mathtt{candidate}] \\ &\cdot \mathrm{e}^{-2\pi\mathrm{i}\,\mathtt{frequency} \cdot \mathtt{exponent} / 96} \Bigr|^2, \end{aligned}$$
+затем `fold`, как в п. 14.
 
-    Откуда множители. Заменим оценки каждой четвёрки средними её пары, $G[x, c, n]$, — как в п. 7 векторы средними кучек. Как и там, энергия распадается на энергию замены и разброс внутри пар:
-$$S = \sum_{x, c}\ \sum_{\omega \in D_{x,c}} \sum_{n=0}^{96} \tilde z_n(\omega)^2 = 96 \sum_{x, c, n} G[x, c, n]^2 + \sum_{x, c}\ \sum_{\omega \in D_{x,c}} \sum_{n=0}^{96} \bigl(\tilde z_n(\omega) - G[x, c, n]\bigr)^2,$$
-где 96 — число четвёрок пары. Энергию замены раскладываем по частотам равенством Парсеваля: при каждых $c$ и $n$
-$$\sum_{k=0}^{96} |\hat G_k|^2 = \sum_{x, x'} G[x]\, G[x'] \sum_{k=0}^{96} \mathrm{e}^{-2\pi \mathrm{i} k (x - x') / 97} = 97 \sum_{x} G[x]^2,$$
-потому что внутренняя сумма равна 97 при $x = x'$ и 0 иначе (п. 8). Значит, $96 \sum_x G[x]^2 = \frac{96}{97} \sum_k |\hat G_k|^2$, и частота $k$ несёт энергию $\frac{96}{97} \sum_{c, n} |\hat G_k[c, n]|^2$. У характеров то же с периодом 96, но без $x = 0$: $96 \sum_j G[5^j]^2 = \frac{96}{96} \sum_k |\check G_k|^2$, отсюда множитель 1.
+    Откуда множители. Заменим оценки каждой задачи средним её $D_{\mathtt{quotient},\,c}$, `mean_score`. Как в п. 10, `total_energy` — энергия замены плюс сумма квадратов отклонений оценок от `mean_score`: перекрёстный член равен 0, потому что `mean_score` — среднее оценок по $D_{\mathtt{quotient},\,c}$. Энергия замены равна
+$$96 \sum_{\mathtt{quotient},\ c,\ \mathtt{candidate}} \mathtt{mean\_score}[\mathtt{quotient}, c, \mathtt{candidate}]^2,$$
+где 96 — число задач в $D_{\mathtt{quotient},\,c}$. По п. 12, с `quotient` вместо `subgroup`, при каждых $c$ и `candidate` сумма квадратов модулей по 97 частотам равна 97, умноженному на сумму квадратов `mean_score` по `quotient`. Поэтому энергия замены — это $\frac{96}{97}$ суммы по частотам: отсюда множитель $96/97$ у `waves`. У `characters` то же по 96 показателям, без `quotient` = 0: $96 / 96 = 1$.
 
-    Частота 0 — это $\hat G_0[c, n] = \sum_x G[x, c, n]$, то есть 97, умноженное на среднее $G$ по $x$: часть $G$, которая от $x$ не зависит. Она снова не берётся. Сумма остальных долей — энергия замены без этой части, делённая на $S$. Она не больше энергии замены, а та по разложению выше не больше $S$. Поэтому в сумме доли не больше 1.
+    Частота 0 у `waves` — это $\sum_{\mathtt{quotient}} \mathtt{mean\_score}[\mathtt{quotient}, c, \mathtt{candidate}]$, 97, умноженное на среднее по `quotient`: часть `mean_score`, которая от `quotient` не зависит; у `characters` — то же по 96 ненулевым `quotient`. `fold` её не берёт. Остальные доли в сумме не больше энергии замены, делённой на `total_energy`, а та не больше 1. В конце обучения сумма `waves` — 0,945, `characters` — 0,934.
 
-14. **Часы.** Последнее число — какая часть оценок зависит только от расстояния кандидата $n$ до правильного ответа $q = (x + c) \bmod 97$, то есть от $t = (n - x - c) \bmod 97$. Кандидат на расстоянии $t$ — это $n = (x + c + t) \bmod 97$. Для каждого $t$ оценки на этом расстоянии усредняются по всем $x$ и $c$:
-$$F(t) = \frac{1}{97^2} \sum_{x, c} G\bigl[x, c, (x + c + t) \bmod 97\bigr],\qquad \text{clock} = \frac{903\,264 \sum_{t=0}^{96} F(t)^2}{S}.$$
-$F(0)$ — средняя оценка правильного ответа, $F(t)$ — кандидата, отстоящего от него на $t$ делений по кругу из 97.
+18. **clock.** `numbers` — числа 0, …, 96, и
+$$\mathtt{candidate\_at\_distance}[\mathtt{quotient}, c, \mathtt{distance}] = (\mathtt{quotient} + c + \mathtt{distance}) \bmod 97$$
+— кандидат на расстоянии `distance` от ответа $q = (\mathtt{quotient} + c) \bmod 97$ по кругу из 97 делений. `gather` берёт его оценку из `mean_score`, `.mean((0, 1))` усредняет по `quotient` и $c$:
+$$\begin{aligned} &\mathtt{score\_at\_distance}[\mathtt{distance}] \\ &\quad = \frac{1}{97^2} \sum_{\mathtt{quotient},\ c} \mathtt{mean\_score}[\mathtt{quotient}, c, (\mathtt{quotient} + c + \mathtt{distance}) \bmod 97], \end{aligned}$$
+$$\mathtt{clock} = \frac{\mathtt{tasks} \cdot \sum_{\mathtt{distance}=0}^{96} \mathtt{score\_at\_distance}[\mathtt{distance}]^2}{\mathtt{total\_energy}}.$$
+`score_at_distance[0]` — средняя оценка правильного ответа, `score_at_distance[distance]` — кандидата, отстоящего от него на `distance` делений.
 
-    Откуда множитель $903\,264$. $G$ — среднее по 96 четвёркам пары, а пар $97^2$, поэтому $F(t)$ — среднее центрированной оценки по всем $96 \cdot 97^2 = 903\,264$ четвёркам, у каждой взят кандидат на расстоянии $t$. Заменим оценку каждой четвёрки пары $D_{x,c}$ для каждого кандидата $n$ на $F(t)$ с $t = (n - x - c) \bmod 97$. Когда $n$ пробегает $0, \dots, 96$, $t$ пробегает те же 97 значений по разу, поэтому энергия замены
-$$\sum_{x, c}\ \sum_{\omega \in D_{x,c}} \sum_{n=0}^{96} F\bigl((n - x - c) \bmod 97\bigr)^2 = 97^2 \cdot 96 \sum_{t=0}^{96} F(t)^2 = 903\,264 \sum_{t=0}^{96} F(t)^2.$$
-`clock` — доля этой энергии в $S$. Как в п. 7, $S$ — это энергия замены плюс разброс оценок вокруг $F(t)$ внутри групп с одним $t$, поэтому `clock` лежит между 0 и 1.
+    Откуда `tasks`. `mean_score` — среднее по 96 задачам $D_{\mathtt{quotient},\,c}$, а сочетаний `quotient` и $c$ всего $97^2$, поэтому `score_at_distance[distance]` — среднее по всем $96 \cdot 97^2 = 903\,264$ задачам оценки кандидата на расстоянии `distance`. Заменим оценку каждой задачи для каждого кандидата `candidate` на $\mathtt{score\_at\_distance}[(\mathtt{candidate} - \mathtt{quotient} - c) \bmod 97]$. Когда `candidate` пробегает $0, \dots, 96$, $(\mathtt{candidate} - \mathtt{quotient} - c) \bmod 97$ пробегает те же 97 значений по разу, поэтому энергия замены
+$$\begin{aligned} &\sum_{\mathtt{task}} \sum_{\mathtt{candidate}=0}^{96} \mathtt{score\_at\_distance}[(\mathtt{candidate} - \mathtt{quotient} - c) \bmod 97]^2 \\ &\quad = \mathtt{tasks} \cdot \sum_{\mathtt{distance}=0}^{96} \mathtt{score\_at\_distance}[\mathtt{distance}]^2, \end{aligned}$$
+где `quotient` и $c$ — задачи `task`. Как в п. 10, `total_energy` — эта энергия плюс сумма квадратов отклонений оценок от `score_at_distance` их расстояния: перекрёстный член равен 0, потому что `score_at_distance[distance]` — среднее по всем задачам оценок на расстоянии `distance`. Поэтому `clock` лежит между 0 и 1. Если `clock` = 1, оценка кандидата зависит только от расстояния до ответа, как стрелка часов с 97 делениями; в конце обучения `clock` = 0,868.
 
-15. **Результат.** Словарь: для `quotient_at_b`, `quotient_at_c`, `answer_at_c` в каждом из 9 мест доля `explained` и спектры `waves`, `characters` по 48 долей; плюс спектры оценок `waves`, `characters` по 48 долей и число `clock`. `train` дописывает его в историю вместе с номером шага.
+19. **Результат.** `read` возвращает `result | through(...)`: для `quotient_at_b`, `quotient_at_c` и `answer_at_c` — `explained`, `waves` и `characters` по 9 выходам; и `waves`, `characters` по 48 долей и `clock` оценок. `train` добавляет к ним `update`, номер обновления, и дописывает в `history["readings"]`.
