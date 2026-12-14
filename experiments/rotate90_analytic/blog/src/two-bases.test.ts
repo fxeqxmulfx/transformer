@@ -36,6 +36,8 @@ import {
 } from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
+import pytorch from "../../../capri_milli_mixed/python/two_bases.py?raw";
+import project from "../../../capri_milli_mixed/python/pyproject.toml?raw";
 
 describe("the two bases", () => {
   it("gives every Gauss sum of a nontrivial character and a nonconstant wave the size √97", () => {
@@ -123,6 +125,12 @@ describe("the note", () => {
     expect(twoBases.sections[0].title).toBe("TL;DR");
     const text = JSON.stringify(twoBases);
     expect(text).not.toMatch(/NaN|undefined|Infinity|\[object|\$\{/);
+  });
+
+  it("ends with the PyTorch seed and its dependencies, each file in full", () => {
+    const listings = twoBases.sections.flatMap(({ listing }) => (listing ? [listing] : []));
+    expect(listings.map((listing) => listing.text)).toEqual([pytorch, project]);
+    expect(twoBases.sections.slice(-2).map((section) => section.listing?.text)).toEqual([pytorch, project]);
   });
 });
 

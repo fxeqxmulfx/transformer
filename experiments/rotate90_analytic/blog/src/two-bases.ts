@@ -54,6 +54,8 @@ import {
   runsOf,
 } from "./two-bases-facts.ts";
 import type { PairsRun } from "./two-bases-pairs.ts";
+import pytorch from "../../../capri_milli_mixed/python/two_bases.py?raw";
+import project from "../../../capri_milli_mixed/python/pyproject.toml?raw";
 
 const { fixed, int, scientific } = numbers("en");
 const pct = (x: number, digits = 0) => `${(100 * x).toFixed(digits)}%`;
@@ -194,7 +196,7 @@ export const twoBases: Article = {
   lead: "Division wants Dirichlet's characters, addition wants Fourier's waves, and no function is simple in both. Trained on (a / b + c) mod 97 with a little weight decay, a four-block network pays for the change of basis and adds on a clock that answers pairs it never saw. Without decay it mostly keeps the characters, learns the addition pair by pair, and a pair hidden whole is a guess to it.",
   topic: "experiments",
   createdAt: "2026-12-14T02:09:57Z",
-  updatedAt: "2026-12-14T11:38:00Z",
+  updatedAt: "2026-12-14T14:00:00Z",
   minutes: 40,
   sections: [
     {
@@ -383,6 +385,20 @@ export const twoBases: Article = {
         `Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. Without decay a network can avoid paying, and most do. A little weight decay changes that: ${decayedWaves.length} runs of ${decayed.length} pay, and end on a clock that answers pairs it never saw. Why decay tips the balance we have not measured: H2, that the clock needs fewer weights, is the answer grokking studies suggest, not one we checked. And the runs without decay leave a puzzle of their own. Hiding just over 5% of the pairs kept half of the recipe's seeds from generalizing at all. Why should missing pairs make the road of characters harder to start?`,
       ],
       sources: [{ label: "Lean: Transformer.TwoBases, the note's arguments module by module", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases.lean" }],
+    },
+    {
+      title: "Appendix: one seed in PyTorch",
+      paragraphs: [
+        "Does the main result depend on our Rust trainer? To check, we wrote the model, the recipe and the readings again in PyTorch, in one file, and trained the hardest setting: 500 pairs (x, c) hidden, decay 0.01 at the rate 10⁻². The file draws its own split, so its hidden pairs are not those of the Rust runs. It trains in BF16 with FP32 masters, each update one CUDA graph of 0.98 ms of GPU time on an RTX 5070 Ti, and a whole run of 2,000 epochs with its readings takes about nine minutes.",
+        "We trained seed 0 three times, and every run ended above 99% of its hidden pairs. The run we kept answers every one of the 903,264 triples, and the additive clock holds 90% of its scores. It also took the two roads one after the other: six characters of x carried up to 80% of its scores at update 20,000, and the hidden pairs went from 10% to 99% between updates 130,000 and 151,000. Its readings say where the basis changes, on this one seed: at the position of b the quotient stays a character after every write, unlike seed 1 of the random half, and the waves of s = x + c appear at the position of c only after the last feed-forward layer. Read on the last weights of a Rust run, the file's readings agree with the Rust analysis to 2 · 10⁻⁴. The file follows in full; with uv, run it as uv run two_bases.py.",
+      ],
+      listing: { label: "experiments/capri_milli_mixed/python/two_bases.py", text: pytorch },
+      sources: [{ label: "Source: two_bases.py and its tests", href: "https://github.com/fxeqxmulfx/transformer/tree/main/experiments/capri_milli_mixed/python" }],
+    },
+    {
+      title: "Appendix: its dependencies",
+      paragraphs: ["The project file uv reads: Python 3.14, PyTorch 2.13, whose Linux wheel is built for CUDA 13.0, and matplotlib for the figures; pytest and the notebook tools come in groups of their own."],
+      listing: { label: "experiments/capri_milli_mixed/python/pyproject.toml", text: project },
     },
   ],
 };
