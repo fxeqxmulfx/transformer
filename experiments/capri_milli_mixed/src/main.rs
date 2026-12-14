@@ -20,6 +20,9 @@
 //! `analyze DIR STEP [OUT.json]` reads the model `recipe --save DIR` saved at update `STEP` on the
 //! whole table, in binary64, in the additive and the Dirichlet basis; see `analysis.rs`.
 //!
+//! `figures DIR OUT.json` writes the data of the Field Notes note on the two bases from the ten
+//! seeds of one `recipe --hold` cohort and their `analyze` outputs; see `figures.rs`.
+//!
 //! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
 //! 32 blocks of FFN 128 unless given, then one of its reports.
 //!
@@ -29,6 +32,7 @@
 mod analysis;
 mod attend;
 mod data;
+mod figures;
 mod engine;
 mod gpu;
 mod launches;
@@ -539,6 +543,7 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("train") => train(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
+        Some("figures") => figures::export(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("launches") => launches::launches(&args[1..]),
         Some("gemms") => launches::gemms(&args[1..]),

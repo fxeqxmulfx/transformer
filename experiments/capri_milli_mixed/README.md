@@ -223,6 +223,19 @@ target/release/capri-milli-mixed analyze runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
   runs/seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0/analysis-152250.json
 ```
 
+
+`figures DIR OUT.json` gathers a cohort for the Field Notes note
+`../rotate90_analytic/blog/src/two-bases.ts`: of each `DIR/s0` to `DIR/s9` it reads the log (the
+held-out curve every 1,000 updates, the streak that stopped the run, both whole halves at the end)
+and every `analysis-STEP.json` beside it, the last as the final reading and all of them as
+snapshots when there are several, and writes them with every number rounded to four significant
+digits.
+
+```sh
+target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100 \
+  ../rotate90_analytic/blog/src/two-bases-runs.json
+```
+
 ## Runs
 
 | Label | Program | Width / heads / FFN / blocks | Updates | Seed | Training |
@@ -234,12 +247,23 @@ target/release/capri-milli-mixed analyze runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
 | `quotient-only/l4-w128-f128-b2048-lr1e-1-wd0-s0` | `recipe --quotient-only`, BF16 | 128 / 4 / 128 / 4 | 12,000 of 22,735 | 0 | as the two above it, rate `10⁻¹` |
 | `quotient-and-sum/l4-w128-f128-b2048-lr1e-2-wd0-s0-e100k` | `recipe --quotient-and-sum`, BF16 | 128 / 4 / 128 / 4 | 368,250 of 454,688, stopped | 0 | `BOS a / b q EOS` and `BOS a + b q EOS` of 4,656 pairs together, 2,048 windows an update, rate `10⁻²`, decay 0: 100,000 epochs of 9,312 windows |
 | `quotient-then-sum/l4-w128-f128-b2048-lr1e-2-wd0-s0-e100k` | `recipe --quotient-then-sum`, BF16 | 128 / 4 / 128 / 4 | 94,500 of 227,344, stopped | 0 | the same windows in turn, `a / b` until every held-out one is answered, then `a + b`: 100,000 epochs of 4,656 windows |
+| `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e10k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 401,750, stopped | 0 | `(a / b + c) mod 97` on half of the 903,264 triples, 2,048 windows an update, rate `10⁻²`, decay 0: 10,000 epochs of 451,632 |
+| the same, rerun | `recipe`, BF16 | 128 / 4 / 128 / 4 | 59,750, stopped | 0 | as above, same commit |
+| `table/l4-w128-f128-b2048-lr1e-1-wd0-s0-e10k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 201,500, stopped | 0 | as above, rate `10⁻¹` |
+| `table/l4-w128-f128-b2048-lr1e-3-wd0-s0-e10k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 161,000, stopped | 0 | as above, rate `10⁻³` |
+| `table/l2-w128-f128-b2048-lr1e-2-wd0-s0-e10k` | `recipe`, BF16 | 128 / 4 / 128 / 2 | 377,500, stopped | 0 | as the first, 2 blocks |
+| `table/l3-w128-f128-b2048-lr1e-2-wd0-s0-e10k` | `recipe`, BF16 | 128 / 4 / 128 / 3 | 195,000, stopped | 0 | as the first, 3 blocks |
+| `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e2k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 24,750, stopped | 0 | as the first, 2,000 epochs |
+| `table/l4-w128-f128-b2048-lr1e-2-wd0-s0-e5k` | `recipe`, BF16 | 128 / 4 / 128 / 4 | 1,102,500 | 0 | as the first, 5,000 epochs |
+| `seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0` … `s9` | `recipe --hold 0.99 100`, BF16 | 128 / 4 / 128 / 4 | 79,750 to 441,000 | 0 to 9 | as the first, 2,000 epochs, stopped after 100 epochs of reports above 99% held-out; weights saved every 10,000 updates |
 
 The logs of the first two are in `../capri_milli_v2/runs/`, the second filtered to its report
-lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The other five's logs and
-GPU power are in `runs/`, their commands in `command.txt` beside them, the last two's commit in
-`commit.txt`; both were stopped by hand. AdamW has `β = (0.9, 0.98)` and `ε = 10⁻⁸` in all
-seven, on the warmup-stable-decay schedule of `capri_milli_v2`.
+lines; both have 512 windows an update, rate `3 · 10⁻³`, decay `10⁻⁴`. The others' logs and GPU
+power are in `runs/`, their commands in `command.txt` beside them and, from `quotient-and-sum` on,
+their commit in `commit.txt`; the ones marked stopped were stopped by hand, and the first table
+run's files carry the suffix `-stopped-401750`, its rerun's `-rerun-stopped-59750`. The seeds
+also keep their weights and `analysis-STEP.json`. AdamW has `β = (0.9, 0.98)` and `ε = 10⁻⁸` in
+all of them, on the warmup-stable-decay schedule of `capri_milli_v2`.
 
 ## Findings
 
@@ -295,3 +319,26 @@ held-out half through 25,842 epochs, at most 1.70%, its loss falling from about 
 run was stopped at update 94,500, epoch 41,567. One seed each: taught together, neither task
 carries to its held-out half here, and taught first, `a / b` neither survives `a + b` nor makes
 it generalize in the time `a / b` alone took. Both runs drew about 200 W.
+
+### The table `(a / b + c) mod 97`
+
+Trained on half of the 903,264 triples, the 4 blocks at `10⁻²` and decay 0 learn the table. The
+first run of seed 0 answers 99% of the sampled held-out triples at update 49,500 (epoch 224) and
+99.96% at its best report, update 281,000 (epoch 1,274); it was stopped by hand at update 401,750.
+A rerun of the same seed at the same commit answers 40.5% at update 59,750, where the first run
+answered 99.1%: the FP32 atomics of the split GEMMs add in a varying order, and the runs part.
+One seed each, and so only indicative: at `10⁻¹` the best report is 98.2% (epoch 899), at `10⁻³`
+2.1% in 730 epochs; 2 blocks reach 76.2% in 1,712 epochs, 3 blocks 99.26% (first 99% at epoch
+811). The run of 5,000 epochs first passes 99% at epoch 1,184 and reaches 99.30% at epoch 1,570.
+The table runs drew about 200 W.
+
+Ten seeds with `--hold 0.99 100` (commit `3fd393573`) took 2,024 s in all at about 200 W. Nine
+stop after 100 epochs above 99%, their streaks starting between epochs 261 and 1,877, and answer
+99.32% to 99.85% of the whole held-out half at the stop (held-out loss 0.012 to 0.060); seed 7
+ends its 2,000 epochs at 92.86%. `analyze` and `figures` read them for the note
+`capri-milli-two-bases`; its text gives the readings and `two-bases-runs.json` all of them. In
+short, at the position of `b` the quotient is held in Dirichlet characters on nine seeds; seed 1
+turns it into the additive wave 43 in block 3 and answers with an additive clock, 89% of its
+scores; the other seeds answer through a few characters of `x` (on five, one character and its
+first multiples), with neither clock explaining their scores. Every seed's weakest held-out triple
+is answered wrong, and no held-out loss comes near the certificate `ln 2 / 451,632`.

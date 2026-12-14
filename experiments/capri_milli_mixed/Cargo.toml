@@ -16,6 +16,7 @@ kernite-cuda = "=0.10.1"
 kernite-graph = "=0.10.1"
 kernite-launch = "=0.10.1"
 kernite-macros = "=0.10.1"
+serde_json = "1.0.157"
 
 [profile.release]
 opt-level = 3
