@@ -540,7 +540,6 @@ impl Recipe {
     }
 
     /// The FP32 masters.
-    #[cfg(test)]
     pub fn weights(&self) -> Result<Vec<f32>> {
         Ok(self.p.read()?)
     }

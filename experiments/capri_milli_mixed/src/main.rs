@@ -354,9 +354,20 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Writes the model's FP32 masters to `dir/weights-{step}.f32`, little-endian in the order of
+/// [`Shape`], and the shape and seed they belong to to `dir/shape.txt`.
+fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Recipe) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let (w, h, f, l, t, n) = (shape.width, shape.heads, shape.ffn, shape.layers, shape.tokens, shape.positions);
+    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}\n"))?;
+    let bytes: Vec<u8> = model.weights()?.iter().flat_map(|x| x.to_le_bytes()).collect();
+    std::fs::write(dir.join(format!("weights-{step}.f32")), bytes)?;
+    Ok(())
+}
+
 /// `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
 /// [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
-/// --quotient-then-sum]`:
+/// --quotient-then-sum] [--save DIR [--save-every N]]`:
 /// `capri_milli_v2.cu --divide` at width 128 and 4 heads, on the same halves and windows from the
 /// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
 /// epochs, passes over the windows trained on, set the updates in place of `N`.
@@ -368,11 +379,14 @@ fn recipe_bench(args: &[String]) -> Result<()> {
 /// answers every held-out one, then those of `a + b` alone until it answers every held-out one.
 /// Of the table, a report that answers each of its 16,384 held-out triples stops the run, and the
 /// final line scores both whole halves.
+/// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
+/// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
+    let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -386,6 +400,8 @@ fn recipe(args: &[String]) -> Result<()> {
             "--decay" => decay = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
+            "--save" => save = Some(value()?.into()),
+            "--save-every" => save_every = value()?.parse()?,
             flag @ ("--quotient-first" | "--quotient-only" | "--quotient-and-sum" | "--quotient-then-sum") => {
                 phases.first |= flag == "--quotient-first";
                 only |= flag == "--quotient-only";
@@ -400,6 +416,12 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     if [phases.first, only, both, then].iter().filter(|&&flag| flag).count() > 1 {
         return Err("recipe: --quotient-first, --quotient-only, --quotient-and-sum and --quotient-then-sum exclude one another".into());
+    }
+    if save_every % EVERY != 0 {
+        return Err(format!("recipe: --save-every must be a multiple of {EVERY}").into());
+    }
+    if save.is_some() && (only || both || then) {
+        return Err("recipe: --save is for the table of (a / b + c) mod 97".into());
     }
     let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
     let data = Divide::new(seed);
@@ -452,6 +474,9 @@ fn recipe(args: &[String]) -> Result<()> {
     let cuda = Cuda::new()?;
     let weights = data::initial(seed as u32, shape);
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
+    if let Some(dir) = &save {
+        saved(dir, shape, seed, 0, &model)?;
+    }
     let start = Instant::now();
     let mut step = 0;
     while step < run.updates {
@@ -465,6 +490,9 @@ fn recipe(args: &[String]) -> Result<()> {
             let train = model.train_loss()? / (EVERY * batch) as f64;
             let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
+            if let Some(dir) = save.as_ref().filter(|_| save_every > 0 && step % save_every == 0) {
+                saved(dir, shape, seed, step, &model)?;
+            }
             if held >= 1.0 {
                 let epoch = (step * batch) as f64 / half as f64;
                 println!("every held-out triple of the report answered at update {step}, epoch {epoch:.0}: stopped");
@@ -473,6 +501,9 @@ fn recipe(args: &[String]) -> Result<()> {
         }
     }
     println!("final  {}", phases.scores(&mut model, &data, half, step)?.0);
+    if let Some(dir) = &save {
+        saved(dir, shape, seed, step, &model)?;
+    }
     if phases.first {
         match phases.switched {
             0 => println!("phase 1 never ended"),

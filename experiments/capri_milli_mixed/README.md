@@ -125,10 +125,12 @@ The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_
 `10⁻³`, `10⁻²` and `10⁻¹`, `--quotient-only` below learns `a / b` of half of the pairs at the
 latter two. The decay is 0 unless given, not `10⁻⁴`. The report lines are those of
 `capri_milli_v2.cu --divide`; a report that answers all 16,384 of its held-out triples stops the
-run, and the final line scores both whole halves. `--quotient-only` is not of that program: it
-asks `a / b` at `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs cut by the
-seed, scores both halves of the pairs every 250 updates, and stops at the first report that
-answers every held-out pair. An epoch is then the 4,656 trained pairs.
+run, and the final line scores both whole halves. `--save DIR` writes the FP32 weights of a
+run of the table to `DIR/weights-{update}.f32` at its start and end, and every `N` updates with
+`--save-every N`, and its shape and seed to `DIR/shape.txt`. `--quotient-only` is not of that
+program: it asks `a / b` at `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs
+cut by the seed, scores both halves of the pairs every 250 updates, and stops at the first report
+that answers every held-out pair. An epoch is then the 4,656 trained pairs.
 
 `--quotient-and-sum` asks both `a / b` and `a + b` mod 97 of the same half of the pairs, each
 pair in two windows of 6 tokens, `BOS a / b q EOS` and `BOS a + b q EOS`: the table has the 97
