@@ -20,6 +20,12 @@ fetches missing ones; read them there, not on the web). Experiments are in
 - Work solo: no subagents, no parallel agents of your own; the user's other agents
   share the work only through the board.
 - English in code, docstrings, comments, filenames, commits.
+- Write every name in full: variables, parameters, functions, classes, fields, constants,
+  dictionary keys, labels, command-line flags and file names are whole words (`width`,
+  `quotient`, `vector_sum`), never single letters or shortened words (`d`, `x`, `dev`, `cfg`,
+  `attn`). A name a library defines keeps the library's spelling. This holds in experiment
+  code, its tests and the notes about it; letters in mathematical formulas are notation, not
+  names.
 - One commit per logical change, as soon as its checks pass.
 - Never stage `.discrtree/`, `discrtree.toml`, `.claude/skills/discrtree/`,
   `.kanban/`.
