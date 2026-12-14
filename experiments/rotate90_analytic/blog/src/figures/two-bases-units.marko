@@ -1,0 +1,37 @@
+import { send } from "../browser.ts"
+import { routeSeeds } from "./two-bases-route.ts"
+import { twoBasesText } from "./two-bases-text.ts"
+import { unitsView } from "./two-bases-units.ts"
+
+<store-slice/seed select=(state => state.twoBases.unitsSeed)/>
+<const/view=(unitsView(seed))/>
+<figure class="analysis-figure dirichlet-figure two-bases-figure">
+  <figcaption>${twoBasesText.en.units.caption}</figcaption>
+  <svg class="two-bases-units" viewBox="0 0 100 100" role="img" aria-label=twoBasesText.en.units.label(view.seed)>
+    <line class="dirichlet-grid" x1="8" x2="96" y1="92" y2="92"/>
+    <line class="dirichlet-grid" x1="8" x2="8" y1="4" y2="92"/>
+    <line class="dirichlet-grid two-bases-half" x1="52" x2="52" y1="4" y2="92"/>
+    <line class="dirichlet-grid two-bases-half" x1="8" x2="96" y1="48" y2="48"/>
+    <line class="two-bases-random" x1=view.random.x x2=view.random.x y1="4" y2="92"/>
+    <line class="two-bases-random" x1="8" x2="96" y1=view.random.y y2=view.random.y/>
+    <text class="dirichlet-tick" x=(view.random.x + 1) y="7">${twoBasesText.en.units.random}</text>
+    <for|dot| of=view.dots>
+      <circle class=(dot.character ? "two-bases-unit two-bases-character" : "two-bases-unit two-bases-wave") cx=dot.cx cy=dot.cy r=dot.r><title>${dot.title}</title></circle>
+    </for>
+    <text class="dirichlet-tick" x="8" y="98">0</text>
+    <text class="dirichlet-tick" x="50" y="98">50%</text>
+    <text class="dirichlet-tick" x="90" y="98">100%</text>
+    <text class="dirichlet-tick" x="0" y="50">50%</text>
+    <text class="dirichlet-tick" x="0" y="6">100%</text>
+  </svg>
+  <p class="two-bases-axes">${twoBasesText.en.units.across}.</p>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label=twoBasesText.en.units.seed>
+      <span>${twoBasesText.en.units.seed}</span>
+      <for|value| of=routeSeeds>
+        <button type="button" aria-pressed=(value === seed ? "true" : "false") onClick=(() => send({ type: "set-two-bases-units-seed", seed: value }))>${value}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

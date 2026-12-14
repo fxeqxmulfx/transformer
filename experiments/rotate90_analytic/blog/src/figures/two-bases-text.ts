@@ -35,6 +35,16 @@ export const twoBasesText = {
       readout: (seed: number, characters: string, waves: string, best: string) =>
         `Seed ${seed}: the scores depend on x by ${characters} of their mean square written in characters, ${waves} in waves; the largest bars are ${best}.`,
     },
+    units: {
+      caption:
+        "Figure 3. The 128 units of the last feed-forward layer, one dot each. Across: the share of the unit's input, averaged over x, that lies in its best single wave or character of c. Up: the same for x, averaged over c. A dot is dark when a character holds more of x than any wave does, warm when a wave does; the larger the unit's share of the rest, the larger the dot. The dashed lines mark where a random function falls on average.",
+      seed: "Seed",
+      label: (seed: number) => `Seed ${seed}: the units of the last feed-forward layer, by how simple their inputs are in x and in c`,
+      across: "Across: c. Up: x. Each the share of the unit's input in its best single wave or character",
+      random: "random",
+      readout: (seed: number, additive: string, x: string, basis: string, c: string) =>
+        `Seed ${seed}: ${additive} of the variance of the units' input is a function of x plus a function of c. The median unit holds ${x} of its dependence on x in one ${basis}, and ${c} of its dependence on c in one wave or character.`,
+    },
   },
 } as const;
 

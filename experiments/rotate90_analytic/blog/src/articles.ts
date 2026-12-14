@@ -26,7 +26,7 @@ export type Topic = keyof typeof topics;
 /** The figures of the Dirichlet note, in reading order. */
 export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons" | "table" | "margins" | "loss";
 /** The figures of the two-bases note, in reading order. */
-export type TwoBasesFigure = "spectra" | "route";
+export type TwoBasesFigure = "spectra" | "route" | "units";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {

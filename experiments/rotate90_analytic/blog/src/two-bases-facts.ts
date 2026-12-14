@@ -93,3 +93,118 @@ export const liftImbalance = Math.max(
   ...runs.seeds.flatMap((run) => [3, 4, 5, 6].map((i) => Math.abs(run.final.seen.lift[i] + run.final.held.lift[i]))),
 );
 export const liftLargest = Math.max(...runs.seeds.flatMap((run) => [3, 4, 5, 6].map((i) => Math.abs(run.final.held.lift[i]))));
+
+/** The cells of a function of (x, c, q): 97³. */
+export const cells = 97 ** 3;
+
+/** The standard normal tail P(Z > t), by the complementary error function of Abramowitz and Stegun 7.1.26 (error below 1.5 · 10⁻⁷). */
+function upperTail(t: number) {
+  const x = t / Math.SQRT2;
+  const k = 1 / (1 + 0.3275911 * x);
+  const poly = k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429))));
+  return (poly * Math.exp(-x * x)) / 2;
+}
+
+/**
+ * The share of the power that the largest `k` of `n` independent standard normal terms hold, for
+ * large `n`: with t the level that `k / n` of the |Z| exceed, E[Z²; |Z| > t] = 2 (t φ(t) + P(Z > t)).
+ */
+export function noiseTop(k: number, n: number) {
+  let [low, high] = [0, 40];
+  for (let i = 0; i < 200; i++) {
+    const t = (low + high) / 2;
+    if (2 * upperTail(t) > k / n) low = t;
+    else high = t;
+  }
+  const t = low;
+  return 2 * ((t * Math.exp((-t * t) / 2)) / Math.sqrt(2 * Math.PI) + upperTail(t));
+}
+
+/** The rest readings of the character seeds, and their spans. */
+const characterRests = byCharacters.map((run) => run.rest);
+const last = (r: (typeof characterRests)[number]) => r.writes.writes[r.writes.writes.length - 1];
+export const restFacts = {
+  top1000: span(characterRests.map((r) => r.restWritings.top1000.share)),
+  top10000: span(characterRests.map((r) => r.restWritings.top10000.share)),
+  noise1000: noiseTop(1000, cells),
+  noise10000: noiseTop(10000, cells),
+  /** The best 32 learned functions of each coordinate (index 5 of 1, 2, 4, 8, 16, 32, 64). */
+  learnedC: span(characterRests.map((r) => r.restLearned.c[5])),
+  learnedX: span(characterRests.map((r) => r.restLearned.x[5])),
+  learnedQ: span(characterRests.map((r) => r.restLearned.q[5])),
+  /** What taking away the parts of a, b, c, x and s costs the hidden half, and what taking away the Dirichlet part gains. */
+  inputsCost: span(characterRests.map((r) => r.needs.accuracy[0] - r.needs.accuracy[3])),
+  dirichletGain: span(characterRests.map((r) => r.needs.accuracy[4] - r.needs.accuracy[0])),
+  /** The last write, FFN 4: its share of the scores and of the rest, and its own rest. */
+  lastScores: span(characterRests.map((r) => last(r).scores)),
+  lastRest: span(characterRests.map((r) => last(r).rest)),
+  lastOwn: span(characterRests.map((r) => last(r).own)),
+  /** Its units' input: a function of (x, c), and additive. */
+  quotient: span(characterRests.map((r) => r.units.quotient)),
+  additive: span(characterRests.map((r) => r.units.additive)),
+  top16: span(characterRests.map((r) => r.units.top16)),
+};
+
+/** The median of a list. */
+export const median = (values: readonly number[]) => {
+  const sorted = [...values].sort((p, q) => p - q);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/** A seed's units: the median share of a unit's function of x in its best character and in its best wave, and the same of its function of c. */
+export function unitMedians(run: SeedRun) {
+  const column = (name: string) => run.rest.units.units.map((u) => u[run.rest.units.columns.indexOf(name)]);
+  return { xCharacter: median(column("xCharacter")), xWave: median(column("xWave")), cCharacter: median(column("cCharacter")), cWave: median(column("cWave")) };
+}
+export const characterUnits = {
+  xCharacter: span(byCharacters.map((run) => unitMedians(run).xCharacter)),
+  xWave: span(byCharacters.map((run) => unitMedians(run).xWave)),
+  cBest: span(byCharacters.map((run) => Math.max(unitMedians(run).cCharacter, unitMedians(run).cWave))),
+};
+export const seed1Units = unitMedians(seedOf(1));
+export const seed1Last = seedOf(1).rest.writes.writes[seedOf(1).rest.writes.writes.length - 1];
+
+/**
+ * The share of the power that the best `k` of `n` learned functions of one coordinate would hold
+ * if the table were Gaussian noise of `n` by `m` cells: by the Marchenko–Pastur law of the
+ * eigenvalues of its Gram matrix, ratio γ = n / m, the largest `k / n` of them.
+ */
+export function noiseLearned(k: number, n: number, m: number) {
+  const gamma = n / m;
+  const [low, high] = [(1 - Math.sqrt(gamma)) ** 2, (1 + Math.sqrt(gamma)) ** 2];
+  const density = (x: number) => Math.sqrt(Math.max(0, (high - x) * (x - low))) / (2 * Math.PI * gamma * x);
+  const steps = 200_000;
+  const width = (high - low) / steps;
+  let [mass, power] = [0, 0];
+  for (let i = steps - 1; i >= 0 && mass < k / n; i--) {
+    const x = low + (i + 0.5) * width;
+    mass += density(x) * width;
+    power += x * density(x) * width;
+  }
+  return power;
+}
+
+/** The character seeds whose hidden accuracy rises when the rest is taken away, and those whose accuracy falls; the first without the seed that never held. */
+const change = (run: SeedRun) => run.rest.needs.accuracy[1] - run.rest.needs.accuracy[0];
+export const restHelps = byCharacters.filter((run) => change(run) > 0);
+export const restCosts = byCharacters.filter((run) => change(run) < 0);
+export const restHelpsHeld = restHelps.filter((run) => run.log.hold !== null);
+
+export const restMore = {
+  noiseLearned32: noiseLearned(32, 97, 97 * 97),
+  /** The gain of the seeds that gain, among those that held, and the cost of those that lose. */
+  gain: span(restHelpsHeld.map(change)),
+  cost: span(restCosts.map((run) => -change(run))),
+  /** The fewest and the most training triples of one pair (x, c) over every seed. */
+  pairCoverage: [Math.min(...runs.seeds.map((run) => run.pairCoverage[0])), Math.max(...runs.seeds.map((run) => run.pairCoverage[1]))] as const,
+};
+/** How much seed 1's hidden accuracy moves under the three ablations, at most. */
+export const seed1Moves = Math.max(...[1, 3, 4].map((i) => Math.abs(seedOf(1).rest.needs.accuracy[i] - seedOf(1).rest.needs.accuracy[0])));
+
+/**
+ * The mean share of a random real function of one remainder in its best wave: its power splits
+ * over the 48 pairs ψₘ, ψ₉₇₋ₘ in shares distributed as the spacings of 47 uniform points, and the
+ * largest of n such spacings has mean Hₙ / n, here H₄₈ / 48.
+ */
+export const randomBestWave = Array.from({ length: 48 }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0) / 48;

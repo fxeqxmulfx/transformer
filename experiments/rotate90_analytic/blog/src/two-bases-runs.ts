@@ -60,6 +60,48 @@ export interface Reading {
   readonly table: { readonly characters: readonly number[]; readonly waves: readonly number[] };
 }
 
+/** The best writing of a function of (x, c, q): its coordinates, its bases (W waves, C characters, V values, one letter per coordinate) and the share of the power its largest terms hold. */
+export interface Writing {
+  readonly coordinates: string;
+  readonly bases: string;
+  readonly share: number;
+}
+
+/** What `bases` reads of the last model: where the scores' rest lives and who writes it. */
+export interface Rest {
+  readonly step: number;
+  /** The rest of G(x, c, q) over G's power. */
+  readonly restShare: number;
+  /** The best of 135 writings of the scores and of their rest, by their largest 1,000 and 10,000 of 912,673 terms. */
+  readonly scoresWritings: { readonly top1000: Writing; readonly top10000: Writing };
+  readonly restWritings: { readonly top1000: Writing; readonly top10000: Writing };
+  /** The shares held by the best 1, 2, 4, 8, 16, 32 and 64 learned functions of each coordinate of (x, c, q). */
+  readonly scoresLearned: { readonly x: readonly number[]; readonly c: readonly number[]; readonly q: readonly number[] };
+  readonly restLearned: { readonly x: readonly number[]; readonly c: readonly number[]; readonly q: readonly number[] };
+  /** On the hidden half: the accuracy and mean loss of the scores with parts of the ledger taken away, and the rest's power by how far below the answer the candidate scores. */
+  readonly needs: {
+    readonly variants: readonly string[];
+    readonly accuracy: readonly number[];
+    readonly loss: readonly number[];
+    readonly bands: { readonly below: readonly number[]; readonly power: readonly number[]; readonly cells: readonly number[] };
+  };
+  /** Each write at c: its share of the scores and of their rest, and its own rest over its power. */
+  readonly writes: { readonly restShare: number; readonly writes: readonly { readonly write: string; readonly scores: number; readonly rest: number; readonly own: number }[] };
+  /** The units of the last feed-forward layer. */
+  readonly units: {
+    /** The last layer's rest over its power. */
+    readonly lastRest: number;
+    /** Of the units' input variance over the triples: the share that is a function of (x, c), and of x plus a function of c. */
+    readonly quotient: number;
+    readonly additive: number;
+    /** The share of the rest carried by the 16 units that carry the most. */
+    readonly top16: number;
+    readonly columns: readonly string[];
+    /** Per unit, largest share of the rest first: rest, scores, additive, and the best wave and best character shares of its input's function of x and of c. */
+    readonly units: readonly (readonly number[])[];
+  };
+}
+
 export interface SeedRun {
   readonly seed: number;
   readonly log: {
@@ -79,6 +121,10 @@ export interface SeedRun {
   readonly final: Reading;
   /** The readings of the snapshots saved during training, when the seed has them. */
   readonly snapshots?: readonly Reading[];
+  /** What `bases` reads of the last model. */
+  readonly rest: Rest;
+  /** The fewest and the most of the 96 triples of one pair (x, c) that the training half holds. */
+  readonly pairCoverage: readonly [number, number];
 }
 
 export interface Runs {

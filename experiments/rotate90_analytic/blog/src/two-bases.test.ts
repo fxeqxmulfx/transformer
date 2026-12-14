@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { initialState, transition } from "./core.ts";
 import { routeView } from "./figures/two-bases-route.ts";
+import { unitsView } from "./figures/two-bases-units.ts";
 import { spectraView } from "./figures/two-bases-spectra.ts";
 import { twoBases } from "./two-bases.ts";
-import { byBoth, byCharacters, byWaves, held, liftImbalance, missed } from "./two-bases-facts.ts";
+import {
+  byBoth,
+  byCharacters,
+  byWaves,
+  held,
+  liftImbalance,
+  missed,
+  noiseLearned,
+  noiseTop,
+  randomBestWave,
+  restCosts,
+  restFacts,
+  restHelps,
+  restHelpsHeld,
+  restMore,
+  seed1Moves,
+  unitMedians,
+} from "./two-bases-facts.ts";
 import { basisFunction, gaussSize, inCharacters, inWaves } from "./two-bases-math.ts";
 import { runs } from "./two-bases-runs.ts";
 
@@ -50,13 +68,14 @@ describe("the figures", () => {
 
   it("keeps the figures' choices in the store", () => {
     let state = initialState("");
-    expect(state.twoBases).toEqual({ kind: "wave", k: 1, seed: 1 });
+    expect(state.twoBases).toEqual({ kind: "wave", k: 1, seed: 1, unitsSeed: 0 });
     state = transition(state, { type: "set-two-bases-function", kind: "character" });
     state = transition(state, { type: "set-two-bases-function", k: 60 });
     expect(state.twoBases).toMatchObject({ kind: "character", k: 48 });
     state = transition(state, { type: "set-two-bases-function", k: 0.2 });
     expect(state.twoBases.k).toBe(1);
     expect(transition(state, { type: "set-two-bases-seed", seed: 3 }).twoBases.seed).toBe(3);
+    expect(transition(state, { type: "set-two-bases-units-seed", seed: 1 }).twoBases.unitsSeed).toBe(1);
   });
 });
 
@@ -90,6 +109,60 @@ describe("the note", () => {
   it("opens with a TL;DR and prints every number", () => {
     expect(twoBases.sections[0].title).toBe("TL;DR");
     const text = JSON.stringify(twoBases);
-    expect(text).not.toMatch(/NaN|undefined|Infinity|\[object/);
+    expect(text).not.toMatch(/NaN|undefined|Infinity|\[object|\$\{/);
+  });
+});
+
+describe("the rest", () => {
+  it("computes the noise baselines it compares with", () => {
+    // Every term of a table of noise: the whole power. A tenth, beyond t = 1.645: 2 (t φ(t) + 0.05) = 0.439.
+    expect(noiseTop(97 ** 3, 97 ** 3)).toBeCloseTo(1, 4);
+    expect(noiseTop(97 ** 3 / 10, 97 ** 3)).toBeCloseTo(0.4393, 3);
+    // Every learned function holds everything; a square-ish noise spreads, a thin one barely.
+    expect(noiseLearned(97, 97, 97 * 97)).toBeCloseTo(1, 3);
+    expect(noiseLearned(32, 97, 97 * 97)).toBeGreaterThan(32 / 97);
+    expect(noiseLearned(32, 97, 97 * 97)).toBeLessThan(0.4);
+    // H₄₈ / 48: the mean largest share of 48 uniform spacings.
+    expect(randomBestWave).toBeCloseTo(0.0929, 4);
+  });
+
+  it("is more than noise and less than simple in every character seed", () => {
+    expect(restFacts.top1000[0]).toBeGreaterThan(restFacts.noise1000);
+    expect(restFacts.top10000[1]).toBeLessThan(0.5);
+    expect(restFacts.learnedC[1]).toBeLessThan(0.6);
+  });
+
+  it("splits the character seeds by what taking it away does, as the text tells", () => {
+    // Every character seed changes one way or the other, and the seed that never held is among those it helps.
+    expect(restHelps.length + restCosts.length).toBe(byCharacters.length);
+    expect(restHelps).toContain(missed[0]);
+    expect(restHelpsHeld).toHaveLength(restHelps.length - 1);
+    expect(restCosts.length).toBeGreaterThan(0);
+    // The parts of one variable cost every character seed, the Dirichlet part helps every one, seed 1 hardly moves.
+    expect(restFacts.inputsCost[0]).toBeGreaterThan(0);
+    expect(restFacts.dirichletGain[0]).toBeGreaterThan(0);
+    expect(seed1Moves).toBeLessThan(0.001);
+    expect(restMore.gain[0]).toBeGreaterThan(0);
+  });
+
+  it("is written by the last feed-forward layer, whose units read c in no basis", () => {
+    for (const run of byCharacters) {
+      const writes = run.rest.writes.writes;
+      const largest = writes.reduce((a, b) => (b.rest > a.rest ? b : a));
+      expect(largest).toBe(writes[writes.length - 1]);
+      expect(unitMedians(run).xCharacter).toBeGreaterThan(unitMedians(run).xWave);
+    }
+    expect(restFacts.lastOwn[0]).toBeGreaterThan(0.5);
+    expect(restMore.pairCoverage[0]).toBeGreaterThan(0);
+  });
+
+  it("draws Figure 3 with one dot per unit", () => {
+    const view = unitsView(0);
+    expect(view.dots).toHaveLength(128);
+    expect(view.readout).toMatch(/^Seed 0: /);
+    for (const dot of view.dots) {
+      expect(dot.cx).toBeGreaterThanOrEqual(8);
+      expect(dot.cy).toBeLessThanOrEqual(92);
+    }
   });
 });

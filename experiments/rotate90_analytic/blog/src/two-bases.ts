@@ -21,7 +21,17 @@ import {
   liftImbalance,
   liftLargest,
   missed,
+  randomBestWave,
+  restCosts,
+  restFacts,
+  restHelpsHeld,
+  restMore,
+  characterUnits,
+  cells,
   seed1,
+  seed1Last,
+  seed1Moves,
+  seed1Units,
   seed1After,
   seed1Before,
   seed3Early,
@@ -38,6 +48,8 @@ const pct = (x: number, digits = 0) => `${(100 * x).toFixed(digits)}%`;
 const pcts = (s: readonly number[], digits = 0) => `${pct(s[0], digits)} to ${pct(s[1], digits)}`;
 const two = (x: number) => fixed(x);
 const twos = (s: readonly number[]) => `${two(s[0])} to ${two(s[1])}`;
+const points = (s: readonly number[], digits = 1) => `${(100 * s[0]).toFixed(digits)} to ${(100 * s[1]).toFixed(digits)} points`;
+const seedList = (runs: readonly { seed: number }[]) => list(runs.map((run) => run.seed));
 const epoch = (x: number) => int(Math.round(x));
 const list = (items: readonly (string | number)[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -128,7 +140,9 @@ const STATUS_TABLE = {
     [`${held.length} of 10 seeds hold more than 99% of a sample of 16,384 hidden triples right for 100 epochs`, MEASURED],
     ["After the last block, the quotient at the position of b is mostly characters in every seed but seed 1", MEASURED],
     ["Seed 1 turns the quotient into additive waves in block 3 and answers with an additive clock; the character seeds answer with neither clock", MEASURED],
-    ["H1: the character seeds' rest is the price of the shifted characters χₖ(q − c), which need all 96 waves", SUPPOSED],
+    ["In the character seeds, no writing of the rest in waves, characters or values over five coordinate systems, and no learned basis of one coordinate, holds most of it in few terms", MEASURED],
+    ["The character seeds' last feed-forward layer writes most of the rest, and its units read x in characters and c in no basis", MEASURED],
+    ["H1: the character seeds add c pair by pair (x, c), and would fail on pairs whose triples are all hidden", SUPPOSED],
   ],
 };
 
@@ -138,14 +152,14 @@ export const twoBases: Article = {
   lead: "Train a four-block network on half of the table (a / b + c) mod 97 and nine seeds of ten answer more than 99% of the other half. Division wants Dirichlet's characters, addition wants Fourier's waves, and no function is simple in both. Which does the network pick?",
   topic: "experiments",
   createdAt: "2026-12-14T02:09:57Z",
-  updatedAt: "2026-12-14T02:16:15Z",
-  minutes: 30,
+  updatedAt: "2026-12-14T03:22:00Z",
+  minutes: 35,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         `Capri-Milli, four blocks of width 128, is trained on a random half of the ${int(runs.triples)} triples of (a / b + c) mod 97. On ${held.length} of the 10 seeds we ran, it answers more than 99% of a fixed sample of the other half for 100 epochs in a row, and ends with ${pcts(endHeld, 1)} of the hidden triples right. The question has two operations with different natural coordinates: division turns Dirichlet characters, addition turns additive waves. No function of a remainder is simple in both: every Gauss sum has size √97, so each character is spread evenly over all 96 nonconstant waves, and back. That is proved in Lean.`,
-        `The network finds two roads across. Seed 1 turns the quotient from a character into the additive wave ψ₄₃ inside its third block, and answers with an additive clock that makes up ${pct(seed1.final.clock.share)} of its scores. On ${byCharacters.length} other seeds the quotient reaches the scores through a handful of Dirichlet characters, in ${harmonicSeeds.length} of them one character and its first multiples, and neither clock explains the scores: what is left after both clocks and every part of one variable with the candidate is ${pcts(characterShares.rest)} of their mean square, and we have not decoded it.`,
+        `The network finds two roads across. Seed 1 turns the quotient from a character into the additive wave ψ₄₃ inside its third block, and answers with an additive clock that makes up ${pct(seed1.final.clock.share)} of its scores. On ${byCharacters.length} other seeds the quotient reaches the scores through a handful of Dirichlet characters, in ${harmonicSeeds.length} of them one character and its first multiples, and neither clock explains the scores: what is left after both clocks and every part of one variable with the candidate is ${pcts(characterShares.rest)} of their mean square. That rest is simple in no basis we tried, neither waves nor characters nor bases fitted to it. Their last feed-forward layer writes it: its units read x as a character and c in no basis, and the work is spread over all 128 of them. Our working hypothesis is that these seeds add c pair by pair (x, c), which the random split allows.`,
       ],
     },
     {
@@ -153,7 +167,7 @@ export const twoBases: Article = {
       paragraphs: [
         "Here is a question in two steps. Divide a by b modulo 97, then add c. Take the triple (68, 52, 1). First 68 / 52 = 61, because 52 × 61 = 3,172 = 32 × 97 + 68. Then 61 + 1 = 62. With a from 0 to 96, b from 1 to 96 and c from 0 to 96 there are 97 × 96 × 97 = 903,264 triples. Shuffle them, hide half, train a network on the other half, and ask it about the hidden half.",
         "An earlier note followed a one-block network trained on division alone and found it computing through Dirichlet characters, waves read on the discrete logarithm. Networks trained on addition compute through ordinary waves, as Nanda et al. found. So what does a network do when one question asks for both?",
-        "Before reading on, think about what the hidden half can be learned from. Each pair (a, b) comes with 97 values of c, about half of them in training, so almost every pair is seen dozens of times; so is almost every pair of a quotient and a c. What is hidden is the combination. The network can learn to divide from the training half, and to add, and has to put the two together.",
+        `Before reading on, think about what the hidden half can be learned from. Each pair (a, b) comes with 97 values of c, about half of them in training, so almost every pair is seen dozens of times. So is every pair of a quotient x and a c: it has 96 triples, one for each b, and in the training half of every seed we ran it has between ${restMore.pairCoverage[0]} and ${restMore.pairCoverage[1]} of them. What is hidden is the combination. The network can learn to divide from the training half, and to add, and has to put the two together.`,
       ],
       relatedArticle: "capri-micro-dirichlet-clocks",
       sources: [{ label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" }],
@@ -232,7 +246,7 @@ export const twoBases: Article = {
       closingParagraphs: [
         `It depends on c and q only through q − c, and it does not change when x, c and q are all multiplied by one number. Their scores are almost all a function of the quotient: ${pcts(characterShares.quotient)} of the mean square is a function of x, c and q. But only ${pcts(characterShares.quotientShift)} is a function of x and q − c, as either clock would be, and only ${pcts(characterShares.scaled)} is unchanged by a common scaling. Each character χₖ(x) pairs with a table Tₖ(c, q) of the shift and the candidate. For a Dirichlet clock it would be a function of q − c; for the largest character of each of these seeds, only ${pcts(characterShares.shifted)} of it is.`,
         `Call a clock's margin its value at the answer less its largest value anywhere else: a positive margin means the clock alone answers every triple right. The additive clock's margin is ${twos(clockMargins)} on every seed, so each network does lift the answer above every other distance. But that is the answer's own value, which any network that answers well must have. Without it the additive clock explains only ${pcts(characterShares.clockShape)} of the character seeds' scores, the Dirichlet clock ${pcts(characterShares.dirichletShape)}.`,
-        `So the road of characters ends in something that is neither clock, and seed 3 shows that the characters came early. At epoch ${epoch(seed3Early.epoch)}, with ${pct(seed3Early.held.accuracy, 1)} of the hidden half right, its six characters already carried ${pct(largestSum(seed3Early.through.characters, 6))} of the scores. The Dirichlet clock then held ${pct(seed3Early.dirichlet.shapeShare)} of them, and it faded to ${pct(seed3.final.dirichlet.shapeShare)} by the stop while the answers kept improving. Here is our working hypothesis. H1: the character seeds need χₖ(q − c) for every candidate, a table that holds all 96 nonconstant waves in equal amounts, and their rest is the price of building it only roughly. We have not tested it.`,
+        `So the road of characters ends in something that is neither clock, and seed 3 shows that the characters came early. At epoch ${epoch(seed3Early.epoch)}, with ${pct(seed3Early.held.accuracy, 1)} of the hidden half right, its six characters already carried ${pct(largestSum(seed3Early.through.characters, 6))} of the scores. The Dirichlet clock then held ${pct(seed3Early.dirichlet.shapeShare)} of them, and it faded to ${pct(seed3.final.dirichlet.shapeShare)} by the stop while the answers kept improving. What took its place is not a clock at all, and finding it needs the scores split into parts.`,
       ],
       footnotes: [
         `Seed 1's Dirichlet clock has a margin of ${two(seed1.final.dirichlet.margin)} and a shape of ${pct(seed1.final.dirichlet.shapeShare)}: notch 0 is the answer of every triple, so M(0) holds the answer's own value, the same spike the additive clock holds, and M is flat elsewhere. A margin alone does not tell which clock a network uses; the shape does.`,
@@ -247,7 +261,7 @@ export const twoBases: Article = {
         `Every stopped seed still answers some hidden triples wrong: at the stop, ` + `${pcts(endWrong, 2)} of the hidden half. To see why, split the scores the way the earlier note did. Take each triple's scores less their mean. The additive clock F(q − s) is the average at each distance from the answer; it takes the whole lift of the answer on average. Then come a Dirichlet part, the average of what the clock leaves at each notch of the Dirichlet clock; a bias h(q) of the candidate alone; parts of a, of b, of c, of x and of s, each with the candidate; and a rest. This is bookkeeping, not mechanism: the parts are averages of the network's outputs, not pieces of its wiring.`,
         "A part lifts the answer of a triple by its value at the answer. Before reading on: over the whole table, what is the total lift of the part of a?",
         `Zero. Hold a and b fixed and let c run over its 97 values: the answer x + c runs over all 97 candidates once, and the part averages to 0 over the candidates. The same argument holds for b and for x, and for c with a running, since a / b + c runs over every candidate as a does. We proved these in Lean, and that the bias lifts by 0 too, and so does the part of s, whose mean lift at the answer the clock has already taken. The two halves have the same size, so on every seed the mean lifts of each part on the training half and on the hidden half are opposite: the largest is ${fixed(liftLargest, 3)}, and the two cancel to ${liftImbalance === 0 ? "every digit we export" : scientific(liftImbalance)}. Whatever a part fits on the training half, it costs the hidden half the same amount.`,
-        `So on average these parts cost little. What decides a single triple is its margin: the answer's score less the strongest rival's, negative when the answer is wrong. On the weakest hidden triple of each seed, the parts of one variable hardly matter and the rest decides. The clock puts the answer ${twos(weakestClock)} ahead of the strongest rival, the Dirichlet part moves it by at most ${two(weakestDirichlet)}, the parts of a, b, c, x and s together by at most ${two(weakestInputs)}, and the rest takes ${twos(weakestRest.map(Math.abs).sort((p, q) => p - q))} away, leaving a margin of ${twos(weakestMargin)}.`,
+        `So on average these parts neither lift nor sink the answer. That says nothing about the rivals, and what decides a single triple is its margin: the answer's score less the strongest rival's, negative when the answer is wrong. On the weakest hidden triple of each seed, the parts of one variable hardly matter and the rest decides. The clock puts the answer ${twos(weakestClock)} ahead of the strongest rival, the Dirichlet part moves it by at most ${two(weakestDirichlet)}, the parts of a, b, c, x and s together by at most ${two(weakestInputs)}, and the rest takes ${twos(weakestRest.map(Math.abs).sort((p, q) => p - q))} away, leaving a margin of ${twos(weakestMargin)}.`,
       ],
       table: MARGIN_TABLE,
       closingParagraphs: [
@@ -259,12 +273,39 @@ export const twoBases: Article = {
       ],
     },
     {
+      title: "Is the rest a third basis?",
+      paragraphs: [
+        `On the character seeds the rest is ${pcts(characterShares.rest)} of the scores, and on the weakest triples it decides. Neither waves nor characters caught it. Perhaps it is simple in a third basis: in coordinates other than x, c and q, or in functions the network made for itself.`,
+        `First, what simple would look like. The scores are almost all a function of x, c and q, so we average the rest over the 96 triples that share a pair (x, c) and get a table R(x, c, q) of 97³ = ${int(cells)} numbers. Pick a basis for each coordinate and the table becomes a sum of ${int(cells)} terms, each a product of three basis functions. An additive clock F(q − x − c), written in the coordinates x, c and q − x − c and in waves, needs at most 96 of them, because it is constant in the first two. A table that is simple in some basis keeps most of its power in a few terms.`,
+        `We tried 135 writings: waves, characters or plain values in each coordinate, in five coordinate systems, (x, c, q), (x, c, q − c), (x, c, q − x − c), (x, c, (q − c) / x) and (x / c, c, q / c). Each system makes one clock or symmetry a single coordinate: the additive clock, the Dirichlet clock, the common scaling. Whatever the writing, the largest 1,000 terms of a seed's rest hold at most ${pcts(restFacts.top1000, 1)} of its power, depending on the seed, and the largest 10,000 at most ${pcts(restFacts.top10000)}. Gaussian noise of the same size would keep ${pct(restFacts.noise1000, 1)} and ${pct(restFacts.noise10000)}. The search can find a simple rest when there is one: seed 1's rest, ${pct(seedOf(1).rest.restShare, 1)} of its scores, keeps ${pct(seedOf(1).rest.restWritings.top1000.share)} of its power in 1,000 terms, written in ${seedOf(1).rest.restWritings.top1000.coordinates.replace(/−/g, " − ")}.`,
+        `Perhaps the basis is one the network made. For one coordinate the best basis of each size can be computed: it is the leading eigenvectors of the table's Gram matrix along that coordinate, the first step of a higher-order singular value decomposition. The best 32 functions of c hold ${pcts(restFacts.learnedC)} of the rest, of x ${pcts(restFacts.learnedX)}, of q ${pcts(restFacts.learnedQ)}. For noise, the best 32 of 97 would hold about ${pct(restMore.noiseLearned32)}.`,
+        "So the rest has more structure than noise, and no basis we can find makes it small. Does the network need it? The plain test is to take the rest away from the scores and ask the hidden half again. Before reading on: if the rest were only leftovers of training, unrelated to the other parts, what should the test show?",
+        `It should help. The clock alone answers every triple right, and taking the leftovers away brings the scores closer to it. In seeds ${seedList(restHelpsHeld)} it does help, by ${points(restMore.gain, 2)}, and seed ${seven.seed}, which never held 99%, climbs from ${pct(seven.rest.needs.accuracy[0], 1)} to ${pct(seven.rest.needs.accuracy[1], 1)} of the hidden half. But seeds ${seedList(restCosts)} lose ${points(restMore.cost, 2)}. The test is not clean, because the parts lean on one another. Taking away the parts of a, b, c, x and s instead costs every character seed ${points(restFacts.inputsCost)}, and taking away the Dirichlet part helps every one, by ${points(restFacts.dirichletGain, 2)}. What the ledger splits apart, the network did not build apart. So instead of asking what the rest does, we ask where it is made.`,
+        `Which layer writes it? The model has no final normalization: the scores are the stream at the position of c read against the table's rows, and that stream is the table row of c plus eight writes, an attention and a feed-forward layer in each of four blocks. So the scores split exactly into nine pieces, and so does the rest. In the character seeds the last feed-forward layer makes ${pcts(restFacts.lastScores)} of the scores and ${pcts(restFacts.lastRest)} of the rest, and ${pcts(restFacts.lastOwn)} of its own output is rest. Seed 1's last feed-forward layer makes ${pct(seed1Last.scores)} of its scores, and only ${pct(seed1Last.own, 1)} of its output is rest.`,
+        `That layer is 128 SiLU units. Each reads one direction of the stream and writes one direction back. If the layer added the way seed 1 does, each unit's input would be a function of x plus a function of c, and each of those one wave. Figure 3 places each unit by how much of its input, averaged over c, lies in a single wave or character of x, and the same for c.`,
+      ],
+      twoBases: "units",
+      closingParagraphs: [
+        `In seed 1 the units crowd the top right corner: ${pct(seedOf(1).rest.units.additive)} of their inputs' variance is a function of x plus a function of c, and the median unit holds ${pct(seed1Units.xWave)} of its x part and ${pct(seed1Units.cWave)} of its c part in one wave. That is the addition by waves Nanda et al. found in networks trained on a + b.`,
+        `In the character seeds the units leave that corner. Only ${pcts(restFacts.additive)} of their inputs' variance is a function of x plus a function of c. The x part is a character: the median unit holds ${pcts(characterUnits.xCharacter)} of it in one. The c part is neither: the median unit holds ${pcts(characterUnits.cBest)} of it in its best wave or character, about what a random function of c holds in its best wave alone, ${pct(randomBestWave, 1)} on average. And no unit stands out: the 16 that carry the most rest, an eighth of the layer, carry ${pcts(restFacts.top16)} of it.`,
+        `So no third basis turned up. What we see is division in characters, then a function of the pair (x, c) that no basis we tried simplifies, spread over the whole last layer. How could such a function answer triples it never saw? Recall the count from the start: every pair (x, c) has between ${restMore.pairCoverage[0]} and ${restMore.pairCoverage[1]} of its 96 triples in training. A function of the pair can be learned from those and be right on the hidden ones too. That is our working hypothesis, H1, and it predicts a run we have not made: hide every triple of some pairs (x, c), and the character seeds should fail on those pairs, while a seed that adds in waves should not.`,
+      ],
+      footnotes: [
+        `Seed ${seven.seed}'s gain needs the part of the rest that varies with a and b beyond their quotient. Taking away only the rest's average over the pairs of each quotient, R(x, c, q), lowers it to ${pct(seven.rest.needs.accuracy[2], 1)} instead. Its scores are also the least a function of the quotient: ${pct(seven.final.profiles.quotient)} of their mean square, against ${pcts(span(byCharacters.filter((run) => run !== seven).map((run) => run.final.profiles.quotient)))} for the other character seeds.`,
+        `Seed 1 moves by at most ${(100 * seed1Moves).toFixed(2)} points under any of the three tests. Its rest is ${pct(seedOf(1).rest.restShare, 1)} of its scores.`,
+      ],
+      sources: [
+        { label: "Nanda et al., Progress measures for grokking via mechanistic interpretability (arXiv 2301.05217)", href: "https://arxiv.org/abs/2301.05217" },
+        { label: "Source: the bases command of the experiment, which writes and splits the rest", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/capri_milli_mixed/src/bases.rs" },
+      ],
+    },
+    {
       title: "What is still open?",
       paragraphs: ["The arguments of this note are proved in Lean; the numbers it reads off the runs are measurements; one statement is a working hypothesis. The table sorts them."],
       table: STATUS_TABLE,
       closingParagraphs: [
-        "Division alone drew the earlier network to the characters. Here the question ends with an addition, and ${words(characterAtB.length)} seeds of ten still hold the quotient as a character. One seed paid to turn it into waves, and its scores became a clean additive clock. The others built something we cannot yet name, and those that stopped got the hidden half just as right.",
-        "So the question to end on is about the crossing. Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. Why does one seed in ten pay it at the quotient, and what do the other nine build instead?",
+        `Division alone drew the earlier network to the characters. Here the question ends with an addition, and ${words(characterAtB.length)} seeds of ten still hold the quotient as a character. One seed paid to turn it into waves, and its scores became a clean additive clock. The character seeds seem to add without a basis, through a function of each pair (x, c) spread over their last layer, and those that stopped got the hidden half just as right.`,
+        "So the question to end on is about the crossing. Every road from a / b to a / b + c has to pay for a change of basis that Gauss sums make as expensive as it can be. One seed in ten pays it at the quotient. The character seeds seem to avoid paying by learning the addition pair by pair, which a random half of the table allows. Would they still find a road if it did not?",
       ],
       sources: [{ label: "Lean: Transformer.TwoBases, the note's arguments module by module", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/TwoBases.lean" }],
     },
