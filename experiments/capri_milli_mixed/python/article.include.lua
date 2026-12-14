@@ -1,7 +1,7 @@
--- A code block of article.ru.md with include="path" gets the text of that file, beside the article,
--- so the PDF lists the file as it is when built instead of a copy that could drift from it. The
--- text is cut at its runs of two or more blank lines, the gaps between top-level definitions and
--- cells, and each piece is set in a minipage, which LaTeX never breaks across pages.
+-- A code block of article.ru.md or article.en.md with include="path" gets the text of that file,
+-- beside the article, so the PDF lists the file as it is when built instead of a copy that could
+-- drift from it. The text is cut at its runs of two or more blank lines, the gaps between top-level
+-- definitions and cells, and each piece is set in a minipage, which LaTeX never breaks across pages.
 local here = pandoc.path.directory(PANDOC_STATE.input_files[1] or ".")
 
 local function pieces(text)

@@ -284,19 +284,24 @@ white to black, figures as vector PDF. The code cells are left out of the text; 
 the three take 60 s and give 12 pages each, 6 of text.
 
 `article.ru.md` is the draft, in Russian and in progress since 2026-12-14, of a note on this file,
-written as formulas with little text: so far the problem and the brute-force check that every
-operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, the split, the
-one table whose normalized rows embed every number, and the transformer as a function of the
-three embeddings, whose output at a position sees that position and the earlier ones, and the
+written as formulas with little text, and `article.en.md` its English translation, kept in step
+with it. Under the title and the author, an introduction: the task generalizes division modulo 97
+of the OpenAI grokking paper (Power et al., 2022, arXiv:2201.02177), the size of the transformer,
+and the end of the default run on every task of each set. Then the problem and the brute-force
+check that every operand triple has one answer, the 9,409 pairs `(x, c)` of 96 tasks each, the
+split, the one table whose normalized rows embed every number, the transformer as a function of
+the three embeddings, whose output at a position sees that position and the earlier ones, and the
 loss: the last output times the embeddings of all numbers, a softmax, and minus the log of the
-right answer's probability; then the three figures of the default run, and `two_bases.py` in full.
-`article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
-Serif, after `article_figures.py` has drawn the figures of the default run in the article's words and
-notation into `../runs/python/article/`, with a row more in where, the characters of a/b at c; `article.header.tex` sets its code small and wrapped, lets
-the figures float to the nearest place that fits before the listing, and sets its title without the
-room for an author and a date, and `article.include.lua` reads `two_bases.py` into the listing at build time,
-so the PDF never lists a stale copy, cut at the file's double blank lines into pieces that each
-stay on one page.
+right answer's probability. Then why everything is read through a/b, the waves, the characters
+and the clock, the three figures of the default run, and `two_bases.py` in full. `article.sh`
+builds both through pandoc and XeLaTeX into `../runs/python/article.ru.pdf` and
+`article.en.pdf`, A4 in CMU Serif, after `article_figures.py` has drawn the figures of the
+default run in each article's words and notation into `../runs/python/article/ru/` and `en/`,
+with a row more in where, the characters of a/b at c. `article.header.tex` sets their code small
+and wrapped, lets the figures float to the nearest place that fits before the listing, and sets
+the title and the author's line without the room for a date, and `article.include.lua` reads
+`two_bases.py` into the listing at build time, so the PDF never lists a stale copy, cut at the
+file's double blank lines into pieces that each stay on one page.
 
 An update is one CUDA graph: the draw of the batch, the loss compiled by `torch.compile`, its
 gradient, the cap, AdamW (fused, capturable, its rate a tensor that the schedule sets on the
