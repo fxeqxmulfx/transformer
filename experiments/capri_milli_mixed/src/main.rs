@@ -367,7 +367,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Re
 
 /// `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
 /// [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
-/// --quotient-then-sum] [--save DIR [--save-every N]]`:
+/// --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E]`:
 /// `capri_milli_v2.cu --divide` at width 128 and 4 heads, on the same halves and windows from the
 /// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
 /// epochs, passes over the windows trained on, set the updates in place of `N`.
@@ -377,8 +377,9 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, step: usize, model: &Re
 /// next token, of the two windows of each pair, `BOS a / b q EOS` and `BOS a + b q EOS`.
 /// `--quotient-then-sum` asks the second's windows in turn: those of `a / b` alone until a report
 /// answers every held-out one, then those of `a + b` alone until it answers every held-out one.
-/// Of the table, a report that answers each of its 16,384 held-out triples stops the run, and the
-/// final line scores both whole halves.
+/// Of the table, a report that answers each of its 16,384 held-out triples stops the run, or with
+/// `--hold A E` the first report that ends `E` epochs of reports each answering more than `A` of
+/// them; the final line scores both whole halves.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -387,6 +388,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
+    let mut hold = None::<(f64, f64)>;
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -402,6 +404,12 @@ fn recipe(args: &[String]) -> Result<()> {
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
             "--save-every" => save_every = value()?.parse()?,
+            "--hold" => {
+                let epochs = args.get(i + 2).ok_or("--hold needs an accuracy and a number of epochs")?;
+                hold = Some((value()?.parse()?, epochs.parse()?));
+                i += 3;
+                continue;
+            }
             flag @ ("--quotient-first" | "--quotient-only" | "--quotient-and-sum" | "--quotient-then-sum") => {
                 phases.first |= flag == "--quotient-first";
                 only |= flag == "--quotient-only";
@@ -420,8 +428,8 @@ fn recipe(args: &[String]) -> Result<()> {
     if save_every % EVERY != 0 {
         return Err(format!("recipe: --save-every must be a multiple of {EVERY}").into());
     }
-    if save.is_some() && (only || both || then) {
-        return Err("recipe: --save is for the table of (a / b + c) mod 97".into());
+    if (save.is_some() || hold.is_some()) && (only || both || then) {
+        return Err("recipe: --save and --hold are for the table of (a / b + c) mod 97".into());
     }
     let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
     let data = Divide::new(seed);
@@ -479,6 +487,9 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     let start = Instant::now();
     let mut step = 0;
+    // The update of the first report of the current streak above `--hold`'s accuracy.
+    let mut above = None::<usize>;
+    let epoch = |step: usize| (step * batch) as f64 / half as f64;
     while step < run.updates {
         let n = EVERY.min(run.updates - step);
         let quotient = phases.quotient();
@@ -493,9 +504,15 @@ fn recipe(args: &[String]) -> Result<()> {
             if let Some(dir) = save.as_ref().filter(|_| save_every > 0 && step % save_every == 0) {
                 saved(dir, shape, seed, step, &model)?;
             }
-            if held >= 1.0 {
-                let epoch = (step * batch) as f64 / half as f64;
-                println!("every held-out triple of the report answered at update {step}, epoch {epoch:.0}: stopped");
+            if let Some((accuracy, epochs)) = hold {
+                let since = if held > accuracy { *above.get_or_insert(step) } else { above = None; continue };
+                if epoch(step) - epoch(since) >= epochs {
+                    let (from, now) = (epoch(since), epoch(step));
+                    println!("held-out above {accuracy} in every report from update {since}, epoch {from:.0}, to update {step}, epoch {now:.0}: stopped");
+                    break;
+                }
+            } else if held >= 1.0 {
+                println!("every held-out triple of the report answered at update {step}, epoch {:.0}: stopped", epoch(step));
                 break;
             }
         }

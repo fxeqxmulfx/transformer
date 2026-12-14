@@ -125,7 +125,8 @@ The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_
 `10⁻³`, `10⁻²` and `10⁻¹`, `--quotient-only` below learns `a / b` of half of the pairs at the
 latter two. The decay is 0 unless given, not `10⁻⁴`. The report lines are those of
 `capri_milli_v2.cu --divide`; a report that answers all 16,384 of its held-out triples stops the
-run, and the final line scores both whole halves. `--save DIR` writes the FP32 weights of a
+run, or with `--hold A E` the first report that ends `E` epochs of reports each answering more
+than `A` of them, and the final line scores both whole halves. `--save DIR` writes the FP32 weights of a
 run of the table to `DIR/weights-{update}.f32` at its start and end, and every `N` updates with
 `--save-every N`, and its shape and seed to `DIR/shape.txt`. `--quotient-only` is not of that
 program: it asks `a / b` at `b` alone, of windows `(a, b, 0)` drawn from a half of the 9,312 pairs
