@@ -287,7 +287,9 @@ the three take 60 s and give 12 pages each, 6 of text.
 written as formulas with little text: so far the problem and the brute-force check that every
 operand triple has one answer, the 9,409 pairs `(x, c)` of 96 quadruples each, the split, the
 one table of embeddings for every number, and the transformer as a function of the three
-embeddings, whose output at a position sees that position and the earlier ones.
+embeddings, whose output at a position sees that position and the earlier ones, and the loss: the
+last output times the table's transpose, a softmax, and minus the log of the right answer's
+probability.
 `article.sh` builds it through pandoc and XeLaTeX into `../runs/python/article.ru.pdf`, A4 in CMU
 Serif; `article.header.tex` wraps its code and sets its title without the room for an author and a
 date.
