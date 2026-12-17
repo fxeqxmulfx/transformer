@@ -175,7 +175,7 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
     println!("{windows} windows of {C} positions, width {D} in {HEADS} heads");
     let mut random = Random(43);
     let eps = 2f64.powi(-23);
-    let (grid, slots) = super::launch(D / 2, windows, cuda.multiprocessors() as usize);
+    let (grid, slots) = super::launch(D / 2, windows);
     let (head_count, half) = (HEADS as u32, (D / 2) as u32);
     let rows = C * windows;
     let qkv = values(&mut random, rows * 3 * D, 2.0);

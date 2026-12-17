@@ -159,7 +159,7 @@ impl Fit {
 
     /// The attention's launch over `windows` windows, and its windows a block.
     fn attention(self, shape: Shape, windows: usize) -> (Grid, u32) {
-        let (grid, slots) = crate::attend::launch(shape.width / 2, windows, self.sms);
+        let (grid, slots) = crate::attend::launch(shape.width / 2, windows);
         (grid, slots as u32)
     }
 }

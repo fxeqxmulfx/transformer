@@ -692,15 +692,14 @@ pub mod kernels {
 }
 
 /// The launch of `attend` and `attend_back` over `windows` windows of `half` threads each, any
-/// count of them, on a GPU of `sms` SMs, and the windows of a block, `slots`, which divide them:
-/// the most whose block is whole warps and that still make two blocks an SM, else the fewest whose
-/// block is whole warps, else the most, each of 256 threads at most. A block is its `half · slots`
-/// threads rounded up to whole warps; the threads past them load and write nothing.
-pub fn launch(half: usize, windows: usize, sms: usize) -> (Grid, usize) {
+/// count of them, and the windows of a block, `slots`, which divide them: the fewest whose block is
+/// 64 threads or more, else the most, each of 256 threads at most. A block is its `half · slots`
+/// threads rounded up to whole warps; the threads past them load and write nothing. Of 96
+/// registers a thread, an SM holds 20 warps in blocks of 2 or 4, 16 in blocks of 8: at 2,048
+/// windows of width 128 the backward took 16.9 µs in blocks of 64 threads against 21.2 of 256.
+pub fn launch(half: usize, windows: usize) -> (Grid, usize) {
     let fits: Vec<usize> = (1..=256 / half).filter(|slots| windows.is_multiple_of(*slots)).collect();
-    let whole = |slots: &&usize| (half * **slots).is_multiple_of(32);
-    let most = fits.iter().rev().find(|slots| whole(slots) && windows / **slots >= 2 * sms);
-    let slots = *most.or_else(|| fits.iter().find(whole)).or(fits.last()).unwrap_or(&1);
+    let slots = *fits.iter().find(|slots| half * **slots >= 64).or(fits.last()).unwrap_or(&1);
     (Grid::of([windows / slots, 1, 1], [(half * slots).next_multiple_of(32), 1, 1]), slots)
 }
 
