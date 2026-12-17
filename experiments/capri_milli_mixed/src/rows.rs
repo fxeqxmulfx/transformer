@@ -24,6 +24,159 @@ pub mod kernels {
         mad.wide.u32(at, i, 4, x);
         st.global.f32([at], 0.0);
     }
+    /// Of `layers` layers of `per` values each, `cstride` apart in `g`, and of `splits` parts of
+    /// each in `parts`, part `s` of layer `l` from `(l · splits + s) · sstride` on: value `i` of
+    /// layer `l` in `g` the sum of the parts', in their order, after `g`'s own of `ADD = 1`. Launch
+    /// it on `⌈per / 256⌉ × layers` blocks of 256 threads.
+    #[instances(0, 1)]
+    pub extern "ptx-kernel" fn sum_parts<const ADD: usize>(
+        g: *mut f32,
+        parts: *const f32,
+        per: u32,
+        layers: u32,
+        cstride: u32,
+        splits: u32,
+        sstride: u32,
+    ) {
+        let (i, l, e, s): (u32, u32, u32, u32);
+        let (sum, x): (f32, f32);
+        let past: pred;
+        let at: u64;
+        mov.u32(e, ctaid.x);
+        mov.u32(i, tid.x);
+        mad.lo.u32(i, e, 256, i);
+        mov.u32(l, ctaid.y);
+        setp.ge.u32(past, i, per);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, i, cstride);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, l, layers);
+        if past {
+            ret();
+        }
+        mad.lo.u32(e, l, cstride, i);
+        mad.wide.u32(at, e, 4, g);
+        mov.f32(sum, 0.0);
+        if ADD == 1 {
+            ld.global.f32(sum, [at]);
+        }
+        mov.u32(s, 0);
+        label(each);
+        setp.ge.u32(past, s, splits);
+        if past {
+            bra(summed);
+        }
+        mad.lo.u32(e, l, splits, s);
+        mad.lo.u32(e, e, sstride, i);
+        mad.wide.u32(at, e, 4, parts);
+        ld.global.nc.f32(x, [at]);
+        add.rn.f32(sum, sum, x);
+        add.u32(s, s, 1);
+        bra(each);
+        label(summed);
+        mad.lo.u32(e, l, cstride, i);
+        mad.wide.u32(at, e, 4, g);
+        st.global.f32([at], sum);
+    }
+
+    /// Of `layers` layers of `blocks` runs of 32 values each, in `parts`, the sums of the runs'
+    /// first `count` values into `out`, `ostride` apart a layer: of each value, thread `r` of 32
+    /// sums the runs `r`, `r + 32` and on, in their order, four loaded at once, and then the first
+    /// the 32 sums in theirs, the same sum in any run. Launch it on `layers` blocks of `[32][32]`.
+    pub extern "ptx-kernel" fn sum_blocks(
+        parts: *const f32,
+        out: *mut f32,
+        layers: u32,
+        blocks: u32,
+        count: u32,
+        ostride: u32,
+    ) {
+        let partial: shared<[f32; 1024], 16>;
+        let (v, r, l, b, e, base, place): (u32, u32, u32, u32, u32, u32, u32);
+        let (sum, x): (f32, f32);
+        let (bk, xs): ([u32; 4], [f32; 4]);
+        let past: pred;
+        let (at, from): (u64, u64);
+        mov.u32(v, tid.x);
+        mov.u32(r, tid.y);
+        mov.u32(l, ctaid.x);
+        mov.u32(base, partial);
+        setp.ge.u32(past, l, layers);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, v, 32);
+        if past {
+            bra(stored);
+        }
+        setp.ge.u32(past, r, 32);
+        if past {
+            bra(stored);
+        }
+        mov.f32(sum, 0.0);
+        mov.u64(from, parts);
+        mov.u32(b, r);
+        label(each);
+        setp.ge.u32(past, b, blocks);
+        if past {
+            bra(summed);
+        }
+        // Four runs' values loaded at once, then added in their order: a missing one is 0.
+        for k in 0..4 {
+            add.u32(bk[k], b, (32 * k) as u32);
+            run_value(xs[k], from, l, blocks, bk[k], v);
+        }
+        for k in 0..4 {
+            add.rn.f32(sum, sum, xs[k]);
+        }
+        add.u32(b, b, 128);
+        bra(each);
+        label(summed);
+        mad.lo.u32(place, r, 32, v);
+        shl.b32(place, place, 2);
+        add.u32(place, place, base);
+        st.shared.f32([place], sum);
+        label(stored);
+        bar.sync(0);
+        setp.ge.u32(past, r, 1);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, v, 32);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, v, count);
+        if past {
+            ret();
+        }
+        setp.ge.u32(past, v, ostride);
+        if past {
+            ret();
+        }
+        mov.f32(sum, 0.0);
+        mov.u32(b, 0);
+        label(rows);
+        setp.ge.u32(past, b, 32);
+        if past {
+            bra(done);
+        }
+        mad.lo.u32(place, b, 32, v);
+        shl.b32(place, place, 2);
+        add.u32(place, place, base);
+        ld.shared.f32(x, [place]);
+        add.rn.f32(sum, sum, x);
+        add.u32(b, b, 1);
+        bra(rows);
+        label(done);
+        mad.lo.u32(e, l, ostride, v);
+        mad.wide.u32(at, e, 4, out);
+        st.global.f32([at], sum);
+    }
 
     /// `y = x / rms(x)` and `rinv = 1 / rms(x)` of each of `rows` rows, `rms(x) = √(mean(x²) +
     /// eps)`, `y` rounded to BF16: the table normed for the lookup and the classifier.
@@ -406,73 +559,48 @@ pub mod kernels {
         label(done);
     }
 
-    /// The lookup's backward: `dtable[tokens[row]] += dx[row]` in FP32, by atomics, of each of
-    /// `rows` rows whose token is below `vocab`.
-    #[instances(1, 2, 4)]
-    pub extern "ptx-kernel" fn embed_back<const RUN: usize>(
-        dx: *const u32,
-        tokens: *const u32,
-        dtable: *mut f32,
-        rows: u32,
-        active: u32,
-        vocab: u32,
-    ) {
-        let (lane, row, start, token): (u32, u32, u32, u32);
-        let past: pred;
+    /// The lookup's tokens as rows of 128 BF16 values, of each of `rows` rows 1 at its token and 0
+    /// elsewhere, and 0 everywhere of a token past the 128: the lookup's backward is then the
+    /// product of these rows and the stream's gradient, summed as any weights' gradient. Launch it
+    /// on `⌈rows / 8⌉` blocks of `[64][8]`.
+    pub extern "ptx-kernel" fn onehot(tokens: *const u32, out: *mut u32, rows: u32) {
+        let (word, row, token, e, low, high): (u32, u32, u32, u32, u32, u32);
+        let (first, second, past): (pred, pred, pred);
         let address: u64;
-        let words: [u32; 2 * RUN];
-        let values: [f32; 4 * RUN];
-        lane_row(lane, row);
+        lane_row(word, row);
+        setp.ge.u32(past, word, 64);
+        if past {
+            ret();
+        }
         setp.ge.u32(past, row, rows);
         if past {
-            bra(done);
-        }
-        setp.ge.u32(past, lane, active);
-        if past {
-            bra(done);
+            ret();
         }
         mad.wide.u32(address, row, 4, tokens);
         ld.global.nc.u32(token, [address]);
-        setp.ge.u32(past, token, vocab);
-        if past {
-            bra(done);
-        }
-        mad.lo.u32(start, row, active, lane);
-        mul.lo.u32(start, start, (2 * RUN) as u32);
-        mad.wide.u32(address, start, 4, dx);
-        if RUN == 1 {
-            ld.global.nc.v2.b32((words[0], words[1]), [address]);
-        } else {
-            for i in 0..RUN / 2 {
-                let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
-                                    [address + offset]);
-            }
-        }
-        for i in 0..2 * RUN {
-            unpack(values[2 * i], values[2 * i + 1], words[i]);
-        }
-        mad.lo.u32(start, token, active, lane);
-        mul.lo.u32(start, start, (2 * RUN) as u32);
-        mad.wide.u32(address, start, 8, dtable);
-        for i in 0..4 * RUN {
-            let offset = (4 * i) as i64;
-            red.global.add.f32([address + offset], values[i]);
-        }
-        label(done);
+        shl.b32(e, word, 1);
+        setp.eq.u32(first, token, e);
+        add.u32(e, e, 1);
+        setp.eq.u32(second, token, e);
+        selp.u32(low, 0x3f80, 0, first);
+        selp.u32(high, 0x3f80_0000, 0, second);
+        or.b32(low, low, high);
+        mad.lo.u32(e, row, 64, word);
+        mad.wide.u32(address, e, 4, out);
+        st.global.u32([address], low);
     }
 
     /// Cross-entropy of each of `rows` rows of 128 FP32 logits, of which the first `classes` are
-    /// the classes', at the row's target, below `classes` (another is none): the loss added to
-    /// `sums[0]`, and 1 to `hits[0]` where the first greatest logit is the target. Of `TRAIN = 1`,
-    /// also `dlogits = scale (softmax − onehot)` in BF16, 64 words a row, zero past the classes
-    /// and in a row without a target.
+    /// the classes', at the row's target, below `classes` (another is none): the loss to
+    /// `losses[row]`, 0 of a row without a target, and 1 added to `hits[0]` where the first
+    /// greatest logit is the target. Of `TRAIN = 1`, also `dlogits = scale (softmax − onehot)` in
+    /// BF16, 64 words a row, zero past the classes and in a row without a target.
     #[instances(0, 1)]
     pub extern "ptx-kernel" fn xent<const TRAIN: usize>(
         logits: *const f32,
         targets: *const u32,
         dlogits: *mut u32,
-        sums: *mut f32,
+        losses: *mut f32,
         hits: *mut u32,
         rows: u32,
         classes: u32,
@@ -570,17 +698,16 @@ pub mod kernels {
             mad.wide.u32(at, e, 4, dlogits);
             st.global.v2.b32([at], (packed[0], packed[1]));
         }
-        setp.gt.u32(past, lane, 0);
+        setp.ge.u32(past, lane, 1);
         if past {
-            bra(done);
-        }
-        setp.ge.u32(past, target, classes);
-        if past {
-            bra(done);
+            ret();
         }
         sub.rn.f32(t, lse, own);
-        red.global.add.f32([sums], t);
+        selp.f32(t, t, 0.0, aimed);
+        mad.wide.u32(at, row, 4, losses);
+        st.global.f32([at], t);
         setp.eq.u32(past, arg, target);
+        and.pred(past, past, aimed);
         selp.u32(e, 1, 0, past);
         red.global.add.u32([hits], e);
         label(done);
@@ -751,6 +878,23 @@ pub mod kernels {
         mov.u32(size, ntid.y);
         mov.u32(y, tid.y);
         mad.lo.u32(row, block, size, y);
+    }
+
+    /// `x` the value `v` of run `b` of layer `l` of `blocks` runs of 32 values at `parts`, or 0
+    /// of `b` past them.
+    fn run_value(x: f32, parts: u64, l: u32, blocks: u32, b: u32, v: u32) {
+        let (e, at): (u32, u64);
+        let past: pred;
+        mov.f32(x, 0.0);
+        setp.ge.u32(past, b, blocks);
+        if past {
+            bra(none);
+        }
+        mad.lo.u32(e, l, blocks, b);
+        mad.lo.u32(e, e, 32, v);
+        mad.wide.u32(at, e, 4, parts);
+        ld.global.nc.f32(x, [at]);
+        label(none);
     }
 
     /// The two BF16 values of word `w`, the first in its low half.

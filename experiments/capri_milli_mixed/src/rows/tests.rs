@@ -118,7 +118,13 @@ fn row_kernels_at(cuda: &Cuda, k: &Kernels, WIDTH: usize, run: usize, seed: u64)
     by_run!(run, k, norm_back<1>(rows_grid(rows), &none_u, &g32_buffer, &go, &rinv, &mut none_w, &mut out32, rows,
             active, inverse_width, gamma as f32))?;
     near("norm_back f32", &out32.read()?, &back(&g32), |w| 1e-5 * (1.0 + w.abs()));
-    // embed and embed_back, a token past the vocabulary among them
+    // onehot, tokens past the 128 among them
+    let past: Vec<u32> = (0..rows).map(|r| [0, 1, 126, 127, 128, 9999][r % 6]).collect();
+    let mut ones = cuda.alloc::<u32>(rows * 64)?;
+    k.onehot(Grid::of([rows.div_ceil(8), 1, 1], [64, 8, 1]), &cuda.upload(&past)?, &mut ones, rows)?;
+    let want: Vec<f64> = (0..rows * 128).map(|i| f64::from(u8::from(past[i / 128] as usize == i % 128))).collect();
+    near("onehot", &unpack(&ones.read()?), &want, |_| 0.0);
+    // embed, a token past the vocabulary among them
     let vocab = 11;
     let table = values(&mut random, vocab * WIDTH, 1.0);
     let tokens: Vec<u32> = (0..rows).map(|r| if r == 5 { vocab as u32 } else { (r * 7 % vocab) as u32 }).collect();
@@ -132,16 +138,6 @@ fn row_kernels_at(cuda: &Cuda, k: &Kernels, WIDTH: usize, run: usize, seed: u64)
         })
         .collect();
     near("embed", &unpack(&y.read()?), &want, |_| 0.0);
-    let start = values(&mut random, vocab * WIDTH, 1.0);
-    let mut dtable = cuda.upload(&floats(&start))?;
-    by_run!(run, k, embed_back(rows_grid(rows), &gx, &gt, &mut dtable, rows, active, vocab))?;
-    let mut want = start.clone();
-    for (i, &v) in x.iter().enumerate() {
-        if let t @ 0..11 = tokens[i / WIDTH] as usize {
-            want[t * WIDTH + i % WIDTH] += v;
-        }
-    }
-    near("embed_back", &dtable.read()?, &want, |w| 1e-5 * (1.0 + w.abs()));
     Ok(())
 }
 
@@ -164,9 +160,10 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
         })
         .collect();
     let (gl, gt) = (cuda.upload(&floats(&logits))?, cuda.upload(&targets)?);
-    let (mut d, mut sums, mut hits) = (cuda.upload(&vec![7u32; rows * 64])?, cuda.upload(&[0.5f32])?, cuda.upload(&[3u32])?);
-    k.xent::<1>(rows_grid(rows), &gl, &gt, &mut d, &mut sums, &mut hits, rows, classes, scale as f32)?;
-    let (mut loss, mut hit, mut want) = (0.5, 3u32, vec![0.0; rows * 128]);
+    let (mut d, mut losses, mut hits) =
+        (cuda.upload(&vec![7u32; rows * 64])?, cuda.upload(&vec![7f32; rows])?, cuda.upload(&[3u32])?);
+    k.xent::<1>(rows_grid(rows), &gl, &gt, &mut d, &mut losses, &mut hits, rows, classes, scale as f32)?;
+    let (mut loss, mut hit, mut want) = (vec![0.0; rows], 3u32, vec![0.0; rows * 128]);
     for r in 0..rows {
         let z = &logits[r * 128..r * 128 + classes];
         let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -175,7 +172,7 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
         if t >= classes {
             continue;
         }
-        loss += lse - z[t];
+        loss[r] = lse - z[t];
         let best = (0..classes).fold(0, |b, q| if z[q] > z[b] { q } else { b });
         hit += u32::from(best == t);
         for q in 0..classes {
@@ -183,13 +180,45 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
         }
     }
     near("xent dlogits", &unpack(&d.read()?), &want, rounded);
-    near("xent loss", &sums.read()?, &[loss], |w| 1e-5 * w.abs());
+    near("xent losses", &losses.read()?, &loss, |w| 1e-5 * (1.0 + w.abs()));
     assert_eq!(hits.read()?, [hit], "xent hits");
-    let (mut sums0, mut hits0) = (cuda.upload(&[0f32])?, cuda.upload(&[0u32])?);
+    let (mut losses0, mut hits0) = (cuda.upload(&vec![7f32; rows])?, cuda.upload(&[0u32])?);
     let mut none = cuda.upload(&[0u32])?;
-    k.xent::<0>(rows_grid(rows), &gl, &gt, &mut none, &mut sums0, &mut hits0, rows, classes, scale as f32)?;
-    near("xent loss alone", &sums0.read()?, &[loss - 0.5], |w| 1e-5 * w.abs());
+    k.xent::<0>(rows_grid(rows), &gl, &gt, &mut none, &mut losses0, &mut hits0, rows, classes, scale as f32)?;
+    near("xent losses alone", &losses0.read()?, &loss, |w| 1e-5 * (1.0 + w.abs()));
     assert_eq!(hits0.read()?, [hit - 3], "xent hits alone");
+    // sum_blocks of 2 layers of 37 runs, 5 values of each to 7 apart, and sum_parts of 3 parts of
+    // each of 2 layers of 300 values, to values 310 apart and added to them
+    let parts: Vec<f64> = (0..2 * 37 * 32).map(|_| f64::from((2.0 * random.unit() - 1.0) as f32)).collect();
+    let mut out = cuda.upload(&[9f32; 14])?;
+    k.sum_blocks(Grid::of([2, 1, 1], [32, 32, 1]), &cuda.upload(&floats(&parts))?, &mut out, 2, 37, 5, 7)?;
+    let want: Vec<f64> = (0..14)
+        .map(|i| match (i / 7, i % 7) {
+            (l, v) if v < 5 => (0..37).map(|b| parts[(l * 37 + b) * 32 + v]).sum(),
+            _ => 9.0,
+        })
+        .collect();
+    near("sum_blocks", &out.read()?, &want, |w| 1e-5 * (1.0 + w.abs()));
+    let parts: Vec<f64> = (0..3 * 600).map(|_| f64::from((2.0 * random.unit() - 1.0) as f32)).collect();
+    let start: Vec<f64> = (0..620).map(|_| f64::from((2.0 * random.unit() - 1.0) as f32)).collect();
+    let gp = cuda.upload(&floats(&parts))?;
+    for add in [0, 1] {
+        let mut g = cuda.upload(&floats(&start))?;
+        let grid = Grid::of([2, 2, 1], [256, 1, 1]);
+        match add {
+            0 => k.sum_parts::<0>(grid, &mut g, &gp, 300, 2, 310, 3, 300)?,
+            _ => k.sum_parts::<1>(grid, &mut g, &gp, 300, 2, 310, 3, 300)?,
+        }
+        let want: Vec<f64> = (0..620)
+            .map(|i| match (i / 310, i % 310) {
+                (l, v) if v < 300 => {
+                    f64::from(add) * start[i] + (0..3).map(|s| parts[(l * 3 + s) * 300 + v]).sum::<f64>()
+                }
+                _ => start[i],
+            })
+            .collect();
+        near("sum_parts", &g.read()?, &want, |w| 1e-5 * (1.0 + w.abs()));
+    }
     // cap: above norm 1 and below it, of 8, 16 and 32 values
     for (size, values) in [(3.0, 16), (0.1, 16), (3.0, 8), (0.1, 32)] {
         let g: Vec<f64> = (0..values).map(|_| f64::from(((2.0 * random.unit() - 1.0) * size) as f32)).collect();

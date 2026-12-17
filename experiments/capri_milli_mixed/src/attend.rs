@@ -187,10 +187,12 @@ pub mod kernels {
     }
 
     /// The backward of `attend`, of `da`, the gradient of its output `a`: into `dqkv` the
-    /// gradients of `Q`, `K` and `V`, through the norms, LeRoPE and SSMax, and added to `doffset`
-    /// and `dgain` those of LeRoPE's offsets, by `theta`, and of the `heads` heads' gains, at most
-    /// 32. It recomputes `S` and `P` as `attend` does, on the block of `attend`. The block sums its
-    /// offsets' and gains' gradients in shared memory first. Each thread keeps its words of `dQ`,
+    /// gradients of `Q`, `K` and `V`, through the norms, LeRoPE and SSMax, and into `doffset` and
+    /// `dgain` the block's sums of those of LeRoPE's offsets, by `theta`, and of the `heads` heads'
+    /// gains, at most 32, 32 values a block from `32 ctaid.x` on, summed in the order of its heads
+    /// and windows, of each thread's from shared memory: `sum_blocks` sums them in the blocks'
+    /// order, so that a run gives the same sums as any other. It recomputes `S` and `P` as `attend`
+    /// does, on the block of `attend`. Each thread keeps its words of `dQ`,
     /// `dK` and `dV`, of each position, as a run of `3 T` in shared memory, and writes three words
     /// of each position's rows of the block's windows, in their order in `dqkv`. The block has 256
     /// threads at most.
@@ -212,11 +214,12 @@ pub mod kernels {
         slots: u32,
         eps: f32,
     ) {
-        let sums: shared<[f32; 64], 16>;
+        let sums: shared<[f32; 256], 16>;
+        let gain_sums: shared<[f32; 256], 16>;
         let stage: shared<[u32; 768 * T], 16>;
         let (thread, threads, word, slot, block, windows): (u32, u32, u32, u32, u32, u32);
         let (head, band, bit, lane, stride, row, index, count, step): (u32, u32, u32, u32, u32, u32, u32, u32, u32);
-        let (stage_base, sums_base, place): (u32, u32, u32);
+        let (stage_base, sums_base, gains_base, place): (u32, u32, u32, u32);
         let (past, second): (pred, pred);
         let address: u64;
         let (word_q, word_k, word_v, word_o, word_d): (u32, u32, u32, u32, u32);
@@ -246,18 +249,8 @@ pub mod kernels {
         selp.f32(sign, 1.0, -1.0, second);
         mov.u32(stage_base, stage);
         mov.u32(sums_base, sums);
+        mov.u32(gains_base, gain_sums);
         mul.lo.u32(stride, half, 3);
-        // The block's sums, of the bands and then, 32 on, of the heads, start at 0: four a thread
-        // of the first 16.
-        mov.f32(s, 0.0);
-        setp.ge.u32(past, thread, 16);
-        if past {
-            bra(zeroed);
-        }
-        mad.lo.u32(place, thread, 16, sums_base);
-        st.shared.v4.f32([place], (s, s, s, s));
-        label(zeroed);
-        bar.sync(0);
         for i in 0..2 * T {
             mov.f32(q[i], 0.0);
             mov.f32(k[i], 0.0);
@@ -454,13 +447,26 @@ pub mod kernels {
                 mov.b32(out[T * qk + t], packed);
             }
         }
-        // The angles' gradients of a lane and of the one `D / 4` away, of one band, summed into
-        // the block's sums, Q's and then K's; the gains' by the first lane of each head. The
+        // The angles' gradients of a lane and of the one `D / 4` away, of one band, Q's and K's
+        // apart, and then those of the offset of lane `j` of the head, `2 band + qk`, from lane
+        // `j / 2`: each thread's offset's and its head's gain's in its place in `sums`. The
         // thread's words go to its run of `stage`, position by position, Q's, K's and V's.
         for i in 0..4 {
             shfl.sync.bfly.b32(t0, acc[i], (D / 4) as u32, 31, 0xffffffff);
             add.rn.f32(acc[i], acc[i], t0);
         }
+        add.rn.f32(acc[0], acc[0], acc[2]);
+        add.rn.f32(acc[1], acc[1], acc[3]);
+        let (source, odd): (u32, pred);
+        and.b32(lane, word, (D / 2 - 1) as u32);
+        and.b32(source, thread, (32 - D / 2) as u32);
+        shr.b32(index, lane, 1);
+        add.u32(source, source, index);
+        shfl.sync.idx.b32(acc[2], acc[0], source, 31, 0xffffffff);
+        shfl.sync.idx.b32(acc[3], acc[1], source, 31, 0xffffffff);
+        and.b32(index, lane, 1);
+        setp.ne.u32(odd, index, 0);
+        selp.f32(s, acc[3], acc[2], odd);
         setp.ge.u32(past, thread, threads);
         if past {
             bra(summed);
@@ -476,59 +482,61 @@ pub mod kernels {
                 st.shared.b32([place + offset], out[T * part + t]);
             }
         }
-        if second {
-            bra(banded);
-        }
-        setp.ge.u32(past, band, 16);
-        if past {
-            bra(banded);
-        }
-        mad.lo.u32(place, band, 8, sums_base);
-        red.shared.add.f32([place], acc[0]);
-        red.shared.add.f32([place + 4], acc[1]);
-        red.shared.add.f32([place], acc[2]);
-        red.shared.add.f32([place + 4], acc[3]);
-        label(banded);
-        and.b32(lane, word, (D / 2 - 1) as u32);
-        setp.ne.u32(past, lane, 0);
-        if past {
-            bra(summed);
-        }
-        setp.ge.u32(past, head, 32);
-        if past {
-            bra(summed);
-        }
-        mad.lo.u32(place, head, 4, sums_base);
-        red.shared.add.f32([place + 128], dg);
+        mad.lo.u32(place, thread, 4, sums_base);
+        st.shared.f32([place], s);
+        mad.lo.u32(place, thread, 4, gains_base);
+        st.shared.f32([place], dg);
         label(summed);
         bar.sync(0);
-        // The block's sums into doffset, by the first `D / 2` threads of its first window, and
-        // into dgain, by its first `heads`.
-        setp.ge.u32(past, slot, 1);
-        if past {
-            bra(reduced);
-        }
-        setp.ge.u32(past, word, (D / 2) as u32);
+        // The block's sums, in the order of its heads and windows: of the offsets by its first
+        // `D / 2` threads, into `doffset`, and of the gains by its first `heads`, into `dgain`,
+        // 32 values a block each.
+        mov.u32(block, ctaid.x);
+        setp.ge.u32(past, thread, (D / 2) as u32);
         if past {
             bra(gains);
         }
-        mad.lo.u32(place, word, 4, sums_base);
+        mov.f32(total, 0.0);
+        mov.u32(index, thread);
+        label(offsets);
+        setp.ge.u32(past, index, threads);
+        if past {
+            bra(offsets_summed);
+        }
+        mad.lo.u32(place, index, 4, sums_base);
         ld.shared.f32(s, [place]);
-        mad.wide.u32(address, word, 4, doffset);
-        red.global.add.f32([address], s);
+        add.rn.f32(total, total, s);
+        add.u32(index, index, (D / 2) as u32);
+        bra(offsets);
+        label(offsets_summed);
+        mad.lo.u32(index, block, 32, thread);
+        mad.wide.u32(address, index, 4, doffset);
+        st.global.f32([address], total);
         label(gains);
-        setp.ge.u32(past, word, heads);
+        setp.ge.u32(past, thread, heads);
         if past {
             bra(reduced);
         }
-        setp.ge.u32(past, word, 32);
+        setp.ge.u32(past, thread, 32);
         if past {
             bra(reduced);
         }
-        mad.lo.u32(place, word, 4, sums_base);
-        ld.shared.f32(s, [place + 128]);
-        mad.wide.u32(address, word, 4, dgain);
-        red.global.add.f32([address], s);
+        mov.f32(total, 0.0);
+        mul.lo.u32(index, thread, (D / 2) as u32);
+        label(windows_gains);
+        setp.ge.u32(past, index, threads);
+        if past {
+            bra(gains_summed);
+        }
+        mad.lo.u32(place, index, 4, gains_base);
+        ld.shared.f32(s, [place]);
+        add.rn.f32(total, total, s);
+        add.u32(index, index, half);
+        bra(windows_gains);
+        label(gains_summed);
+        mad.lo.u32(index, block, 32, thread);
+        mad.wide.u32(address, index, 4, dgain);
+        st.global.f32([address], total);
         label(reduced);
         // Position t's rows of the block's windows, `3 width / 2` words each, from
         // `(3 width / 2) (t W + Z ctaid.x)` on, three words a thread, `3 thread` on: word `g` of

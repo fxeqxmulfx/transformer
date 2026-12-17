@@ -112,6 +112,93 @@ fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize) -> Result<()> {
     Ok(())
 }
 
+/// A window's logits are the same bit for bit of a training pass over a batch of 512 windows and
+/// of a scoring pass over 20 of them in another order, padded to 64: no kernel of the forward pass
+/// sums in an order that its batch sets, so that a model scores, and would sample, what it trained
+/// on.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn a_windows_logits_are_the_same_in_any_batch() -> Result<()> {
+    let cuda = Cuda::new()?;
+    for (width, heads, ffn, layers) in [(128, 4, 128, 2), (32, 2, 48, 3), (512, 16, 512, 1)] {
+        let shape = Shape::new(width, heads, ffn, layers);
+        let weights = data::initial(7, shape);
+        let windows = 512;
+        let rows: Vec<_> = Divide::new(3).seen[..windows].to_vec();
+        let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 32, 1)?;
+        let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
+        for (w, &[a, b, c, q]) in rows.iter().enumerate() {
+            (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
+            targets[2 * windows + w] = q;
+        }
+        recipe.load(&tokens, &targets, &[1.0 - 1e-7, 1e-2, 0.02f32.sqrt()])?;
+        recipe.backward(0)?;
+        let trained = recipe.logits_at(windows, 2)?;
+        // 20 of the windows, from the last back by 3s, in a batch of their own.
+        let some: Vec<usize> = (0..20).map(|i| windows - 1 - 3 * i).collect();
+        let w = super::padded(some.len(), 3);
+        let mut tokens = vec![0; 3 * w];
+        for (i, &at) in some.iter().enumerate() {
+            for t in 0..3 {
+                tokens[t * w + i] = rows[at][t];
+            }
+        }
+        recipe.stokens.part_mut(0..3 * w)?.write(&tokens)?;
+        recipe.forward(w, None)?;
+        let scored = recipe.logits.part(2 * w * super::PADDED..3 * w * super::PADDED)?.read()?;
+        for (i, &at) in some.iter().enumerate() {
+            let (got, want) = (&scored[i * super::PADDED..][..P], &trained[at * P..][..P]);
+            let same = got.iter().zip(want).all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "{shape:?}: window {at} scored as {i} of {w}: {:?} against {:?}", &got[..4], &want[..4]);
+        }
+        println!("{shape:?}: {} windows the same", some.len());
+    }
+    Ok(())
+}
+
+/// Two runs of the same updates from the same weights end in the same weights, bit for bit, and
+/// say the same losses: no sum of the backward pass or of the loss is in an order that the GPU's
+/// timing sets.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn two_runs_end_in_the_same_weights() -> Result<()> {
+    let cuda = Cuda::new()?;
+    for (width, heads, ffn, layers, windows) in [(128, 4, 128, 4, 2048), (64, 2, 64, 2, 512), (512, 16, 512, 1, 256)] {
+        let shape = Shape::new(width, heads, ffn, layers);
+        let weights = data::initial(9, shape);
+        let rows = &Divide::new(3).seen;
+        let run = || -> Result<(Vec<f32>, Vec<f64>)> {
+            let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 32, 3)?;
+            let (mut tokens, mut targets) = (vec![0; 9 * windows], vec![NONE; 9 * windows]);
+            for i in 0..3 {
+                for w in 0..windows {
+                    let [a, b, c, q] = rows[(i * windows + w) % rows.len()];
+                    let at = 3 * windows * i;
+                    (tokens[at + w], tokens[at + windows + w], tokens[at + 2 * windows + w]) = (a, b, c);
+                    targets[at + 2 * windows + w] = q;
+                }
+            }
+            let hyper: Vec<f32> = (0..3).flat_map(|_| [1.0 - 1e-7, 1e-2, 0.02f32.sqrt()]).collect();
+            recipe.load(&tokens, &targets, &hyper)?;
+            let mut losses = vec![];
+            for i in 0..3 {
+                recipe.update(i)?;
+                losses.push(recipe.train_loss()?);
+            }
+            Ok((recipe.weights()?, losses))
+        };
+        let ((first, lost), (second, lost_again)) = (run()?, run()?);
+        let differ = first.iter().zip(&second).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        println!(
+            "{shape:?}, {windows} windows: {differ} of {} weights differ, losses {lost:?} {lost_again:?}",
+            first.len()
+        );
+        assert_eq!(differ, 0, "{shape:?}");
+        assert_eq!(lost, lost_again, "{shape:?}");
+    }
+    Ok(())
+}
+
 /// Windows of 6 positions and a table of 101 tokens, `BOS a op b q EOS` asked `q` at `b`, against
 /// the binary64 reference of `model.rs` on the same weights, the table and matrices BF16 values:
 /// the logits at `b` within 2%, the summed loss within 1%, and within 10% the gradient along a

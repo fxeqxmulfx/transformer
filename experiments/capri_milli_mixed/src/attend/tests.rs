@@ -219,7 +219,8 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
     let a = wide(&a32);
     let gda = cuda.upload(&words(&da))?;
     let mut gd = cuda.alloc::<u32>(rows * 3 * D / 2)?;
-    let (mut goff, mut ggn) = (cuda.upload(&vec![0f32; BANDS])?, cuda.upload(&vec![0f32; HEADS])?);
+    let blocks = windows / slots;
+    let (mut goff, mut ggn) = (cuda.alloc::<f32>(32 * blocks)?, cuda.alloc::<f32>(32 * blocks)?);
     #[rustfmt::skip]
     instance!(C, DH, k, attend_back(grid, &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff,
               &mut ggn, head_count, half, slots as u32, eps as f32))?;
@@ -272,9 +273,16 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
     let d32 = unpack(&gd.read()?);
     let loose = want.iter().fold(0.0, |m: f64, v| m.max(v.abs())) * 0.1;
     close("attend_back", &d32, &want, loose);
-    for (name, got, want, abs) in [("doffset", goff.read()?, &doff[..], &doff_abs[..]), ("dgain", ggn.read()?, &dgain[..], &dgain_abs[..])] {
+    // The blocks' sums, 32 a block, summed here.
+    let summed = |parts: Vec<f32>, n: usize| -> Vec<f64> {
+        (0..n).map(|i| parts.chunks(32).map(|run| f64::from(run[i])).sum()).collect()
+    };
+    let (offsets, gains) = (summed(goff.read()?, BANDS), summed(ggn.read()?, HEADS));
+    for (name, got, want, abs) in
+        [("doffset", offsets, &doff[..], &doff_abs[..]), ("dgain", gains, &dgain[..], &dgain_abs[..])]
+    {
         for (i, ((&g, &w), &s)) in got.iter().zip(want).zip(abs).enumerate() {
-            assert!((f64::from(g) - w).abs() <= s * 2f64.powi(-8) + 1e-6, "{name}[{i}]: GPU {g}, plain {w}, of terms {s}");
+            assert!((g - w).abs() <= s * 2f64.powi(-8) + 1e-6, "{name}[{i}]: GPU {g}, plain {w}, of terms {s}");
         }
     }
     Ok(())

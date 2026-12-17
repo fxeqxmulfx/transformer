@@ -84,34 +84,40 @@ on the null stream:
 
 - `tensor.rs`: one BF16 tensor-core GEMM (`mma.m16n8k16`, FP32 sums) in eight instances, NT for
   the projections, NN for the input gradients, TN for the weight gradients, which split the
-  inner dimension into parts added by FP32 atomics. The up-projection writes SiLU too, and the
-  down-projection's input gradient takes SiLU's slope, so neither needs a kernel of its own.
-  The backward pass keeps each block's gradients of its four products' outputs and makes the
-  weights' gradients of all the blocks at its end, one launch for each of the four matrices: a
-  launch of one block's 128 × 128 weights over 1,536 rows has 16 thread blocks for the 70 SMs of
-  the RTX 5070 Ti, the batched one of 32 blocks 64 to 256. The weights' gradients of 128 rows
-  or more take blocks of 8 warps, tiles of 128 × 64, which read B once for twice the rows: the
-  L2, which every copy passes as one request a 32-byte sector, served it 91% of the time at
-  width 512, and a quarter fewer bytes cut their time a fifth. Their splits of the batch's rows
-  are those of the least waves of the blocks the SMs hold at once, 2 of 8 warps or 3 of 4 an SM,
-  times the rounds of 32 rows of a split and 2 more, each split 6 rounds at least: of widths 64
-  to 512, 4 or 32 blocks and 512 or 2,048 windows, the update took at most 4% longer than of the
-  best warps and splits measured, mostly 1%. Its tiles come through a ring of three
-  stages in shared memory, each step of 32 values of the inner dimension copied by `cp.async`
-  two steps before the warps multiply it. B keeps a run of `k` of its four pieces of 16 columns side by
-  side, so that one `ldmatrix.x4` takes two pieces.
+  inner dimension into parts, each stored apart in FP32 and summed in the splits' order by
+  `sum_parts`; one split stores its product where the gradient goes. The up-projection writes
+  SiLU too, and the down-projection's input gradient takes SiLU's slope, so neither needs a
+  kernel of its own. The backward pass keeps each block's gradients of its four products' outputs
+  and makes the weights' gradients of all the blocks at its end, one launch for each of the four
+  matrices: a launch of one block's 128 × 128 weights over 1,536 rows has 16 thread blocks for
+  the 70 SMs of the RTX 5070 Ti, the batched one of 32 blocks 64 to 256. The weights' gradients
+  of 128 rows or more take blocks of 8 warps, tiles of 128 × 64, which read B once for twice the
+  rows: the L2, which every copy passes as one request a 32-byte sector, served it 91% of the
+  time at width 512, and a quarter fewer bytes cut their time a fifth. Their splits of the
+  batch's rows are those of the least time of the waves of the blocks the SMs hold at once, 2 of
+  8 warps or 3 of 4 an SM, times the rounds of 32 rows of a split and 2 more, a wave's round at
+  70 TFLOP/s, and of more than one split the sum of their parts at 800 GB/s, each split 6 rounds
+  at least: of widths 64 to 512, 4 or 32 blocks and 512 or 2,048 windows, the update took at most
+  4% longer than of the best warps and splits measured, mostly 1%. Its tiles come through a ring
+  of three stages in shared memory, each step of 32 values of the inner dimension copied by
+  `cp.async` two steps before the warps multiply it. B keeps a run of `k` of its four pieces of
+  16 columns side by side, so that one `ldmatrix.x4` takes two pieces.
 - `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
-  lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
-  AdamW, and LeRoPE's angles. A warp takes a row, each of its first `width / (4 RUN)` lanes a
-  run of `RUN` pairs of words, an instance of `RUN` 1, 2 and 4 for widths up to 128, 256 and 512.
+  lookup, the tokens as rows of ones for its backward, which is then a weights' gradient of
+  `gemm`, cross-entropy with its gradient and each row's loss, the sums of parts and of blocks'
+  runs in a fixed order, the cap of the offsets' gradient, AdamW, and LeRoPE's angles. A warp
+  takes a row, each of its first `width / (4 RUN)` lanes a run of `RUN` pairs of words, an
+  instance of `RUN` 1, 2 and 4 for widths up to 128, 256 and 512.
 - `attend.rs`: causal attention of the heads of a window, with the per-head RMSNorm of Q and K,
   LeRoPE and SSMax inside, a thread for each word of a row, the `D / 2` threads of a head of `D`
   channels lanes of one warp, a block the fewest windows that divide the launch's and make 64
   threads or more, rounded up to whole warps whose threads past the windows idle: of 96
   registers a thread an SM holds 20 warps in blocks of 2 or 4, 16 in blocks of 8. Its backward
   recomputes S and P, a thread a word of Q, K and V together, writes them through shared memory,
-  three words a thread, and sums the offsets' and gains' gradients in shared memory first. Both
-  are generic over the window's positions `T`, 3 or 6, and the head's width `D`, 16, 32 or 64.
+  three words a thread, and sums the offsets' and gains' gradients of a block in the order of its
+  heads and windows, each thread's from shared memory, which `sum_blocks` then sums in the
+  blocks' order. Both are generic over the window's positions `T`, 3 or 6, and the head's width
+  `D`, 16, 32 or 64.
 
 The numbers follow the CUDA program: BF16 weights, activations and their gradients, FP32
 masters, moments, weight gradients, logits and loss; S, P, dP and dS rounded to BF16; the norms,
@@ -123,10 +129,13 @@ the update's counter. What differs:
   `std::mt19937_64`: the same distributions, other draws;
 - the angles' cosine and sine are `cos.approx` and `sin.approx` after reducing the angle by
   whole turns, the softmax's exponential `ex2.approx`;
-- the weight gradients sum in parts by atomics, as many as the GPU's SMs and the shape make
-  fastest, the classifier's in 4, and the training loss of 250 updates sums on the GPU in FP32.
+- the weight gradients sum in parts, as many as the GPU's SMs and the shape make fastest, in
+  the parts' order, and the training loss of 250 updates sums on the GPU in FP32.
 
-Neither program repeats a run bit for bit: both sum by atomics in an order that varies.
+`recipe` repeats a run bit for bit: no kernel adds a float by an atomic, and every sum is in an
+order of its own, the same in each run (`capri_milli_v2.cu` sums by atomics in an order that
+varies). And a window's logits are the same, bit for bit, in a batch of any size, as each row's
+products run over the same `k` in the same order.
 
 ```sh
 target/release/capri-milli-mixed recipe [--width D --heads H] --layers 32 --ffn 128 [--updates N | --epochs E] \
@@ -162,8 +171,13 @@ rounded up.
 ### Checks of the recipe
 
 - `gemm` against plain products on shapes that leave partial tiles, the weights' gradients of 4
-  and of 8 warps over 21 to 1,536 rows of the batch, of 8s or not, and no write past `C`; of
-  three layers in one launch, each layer's sum its own and nothing written between them;
+  and of 8 warps over 21 to 1,536 rows of the batch, of 8s or not, its splits' parts summed, and
+  no write past `C`; of three layers in one launch, each layer's and split's part its own and
+  nothing written between them;
+- two runs of three updates, at widths 64, 128 and 512, 1 to 4 blocks and 256 to 2,048 windows,
+  end in the same weights and losses, bit for bit; and at widths 32 to 512 the logits of 20
+  windows of a training batch of 512 are the same, bit for bit, in a scoring batch of their own
+  in another order, padded to 64;
 - each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
   where the CUDA program does, the row kernels at widths 64 to 512 and each run, attention at
   widths 32 to 512 in heads of 16, 32 and 64, 2 to 32 of them, of 64 windows and of 39, whose
@@ -218,6 +232,7 @@ target/release/capri-milli-mixed recipe-bench [--width D --heads H] [--layers L]
 | weights' gradients of 8 warps, splits by waves; attention's blocks by SMs; any batch | 1.85 | 4.13 | 17.6 | 2.58 |
 | attention's blocks of 64 threads, 20 warps an SM, not 16 | 1.84 | 4.00 | 17.2 | 2.50 |
 | tiles down `k` copied a row of 128 bytes by lanes side by side, not a row a lane | 1.71 | 3.67 | 17.3 | 2.29 |
+| no float atomics: each split's part stored, every sum in an order of its own | 1.69 | 3.69 | 17.5 | 2.31 |
 
 On 2026-12-17 the kernels of rows 5 and 6 measured 1.86 and 4.16 ms, then 1.88 and 4.23 ms; the
 1.5% at 2,048 windows was attention's backward, 21.2 µs a launch against 19.7, of 4 windows a
@@ -227,19 +242,33 @@ not 4. Of row 8, attention's backward took 16.9 µs a launch of 2,048 windows, o
 row 9, of 2,048 windows, the weights' gradients took 728 µs an update against 890 and the input
 gradients 895 against 1,052; at width 512, 8.77 ms against 10.64 and 9.52 against 10.85.
 
+Of the last row, two runs of three updates differed in 24,701 of 405,664 weights before:
+- 16 after each split stored its part for `sum_parts`;
+- 14 after the lookup's backward was a `gemm` of rows of ones;
+- 0 after attention's backward summed the offsets' and gains' gradients of its blocks in a fixed
+  order, not by atomics, its losses too after `xent` stored a loss a row.
+
+An update costs about 10 more launches of 1.5 µs, 4% at 4 blocks of widths 64 and 128 and 512
+windows. The weights' gradients cost less: one split stores its sums with no gradient zeroed
+first, and the splits are priced with their sum, so width 512 took 4% less at 512 windows.
+The first form added each split's part to a zeroed buffer by atomics, and then `sum_parts`
+summed the parts; it took up to 20% longer at width 64, and 7% at width 128 with 32 blocks and 2,048
+windows. One split for every product took 31.53 ms an update against 31.77 at width 512 with
+32 blocks and 2,048 windows, but at the small widths the splits are what fill the SMs.
+
 ### Widths, depths and batches
 
 `recipe-bench --width W --heads W/32 --ffn W` on the RTX 5070 Ti, ms an update, before the
 weights' gradients took 8 warps, their splits by waves and attention's blocks of 64 threads,
-after, and after the tiles down `k` were copied a row by lanes side by side, the median of three
-runs:
+after, after the tiles down `k` were copied a row by lanes side by side, and with no float
+atomics, the median of three runs:
 
 | Width | 4 blocks, 512 windows | 4, 2,048 | 32, 512 | 32, 2,048 |
 | ---: | ---: | ---: | ---: | ---: |
-| 64 | 0.207, 0.192, 0.199 | 0.424, 0.307, 0.289 | 1.229, 1.156, 1.127 | 2.269, 2.214, 2.082 |
-| 128 | 0.243, 0.229, 0.218 | 0.653, 0.576, 0.525 | 1.877, 1.840, 1.708 | 4.226, 4.000, 3.665 |
-| 256 | 0.543, 0.540, 0.507 | 1.550, 1.477, 1.322 | 4.347, 4.158, 3.879 | 11.651, 10.940, 9.796 |
-| 512 | 1.602, 1.529, 1.409 | 4.785, 4.555, 4.159 | 12.453, 11.742, 10.722 | 37.104, 34.706, 31.838 |
+| 64 | 0.207, 0.192, 0.199, 0.208 | 0.424, 0.307, 0.289, 0.290 | 1.229, 1.156, 1.127, 1.173 | 2.269, 2.214, 2.082, 2.078 |
+| 128 | 0.243, 0.229, 0.218, 0.228 | 0.653, 0.576, 0.525, 0.525 | 1.877, 1.840, 1.708, 1.686 | 4.226, 4.000, 3.665, 3.693 |
+| 256 | 0.543, 0.540, 0.507, 0.505 | 1.550, 1.477, 1.322, 1.312 | 4.347, 4.158, 3.879, 3.745 | 11.651, 10.940, 9.796, 9.793 |
+| 512 | 1.602, 1.529, 1.409, 1.348 | 4.785, 4.555, 4.159, 4.103 | 12.453, 11.742, 10.722, 10.316 | 37.104, 34.706, 31.838, 31.325 |
 
 At 32 blocks and 2,048 windows that is about 58 TFLOP/s at width 512, 47 at 256, 32 at 128 and
 14 at 64, against 53, 42, 29 and 13 before the copies by rows; at width 512, before them, the

@@ -29,8 +29,6 @@ use kernite_cuda::{Buffer, Cuda, Grid};
 
 /// The classifier's rows: the classes, then zeros.
 const PADDED: usize = 128;
-/// The splits of `k` of the classifier's gradient.
-const SPLITS: usize = 4;
 /// A row without a target.
 pub const NONE: u32 = u32::MAX;
 
@@ -57,45 +55,72 @@ macro_rules! mm {
 
 /// The warps of a block of the weights' gradients `rows × cols` of `layers` blocks, over the
 /// batch's `inner` rows, on a GPU of `sms` SMs, and the splits of `inner`: 8 warps, of 128 rows,
-/// for 128 rows or more, else 4; and the splits of the least time as waves of the blocks the SMs
-/// hold at once, 2 of 8 warps or 3 of 4 an SM, times the rounds of 32 rows of a split and 2 more,
-/// a split of 6 rounds at least. Of widths 64 to 512, 4 or 32 blocks and 512 or 2,048 windows on
-/// the RTX 5070 Ti, the update took 4% longer than of the best warps and splits at most, and 1%
-/// mostly.
+/// for 128 rows or more, else 4; and the splits of the least time, in µs, as waves of the blocks
+/// the SMs hold at once, 2 of 8 warps or 3 of 4 an SM, times the rounds of 32 rows of a split and
+/// 2 more, a wave's round at 70 TFLOP/s, and of more than one split, `sum_parts` reading the
+/// splits' parts and writing their sum at 800 GB/s; a split of 6 rounds at least. Of widths 64 to
+/// 512, 4 or 32 blocks and 512 or 2,048 windows on the RTX 5070 Ti, the update took 4% longer
+/// than of the best warps and splits at most, and 1% mostly.
 fn weight_launch(rows: usize, cols: usize, inner: usize, layers: usize, sms: usize) -> (usize, usize) {
     let warps = if rows >= 128 { 8 } else { 4 };
     let held = sms * if warps == 8 { 2 } else { 3 };
     let tiles = cols.div_ceil(64) * rows.div_ceil(16 * warps) * layers;
+    let round = (held * 16 * warps * 64 * 32 * 2) as f64 / 70e6;
     let rounds = |splits: usize| inner.div_ceil(8).div_ceil(splits).div_ceil(4);
-    let time = |splits: usize| (tiles * splits).div_ceil(held) * (rounds(splits) + 2);
-    let splits = (1..=(inner / 192).max(1)).min_by_key(|&splits| (time(splits), splits)).unwrap_or(1);
+    let sum = |splits: usize| if splits > 1 { ((splits + 1) * layers * rows * cols * 4) as f64 / 800e3 } else { 0.0 };
+    let time = |splits: usize| ((tiles * splits).div_ceil(held) * (rounds(splits) + 2)) as f64 * round + sum(splits);
+    let splits = (1..=(inner / 192).max(1)).min_by(|&a, &b| time(a).total_cmp(&time(b))).unwrap_or(1);
     (warps, splits)
 }
 
+/// `gemm::<1, 0, 5, W>` of `warps` warps on `grid`, its scalars and strides as `weights!` works
+/// them out.
+macro_rules! weight_gemm {
+    ($k:expr, $warps:expr, $grid:expr, $a:expr, $b:expr, $aux:expr, $cb:expr, $cs:expr, $cf:expr, ($rows:expr,
+     $cols:expr, $inner:expr), $sc:expr, $st:expr) => {{
+        let (rows, cols, inner, sc, st) = ($rows as u32, $cols as u32, $inner as u32, $sc, $st);
+        #[rustfmt::skip]
+        let done = match $warps {
+            8 => $k.gemm::<1, 0, 5, 8>($grid, $a, $b, $aux, $cb, $cs, $cf, rows, cols, inner, sc.0, sc.1, sc.2, sc.3,
+                                       sc.4, st.0, st.1, st.2, st.3),
+            _ => $k.gemm::<1, 0, 5, 4>($grid, $a, $b, $aux, $cb, $cs, $cf, rows, cols, inner, sc.0, sc.1, sc.2, sc.3,
+                                       sc.4, st.0, st.1, st.2, st.3),
+        };
+        done
+    }};
+}
+
 /// The weights' gradients of every block at once, `rows × cols` over the batch's `inner` rows
-/// each: `A` and `B` of block `l` the `l`-th of their memory, `C` `cstride` values past block
-/// `l − 1`'s, added in parts of `inner`, of the warps and the splits `weight_launch` says of a GPU
-/// of `sms` SMs.
+/// each, into `C`, or added to it of `ADD = 1`: `A` and `B` of block `l` the `l`-th of their
+/// memory, `C` `cstride` values past block `l − 1`'s, of the warps and the splits `weight_launch`
+/// says of a GPU of `sms` SMs. One split stores its products where they go; more, or `ADD = 1`,
+/// each its part in `parts`, which `sum_parts` sums in their order: no atomics, so that two runs
+/// of an update give the same gradient, bit for bit.
 macro_rules! weights {
-    ($k:expr, $layers:expr, $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr, $cstride:expr,
-     $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
+    ($k:expr, $add:literal, $layers:expr, $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr,
+     $cstride:expr, $aux:expr, $cb:expr, $cs:expr, $parts:expr, $cf:expr) => {{
         let (layers, rows, inner, cols): (usize, usize, usize, usize) = ($layers, $rows, $inner, $cols);
         let (warps, splits) = weight_launch(rows, cols, inner, layers, $sms);
         let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(16 * warps), layers * splits], [4, 8, warps]);
         let s8 = inner.div_ceil(8).div_ceil(splits).next_multiple_of(4) as u32;
         let (astride, bstride) = ((inner * rows / 8) as u32, (inner * cols / 8) as u32);
         let scalars = ((rows / 8) as u32, (cols / 8) as u32, inner.div_ceil(8) as u32, s8, splits as u32);
-        let strides = (layers as u32, astride, bstride, $cstride as u32);
-        #[rustfmt::skip]
-        let done = match warps {
-            8 => $k.gemm::<1, 0, 5, 8>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
-                                       scalars.0, scalars.1, scalars.2, scalars.3, scalars.4, strides.0, strides.1,
-                                       strides.2, strides.3),
-            _ => $k.gemm::<1, 0, 5, 4>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
-                                       scalars.0, scalars.1, scalars.2, scalars.3, scalars.4, strides.0, strides.1,
-                                       strides.2, strides.3),
-        };
-        done
+        // Of one block, any stride past its `rows · cols` values.
+        let (per, cstride) = (rows * cols, ($cstride as usize).max(rows * cols));
+        if splits > 1 || $add == 1 {
+            let mut parts = $parts.part_mut(0..splits * layers * per)?;
+            let strides = (layers as u32, astride, bstride, (per / 4) as u32);
+            #[rustfmt::skip]
+            let launched = weight_gemm!($k.ten, warps, grid, $a, $b, $aux, $cb, $cs, &mut parts, (rows, cols, inner),
+                                        scalars, strides);
+            launched?;
+            let sums = Grid::of([per.div_ceil(256), layers, 1], [256, 1, 1]);
+            let (per, layers, splits, cstride) = (per as u32, layers as u32, splits as u32, cstride as u32);
+            $k.rows.sum_parts::<$add>(sums, $cf, &parts, per, layers, cstride, splits, per)
+        } else {
+            let strides = (layers as u32, astride, bstride, (cstride / 4) as u32);
+            weight_gemm!($k.ten, warps, grid, $a, $b, $aux, $cb, $cs, $cf, (rows, cols, inner), scalars, strides)
+        }
     }};
 }
 
@@ -167,6 +192,21 @@ impl Fit {
 /// A warp for each of `rows` rows, 8 a block.
 fn by_rows(rows: usize) -> Grid {
     Grid::of([rows.div_ceil(8), 1, 1], [32, 8, 1])
+}
+
+/// Adds to `sum[0]` the losses of the first `rows` rows of `losses`, a multiple of 32: of each of
+/// 32 columns of them in the rows' order, `columns` holding its sum, and then of the columns in
+/// theirs, the same sum in any run.
+fn add_losses(
+    k: &Kits,
+    losses: &Buffer<f32>,
+    columns: &mut Buffer<f32>,
+    sum: &mut Buffer<f32>,
+    rows: usize,
+) -> Result<()> {
+    let one = Grid::of([1, 1, 1], [32, 32, 1]);
+    k.rows.sum_blocks(one, &losses.part(0..rows)?, columns, 1, (rows / 32) as u32, 32, 32)?;
+    Ok(k.rows.sum_parts::<1>(Grid::of([1, 1, 1], [256, 1, 1]), sum, &*columns, 1, 1, 1, 32, 1)?)
 }
 
 /// What a block writes for its backward pass but the weights' gradients read, of some count of rows.
@@ -271,11 +311,18 @@ pub struct Recipe {
     low: Buffer<u32>,
     dgain: Buffer<f32>,
     doffset: Buffer<f32>,
+    /// The attention's blocks' sums of the offsets' and the gains' gradients, 32 a block of each
+    /// layer, and the layers' of the offsets, 32 a layer, for `sum_blocks` and `sum_parts`.
+    offset_parts: Buffer<f32>,
+    gain_parts: Buffer<f32>,
+    layer_offsets: Buffer<f32>,
     hyper: Buffer<f32>,
     ang: Angles,
     tn: Buffer<u32>,
     rt: Buffer<f32>,
     dtn: Buffer<f32>,
+    /// The splits' parts of the weights' gradients, of more than one split or of the lookup's.
+    parts: Buffer<f32>,
     tokens: Buffer<u32>,
     targets: Buffer<u32>,
     stokens: Buffer<u32>,
@@ -294,6 +341,9 @@ pub struct Recipe {
     dlogits: Buffer<u32>,
     dx: Buffer<u32>,
     da: Buffer<u32>,
+    /// Each row's loss of the last `xent`, and the sums of 32 columns of them.
+    row_losses: Buffer<f32>,
+    loss_columns: Buffer<f32>,
     sums: Buffer<f32>,
     hits: Buffer<u32>,
     ssums: Buffer<f32>,
@@ -376,6 +426,21 @@ impl Recipe {
         let (r, rs, h) = (s.positions * padded, s.positions * score_padded, s.ffn);
         let freq: Vec<f32> = s.base().iter().map(|&f| f as f32).collect();
         let smt: Vec<f32> = s.ssmax().iter().map(|&f| f as f32).collect();
+        // The parts of the weights' gradients that the most splits take, more than one, or one
+        // of the lookup's, which adds to the classifier's.
+        let products = [
+            (3 * s.width, s.width, s.layers),
+            (s.width, s.width, s.layers),
+            (h, s.width, s.layers),
+            (s.width, h, s.layers),
+            (PADDED, s.width, 1),
+        ];
+        let part = |&(rows, cols, layers): &(usize, usize, usize)| match weight_launch(rows, cols, r, layers, fit.sms) {
+            (_, splits) if splits > 1 || rows == PADDED => splits * layers * rows * cols,
+            _ => 0,
+        };
+        let parts = cuda.alloc(products.iter().map(part).max().unwrap_or(0).max(1))?;
+        let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
             fit,
@@ -390,6 +455,9 @@ impl Recipe {
             g: cuda.alloc(decayed)?,
             dgain: cuda.alloc(s.layers * s.heads)?,
             doffset: cuda.alloc(bands)?,
+            offset_parts: cuda.alloc(s.layers * blocks * 32)?,
+            gain_parts: cuda.alloc(s.layers * blocks * 32)?,
+            layer_offsets: cuda.alloc(s.layers * 32)?,
             hyper: cuda.alloc(3 * chunk)?,
             ang: Angles {
                 freq: cuda.upload(&freq)?,
@@ -401,6 +469,7 @@ impl Recipe {
             tn: cuda.alloc(PADDED * words)?,
             rt: cuda.alloc(s.tokens)?,
             dtn: cuda.alloc(PADDED * s.width)?,
+            parts,
             tokens: cuda.alloc(chunk * r)?,
             targets: cuda.alloc(chunk * r)?,
             stokens: cuda.alloc(rs)?,
@@ -416,6 +485,8 @@ impl Recipe {
             dlogits: cuda.alloc(r * PADDED / 2)?,
             dx: cuda.alloc(r * words)?,
             da: cuda.alloc(r * words)?,
+            row_losses: cuda.alloc(r.max(rs))?,
+            loss_columns: cuda.alloc(32)?,
             sums: cuda.alloc(1)?,
             hits: cuda.alloc(1)?,
             ssums: cuda.alloc(1)?,
@@ -505,26 +576,28 @@ impl Recipe {
         let (width, words, heads) = (s.width, s.width / 2, s.heads);
         let (active, inverse_width) = (fit.active, fit.inverse_width);
         let (rw, rh) = (r * words, r * h / 2);
-        self.g.zero()?;
-        self.dgain.zero()?;
-        self.doffset.zero()?;
-        self.dtn.zero()?;
         self.forward(w, Some(i))?;
         #[rustfmt::skip]
         let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, targets, xs, acts, kept, grads, logits,
-                     dlogits, dx, da, sums, hits, spare, .. } = self;
+                     dlogits, dx, da, row_losses, loss_columns, sums, hits, parts, offset_parts, gain_parts,
+                     layer_offsets,
+                     spare, .. } = self;
         let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
         let t = &k.ten;
         let gamma = s.gamma() as f32;
         let targets = targets.part(i * r..(i + 1) * r)?;
         #[rustfmt::skip]
-        k.rows.xent::<1>(by_rows(r), &logits.part(0..r * PADDED)?, &targets, dlogits, sums, hits, r as u32, P as u32,
-                         1.0 / self.windows as f32)?;
+        k.rows.xent::<1>(by_rows(r), &logits.part(0..r * PADDED)?, &targets, dlogits, row_losses, hits, r as u32,
+                         P as u32, 1.0 / self.windows as f32)?;
+        add_losses(k, row_losses, loss_columns, sums, r)?;
         mm!(t, 0, 0, 0, (r, PADDED, width, 1), &*dlogits, &*tn, &*u, dx, sx, sf)?;
         let top = s.layers * rw;
-        mm!(t, 1, 0, 5, (PADDED, r, width, SPLITS), &*dlogits, &xs.part(top..top + rw)?, &*u, sw, sx, dtn)?;
+        let xt = xs.part(top..top + rw)?;
+        weights!(k, 0, 1, fit.sms, (PADDED, r, width), &*dlogits, &xt, 0, &*u, sw, sx, parts, dtn)?;
         let weight = |at: usize, n: usize| low.part(at / 2..(at + n) / 2);
         let Grads { df, ds, dout, dqkv } = grads;
+        let (grid, slots) = fit.attention(s, w);
+        let runs = w / slots as usize * 32;
         for l in (0..s.layers).rev() {
             let a = &acts[l];
             let (lw, lh) = (l * rw, l * rh);
@@ -542,26 +615,40 @@ impl Recipe {
                     inverse_width, gamma))?;
             mm!(t, 0, 0, 0, (r, width, width, 1), &dout, &weight(s.out(l), width * width)?, &*u, da, sx, sf)?;
             let gains = p.part(s.gains() + l * heads..s.gains() + (l + 1) * heads)?;
-            let (grid, slots) = fit.attention(s, w);
             #[rustfmt::skip]
             windowed!(s.positions, s.head(), k.att, attend_back(grid, &a.qkv, &kept.a.part(lw..lw + rw)?, &*da,
-                      &ang.cosv, &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv, doffset,
-                      &mut dgain.part_mut(l * heads..(l + 1) * heads)?, heads as u32, words as u32, slots,
+                      &ang.cosv, &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv,
+                      &mut offset_parts.part_mut(l * runs..(l + 1) * runs)?,
+                      &mut gain_parts.part_mut(l * runs..(l + 1) * runs)?, heads as u32, words as u32, slots,
                       QK_EPS as f32))?;
             mm!(t, 0, 0, 1, (r, 3 * width, width, 1), &dqkv, &weight(s.q(l), 3 * width * width)?, &*u, dx, sx, sf)?;
         }
+        // The gains' and the offsets' gradients, of the blocks' sums in their order, the offsets' a
+        // layer's after another's.
+        let (layers, blocks, bands) = (s.layers as u32, (runs / 32) as u32, s.bands() as u32);
+        let by_layer = Grid::of([s.layers, 1, 1], [32, 32, 1]);
+        k.rows.sum_blocks(by_layer, &*gain_parts, dgain, layers, blocks, heads as u32, heads as u32)?;
+        k.rows.sum_blocks(by_layer, &*offset_parts, layer_offsets, layers, blocks, bands, 32)?;
+        let one = Grid::of([1, 1, 1], [256, 1, 1]);
+        k.rows.sum_parts::<0>(one, doffset, &*layer_offsets, bands, 1, bands, layers, 32)?;
         // The weights' gradients of every block, each matrix of all of them at once.
         let (n, per, end, sms) = (s.layers, s.q(1) - s.q(0), s.gains(), fit.sms);
         #[rustfmt::skip]
-        weights!(t, n, sms, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, &mut g.part_mut(s.q(0)..end)?)?;
+        weights!(k, 0, n, sms, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, parts,
+                 &mut g.part_mut(s.q(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, sms, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, &mut g.part_mut(s.out(0)..end)?)?;
+        weights!(k, 0, n, sms, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, parts,
+                 &mut g.part_mut(s.out(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, sms, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, &mut g.part_mut(s.up(0)..end)?)?;
+        weights!(k, 0, n, sms, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, parts,
+                 &mut g.part_mut(s.up(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, sms, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, &mut g.part_mut(s.down(0)..end)?)?;
+        weights!(k, 0, n, sms, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, parts,
+                 &mut g.part_mut(s.down(0)..end)?)?;
         let tokens = tokens.part(i * r..(i + 1) * r)?;
-        by_run!(fit.run, k.rows, embed_back(by_rows(r), &*dx, &tokens, dtn, r as u32, active, vocab as u32))?;
+        // The lookup's backward, of the tokens as rows of ones at them, in `dlogits`, read no more.
+        k.rows.onehot(Grid::of([r.div_ceil(8), 1, 1], [64, 8, 1]), &tokens, dlogits, r as u32)?;
+        weights!(k, 1, 1, fit.sms, (PADDED, r, width), &*dlogits, &*dx, 0, &*u, sw, sx, parts, dtn)?;
         #[rustfmt::skip]
         by_run!(fit.run, k.rows, norm_back<1>(by_rows(vocab), &*u, &dtn.part(0..vocab * width)?,
                 &low.part(0..vocab * words)?, &*rt, sw, &mut g.part_mut(0..vocab * width)?, vocab as u32, active,
@@ -644,10 +731,11 @@ impl Recipe {
             self.stargets.part_mut(0..r)?.write(&asks)?;
             self.ssums.zero()?;
             self.forward(w, None)?;
-            let Recipe { k, logits, stargets, ssums, shits, spare, .. } = self;
+            let Recipe { k, logits, stargets, row_losses, loss_columns, ssums, shits, spare, .. } = self;
             #[rustfmt::skip]
-            k.rows.xent::<0>(by_rows(r), &logits.part(0..r * PADDED)?, &stargets.part(0..r)?, &mut spare.u, ssums,
+            k.rows.xent::<0>(by_rows(r), &logits.part(0..r * PADDED)?, &stargets.part(0..r)?, &mut spare.u, row_losses,
                              shits, r as u32, P as u32, 1.0)?;
+            add_losses(k, row_losses, loss_columns, ssums, r)?;
             loss += f64::from(ssums.read()?[0]);
         }
         hits += self.shits.read()?[0] as usize;
