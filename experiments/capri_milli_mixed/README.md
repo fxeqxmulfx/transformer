@@ -264,6 +264,29 @@ width 128 and 32 blocks took 2.117 ms an update against 1.845 of 512. Padded, ms
 
 A window costs less up to about 4,096 windows, past which width 512 is bound by its products.
 
+What bounds an update, by ncu and nsys at 32 blocks and 2,048 windows: at width 512, the products
+are 82% of it, the forward's keeping the tensor pipe busy 79% of the time, the weights'
+gradients' 67–72% with shared memory 73–78% busy, their warps waiting mostly on `ldmatrix`'s
+queue; AdamW, 6%, streams 30 bytes a weight at 755 GB/s, 84% of the DRAM's. At width 128 the
+weights' gradients are 22%, the forward products 17%, the input gradients 15% and attention's
+backward 14%, which issues an instruction in 45% of the cycles. At width 64 an update is 465
+launches of about 2 µs each, mostly each kernel's fixed latency: kernite already launches
+each kernel before the one before it ends, to wait at its first instruction.
+
+Tried and not kept, each against the kernels above, alternating runs:
+
+- each `gemm` letting the next kernel's blocks start at once, `griddepcontrol.launch_dependents`
+  first: 4.07 ms an update at width 128 against 4.00, 34.8 against 34.7 at 512, and slower at
+  every shape measured; the waiting blocks hold room the running ones need;
+- the weights' gradients of 4 warps, each two pieces of 16 rows, tiles of 128 × 64 as of 8 warps,
+  40% fewer `ldmatrix` wavefronts a product: shared memory was busy 53–60%, but two blocks of 41
+  KB an SM are 8 warps, too few to keep the tensor pipe fed, busy 55–63%; 36.2 ms against 34.5
+  at width 512, 4.04 against 4.00 at 128;
+- A's fragments by one `ldmatrix.x4` a step, not two `.x2`: lanes 16 to 31 address the next run
+  of `k` at `l + 2`, which is `g / 4` of the lane and not a sum kernite follows. A build that only
+  times it, lanes 16 to 31 at `l`, took 4.15 ms against 4.00 at width 128 and 34.6 against 34.5
+  at 512, so kernite's prover is not extended for it.
+
 ## Reading a trained model
 
 `analyze DIR STEP [OUT.json]` loads the weights `recipe --save DIR` wrote at update `STEP` and
