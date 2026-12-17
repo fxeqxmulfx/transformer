@@ -217,29 +217,34 @@ target/release/capri-milli-mixed recipe-bench [--width D --heads H] [--layers L]
 | any width and heads: a thread a word of a row in attention, runs of words in the rows' | 1.88 | 4.23 | 17.9 | 2.64 |
 | weights' gradients of 8 warps, splits by waves; attention's blocks by SMs; any batch | 1.85 | 4.13 | 17.6 | 2.58 |
 | attention's blocks of 64 threads, 20 warps an SM, not 16 | 1.84 | 4.00 | 17.2 | 2.50 |
+| tiles down `k` copied a row of 128 bytes by lanes side by side, not a row a lane | 1.71 | 3.67 | 17.3 | 2.29 |
 
 On 2026-12-17 the kernels of rows 5 and 6 measured 1.86 and 4.16 ms, then 1.88 and 4.23 ms; the
 1.5% at 2,048 windows was attention's backward, 21.2 µs a launch against 19.7, of 4 windows a
 block. Of row 7, the weights' gradients took 900 µs an update of 2,048 windows, against 985, and
 attention's backward 6.07 µs a launch of 512, against 6.49, of 2 windows a block, 256 blocks,
-not 4. Of row 8, attention's backward took 16.9 µs a launch of 2,048 windows, of 1 a block.
+not 4. Of row 8, attention's backward took 16.9 µs a launch of 2,048 windows, of 1 a block. Of
+row 9, of 2,048 windows, the weights' gradients took 728 µs an update against 890 and the input
+gradients 895 against 1,052; at width 512, 8.77 ms against 10.64 and 9.52 against 10.85.
 
 ### Widths, depths and batches
 
 `recipe-bench --width W --heads W/32 --ffn W` on the RTX 5070 Ti, ms an update, before the
 weights' gradients took 8 warps, their splits by waves and attention's blocks of 64 threads,
-then after, the median of three runs:
+after, and after the tiles down `k` were copied a row by lanes side by side, the median of three
+runs:
 
 | Width | 4 blocks, 512 windows | 4, 2,048 | 32, 512 | 32, 2,048 |
 | ---: | ---: | ---: | ---: | ---: |
-| 64 | 0.207, 0.192 | 0.424, 0.307 | 1.229, 1.156 | 2.269, 2.214 |
-| 128 | 0.243, 0.229 | 0.653, 0.576 | 1.877, 1.840 | 4.226, 4.000 |
-| 256 | 0.543, 0.540 | 1.550, 1.477 | 4.347, 4.158 | 11.651, 10.940 |
-| 512 | 1.602, 1.529 | 4.785, 4.555 | 12.453, 11.742 | 37.104, 34.706 |
+| 64 | 0.207, 0.192, 0.199 | 0.424, 0.307, 0.289 | 1.229, 1.156, 1.127 | 2.269, 2.214, 2.082 |
+| 128 | 0.243, 0.229, 0.218 | 0.653, 0.576, 0.525 | 1.877, 1.840, 1.708 | 4.226, 4.000, 3.665 |
+| 256 | 0.543, 0.540, 0.507 | 1.550, 1.477, 1.322 | 4.347, 4.158, 3.879 | 11.651, 10.940, 9.796 |
+| 512 | 1.602, 1.529, 1.409 | 4.785, 4.555, 4.159 | 12.453, 11.742, 10.722 | 37.104, 34.706, 31.838 |
 
-At 32 blocks and 2,048 windows that is about 53 TFLOP/s at width 512, 42 at 256, 29 at 128 and
-13 at 64: at width 512 the forward products ran at 83% of the GPU's 88 TFLOP/s of BF16, the input
-gradients at 73% and the weights' gradients at 72%, of 4 warps 58%, bound by the L2's requests.
+At 32 blocks and 2,048 windows that is about 58 TFLOP/s at width 512, 47 at 256, 32 at 128 and
+14 at 64, against 53, 42, 29 and 13 before the copies by rows; at width 512, before them, the
+forward products ran at 83% of the GPU's 88 TFLOP/s of BF16, the input gradients at 73% and the
+weights' gradients at 72%, of 4 warps 58%, bound by the L2's requests.
 The narrow widths are bound by the time of a launch and by the waves of few blocks. At small
 batches an update of 4 blocks of width 128 varied 5% between runs, of 32 blocks of width 64 at
 512 windows 1.14 to 1.25 ms.
@@ -265,13 +270,16 @@ width 128 and 32 blocks took 2.117 ms an update against 1.845 of 512. Padded, ms
 A window costs less up to about 4,096 windows, past which width 512 is bound by its products.
 
 What bounds an update, by ncu and nsys at 32 blocks and 2,048 windows: at width 512, the products
-are 82% of it, the forward's keeping the tensor pipe busy 79% of the time, the weights'
-gradients' 67–72% with shared memory 73–78% busy, their warps waiting mostly on `ldmatrix`'s
-queue; AdamW, 6%, streams 30 bytes a weight at 755 GB/s, 84% of the DRAM's. At width 128 the
-weights' gradients are 22%, the forward products 17%, the input gradients 15% and attention's
-backward 14%, which issues an instruction in 45% of the cycles. At width 64 an update is 465
-launches of about 2 µs each, mostly each kernel's fixed latency: kernite already launches
-each kernel before the one before it ends, to wait at its first instruction.
+are 82% of it, the forward's keeping the tensor pipe busy 79% of the time, and the input and the
+weights' gradients 80%, against 67–72% when each lane copied a row of its own. A warp's
+`cp.async` writes shared memory once for each line of 128 bytes that each 8 lanes `4 g + c` read,
+so those copies took 34 writes, not the 4 of 512 bytes, and kept shared memory 73–78% busy; now
+16, as the 8 lanes of 8 warps hold 4 lines. Fewer would need lanes of a line apart by `g / 2`,
+which kernite does not follow. AdamW, 6%, streams 30 bytes a weight at 755 GB/s, 84% of the
+DRAM's. At width 128 the weights' gradients are 19%, the forward products 21%, the input gradients
+23% and attention's backward 14%, which issues an instruction in 45% of the cycles. At width 64 an
+update is 465 launches of about 2 µs each, mostly each kernel's fixed latency: kernite already
+launches each kernel before the one before it ends, to wait at its first instruction.
 
 Tried and not kept, each against the kernels above, alternating runs:
 
@@ -282,6 +290,12 @@ Tried and not kept, each against the kernels above, alternating runs:
   40% fewer `ldmatrix` wavefronts a product: shared memory was busy 53–60%, but two blocks of 41
   KB an SM are 8 warps, too few to keep the tensor pipe fed, busy 55–63%; 36.2 ms against 34.5
   at width 512, 4.04 against 4.00 at 128;
+- B down `k` of 4 warps copied as the tiles along it, of a row of `k` 4 runs a lane `c` and 2 rows
+  a copy's 8 lanes: half the writes of B, 15% fewer of shared memory, but an input gradient took
+  151.8 µs against 147.8 and an update 32.07 ms against 31.79 at width 512, 3.70 against 3.68 at
+  128;
+- the copies `cp.async.cg`, past L1: 71.5 ms an update against 31.7 at width 512, 6.59 against 3.68
+  at 128;
 - A's fragments by one `ldmatrix.x4` a step, not two `.x2`: lanes 16 to 31 address the next run
   of `k` at `l + 2`, which is `g / 4` of the lane and not a sum kernite follows. A build that only
   times it, lanes 16 to 31 at `l`, took 4.15 ms against 4.00 at width 128 and 34.6 against 34.5
