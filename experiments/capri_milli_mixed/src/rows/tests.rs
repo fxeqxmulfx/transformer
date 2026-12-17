@@ -1,13 +1,12 @@
 //! Each kernel of `rows.rs` against a plain function in binary64 of the same BF16 or FP32 inputs,
-//! on a count of rows that leaves a block part full.
+//! on a count of rows that leaves a block part full; the row kernels at each run of pairs of words
+//! a lane, over widths that leave lanes idle and that do not.
 
 use super::kernels::Kernels;
 use crate::Result;
 use crate::data::Random;
 use crate::tensor::{bf16, pack, unpack, value};
 use kernite_cuda::{Cuda, Grid};
-
-const WIDTH: usize = 128;
 
 fn bf(x: f64) -> f64 {
     f64::from(value(bf16(x as f32)))
@@ -46,25 +45,49 @@ fn rms_inverse(row: &[f64], eps: f64) -> f64 {
     1.0 / (row.iter().map(|x| x * x).sum::<f64>() / row.len() as f64 + eps).sqrt()
 }
 
+/// `$f::<…, RUN>` of a row kernel for runs of `$run` pairs of words a lane.
+macro_rules! by_run {
+    ($run:expr, $k:expr, $f:ident $(<$($first:literal),*>)? ($($arg:expr),* $(,)?)) => {{
+        match $run {
+            1 => $k.$f::<$($($first,)*)? 1>($($arg),*),
+            2 => $k.$f::<$($($first,)*)? 2>($($arg),*),
+            _ => $k.$f::<$($($first,)*)? 4>($($arg),*),
+        }
+    }};
+}
+
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn row_kernels_match_plain_functions() -> Result<()> {
     let cuda = Cuda::new()?;
-    let k = Kernels::load(&cuda)?;
-    let mut random = Random(31);
+    let kernels = Kernels::load(&cuda)?;
+    let shapes = [(64, 1), (96, 1), (128, 1), (128, 2), (128, 4), (192, 2), (256, 2), (384, 4), (512, 4)];
+    for (seed, (width, run)) in shapes.into_iter().enumerate() {
+        row_kernels_at(&cuda, &kernels, width, run, 31 + seed as u64)?;
+    }
+    Ok(())
+}
+
+/// The row kernels on rows of `width` values, a run of `run` pairs of words a lane.
+#[allow(non_snake_case)]
+fn row_kernels_at(cuda: &Cuda, k: &Kernels, WIDTH: usize, run: usize, seed: u64) -> Result<()> {
+    let mut random = Random(seed);
+    let (active, inverse_width) = ((WIDTH / (4 * run)) as u32, 1.0 / WIDTH as f32);
     let (rows, eps, gamma) = (37, 1e-5, 0.125);
     let n = rows * WIDTH;
     let (x, o, g) = (values(&mut random, n, 2.0), values(&mut random, n, 3.0), values(&mut random, n, 1.0));
     let (gx, go, gg) = (cuda.upload(&words(&x))?, cuda.upload(&words(&o))?, cuda.upload(&words(&g))?);
     let (mut y, mut rinv) = (cuda.alloc::<u32>(n / 2)?, cuda.alloc::<f32>(rows)?);
     // norm_rows
-    k.norm_rows(rows_grid(rows), &gx, &mut y, &mut rinv, rows, eps as f32)?;
+    by_run!(run, k, norm_rows(rows_grid(rows), &gx, &mut y, &mut rinv, rows, active, eps as f32, inverse_width))?;
     let r: Vec<f64> = x.chunks(WIDTH).map(|row| rms_inverse(row, eps)).collect();
     let want: Vec<f64> = (0..n).map(|i| x[i] * r[i / WIDTH]).collect();
     near("norm_rows", &unpack(&y.read()?), &want, rounded);
     near("norm_rows rinv", &rinv.read()?, &r, |w| 1e-6 * w.abs());
     // add_norm
-    k.add_norm(rows_grid(rows), &gx, &go, &mut y, &mut rinv, rows, eps as f32, gamma as f32)?;
+    #[rustfmt::skip]
+    by_run!(run, k, add_norm(rows_grid(rows), &gx, &go, &mut y, &mut rinv, rows, active, eps as f32, inverse_width,
+            gamma as f32))?;
     let r: Vec<f64> = o.chunks(WIDTH).map(|row| rms_inverse(row, eps)).collect();
     let want: Vec<f64> = (0..n).map(|i| x[i] + gamma * o[i] * r[i / WIDTH]).collect();
     near("add_norm", &unpack(&y.read()?), &want, rounded);
@@ -83,19 +106,25 @@ fn row_kernels_match_plain_functions() -> Result<()> {
     };
     let (none_u, mut none_f) = (cuda.upload(&[0u32])?, cuda.upload(&[0f32])?);
     let none_c = cuda.upload(&[0f32])?;
-    k.norm_back::<0>(rows_grid(rows), &gg, &none_c, &go, &rinv, &mut y, &mut none_f, rows, gamma as f32)?;
+    #[rustfmt::skip]
+    by_run!(run, k, norm_back<0>(rows_grid(rows), &gg, &none_c, &go, &rinv, &mut y, &mut none_f, rows, active,
+            inverse_width, gamma as f32))?;
     near("norm_back bf16", &unpack(&y.read()?), &back(&g), rounded);
     let g32 = values(&mut random, n, 1.0);
     let mut out32 = cuda.alloc::<f32>(n)?;
     let mut none_w = cuda.upload(&[0u32])?;
-    k.norm_back::<1>(rows_grid(rows), &none_u, &cuda.upload(&floats(&g32))?, &go, &rinv, &mut none_w, &mut out32, rows, gamma as f32)?;
+    let g32_buffer = cuda.upload(&floats(&g32))?;
+    #[rustfmt::skip]
+    by_run!(run, k, norm_back<1>(rows_grid(rows), &none_u, &g32_buffer, &go, &rinv, &mut none_w, &mut out32, rows,
+            active, inverse_width, gamma as f32))?;
     near("norm_back f32", &out32.read()?, &back(&g32), |w| 1e-5 * (1.0 + w.abs()));
     // embed and embed_back, a token past the vocabulary among them
     let vocab = 11;
     let table = values(&mut random, vocab * WIDTH, 1.0);
     let tokens: Vec<u32> = (0..rows).map(|r| if r == 5 { vocab as u32 } else { (r * 7 % vocab) as u32 }).collect();
     let gt = cuda.upload(&tokens)?;
-    k.embed(rows_grid(rows), &cuda.upload(&words(&table))?, &gt, &mut y, rows, vocab)?;
+    let table_buffer = cuda.upload(&words(&table))?;
+    by_run!(run, k, embed(rows_grid(rows), &table_buffer, &gt, &mut y, rows, active, vocab))?;
     let want: Vec<f64> = (0..n)
         .map(|i| match tokens[i / WIDTH] as usize {
             t if t < vocab => table[t * WIDTH + i % WIDTH],
@@ -105,7 +134,7 @@ fn row_kernels_match_plain_functions() -> Result<()> {
     near("embed", &unpack(&y.read()?), &want, |_| 0.0);
     let start = values(&mut random, vocab * WIDTH, 1.0);
     let mut dtable = cuda.upload(&floats(&start))?;
-    k.embed_back(rows_grid(rows), &gx, &gt, &mut dtable, rows, vocab)?;
+    by_run!(run, k, embed_back(rows_grid(rows), &gx, &gt, &mut dtable, rows, active, vocab))?;
     let mut want = start.clone();
     for (i, &v) in x.iter().enumerate() {
         if let t @ 0..11 = tokens[i / WIDTH] as usize {
@@ -161,11 +190,11 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
     k.xent::<0>(rows_grid(rows), &gl, &gt, &mut none, &mut sums0, &mut hits0, rows, classes, scale as f32)?;
     near("xent loss alone", &sums0.read()?, &[loss - 0.5], |w| 1e-5 * w.abs());
     assert_eq!(hits0.read()?, [hit - 3], "xent hits alone");
-    // cap: above norm 1 and below it
-    for size in [3.0, 0.1] {
-        let g: Vec<f64> = (0..16).map(|_| f64::from(((2.0 * random.unit() - 1.0) * size) as f32)).collect();
+    // cap: above norm 1 and below it, of 8, 16 and 32 values
+    for (size, values) in [(3.0, 16), (0.1, 16), (3.0, 8), (0.1, 32)] {
+        let g: Vec<f64> = (0..values).map(|_| f64::from(((2.0 * random.unit() - 1.0) * size) as f32)).collect();
         let mut gg = cuda.upload(&floats(&g))?;
-        k.cap(Grid::of([1, 1, 1], [32, 1, 1]), &mut gg, 16)?;
+        k.cap(Grid::of([1, 1, 1], [32, 1, 1]), &mut gg, (values / 2) as u32)?;
         let norm = g.iter().map(|v| v * v).sum::<f64>().sqrt().max(1.0);
         let want: Vec<f64> = g.iter().map(|v| v / norm).collect();
         near("cap", &gg.read()?, &want, |w| 1e-6 * (1.0 + w.abs()));

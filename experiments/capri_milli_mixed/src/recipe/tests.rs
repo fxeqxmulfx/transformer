@@ -1,7 +1,8 @@
 //! The BF16 recipe against the FP32 engine of `engine.rs`, which `tests.rs` checks against
 //! binary64, on the same weights, the table and matrices BF16 values: one forward and backward
-//! pass, then one update. BF16 activations move each by up to 2⁻⁸ of itself, so the two agree
-//! to a few in a hundred, each weight's block of the gradient as a whole.
+//! pass, then one update, of several widths, heads, FFNs and depths. BF16 activations move each
+//! by up to 2⁻⁸ of itself, so the two agree to a few in a hundred, each weight's block of the
+//! gradient as a whole.
 
 use super::{NONE, Recipe};
 use crate::Result;
@@ -24,7 +25,17 @@ fn apart(a: &[f32], b: &[f32]) -> f64 {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn one_step_matches_the_fp32_engine() -> Result<()> {
-    let shape = Shape::new(128, 4, 128, 2);
+    let cuda = Cuda::new()?;
+    let shapes = [(128, 4, 128, 2), (32, 2, 48, 3), (96, 3, 192, 2), (256, 8, 512, 1), (512, 8, 512, 1)];
+    for (width, heads, ffn, layers) in shapes {
+        one_step_of(&cuda, Shape::new(width, heads, ffn, layers))?;
+    }
+    Ok(())
+}
+
+/// One forward and backward pass and one update of a model of `shape`.
+fn one_step_of(cuda: &Cuda, shape: Shape) -> Result<()> {
+    println!("{shape:?}");
     let mut weights = data::initial(5, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
     // Gains and offsets away from 1 and 0, so that their gradients and LeRoPE's turns are not
@@ -34,8 +45,7 @@ fn one_step_matches_the_fp32_engine() -> Result<()> {
     }
     let windows = 64;
     let rows: Vec<_> = Divide::new(3).seen[..windows].to_vec();
-    let cuda = Cuda::new()?;
-    let mut recipe = Recipe::new(&cuda, shape, &weights, windows, 8, 1)?;
+    let mut recipe = Recipe::new(cuda, shape, &weights, windows, 8, 1)?;
     let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
     for (w, &[a, b, c, q]) in rows.iter().enumerate() {
         (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
@@ -44,7 +54,7 @@ fn one_step_matches_the_fp32_engine() -> Result<()> {
     // AdamW's scalars of its first update at rate 10⁻³ and decay 10⁻⁴.
     recipe.load(&tokens, &targets, &[1.0 - 1e-7, 1e-2, 0.02f32.sqrt()])?;
     recipe.backward(0)?;
-    let mut engine = Engine::new(&cuda, shape, &weights, windows)?;
+    let mut engine = Engine::new(cuda, shape, &weights, windows)?;
     engine.forward(&rows)?;
     engine.backward(windows)?;
     // Logits and the mean loss.

@@ -1,4 +1,5 @@
-//! `attend` and `attend_back`, of windows of 3 positions and of 6, against plain functions in
+//! `attend` and `attend_back`, of windows of 3 positions and of 6, in heads of 16, 32 and 64 over
+//! widths whose blocks are one window, several and several a warp, against plain functions in
 //! binary64 that round to BF16 where the CUDA program does. Where the kernels' FP32 and binary64
 //! fall on two sides of a rounding, a value moves by a BF16 step and what follows it by more, so
 //! each value has a loose bound, and only a few may be off by more than a step.
@@ -9,10 +10,14 @@ use crate::data::Random;
 use crate::tensor::{bf16, pack, unpack, value};
 use kernite_cuda::{Cuda, Grid};
 
-const D: usize = 128;
-const HEADS: usize = 4;
-const DH: usize = 32;
-const BANDS: usize = 16;
+/// The width of the model, its heads, a head's width and its bands.
+#[derive(Clone, Copy)]
+struct Dimensions {
+    width: usize,
+    heads: usize,
+    head: usize,
+    bands: usize,
+}
 
 fn bf(x: f64) -> f64 {
     f64::from(value(bf16(x as f32)))
@@ -49,7 +54,7 @@ fn close(name: &str, got: &[f32], want: &[f64], loose: f64) {
     assert!(off * 50 <= got.len(), "{name}: {off} of {} values more than a BF16 step off", got.len());
 }
 
-/// The angle tables of `rows`' `angles`, band `b` of position `t` at `16 t + b`.
+/// The angle tables of `rows`' `angles`, band `b` of position `t` at `bands t + b`.
 struct Angles {
     cos: Vec<f64>,
     sin: Vec<f64>,
@@ -61,22 +66,23 @@ struct Angles {
 struct Head<const C: usize> {
     rq: [f64; C],
     rk: [f64; C],
-    n: [[f64; DH]; C],
-    m: [[f64; DH]; C],
-    y: [[f64; DH]; C],
-    z: [[f64; DH]; C],
-    qs: [[f64; DH]; C],
-    kr: [[f64; DH]; C],
+    n: [Vec<f64>; C],
+    m: [Vec<f64>; C],
+    y: [Vec<f64>; C],
+    z: [Vec<f64>; C],
+    qs: [Vec<f64>; C],
+    kr: [Vec<f64>; C],
     p: [[f64; C]; C],
 }
 
 /// LeRoPE of the normed `n` at position `t`.
-fn turn(n: &[f64; DH], t: usize, an: &Angles) -> [f64; DH] {
-    let mut y = [0.0; DH];
-    for b in 0..BANDS {
-        let (c, s) = (an.cos[BANDS * t + b], an.sin[BANDS * t + b]);
-        y[b] = n[b] * c - n[b + BANDS] * s;
-        y[b + BANDS] = n[b + BANDS] * c + n[b] * s;
+fn turn(n: &[f64], t: usize, an: &Angles) -> Vec<f64> {
+    let bands = n.len() / 2;
+    let mut y = vec![0.0; 2 * bands];
+    for b in 0..bands {
+        let (c, s) = (an.cos[bands * t + b], an.sin[bands * t + b]);
+        y[b] = n[b] * c - n[b + bands] * s;
+        y[b + bands] = n[b + bands] * c + n[b] * s;
     }
     y
 }
@@ -84,6 +90,7 @@ fn turn(n: &[f64; DH], t: usize, an: &Angles) -> [f64; DH] {
 /// What every head of every window shares: the projected Q, K and V of the `windows` windows,
 /// the angles, the SSMax scales `smt` and the `ε` of the Q and K norms.
 struct Shared<'a> {
+    dimensions: Dimensions,
     qkv: &'a [f64],
     windows: usize,
     an: &'a Angles,
@@ -91,17 +98,20 @@ struct Shared<'a> {
     eps: f64,
 }
 
+#[allow(non_snake_case)]
 fn head<const C: usize>(shared: &Shared, w: usize, h: usize, gain: f64) -> Head<C> {
-    let Shared { qkv, windows, an, smt, eps } = *shared;
+    let Shared { dimensions, qkv, windows, an, smt, eps } = *shared;
+    let (D, DH) = (dimensions.width, dimensions.head);
+    let zero = || std::array::from_fn(|_| vec![0.0; DH]);
     let mut x = Head {
         rq: [0.0; C],
         rk: [0.0; C],
-        n: [[0.0; DH]; C],
-        m: [[0.0; DH]; C],
-        y: [[0.0; DH]; C],
-        z: [[0.0; DH]; C],
-        qs: [[0.0; DH]; C],
-        kr: [[0.0; DH]; C],
+        n: zero(),
+        m: zero(),
+        y: zero(),
+        z: zero(),
+        qs: zero(),
+        kr: zero(),
         p: [[0.0; C]; C],
     };
     let rms = |v: &[f64]| 1.0 / (v.iter().map(|a| a * a).sum::<f64>() / DH as f64 + eps).sqrt();
@@ -126,20 +136,52 @@ fn head<const C: usize>(shared: &Shared, w: usize, h: usize, gain: f64) -> Head<
     x
 }
 
-/// Both instances, of windows of 3 positions and of 6.
+/// Each instance, of windows of 3 positions and of 6 and of heads of 16, 32 and 64.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn attention_matches_plain_functions() -> Result<()> {
-    attention_of::<3>()?;
-    attention_of::<6>()
+    let cuda = Cuda::new()?;
+    let kernels = Kernels::load(&cuda)?;
+    let shapes = [(32, 2), (64, 4), (64, 2), (96, 3), (128, 4), (128, 2), (192, 6), (512, 8), (512, 32)];
+    for (width, heads) in shapes {
+        let head = width / heads;
+        let dimensions = Dimensions { width, heads, head, bands: head / 2 };
+        attention_of::<3>(&cuda, &kernels, dimensions)?;
+        attention_of::<6>(&cuda, &kernels, dimensions)?;
+    }
+    Ok(())
 }
 
-fn attention_of<const C: usize>() -> Result<()> {
-    println!("windows of {C} positions");
-    let cuda = Cuda::new()?;
-    let k = Kernels::load(&cuda)?;
+/// The most windows of `width / 2` threads each, up to 256 threads, whose block is whole warps,
+/// and that `windows` is a multiple of, as the recipe takes them.
+fn slots(width: usize, windows: usize) -> usize {
+    let half = width / 2;
+    (1..=256 / half).rev().find(|slots| (half * slots).is_multiple_of(32) && windows.is_multiple_of(*slots)).unwrap()
+}
+
+/// `$f::<T, D>` of the attention's kernels.
+macro_rules! instance {
+    ($positions:expr, $head:expr, $k:expr, $f:ident($($arg:expr),* $(,)?)) => {{
+        match ($positions, $head) {
+            (3, 16) => $k.$f::<3, 16>($($arg),*),
+            (3, 32) => $k.$f::<3, 32>($($arg),*),
+            (3, _) => $k.$f::<3, 64>($($arg),*),
+            (_, 16) => $k.$f::<6, 16>($($arg),*),
+            (_, 32) => $k.$f::<6, 32>($($arg),*),
+            _ => $k.$f::<6, 64>($($arg),*),
+        }
+    }};
+}
+
+#[allow(non_snake_case)]
+fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions) -> Result<()> {
+    let Dimensions { width: D, heads: HEADS, head: DH, bands: BANDS } = dimensions;
+    println!("windows of {C} positions, width {D} in {HEADS} heads");
     let mut random = Random(43);
     let (windows, eps) = (64, 2f64.powi(-23));
+    let slots = slots(D, windows);
+    let grid = Grid::of([windows / slots, 1, 1], [D / 2 * slots, 1, 1]);
+    let (head_count, half) = (HEADS as u32, (D / 2) as u32);
     let rows = C * windows;
     let qkv = values(&mut random, rows * 3 * D, 2.0);
     let da = values(&mut random, rows * D, 1.0);
@@ -159,8 +201,10 @@ fn attention_of<const C: usize>() -> Result<()> {
     let (gc, gs, gt) = (cuda.upload(&floats(&an.cos))?, cuda.upload(&floats(&an.sin))?, cuda.upload(&floats(&an.theta))?);
     let (gsmt, ggain) = (cuda.upload(&floats(&smt))?, cuda.upload(&floats(&gain))?);
     let mut ga = cuda.alloc::<u32>(rows * D / 2)?;
-    k.attend::<C>(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &gc, &gs, &gsmt, &ggain, &mut ga, eps as f32)?;
-    let shared = Shared { qkv: &qkv, windows, an: &an, smt: &smt, eps };
+    #[rustfmt::skip]
+    instance!(C, DH, k, attend(grid, &gqkv, &gc, &gs, &gsmt, &ggain, &mut ga, head_count, half, slots as u32,
+              eps as f32))?;
+    let shared = Shared { dimensions, qkv: &qkv, windows, an: &an, smt: &smt, eps };
     let heads: Vec<Vec<Head<C>>> =
         (0..windows).map(|w| (0..HEADS).map(|h| head::<C>(&shared, w, h, gain[h])).collect()).collect();
     let mut want = vec![0.0; rows * D];
@@ -180,11 +224,13 @@ fn attention_of<const C: usize>() -> Result<()> {
     let a = wide(&a32);
     let gda = cuda.upload(&words(&da))?;
     let mut gd = cuda.alloc::<u32>(rows * 3 * D / 2)?;
-    let (mut goff, mut ggn) = (cuda.upload(&[0f32; BANDS])?, cuda.upload(&[0f32; HEADS])?);
-    k.attend_back::<C>(Grid::of([windows / 4, 1, 1], [16, 4, 4]), &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff, &mut ggn, eps as f32)?;
+    let (mut goff, mut ggn) = (cuda.upload(&vec![0f32; BANDS])?, cuda.upload(&vec![0f32; HEADS])?);
+    #[rustfmt::skip]
+    instance!(C, DH, k, attend_back(grid, &gqkv, &ga, &gda, &gc, &gs, &gt, &gsmt, &ggain, &mut gd, &mut goff,
+              &mut ggn, head_count, half, slots as u32, eps as f32))?;
     let mut want = vec![0.0; rows * 3 * D];
-    let (mut doff, mut doff_abs) = ([0.0; BANDS], [0.0; BANDS]);
-    let (mut dgain, mut dgain_abs) = ([0.0; HEADS], [0.0; HEADS]);
+    let (mut doff, mut doff_abs) = (vec![0.0; BANDS], vec![0.0; BANDS]);
+    let (mut dgain, mut dgain_abs) = (vec![0.0; HEADS], vec![0.0; HEADS]);
     for (w, hs) in heads.iter().enumerate() {
         for (h, x) in hs.iter().enumerate() {
             let at = |t: usize, part: usize| (t * windows + w) * 3 * D + part * D + h * DH;
@@ -198,8 +244,8 @@ fn attention_of<const C: usize>() -> Result<()> {
                 }
             }
             for t in 0..C {
-                let mut dq = [0.0; DH];
-                let mut dk = [0.0; DH];
+                let mut dq = vec![0.0; DH];
+                let mut dk = vec![0.0; DH];
                 for c in 0..DH {
                     dq[c] = bf((0..=t).map(|u| ds[t][u] * x.kr[u][c]).sum());
                     dk[c] = bf((t..C).map(|u| ds[u][t] * x.qs[u][c]).sum());
@@ -208,7 +254,7 @@ fn attention_of<const C: usize>() -> Result<()> {
                 let scale = gain[h] * smt[t];
                 for (part, g, sc, n, y, r) in [(0, &dq, scale, &x.n[t], &x.y[t], x.rq[t]), (1, &dk, 1.0, &x.m[t], &x.z[t], x.rk[t])] {
                     let hh: Vec<f64> = g.iter().map(|v| v * sc).collect();
-                    let mut dn = [0.0; DH];
+                    let mut dn = vec![0.0; DH];
                     for b in 0..BANDS {
                         let (c, s, th) = (an.cos[BANDS * t + b], an.sin[BANDS * t + b], an.theta[BANDS * t + b]);
                         dn[b] = hh[b] * c + hh[b + BANDS] * s;

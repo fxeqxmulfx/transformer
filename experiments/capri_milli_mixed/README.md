@@ -75,8 +75,9 @@ almost all of it in the naive matrix products.
 
 `recipe` runs `capri_milli_v2.cu --divide` in Kernite at width 128, 4 heads of 32 and windows
 of 3, with no `unsafe`; `--quotient-and-sum`, below, runs the same model over windows of 6
-positions and a table of 101 tokens. Every kernel is one that Kernite proves safe, and the host
-launches them one after another on the null stream:
+positions and a table of 101 tokens. `--width` and `--heads` take other shapes: widths of 16s up
+to 512, in heads of 16, 32 or 64 channels, with an FFN of 16s and any depth. Every kernel is one
+that Kernite proves safe, and the host launches them one after another on the null stream:
 
 - `tensor.rs`: one BF16 tensor-core GEMM (`mma.m16n8k16`, FP32 sums) in seven instances, NT for
   the projections, NN for the input gradients, TN for the weight gradients, which split the
@@ -91,13 +92,15 @@ launches them one after another on the null stream:
   side, so that one `ldmatrix.x4` takes two pieces.
 - `rows.rs`: RMSNorm of the table, the two writes into the stream and their backward, the
   lookup and its backward, cross-entropy with its gradient, the cap of the offsets' gradient,
-  AdamW, and LeRoPE's angles.
-- `attend.rs`: causal attention of a head of a window, 16 lanes, with the per-head RMSNorm of Q
-  and K, LeRoPE and SSMax inside; its backward recomputes S and P, a thread a lane of Q, K and V
-  together, writes them through shared memory, three words a thread, and sums the offsets' and
-  gains' gradients in shared memory first. Both are generic over the window's positions `T`, an
-  instance of 3 and one of 6; the instances of 3 compile to the PTX of the kernels of 3 alone that
-  they replaced, instruction for instruction.
+  AdamW, and LeRoPE's angles. A warp takes a row, each of its first `width / (4 RUN)` lanes a
+  run of `RUN` pairs of words, an instance of `RUN` 1, 2 and 4 for widths up to 128, 256 and 512.
+- `attend.rs`: causal attention of the heads of a window, a thread for each word of a row, the
+  `D / 2` threads of a head of `D` channels lanes of one warp, a block as many windows as make
+  up to 256 threads of whole warps, with the per-head RMSNorm of Q and K, LeRoPE and SSMax
+  inside; its backward recomputes S and P, a thread a word of Q, K and V together, writes them
+  through shared memory, three words a thread, and sums the offsets' and gains' gradients in
+  shared memory first. Both are generic over the window's positions `T`, 3 or 6, and the head's
+  width `D`, 16, 32 or 64.
 
 The numbers follow the CUDA program: BF16 weights, activations and their gradients, FP32
 masters, moments, weight gradients, logits and loss; S, P, dP and dS rounded to BF16; the norms,
@@ -115,7 +118,7 @@ the update's counter. What differs:
 Neither program repeats a run bit for bit: both sum by atomics in an order that varies.
 
 ```sh
-target/release/capri-milli-mixed recipe --layers 32 --ffn 128 [--updates N | --epochs E] \
+target/release/capri-milli-mixed recipe [--width D --heads H] --layers 32 --ffn 128 [--updates N | --epochs E] \
     [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
     --quotient-then-sum] \
     [--rate R] [--decay W] [--seed S] | tee runs/LABEL.log
@@ -150,9 +153,11 @@ rounded up.
 - `gemm` against plain products on shapes that leave partial tiles, and no write past `C`; of
   three layers in one launch, each layer's sum its own and nothing written between them;
 - each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
-  where the CUDA program does; attention is allowed one value in 50 more than a BF16 step off,
-  where FP32 and binary64 round apart (0 of 24,576 forward, 8 of 73,728 backward in the test;
-  at 6 positions, 0 of 49,152 and 20 of 147,456);
+  where the CUDA program does, the row kernels at widths 64 to 512 and each run, attention at
+  widths 32 to 512 in heads of 16, 32 and 64, 2 to 32 of them; attention is allowed one value in
+  50 more than a BF16 step off, where FP32 and binary64 round apart (at width 128 in 4 heads, 0
+  of 24,576 forward, 8 of 73,728 backward in the test; at 6 positions, 0 of 49,152 and 20 of
+  147,456; the most, 72 of 55,296 backward at width 96 in 3 heads);
 - at 6 positions and 101 tokens, a forward and backward pass of a 2-block model on 8 windows
   `BOS a op b q EOS` against the binary64 model of `model.rs`: logits at `b` within 0.4%, the
   loss within 0.03%, and the gradient along a direction in the table, in each matrix of each
@@ -161,7 +166,9 @@ rounded up.
 - one update of a 2-block model on 64 windows against the FP32 engine of `engine.rs`, which is
   checked against binary64: logits within 0.4%, each weight's gradient within 0.6–0.9%, the
   gains' 2.4%, the offsets' 0.6%, then AdamW moves each weight by at most `10⁻³` and rounds the
-  table and matrices into their BF16 copies;
+  table and matrices into their BF16 copies; the same of widths 32, 96, 256 and 512 in 2 to 8
+  heads, FFNs of 48 to 512 and 1 to 3 blocks, each weight's gradient within 0.5–1.4%, the
+  gains' 2.0%, the offsets' 4.1%;
 - the CUDA-compatible halves split the table and the pairs answer `a / b`.
 
 A mutation of each kernel test (the sign of the angles' gradient, the mean of the norm, the
@@ -182,7 +189,8 @@ two that it does not time, then one report, the scores of 16,384 windows of each
 updates of 512 windows or 221 of 2,048:
 
 ```sh
-target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]
+target/release/capri-milli-mixed recipe-bench [--width D --heads H] [--layers L] [--ffn F] [--updates N] \
+    [--batch B]
 ```
 
 | Kernels | ms an update of 512 windows | of 2,048 | ms a report | h for 10,000 epochs of 2,048, with reports |
@@ -192,6 +200,10 @@ target/release/capri-milli-mixed recipe-bench [--layers L] [--ffn F] [--updates 
 | attention's backward a thread a lane, not three | 2.09 | 4.29 | 17.3 | 2.67 |
 | the GEMM's tiles through a ring of 3 stages, `cp.async` | 1.85 | 4.20 | 17.3 | 2.62 |
 | B's fragments four 8 × 8 pieces a load, not two | 1.84 | 4.14 | 17.3 | 2.58 |
+| any width and heads: a thread a word of a row in attention, runs of words in the rows' | 1.88 | 4.23 | 17.9 | 2.64 |
+
+On 2026-12-17 the kernels of the last two rows measured 1.86 and 4.16 ms, then 1.88 and 4.23 ms;
+the 1.5% at 2,048 windows is attention's backward, 21.2 µs a launch against 19.7.
 
 ## Reading a trained model
 

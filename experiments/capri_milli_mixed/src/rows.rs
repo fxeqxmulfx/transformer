@@ -1,7 +1,10 @@
 //! The kernels of the BF16 recipe of `capri_milli_v2.cu` that work row by row, each one kernite
-//! proves safe. A row of the stream has 128 BF16 values, 64 words; a warp takes a row, lane `l`
-//! its words `2 l` and `2 l + 1`, values `4 l` to `4 l + 3`, and a block is `[32][n]`, `n` rows,
-//! row `ctaid.x · ntid.y + tid.y`. Each sum, root and quotient is in FP32, as in the CUDA program.
+//! proves safe. A warp takes a row of the stream, `width` BF16 values: each of its first `active`
+//! lanes a run of `RUN` pairs of words, `4 RUN` values, lane `l` those from `4 RUN l` on, so that
+//! `width = 4 RUN active`, and the other lanes idle. Each such kernel has an instance of `RUN` 1, 2
+//! and 4, of rows of up to 128, 256 and 512 values; at width 128 it is one pair of words a lane, of
+//! all 32 lanes. A block is `[32][n]`, `n` rows, row `ctaid.x · ntid.y + tid.y`. Each sum,
+//! root and quotient is in FP32, as in the CUDA program, and a mean is a sum times `1 / width`.
 
 #[kernite_macros::kernels]
 pub mod kernels {
@@ -24,144 +27,200 @@ pub mod kernels {
 
     /// `y = x / rms(x)` and `rinv = 1 / rms(x)` of each of `rows` rows, `rms(x) = √(mean(x²) +
     /// eps)`, `y` rounded to BF16: the table normed for the lookup and the classifier.
-    pub extern "ptx-kernel" fn norm_rows(x: *const u32, y: *mut u32, rinv: *mut f32, rows: u32, eps: f32) {
-        let (lane, row, e): (u32, u32, u32);
+    #[instances(1, 2, 4)]
+    pub extern "ptx-kernel" fn norm_rows<const RUN: usize>(
+        x: *const u32,
+        y: *mut u32,
+        rinv: *mut f32,
+        rows: u32,
+        active: u32,
+        eps: f32,
+        inverse_width: f32,
+    ) {
+        let (lane, row, start): (u32, u32, u32);
         let past: pred;
-        let at: u64;
-        let w: [u32; 2];
-        let v: [f32; 4];
-        let (s, r): (f32, f32);
-        let packed: [bf16x2; 2];
+        let address: u64;
+        let words: [u32; 2 * RUN];
+        let values: [f32; 4 * RUN];
+        let (sum, inverse): (f32, f32);
+        let packed: [bf16x2; 2 * RUN];
         lane_row(lane, row);
-        mov.u32(w[0], 0);
-        mov.u32(w[1], 0);
+        for i in 0..2 * RUN {
+            mov.u32(words[i], 0);
+        }
         setp.ge.u32(past, row, rows);
         if past {
             bra(loaded);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(loaded);
         }
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, x);
-        ld.global.nc.v2.b32((w[0], w[1]), [at]);
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, x);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((words[0], words[1]), [address]);
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
+                                    [address + offset]);
+            }
+        }
         label(loaded);
-        unpack(v[0], v[1], w[0]);
-        unpack(v[2], v[3], w[1]);
-        mul.rn.f32(s, v[0], v[0]);
-        for k in 1..4 {
-            fma.rn.f32(s, v[k], v[k], s);
+        for i in 0..2 * RUN {
+            unpack(values[2 * i], values[2 * i + 1], words[i]);
         }
-        warp_sum(s);
-        inverse_rms(r, s, eps);
+        mul.rn.f32(sum, values[0], values[0]);
+        for i in 1..4 * RUN {
+            fma.rn.f32(sum, values[i], values[i], sum);
+        }
+        warp_sum(sum);
+        inverse_rms(inverse, sum, eps, inverse_width);
         setp.ge.u32(past, row, rows);
         if past {
             bra(done);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(done);
         }
-        for k in 0..4 {
-            mul.rn.f32(v[k], v[k], r);
+        for i in 0..4 * RUN {
+            mul.rn.f32(values[i], values[i], inverse);
         }
-        cvt.rn.bf16x2.f32(packed[0], v[1], v[0]);
-        cvt.rn.bf16x2.f32(packed[1], v[3], v[2]);
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, y);
-        st.global.v2.b32([at], (packed[0], packed[1]));
+        for i in 0..2 * RUN {
+            cvt.rn.bf16x2.f32(packed[i], values[2 * i + 1], values[2 * i]);
+        }
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, y);
+        if RUN == 1 {
+            st.global.v2.b32([address], (packed[0], packed[1]));
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
+                                                      packed[4 * i + 3]));
+            }
+        }
         setp.gt.u32(past, lane, 0);
         if past {
             bra(done);
         }
-        mad.wide.u32(at, row, 4, rinv);
-        st.global.f32([at], r);
+        mad.wide.u32(address, row, 4, rinv);
+        st.global.f32([address], inverse);
         label(done);
     }
 
     /// A write into the stream: `out = x + gamma · o / rms(o)`, rounded to BF16, and
     /// `rinv = 1 / rms(o)`, of each of `rows` rows.
-    pub extern "ptx-kernel" fn add_norm(
+    #[instances(1, 2, 4)]
+    pub extern "ptx-kernel" fn add_norm<const RUN: usize>(
         x: *const u32,
         o: *const u32,
         out: *mut u32,
         rinv: *mut f32,
         rows: u32,
+        active: u32,
         eps: f32,
+        inverse_width: f32,
         gamma: f32,
     ) {
-        let (lane, row, e): (u32, u32, u32);
+        let (lane, row, start): (u32, u32, u32);
         let past: pred;
-        let at: u64;
-        let (wx, wo): ([u32; 2], [u32; 2]);
-        let (vx, vo): ([f32; 4], [f32; 4]);
-        let (s, r): (f32, f32);
-        let packed: [bf16x2; 2];
+        let address: u64;
+        let (stream_words, write_words): ([u32; 2 * RUN], [u32; 2 * RUN]);
+        let (stream, write): ([f32; 4 * RUN], [f32; 4 * RUN]);
+        let (sum, inverse): (f32, f32);
+        let packed: [bf16x2; 2 * RUN];
         lane_row(lane, row);
-        for k in 0..2 {
-            mov.u32(wx[k], 0);
-            mov.u32(wo[k], 0);
+        for i in 0..2 * RUN {
+            mov.u32(stream_words[i], 0);
+            mov.u32(write_words[i], 0);
         }
         setp.ge.u32(past, row, rows);
         if past {
             bra(loaded);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(loaded);
         }
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, x);
-        ld.global.nc.v2.b32((wx[0], wx[1]), [at]);
-        mad.wide.u32(at, e, 4, o);
-        ld.global.nc.v2.b32((wo[0], wo[1]), [at]);
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, x);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((stream_words[0], stream_words[1]), [address]);
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((stream_words[4 * i], stream_words[4 * i + 1], stream_words[4 * i + 2],
+                                     stream_words[4 * i + 3]), [address + offset]);
+            }
+        }
+        mad.wide.u32(address, start, 4, o);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((write_words[0], write_words[1]), [address]);
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((write_words[4 * i], write_words[4 * i + 1], write_words[4 * i + 2],
+                                     write_words[4 * i + 3]), [address + offset]);
+            }
+        }
         label(loaded);
-        for k in 0..2 {
-            unpack(vx[2 * k], vx[2 * k + 1], wx[k]);
-            unpack(vo[2 * k], vo[2 * k + 1], wo[k]);
+        for i in 0..2 * RUN {
+            unpack(stream[2 * i], stream[2 * i + 1], stream_words[i]);
+            unpack(write[2 * i], write[2 * i + 1], write_words[i]);
         }
-        mul.rn.f32(s, vo[0], vo[0]);
-        for k in 1..4 {
-            fma.rn.f32(s, vo[k], vo[k], s);
+        mul.rn.f32(sum, write[0], write[0]);
+        for i in 1..4 * RUN {
+            fma.rn.f32(sum, write[i], write[i], sum);
         }
-        warp_sum(s);
-        inverse_rms(r, s, eps);
+        warp_sum(sum);
+        inverse_rms(inverse, sum, eps, inverse_width);
         setp.ge.u32(past, row, rows);
         if past {
             bra(done);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(done);
         }
-        for k in 0..4 {
-            mul.rn.f32(vo[k], vo[k], r);
-            fma.rn.f32(vx[k], gamma, vo[k], vx[k]);
+        for i in 0..4 * RUN {
+            mul.rn.f32(write[i], write[i], inverse);
+            fma.rn.f32(stream[i], gamma, write[i], stream[i]);
         }
-        cvt.rn.bf16x2.f32(packed[0], vx[1], vx[0]);
-        cvt.rn.bf16x2.f32(packed[1], vx[3], vx[2]);
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, out);
-        st.global.v2.b32([at], (packed[0], packed[1]));
+        for i in 0..2 * RUN {
+            cvt.rn.bf16x2.f32(packed[i], stream[2 * i + 1], stream[2 * i]);
+        }
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, out);
+        if RUN == 1 {
+            st.global.v2.b32([address], (packed[0], packed[1]));
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
+                                                      packed[4 * i + 3]));
+            }
+        }
         setp.gt.u32(past, lane, 0);
         if past {
             bra(done);
         }
-        mad.wide.u32(at, row, 4, rinv);
-        st.global.f32([at], r);
+        mad.wide.u32(address, row, 4, rinv);
+        st.global.f32([address], inverse);
         label(done);
     }
 
     /// The backward of `gamma · src / rms(src)` of each of `rows` rows, of `r = rinv[row]` and the
     /// gradient `g`: `out = gamma r (g − y mean(g y))`, `y = src r`. Of `F = 0`, `g` and `out` are
     /// BF16, `g` and `out`; of `F = 1`, FP32, `g32` and `out32`, of the table.
-    #[instances(0, 1)]
-    pub extern "ptx-kernel" fn norm_back<const F: usize>(
+    #[instances((0, 1), (0, 2), (0, 4), (1, 1), (1, 2), (1, 4))]
+    pub extern "ptx-kernel" fn norm_back<const F: usize, const RUN: usize>(
         g: *const u32,
         g32: *const f32,
         src: *const u32,
@@ -169,159 +228,236 @@ pub mod kernels {
         out: *mut u32,
         out32: *mut f32,
         rows: u32,
+        active: u32,
+        inverse_width: f32,
         gamma: f32,
     ) {
-        let (lane, row, e): (u32, u32, u32);
+        let (lane, row, start): (u32, u32, u32);
         let past: pred;
-        let at: u64;
-        let (wg, ws): ([u32; 2], [u32; 2]);
-        let (vg, vs): ([f32; 4], [f32; 4]);
-        let (s, r, t, gr): (f32, f32, f32, f32);
-        let packed: [bf16x2; 2];
+        let address: u64;
+        let (gradient_words, source_words): ([u32; 2 * RUN], [u32; 2 * RUN]);
+        let (gradient, source): ([f32; 4 * RUN], [f32; 4 * RUN]);
+        let (sum, inverse, term, scaled): (f32, f32, f32, f32);
+        let packed: [bf16x2; 2 * RUN];
         lane_row(lane, row);
-        for k in 0..2 {
-            mov.u32(wg[k], 0);
-            mov.u32(ws[k], 0);
+        for i in 0..2 * RUN {
+            mov.u32(gradient_words[i], 0);
+            mov.u32(source_words[i], 0);
         }
-        for k in 0..4 {
-            mov.f32(vg[k], 0.0);
+        for i in 0..4 * RUN {
+            mov.f32(gradient[i], 0.0);
         }
-        mov.f32(r, 0.0);
+        mov.f32(inverse, 0.0);
         setp.ge.u32(past, row, rows);
         if past {
             bra(loaded);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(loaded);
         }
-        mad.wide.u32(at, row, 4, rinv);
-        ld.global.nc.f32(r, [at]);
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, src);
-        ld.global.nc.v2.b32((ws[0], ws[1]), [at]);
-        if F == 0 {
-            mad.wide.u32(at, e, 4, g);
-            ld.global.nc.v2.b32((wg[0], wg[1]), [at]);
+        mad.wide.u32(address, row, 4, rinv);
+        ld.global.nc.f32(inverse, [address]);
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, src);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((source_words[0], source_words[1]), [address]);
         } else {
-            mad.wide.u32(at, e, 8, g32);
-            ld.global.nc.v4.f32((vg[0], vg[1], vg[2], vg[3]), [at]);
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((source_words[4 * i], source_words[4 * i + 1], source_words[4 * i + 2],
+                                     source_words[4 * i + 3]), [address + offset]);
+            }
+        }
+        if F == 0 {
+            mad.wide.u32(address, start, 4, g);
+            if RUN == 1 {
+                ld.global.nc.v2.b32((gradient_words[0], gradient_words[1]), [address]);
+            } else {
+                for i in 0..RUN / 2 {
+                    let offset = (16 * i) as i64;
+                    ld.global.nc.v4.b32((gradient_words[4 * i], gradient_words[4 * i + 1],
+                                         gradient_words[4 * i + 2], gradient_words[4 * i + 3]), [address + offset]);
+                }
+            }
+        } else {
+            mad.wide.u32(address, start, 8, g32);
+            for i in 0..RUN {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.f32((gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2], gradient[4 * i + 3]),
+                                    [address + offset]);
+            }
         }
         label(loaded);
-        for k in 0..2 {
+        for i in 0..2 * RUN {
             if F == 0 {
-                unpack(vg[2 * k], vg[2 * k + 1], wg[k]);
+                unpack(gradient[2 * i], gradient[2 * i + 1], gradient_words[i]);
             }
-            unpack(vs[2 * k], vs[2 * k + 1], ws[k]);
+            unpack(source[2 * i], source[2 * i + 1], source_words[i]);
         }
-        mov.f32(s, 0.0);
-        for k in 0..4 {
-            mul.rn.f32(t, vg[k], vs[k]);
-            fma.rn.f32(s, t, r, s);
+        mov.f32(sum, 0.0);
+        for i in 0..4 * RUN {
+            mul.rn.f32(term, gradient[i], source[i]);
+            fma.rn.f32(sum, term, inverse, sum);
         }
-        warp_sum(s);
-        mul.rn.f32(s, s, 0.0078125);
-        mul.rn.f32(gr, gamma, r);
+        warp_sum(sum);
+        mul.rn.f32(sum, sum, inverse_width);
+        mul.rn.f32(scaled, gamma, inverse);
         setp.ge.u32(past, row, rows);
         if past {
             bra(done);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(done);
         }
-        for k in 0..4 {
-            mul.rn.f32(t, vs[k], r);
-            neg.f32(t, t);
-            fma.rn.f32(t, t, s, vg[k]);
-            mul.rn.f32(vg[k], gr, t);
+        for i in 0..4 * RUN {
+            mul.rn.f32(term, source[i], inverse);
+            neg.f32(term, term);
+            fma.rn.f32(term, term, sum, gradient[i]);
+            mul.rn.f32(gradient[i], scaled, term);
         }
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
         if F == 0 {
-            cvt.rn.bf16x2.f32(packed[0], vg[1], vg[0]);
-            cvt.rn.bf16x2.f32(packed[1], vg[3], vg[2]);
-            mad.wide.u32(at, e, 4, out);
-            st.global.v2.b32([at], (packed[0], packed[1]));
+            for i in 0..2 * RUN {
+                cvt.rn.bf16x2.f32(packed[i], gradient[2 * i + 1], gradient[2 * i]);
+            }
+            mad.wide.u32(address, start, 4, out);
+            if RUN == 1 {
+                st.global.v2.b32([address], (packed[0], packed[1]));
+            } else {
+                for i in 0..RUN / 2 {
+                    let offset = (16 * i) as i64;
+                    st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
+                                                          packed[4 * i + 3]));
+                }
+            }
         } else {
-            mad.wide.u32(at, e, 8, out32);
-            st.global.v4.f32([at], (vg[0], vg[1], vg[2], vg[3]));
+            mad.wide.u32(address, start, 8, out32);
+            for i in 0..RUN {
+                let offset = (16 * i) as i64;
+                st.global.v4.f32([address + offset], (gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2],
+                                                      gradient[4 * i + 3]));
+            }
         }
         label(done);
     }
 
     /// `x[row] = table[tokens[row]]` of each of `rows` rows, a token below `vocab`; another gives
     /// a row of zeros.
-    pub extern "ptx-kernel" fn embed(table: *const u32, tokens: *const u32, x: *mut u32, rows: u32, vocab: u32) {
-        let (lane, row, e, token): (u32, u32, u32, u32);
+    #[instances(1, 2, 4)]
+    pub extern "ptx-kernel" fn embed<const RUN: usize>(
+        table: *const u32,
+        tokens: *const u32,
+        x: *mut u32,
+        rows: u32,
+        active: u32,
+        vocab: u32,
+    ) {
+        let (lane, row, start, token): (u32, u32, u32, u32);
         let past: pred;
-        let at: u64;
-        let w: [u32; 2];
+        let address: u64;
+        let words: [u32; 2 * RUN];
         lane_row(lane, row);
-        mov.u32(w[0], 0);
-        mov.u32(w[1], 0);
+        for i in 0..2 * RUN {
+            mov.u32(words[i], 0);
+        }
         setp.ge.u32(past, row, rows);
         if past {
             bra(done);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(done);
         }
-        mad.wide.u32(at, row, 4, tokens);
-        ld.global.nc.u32(token, [at]);
+        mad.wide.u32(address, row, 4, tokens);
+        ld.global.nc.u32(token, [address]);
         setp.ge.u32(past, token, vocab);
         if past {
             bra(loaded);
         }
-        shl.b32(e, token, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, table);
-        ld.global.nc.v2.b32((w[0], w[1]), [at]);
+        mad.lo.u32(start, token, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, table);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((words[0], words[1]), [address]);
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
+                                    [address + offset]);
+            }
+        }
         label(loaded);
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, x);
-        st.global.v2.b32([at], (w[0], w[1]));
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, x);
+        if RUN == 1 {
+            st.global.v2.b32([address], (words[0], words[1]));
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                st.global.v4.b32([address + offset], (words[4 * i], words[4 * i + 1], words[4 * i + 2],
+                                                      words[4 * i + 3]));
+            }
+        }
         label(done);
     }
 
     /// The lookup's backward: `dtable[tokens[row]] += dx[row]` in FP32, by atomics, of each of
     /// `rows` rows whose token is below `vocab`.
-    pub extern "ptx-kernel" fn embed_back(dx: *const u32, tokens: *const u32, dtable: *mut f32, rows: u32, vocab: u32) {
-        let (lane, row, e, token): (u32, u32, u32, u32);
+    #[instances(1, 2, 4)]
+    pub extern "ptx-kernel" fn embed_back<const RUN: usize>(
+        dx: *const u32,
+        tokens: *const u32,
+        dtable: *mut f32,
+        rows: u32,
+        active: u32,
+        vocab: u32,
+    ) {
+        let (lane, row, start, token): (u32, u32, u32, u32);
         let past: pred;
-        let at: u64;
-        let w: [u32; 2];
-        let v: [f32; 4];
+        let address: u64;
+        let words: [u32; 2 * RUN];
+        let values: [f32; 4 * RUN];
         lane_row(lane, row);
         setp.ge.u32(past, row, rows);
         if past {
             bra(done);
         }
-        setp.ge.u32(past, lane, 32);
+        setp.ge.u32(past, lane, active);
         if past {
             bra(done);
         }
-        mad.wide.u32(at, row, 4, tokens);
-        ld.global.nc.u32(token, [at]);
+        mad.wide.u32(address, row, 4, tokens);
+        ld.global.nc.u32(token, [address]);
         setp.ge.u32(past, token, vocab);
         if past {
             bra(done);
         }
-        shl.b32(e, row, 6);
-        mad.lo.u32(e, lane, 2, e);
-        mad.wide.u32(at, e, 4, dx);
-        ld.global.nc.v2.b32((w[0], w[1]), [at]);
-        unpack(v[0], v[1], w[0]);
-        unpack(v[2], v[3], w[1]);
-        shl.b32(e, token, 7);
-        mad.lo.u32(e, lane, 4, e);
-        mad.wide.u32(at, e, 4, dtable);
-        for k in 0..4 {
-            let o = (4 * k) as i64;
-            red.global.add.f32([at + o], v[k]);
+        mad.lo.u32(start, row, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 4, dx);
+        if RUN == 1 {
+            ld.global.nc.v2.b32((words[0], words[1]), [address]);
+        } else {
+            for i in 0..RUN / 2 {
+                let offset = (16 * i) as i64;
+                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
+                                    [address + offset]);
+            }
+        }
+        for i in 0..2 * RUN {
+            unpack(values[2 * i], values[2 * i + 1], words[i]);
+        }
+        mad.lo.u32(start, token, active, lane);
+        mul.lo.u32(start, start, (2 * RUN) as u32);
+        mad.wide.u32(address, start, 8, dtable);
+        for i in 0..4 * RUN {
+            let offset = (4 * i) as i64;
+            red.global.add.f32([address + offset], values[i]);
         }
         label(done);
     }
@@ -450,27 +586,29 @@ pub mod kernels {
         label(done);
     }
 
-    /// `g[i] /= max(‖g‖, 1)` for each `i < n`, `n` at most 32: one warp, the offsets' gradient
-    /// capped at norm 1.
-    pub extern "ptx-kernel" fn cap(g: *mut f32, n: u32) {
+    /// `g[i] /= max(‖g‖, 1)` for each `i < 2 pairs`, `pairs` at most 32: one warp, two values a
+    /// lane, the offsets' gradient capped at norm 1.
+    pub extern "ptx-kernel" fn cap(g: *mut f32, pairs: u32) {
         let lane: u32;
         let past: pred;
-        let at: u64;
-        let (v, s): (f32, f32);
+        let address: u64;
+        let (first, second, sum, norm): (f32, f32, f32, f32);
         mov.u32(lane, tid.x);
-        mov.f32(v, 0.0);
-        setp.ge.u32(past, lane, n);
+        mov.f32(first, 0.0);
+        mov.f32(second, 0.0);
+        setp.ge.u32(past, lane, pairs);
         if past {
             bra(loaded);
         }
-        mad.wide.u32(at, lane, 4, g);
-        ld.global.f32(v, [at]);
+        mad.wide.u32(address, lane, 8, g);
+        ld.global.v2.f32((first, second), [address]);
         label(loaded);
-        mul.rn.f32(s, v, v);
-        warp_sum(s);
-        sqrt.rn.f32(s, s);
-        max.f32(s, s, 1.0);
-        setp.ge.u32(past, lane, n);
+        mul.rn.f32(sum, first, first);
+        fma.rn.f32(sum, second, second, sum);
+        warp_sum(sum);
+        sqrt.rn.f32(norm, sum);
+        max.f32(norm, norm, 1.0);
+        setp.ge.u32(past, lane, pairs);
         if past {
             bra(done);
         }
@@ -478,9 +616,10 @@ pub mod kernels {
         if past {
             bra(done);
         }
-        div.rn.f32(v, v, s);
-        mad.wide.u32(at, lane, 4, g);
-        st.global.f32([at], v);
+        div.rn.f32(first, first, norm);
+        div.rn.f32(second, second, norm);
+        mad.wide.u32(address, lane, 8, g);
+        st.global.v2.f32([address], (first, second));
         label(done);
     }
 
@@ -633,12 +772,13 @@ pub mod kernels {
         }
     }
 
-    /// `r = 1 / √(s / 128 + eps)`, of a sum `s` of 128 squares.
-    fn inverse_rms(r: f32, s: f32, eps: f32) {
-        mul.rn.f32(r, s, 0.0078125);
-        add.rn.f32(r, r, eps);
-        sqrt.rn.f32(r, r);
-        rcp.rn.f32(r, r);
+    /// `inverse = 1 / √(sum · inverse_width + eps)`, of a sum of a row's squares, times the
+    /// inverse of its width.
+    fn inverse_rms(inverse: f32, sum: f32, eps: f32, inverse_width: f32) {
+        mul.rn.f32(inverse, sum, inverse_width);
+        add.rn.f32(inverse, inverse, eps);
+        sqrt.rn.f32(inverse, inverse);
+        rcp.rn.f32(inverse, inverse);
     }
 
     /// `y = e^(z − top)`.

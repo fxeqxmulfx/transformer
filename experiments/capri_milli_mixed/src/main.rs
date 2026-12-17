@@ -6,12 +6,12 @@
 //! WSD schedule (1% warmup, 10% cosine cooldown), peak rate 3 · 10⁻³ and decay 10⁻⁴ unless given.
 //! Every 250 updates it scores the first 16,384 triples of each half; at the end, both halves.
 //!
-//! `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
-//! [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
-//! --quotient-then-sum]` runs `capri_milli_v2.cu --divide` at width 128 and 4 heads in the BF16
-//! kernels of `recipe.rs`, each of which kernite proves safe, on the halves and windows that
-//! program draws from the same seed, peak rate 10⁻² (that program's is 3 · 10⁻³) and decay 0
-//! (that program's is 10⁻⁴) unless given.
+//! `recipe [--width D] [--heads H] [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B]
+//! [--rate R] [--decay W] [--seed S] [--quotient-first [--learned A] | --quotient-only |
+//! --quotient-and-sum | --quotient-then-sum]` runs `capri_milli_v2.cu --divide`, at width 128 and
+//! 4 heads unless given, in the BF16 kernels of `recipe.rs`, each of which kernite proves safe, on
+//! the halves and windows that program draws from the same seed, peak rate 10⁻² (that program's
+//! is 3 · 10⁻³) and decay 0 (that program's is 10⁻⁴) unless given.
 //! `--quotient-only` asks `a / b` alone, of half of the pairs, until it answers every pair of the
 //! other half; `--quotient-and-sum` asks `a / b` and `a + b` of half of the pairs, in windows
 //! `BOS a op b q EOS`, until it answers every window of the other half; `--quotient-then-sum` asks
@@ -29,8 +29,9 @@
 //! on the hidden half, which write makes their rest, and what the last layer's units read; see
 //! `bases.rs`.
 //!
-//! `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]` times the updates of `recipe`,
-//! 32 blocks of FFN 128 unless given, then one of its reports.
+//! `recipe-bench [--width D] [--heads H] [--layers L] [--ffn F] [--updates N] [--batch B]` times
+//! the updates of `recipe`, 32 blocks of width 128, 4 heads and FFN 128 unless given, then one of
+//! its reports.
 //!
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
 //! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
@@ -332,14 +333,18 @@ fn on_pairs<const N: usize>(cuda: &Cuda, shape: Shape, run: &Run, tasks: &[Task<
     Ok(())
 }
 
-/// `recipe-bench [--layers L] [--ffn F] [--updates N] [--batch B]`: the milliseconds of an update of
-/// `recipe` over `N` updates after two unmeasured ones, inside the region that Nsight Systems and
-/// Nsight Compute are told to profile, then of one report's scores, of 16,384 windows of each half.
+/// `recipe-bench [--width D] [--heads H] [--layers L] [--ffn F] [--updates N] [--batch B]`: the
+/// milliseconds of an update of `recipe` over `N` updates after two unmeasured ones, inside the
+/// region that Nsight Systems and Nsight Compute are told to profile, then of one report's scores,
+/// of 16,384 windows of each half.
 fn recipe_bench(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (32, 128, 500, 512);
+    let (mut width, mut heads) = (128, 4);
     for pair in args.chunks(2) {
         let [name, value] = pair else { return Err(format!("recipe-bench: {} needs a value", pair[0]).into()) };
         match name.as_str() {
+            "--width" => width = value.parse()?,
+            "--heads" => heads = value.parse()?,
             "--layers" => layers = value.parse()?,
             "--ffn" => ffn = value.parse()?,
             "--updates" => updates = value.parse()?,
@@ -347,7 +352,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
             other => return Err(format!("recipe-bench: unknown option {other}").into()),
         }
     }
-    let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
+    let shape = Shape::new(width, heads, ffn, layers).check()?;
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
@@ -389,10 +394,11 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
     Ok(())
 }
 
-/// `recipe [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B] [--rate R] [--decay W]
-/// [--seed S] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
-/// --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E] [--hide-pairs K]`:
-/// `capri_milli_v2.cu --divide` at width 128 and 4 heads, on the same halves and windows from the
+/// `recipe [--width D] [--heads H] [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B]
+/// [--rate R] [--decay W] [--seed S] [--quotient-first [--learned A] | --quotient-only |
+/// --quotient-and-sum | --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E]
+/// [--hide-pairs K]`: `capri_milli_v2.cu --divide`, at width 128 and 4 heads unless given, on the
+/// same halves and windows from the
 /// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
 /// epochs, passes over the windows trained on, set the updates in place of `N`.
 /// `--quotient-only` and `--quotient-and-sum` train on a half of the 9,312 pairs, cut by the seed,
@@ -412,6 +418,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
+    let (mut width, mut heads) = (128, 4);
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
@@ -421,6 +428,8 @@ fn recipe(args: &[String]) -> Result<()> {
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
         match args[i].as_str() {
+            "--width" => width = value()?.parse()?,
+            "--heads" => heads = value()?.parse()?,
             "--layers" => layers = value()?.parse()?,
             "--ffn" => ffn = value()?.parse()?,
             "--updates" => updates = value()?.parse()?,
@@ -463,7 +472,7 @@ fn recipe(args: &[String]) -> Result<()> {
     if hide > model::P * model::P {
         return Err("recipe: --hide-pairs takes at most 9,409 pairs".into());
     }
-    let shape = Shape::new(recipe::WIDTH, recipe::HEADS, ffn, layers).check()?;
+    let shape = Shape::new(width, heads, ffn, layers).check()?;
     let data = Divide::hiding(seed, hide);
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
