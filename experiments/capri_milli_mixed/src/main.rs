@@ -34,7 +34,7 @@
 //! its reports.
 //!
 //! `launches N ELEMENTS` times a launch, direct and as a call of a `kernite-graph` graph;
-//! `gemms N [SPLITS]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
+//! `gemms N [SPLITS [WARPS]]` times the BF16 tensor-core products of `tensor.rs` on the shapes of a block.
 
 mod analysis;
 mod attend;

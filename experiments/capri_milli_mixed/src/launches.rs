@@ -51,15 +51,17 @@ pub fn launches(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `gemms N [SPLITS]`: the time of each `gemm` of a block of Capri-Milli v2 at width 128, FFN 128 and 512
-/// windows of 3, each launched `N` times in a row, and of all twelve of a block.
+/// `gemms N [SPLITS [WARPS]]`: the time of each `gemm` of a block of Capri-Milli v2 at width 128, FFN 128 and 512
+/// windows of 3, each launched `N` times in a row, and of all twelve of a block, the weights' gradients on blocks of 4
+/// warps or `WARPS`.
 pub fn gemms(args: &[String]) -> Result<()> {
     use crate::tensor::kernels::Kernels as Tensor;
     use kernite_cuda::Grid;
-    let (n, splits): (usize, usize) = match args {
-        [n] => (n.parse()?, 4),
-        [n, s] => (n.parse()?, s.parse()?),
-        _ => return Err("usage: gemms N [SPLITS]".into()),
+    let (n, splits, warps): (usize, usize, usize) = match args {
+        [n] => (n.parse()?, 4, 4),
+        [n, s] => (n.parse()?, s.parse()?, 4),
+        [n, s, w] => (n.parse()?, s.parse()?, w.parse()?),
+        _ => return Err("usage: gemms N [SPLITS [WARPS]]".into()),
     };
     let cuda = Cuda::new()?;
     let k = Tensor::load(&cuda)?;
@@ -82,25 +84,28 @@ pub fn gemms(args: &[String]) -> Result<()> {
         ("qkv dx +=", 1, 1536, 384, 128, 1),
     ];
     let mut launch = |&(_, which, rows, inner, cols, splits): &(&str, usize, usize, usize, usize, usize)| {
-        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), splits], [4, 8, 4]);
+        // The weights' gradients on blocks of `WARPS`, the others of 4, as the recipe has them.
+        let warp_count = if which == 5 { warps } else { 4 };
+        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(16 * warp_count), splits], [4, 8, warp_count]);
         let (r, c, i) = (rows as u32, cols as u32, inner as u32);
         let s8 = (inner / 8).div_ceil(splits).next_multiple_of(4) as u32;
         let args = (r, c, i, r / 8, c / 8, i / 8, s8);
         macro_rules! go {
-            ($ta:literal, $tb:literal, $out:literal, $cb:expr, $cs:expr) => {
-                k.gemm::<$ta, $tb, $out>(
+            ($ta:literal, $tb:literal, $out:literal, $warps:literal, $cb:expr, $cs:expr) => {
+                k.gemm::<$ta, $tb, $out, $warps>(
                     grid, &x, &x, &x, $cb, $cs, &mut f, args.0, args.1, args.2, args.3, args.4, args.5, args.6,
                     splits as u32, 1, 0, 0, 0,
                 )
             };
         }
-        match which {
-            0 => go!(0, 1, 0, &mut y, &mut z),
-            3 => go!(0, 1, 3, &mut y, &mut z),
-            4 => go!(0, 0, 4, &mut y, &mut z),
-            1 => go!(0, 0, 1, &mut y, &mut z),
-            6 => go!(0, 0, 0, &mut y, &mut z),
-            _ => go!(1, 0, 5, &mut y, &mut z),
+        match (which, warp_count) {
+            (0, _) => go!(0, 1, 0, 4, &mut y, &mut z),
+            (3, _) => go!(0, 1, 3, 4, &mut y, &mut z),
+            (4, _) => go!(0, 0, 4, 4, &mut y, &mut z),
+            (1, _) => go!(0, 0, 1, 4, &mut y, &mut z),
+            (6, _) => go!(0, 0, 0, 4, &mut y, &mut z),
+            (_, 8) => go!(1, 0, 5, 8, &mut y, &mut z),
+            _ => go!(1, 0, 5, 4, &mut y, &mut z),
         }
     };
     let mut block = 0.0;

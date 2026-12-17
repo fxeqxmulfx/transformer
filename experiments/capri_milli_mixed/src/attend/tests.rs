@@ -1,14 +1,15 @@
 //! `attend` and `attend_back`, of windows of 3 positions and of 6, in heads of 16, 32 and 64 over
-//! widths whose blocks are one window, several and several a warp, against plain functions in
-//! binary64 that round to BF16 where the CUDA program does. Where the kernels' FP32 and binary64
-//! fall on two sides of a rounding, a value moves by a BF16 step and what follows it by more, so
-//! each value has a loose bound, and only a few may be off by more than a step.
+//! widths whose blocks are one window, several and several a warp, of 64 windows and of 39, whose
+//! blocks have idle lanes, against plain functions in binary64 that round to BF16 where the CUDA
+//! program does. Where the kernels' FP32 and binary64 fall on two sides of a rounding, a value
+//! moves by a BF16 step and what follows it by more, so each value has a loose bound, and only a
+//! few may be off by more than a step.
 
 use super::kernels::Kernels;
 use crate::Result;
 use crate::data::Random;
 use crate::tensor::{bf16, pack, unpack, value};
-use kernite_cuda::{Cuda, Grid};
+use kernite_cuda::Cuda;
 
 /// The width of the model, its heads, a head's width and its bands.
 #[derive(Clone, Copy)]
@@ -146,17 +147,12 @@ fn attention_matches_plain_functions() -> Result<()> {
     for (width, heads) in shapes {
         let head = width / heads;
         let dimensions = Dimensions { width, heads, head, bands: head / 2 };
-        attention_of::<3>(&cuda, &kernels, dimensions)?;
-        attention_of::<6>(&cuda, &kernels, dimensions)?;
+        for windows in [64, 39] {
+            attention_of::<3>(&cuda, &kernels, dimensions, windows)?;
+            attention_of::<6>(&cuda, &kernels, dimensions, windows)?;
+        }
     }
     Ok(())
-}
-
-/// The most windows of `width / 2` threads each, up to 256 threads, whose block is whole warps,
-/// and that `windows` is a multiple of, as the recipe takes them.
-fn slots(width: usize, windows: usize) -> usize {
-    let half = width / 2;
-    (1..=256 / half).rev().find(|slots| (half * slots).is_multiple_of(32) && windows.is_multiple_of(*slots)).unwrap()
 }
 
 /// `$f::<T, D>` of the attention's kernels.
@@ -174,13 +170,12 @@ macro_rules! instance {
 }
 
 #[allow(non_snake_case)]
-fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions) -> Result<()> {
+fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions, windows: usize) -> Result<()> {
     let Dimensions { width: D, heads: HEADS, head: DH, bands: BANDS } = dimensions;
-    println!("windows of {C} positions, width {D} in {HEADS} heads");
+    println!("{windows} windows of {C} positions, width {D} in {HEADS} heads");
     let mut random = Random(43);
-    let (windows, eps) = (64, 2f64.powi(-23));
-    let slots = slots(D, windows);
-    let grid = Grid::of([windows / slots, 1, 1], [D / 2 * slots, 1, 1]);
+    let eps = 2f64.powi(-23);
+    let (grid, slots) = super::launch(D / 2, windows, cuda.multiprocessors() as usize);
     let (head_count, half) = (HEADS as u32, (D / 2) as u32);
     let rows = C * windows;
     let qkv = values(&mut random, rows * 3 * D, 2.0);

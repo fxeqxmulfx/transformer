@@ -26,16 +26,25 @@ fn apart(a: &[f32], b: &[f32]) -> f64 {
 #[ignore = "requires NVIDIA CUDA"]
 fn one_step_matches_the_fp32_engine() -> Result<()> {
     let cuda = Cuda::new()?;
-    let shapes = [(128, 4, 128, 2), (32, 2, 48, 3), (96, 3, 192, 2), (256, 8, 512, 1), (512, 8, 512, 1)];
-    for (width, heads, ffn, layers) in shapes {
-        one_step_of(&cuda, Shape::new(width, heads, ffn, layers))?;
+    // Of 64 windows, and of 39, a batch of rows of no 8s whose attention's blocks have idle lanes.
+    let shapes = [
+        (128, 4, 128, 2, 64),
+        (128, 4, 128, 2, 39),
+        (32, 2, 48, 3, 64),
+        (32, 2, 48, 3, 39),
+        (96, 3, 192, 2, 64),
+        (256, 8, 512, 1, 64),
+        (512, 8, 512, 1, 64),
+    ];
+    for (width, heads, ffn, layers, windows) in shapes {
+        one_step_of(&cuda, Shape::new(width, heads, ffn, layers), windows)?;
     }
     Ok(())
 }
 
-/// One forward and backward pass and one update of a model of `shape`.
-fn one_step_of(cuda: &Cuda, shape: Shape) -> Result<()> {
-    println!("{shape:?}");
+/// One forward and backward pass and one update of a model of `shape` over `windows` windows.
+fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize) -> Result<()> {
+    println!("{shape:?}, {windows} windows");
     let mut weights = data::initial(5, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
     // Gains and offsets away from 1 and 0, so that their gradients and LeRoPE's turns are not
@@ -43,7 +52,6 @@ fn one_step_of(cuda: &Cuda, shape: Shape) -> Result<()> {
     for (i, x) in weights[shape.gains()..].iter_mut().enumerate() {
         *x += 0.3 * ((i as f32 * 0.7).sin());
     }
-    let windows = 64;
     let rows: Vec<_> = Divide::new(3).seen[..windows].to_vec();
     let mut recipe = Recipe::new(cuda, shape, &weights, windows, 8, 1)?;
     let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);

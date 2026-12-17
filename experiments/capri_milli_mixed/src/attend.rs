@@ -5,12 +5,15 @@
 //! `a, b, c`, and of `T = 6`, each of heads of 16, 32 and 64 channels. A block is `Z` windows of
 //! `width / 2` threads each, in one dimension: thread `j` of the block takes window
 //! `Z ctaid.x + j / (width / 2)` and word `i = j mod (width / 2)` of each of its rows, channels
-//! `2 i` and `2 i + 1`, of head `i / (D / 2)`, whose `D / 2` threads are lanes of one warp; the
-//! block's threads are whole warps. LeRoPE turns channel `c` of a head with `c ± D / 2`, of the lane `D / 4` away, by
+//! `2 i` and `2 i + 1`, of head `i / (D / 2)`, whose `D / 2` threads are lanes of one warp; a
+//! block is whole warps, the threads past its windows' idle, as `launch` makes it. LeRoPE turns
+//! channel `c` of a head with `c ± D / 2`, of the lane `D / 4` away, by
 //! band `c mod (D / 2)`. As in the CUDA program, `Q'` and `K'`, the scores `S`, the weights `P`,
 //! the output and, backward, `dP`, `dS`, `dQ`, `dK` and `dV` are rounded to BF16, and every sum,
 //! norm, exponential and quotient is in FP32. The angle tables `cosv`, `sinv` and `theta` hold band
 //! `b` of position `t` at `(D / 2) t + b`, as `angles` of `rows` writes them.
+
+use kernite_cuda::Grid;
 
 #[kernite_macros::kernels]
 pub mod kernels {
@@ -18,8 +21,8 @@ pub mod kernels {
     /// values, `Q`, `K` and `V`, each `width`, it writes into `a` the output of each head, `P V`,
     /// with `P` the causal softmax of `S = Q' K'ᵀ`. `Q'` and `K'` are a head's `Q` and `K` over
     /// their RMS (`√(mean + eps)`), turned by LeRoPE at their position `t`, and `Q'` is times
-    /// `gain[head] · smt[t]`, SSMax's factor, of `heads` heads; `half` is `width / 2`, the words of a row
-    /// of `a`, and the block's `ntid.x`, and `slots` its windows, `ntid.z`.
+    /// `gain[head] · smt[t]`, SSMax's factor, of `heads` heads; `half` is `width / 2`, the words
+    /// of a row of `a`, and `slots` the windows of a block.
     #[instances((3, 16), (3, 32), (3, 64), (6, 16), (6, 32), (6, 64))]
     pub extern "ptx-kernel" fn attend<const T: usize, const D: usize>(
         qkv: *const u32,
@@ -686,6 +689,19 @@ pub mod kernels {
         mul.rn.f32(y, y, 1.4426950408889634);
         ex2.approx.f32(y, y);
     }
+}
+
+/// The launch of `attend` and `attend_back` over `windows` windows of `half` threads each, any
+/// count of them, on a GPU of `sms` SMs, and the windows of a block, `slots`, which divide them:
+/// the most whose block is whole warps and that still make two blocks an SM, else the fewest whose
+/// block is whole warps, else the most, each of 256 threads at most. A block is its `half · slots`
+/// threads rounded up to whole warps; the threads past them load and write nothing.
+pub fn launch(half: usize, windows: usize, sms: usize) -> (Grid, usize) {
+    let fits: Vec<usize> = (1..=256 / half).filter(|slots| windows.is_multiple_of(*slots)).collect();
+    let whole = |slots: &&usize| (half * **slots).is_multiple_of(32);
+    let most = fits.iter().rev().find(|slots| whole(slots) && windows / **slots >= 2 * sms);
+    let slots = *most.or_else(|| fits.iter().find(whole)).or(fits.last()).unwrap_or(&1);
+    (Grid::of([windows / slots, 1, 1], [(half * slots).next_multiple_of(32), 1, 1]), slots)
 }
 
 #[cfg(test)]

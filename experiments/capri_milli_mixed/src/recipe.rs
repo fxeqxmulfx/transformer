@@ -6,11 +6,13 @@
 //! the matrices into their BF16 copies after each update.
 //!
 //! The rows of a batch of `W` windows go by position, row `t W + w` position `t` of window `w`,
-//! as `attend` reads them. The classifier is the normed table, padded to 128 rows of zeros, so
-//! that the logits are rows of 128 of which the first 97 are the classes', the numbers; the rows
-//! of a table of more than 97 tokens past them are no classes. The host writes the
-//! windows, targets and AdamW's scalars of a run of updates at once, so that no update waits for
-//! the host.
+//! as `attend` reads them: of a batch of any count, `W` is its windows and as many of no targets
+//! after them as make its rows whole tiles of 64 rows of the products, so that no block of a
+//! product loads its tile row by row, as one past the rows does. A window of no targets adds 0 to
+//! each gradient. The classifier is the normed table, padded to 128 rows of zeros, so that the
+//! logits are rows of 128 of which the first 97 are the classes', the numbers; the rows of a table
+//! of more than 97 tokens past them are no classes. The host writes the windows, targets and
+//! AdamW's scalars of a run of updates at once, so that no update waits for the host.
 //!
 //! The backward pass keeps each block's gradients of its four products' outputs, and makes the
 //! weights' gradients of all the blocks at its end, one launch for each of the four matrices: so
@@ -27,41 +29,72 @@ use kernite_cuda::{Buffer, Cuda, Grid};
 
 /// The classifier's rows: the classes, then zeros.
 const PADDED: usize = 128;
-/// The splits of `k` of the classifier's gradient, and of each block's weights' gradients.
+/// The splits of `k` of the classifier's gradient.
 const SPLITS: usize = 4;
-const LAYER_SPLITS: usize = 2;
 /// A row without a target.
 pub const NONE: u32 = u32::MAX;
 
-/// `gemm::<TA, TB, OUT>` of `rows × cols` over `inner`, in `splits` parts of `inner`.
+/// `windows` and windows of no targets after them, of `positions` each, as many as make their rows
+/// whole tiles of 64.
+fn padded(windows: usize, positions: usize) -> usize {
+    windows.next_multiple_of(64 >> positions.trailing_zeros().min(6))
+}
+
+/// `gemm::<TA, TB, OUT, 4>` of `rows × cols` over `inner`, in `splits` parts of `inner`.
 macro_rules! mm {
     ($k:expr, $ta:literal, $tb:literal, $out:literal, ($rows:expr, $inner:expr, $cols:expr, $splits:expr),
      $a:expr, $b:expr, $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
         let (rows, inner, cols, splits): (usize, usize, usize, usize) = ($rows, $inner, $cols, $splits);
         let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), splits], [4, 8, 4]);
-        let s8 = (inner / 8).div_ceil(splits).next_multiple_of(4) as u32;
+        let s8 = inner.div_ceil(8).div_ceil(splits).next_multiple_of(4) as u32;
         #[rustfmt::skip]
-        let done = $k.gemm::<$ta, $tb, $out>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
-                                            (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s8,
-                                            splits as u32, 1, 0, 0, 0);
+        let done = $k.gemm::<$ta, $tb, $out, 4>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32,
+                                               inner as u32, (rows / 8) as u32, (cols / 8) as u32,
+                                               inner.div_ceil(8) as u32, s8, splits as u32, 1, 0, 0, 0);
         done
     }};
 }
 
+/// The warps of a block of the weights' gradients `rows × cols` of `layers` blocks, over the
+/// batch's `inner` rows, on a GPU of `sms` SMs, and the splits of `inner`: 8 warps, of 128 rows,
+/// for 128 rows or more, else 4; and the splits of the least time as waves of the blocks the SMs
+/// hold at once, 2 of 8 warps or 3 of 4 an SM, times the rounds of 32 rows of a split and 2 more,
+/// a split of 6 rounds at least. Of widths 64 to 512, 4 or 32 blocks and 512 or 2,048 windows on
+/// the RTX 5070 Ti, the update took 4% longer than of the best warps and splits at most, and 1%
+/// mostly.
+fn weight_launch(rows: usize, cols: usize, inner: usize, layers: usize, sms: usize) -> (usize, usize) {
+    let warps = if rows >= 128 { 8 } else { 4 };
+    let held = sms * if warps == 8 { 2 } else { 3 };
+    let tiles = cols.div_ceil(64) * rows.div_ceil(16 * warps) * layers;
+    let rounds = |splits: usize| inner.div_ceil(8).div_ceil(splits).div_ceil(4);
+    let time = |splits: usize| (tiles * splits).div_ceil(held) * (rounds(splits) + 2);
+    let splits = (1..=(inner / 192).max(1)).min_by_key(|&splits| (time(splits), splits)).unwrap_or(1);
+    (warps, splits)
+}
+
 /// The weights' gradients of every block at once, `rows × cols` over the batch's `inner` rows
 /// each: `A` and `B` of block `l` the `l`-th of their memory, `C` `cstride` values past block
-/// `l − 1`'s, added in `LAYER_SPLITS` parts of `inner`.
+/// `l − 1`'s, added in parts of `inner`, of the warps and the splits `weight_launch` says of a GPU
+/// of `sms` SMs.
 macro_rules! weights {
-    ($k:expr, $layers:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr, $cstride:expr,
+    ($k:expr, $layers:expr, $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr, $cstride:expr,
      $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
         let (layers, rows, inner, cols): (usize, usize, usize, usize) = ($layers, $rows, $inner, $cols);
-        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), layers * LAYER_SPLITS], [4, 8, 4]);
-        let s8 = (inner / 8).div_ceil(LAYER_SPLITS).next_multiple_of(4) as u32;
+        let (warps, splits) = weight_launch(rows, cols, inner, layers, $sms);
+        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(16 * warps), layers * splits], [4, 8, warps]);
+        let s8 = inner.div_ceil(8).div_ceil(splits).next_multiple_of(4) as u32;
         let (astride, bstride) = ((inner * rows / 8) as u32, (inner * cols / 8) as u32);
+        let scalars = ((rows / 8) as u32, (cols / 8) as u32, inner.div_ceil(8) as u32, s8, splits as u32);
+        let strides = (layers as u32, astride, bstride, $cstride as u32);
         #[rustfmt::skip]
-        let done = $k.gemm::<1, 0, 5>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
-                                     (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s8,
-                                     LAYER_SPLITS as u32, layers as u32, astride, bstride, $cstride as u32);
+        let done = match warps {
+            8 => $k.gemm::<1, 0, 5, 8>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
+                                       scalars.0, scalars.1, scalars.2, scalars.3, scalars.4, strides.0, strides.1,
+                                       strides.2, strides.3),
+            _ => $k.gemm::<1, 0, 5, 4>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32, inner as u32,
+                                       scalars.0, scalars.1, scalars.2, scalars.3, scalars.4, strides.0, strides.1,
+                                       strides.2, strides.3),
+        };
         done
     }};
 }
@@ -93,48 +126,41 @@ macro_rules! by_run {
     }};
 }
 
-/// How the kernels take a shape. A row kernel takes a row by the first `active` lanes of a warp,
-/// a run of `run` pairs of words each, `width = 4 run active`, and a mean as a sum times
-/// `inverse_width`; the attention takes `slots` windows a block, of `width / 2` threads each.
+/// How the kernels take a shape on a GPU of `sms` SMs. A row kernel takes a row by the first
+/// `active` lanes of a warp, a run of `run` pairs of words each, `width = 4 run active`, and a mean
+/// as a sum times `inverse_width`; the attention takes windows of `width / 2` threads each, as
+/// many a block as `attend::launch` says of a launch's windows, any count of them.
 #[derive(Clone, Copy, Debug)]
 struct Fit {
     run: usize,
     active: u32,
     inverse_width: f32,
-    slots: usize,
+    sms: usize,
 }
 
 impl Fit {
-    /// The fit of `shape` to updates of `windows` windows and to scoring `score_windows` at a
-    /// time, the most windows a block of the attention that both are multiples of; or why there is
-    /// none.
-    fn new(shape: Shape, windows: usize, score_windows: usize) -> Result<Self> {
+    /// The fit of `shape` on a GPU of `sms` SMs, or why there is none.
+    fn new(shape: Shape, sms: usize) -> Result<Self> {
         let (width, head) = (shape.width, shape.head());
         let refuse = |why: String| Err(format!("{shape:?}: {why}").into());
         if !width.is_multiple_of(16) || !(16..=512).contains(&width) || !matches!(head, 16 | 32 | 64) {
             return refuse("the BF16 kernels take widths of 16s up to 512, in heads of 16, 32 or 64".into());
         }
-        if !shape.ffn.is_multiple_of(16) || !(shape.positions * windows).is_multiple_of(8) {
-            return refuse("the BF16 kernels take an FFN of 16s and updates of rows of 8s".into());
+        if !shape.ffn.is_multiple_of(16) {
+            return refuse("the BF16 kernels take an FFN of 16s".into());
         }
         if !matches!(shape.positions, 3 | 6) || shape.tokens > PADDED {
             return refuse(format!("the BF16 kernels take windows of 3 or 6 positions, {PADDED} tokens or fewer"));
         }
-        let half = width / 2;
-        let fits = |slots: &usize| {
-            (half * slots).is_multiple_of(32) && windows.is_multiple_of(*slots) && score_windows.is_multiple_of(*slots)
-        };
-        let Some(slots) = (1..=256 / half).rev().find(fits) else {
-            return refuse(format!("no block of the attention fits {windows} and {score_windows} windows"));
-        };
         let run = width.div_ceil(128);
         let run = if run > 2 { 4 } else { run };
-        Ok(Self { run, active: (width / (4 * run)) as u32, inverse_width: 1.0 / width as f32, slots })
+        Ok(Self { run, active: (width / (4 * run)) as u32, inverse_width: 1.0 / width as f32, sms })
     }
 
-    /// The attention's launch over `windows` windows.
-    fn attention(self, shape: Shape, windows: usize) -> Grid {
-        Grid::of([windows / self.slots, 1, 1], [shape.width / 2 * self.slots, 1, 1])
+    /// The attention's launch over `windows` windows, and its windows a block.
+    fn attention(self, shape: Shape, windows: usize) -> (Grid, u32) {
+        let (grid, slots) = crate::attend::launch(shape.width / 2, windows, self.sms);
+        (grid, slots as u32)
     }
 }
 
@@ -233,7 +259,9 @@ struct Spare {
 pub struct Recipe {
     shape: Shape,
     fit: Fit,
+    /// The batch's windows, and those of an update with the windows of no targets after them.
     windows: usize,
+    padded: usize,
     score_windows: usize,
     k: Kits,
     p: Buffer<f32>,
@@ -305,10 +333,11 @@ fn block(
         mm!(t, 0, 1, 0, (r, width, 3 * width, 1), &x, &weight(s.q(l), 3 * width * width)?, &spare.u,
             &mut v.qkv.part_mut(0..r * 3 * words)?, &mut spare.w, &mut spare.f)?;
         let gains = p.part(s.gains() + l * heads..s.gains() + (l + 1) * heads)?;
+        let (grid, slots) = fit.attention(s, w);
         #[rustfmt::skip]
-        windowed!(s.positions, s.head(), k.att, attend(fit.attention(s, w), &v.qkv.part(0..r * 3 * words)?,
-                  &ang.cosv, &ang.sinv, &ang.smt, &gains, &mut kept.a.part_mut(aw..aw + rw)?, heads as u32,
-                  words as u32, fit.slots as u32, QK_EPS as f32))?;
+        windowed!(s.positions, s.head(), k.att, attend(grid, &v.qkv.part(0..r * 3 * words)?, &ang.cosv, &ang.sinv,
+                  &ang.smt, &gains, &mut kept.a.part_mut(aw..aw + rw)?, heads as u32, words as u32, slots,
+                  QK_EPS as f32))?;
         mm!(t, 0, 1, 0, (r, width, width, 1), &kept.a.part(aw..aw + rw)?, &weight(s.out(l), width * width)?,
             &spare.u, &mut v.o.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
         #[rustfmt::skip]
@@ -327,8 +356,8 @@ fn block(
 
 impl Recipe {
     /// A model of `shape` from the FP32 `weights` in `Shape`'s order, the table and matrices of
-    /// which start as their BF16 values; it trains on `windows` windows an update, from runs of
-    /// up to `chunk` updates that `load` writes, and scores `score_windows` at a time.
+    /// which start as their BF16 values; it trains on `windows` windows an update, any count,
+    /// from runs of up to `chunk` updates that `load` writes, and scores `score_windows` at a time.
     pub fn new(
         cuda: &Cuda,
         shape: Shape,
@@ -338,18 +367,20 @@ impl Recipe {
         chunk: usize,
     ) -> Result<Self> {
         let s = shape;
-        let fit = Fit::new(s, windows, score_windows)?;
+        let fit = Fit::new(s, cuda.multiprocessors() as usize)?;
         let (words, bands) = (s.width / 2, s.bands());
         let decayed = s.gains();
         let mut p = weights.to_vec();
         p[..decayed].iter_mut().for_each(|x| *x = value(bf16(*x)));
-        let (r, rs, h) = (s.positions * windows, s.positions * score_windows, s.ffn);
+        let (padded, score_padded) = (padded(windows, s.positions), padded(score_windows, s.positions));
+        let (r, rs, h) = (s.positions * padded, s.positions * score_padded, s.ffn);
         let freq: Vec<f32> = s.base().iter().map(|&f| f as f32).collect();
         let smt: Vec<f32> = s.ssmax().iter().map(|&f| f as f32).collect();
         Ok(Self {
             shape,
             fit,
             windows,
+            padded,
             score_windows,
             k: Kits { rows: Rows::load(cuda)?, att: Attend::load(cuda)?, ten: Tensor::load(cuda)? },
             low: cuda.upload(&pack(&p[..decayed]))?,
@@ -400,11 +431,21 @@ impl Recipe {
     }
 
     /// Writes the windows of a run of updates, `tokens` and `targets` by position as `attend`
-    /// reads them, `T W` of each an update of windows of `T` positions, and AdamW's scalars, three
-    /// an update.
+    /// reads them, `T W` of each an update of `W` windows of `T` positions, and AdamW's scalars,
+    /// three an update. Each position's windows go to the device with windows of token 0 and no
+    /// target after them, to the update's padded count.
     pub fn load(&mut self, tokens: &[u32], targets: &[u32], hyper: &[f32]) -> Result<()> {
-        self.tokens.part_mut(0..tokens.len())?.write(tokens)?;
-        self.targets.part_mut(0..targets.len())?.write(targets)?;
+        let (windows, padded) = (self.windows, self.padded);
+        let spread = |values: &[u32], pad: u32| -> Vec<u32> {
+            let mut out = vec![pad; values.len() / windows * padded];
+            for (to, from) in out.chunks_mut(padded).zip(values.chunks(windows)) {
+                to[..windows].copy_from_slice(from);
+            }
+            out
+        };
+        let (tokens, targets) = (spread(tokens, 0), spread(targets, NONE));
+        self.tokens.part_mut(0..tokens.len())?.write(&tokens)?;
+        self.targets.part_mut(0..targets.len())?.write(&targets)?;
         self.hyper.part_mut(0..hyper.len())?.write(hyper)?;
         Ok(())
     }
@@ -459,7 +500,7 @@ impl Recipe {
     /// The gradient of the mean loss of the windows of slot `i`: of the table and the matrices in
     /// `g`, of the gains in `dgain` and of the offsets, uncapped, in `doffset`.
     fn backward(&mut self, i: usize) -> Result<()> {
-        let (w, s, fit) = (self.windows, self.shape, self.fit);
+        let (w, s, fit) = (self.padded, self.shape, self.fit);
         let (r, h, vocab) = (s.positions * w, s.ffn, s.tokens);
         let (width, words, heads) = (s.width, s.width / 2, s.heads);
         let (active, inverse_width) = (fit.active, fit.inverse_width);
@@ -478,7 +519,7 @@ impl Recipe {
         let targets = targets.part(i * r..(i + 1) * r)?;
         #[rustfmt::skip]
         k.rows.xent::<1>(by_rows(r), &logits.part(0..r * PADDED)?, &targets, dlogits, sums, hits, r as u32, P as u32,
-                         1.0 / w as f32)?;
+                         1.0 / self.windows as f32)?;
         mm!(t, 0, 0, 0, (r, PADDED, width, 1), &*dlogits, &*tn, &*u, dx, sx, sf)?;
         let top = s.layers * rw;
         mm!(t, 1, 0, 5, (PADDED, r, width, SPLITS), &*dlogits, &xs.part(top..top + rw)?, &*u, sw, sx, dtn)?;
@@ -501,23 +542,24 @@ impl Recipe {
                     inverse_width, gamma))?;
             mm!(t, 0, 0, 0, (r, width, width, 1), &dout, &weight(s.out(l), width * width)?, &*u, da, sx, sf)?;
             let gains = p.part(s.gains() + l * heads..s.gains() + (l + 1) * heads)?;
+            let (grid, slots) = fit.attention(s, w);
             #[rustfmt::skip]
-            windowed!(s.positions, s.head(), k.att, attend_back(fit.attention(s, w), &a.qkv,
-                      &kept.a.part(lw..lw + rw)?, &*da, &ang.cosv, &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv,
-                      doffset, &mut dgain.part_mut(l * heads..(l + 1) * heads)?, heads as u32, words as u32,
-                      fit.slots as u32, QK_EPS as f32))?;
+            windowed!(s.positions, s.head(), k.att, attend_back(grid, &a.qkv, &kept.a.part(lw..lw + rw)?, &*da,
+                      &ang.cosv, &ang.sinv, &ang.theta, &ang.smt, &gains, &mut dqkv, doffset,
+                      &mut dgain.part_mut(l * heads..(l + 1) * heads)?, heads as u32, words as u32, slots,
+                      QK_EPS as f32))?;
             mm!(t, 0, 0, 1, (r, 3 * width, width, 1), &dqkv, &weight(s.q(l), 3 * width * width)?, &*u, dx, sx, sf)?;
         }
         // The weights' gradients of every block, each matrix of all of them at once.
-        let (n, per, end) = (s.layers, s.q(1) - s.q(0), s.gains());
+        let (n, per, end, sms) = (s.layers, s.q(1) - s.q(0), s.gains(), fit.sms);
         #[rustfmt::skip]
-        weights!(t, n, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, &mut g.part_mut(s.q(0)..end)?)?;
+        weights!(t, n, sms, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, &mut g.part_mut(s.q(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, &mut g.part_mut(s.out(0)..end)?)?;
+        weights!(t, n, sms, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, &mut g.part_mut(s.out(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, &mut g.part_mut(s.up(0)..end)?)?;
+        weights!(t, n, sms, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, &mut g.part_mut(s.up(0)..end)?)?;
         #[rustfmt::skip]
-        weights!(t, n, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, &mut g.part_mut(s.down(0)..end)?)?;
+        weights!(t, n, sms, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, &mut g.part_mut(s.down(0)..end)?)?;
         let tokens = tokens.part(i * r..(i + 1) * r)?;
         by_run!(fit.run, k.rows, embed_back(by_rows(r), &*dx, &tokens, dtn, r as u32, active, vocab as u32))?;
         #[rustfmt::skip]
@@ -548,10 +590,12 @@ impl Recipe {
         Ok(())
     }
 
-    /// The logits of the last forward pass at position `t` of each of its `w` windows, `w × 97`.
+    /// The logits of the last update's forward pass at position `t` of each of its first `w` windows,
+    /// `w × 97`.
     #[cfg(test)]
     fn logits_at(&self, w: usize, t: usize) -> Result<Vec<f32>> {
-        let rows = self.logits.part(t * w * PADDED..(t + 1) * w * PADDED)?.read()?;
+        let at = t * self.padded * PADDED;
+        let rows = self.logits.part(at..at + w * PADDED)?.read()?;
         Ok(rows.chunks(PADDED).flat_map(|row| row[..P].to_vec()).collect())
     }
 
@@ -586,7 +630,7 @@ impl Recipe {
         let (mut loss, mut hits) = (0.0, 0);
         self.shits.zero()?;
         for (some, aims) in windows.chunks(self.score_windows).zip(targets.chunks(self.score_windows)) {
-            let w = some.len().next_multiple_of(self.fit.slots);
+            let w = padded(some.len(), N);
             let mut tokens = vec![0; N * w];
             let mut asks = vec![NONE; N * w];
             for (i, (x, y)) in some.iter().zip(aims).enumerate() {

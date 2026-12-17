@@ -77,43 +77,41 @@ struct Shape {
     inner: usize,
     cols: usize,
     splits: usize,
+    warps: usize,
 }
 
 impl Shape {
     fn grid(&self) -> Grid {
-        Grid::of([self.cols.div_ceil(64), self.rows.div_ceil(64), self.splits], [4, 8, 4])
+        Grid::of([self.cols.div_ceil(64), self.rows.div_ceil(16 * self.warps), self.splits], [4, 8, self.warps])
     }
 
     fn split8(&self) -> u32 {
-        (self.inner / 8).div_ceil(self.splits).next_multiple_of(4) as u32
+        self.inner.div_ceil(8).div_ceil(self.splits).next_multiple_of(4) as u32
     }
 }
 
-/// The launch of `gemm::<TA, TB, OUT>` on `s`, its scalars from the shape.
+/// The launch of `gemm::<TA, TB, OUT, W>` on `s`, its scalars and warps from the shape: of 8 warps,
+/// the weights' gradients' alone.
 macro_rules! gemm {
+    ($k:expr, 1, 0, 5, $s:expr, $a:expr, $b:expr, $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
+        let s = &$s;
+        let (rows, cols, inner) = (s.rows as u32, s.cols as u32, s.inner as u32);
+        #[rustfmt::skip]
+        let done = match s.warps {
+            8 => $k.gemm::<1, 0, 5, 8>(s.grid(), $a, $b, $aux, $cb, $cs, $cf, rows, cols, inner, rows / 8, cols / 8,
+                                       inner.div_ceil(8), s.split8(), s.splits as u32, 1, 0, 0, 0),
+            _ => $k.gemm::<1, 0, 5, 4>(s.grid(), $a, $b, $aux, $cb, $cs, $cf, rows, cols, inner, rows / 8, cols / 8,
+                                       inner.div_ceil(8), s.split8(), s.splits as u32, 1, 0, 0, 0),
+        };
+        done
+    }};
     ($k:expr, $ta:literal, $tb:literal, $out:literal, $s:expr, $a:expr, $b:expr, $aux:expr, $cb:expr, $cs:expr, $cf:expr) => {{
         let s = &$s;
-        $k.gemm::<$ta, $tb, $out>(
-            s.grid(),
-            $a,
-            $b,
-            $aux,
-            $cb,
-            $cs,
-            $cf,
-            s.rows as u32,
-            s.cols as u32,
-            s.inner as u32,
-            (s.rows / 8) as u32,
-            (s.cols / 8) as u32,
-            (s.inner / 8) as u32,
-            s.split8(),
-            s.splits as u32,
-            1,
-            0,
-            0,
-            0,
-        )
+        let (rows, cols, inner) = (s.rows as u32, s.cols as u32, s.inner as u32);
+        #[rustfmt::skip]
+        let done = $k.gemm::<$ta, $tb, $out, 4>(s.grid(), $a, $b, $aux, $cb, $cs, $cf, rows, cols, inner, rows / 8,
+                                                cols / 8, inner.div_ceil(8), s.split8(), s.splits as u32, 1, 0, 0, 0);
+        done
     }};
 }
 
@@ -127,7 +125,7 @@ fn gemm_matches_plain_products() -> Result<()> {
     let (mut none_s, mut none_t, mut none_f) = (cuda.upload(&[0u32])?, cuda.upload(&[0u32])?, cuda.upload(&[0f32])?);
     let shapes = [(8, 24, 16), (100, 40, 80), (130, 136, 208), (1536, 128, 384)];
     for (rows, inner, cols) in shapes {
-        let s = Shape { rows, inner, cols, splits: 1 };
+        let s = Shape { rows, inner, cols, splits: 1, warps: 4 };
         let n = rows * cols;
         let a = values(&mut random, rows * inner, 1.0);
         let (ga, what) = (cuda.upload(&words(&a))?, format!("{rows}x{inner}x{cols}"));
@@ -188,11 +186,21 @@ fn gemm_matches_plain_products() -> Result<()> {
         check(&format!("NN silu back {what}"), &unpack(&got)[..n], &back, &slack_back);
         past(&format!("NN silu back {what}"), &got, n / 2);
     }
-    // A down k, `inner × rows`, summed into FP32 by splits: the products of the weights' gradients.
-    for (rows, inner, cols, splits) in [(16, 24, 8, 1), (136, 304, 72, 3), (128, 1536, 384, 8), (384, 1536, 128, 8)] {
-        let s = Shape { rows, inner, cols, splits };
+    // A down k, `inner × rows`, summed into FP32 by splits: the products of the weights' gradients, over
+    // batches of any rows, 8s or not.
+    let shapes = [
+        (16, 24, 8, 1),
+        (16, 21, 8, 1),
+        (136, 304, 72, 3),
+        (136, 299, 72, 3),
+        (128, 1536, 384, 8),
+        (384, 1531, 128, 8),
+    ];
+    let cases = [4, 8].into_iter().flat_map(|warps| shapes.map(|shape| (warps, shape)));
+    for (warps, (rows, inner, cols, splits)) in cases {
+        let s = Shape { rows, inner, cols, splits, warps };
         let n = rows * cols;
-        let what = format!("{rows}x{inner}x{cols} in {splits}");
+        let what = format!("{rows}x{inner}x{cols} in {splits} of {warps} warps");
         let (a, b) = (values(&mut random, inner * rows, 1.0), values(&mut random, inner * cols, 1.0));
         let (ga, gb) = (cuda.upload(&words(&a))?, cuda.upload(&words(&b))?);
         let (want, mag) = product(&a, &b, (true, false), rows, inner, cols);
@@ -219,30 +227,40 @@ fn gemm_sums_each_layer_apart() -> Result<()> {
     let mut random = Random(31);
     let none_u = cuda.upload(&[0u32])?;
     let (mut none_s, mut none_t) = (cuda.upload(&[0u32])?, cuda.upload(&[0u32])?);
-    let (layers, rows, inner, cols, splits) = (3, 136, 304, 72, 3);
+    let (layers, rows, inner, cols, splits) = (3, 136, 301, 72, 3);
     // Strides of `A` and `B` in runs of 8 values, of `C` in values.
     let (sa, sb, sc) = (inner * rows / 8 + 3, inner * cols / 8 + 5, rows * cols + 40);
     let (a, b) = (values(&mut random, layers * sa * 8, 1.0), values(&mut random, layers * sb * 8, 1.0));
     let (ga, gb) = (cuda.upload(&words(&a))?, cuda.upload(&words(&b))?);
     let start: Vec<f32> = (0..layers * sc).map(|_| (2.0 * random.unit() - 1.0) as f32).collect();
-    let mut cf = cuda.upload(&[start.clone(), vec![f32::from_bits(BEYOND); 2 * PAST]].concat())?;
-    let s = Shape { rows, inner, cols, splits };
-    let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(64), layers * splits], [4, 8, 4]);
-    #[rustfmt::skip]
-    k.gemm::<1, 0, 5>(grid, &ga, &gb, &none_u, &mut none_s, &mut none_t, &mut cf, rows as u32, cols as u32,
-                      inner as u32, (rows / 8) as u32, (cols / 8) as u32, (inner / 8) as u32, s.split8(),
-                      splits as u32, layers as u32, sa as u32, sb as u32, sc as u32)?;
-    let got = cf.read()?;
     let n = rows * cols;
-    for l in 0..layers {
-        let (al, bl) = (&a[l * sa * 8..][..inner * rows], &b[l * sb * 8..][..inner * cols]);
-        let (want, mag) = product(al, bl, (true, false), rows, inner, cols);
-        let sum: Vec<f64> = start[l * sc..][..n].iter().zip(&want).map(|(&o, w)| f64::from(o) + w).collect();
-        let err: Vec<f64> = mag.iter().map(|&m| summed(inner, m) + 1e-6).collect();
-        check(&format!("TN layer {l}"), &got[l * sc..][..n], &sum, &err);
-        let gap = l * sc + n..(l + 1) * sc;
-        assert_eq!(got[gap.clone()], start[gap], "TN layer {l}: wrote between the layers");
+    for warps in [4, 8] {
+        let mut cf = cuda.upload(&[start.clone(), vec![f32::from_bits(BEYOND); 2 * PAST]].concat())?;
+        let s = Shape { rows, inner, cols, splits, warps };
+        let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(16 * warps), layers * splits], [4, 8, warps]);
+        let (rows32, cols32, inner32) = (rows as u32, cols as u32, inner as u32);
+        let (scalars, strides) = ((rows32 / 8, cols32 / 8, inner32.div_ceil(8)), (sa as u32, sb as u32, sc as u32));
+        #[rustfmt::skip]
+        let launched = match warps {
+            8 => k.gemm::<1, 0, 5, 8>(grid, &ga, &gb, &none_u, &mut none_s, &mut none_t, &mut cf, rows32, cols32,
+                                      inner32, scalars.0, scalars.1, scalars.2, s.split8(), splits as u32,
+                                      layers as u32, strides.0, strides.1, strides.2),
+            _ => k.gemm::<1, 0, 5, 4>(grid, &ga, &gb, &none_u, &mut none_s, &mut none_t, &mut cf, rows32, cols32,
+                                      inner32, scalars.0, scalars.1, scalars.2, s.split8(), splits as u32,
+                                      layers as u32, strides.0, strides.1, strides.2),
+        };
+        launched?;
+        let got = cf.read()?;
+        for l in 0..layers {
+            let (al, bl) = (&a[l * sa * 8..][..inner * rows], &b[l * sb * 8..][..inner * cols]);
+            let (want, mag) = product(al, bl, (true, false), rows, inner, cols);
+            let sum: Vec<f64> = start[l * sc..][..n].iter().zip(&want).map(|(&o, w)| f64::from(o) + w).collect();
+            let err: Vec<f64> = mag.iter().map(|&m| summed(inner, m) + 1e-6).collect();
+            check(&format!("TN layer {l} of {warps} warps"), &got[l * sc..][..n], &sum, &err);
+            let gap = l * sc + n..(l + 1) * sc;
+            assert_eq!(got[gap.clone()], start[gap], "TN layer {l} of {warps} warps: wrote between the layers");
+        }
+        assert!(got[layers * sc..].iter().all(|v| v.to_bits() == BEYOND), "TN layers of {warps} warps: wrote past C");
     }
-    assert!(got[layers * sc..].iter().all(|v| v.to_bits() == BEYOND), "TN layers: wrote past C");
     Ok(())
 }
