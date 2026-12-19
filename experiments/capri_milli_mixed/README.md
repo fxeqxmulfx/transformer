@@ -403,6 +403,104 @@ target/release/capri-milli-mixed figures runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
   ../rotate90_analytic/blog/src/two-bases-runs.json
 ```
 
+## The switch to the clock
+
+With 500 of the 9,409 pairs `(x, c)` hidden whole and decay 0.01, the hidden pairs stay wrong for a
+hundred thousand updates and more after the seen ones are right, and then all come right within a
+few thousand. What happens there, and what are the scores made of? The runs are on an RTX 3050
+Laptop, each `recipe --layers 4 --batch 2048 --epochs 2000 --rate 1e-2 --decay 1e-2 --hide-pairs 500`
+with `--save` and `--seed`, read by `spectral`. The three without decay are bit for bit `s4` until
+the update that `--decay-until` names.
+
+| Run, under `runs/transition/` | Seed | Decay | Hidden pairs right: 10%, 50%, 99% at | At the end |
+| --- | ---: | --- | --- | --- |
+| `s4` | 4 | 0.01 | 122,500, 124,000, 127,250 | 100% at 441,047 |
+| `s3` | 3 | 0.01 | 300,250, 303,750, 306,750 | 100% at 441,047 |
+| `s4-decay-until-120000` | 4 | 0 after 120,000 | 123,000, 125,750, 132,000 | 100% at 218,750, stopped |
+| `s4-decay-until-110000` | 4 | 0 after 110,000 | 175,250, 207,750, 245,250 | 99.8% at 306,250, stopped |
+| `s4-decay-until-100000` | 4 | 0 after 100,000 | never | 1.6% at 441,047 |
+
+### What the scores are made of
+
+Shares of the scores' mean square over all triples, in percent, of seed 4. They add up to 100, up to
+the rounding.
+
+| Term | 50,000 | 100,000 | 115,000 | 120,000 | 123,000 | 124,000 | 125,000 | 130,000 | 441,047 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| table of the pairs `(x, c)` | 57.4 | 50.2 | 45.0 | 38.6 | 25.3 | 17.1 | 10.3 | 4.1 | 0.4 |
+| clock, shape over the wrong candidates | 0.5 | 4.0 | 9.1 | 15.3 | 31.2 | 42.2 | 51.0 | 59.5 | 77.2 |
+| clock, spike at the answer | 7.3 | 9.9 | 10.1 | 10.2 | 11.0 | 11.6 | 12.2 | 14.0 | 19.6 |
+| Dirichlet clock | 9.1 | 3.8 | 3.2 | 2.8 | 1.7 | 1.1 | 0.6 | 0.2 | 0.0 |
+| `(s, q)`, of the answer | 6.8 | 11.2 | 9.2 | 7.1 | 4.0 | 2.6 | 2.0 | 1.9 | 0.2 |
+| `(x, q − c)` and `(c, q − x)` | 3.1 | 4.4 | 6.1 | 7.8 | 9.2 | 9.5 | 8.1 | 5.0 | 0.5 |
+| ANOVA's `q`, `xq` and `cq` | 10.2 | 9.0 | 9.4 | 10.0 | 9.6 | 8.9 | 8.8 | 9.5 | 1.2 |
+| of `a` and `b` beyond `x` | 5.5 | 7.5 | 7.9 | 8.3 | 8.1 | 6.9 | 7.0 | 5.9 | 0.8 |
+| hidden pairs right | 0.6 | 0.7 | 0.9 | 2.8 | 20.8 | 58.7 | 91.1 | 99.7 | 100 |
+
+Before the switch the largest part is a table, which knows each seen pair by itself, and it is what
+keeps the hidden pairs wrong. Every term that is no clock lifts the answers by 0 on the mean over all
+pairs, so what it gives the seen pairs it takes from the hidden ones (`sum_lift_nonClock` in
+`src/Transformer/TwoBases/Roads.lean`). At update 100,000 the table lifts the answer by 0.81 on the
+seen pairs and by −14.19 on the hidden. Take its term out of the scores and that model answers 95.6%
+of the hidden pairs right. The clock is there long before the switch, and the table outvotes it.
+
+### The switch
+
+No new circuit appears: the two change places. The clock's shape grows from the start, its root mean
+square doubling in about 30,000 updates before the switch and in about 4,300 at 123,500. The
+frequencies 42, 13 and 48 lead, and 38 joins at the switch. The root mean square of the weights hardly
+moves meanwhile, from 0.627 at 100,000 to 0.622 at 125,000; it falls to 0.395 by the end.
+
+Seed 3 switches 180,000 updates later by the same road. Its table and shape are 50.1% and 4.8% of the
+scores at 270,000, as seed 4's are 50.2% and 4.0% at 100,000; 47.1% and 9.2% at 290,000, as 45.0% and
+9.1% at 115,000; and 24.2% and 34.5% at 303,000, with half the hidden pairs right. In an earlier build,
+whose rounding differed from run to run, seed 3 switched at 153,000 to 160,000. So the time of the
+switch hangs on rounding, and the shares that it passes through are alike in the two runs.
+
+### What the decay does
+
+Root mean squares of the table and of the clock's shape, in units of the scores:
+
+| Update | `s4` | off at 120,000 | off at 110,000 | off at 100,000 |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 3.50, 0.99 | the same | the same | the same |
+| 120,000 | 3.14, 1.97 | the same | 3.53, 1.62 | 3.78, 1.37 |
+| 130,000 | 0.94, 3.57 | 1.53, 3.98 | 3.63, 1.91 | 3.87, 1.47 |
+| 150,000 | 0.89, 3.41 | | 3.73, 2.45 | 4.01, 1.61 |
+| 200,000 | 0.90, 3.60 | | 3.25, 4.12 | 4.27, 1.90 |
+| 250,000 | 0.89, 3.48 | | 2.18, 5.86 | 4.47, 2.17 |
+| 400,000 | | | | 4.69, 2.56 |
+
+Without the decay the table grows on, and the clock's shape grows faster. The table turns down when the
+shape reaches about 0.65 of it: 0.63 when the decay goes at 120,000, where the table falls at once, and
+0.66 at 150,000 in the run without decay after 110,000, where it stops growing. Taken away at 100,000,
+the decay leaves the two at 0.28, and the schedule ends at about 0.55 with the table still there. Its
+network is right on every seen pair and on 1.6% of the hidden, though at 400,000 its scores without the
+table's term are right on 99.4% of them.
+
+So in seed 4 the decay does not make the switch; it brings the shape to about two thirds of the table,
+and from there on the training loss alone does the rest, only more slowly. The 0.65 is read off two
+runs of one seed after the fact.
+
+### A model, and where it fails
+
+Let a clock `u` and a table `v`, each a product of two layers, share the margin `α u² + β v²` of a seen
+pair, `β < α`, under gradient flow with decay. In Lean (`TakeoverLaw.lean`, `Takeover.lean` and
+`TakeoverLogistic.lean` of `src/Transformer/TwoBases`): without decay the table never falls; with it the
+table dies and the clock does not. That is what the network does when the decay goes at 100,000, and
+until 230,000 the log of its table is linear in the log of its shape, as the model has it (R² 0.98).
+
+It is no model of the switch. Before the run I wrote down that with the decay off at 120,000 the table
+would not fall and no switch would come, and both did happen. And the rate at which the model's clock
+gains on its table is constant, where the measured one goes from 0.07 · 10⁻⁴ an update to 2.6 · 10⁻⁴ in
+the switch and back to 0.09 · 10⁻⁴ after it. The model lacks a reason for the table to lose to the
+clock by the loss alone once the clock is large. [`hidden_pair_margin`](../hidden_pair_margin) looks at
+one candidate, that a large margin prefers the clock, in a smaller network.
+
+The limits: one setting, two seeds with decay, one without. The decay also holds the weights' size:
+without it their root mean square goes from 0.63 to 1.43 in 20,000 updates, so each step gets smaller
+against the weights, and not only the pull on the table changes.
+
 ## One seed in PyTorch
 
 At the user's request of 2026-12-14, `python/two_bases.py` is one file of PyTorch, a uv project of
