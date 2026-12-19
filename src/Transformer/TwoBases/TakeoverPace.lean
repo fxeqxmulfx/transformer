@@ -22,7 +22,7 @@ the weight decay then sets the pace alone.
 This replaces "without decay the table never falls" (`IsTakeover.table_monotoneOn`), which the
 network broke. Two faults of the model stay. The blur is one for both parts, and in the network a
 step takes four to six times as much of the clock as of the table; and the clock gains on the table
-at one rate, where the network's is some 40 times faster in the switch than before it.
+at one rate, where the network's goes by the clock's share (`SelfFed.lean`).
 -/
 
 @[expose] public section

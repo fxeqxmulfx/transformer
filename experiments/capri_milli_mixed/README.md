@@ -678,6 +678,52 @@ and 50% where `s4`'s do, at 122,500 and 124,000, give or take the 2,000 that `ra
 while the loss before that is higher. If the drift went by the noise's power, as it does without `N`, they would
 pass at 105,600 and 106,000.
 
+### Why the switch is so sharp
+
+The hidden pairs stay wrong for 120,000 updates and come right in 5,000. Does something happen at
+122,000 that did not happen before? Follow one number, the clock's share of the two, `s = A² / (A² + T²)`,
+`A` the root mean square of the clock's shape and `T` the table's. In `s4` it takes 16,500 updates from 5%
+to 10%, 16,200 from 10% to 50%, and 3,900 from 50% to 90%. The hidden pairs are 10% right at a share of
+48%, half right at 71% and 99% right at 91%.
+
+What would an even growth look like? If `A² / T²` grew by one factor a thousand updates, its logarithm, the
+balance, would go up at one rate. It does not: the rate is 0.045 a thousand at first and 0.68 at the end,
+15 times as much. Now try a rate in proportion to the share, `balance' = g · s`. The larger the clock, the
+faster it grows. Then `balance − e^(−balance)` goes up at one rate, `g`, and that can be read between any two
+shares. `law PACE DIR IN.jsonl...` (`src/law.rs`) does it on what `spectral` wrote, in thousands of updates
+of `s4`'s pace: an update counts the square of its steps against the weights.
+
+| Run | Even, `balance'` | | | | Fed, `g` | | | |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| share from, to | 5, 10% | 10, 50% | 50, 80% | 80, 90% | 5, 10% | 10, 50% | 50, 80% | 80, 90% |
+| `s4` | 0.05 | 0.14 | 0.68 | 0.42 | 0.65 | 0.63 | 1.04 | 0.50 |
+| `relative:1` | | 0.13 | 0.56 | 0.39 | | 0.59 | 0.87 | 0.46 |
+| `relative:2` | | 0.15 | 0.41 | 0.23 | | 0.70 | 0.63 | 0.27 |
+| `relative:0.5` | | 0.11 | 0.61 | 0.47 | | 0.52 | 0.94 | 0.55 |
+| decay off at 120,000 | | | 0.72 | 0.43 | | | 1.11 | 0.51 |
+| decay off at 110,000 | | | 0.63 | | | | 0.96 | |
+| decay on the unseen weights alone | | 0.12 | 0.70 | 0.45 | | 0.54 | 1.09 | 0.53 |
+| decay on Up alone | | | 1.80 | 1.35 | | | 2.77 | 1.58 |
+| `s3` | 0.03 | 0.07 | 0.41 | 0.24 | 0.40 | 0.32 | 0.63 | 0.28 |
+
+Within a run the even rate changes 3 to 15 times, and `g` at most 2.6 times. Between the runs the updates that
+one leg takes differ up to 50 times, and but for one run `g` stays within a factor of 2 of 0.55. So to that
+factor there is one law, with no event in it. The run with the decay on Up alone goes 2 to 3 times as fast by this clock: the scores see
+Up, so its decay does something of its own there.
+
+The law makes the switch sharp by itself. From a share of 10% to a half it takes `(8 + ln 9) / g = 10.2 / g`, from a
+half to 90% only `(8/9 + ln 9) / g = 3.1 / g`, and from a small share `s` to a half `1/s − 2` over `g` at least
+(`SelfFed.lean`). At an even rate the first two would be alike, `ln 9` both. So the wait is as long as the clock
+starts small, the end of it always as short, and the hidden pairs show the end alone, since they turn right
+where the clock has 50% to 90% of the two.
+
+Where would such a law come from? By the last section the weights drift to where the wall is less steep. If the
+wall's steepness goes by a power of the table's share, the drift is exactly this law (`drift_shareWall`). By
+the same model the training loss goes with the steepness, so it can be seen: over the square of the steps,
+`s4`'s is 0.078 at a share of 7%, 0.061 at 28%, 0.046 at 71% and 0.029 at 88%. It falls, so the clock's wall is the
+less steep. But it is no one power of the table's share: 0.95, 0.31 and 0.50 from one to the next. So the sign
+fits and the form is not shown, and the law stays what was read off the runs.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
@@ -686,14 +732,18 @@ both (`TakeoverLaw.lean`, `Takeover.lean` and `TakeoverLogistic.lean` of `src/Tr
 it the table dies with the decay and never falls without it. Before the run I wrote down from it that with
 the decay off at 120,000 the table would not fall and no switch would come, and both did happen.
 
-The second puts the decay where the runs show it, in four steps, each a file there:
+The second puts the decay where the runs show it, in steps, each a file there:
 
-- `HiddenScale.lean`: on weights whose scale the scores do not see, AdamW with the decay and AdamW
-  without it, at a rate that grows by `1 / (1 − rate · decay)` an update, give the same scores at every
-  update (`score_coordinateRun`). This is exact, once the moments and `ε` follow the scale, and is the run
-  `rate` above.
+- `HiddenScale.lean` and `HiddenDecay.lean`: let the scores see the scale of some weights, Up, the gains and
+  the offsets, and not that of the others. AdamW with the decay on the others and AdamW without it there, at
+  a rate that grows on them by `1 / (1 − rate · decay)` an update, give the same scores at every update
+  (`score_coordinateRun`), whatever decay the seen weights have, the same in both. This is exact, once the
+  moments and `ε` follow the scale. The run `rate` above also takes the decay off Up, which this does not
+  cover.
 - `WeightSize.lean`: steps at a right angle to the weights make their mean square grow on a line without
   the decay, and come to rest with it.
+- `Valley.lean`: on a road with one wall the drift goes by the square of the step, as worked out above, whatever
+  the noise (`atRest_iff`, `drift_atRest`).
 - `Pace.lean`: let training move a point, whatever it is made of, along a field that the decay is no part
   of, at the speed `(step / weights)²`. Then steps `F` times as large do at `t` what the others do at
   `F² t` (`IsPaced.faster_step`), and with the weights at rest at the cut, what the run with the decay does
@@ -702,6 +752,7 @@ The second puts the decay where the runs show it, in four steps, each a file the
   `(e^(2 · rate · decay · t) − 1) / (2 · rate · decay)` (`IsPaced.without_decay`).
 - `TakeoverPace.lean`: the clock and the table again, with the old model's `decay` read as the blur of the
   steps. The table now dies without weight decay too, as a power of the time and not exponentially.
+- `SelfFed.lean` and `SelfFedRun.lean`: the waits of the clock that grows by its own share, at any pace.
 
 The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is `s4`'s own time from the cut.
 
@@ -718,16 +769,16 @@ The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is
 
 Where the second model fails or only assumes:
 
-- That the speed goes by the square is put in, not derived. The measured powers are 2.02 and 2.00.
+- The square is derived for one wall, at rest, without momentum. That a network with 405,664 weights is such
+  a road is put in. The measured powers are 2.02 and 2.00.
 - The formula is 19 to 24% early at the cut 110,000. An exponential makes much of a little: 8% on `t` would
   mend it, and `s4`'s own `t` is off by as much in `relative:1`.
-- Up, the gains and the offsets are seen by the scores, and `HiddenScale.lean` leaves them out. The decay on
-  Up alone switches too, if late (the run `up` above).
+- What Up's own decay does is left open. The theorem keeps it the same on both sides, and the decay on Up
+  alone switches too, if late (the run `up` above).
 - Of the clock and the table themselves it says little. The blur is one for both, and in the network it
   takes four to six times as much of the clock as of the table; and the clock gains on the table at one
-  rate, where the measured one goes from 0.07 · 10⁻⁴ an update to 2.6 · 10⁻⁴ in the switch and back to
-  0.09 · 10⁻⁴ after it. Why the switch is so sudden is still open. `Pace.lean` does not need the answer,
-  as it holds for any field.
+  rate, where the measured one goes by its share. `Pace.lean` holds for any field, so for that one too.
+- That the clock grows by its share is read off the runs, to a factor of 2. Why it does is open.
 
 [`hidden_pair_margin`](../hidden_pair_margin) looks at another side of it, whether a large margin prefers the
 clock, in a smaller network.

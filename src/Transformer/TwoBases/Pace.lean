@@ -12,8 +12,8 @@ Source: `experiments/capri_milli_mixed/README.md`, §§ *How the decay does it: 
 steps* and *How long the switch takes without the decay*. The model: what the scores are made of is
 a point `state` of a space, and training moves it along a field that the decay is no part of, at the
 speed `pace = (step / weights)²`, which is `kick / size` of `WeightSize.lean`. The square is
-measured there, at steps of half, once and twice the size; that the speed goes by it is the model's
-assumption, not a theorem about AdamW.
+measured there, at steps of half, once and twice the size, and `Valley.lean` has it on one wall.
+That the speed goes by it in a network is the model's assumption, not a theorem about AdamW.
 
 * `IsPaced.comp`: a change of clock turns one pace into another.
 * `IsPaced.unique`: two runs of pace 1 from one start are the same run.

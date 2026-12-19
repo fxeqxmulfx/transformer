@@ -52,6 +52,7 @@ mod figures;
 mod engine;
 mod gpu;
 mod launches;
+mod law;
 mod model;
 mod recipe;
 mod rows;
@@ -709,6 +710,7 @@ fn main() -> Result<()> {
         Some("bases") => bases::bases(&args[1..]),
         Some("spectral") => spectral::spectral(&args[1..]),
         Some("drift") => drift::drift(&args[1..]),
+        Some("law") => law::law(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
         Some("pairs-figures") => figures::export_pairs(&args[1..]),

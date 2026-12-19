@@ -2,14 +2,18 @@ module
 
 public import Transformer.TwoBases.Clocks
 public import Transformer.TwoBases.Gauss
+public import Transformer.TwoBases.HiddenDecay
 public import Transformer.TwoBases.HiddenScale
 public import Transformer.TwoBases.Ledger
 public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
+public import Transformer.TwoBases.SelfFed
+public import Transformer.TwoBases.SelfFedRun
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
 public import Transformer.TwoBases.TakeoverLogistic
 public import Transformer.TwoBases.TakeoverPace
+public import Transformer.TwoBases.Valley
 public import Transformer.TwoBases.WeightSize
 
 /-!
@@ -37,11 +41,15 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `TakeoverLaw`, `Takeover`, `TakeoverLogistic`: in a model of two numbers, a clock and a table that
   share a seen pair's margin, the table never falls without a decay that pulls on both and dies with
   it. The network keeps to this only before its switch, and its weight decay is no such pull.
-* `HiddenScale`: on weights whose scale the scores do not see, AdamW's decay is a growing rate.
+* `HiddenScale`, `HiddenDecay`: on the weights whose scale the scores do not see, AdamW's decay is a
+  growing rate, whatever the others do.
 * `WeightSize`: without the decay such weights grow on a line, and with it they come to rest.
+* `Valley`: on a road with walls the drift goes by the square of the step, and not by the noise.
 * `Pace`: so the decay sets how fast training goes, not where; without it the same road takes
   `(e^(rest · t) − 1) / rest` updates in place of `t`.
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
+* `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
+  switch is as long as the clock starts small, and the end of it always as short.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
