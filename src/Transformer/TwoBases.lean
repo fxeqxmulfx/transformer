@@ -3,6 +3,10 @@ module
 public import Transformer.TwoBases.Clocks
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.Ledger
+public import Transformer.TwoBases.Roads
+public import Transformer.TwoBases.Takeover
+public import Transformer.TwoBases.TakeoverLaw
+public import Transformer.TwoBases.TakeoverLogistic
 
 /-!
 # Capri-Milli computes a / b + c in two bases
@@ -19,6 +23,16 @@ sections; the arguments about a network's scores hold for any scores:
   (§ *Two roads to the answer*).
 * `Ledger`: the parts of the scores that depend on `a`, `b`, `c` or the quotient alone, besides the
   candidate, lift the answers by exactly 0 over the table (§ *What eats the clock's lead?*).
+
+Of the switch from the table of the pairs to the clock, `experiments/capri_milli_mixed/README.md`,
+§ *The switch to the clock*:
+
+* `Roads`: the clocks are the scores that no shift of the pair and its answer changes, so one right
+  pair gives every other, and the part of the scores that is no clock takes from the hidden pairs
+  what it gives the seen ones.
+* `TakeoverLaw`, `Takeover`, `TakeoverLogistic`: in a model of two numbers, a clock and a table that
+  share a seen pair's margin, the table never falls without weight decay and dies with it. The
+  network keeps to this only before its switch.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
