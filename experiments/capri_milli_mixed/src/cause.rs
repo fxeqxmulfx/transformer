@@ -1,12 +1,13 @@
 //! What makes the clock grow by its own share: the models that `recipe --save` wrote, changed by hand or
 //! run on many times over. The parts of the scores are those of `drift.rs`.
 //!
-//! `cause refit DIR UPDATE OUT [PART FACTOR]... [shake SIZE] [to DIR:UPDATE]`: trains the model at `UPDATE` for [`FITTING`] updates to give
+//! `cause refit DIR UPDATE OUT [PART FACTOR|DIR:UPDATE]... [shake SIZE] [to DIR:UPDATE]`: trains the model at `UPDATE` for [`FITTING`] updates to give
 //! its own scores with each `PART` named `FACTOR` times as large, on batches of the whole table, hidden
 //! pairs and all, by the mean square of what it lacks, and writes the model to `OUT`. Without a `PART` it is
 //! trained as long to give the scores that it gives already, which is the control. With `shake` each pass sees every
 //! weight moved by a normal draw of `SIZE` times the root mean square of its matrix, so that the model learns to give
-//! the scores in spite of it. With `to` the scores to give are those of another model.
+//! the scores in spite of it. With `to` the scores to give are those of another model. With
+//! `DIR:UPDATE` for a `FACTOR` the part is that of another model, and it prints how far apart the two parts are.
 //!
 //! `cause rescale DIR UPDATE OUT LIKE:UPDATE`: the model at `UPDATE` with each matrix whose scale the scores do not
 //! see, all but Up, scaled to the root mean square that it has in the model of `LIKE`, written to `OUT`. It prints how far the
@@ -75,14 +76,30 @@ fn line(sizes: &[f64]) -> String {
     SOURCES.iter().zip(sizes).map(|(name, size)| format!("{name} {size:.3}  ")).collect()
 }
 
-fn refit(on: &Readings, update: usize, out: &Path, factors: &[f64], shake: f64, to: Option<&[f32]>) -> Result<()> {
+/// What a refit does to a part of the scores: makes it so many times as large, or takes that of another model's weights.
+enum Edit {
+    Times(f64),
+    From(Vec<f32>),
+}
+
+/// `cause refit`, with an edit for each place of [`SOURCES`] named.
+fn refit(on: &Readings, update: usize, out: &Path, edits: &[(usize, Edit)], shake: f64, to: Option<&[f32]>) -> Result<()> {
     let weights = saved(on.dir, on.shape, update)?;
     let (mut wanted, spectrum) = on.spectrum(to.unwrap_or(&weights))?;
     let first = wanted.clone();
     println!("before  {}", line(&sizes(on, &weights)?));
-    for (source, factor) in factors.iter().enumerate().filter(|(_, factor)| **factor != 1.0) {
-        let (part, _) = component(&first, &spectrum, &on.inverse, source);
-        wanted.iter_mut().zip(&part).for_each(|(sum, one)| *sum += (factor - 1.0) as f32 * one);
+    for (source, edit) in edits {
+        let own = component(&first, &spectrum, &on.inverse, *source).0;
+        match edit {
+            Edit::Times(factor) => wanted.iter_mut().zip(&own).for_each(|(sum, one)| *sum += (factor - 1.0) as f32 * one),
+            Edit::From(other) => {
+                let (scores, spectrum) = on.spectrum(other)?;
+                let taken = component(&scores, &spectrum, &on.inverse, *source).0;
+                let apart = own.iter().zip(&taken).map(|(a, b)| f64::from(a - b).powi(2)).sum::<f64>() / own.len() as f64;
+                println!("{} of the two apart {:.3}", SOURCES[*source], apart.sqrt());
+                wanted.iter_mut().zip(own.iter().zip(&taken)).for_each(|(sum, (own, taken))| *sum += taken - own);
+            }
+        }
     }
     let mut recipe = on.reader_of(&weights)?.recipe;
     let mut random = Random(0x7265666974);
@@ -407,7 +424,7 @@ fn spread(on: &Readings, with: &Training, orders: usize, length: usize, update: 
 }
 
 pub fn cause(args: &[String]) -> Result<()> {
-    let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR]... [shake SIZE] [to DIR:UPDATE] | \
+    let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR|DIR:UPDATE]... [shake SIZE] [to DIR:UPDATE] | \
                  rescale UPDATE OUT LIKE:UPDATE | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE... | \
                  sharpness DIR OUT.jsonl UPDATE... | noise DIR OUT.jsonl WINDOWS UPDATE... | \
                  blur DIR OUT.jsonl SIZE DRAWS all|groups UPDATE...";
@@ -417,7 +434,7 @@ pub fn cause(args: &[String]) -> Result<()> {
         ("refit", [update, out, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             let cuda = Cuda::new()?;
             let on = opened(&cuda, dir, 0.0, 0.0)?.0;
-            let (mut factors, mut shake, mut to) = ([1.0; SOURCES.len()], 0.0, None);
+            let (mut edits, mut shake, mut to) = (Vec::new(), 0.0, None);
             for pair in pairs.chunks(2) {
                 if pair[0] == "shake" {
                     shake = pair[1].parse()?;
@@ -428,9 +445,10 @@ pub fn cause(args: &[String]) -> Result<()> {
                     continue;
                 }
                 let at = SOURCES.iter().position(|name| *name == pair[0]).ok_or(format!("cause: no part {}", pair[0]))?;
-                factors[at] = pair[1].parse()?;
+                let from = pair[1].contains(':');
+                edits.push((at, if from { Edit::From(named(on.shape, &pair[1])?) } else { Edit::Times(pair[1].parse()?) }));
             }
-            refit(&on, update.parse()?, Path::new(out), &factors, shake, to.as_deref())
+            refit(&on, update.parse()?, Path::new(out), &edits, shake, to.as_deref())
         }
         ("rescale", [update, out, like]) => {
             let cuda = Cuda::new()?;

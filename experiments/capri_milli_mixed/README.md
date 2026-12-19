@@ -893,6 +893,23 @@ I expect the weights, as the share of the first experiment is a thing of the sco
 the clock's fragility is what ripens and 23,500 if it is not, and after seed 3 I expect that it is not. If its
 fragility goes back within a few thousand updates, as the share did, it is another follower, whatever the wait.
 
+**The swap does not separate what it was meant to**, found before any of its runs was in. The cosine of the weights of 118,000 with those of 100,000 is
+0.79 to 0.91 in layers 1 to 3. After the refit to the scores of 100,000 it is 0.95 to 0.99. So the weights of 118,000 went back to
+those of 100,000: the scores on the whole table fix the weights there nearly, up to their size. "The weights ripen" and "the scores
+ripen" are then one statement, and the late weights with the early scores should wait 23,500, against what I wrote above. The four
+runs check only that a refit carries the ripeness over.
+
+It also makes the question smaller. What ripens can be read off the scores, and it is not the sizes of the clock and the table. So
+which part of the scores has it?
+
+**Which part ripens?** The five parts of the scores are the table, the clock's shape, its spike, the
+simpler sums and the rest of the operands. `refit … PART DIR:UPDATE` gives a model one part of another's, as it stands there
+and not as a multiple of its own. So: the model of 100,000 with one part of 118,000, for each of the five, and the model of 118,000 with
+one part of 100,000. **The rule, committed before the runs:** a part has the ripeness if the first waits less than 14,000,
+half way between 4,500 and 23,500, and the second more. If no part does, it is in several at once. I expect the table, on weak
+grounds: with one group of weights held from 118,000 on, the switch is put off most by the last FFN and then
+by the one before it.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
