@@ -68,36 +68,42 @@ below 0 is a wrong answer.
 | 7 | 8 random | 1.0646, 1.0647 | −0.20 |
 | 7 | the row `x = 0` | 1.0950, 1.0951 | −2.59 |
 | 11 | 1 | 1.0000, 1.0001 | 1.00 |
-| 11 | 2, 3 and 4 random | 1.0000, 1.0001 | 1.00 |
+| 11 | 2, 3 and 4 random by seed 1, 4 by seed 2 | 1.0000, 1.0001 | 1.00 |
 | 11 | 2 of one row, or of one answer | 1.0000, 1.0001 | 1.00 |
-| 11 | 6 random | 1.0002, 1.0002 | 0.89 |
+| 11 | 6 random by seed 1 | 1.0002, 1.0002 | 0.89 |
+| 11 | 6 random by seed 2 | 1.0000, 1.0001 | 1.00 |
 | 11 | the row `x = 0` | 1.0538, 1.0539 | −0.50 |
 | 13, 17, 19 | 1 | 1.0000, 1.0001 | 1.00 |
+| 13 | 5 and 8 random | 1.0000, 1.0001 | 1.00 |
 
 With few pairs hidden, then, hiding them changes nothing: the largest margin over the seen pairs is
 still γ*, clock neurons still reach it, and the hidden pairs get γ* as well. With more hidden, something
 other than a clock does better on the seen ones, and it may be wrong on the hidden. The number that may be
-hidden grows with `p`: none at 5, one at 7, at least four at 11.
+hidden grows with `p`: none at 5, one at 7, four in both draws at 11 and six in one of two, eight in the one
+draw at 13, which is 4.7% of the pairs. Capri-Milli has 5.3% hidden.
 
 At `p` = 7 the symmetries leave a second hidden pair beside `(0, 0)` few kinds. In the same row, in the
 same column or of the same answer the largest margin is 1.0063 to 1.0064; `(1, 1)`, `(1, 3)` and `(1, 5)`
 give 1.0006; `(1, 2)` and `(1, 4)` give 1.0000. Pairs on a line hurt most, and a whole row is out of
-reach: nothing then says what `u(0)` is.
+reach: nothing then says what `u(0)` is. The two draws of six at `p` = 11 fit this: the one that fails has
+two pairs in a row, two in a column and two of an answer, the other only two of an answer.
 
 ### Near the largest margin
 
 The least mean margin of one hidden pair over its `p − 1` wrong candidates, for networks that lose a
 share `ε` of the largest margin on the seen pairs:
 
-| `ε` | `p` = 7 | 11 | 13 | 17 |
-| ---: | ---: | ---: | ---: | ---: |
-| 0.0001 | 0.847 | 0.824 | 0.812 | 0.784 to 0.792 |
-| 0.001 | 0.534 | 0.463 | 0.426 | |
-| 0.01 | −0.358 | | | |
-| 0.03 | −1.398 | | | |
+| `ε` | `p` = 7 | 11 | 13 | 17 | 19 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.0001 | 0.847 | 0.824 | 0.812 | 0.784 to 0.792 | 0.766 to 0.795 |
+| 0.001 | 0.534 | 0.463 | 0.426 | | |
+| 0.01 | −0.358 | | | | |
+| 0.03 | −1.398 | | | | |
 
 It falls as `1 − C √ε`, not as `1 − C ε`: at `p` = 7, `C` is 15.3, 14.7, 13.6 and 13.8 down the
-column. `C` grows with `p`, 15.3, 17.6, 18.8 and about 21 at `ε` = 0.0001, which is close to `5 √p`.
+column. `C` grows with `p`, 15.3, 17.6, 18.8, about 21 and 20 to 23 at `ε` = 0.0001, which is close to `5 √p`. The two ranges
+are of programs that stopped at 200 rounds. With several pairs hidden this was not measured: at `p` = 11 with
+three the program did not end in 25 minutes.
 
 The root has a reason. At the largest margin the clock neurons are at the top of a smooth hill, so a
 neuron moved by `δ` off the clock loses about `δ²` of the margin on the seen pairs, and the hidden margin
