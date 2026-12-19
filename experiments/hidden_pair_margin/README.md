@@ -10,7 +10,7 @@ norm allows (Wei et al., 2019, as Morwani et al. below use it). Is the clock wha
 margin over the *seen* pairs asks for? And if it is, is a network close to the largest margin right on the
 hidden pairs too?
 
-Morwani et al. (arXiv 2311.07568, Theorem 7) answer the first question when every pair is seen, for a
+Morwani et al. (arXiv 2311.07568, § 4) answer the first question when every pair is seen, for a
 smaller network: one hidden layer, the square as activation, the scores
 `f(x, c)[q] = Σᵢ (uᵢ(x) + vᵢ(c))² wᵢ(q)` of `(x + c) mod p`, and the norm
 `(Σᵢ ‖(uᵢ, vᵢ, wᵢ)‖³)^(1/3) ≤ 1`. The largest margin is then

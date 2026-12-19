@@ -16,7 +16,7 @@ pub struct Task {
 }
 
 /// The largest margin of a network that sees every pair (Morwani et al., arXiv 2311.07568,
-/// Theorem 7).
+/// § 4).
 pub fn full_margin(modulus: usize) -> f64 {
     (2.0f64 / 27.0).sqrt() / ((modulus as f64).sqrt() * (modulus - 1) as f64)
 }

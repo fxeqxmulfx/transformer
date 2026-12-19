@@ -171,7 +171,7 @@ mod tests {
     use super::*;
 
     /// On the uniform weighting of every margin the best neurons are the clock ones, of the value
-    /// `√(2/27) / (√p (p − 1))` (Morwani et al., arXiv 2311.07568, Theorem 7), and the search from
+    /// `√(2/27) / (√p (p − 1))` (Morwani et al., arXiv 2311.07568, § 4), and the search from
     /// random starts finds no better one.
     #[test]
     fn the_uniform_weighting_likes_the_clock_neurons() {
