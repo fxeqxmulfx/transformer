@@ -48,7 +48,7 @@ macro_rules! mm {
         #[rustfmt::skip]
         let done = $k.gemm::<$ta, $tb, $out, 4>(grid, $a, $b, $aux, $cb, $cs, $cf, rows as u32, cols as u32,
                                                inner as u32, (rows / 8) as u32, (cols / 8) as u32,
-                                                   inner.div_ceil(8) as u32, s8, splits as u32, 1, 0, 0, 0);
+                                               inner.div_ceil(8) as u32, s8, splits as u32, 1, 0, 0, 0);
         done
     }};
 }
@@ -396,68 +396,24 @@ fn block(
     let t = &k.ten;
     {
         let x = xs.part(x..x + rw)?;
-        mm!(
-            t,
-            0,
-            1,
-            0,
-            (r, width, 3 * width, 1),
-            &x,
-            &weight(s.q(l), 3 * width * width)?,
-            &spare.u,
-            &mut v.qkv.part_mut(0..r * 3 * words)?,
-            &mut spare.w,
-            &mut spare.f
-        )?;
+        mm!(t, 0, 1, 0, (r, width, 3 * width, 1), &x, &weight(s.q(l), 3 * width * width)?, &spare.u,
+            &mut v.qkv.part_mut(0..r * 3 * words)?, &mut spare.w, &mut spare.f)?;
         let gains = p.part(s.gains() + l * heads..s.gains() + (l + 1) * heads)?;
         let (grid, slots) = fit.attention(s, w);
         #[rustfmt::skip]
         windowed!(s.positions, s.head(), k.att, attend(grid, &v.qkv.part(0..r * 3 * words)?, &ang.cosv, &ang.sinv,
                   &ang.smt, &gains, &mut kept.a.part_mut(aw..aw + rw)?, heads as u32, words as u32, slots,
                   QK_EPS as f32))?;
-        mm!(
-            t,
-            0,
-            1,
-            0,
-            (r, width, width, 1),
-            &kept.a.part(aw..aw + rw)?,
-            &weight(s.out(l), width * width)?,
-            &spare.u,
-            &mut v.o.part_mut(0..rw)?,
-            &mut spare.w,
-            &mut spare.f
-        )?;
+        mm!(t, 0, 1, 0, (r, width, width, 1), &kept.a.part(aw..aw + rw)?, &weight(s.out(l), width * width)?,
+            &spare.u, &mut v.o.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
         #[rustfmt::skip]
         by_run!(fit.run, k.rows, add_norm(by_rows(r), &x, &v.o.part(0..rw)?, &mut kept.x1.part_mut(aw..aw + rw)?,
                 &mut v.ro.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
     }
-    mm!(
-        t,
-        0,
-        1,
-        3,
-        (r, width, h, 1),
-        &kept.x1.part(aw..aw + rw)?,
-        &weight(s.up(l), h * width)?,
-        &spare.u,
-        &mut v.u.part_mut(0..rh)?,
-        &mut kept.s.part_mut(ah..ah + rh)?,
-        &mut spare.f
-    )?;
-    mm!(
-        t,
-        0,
-        1,
-        0,
-        (r, h, width, 1),
-        &kept.s.part(ah..ah + rh)?,
-        &weight(s.down(l), width * h)?,
-        &spare.u,
-        &mut v.f.part_mut(0..rw)?,
-        &mut spare.w,
-        &mut spare.f
-    )?;
+    mm!(t, 0, 1, 3, (r, width, h, 1), &kept.x1.part(aw..aw + rw)?, &weight(s.up(l), h * width)?, &spare.u,
+        &mut v.u.part_mut(0..rh)?, &mut kept.s.part_mut(ah..ah + rh)?, &mut spare.f)?;
+    mm!(t, 0, 1, 0, (r, h, width, 1), &kept.s.part(ah..ah + rh)?, &weight(s.down(l), width * h)?, &spare.u,
+        &mut v.f.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
     #[rustfmt::skip]
     by_run!(fit.run, k.rows, add_norm(by_rows(r), &kept.x1.part(aw..aw + rw)?, &v.f.part(0..rw)?,
             &mut xs.part_mut(y..y + rw)?, &mut v.rf.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
@@ -639,19 +595,8 @@ impl Recipe {
             }
         }
         let top = slot(s.layers);
-        mm!(
-            k.ten,
-            0,
-            1,
-            2,
-            (r, s.width, PADDED, 1),
-            &stream.part(top..top + rw)?,
-            &*tn,
-            &spare.u,
-            &mut spare.w,
-            &mut spare.x,
-            &mut logits.part_mut(0..r * PADDED)?
-        )?;
+        mm!(k.ten, 0, 1, 2, (r, s.width, PADDED, 1), &stream.part(top..top + rw)?, &*tn, &spare.u, &mut spare.w,
+            &mut spare.x, &mut logits.part_mut(0..r * PADDED)?)?;
         Ok(())
     }
 

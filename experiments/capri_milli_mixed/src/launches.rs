@@ -93,25 +93,8 @@ pub fn gemms(args: &[String]) -> Result<()> {
         macro_rules! go {
             ($ta:literal, $tb:literal, $out:literal, $warps:literal, $cb:expr, $cs:expr) => {
                 k.gemm::<$ta, $tb, $out, $warps>(
-                    grid,
-                    &x,
-                    &x,
-                    &x,
-                    $cb,
-                    $cs,
-                    &mut f,
-                    args.0,
-                    args.1,
-                    args.2,
-                    args.3,
-                    args.4,
-                    args.5,
-                    args.6,
-                    splits as u32,
-                    1,
-                    0,
-                    0,
-                    0,
+                    grid, &x, &x, &x, $cb, $cs, &mut f, args.0, args.1, args.2, args.3, args.4, args.5, args.6,
+                    splits as u32, 1, 0, 0, 0,
                 )
             };
         }

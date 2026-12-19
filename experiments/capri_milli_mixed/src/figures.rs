@@ -123,14 +123,12 @@ fn readings(a: &Value) -> Value {
     // triple with `x ≠ 0` takes the vote of `c` for itself: 96 · 96 · 97 samples at each of the
     // notches 1 to 95, twice as many at the last.
     let mut dirichlet = clock(&a["dirichlet"]);
-    let values: Vec<f64> =
-        a["dirichlet"]["values"].as_array().map(|v| v.iter().map(number).collect()).unwrap_or_default();
+    let values: Vec<f64> = a["dirichlet"]["values"].as_array().map(|v| v.iter().map(number).collect()).unwrap_or_default();
     if values.len() == 97 {
         let notches: f64 = values[1..96].iter().map(|v| v * v).sum();
         let last = 2.0 * values[96] * values[96];
         let shape = number(&a["dirichlet"]["shapeShare"]);
-        dirichlet["shapeShare"] =
-            json!(round(if notches + last > 0.0 { shape * notches / (notches + last) } else { 0.0 }));
+        dirichlet["shapeShare"] = json!(round(if notches + last > 0.0 { shape * notches / (notches + last) } else { 0.0 }));
     }
     let w = &a["weakest"];
     // At position b, after the table and each write: how much of the state is a function of `x`,

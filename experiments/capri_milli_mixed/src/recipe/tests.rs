@@ -379,9 +379,9 @@ fn the_transposed_jacobian_is_the_backward_pass() -> Result<()> {
         let top = z.iter().copied().fold(f32::MIN, f32::max);
         let sum: f32 = z.iter().map(|&v| (v - top).exp()).sum();
         let own = row[3] as usize;
-        cotangents.extend(
-            z.iter().enumerate().map(|(q, &v)| ((v - top).exp() / sum - f32::from(u8::from(q == own))) / count as f32),
-        );
+        cotangents.extend(z.iter().enumerate().map(|(q, &v)| {
+            ((v - top).exp() / sum - f32::from(u8::from(q == own))) / count as f32
+        }));
     }
     let off = apart(&recipe.transposed_jacobian(&cotangents)?, &want);
     println!("the loss's own cotangents: {off:.2e}");
@@ -484,9 +484,7 @@ fn an_update_by_the_same_loss_is_the_update() -> Result<()> {
         let of = |(row, &[.., q]): (&[f32], &[u32; 4])| {
             let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let sum: f32 = row.iter().map(|&z| (z - top).exp()).sum();
-            let one = |(at, &z): (usize, &f32)| {
-                ((z - top).exp() / sum - f32::from(u8::from(at == q as usize))) / count as f32
-            };
+            let one = |(at, &z): (usize, &f32)| ((z - top).exp() / sum - f32::from(u8::from(at == q as usize))) / count as f32;
             row.iter().enumerate().map(one).collect::<Vec<f32>>()
         };
         logits.chunks(P).zip(&rows).flat_map(of).collect()
@@ -497,11 +495,7 @@ fn an_update_by_the_same_loss_is_the_update() -> Result<()> {
         let before = recipe.weights()?;
         // After one update from 0 the first moment is the gradient times a constant.
         recipe.load(&tokens, &targets, &[1.0, 1e-3, 1.0])?;
-        if by {
-            recipe.update_by(0, cotangents)?
-        } else {
-            recipe.update(0)?
-        }
+        if by { recipe.update_by(0, cotangents)? } else { recipe.update(0)? }
         let after = recipe.weights()?;
         assert!(apart(&after, &before) > 1e-4);
         moves.push(recipe.moments()?.0);

@@ -2,12 +2,12 @@
 //! reference of `model.rs` and central differences of its loss, and the first AdamW update. The
 //! GPU tests are ignored by default: `cargo test --release -- --include-ignored`.
 
+use crate::recipe::NONE;
+use crate::{Result, Run, Then, wsd};
 use crate::data::{self, Random, Row};
 use crate::engine::{AdamW, Engine, line, matrix};
 use crate::gpu::kernels::Kernels;
 use crate::model::{self, P, Shape};
-use crate::recipe::NONE;
-use crate::{Result, Run, Then, wsd};
 use kernite_cuda::{Buffer, Cuda};
 
 fn sigma(x: f64) -> f64 {

@@ -123,25 +123,9 @@ pub mod kernels {
         label(loaded);
         for t in 0..T {
             mul.rn.f32(scale, head_gain, sm[t]);
-            prepare::<D>(
-                qs[2 * t],
-                qs[2 * t + 1],
-                kr[2 * t],
-                kr[2 * t + 1],
-                rq[t],
-                rk[t],
-                q[2 * t],
-                q[2 * t + 1],
-                k[2 * t],
-                k[2 * t + 1],
-                cs[2 * t],
-                cs[2 * t + 1],
-                sn[2 * t],
-                sn[2 * t + 1],
-                sign,
-                scale,
-                eps,
-            );
+            prepare::<D>(qs[2 * t], qs[2 * t + 1], kr[2 * t], kr[2 * t + 1], rq[t], rk[t], q[2 * t], q[2 * t + 1],
+                         k[2 * t], k[2 * t + 1], cs[2 * t], cs[2 * t + 1], sn[2 * t], sn[2 * t + 1], sign, scale,
+                         eps);
         }
         // The causal weights p[T t + u] of query t over keys u ≤ t, each rounded to BF16; the
         // first query's one key weighs 1.
@@ -339,25 +323,9 @@ pub mod kernels {
         label(loaded);
         for t in 0..T {
             mul.rn.f32(scale, head_gain, sm[t]);
-            prepare::<D>(
-                qs[2 * t],
-                qs[2 * t + 1],
-                kr[2 * t],
-                kr[2 * t + 1],
-                rq[t],
-                rk[t],
-                q[2 * t],
-                q[2 * t + 1],
-                k[2 * t],
-                k[2 * t + 1],
-                cs[2 * t],
-                cs[2 * t + 1],
-                sn[2 * t],
-                sn[2 * t + 1],
-                sign,
-                scale,
-                eps,
-            );
+            prepare::<D>(qs[2 * t], qs[2 * t + 1], kr[2 * t], kr[2 * t + 1], rq[t], rk[t], q[2 * t], q[2 * t + 1],
+                         k[2 * t], k[2 * t + 1], cs[2 * t], cs[2 * t + 1], sn[2 * t], sn[2 * t + 1], sign, scale,
+                         eps);
         }
         // P as `attend` makes it.
         for t in 1..T {

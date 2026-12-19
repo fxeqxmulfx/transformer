@@ -181,8 +181,7 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
     let qkv = values(&mut random, rows * 3 * D, 2.0);
     let da = values(&mut random, rows * D, 1.0);
     let gain: Vec<f64> = (0..HEADS).map(|_| 0.5 + 2.5 * random.unit()).collect();
-    let smt: Vec<f64> =
-        (0..C).map(|t| ((t as f64 + std::f64::consts::E).ln() / (DH as f64).sqrt()) as f32 as f64).collect();
+    let smt: Vec<f64> = (0..C).map(|t| ((t as f64 + std::f64::consts::E).ln() / (DH as f64).sqrt()) as f32 as f64).collect();
     let mut an = Angles { cos: vec![], sin: vec![], theta: vec![] };
     for t in 0..C {
         for b in 0..BANDS {
@@ -194,8 +193,7 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
         }
     }
     let gqkv = cuda.upload(&words(&qkv))?;
-    let (gc, gs, gt) =
-        (cuda.upload(&floats(&an.cos))?, cuda.upload(&floats(&an.sin))?, cuda.upload(&floats(&an.theta))?);
+    let (gc, gs, gt) = (cuda.upload(&floats(&an.cos))?, cuda.upload(&floats(&an.sin))?, cuda.upload(&floats(&an.theta))?);
     let (gsmt, ggain) = (cuda.upload(&floats(&smt))?, cuda.upload(&floats(&gain))?);
     let mut ga = cuda.alloc::<u32>(rows * D / 2)?;
     #[rustfmt::skip]
@@ -250,9 +248,7 @@ fn attention_of<const C: usize>(cuda: &Cuda, k: &Kernels, dimensions: Dimensions
                     want[at(t, 2) + c] = bf((t..C).map(|u| x.p[u][t] * da[ao(u) + c]).sum());
                 }
                 let scale = gain[h] * smt[t];
-                for (part, g, sc, n, y, r) in
-                    [(0, &dq, scale, &x.n[t], &x.y[t], x.rq[t]), (1, &dk, 1.0, &x.m[t], &x.z[t], x.rk[t])]
-                {
+                for (part, g, sc, n, y, r) in [(0, &dq, scale, &x.n[t], &x.y[t], x.rq[t]), (1, &dk, 1.0, &x.m[t], &x.z[t], x.rk[t])] {
                     let hh: Vec<f64> = g.iter().map(|v| v * sc).collect();
                     let mut dn = vec![0.0; DH];
                     for b in 0..BANDS {

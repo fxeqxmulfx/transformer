@@ -37,12 +37,12 @@
 //! scores do not see.
 
 use crate::Result;
-use crate::Run;
 use crate::data::Random;
 use crate::drift::{CHUNK, FOLLOWED, Readings, SOURCES, Training, WINDOWS, component, groups, opened, saved};
-use crate::model::{P, Shape};
 use crate::recipe::NONE;
+use crate::model::{P, Shape};
 use crate::spectral::TRIPLES;
+use crate::Run;
 use kernite_cuda::Cuda;
 use serde_json::{Value, json};
 use std::io::Write;
@@ -115,9 +115,7 @@ fn refit(on: &Readings, update: usize, out: &Path, factors: &[f64], shake: f64, 
                 let mut moves = Vec::with_capacity(on.shape.gains());
                 for (range, scale) in &scales {
                     let place = random.below(SHAKES - range.len());
-                    moves.extend(
-                        pool[place..place + range.len()].iter().map(|draw| (f64::from(*draw) * shake * scale) as f32),
-                    );
+                    moves.extend(pool[place..place + range.len()].iter().map(|draw| (f64::from(*draw) * shake * scale) as f32));
                 }
                 recipe.shake(&moves)?;
             }
@@ -142,9 +140,7 @@ fn refit(on: &Readings, update: usize, out: &Path, factors: &[f64], shake: f64, 
 
 /// The root mean square of `weights` over each matrix.
 fn scales(shape: Shape, weights: &[f32]) -> Vec<(std::ops::Range<usize>, f64)> {
-    let square = |range: &std::ops::Range<usize>| {
-        weights[range.clone()].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>()
-    };
+    let square = |range: &std::ops::Range<usize>| weights[range.clone()].iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>();
     matrices(shape).into_iter().map(|range| (range.clone(), (square(&range) / range.len() as f64).sqrt())).collect()
 }
 
@@ -291,8 +287,7 @@ fn noise(on: &Readings, with: &Training, windows: usize, update: usize, file: &m
     }
     let loss = recipe.train_loss()? / (DRAWS * windows) as f64;
     let draws = DRAWS as f64;
-    let parts: Vec<(f64, f64)> =
-        sums.iter().zip(&squares).map(|(&sum, &square)| signal_and_noise(sum, square, draws)).collect();
+    let parts: Vec<(f64, f64)> = sums.iter().zip(&squares).map(|(&sum, &square)| signal_and_noise(sum, square, draws)).collect();
     // From the mean over 2,048 windows to that over those asked.
     let scale = WINDOWS as f64 / windows as f64;
     let total = |of: fn(&(f64, f64)) -> f64| parts.iter().map(of).sum::<f64>().max(0.0).sqrt() * scale;
@@ -311,24 +306,14 @@ fn noise(on: &Readings, with: &Training, windows: usize, update: usize, file: &m
         "{update:6}  {windows:4} windows  loss {loss:.5}  noise {noise:.3e}  signal {signal:.3e}  random {random:.3}  \
          middle weight {middle:.2e}  small {small:.3}"
     );
-    writeln!(
-        file,
-        "{}",
-        json!({"update": update, "windows": windows, "loss": loss, "noise": noise, "signal": signal,
-        "random": random, "middle": middle, "small": small})
-    )?;
+    writeln!(file, "{}", json!({"update": update, "windows": windows, "loss": loss, "noise": noise, "signal": signal,
+        "random": random, "middle": middle, "small": small}))?;
     Ok(())
 }
 
 /// `weights` with each matrix in `moved` moved by `size` times its root mean square times a normal draw, and by
 /// minus that.
-fn blurred(
-    shape: Shape,
-    weights: &[f32],
-    moved: &std::ops::Range<usize>,
-    size: f64,
-    random: &mut Random,
-) -> [Vec<f32>; 2] {
+fn blurred(shape: Shape, weights: &[f32], moved: &std::ops::Range<usize>, size: f64, random: &mut Random) -> [Vec<f32>; 2] {
     let mut out = [weights.to_vec(), weights.to_vec()];
     for (range, scale) in scales(shape, weights).into_iter().filter(|(range, _)| moved.contains(&range.start)) {
         let scale = size * scale;
@@ -358,17 +343,13 @@ fn blur(on: &Readings, size: f64, draws: usize, by_group: bool, update: usize, f
             let mut change = vec![0.0; SOURCES.len()];
             for one in blurred(on.shape, &weights, range, size, &mut random) {
                 let after = sizes(on, &one)?;
-                (0..SOURCES.len())
-                    .for_each(|part| change[part] -= (after[part] / first[part]).ln() / 2.0 / (size * size));
+                (0..SOURCES.len()).for_each(|part| change[part] -= (after[part] / first[part]).ln() / 2.0 / (size * size));
             }
             taken.iter_mut().zip(change).for_each(|(all, one)| all.push(one));
         }
         let parts: Vec<(f64, f64)> = taken.iter().map(|values| mean(values)).collect();
-        let show: String = SOURCES
-            .iter()
-            .zip(&parts)
-            .map(|(part, (middle, error))| format!("{part} {middle:.1} ± {error:.1}  "))
-            .collect();
+        let show: String =
+            SOURCES.iter().zip(&parts).map(|(part, (middle, error))| format!("{part} {middle:.1} ± {error:.1}  ")).collect();
         println!("{update:6}  {name:10}  {show}");
         let of = |at: fn(&(f64, f64)) -> f64| -> Value {
             SOURCES.iter().zip(&parts).map(|(part, pair)| (part.to_string(), json!(at(pair)))).collect()
@@ -388,14 +369,7 @@ fn mean(values: &[f64]) -> (f64, f64) {
     (mean, (variance / count).sqrt())
 }
 
-fn spread(
-    on: &Readings,
-    with: &Training,
-    orders: usize,
-    length: usize,
-    update: usize,
-    file: &mut std::fs::File,
-) -> Result<()> {
+fn spread(on: &Readings, with: &Training, orders: usize, length: usize, update: usize, file: &mut std::fs::File) -> Result<()> {
     let weights = saved(on.dir, on.shape, update)?;
     let mut changes: Vec<Vec<f64>> = vec![Vec::new(); FOLLOWED.len()];
     let mut shares = Vec::new();
@@ -413,15 +387,9 @@ fn spread(
         };
         let (before, _) = train(0, SETTLE)?;
         let (after, loss) = train(SETTLE, length)?;
-        let named = |sizes: &[f64]| -> Value {
-            SOURCES.iter().zip(sizes).map(|(name, size)| (name.to_string(), json!(size))).collect()
-        };
-        writeln!(
-            file,
-            "{}",
-            json!({"update": update, "order": run.order, "length": length, "loss": loss,
-            "before": named(&before), "after": named(&after)})
-        )?;
+        let named = |sizes: &[f64]| -> Value { SOURCES.iter().zip(sizes).map(|(name, size)| (name.to_string(), json!(size))).collect() };
+        writeln!(file, "{}", json!({"update": update, "order": run.order, "length": length, "loss": loss,
+            "before": named(&before), "after": named(&after)}))?;
         for part in 0..FOLLOWED.len() {
             changes[part].push((after[part] / before[part]).ln() * 1000.0 / length as f64);
         }
@@ -433,8 +401,7 @@ fn spread(
         let (mean, error) = mean(values);
         format!("{mean:+.4} ± {error:.4}")
     };
-    let parts: String =
-        FOLLOWED.iter().zip(&changes).map(|(name, change)| format!("  {name} {}", show(change))).collect();
+    let parts: String = FOLLOWED.iter().zip(&changes).map(|(name, change)| format!("  {name} {}", show(change))).collect();
     println!("{update:6}  share {:.3}  balance {}{parts}", mean(&shares).0, show(&balance));
     Ok(())
 }
@@ -460,8 +427,7 @@ pub fn cause(args: &[String]) -> Result<()> {
                     to = Some(named(on.shape, &pair[1])?);
                     continue;
                 }
-                let at =
-                    SOURCES.iter().position(|name| *name == pair[0]).ok_or(format!("cause: no part {}", pair[0]))?;
+                let at = SOURCES.iter().position(|name| *name == pair[0]).ok_or(format!("cause: no part {}", pair[0]))?;
                 factors[at] = pair[1].parse()?;
             }
             refit(&on, update.parse()?, Path::new(out), &factors, shake, to.as_deref())
@@ -556,8 +522,7 @@ mod tests {
     #[test]
     fn a_rescaled_model_has_the_sizes_asked_for() {
         let shape = Shape::new(128, 4, 128, 2);
-        let of =
-            |factor: f32| -> Vec<f32> { (0..shape.parameters()).map(|at| factor * (1.0 + (at % 7) as f32)).collect() };
+        let of = |factor: f32| -> Vec<f32> { (0..shape.parameters()).map(|at| factor * (1.0 + (at % 7) as f32)).collect() };
         let (weights, like) = (of(1.0), of(0.5));
         let after = rescaled(shape, &weights, &like);
         for range in matrices(shape) {

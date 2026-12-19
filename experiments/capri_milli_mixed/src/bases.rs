@@ -18,8 +18,8 @@ use crate::Result;
 use crate::analysis::{Parts, hidden_of, index, logs, run, shape_of, weights_of};
 use crate::data::{Divide, inverses};
 use crate::model::{self, P, Shape};
-use serde_json::{Value, json};
 use std::f64::consts::TAU;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -96,13 +96,8 @@ const CHANGES: [(&str, Change); 5] = [
     ("(x, c, q)", |x, c, q, _| (x, c, q)),
     ("(x, c, q−c)", |x, c, q, _| (x, c, (q + P - c) % P)),
     ("(x, c, q−x−c)", |x, c, q, _| (x, c, (q + 2 * P - x - c) % P)),
-    ("(x, c, (q−c)/x)", |x, c, q, inv| {
-        (x, c, if x == 0 { (q + P - c) % P } else { (q + P - c) * inv[x] as usize % P })
-    }),
-    (
-        "(x/c, c, q/c)",
-        |x, c, q, inv| if c == 0 { (x, c, q) } else { (x * inv[c] as usize % P, c, q * inv[c] as usize % P) },
-    ),
+    ("(x, c, (q−c)/x)", |x, c, q, inv| (x, c, if x == 0 { (q + P - c) % P } else { (q + P - c) * inv[x] as usize % P })),
+    ("(x/c, c, q/c)", |x, c, q, inv| if c == 0 { (x, c, q) } else { (x * inv[c] as usize % P, c, q * inv[c] as usize % P) }),
 ];
 
 /// `t` with each line along `axis` multiplied by the matrix `m`.
@@ -157,11 +152,7 @@ fn write(t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3], change: usize, ba
 /// Writes the table `t` of `(x, c, q)` in every coordinate change and every product of bases.
 fn writings(t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Vec<Writing> {
     let jobs: Vec<(usize, [Basis; 3])> = (0..CHANGES.len())
-        .flat_map(|change| {
-            Basis::ALL.into_iter().flat_map(move |b0| {
-                Basis::ALL.into_iter().flat_map(move |b1| Basis::ALL.into_iter().map(move |b2| (change, [b0, b1, b2])))
-            })
-        })
+        .flat_map(|change| Basis::ALL.into_iter().flat_map(move |b0| Basis::ALL.into_iter().flat_map(move |b1| Basis::ALL.into_iter().map(move |b2| (change, [b0, b1, b2])))))
         .collect();
     let next = AtomicUsize::new(0);
     let done = Mutex::new(Vec::new());
@@ -190,8 +181,7 @@ fn report(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> V
     println!("\n{name}: shares of the power in the largest 10 / 100 / 1,000 / 10,000 terms, best first");
     for w in &all {
         let letters: String = w.bases.iter().map(|b| b.letter()).collect();
-        let shares: Vec<String> =
-            [10, 100, 1000, 10000].iter().map(|&n| format!("{:5.1}%", 100.0 * top(w, n))).collect();
+        let shares: Vec<String> = [10, 100, 1000, 10000].iter().map(|&n| format!("{:5.1}%", 100.0 * top(w, n))).collect();
         println!("  {:17} {letters}  {}", CHANGES[w.change].0, shares.join(" "));
     }
     for w in all.iter().take(3) {
@@ -201,13 +191,7 @@ fn report(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> V
             .iter()
             .map(|&(power, i)| {
                 let (i0, i1, i2) = (i / (P * P), i / P % P, i % P);
-                format!(
-                    "{}·{}·{} {:.1}%",
-                    w.bases[0].term(i0),
-                    w.bases[1].term(i1),
-                    w.bases[2].term(i2),
-                    100.0 * power / total
-                )
+                format!("{}·{}·{} {:.1}%", w.bases[0].term(i0), w.bases[1].term(i1), w.bases[2].term(i2), 100.0 * power / total)
             })
             .collect();
         println!("  largest terms of {} {letters}: {}", CHANGES[w.change].0, names.join(", "));
@@ -278,10 +262,7 @@ fn eigen(mut m: Vec<f64>) -> Vec<(f64, Vec<f64>)> {
     let mut v = vec![0.0; P * P];
     (0..P).for_each(|i| v[i * P + i] = 1.0);
     for _ in 0..60 {
-        let off: f64 = (0..P)
-            .flat_map(|i| (0..P).filter(move |&j| j != i).map(move |j| (i, j)))
-            .map(|(i, j)| m[i * P + j] * m[i * P + j])
-            .sum();
+        let off: f64 = (0..P).flat_map(|i| (0..P).filter(move |&j| j != i).map(move |j| (i, j))).map(|(i, j)| m[i * P + j] * m[i * P + j]).sum();
         let diag: f64 = (0..P).map(|i| m[i * P + i] * m[i * P + i]).sum();
         if off <= 1e-24 * diag {
             break;
@@ -341,9 +322,7 @@ fn looks(f: &[f64], matrices: &[Vec<f64>; 3]) -> String {
         .iter()
         .map(|&b| {
             let m = &matrices[Basis::ALL.iter().position(|&a| a == b).unwrap()];
-            let mut terms: Vec<(f64, usize)> = (0..P)
-                .map(|j| (m[j * P..(j + 1) * P].iter().zip(f).map(|(a, b)| a * b).sum::<f64>().powi(2) / total, j))
-                .collect();
+            let mut terms: Vec<(f64, usize)> = (0..P).map(|j| (m[j * P..(j + 1) * P].iter().zip(f).map(|(a, b)| a * b).sum::<f64>().powi(2) / total, j)).collect();
             terms.sort_by(|a, b| b.0.total_cmp(&a.0));
             terms[..3].iter().map(|&(s, j)| format!("{} {:.0}%", b.term(j), 100.0 * s)).collect::<Vec<_>>().join(" ")
         })
@@ -356,9 +335,7 @@ fn looks(f: &[f64], matrices: &[Vec<f64>; 3]) -> String {
 /// look like in the waves and the characters.
 fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Value {
     let mut curves = serde_json::Map::new();
-    println!(
-        "\n{name}: shares of the power held by the best 1 / 2 / 4 / 8 / 16 / 32 / 64 functions of each coordinate"
-    );
+    println!("\n{name}: shares of the power held by the best 1 / 2 / 4 / 8 / 16 / 32 / 64 functions of each coordinate");
     for (change, (label, map)) in CHANGES.iter().enumerate().filter(|(i, _)| [0, 1, 3].contains(i)) {
         let mut moved = vec![0.0; P * P * P];
         for x in 0..P {
@@ -373,16 +350,10 @@ fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Va
         for (axis, name) in names.iter().enumerate() {
             let pairs = eigen(gram(&moved, axis));
             let total: f64 = pairs.iter().map(|p| p.0).sum();
-            let shares: Vec<String> = [1, 2, 4, 8, 16, 32, 64]
-                .iter()
-                .map(|&r| format!("{:5.1}%", 100.0 * pairs[..r].iter().map(|p| p.0).sum::<f64>() / total))
-                .collect();
+            let shares: Vec<String> = [1, 2, 4, 8, 16, 32, 64].iter().map(|&r| format!("{:5.1}%", 100.0 * pairs[..r].iter().map(|p| p.0).sum::<f64>() / total)).collect();
             println!("  {label:17} {name:7} {}", shares.join(" "));
             if change == 0 {
-                let curve: Vec<f64> = [1, 2, 4, 8, 16, 32, 64]
-                    .iter()
-                    .map(|&r| pairs[..r].iter().map(|p| p.0).sum::<f64>() / total)
-                    .collect();
+                let curve: Vec<f64> = [1, 2, 4, 8, 16, 32, 64].iter().map(|&r| pairs[..r].iter().map(|p| p.0).sum::<f64>() / total).collect();
                 curves.insert((*name).to_string(), json!(curve));
             }
             if change == 0 {
@@ -399,14 +370,7 @@ fn ranks(name: &str, t: &[f64], inverse: &[u32], matrices: &[Vec<f64>; 3]) -> Va
 /// parts of the ledger taken away, and where the rest's power lies, by how far the candidate's
 /// score is below the answer's.
 fn needs(scores: &[f32], parts: &Parts, held: &[bool], r: &[f64], log: &[usize], inverse: &[u32]) -> Value {
-    const VARIANTS: [&str; 6] = [
-        "the scores",
-        "less the rest",
-        "less R(x, c, q)",
-        "less the parts of a, b, c, x, s",
-        "less the Dirichlet part",
-        "clock and rest",
-    ];
+    const VARIANTS: [&str; 6] = ["the scores", "less the rest", "less R(x, c, q)", "less the parts of a, b, c, x, s", "less the Dirichlet part", "clock and rest"];
     let (mut right, mut loss) = ([0usize; 6], [0f64; 6]);
     let (mut count, mut bands, mut cells) = (0usize, [0f64; 4], [0usize; 4]);
     for a in 0..P {
@@ -450,11 +414,7 @@ fn needs(scores: &[f32], parts: &Parts, held: &[bool], r: &[f64], log: &[usize],
     let all: usize = cells.iter().sum();
     println!("  the rest's power on the wrong candidates, by how far below the answer they score:");
     for (i, name) in ["under 5", "5 to 10", "10 to 20", "20 or more"].iter().enumerate() {
-        println!(
-            "    {name:10} {:5.1}% of the power on {:5.2}% of the cells",
-            100.0 * bands[i] / total,
-            100.0 * cells[i] as f64 / all as f64
-        );
+        println!("    {name:10} {:5.1}% of the power on {:5.2}% of the cells", 100.0 * bands[i] / total, 100.0 * cells[i] as f64 / all as f64);
     }
     json!({
         "variants": VARIANTS,
@@ -514,12 +474,7 @@ fn rest_of(g: &[f64], log: &[usize]) -> Vec<f64> {
     for x in 0..P {
         for c in 0..P {
             for q in 0..P {
-                let parts = clock[(q + 2 * P - x - c) % P]
-                    + dirichlet[notch(x, c, q)]
-                    + bias[q]
-                    + cpart[c * P + q]
-                    + xpart[x * P + q]
-                    + spart[(x + c) % P * P + q];
+                let parts = clock[(q + 2 * P - x - c) % P] + dirichlet[notch(x, c, q)] + bias[q] + cpart[c * P + q] + xpart[x * P + q] + spart[(x + c) % P * P + q];
                 rest[(x * P + c) * P + q] = at(x, c, q) - parts;
             }
         }
@@ -550,11 +505,7 @@ fn writes(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
                         for c in 0..P {
                             let t = model::trace(w, shape, &[a as u32, b as u32, c as u32]);
                             for i in 0..count {
-                                let part: Vec<f64> = if i == 0 {
-                                    t.states[0][2].clone()
-                                } else {
-                                    t.states[i][2].iter().zip(&t.states[i - 1][2]).map(|(n, o)| n - o).collect()
-                                };
+                                let part: Vec<f64> = if i == 0 { t.states[0][2].clone() } else { t.states[i][2].iter().zip(&t.states[i - 1][2]).map(|(n, o)| n - o).collect() };
                                 let z = model::scores(&rows, &part);
                                 let mean = z.iter().sum::<f64>() / P as f64;
                                 let cell = &mut local[i][(x * P + c) * P..][..P];
@@ -574,24 +525,12 @@ fn writes(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
     let rest: Vec<f64> = (0..P * P * P).map(|i| rests.iter().map(|r| r[i]).sum()).collect();
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
     let (gg, rr) = (dot(&whole, &whole), dot(&rest, &rest));
-    println!(
-        "\nThe writes at c: share of G(x, c, q) / share of its rest / the write's own rest over its power (the rest is {:.1}% of G)",
-        100.0 * rr / gg
-    );
+    println!("\nThe writes at c: share of G(x, c, q) / share of its rest / the write's own rest over its power (the rest is {:.1}% of G)", 100.0 * rr / gg);
     let mut rowsout = Vec::new();
     for i in 0..count {
-        let name = if i == 0 {
-            "table row of c".to_string()
-        } else {
-            format!("{} {}", if i % 2 == 1 { "attention" } else { "FFN" }, i.div_ceil(2))
-        };
+        let name = if i == 0 { "table row of c".to_string() } else { format!("{} {}", if i % 2 == 1 { "attention" } else { "FFN" }, i.div_ceil(2)) };
         let own = dot(&rests[i], &rests[i]) / dot(&parts[i], &parts[i]).max(1e-300);
-        println!(
-            "  {name:15} {:6.1}%  {:6.1}%  {:6.1}%",
-            100.0 * dot(&parts[i], &whole) / gg,
-            100.0 * dot(&rests[i], &rest) / rr,
-            100.0 * own
-        );
+        println!("  {name:15} {:6.1}%  {:6.1}%  {:6.1}%", 100.0 * dot(&parts[i], &whole) / gg, 100.0 * dot(&rests[i], &rest) / rr, 100.0 * own);
         rowsout.push(json!({"write": name, "scores": dot(&parts[i], &whole) / gg, "rest": dot(&rests[i], &rest) / rr, "own": own}));
     }
     json!({"restShare": rr / gg, "writes": rowsout})
@@ -610,24 +549,8 @@ fn best_frequencies(f: &[f64], log: &[usize]) -> (usize, f64, usize, f64) {
         }
         re * re + im * im
     };
-    let wave = (1..=N / 2)
-        .map(|m| {
-            (m, 2.0 * power(&mut (0..P).map(|v| (TAU * (m * v % P) as f64 / P as f64, f[v] - mean))) / P as f64 / total)
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .unwrap();
-    let character = (1..=N / 2)
-        .map(|k| {
-            (
-                k,
-                if k == N / 2 { 1.0 } else { 2.0 }
-                    * power(&mut (1..P).map(|v| (TAU * (k * log[v] % N) as f64 / N as f64, f[v] - mean)))
-                    / N as f64
-                    / total,
-            )
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .unwrap();
+    let wave = (1..=N / 2).map(|m| (m, 2.0 * power(&mut (0..P).map(|v| (TAU * (m * v % P) as f64 / P as f64, f[v] - mean))) / P as f64 / total)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    let character = (1..=N / 2).map(|k| (k, if k == N / 2 { 1.0 } else { 2.0 } * power(&mut (1..P).map(|v| (TAU * (k * log[v] % N) as f64 / N as f64, f[v] - mean))) / N as f64 / total)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
     (wave.0, wave.1, character.0, character.1)
 }
 
@@ -669,8 +592,7 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
                             let t = model::trace(w, shape, &[a as u32, b as u32, c as u32]);
                             let input = &t.states[2 * l + 1][2];
                             let act = &t.units[l][2];
-                            let out: Vec<f64> =
-                                (0..d).map(|j| (0..ffn).map(|u| down[j * ffn + u] * act[u]).sum()).collect();
+                            let out: Vec<f64> = (0..d).map(|j| (0..ffn).map(|u| down[j * ffn + u] * act[u]).sum()).collect();
                             let rms = (out.iter().map(|v| v * v).sum::<f64>() / d as f64 + 1e-12).sqrt();
                             for u in 0..ffn {
                                 let p: f64 = up[u * d..(u + 1) * d].iter().zip(input).map(|(a, b)| a * b).sum();
@@ -690,8 +612,7 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
     });
     let (pre, pre2, alpha) = total.into_inner().unwrap();
     let unit = |u: usize| -> Vec<f64> { (0..P * P * P).map(|i| alpha[u * P * P + i / P] * v[u][i % P]).collect() };
-    let whole: Vec<f64> =
-        (0..P * P * P).map(|i| (0..ffn).map(|u| alpha[u * P * P + i / P] * v[u][i % P]).sum()).collect();
+    let whole: Vec<f64> = (0..P * P * P).map(|i| (0..ffn).map(|u| alpha[u * P * P + i / P] * v[u][i % P]).sum()).collect();
     let rest = rest_of(&whole, log);
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
     let (ww, rr) = (dot(&whole, &whole), dot(&rest, &rest));
@@ -703,12 +624,8 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
         let mean = (0..P * P).map(|i| pre[u * P * P + i]).sum::<f64>() / (P * P) as f64;
         let fx: Vec<f64> = (0..P).map(|x| (0..P).map(|c| cell(x, c)).sum::<f64>() / P as f64 - mean).collect();
         let gc: Vec<f64> = (0..P).map(|c| (0..P).map(|x| cell(x, c)).sum::<f64>() / P as f64 - mean).collect();
-        let cells: f64 =
-            (0..P).flat_map(|x| (0..P).map(move |c| (x, c))).map(|(x, c)| (cell(x, c) - mean).powi(2)).sum();
-        let left: f64 = (0..P)
-            .flat_map(|x| (0..P).map(move |c| (x, c)))
-            .map(|(x, c)| (cell(x, c) - mean - fx[x] - gc[c]).powi(2))
-            .sum();
+        let cells: f64 = (0..P).flat_map(|x| (0..P).map(move |c| (x, c))).map(|(x, c)| (cell(x, c) - mean).powi(2)).sum();
+        let left: f64 = (0..P).flat_map(|x| (0..P).map(move |c| (x, c))).map(|(x, c)| (cell(x, c) - mean - fx[x] - gc[c]).powi(2)).sum();
         // The variance over the triples, of which `cells` is the part that is a function of (x, c).
         let triples: f64 = (0..P * P).map(|i| pre2[u * P * P + i]).sum::<f64>() - (P * P) as f64 * mean * mean;
         additive_sum += cells - left;
@@ -719,15 +636,7 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
         let fpow: f64 = fx.iter().map(|v| v * v).sum::<f64>() * P as f64;
         let gpow: f64 = gc.iter().map(|v| v * v).sum::<f64>() * P as f64;
         let g = unit(u);
-        rowsout.push((
-            dot(&rest_of(&g, log), &rest) / rr,
-            dot(&g, &whole) / ww,
-            (cells - left) / cells.max(1e-300),
-            fpow / cells.max(1e-300),
-            gpow / cells.max(1e-300),
-            (fm, fw, fk, fc),
-            (gm, gw, gk, gcs),
-        ));
+        rowsout.push((dot(&rest_of(&g, log), &rest) / rr, dot(&g, &whole) / ww, (cells - left) / cells.max(1e-300), fpow / cells.max(1e-300), gpow / cells.max(1e-300), (fm, fw, fk, fc), (gm, gw, gk, gcs)));
     }
     println!(
         "\nThe {ffn} units of FFN {}: of their inputs' variance over the triples, {:.1}% is a function of (x, c) and {:.1}% a function of x plus a function of c",
@@ -737,29 +646,12 @@ fn neurons(w: &[f64], shape: Shape, log: &[usize], inverse: &[u32]) -> Value {
     );
     rowsout.sort_by(|a, b| b.0.total_cmp(&a.0));
     let top_rest: f64 = rowsout[..16].iter().map(|r| r.0).sum();
-    println!(
-        "  the 16 units that carry most of the rest carry {:.1}% of it; units by their share of the rest:",
-        100.0 * top_rest
-    );
-    println!(
-        "    rest    scores  additive  f(x) / g(c) of the input   f(x): best wave, best character   g(c): best wave, best character"
-    );
+    println!("  the 16 units that carry most of the rest carry {:.1}% of it; units by their share of the rest:", 100.0 * top_rest);
+    println!("    rest    scores  additive  f(x) / g(c) of the input   f(x): best wave, best character   g(c): best wave, best character");
     for r in rowsout.iter().take(12) {
         println!(
             "    {:5.1}%  {:5.1}%  {:5.1}%    {:4.0}% / {:4.0}%            ψ{} {:.0}%, χ{} {:.0}%                   ψ{} {:.0}%, χ{} {:.0}%",
-            100.0 * r.0,
-            100.0 * r.1,
-            100.0 * r.2,
-            100.0 * r.3,
-            100.0 * r.4,
-            r.5.0,
-            100.0 * r.5.1,
-            r.5.2,
-            100.0 * r.5.3,
-            r.6.0,
-            100.0 * r.6.1,
-            r.6.2,
-            100.0 * r.6.3
+            100.0 * r.0, 100.0 * r.1, 100.0 * r.2, 100.0 * r.3, 100.0 * r.4, r.5.0, 100.0 * r.5.1, r.5.2, 100.0 * r.5.3, r.6.0, 100.0 * r.6.1, r.6.2, 100.0 * r.6.3
         );
     }
     json!({
@@ -784,11 +676,7 @@ mod tests {
             for i in 0..P {
                 for j in 0..P {
                     let dot: f64 = (0..P).map(|v| m[i * P + v] * m[j * P + v]).sum();
-                    assert!(
-                        (dot - if i == j { 1.0 } else { 0.0 }).abs() < 1e-12,
-                        "{} rows {i} and {j}: {dot}",
-                        b.letter()
-                    );
+                    assert!((dot - if i == j { 1.0 } else { 0.0 }).abs() < 1e-12, "{} rows {i} and {j}: {dot}", b.letter());
                 }
             }
         }
@@ -797,9 +685,7 @@ mod tests {
     #[test]
     fn an_additive_clock_is_simple_in_waves_after_the_shift() {
         let (log, inverse) = (logs(), inverses());
-        let clock: Vec<f64> = (0..P * P * P)
-            .map(|i| if (i % P + 2 * P - i / (P * P) - i / P % P).is_multiple_of(P) { 1.0 } else { 0.0 })
-            .collect();
+        let clock: Vec<f64> = (0..P * P * P).map(|i| if (i % P + 2 * P - i / (P * P) - i / P % P).is_multiple_of(P) { 1.0 } else { 0.0 }).collect();
         let all = writings(&clock, &inverse, &Basis::ALL.map(|b| b.matrix(&log)));
         let best = all.iter().find(|w| w.change == 2 && w.bases[2] == Basis::Values).unwrap();
         assert!((top(best, P * P) - 1.0).abs() < 1e-9);
@@ -812,8 +698,7 @@ mod tests {
         let trace: f64 = (0..P).map(|i| m[i * P + i]).sum();
         assert!((pairs.iter().map(|p| p.0).sum::<f64>() - trace).abs() < 1e-9);
         for (value, v) in pairs.iter().take(5) {
-            let residual: f64 =
-                (0..P).map(|i| ((0..P).map(|j| m[i * P + j] * v[j]).sum::<f64>() - value * v[i]).powi(2)).sum();
+            let residual: f64 = (0..P).map(|i| ((0..P).map(|j| m[i * P + j] * v[j]).sum::<f64>() - value * v[i]).powi(2)).sum();
             assert!(residual.sqrt() < 1e-9, "{value}: {residual}");
         }
     }

@@ -124,14 +124,7 @@ struct Groups {
 
 impl Groups {
     fn new(vars: usize, d: usize) -> Self {
-        Groups {
-            d,
-            n: 0.0,
-            sum: vec![0.0; d],
-            square: vec![0.0; d],
-            by: vec![0.0; vars * P * d],
-            count: vec![0.0; vars * P],
-        }
+        Groups { d, n: 0.0, sum: vec![0.0; d], square: vec![0.0; d], by: vec![0.0; vars * P * d], count: vec![0.0; vars * P] }
     }
 
     fn add(&mut self, x: &[f64], values: &[usize]) {
@@ -247,8 +240,7 @@ pub(crate) fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
         let at = words.iter().position(|w| *w == name).ok_or_else(|| format!("shape.txt has no {name}"))?;
         Ok(words.get(at + 1).ok_or("shape.txt ends early")?.parse()?)
     };
-    let shape = Shape::new(field("width")?, field("heads")?, field("ffn")?, field("layers")?)
-        .window(field("tokens")?, field("positions")?);
+    let shape = Shape::new(field("width")?, field("heads")?, field("ffn")?, field("layers")?).window(field("tokens")?, field("positions")?);
     Ok((shape.check()?, field("seed")? as u64))
 }
 
@@ -378,8 +370,7 @@ impl Parts {
                 for q in 0..P {
                     // The answer's part is what is left of its mean once the clock is taken.
                     let clock = if i == 4 { clock[(q + P - v) % P] } else { 0.0 };
-                    part[v * P + q] =
-                        if counts[i][v] > 0.0 { part[v * P + q] / counts[i][v] - bias[q] - clock } else { 0.0 };
+                    part[v * P + q] = if counts[i][v] > 0.0 { part[v * P + q] / counts[i][v] - bias[q] - clock } else { 0.0 };
                 }
             }
         }
@@ -587,18 +578,14 @@ pub fn analyze(args: &[String]) -> Result<()> {
     for x in 0..P {
         for c in 0..P {
             for q in 0..P {
-                let orbit: f64 =
-                    (1..P).map(|l| by_xcq[((l * x % P) * P + l * c % P) * P + l * q % P]).sum::<f64>() / N as f64;
+                let orbit: f64 = (1..P).map(|l| by_xcq[((l * x % P) * P + l * c % P) * P + l * q % P]).sum::<f64>() / N as f64;
                 scaled += (orbit / N as f64).powi(2) * N as f64;
             }
         }
     }
     json.push(format!("\"scaled\":{}", num(scaled / squares[0])));
     json.push(format!("\"through\":{}", through(&by_xcq, squares[0], &log)));
-    json.push(format!(
-        "\"partNames\":[\"clock\",\"dirichlet\",\"bias\",\"a\",\"b\",\"c\",\"x\",\"s\",\"rest\"],\"partShares\":{}",
-        list(&shares)
-    ));
+    json.push(format!("\"partNames\":[\"clock\",\"dirichlet\",\"bias\",\"a\",\"b\",\"c\",\"x\",\"s\",\"rest\"],\"partShares\":{}", list(&shares)));
 
     // The clock.
     let f = &parts.clock;
@@ -672,8 +659,7 @@ pub fn analyze(args: &[String]) -> Result<()> {
             .iter()
             .enumerate()
             .map(|(i, g)| {
-                let explained: Vec<String> =
-                    names.iter().enumerate().map(|(v, n)| format!("\"{n}\":{}", num(g.explained(v, None)))).collect();
+                let explained: Vec<String> = names.iter().enumerate().map(|(v, n)| format!("\"{n}\":{}", num(g.explained(v, None)))).collect();
                 // A variable that explains next to nothing has the spectrum of rounding: left out.
                 let spec: Vec<String> = names
                     .iter()
@@ -681,12 +667,7 @@ pub fn analyze(args: &[String]) -> Result<()> {
                     .filter(|&(v, _)| g.explained(v, None) > MEANINGFUL)
                     .map(|(v, n)| spectra(n, &g.means(v), &log))
                     .collect();
-                format!(
-                    "{{\"at\":\"{}\",\"explained\":{{{}}},\"spectra\":{{{}}}}}",
-                    checkpoint(i),
-                    explained.join(","),
-                    spec.join(",")
-                )
+                format!("{{\"at\":\"{}\",\"explained\":{{{}}},\"spectra\":{{{}}}}}", checkpoint(i), explained.join(","), spec.join(","))
             })
             .collect();
         format!("[{}]", items.join(","))
@@ -766,17 +747,10 @@ mod tests {
         let mul = multiplicative(&wave, &log);
         for (i, share) in mul.iter().enumerate() {
             let k = i + 1;
-            let even = if k == 48 {
-                1.0 / 47.0
-            } else if k % 2 == 0 {
-                2.0 / 47.0
-            } else {
-                0.0
-            };
+            let even = if k == 48 { 1.0 / 47.0 } else if k % 2 == 0 { 2.0 / 47.0 } else { 0.0 };
             assert!((share - even).abs() < 1e-12, "{k}: {share}");
         }
-        let character: Vec<Vec<f64>> =
-            (0..P).map(|v| vec![if v == 0 { 0.0 } else { (TAU * 7.0 * log[v] as f64 / N as f64).cos() }]).collect();
+        let character: Vec<Vec<f64>> = (0..P).map(|v| vec![if v == 0 { 0.0 } else { (TAU * 7.0 * log[v] as f64 / N as f64).cos() }]).collect();
         let mul = multiplicative(&character, &log);
         assert!((mul[6] - 1.0).abs() < 1e-12, "{mul:?}");
     }
