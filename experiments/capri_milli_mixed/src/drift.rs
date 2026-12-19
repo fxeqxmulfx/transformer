@@ -417,7 +417,7 @@ pub fn drift(args: &[String]) -> Result<()> {
     table.sort_unstable_by_key(|row| index(row[0] as usize, row[1] as usize, row[2] as usize));
     let cuda = Cuda::new()?;
     let on = Readings { cuda: &cuda, dir, shape, table, inverse: inverses() };
-    let run = Run { seed, batch: WINDOWS, updates: 0, rate, decay, decay_until: usize::MAX, then: Then::Nothing };
+    let run = Run { seed, batch: WINDOWS, updates: 0, longer: 0, rate, decay, decay_until: usize::MAX, then: Then::Nothing };
     let with = Training { rate, decay, trained: data.seen, marks, run };
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
     match (mode.as_str(), &numbers[..]) {

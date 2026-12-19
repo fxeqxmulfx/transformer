@@ -2,7 +2,7 @@
 //! reference of `model.rs` and central differences of its loss, and the first AdamW update. The
 //! GPU tests are ignored by default: `cargo test --release -- --include-ignored`.
 
-use crate::Result;
+use crate::{Result, Run, Then, wsd};
 use crate::data::{self, Random, Row};
 use crate::engine::{AdamW, Engine, line, matrix};
 use crate::gpu::kernels::Kernels;
@@ -574,4 +574,25 @@ fn first_update_is_a_sign_step() -> Result<()> {
         assert!((f64::from(after[i]) - want).abs() < 1e-6, "weight {i}: {} versus {want}", after[i]);
     }
     Ok(())
+}
+
+/// A longer run has the schedule's rates, and the peak rate in the updates put in its middle.
+#[test]
+fn a_longer_run_waits_at_the_peak() {
+    let run = |longer| Run {
+        seed: 0,
+        batch: 1,
+        updates: 1000 + longer,
+        longer,
+        rate: 1.0,
+        decay: 0.0,
+        decay_until: 0,
+        then: Then::Nothing,
+    };
+    let (plain, longer) = (run(0), run(300));
+    for step in 1..=1000 {
+        assert_eq!(plain.peak(step), wsd(step, 1000));
+        assert_eq!(longer.peak(if step <= 500 { step } else { step + 300 }), wsd(step, 1000));
+    }
+    assert!((500..=800).all(|step| longer.peak(step) == 1.0));
 }

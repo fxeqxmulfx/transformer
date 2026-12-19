@@ -557,6 +557,34 @@ if by the first power. At `F = 0.5` they do at 189,000 and 195,000 by the square
 From `F = 0.5` to `F = 2` the time to 10% falls 16.4 times and to 50% 16.1 times, with the crossings
 interpolated between reports: the speed goes by the step's size to the power 2.02 and 2.00.
 
+### How long the switch takes without the decay
+
+If the speed goes by the square of the steps against the weights, the size of the weights is the whole
+story of the decay, and that size follows a short law. If an update's step `s` is at a right angle to the
+weights `w`, as the gradient of scores that do not see the scale of `w` is, then with the shrink
+`1 − rate · decay` of the decay
+
+`mean w²(t + 1) = (1 − rate · decay)² · mean w²(t) + c`, `c` the mean square of a step.
+
+Without the decay the mean square grows by `c` an update, on a line. With it, it comes to rest near
+`c / (2 · rate · decay)`. One number `c` should give both, and does. After the cut at 100,000
+the mean square grows from 0.393 to 23.0 at 395,000, and its slope from the cut is 8.0 · 10⁻⁵ after
+5,000 updates, 8.2 · 10⁻⁵ after 50,000 and 7.7 · 10⁻⁵ after 295,000. At rest that is
+`8.0 · 10⁻⁵ / (2 · 10⁻⁴) = 0.40`, and `s4` has 0.393 at 100,000. (AdamW's steps are not at a right angle to
+the weights one by one, and neighbours are alike, so `c` is read off the line, not off one step.)
+
+So with the decay the weighted time of the table above, `k = 2`, runs as fast as the updates. Without
+it, it is the sum of `w₀² / (w₀² + c t)`, which is `(w₀² / c) · ln (1 + c t / w₀²)`: a logarithm. It
+grows without bound, but ever slower.
+
+**Prediction, committed before the run.** So without the decay after 100,000 the switch is late, not
+absent. `--longer 700000` waits that much longer at the peak rate, in the middle of the schedule. The
+weighted time to 10% was 22,300 updates in `s4`, 23,500 in `rate` and 24,250 in `relative:1`; to 50% it was
+23,800, 25,000 and 25,750. The run without the decay has 20,000 at update 395,000, and its
+mean square grows there by 7.1 · 10⁻⁵ an update. If it goes on so, the hidden pairs pass 10% between 555,000
+and 770,000, and 50% between 715,000 and 985,000. The model in which the decay pulls the table down
+(below) says that they never do.
+
 ### What the loss pushes
 
 The loss moves the table; the decay's own pull on it is small and points up. Along `s4`'s path, in

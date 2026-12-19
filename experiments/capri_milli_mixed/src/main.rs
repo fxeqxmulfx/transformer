@@ -165,11 +165,11 @@ fn bench(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// AdamW's scalars of update `step` (from 1) of `updates`, as `finish_backward` and `adamw` of
+/// AdamW's scalars of update `step` (from 1) at the fraction `peak` of the rate, as `finish_backward` and `adamw` of
 /// `capri_milli_v2.cu` make them in FP32: the decay's shrink `1 − rate · decay`, the step
 /// `rate / (1 − 0.9^step)` and `√(1 − 0.98^step)`.
-fn scalars(step: usize, updates: usize, rate: f64, decay: f64) -> [f32; 3] {
-    let lr = (rate * wsd(step, updates)) as f32;
+fn scalars(step: usize, peak: f64, rate: f64, decay: f64) -> [f32; 3] {
+    let lr = (rate * peak) as f32;
     let bc1 = (1.0 - 0.9f64.powi(step as i32)) as f32;
     let root = (1.0 - 0.98f64.powi(step as i32)).sqrt() as f32;
     [1.0 - lr * decay as f32, lr / bc1, root]
@@ -263,6 +263,8 @@ struct Run {
     seed: u64,
     batch: usize,
     updates: usize,
+    /// How many of the updates come on top of the schedule's, at its middle, so at the peak rate.
+    longer: usize,
     rate: f64,
     decay: f64,
     /// The last update with the decay of all of the table and the matrices; those after it have
@@ -272,6 +274,12 @@ struct Run {
 }
 
 impl Run {
+    /// The rate of update `step` (from 1) as a fraction of the peak.
+    fn peak(&self, step: usize) -> f64 {
+        let updates = self.updates - self.longer;
+        wsd(step.min((updates / 2).max(step.saturating_sub(self.longer))), updates)
+    }
+
     /// The windows of updates `step + 1` to `step + n`, of `N` positions, as `Recipe::load` takes
     /// them: `example(i)`, a window and its targets, of each `i` that `data::drawn` draws below
     /// `count`; and AdamW's scalars of each update.
@@ -292,7 +300,7 @@ impl Run {
                 }
             }
             let decay = if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
-            hyper.extend(scalars(step + j + 1, self.updates, self.rate, decay));
+            hyper.extend(scalars(step + j + 1, self.peak(step + j + 1), self.rate, decay));
         }
         (tokens, targets, hyper)
     }
@@ -398,7 +406,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing };
+    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -466,6 +474,8 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// not depend on, with `--then-decay up` on Up alone, and with `--then-decay rate` on none, while the
 /// rate of those weights grows in its place, and with `--then-decay relative:F` on none, while the rate
 /// keeps at `F` times its ratio to the weights' size, see [`Then`]; `N` is then a multiple of 250.
+/// `--longer N` puts `N` more updates at the peak rate in the middle of the schedule; the first half of it
+/// stays the same bit for bit.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -476,7 +486,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
     let (mut hold, mut hide, mut decay_until) = (None::<(f64, f64)>, 0usize, usize::MAX);
-    let mut then_decay = Then::Nothing;
+    let (mut then_decay, mut longer) = (Then::Nothing, 0usize);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -502,6 +512,7 @@ fn recipe(args: &[String]) -> Result<()> {
                     },
                 }
             }
+            "--longer" => longer = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
@@ -546,7 +557,7 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates, rate, decay, decay_until, then: then_decay }
+        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
