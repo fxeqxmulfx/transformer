@@ -391,6 +391,25 @@ training batch gives.
 target/release/capri-milli-mixed spectral runs/transition/s4 runs/transition/s4-spectral.jsonl 100000 120000 140000
 ```
 
+`drift path|steps|force DIR OUT.jsonl RATE DECAY …` (`src/drift.rs`) asks what moves the clock and the
+table. A part `A` of the scores is a projection of them, so when the weights move by `δ`, half its sum
+of squares changes by `⟨Jᵀ A, δ⟩` to first order, `J` the Jacobian of the scores. One backward pass over
+the whole table, a vector–Jacobian product with `A` as the cotangent, gives `Jᵀ A`; every `δ` then costs
+a dot product. `path` takes for `δ` the weights' own way between two saved updates, split in the decay's
+part and the loss's. `steps` takes single updates, and says what they do to first order and by
+the curvature. `force` takes AdamW's step by the mean gradient over all triples trained on, and splits it
+by the part of the loss's residual `onehot − softmax` that it comes from, an entry of the preconditioned
+neural tangent kernel.
+
+```sh
+target/release/capri-milli-mixed drift path runs/transition/s4 runs/transition/drift-path-s4.jsonl \
+  1e-2 1e-2 250 100000 127500
+target/release/capri-milli-mixed drift steps runs/transition/s4 runs/transition/drift-steps-s4.jsonl \
+  1e-2 1e-2 24 100000 115000 123000
+target/release/capri-milli-mixed drift force runs/transition/s4 runs/transition/drift-force-s4.jsonl \
+  1e-2 1e-2 70000 100000 110000 115000 120000 122000 123000 124000 125000 130000
+```
+
 `figures DIR OUT.json` gathers a cohort for the Field Notes note
 `../rotate90_analytic/blog/src/two-bases.ts`: of each `DIR/s0` to `DIR/s9` it reads the log (the
 held-out curve every 1,000 updates, the streak that stopped the run, both whole halves at the end)
@@ -479,8 +498,8 @@ network is right on every seen pair and on 1.6% of the hidden, though at 400,000
 table's term are right on 99.4% of them.
 
 So in seed 4 the decay does not make the switch; it brings the shape to about two thirds of the table,
-and from there on the training loss alone does the rest, only more slowly. The 0.65 is read off two
-runs of one seed after the fact.
+and from there on the training loss alone does the rest, only more slowly, as the weights grow and each
+step gets smaller against them (next section). The 0.65 is read off two runs of one seed after the fact.
 
 ### How the decay does it: by the size of the steps
 
@@ -498,7 +517,7 @@ them. Four more runs of seed 4, the same bits up to update 100,000, take the two
 | `unseen` | on the matrices whose scale the scores do not see | 136,500, 139,500, 145,500 |
 | `up` | on Up alone | 174,000, 183,750, 194,500 |
 
-In the run `rate` no weight is ever shrunk, and the switch comes 1,000 updates after `s4`'s. What the
+In the run `rate` no weight is shrunk after the cut, and the switch comes 1,000 updates after `s4`'s. What the
 switch needs from the decay is the size of the steps against the weights.
 
 How does its speed hang on that size? Count the time after the decay went in updates weighted by
@@ -527,6 +546,69 @@ pass 10% at about 105,600 and 50% at 106,000 if the speed goes by the square, an
 if by the first power. At `F = 0.5` they do at 189,000 and 195,000 by the square, and at 144,500 and
 147,700 by the first power. At `F = 1` they do as in `s4`.
 
+**What came** (commit `84aa05b6c` has the prediction). First reports above the accuracy:
+
+| `F` | 10%: by the square, first power, came | 50%: by the square, first power, came | 99% came |
+| ---: | --- | --- | ---: |
+| 2 | 105,600, 111,100, **106,000** | 106,000, 111,900, **106,500** | 109,000 |
+| 1 | 122,300, **124,250** | 123,800, **125,750** | 130,250 |
+| 0.5 | 189,000, 144,500, **195,250** | 195,000, 147,700, **202,500** | 213,750 |
+
+From `F = 0.5` to `F = 2` the time to 10% falls 16.4 times and to 50% 16.1 times, with the crossings
+interpolated between reports: the speed goes by the step's size to the power 2.02 and 2.00.
+
+### What the loss pushes
+
+The loss moves the table; the decay's own pull on it is small and points up. Along `s4`'s path, in
+hundredths of the log of the root mean square (−50 is a fall by `1 − e^(−0.5)` = 39%):
+
+| Updates | Table: loss, decay, measured | Clock's shape: loss, decay, measured |
+| --- | --- | --- |
+| 100,000 to 110,000 | −4.1, +2.8, −2.4 | +40.0, −8.3, +24.9 |
+| 110,000 to 120,000 | −9.2, +2.9, −8.4 | +60.1, −7.5, +44.0 |
+| 120,000 to 122,500 | −11.4, +0.9, −12.0 | +36.1, −1.9, +31.0 |
+| 122,500 to 125,000 | −48.6, +1.3, −52.7 | +40.5, −1.6, +30.9 |
+| 125,000 to 127,500 | −37.7, +2.2, −38.1 | +6.1, −2.0, −0.8 |
+
+The split of the move of the weights is exact; what it does to the scores is by the trapezoid rule from
+its ends, 250 updates apart. Over the 27,500 updates the two parts add up to −101 for the table, measured
+−113, and to +161 for the shape, measured +130, so this reading of the shape is a quarter too high.
+
+Which part of the loss's residual is it? The force on the table at single models of `s4`, in 10⁻⁴ of the
+log of its size an update:
+
+| Update | All | Spike at the answer | `a`, `b` beyond `x` | Clock's shape | The table itself | Other `(x, c, q)` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 70,000 | 622 | 496 | 417 | −3 | −188 | −101 |
+| 100,000 | 134 | 261 | 147 | −4 | −201 | −70 |
+| 115,000 | 161 | 279 | 184 | −9 | −207 | −89 |
+| 120,000 | 209 | 375 | 72 | −20 | −165 | −55 |
+| 123,000 | 188 | 359 | 38 | −46 | −125 | −40 |
+| 124,000 | 91 | 302 | −12 | −53 | −107 | −42 |
+| 125,000 | −79 | 212 | −62 | −37 | −94 | −100 |
+| 130,000 | −81 | 70 | −11 | −16 | −45 | −80 |
+
+The table's own residual pushes it down at every update read: the loss on the seen triples would fall if
+the table alone shrank. What holds it up is the call for the right answer, the spike, which reaches the
+table through weights that both use. As the clock takes over the answer, that call fades, and between
+124,000 and 125,000 the force on the table changes sign. The clock's shape pushes the table down too, but
+by less. The force on the shape itself stays positive at all ten models, from 1,556 at 70,000 to 272 at
+130,000.
+
+These forces are thousands of times the drift along the path at 100,000. Single updates say why. On the
+mean of 24 near 100,000, the first order grows the shape by 59 ± 5 an update, in the same 10⁻⁴, and the
+curvature takes 58 ± 3 back; of the table it is 15 ± 3 and 13.5 ± 0.9. The steps blur both structures and
+the gradient rebuilds them, and the drift is a difference too small to see in 24 updates. With momentum 0.9, steps that
+were independent noise would blur `1 + 2 · 0.9 / 0.1 = 19` times what one does alone: 1,096 for the shape
+against a force of 927, 257 for the table against 134. So the two are of one order; for the models
+without decay at 200,000 this estimate is 2 to 5 times the force.
+
+A drift that is left over where the first order and the curvature cancel goes by the square of the steps,
+as in the analysis of SGD near a manifold of minimizers, whose time scale is `rate⁻²` (Li, Wang and Arora,
+arXiv 2110.06914). That is the square of the runs above. It is a reading, not a proof: their theorem is
+not about AdamW with a fixed `β₁` and a loss that is not yet at 0, and nothing here tells the noise of the
+batches from an oscillation across steep directions.
+
 ### A model, and where it fails
 
 Let a clock `u` and a table `v`, each a product of two layers, share the margin `α u² + β v²` of a seen
@@ -535,16 +617,17 @@ pair, `β < α`, under gradient flow with decay. In Lean (`TakeoverLaw.lean`, `T
 table dies and the clock does not. That is what the network does when the decay goes at 100,000, and
 until 230,000 the log of its table is linear in the log of its shape, as the model has it (R² 0.98).
 
-It is no model of the switch. Before the run I wrote down that with the decay off at 120,000 the table
+It is no model of the switch, nor of the decay: the model's decay pulls the table down, and the
+network's does not. Before the run I wrote down that with the decay off at 120,000 the table
 would not fall and no switch would come, and both did happen. And the rate at which the model's clock
 gains on its table is constant, where the measured one goes from 0.07 · 10⁻⁴ an update to 2.6 · 10⁻⁴ in
-the switch and back to 0.09 · 10⁻⁴ after it. The model lacks a reason for the table to lose to the
-clock by the loss alone once the clock is large. [`hidden_pair_margin`](../hidden_pair_margin) looks at
-one candidate, that a large margin prefers the clock, in a smaller network.
+the switch and back to 0.09 · 10⁻⁴ after it. The model lacks what the forces above show: the table
+is held up by the answers that are still wrong, and blurred by the steps at all times.
+[`hidden_pair_margin`](../hidden_pair_margin) looks at another candidate, that a large margin prefers the
+clock, in a smaller network.
 
-The limits: one setting, two seeds with decay, one without. The decay also holds the weights' size:
-without it their root mean square goes from 0.63 to 1.43 in 20,000 updates, so each step gets smaller
-against the weights, and not only the pull on the table changes.
+The limits: one setting, two seeds with decay, and every run with the decay changed is of seed 4. The
+forces are read at single models and scatter from one to the next.
 
 ## One seed in PyTorch
 

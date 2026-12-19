@@ -22,9 +22,12 @@ pair, `0 ≤ β < α`, under gradient flow with weight decay.
 
 Capri-Milli agrees with the model only before its switch. With the decay taken away 20,000 updates
 before the switch, its table grows and no switch comes; taken away 4,000 updates before it, the
-table falls all the same, against `IsTakeover.table_monotoneOn`, and the switch comes. So there the
-pull of the two is not common, and what the model leaves out carries the switch through. The rate of
+table falls all the same, against `IsTakeover.table_monotoneOn`, and the switch comes. The rate of
 `score_law` is the same at all times too, and the measured one is not.
+
+Nor is the network's decay the model's. Measured along the path, its own pull on the network's table
+is slightly upward, as an RMSNorm hides the scale of most weights from the scores; the loss takes the
+table down. The decay acts by the size of the steps against the weights, which the model leaves out.
 -/
 
 @[expose] public section

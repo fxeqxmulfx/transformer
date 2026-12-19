@@ -82159,20 +82159,20 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`shiftInvariant_spike`](src/Transformer/TwoBases/Roads.lean#L166) | lemma | proved |
 | [`rightOn_spike_zero`](src/Transformer/TwoBases/Roads.lean#L169) | lemma | proved |
 
-**[Transformer.TwoBases.Takeover](src/Transformer/TwoBases/Takeover.lean)** — 187 lines
+**[Transformer.TwoBases.Takeover](src/Transformer/TwoBases/Takeover.lean)** — 190 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`IsTakeover.score_law`](src/Transformer/TwoBases/Takeover.lean#L40) | theorem | proved |
-| [`IsTakeover.clock_le`](src/Transformer/TwoBases/Takeover.lean#L53) | theorem | proved |
-| [`IsTakeover.table_le`](src/Transformer/TwoBases/Takeover.lean#L68) | theorem | proved |
-| [`IsTakeover.table_nonneg`](src/Transformer/TwoBases/Takeover.lean#L79) | lemma | proved |
-| [`IsTakeover.table_tendsto_zero`](src/Transformer/TwoBases/Takeover.lean#L86) | theorem | proved |
-| [`IsTakeover.exists_clock_ge`](src/Transformer/TwoBases/Takeover.lean#L116) | theorem | proved |
-| [`stepPull`](src/Transformer/TwoBases/Takeover.lean#L154) | def |  |
-| [`continuous_stepPull`](src/Transformer/TwoBases/Takeover.lean#L156) | lemma | proved |
-| [`isTakeover_stepPull`](src/Transformer/TwoBases/Takeover.lean#L161) | lemma | proved |
-| [`tendsto_stepPull_table`](src/Transformer/TwoBases/Takeover.lean#L174) | lemma | proved |
+| [`IsTakeover.score_law`](src/Transformer/TwoBases/Takeover.lean#L43) | theorem | proved |
+| [`IsTakeover.clock_le`](src/Transformer/TwoBases/Takeover.lean#L56) | theorem | proved |
+| [`IsTakeover.table_le`](src/Transformer/TwoBases/Takeover.lean#L71) | theorem | proved |
+| [`IsTakeover.table_nonneg`](src/Transformer/TwoBases/Takeover.lean#L82) | lemma | proved |
+| [`IsTakeover.table_tendsto_zero`](src/Transformer/TwoBases/Takeover.lean#L89) | theorem | proved |
+| [`IsTakeover.exists_clock_ge`](src/Transformer/TwoBases/Takeover.lean#L119) | theorem | proved |
+| [`stepPull`](src/Transformer/TwoBases/Takeover.lean#L157) | def |  |
+| [`continuous_stepPull`](src/Transformer/TwoBases/Takeover.lean#L159) | lemma | proved |
+| [`isTakeover_stepPull`](src/Transformer/TwoBases/Takeover.lean#L164) | lemma | proved |
+| [`tendsto_stepPull_table`](src/Transformer/TwoBases/Takeover.lean#L177) | lemma | proved |
 
 **[Transformer.TwoBases.TakeoverLaw](src/Transformer/TwoBases/TakeoverLaw.lean)** — 191 lines
 
