@@ -586,6 +586,31 @@ and 770,000, and 50% between 715,000 and 985,000. The model in which the decay p
 says that they never do. (The formula of the next model, below, came while this run was at update 140,000:
 10% at 524,000 and 50% at 683,000.)
 
+**What came: no switch, and the prediction failed.** The run was stopped by its time limit at update 862,750, with
+1.6 to 2.6% of the hidden pairs right in its last 100,000 updates. Its premise had failed before it. The mean
+square went on growing until about 450,000, and then nearly stopped: 26.8 there, 27.1 at 500,000, 34.8 at 860,000.
+In the same updates the training loss came down to 0.0000 in most reports, from 0.001 before. So the steps
+themselves all but ended, and steps are what the switch is paid in. That AdamW's `ε` ends them, once the
+gradients fall below it, is the likely reason and was not checked.
+
+Count the time by what the steps did, `(w₀² / c) · ln (mean w² / w₀²)`, and the run is at 22,000 at its end, where
+`s4` has not passed 10% yet. The clock's share of itself and the table (its definition is in *Why the switch is so
+sharp*) can be set against `s4`'s at the same time:
+
+| Update | Time by the growth, thousands | Clock's share | `s4`'s at that time |
+| ---: | ---: | ---: | ---: |
+| 120,000 | 8.1 | 11.7% | 11.0% |
+| 150,000 | 12.0 | 13.9% | 13.7% |
+| 200,000 | 15.1 | 16.5% | 16.9% |
+| 300,000 | 18.3 | 19.4% | 22.6% |
+| 395,000 | 20.0 | 23.1% | 28.3% |
+| 600,000 | 21.2 | 26.3% | 35.9% |
+| 860,000 | 22.0 | 28.5% | 42.6% |
+
+Up to 200,000 the two go as one, over steps 5 times smaller against the weights at the end than at the start. Later the
+run falls behind, by 2,000 of 22,000. So the decay is not only a matter of time: without it the loss can
+run out first, and the steps with it, and then the switch may never come.
+
 ### What the loss pushes
 
 The loss moves the table; the decay's own pull on it is small and points up. Along `s4`'s path, in
@@ -678,6 +703,11 @@ and 50% where `s4`'s do, at 122,500 and 124,000, give or take the 2,000 that `ra
 while the loss before that is higher. If the drift went by the noise's power, as it does without `N`, they would
 pass at 105,600 and 106,000.
 
+**What came:** 10% at 117,000, 50% at 118,500 and 99% at 126,750. That is 5,500 early, outside the 2,000 allowed, so as
+written the prediction failed. The loss before it, the mean from 104,000 to 118,000, is 0.28 against 0.070, four
+times as high for noise of twice the size. The speed to 10% is 1.3 times `s4`'s, where the noise's own
+power would make it 4 times. So most of the noise cancels and not all of it.
+
 ### Why the switch is so sharp
 
 The hidden pairs stay wrong for 120,000 updates and come right in 5,000. Does something happen at
@@ -724,6 +754,62 @@ the same model the training loss goes with the steepness, so it can be seen: ove
 less steep. But it is no one power of the table's share: 0.95, 0.31 and 0.50 from one to the next. So the sign
 fits and the form is not shown, and the law stays what was read off the runs.
 
+### What makes the clock grow by its share
+
+Three things could make a larger clock grow faster. The weights could move it more easily; the loss could
+pull it harder; or the blur of the steps could take less of it. `drift force` reads the first two at single
+models of `s4`:
+
+| Update | Clock's share | Mobility of `ln (A / T)`, 10⁶ | Force of the loss on `ln A` an update |
+| ---: | ---: | ---: | ---: |
+| 50,000 | 1% | 25 | 0.21 |
+| 80,000 | 3% | 22 | 0.14 |
+| 100,000 | 7% | 28 | 0.09 |
+| 113,000 | 15% | 29 | 0.09 |
+| 119,000 | 25% | 26 | 0.08 |
+| 122,000 | 42% | 20 | 0.07 |
+| 124,000 | 71% | 25 | 0.05 |
+| 125,000 | 83% | 26 | 0.05 |
+
+The mobility is `kernel` of the two parts, each over its size: how far `ln (A / T)` goes for one push along it. It
+stays between 18 and 30 while the share goes from 1% to 83%, and the balance's rate 20 times up. The force falls
+four times meanwhile. So neither makes the clock faster. What is left is the difference between the force and
+the blur: the blur must fall faster than the force does.
+
+In all runs so far the share, the time, the loss and the table's fall go together, so watching them cannot
+tell a cause from what comes with it. Three interventions can.
+
+**1. Is it the share?** `cause refit DIR UPDATE OUT [PART FACTOR]...` trains the model of update 100,000 for 10,000
+updates to give its own scores with one part larger or smaller, by the mean square of what it lacks, on
+the whole table. It does not get all that it is asked for (a clock twice as large comes out 1.44 times), so the
+share after it is measured. The control is asked for the scores it has. Then `recipe --from` trains each as
+`s4`, with two orders of the batches. By the law with `s4`'s `g = 0.63` the share is at a half after
+`(1/s − 2 + ln ((1 − s) / s)) / g` thousand updates, and the hidden pairs then pass 10%.
+
+| Start, `refit-…` | `A` | `T` | Share | Hidden pairs pass 10%, predicted |
+| --- | ---: | ---: | ---: | ---: |
+| `clock-half`, asked 0.5 of the clock | 0.81 | 3.46 | 5.2% | 132,000 |
+| `same` | 0.99 | 3.50 | 7.4% | 122,300 |
+| `table-half`, asked 0.5 of the table | 0.89 | 2.29 | 13.0% | 112,100 |
+| `clock-2`, asked 2 of the clock | 1.42 | 3.57 | 13.8% | 111,300 |
+| `clock-4`, asked 4 of the clock | 2.71 | 3.67 | 35.3% | 102,300 |
+
+**The prediction, committed before the runs:** this order and, within a quarter of each wait, these times. If the share only
+goes along with something that ripens in the weights, all five pass near 122,300. If the size of the
+clock alone counts and not the table's, `table-half` goes with `same` or later, and not with `clock-2`.
+
+**2. Where is the drift?** `cause spread` runs 16 orders of the batches for 1,000 updates from one model. Their mean is
+the drift of the balance with an error bar, their spread the noise. By the law it is `0.63 · s` a thousand at 90,000,
+100,000, 110,000, 115,000, 118,000, 120,000, 122,000 and 123,000. Then `recipe --freeze GROUP` holds one layer's attention or
+FFN, or the table's rows, from 118,000 on. If one of them carries the drift, the switch does not come without
+it. I have no prediction for which.
+
+**3. Is it the flatness?** Steps with noise drift to where the loss is less sharp. For AdamW near a manifold of minimizers with
+label noise Li, Wen and Lyu (arXiv 2511.02773) find the measure of sharpness that falls, the sum of the roots of the
+Hessian's diagonal. With the mobility constant the law asks for a quantity that falls like the logarithm of the table's
+share (`drift_shareWall`). `cause` is to read the sharpness along the clock and the table and give the drift
+from it with nothing fitted, to be held against the second experiment.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
@@ -764,8 +850,8 @@ The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is
 | 110,000 | 10% | 12,264 | 53,100 | 65,200 |
 | 110,000 | 50% | 13,835 | 74,600 | 97,700 |
 | 110,000 | 90% | 14,969 | 94,800 | 123,000 |
-| 100,000 | 10% | 22,264 | 424,000 | running |
-| 100,000 | 50% | 23,835 | 583,000 | running |
+| 100,000 | 10% | 22,264 | 424,000 | not by 762,750 |
+| 100,000 | 50% | 23,835 | 583,000 | not by 762,750 |
 
 Where the second model fails or only assumes:
 

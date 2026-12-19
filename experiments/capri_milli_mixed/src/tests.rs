@@ -590,6 +590,8 @@ fn a_longer_run_waits_at_the_peak() {
         decay_until: 0,
         then: Then::Nothing,
         fewer: None,
+        order: 4,
+        from: 0,
     };
     let (plain, longer) = (run(0), run(300));
     for step in 1..=1000 {
@@ -612,6 +614,8 @@ fn fewer_windows_are_the_first_of_the_batch() {
         decay_until: 0,
         then: Then::Nothing,
         fewer,
+        order: 4,
+        from: 0,
     };
     let example = |i: usize| ([i as u32; 3], [NONE, NONE, i as u32]);
     let (tokens, targets, _) = run(None).windows(1000, example, 248, 4);

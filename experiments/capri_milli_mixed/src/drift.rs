@@ -43,23 +43,23 @@ use std::io::Write;
 use std::path::Path;
 
 /// Windows of a backward pass, as many as training has in an update.
-const WINDOWS: usize = 2048;
+pub(crate) const WINDOWS: usize = 2048;
 /// The batches that the preconditioner is read off, and after how many the reading starts: AdamW's
 /// second moment forgets a batch in about 50.
 const PROBES: usize = 1000;
 const SETTLE: usize = 250;
 /// Updates of one `Recipe::load`.
-const CHUNK: usize = 250;
+pub(crate) const CHUNK: usize = 250;
 
 /// The parts that are followed: the table, the clock's shape over the wrong candidates, and its spike
 /// at the answer.
-const FOLLOWED: [&str; 3] = ["table", "shape", "spike"];
+pub(crate) const FOLLOWED: [&str; 3] = ["table", "shape", "spike"];
 /// The parts of the residual: those three, the other functions of `(x, c, q)`, and what depends on `a`
 /// and `b` beyond `x`.
-const SOURCES: [&str; 5] = ["table", "shape", "spike", "simple", "operands"];
+pub(crate) const SOURCES: [&str; 5] = ["table", "shape", "spike", "simple", "operands"];
 
 /// A function of `(a, b, c, q)` for every triple, less its mean over `q`.
-type Field = Vec<f32>;
+pub(crate) type Field = Vec<f32>;
 
 /// The value of one of [`SOURCES`] among the `parts` of the candidate at `distance` from the answer, of a
 /// field whose clock is `clock` at the answer.
@@ -76,7 +76,7 @@ fn chosen(source: usize, parts: &[f64; PARTS], distance: usize, clock: f64) -> f
 }
 
 /// One of [`SOURCES`] of `field`, and its sum of squares.
-fn component(field: &[f32], spectrum: &Spectrum, inverse: &[u32], source: usize) -> (Field, f64) {
+pub(crate) fn component(field: &[f32], spectrum: &Spectrum, inverse: &[u32], source: usize) -> (Field, f64) {
     let by_numerator = over_values(|a| {
         let mut out = vec![0f32; ORDER * P * P];
         let mut squares = 0.0;
@@ -135,14 +135,14 @@ fn inner(a: &[f32], b: &[f32], marked: Option<&[bool]>) -> f64 {
 }
 
 /// A model on the GPU with the table's windows in the order of [`index`].
-struct Reader {
-    recipe: Recipe,
+pub(crate) struct Reader {
+    pub(crate) recipe: Recipe,
     table: Vec<Row>,
 }
 
 impl Reader {
     /// `Jᵀ field`: the gradient by the weights of the sum over the table of `field · scores`.
-    fn transposed(&mut self, field: &[f32]) -> Result<Vec<f64>> {
+    pub(crate) fn transposed(&mut self, field: &[f32]) -> Result<Vec<f64>> {
         let Reader { recipe, table } = self;
         // Backward passes run at the scale of a training batch's cotangents.
         let scale = (field.iter().copied().map(f32::abs).fold(0.0, f32::max) * WINDOWS as f32).max(f32::MIN_POSITIVE);
@@ -164,7 +164,7 @@ impl Reader {
 
     /// AdamW's preconditioner at these weights, `1 / (√v + ε)`, and its step per unit of the rate,
     /// `m / (√v + ε)`, both means over the batches of `run` after update `update`, the weights held still.
-    fn preconditioner(&mut self, run: &Run, trained: &[Row], update: usize) -> Result<(Vec<f64>, Vec<f64>)> {
+    pub(crate) fn preconditioner(&mut self, run: &Run, trained: &[Row], update: usize) -> Result<(Vec<f64>, Vec<f64>)> {
         let recipe = &mut self.recipe;
         let (mut mean, mut step, mut count) = (Vec::new(), Vec::new(), 0.0);
         for start in (0..PROBES).step_by(CHUNK) {
@@ -197,7 +197,7 @@ impl Reader {
     }
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
@@ -210,7 +210,7 @@ struct State {
 }
 
 /// The weights that `recipe --save` wrote to `dir` at `update`.
-fn saved(dir: &Path, shape: Shape, update: usize) -> Result<Vec<f32>> {
+pub(crate) fn saved(dir: &Path, shape: Shape, update: usize) -> Result<Vec<f32>> {
     let bytes = std::fs::read(dir.join(format!("weights-{update}.f32")))?;
     let weights: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|&word| f32::from_le_bytes(word)).collect();
     if weights.len() != shape.parameters() {
@@ -229,32 +229,53 @@ impl State {
 
 /// How a run trains, as far as this reads it: a constant rate, so of the updates between the
 /// warmup and the cooldown.
-struct Training {
-    rate: f64,
-    decay: f64,
-    trained: Vec<Row>,
+pub(crate) struct Training {
+    pub(crate) rate: f64,
+    pub(crate) decay: f64,
+    pub(crate) trained: Vec<Row>,
     marks: Vec<bool>,
-    run: Run,
+    pub(crate) run: Run,
 }
 
-struct Readings<'a> {
-    cuda: &'a Cuda,
-    dir: &'a Path,
-    shape: Shape,
-    table: Vec<Row>,
-    inverse: Vec<u32>,
+impl Training {
+    /// Loads the updates `done + 1` to `done + count` after the weights of `update`, with the moments at 0
+    /// there, at the peak rate and on the batches of `run`.
+    pub(crate) fn load(&self, recipe: &mut Recipe, run: &Run, update: usize, done: usize, count: usize) -> Result<()> {
+        let shrink = 1.0 - (self.rate * self.decay) as f32;
+        let example = |i: usize| asked(self.trained[i], false);
+        let (tokens, targets, _) = run.windows(self.trained.len(), example, update + done, count);
+        let hyper: Vec<f32> = (done + 1..=done + count)
+            .flat_map(|step| {
+                let (first, second) = (1.0 - 0.9f64.powi(step as i32), 1.0 - 0.98f64.powi(step as i32));
+                [shrink, (self.rate / first) as f32, second.sqrt() as f32]
+            })
+            .collect();
+        recipe.load(&tokens, &targets, &hyper)
+    }
+}
+
+pub(crate) struct Readings<'a> {
+    pub(crate) cuda: &'a Cuda,
+    pub(crate) dir: &'a Path,
+    pub(crate) shape: Shape,
+    pub(crate) table: Vec<Row>,
+    pub(crate) inverse: Vec<u32>,
 }
 
 impl Readings<'_> {
-    /// The model at `update` on the GPU.
-    fn reader(&self, update: usize) -> Result<Reader> {
-        let weights = saved(self.dir, self.shape, update)?;
-        let recipe = Recipe::new(self.cuda, self.shape, &weights, WINDOWS, 64, CHUNK)?;
+    /// The model of `weights` on the GPU.
+    pub(crate) fn reader_of(&self, weights: &[f32]) -> Result<Reader> {
+        let recipe = Recipe::new(self.cuda, self.shape, weights, WINDOWS, 64, CHUNK)?;
         Ok(Reader { recipe, table: self.table.clone() })
     }
 
+    /// The model at `update` on the GPU.
+    fn reader(&self, update: usize) -> Result<Reader> {
+        self.reader_of(&saved(self.dir, self.shape, update)?)
+    }
+
     /// The scores of the model of `weights`, and their spectrum.
-    fn spectrum(&self, weights: &[f32]) -> Result<(Field, Spectrum)> {
+    pub(crate) fn spectrum(&self, weights: &[f32]) -> Result<(Field, Spectrum)> {
         let scores = scored(self.cuda, weights, self.shape, &self.table)?;
         let spectrum = Spectrum::new(&scores, &self.inverse);
         Ok((scores, spectrum))
@@ -287,7 +308,7 @@ fn followed(value: impl Fn(usize) -> Value) -> Value {
 }
 
 /// The groups of weights: the table's rows, then attention and FFN of each block, and the rest.
-fn groups(shape: Shape) -> Vec<(String, std::ops::Range<usize>)> {
+pub(crate) fn groups(shape: Shape) -> Vec<(String, std::ops::Range<usize>)> {
     let mut groups = vec![("rows".to_string(), 0..shape.q(0))];
     for l in 0..shape.layers {
         groups.push((format!("attention{l}"), shape.q(l)..shape.up(l)));
@@ -330,26 +351,13 @@ fn path(on: &Readings, with: &Training, [gap, from, to]: [usize; 3], file: &mut 
 fn steps(on: &Readings, with: &Training, samples: usize, update: usize, file: &mut std::fs::File) -> Result<()> {
     const BETWEEN: usize = 7;
     let mut reader = on.reader(update)?;
-    let shrink = 1.0 - (with.rate * with.decay) as f32;
-    let load = |recipe: &mut Recipe, done: usize, count: usize| -> Result<()> {
-        let example = |i: usize| asked(with.trained[i], false);
-        let (tokens, targets, _) = with.run.windows(with.trained.len(), example, update + done, count);
-        // The moments start at 0 here, whatever the update.
-        let hyper: Vec<f32> = (done + 1..=done + count)
-            .flat_map(|step| {
-                let (first, second) = (1.0 - 0.9f64.powi(step as i32), 1.0 - 0.98f64.powi(step as i32));
-                [shrink, (with.rate / first) as f32, second.sqrt() as f32]
-            })
-            .collect();
-        recipe.load(&tokens, &targets, &hyper)
-    };
-    load(&mut reader.recipe, 0, SETTLE)?;
+    with.load(&mut reader.recipe, &with.run, update, 0, SETTLE)?;
     (0..SETTLE).try_for_each(|slot| reader.recipe.update(slot))?;
     for sample in 0..samples {
         let done = SETTLE + sample * BETWEEN;
         let before = reader.recipe.weights()?;
         let (here, _, _) = on.state(&mut reader, &before)?;
-        load(&mut reader.recipe, done, BETWEEN)?;
+        with.load(&mut reader.recipe, &with.run, update, done, BETWEEN)?;
         reader.recipe.update(0)?;
         let after = reader.recipe.weights()?;
         let (scores, spectrum) = on.spectrum(&after)?;
@@ -412,23 +420,38 @@ fn force(on: &Readings, with: &Training, update: usize, file: &mut std::fs::File
     Ok(())
 }
 
-pub fn drift(args: &[String]) -> Result<()> {
-    let [mode, dir, out, rate, decay, rest @ ..] = args else {
-        return Err("usage: drift path|steps|force DIR OUT.jsonl RATE DECAY ...".into());
-    };
-    let numbers = rest.iter().map(|text| text.parse()).collect::<std::result::Result<Vec<usize>, _>>()?;
-    let (rate, decay): (f64, f64) = (rate.parse()?, decay.parse()?);
-    let dir = Path::new(dir);
+/// The runs that `recipe --save` wrote to `dir`, and how they train.
+pub(crate) fn opened<'a>(cuda: &'a Cuda, dir: &'a Path, rate: f64, decay: f64) -> Result<(Readings<'a>, Training)> {
     let (shape, seed) = shape_of(dir)?;
     let data = Divide::hiding(seed, hidden_of(dir)?);
     let mut marks = vec![false; TRIPLES];
     data.seen.iter().for_each(|row| marks[index(row[0] as usize, row[1] as usize, row[2] as usize)] = true);
     let mut table: Vec<Row> = data.seen.iter().chain(&data.held).copied().collect();
     table.sort_unstable_by_key(|row| index(row[0] as usize, row[1] as usize, row[2] as usize));
-    let cuda = Cuda::new()?;
-    let on = Readings { cuda: &cuda, dir, shape, table, inverse: inverses() };
-    let run = Run { seed, batch: WINDOWS, updates: 0, longer: 0, rate, decay, decay_until: usize::MAX, then: Then::Nothing, fewer: None };
+    let run = Run {
+        seed,
+        batch: WINDOWS,
+        updates: 0,
+        longer: 0,
+        rate,
+        decay,
+        decay_until: usize::MAX,
+        then: Then::Nothing,
+        fewer: None,
+        order: seed,
+        from: 0,
+    };
     let with = Training { rate, decay, trained: data.seen, marks, run };
+    Ok((Readings { cuda, dir, shape, table, inverse: inverses() }, with))
+}
+
+pub fn drift(args: &[String]) -> Result<()> {
+    let [mode, dir, out, rate, decay, rest @ ..] = args else {
+        return Err("usage: drift path|steps|force DIR OUT.jsonl RATE DECAY ...".into());
+    };
+    let numbers = rest.iter().map(|text| text.parse()).collect::<std::result::Result<Vec<usize>, _>>()?;
+    let cuda = Cuda::new()?;
+    let (on, with) = opened(&cuda, Path::new(dir), rate.parse()?, decay.parse()?)?;
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
     match (mode.as_str(), &numbers[..]) {
         ("path", &[gap, from, to]) if gap > 0 => path(&on, &with, [gap, from, to], &mut file),

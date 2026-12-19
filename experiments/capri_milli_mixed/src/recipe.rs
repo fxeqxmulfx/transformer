@@ -310,6 +310,8 @@ pub enum Decayed {
 pub struct Recipe {
     shape: Shape,
     decayed: Decayed,
+    /// The weights of the table and the matrices that updates leave alone.
+    frozen: std::ops::Range<usize>,
     fit: Fit,
     /// The batch's windows, and those of an update with the windows of no targets after them.
     windows: usize,
@@ -458,6 +460,7 @@ impl Recipe {
         Ok(Self {
             shape,
             decayed: Decayed::All,
+            frozen: 0..0,
             fit,
             windows,
             padded,
@@ -550,6 +553,12 @@ impl Recipe {
         self.decayed = decayed;
     }
 
+    /// Holds the weights of `range`, of the table and the matrices, through the updates to come. It
+    /// starts and ends where a matrix does.
+    pub fn freeze(&mut self, range: std::ops::Range<usize>) {
+        self.frozen = range;
+    }
+
     /// The normed table, the angles, the lookup and every block over `w` windows of `tokens`, then
     /// the logits: of training, keeping what the backward pass reads.
     fn forward(&mut self, w: usize, train: Option<usize>) -> Result<()> {
@@ -611,19 +620,36 @@ impl Recipe {
         self.pull_back(i)
     }
 
-    /// The transposed Jacobian of the logits of the last position of the windows of slot 0, times
-    /// `cotangents`, `windows × 97`, in BF16, in `Shape`'s order: the gradient of the sum of
-    /// `cotangents · logits`, the offsets' uncapped.
-    pub fn transposed_jacobian(&mut self, cotangents: &[f32]) -> Result<Vec<f32>> {
+    /// One update of AdamW on the windows of slot `i` by a loss of the caller's: `cotangents` makes its
+    /// gradient by the logits of the last position, `windows × 97`, out of those logits.
+    pub fn update_by(&mut self, i: usize, cotangents: impl FnOnce(&[f32]) -> Vec<f32>) -> Result<()> {
+        let (w, last) = (self.padded, (self.shape.positions - 1) * self.padded * PADDED);
+        self.forward(w, Some(i))?;
+        let logits = self.logits.part(last..last + self.windows * PADDED)?.read()?;
+        let logits: Vec<f32> = logits.chunks(PADDED).flat_map(|row| row[..P].to_vec()).collect();
+        self.write_cotangents(&cotangents(&logits))?;
+        self.pull_back(i)?;
+        self.step(i)
+    }
+
+    /// Writes the logits' cotangents of the last position, `windows × 97`, and 0 at the others.
+    fn write_cotangents(&mut self, cotangents: &[f32]) -> Result<()> {
         let (w, positions) = (self.padded, self.shape.positions);
         if cotangents.len() != self.windows * P {
             return Err(format!("{} cotangents for {} windows", cotangents.len(), self.windows).into());
         }
-        self.forward(w, Some(0))?;
         let mut rows = vec![0f32; positions * w * PADDED];
         let last = rows[(positions - 1) * w * PADDED..].chunks_mut(PADDED);
         last.zip(cotangents.chunks(P)).for_each(|(row, values)| row[..P].copy_from_slice(values));
-        self.dlogits.write(&pack(&rows))?;
+        Ok(self.dlogits.write(&pack(&rows))?)
+    }
+
+    /// The transposed Jacobian of the logits of the last position of the windows of slot 0, times
+    /// `cotangents`, `windows × 97`, in BF16, in `Shape`'s order: the gradient of the sum of
+    /// `cotangents · logits`, the offsets' uncapped.
+    pub fn transposed_jacobian(&mut self, cotangents: &[f32]) -> Result<Vec<f32>> {
+        self.forward(self.padded, Some(0))?;
+        self.write_cotangents(cotangents)?;
         self.pull_back(0)?;
         self.gradient()
     }
@@ -711,7 +737,7 @@ impl Recipe {
     /// The offsets' gradient capped at norm 1, then AdamW with the scalars of slot `i`: of the
     /// table and the matrices, rounded into their BF16 copies, then of the gains and the offsets.
     fn step(&mut self, i: usize) -> Result<()> {
-        let (s, which) = (self.shape, self.decayed);
+        let (s, which, frozen) = (self.shape, self.decayed, self.frozen.clone());
         let Recipe { k, p, m, v, g, low, dgain, doffset, hyper, still, spare, .. } = self;
         k.rows.cap(Grid::of([1, 1, 1], [32, 1, 1]), doffset, (s.bands() / 2) as u32)?;
         let hy = hyper.part(3 * i..3 * i + 3)?;
@@ -727,7 +753,14 @@ impl Recipe {
                 runs.push((s.down(l)..next, which == Decayed::Unseen));
             }
         }
-        for (range, decays) in runs {
+        // What is left of each run on the two sides of the weights held.
+        let free = |(range, decays): (std::ops::Range<usize>, bool)| {
+            let below = range.start..range.end.min(frozen.start.max(range.start));
+            let above = range.start.max(frozen.end.min(range.end))..range.end;
+            let parts = if frozen.is_empty() { [range, 0..0] } else { [below, above] };
+            parts.into_iter().filter(|part| !part.is_empty()).map(move |part| (part, decays))
+        };
+        for (range, decays) in runs.into_iter().flat_map(free) {
             let n = (range.len() / 2) as u32;
             #[rustfmt::skip]
             k.rows.adamw(pairs(range.len()), &mut p.part_mut(range.clone())?, &mut m.part_mut(range.clone())?,

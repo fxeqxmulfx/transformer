@@ -46,6 +46,7 @@
 mod analysis;
 mod attend;
 mod bases;
+mod cause;
 mod data;
 mod drift;
 mod figures;
@@ -275,6 +276,10 @@ struct Run {
     /// After which update how many windows of a batch are asked, the first ones; the others have no
     /// target. The mean of the loss is still over all, a scale that AdamW does not see.
     fewer: Option<(usize, usize)>,
+    /// What the windows are drawn by in place of the seed.
+    order: u64,
+    /// The update that the moments start at 0 after.
+    from: usize,
 }
 
 impl Run {
@@ -304,7 +309,7 @@ impl Run {
         for j in 0..n {
             let asked = self.asked(step + j);
             for w in 0..batch {
-                let (x, y) = example(data::drawn(self.seed, (step + j) as u64, batch, w, count));
+                let (x, y) = example(data::drawn(self.order, (step + j) as u64, batch, w, count));
                 for t in 0..N {
                     tokens[j * rows + t * batch + w] = x[t];
                     if w < asked {
@@ -313,7 +318,7 @@ impl Run {
                 }
             }
             let decay = if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
-            hyper.extend(scalars(step + j + 1, self.peak(step + j + 1), self.rate, decay));
+            hyper.extend(scalars(step + j + 1 - self.from, self.peak(step + j + 1), self.rate, decay));
         }
         (tokens, targets, hyper)
     }
@@ -419,7 +424,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None };
+    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0 };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -488,6 +493,9 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// rate of those weights grows in its place, and with `--then-decay relative:F` on none, while the rate
 /// keeps at `F` times its ratio to the weights' size, see [`Then`]; `N` is then a multiple of 250.
 /// `--then-batch N:WINDOWS` asks that many windows of each batch after update `N`.
+/// `--from DIR:UPDATE` starts after update `UPDATE` of the same run from the weights saved in `DIR`, with the
+/// moments at 0, `--order N` draws the batches by `N` in place of the seed, `--freeze GROUP` holds the
+/// weights of one of [`drift::groups`], and `--stop-at N` ends the run after update `N`.
 /// `--longer N` puts `N` more updates at the peak rate in the middle of the schedule; the first half of it
 /// stays the same bit for bit.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
@@ -501,6 +509,8 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
     let (mut hold, mut hide, mut decay_until) = (None::<(f64, f64)>, 0usize, usize::MAX);
     let (mut then_decay, mut longer, mut fewer) = (Then::Nothing, 0usize, None::<(usize, usize)>);
+    let (mut source, mut order, mut frozen) = (None::<(std::path::PathBuf, usize)>, None::<u64>, None::<String>);
+    let mut stop_at = usize::MAX;
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -530,6 +540,13 @@ fn recipe(args: &[String]) -> Result<()> {
                 let (after, windows) = value()?.split_once(':').ok_or("recipe: --then-batch takes N:WINDOWS")?;
                 fewer = Some((after.parse()?, windows.parse()?));
             }
+            "--from" => {
+                let (dir, update) = value()?.rsplit_once(':').ok_or("recipe: --from takes DIR:UPDATE")?;
+                source = Some((dir.into(), update.parse()?));
+            }
+            "--order" => order = Some(value()?.parse()?),
+            "--freeze" => frozen = Some(value()?.clone()),
+            "--stop-at" => stop_at = value()?.parse()?,
             "--longer" => longer = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
@@ -569,6 +586,13 @@ fn recipe(args: &[String]) -> Result<()> {
     if fewer.is_some_and(|(after, windows)| after % EVERY != 0 || windows == 0 || windows > batch) {
         return Err(format!("recipe: --then-batch takes a multiple of {EVERY} and 1 to {batch} windows").into());
     }
+    let from = source.as_ref().map_or(0, |source| source.1);
+    if from % EVERY != 0 {
+        return Err(format!("recipe: --from takes an update that is a multiple of {EVERY}").into());
+    }
+    if (source.is_some() || order.is_some() || frozen.is_some() || stop_at < usize::MAX) && (phases.first || only || both || then) {
+        return Err("recipe: --from, --order, --freeze and --stop-at are for the table of (a / b + c) mod 97".into());
+    }
     if then_decay != Then::Nothing && decay_until % EVERY != 0 {
         return Err(format!("recipe: --then-decay needs --decay-until at a multiple of {EVERY}").into());
     }
@@ -578,7 +602,7 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer }
+        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
@@ -634,20 +658,33 @@ fn recipe(args: &[String]) -> Result<()> {
         println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
     }
     let cuda = Cuda::new()?;
-    let weights = data::initial(seed as u32, shape);
+    let weights = match &source {
+        Some((dir, update)) => {
+            println!("from update {update} of {}, batches drawn by {}", dir.display(), run.order);
+            drift::saved(dir, shape, *update)?
+        }
+        None => data::initial(seed as u32, shape),
+    };
     let mut model = Recipe::new(&cuda, shape, &weights, batch, SCORE_WINDOWS, EVERY)?;
+    if let Some(name) = &frozen {
+        let groups = drift::groups(shape);
+        let (_, range) = groups.iter().find(|group| group.0 == *name).ok_or(format!("recipe: no group {name}"))?;
+        println!("the weights of {name} are held");
+        model.freeze(range.clone());
+    }
     if let Some(dir) = &save {
-        saved(dir, shape, seed, hide, 0, &model)?;
+        saved(dir, shape, seed, hide, from, &model)?;
     }
     let start = Instant::now();
-    let mut step = 0;
+    let mut step = from;
     // The update of the first report of the current streak above `--hold`'s accuracy.
     let mut above = None::<usize>;
     let epoch = |step: usize| (step * batch) as f64 / half as f64;
     // The weights' root mean square at the last update with the decay.
     let mut first_size = None::<f64>;
-    while step < run.updates {
-        let n = EVERY.min(run.updates - step);
+    let last = run.updates.min(stop_at);
+    while step < last {
+        let n = EVERY.min(last - step);
         let quotient = phases.quotient();
         if let Then::Decay(kept) = run.then
             && step == run.decay_until
@@ -710,6 +747,7 @@ fn main() -> Result<()> {
         Some("bases") => bases::bases(&args[1..]),
         Some("spectral") => spectral::spectral(&args[1..]),
         Some("drift") => drift::drift(&args[1..]),
+        Some("cause") => cause::cause(&args[1..]),
         Some("law") => law::law(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),

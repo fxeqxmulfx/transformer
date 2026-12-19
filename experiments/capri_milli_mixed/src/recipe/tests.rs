@@ -434,3 +434,73 @@ fn the_decay_shrinks_what_it_is_told_to() -> Result<()> {
     }
     Ok(())
 }
+
+/// `freeze` holds the weights of its range and no others, whichever weights decay.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn frozen_weights_stay() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let (shape, count) = (Shape::new(128, 4, 128, 2), 64);
+    let weights = data::initial(5, shape);
+    let targets = [vec![NONE; 2 * count], vec![3; count]].concat();
+    let ranges = [0..shape.q(0), shape.q(0)..shape.up(0), shape.up(0)..shape.q(1), shape.up(1)..shape.gains()];
+    // The weights that a model starts from are rounded.
+    let first = Recipe::new(&cuda, shape, &weights, count, 64, 1)?.weights()?;
+    for (range, which) in ranges.into_iter().flat_map(|range| [(range.clone(), Decayed::All), (range, Decayed::Up)]) {
+        let moved = |freeze: bool| -> Result<Vec<f32>> {
+            let mut recipe = Recipe::new(&cuda, shape, &weights, count, 64, 1)?;
+            recipe.decay_only(which);
+            if freeze {
+                recipe.freeze(range.clone());
+            }
+            recipe.load(&vec![5; 3 * count], &targets, &[0.5, 0.1, 1.0])?;
+            recipe.update(0)?;
+            recipe.weights()
+        };
+        let (free, held) = (moved(false)?, moved(true)?);
+        for at in 0..shape.parameters() {
+            let want = if range.contains(&at) { first[at] } else { free[at] };
+            assert_eq!(held[at], want, "{range:?}, {which:?}: weight {at}");
+        }
+    }
+    Ok(())
+}
+
+/// `update_by` with the loss's own cotangents is `update`, to the rounding of the cotangents, which the
+/// device makes of its own logits.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn an_update_by_the_same_loss_is_the_update() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let (shape, count) = (Shape::new(128, 4, 128, 2), 512);
+    let weights = data::initial(5, shape);
+    let rows: Vec<_> = Divide::new(3).seen[..count].to_vec();
+    let (mut tokens, mut targets) = (vec![0; 3 * count], vec![NONE; 3 * count]);
+    for (w, &[a, b, c, q]) in rows.iter().enumerate() {
+        (tokens[w], tokens[count + w], tokens[2 * count + w]) = (a, b, c);
+        targets[2 * count + w] = q;
+    }
+    let cotangents = |logits: &[f32]| -> Vec<f32> {
+        let of = |(row, &[.., q]): (&[f32], &[u32; 4])| {
+            let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let sum: f32 = row.iter().map(|&z| (z - top).exp()).sum();
+            let one = |(at, &z): (usize, &f32)| ((z - top).exp() / sum - f32::from(u8::from(at == q as usize))) / count as f32;
+            row.iter().enumerate().map(one).collect::<Vec<f32>>()
+        };
+        logits.chunks(P).zip(&rows).flat_map(of).collect()
+    };
+    let mut moves = Vec::new();
+    for by in [false, true] {
+        let mut recipe = Recipe::new(&cuda, shape, &weights, count, 64, 1)?;
+        let before = recipe.weights()?;
+        // After one update from 0 the first moment is the gradient times a constant.
+        recipe.load(&tokens, &targets, &[1.0, 1e-3, 1.0])?;
+        if by { recipe.update_by(0, cotangents)? } else { recipe.update(0)? }
+        let after = recipe.weights()?;
+        assert!(apart(&after, &before) > 1e-4);
+        moves.push(recipe.moments()?.0);
+    }
+    let gap = apart(&moves[1], &moves[0]);
+    assert!(gap < 2e-2, "{gap}");
+    Ok(())
+}
