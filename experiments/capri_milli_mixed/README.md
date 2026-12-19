@@ -1039,14 +1039,28 @@ It holds, in every run:
 | late | the early table | 9,500 | 9,750 | 13,000 |
 
 (Early and late are 100,000 and 118,000 in `s4`, 275,000 and 295,000 in `s3`.) The other way round is as lopsided in `s3`: the early table
-takes back 39% of the late model's lead there, and 30% in `s4`. Its table is the early one to 0.97 after the refit, so this is not the
-refit's fault. Something besides the table holds a part of the ripeness, or the late model writes its table anew faster than the early one does.
+takes back 40% of the late model's lead there, and 30% in `s4`. After the refit the table correlates with the early one by 0.97 in `s4` and
+0.96 in `s3`, so the refit did put it there. Something besides the table holds a part of the ripeness, or the late model writes its table anew faster than the early one does.
 
 **Is it a thing of each pair, or of the whole?** If each pair's entry ripens by itself, the late table on half of the pairs trained on
 does part of the work. If the table ripens as one, half of it does nothing or everything. `table-half-0` and `table-half-1` take the two halves of
 one draw. **The prediction, committed before the runs:** each by itself, so both halves wait between 10,000 and 17,000. The thought behind it is a loop: the steps
 write each pair anew against the clock of the time, a larger clock leaves less for the table to do there, and a table that does less
 leaves the clock more room. The two halves cannot prove the loop. Both outside of those bounds would speak against it.
+
+The waits are 14,500 and 14,750 with one half, orders 4 and 1001, and 15,000 and 14,750 with the other. So all four are inside, and ripeness is
+a matter of degree: there is no one thing in the table that is there or not.
+
+That each pair ripens by itself does not follow. The model did not take the patchwork as asked. With half of the pairs from each
+table it would correlate with both by some 0.74. It correlates with the early one by 0.88 and with the late one by 0.69, and pair by pair there is no group that
+follows the one and a group that follows the other, only a spread between. So the refit made a table in between as a whole, and
+the wait came out in between.
+
+**Where this leaves the cause.** The time of the switch is set by the state of the table on the pairs trained on, which the FFNs of layers 1
+to 3 hold. It moves slowly, by degrees, and in one direction: each table is worth its age in all 14 runs with a table exchanged, whole or in part on
+the pairs trained on, over two orders and two seeds. The clock's share, its fragility and the sharpness are not what sets it. What about the table
+changes with its age is open. Its size, its frequencies along the candidates and its entries on the hidden pairs are not it. The loop is a guess that
+nothing here has refuted or tested directly.
 
 ### A model in Lean, and where it fails
 
