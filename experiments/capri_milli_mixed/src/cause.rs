@@ -16,6 +16,13 @@
 //! (arXiv 2511.02773). Each matrix's sum goes times its root mean square, so that a matrix whose scale the
 //! scores do not see gives the same at any scale. `h` is the diagonal of the Fisher matrix, from [`FISHER`]
 //! batches with cotangents drawn by the model's own softmax, the same batches and draws for every model.
+//!
+//! `cause noise DIR OUT.jsonl WINDOWS UPDATE...`: the noise of the batches, at a model held still. Over [`DRAWS`] batches of
+//! `WINDOWS` triples, drawn as training draws them, `noise` is the root of the sum over the table and the matrices
+//! of the gradient's variance, and `signal` that of its mean's square, both of the mean loss of a batch. Of
+//! the gradient's mean square, which AdamW divides by, `random` is the part that is variance, the
+//! mean over the weights, and `small` the share of weights whose root mean square is below AdamW's `ε`, with the loss
+//! as `recipe` scales it, over 2,048 windows whatever `WINDOWS` is.
 
 use crate::Result;
 use crate::data::Random;
@@ -198,6 +205,59 @@ fn matrices(shape: Shape) -> Vec<std::ops::Range<usize>> {
     starts.windows(2).map(|pair| pair[0]..pair[1]).collect()
 }
 
+/// Batches that the noise is read off, and AdamW's `ε`.
+const DRAWS: usize = 500;
+const EPSILON: f64 = 1e-8;
+
+/// The square of the mean and the variance, without bias, of `count` values of sum `sum` and sum of squares `squares`.
+fn signal_and_noise(sum: f64, squares: f64, count: f64) -> (f64, f64) {
+    let variance = (squares - sum * sum / count) / (count - 1.0);
+    ((sum / count).powi(2) - variance / count, variance)
+}
+
+/// `cause noise`: one line.
+fn noise(on: &Readings, with: &Training, windows: usize, update: usize, file: &mut std::fs::File) -> Result<()> {
+    let weights = saved(on.dir, on.shape, update)?;
+    let mut recipe = on.reader_of(&weights)?.recipe;
+    let run = Run { fewer: Some((0, windows)), ..with.run };
+    let count = on.shape.gains();
+    let (mut sums, mut squares) = (vec![0.0; count], vec![0.0; count]);
+    for start in (0..DRAWS).step_by(CHUNK) {
+        with.load(&mut recipe, &run, update, start, CHUNK)?;
+        for slot in 0..CHUNK {
+            let gradient = recipe.loss_gradient(slot)?;
+            for ((sum, square), one) in sums.iter_mut().zip(&mut squares).zip(&gradient) {
+                *sum += f64::from(*one);
+                *square += f64::from(*one).powi(2);
+            }
+        }
+    }
+    let loss = recipe.train_loss()? / (DRAWS * windows) as f64;
+    let draws = DRAWS as f64;
+    let parts: Vec<(f64, f64)> = sums.iter().zip(&squares).map(|(&sum, &square)| signal_and_noise(sum, square, draws)).collect();
+    // From the mean over 2,048 windows to that over those asked.
+    let scale = WINDOWS as f64 / windows as f64;
+    let total = |of: fn(&(f64, f64)) -> f64| parts.iter().map(of).sum::<f64>().max(0.0).sqrt() * scale;
+    let (signal, noise) = (total(|part| part.0), total(|part| part.1));
+    let sizes: Vec<f64> = squares.iter().map(|square| (square / draws).sqrt()).collect();
+    let moving = sizes.iter().filter(|&&size| size > 0.0).count().max(1) as f64;
+    let shares = parts.iter().zip(&sizes).filter(|(_, size)| **size > 0.0).map(|(part, size)| part.1 / (size * size));
+    let random = shares.sum::<f64>() / moving;
+    let small = sizes.iter().filter(|&&size| size < EPSILON).count() as f64 / count as f64;
+    let middle = {
+        let mut sorted = sizes;
+        sorted.sort_by(f64::total_cmp);
+        sorted[count / 2]
+    };
+    println!(
+        "{update:6}  {windows:4} windows  loss {loss:.5}  noise {noise:.3e}  signal {signal:.3e}  random {random:.3}  \
+         middle weight {middle:.2e}  small {small:.3}"
+    );
+    writeln!(file, "{}", json!({"update": update, "windows": windows, "loss": loss, "noise": noise, "signal": signal,
+        "random": random, "middle": middle, "small": small}))?;
+    Ok(())
+}
+
 /// The mean and its standard error.
 fn mean(values: &[f64]) -> (f64, f64) {
     let count = values.len() as f64;
@@ -245,7 +305,7 @@ fn spread(on: &Readings, with: &Training, orders: usize, length: usize, update: 
 
 pub fn cause(args: &[String]) -> Result<()> {
     let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR]... | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE... | \
-                 sharpness DIR OUT.jsonl UPDATE...";
+                 sharpness DIR OUT.jsonl UPDATE... | noise DIR OUT.jsonl WINDOWS UPDATE...";
     let [mode, dir, rest @ ..] = args else { return Err(usage.into()) };
     let dir = Path::new(dir);
     match (mode.as_str(), rest) {
@@ -264,6 +324,16 @@ pub fn cause(args: &[String]) -> Result<()> {
             let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
             let (orders, length) = (orders.parse()?, length.parse()?);
             updates.iter().try_for_each(|update| spread(&on, &with, orders, length, update.parse()?, &mut file))
+        }
+        ("noise", [out, windows, updates @ ..]) => {
+            let cuda = Cuda::new()?;
+            let (on, with) = opened(&cuda, dir, 0.0, 0.0)?;
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
+            let windows = windows.parse()?;
+            if windows == 0 || windows > WINDOWS {
+                return Err(format!("cause: noise takes 1 to {WINDOWS} windows").into());
+            }
+            updates.iter().try_for_each(|update| noise(&on, &with, windows, update.parse()?, &mut file))
         }
         ("sharpness", [out, updates @ ..]) => {
             let cuda = Cuda::new()?;
@@ -298,6 +368,21 @@ mod tests {
                 assert!((value - want).abs() < 4e-3, "{i} {j}: {value} for {want}");
             }
         }
+    }
+
+    /// Without bias: over all samples of three of the values 1, 2 and 6, with replacement, the two means are the
+    /// square of their mean 3 and their variance 14 / 3.
+    #[test]
+    fn the_signal_and_the_noise_have_no_bias() {
+        let values = [1.0f64, 2.0, 6.0];
+        let (mut signal, mut noise) = (0.0, 0.0);
+        for at in 0..27 {
+            let sample = [values[at % 3], values[at / 3 % 3], values[at / 9]];
+            let squares = sample.iter().map(|value| value * value).sum();
+            let (one, other) = signal_and_noise(sample.iter().sum(), squares, 3.0);
+            (signal, noise) = (signal + one / 27.0, noise + other / 27.0);
+        }
+        assert!((signal - 9.0).abs() < 1e-12 && (noise - 14.0 / 3.0).abs() < 1e-12, "{signal} {noise}");
     }
 
     #[test]

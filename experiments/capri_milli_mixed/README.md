@@ -708,6 +708,23 @@ written the prediction failed. The loss before it, the mean from 104,000 to 118,
 times as high for noise of twice the size. The speed to 10% is 1.3 times `s4`'s, where the noise's own
 power would make it 4 times. So most of the noise cancels and not all of it.
 
+With `100000:128`, for which I had no prediction, the hidden pairs pass 10% at 108,750 and 50% at 110,750, 2.6 times as fast
+to 10%. That run is not at rest: the seen triples fall from 98% right to 58% in the 2,500 updates after the cut.
+
+**How large is the noise?** "Twice" and "four times" above are `√(2048 / windows)`, the rule for one model. The noise
+also goes by the loss, as a triple answered with confidence has no gradient left, and a smaller batch raises the loss. So it
+is to be read off the runs. The noise here has one source, the draw of the 2,048 triples of a batch out of the 451,632 trained
+on. `cause noise DIR OUT.jsonl WINDOWS UPDATE...` holds a model still and reads the gradient of 500 batches: its variance
+over the batches, the square of its mean, and what part of the mean square that AdamW divides by is variance.
+
+At `s4`'s update 100,000, read while writing it, the noise is 0.348 with 2,048 windows and 0.690 with 512, 1.99 times as
+much, and the mean gradient is 0.30 in both. Of a weight's mean square 89% is variance with 2,048 windows and 97% with 512. So
+each step is mostly a draw already, which is why a smaller batch changes its direction so little.
+
+The same command can check the reason guessed for the end of the long run's steps. **Prediction, committed before it
+is read:** at 500,000 of the run without the decay the middle weight's root mean square gradient is below AdamW's
+`ε = 10⁻⁸`, and at 395,000 it is above it.
+
 ### Why the switch is so sharp
 
 The hidden pairs stay wrong for 120,000 updates and come right in 5,000. Does something happen at

@@ -620,6 +620,13 @@ impl Recipe {
         self.pull_back(i)
     }
 
+    /// The gradient that `update` steps along, of the windows of slot `i`, in `Shape`'s order, the offsets'
+    /// uncapped.
+    pub fn loss_gradient(&mut self, i: usize) -> Result<Vec<f32>> {
+        self.backward(i)?;
+        self.gradient()
+    }
+
     /// One update of AdamW on the windows of slot `i` by a loss of the caller's: `cotangents` makes its
     /// gradient by the logits of the last position, `windows × 97`, out of those logits.
     pub fn update_by(&mut self, i: usize, cotangents: impl FnOnce(&[f32]) -> Vec<f32>) -> Result<()> {
