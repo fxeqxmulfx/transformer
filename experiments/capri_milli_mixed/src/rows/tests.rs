@@ -240,7 +240,17 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
     let (mut gp, mut gm, mut gv) = (cuda.upload(&floats(&p))?, cuda.upload(&floats(&m))?, cuda.upload(&floats(&v))?);
     let mut low = cuda.upload(&vec![0u32; decayed])?;
     let grid = Grid::of([pairs.div_ceil(256), 1, 1], [256, 1, 1]);
-    k.adamw(grid, &mut gp, &mut gm, &mut gv, &cuda.upload(&floats(&g))?, &mut low, &cuda.upload(&hyper)?, pairs, decayed)?;
+    k.adamw(
+        grid,
+        &mut gp,
+        &mut gm,
+        &mut gv,
+        &cuda.upload(&floats(&g))?,
+        &mut low,
+        &cuda.upload(&hyper)?,
+        pairs,
+        decayed,
+    )?;
     let (mut wp, mut wm, mut wv) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
     for i in 0..n {
         let x = if i < 2 * decayed { p[i] * f64::from(hyper[0]) } else { p[i] };
@@ -258,8 +268,18 @@ fn loss_and_update_kernels_match_plain_functions() -> Result<()> {
     let freq: Vec<f64> = (0..bands).map(|b| f64::from(10000f64.powf(-2.0 * b as f64 / 32.0) as f32)).collect();
     let (mut c, mut s, mut th) = (cuda.alloc::<f32>(48)?, cuda.alloc::<f32>(48)?, cuda.alloc::<f32>(48)?);
     let grid = Grid::of([1, 1, 1], [bands, positions, 1]);
-    k.angles(grid, &cuda.upload(&floats(&offset))?, &cuda.upload(&floats(&freq))?, &mut c, &mut s, &mut th, bands, positions)?;
-    let theta: Vec<f64> = (0..positions * bands).map(|i| (i / bands) as f64 * freq[i % bands] * offset[i % bands].exp()).collect();
+    k.angles(
+        grid,
+        &cuda.upload(&floats(&offset))?,
+        &cuda.upload(&floats(&freq))?,
+        &mut c,
+        &mut s,
+        &mut th,
+        bands,
+        positions,
+    )?;
+    let theta: Vec<f64> =
+        (0..positions * bands).map(|i| (i / bands) as f64 * freq[i % bands] * offset[i % bands].exp()).collect();
     near("angles theta", &th.read()?, &theta, |w| 1e-6 * w.abs());
     near("angles cos", &c.read()?, &theta.iter().map(|t| t.cos()).collect::<Vec<_>>(), |_| 4e-6);
     near("angles sin", &s.read()?, &theta.iter().map(|t| t.sin()).collect::<Vec<_>>(), |_| 4e-6);

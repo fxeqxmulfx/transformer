@@ -49,8 +49,8 @@ mod bases;
 mod cause;
 mod data;
 mod drift;
-mod figures;
 mod engine;
+mod figures;
 mod gpu;
 mod launches;
 mod law;
@@ -99,8 +99,7 @@ fn train(args: &[String]) -> Result<()> {
     let [width, heads, ffn, layers, updates, seed, rest @ ..] = args else {
         return Err("usage: train WIDTH HEADS FFN LAYERS UPDATES SEED [RATE [DECAY [OUT.bin]]]".into());
     };
-    let shape =
-        Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
+    let shape = Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
     let (updates, seed): (usize, u32) = (updates.parse()?, seed.parse()?);
     let rate: f64 = rest.first().map_or(Ok(3e-3), |r| r.parse())?;
     let decay: f64 = rest.get(1).map_or(Ok(1e-4), |r| r.parse())?;
@@ -140,8 +139,7 @@ fn bench(args: &[String]) -> Result<()> {
     let [width, heads, ffn, layers, updates] = args else {
         return Err("usage: bench WIDTH HEADS FFN LAYERS UPDATES".into());
     };
-    let shape =
-        Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
+    let shape = Shape::new(width.parse()?, heads.parse()?, ffn.parse()?, layers.parse()?).check()?;
     let updates: usize = updates.parse()?;
     let (split, mut batches, cuda) = (Split::new(0), Batches::new(0), Cuda::new()?);
     let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape), BATCH)?;
@@ -317,7 +315,8 @@ impl Run {
                     }
                 }
             }
-            let decay = if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
+            let decay =
+                if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
             hyper.extend(scalars(step + j + 1 - self.from, self.peak(step + j + 1), self.rate, decay));
         }
         (tokens, targets, hyper)
@@ -330,7 +329,8 @@ impl Run {
             return None;
         }
         let growth = |j: usize| (1.0 - self.rate * self.decay).powi(-((step + j + 1 - self.decay_until) as i32));
-        let grown = |(j, scalars): (usize, &[f32])| [scalars[0], (f64::from(scalars[1]) * growth(j)) as f32, scalars[2]];
+        let grown =
+            |(j, scalars): (usize, &[f32])| [scalars[0], (f64::from(scalars[1]) * growth(j)) as f32, scalars[2]];
         Some(hyper.chunks(3).enumerate().flat_map(grown).collect())
     }
 }
@@ -386,13 +386,21 @@ fn on_pairs<const N: usize>(cuda: &Cuda, shape: Shape, run: &Run, tasks: &[Task<
             let (line, held) = task_scores(&mut model, tasks)?;
             let seconds = start.elapsed().as_secs_f64();
             println!("{step:6}  epoch {epoch:7.0}  train {train:.4}  {line}  {seconds:6.1} s");
-            let (done, last) = if together { (held.iter().all(|&a| a >= 1.0), true) } else { (held[now] >= 1.0, now + 1 == tasks.len()) };
+            let (done, last) = if together {
+                (held.iter().all(|&a| a >= 1.0), true)
+            } else {
+                (held[now] >= 1.0, now + 1 == tasks.len())
+            };
             if done && last {
                 println!("every held-out window answered at update {step}, epoch {epoch:.0}: stopped");
                 return Ok(());
             }
             if done {
-                println!("every held-out {} answered at update {step}, epoch {epoch:.0}: {} next", tasks[now].name, tasks[now + 1].name);
+                println!(
+                    "every held-out {} answered at update {step}, epoch {epoch:.0}: {} next",
+                    tasks[now].name,
+                    tasks[now + 1].name
+                );
                 now += 1;
             }
         }
@@ -424,7 +432,19 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None, order: 0, from: 0 };
+    let run = Run {
+        seed: 0,
+        batch,
+        updates: updates + 2,
+        longer: 0,
+        rate: 3e-3,
+        decay: 1e-4,
+        decay_until: usize::MAX,
+        then: Then::Nothing,
+        fewer: None,
+        order: 0,
+        from: 0,
+    };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -461,7 +481,10 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
     std::fs::create_dir_all(dir)?;
     let (w, h, f, l, t, n) = (shape.width, shape.heads, shape.ffn, shape.layers, shape.tokens, shape.positions);
     let hide = if hide > 0 { format!(" hide {hide}") } else { String::new() };
-    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}{hide}\n"))?;
+    std::fs::write(
+        dir.join("shape.txt"),
+        format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}{hide}\n"),
+    )?;
     let bytes: Vec<u8> = model.weights()?.iter().flat_map(|x| x.to_le_bytes()).collect();
     std::fs::write(dir.join(format!("weights-{step}.f32")), bytes)?;
     Ok(())
@@ -572,7 +595,10 @@ fn recipe(args: &[String]) -> Result<()> {
         i += 2;
     }
     if [phases.first, only, both, then].iter().filter(|&&flag| flag).count() > 1 {
-        return Err("recipe: --quotient-first, --quotient-only, --quotient-and-sum and --quotient-then-sum exclude one another".into());
+        return Err(
+            "recipe: --quotient-first, --quotient-only, --quotient-and-sum and --quotient-then-sum exclude one another"
+                .into(),
+        );
     }
     if save_every % EVERY != 0 {
         return Err(format!("recipe: --save-every must be a multiple of {EVERY}").into());
@@ -590,7 +616,9 @@ fn recipe(args: &[String]) -> Result<()> {
     if from % EVERY != 0 {
         return Err(format!("recipe: --from takes an update that is a multiple of {EVERY}").into());
     }
-    if (source.is_some() || order.is_some() || frozen.is_some() || stop_at < usize::MAX) && (phases.first || only || both || then) {
+    if (source.is_some() || order.is_some() || frozen.is_some() || stop_at < usize::MAX)
+        && (phases.first || only || both || then)
+    {
         return Err("recipe: --from, --order, --freeze and --stop-at are for the table of (a / b + c) mod 97".into());
     }
     if then_decay != Then::Nothing && decay_until % EVERY != 0 {
@@ -602,17 +630,34 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer, order: order.unwrap_or(seed), from }
+        Run {
+            seed,
+            batch,
+            updates: updates + longer,
+            longer,
+            rate,
+            decay,
+            decay_until,
+            then: then_decay,
+            fewer,
+            order: order.unwrap_or(seed),
+            from,
+        }
     };
     let header = |shape: Shape| {
-        println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
+        println!(
+            "# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}",
+            shape.parameters()
+        );
         if decay_until < usize::MAX {
             match then_decay {
                 Then::Decay(kept) => println!("the decay is that of {kept:?} alone after update {decay_until}"),
                 Then::Relative(times) => println!(
                     "the decay is 0 after update {decay_until}, and the rate {times} times itself over the weights' size"
                 ),
-                Then::Rate => println!("the decay is 0 after update {decay_until}, and the weights' rate grows in its place"),
+                Then::Rate => {
+                    println!("the decay is 0 after update {decay_until}, and the weights' rate grows in its place")
+                }
                 Then::Nothing => println!("the decay is 0 after update {decay_until}"),
             }
         }
@@ -626,7 +671,11 @@ fn recipe(args: &[String]) -> Result<()> {
             let run = run(t);
             header(shape);
             println!("a / b mod {p} at b alone, of windows (a, b, 0): {t} pairs trained, {h} held out");
-            println!("{batch} windows an update, {} updates, {:.0} epochs of {t} windows at most", run.updates, (run.updates * batch) as f64 / t as f64);
+            println!(
+                "{batch} windows an update, {} updates, {:.0} epochs of {t} windows at most",
+                run.updates,
+                (run.updates * batch) as f64 / t as f64
+            );
             return on_pairs(&cuda, shape, &run, &tasks, true);
         }
         let shape = shape.window(data::TOKENS, data::OP_POSITIONS).check()?;
@@ -640,11 +689,19 @@ fn recipe(args: &[String]) -> Result<()> {
         let run = run(windows);
         header(shape);
         if then {
-            println!("BOS a / b q EOS mod {p}, then BOS a + b q EOS once every held-out a / b is answered, q asked at b: {t} pairs trained, {h} held out");
+            println!(
+                "BOS a / b q EOS mod {p}, then BOS a + b q EOS once every held-out a / b is answered, q asked at b: {t} pairs trained, {h} held out"
+            );
         } else {
-            println!("BOS a / b q EOS and BOS a + b q EOS mod {p}, q asked at b: {t} pairs trained, {h} held out, both windows of each");
+            println!(
+                "BOS a / b q EOS and BOS a + b q EOS mod {p}, q asked at b: {t} pairs trained, {h} held out, both windows of each"
+            );
         }
-        println!("{batch} windows an update, {} updates, {:.0} epochs of {windows} windows at most", run.updates, (run.updates * batch) as f64 / windows as f64);
+        println!(
+            "{batch} windows an update, {} updates, {:.0} epochs of {windows} windows at most",
+            run.updates,
+            (run.updates * batch) as f64 / windows as f64
+        );
         return on_pairs(&cuda, shape, &run, &tasks, !then);
     }
     let run = run(half);
@@ -655,7 +712,9 @@ fn recipe(args: &[String]) -> Result<()> {
     }
     if phases.first {
         let (learned, pairs) = (phases.learned, data.pairs.len());
-        println!("phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c");
+        println!(
+            "phase 1 asks a / b mod {p} at b until {learned:.4} of the {pairs} pairs are answered, phase 2 (a / b + c) at c"
+        );
     }
     let cuda = Cuda::new()?;
     let weights = match &source {
@@ -715,14 +774,24 @@ fn recipe(args: &[String]) -> Result<()> {
                 saved(dir, shape, seed, hide, step, &model)?;
             }
             if let Some((accuracy, epochs)) = hold {
-                let since = if held > accuracy { *above.get_or_insert(step) } else { above = None; continue };
+                let since = if held > accuracy {
+                    *above.get_or_insert(step)
+                } else {
+                    above = None;
+                    continue;
+                };
                 if epoch(step) - epoch(since) >= epochs {
                     let (from, now) = (epoch(since), epoch(step));
-                    println!("held-out above {accuracy} in every report from update {since}, epoch {from:.0}, to update {step}, epoch {now:.0}: stopped");
+                    println!(
+                        "held-out above {accuracy} in every report from update {since}, epoch {from:.0}, to update {step}, epoch {now:.0}: stopped"
+                    );
                     break;
                 }
             } else if held >= 1.0 && hide == 0 {
-                println!("every held-out triple of the report answered at update {step}, epoch {:.0}: stopped", epoch(step));
+                println!(
+                    "every held-out triple of the report answered at update {step}, epoch {:.0}: stopped",
+                    epoch(step)
+                );
                 break;
             }
         }

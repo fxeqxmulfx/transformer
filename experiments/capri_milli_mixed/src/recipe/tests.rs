@@ -379,9 +379,9 @@ fn the_transposed_jacobian_is_the_backward_pass() -> Result<()> {
         let top = z.iter().copied().fold(f32::MIN, f32::max);
         let sum: f32 = z.iter().map(|&v| (v - top).exp()).sum();
         let own = row[3] as usize;
-        cotangents.extend(z.iter().enumerate().map(|(q, &v)| {
-            ((v - top).exp() / sum - f32::from(u8::from(q == own))) / count as f32
-        }));
+        cotangents.extend(
+            z.iter().enumerate().map(|(q, &v)| ((v - top).exp() / sum - f32::from(u8::from(q == own))) / count as f32),
+        );
     }
     let off = apart(&recipe.transposed_jacobian(&cotangents)?, &want);
     println!("the loss's own cotangents: {off:.2e}");
@@ -484,7 +484,9 @@ fn an_update_by_the_same_loss_is_the_update() -> Result<()> {
         let of = |(row, &[.., q]): (&[f32], &[u32; 4])| {
             let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let sum: f32 = row.iter().map(|&z| (z - top).exp()).sum();
-            let one = |(at, &z): (usize, &f32)| ((z - top).exp() / sum - f32::from(u8::from(at == q as usize))) / count as f32;
+            let one = |(at, &z): (usize, &f32)| {
+                ((z - top).exp() / sum - f32::from(u8::from(at == q as usize))) / count as f32
+            };
             row.iter().enumerate().map(one).collect::<Vec<f32>>()
         };
         logits.chunks(P).zip(&rows).flat_map(of).collect()
@@ -495,12 +497,43 @@ fn an_update_by_the_same_loss_is_the_update() -> Result<()> {
         let before = recipe.weights()?;
         // After one update from 0 the first moment is the gradient times a constant.
         recipe.load(&tokens, &targets, &[1.0, 1e-3, 1.0])?;
-        if by { recipe.update_by(0, cotangents)? } else { recipe.update(0)? }
+        if by {
+            recipe.update_by(0, cotangents)?
+        } else {
+            recipe.update(0)?
+        }
         let after = recipe.weights()?;
         assert!(apart(&after, &before) > 1e-4);
         moves.push(recipe.moments()?.0);
     }
     let gap = apart(&moves[1], &moves[0]);
     assert!(gap < 2e-2, "{gap}");
+    Ok(())
+}
+
+/// A shake is seen by one pass and gone after its step: at a rate of 0 the next pass is that of the model at rest.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn a_shake_lasts_for_one_pass() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let (shape, count) = (Shape::new(128, 4, 128, 2), 64);
+    let mut recipe = Recipe::new(&cuda, shape, &data::initial(5, shape), count, 64, 1)?;
+    recipe.load(&vec![5; 3 * count], &vec![NONE; 3 * count], &[1.0, 0.0, 1.0])?;
+    let mut seen = Vec::new();
+    let mut pass = |recipe: &mut Recipe| {
+        recipe.update_by(0, |logits| {
+            seen.push(logits.to_vec());
+            vec![0.0; logits.len()]
+        })
+    };
+    pass(&mut recipe)?;
+    let before = recipe.low_values()?;
+    let moves: Vec<f32> = (0..shape.gains()).map(|at| if at % 3 == 0 { 0.1 } else { -0.05 }).collect();
+    recipe.shake(&moves)?;
+    pass(&mut recipe)?;
+    assert_eq!(recipe.low_values()?, before);
+    pass(&mut recipe)?;
+    assert!(apart(&seen[1], &seen[0]) > 1e-2);
+    assert_eq!(seen[2], seen[0]);
     Ok(())
 }

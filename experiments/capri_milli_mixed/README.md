@@ -815,6 +815,20 @@ share after it is measured. The control is asked for the scores it has. Then `re
 goes along with something that ripens in the weights, all five pass near 122,300. If the size of the
 clock alone counts and not the table's, `table-half` goes with `same` or later, and not with `clock-2`.
 
+**The prediction failed: the share is not the cause.** Hidden pairs pass 10% at, for the batches of order 4 and 1001:
+
+| Start | Predicted | Order 4 | Order 1001 | Share at 100,000, 101,000, 104,000, 110,000 |
+| --- | ---: | ---: | ---: | --- |
+| `clock-half` | 132,000 | 124,000 | 123,500 | 5.2%, 7.0%, 8.2%, 10.7% |
+| `same` | 122,300 | 123,750 | 123,250 | 7.4%, 7.8%, 8.5%, 11.1% |
+| `table-half` | 112,100 | 123,750 | 123,000 | 13.0%, 9.6%, 9.5%, 11.4% |
+| `clock-2` | 111,300 | 122,250 | 121,750 | 13.8%, 10.1%, 10.2%, 12.7% |
+| `clock-4` | 102,300 | 119,250 | 119,000 | 35.2%, 17.2%, 13.9%, 16.9% |
+
+The last column says why. A share changed by hand goes most of the way back within 4,000 updates, up or down, and then the
+five go on together. So the share is quick, and follows something slow. The law of the share still describes the
+runs left to themselves, where it follows along. Only `clock-4` keeps a lead, 4,400 updates out of the 21,200 that the law gives it.
+
 **2. Where is the drift?** `cause spread` runs 16 orders of the batches for 1,000 updates from one model. Their mean is
 the drift of the balance with an error bar, their spread the noise. By the law it is `0.63 · s` a thousand at 90,000,
 100,000, 110,000, 115,000, 118,000, 120,000, 122,000 and 123,000. Then `recipe --freeze GROUP` holds one layer's attention or
@@ -839,6 +853,45 @@ reads `Σ √h` itself, each matrix's times its root mean square, as most of the
 power 0.50 of that share. But `s4` is also older there. **The prediction, committed before the first experiment's
 runs:** 2,000 updates after the refits the five stand by the same power, so `clock-4` some 15% below `same` if its share holds, and
 `clock-2` and `table-half` alike. If the sharpness goes by age and not by the share, the five are alike.
+
+### What ripens slowly
+
+Something in the weights moves over tens of thousands of updates and the share follows it. Two ways to look for it.
+
+**How fragile is the clock?** `cause blur DIR OUT.jsonl SIZE DRAWS all|groups UPDATE...` moves every weight by a normal draw of `SIZE` times
+the root mean square of its matrix and reads what is lost of each part: minus the mean change of the log of its size, over
+`SIZE²`. With `SIZE` 0.03 the clock's shape in `s4` loses 29.8 ± 1.1 at 60,000, 26.4 at 80,000, 23.6 at 100,000, 20.4 at 118,000,
+17.9 at 122,000 and 7.2 at 130,000; the table 4.2, 3.4, 3.1, 2.5, 1.1 and −8.6. So the clock is eight times as
+fragile as the table, and grows sturdier long before the switch. With the step halved after 100,000 the same
+fall takes longer, as the switch does: 25.5 at 130,000, 22.5 at 150,000, 19.2 at 180,000.
+
+Seed 3 speaks against it. There the clock loses 41 ± 2 at 150,000, 45 ± 3 at 250,000 and 43 ± 3 at 300,000, and the switch
+comes at 304,000 all the same. The fall before the switch is not in every run, so it may go along with the cause in
+`s4` and not be it.
+
+**The test.** `refit … shake 0.05` trains the model of 100,000 to give its own scores while each pass sees its weights shaken. The sizes
+of its parts stay (clock 0.97, table 3.44) and its clock loses 20.2 ± 0.9, where the control `same` loses 24.0 ± 0.8 and `s4` gets to 20.4 at
+118,000.
+
+**Is it in the weights or in the scores?** `refit … to DIR:UPDATE` gives one model the scores of another. With `s4`'s models of 100,000
+and 118,000 that makes four: the weights that came from either, with the scores of either.
+
+Both refits make the weights larger, and a step then goes less far against them, which alone would put the switch off. So `cause rescale`
+first brings each matrix whose scale the scores do not see back to its size in `s4` at 100,000. The scores move by 0.14 in root mean square,
+the rounding to BF16.
+
+**The predictions, committed before the runs**, as the wait until the hidden pairs pass 10%, two orders of the batches each:
+
+| Weights from | Scores of | If the weights ripen | If the scores do |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 100,000 | 23,500 | 23,500 |
+| 100,000 | 118,000 | 23,500 | 4,500 |
+| 118,000 | 100,000 | 4,500 | 23,500 |
+| 118,000 | 118,000 | 4,500 | 4,500 |
+
+I expect the weights, as the share of the first experiment is a thing of the scores and did not last. The shaken model waits 4,500 if
+the clock's fragility is what ripens and 23,500 if it is not, and after seed 3 I expect that it is not. If its
+fragility goes back within a few thousand updates, as the share did, it is another follower, whatever the wait.
 
 ### A model in Lean, and where it fails
 

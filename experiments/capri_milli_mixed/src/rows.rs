@@ -217,8 +217,10 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
-                                    [address + offset]);
+                ld.global
+                    .nc
+                    .v4
+                    .b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]), [address + offset]);
             }
         }
         label(loaded);
@@ -253,8 +255,9 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
-                                                      packed[4 * i + 3]));
+                st.global
+                    .v4
+                    .b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2], packed[4 * i + 3]));
             }
         }
         setp.gt.u32(past, lane, 0);
@@ -308,8 +311,10 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((stream_words[4 * i], stream_words[4 * i + 1], stream_words[4 * i + 2],
-                                     stream_words[4 * i + 3]), [address + offset]);
+                ld.global.nc.v4.b32(
+                    (stream_words[4 * i], stream_words[4 * i + 1], stream_words[4 * i + 2], stream_words[4 * i + 3]),
+                    [address + offset],
+                );
             }
         }
         mad.wide.u32(address, start, 4, o);
@@ -318,8 +323,10 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((write_words[4 * i], write_words[4 * i + 1], write_words[4 * i + 2],
-                                     write_words[4 * i + 3]), [address + offset]);
+                ld.global.nc.v4.b32(
+                    (write_words[4 * i], write_words[4 * i + 1], write_words[4 * i + 2], write_words[4 * i + 3]),
+                    [address + offset],
+                );
             }
         }
         label(loaded);
@@ -356,8 +363,9 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
-                                                      packed[4 * i + 3]));
+                st.global
+                    .v4
+                    .b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2], packed[4 * i + 3]));
             }
         }
         setp.gt.u32(past, lane, 0);
@@ -419,8 +427,10 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((source_words[4 * i], source_words[4 * i + 1], source_words[4 * i + 2],
-                                     source_words[4 * i + 3]), [address + offset]);
+                ld.global.nc.v4.b32(
+                    (source_words[4 * i], source_words[4 * i + 1], source_words[4 * i + 2], source_words[4 * i + 3]),
+                    [address + offset],
+                );
             }
         }
         if F == 0 {
@@ -430,16 +440,25 @@ pub mod kernels {
             } else {
                 for i in 0..RUN / 2 {
                     let offset = (16 * i) as i64;
-                    ld.global.nc.v4.b32((gradient_words[4 * i], gradient_words[4 * i + 1],
-                                         gradient_words[4 * i + 2], gradient_words[4 * i + 3]), [address + offset]);
+                    ld.global.nc.v4.b32(
+                        (
+                            gradient_words[4 * i],
+                            gradient_words[4 * i + 1],
+                            gradient_words[4 * i + 2],
+                            gradient_words[4 * i + 3],
+                        ),
+                        [address + offset],
+                    );
                 }
             }
         } else {
             mad.wide.u32(address, start, 8, g32);
             for i in 0..RUN {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.f32((gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2], gradient[4 * i + 3]),
-                                    [address + offset]);
+                ld.global.nc.v4.f32(
+                    (gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2], gradient[4 * i + 3]),
+                    [address + offset],
+                );
             }
         }
         label(loaded);
@@ -483,16 +502,20 @@ pub mod kernels {
             } else {
                 for i in 0..RUN / 2 {
                     let offset = (16 * i) as i64;
-                    st.global.v4.b32([address + offset], (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2],
-                                                          packed[4 * i + 3]));
+                    st.global.v4.b32(
+                        [address + offset],
+                        (packed[4 * i], packed[4 * i + 1], packed[4 * i + 2], packed[4 * i + 3]),
+                    );
                 }
             }
         } else {
             mad.wide.u32(address, start, 8, out32);
             for i in 0..RUN {
                 let offset = (16 * i) as i64;
-                st.global.v4.f32([address + offset], (gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2],
-                                                      gradient[4 * i + 3]));
+                st.global.v4.f32(
+                    [address + offset],
+                    (gradient[4 * i], gradient[4 * i + 1], gradient[4 * i + 2], gradient[4 * i + 3]),
+                );
             }
         }
         label(done);
@@ -539,8 +562,10 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                ld.global.nc.v4.b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]),
-                                    [address + offset]);
+                ld.global
+                    .nc
+                    .v4
+                    .b32((words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]), [address + offset]);
             }
         }
         label(loaded);
@@ -552,8 +577,9 @@ pub mod kernels {
         } else {
             for i in 0..RUN / 2 {
                 let offset = (16 * i) as i64;
-                st.global.v4.b32([address + offset], (words[4 * i], words[4 * i + 1], words[4 * i + 2],
-                                                      words[4 * i + 3]));
+                st.global
+                    .v4
+                    .b32([address + offset], (words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]));
             }
         }
         label(done);
