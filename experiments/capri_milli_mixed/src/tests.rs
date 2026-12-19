@@ -2,6 +2,7 @@
 //! reference of `model.rs` and central differences of its loss, and the first AdamW update. The
 //! GPU tests are ignored by default: `cargo test --release -- --include-ignored`.
 
+use crate::recipe::NONE;
 use crate::{Result, Run, Then, wsd};
 use crate::data::{self, Random, Row};
 use crate::engine::{AdamW, Engine, line, matrix};
@@ -588,6 +589,7 @@ fn a_longer_run_waits_at_the_peak() {
         decay: 0.0,
         decay_until: 0,
         then: Then::Nothing,
+        fewer: None,
     };
     let (plain, longer) = (run(0), run(300));
     for step in 1..=1000 {
@@ -595,4 +597,28 @@ fn a_longer_run_waits_at_the_peak() {
         assert_eq!(longer.peak(if step <= 500 { step } else { step + 300 }), wsd(step, 1000));
     }
     assert!((500..=800).all(|step| longer.peak(step) == 1.0));
+}
+
+/// After the update named, a batch asks its first windows alone, the same that it drew without that.
+#[test]
+fn fewer_windows_are_the_first_of_the_batch() {
+    let run = |fewer| Run {
+        seed: 4,
+        batch: 8,
+        updates: 1000,
+        longer: 0,
+        rate: 1.0,
+        decay: 0.0,
+        decay_until: 0,
+        then: Then::Nothing,
+        fewer,
+    };
+    let example = |i: usize| ([i as u32; 3], [NONE, NONE, i as u32]);
+    let (tokens, targets, _) = run(None).windows(1000, example, 248, 4);
+    let (same, asked, _) = run(Some((250, 3))).windows(1000, example, 248, 4);
+    assert_eq!(tokens, same);
+    for (at, (&all, &fewer)) in targets.iter().zip(&asked).enumerate() {
+        let (update, window) = (at / 24, at % 8);
+        assert_eq!(fewer, if update < 2 || window < 3 { all } else { NONE }, "{at}");
+    }
 }

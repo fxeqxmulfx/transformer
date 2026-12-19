@@ -25,7 +25,8 @@
 //! the part `B` of the residual does to the part `A` of the scores, an entry of the neural tangent
 //! kernel between the two, preconditioned. `groups` splits the sum over `B` by the weights that
 //! move instead. `pull` is `⟨A, r⟩` over the triples trained on, with no network between: how fast the
-//! loss falls as `A` grows by itself.
+//! loss falls as `A` grows by itself. `kernel[A][B]` is `rate · ⟨Jᵀ Â, M Jᵀ B̂⟩` with `Â` the part over its norm:
+//! how fast a push along `B` moves `A`, whatever the loss asks for.
 //!
 //! The rates are of the log of the root mean square, per update.
 
@@ -391,13 +392,22 @@ fn force(on: &Readings, with: &Training, update: usize, file: &mut std::fs::File
         row["unpreconditioned"] = json!(of(&raw));
         row
     });
+    let kernel = followed(|part| {
+        let one = |other: usize| {
+            let (a, b) = (&here.gradients[part], &here.gradients[other]);
+            let sum: f64 = a.iter().zip(b).zip(&preconditioner).map(|((a, b), m)| a * b * m).sum();
+            with.rate * sum / (here.squares[part] * here.squares[other]).sqrt()
+        };
+        followed(|other| json!(one(other)))
+    });
     let of_groups = followed(|part| {
         let one = |range: std::ops::Range<usize>| {
             dot(&here.gradients[part][range.clone()], &whole[range]) / here.squares[part]
         };
         groups(on.shape).into_iter().map(|(name, range)| (name, json!(one(range)))).collect()
     });
-    let line = json!({"update": update, "size": sizes(&here.squares), "pull": pull, "force": force, "groups": of_groups});
+    let line = json!({"update": update, "size": sizes(&here.squares), "pull": pull, "force": force, "groups": of_groups,
+        "kernel": kernel});
     writeln!(file, "{line}")?;
     Ok(())
 }
@@ -417,7 +427,7 @@ pub fn drift(args: &[String]) -> Result<()> {
     table.sort_unstable_by_key(|row| index(row[0] as usize, row[1] as usize, row[2] as usize));
     let cuda = Cuda::new()?;
     let on = Readings { cuda: &cuda, dir, shape, table, inverse: inverses() };
-    let run = Run { seed, batch: WINDOWS, updates: 0, longer: 0, rate, decay, decay_until: usize::MAX, then: Then::Nothing };
+    let run = Run { seed, batch: WINDOWS, updates: 0, longer: 0, rate, decay, decay_until: usize::MAX, then: Then::Nothing, fewer: None };
     let with = Training { rate, decay, trained: data.seen, marks, run };
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
     match (mode.as_str(), &numbers[..]) {

@@ -271,6 +271,9 @@ struct Run {
     /// none, or what `then` says.
     decay_until: usize,
     then: Then,
+    /// After which update how many windows of a batch are asked, the first ones; the others have no
+    /// target. The mean of the loss is still over all, a scale that AdamW does not see.
+    fewer: Option<(usize, usize)>,
 }
 
 impl Run {
@@ -278,6 +281,11 @@ impl Run {
     fn peak(&self, step: usize) -> f64 {
         let updates = self.updates - self.longer;
         wsd(step.min((updates / 2).max(step.saturating_sub(self.longer))), updates)
+    }
+
+    /// The windows with a target in update `step + 1`.
+    fn asked(&self, step: usize) -> usize {
+        self.fewer.map_or(self.batch, |(after, windows)| if step < after { self.batch } else { windows })
     }
 
     /// The windows of updates `step + 1` to `step + n`, of `N` positions, as `Recipe::load` takes
@@ -293,10 +301,14 @@ impl Run {
         let (batch, rows) = (self.batch, N * self.batch);
         let (mut tokens, mut targets, mut hyper) = (vec![0; n * rows], vec![NONE; n * rows], Vec::with_capacity(3 * n));
         for j in 0..n {
+            let asked = self.asked(step + j);
             for w in 0..batch {
                 let (x, y) = example(data::drawn(self.seed, (step + j) as u64, batch, w, count));
                 for t in 0..N {
-                    (tokens[j * rows + t * batch + w], targets[j * rows + t * batch + w]) = (x[t], y[t]);
+                    tokens[j * rows + t * batch + w] = x[t];
+                    if w < asked {
+                        targets[j * rows + t * batch + w] = y[t];
+                    }
                 }
             }
             let decay = if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
@@ -406,7 +418,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing };
+    let run = Run { seed: 0, batch, updates: updates + 2, longer: 0, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing, fewer: None };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -474,6 +486,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// not depend on, with `--then-decay up` on Up alone, and with `--then-decay rate` on none, while the
 /// rate of those weights grows in its place, and with `--then-decay relative:F` on none, while the rate
 /// keeps at `F` times its ratio to the weights' size, see [`Then`]; `N` is then a multiple of 250.
+/// `--then-batch N:WINDOWS` asks that many windows of each batch after update `N`.
 /// `--longer N` puts `N` more updates at the peak rate in the middle of the schedule; the first half of it
 /// stays the same bit for bit.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
@@ -486,7 +499,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
     let (mut hold, mut hide, mut decay_until) = (None::<(f64, f64)>, 0usize, usize::MAX);
-    let (mut then_decay, mut longer) = (Then::Nothing, 0usize);
+    let (mut then_decay, mut longer, mut fewer) = (Then::Nothing, 0usize, None::<(usize, usize)>);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -511,6 +524,10 @@ fn recipe(args: &[String]) -> Result<()> {
                         None => return Err(format!("recipe: --then-decay {other} is not known").into()),
                     },
                 }
+            }
+            "--then-batch" => {
+                let (after, windows) = value()?.split_once(':').ok_or("recipe: --then-batch takes N:WINDOWS")?;
+                fewer = Some((after.parse()?, windows.parse()?));
             }
             "--longer" => longer = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
@@ -548,6 +565,9 @@ fn recipe(args: &[String]) -> Result<()> {
     if hide > model::P * model::P {
         return Err("recipe: --hide-pairs takes at most 9,409 pairs".into());
     }
+    if fewer.is_some_and(|(after, windows)| after % EVERY != 0 || windows == 0 || windows > batch) {
+        return Err(format!("recipe: --then-batch takes a multiple of {EVERY} and 1 to {batch} windows").into());
+    }
     if then_decay != Then::Nothing && decay_until % EVERY != 0 {
         return Err(format!("recipe: --then-decay needs --decay-until at a multiple of {EVERY}").into());
     }
@@ -557,7 +577,7 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay }
+        Run { seed, batch, updates: updates + longer, longer, rate, decay, decay_until, then: then_decay, fewer }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
@@ -650,7 +670,7 @@ fn recipe(args: &[String]) -> Result<()> {
         (0..n).try_for_each(|j| model.update(j))?;
         step += n;
         if step % EVERY == 0 {
-            let train = model.train_loss()? / (EVERY * batch) as f64;
+            let train = model.train_loss()? / (EVERY * run.asked(step - 1)) as f64;
             let (line, held) = phases.scores(&mut model, &data, SAMPLE.min(half), step)?;
             println!("{step:6}  train {train:.4}  {line}  {:6.1} s", start.elapsed().as_secs_f64());
             if let Some(dir) = save.as_ref().filter(|_| save_every > 0 && step % save_every == 0) {

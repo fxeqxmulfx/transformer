@@ -638,6 +638,46 @@ arXiv 2110.06914). That is the square of the runs above. It is a reading, not a 
 not about AdamW with a fixed `β₁` and a loss that is not yet at 0, and nothing here tells the noise of the
 batches from an oscillation across steep directions.
 
+### Where the square comes from
+
+Why should the speed go by the square of the step, when one step goes by its first power? Take the simplest
+road with walls. Let `x` be the place along it and `y` the error, how far up the wall the weights are, and let
+the loss be `h(x) y² / 2`, `h` the steepness of the walls. The optimizer sees the gradient with the noise
+`σ ξ` of its batch, and like Adam it divides the gradient by its root mean square `N`, so that
+`N² = h² M + σ²`, `M` the mean square of `y`. With a step `η`:
+
+- The noise pushes `y` about and the gradient brings it back: one update makes of `M`
+
+  `(1 − η h / N)² M + η² σ² / N² = M − 2 η h M / N + η² (h² M + σ²) / N² = M − 2 η h M / N + η²`.
+
+  The error is at rest when the last two terms cancel, at `h M = η N / 2`.
+- Along the road the mean gradient is `h'(x) M / 2`, so `x` moves by `−(η / N) · h' M / 2` an update. Put in
+  `M` at rest, and `N` cancels: `−(η² / 4) · h' / h`.
+
+So the first power pushes against the error, which is itself as large as a step leaves it, and the square
+is what is left along the road. Whatever the noise is, the drift is the same; it goes to where the walls
+are less steep, as Li, Wang and Arora (arXiv 2110.06914) have it for SGD. For weights whose scale the scores
+do not see, `x` and `y` are directions, and `η` is the step against the weights.
+
+How large is the loss on the way? On a table that the network can learn whole, the noise goes to 0 with the error.
+With `σ = κ h √M`, `κ` a number, the rest is `√M = η √(1 + κ²) / 2` and the loss `h (1 + κ²) η² / 8`: it goes by
+the square of the step too. With a noise that stays, as of labels that are wrong, it would go by the first
+power. In the runs, on the mean of the training loss before the switch:
+
+| Steps against the weights | 2 | 1 | 0.5 |
+| --- | ---: | ---: | ---: |
+| training loss | 0.263 | 0.074 | 0.020 |
+
+That is the power 1.87. Without the decay after 100,000 the loss falls from 0.070 to 0.0012 at update 395,000, and
+over the square of the steps it stays between 0.070 and 0.093 all the way.
+
+This is a model of one wall, at rest, without momentum, and the road of the network is not known. It does
+say something that could be false. **Prediction, committed before the run:** `--then-batch 100000:512`
+asks a quarter of each batch after update 100,000, with the decay on. If `N` cancels, the hidden pairs pass 10%
+and 50% where `s4`'s do, at 122,500 and 124,000, give or take the 2,000 that `rate` and `relative:1` are off,
+while the loss before that is higher. If the drift went by the noise's power, as it does without `N`, they would
+pass at 105,600 and 106,000.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
