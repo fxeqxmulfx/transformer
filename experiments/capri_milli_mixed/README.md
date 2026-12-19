@@ -809,14 +809,19 @@ label noise Li, Wen and Lyu (arXiv 2511.02773) find the measure of sharpness tha
 Hessian's diagonal. With the mobility constant the law asks for a quantity that falls like the logarithm of the table's
 share (`drift_shareWall`). The plan was to give the drift from the sharpness with nothing fitted.
 
-**That plan failed at the first model.** `cause sharpness` takes the Hessian as diagonal and each weight at rest, as in
+**That plan failed at the first model.** `cause sharpness` of commit `c30e72c0c` takes the Hessian as diagonal and each weight at rest, as in
 `Valley.lean`, and gives `ln A` of `s4` at 118,000 a rate of +263 ± 4 a thousand updates and `ln T` one of −14 ± 1. The
 signs are right and the size is not: the balance goes by 0.14 there. What the sum gives is the mean push of the loss
 on the parts, which `drift force` reads as about 80 a thousand, and not what is left when the same noise has blurred
 them. The rest is a thousandth of either, and no sum that is off by a factor of 3 can show it.
 
 So the question has to be put otherwise: does the sharpness itself fall with the table's share, at models that differ in the
-share alone? The five of the first experiment are such models, of one age.
+share alone? The five of the first experiment are such models, of one age. `cause sharpness DIR OUT.jsonl UPDATE...` now
+reads `Σ √h` itself, each matrix's times its root mean square, as most of them can be scaled at will. In `s4` it is
+3,244 ± 9 at 100,000 and 1,811 ± 18 at 124,000, where the table's share is 92.6% and 28.8%: it falls by the
+power 0.50 of that share. But `s4` is also older there. **The prediction, committed before the first experiment's
+runs:** 2,000 updates after the refits the five stand by the same power, so `clock-4` some 15% below `same` if its share holds, and
+`clock-2` and `table-half` alike. If the sharpness goes by age and not by the share, the five are alike.
 
 ### A model in Lean, and where it fails
 
