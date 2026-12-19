@@ -2,11 +2,15 @@ module
 
 public import Transformer.TwoBases.Clocks
 public import Transformer.TwoBases.Gauss
+public import Transformer.TwoBases.HiddenScale
 public import Transformer.TwoBases.Ledger
+public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
 public import Transformer.TwoBases.TakeoverLogistic
+public import Transformer.TwoBases.TakeoverPace
+public import Transformer.TwoBases.WeightSize
 
 /-!
 # Capri-Milli computes a / b + c in two bases
@@ -31,8 +35,13 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
   pair gives every other, and the part of the scores that is no clock takes from the hidden pairs
   what it gives the seen ones.
 * `TakeoverLaw`, `Takeover`, `TakeoverLogistic`: in a model of two numbers, a clock and a table that
-  share a seen pair's margin, the table never falls without weight decay and dies with it. The
-  network keeps to this only before its switch.
+  share a seen pair's margin, the table never falls without a decay that pulls on both and dies with
+  it. The network keeps to this only before its switch, and its weight decay is no such pull.
+* `HiddenScale`: on weights whose scale the scores do not see, AdamW's decay is a growing rate.
+* `WeightSize`: without the decay such weights grow on a line, and with it they come to rest.
+* `Pace`: so the decay sets how fast training goes, not where; without it the same road takes
+  `(e^(rest · t) − 1) / rest` updates in place of `t`.
+* `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.

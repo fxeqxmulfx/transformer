@@ -25,9 +25,11 @@ before the switch, its table grows and no switch comes; taken away 4,000 updates
 table falls all the same, against `IsTakeover.table_monotoneOn`, and the switch comes. The rate of
 `score_law` is the same at all times too, and the measured one is not.
 
-Nor is the network's decay the model's. Measured along the path, its own pull on the network's table
-is slightly upward, as an RMSNorm hides the scale of most weights from the scores; the loss takes the
-table down. The decay acts by the size of the steps against the weights, which the model leaves out.
+Nor is the network's weight decay the model's `decay`. Measured along the path, its own pull on the
+network's table is slightly upward, as an RMSNorm hides the scale of most weights from the scores
+(`HiddenScale.lean`). What takes from both parts there is the blur of the steps. `TakeoverPace.lean`
+reads `decay` so, and lets the weight decay set the pace (`Pace.lean`): then the table dies without
+it too, only later.
 -/
 
 @[expose] public section

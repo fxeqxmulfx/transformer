@@ -583,7 +583,8 @@ weighted time to 10% was 22,300 updates in `s4`, 23,500 in `rate` and 24,250 in 
 23,800, 25,000 and 25,750. The run without the decay has 20,000 at update 395,000, and its
 mean square grows there by 7.1 · 10⁻⁵ an update. If it goes on so, the hidden pairs pass 10% between 555,000
 and 770,000, and 50% between 715,000 and 985,000. The model in which the decay pulls the table down
-(below) says that they never do.
+says that they never do. (The formula of the next model, below, came while this run was at update 140,000:
+10% at 524,000 and 50% at 683,000.)
 
 ### What the loss pushes
 
@@ -637,21 +638,58 @@ arXiv 2110.06914). That is the square of the runs above. It is a reading, not a 
 not about AdamW with a fixed `β₁` and a loss that is not yet at 0, and nothing here tells the noise of the
 batches from an oscillation across steep directions.
 
-### A model, and where it fails
+### A model in Lean, and where it fails
 
-Let a clock `u` and a table `v`, each a product of two layers, share the margin `α u² + β v²` of a seen
-pair, `β < α`, under gradient flow with decay. In Lean (`TakeoverLaw.lean`, `Takeover.lean` and
-`TakeoverLogistic.lean` of `src/Transformer/TwoBases`): without decay the table never falls; with it the
-table dies and the clock does not. That is what the network does when the decay goes at 100,000, and
-until 230,000 the log of its table is linear in the log of its shape, as the model has it (R² 0.98).
+The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
+share the margin `α u² + β v²` of a seen pair, `β < α`, under gradient flow with a decay that pulls on
+both (`TakeoverLaw.lean`, `Takeover.lean` and `TakeoverLogistic.lean` of `src/Transformer/TwoBases`). In
+it the table dies with the decay and never falls without it. Before the run I wrote down from it that with
+the decay off at 120,000 the table would not fall and no switch would come, and both did happen.
 
-It is no model of the switch, nor of the decay: the model's decay pulls the table down, and the
-network's does not. Before the run I wrote down that with the decay off at 120,000 the table
-would not fall and no switch would come, and both did happen. And the rate at which the model's clock
-gains on its table is constant, where the measured one goes from 0.07 · 10⁻⁴ an update to 2.6 · 10⁻⁴ in
-the switch and back to 0.09 · 10⁻⁴ after it. The model lacks what the forces above show: the table
-is held up by the answers that are still wrong, and blurred by the steps at all times.
-[`hidden_pair_margin`](../hidden_pair_margin) looks at another candidate, that a large margin prefers the
+The second puts the decay where the runs show it, in four steps, each a file there:
+
+- `HiddenScale.lean`: on weights whose scale the scores do not see, AdamW with the decay and AdamW
+  without it, at a rate that grows by `1 / (1 − rate · decay)` an update, give the same scores at every
+  update (`score_coordinateRun`). This is exact, once the moments and `ε` follow the scale, and is the run
+  `rate` above.
+- `WeightSize.lean`: steps at a right angle to the weights make their mean square grow on a line without
+  the decay, and come to rest with it.
+- `Pace.lean`: let training move a point, whatever it is made of, along a field that the decay is no part
+  of, at the speed `(step / weights)²`. Then steps `F` times as large do at `t` what the others do at
+  `F² t` (`IsPaced.faster_step`), and with the weights at rest at the cut, what the run with the decay does
+  `t` updates after it, the run without it does after
+
+  `(e^(2 · rate · decay · t) − 1) / (2 · rate · decay)` (`IsPaced.without_decay`).
+- `TakeoverPace.lean`: the clock and the table again, with the old model's `decay` read as the blur of the
+  steps. The table now dies without weight decay too, as a power of the time and not exponentially.
+
+The formula has nothing to fit: `2 · rate · decay = 2 · 10⁻⁴`, and `t` is `s4`'s own time from the cut.
+
+| Cut | Hidden pairs right | `t` in `s4` | Formula | Came |
+| ---: | ---: | ---: | ---: | ---: |
+| 120,000 | 10% | 2,264 | 2,860 | 2,760 |
+| 120,000 | 50% | 3,835 | 5,770 | 5,710 |
+| 120,000 | 90% | 4,969 | 8,510 | 8,250 |
+| 110,000 | 10% | 12,264 | 53,100 | 65,200 |
+| 110,000 | 50% | 13,835 | 74,600 | 97,700 |
+| 110,000 | 90% | 14,969 | 94,800 | 123,000 |
+| 100,000 | 10% | 22,264 | 424,000 | running |
+| 100,000 | 50% | 23,835 | 583,000 | running |
+
+Where the second model fails or only assumes:
+
+- That the speed goes by the square is put in, not derived. The measured powers are 2.02 and 2.00.
+- The formula is 19 to 24% early at the cut 110,000. An exponential makes much of a little: 8% on `t` would
+  mend it, and `s4`'s own `t` is off by as much in `relative:1`.
+- Up, the gains and the offsets are seen by the scores, and `HiddenScale.lean` leaves them out. The decay on
+  Up alone switches too, if late (the run `up` above).
+- Of the clock and the table themselves it says little. The blur is one for both, and in the network it
+  takes four to six times as much of the clock as of the table; and the clock gains on the table at one
+  rate, where the measured one goes from 0.07 · 10⁻⁴ an update to 2.6 · 10⁻⁴ in the switch and back to
+  0.09 · 10⁻⁴ after it. Why the switch is so sudden is still open. `Pace.lean` does not need the answer,
+  as it holds for any field.
+
+[`hidden_pair_margin`](../hidden_pair_margin) looks at another side of it, whether a large margin prefers the
 clock, in a smaller network.
 
 The limits: one setting, two seeds with decay, and every run with the decay changed is of seed 4. The
