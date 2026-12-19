@@ -725,6 +725,22 @@ The same command can check the reason guessed for the end of the long run's step
 is read:** at 500,000 of the run without the decay the middle weight's root mean square gradient is below AdamW's
 `ε = 10⁻⁸`, and at 395,000 it is above it.
 
+It holds: 8.8 · 10⁻⁸ at 395,000 and 6.7 · 10⁻¹¹ at 500,000, where every weight is below `ε`. There the gradient no longer
+sets the size of the step, and AdamW hardly moves. It does not stay so. At 600,000 and 860,000 the middle weight is at 3 and
+8 · 10⁻⁶ with a loss of 0.001 and 0.004, at 700,000 back at 1.3 · 10⁻¹⁰. So the run stands still between bursts of loss.
+
+At one model the rule of the root is right: 0.348, 0.493, 0.690, 0.964 and 1.346 with 2,048, 1,024, 512, 256 and 128 windows. Along
+the runs it is not, as the loss goes up with the cut:
+
+| Windows after 100,000 | Noise by the rule | Noise read | Loss | Speed to 10% |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,048 | 1 | 0.33 to 0.41 | 0.06 to 0.10 | 1 |
+| 512 | 2 | 0.80 to 1.04, 2.7 times | 0.19 to 0.34 | 1.3 |
+| 128 | 4 | 2.02 to 2.69, 6 times | 0.82 to 1.63 | 2.6 |
+
+(Read from 102,000 to 115,000, and for 128 to 109,000, where its switch is.) So the switch gains less from noise than
+the last table had it: noise 2.7 times as large, speed 1.3 times.
+
 ### Why the switch is so sharp
 
 The hidden pairs stay wrong for 120,000 updates and come right in 5,000. Does something happen at
@@ -876,6 +892,12 @@ reads `Σ √h` itself, each matrix's times its root mean square, as most of the
 power 0.50 of that share. But `s4` is also older there. **The prediction, committed before the first experiment's
 runs:** 2,000 updates after the refits the five stand by the same power, so `clock-4` some 15% below `same` if its share holds, and
 `clock-2` and `table-half` alike. If the sharpness goes by age and not by the share, the five are alike.
+
+**Neither.** At 102,000, orders 4 and 1001: `clock-half` 2,985 and 2,692, `same` 2,683 and 2,847, `table-half` 2,981 and 3,239, `clock-2` 2,975 and 3,417,
+`clock-4` 3,212 and 2,898. By then the shares are back between 7.4% and 15.1%, for which the power asks for 4% between the
+ends, and two orders of one model differ by up to 14%. So these models cannot tell. Other runs can: with the decay off after 110,000
+the sharpness at a share of 22% is 1,752, and 2,929 in `s4` at the same share. So it is not a function of the share, and
+the flatness is out as the cause in this form.
 
 ### What ripens slowly
 
