@@ -7,11 +7,16 @@
 //! trained as long to give the scores that it gives already, which is the control. With `shake` each pass sees every
 //! weight moved by a normal draw of `SIZE` times the root mean square of its matrix, so that the model learns to give
 //! the scores in spite of it. With `to` the scores to give are those of another model. With
-//! `DIR:UPDATE` for a `FACTOR` the part is that of another model, and it prints how far apart the two parts are.
+//! `DIR:UPDATE` for a `FACTOR` the part is that of another model, and it prints how far apart the two parts are. `table-hidden` and
+//! `table-seen` take the other table on the hidden pairs alone and on the pairs trained on, and `table-spectrum` keeps the own table but
+//! scales each of its 48 frequencies along the candidates to the power that it has in the other.
 //!
 //! `cause rescale DIR UPDATE OUT LIKE:UPDATE`: the model at `UPDATE` with each matrix whose scale the scores do not
 //! see, all but Up, scaled to the root mean square that it has in the model of `LIKE`, written to `OUT`. It prints how far the
 //! scores move. A step of AdamW then goes as far against the weights in both.
+//!
+//! `cause table DIR OUT UPDATE...`: the table of the pairs itself, `97³` FP32 numbers in the order of `x = a / b`, `c` and
+//! the candidate, to `OUT/table-UPDATE.f32`, and to `OUT/seen.bin` a byte for each pair `(x, c)`, 1 if it is trained on.
 //!
 //! `cause spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE...`: from each model `ORDERS` runs of `LENGTH`
 //! updates that differ in the batches alone, after [`SETTLE`] updates for the moments; a line of
@@ -39,13 +44,14 @@
 
 use crate::Result;
 use crate::data::Random;
-use crate::drift::{CHUNK, FOLLOWED, Readings, SOURCES, Training, WINDOWS, component, groups, opened, saved};
+use crate::drift::{CHUNK, FOLLOWED, Field, Readings, SOURCES, Training, WINDOWS, component, groups, opened, saved};
 use crate::recipe::NONE;
 use crate::model::{P, Shape};
-use crate::spectral::TRIPLES;
+use crate::spectral::{TRIPLES, over_values};
 use crate::Run;
 use kernite_cuda::Cuda;
 use serde_json::{Value, json};
+use std::f64::consts::TAU;
 use std::io::Write;
 use std::path::Path;
 
@@ -79,11 +85,53 @@ fn line(sizes: &[f64]) -> String {
 /// What a refit does to a part of the scores: makes it so many times as large, or takes that of another model's weights.
 enum Edit {
     Times(f64),
-    From(Vec<f32>),
+    From(Vec<f32>, Taken),
+}
+
+/// What is taken of the other model's part: all of it, the half on the pairs that are trained on or not, or the power of each
+/// frequency along the candidates.
+#[derive(Clone, Copy, PartialEq)]
+enum Taken {
+    All,
+    Pairs { trained: bool },
+    Spectrum,
+}
+
+/// The power of each frequency along the candidates, `0` to `48`, over the rows of `field`.
+fn powers(field: &[f32]) -> Vec<f64> {
+    let shifted = over_values(|lag| {
+        field.chunks(P).map(|row| (0..P).map(|q| f64::from(row[q]) * f64::from(row[(q + lag) % P])).sum::<f64>()).sum::<f64>()
+    });
+    let wave = |frequency: usize, lag: usize| (TAU * (frequency * lag % P) as f64 / P as f64).cos();
+    (0..=P / 2).map(|frequency| (0..P).map(|lag| shifted[lag] * wave(frequency, lag)).sum()).collect()
+}
+
+/// `field` with each frequency along the candidates scaled to the power that it has in `other`.
+fn with_powers_of(field: &[f32], other: &[f32]) -> Field {
+    let own = powers(field);
+    // A frequency that the field does not have, up to rounding, is left alone.
+    let least = 1e-9 * own.iter().sum::<f64>();
+    let gain = |(own, other): (&f64, f64)| if *own > least { (other.max(0.0) / own).sqrt() } else { 1.0 };
+    let gains: Vec<f64> = own.iter().zip(powers(other)).map(gain).collect();
+    let wave = |frequency: usize, lag: usize| (TAU * (frequency * lag % P) as f64 / P as f64).cos();
+    let filter: Vec<f32> = (0..P)
+        .map(|lag| {
+            let waves: f64 = (1..=P / 2).map(|frequency| 2.0 * gains[frequency] * wave(frequency, lag)).sum();
+            ((gains[0] + waves) / P as f64) as f32
+        })
+        .collect();
+    let rows = field.len() / P;
+    let parts = over_values(|part| {
+        field[rows * part / P * P..rows * (part + 1) / P * P]
+            .chunks(P)
+            .flat_map(|row| (0..P).map(|q| (0..P).map(|lag| row[(q + lag) % P] * filter[lag]).sum::<f32>()).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    });
+    parts.concat()
 }
 
 /// `cause refit`, with an edit for each place of [`SOURCES`] named.
-fn refit(on: &Readings, update: usize, out: &Path, edits: &[(usize, Edit)], shake: f64, to: Option<&[f32]>) -> Result<()> {
+fn refit(on: &Readings, with: &Training, update: usize, out: &Path, edits: &[(usize, Edit)], shake: f64, to: Option<&[f32]>) -> Result<()> {
     let weights = saved(on.dir, on.shape, update)?;
     let (mut wanted, spectrum) = on.spectrum(to.unwrap_or(&weights))?;
     let first = wanted.clone();
@@ -92,9 +140,21 @@ fn refit(on: &Readings, update: usize, out: &Path, edits: &[(usize, Edit)], shak
         let own = component(&first, &spectrum, &on.inverse, *source).0;
         match edit {
             Edit::Times(factor) => wanted.iter_mut().zip(&own).for_each(|(sum, one)| *sum += (factor - 1.0) as f32 * one),
-            Edit::From(other) => {
+            Edit::From(other, which) => {
                 let (scores, spectrum) = on.spectrum(other)?;
-                let taken = component(&scores, &spectrum, &on.inverse, *source).0;
+                let mut taken = component(&scores, &spectrum, &on.inverse, *source).0;
+                match which {
+                    Taken::All => {}
+                    Taken::Pairs { trained } => {
+                        let seen = with.pairs(&on.inverse);
+                        for ((taken, own), &[a, b, c, _]) in taken.chunks_mut(P).zip(own.chunks(P)).zip(&on.table) {
+                            if seen[pair_of(&on.inverse, a, b, c)] != *trained {
+                                taken.copy_from_slice(own);
+                            }
+                        }
+                    }
+                    Taken::Spectrum => taken = with_powers_of(&own, &taken),
+                }
                 let apart = own.iter().zip(&taken).map(|(a, b)| f64::from(a - b).powi(2)).sum::<f64>() / own.len() as f64;
                 println!("{} of the two apart {:.3}", SOURCES[*source], apart.sqrt());
                 wanted.iter_mut().zip(own.iter().zip(&taken)).for_each(|(sum, (own, taken))| *sum += taken - own);
@@ -177,6 +237,31 @@ fn rescaled(shape: Shape, weights: &[f32], like: &[f32]) -> Vec<f32> {
 fn named(shape: Shape, name: &str) -> Result<Vec<f32>> {
     let (dir, update) = name.rsplit_once(':').ok_or(format!("cause: {name} is not DIR:UPDATE"))?;
     saved(Path::new(dir), shape, update.parse()?)
+}
+
+/// The place of the pair `(a / b, c)`.
+fn pair_of(inverse: &[u32], a: u32, b: u32, c: u32) -> usize {
+    (a * inverse[b as usize]) as usize % P * P + c as usize
+}
+
+impl Training {
+    /// Which pairs `(a / b, c)` are trained on.
+    fn pairs(&self, inverse: &[u32]) -> Vec<bool> {
+        let mut seen = vec![false; P * P];
+        self.trained.iter().for_each(|&[a, b, c, _]| seen[pair_of(inverse, a, b, c)] = true);
+        seen
+    }
+}
+
+/// The table of `scores` by `x`, `c` and the candidate. It is the same for the 96 pairs `a / b = x` but for 0, where `b` is free.
+fn pairs_table(on: &Readings, weights: &[f32]) -> Result<Vec<f32>> {
+    let (scores, spectrum) = on.spectrum(weights)?;
+    let table = component(&scores, &spectrum, &on.inverse, 0).0;
+    let mut sums = vec![0.0f64; P * P * P];
+    for (scores, &[a, b, c, _]) in table.chunks(P).zip(&on.table) {
+        sums[pair_of(&on.inverse, a, b, c) * P..][..P].iter_mut().zip(scores).for_each(|(sum, &one)| *sum += f64::from(one));
+    }
+    Ok(sums.iter().map(|sum| (sum / (P - 1) as f64) as f32).collect())
 }
 
 /// How far each group of weights went, over its root mean square.
@@ -425,7 +510,7 @@ fn spread(on: &Readings, with: &Training, orders: usize, length: usize, update: 
 
 pub fn cause(args: &[String]) -> Result<()> {
     let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR|DIR:UPDATE]... [shake SIZE] [to DIR:UPDATE] | \
-                 rescale UPDATE OUT LIKE:UPDATE | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE... | \
+                 rescale DIR UPDATE OUT LIKE:UPDATE | table DIR OUT UPDATE... | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE... | \
                  sharpness DIR OUT.jsonl UPDATE... | noise DIR OUT.jsonl WINDOWS UPDATE... | \
                  blur DIR OUT.jsonl SIZE DRAWS all|groups UPDATE...";
     let [mode, dir, rest @ ..] = args else { return Err(usage.into()) };
@@ -433,7 +518,7 @@ pub fn cause(args: &[String]) -> Result<()> {
     match (mode.as_str(), rest) {
         ("refit", [update, out, pairs @ ..]) if pairs.len().is_multiple_of(2) => {
             let cuda = Cuda::new()?;
-            let on = opened(&cuda, dir, 0.0, 0.0)?.0;
+            let (on, with) = opened(&cuda, dir, 0.0, 0.0)?;
             let (mut edits, mut shake, mut to) = (Vec::new(), 0.0, None);
             for pair in pairs.chunks(2) {
                 if pair[0] == "shake" {
@@ -444,11 +529,33 @@ pub fn cause(args: &[String]) -> Result<()> {
                     to = Some(named(on.shape, &pair[1])?);
                     continue;
                 }
-                let at = SOURCES.iter().position(|name| *name == pair[0]).ok_or(format!("cause: no part {}", pair[0]))?;
-                let from = pair[1].contains(':');
-                edits.push((at, if from { Edit::From(named(on.shape, &pair[1])?) } else { Edit::Times(pair[1].parse()?) }));
+                let (name, which) = match pair[0].as_str() {
+                    "table-hidden" => ("table", Taken::Pairs { trained: false }),
+                    "table-seen" => ("table", Taken::Pairs { trained: true }),
+                    "table-spectrum" => ("table", Taken::Spectrum),
+                    name => (name, Taken::All),
+                };
+                let at = SOURCES.iter().position(|source| *source == name).ok_or(format!("cause: no part {name}"))?;
+                let edit = if pair[1].contains(':') || which != Taken::All {
+                    Edit::From(named(on.shape, &pair[1])?, which)
+                } else {
+                    Edit::Times(pair[1].parse()?)
+                };
+                edits.push((at, edit));
             }
-            refit(&on, update.parse()?, Path::new(out), &edits, shake, to.as_deref())
+            refit(&on, &with, update.parse()?, Path::new(out), &edits, shake, to.as_deref())
+        }
+        ("table", [out, updates @ ..]) => {
+            let cuda = Cuda::new()?;
+            let (on, with) = opened(&cuda, dir, 0.0, 0.0)?;
+            std::fs::create_dir_all(out)?;
+            let seen: Vec<u8> = with.pairs(&on.inverse).into_iter().map(u8::from).collect();
+            std::fs::write(Path::new(out).join("seen.bin"), seen)?;
+            updates.iter().try_for_each(|update| {
+                let table = pairs_table(&on, &saved(on.dir, on.shape, update.parse()?)?)?;
+                let bytes: Vec<u8> = table.iter().flat_map(|value| value.to_le_bytes()).collect();
+                Ok(std::fs::write(Path::new(out).join(format!("table-{update}.f32")), bytes)?)
+            })
         }
         ("rescale", [update, out, like]) => {
             let cuda = Cuda::new()?;
@@ -548,6 +655,23 @@ mod tests {
             assert!(range.clone().all(|at| (after[at] - want[at]).abs() < 1e-5), "{range:?}");
         }
         assert_eq!(after[shape.gains()..], weights[shape.gains()..]);
+    }
+
+    /// The rows take the powers asked for, and keep the phases: a row of one wave is scaled.
+    #[test]
+    fn a_table_takes_the_powers_of_another() {
+        let waves = |sizes: [f64; 2]| -> Vec<f32> {
+            let wave = |at: usize, row: usize, frequency: usize| (TAU * (at * frequency + 5 * row) as f64 / P as f64).sin();
+            let one = |at: usize, row: usize| sizes[0] * wave(at, row, 3) + sizes[1] * wave(at, row, 41);
+            (0..4 * P).map(|at| one(at % P, at / P) as f32).collect()
+        };
+        let (own, other) = (waves([1.0, 2.0]), waves([3.0, 0.5]));
+        let after = with_powers_of(&own, &other);
+        assert!(after.iter().zip(&other).all(|(a, b)| (a - b).abs() < 1e-4));
+        let all = powers(&own);
+        let squares = all[0] + 2.0 * all[1..].iter().sum::<f64>();
+        let direct = own.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>() * P as f64;
+        assert!((squares / direct - 1.0).abs() < 1e-6, "{squares} {direct}");
     }
 
     /// Without bias: over all samples of three of the values 1, 2 and 6, with replacement, the two means are the

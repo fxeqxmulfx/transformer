@@ -949,6 +949,35 @@ half way between 4,500 and 23,500, and the second more. If no part does, it is i
 grounds: with one group of weights held from 118,000 on, the switch is put off most by the last FFN and then
 by the one before it.
 
+The wait until the hidden pairs pass 10%, order 4, where the models as they are wait 21,750 and 4,250:
+
+| Part | Part of 118,000 in the model of 100,000 | Part of 100,000 in the model of 118,000 |
+| --- | ---: | ---: |
+| table | **5,250** | 9,500 |
+| clock's shape | 21,000 | 4,750 |
+
+The clock's shape has none of it: a late shape in the early model is worth 750 updates, an early one in the late model costs 500. The
+table has nearly all of it one way and a third the other way. By the rule that is not enough, as 9,500 is less than 14,000. The other three parts are
+still to come.
+
+The two tables have one size, 3.50 and 3.31, and little else in common: their correlation is 0.48. `cause table DIR OUT UPDATE...` writes the
+table out. It is rewritten all the time: 5,000 updates later it correlates with itself by 0.75 (100,000 and 105,000), 10,000 later by
+0.67, 20,000 later by 0.41. The refit does take it over, 0.97 with the table asked for. And in the early model with the late table the clock's shape,
+left at 1.16 by the refit, goes to 1.60 in the first 1,000 updates, where `s4` has it at some 116,000. So the clock
+is the quick one, and its size is what the table of the time allows it.
+
+**What of the table?** Along `s4` three things of it drift. Its power along the candidates gathers in the clock's five frequencies: 42, 48,
+13, 36 and 38 have 16% of it at 60,000, 23% at 100,000, 31% at 118,000 and 45% at 124,000. On a hidden pair it pushes the answer down, by 14.2 at
+100,000 and 12.2 at 118,000. And it shrinks a little. Four more tables for the model of 100,000:
+
+- `table-spectrum`: its own table with each frequency along the candidates scaled to the power that it has at 118,000;
+- `table-hidden` and `table-seen`: the table of 118,000 on the 500 hidden pairs alone, and on the others alone;
+- the whole table of 82,000, to see that not every foreign table hastens the switch.
+
+**The rule, committed before the runs:** a model that waits less than 13,500, half way between 5,250 and 21,750, has what ripens. The table of 82,000
+has to wait longer than 21,750. If it waits less, the late table's effect says nothing about its age, and the last section
+falls. I expect `table-seen` to act, as it is nearly the whole table, and have no expectation for the other two.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
