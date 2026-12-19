@@ -10,10 +10,20 @@
 //! updates that differ in the batches alone, after [`SETTLE`] updates for the moments; a line of
 //! the parts' sizes for each, before and after. It prints the mean change of the balance `ln(A² / T²)` of the
 //! clock's shape and the table over a thousand updates, its standard error, and the same for each part.
+//!
+//! `cause sharpness DIR OUT.jsonl RATE DECAY UPDATE...`: the drift that the flatness of the loss would give, with
+//! nothing fitted. Of one weight whose loss is `h y² / 2`, of which AdamW divides the gradient by its root
+//! mean square `N`, the error rests at `h · E y² = rate · N / 2`, and any other weight `j` that `h` hangs
+//! on drifts by `−(rate² / 4) · (N / N_j) · ∂ ln h / ∂ w_j` an update (`Valley.lean` with one `N`). Summed over the
+//! weights as if the Hessian were diagonal, the weights descend `Σ N ln h`, and the log of the size of a part `A` goes by
+//! `−(rate² / 4)` times that sum's derivative along `M Jᵀ A / ‖A‖²`, `M = 1 / N`. With `N` in proportion to `√h`, as
+//! under label noise, the sum's derivative is that of `2 Σ √h`, the sharpness of arXiv 2511.02773. `h` is the
+//! diagonal of the Fisher matrix on the seen triples, from [`FISHER`] batches with cotangents drawn
+//! by the model's own softmax, the same draws at both ends of a central difference.
 
 use crate::Result;
 use crate::data::Random;
-use crate::drift::{CHUNK, FOLLOWED, Readings, SOURCES, Training, WINDOWS, component, groups, opened, saved};
+use crate::drift::{CHUNK, FOLLOWED, Readings, SOURCES, Training, WINDOWS, component, dot, groups, opened, saved};
 use crate::recipe::NONE;
 use crate::model::{P, Shape};
 use crate::spectral::TRIPLES;
@@ -108,6 +118,103 @@ fn moved(shape: Shape, before: &[f32], after: &[f32]) -> String {
     format!("moved    {}", groups(shape).into_iter().map(one).collect::<String>())
 }
 
+/// Batches that the Fisher matrix's diagonal is read off, and the blocks of them that give its error.
+const FISHER: usize = 400;
+const BLOCKS: usize = 8;
+/// The change of the log of a part's size to either side of a central difference.
+const ASIDE: f64 = 0.1;
+
+/// Two draws of a normal variable.
+fn normals(random: &mut Random) -> [f64; 2] {
+    let uniform = |random: &mut Random| ((random.next() >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+    let (radius, angle) = ((-2.0 * uniform(random).ln()).sqrt(), std::f64::consts::TAU * uniform(random));
+    [radius * angle.cos(), radius * angle.sin()]
+}
+
+/// A draw `√p ∘ ξ − p · ⟨√p, ξ⟩`, `p` the softmax of `logits` and `ξ` normal: its mean square is the Hessian of the
+/// cross-entropy by the logits, `diag p − p pᵀ`.
+fn drawn_cotangent(logits: &[f32], random: &mut Random) -> Vec<f64> {
+    let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let weights: Vec<f64> = logits.iter().map(|&z| f64::from(z - top).exp()).collect();
+    let sum: f64 = weights.iter().sum();
+    let mut noise: Vec<f64> = (0..logits.len().div_ceil(2)).flat_map(|_| normals(random)).collect();
+    noise.truncate(logits.len());
+    let roots: Vec<f64> = weights.iter().map(|weight| (weight / sum).sqrt()).collect();
+    let along: f64 = roots.iter().zip(&noise).map(|(root, one)| root * one).sum();
+    roots.iter().zip(&noise).map(|(root, one)| root * one - root * root * along).collect()
+}
+
+/// The diagonal of the Fisher matrix of the loss at `weights`, for each of [`BLOCKS`] blocks of batches.
+fn fisher(on: &Readings, with: &Training, weights: &[f32]) -> Result<Vec<Vec<f64>>> {
+    let mut recipe = on.reader_of(weights)?.recipe;
+    let mut random = Random(0x666973686572);
+    let mut blocks = vec![vec![0.0; on.shape.parameters()]; BLOCKS];
+    for batch in 0..FISHER {
+        let mut tokens = vec![0; 3 * WINDOWS];
+        for window in 0..WINDOWS {
+            let row = with.trained[random.below(with.trained.len())];
+            (0..3).for_each(|t| tokens[t * WINDOWS + window] = row[t]);
+        }
+        recipe.load(&tokens, &vec![NONE; tokens.len()], &[1.0, 0.0, 1.0])?;
+        // A draw for each window, of its own generator, so that the threads' order does not matter.
+        let seeds: Vec<u64> = (0..WINDOWS).map(|_| random.next()).collect();
+        let gradient = recipe.gradient_by(0, |logits| {
+            let one = |(row, &seed): (&[f32], &u64)| -> Vec<f32> {
+                let scale = 1.0 / (WINDOWS as f64).sqrt();
+                drawn_cotangent(row, &mut Random(seed)).iter().map(|value| (value * scale) as f32).collect()
+            };
+            logits.chunks(P).zip(&seeds).flat_map(one).collect()
+        })?;
+        let block = &mut blocks[batch * BLOCKS / FISHER];
+        block.iter_mut().zip(&gradient).for_each(|(sum, &one)| *sum += f64::from(one).powi(2));
+    }
+    Ok(blocks)
+}
+
+/// `cause sharpness`: one line.
+fn sharpness(on: &Readings, with: &Training, update: usize, file: &mut std::fs::File) -> Result<()> {
+    let weights = saved(on.dir, on.shape, update)?;
+    let mut reader = on.reader_of(&weights)?;
+    let (scores, spectrum) = on.spectrum(&weights)?;
+    let (preconditioner, _) = reader.preconditioner(&with.run, &with.trained, update)?;
+    let mut rates = Vec::new();
+    // The table, then the clock's shape, as in `SOURCES`.
+    for source in 0..2 {
+        let (part, square) = component(&scores, &spectrum, &on.inverse, source);
+        let gradient = reader.transposed(&part)?;
+        let along: Vec<f64> = gradient.iter().zip(&preconditioner).map(|(g, m)| g * m / square).collect();
+        // How far the log of the part's size goes for a unit of `along`.
+        let speed = dot(&gradient, &along) / square;
+        let unit = ASIDE / speed;
+        let moved = |sign: f64| -> Vec<f32> {
+            weights.iter().zip(&along).map(|(&weight, one)| (f64::from(weight) + sign * unit * one) as f32).collect()
+        };
+        let (below, above) = (moved(-1.0), moved(1.0));
+        let gone = (sizes(on, &above)?[source] / sizes(on, &below)?[source]).ln() / (2.0 * ASIDE);
+        let relative = (dot(&along, &along).sqrt() * unit) / weights.iter().map(|&w| f64::from(w).powi(2)).sum::<f64>().sqrt();
+        let (below, above) = (fisher(on, with, &below)?, fisher(on, with, &above)?);
+        let slopes: Vec<f64> = below
+            .iter()
+            .zip(&above)
+            .map(|(below, above)| {
+                let one = |((below, above), m): ((&f64, &f64), &f64)| {
+                    if *below > 0.0 && *above > 0.0 { (above / below).ln() / m } else { 0.0 }
+                };
+                below.iter().zip(above).zip(&preconditioner).map(one).sum::<f64>() / (2.0 * unit)
+            })
+            .collect();
+        let rate: Vec<f64> = slopes.iter().map(|slope| -with.rate * with.rate / 4.0 * slope * 1000.0).collect();
+        let (middle, error) = mean(&rate);
+        println!(
+            "{update:6}  {:5}  {middle:+.4} ± {error:.4} a thousand updates; moved by {relative:.4} of the weights, {gone:.2} of what was asked",
+            SOURCES[source]
+        );
+        rates.push(json!({"part": SOURCES[source], "rate": middle, "error": error, "moved": relative, "gone": gone}));
+    }
+    writeln!(file, "{}", json!({"update": update, "parts": rates}))?;
+    Ok(())
+}
+
 /// The mean and its standard error.
 fn mean(values: &[f64]) -> (f64, f64) {
     let count = values.len() as f64;
@@ -154,7 +261,8 @@ fn spread(on: &Readings, with: &Training, orders: usize, length: usize, update: 
 }
 
 pub fn cause(args: &[String]) -> Result<()> {
-    let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR]... | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE...";
+    let usage = "usage: cause refit DIR UPDATE OUT [PART FACTOR]... | spread DIR OUT.jsonl RATE DECAY ORDERS LENGTH UPDATE... | \
+                 sharpness DIR OUT.jsonl RATE DECAY UPDATE...";
     let [mode, dir, rest @ ..] = args else { return Err(usage.into()) };
     let dir = Path::new(dir);
     match (mode.as_str(), rest) {
@@ -174,6 +282,12 @@ pub fn cause(args: &[String]) -> Result<()> {
             let (orders, length) = (orders.parse()?, length.parse()?);
             updates.iter().try_for_each(|update| spread(&on, &with, orders, length, update.parse()?, &mut file))
         }
+        ("sharpness", [out, rate, decay, updates @ ..]) => {
+            let cuda = Cuda::new()?;
+            let (on, with) = opened(&cuda, dir, rate.parse()?, decay.parse()?)?;
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
+            updates.iter().try_for_each(|update| sharpness(&on, &with, update.parse()?, &mut file))
+        }
         _ => Err(usage.into()),
     }
 }
@@ -181,6 +295,27 @@ pub fn cause(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mean of `c cᵀ` over the draws is `diag p − p pᵀ`, and every draw sums to 0.
+    #[test]
+    fn the_drawn_cotangents_have_the_hessian_as_their_mean_square() {
+        let logits = [0.3f32, -1.0, 1.2, 0.0, 0.7];
+        let sum: f64 = logits.iter().map(|&z| f64::from(z).exp()).sum();
+        let p: Vec<f64> = logits.iter().map(|&z| f64::from(z).exp() / sum).collect();
+        let (draws, mut random) = (200_000, Random(11));
+        let mut mean = [[0.0; 5]; 5];
+        for _ in 0..draws {
+            let one = drawn_cotangent(&logits, &mut random);
+            assert!(one.iter().sum::<f64>().abs() < 1e-12);
+            (0..25).for_each(|at| mean[at / 5][at % 5] += one[at / 5] * one[at % 5] / f64::from(draws));
+        }
+        for (i, row) in mean.iter().enumerate() {
+            for (j, value) in row.iter().enumerate() {
+                let want = if i == j { p[i] } else { 0.0 } - p[i] * p[j];
+                assert!((value - want).abs() < 4e-3, "{i} {j}: {value} for {want}");
+            }
+        }
+    }
 
     #[test]
     fn the_error_of_a_mean_is_that_of_its_values() {

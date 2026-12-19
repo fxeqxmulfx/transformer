@@ -587,7 +587,7 @@ says that they never do. (The formula of the next model, below, came while this 
 10% at 524,000 and 50% at 683,000.)
 
 **What came: no switch, and the prediction failed.** The run was stopped by its time limit at update 862,750, with
-1.6 to 2.6% of the hidden pairs right in its last 100,000 updates. Its premise had failed before it. The mean
+1.1 to 2.7% of the hidden pairs right in its last 100,000 updates. Its premise had failed before it. The mean
 square went on growing until about 450,000, and then nearly stopped: 26.8 there, 27.1 at 500,000, 34.8 at 860,000.
 In the same updates the training loss came down to 0.0000 in most reports, from 0.001 before. So the steps
 themselves all but ended, and steps are what the switch is paid in. That AdamW's `ε` ends them, once the
@@ -807,8 +807,16 @@ it. I have no prediction for which.
 **3. Is it the flatness?** Steps with noise drift to where the loss is less sharp. For AdamW near a manifold of minimizers with
 label noise Li, Wen and Lyu (arXiv 2511.02773) find the measure of sharpness that falls, the sum of the roots of the
 Hessian's diagonal. With the mobility constant the law asks for a quantity that falls like the logarithm of the table's
-share (`drift_shareWall`). `cause` is to read the sharpness along the clock and the table and give the drift
-from it with nothing fitted, to be held against the second experiment.
+share (`drift_shareWall`). The plan was to give the drift from the sharpness with nothing fitted.
+
+**That plan failed at the first model.** `cause sharpness` takes the Hessian as diagonal and each weight at rest, as in
+`Valley.lean`, and gives `ln A` of `s4` at 118,000 a rate of +263 ± 4 a thousand updates and `ln T` one of −14 ± 1. The
+signs are right and the size is not: the balance goes by 0.14 there. What the sum gives is the mean push of the loss
+on the parts, which `drift force` reads as about 80 a thousand, and not what is left when the same noise has blurred
+them. The rest is a thousandth of either, and no sum that is off by a factor of 3 can show it.
+
+So the question has to be put otherwise: does the sharpness itself fall with the table's share, at models that differ in the
+share alone? The five of the first experiment are such models, of one age.
 
 ### A model in Lean, and where it fails
 

@@ -623,13 +623,23 @@ impl Recipe {
     /// One update of AdamW on the windows of slot `i` by a loss of the caller's: `cotangents` makes its
     /// gradient by the logits of the last position, `windows × 97`, out of those logits.
     pub fn update_by(&mut self, i: usize, cotangents: impl FnOnce(&[f32]) -> Vec<f32>) -> Result<()> {
+        self.backward_by(i, cotangents)?;
+        self.step(i)
+    }
+
+    /// The gradient that `update_by` steps along, in `Shape`'s order, the offsets' uncapped.
+    pub fn gradient_by(&mut self, i: usize, cotangents: impl FnOnce(&[f32]) -> Vec<f32>) -> Result<Vec<f32>> {
+        self.backward_by(i, cotangents)?;
+        self.gradient()
+    }
+
+    fn backward_by(&mut self, i: usize, cotangents: impl FnOnce(&[f32]) -> Vec<f32>) -> Result<()> {
         let (w, last) = (self.padded, (self.shape.positions - 1) * self.padded * PADDED);
         self.forward(w, Some(i))?;
         let logits = self.logits.part(last..last + self.windows * PADDED)?.read()?;
         let logits: Vec<f32> = logits.chunks(PADDED).flat_map(|row| row[..P].to_vec()).collect();
         self.write_cotangents(&cotangents(&logits))?;
-        self.pull_back(i)?;
-        self.step(i)
+        self.pull_back(i)
     }
 
     /// Writes the logits' cotangents of the last position, `windows × 97`, and 0 at the others.
