@@ -296,8 +296,20 @@ struct Spare {
     f2: Buffer<f32>,
 }
 
+/// Which of the table and the matrices AdamW's decay shrinks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Decayed {
+    All,
+    /// Those whose scale the scores do not depend on, as an RMSNorm follows: the table, Q, K, V, Out
+    /// and Down. Their decay acts by the size of the steps against the weights alone.
+    Unseen,
+    /// Up, whose scale the SiLU sees.
+    Up,
+}
+
 pub struct Recipe {
     shape: Shape,
+    decayed: Decayed,
     fit: Fit,
     /// The batch's windows, and those of an update with the windows of no targets after them.
     windows: usize,
@@ -317,6 +329,8 @@ pub struct Recipe {
     gain_parts: Buffer<f32>,
     layer_offsets: Buffer<f32>,
     hyper: Buffer<f32>,
+    /// The same without the decay: of the gains and the offsets, and of the weights that do not decay.
+    still: Buffer<f32>,
     ang: Angles,
     tn: Buffer<u32>,
     rt: Buffer<f32>,
@@ -443,6 +457,7 @@ impl Recipe {
         let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
+            decayed: Decayed::All,
             fit,
             windows,
             padded,
@@ -459,6 +474,7 @@ impl Recipe {
             gain_parts: cuda.alloc(s.layers * blocks * 32)?,
             layer_offsets: cuda.alloc(s.layers * 32)?,
             hyper: cuda.alloc(3 * chunk)?,
+            still: cuda.alloc(3 * chunk)?,
             ang: Angles {
                 freq: cuda.upload(&freq)?,
                 smt: cuda.upload(&smt)?,
@@ -518,7 +534,20 @@ impl Recipe {
         self.tokens.part_mut(0..tokens.len())?.write(&tokens)?;
         self.targets.part_mut(0..targets.len())?.write(&targets)?;
         self.hyper.part_mut(0..hyper.len())?.write(hyper)?;
+        let still: Vec<f32> = hyper.chunks(3).flat_map(|scalars| [1.0, scalars[1], scalars[2]]).collect();
+        self.still.part_mut(0..still.len())?.write(&still)?;
         Ok(())
+    }
+
+    /// Other scalars for the table and the matrices of the run that `load` wrote last.
+    pub fn load_hyper_of_weights(&mut self, hyper: &[f32]) -> Result<()> {
+        Ok(self.hyper.part_mut(0..hyper.len())?.write(hyper)?)
+    }
+
+    /// Which weights the decay of the updates to come shrinks: all of the table and the matrices
+    /// until this is called.
+    pub fn decay_only(&mut self, decayed: Decayed) {
+        self.decayed = decayed;
     }
 
     /// The normed table, the angles, the lookup and every block over `w` windows of `tokens`, then
@@ -571,25 +600,48 @@ impl Recipe {
     /// The gradient of the mean loss of the windows of slot `i`: of the table and the matrices in
     /// `g`, of the gains in `dgain` and of the offsets, uncapped, in `doffset`.
     fn backward(&mut self, i: usize) -> Result<()> {
-        let (w, s, fit) = (self.padded, self.shape, self.fit);
-        let (r, h, vocab) = (s.positions * w, s.ffn, s.tokens);
-        let (width, words, heads) = (s.width, s.width / 2, s.heads);
-        let (active, inverse_width) = (fit.active, fit.inverse_width);
-        let (rw, rh) = (r * words, r * h / 2);
+        let (w, r) = (self.padded, self.shape.positions * self.padded);
         self.forward(w, Some(i))?;
-        #[rustfmt::skip]
-        let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, targets, xs, acts, kept, grads, logits,
-                     dlogits, dx, da, row_losses, loss_columns, sums, hits, parts, offset_parts, gain_parts,
-                     layer_offsets,
-                     spare, .. } = self;
-        let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
-        let t = &k.ten;
-        let gamma = s.gamma() as f32;
+        let Recipe { k, targets, logits, dlogits, row_losses, loss_columns, sums, hits, .. } = self;
         let targets = targets.part(i * r..(i + 1) * r)?;
         #[rustfmt::skip]
         k.rows.xent::<1>(by_rows(r), &logits.part(0..r * PADDED)?, &targets, dlogits, row_losses, hits, r as u32,
                          P as u32, 1.0 / self.windows as f32)?;
         add_losses(k, row_losses, loss_columns, sums, r)?;
+        self.pull_back(i)
+    }
+
+    /// The transposed Jacobian of the logits of the last position of the windows of slot 0, times
+    /// `cotangents`, `windows × 97`, in BF16, in `Shape`'s order: the gradient of the sum of
+    /// `cotangents · logits`, the offsets' uncapped.
+    pub fn transposed_jacobian(&mut self, cotangents: &[f32]) -> Result<Vec<f32>> {
+        let (w, positions) = (self.padded, self.shape.positions);
+        if cotangents.len() != self.windows * P {
+            return Err(format!("{} cotangents for {} windows", cotangents.len(), self.windows).into());
+        }
+        self.forward(w, Some(0))?;
+        let mut rows = vec![0f32; positions * w * PADDED];
+        let last = rows[(positions - 1) * w * PADDED..].chunks_mut(PADDED);
+        last.zip(cotangents.chunks(P)).for_each(|(row, values)| row[..P].copy_from_slice(values));
+        self.dlogits.write(&pack(&rows))?;
+        self.pull_back(0)?;
+        self.gradient()
+    }
+
+    /// The backward pass of the windows of slot `i` from the logits' cotangents in `dlogits`, after
+    /// their forward pass, into `g`, `dgain` and `doffset`.
+    fn pull_back(&mut self, i: usize) -> Result<()> {
+        let (w, s, fit) = (self.padded, self.shape, self.fit);
+        let (r, h, vocab) = (s.positions * w, s.ffn, s.tokens);
+        let (width, words, heads) = (s.width, s.width / 2, s.heads);
+        let (active, inverse_width) = (fit.active, fit.inverse_width);
+        let (rw, rh) = (r * words, r * h / 2);
+        #[rustfmt::skip]
+        let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, xs, acts, kept, grads, dlogits, dx, da,
+                     parts, offset_parts, gain_parts, layer_offsets, spare, .. } = self;
+        let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
+        let t = &k.ten;
+        let gamma = s.gamma() as f32;
         mm!(t, 0, 0, 0, (r, PADDED, width, 1), &*dlogits, &*tn, &*u, dx, sx, sf)?;
         let top = s.layers * rw;
         let xt = xs.part(top..top + rw)?;
@@ -659,20 +711,34 @@ impl Recipe {
     /// The offsets' gradient capped at norm 1, then AdamW with the scalars of slot `i`: of the
     /// table and the matrices, rounded into their BF16 copies, then of the gains and the offsets.
     fn step(&mut self, i: usize) -> Result<()> {
-        let s = self.shape;
-        let Recipe { k, p, m, v, g, low, dgain, doffset, hyper, spare, .. } = self;
+        let (s, which) = (self.shape, self.decayed);
+        let Recipe { k, p, m, v, g, low, dgain, doffset, hyper, still, spare, .. } = self;
         k.rows.cap(Grid::of([1, 1, 1], [32, 1, 1]), doffset, (s.bands() / 2) as u32)?;
         let hy = hyper.part(3 * i..3 * i + 3)?;
-        let decayed = s.gains();
+        let without = still.part(3 * i..3 * i + 3)?;
         let pairs = |n: usize| Grid::of([(n / 2).div_ceil(256), 1, 1], [256, 1, 1]);
-        #[rustfmt::skip]
-        k.rows.adamw(pairs(decayed), &mut p.part_mut(0..decayed)?, &mut m.part_mut(0..decayed)?,
-                     &mut v.part_mut(0..decayed)?, &*g, low, &hy, (decayed / 2) as u32, (decayed / 2) as u32)?;
+        // The runs of weights that decay alike.
+        let mut runs = vec![(0..s.gains(), true)];
+        if which != Decayed::All {
+            runs = vec![(0..s.up(0), which == Decayed::Unseen)];
+            for l in 0..s.layers {
+                let next = if l + 1 < s.layers { s.up(l + 1) } else { s.gains() };
+                runs.push((s.up(l)..s.down(l), which == Decayed::Up));
+                runs.push((s.down(l)..next, which == Decayed::Unseen));
+            }
+        }
+        for (range, decays) in runs {
+            let n = (range.len() / 2) as u32;
+            #[rustfmt::skip]
+            k.rows.adamw(pairs(range.len()), &mut p.part_mut(range.clone())?, &mut m.part_mut(range.clone())?,
+                         &mut v.part_mut(range.clone())?, &g.part(range.clone())?,
+                         &mut low.part_mut(range.start / 2..range.end / 2)?, if decays { &hy } else { &without }, n, n)?;
+        }
         for (range, grad) in [(s.gains()..s.offsets(), &*dgain), (s.offsets()..s.parameters(), &*doffset)] {
             let n = range.len();
             #[rustfmt::skip]
             k.rows.adamw(pairs(n), &mut p.part_mut(range.clone())?, &mut m.part_mut(range.clone())?,
-                         &mut v.part_mut(range)?, grad, &mut spare.w, &hy, (n / 2) as u32, 0)?;
+                         &mut v.part_mut(range)?, grad, &mut spare.w, &without, (n / 2) as u32, 0)?;
         }
         Ok(())
     }
@@ -693,7 +759,6 @@ impl Recipe {
     }
 
     /// The gradient of the last `backward`, in `Shape`'s order, the offsets' uncapped.
-    #[cfg(test)]
     fn gradient(&self) -> Result<Vec<f32>> {
         let mut out = self.g.read()?;
         out.extend(self.dgain.read()?);
@@ -762,6 +827,11 @@ impl Recipe {
             rows.chunks(PADDED).for_each(|row| all.extend_from_slice(&row[..P]));
         }
         Ok(all)
+    }
+
+    /// AdamW's first and second moments, not corrected for their start at 0.
+    pub fn moments(&self) -> Result<(Vec<f32>, Vec<f32>)> {
+        Ok((self.m.read()?, self.v.read()?))
     }
 
     /// The FP32 masters.

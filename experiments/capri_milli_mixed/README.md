@@ -482,6 +482,51 @@ So in seed 4 the decay does not make the switch; it brings the shape to about tw
 and from there on the training loss alone does the rest, only more slowly. The 0.65 is read off two
 runs of one seed after the fact.
 
+### How the decay does it: by the size of the steps
+
+The decay could pull on the table itself, or act through the size of the weights. An RMSNorm follows
+the table, Q, K, V, Out and Down, so the scores do not see the scale of any of these matrices
+(`only_the_scale_of_up_is_seen`), and for such a matrix the decay does one thing only: it keeps the
+weights small, and so AdamW's steps, whose size hangs on the rate and not on the weights, large against
+them. Four more runs of seed 4, the same bits up to update 100,000, take the two apart:
+
+| Run, `s4-decay-until-100000-then-…` | After 100,000 | Hidden pairs right: 10%, 50%, 99% at |
+| --- | --- | --- |
+| `s4`, for comparison | decay on all matrices | 122,500, 124,000, 127,250 |
+| no suffix | none | never |
+| `rate` | none; the matrices' rate grows by `1 / (1 − rate · decay)` an update instead | 123,500, 125,000, 130,250 |
+| `unseen` | on the matrices whose scale the scores do not see | 136,500, 139,500, 145,500 |
+| `up` | on Up alone | 174,000, 183,750, 194,500 |
+
+In the run `rate` no weight is ever shrunk, and the switch comes 1,000 updates after `s4`'s. What the
+switch needs from the decay is the size of the steps against the weights.
+
+How does its speed hang on that size? Count the time after the decay went in updates weighted by
+`(w₀ / w)ᵏ`, `w` the root mean square of the weights and `w₀` the one at the cut. Under a gradient flow
+the speed is that of the steps, `k = 1`. Thousands of weighted updates from the cut to the hidden
+accuracy named:
+
+| Cut | Hidden pairs right | Updates | `k = 1` | `k = 1.5` | `k = 2` | `k = 2.5` | `s4` from there |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 120,000 | 10% | 2.8 | 2.5 | 2.3 | 2.2 | 2.1 | 2.3 |
+| 120,000 | 50% | 5.7 | 4.7 | 4.2 | 3.8 | 3.5 | 3.8 |
+| 120,000 | 90% | 8.3 | 6.3 | 5.5 | 4.9 | 4.4 | 5.0 |
+| 110,000 | 10% | 65.2 | 27.2 | 18.5 | 13.0 | 9.5 | 12.3 |
+| 110,000 | 50% | 97.7 | 35.1 | 22.4 | 14.9 | 10.5 | 13.8 |
+| 110,000 | 90% | 123.0 | 40.4 | 24.8 | 16.1 | 11.0 | 15.0 |
+| 100,000 | never | 295 | 66.8 | 35.2 | 20.1 | 12.6 | 22.3 to 10%, 23.8 to 50% |
+
+`k = 2` fits all three, the run that never switches too: it ends before its time comes. `k = 1` is off
+by a factor of 2.5 at 110,000, and says that the last run should have switched long before its end. The
+square is what a drift made by the noise of the batches would show, and a gradient flow would not. The
+exponent was chosen after these runs were seen.
+
+**Prediction, committed before the runs.** `--then-decay relative:F` takes the decay away at 100,000
+and holds the steps at `F` times their size against the weights at the cut. At `F = 2` the hidden pairs
+pass 10% at about 105,600 and 50% at 106,000 if the speed goes by the square, and at 111,100 and 111,900
+if by the first power. At `F = 0.5` they do at 189,000 and 195,000 by the square, and at 144,500 and
+147,700 by the first power. At `F = 1` they do as in `s4`.
+
 ### A model, and where it fails
 
 Let a clock `u` and a table `v`, each a product of two layers, share the margin `α u² + β v²` of a seen

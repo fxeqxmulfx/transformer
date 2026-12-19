@@ -56,11 +56,11 @@ use std::io::Write;
 use std::path::Path;
 
 /// The order of the multiplicative group.
-const ORDER: usize = P - 1;
+pub(crate) const ORDER: usize = P - 1;
 /// The frequencies of either basis, each with its mirror.
 const FREQUENCIES: usize = ORDER / 2;
 /// The triples of the table.
-const TRIPLES: usize = P * ORDER * P;
+pub(crate) const TRIPLES: usize = P * ORDER * P;
 /// Windows of one forward pass of the scores.
 const WINDOWS: usize = 8192;
 /// Windows of one forward pass of the streams, and the passes: 49,152 triples of the table, which is
@@ -68,7 +68,7 @@ const WINDOWS: usize = 8192;
 const STREAM_WINDOWS: usize = 4096;
 const STREAM_PASSES: usize = 12;
 
-const PARTS: usize = 13;
+pub(crate) const PARTS: usize = 13;
 pub(crate) const NAMES: [&str; PARTS] = [
     "clock",
     "candidate",
@@ -84,14 +84,14 @@ pub(crate) const NAMES: [&str; PARTS] = [
     "zero",
     "operands",
 ];
-const CLOCK: usize = 0;
-const TABLE: usize = 8;
+pub(crate) const CLOCK: usize = 0;
+pub(crate) const TABLE: usize = 8;
 /// The triples trained on, the other hidden ones, and those of the hidden pairs.
 const SETS: [&str; 3] = ["seen", "held", "pairs"];
 
 /// The parts, as tables of the coordinates each depends on.
-struct Spectrum {
-    clock: Vec<f64>,
+pub(crate) struct Spectrum {
+    pub(crate) clock: Vec<f64>,
     candidate: Vec<f64>,
     quotient: Vec<f64>,
     shift: Vec<f64>,
@@ -106,7 +106,7 @@ struct Spectrum {
 }
 
 /// Calls `work` on each remainder, on every core, and returns the results in their order.
-fn over_values<T: Send>(work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(crate) fn over_values<T: Send>(work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::thread::available_parallelism().map_or(8, |count| count.get());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut results: Vec<(usize, T)> = std::thread::scope(|scope| {
@@ -131,12 +131,12 @@ fn over_values<T: Send>(work: impl Fn(usize) -> T + Sync) -> Vec<T> {
 }
 
 /// The row of candidates of triple `(a, b, c)`.
-fn candidates(scores: &[f32], a: usize, b: usize, c: usize) -> &[f32] {
+pub(crate) fn candidates(scores: &[f32], a: usize, b: usize, c: usize) -> &[f32] {
     &scores[index(a, b, c) * P..][..P]
 }
 
 impl Spectrum {
-    fn new(scores: &[f32], inverse: &[u32]) -> Self {
+    pub(crate) fn new(scores: &[f32], inverse: &[u32]) -> Self {
         // Over the 96 denominators, every quotient of a numerator `a ≠ 0` comes once.
         let mut mean = vec![0.0; P * P * P];
         for (x, by_shift) in over_quotients(scores, inverse).into_iter().enumerate() {
@@ -248,7 +248,7 @@ impl Spectrum {
     }
 
     /// Every part of the score `z` of candidate `q` on the triple `(a, b, c)` of quotient `x`.
-    fn parts(&self, [a, b, c, x]: [usize; 4], q: usize, z: f64) -> [f64; PARTS] {
+    pub(crate) fn parts(&self, [a, b, c, x]: [usize; 4], q: usize, z: f64) -> [f64; PARTS] {
         let mut parts = [0.0; PARTS];
         parts[..TABLE].copy_from_slice(&self.of_quotient(x, c, q));
         let mean = self.mean[(x * P + c) * P + q];
@@ -456,7 +456,7 @@ fn clock_frequencies(clock: &[f64], total: f64) -> Vec<f64> {
 }
 
 /// The centered scores of every triple, by the BF16 recipe.
-fn scored(cuda: &Cuda, weights: &[f32], shape: Shape, table: &[Row]) -> Result<Vec<f32>> {
+pub(crate) fn scored(cuda: &Cuda, weights: &[f32], shape: Shape, table: &[Row]) -> Result<Vec<f32>> {
     let mut recipe = Recipe::new(cuda, shape, weights, 512, WINDOWS, 1)?;
     let mut scores = vec![0f32; TRIPLES * P];
     for rows in table.chunks(WINDOWS) {

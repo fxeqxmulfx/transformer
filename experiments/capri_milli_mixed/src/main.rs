@@ -32,6 +32,10 @@
 //! `spectral DIR OUT.jsonl UPDATE...` splits the scores of the models saved at the updates into
 //! orthogonal terms, every percent of them, with each one's lift of the answer; see `spectral.rs`.
 //!
+//! `drift path|steps|force DIR OUT.jsonl RATE DECAY ...` gives what the loss and what the decay do to the clock
+//! and to the table of the pairs at the updates, and which part of the loss's residual does it; see
+//! `drift.rs`.
+//!
 //! `recipe-bench [--width D] [--heads H] [--layers L] [--ffn F] [--updates N] [--batch B]` times
 //! the updates of `recipe`, 32 blocks of width 128, 4 heads and FFN 128 unless given, then one of
 //! its reports.
@@ -43,6 +47,7 @@ mod analysis;
 mod attend;
 mod bases;
 mod data;
+mod drift;
 mod figures;
 mod engine;
 mod gpu;
@@ -59,7 +64,7 @@ use data::{BATCH, Batches, Divide, Row, Split};
 use engine::{AdamW, Engine};
 use kernite_cuda::Cuda;
 use model::Shape;
-use recipe::{NONE, Recipe};
+use recipe::{Decayed, NONE, Recipe};
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -236,6 +241,23 @@ impl Phases {
     }
 }
 
+/// What follows the decay after the last update that has it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Then {
+    Nothing,
+    /// The decay of some of the weights alone.
+    Decay(Decayed),
+    /// No decay, and a rate of the table and the matrices that grows by `1 / (1 − rate · decay)` an
+    /// update. A weight whose scale the scores do not see then takes the path that it would take
+    /// with the decay, in units of that growth, as AdamW's step does not see the scale of its
+    /// gradient (Li and Arora, arXiv 1910.07454, for SGD); Up's scale is free to grow.
+    Rate,
+    /// No decay, and a rate of the table and the matrices that keeps its ratio to their root mean
+    /// square, read every 250 updates, at this many times what it was at the last update with the
+    /// decay; the gains' and the offsets' rate is the run's times the same number.
+    Relative(f64),
+}
+
 /// What the windows of a run of `recipe` are drawn by.
 struct Run {
     seed: u64,
@@ -243,8 +265,10 @@ struct Run {
     updates: usize,
     rate: f64,
     decay: f64,
-    /// The last update with the decay; those after it have none.
+    /// The last update with the decay of all of the table and the matrices; those after it have
+    /// none, or what `then` says.
     decay_until: usize,
+    then: Then,
 }
 
 impl Run {
@@ -267,10 +291,21 @@ impl Run {
                     (tokens[j * rows + t * batch + w], targets[j * rows + t * batch + w]) = (x[t], y[t]);
                 }
             }
-            let decay = if step + j < self.decay_until { self.decay } else { 0.0 };
+            let decay = if step + j < self.decay_until || matches!(self.then, Then::Decay(_)) { self.decay } else { 0.0 };
             hyper.extend(scalars(step + j + 1, self.updates, self.rate, decay));
         }
         (tokens, targets, hyper)
+    }
+
+    /// With [`Then::Rate`], `hyper` of updates from `step + 1` with the growing rate, after
+    /// `decay_until`.
+    fn grown(&self, hyper: &[f32], step: usize) -> Option<Vec<f32>> {
+        if self.then != Then::Rate || step < self.decay_until {
+            return None;
+        }
+        let growth = |j: usize| (1.0 - self.rate * self.decay).powi(-((step + j + 1 - self.decay_until) as i32));
+        let grown = |(j, scalars): (usize, &[f32])| [scalars[0], (f64::from(scalars[1]) * growth(j)) as f32, scalars[2]];
+        Some(hyper.chunks(3).enumerate().flat_map(grown).collect())
     }
 }
 
@@ -363,7 +398,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX };
+    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX, then: Then::Nothing };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -387,6 +422,11 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     println!("{shape:?}, {batch} windows: {update:.3} ms an update, {report:.1} ms a report of every {EVERY}");
     println!("with reports {per:.3} ms an update: {:.1} s for 10,000 updates", per * 10.0);
     Ok(())
+}
+
+/// The root mean square.
+fn size(weights: &[f32]) -> f64 {
+    (weights.iter().map(|&weight| f64::from(weight).powi(2)).sum::<f64>() / weights.len() as f64).sqrt()
 }
 
 /// Writes the model's FP32 masters to `dir/weights-{step}.f32`, little-endian in the order of
@@ -422,7 +462,10 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// its whole schedule.
 /// `--decay-until N` takes the decay away after update `N`. As a run is the same bit for bit every
 /// time, it is then the run without the option up to update `N`, and differs from it by the decay
-/// alone after it.
+/// alone after it. With `--then-decay unseen` the decay stays on the weights whose scale the scores do
+/// not depend on, with `--then-decay up` on Up alone, and with `--then-decay rate` on none, while the
+/// rate of those weights grows in its place, and with `--then-decay relative:F` on none, while the rate
+/// keeps at `F` times its ratio to the weights' size, see [`Then`]; `N` is then a multiple of 250.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -433,6 +476,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
     let (mut hold, mut hide, mut decay_until) = (None::<(f64, f64)>, 0usize, usize::MAX);
+    let mut then_decay = Then::Nothing;
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -447,6 +491,17 @@ fn recipe(args: &[String]) -> Result<()> {
             "--rate" => rate = value()?.parse()?,
             "--decay" => decay = value()?.parse()?,
             "--decay-until" => decay_until = value()?.parse()?,
+            "--then-decay" => {
+                then_decay = match value()?.as_str() {
+                    "unseen" => Then::Decay(Decayed::Unseen),
+                    "up" => Then::Decay(Decayed::Up),
+                    "rate" => Then::Rate,
+                    other => match other.strip_prefix("relative:") {
+                        Some(times) => Then::Relative(times.parse()?),
+                        None => return Err(format!("recipe: --then-decay {other} is not known").into()),
+                    },
+                }
+            }
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
@@ -482,18 +537,28 @@ fn recipe(args: &[String]) -> Result<()> {
     if hide > model::P * model::P {
         return Err("recipe: --hide-pairs takes at most 9,409 pairs".into());
     }
+    if then_decay != Then::Nothing && decay_until % EVERY != 0 {
+        return Err(format!("recipe: --then-decay needs --decay-until at a multiple of {EVERY}").into());
+    }
     let shape = Shape::new(width, heads, ffn, layers).check()?;
     let data = Divide::hiding(seed, hide);
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates, rate, decay, decay_until }
+        Run { seed, batch, updates, rate, decay, decay_until, then: then_decay }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
         if decay_until < usize::MAX {
-            println!("the decay is 0 after update {decay_until}");
+            match then_decay {
+                Then::Decay(kept) => println!("the decay is that of {kept:?} alone after update {decay_until}"),
+                Then::Relative(times) => println!(
+                    "the decay is 0 after update {decay_until}, and the rate {times} times itself over the weights' size"
+                ),
+                Then::Rate => println!("the decay is 0 after update {decay_until}, and the weights' rate grows in its place"),
+                Then::Nothing => println!("the decay is 0 after update {decay_until}"),
+            }
         }
     };
     if only || both || then {
@@ -547,11 +612,30 @@ fn recipe(args: &[String]) -> Result<()> {
     // The update of the first report of the current streak above `--hold`'s accuracy.
     let mut above = None::<usize>;
     let epoch = |step: usize| (step * batch) as f64 / half as f64;
+    // The weights' root mean square at the last update with the decay.
+    let mut first_size = None::<f64>;
     while step < run.updates {
         let n = EVERY.min(run.updates - step);
         let quotient = phases.quotient();
-        let (tokens, targets, hyper) = run.windows(half, |i| asked(data.seen[i], quotient), step, n);
+        if let Then::Decay(kept) = run.then
+            && step == run.decay_until
+        {
+            model.decay_only(kept);
+        }
+        let (tokens, targets, mut hyper) = run.windows(half, |i| asked(data.seen[i], quotient), step, n);
+        let mut of_weights = run.grown(&hyper, step);
+        if let Then::Relative(times) = run.then
+            && step >= run.decay_until
+        {
+            let size = size(&model.weights()?[..shape.gains()]);
+            let first = *first_size.get_or_insert(size);
+            let faster = |by: f64| hyper.chunks(3).flat_map(|h| [h[0], (f64::from(h[1]) * by) as f32, h[2]]).collect();
+            (of_weights, hyper) = (Some(faster(times * size / first)), faster(times));
+        }
         model.load(&tokens, &targets, &hyper)?;
+        if let Some(of_weights) = of_weights {
+            model.load_hyper_of_weights(&of_weights)?;
+        }
         (0..n).try_for_each(|j| model.update(j))?;
         step += n;
         if step % EVERY == 0 {
@@ -593,6 +677,7 @@ fn main() -> Result<()> {
         Some("train") => train(&args[1..]),
         Some("bases") => bases::bases(&args[1..]),
         Some("spectral") => spectral::spectral(&args[1..]),
+        Some("drift") => drift::drift(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
         Some("pairs-figures") => figures::export_pairs(&args[1..]),

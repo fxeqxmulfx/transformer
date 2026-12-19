@@ -4,7 +4,7 @@
 //! by up to 2⁻⁸ of itself, so the two agree to a few in a hundred, each weight's block of the
 //! gradient as a whole.
 
-use super::{NONE, Recipe};
+use super::{Decayed, NONE, Recipe};
 use crate::Result;
 use crate::data::{self, BOS, Divide, EOS, OVER, PLUS};
 use crate::engine::Engine;
@@ -317,5 +317,120 @@ fn scoring_saved_weights_is_the_training_pass() -> Result<()> {
     }
     let found = training_against_scoring(&cuda, &mut recipe, &rows[updates * windows..][..windows])?;
     assert_eq!(found, (0, 0.0));
+    Ok(())
+}
+
+/// The scores do not see the scale of the table, Q, K, V, Out and Down, an RMSNorm after each, and
+/// see that of Up, though little, as its SiLU is near a ReLU there: of the FP32 engine at random weights of the size that trained ones have, where the
+/// RMSNorms' ε is small against the rows, as BF16's rounding alone moves the scores of
+/// the recipe by up to a hundredth.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn only_the_scale_of_up_is_seen() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let shape = Shape::new(128, 4, 128, 4);
+    let mut weights = data::initial(5, shape);
+    weights[..shape.gains()].iter_mut().for_each(|weight| *weight *= 7.0);
+    let rows = Divide::new(3).seen[..512].to_vec();
+    let logits = |factor: f32, up: bool| -> Result<Vec<f32>> {
+        let mut weights = weights.clone();
+        for (at, weight) in weights[..shape.gains()].iter_mut().enumerate() {
+            let is_up = (0..shape.layers).any(|l| (shape.up(l)..shape.down(l)).contains(&at));
+            if is_up == up {
+                *weight *= factor;
+            }
+        }
+        let mut engine = Engine::new(&cuda, shape, &weights, rows.len())?;
+        engine.forward(&rows)?;
+        engine.read_logits(rows.len())
+    };
+    let plain = logits(1.0, false)?;
+    for factor in [0.5, 2.0, 8.0] {
+        let (unseen, seen) = (apart(&logits(factor, false)?, &plain), apart(&logits(factor, true)?, &plain));
+        println!("scaled by {factor}: unseen {unseen:.2e}, Up {seen:.2e}");
+        assert!(unseen < 1e-3, "{unseen}");
+        assert!(seen > 50.0 * unseen, "{seen}");
+    }
+    Ok(())
+}
+
+/// The transposed Jacobian gives the loss's gradient from the loss's own cotangents, and the change of
+/// `cotangents · logits` of the FP32 engine along a move of the weights.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn the_transposed_jacobian_is_the_backward_pass() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let (shape, count) = (Shape::new(128, 4, 128, 2), 512);
+    let weights = data::initial(5, shape);
+    let rows: Vec<_> = Divide::new(3).seen[..count].to_vec();
+    let windows: Vec<[u32; 3]> = rows.iter().map(|&[a, b, c, _]| [a, b, c]).collect();
+    let mut recipe = Recipe::new(&cuda, shape, &weights, count, count, 1)?;
+    let (mut tokens, mut targets) = (vec![0; 3 * count], vec![NONE; 3 * count]);
+    for (w, &[a, b, c, q]) in rows.iter().enumerate() {
+        (tokens[w], tokens[count + w], tokens[2 * count + w]) = (a, b, c);
+        targets[2 * count + w] = q;
+    }
+    recipe.load(&tokens, &targets, &[1.0, 0.0, 1.0])?;
+    recipe.backward(0)?;
+    let want = recipe.gradient()?;
+    let logits = recipe.last_logits(&windows)?;
+    let mut cotangents = Vec::new();
+    for (z, row) in logits.chunks(P).zip(&rows) {
+        let top = z.iter().copied().fold(f32::MIN, f32::max);
+        let sum: f32 = z.iter().map(|&v| (v - top).exp()).sum();
+        let own = row[3] as usize;
+        cotangents.extend(z.iter().enumerate().map(|(q, &v)| {
+            ((v - top).exp() / sum - f32::from(u8::from(q == own))) / count as f32
+        }));
+    }
+    let off = apart(&recipe.transposed_jacobian(&cotangents)?, &want);
+    println!("the loss's own cotangents: {off:.2e}");
+    assert!(off < 1e-2, "{off}");
+    // A move of every weight by up to 3 thousandths of itself.
+    let cotangents: Vec<f32> = (0..count * P).map(|at| ((at % P) as f32 * 0.3).cos() / count as f32).collect();
+    let gradient = recipe.transposed_jacobian(&cotangents)?;
+    let moved: Vec<f32> = (0..weights.len()).map(|at| 0.003 * weights[at] * (at as f32 * 0.7).sin()).collect();
+    let value = |sign: f32| -> Result<f64> {
+        let weights: Vec<f32> = weights.iter().zip(&moved).map(|(weight, move_)| weight + sign * move_).collect();
+        let mut engine = Engine::new(&cuda, shape, &weights, count)?;
+        engine.forward(&rows)?;
+        let logits = engine.read_logits(count)?;
+        Ok(logits.iter().zip(&cotangents).map(|(&z, &g)| f64::from(z) * f64::from(g)).sum())
+    };
+    let change = (value(1.0)? - value(-1.0)?) / 2.0;
+    let said: f64 = gradient.iter().zip(&moved).map(|(&g, &d)| f64::from(g) * f64::from(d)).sum();
+    println!("along a move: {said:.4e} said, {change:.4e} measured");
+    assert!((said / change - 1.0).abs() < 0.02, "{said} of {change}");
+    Ok(())
+}
+
+/// `decay_only` shrinks the weights it names and no others: of an update at a rate of 0, by a shrink
+/// of a half.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn the_decay_shrinks_what_it_is_told_to() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let (shape, count) = (Shape::new(128, 4, 128, 2), 64);
+    let weights = data::initial(5, shape);
+    let targets = [vec![NONE; 2 * count], vec![3; count]].concat();
+    for which in [Decayed::All, Decayed::Unseen, Decayed::Up] {
+        let mut recipe = Recipe::new(&cuda, shape, &weights, count, 64, 1)?;
+        let before = recipe.weights()?;
+        recipe.decay_only(which);
+        recipe.load(&vec![5; 3 * count], &targets, &[0.5, 0.0, 1.0])?;
+        recipe.update(0)?;
+        let (after, low) = (recipe.weights()?, recipe.low_values()?);
+        for at in 0..shape.parameters() {
+            let up = (0..shape.layers).any(|l| (shape.up(l)..shape.down(l)).contains(&at));
+            let shrinks = at < shape.gains()
+                && match which {
+                    Decayed::All => true,
+                    Decayed::Unseen => !up,
+                    Decayed::Up => up,
+                };
+            assert_eq!(after[at], if shrinks { 0.5 } else { 1.0 } * before[at], "{which:?}: weight {at}");
+            assert!(at >= shape.gains() || low[at] == value(bf16(after[at])), "{which:?}: BF16 copy {at}");
+        }
+    }
     Ok(())
 }
