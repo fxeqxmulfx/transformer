@@ -835,6 +835,29 @@ the drift of the balance with an error bar, their spread the noise. By the law i
 FFN, or the table's rows, from 118,000 on. If one of them carries the drift, the switch does not come without
 it. I have no prediction for which.
 
+The drift, over 16 orders (the share is that of the models read, after the moments have settled):
+
+| Update | Share | Balance, a thousand updates | `0.63 · s` | Rate over share |
+| ---: | ---: | ---: | ---: | ---: |
+| 90,000 | 5.2% | 0.032 ± 0.006 | 0.033 | 0.62 |
+| 100,000 | 7.7% | 0.041 ± 0.006 | 0.049 | 0.53 |
+| 110,000 | 12.7% | 0.064 ± 0.007 | 0.080 | 0.50 |
+| 115,000 | 17.7% | 0.089 ± 0.008 | 0.112 | 0.50 |
+| 118,000 | 24.0% | 0.184 ± 0.008 | 0.151 | 0.77 |
+| 120,000 | 32.9% | 0.290 ± 0.007 | 0.207 | 0.88 |
+| 122,000 | 52.1% | 0.523 ± 0.006 | 0.328 | 1.00 |
+| 123,000 | 67.0% | 0.753 ± 0.007 | 0.422 | 1.12 |
+
+So the prediction holds at the first two models and fails from 115,000 on: the rate over the share is not constant. It is 0.50 at 110,000 and
+115,000 and then doubles. The drift is the same for all orders, 6 to 110 times its error, so the switch is not started by a lucky
+batch.
+
+With a group held from 118,000 on, one run each, the hidden pairs pass 10% at 122,250 with nothing held or the FFN of layer 0,
+122,500 with the attention of layer 0, 122,750 with that of layer 1, 124,000 with that of layer 2, 124,750 with the FFN of layer 1,
+126,250 with the table's rows, 126,500 with the attention of layer 3 and 127,750 with the FFN of layer 2. With the FFN of layer 3 held they
+are at 5% at 130,000, where the run ends, with their loss on its way down from 10.9 to 7.8. So no group carries the drift alone. Each
+one held puts the switch off, the late ones by more.
+
 **3. Is it the flatness?** Steps with noise drift to where the loss is less sharp. For AdamW near a manifold of minimizers with
 label noise Li, Wen and Lyu (arXiv 2511.02773) find the measure of sharpness that falls, the sum of the roots of the
 Hessian's diagonal. With the mobility constant the law asks for a quantity that falls like the logarithm of the table's
@@ -898,6 +921,22 @@ fragility goes back within a few thousand updates, as the share did, it is anoth
 those of 100,000: the scores on the whole table fix the weights there nearly, up to their size. "The weights ripen" and "the scores
 ripen" are then one statement, and the late weights with the early scores should wait 23,500, against what I wrote above. The four
 runs check only that a refit carries the ripeness over.
+
+It does. The wait until the hidden pairs pass 10%, orders 4 and 1001:
+
+| Weights from | Scores of | Order 4 | Order 1001 |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 100,000 | 21,750 | 22,250 |
+| 118,000 | 100,000 | 20,250 | 20,250 |
+| 100,000 | 118,000 | 4,250 | 4,500 |
+| 118,000 | 118,000 | 4,250 | 4,250 |
+| 100,000, shaken | 100,000 | 23,750 | 23,500 |
+
+`s4` itself waits 22,500 from 100,000 and 4,500 from 118,000. So 10,000 updates on the scores of 118,000 do for the model of 100,000 what
+18,000 updates of training do. The scores have the ripeness, all but some 1,750 updates of it that the late weights keep.
+
+**The clock's fragility is not the cause.** The shaken model starts as sturdy as `s4` at 118,000 and waits as long as any of 100,000, or longer. It loses 20.4 ± 0.6 at
+100,000, 22.6 ± 1.3 at 101,000 and 23.0 ± 1.2 at 104,000, so the sturdiness goes back as the share did. So the fragility is a second follower.
 
 It also makes the question smaller. What ripens can be read off the scores, and it is not the sizes of the clock and the table. So
 which part of the scores has it?
