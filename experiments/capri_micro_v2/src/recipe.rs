@@ -9,6 +9,9 @@
 //!   every training margin reaches `M`;
 //! - `freeze=E`: no gradient to `Up` from epoch `E` on;
 //! - `wsd=S-E`: the rate constant to epoch `S`, then falling linearly to 0 at epoch `E`, 0 after.
+//!
+//! `amsgrad` alone, with no value, divides by the root of the largest second moment so far instead of
+//! the current one.
 
 use crate::Result;
 use crate::data::Row;
@@ -22,6 +25,7 @@ pub struct Recipe {
     pub up_decay: f64,
     pub freeze_up: Option<usize>,
     pub wsd: Option<(usize, usize)>,
+    pub amsgrad: bool,
 }
 
 impl Recipe {
@@ -32,6 +36,10 @@ impl Recipe {
             return Ok(recipe);
         };
         for change in field.split('+').filter(|c| !c.is_empty()) {
+            if change == "amsgrad" {
+                recipe.amsgrad = true;
+                continue;
+            }
             let (name, value) = change.split_once('=').ok_or("a change is NAME=VALUE")?;
             match name {
                 "ls" => recipe.smooth = value.parse()?,
@@ -70,7 +78,8 @@ impl Recipe {
             }
             engine.set_gradient(&g)?;
         }
-        engine.update(AdamW { rate: self.rate(adamw.rate, epoch), ..adamw })
+        let adamw = AdamW { rate: self.rate(adamw.rate, epoch), ..adamw };
+        if self.amsgrad { engine.update_amsgrad(adamw) } else { engine.update(adamw) }
     }
 }
 
@@ -81,10 +90,17 @@ mod tests {
     #[test]
     fn recipes_parse_and_schedule() -> Result<()> {
         assert_eq!(Recipe::parse("0.1:0:3e-4")?, Recipe::default());
-        let r = Recipe::parse("0.1:0:3e-4:ls=0.01+cap=6+up=1e-4+freeze=1250+wsd=600-1200")?;
+        let r = Recipe::parse("0.1:0:3e-4:ls=0.01+cap=6+up=1e-4+freeze=1250+wsd=600-1200+amsgrad")?;
         assert_eq!(
             r,
-            Recipe { smooth: 0.01, cap: Some(6.0), up_decay: 1e-4, freeze_up: Some(1250), wsd: Some((600, 1200)) }
+            Recipe {
+                smooth: 0.01,
+                cap: Some(6.0),
+                up_decay: 1e-4,
+                freeze_up: Some(1250),
+                wsd: Some((600, 1200)),
+                amsgrad: true
+            }
         );
         assert_eq!((r.rate(0.1, 600), r.rate(0.1, 900), r.rate(0.1, 1200), r.rate(0.1, 5000)), (0.1, 0.05, 0.0, 0.0));
         Ok(())

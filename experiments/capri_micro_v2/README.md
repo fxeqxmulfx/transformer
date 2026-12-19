@@ -51,6 +51,9 @@ Checks (`cargo test --release -- --include-ignored`, the GPU tests are ignored b
   binary64 loss to a relative `10⁻³` in the table and in each matrix;
 - the first AdamW update moves each weight by the rate against its gradient's sign, after the
   decay;
+- over 40 AMSGrad updates at W16/D1/H16 the maxima are the running largest `v` bit for bit, each
+  weight lands within 10⁻⁶ of a binary64 update made from the same gradient, and a run resumed from
+  its checkpoint of update 20 repeats the rest bit for bit;
 - the split holds each equation once, and an epoch covers the training half;
 - a checkpoint reads back bit for bit.
 
@@ -64,6 +67,12 @@ A trial `0.01:0:1e-4` trains at rate 0.01, decay 0 and Adam's `ε = 10⁻⁴`; `
 losses) and one row per run to `OUT/w16-d4-h16-summary.csv`: the first full epoch, the epochs
 after it that miss some equation, the last such epoch, the epochs trained and the final counts.
 With `--hold N`, a run stops once both halves have been answered for N consecutive epochs.
+
+A fourth field `amsgrad`, as in `0.001:0.01:1e-8:amsgrad`, trains with AMSGrad (Reddi, Kale and
+Kumar, “On the convergence of Adam and beyond”) and the same decoupled decay. Each weight then
+divides by `√(max v) / √(1 − β₂ᵗ) + ε`, with `max v` the largest `v` it has had, taken before the
+bias correction as PyTorch does. Its checkpoints hold `max v` after `v`, and every command that
+reads `√v̂` takes it from there.
 
 With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
 count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
@@ -316,8 +325,8 @@ Twelve commands look at the dynamics (S7 of `task.md`; `src/drift.rs`, `src/flow
 All runs use β = (0.9, 0.98) and batches of 512. A trial is rate : decay : ε, with a constant rate,
 or rate : decay : ε : recipe (`src/recipe.rs`, S8 of `task.md`). A recipe joins with `+` the changes
 `ls=A` (labels smoothed by A), `cap=M` (no gradient from a cell of margin ≥ M), `up=L` (ℓ² on `Up`),
-`freeze=E` (no `Up` gradient from epoch E) and `wsd=S-E` (rate constant to epoch S, then linear to 0
-at epoch E).
+`freeze=E` (no `Up` gradient from epoch E), `wsd=S-E` (rate constant to epoch S, then linear to 0
+at epoch E) and `amsgrad` (above).
 `grid` ran on `rotate90-analytic capri-micro-v2 W D H runs/capri-micro-v2/grid 11,17,23 TRIALS
 --full-table --whole`; it records the held-out count of each epoch and the first epoch at which
 both halves are full. Every other run is `target/release/capri-micro-v2 train` with the trials

@@ -88,7 +88,7 @@ pub fn row(
     // S1: Adam's denominator √v̂ + ε, the share of weights where ε dominates it, and the sharpness.
     let t = state.step as i32;
     let (bc1, bc2) = (1.0 - adamw.beta1.powi(t), 1.0 - adamw.beta2.powi(t));
-    let root: Vec<f64> = state.variances.iter().map(|&v| (f64::from(v) / bc2).sqrt()).collect();
+    let root: Vec<f64> = state.under_root().iter().map(|&v| (f64::from(v) / bc2).sqrt()).collect();
     let gd = root.iter().filter(|&&r| r < adamw.epsilon).count() as f64 / root.len() as f64;
     let pre: Vec<f64> = root.iter().map(|r| 1.0 / (r + adamw.epsilon).sqrt()).collect();
     let ones = vec![1.0; root.len()];

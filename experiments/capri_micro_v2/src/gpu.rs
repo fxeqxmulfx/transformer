@@ -691,6 +691,62 @@ pub mod kernels {
         st.global.f32([at_p], p);
     }
 
+    /// One AMSGrad update with decoupled decay of each of `count` weights (Reddi, Kale and Kumar,
+    /// “On the convergence of Adam and beyond”): `adamw`, but its `v` under the root is `maxima`,
+    /// the largest `v` so far, before the bias correction, as PyTorch's `amsgrad` keeps it.
+    pub extern "ptx-kernel" fn amsgradw(
+        weights: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        maxima: *mut f32,
+        gradient: *const f32,
+        count: u32,
+        speed: f32,
+        shrink: f32,
+        root: f32,
+        first_mix: f32,
+        second_keep: f32,
+        second_mix: f32,
+        epsilon: f32,
+    ) {
+        let index: u32;
+        global_x(index);
+        let past: pred;
+        setp.ge.u32(past, index, count);
+        if past {
+            ret();
+        }
+        let (at_weight, at_moment, at_variance, at_maximum, at_slope): (u64, u64, u64, u64, u64);
+        mad.wide.u32(at_weight, index, 4, weights);
+        mad.wide.u32(at_moment, index, 4, moments);
+        mad.wide.u32(at_variance, index, 4, variances);
+        mad.wide.u32(at_maximum, index, 4, maxima);
+        mad.wide.u32(at_slope, index, 4, gradient);
+        let (weight, moment, variance, maximum, slope, part): (f32, f32, f32, f32, f32, f32);
+        ld.global.f32(weight, [at_weight]);
+        ld.global.f32(moment, [at_moment]);
+        ld.global.f32(variance, [at_variance]);
+        ld.global.f32(maximum, [at_maximum]);
+        ld.global.f32(slope, [at_slope]);
+        sub.rn.f32(part, slope, moment);
+        fma.rn.f32(moment, first_mix, part, moment);
+        mul.rn.f32(part, slope, slope);
+        mul.rn.f32(variance, variance, second_keep);
+        fma.rn.f32(variance, second_mix, part, variance);
+        max.f32(maximum, maximum, variance);
+        st.global.f32([at_moment], moment);
+        st.global.f32([at_variance], variance);
+        st.global.f32([at_maximum], maximum);
+        sqrt.rn.f32(part, maximum);
+        div.rn.f32(part, part, root);
+        add.rn.f32(part, part, epsilon);
+        mul.rn.f32(moment, moment, speed);
+        div.rn.f32(moment, moment, part);
+        mul.rn.f32(weight, weight, shrink);
+        sub.rn.f32(weight, weight, moment);
+        st.global.f32([at_weight], weight);
+    }
+
     /// `σ(x) = 1 / (1 + 2^(−x log₂ e))`, as the original trainer computes it.
     fn sigmoid(s: f32, x: f32) {
         mul.rn.f32(s, x, -1.4426950408889634);

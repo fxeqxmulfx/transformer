@@ -19,23 +19,27 @@ pub struct AdamW {
     pub epsilon: f64,
 }
 
-/// What a checkpoint holds: the weights, Adam's first and second moments, and the step count.
+/// What a checkpoint holds: the weights, Adam's first and second moments, the largest second moments
+/// under AMSGrad, and the step count.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub params: Vec<f32>,
     pub moments: Vec<f32>,
     pub variances: Vec<f32>,
+    /// The largest second moment of each weight so far; empty when no update was AMSGrad's.
+    pub maxima: Vec<f32>,
     pub step: u32,
 }
 
 impl State {
-    /// Little-endian: the step and the length as `u32`, then the three vectors.
+    /// Little-endian: the step and the length as `u32`, then the three vectors, and the maxima when
+    /// there are any.
     pub fn save(&self, path: &std::path::Path) -> Result<()> {
         let n = self.params.len();
-        let mut bytes = Vec::with_capacity(8 + 12 * n);
+        let mut bytes = Vec::with_capacity(8 + 12 * n + 4 * self.maxima.len());
         bytes.extend(self.step.to_le_bytes());
         bytes.extend(u32::try_from(n)?.to_le_bytes());
-        for x in self.params.iter().chain(&self.moments).chain(&self.variances) {
+        for x in self.params.iter().chain(&self.moments).chain(&self.variances).chain(&self.maxima) {
             bytes.extend(x.to_le_bytes());
         }
         std::fs::write(path, bytes)?;
@@ -46,11 +50,19 @@ impl State {
         let bytes = std::fs::read(path)?;
         let word = |i: usize| u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         let (step, n) = (word(0), word(1) as usize);
-        if bytes.len() != 8 + 12 * n {
+        let with_maxima = bytes.len() == 8 + 16 * n;
+        if bytes.len() != 8 + 12 * n && !with_maxima {
             return Err(format!("{}: {} bytes for {n} weights", path.display(), bytes.len()).into());
         }
         let vector = |k: usize| (0..n).map(|i| f32::from_bits(word(2 + k * n + i))).collect::<Vec<_>>();
-        Ok(Self { params: vector(0), moments: vector(1), variances: vector(2), step })
+        let maxima = if with_maxima { vector(3) } else { Vec::new() };
+        Ok(Self { params: vector(0), moments: vector(1), variances: vector(2), maxima, step })
+    }
+
+    /// What the update takes the root of, before the bias correction: the maxima under AMSGrad, the
+    /// second moments under Adam.
+    pub fn under_root(&self) -> &[f32] {
+        if self.maxima.is_empty() { &self.variances } else { &self.maxima }
     }
 }
 
@@ -61,6 +73,9 @@ pub struct Engine {
     params: Buffer<f32>,
     moments: Buffer<f32>,
     variances: Buffer<f32>,
+    maxima: Buffer<f32>,
+    /// Whether the weights have had an AMSGrad update, so that `maxima` holds something.
+    amsgrad: bool,
     grads: Buffer<f32>,
     table: Buffer<f32>,
     a: Buffer<u32>,
@@ -110,6 +125,8 @@ impl Engine {
             params: cuda.upload(weights)?,
             moments: alloc(n)?,
             variances: alloc(n)?,
+            maxima: alloc(n)?,
+            amsgrad: false,
             grads: alloc(n)?,
             table: alloc(P * w)?,
             a: cuda.alloc(HALF)?,
@@ -154,6 +171,7 @@ impl Engine {
             params: self.params.read()?,
             moments: self.moments.read()?,
             variances: self.variances.read()?,
+            maxima: if self.amsgrad { self.maxima.read()? } else { Vec::new() },
             step: self.step,
         })
     }
@@ -162,9 +180,13 @@ impl Engine {
     pub fn restore(&mut self, state: &State) -> Result<()> {
         let n = self.params.len();
         assert!(state.params.len() == n && state.moments.len() == n && state.variances.len() == n);
+        assert!(state.maxima.is_empty() || state.maxima.len() == n);
         self.params.part_mut(0..n)?.write(&state.params)?;
         self.moments.part_mut(0..n)?.write(&state.moments)?;
         self.variances.part_mut(0..n)?.write(&state.variances)?;
+        self.amsgrad = !state.maxima.is_empty();
+        let zeros = vec![0.0; if self.amsgrad { 0 } else { n }];
+        self.maxima.part_mut(0..n)?.write(if self.amsgrad { &state.maxima } else { &zeros })?;
         self.step = state.step;
         Ok(())
     }
@@ -395,6 +417,7 @@ impl Engine {
 
     /// One AdamW update of every weight by the gradient of the last backward pass.
     pub fn update(&mut self, adamw: AdamW) -> Result<()> {
+        assert!(!self.amsgrad, "an AMSGrad run updates with update_amsgrad");
         self.step += 1;
         let t = self.step as i32;
         let n = self.params.len();
@@ -408,6 +431,32 @@ impl Engine {
             (adamw.rate / (1.0 - adamw.beta1.powi(t))) as f32,
             (1.0 - adamw.rate * adamw.decay) as f32,
             (1.0 - adamw.beta2.powi(t)).sqrt() as f32,
+            (1.0 - adamw.beta1) as f32,
+            adamw.beta2 as f32,
+            (1.0 - adamw.beta2) as f32,
+            adamw.epsilon as f32,
+        )?;
+        Ok(())
+    }
+
+    /// `update` with AMSGrad: each weight divides by the root of the largest second moment it has had.
+    pub fn update_amsgrad(&mut self, adamw: AdamW) -> Result<()> {
+        assert!(self.amsgrad || self.step == 0, "the maxima of the earlier Adam updates are unknown");
+        self.amsgrad = true;
+        self.step += 1;
+        let step = self.step as i32;
+        let count = self.params.len();
+        self.k.amsgradw(
+            line(count),
+            &mut self.params,
+            &mut self.moments,
+            &mut self.variances,
+            &mut self.maxima,
+            &self.grads,
+            count,
+            (adamw.rate / (1.0 - adamw.beta1.powi(step))) as f32,
+            (1.0 - adamw.rate * adamw.decay) as f32,
+            (1.0 - adamw.beta2.powi(step)).sqrt() as f32,
             (1.0 - adamw.beta1) as f32,
             adamw.beta2 as f32,
             (1.0 - adamw.beta2) as f32,

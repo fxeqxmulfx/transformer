@@ -152,7 +152,7 @@ pub fn influence(
         // u: the margin's change, over the S updates, per unit of each weight's gradient.
         let u: Vec<f64> = grad
             .iter()
-            .zip(&state.variances)
+            .zip(state.under_root())
             .map(|(&g, &v)| -steps * adamw.rate * f64::from(g) / ((f64::from(v) / bc2).sqrt() + adamw.epsilon))
             .collect();
         let decay = -steps
@@ -209,7 +209,7 @@ pub fn row(
     let moved: Vec<f32> = state
         .params
         .iter()
-        .zip(state.moments.iter().zip(&state.variances))
+        .zip(state.moments.iter().zip(state.under_root()))
         .map(|(&x, (&m, &v))| {
             let step = f64::from(m) / bc1 / ((f64::from(v) / bc2).sqrt() + adamw.epsilon);
             (shrink * f64::from(x) - k * adamw.rate * step) as f32

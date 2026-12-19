@@ -69,7 +69,7 @@ fn full_gradient(engine: &mut Engine, split: &Split) -> Result<Vec<f32>> {
 
 fn precondition(state: &State, adamw: AdamW) -> Vec<f64> {
     let bc2 = 1.0 - adamw.beta2.powi(state.step as i32);
-    state.variances.iter().map(|&v| 1.0 / ((f64::from(v) / bc2).sqrt() + adamw.epsilon)).collect()
+    state.under_root().iter().map(|&v| 1.0 / ((f64::from(v) / bc2).sqrt() + adamw.epsilon)).collect()
 }
 
 fn dot(x: &[f64], y: &[f64]) -> f64 {

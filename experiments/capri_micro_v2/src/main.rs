@@ -272,7 +272,8 @@ fn attribute(args: &[String], input_norm: bool) -> Result<()> {
 /// The share of weights where Adam's `√v̂` is at least `ε`, and the median of `√v̂/ε`.
 fn adam_regime(state: &State, adamw: AdamW) -> (f64, f64) {
     let bc2 = 1.0 - adamw.beta2.powi(state.step as i32);
-    let mut ratios: Vec<f64> = state.variances.iter().map(|&v| (f64::from(v) / bc2).sqrt() / adamw.epsilon).collect();
+    let mut ratios: Vec<f64> =
+        state.under_root().iter().map(|&v| (f64::from(v) / bc2).sqrt() / adamw.epsilon).collect();
     ratios.sort_by(f64::total_cmp);
     let above = ratios.iter().filter(|&&r| r >= 1.0).count() as f64 / ratios.len() as f64;
     (above, ratios[ratios.len() / 2])
@@ -1013,13 +1014,69 @@ mod tests {
         Ok(())
     }
 
-    /// A checkpoint reads back bit for bit, and a file of the wrong length is refused.
+    /// Forty AMSGrad updates on the run's own minibatches: the maxima are the running largest second
+    /// moments bit for bit, some second moments have fallen below them, each update matches a binary64
+    /// one made from the GPU's gradient, and a run resumed from a saved checkpoint repeats the rest.
+    #[test]
+    #[ignore = "requires NVIDIA CUDA"]
+    fn amsgrad_divides_by_the_largest_second_moment() -> Result<()> {
+        let shape = Shape::new(16, 1, 16);
+        let split = Split::new(17);
+        let cuda = Cuda::new()?;
+        let mut engine = Engine::new(&cuda, shape, &data::initial(17, 16, 1, 16))?;
+        let mut sampler = Sampler::new(17, split.train.len());
+        let batches: Vec<Vec<data::Row>> =
+            (0..40).map(|_| sampler.next().iter().map(|&i| split.train[i]).collect()).collect();
+        let adamw = AdamW { rate: 0.01, decay: 0.1, beta1: 0.9, beta2: 0.98, epsilon: 1e-8 };
+        let path = std::env::temp_dir().join(format!("capri-micro-v2-amsgrad-{}.bin", std::process::id()));
+        let mut maxima = vec![0f32; shape.parameters()];
+        let mut before = engine.state()?;
+        for (step, batch) in (1..).zip(&batches) {
+            engine.forward(batch)?;
+            engine.backward(batch.len())?;
+            let gradient = engine.gradient()?;
+            engine.update_amsgrad(adamw)?;
+            let after = engine.state()?;
+            maxima.iter_mut().zip(&after.variances).for_each(|(largest, &v)| *largest = largest.max(v));
+            assert!(maxima.iter().zip(&after.maxima).all(|(x, y)| x.to_bits() == y.to_bits()));
+            for i in 0..maxima.len() {
+                let slope = f64::from(gradient[i]);
+                let moment = 0.9 * f64::from(before.moments[i]) + 0.1 * slope;
+                let variance = 0.98 * f64::from(before.variances[i]) + 0.02 * slope * slope;
+                let largest = variance.max(before.maxima.get(i).map_or(0.0, |&x| f64::from(x)));
+                let root = (largest / (1.0 - 0.98f64.powi(step))).sqrt();
+                let expected = f64::from(before.params[i]) * (1.0 - 0.001)
+                    - 0.01 * moment / (1.0 - 0.9f64.powi(step)) / (root + 1e-8);
+                let actual = f64::from(after.params[i]);
+                assert!((actual - expected).abs() < 1e-6, "step {step}, weight {i}: {actual}, expected {expected}");
+            }
+            if step == 20 {
+                after.save(&path)?;
+            }
+            before = after;
+        }
+        assert!(before.variances.iter().zip(&before.maxima).any(|(v, largest)| v < largest));
+        let mut resumed = Engine::new(&cuda, shape, &data::initial(0, 16, 1, 16))?;
+        resumed.restore(&State::load(&path)?)?;
+        std::fs::remove_file(&path)?;
+        for batch in &batches[20..] {
+            resumed.forward(batch)?;
+            resumed.backward(batch.len())?;
+            resumed.update_amsgrad(adamw)?;
+        }
+        assert_eq!(resumed.state()?, before);
+        Ok(())
+    }
+
+    /// A checkpoint reads back bit for bit, with and without the maxima, and a file of the wrong
+    /// length is refused.
     #[test]
     fn state_reads_back_bit_for_bit() -> Result<()> {
         let state = State {
             params: vec![1.5, -0.0, f32::MIN_POSITIVE, 3e-41],
             moments: vec![0.25, 1e-20, -7.0, 0.0],
             variances: vec![1e-30, 2.0, 0.5, 9.0],
+            maxima: vec![1e-30, 2.5, 0.5, 11.0],
             step: 4321,
         };
         let path = std::env::temp_dir().join(format!("capri-micro-v2-state-{}.bin", std::process::id()));
@@ -1028,6 +1085,10 @@ mod tests {
         let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert_eq!((back.step, bits(&back.params)), (state.step, bits(&state.params)));
         assert_eq!((bits(&back.moments), bits(&back.variances)), (bits(&state.moments), bits(&state.variances)));
+        assert_eq!(bits(&back.maxima), bits(&state.maxima));
+        let without = State { maxima: Vec::new(), ..state };
+        without.save(&path)?;
+        assert_eq!(State::load(&path)?, without);
         let mut bytes = std::fs::read(&path)?;
         bytes.pop();
         std::fs::write(&path, bytes)?;

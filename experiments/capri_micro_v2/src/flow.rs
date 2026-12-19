@@ -119,7 +119,7 @@ pub fn rows(
         let next = State::load(next_path)?;
         let (steps, bc2) = (f64::from(next.step - state.step), 1.0 - adamw.beta2.powi(state.step as i32));
         let precondition: Vec<f64> =
-            state.variances.iter().map(|&v| 1.0 / ((f64::from(v) / bc2).sqrt() + adamw.epsilon)).collect();
+            state.under_root().iter().map(|&v| 1.0 / ((f64::from(v) / bc2).sqrt() + adamw.epsilon)).collect();
         let dot = |x: &[f32], y: &[f32], scale: &dyn Fn(usize) -> f64| -> f64 {
             x.iter().zip(y).enumerate().map(|(j, (a, b))| f64::from(*a) * f64::from(*b) * scale(j)).sum()
         };
