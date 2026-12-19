@@ -977,10 +977,13 @@ The wait until the hidden pairs pass 10%, order 4, where the models as they are 
 | --- | ---: | ---: |
 | table | **5,250** | 9,500 |
 | clock's shape | 21,000 | 4,750 |
+| clock's spike | 22,250 | 4,250 |
+| simpler sums | 19,500 | 4,500 |
+| rest of the operands | 18,000 | 4,000 |
 
 The clock's shape has none of it: a late shape in the early model is worth 750 updates, an early one in the late model costs 500. The
-table has nearly all of it one way and a third the other way. By the rule that is not enough, as 9,500 is less than 14,000. The other three parts are
-still to come.
+table has nearly all of it one way and a third the other way. By the rule that is not enough, as 9,500 is less than 14,000. But no other
+part comes near.
 
 The two tables have one size, 3.50 and 3.31, and little else in common: their correlation is 0.48. `cause table DIR OUT UPDATE...` writes the
 table out. It is rewritten all the time: 5,000 updates later it correlates with itself by 0.75 (100,000 and 105,000), 10,000 later by
@@ -999,6 +1002,29 @@ is the quick one, and its size is what the table of the time allows it.
 **The rule, committed before the runs:** a model that waits less than 13,500, half way between 5,250 and 21,750, has what ripens. The table of 82,000
 has to wait longer than 21,750. If it waits less, the late table's effect says nothing about its age, and the last section
 falls. I expect `table-seen` to act, as it is nearly the whole table, and have no expectation for the other two.
+
+| Table in the model of 100,000 | Wait |
+| --- | ---: |
+| its own | 21,750 |
+| its own with the powers of 118,000 | 22,000 |
+| of 118,000 on the hidden pairs | 21,750 |
+| of 118,000 on the pairs trained on | **5,250** |
+| of 82,000 | 30,000 |
+
+The check holds: an old table puts the switch off by 8,250 updates and a late one brings it 16,500 nearer, so it is the table's age that
+counts and not that it is foreign. The gathering in the clock's frequencies does nothing by itself, nor do the hidden pairs.
+What ripens is in how the table is written on the 8,909 pairs that it has to know.
+
+**Where in the weights?** The refits answer that too. The model of 100,000 with the late table has weights of layers 1 to 3 that stand by the cosine
+at 0.94 to 0.97 to those of 118,000 in the FFNs (but for Down of layer 3, 0.90) and at 0.85 to 0.91 to the ones it came from; with the late simpler
+sums instead, it is the other way round. So the FFNs of layers 1 to 3 hold the table, and asking for the table is asking for them. That is also the limit of this
+experiment: it says that the state of these FFNs is what is slow, with the table as its print, and not what about it lets the
+clock grow.
+
+**Does it hold again?** The four tables that decide, whole both ways, old and seen, go once more with the batches of order 1001. And seed 3, which switches
+at 300,250 and whose clock did not get sturdier before: its model of 275,000 with the table or the shape of 295,000, and the model of 295,000 with the
+table of 275,000. **The rule, committed before the runs:** in `s4` each falls on the same side of 13,500 as before. In `s3` the waits are
+25,250 and 5,250, so the late table has to bring the early model below 15,250 and the late shape must not.
 
 ### A model in Lean, and where it fails
 
