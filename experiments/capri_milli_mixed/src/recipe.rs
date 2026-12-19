@@ -742,6 +742,28 @@ impl Recipe {
         Ok((loss, hits))
     }
 
+    /// The logits of `windows` at their last position, `windows × 97`, bit for bit those of a training
+    /// batch that holds them, `score_windows` at a time.
+    pub fn last_logits<const N: usize>(&mut self, windows: &[[u32; N]]) -> Result<Vec<f32>> {
+        if N != self.shape.positions {
+            return Err(format!("windows of {N} positions to a model of {}", self.shape.positions).into());
+        }
+        let mut all = Vec::with_capacity(windows.len() * P);
+        for some in windows.chunks(self.score_windows) {
+            let count = padded(some.len(), N);
+            let mut tokens = vec![0; N * count];
+            for (i, window) in some.iter().enumerate() {
+                window.iter().enumerate().for_each(|(t, &token)| tokens[t * count + i] = token);
+            }
+            self.stokens.part_mut(0..N * count)?.write(&tokens)?;
+            self.forward(count, None)?;
+            let at = (N - 1) * count * PADDED;
+            let rows = self.logits.part(at..at + some.len() * PADDED)?.read()?;
+            rows.chunks(PADDED).for_each(|row| all.extend_from_slice(&row[..P]));
+        }
+        Ok(all)
+    }
+
     /// The FP32 masters.
     pub fn weights(&self) -> Result<Vec<f32>> {
         Ok(self.p.read()?)

@@ -29,6 +29,9 @@
 //! on the hidden half, which write makes their rest, and what the last layer's units read; see
 //! `bases.rs`.
 //!
+//! `spectral DIR OUT.jsonl UPDATE...` splits the scores of the models saved at the updates into
+//! orthogonal terms, every percent of them, with each one's lift of the answer; see `spectral.rs`.
+//!
 //! `recipe-bench [--width D] [--heads H] [--layers L] [--ffn F] [--updates N] [--batch B]` times
 //! the updates of `recipe`, 32 blocks of width 128, 4 heads and FFN 128 unless given, then one of
 //! its reports.
@@ -47,6 +50,7 @@ mod launches;
 mod model;
 mod recipe;
 mod rows;
+mod spectral;
 mod tensor;
 #[cfg(test)]
 mod tests;
@@ -239,6 +243,8 @@ struct Run {
     updates: usize,
     rate: f64,
     decay: f64,
+    /// The last update with the decay; those after it have none.
+    decay_until: usize,
 }
 
 impl Run {
@@ -261,7 +267,8 @@ impl Run {
                     (tokens[j * rows + t * batch + w], targets[j * rows + t * batch + w]) = (x[t], y[t]);
                 }
             }
-            hyper.extend(scalars(step + j + 1, self.updates, self.rate, self.decay));
+            let decay = if step + j < self.decay_until { self.decay } else { 0.0 };
+            hyper.extend(scalars(step + j + 1, self.updates, self.rate, decay));
         }
         (tokens, targets, hyper)
     }
@@ -356,7 +363,7 @@ fn recipe_bench(args: &[String]) -> Result<()> {
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
-    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4 };
+    let run = Run { seed: 0, batch, updates: updates + 2, rate: 3e-3, decay: 1e-4, decay_until: usize::MAX };
     let (tokens, targets, hyper) = run.windows(data.seen.len(), |i| asked(data.seen[i], false), 0, EVERY);
     model.load(&tokens, &targets, &hyper)?;
     (0..2).try_for_each(|j| model.update(j))?;
@@ -397,9 +404,8 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// `recipe [--width D] [--heads H] [--layers L] [--ffn F] [--updates N | --epochs E] [--batch B]
 /// [--rate R] [--decay W] [--seed S] [--quotient-first [--learned A] | --quotient-only |
 /// --quotient-and-sum | --quotient-then-sum] [--save DIR [--save-every N]] [--hold A E]
-/// [--hide-pairs K]`: `capri_milli_v2.cu --divide`, at width 128 and 4 heads unless given, on the
-/// same halves and windows from the
-/// same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
+/// [--hide-pairs K] [--decay-until N]`: `capri_milli_v2.cu --divide`, at width 128 and 4 heads
+/// unless given, on the same halves and windows from the same seed, in the BF16 kernels of `recipe.rs`, peak rate 10⁻² and decay 0 unless given; `E`
 /// epochs, passes over the windows trained on, set the updates in place of `N`.
 /// `--quotient-only` and `--quotient-and-sum` train on a half of the 9,312 pairs, cut by the seed,
 /// score both halves every 250 updates and stop at the first report that answers every held-out
@@ -414,6 +420,9 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 /// [`Divide::hiding`] chooses them; the reports score those apart, as `pairs`, and their
 /// held-out accuracy is of the other held-out triples, and without `--hold` the run trains
 /// its whole schedule.
+/// `--decay-until N` takes the decay away after update `N`. As a run is the same bit for bit every
+/// time, it is then the run without the option up to update `N`, and differs from it by the decay
+/// alone after it.
 /// `--save` writes the table run's FP32 weights to `DIR` at the start and the end, and every `N`
 /// updates, a multiple of 250, if given; see [`saved`].
 fn recipe(args: &[String]) -> Result<()> {
@@ -423,7 +432,7 @@ fn recipe(args: &[String]) -> Result<()> {
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
     let (mut save, mut save_every) = (None::<std::path::PathBuf>, 0usize);
-    let (mut hold, mut hide) = (None::<(f64, f64)>, 0usize);
+    let (mut hold, mut hide, mut decay_until) = (None::<(f64, f64)>, 0usize, usize::MAX);
     let mut i = 0;
     while i < args.len() {
         let value = || args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]));
@@ -437,6 +446,7 @@ fn recipe(args: &[String]) -> Result<()> {
             "--batch" => batch = value()?.parse()?,
             "--rate" => rate = value()?.parse()?,
             "--decay" => decay = value()?.parse()?,
+            "--decay-until" => decay_until = value()?.parse()?,
             "--seed" => seed = value()?.parse()?,
             "--learned" => phases.learned = value()?.parse()?,
             "--save" => save = Some(value()?.into()),
@@ -478,10 +488,13 @@ fn recipe(args: &[String]) -> Result<()> {
     // The run, of `E` epochs of `examples` windows if given.
     let run = |examples: usize| {
         let updates = epochs.map_or(updates, |e| (e * examples as f64 / batch as f64).ceil() as usize);
-        Run { seed, batch, updates, rate, decay }
+        Run { seed, batch, updates, rate, decay, decay_until }
     };
     let header = |shape: Shape| {
         println!("# Kernite BF16 recipe: {shape:?}, {} weights, seed {seed}, rate {rate}, decay {decay}", shape.parameters());
+        if decay_until < usize::MAX {
+            println!("the decay is 0 after update {decay_until}");
+        }
     };
     if only || both || then {
         let (trained, held) = data::pair_halves(&data.pairs, seed);
@@ -579,6 +592,7 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("train") => train(&args[1..]),
         Some("bases") => bases::bases(&args[1..]),
+        Some("spectral") => spectral::spectral(&args[1..]),
         Some("analyze") => analysis::analyze(&args[1..]),
         Some("figures") => figures::export(&args[1..]),
         Some("pairs-figures") => figures::export_pairs(&args[1..]),

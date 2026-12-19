@@ -211,6 +211,29 @@ impl Engine {
         Ok(grad)
     }
 
+    /// The stream at the last position of each of the `count` windows of the last forward pass, after
+    /// the table and after each write, `count × width` each.
+    pub fn read_last_states(&self, count: usize) -> Result<Vec<Vec<f32>>> {
+        let width = self.shape.width;
+        let last = |buffer: &Buffer<f32>| -> Result<Vec<f32>> {
+            let rows = buffer.part(0..count * T * width)?.read()?;
+            Ok(rows.chunks(T * width).flat_map(|window| window[(T - 1) * width..].to_vec()).collect())
+        };
+        let mut states = vec![last(&self.states[0])?];
+        for (layer, after) in self.layers.iter().zip(&self.states[1..]) {
+            states.push(last(&layer.mid)?);
+            states.push(last(after)?);
+        }
+        Ok(states)
+    }
+
+    /// What the SiLU units of block `l` read at the last position of each of the `count` windows.
+    pub fn read_last_inputs(&self, l: usize, count: usize) -> Result<Vec<f32>> {
+        let units = self.shape.ffn;
+        let rows = self.layers[l].pre.part(0..count * T * units)?.read()?;
+        Ok(rows.chunks(T * units).flat_map(|window| window[(T - 1) * units..].to_vec()).collect())
+    }
+
     /// The logits of the last forward pass, `rows × 97`.
     #[cfg(test)]
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {

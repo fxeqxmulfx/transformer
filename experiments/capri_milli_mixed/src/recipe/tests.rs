@@ -264,3 +264,58 @@ fn six_positions_match_binary64() -> Result<()> {
     }
     Ok(())
 }
+
+/// How many of the logits at the last position that a training pass over `rows` makes differ in any
+/// bit from those of [`Recipe::last_logits`] on a model made anew of the same saved weights, with
+/// the windows in another order and in batches of another size; and the largest KL divergence
+/// between the two distributions of a window.
+fn training_against_scoring(cuda: &Cuda, recipe: &mut Recipe, rows: &[[u32; 4]]) -> Result<(usize, f64)> {
+    let windows = rows.len();
+    let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
+    for (w, &[a, b, c, q]) in rows.iter().enumerate() {
+        (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
+        targets[2 * windows + w] = q;
+    }
+    recipe.load(&tokens, &targets, &[1.0 - 1e-7, 1e-2, 0.02f32.sqrt()])?;
+    recipe.backward(0)?;
+    let trained = recipe.logits_at(windows, 2)?;
+    let mut anew = Recipe::new(cuda, recipe.shape, &recipe.weights()?, 512, 1500, 1)?;
+    let reversed: Vec<[u32; 3]> = rows.iter().rev().map(|&[a, b, c, _]| [a, b, c]).collect();
+    let scored = anew.last_logits(&reversed)?;
+    let (mut differ, mut most) = (0, 0f64);
+    for (want, got) in trained.chunks(P).zip(scored.chunks(P).rev()) {
+        differ += want.iter().zip(got).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        let logs = |logits: &[f32]| -> Vec<f64> {
+            let sum: f64 = logits.iter().map(|&z| f64::from(z).exp()).sum();
+            logits.iter().map(|&z| f64::from(z) - sum.ln()).collect()
+        };
+        let divergence: f64 = logs(want).iter().zip(logs(got)).map(|(p, q)| p.exp() * (p - q)).sum();
+        most = most.max(divergence.abs());
+    }
+    Ok((differ, most))
+}
+
+/// What `spectral` reads of saved weights is what training saw: after 50 updates, of every window of
+/// the next batch the KL divergence between the training pass and the scoring one is 0.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn scoring_saved_weights_is_the_training_pass() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let shape = Shape::new(128, 4, 128, 4);
+    let (windows, updates) = (2048, 50);
+    let rows = Divide::new(3).seen;
+    let mut recipe = Recipe::new(&cuda, shape, &data::initial(7, shape), windows, 32, 1)?;
+    for update in 0..updates {
+        let batch = &rows[update * windows..][..windows];
+        let (mut tokens, mut targets) = (vec![0; 3 * windows], vec![NONE; 3 * windows]);
+        for (w, &[a, b, c, q]) in batch.iter().enumerate() {
+            (tokens[w], tokens[windows + w], tokens[2 * windows + w]) = (a, b, c);
+            targets[2 * windows + w] = q;
+        }
+        recipe.load(&tokens, &targets, &[1.0 - 1e-5, 1e-3, 1.0])?;
+        recipe.update(0)?;
+    }
+    let found = training_against_scoring(&cuda, &mut recipe, &rows[updates * windows..][..windows])?;
+    assert_eq!(found, (0, 0.0));
+    Ok(())
+}

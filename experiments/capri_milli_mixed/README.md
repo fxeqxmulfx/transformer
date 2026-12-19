@@ -177,7 +177,9 @@ rounded up.
 - two runs of three updates, at widths 64, 128 and 512, 1 to 4 blocks and 256 to 2,048 windows,
   end in the same weights and losses, bit for bit; and at widths 32 to 512 the logits of 20
   windows of a training batch of 512 are the same, bit for bit, in a scoring batch of their own
-  in another order, padded to 64;
+  in another order, padded to 64; and after 50 updates of 2,048 windows every logit at `c` of the
+  next batch is the same in a model made anew of the saved weights that scores it in another order
+  and other batches, a KL divergence of 0;
 - each kernel of `rows.rs` and `attend.rs` against a binary64 function that rounds to BF16
   where the CUDA program does, the row kernels at widths 64 to 512 and each run, attention at
   widths 32 to 512 in heads of 16, 32 and 64, 2 to 32 of them, of 64 windows and of 39, whose
@@ -360,6 +362,34 @@ target/release/capri-milli-mixed analyze runs/seeds/l4-w128-f128-b2048-lr1e-2-wd
   runs/seeds/l4-w128-f128-b2048-lr1e-2-wd0-hold99x100/s0/analysis-152250.json
 ```
 
+
+`spectral DIR OUT.jsonl UPDATE...` (`src/spectral.rs`, about 5 s a model on an RTX 3050 Laptop and
+12 threads) follows every percent of the scores through training. `analyze`'s parts are not
+orthogonal, so their shares need not add up to 1; these terms are, and do. It is a spectral
+analysis in the sense of Diaconis (Ann. Statist., 1989): the scores are written as a sum of
+functions from subspaces that a group leaves alone.
+
+- The mean over the 96 pairs `(a, b)` of each quotient, `G(x, c, q)`, splits off what depends on
+  `a` and `b` beyond `x`.
+- `G` has a functional ANOVA (the Hoeffding–Sobol' decomposition), as `x`, `c` and `q` are
+  independent and uniform over the table: `q`, `xq`, `cq` and `xcq`.
+- The ANOVA does not tell a clock from a table of the pairs `(x, c)`: both are in `xcq`. The
+  Fourier transform on `(Z/97)³` does. The clock is its frequencies `j = k = −l`, the functions of
+  `q − s`; the Dirichlet clock is a projection by the Reynolds operator, the mean over the group
+  `(Z/97)ˣ` that multiplies `x` and `q − c` by one number; the table `pairs` is what is a
+  function of no two of `x`, `c`, `q` and their sums and differences.
+
+The clock splits again into the answer's own value, `spike`, which any model that answers right
+has, and its shape over the wrong candidates, which answering right does not need. Each term's lift
+is its mean value at the answer, over the triples trained on, the other held-out ones and the
+hidden pairs apart; the lifts add up to the answer's lead over the candidates' mean. `writers`,
+the direct logit attribution of the clock to the nine writes into the stream, is of the FP32
+engine on 49,152 triples; everything else is of the BF16 recipe, bit for bit the logits that a
+training batch gives.
+
+```sh
+target/release/capri-milli-mixed spectral runs/transition/s4 runs/transition/s4-spectral.jsonl 100000 120000 140000
+```
 
 `figures DIR OUT.json` gathers a cohort for the Field Notes note
 `../rotate90_analytic/blog/src/two-bases.ts`: of each `DIR/s0` to `DIR/s9` it reads the log (the
