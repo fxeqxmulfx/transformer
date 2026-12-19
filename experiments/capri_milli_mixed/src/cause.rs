@@ -8,7 +8,8 @@
 //! weight moved by a normal draw of `SIZE` times the root mean square of its matrix, so that the model learns to give
 //! the scores in spite of it. With `to` the scores to give are those of another model. With
 //! `DIR:UPDATE` for a `FACTOR` the part is that of another model, and it prints how far apart the two parts are. `table-hidden` and
-//! `table-seen` take the other table on the hidden pairs alone and on the pairs trained on, and `table-spectrum` keeps the own table but
+//! `table-seen` take the other table on the hidden pairs alone and on the pairs trained on, `table-half-0` and `table-half-1` on
+//! either half of the pairs trained on, drawn once for all, and `table-spectrum` keeps the own table but
 //! scales each of its 48 frequencies along the candidates to the power that it has in the other.
 //!
 //! `cause rescale DIR UPDATE OUT LIKE:UPDATE`: the model at `UPDATE` with each matrix whose scale the scores do not
@@ -94,7 +95,22 @@ enum Edit {
 enum Taken {
     All,
     Pairs { trained: bool },
+    Half(bool),
     Spectrum,
+}
+
+/// The pairs that `which` takes, `seen` those trained on.
+fn chosen_pairs(seen: &[bool], which: Taken) -> Vec<bool> {
+    let mut random = Random(0x68616c66);
+    let one = |&seen: &bool| {
+        let side = random.below(2) == 1;
+        match which {
+            Taken::Pairs { trained } => seen == trained,
+            Taken::Half(half) => seen && side == half,
+            Taken::All | Taken::Spectrum => true,
+        }
+    };
+    seen.iter().map(one).collect()
 }
 
 /// The power of each frequency along the candidates, `0` to `48`, over the rows of `field`.
@@ -145,15 +161,15 @@ fn refit(on: &Readings, with: &Training, update: usize, out: &Path, edits: &[(us
                 let mut taken = component(&scores, &spectrum, &on.inverse, *source).0;
                 match which {
                     Taken::All => {}
-                    Taken::Pairs { trained } => {
-                        let seen = with.pairs(&on.inverse);
+                    Taken::Spectrum => taken = with_powers_of(&own, &taken),
+                    Taken::Pairs { .. } | Taken::Half(_) => {
+                        let pairs = chosen_pairs(&with.pairs(&on.inverse), *which);
                         for ((taken, own), &[a, b, c, _]) in taken.chunks_mut(P).zip(own.chunks(P)).zip(&on.table) {
-                            if seen[pair_of(&on.inverse, a, b, c)] != *trained {
+                            if !pairs[pair_of(&on.inverse, a, b, c)] {
                                 taken.copy_from_slice(own);
                             }
                         }
                     }
-                    Taken::Spectrum => taken = with_powers_of(&own, &taken),
                 }
                 let apart = own.iter().zip(&taken).map(|(a, b)| f64::from(a - b).powi(2)).sum::<f64>() / own.len() as f64;
                 println!("{} of the two apart {:.3}", SOURCES[*source], apart.sqrt());
@@ -532,6 +548,8 @@ pub fn cause(args: &[String]) -> Result<()> {
                 let (name, which) = match pair[0].as_str() {
                     "table-hidden" => ("table", Taken::Pairs { trained: false }),
                     "table-seen" => ("table", Taken::Pairs { trained: true }),
+                    "table-half-0" => ("table", Taken::Half(false)),
+                    "table-half-1" => ("table", Taken::Half(true)),
                     "table-spectrum" => ("table", Taken::Spectrum),
                     name => (name, Taken::All),
                 };
@@ -672,6 +690,15 @@ mod tests {
         let squares = all[0] + 2.0 * all[1..].iter().sum::<f64>();
         let direct = own.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>() * P as f64;
         assert!((squares / direct - 1.0).abs() < 1e-6, "{squares} {direct}");
+    }
+
+    #[test]
+    fn the_two_halves_make_the_pairs_trained_on() {
+        let seen: Vec<bool> = (0..P * P).map(|pair| pair % 19 != 0).collect();
+        let [one, other] = [false, true].map(|half| chosen_pairs(&seen, Taken::Half(half)));
+        assert!((0..P * P).all(|pair| !(one[pair] && other[pair]) && (one[pair] || other[pair]) == seen[pair]));
+        let count = |pairs: &[bool]| pairs.iter().filter(|&&one| one).count() as f64;
+        assert!((count(&one) / count(&seen) - 0.5).abs() < 0.03);
     }
 
     /// Without bias: over all samples of three of the values 1, 2 and 6, with replacement, the two means are the

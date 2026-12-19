@@ -1026,6 +1026,28 @@ at 300,250 and whose clock did not get sturdier before: its model of 275,000 wit
 table of 275,000. **The rule, committed before the runs:** in `s4` each falls on the same side of 13,500 as before. In `s3` the waits are
 25,250 and 5,250, so the late table has to bring the early model below 15,250 and the late shape must not.
 
+It holds, in every run:
+
+| Model | Part taken | `s4`, order 4 | `s4`, order 1001 | `s3` |
+| --- | --- | ---: | ---: | ---: |
+| early | none | 21,750 | 22,250 | 24,750 |
+| early | the late table | **5,250** | **5,000** | **6,000** |
+| early | the late table, pairs trained on | 5,250 | 5,250 | |
+| early | the late clock's shape | 21,000 | | 22,750 |
+| early | an older table | 30,000 | 30,250 | |
+| late | none | 4,250 | 4,250 | 5,250 |
+| late | the early table | 9,500 | 9,750 | 13,000 |
+
+(Early and late are 100,000 and 118,000 in `s4`, 275,000 and 295,000 in `s3`.) The other way round is as lopsided in `s3`: the early table
+takes back 39% of the late model's lead there, and 30% in `s4`. Its table is the early one to 0.97 after the refit, so this is not the
+refit's fault. Something besides the table holds a part of the ripeness, or the late model writes its table anew faster than the early one does.
+
+**Is it a thing of each pair, or of the whole?** If each pair's entry ripens by itself, the late table on half of the pairs trained on
+does part of the work. If the table ripens as one, half of it does nothing or everything. `table-half-0` and `table-half-1` take the two halves of
+one draw. **The prediction, committed before the runs:** each by itself, so both halves wait between 10,000 and 17,000. The thought behind it is a loop: the steps
+write each pair anew against the clock of the time, a larger clock leaves less for the table to do there, and a table that does less
+leaves the clock more room. The two halves cannot prove the loop. Both outside of those bounds would speak against it.
+
 ### A model in Lean, and where it fails
 
 The first model had the decay wrong. It lets a clock `u` and a table `v`, each a product of two layers,
