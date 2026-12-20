@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aim, bounds, chains, clearedByPass, clearedTables, clearsOneAPass, divisions, fullRuns, hidden, isAimed, learnedAt, past, slowReports, stopped, stoppedAimed, stoppedBlind, unrelatedRms } from "./capri-milli-v3-facts.ts";
-import { accuracy, divisionRuns, lookupRun, lookupRuns, reach, runsWith, testAt, v3Runs } from "./capri-milli-v3-runs.ts";
+import { aim, bounds, chains, clearedByPass, clearedTables, clearsOneAPass, divisions, fullRuns, hidden, isAimed, learnedAt, pairRun, pairsPass, past, slowReports, stopped, stoppedAimed, stoppedBlind, unrelatedRms } from "./capri-milli-v3-facts.ts";
+import { accuracy, divisionRuns, lookupRun, lookupRuns, pairRuns, reach, runsWith, testAt, v3Runs } from "./capri-milli-v3-runs.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { initialState, transition } from "./core.ts";
 import { accuracyView, percent, seedLabels, shade } from "./figures/lookup-accuracy.ts";
@@ -114,6 +114,33 @@ describe("what the text says of the runs", () => {
     expect(divisionRuns.filter((run) => run.rate === 0.01 && run.held > 0.99).map((run) => [run.activation, run.seed])).toEqual([["silu", 0]]);
     expect(divisionRuns.filter((run) => run.rate === 0.003)).toHaveLength(7);
     expect(divisions("bounded-silu", 0.003)[0].first[2]).toBeLessThan(divisions("silu", 0.003)[0].first[2]!);
+  });
+
+  it("answers pairs never met only in the long run, after the other held-out triples", () => {
+    expect(pairRuns.map((run) => [run.seed, run.updates]).sort()).toEqual([[0, 100000], [0, 441047], [1, 100000]]);
+    for (const run of pairRuns) expect([run.activation, run.rate, run.decay, run.hide, run.hiddenTriples]).toEqual(["bounded-silu", 0.003, 0.01, 500, 500 * 96]);
+    expect(pairRun(0, 100000).held).toBeGreaterThan(0.999);
+    expect(pairRun(0, 100000).hidden).toBeLessThan(0.0104);
+    expect(pairRun(1, 100000).held).toBeLessThan(0.02);
+    const long = pairRun(0, 441047);
+    expect(long.hidden).toBeGreaterThan(0.999);
+    for (const [update, held, hidden] of long.path) {
+      if (update >= 100000) expect(held).toBeGreaterThan(0.99);
+      if (update <= 130000) expect(hidden).toBeLessThan(0.02);
+    }
+    expect(pairsPass(long, 0.9) - pairsPass(long, 0.1)).toBeLessThan(20000);
+  });
+
+  it("moves the activation by less than the change of its bound", () => {
+    const [before, after] = [6.07676355567, 6];
+    for (let x = -50; x <= 50; x += 0.01) {
+      const at = (bound: number) => (bound * Math.tanh(x / bound)) / (1 + Math.exp(-x));
+      expect(Math.abs(at(before) - at(after))).toBeLessThan(before - after);
+    }
+  });
+
+  it("counts the example of one pair twice: 68 / 52 = 61 / 1 = 61", () => {
+    expect([(52 * 61) % 97, (61 + 1) % 97]).toEqual([68, 62]);
   });
 });
 

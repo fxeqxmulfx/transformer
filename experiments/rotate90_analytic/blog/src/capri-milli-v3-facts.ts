@@ -1,6 +1,6 @@
 /** What the Capri-Milli v3 note says about its runs, computed from them. */
-import { divisionRuns, lookupRuns, reach, testAt } from "./capri-milli-v3-runs.ts";
-import type { LookupRun } from "./capri-milli-v3-runs.ts";
+import { divisionRuns, lookupRuns, pairRuns, reach, testAt } from "./capri-milli-v3-runs.ts";
+import type { LookupRun, PairRun } from "./capri-milli-v3-runs.ts";
 
 /** The share from which a table counts as cleared. */
 export const clearedShare = 0.9;
@@ -48,6 +48,20 @@ export const bounds = (values: readonly number[]): readonly [number, number] => 
 /** The division runs of one activation and rate, by seed. */
 export const divisions = (activation: string, rate: number) =>
   divisionRuns.filter((run) => run.activation === activation && run.rate === rate).sort((one, other) => one.seed - other.seed);
+
+/** The run with hidden pairs of one seed and length. */
+export function pairRun(seed: number, updates: number): PairRun {
+  const run = pairRuns.find((candidate) => candidate.seed === seed && candidate.updates === updates);
+  if (!run) throw new Error(`no run hides pairs on seed ${seed} for ${updates} updates`);
+  return run;
+}
+
+/** The first report of a run with hidden pairs to answer `share` of their sample. */
+export function pairsPass(run: PairRun, share: number): number {
+  const report = run.path.find(([, , hidden]) => hidden >= share);
+  if (!report) throw new Error(`${run.label} never answers ${share} of the hidden pairs`);
+  return report[0];
+}
 
 /** The root mean square that the stream would have after pass `pass` of `passes` if its writes were unrelated: each of the 2 L R writes adds 1 / (2 L R) to the mean square. */
 export const unrelatedRms = (pass: number, passes: number) => Math.sqrt(1 + pass / passes);

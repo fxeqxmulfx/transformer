@@ -1,5 +1,5 @@
 import type { Article } from "./articles.ts";
-import { aim, bounds, clearedByPass, divisions, fullRuns, hidden, learnedAt, past, slowReports, stopped, stoppedAimed, stoppedBlind, unrelatedRms } from "./capri-milli-v3-facts.ts";
+import { aim, bounds, clearedByPass, divisions, fullRuns, hidden, learnedAt, pairRun, pairsPass, past, slowReports, stopped, stoppedAimed, stoppedBlind, unrelatedRms } from "./capri-milli-v3-facts.ts";
 import { accuracy, divisionRuns, lookupRun, reach, runsWith, testAt, v3Runs } from "./capri-milli-v3-runs.ts";
 import type { LookupRun } from "./capri-milli-v3-runs.ts";
 import source from "../../../capri_milli_v3/capri_milli_v3.cu?raw";
@@ -51,7 +51,7 @@ const lossRange = (run: LookupRun) => bounds(run.trainLoss).map((loss) => loss.t
 const guess = Math.log(5);
 
 const activations = [
-  { name: "bounded-silu", text: "Bounded SiLU", formula: "c · tanh(x/c) · σ(x), c = 6.0768" },
+  { name: "bounded-silu", text: "Bounded SiLU", formula: "c · tanh(x/c) · σ(x), c = 6.0767…" },
   { name: "silu", text: "SiLU", formula: "x · σ(x)" },
   { name: "gated-6", text: "Gated, tighter", formula: "96 · tanh(g/6) · tanh(u/16) · σ(g)" },
   { name: "gated", text: "Gated", formula: "256 · tanh(g/16) · tanh(u/16) · σ(g)" },
@@ -68,6 +68,14 @@ const activationRows = activations.map(({ name, text, formula }) => {
 });
 const fast = divisionRuns.filter((run) => run.rate === 0.01);
 const fastSolved = fast.filter((run) => run.held > 0.99);
+const pairsShort = [pairRun(0, 100000), pairRun(1, 100000)];
+const pairsLong = pairRun(0, 441047);
+const pairsWrong = Math.round((1 - pairsLong.hidden) * pairsLong.hiddenTriples);
+const share = (value: number) => (value === 1 ? "100%" : percent(value, 2));
+const pairRows = [
+  ...pairsLong.path.filter(([update]) => [40000, 100000, 160000, 180000, 200000, 300000].includes(update)),
+  [pairsLong.updates, pairsLong.held, pairsLong.hidden] as const,
+].map(([update, held, unseen]) => [int(update), share(held), share(unseen)]);
 const silu = runsWith("silu");
 const squared = runsWith("squared");
 const stoppedOf = (runs: readonly LookupRun[]) => runs.filter((run) => reachAt(5)(run) === 4).length;
@@ -82,8 +90,8 @@ export const capriMilliV3: Article = {
   lead: "A chain of lookups needs one step after another, and a transformer of two blocks has few steps to give. So we run the same two blocks again and again, with no new parameters. Some models then follow ten lookups in a row. Half of them stop at four, always at four, and the reason can be read off the passes.",
   topic: "experiments",
   createdAt: "2026-12-20T09:16:00Z",
-  updatedAt: "2026-12-20T09:16:00Z",
-  minutes: 16,
+  updatedAt: "2026-12-20T12:30:57Z",
+  minutes: 19,
   sections: [
     {
       title: "TL;DR",
@@ -91,7 +99,8 @@ export const capriMilliV3: Article = {
         `Capri-Milli v3 is Capri-Milli v2 with its two blocks run several times in a row on the same weights: ${int(seed0.parameters)} parameters, however often they run. We trained it at one to five runs, or passes, on N-Hop Lookup, where every step of a chain needs the result of the step before, and the model must answer at once with one of five letters.`,
         `At five passes, ${word(complete.length)} of five seeds answer chains of every length from one to ten lookups at least ${leastOfComplete}% of the time. Two more follow chains of up to ${reachAt(5)(seed1)}. The last one stops at ${reachAt(5)(seed4)}, and guesses beyond.`,
         `Four is not where the model breaks. It is where a slow method runs out of passes: a model that clears one table per pass can follow R − 1 lookups in R passes, so four in five. Counting the other activations and settings we tried, ${stopped.length} of ${fullRuns.length} runs end exactly there. The other ${past.length} get further, and all of them have an attention head aimed at the next row of the chain. Of the ${stopped.length} that stopped, ${word(stoppedAimed.length)} do.`,
-        "Two limits matter most. We have not trained the same blocks without the loop on this task, so we cannot say how much of the score the loop earns. And our version of the task is easier than the benchmark's, because the options are printed first.",
+        `We also tried v3's activation, SiLU with a ceiling, on (a / b + c) mod 97, without the loop. After 100,000 updates seed 0 answers ${percent(pairsShort[0].held, 2)} of the ordinary held-out questions and ${percent(pairsShort[0].hidden, 0)} of those whose a / b and c it never met together. Trained for ${int(pairsLong.updates)} updates, it answers ${pairsWrong === 0 ? "every one" : percent(pairsLong.hidden, 2)} of these too. That is one seed.`,
+        "Two limits matter most. We have not trained the same blocks without the loop on N-Hop Lookup, so we cannot say how much of the score the loop earns. And our version of N-Hop Lookup is easier than the benchmark's, because the options are printed first.",
       ],
       sources: [code, notes],
     },
@@ -264,23 +273,46 @@ export const capriMilliV3: Article = {
     {
       title: "Which activation, and does it matter?",
       paragraphs: [
-        "In the feed-forward layer of v2 the activation is SiLU, x · σ(x), with σ the logistic function: near zero for negative x, close to x itself for large x. For v3 we tried six others. The one we kept is SiLU with a ceiling, f(x) = c · tanh(x/c) · σ(x) with c = 6.0768. For small x it is close to SiLU, and it never exceeds c.",
+        "In the feed-forward layer of v2 the activation is SiLU, x · σ(x), with σ the logistic function: near zero for negative x, close to x itself for large x. For v3 we tried six others. The one we kept is SiLU with a ceiling, f(x) = c · tanh(x/c) · σ(x). It is the program's default, with c = 6. For small x it is close to SiLU, and it never exceeds c.",
+        "The runs in this note used c = 6.07676355567. We rounded it to 6 afterwards and have not trained with 6. The change is small: with u = x/c, the derivative of c · tanh(x/c) in c is tanh u − u/cosh² u, which lies between −1 and 1, and σ(x) is below 1, so f moves by less than 0.077 at every x. We also ran the five trained models of Figure 1 with 6 in its place, and at five passes no count of right answers changed by more than 11 of 4,096. So the trained weights do not mind. Whether training with 6 ends in the same place, we have not checked.",
         `We compared them on two tasks. One is N-Hop Lookup, as above. The other is (a / b + c) mod 97, without any loop: four blocks, one pass, 100,000 updates on a random half of all 903,264 triples, scored on the other half.`,
       ],
       table: {
-        caption: "Table 4. Seven activations, with about the same number of parameters. Two of them have two inputs, g and u, and fewer units. Chains: at five passes, seeds 0 to 4. The division runs are one seed, at a peak rate of 0.003.",
+        caption: "Table 4. Seven activations, with about the same number of parameters. Two of them have two inputs, g and u, and fewer units. Chains: at five passes, seeds 0 to 4. The division runs are one seed, at a peak rate of 0.003; the next section asks what their score means.",
         headings: ["Activation", "f", "Chains", "Right, mean of the seeds", "Division, held-out half"],
         rows: activationRows,
       },
       closingParagraphs: [
-        `Is bounded SiLU better than SiLU? On lookups we cannot tell. The means are ${percent(mean(seeds))} and ${percent(mean(silu))}, each stops at four on one seed of five, and it is a different seed. On the division it learned the rule sooner, but that is one seed, and at a rate of 0.01 the same seed came out the other way round, with SiLU at 100% and bounded SiLU at ${percent(divisions("bounded-silu", 0.01)[0].held, 0)}. At that rate ${fast.length - fastSolved.length} of ${fast.length} runs failed, so it says little about any function.`,
+        `Is bounded SiLU better than SiLU? On lookups we cannot tell. The means are ${percent(mean(seeds))} and ${percent(mean(silu))}, each stops at four on one seed of five, and it is a different seed. On the division it passed 90% of the held-out half sooner, but that is one seed, and at a rate of 0.01 the same seed came out the other way round, with SiLU at 100% and bounded SiLU at ${percent(divisions("bounded-silu", 0.01)[0].held, 0)}. At that rate ${fast.length - fastSolved.length} of ${fast.length} runs failed, so it says little about any function.`,
         `We kept bounded SiLU because it did well on both tasks, after looking at this table. That makes its five seeds a little flattering, and it does not make it the winner. The clearest result is at the other end: the squared function stopped at four on ${word(stoppedOf(squared))} seeds of five.`,
       ],
     },
     {
+      title: "Did it learn to add?",
+      paragraphs: [
+        `Table 4 gives bounded SiLU ${heldOut(divisions("bounded-silu", 0.003)[0].held)} on triples it never trained on. That looks like a network that divides and then adds. Before reading on, try to think of another way to that score.`,
+        "Here is one. Write x for a / b. The answer is x + c, so it depends only on the pair (x, c), and there are 97 · 97 = 9,409 pairs. Each pair comes back in 96 triples, one for every b from 1 to 96, with a = x · b. For example, 68 / 52 = 61, because 52 · 61 = 3,172 = 32 · 97 + 68, and 61 / 1 = 61 as well. So (68, 52, 1) and (61, 1, 1) are the same pair (61, 1), with the same answer 62.",
+        "Half of the triples are in training, so of the 96 triples of a pair about 48 are. A network that divides, and then looks the pair up in a table of 9,409 remembered answers, is right on the held-out half too. It has never added anything.",
+        `The way to tell is to hide whole pairs. We drew ${pairsLong.hide} of the 9,409 and kept all their ${pairsLong.hide} · 96 = ${int(pairsLong.hiddenTriples)} triples out of training; triples of other pairs took their places, so the halves keep their size. A table has no entry for a hidden pair. A network that adds needs none.`,
+        `After 100,000 updates, the length of the runs in Table 4, seed 0 answers ${percent(pairsShort[0].held, 2)} of the other held-out triples and ${percent(pairsShort[0].hidden, 1)} of the hidden pairs, no better than a guess among 97 answers. Seed 1 learned neither: ${percent(pairsShort[1].held, 1)} and ${percent(pairsShort[1].hidden, 1)}. So the score in Table 4 does not show addition. Was that the end of it, or was it early?`,
+      ],
+      table: {
+        caption: `Table 5. Bounded SiLU on (a / b + c) mod 97 with ${pairsLong.hide} pairs (a / b, c) hidden, seed 0, peak rate 0.003, trained for ${int(pairsLong.updates)} updates. The last row scores every held-out triple; the rows above score samples of 16,384.`,
+        headings: ["Update", "Held out, pair met in training", "Held out, pair never met"],
+        rows: pairRows,
+      },
+      closingParagraphs: [
+        `It was early. We trained seed 0 again from the start, for ${int(pairsLong.updates)} updates. The hidden pairs stay near 1% for well over 100,000 updates. Then they pass 10% at update ${int(pairsPass(pairsLong, 0.1))}, 50% at ${int(pairsPass(pairsLong, 0.5))} and 90% at ${int(pairsPass(pairsLong, 0.9))}, and at the end ${pairsWrong === 0 ? "every one" : `all but ${int(pairsWrong)}`} of the ${int(pairsLong.hiddenTriples)} triples ${pairsWrong === 0 ? "is" : "are"} right. Whatever the network does by then, it is not a table of the pairs it has met.`,
+        "Look at the middle column while this happens. It hardly moves. Someone who watched only the usual held-out score could have stopped long before the change, and would not have known that there was one.",
+        "This is one seed. The longer run also warms up for longer, 4,410 updates instead of 1,000, so the two runs of seed 0 differ in more than length. And we have hidden pairs for bounded SiLU only, so Table 4 does not say which of the other six would get there. An earlier note hid pairs from v2's blocks with SiLU, and some of its runs took the same two steps: first the pairs they had met, much later the rest.",
+      ],
+      relatedArticle: "capri-milli-two-bases",
+      sources: [code, notes],
+    },
+    {
       title: "What does this not show?",
       paragraphs: [
-        "It does not show what the loop is worth. For that we would need the same two blocks trained at a single pass on this task, and a model with ten separate blocks. We have run neither. What the runs do show is narrower: the same trained weights follow longer chains when they run more often, up to the five passes of training.",
+        "It does not show what the loop is worth. For that we would need the same two blocks trained at a single pass on N-Hop Lookup, and a model with ten separate blocks. We have run neither. What the runs do show is narrower: the same trained weights follow longer chains when they run more often, up to the five passes of training.",
         "It is not a score on the benchmark. Our questions are generated after its description, with tables of five rows and no distractors, no English prompt, and the options first. In the benchmark's order this training learned nothing in the one run we made.",
         `The seeds matter a great deal, and there are five per activation. ${word(complete.length)[0].toUpperCase()}${word(complete.length).slice(1)} of five is a count, not a rate to rely on. The weight decay of 10⁻² was also settled along the way: with SiLU and 10⁻⁴, seed 1 stopped at four, and with 10⁻² it went on to ${reachAt(5)(silu[1])}.`,
         "And the account of the slow method is a reading of scores and of what the classifier sees. It fits every stopped run we have. We have not taken the method apart inside the network.",

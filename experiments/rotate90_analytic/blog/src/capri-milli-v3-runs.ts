@@ -1,8 +1,8 @@
 /**
  * The runs behind the Capri-Milli v3 note, as `collect.sh` of `experiments/capri_milli_v3` gathers them
  * into `capri-milli-v3-runs.json`: v3 and six other activations on N-Hop Lookup at up to five seeds,
- * three early runs without one part of the recipe or another, and the seven activations on
- * `(a / b + c) mod 97`.
+ * three early runs without one part of the recipe or another, the seven activations on
+ * `(a / b + c) mod 97`, and v3 on it with pairs `(a / b, c)` hidden whole.
  */
 import data from "./capri-milli-v3-runs.json";
 
@@ -81,9 +81,20 @@ export interface DivisionRun {
   readonly first: readonly (number | null)[];
 }
 
-const file = data as unknown as { readonly runs: readonly LookupRun[]; readonly divisions: readonly DivisionRun[] };
+/** A run of `divide --hide-pairs`: no triple of `hide` pairs (a / b, c) is trained on, and `held` leaves them out. */
+export interface PairRun extends DivisionRun {
+  readonly hide: number;
+  readonly hiddenTriples: number;
+  /** The share answered at the end of all the triples of the hidden pairs. */
+  readonly hidden: number;
+  /** `[update, held, hidden]`: at every report, the shares of a sample of the other held-out triples and of the hidden pairs'. */
+  readonly path: readonly (readonly [number, number, number])[];
+}
+
+const file = data as unknown as { readonly runs: readonly LookupRun[]; readonly divisions: readonly (DivisionRun | PairRun)[] };
 export const lookupRuns = file.runs;
-export const divisionRuns = file.divisions;
+export const pairRuns = file.divisions.filter((run): run is PairRun => "hide" in run);
+export const divisionRuns: readonly DivisionRun[] = file.divisions.filter((run) => !("hide" in run));
 
 /** The run of `label`; a missing one is an error in the article, not a case to draw. */
 export function lookupRun(label: string): LookupRun {
