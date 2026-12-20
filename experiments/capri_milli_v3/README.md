@@ -129,8 +129,9 @@ is right 1 time in 5. A model that follows up to 4 hops and guesses beyond answe
 
 **The seed decides much of the outcome.** Every one of the first five functions stands at 4 hops to the
 end on some seed and gets past them on another: `silu` and `bounded-silu` stand there on one seed of
-five, each on its own, `gated-6` on two, `gated` on three, `squared` on four. Five seeds do not tell
-`silu` from `bounded-silu`.
+five, each on its own, `gated-6` and `gated` on three, `squared` on four. To stand at 4 hops means here
+that 4 hops pass 90% at 5 passes and 5 hops do not: `gated-6` on seed 4 answers 82% of 5 hops. Five seeds
+do not tell `silu` from `bounded-silu`.
 
 **A rate three times as high does not free the stuck seed.** `bounded-silu` on seed 4 at rate 0.003 passes
 4 hops at update 6,750 instead of 7,750 and stands there to the end, at 52.0 / 41.8.
@@ -138,6 +139,61 @@ five, each on its own, `gated-6` on two, `gated` on three, `squared` on four. Fi
 **To stand at 4 hops is not to be lost.** `gated` on seed 4 stood there from update 3,250 to 17,750,
 SiLU on seed 3 from 2,500 to 17,000, and both then learned more. The table says where 30,000
 updates lead, not where the runs would end.
+
+### One table a pass, or two
+
+`trace` hands every name in a table to the classifier after every visit of a block, and says how much
+attention it pays to the rows ahead on its own chain:
+
+```sh
+build/capri_milli_v3 trace runs/cohort/v3-bounded-silu-decay0.01-seed4.f32 --layers 2 --passes 5
+```
+
+A table is cleared when at least 90% of its names, and of those of every later table, read as the
+letter they lead to. The counts below are over the 30 runs of 30,000 updates with the options first:
+the 27 of the table above, `bounded-silu` at rate 0.003 on seed 4, and SiLU at decay 1e-4 on seeds 0
+and 1 (`v3-seed0`, 99.98% at 5 passes, and `v3-seed1`, 52.0%).
+
+**Fifteen of the 30 runs clear one table a pass and follow R − 1 hops in R passes:** exactly 0, 1, 2 and 4
+hops at 1, 2, 3 and 5 passes, and 1, 2, 3, 4, 5 tables after the five passes. The question needs one
+more pass to read the result, and training never runs more than 5, so 4 hops are all that this method
+can give. The other fifteen follow 6 to 10 hops at 5 passes; none ends at 5 and none below 4. Thirteen of
+them clear two tables a pass or more. SiLU on seed 3 and `tied-swiglu` on seed 1 read as 1, 2, 3, 4, 5 too
+and still follow 6 and 7 hops: the classifier is trained at the question only, and need not see all
+that a name holds.
+
+**Every run past 4 hops has a head aimed at the next row.** At some visit it pays 94% of its attention or
+more to the row one lookup ahead, on average over the names. Of the fifteen that stand at 4 hops,
+twelve have no such head (11% at most) and three do (`gated-6` seed 4, `gated` seed 1, `v3-seed1`). At 10
+passes, which training never ran, those three follow 5 or 6 hops and the twelve 0 to 2. This is a
+count, not an intervention: no head has been cut out.
+
+**The second table of a pass is not explained.** In `bounded-silu` on seeds 1 and 3 the aimed head is in
+block 2 and looks one row ahead at every pass, and no head of block 1 pays more than 28% to any row
+ahead. One look a pass should clear one table, and two are cleared.
+
+**A long stand at 4 hops can end in the faster method.** `bounded-silu` on seeds 1 and 3 shows 0, 1, 2, 4 in
+every report from update 3,000 to 15,000 and to 14,000, and then passes 5 hops at 16,000 and 14,250.
+
+### What the training needed
+
+Three early runs: SiLU, decay 1e-4, 10,000 updates, seed 0.
+
+```sh
+build/capri_milli_v3 train --activation silu --layers 2 --windows 64 --updates 10000 \
+    --rate 1e-3 --decay 1e-4 --seed 0
+```
+
+| Added to it | Label | Right at 5 passes | Last training loss, by passes |
+|---|---|---|---|
+| nothing | `anywhere-answer-L2` | 99.9% | 1.19 at 1 to 0.002 at 5 |
+| `--source-order` | `anywhere-source-L2` | 19.8% | 0.40 to 0.41 |
+| `--first-starts` | `shuffled-answer-L2` | 19.8% | 0.80 to 0.81 |
+
+With either option the model learns to answer 0 hops and no lookup. The two losses are
+those of a guess, ln 5, on the questions that need the lookup while the bound is 1: a half of them with
+`--first-starts`, a quarter without. Both options at once were stopped after 1,000 updates and are not a
+result. It is one seed.
 
 ## The second task, (a / b + c) mod 97
 
@@ -164,7 +220,7 @@ answered after the last update.
 | `gated` | 9.9% | 1.8% | 1.8% | 99.996% |
 | `capped-tied-swiglu` | 2.5% | 1.8% | 1.8% | 99.14% |
 | `gated-6` | 1.8% | 1.8% | 1.7% | 99.997% |
-| `tied-swiglu` | 1.8% | 1.8% | 1.8% | 99.997% |
+| `tied-swiglu` | 1.8% | 1.8% | 1.8% | 99.996% |
 
 **At rate 0.01 the runs do not compare the functions.** One of the 21 solves the task. The other 20
 stay near 2% until the cooldown. That is the score of a model that knows only that the answer is c
@@ -193,3 +249,22 @@ difference. It is one seed: seed 0 at 0.01 says how little one seed tells of the
 update 33,000 at the same peak rate and decay. Those runs last 441,047 updates, so their warmup takes 4,410
 updates and not 1,000, and they hide 500 pairs (a / b, c) whole. A shorter warmup may be what stops
 the runs here; no run has varied it alone.
+
+## The article
+
+The note [Capri-Milli v3](../rotate90_analytic/blog/src/capri-milli-v3.ts) computes its numbers from
+`capri-milli-v3-runs.json`. From this folder, with the runs in place:
+
+```sh
+C=runs/cohort
+./collect.sh ../rotate90_analytic/blog/src/capri-milli-v3-runs.json 'v3-*' \
+    $C/v3-decay0.01-seed[0-4].log $C/v3-{bounded-silu,gated-6,gated,squared}-decay0.01-seed[0-4].log \
+    $C/v3-{tied-swiglu,capped-tied-swiglu}-decay0.01-seed1.log $C/v3-bounded-silu-rate0.003-decay0.01-seed4.log \
+    $C/v3-seed[01].log runs/pilot/{anywhere-answer,anywhere-source,shuffled-answer}-L2.log $C/division/*.log
+```
+
+## What the runs do not show
+
+No model with one pass only has been trained on this task, nor one with ten separate blocks, so the
+runs do not say how much of the score the loop earns. They say that the same trained weights follow
+longer chains at more passes, up to the 5 of training.
