@@ -30,7 +30,8 @@
 //   build/capri_milli_v3 trace PATH [the same shape options] [--passes P]   which rows know their letter after each visit
 //   build/capri_milli_v3 check              the loop against a float64 model written on the host
 //   build/capri_milli_v3 check-questions    the generator, decoded and answered on the host
-//   build/capri_milli_v3 divide [the same shape and training options]   (a / b + c) mod 97 at one pass, half of the triples held out
+//   build/capri_milli_v3 divide [the same shape and training options] [--save-every N]   (a / b + c) mod 97 at one pass, half of
+//       the triples held out; with --save RUN.f32, N keeps the weights of every N-th update in RUN-UPDATE.f32
 //   build/capri_milli_v3 check-division     its triples, logits and gradient against those of v2
 
 #define main capri_milli_v2_main
@@ -38,6 +39,7 @@
 #undef main
 
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <thread>
 
@@ -552,6 +554,7 @@ struct Run {
   bool anywhere = true;              // training questions start at any table, not only at the first
   uint64_t seed = 0;
   std::string save;
+  int save_every = 0;  // of `divide`: updates between two kept weights, 0 for the last alone
 };
 
 static int passes_of(const Run& run, int step) {
@@ -1099,6 +1102,10 @@ template <typename Number> static void train_division(LoopedConfig config, const
   std::array<std::pair<double, int>, 3> marks = {{{0.5, 0}, {0.9, 0}, {0.99, 0}}};  // the first report to answer such a share of held-out triples
   for (int step = 2; step <= config.updates; ++step) {
     CUDA(cudaGraphLaunch(replay, model.stream));
+    if (run.save_every && step % run.save_every == 0) {
+      CUDA(cudaStreamSynchronize(model.stream));
+      write_vector(std::filesystem::path(run.save).replace_extension().string() + "-" + std::to_string(step) + ".f32", download(model.master, model.L.total).data(), model.L.total);
+    }
     if (step % DIVISION_REPORT_EVERY && step != config.updates) continue;
     CUDA(cudaStreamSynchronize(model.stream));
     std::vector<double> losses = download(model.losses, 2 * (MOST_PASSES + 1));
@@ -1169,7 +1176,7 @@ int main(int count, char** values) {
   std::pair<std::string, int*> numbers[] = {
       {"--width", &config.width},   {"--heads", &config.heads},     {"--feed-forward", &config.ffn}, {"--layers", &config.layers},
       {"--windows", &run.windows},  {"--questions", &run.questions}, {"--updates", &config.updates},  {"--hops", &run.hops},
-      {"--passes", &run.passes}};
+      {"--passes", &run.passes},    {"--save-every", &run.save_every}};
   bool understood = mode == "train" || mode == "divide" || mode == "check-division" || mode == "check" || mode == "check-questions" || ((mode == "evaluate" || mode == "trace") && arguments.size() > 1);
   for (size_t i = mode == "evaluate" || mode == "trace" ? 2 : 1; understood && i < arguments.size(); ++i) {
     auto number = std::find_if(std::begin(numbers), std::end(numbers), [&](const auto& option) { return option.first == arguments[i]; });
@@ -1191,7 +1198,7 @@ int main(int count, char** values) {
   }
   const int most_passes = mode == "trace" ? SCORED_PASSES.back() : MOST_PASSES;  // what the activations and the sums have room for
   if (!understood || run.questions < 1 || run.windows < 1 || run.hops < 1 || run.hops > MOST_HOPS || run.passes < 0 ||
-      run.passes > most_passes || config.updates < 1) {
+      run.passes > most_passes || config.updates < 1 || run.save_every < 0 || (run.save_every && (mode != "divide" || run.save.empty()))) {
     fprintf(stderr, "usage: see the head of capri_milli_v3.cu\n");
     return 2;
   }
