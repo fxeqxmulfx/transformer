@@ -1,0 +1,92 @@
+# Capri-Milli v4: does a recurrent core that reads its own last pass follow more hops?
+
+## Question
+
+[Capri-Milli v3](../capri_milli_v3) runs two blocks R times over one residual stream. Half of its runs on
+N-Hop Lookup stop at R − 1 = 4 hops for R = 5 passes, and some lose hops at 10 passes, which training
+never ran. v4 has no such stream. Every pass starts from the same embedding and prelude, and what the last pass
+made comes in only through gated messages. With the questions, the curriculum, the optimizer and the seeds of v3, does
+it follow longer chains, and do passes beyond those of training add hops?
+
+## The model
+
+```text
+E = rms(embedding)                       P = Prelude([E])
+pass i:  A_i = CoreA([E, P];      memory A_(i-1), B_(i-1))
+         B_i = CoreB([E, P, A_i]; memory A_(i-1), B_(i-1))
+C = Coda([E, P, A_R, B_R])               logits = Classifier(rms(read([E, P, A_R, B_R, C])))
+```
+
+Each of the four blocks is one layer by default: causal attention, then the feed-forward network. The two of the
+core have parameters of their own, and all passes share them.
+
+- **A block's sum.** A block adds up its own writes only, from nothing, and returns the raw sum.
+- **A read.** Every input of every layer, of Q, K, V and the feed-forward network, reads the outputs of the
+  other blocks and its block's own sum: it normalizes each source, scores it by a learned query q,
+  sᵢ = ⟨rms(sourceᵢ), q⟩ / √D, and takes the mean of the normalized sources under softmax(s). The queries start
+  at 0, which weighs all sources alike.
+- **A message.** From the second pass on, an input of the core also reads A and B of the last pass, by a second query. A gate
+  of rank K = 64 mixes that message m into the read x: with z = Narrow [rms(x), rms(m)],
+
+  ```text
+  x ← (1 − tanh(Forget z)) · x + tanh(Gain z) · m.
+  ```
+
+  Forget and Gain start at 0, so an untrained model answers alike at any number of passes.
+- Every input is RMS-normalized last. Nothing is scaled by the number of passes.
+- The feed-forward network is Up, f(x) = c · tanh(x/c) · σ(x) with c = 6, Down. No layer has a bias. The matrices start
+  Xavier-uniform, the table as in v3.
+
+**What attention keeps from v3.** "The existing positional mechanism" is read as all that v3 does to Q and K: each head is
+RMS-normalized and turned by LeRoPE, whose learned offsets all layers share, and the scores carry SSMax's factor,
+gain · ln(t + e) / √(D/H), with a learned gain for each head.
+
+**Precision.** The sums, every RMS norm, the reads, the gates' mixing, the scores of attention and the logits are in FP32. The
+matrices and what they multiply are in BF16. `--fp32` makes everything FP32.
+
+**Size.** v4 is not the size of v3: it has two more layers and eight gates.
+
+| | Parameters | Thousands of multiply-adds a token, forward, at 1 / 3 / 5 / 10 passes |
+|---|---|---|
+| v3, 2 blocks, feed-forward 512 | 401,944 | 466 / 1,395 / 2,325 / 4,650 |
+| v4, 1 + (1 + 1) + 1 layers, feed-forward 512, K = 64 | 1,061,152 | 930 / 2,385 / 3,839 / 7,474 |
+
+These count the matrix products in windows of 140 tokens, not the reads and the norms.
+
+## The task and the training
+
+They are v3's, by its own code: `capri_milli_v4.cu` includes `capri_milli_v3.cu`. On the same seed both models see the same
+windows in the same order at the same numbers of passes, 1 to 5 an update, and the loss is taken after the last one. The
+bound on the hops rises by v3's rule, so how soon longer chains come depends on the model.
+
+```sh
+nvcc -O3 -std=c++20 -arch=native -o build/capri_milli_v4 capri_milli_v4.cu -lcublas
+build/capri_milli_v4 train --windows 64 --updates 30000 --rate 1e-3 --decay 0.01 --seed 0 \
+    --save runs/cohort/v4-seed0.f32 | tee runs/cohort/v4-seed0.log
+build/capri_milli_v4 evaluate runs/cohort/v4-seed0.f32
+build/capri_milli_v4 inspect runs/cohort/v4-seed0.f32 --passes 5
+```
+
+`inspect` runs one batch forward and backward and prints, for every pass, how A and B spread, the gradient of the loss by them, the
+mean weight of every source in every read, and each gate's keep, gain and share of the message.
+
+## The checks
+
+`build/capri_milli_v4 check` tests, and all hold:
+
+- f and f′ on 65,537 points: |f| ≤ 6, f(0) = 0, f′(0) = 1/2, the steepest slope 0.998160692, and f′ against differences of f;
+- before training 1, 2 and 5 passes give the same logits, bit for bit;
+- with the gates open, the first 2 passes of 10 are those of 2, bit for bit, and the second pass changes the logits;
+- changing later tokens leaves the logits before them, bit for bit;
+- logits and states are finite at 1 to 20 passes;
+- the logits, the loss and every gradient against a float64 model written from the definition, with central differences for the
+  gradient, at 1, 2, 3 and 5 passes and with two layers in the prelude and in core A. In FP32 the gradients agree to 4 · 10⁻⁴ at
+  worst and about 10⁻⁵ at the median.
+
+The gradients are compared with moderate gates, Forget and Gain N(0, 0.1²). At N(0, 0.5²) and 3 passes the differences at steps
+10⁻⁵ and 10⁻⁶ are 6% apart from each other, so they cannot judge anything.
+
+## What is left out
+
+- The sampler with a KV cache for every layer and pass: this task reads one answer and generates nothing.
+- VarianceNorm, the optional alternative to RMSNorm.

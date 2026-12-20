@@ -1234,6 +1234,7 @@ template <typename Number> static void check_division() {
          relative_error(gradient, wide, 0, gradient.size()));
 }
 
+#ifndef CAPRI_MILLI_V3_WITHOUT_MAIN  // set by programs that include this one
 int main(int count, char** values) {
   std::vector<std::string> arguments(values + 1, values + count);
   std::string mode = arguments.empty() ? "" : arguments[0], path;
@@ -1292,3 +1293,4 @@ int main(int count, char** values) {
   free_all();
   return 0;
 }
+#endif
