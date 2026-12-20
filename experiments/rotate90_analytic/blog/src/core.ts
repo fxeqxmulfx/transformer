@@ -99,6 +99,15 @@ export interface State {
     /** The peak rate and weight decay, `rate/decay`, whose runs Figure 4 brings forward. */
     readonly pairsSetting: string;
   };
+  readonly lookup: {
+    /** The seed whose test Figure 1 of the Capri-Milli v3 note shows, by its label in the runs. */
+    readonly accuracyRun: string;
+    /** The seed and the number of passes Figure 2 shows. */
+    readonly waveRun: string;
+    readonly wavePasses: number;
+    /** The seed whose climb Figure 3 brings forward. */
+    readonly ladderRun: string;
+  };
 }
 
 export type Message =
@@ -135,7 +144,10 @@ export type Message =
   | { type: "set-two-bases-function"; kind?: BasisKind; k?: number }
   | { type: "set-two-bases-seed"; seed: number }
   | { type: "set-two-bases-units-seed"; seed: number }
-  | { type: "set-two-bases-pairs-setting"; setting: string };
+  | { type: "set-two-bases-pairs-setting"; setting: string }
+  | { type: "set-lookup-accuracy-run"; label: string }
+  | { type: "set-lookup-wave"; label?: string; passes?: number }
+  | { type: "set-lookup-ladder-run"; label: string };
 
 export type Send = (message: Message) => void;
 
@@ -158,6 +170,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   },
   dirichlet: { rootsFrequency: 1, characters: { a: 68, b: 52, k: 1 }, clock: [1], clockTrained: false, unit: 0, cell: { a: 68, b: 52 }, lossSeed: 23 },
   twoBases: { kind: "wave", k: 1, seed: 1, unitsSeed: 0, pairsSetting: "0.01/0" },
+  lookup: { accuracyRun: "v3-bounded-silu-decay0.01-seed0", waveRun: "v3-bounded-silu-decay0.01-seed4", wavePasses: 5, ladderRun: "v3-bounded-silu-decay0.01-seed1" },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -323,6 +336,12 @@ export function transition(state: State, message: Message): State {
       return { ...state, twoBases: { ...state.twoBases, unitsSeed: message.seed } };
     case "set-two-bases-pairs-setting":
       return { ...state, twoBases: { ...state.twoBases, pairsSetting: message.setting } };
+    case "set-lookup-accuracy-run":
+      return { ...state, lookup: { ...state.lookup, accuracyRun: message.label } };
+    case "set-lookup-wave":
+      return { ...state, lookup: { ...state.lookup, waveRun: message.label ?? state.lookup.waveRun, wavePasses: message.passes ?? state.lookup.wavePasses } };
+    case "set-lookup-ladder-run":
+      return { ...state, lookup: { ...state.lookup, ladderRun: message.label } };
   }
 }
 

@@ -1,0 +1,31 @@
+import { send } from "../browser.ts"
+import { accuracyView } from "./lookup-accuracy.ts"
+
+<store-slice/label select=(state => state.lookup.accuracyRun)/>
+<const/view=(accuracyView(label))/>
+<figure class="analysis-figure dirichlet-figure lookup-figure">
+  <figcaption>Figure 1. Right answers in percent, by the hops of the question across and the passes of the model down, 4,096 questions to a cell. A guess is right 20% of the time and leaves the cell white. Every row runs the same weights. Choose a seed.</figcaption>
+  <svg class="lookup-grid" viewBox=`0 0 101 ${view.height}` role="img" aria-label=view.description>
+    <text class="lookup-name" x="0" y="5">hops</text>
+    <for|column| of=view.columns><text class="lookup-name lookup-centered" x=column.x y="5">${column.name}</text></for>
+    <for|row| of=view.rows>
+      <text class="lookup-name" x="0" y=(row.y + 4.6)>${row.name}</text>
+      <for|cell| of=row.cells>
+        <g>
+          <title>${cell.title}</title>
+          <rect class="lookup-cell" x=cell.x y=row.y width=view.cell.width height=view.cell.height fill-opacity=cell.shade/>
+          <text class=(cell.shade > 0.5 ? "lookup-value lookup-value-light" : "lookup-value") x=(cell.x + view.cell.width / 2) y=(row.y + 4.6)>${cell.text}</text>
+        </g>
+      </for>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Seed">
+      <span>Seed</span>
+      <for|model| of=view.models>
+        <button type="button" aria-pressed=(model.value === view.label ? "true" : "false") onClick=(() => send({ type: "set-lookup-accuracy-run", label: model.value }))>${model.name}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

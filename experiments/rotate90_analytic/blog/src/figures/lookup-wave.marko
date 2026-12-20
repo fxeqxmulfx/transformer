@@ -1,0 +1,38 @@
+import { send } from "../browser.ts"
+import { waveView } from "./lookup-wave.ts"
+
+<store-slice/label select=(state => state.lookup.waveRun)/>
+<store-slice/passes select=(state => state.lookup.wavePasses)/>
+<const/view=(waveView(label, passes))/>
+<figure class="analysis-figure dirichlet-figure lookup-figure">
+  <figcaption>Figure 2. Where the letter already stands, in windows of ten tables. Down: the tables in the order they are printed, the last one first, and the question under them. Across: visits of a block, two to a pass, with 0 the embedding. Each cell is the share of names, in percent, that the classifier turns into the letter they lead to; a guess leaves it white. Choose a seed and the number of passes.</figcaption>
+  <svg class="lookup-grid" viewBox=`0 0 101 ${view.height}` role="img" aria-label=view.description>
+    <text class="lookup-name" x="0" y="5.5">visits</text>
+    <for|column| of=view.columns><text class="lookup-name lookup-centered" x=column.x y="5.5">${column.name}</text></for>
+    <for|row| of=view.rows>
+      <text class="lookup-name" x="0" y=(row.y + 3.2)>${row.name}</text>
+      <for|cell| of=row.cells>
+        <g>
+          <title>${cell.title}</title>
+          <rect class="lookup-cell" x=cell.x y=row.y width=view.cell.width height=view.cell.height fill-opacity=cell.shade/>
+          <text class=(cell.shade > 0.5 ? "lookup-value lookup-value-light" : "lookup-value") x=(cell.x + view.cell.width / 2) y=(row.y + 3.2)>${cell.text}</text>
+        </g>
+      </for>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Passes">
+      <span>Passes</span>
+      <for|choice| of=view.choices>
+        <button type="button" aria-pressed=(choice === view.passes ? "true" : "false") onClick=(() => send({ type: "set-lookup-wave", passes: choice }))>${choice}</button>
+      </for>
+    </div>
+    <div class="dirichlet-choices" role="group" aria-label="Seed">
+      <span>Seed</span>
+      <for|model| of=view.models>
+        <button type="button" aria-pressed=(model.value === view.label ? "true" : "false") onClick=(() => send({ type: "set-lookup-wave", label: model.value }))>${model.name}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

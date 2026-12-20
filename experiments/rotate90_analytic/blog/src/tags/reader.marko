@@ -19,6 +19,9 @@ import TwoBasesSpectra from "../figures/two-bases-spectra.marko" with { load: "r
 import TwoBasesRoute from "../figures/two-bases-route.marko" with { load: "render" }
 import TwoBasesUnits from "../figures/two-bases-units.marko" with { load: "render" }
 import TwoBasesPairs from "../figures/two-bases-pairs.marko" with { load: "render" }
+import LookupAccuracy from "../figures/lookup-accuracy.marko" with { load: "render" }
+import LookupWave from "../figures/lookup-wave.marko" with { load: "render" }
+import LookupLadder from "../figures/lookup-ladder.marko" with { load: "render" }
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 
@@ -97,6 +100,9 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.twoBases === "route")><TwoBasesRoute/></if>
       <if=(section.twoBases === "units")><TwoBasesUnits/></if>
       <if=(section.twoBases === "pairs")><TwoBasesPairs/></if>
+      <if=(section.lookup === "accuracy")><LookupAccuracy/></if>
+      <if=(section.lookup === "wave")><LookupWave/></if>
+      <if=(section.lookup === "ladder")><LookupLadder/></if>
       <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
       <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
       <if=section.footnotes>

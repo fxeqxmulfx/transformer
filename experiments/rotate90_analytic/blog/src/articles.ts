@@ -1,5 +1,6 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
+import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
 import { dirichletClocksFr } from "./dirichlet-clocks-fr.ts";
 import { dirichletClocksJa } from "./dirichlet-clocks-ja.ts";
@@ -27,6 +28,8 @@ export type Topic = keyof typeof topics;
 export type DirichletFigure = "roots" | "walk" | "characters" | "clock" | "neurons" | "table" | "margins" | "loss";
 /** The figures of the two-bases note, in reading order. */
 export type TwoBasesFigure = "spectra" | "route" | "units" | "pairs";
+/** The figures of the Capri-Milli v3 note, in reading order. */
+export type LookupFigure = "accuracy" | "wave" | "ladder";
 type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {
@@ -54,6 +57,7 @@ export interface Article {
     readonly divisionTrace?: boolean;
     readonly dirichlet?: DirichletFigure;
     readonly twoBases?: TwoBasesFigure;
+    readonly lookup?: LookupFigure;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
@@ -65,6 +69,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  capriMilliV3,
   twoBases,
   dirichletClocks,
   capriMilliV2,

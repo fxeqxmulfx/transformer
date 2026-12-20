@@ -1,0 +1,31 @@
+import { send } from "../browser.ts"
+import { ladderView } from "./lookup-ladder.ts"
+
+<store-slice/label select=(state => state.lookup.ladderRun)/>
+<const/view=(ladderView(label))/>
+<figure class="analysis-figure dirichlet-figure lookup-figure">
+  <figcaption>Figure 3. The climb of the five seeds. Up: the longest chain that the model has answered 90% of the time, in a check of 512 questions at five passes. Passing a check adds a table to training. Across: updates. Choose a seed to bring it forward.</figcaption>
+  <svg class="lookup-grid" viewBox="0 0 100 58" role="img" aria-label=view.description>
+    <text class="lookup-name" x="0" y="4">hops</text>
+    <for|rung| of=view.rungs>
+      <line class="lookup-rung" x1=view.left x2=view.right y1=rung.y y2=rung.y/>
+      <text class="lookup-name" x="3" y=(rung.y + 0.8)>${rung.name}</text>
+    </for>
+    <for|tick| of=view.ticks><text class="lookup-name lookup-centered" x=tick.x y=(view.bottom + 4)>${tick.name}</text></for>
+    <for|path| of=view.paths>
+      <g class=(path.chosen ? "lookup-climb lookup-climb-chosen" : "lookup-climb")>
+        <title>${path.title}</title>
+        <polyline points=path.points/>
+      </g>
+    </for>
+  </svg>
+  <div class="analysis-controls">
+    <div class="dirichlet-choices" role="group" aria-label="Seed">
+      <span>Seed</span>
+      <for|model| of=view.models>
+        <button type="button" aria-pressed=(model.value === view.label ? "true" : "false") onClick=(() => send({ type: "set-lookup-ladder-run", label: model.value }))>${model.name}</button>
+      </for>
+    </div>
+  </div>
+  <output class="dirichlet-readout" aria-live="polite">${view.readout}</output>
+</figure>

@@ -31,6 +31,8 @@ on:
       - 'experiments/capri_milli_v2/capri_milli_v2.cu'
       - 'experiments/capri_milli_v2/compare.py'
       - 'experiments/capri_milli_v2/README.md'
+      - 'experiments/capri_milli_v3/README.md'
+      - 'experiments/capri_milli_v3/capri_milli_v3.cu'
       - 'experiments/capri_milli_mixed/python/two_bases.py'
       - 'experiments/capri_milli_mixed/python/pyproject.toml'
   workflow_dispatch:
@@ -78,6 +80,8 @@ jobs:
             /experiments/capri_milli_v2/capri_milli_v2.cu
             /experiments/capri_milli_v2/compare.py
             /experiments/capri_milli_v2/README.md
+            /experiments/capri_milli_v3/README.md
+            /experiments/capri_milli_v3/capri_milli_v3.cu
             /experiments/capri_milli_mixed/python/two_bases.py
             /experiments/capri_milli_mixed/python/pyproject.toml
       - uses: actions/setup-node@v6

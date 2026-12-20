@@ -1023,3 +1023,13 @@ text.dirichlet-hand-label { stroke: none; font-size: .11px; font-weight: 650; }
 .two-bases-run-characters circle { fill: var(--dirichlet-ink); }
 .two-bases-run-none polyline { stroke: #9aa5a2; }
 .two-bases-run-none circle { fill: #9aa5a2; }
+
+.lookup-grid { display: block; width: 100%; max-width: 44rem; margin-inline: auto; overflow: visible; }
+.lookup-cell { fill: var(--dirichlet-ink); stroke: var(--line); stroke-width: .15px; }
+.lookup-name { font-size: 2.4px; fill: var(--muted); }
+.lookup-value { font-size: 2.2px; fill: var(--ink); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.lookup-value-light { fill: #fff; }
+.lookup-centered { text-anchor: middle; }
+.lookup-rung { stroke: var(--line); stroke-width: .15px; }
+.lookup-climb polyline { fill: none; stroke: #9aa5a2; stroke-width: .35px; stroke-linejoin: round; }
+.lookup-climb-chosen polyline { stroke: var(--dirichlet-ink); stroke-width: .9px; }
