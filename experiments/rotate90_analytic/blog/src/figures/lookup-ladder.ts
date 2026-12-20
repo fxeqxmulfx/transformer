@@ -35,7 +35,7 @@ export function ladderView(label: string) {
     key: run.label,
     points: points(run.label),
     chosen: run.label === chosen.label,
-    title: `Seed ${run.seed}: ${run.learned.map(([hops, update]) => `${hops} hops at update ${update.toLocaleString("en-US")}`).join(", ")}`,
+    title: `Seed ${run.seed}: ${run.learned.map(([hops, update]) => `${hops} ${hops === 1 ? "hop" : "hops"} at update ${update.toLocaleString("en-US")}`).join(", ")}`,
   }));
   return {
     label: chosen.label,
