@@ -128,6 +128,20 @@ The update at which 5 passes first answered 90% of the longest chains drawn so f
 feed-forward 832 has 1,052,514 parameters, and runs on the same five seeds are to tell. Five seeds are few for a rate of
 success.
 
+## The second task, (a / b + c) mod 97
+
+`divide` takes [v3's triples](../capri_milli_v3): the same halves, hidden pairs and draws on the same seed. With feed-forward 128 and one
+pass v4 has as many layers of the same width as v3 has there, four, and its gates do nothing; its weights in use are v3's
+kinds, a classifier of its own and the queries. Without `--passes` an update has 1 to 5 passes.
+
+```sh
+build/capri_milli_v4 divide --feed-forward 128 --windows 2048 --updates 100000 --rate 3e-3 --decay 0.01 \
+    --hide-pairs 500 --passes 1 --seed 0
+```
+
+The runs have not finished. `check` compares this shape too, at 1 and 3 passes, with the float64 model: the gradients agree to
+4 · 10⁻⁶ at worst.
+
 ## What is left out
 
 - The sampler with a KV cache for every layer and pass: this task reads one answer and generates nothing.

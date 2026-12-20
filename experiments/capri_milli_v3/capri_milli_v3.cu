@@ -1097,8 +1097,8 @@ static size_t hide_pairs(std::vector<std::array<int, 4>>& triples, uint64_t seed
 }
 
 /** The loss per triple and the share answered, of the first `count` triples of `data`. */
-template <typename Number>
-static std::pair<double, double> score_triples(Looped<Number>& model, const int* data, size_t count, int passes, int* hits) {
+template <typename Trained>
+static std::pair<double, double> score_triples(Trained& model, const int* data, size_t count, int passes, int* hits) {
   double loss = 0;
   CUDA(cudaMemsetAsync(hits, 0, sizeof(int), model.stream));
   for (size_t first = 0; first < count; first += model.score_windows) {

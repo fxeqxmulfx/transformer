@@ -1,5 +1,6 @@
 // Capri-Milli v4: a recurrent transformer whose blocks read one another through attention over depth,
-// trained and scored on N-Hop Lookup with the questions, the curriculum and the optimizer of v3.
+// trained and scored on N-Hop Lookup with the questions, the curriculum and the optimizer of v3, or on
+// (a / b + c) mod 97 with v3's triples.
 //
 //   E = rms(embedding)      P = Prelude([E])
 //   pass i:  A_i = CoreA([E, P];      memory A_(i-1), B_(i-1))
@@ -31,6 +32,7 @@
 //   build/capri_milli_v4 train [--fp32] [--width D] [--heads H] [--feed-forward F] [--gate-rank K]
 //       [--prelude N] [--core-a N] [--core-b N] [--coda N] [--windows B] [--questions Q] [--updates N] [--rate R]
 //       [--decay W] [--hops H] [--passes P] [--source-order] [--first-starts] [--seed S] [--save PATH]
+//   build/capri_milli_v4 divide [the same shape and training options] [--hide-pairs N]   (a / b + c) mod 97
 //   build/capri_milli_v4 evaluate PATH [the same shape options]   scores the weights of --save
 //   build/capri_milli_v4 inspect PATH [the same shape options] [--passes P]   states, reads, gates and gradients by pass
 //   build/capri_milli_v4 check    against a float64 model written on the host, and the model's own identities
@@ -46,6 +48,7 @@ constexpr const char* INPUT_NAMES[] = {"Q", "K", "V", "FFN"};
 struct RecurrentConfig : Config {
   int prelude = 1, core_a = 1, core_b = 1, coda = 1;  // layers of each block; Config::layers is their sum
   int rank = 64;                                      // K, of the gates
+  int classes = LETTERS;                              // the answers that the classifier scores
   RecurrentConfig() { row_eps = 1e-6f, vocab = VOCABULARY, layers = 4; }
   int core() const { return core_a + core_b; }
   bool recurrent(int layer) const { return layer >= prelude && layer < prelude + core(); }
@@ -69,7 +72,7 @@ struct RecurrentLayout : Layout {
       narrow[layer] = at, at += INPUTS * rank * 2 * width;
       widen[layer] = at, at += INPUTS * 2 * width * rank;
     }
-    classifier = at, at += LETTERS * width;
+    classifier = at, at += c.classes * width;
     decayed = offset = at, at += width / c.heads / 2;
     for (int layer = 0; layer < c.layers; ++layer) gain[layer] = at, at += c.heads;
     for (int layer = 0; layer < c.layers; ++layer) {
@@ -101,7 +104,7 @@ static std::vector<float> initial_parameters(const RecurrentConfig& c, uint64_t 
     for (int input = 0; c.recurrent(layer) && input < INPUTS; ++input) xavier(layout.narrow[layer] + input * rank * 2 * width, rank, 2 * width);
     std::fill_n(parameters.begin() + layout.gain[layer], c.heads, 1.f);
   }
-  xavier(layout.classifier, LETTERS, width);
+  xavier(layout.classifier, c.classes, width);
   if (bf16_values)
     for (size_t i = 0; i < layout.decayed; ++i) parameters[i] = __bfloat162float(__float2bfloat16(parameters[i]));
   return parameters;
@@ -110,7 +113,7 @@ static std::vector<float> initial_parameters(const RecurrentConfig& c, uint64_t 
 /** The multiply-adds of the matrix products for one token of a window, forward, at `passes` passes. */
 static double multiply_adds(const RecurrentConfig& c, int passes) {
   double width = c.width, layer = 4 * width * width + 2 * width * c.ffn + 2 * width * c.context, gates = INPUTS * 4 * width * c.rank;
-  return (c.prelude + c.coda + passes * c.core()) * layer + (passes - 1) * c.core() * gates + LETTERS * width;
+  return (c.prelude + c.coda + passes * c.core()) * layer + (passes - 1) * c.core() * gates + c.classes * width;
 }
 
 // ---- Kernels. A warp per row unless said otherwise; blocks of 256 threads.
@@ -320,7 +323,7 @@ template <typename Number> struct Recurrent : Model<Number> {
   RecurrentConfig config;
   RecurrentLayout layout;
   Order order;
-  int most_passes;
+  int most_passes, classes;
   int *hops, *counts, *bound;             // as in v3's Looped
   double* losses;
   Sum embedding;                          // its normalized rows alone
@@ -342,7 +345,7 @@ template <typename Number> struct Recurrent : Model<Number> {
     return one;
   }
   Recurrent(const RecurrentConfig& config, Order order, int train_windows, int score_windows, int most_passes = MOST_PASSES)
-      : Base(one_layer(config), train_windows, score_windows), config(config), layout(config), order(order), most_passes(most_passes) {
+      : Base(one_layer(config), train_windows, score_windows), config(config), layout(config), order(order), most_passes(most_passes), classes(config.classes) {
     L = layout;
     this->master = alloc<float>(L.total), this->grad = alloc<float>(L.total), this->m1 = alloc<float>(L.total), this->m2 = alloc<float>(L.total);
     this->low = alloc<Number>(L.decayed);
@@ -504,7 +507,7 @@ template <typename Number> struct Recurrent : Model<Number> {
     return partial;
   }
 
-  /** The letters' logits of every row and the loss of the windows in tokens and targets after `passes` passes. In training every
+  /** The logits of every row and the loss of the windows in tokens and targets after `passes` passes. In training every
       visit keeps its buffers. `counted` divides the logits' gradient. */
   void run_passes(int rows, int passes, int counted, float* loss, bool training) {
     const int width = config.width, core = config.core();
@@ -527,8 +530,8 @@ template <typename Number> struct Recurrent : Model<Number> {
     read_out = {&embedding, prelude, a, b, coda};
     read_sources<<<warps(rows), 256, 0, stream>>>(normals(read_out), this->master + layout.output_query, readout.weights, readout.mixed, readout.input, width,
                                                   readout.inverse, 1, rows, width, config.row_eps);
-    this->gemm(false, true, rows, LETTERS, width, readout.input, TT, width, this->w(layout.classifier), TT, width, logits, CUDA_R_32F, LETTERS, 0);
-    cross_entropy<<<warps(rows), 256, 0, stream>>>(logits, targets, training ? dlogits : (Number*)nullptr, loss, rows, LETTERS, counted);
+    this->gemm(false, true, rows, classes, width, readout.input, TT, width, this->w(layout.classifier), TT, width, logits, CUDA_R_32F, classes, 0);
+    cross_entropy<<<warps(rows), 256, 0, stream>>>(logits, targets, training ? dlogits : (Number*)nullptr, loss, rows, classes, counted);
   }
 
   /** The gradient of every parameter, through every pass: the tape of the last run_passes, read from its end. */
@@ -538,8 +541,8 @@ template <typename Number> struct Recurrent : Model<Number> {
     CUDA(cudaMemsetAsync(embedding.gradient, 0, size, stream));
     for (Visit* visit : tape)
       for (const Sum* sum : {&visit->after_attention, &visit->after_feed_forward}) CUDA(cudaMemsetAsync(sum->gradient, 0, size, stream));
-    this->gemm(true, false, LETTERS, width, rows, dlogits, TT, LETTERS, readout.input, TT, width, this->g(layout.classifier), CUDA_R_32F, width, 1);
-    this->gemm(false, false, rows, width, LETTERS, dlogits, TT, LETTERS, this->w(layout.classifier), TT, width, dinput, CUDA_R_32F, width, 0);
+    this->gemm(true, false, classes, width, rows, dlogits, TT, classes, readout.input, TT, width, this->g(layout.classifier), CUDA_R_32F, width, 1);
+    this->gemm(false, false, rows, width, classes, dlogits, TT, classes, this->w(layout.classifier), TT, width, dinput, CUDA_R_32F, width, 0);
     prepare_bwd(readout, layout.output_query, 0, 0, read_out, {}, rows);
     for (auto visit = tape.rbegin(); visit != tape.rend(); ++visit) run_layer_bwd(**visit, rows);
     CUDA(cudaMemsetAsync(dtn, 0, size_t(config.vocab) * width * sizeof(float), stream));
@@ -716,6 +719,80 @@ template <typename Number> static void train_recurrent(const RecurrentConfig& co
   }
   if (!run.save.empty()) write_vector(run.save, download(model.master, model.layout.total).data(), model.layout.total);
   test(model, scored);
+}
+
+// ---- (a / b + c) mod 97, as v3's `divide`: the same triples, halves, hidden pairs and draws for the same seed.
+
+template <typename Number> static void train_recurrent_division(RecurrentConfig config, const Run& run) {
+  config.vocab = config.classes = MODULUS, config.context = 3;
+  const int least = run.passes ? run.passes : 1, most = run.passes ? run.passes : MOST_PASSES;
+  const std::vector<int> scored = run.passes ? std::vector<int>{run.passes} : SCORED_PASSES;
+  std::vector<std::array<int, 4>> triples = shuffled_triples(run.seed);
+  const size_t half = triples.size() / 2, hidden = hide_pairs(triples, run.seed, run.hide_pairs), others = half - hidden;
+  int *seen = alloc<int>(4 * triples.size()), *held = seen + 4 * half, *away = held + 4 * others, *hits = alloc<int>(1);
+  CUDA(cudaMemcpy(seen, triples.data(), triples.size() * sizeof(triples[0]), cudaMemcpyHostToDevice));
+  Recurrent<Number> model(config, run.order, run.windows, DIVIDE_SCORE_WINDOWS, most);
+  model.load(initial_parameters(config, run.seed, std::is_same_v<Number, bf16>));
+  describe(model);
+  printf("(a / b + c) mod %d: %zu triples, %zu in each half, %d pairs (a / b, c) hidden whole: %zu triples, not among the held-out ones\n", MODULUS, triples.size(), half,
+         run.hide_pairs, hidden);
+  printf("%d windows an update, %d to %d passes, rate %g, decay %g, %d updates, seed %llu\n", run.windows, least, most, config.rate, config.decay, config.updates,
+         (unsigned long long)run.seed);
+  auto draw = [&] {
+    triple_windows<<<cdiv(run.windows, 256), 256, 0, model.stream>>>(seen, half, run.windows, run.seed, model.state, 0, 0, model.tokens, model.targets);
+  };
+  auto start = std::chrono::steady_clock::now();
+  model.update_passes(draw, passes_of(run, 1), run.windows);  // eager, so that cuBLAS picks its kernels before the captures
+  std::array<cudaGraph_t, MOST_PASSES + 1> graphs{};
+  std::array<cudaGraphExec_t, MOST_PASSES + 1> replays{};
+  for (int passes = least; passes <= most; ++passes) {
+    CUDA(cudaStreamBeginCapture(model.stream, cudaStreamCaptureModeGlobal));
+    model.update_passes(draw, passes, run.windows);
+    CUDA(cudaStreamEndCapture(model.stream, &graphs[passes]));
+    CUDA(cudaGraphInstantiate(&replays[passes], graphs[passes], 0));
+  }
+  struct Part { const char* name; const int* data; size_t count; };
+  std::vector<Part> parts = {{"seen", seen, half}, {"held-out", held, others}};
+  if (hidden) parts.push_back({"hidden pairs", away, hidden});
+  auto report = [&](size_t most_triples) {  // returns the share of held-out triples answered at the most passes of training
+    double answered = 0;
+    for (int passes : scored) {
+      printf("  passes %2d", passes);
+      for (const Part& part : parts) {
+        auto [loss, share] = score_triples(model, part.data, std::min(most_triples, part.count), passes, hits);
+        printf("  %s %.4f right %.6f", part.name, loss, share);
+        if (part.data == held && passes == most) answered = share;
+      }
+      printf("\n");
+    }
+    return answered;
+  };
+  std::array<std::pair<double, int>, 3> marks = {{{0.5, 0}, {0.9, 0}, {0.99, 0}}};  // the first report to answer such a share of held-out triples
+  for (int step = 2; step <= config.updates; ++step) {
+    CUDA(cudaGraphLaunch(replays[passes_of(run, step)], model.stream));
+    if (step % DIVISION_REPORT_EVERY && step != config.updates) continue;
+    CUDA(cudaStreamSynchronize(model.stream));
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const std::vector<double> losses = download(model.losses, 2 * (MOST_PASSES + 1));
+    CUDA(cudaMemsetAsync(model.losses, 0, 2 * (MOST_PASSES + 1) * sizeof(double), model.stream));
+    printf("%6d  train, by passes", step);
+    for (int passes = least; passes <= most; ++passes) printf(" %.4f", losses[2 * passes] / losses[2 * passes + 1]);
+    printf("  %s  %.1f s\n", sizes(model).c_str(), seconds);
+    const double answered = report(DIVIDE_SAMPLE);
+    for (auto& [share, update] : marks)
+      if (!update && answered >= share) update = step;
+    fflush(stdout);
+  }
+  for (int passes = least; passes <= most; ++passes) {
+    CUDA(cudaGraphExecDestroy(replays[passes]));
+    CUDA(cudaGraphDestroy(graphs[passes]));
+  }
+  if (!run.save.empty()) write_vector(run.save, download(model.master, model.layout.total).data(), model.layout.total);
+  printf("test: every triple of each part\n");
+  report(triples.size());
+  for (auto [share, update] : marks)
+    if (update) printf("held-out %.2f first at update %d, after %d passes\n", share, update, most);
+    else printf("held-out %.2f never\n", share);
 }
 
 template <typename Number> static void load_from(Recurrent<Number>& model, const std::string& path) {
@@ -952,7 +1029,7 @@ struct ExactRecurrent {
       }
       const Rows coda = block(config.prelude + config.core(), config.coda, {&embedding, &prelude, &a, &b}, {});
       for (int t = 0; t < context; ++t) {
-        std::vector<double> scores = apply(layout.classifier, normalized(read({&embedding, &prelude, &a, &b, &coda}, t, layout.output_query)), LETTERS);
+        std::vector<double> scores = apply(layout.classifier, normalized(read({&embedding, &prelude, &a, &b, &coda}, t, layout.output_query)), config.classes);
         double sum = 0;
         for (double score : scores) sum += std::exp(score);
         if (logits) logits->insert(logits->end(), scores.begin(), scores.end());
@@ -1010,16 +1087,20 @@ static std::vector<float> stirred_parameters(const RecurrentConfig& config, bool
 }
 
 /** The logits, the loss and every gradient against the float64 model. The gates are N(0, 0.1^2): at N(0, 0.5^2) and 3 passes the
-    loss bends so sharply that its differences at steps 1e-5 and 1e-6 are 6% apart, and no reference is left. */
-template <typename Number> static void check_gradients(RecurrentConfig config, const std::vector<int>& every_passes) {
+    loss bends so sharply that its differences at steps 1e-5 and 1e-6 are 6% apart, and no reference is left. `division`: on triples
+    of (a / b + c) mod 97 and its 97 answers, not on questions. */
+template <typename Number> static void check_gradients(RecurrentConfig config, const std::vector<int>& every_passes, bool division = false) {
   config.width = 16, config.heads = 2, config.ffn = 24, config.rank = 6, config.layers = config.prelude + config.core() + config.coda;
-  constexpr int WINDOWS = 2, QUESTIONS = 2, HOPS_HERE = 1;
-  config.context = TOKENS_OF_OPTIONS + HOPS_HERE * TOKENS_OF_TABLE + QUESTIONS * TOKENS_OF_QUESTION;
+  const int WINDOWS = division ? 6 : 2, QUESTIONS = division ? 1 : 2, HOPS_HERE = 1;
+  config.context = division ? 3 : TOKENS_OF_OPTIONS + HOPS_HERE * TOKENS_OF_TABLE + QUESTIONS * TOKENS_OF_QUESTION;
+  if (division) config.vocab = config.classes = MODULUS;
   const int rows = WINDOWS * config.context, counted = WINDOWS * QUESTIONS;
   constexpr bool rounded = std::is_same_v<Number, bf16>;
   std::vector<int> tokens(rows), targets(rows);
+  const std::vector<std::array<int, 4>> triples = division ? shuffled_triples(0) : std::vector<std::array<int, 4>>();
   for (int window = 0; window < WINDOWS; ++window)
-    write_window(mix64(window), HOPS_HERE, QUESTIONS, config.context, ANSWER_FIRST, true, &tokens[window * config.context], &targets[window * config.context]);
+    if (division) std::copy_n(triples[window].begin(), 3, &tokens[3 * window]), targets[3 * window] = targets[3 * window + 1] = -1, targets[3 * window + 2] = triples[window][3];
+    else write_window(mix64(window), HOPS_HERE, QUESTIONS, config.context, ANSWER_FIRST, true, &tokens[window * config.context], &targets[window * config.context]);
   Recurrent<Number> model(config, ANSWER_FIRST, WINDOWS, WINDOWS);
   const RecurrentLayout& layout = model.layout;
   std::vector<float> parameters = stirred_parameters(config, rounded, 0.1);
@@ -1029,7 +1110,7 @@ template <typename Number> static void check_gradients(RecurrentConfig config, c
   CUDA(cudaMemcpy(model.targets, targets.data(), rows * sizeof(int), cudaMemcpyHostToDevice));
   const size_t width = config.width;
   std::vector<std::pair<std::string, std::pair<size_t, size_t>>> parts = {
-      {"table", {layout.table, config.vocab * width}}, {"classifier", {layout.classifier, LETTERS * width}}, {"offsets", {layout.offset, width / config.heads / 2}}, {"output query", {layout.output_query, width}}};
+      {"table", {layout.table, config.vocab * width}}, {"classifier", {layout.classifier, config.classes * width}}, {"offsets", {layout.offset, width / config.heads / 2}}, {"output query", {layout.output_query, width}}};
   for (int layer = 0; layer < config.layers; ++layer) {
     std::string suffix = " of layer " + std::to_string(layer);
     parts.push_back({"qkv" + suffix, {layout.qkv[layer], 3 * width * width}}), parts.push_back({"out" + suffix, {layout.out[layer], width * width}});
@@ -1051,10 +1132,10 @@ template <typename Number> static void check_gradients(RecurrentConfig config, c
     model.run_passes(rows, passes, counted, &model.state->loss, true);
     model.backward_passes(rows);
     const double loss = model.read_state().loss / counted;
-    const std::vector<float> logits = download(model.logits, size_t(rows) * LETTERS), gradient = download(model.grad, layout.total);
+    const std::vector<float> logits = download(model.logits, size_t(rows) * config.classes), gradient = download(model.grad, layout.total);
     model.run_passes(rows, passes, counted, &model.state->score, false);
     CUDA(cudaStreamSynchronize(model.stream));
-    const bool same = logits == download(model.logits, size_t(rows) * LETTERS);
+    const bool same = logits == download(model.logits, size_t(rows) * config.classes);
     std::vector<std::pair<double, std::string>> errors;
     size_t zero = 0;
     for (const auto& [label, range] : parts) {
@@ -1067,8 +1148,8 @@ template <typename Number> static void check_gradients(RecurrentConfig config, c
       errors.push_back({relative_error(gradient, exact_gradient, range.first, range.second), label});
     }
     std::sort(errors.begin(), errors.end());
-    printf("%s, layers %d + (%d + %d) + %d, %d passes: logits %.1e, loss %.1e, gradients %.1e at the median and %.1e at worst (%s) of %zu parts, %zu more are zero in both\n",
-           rounded ? "BF16" : "FP32", config.prelude, config.core_a, config.core_b, config.coda, passes, relative_error(logits, exact_logits, 0, exact_logits.size()),
+    printf("%s%s, layers %d + (%d + %d) + %d, %d passes: logits %.1e, loss %.1e, gradients %.1e at the median and %.1e at worst (%s) of %zu parts, %zu more are zero in both\n",
+           rounded ? "BF16" : "FP32", division ? ", (a / b + c) mod 97" : "", config.prelude, config.core_a, config.core_b, config.coda, passes, relative_error(logits, exact_logits, 0, exact_logits.size()),
            std::abs(loss / exact_loss - 1), errors[errors.size() / 2].first, errors.back().first, errors.back().second.c_str(), errors.size(), zero);
     expect(errors.size() + zero == parts.size(), "every part is compared");
     expect(same, "scoring's logits are training's, bit for bit");
@@ -1173,9 +1254,9 @@ int main(int count, char** values) {
   std::pair<std::string, int*> numbers[] = {
       {"--width", &config.width},     {"--heads", &config.heads},       {"--feed-forward", &config.ffn}, {"--gate-rank", &config.rank}, {"--prelude", &config.prelude},
       {"--core-a", &config.core_a},   {"--core-b", &config.core_b},     {"--coda", &config.coda},        {"--windows", &run.windows},   {"--questions", &run.questions},
-      {"--updates", &config.updates}, {"--hops", &run.hops},            {"--passes", &run.passes}};
+      {"--updates", &config.updates}, {"--hops", &run.hops},            {"--passes", &run.passes},        {"--hide-pairs", &run.hide_pairs}};
   const bool reads = mode == "evaluate" || mode == "inspect";
-  bool understood = mode == "train" || mode == "check" || (reads && arguments.size() > 1);
+  bool understood = mode == "train" || mode == "divide" || mode == "check" || (reads && arguments.size() > 1);
   for (size_t i = reads ? 2 : 1; understood && i < arguments.size(); ++i) {
     auto number = std::find_if(std::begin(numbers), std::end(numbers), [&](const auto& option) { return option.first == arguments[i]; });
     bool more = i + 1 < arguments.size();
@@ -1190,7 +1271,8 @@ int main(int count, char** values) {
     else understood = false;
   }
   if (!understood || run.questions < 1 || run.windows < 1 || run.hops < 1 || run.hops > MOST_HOPS || run.passes < 0 || run.passes > MOST_PASSES || config.updates < 1 ||
-      config.rank < 1 || config.prelude < 1 || config.core_a < 1 || config.core_b < 1 || config.coda < 1) {
+      config.rank < 1 || config.prelude < 1 || config.core_a < 1 || config.core_b < 1 || config.coda < 1 ||
+      run.hide_pairs < 0 || run.hide_pairs > MOST_HIDDEN_PAIRS || (run.hide_pairs && mode != "divide")) {
     fprintf(stderr, "usage: see the head of capri_milli_v4.cu\n");
     return 2;
   }
@@ -1203,10 +1285,12 @@ int main(int count, char** values) {
     deeper.prelude = 2, deeper.core_a = 2;
     check_gradients<float>(RecurrentConfig(), {1, 2, 3, 5}), check_gradients<float>(deeper, {1, 3});
     check_gradients<bf16>(RecurrentConfig(), {1, 3, 5});
+    check_gradients<float>(RecurrentConfig(), {1, 3}, true);
     printf("%d checks failed\n", failures);
   }
   else if (mode == "evaluate") exact ? evaluate<float>(config, run.order, arguments[1]) : evaluate<bf16>(config, run.order, arguments[1]);
   else if (mode == "inspect") exact ? inspect<float>(config, arguments[1], run.passes ? run.passes : MOST_PASSES) : inspect<bf16>(config, arguments[1], run.passes ? run.passes : MOST_PASSES);
+  else if (mode == "divide") exact ? train_recurrent_division<float>(config, run) : train_recurrent_division<bf16>(config, run);
   else exact ? train_recurrent<float>(config, run) : train_recurrent<bf16>(config, run);
   CUDA(cudaDeviceSynchronize());
   free_all();
