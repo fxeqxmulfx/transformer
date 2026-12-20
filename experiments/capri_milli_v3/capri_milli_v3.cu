@@ -30,8 +30,9 @@
 //   build/capri_milli_v3 trace PATH [the same shape options] [--passes P]   which rows know their letter after each visit
 //   build/capri_milli_v3 check              the loop against a float64 model written on the host
 //   build/capri_milli_v3 check-questions    the generator, decoded and answered on the host
-//   build/capri_milli_v3 divide [the same shape and training options] [--save-every N]   (a / b + c) mod 97 at one pass, half of
-//       the triples held out; with --save RUN.f32, N keeps the weights of every N-th update in RUN-UPDATE.f32
+//   build/capri_milli_v3 divide [the same shape and training options] [--save-every N] [--hide-pairs K]   (a / b + c) mod 97
+//       at one pass, half of the triples held out, and among them every triple of K pairs (a / b, c); with
+//       --save RUN.f32, N keeps the weights of every N-th update in RUN-UPDATE.f32
 //   build/capri_milli_v3 check-division     its triples, logits and gradient against those of v2
 
 #define main capri_milli_v2_main
@@ -41,6 +42,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <numeric>
 #include <thread>
 
 constexpr int MOST_PASSES = 5;                              // training draws 1, ..., MOST_PASSES passes
@@ -555,6 +557,7 @@ struct Run {
   uint64_t seed = 0;
   std::string save;
   int save_every = 0;  // of `divide`: updates between two kept weights, 0 for the last alone
+  int hide_pairs = 0;  // of `divide`: pairs (a / b, c) with no triple in training
 };
 
 static int passes_of(const Run& run, int step) {
@@ -1058,6 +1061,41 @@ static std::vector<std::array<int, 4>> shuffled_triples(uint64_t seed) {
   return triples;
 }
 
+constexpr int MOST_HIDDEN_PAIRS = 4000;  // their triples and as many to take their place fit in one half
+
+/** Holds out every triple of `pairs` pairs (a / b, c), as `hiding` of capri_milli_mixed/src/data.rs: the first of all
+    pairs in an order the seed draws. As many held-out triples of other pairs, from the end, take the places of the
+    ones that leave the trained half. Returns how many triples are hidden; they end the held-out half. */
+static size_t hide_pairs(std::vector<std::array<int, 4>>& triples, uint64_t seed, int pairs) {
+  if (!pairs) return 0;
+  auto shuffle = [](auto& items, uint64_t state) {
+    for (size_t last = items.size() - 1; last > 0; --last) {
+      const uint64_t bound = last + 1, threshold = (0 - bound) % bound;
+      uint64_t value;
+      do value = mix64(state), state += 0x9e3779b97f4a7c15ull; while (value < threshold);
+      std::swap(items[last], items[value % bound]);
+    }
+  };
+  std::vector<int> order(MODULUS * MODULUS);
+  std::iota(order.begin(), order.end(), 0);
+  shuffle(order, seed ^ 0x6869646570616972ull);
+  std::vector<char> chosen(order.size());
+  for (int pair = 0; pair < pairs; ++pair) chosen[order[pair]] = 1;
+  auto stays = [&](const std::array<int, 4>& triple) { return !chosen[(triple[3] + MODULUS - triple[2]) % MODULUS * MODULUS + triple[2]]; };
+  auto middle = triples.begin() + triples.size() / 2;
+  std::vector<std::array<int, 4>> seen(triples.begin(), middle), held(middle, triples.end());
+  auto moved = std::stable_partition(seen.begin(), seen.end(), stays), away = std::stable_partition(held.begin(), held.end(), stays);
+  std::vector<std::array<int, 4>> hidden(away, held.end());
+  hidden.insert(hidden.end(), moved, seen.end());
+  auto back = away - (seen.end() - moved);
+  shuffle(hidden, seed ^ 0x6869646570616973ull);
+  auto end = std::copy(seen.begin(), moved, triples.begin());
+  end = std::copy(back, away, end);
+  end = std::copy(held.begin(), back, end);
+  std::copy(hidden.begin(), hidden.end(), end);
+  return hidden.size();
+}
+
 /** The loss per triple and the share answered, of the first `count` triples of `data`. */
 template <typename Number>
 static std::pair<double, double> score_triples(Looped<Number>& model, const int* data, size_t count, int passes, int* hits) {
@@ -1078,8 +1116,8 @@ template <typename Number> static void train_division(LoopedConfig config, const
   config.vocab = MODULUS, config.context = 3;
   const int passes = run.passes ? run.passes : 1;
   std::vector<std::array<int, 4>> triples = shuffled_triples(run.seed);
-  size_t half = triples.size() / 2;
-  int *seen = alloc<int>(4 * triples.size()), *held = seen + 4 * half, *hits = alloc<int>(1);
+  size_t half = triples.size() / 2, hidden = hide_pairs(triples, run.seed, run.hide_pairs), others = half - hidden;
+  int *seen = alloc<int>(4 * triples.size()), *held = seen + 4 * half, *away = held + 4 * others, *hits = alloc<int>(1);
   CUDA(cudaMemcpy(seen, triples.data(), triples.size() * sizeof(triples[0]), cudaMemcpyHostToDevice));
   Looped<Number> model(config, run.order, run.windows, DIVIDE_SCORE_WINDOWS, passes);
   model.classes = MODULUS;
@@ -1088,6 +1126,7 @@ template <typename Number> static void train_division(LoopedConfig config, const
          MODULUS, triples.size(), half, config.layers, config.width, config.heads, config.units(), model.L.total, passes, ACTIVATIONS[config.activation]);
   printf("%d windows an update, rate %g, decay %g, %d updates, seed %llu\n", run.windows, config.rate, config.decay, config.updates,
          (unsigned long long)run.seed);
+  if (hidden) printf("%d pairs (a / b, c) hidden whole: %zu triples, not among the held-out ones below\n", run.hide_pairs, hidden);
   auto draw = [&] {
     triple_windows<<<cdiv(run.windows, 256), 256, 0, model.stream>>>(seen, half, run.windows, run.seed, model.state, 0, 0, model.tokens, model.targets);
   };
@@ -1115,19 +1154,48 @@ template <typename Number> static void train_division(LoopedConfig config, const
     for (auto& [share, update] : marks)
       if (!update && held_share >= share) update = step;
     double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    printf("%6d  train %.4f  seen %.4f right %.4f  held-out %.4f right %.4f  %s  %.1f s\n", step, losses[2 * passes] / losses[2 * passes + 1],
-           seen_loss, seen_share, held_loss, held_share, sizes(model).c_str(), seconds);
+    char pairs[64] = "";
+    if (hidden) {
+      auto [loss, share] = score_triples(model, away, std::min(DIVIDE_SAMPLE, hidden), passes, hits);
+      snprintf(pairs, sizeof pairs, "  hidden pairs %.4f right %.4f", loss, share);
+    }
+    printf("%6d  train %.4f  seen %.4f right %.4f  held-out %.4f right %.4f%s  %s  %.1f s\n", step, losses[2 * passes] / losses[2 * passes + 1],
+           seen_loss, seen_share, held_loss, held_share, pairs, sizes(model).c_str(), seconds);
     fflush(stdout);
   }
   CUDA(cudaGraphExecDestroy(replay));
   CUDA(cudaGraphDestroy(graph));
   if (!run.save.empty()) write_vector(run.save, download(model.master, model.L.total).data(), model.L.total);
   auto [seen_loss, seen_share] = score_triples(model, seen, half, passes, hits);
-  auto [held_loss, held_share] = score_triples(model, held, half, passes, hits);
+  auto [held_loss, held_share] = score_triples(model, held, others, passes, hits);
   printf("whole halves: seen %.6f right %.6f  held-out %.6f right %.6f\n", seen_loss, seen_share, held_loss, held_share);
+  if (hidden) {
+    auto [loss, share] = score_triples(model, away, hidden, passes, hits);
+    printf("hidden pairs, all %zu triples: %.6f right %.6f\n", hidden, loss, share);
+  }
   for (auto [share, update] : marks)
     if (update) printf("held-out %.2f first at update %d\n", share, update);
     else printf("held-out %.2f never\n", share);
+}
+
+/** That `hide_pairs` keeps every triple once and the halves' sizes, and trains on no triple of a hidden pair. */
+static void check_hidden_pairs() {
+  for (uint64_t seed : {0, 1, 2}) {
+    std::vector<std::array<int, 4>> plain = shuffled_triples(seed), triples = plain;
+    const size_t hidden = hide_pairs(triples, seed, 500), half = triples.size() / 2;
+    auto pair = [](const std::array<int, 4>& triple) { return (triple[3] + MODULUS - triple[2]) % MODULUS * MODULUS + triple[2]; };
+    std::vector<int> trained(MODULUS * MODULUS), away(MODULUS * MODULUS), others(MODULUS * MODULUS);
+    for (size_t at = 0; at < triples.size(); ++at) ++(at < half ? trained : at < triples.size() - hidden ? others : away)[pair(triples[at])];
+    size_t pairs = 0, leaks = 0, least = triples.size();
+    for (int at = 0; at < MODULUS * MODULUS; ++at) {
+      pairs += away[at] > 0;
+      leaks += away[at] && (trained[at] || others[at] || away[at] != MODULUS - 1);
+      if (!away[at]) least = std::min<size_t>(least, trained[at]);
+    }
+    std::sort(plain.begin(), plain.end()), std::sort(triples.begin(), triples.end());
+    if (plain != triples || hidden != 500 * 96 || pairs != 500 || leaks) { fprintf(stderr, "seed %llu: the hidden pairs are not hidden\n", (unsigned long long)seed); exit(1); }
+    printf("seed %llu: 500 pairs hidden whole, %zu triples, none trained on; every other pair has at least %zu in training\n", (unsigned long long)seed, hidden, least);
+  }
 }
 
 /** One update's logits and gradients at one pass with SiLU on the division task, against those of v2's own program. */
@@ -1176,7 +1244,7 @@ int main(int count, char** values) {
   std::pair<std::string, int*> numbers[] = {
       {"--width", &config.width},   {"--heads", &config.heads},     {"--feed-forward", &config.ffn}, {"--layers", &config.layers},
       {"--windows", &run.windows},  {"--questions", &run.questions}, {"--updates", &config.updates},  {"--hops", &run.hops},
-      {"--passes", &run.passes},    {"--save-every", &run.save_every}};
+      {"--passes", &run.passes},    {"--save-every", &run.save_every}, {"--hide-pairs", &run.hide_pairs}};
   bool understood = mode == "train" || mode == "divide" || mode == "check-division" || mode == "check" || mode == "check-questions" || ((mode == "evaluate" || mode == "trace") && arguments.size() > 1);
   for (size_t i = mode == "evaluate" || mode == "trace" ? 2 : 1; understood && i < arguments.size(); ++i) {
     auto number = std::find_if(std::begin(numbers), std::end(numbers), [&](const auto& option) { return option.first == arguments[i]; });
@@ -1198,7 +1266,8 @@ int main(int count, char** values) {
   }
   const int most_passes = mode == "trace" ? SCORED_PASSES.back() : MOST_PASSES;  // what the activations and the sums have room for
   if (!understood || run.questions < 1 || run.windows < 1 || run.hops < 1 || run.hops > MOST_HOPS || run.passes < 0 ||
-      run.passes > most_passes || config.updates < 1 || run.save_every < 0 || (run.save_every && (mode != "divide" || run.save.empty()))) {
+      run.passes > most_passes || config.updates < 1 || run.save_every < 0 || (run.save_every && (mode != "divide" || run.save.empty())) ||
+      run.hide_pairs < 0 || run.hide_pairs > MOST_HIDDEN_PAIRS || (run.hide_pairs && mode != "divide")) {
     fprintf(stderr, "usage: see the head of capri_milli_v3.cu\n");
     return 2;
   }
@@ -1208,7 +1277,7 @@ int main(int count, char** values) {
     for (Order order : {ANSWER_FIRST, START_FIRST})
       for (bool anywhere : {false, true}) check_questions(order, anywhere);
   }
-  else if (mode == "check-division") check_division<float>(), check_division<bf16>();
+  else if (mode == "check-division") check_hidden_pairs(), check_division<float>(), check_division<bf16>();
   else if (mode == "divide") exact ? train_division<float>(config, run) : train_division<bf16>(config, run);
   else if (mode == "check") {
     for (Activation activation : {SILU, GATED, GATED_6, SQUARED, BOUNDED_SILU, TIED_SWIGLU, CAPPED_TIED_SWIGLU}) check_loop<float>({1, 2, 3, 5}, activation), check_loop<bf16>({1, 5}, activation);
