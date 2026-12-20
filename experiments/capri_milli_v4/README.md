@@ -86,6 +86,48 @@ mean weight of every source in every read, and each gate's keep, gain and share 
 The gradients are compared with moderate gates, Forget and Gain N(0, 0.1²). At N(0, 0.5²) and 3 passes the differences at steps
 10⁻⁵ and 10⁻⁶ are 6% apart from each other, so they cannot judge anything.
 
+## The runs
+
+All have 30,000 updates of 64 windows, rate 0.001, decay 0.01 and 1 to 5 passes an update. They differ in the model and the seed.
+v3's runs are those of [its README](../capri_milli_v3), with bounded-silu at c = 6.0767; v4 has c = 6.
+
+Right answers on the final test, 40,960 questions, 4,096 of each hop count from 1 to 10:
+
+| Seed | v4, 5 passes | v4, 10 passes | v3, 5 passes | v3, 10 passes |
+|---|---|---|---|---|
+| 0 | 40,959 (99.998%) | 40,644 (99.2%) | 40,950 (99.98%) | 40,946 (99.97%) |
+| 1 | 24,585 (60.0%) | 40,959 (99.998%) | 37,710 (92.1%) | 40,524 (98.9%) |
+| 2 | 36,865 (90.0%) | 40,960 (100%) | 40,949 (99.97%) | 40,955 (99.99%) |
+| 3 | 40,384 (98.6%) | 40,959 (99.998%) | 37,389 (91.3%) | 38,013 (92.8%) |
+| 4 | 37,556 (91.7%) | 40,954 (99.99%) | 21,438 (52.3%) | 20,118 (49.1%) |
+| all | 88.1% | 99.8% | 87.1% | 88.2% |
+
+The update at which 5 passes first answered 90% of the longest chains drawn so far, by hops:
+
+| Seed | v4: 1 / 4 / 6 / 9 hops | v3: 1 / 4 / 6 / 9 hops |
+|---|---|---|
+| 0 | 500 / 1,250 / 2,000 / 3,250 | 1,500 / 2,500 / 4,000 / 6,750 |
+| 1 | 9,000 / 9,750 / never / never | 1,500 / 2,750 / 16,750 / 29,750 |
+| 2 | 750 / 1,500 / 14,000 / never | 3,750 / 4,750 / 5,250 / 20,000 |
+| 3 | 750 / 1,500 / 2,000 / 22,750 | 1,250 / 2,750 / 15,500 / never |
+| 4 | 750 / 1,500 / 2,000 / 28,500 | 3,250 / 7,750 / never / never |
+
+## What they found
+
+- **Passes beyond those of training add hops.** No v4 run trained at more than 5 passes, yet all five answer at least 99.2% at
+  10. Seed 1 shows it plainest: it follows one table a pass, so 1, 2, 3, 5 and 10 passes follow 1, 2, 3, 5 and 10 hops, and
+  its training never drew more than 6. In v3 one or two more passes help and
+  further ones do not: on 5,120 questions its seed 4 has 51%, 60%, 62% and 49% at 5, 6, 7 and 10 passes. With the write scale
+  held at that of 5 passes it has 51%, 60%, 63% and 65%, and 64% at 20, so the scale explains the fall but not the stop.
+- **At the 5 passes of training v4 is not better on every seed.** It leads on seeds 3 and 4, trails on 1 and 2, and ties on 0.
+- **Most seeds learn short chains in fewer updates,** four of five reach 4 hops by update 1,500. Seed 1 is the exception: it
+  followed no table at all until update 9,000.
+- An update took about 68 ms against 17 ms of v3 on an RTX 3050 Laptop; v4's program has not been tuned for speed.
+
+**What this does not settle.** v4 has 2.6 times the parameters of these v3 runs, so its size may be what helped. v3 at width 208 and
+feed-forward 832 has 1,052,514 parameters, and runs on the same five seeds are to tell. Five seeds are few for a rate of
+success.
+
 ## What is left out
 
 - The sampler with a KV cache for every layer and pass: this task reads one answer and generates nothing.
