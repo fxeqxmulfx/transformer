@@ -12,8 +12,8 @@
 // runs 1, 2, 3, 5 and 10 passes. With --passes P every update and every score runs P passes.
 //
 // The activation between Up and Down is bounded-silu, f(x) = c tanh(x / c) sigmoid(x) with
-// c = 6.07676355567, unless --activation names another. With --activation silu and --passes 1 this
-// is v2.
+// c = 6, unless --activation names another. The recorded runs were trained with c = 6.07676355567, by the
+// program of commit d7cb80923. With --activation silu and --passes 1 this is v2.
 //
 // This file includes the v2 program whole and reuses its kernels, its products, its parameter layout,
 // its precisions and its AdamW. What is new is the loop, forward and backward, the five-letter
@@ -186,7 +186,7 @@ __global__ void note_loss(const State* state, int counted, double* sums) {
 //    --activation capped-tied-swiglu   f(x) = (16 tanh(x / 16))^2 sigmoid(x), gated's f(g, u) with g = u = x.
 enum Activation { SILU, GATED, GATED_6, SQUARED, BOUNDED_SILU, TIED_SWIGLU, CAPPED_TIED_SWIGLU };
 constexpr const char* ACTIVATIONS[] = {"silu", "gated", "gated-6", "squared", "bounded-silu", "tied-swiglu", "capped-tied-swiglu"};
-constexpr double SILU_BOUND = 6.07676355567;
+constexpr double SILU_BOUND = 6;
 
 /** v2's Config, whose ffn counts the rows of Up, with the units that Down reads. */
 struct LoopedConfig : Config {

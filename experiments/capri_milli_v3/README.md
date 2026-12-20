@@ -21,11 +21,19 @@ Every pass uses the same matrices, SSMax gains and LeRoPE offsets, so R adds no 
 write keeps its RMSNorm. The activation is
 
 ```text
-f(x) = c · tanh(x/c) · σ(x),      c = 6.07676355567,
+f(x) = c · tanh(x/c) · σ(x),      c = 6,
 ```
 
-with σ the logistic function. Near 0 it is SiLU, x · σ(x), and it never reaches c. `--activation` names
-another. At R = 1 and with SiLU this is v2.
+with σ the logistic function. Near 0 it is SiLU, x · σ(x), and it never reaches c. It is the default;
+`--activation` names another. At R = 1 and with SiLU this is v2.
+
+**Every run below was trained with c = 6.07676355567, and none with 6.** The constant was rounded on
+2026-12-20 and nothing was trained again. With u = x/c the derivative of c · tanh(x/c) in c is
+tanh u − u/cosh² u, between −1 and 1, and σ(x) < 1, so f moves by less than the change of c, 0.077, at
+every x. The five trained models of N-Hop Lookup answer alike with either: scored again with c = 6, no count of
+right answers at 5 passes changes by more than 11 of 4,096. That says the trained weights do not
+mind, not that training with 6 ends the same. The program of commit `d7cb80923` has the old constant; build
+that one to repeat the runs.
 
 The scale keeps the stream's size the same at every R. A normalized write has mean square 1, and
 scaled it has γ(R)². A pass makes 2 L writes, R passes 2 L R. If the writes and the embedding point
@@ -84,7 +92,7 @@ starts at the first table, N lookups from them. `--first-starts` trains that way
 ## The activations
 
 v3 takes `bounded-silu`, chosen after the runs below. On N-Hop Lookup it is level with SiLU, the function of v2,
-and on the division at rate 0.003 it learns the rule sooner, on the one seed run. The runs do not
+and on the division at rate 0.003 it passes 90% of the held-out half sooner, on the one seed run. The runs do not
 prove it better than SiLU.
 
 The gated functions read two rows of `Up` for each unit, `g` and `u`, and
@@ -228,7 +236,7 @@ when a = 0, and guesses one of the 96 other answers elsewhere: 1/97 + 96/97 · 1
 20 pass 4% in the cooldown, at update 95,000 to 97,000, and which functions they are changes with
 the seed.
 
-**At rate 0.003 all seven learn the rule on seed 0.** Six pass 99% of the held-out half; SiLU, the
+**At rate 0.003 all seven learn on seed 0.** What they learn the held-out half does not tell, see below. Six pass 99% of the held-out half; SiLU, the
 one function that solved the seed at 0.01, is still climbing at the end. The updates at which the
 first 16,384 held-out triples pass each share, read every 1,000 updates, and the wrong answers over all 451,632:
 
@@ -250,10 +258,45 @@ update 33,000 at the same peak rate and decay. Those runs last 441,047 updates, 
 updates and not 1,000, and they hide 500 pairs (a / b, c) whole. A shorter warmup may be what stops
 the runs here; no run has varied it alone.
 
+### Pairs never met in training
+
+The answer depends only on x = a / b and c. Each of the 97 · 97 = 9,409 pairs (x, c) comes back in 96
+triples, about 48 of them in training, so a table of the pairs answers the held-out half without any
+addition. `--hide-pairs 500` keeps all 48,000 triples of 500 pairs out of training, as
+`capri_milli_mixed` does; as many held-out triples of other pairs take their places. `check-division`
+checks the split.
+
+```sh
+build/capri_milli_v3 divide --layers 4 --feed-forward 128 --windows 2048 --updates 441047 \
+    --rate 3e-3 --decay 1e-2 --seed 0 --hide-pairs 500 \
+    | tee runs/cohort/division/bounded-silu-rate0.003-hide500-long-seed0.log
+```
+
+All three runs are `bounded-silu` at rate 0.003. The shares are of whole sets, after the last update.
+
+| Updates | Seed | Trained on | Other held-out triples | Hidden pairs |
+|---|---|---|---|---|
+| 100,000 | 0 | 100% | 99.993% | 1.0% |
+| 100,000 | 1 | 23.3% | 1.8% | 0.4% |
+| 441,047 | 0 | 100% | 100% | 100%, none of 48,000 wrong |
+
+**A score of 99.99% on the held-out half does not show addition.** Seed 0 has it after 100,000 updates and
+answers the hidden pairs no better than a guess.
+
+**The long run gets to the pairs it never met, late and fast.** Of their sample it answers 2% or less
+to update 150,000, 10% at 172,000, 50% at 181,000, 90% at 189,000 and 99% at 207,000. The other held-out triples stay
+between 99.7% and 100% in the meantime and show nothing of it.
+
+This is one seed. The long run warms up for 4,410 updates and not 1,000, so length is not all that
+differs. Seed 1 learned nothing but a part of its training half; without hidden pairs two more runs of
+100,000 updates, seeds 0 and 1, end with no held-out triple wrong. The other six functions have not been
+run with hidden pairs.
+
 ## The article
 
 The note [Capri-Milli v3](../rotate90_analytic/blog/src/capri-milli-v3.ts) computes its numbers from
-`capri-milli-v3-runs.json`. From this folder, with the runs in place:
+`capri-milli-v3-runs.json`. From this folder, with the runs in place and the program of commit `d7cb80923` in
+`build/`, whose constant the weights were trained with:
 
 ```sh
 C=runs/cohort

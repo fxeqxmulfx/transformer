@@ -24,9 +24,14 @@ for log in "$@"; do
       | ($lines[0] | capture("feed-forward (?<feedForward>[0-9]+): (?<parameters>[0-9]+) parameters, 1 passes, (?<activation>[a-z0-9-]+)")) as $shape
       | ($lines[1] | capture("rate (?<rate>[0-9.e-]+), decay (?<decay>[0-9.e-]+), (?<updates>[0-9]+) updates, seed (?<seed>[0-9]+)") | map_values(tonumber)) as $run
       | [$lines[] | capture("^ *(?<update>[0-9]+)  train .*  held-out [0-9.]+ right (?<share>[0-9.]+)") | map_values(tonumber)] as $reports
+      | ([$lines[] | capture("^(?<hide>[0-9]+) pairs .* hidden whole: (?<hiddenTriples>[0-9]+) triples") | map_values(tonumber)] | first) as $hiding
       | ($lines[] | select(startswith("whole halves")) | capture("seen [0-9.]+ right (?<seen>[0-9.]+)  held-out [0-9.]+ right (?<held>[0-9.]+)") | map_values(tonumber)) as $end
       | {division: ({label: $label, activation: $shape.activation, feedForward: ($shape.feedForward | tonumber), parameters: ($shape.parameters | tonumber)}
-          + $run + $end + {first: [0.04, 0.5, 0.9, 0.99 | . as $share | [$reports[] | select(.share >= $share) | .update][0]]})}' "$log" >> "$all"
+          + $run + $end + {first: [0.04, 0.5, 0.9, 0.99 | . as $share | [$reports[] | select(.share >= $share) | .update][0]]}
+          + if $hiding then $hiding + {
+              hidden: ($lines[] | capture("^hidden pairs, all [0-9]+ triples: [0-9.]+ right (?<share>[0-9.]+)").share | tonumber),
+              path: [$lines[] | capture("^ *(?<update>[0-9]+)  train .*  held-out [0-9.]+ right (?<held>[0-9.]+)  hidden pairs [0-9.]+ right (?<hidden>[0-9.]+)")
+                | [.update, .held, .hidden] | map(tonumber)]} else {} end)}' "$log" >> "$all"
     continue
   fi
   [[ $(grep -c "right answers" "$log") -gt 0 ]] || { echo "$label has no test yet" >&2; continue; }
