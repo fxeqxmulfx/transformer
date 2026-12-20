@@ -124,9 +124,35 @@ The update at which 5 passes first answered 90% of the longest chains drawn so f
   followed no table at all until update 9,000.
 - An update took about 68 ms against 17 ms of v3 on an RTX 3050 Laptop; v4's program has not been tuned for speed.
 
-**What this does not settle.** v4 has 2.6 times the parameters of these v3 runs, so its size may be what helped. v3 at width 208 and
-feed-forward 832 has 1,052,514 parameters, and runs on the same five seeds are to tell. Five seeds are few for a rate of
-success.
+### Is it the size?
+
+v4 has 2.6 times the parameters of the v3 runs above. v3 at width 208 and feed-forward 832 has 1,052,514, 0.8% fewer than v4, and takes
+1.5 times v4's multiply-adds at 5 passes. Its runs have the same recipe and seeds, with c = 6:
+
+```sh
+../capri_milli_v3/build/capri_milli_v3 train --layers 2 --width 208 --feed-forward 832 --windows 64 --updates 30000 \
+    --rate 1e-3 --decay 0.01 --seed 0 --save ../capri_milli_v3/runs/cohort/v3-wide208-decay0.01-seed0.f32
+```
+
+| Seed | Wide v3, 5 passes | Wide v3, 10 passes | Most hops passed in training |
+|---|---|---|---|
+| 0 | 21,295 (52.0%) | 19,353 (47.2%) | 4 |
+| 1 | 21,304 (52.0%) | 21,308 (52.0%) | 4 |
+| 2 | 21,255 (51.9%) | 27,467 (67.1%) | 4 |
+| 3 | 21,273 (51.9%) | 15,260 (37.3%) | 4 |
+| 4 | 40,960 (100%) | 40,947 (99.97%) | 9, the last at update 5,250 |
+| all | 61.6% | 60.7% | |
+
+**The size does not explain v4's result.** Runs above 99% at 10 passes: v4 five of five, v3 two of five, wide v3 one of five. The
+four others end at R − 1 = 4 hops for R = 5 passes, as half of v3's runs do. A seed number means different initial weights at each
+width, so the runs compare by how many succeed and not seed by seed.
+
+**What this does not settle.**
+
+- Which part of v4 helps. It differs from v3 in many at once: every pass starts from a clean input, gates admit the last pass, reads
+  choose among the blocks, the classifier is its own, the matrices start Xavier-uniform. No run takes one of them away.
+- Whether the wide v3 wants another rate. Only 0.001, the rate of all runs here, was tried.
+- Five seeds are few for a rate of success.
 
 ## The second task, (a / b + c) mod 97
 
