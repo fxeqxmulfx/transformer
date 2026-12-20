@@ -167,7 +167,7 @@ export const capriMilliV3: Article = {
     {
       title: "How far does it get?",
       paragraphs: [
-        `Now the real runs. Each takes 30,000 updates of 64 windows with ten questions each, eight and a half minutes on a GeForce RTX 5070 Ti, at a peak learning rate of 10⁻³ and a weight decay of 10⁻². The feed-forward layer has a new activation, to which we come later. We trained five seeds, and then asked each ${int(testAt(seed0, 5).asked)} fresh questions of every length from 1 to 10, at 1, 2, 3, 5 and 10 passes.`,
+        `Now the real runs. Each takes 30,000 updates of 64 windows with ten questions each, eight to nine and a half minutes on a laptop's GeForce RTX 3050, at a peak learning rate of 10⁻³ and a weight decay of 10⁻². The feed-forward layer has a new activation, to which we come later. We trained five seeds, and then asked each ${int(testAt(seed0, 5).asked)} fresh questions of every length from 1 to 10, at 1, 2, 3, 5 and 10 passes.`,
       ],
       lookup: "accuracy",
       closingParagraphs: [
