@@ -1,5 +1,6 @@
 # [Field Notes](https://fxeqxmulfx.github.io/transformer/)
 
+- [Capri-RL: a push on the logits that does not fade (WIP)](https://fxeqxmulfx.github.io/transformer/notes/capri-rl/)
 - [Capri-Milli v2 (WIP)](https://fxeqxmulfx.github.io/transformer/notes/capri-milli-v2/)
 - [Capri Four-Bit Training (WIP)](https://fxeqxmulfx.github.io/transformer/notes/capri-four-bit-training/)
 - [Capri-Milli v1 (WIP)](https://fxeqxmulfx.github.io/transformer/notes/capri-milli-attention-ablations/)

@@ -1,4 +1,5 @@
 import { capriCentiExplained } from "./capri-centi-explained.ts";
+import { capriRL } from "./capri-rl.ts";
 import { capriMilliV2 } from "./capri-milli-v2.ts";
 import { capriMilliV3 } from "./capri-milli-v3.ts";
 import { dirichletClocks } from "./dirichlet-clocks.ts";
@@ -69,6 +70,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  capriRL,
   capriMilliV3,
   twoBases,
   dirichletClocks,
