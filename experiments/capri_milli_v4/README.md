@@ -165,8 +165,46 @@ build/capri_milli_v4 divide --feed-forward 128 --windows 2048 --updates 100000 -
     --hide-pairs 500 --passes 1 --seed 0
 ```
 
-The runs have not finished. `check` compares this shape too, at 1 and 3 passes, with the float64 model: the gradients agree to
-4 · 10⁻⁶ at worst.
+`check` compares this shape too, at 1 and 3 passes, with the float64 model: the gradients agree to 4 · 10⁻⁶ at worst.
+
+All runs hide the same 500 pairs and have rate 0.003 and decay 0.01; v3's are those of [its README](../capri_milli_v3). The
+shares are of whole sets after the last update, at 5 passes for the runs trained at 1 to 5, here and in the last column; a
+guess gets 1 / 97 = 1.0%. The updates of the last column are the first at which the sample of 16,384 held-out triples,
+scored every 1,000 updates, passed each share.
+
+| Model | Seed | Updates | Trained on | Other held-out triples | Hidden pairs | Held-out 50% / 90% / 99% |
+|---|---|---|---|---|---|---|
+| v3 | 0 | 100,000 | 100% | 99.993% | 1.0% | 35,000 / 44,000 / 96,000 |
+| v3 | 1 | 100,000 | 23.3% | 1.8% | 0.4% | never |
+| v4, 1 pass | 0 | 100,000 | 100% | 99.913% | 9.3%, 4,473 of 48,000 | 19,000 / 28,000 / 93,000 |
+| v4, 1 pass | 1 | 100,000 | 99.999% | 99.075% | 8.3%, 3,979 | 35,000 / 59,000 / 98,000 |
+| v4, 1 to 5 passes | 0 | 100,000 | 100% | 99.984% | 0.8%, 377 | 16,000 / 22,000 / 31,000 |
+| v4, 1 to 5 passes | 1 | 100,000 | 100% | 99.956% | 3.0%, 1,460 | 13,000 / 63,000 / 93,000 |
+| v4, 1 pass | 0 | 500,000 | 38.6% | 2.5% | 0.015%, 7 | never |
+
+- **Four v4 runs of four at 100,000 updates learn the held-out half; v3 learns it on one seed of two.** The two models start from
+  different weights on one seed, so they compare by how many runs succeed.
+- **At one pass v4 answers 8% to 9% of the pairs it never met, v3 a guess's share.** Both v4 runs were still rising at the end.
+  On the samples seed 0 had 2.9% at update 50,000, 5.9% at 90,000 and 9.6% at 100,000; seed 1 had 1.4%, 4.2% and 8.2%. The rise
+  quickens after update 90,000, where the rate starts to fall: seed 0 gained 3.0 points in the 40,000 updates before it and 3.7
+  in the 10,000 after. This is not yet v3's long run, which answered 10% of them at update 172,000 and all of them at the end.
+- **Training at 1 to 5 passes does not help with the hidden pairs:** 0.8% and 3.0%, at a loss of 23 and 25 nats a triple against
+  12 at one pass, so the answers are wrong with confidence. Scoring at 1, 2, 3, 5 or 10 passes moves either share by 0.2
+  points or less.
+- **The run of 500,000 updates learned only a part of its training half,** as v3's seed 1 did. From update 50,000 to 450,000 it
+  answered 18% to 22% of the training sample; in the last 50,000, where the rate falls, 39%, while the held-out loss on the
+  sample rose from 5.15 to 6.28 nats. It has seed 0's weights and data, but its warmup takes 5,000 updates and not 1,000, and
+  runs do not repeat in any case (below).
+- An update took 16 ms at one pass, 47 ms at 1 to 5 passes and 7.7 ms in v3.
+
+**Runs do not repeat.** v4's backward adds the gradients of its depth queries with `atomicAdd`, and v2's lookup backward, which
+v3 and v4 both call, adds those of the table with it, so the order of the float additions changes from launch to launch. The run
+at 1 to 5 passes on seed 0 was killed at update 82,000 and run again from the start: the two differ in the fourth decimal of the
+loss at update 1,000, and at update 20,000 one answers 22% of the held-out sample and the other 85%. A seed fixes the initial
+weights and the data, not the run. The N-Hop runs above come from the same program; none of them was run twice.
+
+**What this does not settle.** Whether v4's share of hidden pairs goes on rising: the only longer run never learned the held-out
+half. Two seeds a setting are few, and the runs that fail say as much about chance as about the models.
 
 ## What is left out
 
