@@ -13,6 +13,7 @@ public import Transformer.InklingLoop
 public import Transformer.Capri
 public import Transformer.CapriCenti
 public import Transformer.CapriMilli
+public import Transformer.CapriRL
 public import Transformer.CapriMilli.V1
 public import Transformer.CapriMilli.V1.ReadoutDerivative
 public import Transformer.CapriMilli.V1.RMSBackward
