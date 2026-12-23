@@ -5,8 +5,8 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchPair
 /-!
 # A minibatch run of AdamW that converges to a point that is not critical
 
-Source: `MilliTargets.lean`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` for the
-gradient `g` of the full batch; `review/flat_spectrum.md`, item WD13.
+Source: `partialAdamW_converges`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` for
+the gradient `g` of the full batch; `review/flat_spectrum.md`, item WD13.
 
 One real parameter `x` and two samples with the linear losses `x` and `8 x` (`linearLoss`), in turn,
 with `β₁ = 1/2`, `β₂ = 5/16` and `ε = 2/7`. The moments that repeat are

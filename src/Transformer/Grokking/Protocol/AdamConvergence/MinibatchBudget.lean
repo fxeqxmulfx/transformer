@@ -6,10 +6,10 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchSummable
 /-!
 # With summable rates the limit of AdamW need not be critical
 
-Source: `MilliTargets.lean`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` in every
-coordinate for the gradient `g` of the full batch. `MinibatchSummable` shows that summable rates
-make the run converge for every order of the batches. The other half: the sum of the rates bounds
-the distance travelled, so a run with a small sum stops near its start.
+Source: `partialAdamW_converges`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` in
+every coordinate for the gradient `g` of the full batch. `MinibatchSummable` shows that summable
+rates make the run converge for every order of the batches. The other half: the sum of the rates
+bounds the distance travelled, so a run with a small sum stops near its start.
 
 Let the batches be finitely many continuous fields, and let the start fail the limit equation of
 some continuous field `full` in one coordinate. The points near the start fail it too, say within

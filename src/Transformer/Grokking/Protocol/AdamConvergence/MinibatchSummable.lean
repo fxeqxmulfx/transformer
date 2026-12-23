@@ -6,8 +6,8 @@ public import Mathlib.Analysis.SpecialFunctions.Exp
 /-!
 # AdamW with summable rates converges for every order of the batches
 
-Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`; `MilliTargets.lean`, target T7,
-which has a constant rate. Let the rates be nonnegative with a finite sum `S`, and let the
+Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`; `partialAdamW_converges`, target
+T7, which has a constant rate. Let the rates be nonnegative with a finite sum `S`, and let the
 direction of every update in a coordinate have an absolute value at most `size`. A step is then at
 most `rate · (|decay| · |x| + size)`, so
 

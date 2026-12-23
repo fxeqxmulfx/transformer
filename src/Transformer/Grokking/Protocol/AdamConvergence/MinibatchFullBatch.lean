@@ -6,7 +6,7 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchSamples
 /-!
 # AdamW on independent samples and the equation of the full batch
 
-Source: `MilliTargets.lean`, target T7; `experiments/capri_milli_v2/capri_milli_v2.cu`,
+Source: `partialAdamW_converges`, target T7; `experiments/capri_milli_v2/capri_milli_v2.cu`,
 `triple_windows`.
 
 T7 says that AdamW with the gradient of the full batch and a small constant rate converges, or an

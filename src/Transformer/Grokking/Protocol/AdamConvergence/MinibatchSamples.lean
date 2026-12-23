@@ -7,8 +7,8 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchDraws
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows` (an update draws `size`
 windows with replacement), `finish_backward` (the gradient of the LeRoPE offsets is divided by the
-larger of `1` and its norm) and `Layout` (the offsets are not decayed); `MilliTargets.lean`, target
-T7.
+larger of `1` and its norm) and `Layout` (the offsets are not decayed); `partialAdamW_converges`,
+target T7.
 
 The gradient of a batch is the mean of the gradients `slopes question` of its samples, with this cap
 on the coordinates in `offsets` (`batchField`). The draws of all windows are independent with one

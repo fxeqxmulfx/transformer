@@ -5,7 +5,7 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchPair
 /-!
 # AdamW at a constant rate on one sample at a time does not converge: two parabolas
 
-Source: `MilliTargets.lean`, target T7, which is for the gradient of the full batch;
+Source: `partialAdamW_converges`, target T7, which is for the gradient of the full batch;
 `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows`, where every update sees another
 batch.
 
