@@ -4,8 +4,8 @@ public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
 public import Transformer.CapriMilli.V3.Convergence
 public import Transformer.CapriMilli.V3.ConvergenceDecayed
-public import Transformer.CapriMilli.V3.ExistsTraining
 public import Transformer.CapriMilli.V3.ExistsWitness
+public import Transformer.CapriMilli.V3.RightAnswers
 public import Transformer.CapriMilli.V3.Spread
 public import Transformer.CapriMilli.V3.StaysLimit
 public import Transformer.CapriMilli.V3.StaysSchedule
@@ -38,4 +38,10 @@ is in real arithmetic.
   it does not cover. `V3.ConvergenceDecayed`: convergence when AdamW decays every number.
 * `V3.Clock`: at any weights either every question is right, or the clock of the scores has a gap of
   at most the spread of what it leaves, and the seen loss and that spread are not both small.
+* `V3.Spread`, `V3.Spread*`: a right answer passes from a seen triple to another one with the same
+  `a / b` and `c` when the rows that the readout sees are near enough.
+* `V3.Exists`, `V3.Exists*`: hand-written weights that answer all triples right at the recorded
+  shape, and starts with right answers that have positive probability.
+* `V3.RightConditions`, `V3.RightClock`, `V3.RightRegion`, `V3.RightTable`, `V3.RightAnswers`: when
+  training ends at right answers, what is known of the conditions and what is not.
 -/

@@ -20,7 +20,8 @@ class loses `height` only if its letter is opposite to that of the answer. The l
 opposite, so a question with the answer `48` has the base at every distance
 (`exists_trained_clock`). The offsets are `0` and the gains `1`.
 
-This shows that the condition is not empty, and nothing about training: X
+This shows that the condition is not empty, and nothing about training: the weights are found by a
+limit, their size is not bounded, and nothing here compares their clock with that of a run.
 -/
 
 @[expose] public section
@@ -39,7 +40,8 @@ and at each distance let some question have at least `base`. If `6 N · toleranc
 `N` questions, some number is at least all that the rest gives a candidate over an answer and below
 the clock's gap at every distance. -/
 theorem exists_spread_of_heights {Question Residue : Type*} [Fintype Question]
-    [AddCommGroup Residue] {answer : Question → Residue} {scores : Question → Residue → ℝ} {base height tolerance : ℝ}
+    [AddCommGroup Residue] {answer : Question → Residue} {scores : Question → Residue → ℝ}
+    {base height tolerance : ℝ}
     (height_nonneg : 0 ≤ height) (tolerance_nonneg : 0 ≤ tolerance)
     (top : ∀ question, |scores question (answer question) - (base + height)| ≤ tolerance)
     (above : ∀ question candidate, base - height - tolerance ≤ scores question candidate)
