@@ -13,8 +13,7 @@ A number `ρ` is a resistance of the plan `T` when every cell, seen or not, has
 
     ‖x_i − y_j‖² ≤ ρ ∑ T_kl ‖x_k − y_l‖²    for all factors `x`, `y`
 
-(`IsResistance`): the plan as an electrical network with the conductances `T`. It is finite
-exactly when the cells with `T > 0` connect the rows and the columns, and it is what rigidity of
+(`IsResistance`), as if `T` were the conductances of an electrical network. It is what rigidity of
 the pattern becomes for factors that are aligned only approximately.
 
 * A Poincaré constant `P`, with the sum over all cells on the left, is a resistance
@@ -72,6 +71,10 @@ lemma isResistance_of_poincare {plan : m → n → ℝ} {poincare : ℝ}
 lemma isResistance_one : IsResistance (fun (_ : m) (_ : n) => 1) 1 :=
   isResistance_of_poincare fun width rowFactor columnFactor => by simp [misalignment]
 
+/-- The bound on the sum over all cells, for the plan `1`. -/
+example := isResistance_of_poincare (m := Fin 1) (n := Fin 1) (plan := fun _ _ => 1) (poincare := 1)
+  fun width rowFactor columnFactor => by simp [misalignment]
+
 example := isResistance_one (m := Fin 2) (n := Fin 2) |>.pos fun _ _ => zero_le_one
 
 /-- The changes across the edges of a path, all in cells of `S`, are changes in distinct cells of
@@ -106,6 +109,9 @@ lemma sum_edgeChange_le_of_isPath {S : Set (m × n)} (potential : m ⊕ n → �
     · exact ⟨(otherRow, column),
         (Set.toFinite S).mem_toFinset.mpr (patternGraph_adj_inr_inl.mp adjacent), Sym2.eq_swap⟩
     · exact absurd adjacent not_patternGraph_adj_inr_inr
+
+example := sum_edgeChange_le_of_isPath (S := (Set.univ : Set (Fin 1 × Fin 1))) (fun _ => 1)
+  (walk := .nil (u := .inl 0)) .nil
 
 /-- **The resistance of a plan bounded below on a connected set**: if the cells `S` connect the
 rows and the columns and carry at least `δ > 0` each, `2 N / δ` is a resistance of the plan. -/

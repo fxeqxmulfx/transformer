@@ -55,12 +55,16 @@ lemma sum_plan_eq {Ω : Set (m × n)} {plan : m → n → ℝ}
   simp only [mul_one, transport.2.2.1, sum_const, card_univ, nsmul_eq_mul] at along
   exact along.symm
 
+example := sum_plan_eq (isTransportPlan_one (m := Fin 2) (n := Fin 2))
+
 /-- No cell of a plan takes more than the mass `N` of its row. -/
 lemma plan_le_card {Ω : Set (m × n)} {plan : m → n → ℝ}
     (transport : IsTransportPlan Ω (fun _ => (Fintype.card n : ℝ)) (fun _ => (Fintype.card m : ℝ))
       plan) (row : m) (column : n) : plan row column ≤ Fintype.card n :=
   (single_le_sum (fun other _ => transport.1 row other) (mem_univ column)).trans_eq
     (transport.2.2.1 row)
+
+example := plan_le_card (isTransportPlan_one (m := Fin 2) (n := Fin 2)) 0 1
 
 /-- **The spread of every plan** is at most `N · M N`: the deviations from the mean have no more
 square sum than the entries, and these are at most `N`. -/

@@ -34,7 +34,7 @@ namespace Transformer.Grokking.FlatSpectrum.DivisionSum
 
 open Matrix Finset Training
 
-local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
+attribute [local instance] fact97
 
 lemma tableNorm_answerKernel : tableNorm Pair (ZMod 97) = √903264 := by
   rw [tableNorm, card_pair, ZMod.card]

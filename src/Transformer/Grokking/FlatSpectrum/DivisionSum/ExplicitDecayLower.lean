@@ -27,7 +27,7 @@ namespace Transformer.Grokking.FlatSpectrum.DivisionSum
 
 open Matrix Finset Training
 
-local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
+attribute [local instance] fact97
 
 /-- A pattern that carries a plan has at least one cell for each row: `M N ≤ N |Ω|`. -/
 lemma card_le_ncard {m n : Type*} [Fintype m] [Fintype n] [Nonempty n] {Ω : Set (m × n)}
@@ -100,15 +100,13 @@ lemma sin_pi_div_bounds :
   norm_num at cube
   linarith
 
-/-- **The weight decay `δ / 10¹⁰` is small enough** for a plan with at least `δ` on a connected set
-of questions. -/
-theorem answers_of_decay_le_div
-    (transport : IsTransportPlan Ω (fun _ => 97) (fun _ => 9312) plan)
-    (lower_pos : 0 < lower) (connected : (patternGraph S).Connected)
-    (bounded : ∀ cell ∈ S, lower ≤ plan cell.1 cell.2) (decay_pos : 0 < decay)
-    (small : decay ≤ lower / 10 ^ 10)
-    (minimal : IsDecayedMin (fitLoss Ω answerKernel) decay U V) (question : Question) :
-    Answers (U * Vᴴ) question := by
+/-- For `0 < δ ≤ 97` the weight decays `λ ≤ δ / 10¹⁰` satisfy the condition of
+`answers_of_plan_ge`: its last summand is less than `9 · 10⁹ / δ`, the first two are less than
+`11`. -/
+lemma decay_mul_lt_one_of_le_div (lower_pos : 0 < lower) (lower_le : lower ≤ 97)
+    (decay_pos : 0 < decay) (small : decay ≤ lower / 10 ^ 10) :
+    decay * (√903264 / 9312 + √97 + 97 ^ 2 * √903264 * (1 + Real.sin (Real.pi / 97)) /
+      (lower * Real.sin (Real.pi / 97) ^ 2)) < 1 := by
   obtain ⟨sine_lower, sine_upper⟩ := sin_pi_div_bounds
   have sine_pos := sin_pi_div_pos
   have norm_pos := sqrt_cells_pos
@@ -118,18 +116,6 @@ theorem answers_of_decay_le_div
   have root_lt : √(97 : ℝ) < 10 := by
     rw [Real.sqrt_lt' (by norm_num)]
     norm_num
-  -- A connected set of questions has a question, and that takes at most `97`.
-  have lower_le : lower ≤ 97 := by
-    obtain ⟨cell, inside⟩ : S.Nonempty := by
-      rw [← Set.ne_empty_iff_nonempty]
-      rintro rfl
-      have := rigid_of_preconnected (G := ℤ) connected.preconnected (fun _ => 1) (fun _ => 0)
-        (fun cell inside => inside.elim) (0, 1) 0
-      norm_num at this
-    have most := plan_le_card (isTransportPlan_card_iff.mpr transport) cell.1 cell.2
-    rw [ZMod.card] at most
-    exact (bounded cell inside).trans (by exact_mod_cast most)
-  refine answers_of_plan_ge transport lower_pos connected bounded decay_pos ?_ minimal question
   set sine := Real.sin (Real.pi / 97)
   have square : 0.03237 ^ 2 < sine ^ 2 := pow_lt_pow_left₀ sine_lower (by norm_num) two_ne_zero
   have last : 97 ^ 2 * √903264 * (1 + sine) / (lower * sine ^ 2) ≤ 9 * 10 ^ 9 / lower := by
@@ -143,21 +129,55 @@ theorem answers_of_decay_le_div
     calc 97 ^ 2 * √903264 * (1 + sine) * lower ≤ 9 * 10 ^ 9 * sine ^ 2 * lower :=
           mul_le_mul_of_nonneg_right (numerator.trans denominator) lower_pos.le
       _ = 9 * 10 ^ 9 * (lower * sine ^ 2) := by ring
-  have first : √903264 / 9312 + √97 ≤ 970 * 10 ^ 2 / lower := by
+  have first : √903264 / 9312 + √97 ≤ 11 * 97 / lower := by
     rw [le_div_iff₀ lower_pos]
     have : √(903264 : ℝ) / 9312 ≤ 1 := by
       rw [div_le_one (by norm_num)]
       linarith
-    nlinarith
+    exact mul_le_mul (by linarith) lower_le lower_pos.le (by norm_num)
   calc decay * (√903264 / 9312 + √97 + 97 ^ 2 * √903264 * (1 + sine) / (lower * sine ^ 2))
-      ≤ lower / 10 ^ 10 * (970 * 10 ^ 2 / lower + 9 * 10 ^ 9 / lower) :=
+      ≤ lower / 10 ^ 10 * (11 * 97 / lower + 9 * 10 ^ 9 / lower) :=
         mul_le_mul small (add_le_add first last) (by positivity) (by positivity)
     _ < 1 := by
         field_simp
         norm_num
 
-/-- The full table with the plan `1`, so `δ = 1`: at the weight decay `10⁻¹⁰` decayed minima
-answer every question. -/
+example := decay_mul_lt_one_of_le_div (lower := 1) (decay := 1 / 10 ^ 10) one_pos (by norm_num)
+  (by norm_num) le_rfl
+
+/-- The full table with the plan `1`, so `δ = 1`, at the weight decay `10⁻¹⁰`. -/
+example : ∃ (U : Matrix Pair (Pair ⊕ ZMod 97) ℂ) (V : Matrix (ZMod 97) (Pair ⊕ ZMod 97) ℂ),
+    ∀ question, Answers (U * Vᴴ) question := by
+  obtain ⟨U, V, minimal⟩ :=
+    exists_isDecayedMin_fitLoss Set.univ answerKernel (lam := 1 / 10 ^ 10) (by norm_num)
+  exact ⟨U, V, answers_of_plan_ge (isTransportPlan_card_iff.mp isTransportPlan_one) one_pos
+    (S := Set.univ) (connected_of_rigid (G := ℤ) fun _ _ vanishing pair summand =>
+      vanishing (pair, summand) trivial) (fun _ _ => le_rfl) (by norm_num)
+    (decay_mul_lt_one_of_le_div one_pos (by norm_num) (by norm_num) le_rfl) minimal⟩
+
+/-- **The weight decay `δ / 10¹⁰` is small enough** for a plan with at least `δ` on a connected set
+of questions: every decayed minimum answers every question. -/
+theorem answers_of_decay_le_div
+    (transport : IsTransportPlan Ω (fun _ => 97) (fun _ => 9312) plan)
+    (lower_pos : 0 < lower) (connected : (patternGraph S).Connected)
+    (bounded : ∀ cell ∈ S, lower ≤ plan cell.1 cell.2) (decay_pos : 0 < decay)
+    (small : decay ≤ lower / 10 ^ 10)
+    (minimal : IsDecayedMin (fitLoss Ω answerKernel) decay U V) (question : Question) :
+    Answers (U * Vᴴ) question := by
+  -- A connected set of questions has a question, and that takes at most `97`.
+  obtain ⟨cell, inside⟩ : S.Nonempty := by
+    rw [← Set.ne_empty_iff_nonempty]
+    rintro rfl
+    have := rigid_of_preconnected (G := ℤ) connected.preconnected (fun _ => 1) (fun _ => 0)
+      (fun cell inside => inside.elim) (0, 1) 0
+    norm_num at this
+  have most := plan_le_card (isTransportPlan_card_iff.mpr transport) cell.1 cell.2
+  rw [ZMod.card] at most
+  exact answers_of_plan_ge transport lower_pos connected bounded decay_pos
+    (decay_mul_lt_one_of_le_div lower_pos ((bounded cell inside).trans (by exact_mod_cast most))
+      decay_pos small) minimal question
+
+/-- The same table and weight decay. -/
 example : ∃ (U : Matrix Pair (Pair ⊕ ZMod 97) ℂ) (V : Matrix (ZMod 97) (Pair ⊕ ZMod 97) ℂ),
     ∀ question, Answers (U * Vᴴ) question := by
   obtain ⟨U, V, minimal⟩ :=

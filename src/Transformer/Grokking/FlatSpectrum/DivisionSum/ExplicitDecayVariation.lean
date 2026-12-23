@@ -75,7 +75,8 @@ theorem pairing_add_nuclearNorm_le_of_isDecayedMin (decay_nonneg : 0 ≤ decay)
       ext row column
       simp only [mask, of_apply, Matrix.smul_apply]
       split_ifs <;> simp
-    rw [fitLoss_eq_add Ω kernel X (_ + _), segment, pairing_smul_right, masked, frobeniusSq_smul] at value
+    rw [fitLoss_eq_add Ω kernel X (_ + _), segment, pairing_smul_right, masked,
+      frobeniusSq_smul] at value
     have flipped : pairing (mask Ω (X - kernel)) (Y - X) =
         -pairing (mask Ω (X - kernel)) (X - Y) := by
       rw [pairing_sub_right, pairing_sub_right]
