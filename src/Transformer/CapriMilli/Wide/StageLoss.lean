@@ -1,18 +1,15 @@
 module
 
 public import Transformer.CapriMilli.Wide.StageCost
-public import Transformer.Landscape.SaddleAvoidance.SublevelConvergence
 
 /-!
-# A stage of the much wider Capri-Milli: the loss, its gradient and the convergence of the training
+# A stage of the much wider Capri-Milli: the loss and its gradient
 
 Target T9b, the part that holds for any features. The loss of a stage is a real-analytic function
 of the matrix `down` (`analyticOnNhd_stageLoss`), as `eps > 0` keeps the divisor of RMSNorm away
 from `0`. The cross-entropy is not negative, so with a weight decay the loss is at least
-`decay / 2 ‖down‖²` and its sublevel sets are compact (`isCompact_stageLoss_le`). By the theorems of
-`Landscape.SaddleAvoidance`, for every small rate almost every start below a level converges to a
-critical point that is no strict saddle (`exists_rate_tendsto`); the rate depends on the level,
-because the loss need not have a Lipschitz gradient on the whole space.
+`decay / 2 ‖down‖²` and its sublevel sets are compact (`isCompact_stageLoss_le`). The convergence of
+the training is in `StageRate`.
 
 The gradient pairs with a change of the matrix through the products of the features with the change
 (`inner_gradient_stageLoss`): each question contributes the pairing of its `costSlope` with the
@@ -21,12 +18,9 @@ change of its normalized write.
 
 @[expose] public section
 
-open Filter MeasureTheory Set Topology
+open Set
 open Transformer.Landscape.Neural (analyticAt_dense analyticAt_meanCrossEntropy analyticAt_parameter
   analyticAt_rmsNorm crossEntropy dense meanCrossEntropy meanCrossEntropy_nonneg rmsNorm)
-open Transformer.Landscape.SaddleAvoidance (IsStrictSaddle exists_isLojasiewiczAt_of_analyticOnNhd
-  exists_pos_measure_sublevel_tendsto_strictSaddle_eq_zero exists_pos_tendsto_of_mapsTo
-  gradientStep)
 
 namespace Transformer.CapriMilli.Wide
 
@@ -123,32 +117,6 @@ theorem inner_gradient_stageLoss (eps_pos : 0 < eps) :
   simp only [start, Finset.card_univ]
   ring
 
-/-- **Gradient descent from almost every start below a level converges**, for every small rate, to a
-critical point of the loss of the stage that is no strict saddle. -/
-theorem exists_rate_tendsto (eps_pos : 0 < eps) {decay : ℝ} (decay_pos : 0 < decay) (level : ℝ) :
-    ∃ rateBound > 0, ∀ rate, 0 < rate → rate < rateBound →
-      ∀ᵐ start : EuclideanSpace ℝ (unit × channel),
-        stageLoss eps scale decay features base rows target start ≤ level →
-        ∃ limit, gradient (stageLoss eps scale decay features base rows target) limit = 0 ∧
-          ¬IsStrictSaddle (stageLoss eps scale decay features base rows target) limit ∧
-          Tendsto (fun step => (gradientStep (stageLoss eps scale decay features base rows target)
-            rate)^[step] start) atTop (𝓝 limit) := by
-  have analytic : AnalyticOnNhd ℝ (stageLoss eps scale decay features base rows target :
-      EuclideanSpace ℝ (unit × channel) → ℝ) univ :=
-    analyticOnNhd_stageLoss features scale decay base rows target eps_pos
-  have compact := isCompact_stageLoss_le (unit := unit) features scale base rows target eps_pos
-    decay_pos level
-  obtain ⟨first, first_pos, avoids⟩ :=
-    exists_pos_measure_sublevel_tendsto_strictSaddle_eq_zero volume analytic.contDiff compact
-  obtain ⟨second, second_pos, converges⟩ := exists_pos_tendsto_of_mapsTo analytic.contDiff compact
-    fun point _ _ => exists_isLojasiewiczAt_of_analyticOnNhd analytic point
-  refine ⟨min first second, lt_min first_pos second_pos, fun rate rate_pos rate_lt => ?_⟩
-  obtain ⟨maps, null⟩ := avoids rate rate_pos (rate_lt.trans_le (min_le_left _ _))
-  filter_upwards [measure_eq_zero_iff_ae_notMem.1 null] with start regular below
-  obtain ⟨limit, -, rests, tends⟩ :=
-    converges rate rate_pos (rate_lt.trans_le (min_le_right _ _)) maps start below
-  exact ⟨limit, rests, fun saddle => regular ⟨below, limit, saddle, tends⟩, tends⟩
-
 /-! The witnesses: two questions with the features `(1, 0)` and `(0, 1)`, three channels, two
 classes with the rows `(1, 0, 0)` and `(0, 1, 0)`, the `eps` of the recorded program and its weight
 decay. -/
@@ -168,9 +136,6 @@ example := isCompact_stageLoss_le (unit := Fin 2) ![![1, 0], ![0, 1]] 1 0 ![![1,
 
 example := inner_gradient_stageLoss ![![1, 0], ![0, 1]] down change 1 0.01 0
   ![![1, 0, 0], ![0, 1, 0]] (id : Fin 2 → Fin 2) (eps := 1e-5) (by norm_num)
-
-example := exists_rate_tendsto (unit := Fin 2) ![![1, 0], ![0, 1]] 1 0 ![![1, 0, 0], ![0, 1, 0]]
-  (id : Fin 2 → Fin 2) (eps := 1e-5) (by norm_num) (decay := 0.01) (by norm_num) level
 
 end
 
