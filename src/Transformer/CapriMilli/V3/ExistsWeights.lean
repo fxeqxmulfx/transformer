@@ -98,18 +98,18 @@ noncomputable def stage (block place : ℕ) : Place → ℝ :=
     else 0
   else 0
 
-/-- The reading at which a unit switches: half a step before its place. The difference of the
-logarithms has gone through RMSNorm and the factor `γ`, and so does the threshold. -/
-noncomputable def threshold (block unit : ℕ) : ℝ :=
+/-- What a block reads at a place of its line, as an increasing function of the place. The
+difference of the logarithms has gone through RMSNorm and the factor `γ`; the sum has not. -/
+noncomputable def level (block : ℕ) (place : ℝ) : ℝ :=
   if block < 2 then writeScale (divisionShape shape) *
     squash rowEps (Fintype.card (Channel (divisionShape shape).toShape))
-      (plan.small * ((start block + unit : ℕ) - 1 / 2 - 95))
-  else plan.small * ((start block + unit : ℕ) - 1 / 2)
+      (plan.small * (place - 95))
+  else plan.small * place
 
-/-- What a unit reads, before the factor `scale`. -/
+/-- What a unit reads, before the factor `scale`. It switches half a step before its place. -/
 noncomputable def probe (block unit : ℕ) : Place → ℝ
   | .inl _ | .inr .exponent => 0
-  | .inr .constant => -plan.threshold block unit
+  | .inr .constant => -plan.level block ((start block + unit : ℕ) - 1 / 2)
   | .inr .difference => if block < 2 then 1 else 0
   | .inr .summand | .inr .quotient => if block < 2 then 0 else 1
 

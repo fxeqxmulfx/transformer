@@ -118,6 +118,26 @@ omit [Fintype index] in
     simp
   · exact Function.extend_apply' _ _ _ named
 
+omit [Fintype index] in
+/-- Placing numbers into channels respects the addition of a write with the factor `γ`. -/
+theorem spread_add_smul (channels : place ↪ index) (values others : place → ℝ) (factor : ℝ) :
+    spread channels (values + factor • others) =
+      fun channel => spread channels values channel + factor * spread channels others channel := by
+  funext channel
+  by_cases named : ∃ name, channels name = channel
+  · obtain ⟨name, rfl⟩ := named
+    simp
+  · simp [spread, Function.extend_apply' _ _ _ named]
+
+omit [Fintype index] in
+theorem spread_single_of_ne [DecidableEq place] (channels : place ↪ index) {only : place}
+    (value : ℝ) {channel : index} (distinct : channel ≠ channels only) :
+    spread channels (Pi.single only value) channel = 0 := by
+  by_cases named : ∃ name, channels name = channel
+  · obtain ⟨name, rfl⟩ := named
+    rw [spread_apply, Pi.single_eq_of_ne fun same => distinct (congrArg channels same)]
+  · exact Function.extend_apply' _ _ _ named
+
 variable [Fintype place]
 
 /-- A sum against a spread row runs over the named channels. -/
@@ -136,25 +156,21 @@ theorem meanSquare_spread (channels : place ↪ index) (values : place → ℝ) 
     meanSquare (spread channels values) = (∑ name, values name ^ 2) / Fintype.card index := by
   simp only [meanSquare, pow_two, sum_spread_mul, spread_apply]
 
+theorem meanSquare_spread_single [DecidableEq place] (channels : place ↪ index) (only : place)
+    (value : ℝ) : meanSquare (spread channels (Pi.single only value)) =
+      value ^ 2 / Fintype.card index := by
+  rw [meanSquare_spread, Finset.sum_eq_single only (fun other _ distinct => by
+    rw [Pi.single_eq_of_ne distinct, zero_pow two_ne_zero]) (by simp), Pi.single_eq_same]
+
 /-- **A row with one nonzero channel after RMSNorm.** -/
 theorem rmsNorm_single [DecidableEq place] (epsilon : ℝ) (channels : place ↪ index) (only : place)
     (value : ℝ) : rmsNorm epsilon (spread channels (Pi.single only value)) =
       spread channels (Pi.single only (squash epsilon (Fintype.card index) value)) := by
-  have square : meanSquare (spread channels (Pi.single only value)) =
-      value ^ 2 / Fintype.card index := by
-    rw [meanSquare_spread, Finset.sum_eq_single only (fun other _ distinct => by
-      rw [Pi.single_eq_of_ne distinct, zero_pow two_ne_zero]) (by simp), Pi.single_eq_same]
   funext channel
-  rw [rmsNorm, square]
-  by_cases named : ∃ name, channels name = channel
-  · obtain ⟨name, rfl⟩ := named
-    rw [spread_apply, spread_apply]
-    by_cases same : name = only
-    · subst same
-      rw [Pi.single_eq_same, Pi.single_eq_same, squash]
-    · rw [Pi.single_eq_of_ne same, Pi.single_eq_of_ne same, zero_div]
-  · rw [spread, spread, Function.extend_apply' _ _ _ named, Function.extend_apply' _ _ _ named,
-      Pi.zero_apply, zero_div]
+  rw [rmsNorm, meanSquare_spread_single]
+  by_cases same : channel = channels only
+  · rw [same, spread_apply, spread_apply, Pi.single_eq_same, Pi.single_eq_same, squash]
+  · rw [spread_single_of_ne channels _ same, spread_single_of_ne channels _ same, zero_div]
 
 /-! The witnesses. -/
 
