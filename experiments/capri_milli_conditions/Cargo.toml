@@ -1,0 +1,15 @@
+[package]
+name = "capri-milli-conditions"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[profile.release]
+debug = 1
+
+[profile.test]
+opt-level = 3
