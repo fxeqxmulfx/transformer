@@ -50,8 +50,9 @@ theorem abs_div_sub_normalizedSlope_le {eps : ℝ} (eps_pos : 0 < eps) {mean roo
   rw [abs_mul]
   exact (mul_le_of_le_one_left (abs_nonneg _) factor_le).trans (shrink _)
 
-/-- The gradient moves by at most `K` times the steps while the path is in the region. -/
-lemma abs_gradient_path_sub_le {region : Set (EuclideanSpace ℝ ι)} {smoothness : ℝ≥0}
+/-- Between two points of a region where the gradient is `K`-Lipschitz, a coordinate of the gradient
+moves by at most `K` times their distance. -/
+lemma abs_gradient_sub_le_of_lipschitzOnWith {region : Set (EuclideanSpace ℝ ι)} {smoothness : ℝ≥0}
     (lipschitz : LipschitzOnWith smoothness (gradient loss) region)
     {first second : EuclideanSpace ℝ ι} (first_mem : first ∈ region) (second_mem : second ∈ region)
     (coordinate : ι) :
@@ -77,7 +78,7 @@ theorem abs_adamDirection_sub_le {hyper : Hyper} (regular : hyper.Regular) {star
   set memory := geometricMemory (momentMemoryRatio hyper.beta1 hyper.beta2) path step
   have moves : ∀ past < step, |gradient loss (path (past + 1)) coordinate -
       gradient loss (path past) coordinate| ≤ smoothness * dist (path (past + 1)) (path past) :=
-    fun past before => abs_gradient_path_sub_le lipschitz (visited _ before)
+    fun past before => abs_gradient_sub_le_of_lipschitzOnWith lipschitz (visited _ before)
       (visited _ before.le) coordinate
   have first_error := abs_movingAverage_sub_le beta1_nonneg beta1_lt.le
     (average := fun past => (run past).first coordinate)
@@ -121,7 +122,7 @@ lemma lipschitzOnWith_gradient_half_mul_norm_sq (region : Set (EuclideanSpace �
   rw [Landscape.SaddleAvoidance.gradient_half_mul_norm_sq]
   exact LipschitzWith.id.lipschitzOnWith
 
-example (first second : EuclideanSpace ℝ (Fin 2)) := abs_gradient_path_sub_le
+example (first second : EuclideanSpace ℝ (Fin 2)) := abs_gradient_sub_le_of_lipschitzOnWith
   (lipschitzOnWith_gradient_half_mul_norm_sq Set.univ) (first := first) (second := second)
   trivial trivial 0
 
