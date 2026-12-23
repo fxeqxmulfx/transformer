@@ -29,7 +29,8 @@ With more channels than classes such a direction exists, orthogonal to any one g
 
 open Transformer.Landscape.Neural (crossEntropy)
 open Transformer.Grokking.Geometry (probability probability_pos probability_le_one sum_probability)
-open Transformer.Grokking.FlatSpectrum.Training (crossEntropy_first_order hasDerivAt_crossEntropy_of)
+open Transformer.Grokking.FlatSpectrum.Training (crossEntropy_first_order
+  hasDerivAt_crossEntropy_of)
 
 namespace Transformer.CapriMilli.Wide
 
@@ -101,8 +102,9 @@ theorem continuous_costSlope : Continuous (costSlope scale rows base target) := 
       ∑ answer, Real.exp (scoresAfter scale rows base write answer) :=
     continuous_finsetSum _ fun answer _ => (scores answer).rexp
   unfold costSlope probability
-  have mean : Continuous fun write => ∑ answer, (Real.exp (scoresAfter scale rows base write answer) /
-      ∑ other, Real.exp (scoresAfter scale rows base write other)) • rows answer :=
+  have mean : Continuous fun write => ∑ answer,
+      (Real.exp (scoresAfter scale rows base write answer) /
+        ∑ other, Real.exp (scoresAfter scale rows base write other)) • rows answer :=
     continuous_finsetSum _ fun answer _ => ((scores answer).rexp.div total fun write =>
       (Landscape.Neural.sum_exp_pos _ target).ne').smul continuous_const
   exact (mean.sub continuous_const).const_smul scale
@@ -110,9 +112,6 @@ theorem continuous_costSlope : Continuous (costSlope scale rows base target) := 
 /-- A bound of the squared length of the slope, from the scale and the class rows alone. -/
 noncomputable def slopeBound : ℝ :=
   ∑ index : channel, (scale * (2 * ∑ answer, |rows answer index|)) ^ 2
-
-theorem slopeBound_nonneg : 0 ≤ slopeBound scale rows :=
-  Finset.sum_nonneg fun _ _ => sq_nonneg _
 
 /-- **The slope is bounded**, whatever the row of the question, its class and the write. -/
 theorem costSlope_square_le :

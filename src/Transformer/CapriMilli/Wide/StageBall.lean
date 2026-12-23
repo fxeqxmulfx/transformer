@@ -17,7 +17,7 @@ Then no `other` write of mean square at most `1` lies far down the slope
 (`dotProduct_sub_le_of_nearly_critical`): the pairing of `slope` with `write - other` is at most
 `3 √C root error + 2 excess`, where `root` is the divisor of RMSNorm. With `error = excess = 0` this
 is the condition of Karush, Kuhn and Tucker for a least value of a convex function on the ball, and
-both errors tend to `0` with the weight decay (`StageResting`).
+both errors tend to `0` with the weight decay (`StageBest`).
 
 The proof needs no case distinction between a bounded and a growing product: where `slope` points
 against the write, the error is the pairing with the change along the product itself, in which the

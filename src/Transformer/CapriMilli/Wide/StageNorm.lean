@@ -79,6 +79,32 @@ theorem hasDerivAt_rmsNorm (eps_pos : 0 < eps) (index : channel) :
     Pi.smul_apply, smul_eq_mul]
   field_simp
 
+/-- Along a line the divisor of RMSNorm is continuous. -/
+theorem continuous_rootSize_line (vector direction : channel → ℝ) :
+    Continuous fun time : ℝ => rootSize eps (vector + time • direction) := by
+  unfold rootSize meanSquare
+  fun_prop
+
+/-- Along a line the write is continuous. -/
+theorem continuous_rmsNorm_line (eps_pos : 0 < eps) (vector direction : channel → ℝ) :
+    Continuous fun time : ℝ => rmsNorm eps (vector + time • direction) := by
+  simp only [rmsNorm_eq_smul]
+  exact ((continuous_rootSize_line vector direction).inv₀ fun time =>
+    (rootSize_pos _ eps_pos).ne').smul (by fun_prop)
+
+/-- A direction of length `1` orthogonal to the vector changes the write along the vector only,
+for a slope that does not see the direction. -/
+theorem dotProduct_normalizedChange_line {vector direction : channel → ℝ}
+    (length : direction ⬝ᵥ direction = 1) (orthogonal : vector ⬝ᵥ direction = 0)
+    {slope : channel → ℝ} (unseen : slope ⬝ᵥ direction = 0) (time : ℝ) :
+    slope ⬝ᵥ normalizedChange eps (vector + time • direction) direction =
+      time * -(slope ⬝ᵥ vector /
+        (Fintype.card channel * rootSize eps (vector + time • direction) ^ 3)) := by
+  simp only [normalizedChange, dotProduct_sub, dotProduct_smul, dotProduct_add, add_dotProduct,
+    smul_dotProduct, unseen, length, orthogonal, smul_eq_mul, mul_zero, mul_one, zero_add, add_zero,
+    zero_sub]
+  ring
+
 variable [Nonempty channel]
 
 /-- The write has mean square `1 - eps / root²`. -/
@@ -155,6 +181,11 @@ example := dotProduct_eq_normalizedChange ![1, -1] ![0, 1] ![1, 0] (eps := 1e-5)
 example := dotProduct_normalizedChange_self ![1, -1] ![1, 0] (eps := 1e-5) (by norm_num)
 
 example := dotProduct_self_le ![1, -1] (eps := 1e-5) (by norm_num)
+
+example := continuous_rmsNorm_line (eps := 1e-5) (by norm_num) ![1, -1] ![0, 1]
+
+example (time : ℝ) := dotProduct_normalizedChange_line (eps := 1e-5) (vector := ![1, 0, 0])
+  (direction := ![0, 1, 0]) (slope := ![1, 0, 1]) (by simp) (by simp) (by simp) time
 
 end
 

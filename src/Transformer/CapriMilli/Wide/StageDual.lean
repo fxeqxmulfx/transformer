@@ -6,9 +6,9 @@ public import Transformer.CapriMilli.Wide.StageLoss
 # A stage of the much wider Capri-Milli: one question can be moved alone
 
 Target T9b, the part that uses the independence of the features. Independent features have a dual
-family (`exists_dual`): rows `dual item` that pair to `1` with the features of `item` and to `0` with
-those of every other question. Adding `singleChange (dual item) direction` to the matrix moves the
-product of `item` alone, by `direction` (`product_singleChange`).
+family (`exists_dual`): rows `dual item` that pair to `1` with the features of `item` and to `0`
+with those of every other question. Adding `singleChange (dual item) direction` to the matrix moves
+the product of `item` alone, by `direction` (`product_singleChange`).
 
 At a critical point of the loss this gives, for each question by itself,
 
@@ -140,8 +140,8 @@ theorem decay_mul_sq_eq (eps_pos : 0 < eps)
   rw [neg_div]
   linarith
 
-/-! The witnesses: two questions with the features `(1, 0)` and `(0, 1)`, three channels, two classes.
-The matrix `0` is a critical point there, because all class rows are `0`. -/
+/-! The witnesses: two questions with the features `(1, 0)` and `(0, 1)`, three channels, two
+classes. The matrix `0` is a critical point there, because all class rows are `0`. -/
 
 section
 
@@ -161,16 +161,28 @@ theorem witness_rests : gradient (stageLoss (unit := Fin 2) 1e-5 1 0.01
   rw [inner_gradient_stageLoss _ _ _ _ _ _ _ _ (by norm_num), inner_zero_left]
   simp [costSlope]
 
+/-- The features of the witnesses are their own dual family. -/
+theorem witness_dual (item : Fin 2) :
+    (fun input : Fin 2 => (if item = input then 1 else 0 : ℝ)) ⬝ᵥ
+        (fun input => if item = input then 1 else 0) = 1 ∧
+      ∀ other ≠ item, (fun input : Fin 2 => (if other = input then 1 else 0 : ℝ)) ⬝ᵥ
+        (fun input => if item = input then 1 else 0) = 0 := by
+  simp +contextual [dotProduct, eq_comm]
+
+/-- The rows of the witnesses have squared length at most `1`. -/
+theorem witness_dual_le (item : Fin 2) :
+    (fun input : Fin 2 => (if item = input then 1 else 0 : ℝ)) ⬝ᵥ
+      (fun input => if item = input then 1 else 0) ≤ 1 :=
+  (witness_dual item).1.le
+
 example := exists_dual witness_independent
 
-example := (exists_dual witness_independent).imp fun _ dual_eq =>
-  inner_gradient_singleChange (scale := 1) (decay := 0.01) (base := 0)
-    (rows := (0 : Fin 2 → Fin 3 → ℝ)) (target := id) (down := 0) (eps := 1e-5) (by norm_num) dual_eq
-    item direction
+example := inner_gradient_singleChange (scale := 1) (decay := 0.01) (base := 0)
+  (rows := ![![1, 0, 0], ![0, 1, 0]]) (target := id) (down := 0) (eps := 1e-5) (by norm_num)
+  witness_dual item direction
 
-example := (exists_dual witness_independent).imp fun _ dual_eq =>
-  abs_costSlope_normalizedChange_le (by norm_num) (by norm_num) dual_eq witness_rests item
-    direction
+example := abs_costSlope_normalizedChange_le (by norm_num) (by norm_num) witness_dual witness_rests
+  item direction
 
 example := decay_mul_sq_eq (by norm_num) witness_rests
 
