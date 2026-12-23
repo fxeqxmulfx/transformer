@@ -1,7 +1,7 @@
 //! The shape of Capri-Centi v5, its parameters in the order of `centi-v5` (C++), and their first values: §3 to §7 of
 //! `model_v5.md`, and `Transformer.CapriCenti.V5` in Lean.
 
-use crate::layout::{Canvas, Order, PIXELS, VOCABULARY};
+use crate::layout::{Canvas, END_TEXT, Order, PIXELS, VOCABULARY};
 use crate::random::{MersenneTwister, Normal};
 
 /// ε of every RMS: of Emb's rows, of q and k, of the residual branches and of the tile rows.
@@ -17,11 +17,13 @@ pub struct Config {
     pub inner: usize,
     pub image_height: usize,
     pub image_width: usize,
+    /// Tokens of Emb: VOCABULARY of the digits of SD19.
+    pub vocabulary: usize,
 }
 
 impl Config {
     pub const fn digits(width: usize, heads: usize, depth: usize, inner: usize) -> Self {
-        Self { width, heads, depth, inner, image_height: 128, image_width: 128 }
+        Self { width, heads, depth, inner, image_height: 128, image_width: 128, vocabulary: VOCABULARY }
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -33,6 +35,10 @@ impl Config {
         }
         if self.depth == 0 || self.inner == 0 {
             return Err("depth and inner width are at least 1".to_string());
+        }
+        // The cross-entropy's sums tell the digit tokens 1 to 10 from the rest.
+        if self.vocabulary <= END_TEXT as usize {
+            return Err(format!("a vocabulary of {} tokens has no END_TEXT", self.vocabulary));
         }
         Ok(())
     }
@@ -83,7 +89,7 @@ impl Layout {
             at += count;
             start
         };
-        let embedding = take(VOCABULARY * width);
+        let embedding = take(config.vocabulary * width);
         let delta = take(config.bands());
         let mut layout = Self {
             embedding,
@@ -109,7 +115,7 @@ impl Layout {
     /// The named sizes, in order, as `parameter_sizes` of `centi-v5` names them.
     pub fn sizes(&self, config: &Config) -> Vec<(String, usize)> {
         let (width, inner) = (config.width, config.inner);
-        let mut sizes = vec![("emb".to_string(), VOCABULARY * width), ("delta".to_string(), config.bands())];
+        let mut sizes = vec![("emb".to_string(), config.vocabulary * width), ("delta".to_string(), config.bands())];
         for block in 0..config.depth {
             sizes.push((format!("wqkv_{block}"), 3 * width * width));
             sizes.push((format!("wo_{block}"), width * width));
@@ -145,7 +151,7 @@ pub fn initial_parameters(config: &Config, seed: u32) -> Vec<f32> {
         }
     };
     let narrow = 1.0 / (width as f64).sqrt();
-    fill(&mut values[layout.embedding..layout.embedding + VOCABULARY * width], narrow);
+    fill(&mut values[layout.embedding..layout.embedding + config.vocabulary * width], narrow);
     for block in 0..config.depth {
         let at = layout.query_key_value[block];
         fill(&mut values[at..at + 3 * width * width], narrow);

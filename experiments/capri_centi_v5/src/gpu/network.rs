@@ -318,6 +318,7 @@ impl Network {
         if let Err(message) = config.check() {
             panic!("{message}");
         }
+        assert_eq!(config.vocabulary, VOCABULARY, "the tokens of SD19 digits");
         let layout = config.layout();
         let kernels = Kernels {
             gemm: gemm::kernels::Kernels::load(&cuda)?,
@@ -1505,7 +1506,7 @@ mod tests {
     }
 
     fn small() -> Config {
-        Config { width: 128, heads: 8, depth: 2, inner: 256, image_height: 20, image_width: 27 }
+        Config { width: 128, heads: 8, depth: 2, inner: 256, image_height: 20, image_width: 27, vocabulary: VOCABULARY }
     }
 
     #[test]

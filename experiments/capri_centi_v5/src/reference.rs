@@ -1,7 +1,7 @@
 //! Capri-Centi v5 in f64 on the CPU, forward and back, written out as plainly as it goes: what the GPU's kernels are
 //! held to. Small shapes only.
 
-use crate::layout::{Canvas, Order, PIXELS, Slot, VOCABULARY, digit_token, is_text, pixel_token};
+use crate::layout::{Canvas, Order, PIXELS, Slot, digit_token, is_text, pixel_token};
 use crate::model::{BOUND, Config, EPSILON, Layout, Rows, angle_base};
 
 /// A matrix of `rows` rows of `columns` values.
@@ -109,7 +109,7 @@ pub struct Prefix {
 }
 
 /// What one visit keeps for its backward pass.
-struct Visit {
+pub struct Visit {
     input: Matrix,
     /// W_qkv's output before the RMS and the rotation.
     projected: Matrix,
@@ -135,14 +135,14 @@ pub struct Model<'a> {
     pub config: Config,
     pub layout: Layout,
     pub parameters: &'a [f64],
-    /// Ê = rms(Emb), `[VOCABULARY][width]`, and the inverse RMS of each row.
+    /// Ê = rms(Emb), `[vocabulary][width]`, and the inverse RMS of each row.
     pub table: Matrix,
     table_inverse: Vec<f64>,
 }
 
 /// The gradient of a stack of visits: of its input rows, and of the prefixes it read.
-struct StackGradient {
-    input: Matrix,
+pub struct StackGradient {
+    pub input: Matrix,
     prefix_keys: Vec<Vec<f64>>,
     prefix_values: Vec<Vec<f64>>,
 }
@@ -151,15 +151,29 @@ impl<'a> Model<'a> {
     pub fn new(config: Config, parameters: &'a [f64]) -> Self {
         let layout = config.layout();
         let width = config.width;
-        let mut table = Matrix::zeros(VOCABULARY, width);
-        let mut table_inverse = vec![0.0; VOCABULARY];
-        for token in 0..VOCABULARY {
+        let vocabulary = config.vocabulary;
+        let mut table = Matrix::zeros(vocabulary, width);
+        let mut table_inverse = vec![0.0; vocabulary];
+        for token in 0..vocabulary {
             let row = &parameters[layout.embedding + token * width..layout.embedding + (token + 1) * width];
             let (normalized, inverse) = normalize(row);
             table.row_mut(token).copy_from_slice(&normalized);
             table_inverse[token] = inverse;
         }
         Self { config, layout, parameters, table, table_inverse }
+    }
+
+    /// Adds Emb's gradient to `gradient` from Ê's, `table_gradient`, through Ê = rms(Emb).
+    pub fn embedding_gradient(&self, table_gradient: &Matrix, gradient: &mut [f64]) {
+        let width = self.config.width;
+        for token in 0..self.config.vocabulary {
+            let at = self.layout.embedding + token * width;
+            let row = &self.parameters[at..at + width];
+            let back = normalize_back(row, self.table_inverse[token], table_gradient.row(token));
+            for (target, value) in gradient[at..at + width].iter_mut().zip(back) {
+                *target += value;
+            }
+        }
     }
 
     fn angles(&self, sequence: &Sequence) -> Vec<f64> {
@@ -305,7 +319,12 @@ impl<'a> Model<'a> {
     }
 
     /// The visits in turn; `prefixes[visit]` is what each reads first.
-    fn stack_forward(&self, input: Matrix, sequence: &Sequence, prefixes: Option<&[Prefix]>) -> (Vec<Visit>, Matrix) {
+    pub fn stack_forward(
+        &self,
+        input: Matrix,
+        sequence: &Sequence,
+        prefixes: Option<&[Prefix]>,
+    ) -> (Vec<Visit>, Matrix) {
         let mut visits = Vec::new();
         let mut current = input;
         for visit in 0..self.config.visits().len() {
@@ -478,7 +497,7 @@ impl<'a> Model<'a> {
     }
 
     /// The backward pass of a stack, from ∂L/∂X_E; `extras[visit]` join its keys' and values' gradients.
-    fn stack_backward(
+    pub fn stack_backward(
         &self,
         visits: &[Visit],
         output_gradient: Matrix,
@@ -514,7 +533,7 @@ impl<'a> Model<'a> {
 
     /// Logits `X Êᵀ` of rows, their cross-entropies against `targets` weighted by `weight`, and their gradient into
     /// `rows_gradient` and the table's; the unweighted sums of the text's and of the image's go to `sums`.
-    fn cross_entropy(
+    pub fn cross_entropy(
         &self,
         rows: &Matrix,
         targets: &[u32],
@@ -526,7 +545,7 @@ impl<'a> Model<'a> {
         let mut rows_gradient = Matrix::zeros(rows.rows, width);
         for row in 0..rows.rows {
             let input = rows.row(row);
-            let logits: Vec<f64> = (0..VOCABULARY)
+            let logits: Vec<f64> = (0..self.config.vocabulary)
                 .map(|token| input.iter().zip(self.table.row(token)).map(|(a, b)| a * b).sum())
                 .collect();
             let most = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -534,7 +553,7 @@ impl<'a> Model<'a> {
             let log_sum = most + total.ln();
             let target = targets[row] as usize;
             sums[if is_text(targets[row]) { 0 } else { 1 }] += log_sum - logits[target];
-            for token in 0..VOCABULARY {
+            for token in 0..self.config.vocabulary {
                 let delta = weight * ((logits[token] - log_sum).exp() - if token == target { 1.0 } else { 0.0 });
                 for channel in 0..width {
                     rows_gradient.values[row * width + channel] += delta * self.table.values[token * width + channel];
@@ -565,7 +584,7 @@ pub fn gradient(config: &Config, parameters: &[f64], images: &[Vec<u8>], labels:
     let batch = images.len();
     let weight = 1.0 / batch as f64;
     let mut gradient = vec![0.0; model.layout.total];
-    let mut table_gradient = Matrix::zeros(VOCABULARY, width);
+    let mut table_gradient = Matrix::zeros(config.vocabulary, width);
     let mut sums = [0.0; 4];
     let tile_causal: Vec<u32> = (0..PIXELS as u32).collect();
     for (example, image) in images.iter().enumerate() {
@@ -654,14 +673,7 @@ pub fn gradient(config: &Config, parameters: &[f64], images: &[Vec<u8>], labels:
         sums[2 * order_index] += part[0];
         sums[2 * order_index + 1] += part[1];
     }
-    // Ê = rms(Emb).
-    for token in 0..VOCABULARY {
-        let at = model.layout.embedding + token * width;
-        let back = normalize_back(&parameters[at..at + width], model.table_inverse[token], table_gradient.row(token));
-        for (target, value) in gradient[at..at + width].iter_mut().zip(back) {
-            *target += value;
-        }
-    }
+    model.embedding_gradient(&table_gradient, &mut gradient);
     Result { sums, gradient }
 }
 
@@ -684,6 +696,7 @@ fn add_pixel_gradient(table_gradient: &mut Matrix, bytes: &[u8], input_gradient:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::VOCABULARY;
     use crate::model::initial_parameters;
     use crate::random::MersenneTwister;
 
@@ -714,7 +727,15 @@ mod tests {
     /// depth 2, and two 10 by 9 images: one recognized, one drawn.
     #[test]
     fn gradient_matches_differences() {
-        let config = Config { width: 32, heads: 2, depth: 2, inner: 48, image_height: 10, image_width: 9 };
+        let config = Config {
+            width: 32,
+            heads: 2,
+            depth: 2,
+            inner: 48,
+            image_height: 10,
+            image_width: 9,
+            vocabulary: VOCABULARY,
+        };
         let mut parameters: Vec<f64> = initial_parameters(&config, 5).iter().map(|&value| f64::from(value)).collect();
         let layout = config.layout();
         // δ and κ off their first values, so that their gradients are not special.
@@ -761,6 +782,7 @@ mod tests {
 #[cfg(test)]
 mod against_cpp {
     use super::*;
+    use crate::layout::VOCABULARY;
     use crate::model::initial_parameters;
     use crate::random::MersenneTwister;
 
@@ -771,8 +793,32 @@ mod against_cpp {
         let directory = std::env::temp_dir().join(format!("centi-v5-against-cpp-{}", std::process::id()));
         std::fs::create_dir_all(&directory).expect("a directory");
         for (config, seed, count) in [
-            (Config { width: 32, heads: 2, depth: 2, inner: 48, image_height: 10, image_width: 9 }, 5u32, 2usize),
-            (Config { width: 64, heads: 4, depth: 4, inner: 128, image_height: 20, image_width: 27 }, 17, 3),
+            (
+                Config {
+                    width: 32,
+                    heads: 2,
+                    depth: 2,
+                    inner: 48,
+                    image_height: 10,
+                    image_width: 9,
+                    vocabulary: VOCABULARY,
+                },
+                5u32,
+                2usize,
+            ),
+            (
+                Config {
+                    width: 64,
+                    heads: 4,
+                    depth: 4,
+                    inner: 128,
+                    image_height: 20,
+                    image_width: 27,
+                    vocabulary: VOCABULARY,
+                },
+                17,
+                3,
+            ),
         ] {
             let mut generator = MersenneTwister::new(seed + 100);
             let pixels = config.image_height * config.image_width;
