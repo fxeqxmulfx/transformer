@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.V3.Defs
+public import Transformer.CapriMilli.V3.Basic
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 
 /-!
@@ -29,8 +29,6 @@ open Capri (Channel Head HeadChannel Inner Layer Row Token qkEps rowEps ssmaxRow
 open Landscape.Neural (analyticAt_dense analyticAt_parameter analyticAt_rmsNorm)
 
 variable {P : Type*} [NormedAddCommGroup P] [NormedSpace ℝ P] {point : P}
-
-theorem rowEps_pos : 0 < rowEps := by norm_num [rowEps]
 
 theorem qkEps_pos : 0 < qkEps := by norm_num [qkEps]
 
