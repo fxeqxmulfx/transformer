@@ -13,7 +13,9 @@ probability to every open set that is not empty, and a fixed number is in each o
 So a neighbourhood of a point with the fixed values on the undecayed coordinates has positive
 probability (`initialLaw_pos_of_mem_nhds`).
 
-`initialLaw_region_pos` applies this to the starts in a region whose energy is at most a level.
+The starts in a region whose energy is at most a level contain a neighbourhood of every point of the
+interior with less energy (`region_sublevel_mem_nhds`), and so have positive probability when one of
+these points has the fixed values (`initialLaw_region_pos`).
 -/
 
 @[expose] public section
@@ -45,6 +47,22 @@ theorem initialLaw_pos_of_mem_nhds (decays : ι → Bool) {variance : ι → NNR
       mem_of_mem_nhds (sides_near coordinate))]
     exact one_pos
 
+/-- **The starts in the region below the level surround each such point of its interior.** -/
+theorem region_sublevel_mem_nhds {loss : EuclideanSpace ℝ ι → ℝ} (continuous : Continuous loss)
+    {decays : ι → Bool} {eps decay level : ℝ} (decay_pos : 0 < decay)
+    {region : Set (EuclideanSpace ℝ ι)}
+    (inside : ∀ point ∈ region, ∀ i, decays i → decay * |point i| < 1)
+    {witness : EuclideanSpace ℝ ι} (interior_mem : witness ∈ interior region)
+    (below : energy loss decays eps decay witness < level) :
+    {start | WithLp.toLp 2 start ∈ region ∧
+      energy loss decays eps decay (WithLp.toLp 2 start) ≤ level} ∈ 𝓝 (WithLp.ofLp witness) := by
+  have low : ∀ᶠ nearby in 𝓝 witness, energy loss decays eps decay nearby ≤ level :=
+    ((continuousAt_energy continuous.continuousAt eps decay_pos
+      (inside witness (interior_subset interior_mem))).eventually_lt_const below).mono
+        fun _ => le_of_lt
+  exact (PiLp.continuous_toLp 2 _).continuousAt.preimage_mem_nhds
+    (inter_mem (mem_interior_iff_mem_nhds.1 interior_mem) low)
+
 /-- **Right starts have positive probability.** If some point of the interior of the region with
 energy below `level` has the fixed values on the undecayed coordinates, the starts inside the region
 below the level have positive probability. -/
@@ -57,18 +75,13 @@ theorem initialLaw_region_pos {loss : EuclideanSpace ℝ ι → ℝ} (continuous
     (below : energy loss decays eps decay witness < level)
     (agrees : ∀ i, ¬ decays i → witness i = fixed i) :
     0 < initialLaw decays variance fixed {start | WithLp.toLp 2 start ∈ region ∧
-      energy loss decays eps decay (WithLp.toLp 2 start) ≤ level} := by
-  refine initialLaw_pos_of_mem_nhds decays variance_pos (witness := WithLp.ofLp witness) agrees ?_
-  have low : ∀ᶠ nearby in 𝓝 witness, energy loss decays eps decay nearby ≤ level :=
-    ((continuousAt_energy continuous.continuousAt eps decay_pos
-      (inside witness (interior_subset interior_mem))).eventually_lt_const below).mono
-        fun _ => le_of_lt
-  exact (PiLp.continuous_toLp 2 _).continuousAt.preimage_mem_nhds
-    (inter_mem (mem_interior_iff_mem_nhds.1 interior_mem) low)
+      energy loss decays eps decay (WithLp.toLp 2 start) ≤ level} :=
+  initialLaw_pos_of_mem_nhds decays variance_pos (witness := WithLp.ofLp witness) agrees
+    (region_sublevel_mem_nhds continuous decay_pos inside interior_mem below)
 
-/-! The witness: the loss `(x₀ x₁ - 1)²` on two coordinates, of which the first is decayed and starts
-from a standard Gaussian and the second starts at `1`. The point `(0, 1)` has the energy `1`, and the
-closed ball of radius `1/2` around it is in the open box of the decay `1`. -/
+/-! The witness: the loss `(x₀ x₁ - 1)²` on two coordinates, of which the first is decayed and
+starts from a standard Gaussian and the second starts at `1`. The point `(0, 1)` has the energy `1`,
+and the closed ball of radius `1/2` around it is in the open box of the decay `1`. -/
 
 /-- In the ball of radius `1/2` around `(0, 1)` the first coordinate is in the open box of the
 decay `1`. -/

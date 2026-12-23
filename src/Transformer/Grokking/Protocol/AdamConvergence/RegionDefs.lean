@@ -13,8 +13,8 @@ Gaussians, and the gains of SSMax and the offsets of LeRoPE, which it does not d
 zeros.
 
 `energy` is the function that the update lowers: the loss and `ε` times the penalties of the decayed
-coordinates. It is `partialPenalizedLoss` (`energy_eq_partialPenalizedLoss`), and it is continuous at
-the points whose decayed coordinates are in the open box of the decay (`continuousAt_energy`). On
+coordinates. It is `partialPenalizedLoss` (`energy_eq_partialPenalizedLoss`), and it is continuous
+at the points whose decayed coordinates are in the open box of the decay (`continuousAt_energy`). On
 that box the penalties are not negative, so the energy is at least the loss (`loss_le_energy`).
 `initialLaw` is the law of the start, a probability measure (`isProbabilityMeasure_initialLaw`).
 -/

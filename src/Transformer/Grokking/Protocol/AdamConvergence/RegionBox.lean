@@ -14,11 +14,11 @@ whose decayed coordinates are in the open box `decay · |x i| < 1` has a closed 
 
 `rate · √card · (decay · radius + size / ε)`,
 
-where `size` bounds the coordinates of the field on the box (`dist_partialAdamPath_succ_le_of_abs_le`):
-the first moment is an average of fields, so a direction is at most `size / ε`
-(`abs_partialAdamDirection_le`). For a small rate the step is shorter than `margin` and ends in the
-box. There the Lyapunov function changes by at most a constant times the distance
-(`exists_partialPenalizedLoss_le_add`), because its gradient is continuous.
+where `size` bounds the coordinates of the field on the box
+(`dist_partialAdamPath_succ_le_of_abs_le`): the first moment is an average of fields, so a direction
+is at most `size / ε` (`abs_partialAdamDirection_le`). For a small rate the step is
+shorter than `margin` and ends in the box. There the Lyapunov function changes by at most a constant
+times the distance (`exists_partialPenalizedLoss_le_add`), because its gradient is continuous.
 
 The bounds hold for every update, those of the warmup included, and do not depend on the start.
 -/

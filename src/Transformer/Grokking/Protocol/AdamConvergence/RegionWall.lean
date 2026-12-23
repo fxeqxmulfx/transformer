@@ -24,8 +24,8 @@ when it starts at most at `level` (`energy_le_of_mem`). A step from the region t
 crosses the frontier (`exists_mem_segment_frontier`) at a point whose energy is at most
 `steepness · length` more. If that is below the least energy of the frontier, there is no such step.
 
-For AdamW `length` is a multiple of the learning rate `rate`, and `weight` carries `1 / rate`, so all
-three terms are multiples of `rate` (`memoryWeight_mul_sq_le`).
+For AdamW `length` is a multiple of the learning rate `rate`, and `weight` carries `1 / rate`, so
+all three terms are multiples of `rate` (`memoryWeight_mul_sq_le`).
 -/
 
 @[expose] public section
@@ -41,7 +41,8 @@ theorem exists_mem_segment_frontier {space : Type*} [NormedAddCommGroup space] [
       crossing ∈ frontier region := by
   by_contra avoids
   push Not at avoids
-  have cover : segment ℝ first second ⊆ interior region ∪ (closure region)ᶜ := fun point member => by
+  have cover : segment ℝ first second ⊆ interior region ∪ (closure region)ᶜ := by
+    intro point member
     by_cases inner : point ∈ interior region
     · exact Or.inl inner
     · exact Or.inr fun close => avoids point member ⟨close, inner⟩
@@ -82,7 +83,8 @@ theorem energy_le_of_mem (ratio_nonneg : 0 ≤ ratio) (ratio_lt : ratio < 1)
       refine (rises past before).trans ?_
       push_cast
       linarith [previous (Nat.le_of_succ_le before)]
-  have memory_le : ∀ past ≤ step, geometricMemory ratio path past ^ 2 ≤ (length / (1 - ratio)) ^ 2 :=
+  have memory_le : ∀ past ≤ step,
+      geometricMemory ratio path past ^ 2 ≤ (length / (1 - ratio)) ^ 2 :=
     fun past before => pow_le_pow_left₀ (geometricMemory_nonneg ratio_nonneg path past)
       (geometricMemory_le ratio_nonneg ratio_lt length_nonneg fun older older_lt =>
         short older (older_lt.trans_le before)) 2

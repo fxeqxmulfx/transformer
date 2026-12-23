@@ -5,27 +5,33 @@ public import Transformer.Grokking.Protocol.AdamConvergence.RegionWall
 /-!
 # A wall of the energy traps a path with short steps
 
-Let a path start in a region with an energy of at most `level`, let its energy fall up to a geometric
-memory of its past steps, and let the energy on the frontier of the region be at least `barrier`. If
-`level` and all that the path can gain (`energy_le_of_mem`) are below `barrier`, the path never leaves
-the region (`path_mem_of_wall`).
+Let a path start in a region with an energy of at most `level`, let its energy fall up to a
+geometric memory of its past steps, and let the energy on the frontier of the region be at least
+`barrier`. If `level` and all that the path can gain (`energy_le_of_mem`) are below `barrier`, the
+path never leaves the region (`path_mem_of_wall`).
 
 The proof is an induction over the steps. While the path has been in the region, its energy is at
-most `level + (warmup + 1) · steepness · length + weight · (length / (1 - ratio))²`. If the next step
-ended outside, it would cross the frontier at a point at most `length` away, whose energy is at most
-`steepness · length` more. The hypothesis `small` says that this is less than `barrier`.
+most `level + (warmup + 1) · steepness · length + weight · (length / (1 - ratio))²`. If the next
+step ended outside, it would cross the frontier at a point at most `length` away, whose energy is at
+most `steepness · length` more. The hypothesis `small` says that this is less than `barrier`.
 
 Only the energy on the frontier matters: the region need not be convex or connected, and the energy
 inside may have many critical points. The path is not assumed to converge.
+
+The part of a walled region with an energy of at most `middle < barrier` is itself a region with the
+wall `middle` (`le_of_mem_frontier_sublevel`), so nothing above that energy matters for a path that
+starts low enough.
 -/
 
 @[expose] public section
 
 namespace Transformer.Grokking.Protocol.AdamConvergence
 
-/-- **A wall of the energy keeps the path in the region.** A step from the region is at most `length`
-long and ends in a convex set `outer` around the region, where the energy changes by at most
-`steepness` times the distance; the energy falls up to the memory after the warmup; and on the
+open Filter Topology
+
+/-- **A wall of the energy keeps the path in the region.** A step from the region is at most
+`length` long and ends in a convex set `outer` around the region, where the energy changes by at
+most `steepness` times the distance; the energy falls up to the memory after the warmup; and on the
 frontier of the region it is more than the start's `level` and all that the path can gain. -/
 theorem path_mem_of_wall {space : Type*} [NormedAddCommGroup space] [NormedSpace ℝ space]
     {region outer : Set space} (region_subset : region ⊆ outer) (convex : Convex ℝ outer)
@@ -78,9 +84,28 @@ theorem path_mem_of_wall {space : Type*} [NormedAddCommGroup space] [NormedSpace
       (add_le_add le_rfl (mul_le_mul_of_nonneg_left near steepness_nonneg))
     linarith [wall crossing on_frontier]
 
+/-- **The part of a walled region below a lower level is walled at that level.** -/
+theorem le_of_mem_frontier_sublevel {space : Type*} [TopologicalSpace space] {region : Set space}
+    (closed : IsClosed region) {height : space → ℝ}
+    (continuous : ∀ point ∈ region, ContinuousAt height point) {middle barrier : ℝ}
+    (less : middle < barrier) (wall : ∀ point ∈ frontier region, barrier ≤ height point)
+    {point : space} (member : point ∈ frontier (region ∩ {other | height other ≤ middle})) :
+    middle ≤ height point := by
+  have part_closed : IsClosed (region ∩ {other | height other ≤ middle}) :=
+    ContinuousOn.preimage_isClosed_of_isClosed
+      (fun other other_mem => (continuous other other_mem).continuousWithinAt) closed isClosed_Iic
+  obtain ⟨in_region, low⟩ := part_closed.frontier_subset member
+  by_contra lower
+  have interior_mem : point ∈ interior region := by
+    by_contra border
+    exact absurd ((wall point ⟨subset_closure in_region, border⟩).trans low) (not_le.2 less)
+  exact member.2 (mem_interior_iff_mem_nhds.2 (inter_mem (mem_interior_iff_mem_nhds.1 interior_mem)
+    (((continuous point in_region).eventually_lt_const (not_le.1 lower)).mono fun _ => le_of_lt)))
+
 /-! The witness: the path `(1/2) ^ step` with the energy `x²` in the region `[-5, 5]`, on whose
 frontier the energy is `25`. The start has the energy `1`, and in `[-6, 6]` the energy changes by at
-most `12` times the distance. -/
+most `12` times the distance. In the second the energy `x²` is `4` on the frontier of `[-2, 2]`, and
+the part with `x² ≤ 1` has the wall `1`. -/
 
 example (step : ℕ) : (1 / 2 : ℝ) ^ step ∈ Set.Icc (-5 : ℝ) 5 :=
   path_mem_of_wall (outer := Set.Icc (-6 : ℝ) 6) (Set.Icc_subset_Icc (by norm_num) (by norm_num))
@@ -102,5 +127,13 @@ example (step : ℕ) : (1 / 2 : ℝ) ^ step ∈ Set.Icc (-5 : ℝ) 5 :=
       rw [frontier_Icc (by norm_num)] at member
       rcases member with rfl | rfl <;> norm_num)
     (by norm_num [memoryWeight]) (by norm_num) (by norm_num) step
+
+example (point : ℝ) (member : point ∈ frontier (Set.Icc (-2 : ℝ) 2 ∩ {other | other ^ 2 ≤ 1})) :
+    1 ≤ point ^ 2 :=
+  le_of_mem_frontier_sublevel (height := fun point : ℝ => point ^ 2) isClosed_Icc
+    (fun _ _ => (continuous_pow 2).continuousAt) (barrier := 4) (by norm_num)
+    (fun point border => by
+      rw [frontier_Icc (by norm_num)] at border
+      rcases border with rfl | rfl <;> norm_num) member
 
 end Transformer.Grokking.Protocol.AdamConvergence
