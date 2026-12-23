@@ -5,9 +5,9 @@ public import Transformer.TwoBases.ConditionErrors
 /-!
 # What the clock's share alone does not say
 
-Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*, for the clock's share
-of the scores' mean square, `clockShare answer (centredScores scores)` here. The examples are made up
-and are not the scores of a trained model.
+Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*, for the clock's
+share of the scores' mean square, `clockShare answer (centredScores scores)` here. The examples are
+made up and are not the scores of a trained model.
 
 * `exists_clockShare_one_all_wrong`: a share of 1 with every answer wrong.
 * `exists_clockShare_le_all_right`: every answer right with a share of at most `4 / N`, for `N`
@@ -33,7 +33,8 @@ theorem exists_clockShare_one_all_wrong [Nonempty Question] [Nontrivial Residue]
   classical
   obtain ⟨other, nonzero⟩ := exists_ne (0 : Residue)
   let clock : Residue → ℝ := fun distance => if distance = 0 then -1 else 0
-  refine ⟨fun question candidate => clock (candidate - answer question), ?_, fun question right => ?_⟩
+  refine ⟨fun question candidate => clock (candidate - answer question), ?_,
+    fun question right => ?_⟩
   · rw [centredScores_clock]
     refine clockShare_clock (clock := fun distance => clock distance -
       (∑ rival, clock rival) / Fintype.card Residue) answer fun zero => ?_
@@ -47,8 +48,9 @@ theorem exists_clockShare_one_all_wrong [Nonempty Question] [Nontrivial Residue]
 /-- The share of scores that are one clock, times a height of each question. -/
 theorem clockShare_mul_clock [Nonempty Question] (answer : Question → Residue)
     (height : Question → ℝ) {clock : Residue → ℝ} (nonzero : clock ≠ 0) :
-    clockShare answer (fun question candidate => height question * clock (candidate - answer question))
-      = (∑ question, height question) ^ 2 /
+    clockShare answer
+        (fun question candidate => height question * clock (candidate - answer question)) =
+      (∑ question, height question) ^ 2 /
         (Fintype.card Question * ∑ question, height question ^ 2) := by
   have count : (Fintype.card Question : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have power : ∑ distance, clock distance ^ 2 ≠ 0 := (sum_sq_pos nonzero).ne'
@@ -64,8 +66,8 @@ theorem clockShare_mul_clock [Nonempty Question] (answer : Question → Residue)
   rw [← mul_assoc, mul_div_mul_right _ _ power]
   field_simp
 
-/-- **Every answer can be right at a share near 0**: at most `4 / N` for `N` questions. One question
-has scores `N` times as large as the others, and the clock, a mean, has little of them. -/
+/-- **Every answer can be right at a share near 0**: at most `4 / N` for `N` questions. One
+question has scores `N` times as large as the others, and the clock, a mean, has little of them. -/
 theorem exists_clockShare_le_all_right [Nonempty Question] [Nontrivial Residue]
     (answer : Question → Residue) : ∃ scores : Question → Residue → ℝ,
       clockShare answer (centredScores scores) ≤ 4 / Fintype.card Question ∧

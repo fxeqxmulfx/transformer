@@ -1,6 +1,7 @@
 module
 
 public import Transformer.CapriMilli.V3.Cap
+public import Transformer.CapriMilli.V3.Clock
 
 /-!
 # Capri-Milli v3
@@ -15,4 +16,6 @@ is in real arithmetic.
 * `V3.Division`: the task `(a / b + c) mod 97` and its mean cross-entropy; the zero checkpoint has
   the loss `log 97`.
 * `V3.Cap`: the coordinates that AdamW decays, and the cap of the offsets' gradient.
+* `V3.Clock`: at any weights either every question is right, or the clock of the scores has a gap of
+  at most the spread of what it leaves, and the seen loss and that spread are not both small.
 -/

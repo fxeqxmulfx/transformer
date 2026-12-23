@@ -5,18 +5,18 @@ public import Transformer.TwoBases.ConditionShare
 /-!
 # The clock's share and the wrong answers
 
-Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*, for the clock's share
-of the scores' mean square, `clockShare answer (centredScores scores)` here. The bounds and the
-examples are not in that file.
+Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*, for the clock's
+share of the scores' mean square, `clockShare answer (centredScores scores)` here. The bounds and
+the examples are not in that file.
 
-* `card_mul_sq_le`: a wrong answer costs the rest at least half the square of the clock's gap. So the
-  wrong questions are at most `2 (1 − share) · (squares of the scores) / gap²`, and their part of all
-  questions at most `2 (1 − share) / share · (squares of the clock) / gap²` (`card_div_card_le`).
+* `card_mul_sq_le`: a wrong answer costs the rest at least half the square of the clock's gap. So
+  the wrong questions are at most `2 (1 − share) · (squares of the scores) / gap²`, and their part
+  of all questions at most `2 (1 − share) / share · (squares of the clock) / gap²`
+  (`card_div_card_le`).
 * `right_of_clockShare`: when that count is below 1, every question is right.
 
-The share alone is not enough, either way (`ConditionShareLimits`): a bound needs the clock's gap too.
-The README's tables give the share, so they are evidence of how a model answers and no proof that it
-answers right.
+The share alone is not enough, either way (`ConditionShareLimits`): a bound needs the clock's gap
+too. A share is evidence of how a model answers and no proof that it answers right.
 -/
 
 @[expose] public section
@@ -28,8 +28,9 @@ open Finset
 variable {Question Residue : Type*} [Fintype Residue] [AddCommGroup Residue] [Fintype Question]
   {answer : Question → Residue} {scores : Question → Residue → ℝ}
 
-/-- **A wrong answer costs the rest half the square of the clock's gap.** If the clock leads by `gap`
-at each distance, any set of wrong questions has at most `2 (1 − share) · squares / gap²` of them. -/
+/-- **A wrong answer costs the rest half the square of the clock's gap.** If the clock leads by
+`gap` at each distance, any set of wrong questions has at most `2 (1 − share) · squares / gap²` of
+them. -/
 theorem card_mul_sq_le {gap : ℝ} (nonneg : 0 ≤ gap)
     (leads : ∀ distance, distance ≠ 0 →
       gap ≤ clockMean answer scores 0 - clockMean answer scores distance)
@@ -82,8 +83,8 @@ theorem card_div_card_le [Nonempty Question] [Nontrivial Residue] {gap : ℝ} (p
   refine bound.trans_eq ?_
   field_simp
 
-/-- **A share close enough to 1 answers every question**: when `2 (1 − share) · squares` is below the
-square of the clock's gap. -/
+/-- **A share close enough to 1 answers every question**: when `2 (1 − share) · squares` is below
+the square of the clock's gap. -/
 theorem right_of_clockShare {gap : ℝ} (nonneg : 0 ≤ gap)
     (leads : ∀ distance, distance ≠ 0 →
       gap ≤ clockMean answer scores 0 - clockMean answer scores distance)
@@ -95,7 +96,8 @@ theorem right_of_clockShare {gap : ℝ} (nonneg : 0 ≤ gap)
   rw [card_singleton, Nat.cast_one, one_mul] at bound
   exact bound.not_gt enough
 
-/-! The witnesses: the clock that is 1 at the answer, on the pairs `(x, c)` modulo 97, with share 1. -/
+/-! The witnesses: the clock that is 1 at the answer, on the pairs `(x, c)` modulo 97, with share
+1. -/
 
 lemma answerClock_leads (distance : ZMod 97) (nonzero : distance ≠ 0) : (1 : ℝ) ≤
     clockMean (fun pair : ZMod 97 × ZMod 97 => pair.1 + pair.2)
@@ -117,7 +119,8 @@ def twoTilts (pair : ZMod 97 × ZMod 97) : ℝ :=
 lemma sum_twoTilts : ∑ pair, twoTilts pair = 0 := by simp [twoTilts]
 
 lemma twoTilts_leads (distance : ZMod 97) (nonzero : distance ≠ 0) : (2 : ℝ) ≤
-    clockMean (fun pair => pair.1 + pair.2) (tiltedScores (fun pair => pair.1 + pair.2) 2 twoTilts) 0 -
+    clockMean (fun pair => pair.1 + pair.2)
+        (tiltedScores (fun pair => pair.1 + pair.2) 2 twoTilts) 0 -
       clockMean (fun pair => pair.1 + pair.2)
         (tiltedScores (fun pair => pair.1 + pair.2) 2 twoTilts) distance := by
   rw [clockMean_tiltedScores sum_twoTilts, clockMean_tiltedScores sum_twoTilts]

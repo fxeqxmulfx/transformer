@@ -10,10 +10,14 @@ public import Transformer.TwoBases.ConditionTilt
 /-!
 # The clock's share of the scores
 
-Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*: the scores "less each
-triple's mean" (`centredScores`), and the clock's "share of the scores' mean square" (`clockShare`
-of those). The identities are proved here; no number of that file is used.
+Source: `experiments/capri_milli_mixed/README.md`, § *Reading a trained model*: the scores "less
+each triple's mean" (`centredScores`), and the clock's "share of the scores' mean square"
+(`clockShare` of those). The identities are proved here; no number of that file is used.
 
+* `clockMean_centredScores_sub`, `clockRest_centredScores_sub`: centring changes neither the gaps
+  of the clock nor how far the rest of a candidate is from that of the answer, so
+  `right_of_rest_sub_lt` and `right_of_seen_margin` ask the same of the README's scores as of the
+  raw ones.
 * `sum_sq_eq`: the squares of the scores are those of the clock and those of the rest, added.
   So the share is between 0 and 1, and the rest has `1 − share` of the squares
   (`one_sub_clockShare_mul`).
@@ -43,6 +47,12 @@ theorem rightAt_centredScores {question : Question} :
     RightAt answer (centredScores scores) question ↔ RightAt answer scores question := by
   simp only [RightAt, centredScores, sub_lt_sub_iff_right]
 
+/-- The centred scores of a question sum to 0. -/
+theorem sum_centredScores [Nonempty Residue] (scores : Question → Residue → ℝ)
+    (question : Question) : ∑ candidate, centredScores scores question candidate = 0 := by
+  simp only [centredScores, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul]
+  rw [mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), sub_self]
+
 variable [AddCommGroup Residue] [Fintype Question]
 
 /-- Centring changes no gap of the clock. -/
@@ -52,6 +62,16 @@ theorem clockMean_centredScores_sub (distance other : Residue) :
       clockMean answer scores distance - clockMean answer scores other := by
   simp only [clockMean, centredScores, sum_sub_distrib, sub_div]
   ring
+
+/-- Centring changes no difference of two rests of a question. -/
+theorem clockRest_centredScores_sub (question : Question) (candidate other : Residue) :
+    clockRest answer (centredScores scores) question candidate -
+        clockRest answer (centredScores scores) question other =
+      clockRest answer scores question candidate - clockRest answer scores question other := by
+  have clock := clockMean_centredScores_sub (answer := answer) (scores := scores)
+    (candidate - answer question) (other - answer question)
+  simp only [clockRest, centredScores] at clock ⊢
+  linarith
 
 /-- The clock's share of the scores' squares over all questions and candidates. -/
 noncomputable def clockShare (answer : Question → Residue) (scores : Question → Residue → ℝ) : ℝ :=

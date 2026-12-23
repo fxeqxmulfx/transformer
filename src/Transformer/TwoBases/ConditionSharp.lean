@@ -1,17 +1,21 @@
 module
 
+public import Mathlib.Data.Fintype.Lattice
 public import Transformer.TwoBases.ConditionUnseen
 
 /-!
 # The constant from the seen questions to the unseen ones is the best
 
-Source: `experiments/capri_milli_v3/README.md` for the split; the scores here are made up and are not
-those of a trained model.
+Source: `experiments/capri_milli_v3/README.md` for the split; the scores here are made up and are
+not those of a trained model.
 
-`right_of_seen_margin` asks for a margin of more than `min (4, 2 N / |S|)` times the largest rest on
-the `|S|` seen questions of `N`. At exactly that margin some scores answer an unseen question wrong,
-whatever the seen set (`exists_seen_margin_eq`). In these scores the rest lifts each seen answer and
-sinks as many unseen ones, or all of them if they are fewer.
+`right_of_seen_margin` asks for a margin of more than `min (4, 2 N / |S|)` times the largest rest
+on the `|S|` seen questions of `N`. At exactly that margin some scores answer an unseen question
+wrong, whatever the seen set (`exists_seen_margin_eq`). In these scores the rest lifts each seen
+answer and sinks as many unseen ones, or all of them if they are fewer.
+`le_mul_abs_sub_of_not_right` is the condition turned around: a model with the margin `m` on the
+seen questions and a wrong answer somewhere has two rests at one question, the answer's and a
+rival's, at least `2 m / min (4, 2 N / |S|)` apart.
 
 The recorded runs see 451,632 of the 903,264 triples, half of them, so their constant is 4
 (`exists_four_mul_margin`).
@@ -23,8 +27,29 @@ namespace Transformer.TwoBases
 
 open Finset
 
-variable {Question Residue : Type*} [AddCommGroup Residue] [Nontrivial Residue] [Fintype Question]
+variable {Question Residue : Type*} [AddCommGroup Residue] [Fintype Question]
   {seen : Finset Question} {delta : ℝ}
+
+/-- **What a wrong answer says of the rest.** In a model that answers the seen questions with the
+margin `margin` and some question wrong, the rest of some candidate differs from that of the answer
+of its question by at least `2 margin / min (4, 2 N / |S|)`. -/
+theorem le_mul_abs_sub_of_not_right [Finite Residue] {answer : Question → Residue}
+    {scores : Question → Residue → ℝ} {margin : ℝ} (nonempty : seen.Nonempty)
+    (margin_seen : ∀ question ∈ seen, ∀ candidate, candidate ≠ answer question →
+      margin ≤ scores question (answer question) - scores question candidate)
+    {question : Question} (wrong : ¬ RightAt answer scores question) :
+    ∃ other candidate, margin ≤ seenConstant seen / 2 *
+      |clockRest answer scores other candidate - clockRest answer scores other (answer other)| := by
+  have : Nonempty Question := ⟨question⟩
+  obtain ⟨⟨other, candidate⟩, largest⟩ := Finite.exists_max fun place : Question × Residue =>
+    |clockRest answer scores place.1 place.2 - clockRest answer scores place.1 (answer place.1)|
+  refine ⟨other, candidate, not_lt.mp fun enough => wrong ?_⟩
+  rw [div_mul_eq_mul_div, mul_div_assoc] at enough
+  exact right_of_seen_margin nonempty
+    (fun question candidate => (largest (question, candidate)).trans_eq (by ring)) margin_seen
+    enough question
+
+variable [Nontrivial Residue]
 
 /-- **The constant `min (4, 2 N / |S|)` is the best**, for every seen set with a question in it and
 one outside. There are scores with the rest at most `delta` everywhere, whose seen questions lead
@@ -60,7 +85,8 @@ theorem exists_seen_margin_eq (answer : Question → Residue) (nonempty : seen.N
   have constant : seenConstant seen = 2 + 2 * part := by
     have sizes : (seen.card : ℝ) + seenᶜ.card = Fintype.card Question := by
       exact_mod_cast card_add_card_compl seen
-    have ratio : 2 * (Fintype.card Question : ℝ) / seen.card = 2 + 2 * (seenᶜ.card / seen.card) := by
+    have ratio : 2 * (Fintype.card Question : ℝ) / seen.card =
+        2 + 2 * (seenᶜ.card / seen.card) := by
       rw [← sizes]
       field_simp
     rw [seenConstant, ratio, part_eq, sunk_card, Nat.cast_min, ← min_div_div_right count.le,
@@ -98,6 +124,11 @@ theorem exists_four_mul_margin (answer : Question → Residue) (nonempty : seen.
   omega
 
 /-! The witnesses: one pair `(x, c)` modulo 97 seen of 9,409, with the answer `x + c`. -/
+
+example := le_mul_abs_sub_of_not_right (seen := {((0, 0) : ZMod 97 × ZMod 97)}) (margin := 0)
+  (answer := fun pair => pair.1 + pair.2) (scores := fun _ _ => 0) (question := (0, 1))
+  (singleton_nonempty _) (fun _ _ _ _ => (sub_self _).ge)
+  fun right => absurd (right 0 (by decide)) (lt_irrefl _)
 
 example :=
   haveI : Fact (1 < 97) := ⟨by decide⟩
