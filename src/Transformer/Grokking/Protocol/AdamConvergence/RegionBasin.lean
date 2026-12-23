@@ -131,14 +131,14 @@ decay `1` and the second has the capped gradient and starts at `1/4`. In the bal
 the one stationary point is `0`, and `good` is the ball of radius `1/8`. The start `(0, 1/4)` has
 the energy `1/32 < 1/16` and is not in `good`. -/
 
-/-- In the ball of radius `1/2` the one stationary point of the energy of `‖x‖² / 2` is `0`. -/
+/-- The one stationary point of the energy of `‖x‖² / 2` in the box of the decay is `0`. -/
 lemma eq_zero_of_partialPenalizedGradient_half {decays : ι → Bool} {point : EuclideanSpace ℝ ι}
-    (member : point ∈ Metric.closedBall 0 (1 / 2)) (stationary :
+    (inside : ∀ i, decays i → 1 * |point i| < 1) (stationary :
       partialPenalizedGradient (fun point => 1 / 2 * ‖point‖ ^ 2) 1 1 decays point = 0) :
     point = 0 := by
   ext coordinate
-  have balance := (partialPenalizedGradient_eq_zero_iff one_pos one_pos fun coordinate _ =>
-    one_mul_abs_lt_of_mem_closedBall_half member coordinate).1 stationary coordinate
+  have balance := (partialPenalizedGradient_eq_zero_iff one_pos one_pos inside).1 stationary
+    coordinate
   simp only [Landscape.SaddleAvoidance.gradient_half_mul_norm_sq, id_eq] at balance
   split_ifs at balance
   · have size_pos : 0 < |point coordinate| + 1 := by positivity
@@ -156,7 +156,8 @@ example := partialAdamW_converges_to_good (ι := Fin 2) (beta1 := 9 / 10) (beta2
   (fun _ member index _ => one_mul_abs_lt_of_mem_closedBall_half member index) (level := 1 / 16)
   (barrier := 1 / 8) (by norm_num) (fun _ member => eighth_le_energy_of_mem_frontier _ member)
   (Metric.isOpen_ball (x := 0) (ε := 1 / 8)) fun _ member _ stationary => by
-    simp [eq_zero_of_partialPenalizedGradient_half member stationary]
+    simp [eq_zero_of_partialPenalizedGradient_half (fun index _ =>
+      one_mul_abs_lt_of_mem_closedBall_half member index) stationary]
 
 example := exists_starts_run_to_good (ι := Fin 2) (beta1 := 9 / 10) (beta2 := 49 / 50)
   (eps := 1) (decay := 1) analyticAt_half_mul_norm_sq (fun index => index = 0)
@@ -167,7 +168,8 @@ example := exists_starts_run_to_good (ι := Fin 2) (beta1 := 9 / 10) (beta2 := 4
   (fun _ member index _ => one_mul_abs_lt_of_mem_closedBall_half member index) (level := 1 / 16)
   (barrier := 1 / 8) (by norm_num) (fun _ member => eighth_le_energy_of_mem_frontier _ member)
   (Metric.isOpen_ball (x := 0) (ε := 1 / 8)) (fun _ member _ stationary => by
-    simp [eq_zero_of_partialPenalizedGradient_half member stationary])
+    simp [eq_zero_of_partialPenalizedGradient_half (fun index _ =>
+      one_mul_abs_lt_of_mem_closedBall_half member index) stationary])
   (variance := fun _ => 1) (fun _ _ => one_pos) (fixed := ![0, 1 / 4])
   (witness := WithLp.toLp 2 ![0, 1 / 4])
   (mem_interior_iff_mem_nhds.2 (Metric.closedBall_mem_nhds_of_mem (by
