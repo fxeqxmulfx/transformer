@@ -19,6 +19,8 @@ pub mod kernels {
     pub const RUN: usize = 64;
     /// Bands of a head of 16 channels.
     pub const BANDS: usize = 8;
+    /// Heads a warp of `project` and `project_back` takes, of 8 rows each.
+    pub const HEAD_GROUP: usize = 4;
 
     /// Ê = rms(Emb), f32 and FP16, and the inverse RMS of each row.
     pub unsafe extern "ptx-kernel" fn table(
@@ -794,13 +796,13 @@ pub mod kernels {
         st.global.v4.b32([at + 16], (words[4], words[5], words[6], words[7]));
     }
 
-    /// The gradient of the projection from those of q, k and v, f32 heads first, FP16 in rows, with rows from `rows`
+    /// The gradient of the projection from those of q, k and v, FP16 heads first, FP16 in rows, with rows from `rows`
     /// to `padded` zero; and that of δ, `Σ dθ_j θ_j`, added.
     #[allow(clippy::too_many_arguments)]
     pub unsafe extern "ptx-kernel" fn project_back(
-        query_gradient: *const f32,
-        key_gradient: *const f32,
-        value_gradient: *const f32,
+        query_gradient: *const f16,
+        key_gradient: *const f16,
+        value_gradient: *const f16,
         q: *const f16,
         k: *const f16,
         inverse_q: *const f32,
@@ -839,23 +841,26 @@ pub mod kernels {
         let (inv, dot): (f32, f32);
         mul.lo.u32(place, hf, 16);
         for part in 0..3 {
-            for i in 0..16 {
-                mov.f32(gradients[i], 0.0);
+            for i in 0..8 {
+                mov.b32(words[i], 0);
             }
             if part == 0 {
-                mad.wide.u32(at, place, 4, query_gradient);
+                mad.wide.u32(at, place, 2, query_gradient);
             }
             if part == 1 {
-                mad.wide.u32(at, place, 4, key_gradient);
+                mad.wide.u32(at, place, 2, key_gradient);
             }
             if part == 2 {
-                mad.wide.u32(at, place, 4, value_gradient);
+                mad.wide.u32(at, place, 2, value_gradient);
             }
             if inside {
-                ld.global.nc.v4.f32((gradients[0], gradients[1], gradients[2], gradients[3]), [at]);
-                ld.global.nc.v4.f32((gradients[4], gradients[5], gradients[6], gradients[7]), [at + 16]);
-                ld.global.nc.v4.f32((gradients[8], gradients[9], gradients[10], gradients[11]), [at + 32]);
-                ld.global.nc.v4.f32((gradients[12], gradients[13], gradients[14], gradients[15]), [at + 48]);
+                ld.global.nc.v4.u32((words[0], words[1], words[2], words[3]), [at]);
+                ld.global.nc.v4.u32((words[4], words[5], words[6], words[7]), [at + 16]);
+            }
+            for i in 0..8 {
+                let pair: f16x2;
+                mov.b32(pair, words[i]);
+                unpack(gradients[2 * i], gradients[2 * i + 1], pair);
             }
             if part < 2 {
                 for i in 0..8 {
@@ -1244,7 +1249,8 @@ pub mod kernels {
         mad.lo.u32(row, row, ROWS as u32, t);
     }
 
-    /// The thread's row and head, its place heads first, the width, and whether the row is below `rows`.
+    /// The thread's row and head, its place heads first, the width, and whether the row is below `rows`. A warp takes 8
+    /// rows of 4 heads, `HEAD_GROUP`, so that it reads runs of 8 rows heads first and writes runs of 4 heads in rows.
     #[allow(clippy::too_many_arguments)]
     fn thread_row(
         row: u32,
@@ -1258,12 +1264,21 @@ pub mod kernels {
         heads: u32,
         hf_rows: u32,
     ) {
-        let (i, e, sequence, p): (u32, u32, u32, u32);
+        let (i, e, sequence, p, warp, lane, groups): (u32, u32, u32, u32, u32, u32, u32);
         mov.u32(i, ctaid.x);
         mov.u32(e, tid.x);
         mad.lo.u32(i, i, THREADS as u32, e);
-        div.u32(row, i, heads);
-        rem.u32(head, i, heads);
+        shr.u32(warp, i, 5);
+        and.b32(lane, i, 31);
+        shr.u32(groups, heads, 2);
+        div.u32(row, warp, groups);
+        rem.u32(head, warp, groups);
+        shl.b32(row, row, 3);
+        and.b32(e, lane, 7);
+        add.u32(row, row, e);
+        shl.b32(head, head, 2);
+        shr.u32(e, lane, 3);
+        add.u32(head, head, e);
         setp.lt.u32(inside, row, rows);
         div.u32(sequence, row, length);
         rem.u32(p, row, length);
@@ -1417,5 +1432,16 @@ pub mod kernels {
             shfl.sync.bfly.b32(y, x, (1 << step) as u32, 31, 0xffffffff);
             max.f32(x, x, y);
         }
+    }
+}
+
+#[cfg(test)]
+mod listing {
+    /// Writes the module's PTX to `$PTX_OUT`, for `ptxas -v`.
+    #[test]
+    #[ignore]
+    fn write_ptx() {
+        let path = std::env::var("PTX_OUT").expect("PTX_OUT");
+        std::fs::write(path, super::kernels::PTX).expect("written");
     }
 }

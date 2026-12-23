@@ -23,6 +23,8 @@
 pub mod kernels {
     /// Forks whose gradients of one tile of prefix keys a warp sums before it adds them.
     pub const FORKS: usize = 8;
+    /// Tiles of 16 prefix keys a warp of `prefix_backward` takes.
+    pub const KEY_TILES: usize = 2;
 
     /// The forward pass of the query tile `ctaid.x` of sequence `ctaid.y` of head `4 ctaid.z + tid.y`: the output in
     /// rows, and `log2 Σ 2^z` of each row, heads first.
@@ -160,7 +162,7 @@ pub mod kernels {
     }
 
     /// The gradient of the queries of tile `ctaid.x` of sequence `ctaid.y`, head `4 ctaid.z + tid.y`, from that of the
-    /// output in rows: dq, f32 heads first; `dO·O` of each row, heads first, which `keys_backward` and `prefix_backward`
+    /// output in rows: dq, FP16 heads first; `dO·O` of each row, heads first, which `keys_backward` and `prefix_backward`
     /// take; and the gradient of κ, added.
     #[allow(clippy::too_many_arguments)]
     pub unsafe extern "ptx-kernel" fn queries_backward(
@@ -173,7 +175,7 @@ pub mod kernels {
         attended: *const f16,
         attended_gradient: *const f16,
         lse: *const f32,
-        query_gradient: *mut f32,
+        query_gradient: *mut f16,
         diagonal: *mut f32,
         gain_gradient: *mut f32,
         length: u32,
@@ -331,13 +333,15 @@ pub mod kernels {
             mul.rn.f32(natural, scales[r], core::f32::consts::LN_2);
             add.u32(at_e, own, p[r]);
             mad.lo.u32(at_e, at_e, 16, quad);
-            mad.wide.u32(at, at_e, 4, query_gradient);
+            mad.wide.u32(at, at_e, 2, query_gradient);
             for n in 0..2 {
                 let (x, y): (f32, f32);
+                let pair: f16x2;
                 mul.rn.f32(x, acc[4 * n + 2 * r], natural);
                 mul.rn.f32(y, acc[4 * n + 2 * r + 1], natural);
+                cvt.rn.f16x2.f32(pair, y, x);
                 if valid[r] {
-                    st.global.v2.f32([at + (32 * n) as u32], (x, y));
+                    st.global.b32([at + (16 * n) as u32], pair);
                 }
             }
             causal_lambda(lambda, visible, p[r]);
@@ -354,7 +358,7 @@ pub mod kernels {
     }
 
     /// The gradient of the sequence's own keys and values of tile `ctaid.x` of sequence `ctaid.y`, head `4 ctaid.z +
-    /// tid.y`, f32 heads first, plus the gradients at `extra_keys` and `extra_values` if `EXTRA` is 1: what the forks
+    /// tid.y`, FP16 heads first, plus the gradients at `extra_keys` and `extra_values` if `EXTRA` is 1: what the forks
     /// gave the main stream's keys and values.
     #[instances((0), (1))]
     #[allow(clippy::too_many_arguments)]
@@ -368,8 +372,8 @@ pub mod kernels {
         diagonal: *const f32,
         extra_keys: *const f32,
         extra_values: *const f32,
-        key_gradient: *mut f32,
-        value_gradient: *mut f32,
+        key_gradient: *mut f16,
+        value_gradient: *mut f16,
         length: u32,
         stride: u32,
         rows: u32,
@@ -474,21 +478,25 @@ pub mod kernels {
                     add.rn.f32(w, w, a);
                     add.rn.f32(z, z, b);
                 }
-                mad.wide.u32(at, e, 4, key_gradient);
+                let (key_pair, value_pair): (f16x2, f16x2);
+                cvt.rn.f16x2.f32(key_pair, y, x);
+                cvt.rn.f16x2.f32(value_pair, z, w);
+                mad.wide.u32(at, e, 2, key_gradient);
                 if key_valid[r] {
-                    st.global.v2.f32([at + (32 * n) as u32], (x, y));
+                    st.global.b32([at + (16 * n) as u32], key_pair);
                 }
-                mad.wide.u32(at, e, 4, value_gradient);
+                mad.wide.u32(at, e, 2, value_gradient);
                 if key_valid[r] {
-                    st.global.v2.f32([at + (32 * n) as u32], (w, z));
+                    st.global.b32([at + (16 * n) as u32], value_pair);
                 }
             }
         }
     }
 
     /// The gradient that forks `FORKS ctaid.y` to `FORKS ctaid.y + FORKS - 1` of `sequences`, of one example, give its
-    /// prefix keys and values of tile `ctaid.x`, head `4 ctaid.z + tid.y`, added at `prefix_key_gradient` and
-    /// `prefix_value_gradient`, f32 heads first as the main stream's keys.
+    /// prefix keys and values of the `KEY_TILES` tiles from `KEY_TILES ctaid.x`, head `4 ctaid.z + tid.y`, added at
+    /// `prefix_key_gradient` and `prefix_value_gradient`, f32 heads first as the main stream's keys. A warp reads each
+    /// tile of its forks' queries once for all its key tiles: L2 bounded the kernel when it read them once per tile.
     #[allow(clippy::too_many_arguments)]
     pub unsafe extern "ptx-kernel" fn prefix_backward(
         q: *const f16,
@@ -511,12 +519,11 @@ pub mod kernels {
         size_row: u32,
         width: u32,
     ) {
-        let (lane, g, quad, tile, head, example, fork, last, e): (u32, u32, u32, u32, u32, u32, u32, u32, u32);
+        let (lane, g, quad, head, example, fork, last, e): (u32, u32, u32, u32, u32, u32, u32, u32);
         mov.u32(lane, tid.x);
         shr.u32(g, lane, 2);
         and.b32(quad, lane, 3);
         shl.b32(quad, quad, 1);
-        mov.u32(tile, ctaid.x);
         mov.u32(head, ctaid.z);
         mov.u32(e, tid.y);
         mad.lo.u32(head, head, 4, e);
@@ -525,13 +532,12 @@ pub mod kernels {
         add.u32(last, fork, FORKS as u32);
         min.u32(last, last, sequences);
         div.u32(example, fork, group);
-        // The keys of the tile, at `keys_at`; the group's last fork sees the most, and none sees the tile if it does
-        // not.
-        let (key, keys_at, most): (u32, u32, u32);
-        shl.b32(key, tile, 4);
-        mul.lo.u32(keys_at, head, prefix_rows);
-        mad.lo.u32(keys_at, example, prefix_stride, keys_at);
-        add.u32(keys_at, keys_at, key);
+        // The first key of the warp's tiles; the group's last fork sees the most, and none sees them if it does not.
+        let (key, head_at, most): (u32, u32, u32);
+        mov.u32(key, ctaid.x);
+        mul.lo.u32(key, key, (16 * KEY_TILES) as u32);
+        mul.lo.u32(head_at, head, prefix_rows);
+        mad.lo.u32(head_at, example, prefix_stride, head_at);
         sub.u32(most, last, 1);
         rem.u32(most, most, group);
         add.u32(most, most, size_row);
@@ -541,14 +547,60 @@ pub mod kernels {
         if none {
             ret();
         }
-        let (key_fragment, value_fragment): ([f16x2; 4], [f16x2; 4]);
-        load_a_rows(key_fragment, prefix_keys, keys_at, g, quad);
-        load_a_rows(value_fragment, prefix_values, keys_at, g, quad);
-        let (key_acc, value_acc): ([f32; 8], [f32; 8]);
-        for i in 0..8 {
-            mov.f32(key_acc[i], 0.0);
-            mov.f32(value_acc[i], 0.0);
+        // Each tile's keys and values, named apart as arrays are one deep; a tile past the prefix's rows reads the
+        // last tile instead, whose keys no fork sees there, and adds nothing.
+        let keys: [u32; KEY_TILES];
+        let (key_fragment0, key_fragment1, key_fragment2, key_fragment3): (
+            [f16x2; 4],
+            [f16x2; 4],
+            [f16x2; 4],
+            [f16x2; 4],
+        );
+        let (value_fragment0, value_fragment1, value_fragment2, value_fragment3): (
+            [f16x2; 4],
+            [f16x2; 4],
+            [f16x2; 4],
+            [f16x2; 4],
+        );
+        let (key_acc0, key_acc1, key_acc2, key_acc3): ([f32; 8], [f32; 8], [f32; 8], [f32; 8]);
+        let (value_acc0, value_acc1, value_acc2, value_acc3): ([f32; 8], [f32; 8], [f32; 8], [f32; 8]);
+        let (keys_at, highest): (u32, u32);
+        sub.u32(highest, prefix_stride, 16);
+        for tile in 0..KEY_TILES {
+            add.u32(keys[tile], key, (16 * tile) as u32);
+            min.u32(keys_at, keys[tile], highest);
+            add.u32(keys_at, keys_at, head_at);
+            if tile == 0 {
+                load_a_rows(key_fragment0, prefix_keys, keys_at, g, quad);
+                load_a_rows(value_fragment0, prefix_values, keys_at, g, quad);
+            }
+            if tile == 1 {
+                load_a_rows(key_fragment1, prefix_keys, keys_at, g, quad);
+                load_a_rows(value_fragment1, prefix_values, keys_at, g, quad);
+            }
+            if tile == 2 {
+                load_a_rows(key_fragment2, prefix_keys, keys_at, g, quad);
+                load_a_rows(value_fragment2, prefix_values, keys_at, g, quad);
+            }
+            if tile == 3 {
+                load_a_rows(key_fragment3, prefix_keys, keys_at, g, quad);
+                load_a_rows(value_fragment3, prefix_values, keys_at, g, quad);
+            }
         }
+        for i in 0..8 {
+            mov.f32(key_acc0[i], 0.0);
+            mov.f32(key_acc1[i], 0.0);
+            mov.f32(key_acc2[i], 0.0);
+            mov.f32(key_acc3[i], 0.0);
+            mov.f32(value_acc0[i], 0.0);
+            mov.f32(value_acc1[i], 0.0);
+            mov.f32(value_acc2[i], 0.0);
+            mov.f32(value_acc3[i], 0.0);
+        }
+        let (query_across, gradient_across): ([f16x2; 4], [f16x2; 4]);
+        let (query_down, gradient_down): ([f16x2; 4], [f16x2; 4]);
+        let (scale, sums, dots): ([f32; 4], [f32; 4], [f32; 4]);
+        let inside: [pred; 4];
         let (local, visible, own, base, start): (u32, u32, u32, u32, u32);
         let more: pred;
         label(each_fork);
@@ -565,9 +617,15 @@ pub mod kernels {
         mul.lo.u32(base, fork, length);
         mov.u32(start, 0);
         label(each_tile);
-        keys_tile::<1>(
-            key_fragment,
-            value_fragment,
+        load_queries(
+            query_across,
+            query_down,
+            gradient_across,
+            gradient_down,
+            scale,
+            sums,
+            dots,
+            inside,
             q,
             gain,
             attended_gradient,
@@ -576,16 +634,91 @@ pub mod kernels {
             own,
             base,
             start,
-            key,
             visible,
             length,
             head,
             width,
             g,
             quad,
-            key_acc,
-            value_acc,
         );
+        keys_against::<1>(
+            key_fragment0,
+            value_fragment0,
+            keys[0],
+            visible,
+            start,
+            query_across,
+            query_down,
+            gradient_across,
+            gradient_down,
+            scale,
+            sums,
+            dots,
+            inside,
+            g,
+            quad,
+            key_acc0,
+            value_acc0,
+        );
+        keys_against::<1>(
+            key_fragment1,
+            value_fragment1,
+            keys[1],
+            visible,
+            start,
+            query_across,
+            query_down,
+            gradient_across,
+            gradient_down,
+            scale,
+            sums,
+            dots,
+            inside,
+            g,
+            quad,
+            key_acc1,
+            value_acc1,
+        );
+        if KEY_TILES > 2 {
+            keys_against::<1>(
+                key_fragment2,
+                value_fragment2,
+                keys[2],
+                visible,
+                start,
+                query_across,
+                query_down,
+                gradient_across,
+                gradient_down,
+                scale,
+                sums,
+                dots,
+                inside,
+                g,
+                quad,
+                key_acc2,
+                value_acc2,
+            );
+            keys_against::<1>(
+                key_fragment3,
+                value_fragment3,
+                keys[3],
+                visible,
+                start,
+                query_across,
+                query_down,
+                gradient_across,
+                gradient_down,
+                scale,
+                sums,
+                dots,
+                inside,
+                g,
+                quad,
+                key_acc3,
+                value_acc3,
+            );
+        }
         add.u32(start, start, 16);
         setp.lt.u32(more, start, length);
         if more {
@@ -597,19 +730,88 @@ pub mod kernels {
         if more {
             bra(each_fork);
         }
+        add_prefix(
+            key_acc0,
+            value_acc0,
+            keys[0],
+            head_at,
+            prefix_stride,
+            g,
+            quad,
+            prefix_key_gradient,
+            prefix_value_gradient,
+        );
+        add_prefix(
+            key_acc1,
+            value_acc1,
+            keys[1],
+            head_at,
+            prefix_stride,
+            g,
+            quad,
+            prefix_key_gradient,
+            prefix_value_gradient,
+        );
+        if KEY_TILES > 2 {
+            add_prefix(
+                key_acc2,
+                value_acc2,
+                keys[2],
+                head_at,
+                prefix_stride,
+                g,
+                quad,
+                prefix_key_gradient,
+                prefix_value_gradient,
+            );
+            add_prefix(
+                key_acc3,
+                value_acc3,
+                keys[3],
+                head_at,
+                prefix_stride,
+                g,
+                quad,
+                prefix_key_gradient,
+                prefix_value_gradient,
+            );
+        }
+    }
+
+    /// Adds a warp's sums of the gradients of the 16 prefix keys and values from `key`, at `head_at` heads first, if
+    /// they are inside the prefix's rows.
+    #[allow(clippy::too_many_arguments)]
+    fn add_prefix(
+        key_acc: [f32; 8],
+        value_acc: [f32; 8],
+        key: u32,
+        head_at: u32,
+        prefix_stride: u32,
+        g: u32,
+        quad: u32,
+        prefix_key_gradient: u64,
+        prefix_value_gradient: u64,
+    ) {
         let (row, at_e): (u32, u32);
         let at: u64;
+        let kept: pred;
+        setp.lt.u32(kept, key, prefix_stride);
         for r in 0..2 {
-            add.u32(row, keys_at, g);
+            add.u32(row, head_at, key);
+            add.u32(row, row, g);
             add.u32(row, row, (8 * r) as u32);
             mul.lo.u32(at_e, row, 16);
             add.u32(at_e, at_e, quad);
             for n in 0..2 {
                 for j in 0..2 {
                     mad.wide.u32(at, at_e, 4, prefix_key_gradient);
-                    red.global.add.f32([at + (32 * n + 4 * j) as u32], key_acc[4 * n + 2 * r + j]);
+                    if kept {
+                        red.global.add.f32([at + (32 * n + 4 * j) as u32], key_acc[4 * n + 2 * r + j]);
+                    }
                     mad.wide.u32(at, at_e, 4, prefix_value_gradient);
-                    red.global.add.f32([at + (32 * n + 4 * j) as u32], value_acc[4 * n + 2 * r + j]);
+                    if kept {
+                        red.global.add.f32([at + (32 * n + 4 * j) as u32], value_acc[4 * n + 2 * r + j]);
+                    }
                 }
             }
         }
@@ -1097,18 +1299,87 @@ pub mod kernels {
     ) {
         let (query_across, gradient_across): ([f16x2; 4], [f16x2; 4]);
         let (query_down, gradient_down): ([f16x2; 4], [f16x2; 4]);
+        let (scale, sums, dots): ([f32; 4], [f32; 4], [f32; 4]);
+        let inside: [pred; 4];
+        load_queries(
+            query_across,
+            query_down,
+            gradient_across,
+            gradient_down,
+            scale,
+            sums,
+            dots,
+            inside,
+            q,
+            gain,
+            attended_gradient,
+            lse,
+            diagonal,
+            own,
+            base,
+            start,
+            visible,
+            length,
+            head,
+            width,
+            g,
+            quad,
+        );
+        keys_against::<MASK>(
+            key_fragment,
+            value_fragment,
+            key,
+            visible,
+            start,
+            query_across,
+            query_down,
+            gradient_across,
+            gradient_down,
+            scale,
+            sums,
+            dots,
+            inside,
+            g,
+            quad,
+            key_acc,
+            value_acc,
+        );
+    }
+
+    /// What `keys_against` reads of a tile of 16 queries from row `start` of a sequence, at `own` heads first and
+    /// `base` in rows: q and dO as the second operand across and down, and each column's query's scale c, log2 Σ 2^z,
+    /// dO·O and whether it is inside the sequence.
+    #[allow(clippy::too_many_arguments)]
+    fn load_queries(
+        query_across: [f16x2; 4],
+        query_down: [f16x2; 4],
+        gradient_across: [f16x2; 4],
+        gradient_down: [f16x2; 4],
+        scale: [f32; 4],
+        sums: [f32; 4],
+        dots: [f32; 4],
+        inside: [pred; 4],
+        q: u64,
+        gain: u64,
+        attended_gradient: u64,
+        lse: u64,
+        diagonal: u64,
+        own: u32,
+        base: u32,
+        start: u32,
+        visible: u32,
+        length: u32,
+        head: u32,
+        width: u32,
+        g: u32,
+        quad: u32,
+    ) {
         let at_q: u32;
         add.u32(at_q, own, start);
         load_b_across(query_across, q, at_q, g, quad);
         load_b_down(query_down, q, at_q, g, quad);
         load_rows_b_across(gradient_across, attended_gradient, base, start, length, head, g, quad, width);
         load_rows_b_down(gradient_down, attended_gradient, base, start, length, head, g, quad, width);
-        let (raw, back): ([f32; 8], [f32; 8]);
-        product(raw, key_fragment, query_across);
-        product(back, value_fragment, gradient_across);
-        // Each column's query: its scale c, log2 Σ 2^z and dO·O.
-        let (scale, sums, dots): ([f32; 4], [f32; 4], [f32; 4]);
-        let inside: [pred; 4];
         let (column, e): (u32, u32);
         let kappa: f32;
         let at: u64;
@@ -1134,6 +1405,33 @@ pub mod kernels {
                 }
             }
         }
+    }
+
+    /// The tile of queries that `load_queries` read against the warp's 16 keys from `key`: `key_acc += c dSᵀ q`,
+    /// `value_acc += Pᵀ dO`, with the masks of `keys_tile`.
+    #[allow(clippy::too_many_arguments)]
+    fn keys_against<const MASK: usize>(
+        key_fragment: [f16x2; 4],
+        value_fragment: [f16x2; 4],
+        key: u32,
+        visible: u32,
+        start: u32,
+        query_across: [f16x2; 4],
+        query_down: [f16x2; 4],
+        gradient_across: [f16x2; 4],
+        gradient_down: [f16x2; 4],
+        scale: [f32; 4],
+        sums: [f32; 4],
+        dots: [f32; 4],
+        inside: [pred; 4],
+        g: u32,
+        quad: u32,
+        key_acc: [f32; 8],
+        value_acc: [f32; 8],
+    ) {
+        let (raw, back): ([f32; 8], [f32; 8]);
+        product(raw, key_fragment, query_across);
+        product(back, value_fragment, gradient_across);
         // zᵀ = c log2 e (k·q), Pᵀ masked to 0, and c dSᵀ = c Pᵀ (dPᵀ − D).
         let (z, weighted): ([f32; 8], [f32; 8]);
         let (u, query_index): (u32, u32);
@@ -1174,7 +1472,7 @@ pub mod kernels {
 
 #[cfg(test)]
 mod tests {
-    use super::kernels::{FORKS, Kernels};
+    use super::kernels::{FORKS, KEY_TILES, Kernels};
     use crate::random::{MersenneTwister, Normal};
     use kernite_cuda::{Cuda, Error, Grid, Ptr, f16};
 
@@ -1332,9 +1630,9 @@ mod tests {
         let gradient_buffer = cuda.upload(&output_gradient)?;
         let attended = cuda.alloc::<f16>(sequences * length * WIDTH)?;
         let lse = cuda.alloc::<f32>(HEADS * rows)?;
-        let dq = cuda.alloc::<f32>(HEADS * rows * 16)?;
-        let dk = cuda.alloc::<f32>(HEADS * rows * 16)?;
-        let dv = cuda.alloc::<f32>(HEADS * rows * 16)?;
+        let dq = cuda.alloc::<f16>(HEADS * rows * 16)?;
+        let dk = cuda.alloc::<f16>(HEADS * rows * 16)?;
+        let dv = cuda.alloc::<f16>(HEADS * rows * 16)?;
         let diagonal = cuda.alloc::<f32>(HEADS * rows)?;
         let dgain = cuda.alloc::<f32>(HEADS)?;
         let dpk = cuda.alloc::<f32>(prefix_keys.len())?;
@@ -1413,8 +1711,10 @@ mod tests {
                 as32(WIDTH),
             )?;
             if has_prefix {
-                let prefix_grid =
-                    Grid::of([shape.prefix_stride / 16, sequences.div_ceil(FORKS), HEADS / 4], [32, 4, 1]);
+                let prefix_grid = Grid::of(
+                    [shape.prefix_stride.div_ceil(16 * KEY_TILES), sequences.div_ceil(FORKS), HEADS / 4],
+                    [32, 4, 1],
+                );
                 kernels.prefix_backward(
                     prefix_grid,
                     q_buffer.ptr(),
@@ -1441,12 +1741,13 @@ mod tests {
         }
         cuda.sync()?;
         let widen = |values: Vec<f32>| values.into_iter().map(f64::from).collect::<Vec<f64>>();
+        let widen_halves = |values: Vec<f16>| values.into_iter().map(|x| f64::from(x.to_f32())).collect::<Vec<f64>>();
         let got_output: Vec<f64> = attended.read()?.iter().map(|x| f64::from(x.to_f32())).collect();
         let report = [
             ("output", relative(&got_output, &want_output)),
-            ("dq", relative(&widen(dq.read()?), &want_dq)),
-            ("dk", relative(&widen(dk.read()?), &want_dk)),
-            ("dv", relative(&widen(dv.read()?), &want_dv)),
+            ("dq", relative(&widen_halves(dq.read()?), &want_dq)),
+            ("dk", relative(&widen_halves(dk.read()?), &want_dk)),
+            ("dv", relative(&widen_halves(dv.read()?), &want_dv)),
             ("dκ", relative(&widen(dgain.read()?), &want_dgain)),
             ("prefix dk", if has_prefix { relative(&widen(dpk.read()?), &want_dpk) } else { 0.0 }),
             ("prefix dv", if has_prefix { relative(&widen(dpv.read()?), &want_dpv) } else { 0.0 }),
@@ -1483,5 +1784,16 @@ mod tests {
             },
             4,
         )
+    }
+}
+
+#[cfg(test)]
+mod listing {
+    /// Writes the module's PTX to `$PTX_OUT`, for `ptxas -v`.
+    #[test]
+    #[ignore]
+    fn write_ptx() {
+        let path = std::env::var("PTX_OUT").expect("PTX_OUT");
+        std::fs::write(path, super::kernels::PTX).expect("written");
     }
 }

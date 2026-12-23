@@ -26,10 +26,18 @@ crate ports it to Rust and kernite 0.11.0 and makes the products FP16 ones on te
   rows) run at 117 to 139 TFLOPS and take 9.17 ms, against 11.52 ms on blocks of 128 by 128 alone.
 - `gpu/attention.rs`: the attention of a stack of sequences, forward and back, on tensor cores with FP16 operands and
   f32 sums, heads of 16 channels: the main stream, its 289 forks reading its keys and values first, or the tiles of
-  pass 1. A test holds it to an f64 version within 6e-4 of each output's norm, and the gradient of κ within 6e-3.
+  pass 1. The gradients of q, k and v are written in FP16: each is whole when stored, as what the forks give the main
+  stream's keys and values comes in f32 buffers of its own and is added before the store. Halving those writes took
+  `keys_backward` at the forks' shape from 560 to 415 µs. `prefix_backward` gives a warp two tiles of the main
+  stream's keys and reads each tile of the forks' queries once for both, 782 to 541 µs; four tiles need 178
+  registers and run at 726. A test holds it to an f64 version within 6e-4 of each output's norm, and the gradient of
+  κ within 6e-3.
 - `gpu/rows.rs`: the kernels of rows: Ê, the gather of a stack's first rows, `X + γ rms(B)` and its gradient, q, k and v
   with their rotation and its gradient (δ's too), the cross-entropy, the scatter of the input's gradient, the rows of
-  the tiles, the checks of a gradient, and AdamW.
+  the tiles, the checks of a gradient, and AdamW. A warp of `project` and `project_back` takes 8 rows of 4 heads, so
+  that it reads 8 rows at once in the heads-first layout and writes 128 bytes of each row; with a thread per row and
+  head they had taken 555 and 1054 µs at the forks' shape, and take 465 and 680; `project_back` takes 527 since it
+  reads the gradients of q, k and v in FP16.
 - `gpu/network.rs`: an update as `centi-v5` makes it: pass 1 over the distinct tiles of the batch, pass 2 an example
   at a time (the main stream forward, its forks forward and back, the main stream back), pass 1 again from the tile
   rows' gradients, then AdamW on the gradient of the mean. Activations are FP16; the residual stream, the gradients
@@ -86,6 +94,6 @@ $run/capri-centi-v5 train --data data/nist-sd19 --run $run --batch 256 --lr 0.00
 four blocks, an FFN of 2048 and seed 17. After the last update the run evaluates recognition on the whole validation
 split and on hsf_4; `eval` does the same from a checkpoint, and `--limit N` takes the first N of each.
 
-On the RTX 5070 Ti an update of 256 images takes 17.5 s (20.0 s before `wide`) at about 298 W of the card's 300, and
-4.6 GB.
+On the RTX 5070 Ti an update of 256 images takes 16.3 s (17.5 s before the kernels of attention and projection above
+were reworked, 20.0 s before `wide`) at about 285 W of the card's 300, and 4.6 GB.
 `centi-v5` takes about 3 minutes on the RTX 3050 Laptop GPU, by the estimate of its README.

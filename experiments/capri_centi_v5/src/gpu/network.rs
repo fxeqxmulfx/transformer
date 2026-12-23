@@ -163,9 +163,9 @@ struct Scratch {
     branch_gradient: Buffer<f16>,
     up_gradient: Buffer<f16>,
     attended_gradient: Buffer<f16>,
-    query_gradient: Buffer<f32>,
-    key_gradient: Buffer<f32>,
-    value_gradient: Buffer<f32>,
+    query_gradient: Buffer<f16>,
+    key_gradient: Buffer<f16>,
+    value_gradient: Buffer<f16>,
     diagonal: Buffer<f32>,
     projected_gradient: Buffer<f16>,
     sources: Buffer<i32>,
@@ -554,7 +554,8 @@ impl Network {
             // SAFETY: the rows, heads and places of the geometry are inside the stack's buffers.
             unsafe {
                 self.kernels.rows.project(
-                    Self::threads(rows * heads),
+                    // Warps of 8 rows of `HEAD_GROUP` heads, the last rows' too.
+                    Self::threads(round_up(rows, 8) * heads),
                     scratch.projected.ptr(),
                     geometry.positions,
                     self.parameter(self.layout.delta),
@@ -926,7 +927,11 @@ impl Network {
                 if geometry.prefix.is_some() {
                     self.kernels.attention.prefix_backward(
                         Grid::of(
-                            [shape.stride / 16, geometry.sequences.div_ceil(attention::kernels::FORKS), heads / 4],
+                            [
+                                shape.stride.div_ceil(16 * attention::kernels::KEY_TILES),
+                                geometry.sequences.div_ceil(attention::kernels::FORKS),
+                                heads / 4,
+                            ],
                             [32, 4, 1],
                         ),
                         visit.q.ptr(),
@@ -952,7 +957,7 @@ impl Network {
                 }
                 // q, k, v = rotate(rms(X W_qkv), θ)
                 self.kernels.rows.project_back(
-                    Self::threads(padded * heads),
+                    Self::threads(round_up(padded, 8) * heads),
                     scratch.query_gradient.ptr(),
                     scratch.key_gradient.ptr(),
                     scratch.value_gradient.ptr(),
