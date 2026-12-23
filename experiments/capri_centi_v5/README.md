@@ -100,7 +100,10 @@ fell from 162,445 to 21,608 nats per image in six updates and was 982,365 at the
 million against 0.27; over 1% of 1,700 updates it fell to 19,455 in nine and was 272,598 at the tenth, at a rate of
 6e-5. In both the gradient norm was back near 0.25 million within five updates, but L_img stayed between 57,000 and
 115,000 for the twenty after (107,711 at update 23 of the first, 4.6 nats per pixel), against 132,876 for an even guess
-over the 272 tokens. After the last update the run evaluates recognition on the whole validation split and on hsf_4;
+over the 272 tokens. The run above, over 2%, fell to an L_img of 6,220 at update 71 and rose again, to 39,025 at
+update 80 and 13,525 at update 98, while L_text fell steadily from 939 at update 10 to 518 at update 98. It was
+stopped at update 98 to give the GPU to [`capri_milli_mnist`](../capri_milli_mnist); its checkpoint of update 90 is
+kept. After the last update the run evaluates recognition on the whole validation split and on hsf_4;
 `eval` does the same from a checkpoint, and `--limit N` takes the first N of each.
 
 On the RTX 5070 Ti an update of 256 images takes 16.3 s (17.5 s before the kernels of attention and projection above
