@@ -5,24 +5,25 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchDraws
 /-!
 # AdamW on batches of independent samples: at a limit every sample has the same gradient
 
-Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows` (an update draws `size` windows
-with replacement), `finish_backward` (the gradient of the LeRoPE offsets is divided by the larger of
-`1` and its norm) and `Layout` (the offsets are not decayed); `MilliTargets.lean`, target T7.
+Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows` (an update draws `size`
+windows with replacement), `finish_backward` (the gradient of the LeRoPE offsets is divided by the
+larger of `1` and its norm) and `Layout` (the offsets are not decayed); `MilliTargets.lean`, target
+T7.
 
-The gradient of a batch is the mean of the gradients `slopes question` of its samples, with this cap on
-the coordinates in `offsets` (`batchField`). The draws of all windows are independent with one law `ν`,
-a model of the program's generator. A batch may consist of one question `size` times, so
-`MinibatchDraws` applies to every question by itself. For almost every sequence of draws, and for all
-constants of T7, all rates that tend to a rate other than `0`, all decays and all starts at once, if the
-run converges then at its limit
+The gradient of a batch is the mean of the gradients `slopes question` of its samples, with this cap
+on the coordinates in `offsets` (`batchField`). The draws of all windows are independent with one
+law `ν`, a model of the program's generator. A batch may consist of one question `size` times, so
+`MinibatchDraws` applies to every question by itself. For almost every sequence of draws, and for
+all constants of T7, all rates that tend to a rate other than `0`, all decays and all starts at
+once, if the run converges then at its limit
 
 * every question of positive probability solves the limit equation of AdamW alone
-  (`ae_sample_balance`), so all of them have the same gradient, and the gradient of every one is `0` in
-  every coordinate without decay (`ae_sample_slopes_eq`).
+  (`ae_sample_balance`), so all of them have the same gradient, and the gradient of every one is `0`
+  in every coordinate without decay (`ae_sample_slopes_eq`).
 
-This is far more than T7 asks of its limit, and most losses have no such point: `MinibatchFullBatch` has
-two parabolas on which the run diverges almost surely, and `MinibatchReadout` the consequence for a
-classifier. Nothing here says that a run converges.
+This is far more than T7 asks of its limit, and most losses have no such point: `MinibatchFullBatch`
+has two parabolas on which the run diverges almost surely, and `MinibatchReadout` the consequence
+for a classifier. Nothing here says that a run converges.
 -/
 
 @[expose] public section
@@ -102,8 +103,8 @@ theorem ae_sample_balance (law : Measure sample) [IsProbabilityMeasure law] {siz
   rw [batchField_const size_pos] at equation
   by_cases offset : offsets coordinate
   · have positive := regular.2.2.2.2.2
-    rw [undecayed coordinate offset, zero_mul, eq_comm, neg_eq_zero, cappedSlope, ite_eq_left offset,
-      div_eq_zero_iff, div_eq_zero_iff] at equation
+    rw [undecayed coordinate offset, zero_mul, eq_comm, neg_eq_zero, cappedSlope, ite_eq_left
+      offset, div_eq_zero_iff, div_eq_zero_iff] at equation
     have zero := (equation.resolve_right (add_pos_of_nonneg_of_pos (abs_nonneg _) positive).ne'
       ).resolve_right (lt_max_of_lt_left one_pos).ne'
     rw [undecayed coordinate offset, zero, zero_mul, zero_div, neg_zero]
@@ -121,16 +122,18 @@ theorem ae_sample_slopes_eq (law : Measure sample) [IsProbabilityMeasure law] {s
         (fun update => batchField offsets slopes (draws update)) path →
       Tendsto path atTop (𝓝 limit) →
       (∀ question coordinate, ContinuousAt (fun point => slopes question point coordinate) limit) →
-      (∀ first second, law {first} ≠ 0 → law {second} ≠ 0 → slopes first limit = slopes second limit) ∧
+      (∀ first second, law {first} ≠ 0 → law {second} ≠ 0 →
+        slopes first limit = slopes second limit) ∧
       ∀ question, law {question} ≠ 0 → ∀ coordinate, decays coordinate = 0 →
         slopes question limit coordinate = 0 := by
-  filter_upwards [ae_sample_balance law size_pos offsets slopes] with draws balance hyper rates decays
-    path limit regular rates_tendsto undecayed run converges continuous
+  filter_upwards [ae_sample_balance law size_pos offsets slopes] with draws balance hyper rates
+    decays path limit regular rates_tendsto undecayed run converges continuous
   have equations := balance hyper rates decays path limit regular rates_tendsto undecayed run
     converges continuous
   have positive := regular.2.2.2.2.2
   refine ⟨fun first second first_possible second_possible => funext fun coordinate =>
-    eq_of_quotient_eq positive (neg_injective ((equations first first_possible coordinate).symm.trans
+    eq_of_quotient_eq positive (neg_injective
+      ((equations first first_possible coordinate).symm.trans
       (equations second second_possible coordinate))), fun question possible coordinate zero => ?_⟩
   have equation := equations question possible coordinate
   rw [zero, zero_mul, eq_comm, neg_eq_zero, div_eq_zero_iff] at equation
@@ -147,9 +150,11 @@ example := continuousAt_batchField (offsets := fun index : Fin 2 => index = 0) (
   (fun _ : Fin 3 => true) 0
 
 example := ae_sample_balance (uniformPerm 2) (size := 3) (by norm_num)
-  (fun index : Fin 2 => index = 0) fun question point => if question = 1 then point else (2 : ℝ) • point
+  (fun index : Fin 2 => index = 0) fun question point =>
+    if question = 1 then point else (2 : ℝ) • point
 
 example := ae_sample_slopes_eq (uniformPerm 2) (size := 3) (by norm_num)
-  (fun index : Fin 2 => index = 0) fun question point => if question = 1 then point else (2 : ℝ) • point
+  (fun index : Fin 2 => index = 0) fun question point =>
+    if question = 1 then point else (2 : ℝ) • point
 
 end Transformer.Grokking.Protocol.AdamConvergence

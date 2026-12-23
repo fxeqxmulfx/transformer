@@ -8,12 +8,12 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchReadout
 # Capri-Milli v3: the gradient of one question at a row that it does not read
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`. The
-table is tied: its normalized rows are the first states of the tokens and the readout of the classes. A
-window `a, b, c` looks up three rows. Changing any other row changes no state of the network
-(`hidden_update_table`), only the logit of its class. So the gradient of the loss of one question
-(`questionSlopes`) at the row of a class that is not one of its tokens is the formula of
-`MinibatchReadout` for the state at the position of `c` (`questionSlopes_table`), for every shape, every
-number of passes, every activation bound and every checkpoint.
+table is tied: its normalized rows are the first states of the tokens and the readout of the
+classes. A window `a, b, c` looks up three rows. Changing any other row changes no state of the
+network (`hidden_update_table`), only the logit of its class. So the gradient of the loss of one
+question (`questionSlopes`) at the row of a class that is not one of its tokens is the formula of
+`MinibatchReadout` for the state at the position of `c` (`questionSlopes_table`), for every shape,
+every number of passes, every activation bound and every checkpoint.
 -/
 
 @[expose] public section
@@ -63,8 +63,8 @@ theorem hidden_update_table (activationBound : ℝ) (weights : Weights shape)
       (Function.update weights (.table token entry) value) block =
         visit activationBound weights block := fun block => by
     funext rows position channel
-    simp only [visit, afterAttention, attentionWrite, same_mixed, feedForwardWrite, ne_eq, reduceCtorEq,
-      not_false_eq_true, Function.update_of_ne]
+    simp only [visit, afterAttention, attentionWrite, same_mixed, feedForwardWrite, ne_eq,
+      reduceCtorEq, not_false_eq_true, Function.update_of_ne]
   have same_pass : pass (length := length) activationBound
       (Function.update weights (.table token entry) value) = pass activationBound weights := by
     funext rows
@@ -72,7 +72,8 @@ theorem hidden_update_table (activationBound : ℝ) (weights : Weights shape)
   have same_rows : (fun position => tableRow (Function.update weights (.table token entry) value)
       (tokens position)) = fun position => tableRow weights (tokens position) := by
     funext position
-    refine congrArg (rmsNorm rowEps) (funext fun channel => Function.update_of_ne (fun equal => ?_) _ _)
+    refine congrArg (rmsNorm rowEps) (funext fun channel =>
+      Function.update_of_ne (fun equal => ?_) _ _)
     exact unread position (Coordinate.table.inj equal).1
   rw [CapriMilli.V3.hidden, same_pass, same_rows, CapriMilli.V3.hidden]
 
@@ -89,7 +90,8 @@ theorem questionSlopes_table (activationBound : ℝ) (question : Question)
     questionSlopes activationBound question weights (.table token entry) =
       (probability (questionLogits activationBound weights question) token -
         if token = CapriMilli.V3.residueToken (answer question) then 1 else 0) *
-          readoutSlope rowEps (CapriMilli.V3.hidden activationBound weights (questionTokens question) 2)
+          readoutSlope rowEps
+            (CapriMilli.V3.hidden activationBound weights (questionTokens question) 2)
             (fun channel => weights (.table token channel)) entry := by
   have actual := hasDerivAt_update_lossField (loss := fun point =>
     questionLoss activationBound (WithLp.ofLp point) question) (point := weights)

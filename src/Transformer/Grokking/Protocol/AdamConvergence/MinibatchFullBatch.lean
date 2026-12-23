@@ -14,11 +14,11 @@ undecayed coordinate leaves a bound, and that the limit solves
 `decays i · limit i = -(g / (|g| + ε))` for the gradient `g` of the full batch. For batches of
 independent samples `MinibatchSamples` leaves this of it, almost surely and for all starts at once:
 
-* the statement about the limit holds: **if** the run converges, the limit solves the equation of the
-  full batch (`ae_full_batch_balance`), because there every sample has the same gradient;
+* the statement about the limit holds: **if** the run converges, the limit solves the equation of
+  the full batch (`ae_full_batch_balance`), because there every sample has the same gradient;
 * the convergence fails: on the two parabolas `(x ∓ 1)² / 2`, drawn with any two positive
-  probabilities in batches of any size, no run converges, whatever the constants, the rate `≠ 0`, the
-  decay and the start (`ae_not_tendsto_parabolas`). The limit equation of one sample gives
+  probabilities in batches of any size, no run converges, whatever the constants, the rate `≠ 0`,
+  the   decay and the start (`ae_not_tendsto_parabolas`). The limit equation of one sample gives
   `(x - 1) / (|x - 1| + ε)`, that of the other `(x + 1) / (|x + 1| + ε)`, and these differ.
 
 `MinibatchDivergence` has the same for the two samples in turn, without probability.
@@ -34,9 +34,10 @@ variable {ι sample : Type*} [Fintype ι] [Fintype sample] [MeasurableSpace samp
   [MeasurableSingletonClass sample]
 
 /-- **Independent samples: if the run converges, its limit solves the equation of the full batch**,
-for almost every sequence of draws. The full batch is any nonempty set `seen` of possible samples, for
-instance the training half from which they are drawn uniformly. -/
-theorem ae_full_batch_balance (law : Measure sample) [IsProbabilityMeasure law] {seen : Finset sample}
+for almost every sequence of draws. The full batch is any nonempty set `seen` of possible samples,
+for instance the training half from which they are drawn uniformly. -/
+theorem ae_full_batch_balance (law : Measure sample) [IsProbabilityMeasure law]
+    {seen : Finset sample}
     (nonempty : seen.Nonempty) (possible : ∀ question ∈ seen, law {question} ≠ 0) {size : ℕ}
     (size_pos : 0 < size) (offsets : ι → Bool) (slopes : sample → (ι → ℝ) → ι → ℝ) :
     ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => Measure.pi fun _ : Fin size => law,
@@ -77,8 +78,8 @@ lemma continuous_parabolaSlopes (question : Bool) (coordinate : Unit) :
   exact (continuous_apply ()).sub continuous_const
 
 /-- **AdamW on independent samples of the two parabolas diverges almost surely**, for all constants
-in the range of T7 at once, all rates with a limit other than `0`, every decay, every start and every
-size of the batches. -/
+in the range of T7 at once, all rates with a limit other than `0`, every decay, every start and
+every size of the batches. -/
 theorem ae_not_tendsto_parabolas (law : Measure Bool) [IsProbabilityMeasure law]
     (first_possible : law {true} ≠ 0) (second_possible : law {false} ≠ 0) {size : ℕ}
     (size_pos : 0 < size) :
@@ -94,7 +95,8 @@ theorem ae_not_tendsto_parabolas (law : Measure Bool) [IsProbabilityMeasure law]
     (fun _ offset => absurd offset Bool.false_ne_true) run converges fun question coordinate =>
       (continuous_parabolaSlopes question coordinate).continuousAt).1 true false first_possible
         second_possible) ()
-  simp only [parabolaSlopes, lossField_shiftedSquare, ite_true, Bool.false_eq_true, ite_false] at equal
+  simp only [parabolaSlopes, lossField_shiftedSquare, ite_true, Bool.false_eq_true,
+    ite_false] at equal
   linarith
 
 /-! The witnesses: a fair coin, with the runs of the author's AdamW on batches of 2048 samples from
@@ -126,10 +128,13 @@ example : ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => Measure.pi fun _ : F
     (uniformOfFinset_singleton_ne_zero (Finset.mem_univ false)) (size := 2048) (by norm_num)]
     with draws diverges start limit
   exact diverges (Hyper.source 1) _ _ _ (Hyper.source_regular 1) (tendsto_rateAt _)
-    (isMinibatchPath_adamRun (by norm_num [Hyper.source]) (by norm_num [Hyper.source]) _ start) limit
+    (isMinibatchPath_adamRun (by norm_num [Hyper.source]) (by norm_num [Hyper.source]) _
+      start) limit
 
 example := ae_full_batch_balance (uniformPerm 2) (seen := Finset.univ) Finset.univ_nonempty
-  (fun shuffle _ => (uniformPerm_pos_of_mem (Set.mem_singleton shuffle)).ne') (size := 3) (by norm_num)
-  (fun index : Fin 2 => index = 0) fun question point => if question = 1 then point else (2 : ℝ) • point
+  (fun shuffle _ => (uniformPerm_pos_of_mem (Set.mem_singleton shuffle)).ne')
+  (size := 3) (by norm_num)
+  (fun index : Fin 2 => index = 0) fun question point =>
+    if question = 1 then point else (2 : ℝ) • point
 
 end Transformer.Grokking.Protocol.AdamConvergence

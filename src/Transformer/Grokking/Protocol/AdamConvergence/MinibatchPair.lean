@@ -57,7 +57,8 @@ lemma not_quotient_eq_of_abs_lt {beta1 beta2 eps first second firstRoot secondRo
     (firstRoot_sq : (1 + beta2) * firstRoot ^ 2 = first ^ 2 + beta2 * second ^ 2)
     (secondRoot_sq : (1 + beta2) * secondRoot ^ 2 = second ^ 2 + beta2 * first ^ 2)
     (smaller : |first + beta1 * second| < |second + beta1 * first|) :
-    |first + beta1 * second| * (secondRoot + eps) ≠ |second + beta1 * first| * (firstRoot + eps) := by
+    |first + beta1 * second| * (secondRoot + eps) ≠ |second + beta1 * first| *
+      (firstRoot + eps) := by
   intro equal
   have products : |second + beta1 * first| * firstRoot < |first + beta1 * second| * secondRoot := by
     nlinarith [mul_pos eps_pos (sub_pos.2 smaller)]

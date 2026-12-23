@@ -13,9 +13,9 @@ most `rate · (|decay| · |x| + size)`, so
 
     |x t| + 1 ≤ (|x 0| + 1) · exp ((|decay| + size) S),
 
-the steps have a finite sum and the coordinate converges (`exists_tendsto_of_directions_le`). Nothing
-is asked of the batches or of their order. The bound of the
-directions comes from one of two facts.
+the steps have a finite sum and the coordinate converges (`exists_tendsto_of_directions_le`).
+Nothing is asked of the batches or of their order. The bound of the directions comes from one of two
+facts.
 
 * If `β₁² < β₂`, as for `0.9` and `0.98`, the first moment is at most a constant times the root of
   the second, by Cauchy-Schwarz, whatever the gradients are
@@ -56,9 +56,10 @@ lemma sum_rates_le (rates_nonneg : ∀ update, 0 ≤ rates update) (summable : S
   rw [Finset.sum_range_succ']
   exact le_add_of_nonneg_right (rates_nonneg 0)
 
-/-- **The coordinate stays bounded**: `|x t| + 1 ≤ (|x 0| + 1) exp ((|decay| + size) S)`, for the sum
-`S` of the rates. -/
-theorem abs_path_le_of_directions_le (run : IsMinibatchPath rates decays beta1 beta2 eps fields path)
+/-- **The coordinate stays bounded**: `|x t| + 1 ≤ (|x 0| + 1) exp ((|decay| + size) S)`, for the
+sum `S` of the rates. -/
+theorem abs_path_le_of_directions_le
+    (run : IsMinibatchPath rates decays beta1 beta2 eps fields path)
     (rates_nonneg : ∀ update, 0 ≤ rates update) (summable : Summable rates)
     (directions_le : ∀ step, |historyDirection beta1 beta2 eps
       (seenGradient fields path coordinate) (step + 1)| ≤ size) (step : ℕ) :
@@ -142,16 +143,18 @@ theorem exists_tendsto_of_summable_rates_of_bounded (beta1_nonneg : 0 ≤ beta1)
 `0.01`, on the field `x ↦ (-1) ^ t t! x²`, and on the bounded field `(-1) ^ t`. -/
 
 example (start : Fin 2 → ℝ) (step : ℕ) := abs_path_le_of_directions_le (coordinate := 0)
-  (isMinibatchPath_scheduledAdamRun (fun step => 1 / 2 / 2 ^ step) (fun _ => 1 / 100) (9 / 10) (49 / 50)
-    (1 / 10 ^ 8) (fun step point => (-1) ^ step • point) start)
-  (fun _ => by positivity) (summable_geometric_two' 1) (fun step => (native_original_direction_ceiling
-    (1 / 10 ^ 8) _ (step + 1) (by norm_num) (Nat.succ_pos step)).le) step
+  (isMinibatchPath_scheduledAdamRun (fun step => 1 / 2 / 2 ^ step) (fun _ => 1 / 100) (9 / 10)
+    (49 / 50) (1 / 10 ^ 8) (fun step point => (-1) ^ step • point) start)
+  (fun _ => by positivity) (summable_geometric_two' 1)
+  (fun step => (native_original_direction_ceiling (1 / 10 ^ 8) _ (step + 1) (by norm_num)
+    (Nat.succ_pos step)).le) step
 
 example (start : Fin 2 → ℝ) := exists_tendsto_of_directions_le (coordinate := 0)
-  (isMinibatchPath_scheduledAdamRun (fun step => 1 / 2 / 2 ^ step) (fun _ => 1 / 100) (9 / 10) (49 / 50)
-    (1 / 10 ^ 8) (fun step point => (-1) ^ step • point) start)
-  (fun _ => by positivity) (summable_geometric_two' 1) fun step => (native_original_direction_ceiling
-    (1 / 10 ^ 8) _ (step + 1) (by norm_num) (Nat.succ_pos step)).le
+  (isMinibatchPath_scheduledAdamRun (fun step => 1 / 2 / 2 ^ step) (fun _ => 1 / 100) (9 / 10)
+    (49 / 50) (1 / 10 ^ 8) (fun step point => (-1) ^ step • point) start)
+  (fun _ => by positivity) (summable_geometric_two' 1)
+  fun step => (native_original_direction_ceiling (1 / 10 ^ 8) _ (step + 1) (by norm_num)
+    (Nat.succ_pos step)).le
 
 example (start : Fin 2 → ℝ) := exists_tendsto_of_summable_rates (by norm_num) (by norm_num)
   (by norm_num) (by norm_num) (by norm_num) (isMinibatchPath_scheduledAdamRun

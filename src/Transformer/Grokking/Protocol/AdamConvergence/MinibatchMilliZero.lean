@@ -7,12 +7,12 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchMilliReadou
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`. With all numbers `0` the
 writes of all blocks are `0`, and so are the rows of the table, hence the states (`hidden_zero`). A
-logit is a sum of products of a state and a row entry. Both factors are `0` at the zero checkpoint and
-differentiable there, so the logits have the derivative `0`, and so does the loss of every single triple
-(`questionSlopes_zero`).
+logit is a sum of products of a state and a row entry. Both factors are `0` at the zero checkpoint
+and differentiable there, so the logits have the derivative `0`, and so does the loss of every
+single triple (`questionSlopes_zero`).
 
-So all triples have one gradient at the zero checkpoint: the hypotheses of `MinibatchMilli` are met, and
-the runs of `MinibatchMilliRun` that start there stay there.
+So all triples have one gradient at the zero checkpoint: the hypotheses of `MinibatchMilli` are met,
+and the runs of `MinibatchMilliRun` that start there stay there.
 -/
 
 @[expose] public section
@@ -36,8 +36,8 @@ lemma visit_zero {length : ℕ} (block : Layer shape.toShape)
       funext channel
       simp [rmsNorm, dense]
   funext position channel
-  simp only [visit, afterAttention, attentionWrite, feedForwardWrite, Pi.zero_apply, writes, addScaled,
-    mul_zero, add_zero]
+  simp only [visit, afterAttention, attentionWrite, feedForwardWrite, Pi.zero_apply, writes,
+    addScaled, mul_zero, add_zero]
 
 /-- With zero weights the states are zero. -/
 theorem hidden_zero {length : ℕ} (tokens : Fin length → Token shape.toShape) :
@@ -55,11 +55,12 @@ theorem questionSlopes_zero (question : Question) :
   let origin : EuclideanSpace ℝ (Coordinate (divisionShape shape)) := WithLp.toLp 2 0
   have logits_flat : ∀ token, HasFDerivAt (fun point : EuclideanSpace ℝ
       (Coordinate (divisionShape shape)) =>
-        questionLogits activationBound (WithLp.ofLp point) question token) 0 origin := fun token => by
+        questionLogits activationBound (WithLp.ofLp point) question token) 0 origin :=
+          fun token => by
     have product : ∀ channel, HasFDerivAt (fun point : EuclideanSpace ℝ
         (Coordinate (divisionShape shape)) =>
-          CapriMilli.V3.hidden activationBound (WithLp.ofLp point) (questionTokens question) 2 channel *
-            tableRow (WithLp.ofLp point) token channel) 0 origin := fun channel => by
+          CapriMilli.V3.hidden activationBound (WithLp.ofLp point) (questionTokens question) 2
+            channel * tableRow (WithLp.ofLp point) token channel) 0 origin := fun channel => by
       have state := (analyticAt_hidden activationBound (analyticAt_parameter · origin)
         (questionTokens question) 2 channel).differentiableAt.hasFDerivAt
       have row := (analyticAt_tableRow (analyticAt_parameter · origin) token
@@ -78,7 +79,8 @@ theorem questionSlopes_zero (question : Question) :
   have loss_flat : HasFDerivAt (fun point : EuclideanSpace ℝ (Coordinate (divisionShape shape)) =>
       questionLoss activationBound (WithLp.ofLp point) question)
       (0 : EuclideanSpace ℝ (Coordinate (divisionShape shape)) →L[ℝ] ℝ) origin := by
-    have exponentials := HasFDerivAt.fun_sum (u := Finset.univ) fun token _ => (logits_flat token).exp
+    have exponentials := HasFDerivAt.fun_sum (u := Finset.univ) fun token _ =>
+        (logits_flat token).exp
     have total := exponentials.log (Landscape.Neural.sum_exp_pos
       (questionLogits activationBound (WithLp.ofLp origin) question)
       (CapriMilli.V3.residueToken (answer question))).ne'

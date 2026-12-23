@@ -9,15 +9,15 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchThreeStates
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`.
 
-Let the gradient of the loss of a single triple `a, b, c` in all numbers of the network be the same for
-all seen triples, of which there are at least `103015`; the program sees `451632`. Then on every seen
-triple all 97 classes have the logit `0`, and the mean loss is `log 97`, that of a uniform guess
-(`logits_eq_zero_of_common_slopes`, `meanLoss_eq_log_of_common_slopes`). This holds for every shape,
-every number of passes and every activation bound.
+Let the gradient of the loss of a single triple `a, b, c` in all numbers of the network be the same
+for all seen triples, of which there are at least `103015`; the program sees `451632`. Then on every
+seen triple all 97 classes have the logit `0`, and the mean loss is `log 97`, that of a uniform
+guess (`logits_eq_zero_of_common_slopes`, `meanLoss_eq_log_of_common_slopes`). This holds for every
+shape, every number of passes and every activation bound.
 
-The triple has two seen partners whose answers `r₁`, `r₂` none of the three reads (`exists_partners`).
-At the rows of `r₁` and `r₂` the gradients of the three are those of a readout alone
-(`questionSlopes_table`), and they agree, so the last state of all three is `0`
+The triple has two seen partners whose answers `r₁`, `r₂` none of the three reads
+(`exists_partners`). At the rows of `r₁` and `r₂` the gradients of the three are those of a readout
+alone (`questionSlopes_table`), and they agree, so the last state of all three is `0`
 (`states_eq_zero_of_common_slopes`).
 
 A run on batches of independently drawn windows can converge only to such a checkpoint:
@@ -50,7 +50,8 @@ every seen triple are zero, if at least `103015` triples are seen. -/
 theorem logits_eq_zero_of_common_slopes {activationBound : ℝ} {seen : Finset Question}
     (many : 103015 ≤ seen.card) {weights : Weights (divisionShape shape)}
     (common : ∀ first ∈ seen, ∀ second ∈ seen, questionSlopes activationBound first weights =
-      questionSlopes activationBound second weights) {question : Question} (member : question ∈ seen) :
+      questionSlopes activationBound second weights) {question : Question}
+    (member : question ∈ seen) :
     questionLogits activationBound weights question = 0 := by
   obtain ⟨first, first_seen, second, second_seen, different, first_other, second_other, unread⟩ :=
     exists_partners many question
@@ -61,7 +62,8 @@ theorem logits_eq_zero_of_common_slopes {activationBound : ℝ} {seen : Finset Q
     (one := CapriMilli.V3.residueToken (answer first))
     (two := CapriMilli.V3.residueToken (answer second))
     (third := CapriMilli.V3.residueToken (answer question))
-    (CapriMilli.V3.residueToken_injective.ne different) (CapriMilli.V3.residueToken_injective.ne first_other)
+    (CapriMilli.V3.residueToken_injective.ne different)
+    (CapriMilli.V3.residueToken_injective.ne first_other)
     (CapriMilli.V3.residueToken_injective.ne second_other)
     (fun sample => questionLogits activationBound weights (![first, second, question] sample))
     (fun sample => CapriMilli.V3.hidden activationBound weights
@@ -81,8 +83,8 @@ theorem logits_eq_zero_of_common_slopes {activationBound : ℝ} {seen : Finset Q
         common _ (seen_all one) _ (seen_all two)])
   funext name
   exact Finset.sum_eq_zero fun channel _ => by
-    rw [show CapriMilli.V3.hidden activationBound weights (questionTokens question) 2 channel = 0 from
-      zero 2 channel, zero_mul]
+    rw [show CapriMilli.V3.hidden activationBound weights (questionTokens question) 2 channel = 0
+      from zero 2 channel, zero_mul]
 
 /-- **Such a checkpoint has the training loss `log 97`**, that of a uniform guess. -/
 theorem meanLoss_eq_log_of_common_slopes {activationBound : ℝ} {seen : Finset Question}
@@ -102,13 +104,15 @@ theorem meanLoss_eq_log_of_common_slopes {activationBound : ℝ} {seen : Finset 
 
 example (question : Question) := logits_eq_zero_of_common_slopes (shape := trainedShape)
   (activationBound := 6) (seen := (Finset.univ : Finset Question))
-  (by rw [Finset.card_univ, Grokking.FlatSpectrum.DivisionSum.card_question]; norm_num) (weights := 0)
+  (by rw [Finset.card_univ, Grokking.FlatSpectrum.DivisionSum.card_question]; norm_num)
+    (weights := 0)
   (fun _ _ _ _ => by rw [questionSlopes_zero, questionSlopes_zero]) (question := question)
   (by simp only [Finset.mem_univ])
 
 example := meanLoss_eq_log_of_common_slopes (shape := trainedShape) (activationBound := 6)
   (seen := Finset.univ)
-  (by rw [Finset.card_univ, Grokking.FlatSpectrum.DivisionSum.card_question]; norm_num) (weights := 0)
+  (by rw [Finset.card_univ, Grokking.FlatSpectrum.DivisionSum.card_question]; norm_num)
+    (weights := 0)
   fun _ _ _ _ => by rw [questionSlopes_zero, questionSlopes_zero]
 
 end Transformer.Grokking.Protocol.AdamConvergence

@@ -6,16 +6,17 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchReadout
 # Three samples with one gradient at a normalized readout have the state zero
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, for the readout with
-RMS-normalized rows and the cross-entropy. `MinibatchSamples` shows that at a limit of a minibatch run
-all samples have the same gradient. This file says what that means at such a readout.
+RMS-normalized rows and the cross-entropy. `MinibatchSamples` shows that at a limit of a minibatch
+run all samples have the same gradient. This file says what that means at such a readout.
 
 By `MinibatchReadout` the gradient of a sample at the row of a class that it reads nowhere else is
-`(probability of the class - [the class is the answer]) · J x` for the state `x` of the sample, and `J` is
-linear and injective. The factor is negative for the answer and positive for every other class. Take
-three samples whose answers are `c₁`, `c₂` and a third class, with one gradient at the rows of `c₁` and
-`c₂`. At `c₁` the state of the first sample is a negative multiple of the third state; at `c₂` it is a
-positive multiple of the third state. So the first and the third state are zero, and likewise the second:
-**all three states are zero** (`states_eq_zero_of_common_slopes`), and all classes have the logit `0`.
+`(probability of the class - [the class is the answer]) · J x` for the state `x` of the sample, and
+`J` is linear and injective. The factor is negative for the answer and positive for every other
+class. Take three samples whose answers are `c₁`, `c₂` and a third class, with one gradient at the
+rows of `c₁` and `c₂`. At `c₁` the state of the first sample is a negative multiple of the third
+state; at `c₂` it is a positive multiple of the third state. So the first and the third state are
+zero, and likewise the second: **all three states are zero** (`states_eq_zero_of_common_slopes`),
+and all classes have the logit `0`.
 -/
 
 @[expose] public section
@@ -67,7 +68,8 @@ theorem states_eq_zero_of_common_slopes {epsilon : ℝ} (epsilon_pos : 0 < epsil
   have second_third := at_two 1 2
   have crossed := at_two 0 2
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, ite_true,
-    one_ne_third, two_ne_third, one_ne_two.symm, ite_false, sub_zero] at first_third second_third crossed
+    one_ne_third, two_ne_third, one_ne_two.symm, ite_false,
+    sub_zero] at first_third second_third crossed
   have first_neg := sub_neg.2 (probability_lt_one_of_ne (logits 0) one_ne_two.symm)
   have second_neg := sub_neg.2 (probability_lt_one_of_ne (logits 1) one_ne_two)
   have positive := fun sample name => probability_pos (logits sample) name

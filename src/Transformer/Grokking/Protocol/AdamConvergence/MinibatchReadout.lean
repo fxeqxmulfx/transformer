@@ -11,12 +11,13 @@ the product of the last state with the RMS-normalized row of the class, and the 
 cross-entropy. `MinibatchThreeStates` uses the derivative here for samples with a common
 gradient, such as those at a limit of a minibatch run (`MinibatchSamples`).
 
-Let a sample with the state `x` and the answer `t` not read the row `T` of the class `c` anywhere but in
-the readout. The derivative of its loss along the entries of `T` is
+Let a sample with the state `x` and the answer `t` not read the row `T` of the class `c` anywhere
+but in the readout. The derivative of its loss along the entries of `T` is
 
     (probability of c - [c = t]) · J x,   J x = x / s - ⟨x, T⟩ T / (n s³),   s = √(ε + ‖T‖² / n),
 
-(`hasDerivAt_readoutLoss`), and `J` is injective because `ε > 0` (`eq_zero_of_readoutSlope_eq_zero`).
+(`hasDerivAt_readoutLoss`), and `J` is injective because `ε > 0`
+(`eq_zero_of_readoutSlope_eq_zero`).
 -/
 
 @[expose] public section
@@ -35,8 +36,9 @@ noncomputable def readoutSlope (epsilon : ℝ) (state row : channel → ℝ) (en
 
 /-- The slope is linear in the state. -/
 lemma readoutSlope_combination (epsilon left right : ℝ) (first second row : channel → ℝ)
-    (entry : channel) : readoutSlope epsilon (fun other => left * first other + right * second other)
-      row entry = left * readoutSlope epsilon first row entry +
+    (entry : channel) : readoutSlope epsilon (fun other =>
+      left * first other + right * second other) row entry =
+    left * readoutSlope epsilon first row entry +
         right * readoutSlope epsilon second row entry := by
   have pairing : ∑ other, (left * first other + right * second other) * row other =
       left * (∑ other, first other * row other) + right * ∑ other, second other * row other := by
@@ -52,7 +54,8 @@ theorem eq_zero_of_readoutSlope_eq_zero {epsilon : ℝ} (epsilon_pos : 0 < epsil
     Nat.cast_pos.2 (Fintype.card_pos_iff.2 ⟨entry⟩)
   have radicand := rmsNorm_radicand_pos epsilon_pos row
   have root_pos : 0 < √(epsilon + meanSquare row) := Real.sqrt_pos.2 radicand
-  have square : √(epsilon + meanSquare row) ^ 2 = epsilon + meanSquare row := Real.sq_sqrt radicand.le
+  have square : √(epsilon + meanSquare row) ^ 2 = epsilon + meanSquare row :=
+    Real.sq_sqrt radicand.le
   have size : ∑ other, row other ^ 2 = Fintype.card channel * meanSquare row := by
     rw [meanSquare, mul_div_cancel₀ _ card_pos.ne']
   simp only [readoutSlope] at vanishes
@@ -85,13 +88,14 @@ theorem eq_zero_of_readoutSlope_eq_zero {epsilon : ℝ} (epsilon_pos : 0 < epsil
 variable {category : Type*} [Fintype category] [DecidableEq category] [DecidableEq channel]
 
 /-- **The derivative of the loss of a sample along an entry of the row of a class**, when the state
-of the sample does not move: the probability of the class, less `1` at the answer, times the slope of
-the logit. -/
+of the sample does not move: the probability of the class, less `1` at the answer, times the slope
+of the logit. -/
 theorem hasDerivAt_readoutLoss {epsilon : ℝ} (epsilon_pos : 0 < epsilon)
     (table : category → channel → ℝ) (state : channel → ℝ) (target name : category)
     (entry : channel) :
     HasDerivAt (fun value => crossEntropy (tiedReadout (fun other => rmsNorm epsilon
-        (if other = name then Function.update (table name) entry value else table other)) state) target)
+        (if other = name then Function.update (table name) entry value else table other)) state)
+          target)
       ((probability (tiedReadout (fun other => rmsNorm epsilon (table other)) state) name -
         if name = target then 1 else 0) * readoutSlope epsilon state (table name) entry)
       (table name entry) := by
@@ -123,7 +127,8 @@ theorem hasDerivAt_readoutLoss {epsilon : ℝ} (epsilon_pos : 0 < epsilon)
     have root_pos : 0 < √(epsilon + meanSquare (table name)) := Real.sqrt_pos.2 radicand
     have same : logit = fun value => (∑ other, state other *
         Function.update (table name) entry value other) /
-          √(epsilon + meanSquare (Function.update (table name) entry value)) := funext fun value => by
+          √(epsilon + meanSquare (Function.update (table name) entry value)) :=
+    funext fun value => by
       simp only [logit, rmsNorm, Finset.sum_div, mul_div_assoc]
     rw [same]
     refine (numerator.fun_div (square.sqrt (by simpa using radicand.ne'))
@@ -146,7 +151,7 @@ theorem hasDerivAt_readoutLoss {epsilon : ℝ} (epsilon_pos : 0 < epsilon)
 example (entry : Fin 2) := eq_zero_of_readoutSlope_eq_zero (epsilon := 1) one_pos (state := 0)
   (row := ![1, 0]) (fun entry => by simp [readoutSlope]) entry
 
-example := hasDerivAt_readoutLoss (epsilon := 1) one_pos ![![1, 0], ![0, 1], ![(1 : ℝ), 1]] ![2, 3] 0 1
-  (0 : Fin 2)
+example := hasDerivAt_readoutLoss (epsilon := 1) one_pos ![![1, 0], ![0, 1], ![(1 : ℝ), 1]] ![2, 3]
+  0 1 (0 : Fin 2)
 
 end Transformer.Grokking.Protocol.AdamConvergence

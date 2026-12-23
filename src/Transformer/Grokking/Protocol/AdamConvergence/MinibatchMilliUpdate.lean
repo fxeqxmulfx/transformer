@@ -7,13 +7,14 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchSamples
 /-!
 # Capri-Milli v3: the run of the division program on its batches
 
-Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`, with `finish_backward`, `wsd`
-and `adamw` of `experiments/capri_milli_v2/capri_milli_v2.cu`. `V3.Training` states the run on the full
-batch. The program draws `size` windows for every update. `drawnRun` takes the mean of the gradients of
-their cross-entropies, caps the offsets' part, and moves all numbers of the network by AdamW with the
-warmup, then at a constant rate, decaying the table and the matrices only. Its update is `programStep` at
-the field of the batch (`drawnRun_succ`), and its cap is `offsetDamping` (`cappedSlope_isOffset`). As in
-`V3.Training` the arithmetic is real and the cooldown of the last tenth is left out.
+Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`, with `finish_backward`,
+`wsd` and `adamw` of `experiments/capri_milli_v2/capri_milli_v2.cu`. `V3.Training` states the run on
+the full batch. The program draws `size` windows for every update. `drawnRun` takes the mean of the
+gradients of their cross-entropies, caps the offsets' part, and moves all numbers of the network by
+AdamW with the warmup, then at a constant rate, decaying the table and the matrices only. Its update
+is `programStep` at the field of the batch (`drawnRun_succ`), and its cap is `offsetDamping`
+(`cappedSlope_isOffset`). As in `V3.Training` the arithmetic is real and the cooldown of the last
+tenth is left out.
 -/
 
 @[expose] public section
@@ -68,10 +69,12 @@ lemma continuous_questionSlopes (activationBound : ℝ) (question : Question)
     Continuous fun weights => questionSlopes activationBound question weights coordinate :=
   (EuclideanSpace.proj coordinate :
     EuclideanSpace ℝ (Coordinate (divisionShape shape)) →L[ℝ] ℝ).continuous.comp
-      ((contDiff_gradient_of_analytic (analyticAt_questionLoss activationBound question)).continuous.comp
-        (PiLp.continuous_toLp 2 _))
+      ((contDiff_gradient_of_analytic
+        (analyticAt_questionLoss activationBound question)).continuous.comp
+          (PiLp.continuous_toLp 2 _))
 
-/-- **The run is the program's**: update `step + 1` is `programStep` at the field of the drawn batch. -/
+/-- **The run is the program's**: update `step + 1` is `programStep` at the field of the drawn
+batch. -/
 theorem drawnRun_succ {hyper : Hyper} (regular : hyper.Regular) (activationBound : ℝ) {size : ℕ}
     (draws : ℕ → Fin size → Question) (start : Weights (divisionShape shape)) (step : ℕ) :
     drawnRun hyper activationBound draws start (step + 1) = programStep hyper (step + 1)

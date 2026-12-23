@@ -7,18 +7,18 @@ public import Transformer.Grokking.FlatSpectrum.DivisionSum.Defs
 # Every question on `a / b + c` has two partners in a large training set
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `shuffled_triples`: the training half has
-`451632` of the `903264` triples. `MinibatchThreeStates` needs, for a question, two seen questions whose
-answers `r₁ ≠ r₂` differ from its answer, such that none of the three questions has `r₁` or `r₂` among
-its tokens `a`, `b`, `c`.
+`451632` of the `903264` triples. `MinibatchThreeStates` needs, for a question, two seen questions
+whose answers `r₁ ≠ r₂` differ from its answer, such that none of the three questions has `r₁` or
+`r₂` among its tokens `a`, `b`, `c`.
 
 Every set of at least `103015` questions has them for every question (`exists_partners`), so every
 half of the triples does, whichever it is. The count: `9312` questions have a given answer
 (`card_answer_le`), and at most `291` of them have a given residue among their tokens
 (`card_answer_reads_le`), because the answer, the residue and one more token fix the question. If at
 most five answers had more than `582` seen questions, there would be at most
-`5 · 9312 + 97 · 582 = 103014` seen questions. So six answers do, and two of them are neither a token
-nor the answer of the given question. Each of these has more than `2 · 291` seen questions, so one
-that reads neither.
+`5 · 9312 + 97 · 582 = 103014` seen questions. So six answers do, and two of them are neither a
+token nor the answer of the given question. Each of these has more than `2 · 291` seen questions, so
+one that reads neither.
 -/
 
 @[expose] public section
@@ -41,7 +41,8 @@ instance (question : Question) (residue : ZMod 97) : Decidable (Reads question r
 lemma card_answer_le (seen : Finset Question) (result : ZMod 97) :
     (seen.filter fun question => answer question = result).card ≤ 9312 := by
   refine (Finset.card_le_card_of_injOn (t := Finset.univ) Prod.fst
-    (fun _ _ => Finset.mem_coe.2 (Finset.mem_univ _)) ?_).trans_eq (Finset.card_univ.trans card_pair)
+    (fun _ _ => Finset.mem_coe.2 (Finset.mem_univ _)) ?_).trans_eq
+      (Finset.card_univ.trans card_pair)
   intro first first_member second second_member same
   have first_answer := (Finset.mem_filter.1 first_member).2
   have second_answer := (Finset.mem_filter.1 second_member).2
@@ -51,12 +52,14 @@ lemma card_answer_le (seen : Finset Question) (result : ZMod 97) :
   exact add_left_cancel (first_answer.trans second_answer.symm)
 
 /-- A property that, with the answer, leaves one free residue holds for at most `97` questions. -/
-lemma card_le_of_free (seen : Finset Question) {condition : Question → Prop} [DecidablePred condition]
+lemma card_le_of_free (seen : Finset Question) {condition : Question → Prop}
+    [DecidablePred condition]
     (free : Question → ZMod 97) (fixed : ∀ first second, condition first → condition second →
       free first = free second → first = second) :
     (seen.filter condition).card ≤ 97 := by
   refine (Finset.card_le_card_of_injOn (t := Finset.univ) free
-    (fun _ _ => Finset.mem_coe.2 (Finset.mem_univ _)) ?_).trans_eq (Finset.card_univ.trans (ZMod.card 97))
+    (fun _ _ => Finset.mem_coe.2 (Finset.mem_univ _)) ?_).trans_eq
+      (Finset.card_univ.trans (ZMod.card 97))
   intro first first_member second second_member
   rw [Finset.mem_coe, Finset.mem_filter] at first_member second_member
   exact fixed first second first_member.2 second_member.2
@@ -73,7 +76,8 @@ lemma card_answer_reads_le (seen : Finset Question) (result residue : ZMod 97) :
       rw [answer, answer, pairs] at answers
       exact Prod.ext pairs (add_left_cancel answers)
   have denominators := card_le_of_free seen (condition := fun question => answer question = result ∧
-    (question.1.2 : ZMod 97) = residue) (fun question => question.1.1) fun first second one two same => by
+    (question.1.2 : ZMod 97) = residue) (fun question => question.1.1)
+      fun first second one two same => by
       have pairs : first.1 = second.1 := Prod.ext same (Units.ext (one.2.trans two.2.symm))
       have answers := one.1.trans two.1.symm
       rw [answer, answer, pairs] at answers
