@@ -168,7 +168,8 @@ theorem frobeniusSq_mul_le_of_curvature (Ω : Set (m × n)) (K : Matrix m n ℂ)
 
 /-! The witnesses: `1 × 1` factors of width `3` at zero, with the kernel `0`. -/
 
-example := sum_fderiv_pairField_mask_mul (Set.univ : Set (Fin 1 × Fin 1)) 1 (1 : Matrix (Fin 1) (Fin 1) ℂ) 1 1 1
+example := sum_fderiv_pairField_mask_mul (Set.univ : Set (Fin 1 × Fin 1)) 1
+  (1 : Matrix (Fin 1) (Fin 1) ℂ) 1 1 1
 
 example := exists_unit_mul_eq_zero (n := Fin 1) (k := Fin 3) (by simp) 0
 
@@ -187,7 +188,8 @@ lemma curvature_mask_zero (direction : (Fin 1 × Fin 3 ⊕ Fin 1 × Fin 3) × Bo
   positivity
 
 example := frobeniusSq_mul_le_of_curvature (eps := 1) (decay := 1) (weight := 1) (margin := 0)
-  Set.univ (0 : Matrix (Fin 1) (Fin 1) ℂ) (U := 0) (V := 0) (z := of fun row _ => if row = 0 then 1 else 0) (by simp)
+  Set.univ (0 : Matrix (Fin 1) (Fin 1) ℂ) (U := 0) (V := 0)
+  (z := of fun row _ => if row = 0 then 1 else 0) (by simp)
   (by simp [frobeniusSq, Fin.sum_univ_succ]) (by norm_num)
   (by simp [pairField_pairCoords, pairCoords, reIm, mask]) curvature_mask_zero (y := of fun _ _ => 1)
   (by simp [frobeniusSq])

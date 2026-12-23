@@ -175,14 +175,25 @@ theorem Learnable.exists_decayBound_adamW_answers {Ω : Set Question} (seen : Le
     ((lt_div_iff₀' eps_pos).1 (decay_lt.trans_le (min_le_left _ _)))
     (decay_lt.trans_le (min_le_right _ _))
 
-example := learnable_answer_ne_zero.exists_second_order_answers.{0}
-
-example := learnable_answer_ne_zero.exists_adamW_answers.{0}
-
-/-- The source's `ε` and the questions whose answer is not `0`: the model trained by AdamW also gives
-the answer `0`, which it never saw. -/
-example := learnable_answer_ne_zero.exists_decayBound_adamW_answers.{0} (eps := 1 / 10 ^ 8)
-  (by norm_num)
+/-- Width `128`, the source's `ε`, `β₁`, `β₂` and warmup, and the questions whose answer is not `0`:
+with some decay and some rate, almost every start in `[-1, 1]` ends at a model that also gives the
+answer `0`, which it never saw. -/
+example : ∃ decay > (0 : ℝ), ∃ rate > (0 : ℝ),
+    ∀ᵐ start : (Pair × Fin 128 ⊕ ZMod 97 × Fin 128) × Bool → ℝ, (∀ position, |start position| ≤ 1) →
+      let run := fun step => (adamRun ⟨rate, 10, 9 / 10, 49 / 50, 1 / 10 ^ 8, decay⟩ (fun _ =>
+        pairField fun X => mask {question | answer question ≠ 0} (X - answerKernel)) start step).params
+      ∀ᶠ step in atTop, ∀ question,
+        Answers (coordsU (run step) * (coordsV (run step))ᴴ) question := by
+  obtain ⟨decayBound, decayBound_pos, trained⟩ :=
+    learnable_answer_ne_zero.exists_decayBound_adamW_answers.{0} (eps := 1 / 10 ^ 8) (by norm_num)
+  obtain ⟨decay, decay_pos, decay_lt⟩ := exists_between (lt_min decayBound_pos one_pos)
+  obtain ⟨rateBound, rateBound_pos, converges⟩ := trained decay decay_pos
+    (decay_lt.trans_le (min_le_left _ _)) (Fin 128) (by simp) (9 / 10) (49 / 50) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) 10 1
+    (by simpa using decay_lt.trans_le (min_le_right _ _))
+  obtain ⟨rate, rate_pos, rate_lt⟩ := exists_between rateBound_pos
+  refine ⟨decay, decay_pos, rate, rate_pos, ?_⟩
+  filter_upwards [converges rate rate_pos rate_lt] with start ends below
+  exact (ends below).elim fun _ limit => limit.elim fun _ facts => facts.2.2
 
 end Transformer.Grokking.FlatSpectrum.DivisionSum
-

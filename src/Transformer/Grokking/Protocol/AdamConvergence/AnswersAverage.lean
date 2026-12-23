@@ -149,7 +149,8 @@ lemma movingAverage_eq {moment value : ℕ → ℝ}
 variable {ι : Type*} {hyper : Hyper} {field : (ι → ℝ) → ι → ℝ} {start : ι → ℝ}
 
 /-- **The update of AdamW through the averages** of the gradients it has seen. -/
-theorem adamRun_params_succ (beta2_nonneg : 0 ≤ hyper.beta2) (beta2_lt : hyper.beta2 < 1) (step : ℕ) (coordinate : ι) :
+theorem adamRun_params_succ (beta2_nonneg : 0 ≤ hyper.beta2) (beta2_lt : hyper.beta2 < 1)
+    (step : ℕ) (coordinate : ι) :
     (adamRun hyper (fun _ => field) start (step + 1)).params coordinate =
       (1 - hyper.rateAt (step + 1) * hyper.decay) *
         (adamRun hyper (fun _ => field) start step).params coordinate -

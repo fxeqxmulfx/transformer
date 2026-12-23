@@ -15,7 +15,8 @@ Let `L` be convex with the gradient `G`, let `X = U Vᴴ` where `(U, V)` satisfi
 
 * The identity gives `ε decay (‖U‖² + ‖V‖²) ≤ -2 ⟨G, X⟩ ≤ 2 low` (WD20) with a bound `low` that
   depends on the loss alone. So `decay |θ| ≤ slack` in every coordinate once
-  `2 low decay ≤ slack² ε` (`decay_mul_abs_le_of_limit`), and the weights of the second-order form lie between `ε decay` and
+  `2 low decay ≤ slack² ε` (`decay_mul_abs_le_of_limit`), and the weights of the second-order
+  form lie between `ε decay` and
   `ε decay / (1 - slack)²` (`weight_le_of_limit`): with a small decay the limits stay away from
   the wall `decay |θ| = 1`, and the penalty is close to weight decay of strength `ε decay`.
 * The identity gives `ε decay ‖X‖_S1 ≤ -⟨G, X⟩`, and a second-order form that is at least
