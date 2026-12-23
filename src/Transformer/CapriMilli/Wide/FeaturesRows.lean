@@ -40,7 +40,8 @@ noncomputable def attendedRow (weights : Weights (divisionShape shape))
 
 /-- The weights of the head that looks at the first position fall: `0 < p₁ < p₀`. -/
 theorem gazeWeight_zero_lt {sharp : ℝ} (sharp_pos : 0 < sharp) :
-    0 < gazeWeight sharp (some 0) 1 ∧ gazeWeight sharp (some 0) 1 < gazeWeight sharp (some 0) 0 := by
+    0 < gazeWeight sharp (some 0) 1 ∧
+      gazeWeight sharp (some 0) 1 < gazeWeight sharp (some 0) 0 := by
   have total : 0 < ∑ other, Real.exp (gazeScore sharp (some 0) other) := by positivity
   refine ⟨div_pos (Real.exp_pos _) total, div_lt_div_of_pos_right (Real.exp_lt_exp.2 ?_) total⟩
   have cosine : Real.cos 1 < 1 := by
@@ -159,7 +160,8 @@ theorem ae_attendedRow {variance : Coordinate (divisionShape shape) → NNReal}
   · obtain ⟨witness, agrees, apart⟩ := exists_probe (shape := shape)
       (first := ((0, 1), 0)) (second := ((0, 1), 1)) (by decide)
     filter_upwards [initialLaw_ae_ne_zero variance_pos agrees
-      (analyticAt_attendedRow block question _) ((apart block).2 question)] with weights nonzero same
+      (analyticAt_attendedRow block question _) ((apart block).2 question)]
+      with weights nonzero same
     exact nonzero (congrFun same _)
 
 /-! The witnesses, at the trained shape and with the variance `1`. -/

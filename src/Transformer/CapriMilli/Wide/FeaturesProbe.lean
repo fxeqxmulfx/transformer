@@ -120,7 +120,8 @@ theorem afterAttention_probe (small : ∀ token, symbol token ^ 2 ≤ 1 / 4)
     congr 1
     funext output
     have read : mixedValues (probe symbol mix) block 2
-        (fun key : Fin (2 + 1) => tableRow (probe symbol mix) (tokens key)) (probeChannels shape 0) =
+        (fun key : Fin (2 + 1) => tableRow (probe symbol mix) (tokens key))
+          (probeChannels shape 0) =
         mixture shape fun key => symbol (tokens key) := by
       refine Finset.sum_congr rfl fun key _ => ?_
       rw [attentionWeight_probe fun other => by rw [tableRow_probe small, spread_apply]; rfl]
