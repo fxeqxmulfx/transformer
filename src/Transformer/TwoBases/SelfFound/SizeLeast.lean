@@ -53,6 +53,9 @@ theorem exists_character_of_unitPairing_eq {left right out : G → ℂ} (left_ne
           _ ≤ _ := attained)) left_ne right_ne out_ne
   exact ⟨character, ⟨_, hleft, hl⟩, ⟨_, hright, hr⟩, _, hout, ho⟩
 
+example := exists_character_of_unitPairing_eq (G := ZMod 1) (left := 1) (right := 1) (out := 1)
+  one_ne_zero one_ne_zero one_ne_zero (by simp [size, unitPairing])
+
 variable [DecidableEq G] {k : Type*} [Fintype k]
 
 /-- The units of a layer that fits give the number of right cells, `|G|²`. -/

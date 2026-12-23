@@ -51,6 +51,8 @@ lemma volume_pos {frame : Matrix a ι ℂ} (independent : Function.Injective fra
     0 < volume frame :=
   (Complex.pos_iff.mp (PosDef.conjTranspose_mul_self frame independent).det_pos).1
 
+example : 0 < volume (1 : Matrix (Fin 2) (Fin 2) ℂ) := volume_pos fun _ _ h => by simpa using h
+
 /-- Columns that are orthogonal and of one squared length `scale` have the volume
 `scale ^ |ι|`. -/
 lemma volume_of_gram {frame : Matrix a ι ℂ} {scale : ℝ}

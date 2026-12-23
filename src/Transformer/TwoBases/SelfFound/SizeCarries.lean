@@ -8,8 +8,8 @@ public import Transformer.TwoBases.SelfFound.SizeDecay
 Source: the question whether weight decay makes product units find their bases by themselves, for
 one operation.
 
-* `Carries` says that a unit is one given character.
-* `carries_unique`: in a layer of least weight decay two units never carry the same character.
+* `IsCharacterUnit` says that a unit is one given character.
+* `character_unit_unique`: in a layer of least weight decay two units never have the same character.
 * `sum_conj_mul_unit`: what a unit contributes to the amplitude of a character.
 -/
 
@@ -24,7 +24,7 @@ variable {G : Type*} [AddCommGroup G] {k : Type*} {left right out : k → G → 
 
 /-- Unit `j` is the character: `left` and `right` are multiples of it, `out` of its conjugate, and
 none of the three is zero. -/
-def Carries (left right out : k → G → ℂ) (j : k) (character : AddChar G ℂ) : Prop :=
+def IsCharacterUnit (left right out : k → G → ℂ) (j : k) (character : AddChar G ℂ) : Prop :=
   left j 0 ≠ 0 ∧ right j 0 ≠ 0 ∧ out j 0 ≠ 0 ∧ (∀ x, left j x = left j 0 * character x) ∧
     (∀ x, right j x = right j 0 * character x) ∧ ∀ x, out j x = out j 0 * conj (character x)
 
@@ -34,30 +34,30 @@ omit [AddCommGroup G] in
 /-- The size of a function of constant modulus. -/
 lemma size_sq_of_norm {function : G → ℂ} {modulus : ℝ} (constant : ∀ x, ‖function x‖ = modulus) :
     size function ^ 2 = Fintype.card G * modulus ^ 2 := by
-  simp only [size_sq, constant, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+  simp only [size_sq_eq_sum, constant, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
 
 example : size (1 : ZMod 5 → ℂ) ^ 2 = Fintype.card (ZMod 5) * 1 ^ 2 :=
   size_sq_of_norm fun _ => by simp
 
-lemma Carries.norm_left {j : k} {character : AddChar G ℂ} (h : Carries left right out j character)
-    (x : G) : ‖left j x‖ = ‖left j 0‖ := by
+lemma IsCharacterUnit.norm_left {j : k} {character : AddChar G ℂ}
+    (h : IsCharacterUnit left right out j character) (x : G) : ‖left j x‖ = ‖left j 0‖ := by
   rw [h.2.2.2.1 x, norm_mul, AddChar.norm_apply, mul_one]
 
-lemma Carries.norm_right {j : k} {character : AddChar G ℂ} (h : Carries left right out j character)
-    (x : G) : ‖right j x‖ = ‖right j 0‖ := by
+lemma IsCharacterUnit.norm_right {j : k} {character : AddChar G ℂ}
+    (h : IsCharacterUnit left right out j character) (x : G) : ‖right j x‖ = ‖right j 0‖ := by
   rw [h.2.2.2.2.1 x, norm_mul, AddChar.norm_apply, mul_one]
 
-lemma Carries.norm_out {j : k} {character : AddChar G ℂ} (h : Carries left right out j character)
-    (x : G) : ‖out j x‖ = ‖out j 0‖ := by
+lemma IsCharacterUnit.norm_out {j : k} {character : AddChar G ℂ}
+    (h : IsCharacterUnit left right out j character) (x : G) : ‖out j x‖ = ‖out j 0‖ := by
   rw [h.2.2.2.2.2 x, norm_mul, RCLike.norm_conj, AddChar.norm_apply, mul_one]
 
 variable [DecidableEq G] [Fintype k]
 
 /-- Two units of a layer of least weight decay never share a character. -/
-lemma carries_unique (fits : FitsLabels left right out)
+lemma character_unit_unique (fits : FitsLabels left right out)
     (attained : weightDecay left right out = 3 * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ)) {i j : k}
-    {character : AddChar G ℂ} (hi : Carries left right out i character)
-    (hj : Carries left right out j character) : i = j := by
+    {character : AddChar G ℂ} (hi : IsCharacterUnit left right out i character)
+    (hj : IsCharacterUnit left right out j character) : i = j := by
   classical
   have hcard : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
   obtain ⟨dual, hdual⟩ := ((volume_of_fits fits).2 (by
@@ -68,7 +68,7 @@ lemma carries_unique (fits : FitsLabels left right out)
   have hother := congrFun (congrFun hdual j) i
   simp only [Matrix.mul_apply, Matrix.of_apply, unitSizes, diagonal_apply_eq,
     diagonal_apply_ne _ (Ne.symm hne)] at hsame hother
-  have hsum : ∀ {m : k}, Carries left right out m character → ∑ z, out m z * dual z i =
+  have hsum : ∀ {m : k}, IsCharacterUnit left right out m character → ∑ z, out m z * dual z i =
       out m 0 * ∑ z, conj (character z) * dual z i := fun hm => by
     rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun z _ => by rw [hm.2.2.2.2.2 z]; ring
@@ -82,11 +82,11 @@ omit [DecidableEq G] [Fintype k] in
 /-- What a unit contributes to the amplitude of a character at the answer `0`. -/
 lemma sum_conj_mul_unit (character : AddChar G ℂ) (j : k)
     (single : (left j = 0 ∧ right j = 0 ∧ out j = 0) ∨
-      ∃ other, Carries left right out j other) :
-    (Carries left right out j character →
+      ∃ other, IsCharacterUnit left right out j other) :
+    (IsCharacterUnit left right out j character →
       ∑ x, conj (character x) * (left j x * right j 0 * out j 0) =
         Fintype.card G * (left j 0 * right j 0 * out j 0)) ∧
-    (¬ Carries left right out j character →
+    (¬ IsCharacterUnit left right out j character →
       ∑ x, conj (character x) * (left j x * right j 0 * out j 0) = 0) := by
   constructor
   · intro h

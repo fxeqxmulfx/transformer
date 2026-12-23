@@ -41,6 +41,8 @@ lemma mul_le_mean_cube {x y z : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z
     mul_nonneg hy (sq_nonneg (y - z)), mul_nonneg hz (sq_nonneg (z - x)),
     mul_nonneg hz (sq_nonneg (z - y))]
 
+example := mul_le_mean_cube (x := 1) (y := 2) (z := 3) zero_le_one zero_le_two zero_le_three
+
 /-- Three numbers with the least sum for their product are equal. -/
 lemma eq_of_mean_cube {x y z mean : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) (hmean : 0 < mean)
     (product : x * y * z = mean ^ 3) (sum : x + y + z = 3 * mean) :
@@ -97,7 +99,8 @@ theorem volume_three_le [Nonempty ι] (first : Matrix a b ℂ) (second : Matrix 
       volume frame * (x / count * (y / count) * (z / count)) ^ Fintype.card ι := by
     calc _ ≤ volume frame * (z / count) ^ Fintype.card ι * (y / count) ^ Fintype.card ι *
           (x / count) ^ Fintype.card ι := by
-          refine mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hzvolume ?_) ?_ <;> positivity
+          refine mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hzvolume ?_) ?_ <;>
+            positivity
       _ = _ := by rw [mul_pow, mul_pow]; ring
   have hbound : volume frame * (x / count * (y / count) * (z / count)) ^ Fintype.card ι ≤
       volume frame * ((total / (3 * count)) ^ 3) ^ Fintype.card ι :=

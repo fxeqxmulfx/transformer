@@ -109,9 +109,9 @@ theorem two_bases_of_small_decay (firstWidth : 97 ≤ Fintype.card k)
         ∃ (near : Network k l channel) (first : Option (MulChar (ZMod 97) ℂ) ↪ k)
           (second : AddChar (ZMod 97) ℂ ↪ l), networkLoss near = 0 ∧
           (∀ character,
-            CarriesDirichlet near.1.1 near.1.2.1 (first (some character)) character) ∧
-          CarriesDirichlet near.1.1 near.1.2.1 (first none) 1 ∧
-          (∀ wave, CarriesWave near.2.2.1 near.2.2.2 (second wave) wave) ∧
+            IsDirichletUnit near.1.1 near.1.2.1 (first (some character)) character) ∧
+          IsDirichletUnit near.1.1 near.1.2.1 (first none) 1 ∧
+          (∀ wave, IsWaveUnit near.2.2.1 near.2.2.2 (second wave) wave) ∧
           (∀ j ∉ Set.range first, near.1.1 j = 0 ∧ near.1.2.1 j = 0 ∧ near.1.2.2 j = 0) ∧
           (∀ u ∉ Set.range second, near.2.1 u = 0 ∧ near.2.2.1 u = 0 ∧ near.2.2.2 u = 0) ∧
           ((∀ j a, ‖network.1.1 j a - near.1.1 j a‖ < distance) ∧

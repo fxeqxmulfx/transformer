@@ -74,9 +74,9 @@ theorem spectrum_of_least_decay_two_layers
     ∃ (first : Option (MulChar (ZMod 97) ℂ) ↪ k) (second : AddChar (ZMod 97) ℂ ↪ l),
       (∀ j ∉ Set.range first, numerator j = 0 ∧ denominator j = 0 ∧ write j = 0) ∧
       (∀ u ∉ Set.range second, read u = 0 ∧ summand u = 0 ∧ out u = 0) ∧
-      (∀ character, CarriesDirichlet numerator denominator (first (some character)) character) ∧
-      CarriesDirichlet numerator denominator (first none) 1 ∧
-      (∀ wave, CarriesWave summand out (second wave) wave) ∧
+      (∀ character, IsDirichletUnit numerator denominator (first (some character)) character) ∧
+      IsDirichletUnit numerator denominator (first none) 1 ∧
+      (∀ wave, IsWaveUnit summand out (second wave) wave) ∧
       (∀ j, size (numerator (first j)) ^ 2 = (97 * 96 : ℝ) ^ (1 / 6 : ℝ) ∧
         size (denominator (first j)) ^ 2 = (97 * 96 : ℝ) ^ (1 / 6 : ℝ) ∧
         size (write (first j)) ^ 2 = (97 * 96 : ℝ) ^ (1 / 6 : ℝ)) ∧
@@ -94,16 +94,16 @@ theorem spectrum_of_least_decay_two_layers
     (by rw [← weightDecay_rotate read summand out]; exact hhalves.2)
   -- the first layer
   have hsingle : ∀ j, denominator j = 0 ∨
-      ∃ other, CarriesDirichlet numerator denominator j other := fun j =>
+      ∃ other, IsDirichletUnit numerator denominator j other := fun j =>
     (hbases.1 j).imp (fun h => h.2.1) id
-  have hfirstAlive : ∀ {j character}, CarriesDirichlet numerator denominator j character →
+  have hfirstAlive : ∀ {j character}, IsDirichletUnit numerator denominator j character →
       Alive numerator denominator write j := fun {j character} h => by
     refine (hwhole.1 j).resolve_right fun hzero => ?_
     obtain ⟨scale, hscale, hd⟩ := h.1
     have := hd 1
     rw [hzero.2.1, Units.val_one, map_one, map_one, mul_one] at this
     exact hscale this.symm
-  choose dirichlet hdirichlet using exists_carries_dirichlet fits hsingle
+  choose dirichlet hdirichlet using exists_dirichlet_unit fits hsingle
   obtain ⟨extra, hextra_ne, hextra⟩ := exists_second_trivial fits hsingle (dirichlet 1)
   have hfirst_injective : Function.Injective fun index : Option (MulChar (ZMod 97) ℂ) =>
       index.elim extra dirichlet := by
@@ -122,9 +122,9 @@ theorem spectrum_of_least_decay_two_layers
     · exact hfirstAlive hextra
     · exact hfirstAlive (hdirichlet character)
   -- the second layer
-  have hsingle' : ∀ u, summand u = 0 ∨ ∃ other, CarriesWave summand out u other := fun u =>
+  have hsingle' : ∀ u, summand u = 0 ∨ ∃ other, IsWaveUnit summand out u other := fun u =>
     (hbases.2 u).imp (fun h => h.2.1) id
-  choose wave hwave using exists_carries_wave fits hsingle'
+  choose wave hwave using exists_wave_unit fits hsingle'
   set second : AddChar (ZMod 97) ℂ ↪ l :=
     ⟨wave, fun one other h => (hwave one).unique (h ▸ hwave other)⟩
   have hsecond_alive : ∀ index, Alive summand out read (second index) := fun index => by
@@ -154,7 +154,7 @@ section Examples
 discharges the hypotheses of the theorems on two layers. -/
 example : ∃ (numerator : Fin 100 → ZMod 97 → ℂ) (denominator : Fin 100 → (ZMod 97)ˣ → ℂ)
     (first : Option (MulChar (ZMod 97) ℂ) ↪ Fin 100),
-    ∀ character, CarriesDirichlet numerator denominator (first (some character)) character :=
+    ∀ character, IsDirichletUnit numerator denominator (first (some character)) character :=
   let ⟨numerator, denominator, _, _, _, _, fits, attained⟩ :=
     exists_least_decay_two_layers (k := Fin 100) (l := Fin 100) (channel := Fin 97) (by simp)
       (by simp) (by simp)
@@ -168,9 +168,9 @@ example : ∃ (numerator : Fin 97 → ZMod 97 → ℂ) (denominator : Fin 97 →
     (∀ u, ∃ difference : ZMod 97 → ℂ, ∀ c q, summand u c * out u q = difference (q - c)) ∧
     weightDecay numerator denominator write / 291 = (97 * 96 : ℝ) ^ (1 / 6 : ℝ) ∧
     (∀ j, EvenlySized numerator denominator write ((97 * 96 : ℝ) ^ (1 / 6 : ℝ)) j) ∧
-    (∃ j, CarriesDirichlet numerator denominator j 1) ∧
-    (∃ i, i ≠ 0 ∧ CarriesDirichlet numerator denominator i 1) ∧
-    ∃ u, CarriesWave summand out u 0 :=
+    (∃ j, IsDirichletUnit numerator denominator j 1) ∧
+    (∃ i, i ≠ 0 ∧ IsDirichletUnit numerator denominator i 1) ∧
+    ∃ u, IsWaveUnit summand out u 0 :=
   let ⟨numerator, denominator, write, read, summand, out, fits, attained⟩ :=
     exists_least_decay_two_layers (k := Fin 97) (l := Fin 97) (channel := Fin 97) (by simp)
       (by simp) (by simp)
@@ -178,9 +178,9 @@ example : ∃ (numerator : Fin 97 → ZMod 97 → ℂ) (denominator : Fin 97 →
   have single := fun j => (bases.1 j).imp (fun h => h.2.1) id
   ⟨numerator, denominator, write, read, summand, out, least_decay_two_layers fits,
     (products_of_least_decay fits attained).2, (halves_of_least_decay fits attained).1,
-    (even_of_least_decay fits attained).1, exists_carries_dirichlet fits single 1,
+    (even_of_least_decay fits attained).1, exists_dirichlet_unit fits single 1,
     exists_second_trivial fits single 0,
-    exists_carries_wave fits (fun u => (bases.2 u).imp (fun h => h.2.1) id) 0⟩
+    exists_wave_unit fits (fun u => (bases.2 u).imp (fun h => h.2.1) id) 0⟩
 
 end Examples
 

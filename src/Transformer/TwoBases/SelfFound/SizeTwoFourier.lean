@@ -40,7 +40,7 @@ lemma size_writeWave (wave : Option UnitCharacter) : size (writeWave wave) ^ 2 =
   rw [size_sq_conj, size_quotientWave, ZMod.card] at h
   rw [show writeWave wave = fun channel : AddChar (ZMod 97) ℂ => ((√97 : ℝ) : ℂ)⁻¹ *
     ∑ quotient, conj (quotientWave wave quotient) * channel quotient from rfl, size_sq_mul,
-    norm_sq_inv_sqrt (by norm_num), size_sq, h]
+    norm_sq_inv_sqrt (by norm_num), size_sq_eq_sum, h]
   norm_num
 
 /-- The first layer turns a pair into the additive waves of its quotient. -/
@@ -125,7 +125,7 @@ lemma exists_least_decay_waves :
       norm_num
     have hread : ∀ wave : AddChar (ZMod 97) ℂ,
         size (fun channel : AddChar (ZMod 97) ℂ => if wave = channel then (1 : ℂ) else 0) ^ 2 = 1 :=
-      fun wave => by simp [size_sq, apply_ite]
+      fun wave => by simp [size_sq_eq_sum, apply_ite]
     have hroot := norm_sq_inv_sqrt (count := 97) (by norm_num)
     have hcard : Fintype.card (AddChar (ZMod 97) ℂ) = 97 := by rw [AddChar.card_eq, ZMod.card]
     simp only [weightDecay, size_sq_mul, size_sq_conj, size_quotientWave, size_denominatorWave,
@@ -152,6 +152,16 @@ theorem exists_least_decay_two_layers {k l channel : Type*} [Fintype k] [Fintype
     exists_wider fits (card_quotientWave.trans_le firstWidth) (hcard.trans_le secondWidth)
       (hcard.trans_le channels)
   exact ⟨numerator', denominator', write', read', summand', out', fits', hsame.trans attained⟩
+
+/-- The network with one unit for each wave gives one with `200` units and `300` channels. -/
+example : ∃ (numerator : Fin 200 → ZMod 97 → ℂ) (denominator : Fin 200 → (ZMod 97)ˣ → ℂ)
+    (write read : Fin 200 → Fin 300 → ℂ) (summand out : Fin 200 → ZMod 97 → ℂ),
+    FitsQuotientSum numerator denominator write read summand out :=
+  let ⟨_, _, _, _, _, _, fits, _⟩ := exists_least_decay_waves
+  let ⟨_, _, _, _, _, _, wider, _⟩ := exists_wider (K := Fin 200) (L := Fin 200) (D := Fin 300) fits
+    (card_quotientWave.trans_le (by simp)) (by rw [AddChar.card_eq, ZMod.card]; simp)
+    (by rw [AddChar.card_eq, ZMod.card]; simp)
+  ⟨_, _, _, _, _, _, wider⟩
 
 /-- With `128` units in each layer and `100` channels there is a network of least weight decay, and
 each of its units has one character or one wave. -/

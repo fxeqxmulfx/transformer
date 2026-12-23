@@ -57,13 +57,13 @@ section Size
 
 variable {G : Type*} [Fintype G]
 
-lemma size_nonneg (function : G → ℂ) : 0 ≤ size function := Real.sqrt_nonneg _
+lemma zero_le_size (function : G → ℂ) : 0 ≤ size function := Real.sqrt_nonneg _
 
-lemma size_sq (function : G → ℂ) : size function ^ 2 = ∑ x, ‖function x‖ ^ 2 :=
+lemma size_sq_eq_sum (function : G → ℂ) : size function ^ 2 = ∑ x, ‖function x‖ ^ 2 :=
   Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)
 
 lemma size_ne_zero {function : G → ℂ} : size function ≠ 0 ↔ function ≠ 0 := by
-  rw [not_iff_not, ← sq_eq_zero_iff, size_sq, Finset.sum_eq_zero_iff_of_nonneg
+  rw [not_iff_not, ← sq_eq_zero_iff, size_sq_eq_sum, Finset.sum_eq_zero_iff_of_nonneg
     fun _ _ => sq_nonneg _, funext_iff]
   simp
 
@@ -104,7 +104,7 @@ lemma unitPairing_swap (left right out : G → ℂ) :
 /-- The squares of all products of a unit, sorted by the answer. -/
 lemma sum_meeting_squares (left right : G → ℂ) :
     ∑ z, ∑ x, ‖left x * right (z - x)‖ ^ 2 = size left ^ 2 * size right ^ 2 := by
-  rw [Finset.sum_comm, size_sq, size_sq, Finset.sum_mul]
+  rw [Finset.sum_comm, size_sq_eq_sum, size_sq_eq_sum, Finset.sum_mul]
   refine Finset.sum_congr rfl fun x _ => ?_
   simp only [norm_mul, mul_pow, ← Finset.mul_sum]
   rw [← Equiv.sum_comp (Equiv.subRight x) fun z => ‖right z‖ ^ 2]
@@ -134,11 +134,11 @@ theorem norm_unitPairing_le (left right out : G → ℂ) :
       ∑ x, ‖left x * right (z - x) - meeting left right z / Fintype.card G‖ ^ 2 := by positivity
   have hle : √(∑ z, ‖meeting left right z‖ ^ 2) ≤
       √(Fintype.card G) * (size left * size right) := by
-    rw [Real.sqrt_le_left (by have := size_nonneg left; have := size_nonneg right; positivity),
+    rw [Real.sqrt_le_left (by have := zero_le_size left; have := zero_le_size right; positivity),
       mul_pow, Real.sq_sqrt (by positivity), mul_pow]
     linarith
   calc _ ≤ √(Fintype.card G) * (size left * size right) * size out :=
-        mul_le_mul_of_nonneg_right hle (size_nonneg out)
+        mul_le_mul_of_nonneg_right hle (zero_le_size out)
     _ = _ := by ring
 
 /-- **A unit that attains the bound depends on the sum alone.** -/
@@ -146,7 +146,7 @@ theorem mul_eq_of_unitPairing_eq {left right out : G → ℂ} (out_ne : out ≠ 
     (attained : √(Fintype.card G) * (size left * size right * size out) ≤
       ‖unitPairing left right out‖) (x y : G) :
     left x * right y = meeting left right (x + y) / Fintype.card G := by
-  have hout : 0 < size out := (size_nonneg out).lt_of_ne (size_ne_zero.mpr out_ne).symm
+  have hout : 0 < size out := (zero_le_size out).lt_of_ne (size_ne_zero.mpr out_ne).symm
   have hle : √(Fintype.card G) * (size left * size right) ≤
       √(∑ z, ‖meeting left right z‖ ^ 2) := by
     refine le_of_mul_le_mul_right ?_ hout
@@ -154,8 +154,8 @@ theorem mul_eq_of_unitPairing_eq {left right out : G → ℂ} (out_ne : out ≠ 
       _ ≤ _ := attained.trans (norm_unitPairing_le_meeting left right out)
   have hsq : Fintype.card G * (size left ^ 2 * size right ^ 2) ≤
       ∑ z, ‖meeting left right z‖ ^ 2 := by
-    have h := pow_le_pow_left₀ (by have := size_nonneg left; have := size_nonneg right; positivity)
-      hle 2
+    have h := pow_le_pow_left₀ (mul_nonneg (Real.sqrt_nonneg _)
+      (mul_nonneg (zero_le_size left) (zero_le_size right))) hle 2
     rwa [mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt (by positivity), mul_pow] at h
   have hgap := card_mul_sub_sum_meeting left right
   have hcard : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos

@@ -14,8 +14,8 @@ and the squared norms of the three sum to at most the weight decay.
 * `weightDecay` is the sum of the squares of all weights of a layer.
 * `unitTable` is the matrix that a layer of product units applies to a function of its answers. The
   two inputs and the answer may range over any finite sets.
-* `unitTable_eq_mul`, `frobeniusSq_units_le`: a layer of product units is such a product, with at most
-  its weight decay for the squared norms (`volume_three_le`).
+* `unitTable_eq_mul`, `frobeniusSq_units_le`: a layer of product units is such a product, and
+  the squared norms sum to at most its weight decay, so that `volume_three_le` applies.
 -/
 
 @[expose] public section
@@ -77,7 +77,7 @@ lemma frobeniusSq_units_le (left : k → A → ℂ) (right : k → B → ℂ) (o
         (size (left j) ^ 2)⁻¹ * size (left j) ^ 2 * size (right j) ^ 2 := by
       simp only [unitProducts, of_apply, norm_mul, mul_pow, norm_inv, Complex.norm_real, inv_pow,
         Real.norm_eq_abs, sq_abs, ← Finset.mul_sum, Fintype.sum_prod_type, ← Finset.sum_mul,
-        ← size_sq]
+        ← size_sq_eq_sum]
       ring
     rw [h]
     exact mul_le_of_le_one_left (sq_nonneg _) (inv_mul_le_one)
@@ -87,7 +87,7 @@ lemma frobeniusSq_units_le (left : k → A → ℂ) (right : k → B → ℂ) (o
       (by simp)]
     simp [unitSizes]
   have hout : frobeniusSq (Matrix.of out) = ∑ j, size (out j) ^ 2 :=
-    Finset.sum_congr rfl fun j _ => (size_sq (out j)).symm
+    Finset.sum_congr rfl fun j _ => (size_sq_eq_sum (out j)).symm
   rw [weightDecay, Finset.sum_add_distrib, Finset.sum_add_distrib, hsizes, hout]
   linarith
 

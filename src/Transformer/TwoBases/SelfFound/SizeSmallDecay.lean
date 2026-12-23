@@ -14,6 +14,8 @@ for any continuous loss that is zero exactly at the fits and any continuous deca
 only on bounded sets of weights.
 
 * `exists_minimum`: for each positive `rate` the objective has a global minimum.
+* `minimum_le`: at any `rate` the loss of a global minimum is at most `rate` times the least decay
+  of a fit, and its decay is at most that least decay.
 * `near_cheapest_fit`: for every distance there is a bound on `rate` below which every global
   minimum of the objective is within that distance of a fit of least decay. The same holds for
   weights that miss the minimum by a small multiple of `rate`.
@@ -60,6 +62,21 @@ example := exists_minimum (E := ℝ) (loss := fun x => (x - 1) ^ 2) (decay := fu
     rw [Metric.mem_closedBall, Real.dist_0_eq_abs]
     exact Real.abs_le_sqrt hx) one_pos
 
+/-- **What a global minimum costs, at any rate**: its loss is at most `rate` times the least decay of
+a fit, and its decay is at most that of the cheapest fit. -/
+theorem minimum_le {E : Type*} {loss decay : E → ℝ} (loss_nonneg : ∀ weights, 0 ≤ loss weights)
+    (decay_nonneg : ∀ weights, 0 ≤ decay weights) {rate : ℝ} (rate_pos : 0 < rate) {weights fit : E}
+    (fits : loss fit = 0)
+    (minimal : loss weights + rate * decay weights ≤ loss fit + rate * decay fit) :
+    loss weights ≤ rate * decay fit ∧ decay weights ≤ decay fit := by
+  rw [fits, zero_add] at minimal
+  exact ⟨by linarith [mul_nonneg rate_pos.le (decay_nonneg weights)],
+    le_of_mul_le_mul_left (by linarith [loss_nonneg weights]) rate_pos⟩
+
+example := minimum_le (loss := fun x : ℝ => (x - 1) ^ 2) (decay := fun x => x ^ 2)
+  (fun _ => sq_nonneg _) (fun _ => sq_nonneg _) (rate := 1) one_pos (weights := 1 / 2) (fit := 1)
+  (by norm_num) (by norm_num)
+
 /-- **With small weight decay the minima come close to the cheapest fits.** For every `distance`
 there is a `small` such that weights whose objective, at a `rate` below `small`, is at most that of
 a cheapest fit plus `rate · small` are within `distance` of a fit of least decay. A global minimum
@@ -95,7 +112,8 @@ theorem near_cheapest_fit (loss_continuous : Continuous loss) (decay_continuous 
   obtain ⟨limit, -, subsequence, hmono, hlimit⟩ :=
     tendsto_subseq_of_bounded (decay_bounded (least + 1)) hmem
   have hfit : loss limit = 0 :=
-    tendsto_nhds_unique ((loss_continuous.tendsto limit).comp hlimit) (hloss.comp hmono.tendsto_atTop)
+    tendsto_nhds_unique ((loss_continuous.tendsto limit).comp hlimit)
+      (hloss.comp hmono.tendsto_atTop)
   have hcheap : decay limit ≤ least := by
     refine le_of_tendsto_of_tendsto ((decay_continuous.tendsto limit).comp hlimit)
       ((hzero.const_add least).comp hmono.tendsto_atTop) (Eventually.of_forall fun step => ?_)

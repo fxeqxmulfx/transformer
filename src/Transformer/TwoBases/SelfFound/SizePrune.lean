@@ -84,7 +84,7 @@ theorem alive_or_zero (cheapest : weightDecay left right out ≤
   · rw [ite_eq_right h] at hzero
     refine .inr ⟨?_, ?_, ?_⟩ <;>
     · by_contra hne
-      have := pow_pos ((size_nonneg _).lt_of_ne (size_ne_zero.mpr hne).symm) 2
+      have := pow_pos ((zero_le_size _).lt_of_ne (size_ne_zero.mpr hne).symm) 2
       nlinarith [sq_nonneg (size (left j)), sq_nonneg (size (right j)), sq_nonneg (size (out j))]
 
 /-- One unit of three ones is alive, so pruning takes nothing off. -/

@@ -14,7 +14,10 @@ one operation.
   Fourier transform, up to the order of the units and to phases of product `1` in each unit.
   `exists_least_decay` shows that such a layer exists at every width of at least `|G|`.
 
-The width is free: a layer with more units than characters leaves the surplus at zero.
+The width is free: a layer with more units than characters leaves the surplus at zero. Morwani,
+Edelman, Oncescu, Zhao and Kakade (arXiv 2311.07568, §4) prove one frequency in each neuron for the
+activation `x²`, for networks that maximize a margin in the norm `L_{2,3}`. Here the units multiply
+and fit the labels, and the ordinary weight decay, the sum of all squares, is enough.
 -/
 
 @[expose] public section
@@ -28,13 +31,13 @@ variable {G : Type*} [AddCommGroup G] {k : Type*} {left right out : k → G → 
   [Fintype G] [DecidableEq G] [Fintype k]
 
 omit [DecidableEq G] in
-/-- When each character has one unit and nothing else is left, the least weight decay makes the three
-amplitudes of every unit equal. -/
+/-- When each character has one unit and nothing else is left, the least weight decay makes the
+three amplitudes of every unit equal. -/
 lemma amplitudes_of_least_decay
     (attained : weightDecay left right out = 3 * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ))
     {unit : AddChar G ℂ → k} (injective : Function.Injective unit)
     (rest : ∀ j ∉ Set.range unit, left j = 0 ∧ right j = 0 ∧ out j = 0)
-    (carries : ∀ character, Carries left right out (unit character) character)
+    (carries : ∀ character, IsCharacterUnit left right out (unit character) character)
     (product : ∀ character, left (unit character) 0 * right (unit character) 0 *
       out (unit character) 0 * Fintype.card G = 1) (character : AddChar G ℂ) :
     ‖left (unit character) 0‖ = ((Fintype.card G : ℝ) ^ (1 / 3 : ℝ))⁻¹ ∧
@@ -91,7 +94,7 @@ theorem spectrum_of_least_decay (fits : FitsLabels left right out)
     (attained : weightDecay left right out = 3 * (Fintype.card G : ℝ) ^ (4 / 3 : ℝ)) :
     ∃ unit : AddChar G ℂ ↪ k,
       (∀ j ∉ Set.range unit, left j = 0 ∧ right j = 0 ∧ out j = 0) ∧
-      ∀ character, Carries left right out (unit character) character ∧
+      ∀ character, IsCharacterUnit left right out (unit character) character ∧
         left (unit character) 0 * right (unit character) 0 * out (unit character) 0 *
           Fintype.card G = 1 ∧
         ‖left (unit character) 0‖ = ((Fintype.card G : ℝ) ^ (1 / 3 : ℝ))⁻¹ ∧
@@ -100,7 +103,7 @@ theorem spectrum_of_least_decay (fits : FitsLabels left right out)
   classical
   have hcard : (0 : ℝ) < Fintype.card G := by exact_mod_cast Fintype.card_pos
   have single : ∀ j, (left j = 0 ∧ right j = 0 ∧ out j = 0) ∨
-      ∃ other, Carries left right out j other := fun j =>
+      ∃ other, IsCharacterUnit left right out j other := fun j =>
     (exists_character_of_least_decay fits attained j).imp_right
       fun ⟨hl, hr, ho, character, h⟩ => ⟨character, hl, hr, ho, h⟩
   -- the amplitude of a character at the answer `0`, through the labels
@@ -114,7 +117,7 @@ theorem spectrum_of_least_decay (fits : FitsLabels left right out)
       rw [h, add_zero]
       by_cases hx : x = 0 <;> simp [hx, eq_comm]
     simp [hx]
-  have hexists : ∀ character, ∃ j, Carries left right out j character := fun character => by
+  have hexists : ∀ character, ∃ j, IsCharacterUnit left right out j character := fun character => by
     by_contra! h
     have := hlabel character
     rw [Finset.sum_eq_zero fun j _ => (sum_conj_mul_unit character j (single j)).2 (h j)] at this
@@ -126,13 +129,13 @@ theorem spectrum_of_least_decay (fits : FitsLabels left right out)
       (((hunit first).2.2.2.1 x).symm.trans (h ▸ (hunit second).2.2.2.1 x))
   have hrest : ∀ j ∉ Set.range unit, left j = 0 ∧ right j = 0 ∧ out j = 0 := fun j hj =>
     (single j).resolve_right fun ⟨other, hother⟩ =>
-      hj ⟨other, carries_unique fits attained (hunit other) hother⟩
+      hj ⟨other, character_unit_unique fits attained (hunit other) hother⟩
   have hproduct : ∀ character, left (unit character) 0 * right (unit character) 0 *
       out (unit character) 0 * Fintype.card G = 1 := fun character => by
     have h := hlabel character
     rw [Finset.sum_eq_single (unit character) (fun j _ hj =>
       (sum_conj_mul_unit character j (single j)).2 fun hc =>
-        hj (carries_unique fits attained hc (hunit character))) (by simp),
+        hj (character_unit_unique fits attained hc (hunit character))) (by simp),
       (sum_conj_mul_unit character _ (single _)).1 (hunit character)] at h
     rw [← h, mul_comm]
   exact ⟨⟨unit, hinjective⟩, hrest, fun character => ⟨hunit character, hproduct character,

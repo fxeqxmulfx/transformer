@@ -158,6 +158,9 @@ theorem exists_character_of_least_decay (fits : FitsLabels left right out)
   obtain ⟨apart, hapart⟩ := ((volume_of_fits fits.swap).2 (hswap ▸ hcube)).1 j
   exact exists_character_of_products hboth hapart alive.1 alive.2.1 alive.2.2
 
+example := least_decay (G := ZMod 1) (left := fun _ : Fin 1 => 1) (right := fun _ => 1)
+  (out := fun _ => 1) (fun x y z => by simp [unitScores, Subsingleton.elim z (x + y)])
+
 /-- On the group of one element, one unit of three ones fits and its weight decay is `3`. -/
 example := exists_character_of_least_decay (G := ZMod 1) (left := fun _ : Fin 1 => 1)
   (right := fun _ => 1) (out := fun _ => 1)

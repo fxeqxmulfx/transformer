@@ -34,7 +34,7 @@ lemma norm_le_of_size_sq_le {D : Type*} [Fintype D] {function : D → ℂ} {leve
     (bound : size function ^ 2 ≤ level) : ‖function‖ ≤ √level :=
   (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).mpr fun x => Real.le_sqrt_of_sq_le <|
     (Finset.single_le_sum (f := fun x => ‖function x‖ ^ 2) (fun _ _ => sq_nonneg _)
-      (mem_univ x)).trans ((size_sq function).symm.trans_le bound)
+      (mem_univ x)).trans ((size_sq_eq_sum function).symm.trans_le bound)
 
 /-- The weight decay bounds every weight. -/
 lemma isBounded_weightDecay (level : ℝ) : Bornology.IsBounded
@@ -57,7 +57,7 @@ lemma isBounded_weightDecay (level : ℝ) : Bornology.IsBounded
 lemma continuous_weightDecay : Continuous
     fun weights : (k → A → ℂ) × (k → B → ℂ) × (k → C → ℂ) =>
       weightDecay weights.1 weights.2.1 weights.2.2 := by
-  simp only [weightDecay, size_sq]
+  simp only [weightDecay, size_sq_eq_sum]
   fun_prop
 
 /-- Weights at a small distance differ little in every entry. -/
@@ -113,7 +113,7 @@ theorem characters_of_small_decay (width : Fintype.card G ≤ Fintype.card k) {d
           labelLoss left' right' out' + rate * weightDecay left' right' out') →
       ∃ (left' right' out' : k → G → ℂ) (unit : AddChar G ℂ ↪ k),
         FitsLabels left' right' out' ∧
-        (∀ character, Carries left' right' out' (unit character) character) ∧
+        (∀ character, IsCharacterUnit left' right' out' (unit character) character) ∧
         (∀ j ∉ Set.range unit, left' j = 0 ∧ right' j = 0 ∧ out' j = 0) ∧
         (∀ j x, ‖left j x - left' j x‖ < distance) ∧
         (∀ j x, ‖right j x - right' j x‖ < distance) ∧

@@ -35,7 +35,7 @@ lemma sum_norm_sq_character_sum {G : Type*} [AddCommGroup G] [Fintype G] [Decida
       Fintype.card G * size function ^ 2 := by
   have h : ((∑ character : AddChar G ℂ, ‖∑ x, function x * character x‖ ^ 2 : ℝ) : ℂ) =
       ((Fintype.card G * size function ^ 2 : ℝ) : ℂ) := by
-    rw [size_sq]
+    rw [size_sq_eq_sum]
     push_cast
     simp only [← Complex.mul_conj', map_sum, map_mul, Finset.sum_mul_sum]
     rw [Finset.mul_sum]
@@ -122,11 +122,11 @@ lemma sum_quotientWave (a : ZMod 97) (b : (ZMod 97)ˣ) (quotient : ZMod 97) :
 
 lemma size_sq_mul {A : Type*} [Fintype A] (scale : ℂ) (function : A → ℂ) :
     size (fun x => scale * function x) ^ 2 = ‖scale‖ ^ 2 * size function ^ 2 := by
-  simp only [size_sq, norm_mul, mul_pow, Finset.mul_sum]
+  simp only [size_sq_eq_sum, norm_mul, mul_pow, Finset.mul_sum]
 
 lemma size_sq_conj {A : Type*} [Fintype A] (function : A → ℂ) :
     size (fun x => conj (function x)) ^ 2 = size function ^ 2 := by
-  simp only [size_sq, RCLike.norm_conj]
+  simp only [size_sq_eq_sum, RCLike.norm_conj]
 
 lemma norm_sq_inv_sqrt {count : ℝ} (hcount : 0 ≤ count) : ‖((√count : ℝ) : ℂ)⁻¹‖ ^ 2 = count⁻¹ := by
   rw [norm_inv, Complex.norm_real, Real.norm_eq_abs, inv_pow, sq_abs, Real.sq_sqrt hcount]
@@ -137,7 +137,7 @@ lemma norm_fieldCharacter (character : UnitCharacter) (b : (ZMod 97)ˣ) :
 
 lemma size_quotientWave (wave : Option UnitCharacter) : size (quotientWave wave) ^ 2 = 1 := by
   cases wave with
-  | none => simp [quotientWave, size_sq, apply_ite]
+  | none => simp [quotientWave, size_sq_eq_sum, apply_ite]
   | some character =>
     have hvalue : ∀ a : ZMod 97, ‖fieldCharacter character a‖ ^ 2 = if a = 0 then 0 else 1 := by
       intro a
@@ -152,7 +152,7 @@ lemma size_quotientWave (wave : Option UnitCharacter) : size (quotientWave wave)
       simp only [h, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, ZMod.card,
         Finset.sum_ite_eq', Finset.mem_univ, ite_true, nsmul_eq_mul]
       norm_num
-    rw [quotientWave, size_sq_mul, size_sq, norm_sq_inv_sqrt (by norm_num)]
+    rw [quotientWave, size_sq_mul, size_sq_eq_sum, norm_sq_inv_sqrt (by norm_num)]
     simp only [hvalue, hcount]
     norm_num
 

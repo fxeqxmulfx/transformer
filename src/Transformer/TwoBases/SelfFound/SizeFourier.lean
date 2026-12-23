@@ -87,7 +87,7 @@ example := exists_least_decay (G := ZMod 5) (k := Fin 8) (by simp)
 
 /-- In such a layer every character has its unit. -/
 example : ∃ (left right out : Fin 8 → ZMod 5 → ℂ) (unit : AddChar (ZMod 5) ℂ ↪ Fin 8),
-    ∀ character, Carries left right out (unit character) character :=
+    ∀ character, IsCharacterUnit left right out (unit character) character :=
   let ⟨left, right, out, fits, attained⟩ := exists_least_decay (G := ZMod 5) (k := Fin 8) (by simp)
   let ⟨unit, _, carries⟩ := spectrum_of_least_decay fits attained
   ⟨left, right, out, unit, fun character => (carries character).1⟩

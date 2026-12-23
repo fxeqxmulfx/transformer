@@ -68,6 +68,10 @@ lemma two_steps {count : ℕ} (count_ne : count ≠ 0) {start middle finish gain
     rw [hfinish]
     exact mul_le_mul_of_nonneg_right earlier hfirst.le
 
+example := two_steps (count := 1) one_ne_zero (start := 1) (middle := 1) (finish := 1) (gain := 1)
+  (first := 1) (second := 1) one_pos zero_le_one zero_le_one one_pos (by norm_num) (by norm_num)
+  (by norm_num)
+
 /-- Each function of the unit is zero or has the squared size `energy`. -/
 def EvenlySized {A B C k : Type*} [Fintype A] [Fintype B] [Fintype C] (left : k → A → ℂ)
     (right : k → B → ℂ) (out : k → C → ℂ) (energy : ℝ) (j : k) : Prop :=
@@ -84,7 +88,8 @@ lemma volume_of_fits_two_layers
       (∀ j, ∃ quotient : ZMod 97 → ℂ, ∀ a (b : (ZMod 97)ˣ),
         numerator j a * denominator j b = quotient (a / b)) ∧
       (∀ u, ∃ difference : ZMod 97 → ℂ, ∀ c q, summand u c * out u q = difference (q - c)) ∧
-      (∀ j, EvenlySized numerator denominator write (weightDecay numerator denominator write / 291) j) ∧
+      (∀ j, EvenlySized numerator denominator write
+        (weightDecay numerator denominator write / 291) j) ∧
       ∀ u, EvenlySized summand out read (weightDecay read summand out / 291) u) := by
   classical
   have htable := table_mul_shiftFrame fits

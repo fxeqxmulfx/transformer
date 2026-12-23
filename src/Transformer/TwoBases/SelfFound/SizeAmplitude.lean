@@ -106,9 +106,9 @@ lemma frobeniusSq_scaled (outer middle inner : k → ℝ) :
     rw [frobeniusSq, Finset.sum_comm]
     refine Finset.sum_congr rfl fun j _ => ?_
     simp only [of_apply, norm_mul, mul_pow, Complex.norm_real, Real.norm_eq_abs, sq_abs,
-      ← Finset.mul_sum, Fintype.sum_prod_type, ← Finset.sum_mul, ← size_sq]
+      ← Finset.mul_sum, Fintype.sum_prod_type, ← Finset.sum_mul, ← size_sq_eq_sum]
   · refine Finset.sum_congr rfl fun j _ => ?_
     simp only [of_apply, norm_mul, mul_pow, Complex.norm_real, Real.norm_eq_abs, sq_abs,
-      ← Finset.mul_sum, ← size_sq]
+      ← Finset.mul_sum, ← size_sq_eq_sum]
 
 end Transformer.TwoBases.SelfFound

@@ -3,22 +3,20 @@ module
 public import Transformer.TwoBases.SelfFound.SizeLayer
 
 /-!
-# Two layers of product units for `a / b + c`: how much weight decay the labels cost
+# Two layers of product units for `a / b + c` as one table
 
 Source: the question whether weight decay makes product units find the two bases of `a / b + c` by
 themselves. The first layer reads `a` and `b` and writes into channels, the second reads the
 channels and `c`. The two layers may have any number of units and any number of channels.
 
 * `FitsQuotientSum`: the two layers reproduce the labels, `1` at `a / b + c` and `0` elsewhere.
-* `least_decay_two_layers`: then the weight decay of both layers together is at least
-  `6 · 97 · (97 · 96) ^ (1/6)`.
-* `products_of_least_decay_two_layers`: in two layers that attain this, `numerator j a ·
-  denominator j b` depends on the quotient `a / b` alone, in every unit of the first layer, and
-  `summand u c · out u q` on the difference `q - c` alone, in every unit of the second.
+* `twoLayerScores_eq_mul`: the scores are the product of the tables of the two layers over the
+  channels.
+* `shiftFrame`: `97` functions of the summand and the answer, one for each quotient.
+  `table_mul_shiftFrame` says what the network makes of them, and `gram_quotients` that they come
+  out orthogonal and of one length.
 
-The proof follows `97` functions through the network, one for each quotient (`shiftFrame`). They
-come out orthogonal, each quotient has the same number `96` of pairs `(a, b)`, and the volume that
-the frame gains is paid by the weight decay of the two layers. That the numerator may be zero and
+Each quotient has the same number `96` of pairs `(a, b)`. That the numerator may be zero and
 the denominator may not does no harm: the quotient `0` has `96` pairs as well.
 
 What is built in: a unit multiplies one function of each input, the first layer sees `a` and `b`

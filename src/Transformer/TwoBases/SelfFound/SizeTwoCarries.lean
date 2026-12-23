@@ -8,8 +8,8 @@ public import Transformer.TwoBases.SelfFound.SizeTwoCount
 Source: the question whether weight decay makes product units find the two bases of `a / b + c` by
 themselves.
 
-* `CarriesDirichlet`, `CarriesWave`: a unit is one given Dirichlet character, or one given wave.
-* `exists_carries_dirichlet`, `exists_carries_wave`: in two layers that reproduce the labels, and
+* `IsDirichletUnit`, `IsWaveUnit`: a unit is one given Dirichlet character, or one given wave.
+* `exists_dirichlet_unit`, `exists_wave_unit`: in two layers that reproduce the labels, and
   whose units are zero or carry something, every character and every wave is carried.
 * `exists_second_trivial`: the trivial character is carried by at least two units. The numerator `0`
   needs a unit of its own, because no other character can see it.
@@ -31,7 +31,7 @@ variable {k l channel : Type*}
 
 /-- Unit `j` of the first layer is the Dirichlet character: its conjugate in `b`, itself at every
 nonzero `a`, and itself at `a = 0` too unless it is the trivial one. -/
-def CarriesDirichlet (numerator : k → ZMod 97 → ℂ) (denominator : k → (ZMod 97)ˣ → ℂ) (j : k)
+def IsDirichletUnit (numerator : k → ZMod 97 → ℂ) (denominator : k → (ZMod 97)ˣ → ℂ) (j : k)
     (character : MulChar (ZMod 97) ℂ) : Prop :=
   (∃ scale ≠ 0, ∀ b : (ZMod 97)ˣ, denominator j b = scale * conj (character b)) ∧
     (∃ scale, ∀ a ≠ 0, numerator j a = scale * character a) ∧
@@ -39,14 +39,14 @@ def CarriesDirichlet (numerator : k → ZMod 97 → ℂ) (denominator : k → (Z
 
 /-- Unit `u` of the second layer is the additive wave: itself in `c` and its conjugate in the
 answer. -/
-def CarriesWave (summand out : l → ZMod 97 → ℂ) (u : l) (wave : AddChar (ZMod 97) ℂ) : Prop :=
+def IsWaveUnit (summand out : l → ZMod 97 → ℂ) (u : l) (wave : AddChar (ZMod 97) ℂ) : Prop :=
   (∃ scale ≠ 0, ∀ c, summand u c = scale * wave c) ∧
     ∃ scale ≠ 0, ∀ q, out u q = scale * conj (wave q)
 
 /-- A unit has at most one Dirichlet character. -/
-lemma CarriesDirichlet.unique {j : k} {first second : MulChar (ZMod 97) ℂ}
-    (hfirst : CarriesDirichlet numerator denominator j first)
-    (hsecond : CarriesDirichlet numerator denominator j second) : first = second := by
+lemma IsDirichletUnit.unique {j : k} {first second : MulChar (ZMod 97) ℂ}
+    (hfirst : IsDirichletUnit numerator denominator j first)
+    (hsecond : IsDirichletUnit numerator denominator j second) : first = second := by
   obtain ⟨⟨scale, hscale, h⟩, -⟩ := hfirst
   obtain ⟨⟨scale', -, h'⟩, -⟩ := hsecond
   have hone := (h 1).symm.trans (h' 1)
@@ -55,8 +55,8 @@ lemma CarriesDirichlet.unique {j : k} {first second : MulChar (ZMod 97) ℂ}
   rw [← h, h', hone]
 
 /-- A unit has at most one wave. -/
-lemma CarriesWave.unique {u : l} {first second : AddChar (ZMod 97) ℂ}
-    (hfirst : CarriesWave summand out u first) (hsecond : CarriesWave summand out u second) :
+lemma IsWaveUnit.unique {u : l} {first second : AddChar (ZMod 97) ℂ}
+    (hfirst : IsWaveUnit summand out u first) (hsecond : IsWaveUnit summand out u second) :
     first = second := by
   obtain ⟨⟨scale, hscale, h⟩, -⟩ := hfirst
   obtain ⟨⟨scale', -, h'⟩, -⟩ := hsecond
@@ -68,8 +68,8 @@ lemma CarriesWave.unique {u : l} {first second : AddChar (ZMod 97) ℂ}
 /-- Averaged against a Dirichlet character over the denominators, a unit that does not carry it
 gives nothing. -/
 lemma sum_denominator_eq_zero {j : k} {character : MulChar (ZMod 97) ℂ}
-    (single : denominator j = 0 ∨ ∃ other, CarriesDirichlet numerator denominator j other)
-    (other : ¬ CarriesDirichlet numerator denominator j character) :
+    (single : denominator j = 0 ∨ ∃ other, IsDirichletUnit numerator denominator j other)
+    (other : ¬ IsDirichletUnit numerator denominator j character) :
     ∑ b : (ZMod 97)ˣ, character b * denominator j b = 0 := by
   rcases single with h | ⟨second, hsecond⟩
   · simp [h]
@@ -101,10 +101,10 @@ lemma sum_character_labels_quotient
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun b _ => by ring
 
 /-- **Every Dirichlet character has a unit.** -/
-theorem exists_carries_dirichlet
+theorem exists_dirichlet_unit
     (fits : FitsQuotientSum numerator denominator write read summand out)
-    (single : ∀ j, denominator j = 0 ∨ ∃ other, CarriesDirichlet numerator denominator j other)
-    (character : MulChar (ZMod 97) ℂ) : ∃ j, CarriesDirichlet numerator denominator j character := by
+    (single : ∀ j, denominator j = 0 ∨ ∃ other, IsDirichletUnit numerator denominator j other)
+    (character : MulChar (ZMod 97) ℂ) : ∃ j, IsDirichletUnit numerator denominator j character := by
   by_contra! h
   have hlabels := sum_character_labels_quotient fits character 1 1
   rw [Finset.sum_eq_zero (s := (univ : Finset k)) fun j _ => by
@@ -120,8 +120,8 @@ theorem exists_carries_dirichlet
 /-- **The trivial character has a second unit**, because the numerator `0` needs one. -/
 theorem exists_second_trivial
     (fits : FitsQuotientSum numerator denominator write read summand out)
-    (single : ∀ j, denominator j = 0 ∨ ∃ other, CarriesDirichlet numerator denominator j other)
-    (j : k) : ∃ i, i ≠ j ∧ CarriesDirichlet numerator denominator i 1 := by
+    (single : ∀ j, denominator j = 0 ∨ ∃ other, IsDirichletUnit numerator denominator j other)
+    (j : k) : ∃ i, i ≠ j ∧ IsDirichletUnit numerator denominator i 1 := by
   by_contra! h
   have hlabels : ∀ a q : ZMod 97, ∑ b : (ZMod 97)ˣ, (if q = a / (b : ZMod 97) then (1 : ℂ) else 0) =
       numerator j a * ((∑ b : (ZMod 97)ˣ, (1 : MulChar (ZMod 97) ℂ) b * denominator j b) *
@@ -149,10 +149,10 @@ theorem exists_second_trivial
     norm_num at hzero
 
 /-- **Every additive wave has a unit.** -/
-theorem exists_carries_wave
+theorem exists_wave_unit
     (fits : FitsQuotientSum numerator denominator write read summand out)
-    (single : ∀ u, summand u = 0 ∨ ∃ other, CarriesWave summand out u other)
-    (wave : AddChar (ZMod 97) ℂ) : ∃ u, CarriesWave summand out u wave := by
+    (single : ∀ u, summand u = 0 ∨ ∃ other, IsWaveUnit summand out u other)
+    (wave : AddChar (ZMod 97) ℂ) : ∃ u, IsWaveUnit summand out u wave := by
   by_contra! h
   have hzero : ∀ u, ∑ c, conj (wave c) * summand u c = 0 := fun u => by
     rcases single u with hu | ⟨second, hsecond⟩
