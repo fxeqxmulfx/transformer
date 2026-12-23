@@ -70,11 +70,13 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
         auto stats = q.new_empty({3, B, H, q.size(2), P}); // lse, factor, σ²
         ctx->saved_data["visible"] = visible;
         if (fused(q)) {
-            lambda = lambda.contiguous(), count = count.contiguous(), gain = gain.contiguous();
+            lambda = lambda.contiguous(), gain = gain.contiguous();
+            if (count.numel())
+                count = count.contiguous();
             auto vis = device_visible(visible, q.device());
             two_pass_attention_forward(q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(), kp.data_ptr<float>(),
                                        vp.data_ptr<float>(), gain.data_ptr<float>(), lambda.data_ptr<float>(),
-                                       count.data_ptr<float>(), vis.defined() ? vis.data_ptr<int>() : nullptr,
+                                       count.numel() ? count.data_ptr<float>() : nullptr, vis.defined() ? vis.data_ptr<int>() : nullptr,
                                        int(visible[0]), out.data_ptr<float>(), stats[0].data_ptr<float>(),
                                        stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), int(B * H), int(H),
                                        int(q.size(2)), int(P), int(kp.size(2)), int(dh), false, stream());
@@ -97,7 +99,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                          .masked_fill_(hidden, 0);
                 s = s + rp.square().sum(-1);
             }
-            auto s2 = s / count.narrow(0, j0, c) + rmsEps;
+            auto s2 = count.numel() ? s / count.narrow(0, j0, c) + rmsEps : torch::full_like(s, double(dh));
             auto f = g * lambda.narrow(0, j0, c) * s2.rsqrt();
             auto zo = (ro * f.unsqueeze(-1)).masked_fill_(causal, -INFINITY);
             auto mx = zo.amax(-1);
@@ -138,7 +140,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
             auto parts = q.new_empty({2, chunks, B, H, Lp, dh});
             two_pass_attention_backward(
                 q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(), kp.data_ptr<float>(), vp.data_ptr<float>(),
-                lambda.data_ptr<float>(), count.data_ptr<float>(), vis.defined() ? vis.data_ptr<int>() : nullptr,
+                lambda.data_ptr<float>(), count.numel() ? count.data_ptr<float>() : nullptr, vis.defined() ? vis.data_ptr<int>() : nullptr,
                 int(visible[0]), out.data_ptr<float>(), dout.data_ptr<float>(), stats[0].data_ptr<float>(),
                 stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), dq.data_ptr<float>(), dk.data_ptr<float>(),
                 dv.data_ptr<float>(), rowStats[0].data_ptr<float>(), rowStats[1].data_ptr<float>(),
@@ -177,9 +179,11 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                 df = df + (rp * dzp).sum(-1);
             }
             // f = g λ (s/n + ε)^(-1/2): ∂f/∂g = λ (s/n + ε)^(-1/2), ∂f/∂s = -f / (2 n (s/n + ε)).
-            auto lam = lambda.narrow(0, j0, c), n = count.narrow(0, j0, c);
+            auto lam = lambda.narrow(0, j0, c);
             dgain.add_((df * lam * s2.rsqrt()).sum({0, 2, 3}));
-            auto ds = (df * (-f / (2 * n * s2))).unsqueeze(-1);
+            // Without counts s2 is a constant.
+            auto ds = count.numel() ? (df * (-f / (2 * count.narrow(0, j0, c) * s2))).unsqueeze(-1)
+                                      : torch::zeros_like(df).unsqueeze(-1);
             auto dro = fu * dzo + 2 * ds * ro;
             auto dqc = torch::matmul(dro, kc);
             dk.narrow(2, j0, c).copy_(torch::matmul(dro.transpose(-1, -2), qc));
@@ -213,8 +217,9 @@ Tensor rms_attention_reference(Tensor q, Tensor k, Tensor v, Tensor kp, Tensor v
         auto col = torch::arange(Lv + P, torch::TensorOptions().dtype(torch::kInt64).device(q.device())).view({1, -1});
         auto hide = col >= row + Lv + 1; // v ≤ t: the whole prefix and own rows 0..p
         raw = raw.masked_fill(hide, 0);
-        auto sigma = torch::sqrt(raw.square().sum(-1, true) / count[j].view({P, 1}) + rmsEps);
-        auto z = raw / sigma * gain.view({1, H, 1, 1}) * lambda[j].view({P, 1});
+        auto scaled = count.numel() ? raw / torch::sqrt(raw.square().sum(-1, true) / count[j].view({P, 1}) + rmsEps)
+                                      : raw / std::sqrt(double(q.size(4)));
+        auto z = scaled * gain.view({1, H, 1, 1}) * lambda[j].view({P, 1});
         outs.push_back(torch::matmul(z.masked_fill(hide, -INFINITY).softmax(-1), values));
     }
     return torch::stack(outs, 2);
@@ -238,8 +243,12 @@ void check_attention() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(3);
     const int64_t H = 3;
-    for (auto [type, dh] : std::vector<std::pair<torch::ScalarType, int64_t>>{
-             {torch::kFloat64, 6}, {torch::kFloat32, 8}, {torch::kFloat32, 16}})
+    std::vector<std::tuple<torch::ScalarType, int64_t, bool>> kinds; // counted: scores over their RMS
+    for (bool counted : {true, false})
+        for (auto [type, dh] : std::vector<std::pair<torch::ScalarType, int64_t>>{
+                 {torch::kFloat64, 6}, {torch::kFloat32, 8}, {torch::kFloat32, 16}})
+            kinds.emplace_back(type, dh, counted);
+    for (auto [type, dh, counted] : kinds)
         for (const auto &c : cases) {
             const int64_t B = c.B;
             auto make = [&](std::vector<int64_t> shape) { return torch::randn(shape, opt).to(type).requires_grad_(true); };
@@ -247,7 +256,7 @@ void check_attention() {
             auto kp = make({B, H, c.Lp, dh}), vp = make({B, H, c.Lp, dh});
             auto gain = (torch::rand({H}, opt) + 0.5).to(type).requires_grad_(true);
             auto t = torch::tensor(c.visible, opt).view({c.T, 1}) + torch::arange(c.P, opt).view({1, c.P});
-            auto lambda = (t + std::exp(1.)).log(), count = t + 1;
+            auto lambda = (t + std::exp(1.)).log(), count = counted ? t + 1 : torch::empty({0}, opt);
             auto dout = torch::randn({B, H, c.T, c.P, dh}, opt);
             Vars inputs{q, k, v, kp, vp, gain}, wide;
             for (auto &x : inputs)
@@ -264,7 +273,7 @@ void check_attention() {
                 if (gr[i].defined() && gr[i].numel())
                     worst = std::max(worst, relative(gm[i], gr[i]));
             const bool fp64 = type == torch::kFloat64;
-            std::cout << "attention " << (fp64 ? "libtorch fp64" : "cuda fp32") << " dh=" << dh << " T=" << c.T
+            std::cout << "attention " << (fp64 ? "libtorch fp64" : "cuda fp32") << (counted ? "" : " scores over sqrt(dh)") << " dh=" << dh << " T=" << c.T
                       << " P=" << c.P << " Lp=" << c.Lp << " B=" << B << " max_relative_difference=" << worst << '\n';
             centi::require(worst < (fp64 ? 1e-12 : 2e-5), "Attention differs from its definition");
         }

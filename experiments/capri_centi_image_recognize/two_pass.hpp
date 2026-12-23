@@ -32,6 +32,7 @@ std::array<Tensor, 3> rotate_heads(const Tensor &p, const Tensor &theta);
 // q, k, v [B, H, T, P, dh] hold T groups of P rows. Row p of group j reads rows 0..p of its own group
 // and the first visible[j] rows of the prefix kp, vp [B, H, Lp, dh] (Lp may be 0). lambda and count
 // [T, P] hold ln(t + e) and t + 1 for the causal index t of each row; visible is nondecreasing.
+// With an empty `count` the scores are divided by √dh and not by their RMS.
 // The backward pass recomputes the scores group by group and stores none of them.
 Tensor rms_attention(Tensor q, Tensor k, Tensor v, Tensor kp, Tensor vp, Tensor gain, Tensor lambda,
                      Tensor count, std::vector<int64_t> visible);

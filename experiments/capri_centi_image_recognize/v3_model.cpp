@@ -148,20 +148,32 @@ Tensor Model::angles(const Tensor &pos) const {
 
 namespace {
 // q, k, v of rows x [B, R, d] at angles theta [R, dh/2] in block l, heads first [B, H, R, dh]: q and k
-// RMS-normalized together per head, then rotated.
+// RMS-normalized per head, together or from version 4 on apart, then rotated.
 std::array<Tensor, 3> project(Model &m, int l, const Tensor &x, const Tensor &theta) {
     const int64_t H = m.cfg.heads;
     auto p = torch::matmul(x, m.wqkv[l]).view({x.size(0), x.size(1), 3, H, m.cfg.d / H});
-    return twopass::rotate_heads(p, theta);
+    if (m.version < 4)
+        return twopass::rotate_heads(p, theta);
+    const int64_t bands = theta.size(1);
+    auto cosine = theta.cos().unsqueeze(-2), sine = theta.sin().unsqueeze(-2); // [R, 1, bands]
+    auto turn = [&](const Tensor &y) {
+        auto low = y.narrow(-1, 0, bands), high = y.narrow(-1, bands, bands);
+        return torch::cat({cosine * low - sine * high, sine * low + cosine * high}, -1).permute({0, 2, 1, 3});
+    };
+    return {turn(rms(p.select(2, 0))), turn(rms(p.select(2, 1))), p.select(2, 2).permute({0, 2, 1, 3})};
 }
-// Y = X + γ rms(att W_O), OUT = Y + γ rms(silu(Y W_up) W_down).
+Tensor activation(const Model &m, const Tensor &u) {
+    return m.version < 5 ? torch::silu(u) : 6 * torch::tanh(u / 6) * torch::sigmoid(u);
+}
+// Y = X + γ rms(att W_O), OUT = Y + γ rms(f(Y W_up) W_down).
 Tensor tail(Model &m, int l, const Tensor &x, const Tensor &att) {
     const double gamma = m.gamma();
     auto y = torch::add(x, rms(torch::matmul(att, m.wo[l])), gamma);
-    return torch::add(y, rms(torch::matmul(torch::silu(torch::matmul(y, m.wup[l])), m.wdown[l])), gamma);
+    return torch::add(y, rms(torch::matmul(activation(m, torch::matmul(y, m.wup[l])), m.wdown[l])), gamma);
 }
 Tensor attend(Model &m, int l, const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &kp, const Tensor &vp,
-              const Tensor &lambda, const Tensor &count, const std::vector<int64_t> &visible) {
+              const Tensor &lambda, const Tensor &counts, const std::vector<int64_t> &visible) {
+    const Tensor count = m.version < 4 ? counts : q.new_empty({0}); // without counts, scores over √dh
     if (m.referenceAttention)
         return twopass::rms_attention_reference(q, k, v, kp, vp, m.gain[l], lambda, count, visible);
     return twopass::rms_attention(q, k, v, kp, vp, m.gain[l], lambda, count, visible);

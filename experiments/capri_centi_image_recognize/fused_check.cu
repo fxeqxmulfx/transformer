@@ -18,15 +18,15 @@
 
 bool v3_ffn_fits(int d, int inner);
 void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
-                    cudaStream_t stream);
+                    bool bounded, cudaStream_t stream);
 void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
-                     long R, float gamma, cudaStream_t stream);
+                     long R, float gamma, bool bounded, cudaStream_t stream);
 bool v3_qkv_fits(int d, int heads);
 void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
-                    long rows, int R, cudaStream_t stream);
+                    long rows, int R, bool separate, cudaStream_t stream);
 void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
-                     int R, cudaStream_t stream);
+                     int R, bool separate, cudaStream_t stream);
 bool v3_out_fits(int d);
 void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
 void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
@@ -129,7 +129,11 @@ constexpr long TimedRows = 16L * 289 * 81; // half a micro-batch of 32 images' f
 // The feed-forward half: X' = Y + γ rms(silu(Y W_up) W_down) and its backward pass.
 namespace ffn {
 constexpr int I = 128;
-double silu(double u) { return u / (1 + std::exp(-u)); }
+double activate(double u, bool bounded) { return (bounded ? 6 * std::tanh(u / 6) : u) / (1 + std::exp(-u)); }
+double slope(double u, bool bounded) {
+    const double sg = 1 / (1 + std::exp(-u)), t = std::tanh(u / 6);
+    return bounded ? sg * (1 - t * t + 6 * t * (1 - sg)) : sg * (1 + u * (1 - sg));
+}
 
 struct Outputs {
     std::vector<double> U, X, Su, T, dU, dY;
@@ -139,7 +143,8 @@ struct Outputs {
 // before (silu and its derivative read their U, W_down's output their Su, t W_downᵀ their t, dU W_upᵀ their
 // dU), so that a gap measures one step: only its sums differ from the kernels'.
 Outputs reference(const std::vector<float> &Y, const std::vector<float> &Wup, const std::vector<float> &Wdown,
-                  const std::vector<float> &dX, long R, float gamma, const std::vector<float> *gpu) {
+                  const std::vector<float> &dX, long R, float gamma, bool bounded,
+                  const std::vector<float> *gpu) {
     const bool tf32 = gpu != nullptr;
     Outputs o;
     o.U.resize(R * I), o.X.resize(R * D), o.Su.resize(R * I), o.T.resize(R * D), o.dU.resize(R * I), o.dY.resize(R * D);
@@ -155,7 +160,7 @@ Outputs reference(const std::vector<float> &Y, const std::vector<float> &Wup, co
                 s += operand(y[k], tf32) * wu[k * I + n];
             o.U[r * I + n] = s;
             u[n] = tf32 ? gpu[0][r * I + n] : s;
-            o.Su[r * I + n] = silu(u[n]);
+            o.Su[r * I + n] = activate(u[n], bounded);
             su[n] = tf32 ? operand(gpu[2][r * I + n], true) : o.Su[r * I + n];
         }
         double ss = 0;
@@ -177,8 +182,7 @@ Outputs reference(const std::vector<float> &Y, const std::vector<float> &Wup, co
             double s = 0;
             for (int k = 0; k < D; ++k)
                 s += t[k] * wd[n * D + k];
-            const double sg = 1 / (1 + std::exp(-u[n]));
-            o.dU[r * I + n] = s * sg * (1 + u[n] * (1 - sg));
+            o.dU[r * I + n] = s * slope(u[n], bounded);
             du[n] = tf32 ? operand(gpu[4][r * I + n], true) : o.dU[r * I + n];
         }
         for (int n = 0; n < D; ++n) {
@@ -191,42 +195,47 @@ Outputs reference(const std::vector<float> &Y, const std::vector<float> &Wup, co
     return o;
 }
 
-bool check(long R, std::mt19937 &rng) {
+bool check(long R, bool bounded, std::mt19937 &rng) {
     const float gamma = 0.35f;
-    const auto Y = normal(R * D, 1, rng), Wup = normal(D * I, 1 / std::sqrt(double(D)), rng),
+    // Rows three times as large with bounded-silu, so that its bound shows.
+    const auto Y = normal(R * D, bounded ? 3 : 1, rng), Wup = normal(D * I, 1 / std::sqrt(double(D)), rng),
                Wdown = normal(I * D, 1 / std::sqrt(double(I)), rng), dX = normal(R * D, 1, rng);
     Dev y(Y), wu(Wup), wd(Wdown), u(R * I), x(R * D), su(R * I), t(R * D), du(R * I), dx(dX);
-    v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, gamma, nullptr);
+    v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, gamma, bounded, nullptr);
     ok(cudaGetLastError(), "ffn_forward");
-    v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, gamma, nullptr);
+    v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, gamma, bounded, nullptr);
     ok(cudaGetLastError(), "ffn_backward");
     ok(cudaDeviceSynchronize(), "kernels");
     const std::vector<float> out[6] = {u.get(), x.get(), su.get(), t.get(), du.get(), dx.get()};
-    const Outputs a = reference(Y, Wup, Wdown, dX, R, gamma, out), b = reference(Y, Wup, Wdown, dX, R, gamma, nullptr);
+    const Outputs a = reference(Y, Wup, Wdown, dX, R, gamma, bounded, out),
+                  b = reference(Y, Wup, Wdown, dX, R, gamma, bounded, nullptr);
     const std::vector<double> *stepwise[6] = {&a.U, &a.X, &a.Su, &a.T, &a.dU, &a.dY},
                               *plain[6] = {&b.U, &b.X, &b.Su, &b.T, &b.dU, &b.dY};
     const char *names[6] = {"U", "X'", "Su", "t", "dU", "dY"};
-    std::printf("feed-forward, %ld rows:", R);
+    std::printf("feed-forward, %s, %ld rows:", bounded ? "bounded-silu" : "silu", R);
     return report(out, stepwise, plain, names);
 }
 bool checks() {
     std::mt19937 rng(17);
     bool pass = v3_ffn_fits(D, I) && !v3_ffn_fits(32, I) && !v3_ffn_fits(D, 48);
     // A partial tile, one warp, a partial block, more tiles than one pass of the grid covers.
-    for (long R : {5L, 16L, 371L, 16L * 8 * 16 * 3 + 9})
-        pass = check(R, rng) && pass;
+    for (bool bounded : {false, true})
+        for (long R : {5L, 16L, 371L, 16L * 8 * 16 * 3 + 9})
+            pass = check(R, bounded, rng) && pass;
     return pass;
 }
-void time_kernels() {
+void time_kernels(bool bounded) {
     const long R = TimedRows;
     std::mt19937 rng(5);
     Dev y(normal(R * D, 1, rng)), wu(normal(D * I, 0.125, rng)), wd(normal(I * D, 0.09, rng)), u(R * I), x(R * D),
         su(R * I), t(R * D), du(R * I), dx(normal(R * D, 1, rng));
-    const float fwd = milliseconds([&] { v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, 0.35f, nullptr); });
-    const float bwd = milliseconds([&] { v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, 0.35f, nullptr); });
+    const float fwd = milliseconds([&] { v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, 0.35f, bounded, nullptr); });
+    const float bwd = milliseconds(
+        [&] { v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, 0.35f, bounded, nullptr); });
     // Bytes each way: Y in, U and X' out; U and ∂L/∂X' in, Su, t, dU and ∂L/∂Y out.
     const double fb = R * 4.0 * (D + I + D), bb = R * 4.0 * (I + D + I + D + I + D);
-    std::printf("feed-forward, %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n", R, fwd,
+    std::printf("feed-forward, %s, %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n",
+                bounded ? "bounded-silu" : "silu", R, fwd,
                 fb / fwd / 1e6, bwd, bb / bwd / 1e6);
 }
 } // namespace ffn
@@ -243,7 +252,7 @@ struct Outputs {
 };
 // The projection and its backward pass on the CPU in FP64. With gpuDp (the kernels' dp), the operands of
 // the products are rounded to TF32 and dp W_qkvᵀ reads the kernels' dp; without, the plain definition.
-Outputs reference(const Inputs &in, const std::vector<float> *gpuDp) {
+Outputs reference(const Inputs &in, bool separate, const std::vector<float> *gpuDp) {
     const bool tf32 = gpuDp != nullptr;
     const long rows = in.B * in.R;
     Outputs o;
@@ -262,32 +271,35 @@ Outputs reference(const Inputs &in, const std::vector<float> *gpuDp) {
         }
         for (int h = 0; h < H; ++h) {
             const double *qq = &p[h * DH], *kk = &p[D + h * DH], *vv = &p[2 * D + h * DH];
-            double ss = 0;
+            double sq = 0, sk = 0;
             for (int c = 0; c < DH; ++c)
-                ss += qq[c] * qq[c] + kk[c] * kk[c];
-            const double inv = 1 / std::sqrt(ss / (2 * DH) + Eps);
+                sq += qq[c] * qq[c], sk += kk[c] * kk[c];
+            const double both = 1 / std::sqrt((sq + sk) / (2 * DH) + Eps);
+            const double iq = separate ? 1 / std::sqrt(sq / DH + Eps) : both, ik = separate ? 1 / std::sqrt(sk / DH + Eps) : both;
             const long at = ((b * H + h) * in.R + r) * DH;
-            double sum = 0, dql[Bands], dqh[Bands], dkl[Bands], dkh[Bands];
+            double sumq = 0, sumk = 0, dql[Bands], dqh[Bands], dkl[Bands], dkh[Bands];
             for (int j = 0; j < Bands; ++j) {
                 const double c = in.cosine[r * Bands + j], s = in.sine[r * Bands + j];
-                const double q1 = (c * qq[j] - s * qq[j + Bands]) * inv, q2 = (s * qq[j] + c * qq[j + Bands]) * inv;
-                const double k1 = (c * kk[j] - s * kk[j + Bands]) * inv, k2 = (s * kk[j] + c * kk[j + Bands]) * inv;
+                const double q1 = (c * qq[j] - s * qq[j + Bands]) * iq, q2 = (s * qq[j] + c * qq[j + Bands]) * iq;
+                const double k1 = (c * kk[j] - s * kk[j + Bands]) * ik, k2 = (s * kk[j] + c * kk[j + Bands]) * ik;
                 o.q[at + j] = q1, o.q[at + j + Bands] = q2, o.k[at + j] = k1, o.k[at + j + Bands] = k2;
                 o.v[at + j] = vv[j], o.v[at + j + Bands] = vv[j + Bands];
                 const double gq1 = in.dq[at + j], gq2 = in.dq[at + j + Bands], gk1 = in.dk[at + j],
                              gk2 = in.dk[at + j + Bands];
                 dql[j] = c * gq1 + s * gq2, dqh[j] = c * gq2 - s * gq1, dkl[j] = c * gk1 + s * gk2,
                 dkh[j] = c * gk2 - s * gk1;
-                sum += dql[j] * qq[j] + dqh[j] * qq[j + Bands] + dkl[j] * kk[j] + dkh[j] * kk[j + Bands];
+                sumq += dql[j] * qq[j] + dqh[j] * qq[j + Bands], sumk += dkl[j] * kk[j] + dkh[j] * kk[j + Bands];
                 o.ddelta[j] += (gq2 * q1 - gq1 * q2 + gk2 * k1 - gk1 * k2) * in.theta[r * Bands + j];
             }
-            const double dss = -sum * inv * inv * inv / (4 * DH);
+            const double shared = -(sumq + sumk) * both * both * both / (4 * DH);
+            const double dsq = separate ? -sumq * iq * iq * iq / (2 * DH) : shared,
+                         dsk = separate ? -sumk * ik * ik * ik / (2 * DH) : shared;
             double *dp = &o.dp[n * N];
             for (int j = 0; j < Bands; ++j) {
-                dp[h * DH + j] = dql[j] * inv + 2 * qq[j] * dss;
-                dp[h * DH + j + Bands] = dqh[j] * inv + 2 * qq[j + Bands] * dss;
-                dp[D + h * DH + j] = dkl[j] * inv + 2 * kk[j] * dss;
-                dp[D + h * DH + j + Bands] = dkh[j] * inv + 2 * kk[j + Bands] * dss;
+                dp[h * DH + j] = dql[j] * iq + 2 * qq[j] * dsq;
+                dp[h * DH + j + Bands] = dqh[j] * iq + 2 * qq[j + Bands] * dsq;
+                dp[D + h * DH + j] = dkl[j] * ik + 2 * kk[j] * dsk;
+                dp[D + h * DH + j + Bands] = dkh[j] * ik + 2 * kk[j + Bands] * dsk;
                 dp[2 * D + h * DH + j] = in.dv[at + j], dp[2 * D + h * DH + j + Bands] = in.dv[at + j + Bands];
             }
         }
@@ -314,47 +326,51 @@ Inputs inputs(long B, long R, std::mt19937 &rng) {
 }
 
 
-bool check(long B, long R, std::mt19937 &rng) {
+bool check(long B, long R, bool separate, std::mt19937 &rng) {
     const Inputs in = inputs(B, R, rng);
     const long rows = B * R;
     Dev X(in.X), W(in.W), theta(in.theta), cosine(in.cosine), sine(in.sine), dq(in.dq), dk(in.dk), dv(in.dv), dX(in.dX),
         ddelta(in.ddelta), q(rows * D), k(rows * D), v(rows * D), dp(rows * N);
-    v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), nullptr);
+    v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr);
     ok(cudaGetLastError(), "qkv_forward");
-    v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), nullptr);
+    v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
+                    nullptr);
     ok(cudaGetLastError(), "qkv_backward");
     ok(cudaDeviceSynchronize(), "kernels");
     const std::vector<float> out[6] = {q.get(), k.get(), v.get(), dp.get(), dX.get(), ddelta.get()};
-    const Outputs a = reference(in, &out[3]), b = reference(in, nullptr);
+    const Outputs a = reference(in, separate, &out[3]), b = reference(in, separate, nullptr);
     const std::vector<double> *stepwise[6] = {&a.q, &a.k, &a.v, &a.dp, &a.dX, &a.ddelta},
                               *plain[6] = {&b.q, &b.k, &b.v, &b.dp, &b.dX, &b.ddelta};
     const char *names[6] = {"q", "k", "v", "dp", "dX", "ddelta"};
-    std::printf("projection, %ld x %ld rows:", B, R);
+    std::printf("projection, %s RMS, %ld x %ld rows:", separate ? "separate" : "joint", B, R);
     return report(out, stepwise, plain, names);
 }
 bool checks() {
     std::mt19937 rng(23);
     bool pass = v3_qkv_fits(D, H) && !v3_qkv_fits(32, H) && !v3_qkv_fits(D, 8);
     // A partial tile, one warp, tiles across sequences, and more tiles than one pass of the grid covers.
-    for (const auto &[B, R] : {std::pair<long, long>{1, 5}, {1, 16}, {5, 37}, {4, 1531}})
-        pass = check(B, R, rng) && pass;
+    for (bool separate : {false, true})
+        for (const auto &[B, R] : {std::pair<long, long>{1, 5}, {1, 16}, {5, 37}, {4, 1531}})
+            pass = check(B, R, separate, rng) && pass;
     return pass;
 }
-void time_kernels() {
+void time_kernels(bool separate) {
     const long R = 289 * 81, rows = TimedRows, B = rows / R;
     std::mt19937 rng(5);
     Dev X(normal(rows * D, 1, rng)), W(normal(D * N, 0.125, rng)), theta(normal(R * Bands, 2, rng)),
         cosine(normal(R * Bands, 0.7, rng)), sine(normal(R * Bands, 0.7, rng)), dq(normal(rows * D, 1, rng)),
         dk(normal(rows * D, 1, rng)), dv(normal(rows * D, 1, rng)), dX(normal(rows * D, 1, rng)),
         ddelta(std::vector<float>(Bands, 0.f)), q(rows * D), k(rows * D), v(rows * D), dp(rows * N);
-    const float fwd = milliseconds([&] { v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), nullptr); });
+    const float fwd = milliseconds(
+        [&] { v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr); });
     const float bwd = milliseconds([&] {
-        v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), nullptr);
+        v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
+                        nullptr);
     });
     // Bytes each way: X in, q, k, v out; X, dq, dk, dv and ∂L/∂X in, ∂L/∂X and dp out.
     const double fb = rows * 4.0 * (D + 3 * D), bb = rows * 4.0 * (D + 3 * D + D + D + N);
-    std::printf("projection, %ld sequences of %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n", B, R,
-                fwd, fb / fwd / 1e6, bwd, bb / bwd / 1e6);
+    std::printf("projection, %s RMS, %ld sequences of %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n",
+                separate ? "separate" : "joint", B, R, fwd, fb / fwd / 1e6, bwd, bb / bwd / 1e6);
 }
 } // namespace qkv
 
@@ -574,7 +590,7 @@ void time_kernels() {
 
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--time") {
-        ffn::time_kernels(), qkv::time_kernels(), out::time_kernels(), wg::time_kernels(), lg::time_kernels();
+        ffn::time_kernels(false), ffn::time_kernels(true), qkv::time_kernels(false), qkv::time_kernels(true), out::time_kernels(), wg::time_kernels(), lg::time_kernels();
         return 0;
     }
     const bool pass = ffn::checks() & qkv::checks() & out::checks() & wg::checks() & lg::checks();

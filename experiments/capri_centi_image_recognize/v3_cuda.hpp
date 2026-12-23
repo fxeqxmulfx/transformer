@@ -2,7 +2,10 @@
 // centi-v3-cuda: the two-pass model of `model_v3.md` (as centi-v3 implements it with LibTorch) trained
 // in plain CUDA: cuBLAS for the matrix products, the kernels of two_pass_attention.cu for the attention,
 // the RMS kernels of two_pass_rows.cu and kernels of its own for the rest, every backward pass written
-// out. No LibTorch. Section numbers in comments refer to model_v3.md.
+// out. No LibTorch. Section numbers in comments refer to model_v3.md. With Config::version 4 or 5 the model is
+// that of model_v4.md or model_v5.md, which differ from model_v3.md in the block alone: q and k each over its own
+// RMS, the scores divided by √dh and not by their RMS, no loop over the middle blocks, and in model_v5.md
+// bounded-silu, 6 tanh(u / 6) σ(u), in place of SiLU.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -16,7 +19,7 @@ inline constexpr int pixel(int v) { return IMAGE + 1 + v; } // pixel token: byte
 inline constexpr int Tile = -1, Digit = -2;
 
 struct Config {
-    int d = 64, heads = 4, depth = 4, inner = 128, loops = 1;
+    int d = 64, heads = 4, depth = 4, inner = 128, loops = 1, version = 3;
 };
 
 // §1: the canvas of background 255 around an H × W image, ny × nx tiles of s × s in one snake. A
@@ -84,7 +87,16 @@ std::vector<float> recognize(Net *net, const uint8_t *images, int B);
 // Σ over the examples of L_text and L_img of B images read in one order, labels [B].
 std::pair<double, double> losses(Net *net, const uint8_t *images, const int *labels, int B, bool drawing);
 
-// The parameters, AdamW's moments and step count, and the configuration.
+// §13: images of the digits asked for [B], drawn in the drawing order pixel by pixel over the keys and values of
+// the rows before, and Σ ln p of the sampled pixels of each. The padding is given. B is at most drawable(net).
+struct Drawn {
+    std::vector<uint8_t> images; // [B·H·W]
+    std::vector<double> logp;    // [B]
+};
+int drawable(const Net *net);
+Drawn draw(Net *net, const std::vector<int> &digits, uint64_t seed);
+
+// The parameters, AdamW's moments and step count, and the configuration. The file names the version of its model.
 void save(const Net *net, const std::string &path, const std::vector<int64_t> &options);
 void load(Net *net, const std::string &path, const std::vector<int64_t> &options, bool withAdam);
 } // namespace v3cuda

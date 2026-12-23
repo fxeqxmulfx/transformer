@@ -1,6 +1,8 @@
 // centi-v3-cuda: train and evaluate the two-pass model of model_v3.md on NIST SD19 digits in plain CUDA,
-// with the options, schedule, batches and log of centi-v3 (v3_main.cpp).
+// with the options, schedule, batches and log of centi-v3 (v3_main.cpp), and draw with it. --model 4 and
+// --model 5 take the models of model_v4.md and model_v5.md, which change the block alone (v3_cuda.hpp).
 #include "sd19.hpp"
+#include "sheet.hpp"
 #include "v3_cuda.hpp"
 #include <chrono>
 #include <cmath>
@@ -13,7 +15,7 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 struct Options {
-    std::string data, run;
+    std::string data, run, output;
     Config cfg;
     int64_t batch = 256, micro = 4, updates = 0, steps = -1, logEvery = 10, saveEvery = 50, evalBatch = 16,
             evalImages = 0, evalLimit = 0, encodeChunk = 1024;
@@ -37,11 +39,14 @@ Options parse(int argc, char **argv) {
             o.data = value(argc, argv, i);
         else if (key == "--run")
             o.run = value(argc, argv, i);
+        else if (key == "--output")
+            o.output = value(argc, argv, i);
         else if (key == "--lr")
             o.lr = std::stod(value(argc, argv, i));
         else {
             const int64_t x = std::stoll(value(argc, argv, i));
-            if (key == "--width") o.cfg.d = int(x);
+            if (key == "--model") o.cfg.version = int(x);
+            else if (key == "--width") o.cfg.d = int(x);
             else if (key == "--heads") o.cfg.heads = int(x);
             else if (key == "--depth") o.cfg.depth = int(x);
             else if (key == "--ffn") o.cfg.inner = int(x);
@@ -142,8 +147,48 @@ void evaluate(Net *net, const std::vector<centi::DigitExample> &rows, const cent
     std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
 
+// §13: --limit drawings (20 by default), drawing k of digit k mod 10, --eval-batch at a time, in rows of ten into
+// --output. The same model then recognizes each drawing (§10).
+int draw_sheet(const Options &o) {
+    require(!o.output.empty(), "Supply --output PNG");
+    Net *net = create(o.cfg, centi::digitSide, centi::digitSide, int(o.micro), int(o.encodeChunk), uint32_t(o.seed));
+    load(net, o.run + "/model.bin", config_of(o), false);
+    const Canvas &c = canvas(net);
+    const int64_t count = o.evalLimit ? o.evalLimit : 20, cells = int64_t(c.H) * c.W;
+    centi::Sheet sheet(count, c.H, c.W);
+    int64_t agree = 0;
+    for (int64_t first = 0; first < count; first += o.evalBatch) {
+        const int64_t batch = std::min(o.evalBatch, count - first);
+        std::vector<int> asked;
+        for (int64_t k = first; k < first + batch; ++k)
+            asked.push_back(int(k % 10));
+        const auto start = Clock::now();
+        // Each batch of a sheet takes its own uniforms, set by --seed and its first drawing.
+        const auto drawn = draw(net, asked, (uint64_t(o.seed) << 32) + uint64_t(first));
+        const double seconds = seconds_since(start);
+        const auto read = recognize(net, drawn.images.data(), int(batch));
+        for (int64_t i = 0; i < batch; ++i) {
+            const uint8_t *image = drawn.images.data() + i * cells;
+            sheet.put(first + i, image);
+            const float *p = read.data() + i * V + D(0);
+            const int64_t reading = std::max_element(p, p + 10) - p;
+            agree += reading == asked[i];
+            std::cout << "image=" << first + i << " asked=" << asked[i] << " log_p=" << drawn.logp[i]
+                      << " read_digit=" << reading << " read_p=" << std::exp(p[reading])
+                      << " ink=" << std::count_if(image, image + cells, [](uint8_t v) { return v < 128; }) << '\n';
+        }
+        std::cout << "drew=" << batch << " seconds=" << seconds << std::endl;
+    }
+    std::cout << "recognized_as_asked=" << agree << "/" << count << std::endl;
+    sheet.write(o.output);
+    destroy(net);
+    return 0;
+}
+
 int run(const std::string &mode, const Options &o) {
     require(!o.run.empty(), "Supply --run DIR");
+    if (mode == "draw")
+        return draw_sheet(o);
     require(!o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
     std::filesystem::create_directories(o.run);
     const auto checkpoint = o.run + "/model.bin";
@@ -174,7 +219,7 @@ int run(const std::string &mode, const Options &o) {
         require(!std::filesystem::exists(checkpoint), "Checkpoint exists: pass --resume");
     const int64_t K = o.updates, B = o.batch, n = holdout.train.size();
     const int64_t last = o.steps < 0 ? K : std::min(K, adam_steps(net) + o.steps);
-    std::cout << "updates=" << K << " start=" << adam_steps(net) << " stop=" << last << " batch=" << B
+    std::cout << "model=" << o.cfg.version << " updates=" << K << " start=" << adam_steps(net) << " stop=" << last << " batch=" << B
               << " micro=" << o.micro << " peak_lr=" << o.lr << " modality_norm=" << o.modalityNorm
               << " encode_chunk=" << o.encodeChunk << std::endl;
     Epochs epochs{holdout.train, uint32_t(o.seed)};
@@ -220,9 +265,9 @@ int run(const std::string &mode, const Options &o) {
 } // namespace
 
 int main(int argc, char **argv) try {
-    require(argc >= 2, "Usage: centi-v3-cuda train | eval [options]");
+    require(argc >= 2, "Usage: centi-v3-cuda train | eval | draw [options]");
     const std::string mode = argv[1];
-    require(mode == "train" || mode == "eval", "Unknown mode " + mode);
+    require(mode == "train" || mode == "eval" || mode == "draw", "Unknown mode " + mode);
     return run(mode, parse(argc, argv));
 } catch (const std::exception &e) {
     std::cerr << "error: " << e.what() << '\n';

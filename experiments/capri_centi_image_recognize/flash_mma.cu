@@ -3,8 +3,8 @@
 // row is then known before its first score, so the forward pass reads the keys once, as FlashAttention
 // does: an online softmax keeps the largest scaled score so far and rescales the sums when it grows. The
 // backward pass loses the term of ∂σ: the row kernel makes two products per step of keys instead of three,
-// and the key kernels are those of two_pass_mma.cu without it. This is a benchmark of a change to the
-// model of model_v3.md, not part of it: centi-flash-bench compares it with the kernels of two_pass_mma.cu.
+// and the key kernels are those of two_pass_mma.cu without it. This is the attention of
+// model_v4.md and model_v5.md; centi-flash-bench compares it with that of model_v3.md in two_pass_mma.cu.
 #include "mma_attention.cuh"
 
 namespace {

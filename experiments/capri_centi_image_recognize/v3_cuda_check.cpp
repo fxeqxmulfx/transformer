@@ -1,7 +1,8 @@
 // centi-v3-cuda-check: centi-v3-cuda (v3_cuda.hpp, plain CUDA) against centi-v3 (v3.hpp, LibTorch) in
 // FP64. The same weights and images go to both: the canvas and the rows of both orders, the batch gradient
 // with and without modality normalization, the losses of both orders, recognition, one AdamW step and a
-// checkpoint read back.
+// checkpoint read back; and the drawings of the sampler reread by the reference. All of it for versions 3, 4 and 5 of
+// the model, whose block the reference has too (centi_v3::Model::version).
 #include "records.hpp"
 #include "v3.hpp"
 #include "v3_cuda.hpp"
@@ -90,10 +91,11 @@ struct Case {
 };
 
 // One case: the reference in FP64 and centi-v3-cuda in FP32 from the same weights.
-void check_case(const Case &k) {
+void check_case(const Case &k, int version) {
     auto o64 = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(13);
     centi_v3::Model m(k.cfg, o64);
+    m.version = version;
     {
         torch::NoGradGuard guard;
         m.delta.normal_(0, 0.3);
@@ -105,11 +107,12 @@ void check_case(const Case &k) {
     auto images = sparse_images(k.B, k.H, k.W);
     auto labels = torch::randint(0, 10, {k.B}, torch::kInt64);
     const std::vector<int> labelInts = ints(labels);
-    v3cuda::Config cfg{int(k.cfg.d), int(k.cfg.heads), int(k.cfg.depth), int(k.cfg.inner), int(k.cfg.loops)};
+    v3cuda::Config cfg{int(k.cfg.d), int(k.cfg.heads), int(k.cfg.depth), int(k.cfg.inner), int(k.cfg.loops),
+                       version};
     v3cuda::Net *net = v3cuda::create(cfg, k.H, k.W, k.micro, k.chunk, 1);
     auto params = m.parameters();
     v3cuda::set_parameters(net, flat(params));
-    std::cout << "d=" << cfg.d << " heads=" << cfg.heads << " depth=" << cfg.depth << " loops=" << cfg.loops << " "
+    std::cout << "version=" << version << " d=" << cfg.d << " heads=" << cfg.heads << " depth=" << cfg.depth << " loops=" << cfg.loops << " "
               << k.H << "x" << k.W << " B=" << k.B << ":";
     for (bool modalityNorm : {false, true})
         for (bool tf32 : {false, true}) {
@@ -190,20 +193,108 @@ void check_case(const Case &k) {
         v3cuda::load(back, path, options, true);
         require(v3cuda::parameters(back) == p1 && v3cuda::adam_steps(back) == 1, "Checkpoint differs");
         v3cuda::destroy(back);
+        // Another version does not take the checkpoint: its weights have the same shapes and another meaning.
+        cfg.version = version == 5 ? 4 : 5, cfg.loops = 1;
+        v3cuda::Net *other = v3cuda::create(cfg, k.H, k.W, k.micro, k.chunk, 2);
+        bool refused = false;
+        try {
+            v3cuda::load(other, path, options, false);
+        } catch (const std::exception &) {
+            refused = true;
+        }
+        require(refused, "A checkpoint of another version was read");
+        v3cuda::destroy(other);
         std::filesystem::remove(path);
     }
     std::cout << '\n';
     v3cuda::destroy(net);
 }
+
+// The sampler (v3cuda::draw) reread by the reference in FP64, which reads the drawn images in the drawing order: the
+// ln p it reports against those of the reference at the pixels it sampled, and the sum of ln p + entropy over all
+// pixels against its spread, whose mean is 0 only if each pixel is drawn from the distribution it was charged for.
+void check_draw(const centi_v3::Config &shape, int version, int H, int W, bool tf32) {
+    torch::NoGradGuard guard;
+    auto o64 = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
+    torch::manual_seed(11);
+    centi_v3::Model m(shape, o64);
+    m.version = version;
+    m.delta.normal_(0, 0.3);
+    for (auto &gain : m.gain)
+        gain.uniform_(0.5, 1.5);
+    // Pixel rows close together: at initialization a row's own token dominates its logits, and the sampler would
+    // only copy the pixel before.
+    auto rows = m.emb.narrow(0, centi_v3::pixel(0), 256);
+    rows.copy_(rows[0] + 0.1 * rows);
+    const v3cuda::Config config{int(shape.d), int(shape.heads), int(shape.depth), int(shape.inner), int(shape.loops), version};
+    v3cuda::Net *net = v3cuda::create(config, H, W, 4, 16, 1);
+    v3cuda::set_parameters(net, flat(m.parameters()));
+    v3cuda::tf32(net, tf32);
+    const std::vector<int> digits{3, 7, 0, 7, 9};
+    const int64_t count = digits.size();
+    const auto drawn = v3cuda::draw(net, digits, 5), again = v3cuda::draw(net, digits, 5), other = v3cuda::draw(net, digits, 6);
+    require(drawn.images == again.images && drawn.images != other.images, "The seed decides the drawings");
+    v3cuda::destroy(net);
+    centi_v3::Canvas c(H, W, torch::kCUDA);
+    centi_v3::Layout layout(c, true, o64);
+    auto images = torch::from_blob(const_cast<uint8_t *>(drawn.images.data()), {count, H, W}, torch::kUInt8).to(torch::kCUDA);
+    auto labels = torch::tensor(std::vector<int64_t>(digits.begin(), digits.end()), torch::kInt64).to(torch::kCUDA);
+    auto tiles = c.tiles_of(images);
+    auto out = centi_v3::stream(m, layout, tiles, labels, centi_v3::tile_rows(m, c, tiles, 16), true);
+    // The rows that predict pixel k of tile j: the size token for the first of the canvas, else row k − 1 of the fork.
+    auto before = torch::cat({out.main.narrow(1, layout.N, c.tiles).unsqueeze(2), out.forks.narrow(2, 0, centi_v3::P - 1)}, 2);
+    auto table = twopass::rms(m.emb).narrow(0, centi_v3::pixel(0), 256).t();
+    auto logp = torch::matmul(before, table).log_softmax(-1); // [count, T, P, 256]
+    auto fresh = c.fresh.to(torch::kFloat64);
+    auto paid = logp.gather(-1, tiles.to(torch::kInt64).unsqueeze(-1)).squeeze(-1);
+    auto entropy = -(logp.exp() * logp).sum(-1);
+    auto variance = (logp.exp() * logp.square()).sum(-1) - entropy.square();
+    auto want = (paid * fresh).sum({1, 2}).cpu();
+    double gap = 0;
+    for (int64_t i = 0; i < count; ++i)
+        gap = std::max(gap, std::abs(drawn.logp[i] / want[i].item<double>() - 1));
+    const double deviation = ((paid + entropy) * fresh).sum().item<double>() / std::sqrt((variance * fresh).sum().item<double>());
+    std::cout << "draw version=" << version << " dh=" << shape.d / shape.heads << " " << H << "x" << W << " tf32=" << tf32
+              << " ln_p_per_pixel=" << want.mean().item<double>() / (H * W) << " gap=" << gap
+              << " standard_deviations=" << deviation << '\n';
+    require(gap < (tf32 ? 1e-3 : 1e-5), "The sampler charges other probabilities than the reference");
+    require(std::abs(deviation) < 4, "The sampler does not draw from its distribution");
+}
 } // namespace
 
-int main() try {
+int main(int argc, char **argv) try {
+    // The parts, which can run side by side: canvas, attention, gradient, wide or draw; all of them without a name.
+    const std::string only = argc > 1 ? argv[1] : "";
+    auto runs = [&](const char *part) { return only.empty() || only == part; };
+    for (const char *part : {"canvas", "attention", "gradient", "wide", "draw", ""})
+        if (only == part)
+            break;
+        else
+            require(*part, "Unknown part " + only);
     require(torch::cuda::is_available(), "CUDA device unavailable");
-    check_canvas();
-    for (const Case &k : {Case{{64, 4, 4, 128, 1}, 20, 27, 6, 2, 7}, Case{{32, 4, 3, 48, 2}, 20, 27, 5, 3, 4},
+    if (runs("canvas"))
+        check_canvas();
+    if (runs("attention"))
+        twopass::check_attention();
+    if (runs("gradient"))
+        for (const Case &k : {Case{{64, 4, 4, 128, 1}, 20, 27, 6, 2, 7}, Case{{32, 4, 3, 48, 2}, 20, 27, 5, 3, 4},
                           Case{{64, 4, 4, 128, 1}, 128, 128, 2, 1, 64}, Case{{16, 2, 2, 32, 1}, 9, 9, 3, 2, 1}})
-        check_case(k);
-    std::cout << "centi-v3-cuda agrees with centi-v3 in FP64\n";
+            for (int version : {3, 4, 5})
+                if (version == 3 || k.cfg.loops == 1)
+                    check_case(k, version);
+    if (runs("wide")) {
+        check_case(Case{{32, 4, 3, 48, 1}, 20, 27, 5, 3, 4}, 5); // heads of 8 channels
+    }
+    if (runs("draw")) {
+        // Images with padding and, at 25 x 25 and 9 x 9, without: the first pixel is then drawn too.
+        for (auto [H, W] : std::vector<std::pair<int, int>>{{17, 24}, {25, 25}, {9, 9}})
+            for (bool tf32 : {false, true})
+                for (int version : {3, 5})
+                    check_draw({64, 4, 4, 128, 1}, version, H, W, tf32);
+        check_draw({32, 4, 3, 48, 1}, 5, 20, 27, true);
+    }
+    std::cout << "centi-v3-cuda agrees with centi-v3 in FP64 on versions 3, 4 and 5" << (only.empty() ? "" : ": " + only)
+              << '\n';
     return 0;
 } catch (const std::exception &e) {
     std::cerr << "error: " << e.what() << '\n';

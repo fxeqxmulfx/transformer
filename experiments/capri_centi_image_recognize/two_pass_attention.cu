@@ -6,6 +6,8 @@
 // dvp, summed by the caller).
 // Row p of group j sees the concatenated keys u < visible[j] + p + 1: the prefix, then its own rows.
 // Groups of at most 96 rows take the grouped kernels further down, which give the same bits faster.
+// Without cnt (null) the scores keep their scale and are divided by √DH, as in model_v4.md and model_v5.md, not by
+// their RMS: s2 is then DH, a constant, and ds = 0.
 #include <cuda_runtime.h>
 #include <cmath>
 #include <cstdint>
@@ -27,6 +29,15 @@ void two_pass_mma_backward(const float *q, const float *k, const float *v, const
                            const float *dout, const float *lse, const float *f, const float *s2, float *dq, float *dk,
                            float *dv, float *ds, float *D, float *dgainPart, float *dkpPart, float *dvpPart, int chunks,
                            int BH, int H, int T, int P, int Lp, int os, cudaStream_t stream);
+// Without cnt these groups take the one-pass kernels of flash_mma.cu, which write neither s2 nor ds.
+void flash_mma_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                       const float *gain, const float *lam, const int *visible, int vis0, float *out, float *lse,
+                       float *f, int BH, int H, int T, int P, int Lp, int os, cudaStream_t stream);
+void flash_mma_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                        const float *lam, const int *visible, int vis0, const float *out, const float *dout,
+                        const float *lse, const float *f, float *dq, float *dk, float *dv, float *D, float *dgainPart,
+                        float *dkpPart, float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int os,
+                        cudaStream_t stream);
 
 namespace {
 constexpr int Rows = 96; // query rows or keys per block
@@ -109,7 +120,7 @@ __global__ void __launch_bounds__(Rows) forward_kernel(const float *__restrict__
     float s2 = 1, f = 0, m = 0;
     if (valid) {
         const int at = j * s.P + p;
-        s2 = sum / cnt[at] + Eps;
+        s2 = cnt ? sum / cnt[at] + Eps : float(DH);
         f = gain[bh % s.H] * lam[at] / sqrtf(s2);
         m = f >= 0 ? f * rmax : f * rmin;
     }
@@ -188,7 +199,7 @@ __global__ void __launch_bounds__(Rows) rows_kernel(const float *__restrict__ q,
         __syncthreads();
     }
     const int at = j * s.P + (valid ? p : 0);
-    const float ds = valid ? -df * f / (2 * cnt[at] * s2) : 0.f;
+    const float ds = valid && cnt ? -df * f / (2 * cnt[at] * s2) : 0.f;
     float dqr[DH];
 #pragma unroll
     for (int d = 0; d < DH; ++d)
@@ -443,7 +454,7 @@ __global__ void __launch_bounds__(GW * 32) forward_grouped(const float *__restri
         s2[i] = 1, f[i] = 0, mx[i] = 0;
         if (nRow[i] > 0) {
             const int at = j * s.P + lane + S * i;
-            s2[i] = sum[i] / cnt[at] + Eps;
+            s2[i] = cnt ? sum[i] / cnt[at] + Eps : float(DH);
             f[i] = gain[bh % s.H] * lam[at] / sqrtf(s2[i]);
             mx[i] = f[i] >= 0 ? f[i] * rmax[i] : f[i] * rmin[i];
         }
@@ -560,7 +571,7 @@ __global__ void __launch_bounds__(GW * 32) rows_grouped(const float *__restrict_
         if (nRow[i] > 0) {
             const int p = lane + S * i, at = j * s.P + p;
             const size_t row = size_t(g) * s.P + p;
-            const float ds = -df[i] * f[i] / (2 * cnt[at] * s2[i]);
+            const float ds = cnt ? -df[i] * f[i] / (2 * cnt[at] * s2[i]) : 0.f;
 #pragma unroll
             for (int d = 0; d < DH; ++d)
                 dq[row * DH + d] = fmaf(f[i], soft[i][d], 2 * ds * raw[i][d]);
@@ -773,6 +784,11 @@ template <int DH> void forward_dh(const float *q, const float *k, const float *v
                                   const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                   float *out, float *lse, float *f, float *s2, int BH, Shapes s, cudaStream_t stream) {
     if (tensor_fits(DH, s.P, {q, k, v, kp, vp, out})) {
+        if (!cnt) {
+            flash_mma_forward(q, k, v, kp, vp, gain, lam, visible, vis0, out, lse, f, BH, s.H, s.T, s.P, s.Lp, s.os,
+                              stream);
+            return;
+        }
         two_pass_mma_forward(q, k, v, kp, vp, gain, lam, cnt, visible, vis0, out, lse, f, s2, BH, s.H, s.T, s.P, s.Lp,
                              s.os, stream);
         return;
@@ -793,6 +809,11 @@ void backward_dh(const float *q, const float *k, const float *v, const float *kp
                  float *dgainPart, float *dkpPart, float *dvpPart, int chunks, int BH, Shapes s, cudaStream_t stream) {
     const int per = (s.T + chunks - 1) / chunks;
     if (tensor_fits(DH, s.P, {q, k, v, kp, vp, out, dout})) {
+        if (!cnt) {
+            flash_mma_backward(q, k, v, kp, vp, lam, visible, vis0, out, dout, lse, f, dq, dk, dv, D, dgainPart, dkpPart,
+                               dvpPart, chunks, BH, s.H, s.T, s.P, s.Lp, s.os, stream);
+            return;
+        }
         two_pass_mma_backward(q, k, v, kp, vp, lam, cnt, visible, vis0, out, dout, lse, f, s2, dq, dk, dv, ds, D,
                               dgainPart, dkpPart, dvpPart, chunks, BH, s.H, s.T, s.P, s.Lp, s.os, stream);
         return;

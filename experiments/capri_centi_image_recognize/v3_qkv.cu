@@ -1,7 +1,8 @@
 // q, k and v of rows of width 64 with four heads of 16 channels on tensor cores, and their backward pass:
 // the product with W_qkv fused with the projection's tail of v3_cuda.cu (project_forward, project_backward),
 // in TF32 with FP32 sums like the cuBLAS product it replaces. The forward kernel writes q, k and v heads
-// first straight from X, q and k RMS-normalized together per head and rotated by θ, so W_qkv's output is
+// first straight from X, q and k RMS-normalized per head, together or, with Separate, each over its own RMS (model_v4.md,
+// model_v5.md), and rotated by θ, so W_qkv's output is
 // not stored: the backward pass recomputes q, k, v from X the same way. The backward kernel recomputes W_qkv's
 // output, turns dq, dk, dv into its gradient dp, which it writes for the weight gradient (that product stays
 // in cuBLAS), adds dp W_qkvᵀ to ∂L/∂X and the gradient of δ to ddelta.
@@ -57,17 +58,24 @@ __device__ void head_product(float (&c)[6][4], const uint32_t (&a)[8][4], const 
         pair_over64<Pairs>(c[4], c[5], a[s], S, s, 8 + h, lane);
     }
 }
-// (mean of the squares of the head's q and k + ε)^(-1/2) for row g + 8i.
-__device__ float head_inv(const float (&c)[6][4], int i) {
-    float ss = 0;
+// (mean square of the head's q and k + ε)^(-1/2) for row g + 8i, as the scale of q (x) and of k (y); with
+// Separate, that of q and that of k.
+template <bool Separate> __device__ float2 head_inv(const float (&c)[6][4], int i) {
+    float ss[2] = {0.f, 0.f};
 #pragma unroll
-    for (int x = 0; x < 4; ++x)
-        ss = fmaf(c[x][2 * i], c[x][2 * i], fmaf(c[x][2 * i + 1], c[x][2 * i + 1], ss));
-    return rsqrtf(quad_sum(ss) / (2 * DH) + Eps);
+    for (int x = 0; x < 4; ++x) {
+        float &s = ss[Separate ? x / 2 : 0];
+        s = fmaf(c[x][2 * i], c[x][2 * i], fmaf(c[x][2 * i + 1], c[x][2 * i + 1], s));
+    }
+    if constexpr (Separate)
+        return make_float2(rsqrtf(quad_sum(ss[0]) / DH + Eps), rsqrtf(quad_sum(ss[1]) / DH + Eps));
+    const float inv = rsqrtf(quad_sum(ss[0]) / (2 * DH) + Eps);
+    return make_float2(inv, inv);
 }
 __device__ void put2(float *p, float a, float b) { *reinterpret_cast<float2 *>(p) = make_float2(a, b); }
 __device__ float2 get2(const float *p) { return *reinterpret_cast<const float2 *>(p); }
 
+template <bool Separate>
 __global__ void __launch_bounds__(Warps * 32)
     qkv_forward(const float *__restrict__ X, const float *__restrict__ W, const float *__restrict__ cosine,
                 const float *__restrict__ sine, float *__restrict__ q, float *__restrict__ k, float *__restrict__ v,
@@ -93,7 +101,7 @@ __global__ void __launch_bounds__(Warps * 32)
             head_product(c, a, smem, h, lane);
 #pragma unroll
             for (int i = 0; i < 2; ++i) {
-                const float inv = head_inv(c, i);
+                const float2 inv = head_inv<Separate>(c, i);
                 if (!w[i].valid)
                     continue;
                 const float co[2] = {cs[i].x, cs[i].y}, si[2] = {sn[i].x, sn[i].y};
@@ -101,8 +109,8 @@ __global__ void __launch_bounds__(Warps * 32)
 #pragma unroll
                 for (int e = 0; e < 2; ++e) {
                     const float ql = c[0][2 * i + e], qh = c[1][2 * i + e], kl = c[2][2 * i + e], kh = c[3][2 * i + e];
-                    qo[0][e] = (co[e] * ql - si[e] * qh) * inv, qo[1][e] = (si[e] * ql + co[e] * qh) * inv;
-                    ko[0][e] = (co[e] * kl - si[e] * kh) * inv, ko[1][e] = (si[e] * kl + co[e] * kh) * inv;
+                    qo[0][e] = (co[e] * ql - si[e] * qh) * inv.x, qo[1][e] = (si[e] * ql + co[e] * qh) * inv.x;
+                    ko[0][e] = (co[e] * kl - si[e] * kh) * inv.y, ko[1][e] = (si[e] * kl + co[e] * kh) * inv.y;
                 }
                 const long o = w[i].head0 + long(h) * R * DH + 2 * t;
                 put2(q + o, qo[0][0], qo[0][1]), put2(q + o + Bands, qo[1][0], qo[1][1]);
@@ -114,7 +122,8 @@ __global__ void __launch_bounds__(Warps * 32)
 }
 
 // With q̂ = q inv and q' = Rot(θ) q̂: dq̂ = Rot(θ)ᵀ dq', dq = inv dq̂ + 2 q dss with
-// dss = −inv³/(4 DH) Σ(dq̂ q + dk̂ k), dδ_j += Σ (dq'_{j+B} q'_j − dq'_j q'_{j+B} + the same of k) θ_j.
+// dss = −inv³/(4 DH) Σ(dq̂ q + dk̂ k); with Separate, dss = −inv³/(2 DH) Σ dq̂ q of its own, and k alike. dδ_j += Σ (dq'_{j+B} q'_j − dq'_j q'_{j+B} + the same of k) θ_j.
+template <bool Separate>
 __global__ void __launch_bounds__(Warps * 32, 1)
     qkv_backward(const float *__restrict__ X, const float *__restrict__ W, const float *__restrict__ theta,
                  const float *__restrict__ cosine, const float *__restrict__ sine, const float *__restrict__ dq,
@@ -147,7 +156,7 @@ __global__ void __launch_bounds__(Warps * 32, 1)
             head_product(c, a, Bf, h, lane);
 #pragma unroll
             for (int i = 0; i < 2; ++i) {
-                const float inv = head_inv(c, i);
+                const float2 inv = head_inv<Separate>(c, i);
                 const long o = w[i].head0 + long(h) * R * DH + 2 * t;
                 const float2 zero = make_float2(0.f, 0.f);
                 const bool on = w[i].valid;
@@ -155,7 +164,7 @@ __global__ void __launch_bounds__(Warps * 32, 1)
                 const float2 gk[2] = {on ? get2(dk + o) : zero, on ? get2(dk + o + Bands) : zero};
                 const float2 gv[2] = {on ? get2(dv + o) : zero, on ? get2(dv + o + Bands) : zero};
                 const float co[2] = {cs[i].x, cs[i].y}, si[2] = {sn[i].x, sn[i].y}, an[2] = {th[i].x, th[i].y};
-                float dql[2], dqh[2], dkl[2], dkh[2], sum = 0;
+                float dql[2], dqh[2], dkl[2], dkh[2], sum[2] = {0.f, 0.f};
 #pragma unroll
                 for (int e = 0; e < 2; ++e) {
                     const float ql = c[0][2 * i + e], qh = c[1][2 * i + e], kl = c[2][2 * i + e], kh = c[3][2 * i + e];
@@ -163,18 +172,26 @@ __global__ void __launch_bounds__(Warps * 32, 1)
                     const float gk1 = e ? gk[0].y : gk[0].x, gk2 = e ? gk[1].y : gk[1].x;
                     dql[e] = co[e] * gq1 + si[e] * gq2, dqh[e] = co[e] * gq2 - si[e] * gq1;
                     dkl[e] = co[e] * gk1 + si[e] * gk2, dkh[e] = co[e] * gk2 - si[e] * gk1;
-                    sum += dql[e] * ql + dqh[e] * qh + dkl[e] * kl + dkh[e] * kh;
-                    const float q1 = (co[e] * ql - si[e] * qh) * inv, q2 = (si[e] * ql + co[e] * qh) * inv;
-                    const float k1 = (co[e] * kl - si[e] * kh) * inv, k2 = (si[e] * kl + co[e] * kh) * inv;
+                    if constexpr (Separate)
+                        sum[0] += dql[e] * ql + dqh[e] * qh, sum[1] += dkl[e] * kl + dkh[e] * kh;
+                    else
+                        sum[0] += dql[e] * ql + dqh[e] * qh + dkl[e] * kl + dkh[e] * kh;
+                    const float q1 = (co[e] * ql - si[e] * qh) * inv.x, q2 = (si[e] * ql + co[e] * qh) * inv.x;
+                    const float k1 = (co[e] * kl - si[e] * kh) * inv.y, k2 = (si[e] * kl + co[e] * kh) * inv.y;
                     dd[e] += on ? (gq2 * q1 - gq1 * q2 + gk2 * k1 - gk1 * k2) * an[e] : 0.f;
                 }
-                const float dss = -quad_sum(sum) * inv * inv * inv / (4 * DH);
+                float2 dss;
+                if constexpr (Separate)
+                    dss = make_float2(-quad_sum(sum[0]) * inv.x * inv.x * inv.x / (2 * DH),
+                                      -quad_sum(sum[1]) * inv.y * inv.y * inv.y / (2 * DH));
+                else
+                    dss.x = dss.y = -quad_sum(sum[0]) * inv.x * inv.x * inv.x / (4 * DH);
 #pragma unroll
                 for (int e = 0; e < 2; ++e) {
-                    p[0][2 * i + e] = fmaf(dql[e], inv, 2 * c[0][2 * i + e] * dss);
-                    p[1][2 * i + e] = fmaf(dqh[e], inv, 2 * c[1][2 * i + e] * dss);
-                    p[2][2 * i + e] = fmaf(dkl[e], inv, 2 * c[2][2 * i + e] * dss);
-                    p[3][2 * i + e] = fmaf(dkh[e], inv, 2 * c[3][2 * i + e] * dss);
+                    p[0][2 * i + e] = fmaf(dql[e], inv.x, 2 * c[0][2 * i + e] * dss.x);
+                    p[1][2 * i + e] = fmaf(dqh[e], inv.x, 2 * c[1][2 * i + e] * dss.x);
+                    p[2][2 * i + e] = fmaf(dkl[e], inv.y, 2 * c[2][2 * i + e] * dss.y);
+                    p[3][2 * i + e] = fmaf(dkh[e], inv.y, 2 * c[3][2 * i + e] * dss.y);
                 }
                 p[4][2 * i] = gv[0].x, p[4][2 * i + 1] = gv[0].y, p[5][2 * i] = gv[1].x, p[5][2 * i + 1] = gv[1].y;
             }
@@ -223,24 +240,36 @@ __global__ void __launch_bounds__(Warps * 32, 1)
 int blocks_for(long rows, int perSM) {
     return int(std::min<long>(long(perSM) * multiprocessors(), ((rows + Tile - 1) / Tile + Warps - 1) / Warps));
 }
+template <bool Separate>
+void forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
+             long rows, int R, cudaStream_t stream) {
+    constexpr int bytes = ForwardFrags * sizeof(float4); // 48 KB: two blocks per multiprocessor
+    if (rows > 0)
+        qkv_forward<Separate><<<blocks_for(rows, 2), Warps * 32, bytes, stream>>>(X, W, cosine, sine, q, k, v, rows, R);
+}
+template <bool Separate>
+void backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
+              const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows, int R,
+              cudaStream_t stream) {
+    constexpr int bytes = (ForwardFrags + BackwardFrags) * sizeof(float4);
+    static const cudaError_t set =
+        cudaFuncSetAttribute(qkv_backward<Separate>, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
+    (void)set; // a failure shows at the launch
+    if (rows > 0)
+        qkv_backward<Separate><<<blocks_for(rows, 1), Warps * 32, bytes, stream>>>(X, W, theta, cosine, sine, dq, dk, dv,
+                                                                                   dX, dp, ddelta, rows, R);
+}
 } // namespace
 
 bool v3_qkv_fits(int d, int heads) { return d == D && heads == H; }
 
 void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
-                    long rows, int R, cudaStream_t stream) {
-    constexpr int bytes = ForwardFrags * sizeof(float4); // 48 KB: two blocks per multiprocessor
-    if (rows > 0)
-        qkv_forward<<<blocks_for(rows, 2), Warps * 32, bytes, stream>>>(X, W, cosine, sine, q, k, v, rows, R);
+                    long rows, int R, bool separate, cudaStream_t stream) {
+    (separate ? forward<true> : forward<false>)(X, W, cosine, sine, q, k, v, rows, R, stream);
 }
 
 void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
-                     int R, cudaStream_t stream) {
-    constexpr int bytes = (ForwardFrags + BackwardFrags) * sizeof(float4);
-    static const cudaError_t set = cudaFuncSetAttribute(qkv_backward, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
-    (void)set; // a failure shows at the launch
-    if (rows > 0)
-        qkv_backward<<<blocks_for(rows, 1), Warps * 32, bytes, stream>>>(X, W, theta, cosine, sine, dq, dk, dv, dX, dp,
-                                                                         ddelta, rows, R);
+                     int R, bool separate, cudaStream_t stream) {
+    (separate ? backward<true> : backward<false>)(X, W, theta, cosine, sine, dq, dk, dv, dX, dp, ddelta, rows, R, stream);
 }
