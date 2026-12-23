@@ -17,9 +17,11 @@ at least `log 2 / N`. So the weights of the decay box with an energy `meanLoss +
 lower level, with the offsets and the gains at most `bound`, are a compact region whose frontier is
 at that level or where an offset or a gain is `bound`. So the condition of `RightRegion` becomes one
 number: some initial point, with the offsets `0` and the gains `1`, has an energy below `log 2 / N`
-(`exists_starts_endsRight_of_energy_lt`). Then the run ends at right answers or an offset or a gain
-reaches `bound`. To exclude the second, the energy must be at least `log 2 / N` wherever one of them
-is `bound` in absolute value and the others are at most `bound`.
+(`exists_starts_endsRight_or_escapesRight_of_energy_lt`). Then the run ends at right answers or an
+offset or a gain reaches `bound`. To exclude the second, the energy must be at least `log 2 / N`
+wherever one of them is `bound` in absolute value and the others are at most `bound`. Then every
+initial point is below `log 2 / N` by at most what the offset `-bound` of any one band adds to its
+mean loss (`barrier_sub_energy_le_offset_bound` in `RightRoom`), which leaves hardly any room.
 
 **What is known.** `exists_trained_low_energy`: at the trained shape such weights exist for every
 small decay and every `ε` small enough for that decay. They are the hand-written weights of
@@ -67,9 +69,9 @@ answers, or an offset or a gain reaches `bound` after right answers up to then.
 What is needed about the offsets and the gains: the second case occurs only if the energy is also
 below `log 2 / 903264` at some point of the box where an offset or a gain is `bound` in absolute
 value and the others are at most `bound`. -/
-theorem exists_starts_endsRight_of_energy_lt (warmup : ℕ) (beta1_nonneg : 0 ≤ beta1)
-    (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2) (beta2_lt : beta2 < 1) (eps_pos : 0 < eps)
-    (decay_pos : 0 < decay) (bound_gt : 1 < bound)
+theorem exists_starts_endsRight_or_escapesRight_of_energy_lt (warmup : ℕ)
+    (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2)
+    (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay) (bound_gt : 1 < bound)
     {variance : Coordinate (divisionShape shape) → NNReal}
     (variance_pos : ∀ i, decays i → 0 < variance i)
     {witness : EuclideanSpace ℝ (Coordinate (divisionShape shape))}
@@ -105,8 +107,8 @@ theorem exists_starts_endsRight_of_energy_lt (warmup : ℕ) (beta1_nonneg : 0 �
       | rw [gains, abs_one]; exact bound_gt
   have compact := isCompact_levelRegion continuous eps_pos decay_pos floor_le decays bound barrier
   obtain ⟨starts, starts_open, member, positive, rateBound, rateBound_pos, runs⟩ :=
-    exists_starts_endsRight (activationBound := activationBound) Finset.univ warmup beta1_nonneg
-      beta1_lt beta2_nonneg beta2_lt eps_pos decay_pos compact (fun _ holds => holds.1)
+    exists_starts_endsRight_or_escapesRight (activationBound := activationBound) Finset.univ warmup
+      beta1_nonneg beta1_lt beta2_nonneg beta2_lt eps_pos decay_pos compact (fun _ holds => holds.1)
       (fun _ holds => mem_rightWeights_of_energy_lt eps_pos.le decay_pos holds.1
         (holds.2.2.trans_lt barrier_lt)) level_lt
       (fun _ => mem_frontier_levelRegion continuous eps_pos decay_pos floor_le) variance_pos
@@ -174,9 +176,9 @@ example : ∃ point : EuclideanSpace ℝ (Coordinate trainedShape), ∃ decay > 
   obtain ⟨inside, epsBound, epsBound_pos, low⟩ := low decay decay_pos decay_lt
   obtain ⟨eps, eps_pos, eps_lt⟩ := exists_between epsBound_pos
   obtain ⟨starts, starts_open, -, positive, rateBound, rateBound_pos, runs⟩ :=
-    exists_starts_endsRight_of_energy_lt (shape := trainedShape) (activationBound := 6)
-      (beta1 := 9 / 10) (beta2 := 49 / 50) (bound := 2) 1000 (by norm_num) (by norm_num)
-      (by norm_num) (by norm_num) eps_pos decay_pos (by norm_num) (variance := 1)
+    exists_starts_endsRight_or_escapesRight_of_energy_lt (shape := trainedShape)
+      (activationBound := 6) (beta1 := 9 / 10) (beta2 := 49 / 50) (bound := 2) 1000 (by norm_num)
+      (by norm_num) (by norm_num) (by norm_num) eps_pos decay_pos (by norm_num) (variance := 1)
       (fun _ _ => one_pos) (fun i _ => inside i) offsets gains (low eps eps_pos eps_lt)
   exact ⟨_, decay, decay_pos, eps, eps_pos, mem_rightWeights_of_energy_lt (shape := trainedShape)
     eps_pos.le decay_pos (fun i _ => inside i) (low eps eps_pos eps_lt), starts, starts_open,

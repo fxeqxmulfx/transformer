@@ -15,20 +15,21 @@ source.
 `EndsRight` says of a run that all `903264` answers are right after every update and at the limit,
 `EscapesRight` that they are right until an offset of LeRoPE or a gain of SSMax reaches `bound`.
 
-`exists_starts_endsRight` is the condition: a compact region of right weights in the open box of the
-decay, a wall of the energy `meanLoss + ε Σ h` on its frontier, and an initial point (offsets `0`,
-gains `1`) inside it below the wall. Then with positive probability of the start, for every small
-rate, the run ends at right answers. AdamW does not pull the offsets and the gains back, so the
-theorem allows holes in the wall where one of them is at least `bound`. With a hole the run may
-escape instead; with a complete wall it does not.
+`exists_starts_endsRight_or_escapesRight` is the condition: a compact region of right weights in the
+open box of the decay, a wall of the energy `meanLoss + ε Σ h` on its frontier, and an initial point
+(offsets `0`, gains `1`) inside it below the wall. Then with positive probability of the start, for
+every small rate, the run ends at right answers. AdamW does not pull the offsets and the gains back,
+so the theorem allows holes in the wall where one of them is at least `bound`. With a hole the run
+may escape instead; with a complete wall it does not.
 
 **What the condition is.** The energy and the answers of given weights can be computed, but a wall
 is a statement about all points of a frontier, in `405664` dimensions at the trained shape. With
 holes the hypotheses hold for the trained shape with all triples seen, a small decay and a small `ε`
-(`RightTable`). A region with a complete wall is not known for any constants. The starts already
-answer everything right, the probability is only positive, and the bound of the rate is not
-computed. A run that ends at wrong answers starts outside `starts`, has a rate that is not below
-`rateBound`, or escapes.
+(`RightTable`). A region with a complete wall is not known for any constants, and such a wall is
+hardly above the initial point: by at most what turning one band of LeRoPE less adds to the mean
+loss (`RightRoom`). The starts already answer everything right, the probability is only positive,
+and the bound of the rate is not computed. A run that ends at wrong answers starts outside `starts`,
+has a rate that is not below `rateBound`, or escapes.
 -/
 
 @[expose] public section
@@ -86,9 +87,10 @@ each rate below the bound, the full-batch AdamW ends at right answers, or an off
 reaches `bound` after right answers up to then. The second case needs a hole of the wall: a point of
 the frontier with an energy below `barrier`. If the energy is at least `barrier` on the whole
 frontier, every one of these runs ends at right answers. -/
-theorem exists_starts_endsRight (seen : Finset Question) (warmup : ℕ) (beta1_nonneg : 0 ≤ beta1)
-    (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2) (beta2_lt : beta2 < 1) (eps_pos : 0 < eps)
-    (decay_pos : 0 < decay) {region : Set (EuclideanSpace ℝ (Coordinate (divisionShape shape)))}
+theorem exists_starts_endsRight_or_escapesRight (seen : Finset Question) (warmup : ℕ)
+    (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (beta2_nonneg : 0 ≤ beta2)
+    (beta2_lt : beta2 < 1) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
+    {region : Set (EuclideanSpace ℝ (Coordinate (divisionShape shape)))}
     (compact : IsCompact region)
     (inside : ∀ point ∈ region, ∀ i, decays i → decay * |point i| < 1)
     (right : region ⊆ rightWeights shape activationBound) {level barrier : ℝ}
@@ -139,9 +141,9 @@ theorem exists_starts_endsRight (seen : Finset Question) (warmup : ℕ) (beta1_n
       ⟨step, reached, fun past earlier => right (before past earlier)⟩)
 
 /-! The witnesses: a run that rests at the weights of `exists_trained_seenSpread`, which are right.
-The hypotheses of `exists_starts_endsRight` are discharged in `RightTable.lean`, in the proof of
-`exists_starts_endsRight_of_energy_lt`, for the region of the low energies, and there in an example
-for hand-written weights of the trained shape. -/
+The hypotheses of `exists_starts_endsRight_or_escapesRight` are discharged in `RightTable.lean`, in
+the proof of `exists_starts_endsRight_or_escapesRight_of_energy_lt`, for the region of the low
+energies, and there in an example for hand-written weights of the trained shape. -/
 
 example : ∃ weights : Weights trainedShape,
     EndsRight (shape := trainedShape) 6 fun _ => weights := by

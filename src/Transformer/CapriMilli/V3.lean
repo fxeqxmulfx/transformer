@@ -44,4 +44,6 @@ is in real arithmetic.
   shape, and starts with right answers that have positive probability.
 * `V3.RightConditions`, `V3.RightClock`, `V3.RightRegion`, `V3.RightTable`, `V3.RightAnswers`: when
   training ends at right answers, what is known of the conditions and what is not.
+* `V3.RightRoom`: a wall of the energy without holes is above a point of its region by at most what
+  turning one band of LeRoPE less adds to the loss.
 -/

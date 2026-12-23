@@ -30,8 +30,9 @@ A region of weights in which every point has one of the two is therefore a regio
 which is the price of the answers themselves. Both hold for some hand-written weights of the trained
 shape with offsets `0` and gains `1` (`exists_trained_seenSpread` here, `exists_trained_clock` in
 `RightClock`). Neither is necessary. No theorem says that training reaches weights with either one.
-The measurement in `experiments/capri_milli_conditions` found them only near the end of runs whose
-answers were right long before; see `RightAnswers`.
+The measurement in `experiments/capri_milli_conditions` found the spread condition in no file, and
+the clock condition in six files at the end of one run, all of them after every answer was right;
+see `RightAnswers`.
 -/
 
 @[expose] public section
