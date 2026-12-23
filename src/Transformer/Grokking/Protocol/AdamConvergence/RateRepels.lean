@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Grokking.Protocol.AdamConvergence.RateStart
+public import Transformer.Grokking.Protocol.AdamConvergence.RateGrows
 
 /-!
 # A sharp minimum repels the run of AdamW from zero moments, in one coordinate
@@ -101,9 +101,9 @@ theorem exists_radius_leaves (steady : SteadyHyper hyper) (immediate : hyper.war
   have height_nonneg : 0 ≤ low * ((1 - hyper.beta1) / (1 + hyper.beta1)) :=
     mul_nonneg low_pos.le (div_nonneg (by linarith [steady.beta1_lt])
       (by linarith [steady.beta1_pos]))
-  have grows := grows_of_overshoots (start := start) steady separate free (begun := 1)
-    (by omega) low_pos width_pos strong (fun step _ => scales step)
-    (fun step _ => (bounds step).1) (by
+  have grows (count : ℕ) := grows_of_overshoots (start := start) (count := count) steady separate
+    free (begun := 1) (by omega) low_pos width_pos strong (fun step _ _ => scales step)
+    (fun step _ _ => (bounds step).1) (by
       rw [still, moment]
       refine ⟨sub_ne_zero.2 apart, ?_⟩
       nlinarith [mul_nonneg height_nonneg (sq_nonneg (start i - center)),
@@ -120,9 +120,6 @@ theorem exists_radius_leaves (steady : SteadyHyper hyper) (immediate : hyper.war
 
 /-! The witnesses: the constants of the source without warmup, whose flip weight without decay is
 `38 / 10⁵`, and one coordinate with the gradient `x`. -/
-
-lemma steadyHyper_immediate : SteadyHyper { Hyper.source 1 with warmup := 0 } := by
-  constructor <;> norm_num [Hyper.source]
 
 example := exists_radius_leaves (i := ()) (field := id) (slope := id) (decays := fun _ => false)
   steadyHyper_immediate rfl (fun _ => rfl) (hasDerivAt_id 0) rfl (by simp) (by

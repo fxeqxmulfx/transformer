@@ -123,17 +123,30 @@ theorem exists_stay_null (steady : SteadyHyper hyper) (continuous : Continuous f
   by_contra time_ne
   exact absurd bound (not_le.2 (mul_pos (mul_self_pos.2 time_ne) positive))
 
-/-! The witness: the constants of the source on one coordinate with the gradient `x` and without
+/-! The witnesses: the constants of the source on one coordinate with the gradient `x` and without
 decay. The curvature `1` exceeds the flip weight `38 / 10⁵`, so some mode flips and grows. -/
 
-example : ∃ radius > 0, ∃ late : ℕ, ∀ start ≥ late, volume (stayStates (Hyper.source 1) 0
-    (fun point : Unit → ℝ => point) start (restState (fun point => point) 0) radius) = 0 := by
+example : (∃ radius > 0, ∃ late : ℕ, ∀ start ≥ late, volume (stayStates (Hyper.source 1) 0
+      (fun point : Unit → ℝ => point) start (restState (fun point => point) 0) radius) = 0) ∧
+    ∃ form : MomentSpace Unit →L[ℝ] MomentSpace Unit →L[ℝ] ℝ, (∃ mode, 0 < form mode mode) ∧
+      ∃ weight : ℝ, ∃ radius > 0, ∃ late : ℕ, ∀ start ≥ late,
+        ∀ one ∈ stayStates (Hyper.source 1) 0 (fun point => point) start
+          (restState (fun point => point) 0) radius,
+        ∀ two ∈ stayStates (Hyper.source 1) 0 (fun point => point) start
+          (restState (fun point => point) 0) radius,
+          form (keptPart 0 (one - two)) (keptPart 0 (one - two)) ≤
+            weight * ‖droppedPart 0 (one - two)‖ ^ 2 := by
   obtain ⟨factor, below, mode, nonzero, stretched⟩ := exists_flipping_mode (decay := 0)
     (slope := 0) (derivative := .id ℝ (Unit → ℝ)) (direction := 1) steadyHyper_source
     (fun _ => by simp) (fun first second => by simp) (by
       simp only [Pi.zero_apply, flipWeight_zero_slope steadyHyper_source]
       norm_num [Hyper.source])
-  exact exists_stay_null steadyHyper_source continuous_id (hasStrictFDerivAt_id 0)
-    (by rw [abs_of_neg (by linarith)]; linarith) nonzero stretched
+  have unstable : 1 < |factor| := by
+    rw [abs_of_neg (by linarith)]
+    linarith
+  obtain ⟨form, positive, rest⟩ := exists_stay_cone steadyHyper_source continuous_id
+    (hasStrictFDerivAt_id 0) unstable nonzero stretched
+  exact ⟨exists_stay_null steadyHyper_source continuous_id (hasStrictFDerivAt_id 0) unstable nonzero
+    stretched, form, ⟨mode, positive⟩, rest⟩
 
 end Transformer.Grokking.Protocol.AdamConvergence

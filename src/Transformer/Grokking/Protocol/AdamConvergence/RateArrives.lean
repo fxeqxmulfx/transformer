@@ -62,9 +62,10 @@ theorem eventually_opposed_of_tendsto (steady : SteadyHyper hyper)
       ¬Overshoots (low * ((1 - hyper.beta1) / (1 + hyper.beta1)))
         ((partialAdamRun hyper decays field start begun).params i - center)
         ((partialAdamRun hyper decays field start begun).first i) := fun state => by
-    have grows := grows_of_overshoots steady separate free (after begun late).1 low_pos width_pos
-      strong (fun step later => (after step (late.trans later)).2.1)
-      (fun step later => (near _ (after step (late.trans later)).2.2).1) state
+    have grows (count : ℕ) := grows_of_overshoots (count := count) steady separate free
+      (after begun late).1 low_pos width_pos strong
+      (fun step later _ => (after step (late.trans later)).2.1)
+      (fun step later _ => (near _ (after step (late.trans later)).2.2).1) state
     have offset_pos := abs_pos.2 state.1
     obtain ⟨count, large⟩ := pow_unbounded_of_one_lt
       (reach / |(partialAdamRun hyper decays field start begun).params i - center|)

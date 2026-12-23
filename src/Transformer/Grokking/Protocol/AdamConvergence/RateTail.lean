@@ -160,6 +160,19 @@ example := partialAdamRun_add (Hyper.source 1) (fun _ : Unit => true) id 1 2 3
 example := rootsOf_tail (decays := fun _ : Unit => true) (field := id) steadyHyper_source 2
   (state := ⟨1, 0, 0⟩) (fun _ => le_rfl) 3 4
 
+example : Tendsto (fun count => rootsOf (tripleOf (adamTail (Hyper.source 1) (fun _ : Unit => true)
+    (fun _ => 0) 2 ⟨0, 0, 0⟩ count))) atTop (𝓝 (restState (fun _ => 0) 0)) := by
+  refine tendsto_rootsOf_tail steadyHyper_source continuous_const 2 _ ?_
+  have zero (count : ℕ) : adamTail (Hyper.source 1) (fun _ : Unit => true) (fun _ => 0) 2
+      ⟨0, 0, 0⟩ count = ⟨0, 0, 0⟩ := by
+    induction count with
+    | zero => rfl
+    | succ count previous =>
+      rw [adamTail, previous]
+      simp only [partialAdamStep, adamStep]
+      congr 1 <;> (funext index; simp)
+  simp [zero]
+
 example := quasiMeasurePreserving_tail (decays := fun _ : Unit => true) (field := id)
   steadyHyper_source measurable_id 2 3
 
