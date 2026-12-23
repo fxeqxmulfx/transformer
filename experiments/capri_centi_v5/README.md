@@ -86,15 +86,22 @@ updates 12 and 20, and the others the same.
 
 ```bash
 cargo build --release
-run=runs/w1024
-mkdir -p $run && cp target/release/capri-centi-v5 $run/
-$run/capri-centi-v5 train --data data/nist-sd19 --run $run --batch 256 --lr 0.003 --updates 1700 \
-  --log-every 10 --save-every 10 >> $run/train.log
+run=runs/w1024-u750-lr0.0001-warmup2
+mkdir -p $run && cp target/release/capri-centi-v5 $run/ && git rev-parse HEAD > $run/commit
+$run/capri-centi-v5 train --data data/nist-sd19 --run $run --batch 256 --lr 0.0001 --warmup-percent 2 \
+  --updates 750 --log-every 1 --save-every 10 >> $run/train.log
 ```
 
 `data` is a link to `../capri_centi_image_recognize/data`. The defaults are those of `centi-v5`: width 1024, 64 heads,
-four blocks, an FFN of 2048 and seed 17. After the last update the run evaluates recognition on the whole validation
-split and on hsf_4; `eval` does the same from a checkpoint, and `--limit N` takes the first N of each.
+four blocks, an FFN of 2048, seed 17, and a peak rate of 0.003 reached linearly over 1% of the updates
+(`--warmup-percent`) and brought down by a cosine over the last 10%. The run above fits a budget of four hours, 750
+updates of 16.3 s; its peak rate and warmup are the user's. At a peak of 0.0001 reached over 1% of 750 updates, L_img
+fell from 162,445 to 21,608 nats per image in six updates and was 982,365 at the seventh, with a gradient norm of 47
+million against 0.27; over 1% of 1,700 updates it fell to 19,455 in nine and was 272,598 at the tenth, at a rate of
+6e-5. In both the gradient norm was back near 0.25 million within five updates, but L_img stayed between 57,000 and
+115,000 for the twenty after (107,711 at update 23 of the first, 4.6 nats per pixel), against 132,876 for an even guess
+over the 272 tokens. After the last update the run evaluates recognition on the whole validation split and on hsf_4;
+`eval` does the same from a checkpoint, and `--limit N` takes the first N of each.
 
 On the RTX 5070 Ti an update of 256 images takes 16.3 s (17.5 s before the kernels of attention and projection above
 were reworked, 20.0 s before `wide`) at about 285 W of the card's 300, and 4.6 GB.

@@ -198,10 +198,11 @@ pub fn angle_base(head_width: usize, band: usize) -> f32 {
     (-(4.0 / head_width as f64) * 10000f64.ln()) as f32 * (band / 2) as f32
 }
 
-/// The learning rate of update `step`, 1 to `updates`: linear warmup over ⌊K/100⌋ updates, then the peak, and a cosine
-/// over the last ⌊K/10⌋ that would reach 0 at update K + 1.
-pub fn rate(peak: f64, updates: u64, step: u64) -> f64 {
-    let warm = (updates / 100).max(1);
+/// The learning rate of update `step`, 1 to `updates`: linear warmup over ⌊K p/100⌋ updates, at least one, with p
+/// `warmup_percent` (1 in `centi-v5`), then the peak, and a cosine over the last ⌊K/10⌋ that would reach 0 at update
+/// K + 1.
+pub fn rate(peak: f64, updates: u64, warmup_percent: u64, step: u64) -> f64 {
+    let warm = (updates * warmup_percent / 100).max(1);
     let cool = updates / 10;
     let start = updates - cool;
     if step <= start {
@@ -225,9 +226,13 @@ mod tests {
 
     #[test]
     fn schedule() {
-        assert_eq!(rate(0.003, 1700, 1), 0.003 / 17.0);
-        assert_eq!(rate(0.003, 1700, 17), 0.003);
-        assert_eq!(rate(0.003, 1700, 1530), 0.003);
-        assert!(rate(0.003, 1700, 1700) > 0.0 && rate(0.003, 1700, 1700) < 1e-6);
+        assert_eq!(rate(0.003, 1700, 1, 1), 0.003 / 17.0);
+        assert_eq!(rate(0.003, 1700, 1, 17), 0.003);
+        assert_eq!(rate(0.003, 1700, 1, 1530), 0.003);
+        assert!(rate(0.003, 1700, 1, 1700) > 0.0 && rate(0.003, 1700, 1, 1700) < 1e-6);
+        // 2% of 750 updates: the peak at update 15.
+        assert_eq!(rate(0.0001, 750, 2, 1), 0.0001 / 15.0);
+        assert!(rate(0.0001, 750, 2, 14) < 0.0001);
+        assert_eq!(rate(0.0001, 750, 2, 15), 0.0001);
     }
 }

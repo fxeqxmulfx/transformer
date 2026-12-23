@@ -22,6 +22,8 @@ struct Options {
     save_every: u64,
     limit: usize,
     rate: f64,
+    /// The share of the updates, in percent, over which the rate rises to its peak.
+    warmup_percent: u64,
     seed: u32,
     resume: bool,
 }
@@ -38,6 +40,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
         save_every: 50,
         limit: 0,
         rate: 0.003,
+        warmup_percent: 1,
         seed: 17,
         resume: false,
     };
@@ -66,6 +69,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
             "--save-every" => options.save_every = number()?.max(1),
             "--limit" => options.limit = number()? as usize,
             "--seed" => options.seed = u32::try_from(number()?)?,
+            "--warmup-percent" => options.warmup_percent = number()?,
             other => return Err(format!("unknown option {other}").into()),
         }
         index += 2;
@@ -79,7 +83,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
 
 /// The settings a checkpoint must agree with: `config_of` of `centi-v5`, without its middle loops and modality
 /// normalization, which model 5 does not take.
-fn settings(options: &Options) -> [u64; 8] {
+fn settings(options: &Options) -> [u64; 9] {
     let config = &options.config;
     [
         config.width as u64,
@@ -90,11 +94,14 @@ fn settings(options: &Options) -> [u64; 8] {
         options.updates,
         u64::from(options.seed),
         (options.rate * 1e6).round() as u64,
+        options.warmup_percent,
     ]
 }
 
-/// A checkpoint: settings, AdamW's steps, the updates done, the loss scale and its clean updates.
-const MAGIC: &[u8; 4] = b"CV5L";
+/// A checkpoint: the settings, AdamW's steps, the updates done, the loss scale and its clean updates.
+const MAGIC: &[u8; 4] = b"CV5M";
+/// The checkpoints before the warmup was a setting, of 1%.
+const MAGIC_WITHOUT_WARMUP: &[u8; 4] = b"CV5L";
 /// The checkpoints before the loss scale's clean updates were kept, which `load` reads as none.
 const MAGIC_WITHOUT_CLEAN: &[u8; 4] = b"CV5K";
 
@@ -126,9 +133,11 @@ fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Resu
 fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) -> Result<u64, Failure> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?.read_to_end(&mut bytes)?;
-    let count = match bytes.get(..4).unwrap_or_default() {
-        magic if magic == MAGIC => 12,
-        magic if magic == MAGIC_WITHOUT_CLEAN => 11,
+    // Words of the header, and how many of them are settings.
+    let (count, kept) = match bytes.get(..4).unwrap_or_default() {
+        magic if magic == MAGIC => (13, 9),
+        magic if magic == MAGIC_WITHOUT_WARMUP => (12, 8),
+        magic if magic == MAGIC_WITHOUT_CLEAN => (11, 8),
         _ => return Err(format!("{} is no checkpoint of this program", path.display()).into()),
     };
     let header = 4 + 8 * count;
@@ -136,13 +145,14 @@ fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) ->
         return Err(format!("{} ends inside its header", path.display()).into());
     }
     let words: Vec<u64> = bytes[4..header].chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
+    let mut stored = words[..kept].to_vec();
+    stored.resize(9, 1);
+    let counts = &words[kept..];
     let expected = settings(options);
     // `eval` reads any checkpoint of the same shape.
-    let compared = if moments { 8 } else { 4 };
-    if words[..compared] != expected[..compared] {
-        return Err(
-            format!("{} was written with settings {:?}, not {:?}", path.display(), &words[..8], expected).into()
-        );
+    let compared = if moments { 9 } else { 4 };
+    if stored[..compared] != expected[..compared] {
+        return Err(format!("{} was written with settings {stored:?}, not {expected:?}", path.display()).into());
     }
     let total = network.layout.total;
     let floats: Vec<f32> = bytes[header..].chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
@@ -151,13 +161,13 @@ fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) ->
     }
     let state = [floats[..total].to_vec(), floats[total..2 * total].to_vec(), floats[2 * total..].to_vec()];
     if moments {
-        network.restore(&state, words[8])?;
-        network.loss_scale = f32::from_bits(words[10] as u32);
-        network.clean = words.get(11).copied().unwrap_or(0);
+        network.restore(&state, counts[0])?;
+        network.loss_scale = f32::from_bits(counts[2] as u32);
+        network.clean = counts.get(3).copied().unwrap_or(0);
     } else {
         network.set_parameters(&state[0])?;
     }
-    Ok(words[9])
+    Ok(counts[1])
 }
 
 /// The training examples of epoch `epoch`: sorted by file and shuffled by `std::mt19937(seed + epoch)`, which
@@ -270,8 +280,8 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
     let last = options.steps.map_or(total, |steps| total.min(done + steps));
     let batch = options.batch;
     println!(
-        "model=5 updates={total} start={done} stop={last} batch={batch} peak_lr={} seed={} precision=fp16",
-        options.rate, options.seed
+        "model=5 updates={total} start={done} stop={last} batch={batch} peak_lr={} warmup_percent={} seed={} precision=fp16",
+        options.rate, options.warmup_percent, options.seed
     );
     let count = holdout.train.len() as f64;
     let mut epochs = Epochs { order: holdout.train.clone(), seed: options.seed, epoch: None };
@@ -291,7 +301,7 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
             return Err(format!("the gradient of update {} is not finite", done + 1).into());
         }
         retries += update.retries;
-        let step_rate = rate(options.rate, total, done + 1);
+        let step_rate = rate(options.rate, total, options.warmup_percent, done + 1);
         network.adamw(step_rate, batch)?;
         done += 1;
         seen += batch;
