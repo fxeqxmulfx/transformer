@@ -35,11 +35,11 @@ as long as they cancel in the product. -/
 structure CarriesCharacter (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeights G)
     (character : AddChar G ℂ) (strength : ℝ) (scale : Fin 3 → ℂ) : Prop where
   /-- The function of the first input is a multiple of the character. -/
-  first : ∀ x, weights (0, x) = scale 0 * character x
+  first : ∀ element, weights (0, element) = scale 0 * character element
   /-- The function of the second input is a multiple of the character. -/
-  second : ∀ y, weights (1, y) = scale 1 * character (turn y)
+  second : ∀ element, weights (1, element) = scale 1 * character (turn element)
   /-- The function of the answer is a multiple of the conjugate character. -/
-  answer : ∀ z, weights (2, z) = scale 2 * conj (character z)
+  answer : ∀ element, weights (2, element) = scale 2 * conj (character element)
   /-- The unit writes `strength` times the part of the labels that this character holds. -/
   product : scale 0 * scale 1 * scale 2 = strength / Fintype.card G
   /-- The strength is above a quarter; the other solution of the balance, below it, is a saddle. -/
@@ -47,6 +47,7 @@ structure CarriesCharacter (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeight
   /-- The balance between the labels and the weight decay, which fixes the size of each function
   when the decay is positive. -/
   balance : ∀ role, strength ^ 2 + decay * ‖scale role‖ ^ 2 = strength
+
 /-- The unit with given multiples of one character. -/
 noncomputable def characterUnit (turn : G ≃+ G) (character : AddChar G ℂ) (scale : Fin 3 → ℂ) :
     RoleWeights G :=
@@ -61,7 +62,7 @@ lemma carries_characterUnit (turn : G ≃+ G) (character : AddChar G ℂ) {scale
     CarriesCharacter turn decay (characterUnit turn character scale) character strength scale where
   first _ := rfl
   second _ := rfl
-  answer z := by
+  answer element := by
     rw [← AddChar.map_neg_eq_conj]
     rfl
   product := product
@@ -80,11 +81,12 @@ omit [DecidableEq G] in
 lemma CarriesCharacter.eq_mul {turn : G ≃+ G} {decay strength : ℝ} {weights : RoleWeights G}
     {character : AddChar G ℂ} {scale : Fin 3 → ℂ}
     (carries : CarriesCharacter turn decay weights character strength scale) (role : Fin 3)
-    (x : G) : weights (role, x) = scale role * character (roleTurn turn role x) := by
+    (element : G) :
+    weights (role, element) = scale role * character (roleTurn turn role element) := by
   fin_cases role
-  · exact carries.first x
-  · exact carries.second x
-  · exact (carries.answer x).trans (by rw [← AddChar.map_neg_eq_conj]; rfl)
+  · exact carries.first element
+  · exact carries.second element
+  · exact (carries.answer element).trans (by rw [← AddChar.map_neg_eq_conj]; rfl)
 
 omit [DecidableEq G] in
 /-- **What the unit writes** is `strength` times the part of the label table that belongs to its
@@ -142,14 +144,14 @@ theorem settledOn_amounts_iff (turn : G ≃+ G) (decay : ℝ) (weights : RoleWei
   have hsquare' : (root : ℂ) ^ 2 = Fintype.card G := by exact_mod_cast hsquare
   constructor
   · intro settled
-    have hweights : ∀ role x, weights (role, x) =
+    have hweights : ∀ role element, weights (role, element) =
         (root : ℂ)⁻¹ * amounts turn weights (role, character) *
-          character (roleTurn turn role x) := fun role x => by
-      rw [eq_sum_amounts turn weights role x, Finset.sum_eq_single character
+          character (roleTurn turn role element) := fun role element => by
+      rw [eq_sum_amounts turn weights role element, Finset.sum_eq_single character
         (fun other _ hother => by rw [settled.elsewhere role other hother, mul_zero]) (by simp)]
       ring
     refine ⟨fun role => (root : ℂ)⁻¹ * amounts turn weights (role, character),
-      hweights 0, hweights 1, fun z => (hweights 2 z).trans ?_, ?_, ?_, fun role => ?_⟩
+      hweights 0, hweights 1, fun element => (hweights 2 element).trans ?_, ?_, ?_, fun role => ?_⟩
     · rw [← AddChar.map_neg_eq_conj]
       rfl
     · have h := settled.product
@@ -169,12 +171,13 @@ theorem settledOn_amounts_iff (turn : G ≃+ G) (decay : ℝ) (weights : RoleWei
     have hamounts : ∀ role other, amounts turn weights (role, other) =
         if character = other then (root : ℂ) * scale role else 0 := fun role other => by
       have h : amounts turn weights (role, other) = (root : ℂ)⁻¹ * (scale role *
-          ∑ x, character (roleTurn turn role x) * conj (other (roleTurn turn role x))) := by
+          ∑ element, character (roleTurn turn role element) *
+            conj (other (roleTurn turn role element))) := by
         rw [Finset.mul_sum]
         simp only [amounts]
         congr 1
-        refine Finset.sum_congr rfl fun x _ => ?_
-        rw [carries.eq_mul role x]
+        refine Finset.sum_congr rfl fun element _ => ?_
+        rw [carries.eq_mul role element]
         ring
       rw [h, sum_place_mul_conj, ← hsquare']
       split_ifs

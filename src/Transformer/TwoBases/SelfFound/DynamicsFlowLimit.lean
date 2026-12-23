@@ -74,7 +74,7 @@ theorem flow_settles (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
       IsTrainingFlow (modeLoss gain decay) curve →
       ∃ limit, Tendsto curve atTop (𝓝 limit) ∧
         modeLoss gain decay limit ≤ modeLoss gain decay start ∧
-        (limit = 0 ∨ ∃ k amount, SettledOn gain decay limit k amount) ∧
+        (limit = 0 ∨ ∃ place amount, SettledOn gain decay limit place amount) ∧
         (decay = 0 → roleSquare start 0 ≠ roleSquare start 1 → limit ≠ 0) := by
   have hanalytic := analyticOnNhd_modeLoss (mode := mode) gain decay
   filter_upwards [ae_not_tendsto_metricGradient_of_isOpen volume Measure.AbsolutelyContinuous.rfl

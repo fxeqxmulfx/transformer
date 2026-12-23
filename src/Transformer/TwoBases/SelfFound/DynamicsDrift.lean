@@ -89,14 +89,15 @@ variable [DecidableEq mode]
 /-- The pull of the gradient on the size of one role: the same for the three roles, apart from the
 weight decay. -/
 lemma sum_weights_gradient (weights : RoleWeights mode) (role : Fin 3) :
-    ∑ k, (conj (weights (role, k)) * gradient (modeLoss gain decay) weights (role, k)).re =
+    ∑ place, (conj (weights (role, place)) *
+        gradient (modeLoss gain decay) weights (role, place)).re =
       roleSquare weights 0 * roleSquare weights 1 * roleSquare weights 2 +
-        decay * roleSquare weights role - gain * (∑ k, modeProduct weights k).re := by
-  have h : ∀ k, (conj (weights (role, k)) *
-      gradient (modeLoss gain decay) weights (role, k)).re =
-      roleRate decay weights role * ‖weights (role, k)‖ ^ 2 -
-        gain * (modeProduct weights k).re := fun k => by
-    rw [gradient_modeLoss_apply, modeProduct_eq weights role k, Complex.sq_norm,
+        decay * roleSquare weights role - gain * (∑ place, modeProduct weights place).re := by
+  have h : ∀ place, (conj (weights (role, place)) *
+      gradient (modeLoss gain decay) weights (role, place)).re =
+      roleRate decay weights role * ‖weights (role, place)‖ ^ 2 -
+        gain * (modeProduct weights place).re := fun place => by
+    rw [gradient_modeLoss_apply, modeProduct_eq weights role place, Complex.sq_norm,
       Complex.normSq_apply]
     simp only [Complex.mul_re, Complex.mul_im, Complex.sub_re, Complex.sub_im, Complex.conj_re,
       Complex.conj_im, Complex.ofReal_re, Complex.ofReal_im]
@@ -121,11 +122,11 @@ lemma roleSquare_gradientStep (rate : ℝ) (weights : RoleWeights mode) (role : 
     roleSquare (gradientStep (modeLoss gain decay) rate weights) role =
       roleSquare weights role - 2 * rate * (roleSquare weights 0 * roleSquare weights 1 *
         roleSquare weights 2 + decay * roleSquare weights role -
-          gain * (∑ k, modeProduct weights k).re) +
+          gain * (∑ place, modeProduct weights place).re) +
         rate ^ 2 * roleSquare (gradient (modeLoss gain decay) weights) role := by
   rw [← sum_weights_gradient weights role]
   simp only [roleSquare, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
-  refine Finset.sum_congr rfl fun k _ => ?_
+  refine Finset.sum_congr rfl fun place _ => ?_
   rw [gradientStep, PiLp.sub_apply, PiLp.smul_apply]
   simp only [Complex.sq_norm, Complex.normSq_apply, Complex.sub_re, Complex.sub_im,
     Complex.real_smul, Complex.mul_re, Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
@@ -148,10 +149,13 @@ lemma sub_roleSquare_gradientStep (rate : ℝ) (weights : RoleWeights mode) (rol
     fin_cases role <;> simp only [Fin.zero_eta, Fin.mk_one, Fin.reduceFinMk] <;> linarith
   have h1 := roleSquare_nonneg (gradient (modeLoss gain decay) weights) role
   have h2 := roleSquare_nonneg (gradient (modeLoss gain decay) weights) other
-  rw [roleSquare_gradientStep, roleSquare_gradientStep, show ∀ a b c d e f : ℝ,
-    a - 2 * rate * (e + decay * a - f) + rate ^ 2 * c -
-      (b - 2 * rate * (e + decay * b - f) + rate ^ 2 * d) - (1 - 2 * rate * decay) * (a - b) =
-      rate ^ 2 * (c - d) from fun _ _ _ _ _ _ => by ring, abs_mul, abs_of_nonneg (sq_nonneg rate)]
+  rw [roleSquare_gradientStep, roleSquare_gradientStep,
+    show ∀ firstSize secondSize firstSlope secondSlope product pull : ℝ,
+      firstSize - 2 * rate * (product + decay * firstSize - pull) + rate ^ 2 * firstSlope -
+        (secondSize - 2 * rate * (product + decay * secondSize - pull) + rate ^ 2 * secondSlope) -
+        (1 - 2 * rate * decay) * (firstSize - secondSize) =
+      rate ^ 2 * (firstSlope - secondSlope) from fun _ _ _ _ _ _ => by ring,
+    abs_mul, abs_of_nonneg (sq_nonneg rate)]
   refine mul_le_mul_of_nonneg_left (abs_le.2 ⟨?_, ?_⟩) (sq_nonneg rate)
   · linarith [hbound other]
   · linarith [hbound role]

@@ -47,13 +47,13 @@ lemma amounts_fromAmounts (turn : G ≃+ G) (values : RoleWeights (AddChar G ℂ
   ext ⟨role, character⟩
   simp only [amounts, fromAmounts, Finset.mul_sum]
   rw [Finset.sum_comm]
-  have h : ∀ other : AddChar G ℂ, ∑ x, (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-      (conj (character (roleTurn turn role x)) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-        (other (roleTurn turn role x) * values (role, other)))) =
+  have h : ∀ other : AddChar G ℂ, ∑ element, (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+      (conj (character (roleTurn turn role element)) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+        (other (roleTurn turn role element) * values (role, other)))) =
       if other = character then values (role, other) else 0 := fun other => by
     calc _ = (√(Fintype.card G : ℝ) : ℂ)⁻¹ * (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-          values (role, other) * ∑ x, other (roleTurn turn role x) *
-            conj (character (roleTurn turn role x)) := by
+          values (role, other) * ∑ element, other (roleTurn turn role element) *
+            conj (character (roleTurn turn role element)) := by
           rw [Finset.mul_sum]
           exact Finset.sum_congr rfl fun _ _ => by ring
       _ = _ := by
@@ -115,9 +115,9 @@ theorem correlation_eq_sum_amounts (turn : G ≃+ G) (weights : RoleWeights G) :
   rw [Finset.sum_congr rfl fun first _ => Finset.sum_comm, Finset.sum_comm]
   refine Finset.sum_congr rfl fun character _ => ?_
   have h0 : amounts turn weights (0, character) = (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-      ∑ x, conj (character x) * weights (0, x) := rfl
+      ∑ element, conj (character element) * weights (0, element) := rfl
   have h1 : amounts turn weights (1, character) = (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-      ∑ x, conj (character (turn x)) * weights (1, x) := rfl
+      ∑ element, conj (character (turn element)) * weights (1, element) := rfl
   simp only [← Finset.sum_mul, ← Finset.mul_sum]
   rw [h0, h1]
   field_simp

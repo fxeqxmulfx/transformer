@@ -28,25 +28,25 @@ variable {mode : Type*} [Fintype mode] {gain decay : ℝ} {weights : RoleWeights
 
 omit [Fintype mode] in
 /-- The size of the product at a place. -/
-lemma norm_sq_modeProduct (weights : RoleWeights mode) (k : mode) :
-    ‖modeProduct weights k‖ ^ 2 =
-      ‖weights (0, k)‖ ^ 2 * ‖weights (1, k)‖ ^ 2 * ‖weights (2, k)‖ ^ 2 := by
+lemma norm_sq_modeProduct (weights : RoleWeights mode) (place : mode) :
+    ‖modeProduct weights place‖ ^ 2 =
+      ‖weights (0, place)‖ ^ 2 * ‖weights (1, place)‖ ^ 2 * ‖weights (2, place)‖ ^ 2 := by
   rw [modeProduct, norm_mul, norm_mul]
   ring
 
 omit [Fintype mode] in
 /-- Where the unit writes, none of its three functions vanishes. -/
-lemma weight_ne_zero_of_product {k : mode} (alive : modeProduct weights k ≠ 0) (role : Fin 3) :
-    weights (role, k) ≠ 0 := by
-  rw [modeProduct_eq weights role k] at alive
+lemma weight_ne_zero_of_product {place : mode} (alive : modeProduct weights place ≠ 0)
+    (role : Fin 3) : weights (role, place) ≠ 0 := by
+  rw [modeProduct_eq weights role place] at alive
   exact left_ne_zero_of_mul alive
 
 /-- A unit that writes something has positive rates, even without decay. -/
-lemma roleRate_pos (decay_nonneg : 0 ≤ decay) {k : mode} (alive : modeProduct weights k ≠ 0)
+lemma roleRate_pos (decay_nonneg : 0 ≤ decay) {place : mode} (alive : modeProduct weights place ≠ 0)
     (role : Fin 3) : 0 < roleRate decay weights role := by
   have h : ∀ other, 0 < roleSquare weights other := fun other =>
     (pow_pos (norm_pos_iff.2 (weight_ne_zero_of_product alive other)) 2).trans_le
-      (sq_norm_le_roleSquare weights other k)
+      (sq_norm_le_roleSquare weights other place)
   exact add_pos_of_pos_of_nonneg (mul_pos (h _) (h _)) decay_nonneg
 
 variable [DecidableEq mode]
@@ -55,51 +55,52 @@ variable [DecidableEq mode]
 the same three heights and the same positive product, or all of them vanish. -/
 theorem critical_spread (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
     (critical : gradient (modeLoss gain decay) weights = 0)
-    (alive : ∃ k, modeProduct weights k ≠ 0) :
+    (alive : ∃ place, modeProduct weights place ≠ 0) :
     ∃ amount : ℝ, 0 < amount ∧ ∃ height : Fin 3 → ℝ, (∀ role, 0 < height role) ∧
-      ∀ k, (modeProduct weights k = amount ∧ ∀ role, ‖weights (role, k)‖ = height role) ∨
-        ∀ role, weights (role, k) = 0 := by
+      ∀ place,
+        (modeProduct weights place = amount ∧ ∀ role, ‖weights (role, place)‖ = height role) ∨
+        ∀ role, weights (role, place) = 0 := by
   obtain ⟨start, hstart⟩ := alive
   have hrate := roleRate_pos decay_nonneg hstart
   set rates := roleRate decay weights 0 * roleRate decay weights 1 * roleRate decay weights 2
     with hrates
   have hratespos : 0 < rates := mul_pos (mul_pos (hrate 0) (hrate 1)) (hrate 2)
-  have hproduct : ∀ k, modeProduct weights k ≠ 0 →
-      modeProduct weights k = ((rates / gain ^ 3 : ℝ) : ℂ) := fun k hk => by
-    obtain ⟨him, h0⟩ := critical_product gain_pos critical 0 k
-    have h1 := (critical_product gain_pos critical 1 k).2
-    have h2 := (critical_product gain_pos critical 2 k).2
-    have hsq := norm_sq_modeProduct weights k
+  have hproduct : ∀ place, modeProduct weights place ≠ 0 →
+      modeProduct weights place = ((rates / gain ^ 3 : ℝ) : ℂ) := fun place hplace => by
+    obtain ⟨him, h0⟩ := critical_product gain_pos critical 0 place
+    have h1 := (critical_product gain_pos critical 1 place).2
+    have h2 := (critical_product gain_pos critical 2 place).2
+    have hsq := norm_sq_modeProduct weights place
     rw [Complex.sq_norm, Complex.normSq_apply, him] at hsq
-    have hre : (modeProduct weights k).re ≠ 0 := fun hre => hk (Complex.ext hre him)
-    have hmain : rates * (modeProduct weights k).re ^ 2 =
-        gain ^ 3 * (modeProduct weights k).re ^ 3 := by
-      calc rates * (modeProduct weights k).re ^ 2 =
-          (roleRate decay weights 0 * ‖weights (0, k)‖ ^ 2) *
-            (roleRate decay weights 1 * ‖weights (1, k)‖ ^ 2) *
-            (roleRate decay weights 2 * ‖weights (2, k)‖ ^ 2) := by
+    have hre : (modeProduct weights place).re ≠ 0 := fun hre => hplace (Complex.ext hre him)
+    have hmain : rates * (modeProduct weights place).re ^ 2 =
+        gain ^ 3 * (modeProduct weights place).re ^ 3 := by
+      calc rates * (modeProduct weights place).re ^ 2 =
+          (roleRate decay weights 0 * ‖weights (0, place)‖ ^ 2) *
+            (roleRate decay weights 1 * ‖weights (1, place)‖ ^ 2) *
+            (roleRate decay weights 2 * ‖weights (2, place)‖ ^ 2) := by
               rw [hrates]
               linear_combination rates * hsq
         _ = _ := by rw [h0, h1, h2]; ring
-    have hvalue : (modeProduct weights k).re = rates / gain ^ 3 := by
+    have hvalue : (modeProduct weights place).re = rates / gain ^ 3 := by
       rw [eq_div_iff (by positivity)]
       have := mul_right_cancel₀ (pow_ne_zero 2 hre)
-        (show (modeProduct weights k).re * gain ^ 3 * (modeProduct weights k).re ^ 2 =
-          rates * (modeProduct weights k).re ^ 2 by rw [hmain]; ring)
+        (show (modeProduct weights place).re * gain ^ 3 * (modeProduct weights place).re ^ 2 =
+          rates * (modeProduct weights place).re ^ 2 by rw [hmain]; ring)
       exact this
     exact Complex.ext (by rw [Complex.ofReal_re, hvalue]) (by rw [Complex.ofReal_im, him])
   refine ⟨rates / gain ^ 3, by positivity, fun role =>
     √(gain * (rates / gain ^ 3) / roleRate decay weights role),
-    fun role => Real.sqrt_pos.2 (div_pos (by positivity) (hrate role)), fun k => ?_⟩
-  by_cases hk : modeProduct weights k = 0
+    fun role => Real.sqrt_pos.2 (div_pos (by positivity) (hrate role)), fun place => ?_⟩
+  by_cases hplace : modeProduct weights place = 0
   · right
     intro role
-    have h := (critical_product gain_pos critical role k).2
-    rw [hk, Complex.zero_re, mul_zero] at h
+    have h := (critical_product gain_pos critical role place).2
+    rw [hplace, Complex.zero_re, mul_zero] at h
     simpa [(hrate role).ne'] using h
-  · refine Or.inl ⟨hproduct k hk, fun role => ?_⟩
-    have h := (critical_product gain_pos critical role k).2
-    rw [hproduct k hk, Complex.ofReal_re] at h
+  · refine Or.inl ⟨hproduct place hplace, fun role => ?_⟩
+    have h := (critical_product gain_pos critical role place).2
+    rw [hproduct place hplace, Complex.ofReal_re] at h
     show _ = √(_ / _)
     rw [← h, mul_div_cancel_left₀ _ (hrate role).ne', Real.sqrt_sq (norm_nonneg _)]
 
@@ -108,40 +109,42 @@ example := critical_spread (by norm_num : (0 : ℝ) < 4) le_rfl critical_even_pa
 
 /-- **A critical unit that writes at two places is a strict saddle.** -/
 theorem isStrictSaddle_of_two (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
-    (critical : gradient (modeLoss gain decay) weights = 0) {k j : mode} (different : k ≠ j)
-    (first : modeProduct weights k ≠ 0) (second : modeProduct weights j ≠ 0) :
+    (critical : gradient (modeLoss gain decay) weights = 0) {grown shrunk : mode}
+    (different : grown ≠ shrunk) (first : modeProduct weights grown ≠ 0)
+    (second : modeProduct weights shrunk ≠ 0) :
     IsStrictSaddle (modeLoss gain decay) weights := by
   obtain ⟨amount, hamount, height, -, hall⟩ :=
-    critical_spread gain_pos decay_nonneg critical ⟨k, first⟩
-  have hk := (hall k).resolve_right fun h => first (by simp [modeProduct, h])
-  have hj := (hall j).resolve_right fun h => second (by simp [modeProduct, h])
+    critical_spread gain_pos decay_nonneg critical ⟨grown, first⟩
+  have hgrown := (hall grown).resolve_right fun h => first (by simp [modeProduct, h])
+  have hshrunk := (hall shrunk).resolve_right fun h => second (by simp [modeProduct, h])
   refine isStrictSaddle_of_scaleCurvature gain_pos critical
-    (fun place => if place = k then 1 else if place = j then -1 else 0) ?_
+    (fun place => if place = grown then 1 else if place = shrunk then -1 else 0) ?_
   have hsum : ∀ value : mode → ℝ,
-      ∑ place, (if place = k then (1 : ℝ) else if place = j then -1 else 0) * value place =
-        value k - value j := fun value => by
-    rw [← Finset.add_sum_erase _ _ (mem_univ k), Finset.sum_eq_single j]
+      ∑ place, (if place = grown then (1 : ℝ) else if place = shrunk then -1 else 0) * value place =
+        value grown - value shrunk := fun value => by
+    rw [← Finset.add_sum_erase _ _ (mem_univ grown), Finset.sum_eq_single shrunk]
     · simp [different.symm]
       ring
     · intro place hplace hne
       simp [(Finset.mem_erase.1 hplace).1, hne]
     · intro hne
       simp [different.symm] at hne
-  have hsquare : ∑ place, (if place = k then (1 : ℝ) else if place = j then -1 else 0) ^ 2 *
+  have hsquare : ∑ place,
+      (if place = grown then (1 : ℝ) else if place = shrunk then -1 else 0) ^ 2 *
       (modeProduct weights place).re = 2 * amount := by
-    rw [← Finset.add_sum_erase _ _ (mem_univ k), Finset.sum_eq_single j]
-    · simp [different.symm, hk.1, hj.1]
+    rw [← Finset.add_sum_erase _ _ (mem_univ grown), Finset.sum_eq_single shrunk]
+    · simp [different.symm, hgrown.1, hshrunk.1]
       ring
     · intro place hplace hne
       simp [(Finset.mem_erase.1 hplace).1, hne]
     · intro hne
       simp [different.symm] at hne
   unfold scaleCurvature
-  rw [hsum, hsum, hsum, hsquare, hk.2, hk.2, hk.2, hj.2, hj.2, hj.2]
+  rw [hsum, hsum, hsum, hsquare, hgrown.2, hgrown.2, hgrown.2, hshrunk.2, hshrunk.2, hshrunk.2]
   nlinarith [mul_pos gain_pos hamount]
 
 example : IsStrictSaddle (modeLoss 4 0) (WithLp.toLp 2 fun _ => 1 : RoleWeights (Fin 2)) :=
-  isStrictSaddle_of_two (by norm_num) le_rfl critical_even_pair (k := 0) (j := 1) (by decide)
-    (by simp [modeProduct]) (by simp [modeProduct])
+  isStrictSaddle_of_two (by norm_num) le_rfl critical_even_pair (grown := 0) (shrunk := 1)
+    (by decide) (by simp [modeProduct]) (by simp [modeProduct])
 
 end Transformer.TwoBases.SelfFound

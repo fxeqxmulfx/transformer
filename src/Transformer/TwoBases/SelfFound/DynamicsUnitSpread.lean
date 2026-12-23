@@ -31,11 +31,11 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 is a strict saddle when the set has two characters or more. -/
 theorem unit_critical_spread (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     {weights : RoleWeights G} (critical : gradient (unitLoss turn decay) weights = 0)
-    (writes : ∀ role, ∃ x, weights (role, x) ≠ 0) :
+    (writes : ∀ role, ∃ element, weights (role, element) ≠ 0) :
     ∃ characters : Finset (AddChar G ℂ), characters.Nonempty ∧
       ∃ (scale : Fin 3 → AddChar G ℂ → ℂ) (height : Fin 3 → ℝ) (amount : ℝ), 0 < amount ∧
-        (∀ role x, weights (role, x) =
-          ∑ character ∈ characters, scale role character * character (roleTurn turn role x)) ∧
+        (∀ role element, weights (role, element) =
+          ∑ character ∈ characters, scale role character * character (roleTurn turn role element)) ∧
         (∀ role, 0 < height role ∧
           ∀ character ∈ characters, ‖scale role character‖ = height role) ∧
         (∀ character ∈ characters,
@@ -48,8 +48,9 @@ theorem unit_critical_spread (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
   have hroot := sqrt_card_pos (G := G)
   have hsize : ∀ role, 0 < roleSquare (amounts turn weights) role := fun role => by
     rw [roleSquare_amounts]
-    obtain ⟨x, hx⟩ := writes role
-    exact (pow_pos (norm_pos_iff.2 hx) 2).trans_le (sq_norm_le_roleSquare weights role x)
+    obtain ⟨element, helement⟩ := writes role
+    exact (pow_pos (norm_pos_iff.2 helement) 2).trans_le
+      (sq_norm_le_roleSquare weights role element)
   have halive : ∃ character, modeProduct (amounts turn weights) character ≠ 0 := by
     by_contra h
     push Not at h
@@ -72,12 +73,12 @@ theorem unit_critical_spread (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
     (hall character).resolve_right fun hzero => h (by simp [modeProduct, hzero])
   refine ⟨univ.filter fun character => modeProduct (amounts turn weights) character ≠ 0, ?_,
     fun role character => (root : ℂ)⁻¹ * amounts turn weights (role, character),
-    fun role => root⁻¹ * height role, root⁻¹ ^ 3 * amount, by positivity, fun role x => ?_,
+    fun role => root⁻¹ * height role, root⁻¹ ^ 3 * amount, by positivity, fun role element => ?_,
     fun role => ⟨mul_pos (inv_pos.2 hroot) (hheight role), fun character h => ?_⟩,
     fun character h => ?_, fun h => ?_⟩
   · obtain ⟨character, h⟩ := halive
     exact ⟨character, (hmember character).2 h⟩
-  · rw [eq_sum_amounts turn weights role x, Finset.mul_sum]
+  · rw [eq_sum_amounts turn weights role element, Finset.mul_sum]
     refine (Finset.sum_subset_zero_on_sdiff (Finset.filter_subset _ _) (fun character h => ?_)
       fun character _ => by ring).symm
     have hzero : modeProduct (amounts turn weights) character = 0 := by

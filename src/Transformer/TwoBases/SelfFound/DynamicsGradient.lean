@@ -34,14 +34,16 @@ theorem analyticOnNhd_modeLoss (gain decay : ℝ) :
   have hsquare : ∀ role, AnalyticOnNhd ℝ
       (fun weights : RoleWeights mode => roleSquare weights role) Set.univ := fun role => by
     unfold roleSquare
-    refine Finset.analyticOnNhd_fun_sum _ fun k _ => ?_
+    refine Finset.analyticOnNhd_fun_sum _ fun place _ => ?_
     simp only [Complex.sq_norm, Complex.normSq_apply]
-    have hre := (Complex.reCLM.analyticOnNhd Set.univ).comp (hproj (role, k)) (Set.mapsTo_univ _ _)
-    have him := (Complex.imCLM.analyticOnNhd Set.univ).comp (hproj (role, k)) (Set.mapsTo_univ _ _)
+    have hre := (Complex.reCLM.analyticOnNhd Set.univ).comp (hproj (role, place))
+      (Set.mapsTo_univ _ _)
+    have him := (Complex.imCLM.analyticOnNhd Set.univ).comp (hproj (role, place))
+      (Set.mapsTo_univ _ _)
     exact (hre.mul hre).add (him.mul him)
   have hsum : AnalyticOnNhd ℝ (fun weights : RoleWeights mode =>
-      (∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re) Set.univ :=
-    (Complex.reCLM.analyticOnNhd Set.univ).comp (Finset.analyticOnNhd_fun_sum _ fun k _ =>
+      (∑ place, weights (0, place) * weights (1, place) * weights (2, place)).re) Set.univ :=
+    (Complex.reCLM.analyticOnNhd Set.univ).comp (Finset.analyticOnNhd_fun_sum _ fun place _ =>
       ((hproj _).mul (hproj _)).mul (hproj _)) (Set.mapsTo_univ _ _)
   exact ((analyticOnNhd_const.mul (((hsquare 0).mul (hsquare 1)).mul (hsquare 2))).sub
     (analyticOnNhd_const.mul hsum)).add
@@ -50,29 +52,30 @@ theorem analyticOnNhd_modeLoss (gain decay : ℝ) :
 /-- **The gradient of the loss at one weight**: the weight shrinks at the rate of its role and is
 pulled to the conjugate of the product of the other two weights at the same place. -/
 theorem gradient_modeLoss_apply (gain decay : ℝ) (weights : RoleWeights mode) (role : Fin 3)
-    (k : mode) :
-    gradient (modeLoss gain decay) weights (role, k) =
-      roleRate decay weights role * weights (role, k) -
-        gain * conj (weights (role + 1, k) * weights (role + 2, k)) := by
+    (place : mode) :
+    gradient (modeLoss gain decay) weights (role, place) =
+      roleRate decay weights role * weights (role, place) -
+        gain * conj (weights (role + 1, place) * weights (role + 2, place)) := by
   have hf : DifferentiableAt ℝ (modeLoss gain decay) weights :=
     ((analyticOnNhd_modeLoss gain decay).contDiff (n := 1)).differentiable one_ne_zero weights
-  have key : ∀ value : ℂ, (conj (gradient (modeLoss gain decay) weights (role, k)) * value).re =
-      ((roleRate decay weights role * conj (weights (role, k)) -
-          gain * (weights (role + 1, k) * weights (role + 2, k))) * value).re := fun value => by
+  have key : ∀ value : ℂ, (conj (gradient (modeLoss gain decay) weights (role, place)) * value).re =
+      ((roleRate decay weights role * conj (weights (role, place)) -
+          gain * (weights (role + 1, place) * weights (role + 2, place))) * value).re :=
+      fun value => by
     have hline : HasDerivAt (fun time : ℝ =>
-        weights + time • EuclideanSpace.single (role, k) value)
-        (EuclideanSpace.single (role, k) value) 0 := by
+        weights + time • EuclideanSpace.single (role, place) value)
+        (EuclideanSpace.single (role, place) value) 0 := by
       simpa using ((hasDerivAt_id (0 : ℝ)).smul_const
-        (EuclideanSpace.single (role, k) value)).const_add weights
+        (EuclideanSpace.single (role, place) value)).const_add weights
     have h1 := (hasGradientAt_iff_hasFDerivAt.1 hf.hasGradientAt).comp_hasDerivAt_of_eq 0 hline
       (by simp)
     have h2 := (((hasDerivAt_id (0 : ℝ)).mul_const
-      ((roleRate decay weights role * conj (weights (role, k)) -
-          gain * (weights (role + 1, k) * weights (role + 2, k))) * value).re).const_add
+      ((roleRate decay weights role * conj (weights (role, place)) -
+          gain * (weights (role + 1, place) * weights (role + 2, place))) * value).re).const_add
         (modeLoss gain decay weights)).add (((hasDerivAt_id (0 : ℝ)).pow 2).mul_const
           (roleRate decay weights role / 2 * ‖value‖ ^ 2))
     have h3 := h1.unique (h2.congr_of_eventuallyEq (Filter.Eventually.of_forall fun time =>
-      modeLoss_add_single gain decay weights role k value time))
+      modeLoss_add_single gain decay weights role place value time))
     rw [toDual_apply_apply, inner_single] at h3
     simpa using h3
   have h1 := key 1

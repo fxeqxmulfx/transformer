@@ -28,33 +28,36 @@ variable {mode : Type*} [Fintype mode] {gain decay : ℝ} {weights : RoleWeights
 
 section Settled
 
-variable {k : mode} {amount : ℝ}
+variable {place : mode} {amount : ℝ}
 
 /-- The squared size of each function of a settled unit. -/
-lemma SettledOn.roleSquare_eq (settled : SettledOn gain decay weights k amount) (role : Fin 3) :
-    roleSquare weights role = ‖weights (role, k)‖ ^ 2 :=
-  Finset.sum_eq_single k (fun j _ hj => by simp [settled.elsewhere role j hj]) (by simp)
+lemma SettledOn.roleSquare_eq (settled : SettledOn gain decay weights place amount) (role : Fin 3) :
+    roleSquare weights role = ‖weights (role, place)‖ ^ 2 :=
+  Finset.sum_eq_single place (fun other _ hother => by simp [settled.elsewhere role other hother])
+    (by simp)
 
 /-- The product of the three squared sizes of a settled unit. -/
-lemma SettledOn.square_product (settled : SettledOn gain decay weights k amount) :
+lemma SettledOn.square_product (settled : SettledOn gain decay weights place amount) :
     roleSquare weights 0 * roleSquare weights 1 * roleSquare weights 2 = amount ^ 2 := by
   rw [settled.roleSquare_eq, settled.roleSquare_eq, settled.roleSquare_eq, ← norm_sq_modeProduct,
     settled.product, Complex.norm_real, Real.norm_eq_abs, sq_abs]
 
 /-- The loss of a settled unit. -/
-theorem SettledOn.modeLoss_eq (settled : SettledOn gain decay weights k amount) :
+theorem SettledOn.modeLoss_eq (settled : SettledOn gain decay weights place amount) :
     modeLoss gain decay weights = amount * (gain - 2 * amount) / 2 := by
-  have hsum : ∑ j, weights (0, j) * weights (1, j) * weights (2, j) = amount := by
+  have hsum : ∑ other, weights (0, other) * weights (1, other) * weights (2, other) = amount := by
     rw [← settled.product]
-    exact Finset.sum_eq_single k (fun j _ hj => by simp [settled.elsewhere _ j hj]) (by simp)
+    exact Finset.sum_eq_single place
+      (fun other _ hother => by simp [settled.elsewhere _ other hother]) (by simp)
   rw [modeLoss, hsum, settled.square_product, Complex.ofReal_re, settled.roleSquare_eq,
     settled.roleSquare_eq, settled.roleSquare_eq]
   linear_combination (settled.balance 0 + settled.balance 1 + settled.balance 2) / 2
 
 omit [Fintype mode] in
 /-- The amount of a settled unit is positive. -/
-lemma SettledOn.amount_pos (gain_pos : 0 < gain) (settled : SettledOn gain decay weights k amount) :
-    0 < amount := by linarith [settled.large]
+lemma SettledOn.amount_pos (gain_pos : 0 < gain)
+    (settled : SettledOn gain decay weights place amount) : 0 < amount := by
+  linarith [settled.large]
 
 example : modeLoss 1 0 (WithLp.toLp 2 fun place => if place.2 = 0 then 1 else 0 :
     RoleWeights (Fin 2)) = -1 / 2 := by
@@ -62,7 +65,7 @@ example : modeLoss 1 0 (WithLp.toLp 2 fun place => if place.2 = 0 then 1 else 0 
   norm_num
 
 /-- **Without decay a settled unit is a global minimum.** -/
-theorem SettledOn.isMinOn (gain_pos : 0 < gain) (settled : SettledOn gain 0 weights k amount) :
+theorem SettledOn.isMinOn (gain_pos : 0 < gain) (settled : SettledOn gain 0 weights place amount) :
     IsMinOn (modeLoss gain 0) Set.univ weights := by
   have hamount : amount = gain := by
     have h := settled.balance 0
@@ -79,7 +82,7 @@ example := settledOn_first.isMinOn one_pos
 unit, the bound of `meanSize_le_modeLoss` exceeds the loss at `s` by `(t - s)²` times a function
 that is positive at `t = s` when `4 s³ > gain`. -/
 theorem SettledOn.isLocalMin (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
-    (settled : SettledOn gain decay weights k amount) :
+    (settled : SettledOn gain decay weights place amount) :
     IsLocalMin (modeLoss gain decay) weights := by
   rcases decay_nonneg.eq_or_lt with h | decay_pos
   · subst h
@@ -155,17 +158,18 @@ theorem not_isLocalMin_zero [Nonempty mode] (gain_pos : 0 < gain) :
     ¬ IsLocalMin (modeLoss gain 0) (0 : RoleWeights mode) := by
   classical
   intro h
-  obtain ⟨k⟩ := ‹Nonempty mode›
+  obtain ⟨chosen⟩ := ‹Nonempty mode›
   set ray : ℝ → RoleWeights mode := fun time =>
-    WithLp.toLp 2 fun place => if place.2 = k then (time : ℂ) else 0 with hray
+    WithLp.toLp 2 fun place => if place.2 = chosen then (time : ℂ) else 0 with hray
   have hvalue : ∀ time, modeLoss gain 0 (ray time) = 1 / 2 * time ^ 6 - gain * time ^ 3 := by
     intro time
     have hsquare : ∀ role, roleSquare (ray time) role = time ^ 2 := fun role => by
       unfold roleSquare
-      rw [Finset.sum_eq_single k (fun j _ hj => by simp [hray, hj]) (by simp)]
+      rw [Finset.sum_eq_single chosen (fun other _ hother => by simp [hray, hother]) (by simp)]
       simp [hray]
-    have hsum : (∑ j, ray time (0, j) * ray time (1, j) * ray time (2, j)).re = time ^ 3 := by
-      rw [Finset.sum_eq_single k (fun j _ hj => by simp [hray, hj]) (by simp)]
+    have hsum : (∑ other, ray time (0, other) * ray time (1, other) * ray time (2, other)).re =
+        time ^ 3 := by
+      rw [Finset.sum_eq_single chosen (fun other _ hother => by simp [hray, hother]) (by simp)]
       simp only [hray, ite_true]
       norm_cast
       ring
@@ -178,7 +182,7 @@ theorem not_isLocalMin_zero [Nonempty mode] (gain_pos : 0 < gain) :
     rw [← h0]
     refine (Continuous.tendsto ?_ 0).mono_left nhdsWithin_le_nhds
     refine (PiLp.continuous_toLp 2 _).comp (continuous_pi fun place => ?_)
-    by_cases hplace : place.2 = k <;> simp only [hplace, ite_true, ite_false] <;> fun_prop
+    by_cases hplace : place.2 = chosen <;> simp only [hplace, ite_true, ite_false] <;> fun_prop
   have hsmall : ∀ᶠ time : ℝ in 𝓝[>] 0, time < min 1 gain :=
     nhdsWithin_le_nhds (gt_mem_nhds (by positivity))
   obtain ⟨time, ⟨hle, hlt⟩, hpos⟩ := ((hcontinuous.eventually h).and hsmall |>.and

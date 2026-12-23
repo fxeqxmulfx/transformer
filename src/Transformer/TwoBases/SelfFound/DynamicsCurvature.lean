@@ -12,7 +12,6 @@ saddle when the loss, read along one line through it, has a negative square term
 of degree six.
 -/
 
-
 @[expose] public section
 
 namespace Transformer.TwoBases.SelfFound
@@ -72,7 +71,7 @@ theorem isStrictSaddle_of_line {space : Type*} [NormedAddCommGroup space]
   linarith
 
 /-- The origin is a strict saddle of `x ^ 4 - x ^ 2`, along the line itself. -/
-example : IsStrictSaddle (fun x : ℝ => x ^ 4 - x ^ 2) 0 :=
+example : IsStrictSaddle (fun point : ℝ => point ^ 4 - point ^ 2) 0 :=
   isStrictSaddle_of_line (by fun_prop) (direction := 1) (by rw [gradient_eq_deriv']; simp)
     (second := -1) (third := 0) (fourth := 1) (fifth := 0) (sixth := 0) (by norm_num)
     fun time => by simp; ring

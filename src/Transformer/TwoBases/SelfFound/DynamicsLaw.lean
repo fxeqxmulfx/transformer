@@ -45,8 +45,8 @@ lemma continuous_gap : Continuous fun weights : RoleWeights index =>
 lemma volume_unevenBall_ne_zero [Nonempty index] :
     volume (unevenBall : Set (RoleWeights index)) ≠ 0 := by
   classical
-  obtain ⟨k⟩ := ‹Nonempty index›
-  set center : RoleWeights index := EuclideanSpace.single (0, k) (3 / 4 : ℂ) with hcenter
+  obtain ⟨place⟩ := ‹Nonempty index›
+  set center : RoleWeights index := EuclideanSpace.single (0, place) (3 / 4 : ℂ) with hcenter
   have hopen : IsOpen {weights : RoleWeights index | ‖weights‖ < 1 ∧
       1 / 4 < |roleSquare weights 0 - roleSquare weights 1|} :=
     (isOpen_lt (f := fun weights : RoleWeights index => ‖weights‖) continuous_norm
@@ -55,10 +55,10 @@ lemma volume_unevenBall_ne_zero [Nonempty index] :
   have hsizes : roleSquare center 0 = 9 / 16 ∧ roleSquare center 1 = 0 := by
     constructor
     · unfold roleSquare
-      rw [Finset.sum_eq_single k (fun j _ hj => by simp [hcenter, hj]) (by simp)]
+      rw [Finset.sum_eq_single place (fun other _ hother => by simp [hcenter, hother]) (by simp)]
       simp [hcenter]
       norm_num
-    · exact (roleSquare_eq_zero_iff center 1).2 fun j => by simp [hcenter]
+    · exact (roleSquare_eq_zero_iff center 1).2 fun other => by simp [hcenter]
   have hinside : {weights : RoleWeights index | ‖weights‖ < 1 ∧
       1 / 4 < |roleSquare weights 0 - roleSquare weights 1|} ⊆ unevenBall :=
     fun weights hweights => ⟨hweights.1.le, hweights.2.le⟩
@@ -66,7 +66,7 @@ lemma volume_unevenBall_ne_zero [Nonempty index] :
     (measure_mono_null hinside hzero)
   · refine lt_of_pow_lt_pow_left₀ 2 zero_le_one ?_
     have hthird : roleSquare center 2 = 0 :=
-      (roleSquare_eq_zero_iff center 2).2 fun j => by simp [hcenter]
+      (roleSquare_eq_zero_iff center 2).2 fun other => by simp [hcenter]
     rw [norm_sq_eq_roleSquare, hsizes.1, hsizes.2, hthird]
     norm_num
   · rw [hsizes.1, hsizes.2]

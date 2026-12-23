@@ -112,7 +112,7 @@ theorem descent_settles [DecidableEq mode] (gain_pos : 0 < gain) (decay_nonneg :
         Tendsto (fun step => (gradientStep (modeLoss gain decay) rate)^[step] start) atTop
           (𝓝 limit) ∧
         modeLoss gain decay limit ≤ modeLoss gain decay start ∧
-        (limit = 0 ∨ ∃ k amount, SettledOn gain decay limit k amount) ∧
+        (limit = 0 ∨ ∃ place amount, SettledOn gain decay limit place amount) ∧
         (decay = 0 → gap ≤ |roleSquare start 0 - roleSquare start 1| → limit ≠ 0) := by
   have hcontinuous : Continuous (modeLoss (mode := mode) gain decay) :=
     ((analyticOnNhd_modeLoss gain decay).contDiff (n := 1)).continuous

@@ -116,17 +116,17 @@ theorem CarriesCharacter.turned {turn : G ≃+ G} {decay strength : ℝ} {weight
     CarriesCharacter turn decay
       (turnPhases (characterPhase turn other) (norm_characterPhase turn other) weights)
       (character + other) strength scale where
-  first x := by
+  first element := by
     rw [turnPhases_apply, carries.first, AddChar.add_apply]
-    show other x * _ = _
+    show other element * _ = _
     ring
-  second y := by
+  second element := by
     rw [turnPhases_apply, carries.second, AddChar.add_apply]
-    show other (turn y) * _ = _
+    show other (turn element) * _ = _
     ring
-  answer z := by
+  answer element := by
     rw [turnPhases_apply, carries.answer, AddChar.add_apply, map_mul]
-    show other (-z) * _ = _
+    show other (-element) * _ = _
     rw [AddChar.map_neg_eq_conj]
     ring
   product := carries.product
@@ -153,7 +153,7 @@ theorem CarriesCharacter.unique {turn : G ≃+ G} {decay firstStrength secondStr
     · have : firstStrength = 0 := by exact_mod_cast h
       linarith
     · exact Fintype.card_ne_zero (by exact_mod_cast h)
-  refine DFunLike.ext _ _ fun x => mul_left_cancel₀ hne ?_
+  refine DFunLike.ext _ _ fun element => mul_left_cancel₀ hne ?_
   rw [← one.first, two.first, hequal]
 
 example := (carries_plain (AddEquiv.refl (ZMod 97)) 0).unique

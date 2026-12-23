@@ -82,39 +82,39 @@ variable [DecidableEq mode]
 /-- One weight along the flow. -/
 lemma flow_place_hasDerivAt {time : ℝ}
     (solves : HasDerivAt curve (-gradient (modeLoss gain decay) (curve time)) time)
-    (role : Fin 3) (k : mode) :
-    HasDerivAt (fun time => curve time (role, k))
-      (gain * conj (curve time (role + 1, k) * curve time (role + 2, k)) -
-        roleRate decay (curve time) role * curve time (role, k)) time := by
-  refine (flow_weight_hasDerivAt solves (role, k)).congr_deriv ?_
+    (role : Fin 3) (place : mode) :
+    HasDerivAt (fun time => curve time (role, place))
+      (gain * conj (curve time (role + 1, place) * curve time (role + 2, place)) -
+        roleRate decay (curve time) role * curve time (role, place)) time := by
+  refine (flow_weight_hasDerivAt solves (role, place)).congr_deriv ?_
   rw [PiLp.neg_apply, gradient_modeLoss_apply]
   ring
 
 /-- The squared size of one weight along the flow. -/
 lemma flow_norm_sq_hasDerivAt {time : ℝ}
     (solves : HasDerivAt curve (-gradient (modeLoss gain decay) (curve time)) time)
-    (role : Fin 3) (k : mode) :
-    HasDerivAt (fun time => ‖curve time (role, k)‖ ^ 2)
-      (2 * (gain * (modeProduct (curve time) k).re -
-        roleRate decay (curve time) role * ‖curve time (role, k)‖ ^ 2)) time := by
-  refine (hasDerivAt_norm_sq (flow_place_hasDerivAt solves role k)).congr_deriv ?_
-  rw [modeProduct_eq (curve time) role k, Complex.sq_norm, Complex.normSq_apply]
+    (role : Fin 3) (place : mode) :
+    HasDerivAt (fun time => ‖curve time (role, place)‖ ^ 2)
+      (2 * (gain * (modeProduct (curve time) place).re -
+        roleRate decay (curve time) role * ‖curve time (role, place)‖ ^ 2)) time := by
+  refine (hasDerivAt_norm_sq (flow_place_hasDerivAt solves role place)).congr_deriv ?_
+  rw [modeProduct_eq (curve time) role place, Complex.sq_norm, Complex.normSq_apply]
   simp only [Complex.mul_re, Complex.mul_im, Complex.sub_re, Complex.sub_im, Complex.conj_re,
     Complex.conj_im, Complex.ofReal_re, Complex.ofReal_im]
   ring
 
 /-- **The product at one place along the flow.** -/
 lemma flow_product_hasDerivAt {time : ℝ}
-    (solves : HasDerivAt curve (-gradient (modeLoss gain decay) (curve time)) time) (k : mode) :
-    HasDerivAt (fun time => modeProduct (curve time) k)
-      (((gain * (‖curve time (1, k)‖ ^ 2 * ‖curve time (2, k)‖ ^ 2 +
-          ‖curve time (2, k)‖ ^ 2 * ‖curve time (0, k)‖ ^ 2 +
-          ‖curve time (0, k)‖ ^ 2 * ‖curve time (1, k)‖ ^ 2) : ℝ) : ℂ) -
+    (solves : HasDerivAt curve (-gradient (modeLoss gain decay) (curve time)) time) (place : mode) :
+    HasDerivAt (fun time => modeProduct (curve time) place)
+      (((gain * (‖curve time (1, place)‖ ^ 2 * ‖curve time (2, place)‖ ^ 2 +
+          ‖curve time (2, place)‖ ^ 2 * ‖curve time (0, place)‖ ^ 2 +
+          ‖curve time (0, place)‖ ^ 2 * ‖curve time (1, place)‖ ^ 2) : ℝ) : ℂ) -
         ((roleRate decay (curve time) 0 + roleRate decay (curve time) 1 +
-          roleRate decay (curve time) 2 : ℝ) : ℂ) * modeProduct (curve time) k) time := by
-  have h0 := flow_place_hasDerivAt solves 0 k
-  have h1 := flow_place_hasDerivAt solves 1 k
-  have h2 := flow_place_hasDerivAt solves 2 k
+          roleRate decay (curve time) 2 : ℝ) : ℂ) * modeProduct (curve time) place) time := by
+  have h0 := flow_place_hasDerivAt solves 0 place
+  have h1 := flow_place_hasDerivAt solves 1 place
+  have h2 := flow_place_hasDerivAt solves 2 place
   refine ((h0.mul h1).mul h2).congr_deriv ?_
   have h01 : (0 : Fin 3) + 1 = 1 := rfl
   have h02 : (0 : Fin 3) + 2 = 2 := rfl
@@ -137,17 +137,17 @@ lemma flow_continuousOn
 /-- **The phases align**: the imaginary part of the product at a place dies out at the rate of the
 three roles together, from every start. -/
 theorem flow_product_im
-    (solves : IsTrainingFlow (modeLoss gain decay) curve) (k : mode) {time : ℝ}
+    (solves : IsTrainingFlow (modeLoss gain decay) curve) (place : mode) {time : ℝ}
     (time_nonneg : 0 ≤ time) :
-    (modeProduct (curve time) k).im = (modeProduct (curve 0) k).im *
+    (modeProduct (curve time) place).im = (modeProduct (curve 0) place).im *
       Real.exp (-∫ moment in (0 : ℝ)..time, (roleRate decay (curve moment) 0 +
         roleRate decay (curve moment) 1 + roleRate decay (curve moment) 2)) := by
-  refine eq_mul_exp_of_hasDerivAt (value := fun time => (modeProduct (curve time) k).im)
+  refine eq_mul_exp_of_hasDerivAt (value := fun time => (modeProduct (curve time) place).im)
     ((((continuous_roleRate decay 0).add (continuous_roleRate decay 1)).add
       (continuous_roleRate decay 2)).comp_continuousOn (flow_continuousOn solves))
     (fun time htime => ?_) time_nonneg
   refine (Complex.imCLM.hasFDerivAt.comp_hasDerivAt time
-    (flow_product_hasDerivAt (solves time htime) k)).congr_deriv ?_
+    (flow_product_hasDerivAt (solves time htime) place)).congr_deriv ?_
   simp only [Complex.imCLM_apply, Complex.sub_im, Complex.ofReal_im, Complex.im_ofReal_mul,
     Function.comp_apply, Pi.add_apply]
   ring

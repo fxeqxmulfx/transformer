@@ -31,47 +31,47 @@ variable {mode : Type*} [Fintype mode] [DecidableEq mode] {gain decay : ℝ}
 /-- The size at one place of an even start grows by the labels and shrinks at the common rate. -/
 lemma flow_size_hasDerivAt (gain_nonneg : 0 ≤ gain) (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve) {time : ℝ}
-    (time_nonneg : 0 ≤ time) (k : mode) :
-    HasDerivAt (fun time => ‖curve time (0, k)‖ ^ 2)
-      (2 * (gain * ‖curve time (0, k)‖ ^ 3 -
-        roleRate decay (curve time) 0 * ‖curve time (0, k)‖ ^ 2)) time := by
+    (time_nonneg : 0 ≤ time) (place : mode) :
+    HasDerivAt (fun time => ‖curve time (0, place)‖ ^ 2)
+      (2 * (gain * ‖curve time (0, place)‖ ^ 3 -
+        roleRate decay (curve time) 0 * ‖curve time (0, place)‖ ^ 2)) time := by
   have h := flow_even gain_nonneg start solves time_nonneg
-  rw [← product_eq_cube (fun role => h.even role k) (h.aligned k)]
-  exact flow_norm_sq_hasDerivAt (solves time time_nonneg) 0 k
+  rw [← product_eq_cube (fun role => h.even role place) (h.aligned place)]
+  exact flow_norm_sq_hasDerivAt (solves time time_nonneg) 0 place
 
 /-- A place that starts empty stays empty, and one that does not never empties. -/
 lemma flow_size_pos_iff (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
     (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve) {time : ℝ}
-    (time_nonneg : 0 ≤ time) (k : mode) :
-    0 < ‖curve time (0, k)‖ ↔ 0 < ‖curve 0 (0, k)‖ := by
+    (time_nonneg : 0 ≤ time) (place : mode) :
+    0 < ‖curve time (0, place)‖ ↔ 0 < ‖curve 0 (0, place)‖ := by
   have hrate := (continuous_roleRate (mode := mode) decay 0).comp_continuousOn
     (flow_continuousOn solves)
-  have hsize : ContinuousOn (fun time => ‖curve time (0, k)‖) (Set.Ici 0) := fun time htime =>
-    (flow_weight_hasDerivAt (solves time htime) (0, k)).continuousAt.norm.continuousWithinAt
+  have hsize : ContinuousOn (fun time => ‖curve time (0, place)‖) (Set.Ici 0) := fun time htime =>
+    (flow_weight_hasDerivAt (solves time htime) (0, place)).continuousAt.norm.continuousWithinAt
   constructor
   · intro hpos
     by_contra hzero
-    have hzero' : ‖curve 0 (0, k)‖ = 0 := le_antisymm (not_lt.1 hzero) (norm_nonneg _)
-    have h := mul_exp_le_of_hasDerivAt (value := fun time => -‖curve time (0, k)‖ ^ 2)
-      (rate := fun time => -(2 * gain * ‖curve time (0, k)‖))
+    have hzero' : ‖curve 0 (0, place)‖ = 0 := le_antisymm (not_lt.1 hzero) (norm_nonneg _)
+    have h := mul_exp_le_of_hasDerivAt (value := fun time => -‖curve time (0, place)‖ ^ 2)
+      (rate := fun time => -(2 * gain * ‖curve time (0, place)‖))
       ((continuousOn_const.mul hsize).neg)
-      (fun time htime => (flow_size_hasDerivAt gain_nonneg start solves htime k).neg)
+      (fun time htime => (flow_size_hasDerivAt gain_nonneg start solves htime place).neg)
       (fun time htime => by
         have := mul_nonneg (roleRate_nonneg decay_nonneg (curve time) 0)
-          (sq_nonneg ‖curve time (0, k)‖)
+          (sq_nonneg ‖curve time (0, place)‖)
         nlinarith) time_nonneg
     simp only [hzero'] at h
     norm_num at h
     rw [h] at hpos
     simp at hpos
   · intro hpos
-    have h := mul_exp_le_of_hasDerivAt (value := fun time => ‖curve time (0, k)‖ ^ 2)
+    have h := mul_exp_le_of_hasDerivAt (value := fun time => ‖curve time (0, place)‖ ^ 2)
       (rate := fun time => 2 * roleRate decay (curve time) 0)
       (continuousOn_const.mul hrate)
-      (fun time htime => flow_size_hasDerivAt gain_nonneg start solves htime k)
+      (fun time htime => flow_size_hasDerivAt gain_nonneg start solves htime place)
       (fun time _ => by
-        have := mul_nonneg gain_nonneg (pow_nonneg (norm_nonneg (curve time (0, k))) 3)
+        have := mul_nonneg gain_nonneg (pow_nonneg (norm_nonneg (curve time (0, place))) 3)
         linarith) time_nonneg
     have h2 := (mul_pos (pow_pos hpos 2) (Real.exp_pos _)).trans_le h
     exact norm_pos_iff.2 fun hzero => by simp [hzero] at h2
@@ -81,10 +81,10 @@ by the exponential of the common rate summed over time. -/
 theorem race_exact (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
     (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve) {time : ℝ}
-    (time_nonneg : 0 ≤ time) {k j : mode} (first : 0 < ‖curve 0 (0, k)‖)
-    (second : 0 < ‖curve 0 (0, j)‖) :
-    1 / ‖curve time (0, j)‖ - 1 / ‖curve time (0, k)‖ =
-      (1 / ‖curve 0 (0, j)‖ - 1 / ‖curve 0 (0, k)‖) *
+    (time_nonneg : 0 ≤ time) {leader other : mode} (first : 0 < ‖curve 0 (0, leader)‖)
+    (second : 0 < ‖curve 0 (0, other)‖) :
+    1 / ‖curve time (0, other)‖ - 1 / ‖curve time (0, leader)‖ =
+      (1 / ‖curve 0 (0, other)‖ - 1 / ‖curve 0 (0, leader)‖) *
         Real.exp (∫ moment in (0 : ℝ)..time, roleRate decay (curve moment) 0) := by
   have hrate := (continuous_roleRate (mode := mode) decay 0).comp_continuousOn
     (flow_continuousOn solves)
@@ -105,9 +105,10 @@ theorem race_exact (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
       field_simp
       ring
   have h := eq_mul_exp_of_hasDerivAt
-    (value := fun time => 1 / ‖curve time (0, j)‖ - 1 / ‖curve time (0, k)‖)
+    (value := fun time => 1 / ‖curve time (0, other)‖ - 1 / ‖curve time (0, leader)‖)
     (rate := fun time => -roleRate decay (curve time) 0) hrate.neg (fun time htime => by
-      refine ((hinverse j second time htime).sub (hinverse k first time htime)).congr_deriv ?_
+      refine ((hinverse other second time htime).sub
+        (hinverse leader first time htime)).congr_deriv ?_
       ring) time_nonneg
   simpa only [intervalIntegral.integral_neg, neg_neg] using h
 

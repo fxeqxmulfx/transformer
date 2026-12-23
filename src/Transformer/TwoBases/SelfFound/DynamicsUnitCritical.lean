@@ -79,8 +79,7 @@ example := unit_critical_cases (AddEquiv.refl (ZMod 97)) (decay := 1) zero_le_on
     rw [gradient, h.fderiv_eq_zero, map_zero])
 
 /-- **A unit that carries one character is a local minimum.** -/
-theorem CarriesCharacter.isLocalMin
- {turn : G ≃+ G} {decay : ℝ} (decay_nonneg : 0 ≤ decay)
+theorem CarriesCharacter.isLocalMin {turn : G ≃+ G} {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     {weights : RoleWeights G} {character : AddChar G ℂ} {strength : ℝ} {scale : Fin 3 → ℂ}
     (carries : CarriesCharacter turn decay weights character strength scale) :
     IsLocalMin (unitLoss turn decay) weights :=

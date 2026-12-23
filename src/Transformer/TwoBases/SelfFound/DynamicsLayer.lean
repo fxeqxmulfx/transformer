@@ -31,9 +31,9 @@ theorem sum_scores_of_carries {turn : G ≃+ G} {units : AddChar G ℂ → RoleW
     {scale : AddChar G ℂ → Fin 3 → ℂ}
     (carries : ∀ character, CarriesCharacter turn 0 (units character) character 1 (scale character))
     (first second answer : G) :
-    unitScores (fun character x => units character (0, x))
-        (fun character y => units character (1, y))
-        (fun character z => units character (2, z)) first second answer =
+    unitScores (fun character element => units character (0, element))
+        (fun character element => units character (1, element))
+        (fun character element => units character (2, element)) first second answer =
       if answer = first + turn second then 1 else 0 := by
   have hcard : (Fintype.card G : ℂ) ≠ 0 := Nat.cast_ne_zero.2 Fintype.card_ne_zero
   simp only [unitScores, fun character => (carries character).scores first second answer,
@@ -51,8 +51,9 @@ theorem fitsLabels_of_carries {units : AddChar G ℂ → RoleWeights G}
     {scale : AddChar G ℂ → Fin 3 → ℂ}
     (carries : ∀ character,
       CarriesCharacter (AddEquiv.refl G) 0 (units character) character 1 (scale character)) :
-    FitsLabels (fun character x => units character (0, x))
-      (fun character y => units character (1, y)) (fun character z => units character (2, z)) :=
+    FitsLabels (fun character element => units character (0, element))
+      (fun character element => units character (1, element))
+      (fun character element => units character (2, element)) :=
   fun first second answer => sum_scores_of_carries carries first second answer
 
 example := fitsLabels_of_carries fun character => carries_plain (AddEquiv.refl (ZMod 97)) character

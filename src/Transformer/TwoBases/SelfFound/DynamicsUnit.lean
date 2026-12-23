@@ -34,8 +34,9 @@ scores of a layer with this one unit, on all questions and all candidate answers
 The weights of the unit are three functions on the group and nothing else is given to it. -/
 noncomputable def unitLoss (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeights G) : ℝ :=
   1 / 2 * ∑ first, ∑ second, ∑ answer,
-      ‖unitScores (fun (_ : Fin 1) x => weights (0, x)) (fun _ y => weights (1, y))
-          (fun _ z => weights (2, z)) first second answer -
+      ‖unitScores (fun (_ : Fin 1) element => weights (0, element))
+          (fun _ element => weights (1, element))
+          (fun _ element => weights (2, element)) first second answer -
         if answer = first + turn second then 1 else 0‖ ^ 2 +
     decay / 2 * ‖weights‖ ^ 2
 
@@ -83,26 +84,27 @@ characters, each divided by `√|G|` so that they have size `1`, read by each ro
 its place. -/
 noncomputable def amounts (turn : G ≃+ G) (weights : RoleWeights G) : RoleWeights (AddChar G ℂ) :=
   WithLp.toLp 2 fun place => (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-    ∑ x, conj (place.2 (roleTurn turn place.1 x)) * weights (place.1, x)
+    ∑ element, conj (place.2 (roleTurn turn place.1 element)) * weights (place.1, element)
 
 /-- **Every function is the sum of its characters**, in their amounts. -/
-lemma eq_sum_amounts (turn : G ≃+ G) (weights : RoleWeights G) (role : Fin 3) (x : G) :
-    weights (role, x) = (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-      ∑ character : AddChar G ℂ, character (roleTurn turn role x) *
+lemma eq_sum_amounts (turn : G ≃+ G) (weights : RoleWeights G) (role : Fin 3) (element : G) :
+    weights (role, element) = (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+      ∑ character : AddChar G ℂ, character (roleTurn turn role element) *
         amounts turn weights (role, character) := by
   have hroot : ((√(Fintype.card G : ℝ) : ℝ) : ℂ) ≠ 0 := by
     exact_mod_cast (sqrt_card_pos (G := G)).ne'
   simp only [amounts, Finset.mul_sum]
   rw [Finset.sum_comm]
-  have h : ∀ y, ∑ character : AddChar G ℂ, (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-      (character (roleTurn turn role x) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-        (conj (character (roleTurn turn role y)) * weights (role, y)))) =
-      if x = y then weights (role, y) else 0 := fun y => by
-    have h1 := sum_character_mul_conj (roleTurn turn role x) (roleTurn turn role y)
+  have h : ∀ another, ∑ character : AddChar G ℂ, (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+      (character (roleTurn turn role element) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+        (conj (character (roleTurn turn role another)) * weights (role, another)))) =
+      if element = another then weights (role, another) else 0 := fun another => by
+    have h1 := sum_character_mul_conj (roleTurn turn role element) (roleTurn turn role another)
     simp only [(roleTurn turn role).injective.eq_iff] at h1
-    calc _ = (√(Fintype.card G : ℝ) : ℂ)⁻¹ * (√(Fintype.card G : ℝ) : ℂ)⁻¹ * weights (role, y) *
-          ∑ character : AddChar G ℂ, character (roleTurn turn role x) *
-            conj (character (roleTurn turn role y)) := by
+    calc _ = (√(Fintype.card G : ℝ) : ℂ)⁻¹ * (√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+          weights (role, another) *
+          ∑ character : AddChar G ℂ, character (roleTurn turn role element) *
+            conj (character (roleTurn turn role another)) := by
           rw [Finset.mul_sum]
           exact Finset.sum_congr rfl fun _ _ => by ring
       _ = _ := by
@@ -118,20 +120,21 @@ lemma roleSquare_amounts (turn : G ≃+ G) (weights : RoleWeights G) (role : Fin
     roleSquare (amounts turn weights) role = roleSquare weights role := by
   have hroot : ((√(Fintype.card G : ℝ) : ℝ) : ℂ) ≠ 0 := by
     exact_mod_cast (sqrt_card_pos (G := G)).ne'
-  have hcomplex : ∀ (index : Type _) [Fintype index] (w : RoleWeights index),
-      ((roleSquare w role : ℝ) : ℂ) = ∑ k, conj (w (role, k)) * w (role, k) := fun _ _ w => by
+  have hcomplex : ∀ (index : Type _) [Fintype index] (unit : RoleWeights index),
+      ((roleSquare unit role : ℝ) : ℂ) = ∑ place, conj (unit (role, place)) * unit (role, place) :=
+      fun _ _ unit => by
     simp only [roleSquare, Complex.ofReal_sum, Complex.ofReal_pow, Complex.conj_mul']
   have h : ((roleSquare (amounts turn weights) role : ℝ) : ℂ) = (roleSquare weights role : ℝ) := by
     rw [hcomplex]
     have h1 : ∀ character : AddChar G ℂ, conj (amounts turn weights (role, character)) =
-        (√(Fintype.card G : ℝ) : ℂ)⁻¹ * ∑ x, character (roleTurn turn role x) *
-          conj (weights (role, x)) := fun character => by
+        (√(Fintype.card G : ℝ) : ℂ)⁻¹ * ∑ element, character (roleTurn turn role element) *
+          conj (weights (role, element)) := fun character => by
       simp [amounts, map_sum]
     simp only [h1, Finset.mul_sum, Finset.sum_mul]
     rw [Finset.sum_comm, hcomplex]
-    refine Finset.sum_congr rfl fun x _ => ?_
-    calc _ = conj (weights (role, x)) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
-          ∑ character : AddChar G ℂ, character (roleTurn turn role x) *
+    refine Finset.sum_congr rfl fun element _ => ?_
+    calc _ = conj (weights (role, element)) * ((√(Fintype.card G : ℝ) : ℂ)⁻¹ *
+          ∑ character : AddChar G ℂ, character (roleTurn turn role element) *
             amounts turn weights (role, character)) := by
           rw [Finset.mul_sum, Finset.mul_sum]
           exact Finset.sum_congr rfl fun _ _ => by ring

@@ -24,25 +24,25 @@ variable {mode : Type*} [Fintype mode] {gain decay : ℝ}
 
 /-- The correlation is at most the product of the three sizes. -/
 lemma sq_sum_product_le (weights : RoleWeights mode) :
-    (∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re ^ 2 ≤
+    (∑ place, weights (0, place) * weights (1, place) * weights (2, place)).re ^ 2 ≤
       roleSquare weights 0 * roleSquare weights 1 * roleSquare weights 2 := by
-  have h1 : |(∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re| ≤
-      ∑ k, ‖weights (0, k)‖ * (‖weights (1, k)‖ * ‖weights (2, k)‖) :=
+  have h1 : |(∑ place, weights (0, place) * weights (1, place) * weights (2, place)).re| ≤
+      ∑ place, ‖weights (0, place)‖ * (‖weights (1, place)‖ * ‖weights (2, place)‖) :=
     (Complex.abs_re_le_norm _).trans ((norm_sum_le _ _).trans_eq
-      (Finset.sum_congr rfl fun k _ => by rw [norm_mul, norm_mul, mul_assoc]))
-  have h2 := Finset.sum_mul_sq_le_sq_mul_sq univ (fun k => ‖weights (0, k)‖)
-    (fun k => ‖weights (1, k)‖ * ‖weights (2, k)‖)
-  have h3 : ∑ k, (‖weights (1, k)‖ * ‖weights (2, k)‖) ^ 2 ≤
+      (Finset.sum_congr rfl fun place _ => by rw [norm_mul, norm_mul, mul_assoc]))
+  have h2 := Finset.sum_mul_sq_le_sq_mul_sq univ (fun place => ‖weights (0, place)‖)
+    (fun place => ‖weights (1, place)‖ * ‖weights (2, place)‖)
+  have h3 : ∑ place, (‖weights (1, place)‖ * ‖weights (2, place)‖) ^ 2 ≤
       roleSquare weights 1 * roleSquare weights 2 := by
     rw [roleSquare, Finset.sum_mul]
-    refine Finset.sum_le_sum fun k _ => ?_
+    refine Finset.sum_le_sum fun place _ => ?_
     rw [mul_pow]
-    exact mul_le_mul_of_nonneg_left (sq_norm_le_roleSquare weights 2 k) (sq_nonneg _)
-  calc (∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re ^ 2
-      ≤ (∑ k, ‖weights (0, k)‖ * (‖weights (1, k)‖ * ‖weights (2, k)‖)) ^ 2 := by
+    exact mul_le_mul_of_nonneg_left (sq_norm_le_roleSquare weights 2 place) (sq_nonneg _)
+  calc (∑ place, weights (0, place) * weights (1, place) * weights (2, place)).re ^ 2
+      ≤ (∑ place, ‖weights (0, place)‖ * (‖weights (1, place)‖ * ‖weights (2, place)‖)) ^ 2 := by
         rw [← sq_abs]
         exact pow_le_pow_left₀ (abs_nonneg _) h1 2
-    _ ≤ roleSquare weights 0 * ∑ k, (‖weights (1, k)‖ * ‖weights (2, k)‖) ^ 2 := h2
+    _ ≤ roleSquare weights 0 * ∑ place, (‖weights (1, place)‖ * ‖weights (2, place)‖) ^ 2 := h2
     _ ≤ roleSquare weights 0 * (roleSquare weights 1 * roleSquare weights 2) :=
         mul_le_mul_of_nonneg_left h3 (roleSquare_nonneg _ _)
     _ = _ := by ring
@@ -80,7 +80,7 @@ lemma meanSize_le_modeLoss (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ deca
     1 / 2 * meanSize weights ^ 6 - gain * meanSize weights ^ 3 +
       3 / 2 * decay * meanSize weights ^ 2 ≤ modeLoss gain decay weights := by
   have hsix := meanSize_pow weights
-  have hsum : (∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re ≤
+  have hsum : (∑ place, weights (0, place) * weights (1, place) * weights (2, place)).re ≤
       meanSize weights ^ 3 := by
     refine le_of_sq_le_sq ?_ (pow_nonneg (meanSize_nonneg weights) 3)
     calc _ ≤ _ := sq_sum_product_le weights

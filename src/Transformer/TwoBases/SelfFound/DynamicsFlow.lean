@@ -55,12 +55,12 @@ lemma flow_roleSquare_hasDerivAt {time : ℝ}
     HasDerivAt (fun time => roleSquare (curve time) role)
       (-2 * (roleSquare (curve time) 0 * roleSquare (curve time) 1 * roleSquare (curve time) 2 +
         decay * roleSquare (curve time) role -
-          gain * (∑ k, modeProduct (curve time) k).re)) time := by
-  have h := HasDerivAt.fun_sum fun (k : mode) (_ : k ∈ univ) =>
-    hasDerivAt_norm_sq (flow_weight_hasDerivAt solves (role, k))
+          gain * (∑ place, modeProduct (curve time) place).re)) time := by
+  have h := HasDerivAt.fun_sum fun (place : mode) (_ : place ∈ univ) =>
+    hasDerivAt_norm_sq (flow_weight_hasDerivAt solves (role, place))
   refine h.congr_deriv ?_
   rw [← sum_weights_gradient (curve time) role, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun k _ => ?_
+  refine Finset.sum_congr rfl fun place _ => ?_
   rw [PiLp.neg_apply, mul_neg, Complex.neg_re]
   ring
 

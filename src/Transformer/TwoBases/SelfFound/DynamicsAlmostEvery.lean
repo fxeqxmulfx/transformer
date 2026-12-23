@@ -56,12 +56,12 @@ lemma roleSquare_scaleFirst (factor : ℝ) (factor_pos : 0 < factor) (weights : 
       roleSquare (scaleFirst factor factor_pos weights) 1 = roleSquare weights 1 := by
   constructor
   · simp only [roleSquare, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    show ‖((if (0 : Fin 3) = 0 then factor else 1 : ℝ) : ℂ) * weights (0, k)‖ ^ 2 = _
+    refine Finset.sum_congr rfl fun place _ => ?_
+    show ‖((if (0 : Fin 3) = 0 then factor else 1 : ℝ) : ℂ) * weights (0, place)‖ ^ 2 = _
     rw [ite_eq_left rfl, norm_mul, Complex.norm_real, Real.norm_eq_abs, mul_pow, sq_abs]
   · simp only [roleSquare]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    show ‖((if (1 : Fin 3) = 0 then factor else 1 : ℝ) : ℂ) * weights (1, k)‖ ^ 2 = _
+    refine Finset.sum_congr rfl fun place _ => ?_
+    show ‖((if (1 : Fin 3) = 0 then factor else 1 : ℝ) : ℂ) * weights (1, place)‖ ^ 2 = _
     simp
 
 /-- **Two functions drawn at random have different sizes.** -/
@@ -81,12 +81,12 @@ theorem ae_roleSquare_ne [Nonempty index] :
       pos_iff_ne_zero.2 (h factor hfactor.1)
     rw [Cardinal.Real.Ioo_countable_iff] at hinterval
     norm_num at hinterval
-  obtain ⟨k⟩ := ‹Nonempty index›
-  have hempty : volume {weights : RoleWeights index | weights (0, k) = 0} = 0 := by
+  obtain ⟨place⟩ := ‹Nonempty index›
+  have hempty : volume {weights : RoleWeights index | weights (0, place) = 0} = 0 := by
     set line : RoleWeights index →ₗ[ℝ] ℂ :=
-      (PiLp.proj 2 (fun _ => ℂ) (0, k) : RoleWeights index →L[ℝ] ℂ).toLinearMap with hline
+      (PiLp.proj 2 (fun _ => ℂ) (0, place) : RoleWeights index →L[ℝ] ℂ).toLinearMap with hline
     have hproper : LinearMap.ker line ≠ ⊤ := fun htop => by
-      have h : EuclideanSpace.single (0, k) (1 : ℂ) ∈ LinearMap.ker line :=
+      have h : EuclideanSpace.single (0, place) (1 : ℂ) ∈ LinearMap.ker line :=
         htop ▸ Submodule.mem_top
       simp [hline] at h
     exact Measure.addHaar_submodule volume (LinearMap.ker line) hproper
@@ -107,7 +107,7 @@ theorem ae_roleSquare_ne [Nonempty index] :
   refine measure_mono_null (fun weights hweights => ?_) (measure_union_null hempty hone)
   have hequal : roleSquare weights 0 = roleSquare weights 1 := not_not.1 hweights
   by_cases hzero : roleSquare weights 0 = 0
-  · exact Or.inl ((roleSquare_eq_zero_iff weights 0).1 hzero k)
+  · exact Or.inl ((roleSquare_eq_zero_iff weights 0).1 hzero place)
   · refine Or.inr ?_
     show _ / _ = _
     rw [← hequal, div_self hzero]
