@@ -16,14 +16,16 @@ best write of that size. The exponential `E` of the loss then satisfies after `m
 (`exp_crossEntropy_stages_le`). Over all blocks the exponent is `blocks * γ * gap`, which is
 `√(blocks / 2) * gap`, so it grows without a bound with the number of blocks. If it is at least
 `log (2 classes)` more than the largest lead `deficit` that a wrong class has at the start, the loss
-ends below `log 2` and the answer is right (`stages_loss_lt`, `stages_answer_right`).
+ends below `log 2` (`stages_loss_lt`), and a loss below `log 2` answers right
+(`score_lt_of_crossEntropy_lt_log_two`).
 
 The proof compares every stage with the same fixed write, which lowers the part of the wrong classes
 by a constant factor. It does not use that the cross-entropy is convex. By hand: comparing with a
 far point through convexity needs a number of blocks larger by a factor of the order of `gap ^ 2`.
 
-The setting is that of target T9 (`WideTargets.lean`), in real arithmetic; the training stage by
-stage is chosen by hand and is not that of the recorded runs.
+`GrowthStart.lean` has the numbers for the table of the program: with `128` channels `27` blocks are
+enough. The training stage by stage of target T9 (`WideTargets.lean`) is chosen by hand and is not
+that of the recorded runs.
 -/
 
 @[expose] public section

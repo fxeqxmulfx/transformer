@@ -35,11 +35,11 @@ namespace Transformer.CapriMilli.Wide
 variable {shape : Shape}
 
 /-- **The row of a class need not be the best write for it.** With positive probability some row of
-the table has a larger product with another row than with itself: RMSNorm with `ε > 0` makes a longer
-row out of a longer vector, so a row and a longer one nearly parallel to it are such a pair. So
-the hypothesis of T9c on the rows fails with positive probability for every `gap ≥ 0`, and the
-comparison write of a stage has to be a direction that depends on the whole table. The probability
-is not computed; it is that of a neighbourhood of a table whose rows are all parallel. -/
+the table has a larger product with another row than with itself: RMSNorm with `ε > 0` makes a
+longer row out of a longer vector, so a row and a longer one nearly parallel to it are such a pair.
+So the hypothesis of T9c on the rows fails with positive probability for every `gap ≥ 0`, and a
+stage cannot be compared with the row of the class for almost every start. The probability is not
+computed; it is that of a neighbourhood of a table whose rows are all parallel. -/
 theorem initialLaw_row_not_largest_pos {variance : Coordinate (divisionShape shape) → NNReal}
     (variance_pos : ∀ coordinate, decays coordinate → 0 < variance coordinate) :
     0 < initialLaw decays variance (undecayedStart (divisionShape shape))
