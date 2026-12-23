@@ -22,10 +22,10 @@ Let `h` be the row that the readout sees and `h'` that of another triple of the 
 
 The condition can be checked on given weights: it is a finite list of strict inequalities between
 numbers that the program computes. Checking it costs a pass over all triples, as much as reading the
-answers off, so it is an explanation of right answers and not a cheaper test. It is known to hold
-for hand-written weights on the triples with `a = 0` (the examples below); whether some weights
-satisfy it on all cells is not shown here. It says nothing about a cell without a seen triple, and
-nothing about whether training reaches such weights.
+answers off, so it is an explanation of right answers and not a cheaper test. It holds for the
+weights of the examples below on the triples with `a = 0`, and for the hand-written weights of
+`SpreadExists.lean` on all cells. It says nothing about a cell without a seen triple, and nothing
+about whether training reaches such weights.
 -/
 
 @[expose] public section
