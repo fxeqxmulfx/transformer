@@ -16,7 +16,8 @@ are given to the unit; see below.
 a Dirichlet character of the numerator by its conjugate at the denominator, and writes the conjugate
 at the answer (`CarriesDirichletCharacter`). This holds for gradient descent with the rate
 `1 / (n + 1)` for every large `n`, and for the gradient flow. The characters appear in this
-conclusion only.
+conclusion only. The landscape, the race and the chances are written in Dirichlet characters in
+`DynamicsDirichletLandscape` and `DynamicsDirichletRace`.
 
 What is built in, chosen by hand:
 

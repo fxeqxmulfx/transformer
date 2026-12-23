@@ -16,7 +16,8 @@ additive wave `addWave m` of the first input by the same wave of the second, and
 conjugate wave at the answer (`CarriesAdditiveWave`). This holds for gradient descent with the rate
 `1 / (n + 1)` for every large `n`, and for the gradient flow. The waves appear in this conclusion
 only: `unitLoss` and the law of the start do not name them. Which wave is found depends on the
-start (`DynamicsChance`), and `m = 0`, the constant, is one of the 97.
+start (`DynamicsChance`), and `m = 0`, the constant, is one of the 97. The landscape, the race and
+the chances are written in waves in `DynamicsWaveLandscape` and `DynamicsWaveRace`.
 
 What is built in, chosen by hand:
 

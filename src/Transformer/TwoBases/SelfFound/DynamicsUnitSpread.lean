@@ -11,7 +11,8 @@ itself, for the loss `unitLoss` of one unit on the plain labels.
 `unit_critical_spread`: let the three functions of a critical unit be nonzero. Then there is a set
 of characters such that each function is a sum over this set, with coefficients of one size, and the
 product of the three coefficients is the same positive number for every character of the set. If the
-set has two characters or more, the unit is a strict saddle.
+set has two characters or more, the unit is a strict saddle. `unit_critical_spread_named` says the
+same when the characters have names of another kind, for the waves and the Dirichlet characters.
 
 The other critical points have a function that is zero. With weight decay only the empty unit is of
 this kind (`eq_zero_of_silent`), and without decay every other one is a strict saddle too
@@ -100,6 +101,39 @@ theorem unit_critical_spread (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
         ((hmember first).1 hfirst) ((hmember second).1 hsecond))
 
 example := unit_critical_spread (AddEquiv.refl (ZMod 97)) le_rfl
+  (weights := characterUnit (AddEquiv.refl (ZMod 97)) 1 ![1 / Fintype.card (ZMod 97), 1, 1])
+  (by rw [gradient, ((carries_plain (AddEquiv.refl (ZMod 97)) 1).isLocalMin
+    le_rfl).fderiv_eq_zero, map_zero])
+  fun role => ⟨0, by
+    rw [(carries_plain (AddEquiv.refl (ZMod 97)) 1).eq_mul role 0]
+    fin_cases role <;> simp⟩
+
+/-- `unit_critical_spread` for characters that are listed by names, such as the frequencies of the
+waves. -/
+theorem unit_critical_spread_named {label : Type*} (name : label ≃ AddChar G ℂ) (turn : G ≃+ G)
+    {decay : ℝ} (decay_nonneg : 0 ≤ decay) {weights : RoleWeights G}
+    (critical : gradient (unitLoss turn decay) weights = 0)
+    (writes : ∀ role, ∃ element, weights (role, element) ≠ 0) :
+    ∃ labels : Finset label, labels.Nonempty ∧
+      ∃ (scale : Fin 3 → label → ℂ) (height : Fin 3 → ℝ) (amount : ℝ), 0 < amount ∧
+        (∀ role element, weights (role, element) =
+          ∑ label ∈ labels, scale role label * name label (roleTurn turn role element)) ∧
+        (∀ role, 0 < height role ∧ ∀ label ∈ labels, ‖scale role label‖ = height role) ∧
+        (∀ label ∈ labels, scale 0 label * scale 1 label * scale 2 label = amount) ∧
+        (2 ≤ labels.card → IsStrictSaddle (unitLoss turn decay) weights) := by
+  obtain ⟨characters, ⟨character, hcharacter⟩, scale, height, amount, hamount, hsum, hheight,
+    hproduct, hsaddle⟩ := unit_critical_spread turn decay_nonneg critical writes
+  have hmember : ∀ label, label ∈ characters.map name.symm.toEmbedding ↔
+      name label ∈ characters := fun label => by simp [Finset.mem_map_equiv]
+  refine ⟨characters.map name.symm.toEmbedding,
+    ⟨name.symm character, (hmember _).2 (by simpa using hcharacter)⟩,
+    fun role label => scale role (name label), height, amount, hamount, fun role element => ?_,
+    fun role => ⟨(hheight role).1, fun label h => (hheight role).2 _ ((hmember label).1 h)⟩,
+    fun label h => hproduct _ ((hmember label).1 h), fun h => hsaddle (by simpa using h)⟩
+  rw [hsum role element, Finset.sum_map]
+  simp
+
+example := unit_critical_spread_named (Equiv.refl _) (AddEquiv.refl (ZMod 97)) le_rfl
   (weights := characterUnit (AddEquiv.refl (ZMod 97)) 1 ![1 / Fintype.card (ZMod 97), 1, 1])
   (by rw [gradient, ((carries_plain (AddEquiv.refl (ZMod 97)) 1).isLocalMin
     le_rfl).fderiv_eq_zero, map_zero])

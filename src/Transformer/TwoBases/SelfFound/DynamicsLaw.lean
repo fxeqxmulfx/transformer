@@ -49,6 +49,12 @@ theorem map_turnPhases_pi {laws : Fin 3 × index → Measure ℂ}
   rw [Measure.map_map hturn hwrite, Measure.map_map hwrite hall]
   rfl
 
+example := map_turnPhases_pi (index := ZMod 97)
+  (laws := fun _ => ProbabilityTheory.stdGaussian ℂ)
+  (fun _ factor unit => ProbabilityTheory.stdGaussian_map
+    (rotation ⟨factor, mem_sphere_zero_iff_norm.2 unit⟩))
+  (fun _ => Complex.I) fun _ => Complex.norm_I
+
 /-- **Standard Gaussian weights see no phases.** -/
 theorem map_turnPhases_stdGaussian (phase : Fin 3 × index → ℂ)
     (unit : ∀ place, ‖phase place‖ = 1) :
@@ -56,11 +62,8 @@ theorem map_turnPhases_stdGaussian (phase : Fin 3 × index → ℂ)
       ProbabilityTheory.stdGaussian (RoleWeights index) :=
   ProbabilityTheory.stdGaussian_map (turnPhases phase unit)
 
-example := map_turnPhases_pi (index := ZMod 97)
-  (laws := fun _ => ProbabilityTheory.stdGaussian ℂ)
-  (fun _ factor unit => ProbabilityTheory.stdGaussian_map
-    (rotation ⟨factor, mem_sphere_zero_iff_norm.2 unit⟩))
-  (fun _ => Complex.I) fun _ => Complex.norm_I
+example := map_turnPhases_stdGaussian (index := ZMod 97) (fun _ => Complex.I)
+  fun _ => Complex.norm_I
 
 /-- Turning phases keeps the size of every function. -/
 lemma roleSquare_turnPhases (phase : Fin 3 × index → ℂ) (unit : ∀ place, ‖phase place‖ = 1)
