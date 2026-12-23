@@ -12,11 +12,11 @@ start: independent centered Gaussians for the table and the matrices, offsets `0
 
 If the feed-forward layer has at least one unit for each of the `903264` questions `(a, b, c)`, then
 for almost every start the units of a block that reads the rows of the table, at the position of
-`c`, are linearly independent over the questions (`ae_linearIndependent_features`). So a matrix
-`Down` can give every question any vector before the normalization of the write. The units of every
-other block are independent on the same rows (`ae_linearIndependent_units_reader`), which is the
-state before the first stage of a training block by block. The recorded network has `128` units and
-is far from this width.
+`c`, are linearly independent over the questions (`target_features`). So a matrix `Down` can give
+every question any vector before the normalization of the write. The units of every other block are
+independent on the same rows (`ae_linearIndependent_units_reader`), which is the state before the
+first stage of a training block by block. The recorded network has `128` units and is far from this
+width.
 
 The rows that the units read are different and not zero (`ae_attendedRow`), so some matrix `Up`
 makes the units independent (`exists_units`). It is put into weights that have such rows, which do
@@ -113,7 +113,7 @@ theorem ae_linearIndependent_units_reader
 /-- **T9a, almost every start tells all questions apart.** With a feed-forward unit for each
 question, for almost every start of the program's initialization the units of a block that reads
 the rows of the table, at the position of `c`, are linearly independent over the questions. -/
-theorem ae_linearIndependent_features
+theorem target_features
     (units : Fintype.card Question ≤ shape.projectedWidth)
     {activationBound : ℝ} (bound_pos : 0 < activationBound)
     {variance : Coordinate (divisionShape shape) → NNReal}
@@ -129,7 +129,7 @@ theorem ae_linearIndependent_features
 
 /-! The witness: the recorded shape with one unit for each question in place of `128`. -/
 
-example := ae_linearIndependent_features (shape := ⟨⟨97, 4, 16, 4, 3, some 903264⟩, 1⟩)
+example := target_features (shape := ⟨⟨97, 4, 16, 4, 3, some 903264⟩, 1⟩)
   Transformer.Grokking.FlatSpectrum.DivisionSum.card_question.le (activationBound := 6)
   (by norm_num) (variance := 1) fun _ _ => one_pos
 
