@@ -99,7 +99,8 @@ theorem limitMiddle_difference (block : ℕ) :
   | zero => simp [limitMiddle, limitRow, rowValues]
   | succ block step =>
     rw [← step, limitMiddle, limitRow_succ]
-    simp only [Pi.add_apply, Pi.smul_apply, stage_slot plan (by decide : Slot.difference ≠ .quotient)]
+    simp only [Pi.add_apply, Pi.smul_apply,
+      stage_slot plan (by decide : Slot.difference ≠ .quotient)]
     by_cases early : block + 1 < 3 <;> simp [attended, early]
 
 /-- The blocks after `1` find the quotient: one of the blocks `0` and `1` has written it. -/

@@ -22,10 +22,11 @@ probability under the program's initialization satisfies it for every set of see
 gain to the bound.
 
 What this does not say. The starts already answer right, so this is no account of how a run finds
-the answers, and the recorded runs do not start there. The probability, the bounds of the decay, of
+the answers. The probability, the bounds of the decay, of
 `ε` and of the rate are positive and not computed; nothing places the recorded constants `0.01`,
 `10⁻⁸` and `0.003` below them. A triple outside `seen` is right at the start, but nothing here
-says that it stays right. The recorded updates draw `2048` triples, not all.
+says that it stays right. The recorded updates draw `2048` triples, not all, and the warmup of
+`partialAdamRun` has the rates `(t - 1) / warmup` of openai/grok where the program has `t / warmup`.
 -/
 
 @[expose] public section
@@ -82,12 +83,15 @@ theorem exists_rateBound_ends_right (activationBound : ℝ) {seen : Finset Quest
       rw [Finset.range_zero, Finset.sum_empty, zero_pow two_ne_zero, mul_zero, add_zero]
       exact low)
   have stays (step : ℕ) := (history step (Nat.zero_le _)).resolve_left
-    fun ⟨past, _, coordinate, undecayed, passed⟩ => (free past coordinate undecayed).not_ge passed.le
+    fun ⟨past, _, coordinate, undecayed, passed⟩ =>
+      (free past coordinate undecayed).not_ge passed.le
+  have continuous : Continuous (meanLoss (shape := shape) activationBound seen) :=
+    continuous_iff_continuousAt.2 fun point => (analyticAt_meanLoss activationBound seen
+      point).continuousAt
   refine ⟨fun step => (stays step).1, limit, tends, largestLogit_of_meanLoss_lt
-    (parameters := WithLp.toLp 2 limit) (lt_of_le_of_lt (le_of_tendsto' (((continuous_iff_continuousAt.2
-      fun point => (analyticAt_meanLoss (shape := shape) activationBound seen point).continuousAt).comp
-        (PiLp.continuous_toLp 2 _)).continuousAt.tendsto.comp tends)
-          fun step => (stays step).2.1.trans (stays step).2.2) ?_)⟩
+    (parameters := WithLp.toLp 2 limit) (lt_of_le_of_lt (le_of_tendsto'
+      (((continuous.comp (PiLp.continuous_toLp 2 _)).tendsto limit).comp tends)
+        fun step => (stays step).2.1.trans (stays step).2.2) ?_)⟩
   beta_reduce
   rw [Finset.range_zero, Finset.sum_empty, zero_pow two_ne_zero, mul_zero, add_zero]
   exact low

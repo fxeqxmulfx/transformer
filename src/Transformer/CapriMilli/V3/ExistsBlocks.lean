@@ -43,7 +43,8 @@ theorem stage_settled (fits : plan.Fits) (block : ℕ)
   unfold stage
   by_cases even : block % 2 = 0
   · simp only [start, even, ite_true] at past ⊢
-    rw [ite_eq_right (by simp only [iff_true]; omega), ite_eq_right (by simp only [iff_true]; omega)]
+    rw [ite_eq_right (by simp only [iff_true]; omega),
+      ite_eq_right (by simp only [iff_true]; omega)]
   · simp only [start, even, ite_false] at past ⊢
     by_cases early : block < 2
     · rw [plan.quotient_eq_zero _ (by omega), plan.quotient_eq_zero _ (by omega)]

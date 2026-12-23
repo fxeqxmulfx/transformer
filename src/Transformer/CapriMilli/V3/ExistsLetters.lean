@@ -1,7 +1,7 @@
 module
 
 public import Mathlib.Data.ZMod.Basic
-public import Transformer.CapriMilli.V3.ExistsNorm
+public import Transformer.CapriMilli.V3.ExistsSpread
 
 /-!
 # Weights that answer: letters for the residues, and the named channels
@@ -9,8 +9,8 @@ public import Transformer.CapriMilli.V3.ExistsNorm
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`: the same normalized rows
 of the table look a token up and read the answer off. For the existence of right weights
 (`Exists.lean`) each residue `x` gets a letter, a signed unit vector: the residues `0, …, 48` get
-`e_x` and the residues `49, …, 96` get `-e_(x - 49)`. Forty-nine channels are enough, and the product
-of two different letters is at most `0` (`sum_code_mul_le`).
+`e_x` and the residues `49, …, 96` get `-e_(x - 49)`. Forty-nine channels are enough, and the
+product of two different letters is at most `0` (`sum_code_mul_le`).
 
 Besides the letters the construction uses five channels, the `Slot`s.
 -/

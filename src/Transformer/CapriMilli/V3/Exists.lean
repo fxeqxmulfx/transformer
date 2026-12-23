@@ -129,7 +129,8 @@ theorem exists_weights_logits_near (one_pass : shape.passes = 1)
           gcongr
           nlinarith
       _ < tolerance := by linarith
-  obtain ⟨scale, close⟩ := (eventually_all.2 fun question => eventually_all.2 (near question)).exists
+  obtain ⟨scale, close⟩ :=
+    (eventually_all.2 fun question => eventually_all.2 (near question)).exists
   refine ⟨plan.weights activationBound scale, fun _ => rfl, fun _ _ => rfl, fun question =>
     ⟨?_, fun candidate wrong => ?_⟩⟩
   · have right := close question (answer question)

@@ -6,9 +6,10 @@ public import Transformer.CapriMilli.V3.ExistsSwitch
 # Weights that answer: what the attention adds in the limit
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, on the checkpoint of
-`ExistsWeights.lean`. If the third row of the stream before a block tends to `Plan.limitRow`, the row
-after its attention tends to `Plan.limitMiddle` (`tendsto_afterAttention`). The channel of the constant holds `1` at every
-position, block and scale (`visit_constant`), so the heads keep their gaze.
+`ExistsWeights.lean`. If the third row of the stream before a block tends to `Plan.limitRow`, the
+row after its attention tends to `Plan.limitMiddle` (`tendsto_afterAttention`). The channel of the
+constant holds `1` at every position, block and scale (`visit_constant`), so the heads keep their
+gaze.
 -/
 
 @[expose] public section

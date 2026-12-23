@@ -13,16 +13,17 @@ Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`;
 from centered Gaussians and sets the offsets to `0` and the gains to `1`.
 
 The weights of `ExistsTrained.lean` have a loss below the threshold `log 2 / N` of `StaysRight.lean`
-for every set of `N` seen triples (`trained_loss_lt`, `threshold_le`), and the offsets and gains of the
-start. So a neighbourhood of them has positive probability under the initialization:
+for every set of `N` seen triples (`trained_loss_lt`, `threshold_le`), and the offsets and gains of
+the start. So a neighbourhood of them has positive probability under the initialization:
 
 * the network answers all `903264` triples right before training with positive probability
-  (`initialLaw_rightWeights_pos`);
+  (`initialLaw_trained_right_pos`);
 * for every small decay and every `ε` small enough for that decay, an open set of starts of
-  positive probability has an energy below the threshold (`exists_starts_energy_lt`).
+  positive probability has an energy below the threshold (`exists_trained_starts_energy_lt`).
 
-The probability is positive and not computed; the neighbourhood is that of hand-written, large
-weights, so it is tiny. Nothing here is about the share of the recorded runs that end right.
+The probability is positive and not computed, and nothing says that it is not extremely small: the
+neighbourhood is that of weights written by hand, whose size is not bounded. Nothing here is about
+the share of the recorded runs that end right.
 -/
 
 @[expose] public section
@@ -121,7 +122,8 @@ theorem exists_starts_energy_lt_of_loss {activationBound loss : ℝ}
     (loss_lt : loss < Real.log 2 / 903264) :
     ∃ startRadius > 0, ∀ decay, 0 < decay → decay * startRadius < 1 → ∃ epsBound > 0,
       ∀ eps, 0 < eps → eps < epsBound → ∃ starts : Set (Weights (divisionShape shape)),
-        IsOpen starts ∧ 0 < initialLaw decays variance (undecayedStart (divisionShape shape)) starts ∧
+        IsOpen starts ∧
+        0 < initialLaw decays variance (undecayedStart (divisionShape shape)) starts ∧
           ∀ start ∈ starts, (∀ coordinate, |start coordinate| ≤ startRadius) ∧
             ∀ seen : Finset Question, seen.Nonempty →
               energy (meanLoss activationBound seen) decays eps decay (WithLp.toLp 2 start) <
