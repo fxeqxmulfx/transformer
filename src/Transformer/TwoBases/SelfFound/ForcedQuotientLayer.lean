@@ -14,8 +14,8 @@ themselves. The task is `a / b` modulo 97 with `b ≠ 0`, and the layer has `97`
 * `quotient_units`: every layer of 97 units that reproduces the labels `1[y = a / b]` has in each
   unit a multiple of the conjugate of a Dirichlet character of `b` and, off `a = 0`, a multiple of
   the same character of `a`. Every character occurs, a nontrivial one in a single unit.
-* `quotient_trivial_units`: hence two units carry the trivial character. They read the two
-  functions that no quotient changes: whether `a = 0` and whether `a ≠ 0`, or two mixtures of them.
+* `quotient_trivial_units`: hence two units carry the trivial character. The numerator function of
+  each takes one value at `a = 0` and one value at all other `a`.
 -/
 
 @[expose] public section

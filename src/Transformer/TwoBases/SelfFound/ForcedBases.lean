@@ -52,6 +52,22 @@ def firstLayerReading (numerator : k → ZMod 97 → ℂ) (denominator : k → (
     (write : k → channel → ℂ) (read : l → channel → ℂ) (unit : l) (a : ZMod 97) : ℂ :=
   ∑ i, read unit i * ∑ j, numerator j a * denominator j 1 * write j i
 
+/-- At `c = 0` the scores of the network are those of one layer that reads `a` and `b`. -/
+lemma scores_at_summand_zero (a : ZMod 97) (b : (ZMod 97)ˣ) (y : ZMod 97) :
+    twoLayerScores numerator denominator write read summand out ((a, b), 0) y =
+      ∑ j, numerator j a * denominator j b * secondLayerReadout write read summand out j y := by
+  rw [twoLayerScores]
+  simp_rw [secondLayerReadout, Finset.mul_sum, Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm (γ := k)]
+  refine Finset.sum_congr rfl fun unit _ => ?_
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+
+/-- At `b = 1` the scores of the network are those of one layer that reads `a` and `c`. -/
+lemma scores_at_denominator_one (a c q : ZMod 97) :
+    twoLayerScores numerator denominator write read summand out ((a, 1), c) q =
+      unitScores (firstLayerReading numerator denominator write read) summand out a c q := rfl
+
 /-- At `c = 0` the network is one layer for the quotient. -/
 lemma first_layer_fits
     (fits : ∀ question candidate,
@@ -60,14 +76,7 @@ lemma first_layer_fits
     (y : ZMod 97) :
     ∑ j, numerator j a * denominator j b * secondLayerReadout write read summand out j y =
       if y = a / (b : ZMod 97) then 1 else 0 := by
-  have h := fits ((a, b), 0) y
-  rw [answer, add_zero] at h
-  rw [← h, twoLayerScores]
-  simp_rw [secondLayerReadout, Finset.mul_sum, Finset.sum_mul, Finset.mul_sum]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun unit _ => ?_
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  rw [← scores_at_summand_zero, fits, answer, add_zero]
 
 /-- At `b = 1` the network is one layer for the sum. -/
 lemma second_layer_fits
@@ -76,8 +85,7 @@ lemma second_layer_fits
         if candidate = answer question then 1 else 0) :
     FitsLabels (firstLayerReading numerator denominator write read) summand out := by
   intro a c q
-  have h := fits ((a, 1), c) q
-  rwa [answer, Units.val_one, div_one] at h
+  rw [← scores_at_denominator_one, fits, answer, Units.val_one, div_one]
 
 /-- **The first layer computes in Dirichlet characters**, whatever the second layer is and however
 many units it has. -/
