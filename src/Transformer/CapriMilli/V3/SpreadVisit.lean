@@ -17,14 +17,12 @@ by at most `feedForwardStretch` times the distance it finds, where
 * `feedForwardStretch = γ · 11/10 · ‖Up‖ ‖Down‖ / √(ε + feedForwardFloor)`,
 * `rereadDistance = 2 · position · rereadShare · reach`.
 
-So after the block the distance is at most `growth · (δ + reread)`, with
+So after the block the distance is at most `growth · (δ + reread)` (`rowDistance_visit_le`), with
 `growth = (1 + attentionStretch) (1 + feedForwardStretch)` and
-`reread = attentionStretch · rereadDistance` (`rowDistance_visit_le`). At `rereadShare = 0`, when
-the attention of the position looks at itself alone, a block has the Lipschitz constant `growth`.
-
-The numbers can be computed from given weights: the sizes of the matrices are at most the roots of
-their sums of squares (`matrixSize_le`), and the region is read off the passes. With floors `0` the
-bounds hold for all rows, but with the factor `1 / √ε`, about `316`.
+`reread = attentionStretch · rereadDistance`. The numbers can be computed from given
+weights: the sizes of the matrices are at most the roots of their sums of squares
+(`matrixSize_le`), and the region is read off the passes. With floors `0` the bounds hold for all
+rows, but with the factor `1 / √ε`, about `316`.
 -/
 
 @[expose] public section
@@ -133,8 +131,7 @@ theorem rowDistance_afterAttention_le
   rw [attentionStretch]
   ring
 
-/-- The feed-forward network of a block multiplies a distance by at most
-`1 + feedForwardStretch`. -/
+/-- The feed-forward network of a block stretches a distance by at most `1 + feedForwardStretch`. -/
 theorem rowDistance_feedForward_le (bound_pos : 0 < activationBound)
     {firstRow secondRow : Row shape.toShape ℝ}
     (first_large : region.feedForwardFloor ≤
@@ -197,7 +194,7 @@ example (weights : Weights twoTokens) := rowDistance_afterAttention_le
 example (weights : Weights twoTokens) := rowDistance_feedForward_le (block := 0) (by norm_num)
   (constant_in weights 1).feedForwardFloor_le (constant_in weights 2).feedForwardFloor_le
 
-example (weights : Weights twoTokens) := rowDistance_visit_le (by norm_num)
-  (constant_in weights 1) (constant_in weights 2)
+example (weights : Weights twoTokens) := rowDistance_visit_le (by norm_num) (constant_in weights 1)
+  (constant_in weights 2)
 
 end Transformer.CapriMilli.V3

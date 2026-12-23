@@ -161,4 +161,15 @@ theorem not_answersRight_rereading (activationBound : ℝ) :
 example := margin_probe 6 1 (answer_of_numerator_eq_zero (question := ((0, 1), 5)) rfl) (.inl rfl)
   (wrong := 3) (by rw [answer_of_numerator_eq_zero rfl]; decide)
 
+example := readoutRow_probe 6 1 (question := ((3, 1), 5)) (.inl rfl)
+
+example := feedForwardWrite_eq_zero (shape := trainedShape) 6 (weights := 0) (block := 0)
+  (fun _ _ => rfl) 1
+
+example (rows : Fin 3 → Capri.Row trainedShape.toShape ℝ) := visit_eq_self (shape := trainedShape) 6
+  (weights := 0) (block := 0) (fun _ _ => rfl) (fun _ _ => rfl) rows
+
+example := attentionWeight_of_gain_eq_zero (shape := trainedShape) (weights := 0) (block := 0)
+  (head := 0) rfl 2 1 0
+
 end Transformer.CapriMilli.V3

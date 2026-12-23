@@ -133,6 +133,10 @@ theorem questionLoss_copy_lt : questionLoss (shape := trainedShape) 6 copyWeight
   refine Real.log_lt_log (by positivity) ?_
   linarith [Real.add_one_le_exp (tableHeight 1 ^ 2)]
 
+example (weights : Weights trainedShape) := log_one_add_exp_neg_margin_le (shape := trainedShape)
+  (activationBound := 6) (weights := weights) ((0, 1), 5) (wrong := 3)
+    (by rw [answer_of_numerator_eq_zero rfl]; decide)
+
 example {wrong : ZMod 97} (different : wrong ≠ answer ((0, 1), 5)) :
     0 < margin (shape := trainedShape) 6 copyWeights ((0, 1), 5) wrong :=
   lt_margin_of_questionLoss_lt (by simpa [one_add_one_eq_two] using questionLoss_copy_lt) different
