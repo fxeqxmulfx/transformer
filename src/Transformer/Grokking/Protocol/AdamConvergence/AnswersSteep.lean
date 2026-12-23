@@ -31,6 +31,10 @@ variable {ι : Type*} [Fintype ι] {hyper : Hyper} {field : (ι → ℝ) → ι 
 noncomputable def pointScale (hyper : Hyper) (field : (ι → ℝ) → ι → ℝ) (center : ι → ℝ) (index : ι) :
     ℝ := slopeScale hyper.eps (field center index)
 
+omit [Fintype ι] in
+lemma pointScale_pos (eps_pos : 0 < hyper.eps) (center : ι → ℝ) (index : ι) :
+    0 < pointScale hyper field center index := slopeScale_pos eps_pos _
+
 /-- The scaled difference of two runs. -/
 noncomputable def scaledGap (hyper : Hyper) (field : (ι → ℝ) → ι → ℝ) (center first second : ι → ℝ)
     (step : ℕ) : EuclideanSpace ℝ ι :=
