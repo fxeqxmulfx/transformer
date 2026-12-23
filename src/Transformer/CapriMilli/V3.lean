@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.V3.Training
+public import Transformer.CapriMilli.V3.AnalyticDamping
 
 /-!
 # Capri-Milli v3
@@ -16,4 +16,6 @@ is in real arithmetic.
   the loss `log 97`.
 * `V3.Cap`: the coordinates that AdamW decays, and the cap of the offsets' gradient.
 * `V3.Training`: the field of the full batch, the update and the run.
+* `V3.Analytic`, `V3.AnalyticLoss`: the logits and the mean loss are analytic at every checkpoint.
+* `V3.AnalyticDamping`: the cap, at the gradient of the mean loss, is a damping as T7 needs it.
 -/
