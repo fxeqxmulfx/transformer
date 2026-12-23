@@ -1,0 +1,19 @@
+[package]
+name = "capri-milli-remove-waves"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+
+[profile.release]
+debug = 1
+
+[profile.test]
+opt-level = 3
+
+[lints.clippy]
+# The files taken from capri_milli_bases split their rows this way.
+chunks_exact_to_as_chunks = "allow"
