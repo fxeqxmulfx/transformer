@@ -73,7 +73,6 @@ lemma decayThreshold_pos (count_ge : 1 ≤ count) (scale_nonneg : 0 ≤ scale) (
 variable {m n k S C : Type*} [Fintype m] [Fintype n] [Fintype k] [Fintype S] [Fintype C]
   [Nonempty S] [Nontrivial C]
 
-omit [Fintype m] [Fintype n] [Fintype k] in
 variable (S C) in
 lemma one_le_wrongCount : 1 ≤ wrongCount (Fintype.card S) (Fintype.card C) := by
   have samples_ge : (1 : ℝ) ≤ Fintype.card S := Nat.one_le_cast.mpr Fintype.card_pos

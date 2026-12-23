@@ -11,9 +11,9 @@ sharpens `review/flat_spectrum.md`, *Training with cross-entropy*, item XE10, wh
 sequences of trained fits.
 
 Suppose that in the unit ball of the nuclear norm only `target` has the largest margin `μ*`. The
-ball is compact and the margin is continuous, so a margin close to `μ*` puts a
-product close to `target`: for every neighbourhood there is a `slack > 0` such that the products
-of the ball with the margin at least `μ* − slack` lie in it (`exists_slack_of_unique`). Below the
+ball is compact and the margin is continuous, so a margin close to `μ*` puts a product close to
+`target`: for every neighbourhood there is a `slack > 0` such that the products of the ball with
+the margin at least `μ* − slack` lie in it (`exists_slack_of_unique`). Below the
 weight decay `decayThreshold` for this slack every trained fit, of any width, has the normalized
 margin at least `μ* − slack`. So its direction lies in the neighbourhood
 (`exists_decayBound_forall_isDecayedMin_mem`).
