@@ -116,4 +116,33 @@ lemma two_mul_nuclearNorm_eq_misalignment_add {Ω : Set (m × n)} {plan : m → 
   simp only [transport.2.2.1, transport.2.2.2, frobeniusSq, mul_sum]
   ring
 
+/-- On the full table the plan `1` has the row sums `N` and the column sums `M`. -/
+lemma isTransportPlan_one : IsTransportPlan (Set.univ : Set (m × n))
+    (fun _ => (Fintype.card n : ℝ)) (fun _ => (Fintype.card m : ℝ)) fun _ _ => 1 :=
+  ⟨fun _ _ => zero_le_one, fun _ _ outside => absurd (Set.mem_univ _) outside,
+    fun _ => by simp, fun _ => by simp⟩
+
+example := two_mul_nuclearNorm_eq_misalignment_add (isTransportPlan_one (m := Fin 1) (n := Fin 1))
+  (1 : Matrix (Fin 1) (Fin 1) ℂ) 1
+
+example := exists_alignedFactors (m := Fin 1) (n := Fin 1) (leftPhase := fun _ => 1)
+  (rightPhase := fun _ => 1) (fun _ => norm_one) (fun _ => norm_one) 1
+
+example := nuclearNorm_vecMulVec_phases (m := Fin 1) (n := Fin 1) (leftPhase := fun _ => 1)
+  (rightPhase := fun _ => 1) (fun _ => norm_one) fun _ => norm_one
+
+/-- The witness of the files on the explicit weight decay: the `1 × 1` table `1 = 1 · 1`, seen on
+its one cell, has the decayed minimum `½ · ½` at the weight decay `¾`. -/
+lemma isDecayedMin_unitTable :
+    IsDecayedMin (fitLoss Set.univ (vecMulVec (fun _ : Fin 1 => (1 : ℂ)) fun _ : Fin 1 => 1))
+      (3 / 4) ((1 - 1 / 2 : ℝ) • (1 : Matrix (Fin 1) (Fin 1) ℂ))
+      ((1 - 1 / 2 : ℝ) • (1 : Matrix (Fin 1) (Fin 1) ℂ)) := by
+  have table : vecMulVec (fun _ : Fin 1 => (1 : ℂ)) (fun _ => 1) =
+      (1 : Matrix (Fin 1) (Fin 1) ℂ) := by
+    ext row column
+    rw [Subsingleton.elim column row]
+    simp [vecMulVec_apply]
+  rw [table, show (3 / 4 : ℝ) = 1 / 2 * (2 - 1 / 2) by norm_num]
+  exact isDecayedMin_one_sub (by norm_num) (by norm_num)
+
 end Transformer.Grokking.FlatSpectrum.DivisionSum

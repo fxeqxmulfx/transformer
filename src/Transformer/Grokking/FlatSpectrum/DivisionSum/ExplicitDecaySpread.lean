@@ -163,4 +163,10 @@ theorem exists_factors_deviation_misalignment_le (left_unit : ∀ row, ‖leftPh
   field_simp
   ring
 
+/-- The `1 × 1` table with the plan `1`: the decayed minimum is `¼`, the multiple `1 − ¾`. -/
+example := exists_factors_deviation_misalignment_le (fun _ => norm_one) (fun _ => norm_one)
+  isTransportPlan_one (by norm_num) (by norm_num [tableNorm]) isDecayedMin_unitTable
+
+example := planSpread_le (isTransportPlan_one (m := Fin 1) (n := Fin 1))
+
 end Transformer.Grokking.FlatSpectrum.DivisionSum

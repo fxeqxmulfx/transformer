@@ -136,4 +136,10 @@ theorem deviation_add_misalignment_le (left_unit : ∀ row, ‖leftPhase row‖ 
   rw [split, mul_sub, scaled]
   linarith
 
+/-- The `1 × 1` table with the plan `1`. -/
+example := deviation_add_misalignment_le (fun _ => norm_one) (fun _ => norm_one)
+  isTransportPlan_one (by norm_num) isDecayedMin_unitTable
+
+example := sum_sum_plan_mul_eq (isTransportPlan_one (m := Fin 1) (n := Fin 1)) fun _ _ => 1
+
 end Transformer.Grokking.FlatSpectrum.DivisionSum
