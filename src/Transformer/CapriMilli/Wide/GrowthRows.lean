@@ -5,7 +5,7 @@ public import Transformer.CapriMilli.Wide.GrowthSeparated
 public import Transformer.CapriMilli.Wide.GrowthTable
 
 /-!
-# A much wider Capri-Milli: one gap for almost all tables
+# A much wider Capri-Milli: one gap for all but a small part of the tables
 
 Almost every table has linearly independent rows (`GrowthTable.lean`), so its normalized rows are
 separated by some gap (`GrowthSeparated.lean`), which depends on the table. The tables separated by

@@ -15,8 +15,10 @@ are bounded through `GrowthTilt.lean` and Markov's inequality, for every number 
 * the squared length is at most the part `part` of its mean with probability at most
   `shortBound strength part channels` (`measure_short_le`).
 
-Both bounds hold for every `strength` in a range and fall exponentially with the number of channels.
-The numbers for `128` channels are in `GrowthBlocks.lean`.
+The bounds hold for every `strength` that the theorems admit, but they are useful only for some.
+`coneBound` falls exponentially with the number of channels if `0 < strength * share`. `shortBound`
+does if `2 * strength * part < log (1 + 2 * strength)`: small `strength > 0` satisfy this for every
+`part < 1`, and none does for `part ≥ 1`. The numbers for `128` channels are in `GrowthBlocks.lean`.
 -/
 
 @[expose] public section

@@ -17,8 +17,10 @@ tables near a table of parallel rows of two lengths have positive probability
 network, and `GrowthRows.lean` separates the classes by other directions.
 
 By hand, not proved: the probability is extremely small. The table starts with variance `1 / 128` in
-`128` channels, so the lengths of its normalized rows differ by about one part in a thousand, and
-the event asks for two rows whose angle has a cosine above about `0.999`.
+`128` channels. The root mean square of a normalized row is then about `0.9994` with a standard
+deviation of about `0.00008`, so the lengths of typical rows differ by about one part in ten
+thousand. The event asks for two rows whose cosine is above the quotient of their lengths, so for
+typical lengths above about `0.9999`.
 -/
 
 @[expose] public section

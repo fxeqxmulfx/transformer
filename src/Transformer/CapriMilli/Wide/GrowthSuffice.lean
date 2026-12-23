@@ -107,9 +107,13 @@ each nearly the best at their stage end with a loss below `log 2`, so with the r
 The number of blocks is `blockBound`, and the tolerance is `1 / (4 blocks)`. The comparison write is
 the row of the right class. The bound of the writes is not used.
 
-The hypothesis `gap ≤ ∑ rows target * (rows target - rows answer)` can fail for a table of the
-network with positive probability, whatever `gap > 0` is: see `GrowthParallel.lean`. For the
-network use `direction_stages_suffice`, whose hypothesis holds for almost every table. -/
+The hypothesis `gap ≤ ∑ rows target * (rows target - rows answer)` fails for a table of the network
+with positive probability, whatever `gap > 0` is: see `GrowthParallel.lean`. For the network use
+`direction_stages_suffice`. With at least `97` channels almost every table has some `gap > 0` for
+which its hypothesis holds, and this gap depends on the table (`ae_exists_separated` in
+`GrowthRows.lean`). One gap serves all tables outside a set of any chosen probability above `0`
+(`exists_gap_initialLaw`). By hand: no gap serves almost every table, because two rows of the start
+can be as close as one likes with positive probability. -/
 theorem target_stages_suffice (channels : 0 < Fintype.card channel) {gap : ℝ} (gap_pos : 0 < gap) :
     ∃ blockBound : ℕ, ∀ blocks ≥ blockBound, ∃ tolerance > 0,
       ∀ (rows : category → channel → ℝ) (target : category) (base : ℕ → channel → ℝ)
@@ -153,6 +157,8 @@ theorem crossEntropy_one_le {scale : ℝ} (scale_nonneg : 0 ≤ scale) (base : F
   rw [scoresAfter_sub, scoresAfter_sub]
   refine sub_le_sub_left (mul_le_mul_of_nonneg_left ?_ scale_nonneg) _
   fin_cases answer <;> norm_num [twoRows]; linarith
+
+example := sum_sq_eq_meanSquare_mul (channel := Fin 2) two_pos ![3, 4]
 
 example := start_deficit_le (channel := Fin 1) (base := fun _ => 2) (first := twoRows 1)
   (second := twoRows 0) one_pos (by norm_num [meanSquare]) (by norm_num [meanSquare, twoRows])
