@@ -54,7 +54,8 @@ theorem restingError_sq (questions channels dualBound featureBound eps : ℝ) {c
     rw [Real.sqrt_mul constant_nonneg, Real.sqrt_sq root_nonneg]
   have outer_root : √(questions ^ 2 * dualBound * (√constant * root) *
       (root ^ 2 * eps + featureBound * (√constant * root))) =
-        root * √(questions ^ 2 * dualBound * √constant * (root * eps + featureBound * √constant)) := by
+        root * √(questions ^ 2 * dualBound * √constant *
+          (root * eps + featureBound * √constant)) := by
     rw [← Real.sqrt_sq root_nonneg, ← Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq root_nonneg]
     congr 1
     ring
