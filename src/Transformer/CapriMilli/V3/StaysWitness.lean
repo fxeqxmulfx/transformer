@@ -15,9 +15,9 @@ If the `Out` and `Down` matrices are zero, every write is zero and the stream is
 of the token (`hidden_of_writes_eq_zero`). Let in addition the row of one token be all ones and
 every other row zero (`oneRow`). At a question whose third token is this one, its logit is
 `128 / (1 + 10⁻⁵)` and the other logits are `0` (`questionLogits_oneRow`). For a question
-`(0, b, c)` the answer is `c`, so the loss is `log (1 + 96 / exp (128 / (1 + 10⁻⁵)))`, which is at most
-`97 / 5000` (`meanLoss_summandRow_le`). Each of the 405664 penalties is at most `1` here and `ε` is
-`10⁻⁸`, so the energy before the first update is below `log 2` (`energy_summandRow_lt`).
+`(0, b, c)` the answer is `c`, so the loss is `log (1 + 96 / exp (128 / (1 + 10⁻⁵)))`, which is at
+most `97 / 5000` (`meanLoss_summandRow_le`). Each of the 405664 penalties is at most `1` here and
+`ε` is `10⁻⁸`, so the energy before the first update is below `log 2` (`energy_summandRow_lt`).
 -/
 
 @[expose] public section
@@ -57,7 +57,8 @@ def oneRow (shape : Shape) (token : Token shape.toShape) : Weights shape
   | _ => 0
 
 theorem tableRow_oneRow (token other : Token shape.toShape) (channel : Channel shape.toShape) :
-    tableRow (oneRow shape token) other channel = if other = token then 1 / √(rowEps + 1) else 0 := by
+    tableRow (oneRow shape token) other channel =
+      if other = token then 1 / √(rowEps + 1) else 0 := by
   split_ifs with same
   · simp [tableRow, rmsNorm, oneRow, meanSquare, same]
   · simp [tableRow, rmsNorm, oneRow, same]

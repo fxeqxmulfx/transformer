@@ -89,8 +89,8 @@ theorem runEnergy_zero (path : ℕ → EuclideanSpace ℝ ι) :
   simp [runEnergy, geometricMemory]
 
 /-- **The loss is at most the energy** at a point whose decayed numbers are in the open box. -/
-theorem loss_le_runEnergy (eps_nonneg : 0 ≤ eps) (decay_pos : 0 < decay) (weight_nonneg : 0 ≤ weight)
-    {path : ℕ → EuclideanSpace ℝ ι} {step : ℕ}
+theorem loss_le_runEnergy (eps_nonneg : 0 ≤ eps) (decay_pos : 0 < decay)
+    (weight_nonneg : 0 ≤ weight) {path : ℕ → EuclideanSpace ℝ ι} {step : ℕ}
     (inside : ∀ coordinate, decays coordinate → decay * |path step coordinate| < 1) :
     loss (path step) ≤ runEnergy loss eps decay decays ratio weight path step := by
   have penalties : 0 ≤ ∑ coordinate,

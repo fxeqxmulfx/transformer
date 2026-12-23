@@ -8,8 +8,8 @@ public import Transformer.CapriMilli.V3.StaysRun
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw` and `wsd`, which Capri-Milli v3
 shares; `review/flat_spectrum.md`, items WD13 and WD17. Let every coordinate of the field be at
 most `G` and `K`-Lipschitz on the box with `|x i| ≤ radius` at the decayed numbers and
-`|x i| ≤ bound` at the others, and let `G / (G + ε) < decay · radius`. Then a run whose rates are all
-below one bound stays in the box for as long as its undecayed numbers are at most `bound`
+`|x i| ≤ bound` at the others, and let `G / (G + ε) < decay · radius`. Then a run whose rates are
+all below one bound stays in the box for as long as its undecayed numbers are at most `bound`
 (`exists_rateBound_mem_coordinateBox`).
 
 This is `partialAdamPath_mem_coordinateBox` with two differences. The rates may change from
@@ -46,7 +46,8 @@ theorem exists_rateBound_mem_coordinateBox (decays : ι → Bool) (beta1_nonneg 
       ∀ path, IsMinibatchPath rates (coordinateDecay decay decays) beta1 beta2 eps (fun _ => field)
         path → (∀ coordinate, decays coordinate → |path 0 coordinate| ≤ radius) → ∀ step,
         (∀ past ≤ step, ∀ coordinate, ¬ decays coordinate → |path past coordinate| ≤ bound) →
-          ∀ past ≤ step, euclideanPath path past ∈ coordinateBox (partialRadii decays radius bound) := by
+          ∀ past ≤ step,
+            euclideanPath path past ∈ coordinateBox (partialRadii decays radius bound) := by
   obtain ⟨ratio_nonneg, ratio_lt⟩ := momentMemoryRatio_mem beta1_nonneg beta1_lt beta2_lt
   set ratio := momentMemoryRatio beta1 beta2
   have border_nonneg : 0 ≤ decay * radius :=

@@ -13,8 +13,8 @@ to update: a warmup, a constant part, a cooldown. A run is here a sequence `path
 moments when every update sees the same field, that is the full batch.
 
 * An update is `-rate · (u + δ)` with the direction `u` of exact moments (`dampedDirection`) and the
-  error `δ` of the moments (`euclideanPath_sub_eq`), and the coordinates of `δ` are at most `2 K / ε`
-  times the memory of the past steps (`abs_historyDirection_sub_le`). This is
+  error `δ` of the moments (`euclideanPath_sub_eq`), and the coordinates of `δ` are at most
+  `2 K / ε` times the memory of the past steps (`abs_historyDirection_sub_le`). This is
   `abs_partialAdamDirection_sub_le` for any rates: neither statement needs a constant rate or the
   end of a warmup, as the corrected moments are averages with weights of sum `1` from the first
   update on.

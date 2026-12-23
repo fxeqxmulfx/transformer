@@ -14,16 +14,17 @@ the network and its loss; `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw
 the answer stay right?*, for the threshold `log 2 / N`. The arithmetic is real and every update
 sees the full batch of seen triples.
 
-* `largestLogit_of_meanLoss_lt`: a mean loss below `log 2 / N` over the `N` seen triples leaves every
-  one of them with a strictly largest logit at `a / b + c`. A triple with a rival class at least
-  as high costs at least `log 2`, and no loss is negative.
+* `largestLogit_of_meanLoss_lt`: a mean loss below `log 2 / N` over the `N` seen triples leaves
+  every one of them with a strictly largest logit at `a / b + c`. A triple with a rival class at
+  least as high costs at least `log 2`, and no loss is negative.
 * `exists_rateBound_right`: the energy
 
   `meanLoss (x t) + ε Σ h (x t i) + κ (Σ_{s < t} ρ ^ (t - s) ‖x (s + 1) - x s‖)²`
 
-  is at least the mean loss and does not increase (`exists_runEnergy_le`). So if it is below
-  `log 2 / N` after some update, all seen triples are answered right then and after every later
-  update, for as long as no offset and no gain passes `bound` in absolute value.
+  with `h(x) = -|x| - log(1 - decay |x|) / decay` summed over the table and the matrices and
+  `ρ = max β₁ √β₂`, is at least the mean loss and does not increase (`exists_runEnergy_le`). So if
+  it is below `log 2 / N` after some update, all seen triples are answered right then and after
+  every later update, for as long as no offset and no gain passes `bound` in absolute value.
 
 The two alternatives. AdamW pulls the table and the matrices back by its decay, but nothing pulls
 the offsets and the gains back, and the constants of the proof are those of a box. So the conclusion
@@ -34,8 +35,9 @@ What this does not give.
 
 * That the energy falls below `log 2 / N` at some update is a hypothesis. Nothing here says that a
   run reaches such an update.
-* It speaks about the triples in `seen`, which the loss averages. A held-out triple is covered only
-  if it is in that set; the loss of the others does not enter, and they may be answered wrong.
+* It speaks about the triples in `seen`, which the loss averages, and about no others. A triple held
+  out of the training is not in that average, so it is not covered: it can be answered wrong while
+  the energy is small (`not_largestLogit_summandRow`).
 * `rateBound` is positive but not computed, so nothing here places the rate `0.003` of the
   recorded runs below it. Those runs also draw 2048 triples for an update, not all of `seen`.
 -/
@@ -65,6 +67,27 @@ theorem largestLogit_of_meanLoss_lt {activationBound : ℝ} {seen : Finset Quest
   DirichletClocks.forall_correct_of_mean_lt seen
     (questionLogits activationBound (WithLp.ofLp parameters))
     (fun question => residueToken (answer question)) small
+
+attribute [local instance] Grokking.FlatSpectrum.DivisionSum.fact97 in
+/-- **A small energy says nothing about a triple outside `seen`.** The checkpoint `summandRow` for
+the summand `c` has an energy below `log 2` for the one seen question `(0, b, c)`
+(`energy_summandRow_lt`), and it answers every question `(a, b, c)` with `a ≠ 0` wrong: the class
+`c` has the largest logit, and `a / b + c` is another class. -/
+theorem not_largestLogit_summandRow (activationBound : ℝ) {question : Question}
+    (numerator : question.1.1 ≠ 0) :
+    ¬ LargestLogit (shape := trainedShape) activationBound (summandRow question) question := by
+  intro right
+  have moved : answer question ≠ question.2 := by
+    simpa [answer] using numerator
+  have value (token : Capri.Token trainedShape.toShape) := questionLogits_oneRow
+    (shape := trainedShape) activationBound question token
+  have less := right (residueToken question.2) fun same => moved (residueToken_injective same).symm
+  rw [summandRow, value, value, ite_eq_left rfl,
+    ite_eq_right fun same => moved (residueToken_injective same)] at less
+  have size_pos : 0 < (trainedShape.width : ℝ) / (Capri.rowEps + 1) := by
+    rw [width_trainedShape, Capri.rowEps]
+    norm_num
+  exact less.not_gt size_pos
 
 variable {beta1 beta2 eps decay startRadius weight : ℝ}
 
@@ -112,9 +135,9 @@ theorem exists_rateBound_right (activationBound : ℝ) (seen : Finset Question)
   simp only [runEnergy_eq] at above below
   exact ⟨largestLogit_of_meanLoss_lt ((above.trans below).trans_lt small), above, below⟩
 
-/-! The witness: the checkpoint `summandRow` of the recorded shape and constants, whose energy before
-the first update is below `log 2 / 1` for the one seen question `(0, 1, 5)`. So every run from it
-with small rates keeps the right answer while the offsets and the gains are at most `2`. -/
+/-! The witness: the checkpoint `summandRow` of the recorded shape and constants, whose energy
+before the first update is below `log 2 / 1` for the one seen question `(0, 1, 5)`. So every run
+from it with small rates keeps the right answer while the offsets and the gains are at most `2`. -/
 
 example := largestLogit_of_meanLoss_lt (shape := trainedShape) (activationBound := 6)
   (seen := {((0, 1), 5)}) (parameters := WithLp.toLp 2 (summandRow ((0, 1), 5)))
@@ -123,7 +146,10 @@ example := largestLogit_of_meanLoss_lt (shape := trainedShape) (activationBound 
     norm_num at this ⊢
     linarith))
 
-example : ∃ rateBound > 0, ∀ rates : ℕ → ℝ, (∀ update, 0 ≤ rates update ∧ rates update ≤ rateBound) →
+example := not_largestLogit_summandRow 6 (question := ((1, 1), 5)) (by decide)
+
+example : ∃ rateBound > 0, ∀ rates : ℕ → ℝ,
+    (∀ update, 0 ≤ rates update ∧ rates update ≤ rateBound) →
     let run := scheduledAdamRun rates (coordinateDecay (1 / 100) decays) (9 / 10) (49 / 50)
       (1 / 10 ^ 8) (fun _ => programField (shape := trainedShape) 6 {((0, 1), 5)})
         (summandRow ((0, 1), 5))
