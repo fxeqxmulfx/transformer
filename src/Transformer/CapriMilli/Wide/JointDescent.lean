@@ -48,7 +48,8 @@ variable {shape : Shape}
 
 /-- Every question has the best last write up to `tolerance`: no write of mean square at most `1` in
 the place of the last one lowers its loss by `tolerance` or more. -/
-def NearlyBest (activationBound tolerance : ℝ) (weights : Weights (divisionShape shape)) : Prop :=
+def LastNearlyBest (activationBound tolerance : ℝ) (weights : Weights (divisionShape shape)) :
+    Prop :=
   ∀ question, ∀ write : Row (divisionShape shape).toShape ℝ, meanSquare write ≤ 1 →
     questionLoss activationBound weights question <
       crossEntropy (scoresAfter (writeScale (divisionShape shape)) (tableRow weights)
@@ -92,7 +93,7 @@ theorem joint_training (one_pass : shape.passes = 1) (room : 97 < (divisionShape
             (gradientStep (jointLoss (shape := shape) activationBound decay) rate)^[step] start
           (∃ step coordinate, ¬ decays coordinate ∧ bound < |run step coordinate|) ∨
           ∃ limit, Tendsto run atTop (𝓝 limit) ∧
-            (NearlyBest activationBound tolerance (WithLp.ofLp limit) ∨
+            (LastNearlyBest activationBound tolerance (WithLp.ofLp limit) ∨
               ¬ HasGap gap (lastFeatures activationBound (WithLp.ofLp limit))) := by
   obtain ⟨decayBound, decayBound_pos, ends⟩ :=
     joint_nearly_best_or_dependent one_pass room bound_pos gap_pos tolerance_pos
@@ -111,7 +112,7 @@ question if some write of mean square at most `1` would give it a loss at least 
 `log 2`. -/
 theorem joint_right_of_reach {activationBound tolerance : ℝ}
     {weights : Weights (divisionShape shape)}
-    (nearly : NearlyBest activationBound tolerance weights) {question : Question}
+    (nearly : LastNearlyBest activationBound tolerance weights) {question : Question}
     {write : Row (divisionShape shape).toShape ℝ} (write_le : meanSquare write ≤ 1)
     (reach : crossEntropy (scoresAfter (writeScale (divisionShape shape)) (tableRow weights)
       (lastStream activationBound weights question) write) (residueToken (answer question)) +

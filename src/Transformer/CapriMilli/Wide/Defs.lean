@@ -21,6 +21,10 @@ Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in t
 of `CapriMilli.V3.Defs`. The training of a stage is chosen here and is not the recorded one:
 
 * one matrix `Down` is trained at a time, where the program trains all numbers at once;
+* a stage adds one write to the stream, and no other write comes between two stages. A block of the
+  network adds two, of attention and of the feed-forward layer (`V3.visit`). So the matrix `Out` is
+  set to zero in every block after the first and kept there, and `Down` is zero until the stage of
+  its block. The program draws `Out` and `Down` of every block at random and trains them;
 * the step is plain gradient descent at a constant rate, and the weight decay is a term of the loss,
   where the program runs AdamW, with the decay outside of the gradient, and with a warmup and a
   cooldown of the rate;

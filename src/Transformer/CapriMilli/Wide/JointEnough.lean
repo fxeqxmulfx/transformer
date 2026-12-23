@@ -39,7 +39,7 @@ variable {shape : Shape} {activationBound : ℝ} {weights : Weights (divisionSha
 
 /-- **What more is needed**, as a margin that some write of mean square at most `1` would give. -/
 theorem joint_right_of_margin {tolerance margin : ℝ}
-    (nearly : NearlyBest activationBound tolerance weights) {question : Question}
+    (nearly : LastNearlyBest activationBound tolerance weights) {question : Question}
     {write : Row (divisionShape shape).toShape ℝ} (write_le : meanSquare write ≤ 1)
     (ahead : ∀ token, token ≠ residueToken (answer question) →
       scoresAfter (writeScale (divisionShape shape)) (tableRow weights)
