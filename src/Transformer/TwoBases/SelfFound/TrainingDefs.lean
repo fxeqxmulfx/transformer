@@ -20,7 +20,7 @@ channel for each remainder, in the second layer they are the outputs of the froz
   unit with it, `correlation`, is the correlation of the unit with the residual.
 * A round of `alternate` sets the function of the answer, the function of the first input and the
   function of the second input, in this order, each to the function of size `1` with the largest
-  correlation while the other two are held.
+  correlation while the other two are held; the rule `alternation` repeats it.
 * `scaled` gives a unit its best scale, the one that leaves the least squares.
 * `leftover` and `trained` are the residual and the units of a layer whose units are trained one
   after another, unit `j` by the rule `find j` on what the units before it left.
@@ -42,6 +42,11 @@ variable {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fintype D]
 
 /-- A product unit: a function of the first input, one of the second and one of the answer. -/
 abbrev ProductUnit (A B C : Type*) := (A → ℂ) × (B → ℂ) × (C → ℂ)
+
+/-- A rule that trains one unit: from the table that the unit sees and its start, the unit after
+each number of rounds. -/
+abbrev Rule (A B C : Type*) :=
+  (A → B → C → ℂ) → ProductUnit A B C → ℕ → ProductUnit A B C
 
 /-- What one unit adds to the scores. The first input is read through the features. -/
 def contribution (features : D → A → ℂ) (unit : ProductUnit A B C) (datum : D) (second : B)
@@ -81,6 +86,9 @@ noncomputable def alternate (table : A → B → C → ℂ) (unit : ProductUnit 
   let left := normalized (pullLeft table unit.2.1 out)
   (left, normalized (pullRight table left out), out)
 
+/-- The rule that repeats the round `alternate`. -/
+noncomputable def alternation : Rule A B C := fun table start round => (alternate table)^[round] start
+
 /-- The scale of a unit that leaves the least squares of the residual. -/
 noncomputable def bestScale (features : D → A → ℂ) (residual : D → B → C → ℂ)
     (unit : ProductUnit A B C) : ℂ :=
@@ -107,17 +115,15 @@ noncomputable def trained (features : D → A → ℂ) (labels : D → B → C �
   scaled features (leftover features labels find j.castSucc)
     (find j (seen features (leftover features labels find j.castSucc)))
 
-/-- Unit `j` starts at `start j` and is trained for `stop j` rounds of `step`. -/
-def findAfter (step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C)
-    (start : Fin N → ProductUnit A B C) (stop : Fin N → ℕ) (j : Fin N) (table : A → B → C → ℂ) :
-    ProductUnit A B C :=
-  (step table)^[stop j] (start j)
+/-- Unit `j` starts at `start j` and is trained for `stop j` rounds of the rule. -/
+def findAfter (rule : Rule A B C) (start : Fin N → ProductUnit A B C) (stop : Fin N → ℕ)
+    (j : Fin N) (table : A → B → C → ℂ) : ProductUnit A B C :=
+  rule table (start j) (stop j)
 
 /-- Unit `j` starts at `start j` and is trained to the end: the limit of its run. -/
-noncomputable def findLimit (step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C)
-    (start : Fin N → ProductUnit A B C) (j : Fin N) (table : A → B → C → ℂ) :
-    ProductUnit A B C :=
-  limUnder atTop fun round => (step table)^[round] (start j)
+noncomputable def findLimit (rule : Rule A B C) (start : Fin N → ProductUnit A B C)
+    (j : Fin N) (table : A → B → C → ℂ) : ProductUnit A B C :=
+  limUnder atTop (rule table (start j))
 
 lemma leftover_succ (features : D → A → ℂ) (labels : D → B → C → ℂ)
     (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) (j : Fin N) :

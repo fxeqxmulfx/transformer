@@ -7,7 +7,7 @@ public import Transformer.TwoBases.SelfFound.TrainingRound
 # The run of one unit in the coordinates of the characters
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 Every character has a `standing` at the start of a unit: the size of its component in the function
 of the first input, times its amount in the function of the second input to the power of the golden

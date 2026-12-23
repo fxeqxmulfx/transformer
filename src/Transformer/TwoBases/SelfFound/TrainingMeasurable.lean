@@ -15,7 +15,7 @@ all units. Two facts about measure are needed for it and stand here.
 * `ae_of_forall_ae_update`: a measurable property of a tuple holds almost everywhere when it holds
   after almost every change of one entry.
 * `measurable_leftover`: what the units of a layer leave, each trained to the end, is a measurable
-  function of all starts, as long as one step of the training is measurable.
+  function of all starts, as long as the rule that trains one unit is measurable.
 -/
 
 @[expose] public section
@@ -88,7 +88,7 @@ lemma measurable_contribution_scaled (features : D → A → ℂ) (datum : D) (s
   exact rest.mul (scale.mul last)
 
 omit [Fintype A] [Fintype B] [Fintype C] in
-/-- A run is measurable in the table and the start together. -/
+/-- A rule that repeats a measurable step is measurable at every round. -/
 lemma measurable_iterate {step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C}
     (measurable : Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
       step input.1 input.2) (round : ℕ) :
@@ -101,27 +101,27 @@ lemma measurable_iterate {step : (A → B → C → ℂ) → ProductUnit A B C �
     exact measurable.comp (measurable_fst.prodMk ih)
 
 /-- The residual is measurable in the starts of all units. -/
-lemma measurable_leftover {step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C}
-    (measurable : Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
-      step input.1 input.2) (features : D → A → ℂ) (labels : D → B → C → ℂ) {N : ℕ}
+lemma measurable_leftover {rule : Rule A B C}
+    (measurable : ∀ round, Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
+      rule input.1 input.2 round) (features : D → A → ℂ) (labels : D → B → C → ℂ) {N : ℕ}
     (i : Fin (N + 1)) : Measurable fun start : Fin N → ProductUnit A B C =>
-      leftover features labels (findLimit step start) i := by
+      leftover features labels (findLimit rule start) i := by
   induction i using Fin.induction with
   | zero => exact measurable_const
   | succ j ih =>
     have table := (measurable_seen features).comp ih
-    have limit : Measurable fun start : Fin N → ProductUnit A B C => findLimit step start j
-        (seen features (leftover features labels (findLimit step start) j.castSucc)) :=
-      (StronglyMeasurable.limUnder fun round => ((measurable_iterate measurable round).comp
+    have limit : Measurable fun start : Fin N → ProductUnit A B C => findLimit rule start j
+        (seen features (leftover features labels (findLimit rule start) j.castSucc)) :=
+      (StronglyMeasurable.limUnder fun round => ((measurable round).comp
         (table.prodMk (measurable_pi_apply j))).stronglyMeasurable).measurable
     simp only [leftover_succ, trained]
     refine Measurable.of_eval fun d => Measurable.of_eval fun b => Measurable.of_eval fun c => ?_
     have before : Measurable fun start : Fin N → ProductUnit A B C =>
-        leftover features labels (findLimit step start) j.castSucc d b c :=
+        leftover features labels (findLimit rule start) j.castSucc d b c :=
       (measurable_pi_apply c).comp ((measurable_pi_apply b).comp ((measurable_pi_apply d).comp ih))
     have pair : Measurable fun start : Fin N → ProductUnit A B C =>
-        (leftover features labels (findLimit step start) j.castSucc, findLimit step start j
-          (seen features (leftover features labels (findLimit step start) j.castSucc))) :=
+        (leftover features labels (findLimit rule start) j.castSucc, findLimit rule start j
+          (seen features (leftover features labels (findLimit rule start) j.castSucc))) :=
       ih.prodMk limit
     have taken := (measurable_contribution_scaled features d b c).comp pair
     exact before.sub taken

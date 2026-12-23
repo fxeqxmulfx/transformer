@@ -6,7 +6,7 @@ public import Transformer.TwoBases.SelfFound.TrainingAlternate
 # The run of one unit, solved in the coordinates of the characters
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 `growth` is the recurrence of one character: the component of the function of the first input is
 multiplied by the square of the amount in the function of the second, and that amount by its own

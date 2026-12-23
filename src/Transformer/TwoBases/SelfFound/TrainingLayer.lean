@@ -7,7 +7,7 @@ public import Transformer.TwoBases.SelfFound.TrainingFinite
 # Almost every training of a layer finds the characters
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-training of `TrainingDefs` with the rule `alternate`.
+training of `TrainingDefs` with the rule `alternation`.
 
 `ae_layer_finds_characters` joins the files before it. The labels are a table of `TrainingForm`,
 and the layer has as many units as the parts of this table have dimensions. Then for almost every
@@ -56,8 +56,8 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     (dimensions : ∑ i, (part i).trace = N) :
     ∀ᵐ start : Fin N → ProductUnit A B A,
       let labels := formData features wave part
-      let layer := trained features labels (findLimit alternate start)
-      (∀ j, CanStop features labels alternate start j) ∧
+      let layer := trained features labels (findLimit alternation start)
+      (∀ j, CanStop features labels alternation start j) ∧
       ∃ character : Fin N → I,
         (∀ j, SingleWave wave part (character j) (layer j)) ∧
         (∀ i, (#{j | character j = i} : ℂ) = (part i).trace) ∧
@@ -66,16 +66,15 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
   have settle (part : I → Matrix A A ℂ) (parts : IsParts part) (start : ProductUnit A B A)
       (h : (seen features (formData features wave part), start) ∈
         {pair : (A → B → A → ℂ) × ProductUnit A B A | Ready wave pair.1 pair.2}) :
-      ∃ i unit, SingleWave wave part i unit ∧ Tendsto (fun round =>
-        (alternate (seen features (formData features wave part)))^[round] start) atTop
-        (𝓝 unit) := by
+      ∃ i unit, SingleWave wave part i unit ∧ Tendsto
+        (alternation (seen features (formData features wave part)) start) atTop (𝓝 unit) := by
     rw [table] at h ⊢
     exact Ready.settles h parts waves orthogonal.mass_pos
   have borel : OpensMeasurableSpace (A → B → A → ℂ) := inferInstance
   have countable : SecondCountableTopology (A → B → A → ℂ) := inferInstance
   have borelPair : OpensMeasurableSpace ((A → B → A → ℂ) × ProductUnit A B A) :=
     Prod.opensMeasurableSpace
-  filter_upwards [ae_all_ready waves orthogonal parts dimensions measurable_alternate
+  filter_upwards [ae_all_ready waves orthogonal parts dimensions measurable_alternation
     (isOpen_ready wave).measurableSet (fun part _ nonzero => by
       simp only [table]
       exact ae_ready waves orthogonal.mass_pos nonzero) settle] with start allReady
@@ -93,6 +92,6 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     exact single.writes waves orthogonal
   · rw [form, table]
     rw [table] at isReady
-    exact Ready.continuousAt_iterate isReady restParts waves orthogonal.mass_pos round
+    exact Ready.continuousAt_alternation isReady restParts waves orthogonal.mass_pos round
 
 end Transformer.TwoBases.SelfFound

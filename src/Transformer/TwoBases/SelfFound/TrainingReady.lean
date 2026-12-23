@@ -7,12 +7,12 @@ public import Transformer.TwoBases.SelfFound.TrainingLimit
 # The starts from which one unit finds a character
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 `Ready table start` says that one character stands ahead of all others, with the parts read off the
 table by `partOf`. It is an open condition on the table and the start together (`isOpen_ready`),
 and it holds for almost every start (`ae_ready`). From a ready start the run converges to a single
-character (`Ready.settles`), and at every round it is continuous in the table (`Ready.continuousAt`).
+character (`Ready.settles`), and at every round it is continuous in the table (`Ready.continuousAt_alternation`).
 So a table that is known up to a small error does no harm to a run of a fixed length.
 -/
 
@@ -103,9 +103,8 @@ theorem ae_ready (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) (nonzero
 theorem Ready.settles {start : ProductUnit A B A}
     (ready : Ready wave ((gain : ℂ) • formTable wave part) start) (parts : IsParts part)
     (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) :
-    ∃ k unit, SingleWave wave part k unit ∧ Tendsto
-      (fun round => (alternate ((gain : ℂ) • formTable wave part))^[round] start) atTop
-      (𝓝 unit) := by
+    ∃ k unit, SingleWave wave part k unit ∧
+      Tendsto (alternation ((gain : ℂ) • formTable wave part) start) atTop (𝓝 unit) := by
   obtain ⟨k, left_ne, right_ne, ahead⟩ := (ready_form_iff waves gain_pos start).mp ready
   exact ⟨k, tendsto_alternate parts waves gain_pos left_ne right_ne ahead⟩
 

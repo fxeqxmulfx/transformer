@@ -6,7 +6,7 @@ public import Transformer.TwoBases.SelfFound.TrainingForm
 # One round of training in coordinates
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 The training knows nothing of characters, but one may follow it in their coordinates. The function
 of the first input has a component `part i *ᵥ left` for each character `i`, and the function of the

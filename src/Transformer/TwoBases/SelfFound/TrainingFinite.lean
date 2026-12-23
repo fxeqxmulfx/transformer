@@ -28,7 +28,7 @@ open Finset Filter Topology
 open scoped ComplexConjugate
 
 variable {A B C D : Type*} [Fintype A] [Fintype B] [Fintype C] [Fintype D] {N : ℕ}
-  {step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C}
+  {rule : Rule A B C}
 
 /-- The unit adds something to the scores. -/
 def Writes (features : D → A → ℂ) (unit : ProductUnit A B C) : Prop :=
@@ -69,18 +69,17 @@ lemma continuous_contribution : Continuous fun input : (D → A → ℂ) × Prod
 converges, the limit adds something to the scores, and runs of a fixed length are continuous in the
 table at the table that the unit meets. -/
 structure CanStop (features : D → A → ℂ) (labels : D → B → C → ℂ)
-    (step : (A → B → C → ℂ) → ProductUnit A B C → ProductUnit A B C)
-    (start : Fin N → ProductUnit A B C) (j : Fin N) : Prop where
+    (rule : Rule A B C) (start : Fin N → ProductUnit A B C) (j : Fin N) : Prop where
   /-- The run converges on the table that the unit meets. -/
-  tends : let table := seen features (leftover features labels (findLimit step start) j.castSucc)
-    Tendsto (fun round => (step table)^[round] (start j)) atTop
-      (𝓝 (findLimit step start j table))
+  tends : let table := seen features (leftover features labels (findLimit rule start) j.castSucc)
+    Tendsto (rule table (start j)) atTop
+      (𝓝 (findLimit rule start j table))
   /-- The limit adds something to the scores. -/
-  writes : Writes features (findLimit step start j
-    (seen features (leftover features labels (findLimit step start) j.castSucc)))
+  writes : Writes features (findLimit rule start j
+    (seen features (leftover features labels (findLimit rule start) j.castSucc)))
   /-- Runs of a fixed length are continuous in the table. -/
-  continuous : ∀ round, ContinuousAt (fun table => (step table)^[round] (start j))
-    (seen features (leftover features labels (findLimit step start) j.castSucc))
+  continuous : ∀ round, ContinuousAt (fun table => rule table (start j) round)
+    (seen features (leftover features labels (findLimit rule start) j.castSucc))
 
 private lemma continuousAt_apply {X Y Z : Type*} [TopologicalSpace X] [TopologicalSpace Y]
     [TopologicalSpace Z] {outer : Y → Z} {inner : X → Y} {point : X}
@@ -104,32 +103,32 @@ private lemma continuousAt_rest {features : D → A → ℂ} {residual : D → B
 
 /-- One unit more: when the units before it can be brought near their limits, so can it. -/
 private lemma exists_round {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} {j : Fin N} (canStop : CanStop features labels step start j)
+    {start : Fin N → ProductUnit A B C} {j : Fin N} (canStop : CanStop features labels rule start j)
     {near : Set (ProductUnit A B C)} {left : Set (D → B → C → ℂ)}
-    (near_mem : near ∈ 𝓝 (trained features labels (findLimit step start) j))
-    (left_mem : left ∈ 𝓝 (leftover features labels (findLimit step start) j.succ)) (floor : ℕ) :
-    ∃ round ≥ floor, ∃ before ∈ 𝓝 (leftover features labels (findLimit step start) j.castSucc),
+    (near_mem : near ∈ 𝓝 (trained features labels (findLimit rule start) j))
+    (left_mem : left ∈ 𝓝 (leftover features labels (findLimit rule start) j.succ)) (floor : ℕ) :
+    ∃ round ≥ floor, ∃ before ∈ 𝓝 (leftover features labels (findLimit rule start) j.castSucc),
       ∀ᶠ other in 𝓝 features, ∀ residual ∈ before,
-        let unit := scaled other residual ((step (seen other residual))^[round] (start j))
+        let unit := scaled other residual (rule (seen other residual) (start j) round)
         unit ∈ near ∧ residual - contribution other unit ∈ left := by
-  set residual := leftover features labels (findLimit step start) j.castSucc with hresidual
-  set limit := findLimit step start j (seen features residual) with hlimit
+  set residual := leftover features labels (findLimit rule start) j.castSucc with hresidual
+  set limit := findLimit rule start j (seen features residual) with hlimit
   have unit := continuousAt_scaled (residual := residual) canStop.writes
   have rest := continuousAt_rest (residual := residual) canStop.writes
   have both := ((unit.eventually near_mem).and (rest.eventually left_mem)).eventually_nhds
   have run : Tendsto (fun round => (features, residual,
-      (step (seen features residual))^[round] (start j))) atTop (𝓝 (features, residual, limit)) :=
+      rule (seen features residual) (start j) round)) atTop (𝓝 (features, residual, limit)) :=
     tendsto_const_nhds.prodMk_nhds (tendsto_const_nhds.prodMk_nhds canStop.tends)
   obtain ⟨round, late, good⟩ := ((run.eventually both).and (eventually_ge_atTop floor)).exists
   have table : Continuous fun input : (D → A → ℂ) × (D → B → C → ℂ) =>
       seen input.1 input.2 := by
     unfold seen
     fun_prop
-  have run := continuousAt_apply (outer := fun table => (step table)^[round] (start j))
+  have run := continuousAt_apply (outer := fun table => rule table (start j) round)
     (inner := fun input : (D → A → ℂ) × (D → B → C → ℂ) => seen input.1 input.2)
     (point := (features, residual)) (canStop.continuous round) table.continuousAt
   have input : ContinuousAt (fun input : (D → A → ℂ) × (D → B → C → ℂ) =>
-      (input.1, input.2, (step (seen input.1 input.2))^[round] (start j))) (features, residual) :=
+      (input.1, input.2, rule (seen input.1 input.2) (start j) round)) (features, residual) :=
     continuous_fst.continuousAt.prodMk (continuous_snd.continuousAt.prodMk run)
   have near_input := input.eventually late
   rw [nhds_prod_eq] at near_input
@@ -140,14 +139,14 @@ private lemma exists_round {features : D → A → ℂ} {labels : D → B → C 
 
 /-- The units before `i` are brought near their limits, and so is what they leave. -/
 private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels step start j)
+    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
     {near : Fin N → Set (ProductUnit A B C)}
-    (near_mem : ∀ j, near j ∈ 𝓝 (trained features labels (findLimit step start) j)) (floor : ℕ)
+    (near_mem : ∀ j, near j ∈ 𝓝 (trained features labels (findLimit rule start) j)) (floor : ℕ)
     (i : Fin (N + 1)) :
-    ∀ left ∈ 𝓝 (leftover features labels (findLimit step start) i),
+    ∀ left ∈ 𝓝 (leftover features labels (findLimit rule start) i),
       ∃ stop : Fin N → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
-        (∀ j : Fin N, j.castSucc < i → trained other labels (findAfter step start stop) j ∈ near j) ∧
-          leftover other labels (findAfter step start stop) i ∈ left := by
+        (∀ j : Fin N, j.castSucc < i → trained other labels (findAfter rule start stop) j ∈ near j) ∧
+          leftover other labels (findAfter rule start stop) i ∈ left := by
   induction i using Fin.induction with
   | zero =>
     intro left left_mem
@@ -159,13 +158,13 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
     obtain ⟨round, late, before, before_mem, good⟩ :=
       exists_round (canStop j) (near_mem j) left_mem floor
     obtain ⟨stop, stop_late, all⟩ := ih before before_mem
-    have same (l : Fin N) (hl : l ≠ j) : findAfter step start (Function.update stop j round) l =
-        findAfter step start stop l := by
+    have same (l : Fin N) (hl : l ≠ j) : findAfter rule start (Function.update stop j round) l =
+        findAfter rule start stop l := by
       funext table
       rw [findAfter, findAfter, Function.update_of_ne hl]
     have same_left (other : D → A → ℂ) (i : Fin (N + 1)) (hi : i ≤ j.castSucc) :
-        leftover other labels (findAfter step start (Function.update stop j round)) i =
-          leftover other labels (findAfter step start stop) i :=
+        leftover other labels (findAfter rule start (Function.update stop j round)) i =
+          leftover other labels (findAfter rule start stop) i :=
       leftover_congr fun l hl => same l fun h => absurd (h ▸ hl) (not_lt.mpr hi)
     refine ⟨Function.update stop j round, fun l => ?_, ?_⟩
     · obtain rfl | h := eq_or_ne l j
@@ -173,10 +172,10 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
       · rw [Function.update_of_ne h]; exact stop_late l
     · filter_upwards [good, all] with other hgood hall
       have own := hgood _ hall.2
-      have unit : trained other labels (findAfter step start (Function.update stop j round)) j =
-          scaled other (leftover other labels (findAfter step start stop) j.castSucc)
-            ((step (seen other (leftover other labels (findAfter step start stop) j.castSucc)))^[
-              round] (start j)) := by
+      have unit : trained other labels (findAfter rule start (Function.update stop j round)) j =
+          scaled other (leftover other labels (findAfter rule start stop) j.castSucc)
+            (rule (seen other (leftover other labels (findAfter rule start stop) j.castSucc))
+              (start j) round) := by
         rw [trained, same_left other _ le_rfl, findAfter, Function.update_self]
       refine ⟨fun l hl => ?_, ?_⟩
       · obtain rfl | h := eq_or_ne l j
@@ -194,11 +193,11 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
 `floor`, there are stopping times, none below `floor`, with which the trained layer lies in the
 neighbourhood, for all features near the exact ones. -/
 theorem exists_stop {features : D → A → ℂ} {labels : D → B → C → ℂ}
-    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels step start j)
+    {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
     {near : Set (Fin N → ProductUnit A B C)}
-    (near_mem : near ∈ 𝓝 (trained features labels (findLimit step start))) (floor : ℕ) :
+    (near_mem : near ∈ 𝓝 (trained features labels (findLimit rule start))) (floor : ℕ) :
     ∃ stop : Fin N → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
-      trained other labels (findAfter step start stop) ∈ near := by
+      trained other labels (findAfter rule start stop) ∈ near := by
   rw [nhds_pi, Filter.mem_pi'] at near_mem
   obtain ⟨some, box, box_mem, inside⟩ := near_mem
   obtain ⟨stop, late, all⟩ := exists_stop_before canStop box_mem floor (Fin.last N) Set.univ

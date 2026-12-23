@@ -59,17 +59,17 @@ noncomputable def trainNetwork
 
 /-- Both layers trained to the end, unit after unit, from the given starts. -/
 noncomputable def trainToTheEnd (start : Network) : Network :=
-  trainNetwork (findLimit alternate start.1) (findLimit alternate start.2)
+  trainNetwork (findLimit alternation start.1) (findLimit alternation start.2)
 
 /-- Both layers trained for a finite time: unit `j` of the first layer for `stop.1 j` rounds, unit
 `j` of the second for `stop.2 j` rounds. -/
 noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : Network) : Network :=
-  trainNetwork (findAfter alternate start.1 stop.1) (findAfter alternate start.2 stop.2)
+  trainNetwork (findAfter alternation start.1 stop.1) (findAfter alternation start.2 stop.2)
 
 /-- **Training of finite length comes as near to the limit as wanted.** -/
 theorem exists_trainFor {start : Network}
-    (first : ∀ j, CanStop numeratorInput quotientLabels alternate start.1 j)
-    (second : ∀ unit, CanStop (firstOutput (trainToTheEnd start).1) allLabels alternate start.2
+    (first : ∀ j, CanStop numeratorInput quotientLabels alternation start.1 j)
+    (second : ∀ unit, CanStop (firstOutput (trainToTheEnd start).1) allLabels alternation start.2
       unit) {near : Set Network} (near_mem : near ∈ 𝓝 (trainToTheEnd start)) (floor : ℕ) :
     ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ), (∀ j, floor ≤ stop.1 j) ∧ (∀ j, floor ≤ stop.2 j) ∧
       trainFor stop start ∈ near := by
@@ -84,12 +84,11 @@ theorem exists_trainFor {start : Network}
 theorem two_bases_found :
     ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer),
       let network := trainToTheEnd start
-      (∀ j, ∃ limit, Tendsto (fun round => (alternate
-        (meets numeratorInput quotientLabels alternate start.1 j))^[round] (start.1 j)) atTop
+      (∀ j, ∃ limit, Tendsto (alternation
+        (meets numeratorInput quotientLabels alternation start.1 j) (start.1 j)) atTop (𝓝 limit)) ∧
+      (∀ unit, ∃ limit, Tendsto (alternation
+        (meets (firstOutput network.1) allLabels alternation start.2 unit) (start.2 unit)) atTop
           (𝓝 limit)) ∧
-      (∀ unit, ∃ limit, Tendsto (fun round => (alternate
-        (meets (firstOutput network.1) allLabels alternate start.2 unit))^[round] (start.2 unit))
-          atTop (𝓝 limit)) ∧
       (∃ character : Fin 97 → MulChar (ZMod 97) ℂ, Function.Surjective character ∧
         (∀ some, #{j | character j = some} = if some = 1 then 2 else 1) ∧ ∀ j,
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
@@ -111,7 +110,7 @@ theorem two_bases_found :
   obtain ⟨firstStop, ⟨character, single, count⟩, exact⟩ := hfirst
   have output : firstOutput (trainToTheEnd start).1 = exactOutput := exact
   have layer : (trainToTheEnd start).2 =
-      trained exactOutput allLabels (findLimit alternate start.2) := by
+      trained exactOutput allLabels (findLimit alternation start.2) := by
     rw [← output]; rfl
   obtain ⟨secondStop, waves, fits⟩ := hsecond
   have labels (question : Question) (candidate : ZMod 97) :

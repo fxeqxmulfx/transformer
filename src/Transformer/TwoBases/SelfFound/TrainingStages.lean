@@ -6,7 +6,7 @@ public import Transformer.TwoBases.SelfFound.TrainingNetwork
 # Each stage of the training finds one basis
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
-itself, for the two trainings of `TrainingNetwork` with the rule `alternate` of `TrainingDefs`.
+itself, for the two trainings of `TrainingNetwork` with the rule `alternation` of `TrainingDefs`.
 
 * `ae_first_finds_dirichlet`: stage one, from almost every choice of the starts of its `97` units,
   ends with one Dirichlet character in the denominator of every unit. Every character is found: the
@@ -79,8 +79,8 @@ lemma allLabels_eq : allLabels = formData exactOutput
 /-- **Stage one finds the Dirichlet characters.** -/
 theorem ae_first_finds_dirichlet :
     ∀ᵐ start : FirstLayer,
-      let first := trained numeratorInput quotientLabels (findLimit alternate start)
-      (∀ j, CanStop numeratorInput quotientLabels alternate start j) ∧
+      let first := trained numeratorInput quotientLabels (findLimit alternation start)
+      (∀ j, CanStop numeratorInput quotientLabels alternation start j) ∧
       (∃ character : Fin 97 → MulChar (ZMod 97) ℂ,
         (∀ j, (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
             (first j).2.1 b = scale * conj (character j (b : ZMod 97))) ∧
@@ -106,8 +106,8 @@ theorem ae_first_finds_dirichlet :
 /-- **Stage two finds the additive waves.** -/
 theorem ae_second_finds_waves :
     ∀ᵐ start : SecondLayer,
-      let second := trained exactOutput allLabels (findLimit alternate start)
-      (∀ unit, CanStop exactOutput allLabels alternate start unit) ∧
+      let second := trained exactOutput allLabels (findLimit alternation start)
+      (∀ unit, CanStop exactOutput allLabels alternation start unit) ∧
       (∃ wave : Fin 97 ≃ AddChar (ZMod 97) ℂ, ∀ unit,
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ x, (second unit).1 x = scale * wave unit x) ∧
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ c, (second unit).2.1 c = scale * wave unit c) ∧

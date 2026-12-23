@@ -7,7 +7,7 @@ public import Transformer.TwoBases.SelfFound.TrainingRace
 # The run of one unit ends with a single character
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 `tendsto_alternate`: when one character stands ahead of all others at the start (`standing`), the
 run converges, and the limit has this character alone. Its component keeps the direction that it
