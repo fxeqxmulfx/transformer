@@ -68,7 +68,8 @@ theorem norm_momentError_le {hyper : Hyper} (regular : hyper.Regular) {start : �
     (regular.2.1.trans (le_max_left _ _)) _ _)) fun coordinate =>
       abs_adamDirection_sub_le regular lipschitz visited coordinate
 
-/-- **The direction with exact moments goes down the Lyapunov function** (item WD17). -/
+/-- **The direction with exact moments goes down the Lyapunov function**, whose penalty is that of
+item WD17; the inequality is not in the source. -/
 theorem eps_mul_sq_exactDirection_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay)
     {point : EuclideanSpace ℝ ι} (inside : point ∈ decayBox ι decay) :
     eps * ‖exactDirection loss eps decay point‖ ^ 2 ≤
@@ -78,7 +79,8 @@ theorem eps_mul_sq_exactDirection_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ d
   rw [RCLike.inner_apply, conj_trivial, mul_comm (exactDirection loss eps decay point coordinate)]
   exact eps_mul_sq_direction_le eps_pos decay_nonneg (inside coordinate) _
 
-/-- **The gradient of the Lyapunov function is bounded by the direction** (item WD17). -/
+/-- **The gradient of the Lyapunov function is bounded by the direction**; the penalty is that of
+item WD17, the inequality is not in the source. -/
 theorem norm_penalizedGradient_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay)
     {point : EuclideanSpace ℝ ι} (inside : point ∈ decayBox ι decay)
     (slope_le : ∀ coordinate, |gradient loss point coordinate| ≤ bound)

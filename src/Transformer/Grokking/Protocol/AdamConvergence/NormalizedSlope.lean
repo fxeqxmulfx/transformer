@@ -127,8 +127,8 @@ private lemma direction_eq_sub (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay) 
   rw [normalizedSlope_neg, normalizedSlope_penaltySlope eps_pos decay_nonneg inside]
   ring
 
-/-- **The direction of the update goes down the total slope** (item WD17): with
-`u = decay · x + φ(g)` and `s = g + ε h'(x)`, `ε u² ≤ s u` in the box. -/
+/-- **The direction of the update goes down the total slope.** With `u = decay · x + φ(g)`
+and `s = g + ε h'(x)`, `ε u² ≤ s u` in the box. Only the penalty `h` is in the source (WD17). -/
 theorem eps_mul_sq_direction_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay) {coordinate : ℝ}
     (inside : decay * |coordinate| < 1) (slope : ℝ) :
     eps * (decay * coordinate + normalizedSlope eps slope) ^ 2 ≤
@@ -153,7 +153,7 @@ theorem eps_mul_sq_direction_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay)
     _ ≤ |total| * |direction| := mul_le_mul_of_nonneg_right lipschitz (abs_nonneg _)
     _ = total * direction := by rw [← abs_mul, abs_of_nonneg aligned]
 
-/-- **The direction of the update vanishes only with the total slope** (item WD17):
+/-- **The direction of the update vanishes only with the total slope** (penalty `h` of item WD17):
 `|g + ε h'(x)| ≤ (M + ε)² / ε · |decay · x + φ(g)|` when `|g|` and `|ε h'(x)|` are at most `M`. -/
 theorem abs_totalSlope_le (eps_pos : 0 < eps) (decay_nonneg : 0 ≤ decay) {coordinate : ℝ}
     (inside : decay * |coordinate| < 1) {slope bound : ℝ} (slope_le : |slope| ≤ bound)

@@ -48,8 +48,9 @@ theorem sq_memory_succ_le (ratio_nonneg : 0 ≤ ratio) (ratio_lt : ratio < 1)
   linarith [pow_le_pow_left₀ next_nonneg next_le 2]
 
 /-- The weight of the squared memory in the corrected energy: the midpoint of
-`perturbation / (1 - ratio)`, below which the memory does not pay for the error, and
-`decrease (1 - ratio)`, above which a step may cost the memory more than it gains. -/
+`perturbation / (1 - ratio)` and `decrease (1 - ratio)`. For every weight between the two the
+corrected energy falls, by `sq_memory_succ_le`: above the first the decay of the memory pays for
+the error, and below the second a step gains more than it adds to the memory. -/
 noncomputable def memoryWeight (ratio decrease perturbation : ℝ) : ℝ :=
   (perturbation / (1 - ratio) + decrease * (1 - ratio)) / 2
 

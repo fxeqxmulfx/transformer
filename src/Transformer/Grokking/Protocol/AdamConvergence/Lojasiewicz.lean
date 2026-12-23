@@ -92,11 +92,12 @@ theorem gradient_add_adamPenalty_eq (smooth : DifferentiableAt ℝ loss point)
   rw [gradient, gradient, penalty.fderiv, extension.fderiv]
   simp only [member _]
 
-/-- **The Łojasiewicz gradient inequality of the penalized loss of AdamW** (items WD13 and WD17):
-if the loss is analytic at a point of the open box `decay |x i| < 1`, then for some exponent in
-`[1/2, 1)` and some constant, `|F x - F point| ^ exponent ≤ constant * ‖∇ F x‖` for all `x` near
-the point, where `F = loss + ε Σ h`. The point need not be critical, and its coordinates may
-be `0`, where `h` is not analytic. The proof holds for every real `ε`. -/
+/-- **The Łojasiewicz gradient inequality of the penalized loss of AdamW.** The penalized loss is
+that of item WD17; the inequality is not in the source. If the loss is analytic at a
+point of the open box `decay |x i| < 1`, then for some exponent in `[1/2, 1)` and some constant,
+`|F x - F point| ^ exponent ≤ constant * ‖∇ F x‖` for all `x` near the point, where
+`F = loss + ε Σ h`. The point need not be critical, and its coordinates may be `0`, where `h` is not
+analytic. The proof holds for every real `ε`. -/
 theorem exists_gradient_inequality_add_adamPenalty (analytic : AnalyticAt ℝ loss point) (eps : ℝ)
     (decay_pos : 0 < decay) (inside : ∀ coordinate, decay * |point coordinate| < 1) :
     let penalized : EuclideanSpace ℝ ι → ℝ := fun nearby =>

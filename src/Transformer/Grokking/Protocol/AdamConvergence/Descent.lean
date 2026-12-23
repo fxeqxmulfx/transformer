@@ -11,11 +11,12 @@ public import Transformer.Grokking.Protocol.AdamConvergence.DescentPerturbed
 Source: openai/grok at 3d64b1d8, `grok/training.py`, `CustomAdamW.step`;
 `experiments/grok_division/PROTOCOL.md`, *The optimizer*; `review/flat_spectrum.md`, items WD13
 and WD17. Let a run of AdamW on the full batch of an analytic loss stay in a closed box
-`|x i| ≤ radius` with `decay · radius < 1`, as it does at a small learning rate
-(`path_mem_closedBox`). After the warmup an update `-rate · (u + δ)` lowers the Lyapunov function
-`loss + ε Σ h` by a multiple of the squared step over the rate, up to a multiple of `rate · M²` for
-the memory `M` of the past steps, and the gradient of the Lyapunov function is at most a multiple
-of `step / rate + M` (`path_descent`).
+`|x i| ≤ radius` with `decay · radius < 1`. It does so at a small learning rate when the start is in
+the box and the gradient there is small enough for its border (`path_mem_closedBox`); a box of this
+kind exists for every start with `decay · |x i| < 1` (`exists_radius`). After the warmup an update
+`-rate · (u + δ)` lowers the Lyapunov function `loss + ε Σ h` by a multiple of the squared step over
+the rate, up to a multiple of `rate · M²` for the memory `M` of the past steps, and the gradient of
+the Lyapunov function is at most a multiple of `step / rate + M` (`path_descent`).
 
 The constants, with `K` the Lipschitz constant of the gradient of the loss on the box, `L` that of
 the gradient of the Lyapunov function, and `B` a bound of the coordinates of the gradient of the
