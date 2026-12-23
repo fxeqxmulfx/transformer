@@ -20,9 +20,9 @@ from almost every start does one of three things (`joint_training`):
   of the features of the others.
 
 **This does not prove that joint training succeeds.** The third case is not excluded, and it does
-happen from an open set of starts (`JointTrap.lean`). In the second case the answers can still be
-wrong (`JointShort.lean`); `joint_right_of_reach` says what is missing: for each question a write of
-mean square at most `1` after which its loss would be below `log 2` by more than `tolerance`.
+happen from an open set of starts (`JointTrap.lean`). In the second case nothing is said of
+the answers (`JointEnough.lean`). `joint_right_of_reach` says what is enough: for each question a
+write of mean square at most `1` after which its loss would be below `log 2` by `tolerance` or more.
 
 "Almost every" is in the sense of volume on all weights, the offsets and gains included; the program
 starts these at fixed numbers. The rate bound is not computed and depends on the decay, the level

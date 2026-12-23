@@ -18,8 +18,16 @@ questions, units, channels and classes:
 * `stageLoss`, the mean cross-entropy over all questions with weight decay on the matrix.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
-of `CapriMilli.V3.Defs`; the training in stages is chosen here and is not the recorded one, which
-trains all numbers at once.
+of `CapriMilli.V3.Defs`. The training of a stage is chosen here and is not the recorded one:
+
+* one matrix `Down` is trained at a time, where the program trains all numbers at once;
+* the step is plain gradient descent at a constant rate, and the weight decay is a term of the loss,
+  where the program runs AdamW, with the decay outside of the gradient, and with a warmup and a
+  cooldown of the rate;
+* each step reads all questions, `903264` for `q = (a / b + c) mod 97`, where an update of the
+  program draws `2048` of the `451632` questions of its training half;
+* the theorems on a stage ask for features that are independent over the questions, so for at least
+  as many units as questions. The recorded network has `128` units.
 -/
 
 @[expose] public section

@@ -143,4 +143,23 @@ example : ∃ weights : Weights trainedShape, (4 : ℝ) * meanSquare (rowGap (sh
     fun token wrong => by simpa using margin question token wrong
   exact_mod_cast writers_of_right (shape := trainedShape) right (left := 0) (other := 1) (by decide)
 
+attribute [local instance] fact97 in
+example : ∃ (weights : Weights trainedShape) (question : Question), (4 : ℕ) * meanSquare
+    (rowGap (shape := trainedShape) weights (answer question) question.2) <
+      8 * (1 : ℕ) * (writers weights : ℝ) ^ 2 := by
+  obtain ⟨weights, -, -, margin⟩ := exists_trained_weights_margin (activationBound := 6)
+    (by norm_num) (margin := 0) (by norm_num)
+  have right (question : Question) : LargestLogit (shape := trainedShape) 6 weights question :=
+    fun token wrong => by simpa using margin question token wrong
+  have first : answer ((1, 1), 0) = 1 := by simp [answer]
+  have second : answer ((-1, 1), 1) = 0 := by simp [answer]
+  rcases le_total (tableRow weights (residueToken (shape := trainedShape) 1) ⬝ᵥ
+      tableRow weights (residueToken (shape := trainedShape) 1))
+    (tableRow weights (residueToken (shape := trainedShape) 0) ⬝ᵥ
+      tableRow weights (residueToken (shape := trainedShape) 0)) with shorter | shorter
+  · exact ⟨weights, ((1, 1), 0), writers_of_largestLogit (shape := trainedShape)
+      (by rw [first]; decide) (by rw [first]; exact shorter) (right _)⟩
+  · exact ⟨weights, ((-1, 1), 1), writers_of_largestLogit (shape := trainedShape)
+      (by rw [second]; decide) (by rw [second]; exact shorter) (right _)⟩
+
 end Transformer.CapriMilli.Wide

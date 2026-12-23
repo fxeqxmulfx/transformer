@@ -178,4 +178,11 @@ example := rest_radial (eps := 1) (scale := 1) (decay := 1) one_pos
 
 example := written_dotProduct_self (eps := 1) (features := fun _ _ : Fin 2 => 1) one_pos
   (0 : EuclideanSpace ℝ (Fin 2 × Fin 3)) 0
+
+example := written_eq (eps := 1) (features := fun _ _ : Fin 2 => 1) one_pos
+  (0 : EuclideanSpace ℝ (Fin 2 × Fin 3)) 0
+
+example := dotProduct_through (eps := 1) (features := fun _ _ : Fin 2 => 1) one_pos
+  (0 : EuclideanSpace ℝ (Fin 2 × Fin 3)) 0 1
+
 end Transformer.CapriMilli.Wide

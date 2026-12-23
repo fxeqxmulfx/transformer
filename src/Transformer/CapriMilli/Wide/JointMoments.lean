@@ -113,10 +113,20 @@ theorem MomentRun.first_le (run : MomentRun decayed beta1 beta2 eps decay field 
   gcongr
   exact mul_le_of_le_one_left (norm_nonneg _) (by linarith)
 
-/-! The witness: one weight at rest. -/
+/-! The witnesses, among them one weight at rest. -/
 
-example : MomentRun (fun _ : Fin 1 => true) 0 0 1 1 (fun _ => 0) (fun _ => 1)
-    fun _ => ⟨0, 0, 0⟩ :=
+example := norm_le_of_abs_le (factor := 1) zero_le_one
+  (left := (0 : EuclideanSpace ℝ (Fin 2))) (right := 0) fun _ => by simp
+
+example := norm_quotient_le (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (by norm_num)
+  (by norm_num) one_pos (fun _ => (⟨0, 1, 1⟩ : AdamState (Fin 2))) 3
+
+private theorem momentRun_rest : MomentRun (fun _ : Fin 1 => true) 0 0 1 1 (fun _ => 0)
+    (fun _ => 1) fun _ => ⟨0, 0, 0⟩ :=
   ⟨rfl, fun _ _ => by simp, fun _ _ => by simp [momentQuotient]⟩
+
+example := momentRun_rest.update_eq 0
+
+example := momentRun_rest.first_le le_rfl one_pos 0
 
 end Transformer.CapriMilli.Wide

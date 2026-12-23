@@ -179,4 +179,12 @@ example := exists_basin (decayed := fun entry : Fin 2 => entry = 0) (plain := fu
   (by simp [show gradient (fun _ : EuclideanSpace ℝ (Fin 2) => (0 : ℝ)) = fun _ => 0 from
     funext fun point => gradient_const point 0]) one_pos
 
+example := decayed_step_le (decayed := fun entry : Fin 2 => entry = 0) (rate := 1) (decay := 1)
+  zero_le_one (by norm_num) (point := 0) (slope := 0) (by simp)
+
+example := exists_slope_le (decayed := fun entry : Fin 2 => entry = 0) (plain := fun _ => 0)
+  contDiff_const (fun point _ => gradient_const point 0) (center := 0) (map_zero _)
+  (by simp [show gradient (fun _ : EuclideanSpace ℝ (Fin 2) => (0 : ℝ)) = fun _ => 0 from
+    funext fun point => gradient_const point 0]) one_pos
+
 end Transformer.CapriMilli.Wide

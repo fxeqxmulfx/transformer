@@ -111,4 +111,15 @@ theorem Silent.logit_isLittleO (silent : Silent point) (activationBound : ℝ)
   simp only [Finset.sum_apply, logits, Landscape.Neural.tiedReadout, dotProduct,
     ← Finset.sum_sub_distrib, sub_mul]
 
+/-! The witnesses: the zero weights of the trained shape and two tokens. -/
+
+example := (silent_zero trainedShape).flatAt_visit_sub 6 0 (rows := fun _ (_ : Fin 2) _ => 1)
+  (fun _ _ => analyticAt_const) 1 (0, 0, 0)
+
+example := (silent_zero trainedShape).flatAt_hidden_sub 6 ![0, 1] 1 (0, 0, 0)
+
+example := (silent_zero trainedShape).tableRow_isBigO 0 (0, 0, 0)
+
+example := (silent_zero trainedShape).logit_isLittleO 6 ![0, 1] 1 0
+
 end Transformer.CapriMilli.Wide

@@ -13,13 +13,13 @@ descent on all weights with weight decay, at any rate up to `1 / decay`, converg
 which every logit is `0` and no question is answered. This holds for every shape and so for every
 width of the feed-forward layer.
 
-So for joint training "with probability as close to `1` as one likes" cannot come from the width at
-a fixed law of the start and a fixed decay by an argument that covers almost every start: a set of
-positive probability has to be left out. The probability of the trap is not computed, and nothing
-here says that it is not extremely small or that it is the reason of any failed run.
+So at no width does this training end at right answers with probability `1`. The probability of the
+trap is not computed: nothing here says that it does not become small as the width grows, or that it
+is the reason of any failed run.
 
-That joint training can also succeed with positive probability is known for the program's AdamW at
-the trained shape: `CapriMilli.V3.ExistsTraining`.
+For the program's AdamW at the trained shape `CapriMilli.V3.ExistsTraining` proves that a run that
+ends at right answers, or lets an offset or a gain pass a bound, has positive probability too
+(`JointTrapProgram.lean`).
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, which
 `experiments/capri_milli_v3` shares, for the law of the start; plain gradient descent with decay on

@@ -18,13 +18,14 @@ run.
 These points are critical points of the loss of all weights and no strict saddles
 (`Silent.critical_and_regular`), and the features of the last block have no gap there
 (`Silent.not_hasGap`): this is the second kind of `joint_nearly_best_or_dependent`, and it is
-reached from an open set of starts. So no theorem that joint training succeeds from almost every
-start can hold, for any width, and a bound on the probability has to use the size of the start.
+reached from an open set of starts. So for this training no theorem that says "from almost
+every start" and "right answers" can hold, for any width.
 
-The trap needs the decay: RMSNorm makes a small table and small matrices as good as large ones only
-far above the root of its `ε`. Below that the network is of third order in its weights, the
-products of two rows of the table cancel over the full table, and the decay wins. How large the
-trap is, is not computed.
+The proof uses the decay and the full table. RMSNorm makes a small table as good as a large one only
+far above the root of its `ε`. Below that the logits are products of two rows of the table up to
+terms of higher order, these products cancel in the mean loss over the full table, and the decay
+wins. For a part of the table in which they do not cancel no trap is claimed. How large the trap is,
+is not computed.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`, in
 the real arithmetic of `CapriMilli.V3`; plain gradient descent with decay on the full table is
@@ -141,9 +142,6 @@ theorem joint_trap (silent : Silent point) (activationBound : ℝ) {decay tolera
 /-! The witnesses: the zero weights of the trained shape, the trap for the decay `1` and the first
 statement of `JointPoint.lean`. -/
 
-theorem silent_zero (shape : Shape) : Silent (0 : EuclideanSpace ℝ (Coordinate shape)) :=
-  fun _ _ => rfl
-
 example (question : Question) :=
   (silent_zero (divisionShape trainedShape)).not_largestLogit (shape := trainedShape) 6 question
 
@@ -157,5 +155,14 @@ example := joint_excess_le (shape := trainedShape) rfl
   (by norm_num) (decay := 1) one_pos
   ((silent_zero _).critical_and_regular (shape := trainedShape) 6 zero_le_one).1
   ((silent_zero _).critical_and_regular (shape := trainedShape) 6 zero_le_one).2 (gap := 1) one_pos
+
+example (question : Question) :=
+  (silent_zero (divisionShape trainedShape)).questionLogits_eq (shape := trainedShape) 6 question
+
+example := jointLoss_embedLast (shape := trainedShape) rfl 6 1 0 0
+
+example := restsAt_stageLoss (shape := trainedShape) rfl (activationBound := 6) (decay := 1)
+  (parameters := 0) ((restsAt_iff (contDiff_jointLoss (shape := trainedShape) 6 1)).2
+    ((silent_zero _).critical_and_regular (shape := trainedShape) 6 zero_le_one))
 
 end Transformer.CapriMilli.Wide

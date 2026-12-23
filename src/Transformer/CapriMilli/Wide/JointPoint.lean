@@ -29,7 +29,7 @@ What this does not give. Whether any point of the first kind exists is not decid
 of `Up` also acts on the units and may cost the features their rank. It is not said that joint
 training reaches a point of the first kind: at a point of rest the features are those that the
 training has made, and `JointTrap.lean` has an open set of starts from which it ends at one of the
-second kind. And a nearly best last write need not answer: `JointShort.lean`.
+second kind. And a nearly best last write need not answer: `JointEnough.lean`.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`, in
 the real arithmetic of `CapriMilli.V3`; plain gradient descent on the full table is chosen here.
@@ -151,5 +151,7 @@ example := lastFeatures_dotProduct_self_le (shape := trainedShape) (activationBo
 example := joint_nearly_best_or_dependent (shape := trainedShape) rfl
   (by rw [divisionShape_trainedShape, width_trainedShape]; norm_num) (activationBound := 6)
   (by norm_num) (gap := 1) one_pos (tolerance := 1) one_pos
+
+example := dotProduct_self_le_card (vector := ![(1 : ℝ), 1]) (by simp [meanSquare])
 
 end Transformer.CapriMilli.Wide

@@ -142,4 +142,11 @@ theorem abs_hidden_dotProduct_sub_le (activationBound : ℝ) (weights : Weights 
       linarith [induct (V3.pass activationBound weights rows), one_pass rows]
   exact all_passes shape.passes _
 
+/-! The witnesses: two vectors, and the zero weights of the trained shape, where no block writes. -/
+
+example := abs_rmsNorm_dotProduct_le one_pos ![(1 : ℝ), 2] ![1, 1]
+
+example := visit_of_not_writes (shape := trainedShape) 6 (weights := 0) (block := 0)
+  (by simp [Writes]) (fun (_ : Fin 2) _ => 1)
+
 end Transformer.CapriMilli.Wide

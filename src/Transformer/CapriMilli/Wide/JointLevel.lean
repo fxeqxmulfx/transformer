@@ -171,4 +171,17 @@ theorem Silent.meanLoss_isLittleO (silent : Silent point) (activationBound : ℝ
   simp only [rest, questionLoss, Finset.sum_sub_distrib]
   ring
 
+/-! The witnesses: two scores, and the zero weights of the trained shape. -/
+
+example := abs_crossEntropy_sub_linear_le ![(1 : ℝ), -1] 0 (size := 1) fun entry => by
+  fin_cases entry <;> simp
+
+example (question : Question) :=
+  (silent_zero (divisionShape trainedShape)).logit_isBigO (shape := trainedShape) 6 question 0
+
+example (question : Question) := (silent_zero (divisionShape trainedShape)).crossEntropy_isLittleO
+  (shape := trainedShape) 6 question 0
+
+example := (silent_zero (divisionShape trainedShape)).meanLoss_isLittleO (shape := trainedShape) 6
+
 end Transformer.CapriMilli.Wide

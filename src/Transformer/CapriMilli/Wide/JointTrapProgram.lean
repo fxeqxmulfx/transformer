@@ -22,8 +22,7 @@ outcome has the probability `0`.
 
 What this does not say. The trap uses that each update sees the full table: over it the products of
 two rows of the table cancel. For a batch or a set of seen questions in which the pairs of an answer
-and a `c` are not equally frequent that is not claimed. The size of the trap is positive and not
-computed; it shrinks with `ε`.
+and a `c` are not equally frequent that is not claimed. The size of the trap is not computed.
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, `finish_backward` and `adamw`;
 `experiments/capri_milli_v3/capri_milli_v3.cu`, `train_division`; in real arithmetic, without the
@@ -193,5 +192,9 @@ example := program_fails_with_positive_probability (shape := trainedShape) 6 (be
 example := trained_shape_start_decides (activationBound := 6) (by norm_num) (variance := 1)
   (fun _ _ => one_pos) 1000 (beta1 := 9 / 10) (beta2 := 49 / 50) (by norm_num) (by norm_num)
   (by norm_num) (by norm_num) (bound := 2) (by norm_num)
+
+example := exists_trapped_starts (shape := trainedShape) 6 (beta1 := 9 / 10) (beta2 := 49 / 50)
+  (eps := 1 / 10 ^ 8) (decay := 1 / 100) (tolerance := 1) (by norm_num) (by norm_num)
+  (by norm_num) (by norm_num) one_pos 1000 (variance := 1) fun _ _ => one_pos
 
 end Transformer.CapriMilli.Wide

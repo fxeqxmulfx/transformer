@@ -109,4 +109,8 @@ example := warm_step_le (pull := 0) (gain := 1) (keep := 0) (leak := 1) (top := 
   zero_le_one le_rfl zero_le_one le_rfl zero_le_one le_rfl le_rfl (by norm_num) (by norm_num)
   (by norm_num)
 
+example := memoryWeight_nonneg (gain := 1) (keep := 0) zero_le_one one_pos
+
+example := memoryShare_pos (top := 1) (keep := 0) zero_le_one one_pos 10
+
 end Transformer.CapriMilli.Wide

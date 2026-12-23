@@ -146,4 +146,34 @@ theorem Silent.flatAt_feedForwardWrite (silent : Silent point) (activationBound 
     (silent (.down block unit output) rfl)
       (analyticAt_parameter (.down block unit output) point).differentiableAt
 
+/-- All weights `0`. -/
+theorem silent_zero (shape : Shape) : Silent (0 : EuclideanSpace ℝ (Coordinate shape)) :=
+  fun _ _ => rfl
+
+/-! The witnesses: the square of a number at `0`, and the zero weights of the trained shape. -/
+
+private theorem flatAt_square : FlatAt (fun number : ℝ => number * number) 0 :=
+  flatAt_mul rfl differentiableAt_id rfl differentiableAt_id
+
+example := flatAt_square.add flatAt_square
+
+example := flatAt_square.isLittleO
+
+example := flatAt_square.mul (second := id) differentiableAt_id
+
+example := flatAt_square.const_mul 2
+
+example := flatAt_sum (Finset.univ : Finset (Fin 2)) fun _ => flatAt_square
+
+example := flatAt_rmsNorm (index := Fin 2) one_pos (fun _ => flatAt_square)
+  (fun _ => analyticAt_id.mul analyticAt_id) 0
+
+example := (silent_zero trainedShape).tableRow_eq 0
+
+example := (silent_zero trainedShape).flatAt_attentionWrite 0 0 (visible := fun _ _ _ => 1)
+  (fun _ _ => analyticAt_const) (0, 0, 0)
+
+example := (silent_zero trainedShape).flatAt_feedForwardWrite 6 0 (row := fun _ _ => 1)
+  (fun _ => analyticAt_const) (0, 0, 0)
+
 end Transformer.CapriMilli.Wide
