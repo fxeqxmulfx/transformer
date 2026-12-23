@@ -68,6 +68,34 @@ theorem decayed_step_le {rate decay : ℝ} (rate_nonneg : 0 ≤ rate) (small : r
       linarith
   linarith
 
+/-- **Near a flat point the gradient is small against the decayed weights**, by any chosen
+factor. -/
+theorem exists_slope_le {plain : EuclideanSpace ℝ index → ℝ} (smooth : ContDiff ℝ 2 plain)
+    (critical : ∀ point, decayedPart decayed point = 0 → gradient plain point = 0)
+    {center : EuclideanSpace ℝ index} (center_zero : decayedPart decayed center = 0)
+    (hessian : fderiv ℝ (gradient plain) center = 0) {leak : ℝ} (leak_pos : 0 < leak) :
+    ∃ wide > 0, ∀ {point : EuclideanSpace ℝ index}, point ∈ Metric.ball center wide →
+      ‖gradient plain point‖ ≤ leak * ‖decayedPart decayed point‖ := by
+  have slope_smooth := contDiff_gradient smooth
+  obtain ⟨wide, wide_pos, near⟩ := Metric.eventually_nhds_iff_ball.1
+    ((slope_smooth.continuous_fderiv one_ne_zero).norm.continuousAt.eventually_lt_const
+      (show ‖fderiv ℝ (gradient plain) center‖ < leak by rwa [hessian, norm_zero]))
+  refine ⟨wide, wide_pos, fun {point} member => ?_⟩
+  have base : point - decayedPart decayed point ∈ Metric.ball center wide := by
+    rw [mem_ball_iff_norm] at member ⊢
+    have shift : point - decayedPart decayed point - center =
+        (point - center) - decayedPart decayed (point - center) := by
+      rw [map_sub, center_zero, sub_zero]
+      abel
+    rw [shift]
+    exact (norm_sub_decayedPart_le _).trans_lt member
+  have bound := (convex_ball center wide).norm_image_sub_le_of_norm_fderiv_le
+    (fun other _ => slope_smooth.differentiable one_ne_zero other)
+      (fun other inside => (near other inside).le) base member
+  have still : decayedPart decayed (point - decayedPart decayed point) = 0 := by
+    rw [map_sub, decayedPart_decayedPart, sub_self]
+  rwa [critical _ still, sub_zero, sub_sub_cancel] at bound
+
 /-- **A basin of the weight decay.** The loss `plain` has the gradient `0` wherever all decayed
 weights are `0`, and the Hessian `0` at one such point. For every decay, gradient descent on the
 loss with decay converges from a ball around that point to a point with all decayed weights `0`. -/
@@ -82,28 +110,8 @@ theorem exists_basin {plain total : EuclideanSpace ℝ index → ℝ} (smooth : 
       (∀ step, (gradientStep total rate)^[step] start ∈ Metric.ball center room) ∧
         ∃ limit, decayedPart decayed limit = 0 ∧
           Tendsto (fun step => (gradientStep total rate)^[step] start) atTop (𝓝 limit) := by
-  have slope_smooth := contDiff_gradient smooth
-  obtain ⟨wide, wide_pos, near⟩ := Metric.eventually_nhds_iff_ball.1
-    ((slope_smooth.continuous_fderiv one_ne_zero).norm.continuousAt.eventually_lt_const
-      (show ‖fderiv ℝ (gradient plain) center‖ < decay / 2 by
-        rw [hessian, norm_zero]
-        exact half_pos decay_pos))
-  have slope_le {point : EuclideanSpace ℝ index} (member : point ∈ Metric.ball center wide) :
-      ‖gradient plain point‖ ≤ decay / 2 * ‖decayedPart decayed point‖ := by
-    have base : point - decayedPart decayed point ∈ Metric.ball center wide := by
-      rw [mem_ball_iff_norm] at member ⊢
-      have shift : point - decayedPart decayed point - center =
-          (point - center) - decayedPart decayed (point - center) := by
-        rw [map_sub, center_zero, sub_zero]
-        abel
-      rw [shift]
-      exact (norm_sub_decayedPart_le _).trans_lt member
-    have bound := (convex_ball center wide).norm_image_sub_le_of_norm_fderiv_le
-      (fun other _ => slope_smooth.differentiable one_ne_zero other)
-        (fun other inside => (near other inside).le) base member
-    have still : decayedPart decayed (point - decayedPart decayed point) = 0 := by
-      rw [map_sub, decayedPart_decayedPart, sub_self]
-    rwa [critical _ still, sub_zero, sub_sub_cancel] at bound
+  obtain ⟨wide, wide_pos, slope_le⟩ := exists_slope_le smooth critical center_zero hessian
+    (half_pos decay_pos)
   refine ⟨min wide room / 4, by positivity, fun rate rate_pos small start member => ?_⟩
   set run : ℕ → EuclideanSpace ℝ index := fun step => (gradientStep total rate)^[step] start
   set reach := min wide room with reach_eq
@@ -160,5 +168,15 @@ theorem exists_basin {plain total : EuclideanSpace ℝ index → ℝ} (smooth : 
     simpa using (tendsto_pow_atTop_nhds_zero_of_lt_one factor_nonneg factor_lt).mul_const size
   exact tendsto_nhds_unique (((decayedPart decayed).continuous.tendsto limit).comp converges)
     vanishes
+
+/-! The witness: the loss `0` and two weights of which the first is decayed. -/
+
+example := exists_basin (decayed := fun entry : Fin 2 => entry = 0) (plain := fun _ => 0)
+  (total := fun other => 0 + 1 / 2 * ∑ entry : Fin 2, if entry = 0 then other entry ^ 2 else 0)
+  contDiff_const one_pos (fun point => by
+    simpa using (hasGradientAt_decay (decayed := fun entry : Fin 2 => entry = 0) 1 point).gradient)
+  (fun point _ => gradient_const point 0) (center := 0) (map_zero _)
+  (by simp [show gradient (fun _ : EuclideanSpace ℝ (Fin 2) => (0 : ℝ)) = fun _ => 0 from
+    funext fun point => gradient_const point 0]) one_pos
 
 end Transformer.CapriMilli.Wide
