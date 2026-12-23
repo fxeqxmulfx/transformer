@@ -87,7 +87,8 @@ noncomputable def alternate (table : A → B → C → ℂ) (unit : ProductUnit 
   (left, normalized (pullRight table left out), out)
 
 /-- The rule that repeats the round `alternate`. -/
-noncomputable def alternation : Rule A B C := fun table start round => (alternate table)^[round] start
+noncomputable def alternation : Rule A B C :=
+  fun table start round => (alternate table)^[round] start
 
 /-- The scale of a unit that leaves the least squares of the residual. -/
 noncomputable def bestScale (features : D → A → ℂ) (residual : D → B → C → ℂ)

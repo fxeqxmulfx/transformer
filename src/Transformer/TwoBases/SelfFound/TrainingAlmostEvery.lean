@@ -7,7 +7,7 @@ public import Transformer.TwoBases.SelfFound.TrainingFactors
 # Almost every start has one character ahead
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-rule `alternate` of `TrainingDefs` on a table of `TrainingForm`.
+rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 A tie between two characters at the start is an equation between two sizes, so it has measure zero
 (`ae_standing_ne`), and so has a function that lacks a character. Hence almost every start of a
@@ -115,7 +115,8 @@ every start of a unit has one character whose standing is above that of all othe
 theorem ae_ahead (waves : IsOrthogonal wave mass) (nonzero : part ≠ 0) :
     ∀ᵐ left : A → ℂ, ∀ᵐ right : B → ℂ, ∀ out : A → ℂ, ∃ k, part k *ᵥ left ≠ 0 ∧
       amount wave right k ≠ 0 ∧
-      ∀ i ≠ k, standing wave part (left, right, out) i < standing wave part (left, right, out) k := by
+      ∀ i ≠ k, standing wave part (left, right, out) i <
+        standing wave part (left, right, out) k := by
   have components : ∀ᵐ left : A → ℂ, ∀ i, part i ≠ 0 → part i *ᵥ left ≠ 0 :=
     ae_all_iff.mpr fun i => by
       by_cases h : part i = 0
@@ -141,5 +142,7 @@ theorem ae_ahead (waves : IsOrthogonal wave mass) (nonzero : part ≠ 0) :
     rw [this]
     exact mul_pos (size_pos (hleft k hk)) (Real.rpow_pos_of_pos (norm_pos_iff.mpr (hright k)) _)
   · exact (top i h).lt_of_ne (hties i k hi hk)
+
+example := ae_ahead (isOrthogonal_diagonal (J := Fin 2)) diagonalPart_ne_zero
 
 end Transformer.TwoBases.SelfFound

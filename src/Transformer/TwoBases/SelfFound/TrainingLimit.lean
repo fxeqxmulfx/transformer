@@ -31,8 +31,10 @@ omit [Fintype I] in
 amount. -/
 lemma factors_tendsto (left_ne : part k *ᵥ start.1 ≠ 0) (right_ne : amount wave start.2.1 k ≠ 0)
     (ahead : ∀ i ≠ k, standing wave part start i < standing wave part start k) (i : I) :
-    Tendsto (fun t => (((factors wave part start t i).1 / (factors wave part start t k).1 : ℝ) : ℂ) •
-        part i *ᵥ start.1) atTop (𝓝 (if i = k then part k *ᵥ start.1 else 0)) ∧
+    Tendsto (fun t =>
+        (((factors wave part start t i).1 / (factors wave part start t k).1 : ℝ) : ℂ) •
+          part i *ᵥ start.1)
+        atTop (𝓝 (if i = k then part k *ᵥ start.1 else 0)) ∧
       Tendsto (fun t => (((factors wave part start t i).2 / (factors wave part start t k).2 : ℝ) :
         ℂ) * amount wave start.2.1 i) atTop (𝓝 (if i = k then amount wave start.2.1 k else 0)) := by
   have first_pos := size_pos left_ne
@@ -171,5 +173,9 @@ theorem tendsto_alternate (parts : IsParts part) (waves : IsOrthogonal wave mass
       push_cast
       field_simp
       rfl
+
+/-- In the diagonal table the unit that starts at one place stays there. -/
+example := tendsto_alternate isParts_diagonal isOrthogonal_diagonal one_pos
+  (ahead_diagonal (0 : Fin 2)).1 (ahead_diagonal (0 : Fin 2)).2.1 (ahead_diagonal (0 : Fin 2)).2.2
 
 end Transformer.TwoBases.SelfFound

@@ -16,8 +16,8 @@ form that the residual has, almost every start is ready. Then for almost every c
 of all units together, every unit is ready for the table that it meets (`ae_all_ready`), so every
 unit settles (`settles_of_ready`) and `trained_units` applies.
 
-`TrainingReady` supplies such a set for the rule `alternate`. Any other rule for one unit, such as
-gradient descent, may take its place once the same two facts are proved for it.
+`TrainingReady` supplies such a set for the rule `alternation`, and `TrainingRule` for any rule with
+a theorem on one unit.
 -/
 
 @[expose] public section
@@ -56,7 +56,7 @@ lemma settles_of_ready {start : Fin N → ProductUnit A B A} {j : Fin N}
 /-- **For almost every choice of all starts together, every unit is ready for the table that it
 meets.** The labels are a table of `TrainingForm` with `N` dimensions in all, and there are `N`
 units. -/
-theorem ae_all_ready (waves : IsOrthogonal wave mass)
+lemma ae_all_ready (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
     (dimensions : ∑ i, (part i).trace = N)
     (measurable : ∀ round, Measurable fun input : (A → B → A → ℂ) × ProductUnit A B A =>

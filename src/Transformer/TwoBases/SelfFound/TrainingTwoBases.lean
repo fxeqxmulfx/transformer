@@ -15,28 +15,35 @@ in the training or in the starts. They appear in the conclusions only.
 `two_bases_found` holds for almost every choice of the starts of all `194` units.
 
 * The run of every unit converges.
-* In the end every unit of the first layer has one Dirichlet character in `b`, and off `a = 0` a
-  multiple of the same character in `a`. All `96` characters are found.
+* In the end every unit of the first layer has the conjugate of one Dirichlet character in `b`, the
+  same character in `a`, and for the answer the conjugate of what it has in `a`. All `96` characters
+  are found. The numerator `0` stands outside the group. It takes a second unit with the trivial
+  character, and only these two units are free at `a = 0`.
 * Every unit of the second layer has one additive wave, in the channels that it reads, in `c` and
   in the answer. All `97` waves are found, each by one unit.
 * The two layers together reproduce the labels of all questions.
 * The limits are not needed. There are stopping times, as late as wanted, with which the training
-  has finite length and the network gives the right answer the largest score at every one of the
-  `903264` questions (`finite_training_answers_all`).
+  has finite length and the right answer has the largest score at every one of the `903264`
+  questions (`finite_training_answers_all`). How long is enough depends on the starts, and no bound
+  is given.
 
 **What is still chosen by hand.** The units multiply their inputs, and the weights are complex. The
 units are trained one after another, each on what the units before it left, and each gets its best
 scale before the next one starts. A round sets the three functions of a unit in turn to the best
-ones of size `1`; the step is not small. The first layer is trained before the second, on the
-questions with `c = 0`, and frozen; its `97` channels have the meaning of the remainders, for their
-labels are the answers. Every question is in the training data, so nothing is said of hidden
-questions. The widths, `97` and `97`, are the least possible ones.
+ones of size `1` (`TrainingBest`); it is not a small step of gradient descent. The first layer is
+trained before the second, on the questions with `c = 0`, and frozen; its `97` channels have the
+meaning of the remainders, for their labels are the answers. Every question is in the training data,
+so nothing is said of hidden questions. The widths, `97` and `97`, are the numbers of dimensions of
+the two tables of labels.
 
-**All units at once.** For one unit the branch `tb-dynamics` proves the same for gradient descent
-with small steps. When all units are trained at the same time, gradient descent with weight decay
-on a loss of this kind converges to a critical point, since the loss is a polynomial with bounded
-sublevel sets. Whether almost every start then ends with a single character in every unit is open:
-nothing here proves it, and at a critical point characters may be spread over several units.
+**Gradient descent.** For one unit on the full table of labels of a group the branch `tb-dynamics`
+proves that gradient descent with small steps ends with one character. If the same holds on every
+residual, a whole layer trained unit after unit finds its characters (`ae_layer_of_small_rates` in
+`TrainingRates`, with the rules of `TrainingDescent`); on residuals it is not proved here.
+
+**All units at once.** Then gradient descent with weight decay converges to a critical point, from
+almost every start to one that is not a strict saddle (`joint_descent_converges` in
+`TrainingJoint`). Whether such a point has a single character in every unit is open.
 -/
 
 @[expose] public section
@@ -67,7 +74,7 @@ noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start 
   trainNetwork (findAfter alternation start.1 stop.1) (findAfter alternation start.2 stop.2)
 
 /-- **Training of finite length comes as near to the limit as wanted.** -/
-theorem exists_trainFor {start : Network}
+lemma exists_trainFor {start : Network}
     (first : ∀ j, CanStop numeratorInput quotientLabels alternation start.1 j)
     (second : ∀ unit, CanStop (firstOutput (trainToTheEnd start).1) allLabels alternation start.2
       unit) {near : Set Network} (near_mem : near ∈ 𝓝 (trainToTheEnd start)) (floor : ℕ) :
@@ -93,7 +100,9 @@ theorem two_bases_found :
         (∀ some, #{j | character j = some} = if some = 1 then 2 else 1) ∧ ∀ j,
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
           (network.1 j).2.1 b = scale * conj (character j (b : ZMod 97))) ∧
-        ∃ scale : ℂ, ∀ a ≠ 0, (network.1 j).1 a = scale * character j a) ∧
+        (∃ scale : ℂ, (character j = 1 ∨ scale ≠ 0 ∧ (network.1 j).1 0 = 0) ∧
+          ∀ a ≠ 0, (network.1 j).1 a = scale * character j a) ∧
+        ∃ scale : ℂ, scale ≠ 0 ∧ ∀ q, (network.1 j).2.2 q = scale * conj ((network.1 j).1 q)) ∧
       (∃ wave : Fin 97 ≃ AddChar (ZMod 97) ℂ, ∀ unit,
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ x, (network.2 unit).1 x = scale * wave unit x) ∧
         (∃ scale : ℂ, scale ≠ 0 ∧ ∀ c, (network.2 unit).2.1 c = scale * wave unit c) ∧
@@ -141,7 +150,8 @@ starts there are stopping times, as late as wanted, with which the number of que
 answer has the strictly largest score is `903264`, the number of all questions
 (`card_question`). -/
 theorem finite_training_answers_all :
-    ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer), ∀ floor, ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ),
+    ∀ᵐ start ∂(volume : Measure FirstLayer).prod (volume : Measure SecondLayer), ∀ floor,
+      ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ),
       (∀ j, floor ≤ stop.1 j) ∧ (∀ j, floor ≤ stop.2 j) ∧
       {question | ∀ candidate, candidate ≠ answer question →
         ((trainFor stop start).scores question candidate).re <

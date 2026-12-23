@@ -114,7 +114,7 @@ private lemma continuousAt_apply {X Y Z : Type*} [TopologicalSpace X] [Topologic
   continuous.continuousAt.comp continuousAt
 
 /-- A round is continuous where the functions of the new unit are not zero. -/
-theorem continuousAt_alternate {table : A → B → C → ℂ} {unit : ProductUnit A B C}
+lemma continuousAt_alternate {table : A → B → C → ℂ} {unit : ProductUnit A B C}
     (left_ne : (alternate table unit).1 ≠ 0) (right_ne : (alternate table unit).2.1 ≠ 0)
     (out_ne : (alternate table unit).2.2 ≠ 0) :
     ContinuousAt (fun input : (A → B → C → ℂ) × ProductUnit A B C => alternate input.1 input.2)
@@ -182,5 +182,8 @@ theorem Ready.continuousAt_alternation {start : ProductUnit A B A}
         (by rw [step]; exact normalized_ne_zero second)
         (by rw [step]; exact normalized_ne_zero third)
     exact continuousAt_next (before := fun table => (alternate table)^[round] start) now ih
+
+example := (ready_diagonal (0 : Fin 2)).continuousAt_alternation isParts_diagonal
+  isOrthogonal_diagonal one_pos 5
 
 end Transformer.TwoBases.SelfFound

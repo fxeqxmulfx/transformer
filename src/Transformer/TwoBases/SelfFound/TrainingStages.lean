@@ -84,7 +84,9 @@ theorem ae_first_finds_dirichlet :
       (∃ character : Fin 97 → MulChar (ZMod 97) ℂ,
         (∀ j, (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
             (first j).2.1 b = scale * conj (character j (b : ZMod 97))) ∧
-          ∃ scale : ℂ, ∀ a ≠ 0, (first j).1 a = scale * character j a) ∧
+          (∃ scale : ℂ, (character j = 1 ∨ scale ≠ 0 ∧ (first j).1 0 = 0) ∧
+            ∀ a ≠ 0, (first j).1 a = scale * character j a) ∧
+          ∃ scale : ℂ, scale ≠ 0 ∧ ∀ q, (first j).2.2 q = scale * conj ((first j).1 q)) ∧
         ∀ some, #{j | character j = some} = if some = 1 then 2 else 1) ∧
       firstOutput first = exactOutput := by
   have h := ae_layer_finds_characters isOrthogonal_denominator isOrthogonal_numeratorInput
@@ -92,7 +94,7 @@ theorem ae_first_finds_dirichlet :
   rw [← quotientLabels_eq] at h
   filter_upwards [h] with start hstart
   obtain ⟨canStop, character, single, count, fits⟩ := hstart
-  refine ⟨canStop, ⟨character, fun j => ⟨(single j).quotient.1, (single j).quotient.2.1⟩,
+  refine ⟨canStop, ⟨character, fun j => (single j).quotient,
     fun some => ?_⟩, ?_⟩
   · have := count some
     rw [trace_quotientPart] at this

@@ -10,10 +10,10 @@ rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 
 The training knows nothing of characters, but one may follow it in their coordinates. The function
 of the first input has a component `part i *ᵥ left` for each character `i`, and the function of the
-second input an amount `amount wave right i`. `alternate_eq` (`TrainingRound`) says what one round does to them: the
-component is multiplied by the square of the amount, and the amount by its own square and the
-square of the component. The directions and the phases stay. All characters evolve apart, up to the
-common scale that `normalized` sets.
+second input an amount `amount wave right i`. `alternate_eq` (`TrainingRound`) says what one round
+does to them: the component is multiplied by the square of the amount, and the amount by its own
+square and the square of the component. The directions and the phases stay. All characters evolve
+apart, up to the common scale that `normalized` sets.
 -/
 
 @[expose] public section

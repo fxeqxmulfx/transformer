@@ -145,7 +145,8 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
     (i : Fin (N + 1)) :
     ∀ left ∈ 𝓝 (leftover features labels (findLimit rule start) i),
       ∃ stop : Fin N → ℕ, (∀ j, floor ≤ stop j) ∧ ∀ᶠ other in 𝓝 features,
-        (∀ j : Fin N, j.castSucc < i → trained other labels (findAfter rule start stop) j ∈ near j) ∧
+        (∀ j : Fin N, j.castSucc < i →
+          trained other labels (findAfter rule start stop) j ∈ near j) ∧
           leftover other labels (findAfter rule start stop) i ∈ left := by
   induction i using Fin.induction with
   | zero =>
@@ -192,7 +193,7 @@ private lemma exists_stop_before {features : D → A → ℂ} {labels : D → B 
 (`CanStop`). For every neighbourhood of the layer whose units are trained for ever, and every
 `floor`, there are stopping times, none below `floor`, with which the trained layer lies in the
 neighbourhood, for all features near the exact ones. -/
-theorem exists_stop {features : D → A → ℂ} {labels : D → B → C → ℂ}
+lemma exists_stop {features : D → A → ℂ} {labels : D → B → C → ℂ}
     {start : Fin N → ProductUnit A B C} (canStop : ∀ j, CanStop features labels rule start j)
     {near : Set (Fin N → ProductUnit A B C)}
     (near_mem : near ∈ 𝓝 (trained features labels (findLimit rule start))) (floor : ℕ) :

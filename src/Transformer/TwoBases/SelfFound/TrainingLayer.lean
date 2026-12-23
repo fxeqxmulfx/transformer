@@ -94,4 +94,9 @@ theorem ae_layer_finds_characters (waves : IsOrthogonal wave mass)
     rw [table] at isReady
     exact Ready.continuousAt_alternation isReady restParts waves orthogonal.mass_pos round
 
+/-- A layer of two units on the diagonal table with two places. -/
+example := ae_layer_finds_characters (N := 2) (isOrthogonal_diagonal (J := Fin 2))
+  (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
+  (by simpa using sum_trace_diagonal (I := Fin 2))
+
 end Transformer.TwoBases.SelfFound

@@ -1,26 +1,14 @@
 module
 
-public import Mathlib.LinearAlgebra.Matrix.DotProduct
-public import Mathlib.LinearAlgebra.Matrix.Trace
-public import Mathlib.Data.Matrix.Basis
-public import Transformer.TwoBases.SelfFound.TrainingDefs
+public import Transformer.TwoBases.SelfFound.TrainingTables
 
 /-!
-# The tables that the training meets
+# Taking a line out of one of the parts
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-training of `TrainingDefs`. This file is about the residual, not about the model. The labels of a
-sum or of a quotient, and every residual on the way, are a `formTable`: a sum over the characters
-`i` of the group of second inputs, the character times an orthogonal projection `part i` on the
-functions of the first input. The projections belong to pairwise orthogonal spaces.
-
-A finished unit is a `SingleWave`: its function of the second input is a multiple of one character
-`i`, its function of the first input lies in the space of `part i`, and its function of the answer
-is a multiple of the conjugate of that one. Taking its direction out of `part i` leaves projections
-again (`IsParts.takeOut`), and the dimensions add up to one less (`sum_trace_takeOut`).
-
-The spaces may have more than one dimension. For the quotient `a / b` the space of the trivial
-character has two: the constants on `a ≠ 0` and the indicator of `a = 0`.
+tables of `TrainingTables`. When a finished unit is subtracted, one line, that of its function of
+the first input, leaves one of the projections. What is left are projections again
+(`IsParts.takeOut`), and the dimensions add up to one less (`sum_trace_takeOut`).
 -/
 
 @[expose] public section
@@ -31,30 +19,6 @@ open Finset Matrix
 open scoped ComplexConjugate ComplexOrder
 
 variable {A B I : Type*} [Fintype A] [DecidableEq I]
-
-/-- Orthogonal projections onto pairwise orthogonal spaces. -/
-structure IsParts (part : I → Matrix A A ℂ) : Prop where
-  /-- Each one is its own adjoint. -/
-  adjoint : ∀ i, (part i)ᴴ = part i
-  /-- Each one is its own square, and two of them multiply to `0`. -/
-  product : ∀ i j, part i * part j = if i = j then part i else 0
-
-/-- The sum over `i` of `wave i` in the second input and `part i` in the first and the answer. -/
-def formTable [Fintype I] (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (first : A) (second : B)
-    (answer : A) : ℂ :=
-  ∑ i, wave i second * part i first answer
-
-/-- A unit with the single wave `i`. -/
-structure SingleWave (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (i : I)
-    (unit : ProductUnit A B A) : Prop where
-  /-- The function of the first input lies in the space of `part i`. -/
-  within : part i *ᵥ unit.1 = unit.1
-  /-- It is not zero. -/
-  nonzero : unit.1 ≠ 0
-  /-- The function of the second input is a multiple of `wave i`. -/
-  right : ∃ scale : ℂ, scale ≠ 0 ∧ unit.2.1 = scale • wave i
-  /-- The function of the answer is a multiple of the conjugate of that of the first input. -/
-  out : ∃ scale : ℂ, scale ≠ 0 ∧ unit.2.2 = scale • star unit.1
 
 /-- The projection onto the line of a function. -/
 noncomputable def lineOf (function : A → ℂ) : Matrix A A ℂ :=
@@ -148,6 +112,9 @@ lemma eq_zero_of_trace (parts : IsParts part) (h : (part i).trace = 0) : part i 
   rw [← parts.mul_self, ← parts.adjoint i, parts.adjoint i] at h
   exact trace_conjTranspose_mul_self_eq_zero_iff.mp ((parts.adjoint i).symm ▸ h)
 
+example : IsParts (SelfFound.takeOut diagonalPart 0 (diagonalUnit (0 : Fin 2)).1) :=
+  isParts_diagonal.takeOut (singleWave_diagonal 0).within (singleWave_diagonal 0).nonzero
+
 end IsParts
 
 lemma trace_takeOut (part : I → Matrix A A ℂ) (i j : I) {function : A → ℂ}
@@ -162,5 +129,41 @@ theorem sum_trace_takeOut [Fintype I] (part : I → Matrix A A ℂ) (i : I) {fun
     (nonzero : function ≠ 0) :
     ∑ j, (takeOut part i function j).trace = ∑ j, (part j).trace - 1 := by
   simp [trace_takeOut part i _ nonzero]
+
+example : ∑ j, (takeOut diagonalPart 0 (diagonalUnit (0 : Fin 2)).1 j).trace =
+    ∑ j : Fin 2, (diagonalPart j).trace - 1 :=
+  sum_trace_takeOut diagonalPart 0 (singleWave_diagonal 0).nonzero
+
+lemma trace_nonneg_of_isParts {part : I → Matrix A A ℂ} (parts : IsParts part)
+    (i : I) : 0 ≤ (part i).trace := by
+  have h := (posSemidef_conjTranspose_mul_self (part i)).trace_nonneg
+  rwa [parts.adjoint, parts.mul_self] at h
+
+/-- When the dimensions add up to `0`, every part is `0`. -/
+lemma IsParts.eq_zero_of_sum_trace [Fintype I] {part : I → Matrix A A ℂ} (parts : IsParts part)
+    (h : ∑ i, (part i).trace = 0) : part = 0 := by
+  funext i
+  exact parts.eq_zero_of_trace
+    ((sum_eq_zero_iff_of_nonneg fun i _ => trace_nonneg_of_isParts parts i).mp h i (mem_univ i))
+
+omit [Fintype A] in
+lemma card_before_succ {N : ℕ} (character : Fin N → I) (j : Fin N) (i : I) :
+    #{l : Fin N | l.castSucc < j.succ ∧ character l = i} =
+      #{l : Fin N | l.castSucc < j.castSucc ∧ character l = i} +
+        if i = character j then 1 else 0 := by
+  have before (l : Fin N) : l.castSucc < j.succ ↔ l = j ∨ l.castSucc < j.castSucc := by
+    simp only [Fin.lt_def, Fin.ext_iff, Fin.val_succ, Fin.val_castSucc]
+    omega
+  split_ifs with h
+  · rw [← card_insert_of_notMem (a := j) (by simp)]
+    congr 1
+    ext l
+    simp only [mem_filter, mem_univ, true_and, mem_insert, before]
+    grind
+  · rw [add_zero]
+    congr 1
+    ext l
+    simp only [mem_filter, mem_univ, true_and, before]
+    grind
 
 end Transformer.TwoBases.SelfFound

@@ -98,7 +98,8 @@ abbrev AllWeights (k l : Type*) := EuclideanSpace ℂ
 def jointScores (weights : AllWeights k l) (question : Question) (candidate : ZMod 97) : ℂ :=
   twoLayerScores (channel := ZMod 97) (fun j a => weights (.inl (j, .inl a)))
     (fun j b => weights (.inl (j, .inr (.inl b)))) (fun j i => weights (.inl (j, .inr (.inr i))))
-    (fun unit i => weights (.inr (unit, .inl i))) (fun unit c => weights (.inr (unit, .inr (.inl c))))
+    (fun unit i => weights (.inr (unit, .inl i)))
+    (fun unit c => weights (.inr (unit, .inr (.inl c))))
     (fun unit q => weights (.inr (unit, .inr (.inr q)))) question candidate
 
 /-- Half the squared error against the plain labels of all questions. -/

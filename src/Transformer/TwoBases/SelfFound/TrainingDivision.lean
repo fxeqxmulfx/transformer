@@ -165,28 +165,38 @@ theorem formTable_quotient (numerator : ZMod 97) (denominator : (ZMod 97)ˣ) (an
     congr 1
     rw [eq_div_iff denominator_ne, mul_comm]
 
-/-- **What a unit with a single character of a quotient computes.** -/
+/-- **What a unit with a single character of a quotient computes**: the conjugate of the character
+in the denominator, the character in the numerator, and for the answer the conjugate of what it
+computes for the numerator. Only the trivial character leaves the numerator `0` free. -/
 lemma SingleWave.quotient {character : MulChar (ZMod 97) ℂ}
     {unit : ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97)}
     (single : SingleWave (fun (character : MulChar (ZMod 97) ℂ) (denominator : (ZMod 97)ˣ) =>
       conj (character (denominator : ZMod 97))) quotientPart character unit) :
     (∃ scale : ℂ, scale ≠ 0 ∧ ∀ denominator : (ZMod 97)ˣ,
       unit.2.1 denominator = scale * conj (character (denominator : ZMod 97))) ∧
-    (∃ scale : ℂ, ∀ numerator ≠ 0, unit.1 numerator = scale * character numerator) ∧
-    ∃ scale : ℂ, ∀ answer ≠ 0, unit.2.2 answer = scale * conj (character answer) := by
-  have left : ∃ scale : ℂ, ∀ numerator ≠ 0, unit.1 numerator = scale * character numerator := by
-    refine ⟨(96 : ℂ)⁻¹ * ∑ x, conj (character x) * unit.1 x, fun numerator nonzero => ?_⟩
-    rw [← congrFun single.within numerator]
-    simp only [quotientPart, mulVec, dotProduct, of_apply, nonzero, false_and, and_false,
-      ite_false, add_zero]
-    rw [mul_assoc, sum_mul, mul_sum]
-    exact sum_congr rfl fun x _ => by ring
-  obtain ⟨rightScale, rightScale_ne, right⟩ := single.right
-  obtain ⟨outScale, -, out⟩ := single.out
-  obtain ⟨leftScale, values⟩ := left
-  refine ⟨⟨rightScale, rightScale_ne, fun denominator => by rw [right]; rfl⟩, ⟨leftScale, values⟩,
-    outScale * conj leftScale, fun answer nonzero => ?_⟩
-  rw [out, Pi.smul_apply, Pi.star_apply, values answer nonzero, RCLike.star_def, map_mul,
-    smul_eq_mul, mul_assoc]
+    (∃ scale : ℂ, (character = 1 ∨ scale ≠ 0 ∧ unit.1 0 = 0) ∧
+      ∀ numerator ≠ 0, unit.1 numerator = scale * character numerator) ∧
+    ∃ scale : ℂ, scale ≠ 0 ∧ ∀ answer, unit.2.2 answer = scale * conj (unit.1 answer) := by
+  refine ⟨?_, ⟨(96 : ℂ)⁻¹ * ∑ x, conj (character x) * unit.1 x, ?_⟩, ?_⟩
+  · obtain ⟨scale, scale_ne, right⟩ := single.right
+    exact ⟨scale, scale_ne, fun denominator => by rw [right]; rfl⟩
+  · have values (numerator : ZMod 97) (nonzero : numerator ≠ 0) : unit.1 numerator =
+        (96 : ℂ)⁻¹ * (∑ x, conj (character x) * unit.1 x) * character numerator := by
+      rw [← congrFun single.within numerator]
+      simp only [quotientPart, mulVec, dotProduct, of_apply, nonzero, false_and, and_false,
+        ite_false, add_zero]
+      rw [mul_assoc, sum_mul, mul_sum]
+      exact sum_congr rfl fun x _ => by ring
+    refine ⟨or_iff_not_imp_left.mpr fun nontrivial => ?_, values⟩
+    have zero : unit.1 0 = 0 := by
+      rw [← congrFun single.within 0]
+      simp [quotientPart, mulVec, dotProduct, nontrivial, MulChar.map_zero]
+    refine ⟨fun scale_zero => single.nonzero (funext fun numerator => ?_), zero⟩
+    obtain rfl | nonzero := eq_or_ne numerator 0
+    · exact zero
+    · rw [values numerator nonzero, scale_zero, zero_mul]
+      rfl
+  · obtain ⟨scale, scale_ne, out⟩ := single.out
+    exact ⟨scale, scale_ne, fun answer => by rw [out]; rfl⟩
 
 end Transformer.TwoBases.SelfFound

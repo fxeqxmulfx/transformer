@@ -116,9 +116,9 @@ lemma sum_read [DecidableEq A] (orthogonal : IsOrthogonal (fun i d => features d
 /-- The best scale of a single wave undoes the scales of its functions. -/
 lemma bestScale_eq [DecidableEq A] (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass)
-    (single : SingleWave wave part i unit) {rightScale outScale : ℂ} (rightScale_ne : rightScale ≠ 0)
-    (outScale_ne : outScale ≠ 0) (right : unit.2.1 = rightScale • wave i)
-    (out : unit.2.2 = outScale • star unit.1) :
+    (single : SingleWave wave part i unit) {rightScale outScale : ℂ}
+    (rightScale_ne : rightScale ≠ 0) (outScale_ne : outScale ≠ 0)
+    (right : unit.2.1 = rightScale • wave i) (out : unit.2.2 = outScale • star unit.1) :
     bestScale features (formData features wave part) unit =
       (rightScale * outScale * (star unit.1 ⬝ᵥ unit.1))⁻¹ := by
   have size_ne := star_dotProduct_self_ne_zero single.nonzero
@@ -150,7 +150,7 @@ lemma SingleWave.scaled [DecidableEq A] (single : SingleWave wave part i unit)
 
 /-- **A finished unit with its best scale reproduces its character times the projection onto its
 line.** The scales that the training left in the unit cancel. -/
-theorem contribution_scaled [DecidableEq A] (waves : IsOrthogonal wave mass)
+lemma contribution_scaled [DecidableEq A] (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass)
     (single : SingleWave wave part i unit) :
     contribution features (scaled features (formData features wave part) unit) =
@@ -185,5 +185,13 @@ theorem formData_sub_contribution [DecidableEq A] (waves : IsOrthogonal wave mas
   obtain rfl | h := eq_or_ne j i
   · rw [Pi.single_eq_same, Function.update_self, Matrix.sub_apply]
   · rw [Pi.single_eq_of_ne h, Function.update_of_ne h, Matrix.zero_apply, sub_zero]
+
+example : formData (fun d i => diagonalWave i d) diagonalWave diagonalPart -
+      contribution (fun d i => diagonalWave i d) (scaled (fun d i => diagonalWave i d)
+        (formData (fun d i => diagonalWave i d) diagonalWave diagonalPart)
+          (diagonalUnit (0 : Fin 2))) =
+    formData (fun d i => diagonalWave i d) diagonalWave
+      (takeOut diagonalPart 0 (diagonalUnit 0).1) :=
+  formData_sub_contribution isOrthogonal_diagonal isOrthogonal_diagonal (singleWave_diagonal 0)
 
 end Transformer.TwoBases.SelfFound

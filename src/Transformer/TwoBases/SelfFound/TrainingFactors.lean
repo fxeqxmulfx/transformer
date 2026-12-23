@@ -31,6 +31,26 @@ noncomputable def standing (wave : I → B → ℂ) (part : I → Matrix A A ℂ
     (i : I) : ℝ :=
   size (part i *ᵥ unit.1) * ‖amount wave unit.2.1 i‖ ^ Real.goldenRatio
 
+/-- In the diagonal table a unit that answers at one place is ahead at this place. -/
+lemma ahead_diagonal {J : Type*} [Fintype J] [DecidableEq J] (k : J) :
+    diagonalPart k *ᵥ (diagonalUnit k).1 ≠ 0 ∧
+      amount diagonalWave (diagonalUnit k).2.1 k ≠ 0 ∧
+      ∀ i ≠ k, standing diagonalWave diagonalPart (diagonalUnit k) i <
+        standing diagonalWave diagonalPart (diagonalUnit k) k := by
+  have part_eq (i : J) : diagonalPart i *ᵥ (diagonalUnit k).1 =
+      if i = k then (diagonalUnit k).1 else 0 := by
+    conv_lhs => rw [← (singleWave_diagonal k).within, mulVec_mulVec, isParts_diagonal.product]
+    split_ifs with h
+    · rw [h, (singleWave_diagonal k).within]
+    · exact zero_mulVec _
+  have nonzero := (singleWave_diagonal k).nonzero
+  have amount_ne : amount diagonalWave (diagonalUnit k).2.1 k ≠ 0 := by
+    simp [amount, diagonalWave, diagonalUnit, Pi.single_apply]
+  refine ⟨by rwa [part_eq, ite_eq_left rfl], amount_ne, fun i hi => ?_⟩
+  have zero : size (0 : J → ℂ) = 0 := (size_eq_zero_iff _).mpr rfl
+  simp only [standing, part_eq, ite_eq_right hi, ite_true, zero, zero_mul]
+  exact mul_pos (size_pos nonzero) (Real.rpow_pos_of_pos (norm_pos_iff.mpr amount_ne) _)
+
 /-- The factors of all characters after a number of rounds. -/
 noncomputable def factors (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (start : ProductUnit A B A)
     (round : ℕ) (i : I) : ℝ × ℝ :=
@@ -47,7 +67,7 @@ lemma growth_pos {first second : ℝ} (first_pos : 0 < first) (second_pos : 0 < 
     constructor <;> positivity
 
 /-- **The run is the recurrence `growth` in every character apart.** -/
-theorem iterate_alternate (parts : IsParts part) (waves : IsOrthogonal wave mass)
+lemma iterate_alternate (parts : IsParts part) (waves : IsOrthogonal wave mass)
     (gain_pos : 0 < gain) {start : ProductUnit A B A} {k : I} (left_ne : part k *ᵥ start.1 ≠ 0)
     (right_ne : amount wave start.2.1 k ≠ 0) (round : ℕ) :
     let run := fun t => (alternate ((gain : ℂ) • formTable wave part))^[t] start

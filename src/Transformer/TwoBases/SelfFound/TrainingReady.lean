@@ -12,8 +12,9 @@ rule `alternation` of `TrainingDefs` on a table of `TrainingForm`.
 `Ready table start` says that one character stands ahead of all others, with the parts read off the
 table by `partOf`. It is an open condition on the table and the start together (`isOpen_ready`),
 and it holds for almost every start (`ae_ready`). From a ready start the run converges to a single
-character (`Ready.settles`), and at every round it is continuous in the table (`Ready.continuousAt_alternation`).
-So a table that is known up to a small error does no harm to a run of a fixed length.
+character (`Ready.settles`), and at every round it is continuous in the table
+(`Ready.continuousAt_alternation` in `TrainingContinuity`). So a table that is known up to a small
+error does no harm to a run of a fixed length.
 -/
 
 @[expose] public section
@@ -99,6 +100,13 @@ theorem ae_ready (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain) (nonzero
   filter_upwards [hleft] with right hright
   exact Eventually.of_forall fun out => (ready_form_iff waves gain_pos _).mpr (hright out)
 
+example := ae_ready (isOrthogonal_diagonal (J := Fin 2)) one_pos diagonalPart_ne_zero
+
+/-- In the diagonal table a unit that answers at one place is ready. -/
+lemma ready_diagonal {J : Type*} [Fintype J] [DecidableEq J] (k : J) :
+    Ready diagonalWave (((1 : ℝ) : ℂ) • formTable diagonalWave diagonalPart) (diagonalUnit k) :=
+  (ready_form_iff isOrthogonal_diagonal one_pos _).mpr ⟨k, ahead_diagonal k⟩
+
 /-- **From a ready start the run converges to a single character.** -/
 theorem Ready.settles {start : ProductUnit A B A}
     (ready : Ready wave ((gain : ℂ) • formTable wave part) start) (parts : IsParts part)
@@ -107,5 +115,7 @@ theorem Ready.settles {start : ProductUnit A B A}
       Tendsto (alternation ((gain : ℂ) • formTable wave part) start) atTop (𝓝 unit) := by
   obtain ⟨k, left_ne, right_ne, ahead⟩ := (ready_form_iff waves gain_pos start).mp ready
   exact ⟨k, tendsto_alternate parts waves gain_pos left_ne right_ne ahead⟩
+
+example := (ready_diagonal (0 : Fin 2)).settles isParts_diagonal isOrthogonal_diagonal one_pos
 
 end Transformer.TwoBases.SelfFound

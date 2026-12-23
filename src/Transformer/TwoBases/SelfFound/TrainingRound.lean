@@ -76,7 +76,7 @@ lemma star_dotProduct_part (parts : IsParts part) (left right : A → ℂ) (i : 
     parts.mul_self]
 
 /-- **One round multiplies each character apart.** -/
-theorem alternate_eq (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain)
+lemma alternate_eq (parts : IsParts part) (waves : IsOrthogonal wave mass) (gain_pos : 0 < gain)
     (directions : ∀ i j, part i *ᵥ direction j = if i = j then direction j else 0)
     (factors : HasFactors wave part direction phase factor unit)
     {k : I} (direction_ne : direction k ≠ 0) (phase_ne : phase k ≠ 0)

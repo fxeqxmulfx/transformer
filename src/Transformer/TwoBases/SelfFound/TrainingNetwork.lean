@@ -82,7 +82,7 @@ lemma continuous_firstOutput : Continuous firstOutput := by
   fun_prop
 
 /-- **A network near one that reproduces the labels answers every question right.** -/
-theorem eventually_rightFirst {network : Network}
+lemma eventually_rightFirst {network : Network}
     (fits : ∀ question candidate,
       network.scores question candidate = if candidate = answer question then 1 else 0) :
     ∀ᶠ other in 𝓝 network, other.RightFirst := by
@@ -104,7 +104,8 @@ variable {A B D I : Type*} [DecidableEq A] [Fintype D]
 
 omit [Fintype D] in
 /-- Features with a single channel at `1` read the table at that channel. -/
-lemma formData_place [Fintype A] [Fintype I] (place : D → A) (wave : I → B → ℂ) (part : I → Matrix A A ℂ) :
+lemma formData_place [Fintype A] [Fintype I] (place : D → A) (wave : I → B → ℂ)
+    (part : I → Matrix A A ℂ) :
     formData (fun d i => if i = place d then 1 else 0) wave part = fun d b c =>
       formTable wave part (place d) b c := by
   funext d b c

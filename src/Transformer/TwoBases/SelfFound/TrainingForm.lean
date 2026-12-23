@@ -6,7 +6,7 @@ public import Transformer.TwoBases.SelfFound.TrainingParts
 # What a layer sees of the residual
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-training of `TrainingDefs` and the tables of `TrainingParts`.
+training of `TrainingDefs` and the tables of `TrainingTables`.
 
 * `seen_formData`: when the features are orthogonal and of one size, the layer sees the table
   itself, times the square of that size. In the first layer the features are the numerators, in the
@@ -31,6 +31,12 @@ structure IsOrthogonal {X J : Type*} [Fintype X] [DecidableEq J] (function : J �
   mass_pos : 0 < mass
   /-- The inner products. -/
   inner : ∀ i j, ∑ x, conj (function i x) * function j x = if i = j then (mass : ℂ) else 0
+
+lemma isOrthogonal_diagonal {J : Type*} [Fintype J] [DecidableEq J] :
+    IsOrthogonal (diagonalWave : J → J → ℂ) 1 where
+  mass_pos := one_pos
+  inner i j := by
+    split_ifs with h <;> simp [diagonalWave, Pi.single_apply, h, eq_comm]
 
 /-- The table of `formTable`, with the first input read through the features. -/
 def formData (features : D → A → ℂ) (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (datum : D)
@@ -75,5 +81,9 @@ theorem seen_formData [DecidableEq A] {features : D → A → ℂ} {mass : ℝ}
     rw [← orthogonal.inner channel i, sum_mul]
     exact sum_congr rfl fun d _ => by ring
   simp [h]
+
+example : seen (fun d i : Fin 2 => diagonalWave i d) (formData (fun d i => diagonalWave i d)
+    diagonalWave diagonalPart) = ((1 : ℝ) : ℂ) • formTable diagonalWave diagonalPart :=
+  seen_formData isOrthogonal_diagonal diagonalWave diagonalPart
 
 end Transformer.TwoBases.SelfFound

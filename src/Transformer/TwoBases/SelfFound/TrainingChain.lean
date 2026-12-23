@@ -9,8 +9,8 @@ Source: the question whether product units find the two bases of `a / b + c` by 
 training of `TrainingDefs`. The labels are a table of `TrainingForm`: a sum over the characters `i`
 of the group of second inputs, each times an orthogonal projection `part i`. Suppose that every
 unit, trained on what the units before it left, ends with a single wave of that residual. This is
-the statement about one unit; the files `TrainingAlternate*` prove it for almost every start of the
-rule `alternate`.
+the statement about one unit; `TrainingReady` proves it for almost every start of the rule
+`alternation`.
 
 `trained_units` draws the conclusions for the whole layer, when it has as many units as the
 dimensions of the parts add up to.
@@ -28,43 +28,9 @@ namespace Transformer.TwoBases.SelfFound
 open Finset Matrix
 open scoped ComplexConjugate ComplexOrder
 
-variable {A B D I : Type*} [Fintype A] [DecidableEq I]
-
-lemma trace_nonneg_of_isParts {part : I → Matrix A A ℂ} (parts : IsParts part)
-    (i : I) : 0 ≤ (part i).trace := by
-  have h := (posSemidef_conjTranspose_mul_self (part i)).trace_nonneg
-  rwa [parts.adjoint, parts.mul_self] at h
-
-/-- When the dimensions add up to `0`, every part is `0`. -/
-lemma IsParts.eq_zero_of_sum_trace [Fintype I] {part : I → Matrix A A ℂ} (parts : IsParts part)
-    (h : ∑ i, (part i).trace = 0) : part = 0 := by
-  funext i
-  exact parts.eq_zero_of_trace
-    ((sum_eq_zero_iff_of_nonneg fun i _ => trace_nonneg_of_isParts parts i).mp h i (mem_univ i))
-
-omit [Fintype A] in
-lemma card_before_succ {N : ℕ} (character : Fin N → I) (j : Fin N) (i : I) :
-    #{l : Fin N | l.castSucc < j.succ ∧ character l = i} =
-      #{l : Fin N | l.castSucc < j.castSucc ∧ character l = i} +
-        if i = character j then 1 else 0 := by
-  have before (l : Fin N) : l.castSucc < j.succ ↔ l = j ∨ l.castSucc < j.castSucc := by
-    simp only [Fin.lt_def, Fin.ext_iff, Fin.val_succ, Fin.val_castSucc]
-    omega
-  split_ifs with h
-  · rw [← card_insert_of_notMem (a := j) (by simp)]
-    congr 1
-    ext l
-    simp only [mem_filter, mem_univ, true_and, mem_insert, before]
-    grind
-  · rw [add_zero]
-    congr 1
-    ext l
-    simp only [mem_filter, mem_univ, true_and, before]
-    grind
-
-variable [Fintype B] [Fintype D] [Fintype I] [DecidableEq A] {wave : I → B → ℂ}
-  {part : I → Matrix A A ℂ} {features : D → A → ℂ} {mass featureMass : ℝ} {N : ℕ}
-  {find : Fin N → (A → B → A → ℂ) → ProductUnit A B A}
+variable {A B D I : Type*} [Fintype A] [DecidableEq I] [Fintype B] [Fintype D] [Fintype I]
+  [DecidableEq A] {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {features : D → A → ℂ}
+  {mass featureMass : ℝ} {N : ℕ} {find : Fin N → (A → B → A → ℂ) → ProductUnit A B A}
 
 /-- Unit `j`, trained on what the units before it left, ends with a single wave of that residual, as
 long as the residual has the form of the labels and is not zero. -/
@@ -77,7 +43,7 @@ def Settles (features : D → A → ℂ) (wave : I → B → ℂ) (labels : D �
 /-- **The residual keeps its form all along.** Before unit `j`, when the units before it have
 settled, the residual is again a sum over the characters, with parts that have lost one dimension
 for each unit with their character. -/
-theorem exists_parts (waves : IsOrthogonal wave mass)
+lemma exists_parts (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
     (dimensions : ∑ i, (part i).trace = N) :
     ∃ (rest : Fin (N + 1) → I → Matrix A A ℂ) (character : Fin N → I),
@@ -103,7 +69,8 @@ theorem exists_parts (waves : IsOrthogonal wave mass)
     rw [not_nonempty_iff] at h
     simp at dimensions
     exact hN (by exact_mod_cast dimensions.symm)
-  let unit (j : Fin N) (now : I → Matrix A A ℂ) := find j (seen features (formData features wave now))
+  let unit (j : Fin N) (now : I → Matrix A A ℂ) :=
+    find j (seen features (formData features wave now))
   let next (j : Fin N) (now : I → Matrix A A ℂ) : I :=
     Classical.epsilon fun i => SingleWave wave now i (unit j now)
   let rest : Fin (N + 1) → I → Matrix A A ℂ :=
@@ -123,7 +90,8 @@ theorem exists_parts (waves : IsOrthogonal wave mass)
       ih fun l hl => settles l ((before l).mpr (.inr hl))
     have settled : SingleWave wave (rest j.castSucc) (next j (rest j.castSucc))
         (unit j (rest j.castSucc)) := by
-      refine Classical.epsilon_spec (settles j ((before j).mpr (.inl rfl)) _ h (fun zero => ?_) form)
+      refine Classical.epsilon_spec
+        (settles j ((before j).mpr (.inl rfl)) _ h (fun zero => ?_) form)
       rw [zero, Fin.val_castSucc] at count
       simp only [Pi.zero_apply, trace_zero, sum_const_zero] at count
       have : (N : ℂ) = (j : ℕ) := by linear_combination -count
@@ -200,5 +168,25 @@ theorem trained_units (waves : IsOrthogonal wave mass)
       funext d b c
       simp [formData, formTable]
     rwa [(all (Fin.last N)).2.1, empty, zero, add_zero] at h
+
+private lemma eq_diagonalPart {part : Fin 1 → Matrix (Fin 1) (Fin 1) ℂ} (parts : IsParts part)
+    (nonzero : part ≠ 0) : part = diagonalPart := by
+  have square := congrFun (congrFun (parts.product 0 0) 0) 0
+  simp only [Matrix.mul_apply, univ_unique, Fin.default_eq_zero, sum_singleton,
+    ite_true] at square
+  have entry : part 0 0 0 ≠ 0 := fun h => nonzero (by
+    funext i j k
+    simpa [Subsingleton.elim i 0, Subsingleton.elim j 0, Subsingleton.elim k 0] using h)
+  have one := mul_right_cancel₀ entry (square.trans (one_mul _).symm)
+  funext i j k
+  simp [Subsingleton.elim i 0, Subsingleton.elim j 0, Subsingleton.elim k 0, one,
+    diagonalPart]
+
+/-- On a table with one place, one trained unit reproduces the label. -/
+example :=
+  trained_units (N := 1) (find := fun _ _ => diagonalUnit 0) isOrthogonal_diagonal
+    (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
+    (by simpa using sum_trace_diagonal (I := Fin 1))
+    fun _ _ parts nonzero _ => ⟨0, eq_diagonalPart parts nonzero ▸ singleWave_diagonal 0⟩
 
 end Transformer.TwoBases.SelfFound
