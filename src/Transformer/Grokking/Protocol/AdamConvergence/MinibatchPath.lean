@@ -92,7 +92,8 @@ theorem isMinibatchPath_scheduledAdamRun (rates : ℕ → ℝ) (decays : ι → 
 /-- The moments of the author's run are the exponential averages of the gradients seen. -/
 theorem adamRun_moments (hyper : Hyper) (fields : ℕ → (ι → ℝ) → ι → ℝ) (start : ι → ℝ)
     (step : ℕ) (coordinate : ι) :
-    let seen := seenGradient fields (fun past => (adamRun hyper fields start past).params) coordinate
+    let seen := seenGradient fields (fun past => (adamRun hyper fields start past).params)
+      coordinate
     (adamRun hyper fields start step).first coordinate = firstMomentAt hyper.beta1 seen step ∧
       (adamRun hyper fields start step).second coordinate =
         secondMomentAt hyper.beta2 seen step := by

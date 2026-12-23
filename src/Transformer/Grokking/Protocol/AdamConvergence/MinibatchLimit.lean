@@ -69,8 +69,8 @@ theorem tendsto_moment_of_blocks {beta bound value : ℝ} (beta_nonneg : 0 ≤ b
   refine tendsto_iff_norm_sub_tendsto_zero.2 (squeeze_zero (fun _ => norm_nonneg _)
     (fun length => ?_) small)
   have earlier : |momentAt beta input 0 (begins length)| ≤ bound :=
-    moment_prefix_abs_bound beta bound 0 input _ beta_nonneg beta_lt.le (by simpa using bound_nonneg)
-      fun past _ => bounded past
+    moment_prefix_abs_bound beta bound 0 input _ beta_nonneg beta_lt.le
+      (by simpa using bound_nonneg) fun past _ => bounded past
   have compared := moment_different_prefix_bound beta (momentAt beta input 0 (begins length)) value
     |error length| (fun past => input (begins length + past)) (fun _ => value) length beta_nonneg
     beta_lt.le fun past before => (blocks length past before).trans (le_abs_self _)
@@ -82,7 +82,8 @@ theorem tendsto_moment_of_blocks {beta bound value : ℝ} (beta_nonneg : 0 ≤ b
   have difference := (abs_sub (momentAt beta input 0 (begins length)) value).trans
     (add_le_add_left earlier |value|)
   rw [Real.norm_eq_abs]
-  nlinarith [mul_le_mul_of_nonneg_left difference power, mul_nonneg power (abs_nonneg (error length))]
+  nlinarith [mul_le_mul_of_nonneg_left difference power, mul_nonneg power
+      (abs_nonneg (error length))]
 
 /-- **The limit of the direction is the normalized gradient of any batch that comes in long
 blocks**: `direction = slope / (|slope| + ε)` if again and again, for every tolerance and every
@@ -110,7 +111,8 @@ theorem direction_eq_of_blocks (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 
     (fun past => by rw [abs_pow]; exact pow_le_pow_left₀ (abs_nonneg _) (bounded past) 2)
     (by simpa only [mul_zero] using
       tendsto_one_div_add_atTop_nhds_zero_nat.const_mul (bound + |slope|)) squared
-  have quotient := (corrected_buffer_clock_tendsto beta1 _ _ _ beta1_nonneg beta1_lt first clock).div
+  have quotient :=
+    (corrected_buffer_clock_tendsto beta1 _ _ _ beta1_nonneg beta1_lt first clock).div
     ((corrected_buffer_clock_tendsto beta2 _ _ _ beta2_nonneg beta2_lt second clock).sqrt.add_const
       eps) (add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) eps_pos).ne'
   rw [Real.sqrt_sq_eq_abs] at quotient
@@ -125,17 +127,20 @@ theorem decay_mul_eq_of_blocks (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 
     (rates_tendsto : Tendsto rates atTop (𝓝 rate)) {limit : ι → ℝ}
     (converges : Tendsto path atTop (𝓝 limit)) {bound : ℝ}
     (bounded : ∀ past, |seenGradient fields path coordinate past| ≤ bound)
-    {batch : (ι → ℝ) → ι → ℝ} (continuous : ContinuousAt (fun point => batch point coordinate) limit)
+    {batch : (ι → ℝ) → ι → ℝ}
+    (continuous : ContinuousAt (fun point => batch point coordinate) limit)
     (blocks : ∀ length, ∃ᶠ step in atTop, ∀ past < length, fields (step + past + 1) = batch) :
     decays coordinate * limit coordinate =
       -(batch limit coordinate / (|batch limit coordinate| + eps)) := by
   rw [← direction_eq_of_blocks beta1_nonneg beta1_lt beta2_nonneg beta2_lt eps_pos bounded ?_
-    (tendsto_direction_of_tendsto run rate_ne rates_tendsto (tendsto_pi_nhds.1 converges coordinate)),
+    (tendsto_direction_of_tendsto run rate_ne rates_tendsto
+      (tendsto_pi_nhds.1 converges coordinate)),
     neg_neg]
   intro tolerance positive length
   obtain ⟨late, close⟩ := eventually_atTop.1
     ((continuous.tendsto.comp converges).eventually (Metric.closedBall_mem_nhds _ positive))
-  refine ((blocks length).and_eventually (eventually_ge_atTop late)).mono fun step both past before => ?_
+  refine ((blocks length).and_eventually (eventually_ge_atTop late)).mono
+    fun step both past before => ?_
   have value := close (step + past) (both.2.trans (Nat.le_add_right _ _))
   rw [Real.dist_eq] at value
   rwa [seenGradient, both.1 past before]
@@ -170,5 +175,9 @@ example := decay_mul_eq_of_blocks (coordinate := (0 : Fin 2)) (limit := 0) (boun
   (isMinibatchPath_zero (fun _ => 1) (fun _ => 1) _ _ _) one_ne_zero tendsto_const_nhds
   tendsto_const_nhds (fun _ => by simp [seenGradient]) continuousAt_const
   fun _ => Eventually.frequently (Eventually.of_forall fun _ _ _ => rfl)
+
+example := tendsto_moment_of_blocks (beta := 9 / 10) (bound := 2) (value := 2) (by norm_num)
+  (by norm_num) (input := fun _ => 2) (fun _ => by norm_num) (begins := id) (error := 0)
+  tendsto_const_nhds fun _ _ _ => by simp
 
 end Transformer.Grokking.Protocol.AdamConvergence
