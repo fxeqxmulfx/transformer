@@ -57,6 +57,13 @@ lemma weightDecay_sub_prune : weightDecay left right out -
   refine Finset.sum_congr rfl fun j _ => ?_
   by_cases h : Alive left right out j <;> simp [prune, h, size]
 
+/-- Pruning never adds weight decay. -/
+lemma weightDecay_prune_le : weightDecay (prune left right out left) (prune left right out right)
+    (prune left right out out) ≤ weightDecay left right out := by
+  classical
+  rw [← sub_nonneg, weightDecay_sub_prune]
+  exact Finset.sum_nonneg fun j _ => by split_ifs <;> positivity
+
 variable {left right out}
 
 /-- **When pruning saves nothing, each unit is wholly zero or nowhere zero.** -/
