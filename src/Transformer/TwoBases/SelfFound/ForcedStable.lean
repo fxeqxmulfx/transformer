@@ -46,7 +46,8 @@ theorem near_exact {weights : Type*} [PseudoMetricSpace weights] {error : weight
       exact Set.notMem_empty point (hempty ▸ ⟨hpoint, hfar⟩)
     exact Metric.mem_thickening_iff.mp h
   · obtain ⟨least, hleast, hmin⟩ := far_compact.exists_isMinOn hnonempty continuous.continuousOn
-    refine ⟨error least, (nonneg least).lt_of_ne fun h => hleast.2 ?_, fun point hpoint hsmall => ?_⟩
+    refine ⟨error least, (nonneg least).lt_of_ne fun h => hleast.2 ?_,
+      fun point hpoint hsmall => ?_⟩
     · exact Metric.self_subset_thickening positive _ h.symm
     · have h : point ∈ near := by
         by_contra hfar

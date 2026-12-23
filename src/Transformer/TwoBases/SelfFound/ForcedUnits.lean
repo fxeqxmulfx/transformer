@@ -75,7 +75,8 @@ example : Fintype.card (ZMod 97) ≤ Fintype.card (AddChar (ZMod 97) ℂ) :=
 variable [Fintype A]
 
 /-- With as many units as answers, the functions `out i` and `left j · right j base` are dual. -/
-theorem table_dual [DecidableEq k] (width : Fintype.card k = Fintype.card A) (unmoved : ∀ a, target a base = a)
+theorem table_dual [DecidableEq k] (width : Fintype.card k = Fintype.card A)
+    (unmoved : ∀ a, target a base = a)
     (fits : ∀ a b y, ∑ j, left j a * right j b * out j y = if y = target a b then 1 else 0)
     (i j : k) : ∑ y, out i y * (left j y * right j base) = if i = j then 1 else 0 := by
   have h := (Matrix.mul_eq_one_comm_of_card_eq k A ℂ width).mpr (table_mul unmoved fits)

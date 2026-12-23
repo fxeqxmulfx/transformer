@@ -36,7 +36,8 @@ noncomputable def networkOut (wave : AddChar (ZMod 97) ℂ) (q : ZMod 97) : ℂ 
 /-- **An explicit network of 97 and 97 product units reproduces the labels of `a / b + c`.** -/
 theorem network_fits (question : Question) (candidate : ZMod 97) :
     twoLayerScores quotientNumerator quotientDenominator quotientOut
-        (fun wave : AddChar (ZMod 97) ℂ => ⇑wave) (fun wave => ⇑wave) networkOut question candidate =
+        (fun wave : AddChar (ZMod 97) ℂ => ⇑wave) (fun wave => ⇑wave) networkOut question
+        candidate =
       if candidate = answer question then 1 else 0 := by
   rw [answer, ← characterLayer_fits, twoLayerScores, unitScores]
   refine Finset.sum_congr rfl fun wave _ => ?_
