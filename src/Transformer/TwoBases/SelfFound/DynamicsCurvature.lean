@@ -8,8 +8,9 @@ public import Transformer.Landscape.SaddleAvoidance
 Source: the strict saddles of arXiv:1710.07406 (Lee, Panageas, Piliouras, Simchowitz, Jordan,
 Recht), `IsStrictSaddle` in `Transformer.Landscape.SaddleAvoidance`. A critical point is a strict
 saddle when the loss, read along one line through it, has a negative square term
-(`isStrictSaddle_of_line`). The loss of a product unit has degree six, so the line is a polynomial
-of degree six.
+(`isStrictSaddle_of_line`), because the Hessian along the line is twice that term
+(`inner_fderiv_gradient_of_line`). The loss of a product unit has degree six, so the line is a
+polynomial of degree six.
 -/
 
 @[expose] public section
@@ -19,16 +20,15 @@ namespace Transformer.TwoBases.SelfFound
 open InnerProductSpace
 open Transformer.Landscape.SaddleAvoidance
 
-/-- **A critical point with a line of negative square term is a strict saddle.** The square term is
-half the second derivative along the line. -/
-theorem isStrictSaddle_of_line {space : Type*} [NormedAddCommGroup space]
-    [InnerProductSpace ℝ space] [FiniteDimensional ℝ space] {loss : space → ℝ}
-    (smooth : ContDiff ℝ 2 loss) {point direction : space} (critical : gradient loss point = 0)
-    {second third fourth fifth sixth : ℝ} (negative : second < 0)
+variable {space : Type*} [NormedAddCommGroup space] [InnerProductSpace ℝ space]
+  [FiniteDimensional ℝ space]
+
+/-- The Hessian of a loss along a line is twice the square term of the loss on that line. -/
+lemma inner_fderiv_gradient_of_line {loss : space → ℝ} (smooth : ContDiff ℝ 2 loss)
+    {point direction : space} {second third fourth fifth sixth : ℝ}
     (line : ∀ time : ℝ, loss (point + time • direction) = loss point + time ^ 2 * second +
       time ^ 3 * third + time ^ 4 * fourth + time ^ 5 * fifth + time ^ 6 * sixth) :
-    IsStrictSaddle loss point := by
-  refine isStrictSaddle_of_inner_neg smooth critical (h := direction) ?_
+    inner ℝ (fderiv ℝ (gradient loss) point direction) direction = 2 * second := by
   have hline : ∀ time : ℝ, HasDerivAt (fun time : ℝ => point + time • direction) direction time :=
     fun time => by
       simpa using ((hasDerivAt_id time).smul_const direction).const_add point
@@ -67,7 +67,18 @@ theorem isStrictSaddle_of_line {space : Type*} [NormedAddCommGroup space]
       ring
     · norm_num
   rw [funext hfirst] at hsecond
-  rw [hsecond.unique hthird]
+  exact hsecond.unique hthird
+
+/-- **A critical point with a line of negative square term is a strict saddle.** The square term is
+half the second derivative along the line. -/
+theorem isStrictSaddle_of_line {loss : space → ℝ} (smooth : ContDiff ℝ 2 loss)
+    {point direction : space} (critical : gradient loss point = 0)
+    {second third fourth fifth sixth : ℝ} (negative : second < 0)
+    (line : ∀ time : ℝ, loss (point + time • direction) = loss point + time ^ 2 * second +
+      time ^ 3 * third + time ^ 4 * fourth + time ^ 5 * fifth + time ^ 6 * sixth) :
+    IsStrictSaddle loss point := by
+  refine isStrictSaddle_of_inner_neg smooth critical (h := direction) ?_
+  rw [inner_fderiv_gradient_of_line smooth line]
   linarith
 
 /-- The origin is a strict saddle of `x ^ 4 - x ^ 2`, along the line itself. -/

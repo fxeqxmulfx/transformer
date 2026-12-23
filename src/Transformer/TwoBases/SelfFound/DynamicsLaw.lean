@@ -1,6 +1,8 @@
 module
 
+public import Mathlib.Analysis.Complex.Isometry
 public import Mathlib.Probability.ConditionalProbability
+public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 public import Transformer.TwoBases.SelfFound.DynamicsPhases
 
 /-!
@@ -8,8 +10,10 @@ public import Transformer.TwoBases.SelfFound.DynamicsPhases
 
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself. `DynamicsChance` compares the chances of the characters under a law of the start that does
-not change when every weight is turned by a phase of its own. Independent weights with laws that
-depend only on their size have this property, and so has the uniform law used here.
+not change when every weight is turned by a phase of its own.
+
+`map_turnPhases_pi`: independent weights, each with a law that does not change under a turn, have
+this property. The standard Gaussian weights have it too (`map_turnPhases_stdGaussian`).
 
 `exists_isotropic_law`: there is such a law that has a density, lives in the ball of radius `1`, and
 keeps the squared sizes of the first two functions at least `1 / 4` apart. It is the uniform law on
@@ -23,6 +27,40 @@ namespace Transformer.TwoBases.SelfFound
 open MeasureTheory
 
 variable {index : Type*} [Fintype index]
+
+/-- **Independent weights see no phases** when the law of each one does not change under a turn. -/
+theorem map_turnPhases_pi {laws : Fin 3 × index → Measure ℂ}
+    [∀ place, IsProbabilityMeasure (laws place)]
+    (round : ∀ place, ∀ factor : ℂ, ‖factor‖ = 1 →
+      (laws place).map (fun value => factor * value) = laws place)
+    (phase : Fin 3 × index → ℂ) (unit : ∀ place, ‖phase place‖ = 1) :
+    ((Measure.pi laws).map (WithLp.toLp 2)).map (turnPhases phase unit) =
+      (Measure.pi laws).map (WithLp.toLp 2) := by
+  have hturn : Measurable (turnPhases phase unit) := (turnPhases phase unit).continuous.measurable
+  have hwrite : Measurable (WithLp.toLp 2 : (Fin 3 × index → ℂ) → RoleWeights index) :=
+    (PiLp.continuous_toLp 2 _).measurable
+  have hplace : ∀ place, Measurable fun value : ℂ => phase place * value := fun place =>
+    (continuous_const.mul continuous_id).measurable
+  have hall : Measurable fun (values : Fin 3 × index → ℂ) place => phase place * values place :=
+    Measurable.of_eval fun place => (hplace place).comp (measurable_pi_apply place)
+  have hproduct := Measure.pi_map_pi (μ := laws) fun place => (hplace place).aemeasurable
+  simp_rw [fun place => round place (phase place) (unit place)] at hproduct
+  conv_rhs => rw [← hproduct]
+  rw [Measure.map_map hturn hwrite, Measure.map_map hwrite hall]
+  rfl
+
+/-- **Standard Gaussian weights see no phases.** -/
+theorem map_turnPhases_stdGaussian (phase : Fin 3 × index → ℂ)
+    (unit : ∀ place, ‖phase place‖ = 1) :
+    (ProbabilityTheory.stdGaussian (RoleWeights index)).map (turnPhases phase unit) =
+      ProbabilityTheory.stdGaussian (RoleWeights index) :=
+  ProbabilityTheory.stdGaussian_map (turnPhases phase unit)
+
+example := map_turnPhases_pi (index := ZMod 97)
+  (laws := fun _ => ProbabilityTheory.stdGaussian ℂ)
+  (fun _ factor unit => ProbabilityTheory.stdGaussian_map
+    (rotation ⟨factor, mem_sphere_zero_iff_norm.2 unit⟩))
+  (fun _ => Complex.I) fun _ => Complex.norm_I
 
 /-- Turning phases keeps the size of every function. -/
 lemma roleSquare_turnPhases (phase : Fin 3 × index → ℂ) (unit : ∀ place, ‖phase place‖ = 1)

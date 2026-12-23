@@ -9,14 +9,18 @@ Source: the question whether a network that learns `a / b + c` modulo 97 finds i
 itself, for gradient descent on one unit with the plain labels and without weight decay.
 
 `every_character_equally_likely`: let the law of the start not change when every weight is turned by
-a phase of its own, which is what independent weights with rotation invariant laws do. Then, for
+a phase of its own, and let it have a density, a bounded support and a gap (see below). Then, for
 every small rate, gradient descent finds each character with probability `1 / |G|`. Turning a start
 by a character `ω` turns the whole run, and the character found moves from `χ` to `χ ω`
 (`preimage_startsThatFind`). So all characters have the same chance, and by
 `training_finds_character` the chances add up to `1`.
 
 What is assumed: the law has a density, lives in a ball, and keeps the squared sizes of the first
-two functions at least `gap` apart. `exists_isotropic_law` gives such a law.
+two functions at least `gap` apart. `exists_isotropic_law` gives such a law. **Independent Gaussian
+weights are not covered.** They see no phases (`map_turnPhases_stdGaussian`), but they lie in no
+ball and have no gap, and the largest rate given by `training_finds_character` depends on both. For
+them `almost_every_start_finds_character` still gives one character from almost every start, without
+the chances of the characters.
 -/
 
 @[expose] public section
@@ -122,7 +126,8 @@ lemma nullMeasurableSet_startsThatFind (turn : G ≃+ G) (rate : ℝ) {law : Mea
     exact (sqrt_card_pos (G := G)).ne (by exact_mod_cast hproduct)
 
 /-- **Every character is found with the same probability**, `1 / |G|`, by gradient descent on the
-plain labels from a law of the start that sees no phases. -/
+plain labels with a small rate, from a law of the start that sees no phases, lives in a ball and
+keeps the first two sizes apart. -/
 theorem every_character_equally_likely (turn : G ≃+ G) (radius : ℝ) {gap : ℝ} (gap_pos : 0 < gap)
     {law : Measure (RoleWeights G)} [IsProbabilityMeasure law] (density : law ≪ volume)
     (bounded : ∀ᵐ start ∂law, ‖start‖ ≤ radius)

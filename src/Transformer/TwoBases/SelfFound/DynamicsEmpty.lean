@@ -15,8 +15,8 @@ training of one unit; the loss is `modeLoss` of `DynamicsModes`.
 * `critical_cases`: every critical unit is empty, settled on one place, or a strict saddle. The one
   decay `256 decay³ = 27 gain⁴`, at which the two solutions for one place meet, is left out.
 
-The empty unit is a case of its own. With decay it is a local minimum, and without decay its Hessian
-is zero, so it is no strict saddle in either case.
+The empty unit is a case of its own. It is no strict saddle (`not_isStrictSaddle_zero`). With decay
+it is a local minimum, and without decay it is not (`isLocalMin_zero`, `not_isLocalMin_zero`).
 -/
 
 @[expose] public section

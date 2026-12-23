@@ -14,6 +14,8 @@ training of one unit; the loss is `modeLoss` of `DynamicsModes`.
 six in time with no linear term. Its square term is `scaleCurvature`. So a critical unit with
 `scaleCurvature < 0` for some `factor` is a strict saddle (`isStrictSaddle_of_scaleCurvature`).
 `DynamicsSpread` uses two factors: `1` at one place and `-1` at another, and `1` at every place.
+
+`not_isStrictSaddle_zero`: the empty unit is no strict saddle. Without decay its Hessian vanishes.
 -/
 
 @[expose] public section
@@ -141,5 +143,34 @@ theorem isStrictSaddle_of_scaleCurvature [DecidableEq mode] {gain decay : ℝ}
 example : IsStrictSaddle (modeLoss 4 0) (WithLp.toLp 2 fun _ => 1 : RoleWeights (Fin 2)) :=
   isStrictSaddle_of_scaleCurvature (by norm_num) critical_even_pair ![1, -1] (by
     simp [scaleCurvature, modeProduct])
+
+/-- **The empty unit is no strict saddle**: the Hessian there is `decay` times the identity, so
+without decay it is zero. -/
+theorem not_isStrictSaddle_zero [DecidableEq mode] (gain : ℝ) {decay : ℝ}
+    (decay_nonneg : 0 ≤ decay) :
+    ¬ IsStrictSaddle (modeLoss gain decay) (0 : RoleWeights mode) := fun saddle => by
+  obtain ⟨direction, negative⟩ := saddle.exists_inner_neg
+  have hsize : ∀ (time : ℝ) (role : Fin 3), roleSquare (0 + time • direction) role =
+      time ^ 2 * roleSquare direction role := fun time role => by
+    simp [roleSquare, Finset.mul_sum, mul_pow]
+  rw [inner_fderiv_gradient_of_line (analyticOnNhd_modeLoss gain decay).contDiff
+    (second := decay / 2 * ‖direction‖ ^ 2)
+    (third := -(gain * (∑ place, modeProduct direction place).re)) (fourth := 0) (fifth := 0)
+    (sixth := 1 / 2 * (roleSquare direction 0 * roleSquare direction 1 * roleSquare direction 2))
+    fun time => ?_] at negative
+  · nlinarith [mul_nonneg decay_nonneg (sq_nonneg ‖direction‖)]
+  · have hproduct : (∑ place, (0 + time • direction) (0, place) *
+        (0 + time • direction) (1, place) * (0 + time • direction) (2, place)).re =
+        time ^ 3 * (∑ place, modeProduct direction place).re := by
+      rw [← Complex.re_ofReal_mul, Finset.mul_sum]
+      congr 1
+      refine Finset.sum_congr rfl fun place _ => ?_
+      simp [modeProduct]
+      ring
+    rw [modeLoss, hproduct, hsize, hsize, hsize, norm_sq_eq_roleSquare]
+    simp [modeLoss, roleSquare]
+    ring
+
+example := not_isStrictSaddle_zero (mode := Fin 2) 1 le_rfl
 
 end Transformer.TwoBases.SelfFound

@@ -14,8 +14,8 @@ one `rate` for all places. So `1 / s` obeys a linear equation, and the gap betwe
 by an exponential (`race_exact`):
 `1 / s_j(t) - 1 / s_k(t) = (1 / s_j(0) - 1 / s_k(0)) · exp (∫ rate)`.
 
-What is assumed: the even start. Such starts have measure zero. `DynamicsFlow` treats almost every
-start, without a formula for the race.
+What is assumed: the even start. Such starts have measure zero (`ae_not_evenStart` in
+`DynamicsUnitRace`). `DynamicsFlowLimit` treats almost every start, without a formula for the race.
 -/
 
 @[expose] public section

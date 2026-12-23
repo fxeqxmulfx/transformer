@@ -11,7 +11,9 @@ itself, for the gradient flow of one unit on the plain labels.
 
 The start is even in the amounts of the characters (`EvenStart (amounts turn start)`): every
 character has amounts of the same size in the three functions, and their product is a real number
-`≥ 0`. These starts have measure zero. They are where the race has a formula.
+`≥ 0`. This hypothesis names the characters, and these starts have measure zero
+(`ae_not_evenStart`). They are where the race has a formula. A start drawn at random is not one of
+them: for almost every start `flow_finds_character` says that one character wins, not which one.
 
 * `unit_race`: the gap between two characters, read in `1 / amount`, grows by an exponential.
 * `unit_race_winner`: without decay the flow ends in the unit that carries the character whose
@@ -27,6 +29,13 @@ open scoped Topology
 open Transformer.Landscape.SaddleAvoidance
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
+
+/-- **Even starts have measure zero**: their first two functions have the same size. -/
+theorem ae_not_evenStart (turn : G ≃+ G) :
+    ∀ᵐ start : RoleWeights G, ¬ EvenStart (amounts turn start) :=
+  (ae_roleSquare_ne (index := G)).mono fun start different even => different (by
+    rw [← roleSquare_amounts turn start 0, ← roleSquare_amounts turn start 1]
+    simp only [roleSquare, even.even 1])
 
 /-- A start with amount `1` of one character and amount `1 / 2` of every other. -/
 lemma exists_even_flow (turn : G ≃+ G) (leader : AddChar G ℂ) :
