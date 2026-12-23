@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Grokking.FlatSpectrum.DivisionSum.AdamNearTable
-public import Transformer.Grokking.Protocol.AdamConvergence.AnswersLandscape
+public import Transformer.Grokking.Protocol.AdamConvergence.AnswersNarrow
 public import Transformer.Grokking.Protocol.AdamConvergence.AnswersSecondOrder
 public import Transformer.Grokking.Protocol.AdamConvergence.Factors
 
@@ -13,14 +13,14 @@ openai/grok at 3d64b1d8, `grok/training.py`, `CustomAdamW.step`; `review/flat_sp
 WD10, WD13, WD17, WD18 and WD20.
 
 The model is `X = U Vᴴ` with a row for each of the `9312` pairs, a column for each of the `97`
-summands and width at least `9410 = 9312 + 97 + 1`. AdamW with both moments, bias correction,
-warmup, `ε > 0` and decoupled decay runs on the real and imaginary parts of the entries of `U` and
-`V`, with the full gradient of the squared loss over a learnable set `Ω` of questions.
+summands and any width from `98 = 97 + 1` on. AdamW with both moments, bias correction, warmup,
+`ε > 0` and decoupled decay runs on the real and imaginary parts of the entries of `U` and `V`, with
+the full gradient of the squared loss over a learnable set `Ω` of questions.
 
 * A point where a run can end and where the second-order form of `loss + ε Σ h` is nearly
-  nonnegative comes within a factor `1 + slack` of the table in the objective
-  `loss + ε decay ‖X‖_S1` (`add_nuclearNorm_le_of_curvature`). For a small decay it therefore
-  answers every question (`Learnable.exists_second_order_answers`).
+  nonnegative comes within a factor `1 + near` of the table in the objective
+  `loss + ε decay ‖X‖_S1` (`fitLoss_add_nuclearNorm_le_of_curvature`). For a small decay it
+  therefore answers every question (`Learnable.exists_second_order_answers`).
 * Below one bound on the rate almost every start of a box has a run that converges to such a point
   (`adamW_converges_to_second_order`), so the trained model answers all `903264` questions
   (`Learnable.exists_adamW_answers`).
@@ -29,7 +29,8 @@ The decay is small in two ways: `ε decay < threshold`, the strength of the nucl
 objective, and `decay < threshold · ε`, which keeps the limits away from the wall `decay |θ| = 1` of
 the penalty. The threshold depends on `Ω` alone. It exists by compactness, and its value is not
 computed. For `ε = 10⁻⁸` the second condition is far below the decay `1` of the experiments, about
-which nothing is proved here; nor is anything for widths below `9410` or for minibatches.
+which nothing is proved here; nor is anything for widths below `98`, for minibatches, for a rate that
+is not small, or for a model that is not a product of two factors.
 -/
 
 @[expose] public section
@@ -46,13 +47,13 @@ universe u
 
 /-- **Every second-order point where AdamW can end answers every question.** For a learnable `Ω`
 there is a `threshold > 0` with the following property. Let `ε decay < threshold` and
-`decay < threshold · ε`, let the width be at least `9410`, and let `(U, V)` satisfy the identity
+`decay < threshold · ε`, let the width be at least `98`, and let `(U, V)` satisfy the identity
 `decay · θ = -g / (|g| + ε)` of a limit of AdamW on the squared loss over `Ω`. If the second-order
 form of `loss + ε Σ h` at `(U, V)` is at least `-(ε decay threshold) · |d|²`, then `U Vᴴ` answers all
 questions, seen or not. -/
 theorem Learnable.exists_second_order_answers {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ eps decay : ℝ, 0 < eps → 0 < decay → eps * decay < threshold →
-      decay < threshold * eps → ∀ (k : Type u) [Fintype k], 9409 < Fintype.card k →
+      decay < threshold * eps → ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
         ∀ (U : Matrix Pair k ℂ) (V : Matrix (ZMod 97) k ℂ),
           (∀ q, decay * pairCoords U V q =
             -(pairField (fun X => mask Ω (X - answerKernel)) (pairCoords U V) q /
@@ -62,39 +63,39 @@ theorem Learnable.exists_second_order_answers {Ω : Set Question} (seen : Learna
           ∀ question, Answers (U * Vᴴ) question := by
   obtain ⟨near, near_pos, answers⟩ := seen.exists_forall_near_answers
   obtain ⟨slack, slack_pos, slack_le_half, slack_le_near⟩ :
-      ∃ slack : ℝ, 0 < slack ∧ slack ≤ 1 / 2 ∧ 7 * slack ≤ near :=
-    ⟨min (1 / 2) (near / 7), by positivity, min_le_left _ _, by
-      have := min_le_right (1 / 2) (near / 7)
+      ∃ slack : ℝ, 0 < slack ∧ slack ≤ 1 / 2 ∧ 16 * slack ≤ near :=
+    ⟨min (1 / 2) (near / 16), by positivity, min_le_left _ _, by
+      have := min_le_right (1 / 2) (near / 16)
       linarith⟩
-  have table_nonneg := frobeniusSq_nonneg answerKernel
-  obtain ⟨room, room_pos, room_mul⟩ := exists_small_mul_le (frobeniusSq answerKernel / 2)
+  have table_nonneg : 0 ≤ 80 * nuclearNorm answerKernel ^ 2 := by positivity
+  obtain ⟨room, room_pos, room_mul⟩ := exists_small_mul_le (80 * nuclearNorm answerKernel ^ 2)
     (pow_pos slack_pos 2)
   refine ⟨min near (min slack room), by positivity, fun eps decay eps_pos decay_pos strength_lt
     decay_lt k _ wide U V limit curved question => ?_⟩
   set threshold := min near (min slack room)
   have threshold_nonneg : 0 ≤ threshold := by positivity
   have strength_pos : 0 < eps * decay := mul_pos eps_pos decay_pos
-  have small : 2 * (frobeniusSq answerKernel / 4) * decay ≤ slack ^ 2 * eps := by
+  have threshold_le : threshold ≤ slack := (min_le_right _ _).trans (min_le_left _ _)
+  have small : 80 * nuclearNorm answerKernel ^ 2 * decay ≤ slack ^ 2 * eps := by
     have := mul_le_mul_of_nonneg_right (room_mul threshold threshold_nonneg
       ((min_le_right _ _).trans (min_le_right _ _))) eps_pos.le
-    nlinarith [mul_le_mul_of_nonneg_left decay_lt.le (div_nonneg table_nonneg zero_le_two)]
-  have weights := weight_le_of_limit (continuous_mask_sub Ω answerKernel) eps_pos decay_pos limit
-    (neg_le_pairing_mask_sub Ω answerKernel (U * Vᴴ)) slack_pos.le (by linarith) small
-  have objective := add_nuclearNorm_le_of_curvature (fitLoss_first_order Ω answerKernel)
-    (continuous_mask_sub Ω answerKernel) eps_pos decay_pos
-    (by rwa [card_pair, ZMod.card]) ((contDiff_pairField_mask_sub (order := 1) Ω
-      answerKernel).differentiable one_ne_zero _) limit weights curved answerKernel
-  rw [fitLoss_eq_zero_iff.2 fun _ _ => rfl, zero_add] at objective
+    nlinarith [mul_le_mul_of_nonneg_left decay_lt.le table_nonneg]
+  have objective := fitLoss_add_nuclearNorm_le_of_curvature Ω answerKernel eps_pos decay_pos
+    (by rwa [ZMod.card]) limit slack_pos slack_le_half small
+    (mul_nonneg strength_pos.le threshold_nonneg)
+    (mul_le_of_le_one_right strength_pos.le (by linarith)) curved
   refine answers (eps * decay) strength_pos (strength_lt.trans_le (min_le_left _ _)) _
     (objective.trans (mul_le_mul_of_nonneg_right ?_ (nuclearNorm_nonneg _))) question
-  have square_pos : 0 < (1 - slack) ^ 2 := pow_pos (by linarith) 2
+  have room_pos : 0 < 1 - slack := by linarith
   have inverse : 1 / (1 - slack) ^ 2 ≤ 1 + 6 * slack := by
-    rw [div_le_iff₀ square_pos]
+    rw [div_le_iff₀ (pow_pos room_pos 2)]
     nlinarith [mul_nonneg (mul_nonneg slack_pos.le (by linarith : 0 ≤ 1 - 2 * slack))
       (by linarith : 0 ≤ 4 - 3 * slack)]
-  have margin_le : threshold ≤ slack := (min_le_right _ _).trans (min_le_left _ _)
-  calc eps * decay / (1 - slack) ^ 2 + eps * decay * threshold
-      = eps * decay * (1 / (1 - slack) ^ 2 + threshold) := by ring
+  have factor : (1 / (1 - slack) ^ 2 + threshold) / (1 - slack) ≤ 1 + 16 * slack := by
+    rw [div_le_iff₀ room_pos]
+    nlinarith [mul_nonneg slack_pos.le (by linarith : 0 ≤ 1 - 2 * slack)]
+  calc (eps * decay / (1 - slack) ^ 2 + eps * decay * threshold) / (1 - slack)
+      = eps * decay * ((1 / (1 - slack) ^ 2 + threshold) / (1 - slack)) := by ring
     _ ≤ eps * decay * (1 + near) := mul_le_mul_of_nonneg_left (by linarith) strength_pos.le
 
 /-- The gradient field of the squared loss on the coordinates of the factors. -/
@@ -108,7 +109,7 @@ lemma lossField_coordsLoss_fitLoss (Ω : Set Question) {k : Type u} [Fintype k] 
 /-- **Full-batch AdamW learns to answer every question of `a / b + c` modulo 97.** Let `Ω` be a
 learnable set of questions. There is a `threshold > 0`, which depends on `Ω` alone, with the following
 property. Let `ε > 0` and `decay > 0` with `ε decay < threshold` and `decay < threshold · ε`, let the
-width be at least `9410`, let `0 ≤ β₁, β₂ < 1`, take any warmup and any box `|x i| ≤ size` with
+width be at least `98`, let `0 ≤ β₁, β₂ < 1`, take any warmup and any box `|x i| ≤ size` with
 `decay · size < 1`. Then there is a `rateBound > 0` such that for every constant rate below it (after
 the warmup), almost every start in the box has a run of AdamW on the squared loss over `Ω` that
 converges, and its limit answers all `903264` questions, those outside `Ω` included. From some step
@@ -116,7 +117,7 @@ on the model answers them all. "Almost every" refers to the Lebesgue measure on 
 imaginary parts of the entries of both factors. -/
 theorem Learnable.exists_adamW_answers {Ω : Set Question} (seen : Learnable Ω) :
     ∃ threshold > 0, ∀ eps decay : ℝ, 0 < eps → 0 < decay → eps * decay < threshold →
-      decay < threshold * eps → ∀ (k : Type u) [Fintype k], 9409 < Fintype.card k →
+      decay < threshold * eps → ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
         ∀ beta1 beta2 : ℝ, 0 ≤ beta1 → beta1 < 1 → 0 ≤ beta2 → beta2 < 1 → ∀ (warmup : ℕ) (size : ℝ),
           decay * size < 1 → ∃ rateBound > 0, ∀ rate, 0 < rate → rate < rateBound →
             ∀ᵐ start : (Pair × k ⊕ ZMod 97 × k) × Bool → ℝ,
@@ -150,13 +151,13 @@ theorem Learnable.exists_adamW_answers {Ω : Set Question} (seen : Learnable Ω)
   exact products.eventually (isOpen_setOf_answers.mem_nhds correct)
 
 /-- **The same for a given `ε`**: for every `ε > 0` there is a `decayBound > 0`, which depends on `Ω`
-and `ε`, such that for every smaller decay, every width from `9410` on, all `0 ≤ β₁, β₂ < 1`, every
+and `ε`, such that for every smaller decay, every width from `98` on, all `0 ≤ β₁, β₂ < 1`, every
 warmup and every box of starts inside `decay · |x i| < 1`, AdamW with a small rate converges from
 almost every start of the box to a model that answers every question. -/
 theorem Learnable.exists_decayBound_adamW_answers {Ω : Set Question} (seen : Learnable Ω)
     {eps : ℝ} (eps_pos : 0 < eps) :
     ∃ decayBound > 0, ∀ decay, 0 < decay → decay < decayBound →
-      ∀ (k : Type u) [Fintype k], 9409 < Fintype.card k →
+      ∀ (k : Type u) [Fintype k], 97 < Fintype.card k →
         ∀ beta1 beta2 : ℝ, 0 ≤ beta1 → beta1 < 1 → 0 ≤ beta2 → beta2 < 1 → ∀ (warmup : ℕ) (size : ℝ),
           decay * size < 1 → ∃ rateBound > 0, ∀ rate, 0 < rate → rate < rateBound →
             ∀ᵐ start : (Pair × k ⊕ ZMod 97 × k) × Bool → ℝ,

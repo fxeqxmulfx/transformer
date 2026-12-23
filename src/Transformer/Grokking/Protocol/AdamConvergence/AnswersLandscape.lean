@@ -15,7 +15,7 @@ Let `L` be convex with the gradient `G`, let `X = U Vᴴ` where `(U, V)` satisfi
 
 * The identity gives `ε decay (‖U‖² + ‖V‖²) ≤ -2 ⟨G, X⟩ ≤ 2 low` (WD20) with a bound `low` that
   depends on the loss alone. So `decay |θ| ≤ slack` in every coordinate once
-  `2 low decay ≤ slack² ε`, and the weights of the second-order form lie between `ε decay` and
+  `2 low decay ≤ slack² ε` (`decay_mul_abs_le_of_limit`), and the weights of the second-order form lie between `ε decay` and
   `ε decay / (1 - slack)²` (`weight_le_of_limit`): with a small decay the limits stay away from
   the wall `decay |θ| = 1`, and the penalty is close to weight decay of strength `ε decay`.
 * The identity gives `ε decay ‖X‖_S1 ≤ -⟨G, X⟩`, and a second-order form that is at least
@@ -37,19 +37,16 @@ open Transformer.Grokking.FlatSpectrum Transformer.Grokking.FlatSpectrum.Trainin
 variable {m n k : Type*} [Fintype m] [Fintype n] [Fintype k] {G : Matrix m n ℂ → Matrix m n ℂ}
   {eps decay weight margin : ℝ}
 
-/-- **The weights of the second-order form at a limit of AdamW** (`review/flat_spectrum.md`, items
-WD17 and WD20): if `⟨G X, X⟩ ≥ -low` at the product and `2 · low · decay ≤ slack² · ε`, every
-coordinate of the limit has `decay |θ| ≤ slack`, and every weight is at most
-`ε decay / (1 - slack)²`. -/
-theorem weight_le_of_limit (continuous : Continuous G) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
-    {U : Matrix m k ℂ} {V : Matrix n k ℂ}
+/-- **The limits stay away from the wall** (`review/flat_spectrum.md`, item WD20): if
+`⟨G X, X⟩ ≥ -low` at the product and `2 · low · decay ≤ slack² · ε`, every coordinate of a limit of
+AdamW has `decay |θ| ≤ slack`. -/
+theorem decay_mul_abs_le_of_limit (continuous : Continuous G) (eps_pos : 0 < eps)
+    (decay_pos : 0 < decay) {U : Matrix m k ℂ} {V : Matrix n k ℂ}
     (limit : ∀ q, decay * pairCoords U V q = -(pairField G (pairCoords U V) q /
       (|pairField G (pairCoords U V) q| + eps)))
     {low slack : ℝ} (lower : -low ≤ pairing (G (U * Vᴴ)) (U * Vᴴ)) (slack_nonneg : 0 ≤ slack)
-    (slack_lt : slack < 1) (small : 2 * low * decay ≤ slack ^ 2 * eps)
-    (q : (m × k ⊕ n × k) × Bool) :
-    decay * ((|pairField G (pairCoords U V) q| + eps) ^ 2 / eps) ≤
-      eps * decay / (1 - slack) ^ 2 := by
+    (small : 2 * low * decay ≤ slack ^ 2 * eps) (q : (m × k ⊕ n × k) × Bool) :
+    decay * |pairCoords U V q| ≤ slack := by
   have rest := tendsto_adamRun_of_decay_mul_eq (h := ⟨1, 0, 0, 0, eps, decay⟩)
     ⟨one_ne_zero, le_rfl, one_pos, le_rfl, one_pos, eps_pos⟩ limit
   have energy := mul_frobeniusSq_le_of_tendsto_adamRun
@@ -61,18 +58,33 @@ theorem weight_le_of_limit (continuous : Continuous G) (eps_pos : 0 < eps) (deca
     (Finset.mem_univ q)
   dsimp only at energy single
   rw [squares] at single
-  have inside : decay * |pairCoords U V q| ≤ slack := by
-    refine abs_le_of_sq_le_sq' ?_ slack_nonneg |>.2
-    refine le_of_mul_le_mul_right ?_ eps_pos
-    rw [mul_pow, sq_abs]
-    have scaled := mul_le_mul_of_nonneg_left single (mul_pos eps_pos decay_pos).le
-    have bound : eps * decay * pairCoords U V q ^ 2 ≤ 2 * low := by linarith
-    nlinarith [mul_le_mul_of_nonneg_right bound decay_pos.le]
+  refine abs_le_of_sq_le_sq' ?_ slack_nonneg |>.2
+  refine le_of_mul_le_mul_right ?_ eps_pos
+  rw [mul_pow, sq_abs]
+  have scaled := mul_le_mul_of_nonneg_left single (mul_pos eps_pos decay_pos).le
+  have bound : eps * decay * pairCoords U V q ^ 2 ≤ 2 * low := by linarith
+  nlinarith [mul_le_mul_of_nonneg_right bound decay_pos.le]
+
+/-- **The weights of the second-order form at a limit of AdamW** (`review/flat_spectrum.md`, items
+WD17 and WD20): under the hypotheses of `decay_mul_abs_le_of_limit` with `slack < 1`, every weight is
+at most `ε decay / (1 - slack)²`. -/
+theorem weight_le_of_limit (continuous : Continuous G) (eps_pos : 0 < eps) (decay_pos : 0 < decay)
+    {U : Matrix m k ℂ} {V : Matrix n k ℂ}
+    (limit : ∀ q, decay * pairCoords U V q = -(pairField G (pairCoords U V) q /
+      (|pairField G (pairCoords U V) q| + eps)))
+    {low slack : ℝ} (lower : -low ≤ pairing (G (U * Vᴴ)) (U * Vᴴ)) (slack_nonneg : 0 ≤ slack)
+    (slack_lt : slack < 1) (small : 2 * low * decay ≤ slack ^ 2 * eps)
+    (q : (m × k ⊕ n × k) × Bool) :
+    decay * ((|pairField G (pairCoords U V) q| + eps) ^ 2 / eps) ≤
+      eps * decay / (1 - slack) ^ 2 := by
+  have inside := decay_mul_abs_le_of_limit continuous eps_pos decay_pos limit lower slack_nonneg
+    small q
   rw [decay_mul_sq_div_eq eps_pos decay_pos (limit q)]
   have room : 0 < 1 - slack := by linarith
   gcongr
 
-/-- **No bad second-order point** (`review/flat_spectrum.md`, items WD10 and WD18): let `L` be
+/-- **No bad second-order point**
+ (`review/flat_spectrum.md`, items WD10 and WD18): let `L` be
 convex with the continuous gradient `G`, let the width exceed `m + n`, and let `(U, V)` satisfy
 the identity of a limit of AdamW. If the second-order form of `L + ε Σ h` is at least
 `-margin · |d|²` and its weights are at most `weight`, then
@@ -101,7 +113,6 @@ theorem add_nuclearNorm_le_of_curvature [DecidableEq n] {L : Matrix m n ℂ → 
   dsimp only at primal
   linarith
 
-
 example := weight_le_of_limit (m := Fin 1) (n := Fin 1) (k := Fin 3) (eps := 1) (decay := 1)
   (G := fun _ => 0) continuous_const one_pos one_pos (U := 0) (V := 0)
   (by simp [pairField_pairCoords, pairCoords, reIm]) (low := 0) (slack := 0)
@@ -114,5 +125,10 @@ example := add_nuclearNorm_le_of_curvature (m := Fin 1) (n := Fin 1) (k := Fin 3
   (by rw [pairField_zero]; exact differentiableAt_const _)
   (by simp [pairField_pairCoords, pairCoords, reIm]) (by simp [pairField_zero])
   curvature_pairField_zero 1
+
+example := decay_mul_abs_le_of_limit (m := Fin 1) (n := Fin 1) (k := Fin 3) (eps := 1) (decay := 1)
+  (G := fun _ => 0) continuous_const one_pos one_pos (U := 0) (V := 0)
+  (by simp [pairField_pairCoords, pairCoords, reIm]) (low := 0) (slack := 0)
+  (by simp [pairing]) le_rfl (by simp)
 
 end Transformer.Grokking.Protocol.AdamConvergence

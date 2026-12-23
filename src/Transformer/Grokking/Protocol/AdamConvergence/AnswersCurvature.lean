@@ -17,7 +17,7 @@ For the factors `(U, V)` of a matrix and the field `pairField G` of item WD20, t
 `(A, B)` with `A Vᴴ = 0` and `U Bᴴ = 0`. The product along it is `U Vᴴ + t² A Bᴴ`, so the first
 part of the form is `2 ⟨G(U Vᴴ), A Bᴴ⟩` (`sum_fderiv_pairField_mul`). Directions of this kind
 exist when the stacked factors have a kernel: `A = a zᴴ` and `B = b zᴴ` with `U z = V z = 0`
-(`penalizedCurvature_vecMulVec`).
+(used in `neg_pairing_le_of_curvature`).
 -/
 
 @[expose] public section
@@ -162,6 +162,5 @@ theorem contDiff_pairField_mask_sub {order : WithTop ℕ∞} (Ω : Set (m × n))
 example := sum_fderiv_pairField_mul (k := Fin 1)
   (continuous_mask_sub (Set.univ : Set (Fin 1 × Fin 1)) 1) (U := 0) (A := 1) (V := 0) (B := 1)
   ((contDiff_pairField_mask_sub (order := 1) _ _).differentiable one_ne_zero _) (by simp) (by simp)
-
 
 end Transformer.Grokking.Protocol.AdamConvergence
