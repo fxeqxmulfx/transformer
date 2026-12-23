@@ -8,6 +8,7 @@ public import Transformer.CapriCenti.TwoPass
 public import Transformer.CapriCenti.V2
 public import Transformer.CapriCenti.V3
 public import Transformer.CapriCenti.V4
+public import Transformer.CapriCenti.V5
 
 /-!
 # Capri-Centi
@@ -37,6 +38,8 @@ row predicting what the tile row predicts, and the two-pass and three-pass model
 V4 formalizes `model_v4.md` at revision `fca8582`: v3 without the loop, every block run once, and
 the attention of Capri-Milli v2, a separate RMSNorm for the queries and the keys of each head and
 SSMax over the raw scores.
+
+V5 formalizes `model_v5.md`: v4 with `6·tanh(x/6)·σ(x)` in place of SiLU.
 
 Stream formalizes the typed causal sequence of the earlier prefix-stream program, whose code is
 in Git history at `598a48881`. Tile summaries add 2D window-grid offsets to the prefix length

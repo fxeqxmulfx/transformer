@@ -31,98 +31,103 @@ open V2 (Image Pos Tile pair pixelPoint)
 open V3 (shape Slot Passes read mainPoint pixelInput imageRows readFrom_image imageRows_length
   readFrom_text)
 
-variable (w : Weights shape)
+variable (activation : ℝ → ℝ) (w : Weights shape)
 
 /-- §4, `stream`: a token enters as its row of `Ê`, a tile as `enc(T)`. -/
 noncomputable def rowInput : Slot → Row shape ℝ
   | .token tok => embeddingRow w tok
-  | .tile T => enc w T
+  | .tile T => enc activation w T
 
 /-- §4, `stream`: the rows of the stream of pass 2. -/
 noncomputable def streamInput (X : List (Slot × Pos)) (i : ℕ) : Row shape ℝ :=
-  (X[i]?.map (rowInput w ∘ Prod.fst)).getD 0
+  (X[i]?.map (rowInput activation w ∘ Prod.fst)).getD 0
 
 /-- §5: the output row `OUT[t]` of the stream of pass 2. -/
 noncomputable def streamHidden (X : List (Slot × Pos)) (t : ℕ) : Row shape ℝ :=
-  hiddenAt w t (mainPoint X) (streamInput w X)
+  hiddenAt activation w t (mainPoint X) (streamInput activation w X)
 
 /-- §5, `branch(t)`: the output row of pixel `k ≤ 80` of the branch of the tile `T` at row `t`. It
 sees the stream rows `0..t − 1` and the tile's pixels `0..k`. -/
 noncomputable def branchHidden (X : List (Slot × Pos)) (t : ℕ) (T : Tile) (k : ℕ) : Row shape ℝ :=
-  hiddenAt w (t + k)
+  hiddenAt activation w (t + k)
     (fun i => if i < t then mainPoint X i else pixelPoint T (i - t))
-    (fun i => if i < t then streamInput w X i else pixelInput w T (i - t))
+    (fun i => if i < t then streamInput activation w X i else pixelInput w T (i - t))
 
 /-- §6: the stream of pass 3, a tile row replaced by its clean row `rms(branch(t)[s² − 1])`. -/
 noncomputable def cleanInput (X : List (Slot × Pos)) (i : ℕ) : Row shape ℝ :=
   match X[i]? with
-  | some (.tile T, _) => rmsNorm rowEps (branchHidden w X i T 80)
-  | _ => streamInput w X i
+  | some (.tile T, _) => rmsNorm rowEps (branchHidden activation w X i T 80)
+  | _ => streamInput activation w X i
 
 /-- §5–§6: the main stream, whose rows predict `target`: that of pass 2 in the two-pass model,
 that of pass 3 in the three-pass one. -/
 noncomputable def mainHidden : Passes → List (Slot × Pos) → ℕ → Row shape ℝ
-  | .two, X, t => streamHidden w X t
-  | .three, X, t => hiddenAt w t (mainPoint X) (cleanInput w X)
+  | .two, X, t => streamHidden activation w X t
+  | .three, X, t => hiddenAt activation w t (mainPoint X) (cleanInput activation w X)
 
 /-- §5: the branch of the tile at row `t` reads only the rows before it, not the tile's own row. -/
 theorem branchHidden_congr {X X' : List (Slot × Pos)} {t : ℕ} (T : Tile) (k : ℕ)
-    (h : ∀ i < t, X[i]? = X'[i]?) : branchHidden w X t T k = branchHidden w X' t T k :=
-  hiddenAt_congr w
+    (h : ∀ i < t, X[i]? = X'[i]?) : branchHidden activation w X t T k =
+      branchHidden activation w X' t T k :=
+  hiddenAt_congr activation w
     (fun i _ => by split_ifs with hi; exacts [by simp only [mainPoint, h i hi], rfl])
     (fun i _ => by split_ifs with hi; exacts [by simp only [streamInput, h i hi], rfl])
 
 example (rest : List (Slot × Pos)) (T T' : Tile) (p : Pos) :
-    branchHidden w ((.tile T', p) :: rest) 0 T 80 = branchHidden w [] 0 T 80 :=
-  branchHidden_congr w T 80 (fun _ hi => absurd hi (Nat.not_lt_zero _))
+    branchHidden activation w ((.tile T', p) :: rest) 0 T 80 =
+      branchHidden activation w [] 0 T 80 :=
+  branchHidden_congr activation w T 80 (fun _ hi => absurd hi (Nat.not_lt_zero _))
 
 /-- §10: row `t` of the main stream reads only the rows `0..t` of the context, in either model. -/
 theorem mainHidden_congr (passes : Passes) {X X' : List (Slot × Pos)} {t : ℕ}
-    (h : ∀ i ≤ t, X[i]? = X'[i]?) : mainHidden w passes X t = mainHidden w passes X' t := by
+    (h : ∀ i ≤ t, X[i]? = X'[i]?) : mainHidden activation w passes X t =
+      mainHidden activation w passes X' t := by
   have hp (i : ℕ) (hi : i ≤ t) : mainPoint X i = mainPoint X' i := by simp only [mainPoint, h i hi]
-  have hs (i : ℕ) (hi : i ≤ t) : streamInput w X i = streamInput w X' i := by
+  have hs (i : ℕ) (hi : i ≤ t) : streamInput activation w X i = streamInput activation w X' i := by
     simp only [streamInput, h i hi]
   cases passes with
-  | two => exact hiddenAt_congr w hp hs
+  | two => exact hiddenAt_congr activation w hp hs
   | three =>
-    refine hiddenAt_congr w hp (fun i hi => ?_)
-    have hb (T : Tile) : branchHidden w X i T 80 = branchHidden w X' i T 80 :=
-      branchHidden_congr w T 80 (fun j hj => h j (by omega))
+    refine hiddenAt_congr activation w hp (fun i hi => ?_)
+    have hb (T : Tile) : branchHidden activation w X i T 80 = branchHidden activation w X' i T 80 :=
+      branchHidden_congr activation w T 80 (fun j hj => h j (by omega))
     unfold cleanInput
     rw [h i hi]
     split <;> simp only [hb, hs i hi]
 
-example (a b : Slot × Pos) : mainHidden w .three [a, b] 0 = mainHidden w .three [a] 0 :=
-  mainHidden_congr w .three (fun i hi => by rw [Nat.le_zero.1 hi]; rfl)
+example (a b : Slot × Pos) : mainHidden activation w .three [a, b] 0 =
+    mainHidden activation w .three [a] 0 :=
+  mainHidden_congr activation w .three (fun i hi => by rw [Nat.le_zero.1 hi]; rfl)
 
 /-- §6: the rows up to the first tile are tokens, and there the two models have the same output. -/
 theorem mainHidden_three_eq_two {X : List (Slot × Pos)} {t : ℕ}
     (h : ∀ i ≤ t, ∀ T p, X[i]? ≠ some (.tile T, p)) :
-    mainHidden w .three X t = mainHidden w .two X t := by
-  refine hiddenAt_congr w (fun _ _ => rfl) (fun i hi => ?_)
+    mainHidden activation w .three X t = mainHidden activation w .two X t := by
+  refine hiddenAt_congr activation w (fun _ _ => rfl) (fun i hi => ?_)
   unfold cleanInput
   split
   · next T p e => exact absurd e (h i hi T p)
   · rfl
 
 example (tok : Token shape) (rest : List (Slot × Pos)) :
-    mainHidden w .three ((.token tok, (0, 0)) :: rest) 0 =
-      mainHidden w .two ((.token tok, (0, 0)) :: rest) 0 :=
-  mainHidden_three_eq_two w (fun i hi T p => by rw [Nat.le_zero.1 hi]; simp)
+    mainHidden activation w .three ((.token tok, (0, 0)) :: rest) 0 =
+      mainHidden activation w .two ((.token tok, (0, 0)) :: rest) 0 :=
+  mainHidden_three_eq_two activation w (fun i hi T p => by rw [Nat.le_zero.1 hi]; simp)
 
 /-- §10, `recognize`: the distribution of the token after the TEXT row that follows an image;
 the probability of digit `c` is its entry at `D_c`. -/
 noncomputable def recognize (passes : Passes) (img : Image) (tok : Token shape) : ℝ :=
   let X := read [.image img, .text []]
-  let z := tiedLogit w (mainHidden w passes X (X.length - 2))
+  let z := tiedLogit w (mainHidden activation w passes X (X.length - 2))
   Real.exp (z tok) / ∑ u, Real.exp (z u)
 
 /-- §10: the TEXT row sees only the rows before it, so recognition reads the same row as the
 recognition-order example of any digit, in either model. -/
 theorem recognize_eq (passes : Passes) (img : Image) (c : Fin 10) (tok : Token shape) :
-    recognize w passes img tok =
-      Real.exp (tiedLogit w (mainHidden w passes (read (pair img c 0)) 292) tok) /
-        ∑ u, Real.exp (tiedLogit w (mainHidden w passes (read (pair img c 0)) 292) u) := by
+    recognize activation w passes img tok =
+      Real.exp (tiedLogit w (mainHidden activation w passes (read (pair img c 0)) 292) tok) /
+        ∑ u, Real.exp (tiedLogit w (mainHidden activation w passes
+          (read (pair img c 0)) 292) u) := by
   have agree (i : ℕ) (hi : i ≤ 292) :
       (read [.image img, .text []])[i]? = (read (pair img c 0))[i]? := by
     simp only [V3.read, V2.pair, Nat.zero_mod, ite_true, readFrom_image]
@@ -135,6 +140,6 @@ theorem recognize_eq (passes : Passes) (img : Image) (c : Fin 10) (tok : Token s
   have hlen : (read [.image img, .text []]).length - 2 = 292 := by
     simp only [V3.read, V3.readFrom, List.length_append, List.length_ofFn, List.length_mapIdx,
       List.length_cons, List.length_nil, List.map_nil]
-  simp only [recognize, hlen, mainHidden_congr w passes agree]
+  simp only [recognize, hlen, mainHidden_congr activation w passes agree]
 
 end Transformer.CapriCenti.V4

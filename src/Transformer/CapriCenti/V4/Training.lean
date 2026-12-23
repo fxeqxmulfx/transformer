@@ -25,40 +25,43 @@ open Capri
 open V2 (Batch pair)
 open V3 (shape Passes read partials unitGradient update)
 
-variable (passes : Passes)
+variable (activation : ℝ → ℝ) (passes : Passes)
 
 /-- §8: `L_text` of a batch. -/
 noncomputable def textObjective (w : Weights shape) (batch : Batch) : ℝ :=
-  (batch.zipIdx.map fun e => textLoss w passes (read (pair e.1.1 e.1.2 e.2))).sum / batch.length
+  (batch.zipIdx.map fun e => textLoss activation w passes (read (pair e.1.1 e.1.2 e.2))).sum /
+    batch.length
 
 /-- §8: `L_img` of a batch. -/
 noncomputable def imageObjective (w : Weights shape) (batch : Batch) : ℝ :=
-  (batch.zipIdx.map fun e => imageLoss w passes (read (pair e.1.1 e.1.2 e.2))).sum / batch.length
+  (batch.zipIdx.map fun e => imageLoss activation w passes (read (pair e.1.1 e.1.2 e.2))).sum /
+    batch.length
 
 /-- §8: with `modalityNorm` the sum of the two unit gradients, else the gradient of
 `L_text + L_img`. -/
 noncomputable def gradient (modalityNorm : Bool) (w : Weights shape) (batch : Batch) :
     Weights shape :=
   if modalityNorm then
-    unitGradient (partials (fun v => textObjective passes v batch) w) +
-      unitGradient (partials (fun v => imageObjective passes v batch) w)
-  else partials (fun v => textObjective passes v batch + imageObjective passes v batch) w
+    unitGradient (partials (fun v => textObjective activation passes v batch) w) +
+      unitGradient (partials (fun v => imageObjective activation passes v batch) w)
+  else partials (fun v => textObjective activation passes v batch +
+    imageObjective activation passes v batch) w
 
 /-- §12: one update per nonempty batch, at most `K`. The default peak is `η_max = 0.003`. -/
 noncomputable def train (modalityNorm : Bool) (w : Weights shape) (K : ℕ+) (batches : List Batch)
     (peak : ℝ := 3 / 1000) : Option (TrainState shape) :=
   batches.foldlM (fun st batch =>
     if st.completed < (K : ℕ) ∧ 0 < batch.length then
-      some (update peak K st (gradient passes modalityNorm st.weights batch))
+      some (update peak K st (gradient activation passes modalityNorm st.weights batch))
     else none) (seedState w)
 
 example (w : Weights shape) (img : V2.Image) (c : Fin 10) :
-    (train .two true w 1 [[(img, c)]]).isSome := by
+    (train activation .two true w 1 [[(img, c)]]).isSome := by
   simp [train, seedState, List.foldlM]
 
 /-- §8 at the zero checkpoint: a batch of one SD19 example costs `ln 272` of text. -/
 theorem textObjective_zero (img : V2.Image) (c : Fin 10) :
-    textObjective passes 0 [(img, c)] = Real.log 272 := by
+    textObjective activation passes 0 [(img, c)] = Real.log 272 := by
   simp [textObjective, textLoss_zero]
 
 end Transformer.CapriCenti.V4

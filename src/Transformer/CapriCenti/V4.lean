@@ -20,6 +20,7 @@ each: v3's ring at one turn (`hiddenAt_eq_ringStack`). Pass 1 keeps v3's invaria
 row depends only on its bytes and the parities of its strip and column (`enc_tileOf_eq`). Model,
 Loss and Training are v3's passes, targets, losses and update over v4's stack; at the zero
 checkpoint an SD19 example costs `ln 272` of text and `23,703 ln 272` of image. Derivative shows
-both objectives differentiable. The notes compute in BF16 with FP32 sums and FP32 master weights;
+both objectives differentiable. The activation of the feed-forward is a parameter of every
+definition from the block up: v4 is the model at `silu`, v5 the same model at `V5.boundedSilu`. The notes compute in BF16 with FP32 sums and FP32 master weights;
 these modules are the model in real arithmetic, where the masters are the parameters.
 -/
