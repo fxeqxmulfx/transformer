@@ -1,5 +1,6 @@
 module
 
+public import Transformer.TwoBases.SelfFound.DynamicsFlowLimit
 public import Transformer.TwoBases.SelfFound.DynamicsRace
 
 /-!
@@ -62,7 +63,8 @@ example : ∃ curve : ℝ → RoleWeights (Fin 2), IsTrainingFlow (modeLoss 1 0)
 /-- The size `1 / 2` is below the size `1`. -/
 lemma ahead_example : ∀ j ≠ (0 : Fin 2),
     ‖(WithLp.toLp 2 fun place => if place.2 = 0 then 1 else 1 / 2 : RoleWeights (Fin 2)) (0, j)‖ <
-      ‖(WithLp.toLp 2 fun place => if place.2 = 0 then 1 else 1 / 2 : RoleWeights (Fin 2)) (0, 0)‖ :=
+      ‖(WithLp.toLp 2 fun place => if place.2 = 0 then 1 else 1 / 2 :
+        RoleWeights (Fin 2)) (0, 0)‖ :=
   fun j hj => by norm_num [hj]
 
 /-- **The others die out**: at the limit of the flow every place but the leader is empty. -/
@@ -70,7 +72,8 @@ theorem others_vanish (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
     (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve)
     {k : mode} (ahead : ∀ j ≠ k, ‖curve 0 (0, j)‖ < ‖curve 0 (0, k)‖) {limit : RoleWeights mode}
-    (critical : gradient (modeLoss gain decay) limit = 0) (settles : Tendsto curve atTop (𝓝 limit)) :
+    (critical : gradient (modeLoss gain decay) limit = 0)
+    (settles : Tendsto curve atTop (𝓝 limit)) :
     ∀ j ≠ k, ∀ role, limit (role, j) = 0 := by
   have hweight : ∀ place, Tendsto (fun time => ‖curve time place‖) atTop (𝓝 ‖limit place‖) :=
     fun place => ((PiLp.continuous_apply 2 (fun _ => ℂ) place).norm.tendsto limit).comp settles

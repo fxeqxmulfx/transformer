@@ -2,6 +2,7 @@ module
 
 public import Transformer.TwoBases.SelfFound.DynamicsAlmostEvery
 public import Transformer.TwoBases.SelfFound.DynamicsFlowExists
+public import Transformer.TwoBases.SelfFound.DynamicsFlowLimit
 
 /-!
 # The gradient flow on the plain labels finds one character

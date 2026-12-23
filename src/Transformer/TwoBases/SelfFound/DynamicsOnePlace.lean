@@ -9,9 +9,9 @@ Source: the question whether product units find the two bases of `a / b + c` by 
 training of one unit; the loss is `modeLoss` of `DynamicsModes`.
 
 `SettledOn` describes the units training ends in: the three functions live at one place `k`, their
-product there is a positive `amount`, and `amount² + decay · |zᵢ(k)|² = gain · amount` for each role.
-Without decay the amount is the gain. With decay the three sizes are equal, say to `s`, the amount
-is `s³`, and the balance is `s⁴ + decay = gain · s`. This equation has two solutions when
+product there is a positive `amount`, and `amount² + decay · |zᵢ(k)|² = gain · amount` for each
+role. Without decay the amount is the gain. With decay the three sizes are equal, say to `s`, the
+amount is `s³`, and the balance is `s⁴ + decay = gain · s`. This equation has two solutions when
 `256 decay³ < 27 gain⁴`, and `SettledOn` asks for the greater one, `4 s³ > gain`. A critical unit
 with one place is settled or a strict saddle (`settled_or_isStrictSaddle_of_one`).
 -/
@@ -73,9 +73,9 @@ lemma balance_of_one (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
       h13, h21, h22] <;> ring
   linear_combination h - hcycle
 
-/-- **A critical unit that writes at one place only is settled or a strict saddle.** With its product
-below a quarter of the gain, scaling the whole unit up lowers the loss. The case of equality is the
-one decay `256 decay³ = 27 gain⁴` at which the two solutions of the balance meet. -/
+/-- **A critical unit that writes at one place only is settled or a strict saddle.** With its
+product below a quarter of the gain, scaling the whole unit up lowers the loss. The case of equality
+is the one decay `256 decay³ = 27 gain⁴` at which the two solutions of the balance meet. -/
 theorem settled_or_isStrictSaddle_of_one (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
     (generic : 256 * decay ^ 3 ≠ 27 * gain ^ 4)
     (critical : gradient (modeLoss gain decay) weights = 0) {k : mode}

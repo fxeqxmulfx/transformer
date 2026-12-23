@@ -101,7 +101,8 @@ example (leader : AddChar (ZMod 97) ℂ) : ∃ curve limit scale,
       CarriesCharacter (AddEquiv.refl (ZMod 97)) 0 limit leader 1 scale := by
   obtain ⟨curve, hsolves, heven, hleader, hothers⟩ :=
     exists_even_flow (AddEquiv.refl (ZMod 97)) leader
-  obtain ⟨limit, scale, hlimit, hcarries⟩ := unit_race_winner (AddEquiv.refl (ZMod 97)) heven hsolves
+  obtain ⟨limit, scale, hlimit, hcarries⟩ := unit_race_winner (AddEquiv.refl (ZMod 97)) heven
+    hsolves
     (by rw [hleader]; norm_num) fun other hother => by rw [hleader, hothers other hother]; norm_num
   exact ⟨curve, limit, scale, hsolves, hlimit, hcarries⟩
 

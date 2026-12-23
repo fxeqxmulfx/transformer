@@ -29,9 +29,9 @@ open scoped ComplexConjugate
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
-/-- **A unit that carries one character**: its three functions are multiples `scale` of the character,
-read by each role as the unit reads its place. The phases of the three multiples are free as long as
-they cancel in the product. -/
+/-- **A unit that carries one character**: its three functions are multiples `scale` of the
+character, read by each role as the unit reads its place. The phases of the three multiples are free
+as long as they cancel in the product. -/
 structure CarriesCharacter (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeights G)
     (character : AddChar G ℂ) (strength : ℝ) (scale : Fin 3 → ℂ) : Prop where
   /-- The function of the first input is a multiple of the character. -/
@@ -44,8 +44,8 @@ structure CarriesCharacter (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeight
   product : scale 0 * scale 1 * scale 2 = strength / Fintype.card G
   /-- The strength is above a quarter; the other solution of the balance, below it, is a saddle. -/
   large : 1 / 4 < strength
-  /-- The balance between the labels and the weight decay, which fixes the size of each function when
-  the decay is positive. -/
+  /-- The balance between the labels and the weight decay, which fixes the size of each function
+  when the decay is positive. -/
   balance : ∀ role, strength ^ 2 + decay * ‖scale role‖ ^ 2 = strength
 /-- The unit with given multiples of one character. -/
 noncomputable def characterUnit (turn : G ≃+ G) (character : AddChar G ℂ) (scale : Fin 3 → ℂ) :
@@ -56,7 +56,8 @@ omit [DecidableEq G] in
 /-- Multiples with the right product and balance make a unit that carries the character. -/
 lemma carries_characterUnit (turn : G ≃+ G) (character : AddChar G ℂ) {scale : Fin 3 → ℂ}
     {decay strength : ℝ} (product : scale 0 * scale 1 * scale 2 = strength / Fintype.card G)
-    (large : 1 / 4 < strength) (balance : ∀ role, strength ^ 2 + decay * ‖scale role‖ ^ 2 = strength) :
+    (large : 1 / 4 < strength)
+    (balance : ∀ role, strength ^ 2 + decay * ‖scale role‖ ^ 2 = strength) :
     CarriesCharacter turn decay (characterUnit turn character scale) character strength scale where
   first _ := rfl
   second _ := rfl

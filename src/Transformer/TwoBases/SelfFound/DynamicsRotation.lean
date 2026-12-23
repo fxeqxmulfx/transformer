@@ -40,8 +40,8 @@ theorem gradient_rotation (differentiable : Differentiable ℝ after)
   rw [← rotation.inner_map_map (rotation.symm _) direction, rotation.apply_symm_apply]
   rfl
 
-example := gradient_rotation (rotation := LinearIsometryEquiv.neg ℝ) (before := fun x : ℝ => x ^ 2)
-  (after := fun x : ℝ => x ^ 2) (constant := 0)
+example := gradient_rotation (rotation := LinearIsometryEquiv.neg ℝ)
+  (before := fun x : ℝ => x ^ 2) (after := fun x : ℝ => x ^ 2) (constant := 0)
   (by fun_prop) (fun point => by simp) 3
 
 /-- **A step of gradient descent turns with the coordinates.** -/
@@ -52,8 +52,8 @@ theorem gradientStep_rotation (differentiable : Differentiable ℝ after)
   rw [gradientStep, gradientStep, gradient_rotation differentiable same, map_sub, map_smul,
     rotation.apply_symm_apply]
 
-example := gradientStep_rotation (rotation := LinearIsometryEquiv.neg ℝ) (before := fun x : ℝ => x ^ 2)
-  (after := fun x : ℝ => x ^ 2) (constant := 0)
+example := gradientStep_rotation (rotation := LinearIsometryEquiv.neg ℝ)
+  (before := fun x : ℝ => x ^ 2) (after := fun x : ℝ => x ^ 2) (constant := 0)
   (by fun_prop) (fun point => by simp) (1 / 4) 3
 
 /-- **A run of gradient descent turns with the coordinates.** -/
@@ -65,8 +65,8 @@ theorem iterate_gradientStep_rotation (differentiable : Differentiable ℝ after
   Function.Semiconj.iterate_right (f := rotation)
     (gradientStep_rotation differentiable same rate) step point
 
-example := iterate_gradientStep_rotation (rotation := LinearIsometryEquiv.neg ℝ) (before := fun x : ℝ => x ^ 2)
-  (after := fun x : ℝ => x ^ 2) (constant := 0)
+example := iterate_gradientStep_rotation (rotation := LinearIsometryEquiv.neg ℝ)
+  (before := fun x : ℝ => x ^ 2) (after := fun x : ℝ => x ^ 2) (constant := 0)
   (by fun_prop) (fun point => by simp) (1 / 4) 7 3
 
 /-- Critical points are the same in both coordinates. -/
@@ -75,8 +75,8 @@ theorem gradient_rotation_eq_zero_iff (differentiable : Differentiable ℝ after
     gradient before point = 0 ↔ gradient after (rotation point) = 0 := by
   rw [gradient_rotation differentiable same, LinearIsometryEquiv.map_eq_zero_iff]
 
-example := gradient_rotation_eq_zero_iff (rotation := LinearIsometryEquiv.neg ℝ) (before := fun x : ℝ => x ^ 2)
-  (after := fun x : ℝ => x ^ 2) (constant := 0)
+example := gradient_rotation_eq_zero_iff (rotation := LinearIsometryEquiv.neg ℝ)
+  (before := fun x : ℝ => x ^ 2) (after := fun x : ℝ => x ^ 2) (constant := 0)
   (by fun_prop) (fun point => by simp) 0
 
 omit [CompleteSpace source] [CompleteSpace target] in
@@ -99,8 +99,8 @@ theorem isLocalMin_rotation_iff
   · intro hmin
     exact (rotation.continuous.tendsto point).eventually hmin
 
-example := isLocalMin_rotation_iff (rotation := LinearIsometryEquiv.neg ℝ) (before := fun x : ℝ => x ^ 2)
-  (after := fun x : ℝ => x ^ 2) (constant := 0)
+example := isLocalMin_rotation_iff (rotation := LinearIsometryEquiv.neg ℝ)
+  (before := fun x : ℝ => x ^ 2) (after := fun x : ℝ => x ^ 2) (constant := 0)
   (fun point => by simp) 0
 
 /-- **Strict saddles are the same in both coordinates.** -/

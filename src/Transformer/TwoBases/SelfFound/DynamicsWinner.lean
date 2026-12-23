@@ -88,8 +88,8 @@ lemma limit_ne_zero (gain_pos : 0 < gain) (start : EvenStart (curve 0))
   rw [hfinal] at hpos
   simp at hpos
 
-/-- **The largest first product wins**: from an even start without decay the flow ends in a unit settled
-on the place whose product was the largest at the start. -/
+/-- **The largest first product wins**: from an even start without decay the flow ends in a unit
+settled on the place whose product was the largest at the start. -/
 theorem race_winner (gain_pos : 0 < gain) (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain 0) curve)
     {k : mode} (alive : 0 < ‖curve 0 (0, k)‖)

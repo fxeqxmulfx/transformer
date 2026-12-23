@@ -132,8 +132,8 @@ lemma roleSquare_gradientStep (rate : ℝ) (weights : RoleWeights mode) (role : 
     Complex.conj_re, Complex.conj_im]
   ring
 
-/-- **The difference of two squared sizes** shrinks by the weight decay and moves otherwise by at most
-`rate² · ‖gradient‖²`. -/
+/-- **The difference of two squared sizes** shrinks by the weight decay and moves otherwise by at
+most `rate² · ‖gradient‖²`. -/
 lemma sub_roleSquare_gradientStep (rate : ℝ) (weights : RoleWeights mode) (role other : Fin 3) :
     |roleSquare (gradientStep (modeLoss gain decay) rate weights) role -
         roleSquare (gradientStep (modeLoss gain decay) rate weights) other -

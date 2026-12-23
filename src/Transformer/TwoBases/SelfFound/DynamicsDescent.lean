@@ -35,8 +35,8 @@ lemma modeLoss_ge (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
   nlinarith [sq_nonneg (meanSize weights ^ 3 - gain),
     mul_nonneg decay_nonneg (sq_nonneg (meanSize weights))]
 
-/-- How the difference of two sizes moves in a step that lowers the loss: what it gains is paid for by
-the loss. -/
+/-- How the difference of two sizes moves in a step that lowers the loss: what it gains is paid for
+by the loss. -/
 lemma abs_sub_step {rate slope before after lossBefore lossAfter factor : ℝ}
     (rate_pos : 0 < rate) (factor_le : |factor| ≤ 1)
     (moves : |after - factor * before| ≤ rate ^ 2 * slope)
@@ -50,7 +50,8 @@ lemma abs_sub_step {rate slope before after lossBefore lossAfter factor : ℝ}
     exact mul_le_of_le_one_left (abs_nonneg _) factor_le
   nlinarith [mul_le_mul_of_nonneg_left lowers rate_pos.le]
 
-/-- **A run from a ball stays in a compact region**, and the differences of its sizes hardly move. -/
+/-- **A run from a ball stays in a compact region**, and the differences of its sizes hardly move.
+-/
 lemma run_stays [DecidableEq mode] (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
     {level width rate : ℝ} (rate_pos : 0 < rate) (rate_decay : rate * decay ≤ 1)
     (rate_level : rate * (2 * level + gain ^ 2) ≤ 1)
@@ -67,7 +68,8 @@ lemma run_stays [DecidableEq mode] (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 
       ∀ role other, |roleSquare ((gradientStep (modeLoss gain decay) rate)^[step] start) role -
           roleSquare ((gradientStep (modeLoss gain decay) rate)^[step] start) other| +
           2 * rate * modeLoss gain decay ((gradientStep (modeLoss gain decay) rate)^[step] start) ≤
-        |roleSquare start role - roleSquare start other| + 2 * rate * modeLoss gain decay start := by
+        |roleSquare start role - roleSquare start other| +
+          2 * rate * modeLoss gain decay start := by
   have hregion : ∀ weights : RoleWeights mode,
       modeLoss gain decay weights ≤ modeLoss gain decay start →
       (∀ role other, |roleSquare weights role - roleSquare weights other| +

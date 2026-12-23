@@ -40,13 +40,13 @@ variable {mode : Type*} [Fintype mode]
 noncomputable def roleSquare (weights : RoleWeights mode) (role : Fin 3) : ℝ :=
   ∑ k, ‖weights (role, k)‖ ^ 2
 
-/-- The rate at which the function in one role shrinks: the product of the squared sizes of the other
-two, and the weight decay. The roles are counted around the circle `0, 1, 2`. -/
+/-- The rate at which the function in one role shrinks: the product of the squared sizes of the
+other two, and the weight decay. The roles are counted around the circle `0, 1, 2`. -/
 noncomputable def roleRate (decay : ℝ) (weights : RoleWeights mode) (role : Fin 3) : ℝ :=
   roleSquare weights (role + 1) * roleSquare weights (role + 2) + decay
 
-/-- **The loss of one unit in coordinates**: half the squared size of what the unit writes, minus its
-gain on the labels, plus weight decay. -/
+/-- **The loss of one unit in coordinates**: half the squared size of what the unit writes, minus
+its gain on the labels, plus weight decay. -/
 noncomputable def modeLoss (gain decay : ℝ) (weights : RoleWeights mode) : ℝ :=
   1 / 2 * (roleSquare weights 0 * roleSquare weights 1 * roleSquare weights 2) -
     gain * (∑ k, weights (0, k) * weights (1, k) * weights (2, k)).re +

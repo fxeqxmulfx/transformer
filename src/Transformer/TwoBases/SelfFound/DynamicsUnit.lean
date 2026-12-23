@@ -10,7 +10,7 @@ Source: the question whether a network that learns `a / b + c` modulo 97 finds i
 itself. `G` is any finite commutative group, written with `+`. The labels are `1` at the answer
 `first + turn second` and `0` elsewhere, where `turn` is a symmetry of the group: `turn x = x` gives
 sums and `turn x = -x` differences. A quotient of nonzero remainders is a difference in the group
-of nonzero remainders (`DynamicsNinetySeven`).
+of nonzero remainders (`DynamicsDirichlet`).
 
 `unitLoss` is the training loss of one unit: half the squared error on all questions and all
 candidate answers, plus weight decay. It names no character. This file only defines the amounts of
@@ -39,8 +39,8 @@ noncomputable def unitLoss (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeight
         if answer = first + turn second then 1 else 0‖ ^ 2 +
     decay / 2 * ‖weights‖ ^ 2
 
-/-- How each role reads its place: the first input as it is, the second turned by the task, the answer
-turned back. -/
+/-- How each role reads its place: the first input as it is, the second turned by the task, the
+answer turned back. -/
 def roleTurn (turn : G ≃+ G) : Fin 3 → G ≃+ G := ![AddEquiv.refl G, turn, AddEquiv.neg G]
 
 section Orthogonality

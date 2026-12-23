@@ -5,10 +5,11 @@ public import Transformer.Landscape.SaddleAvoidance
 /-!
 # A line along which a loss curves down
 
-Source: the strict saddles of arXiv:1710.07406 (Lee, Panageas, Piliouras, Simchowitz, Jordan, Recht),
-`IsStrictSaddle` in `Transformer.Landscape.SaddleAvoidance`. A critical point is a strict saddle when
-the loss, read along one line through it, has a negative square term (`isStrictSaddle_of_line`). The
-loss of a product unit has degree six, so the line is a polynomial of degree six.
+Source: the strict saddles of arXiv:1710.07406 (Lee, Panageas, Piliouras, Simchowitz, Jordan,
+Recht), `IsStrictSaddle` in `Transformer.Landscape.SaddleAvoidance`. A critical point is a strict
+saddle when the loss, read along one line through it, has a negative square term
+(`isStrictSaddle_of_line`). The loss of a product unit has degree six, so the line is a polynomial
+of degree six.
 -/
 
 

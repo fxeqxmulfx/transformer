@@ -86,8 +86,8 @@ noncomputable def amountsEquiv (turn : G ≃+ G) :
 lemma amountsEquiv_apply (turn : G ≃+ G) (weights : RoleWeights G) :
     amountsEquiv turn weights = amounts turn weights := rfl
 
-/-- **The correlation of a unit with the labels, character by character.** The label table is the sum
-of one term for each character, and the unit gains from each term by the product of its three
+/-- **The correlation of a unit with the labels, character by character.** The label table is the
+sum of one term for each character, and the unit gains from each term by the product of its three
 amounts. -/
 theorem correlation_eq_sum_amounts (turn : G ≃+ G) (weights : RoleWeights G) :
     ∑ first, ∑ second, weights (0, first) * weights (1, second) *
@@ -100,7 +100,8 @@ theorem correlation_eq_sum_amounts (turn : G ≃+ G) (weights : RoleWeights G) :
       weights (2, first + turn second) = ∑ character : AddChar G ℂ,
         conj (character first) * weights (0, first) *
           (conj (character (turn second)) * weights (1, second) *
-            ((√(Fintype.card G : ℝ) : ℂ)⁻¹ * amounts turn weights (2, character))) := fun first second => by
+            ((√(Fintype.card G : ℝ) : ℂ)⁻¹ * amounts turn weights (2, character))) :=
+      fun first second => by
     rw [eq_sum_amounts turn weights 2, Finset.mul_sum, Finset.mul_sum]
     refine Finset.sum_congr rfl fun character _ => ?_
     have : character (roleTurn turn 2 (first + turn second)) =

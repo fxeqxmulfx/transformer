@@ -8,8 +8,8 @@ public import Transformer.TwoBases.SelfFound.DynamicsUnitCritical
 Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
 itself, for the loss `unitLoss` of one unit on the plain labels.
 
-`unit_critical_spread`: let the three functions of a critical unit be nonzero. Then there is a set of
-characters such that each function is a sum over this set, with coefficients of one size, and the
+`unit_critical_spread`: let the three functions of a critical unit be nonzero. Then there is a set
+of characters such that each function is a sum over this set, with coefficients of one size, and the
 product of the three coefficients is the same positive number for every character of the set. If the
 set has two characters or more, the unit is a strict saddle.
 
@@ -27,8 +27,8 @@ open Transformer.Landscape.SaddleAvoidance
 
 variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
-/-- **A critical unit with three nonzero functions spreads evenly over a set of characters**, and it is
-a strict saddle when the set has two characters or more. -/
+/-- **A critical unit with three nonzero functions spreads evenly over a set of characters**, and it
+is a strict saddle when the set has two characters or more. -/
 theorem unit_critical_spread (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     {weights : RoleWeights G} (critical : gradient (unitLoss turn decay) weights = 0)
     (writes : ∀ role, ∃ x, weights (role, x) ≠ 0) :

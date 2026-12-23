@@ -140,7 +140,8 @@ theorem isLocalMin_zero (gain_pos : 0 < gain) (decay_pos : 0 < decay) :
   have hzero : meanSize (0 : RoleWeights mode) = 0 := by simp [meanSize, roleSquare]
   have h : Tendsto (meanSize (mode := mode)) (𝓝 0) (𝓝 0) := by
     simpa [hzero] using (continuous_meanSize (mode := mode)).tendsto 0
-  filter_upwards [h.eventually (gt_mem_nhds (show 0 < decay / gain by positivity))] with other hother
+  filter_upwards [h.eventually (gt_mem_nhds (show 0 < decay / gain by positivity))]
+    with other hother
   rw [modeLoss_zero]
   refine le_trans ?_ (meanSize_le_modeLoss gain_pos.le decay_pos.le other)
   rw [lt_div_iff₀ gain_pos] at hother
@@ -186,7 +187,8 @@ theorem not_isLocalMin_zero [Nonempty mode] (gain_pos : 0 < gain) :
   rw [modeLoss_zero, hvalue] at hle
   have h1 := hlt.trans_le (min_le_left _ _)
   have h2 := hlt.trans_le (min_le_right _ _)
-  have h3 : time ^ 3 < gain := by nlinarith [mul_pos hpos' hpos', mul_pos (mul_pos hpos' hpos') hpos']
+  have h3 : time ^ 3 < gain := by
+    nlinarith [mul_pos hpos' hpos', mul_pos (mul_pos hpos' hpos') hpos']
   nlinarith [mul_pos (pow_pos hpos' 3) (sub_pos.2 h3)]
 
 example := not_isLocalMin_zero (mode := Fin 2) one_pos

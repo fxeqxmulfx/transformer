@@ -77,8 +77,8 @@ lemma flow_size_pos_iff (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
     have h2 := (mul_pos (pow_pos hpos 2) (Real.exp_pos _)).trans_le h
     exact norm_pos_iff.2 fun hzero => by simp [hzero] at h2
 
-/-- **The race, exactly**: from an even start the gap between two places, read in `1 / size`, grows by
-the exponential of the common rate summed over time. -/
+/-- **The race, exactly**: from an even start the gap between two places, read in `1 / size`, grows
+by the exponential of the common rate summed over time. -/
 theorem race_exact (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 ≤ decay)
     (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve) {time : ℝ}

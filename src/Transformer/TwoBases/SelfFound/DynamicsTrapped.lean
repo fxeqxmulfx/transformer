@@ -11,8 +11,8 @@ Source: the convergence scheme along the orbit in `Transformer.Landscape.SaddleA
 
 `exists_rate_of_isCompact` puts it in the form used here. For an analytic loss and a compact region
 there is a largest rate. Below it every step from the region lowers the loss by at least
-`rate / 2 · ‖gradient‖²`, and almost every run that stays in the region converges to a critical point
-that is not a strict saddle.
+`rate / 2 · ‖gradient‖²`, and almost every run that stays in the region converges to a critical
+point that is not a strict saddle.
 -/
 
 @[expose] public section
@@ -40,8 +40,9 @@ theorem exists_rate_of_isCompact {space : Type*} [NormedAddCommGroup space]
   have hgradient := contDiff_gradient hsmooth
   obtain ⟨radius, hradius⟩ := compact.isBounded.subset_closedBall 0
   obtain ⟨slope, hslope⟩ := compact.exists_bound_of_continuousOn hgradient.continuous.continuousOn
-  obtain ⟨curve, hcurve⟩ := (isCompact_closedBall (0 : space) (radius + 1)).exists_bound_of_continuousOn
-    (hgradient.continuous_fderiv one_ne_zero).continuousOn
+  obtain ⟨curve, hcurve⟩ :=
+    (isCompact_closedBall (0 : space) (radius + 1)).exists_bound_of_continuousOn
+      (hgradient.continuous_fderiv one_ne_zero).continuousOn
   have hpositive : 0 < 2 * (|slope| + |curve| + 1) := by positivity
   refine ⟨1 / (2 * (|slope| + |curve| + 1)), by positivity, fun rate hrate hsmall => ?_⟩
   rw [lt_div_iff₀ hpositive] at hsmall
