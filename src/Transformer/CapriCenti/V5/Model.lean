@@ -8,12 +8,13 @@ public import Transformer.CapriCenti.V4.Derivative
 
 Source: the capri_centi notes, `model_v5.md` §3–§10 and §12. Every definition is v4's at the
 activation `boundedSilu`: the block (`residualBlock_eq` writes it out), a tile's row `encode`,
-recognition, the losses, the gradient and the training. So v4's theorems hold for v5: a tile's row
-depends only on its bytes and the parities of its strip and column (`encode_tileOf_eq`), and at the
-zero checkpoint an SD19 example costs `23,704 ln 272` (`loss_zero`). Both objectives are
-differentiable. As in v4, weight decay spares exactly LeRoPE's `δ` and the SSMax gains `κ`
-(`decays_eq_false_iff`, `update_frequency`, `update_scoreScale`), and decays the rest at `0.1`
-(`update_of_decays`).
+recognition, the losses and the training. One thing more differs: the loss is one, `L_text +
+L_img`, and the update follows its gradient (`gradient`), without v4's `modalityNorm`. So v4's
+theorems hold for v5: a tile's row depends only on its bytes and the parities of its strip and
+column (`encode_tileOf_eq`), and at the zero checkpoint an SD19 example costs `23,704 ln 272`
+(`loss_zero`). Both objectives are differentiable. As in v4, weight decay spares exactly LeRoPE's
+`δ` and the SSMax gains `κ` (`decays_eq_false_iff`, `update_frequency`, `update_scoreScale`), and
+decays the rest at `0.1` (`update_of_decays`).
 -/
 
 @[expose] public section
@@ -23,7 +24,7 @@ namespace Transformer.CapriCenti.V5
 open Capri
 open Landscape.Neural (rmsNorm)
 open V2 (Batch Image Pos Tile cell canvas tileOf pair rate)
-open V3 (Slot Passes read shape update decays)
+open V3 (Slot Passes read shape partials update decays)
 
 section Block
 
@@ -99,10 +100,37 @@ theorem imageObjective_differentiable (passes : Passes) (batch : Batch) :
     Differentiable ℝ (fun weights => imageObjective weights passes batch) :=
   V4.imageObjective_differentiable boundedSilu_differentiable passes batch
 
-/-- §12: one update per nonempty batch, at most `steps`. The default peak is `η_max = 0.003`. -/
-noncomputable def train (passes : Passes) (modalityNorm : Bool) (steps : ℕ+) (batches : List Batch)
+/-- §8: the loss of a batch, `L_text + L_img`: every target weighs the same. -/
+noncomputable def objective (passes : Passes) (batch : Batch) : ℝ :=
+  textObjective weights passes batch + imageObjective weights passes batch
+
+theorem objective_differentiable (passes : Passes) (batch : Batch) :
+    Differentiable ℝ (fun weights => objective weights passes batch) :=
+  (textObjective_differentiable passes batch).add (imageObjective_differentiable passes batch)
+
+/-- §8: the gradient of the one loss. -/
+noncomputable def gradient (passes : Passes) (batch : Batch) : Weights shape :=
+  partials (fun weights => objective weights passes batch) weights
+
+/-- v5's gradient is v4's without `modalityNorm`. -/
+theorem gradient_eq (passes : Passes) (batch : Batch) :
+    gradient weights passes batch = V4.gradient boundedSilu passes false weights batch := by
+  simp [gradient, V4.gradient, objective, textObjective, imageObjective]
+
+/-- §12: one update per nonempty batch by the gradient of its loss, at most `steps`. The default
+peak is `η_max = 0.003`. -/
+noncomputable def train (passes : Passes) (steps : ℕ+) (batches : List Batch)
     (peak : ℝ := 3 / 1000) : Option (TrainState shape) :=
-  V4.train boundedSilu passes modalityNorm weights steps batches peak
+  batches.foldlM (fun state batch =>
+    if state.completed < (steps : ℕ) ∧ 0 < batch.length then
+      some (update peak steps state (gradient state.weights passes batch))
+    else none) (seedState weights)
+
+/-- v5's training is v4's at `boundedSilu` without `modalityNorm`. -/
+theorem train_eq (passes : Passes) (steps : ℕ+) (batches : List Batch) (peak : ℝ) :
+    train weights passes steps batches peak =
+      V4.train boundedSilu passes false weights steps batches peak := by
+  simp only [train, V4.train, gradient_eq]
 
 section Decay
 
