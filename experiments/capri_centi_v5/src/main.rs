@@ -93,7 +93,10 @@ fn settings(options: &Options) -> [u64; 8] {
     ]
 }
 
-const MAGIC: &[u8; 4] = b"CV5K";
+/// A checkpoint: settings, AdamW's steps, the updates done, the loss scale and its clean updates.
+const MAGIC: &[u8; 4] = b"CV5L";
+/// The checkpoints before the loss scale's clean updates were kept, which `load` reads as none.
+const MAGIC_WITHOUT_CLEAN: &[u8; 4] = b"CV5K";
 
 /// Writes the parameters, AdamW's moments and the counts of updates, through a file renamed into place.
 fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Result<(), Failure> {
@@ -101,8 +104,12 @@ fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Resu
     let temporary = path.with_extension("bin.partial");
     let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
     file.write_all(MAGIC)?;
-    for value in settings(options).into_iter().chain([network.steps, updates, u64::from(network.loss_scale.to_bits())])
-    {
+    for value in settings(options).into_iter().chain([
+        network.steps,
+        updates,
+        u64::from(network.loss_scale.to_bits()),
+        network.clean,
+    ]) {
         file.write_all(&value.to_le_bytes())?;
     }
     for values in [&parameters, &first, &second] {
@@ -119,10 +126,16 @@ fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Resu
 fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) -> Result<u64, Failure> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?.read_to_end(&mut bytes)?;
-    if &bytes[..4] != MAGIC {
-        return Err(format!("{} is no checkpoint of this program", path.display()).into());
+    let count = match bytes.get(..4).unwrap_or_default() {
+        magic if magic == MAGIC => 12,
+        magic if magic == MAGIC_WITHOUT_CLEAN => 11,
+        _ => return Err(format!("{} is no checkpoint of this program", path.display()).into()),
+    };
+    let header = 4 + 8 * count;
+    if bytes.len() < header {
+        return Err(format!("{} ends inside its header", path.display()).into());
     }
-    let words: Vec<u64> = bytes[4..4 + 88].chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
+    let words: Vec<u64> = bytes[4..header].chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
     let expected = settings(options);
     // `eval` reads any checkpoint of the same shape.
     let compared = if moments { 8 } else { 4 };
@@ -132,7 +145,7 @@ fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) ->
         );
     }
     let total = network.layout.total;
-    let floats: Vec<f32> = bytes[92..].chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let floats: Vec<f32> = bytes[header..].chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     if floats.len() != 3 * total {
         return Err(format!("{} holds {} values, not {}", path.display(), floats.len(), 3 * total).into());
     }
@@ -140,6 +153,7 @@ fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) ->
     if moments {
         network.restore(&state, words[8])?;
         network.loss_scale = f32::from_bits(words[10] as u32);
+        network.clean = words.get(11).copied().unwrap_or(0);
     } else {
         network.set_parameters(&state[0])?;
     }

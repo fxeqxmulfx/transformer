@@ -299,7 +299,8 @@ pub struct Network {
     /// An example or a chunk whose gradient is not finite is worked out again at a 16th of its scale; the scale halves
     /// after an update that needed it, and doubles, up to 1, after `GROWTH` that did not.
     pub loss_scale: f32,
-    clean: u64,
+    /// Updates without a retry since the loss scale last changed.
+    pub clean: u64,
 }
 
 /// Updates without a retry after which the loss scale doubles.

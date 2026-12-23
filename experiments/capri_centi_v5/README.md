@@ -43,8 +43,10 @@ crate ports it to Rust and kernite 0.11.0 and makes the products FP16 ones on te
   rows' gradients, then AdamW on the gradient of the mean. Activations are FP16; the residual stream, the gradients
   that kernels add up, and the logits with their products are f32.
 - `main.rs`: `capri-centi-v5 train` and `eval`, with the options, the order of the examples, the log line and the
-  evaluation of `centi-v5`; a checkpoint holds the parameters, AdamW's moments and the counts, and `--resume` goes on
-  from it.
+  evaluation of `centi-v5`; a checkpoint holds the parameters, AdamW's moments and steps, the updates done, the loss
+  scale and the updates without a retry since it last changed, and `--resume` goes on from it; the FP16 weights are
+  made again from the parameters at every update, and the order of the examples depends on the seed and the index
+  alone.
 
 ## FP16 and the loss scale
 
