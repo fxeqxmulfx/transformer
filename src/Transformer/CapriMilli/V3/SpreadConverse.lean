@@ -6,17 +6,18 @@ public import Transformer.CapriMilli.V3.SpreadCells
 # How far the spread condition is necessary
 
 Source: `experiments/capri_milli_v3/README.md`, the second task: its runs at rate `0.01` end with
-`16.1%`, `1.7%` and `14.3%` of the held-out half answered (`bounded-silu`, seeds `0` to `2`), its run
-at rate `0.003` with `99.992%`. The network is that of
+`16.1%`, `1.7%` and `14.3%` of the held-out half answered (`bounded-silu`, seeds `0` to `2`), its
+run at rate `0.003` with `99.992%`. The network is that of
 `experiments/capri_milli_v3/capri_milli_v3.cu`. The theorems are not in the source.
 
 * If the triples of a cell share the readout's row, one right triple is equivalent to all right
   (`answersRight_iff_of_readoutRow_eq`).
 * If one triple of a cell is answered right and another is not, their rows are apart by at least a
   margin divided by its gap, and by more than that margin divided by `2 √width`
-  (`exists_margin_le_spread`). So weights that answer the seen triples of a cell and not an unseen
-  one have a large spread there, whatever they are. This is a statement about each wrong triple whose
-  cell has a right one; it does not say which of the recorded runs answered their seen half.
+  (`exists_margin_le_spread`). So weights that answer the seen triples of a cell and not an
+  unseen one have a large spread there, whatever they are. This is a statement about each wrong
+  triple whose cell has a right one; it does not say which of the recorded runs answered their seen
+  half.
 * The bound by norms cannot be improved from the table and the seen row alone
   (`closedBall_right_iff`): around a row with margins `m` against gaps `g` all rows within the
   distance `r` are read right exactly when `r ‖g‖ < m` for every wrong residue. The rows of the ball
@@ -67,8 +68,8 @@ theorem exists_margin_le_spread (same : cell first = cell second)
   exact ⟨wrong, different, positive, quotient, (div_lt_div_of_pos_left positive gap_pos
     (norm_answerGap_lt weights first wrong)).trans_le quotient⟩
 
-/-- **The norm bound is best possible.** All points within the distance `radius ≥ 0` of a point have a
-positive inner product with each of the given gaps exactly when `radius` times the length of each
+/-- **The norm bound is best possible.** All points within the distance `radius ≥ 0` of a point have
+a positive inner product with each of the given gaps exactly when `radius` times the length of each
 gap is below the inner product at the centre. For the readout's row `h` and the gaps
 `e_answer - e_wrong` the inner products are the margins. -/
 theorem closedBall_right_iff {Space Residue : Type*} [NormedAddCommGroup Space]
@@ -109,12 +110,12 @@ theorem closedBall_readoutRow_iff (question : Question) {radius : ℝ} (radius_n
 /-! The witnesses: the weights that copy `c` give the triples `(0, b, 5)` one row, and the weights
 that read `b` again answer `(0, 1, 5)` right and `(0, 2, 5)` wrong. -/
 
-example : AnswersRight (shape := trainedShape) 6 (probeWeights 0) ((0, 1), 5) ↔
-    AnswersRight (shape := trainedShape) 6 (probeWeights 0) ((0, -1), 5) :=
+example : AnswersRight (shape := trainedShape) 6 copyWeights ((0, 1), 5) ↔
+    AnswersRight (shape := trainedShape) 6 copyWeights ((0, -1), 5) :=
   answersRight_iff_of_readoutRow_eq (cell_zero_eq 5 1 (-1)) (by
-    rw [readoutRow_probe 6 (.inl rfl), readoutRow_probe 6 (.inl rfl)])
+    rw [copyWeights, readoutRow_probe 6 1 (.inl rfl), readoutRow_probe 6 1 (.inl rfl)])
 
-example := exists_margin_le_spread (cell_zero_eq 5 1 unitTwo) (answersRight_rereading_first 6)
+example := exists_margin_le_spread (cell_zero_eq 5 1 unitTwo) (answersRight_rereading 6)
   (not_answersRight_rereading 6)
 
 example := closedBall_right_iff (1 : ℝ) (fun _ : Unit => (1 : ℝ)) (zero_le_one' ℝ)
