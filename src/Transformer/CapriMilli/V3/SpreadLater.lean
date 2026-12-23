@@ -1,10 +1,9 @@
 module
 
-public import Transformer.CapriMilli.V3.SpreadCells
 public import Transformer.CapriMilli.V3.SpreadVisit
 
 /-!
-# The spread after the later blocks, and right answers from a small spread early on
+# The spread after the later blocks
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, `pass` and `hidden`: the
 blocks `0, …, L - 1` run in order, `R` times over. The theorems are not in the source.
@@ -16,15 +15,13 @@ regions along the later visits (`StaysInRegions`), their rows at the readout are
 
 `(product of the later growths) · (δ + sum of the later rereads)`
 
-apart (`rowDistance_later_le`). So a seen triple with margins above this times the gaps of the table
-passes its right answer on (`answersRight_of_early_spread`), and seen triples like this in all cells
-of a set give right answers on the whole set (`answersRight_of_early_spreads`).
+apart (`rowDistance_later_le`). What follows for the answers is in `SpreadEarly.lean`.
 
 The part `sum of the later rereads` cannot be dropped: the later blocks see the rows of `a` and `b`
 again (`SpreadReread.lean`). It is small when their attention at the position of `c` gives `a` and
 `b` little weight. All numbers here can be computed from given weights by passes over the triples.
-The example is met by hand-written weights on the triples with `a = 0`; whether a trained checkpoint
-has a useful bound here is not known: with floors `0` every growth has the factor `1 / √ε`.
+Whether a trained checkpoint has a useful bound here is not known: with floors `0` every growth has
+the factor `1 / √ε`.
 -/
 
 @[expose] public section
@@ -32,7 +29,6 @@ has a useful bound here is not known: with floors `0` every growth has the facto
 namespace Transformer.CapriMilli.V3
 
 open Capri (Layer Row Token)
-open Grokking.FlatSpectrum.DivisionSum (Question answer)
 open scoped NNReal
 
 variable {shape : Shape} {length : ℕ}

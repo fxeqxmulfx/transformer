@@ -10,8 +10,8 @@ becomes `x + γ rms(Out · mixed)` and then `x + γ rms(Down · f(Up · x))`. Th
 source.
 
 For two streams in a `Region` let `δ` be the distance of their rows at a position. The attention of
-a block changes it by at most `attentionStretch · (δ + rereadDistance)`, its feed-forward network by
-at most `feedForwardStretch` times the distance it finds, where
+a block changes it by at most `attentionStretch · (δ + rereadDistance)`, its feed-forward network
+by at most `feedForwardStretch` times the distance it finds, where
 
 * `attentionStretch = γ ‖Out‖ ‖Value‖ / √(ε + attentionFloor)`,
 * `feedForwardStretch = γ · 11/10 · ‖Up‖ ‖Down‖ / √(ε + feedForwardFloor)`,
@@ -20,8 +20,7 @@ at most `feedForwardStretch` times the distance it finds, where
 So after the block the distance is at most `growth · (δ + reread)`, with
 `growth = (1 + attentionStretch) (1 + feedForwardStretch)` and
 `reread = attentionStretch · rereadDistance` (`rowDistance_visit_le`). At `rereadShare = 0`, when
-the attention of the position looks at itself alone, a block is Lipschitz with the constant
-`growth`.
+the attention of the position looks at itself alone, a block has the Lipschitz constant `growth`.
 
 The numbers can be computed from given weights: the sizes of the matrices are at most the roots of
 their sums of squares (`matrixSize_le`), and the region is read off the passes. With floors `0` the
@@ -85,8 +84,8 @@ theorem reread_nonneg (weights : Weights shape) (region : Region) (position : �
 variable {activationBound : ℝ} {weights : Weights shape} {block : Layer shape.toShape}
   {region : Region} {first second : Fin length → Row shape.toShape ℝ} {position : Fin length}
 
-/-- The attention of a block moves two rows apart by at most `attentionStretch` times their
-distance and the distance that it reads from the earlier positions. -/
+/-- The attention of a block moves two rows apart by at most `attentionStretch` times their distance
+plus the distance that it reads from the earlier positions. -/
 theorem rowDistance_afterAttention_le
     (first_in : InRegion activationBound weights block region first position)
     (second_in : InRegion activationBound weights block region second position) :
@@ -114,7 +113,6 @@ theorem rowDistance_afterAttention_le
     have onward := rowDistance_triangle (projected weights block 2 (first position))
       (projected weights block 2 (second position))
       (mixedValues weights block position (visibleRows second position))
-    change _ ≤ matrixSize value * delta at own
     change rowDistance _ (projected weights block 2 (first position)) ≤ _ at near_first
     change rowDistance (projected weights block 2 (second position)) _ ≤ _ at near_second
     change rowDistance (projected weights block 2 (first position))
@@ -199,7 +197,7 @@ example (weights : Weights twoTokens) := rowDistance_afterAttention_le
 example (weights : Weights twoTokens) := rowDistance_feedForward_le (block := 0) (by norm_num)
   (constant_in weights 1).feedForwardFloor_le (constant_in weights 2).feedForwardFloor_le
 
-example (weights : Weights twoTokens) :=
-  rowDistance_visit_le (by norm_num) (constant_in weights 1) (constant_in weights 2)
+example (weights : Weights twoTokens) := rowDistance_visit_le (by norm_num)
+  (constant_in weights 1) (constant_in weights 2)
 
 end Transformer.CapriMilli.V3

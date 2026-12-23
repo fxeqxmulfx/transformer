@@ -27,7 +27,7 @@ namespace Transformer.CapriMilli.V3
 
 open Capri (Channel Token rowEps)
 open Grokking.FlatSpectrum.DivisionSum (Question answer fact97)
-open Landscape.Neural (meanSquare tiedReadout)
+open Landscape.Neural (meanSquare rmsNorm tiedReadout)
 open scoped RealInnerProductSpace
 
 variable {shape : Shape}
@@ -117,18 +117,22 @@ theorem margin_sub_margin (activationBound : ℝ) (weights : Weights (divisionSh
         answerGap weights first wrong⟫ := by
   rw [margin_eq_inner, margin_eq_inner, ← answerGap_congr weights same, inner_sub_left]
 
-/-- **A row of the table has squared norm below the width**, for all weights. -/
-theorem norm_sq_answerRow_lt (weights : Weights shape) (token : Token shape.toShape) :
-    ‖answerRow weights token‖ ^ 2 < shape.width := by
+/-- A normalized row has squared norm below the width. -/
+theorem norm_sq_rmsNorm_lt (row : Capri.Row shape.toShape ℝ) :
+    ‖WithLp.toLp 2 (rmsNorm rowEps row)‖ ^ 2 < shape.width := by
   have width_pos : 0 < shape.width :=
     Nat.mul_pos shape.heads.pos (Nat.mul_pos two_pos shape.bands.pos)
-  have size := meanSquare_rmsNorm_lt rowEps_pos fun channel => weights (.table token channel)
+  have size := meanSquare_rmsNorm_lt rowEps_pos row
   have card : Fintype.card (Channel shape.toShape) = shape.width := by
     rw [Fintype.card_prod, Fintype.card_prod, Fintype.card_fin, Fintype.card_fin, Fintype.card_fin]
     rfl
   rw [meanSquare, card, div_lt_one (by exact_mod_cast width_pos)] at size
   rw [EuclideanSpace.real_norm_sq_eq]
   exact size
+
+/-- **A row of the table has squared norm below the width**, for all weights. -/
+theorem norm_sq_answerRow_lt (weights : Weights shape) (token : Token shape.toShape) :
+    ‖answerRow weights token‖ ^ 2 < shape.width := norm_sq_rmsNorm_lt _
 
 /-- **A gap between two rows of the table is shorter than `2 √width`**, for all weights. -/
 theorem norm_answerGap_lt (weights : Weights (divisionShape shape)) (question : Question)
