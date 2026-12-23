@@ -1,0 +1,136 @@
+module
+
+public import Transformer.TwoBases.SelfFound.TrainingNetwork
+
+/-!
+# Each stage of the training finds one basis
+
+Source: the question whether a network that learns `a / b + c` modulo 97 finds its two bases by
+itself, for the two trainings of `TrainingNetwork` with the rule `alternate` of `TrainingDefs`.
+
+* `ae_first_finds_dirichlet`: stage one, from almost every choice of the starts of its `97` units,
+  ends with one Dirichlet character in the denominator of every unit. Every character is found: the
+  trivial one twice, for the numerator `0` stands apart, and every other one once. The frozen
+  outputs are exactly `1` in the channel of `a / b` and `0` elsewhere.
+* `ae_second_finds_waves`: stage two, from almost every choice of the starts of its `97` units,
+  ends with one additive wave in every unit, each wave once, and reproduces the labels of all
+  questions.
+-/
+
+@[expose] public section
+
+namespace Transformer.TwoBases.SelfFound
+
+open Finset Matrix MeasureTheory Filter Topology
+open scoped ComplexConjugate
+open Transformer.Grokking.FlatSpectrum.DivisionSum
+
+local instance fact97Stages : Fact (Nat.Prime 97) := ⟨by decide⟩
+
+/-- The output of an exact first layer: `1` in the channel of `a / b` and `0` elsewhere. -/
+def exactOutput (pair : Pair) (channel : ZMod 97) : ℂ :=
+  if channel = pair.1 / (pair.2 : ZMod 97) then 1 else 0
+
+lemma isOrthogonal_numeratorInput :
+    IsOrthogonal (fun (i : ZMod 97) numerator => numeratorInput numerator i) ((1 : ℕ) : ℝ) :=
+  isOrthogonal_place (place := id) one_pos fun i => by simp [filter_eq']
+
+lemma quotientLabels_eq : quotientLabels = formData numeratorInput
+    (fun (character : MulChar (ZMod 97) ℂ) (denominator : (ZMod 97)ˣ) =>
+      conj (character (denominator : ZMod 97))) quotientPart := by
+  refine Eq.trans ?_ (formData_place (id : ZMod 97 → ZMod 97) _ _).symm
+  funext numerator denominator candidate
+  rw [formTable_quotient, quotientLabels, answer, add_zero]
+  rfl
+
+lemma sum_trace_quotientPart : ∑ character, (quotientPart character).trace = (97 : ℕ) := by
+  have h (x : ZMod 97) : ∑ character, quotientPart character x x = 1 := by
+    have table := formTable_quotient x 1 x
+    simpa [formTable] using table
+  simp only [trace, diag_apply]
+  rw [sum_comm]
+  simp [h]
+
+/-- Every quotient belongs to `96` pairs. -/
+lemma card_quotient (quotient : ZMod 97) :
+    #{pair : Pair | pair.1 / (pair.2 : ZMod 97) = quotient} = 96 := by
+  have h : (univ.filter fun pair : Pair => pair.1 / (pair.2 : ZMod 97) = quotient) =
+      univ.image fun denominator : (ZMod 97)ˣ => (quotient * denominator, denominator) := by
+    ext ⟨numerator, denominator⟩
+    simp only [mem_filter, mem_univ, true_and, mem_image, Prod.mk.injEq]
+    rw [div_eq_iff denominator.ne_zero]
+    constructor
+    · exact fun h => ⟨denominator, h.symm, rfl⟩
+    · rintro ⟨other, h, rfl⟩
+      exact h.symm
+  rw [h, card_image_of_injective _ fun first second h => (Prod.mk.inj h).2, card_univ,
+    ZMod.card_units]
+
+lemma isOrthogonal_exactOutput :
+    IsOrthogonal (fun (i : ZMod 97) pair => exactOutput pair i) ((96 : ℕ) : ℝ) :=
+  isOrthogonal_place (by norm_num) card_quotient
+
+lemma allLabels_eq : allLabels = formData exactOutput
+    (fun (wave : AddChar (ZMod 97) ℂ) (summand : ZMod 97) => wave summand) sumPart := by
+  refine Eq.trans ?_ (formData_place (fun pair : Pair => pair.1 / (pair.2 : ZMod 97)) _ _).symm
+  funext pair summand candidate
+  rw [formTable_sum, allLabels, answer]
+
+/-- **Stage one finds the Dirichlet characters.** -/
+theorem ae_first_finds_dirichlet :
+    ∀ᵐ start : FirstLayer,
+      let first := trained numeratorInput quotientLabels (findLimit alternate start)
+      (∀ j, CanStop numeratorInput quotientLabels alternate start j) ∧
+      (∃ character : Fin 97 → MulChar (ZMod 97) ℂ,
+        (∀ j, (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
+            (first j).2.1 b = scale * conj (character j (b : ZMod 97))) ∧
+          ∃ scale : ℂ, ∀ a ≠ 0, (first j).1 a = scale * character j a) ∧
+        ∀ some, #{j | character j = some} = if some = 1 then 2 else 1) ∧
+      firstOutput first = exactOutput := by
+  have h := ae_layer_finds_characters isOrthogonal_denominator isOrthogonal_numeratorInput
+    isParts_quotient sum_trace_quotientPart
+  rw [← quotientLabels_eq] at h
+  filter_upwards [h] with start hstart
+  obtain ⟨canStop, character, single, count, fits⟩ := hstart
+  refine ⟨canStop, ⟨character, fun j => ⟨(single j).quotient.1, (single j).quotient.2.1⟩,
+    fun some => ?_⟩, ?_⟩
+  · have := count some
+    rw [trace_quotientPart] at this
+    split_ifs at this ⊢ <;> exact_mod_cast this
+  · funext pair channel
+    have value := congrFun (congrFun (congrFun fits pair.1) pair.2) channel
+    rw [quotientLabels, answer, add_zero] at value
+    rw [exactOutput, ← value, firstOutput]
+    simp [contribution, numeratorInput]
+
+/-- **Stage two finds the additive waves.** -/
+theorem ae_second_finds_waves :
+    ∀ᵐ start : SecondLayer,
+      let second := trained exactOutput allLabels (findLimit alternate start)
+      (∀ unit, CanStop exactOutput allLabels alternate start unit) ∧
+      (∃ wave : Fin 97 ≃ AddChar (ZMod 97) ℂ, ∀ unit,
+        (∃ scale : ℂ, scale ≠ 0 ∧ ∀ x, (second unit).1 x = scale * wave unit x) ∧
+        (∃ scale : ℂ, scale ≠ 0 ∧ ∀ c, (second unit).2.1 c = scale * wave unit c) ∧
+        ∃ scale : ℂ, scale ≠ 0 ∧ ∀ q, (second unit).2.2 q = scale * conj (wave unit q)) ∧
+      ∑ unit, contribution exactOutput (second unit) = allLabels := by
+  have dimensions : ∑ wave : AddChar (ZMod 97) ℂ, (sumPart wave).trace = (97 : ℕ) := by
+    simp [trace_sumPart, AddChar.card_eq]
+  have h := ae_layer_finds_characters isOrthogonal_character isOrthogonal_exactOutput
+    isParts_sum dimensions
+  rw [← allLabels_eq] at h
+  filter_upwards [h] with start hstart
+  obtain ⟨canStop, wave, single, count, fits⟩ := hstart
+  have surjective : Function.Surjective wave := fun some => by
+    have := count some
+    rw [trace_sumPart] at this
+    have positive : #{j | wave j = some} ≠ 0 := by
+      intro zero
+      rw [zero] at this
+      norm_num at this
+    obtain ⟨j, hj⟩ := card_ne_zero.mp positive
+    exact ⟨j, by simpa using hj⟩
+  have bijective : Function.Bijective wave := (Fintype.bijective_iff_surjective_and_card wave).mpr
+    ⟨surjective, by rw [AddChar.card_eq, ZMod.card, Fintype.card_fin]⟩
+  exact ⟨canStop, ⟨Equiv.ofBijective wave bijective, fun unit => (single unit).sum⟩, fits⟩
+
+end Transformer.TwoBases.SelfFound
