@@ -1,0 +1,79 @@
+module
+
+public import Transformer.TwoBases.SelfFound.TrainingParts
+
+/-!
+# What a layer sees of the residual
+
+Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
+training of `TrainingDefs` and the tables of `TrainingParts`.
+
+* `seen_formData`: when the features are orthogonal and of one size, the layer sees the table
+  itself, times the square of that size. In the first layer the features are the numerators, in the
+  second the outputs of an exact first layer.
+* `sum_formTable_mul_conj`: a function of the second input reads the parts of the table, each
+  weighed by the `amount` of its character in the function.
+-/
+
+@[expose] public section
+
+namespace Transformer.TwoBases.SelfFound
+
+open Finset Matrix
+open scoped ComplexConjugate
+
+variable {A B D I : Type*} [Fintype A] [Fintype B] [Fintype D] [Fintype I] [DecidableEq I]
+
+/-- Functions that are pairwise orthogonal, each with the square size `mass`. -/
+structure IsOrthogonal {X J : Type*} [Fintype X] [DecidableEq J] (function : J → X → ℂ)
+    (mass : ℝ) : Prop where
+  /-- The square size is positive. -/
+  mass_pos : 0 < mass
+  /-- The inner products. -/
+  inner : ∀ i j, ∑ x, conj (function i x) * function j x = if i = j then (mass : ℂ) else 0
+
+/-- The table of `formTable`, with the first input read through the features. -/
+def formData (features : D → A → ℂ) (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (datum : D)
+    (second : B) (answer : A) : ℂ :=
+  ∑ i, features datum i * formTable wave part i second answer
+
+/-- How much of the character `i` a function of the second input holds. -/
+def amount (wave : I → B → ℂ) (right : B → ℂ) (i : I) : ℂ := ∑ b, conj (wave i b) * right b
+
+omit [Fintype A] [DecidableEq I] in
+/-- Reading a table with a function of the second input weighs its parts by the amounts. -/
+lemma sum_formTable_mul_conj (wave : I → B → ℂ) (part : I → Matrix A A ℂ) (right : B → ℂ)
+    (first answer : A) :
+    ∑ b, formTable wave part first b answer * conj (right b) =
+      ∑ i, conj (amount wave right i) * part i first answer := by
+  simp only [formTable, amount, sum_mul, map_sum, map_mul, Complex.conj_conj]
+  rw [sum_comm]
+  exact sum_congr rfl fun i _ => sum_congr rfl fun b _ => by ring
+
+omit [Fintype I] in
+lemma amount_smul_wave {wave : I → B → ℂ} {mass : ℝ} (waves : IsOrthogonal wave mass) (scale : ℂ)
+    (i j : I) : amount wave (scale • wave i) j = if j = i then scale * mass else 0 := by
+  have h := waves.inner j i
+  simp only [amount, Pi.smul_apply, smul_eq_mul]
+  calc ∑ b, conj (wave j b) * (scale * wave i b)
+      = scale * ∑ b, conj (wave j b) * wave i b := by
+        rw [mul_sum]; exact sum_congr rfl fun b _ => by ring
+    _ = _ := by rw [h]; split_ifs <;> simp
+
+omit [DecidableEq I] [Fintype B] in
+/-- **A layer over orthogonal features sees the table itself.** -/
+theorem seen_formData [DecidableEq A] {features : D → A → ℂ} {mass : ℝ}
+    (orthogonal : IsOrthogonal (fun i d => features d i) mass) (wave : I → B → ℂ)
+    (part : I → Matrix A A ℂ) :
+    seen features (formData features wave part) = (mass : ℂ) • formTable wave part := by
+  funext channel second answer
+  simp only [seen, formData, mul_sum, Pi.smul_apply, smul_eq_mul]
+  rw [sum_comm]
+  have h (i : A) : ∑ d, conj (features d channel) *
+      (features d i * formTable wave part i second answer) =
+        (if channel = i then (mass : ℂ) else 0) * formTable wave part i second answer := by
+    rw [← orthogonal.inner channel i, sum_mul]
+    exact sum_congr rfl fun d _ => by ring
+  simp [h]
+
+end Transformer.TwoBases.SelfFound
