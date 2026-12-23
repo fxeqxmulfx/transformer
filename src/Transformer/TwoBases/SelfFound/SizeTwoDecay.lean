@@ -1,22 +1,21 @@
 module
 
 public import Transformer.TwoBases.SelfFound.SizeDecay
+public import Transformer.TwoBases.SelfFound.SizeEven
 public import Transformer.TwoBases.SelfFound.SizeTwoLayers
 
 /-!
-# Two layers for `a / b + c` cost at least `6 · 97 · (97 · 96) ^ (1/6)`
+# The volume that two layers must add for `a / b + c`
 
 Source: the question whether weight decay makes product units find the two bases of `a / b + c` by
-themselves. The two layers may have any number of units and any number of channels.
+themselves. The proof follows the `97` functions of `shiftFrame` through the network. Their volume
+grows by the factor `(97 · 96) ^ 97`, and each layer multiplies it by at most
+`(decay / (3 · 97)) ^ (3 · 97)`.
 
-* `least_decay_two_layers`: two layers that reproduce the labels have together a weight decay of at
-  least `6 · 97 · (97 · 96) ^ (1/6)`.
-* `products_of_least_decay`: in two layers that attain this, `numerator j a · denominator j b`
-  depends on the quotient `a / b` alone, in every unit of the first layer, and
-  `summand u c · out u q` on the difference `q - c` alone, in every unit of the second.
-
-The proof follows the `97` functions of `shiftFrame` through the network. Their volume grows by the
-factor `(97 · 96) ^ 97`, and each layer multiplies it by at most `(decay / (3 · 97)) ^ (3 · 97)`.
+* `two_steps`: two steps that each multiply a volume by a bounded factor, and what follows when they
+  are only just large enough.
+* `volume_of_fits_two_layers`: the bound for two layers that reproduce the labels, and what holds
+  for their units when it is attained.
 -/
 
 @[expose] public section
@@ -69,6 +68,12 @@ lemma two_steps {count : ℕ} (count_ne : count ≠ 0) {start middle finish gain
     rw [hfinish]
     exact mul_le_mul_of_nonneg_right earlier hfirst.le
 
+/-- Each function of the unit is zero or has the squared size `energy`. -/
+def EvenlySized {A B C k : Type*} [Fintype A] [Fintype B] [Fintype C] (left : k → A → ℂ)
+    (right : k → B → ℂ) (out : k → C → ℂ) (energy : ℝ) (j : k) : Prop :=
+  (left j = 0 ∨ size (left j) ^ 2 = energy) ∧ (right j = 0 ∨ size (right j) ^ 2 = energy) ∧
+    (out j = 0 ∨ size (out j) ^ 2 = energy)
+
 /-- What the volume says about two layers that reproduce the labels of `a / b + c`. -/
 lemma volume_of_fits_two_layers
     (fits : FitsQuotientSum numerator denominator write read summand out) :
@@ -78,7 +83,9 @@ lemma volume_of_fits_two_layers
         (weightDecay read summand out / 291)) ^ 3 = 9312 →
       (∀ j, ∃ quotient : ZMod 97 → ℂ, ∀ a (b : (ZMod 97)ˣ),
         numerator j a * denominator j b = quotient (a / b)) ∧
-      ∀ u, ∃ difference : ZMod 97 → ℂ, ∀ c q, summand u c * out u q = difference (q - c)) := by
+      (∀ u, ∃ difference : ZMod 97 → ℂ, ∀ c q, summand u c * out u q = difference (q - c)) ∧
+      (∀ j, EvenlySized numerator denominator write (weightDecay numerator denominator write / 291) j) ∧
+      ∀ u, EvenlySized summand out read (weightDecay read summand out / 291) u) := by
   classical
   have htable := table_mul_shiftFrame fits
   have hindependent : Function.Injective (unitTable numerator denominator write *
@@ -103,7 +110,14 @@ lemma volume_of_fits_two_layers
     hsecond.1 hfirst.1 (mul_pow (97 : ℝ) 9312 97)
   refine ⟨hbound, fun attained => ?_⟩
   obtain ⟨hreads, hwrites⟩ := hattained attained
-  refine ⟨fun j => ?_, fun u => ?_⟩
+  have heven := even_of_attained hindependent
+    (by rw [hcount, ZMod.card, hend]; exact hwrites)
+  have heven' := even_of_attained_transpose (left := summand) (right := out) (out := read)
+    (independent_of_mul _ hindependent)
+    (by rw [hcount, ZMod.card, hstart, ← weightDecay_rotate read summand out]; exact hreads)
+  rw [hcount] at heven heven'
+  rw [← weightDecay_rotate read summand out] at heven'
+  refine ⟨fun j => ?_, fun u => ?_, heven, heven'⟩
   · obtain ⟨combination, h⟩ := (hfirst.2 hwrites).1 j
     refine ⟨fun quotient => 97 * combination quotient, fun a b => ?_⟩
     rw [h, htable]
@@ -114,45 +128,5 @@ lemma volume_of_fits_two_layers
     have hshift : ∀ quotient : ZMod 97, q = quotient + c ↔ q - c = quotient := fun quotient =>
       sub_eq_iff_eq_add.symm
     simp [mulVec, dotProduct, shiftFrame, hshift]
-
-lemma root_six : ((97 * 96 : ℝ) ^ (1 / 6 : ℝ)) ^ 6 = 9312 := by
-  rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
-  norm_num
-
-/-- The product of the decays of the two layers is largest when they are equal. -/
-lemma cube_mul_le (first second : ℝ) (first_nonneg : 0 ≤ first) (second_nonneg : 0 ≤ second) :
-    (first / 291 * (second / 291)) ^ 3 ≤ ((first + second) / 582) ^ 6 := by
-  rw [show ((first + second) / 582) ^ 6 = (((first + second) / 582) ^ 2) ^ 3 by ring]
-  refine pow_le_pow_left₀ (by positivity) ?_ 3
-  nlinarith [sq_nonneg (first - second)]
-
-/-- **The labels of `a / b + c` cost two layers a weight decay of at least
-`6 · 97 · (97 · 96) ^ (1/6)`**, with any numbers of units and channels. -/
-theorem least_decay_two_layers
-    (fits : FitsQuotientSum numerator denominator write read summand out) :
-    6 * 97 * (97 * 96 : ℝ) ^ (1 / 6 : ℝ) ≤
-      weightDecay numerator denominator write + weightDecay read summand out := by
-  have hone := weightDecay_nonneg numerator denominator write
-  have htwo := weightDecay_nonneg read summand out
-  have h := (volume_of_fits_two_layers fits).1.trans (cube_mul_le _ _ hone htwo)
-  rw [← root_six] at h
-  have := le_of_pow_le_pow_left₀ (by norm_num) (by positivity) h
-  linarith
-
-/-- **In the cheapest two layers every unit computes its operation.** Each product
-`numerator j a · denominator j b` depends on `a / b` alone, and each product `summand u c · out u q`
-on `q - c` alone. -/
-theorem products_of_least_decay
-    (fits : FitsQuotientSum numerator denominator write read summand out)
-    (attained : weightDecay numerator denominator write + weightDecay read summand out =
-      6 * 97 * (97 * 96 : ℝ) ^ (1 / 6 : ℝ)) :
-    (∀ j, ∃ quotient : ZMod 97 → ℂ, ∀ a (b : (ZMod 97)ˣ),
-      numerator j a * denominator j b = quotient (a / b)) ∧
-    ∀ u, ∃ difference : ZMod 97 → ℂ, ∀ c q, summand u c * out u q = difference (q - c) := by
-  obtain ⟨hbound, hproducts⟩ := volume_of_fits_two_layers fits
-  refine hproducts (le_antisymm ?_ hbound)
-  refine (cube_mul_le _ _ (weightDecay_nonneg _ _ _) (weightDecay_nonneg _ _ _)).trans_eq ?_
-  rw [attained, ← root_six]
-  ring
 
 end Transformer.TwoBases.SelfFound

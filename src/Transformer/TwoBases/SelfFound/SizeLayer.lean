@@ -103,7 +103,7 @@ theorem volume_transpose_unitTable_le {frame : Matrix (A × B) ι ℂ}
     (hchain ▸ independent) hbudget
   rw [← hchain] at h
   refine ⟨h.1, fun attained j => ?_⟩
-  obtain ⟨-, combination, hcombination⟩ := h.2 attained
+  obtain ⟨-, ⟨combination, hcombination⟩, -⟩ := h.2 attained
   by_cases hj : left j = 0
   · exact ⟨0, fun a b => by simp [hj]⟩
   have hsize : (size (left j) : ℂ) ≠ 0 := by exact_mod_cast size_ne_zero.mpr hj

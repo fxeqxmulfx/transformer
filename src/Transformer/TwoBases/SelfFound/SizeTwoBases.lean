@@ -2,7 +2,7 @@ module
 
 public import Transformer.TwoBases.SelfFound.SizeDivision
 public import Transformer.TwoBases.SelfFound.SizePrune
-public import Transformer.TwoBases.SelfFound.SizeTwoDecay
+public import Transformer.TwoBases.SelfFound.SizeTwoLeast
 
 /-!
 # Weight decay finds the two bases of `a / b + c`

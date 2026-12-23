@@ -11,7 +11,6 @@ one operation.
 * `Carries` says that a unit is one given character.
 * `carries_unique`: in a layer of least weight decay two units never carry the same character.
 * `sum_conj_mul_unit`: what a unit contributes to the amplitude of a character.
-* `eq_of_mean_cube`: three nonnegative numbers with the least sum for their product are equal.
 -/
 
 @[expose] public section
@@ -28,27 +27,6 @@ none of the three is zero. -/
 def Carries (left right out : k → G → ℂ) (j : k) (character : AddChar G ℂ) : Prop :=
   left j 0 ≠ 0 ∧ right j 0 ≠ 0 ∧ out j 0 ≠ 0 ∧ (∀ x, left j x = left j 0 * character x) ∧
     (∀ x, right j x = right j 0 * character x) ∧ ∀ x, out j x = out j 0 * conj (character x)
-
-/-- Three numbers with the least sum for their product are equal. -/
-lemma eq_of_mean_cube {x y z mean : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) (hmean : 0 < mean)
-    (product : x * y * z = mean ^ 3) (sum : x + y + z = 3 * mean) :
-    x = mean ∧ y = mean ∧ z = mean := by
-  have hgap : (x + y + z) * ((x - y) ^ 2 + (y - z) ^ 2 + (z - x) ^ 2) ≤ 0 := by
-    have hidentity : (x + y + z) ^ 3 - 27 * (x * y * z) =
-        (x + y + z) * ((x - y) ^ 2 + (y - z) ^ 2 + (z - x) ^ 2) / 2 +
-          3 * (x * (y - z) ^ 2 + y * (z - x) ^ 2 + z * (x - y) ^ 2) := by ring
-    rw [product, sum] at hidentity
-    have hrest : 0 ≤ x * (y - z) ^ 2 + y * (z - x) ^ 2 + z * (x - y) ^ 2 := by positivity
-    rw [sum]
-    nlinarith
-  have hsquares : (x - y) ^ 2 + (y - z) ^ 2 + (z - x) ^ 2 ≤ 0 :=
-    nonpos_of_mul_nonpos_right hgap (by rw [sum]; positivity)
-  have hxy : x - y = 0 := by nlinarith [sq_nonneg (x - y), sq_nonneg (y - z), sq_nonneg (z - x)]
-  have hyz : y - z = 0 := by nlinarith [sq_nonneg (x - y), sq_nonneg (y - z), sq_nonneg (z - x)]
-  exact ⟨by linarith, by linarith, by linarith⟩
-
-example := eq_of_mean_cube (x := 1) (y := 1) (z := 1) (mean := 1) zero_le_one zero_le_one
-  zero_le_one one_pos (by norm_num) (by norm_num)
 
 variable [Fintype G]
 

@@ -18,7 +18,8 @@ norms. To bound the decay from below, follow a frame of `|ι|` columns through t
   inequality of the arithmetic and geometric means for the eigenvalues of the Gram matrix.
 * `exists_seen`: a matrix `layer` multiplies the volume of a frame by at most
   `(seen / |ι|) ^ |ι|`, where `seen` is the part of `‖layer‖²` that acts on the span of the frame.
-  When all of `‖layer‖²` is seen, every row of `layer` lies in that span.
+  When all of `‖layer‖²` is seen, every row of `layer` lies in that span, and when the bound is
+  attained, `layer` stretches the span by one factor in all directions.
 
 For two factors the same bound is the nuclear norm (`nuclearNorm_le_of_eq_mul`), and for three it
 is `productCost_le`; the volume handles any number of factors at once and says what happens when
@@ -60,29 +61,54 @@ lemma volume_of_gram {frame : Matrix a ι ℂ} {scale : ℝ}
 example : volume (1 : Matrix (Fin 2) (Fin 2) ℂ) = 1 ^ Fintype.card (Fin 2) :=
   volume_of_gram (by simp)
 
+/-- The Gram matrix of a frame through its eigenvalues. -/
+lemma volume_eq_prod (frame : Matrix a ι ℂ) :
+    volume frame = ∏ i, (isHermitian_conjTranspose_mul_self frame).eigenvalues i ∧
+      frobeniusSq frame = ∑ i, (isHermitian_conjTranspose_mul_self frame).eigenvalues i := by
+  constructor
+  · have h := volume_eq_det frame
+    rw [(isHermitian_conjTranspose_mul_self frame).det_eq_prod_eigenvalues] at h
+    exact Complex.ofReal_injective (h.trans (Complex.ofReal_prod _ _).symm)
+  · have h := trace_conjTranspose_mul_self frame
+    rw [(isHermitian_conjTranspose_mul_self frame).trace_eq_sum_eigenvalues] at h
+    exact Complex.ofReal_injective (h.symm.trans (Complex.ofReal_sum _ _).symm)
+
 /-- **A frame of given size has the largest volume when its columns are orthogonal and equal**:
-`volume frame ≤ (‖frame‖² / |ι|) ^ |ι|`. -/
+`volume frame ≤ (‖frame‖² / |ι|) ^ |ι|`, and at equality the Gram matrix is a multiple of `1`. -/
 theorem volume_le [Nonempty ι] (frame : Matrix a ι ℂ) :
-    volume frame ≤ (frobeniusSq frame / Fintype.card ι) ^ Fintype.card ι := by
+    volume frame ≤ (frobeniusSq frame / Fintype.card ι) ^ Fintype.card ι ∧
+    ((frobeniusSq frame / Fintype.card ι) ^ Fintype.card ι ≤ volume frame →
+      frameᴴ * frame = ((frobeniusSq frame / Fintype.card ι : ℝ) : ℂ) • 1) := by
   set gram := isHermitian_conjTranspose_mul_self frame
   have hnonneg : ∀ i, 0 ≤ gram.eigenvalues i := eigenvalues_conjTranspose_mul_self_nonneg frame
-  have hdet : volume frame = ∏ i, gram.eigenvalues i := by
-    have h := volume_eq_det frame
-    rw [gram.det_eq_prod_eigenvalues] at h
-    exact Complex.ofReal_injective (h.trans (Complex.ofReal_prod _ _).symm)
-  have htrace : frobeniusSq frame = ∑ i, gram.eigenvalues i := by
-    have h := trace_conjTranspose_mul_self frame
-    rw [gram.trace_eq_sum_eigenvalues] at h
-    exact Complex.ofReal_injective (h.symm.trans (Complex.ofReal_sum _ _).symm)
-  have hcard : (Fintype.card ι : ℝ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  obtain ⟨hdet, htrace⟩ := volume_eq_prod frame
+  have hcard : (0 : ℝ) < Fintype.card ι := by exact_mod_cast Fintype.card_pos
+  have hweights : ∑ _i : ι, (Fintype.card ι : ℝ)⁻¹ = 1 := by simp [hcard.ne']
   have hmean := Real.geom_mean_le_arith_mean_weighted Finset.univ
     (fun _ : ι => (Fintype.card ι : ℝ)⁻¹) gram.eigenvalues (fun _ _ => by positivity)
-    (by simp [hcard]) fun i _ => hnonneg i
+    hweights fun i _ => hnonneg i
+  have heq := Real.geom_mean_eq_arith_mean_weighted_iff_of_pos' Finset.univ
+    (fun _ : ι => (Fintype.card ι : ℝ)⁻¹) gram.eigenvalues (fun _ _ => by positivity)
+    hweights fun i _ => hnonneg i
   rw [← Finset.mul_sum, ← htrace, inv_mul_eq_div,
-    Real.finsetProd_rpow _ _ fun i _ => hnonneg i, ← hdet] at hmean
-  calc volume frame = (volume frame ^ ((Fintype.card ι : ℝ)⁻¹)) ^ Fintype.card ι := by
-        rw [Real.rpow_inv_natCast_pow (volume_nonneg frame) Fintype.card_ne_zero]
-    _ ≤ _ := pow_le_pow_left₀ (Real.rpow_nonneg (volume_nonneg frame) _) hmean _
+    Real.finsetProd_rpow _ _ fun i _ => hnonneg i, ← hdet] at hmean heq
+  have hpower : volume frame = (volume frame ^ ((Fintype.card ι : ℝ)⁻¹)) ^ Fintype.card ι := by
+    rw [Real.rpow_inv_natCast_pow (volume_nonneg frame) Fintype.card_ne_zero]
+  have hroot := Real.rpow_nonneg (volume_nonneg frame) (Fintype.card ι : ℝ)⁻¹
+  refine ⟨hpower.trans_le (pow_le_pow_left₀ hroot hmean _), fun attained => ?_⟩
+  have hvalues := heq.mp (le_antisymm hmean
+    (le_of_pow_le_pow_left₀ Fintype.card_ne_zero hroot (attained.trans_eq hpower)))
+  have hdiagonal := eigenvectorUnitary_conj gram
+  have hunitary := eigenvectorUnitary_mul_conjTranspose gram
+  set basis : Matrix ι ι ℂ := (gram.eigenvectorUnitary : Matrix ι ι ℂ)
+  have hscalar : (diagonal fun i => ((gram.eigenvalues i : ℝ) : ℂ)) =
+      ((frobeniusSq frame / Fintype.card ι : ℝ) : ℂ) • 1 := by
+    rw [smul_one_eq_diagonal]
+    exact congrArg diagonal (funext fun i => congrArg _ (hvalues i (Finset.mem_univ i)))
+  calc frameᴴ * frame = basis * basisᴴ * (frameᴴ * frame) * (basis * basisᴴ) := by
+        rw [hunitary, Matrix.one_mul, Matrix.mul_one]
+    _ = basis * (basisᴴ * (frameᴴ * frame) * basis) * basisᴴ := by simp only [Matrix.mul_assoc]
+    _ = _ := by rw [hdiagonal, hscalar, Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul, hunitary]
 
 /-- Independent columns span the same space as some orthonormal ones. -/
 lemma exists_orthonormal {frame : Matrix a ι ℂ}
@@ -124,30 +150,40 @@ lemma frobeniusSq_sub_mul (layer : Matrix b a ℂ) {orthonormal : Matrix a ι �
   exact_mod_cast htrace
 
 /-- **A matrix adds volume only with the part of its size that acts on the frame.** When all of it
-does, every row of the matrix is a combination of the columns of the frame. -/
+does, every row of the matrix is a combination of the columns of the frame. When the volume grows as
+much as the part allows, the matrix stretches the whole span of the frame alike. -/
 theorem exists_seen [Nonempty ι] (layer : Matrix b a ℂ) {frame : Matrix a ι ℂ}
     (independent : Function.Injective frame.mulVec) :
     ∃ seen : ℝ, 0 ≤ seen ∧ seen ≤ frobeniusSq layer ∧
       volume (layer * frame) ≤ volume frame * (seen / Fintype.card ι) ^ Fintype.card ι ∧
+      (volume frame * (seen / Fintype.card ι) ^ Fintype.card ι ≤ volume (layer * frame) →
+        (layer * frame)ᴴ * (layer * frame) = ((seen / Fintype.card ι : ℝ) : ℂ) • (frameᴴ * frame)) ∧
       (seen = frobeniusSq layer → ∃ combination : Matrix ι b ℂ, layerᴴ = frame * combination) := by
   obtain ⟨orthonormal, change, back, gram, hframe, hback, hvolume⟩ := exists_orthonormal independent
   have hloss := frobeniusSq_sub_mul layer gram
-  refine ⟨frobeniusSq (layer * orthonormal), frobeniusSq_nonneg _, ?_, ?_, fun heq => ?_⟩
+  have hgram : (layer * frame)ᴴ * (layer * frame) =
+      changeᴴ * ((layer * orthonormal)ᴴ * (layer * orthonormal)) * change := by
+    rw [hframe]
+    simp only [conjTranspose_mul, Matrix.mul_assoc]
+  have hgrows : volume (layer * frame) = volume frame * volume (layer * orthonormal) := by
+    have h := volume_eq_det (layer * frame)
+    rw [hgram, det_mul, det_mul, ← volume_eq_det, det_conjTranspose, mul_right_comm,
+      Complex.star_def, Complex.conj_mul'] at h
+    rw [hvolume]
+    exact_mod_cast h
+  refine ⟨frobeniusSq (layer * orthonormal), frobeniusSq_nonneg _, ?_, ?_, fun h => ?_, fun h => ?_⟩
   · have := frobeniusSq_nonneg (layerᴴ - orthonormal * (orthonormalᴴ * layerᴴ))
     linarith
-  · have h : volume (layer * frame) = volume frame * volume (layer * orthonormal) := by
-      have hgram : (layer * frame)ᴴ * (layer * frame) =
-          changeᴴ * ((layer * orthonormal)ᴴ * (layer * orthonormal)) * change := by
-        rw [hframe]
-        simp only [conjTranspose_mul, Matrix.mul_assoc]
-      have h := volume_eq_det (layer * frame)
-      rw [hgram, det_mul, det_mul, ← volume_eq_det, det_conjTranspose, mul_right_comm,
-        Complex.star_def, Complex.conj_mul'] at h
-      rw [hvolume]
-      exact_mod_cast h
-    rw [h]
-    exact mul_le_mul_of_nonneg_left (volume_le _) (volume_nonneg _)
-  · rw [heq, sub_self] at hloss
+  · rw [hgrows]
+    exact mul_le_mul_of_nonneg_left (volume_le _).1 (volume_nonneg _)
+  · rw [hgrows] at h
+    rw [hgram, (volume_le _).2 (le_of_mul_le_mul_left h (volume_pos independent)), Matrix.mul_smul,
+      Matrix.mul_one, Matrix.smul_mul]
+    congr 1
+    calc changeᴴ * change = changeᴴ * (orthonormalᴴ * orthonormal) * change := by
+          rw [gram, Matrix.mul_one]
+      _ = frameᴴ * frame := by rw [hframe]; simp only [conjTranspose_mul, Matrix.mul_assoc]
+  · rw [h, sub_self] at hloss
     refine ⟨back * (orthonormalᴴ * layerᴴ), ?_⟩
     rw [← Matrix.mul_assoc, ← hback]
     exact sub_eq_zero.mp (eq_zero_of_frobeniusSq_eq_zero hloss)
