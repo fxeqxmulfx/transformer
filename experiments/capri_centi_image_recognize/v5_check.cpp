@@ -1,11 +1,11 @@
-// centi-v3-cuda-check: centi-v3-cuda (v3_cuda.hpp, plain CUDA) against centi-v3 (v3.hpp, LibTorch) in
+// centi-v5-check: centi-v5 (v5.hpp, plain CUDA) against centi-v3 (v3.hpp, LibTorch) in
 // FP64. The same weights and images go to both: the canvas and the rows of both orders, the batch gradient
 // with and without modality normalization, the losses of both orders, recognition, one AdamW step and a
 // checkpoint read back; and the drawings of the sampler reread by the reference. All of it for versions 3, 4 and 5 of
 // the model, whose block the reference has too (centi_v3::Model::version).
 #include "records.hpp"
 #include "v3.hpp"
-#include "v3_cuda.hpp"
+#include "v5.hpp"
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -57,18 +57,18 @@ double max_gap(const std::vector<float> &a, const std::vector<double> &b) {
 void check_canvas() {
     for (auto [H, W] : std::vector<std::pair<int, int>>{{128, 128}, {20, 27}, {17, 24}, {1, 1}, {9, 40}, {40, 9}}) {
         centi_v3::Canvas t(H, W, torch::kCPU);
-        v3cuda::Canvas c(H, W);
+        centi_v5::Canvas c(H, W);
         require(c.Hc == t.Hc && c.Wc == t.Wc && c.ay == t.ay && c.ax == t.ax && c.tiles == t.tiles, "Canvas sizes differ");
         require(c.at == ints(t.at) && c.yx == ints(t.yx) && c.walk == ints(t.walk) && c.local == ints(t.local) &&
                     widen(c.fresh) == ints(t.fresh),
                 "Canvas walks differ");
         auto images = sparse_images(1, H, W);
-        std::vector<uint8_t> mine(size_t(c.tiles) * v3cuda::P);
+        std::vector<uint8_t> mine(size_t(c.tiles) * centi_v5::P);
         c.tiles_of(images.data_ptr<uint8_t>(), mine.data());
         require(widen(mine) == ints(t.tiles_of(images)), "Tiles differ");
         for (bool drawing : {false, true}) {
             centi_v3::Layout lay(t, drawing, torch::kFloat64);
-            v3cuda::Order o(c, drawing);
+            centi_v5::Order o(c, drawing);
             require(o.N == lay.N && o.L == lay.L && o.text == lay.text && widen(lay.tokens) == o.tokens &&
                         o.imageTargets == lay.imageTargets,
                     "Orders differ");
@@ -79,7 +79,7 @@ void check_canvas() {
             for (size_t i = 0; i < rows.size(); ++i)
                 require(o.target[rows[i]] == targets[i], "Targets differ"), listed[rows[i]] = 1;
             for (int r = 0; r < o.L; ++r)
-                require(listed[r] || (o.target[r] == v3cuda::Tile && o.N <= r && r < o.N + c.tiles), "Targets differ");
+                require(listed[r] || (o.target[r] == centi_v5::Tile && o.N <= r && r < o.N + c.tiles), "Targets differ");
         }
     }
     std::cout << "canvas and orders agree with centi-v3 on six sizes\n";
@@ -87,10 +87,10 @@ void check_canvas() {
 
 struct Case {
     centi_v3::Config cfg;
-    int H, W, B, micro, chunk;
+    int H, W, B, micro, chunk, forkTiles = 0;
 };
 
-// One case: the reference in FP64 and centi-v3-cuda in FP32 from the same weights.
+// One case: the reference in FP64 and centi-v5 in FP32 from the same weights.
 void check_case(const Case &k, int version) {
     auto o64 = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(13);
@@ -107,13 +107,13 @@ void check_case(const Case &k, int version) {
     auto images = sparse_images(k.B, k.H, k.W);
     auto labels = torch::randint(0, 10, {k.B}, torch::kInt64);
     const std::vector<int> labelInts = ints(labels);
-    v3cuda::Config cfg{int(k.cfg.d), int(k.cfg.heads), int(k.cfg.depth), int(k.cfg.inner), int(k.cfg.loops),
+    centi_v5::Config cfg{int(k.cfg.d), int(k.cfg.heads), int(k.cfg.depth), int(k.cfg.inner), int(k.cfg.loops),
                        version};
-    v3cuda::Net *net = v3cuda::create(cfg, k.H, k.W, k.micro, k.chunk, 1);
+    centi_v5::Net *net = centi_v5::create(cfg, k.H, k.W, k.micro, k.chunk, 1, k.forkTiles);
     auto params = m.parameters();
-    v3cuda::set_parameters(net, flat(params));
+    centi_v5::set_parameters(net, flat(params));
     std::cout << "version=" << version << " d=" << cfg.d << " heads=" << cfg.heads << " depth=" << cfg.depth << " loops=" << cfg.loops << " "
-              << k.H << "x" << k.W << " B=" << k.B << ":";
+              << k.H << "x" << k.W << " B=" << k.B << " fork_tiles=" << k.forkTiles << ":";
     for (bool modalityNorm : {false, true})
         for (bool tf32 : {false, true}) {
             for (auto &p : params)
@@ -125,9 +125,9 @@ void check_case(const Case &k, int version) {
                 grads.push_back(p.grad());
             const auto want = flat64(grads);
             auto sums = ref.sums.cpu();
-            v3cuda::tf32(net, tf32);
-            auto got = v3cuda::gradient(net, images.data_ptr<uint8_t>(), labelInts.data(), k.B, modalityNorm);
-            const double gap = max_gap(v3cuda::gradient_values(net), want), scale = max_abs(want);
+            centi_v5::tf32(net, tf32);
+            auto got = centi_v5::gradient(net, images.data_ptr<uint8_t>(), labelInts.data(), k.B, modalityNorm);
+            const double gap = max_gap(centi_v5::gradient_values(net), want), scale = max_abs(want);
             double lossGap = 0, normGap = 0; // relative: the four losses, the two gradient norms
             for (int i = 0; i < (modalityNorm ? 6 : 4); ++i) {
                 const double want = sums[i].item<double>(), gap = std::abs(got.sums[i] - want) / std::abs(want);
@@ -139,7 +139,26 @@ void check_case(const Case &k, int version) {
             require(gap < (tf32 ? 3e-2 : 1e-4) * scale && lossGap < (tf32 ? 3e-3 : 1e-5) && normGap < (tf32 ? 3e-2 : 1e-4),
                     "Batch gradient differs from FP64");
         }
-    v3cuda::tf32(net, false);
+    // The same products in BF16: the error of the format, 2⁻⁹ an operand.
+    centi_v5::tf32(net, true), centi_v5::bf16(net, true);
+    {
+        for (auto &p : params)
+            p.mutable_grad() = torch::Tensor();
+        auto ref = centi_v3::accumulate_update(m, c, rec, drawing, images.to(torch::kCUDA), labels.to(torch::kCUDA), 2, false, 5);
+        std::vector<torch::Tensor> grads;
+        for (auto &p : params)
+            grads.push_back(p.grad());
+        const auto want = flat64(grads);
+        centi_v5::gradient(net, images.data_ptr<uint8_t>(), labelInts.data(), k.B, false);
+        const auto got = centi_v5::gradient_values(net);
+        double error = 0, square = 0;
+        for (size_t i = 0; i < want.size(); ++i)
+            error += (got[i] - want[i]) * (got[i] - want[i]), square += want[i] * want[i];
+        const double gap = max_gap(got, want), scale = max_abs(want);
+        std::cout << " [bf16 gradient " << gap << " of " << scale << ", ‖error‖/‖gradient‖ " << std::sqrt(error / square) << "]";
+        require(gap < 0.1 * scale && error < 0.01 * square, "The gradient in BF16 is far from FP64");
+    }
+    centi_v5::bf16(net, false), centi_v5::tf32(net, false);
     // Losses of both orders and recognition.
     double worst = 0;
     {
@@ -149,14 +168,14 @@ void check_case(const Case &k, int version) {
         auto y = labels.to(torch::kCUDA);
         for (const centi_v3::Layout *lay : {&rec, &drawing}) {
             auto want = centi_v3::losses(m, *lay, centi_v3::stream(m, *lay, tiles, y, rows, true), tiles, y);
-            auto got = v3cuda::losses(net, images.data_ptr<uint8_t>(), labelInts.data(), k.B, lay->drawing);
+            auto got = centi_v5::losses(net, images.data_ptr<uint8_t>(), labelInts.data(), k.B, lay->drawing);
             const double t = want.text.sum().item<double>(), i = want.image.sum().item<double>();
             worst = std::max({worst, std::abs(got.first - t) / t, std::abs(got.second - i) / i});
         }
         std::cout << " losses " << worst;
         require(worst < 1e-5, "Losses differ from FP64");
         auto want = centi_v3::recognize(m, c, rec, images.to(torch::kCUDA), 5).cpu();
-        auto got = v3cuda::recognize(net, images.data_ptr<uint8_t>(), k.B);
+        auto got = centi_v5::recognize(net, images.data_ptr<uint8_t>(), k.B);
         auto flatWant = want.view({-1});
         double gap = 0, scale = 0;
         for (int64_t i = 0; i < flatWant.numel(); ++i) {
@@ -168,11 +187,11 @@ void check_case(const Case &k, int version) {
     }
     // One AdamW step from zero moments, by its formula in FP64.
     {
-        auto p0 = v3cuda::parameters(net), g = v3cuda::gradient_values(net);
-        const auto sizes = v3cuda::parameter_sizes(net);
+        auto p0 = centi_v5::parameters(net), g = centi_v5::gradient_values(net);
+        const auto sizes = centi_v5::parameter_sizes(net);
         const double lr = 0.01;
-        v3cuda::adamw(net, lr);
-        auto p1 = v3cuda::parameters(net);
+        centi_v5::adamw(net, lr);
+        auto p1 = centi_v5::parameters(net);
         double gap = 0;
         size_t at = 0;
         for (const auto &[name, count] : sizes) {
@@ -184,33 +203,33 @@ void check_case(const Case &k, int version) {
             }
         }
         std::cout << ", adamw " << gap;
-        require(gap < 1e-6 && v3cuda::adam_steps(net) == 1, "AdamW step differs");
+        require(gap < 1e-6 && centi_v5::adam_steps(net) == 1, "AdamW step differs");
         // A checkpoint read back.
-        const auto path = (std::filesystem::temp_directory_path() / "centi-v3-cuda-check.ckpt").string();
+        const auto path = (std::filesystem::temp_directory_path() / "centi-v5-check.ckpt").string();
         const std::vector<int64_t> options{cfg.d, cfg.heads, cfg.depth, cfg.inner, cfg.loops, 7};
-        v3cuda::save(net, path, options);
-        v3cuda::Net *back = v3cuda::create(cfg, k.H, k.W, k.micro, k.chunk, 2);
-        v3cuda::load(back, path, options, true);
-        require(v3cuda::parameters(back) == p1 && v3cuda::adam_steps(back) == 1, "Checkpoint differs");
-        v3cuda::destroy(back);
+        centi_v5::save(net, path, options);
+        centi_v5::Net *back = centi_v5::create(cfg, k.H, k.W, k.micro, k.chunk, 2);
+        centi_v5::load(back, path, options, true);
+        require(centi_v5::parameters(back) == p1 && centi_v5::adam_steps(back) == 1, "Checkpoint differs");
+        centi_v5::destroy(back);
         // Another version does not take the checkpoint: its weights have the same shapes and another meaning.
         cfg.version = version == 5 ? 4 : 5, cfg.loops = 1;
-        v3cuda::Net *other = v3cuda::create(cfg, k.H, k.W, k.micro, k.chunk, 2);
+        centi_v5::Net *other = centi_v5::create(cfg, k.H, k.W, k.micro, k.chunk, 2);
         bool refused = false;
         try {
-            v3cuda::load(other, path, options, false);
+            centi_v5::load(other, path, options, false);
         } catch (const std::exception &) {
             refused = true;
         }
         require(refused, "A checkpoint of another version was read");
-        v3cuda::destroy(other);
+        centi_v5::destroy(other);
         std::filesystem::remove(path);
     }
     std::cout << '\n';
-    v3cuda::destroy(net);
+    centi_v5::destroy(net);
 }
 
-// The sampler (v3cuda::draw) reread by the reference in FP64, which reads the drawn images in the drawing order: the
+// The sampler (centi_v5::draw) reread by the reference in FP64, which reads the drawn images in the drawing order: the
 // ln p it reports against those of the reference at the pixels it sampled, and the sum of ln p + entropy over all
 // pixels against its spread, whose mean is 0 only if each pixel is drawn from the distribution it was charged for.
 void check_draw(const centi_v3::Config &shape, int version, int H, int W, bool tf32) {
@@ -226,15 +245,15 @@ void check_draw(const centi_v3::Config &shape, int version, int H, int W, bool t
     // only copy the pixel before.
     auto rows = m.emb.narrow(0, centi_v3::pixel(0), 256);
     rows.copy_(rows[0] + 0.1 * rows);
-    const v3cuda::Config config{int(shape.d), int(shape.heads), int(shape.depth), int(shape.inner), int(shape.loops), version};
-    v3cuda::Net *net = v3cuda::create(config, H, W, 4, 16, 1);
-    v3cuda::set_parameters(net, flat(m.parameters()));
-    v3cuda::tf32(net, tf32);
+    const centi_v5::Config config{int(shape.d), int(shape.heads), int(shape.depth), int(shape.inner), int(shape.loops), version};
+    centi_v5::Net *net = centi_v5::create(config, H, W, 4, 16, 1);
+    centi_v5::set_parameters(net, flat(m.parameters()));
+    centi_v5::tf32(net, tf32);
     const std::vector<int> digits{3, 7, 0, 7, 9};
     const int64_t count = digits.size();
-    const auto drawn = v3cuda::draw(net, digits, 5), again = v3cuda::draw(net, digits, 5), other = v3cuda::draw(net, digits, 6);
+    const auto drawn = centi_v5::draw(net, digits, 5), again = centi_v5::draw(net, digits, 5), other = centi_v5::draw(net, digits, 6);
     require(drawn.images == again.images && drawn.images != other.images, "The seed decides the drawings");
-    v3cuda::destroy(net);
+    centi_v5::destroy(net);
     centi_v3::Canvas c(H, W, torch::kCUDA);
     centi_v3::Layout layout(c, true, o64);
     auto images = torch::from_blob(const_cast<uint8_t *>(drawn.images.data()), {count, H, W}, torch::kUInt8).to(torch::kCUDA);
@@ -284,6 +303,12 @@ int main(int argc, char **argv) try {
                     check_case(k, version);
     if (runs("wide")) {
         check_case(Case{{32, 4, 3, 48, 1}, 20, 27, 5, 3, 4}, 5); // heads of 8 channels
+    // The forks a few tiles at a time, the last group smaller, one tile at a time, and with rows wider than the
+    // fused kernels take.
+    check_case(Case{{64, 4, 4, 128, 1}, 20, 27, 5, 2, 7, 4}, 3);
+    check_case(Case{{64, 4, 4, 128, 1}, 20, 27, 5, 2, 7, 4}, 5);
+    check_case(Case{{64, 4, 2, 128, 1}, 20, 27, 3, 2, 7, 1}, 5);
+    check_case(Case{{256, 16, 4, 512, 1}, 20, 27, 5, 2, 7, 4}, 5);
     }
     if (runs("draw")) {
         // Images with padding and, at 25 x 25 and 9 x 9, without: the first pixel is then drawn too.
@@ -293,7 +318,7 @@ int main(int argc, char **argv) try {
                     check_draw({64, 4, 4, 128, 1}, version, H, W, tf32);
         check_draw({32, 4, 3, 48, 1}, 5, 20, 27, true);
     }
-    std::cout << "centi-v3-cuda agrees with centi-v3 in FP64 on versions 3, 4 and 5" << (only.empty() ? "" : ": " + only)
+    std::cout << "centi-v5 agrees with centi-v3 in FP64 on versions 3, 4 and 5" << (only.empty() ? "" : ": " + only)
               << '\n';
     return 0;
 } catch (const std::exception &e) {

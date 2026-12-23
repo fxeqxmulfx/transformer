@@ -30,18 +30,18 @@ foreach(target centi-two-pass centi-v2 centi-v3)
   endforeach()
 endforeach()
 
-# The two-pass model of model_v3.md in plain CUDA: cuBLAS and kernels, no LibTorch; with --model 4 or 5 that of
-# model_v4.md or model_v5.md.
-add_executable(centi-v3-cuda v3_cuda_main.cpp v3_cuda.cu v3_ffn.cu v3_qkv.cu v3_out.cu v3_wgrad.cu v3_logits.cu
+# Capri-Centi v5, the two-pass model of model_v5.md, in plain CUDA: cuBLAS and kernels, no LibTorch; with --model 3
+# or 4 that of model_v3.md or model_v4.md.
+add_executable(centi-v5 v5_main.cpp v5.cu v5_ffn.cu v5_qkv.cu v5_out.cu v5_wgrad.cu v5_logits.cu
                two_pass_attention.cu two_pass_mma.cu flash_mma.cu two_pass_rows.cu)
-target_link_libraries(centi-v3-cuda PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
+target_link_libraries(centi-v5 PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
 # Its check against centi-v3 in FP64.
-add_executable(centi-v3-cuda-check v3_cuda_check.cpp v3_cuda.cu v3_ffn.cu v3_qkv.cu v3_out.cu v3_wgrad.cu v3_logits.cu
+add_executable(centi-v5-check v5_check.cpp v5.cu v5_ffn.cu v5_qkv.cu v5_out.cu v5_wgrad.cu v5_logits.cu
                v3_model.cpp ${KERNELS})
-target_include_directories(centi-v3-cuda-check SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
-target_link_libraries(centi-v3-cuda-check PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
+target_include_directories(centi-v5-check SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
+target_link_libraries(centi-v5-check PRIVATE CUDA::cudart CUDA::cublas PNG::PNG)
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
-  target_link_libraries(centi-v3-cuda-check PRIVATE "${${component}_library}")
+  target_link_libraries(centi-v5-check PRIVATE "${${component}_library}")
 endforeach()
 
 # The grouped attention kernels against the one-row kernels, bit for bit, the tensor-core kernels against
@@ -49,12 +49,17 @@ endforeach()
 add_executable(centi-attention-check attention_check.cu two_pass_attention.cu two_pass_mma.cu flash_mma.cu)
 target_link_libraries(centi-attention-check PRIVATE CUDA::cudart)
 
-# The fused row kernels and weight gradients of centi-v3-cuda against FP64 references with TF32 operands,
+# The fused row kernels and weight gradients of centi-v5 against FP64 references with TF32 operands,
 # and their speed (--time).
-add_executable(centi-fused-check fused_check.cu v3_ffn.cu v3_qkv.cu v3_out.cu v3_wgrad.cu v3_logits.cu)
+add_executable(centi-fused-check fused_check.cu v5_ffn.cu v5_qkv.cu v5_out.cu v5_wgrad.cu v5_logits.cu)
 target_link_libraries(centi-fused-check PRIVATE CUDA::cudart)
 
 # The attention alone with its scores divided by √16 in one pass (flash_mma.cu) instead of by their RMS:
 # against FP64, and its speed against two_pass_mma.cu (--time).
 add_executable(centi-flash-bench flash_bench.cu flash_mma.cu two_pass_mma.cu)
 target_link_libraries(centi-flash-bench PRIVATE CUDA::cudart)
+
+# Every kernel of centi-v5 once on small images, without LibTorch: the program to run under compute-sanitizer.
+add_executable(centi-v5-smoke v5_smoke.cpp v5.cu v5_ffn.cu v5_qkv.cu v5_out.cu v5_wgrad.cu v5_logits.cu
+               two_pass_attention.cu two_pass_mma.cu flash_mma.cu two_pass_rows.cu)
+target_link_libraries(centi-v5-smoke PRIVATE CUDA::cudart CUDA::cublas)

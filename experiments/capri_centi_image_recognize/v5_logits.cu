@@ -1,17 +1,17 @@
-// The output of the forks of centi-v3-cuda on tensor cores, for width 64: the logits Z = X tableᵀ over the
+// The output of the forks of centi-v5 on tensor cores, for width 64: the logits Z = X tableᵀ over the
 // V = 272 tokens, their cross-entropy with the targets and its gradient, in one kernel. The cuBLAS product
 // wrote Z and the cross-entropy kernel read it and wrote the gradient over it; here Z stays in registers, and
 // only the gradient w (softmax(Z) − onehot) is written, w = wText for a text target, else wImage. A row
 // without a target (−1) gets a zero gradient and no loss. The product is in TF32 with FP32 sums like cuBLAS's;
-// the softmax follows the cross-entropy kernel of v3_cuda.cu. The layouts are those of row_products.cuh.
+// the softmax follows the cross-entropy kernel of v5.cu. The layouts are those of row_products.cuh.
 #include "row_products.cuh"
-#include "v3_cuda.hpp"
+#include "v5.hpp"
 #include <algorithm>
 #include <cuda_runtime.h>
 
 namespace {
 using namespace rowmma;
-using v3cuda::END_TEXT, v3cuda::TEXT, v3cuda::V;
+using centi_v5::END_TEXT, centi_v5::TEXT, centi_v5::V;
 constexpr int Warps = 8, Tile = 16, Pairs = V / 16;
 static_assert(Pairs * 16 == V, "the tokens fill pairs of n-tiles");
 constexpr int Frags = 8 * Pairs * 32; // float4 B fragments of tableᵀ
@@ -96,9 +96,9 @@ __global__ void __launch_bounds__(Warps * 32, 1)
 int blocks_for(long R) { return int(std::min<long>(multiprocessors(), ((R + Tile - 1) / Tile + Warps - 1) / Warps)); }
 } // namespace
 
-bool v3_logits_fits(int d) { return d == D; }
+bool v5_logits_fits(int d) { return d == D; }
 
-void v3_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
+void v5_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
                double *sums, cudaStream_t stream) {
     constexpr int bytes = Frags * sizeof(float4);
     static const cudaError_t set = cudaFuncSetAttribute(logits_ce, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);

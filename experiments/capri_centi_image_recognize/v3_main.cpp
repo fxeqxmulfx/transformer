@@ -141,8 +141,8 @@ void read_floats(std::ifstream &in, const std::vector<Tensor> &tensors, const st
         t.view({-1}).copy_(host);
     }
 }
-// A checkpoint of centi-v3-cuda, run/model.bin, as run/model.pt: the same options, step count,
-// parameters and AdamW moments. centi-v3-cuda keeps its parameters and moments as floats in the order of
+// A checkpoint of centi-v5, run/model.bin, as run/model.pt: the same options, step count,
+// parameters and AdamW moments. centi-v5 keeps its parameters and moments as floats in the order of
 // Model::parameters(), each flattened, after "CV3C", the number of options, the options and the step count.
 int import_checkpoint(const Options &o) {
     require(!o.run.empty(), "Supply --run DIR");
@@ -151,7 +151,7 @@ int import_checkpoint(const Options &o) {
     std::ifstream in(from, std::ios::binary);
     char magic[4];
     in.read(magic, 4);
-    require(in && std::string(magic, 4) == "CV3C", "Not a centi-v3-cuda checkpoint: " + from);
+    require(in && std::string(magic, 4) == "CV3C", "Not a centi-v5 checkpoint: " + from);
     int64_t count = 0;
     in.read(reinterpret_cast<char *>(&count), 8);
     require(in && count == 10, "Unexpected options in " + from);

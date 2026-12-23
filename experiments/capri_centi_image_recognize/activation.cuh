@@ -1,4 +1,4 @@
-// The activation f between W_up and W_down, for v3_cuda.cu and v3_ffn.cu: SiLU, u σ(u), of model_v3.md and
+// The activation f between W_up and W_down, for v5.cu and v5_ffn.cu: SiLU, u σ(u), of model_v3.md and
 // model_v4.md, or Bounded, c tanh(u / c) σ(u) with c = 6, of model_v5.md: SiLU near 0, and |f(u)| < c.
 #pragma once
 

@@ -1,5 +1,5 @@
-// Products of rows of 64 with small weights on tensor cores, for the fused row kernels of centi-v3-cuda
-// (v3_ffn.cu, v3_qkv.cu, v3_out.cu): a warp takes 16 rows, a block keeps the weights in shared memory as
+// Products of rows of 64 with small weights on tensor cores, for the fused row kernels of centi-v5
+// (v5_ffn.cu, v5_qkv.cu, v5_out.cu): a warp takes 16 rows, a block keeps the weights in shared memory as
 // the B fragments of its products, rounded to TF32. The products choose the order of their sums and of their
 // 64-wide outputs so that no value has to change lanes (see tensor_core.cuh for g and t):
 // - a row of 64 sits in lane t as the four float4 at columns 16q + 4t, q < 4;
@@ -15,7 +15,7 @@
 
 namespace rowmma {
 constexpr int D = 64;
-constexpr float Eps = 1e-5f; // as in v3_cuda.cu
+constexpr float Eps = 1e-5f; // as in v5.cu
 
 __device__ inline float rounded(float x) { return __uint_as_float(tf32(x)); }
 __device__ inline int kappa(int s, int t) { return 16 * (s / 2) + 4 * t + 2 * (s % 2); }

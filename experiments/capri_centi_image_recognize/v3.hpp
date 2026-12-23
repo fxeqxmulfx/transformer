@@ -59,7 +59,7 @@ struct Layout {
 struct Model : torch::nn::Module {
     Config cfg;
     bool referenceAttention = false;
-    // 3, or the block of model_v4.md (4) or model_v5.md (5), for the check of centi-v3-cuda: q and k each over its
+    // 3, or the block of model_v4.md (4) or model_v5.md (5), for the check of centi-v5: q and k each over its
     // own RMS, scores over √dh, and with 5 bounded-silu.
     int version = 3;
     Tensor emb, delta;

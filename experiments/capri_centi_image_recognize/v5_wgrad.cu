@@ -1,4 +1,4 @@
-// The weight gradients of a block of centi-v3-cuda on tensor cores: C[M, N] += Aᵀ B over K rows, A [K, M]
+// The weight gradients of a block of centi-v5 on tensor cores: C[M, N] += Aᵀ B over K rows, A [K, M]
 // and B [K, N] row-major, for the four shapes of width 64 and inner width 128, in TF32 with FP32 sums like
 // the cuBLAS product they replace. cuBLAS takes 128 × 128 tiles for these thin outputs and needs twice the
 // time the bytes do for 64 × 192 and 64 × 64. Here a block streams a contiguous share of the rows through
@@ -135,14 +135,14 @@ template <class S> void launch(const float *A, const float *B, float *C, long K,
 }
 } // namespace
 
-bool v3_wgrad_fits(int M, int N) {
+bool v5_wgrad_fits(int M, int N) {
     return (M == 64 && (N == 64 || N == 128 || N == 192)) || (M == 128 && N == 64);
 }
 
-long v3_wgrad_work() { return std::max({work_of<Qkv>(), work_of<Square>(), work_of<Up>(), work_of<Down>()}); }
+long v5_wgrad_work() { return std::max({work_of<Qkv>(), work_of<Square>(), work_of<Up>(), work_of<Down>()}); }
 
-// A, B on 16 bytes; work of v3_wgrad_work() floats.
-void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream) {
+// A, B on 16 bytes; work of v5_wgrad_work() floats.
+void v5_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream) {
     if (K <= 0)
         return;
     if (M == 128)

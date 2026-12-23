@@ -1,4 +1,4 @@
-// The attention's output product of a block of centi-v3-cuda on tensor cores, for width 64:
+// The attention's output product of a block of centi-v5 on tensor cores, for width 64:
 // Y = X + γ rms(att W_O) and its backward pass, in TF32 with FP32 sums like the cuBLAS product it replaces.
 // The forward kernel writes only Y; the backward kernel recomputes O = att W_O and writes the gradient t of
 // O, which the weight gradient reads (that product stays in cuBLAS), and ∂L/∂att = t W_Oᵀ. att, X, Y, ∂L/∂Y,
@@ -98,14 +98,14 @@ template <class Kernel> int blocks_for(Kernel kernel, long R) {
 }
 } // namespace
 
-bool v3_out_fits(int d) { return d == D; }
+bool v5_out_fits(int d) { return d == D; }
 
-void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream) {
+void v5_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream) {
     if (R > 0)
         out_forward<<<blocks_for(out_forward, R), Warps * 32, 0, stream>>>(att, X, W, Y, R, gamma);
 }
 
-void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
+void v5_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
                      cudaStream_t stream) {
     if (R > 0)
         out_backward<<<blocks_for(out_backward, R), Warps * 32, 0, stream>>>(att, W, dY, T, dAtt, R, gamma);

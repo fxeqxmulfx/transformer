@@ -1,16 +1,16 @@
 #pragma once
-// centi-v3-cuda: the two-pass model of `model_v3.md` (as centi-v3 implements it with LibTorch) trained
-// in plain CUDA: cuBLAS for the matrix products, the kernels of two_pass_attention.cu for the attention,
-// the RMS kernels of two_pass_rows.cu and kernels of its own for the rest, every backward pass written
-// out. No LibTorch. Section numbers in comments refer to model_v3.md. With Config::version 4 or 5 the model is
-// that of model_v4.md or model_v5.md, which differ from model_v3.md in the block alone: q and k each over its own
-// RMS, the scores divided by √dh and not by their RMS, no loop over the middle blocks, and in model_v5.md
-// bounded-silu, 6 tanh(u / 6) σ(u), in place of SiLU.
+// centi-v5: Capri-Centi v5, the two-pass model of `model_v5.md` of the capri_centi notes, trained in plain CUDA:
+// cuBLAS for the matrix products, the kernels of two_pass_attention.cu for the attention, the RMS kernels of
+// two_pass_rows.cu and kernels of its own for the rest, every backward pass written out. No LibTorch. Section
+// numbers in comments refer to model_v5.md, and hold in model_v3.md too. Config::version 3 or 4 takes the model of
+// model_v3.md or model_v4.md, which differ in the block alone. Version 4 has SiLU in place of bounded-silu,
+// 6 tanh(u / 6) σ(u); version 3 also normalizes q and k of a head together, divides the scores by their RMS in place
+// of √dh, and may loop over the middle blocks.
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace v3cuda {
+namespace centi_v5 {
 // §0: the tile side and the vocabulary.
 inline constexpr int s = 9, P = s * s;
 inline constexpr int TEXT = 0, END_TEXT = 11, IMAGE = 12, END_IMAGE = 269, MEDIUM_IMAGE = 270, EOS = 271, V = 272;
@@ -19,7 +19,7 @@ inline constexpr int pixel(int v) { return IMAGE + 1 + v; } // pixel token: byte
 inline constexpr int Tile = -1, Digit = -2;
 
 struct Config {
-    int d = 64, heads = 4, depth = 4, inner = 128, loops = 1, version = 3;
+    int d = 1024, heads = 64, depth = 4, inner = 2048, loops = 1, version = 5;
 };
 
 // §1: the canvas of background 255 around an H × W image, ny × nx tiles of s × s in one snake. A
@@ -53,8 +53,9 @@ struct Order {
 struct Net;
 // A model of width d etc. for images of the canvas c: Emb, W ~ N(0, 1/d), W_down ~ N(0, 1/I), δ = 0,
 // κ = 1, drawn from a Mersenne Twister with `seed`. Pass 2 runs at most `micro` examples at a time, and
-// pass 1 at most `chunk` distinct tiles.
-Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed);
+// pass 1 at most `chunk` distinct tiles. The forks of a micro-batch run forkTiles tiles of each example at a time
+// (0: all at once), which bounds the memory of a wide model: the gradient is the same up to the order of its sums.
+Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed, int forkTiles = 0);
 void destroy(Net *net);
 const Canvas &canvas(const Net *net);
 const Order &order(const Net *net, bool drawing);
@@ -78,9 +79,12 @@ std::vector<float> gradient_values(const Net *net);
 // §9: one AdamW step by g at rate lr: β1 = 0.9, β2 = 0.98, ε = 10⁻⁸, decay 0.1 but on δ and κ.
 void adamw(Net *net, double lr);
 int64_t adam_steps(const Net *net);
-// Matrix products, the attention of the forks and of pass 1, and the fused projection (v3_qkv.cu), output
-// product (v3_out.cu) and feed-forward halves (v3_ffn.cu) in TF32 (the default), or all in full FP32.
+// Matrix products, the attention of the forks and of pass 1, and the fused projection (v5_qkv.cu), output
+// product (v5_out.cu) and feed-forward halves (v5_ffn.cu) in TF32 (the default), or all in full FP32.
 void tf32(Net *net, bool on);
+// Rounds the operands of the matrix products left to cuBLAS to BF16, their sums still in FP32, as model_v5.md
+// asks: about twice the speed of TF32 on tensor cores. Off by default. The fused kernels (width 64) stay in TF32.
+void bf16(Net *net, bool on);
 
 // §10: ln p [B·V] of the token after the TEXT row that follows each of B images.
 std::vector<float> recognize(Net *net, const uint8_t *images, int B);
@@ -99,4 +103,4 @@ Drawn draw(Net *net, const std::vector<int> &digits, uint64_t seed);
 // The parameters, AdamW's moments and step count, and the configuration. The file names the version of its model.
 void save(const Net *net, const std::string &path, const std::vector<int64_t> &options);
 void load(Net *net, const std::string &path, const std::vector<int64_t> &options, bool withAdam);
-} // namespace v3cuda
+} // namespace centi_v5

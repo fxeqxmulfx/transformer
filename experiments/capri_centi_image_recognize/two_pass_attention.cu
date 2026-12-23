@@ -17,7 +17,7 @@
 // Whether groups of at most 96 rows take the grouped kernels below; the checks turn it off to compare.
 bool two_pass_attention_grouped = true;
 // Whether groups of at most 96 rows of heads of 16 channels take the tensor-core kernels of two_pass_mma.cu,
-// which round the operands of the products to TF32: off by default; centi-v3-cuda turns it on with TF32.
+// which round the operands of the products to TF32: off by default; centi-v5 turns it on with TF32.
 bool two_pass_attention_tensor = false;
 bool two_pass_mma_fits(int dh, int P);
 void two_pass_mma_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,

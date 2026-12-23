@@ -1,4 +1,4 @@
-// TF32 products on tensor cores for the kernels of centi-v3-cuda: mma.sync m16n8k8 with FP32 sums.
+// TF32 products on tensor cores for the kernels of centi-v5: mma.sync m16n8k8 with FP32 sums.
 // Lane l of a warp has g = l / 4 and t = l % 4. A product reads A (16 × 8) by rows g, g + 8 and columns
 // t, t + 4, B (8 × 8) by columns g and rows t, t + 4, and leaves C (16 × 8) by rows g, g + 8 and columns
 // 2t, 2t + 1: c0 = (g, 2t), c1 = (g, 2t + 1), c2 = (g + 8, 2t), c3 = (g + 8, 2t + 1).

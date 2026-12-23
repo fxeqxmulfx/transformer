@@ -1,4 +1,4 @@
-// The feed-forward half of a block of centi-v3-cuda on tensor cores, for d = 64 and an inner width of 128:
+// The feed-forward half of a block of centi-v5 on tensor cores, for d = 64 and an inner width of 128:
 // X' = Y + γ rms(f(Y W_up) W_down), f = silu or bounded-silu (activation.cuh), and its backward pass, in TF32 with FP32 sums like the cuBLAS
 // products it replaces. Each direction is one kernel that keeps f(U), W_down's output and its RMS in
 // registers. The forward pass writes U and X'; the backward pass recomputes W_down's output from U, writes
@@ -161,14 +161,14 @@ void backward(const float *U, const float *Wup, const float *Wdown, float *dX, f
 }
 } // namespace
 
-bool v3_ffn_fits(int d, int inner) { return d == D && inner == I; }
+bool v5_ffn_fits(int d, int inner) { return d == D && inner == I; }
 
-void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
+void v5_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
                     bool bounded, cudaStream_t stream) {
     (bounded ? forward<true> : forward<false>)(Y, Wup, Wdown, U, Xout, R, gamma, stream);
 }
 
-void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
+void v5_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
                      long R, float gamma, bool bounded, cudaStream_t stream) {
     (bounded ? backward<true> : backward<false>)(U, Wup, Wdown, dX, Su, T, dU, R, gamma, stream);
 }

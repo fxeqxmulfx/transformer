@@ -1,5 +1,5 @@
 // The attention of two_pass_attention.cu on tensor cores, in TF32 with FP32 sums, for heads of 16 channels
-// and groups of at most 96 rows: the forks and pass 1 of centi-v3-cuda. A block takes a group, and a warp
+// and groups of at most 96 rows: the forks and pass 1 of centi-v5. A block takes a group, and a warp
 // 16 of its rows (the forward pass and the row kernel of the backward pass, which stream the keys through
 // shared memory) or 16 of its keys (the key kernels, which stream the rows); every product runs on
 // mma.sync m16n8k8. The scores, their RMS and extremes, the softmax and every sum over rows or keys stay in

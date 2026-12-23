@@ -2,7 +2,7 @@
 // of model_v3.md) or by √16 in one pass (flash_mma.cu). First the one-pass kernels against an FP64
 // reference of their formula with TF32 operands, on the edge cases of centi-attention-check and at gains
 // large enough to overflow without the online maximum; then both are timed, alternating, on the shapes of
-// a training update of centi-v3-cuda (--time).
+// a training update of centi-v5 (--time).
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cmath>
@@ -337,7 +337,7 @@ int main(int argc, char **argv) {
     const bool timing = argc > 1 && std::string(argv[1]) == "--time";
     std::mt19937 rng(17);
     if (timing) {
-        // centi-v3-cuda at width 64, 4 heads, micro 8 (centi-attention-check --time).
+        // centi-v5 at width 64, 4 heads, micro 8 (centi-attention-check --time).
         const std::vector<Case> train{{"fork, recognition", 8, 4, 289, 81, 295, fork_visible(289, 2), gains_of(4)},
                                       {"fork, drawing", 8, 4, 289, 81, 295, fork_visible(289, 5), gains_of(4)},
                                       {"pass 1", 2048, 4, 1, 81, 0, {}, gains_of(4)}};

@@ -1,6 +1,6 @@
 // centi-attention-check: the grouped attention kernels of two_pass_attention.cu against the one-row
 // kernels, and the tensor-core kernels of two_pass_mma.cu against the grouped ones, on the shapes of
-// centi-v3-cuda (the forks of both orders and pass 1) and on edge cases, with out and dout heads first and
+// centi-v5 (the forks of both orders and pass 1) and on edge cases, with out and dout heads first and
 // in rows. The one-row and grouped kernels must agree bit for bit, the grouped and the tensor kernels each
 // across the two layouts, and the tensor kernels within tensorTolerance of the grouped ones. Then the
 // grouped and tensor kernels are timed, alternating, on the shapes of a training update.
@@ -262,7 +262,7 @@ float time_ms(Run &run, Kernels kernels, bool backward) {
 
 void bench(const Case &c, std::mt19937 &rng, int repeats) {
     Run run(c, rng, gains_of(c.H));
-    run.layout(true); // as centi-v3-cuda calls them
+    run.layout(true); // as centi-v5 calls them
     const Kernels kernels[2] = {Grouped, Tensor};
     for (Kernels k : kernels) // warm up
         time_ms(run, k, false), time_ms(run, k, true);
@@ -287,7 +287,7 @@ void bench(const Case &c, std::mt19937 &rng, int repeats) {
 int main(int argc, char **argv) {
     const bool timing = argc > 1 && std::string(argv[1]) == "--time";
     std::mt19937 rng(17);
-    // centi-v3-cuda at width 64, 4 heads, micro 8: 289 tiles of 81 rows after the main stream of 295 rows,
+    // centi-v5 at width 64, 4 heads, micro 8: 289 tiles of 81 rows after the main stream of 295 rows,
     // the fork of tile j reading its first N + 1 + j rows (N = 1 recognizing, 4 drawing); pass 1 reads
     // 2,048 distinct tiles alone.
     const std::vector<Case> train{{"fork, recognition", 8, 4, 289, 81, 295, 16, fork_visible(289, 2)},

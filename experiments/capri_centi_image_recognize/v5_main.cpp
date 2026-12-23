@@ -1,15 +1,15 @@
-// centi-v3-cuda: train and evaluate the two-pass model of model_v3.md on NIST SD19 digits in plain CUDA,
-// with the options, schedule, batches and log of centi-v3 (v3_main.cpp), and draw with it. --model 4 and
-// --model 5 take the models of model_v4.md and model_v5.md, which change the block alone (v3_cuda.hpp).
+// centi-v5: train, evaluate and draw with Capri-Centi v5, the two-pass model of model_v5.md, on NIST SD19 digits in
+// plain CUDA, with the schedule, batches and log of centi-v3 (v3_main.cpp). --model 3 and --model 4 take the models
+// of model_v3.md and model_v4.md, which differ in the block alone (v5.hpp).
 #include "sd19.hpp"
 #include "sheet.hpp"
-#include "v3_cuda.hpp"
+#include "v5.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
 
-using namespace v3cuda;
+using namespace centi_v5;
 using centi::require;
 using Clock = std::chrono::steady_clock;
 
@@ -17,11 +17,12 @@ namespace {
 struct Options {
     std::string data, run, output;
     Config cfg;
-    int64_t batch = 256, micro = 4, updates = 0, steps = -1, logEvery = 10, saveEvery = 50, evalBatch = 16,
-            evalImages = 0, evalLimit = 0, encodeChunk = 1024;
+    int64_t batch = 256, micro = 1, updates = 0, steps = -1, logEvery = 10, saveEvery = 50, evalBatch = 16,
+            evalImages = 0, evalLimit = 0, encodeChunk = 72, forkTiles = 72;
     double lr = 0.003;
     int seed = 17;
     bool modalityNorm = false, resume = false;
+    std::string precision; // fp32, tf32 or bf16
 };
 std::string value(int argc, char **argv, int &i) {
     require(i + 1 < argc, std::string("Missing value for ") + argv[i]);
@@ -33,6 +34,8 @@ Options parse(int argc, char **argv) {
         const std::string key = argv[i];
         if (key == "--modality-norm")
             o.modalityNorm = true;
+        else if (key == "--precision")
+            o.precision = value(argc, argv, i);
         else if (key == "--resume")
             o.resume = true;
         else if (key == "--data")
@@ -61,10 +64,17 @@ Options parse(int argc, char **argv) {
             else if (key == "--eval-images") o.evalImages = x;
             else if (key == "--limit") o.evalLimit = x;
             else if (key == "--encode-chunk") o.encodeChunk = x;
+            else if (key == "--fork-tiles") o.forkTiles = x;
             else if (key == "--seed") o.seed = int(x);
             else throw std::runtime_error("Unknown option " + key);
         }
     }
+    // BF16 is the precision of model_v5.md and of Capri-Milli v3; the runs of model 3 were in TF32.
+    if (o.precision.empty())
+        o.precision = o.cfg.version == 5 ? "bf16" : "tf32";
+    require(o.precision == "fp32" || o.precision == "tf32" || o.precision == "bf16", "--precision is fp32, tf32 or bf16");
+    require(o.cfg.version != 5 || !o.modalityNorm,
+            "Model 5 has one loss, L_text + L_img, and one backward pass: no --modality-norm");
     require(0 < o.encodeChunk && 0 < o.micro && 0 < o.evalBatch, "--encode-chunk, --micro and --eval-batch must be positive");
     return o;
 }
@@ -151,14 +161,17 @@ void evaluate(Net *net, const std::vector<centi::DigitExample> &rows, const cent
 // --output. The same model then recognizes each drawing (§10).
 int draw_sheet(const Options &o) {
     require(!o.output.empty(), "Supply --output PNG");
-    Net *net = create(o.cfg, centi::digitSide, centi::digitSide, int(o.micro), int(o.encodeChunk), uint32_t(o.seed));
+    Net *net = create(o.cfg, centi::digitSide, centi::digitSide, int(o.micro), int(o.encodeChunk), uint32_t(o.seed),
+                      int(o.forkTiles));
+    tf32(net, o.precision != "fp32"), bf16(net, o.precision == "bf16");
     load(net, o.run + "/model.bin", config_of(o), false);
     const Canvas &c = canvas(net);
     const int64_t count = o.evalLimit ? o.evalLimit : 20, cells = int64_t(c.H) * c.W;
     centi::Sheet sheet(count, c.H, c.W);
     int64_t agree = 0;
-    for (int64_t first = 0; first < count; first += o.evalBatch) {
-        const int64_t batch = std::min(o.evalBatch, count - first);
+    const int64_t together = std::min<int64_t>(o.evalBatch, drawable(net));
+    for (int64_t first = 0; first < count; first += together) {
+        const int64_t batch = std::min(together, count - first);
         std::vector<int> asked;
         for (int64_t k = first; k < first + batch; ++k)
             asked.push_back(int(k % 10));
@@ -192,7 +205,9 @@ int run(const std::string &mode, const Options &o) {
     require(!o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
     std::filesystem::create_directories(o.run);
     const auto checkpoint = o.run + "/model.bin";
-    Net *net = create(o.cfg, centi::digitSide, centi::digitSide, int(o.micro), int(o.encodeChunk), uint32_t(o.seed));
+    Net *net = create(o.cfg, centi::digitSide, centi::digitSide, int(o.micro), int(o.encodeChunk), uint32_t(o.seed),
+                      int(o.forkTiles));
+    tf32(net, o.precision != "fp32"), bf16(net, o.precision == "bf16");
     const auto loading = Clock::now();
     auto holdout = centi::digit_holdout(o.data, o.seed);
     auto test = centi::digit_split(o.data, false, o.seed);
@@ -221,7 +236,7 @@ int run(const std::string &mode, const Options &o) {
     const int64_t last = o.steps < 0 ? K : std::min(K, adam_steps(net) + o.steps);
     std::cout << "model=" << o.cfg.version << " updates=" << K << " start=" << adam_steps(net) << " stop=" << last << " batch=" << B
               << " micro=" << o.micro << " peak_lr=" << o.lr << " modality_norm=" << o.modalityNorm
-              << " encode_chunk=" << o.encodeChunk << std::endl;
+              << " encode_chunk=" << o.encodeChunk << " fork_tiles=" << o.forkTiles << " precision=" << o.precision << std::endl;
     Epochs epochs{holdout.train, uint32_t(o.seed)};
     std::vector<centi::DigitExample> batch;
     std::vector<uint8_t> images;
@@ -265,7 +280,7 @@ int run(const std::string &mode, const Options &o) {
 } // namespace
 
 int main(int argc, char **argv) try {
-    require(argc >= 2, "Usage: centi-v3-cuda train | eval | draw [options]");
+    require(argc >= 2, "Usage: centi-v5 train | eval | draw [options]");
     const std::string mode = argv[1];
     require(mode == "train" || mode == "eval" || mode == "draw", "Unknown mode " + mode);
     return run(mode, parse(argc, argv));

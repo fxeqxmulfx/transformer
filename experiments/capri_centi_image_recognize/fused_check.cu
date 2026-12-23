@@ -1,5 +1,5 @@
-// centi-fused-check: the fused row kernels of centi-v3-cuda (v3_ffn.cu, v3_qkv.cu, v3_out.cu, v3_logits.cu)
-// and its weight gradients (v3_wgrad.cu) against FP64 references on the CPU. Step by step, a reference rounds
+// centi-fused-check: the fused row kernels of centi-v5 (v5_ffn.cu, v5_qkv.cu, v5_out.cu, v5_logits.cu)
+// and its weight gradients (v5_wgrad.cu) against FP64 references on the CPU. Step by step, a reference rounds
 // the operands of every product to TF32 as the kernels do (to nearest, ties away) and takes them from the
 // kernels' own output of the step before, so that each output differs from the kernels' only by the order
 // and precision of its sums: any slip in the fragments, heads or bands shows as a large gap. The plain FP64
@@ -16,26 +16,26 @@
 #include <utility>
 #include <vector>
 
-bool v3_ffn_fits(int d, int inner);
-void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
+bool v5_ffn_fits(int d, int inner);
+void v5_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
                     bool bounded, cudaStream_t stream);
-void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
+void v5_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
                      long R, float gamma, bool bounded, cudaStream_t stream);
-bool v3_qkv_fits(int d, int heads);
-void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
+bool v5_qkv_fits(int d, int heads);
+void v5_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
                     long rows, int R, bool separate, cudaStream_t stream);
-void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
+void v5_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
                      int R, bool separate, cudaStream_t stream);
-bool v3_out_fits(int d);
-void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
-void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
+bool v5_out_fits(int d);
+void v5_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
+void v5_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
                      cudaStream_t stream);
-bool v3_wgrad_fits(int M, int N);
-long v3_wgrad_work();
-void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
-bool v3_logits_fits(int d);
-void v3_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
+bool v5_wgrad_fits(int M, int N);
+long v5_wgrad_work();
+void v5_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
+bool v5_logits_fits(int d);
+void v5_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
                double *sums, cudaStream_t stream);
 
 namespace {
@@ -201,9 +201,9 @@ bool check(long R, bool bounded, std::mt19937 &rng) {
     const auto Y = normal(R * D, bounded ? 3 : 1, rng), Wup = normal(D * I, 1 / std::sqrt(double(D)), rng),
                Wdown = normal(I * D, 1 / std::sqrt(double(I)), rng), dX = normal(R * D, 1, rng);
     Dev y(Y), wu(Wup), wd(Wdown), u(R * I), x(R * D), su(R * I), t(R * D), du(R * I), dx(dX);
-    v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, gamma, bounded, nullptr);
+    v5_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, gamma, bounded, nullptr);
     ok(cudaGetLastError(), "ffn_forward");
-    v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, gamma, bounded, nullptr);
+    v5_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, gamma, bounded, nullptr);
     ok(cudaGetLastError(), "ffn_backward");
     ok(cudaDeviceSynchronize(), "kernels");
     const std::vector<float> out[6] = {u.get(), x.get(), su.get(), t.get(), du.get(), dx.get()};
@@ -217,7 +217,7 @@ bool check(long R, bool bounded, std::mt19937 &rng) {
 }
 bool checks() {
     std::mt19937 rng(17);
-    bool pass = v3_ffn_fits(D, I) && !v3_ffn_fits(32, I) && !v3_ffn_fits(D, 48);
+    bool pass = v5_ffn_fits(D, I) && !v5_ffn_fits(32, I) && !v5_ffn_fits(D, 48);
     // A partial tile, one warp, a partial block, more tiles than one pass of the grid covers.
     for (bool bounded : {false, true})
         for (long R : {5L, 16L, 371L, 16L * 8 * 16 * 3 + 9})
@@ -229,9 +229,9 @@ void time_kernels(bool bounded) {
     std::mt19937 rng(5);
     Dev y(normal(R * D, 1, rng)), wu(normal(D * I, 0.125, rng)), wd(normal(I * D, 0.09, rng)), u(R * I), x(R * D),
         su(R * I), t(R * D), du(R * I), dx(normal(R * D, 1, rng));
-    const float fwd = milliseconds([&] { v3_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, 0.35f, bounded, nullptr); });
+    const float fwd = milliseconds([&] { v5_ffn_forward(y.p, wu.p, wd.p, u.p, x.p, R, 0.35f, bounded, nullptr); });
     const float bwd = milliseconds(
-        [&] { v3_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, 0.35f, bounded, nullptr); });
+        [&] { v5_ffn_backward(u.p, wu.p, wd.p, dx.p, su.p, t.p, du.p, R, 0.35f, bounded, nullptr); });
     // Bytes each way: Y in, U and X' out; U and ∂L/∂X' in, Su, t, dU and ∂L/∂Y out.
     const double fb = R * 4.0 * (D + I + D), bb = R * 4.0 * (I + D + I + D + I + D);
     std::printf("feed-forward, %s, %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n",
@@ -331,9 +331,9 @@ bool check(long B, long R, bool separate, std::mt19937 &rng) {
     const long rows = B * R;
     Dev X(in.X), W(in.W), theta(in.theta), cosine(in.cosine), sine(in.sine), dq(in.dq), dk(in.dk), dv(in.dv), dX(in.dX),
         ddelta(in.ddelta), q(rows * D), k(rows * D), v(rows * D), dp(rows * N);
-    v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr);
+    v5_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr);
     ok(cudaGetLastError(), "qkv_forward");
-    v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
+    v5_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
                     nullptr);
     ok(cudaGetLastError(), "qkv_backward");
     ok(cudaDeviceSynchronize(), "kernels");
@@ -347,7 +347,7 @@ bool check(long B, long R, bool separate, std::mt19937 &rng) {
 }
 bool checks() {
     std::mt19937 rng(23);
-    bool pass = v3_qkv_fits(D, H) && !v3_qkv_fits(32, H) && !v3_qkv_fits(D, 8);
+    bool pass = v5_qkv_fits(D, H) && !v5_qkv_fits(32, H) && !v5_qkv_fits(D, 8);
     // A partial tile, one warp, tiles across sequences, and more tiles than one pass of the grid covers.
     for (bool separate : {false, true})
         for (const auto &[B, R] : {std::pair<long, long>{1, 5}, {1, 16}, {5, 37}, {4, 1531}})
@@ -362,9 +362,9 @@ void time_kernels(bool separate) {
         dk(normal(rows * D, 1, rng)), dv(normal(rows * D, 1, rng)), dX(normal(rows * D, 1, rng)),
         ddelta(std::vector<float>(Bands, 0.f)), q(rows * D), k(rows * D), v(rows * D), dp(rows * N);
     const float fwd = milliseconds(
-        [&] { v3_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr); });
+        [&] { v5_qkv_forward(X.p, W.p, cosine.p, sine.p, q.p, k.p, v.p, rows, int(R), separate, nullptr); });
     const float bwd = milliseconds([&] {
-        v3_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
+        v5_qkv_backward(X.p, W.p, theta.p, cosine.p, sine.p, dq.p, dk.p, dv.p, dX.p, dp.p, ddelta.p, rows, int(R), separate,
                         nullptr);
     });
     // Bytes each way: X in, q, k, v out; X, dq, dk, dv and ∂L/∂X in, ∂L/∂X and dp out.
@@ -416,9 +416,9 @@ bool check(long R, std::mt19937 &rng) {
     const auto att = normal(R * D, 1, rng), X = normal(R * D, 1, rng), W = normal(D * D, 1 / std::sqrt(double(D)), rng),
                dY = normal(R * D, 1, rng);
     Dev a(att), x(X), w(W), dy(dY), y(R * D), t(R * D), da(R * D);
-    v3_out_forward(a.p, x.p, w.p, y.p, R, gamma, nullptr);
+    v5_out_forward(a.p, x.p, w.p, y.p, R, gamma, nullptr);
     ok(cudaGetLastError(), "out_forward");
-    v3_out_backward(a.p, w.p, dy.p, t.p, da.p, R, gamma, nullptr);
+    v5_out_backward(a.p, w.p, dy.p, t.p, da.p, R, gamma, nullptr);
     ok(cudaGetLastError(), "out_backward");
     ok(cudaDeviceSynchronize(), "kernels");
     const std::vector<float> out[3] = {y.get(), t.get(), da.get()};
@@ -430,7 +430,7 @@ bool check(long R, std::mt19937 &rng) {
 }
 bool checks() {
     std::mt19937 rng(29);
-    bool pass = v3_out_fits(D) && !v3_out_fits(32);
+    bool pass = v5_out_fits(D) && !v5_out_fits(32);
     for (long R : {5L, 16L, 371L, 16L * 8 * 16 * 6 + 9})
         pass = check(R, rng) && pass;
     return pass;
@@ -440,8 +440,8 @@ void time_kernels() {
     std::mt19937 rng(5);
     Dev a(normal(R * D, 1, rng)), x(normal(R * D, 1, rng)), w(normal(D * D, 0.125, rng)), dy(normal(R * D, 1, rng)),
         y(R * D), t(R * D), da(R * D);
-    const float fwd = milliseconds([&] { v3_out_forward(a.p, x.p, w.p, y.p, R, 0.35f, nullptr); });
-    const float bwd = milliseconds([&] { v3_out_backward(a.p, w.p, dy.p, t.p, da.p, R, 0.35f, nullptr); });
+    const float fwd = milliseconds([&] { v5_out_forward(a.p, x.p, w.p, y.p, R, 0.35f, nullptr); });
+    const float bwd = milliseconds([&] { v5_out_backward(a.p, w.p, dy.p, t.p, da.p, R, 0.35f, nullptr); });
     // Bytes each way: att and X in, Y out; att and ∂L/∂Y in, t and ∂L/∂att out.
     const double fb = R * 4.0 * 3 * D, bb = R * 4.0 * 4 * D;
     std::printf("attention output, %ld rows: forward %.3f ms (%.0f GB/s), backward %.3f ms (%.0f GB/s)\n", R, fwd,
@@ -469,7 +469,7 @@ std::vector<double> reference(const std::vector<float> &A, const std::vector<flo
 bool check(int M, int N, long K, Dev &work, std::mt19937 &rng) {
     const auto A = normal(K * M, 1, rng), B = normal(K * N, 1, rng), C0 = normal(M * N, 10, rng);
     Dev a(A), b(B), c(C0);
-    v3_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr);
+    v5_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr);
     ok(cudaGetLastError(), "wgrad");
     ok(cudaDeviceSynchronize(), "kernels");
     const std::vector<float> out[1] = {c.get()};
@@ -481,9 +481,9 @@ bool check(int M, int N, long K, Dev &work, std::mt19937 &rng) {
 }
 bool checks() {
     std::mt19937 rng(31);
-    Dev work(static_cast<size_t>(v3_wgrad_work()));
-    bool pass = v3_wgrad_fits(64, 192) && v3_wgrad_fits(64, 64) && v3_wgrad_fits(64, 128) && v3_wgrad_fits(128, 64) &&
-                !v3_wgrad_fits(32, 96) && !v3_wgrad_fits(128, 128) && !v3_wgrad_fits(192, 64);
+    Dev work(static_cast<size_t>(v5_wgrad_work()));
+    bool pass = v5_wgrad_fits(64, 192) && v5_wgrad_fits(64, 64) && v5_wgrad_fits(64, 128) && v5_wgrad_fits(128, 64) &&
+                !v5_wgrad_fits(32, 96) && !v5_wgrad_fits(128, 128) && !v5_wgrad_fits(192, 64);
     // Less than a stage, a partial stage, fewer rows than blocks, many stages per block.
     for (const auto &[M, N] : {std::pair<int, int>{64, 192}, {64, 64}, {64, 128}, {128, 64}})
         for (long K : {5L, 37L, 333L, 20011L})
@@ -494,9 +494,9 @@ void time_kernels() {
     const long K = TimedRows;
     std::mt19937 rng(5);
     Dev a(normal(K * 128, 1, rng)), b(normal(K * 192, 1, rng)), c(std::vector<float>(192 * 64, 0.f)),
-        work(static_cast<size_t>(v3_wgrad_work()));
+        work(static_cast<size_t>(v5_wgrad_work()));
     for (const auto &[M, N] : {std::pair<int, int>{64, 192}, {64, 64}, {64, 128}, {128, 64}}) {
-        const float t = milliseconds([&] { v3_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr); });
+        const float t = milliseconds([&] { v5_wgrad(a.p, b.p, c.p, M, N, K, work.p, nullptr); });
         std::printf("weight gradient %d x %d, %ld rows: %.3f ms (%.0f GB/s)\n", M, N, K, t, K * 4.0 * (M + N) / t / 1e6);
     }
 }
@@ -504,7 +504,7 @@ void time_kernels() {
 
 // The output of the forks: dZ = w (softmax(X tableᵀ) − onehot) and the cross-entropies.
 namespace lg {
-constexpr int V = 272, TextEnd = 11; // text targets 0 < t < 11, as in v3_cuda.hpp
+constexpr int V = 272, TextEnd = 11; // text targets 0 < t < 11, as in v5.hpp
 struct Outputs {
     std::vector<double> dZ, sums;
 };
@@ -550,7 +550,7 @@ bool check(long R, std::mt19937 &rng) {
     ok(cudaMalloc(&tg, R * sizeof(int)), "cudaMalloc"), ok(cudaMalloc(&sums, 2 * sizeof(double)), "cudaMalloc");
     ok(cudaMemcpy(tg, target.data(), R * sizeof(int), cudaMemcpyHostToDevice), "upload");
     ok(cudaMemset(sums, 0, 2 * sizeof(double)), "memset");
-    v3_logits(x.p, tb.p, tg, dz.p, R, wText, wImage, sums, nullptr);
+    v5_logits(x.p, tb.p, tg, dz.p, R, wText, wImage, sums, nullptr);
     ok(cudaGetLastError(), "logits");
     ok(cudaDeviceSynchronize(), "kernels");
     double got[2];
@@ -567,7 +567,7 @@ bool check(long R, std::mt19937 &rng) {
 }
 bool checks() {
     std::mt19937 rng(37);
-    bool pass = v3_logits_fits(D) && !v3_logits_fits(32);
+    bool pass = v5_logits_fits(D) && !v5_logits_fits(32);
     for (long R : {5L, 16L, 371L, 20011L})
         pass = check(R, rng) && pass;
     return pass;
@@ -580,7 +580,7 @@ void time_kernels() {
     double *sums;
     ok(cudaMalloc(&tg, R * sizeof(int)), "cudaMalloc"), ok(cudaMalloc(&sums, 2 * sizeof(double)), "cudaMalloc");
     ok(cudaMemset(tg, 0, R * sizeof(int)), "memset"), ok(cudaMemset(sums, 0, 2 * sizeof(double)), "memset");
-    const float t = milliseconds([&] { v3_logits(x.p, tb.p, tg, dz.p, R, 0.7f, 1.3f, sums, nullptr); });
+    const float t = milliseconds([&] { v5_logits(x.p, tb.p, tg, dz.p, R, 0.7f, 1.3f, sums, nullptr); });
     cudaFree(tg), cudaFree(sums);
     // Bytes: X and the targets in, dZ out.
     std::printf("fork output, %ld rows: %.3f ms (%.0f GB/s)\n", R, t, R * 4.0 * (D + 1 + V) / t / 1e6);
@@ -590,7 +590,8 @@ void time_kernels() {
 
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--time") {
-        ffn::time_kernels(false), ffn::time_kernels(true), qkv::time_kernels(false), qkv::time_kernels(true), out::time_kernels(), wg::time_kernels(), lg::time_kernels();
+        ffn::time_kernels(false), ffn::time_kernels(true), qkv::time_kernels(false), qkv::time_kernels(true);
+        out::time_kernels(), wg::time_kernels(), lg::time_kernels();
         return 0;
     }
     const bool pass = ffn::checks() & qkv::checks() & out::checks() & wg::checks() & lg::checks();

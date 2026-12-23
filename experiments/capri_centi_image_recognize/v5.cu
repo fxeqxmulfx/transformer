@@ -1,9 +1,9 @@
-// centi-v3-cuda (v3_cuda.hpp): the two-pass model of model_v3.md in plain CUDA. Rows are row-major
+// centi-v5 (v5.hpp): the two-pass model of model_v5.md in plain CUDA. Rows are row-major
 // [rows, width] float arrays. A kind of rows (the main stream, the forks, the tiles of pass 1) keeps
 // every activation its backward pass needs, visit by visit; the backward pass is written out below.
 #include "activation.cuh"
 #include "records.hpp"
-#include "v3_cuda.hpp"
+#include "v5.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -31,35 +31,35 @@ void two_pass_attention_backward(const float *q, const float *k, const float *v,
 void two_pass_rms_forward(const float *x, float *y, float *inv, long rows, int d, cudaStream_t stream);
 void two_pass_rms_backward(const float *x, const float *inv, const float *dy, float *dx, long rows, int d,
                            cudaStream_t stream);
-// v3_ffn.cu
-bool v3_ffn_fits(int d, int inner);
-void v3_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
+// v5_ffn.cu
+bool v5_ffn_fits(int d, int inner);
+void v5_ffn_forward(const float *Y, const float *Wup, const float *Wdown, float *U, float *Xout, long R, float gamma,
                     bool bounded, cudaStream_t stream);
-void v3_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
+void v5_ffn_backward(const float *U, const float *Wup, const float *Wdown, float *dX, float *Su, float *T, float *dU,
                      long R, float gamma, bool bounded, cudaStream_t stream);
-// v3_qkv.cu
-bool v3_qkv_fits(int d, int heads);
-void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
+// v5_qkv.cu
+bool v5_qkv_fits(int d, int heads);
+void v5_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
                     long rows, int R, bool separate, cudaStream_t stream);
-void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
+void v5_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
                      int R, bool separate, cudaStream_t stream);
-// v3_out.cu
-bool v3_out_fits(int d);
-void v3_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
-void v3_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
+// v5_out.cu
+bool v5_out_fits(int d);
+void v5_out_forward(const float *att, const float *X, const float *W, float *Y, long R, float gamma, cudaStream_t stream);
+void v5_out_backward(const float *att, const float *W, const float *dY, float *T, float *dAtt, long R, float gamma,
                      cudaStream_t stream);
 
-// v3_wgrad.cu
-bool v3_wgrad_fits(int M, int N);
-long v3_wgrad_work();
-void v3_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
-// v3_logits.cu
-bool v3_logits_fits(int d);
-void v3_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
+// v5_wgrad.cu
+bool v5_wgrad_fits(int M, int N);
+long v5_wgrad_work();
+void v5_wgrad(const float *A, const float *B, float *C, int M, int N, long K, float *work, cudaStream_t stream);
+// v5_logits.cu
+bool v5_logits_fits(int d);
+void v5_logits(const float *X, const float *table, const int *target, float *dZ, long R, float wText, float wImage,
                double *sums, cudaStream_t stream);
 
-namespace v3cuda {
+namespace centi_v5 {
 using centi::require;
 
 namespace {
@@ -228,7 +228,8 @@ __global__ void gather_pixels(const uint8_t *__restrict__ bytes, const float *__
 // dÊ[pixel(v)] += Σ dX over the rows of byte v, the rows of pixels [i P + k] for k < take of n tiles. A
 // warp sums a run of Run rows, lane c holding channels c, c + 32, …, and adds the sum to dÊ only where
 // the byte changes: neighbouring pixels mostly share theirs, the background above all.
-constexpr int Run = 64, MaxWidth = 128;
+constexpr int Run = 64;
+template <int MaxWidth>
 __global__ void scatter_pixels(const uint8_t *__restrict__ bytes, const float *__restrict__ dX, float *__restrict__ dTable,
                                long n, int take, int d) {
     const long warp = (blockIdx.x * long(blockDim.x) + threadIdx.x) / 32, rows = n * take;
@@ -257,17 +258,23 @@ __global__ void scatter_pixels(const uint8_t *__restrict__ bytes, const float *_
             if (lane + 32 * i < d)
                 atomicAdd(dTable + long(Pixel0 + current) * d + lane + 32 * i, acc[i]);
 }
+constexpr int WidestRow = 1024;
 void scatter_pixels(const uint8_t *bytes, const float *dX, float *dTable, long n, int take, int d, cudaStream_t s) {
     const long warps = (n * take + Run - 1) / Run;
-    scatter_pixels<<<blocks(warps * 32), Threads, 0, s>>>(bytes, dX, dTable, n, take, d);
+    (d <= 128 ? scatter_pixels<128> : scatter_pixels<WidestRow>)<<<blocks(warps * 32), Threads, 0, s>>>(bytes, dX, dTable, n,
+                                                                                                    take, d);
 }
-// The targets of the forks of n tiles, T per example: target[i P + k] = pixel(bytes[i P + k + 1]). Row
+// The targets of the forks of tiles j0 … j0 + G − 1 of each of b examples of T tiles, `bytes` [b·T·P] those of
+// the examples: pixel(bytes[i P + k + 1]) for pixel k of tile i, i counted over all the examples' tiles. Row
 // k < P − 1 of a fork predicts pixel k + 1. The row of the last pixel predicts what the tile row does: the
 // pixel the next tile starts with, bytes[(i + 1) P], and after the last tile of an example `after`.
-__global__ void fork_targets(const uint8_t *__restrict__ bytes, int *__restrict__ target, long n, int T, int after) {
+__global__ void fork_targets(const uint8_t *__restrict__ bytes, int *__restrict__ target, int b, int j0, int G, int T,
+                             int after) {
     const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
-    if (o < n * P)
-        target[o] = o % P + 1 < P || (o / P + 1) % T != 0 ? Pixel0 + bytes[o + 1] : after;
+    if (o >= long(b) * G * P)
+        return;
+    const long at = (o / P / G * T + j0 + o / P % G) * P + o % P;
+    target[o] = at % P + 1 < P || (at / P + 1) % T != 0 ? Pixel0 + bytes[at + 1] : after;
 }
 
 // A warp per row of logits Z [rows, V]: with t = target ≥ 0, ce = lse − z_t joins sums[text or image]
@@ -455,6 +462,14 @@ __global__ void add_chunks(const float *__restrict__ parts, float *__restrict__ 
         x += parts[c * n + o];
     out[o] += x;
 }
+// x rounded to BF16, to nearest and ties to even.
+__global__ void to_bf16(const float *__restrict__ x, uint16_t *__restrict__ y, long n) {
+    const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
+    if (o >= n)
+        return;
+    const uint32_t bits = __float_as_uint(x[o]);
+    y[o] = uint16_t((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+}
 __global__ void add_into(const float *__restrict__ x, float *__restrict__ y, long n) {
     const long o = blockIdx.x * long(blockDim.x) + threadIdx.x;
     if (o < n)
@@ -556,9 +571,11 @@ __global__ void __launch_bounds__(256) sample_pixel(const float *__restrict__ X,
 struct Attention {
     int T = 1, Pg = 1, Lp = 0, vis0 = 0;
     Buf<int> visible;
+    std::vector<int> visibleRows; // visible on the host
     Buf<float> lam, cnt;
-    void set(int T_, int Pg_, int Lp_, const std::vector<int> &visibleRows, const std::vector<int> &t, cudaStream_t s) {
+    void set(int T_, int Pg_, int Lp_, const std::vector<int> &visibleRows_, const std::vector<int> &t, cudaStream_t s) {
         T = T_, Pg = Pg_, Lp = Lp_;
+        visibleRows = visibleRows_;
         vis0 = visibleRows.empty() ? 0 : visibleRows[0];
         if (visibleRows.size() > 1)
             visible.upload(visibleRows, s);
@@ -583,7 +600,7 @@ struct Angles {
 // The activations of up to `cap` rows of one kind at every visit e < E: the input X_e (X_E is the
 // output), W_qkv's output, the attention's output (in rows, as the products read it) and statistics,
 // W_O's output O and its RMS, the sum Y, W_up's output U and f(U), W_down's output Dn and its RMS.
-// The fused projection of v3_qkv.cu keeps q, k and v of each visit in the place of W_qkv's output;
+// The fused projection of v5_qkv.cu keeps q, k and v of each visit in the place of W_qkv's output;
 // otherwise q, k, v of the current visit are recomputed from W_qkv's output when needed.
 // cap is a multiple of four, so every array starts on 16 bytes.
 struct Kind {
@@ -617,12 +634,18 @@ struct Kind {
 };
 
 // A batch of rows of one kind: B sequences of R rows that share their angles, those of rows firstAngle … of
-// `angles`; the first row has entry firstRow of the attention's tables.
+// `angles`; the first row has entry firstRow of the attention's tables. `groups` of the attention's T groups,
+// from group firstGroup on (0: all of them), make up a sequence.
 struct Batch {
     int B, R;
     const Angles *angles;
     const Attention *attention;
     long firstAngle = 0, firstRow = 0;
+    int firstGroup = 0, groups = 0;
+    int T() const { return groups ? groups : attention->T; }
+    // The counts of prefix rows the groups see: an array for several, a number for one.
+    const int *visible() const { return T() > 1 ? attention->visible.p + firstGroup : nullptr; }
+    int visible_first() const { return attention->visibleRows.empty() ? attention->vis0 : attention->visibleRows[firstGroup]; }
     long rows() const { return long(B) * R; }
 };
 
@@ -740,7 +763,8 @@ struct Net {
     Config cfg;
     Canvas canvas;
     Order orders[2];
-    int micro, chunk, E, dh, bands;
+    int micro, chunk, forkTiles, E, dh, bands;
+    size_t prefix; // floats of the main stream's keys at one visit, for `micro` examples
     float gamma;
     std::vector<int> visits;
     cudaStream_t stream;
@@ -767,14 +791,17 @@ struct Net {
     Buf<int> mainSrc, mainTarget, forkTarget;
     Buf<uint8_t> batchTiles, distinctBytes;
     Buf<double> sums, squares;
+    bool bf16 = false;
+    Buf<uint16_t> rounded[2]; // the operands of a product in BF16
 
-    Net(const Config &c, int H, int W, int micro_, int chunk_)
-        : cfg(c), canvas(H, W), orders{Order(canvas, false), Order(canvas, true)}, micro(micro_), chunk(chunk_) {}
+    Net(const Config &c, int H, int W, int micro_, int chunk_, int forkTiles_)
+        : cfg(c), canvas(H, W), orders{Order(canvas, false), Order(canvas, true)}, micro(micro_), chunk(chunk_),
+          forkTiles(forkTiles_ > 0 ? std::min(forkTiles_, canvas.tiles) : canvas.tiles) {}
 };
 
 namespace {
 cudaStream_t S(const Net &n) { return n.stream; }
-// What model_v4.md and model_v5.md change in the block (v3_cuda.hpp): the RMS of q and k apart, no RMS of the
+// What model_v4.md and model_v5.md change in the block (v5.hpp): the RMS of q and k apart, no RMS of the
 // scores (the attention kernels then get no counts), and bounded-silu.
 bool separate(const Net &n) { return n.cfg.version >= 4; }
 bool bounded(const Net &n) { return n.cfg.version >= 5; }
@@ -783,32 +810,48 @@ const float *counts(const Net &n, const Batch &b) { return separate(n) ? nullptr
 // C[M, N] = op(A) op(B) + β C, row-major, op(A) [M, K] and op(B) [K, N].
 void gemm(Net &n, bool ta, bool tb, long M, long N, long K, const float *A, const float *B, float *C, float beta = 0) {
     const float one = 1;
+    if (n.bf16) {
+        const float *from[2] = {A, B};
+        const long count[2] = {M * K, K * N};
+        for (int i = 0; i < 2; ++i) {
+            if (n.rounded[i].n < size_t(count[i])) {
+                CK(cudaStreamSynchronize(n.stream)); // the products before may still read the old buffer
+                n.rounded[i].alloc(count[i]);
+            }
+            to_bf16<<<blocks(count[i]), Threads, 0, n.stream>>>(from[i], n.rounded[i].p, count[i]);
+        }
+        LAUNCHED();
+        CK(cublasGemmEx(n.blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, int(N), int(M), int(K), &one,
+                        n.rounded[1].p, CUDA_R_16BF, int(tb ? K : N), n.rounded[0].p, CUDA_R_16BF, int(ta ? M : K), &beta, C,
+                        CUDA_R_32F, int(N), CUDA_R_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+        return;
+    }
     CK(cublasSgemm(n.blas, tb ? CUBLAS_OP_T : CUBLAS_OP_N, ta ? CUBLAS_OP_T : CUBLAS_OP_N, int(N), int(M), int(K), &one, B,
                    int(tb ? K : N), A, int(ta ? M : K), &beta, C, int(N)));
 }
 float *grad(Net &n, int part) { return n.grads[part].p; }
-// C[M, N] += Aᵀ B over K rows, the gradient of a weight of a block: in v3_wgrad.cu with TF32 on and the
+// C[M, N] += Aᵀ B over K rows, the gradient of a weight of a block: in v5_wgrad.cu with TF32 on and the
 // shapes it serves, else in cuBLAS.
 void wgrad(Net &n, long M, long N, long K, const float *A, const float *B, float *C) {
-    if (two_pass_attention_tensor && v3_wgrad_fits(int(M), int(N))) {
-        v3_wgrad(A, B, C, int(M), int(N), K, n.wgradWork.p, S(n));
+    if (two_pass_attention_tensor && v5_wgrad_fits(int(M), int(N))) {
+        v5_wgrad(A, B, C, int(M), int(N), K, n.wgradWork.p, S(n));
         LAUNCHED();
     } else
         gemm(n, true, false, M, N, K, A, B, C, 1);
 }
-// The feed-forward half of a block runs in v3_ffn.cu, one kernel each way, with TF32 on and the widths it serves;
+// The feed-forward half of a block runs in v5_ffn.cu, one kernel each way, with TF32 on and the widths it serves;
 // the kernels keep f(U), W_down's output and its RMS out of memory, so Su, Dn and invD then stay unused in
 // the forward pass, and the backward pass writes Su for the gradient of W_down.
-bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v3_ffn_fits(n.cfg.d, n.cfg.inner); }
-// The product with W_qkv and the projection's tail run in v3_qkv.cu, one kernel each way, with TF32 on and
+bool fused_ffn(const Net &n) { return two_pass_attention_tensor && v5_ffn_fits(n.cfg.d, n.cfg.inner); }
+// The product with W_qkv and the projection's tail run in v5_qkv.cu, one kernel each way, with TF32 on and
 // the widths and heads it serves: q, k, v come straight from X, and take the place of W_qkv's output.
-bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v3_qkv_fits(n.cfg.d, n.cfg.heads); }
-// The product with W_O and the residual RMS after it run in v3_out.cu, one kernel each way, with TF32 on and
+bool fused_qkv(const Net &n) { return two_pass_attention_tensor && v5_qkv_fits(n.cfg.d, n.cfg.heads); }
+// The product with W_O and the residual RMS after it run in v5_out.cu, one kernel each way, with TF32 on and
 // the width it serves: O and its RMS stay out of memory, and the backward pass recomputes them from att.
-bool fused_out(const Net &n) { return two_pass_attention_tensor && v3_out_fits(n.cfg.d); }
-// The forks' logits, their cross-entropy and its gradient run in v3_logits.cu, one kernel, with TF32 on and
+bool fused_out(const Net &n) { return two_pass_attention_tensor && v5_out_fits(n.cfg.d); }
+// The forks' logits, their cross-entropy and its gradient run in v5_logits.cu, one kernel, with TF32 on and
 // the width it serves: n.logits then only ever holds the gradient.
-bool fused_logits(const Net &n) { return two_pass_attention_tensor && v3_logits_fits(n.cfg.d); }
+bool fused_logits(const Net &n) { return two_pass_attention_tensor && v5_logits_fits(n.cfg.d); }
 
 // q, k, v of visit e of kind k, heads first. The fused projection keeps them for every visit, where W_qkv's
 // output would be; otherwise they are those of the visit last projected.
@@ -822,12 +865,12 @@ Heads heads(const Net &n, const Kind &k, int e) {
     return {p, p + size_t(k.cap) * k.d, p + 2 * size_t(k.cap) * k.d};
 }
 
-// q, k, v of visit e of the rows of b: from X_e in v3_qkv.cu, or from W_qkv's output.
+// q, k, v of visit e of the rows of b: from X_e in v5_qkv.cu, or from W_qkv's output.
 void project(Net &n, Kind &k, const Batch &b, int e) {
     const float *c = b.angles->cosine.p + b.firstAngle * n.bands, *s = b.angles->sine.p + b.firstAngle * n.bands;
     const Heads h = heads(n, k, e);
     if (fused_qkv(n)) {
-        v3_qkv_forward(k.X(e), n.params.p + n.off.wqkv[n.visits[e]], c, s, h.q, h.k, h.v, b.rows(), b.R,
+        v5_qkv_forward(k.X(e), n.params.p + n.off.wqkv[n.visits[e]], c, s, h.q, h.k, h.v, b.rows(), b.R,
                        separate(n), S(n));
         LAUNCHED();
         return;
@@ -847,10 +890,11 @@ void restore(Net &n, Kind &k, const Batch &b, int e) {
 void project_back(Net &n, Kind &k, const Batch &b, int e, const float *dq, const float *dk, const float *dv, float *ddelta) {
     const long total = b.rows() * n.cfg.heads * n.bands;
     const Angles &a = *b.angles;
+    const long at = b.firstAngle * n.bands;
     const auto kernel = n.dh == 16 ? (separate(n) ? project_backward<16, true> : project_backward<16, false>)
                                    : (separate(n) ? project_backward<8, true> : project_backward<8, false>);
-    kernel<<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), a.theta.p, a.cosine.p, a.sine.p, dq, dk, dv, n.dp.p, ddelta, total,
-                                                n.cfg.heads, b.R);
+    kernel<<<blocks(total), Threads, 0, S(n)>>>(k.pqkv(e), a.theta.p + at, a.cosine.p + at, a.sine.p + at, dq, dk, dv, n.dp.p,
+                                                ddelta, total, n.cfg.heads, b.R);
     LAUNCHED();
 }
 
@@ -865,11 +909,11 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     project(n, k, b, e);
     const Heads h = heads(n, k, e);
     two_pass_attention_forward(h.q, h.k, h.v, kp ? kp : h.k, vp ? vp : h.v, n.params.p + n.off.gain[l],
-                               a.lam.p + b.firstRow, counts(n, b), a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), k.lse(e), k.f(e), k.s2(e),
-                               b.B * H, H, a.T, a.Pg, a.Lp, n.dh, true, S(n));
+                               a.lam.p + b.firstRow, counts(n, b), b.visible(), b.visible_first(), k.att(e), k.lse(e), k.f(e), k.s2(e),
+                               b.B * H, H, b.T(), a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
     if (fused_out(n)) {
-        v3_out_forward(k.att(e), k.X(e), n.params.p + n.off.wo[l], k.Y(e), R, n.gamma, S(n));
+        v5_out_forward(k.att(e), k.X(e), n.params.p + n.off.wo[l], k.Y(e), R, n.gamma, S(n));
     } else {
         gemm(n, false, false, R, d, d, k.att(e), n.params.p + n.off.wo[l], k.O(e));
         residual_rms_forward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.X(e), k.O(e), k.Y(e), k.invO(e), R, d, n.gamma);
@@ -877,7 +921,7 @@ void forward_visit(Net &n, Kind &k, const Batch &b, int e, const float *kp, cons
     LAUNCHED();
     const float *Wup = n.params.p + n.off.wup[l], *Wdown = n.params.p + n.off.wdown[l];
     if (fused_ffn(n)) {
-        v3_ffn_forward(k.Y(e), Wup, Wdown, k.U(e), k.X(e + 1), R, n.gamma, bounded(n), S(n));
+        v5_ffn_forward(k.Y(e), Wup, Wdown, k.U(e), k.X(e + 1), R, n.gamma, bounded(n), S(n));
         LAUNCHED();
         return;
     }
@@ -899,7 +943,7 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     // OUT = Y + γ rms(f(Y W_up) W_down)
     const float *Wup = n.params.p + n.off.wup[l], *Wdown = n.params.p + n.off.wdown[l];
     if (fused_ffn(n)) {
-        v3_ffn_backward(k.U(e), Wup, Wdown, dX, k.Su(e), n.t64a.p, n.dU.p, R, n.gamma, bounded(n), S(n));
+        v5_ffn_backward(k.U(e), Wup, Wdown, dX, k.Su(e), n.t64a.p, n.dU.p, R, n.gamma, bounded(n), S(n));
         LAUNCHED();
     } else {
         residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.Dn(e), k.invD(e), dX, n.t64a.p, R, d, n.gamma);
@@ -912,7 +956,7 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     // Y = X + γ rms(att W_O)
     const float *Wo = n.params.p + n.off.wo[l];
     if (fused_out(n)) {
-        v3_out_backward(k.att(e), Wo, dX, n.t64a.p, n.dAtt.p, R, n.gamma, S(n));
+        v5_out_backward(k.att(e), Wo, dX, n.t64a.p, n.dAtt.p, R, n.gamma, S(n));
     } else {
         residual_rms_backward<<<blocks(R * 32), Threads, 0, S(n)>>>(k.O(e), k.invO(e), dX, n.t64a.p, R, d, n.gamma);
         gemm(n, false, true, R, d, d, n.t64a.p, Wo, n.dAtt.p);
@@ -922,13 +966,13 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     // att = attention(q, k, v, prefix)
     const Heads h = heads(n, k, e);
     float *dq = n.dqkv.p, *dk = dq + R * d, *dv = dk + R * d;
-    const int chunks = std::min(a.T, 16);
-    two_pass_attention_backward(h.q, h.k, h.v, kp ? kp : h.k, vp ? vp : h.v, a.lam.p, counts(n, b),
-                                a.T > 1 ? a.visible.p : nullptr, a.vis0, k.att(e), n.dAtt.p, k.lse(e), k.f(e), k.s2(e), dq,
-                                dk, dv, n.ds.p, n.Dm.p, n.dgain.p, n.dkpPart.p, n.dvpPart.p, chunks, b.B * H, H, a.T,
+    const int chunks = std::min(b.T(), 16);
+    two_pass_attention_backward(h.q, h.k, h.v, kp ? kp : h.k, vp ? vp : h.v, a.lam.p + b.firstRow,
+                                counts(n, b), b.visible(), b.visible_first(), k.att(e), n.dAtt.p, k.lse(e), k.f(e), k.s2(e), dq,
+                                dk, dv, n.ds.p, n.Dm.p, n.dgain.p, n.dkpPart.p, n.dvpPart.p, chunks, b.B * H, H, b.T(),
                                 a.Pg, a.Lp, n.dh, true, S(n));
     LAUNCHED();
-    const long perHead = long(a.T) * two_pass_attention_row_blocks(a.Pg);
+    const long perHead = long(b.T()) * two_pass_attention_row_blocks(a.Pg);
     gain_grad<<<dim3(std::min<long>(64, blocks(long(b.B) * perHead)), H), Threads, 0, S(n)>>>(
         n.dgain.p, g + n.off.gain[l], b.B, H, perHead);
     if (a.Lp > 0) {
@@ -944,7 +988,8 @@ void backward_visit(Net &n, Kind &k, const Batch &b, int e, float *dX, int part,
     // q, k, v = rotate_heads(X W_qkv, θ)
     const float *Wqkv = n.params.p + n.off.wqkv[l];
     if (fused_qkv(n)) {
-        v3_qkv_backward(k.X(e), Wqkv, b.angles->theta.p, b.angles->cosine.p, b.angles->sine.p, dq, dk, dv, dX, n.dp.p,
+        const long at = b.firstAngle * n.bands;
+        v5_qkv_backward(k.X(e), Wqkv, b.angles->theta.p + at, b.angles->cosine.p + at, b.angles->sine.p + at, dq, dk, dv, dX, n.dp.p,
                         g + n.off.delta, R, b.R, separate(n), S(n));
         LAUNCHED();
     } else {
@@ -1008,73 +1053,101 @@ void main_rows(const Net &n, const Order &ord, const std::vector<int> &labels, c
         }
 }
 
-// Pass 2 over examples [first, first + b) of the batch in order o, then the logits and the
-// cross-entropies with weights wText, wImage. Leaves the logits' gradients in n.mainLogits (and with
-// `split`, the text part there and the image part in n.mainLogits2) and n.logits.
+// The pixel rows of tiles [j0, j0 + G) of each of b examples: the forks of order o.
+Batch fork_batch(const Net &n, int o, int b, int j0, int G) {
+    return {b, G * P, &n.forkAngles[o], &n.forkAttention[o], long(j0) * P, long(j0) * P, j0, G};
+}
+// The backward pass of the main stream over b examples of order o for one part, from the gradient dZ of its
+// logits and, with `forks`, those of its keys and values from the forks (n.extraDk, n.extraDv by visit).
+void main_backward(Net &n, int o, int b, int part, const float *dZ, bool forks) {
+    const Batch bm{b, n.orders[o].L, &n.mainAngles[o], &n.mainAttention[o]};
+    const long Rm = bm.rows();
+    const int d = n.cfg.d;
+    float *dT = n.dTable[part].p;
+    gemm(n, false, false, Rm, d, V, dZ, n.table.p, n.main.dX.p);
+    gemm(n, true, false, V, d, Rm, dZ, n.main.X(n.E), dT, 1);
+    for (int e = n.E - 1; e >= 0; --e) {
+        restore(n, n.main, bm, e);
+        backward_visit(n, n.main, bm, e, n.main.dX.p, part, nullptr, nullptr, nullptr, nullptr,
+                       forks ? n.extraDk.p + e * n.prefix : nullptr, forks ? n.extraDv.p + e * n.prefix : nullptr);
+    }
+    scatter_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.main.dX.p, dT, n.dTiles[part].p, Rm, d);
+    LAUNCHED();
+}
+// Pass 2 over examples [first, first + b) of the batch in order o and, with `backward`, its backward pass, for the
+// cross-entropies with weights wText, wImage; sums[0], sums[1] gain those of the text and the image unweighted. With
+// `split` the gradient of the text goes to part 0 and that of the image to part 1, else both to part 0.
+// The forks read the main stream's keys and values and nothing of one another, so the main stream runs first,
+// then the forks of n.forkTiles tiles at a time, forward and back, and last the main stream back.
 void pass2(Net &n, int o, int first, int b, const std::vector<int> &labels, const std::vector<int> &inverse,
-           const std::vector<uint8_t> &tiles, bool split, float wText, float wImage, double *sums) {
+           const std::vector<uint8_t> &tiles, bool split, bool backward, float wText, float wImage, double *sums) {
     const Order &ord = n.orders[o];
-    const int d = n.cfg.d, T = n.canvas.tiles;
+    const int d = n.cfg.d, T = n.canvas.tiles, imagePart = split ? 1 : 0;
     std::vector<int> src, target;
     main_rows(n, ord, labels, inverse, tiles, first, b, src, target);
     n.mainSrc.upload(src, S(n)), n.mainTarget.upload(target, S(n));
-    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * P, &n.forkAngles[o], &n.forkAttention[o]};
-    const long Rm = bm.rows(), Rf = bf.rows();
+    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]};
+    const long Rm = bm.rows();
     gather_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.table.p, n.tileRows.p, n.main.X(0), Rm, d);
-    const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
-    gather_pixels<<<blocks(Rf * d), Threads, 0, S(n)>>>(bytes, n.table.p, n.forks.X(0), long(b) * T, P, d);
     LAUNCHED();
-    for (int e = 0; e < n.E; ++e) {
+    for (int e = 0; e < n.E; ++e)
         forward_visit(n, n.main, bm, e, nullptr, nullptr);
-        const Heads m = heads(n, n.main, e);
-        forward_visit(n, n.forks, bf, e, m.k, m.v);
+    if (backward)
+        n.extraDk.zero(S(n)), n.extraDv.zero(S(n));
+    const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
+    float *dT = n.dTable[imagePart].p;
+    for (int j0 = 0; j0 < T; j0 += n.forkTiles) {
+        const Batch bf = fork_batch(n, o, b, j0, std::min(n.forkTiles, T - j0));
+        const int G = bf.groups;
+        const long Rf = bf.rows();
+        Kind &k = n.forks;
+        // One sequence's tiles lie together in `bytes`, so each example gathers its own.
+        for (int i = 0; i < b; ++i)
+            gather_pixels<<<blocks(long(G) * P * d), Threads, 0, S(n)>>>(bytes + (long(i) * T + j0) * P, n.table.p,
+                                                                         k.X(0) + size_t(i) * G * P * d, G, P, d);
+        LAUNCHED();
+        for (int e = 0; e < n.E; ++e) {
+            if (!fused_qkv(n)) // k.k() of the main stream holds the visit last projected
+                project(n, n.main, bm, e);
+            const Heads m = heads(n, n.main, e);
+            forward_visit(n, k, bf, e, m.k, m.v);
+        }
+        fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, b, j0, G, T, ord.target[ord.N + T]);
+        if (fused_logits(n))
+            v5_logits(k.X(n.E), n.table.p, n.forkTarget.p, n.logits.p, Rf, wText, wImage, sums, S(n));
+        else {
+            gemm(n, false, true, Rf, V, d, k.X(n.E), n.table.p, n.logits.p);
+            cross_entropy<<<blocks(Rf * 32), Threads, 0, S(n)>>>(n.logits.p, n.forkTarget.p, Rf, wText, wImage, sums);
+        }
+        LAUNCHED();
+        if (!backward)
+            continue;
+        gemm(n, false, false, Rf, d, V, n.logits.p, n.table.p, k.dX.p);
+        gemm(n, true, false, V, d, Rf, n.logits.p, k.X(n.E), dT, 1);
+        for (int e = n.E - 1; e >= 0; --e) {
+            restore(n, n.main, bm, e), restore(n, k, bf, e);
+            const Heads m = heads(n, n.main, e);
+            backward_visit(n, k, bf, e, k.dX.p, imagePart, m.k, m.v, n.extraDk.p + e * n.prefix, n.extraDv.p + e * n.prefix,
+                           nullptr, nullptr);
+        }
+        for (int i = 0; i < b; ++i)
+            scatter_pixels(bytes + (long(i) * T + j0) * P, k.dX.p + size_t(i) * G * P * d, dT, G, P, d, S(n));
+        LAUNCHED();
     }
     gemm(n, false, true, Rm, V, d, n.main.X(n.E), n.table.p, n.mainLogits.p);
-    if (!fused_logits(n))
-        gemm(n, false, true, Rf, V, d, n.forks.X(n.E), n.table.p, n.logits.p);
-    fork_targets<<<blocks(Rf), Threads, 0, S(n)>>>(bytes, n.forkTarget.p, long(b) * T, T, ord.target[ord.N + T]);
     if (split) {
         CK(cudaMemcpyAsync(n.mainLogits2.p, n.mainLogits.p, size_t(Rm) * V * sizeof(float), cudaMemcpyDeviceToDevice, S(n)));
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, 0, sums);
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits2.p, n.mainTarget.p, Rm, 0, wImage, nullptr);
     } else
         cross_entropy<<<blocks(Rm * 32), Threads, 0, S(n)>>>(n.mainLogits.p, n.mainTarget.p, Rm, wText, wImage, sums);
-    if (fused_logits(n))
-        v3_logits(n.forks.X(n.E), n.table.p, n.forkTarget.p, n.logits.p, Rf, wText, wImage, sums, S(n));
+    LAUNCHED();
+    if (!backward)
+        return;
+    if (split)
+        main_backward(n, o, b, 1, n.mainLogits2.p, true), main_backward(n, o, b, 0, n.mainLogits.p, false);
     else
-        cross_entropy<<<blocks(Rf * 32), Threads, 0, S(n)>>>(n.logits.p, n.forkTarget.p, Rf, wText, wImage, sums);
-    LAUNCHED();
-}
-// The backward pass of pass 2 for one part: dZ of the main stream and, when `forks`, of the forks.
-void backward2(Net &n, int o, int first, int b, int part, const float *dZmain, bool forks) {
-    const Order &ord = n.orders[o];
-    const int d = n.cfg.d, T = n.canvas.tiles;
-    const Batch bm{b, ord.L, &n.mainAngles[o], &n.mainAttention[o]}, bf{b, T * P, &n.forkAngles[o], &n.forkAttention[o]};
-    const long Rm = bm.rows(), Rf = bf.rows();
-    float *dT = n.dTable[part].p;
-    gemm(n, false, false, Rm, d, V, dZmain, n.table.p, n.main.dX.p);
-    gemm(n, true, false, V, d, Rm, dZmain, n.main.X(n.E), dT, 1);
-    if (forks) {
-        gemm(n, false, false, Rf, d, V, n.logits.p, n.table.p, n.forks.dX.p);
-        gemm(n, true, false, V, d, Rf, n.logits.p, n.forks.X(n.E), dT, 1);
-    }
-    for (int e = n.E - 1; e >= 0; --e) {
-        restore(n, n.main, bm, e);
-        const Heads m = heads(n, n.main, e);
-        if (forks) {
-            n.extraDk.zero(S(n)), n.extraDv.zero(S(n));
-            restore(n, n.forks, bf, e);
-            backward_visit(n, n.forks, bf, e, n.forks.dX.p, part, m.k, m.v, n.extraDk.p, n.extraDv.p, nullptr, nullptr);
-        }
-        backward_visit(n, n.main, bm, e, n.main.dX.p, part, nullptr, nullptr, nullptr, nullptr, forks ? n.extraDk.p : nullptr,
-                       forks ? n.extraDv.p : nullptr);
-    }
-    scatter_rows<<<blocks(Rm * d), Threads, 0, S(n)>>>(n.mainSrc.p, n.main.dX.p, dT, n.dTiles[part].p, Rm, d);
-    if (forks) {
-        const uint8_t *bytes = n.batchTiles.p + size_t(first) * T * P;
-        scatter_pixels(bytes, n.forks.dX.p, dT, long(b) * T, P, d, S(n));
-    }
-    LAUNCHED();
+        main_backward(n, o, b, 0, n.mainLogits.p, true);
 }
 // Pass 1 again with its activations, and its backward pass from the gradients of the tile rows of
 // each part, the parts one after the other at each visit.
@@ -1135,12 +1208,13 @@ Distinct pass1(Net &n, const std::vector<uint8_t> &tiles, int count) {
 }
 } // namespace
 
-Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed) {
+Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed, int forkTiles) {
     require(cfg.d % cfg.heads == 0 && (cfg.d / cfg.heads == 8 || cfg.d / cfg.heads == 16),
             "The kernels take heads of 8 or 16 channels");
     require(3 <= cfg.version && cfg.version <= 5, "The model is version 3, 4 or 5");
     require(cfg.version == 3 || cfg.loops == 1, "Versions 4 and 5 run each block once: one loop");
-    auto *n = new Net(cfg, H, W, micro, chunk);
+    require(cfg.d <= WidestRow, "Rows are at most 1024 wide");
+    auto *n = new Net(cfg, H, W, micro, chunk, forkTiles);
     CK(cudaStreamCreate(&n->stream));
     CK(cublasCreate(&n->blas));
     CK(cublasSetStream(n->blas, n->stream));
@@ -1218,16 +1292,18 @@ Net *create(const Config &cfg, int H, int W, int micro, int chunk, uint32_t seed
     n->tileAttention.set(1, P, 0, {}, pt, n->stream);
     // Activations and scratch: pass 2 of `micro` examples, pass 1 of `chunk` tiles.
     const int L = n->orders[0].L;
-    const long Rf = std::max(long(micro) * T * P, long(chunk) * P), Rm = long(micro) * L;
+    const long Rf = std::max(long(micro) * n->forkTiles * P, long(chunk) * P), Rm = long(micro) * L;
     n->forks.alloc(Rf, n->E, d, I, Hh);
     n->main.alloc(Rm, n->E, d, I, Hh);
     n->t64a.alloc(Rf * d), n->dAtt.alloc(Rf * d), n->dU.alloc(Rf * I);
-    n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d), n->wgradWork.alloc(v3_wgrad_work());
+    n->dqkv.alloc(Rf * 3 * d), n->dp.alloc(Rf * 3 * d), n->wgradWork.alloc(v5_wgrad_work());
     n->ds.alloc(Rf * Hh), n->Dm.alloc(Rf * Hh), n->dgain.alloc(Rf * Hh);
     const long prefix = long(micro) * Hh * L * n->dh;
-    n->dkpPart.alloc(16 * prefix), n->dvpPart.alloc(16 * prefix), n->extraDk.alloc(prefix), n->extraDv.alloc(prefix);
-    n->logits.alloc(size_t(long(micro) * T * P) * V), n->mainLogits.alloc(Rm * V), n->mainLogits2.alloc(Rm * V);
-    n->forkTarget.alloc(long(micro) * T * P);
+    n->prefix = prefix;
+    n->dkpPart.alloc(16 * prefix), n->dvpPart.alloc(16 * prefix);
+    n->extraDk.alloc(n->E * prefix), n->extraDv.alloc(n->E * prefix);
+    n->logits.alloc(size_t(long(micro) * n->forkTiles * P) * V), n->mainLogits.alloc(Rm * V), n->mainLogits2.alloc(Rm * V);
+    n->forkTarget.alloc(long(micro) * n->forkTiles * P);
     n->sums.alloc(4), n->squares.alloc(2);
     CK(cudaStreamSynchronize(n->stream));
     return n;
@@ -1291,12 +1367,7 @@ Update gradient(Net *net, const uint8_t *images, const int *labelsIn, int B, boo
         const int from = o ? recognizing : 0, to = o ? B : recognizing;
         for (int first = from; first < to; first += n.micro) {
             const int b = std::min(n.micro, to - first);
-            pass2(n, o, first, b, labels, u.inverse, tiles, modalityNorm, w, w, n.sums.p + 2 * o);
-            if (modalityNorm) {
-                backward2(n, o, first, b, 1, n.mainLogits2.p, true);
-                backward2(n, o, first, b, 0, n.mainLogits.p, false);
-            } else
-                backward2(n, o, first, b, 0, n.mainLogits.p, true);
+            pass2(n, o, first, b, labels, u.inverse, tiles, modalityNorm, true, w, w, n.sums.p + 2 * o);
         }
     }
     backward1(n, u, parts);
@@ -1330,6 +1401,7 @@ void adamw(Net *n, double lr) {
     LAUNCHED();
 }
 int64_t adam_steps(const Net *n) { return n->steps; }
+void bf16(Net *n, bool on) { n->bf16 = on; }
 void tf32(Net *n, bool on) {
     CK(cublasSetMathMode(n->blas, on ? CUBLAS_TF32_TENSOR_OP_MATH : CUBLAS_DEFAULT_MATH));
     two_pass_attention_tensor = on;
@@ -1388,7 +1460,7 @@ std::pair<double, double> losses(Net *net, const uint8_t *images, const int *lab
         auto tiles = tiles_of(n, images, order);
         n.batchTiles.upload(tiles, S(n));
         auto u = pass1(n, tiles, b);
-        pass2(n, drawing ? 1 : 0, 0, b, labels, u.inverse, tiles, false, 0, 0, n.sums.p);
+        pass2(n, drawing ? 1 : 0, 0, b, labels, u.inverse, tiles, false, false, 0, 0, n.sums.p);
     }
     double sums[2];
     CK(cudaMemcpyAsync(sums, n.sums.p, sizeof sums, cudaMemcpyDeviceToHost, S(n)));
@@ -1542,4 +1614,4 @@ void load(Net *n, const std::string &path, const std::vector<int64_t> &options, 
         n->steps = steps;
     CK(cudaStreamSynchronize(n->stream));
 }
-} // namespace v3cuda
+} // namespace centi_v5

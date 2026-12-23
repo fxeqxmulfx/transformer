@@ -1,9 +1,8 @@
 // q, k and v of rows of width 64 with four heads of 16 channels on tensor cores, and their backward pass:
-// the product with W_qkv fused with the projection's tail of v3_cuda.cu (project_forward, project_backward),
+// the product with W_qkv fused with the projection's tail of v5.cu (project_forward, project_backward),
 // in TF32 with FP32 sums like the cuBLAS product it replaces. The forward kernel writes q, k and v heads
-// first straight from X, q and k RMS-normalized per head, together or, with Separate, each over its own RMS (model_v4.md,
-// model_v5.md), and rotated by θ, so W_qkv's output is
-// not stored: the backward pass recomputes q, k, v from X the same way. The backward kernel recomputes W_qkv's
+// first straight from X, q and k RMS-normalized per head, together (model_v3.md) or, with Separate, each over its
+// own RMS (model_v4.md, model_v5.md), and rotated by θ, so W_qkv's output is not stored: the backward pass recomputes q, k, v from X the same way. The backward kernel recomputes W_qkv's
 // output, turns dq, dk, dv into its gradient dp, which it writes for the weight gradient (that product stays
 // in cuBLAS), adds dp W_qkvᵀ to ∂L/∂X and the gradient of δ to ddelta.
 //
@@ -122,7 +121,8 @@ __global__ void __launch_bounds__(Warps * 32)
 }
 
 // With q̂ = q inv and q' = Rot(θ) q̂: dq̂ = Rot(θ)ᵀ dq', dq = inv dq̂ + 2 q dss with
-// dss = −inv³/(4 DH) Σ(dq̂ q + dk̂ k); with Separate, dss = −inv³/(2 DH) Σ dq̂ q of its own, and k alike. dδ_j += Σ (dq'_{j+B} q'_j − dq'_j q'_{j+B} + the same of k) θ_j.
+// dss = −inv³/(4 DH) Σ(dq̂ q + dk̂ k); with Separate, dss = −inv³/(2 DH) Σ dq̂ q of its own, and k alike.
+// dδ_j += Σ (dq'_{j+B} q'_j − dq'_j q'_{j+B} + the same of k) θ_j.
 template <bool Separate>
 __global__ void __launch_bounds__(Warps * 32, 1)
     qkv_backward(const float *__restrict__ X, const float *__restrict__ W, const float *__restrict__ theta,
@@ -261,14 +261,14 @@ void backward(const float *X, const float *W, const float *theta, const float *c
 }
 } // namespace
 
-bool v3_qkv_fits(int d, int heads) { return d == D && heads == H; }
+bool v5_qkv_fits(int d, int heads) { return d == D && heads == H; }
 
-void v3_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
+void v5_qkv_forward(const float *X, const float *W, const float *cosine, const float *sine, float *q, float *k, float *v,
                     long rows, int R, bool separate, cudaStream_t stream) {
     (separate ? forward<true> : forward<false>)(X, W, cosine, sine, q, k, v, rows, R, stream);
 }
 
-void v3_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
+void v5_qkv_backward(const float *X, const float *W, const float *theta, const float *cosine, const float *sine,
                      const float *dq, const float *dk, const float *dv, float *dX, float *dp, float *ddelta, long rows,
                      int R, bool separate, cudaStream_t stream) {
     (separate ? backward<true> : backward<false>)(X, W, theta, cosine, sine, dq, dk, dv, dX, dp, ddelta, rows, R, stream);
