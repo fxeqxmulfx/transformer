@@ -60,9 +60,11 @@ lemma tendsto_correction {beta : ℝ} (nonneg : 0 ≤ beta) (less : beta < 1) :
 lemma isLittleO_direction (steady : SteadyHyper hyper) (continuous : Continuous field)
     {changeFirst changeRoot : ℕ × MomentSpace ι × MomentSpace ι → ℝ} (i : ι)
     (first_big : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
-      firstPart hyper field entry.2.1 i - firstPart hyper field entry.2.2 i) =O[latePairs field point] pairSize)
+      firstPart hyper field entry.2.1 i - firstPart hyper field entry.2.2 i)
+      =O[latePairs field point] pairSize)
     (root_big : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
-      rootPart hyper field entry.2.1 i - rootPart hyper field entry.2.2 i) =O[latePairs field point] pairSize)
+      rootPart hyper field entry.2.1 i - rootPart hyper field entry.2.2 i)
+      =O[latePairs field point] pairSize)
     (first_near : (fun entry => firstPart hyper field entry.2.1 i -
       firstPart hyper field entry.2.2 i - changeFirst entry) =o[latePairs field point] pairSize)
     (root_near : (fun entry => field point i * (rootPart hyper field entry.2.1 i -
@@ -159,8 +161,9 @@ theorem isLittleO_rootStep (steady : SteadyHyper hyper) (continuous : Continuous
   rcases eq_or_ne (field point i) 0 with zero | nonzero
   · refine (isLittleO_zero _ _).congr_left fun entry => ?_
     simp [keptPart, linearUpdate_root, zero]
-  · refine (isLittleO_rootPart (decay := decay) steady continuous strict nonzero).congr_left fun entry => ?_
-    simp only [keptPart, Prod.snd_sub, Pi.sub_apply, nonzero, if_false]
+  · refine (isLittleO_rootPart (decay := decay) steady continuous strict nonzero).congr_left
+      fun entry => ?_
+    simp only [keptPart, Prod.snd_sub, Pi.sub_apply, nonzero, ite_false]
     rfl
 
 /-! The witnesses: the constants of the source on one coordinate with the gradient `x`, at the
