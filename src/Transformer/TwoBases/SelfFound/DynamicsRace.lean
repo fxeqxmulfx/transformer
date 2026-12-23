@@ -28,8 +28,7 @@ open Transformer.Landscape.SaddleAvoidance
 variable {mode : Type*} [Fintype mode] [DecidableEq mode] {gain decay : ℝ}
   {curve : ℝ → RoleWeights mode}
 
-/-- The size at one place of an even start. -/
-
+/-- The size at one place of an even start grows by the labels and shrinks at the common rate. -/
 lemma flow_size_hasDerivAt (gain_nonneg : 0 ≤ gain) (start : EvenStart (curve 0))
     (solves : IsTrainingFlow (modeLoss gain decay) curve) {time : ℝ}
     (time_nonneg : 0 ≤ time) (k : mode) :

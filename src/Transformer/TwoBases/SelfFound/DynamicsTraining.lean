@@ -1,7 +1,7 @@
 module
 
 public import Transformer.TwoBases.SelfFound.DynamicsDescent
-public import Transformer.TwoBases.SelfFound.DynamicsUnitCritical
+public import Transformer.TwoBases.SelfFound.DynamicsThreshold
 
 /-!
 # Gradient descent on the plain labels finds one character
@@ -17,6 +17,8 @@ plus weight decay. No character stands in the loss, in the step or in the law of
 * `training_with_decay`: with weight decay almost every start in a ball ends in a unit that carries
   one character or in the empty unit. A start whose loss is below that of the empty unit ends in a
   character.
+* `training_empties`: with weight decay above the threshold of `DynamicsThreshold` almost every run
+  ends in the empty unit.
 
 What is assumed: the start has a law with a density, and the rate is below a bound that depends on
 the ball and the gap. The bound comes from compactness, so no number is given for it.
@@ -122,5 +124,25 @@ theorem training_with_decay (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
 
 example := training_with_decay (AddEquiv.refl (ZMod 97)) (decay := 1) zero_le_one
   (by rw [ZMod.card]; norm_num) 1 (law := volume) Measure.AbsolutelyContinuous.rfl
+
+/-- **With too much weight decay every run empties the unit.** -/
+theorem training_empties (turn : G ≃+ G) {decay : ℝ}
+    (large : 27 * (Fintype.card G : ℝ) ^ 2 < 256 * decay ^ 3) (radius : ℝ)
+    {law : Measure (RoleWeights G)} (density : law ≪ volume) :
+    ∃ largest > 0, ∀ rate, 0 < rate → rate < largest → ∀ᵐ start ∂law, ‖start‖ ≤ radius →
+      Tendsto (fun step => (gradientStep (unitLoss turn decay) rate)^[step] start) atTop (𝓝 0) := by
+  have hdecay : 0 ≤ decay := by
+    by_contra hnegative
+    have h := Odd.pow_neg (n := 3) (by decide) (not_le.1 hnegative)
+    nlinarith [sq_nonneg (Fintype.card G : ℝ)]
+  obtain ⟨largest, hlargest, h⟩ := training_with_decay turn hdecay large.ne' radius density
+  refine ⟨largest, hlargest, fun rate hrate hsmall => ?_⟩
+  filter_upwards [h rate hrate hsmall] with start hstart hball
+  obtain ⟨limit, hlimit, rfl | ⟨character, strength, scale, hcarries⟩, -⟩ := hstart hball
+  · exact hlimit
+  · exact (not_carries_of_large large hcarries).elim
+
+example := training_empties (AddEquiv.refl (ZMod 97)) (decay := 10) (by rw [ZMod.card]; norm_num) 1
+  (law := volume) Measure.AbsolutelyContinuous.rfl
 
 end Transformer.TwoBases.SelfFound

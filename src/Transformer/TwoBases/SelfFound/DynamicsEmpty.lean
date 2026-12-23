@@ -167,7 +167,6 @@ example : IsStrictSaddle (modeLoss 1 0)
   fin_cases role <;> simp [roleRate, roleSquare]
 
 /-- **Every critical unit is empty, settled on one place, or a strict saddle.** -/
-
 theorem critical_cases (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
     (generic : 256 * decay ^ 3 ≠ 27 * gain ^ 4)
     (critical : gradient (modeLoss gain decay) weights = 0) :

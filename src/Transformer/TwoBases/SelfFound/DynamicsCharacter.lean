@@ -105,7 +105,6 @@ example := (carries_plain (AddEquiv.refl (ZMod 97)) 1).scores 68 52 23
 omit [DecidableEq G] in
 /-- **The strength of a character under weight decay** solves
 `strength · (1 - strength)³ = decay³ / |G|²`. -/
-
 theorem CarriesCharacter.strength_eq {turn : G ≃+ G} {decay strength : ℝ}
     {weights : RoleWeights G} {character : AddChar G ℂ} {scale : Fin 3 → ℂ}
     (carries : CarriesCharacter turn decay weights character strength scale) :

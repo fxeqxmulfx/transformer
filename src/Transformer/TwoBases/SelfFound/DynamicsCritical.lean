@@ -47,18 +47,22 @@ lemma norm_sq_eq_roleSquare (weights : RoleWeights mode) :
   rw [EuclideanSpace.norm_sq_eq, Fintype.sum_prod_type, Fin.sum_univ_three]
   rfl
 
+/-- A squared size is not negative. -/
 lemma roleSquare_nonneg (weights : RoleWeights mode) (role : Fin 3) :
     0 ≤ roleSquare weights role := Finset.sum_nonneg fun _ _ => sq_nonneg _
 
+/-- One weight is at most the whole function. -/
 lemma sq_norm_le_roleSquare (weights : RoleWeights mode) (role : Fin 3) (k : mode) :
     ‖weights (role, k)‖ ^ 2 ≤ roleSquare weights role :=
   Finset.single_le_sum (f := fun k => ‖weights (role, k)‖ ^ 2) (fun _ _ => sq_nonneg _)
     (mem_univ k)
 
+/-- A function of size zero is zero. -/
 lemma roleSquare_eq_zero_iff (weights : RoleWeights mode) (role : Fin 3) :
     roleSquare weights role = 0 ↔ ∀ k, weights (role, k) = 0 := by
   simp [roleSquare, Finset.sum_eq_zero_iff_of_nonneg]
 
+/-- The rate of a role is not negative. -/
 lemma roleRate_nonneg {decay : ℝ} (decay_nonneg : 0 ≤ decay) (weights : RoleWeights mode)
     (role : Fin 3) : 0 ≤ roleRate decay weights role :=
   add_nonneg (mul_nonneg (roleSquare_nonneg _ _) (roleSquare_nonneg _ _)) decay_nonneg

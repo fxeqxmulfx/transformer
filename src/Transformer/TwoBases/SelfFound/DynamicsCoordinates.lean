@@ -83,6 +83,7 @@ noncomputable def amountsEquiv (turn : G ≃+ G) :
     show ‖amounts turn weights‖ ^ 2 = ‖weights‖ ^ 2
     simp only [norm_sq_eq_roleSquare, roleSquare_amounts]
 
+/-- The rotation gives the amounts. -/
 lemma amountsEquiv_apply (turn : G ≃+ G) (weights : RoleWeights G) :
     amountsEquiv turn weights = amounts turn weights := rfl
 

@@ -112,11 +112,13 @@ lemma roleSquare_add_single (weights : RoleWeights mode) (role : Fin 3) (k : mod
   ring
 
 omit [Fintype mode] in
+/-- A change of one weight leaves the other two functions alone. -/
 lemma add_single_of_ne (weights : RoleWeights mode) {role other : Fin 3} (hne : other ≠ role)
     (k j : mode) (value : ℂ) (time : ℝ) :
     (weights + time • EuclideanSpace.single (role, k) value) (other, j) = weights (other, j) := by
   simp [hne]
 
+/-- A change of one weight leaves the sizes of the other two functions alone. -/
 lemma roleSquare_add_single_of_ne (weights : RoleWeights mode) {role other : Fin 3}
     (hne : other ≠ role) (k : mode) (value : ℂ) (time : ℝ) :
     roleSquare (weights + time • EuclideanSpace.single (role, k) value) other =

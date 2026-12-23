@@ -51,6 +51,7 @@ lemma sq_sum_product_le (weights : RoleWeights mode) :
 noncomputable def meanSize (weights : RoleWeights mode) : ℝ :=
   (roleSquare weights 0 * roleSquare weights 1 * roleSquare weights 2) ^ (1 / 6 : ℝ)
 
+/-- The mean size is not negative. -/
 lemma meanSize_nonneg (weights : RoleWeights mode) : 0 ≤ meanSize weights :=
   Real.rpow_nonneg (mul_nonneg (mul_nonneg (roleSquare_nonneg _ _) (roleSquare_nonneg _ _))
     (roleSquare_nonneg _ _)) _
