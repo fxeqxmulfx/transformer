@@ -103,6 +103,22 @@ lemma isLittleO_direction (steady : SteadyHyper hyper) (continuous : Continuous 
   simp only [Pi.div_apply]
   ring
 
+/-- The change of the first moment is at most a multiple of the distance of the states. -/
+lemma isBigO_firstPart (strict : HasStrictFDerivAt field derivative point) (i : ι) :
+    (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
+      firstPart hyper field entry.2.1 i - firstPart hyper field entry.2.2 i)
+      =O[latePairs field point] pairSize := by
+  have old : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
+      entry.2.1.2.1 i - entry.2.2.2.1 i) =O[latePairs field point] pairSize := by
+    refine IsBigO.of_bound 1 (Eventually.of_forall fun entry => ?_)
+    rw [norm_pairSize, one_mul]
+    exact (norm_le_pi_norm (entry.2.1 - entry.2.2).2.1 i).trans
+      ((norm_fst_le _).trans (norm_snd_le _))
+  refine ((old.const_mul_left hyper.beta1).add
+    ((isBigO_field strict i).const_mul_left (1 - hyper.beta1))).congr_left fun entry => ?_
+  rw [firstPart, firstPart]
+  ring
+
 /-- **The parameters follow the linear part.** -/
 lemma isLittleO_params (steady : SteadyHyper hyper) (continuous : Continuous field)
     (strict : HasStrictFDerivAt field derivative point) (i : ι) :
@@ -112,19 +128,7 @@ lemma isLittleO_params (steady : SteadyHyper hyper) (continuous : Continuous fie
         (linearUpdate hyper decay (field point) derivative (entry.2.1 - entry.2.2)).1 i)
       =o[latePairs field point] pairSize := by
   have first_near := isLittleO_firstPart (hyper := hyper) (decay := decay) strict i
-  have first_big : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
-      firstPart hyper field entry.2.1 i - firstPart hyper field entry.2.2 i)
-      =O[latePairs field point] pairSize := by
-    have old : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
-        entry.2.1.2.1 i - entry.2.2.2.1 i) =O[latePairs field point] pairSize := by
-      refine IsBigO.of_bound 1 (Eventually.of_forall fun entry => ?_)
-      rw [norm_pairSize, one_mul]
-      exact (norm_le_pi_norm (entry.2.1 - entry.2.2).2.1 i).trans
-        ((norm_fst_le _).trans (norm_snd_le _))
-    refine ((old.const_mul_left hyper.beta1).add
-      ((isBigO_field strict i).const_mul_left (1 - hyper.beta1))).congr_left fun entry => ?_
-    rw [firstPart, firstPart]
-    ring
+  have first_big := isBigO_firstPart (hyper := hyper) strict i
   have root_near : (fun entry : ℕ × MomentSpace ι × MomentSpace ι =>
       field point i * (rootPart hyper field entry.2.1 i - rootPart hyper field entry.2.2 i -
         (linearUpdate hyper decay (field point) derivative (entry.2.1 - entry.2.2)).2.2 i))
@@ -174,5 +178,21 @@ example := isLittleO_params (decay := 0) (field := fun point : Unit → ℝ => p
 
 example := isLittleO_rootStep (decay := 0) (field := fun point : Unit → ℝ => point) (point := 1)
   steadyHyper_source continuous_id (hasStrictFDerivAt_id 1)
+
+example := quotient_sub (first := 1) (second := 2) (one := 3) (two := 4) (correction := 1)
+  (memory := 1) (eps := 1) one_ne_zero one_ne_zero (by norm_num) (by norm_num)
+
+example := tendsto_late (field := fun point : Unit → ℝ => point) (point := 0)
+  (tendsto_correction (beta := 9 / 10) (by norm_num) (by norm_num))
+
+example := isLittleO_direction (field := fun point : Unit → ℝ => point) (point := 1)
+  (changeFirst := fun entry => firstPart (Hyper.source 1) (fun point => point) entry.2.1 () -
+    firstPart (Hyper.source 1) (fun point => point) entry.2.2 ())
+  (changeRoot := fun entry => rootPart (Hyper.source 1) (fun point => point) entry.2.1 () -
+    rootPart (Hyper.source 1) (fun point => point) entry.2.2 ()) steadyHyper_source continuous_id ()
+  (isBigO_firstPart (hasStrictFDerivAt_id 1) ())
+  (isBigO_rootPart steadyHyper_source (hasStrictFDerivAt_id 1) ())
+  (by simpa only [sub_self] using Asymptotics.isLittleO_zero _ _)
+  (by simpa only [sub_self, mul_zero] using Asymptotics.isLittleO_zero _ _)
 
 end Transformer.Grokking.Protocol.AdamConvergence

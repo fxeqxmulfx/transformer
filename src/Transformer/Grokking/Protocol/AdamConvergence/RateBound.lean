@@ -117,4 +117,6 @@ example := rateBound_mul_le (field := fun (_ : Unit → ℝ) _ => 0) (slope := f
           congr 1 <;> (funext index; simp)
       rw [still, sub_zero, abs_of_pos radius_pos]⟩
 
+example := steadyHyper_recorded (rate := 3 / 1000) (by norm_num) (by norm_num)
+
 end Transformer.Grokking.Protocol.AdamConvergence

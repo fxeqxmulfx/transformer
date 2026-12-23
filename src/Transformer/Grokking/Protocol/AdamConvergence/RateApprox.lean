@@ -182,4 +182,16 @@ example := isBigO_rootPart (field := fun point : Unit → ℝ => point) (point :
 example := isLittleO_rootPart (decay := 0) (field := fun point : Unit → ℝ => point) (point := 1)
   steadyHyper_source continuous_id (hasStrictFDerivAt_id 1) (i := ()) one_ne_zero
 
+example := isLittleO_factor (filter := 𝓝 (0 : ℝ)) (factor := id) (change := id) (size := id)
+  tendsto_id (Asymptotics.isBigO_refl _ _)
+
+example := isBigO_field (field := fun point : Unit → ℝ => point) (point := 1)
+  (hasStrictFDerivAt_id 1) ()
+
+example := tendsto_first (field := fun point : Unit → ℝ => point) (point := 1)
+  (value := fun state => state.1 ()) (((continuous_apply ()).comp continuous_fst).tendsto _)
+
+example := tendsto_second (field := fun point : Unit → ℝ => point) (point := 1)
+  (value := fun state => state.1 ()) (((continuous_apply ()).comp continuous_fst).tendsto _)
+
 end Transformer.Grokking.Protocol.AdamConvergence

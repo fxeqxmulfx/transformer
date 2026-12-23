@@ -109,4 +109,6 @@ example := grows_of_overshoots (hyper := { Hyper.source 1 with warmup := 0 }) (c
   (fun step _ _ => le_of_eq (by simp only [id]; ring))
   (by norm_num [Overshoots, partialAdamRun, partialAdamStep, adamStep, Hyper.rateAt, Hyper.source])
 
+example := le_momentGain (width := 1) (second := 0) (step := 3) steadyHyper_source (by simp)
+
 end Transformer.Grokking.Protocol.AdamConvergence

@@ -166,4 +166,8 @@ example := flipWeight_le (decay := 1) steadyHyper_source (by norm_num [Hyper.sou
 
 example := modeWeight_one steadyHyper_source 1 1
 
+example := continuousOn_modeWeight steadyHyper_source 1 1
+
+example := filterGain_neg_one (beta := 9 / 10) (by norm_num)
+
 end Transformer.Grokking.Protocol.AdamConvergence

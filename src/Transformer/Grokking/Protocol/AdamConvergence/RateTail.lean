@@ -178,4 +178,10 @@ example := quasiMeasurePreserving_tail (decays := fun _ : Unit => true) (field :
 
 example := volume_rootsOf_preimage (ι := Unit) (null := ∅) measure_empty
 
+example := rootsOf_stateStep (hyper := Hyper.source 1) (field := id) (decay := 1) 2
+  (state := ((1 : Unit → ℝ), 0, 1)) fun _ => zero_le_one
+
+example := adamTail_second_nonneg (decays := fun _ : Unit => true) (field := id) steadyHyper_source
+  2 (state := ⟨1, 0, 1⟩) (fun _ => zero_le_one) 3 ()
+
 end Transformer.Grokking.Protocol.AdamConvergence

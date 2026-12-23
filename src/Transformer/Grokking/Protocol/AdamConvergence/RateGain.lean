@@ -159,4 +159,15 @@ example := modeGain_pos (factor := -1) steadyHyper_source 1 (by norm_num)
 
 example := modeGain_le (factor := -1) steadyHyper_source 1 (by norm_num)
 
+example := le_neg_one_or_one_le (factor := -2) (by norm_num)
+
+example := filterGain_pos (beta := 9 / 10) (factor := -1) (by norm_num) (by norm_num) (by norm_num)
+
+example := filterGain_le_one (beta := 9 / 10) (factor := -1) (by norm_num) (by norm_num)
+  (by norm_num)
+
+example := steadyHyper_source.scale_pos 0
+
+example := continuousOn_modeGain steadyHyper_source 1
+
 end Transformer.Grokking.Protocol.AdamConvergence

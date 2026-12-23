@@ -149,4 +149,10 @@ example : (∃ radius > 0, ∃ late : ℕ, ∀ start ≥ late, volume (stayState
   exact ⟨exists_stay_null steadyHyper_source continuous_id (hasStrictFDerivAt_id 0) unstable nonzero
     stretched, form, ⟨mode, positive⟩, rest⟩
 
+example := continuous_rootTail (decay := 0) (field := fun point : Unit → ℝ => point)
+  steadyHyper_source continuous_id 2 3
+
+example := isClosed_stayStates (decay := 0) (field := fun point : Unit → ℝ => point)
+  steadyHyper_source continuous_id 2 0 1
+
 end Transformer.Grokking.Protocol.AdamConvergence

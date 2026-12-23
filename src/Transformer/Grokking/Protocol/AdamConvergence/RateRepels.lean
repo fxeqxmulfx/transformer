@@ -126,4 +126,7 @@ example := exists_radius_leaves (i := ()) (field := id) (slope := id) (decays :=
     rw [flipWeight_zero_slope steadyHyper_immediate]
     norm_num [Hyper.source, coordinateDecay])
 
+example := corrected_root_le (i := ()) (field := fun _ _ => 1) (decays := fun _ => true)
+  (start := 0) (size := 1) steadyHyper_source zero_le_one (fun _ => by simp) 4
+
 end Transformer.Grokking.Protocol.AdamConvergence
