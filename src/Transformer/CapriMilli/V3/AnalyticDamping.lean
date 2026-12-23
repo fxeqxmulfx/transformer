@@ -9,7 +9,7 @@ public import Transformer.CapriMilli.V3.Training
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `finish_backward`, which v3 reuses. Before
 an update the gradient of the offsets is divided by `max 1 ‖offsets' gradient‖`, and no other
 gradient changes. As a factor of the coordinates of the gradient (`offsetDamping`), at the gradient
-of the program's own mean loss, this is a damping in the sense of target T7 (`MilliTargets.lean`):
+of the program's own mean loss, this is a damping as `partialAdamW_converges` (target T7) needs it:
 it is positive, at most `1`, equal to `1` on every coordinate that is not an offset, so on every
 decayed one and on the gains, and locally Lipschitz in the parameters (`meanLoss_damping`).
 

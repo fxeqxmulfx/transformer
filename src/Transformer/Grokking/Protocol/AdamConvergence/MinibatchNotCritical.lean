@@ -5,8 +5,8 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchPair
 /-!
 # A minibatch run of AdamW that converges to a point that is not critical
 
-Source: `MilliTargets.lean`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` for the
-gradient `g` of the full batch; `review/flat_spectrum.md`, item WD13.
+Source: `partialAdamW_converges`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` for
+the gradient `g` of the full batch; `review/flat_spectrum.md`, item WD13.
 
 One real parameter `x` and two samples with the linear losses `x` and `8 x` (`linearLoss`), in turn,
 with `β₁ = 1/2`, `β₂ = 5/16` and `ε = 2/7`. The moments that repeat are
@@ -17,10 +17,10 @@ with `β₁ = 1/2`, `β₂ = 5/16` and `ε = 2/7`. The moments that repeat are
   `(17/3) / (7 + 2/7) = 7/9`.
 
 The two directions agree, so the run at a constant rate with `0 < rate · decay ≤ 1` converges, from
-every start, to `x = -7 / (9 decay)` (`tendsto_adamRun_linearFields`). The full batch has the gradient
-`9/2`, and its equation has the only solution `x = -63 / (67 decay)`. So a minibatch run at a constant
-rate can converge to a point that does not solve the equation of the full batch, where the two
-batches have the gradients `1` and `8` (`limit_not_critical`). By `MinibatchPair` this needs
+every start, to `x = -7 / (9 decay)` (`tendsto_adamRun_linearFields`). The full batch has the
+gradient `9/2`, and its equation has the only solution `x = -63 / (67 decay)`. So a minibatch run at
+a constant rate can converge to a point that does not solve the equation of the full batch, where
+the two batches have the gradients `1` and `8` (`limit_not_critical`). By `MinibatchPair` this needs
 `β₂ < β₁`.
 
 The convergence is a general fact (`tendsto_of_equal_directions`): if the gradients seen in a
@@ -65,15 +65,16 @@ theorem tendsto_of_equal_directions (beta1_nonneg : 0 ≤ beta1) (beta1_lt : bet
   let seen := seenGradient fields path coordinate
   have directions : Tendsto (fun step => historyDirection beta1 beta2 eps seen (step + 1)) atTop
       (𝓝 direction) := tendsto_of_phases period_pos fun phase => by
-    have limit := direction_tendsto_phase beta1 beta2 eps period 0 0 (fun step => step + 1) seen seen
+    have limit := direction_tendsto_phase beta1 beta2 eps period 0 0 (fun step => step + 1)
+      seen seen
       period_pos ⟨beta1_nonneg, beta1_lt⟩ ⟨beta2_nonneg, beta2_lt⟩ eps_pos (tendsto_add_atTop_nat 1)
       cyclic (by simp only [sub_self]; exact tendsto_const_nhds)
       (by simp only [sub_self]; exact tendsto_const_nhds) phase
     rw [equal] at limit
     exact limit
   obtain ⟨late, steady⟩ := eventually_atTop.1 constant
-  refine (tendsto_add_atTop_iff_nat late).1 (tendsto_movingAverage (β := 1 - rate * decays coordinate)
-    (sub_nonneg.2 legal) (sub_lt_self 1 moves) (fun step => ?_)
+  refine (tendsto_add_atTop_iff_nat late).1 (tendsto_movingAverage
+    (β := 1 - rate * decays coordinate) (sub_nonneg.2 legal) (sub_lt_self 1 moves) (fun step => ?_)
     (((tendsto_add_atTop_iff_nat late).2 directions).neg.div_const (decays coordinate)))
   rw [Nat.add_right_comm, run (step + late) coordinate, steady _ (by omega)]
   field_simp
@@ -122,8 +123,10 @@ lemma periodicDirection_one_eight {slopes : ℕ → ℝ}
   have cyclic : Function.Periodic slopes 2 := fun past => by
     rw [values, values, Nat.add_right_comm past 2 1]
     simp only [Nat.even_add, even_two, iff_true]
-  have root4 : √(16 : ℝ) = 4 := by rw [show (16 : ℝ) = 4 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-  have root7 : √(49 : ℝ) = 7 := by rw [show (49 : ℝ) = 7 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have root4 : √(16 : ℝ) = 4 := by
+    rw [show (16 : ℝ) = 4 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have root7 : √(49 : ℝ) = 7 := by
+    rw [show (49 : ℝ) = 7 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
   rw [← (periodicDirection_periodic halves.1 halves.2.1 halves.2.2.1 halves.2.2.2 two_pos
     cyclic).map_mod_nat]
   have before := Nat.mod_lt phase two_pos
@@ -173,13 +176,15 @@ theorem limit_not_critical {decay : ℝ} (decay_ne : decay ≠ 0) :
 
 example := tendsto_of_equal_directions (coordinate := ()) (beta1 := 9 / 10) (beta2 := 49 / 50)
   (eps := 1) (direction := 0) (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos
-  (isMinibatchPath_zero (fun _ => 1) (fun _ => 1) _ _ _) (rate := 1) (Eventually.of_forall fun _ => rfl)
+  (isMinibatchPath_zero (fun _ => 1) (fun _ => 1) _ _ _) (rate := 1)
+  (Eventually.of_forall fun _ => rfl)
   (by norm_num) (by norm_num) (period := 1) one_pos (fun _ => rfl) fun _ => by
     have seen : seenGradient (fun _ _ => 0) (fun _ => 0) () = fun _ => 0 := rfl
     simp [periodicDirection, periodicMoment, moment_constant, seen]
 
 example := periodicDirection_periodic (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (by norm_num)
-  (by norm_num) (by norm_num) (by norm_num) (period := 2) two_pos (slopes := fun _ => 3) fun _ => rfl
+  (by norm_num) (by norm_num) (by norm_num) (period := 2) two_pos
+  (slopes := fun _ => 3) fun _ => rfl
 
 example (phase : ℕ) := periodicDirection_one_eight (slopes := fun past =>
   if Even (past + 1) then 8 else 1) (fun _ => rfl) phase

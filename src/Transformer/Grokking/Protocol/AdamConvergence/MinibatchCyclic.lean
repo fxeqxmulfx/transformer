@@ -173,21 +173,27 @@ example := abs_cycleMean_le_root (period := 2) (beta2 := 49 / 50) (by decide) (b
   (by norm_num) (slopes := fun _ => 3) fun _ => rfl
 
 example (phase : ℕ) := decay_mul_eq_periodicDirection (coordinate := (1 : Fin 2)) (limit := 0)
-  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (by norm_num) (by norm_num) (by norm_num)
-  (by norm_num) one_pos (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _)
-  one_ne_zero tendsto_const_nhds (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds
-  (fun _ => continuousAt_const) phase
+  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos
+  (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _) one_ne_zero tendsto_const_nhds
+  (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds (fun _ => continuousAt_const) phase
+
+example := decay_mul_eq_cycleMean (coordinate := (1 : Fin 2)) (limit := 0)
+  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos
+  (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _) one_ne_zero tendsto_const_nhds
+  (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds fun _ => continuousAt_const
 
 example := abs_decay_mul_le_of_cyclic (coordinate := (1 : Fin 2)) (limit := 0)
-  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (by norm_num) (by norm_num) (by norm_num)
-  (by norm_num) one_pos (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _)
-  one_ne_zero tendsto_const_nhds (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds
-  fun _ => continuousAt_const
+  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos
+  (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _) one_ne_zero tendsto_const_nhds
+  (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds fun _ => continuousAt_const
 
 example := cycleMean_eq_zero_of_undecayed (coordinate := (0 : Fin 2)) (limit := 0)
-  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1) (by norm_num) (by norm_num) (by norm_num)
-  (by norm_num) one_pos (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _)
-  one_ne_zero tendsto_const_nhds (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds
-  (fun _ => continuousAt_const) rfl
+  (fields := fun _ _ => 0) (decays := ![0, 1]) (beta1 := 9 / 10) (beta2 := 49 / 50) (eps := 1)
+  (by norm_num) (by norm_num) (by norm_num) (by norm_num) one_pos
+  (isMinibatchPath_zero (fun _ => 1) ![0, 1] _ _ _) one_ne_zero tendsto_const_nhds
+  (period := 3) (by decide) (fun _ => rfl) tendsto_const_nhds (fun _ => continuousAt_const) rfl
 
 end Transformer.Grokking.Protocol.AdamConvergence

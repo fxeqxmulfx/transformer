@@ -6,15 +6,16 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchLimit
 /-!
 # AdamW on independent batches: every possible batch is stationary at a limit
 
-Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows`: the windows of every update
-are drawn with replacement, by a hash of the seed and the update's counter. Here the draws are
-independent with one law `μ` on finitely many batches, which is a model of that generator.
+Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows`: the windows of every
+update are drawn with replacement, by a hash of the seed and the update's counter. Here the draws
+are independent with one law `μ` on finitely many batches, which is a model of that generator.
 
 * Almost surely every batch of positive probability is drawn `length` times in a row, for every
-  `length`, after every update (`ae_frequently_block`): cut the draws into blocks of this length; the
-  blocks are independent with the law `μ ^ length`, and `ae_frequently_mem_infinitePi` applies to them.
-* So almost surely, for all constants of T7, all decays and all starts at once: **if the run converges,
-  its limit solves the limit equation of every single batch of positive probability**
+  `length`, after every update (`ae_frequently_block`): cut the draws into blocks of this length;
+  the blocks are independent with the law `μ ^ length`, and `ae_frequently_mem_infinitePi` applies
+  to them.
+* So almost surely, for all constants of T7, all decays and all starts at once: **if the run
+  converges, its limit solves the limit equation of every single batch of positive probability**
   (`ae_decay_mul_eq_of_tendsto`),
 
       decays i · limit i = -(slope / (|slope| + ε))   for the gradient `slope` of the batch.
@@ -53,8 +54,9 @@ lemma map_blocks_infinitePi (μ : Measure batch) [IsProbabilityMeasure μ] (leng
 
 /-- **Independent draws repeat a value of positive probability any number of times in a row, again
 and again**, almost surely. -/
-theorem ae_frequently_block [MeasurableSingletonClass batch] (μ : Measure batch) [IsProbabilityMeasure μ] {name : batch}
-    (possible : μ {name} ≠ 0) : ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ length,
+theorem ae_frequently_block [MeasurableSingletonClass batch] (μ : Measure batch)
+    [IsProbabilityMeasure μ] {name : batch} (possible : μ {name} ≠ 0) :
+    ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ length,
       ∃ᶠ step in atTop, ∀ past < length, draws (step + past) = name := by
   refine ae_all_iff.2 fun length => ?_
   rcases Nat.eq_zero_or_pos length with rfl | positive
@@ -64,7 +66,8 @@ theorem ae_frequently_block [MeasurableSingletonClass batch] (μ : Measure batch
   have grouped : Measurable fun (draws : ℕ → batch) block (slot : Fin length) =>
       draws (block * length + slot) :=
     Measurable.of_eval fun block => Measurable.of_eval fun slot => measurable_pi_apply _
-  have block : (Measure.infinitePi fun _ : Fin length => μ) ({fun _ => name} : Set (Fin length → batch)) ≠ 0 := by
+  have block : (Measure.infinitePi fun _ : Fin length => μ)
+      ({fun _ => name} : Set (Fin length → batch)) ≠ 0 := by
     rw [Measure.infinitePi_singleton_of_fintype]
     exact Finset.prod_ne_zero_iff.2 fun _ _ => possible
   have blocks := ae_frequently_mem_infinitePi _ (measurableSet_singleton _) block
@@ -101,7 +104,8 @@ lemma exists_bound_seenGradient [Finite batch] {batches : batch → (ι → ℝ)
     (continuous : ∀ name, ContinuousAt (fun point => batches name point coordinate) limit)
     (order : ℕ → batch) : ∃ bound, ∀ past, |seenGradient (fun update => batches (order update)) path
       coordinate past| ≤ bound := by
-  have each : ∀ name, ∃ bound, ∀ past, |batches name (path past) coordinate| ≤ bound := fun name => by
+  have each : ∀ name, ∃ bound, ∀ past, |batches name (path past) coordinate| ≤ bound :=
+    fun name => by
     obtain ⟨bound, above⟩ := ((continuous name).tendsto.comp converges).abs.bddAbove_range
     exact ⟨bound, fun past => above (Set.mem_range_self past)⟩
   choose bounds bounded using each
@@ -111,15 +115,16 @@ lemma exists_bound_seenGradient [Finite batch] {batches : batch → (ι → ℝ)
 variable [Finite batch] [MeasurableSpace batch] [MeasurableSingletonClass batch]
 
 /-- **Independent batches: a limit is stationary for every possible batch.** For almost every
-sequence of draws and for all regular constants, decays, starts and limits at once: if the run
-converges to a point where the gradients of the batches are continuous, the point solves the limit
-equation of AdamW for every batch of positive probability, in every coordinate. -/
+sequence of draws and for all regular constants, rates that tend to `hyper.rate`, decays, starts and
+limits at once: if the run converges to a point where the gradients of the batches are continuous,
+the point solves the limit equation of AdamW for every batch of positive probability, in every
+coordinate. -/
 theorem ae_decay_mul_eq_of_tendsto (μ : Measure batch) [IsProbabilityMeasure μ]
     (batches : batch → (ι → ℝ) → ι → ℝ) :
-    ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ (hyper : Hyper) (decays : ι → ℝ)
-      (path : ℕ → ι → ℝ) (limit : ι → ℝ), hyper.Regular →
-      IsMinibatchPath hyper.rateAt decays hyper.beta1 hyper.beta2 hyper.eps
-        (fun update => batches (draws update)) path → Tendsto path atTop (𝓝 limit) →
+    ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ (hyper : Hyper) (rates : ℕ → ℝ)
+      (decays : ι → ℝ) (path : ℕ → ι → ℝ) (limit : ι → ℝ), hyper.Regular →
+      Tendsto rates atTop (𝓝 hyper.rate) → IsMinibatchPath rates decays hyper.beta1 hyper.beta2
+        hyper.eps (fun update => batches (draws update)) path → Tendsto path atTop (𝓝 limit) →
       (∀ name coordinate, ContinuousAt (fun point => batches name point coordinate) limit) →
       ∀ name, μ {name} ≠ 0 → ∀ coordinate, decays coordinate * limit coordinate =
         -(batches name limit coordinate / (|batches name limit coordinate| + hyper.eps)) := by
@@ -129,13 +134,13 @@ theorem ae_decay_mul_eq_of_tendsto (μ : Measure batch) [IsProbabilityMeasure μ
       by_cases possible : μ {name} = 0
       · exact ae_of_all _ fun _ nonzero => absurd possible nonzero
       · exact (ae_frequently_block μ possible).mono fun _ often _ => often
-  filter_upwards [blocks] with draws often hyper decays path limit regular run converges continuous
-    name possible coordinate
+  filter_upwards [blocks] with draws often hyper rates decays path limit regular rates_tendsto run
+    converges continuous name possible coordinate
   obtain ⟨rate_ne, beta1_nonneg, beta1_lt, beta2_nonneg, beta2_lt, eps_pos⟩ := regular
   obtain ⟨bound, bounded⟩ := exists_bound_seenGradient converges coordinate
     (fun name => continuous name coordinate) draws
   refine decay_mul_eq_of_blocks beta1_nonneg beta1_lt beta2_nonneg beta2_lt eps_pos run rate_ne
-    (tendsto_rateAt hyper) converges bounded (continuous name coordinate) fun length => ?_
+    rates_tendsto converges bounded (continuous name coordinate) fun length => ?_
   refine frequently_atTop.2 fun late => ?_
   obtain ⟨step, after, same⟩ := frequently_atTop.1 (often name possible (length + 1)) late
   refine ⟨step, after, fun past before => ?_⟩
@@ -145,15 +150,17 @@ theorem ae_decay_mul_eq_of_tendsto (μ : Measure batch) [IsProbabilityMeasure μ
 surely. -/
 theorem ae_batches_eq_of_tendsto (μ : Measure batch) [IsProbabilityMeasure μ]
     (batches : batch → (ι → ℝ) → ι → ℝ) :
-    ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ (hyper : Hyper) (decays : ι → ℝ)
-      (path : ℕ → ι → ℝ) (limit : ι → ℝ), hyper.Regular →
-      IsMinibatchPath hyper.rateAt decays hyper.beta1 hyper.beta2 hyper.eps
-        (fun update => batches (draws update)) path → Tendsto path atTop (𝓝 limit) →
+    ∀ᵐ draws ∂Measure.infinitePi fun _ : ℕ => μ, ∀ (hyper : Hyper) (rates : ℕ → ℝ)
+      (decays : ι → ℝ) (path : ℕ → ι → ℝ) (limit : ι → ℝ), hyper.Regular →
+      Tendsto rates atTop (𝓝 hyper.rate) → IsMinibatchPath rates decays hyper.beta1 hyper.beta2
+        hyper.eps (fun update => batches (draws update)) path → Tendsto path atTop (𝓝 limit) →
       (∀ name coordinate, ContinuousAt (fun point => batches name point coordinate) limit) →
-      ∀ first second, μ {first} ≠ 0 → μ {second} ≠ 0 → batches first limit = batches second limit := by
-  filter_upwards [ae_decay_mul_eq_of_tendsto μ batches] with draws balance hyper decays path limit
-    regular run converges continuous first second first_possible second_possible
-  have equations := balance hyper decays path limit regular run converges continuous
+      ∀ first second, μ {first} ≠ 0 → μ {second} ≠ 0 →
+        batches first limit = batches second limit := by
+  filter_upwards [ae_decay_mul_eq_of_tendsto μ batches] with draws balance hyper rates decays path
+    limit regular rates_tendsto run converges continuous first second first_possible second_possible
+  have equations := balance hyper rates decays path limit regular rates_tendsto run converges
+    continuous
   exact funext fun coordinate => eq_of_quotient_eq regular.2.2.2.2.2 (neg_injective
     ((equations first first_possible coordinate).symm.trans
       (equations second second_possible coordinate)))

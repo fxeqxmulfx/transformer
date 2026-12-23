@@ -5,7 +5,7 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchPair
 /-!
 # AdamW at a constant rate on one sample at a time does not converge: two parabolas
 
-Source: `MilliTargets.lean`, target T7, which is for the gradient of the full batch;
+Source: `partialAdamW_converges`, target T7, which is for the gradient of the full batch;
 `experiments/capri_milli_v2/capri_milli_v2.cu`, `triple_windows`, where every update sees another
 batch.
 
@@ -23,8 +23,8 @@ parameter converged to `x`, the direction after each of the two samples would ha
 
 For `x ≥ 0` the second is positive, so the direction after the second sample has a positive limit,
 while `-decay · x ≤ 0`; for `x ≤ 0` the first gives the opposite contradiction. So T7 is false for
-minibatches, and by more than an exceptional start or rate. How far the run keeps moving is in
-`MinibatchJitter`.
+minibatches, and by more than an exceptional start or rate. How large the steps stay is
+not computed here.
 -/
 
 @[expose] public section
@@ -50,7 +50,8 @@ lemma lossField_shiftedSquare (center : ℝ) (point : Unit → ℝ) (coordinate 
       (WithLp.toLp 2 fun _ : Unit => point () - center) (WithLp.toLp 2 point) := by
     rw [hasGradientAt_iff_hasFDerivAt]
     have projection :=
-      (EuclideanSpace.proj () : EuclideanSpace ℝ Unit →L[ℝ] ℝ).hasFDerivAt (x := WithLp.toLp 2 point)
+      (EuclideanSpace.proj () : EuclideanSpace ℝ Unit →L[ℝ] ℝ).hasFDerivAt
+        (x := WithLp.toLp 2 point)
     refine HasFDerivAt.congr_of_eventuallyEq ((((projection.sub_const center).pow 2).mul_const
       (1 / 2 : ℝ)).congr_fderiv ?_) (Eventually.of_forall fun nearby => ?_)
     · ext direction
@@ -124,8 +125,9 @@ theorem not_tendsto_adamRun_pair {hyper : Hyper} (regular : hyper.Regular)
     (decay_nonneg : 0 ≤ hyper.decay) (start limit : Unit → ℝ) :
     ¬ Tendsto (fun step => (adamRun hyper pairFields start step).params) atTop (𝓝 limit) := by
   obtain ⟨rate_ne, beta1_nonneg, beta1_lt, beta2_nonneg, beta2_lt, eps_pos⟩ := regular
-  refine not_tendsto_of_pair (rate := hyper.rate) beta1_nonneg beta1_lt beta2_nonneg beta2_lt eps_pos
-    decay_nonneg rate_ne ?_ (isMinibatchPath_adamRun beta2_nonneg beta2_lt.le pairFields start) limit
+  refine not_tendsto_of_pair (rate := hyper.rate) beta1_nonneg beta1_lt beta2_nonneg beta2_lt
+    eps_pos decay_nonneg rate_ne ?_
+    (isMinibatchPath_adamRun beta2_nonneg beta2_lt.le pairFields start) limit
   exact tendsto_const_nhds.congr' ((eventually_gt_atTop (hyper.warmup + 1)).mono fun update late =>
     (Hyper.rateAt_of_lt (by omega)).symm)
 

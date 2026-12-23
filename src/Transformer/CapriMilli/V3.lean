@@ -1,9 +1,14 @@
 module
 
-public import Transformer.CapriMilli.V3.StaysLimit
-public import Transformer.CapriMilli.V3.StaysSchedule
 public import Transformer.CapriMilli.V3.Cap
 public import Transformer.CapriMilli.V3.Clock
+public import Transformer.CapriMilli.V3.Convergence
+public import Transformer.CapriMilli.V3.ConvergenceDecayed
+public import Transformer.CapriMilli.V3.ExistsTraining
+public import Transformer.CapriMilli.V3.ExistsWitness
+public import Transformer.CapriMilli.V3.Spread
+public import Transformer.CapriMilli.V3.StaysLimit
+public import Transformer.CapriMilli.V3.StaysSchedule
 
 /-!
 # Capri-Milli v3
@@ -27,6 +32,10 @@ is in real arithmetic.
   stay right while the offsets and the gains are at most a bound.
 * `V3.StaysRuns`, `V3.StaysSchedule`, `V3.StaysLimit`: the same for the run of T7, for the program's
   warmup and its whole schedule, and at the limit.
+* `V3.ConvergenceGradient`, `V3.ConvergenceSchedule`: AdamW with a changing rate converges, or an
+  undecayed number reaches a bound, while the rate stays away from `0`.
+* `V3.Convergence`: this for the network, for the run of T7 and for the program's warmup, and what
+  it does not cover. `V3.ConvergenceDecayed`: convergence when AdamW decays every number.
 * `V3.Clock`: at any weights either every question is right, or the clock of the scores has a gap of
   at most the spread of what it leaves, and the seen loss and that spread are not both small.
 -/

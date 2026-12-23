@@ -7,8 +7,8 @@ public import Transformer.Grokking.Protocol.AdamConvergence.PartialConvergence
 # Training keeps the right answers: the limit of the run
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, and
-`experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`; `MilliTargets.lean`, target T7
-(`partialAdamW_converges`), for the convergence of the run. The arithmetic is real and every update
+`experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw`; `partialAdamW_converges`,
+target T7, for the convergence of the run. The arithmetic is real and every update
 sees all seen triples.
 
 `largestLogit_of_tendsto`: if the mean loss stays at most `level < log 2 / N` from some update on

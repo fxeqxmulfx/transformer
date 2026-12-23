@@ -15,7 +15,7 @@ update the gradient of the offsets, and of nothing else, is divided by `max 1 â€
 For AdamW the cap is a factor of each coordinate of the gradient (`offsetDamping`): it lies in
 `(0, 1]`, is `1` on every decayed coordinate, and is locally Lipschitz in the parameters when the
 loss is analytic (`locallyLipschitz_offsetDamping`). These are the hypotheses on the damping in
-target T7 (`MilliTargets.lean`).
+target T7, `partialAdamW_converges`.
 -/
 
 @[expose] public section

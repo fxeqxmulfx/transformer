@@ -6,10 +6,10 @@ public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchSummable
 /-!
 # With summable rates the limit of AdamW need not be critical
 
-Source: `MilliTargets.lean`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` in every
-coordinate for the gradient `g` of the full batch. `MinibatchSummable` shows that summable rates
-make the run converge for every order of the batches. The other half: the sum of the rates bounds
-the distance travelled, so a run with a small sum stops near its start.
+Source: `partialAdamW_converges`, target T7, whose limit solves `decay · x = -(g / (|g| + ε))` in
+every coordinate for the gradient `g` of the full batch. `MinibatchSummable` shows that summable
+rates make the run converge for every order of the batches. The other half: the sum of the rates
+bounds the distance travelled, so a run with a small sum stops near its start.
 
 Let the batches be finitely many continuous fields, and let the start fail the limit equation of
 some continuous field `full` in one coordinate. The points near the start fail it too, say within
@@ -19,8 +19,8 @@ nonnegative rates with a sum of at most `budget`, for every order of the batches
 the ball, converges, and its limit fails the equation
 (`exists_budget_limit_not_critical`). This holds for all moment decays in the range of T7.
 
-For the two parabolas `(x ∓ 1)² / 2` of `MinibatchDivergence` with the full batch `x² / 2` this gives
-positive rates for every start `≠ 0` (`exists_rates_limit_not_critical`).
+For the two parabolas `(x ∓ 1)² / 2` of `MinibatchDivergence` with the full batch `x² / 2` this
+gives positive rates for every start `≠ 0` (`exists_rates_limit_not_critical`).
 -/
 
 @[expose] public section
@@ -37,21 +37,22 @@ lemma exists_bound_on_closedBall {batch : Type*} [Finite batch]
     (center : ι → ℝ) (radius : ℝ) :
     ∃ bound, 0 ≤ bound ∧ ∀ name, ∀ point ∈ closedBall center radius, ∀ coordinate,
       |batches name point coordinate| ≤ bound := by
-  choose bounds bounded using fun name => (isCompact_closedBall center radius).exists_bound_of_continuousOn
-    (continuous name).continuousOn
+  choose bounds bounded using fun name =>
+    (isCompact_closedBall center radius).exists_bound_of_continuousOn (continuous name).continuousOn
   obtain ⟨bound, above⟩ := (Set.finite_range bounds).bddAbove
   exact ⟨max bound 0, le_max_right _ _, fun name point member coordinate =>
     ((norm_le_pi_norm (batches name point) coordinate).trans (bounded name point member)).trans
       ((above (Set.mem_range_self name)).trans (le_max_left _ _))⟩
 
-/-- **A path whose rates have a small sum stays in the ball** around its start on which the gradients
-are at most `bound`: a step is at most `rate · speed`. -/
+/-- **A path whose rates have a small sum stays in the ball** around its start on which the
+gradients are at most `bound`: a step is at most `rate · speed`. -/
 theorem dist_path_le_of_budget {fields : ℕ → (ι → ℝ) → ι → ℝ} {path : ℕ → ι → ℝ}
     {reach bound : ℝ} (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (eps_pos : 0 < eps)
     (run : IsMinibatchPath rates decays beta1 beta2 eps fields path)
     (rates_nonneg : ∀ update, 0 ≤ rates update) (summable : Summable rates)
     (bounded : ∀ update, ∀ point ∈ closedBall (path 0) reach, ∀ coordinate,
-      |fields update point coordinate| ≤ bound) (bound_nonneg : 0 ≤ bound) (reach_nonneg : 0 ≤ reach)
+      |fields update point coordinate| ≤ bound)
+    (bound_nonneg : 0 ≤ bound) (reach_nonneg : 0 ≤ reach)
     (small : (‖decays‖ * (‖path 0‖ + reach) + bound / eps) * ∑' update, rates update ≤ reach)
     (step : ℕ) : dist (path step) (path 0) ≤ reach := by
   let speed := ‖decays‖ * (‖path 0‖ + reach) + bound / eps
@@ -75,7 +76,8 @@ theorem dist_path_le_of_budget {fields : ℕ → (ι → ℝ) → ι → ℝ} {p
       have move : dist (path (step + 1)) (path step) ≤ rates (step + 1) * speed := by
         refine (dist_pi_le_iff (mul_nonneg (rates_nonneg _) speed_nonneg)).2 fun coordinate => ?_
         rw [Real.dist_eq]
-        refine (abs_step_le run rates_nonneg step (history_direction_prefix_abs_bound beta1 beta2 eps
+        refine (abs_step_le run rates_nonneg step
+          (history_direction_prefix_abs_bound beta1 beta2 eps
           bound _ (step + 1) beta1_nonneg beta1_lt eps_pos (Nat.succ_pos step) fun past before =>
             bounded _ _ (inside past (Nat.lt_succ_iff.1 before)) coordinate)).trans ?_
         have height : |path step coordinate| ≤ ‖path 0‖ + reach :=
@@ -131,8 +133,8 @@ theorem exists_budget_limit_not_critical {batch : Type*} [Finite batch]
     mem_closedBall.2 (near step))) (by rw [critical, neg_add_cancel])
 
 /-- **Two parabolas**: from every start `≠ 0` there are positive summable rates such that AdamW on
-the samples `(x ∓ 1)² / 2`, in any order, converges to a point that does not solve the limit equation
-of the full batch, whose loss is `x² / 2` up to a constant. -/
+the samples `(x ∓ 1)² / 2`, in any order, converges to a point that does not solve the limit
+equation of the full batch, whose loss is `x² / 2` up to a constant. -/
 theorem exists_rates_limit_not_critical {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     (beta1_nonneg : 0 ≤ beta1) (beta1_lt : beta1 < 1) (eps_pos : 0 < eps) {start : Unit → ℝ}
     (start_ne : start () ≠ 0) : ∃ rates : ℕ → ℝ, (∀ update, 0 < rates update) ∧ Summable rates ∧
