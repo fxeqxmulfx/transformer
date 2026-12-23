@@ -38,14 +38,15 @@ pub mod kernels {
     pub const HALVES: usize = 2;
     pub const BACK: usize = 3;
     pub const ACTIVATE: usize = 4;
-    /// f32 `C += α s` by atomic adds, so that blocks of one part of `k` each may add to the same `C`: `wide` only.
+    /// f32 `C += α s` by atomic adds, so that blocks of one part of `k` each may add to the same `C`: `Xᵀ dY` only.
     pub const ACCUMULATE: usize = 5;
 
-    /// The block at `(ctaid.y, ctaid.x)` of the tiles of `C`: rows `128 ctaid.y` on, columns `128 ctaid.x` on. `k` is a
-    /// multiple of 128; each matrix has its rows `ld` elements apart, and its tiles inside.
+    /// The block at `(ctaid.y, ctaid.x)` of the tiles of `C`: rows `128 ctaid.y` on, columns `128 ctaid.x` on, over the
+    /// steps of `k` from `part ctaid.z` to `part (ctaid.z + 1)`. `k` and `part` are multiples of 128; each matrix has its
+    /// rows `ld` elements apart, and its tiles inside. Blocks of more than one part add up by ACCUMULATE.
     #[instances(
-        (0, 2, 1), (0, 4, 1), (1, 0, 1), (1, 1, 1), (1, 2, 1), (1, 3, 1), (2, 1, 1),
-        (0, 0, 0), (0, 2, 0), (0, 4, 0), (1, 0, 0), (1, 1, 0), (1, 2, 0), (1, 3, 0), (2, 1, 0)
+        (0, 2, 1), (0, 4, 1), (1, 0, 1), (1, 1, 1), (1, 2, 1), (1, 3, 1), (2, 5, 1),
+        (0, 0, 0), (0, 2, 0), (0, 4, 0), (1, 0, 0), (1, 1, 0), (1, 2, 0), (1, 3, 0), (2, 5, 0)
     )]
     pub unsafe extern "ptx-kernel" fn gemm<const LAYOUT: usize, const OUT: usize, const HALF: usize>(
         a: *const f16,
@@ -55,6 +56,7 @@ pub mod kernels {
         aux: *const f16,
         activated: *mut f16,
         k: u32,
+        part: u32,
         lda: u32,
         ldb: u32,
         ldc: u32,
@@ -78,8 +80,27 @@ pub mod kernels {
         let (pa, pb): ([u64; 2], [u64; 2]);
         let (sa, sb): ([u32; 2], [u32; 2]);
         let (step_a, step_b): (u64, u64);
-        copies::<{ LAYOUT != 2 }, 0>(pa, sa, step_a, a, lda, m0, t);
-        copies::<{ LAYOUT == 1 }, OPERAND>(pb, sb, step_b, b, ldb, n0, t);
+        // This block's part of `k`: from `start`, `count` steps.
+        let (start, count, offset): (u32, u32, u32);
+        let (from_a, from_b): (u64, u64);
+        mov.u32(start, ctaid.z);
+        mul.lo.u32(start, start, part);
+        sub.u32(count, k, start);
+        min.u32(count, count, part);
+        if LAYOUT != 2 {
+            mov.u32(offset, start);
+        } else {
+            mul.lo.u32(offset, start, lda);
+        }
+        mad.wide.u32(from_a, offset, 2, a);
+        if LAYOUT == 1 {
+            mov.u32(offset, start);
+        } else {
+            mul.lo.u32(offset, start, ldb);
+        }
+        mad.wide.u32(from_b, offset, 2, b);
+        copies::<{ LAYOUT != 2 }, 0>(pa, sa, step_a, from_a, lda, m0, t);
+        copies::<{ LAYOUT == 1 }, OPERAND>(pb, sb, step_b, from_b, ldb, n0, t);
 
         // Where this lane's `ldmatrix` reads, from a stage's start, for each step of 16 of `k`.
         let (la, lb): ([u32; 4], [u32; 8]);
@@ -99,7 +120,7 @@ pub mod kernels {
 
         let (tiles, i, rd, wr): (u32, u32, u32, u32);
         let more: pred;
-        shr.u32(tiles, k, 5);
+        shr.u32(tiles, count, 5);
         for s in 0..STAGES - 1 {
             issue::<{ s * STAGE }>(pa, pb, sa, sb, step_a, step_b, base);
             cp.r#async.commit_group();
@@ -166,7 +187,11 @@ pub mod kernels {
                     mul.rn.f32(y, acc[index + 1], alpha);
                     mad.lo.u32(e, r, ldc, col);
                     add.u32(e, e, (8 * nt) as u32);
-                    if OUT == 0 || OUT == 1 {
+                    if OUT == 5 {
+                        mad.wide.u32(at, e, 4, c);
+                        red.global.add.f32([at], x);
+                        red.global.add.f32([at + 4], y);
+                    } else if OUT == 0 || OUT == 1 {
                         mad.wide.u32(at, e, 4, c);
                         if OUT == 1 {
                             add.rn.f32(x, x, previous[index]);
@@ -973,10 +998,11 @@ pub struct Product {
     pub half: bool,
 }
 
-/// The blocks a product runs on: of 128 by 128, or of 128 by 256 (`wide`) that each take one of `parts` parts of `k`.
+/// The blocks a product runs on: of 128 by 128 (`gemm`) or of 128 by 256 (`wide`), each of which takes one of `parts`
+/// parts of `k`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    Narrow,
+    Narrow { parts: usize },
     Wide { parts: usize },
 }
 
@@ -1005,8 +1031,8 @@ fn parts(blocks: usize, k: usize) -> usize {
     best.1
 }
 
-/// Launches a product: on `wide` blocks where it has the output and they fill the SMs, the weights' gradients
-/// (`Xᵀ dY` into f32) in parts of `k`; else on blocks of 128 by 128.
+/// Launches a product: on `wide` blocks where it has the output and they fill the SMs, else on blocks of 128 by 128;
+/// the weights' gradients (`Xᵀ dY` into f32) in parts of `k`.
 ///
 /// # Safety
 ///
@@ -1023,14 +1049,19 @@ pub unsafe fn launch(kernels: &kernels::Kernels, product: &Product) -> Result<()
         _ => false,
     };
     let blocks = (m / 128) * (n / 256);
+    let narrow = if layout == Layout::ColumnsRows {
+        Shape::Narrow { parts: parts((m / 128) * (n / 128), k) }
+    } else {
+        Shape::Narrow { parts: 1 }
+    };
     let shape = if !covered || n % 256 != 0 {
-        Shape::Narrow
+        narrow
     } else if layout == Layout::ColumnsRows {
         Shape::Wide { parts: parts(blocks, k) }
     } else if blocks >= 2 * SMS {
         Shape::Wide { parts: 1 }
     } else {
-        Shape::Narrow
+        narrow
     };
     unsafe { launch_shaped(kernels, product, shape) }
 }
@@ -1088,11 +1119,16 @@ pub unsafe fn launch_shaped(kernels: &kernels::Kernels, product: &Product, shape
             other => panic!("no wide product of layout, output and sums {other:?}"),
         };
     }
-    let grid = Grid::of([n / 128, m / 128, 1], [kernels::THREADS, 1, 1]).with_shared(kernels::SHARED as u32);
-    let (k, lda, ldb, ldc) = (k as u32, lda as u32, ldb as u32, ldc as u32);
+    let Shape::Narrow { parts } = shape else { unreachable!("a wide product returned above") };
+    let rounds = k / 128;
+    let part = rounds.div_ceil(parts) * 128;
+    let parts = k.div_ceil(part);
+    assert!(parts == 1 || layout == kernels::COLUMNS_ROWS, "a product in {parts} parts that is not Xᵀ dY");
+    let grid = Grid::of([n / 128, m / 128, parts], [kernels::THREADS, 1, 1]).with_shared(kernels::SHARED as u32);
+    let (k, part, lda, ldb, ldc) = (k as u32, part as u32, lda as u32, ldb as u32, ldc as u32);
     macro_rules! go {
         ($l:literal, $o:literal, $h:literal) => {
-            unsafe { kernels.gemm::<$l, $o, $h>(grid, a, b, c, h, aux, activated, k, lda, ldb, ldc, alpha) }
+            unsafe { kernels.gemm::<$l, $o, $h>(grid, a, b, c, h, aux, activated, k, part, lda, ldb, ldc, alpha) }
         };
     }
     match (layout, out, half) {
@@ -1102,7 +1138,7 @@ pub unsafe fn launch_shaped(kernels: &kernels::Kernels, product: &Product, shape
         (1, 1, true) => go!(1, 1, 1),
         (1, 2, true) => go!(1, 2, 1),
         (1, 3, true) => go!(1, 3, 1),
-        (2, 1, true) => go!(2, 1, 1),
+        (2, 1, true) => go!(2, 5, 1),
         (0, 0, false) => go!(0, 0, 0),
         (0, 2, false) => go!(0, 2, 0),
         (0, 4, false) => go!(0, 4, 0),
@@ -1110,7 +1146,7 @@ pub unsafe fn launch_shaped(kernels: &kernels::Kernels, product: &Product, shape
         (1, 1, false) => go!(1, 1, 0),
         (1, 2, false) => go!(1, 2, 0),
         (1, 3, false) => go!(1, 3, 0),
-        (2, 1, false) => go!(2, 1, 0),
+        (2, 1, false) => go!(2, 5, 0),
         other => panic!("no product of layout, output and sums {other:?}"),
     }
 }
@@ -1132,12 +1168,13 @@ mod tests {
         let cuda = Cuda::new()?;
         let kernels = kernels::Kernels::load(&cuda)?;
         let shapes = [
-            (Shape::Narrow, 256usize, 384usize, 512usize),
+            (Shape::Narrow { parts: 1 }, 256usize, 384usize, 512usize),
+            (Shape::Narrow { parts: 3 }, 256, 384, 512),
             (Shape::Wide { parts: 1 }, 256, 512, 512),
             (Shape::Wide { parts: 3 }, 256, 512, 512),
         ];
         for (shape, m, n, k) in shapes {
-            let wide = shape != Shape::Narrow;
+            let wide = matches!(shape, Shape::Wide { .. });
             let mut generator = MersenneTwister::new(1);
             let a_values = halves(m * k, &mut generator);
             let b_values = halves(k * n, &mut generator);
@@ -1191,7 +1228,7 @@ mod tests {
                             (Layout::ColumnsRows, _) => kind == 1,
                         };
                         // Parts of `k` add up by atomic adds, which only `Xᵀ dY` into f32 takes.
-                        let parted = shape == (Shape::Wide { parts: 3 });
+                        let parted = matches!(shape, Shape::Wide { parts: 3 } | Shape::Narrow { parts: 3 });
                         if (wide && !wide_has) || (parted && layout != Layout::ColumnsRows) {
                             continue;
                         }
