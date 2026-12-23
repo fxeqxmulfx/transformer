@@ -92,6 +92,27 @@ lemma sum_contribution_mul_self (waves : IsOrthogonal wave mass) (d : D)
         rw [h, show star unit.1 ⬝ᵥ unit.1 = ∑ c, star unit.1 c * unit.1 c from rfl]
         ring
 
+omit [Fintype I] [DecidableEq I] [Fintype B] in
+/-- Orthogonal features of one size read a function without loss. -/
+lemma sum_read [DecidableEq A] (orthogonal : IsOrthogonal (fun i d => features d i) featureMass)
+    (left : A → ℂ) :
+    ∑ d, conj (∑ a, left a * features d a) * ∑ a, left a * features d a =
+      featureMass * (star left ⬝ᵥ left) := by
+  calc _ = ∑ a, ∑ a', conj (left a) * left a' * ∑ d, conj (features d a) * features d a' := by
+        simp only [map_sum, map_mul, sum_mul_sum]
+        rw [sum_comm]
+        refine sum_congr rfl fun a _ => ?_
+        rw [sum_comm]
+        refine sum_congr rfl fun a' _ => ?_
+        rw [mul_sum]
+        exact sum_congr rfl fun d _ => by ring
+    _ = _ := by
+        simp only [orthogonal.inner, dotProduct, mul_sum, Pi.star_apply, RCLike.star_def]
+        refine sum_congr rfl fun a _ => ?_
+        rw [sum_eq_single a (fun a' _ h => by rw [ite_eq_right h.symm, mul_zero]) (by simp),
+          ite_eq_left rfl]
+        ring
+
 /-- The best scale of a single wave undoes the scales of its functions. -/
 lemma bestScale_eq [DecidableEq A] (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass)
@@ -103,24 +124,7 @@ lemma bestScale_eq [DecidableEq A] (waves : IsOrthogonal wave mass)
   have size_ne := star_dotProduct_self_ne_zero single.nonzero
   have mass_ne : (mass : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr waves.mass_pos.ne'
   have read_ne : ∑ d, conj (∑ a, unit.1 a * features d a) * ∑ a, unit.1 a * features d a ≠ 0 := by
-    have h : ∑ d, conj (∑ a, unit.1 a * features d a) * ∑ a, unit.1 a * features d a =
-        featureMass * (star unit.1 ⬝ᵥ unit.1) := by
-      calc _ = ∑ a, ∑ a', conj (unit.1 a) * unit.1 a' *
-            ∑ d, conj (features d a) * features d a' := by
-            simp only [map_sum, map_mul, sum_mul_sum]
-            rw [sum_comm]
-            refine sum_congr rfl fun a _ => ?_
-            rw [sum_comm]
-            refine sum_congr rfl fun a' _ => ?_
-            rw [mul_sum]
-            exact sum_congr rfl fun d _ => by ring
-        _ = _ := by
-            simp only [orthogonal.inner, dotProduct, mul_sum, Pi.star_apply, RCLike.star_def]
-            refine sum_congr rfl fun a _ => ?_
-            rw [sum_eq_single a (fun a' _ h => by rw [ite_eq_right h.symm, mul_zero]) (by simp),
-              ite_eq_left rfl]
-            ring
-    rw [h]
+    rw [sum_read orthogonal]
     exact mul_ne_zero (Complex.ofReal_ne_zero.mpr orthogonal.mass_pos.ne') size_ne
   rw [bestScale]
   simp only [sum_contribution_mul_formData waves single _ right out,

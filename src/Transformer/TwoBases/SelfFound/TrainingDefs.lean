@@ -124,6 +124,17 @@ lemma leftover_succ (features : D → A → ℂ) (labels : D → B → C → ℂ
     leftover features labels find j.succ = leftover features labels find j.castSucc -
       contribution features (trained features labels find j) := rfl
 
+/-- What is left before a unit depends on the units before it alone. -/
+lemma leftover_congr {features : D → A → ℂ} {labels : D → B → C → ℂ}
+    {find other : Fin N → (A → B → C → ℂ) → ProductUnit A B C} {i : Fin (N + 1)}
+    (same : ∀ l : Fin N, l.castSucc < i → find l = other l) :
+    leftover features labels find i = leftover features labels other i := by
+  induction i using Fin.induction with
+  | zero => rfl
+  | succ j ih =>
+    have before := ih fun l hl => same l (hl.trans Fin.castSucc_lt_succ)
+    rw [leftover_succ, leftover_succ, trained, trained, before, same j Fin.castSucc_lt_succ]
+
 /-- The labels are what the trained units reproduce and what they leave. -/
 theorem sum_contribution_add_leftover (features : D → A → ℂ) (labels : D → B → C → ℂ)
     (find : Fin N → (A → B → C → ℂ) → ProductUnit A B C) :
