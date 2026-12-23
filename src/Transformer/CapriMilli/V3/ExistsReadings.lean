@@ -1,15 +1,15 @@
 module
 
-public import Transformer.CapriMilli.V3.ExistsMix
 public import Transformer.CapriMilli.V3.ExistsWeights
 
 /-!
-# Weights that answer: what the checkpoint writes
+# Weights that answer: the table and the attention of block `0`
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, on the checkpoint of
-`ExistsWeights.lean`. At every scale the table's rows are the desired ones (`tableRow_weights`) and
-the attention of block `0` writes at the third position the difference of the first two logarithms,
-after RMSNorm (`attentionWrite_weights`). The attention of the other blocks writes nothing.
+`ExistsWeights.lean`. At every scale the table's rows are the desired ones (`tableRow_weights`), a
+head weighs the three positions by its gaze, whatever the tokens are (`attentionWeight_weights`),
+and the attention of block `0` writes at the third position the difference of the first two
+logarithms, after RMSNorm (`attentionWrite_difference`).
 -/
 
 @[expose] public section
@@ -42,11 +42,14 @@ private theorem dense_single {row : Row (divisionShape shape).toShape ℝ} {outp
 variable {block : Layer (divisionShape shape).toShape}
   {head : Head (divisionShape shape).toShape} {row : Row (divisionShape shape).toShape ℝ}
 
-private theorem projected_value (output : HeadChannel (divisionShape shape).toShape) :
-    projected (plan.weights activationBound scale) block 2 row (head, output) =
-      row (plan.channels (.inr .exponent)) * aim (divisionShape shape) 0 output :=
-  dense_single (output := HeadChannel (divisionShape shape).toShape)
-    (plan.channels (.inr .exponent)) (aim (divisionShape shape) 0) output
+private theorem projected_query (one : row (plan.channels (.inr .constant)) = 1)
+    (output : HeadChannel (divisionShape shape).toShape) :
+    projected (plan.weights activationBound scale) block 0 row (head, output) =
+      queryOf (divisionShape shape) (gazeOf block head) output := by
+  have value := dense_single (row := row) (output := HeadChannel (divisionShape shape).toShape)
+    (plan.channels (.inr .constant)) (queryOf (divisionShape shape) (gazeOf block head)) output
+  rw [one, one_mul] at value
+  exact value
 
 private theorem projected_key (one : row (plan.channels (.inr .constant)) = 1)
     (output : HeadChannel (divisionShape shape).toShape) :
@@ -57,40 +60,36 @@ private theorem projected_key (one : row (plan.channels (.inr .constant)) = 1)
   rw [one, one_mul] at value
   exact value
 
-private theorem projected_query (one : row (plan.channels (.inr .constant)) = 1)
-    (looks : head.val = 1 ∨ head.val = 2) (output : HeadChannel (divisionShape shape).toShape) :
-    projected (plan.weights activationBound scale) block 0 row (head, output) =
-      aim (divisionShape shape) (head.val - 2) output := by
-  have value := dense_single (row := row) (output := HeadChannel (divisionShape shape).toShape)
-    (plan.channels (.inr .constant)) (aim (divisionShape shape) (head.val - 2)) output
-  rw [one, one_mul] at value
-  rw [← value]
-  simp only [projected, dense, weights, looks, and_true, ite_true]
-
-private theorem projected_query_zero (still : ¬(head.val = 1 ∨ head.val = 2))
+private theorem projected_exponent (first : block.val = 0)
     (output : HeadChannel (divisionShape shape).toShape) :
-    projected (plan.weights activationBound scale) block 0 row (head, output) = 0 := by
-  simp only [projected, dense, weights, still, and_false, ite_true, ite_false, mul_zero,
-    Finset.sum_const_zero]
+    projected (plan.weights activationBound scale) block 2 row (head, output) =
+      row (plan.channels (.inr .exponent)) * aim (divisionShape shape) 0 output := by
+  rw [← dense_single (row := row) (output := HeadChannel (divisionShape shape).toShape)
+    (plan.channels (.inr .exponent)) (aim (divisionShape shape) 0) output]
+  simp only [projected, dense, weights, first, ite_true]
+  rfl
 
-/-- The weights of the first three heads at the third position do not depend on the tokens. -/
-private theorem attentionWeight_weights {visible : Fin (2 + 1) → Row (divisionShape shape).toShape ℝ}
-    (one : ∀ key, visible key (plan.channels (.inr .constant)) = 1) (few : head.val < 3)
-    (key : Fin (2 + 1)) :
+/-- **The weights of a head at the third position are those of its gaze**, whatever the tokens
+are. -/
+theorem attentionWeight_weights {visible : Fin (2 + 1) → Row (divisionShape shape).toShape ℝ}
+    (one : ∀ key, visible key (plan.channels (.inr .constant)) = 1) (key : Fin (2 + 1)) :
     attentionWeight (plan.weights activationBound scale) block head 2 visible key =
-      Real.exp (lookScore (sharpness (divisionShape shape) 2) ⟨head.val, few⟩ key) /
-        ∑ other, Real.exp (lookScore (sharpness (divisionShape shape) 2) ⟨head.val, few⟩ other) := by
+      gazeWeight (sharpness (divisionShape shape) 2) (gazeOf block head) key := by
   have scores (other : Fin (2 + 1)) :
       score (plan.weights activationBound scale) block head 2 visible other =
-        lookScore (sharpness (divisionShape shape) 2) ⟨head.val, few⟩ other := by
-    by_cases looks : head.val = 1 ∨ head.val = 2
-    · rw [score_of_aim rfl rfl (projected_query plan activationBound scale (one _) looks)
-        (fun earlier => projected_key plan activationBound scale (one earlier)), lookScore,
-        ite_eq_right (by rw [Fin.ext_iff]; simp only [Fin.val_zero]; omega), Nat.cast_ofNat,
-        sub_add_cancel]
-    · rw [score_of_zero (projected_query_zero plan activationBound scale looks), lookScore,
-        ite_eq_left (by rw [Fin.ext_iff]; simp only [Fin.val_zero]; omega)]
-  simp only [attentionWeight, scores]
+        gazeScore (sharpness (divisionShape shape) 2) (gazeOf block head) other := by
+    have query := projected_query plan activationBound scale (block := block) (head := head)
+      (one (Fin.last 2))
+    cases gaze : gazeOf block head with
+    | none =>
+      rw [gaze] at query
+      exact score_of_zero query other
+    | some place =>
+      rw [gaze] at query
+      rw [score_of_aim rfl rfl query
+        (fun earlier => projected_key plan activationBound scale (one earlier)), gazeScore,
+        Nat.cast_ofNat, sub_add_cancel]
+  simp only [attentionWeight, gazeWeight, scores]
 
 /-- Writing a mixture along a vector of length `1` and reading it off along the same vector. -/
 private theorem sum_read {key channel : Type} [Fintype key] [Fintype channel]
@@ -115,12 +114,11 @@ private theorem sum_first_three {count : ℕ} (three : 3 ≤ count) (term : Fin 
   simp
 
 /-- **The attention of block `0`** writes the difference of the logarithms of the first two
-tokens, after RMSNorm. The mixture is that of `exists_mix`. -/
-theorem attentionWrite_weights (three : 3 ≤ (shape.heads : ℕ))
-    (mixes : ∀ value : Fin 3 → ℝ, ∑ look, plan.mix look * ∑ earlier,
-      Real.exp (lookScore (sharpness (divisionShape shape) 2) look earlier) /
-        (∑ other, Real.exp (lookScore (sharpness (divisionShape shape) 2) look other)) *
-          value earlier = value 0 - value 1)
+tokens, after RMSNorm. The mixture is that of `exists_difference_mix`. -/
+theorem attentionWrite_difference (three : 3 ≤ (shape.heads : ℕ))
+    (mixes : ∀ value : Fin 3 → ℝ, ∑ look, plan.differenceMix look * ∑ position,
+      gazeWeight (sharpness (divisionShape shape) 2) (differenceGaze look) position *
+        value position = value 0 - value 1)
     {visible : Fin (2 + 1) → Row (divisionShape shape).toShape ℝ}
     (one : ∀ key, visible key (plan.channels (.inr .constant)) = 1) (first : block.val = 0) :
     attentionWrite (plan.weights activationBound scale) block 2 visible =
@@ -136,23 +134,17 @@ theorem attentionWrite_weights (three : 3 ≤ (shape.heads : ℕ))
       visible key (plan.channels (.inr .exponent)), ← sum_first_three three, dense,
       Fintype.sum_prod_type]
     refine Finset.sum_congr rfl fun head _ => ?_
-    simp only [weights, first, and_self, ite_true, mixedValues]
+    simp only [weights, first, ite_true, mixedValues]
     split_ifs with few
-    · have value (key : Fin (2 + 1)) := projected_value plan activationBound scale
-        (block := block) (head := head) (row := visible key)
-      simp only [attentionWeight_weights plan activationBound scale one few, value]
+    · have value (key : Fin (2 + 1)) := projected_exponent plan activationBound scale
+        (head := head) (row := visible key) first
+      have gaze : gazeOf 0 head = differenceGaze ⟨head.val, few⟩ := by
+        obtain ⟨number, inside⟩ := head
+        interval_cases number <;> rfl
+      simp only [attentionWeight_weights plan activationBound scale one, value, first, gaze]
       exact sum_read _ _ _ ((sum_aim_mul 0 0).trans (by rw [sub_self, Real.cos_zero]))
     · simp
   · rw [spread_single_of_ne _ _ here]
-    simp [dense, weights, here]
-
-/-- The attention of the other blocks writes nothing. -/
-theorem attentionWrite_weights_of_ne {position : ℕ}
-    (visible : Fin (position + 1) → Row (divisionShape shape).toShape ℝ) (later : block.val ≠ 0) :
-    attentionWrite (plan.weights activationBound scale) block position visible = 0 := by
-  rw [attentionWrite, ← rmsNorm_zero rowEps]
-  congr 1
-  funext output
-  simp [dense, weights, later]
+    simp [dense, weights, here, first]
 
 end Transformer.CapriMilli.V3.Plan

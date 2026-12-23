@@ -130,6 +130,25 @@ theorem spread_add_smul (channels : place ↪ index) (values others : place → 
   · simp [spread, Function.extend_apply' _ _ _ named]
 
 omit [Fintype index] in
+theorem continuous_spread (channels : place ↪ index) :
+    Continuous (spread channels : (place → ℝ) → index → ℝ) := by
+  refine continuous_pi fun channel => ?_
+  by_cases named : ∃ name, channels name = channel
+  · obtain ⟨name, rfl⟩ := named
+    simpa only [spread_apply] using continuous_apply name
+  · simpa only [spread, Function.extend_apply' _ _ _ named] using continuous_const
+
+theorem unnormalize_spread (epsilon : ℝ) (channels : place ↪ index) (values : place → ℝ) :
+    unnormalize epsilon (spread channels values) = spread channels
+      (√(epsilon / (1 - meanSquare (spread channels values))) • values) := by
+  have scaled := spread_add_smul channels 0 values
+    √(epsilon / (1 - meanSquare (spread channels values)))
+  rw [zero_add, spread_zero] at scaled
+  rw [scaled]
+  funext channel
+  rw [Pi.zero_apply, zero_add, unnormalize]
+
+omit [Fintype index] in
 theorem spread_single_of_ne [DecidableEq place] (channels : place ↪ index) {only : place}
     (value : ℝ) {channel : index} (distinct : channel ≠ channels only) :
     spread channels (Pi.single only value) channel = 0 := by
