@@ -42,25 +42,16 @@ theorem exists_character_of_unitPairing_eq {left right out : G → ℂ} (left_ne
       (∃ scale ≠ 0, ∀ x, left x = scale * character x) ∧
       (∃ scale ≠ 0, ∀ x, right x = scale * character x) ∧
       ∃ scale ≠ 0, ∀ x, out x = scale * conj (character x) := by
-  have neg_ne : ∀ {function : G → ℂ}, function ≠ 0 → (fun x => function (-x)) ≠ 0 := by
-    intro function h hneg
-    refine h (funext fun x => ?_)
-    simpa using congrFun hneg (-x)
-  obtain ⟨hleft, hright, character, hl, hr⟩ := exists_character_of_mul_eq
+  obtain ⟨hleft, hright, hout, character, hl, hr, ho⟩ := exists_character_of_products
     (both := fun z => meeting left right z / Fintype.card G)
-    (mul_eq_of_unitPairing_eq out_ne attained) left_ne right_ne
-  obtain ⟨-, hout, other, hl', ho⟩ := exists_character_of_mul_eq
-    (both := fun z => meeting left (fun x => out (-x)) z / Fintype.card G)
-    (mul_eq_of_unitPairing_eq (out := fun x => right (-x)) (neg_ne right_ne) (by
-      rw [unitPairing_swap, size_neg, size_neg]
-      calc _ = √(Fintype.card G) * (size left * size right * size out) := by ring
-        _ ≤ _ := attained)) left_ne (neg_ne out_ne)
-  have hsame : ∀ x, other x = character x := fun x =>
-    mul_left_cancel₀ hleft ((hl' x).symm.trans (hl x))
-  refine ⟨character, ⟨_, hleft, hl⟩, ⟨_, hright, hr⟩, out 0, by simpa using hout, fun x => ?_⟩
-  have h := ho (-x)
-  simp only [neg_neg, neg_zero] at h
-  rw [h, hsame, AddChar.map_neg_eq_conj]
+    (apart := fun z => meeting left (fun x => out (-x)) z / Fintype.card G)
+    (mul_eq_of_unitPairing_eq out_ne attained)
+    (mul_eq_of_unitPairing_eq (right := fun x => out (-x)) (out := fun x => right (-x))
+      (fun h => right_ne (funext fun x => by simpa using congrFun h (-x))) (by
+        rw [unitPairing_swap, size_neg, size_neg]
+        calc _ = √(Fintype.card G) * (size left * size right * size out) := by ring
+          _ ≤ _ := attained)) left_ne right_ne out_ne
+  exact ⟨character, ⟨_, hleft, hl⟩, ⟨_, hright, hr⟩, _, hout, ho⟩
 
 variable [DecidableEq G] {k : Type*} [Fintype k]
 
