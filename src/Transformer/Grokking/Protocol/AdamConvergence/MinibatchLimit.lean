@@ -176,4 +176,8 @@ example := decay_mul_eq_of_blocks (coordinate := (0 : Fin 2)) (limit := 0) (boun
   tendsto_const_nhds (fun _ => by simp [seenGradient]) continuousAt_const
   fun _ => Eventually.frequently (Eventually.of_forall fun _ _ _ => rfl)
 
+example := tendsto_moment_of_blocks (beta := 9 / 10) (bound := 2) (value := 2) (by norm_num)
+  (by norm_num) (input := fun _ => 2) (fun _ => by norm_num) (begins := id) (error := 0)
+  tendsto_const_nhds fun _ _ _ => by simp
+
 end Transformer.Grokking.Protocol.AdamConvergence

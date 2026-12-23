@@ -103,4 +103,10 @@ example := states_eq_zero_of_common_slopes (epsilon := 1) one_pos ![![1, 0], ![0
   (one := 0) (two := 1) (third := 2) (by decide) (by decide) (by decide) 0
   (0 : Fin 3 → Fin 2 → ℝ) fun _ _ _ _ _ => by simp [readoutSlope]
 
+example (entry : Fin 2) := mul_state_eq_of_mul_slope_eq (epsilon := 1) one_pos (left := 2)
+  (right := 1) (first := ![1, 0]) (second := ![2, 0]) (row := 0)
+  (fun other => by fin_cases other <;> simp [readoutSlope, div_eq_mul_inv]) entry
+
+example := probability_lt_one_of_ne ![(0 : ℝ), 5] (name := 1) (other := 0) (by decide)
+
 end Transformer.Grokking.Protocol.AdamConvergence

@@ -126,4 +126,8 @@ example (weights : Weights trainedShape) := questionSlopes_table (shape := train
   ((0, 1), 1) weights (token := (5 : Fin 97))
   (fun position => by fin_cases position <;> exact Fin.ne_of_val_ne (by decide)) (0, 0, 0)
 
+example (weights : Weights trainedShape) := hidden_update_table 6 weights (token := (5 : Fin 97))
+  (0, 0, 0) 7 (tokens := ![(0 : Fin 97), 1, 1])
+  fun position => by fin_cases position <;> exact Fin.ne_of_val_ne (by decide)
+
 end Transformer.Grokking.Protocol.AdamConvergence

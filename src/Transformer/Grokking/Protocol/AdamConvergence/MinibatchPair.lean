@@ -12,7 +12,8 @@ For two batches in turn with the gradients `g₀`, `g₁` in a coordinate the re
 `(g₀ + β g₁) / (1 + β)` after the first batch and `(g₁ + β g₀) / (1 + β)` after the second
 (`periodicMoment_two_one`, `periodicMoment_two_two`). A run at a constant rate can converge only if
 both phases give the same direction. Let `A`, `B` be the first moments, `P`, `Q` the roots of the
-second. If `|A| < |B|` and `A / (P + ε) = B / (Q + ε)`, then `|A| Q - |B| P = ε (|B| - |A|) > 0`. But
+second. If `|A| < |B|` and `A / (P + ε) = B / (Q + ε)`, then `|A| Q - |B| P = ε (|B| - |A|) > 0`.
+However,
 
     A² Q² - B² P²  is a positive multiple of
     (g₁² - g₀²) · ((β₁² - β₂) (g₀² + g₁²) + 2 β₁ (1 - β₂) g₀ g₁),

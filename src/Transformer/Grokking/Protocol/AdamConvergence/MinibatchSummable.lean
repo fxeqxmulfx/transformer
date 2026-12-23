@@ -168,4 +168,12 @@ example (start : Fin 2 → ℝ) := exists_tendsto_of_summable_rates_of_bounded (
     (fun step _ _ => (-1) ^ step) start)
   (fun _ => by positivity) (summable_geometric_two' 1) fun _ _ => by simp [seenGradient]
 
+example (step : ℕ) := sum_rates_le (fun _ => by positivity) (summable_geometric_two' 1) step
+
+example (start : Fin 2 → ℝ) (step : ℕ) := abs_step_le (coordinate := 0)
+  (isMinibatchPath_scheduledAdamRun (fun step => 1 / 2 / 2 ^ step) (fun _ => 1 / 100) (9 / 10)
+    (49 / 50) (1 / 10 ^ 8) (fun step point => (-1) ^ step • point) start)
+  (fun _ => by positivity) step (native_original_direction_ceiling (1 / 10 ^ 8) _ (step + 1)
+    (by norm_num) (Nat.succ_pos step)).le
+
 end Transformer.Grokking.Protocol.AdamConvergence

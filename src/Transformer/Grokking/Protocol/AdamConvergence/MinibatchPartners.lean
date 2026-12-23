@@ -180,4 +180,7 @@ theorem exists_partners {seen : Finset Question} (many : 103015 ≤ seen.card) (
 example (question : Question) := exists_partners (seen := Finset.univ)
   (by rw [Finset.card_univ, card_question]; norm_num) question
 
+example := card_le_of_free Finset.univ (condition := fun question => question.1 = (0, 1))
+  Prod.snd fun _ _ one two same => Prod.ext (one.trans two.symm) same
+
 end Transformer.Grokking.Protocol.AdamConvergence
