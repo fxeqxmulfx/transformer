@@ -39,6 +39,9 @@ theorem rowDistance_nonneg (first second : input → ℝ) : 0 ≤ rowDistance fi
 theorem rowDistance_self (row : input → ℝ) : rowDistance row row = 0 := by
   rw [rowDistance, sub_self, norm_zero]
 
+theorem rowDistance_comm (first second : input → ℝ) :
+    rowDistance first second = rowDistance second first := norm_sub_rev _ _
+
 theorem rowDistance_sq (first second : input → ℝ) :
     rowDistance first second ^ 2 = ∑ channel, (first channel - second channel) ^ 2 := by
   rw [rowDistance, ← WithLp.toLp_sub, EuclideanSpace.real_norm_sq_eq]
