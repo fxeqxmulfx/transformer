@@ -56,7 +56,7 @@ theorem target_stage {features : question → unit → ℝ} (independent : Linea
     (rows : category → channel → ℝ) (target : question → category) {eps scale : ℝ}
     (eps_pos : 0 < eps) (scale_pos : 0 < scale) {tolerance : ℝ} (tolerance_pos : 0 < tolerance) :
     ∃ decayBound > 0, ∀ decay, 0 < decay → decay < decayBound → ∀ level : ℝ,
-      ∃ rateBound > 0, ∀ rate, 0 < rate → rate < rateBound →
+      ∃ rateBound > (0 : ℝ), ∀ rate : ℝ, 0 < rate → rate < rateBound →
         ∀ᵐ start : EuclideanSpace ℝ (unit × channel),
           stageLoss eps scale decay features base rows target start ≤ level →
           let run : ℕ → EuclideanSpace ℝ (unit × channel) := fun step =>
