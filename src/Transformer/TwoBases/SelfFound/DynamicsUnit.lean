@@ -17,7 +17,16 @@ candidate answers, plus weight decay. It names no character. This file only defi
 the characters in the three functions (`amounts`) and shows that they rebuild the functions
 (`eq_sum_amounts`) and keep their sizes (`roleSquare_amounts`).
 
-What is built in: the weights are complex, and the unit multiplies its two inputs.
+What is built in, chosen by hand and not found by the training:
+
+* The task. `a / b + c` is split into two operations, and the unit is given the labels of one of
+  them. A network that learns `a / b + c` sees only the final answer. The labels of `a / b` are not
+  in its data, and nothing tells it to compute `a / b` first. Training one layer through another is
+  not treated.
+* The model. There is one unit, its weights are complex, and it multiplies its two inputs.
+* The training. The error is squared, the training set is the whole table of questions with nothing
+  held out, every step uses the full gradient, and plain weight decay is the only other term. The
+  start is drawn from a law with a density.
 -/
 
 @[expose] public section
@@ -31,7 +40,7 @@ variable {G : Type*} [AddCommGroup G] [Fintype G] [DecidableEq G]
 
 /-- **The training loss of one product unit** on the plain labels: half the squared error of the
 scores of a layer with this one unit, on all questions and all candidate answers, plus weight decay.
-The weights of the unit are three functions on the group and nothing else is given to it. -/
+The weights of the unit are three functions on the group, and no character is given to it. -/
 noncomputable def unitLoss (turn : G ≃+ G) (decay : ℝ) (weights : RoleWeights G) : ℝ :=
   1 / 2 * ∑ first, ∑ second, ∑ answer,
       ‖unitScores (fun (_ : Fin 1) element => weights (0, element))

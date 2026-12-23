@@ -9,7 +9,8 @@ public import Transformer.TwoBases.SelfFound.DynamicsUnitFlow
 Source: Field Notes, *Capri-Milli computes a / b + c in two bases*
 (`experiments/rotate90_analytic/blog/src/two-bases.ts`), and the question whether a network finds
 the two bases by itself. Here the first operation, the quotient, for one product unit on the plain
-labels: `1` at `numerator / denominator` modulo 97 and `0` elsewhere (`quotientLoss`).
+labels: `1` at `numerator / denominator` modulo 97 and `0` elsewhere (`quotientLoss`). These labels
+are given to the unit; see below.
 
 `quotient_unit_finds_dirichlet`: from almost every start the training ends in a unit that multiplies
 a Dirichlet character of the numerator by its conjugate at the denominator, and writes the conjugate
@@ -17,8 +18,17 @@ at the answer (`CarriesDirichletCharacter`). This holds for gradient descent wit
 `1 / (n + 1)` for every large `n`, and for the gradient flow. The characters appear in this
 conclusion only.
 
-What is built in: numerators and answers run over the nonzero remainders. The network also sees the
-numerator `0`, whose answer is `0`. That case is not treated here.
+What is built in, chosen by hand:
+
+* **The unit is given the labels of the quotient.** The task `a / b + c` is split into two
+  operations, and each has labels of its own. A network that learns `a / b + c` sees only the final
+  answer: the labels of `a / b` are not in its data. So the theorem says what training finds when it
+  is asked for the quotient. It does not say that a first layer finds a Dirichlet character when it
+  is trained through a second one. That training is not treated here.
+* Numerators and answers run over the nonzero remainders. The numerator `0`, whose answer is `0`, is
+  not treated here either.
+* One unit alone with complex weights, a product of the two inputs, the squared error on the whole
+  table, and full gradients, as in `DynamicsUnit`.
 -/
 
 @[expose] public section
@@ -102,7 +112,8 @@ lemma CarriesCharacter.carriesDirichletCharacter {weights : RoleWeights Remainde
   · rw [carries.answer, h]
 
 /-- **A unit trained on the plain labels of the quotients modulo 97 finds a Dirichlet character**,
-from almost every start, by gradient descent with a small rate and by the gradient flow. -/
+from almost every start, by gradient descent with a small rate and by the gradient flow. The labels
+of the quotient are given to the unit. In the data of `a / b + c` they are not. -/
 theorem quotient_unit_finds_dirichlet {law : Measure (RoleWeights Remainders)}
     (density : law ≪ volume) :
     ∀ᵐ start ∂law,

@@ -103,8 +103,9 @@ lemma run_stays [DecidableEq mode] (gain_nonneg : 0 ≤ gain) (decay_nonneg : 0 
         (sub_roleSquare_gradientStep rate weights role other) hstep).trans (heven role other)
     exact ⟨hregion _ hle' heven', hle', heven'⟩
 
-/-- **Gradient descent on one unit settles on one place or empties it.** The largest rate depends on
-the radius of the ball of starts and on `gap`. -/
+/-- **Gradient descent on one unit settles on one place or empties the unit**, for every small rate
+and from almost every start in a ball. The largest rate depends on the radius of the ball and on
+`gap`. -/
 theorem descent_settles [DecidableEq mode] (gain_pos : 0 < gain) (decay_nonneg : 0 ≤ decay)
     (generic : 256 * decay ^ 3 ≠ 27 * gain ^ 4) (radius : ℝ) {gap : ℝ} (gap_pos : 0 < gap) :
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest →
@@ -183,6 +184,7 @@ theorem descent_settles [DecidableEq mode] (gain_pos : 0 < gain) (decay_nonneg :
     simp only [roleSquare] at hgap
     nlinarith [mul_le_mul_of_nonneg_left this hrate0.le]
 
-example := descent_settles (mode := Fin 2) one_pos le_rfl (by norm_num) 1 one_pos
+example := descent_settles (mode := Fin 2) one_pos le_rfl (by norm_num) 1 (gap := 1 / 4)
+  (by norm_num)
 
 end Transformer.TwoBases.SelfFound

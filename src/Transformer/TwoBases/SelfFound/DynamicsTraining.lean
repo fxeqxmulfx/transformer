@@ -39,7 +39,8 @@ lemma unitLoss_zero (turn : G ≃+ G) (decay : ℝ) :
     unitLoss turn decay 0 = (Fintype.card G : ℝ) ^ 2 / 2 := by
   rw [unitLoss_eq_modeLoss, map_zero, modeLoss_zero, add_zero]
 
-/-- **Gradient descent on one unit carries one character in the end, or empties the unit.** -/
+/-- **Gradient descent on one unit ends in one character or empties the unit**, for every small rate
+and from almost every start in a ball. -/
 theorem unit_descent_settles (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     (generic : 256 * decay ^ 3 ≠ 27 * (Fintype.card G : ℝ) ^ 2) (radius : ℝ) {gap : ℝ}
     (gap_pos : 0 < gap) {law : Measure (RoleWeights G)} (density : law ≪ volume) :
@@ -77,11 +78,12 @@ theorem unit_descent_settles (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
     rwa [amountsEquiv_apply, roleSquare_amounts, roleSquare_amounts]
 
 example := unit_descent_settles (AddEquiv.refl (ZMod 97)) (decay := 1) zero_le_one
-  (by rw [ZMod.card]; norm_num) 1 one_pos (law := volume) Measure.AbsolutelyContinuous.rfl
+  (by rw [ZMod.card]; norm_num) 1 (gap := 1 / 4) (by norm_num) (law := volume)
+  Measure.AbsolutelyContinuous.rfl
 
-/-- **Without weight decay gradient descent on the plain labels finds one character**, from almost
-every start in a ball whose first two functions have squared sizes at least `gap` apart. The unit
-in the end is a best single unit (`unit_isMinOn_iff`). -/
+/-- **Without weight decay gradient descent on the plain labels finds one character**, for every
+small rate and from almost every start in a ball whose first two functions have squared sizes at
+least `gap` apart. The unit in the end is a best single unit (`unit_isMinOn_iff`). -/
 theorem training_finds_character (turn : G ≃+ G) (radius : ℝ) {gap : ℝ} (gap_pos : 0 < gap)
     {law : Measure (RoleWeights G)} (density : law ≪ volume) :
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest → ∀ᵐ start ∂law, ‖start‖ ≤ radius →
@@ -96,12 +98,14 @@ theorem training_finds_character (turn : G ≃+ G) (radius : ℝ) {gap : ℝ} (g
   obtain ⟨character, strength, scale, carries⟩ := hcases.resolve_left (hnonzero rfl hgap)
   exact ⟨character, limit, scale, carries.strength_eq_one ▸ carries, hlimit⟩
 
-example := training_finds_character (AddEquiv.refl (ZMod 97)) 1 one_pos (law := volume)
-  Measure.AbsolutelyContinuous.rfl
+/-- The ball of radius `1` holds a set of positive volume on which the gap is at least `1 / 4`
+(`volume_unevenBall_ne_zero` in `DynamicsLaw`). -/
+example := training_finds_character (AddEquiv.refl (ZMod 97)) 1 (gap := 1 / 4) (by norm_num)
+  (law := volume) Measure.AbsolutelyContinuous.rfl
 
-/-- **With weight decay gradient descent finds one character or empties the unit**, and it finds a
-character from almost every start in the ball whose loss is below `|G|² / 2`, the loss of the empty
-unit. The empty unit cannot be left out: it is a local minimum. -/
+/-- **With weight decay gradient descent finds one character or empties the unit**, for every small
+rate and from almost every start in a ball. It finds a character when the loss at the start is below
+`|G|² / 2`, the loss of the empty unit. The empty unit cannot be left out: it is a local minimum. -/
 theorem training_with_decay (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     (generic : 256 * decay ^ 3 ≠ 27 * (Fintype.card G : ℝ) ^ 2) (radius : ℝ)
     {law : Measure (RoleWeights G)} (density : law ≪ volume) :
@@ -125,7 +129,8 @@ theorem training_with_decay (turn : G ≃+ G) {decay : ℝ} (decay_nonneg : 0 �
 example := training_with_decay (AddEquiv.refl (ZMod 97)) (decay := 1) zero_le_one
   (by rw [ZMod.card]; norm_num) 1 (law := volume) Measure.AbsolutelyContinuous.rfl
 
-/-- **With too much weight decay every run empties the unit.** -/
+/-- **With too much weight decay almost every run empties the unit**, for every small rate and from
+almost every start in a ball. -/
 theorem training_empties (turn : G ≃+ G) {decay : ℝ}
     (large : 27 * (Fintype.card G : ℝ) ^ 2 < 256 * decay ^ 3) (radius : ℝ)
     {law : Measure (RoleWeights G)} (density : law ≪ volume) :
