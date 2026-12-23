@@ -16,8 +16,14 @@ crate ports it to Rust and kernite 0.11.0 and makes the products FP16 ones on te
   within 1e-5 at entries of every parameter, and with `centi-v5` itself in FP32 within 3.4e-6 of each parameter's
   gradient norm, at width 32 and at width 64 with four blocks; the first parameters are the same bit for bit.
 - `gpu/gemm.rs`: the matrix products, `C = α Σ A B` of FP16 operands in the three layouts the model needs, with sums
-  in FP16 that go to f32 every 128 products, or in f32. On the RTX 5070 Ti, at the shapes of the forks of one image at
-  width 1024 (23,424 rows, 1,024 by 3,072), they run at 110 to 121 TFLOPS with FP16 sums and 82 to 89 with f32 sums.
+  in FP16 that go to f32 every 128 products, or in f32. Blocks of 128 by 128 read 16 KB from L2 for each step of 32,
+  and Nsight Compute finds L2 95% busy at 117 TFLOPS: the products are bound by what L2 delivers. Where the output
+  has at least two blocks of 128 by 256 for each SM, `wide` takes those, which read a quarter less per product; its
+  warps hold 64 by 64 of the output in 255 registers. The weights' gradients, whose outputs are too small for that,
+  run in parts of the sum over rows that add up by atomic adds. An output added to f32 is loaded whole before the
+  first store; loaded pair by pair behind the stores, it had cut those products to 68 and 78 TFLOPS. On the RTX
+  5070 Ti, with random operands, the twelve products of a visit of the forks of one image at width 1024 (23,424
+  rows) run at 117 to 139 TFLOPS and take 9.17 ms, against 11.52 ms on blocks of 128 by 128 alone.
 - `gpu/attention.rs`: the attention of a stack of sequences, forward and back, on tensor cores with FP16 operands and
   f32 sums, heads of 16 channels: the main stream, its 289 forks reading its keys and values first, or the tiles of
   pass 1. A test holds it to an f64 version within 6e-4 of each output's norm, and the gradient of κ within 6e-3.
@@ -80,5 +86,6 @@ $run/capri-centi-v5 train --data data/nist-sd19 --run $run --batch 256 --lr 0.00
 four blocks, an FFN of 2048 and seed 17. After the last update the run evaluates recognition on the whole validation
 split and on hsf_4; `eval` does the same from a checkpoint, and `--limit N` takes the first N of each.
 
-On the RTX 5070 Ti an update of 256 images takes 20.0 s at about 298 W of the card's 300, and 4.6 GB.
+On the RTX 5070 Ti an update of 256 images takes 17.5 s (20.0 s before `wide`) at about 298 W of the card's 300, and
+4.6 GB.
 `centi-v5` takes about 3 minutes on the RTX 3050 Laptop GPU, by the estimate of its README.
