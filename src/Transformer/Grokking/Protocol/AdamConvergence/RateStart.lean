@@ -10,8 +10,8 @@ Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `adamw` (the trainer tha
 `experiments/capri_milli_v3` shares). The gradient of one coordinate depends on that coordinate
 alone (`separate`) and vanishes at `center`. `offset_succ` writes an update after the warmup as
 `u ↦ (1 - rate · decay) u - gain · m` with `gain = rate / (1 - β₁ ^ step) / (√v̂ + ε)`. While the
-root `√v̂` of the corrected second moment is at most `width` and the gradient at least `low · |u|`, a
-run in an overshooting state (`Overshoots`) moves away geometrically (`grows_of_overshoots`). A
+root `√v̂` of the corrected second moment is at most `width` and the gradient at least `low · |u|`,
+a run in an overshooting state (`Overshoots`) moves away geometrically (`grows_of_overshoots`). A
 curvature above the flip weight leaves room for such a `width` (`exists_width`). The theorems about
 runs are in `RateRepels` and `RateArrives`.
 -/
