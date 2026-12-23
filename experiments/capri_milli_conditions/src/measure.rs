@@ -1,7 +1,7 @@
 //! One weight file on all 903,264 triples: the answers, the losses and the condition SPREAD, quotient by quotient.
 
 use crate::{
-    model::{Earlier, Memory, Model, WIDTH, product},
+    model::{Earlier, Memory, Model, Real, WIDTH, product},
     split::{DENOMINATORS, MODULUS, Split, TRIPLES, TRIPLES_OF_QUOTIENT, Triple},
     spread::Spread,
 };
@@ -9,7 +9,7 @@ use std::{sync::Mutex, thread};
 
 pub struct Measured {
     /// 97 logits a triple, by [`Triple::index`]: those of `answer`, `answer + 1`, …, `answer + 96` modulo 97.
-    pub scores: Vec<f32>,
+    pub scores: Vec<Real>,
     pub spread: Spread,
 }
 
@@ -25,14 +25,14 @@ impl Measured {
     pub fn new(model: &Model, split: &Split, threads: usize) -> Self {
         let mut numerators = model.look_up(0..MODULUS);
         let first = model.advance(&mut numerators, &[]);
-        let separations: Vec<f32> = (0..MODULUS * MODULUS)
+        let separations: Vec<Real> = (0..MODULUS * MODULUS)
             .map(|place| {
                 let (answer, wrong) = (place / MODULUS, (place / MODULUS + place % MODULUS) % MODULUS);
                 let pairs = model.look_up([answer].into_iter()).into_iter().zip(model.look_up([wrong].into_iter()));
-                pairs.map(|(left, right)| (left - right).powi(2)).sum::<f32>().sqrt()
+                pairs.map(|(left, right)| (left - right).powi(2)).sum::<Real>().sqrt()
             })
             .collect();
-        let mut scores = vec![0f32; TRIPLES * MODULUS];
+        let mut scores = vec![0 as Real; TRIPLES * MODULUS];
         let spread = Mutex::new(Spread::default());
         let quotients = Mutex::new(scores.chunks_exact_mut(TRIPLES_OF_QUOTIENT * MODULUS).enumerate());
         thread::scope(|scope| {
@@ -65,7 +65,7 @@ impl Measured {
         Self { scores, spread: spread.into_inner().unwrap() }
     }
 
-    fn scores_of(&self, triple: Triple) -> &[f32] {
+    fn scores_of(&self, triple: Triple) -> &[Real] {
         &self.scores[triple.index() * MODULUS..(triple.index() + 1) * MODULUS]
     }
 
@@ -82,17 +82,17 @@ impl Measured {
     }
 
     /// The least margin of the right answer over a wrong one.
-    pub fn least_margin(&self, triples: &[Triple]) -> f32 {
+    pub fn least_margin(&self, triples: &[Triple]) -> Real {
         let margin = |triple: &Triple| {
             let scores = self.scores_of(*triple);
-            scores[0] - scores[1..].iter().fold(f32::NEG_INFINITY, |largest, &score| largest.max(score))
+            scores[0] - scores[1..].iter().fold(Real::NEG_INFINITY, |largest, &score| largest.max(score))
         };
-        triples.iter().map(margin).fold(f32::INFINITY, f32::min)
+        triples.iter().map(margin).fold(Real::INFINITY, Real::min)
     }
 }
 
 /// The final rows of the triples of a quotient, by denominator and summand, and their logits into `scores`.
-fn score_quotient(model: &Model, first: &Memory, quotient: usize, scores: &mut [f32]) -> Vec<f32> {
+fn score_quotient(model: &Model, first: &Memory, quotient: usize, scores: &mut [Real]) -> Vec<Real> {
     let mut finals = Vec::with_capacity(TRIPLES_OF_QUOTIENT * WIDTH);
     for (row, scores) in scores.chunks_exact_mut(MODULUS * MODULUS).enumerate() {
         let denominator = row + 1;
@@ -136,6 +136,9 @@ mod tests {
         parameters
     }
 
+    /// How far a logit may be from the reference's.
+    const TOLERANCE: f64 = if cfg!(feature = "double") { 1e-11 } else { 2e-4 };
+
     #[test]
     fn logits_are_those_of_the_reference() {
         let parameters = drawn_parameters();
@@ -148,7 +151,7 @@ mod tests {
             let (_, logits) = reference::answer(&parameters, 6.07676355567, tokens);
             for (step, &score) in measured.scores_of(*triple).iter().enumerate() {
                 let expected = logits[(quotient + tokens[2] + step) % MODULUS];
-                assert!((f64::from(score) - expected).abs() < 2e-4, "{score} instead of {expected}");
+                assert!((f64::from(score) - expected).abs() < TOLERANCE, "{score} instead of {expected}");
             }
         }
         assert_eq!(Split::new(0, 500).triples(Part::Hidden).len(), 48000);

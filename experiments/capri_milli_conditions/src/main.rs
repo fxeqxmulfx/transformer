@@ -1,11 +1,15 @@
 //! Do the conditions SPREAD (`spread.rs`) and CLOCK (`clock.rs`) hold in trained networks of Capri-Milli v3 on
 //! `(a / b + c) mod 97`? Reads saved weights and trains nothing.
 //!
-//! `capri-milli-conditions [--seed S] [--hide-pairs N] [--bound C] [--threads T] [--log LOG] WEIGHTS...`
+//! `capri-milli-conditions [--seed S] [--hide-pairs N] [--bound C] [--threads T] [--log LOG] [--lower-offset BAND]
+//! WEIGHTS...`
 //!
 //! The seed and the number of hidden pairs are those of the run, `C` its constant of bounded-silu. With the run's
 //! log, each file's shares and losses are printed beside the logged ones: of `NAME-UPDATE.f32` those of the first
 //! 16,384 triples of each part at that update, of another name those of the whole parts at the end.
+//!
+//! `--lower-offset` measures something else: how much the mean loss over all triples changes when the offset of one
+//! band of LeRoPE goes down alone. The change is near the rounding of FP32, so it needs `--features double`.
 
 mod clock;
 mod measure;
@@ -17,7 +21,7 @@ mod spread;
 
 use clock::{Clock, FORMS};
 use measure::Measured;
-use model::Model;
+use model::{Model, OFFSETS_AT, Real};
 use split::{Part, Split, Triple};
 use std::{env, fs, path::Path, time::Instant};
 
@@ -25,6 +29,8 @@ use std::{env, fs, path::Path, time::Instant};
 const RECORDED_BOUND: f64 = 6.07676355567;
 /// `DIVIDE_SAMPLE`: the triples of each part that a report scores.
 const SAMPLE: usize = 16384;
+/// How far `--lower-offset` takes the offset down: at 50 the band does not turn in FP64.
+const LOWER: [f32; 5] = [0.5, 1.0, 2.0, 4.0, 50.0];
 const NAMES: [(Part, &str); 3] = [(Part::Seen, "seen"), (Part::HeldOut, "held-out"), (Part::Hidden, "hidden pairs")];
 
 /// The loss and the share that a log line gives after `name`.
@@ -61,9 +67,9 @@ fn compare(measured: &Measured, split: &Split, log: &str, update: Option<usize>)
 }
 
 /// The value below which a share of the values lies.
-fn quantile(values: &mut [f32], share: f64) -> f32 {
+fn quantile(values: &mut [Real], share: f64) -> Real {
     let place = ((values.len() - 1) as f64 * share).round() as usize;
-    *values.select_nth_unstable_by(place, f32::total_cmp).1
+    *values.select_nth_unstable_by(place, Real::total_cmp).1
 }
 
 fn percent(count: usize, all: usize) -> String {
@@ -113,8 +119,22 @@ fn report(measured: &mut Measured, split: &Split) {
     }
 }
 
+/// The mean loss over all triples when one offset goes down alone, from `0` and from its value in the file.
+fn lower_offset(parameters: &mut [f32], place: usize, loss: impl Fn(&[f32]) -> f64) {
+    for from in [0.0, parameters[place]] {
+        parameters[place] = from;
+        let before = loss(parameters);
+        print!("  offset {from:.3}: loss {before:.9e}; the change");
+        for down in LOWER {
+            parameters[place] = from - down;
+            print!(" {down} down {:.2e}", loss(parameters) - before);
+        }
+        println!();
+    }
+}
+
 fn main() {
-    let (mut seed, mut pairs, mut bound, mut threads, mut log) = (0, 0, RECORDED_BOUND, 6, None);
+    let (mut seed, mut pairs, mut bound, mut threads, mut log, mut band) = (0, 0, RECORDED_BOUND, 6, None, None);
     let mut files = Vec::new();
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -125,6 +145,7 @@ fn main() {
             "--bound" => bound = value().parse().expect("the constant of bounded-silu"),
             "--threads" => threads = value().parse().expect("a number of threads"),
             "--log" => log = Some(fs::read_to_string(value()).expect("the log")),
+            "--lower-offset" => band = Some(value().parse::<usize>().expect("a band")),
             _ => files.push(argument),
         }
     }
@@ -132,10 +153,16 @@ fn main() {
     for file in files {
         let start = Instant::now();
         let bytes = fs::read(&file).unwrap_or_else(|error| panic!("{file}: {error}"));
-        let parameters =
+        let mut parameters =
             Vec::from_iter(bytes.chunks_exact(4).map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap())));
-        let mut measured = Measured::new(&Model::new(&parameters, bound), &split, threads);
         println!("{file}");
+        if let Some(band) = band {
+            lower_offset(&mut parameters, OFFSETS_AT + band, |parameters| {
+                Measured::new(&Model::new(parameters, bound), &split, threads).score(&split.order).loss
+            });
+            continue;
+        }
+        let mut measured = Measured::new(&Model::new(&parameters, bound), &split, threads);
         if let Some(log) = &log {
             compare(&measured, &split, log, update_of(&file));
         }

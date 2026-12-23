@@ -1,8 +1,14 @@
-//! The network of `capri_milli_v3.cu` on the division task in FP32: 4 blocks, width 128, 4 heads, 128 units,
+//! The network of `capri_milli_v3.cu` on the division task, in FP32 or FP64: 4 blocks, width 128, 4 heads, 128 units,
 //! one pass, bounded-silu. All rows of a call stand at one position; positions 0 and 1 do not see the summand,
 //! so their keys and values are computed once for each numerator and each pair of numerator and denominator.
 
 use crate::split::MODULUS;
+
+/// The precision of the forward pass: FP32, or FP64 with `--features double`.
+#[cfg(not(feature = "double"))]
+pub type Real = f32;
+#[cfg(feature = "double")]
+pub type Real = f64;
 
 pub const WIDTH: usize = 128;
 pub const UNITS: usize = 128;
@@ -31,18 +37,19 @@ pub fn matrices_at(layer: usize) -> [usize; 4] {
 /// A matrix by columns: the weights from one input to all outputs are neighbours.
 struct Matrix {
     outputs: usize,
-    columns: Vec<f32>,
+    columns: Vec<Real>,
 }
 
 impl Matrix {
     /// The file has the weights of an output next to each other.
     fn new(rows: &[f32], inputs: usize) -> Self {
         let outputs = rows.len() / inputs;
-        let columns = (0..inputs).flat_map(|input| (0..outputs).map(move |output| rows[output * inputs + input]));
+        let columns =
+            (0..inputs).flat_map(|input| (0..outputs).map(move |output| rows[output * inputs + input] as Real));
         Self { outputs, columns: columns.collect() }
     }
 
-    fn apply(&self, rows: &[f32]) -> Vec<f32> {
+    fn apply(&self, rows: &[Real]) -> Vec<Real> {
         let inputs = self.columns.len() / self.outputs;
         let mut results = vec![0.0; rows.len() / inputs * self.outputs];
         for (row, result) in rows.chunks_exact(inputs).zip(results.chunks_exact_mut(self.outputs)) {
@@ -68,14 +75,14 @@ struct Block {
     out: Matrix,
     up: Matrix,
     down: Matrix,
-    gains: [f32; HEADS],
+    gains: [Real; HEADS],
 }
 
 /// The keys and values of the rows of a call, block after block.
 #[derive(Default)]
 pub struct Memory {
-    keys: Vec<Vec<f32>>,
-    values: Vec<Vec<f32>>,
+    keys: Vec<Vec<Real>>,
+    values: Vec<Vec<Real>>,
 }
 
 /// One row of a memory, that every row of a later call sees.
@@ -86,15 +93,15 @@ pub struct Earlier<'memory> {
 
 pub struct Model {
     /// The normalized rows of the table, which begin the stream and read the answer off.
-    pub table: Vec<f32>,
+    pub table: Vec<Real>,
     blocks: Vec<Block>,
     /// Cosine and sine of the angle of each band at each position.
-    turns: [[(f32, f32); BANDS]; CONTEXT],
-    activation_bound: f32,
+    turns: [[(Real, Real); BANDS]; CONTEXT],
+    activation_bound: Real,
 }
 
-pub fn product(left: &[f32], right: &[f32]) -> f32 {
-    let mut sums = [0.0f32; 16];
+pub fn product(left: &[Real], right: &[Real]) -> Real {
+    let mut sums = [0.0 as Real; 16];
     for (left, right) in left.chunks_exact(16).zip(right.chunks_exact(16)) {
         for lane in 0..16 {
             sums[lane] = left[lane].mul_add(right[lane], sums[lane]);
@@ -103,14 +110,14 @@ pub fn product(left: &[f32], right: &[f32]) -> f32 {
     sums.iter().sum()
 }
 
-fn normalize(values: &mut [f32], epsilon: f64) {
-    let scale = 1.0 / (product(values, values) / values.len() as f32 + epsilon as f32).sqrt();
+fn normalize(values: &mut [Real], epsilon: f64) {
+    let scale = 1.0 / (product(values, values) / values.len() as Real + epsilon as Real).sqrt();
     values.iter_mut().for_each(|value| *value *= scale);
 }
 
 /// `rows += γ · rms(writes)`, `γ = 1 / √(2 L)` at one pass.
-fn add_writes(rows: &mut [f32], mut writes: Vec<f32>) {
-    let scale = 1.0 / (2.0 * LAYERS as f32).sqrt();
+fn add_writes(rows: &mut [Real], mut writes: Vec<Real>) {
+    let scale = 1.0 / (2.0 * LAYERS as Real).sqrt();
     for (row, write) in rows.chunks_exact_mut(WIDTH).zip(writes.chunks_exact_mut(WIDTH)) {
         normalize(write, ROW_EPSILON);
         row.iter_mut().zip(write).for_each(|(value, write)| *value = write.mul_add(scale, *value));
@@ -120,7 +127,7 @@ fn add_writes(rows: &mut [f32], mut writes: Vec<f32>) {
 impl Model {
     pub fn new(parameters: &[f32], activation_bound: f64) -> Self {
         assert_eq!(parameters.len(), PARAMETERS, "the file is not of 4 blocks, width 128, 4 heads and 128 units");
-        let mut table = parameters[..MODULUS * WIDTH].to_vec();
+        let mut table = Vec::from_iter(parameters[..MODULUS * WIDTH].iter().map(|&value| value as Real));
         table.chunks_exact_mut(WIDTH).for_each(|row| normalize(row, ROW_EPSILON));
         let blocks = (0..LAYERS).map(|layer| {
             let [projection, out, up, down] = matrices_at(layer);
@@ -131,25 +138,25 @@ impl Model {
                 out: matrix(out, WIDTH, WIDTH),
                 up: matrix(up, UNITS, WIDTH),
                 down: matrix(down, WIDTH, UNITS),
-                gains: std::array::from_fn(|head| parameters[GAINS_AT + layer * HEADS + head]),
+                gains: std::array::from_fn(|head| parameters[GAINS_AT + layer * HEADS + head] as Real),
             }
         });
         let turns = std::array::from_fn(|position| {
             std::array::from_fn(|band| {
                 let frequency = ROTARY_BASE.powf(-2.0 * band as f64 / HEAD_WIDTH as f64);
                 let angle = position as f64 * frequency * f64::from(parameters[OFFSETS_AT + band]).exp();
-                (angle.cos() as f32, angle.sin() as f32)
+                (angle.cos() as Real, angle.sin() as Real)
             })
         });
-        Self { table, blocks: blocks.collect(), turns, activation_bound: activation_bound as f32 }
+        Self { table, blocks: blocks.collect(), turns, activation_bound: activation_bound as Real }
     }
 
     /// The table's rows of the tokens, one after another.
-    pub fn look_up(&self, tokens: impl Iterator<Item = usize>) -> Vec<f32> {
+    pub fn look_up(&self, tokens: impl Iterator<Item = usize>) -> Vec<Real> {
         tokens.flat_map(|token| &self.table[token * WIDTH..(token + 1) * WIDTH]).copied().collect()
     }
 
-    fn turn(&self, row: &mut [f32], position: usize) {
+    fn turn(&self, row: &mut [Real], position: usize) {
         for part in row.chunks_exact_mut(HEAD_WIDTH) {
             normalize(part, HEAD_EPSILON);
             for (band, &(cosine, sine)) in self.turns[position].iter().enumerate() {
@@ -161,12 +168,12 @@ impl Model {
     }
 
     /// The values that a row sees, mixed by its attention, head by head.
-    fn mix(&self, block: &Block, layer: usize, projected: &[f32], earlier: &[Earlier], mixed: &mut [f32]) {
+    fn mix(&self, block: &Block, layer: usize, projected: &[Real], earlier: &[Earlier], mixed: &mut [Real]) {
         let position = earlier.len();
-        let growth = (position as f32 + std::f32::consts::E).ln() / (HEAD_WIDTH as f32).sqrt();
+        let growth = (position as Real + std::f64::consts::E as Real).ln() / (HEAD_WIDTH as Real).sqrt();
         for head in 0..HEADS {
             let part = head * HEAD_WIDTH..(head + 1) * HEAD_WIDTH;
-            let seen = |place: usize| -> (&[f32], &[f32]) {
+            let seen = |place: usize| -> (&[Real], &[Real]) {
                 match earlier.get(place) {
                     Some(Earlier { memory, row }) => {
                         let part = row * WIDTH + part.start..row * WIDTH + part.end;
@@ -179,13 +186,13 @@ impl Model {
                 }
             };
             let query = &projected[part.clone()];
-            let mut weights = [0.0f32; CONTEXT];
+            let mut weights = [0.0 as Real; CONTEXT];
             for place in 0..=position {
                 weights[place] = block.gains[head] * growth * product(query, seen(place).0);
             }
-            let largest = weights[..=position].iter().fold(f32::NEG_INFINITY, |largest, &score| largest.max(score));
+            let largest = weights[..=position].iter().fold(Real::NEG_INFINITY, |largest, &score| largest.max(score));
             weights[..=position].iter_mut().for_each(|weight| *weight = (*weight - largest).exp());
-            let sum: f32 = weights[..=position].iter().sum();
+            let sum: Real = weights[..=position].iter().sum();
             for place in 0..=position {
                 let weight = weights[place] / sum;
                 let target = mixed[part.clone()].iter_mut();
@@ -194,12 +201,12 @@ impl Model {
         }
     }
 
-    fn activate(&self, value: f32) -> f32 {
+    fn activate(&self, value: Real) -> Real {
         self.activation_bound * (value / self.activation_bound).tanh() / (1.0 + (-value).exp())
     }
 
     /// Runs the four blocks over rows of the position after `earlier`, in place, and returns their keys and values.
-    pub fn advance(&self, rows: &mut [f32], earlier: &[Earlier]) -> Memory {
+    pub fn advance(&self, rows: &mut [Real], earlier: &[Earlier]) -> Memory {
         let mut memory = Memory::default();
         for (layer, block) in self.blocks.iter().enumerate() {
             let mut projected = block.projection.apply(rows);

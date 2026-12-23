@@ -13,7 +13,7 @@
 //!
 //! The uniform condition in one of these forms is that the gap is above the largest value over all triples.
 
-use crate::split::MODULUS;
+use crate::{model::Real, split::MODULUS};
 
 pub const FORMS: [&str; 3] = ["2 max |rest|", "max rest - min rest", "max rest(step) - rest(0)"];
 
@@ -35,7 +35,7 @@ pub struct Clock {
 
 impl Clock {
     /// `scores` has 97 logits a triple, from the right answer's on, and `parts` the number of its part.
-    pub fn new(scores: &[f32], parts: &[usize]) -> Self {
+    pub fn new(scores: &[Real], parts: &[usize]) -> Self {
         let mut means = [0f64; MODULUS];
         for scores in scores.chunks_exact(MODULUS) {
             means.iter_mut().zip(scores).for_each(|(sum, &score)| *sum += f64::from(score));

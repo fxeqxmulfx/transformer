@@ -11,7 +11,7 @@
 //! answered wrong: that is the triple's `radius` here.
 
 use crate::{
-    model::WIDTH,
+    model::{Real, WIDTH},
     split::{DENOMINATORS, MODULUS, Part},
 };
 
@@ -27,8 +27,8 @@ pub struct Spread {
     pub cells: usize,
     pub cells_certified: usize,
     /// Of every held-out triple: the distance to the nearest seen triple of its cell, and the largest radius of one.
-    pub nearest: Vec<f32>,
-    pub radius: Vec<f32>,
+    pub nearest: Vec<Real>,
+    pub radius: Vec<Real>,
 }
 
 impl Spread {
@@ -44,29 +44,29 @@ impl Spread {
 
     /// Counts one cell. `scores` has 97 logits a triple, from the right answer's on; `separations` the distances
     /// from the right answer's table row to those of the 96 wrong ones, in the same order.
-    pub fn count_cell(&mut self, rows: &[&[f32]], scores: &[&[f32]], separations: &[f32], parts: &[Part]) {
+    pub fn count_cell(&mut self, rows: &[&[Real]], scores: &[&[Real]], separations: &[Real], parts: &[Part]) {
         debug_assert!(rows.len() == DENOMINATORS && rows[0].len() == WIDTH && separations.len() == MODULUS);
-        let margins: Vec<Vec<f32>> =
+        let margins: Vec<Vec<Real>> =
             scores.iter().map(|scores| scores[1..].iter().map(|score| scores[0] - score).collect()).collect();
         // A seen triple that is answered wrong certifies nothing.
-        let seen: Vec<(usize, f32)> = (0..rows.len())
+        let seen: Vec<(usize, Real)> = (0..rows.len())
             .filter(|&triple| parts[triple] == Part::Seen)
             .map(|triple| {
                 let ratios =
                     margins[triple].iter().zip(&separations[1..]).map(|(margin, separation)| margin / separation);
-                (triple, ratios.fold(f32::INFINITY, f32::min))
+                (triple, ratios.fold(Real::INFINITY, Real::min))
             })
             .collect();
         if seen.is_empty() {
             return;
         }
         self.cells += 1;
-        let largest = seen.iter().fold(0.0, |largest: f32, &(_, radius)| largest.max(radius));
+        let largest = seen.iter().fold(0.0, |largest: Real, &(_, radius)| largest.max(radius));
         let mut whole = true;
         for triple in (0..rows.len()).filter(|&triple| parts[triple] != Part::Seen) {
-            let (mut nearest, mut norm) = (f32::INFINITY, false);
+            let (mut nearest, mut norm) = (Real::INFINITY, false);
             for &(witness, radius) in &seen {
-                let square: f32 =
+                let square: Real =
                     rows[triple].iter().zip(rows[witness]).map(|(left, right)| (left - right).powi(2)).sum();
                 nearest = nearest.min(square.sqrt());
                 norm |= square.sqrt() < radius;
