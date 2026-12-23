@@ -18,7 +18,7 @@ with `N` questions and `C` channels. This holds for every positive decay, and `r
 
 The loss is convex in the write, so the bound is one on the slope. Up to small terms the first-order
 equation leaves only the part of the slope along the write. Where it points against the write no
-write of mean square at most `1` is better, and where it points along the write the second-order test
+write of mean square at most `1` is better. Where it points along the write the second-order test
 makes it small.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
@@ -45,11 +45,12 @@ theorem tendsto_restExcess (questions channels reach size scale eps : ℝ) :
     fun_prop
   simpa [restExcess] using continuous.tendsto 0
 
-/-- The arithmetic of the bound: `along` is the slope along the write, `across` its pairing with another
-write, and `growth` the squared length of the matrix. -/
+/-- The arithmetic of the bound: `along` is the slope along the write, `across` its pairing with
+another write, and `growth` the squared length of the matrix. -/
 theorem excess_arithmetic {questions channels reach size eps decay growth along across overlap cross
     root height : ℝ} (questions_pos : 0 < questions) (channels_pos : 0 < channels)
-    (eps_pos : 0 < eps) (decay_pos : 0 < decay) (reach_nonneg : 0 ≤ reach) (height_nonneg : 0 ≤ height)
+    (eps_pos : 0 < eps) (decay_pos : 0 < decay) (reach_nonneg : 0 ≤ reach)
+    (height_nonneg : 0 ≤ height)
     (test : along ≤ questions * decay * channels * root ^ 2 * reach ^ 2)
     (equation : across - along * overlap / channels = -(questions * decay * root * cross))
     (overlap_le : |overlap| ≤ channels) (cross_le : cross ^ 2 ≤ growth * reach ^ 2 * channels)
@@ -156,8 +157,8 @@ theorem rest_excess_le (eps_pos : 0 < eps) (decay_pos : 0 < decay)
     exact (through_dotProduct_self_le down _).trans
       (mul_le_mul_of_nonneg_left (features_le item) (sq_nonneg _))
   simp only [stageSlope] at test equation
-  have total := excess_arithmetic questions channels eps_pos decay_pos reach_nonneg (Real.sqrt_nonneg _)
-    (test.trans (mul_le_mul_of_nonneg_left (duals_le item)
+  have total := excess_arithmetic questions channels eps_pos decay_pos reach_nonneg
+    (Real.sqrt_nonneg _) (test.trans (mul_le_mul_of_nonneg_left (duals_le item)
       (by positivity))) equation (abs_le.2 pairing) cross root_sq growth long
   rw [restExcess]
   linarith

@@ -10,8 +10,8 @@ public import Mathlib.LinearAlgebra.LinearIndependent.Lemmas
 `HasGap gap features` says that every linear combination of the features in which some question has
 the coefficient `1` has length at least `gap`: the features of each question lie at the distance
 `gap` or more from the span of the features of the others. A positive gap exists exactly when the
-features are linearly independent over the questions (`linearIndependent_iff_exists_hasGap`), and the
-features of a question can then be read off by a row of length at most `1 / gap`
+features are linearly independent over the questions (`linearIndependent_iff_exists_hasGap`), and
+the features of a question can then be read off by a row of length at most `1 / gap`
 (`HasGap.exists_readsOff`): the part of its features that is orthogonal to the others, divided by
 its squared length.
 
@@ -35,6 +35,13 @@ long. -/
 def HasGap (gap : ℝ) (features : question → unit → ℝ) : Prop :=
   ∀ item, ∀ coefficients : question → ℝ, coefficients item = 1 →
     gap ≤ ‖∑ other, coefficients other • (WithLp.toLp 2 (features other) : EuclideanSpace ℝ unit)‖
+
+/-- Without a gap the features of some question are within `gap` of a combination of the features of
+the others. -/
+theorem not_hasGap_iff : ¬ HasGap gap features ↔ ∃ item, ∃ coefficients : question → ℝ,
+    coefficients item = 1 ∧ ‖∑ other, coefficients other •
+      (WithLp.toLp 2 (features other) : EuclideanSpace ℝ unit)‖ < gap := by
+  simp only [HasGap, not_forall, not_le, exists_prop]
 
 omit [Fintype question] in
 theorem inner_features (left right : unit → ℝ) :
@@ -63,7 +70,8 @@ theorem exists_orthogonal_part (features : question → unit → ℝ) (item : qu
     congr 1
     · simp
     · rw [Finset.sum_subtype (Finset.univ.erase item) (p := fun each => each ≠ item) (by simp)]
-      exact Finset.sum_congr rfl fun each _ => by rw [dite_eq_left_of_eq_true (eq_true each.2), neg_smul]
+      exact Finset.sum_congr rfl fun each _ => by
+        rw [dite_eq_left_of_eq_true (eq_true each.2), neg_smul]
   change inner ℝ (∑ each, _ • points each) (points other) = _
   rw [whole]
   exact others.starProjection_inner_eq_zero _ _ (Submodule.subset_span ⟨⟨other, different⟩, rfl⟩)

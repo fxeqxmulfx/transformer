@@ -11,9 +11,9 @@ public import Mathlib.Analysis.Calculus.Deriv.Mul
 Gradient descent from almost every start converges only to critical points that are not strict
 saddles (`Landscape.SaddleAvoidance`). `RestsAt loss point` says the same without derivatives: near
 the point the loss is below its value there by less than any multiple of the squared distance. For a
-`C²` loss the two are equivalent (`JointCritical.lean`). The second form passes to any part of the weights
-with the others held fixed (`RestsAt.of_embed`), and along a line it gives the two tests that the
-stage of the last block needs:
+`C²` loss the two are equivalent (`JointCritical.lean`). The second form passes to any part of the
+weights with the others held fixed (`RestsAt.of_embed`), and along a line it gives the two tests
+that the stage of the last block needs:
 
 * the derivative along the line is `0` (`RestsAt.deriv_eq_zero`);
 * if the loss along the line is a function of the squared step, the derivative of that function at
@@ -29,7 +29,8 @@ open Filter Topology
 
 namespace Transformer.CapriMilli.Wide
 
-/-- The loss falls below its value at the point by less than any multiple of the squared distance. -/
+/-- The loss falls below its value at the point by less than any multiple of the squared
+distance. -/
 def RestsAt {weights : Type*} [NormedAddCommGroup weights] (loss : weights → ℝ) (point : weights) :
     Prop :=
   ∀ slack > 0, ∀ᶠ other in 𝓝 point, loss point ≤ loss other + slack * ‖other - point‖ ^ 2

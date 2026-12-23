@@ -5,9 +5,9 @@ public import Transformer.CapriMilli.Wide.JointSecond
 /-!
 # A much wider Capri-Milli, all weights trained together: the size of the last matrix at rest
 
-At a point of rest the weight decay `decay ‖down‖²` of the last matrix is paid by the questions whose
-writes still grow with the matrix. Each question pays little: `eps / root²` of its slope along the
-write, which is small when `root` is large, and by its own first-order equation it is small when
+At a point of rest the weight decay `decay ‖down‖²` of the last matrix is paid by the questions
+whose writes still grow with the matrix. Each question pays little: `eps / root²` of its slope along
+the write, which is small when `root` is large, and by its own first-order equation it is small when
 `root` is not large. Together (`rest_decay_le`), with `N` questions, `C` channels, and rows `dual`
 that read off the features of each question with `dual · dual ≤ reach²`,
 
@@ -90,7 +90,8 @@ theorem abs_payment_cube_le [Nonempty question] [Nonempty channel] (eps_pos : 0 
         (decay * ‖down‖ ^ 2) := by
   have root_pos := writeRoot_pos eps_pos (through down (features item))
   have bounded := abs_writeSlope_dotProduct_le (base item) (target item) scale_nonneg rows_le
-    (written eps features down item) (written_dotProduct_self_le (features := features) eps_pos down item)
+    (written eps features down item)
+      (written_dotProduct_self_le (features := features) eps_pos down item)
   have large : |payment eps scale features base rows target down item| ≤
       eps / writeRoot eps (through down (features item)) ^ 2 *
         (2 * scale * Fintype.card channel) := by

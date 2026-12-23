@@ -57,8 +57,8 @@ theorem rmsNorm_eq_root_smul (eps : ℝ) (vector : channel → ℝ) :
 theorem hasDerivAt_rmsNorm_line (eps_pos : 0 < eps) (vector direction : channel → ℝ)
     (index : channel) :
     HasDerivAt (fun time : ℝ => rmsNorm eps (vector + time • direction) index)
-      ((writeRoot eps vector)⁻¹ * (direction index -
-        rmsNorm eps vector index * (rmsNorm eps vector ⬝ᵥ direction) / Fintype.card channel)) 0 := by
+      ((writeRoot eps vector)⁻¹ * (direction index - rmsNorm eps vector index *
+        (rmsNorm eps vector ⬝ᵥ direction) / Fintype.card channel)) 0 := by
   have root_pos := writeRoot_pos eps_pos vector
   have coordinate (index : channel) :
       HasDerivAt (fun time : ℝ => (vector + time • direction) index) (direction index) 0 := by

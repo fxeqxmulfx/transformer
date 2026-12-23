@@ -48,8 +48,9 @@ theorem exists_neutral (room : Fintype.card category < Fintype.card channel)
   have equation (answer : category) : conditions answer ⬝ᵥ direction = 0 :=
     congrFun (LinearMap.mem_ker.1 inside) answer
   refine ⟨direction, ?_, ?_, fun answer => ?_⟩
-  · exact (Finset.sum_nonneg fun _ _ => mul_self_nonneg _ : 0 ≤ direction ⬝ᵥ direction).lt_of_ne fun zero =>
-      nonzero (dotProduct_self_eq_zero.1 zero.symm)
+  · exact (Finset.sum_nonneg fun _ _ => mul_self_nonneg _ :
+      0 ≤ direction ⬝ᵥ direction).lt_of_ne fun zero => nonzero
+        (dotProduct_self_eq_zero.1 zero.symm)
   · simpa [conditions_eq] using equation target
   · by_cases same : answer = target
     · rw [same]
