@@ -14,9 +14,10 @@ known from the weights.
 
 With `ae_curvature_of_tendsto`: for almost every state, a limit has, for every direction `d`,
 
-`⟨H d, d⟩ ≤ ∑ (2 - rate · decay) (1 + β₁) ε / (rate (1 - β₁) (1 - decay |x|)²) · d²`
+`-∑ decay ε / (1 - decay |x|)² · d² ≤ ⟨H d, d⟩ ≤
+∑ (2 - rate · decay) (1 + β₁) ε / (rate (1 - β₁) (1 - decay |x|)²) · d²`
 
-(`ae_curvature_le_of_tendsto`). In particular each second derivative is at most its own weight
+(`ae_window_of_tendsto`). In particular each second derivative is at most its own weight
 (`ae_second_derivative_le`), and a coordinate without decay has a second derivative of at most
 `2 (1 + β₁) ε / (rate (1 - β₁))`.
 -/
@@ -88,6 +89,11 @@ theorem scale_eq_of_rest {eps decay slope coordinate : ℝ} (eps_pos : 0 < eps)
 
 variable [Fintype ι]
 
+/-- The second derivative of `ε` times the penalty of item WD17 at the weight `x`:
+`decay ε / (1 - decay |x|)²`. -/
+noncomputable def penaltyCurvature (eps decay coordinate : ℝ) : ℝ :=
+  decay * eps / (1 - decay * |coordinate|) ^ 2
+
 /-- **The curvature that a rate allows at a rest point**, as a function of the constants and of the
 weight `x` alone: `(2 - rate · decay) (1 + β₁) ε / (rate (1 - β₁) (1 - decay |x|)²)`. -/
 noncomputable def allowedCurvature (hyper : Hyper) (decay coordinate : ℝ) : ℝ :=
@@ -96,8 +102,9 @@ noncomputable def allowedCurvature (hyper : Hyper) (decay coordinate : ℝ) : �
 
 /-- **A necessary condition on the learning rate.** For almost every state at any update, if the
 parameters of the continued run of AdamW converge to `limit`, and the gradient field has there a
-strict symmetric derivative `H`, then `⟨H d, d⟩ ≤ ∑ allowedCurvature · d²` for every `d`. -/
-theorem ae_curvature_le_of_tendsto (steady : SteadyHyper hyper) (continuous : Continuous field)
+strict symmetric derivative `H`, then
+`-∑ penaltyCurvature · d² ≤ ⟨H d, d⟩ ≤ ∑ allowedCurvature · d²` for every `d`. -/
+theorem ae_window_of_tendsto (steady : SteadyHyper hyper) (continuous : Continuous field)
     (decays : ι → Bool) (start : ℕ) :
     ∀ᵐ triple : MomentSpace ι, (∀ i, 0 ≤ triple.2.2 i) →
       ∀ (limit : ι → ℝ) (derivative : (ι → ℝ) →L[ℝ] ι → ℝ),
@@ -105,24 +112,33 @@ theorem ae_curvature_le_of_tendsto (steady : SteadyHyper hyper) (continuous : Co
       (∀ first second : ι → ℝ,
         ∑ i, derivative first i * second i = ∑ i, first i * derivative second i) →
       Tendsto (fun count => (adamTail hyper decays field start (stateOf triple) count).params) atTop
-        (𝓝 limit) → ∀ direction : ι → ℝ, ∑ i, derivative direction i * direction i ≤
-          ∑ i, allowedCurvature hyper (coordinateDecay hyper.decay decays i) (limit i) *
-            direction i ^ 2 := by
+        (𝓝 limit) → ∀ direction : ι → ℝ,
+      -∑ i, penaltyCurvature hyper.eps (coordinateDecay hyper.decay decays i) (limit i) *
+          direction i ^ 2 ≤ ∑ i, derivative direction i * direction i ∧
+      ∑ i, derivative direction i * direction i ≤
+        ∑ i, allowedCurvature hyper (coordinateDecay hyper.decay decays i) (limit i) *
+          direction i ^ 2 := by
   filter_upwards [ae_curvature_of_tendsto steady continuous decays start] with triple window
     nonneg limit derivative strict symmetric tends direction
-  refine (window nonneg limit derivative strict symmetric tends direction).2.trans
-    (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right ?_ (sq_nonneg _))
-  have decay_nonneg := coordinateDecay_nonneg steady.decay_nonneg decays i
+  obtain ⟨lower, upper⟩ := window nonneg limit derivative strict symmetric tends direction
+  have eps_ne := steady.eps_pos.ne'
+  have scales (i : ι) := scale_eq_of_rest steady.eps_pos
+    (coordinateDecay_nonneg steady.decay_nonneg decays i)
+    (decay_mul_eq_of_tendsto_tail steady continuous start nonneg tends i)
+  have rooms (i : ι) : 1 - coordinateDecay hyper.decay decays i * |limit i| ≠ 0 := by
+    linarith [(scales i).1]
+  refine ⟨(neg_le_neg (Finset.sum_le_sum fun i _ => le_of_eq ?_)).trans lower, upper.trans
+    (Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_right ?_ (sq_nonneg _))⟩
+  · have room_ne := rooms i
+    rw [(scales i).2, penaltyCurvature]
+    field_simp
+  have room_ne := rooms i
   have shrinks : hyper.rate * coordinateDecay hyper.decay decays i ≤ 2 := by
     have := mul_le_mul_of_nonneg_left (coordinateDecay_le steady.decay_nonneg decays i)
       steady.rate_pos.le
     linarith [steady.shrinks]
-  obtain ⟨less, scale⟩ := scale_eq_of_rest steady.eps_pos decay_nonneg
-    (decay_mul_eq_of_tendsto_tail steady continuous start nonneg tends i)
   refine (flipWeight_le steady shrinks _).trans (le_of_eq ?_)
-  have eps_ne := steady.eps_pos.ne'
-  have room_ne : 1 - coordinateDecay hyper.decay decays i * |limit i| ≠ 0 := by linarith
-  rw [scale, allowedCurvature]
+  rw [(scales i).2, allowedCurvature]
   field_simp
 
 /-- **Each second derivative of the loss at a rest point is at most its own allowed curvature.** -/
@@ -136,10 +152,10 @@ theorem ae_second_derivative_le (steady : SteadyHyper hyper) (continuous : Conti
       Tendsto (fun count => (adamTail hyper decays field start (stateOf triple) count).params) atTop
         (𝓝 limit) → ∀ i, derivative (Pi.single i 1) i ≤
           allowedCurvature hyper (coordinateDecay hyper.decay decays i) (limit i) := by
-  filter_upwards [ae_curvature_le_of_tendsto steady continuous decays start] with triple window
+  filter_upwards [ae_window_of_tendsto steady continuous decays start] with triple window
     nonneg limit derivative strict symmetric tends i
   simpa [Pi.single_apply] using
-    window nonneg limit derivative strict symmetric tends (Pi.single i 1)
+    (window nonneg limit derivative strict symmetric tends (Pi.single i 1)).2
 
 /-! The witnesses: the constants of the source on one coordinate with the gradient `x`; the state
 zero, whose run stays at zero; and `ε = 1`, `decay = 1`, the weight `1/2`, the gradient `-1`. -/
@@ -159,7 +175,7 @@ example := decay_mul_eq_of_tendsto_tail (decays := fun _ : Unit => true) (field 
 example := scale_eq_of_rest (eps := 1) (decay := 1) (slope := -1) (coordinate := 1 / 2) one_pos
   zero_le_one (by norm_num)
 
-example := ae_curvature_le_of_tendsto (field := fun point : Fin 2 → ℝ => point) steadyHyper_source
+example := ae_window_of_tendsto (field := fun point : Fin 2 → ℝ => point) steadyHyper_source
   continuous_id (fun index => index = 0) 3
 
 example := ae_second_derivative_le (field := fun point : Fin 2 → ℝ => point) steadyHyper_source

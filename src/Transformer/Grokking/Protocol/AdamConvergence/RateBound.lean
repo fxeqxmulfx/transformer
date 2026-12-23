@@ -16,7 +16,7 @@ then, for an offset or a gain, which have no decay and so a zero gradient at res
 For a decayed weight with `|x| ≤ 10` it is at most `1.6 · 10⁻⁴` at the rate `0.003`
 (`allowedCurvature_decayed_le`). A point where the loss is sharper than this in one
 direction is not the limit of the full-batch run from almost any state
-(`ae_curvature_le_of_tendsto`).
+(`ae_window_of_tendsto`).
 
 The theorems on convergence for small rates (`DescentLyapunov`, `PartialLyapunov` and what follows
 from them) lower an energy at every update, so they keep a run near a strict minimum near which it
