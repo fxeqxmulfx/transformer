@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.V3.Cap
+public import Transformer.CapriMilli.V3.Training
 
 /-!
 # Capri-Milli v3
@@ -15,4 +15,5 @@ is in real arithmetic.
 * `V3.Division`: the task `(a / b + c) mod 97` and its mean cross-entropy; the zero checkpoint has
   the loss `log 97`.
 * `V3.Cap`: the coordinates that AdamW decays, and the cap of the offsets' gradient.
+* `V3.Training`: the field of the full batch, the update and the run.
 -/
