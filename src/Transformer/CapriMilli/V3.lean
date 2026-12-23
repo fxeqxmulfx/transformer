@@ -1,6 +1,7 @@
 module
 
-public import Transformer.CapriMilli.V3.Cap
+public import Transformer.CapriMilli.V3.StaysLimit
+public import Transformer.CapriMilli.V3.StaysSchedule
 
 /-!
 # Capri-Milli v3
@@ -15,4 +16,13 @@ is in real arithmetic.
 * `V3.Division`: the task `(a / b + c) mod 97` and its mean cross-entropy; the zero checkpoint has
   the loss `log 97`.
 * `V3.Cap`: the coordinates that AdamW decays, and the cap of the offsets' gradient.
+* `V3.Training`: the field of the full batch, the update and the run.
+* `V3.Analytic`, `V3.AnalyticLoss`: the logits and the mean loss are analytic at every checkpoint.
+* `V3.AnalyticDamping`: the cap, at the gradient of the mean loss, is a damping as T7 needs it.
+* `V3.StaysEnergy`, `V3.StaysRun`, `V3.StaysBox`, `V3.StaysDescent`, `V3.StaysLyapunov`: the energy
+  of a full-batch AdamW run does not increase, for any schedule of small rates.
+* `V3.StaysWitness`, `V3.StaysRight`: once the energy is below `log 2 / N`, all `N` seen triples
+  stay right while the offsets and the gains are at most a bound.
+* `V3.StaysRuns`, `V3.StaysSchedule`, `V3.StaysLimit`: the same for the run of T7, for the program's
+  warmup and its whole schedule, and at the limit.
 -/
