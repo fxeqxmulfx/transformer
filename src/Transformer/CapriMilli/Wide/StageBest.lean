@@ -20,9 +20,9 @@ the convexity of the cross-entropy in the write (`cost_sub_le`), the write of ev
 least cross-entropy of all writes of mean square at most `1`, up to `restingError`
 (`cost_written_le`). The error is an explicit function of the weight decay that vanishes at `0`, for
 matrices of any size and with no level of the loss. Its constants depend on the features, the class
-rows and the scale only, so one bound of the weight decay serves every row of the stream and every
-target (`exists_decayBound`). The rate `decay ^ (1 / 4)` in it is what this argument gives, not a
-measured one.
+rows, the scale and `eps` only, so one bound of the weight decay serves every row of the stream and
+every target (`exists_decayBound`). For small weight decay it is of the order `decay ^ (1 / 2)`
+(`restingError_sq`), which is what this argument gives, not a measured order.
 -/
 
 @[expose] public section
@@ -41,6 +41,25 @@ noncomputable def restingError (questions channels dualBound featureBound eps co
   3 * √channels * √(questions ^ 2 * dualBound * √(constant * decay) *
       (decay * eps + featureBound * √(constant * decay))) +
     2 * (questions * channels * dualBound * (decay * eps + featureBound * √(constant * decay)))
+
+/-- **The error is `√decay` times a factor that stays bounded** as the weight decay, here written as
+the square of its `root`, tends to `0`. -/
+theorem restingError_sq (questions channels dualBound featureBound eps : ℝ) {constant root : ℝ}
+    (constant_nonneg : 0 ≤ constant) (root_nonneg : 0 ≤ root) :
+    restingError questions channels dualBound featureBound eps constant (root ^ 2) =
+      root * (3 * √channels * √(questions ^ 2 * dualBound * √constant *
+          (root * eps + featureBound * √constant)) +
+        2 * (questions * channels * dualBound * (root * eps + featureBound * √constant))) := by
+  have inner_root : √(constant * root ^ 2) = √constant * root := by
+    rw [Real.sqrt_mul constant_nonneg, Real.sqrt_sq root_nonneg]
+  have outer_root : √(questions ^ 2 * dualBound * (√constant * root) *
+      (root ^ 2 * eps + featureBound * (√constant * root))) =
+        root * √(questions ^ 2 * dualBound * √constant * (root * eps + featureBound * √constant)) := by
+    rw [← Real.sqrt_sq root_nonneg, ← Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq root_nonneg]
+    congr 1
+    ring
+  rw [restingError, inner_root, outer_root]
+  ring
 
 /-- The loss against the best write vanishes with the weight decay. -/
 theorem tendsto_restingError (questions channels dualBound featureBound eps constant : ℝ) :
@@ -148,6 +167,8 @@ theorem exists_decayBound (independent : LinearIndependent ℝ features)
 
 /-! The witnesses: the critical point `0` of the loss with equal class rows, for the parts of the
 argument, and different class rows for the bound of the weight decay. -/
+
+example := restingError_sq 2 3 1 1 1e-5 (constant := 1) (root := 1e-2) (by norm_num) (by norm_num)
 
 example (item : Fin 2) := cost_written_le (by norm_num) (by norm_num) (by simp) witness_dual
   witness_dual_le witness_dual_le witness_rests witness_regular item (write := 0)
