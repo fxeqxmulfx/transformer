@@ -1,28 +1,11 @@
-import Transformer.Grokking.Protocol.AdamConvergence.Interface
+import Transformer.Grokking.Protocol.AdamConvergence.PartialConvergence
 
 open Filter Topology
-open Transformer.Grokking.Protocol
+open Transformer.Grokking.Protocol Transformer.Grokking.Protocol.AdamConvergence
 
 namespace MilliTargets
 
 variable {ι : Type*} [Fintype ι]
-
-/-- One AdamW update that decays only the coordinates in `decays`, as Capri-Milli's program does:
-the table and the matrices, not the LeRoPE offsets and the SSMax gains. -/
-noncomputable def partialAdamStep (hyper : Hyper) (decays : ι → Bool) (step : ℕ) (slope : ι → ℝ)
-    (state : AdamState ι) : AdamState ι where
-  first := (adamStep hyper step slope state).first
-  second := (adamStep hyper step slope state).second
-  params i := (adamStep (if decays i then hyper else { hyper with decay := 0 }) step slope
-    state).params i
-
-/-- The run of `partialAdamStep` on a constant field, from zero moments. -/
-noncomputable def partialAdamRun (hyper : Hyper) (decays : ι → Bool)
-    (field : (ι → ℝ) → ι → ℝ) (start : ι → ℝ) : ℕ → AdamState ι
-  | 0 => ⟨start, 0, 0⟩
-  | step + 1 => partialAdamStep hyper decays (step + 1)
-      (field (partialAdamRun hyper decays field start step).params)
-      (partialAdamRun hyper decays field start step)
 
 /-- **T7, for any analytic loss.** Full-batch AdamW that decays only some coordinates, with the
 gradient of the others scaled by a positive Lipschitz factor (the cap of the offsets' gradient at
@@ -48,6 +31,8 @@ theorem target_partialAdamW {loss : EuclideanSpace ℝ ι → ℝ}
       ∃ limit : ι → ℝ, Tendsto (fun step => (run step).params) atTop (𝓝 limit) ∧
         ∀ i, if decays i then decay * limit i = -(slope limit i / (|slope limit i| + eps))
           else slope limit i = 0 := by
-  sorry
+  exact partialAdamW_converges analytic decays damping_pos damping_le damping_decayed
+    damping_lipschitz warmup beta1_nonneg beta1_lt beta2_nonneg beta2_lt eps_pos decay_pos start
+    inside bound
 
 end MilliTargets
