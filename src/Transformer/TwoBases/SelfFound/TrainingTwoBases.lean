@@ -60,24 +60,25 @@ noncomputable def trainNetwork
     (first : Fin 97 → (ZMod 97 → (ZMod 97)ˣ → ZMod 97 → ℂ) →
       ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97))
     (second : Fin 97 → (ZMod 97 → ZMod 97 → ZMod 97 → ℂ) →
-      ProductUnit (ZMod 97) (ZMod 97) (ZMod 97)) : Network :=
+      ProductUnit (ZMod 97) (ZMod 97) (ZMod 97)) : ProductNetwork :=
   let layer := trained numeratorInput quotientLabels first
   (layer, trained (firstOutput layer) allLabels second)
 
 /-- Both layers trained to the end, unit after unit, from the given starts. -/
-noncomputable def trainToTheEnd (start : Network) : Network :=
+noncomputable def trainToTheEnd (start : ProductNetwork) : ProductNetwork :=
   trainNetwork (findLimit alternation start.1) (findLimit alternation start.2)
 
 /-- Both layers trained for a finite time: unit `j` of the first layer for `stop.1 j` rounds, unit
 `j` of the second for `stop.2 j` rounds. -/
-noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : Network) : Network :=
+noncomputable def trainFor (stop : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : ProductNetwork) :
+    ProductNetwork :=
   trainNetwork (findAfter alternation start.1 stop.1) (findAfter alternation start.2 stop.2)
 
 /-- **Training of finite length comes as near to the limit as wanted.** -/
-lemma exists_trainFor {start : Network}
+lemma exists_trainFor {start : ProductNetwork}
     (first : ∀ j, CanStop numeratorInput quotientLabels alternation start.1 j)
     (second : ∀ unit, CanStop (firstOutput (trainToTheEnd start).1) allLabels alternation start.2
-      unit) {near : Set Network} (near_mem : near ∈ 𝓝 (trainToTheEnd start)) (floor : ℕ) :
+      unit) {near : Set ProductNetwork} (near_mem : near ∈ 𝓝 (trainToTheEnd start)) (floor : ℕ) :
     ∃ stop : (Fin 97 → ℕ) × (Fin 97 → ℕ), (∀ j, floor ≤ stop.1 j) ∧ (∀ j, floor ≤ stop.2 j) ∧
       trainFor stop start ∈ near := by
   obtain ⟨firstNear, first_mem, secondNear, second_mem, inside⟩ := mem_nhds_prod_iff.mp near_mem
@@ -126,7 +127,7 @@ theorem two_bases_found :
       (trainToTheEnd start).scores question candidate =
         if candidate = answer question then 1 else 0 := by
     have h := congrFun (congrFun (congrFun fits question.1) question.2) candidate
-    rw [Network.scores, output, layer, ← allLabels, ← h]
+    rw [ProductNetwork.scores, output, layer, ← allLabels, ← h]
     simp
   intro network
   refine ⟨fun j => ⟨_, (firstStop j).tends⟩, fun unit => ?_,

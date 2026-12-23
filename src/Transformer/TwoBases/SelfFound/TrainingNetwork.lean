@@ -14,10 +14,10 @@ itself, for the model `twoLayerScores` of `Defs` and the training of `TrainingDe
 * Its answers are frozen. They are 97 channels, one for each remainder (`firstOutput`), and stage
   two reads its first input from them. It sees all `903264` questions with their plain labels
   (`allLabels`).
-* `Network` holds the units of both layers and `Network.scores` its scores, which are those of
-  `twoLayerScores` (`scores_eq_twoLayerScores`). `Network.RightFirst` asks that the right answer has
-  the strictly largest real score at every question. It is an open condition at the exact labels
-  (`eventually_rightFirst`), so a training of finite length can meet it.
+* `ProductNetwork` holds the units of both layers and `ProductNetwork.scores` its scores, which are
+  those of `twoLayerScores` (`scores_eq_twoLayerScores`). `ProductNetwork.RightFirst` asks that the
+  right answer has the strictly largest real score at every question. It is an open condition at the
+  exact labels (`eventually_rightFirst`), so a training of finite length can meet it.
 
 No character, wave or power stands in any of these definitions.
 -/
@@ -37,7 +37,7 @@ abbrev FirstLayer := Fin 97 → ProductUnit (ZMod 97) (ZMod 97)ˣ (ZMod 97)
 abbrev SecondLayer := Fin 97 → ProductUnit (ZMod 97) (ZMod 97) (ZMod 97)
 
 /-- The units of the two layers. -/
-abbrev Network := FirstLayer × SecondLayer
+abbrev ProductNetwork := FirstLayer × SecondLayer
 
 /-- The numerator, one channel for each remainder. -/
 def numeratorInput (numerator channel : ZMod 97) : ℂ := if channel = numerator then 1 else 0
@@ -56,11 +56,13 @@ def firstOutput (first : FirstLayer) (pair : Pair)
   ∑ j, (first j).1 pair.1 * (first j).2.1 pair.2 * (first j).2.2 channel
 
 /-- The scores of the network: the units of the second layer read the outputs of the first. -/
-def Network.scores (network : Network) (question : Question) (candidate : ZMod 97) : ℂ :=
+def ProductNetwork.scores (network : ProductNetwork) (question : Question)
+    (candidate : ZMod 97) : ℂ :=
   ∑ unit, contribution (firstOutput network.1) (network.2 unit) question.1 question.2 candidate
 
 /-- The scores are those of the model `twoLayerScores`. -/
-theorem scores_eq_twoLayerScores (network : Network) (question : Question) (candidate : ZMod 97) :
+theorem scores_eq_twoLayerScores (network : ProductNetwork) (question : Question)
+    (candidate : ZMod 97) :
     network.scores question candidate =
       twoLayerScores (fun j => (network.1 j).1) (fun j => (network.1 j).2.1)
         (fun j => (network.1 j).2.2) (fun unit => (network.2 unit).1)
@@ -68,13 +70,13 @@ theorem scores_eq_twoLayerScores (network : Network) (question : Question) (cand
         candidate := rfl
 
 /-- The right answer has the strictly largest real score at every question. -/
-def Network.RightFirst (network : Network) : Prop :=
+def ProductNetwork.RightFirst (network : ProductNetwork) : Prop :=
   ∀ question candidate, candidate ≠ answer question →
     (network.scores question candidate).re < (network.scores question (answer question)).re
 
 lemma continuous_scores (question : Question) (candidate : ZMod 97) :
-    Continuous fun network : Network => network.scores question candidate := by
-  unfold Network.scores contribution firstOutput
+    Continuous fun network : ProductNetwork => network.scores question candidate := by
+  unfold ProductNetwork.scores contribution firstOutput
   fun_prop
 
 lemma continuous_firstOutput : Continuous firstOutput := by
@@ -82,7 +84,7 @@ lemma continuous_firstOutput : Continuous firstOutput := by
   fun_prop
 
 /-- **A network near one that reproduces the labels answers every question right.** -/
-lemma eventually_rightFirst {network : Network}
+lemma eventually_rightFirst {network : ProductNetwork}
     (fits : ∀ question candidate,
       network.scores question candidate = if candidate = answer question then 1 else 0) :
     ∀ᶠ other in 𝓝 network, other.RightFirst := by
