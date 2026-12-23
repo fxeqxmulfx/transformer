@@ -115,6 +115,16 @@ example := Plan.tendsto_hidden question rfl trainedPlan_fits (activationBound :=
 example := Plan.tendsto_questionLogits question rfl (by decide) trainedPlan_fits
   (activationBound := 6) (by norm_num) 3
 
+example := exists_weights_logits_code (shape := trainedShape) rfl (by decide) (by decide)
+  (by decide) (by decide) (activationBound := 6) (by norm_num) (letter := 1) (push := 1)
+  (by rw [width_trainedShape]; norm_num)
+  (by
+    rw [width_trainedShape, show ((trainedShape.layers : ℕ+) : ℕ) = 4 from rfl]
+    norm_num)
+  (by
+    rw [width_trainedShape, show ((trainedShape.layers : ℕ+) : ℕ) = 4 from rfl]
+    norm_num) (tolerance := 1) one_pos
+
 example := exists_weights_logits_near (shape := trainedShape) rfl (by decide) (by decide)
   (by decide) (by decide) (activationBound := 6) (by norm_num) (letter := 1) (push := 1) one_pos
   one_pos (by rw [width_trainedShape]; norm_num)

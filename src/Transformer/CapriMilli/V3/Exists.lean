@@ -8,7 +8,12 @@ public import Transformer.CapriMilli.V3.ExistsPass
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`: the
 network Capri-Milli v3 on the task `(a / b + c) mod 97`.
 
-`exists_weights_logits_near`: for every shape with at least 4 blocks, 4 heads of 25 channels, 128
+`exists_weights_logits_code`: each residue has a letter, a signed unit vector, and for every shape
+with room enough some weights give each class the logit `1 + letter · push · product`, up to any
+tolerance, where `product` is that of the letters of the class and of the answer: `1` for the answer
+and `0` or `-1` for another class.
+
+`exists_weights_logits_near`: so for every shape with at least 4 blocks, 4 heads of 25 channels, 128
 units and one pass, some weights give the answer of every one of the `903264` questions the logit
 `1 + letter · push` and every other class at most `1`, up to any tolerance. The shape of the
 recorded runs is among these shapes (`ExistsTrained.lean`). The offsets of LeRoPE are `0` and the
@@ -87,23 +92,22 @@ theorem exists_plan (heads : 4 ≤ (shape.heads : ℕ)) (headWidth : 25 ≤ shap
 
 /-- **Weights with prescribed logits.** For every shape with at least 4 blocks, 4 heads of 25
 channels, 128 units and one pass, and all positive `letter` and `push` within the three bounds
-below, some weights with offsets `0` and gains `1` give, on every question `(a, b, c)`, the logit
-`1 + letter · push` to the answer `a / b + c` and at most `1` to every other class, up to any
-tolerance. -/
-theorem exists_weights_logits_near (one_pass : shape.passes = 1)
+below, some weights with offsets `0` and gains `1` give, on every question `(a, b, c)`, each class
+the logit `1 + letter · push · product` with the product of its letter and the letter of the answer
+`a / b + c`, up to any tolerance. -/
+theorem exists_weights_logits_code (one_pass : shape.passes = 1)
     (blocks : 4 ≤ (shape.layers : ℕ)) (heads : 4 ≤ (shape.heads : ℕ))
     (headWidth : 25 ≤ shape.headWidth) (units : 128 ≤ shape.projectedWidth) {activationBound : ℝ}
-    (bound_pos : 0 < activationBound) {letter push : ℝ} (letter_pos : 0 < letter)
-    (push_pos : 0 < push) (letter_lt : letter ^ 2 + 1 < shape.width)
+    (bound_pos : 0 < activationBound) {letter push : ℝ} (letter_lt : letter ^ 2 + 1 < shape.width)
     (erased_lt : (shape.layers : ℕ) * letter ^ 2 < 2 * shape.width)
     (push_lt : 2 * (shape.layers : ℕ) * push ^ 2 < shape.width) {tolerance : ℝ}
     (tolerance_pos : 0 < tolerance) :
     ∃ weights : Weights (divisionShape shape), (∀ band, weights (.offset band) = 0) ∧
-      (∀ block head, weights (.gain block head) = 1) ∧ ∀ question : Question,
-        |questionLogits activationBound weights question (residueToken (answer question)) -
-          (1 + letter * push)| < tolerance ∧ ∀ candidate ≠ answer question,
-            questionLogits activationBound weights question (residueToken candidate) <
-              1 + tolerance := by
+      (∀ block head, weights (.gain block head) = 1) ∧
+        ∀ (question : Question) (candidate : ZMod 97),
+        |questionLogits activationBound weights question (residueToken candidate) -
+          (letter * push * ∑ index, code (answer question) index * code candidate index + 1)| <
+            tolerance := by
   obtain ⟨plan, fits, rfl, rfl, small_lt⟩ := exists_plan heads headWidth units letter_lt
     (by rw [one_pass]; simpa using erased_lt) (by rw [one_pass]; simpa using push_lt)
     (limit := min 1 (tolerance / 100000)) (by positivity)
@@ -131,10 +135,31 @@ theorem exists_weights_logits_near (one_pass : shape.passes = 1)
       _ < tolerance := by linarith
   obtain ⟨scale, close⟩ :=
     (eventually_all.2 fun question => eventually_all.2 (near question)).exists
-  refine ⟨plan.weights activationBound scale, fun _ => rfl, fun _ _ => rfl, fun question =>
-    ⟨?_, fun candidate wrong => ?_⟩⟩
+  exact ⟨plan.weights activationBound scale, fun _ => rfl, fun _ _ => rfl, close⟩
+
+/-- **Weights with a gap between the answer and the rest.** At the shapes and sizes of
+`exists_weights_logits_code`, some weights with offsets `0` and gains `1` give, on every question
+`(a, b, c)`, the logit `1 + letter · push` to the answer `a / b + c` and at most `1` to every other
+class, up to any tolerance. -/
+theorem exists_weights_logits_near (one_pass : shape.passes = 1)
+    (blocks : 4 ≤ (shape.layers : ℕ)) (heads : 4 ≤ (shape.heads : ℕ))
+    (headWidth : 25 ≤ shape.headWidth) (units : 128 ≤ shape.projectedWidth) {activationBound : ℝ}
+    (bound_pos : 0 < activationBound) {letter push : ℝ} (letter_pos : 0 < letter)
+    (push_pos : 0 < push) (letter_lt : letter ^ 2 + 1 < shape.width)
+    (erased_lt : (shape.layers : ℕ) * letter ^ 2 < 2 * shape.width)
+    (push_lt : 2 * (shape.layers : ℕ) * push ^ 2 < shape.width) {tolerance : ℝ}
+    (tolerance_pos : 0 < tolerance) :
+    ∃ weights : Weights (divisionShape shape), (∀ band, weights (.offset band) = 0) ∧
+      (∀ block head, weights (.gain block head) = 1) ∧ ∀ question : Question,
+        |questionLogits activationBound weights question (residueToken (answer question)) -
+          (1 + letter * push)| < tolerance ∧ ∀ candidate ≠ answer question,
+            questionLogits activationBound weights question (residueToken candidate) <
+              1 + tolerance := by
+  obtain ⟨weights, offsets, gains, close⟩ := exists_weights_logits_code one_pass blocks heads
+    headWidth units bound_pos letter_lt erased_lt push_lt tolerance_pos
+  refine ⟨weights, offsets, gains, fun question => ⟨?_, fun candidate wrong => ?_⟩⟩
   · have right := close question (answer question)
-    rwa [sum_code_mul_self, mul_one, add_comm (plan.letter * plan.push)] at right
+    rwa [sum_code_mul_self, mul_one, add_comm (letter * push)] at right
   · have product := mul_nonpos_of_nonneg_of_nonpos (mul_pos letter_pos push_pos).le
       (sum_code_mul_le wrong.symm)
     linarith [(abs_lt.1 (close question candidate)).2]

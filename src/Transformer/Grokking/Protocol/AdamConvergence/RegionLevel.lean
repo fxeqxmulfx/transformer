@@ -12,12 +12,13 @@ without bound towards the border `decay · |t| = 1` of the box: `h(t) ≤ height
 that is bounded below, the points of the box with an energy of at most `barrier` have their
 decayed coordinates in a smaller closed box.
 
-`levelRegion` is the set of these points whose undecayed coordinates are at most `bound`. If the
-energy is at least `barrier` wherever an undecayed coordinate reaches `bound`, the set is compact
-and the energy on its frontier is at least `barrier` (`isCompact_levelRegion`,
-`le_energy_of_mem_frontier_levelRegion`): it is a region as `partialAdamW_converges_in_region` asks
-for. When every coordinate is decayed the hypothesis on `bound` is void, and every level of the
-energy gives such a region.
+`levelRegion` is the set of these points whose undecayed coordinates are at most `bound`. It is
+compact (`isCompact_levelRegion`), and on its frontier the energy is at least `barrier` or an
+undecayed coordinate has reached `bound` (`mem_frontier_levelRegion`). If the energy is at least
+`barrier` wherever an undecayed coordinate reaches `bound`, the energy on the whole frontier is at
+least `barrier` (`le_energy_of_mem_frontier_levelRegion`): the set is a region as
+`partialAdamW_converges_in_region` asks for. When every coordinate is decayed the hypothesis on
+`bound` is void, and every level of the energy gives such a region.
 -/
 
 @[expose] public section
@@ -95,6 +96,36 @@ theorem isCompact_levelRegion (continuous : Continuous loss) (eps_pos : 0 < eps)
       continuous.continuousAt eps decay_pos (box_inside point member)).continuousWithinAt)
         (isCompact_coordinateBox _).isClosed isClosed_Iic) Set.inter_subset_left
 
+/-- The points strictly inside the box and strictly below `bound` and the level are interior. -/
+theorem mem_interior_levelRegion (continuous : Continuous loss) (decay_pos : 0 < decay)
+    {point : EuclideanSpace ℝ ι} (inside : ∀ i, decays i → decay * |point i| < 1)
+    (free_lt : ∀ i, ¬ decays i → |point i| < bound)
+    (below : energy loss decays eps decay point < barrier) :
+    point ∈ interior (levelRegion loss decays eps decay bound barrier) := by
+  have position (coordinate : ι) : Continuous fun other : EuclideanSpace ℝ ι =>
+    |other coordinate| := (PiLp.continuous_apply 2 (fun _ => ℝ) coordinate).abs
+  refine mem_interior_iff_mem_nhds.2 ?_
+  filter_upwards [eventually_all.2 fun coordinate => eventually_all.2 fun decayed =>
+      ((continuous_const.mul (position coordinate)).continuousAt.eventually_lt_const
+        (inside coordinate decayed)),
+    eventually_all.2 fun coordinate => eventually_all.2 fun free =>
+      ((position coordinate).continuousAt.eventually_lt_const (free_lt coordinate free)),
+    (continuousAt_energy continuous.continuousAt eps decay_pos inside).eventually_lt_const
+      below] with nearby near_box near_free near_level
+  exact ⟨near_box, fun coordinate free => (near_free coordinate free).le, near_level.le⟩
+
+/-- **The frontier of the weights below a level is at the level or at the bound** of an undecayed
+coordinate. -/
+theorem mem_frontier_levelRegion (continuous : Continuous loss) (eps_pos : 0 < eps)
+    (decay_pos : 0 < decay) (floor_le : ∀ point, floor ≤ loss point) {point : EuclideanSpace ℝ ι}
+    (member : point ∈ frontier (levelRegion loss decays eps decay bound barrier)) :
+    barrier ≤ energy loss decays eps decay point ∨ ∃ i, ¬ decays i ∧ bound ≤ |point i| := by
+  have closed := (isCompact_levelRegion continuous eps_pos decay_pos floor_le decays bound
+    barrier).isClosed
+  by_contra! lower
+  exact member.2 (mem_interior_levelRegion continuous decay_pos (closed.frontier_subset member).1
+    lower.2 lower.1)
+
 /-- **The frontier of the weights below a level is at the level**, when the energy is at least the
 level wherever an undecayed coordinate reaches `bound`. -/
 theorem le_energy_of_mem_frontier_levelRegion (continuous : Continuous loss) (eps_pos : 0 < eps)
@@ -107,19 +138,9 @@ theorem le_energy_of_mem_frontier_levelRegion (continuous : Continuous loss) (ep
   obtain ⟨inside, free_le, -⟩ :=
     (isCompact_levelRegion continuous eps_pos decay_pos floor_le decays bound
       barrier).isClosed.frontier_subset member
-  by_contra lower
-  have position (coordinate : ι) : Continuous fun other : EuclideanSpace ℝ ι =>
-    |other coordinate| := (PiLp.continuous_apply 2 (fun _ => ℝ) coordinate).abs
-  refine member.2 (mem_interior_iff_mem_nhds.2 ?_)
-  filter_upwards [eventually_all.2 fun coordinate => eventually_all.2 fun decayed =>
-      ((continuous_const.mul (position coordinate)).continuousAt.eventually_lt_const
-        (inside coordinate decayed)),
-    eventually_all.2 fun coordinate => eventually_all.2 fun free =>
-      ((position coordinate).continuousAt.eventually_lt_const ((free_le coordinate free).lt_of_ne
-        fun reaches => lower (faces point inside free_le ⟨coordinate, free, reaches⟩))),
-    (continuousAt_energy continuous.continuousAt eps decay_pos inside).eventually_lt_const
-      (not_le.1 lower)] with nearby near_box near_free near_level
-  exact ⟨near_box, fun coordinate free => (near_free coordinate free).le, near_level.le⟩
+  exact (mem_frontier_levelRegion continuous eps_pos decay_pos floor_le member).elim id
+    fun ⟨coordinate, free, reached⟩ => faces point inside free_le
+      ⟨coordinate, free, (free_le coordinate free).antisymm reached⟩
 
 /-! The witness: the loss `‖x‖² / 2`, which is at least `0`, on two coordinates with `ε = 1`, of
 which the first has the decay `1` and the second the bound `2`. Where the second is `2` or `-2` the
@@ -146,6 +167,15 @@ example := decay_mul_abs_le_of_mem_levelRegion (ι := Fin 2) (floor := 0) (eps :
 example := isCompact_levelRegion (ι := Fin 2) (floor := 0) (eps := 1) (decay := 1)
   (loss := fun point => 1 / 2 * ‖point‖ ^ 2) (by fun_prop) one_pos one_pos
   (fun _ => by positivity) (fun index => index = 0) 2 2
+
+example := mem_interior_levelRegion (ι := Fin 2) (eps := 1) (decay := 1) (bound := 2)
+  (barrier := 2) (loss := fun point => 1 / 2 * ‖point‖ ^ 2) (decays := fun index => index = 0)
+  (by fun_prop) one_pos (point := 0) (by simp) (by simp) (by norm_num [energy, adamPenalty])
+
+example (point : EuclideanSpace ℝ (Fin 2)) := mem_frontier_levelRegion (floor := 0)
+  (eps := 1) (decay := 1) (loss := fun point => 1 / 2 * ‖point‖ ^ 2) (by fun_prop) one_pos one_pos
+  (fun _ => by positivity) (decays := fun index => index = 0) (bound := 2) (barrier := 2)
+  (point := point)
 
 example (point : EuclideanSpace ℝ (Fin 2)) := le_energy_of_mem_frontier_levelRegion (floor := 0)
   (eps := 1) (decay := 1) (loss := fun point => 1 / 2 * ‖point‖ ^ 2) (by fun_prop) one_pos one_pos
