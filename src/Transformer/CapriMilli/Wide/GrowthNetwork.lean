@@ -4,9 +4,9 @@ public import Transformer.CapriMilli.Wide.GrowthRows
 public import Transformer.CapriMilli.Wide.GrowthSuffice
 
 /-!
-# A much wider Capri-Milli: one number of blocks for almost all starts
+# A much wider Capri-Milli: one number of blocks for all but a small part of the starts
 
-The statements about any rows of a table, applied to the network of
+The statements about any rows of a table, applied to the table and the scale of the writes of
 `experiments/capri_milli_v3/capri_milli_v3.cu` on `q = (a / b + c) mod 97`, with one pass and with
 at least as many channels as the `97` classes.
 
@@ -17,8 +17,13 @@ whatever stream of mean square at most `4` it starts from. The stream after the 
 such a start (`meanSquare_afterAttention_le`), and the scale of the writes is `writeScale`
 (`writeScale_eq_of_passes`).
 
-That training by gradient descent makes every stage nearly the best is target T9b and not a part of
-this file.
+The stream gets one write for each block. A block of the network adds two, of attention and of the
+feed-forward layer (`V3.visit`). So this is the stream of the network only if the matrix `Out` is
+zero in every block after the first. The training of target T9 chooses this by hand (`Defs.lean`);
+the program draws `Out` at random in every block. That the last row then gives the logits of the
+network is not proved in this file; it belongs to the files of T9a (`FeaturesNetwork.lean`). That
+training by gradient descent makes every stage nearly the best is target T9b and not a part of this
+file.
 -/
 
 @[expose] public section
@@ -67,13 +72,17 @@ theorem meanSquare_afterAttention_le {shape : Shape} (weights : Weights shape)
   have := mul_le_mul scale_sq write_le (Landscape.Neural.meanSquare_nonneg _) zero_le_one
   linarith
 
-/-- **For almost all starts one number of blocks is enough.** Fix the shape up to its number of
-blocks, with at least as many channels as the `97` classes, and the variances of the table. For
-every probability `failure > 0` there is a number `least` such that at every number of blocks from
-`least` on some tolerance has this property. Outside a set of starts of at most that probability,
-for every class `target` and every stream `base` that starts with mean square at most `4`: if every
-stage adds a write of scale `1 / √(2 blocks)` whose loss is within the tolerance of the best write
-of mean square at most `1`, then after all stages the score of `target` is strictly the largest. -/
+/-- **One number of blocks is enough for all but a small part of the starts.** Fix the shape up to
+its number of blocks, with at least as many channels as the `97` classes, and the variances of the
+table. For every probability `failure > 0` there is a number `least`, which depends on `failure`,
+such that at every number of blocks from `least` on some tolerance has this property. Outside a set
+of starts of at most that probability, for every class `target` and every stream `base` that starts
+with mean square at most `4`: if every stage adds a write of scale `1 / √(2 blocks)` whose loss is
+within the tolerance of the best write of mean square at most `1`, then after all stages, one for
+each block, the score of `target` is strictly the largest.
+
+The stages have no attention write between them, so this is about the network only if the matrix
+`Out` is zero in every block after the first (see the head of this file). -/
 theorem exists_blocks_answer_right (shape : Shape) (room : 97 ≤ shape.width)
     {tableVariance : Token (divisionShape shape).toShape → Channel (divisionShape shape).toShape →
       NNReal} (variance_pos : ∀ token channel, 0 < tableVariance token channel) {failure : ENNReal}

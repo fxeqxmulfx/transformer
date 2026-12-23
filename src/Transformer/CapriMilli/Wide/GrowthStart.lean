@@ -4,20 +4,32 @@ public import Transformer.CapriMilli.Wide.GrowthBlocks
 public import Transformer.CapriMilli.Wide.GrowthNetwork
 
 /-!
-# A much wider Capri-Milli: 27 blocks for the table of the program
+# A much wider Capri-Milli: 27 stages for the table of the program
 
-`twenty_seven_blocks_answer_right`: take the network of
+`twenty_seven_blocks_answer_right`: take the table and the scale of the writes of
 `experiments/capri_milli_v3/capri_milli_v3.cu` on `q = (a / b + c) mod 97` with `128` channels, one
-pass and at least `27` blocks, and let its table start as in `initial` of
-`experiments/capri_milli_v2/capri_milli_v2.cu`: independent Gaussians of variance `1 / 128`. Outside
-a set of starts of probability at most `1 / 900`, every sequence of stages whose writes are within
-`1 / (4 blocks)` of the best ends with the strictly largest score at the right class. The stream
-starts from the row of any token and one scaled write, as after the first attention. The number of
-feed-forward units, the matrices and their laws do not matter for this.
+pass and at least `27` blocks, and let the table start as in `initial` of
+`experiments/capri_milli_v2/capri_milli_v2.cu`: independent Gaussians of variance `1 / 128`. The
+table keeps its start. A stream starts from the row of any token and one scaled write, as after the
+first attention, and then gets one write for each block. Outside a set of starts of probability at
+most `1 / 900`, if each of these writes is within `1 / (4 blocks)` of the best, the right class ends
+with the strictly largest score.
 
-The recorded runs have `4` blocks and train all numbers at once; nothing here is about them. That
-gradient descent makes each stage nearly the best is target T9b and not a part of this file.
-Nearly best stages exist from every start (`exists_nearly_best_stages`).
+**The network of the program has another stream.** A block of it adds two writes, of attention and
+of the feed-forward layer (`V3.visit`), and the program draws the matrix `Out` of the attention at
+random in every block. The stream here has no attention write after the first block. It is the
+stream of the network only if `Out` is zero in every block after the first. The training of target
+T9 chooses this by hand and keeps it (`Defs.lean`). With other matrices `Out` nothing is shown here.
+By hand: on a table as in the theorem, a further write of mean square `1` can raise the lead of a
+wrong class by more than a stage is shown to lower it.
+That the last row here gives the logits of the network with such `Out` is not proved in this file
+either; it belongs to the files of T9a (`FeaturesNetwork.lean`). The statement holds for any number
+of feed-forward units and any law of the numbers outside the table, but both matter for whether the
+network can make such writes.
+
+That gradient descent makes each stage nearly the best is target T9b and not a part of this file.
+Nearly best stages exist from every start (`exists_nearly_best_stages`). The recorded runs have `4`
+blocks and train all numbers at once; nothing here is about them.
 -/
 
 @[expose] public section
@@ -26,7 +38,7 @@ open MeasureTheory
 open Transformer.Capri (Channel Row Token rowEps)
 open Transformer.CapriMilli.V3
 open Transformer.Landscape.Neural (crossEntropy meanSquare rmsNorm)
-open Transformer.Grokking.Protocol.AdamConvergence (initialLaw)
+open Transformer.Grokking.Protocol.AdamConvergence (initialLaw undecayedStart)
 
 namespace Transformer.CapriMilli.Wide
 
@@ -55,12 +67,17 @@ theorem initialLaw_not_spread_le (width : shape.width = 128)
     show (divisionShape shape).width = 128 from width, Fintype.card_fin] at bound
   exact (read.trans bound).trans not_spread_probability_le
 
-/-- **With `128` channels `27` blocks are enough**, outside a set of starts of probability at most
-`1 / 900`. For the other starts, for every `token` that the stream starts from, every right class
-`target`, every `first` write of mean square at most `1` and every sequence of stages whose writes
-are within `1 / (4 blocks)` of the best write of mean square at most `1`, the score of `target`
-after all blocks is strictly the largest. The network has one pass, and its table starts with the
-variance `1 / 128`; the rest of the start may have any law of the form `initialLaw`. -/
+/-- **With `128` channels `27` blocks that add one write each are enough**, outside a set of starts
+of probability at most `1 / 900`. For the other starts, for every `token` that the stream starts
+from, every right class `target`, every `first` write of mean square at most `1` and every sequence
+of stages, one for each block, whose writes are within `1 / (4 blocks)` of the best write of mean
+square at most `1`, the score of `target` after all stages is strictly the largest. The network has
+one pass, and its table starts with the variance `1 / 128`.
+
+There is no attention write after `first`, so this is about the network only if the matrix `Out` is
+zero in every block after the first (see the head of this file). The statement reads nothing but the
+table off the start, so the other numbers may have any variances, also `0`: the last example below
+has zero `Out` after the first block and zero `Down`. -/
 theorem twenty_seven_blocks_answer_right (width : shape.width = 128) (one_pass : shape.passes = 1)
     (many : 27 ≤ (shape.layers : ℕ)) {variance : Coordinate (divisionShape shape) → NNReal}
     (table : ∀ token channel, variance (.table token channel) = 1 / 128)
@@ -105,5 +122,12 @@ example := initialLaw_not_spread_le (shape := wideShape) rfl (variance := fun _ 
 
 example := twenty_seven_blocks_answer_right (shape := wideShape) rfl rfl le_rfl
   (variance := fun _ => 1 / 128) (fun _ _ => rfl) 0
+
+/-- The start of target T9: `Out` is zero in every block after the first, and `Down` is zero. -/
+example := twenty_seven_blocks_answer_right (shape := wideShape) rfl rfl le_rfl
+  (variance := fun coordinate => match coordinate with
+    | .out block _ _ => if block.val = 0 then 1 / 128 else 0
+    | .down _ _ _ => 0
+    | _ => 1 / 128) (fun _ _ => rfl) (undecayedStart (divisionShape wideShape))
 
 end Transformer.CapriMilli.Wide

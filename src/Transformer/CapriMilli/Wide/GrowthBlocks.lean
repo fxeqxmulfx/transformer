@@ -9,7 +9,8 @@ public import Transformer.CapriMilli.Wide.GrowthExplicit
 
 `Spread.stages_loss_lt` puts the numbers of a spread table into `stages_loss_lt`. The rest of the
 file is the arithmetic for the table of the program: `97` rows of `128` channels, whose numbers have
-the variance `1 / 128`.
+the variance `1 / 128`. A block counts here as one stage, which adds one write: the head of
+`GrowthStart.lean` says when this is the network.
 
 * Take `share = 1 / 4`, so cosines up to `1 / 2`, and `floor = 1 / 512`, a quarter of the mean of a
   row's mean square. A table is not spread with probability at most `1 / 900`

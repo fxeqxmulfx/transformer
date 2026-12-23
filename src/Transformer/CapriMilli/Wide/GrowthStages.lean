@@ -23,9 +23,12 @@ The proof compares every stage with the same fixed write, which lowers the part 
 by a constant factor. It does not use that the cross-entropy is convex. By hand: comparing with a
 far point through convexity needs a number of blocks larger by a factor of the order of `gap ^ 2`.
 
-`GrowthStart.lean` has the numbers for the table of the program: with `128` channels `27` blocks are
-enough. The training stage by stage of target T9 (`WideTargets.lean`) is chosen by hand and is not
-that of the recorded runs.
+There is one stage for each block, and a stage adds one write. A block of the network adds two, of
+attention and of the feed-forward layer (`V3.visit`). So the stream here is that of the network only
+if the matrix `Out` of the attention is zero in every block after the first. This and the training
+stage by stage are chosen by hand for target T9 (`Defs.lean`) and are not those of the recorded
+runs. `GrowthStart.lean` has the numbers for the table of the program: with `128` channels `27` such
+blocks are enough.
 -/
 
 @[expose] public section
