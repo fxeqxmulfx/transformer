@@ -94,12 +94,13 @@ theorem question_of_ne_zero (numerator : ZMod 97) {denominator : ZMod 97}
       question.2 = summand ∧ answer question = numerator / denominator + summand :=
   ⟨((numerator, Units.mk0 denominator nonzero), summand), rfl, rfl, rfl, rfl⟩
 
-/-- The loss reads the three tokens and nothing after them: a longer window with the same first three
-tokens has the same logits at the position of `c`. -/
+/-- The loss reads the three tokens and nothing after them: a longer window with the same first
+three tokens has the same logits at the position of `c`. -/
 theorem questionLogits_eq_of_prefix (activationBound : ℝ) (weights : Weights (divisionShape shape))
     (question : Question) {length : ℕ} (longer : 2 < length)
     {tokens : Fin length → Token (divisionShape shape).toShape}
-    (same : ∀ position : Fin 3, tokens (position.castLE longer) = questionTokens question position) :
+    (same : ∀ position : Fin 3,
+      tokens (position.castLE longer) = questionTokens question position) :
     logits activationBound weights tokens ⟨2, longer⟩ =
       questionLogits activationBound weights question :=
   logits_congr activationBound weights longer (by decide) fun earlier le =>

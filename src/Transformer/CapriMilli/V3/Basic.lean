@@ -49,7 +49,8 @@ theorem writeScale_sq (shape : Shape) :
     2 * (shape.layers : ℕ) * (shape.passes : ℕ) * writeScale shape ^ 2 = 1 := by
   have layers_pos : (0 : ℝ) < (shape.layers : ℕ) := by exact_mod_cast shape.layers.pos
   have passes_pos : (0 : ℝ) < (shape.passes : ℕ) := by exact_mod_cast shape.passes.pos
-  rw [writeScale, div_pow, Real.sq_sqrt (by positivity), one_pow, mul_one_div_cancel (by positivity)]
+  rw [writeScale, div_pow, Real.sq_sqrt (by positivity), one_pow,
+    mul_one_div_cancel (by positivity)]
 
 variable {shape : Shape} {length longer : ℕ} (activationBound : ℝ) (weights : Weights shape)
 
@@ -130,7 +131,8 @@ theorem logits_congr {tokens : Fin length → Token shape.toShape}
       logits activationBound weights others ⟨position, inSecond⟩ := by
   have agree : ∀ passes : ℕ, AgreeUpTo position
       ((V3.pass activationBound weights)^[passes] fun place => tableRow weights (tokens place))
-      ((V3.pass activationBound weights)^[passes] fun place => tableRow weights (others place)) := by
+      ((V3.pass activationBound weights)^[passes] fun place =>
+        tableRow weights (others place)) := by
     intro passes
     induction passes with
     | zero => exact fun place _ _ le => congrArg (tableRow weights) (same place le)

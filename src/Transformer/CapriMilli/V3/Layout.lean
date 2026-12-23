@@ -118,10 +118,12 @@ theorem attentionWrite_eq_capri (block : Layer shape.toShape) (position : ℕ)
         (visible (Fin.last position)) visible) := by
   have scores (head : Head shape.toShape) (key : Fin (position + 1)) :
       Capri.headScores realOps .leRoPE (capriWeights weights) block head position
-        (visible (Fin.last position)) visible key = score weights block head position visible key := by
+        (visible (Fin.last position)) visible key =
+        score weights block head position visible key := by
     unfold Capri.headScores score
     rw [ite_eq_right (by decide)]
-    refine congrArg₂ (fun gain product => gain * product) rfl (Finset.sum_congr rfl fun channel _ => ?_)
+    refine congrArg₂ (fun gain product => gain * product) rfl
+      (Finset.sum_congr rfl fun channel _ => ?_)
     exact congrArg₂ (fun query other : Capri.HeadChannel shape.toShape → ℝ =>
       query channel * other channel)
       (positionedHead_eq_turnedHead weights block 0 head position (visible (Fin.last position)))
