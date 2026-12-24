@@ -286,11 +286,13 @@ fn planting(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// One frequency of one network: the logarithm of its amplitude in the rows at the start over that of the
-/// mean of its network, and whether it won.
+/// mean of its network, the luck of its units (`lucks`), and whether it won.
 #[derive(Clone, Copy, Debug)]
 struct Ticket {
     network: usize,
     advantage: f64,
+    /// `ln size - 3 · advantage` over its network's mean, and the drive over the size.
+    units: [f64; 2],
     won: bool,
 }
 
@@ -309,26 +311,42 @@ fn density(value: f64) -> f64 {
     (-value * value / 2.0).exp() / std::f64::consts::TAU.sqrt()
 }
 
-/// The largest-likelihood `(level, slope)` of `P(won) = Φ(level + slope · advantage)`, by Fisher scoring.
-fn probit(tickets: &[Ticket]) -> (f64, f64) {
-    let (mut level, mut slope) = (0.0, 0.0);
+/// The largest-likelihood `slopes` of `P(won) = Φ(Σ slopes · causes)`, by Fisher scoring.
+fn fit<const COUNT: usize>(trials: &[([f64; COUNT], bool)]) -> [f64; COUNT] {
+    let mut slopes = [0.0; COUNT];
     for _ in 0..50 {
-        let (mut gradient, mut information) = ([0.0; 2], [0.0; 3]);
-        for ticket in tickets {
-            let score = (level + slope * ticket.advantage).clamp(-6.0, 6.0);
+        // The information beside the gradient, for the elimination below.
+        let mut system = vec![vec![0.0; COUNT + 1]; COUNT];
+        for (causes, won) in trials {
+            let score = causes.iter().zip(slopes).map(|(cause, slope)| cause * slope).sum::<f64>().clamp(-6.0, 6.0);
             let (chance, height) = (gaussian(score).clamp(1e-9, 1.0 - 1e-9), density(score));
             let weight = height / (chance * (1.0 - chance));
-            let error = weight * (f64::from(u8::from(ticket.won)) - chance);
-            gradient[0] += error;
-            gradient[1] += error * ticket.advantage;
-            for (sum, power) in information.iter_mut().zip([1.0, ticket.advantage, ticket.advantage * ticket.advantage]) {
-                *sum += weight * height * power;
+            let error = weight * (f64::from(u8::from(*won)) - chance);
+            for (line, cause) in system.iter_mut().zip(causes) {
+                line[COUNT] += error * cause;
+                line.iter_mut().zip(causes).for_each(|(sum, other)| *sum += weight * height * cause * other);
             }
         }
-        let determinant = information[0] * information[2] - information[1] * information[1];
-        level += (information[2] * gradient[0] - information[1] * gradient[1]) / determinant;
-        slope += (information[0] * gradient[1] - information[1] * gradient[0]) / determinant;
+        for pivot in 0..COUNT {
+            let line: Vec<f64> = system[pivot].iter().map(|value| value / system[pivot][pivot]).collect();
+            for (place, other) in system.iter_mut().enumerate() {
+                let factor = other[pivot];
+                if place == pivot {
+                    other.clone_from(&line);
+                } else {
+                    other.iter_mut().zip(&line).for_each(|(value, own)| *value -= factor * own);
+                }
+            }
+        }
+        slopes.iter_mut().zip(&system).for_each(|(slope, line)| *slope += line[COUNT]);
     }
+    slopes
+}
+
+/// The largest-likelihood `(level, slope)` of `P(won) = Φ(level + slope · advantage)`.
+fn probit(tickets: &[Ticket]) -> (f64, f64) {
+    let trials: Vec<_> = tickets.iter().map(|ticket| ([1.0, ticket.advantage], ticket.won)).collect();
+    let [level, slope] = fit(&trials);
     (level, slope)
 }
 
@@ -343,8 +361,8 @@ fn odds(args: &[String]) -> Result<()> {
     let planted = kind == "planted";
     let shift = if planted { HEADER.split(',').count() } else { 0 };
     let text = std::fs::read_to_string(file)?;
-    // For each network, the shares at the start and the marks at `epoch`, by frequency.
-    let mut networks: Vec<(String, [f64; HIGHEST + 1], [Option<bool>; HIGHEST + 1], Vec<usize>)> = Vec::new();
+    // For each network, the share, the drive and the size at the start and the marks at `epoch`, by frequency.
+    let mut networks: Vec<(String, [[f64; 3]; HIGHEST + 1], [Option<bool>; HIGHEST + 1], Vec<usize>)> = Vec::new();
     for line in text.lines().skip(1) {
         let fields: Vec<&str> = line.split(',').collect();
         if planted && !arms.is_empty() && !arms.iter().any(|arm| arm == fields[0]) {
@@ -362,12 +380,14 @@ fn odds(args: &[String]) -> Result<()> {
             } else {
                 chosen.extend(1..HIGHEST);
             }
-            networks.push((key, [0.0; HIGHEST + 1], [None; HIGHEST + 1], chosen));
+            networks.push((key, [[0.0; 3]; HIGHEST + 1], [None; HIGHEST + 1], chosen));
             networks.len() - 1
         });
         let frequency: usize = fields[shift + 2].parse()?;
         if fields[shift + 1] == "0" {
-            networks[place].1[frequency] = fields[shift + 3].parse()?;
+            for (value, field) in networks[place].1[frequency].iter_mut().zip(&fields[shift + 3..]) {
+                *value = field.parse()?;
+            }
         }
         if fields[shift + 1] == *epoch {
             networks[place].2[frequency] = Some(fields[shift + 9] == "1");
@@ -375,10 +395,14 @@ fn odds(args: &[String]) -> Result<()> {
     }
     let mut tickets = Vec::new();
     for (network, (_, shares, marks, chosen)) in networks.iter().enumerate() {
-        let mean = shares[1..HIGHEST].iter().sum::<f64>() / (HIGHEST - 1) as f64;
+        let mean = shares[1..HIGHEST].iter().map(|start| start[0]).sum::<f64>() / (HIGHEST - 1) as f64;
+        let advantage = |frequency: usize| (shares[frequency][0] / mean).ln() / 2.0;
+        let luck = |frequency: usize| shares[frequency][2].ln() - 3.0 * advantage(frequency);
+        let mean_luck = (1..HIGHEST).map(luck).sum::<f64>() / (HIGHEST - 1) as f64;
         for &frequency in chosen.iter().filter(|&&frequency| frequency < HIGHEST) {
             if let Some(won) = marks[frequency] {
-                tickets.push(Ticket { network, advantage: (shares[frequency] / mean).ln() / 2.0, won });
+                let units = [luck(frequency) - mean_luck, shares[frequency][1] / shares[frequency][2]];
+                tickets.push(Ticket { network, advantage: advantage(frequency), units, won });
             }
         }
     }
@@ -414,6 +438,27 @@ fn report(tickets: &[Ticket], networks: usize) {
         slopes.0,
         slopes.1
     );
+    let spread = |read: &dyn Fn(&Ticket) -> f64| {
+        let mean = tickets.iter().map(read).sum::<f64>() / tickets.len() as f64;
+        (tickets.iter().map(|ticket| (read(ticket) - mean).powi(2)).sum::<f64>() / tickets.len() as f64).sqrt()
+    };
+    let spreads = [spread(&|ticket| ticket.advantage), spread(&|ticket| ticket.units[0]), spread(&|ticket| ticket.units[1])];
+    let together = |tickets: &[&Ticket]| -> [f64; 4] {
+        let row = |ticket: &&Ticket| ([1.0, ticket.advantage, ticket.units[0], ticket.units[1]], ticket.won);
+        fit(&tickets.iter().map(row).collect::<Vec<_>>())
+    };
+    let slopes = together(&tickets.iter().collect::<Vec<_>>());
+    let halves = [0, 1].map(|half| together(&tickets.iter().filter(|ticket| ticket.network % 2 == half).collect::<Vec<_>>()));
+    for (place, name) in [(1, "the table's amplitude"), (2, "the units' size"), (3, "the units' phases")] {
+        println!(
+            "together: {name}: slope {:.2} (halves of the networks {:.2}, {:.2}), spread {:.4}, moves the score by {:.2}",
+            slopes[place],
+            halves[0][place],
+            halves[1][place],
+            spreads[place - 1],
+            slopes[place] * spreads[place - 1]
+        );
+    }
     let edges = [-9.0, -0.5, -0.15, -0.1, -0.06, -0.03, 0.0, 0.03, 0.06, 0.1, 0.15, 0.25, 0.4, 0.6, 9.0];
     for edge in edges.windows(2) {
         let bin: Vec<&Ticket> =
@@ -649,7 +694,7 @@ mod tests {
         let tickets: Vec<Ticket> = (0..40_000)
             .map(|place| {
                 let advantage = random.unit() - 0.5;
-                Ticket { network: place / 40, advantage, won: random.unit() < gaussian(-1.0 + 3.0 * advantage) }
+                Ticket { network: place / 40, advantage, units: [0.0; 2], won: random.unit() < gaussian(-1.0 + 3.0 * advantage) }
             })
             .collect();
         let (level, slope) = probit(&tickets);
