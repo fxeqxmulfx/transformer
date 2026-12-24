@@ -97,3 +97,114 @@ After 120 networks (80 of them fresh, which confirm 9 and 10: the triples 0.60 o
     winners at 300 at most 0.75 times as often as for the other triples of the same networks.
 17. The pressure of 12 contains the wave's own saturation (`−D_k/2`), which measures its size again. Taken with the own wave removed from the logits (*cross pressure*, the
     pull of the others alone) it goes with growth at a fixed present drive from epoch 100 to 150 by at least +0.10, and from 45 to 70 by less than 0.05 in size.
+
+## Results
+
+180 networks: 40 of the pilot (seeds 1001 to 1040) and 140 fresh ones (1041 to 1060, 1081 to 1200; 1061 to 1080 were not trained yet). Numbers are for all 180
+unless marked "fresh" (the 140 on which the predictions from 9 on are judged; the time course of the triples and the pressures were read on 140 at once).
+
+**TL;DR.** The start decides who runs and the loss decides who may stay together. Frequencies of one class win equally often, as the power maps demand, and the
+winners are independent of one another up to epoch 100. Then the softmax stops being even, and the cross-entropy, whose first term that couples different waves is a
+penalty on triples with `k1 ± k2 ± k3 = 0`, removes four in ten of the sums. One frequency is special: 48, the quadratic character, wins in half of the
+networks, four times as often as any other, because its wave is a sign.
+
+How often a frequency wins (epoch 300, 5% of the units' strength):
+
+| gcd(k, 96) | frequencies | wins | standard error | against gcd 1 |
+|---|---|---|---|---|
+| 1 | 16 | 0.126 | 0.005 | 1 |
+| 2 | 8 | 0.115 | 0.008 | 0.91 |
+| 3 | 8 | 0.116 | 0.008 | 0.92 |
+| 4 | 4 | 0.136 | 0.013 | 1.08 |
+| 6 | 4 | 0.119 | 0.012 | 0.95 |
+| 8 | 2 | 0.106 | 0.017 | 0.84 |
+| 12 | 2 | 0.106 | 0.016 | 0.84 |
+| 16 | 1 | 0.100 | 0.022 | 0.79 |
+| 24 | 1 | 0.111 | 0.023 | 0.88 |
+| 32 | 1 | 0.094 | 0.022 | 0.75 |
+| **48** | 1 | **0.522** | 0.037 | **4.13** |
+
+Uniform sets of the same counts give 0.08 to 0.18 for a single frequency (95%). Within the classes chi square is 22.2, under random power maps 32.2 (23.5 to 42.9), p 0.93. No
+class but 48 departs from uniform. The second definition (by the rows) gives the same table, 48 at 0.539.
+
+The count: mean 6.14, deviation 1.07, range 4 to 11. Its variance is 0.22 (0.16 to 0.29) of that of independent frequencies.
+
+48 through training: it never wins before epoch 45 (pilot), and at 300 in 94 of 180. Units whose three waves peak at 48, over those of a frequency of gcd 1: 1.14 (0.21) at epoch 45,
+1.94 (0.25) at 70, 2.32 (0.22) at 100, 1.03 (0.07) at 300; the unit race gives 1.5. Where it wins it is the first wave in the logits: at epoch 100 its height in the mean logits is
+1.77 (median) against 0.22 for the other winners, at 300 it is 3.4 against 4.5. So these networks first learn whether `a/b` is a square.
+
+Triples of winners with `k1 ± k2 ± k3 = 0`, against sets exchanged between networks (each count and each frequency's wins kept):
+
+| epoch | seen | expected | ratio | z | with 48 among them | percentile of the least gap (chance 0.500, deviation 0.022) |
+|---|---|---|---|---|---|---|
+| 30 | 40 | 45.3 | 0.88 | −0.9 | 0 / 0.1 | 0.496 |
+| 45 | 60 | 65.7 | 0.91 | −0.8 | 1 / 1.1 | 0.500 |
+| 70 | 107 | 109.0 | 0.98 | −0.2 | 3 / 4.5 | 0.497 |
+| 100 | 141 | 135.3 | 1.04 | +0.6 | 11 / 12.2 | 0.467 |
+| 150 | 119 | 141.2 | 0.84 | −2.1 | 7 / 18.8 | 0.539 |
+| 200 | 93 | 149.9 | 0.62 | −5.4 | 8 / 21.3 | 0.636 |
+| 300 | 98 | 168.7 | **0.58** | **−6.2** | 6 / 23.4 (0.26) | 0.664 |
+
+- With 48 the triple is `k, 48 − k, 48`; its term in the loss is `D D D / 2`, twice that of another triple (`cos k t cos(48 − k)t (−1)^t` has mean 1/2, not 1/4). It is avoided more: 0.26 against 0.63 for the
+  rest (92 of 145.3).
+- They go by removal: of the zero triples of winners at epoch 100, 0.19 are whole at 300, of the other triples of the same networks 0.35 (ratio 0.55, p 0.002; the marks dealt anew within networks). From 70 to 100: ratio
+  1.16, p 0.79.
+- Corrected for all relations tested (largest |z|), at 300: the zero triples p 0.0005, four waves that add to zero 0.85 (p 0.015; next order of the same expansion, `+D D D D / 8`), `k` and `2k` 0.86 (p 0.55),
+  `k` and `3k` 0.99, `k1 + k2 = 2 k3` 0.94, `k` and `k + 24` or `k + 32` 1.05 and 0.99.
+- Among 110 orbits of pairs one is found too often: `k` and `36k` (54 against 33.8, z 3.9, corrected p 0.012; none in the pilot, 8 against 8.4). I have no reason for it.
+
+The pull of the loss and who grows (fresh; mean rank correlation within a network at a fixed present size, over its 24 largest frequencies, standard error 0.02):
+
+| from | to | pressure | cross pressure (own wave taken out) | cross pressure of another network |
+|---|---|---|---|---|
+| 45 | 70 | −0.12 | +0.02 | −0.01 |
+| 70 | 100 | −0.08 | +0.10 | −0.04 |
+| 100 | 150 | +0.01 | **+0.21** | 0.00 |
+| 150 | 200 | +0.42 | **+0.40** | 0.00 |
+| 200 | 300 | +0.35 | +0.27 | −0.01 |
+
+Does a set that is bad for the clock learn later? Not by itself. The gap at epoch 100 goes with the epoch of 90% held out by −0.18, but at a fixed count of winners by +0.07; what
+goes with learning early is the count at epoch 100 (−0.32, p 0.0005). Sets do change: 174 of 180 between epochs 100 and 300, with 88 clear arrivals and 212 clear departures (less than 2.5% of the size on
+the other side). The newcomers are not chosen for the gap (percentile 0.519 among all that could enter); the gap improves because resonant sets lose members.
+
+## The predictions
+
+| | held | what came |
+|---|---|---|
+| 1 classes uniform | yes | p 0.93 |
+| 2 gcd 1 to 12 within 20% | yes | 0.84 to 1.08 |
+| 3 48 below half, 32, 24, 16 lower | **no** | 48 at 4.13 times; 32, 24, 16 at 0.75, 0.88, 0.79, none significant |
+| 4 nine winners, variance at most 0.3 | partly | 6.1 winners; ratio 0.22 |
+| 5 no orbit of pairs, relations within 15% | **no** | the triples 0.58; one orbit at p 0.012 |
+| 6 gap percentile 45 to 60 | **no** at 300 | 0.664; it holds up to epoch 150 |
+| 7 small gap learns later | **no** | nothing at a fixed count |
+| 8 changes | partly | 1.7 clear changes a network, but newcomers at 0.519, not 0.60; the last part is 14 |
+| 9 48 on fresh networks | partly | 51.4%, 4.1 times; units 1.1 to 1.9, mean 1.5 |
+| 10 relations | mostly | triples 0.58, z −5.8; `2k` 0.86; `48 − k` 0.79; `3k` 0.98; `2 k3` 0.93 |
+| 11 32 at 0.3 to 0.9 | yes, but weak | 0.80 (fresh); not told from 1 |
+| 12 pressure | **no** at 100, yes at 150 | +0.01, +0.42 |
+| 13 gap percentile 0.6 to 0.75 | yes | 0.659 (fresh) |
+| 16 the sums go late | yes | 1.00 and 0.97 at 45 and 70; 0.65 and 0.58 at 200 and 300; survival ratio 0.49 (fresh) |
+| 17 cross pressure | yes | +0.205 at 100, +0.022 at 45 |
+
+One change after the first look: the drive-weighed gap counted 48 at a quarter of its clock amplitude; corrected, its percentile at 300 is 0.825 instead of 0.836 (fresh). I had also drawn the interim table of
+80 fresh networks before 14 to 17 were written; it held the pressures of 12 but not the time course of the triples or the cross pressure.
+
+## Limits
+
+- Only this shape, rate and decay, and epoch 300: sets still grow after it (6.1 winners, the long runs end with 7 to 11).
+- The expansion of the loss is in small heights; at epoch 300 the heights are 3 to 5, so it names the terms and their signs but not the size of the effect. That the sums go *because* of the loss rests on the
+  time course, the doubled effect at 48 and the cross pressure, not on an intervention.
+- The unit race of 48 leaves the rows at rest. It gives 1.5 and the count of units grows to 2.3 by epoch 100; the step from units to a win in half of the networks is measured, not derived.
+- "Winner" is a threshold at 5%; near it a frequency flickers, so changes are counted only if the size was below half the threshold on the other side.
+
+## Commands
+
+```
+B=target/release/capri-micro-v2; R=runs/race
+$B waves 128 1 128 $R/census/waves.csv $R/seeds/ckpt/*/e*.bin --bound 6
+$B census $R/census/waves.csv $R/seeds/bounded-6-w128-d1-h128-curves.csv 300
+$B census pressure 128 1 128 $R/census/pull.csv $R/seeds/ckpt/*/e00{045,070,100,150,200,300}.bin --bound 6
+$B census interplay $R/census/waves.csv $R/census/pull.csv
+$B census units
+```
