@@ -5,7 +5,7 @@
 //! `causes sufficient train|host OUT.csv FRAME ARMS SEEDS [REFERENCE.csv]` trains, `causes sufficient shared OUT.csv
 //! SEEDS` reads the shared runs in the same format, `causes sufficient compare FILE.csv...` prints the tables.
 //! In the frame `natural` a start is what its seed draws; in the frame `equal` the 47 row powers are first made equal
-//! and the 48th half of that, its expected share.
+//! and the 48th half of that, its expected share. `equal-all` and `natural-all` train on the whole table.
 
 use super::*;
 use crate::model::rms_norm;
@@ -21,12 +21,14 @@ const HIDDEN: usize = 128;
 const ORDER: usize = P - 1;
 /// The seeds of what an arm draws anew lie from here on.
 const FRESH: u32 = 1_000_000;
+/// At the end of a frame's name: the networks are trained on the whole table, and no half can meddle.
+const WHOLE_TABLE: &str = "-all";
 
 const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 31] = [
+const ARMS: [&str; 34] = [
     "whole",
     "order",
     "half",
@@ -58,6 +60,9 @@ const ARMS: [&str; 31] = [
     "moments-own",
     "together-and-thirds",
     "together-and-thirds-across",
+    "one-wave",
+    "one-readings",
+    "one-plane",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -429,7 +434,7 @@ struct Built {
 /// The start of `seed` in a frame.
 fn framed(frame: &str, seed: u32) -> Result<Start> {
     let mut start = Start::of_seed(seed);
-    match frame {
+    match frame.strip_suffix(WHOLE_TABLE).unwrap_or(frame) {
         "natural" => {}
         "equal" => start.rows = with_powers(&start.rows, &even(&Waves::of(&start.rows).powers())),
         _ => return Err("a frame is natural or equal".into()),
@@ -600,15 +605,19 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 start.down[unit] = fresh.down[unit].clone();
             }
         }
-        "moved-waves" | "moved-readings" => {
-            let winners: Vec<usize> = winners()?.iter().copied().filter(|&winner| winner != FREQUENCIES).collect();
+        "moved-waves" | "moved-readings" | "one-wave" | "one-readings" | "one-plane" => {
+            let mut winners: Vec<usize> = winners()?.iter().copied().filter(|&winner| winner != FREQUENCIES).collect();
+            if arm.starts_with("one") {
+                random.shuffle(&mut winners);
+                winners.truncate(1);
+            }
             let mut losers: Vec<usize> = (1..FREQUENCIES).filter(|wave| !winners.contains(wave)).collect();
             random.shuffle(&mut losers);
             let pairs: Vec<(usize, usize)> = winners.into_iter().zip(losers).collect();
             for &(winner, loser) in &pairs {
                 (marks[winner], marks[loser]) = (1, 2);
             }
-            if arm == "moved-waves" {
+            if ["moved-waves", "one-wave", "one-plane"].contains(&arm) {
                 let mut moved = waves.clone();
                 for &(winner, loser) in &pairs {
                     moved.cosine.swap(winner, loser);
@@ -617,7 +626,8 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 let mut wanted = powers.clone();
                 pairs.iter().for_each(|&(winner, loser)| wanted.swap(winner, loser));
                 start.rows = with_powers(&moved.rows(&start.rows), &wanted);
-            } else {
+            }
+            if ["moved-readings", "one-readings", "one-plane"].contains(&arm) {
                 let exchange = exchange(&waves, &pairs);
                 (start.up, start.down) = (exchange(&start.up), exchange(&start.down));
             }
@@ -633,7 +643,11 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             };
             let fidelity: Vec<f64> = pairs
                 .iter()
-                .map(|&(winner, loser)| correlation(&along(&start, &now, loser), &along(&whole, &waves, winner)))
+                .map(|&(winner, loser)| {
+                    // Under `one-plane` the readings stay with the names.
+                    let from = if arm == "one-plane" { loser } else { winner };
+                    correlation(&along(&start, &now, loser), &along(&whole, &waves, from))
+                })
                 .collect();
             kept = mean(&fidelity);
         }
@@ -671,7 +685,10 @@ fn appended(path: &Path) -> Result<std::fs::File> {
 /// Train one arm of one start and add its rows to `out`.
 fn one(trainer: &mut impl Trainer, frame: &str, arm: &str, seed: u32, built: &Built, mut out: &std::fs::File) -> Result<()> {
     let clock = std::time::Instant::now();
-    let split = Split::new(built.half);
+    let mut split = Split::new(built.half);
+    if frame.ends_with(WHOLE_TABLE) {
+        split.train.extend_from_slice(&split.heldout);
+    }
     trainer.begin(built.start.weights())?;
     let mut sampler = Sampler::new(built.order, split.train.len());
     for _ in 0..UPDATES {

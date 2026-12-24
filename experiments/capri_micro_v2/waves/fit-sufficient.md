@@ -119,3 +119,16 @@ Expected in `equal`:
 - `seconds-own` 0.20: a little less than `mixed-together`, as the waves overlap by a tenth.
 - `together-and-thirds` 0.45, `moments-own` 0.35, `together-and-thirds-across` within 0.05 of `mixed-together`. If instead the thirds of each wave add nothing, the rest of the fit is in products of four and more, or
   in products of three that join different waves, and no sum over the units about a wave by itself is enough.
+
+### Without a half, and one wave at a time (written before any of these was trained)
+
+Read since: in `equal`, `half` 0.37 ± 0.06, `labels` 0.26 ± 0.06, `moved-waves` (13 of 74 winners stay, 29 of 74 losers with a winner's wave win), `moved-readings` 0.08 ± 0.05 (13 of 74 and 13 of 74).
+
+- *Frame `equal-all`*: the even starts, trained on all 9312 cells. An arm that shares its half with the whole start is helped by it only where both start and half are the same (`half` 0.37 against
+  `order` 0.81), so what an arm keeps on a half mixes the start with what the half makes of it. On the whole table the start is all there is, and an overlap is the share of the choice that the kept part fixes, no more.
+  Expected: `order` 0.85, `table` 0.03, `mixed-apart` 0.12, `mixed-together` 0.40, `both-signs` 0.45, `up-signs` 0.10, `together-and-thirds` 0.60, `moments-own` 0.50,
+  `together-and-thirds-across` as `mixed-together`.
+- *One wave*. `moved-readings` turns six pairs of waves at once, that is 48 of the 128 channels of every unit, and so spoils what the units read at the other waves by a third; it says little. So one winner and one loser,
+  drawn at random, change places: `one-wave` (its plane in the table with all that is read of it), `one-readings` (only what `Up` and `Down` read along the two planes), `one-plane` (only the planes: the
+  units still read at each name what they read before). Expected: the loser wins in 40% (`one-wave`), 30% (`one-readings`), 12% (`one-plane`, chance 12%); the winner stays in 15%, 25%, 60%.
+  If the readings carry the fit, `one-readings` is like `one-wave`. If the wave's place among the other rows does, `one-plane` is.
