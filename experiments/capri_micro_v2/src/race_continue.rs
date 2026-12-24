@@ -462,7 +462,8 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
 
 /// The spread of the head starts: for each `spread` arm and the plain twin the effective number at the start, the number that
 /// the race (`race_count::Race`, exponent 2/3, nothing fitted) run on from the network's own first clock has when the loss of
-/// the clock falls to 0.1, and the numbers of the networks: at the first reading with a loss of 0.1 or less, and at each epoch.
+/// the clock falls to 0.1, and the numbers of the networks: at the first reading with a loss of 0.1 or less, with and
+/// without the wave 48, and at each epoch.
 pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
     let mut lines = vec![];
     let arms: std::collections::BTreeSet<(usize, String)> =
@@ -475,7 +476,7 @@ pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
         let race = race_count::Race::of(shape.width, shape.hidden, 1.0);
         let readings: Vec<(usize, &BTreeMap<u32, Field>)> =
             all.iter().filter(|(key, _)| key.0 == from && key.1 == arm).map(|(key, seeds)| (key.2, seeds)).collect();
-        let [mut begun, mut foretold, mut fallen, mut epochs, mut raced] = [const { Vec::new() }; 5];
+        let [mut begun, mut foretold, mut fallen, mut epochs, mut raced, mut ordinary] = [const { Vec::new() }; 6];
         for (seed, field) in first {
             begun.push(race_count::effective(&field.amplitude));
             let finish = race.follow(&field.amplitude, 1.0, &[0.1]);
@@ -487,6 +488,7 @@ pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
             if let (Some(foretells), Some((epoch, seeds))) = (foretells, readings.iter().find(low)) {
                 raced.push(foretells.ln());
                 fallen.push(race_count::effective(&seeds[seed].amplitude));
+                ordinary.push(race_count::effective(&seeds[seed].amplitude[..FREQUENCIES - 1]));
                 epochs.push(*epoch as f64);
             }
         }
@@ -495,10 +497,11 @@ pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
         every_race.extend(raced);
         every_fall.extend(logs);
         lines.push(format!(
-            "{from} {arm} | at the start {} | foretold at 0.1 {} | at the fall {} | its epoch {} | rank correlation of the two {within:.2}",
+            "{from} {arm} | at the start {} | foretold at 0.1 {} | at the fall {} | there without wave 48 {} | its epoch {} | rank correlation of the two {within:.2}",
             spread(begun),
             spread(foretold),
             spread(fallen),
+            spread(ordinary),
             spread(epochs)
         ));
         for (epoch, seeds) in readings {
@@ -530,11 +533,13 @@ fn correlation(x: &[f64], y: &[f64]) -> f64 {
 }
 
 /// Every arm against the plain twins: in how many networks its effective number is above the twin's, and the
-/// correlation over the 48 waves of its positive amplitudes with those of its own twin and with those of other networks'.
+/// correlation over the 47 ordinary waves (48 is a wave of signs, ahead in every network) of its positive amplitudes with those of
+/// its own twin and with those of other networks'.
 pub fn twin_table(all: &Fields) -> Vec<String> {
     let mut lines =
         vec!["from arm epoch | above the plain twin | mean difference | strengths with the own twin's | with other networks'".into()];
-    let positive = |field: &Field| -> Vec<f64> { field.amplitude.iter().map(|value| value.max(0.0)).collect() };
+    let positive =
+        |field: &Field| -> Vec<f64> { field.amplitude[..FREQUENCIES - 1].iter().map(|value| value.max(0.0)).collect() };
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
     for ((from, arm, epoch), seeds) in all.iter().filter(|(key, _)| key.1 != "plain") {
         let Some(plain) = all.get(&(*from, "plain".into(), *epoch)) else { continue };

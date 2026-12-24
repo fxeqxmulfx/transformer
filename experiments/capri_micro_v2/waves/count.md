@@ -3,26 +3,38 @@
 Track `count` of S16. Question: a network of width 128 and hidden width 128 ends with 7 to 11 of the 48
 frequencies. Why not 1, and why not 48? What moves the number?
 
-## Answer (14:45)
+## Answer (24 December, evening; replaces the one of 14:45)
 
-1. **Not 1, because of the shape of the loss** (measured by intervention). With the linear loss, which no answer
-   satisfies, the same eight networks go on to one or two waves (median effective number 1.8 at epoch 150, the clock's
-   total amplitude 83 of the 90.5 that the norms allow). Under cross-entropy a few waves leave wrong answers where all of
-   them nearly come round together, and the push goes to the waves that tell these apart. The arithmetic of `Z/96`
-   puts the price of 2 or 3 waves at 25 to 138 of total amplitude for a loss of 0.1, and of 6 to 8 at 9.
-2. **Not 48, because a wave ahead grows faster** (derived, then measured). The loss alone is content with 48. The clock's
-   amplitude is a product of six factors, so its logarithm grows as its 2/3 power; measured 0.70. All waves grow
-   level to about epoch 45 (effective number 40), then the field falls to 5.5 by epoch 150. The race run on from epoch 45
-   with nothing fitted ends with 4.6 (forty networks); with exponent 1/3 with 23.
-3. **Then the number rises again, slowly** (measured, not explained): 6.2 at epoch 300 (forty networks), 6.9 at
-   500 and 7.8 at 1000 (ten others, `runs/bounded`), 8.0 at 2000 (the five of them still running).
-   So "7 to 11" is two numbers added: 5 or 6 that win the race, and some 2 that come in later.
-4. **It is not a capacity.** Sixteen times more units, or sixteen times more width, leave the number of waves above 5%
-   between 4.5 and 6: 6 units a wave at H = 32, about 100 at H = 512.
-5. **The model fails on what a softer or sharper loss does.** It foretold fewer waves for a softer loss and more for a
-   sharper one. The opposite happened, in 8 of 8 networks for the softer one: 11.3 at T = 0.3, 6.2 at 1, 4.9 at 3. So "the
-   race is cut short when the loss has fallen, at the total amplitude the arithmetic asks for" is **refuted** as the law of
-   the final number. What stays: the exponent, the fall from 40 to 5 or 6, and the linear loss.
+A network does not aim at a number. The number is where two stages stand when training is stopped: a race that thins 40 waves to 5 or 6 by
+epoch 150, and a slow stage after it that brings waves back.
+
+1. **Not 1, because of the shape of the loss** (intervention). The linear loss, which no answer satisfies, takes a network that has finished its race with
+   5.5 waves down to 2.3 in 50 epochs and keeps it at 2.6 to 3.3 (16 of 16 networks below their plain twins, by 3.8 to 4.1). Trained on it from the start,
+   eight networks have 1.8 at epoch 150 and 2.6 at 300, with 83 to 86 of the 90.5 of total amplitude that the norms allow, and get 176 to 643 of 4656
+   trained cells right. The arithmetic of `Z/96` says why cross-entropy cannot be content there: a loss of 0.1 costs a total amplitude of 138 with 2 waves,
+   25 with 3, and 9 with 6 to 8.
+2. **Not 48, because a wave ahead grows faster** (derived, and now shown by intervention). Half of the waves raised by 1.1 in the number table at epoch 45 or
+   70, the other half lowered: the lead of the same waves over themselves in the other twin grew from 0.49 to 1.33 and to 0.94 in `ln S` by epoch 150, in 24
+   of 24 networks each, and 0.83 and 0.74 of the winners came out of the raised half (0.5 by chance). Once the change has settled the lead grows as the
+   amplitude to the power 0.54 to 0.66 (derived: 2/3 = 0.67; 0 if a lead brought nothing).
+3. **How uneven the start of the race is sets how many win it** (intervention; the order was foretold, one size was not). At epoch 45 the spread of the 48 head
+   starts was doubled, left, halved or taken away through the number table: 3.9, 5.5, 7.4 and 8.1 waves are left when the loss has fallen (against the plain twin fewer in 16 of 16, more in
+   16 of 16 and in 15 of 16 networks). The race model, with nothing fitted, said 3.1, 5.2, 9.6 and 43. It fails on the level field, for two reasons that it does not
+   know. The wave 48, a wave of signs, is ahead of all others there in 16 of 16 networks (epoch 125); without it the numbers are 3.6, 4.6, 7.9 and 12.7. And the
+   others differ in something else than the amplitude, a speed of their own or a head start hidden in the units: a levelled network still ends with much of its plain twin's strengths (correlation 0.46 over the 47 other waves at epoch 300; other networks
+   −0.01). What it is belongs to the open question of this whole work, how the table fits the units.
+4. **The late waves are called by the loss** (intervention). After the race the number rises: 5.5 at epoch 150, 6.8 at 300, 7.5 at 500 (16 networks); 7.8 at 1000 (ten
+   others) and 8.0 at 2000 (five of them). Which ones come: the strongest of the losers (rank correlation of a loser's amplitude at epoch 150 with that at 500: 0.83), and those that tell apart the wrong answers
+   that cost most. When we choose two wrong answers `±D` steps off and make them dear, the losers out of step at `D` gain on the others: rank correlation 0.50, above 0 in 24 of
+   24 networks, 0.00 with other networks' `D`. How many come depends on how sharp the loss is: on the logits times 0.3 the same networks go from 5.5 to 12.1 by epoch 500, on the logits times 3
+   they stay at 5.4.
+5. **What sets the pace of the late stage is not found.** AdamW's `epsilon`, my guess, does not: 1e-12 in place of 1e-8 brings no more waves (7.4 against 7.5).
+   "About eight" is therefore a number of this loss at this length of training, not a constant of the network: 12 at epoch 500 with the softer loss.
+6. **It is not a capacity.** Sixteen times more units, or sixteen times more width, leave the number of waves above 5% between 4.5 and 6: 6 units a wave
+   at H = 32, about 90 at H = 512.
+7. **Withdrawn:** "the race is cut short when the loss has fallen, at the total amplitude the arithmetic asks for" as the law of the final number. It foretold fewer waves
+   for a softer loss and more for a sharper one; the opposite happened, from the start (11.3, 6.2, 4.9 for T = 0.3, 1, 3) and from epoch 150 on. And the race model
+   as a forecast of one network: it is right about the middle (4.6 foretold, 5.5 measured) and about the order, not about a level start.
 
 ## Written before any network of this track was read (2026-12-24, 13:05)
 
@@ -193,33 +205,9 @@ H = 256 6.4 and 5.6, start × 0.25 2.7 and 3.8, start × 0.5 5.0 and 5.5, decay 
 sizes of 512 the only such epoch is 0, where half of the amplitudes are negative and the race means nothing (2.0 against 13.6, 2.1 against
 18.8). Network by network, the logarithms correlate at 0.49 (62 networks) without those, and at −0.05 (74) with them.
 
-A guess, not tested: with T = 0.3 the loss stays alive longer at the same total amplitude, so the slow second stage, in
-which the loss adds waves because it wants all 48, runs faster (7 to 11 waves between epochs 150 and 300, where T = 1 takes
-1000 epochs from 6 to 8). With T = 3 the training cells are learned by heart while the clock is still small (4622 of 4656
-trained cells right, 437 held out, seed 1008), and the second stage has no loss to run on.
-
-## Commands
-
-`B` is the binary, `F` are checkpoints; the outputs are in `runs/race/count`.
-
-```text
-B count-theory ; B count-standing
-B count W 1 H OUT.csv F... --bound 6            # N, waves above 5%, Σ S, the loss of the clock alone
-B count-race 128 1 128 T F... --bound 6         # the race run on from a checkpoint
-B count-start 128 1 128 SEED 2 2 2 START.bin    # every start weight × 2, then: train ... SEED ... --start START.bin
-B train 128 1 128 OUT 1001,...,1008 300 0.001:0.01:1e-8:sharpness=0.3 --bound 6 --save-at 0,20,45,70,100,150,200,300
-B train W 1 H OUT SEEDS 300 0.001:0.01:1e-8 --bound 6 --save-at 0,20,45,70,100,150,200,300
-```
-
-## Limits
-
-- 300 epochs. H = 512, W = 256, T = 3 and start × 2 answer few held-out cells by then (medians 835, 2056, 474 and 209 of 4656), so
-  their numbers are of a clock inside a network that still answers by heart. No held-out accuracy was foretold.
-- The checkpoints are 25 to 100 epochs apart, so `N` at the fall is read up to 100 epochs late.
-- The spread between networks (5.5 to 8.0 at the base) is as large as most effects; six networks cannot resolve one wave.
-- The race treats the units as one number for each frequency, holds the six factors balanced, and leaves out AdamW,
-  the minibatches and memorization. Its start at one size (0.60, 0.43) is measured, not derived.
-- Four exponents were tried on the clocks of epoch 45. 2/3 had been derived and committed before.
+A guess of that time, tested since (E below) and refuted in its simplest form: with T = 0.3 the loss stays alive longer at the same total amplitude, so the slow second
+stage runs faster. With T = 3 the training cells are learned by heart while the clock is still small (4622 of 4656 trained cells right, 437 held
+out, seed 1008).
 
 ## Twins that part at a saved epoch: predictions (24 December, 21:50, before any of these arms was run)
 
@@ -290,3 +278,119 @@ to be where that happens. `epsilon=E` from epoch 150 on, the loss as ever (T = 1
 |---|---|---|---|
 | 1e-12 | 7.2 | 9, more than the plain twin in 10 of 12 | Σ S above the twin's 35 |
 | 1e-6 | 6.0 | 6.3, fewer than the plain twin in 10 of 12 | Σ S below it |
+
+## Results of the twins
+
+Commands at the end; the tables are printed by `count-arms`. Median (10% to 90%) over networks. The plain twins repeat the shared checkpoints: seed 1099 at epochs 45, 70 and 150 has
+the same `N` and `Σ S` as in its own run.
+
+**A, a head start.** Tilt 1.1 against 1/1.1, 24 networks at each epoch.
+
+| tilted at, read at | lead in `ln S` | grew in | growth of the plain twin, mean `ln` | exponent as fixed before | winners from the raised half |
+|---|---|---|---|---|---|
+| 45, at once | 0.49 (0.48 to 0.50) | | | | 0.87 |
+| 45, 70 | 0.60 (0.58 to 0.61) | 24 of 24 | 0.55 | 0.37 (0.33 to 0.39) | 0.85 |
+| 45, 100 | 0.82 (0.78 to 0.85) | 24 of 24 | 1.05 | 0.50 (0.46 to 0.52) | 0.82 |
+| 45, 150 | 1.33 (1.19 to 1.48) | 24 of 24 | 1.37 | 0.74 (0.66 to 0.79) | 0.83 |
+| 70, at once | 0.49 (0.49 to 0.50) | | | | 0.79 |
+| 70, 100 | 0.57 (0.56 to 0.59) | 24 of 24 | 0.50 | **0.30 (0.25 to 0.34)**, foretold 0.4 to 1.0 | 0.69 |
+| 70, 150 | 0.94 (0.83 to 1.04) | 24 of 24 | 0.82 | 0.78 (0.65 to 0.86) | 0.74 |
+
+With the halves of another seed the lead is 0.00 to −0.06. The lead at once is 0.49 and not 0.57. The forecast for 70 to 100 fails: the lead grows, but slower than the
+2/3 law. Where it is lost (chosen after seeing this): a table's share of a wave has the lead `4 ln 1.1`, and three tables stand in `S`, which makes 0.57; 25 epochs later
+the tables hold 0.46 (tilt at 45) or, 30 epochs later, 0.44 (tilt at 70), while the units have gone from −0.08 to 0.14. A change put into the table alone partly wears off there and is
+taken over by the units; the law for a lead shared by all six factors does not describe that passage. Read wave by wave from one epoch to the next (the lead of
+each wave grown by its own plain growth, `settled_table`), the exponent is 0.36 and then 0.54, 0.62 for the tilt at 45, and 0.29 and then 0.66 for the tilt at 70.
+On 16 networks not read before (1125 to 1140, tilt at 45), with the forecasts written first, that reading gives 0.36 (0.34 to 0.40), 0.56 (0.47 to 0.60) and 0.59
+(0.46 to 0.69), all three medians where they were expected; the lead grew from 0.49 to 1.32 in 16 of 16.
+
+Across the 48 waves of one plain network, with no intervention, the same law gives 0.40, 0.60 and 0.55 for the three intervals (10% to 90%: 0.30 to 0.50, 0.40 to 0.75, 0.35 to 0.65).
+
+**B, another loss from epoch 150 on.** 16 networks.
+
+| loss | N at 150 | 200 | 300 | 500 | Σ S at 500 | N above the plain twin's at 500 |
+|---|---|---|---|---|---|---|
+| T = 1, plain | 5.5 | 5.9 | 6.8 (5.3 to 7.5) | 7.5 (7.0 to 8.2) | 34 | |
+| T = 0 | 5.5 | 2.3 | 2.6 (1.3 to 3.4) | 3.3 (2.1 to 4.4) | 87 | 0 of 16 |
+| T = 0.3 | 5.5 | 7.2 | 10.1 (9.1 to 10.9) | 12.1 (11.5 to 12.9) | 47 | 16 of 16 |
+| T = 3 | 5.5 | 5.5 | 5.3 (4.3 to 5.7) | 5.4 (4.6 to 6.1) | 19 | 1 of 16 |
+
+The softer loss answers better, too: trained at T = 0.3 from the start, the eight networks of the older table have 4635 to 4656 of 4656 held-out cells right at epoch 300, the same
+eight at T = 1 3791 to 4599.
+
+All three forecasts of the number hold (3 or fewer; 8 or more; fewer than the plain twin). The forecast of which losers come fails: with the plain loss the rank correlation of
+the amplitude at 500 with the amplitude at 150 is 0.83 (foretold 0.4), with the push at 150 −0.14 (foretold 0.4), with `amplitude^(2/3) · push` 0.80 (foretold 0.6, but no better than the
+amplitude alone). Newcomers above 5% at epoch 500: 3 (1 to 4), 7 (6 to 8) with T = 0.3. In the order of `amplitude^(2/3) · push` they stood third of the losers at epoch 150, as a median.
+
+**C, dear wrong answers.** 24 networks, 6 added in the loss to the logits `±D` steps off, `D` drawn twice for each network.
+
+| | epoch 200 | epoch 300 | foretold at 300 |
+|---|---|---|---|
+| rank correlation, over the losers, of the difference of the amplitudes with that of `1 − cos(2πkD/96)` | 0.67 (0.36 to 0.80) | 0.50 (0.19 to 0.62) | 0.3 |
+| above 0 | 24 of 24 | 24 of 24 | 20 of 24 |
+| with the `D` of other networks | −0.01 (−0.20 to 0.17) | 0.00 (−0.19 to 0.18) | 0 |
+| mean `1 − cos` of the newcomers at their own `D`, at the twin's | 1.44, 0.98 (43 newcomers) | 1.26, 1.11 (75) | 1.3 or more, 1.0 |
+
+So the push of the loss acts on the losers as the arithmetic says when it is large and one-sided. In an undisturbed network it is there but does not order the losers, whose amplitudes differ by far
+more (an interpretation). The number of waves did not change (6.4 and 6.1 at epoch 300).
+
+**D, the spread of the head starts, set at epoch 45.** 16 networks.
+
+| at epoch 45 | N just after | race, N at a loss of 0.1 | expected | N at the fall | without the wave 48 | the fall, epoch | N at 300 | against the plain twin at the fall |
+|---|---|---|---|---|---|---|---|---|
+| `spread=0` | 47.8 | 43.1 (41.2 to 43.8) | 15 | 8.1 (7.1 to 8.7) | 12.7 (6.9 to 17.1) | 200 | 7.9 (6.3 to 9.4) | more in 15 of 16, twice as many in 1 (foretold 14) |
+| `spread=0.5` | 45.0 | 9.6 (5.3 to 14.5) | 8 | 7.4 (4.9 to 8.2) | 7.9 (3.9 to 10.4) | 175 | 6.8 (6.1 to 8.7) | more in 16 of 16 |
+| plain | 39.9 | 5.2 (2.7 to 7.7) | 5.5 | 5.5 (4.2 to 6.8) | 4.6 (3.3 to 6.4) | 150 | 6.8 (5.3 to 7.5) | |
+| `spread=2` | 24.4 | 3.1 (2.2 to 5.0) | 3.5 | 3.9 (3.4 to 5.0) | 3.6 (3.0 to 5.0) | 125 | 5.5 (5.0 to 7.1) | fewer in 16 of 16 (foretold 13) |
+
+The race's number and the network's, over the 64 runs: rank correlation 0.86 (foretold 0.8), most of it between the arms; within an arm 0.74, 0.60, 0.71 and −0.15 for doubled, plain, halved and level.
+That the wave 48 has the largest amplitude at epoch 125 in 16 of 16 levelled networks (5 of 16 plain ones) is read from `spread.csv`; taking it out was decided after that was seen. It is above 5% in 22 of the forty base networks at epoch 300, the next wave in 9. Its values are signs, one real number for each
+frequency where the others hold two, and the mean of `cos²` is 1 for it and 1/2 for the others: that is why equal amplitudes are not equal speeds for it (derived in part, its speed not measured here).
+A gap in this test: the table alone was changed, so in the levelled networks the units still carry the old head starts, hidden behind a table that leans the other way, and A shows that such a lean partly
+wears off. A start level in table and units both was not made.
+
+**E, another epsilon from epoch 150 on.** 12 networks, against the plain twins of B.
+
+| epsilon | N at 300 | N at 500 | above the plain twin's at 500 | Σ S at 500 |
+|---|---|---|---|---|
+| 1e-8, plain | 6.7 | 7.5 | | 35 |
+| 1e-12 | 6.7, foretold 7.2 | **7.4**, foretold 9 | 2 of 12, foretold 10 | 33, foretold above 35 |
+| 1e-6 | 6.7, foretold 6.0 | 7.0, foretold 6.3 | 1 of 12, foretold 2 or fewer | 32 |
+
+Refuted: a smaller `epsilon` does not feed the late stage. A larger one slows it by half a wave.
+
+A pattern seen afterwards and tested by nothing: over the plain, softer, sharper and `epsilon` twins the number goes with the total amplitude `Σ S`, whatever the arm (5.3 to 5.5 waves at 12 to 19;
+5.9 at 20; 6.8 at 29; 7.0 to 7.5 at 32 to 35; 7.8 to 8.0 at 37; 7.2 at 38; 10 at 45; 12 at 47). The linear loss breaks it (2 to 3 at 87).
+
+## Commands
+
+`B` is the binary, `F` are checkpoints; the outputs are in `runs/race/count`.
+
+```text
+B count-theory ; B count-standing
+B count W 1 H OUT.csv F... --bound 6            # N, waves above 5%, Σ S, the loss of the clock alone
+B count-race 128 1 128 T F... --bound 6         # the race run on from a checkpoint
+B count-start 128 1 128 SEED 2 2 2 START.bin    # every start weight × 2, then: train ... SEED ... --start START.bin
+B train 128 1 128 OUT 1001,...,1008 300 0.001:0.01:1e-8:sharpness=0.3 --bound 6 --save-at 0,20,45,70,100,150,200,300
+B train W 1 H OUT SEEDS 300 0.001:0.01:1e-8 --bound 6 --save-at 0,20,45,70,100,150,200,300
+D=runs/race/seeds/ckpt ; H=0.001:0.01:1e-8     # twins of the shared networks; all outputs in runs/race/count/twins
+B count-continue 128 1 128 lead-45.csv $D $H 1101,...,1124 45 45,70,100,150 plain raise=1.1 lower=1.1 --bound 6        # A; lead-70.csv: 70 70,100,150; lead-again.csv: 1125,...,1140
+B count-continue 128 1 128 late.csv $D $H 1101,...,1116 150 150,200,300,500 plain sharpness=0 sharpness=0.3 sharpness=3 --bound 6   # B
+B count-continue 128 1 128 offset.csv $D $H 1101,...,1124 150 150,200,300 offset=0:6 offset=1:6 --bound 6             # C
+B count-continue 128 1 128 spread.csv $D $H 1101,...,1116 45 45,70,100,125,150,175,200,250,300 plain spread=0 spread=0.5 spread=2 --bound 6   # D
+B count-continue 128 1 128 epsilon.csv $D $H 1101,...,1112 150 150,200,300,500 epsilon=1e-12 epsilon=1e-6 --bound 6   # E
+B count-arms FILE.csv...                        # every table of the twins; two files with the same reading are refused
+```
+
+## Limits
+
+- 300 epochs. H = 512, W = 256, T = 3 and start × 2 answer few held-out cells by then (medians 835, 2056, 474 and 209 of 4656), so
+  their numbers are of a clock inside a network that still answers by heart. No held-out accuracy was foretold.
+- The checkpoints are 25 to 100 epochs apart, so `N` at the fall is read up to 100 epochs late.
+- The spread between networks (5.5 to 8.0 over the eight at the base, 4.4 to 8.9 over forty) is as large as most effects; six networks cannot resolve one wave.
+- The race treats the units as one number for each frequency, holds the six factors balanced, and leaves out AdamW,
+  the minibatches and memorization. Its start at one size (0.60, 0.43) is measured, not derived.
+- Four exponents were tried on the clocks of epoch 45. 2/3 had been derived and committed before.
+- The twins change the loss, the table or `epsilon` of W = H = 128 networks at one rate. The seeds 1101 to 1124 serve in A to D together, so the parts are not independent samples of networks.
+- `T` moves everything that hangs on the scale of the logits, not only the late waves; that T = 0.3 brings more of them is a fact, why it does so is not shown.
+- A single wave ahead was not tried: in A half of the waves go up while the other half goes down, and both twins have about the same rivals.
