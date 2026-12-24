@@ -247,6 +247,11 @@ fn shares(params: &[f32], shape: Shape) -> Vec<f64> {
 pub const COMPARE_HEADER: &str =
     "seed,arm,map,main_original,main,kept_image,kept_own,epoch,share_correlation,relative_distance";
 
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
 /// Mean, least and largest.
 fn spread(values: &[f64]) -> String {
     let mean = values.iter().sum::<f64>() / values.len() as f64;
@@ -326,7 +331,11 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
         lines.push(format!("{}: kept {}, unmapped {}", arm.name(), spread(&images[index]), spread(&owns[index])));
         for (moment, epoch) in SAVED.iter().enumerate() {
             let distance = &distances[index][moment];
-            let apart = if distance.is_empty() { String::new() } else { format!(", distance {}", spread(distance)) };
+            let apart = if distance.is_empty() { String::new() } else { {
+                let median = median(distance.clone());
+                let largest = distance.iter().copied().fold(0.0, f64::max);
+                format!(", distance {median:.1e} (at most {largest:.1e})")
+            } };
             lines.push(format!("  epoch {epoch}: correlation {}{apart}", spread(&correlations[index][moment])));
         }
     }
@@ -553,9 +562,8 @@ pub fn summarize_pushes(text: &str) -> Vec<String> {
         let mut columns = [const { Vec::new() }; 4];
         for planes in seeds.values() {
             let sum = |place: usize| planes.iter().map(|plane| plane[place]).sum::<f64>();
-            let mut own: Vec<f64> = planes.iter().map(|plane| plane[0] / plane[1]).collect();
-            own.sort_by(f64::total_cmp);
-            let values = [sum(0) / sum(1), own[own.len() / 2], sum(2) / sum(1), sum(3) / sum(1)];
+            let own = median(planes.iter().map(|plane| plane[0] / plane[1]).collect());
+            let values = [sum(0) / sum(1), own, sum(2) / sum(1), sum(3) / sum(1)];
             columns.iter_mut().zip(values).for_each(|(column, value)| column.push(value));
         }
         let texts = columns.each_ref().map(|column| spread(column));
@@ -643,6 +651,120 @@ pub fn census(text: &str) -> Vec<String> {
     lines
 }
 
+/// The cells `(a, b, q)` of a table, each number by its discrete log.
+type Cells = Vec<[usize; 3]>;
+
+/// One unit alone: from Gaussian patterns of length 1 without constant part, `steps` normalized steps up
+/// the gradient of `Σ u(a) v(b) w(q)` over the cells. Returns the three patterns.
+fn climb(cells: &Cells, random: &mut Random, steps: usize) -> ([Vec<f64>; 3], [Vec<f64>; 3]) {
+    let level = |pattern: &mut Vec<f64>| {
+        let mean = pattern.iter().sum::<f64>() / ORDER as f64;
+        pattern.iter_mut().for_each(|value| *value -= mean);
+        let length = power(pattern.iter().copied()).sqrt();
+        pattern.iter_mut().for_each(|value| *value /= length);
+    };
+    let mut patterns = [0; 3].map(|_| {
+        let mut pattern: Vec<f64> = random.normals(ORDER, 1.0).into_iter().map(f64::from).collect();
+        level(&mut pattern);
+        pattern
+    });
+    let start = patterns.clone();
+    // The step in units of the coupling of a wave.
+    let step = 0.3 / (ORDER as f64 / 2.0).sqrt();
+    for _ in 0..steps {
+        let mut slopes = [0; 3].map(|_| vec![0.0; ORDER]);
+        for &[numerator, divisor, candidate] in cells {
+            let [first, second, third] = [patterns[0][numerator], patterns[1][divisor], patterns[2][candidate]];
+            slopes[0][numerator] += second * third;
+            slopes[1][divisor] += first * third;
+            slopes[2][candidate] += first * second;
+        }
+        for (pattern, slope) in patterns.iter_mut().zip(&slopes) {
+            pattern.iter_mut().zip(slope).for_each(|(value, slope)| *value += step * slope);
+            level(pattern);
+        }
+    }
+    (start, patterns)
+}
+
+/// The power of a pattern of length 1 at the frequencies `1..=48`.
+fn powers(pattern: &[f64]) -> Vec<f64> {
+    (1..=ORDER / 2)
+        .map(|frequency| {
+            let amplitude = explain::Wave::of(pattern, frequency).amplitude;
+            amplitude * amplitude * ORDER as f64 / if frequency == ORDER / 2 { 1.0 } else { 2.0 }
+        })
+        .collect()
+}
+
+/// Climbs `units` units on the full table, on the half of each seed and on a table whose rows have their
+/// answers in random orders, and tells where they end.
+pub fn climbs(units: usize, seeds: &[(usize, u32)]) -> Vec<String> {
+    let (_, log) = discrete_log();
+    let place = |cells: &[Row]| -> Cells {
+        cells.iter().filter(|cell| cell[0] != 0).map(|cell| cell.map(|number| log[number as usize])).collect()
+    };
+    let split = Split::new(1001);
+    let full: Vec<Row> = split.train.iter().chain(&split.heldout).copied().collect();
+    let mut random = Random(0x73756d6d6974);
+    let mut spoiled = Vec::new();
+    for numerator in 0..ORDER {
+        let mut answers: Vec<usize> = (0..ORDER).collect();
+        random.shuffle(&mut answers);
+        spoiled.extend(answers.into_iter().enumerate().map(|(divisor, answer)| [numerator, divisor, answer]));
+    }
+    let mut tables = vec![("full table".to_string(), place(&full)), ("rows in random order".to_string(), spoiled)];
+    tables.extend(seeds.iter().map(|&(_, seed)| (format!("half of seed {seed}"), place(&Split::new(seed).train))));
+    let mut lines = Vec::new();
+    for (name, cells) in &tables {
+        let workers = 3;
+        let ends: Vec<(usize, f64, bool)> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..workers)
+                .map(|worker| {
+                    scope.spawn(move || {
+                        let mut random = Random(0x636c696d62 + worker as u64);
+                        (0..units.div_ceil(workers))
+                            .map(|_| {
+                                let (start, end) = climb(cells, &mut random, 400);
+                                let at = |patterns: &[Vec<f64>; 3]| patterns.each_ref().map(|pattern| powers(pattern));
+                                let (start, end) = (at(&start), at(&end));
+                                let best = |score: &dyn Fn(usize) -> f64| -> usize {
+                                    (0..ORDER / 2).max_by(|&x, &y| score(x).total_cmp(&score(y))).expect("48 frequencies")
+                                };
+                                let pull = |place: usize| {
+                                    let coupling = if place + 1 == ORDER / 2 { 2.0 } else { 1.0 };
+                                    coupling * start.iter().map(|role| role[place]).product::<f64>()
+                                };
+                                let least = |place: usize| end.iter().map(|role| role[place]).fold(1.0, f64::min);
+                                let winner = best(&least);
+                                (winner + 1, least(winner), best(&pull) == winner)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            threads.into_iter().flat_map(|thread| thread.join().expect("a climb")).collect()
+        });
+        let share = |test: &dyn Fn(&(usize, f64, bool)) -> bool| ends.iter().filter(|end| test(end)).count() as f64 / ends.len() as f64;
+        let mut counts = vec![0usize; ORDER / 2 + 1];
+        ends.iter().for_each(|end| counts[end.0] += 1);
+        let usual = &counts[1..ORDER / 2];
+        lines.push(format!(
+            "{name}, {} units: least power of a role in the winner's frequency ≥ 0.99 in {:.3}, ≥ 0.9 in {:.3}, ≥ 0.5 in {:.3}; the winner had the largest pull at the start in {:.3}; units at 48: {:.4}, at another: {:.4} ({:.4} to {:.4})",
+            ends.len(),
+            share(&|end| end.1 >= 0.99),
+            share(&|end| end.1 >= 0.9),
+            share(&|end| end.1 >= 0.5),
+            share(&|end| end.2),
+            counts[ORDER / 2] as f64 / ends.len() as f64,
+            usual.iter().sum::<usize>() as f64 / (usual.len() * ends.len()) as f64,
+            usual.iter().copied().min().unwrap_or(0) as f64 / ends.len() as f64,
+            usual.iter().copied().max().unwrap_or(0) as f64 / ends.len() as f64,
+        ));
+    }
+    lines
+}
+
 /// The coupling of the table `q = a / b` on some cells, `Σ first(a) second(b) third(q)`, between all
 /// planes of a basis: the share of its power on couplings of a pattern to itself, and the most that any
 /// matching of the patterns of the three roles could put on its diagonal.
@@ -678,9 +800,10 @@ pub fn diagonal_share(cells: &[Row], groups: &[Vec<Vec<f64>>]) -> (f64, f64) {
 /// `symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS`, `symmetry compare WIDTH 1 HIDDEN DIR
 /// FIRST COUNT OUT.csv` on the seeds `FIRST..FIRST + COUNT` counted from 1001, and `symmetry push WIDTH 1
 /// HIDDEN OUT.csv LR:WD:EPS FILE.bin...`, read by `symmetry shares WIDTH 1
-/// HIDDEN OUT.csv`. `symmetry census WIDTH 1 HIDDEN WAVES.csv` counts the main frequencies by orbit.
+/// HIDDEN OUT.csv`. `symmetry census WIDTH 1 HIDDEN WAVES.csv` counts the main frequencies by orbit,
+/// and `symmetry climb WIDTH 1 HIDDEN UNITS FIRST COUNT` climbs with one unit at a time.
 pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
-    let usage = "usage: symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS | symmetry compare WIDTH 1 HIDDEN DIR FIRST COUNT OUT.csv | symmetry push WIDTH 1 HIDDEN OUT.csv LR:WD:EPS FILE.bin... | symmetry shares WIDTH 1 HIDDEN FILE.csv | symmetry census WIDTH 1 HIDDEN WAVES.csv";
+    let usage = "usage: symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS | symmetry compare WIDTH 1 HIDDEN DIR FIRST COUNT OUT.csv | symmetry push WIDTH 1 HIDDEN OUT.csv LR:WD:EPS FILE.bin... | symmetry shares WIDTH 1 HIDDEN FILE.csv | symmetry census WIDTH 1 HIDDEN WAVES.csv | symmetry climb WIDTH 1 HIDDEN UNITS FIRST COUNT";
     let [mode, width, depth, hidden, rest @ ..] = args else {
         return Err(usage.into());
     };
@@ -708,6 +831,10 @@ pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
         }
         ("census", [file]) => {
             census(&std::fs::read_to_string(file)?).iter().for_each(|line| println!("{line}"));
+            Ok(())
+        }
+        ("climb", [units, first, count]) => {
+            climbs(units.parse()?, &seeds(first, count)?).iter().for_each(|line| println!("{line}"));
             Ok(())
         }
         ("push", [out, trial, files @ ..]) if !files.is_empty() => {
