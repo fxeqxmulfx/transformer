@@ -2,22 +2,26 @@ module
 
 import Mathlib.Algebra.Order.Star.Int
 public import Mathlib.Topology.Algebra.Valued.WithZeroMulInt -- shake: keep (needed public by an exposed definition)
+public import TauCeti.LinearAlgebra.Submodule.Zeta
 import TauCeti.NumberTheory.NumberField.Countable
+import TauCeti.Topology.Instances.Matrix
+import TauCeti.Topology.LocallyConstant.Compact
 public import Lib.General.Analysis.FiniteFourier
+public import Lib.General.LinearAlgebra.IntegralLattices
 public import Lib.Weil.Construction.WeilData
 import Lib.Adelic.Adeles.IdeleModulus
 import Lib.Adelic.Adeles.StrongApproximation
-import Lib.Adelic.Unitary.ComponentsAndBlockSums
-import Lib.Adelic.Unitary.CongruenceLevels
+import Lib.GaloisRep.Hilbert90.UnitaryGroups
+import Lib.General.Measure.HaarModulus
 
 /-!
 # Idelic generators of ideals, semilocal fields and tame local characters
 
 The file collects local and idelic facts about number fields. For a CM field `E` it computes values
-of the splitting character `υ`, and with `New.HasPrimitiveRoot5040 E` it shows that `New.Ô E` in the
-finite adeles forms an adelic pair. It defines Schwartz–Bruhat functions, semilocal fields and tame
-local characters, and shows that a finite product of completions is a semilocal field. An auxiliary
-fact gives the valuation of natural numbers prime to one of valuation less than 1.
+of the splitting character `υ`, and with `HasEnoughRootsOfUnity E 5040` it shows that `New.Ô E` in
+the finite adeles forms an adelic pair. It defines Schwartz–Bruhat functions, semilocal fields and
+tame local characters, and shows that a finite product of completions is a semilocal field. An
+auxiliary fact gives the valuation of natural numbers prime to one of valuation less than 1.
 
 ## Main definitions and results
 
@@ -31,6 +35,8 @@ fact gives the valuation of natural numbers prime to one of valuation less than 
 * `New.schwartzBruhat`: locally constant, compactly supported complex functions that vanish outside
   a set. `New.schwartzBruhat.comp`, `New.schwartzBruhat.isLocallyConstant_curry` and
   `New.integral_mem_of_isLocallyConstant` are tools for substituting and averaging.
+* `New.schwartzBruhat.mem_of_support_isPrimitiveMatrix`: a locally constant function supported on
+  primitive matrices has compact support in the matrices with a left inverse.
 * `New.SemilocalField`: conditions on a topological ring `F` that a finite product of
   non-archimedean local fields meets, with ring of integers `O` and uniformiser `ϖ`.
 * `New.invOnUnits`, `New.TameLocalChar`: `χ⁻¹` cut off to the units of `O`, and the data showing
@@ -42,7 +48,7 @@ Notions from other files:
 * `New.IsAdelic`: The properties of the pair Ô ⊂ 𝔸_f abstracted to R ⊂ A: R is open, compact and
   stable under conjugation, locally a valuation ring, contains a skew element i with −i·i = 1 and an
   element of trace 1, and −1 is a norm from R.
-* `New.HasPrimitiveRoot5040`: `E` contains a primitive root of unity of order `7! = 5040`.
+* `HasEnoughRootsOfUnity E 5040`: `E` contains a primitive root of unity of order `7! = 5040`.
 * `New.SplittingChar`: a unitary Hecke character `υ` of `E` that complex conjugation inverts and
   whose value at an idele `x` with unit finite part is `∏ x_τ / |x_τ|` over the infinite places
   `τ`; `υ.atUniformizer w` is its value at the chosen uniformiser at the finite place `w`.
@@ -104,16 +110,20 @@ lemma forall_smul_mem_Ô_iff_of_map_eq_span {I : Ideal (𝓞 E)} {t : 𝔸f E} (
     (ht : I.map (algebraMap (𝓞 E) (Ô E)) = span {⟨t, ht_mem⟩}) (y : 𝔸f E) :
     (∀ c ∈ I, c • y ∈ Ô E) ↔ t * y ∈ Ô E := by
   -- The `c` in `Ô` with `c y ∈ Ô` form an ideal `J`; it contains `I` iff it contains `I Ô = t Ô`.
-  let J : Ideal (Ô E) :=
-    { carrier := {c : Ô E | c.val * y ∈ Ô E}
-      add_mem' := fun ha hb ↦ by simpa [add_mul] using add_mem ha hb
-      zero_mem' := by simp
-      smul_mem' := fun c _ hx ↦ by simpa [mul_assoc] using mul_mem c.prop hx }
-  calc (∀ c ∈ I, c • y ∈ Ô E) ↔ I ≤ J.comap (algebraMap (𝓞 E) (Ô E)) := by
-        simp only [Algebra.smul_def]
-        rfl -- by definition of `J` and `comap`
+  let J : Ideal (Ô E) := (1 : Submodule (Ô E) (𝔸f E)).colon {y}
+  have mem_J (c : Ô E) : c ∈ J ↔ c.val * y ∈ Ô E := by
+    rw [Submodule.mem_colon_singleton, Submodule.mem_one]
+    exact Set.ext_iff.mp (Subtype.range_coe (s := Ô E)) (c.val * y)
+  calc (∀ c ∈ I, c • y ∈ Ô E) ↔ I ≤ J.comap (algebraMap (𝓞 E) (Ô E)) :=
+        forall₂_congr fun c _ ↦ (mem_J (algebraMap _ _ c)).symm
     _ ↔ span {⟨t, ht_mem⟩} ≤ J := by rw [← map_le_iff_le_comap, ht]
-    _ ↔ t * y ∈ Ô E := by simp [J]
+    _ ↔ t * y ∈ Ô E := by simp [mem_J]
+
+/-- An integral adele is a multiple of the integral idele `t` in `Ô E` exactly when
+multiplication by `t⁻¹` leaves it integral. -/
+lemma mem_span_integralIdele_iff {t : (𝔸f E)ˣ} (ht : t.val ∈ Ô E) (x : Ô E) :
+    x ∈ span {(⟨t.val, ht⟩ : Ô E)} ↔ t⁻¹.val * x.val ∈ Ô E := by
+  simp [← t.inv_mul_eq_iff_eq_mul, mem_span_singleton, dvd_def, Subtype.ext_iff]
 
 /-- A nonzero ideal `I` of `𝓞 E` becomes principal in the ring `Ô` of integral finite adeles
 (a subring of the finite adeles `𝔸f E`), and `Ô / I Ô = 𝓞 / I`. There is a ring
@@ -141,12 +151,13 @@ lemma exists_reduction_and_idele_generator {I : Ideal (𝓞 E)} (hI : I ≠ ⊥)
   have h_map : I.map (algebraMap (𝓞 E) (Ô E)) = T := by
     rw [← map_under_Ô (I := T) ha_ne (h_under.ge ha_mem), h_under]
   let e : (𝓞 E ⧸ I) ≃+* Ô E ⧸ T := ofBijective _ (bijective_quot_Ô ha_ne h_under ha_mem)
-  have h_extends (c : 𝓞 E) : e.symm (mk T (algebraMap (𝓞 E) (Ô E) c)) = mk I c := by
+  have h_extends (c : 𝓞 E) :
+      e.symm (Ideal.Quotient.mk T (algebraMap (𝓞 E) (Ô E) c)) = Ideal.Quotient.mk I c := by
     simp [e, symm_apply_eq]
-  have h_ker {x : Ô E} : e.symm (mk T x) = 0 ↔ x ∈ T := by simp [eq_zero_iff_mem]
-  have h_mem_T (x : Ô E) : x ∈ T ↔ t⁻¹.val * x ∈ Ô E := by
-    simp [T, Subtype.ext_iff, ← t.inv_mul_eq_iff_eq_mul, mem_span_singleton, dvd_def]
-  exact ⟨e.symm.toRingHom.comp (mk T), h_extends, h_ker.trans (by rw [h_map]), t,
+  have h_ker {x : Ô E} : e.symm (Ideal.Quotient.mk T x) = 0 ↔ x ∈ T := by simp [eq_zero_iff_mem]
+  have h_mem_T (x : Ô E) : x ∈ T ↔ t⁻¹.val * x ∈ Ô E :=
+    mem_span_integralIdele_iff h_int x
+  exact ⟨e.symm.toRingHom.comp (Ideal.Quotient.mk T), h_extends, h_ker.trans (by rw [h_map]), t,
     ⟨h_int, h_one, fun x ↦ h_ker.trans (h_mem_T x)⟩, h_val,
     forall_smul_mem_Ô_iff_of_map_eq_span h_int h_map⟩
 
@@ -233,19 +244,19 @@ lemma Nat.Coprime.valuation_eq_one {Ω : Type*} [Field Ω] {B : ValuationSubring
 
 The instance `New.isAdelic_Ô` lets the local results, proved for an abstract pair `R ⊆ A` with
 `New.IsAdelic R`, be applied to the integral finite adeles `New.Ô E` of a CM field `E` with
-`New.HasPrimitiveRoot5040 E`.
+`HasEnoughRootsOfUnity E 5040`.
 -/
 
-/-- The integral finite adeles of a CM field `E` with `HasPrimitiveRoot5040 E` have the properties
-collected in `IsAdelic`. -/
+/-- The integral finite adeles of a CM field `E` with `HasEnoughRootsOfUnity E 5040` have the
+properties collected in `IsAdelic`. -/
 instance New.isAdelic_Ô {E : Type*} [Field E] [NumberField E] [NumberField.IsCMField E]
-    [HasPrimitiveRoot5040 E] : IsAdelic (Ô E) where
+    [HasEnoughRootsOfUnity E 5040] : IsAdelic (Ô E) where
   isOpen_isCompact := ⟨isOpen_Ô, isCompact_Ô⟩
   isValuationPair := isValuationPair_Ô
   exists_skew_unit := by
     -- the integers `i` and `τ` of `E` keep their relations in the finite adeles
     obtain ⟨i, τ, hi_sq, hi_star, hτ, -⟩ :=
-      HasPrimitiveRoot5040.exists_mul_self_eq_neg_one_and_mul_star_eq_two (E := E)
+      HasEnoughRootsOfUnity.exists_mul_self_eq_neg_one_and_mul_star_eq_two (E := E)
     refine ⟨algebraMap E (𝔸f E) i, coe_mem_Ô i, algebraMap E (𝔸f E) τ, coe_mem_Ô τ, ?_⟩
     simp only [neg_mul, star_algebraMap_finAdele]
     norm_cast
@@ -298,11 +309,8 @@ and the point. On a compact set `K`, the functions `ψ γ` agree with `ψ k` for
 lemma eventually_eqOn_of_isLocallyConstant_uncurry {ψ : Γ → X → Z}
     (hψ : IsLocallyConstant ψ.uncurry) {K : Set X} (hK : IsCompact K) (k : Γ) :
     ∀ᶠ γ : Γ in nhds k, ∀ x ∈ K, ψ γ x = ψ k x := by
-  refine hK.eventually_forall_of_forall_eventually fun x _ ↦ ?_
-  have hψ_k : IsLocallyConstant fun z : Γ × X ↦ ψ k z.2 :=
-    hψ.comp_continuous (f := fun z : Γ × X ↦ (k, z.2)) (by fun_prop)
-  filter_upwards [hψ.eventually_eq (k, x), hψ_k.eventually_eq (k, x)] with z h_left h_right using
-    h_left.trans h_right.symm
+  obtain ⟨_, hV, hk, h⟩ := (hψ.comp_continuous continuous_swap).exists_isOpen_forall_mem_eq hK k
+  exact (hV.eventually_mem hk).mono h
 
 /-- Let `f γ : Y → X` be a family of maps with left inverses `g γ`, both jointly continuous in the
 parameter `γ` and the point. If `φ` is locally constant, compactly supported and zero outside `s`,
@@ -434,6 +442,52 @@ end New
 
 end LocalDefs
 
+/-! ## Primitive matrices and Schwartz–Bruhat functions -/
+
+namespace New
+
+open Matrix SemilocalField schwartzBruhat
+
+variable {F : Type _} [SemilocalField F] {b n : Type} [Fintype b] [DecidableEq b]
+  [Fintype n] [DecidableEq n]
+
+/-- A square matrix over `F` is primitive over the compact open subring `O = SemilocalField.O` of
+`F` (integral, with an integral left inverse) if and only if it is integral and its determinant is a
+unit of `O`. -/
+lemma isPrimitiveMatrix_iff_int_and_unit_det {A : Matrix n n F} :
+    IsPrimitiveMatrix O A ↔ IsIntMatrix O A ∧ IsIntegralUnit A.det :=
+  -- The determinant of an integral left inverse inverts `A.det`; conversely, if `c * A.det = 1`,
+  -- then `c` times the adjugate is an integral left inverse.
+  ⟨fun ⟨hA, L, hL, h⟩ ↦ ⟨hA, hA.det_mem, L.det, hL.det_mem, by simp [← det_mul, h]⟩,
+    fun ⟨hA, _, c, hc, h⟩ ↦
+      ⟨hA, c • A.adjugate, hA.adjugate.smul hc, by simp [adjugate_mul, smul_smul, h]⟩⟩
+
+/-- The determinant of an element of `GL n O` is a unit of `O`. -/
+lemma isIntegralUnit_det_of_mem_intGL {k : GL n F} (hk : k ∈ intGL n O) :
+    IsIntegralUnit k.val.det :=
+  (isPrimitiveMatrix_iff_int_and_unit_det.1 ⟨hk.isIntMatrix, _, hk.isIntMatrix_inv, by simp⟩).2
+
+variable {Ψ : Matrix n b F → ℂ}
+
+omit [Fintype b] [DecidableEq n] in
+/-- If `Ψ` is locally constant with compact support in the matrices with a left inverse, then
+`y ↦ Ψ yᵀ` is locally constant with compact support in the matrices with a right inverse. -/
+lemma _root_.Membership.mem.transpose_mem_schwartzBruhat
+    (h : Ψ ∈ schwartzBruhat {y | HasLeftInv y}) :
+    (fun y : Matrix b n F ↦ Ψ yᵀ) ∈ schwartzBruhat {x : Matrix b n F | HasLeftInv xᵀ} :=
+  schwartzBruhat.comp h transpose transpose_transpose fun _ hx ↦ hx
+
+omit [DecidableEq n] in
+/-- A locally constant function that vanishes off the primitive matrices has compact support and
+vanishes off the matrices with a left inverse. -/
+lemma schwartzBruhat.mem_of_support_isPrimitiveMatrix (h : IsLocallyConstant Ψ)
+    (hs : ∀ y : Matrix n b F, Ψ y ≠ 0 → IsPrimitiveMatrix O y) :
+    Ψ ∈ schwartzBruhat {y | HasLeftInv y} :=
+  ⟨h, isCompact_O.matrix.closure_of_subset fun y hy ↦ (hs y hy).1,
+    fun y hy ↦ (hs y hy).hasLeftInv⟩
+
+end New
+
 /-!
 ## Finite products of completions
 
@@ -466,19 +520,9 @@ noncomputable instance : SemilocalField (LocProd P) where
   isOpen_O := isOpen_set_pi Set.finite_univ fun i _ ↦ isOpen_integer (LocField i.val)
   isTopologicallyNilpotent_ϖ :=
     tendsto_pi_nhds.mpr fun i ↦ tendsto_zero_pow_of_v_lt_one (by simp +decide)
-  isValuationPair a b := by
-    -- the idempotent `e` and the two multipliers `y` and `z` are chosen componentwise
-    have h_local (i : P) : ∃ e ∈ LocInt i.val, ∃ y ∈ LocInt i.val, ∃ z ∈ LocInt i.val,
-        e * e = e ∧ y * (a i - e * (a i - b i)) = a i ∧ z * (a i - e * (a i - b i)) = b i := by
-      obtain ⟨e, he_idem, he_le⟩ := isValuationPair_valuationSubring (LocInt i.val) (a i) (b i)
-      simp only [sup_le_iff, Submodule.span_singleton_le_iff_mem, Submodule.mem_span_singleton]
-        at he_le
-      obtain ⟨⟨y, hy⟩, z, hz⟩ := he_le
-      exact ⟨e, e.prop, y, y.prop, z, z.prop, he_idem, hy, hz⟩
-    choose e he_mem y hy_mem z hz_mem he_idem hy hz using h_local
-    refine ⟨⟨e, fun i _ ↦ he_mem i⟩, funext he_idem, ?_⟩
-    simp only [sup_le_iff, Submodule.span_singleton_le_iff_mem, Submodule.mem_span_singleton]
-    exact ⟨⟨⟨y, fun i _ ↦ hy_mem i⟩, funext hy⟩, ⟨z, fun i _ ↦ hz_mem i⟩, funext hz⟩
+  isValuationPair := by
+    rw [Subring.copy_eq, isValuationPair_iff]
+    exact Subring.IsValuationPair.pi fun i ↦ (LocInt i.val).isValuationPair_toSubring
 
 /-- An element of the product of the completions at `P` lies in the ring of integers `O` exactly
 when each of its components has valuation at most `1`. -/
@@ -494,7 +538,7 @@ open ENNReal
 
 /-- The ideal zeta sum ∑ [R : I]^(−s) over the ideals I of finite index in R, for a natural
 number s, with values in [0, ∞]. -/
-noncomputable def New.idealZeta {A : Type} [CommRing A] (R : Subring A) (s : ℕ) : ℝ≥0∞ :=
-  ∑' I : {I : Ideal R // I.cardQuot ≠ 0}, (I.val.cardQuot : ℝ≥0∞)⁻¹ ^ s
+noncomputable abbrev New.idealZeta {A : Type} [CommRing A] (R : Subring A) (s : ℕ) : ℝ≥0∞ :=
+  Module.submoduleZeta R R s
 
 end IdealZeta

@@ -5,6 +5,10 @@ import Mathlib.Analysis.Matrix.Order
 import Mathlib.LinearAlgebra.Matrix.FiniteDimensional
 import Mathlib.RingTheory.MvPolynomial.EulerIdentity
 import Mathlib.Topology.Algebra.Group.Matrix
+import TauCeti.Analysis.HeisenbergModel.Fock.ComplexLinearPart
+import TauCeti.Analysis.Matrix.L2OpNorm
+import TauCeti.LinearAlgebra.Matrix.Block
+import TauCeti.RingTheory.MvPolynomial.PoincareLemma
 public import Lib.Weil.Fock.PolynomialVectors
 public import Lib.DiscreteSeries.Theta.FockDualPair
 public import Lib.Weil.DualPair.Kronecker
@@ -14,6 +18,7 @@ import Lib.DiscreteSeries.Haar.TotalMass
 import Lib.General.Analysis.HolomorphicIntegrals
 import Lib.General.LinearAlgebra.MatricesNearIdentity
 import Lib.General.Measure.HaarModulus
+public import TauCeti.RingTheory.MvPolynomial.Homogeneous.PDeriv
 
 /-!
 # Harmonic matrix coefficients of the Weil representation and oscillator pairs on matrices
@@ -62,6 +67,11 @@ the coefficients between harmonic polynomials. Source: M. G. Davidson, The harmo
 of U(p,q) and its connection with the generalized unit disk, Pacific J. Math. 129 (1987), §1 and
 Prop. 2.2; G. B. Folland, Harmonic Analysis in Phase Space (1989), ch. 1, 4; H. Reiter, Metaplectic
 Groups and Segal Algebras, LNM 1382 (1989).
+
+## References
+
+* [Davidson, *The harmonic representation of U(p,q) and its connection with the generalized unit
+  disk* (Theorem 1.12, p. 40)][davidson1987]
 -/
 
 @[expose] public section
@@ -87,6 +97,15 @@ on the positive and negative coordinates and ū the entrywise conjugate of u (wr
 noncomputable def complexLinearPart : Matrix ι ι ℂ :=
   posProj ε * u * posProj ε + posProj (-ε) * (u : Matrix ι ι ℂ)ᴴᵀ * posProj (-ε)
 
+/-- Because `posProj (-ε)` is the diagonal projection onto indices where `ε i = -1`,
+`complexLinearPart u` coincides with `TauCeti.Fock.complexLinearPart ε u`. -/
+private lemma complexLinearPart_eq_library :
+    complexLinearPart u = TauCeti.Fock.complexLinearPart ε (u : Matrix ι ι ℂ) := by
+  have neg : posProj (-ε) = diagonal (fun i ↦ if ε i = -1 then (1 : ℂ) else 0) := by
+    simp [posProj, neg_eq_iff_eq_neg]
+  rw [complexLinearPart, neg, TauCeti.Fock.complexLinearPart_eq]
+  rfl
+
 /-- The entry of `complexLinearPart u` at (i, j) is u_ij if both signs are positive, its conjugate
 if both are negative, and zero if the signs differ. -/
 lemma complexLinearPart_apply (i j : ι) :
@@ -94,66 +113,52 @@ lemma complexLinearPart_apply (i j : ι) :
       if ε i = ε j then
         (if ε i = 1 then (u : Matrix ι ι ℂ) i j else star ((u : Matrix ι ι ℂ) i j))
       else 0 := by
-  obtain hi | hi := units_eq_one_or (ε i) <;> obtain hj | hj := units_eq_one_or (ε j) <;>
-    simp [complexLinearPart, posProj, hi, hj]
-
-/-- The determinant of `complexLinearPart u` is the conjugate of the determinant of the negative
-block of u (`New.Fock.realMultiplier`) times the principal minor of u on the indices whose sign is
-not −1, that is, the determinant of the positive block. -/
-lemma det_complexLinearPart :
-    (complexLinearPart u).det =
-      realMultiplier u * principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ¬ε i = -1 := by
-  have h_block (i : ι) (hi : ¬ε i = -1) (j : ι) (hj : ε j = -1) : complexLinearPart u i j = 0 := by
-    simp [complexLinearPart_apply, hj, hi]
-  rw [twoBlockTriangular_det _ _ h_block, realMultiplier, principalMinor, principalMinor,
-    RingHom.map_det]
-  congr 2 <;> ext ⟨i, hi⟩ ⟨j, hj⟩
-  · simp [toSquareBlockProp, complexLinearPart_apply, hi, hj]
-  · simp [toSquareBlockProp, complexLinearPart_apply, units_ne_iff_eq_neg.1 hi,
-      units_ne_iff_eq_neg.1 hj]
-
-/-- For u in U(ε), the conjugate `realMultiplier u` of the determinant of the negative block of u is
-not zero. -/
-lemma realMultiplier_ne_zero : realMultiplier u ≠ 0 := fun h_zero ↦ by
-  -- The cocycle identity at `(u, u)` writes `1` as a product with the factor `realMultiplier u`.
-  simpa [realAction, h_zero] using (realAction ε).cocycle u u
+  rw [complexLinearPart_eq_library]
+  exact TauCeti.Fock.complexLinearPart_apply ε _ i j
 
 /-- The matrix `complexLinearPart u` is invertible, since both diagonal blocks of u are. -/
-noncomputable instance : Invertible (complexLinearPart u) :=
-  invertibleOfIsUnitDet (complexLinearPart u) <| by
-    have h_pos : principalMinor (u : Matrix ι ι ℂ) (fun i : ι ↦ ¬ε i = -1) =
-        (u : Matrix ι ι ℂ).det * realMultiplier u := U.principalMinor_compl u
-    rw [det_complexLinearPart, h_pos]
-    simp [realMultiplier_ne_zero, GeneralLinearGroup.det_ne_zero]
+lemma isUnit_complexLinearPart : IsUnit (complexLinearPart u) := by
+  rw [complexLinearPart_eq_library]
+  exact TauCeti.Fock.isUnit_complexLinearPart ε (toTauCetiUnitary u)
+
+noncomputable instance : Invertible (complexLinearPart u) := (isUnit_complexLinearPart u).invertible
 
 omit [DecidableEq ι] in
-/-- Induction for polynomials P with ∂_i∂_j P = 0 whenever r(i, j). A subspace S contains all of
-them if it contains 1 and contains X_j P whenever P ∈ S and ∂_i P = 0 for all i with r(i, j). -/
-lemma harmonic_induction {r : Rel ι ι} (S : Submodule ℂ (MvPolynomial ι ℂ)) (h_one : 1 ∈ S)
+/-- Degree-`n` homogeneous component step of `harmonic_induction`: by induction on `n` and Euler's
+identity, every homogeneous component of a polynomial `P` annihilated by `∂_i ∂_j` for `r i j`
+lies in `S`. -/
+private lemma homogeneousComponent_mem_of_harmonic {K : Type*} [Field K] [CharZero K] {r : Rel ι ι}
+    (S : Submodule K (MvPolynomial ι K)) (h_one : 1 ∈ S)
     (h_mul : ∀ j : ι, ∀ P ∈ S, (∀ i : ι, r i j → pderiv i P = 0) → X j * P ∈ S)
-    (P : MvPolynomial ι ℂ) (hP : ∀ i j : ι, r i j → pderiv i (pderiv j P) = 0) : P ∈ S := by
-  have h_comm (j : ι) (m : ℕ) (R : MvPolynomial ι ℂ) :
-      pderiv j (homogeneousComponent (m + 1) R) = homogeneousComponent m (pderiv j R) := by
-    simp [MvPolynomial.ext_iff, coeff_pderiv, coeff_homogeneousComponent]
-  -- It suffices to treat the homogeneous components, by induction on the degree. Euler's identity
-  -- writes the component of degree `n + 1` through those of degree `n` of the derivatives.
-  have h_comp (n : ℕ) : homogeneousComponent n P ∈ S := by
-    induction n generalizing P with
-    | zero => simpa [C_eq_smul_one] using S.smul_mem _ h_one
-    | succ n ih =>
-      have h_euler : ((n + 1 : ℕ) : ℂ) • homogeneousComponent (n + 1) P =
-          ∑ j : ι, X j * homogeneousComponent n (pderiv j P) := by
-        simp [← h_comm, (homogeneousComponent_mem (n + 1) P).sum_X_mul_pderiv,
-          ← Nat.cast_smul_eq_nsmul ℂ]
-      rw [← S.smul_mem_iff (NeZero.natCast_ne (n + 1) ℂ), h_euler]
-      have h_deriv (j i k : ι) (hik : r i k) : pderiv i (pderiv k (pderiv j P)) = 0 := by
-        rw [pderiv_comm k j, pderiv_comm i j, hP i k hik, map_zero]
-      refine sum_mem fun j _ ↦ h_mul j _ (ih _ (h_deriv j)) fun i hij ↦ ?_
-      cases n <;> simp [h_comm, hP i j hij]
-  rw [← P.sum_homogeneousComponent]
-  exact sum_mem fun n _ ↦ h_comp n
+    (n : ℕ) (P : MvPolynomial ι K) (hP : ∀ i j : ι, r i j → pderiv i (pderiv j P) = 0) :
+    homogeneousComponent n P ∈ S := by
+  induction n generalizing P with
+  | zero => simpa [C_eq_smul_one] using S.smul_mem _ h_one
+  | succ n ih =>
+    have h_euler : ((n + 1 : ℕ) : K) • homogeneousComponent (n + 1) P =
+        ∑ j : ι, X j * homogeneousComponent n (pderiv j P) := by
+      simp [homogeneousComponent_pderiv, (homogeneousComponent_mem (n + 1) P).sum_X_mul_pderiv,
+        ← Nat.cast_smul_eq_nsmul K]
+    rw [← S.smul_mem_iff (NeZero.natCast_ne (n + 1) K), h_euler]
+    have h_deriv (j i k : ι) (hik : r i k) : pderiv i (pderiv k (pderiv j P)) = 0 := by
+      rw [pderiv_comm k j, pderiv_comm i j, hP i k hik, map_zero]
+    refine sum_mem fun j _ ↦ h_mul j _ (ih _ (h_deriv j)) fun i hij ↦ ?_
+    cases n <;> simp [← homogeneousComponent_pderiv, hP i j hij]
 
-variable {κ : Sort*} {d : ι → κ}
+omit [DecidableEq ι] in
+/-- Induction for polynomials P over a field K of characteristic zero with ∂_i∂_j P = 0 whenever
+r(i, j). A subspace S contains all of them if it contains 1 and contains X_j P whenever P ∈ S and
+∂_i P = 0 for all i with r(i, j). -/
+lemma harmonic_induction {K : Type*} [Field K] [CharZero K] {r : Rel ι ι}
+    (S : Submodule K (MvPolynomial ι K)) (h_one : 1 ∈ S)
+    (h_mul : ∀ j : ι, ∀ P ∈ S, (∀ i : ι, r i j → pderiv i P = 0) → X j * P ∈ S)
+    (P : MvPolynomial ι K) (hP : ∀ i j : ι, r i j → pderiv i (pderiv j P) = 0) : P ∈ S := by
+  -- It suffices to treat the homogeneous components, by induction on the degree.
+  rw [← P.sum_homogeneousComponent]
+  exact sum_mem fun n _ ↦ homogeneousComponent_mem_of_harmonic S h_one h_mul n P hP
+
+variable {κ : Sort*} {d : ι → κ} (hd : ∀ i j : ι, d i ≠ d j → (u : Matrix ι ι ℂ) i j = 0)
+include hd
 
 /-- Let u in U(ε) be block diagonal for the labels d, and let C = `New.Fock.complexLinearPart` u be
 the matrix P₊uP₊ + P₋ūP₋, where P₊, P₋ project on the coordinates with εᵢ = 1 and εᵢ = −1 and ū is
@@ -161,8 +166,7 @@ the entrywise conjugate of u. If ∂_k Q = 0 for all k with d_k = d_i and ε_k �
 v_{∂_i P}⟩ = ∑_k conj(C_ki) ⟨v_{X_k Q}, ω₀(u) v_P⟩. Here `fockMatrixCoeff u Q P` is ⟨v_Q, ω₀(u)
 v_P⟩, a coefficient of the Weil representation ω₀, and v_P = `polyVector ε P` is the Fock vector of
 P. -/
-lemma fockMatrixCoeff_pderiv (hd : ∀ i j : ι, d i ≠ d j → (u : Matrix ι ι ℂ) i j = 0)
-    (P : MvPolynomial ι ℂ) {Q : MvPolynomial ι ℂ} {i : ι}
+lemma fockMatrixCoeff_pderiv (P : MvPolynomial ι ℂ) {Q : MvPolynomial ι ℂ} {i : ι}
     (hQ : ∀ k : ι, d k = d i → ε k ≠ ε i → pderiv k Q = 0) :
     fockMatrixCoeff u Q (pderiv i P) =
       ∑ k : ι, star (complexLinearPart u k i) * fockMatrixCoeff u (X k * Q) P := by
@@ -195,42 +199,39 @@ positive and negative coordinates and ū the entrywise conjugate of u. If ∂_i 
 d_i = d_j and ε_i ≠ ε_j, then ⟨v_{X_j Q}, ω₀(u) v_P⟩ = ∑_i conj(A_ij) ⟨v_Q, ω₀(u) v_{∂_i P}⟩. Here
 `fockMatrixCoeff u Q P` is the Weil-representation coefficient ⟨v_Q, ω₀(u) v_P⟩, and conj(A_ij) is
 written as the entry (j, i) of the inverse of the conjugate transpose. -/
-lemma fockMatrixCoeff_X_mul (hd : ∀ i j : ι, d i ≠ d j → (u : Matrix ι ι ℂ) i j = 0)
-    (P : MvPolynomial ι ℂ) {Q : MvPolynomial ι ℂ} {j : ι}
+lemma fockMatrixCoeff_X_mul (P : MvPolynomial ι ℂ) {Q : MvPolynomial ι ℂ} {j : ι}
     (hQ : ∀ i : ι, d i = d j → ε i ≠ ε j → pderiv i Q = 0) :
     fockMatrixCoeff u (X j * Q) P =
       ∑ i : ι, (complexLinearPart u)ᴴ⁻¹ j i * fockMatrixCoeff u Q (pderiv i P) := by
   -- Solve the equations `fockMatrixCoeff_pderiv` for the indices with the label and sign of `j`.
   let w (k : ι) : ℂ := fockMatrixCoeff u (X k * Q) P
-  let b (i : ι) : Prop := d i = d j ∧ ε i = ε j
-  have h_row (i : ι) (hi : b i) :
+  let s : Set ι := {k | d k = d j ∧ ε k = ε j}
+  have h_row (i : ι) (hi : i ∈ s) :
       ((complexLinearPart u)ᴴ *ᵥ w) i = fockMatrixCoeff u Q (pderiv i P) := by
     obtain ⟨hi_label, hi_sign⟩ := hi
     rw [fockMatrixCoeff_pderiv u hd P fun k hk_label hk_sign ↦
       hQ k (hk_label.trans hi_label) (hk_sign.trans_eq hi_sign)]
     simp [mulVec, dotProduct, w]
-  -- The indices that are not in `b` do not enter row `j` of the inverse: `(complexLinearPart u)ᴴ`
-  -- is block triangular for `b`, with the order `False < True` on propositions.
-  let := Prop.linearOrder
-  have h_block : (complexLinearPart u)ᴴ.BlockTriangular b := fun i k hik ↦ by
-    obtain ⟨⟨hi_label, hi_sign⟩, hk⟩ : b i ∧ ¬b k := by simpa [lt_iff_le_not_ge] using hik.not_ge
-    by_cases h_label : d k = d i
-    · have h_sign : ε k ≠ ε i := fun h_eq ↦ hk ⟨h_label.trans hi_label, h_eq.trans hi_sign⟩
-      simp [complexLinearPart_apply, h_sign]
-    · simp [complexLinearPart_apply, hd k i h_label]
-  have h_zero (i : ι) (hi : ¬b i) : (complexLinearPart u)ᴴ⁻¹ j i = 0 :=
-    blockTriangular_inv_of_blockTriangular h_block (by simp [b, lt_iff_le_not_ge, hi])
+  -- `(complexLinearPart u)ᴴ` has no entries from columns outside `s` to rows in `s`, so
+  -- neither does its inverse.
+  have h_zero (i : ι) (hi : i ∉ s) : (complexLinearPart u)ᴴ⁻¹ j i = 0 :=
+    (complexLinearPart u)ᴴ.inv_apply_eq_zero_of_notMem_of_mem (s := sᶜ) (fun k l hk hl ↦ by
+      obtain ⟨hk_label, hk_sign⟩ : d k = d j ∧ ε k = ε j := by simpa [s] using hk
+      by_cases h_label : d l = d k
+      · have h_sign : ε l ≠ ε k := fun h ↦ hl ⟨h_label.trans hk_label, h.trans hk_sign⟩
+        simp [complexLinearPart_apply, h_sign]
+      · simp [complexLinearPart_apply, hd l k h_label]) (by simp [s]) hi
   calc w j = ((complexLinearPart u)ᴴ⁻¹ *ᵥ (complexLinearPart u)ᴴ *ᵥ w) j := by simp
     _ = ∑ i : ι, (complexLinearPart u)ᴴ⁻¹ j i * fockMatrixCoeff u Q (pderiv i P) := by
       refine sum_congr rfl fun i _ ↦ ?_
-      by_cases hi : b i <;> simp [h_row, h_zero, hi]
+      by_cases hi : i ∈ s <;> simp [h_row, h_zero, hi]
 
 /-- Let u in U(ε) be block diagonal for the labels d, and let P be killed by ∂_i∂_j whenever
 d_i = d_j and ε_i ≠ ε_j. Then ⟨v_1, ω₀(u) v_P⟩ = (det z)⁻¹ ⟨v_1, v_P⟩. Here ω₀ is the Weil
 representation, v_P = `polyVector ε P` is the Fock vector of P (v_1 is the vacuum), and z is the
 negative block of u (its determinant is the `principalMinor`). -/
-lemma fockMatrixCoeff_one_left (hd : ∀ i j : ι, d i ≠ d j → (u : Matrix ι ι ℂ) i j = 0)
-    (P : MvPolynomial ι ℂ) (hP : ∀ i j : ι, d i = d j → ε i ≠ ε j → pderiv i (pderiv j P) = 0) :
+lemma fockMatrixCoeff_one_left (P : MvPolynomial ι ℂ)
+    (hP : ∀ i j : ι, d i = d j → ε i ≠ ε j → pderiv i (pderiv j P) = 0) :
     fockMatrixCoeff u 1 P =
       (principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ε i = -1)⁻¹ *
         fockInner (polyVector ε 1) (polyVector ε P) := by
@@ -265,9 +266,12 @@ Then ⟨v_Q, ω₀(u) v_P⟩ = (det z)⁻¹ ⟨v_Q′, v_P⟩. Here v_P = `polyV
 z is the block of u on the coordinates with εᵢ = −1 (its determinant is the `principalMinor`), and
 Q′ = `linSubst A Q` is Q after the substitution X_j ↦ Σ_i A_ij X_i, with A = C⁻¹ for
 C = `New.Fock.complexLinearPart` u = P₊uP₊ + P₋ūP₋ (P₊, P₋ the projections on the positive and
-negative coordinates, ū the entrywise conjugate). -/
-lemma fockMatrixCoeff_eq_fockInner (hd : ∀ i j : ι, d i ≠ d j → (u : Matrix ι ι ℂ) i j = 0)
-    (Q : MvPolynomial ι ℂ) (hQ : ∀ i j : ι, d i = d j → ε i ≠ ε j → pderiv i (pderiv j Q) = 0)
+negative coordinates, ū the entrywise conjugate).
+
+This is a special case of [Davidson, *The harmonic representation of U(p,q) and its connection
+with the generalized unit disk* (Proposition 2.2, p. 41)][davidson1987]. -/
+lemma fockMatrixCoeff_eq_fockInner (Q : MvPolynomial ι ℂ)
+    (hQ : ∀ i j : ι, d i = d j → ε i ≠ ε j → pderiv i (pderiv j Q) = 0)
     (P : MvPolynomial ι ℂ) (hP : ∀ i j : ι, d i = d j → ε i ≠ ε j → pderiv i (pderiv j P) = 0) :
     fockMatrixCoeff u Q P =
       (principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ε i = -1)⁻¹ *
@@ -313,7 +317,7 @@ The dual pair U(ε) × U(ε′) acts on the Fock space `New.Fock.fockSpace` of R
 namespace New.Fock
 
 open MvPolynomial Matrix ComplexOrder Kronecker MatrixOrder Fintype Norms.L2Operator
-  Algebra.TensorProduct NonUnitalStarAlgHom Heisenberg.IsVacuum
+  Heisenberg.IsVacuum
 
 variable {R C : Type} [Fintype R] [DecidableEq R] [Fintype C] [DecidableEq C] (ε : R → ℤˣ)
   (ε' : C → ℤˣ)
@@ -338,21 +342,9 @@ lemma coe_pairHom (g : USign ε') (h : USign ε) :
 lemma norm_pairHom_le (g : USign ε') (h : USign ε) :
     ‖(pairHom ε ε' (g, h) : Matrix (R × C) (R × C) ℂ)‖ ≤
       ‖(g : Matrix C C ℂ)‖ * ‖(h : Matrix R R ℂ)‖ := by
-  -- The matrix is `(1 ⊗ₖ g⁻¹ᵀ) * (h ⊗ₖ 1)`. Both factors are values of star algebra homomorphisms
-  -- between C⋆-algebras, which do not increase the norm.
-  let k : TensorProduct ℂ (Matrix R R ℂ) (Matrix C C ℂ) →⋆ₐ[ℂ] Matrix (R × C) (R × C) ℂ :=
-    (kroneckerStarAlgEquiv R C ℂ).toStarAlgHom
-  let left : Matrix R R ℂ →⋆ₐ[ℂ] Matrix (R × C) (R × C) ℂ := k.comp ⟨includeLeft, by simp⟩
-  let right : (Matrix C C ℂ)ᵐᵒᵖ →⋆ₐ[ℂ] Matrix (R × C) (R × C) ℂ :=
-    k.comp ⟨includeRight.comp (transposeAlgEquiv C ℂ ℂ).symm.toAlgHom, fun x ↦ by
-      simp [star_eq_conjTranspose, conjTranspose, transpose_map]⟩
-  have h_prod : (pairHom ε ε' (g, h) : Matrix (R × C) (R × C) ℂ) =
-      right (.op (g⁻¹ : USign ε')) * left h := by
-    change _ = (1 ⊗ₖ ((g⁻¹ : USign ε') : Matrix C C ℂ)ᵀ) * ((h : Matrix R R ℂ) ⊗ₖ 1)
-    simp [← mul_kronecker_mul, coe_pairHom]
-  calc _ ≤ ‖right (.op (g⁻¹ : USign ε'))‖ * ‖left h‖ := by grw [h_prod, norm_mul_le]
-    _ ≤ ‖(g : Matrix C C ℂ)‖ * ‖(h : Matrix R R ℂ)‖ := by
-      grw [norm_apply_le right, norm_apply_le left, MulOpposite.norm_op, U.norm_inv]
+  rw [coe_pairHom]
+  refine (l2_opNorm_kronecker_le _ _).trans_eq ?_
+  rw [l2_opNorm_transpose, ← Matrix.coe_units_inv, ← Subgroup.coe_inv, U.norm_inv, mul_comm]
 
 variable {ε : R → ℤˣ} {ε' : C → ℤˣ} (f : USign ε →* USign ε') (γ : ℤ)
 

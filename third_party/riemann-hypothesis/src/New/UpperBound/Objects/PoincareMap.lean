@@ -1,12 +1,10 @@
 module
 
-import TauCeti.Topology.Algebra.Group.Units
-import TauCeti.Topology.Instances.Matrix
+public import TauCeti.NumberTheory.ModularForms.ThetaLift.PoincareMap
 public import New.UpperBound.Seesaw.EdgePairEvaluation
 public import Lib.Weil.Periods.BesselIntegral
 public import Lib.Weil.Periods.Equivariant
 import Lib.General.Measure.IntegralOperators
-import Lib.Adelic.Hecke.ClassSums
 
 /-!
 # The Poincaré map
@@ -40,69 +38,45 @@ open MeasureTheory ComplexConjugate
 noncomputable section
 namespace New
 
-section Riesz
-variable {M F : Type*} [AddCommGroup M] [Module ℂ M] [NormedAddCommGroup F] [InnerProductSpace ℂ F]
-  [FiniteDimensional ℂ F]
-
-/-- The linear map that sends `x` to the vector representing the conjugate linear form `B x`,
-given by the adjoint of the linear form `conj ∘ B x` evaluated at `1`. -/
-def rieszMap (B : M →ₗ[ℂ] F →ₗ⋆[ℂ] ℂ) : M →ₗ[ℂ] F :=
-  LinearMap.applyₗ (1 : ℂ) ∘ₗ LinearMap.adjoint.toLinearMap ∘ₛₗ
-    B.compr₂ₛₗ (starLinearEquiv ℂ).toLinearMap
-
-/-- The inner product of `y` with `rieszMap B x` is `B x y`. -/
-lemma inner_rieszMap (B : M →ₗ[ℂ] F →ₗ⋆[ℂ] ℂ) (x : M) (y : F) :
-    inner ℂ y (rieszMap B x) = B x y := by
-  simpa [rieszMap] using
-    LinearMap.adjoint_inner_right ((B.compr₂ₛₗ (starLinearEquiv ℂ).toLinearMap) x) y 1
-
-end Riesz
-
-namespace Space
+namespace Space.Form
 variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] {s : n → ℤˣ}
   {V : Space E n s} {e : GInf E s → ℂ}
 
-/-- Pointwise evaluation of the sum of two automorphic forms. -/
-lemma Form.add_apply (y z : V.Form e) (x : G E s) : (y + z) x = y x + z x := rfl
-
-/-- Pointwise evaluation of the scalar multiplication of an automorphic form by a complex scalar. -/
-lemma Form.smul_apply (c : ℂ) (y : V.Form e) (x : G E s) : (c • y) x = c * y x := rfl
-
 /-- The sum of the right translates of a form `z` under the chosen representatives of
 `K / (J ∩ K)`, for subgroups `J` and `K` of the finite adelic group. -/
-def Form.levelTrace (J K : Subgroup (Gf E n)) [Fintype (K ⧸ J.subgroupOf K)] (z : V.Form e) :
+def levelTrace (J K : Subgroup (Gf E n)) [Fintype (K ⧸ J.subgroupOf K)] (z : V.Form e) :
     V.Form e :=
   ∑ q : K ⧸ J.subgroupOf K, V.formRep e q.out z
 
 /-- The value of `z.levelTrace J K` at `x` is the sum, over the cosets `q` in `K ⧸ J.subgroupOf K`,
 of `z (x * (1, q.out))`. This is the value of `z` at `x` translated on the right by the chosen
 representative of `q`. -/
-lemma Form.levelTrace_apply (J K : Subgroup (Gf E n)) [Fintype (K ⧸ J.subgroupOf K)]
+lemma levelTrace_apply (J K : Subgroup (Gf E n)) [Fintype (K ⧸ J.subgroupOf K)]
     (z : V.Form e) (x : G E s) :
-    z.levelTrace J K x = ∑ q : K ⧸ J.subgroupOf K, z (x * (1, (q.out : Gf E n))) := by
-  exact (congrFun (Submodule.coe_sum ..) x).trans (Finset.sum_apply ..)
+    z.levelTrace J K x = ∑ q : K ⧸ J.subgroupOf K, z (x * (1, (q.out : Gf E n))) :=
+  (congrFun (Submodule.coe_sum ..) x).trans (Finset.sum_apply ..)
+
+section LevelTrace
+
+variable {J : Subgroup (Gf E n)} (K : Subgroup (Gf E n)) [Fintype (K ⧸ J.subgroupOf K)]
 
 /-- If a form `z` is right invariant under `J`, then the sum of its translates under
 representatives of `K / (J ∩ K)` is right invariant under `K`. -/
-lemma Form.hasLevel_levelTrace {J : Subgroup (Gf E n)} (K : Subgroup (Gf E n))
-    [Fintype (K ⧸ J.subgroupOf K)] {z : V.Form e} (hz : HasLevel z J) :
+lemma hasLevel_levelTrace {z : V.Form e} (hz : HasLevel z J) :
     HasLevel (z.levelTrace J K) K := by
+  let ρ := (V.formRep e).comp K.subtype
+  have h_fixed (h : J.subgroupOf K) : ρ h z = z :=
+    Subtype.ext (funext (hz h h.property))
   intro k hk x
-  rw [levelTrace_apply, levelTrace_apply]
-  -- Left multiplication by `k` permutes the cosets of `J ∩ K` in `K` (`sum_mul_out`).
-  let i : K →* G E s := (MonoidHom.inr (GInf E s) (Gf E n)).comp K.subtype
-  have h_inv (a j : K) (hj : j ∈ J.subgroupOf K) : z (x * i (a * j)) = z (x * i a) := by
-    rw [map_mul, ← mul_assoc]
-    exact hz j hj (x * i a)
-  have h_sum := sum_mul_out (J.subgroupOf K) (fun a : K ↦ z (x * i a)) h_inv (⟨k, hk⟩ : K)
-  simp only [map_mul, ← mul_assoc] at h_sum
-  simpa only [i, MonoidHom.comp_apply, MonoidHom.inr_apply, Subgroup.subtype_apply] using h_sum
+  have h_trace : V.formRep e k (z.levelTrace J K) = z.levelTrace J K := by
+    simpa only [Representation.relNorm_apply, levelTrace, ρ, MonoidHom.comp_apply,
+      Subgroup.coe_subtype] using Representation.relNorm_apply_eq_self ρ h_fixed ⟨k, hk⟩
+  exact congrArg (fun w : V.Form e ↦ w x) h_trace
 
 /-- Let `y` be a form of level `K` and `z` any form. The integral against `y` of the sum of the
 translates of `z` under representatives of `K / (J ∩ K)` is `[K : J ∩ K]` times the integral of
 `z · y`, both over the quotient of `G` by its rational points. -/
-lemma Form.integral_levelTrace_mul {J : Subgroup (Gf E n)} (K : Subgroup (Gf E n))
-    [Fintype (K ⧸ J.subgroupOf K)] {e' : GInf E s → ℂ} (z : V.Form e) {y : V.Form e'}
+lemma integral_levelTrace_mul {e' : GInf E s → ℂ} (z : V.Form e) {y : V.Form e'}
     (hy : HasLevel y K) :
     ∫ x : G E s, z.levelTrace J K x * y x ∂V.quotMeasure =
       J.relIndex K * ∫ x : G E s, z x * y x ∂V.quotMeasure := by
@@ -119,7 +93,9 @@ lemma Form.integral_levelTrace_mul {J : Subgroup (Gf E n)} (K : Subgroup (Gf E n
   rw [integral_finsetSum _ fun q _ ↦ h_int q.out]
   simp [h_term, Subgroup.relIndex, Subgroup.index]
 
-end Space
+end LevelTrace
+
+end Space.Form
 
 namespace Grading
 variable {E ι X : Type} [Field E] [CMType E] [WeilData E] [Fintype ι] [DecidableEq ι] [Fintype X]
@@ -151,37 +127,21 @@ lemma isEquivariant_sourceFn (φ : D.SourceForm) :
     (D.gradingY 0).IsEquivariant ((D.gradingY 0).sourceFn t φ.val) :=
   (D.gradingY 0).isEquivariant_sourceFn (odd_two_mul_add_one D.ϱ) t φ.val
 
-/-- The Bessel period `∫_{[R₀]} 𝒲_φ (r) conj (y (r g)) dr`, linear in the source form `φ` and
-conjugate linear in the form `y` on `Y₀`. Here `g` is an archimedean point of `G₀`, and `𝒲_φ` is
-formed with the linear form `t`. -/
-def besselPeriod : D.SourceForm →ₗ[ℂ] D.principalForms (D.spaceY 0) →ₗ⋆[ℂ] ℂ :=
-  have h_int (φ : D.SourceForm) (y : D.principalForms (D.spaceY 0)) : Integrable
-      (fun r : (D.gradingY 0).besselGroup ↦
-        (D.gradingY 0).sourceFn t φ.val r * conj (y.val (r.val * (g, 1))))
-      (D.gradingY 0).besselMeasure :=
-    (D.isEquivariant_sourceFn t φ).integrable_mul y.val.property.toIsAutomorphic.conj (g, 1)
-  LinearMap.mk₂'ₛₗ (RingHom.id ℂ) (starRingEnd ℂ)
-    (fun (φ : D.SourceForm) (y : D.principalForms (D.spaceY 0)) ↦
-      ∫ r : (D.gradingY 0).besselGroup, (D.gradingY 0).sourceFn t φ.1 r * conj (y.1 (r.1 * (g, 1)))
-        ∂(D.gradingY 0).besselMeasure)
-    (fun φ ψ y ↦ by
-      simp [Grading.sourceFn_add, add_mul, integral_add (h_int φ y) (h_int ψ y)])
-    (fun c φ y ↦ by simp [Grading.sourceFn_smul, mul_assoc, integral_const_mul])
-    (fun φ y y' ↦ by
-      simp [Space.Form.add_apply, mul_add, integral_add (h_int φ y) (h_int φ y')])
-    (fun c φ y ↦ by
-      simp [Space.Form.smul_apply, mul_left_comm _ (conj c), integral_const_mul])
+/-- Restriction of a form on `G₀` along the archimedean right translate `r ↦ r (g, 1)` of the
+Bessel subgroup `R₀(𝔸)`. -/
+def besselEval :
+    (D.spaceY 0).Form (typeKernel D.paramW (D.signsY 0)) →ₗ[ℂ]
+      ((D.gradingY 0).besselGroup → ℂ) where
+  toFun y r := y (r.val * (g, 1))
+  map_add' _ _ := rfl
+  map_smul' _ _ := rfl
 
-/-- Let `g` be an archimedean point of the unitary group `G₀` of `Y₀`, let `φ` be a source form and
-`t` a linear form on the Weyl module of its values. Let `y` be a form on `G₀` of discrete series
-type `D.paramW` and principal level `D.chosenLevel`. Then `D.besselPeriod g t φ y = ∫_{[R₀]} 𝒲_φ (r)
-conj (y (r g)) dr`. -/
-lemma besselPeriod_apply (φ : D.SourceForm) (y : D.principalForms (D.spaceY 0)) :
-    D.besselPeriod g t φ y =
-      ∫ r : (D.gradingY 0).besselGroup,
-        (D.gradingY 0).sourceFn t φ.val r * conj (y.val (r.val * (g, 1)))
-        ∂(D.gradingY 0).besselMeasure :=
-  rfl
+/-- The linear map sending a source form `φ` to its equivariant function `𝒲_φ = sourceFn t φ` on
+`R₀(𝔸)`. -/
+def besselSource : D.SourceForm →ₗ[ℂ] ((D.gradingY 0).besselGroup → ℂ) where
+  toFun φ := (D.gradingY 0).sourceFn t φ.val
+  map_add' φ ψ := funext fun r ↦ by simp [Grading.sourceFn_add]
+  map_smul' c φ := funext fun r ↦ by simp [Grading.sourceFn_smul]
 
 /-- The Poincaré map `𝒫 : 𝒜(X₀) → 𝒜(Y₀)` for an archimedean point `g` of `G₀` and a linear form
 `t`: the form `𝒫 φ` represents the Bessel period of `φ`. The measure on `[R₀]` is `besselMeasure`;
@@ -189,7 +149,11 @@ another Haar measure on `R₀(𝔸)` would multiply `𝒫` by a positive constan
 in `t`. -/
 def poincareAt (g : GInf D.E (D.signsY 0)) (t : (WeylIndex (D.X 0) D.columnCount → ℂ) →ₗ[ℂ] ℂ) :
     D.SourceForm →ₗ[ℂ] D.principalForms (D.spaceY 0) :=
-  rieszMap (D.besselPeriod g t)
+  TauCeti.poincareMapOfPeriod (μ := (D.gradingY 0).besselMeasure)
+    ((D.besselEval g).comp (D.principalForms (D.spaceY 0)).subtype)
+    (D.besselSource t)
+    fun φ y ↦ (D.isEquivariant_sourceFn t φ).integrable_mul
+      y.val.property.toIsAutomorphic.conj (g, 1)
 
 /-- The defining property of the Poincaré map `𝒫 = D.poincareAt g t`. Let `g` be an archimedean
 point of the unitary group `G₀` of `Y₀`, let `φ` be a source form and `t` a linear form on the Weyl
@@ -200,14 +164,53 @@ theorem inner_poincareAt (φ : D.SourceForm) (y : D.principalForms (D.spaceY 0))
     inner ℂ y (D.poincareAt g t φ) =
       ∫ r : (D.gradingY 0).besselGroup,
         (D.gradingY 0).sourceFn t φ.val r * conj (y.val (r.val * (g, 1)))
-        ∂(D.gradingY 0).besselMeasure := by
-  rw [poincareAt, inner_rieszMap, besselPeriod_apply]
+        ∂(D.gradingY 0).besselMeasure :=
+  TauCeti.inner_poincareMapOfPeriod (μ := (D.gradingY 0).besselMeasure)
+    ((D.besselEval g).comp (D.principalForms (D.spaceY 0)).subtype)
+    (D.besselSource t) _ φ y
+
+/-- For a form `z` on `G₀` right invariant under `J` with archimedean type conjugate to
+`D.principalForms (D.spaceY 0)`, the conjugate of its level trace to `D.chosenLevel` lies in
+`D.principalForms (D.spaceY 0)`. -/
+private def levelTraceConj {J : Subgroup (Gf D.E (D.Y 0))}
+    [Fintype (D.chosenLevel ⧸ J.subgroupOf D.chosenLevel)]
+    (z : (D.spaceY 0).Form (star (typeKernel (D.paramY 0) (D.signsY 0))))
+    (hz_level : HasLevel z J) : D.principalForms (D.spaceY 0) :=
+  ⟨conjForm (star_star _).symm (z.levelTrace J D.chosenLevel),
+    Space.mem_levelSpace_formRep_iff.2 fun k hk x ↦
+      congrArg star (Space.Form.hasLevel_levelTrace D.chosenLevel hz_level k hk x)⟩
+
+/-- Conjugating `D.levelTraceConj z hz_level` recovers the level trace `z.levelTrace J
+D.chosenLevel`. -/
+private lemma conj_levelTraceConj_apply {J : Subgroup (Gf D.E (D.Y 0))}
+    [Fintype (D.chosenLevel ⧸ J.subgroupOf D.chosenLevel)]
+    (z : (D.spaceY 0).Form (star (typeKernel (D.paramY 0) (D.signsY 0))))
+    (hz_level : HasLevel z J) (x : New.G D.E (D.signsY 0)) :
+    conj ((D.levelTraceConj z hz_level).val x) = z.levelTrace J D.chosenLevel x :=
+  Complex.conj_conj _
+
+/-- Integrating a `J`-invariant form `z` against a principal form `y'` multiplies by
+`[J_M : J ∩ J_M]` to give the Petersson inner product `⟨D.levelTraceConj z hz_level, y'⟩`. -/
+private lemma relIndex_mul_integral_eq_inner_levelTraceConj {J : Subgroup (Gf D.E (D.Y 0))}
+    [Fintype (D.chosenLevel ⧸ J.subgroupOf D.chosenLevel)]
+    (z : (D.spaceY 0).Form (star (typeKernel (D.paramY 0) (D.signsY 0))))
+    (hz_level : HasLevel z J) (y' : D.principalForms (D.spaceY 0)) :
+    J.relIndex D.chosenLevel *
+        ∫ x : New.G D.E (D.signsY 0), z x * y'.val x ∂(D.spaceY 0).quotMeasure =
+      inner ℂ (D.levelTraceConj z hz_level) y' := by
+  have h_level : HasLevel y'.val D.chosenLevel := Space.mem_levelSpace_formRep_iff.1 y'.property
+  calc J.relIndex D.chosenLevel * ∫ x, z x * y'.val x ∂(D.spaceY 0).quotMeasure
+    _ = ∫ x, z.levelTrace J D.chosenLevel x * y'.val x ∂(D.spaceY 0).quotMeasure :=
+        (z.integral_levelTrace_mul D.chosenLevel h_level).symm
+    _ = ∫ x, conj ((D.levelTraceConj z hz_level).val x) * y'.val x ∂(D.spaceY 0).quotMeasure := by
+        simp only [conj_levelTraceConj_apply]
+    -- The inner product on `𝒜(Y₀)` is `⟨y, y'⟩ = ∫ conj y · y'` by definition.
+    _ = inner ℂ (D.levelTraceConj z hz_level) y' := rfl
 
 /-- Let `z` be a form on `G₀`, right invariant under `J`, whose archimedean type is conjugate to
 that of the values of `𝒫 = D.poincareAt g t`. Then `[J_M : J ∩ J_M] ∫_{[G₀]} z · 𝒫 φ` is the sum
 over representatives `γ` of `J_M / (J ∩ J_M)` of `∫_{[R₀]} 𝒲_φ (r) z (r g γ) dr`. -/
-theorem integral_mul_poincareAt (g : GInf D.E (D.signsY 0))
-    (t : (WeylIndex (D.X 0) D.columnCount → ℂ) →ₗ[ℂ] ℂ) (φ : D.SourceForm)
+theorem integral_mul_poincareAt (φ : D.SourceForm)
     {J : Subgroup (Gf D.E (D.Y 0))}
     [Fintype (D.chosenLevel ⧸ J.subgroupOf D.chosenLevel)]
     (z : (D.spaceY 0).Form (star (typeKernel (D.paramY 0) (D.signsY 0))))
@@ -218,28 +221,14 @@ theorem integral_mul_poincareAt (g : GInf D.E (D.signsY 0))
         ∫ r : (D.gradingY 0).besselGroup,
           (D.gradingY 0).sourceFn t φ.val r * z (r.val * (g, q.out.val))
           ∂(D.gradingY 0).besselMeasure := by
-  -- The conjugate `y` of the sum of the translates of `z` lies in `𝒜(Y₀)`.
-  have h_trace : HasLevel (z.levelTrace J D.chosenLevel) D.chosenLevel :=
-    Space.Form.hasLevel_levelTrace D.chosenLevel hz_level
-  let y : D.principalForms (D.spaceY 0) :=
-    ⟨conjForm (star_star _).symm (z.levelTrace J D.chosenLevel),
-      Space.mem_levelSpace_formRep_iff.2 fun k hk x ↦ congrArg star (h_trace k hk x)⟩
-  have hy (x : New.G D.E (D.signsY 0)) : conj (y.val x) = z.levelTrace J D.chosenLevel x :=
-    Complex.conj_conj _
-  have h_level : HasLevel (D.poincareAt g t φ).val D.chosenLevel :=
-    Space.mem_levelSpace_formRep_iff.1 (D.poincareAt g t φ).property
   calc J.relIndex D.chosenLevel * ∫ x, z x * (D.poincareAt g t φ).val x ∂(D.spaceY 0).quotMeasure
-    _ = ∫ x, z.levelTrace J D.chosenLevel x * (D.poincareAt g t φ).1 x ∂(D.spaceY 0).quotMeasure :=
-        (z.integral_levelTrace_mul D.chosenLevel h_level).symm
-    _ = ∫ x, conj (y.val x) * (D.poincareAt g t φ).val x ∂(D.spaceY 0).quotMeasure := by
-        simp only [hy]
-    -- The inner product on `𝒜(Y₀)` is `⟨y, y'⟩ = ∫ conj y · y'` by definition.
-    _ = inner ℂ y (D.poincareAt g t φ) := rfl
+    _ = inner ℂ (D.levelTraceConj z hz_level) (D.poincareAt g t φ) :=
+        D.relIndex_mul_integral_eq_inner_levelTraceConj z hz_level (D.poincareAt g t φ)
     _ = ∫ r, ∑ q : D.chosenLevel ⧸ J.subgroupOf D.chosenLevel,
           (D.gradingY 0).sourceFn t φ.val r * z (r.val * (g, q.out.val))
           ∂(D.gradingY 0).besselMeasure := by
-        simp only [inner_poincareAt, hy, Space.Form.levelTrace_apply, Finset.mul_sum, mul_assoc,
-          Prod.mk_mul_mk, mul_one, one_mul]
+        simp only [inner_poincareAt, conj_levelTraceConj_apply, Space.Form.levelTrace_apply,
+          Finset.mul_sum, mul_assoc, Prod.mk_mul_mk, mul_one, one_mul]
     _ = ∑ q : D.chosenLevel ⧸ J.subgroupOf D.chosenLevel,
           ∫ r, (D.gradingY 0).sourceFn t φ.val r * z (r.val * (g, q.out.val))
             ∂(D.gradingY 0).besselMeasure :=

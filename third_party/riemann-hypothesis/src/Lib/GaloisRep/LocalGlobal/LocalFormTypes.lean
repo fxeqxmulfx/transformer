@@ -3,7 +3,7 @@ module
 import Mathlib.Algebra.AffineMonoid.UniqueSums
 import Mathlib.NumberTheory.MulChar.Lemmas
 public import Lib.Adelic.AutomorphicForms.HeckeEigenforms
-public import Lib.General.Geometry.GaloisCovers
+public import Lib.LocalGL.Green.TauFunctions
 public import Lib.LocalGL.Iwahori.ParahoricStructure
 import Lib.General.LinearAlgebra.BlockEmbeddings
 import Lib.LocalGL.Green.LabelCharacters
@@ -252,6 +252,38 @@ def HasProductLabel (f : Gf E n → M → ℂ) (hw : star w ≠ w) (T : MulChar 
   -- (d) `f` has the class function induced from `labelChar T c` and the `χ l ∘ det` in size `t l`
   HasLabel f hw (labelChar T c * ∏ l : Fin s, (detChar (χ l)).rankPart (t l)).evalGL
 
+/-- If `a` is squarefree, `f` is injective, and no `f l` is a root of `a`, then
+`a * ∏ l, (X - C (f l))` is separable. -/
+private lemma separable_mul_prod_X_sub_C {F ι : Type*} [Field F] [PerfectField F] [Fintype ι]
+    {a : F[X]} {f : ι → F} (ha : Squarefree a) (hf : Injective f)
+    (h_root : ∀ l, ¬a.IsRoot (f l)) :
+    Separable (a * ∏ l, (X - C (f l))) := by
+  refine (PerfectField.separable_iff_squarefree.mpr ha).mul
+    (separable_prod_X_sub_C_iff.mpr hf) (.prod_right fun l _ ↦ ?_)
+  exact ((prime_X_sub_C _).coprime_iff_not_dvd.mpr (mt dvd_iff_isRoot.mp (h_root l))).symm
+
+/-- A function with a parahoric type at `w` is fixed by every integral matrix whose reduction
+modulo `w` is `1`. -/
+private lemma HasParahoricType.rightRegular_eq_self_of_reduceGL_eq_one {f : Gf E n → M → ℂ}
+    {hw : w.IsSplit} {e : ρ ↪ n} {b : n → Fin (s + 1)} {ψ : MulChar (ResField w) ℂ}
+    {χ : Fin s → MulChar (ResField w) ℂ} {F : GL ρ (ResField w) → Gf E n → M → ℂ}
+    (h_type : HasParahoricType f hw e b ψ χ F) {k : intGL n Valued.v.integer}
+    (hk : reduceGL k = 1) :
+    rightRegular ℂ (Gf E n) (M → ℂ) (ofSplitPlace hw k.val) f = f := by
+  -- Both `k` and `1` have reduction `1`, so they act on `f` by the same formula.
+  have h1 := h_type.2 1 1 (by simp) (by simp)
+  have hk' := h_type.2 k 1 (by simp [hk]) (by simp [hk])
+  simpa [hk, hk'] using h1.symm
+
+/-- If `π : G →* H` is a surjective homomorphism of finite groups and `∑ᶠ p, Φ (π p) = 0`, then
+`∑ x, Φ x = 0`. -/
+private lemma sum_eq_zero_of_finsum_comp_eq_zero {G H : Type*} [Group G] [Group H]
+    [Fintype G] [Fintype H] {π : G →* H} (hπ : Surjective π) {Φ : H → ℂ}
+    (h_sum : ∑ᶠ p, Φ (π p) = 0) : ∑ x, Φ x = 0 := by
+  have h_mean : finMean Φ = finMean fun p ↦ Φ (π p) := (finMean_comp_surjective_mul π hπ Φ).symm
+  rw [finMean, finMean, h_sum] at h_mean
+  simpa [finsum_eq_sum_of_fintype] using h_mean
+
 /-- A parahoric type gives a label. Let `σ` be a representation of `GL ρ (k_w)` on `V`, `L` an
 injective linear map from `V` to functions on the finite adelic group, and `y` a vector not killed
 by the idempotent `labelIdem ρ c` (a multiple of `∑ x, star ((labelChar T c).evalGL x) • x`, with
@@ -279,6 +311,10 @@ lemma HasParahoricType.hasProductLabel {f : Gf E n → M → ℂ} {hw : w.IsSpli
   -- `ψ` undoes the scaling of `c`; what is left is, through `L`, the idempotent of `c` applied to
   -- `y`.
   intro T a h_root
+  -- A matrix with trivial reduction acts as the identity matrix does.
+  have h_ker (k : intGL n Valued.v.integer) (hk : reduceGL k = 1) :
+      rightRegular ℂ (Gf E n) (M → ℂ) (ofSplitPlace hw k.val) f = f :=
+    h_type.rightRegular_eq_self_of_reduceGL_eq_one hk
   obtain ⟨h_block, h_act⟩ := h_type
   have hc : IsLabel (card ρ) c := by
     by_contra hc
@@ -294,19 +330,10 @@ lemma HasParahoricType.hasProductLabel {f : Gf E n → M → ℂ} {hw : w.IsSpli
         (∏ l, χ l (blockHom b l.succ ⟨reduceGL k, hk⟩).det.val) •
           ψ (π ⟨reduceGL k, hk⟩).det.val • L (σ (π ⟨reduceGL k, hk⟩) y) :=
     h_act k (π ⟨reduceGL k, hk⟩) hk rfl
-  -- A matrix with trivial reduction acts as the identity matrix does.
-  have h_ker (k : intGL n Valued.v.integer) (hk : reduceGL k = 1) :
-      rightRegular ℂ (Gf E n) (M → ℂ) (ofSplitPlace hw k.val) f = f := by
-    -- by `h_par`, the translate of `f` by `k` depends only on its reduction `1`, so it equals the
-    -- translate by `1`, which is `f`.
-    simpa [hk, h_par k (by simp [hk])] using (h_par 1 (by simp)).symm
   refine ⟨ha, ?_, ?_, h_ker, fun h_zero ↦ h_idem (hL ?_)⟩
   · -- `a` is squarefree, the `charName T (χ l)` are distinct, and none of them is a root of `a`.
-    have h_inj : Injective fun l : Fin s ↦ (charName T (χ l)).val :=
-      Units.val_injective.comp ((charName T).injective.comp hχ)
-    refine (PerfectField.separable_iff_squarefree.mpr ha_sqfree).mul
-      (separable_prod_X_sub_C_iff.mpr h_inj) (.prod_right fun l _ ↦ ?_)
-    exact ((prime_X_sub_C _).coprime_iff_not_dvd.mpr (mt dvd_iff_isRoot.mp (h_root l))).symm
+    exact separable_mul_prod_X_sub_C ha_sqfree
+      (Units.val_injective.comp ((charName T).injective.comp hχ)) h_root
   · simp [← card_congr (.sigmaFiberEquiv b), sum_univ_succ, card_congr ε]
   -- On `f` the action of integral matrices factors through `GL n (ResField w)`.
   let τ : GL n (ResField w) → intGL n Valued.v.integer := surjInv reduceGL_surjective
@@ -351,11 +378,8 @@ lemma HasParahoricType.hasProductLabel {f : Gf E n → M → ℂ} {hw : w.IsSpli
     intro x
     refine ⟨⟨e.extendGL _ x, fun _ ↦ ?_⟩, Units.ext (submatrix_extendGL e x)⟩
     grind [one_apply_ne, Function.Embedding.coe_extendGL_apply_of_notMem_left]
-  have h_mean : finMean Φ = finMean fun p : parabolic b ↦ Φ (π p) :=
-    (finMean_comp_surjective_mul π h_surj Φ).symm
-  have h_sum_Φ : ∑ x : GL ρ (ResField w), Φ x = 0 := by
-    rw [finMean, finMean, h_par_sum] at h_mean
-    simpa [finsum_eq_sum_of_fintype] using h_mean
+  have h_sum_Φ : ∑ x : GL ρ (ResField w), Φ x = 0 :=
+    sum_eq_zero_of_finsum_comp_eq_zero h_surj h_par_sum
   -- `L` of the idempotent applied to `y` is, at `(g, m)`, a multiple of the sum of `Φ`, which
   -- vanishes.
   suffices h_or : (labelChar T c).evalGL 1 = 0 ∨

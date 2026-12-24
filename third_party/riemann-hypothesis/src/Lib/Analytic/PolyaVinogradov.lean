@@ -33,8 +33,21 @@ namespace New
 variable {q : ℕ} [NeZero q] {χ : DirichletCharacter ℂ q}
 
 open scoped ArithmeticFunction.omega in
+/-- For nonzero `r : ℕ`, `(2 : ℝ) ^ ω r` is bounded by `2 * √r` via the divisor-count
+bound `τ(r) ≤ 2 * √r`. -/
+private lemma two_pow_omega_le_two_mul_sqrt {r : ℕ} (hr0 : r ≠ 0) :
+    (2 : ℝ) ^ ω r ≤ 2 * √(r : ℝ) := by
+  grw [← nat_sqrt_le_real_sqrt]
+  exact_mod_cast (pow_cardDistinctFactors_le_zeta_pow 2 hr0).trans
+    (((zeta_pow_succ_apply_le_card_divisors_pow 1 r).trans_eq (pow_one _)).trans
+      (card_divisors_le_two_mul_sqrt r))
+
+open scoped ArithmeticFunction.omega in
 /-- The **Pólya–Vinogradov inequality** for initial intervals: for a non-principal Dirichlet
-character `χ` mod `q` one has `|∑_{1 ≤ v ≤ X} χ v| ≤ 2 √q (1 + log q)` for all `X`. -/
+character `χ` mod `q` one has `|∑_{1 ≤ v ≤ X} χ v| ≤ 2 √q (1 + log q)` for all `X`.
+
+This is a special case of [Strömbergsson, *Analytic Number Theory -- Lecture Notes Based on
+Davenport's Book* (§17, Theorem 17.1, p. 245)][strombergsson2023]. -/
 theorem polya_vinogradov (hχ : χ ≠ 1) (X : ℕ) :
     ‖∑ v ∈ Ioc 0 X, χ v‖ ≤ 2 * √q * (1 + Real.log q) := by
   -- Apply Tau Ceti's bound for the primitive `ψ` mod `M` that induces `χ`.
@@ -44,12 +57,7 @@ theorem polya_vinogradov (hχ : χ ≠ 1) (X : ℕ) :
   have hM_pos : (0 : ℝ) < M := Nat.cast_pos.mpr (NeZero.pos M)
   have hM_le : (M : ℝ) ≤ q := mod_cast le_of_dvd (NeZero.pos q) hMq
   have hr0 : r ≠ 0 := right_ne_zero_of_mul (hr.symm.trans_ne (NeZero.ne q))
-  -- `2 ^ ω r` is at most the number of divisors of `r`, which is at most `2 √r`
-  have h_two_pow : (2 : ℝ) ^ ω r ≤ 2 * √r := by
-    grw [← nat_sqrt_le_real_sqrt]
-    exact_mod_cast (pow_cardDistinctFactors_le_zeta_pow 2 hr0).trans
-      (((zeta_pow_succ_apply_le_card_divisors_pow 1 r).trans_eq (pow_one _)).trans
-        (card_divisors_le_two_mul_sqrt r))
+  have h_two_pow : (2 : ℝ) ^ ω r ≤ 2 * √r := two_pow_omega_le_two_mul_sqrt hr0
   have hqM : q / M = r := by rw [hr, Nat.mul_div_cancel_left _ (NeZero.pos M)]
   have hsq : √(q : ℝ) = √M * √r := by rw [hr, Nat.cast_mul, Real.sqrt_mul hM_pos.le]
   have h := norm_sum_Icc_changeLevel_le ψ hψ hψ₀ hMq X

@@ -36,9 +36,9 @@ Notions from other files:
 * `New.DescentPair.chosenGLRep`: the action of `∏ GL_r(k_w)`, over the chosen places `w`, on the
   vectors of `π` with the level and character of `O`, twisted by `∏ ψ_w (det g_w)`, where `ψ_w` is
   the character `O.tamePart w` of the residue field `k_w`.
-* `New.levelOf`, `New.descentResidueLevel`, `New.DescentPair.levelChar`: the level of `O` is the
-  group of integral elements whose reductions at its places lie in `descentResidueLevel`;
-  `levelChar` is its character.
+* `New.DescentPair.levelGroup`, `New.DescentPair.levelChar`: the level of `O` is the group of
+  integral elements whose reductions at its places lie in `New.descentResidueLevel`; `levelChar` is
+  its character.
 * `New.Data.chosenGroupOrder`: the order of a product of groups `GL` over the residue fields of the
   chosen places of `D`; `New.Patching.BaseLevel.ellIntegralForms`: the forms whose values at the
   points integral above `ℓ` are sent to `ℓ`-adic integers by `ιℓ : ℂ ≃ ℚ̄_ℓ`.
@@ -56,8 +56,57 @@ namespace New.Selmer
 
 open Patching Subgroup Representation MonoidAlgebra Gf stdLevel Set Matrix Polynomial Space
 
-variable {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {P : Parameters} {D : Data P}
+variable {ℓ : ℕ} [ThePrime ℓ] {P : Parameters} {D : Data P}
   {r n : Type} [Fintype r] [DecidableEq r] [Fintype n]
+
+/-- If `Q` is auxiliary for `badPlaces D ℓ`, every `U k` avoids `badPlaces D ℓ`, and `v` avoids
+`(Q.conjClosure ∪ (range U).conjClosure) \ placesAboveEllM D ℓ`, then `v` avoids
+`Q.conjClosure ∪ (range U).conjClosure` altogether. -/
+private lemma notMem_conjClosure_union_of_notMem_diff {Q : Finset (FinPlace D.E)}
+    (hQ : IsAuxiliary (badPlaces D ℓ) Q) {K : Type} {U : K → FinPlace D.E}
+    (hU : ∀ k : K, U k ∉ badPlaces D ℓ) {v : FinPlace D.E}
+    (h_exc : v ∉ ((Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure) \
+      placesAboveEllM D ℓ) :
+    v ∉ (Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure := by
+  intro h_mem
+  -- The places above `ℓ` or a level prime are bad, and they are stable under conjugation.
+  have h_above : v ∈ placesAboveEllM D ℓ := by
+    by_contra h_not
+    exact h_exc ⟨h_mem, h_not⟩
+  have hv_bad : v ∈ badPlaces D ℓ := placesAboveEllM_subset_badPlaces D ℓ h_above
+  have h_star_bad : star v ∈ badPlaces D ℓ := placesAboveEllM_subset_badPlaces D ℓ
+    (h_above.imp star_mem_placesDividing.2 star_mem_placesAboveM.2)
+  obtain (hv_mem | h_star_mem) | ⟨k, rfl⟩ | ⟨k, hk⟩ := h_mem
+  · exact (hQ v hv_mem).left hv_bad
+  · exact (hQ (star v) h_star_mem).left h_star_bad
+  · exact hU k hv_bad
+  · exact hU k (by rwa [hk])
+
+/-- Let the labels `c` form a lift setting for `O` and `ϑ`. Let `ϑ.Q` be auxiliary: its places have
+prime norm, neither they nor their conjugates are bad, and the conjugates are not in `ϑ.Q`. Let `U`
+be a family of places that are not bad. Suppose that neither `v` nor its conjugate is a chosen
+place. Suppose also that `v` lies above `ℓ` or in `placesAboveM D`, or that neither `v` nor its
+conjugate is in `ϑ.Q` or `range U`. Then `v` and its conjugate avoid `range U` and the places of
+`O`. -/
+lemma notMem_and_star_notMem_range_union_places {O : DescentPair D.E r n} {ϑ : D.Twist}
+    {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
+    (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q) {K : Type} {U : K → FinPlace D.E}
+    (hU : ∀ k : K, U k ∉ badPlaces D ℓ) {v : FinPlace D.E}
+    (h_exc : v ∉ ((ϑ.Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure) \
+      placesAboveEllM D ℓ)
+    (h_chosen : v ∉ (range O.chosenPlace).conjClosure) :
+    v ∉ range U ∪ O.places ∧ star v ∉ range U ∪ O.places := by
+  have h_range : range O.twistPlace = ϑ.Q := by
+    rw [h_lift.toLevelPlaces_eq]
+    exact Subtype.range_coe
+  have h_places : O.places = range O.chosenPlace ∪ range O.twistPlace := Sum.elim_range ..
+  -- `ϑ.Q` and `range U` avoid the bad places, so `v` and its conjugate avoid both.
+  have h_off : v ∉ (ϑ.Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure :=
+    notMem_conjClosure_union_of_notMem_diff hQ hU h_exc
+  simp only [h_places, h_range, mem_union, mem_preimage, not_or] at h_off h_chosen ⊢
+  exact ⟨⟨h_off.2.1, h_chosen.1, h_off.1.1⟩, h_off.2.2, h_chosen.2, h_off.1.2⟩
+
+variable [PadicIso ℓ]
 
 section
 
@@ -95,28 +144,33 @@ private lemma reduceAt_mul_inclMatrix_ofSplitPlace {i : O.ChosenIndex}
 
 omit [DecidableEq n] in
 open scoped Classical in
+/-- The family of residue matrices equal to `g` at the chosen place `i` and `1` at all other
+chosen and twist places of `O`. -/
+private noncomputable def chosenPlaceMulSingle (O : DescentPair D.E r n) (i : O.ChosenIndex)
+    (g : GL r (ResField (O.chosenPlace i))) :
+    ∀ j : O.ChosenIndex ⊕ O.TwistIndex, GL r (ResField (O.placeAt j))
+  | .inl j => Pi.mulSingle (M := fun l ↦ GL r (ResField (O.chosenPlace l))) i g j
+  | .inr _ => 1
+
+omit [DecidableEq n] in
+open scoped Classical in
 /-- Taking `Pi.mulSingle i g` on the chosen places and `1` on the twist places, the product of
 `(O.tamePart _)⁻¹ (det _)` over all places of `O` reduces to the single factor at `i`. -/
 private lemma prod_tamePart_inv_det_sum_mulSingle (i : O.ChosenIndex)
     (g : GL r (ResField (O.chosenPlace i))) :
-    let s : ∀ j : O.ChosenIndex ⊕ O.TwistIndex, GL r (ResField (O.placeAt j))
-      | .inl j => Pi.mulSingle (M := fun l ↦ GL r (ResField (O.chosenPlace l))) i g j
-      | .inr _ => 1
-    (∏ j : O.ChosenIndex ⊕ O.TwistIndex, (O.tamePart (O.placeAt j))⁻¹ (s j).val.det) =
+    (∏ j : O.ChosenIndex ⊕ O.TwistIndex,
+        (O.tamePart (O.placeAt j))⁻¹ (chosenPlaceMulSingle O i g j).val.det) =
       (O.tamePart (O.chosenPlace i))⁻¹ g.val.det := by
-  intro s
-  rw [Fintype.prod_sum_type]
-  have h_l : (∏ j : O.ChosenIndex, (O.tamePart (O.chosenPlace j))⁻¹
-      (Pi.mulSingle (M := fun l ↦ GL r (ResField (O.chosenPlace l))) i g j).val.det) =
-      (O.tamePart (O.chosenPlace i))⁻¹ g.val.det := by
-    rw [Fintype.prod_eq_single i]
-    · rw [Pi.mulSingle_eq_same]
-    · intro j hj
-      rw [Pi.mulSingle_eq_of_ne hj, Units.val_one, Matrix.det_one, map_one]
-  have h_r : (∏ j : O.TwistIndex,
-      (O.tamePart (O.twistPlace j))⁻¹ (1 : GL r (ResField (O.twistPlace j))).val.det) = 1 :=
-    Finset.prod_eq_one fun j _ ↦ by rw [Units.val_one, Matrix.det_one, map_one]
-  exact (congrArg₂ (· * ·) h_l h_r).trans (mul_one _)
+  have h_off (j : O.ChosenIndex ⊕ O.TwistIndex) (hj : j ≠ .inl i) :
+      chosenPlaceMulSingle O i g j = 1 := by
+    cases j with
+    | inl j => exact Pi.mulSingle_eq_of_ne (Sum.inl_injective.ne_iff.mp hj) _
+    | inr _ => rfl
+  rw [Fintype.prod_eq_single (.inl i) fun j hj ↦ by
+    rw [h_off j hj, Units.val_one, Matrix.det_one, map_one]]
+  have h_self : chosenPlaceMulSingle O i g (.inl i) = g := Pi.mulSingle_eq_same _ _
+  rw [h_self]
+  rfl
 
 open scoped Classical in
 /-- For any representation `π` of `Gf D.E n` and a vector `u` of the level and character of `O`, an
@@ -125,7 +179,7 @@ span of `O.incl` and acts on it by `g` acts on `u` as `(O.tamePart (O.chosenPlac
 times `O.chosenGLRep π (Pi.mulSingle i g) u`. -/
 private lemma smul_chosenGLRep_mulSingle_eq_apply_ofSplitPlace
     {W : Type*} [AddCommGroup W] [Module ℂ W] {π : Representation ℂ (Gf D.E n) W}
-    (u : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar)
+    (u : levelSpace π O.levelGroup O.levelChar)
     {i : O.ChosenIndex} {hw : (O.chosenPlace i).IsSplit}
     {k : intGL n (Valued.v.integer : Subring (LocField (O.chosenPlace i)))}
     {g : GL r (ResField (O.chosenPlace i))}
@@ -137,19 +191,17 @@ private lemma smul_chosenGLRep_mulSingle_eq_apply_ofSplitPlace
   have h_red_ne :
       ∀ j : O.ChosenIndex ⊕ O.TwistIndex, j ≠ .inl i → stdLevel.reduceAt (O.placeAt j) c = 1 :=
     (Function.eq_update_iff.mp (reduceFamily_ofSplitPlace (w := O.placeAt) (.inl i) k)).2
-  let s : ∀ j : O.ChosenIndex ⊕ O.TwistIndex, GL r (ResField (O.placeAt j))
-    | .inl j => Pi.mulSingle (M := fun l ↦ GL r (ResField (O.chosenPlace l))) i g j
-    | .inr _ => 1
   have h_lower (j : O.TwistIndex) :
       (stdLevel.reduceAt (O.placeAt (.inr j)) c).valᵀ *
           inclMatrix (ResField (O.placeAt (.inr j))) O.incl =
-        inclMatrix (ResField (O.placeAt (.inr j))) O.incl * (s (.inr j)).valᵀ := by
+        inclMatrix (ResField (O.placeAt (.inr j))) O.incl *
+          (chosenPlaceMulSingle O i g (.inr j)).valᵀ := by
     have hne : (Sum.inr j : O.ChosenIndex ⊕ O.TwistIndex) ≠ .inl i := by
       simp only [ne_eq, reduceCtorEq, not_false_eq_true]
-    have hs : s (.inr j) = 1 := rfl
+    have hs : chosenPlaceMulSingle O i g (.inr j) = 1 := rfl
     rw [h_red_ne (.inr j) hne, hs]
     simp only [Units.val_one, Matrix.transpose_one, Matrix.one_mul, Matrix.mul_one]
-  have h_tri := O.smul_chosenGLRep_eq_apply_of_triangular u c s
+  have h_tri := O.smul_chosenGLRep_eq_apply_of_triangular u c (chosenPlaceMulSingle O i g)
     (reduceAt_mul_inclMatrix_ofSplitPlace h_parab h_block) h_lower
   rwa [prod_tamePart_inv_det_sum_mulSingle i g] at h_tri
 
@@ -164,7 +216,7 @@ to `ψ_w⁻¹(det g)` times the image of `u` under `g`, placed at `i`, in the re
 `O.chosenGLRep π`; the one other block (`s := 1`) carries the trivial character. -/
 theorem hasParahoricType_chosenGLRep {S : Submodule ℂ (Gf D.E n → WeylIndex n O.columnCount → ℂ)}
     {π : Representation ℂ (Gf D.E n) S}
-    {u : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar}
+    {u : levelSpace π O.levelGroup O.levelChar}
     {i : O.ChosenIndex} {hw : (O.chosenPlace i).IsSplit}
       {f : Gf D.E n → WeylIndex n O.columnCount → ℂ}
     (h_loc : ∀ k : GL n (LocField (O.chosenPlace i)),
@@ -187,8 +239,7 @@ The element `a` of the group algebra of `O.ChosenGL r = ∏ i, GL_r` of these re
 of the chosen lift of `diag (g, 1)`. -/
 lemma coe_asAlgebraHom_chosenGLRep_apply {W : Type*} [AddCommGroup W] [Module ℂ W]
     (π : Representation ℂ (Gf D.E n) W) (a : MonoidAlgebra ℂ (O.ChosenGL r))
-    (v : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl))
-      O.levelChar) :
+    (v : levelSpace π O.levelGroup O.levelChar) :
     ((O.chosenGLRep π).asAlgebraHom a v).val = ∑ g ∈ a.coeff.support, a.coeff g •
         (∏ i : O.ChosenIndex, O.tamePart (O.chosenPlace i) (g i).val.det) •
           π (liftResidue (firstBlockHom O.toLevelPlaces O.incl g)) v := by
@@ -206,17 +257,15 @@ the places of `O`, on which alone the level group and its character depend. -/
 lemma toSmoothForm_mem_levelSpace_componentOn (y : O.FormV) :
     y.toSmoothForm ∈ levelSpace (((stdSpace D.E n).formTranslation (O.columnCount, O.detExp)).comp
         (componentOn n O.places.toFinset))
-      (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar := by
+      O.levelGroup O.levelChar := by
   intro k
   let k₀ : stdLevel D.E n :=
     ⟨componentOn n O.places.toFinset k, componentOn_mem_stdLevel (levelOf_le_stdLevel k.property)⟩
   -- It suffices that `k₀` and `k` have the same reduction at each place `O.placeAt j`.
   refine levelSpace_levelOf_apply y.property k₀ _ (funext fun j ↦ ?_)
   have h_eq : atPlace (O.placeAt j) (k₀ : Gf D.E n) = atPlace (O.placeAt j) (k : Gf D.E n) := by
-    -- Splitting the range of `O.placeAt` would hide that `O.placeAt j` lies in it.
-    simp only [toFinset_range, Finset.coe_image, Finset.coe_univ, image_univ, atPlace_componentOn,
-      mem_union, mem_range, exists_apply_eq_apply, star_preimage, mem_star, Sum.exists,
-      Sum.elim_inl, Sum.elim_inr, true_or, ↓reduceIte, k₀]
+    have hj : O.placeAt j ∈ O.places.toFinset := Set.mem_toFinset.mpr (Set.mem_range_self j)
+    exact (atPlace_componentOn ..).trans (ite_eq_left (Or.inl hj))
   exact (stdLevel.reduceAt _).div_mem_ker_iff.1 (reduceAt_eq_one_of_atPlace (by
     simp only [SubgroupClass.coe_div, Subgroup.coe_inclusion, _root_.map_div, h_eq, div_self']))
 
@@ -233,13 +282,9 @@ lemma toSmoothForm_typeProjection (c : (i : O.ChosenIndex) → (ResField (O.chos
           (stdSpace D.E n).formTranslation (O.columnCount, O.detExp)
             (componentOn n O.places.toFinset
             (liftResidue (firstBlockHom O.toLevelPlaces O.incl g))) y.toSmoothForm := by
-  -- The action of a single `g` on forms, by the definition of `O.formAction`.
-  have h_action (g : O.ChosenGL r) : (O.formAction g y).toSmoothForm =
-      (∏ i : O.ChosenIndex, O.tamePart (O.chosenPlace i) (g i).val.det) •
-        (stdSpace D.E n).formTranslation (O.columnCount, O.detExp)
-          (liftResidue (firstBlockHom O.toLevelPlaces O.incl g)) y.toSmoothForm := rfl
   -- The chosen lift is supported at the places of `O`, so it equals its components there.
-  simp only [Set.coe_toFinset, Gf.componentOn_eq_self, liftResidue_mem_supportedOn, ← h_action]
+  simp only [Set.coe_toFinset, Gf.componentOn_eq_self, liftResidue_mem_supportedOn,
+    ← O.toSmoothForm_formAction]
   simp only [typeProjection, DescentPair.groupAlgAction, asAlgebraHom_def, lift_apply, Finsupp.sum,
     LinearMap.coe_sum, LinearMap.coe_smul, Finset.sum_apply, Pi.smul_apply, map_sum, map_smul]
 
@@ -255,7 +300,6 @@ lemma chosenGroupOrder_nsmul_typeProjection_mem_ellIntegralForms {ϑ : D.Twist}
   -- `D.chosenGroupOrder` clears the denominator `Nat.card (O.ChosenGL r)` of the idempotent. Each
   -- remaining term is a natural number times an algebraic integer, a root of unity and a value of
   -- `y` at a point that is integral above `ℓ`.
-  intro x hx i
   obtain ⟨t, ht⟩ : Nat.card (O.ChosenGL r) ∣ D.chosenGroupOrder := by
     rw [h_lift.toLevelPlaces_eq]
     exact D.card_GL_dvd_chosenGroupOrder (h_lift.rank_le.left.trans D.nat_le_of_hasLogBound)
@@ -264,62 +308,17 @@ lemma chosenGroupOrder_nsmul_typeProjection_mem_ellIntegralForms {ϑ : D.Twist}
       ((isCentralProj_tupleIdem c).isChar_card_mul_coeff.isIntegral g)
   have h_root (g : O.ChosenGL r) : ‖ιℓ (∏ j, O.tamePart (O.chosenPlace j) (g j).val.det)‖ ≤ 1 :=
     (ιℓ.toRingHom.isOfFinOrder (O.isOfFinOrder_prod_tamePart_det g)).norm_eq_one.le
-  -- `val g` is the value at `x`, `i` of the translate of `y` by the components of `g`.
-  let val (g : stdLevel D.E n) : ℂ := ((stdSpace D.E n).formTranslation (O.columnCount, O.detExp)
-    (componentOn n O.places.toFinset g) y.toSmoothForm).val x i
-  have h_val (g : stdLevel D.E n) : ‖ιℓ (val g)‖ ≤ 1 :=
-    hy _ (mul_mem hx (stdLevel_le_localLevel (componentOn_mem_stdLevel g.property))) i
-  have h_sum : ιℓ ((D.chosenGroupOrder • (typeProjection O c y).toSmoothForm).val x i) =
-      ∑ g ∈ (tupleIdem r c).coeff.support,
-        t * (ιℓ (Nat.card (O.ChosenGL r) * (tupleIdem r c).coeff g) *
-          (ιℓ (∏ j : O.ChosenIndex, O.tamePart (O.chosenPlace j) (g j).val.det) *
-            ιℓ (val (liftResidue (firstBlockHom O.toLevelPlaces O.incl g))))) := by
-    simp only [ht, toSmoothForm_typeProjection, Sum.elim_range, toFinset_union, toFinset_range,
-      Finset.coe_union, Finset.coe_image, Finset.coe_univ, image_univ, SetLike.val_smul_of_tower,
-      AddSubmonoidClass.coe_finsetSum, formTranslation_apply_apply_coe,
-      Pi.smul_apply, Finset.sum_apply, rightRegular_apply_apply, smul_eq_mul, nsmul_eq_mul,
-      Nat.cast_mul, Finset.mul_sum, mul_assoc, mul_left_comm _ (t : ℂ), map_sum, map_mul,
-      map_natCast, map_prod, val]
-  rw [h_sum]
-  exact NormedField.valuation.integer.sum_mem fun g _ ↦
-    mul_mem (natCast_mem _ t) (mul_mem (h_coef g) (mul_mem (h_root g) (h_val _)))
-
-omit [DecidableEq n] [PadicIso ℓ] in
-/-- Let the labels `c` form a lift setting for `O` and `ϑ`. Let `ϑ.Q` be auxiliary: its places have
-prime norm, neither they nor their conjugates are bad, and the conjugates are not in `ϑ.Q`. Let `U`
-be a family of places that are not bad. Suppose that neither `v` nor its conjugate is a chosen
-place. Suppose also that `v` lies above `ℓ` or in `placesAboveM D`, or that neither `v` nor its
-conjugate is in `ϑ.Q` or `range U`. Then `v` and its conjugate avoid `range U` and the places of
-`O`. -/
-lemma notMem_and_star_notMem_range_union_places {ϑ : D.Twist}
-    {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
-    (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q) {K : Type} {U : K → FinPlace D.E}
-    (hU : ∀ k : K, U k ∉ badPlaces D ℓ) {v : FinPlace D.E}
-    (h_exc : v ∉ ((ϑ.Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure) \
-      (placesDividing D.E ℓ ∪ placesAboveM D))
-    (h_chosen : v ∉ (range O.chosenPlace).conjClosure) :
-    v ∉ range U ∪ O.places ∧ star v ∉ range U ∪ O.places := by
-  have h_range : range O.twistPlace = ϑ.Q := by
-    rw [h_lift.toLevelPlaces_eq]
-    exact Subtype.range_coe
-  have h_places : O.places = range O.chosenPlace ∪ range O.twistPlace := Sum.elim_range ..
-  -- `ϑ.Q` and `range U` avoid the bad places, so `v` and its conjugate avoid both.
-  have h_off : v ∉ (ϑ.Q : Set (FinPlace D.E)).conjClosure ∪ (range U).conjClosure := by
-    intro h_mem
-    -- The places above `ℓ` or a level prime are bad, and they are stable under conjugation.
-    have h_above : v ∈ placesDividing D.E ℓ ∪ placesAboveM D := by
-      by_contra h_not
-      exact h_exc ⟨h_mem, h_not⟩
-    have hv_bad : v ∈ badPlaces D ℓ := placesDividing_union_subset_badPlaces D ℓ h_above
-    have h_star_bad : star v ∈ badPlaces D ℓ := placesDividing_union_subset_badPlaces D ℓ
-      (h_above.imp star_mem_placesDividing.2 star_mem_placesAboveM.2)
-    obtain (hv_mem | h_star_mem) | ⟨k, rfl⟩ | ⟨k, hk⟩ := h_mem
-    · exact (hQ v hv_mem).left hv_bad
-    · exact (hQ (star v) h_star_mem).left h_star_bad
-    · exact hU k hv_bad
-    · exact hU k (by rwa [hk])
-  simp only [h_places, h_range, mem_union, mem_preimage, not_or] at h_off h_chosen ⊢
-  exact ⟨⟨h_off.2.1, h_chosen.1, h_off.1.1⟩, h_off.2.2, h_chosen.2, h_off.1.2⟩
+  rw [ht, mul_nsmul]
+  apply nsmul_mem
+  rw [toSmoothForm_typeProjection, Finset.smul_sum]
+  apply Submodule.sum_mem
+  intro g _
+  rw [← Nat.cast_smul_eq_nsmul ℂ, smul_smul]
+  intro x hx i
+  simp only [SetLike.val_smul_of_tower, Pi.smul_apply, smul_eq_mul, map_mul] at h_coef ⊢
+  exact mul_mem (h_coef g) (mul_mem (h_root g)
+    (hy _ (mul_mem hx (stdLevel_le_localLevel (componentOn_mem_stdLevel
+      (liftResidue (firstBlockHom O.toLevelPlaces O.incl g)).property))) i))
 
 /-- The jumps of a normalised representation (`normalizedRep`) attached to a form of weight
 `(O.columnCount, O.detExp)`: the jumps of the weight minus the infinity type of the algebraic Hecke
@@ -338,12 +337,12 @@ Then `normalizedRep O R`, the twist of `R` by `normalizingAvatar O`, satisfies `
 the jumps `normalizedJumps O` and the properties of a conjugate self-dual representation of level
 `S`, and inertia at the chosen places acts through the roots of
 `scaledTypePoly O c i * (X - 1) ^ t'`, with `t' = O.rankDiff = card n - card r`. -/
-lemma isRepOfType_normalizedRep [Nonempty n] {ϑ : D.Twist}
+lemma isRepOfType_normalizedRep {ϑ : D.Twist}
     {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
     {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} {H : FinPlace D.E → ℂ[X]}
       {R : GalRep ℓ D.E n}
     (h_eig : IsEigenform f.val H) (h_att : GaloisRep.Attached H R) {S : Set (FinPlace D.E)}
-    (h_sph : ∀ v ∉ S \ (placesDividing D.E ℓ ∪ placesAboveM D),
+    (h_sph : ∀ v ∉ S \ placesAboveEllM D ℓ,
       v ∉ (range O.chosenPlace).conjClosure →
         f.val ∈ sphericalAt (rightRegular ℂ (Gf D.E n) (WeylIndex n O.columnCount → ℂ)) v)
     {s : ℕ} {t : Fin s → ℕ} (h_lab : ∀ i : O.ChosenIndex,
@@ -352,6 +351,7 @@ lemma isRepOfType_normalizedRep [Nonempty n] {ϑ : D.Twist}
     IsRepOfType O O.rankDiff (normalizedJumps O)
       (fun i : O.ChosenIndex ↦ scaledTypePoly O c i * (X - 1) ^ O.rankDiff) S
       (normalizedRep O R) := by
+  have : Nonempty n := Fintype.card_pos_iff.mp (Nat.zero_lt_of_lt O.rank_lt)
   have h_type_R : IsRepOfType O (Fintype.card n) (jumps (O.columnCount, O.detExp) (Fintype.card n))
       (fun i : O.ChosenIndex ↦ scaledTypePoly O c i * (X - 1) ^ O.rankDiff) S R :=
     isRepOfType_of_hasProductLabel h_lift f.property h_eig h_att h_sph h_lab
@@ -400,7 +400,7 @@ lemma hasProductLabel_of_tupleIdem_apply_ne_zero
     {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
     (hπ : ∀ k ∈ supportedOn n O.places, π k = (stdSpace D.E n).formTranslation
       (O.columnCount, O.detExp) k)
-    {u : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar}
+    {u : levelSpace π O.levelGroup O.levelChar}
     (hu : (O.chosenGLRep π).asAlgebraHom (tupleIdem r c) u ≠ 0) (i : O.ChosenIndex) :
     HasProductLabel u.val.val (O.isConjApart_chosenPlace.star_ne i i)
       (faithfulChar (ResField (O.chosenPlace i))) (Fintype.card r) (scaledTypePoly O c i) 1
@@ -431,7 +431,7 @@ lemma hasTwistParahoricType_levelSpace
     {π : Representation ℂ (Gf D.E n) ((stdSpace D.E n).forms (O.columnCount, O.detExp))}
     (hπ : ∀ k ∈ supportedOn n O.places, π k = (stdSpace D.E n).formTranslation
       (O.columnCount, O.detExp) k)
-    (u : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar)
+    (u : levelSpace π O.levelGroup O.levelChar)
     (i : O.TwistIndex) : HasTwistParahoricType O u.val.val i := by
   classical
   have hw : (O.placeAt (.inr i)).IsSplit := O.apart.star_ne (.inr i) (.inr i)
@@ -508,10 +508,8 @@ group algebra of `O.ChosenGL r`. -/
 lemma exists_mem_levelSpace_chosenGLRep_map_eq {W : Type*} [AddCommGroup W] [Module ℂ W]
     {π : Representation ℂ (Gf D.E n) W} {T : Module.End ℂ W}
     (hT : ∀ k : stdLevel D.E n, Commute (π k) T) (a : MonoidAlgebra ℂ (O.ChosenGL r))
-    (v : levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl))
-      O.levelChar) :
-    ∃ hTv : T v ∈ levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl))
-      O.levelChar,
+    (v : levelSpace π O.levelGroup O.levelChar) :
+    ∃ hTv : T v ∈ levelSpace π O.levelGroup O.levelChar,
       ((O.chosenGLRep π).asAlgebraHom a ⟨T v, hTv⟩).val =
         T ((O.chosenGLRep π).asAlgebraHom a v) := by
   refine ⟨map_mem_levelSpace_of_commute v.property fun k ↦ hT ⟨k, levelOf_le_stdLevel k.property⟩,
@@ -519,8 +517,8 @@ lemma exists_mem_levelSpace_chosenGLRep_map_eq {W : Type*} [AddCommGroup W] [Mod
   have h_comm (k : stdLevel D.E n) : π k (T v) = T (π k v) := LinearMap.congr_fun (hT k).eq v
   simp only [coe_asAlgebraHom_chosenGLRep_apply, h_comm, map_sum, map_smul]
 
-open scoped Classical in
 variable (O) in
+open scoped Classical in
 /-- Right translation of forms of weight `(O.columnCount, O.detExp)` by the components of an element
 at the places of `O` and their conjugates (`componentOn`, which puts `1` at all other places). -/
 noncomputable abbrev translationAtPlaces :
@@ -528,15 +526,14 @@ noncomputable abbrev translationAtPlaces :
   ((stdSpace D.E n).formTranslation (O.columnCount, O.detExp)).comp
     (componentOn n O.places.toFinset)
 
-open scoped Classical in
 /-- Translation at the chosen places agrees with full translation on elements supported there. -/
 lemma translationAtPlaces_apply_of_mem_supportedOn (k : Gf D.E n)
     (hk : k ∈ supportedOn n O.places) :
     translationAtPlaces O k = (stdSpace D.E n).formTranslation (O.columnCount, O.detExp) k := by
   simp only [translationAtPlaces, MonoidHom.comp_apply, Set.coe_toFinset, Gf.componentOn_eq_self hk]
 
-open scoped Classical in
 variable (O) in
+open scoped Classical in
 /-- A `(c, S)`-form, for labels `c` at the chosen places of the descent pair `O` and a set `S` of
 places: an eigenform `f` on the larger space of `O`, of the weight `(O.columnCount, O.detExp)` of
 the pair and of type `c`, with the level and character of the forms of `O` off `S` and its
@@ -548,8 +545,7 @@ structure IsFormOfType (c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))
   /-- The form `f` is a nonzero eigenform with Hecke polynomials `H` (`IsEigenform`). -/
   isEigenform : IsEigenform f.val H
   /-- At the places of `O`, the form `f` has the level and character of `O`. -/
-  mem_levelSpace : f ∈ levelSpace (translationAtPlaces O)
-    (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar
+  mem_levelSpace : f ∈ levelSpace (translationAtPlaces O) O.levelGroup O.levelChar
   /-- The form `f` is of type `c`: the idempotent `tupleIdem r c` of the labels fixes it, for the
   action `O.chosenGLRep` of `∏ GL_r(k_w)` over the chosen places `w`. -/
   tupleIdem_apply :
@@ -567,7 +563,7 @@ its Hecke polynomials. Then the normalised representation `normalizedRep O R` is
 of a type (`IsRepOfType`): it is conjugate self-dual with jumps `normalizedJumps O` and level `ϑ.Q`,
 `S` and their conjugates, and inertia at the chosen places acts through the roots of
 `scaledTypePoly O c i * (X - 1) ^ O.rankDiff`. -/
-theorem IsFormOfType.isRepOfType_normalizedRep [Nonempty n] {ϑ : D.Twist}
+theorem IsFormOfType.isRepOfType_normalizedRep {ϑ : D.Twist}
     {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} {S : Set (FinPlace D.E)}
     {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} {H : FinPlace D.E → ℂ[X]}
     (hf : IsFormOfType O c S f H) (h_lift : IsLiftSetting O c ϑ)
@@ -583,7 +579,7 @@ theorem IsFormOfType.isRepOfType_normalizedRep [Nonempty n] {ϑ : D.Twist}
     simpa only [hf.tupleIdem_apply, ne_eq, Submodule.mk_eq_zero,
       ZeroMemClass.coe_eq_zero] using hf.isEigenform.left
   refine Selmer.isRepOfType_normalizedRep h_lift hf.isEigenform h_att
-    (fun v h_exc h_chosen ↦ ?_)
+    (fun v _ h_chosen ↦ ?_)
     (hasProductLabel_of_tupleIdem_apply_ne_zero h_lift
       translationAtPlaces_apply_of_mem_supportedOn h_ne)
   -- A place neither chosen nor exceptional avoids `S` and `O.places`, as does its conjugate.
@@ -592,6 +588,82 @@ theorem IsFormOfType.isRepOfType_normalizedRep [Nonempty n] {ϑ : D.Twist}
       (U := (Subtype.val : S → FinPlace D.E)) (fun k ↦ hS k k.property)
       (by rwa [Subtype.range_coe]) h_chosen
   exact hf.mem_sphericalAt v hv hv_star
+
+open scoped Classical in
+/-- The patching base data attached to a lift setting `h_lift : IsLiftSetting O c ϑ`: its places are
+`O.places`, and its forms are the forms of weight `(O.columnCount, O.detExp)` with the level and
+character of `O` under `translationAtPlaces O` that are fixed by the label idempotent
+`tupleIdem r c`. -/
+private noncomputable def labelBaseLevel {ϑ : D.Twist}
+    {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ) :
+    BaseLevel (stdSpace D.E n) (O.columnCount, O.detExp) D.chosenGroupOrder := by
+  -- Let `π` act on forms through the components at the places `O.places` only. The space `Y`
+  -- consists of the forms with the level and character of `O` under `π` that the idempotent `ρ` of
+  -- the labels `c` fixes.
+  let F : Submodule ℂ (Gf D.E n → WeylIndex n O.columnCount → ℂ) :=
+    (stdSpace D.E n).forms (O.columnCount, O.detExp)
+  let π := translationAtPlaces O
+  let V : Submodule ℂ F := levelSpace π O.levelGroup O.levelChar
+  let ρ : Module.End ℂ V := (O.chosenGLRep π).asAlgebraHom (tupleIdem r c)
+  let Y : Submodule ℂ F := (ρ.eqLocus 1).map V.subtype
+  -- An operator that commutes with `π` on the maximal level commutes with `ρ`, so it keeps `Y`.
+  have hY (T : Module.End ℂ F) (hT : ∀ k : stdLevel D.E n, Commute (π k) T) : Y ≤ Y.comap T := by
+    rintro _ ⟨u, h_fixed : ρ u = u, rfl⟩
+    obtain ⟨hTu, h_comm⟩ : ∃ hTu : T u.val ∈ V, (ρ ⟨T u.val, hTu⟩).val = T (ρ u).val :=
+      exists_mem_levelSpace_chosenGLRep_map_eq hT (tupleIdem r c) u
+    rw [h_fixed] at h_comm
+    exact ⟨⟨T u.val, hTu⟩, Subtype.ext h_comm, rfl⟩
+  exact
+    { places := O.places.toFinset, forms := Y, map_mem_forms := hY
+      exists_level := ⟨O.levelGroup, O.levelChar, isOpen_levelOf,
+        V.map_subtype_le (ρ.eqLocus 1)⟩
+      card_aut_dvd := D.card_classAut_dvd_chosenGroupOrder h_lift.card_le le_rfl }
+
+open scoped Classical in
+/-- Every form in the image of `typeProjection O c` belongs to
+`(labelBaseLevel h_lift).formsOfLevel` with no extra level. -/
+private lemma mem_formsOfLevel_typeProjection {ϑ : D.Twist}
+    {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
+    {y : O.FormV} (hy : y ∈ (typeProjection O c).range) :
+    y.toSmoothForm ∈ (labelBaseLevel h_lift).formsOfLevel (![] : Fin 0 → FinPlace D.E) := by
+  -- On the form of `y`, the idempotent `tupleIdem r c` of the labels acts as `typeProjection O c`,
+  -- which fixes `y`.
+  let u : levelSpace (translationAtPlaces O) O.levelGroup O.levelChar :=
+    ⟨y.toSmoothForm, toSmoothForm_mem_levelSpace_componentOn y⟩
+  have h_proj : ((O.chosenGLRep (translationAtPlaces O)).asAlgebraHom (tupleIdem r c) u).val =
+      (typeProjection O c y).toSmoothForm := by
+    rw [coe_asAlgebraHom_chosenGLRep_apply, toSmoothForm_typeProjection]
+    simp only [translationAtPlaces, u, MonoidHom.comp_apply]
+  rw [IsLiftSetting.typeProjection_eq_self_of_mem_range hy] at h_proj
+  exact ⟨⟨u, Subtype.ext h_proj, rfl⟩,
+    toSmoothForm_mem_levelSpace_repOff (labelBaseLevel h_lift) rfl y⟩
+
+open scoped Classical in
+/-- Any eigensystem `x` of `labelBaseLevel h_lift` at extra places `U` comes from a `(c, range U)`-
+form `u` (lying in `levelSpace (translationAtPlaces O) O.levelGroup O.levelChar`) to whose Hecke
+polynomials `x.galRep` is attached. -/
+private lemma exists_isFormOfType_of_mem_eigensystem [Nonempty n] {ϑ : D.Twist}
+    {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
+    {K : Type} [Finite K] {U : K → FinPlace D.E} {x}
+    (hx_mem : x ∈ (labelBaseLevel h_lift).Eigensystem U) :
+    ∃ u : levelSpace (translationAtPlaces O) O.levelGroup O.levelChar,
+      IsFormOfType O c (range U) u.val x.heckePolyAt ∧
+        GaloisRep.Attached x.heckePolyAt x.galRep := by
+  -- The system `x` contains a nonzero form `u` of `labelBaseLevel h_lift`, an eigenform to which
+  -- `x.galRep` is attached.
+  obtain ⟨f, ⟨hx, hf⟩, hf_ne⟩ := hx_mem
+  obtain ⟨u, hu, rfl⟩ : ∃ u : levelSpace (translationAtPlaces O) O.levelGroup O.levelChar,
+      (O.chosenGLRep (translationAtPlaces O)).asAlgebraHom (tupleIdem r c) u = u ∧ u.val = f :=
+    hf.left
+  have h_eig : IsEigenform u.val.val x.heckePolyAt := x.isEigenform hx hf_ne
+  have h_att : GaloisRep.Attached x.heckePolyAt x.galRep := x.attached_galRep hx hf_ne
+  -- Off `range U`, the places of `O` and their conjugates, `u` has maximal level.
+  refine ⟨u, ⟨h_eig, u.property, hu, fun v hv hv_star g ↦ ?_⟩, h_att⟩
+  have h_off (w : FinPlace D.E) (hw : w ∉ range U ∪ O.places) :
+      w ∉ (Set.finite_range U).toFinset ∪ (labelBaseLevel h_lift).places := by
+    simpa [labelBaseLevel] using hw
+  exact congrArg Subtype.val (levelSpace_le_sphericalAt (h_off v hv) (h_off (star v) hv_star)
+    (BaseLevel.formsOfLevel_le_levelSpace hf) g)
 
 /-- Fix a prime `ℓ` with an isomorphism `ιℓ : ℂ ≃ ℚ̄_ℓ`, data `D` (among them a CM field `D.E`, two
 primes `p₀`, `p₁` given by `D.levelPrime`, and a level `N = D.N`), and a descent pair `O`: hermitian
@@ -614,7 +686,7 @@ Then there are jumps `J` and base data `B` of that weight with three properties.
   `scaledTypePoly O c i` (`c i` with roots scaled according to `(O.tamePart _)⁻¹`) times
   `(X - 1) ^ O.rankDiff`. Each `g` in the inertia above `ϑ.Q` and its conjugate satisfies
   `(R g - ϑ.invAvatar g) (R g - 1) = 0`. -/
-lemma exists_baseLevel [Nonempty n] {ϑ : D.Twist}
+lemma exists_baseLevel {ϑ : D.Twist}
     {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_lift : IsLiftSetting O c ϑ)
     (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q) :
     ∃ J : (D.E →+* ℂ) → Multiset ℤ,
@@ -636,54 +708,14 @@ lemma exists_baseLevel [Nonempty n] {ϑ : D.Twist}
         -- and inertia at the auxiliary places satisfies a quadratic relation
         ∀ g ∈ inertiaAbove (Set.conjClosure ϑ.Q),
           ((R g).val - ϑ.invAvatar g • 1) * ((R g).val - 1) = 0 := by
-  classical
-  -- Let `π` act on forms through the components at the places `O.places` only. The space `Y`
-  -- consists of the forms with the level and character of `O` under `π` that the idempotent `ρ` of
-  -- the labels `c` fixes.
-  let F : Submodule ℂ (Gf D.E n → WeylIndex n O.columnCount → ℂ) :=
-    (stdSpace D.E n).forms (O.columnCount, O.detExp)
-  let π := translationAtPlaces O
-  let V : Submodule ℂ F :=
-    levelSpace π (levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl)) O.levelChar
-  let ρ : Module.End ℂ V := (O.chosenGLRep π).asAlgebraHom (tupleIdem r c)
-  let Y : Submodule ℂ F := (ρ.eqLocus 1).map V.subtype
-  -- An operator that commutes with `π` on the maximal level commutes with `ρ`, so it keeps `Y`.
-  have hY (T : Module.End ℂ F) (hT : ∀ k : stdLevel D.E n, Commute (π k) T) : Y ≤ Y.comap T := by
-    rintro _ ⟨u, h_fixed : ρ u = u, rfl⟩
-    obtain ⟨hTu, h_comm⟩ : ∃ hTu : T u.val ∈ V, (ρ ⟨T u.val, hTu⟩).val = T (ρ u).val :=
-      exists_mem_levelSpace_chosenGLRep_map_eq hT (tupleIdem r c) u
-    rw [h_fixed] at h_comm
-    exact ⟨⟨T u.val, hTu⟩, Subtype.ext h_comm, rfl⟩
-  let B : BaseLevel (stdSpace D.E n) (O.columnCount, O.detExp) D.chosenGroupOrder :=
-    { places := O.places.toFinset, forms := Y, map_mem_forms := hY
-      exists_level := ⟨levelOf O.placeAt (descentResidueLevel O.toLevelPlaces O.incl), O.levelChar,
-        isOpen_levelOf, V.map_subtype_le (ρ.eqLocus 1)⟩
-      card_aut_dvd := D.card_classAut_dvd_chosenGroupOrder h_lift.card_le le_rfl }
-  refine ⟨normalizedJumps O, B, fun y hy ↦ ?_,
-    chosenGroupOrder_nsmul_typeProjection_mem_ellIntegralForms h_lift, ?_⟩
-  · -- On the form of `y`, the idempotent `ρ` acts as `typeProjection O c`, which fixes `y`.
-    let u : V := ⟨y.toSmoothForm, toSmoothForm_mem_levelSpace_componentOn y⟩
-    have h_proj : (ρ u).val = (typeProjection O c y).toSmoothForm := by
-      rw [coe_asAlgebraHom_chosenGLRep_apply, toSmoothForm_typeProjection]
-      simp only [π, translationAtPlaces, u, MonoidHom.comp_apply]
-    rw [IsLiftSetting.typeProjection_eq_self_of_mem_range hy] at h_proj
-    exact ⟨⟨u, Subtype.ext h_proj, rfl⟩, toSmoothForm_mem_levelSpace_repOff B rfl y⟩
-  · -- The system `x` contains a nonzero form `u` in `Y`, an eigenform to which `x.galRep` is
-    -- attached.
-    rintro K _ U hU x ⟨f, ⟨hx, hf⟩, hf_ne⟩
-    obtain ⟨u, hu, rfl⟩ : ∃ u : V, ρ u = u ∧ u.val = f := hf.left
-    have h_eig : IsEigenform u.val.val x.heckePolyAt := x.isEigenform hx hf_ne
-    have h_att : GaloisRep.Attached x.heckePolyAt x.galRep := x.attached_galRep hx hf_ne
-    -- Off `range U`, the places of `O` and their conjugates, `u` has maximal level.
-    have h_form : IsFormOfType O c (range U) u.val x.heckePolyAt := by
-      refine ⟨h_eig, u.property, hu, fun v hv hv_star g ↦ ?_⟩
-      have h_off (w : FinPlace D.E) (hw : w ∉ range U ∪ O.places) :
-          w ∉ (Set.finite_range U).toFinset ∪ B.places := by
-        simpa [B] using hw
-      exact congrArg Subtype.val (levelSpace_le_sphericalAt (h_off v hv) (h_off (star v) hv_star)
-        (BaseLevel.formsOfLevel_le_levelSpace hf) g)
-    exact ⟨h_form.isRepOfType_normalizedRep h_lift hQ (forall_mem_range.2 hU) h_att,
-      normalizedRep_quadratic_on_inertia h_lift hQ h_eig h_att
-        (hasTwistParahoricType_levelSpace translationAtPlaces_apply_of_mem_supportedOn u)⟩
+  have : Nonempty n := Fintype.card_pos_iff.mp (Nat.zero_lt_of_lt O.rank_lt)
+  refine ⟨normalizedJumps O, labelBaseLevel h_lift,
+    fun _ hy ↦ mem_formsOfLevel_typeProjection h_lift hy,
+    chosenGroupOrder_nsmul_typeProjection_mem_ellIntegralForms h_lift,
+    fun K _ U hU x hx_mem ↦ ?_⟩
+  obtain ⟨u, h_form, h_att⟩ := exists_isFormOfType_of_mem_eigensystem h_lift hx_mem
+  exact ⟨h_form.isRepOfType_normalizedRep h_lift hQ (forall_mem_range.2 hU) h_att,
+    normalizedRep_quadratic_on_inertia h_lift hQ h_form.isEigenform h_att
+      (hasTwistParahoricType_levelSpace translationAtPlaces_apply_of_mem_supportedOn u)⟩
 
 end New.Selmer

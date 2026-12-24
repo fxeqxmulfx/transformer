@@ -23,8 +23,8 @@ Notions from other files:
 * `IsAdmissibleCombination v A q d p B z`: `z` is a finite combination of the `v x` with `x ∈ A`,
   whose coefficients times `d` are integral away from `q` and, if `p` holds, have absolute sum at
   most `B` under every automorphism of `ℂ`.
-* `localLevel n S`: the elements of the finite adelic unitary group `Gf E n` that are integral at
-  the places of `S`.
+* `levelAway E n q`: the elements of the finite adelic unitary group `Gf E n` that are integral
+  away from `q`.
 * `D.piM`: the integer `π̄₀ π̄₁` of `E`, whose prime divisors are the chosen places.
 * An edge of the chain is an arrow `D.spaceY k → D.spaceY (k + 1)`; the pair of edges number `i`
   consists of the arrows from `2 i` to `2 i + 1` and from `2 i + 1` to `2 i + 2`.
@@ -52,15 +52,17 @@ variable {P : Parameters} (D : Data P)
 noncomputable def chosenRatio : 𝔸f D.E := star (↑D.chosenIdele⁻¹ : 𝔸f D.E) * D.chosenIdele
 
 /-- The adele `D.chosenRatio = c / c̄` has norm one. -/
-lemma chosenRatio_mul_star : D.chosenRatio * star D.chosenRatio = 1 :=
-  calc D.chosenRatio * star D.chosenRatio
-    _ = D.chosenIdele * ↑D.chosenIdele⁻¹ * star (D.chosenIdele * ↑D.chosenIdele⁻¹ : 𝔸f D.E) := by
-      simp only [chosenRatio, star_mul', star_star]
-      ring
-    _ = 1 := by rw [Units.mul_inv, star_one, mul_one]
+lemma chosenRatio_mul_star : D.chosenRatio * star D.chosenRatio = 1 := by
+  rw [chosenRatio, mul_comm (star _), ← coe_divStar]
+  exact (divStar D.chosenIdele).property.2
+
+section AboveN
+
+variable {w : FinPlace D.E} (hw : ↑D.N ∈ w.asIdeal)
+include hw
 
 /-- The adele `D.chosenRatio = c / c̄` has component `1` at every place above the prime `D.N`. -/
-lemma chosenRatio_apply_of_N_mem {w : FinPlace D.E} (hw : ↑D.N ∈ w.asIdeal) :
+lemma chosenRatio_apply_of_N_mem :
     D.chosenRatio w = 1 := by
   obtain ⟨h_self, h_conj⟩ : ¬D.IsChosen w ∧ ¬D.IsChosen (star w) := D.not_isChosen_of_N_mem hw
   simp [chosenRatio, idele_inv_apply_and_ne_zero, D.chosenIdele_apply_of_not_isChosen, h_self,
@@ -68,9 +70,11 @@ lemma chosenRatio_apply_of_N_mem {w : FinPlace D.E} (hw : ↑D.N ∈ w.asIdeal) 
 
 /-- The integer `D.piM`, whose prime divisors are the chosen places, is a unit at the places
 above the prime `D.N`. -/
-lemma v_piM_eq_one_of_N_mem {w : FinPlace D.E} (hw : ↑D.N ∈ w.asIdeal) :
+lemma v_piM_eq_one_of_N_mem :
     Valued.v ((algebraMap (𝓞 D.E) (Ô D.E) D.piM : 𝔸f D.E) w) = 1 := by
   rw [← v_chosenIdele, D.chosenIdele_apply_of_not_isChosen (D.not_isChosen_of_N_mem hw).1, map_one]
+
+end AboveN
 
 /-- For `β = D.piM` and `δ = D.chosenRatio`, the adeles `β̄ δ` and `β` have the same valuation
 at every finite place: `δ = c / c̄` for an idele `c` with the valuations of `β`. -/
@@ -180,7 +184,7 @@ lemma isAdmissibleEval_doubleLiftEvalY (i : ℕ) (hi : i ≤ D.ϱ) :
       star (normNegOne (E := D.E) : 𝔸f D.E) * D.chosenRatio * D.latticeScale (2 * i + 2) := by
     rw [D.latticeScale_two_mul hi, Submonoid.coe_mul, ← mul_assoc, D.flipScale_mul_divStar_ideleA]
   unfold doubleLiftEvalY
-  split_ifs with h_middle h_last
+  split_ifs with _ h_last
   · apply isAdmissibleEval_finEval (hP := D.isSplitLevel_piNPlaces) (hκ := D.isScalingAtM_one)
       (hπ := D.isSplitSquarefree_piNIdele) (hL := D.spansLattice_gradingY (2 * i + 1) _)
     · apply liftsNeighbours_middleDoubleLift (h_scale := h_scale) <;> apply D.spansLattice_gradingY
@@ -216,16 +220,14 @@ variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] {q : ℕ}
 
 /-- An element `g` of the finite adelic unitary group that is integral away from `q` preserves the
 group of vectors `x` with `d x` integral away from `q`. -/
-lemma mulVec_mem_translations (hg : g ∈ localLevel n {w : FinPlace E | ↑q ∉ w.asIdeal})
+lemma mulVec_mem_translations (hg : g ∈ levelAway E n q)
     (hx : x ∈ translations n q d) : (g : Matrix n n (𝔸f E)) *ᵥ x ∈ translations n q d := by
   let M : Matrix n n (𝔸f E) := g
-  have h_cols : M *ᵥ x = ∑ j : n, fun i : n ↦ M i j * x j :=
-    funext fun i ↦ by rw [Finset.sum_apply, mulVec, dotProduct]
-  rw [h_cols]
+  rw [Matrix.mulVec_eq_sum]
   refine sum_mem fun j _ i w hw ↦ ?_
   calc v ((d * (M i j * x j)) w)
     _ = v (M i j w) * v ((d * x j) w) := by rw [mul_left_comm, FiniteAdeleRing.mul_apply, map_mul]
-    _ ≤ 1 := mul_le_one' ((hg w hw).isIntMatrix i j) (hx j w hw)
+    _ ≤ 1 := mul_le_one ((hg w hw).isIntMatrix i j) (hx j w hw)
 
 omit [Fintype n] [DecidableEq n] in
 /-- If `d` is an integral adele and `x` lies in the standard lattice of integral vectors, then
@@ -242,8 +244,8 @@ component `1`, takes the translate of the vacuum by `x` to a finite combination 
 vectors `y` with `d y` integral away from `q`. The coefficients are integral away from `q`. If `p`
 holds, which forces `q = 1`, the absolute sum of their images under any automorphism of `ℂ` is at
 most `1`. -/
-lemma isAdmissibleCombination_weil_of_mem_localLevel {s : n → ℤˣ} (V : Space E n s) {p : Prop}
-    (hg : g ∈ localLevel n {w : FinPlace E | ↑q ∉ w.asIdeal}) (hd : d ∈ Ô E)
+lemma isAdmissibleCombination_weil_of_mem_levelAway {s : n → ℤˣ} (V : Space E n s) {p : Prop}
+    (hg : g ∈ levelAway E n q) (hd : d ∈ Ô E)
     (hx : x ∈ translations n q d) (hp : p → q = 1) :
     IsAdmissibleCombination (fun y : n → 𝔸f E ↦ V.finHeisenbergOp y V.vacElem) (translations n q d)
       q 1 p 1 (V.ω (1, g) (V.finHeisenbergOp x V.vacElem)) := by
@@ -251,13 +253,12 @@ lemma isAdmissibleCombination_weil_of_mem_localLevel {s : n → ℤˣ} (V : Spac
       (g : Matrix n n (𝔸f E)) *ᵥ (x + z) ∈ translations n q d :=
     mulVec_mem_translations hg (add_mem hx (mem_translations_of_mem_stdLattice hd hz))
   -- The coefficients are roots of unity times `(finMultiplier g⁻¹)⁻¹`, a unit away from `q`.
-  have h_coeff : finMultiplier g / (‖finMultiplier g‖ : ℂ) ^ 2 = (finMultiplier g⁻¹)⁻¹ := by
-    rw [finMultiplier_inv, ← Complex.mul_conj', div_mul_cancel_left₀ (finMultiplier_ne_zero g)]
   have h_int :
       ((1 : ℕ) : ℂ) * (finMultiplier g / (‖finMultiplier g‖ : ℂ) ^ 2) ∈ integralAway q := by
     intro l _ hl ι
-    rw [Nat.cast_one, one_mul, h_coeff, map_inv₀, norm_inv, Parameters.norm_finMultiplier_eq_one
-      (localLevel_le_integralAbove_of_coprime hl (inv_mem hg)), inv_one]
+    rw [Nat.cast_one, one_mul, finMultiplier_div_norm_sq, map_inv₀, norm_inv,
+      Parameters.norm_finMultiplier_eq_one (levelAway_le_integralAbove_of_coprime hl (inv_mem hg)),
+      inv_one]
   -- If `q = 1` then `g` is integral at all places, so its multiplier is `1`.
   have h_size (h_p : p) (σ : ℂ ≃+* ℂ) : ‖σ (finMultiplier g)‖ ≤ 1 := by
     have hg_int : g ∈ stdLevel E n :=
@@ -315,21 +316,14 @@ namespace New.Data
 
 open NumberField TensorProduct Seesaw Space Ideal Matrix Finset TensorChain
 
-variable {P : Parameters} (D : Data P)
+variable {P : Parameters} (D : Data P) (ϑ : D.TameChar)
 
 /-- Let `ϑ` be a tame character of `U(1)(𝔸)`, with tame part supported on the finite set of places
 `ϑ.Q`. The modulus `D.twistModulus ϑ 1`, the product of the chosen places and of the places of
 `ϑ.Q`, divides `D.piM` times the product `ϑ.normQ` of the norms of the places of `ϑ.Q`. -/
-lemma piM_mul_normQ_mem_ideal (ϑ : D.TameChar) :
+lemma piM_mul_normQ_mem_ideal :
     D.piM * (ϑ.normQ : 𝓞 D.E) ∈ (D.twistModulus ϑ 1).ideal := by
-  have h_twist : (ϑ.normQ : 𝓞 D.E) ∈ ∏ w : ϑ.Q, (w : FinPlace D.E).asIdeal := by
-    rw [Nat.cast_prod, prod_coe_sort ϑ.Q fun w ↦ w.asIdeal]
-    exact prod_mem_prod fun w _ ↦ absNorm_mem w.asIdeal
-  have h_ideal : (D.twistModulus ϑ 1).ideal =
-      (∏ i : (i : Fin 2) × D.ChosenPlace i, (D.chosenPlace i).asIdeal) ^ 1 *
-        ∏ w : ϑ.Q, (w : FinPlace D.E).asIdeal := rfl
-  rw [h_ideal, pow_one, ← Rows.span_piM D]
-  exact mul_mem_mul (mem_span_singleton_self _) h_twist
+  exact D.mul_normQ_mem_twistModulus ϑ (by rw [pow_one])
 
 /-- Let `ϑ` be a tame character of `U(1)(𝔸)`, with tame part supported on the finite set of places
 `ϑ.Q`, and let `q = ϑ.normQ` be the product of the norms of these places. Let `Y k = D.spaceY k` be
@@ -341,7 +335,7 @@ a finite combination of Heisenberg translates of the vacuum by adelic matrices `
 multiplication by the number of matrices modulo `D.piM`, and the absolute sum of their images under
 any automorphism of `ℂ` is at most `1`, so this bound holds whatever the proposition `p` under which
 it is asked for. -/
-lemma isAdmissibleCombination_pointDatumY (ϑ : D.TameChar) (k : ℕ) (p : Prop) :
+lemma isAdmissibleCombination_pointDatumY (k : ℕ) (p : Prop) :
     IsAdmissibleCombination
       (fun x : D.Y (k + 1) × D.Y k → 𝔸f D.E ↦
         ((D.spaceY k).hom (D.spaceY (k + 1))).finHeisenbergOp x
@@ -354,18 +348,37 @@ lemma isAdmissibleCombination_pointDatumY (ϑ : D.TameChar) (k : ℕ) (p : Prop)
   let R : Type := (D.twistModulus ϑ 1).ResidueRing
   let M : Matrix (D.Y (k + 1)) (D.Y k) R := inclMatrix _ (D.inclY k)
   let Ψ : (D.Y (k + 1) × D.Y k → R) → ℂ := Pi.single M 1 ∘ vecToMatrix
-  have hΨ_zero (x : D.Y (k + 1) × D.Y k → R) (hx : x ≠ matrixToVec M) : Ψ x = 0 :=
-    Pi.single_eq_of_ne (fun h : vecToMatrix x = M ↦ hx (congrArg matrixToVec h)) 1
-  have hΨ_size (σ : ℂ ≃+* ℂ) : ∑ x, ‖σ (Ψ x)‖ ≤ 1 := by
-    rw [Fintype.sum_eq_single (matrixToVec M) fun x hx ↦ by simp [hΨ_zero x hx]]
-    simp [Ψ]
   have h_datum : (pointDatumY ϑ k : 𝒮 ((D.spaceY k).hom (D.spaceY (k + 1)))) =
       ((D.spaceY k).hom (D.spaceY (k + 1))).schrodingerOp (D.twistModulus ϑ 1).places
         ((D.twistModulus ϑ 1).liftFn Ψ)
         (vacElem _) := rfl
   rw [h_datum]
   exact isAdmissibleCombination_schrodingerOp _ _ (D.piM_mul_normQ_mem_ideal ϑ)
-    (fun x ↦ by simp [Ψ, Pi.single_apply, ite_mem]) (fun _ ↦ hΨ_size) (projOn_vacElem _)
+    (fun x ↦ by simp [Ψ, Pi.single_apply, ite_mem])
+    (fun _ σ ↦ (sum_norm_single_vecToMatrix M σ).le) (projOn_vacElem _)
+
+/-- Moving `pointDatumY ϑ k` by the Weil action of any `g` integral away from `ϑ.normQ`
+produces an admissible combination of Heisenberg translates of the vacuum with the same denominator
+and norm bound `1` when `ϑ.Q = ∅`. -/
+private lemma isAdmissibleCombination_weil_pointDatumY {k : ℕ}
+    {g : Gf D.E (D.Y (k + 1) × D.Y k)}
+    (hg : g ∈ levelAway D.E _ ϑ.normQ) :
+    let V := (D.spaceY k).hom (D.spaceY (k + 1))
+    IsAdmissibleCombination (fun z ↦ V.finHeisenbergOp z V.vacElem)
+      (translations (D.Y (k + 1) × D.Y k) ϑ.normQ (star (D.piM : 𝔸f D.E))) ϑ.normQ
+      (absNorm (span {D.piM}) ^ Fintype.card (D.Y (k + 1) × D.Y k)) (ϑ.Q = ∅) 1
+      (V.ω (1, g) (pointDatumY ϑ k)) := by
+  -- Expand the datum in translates of the vacuum and move each translate by `g`.
+  intro V
+  let A : AddSubgroup (D.Y (k + 1) × D.Y k → 𝔸f D.E) :=
+    translations _ ϑ.normQ (star (D.piM : 𝔸f D.E))
+  have h_term (x : D.Y (k + 1) × D.Y k → 𝔸f D.E) (hx : x ∈ A) :
+      IsAdmissibleCombination (fun z ↦ V.finHeisenbergOp z V.vacElem) A ϑ.normQ 1 (ϑ.Q = ∅) 1
+        (V.ω (1, g) (V.finHeisenbergOp x V.vacElem)) :=
+    isAdmissibleCombination_weil_of_mem_levelAway V hg (star_mem_Ô (coe_mem_Ô _)) hx
+      fun hQ ↦ by simp [hQ]
+  exact ((D.isAdmissibleCombination_pointDatumY ϑ k _).map (V.ω (1, g)).toLinearMap).bind 1 1 h_term
+    (mul_one _).dvd fun _ ↦ by simp
 
 /-- Let `ϑ` be a tame character of `U(1)(𝔸)`, with tame part supported on the finite set of places
 `ϑ.Q`, and let `q = ϑ.normQ` be the product of the norms of these places. Let every finite adelic
@@ -375,8 +388,8 @@ representation, is a finite combination of Heisenberg translates of the vacuum b
 `star D.piM * x` integral away from `q`. The coefficients become integral away from `q` after
 multiplication by the number of matrices modulo `D.piM`, and if `ϑ.Q` is empty the absolute sum of
 their images under any automorphism of `ℂ` is at most `1`. -/
-lemma isAdmissibleCombination_translatedPointDatumY (ϑ : D.TameChar) {y : ∀ k : ℕ, Gf D.E (D.Y k)}
-    (hy : ∀ k : ℕ, y k ∈ localLevel (D.Y k) {w : FinPlace D.E | ↑ϑ.normQ ∉ w.asIdeal}) (k : ℕ) :
+lemma isAdmissibleCombination_translatedPointDatumY {y : ∀ k : ℕ, Gf D.E (D.Y k)}
+    (hy : ∀ k : ℕ, y k ∈ levelAway D.E (D.Y k) ϑ.normQ) (k : ℕ) :
     IsAdmissibleCombination
       (fun x : D.Y (k + 1) × D.Y k → 𝔸f D.E ↦
         ((D.spaceY k).hom (D.spaceY (k + 1))).finHeisenbergOp x
@@ -395,28 +408,17 @@ lemma isAdmissibleCombination_translatedPointDatumY (ϑ : D.TameChar) {y : ∀ k
   have h_act : (translatedPointDatumY ϑ y k : 𝒮 V) = c • V.ω (1, g) (pointDatumY ϑ k) := by
     rw [← G.onHom_fin]
     rfl
-  have hg : g ∈ localLevel _ {w : FinPlace D.E | ↑ϑ.normQ ∉ w.asIdeal} :=
+  have hg : g ∈ levelAway D.E _ ϑ.normQ :=
     G.onHom_mem_localLevel (hy k) (hy (k + 1))
   -- The number `c` is a quotient of values, at the determinants of `y (k + 1)` and `y k`, of
   -- characters that have a weight.
   have hc_int : c ∈ integralAway ϑ.normQ := fun l _ hl ι ↦ by
     simp [c, pair, D.hasWeight_liftChar.hasWeight_rankTwist.norm_apply_detFin_eq_one,
-      localLevel_le_integralAbove_of_coprime hl (hy _)]
+      levelAway_le_integralAbove_of_coprime hl (hy _)]
   have hc_size (σ : ℂ ≃+* ℂ) : ‖σ c‖ ≤ 1 := by
     simp [c, pair, D.hasWeight_liftChar.hasWeight_rankTwist.norm_map_eq_one, funext_iff]
-  -- Expand the datum in translates of the vacuum and move each translate by `g`.
-  let A : AddSubgroup (D.Y (k + 1) × D.Y k → 𝔸f D.E) :=
-    translations _ ϑ.normQ (star (D.piM : 𝔸f D.E))
-  have h_term (x : D.Y (k + 1) × D.Y k → 𝔸f D.E) (hx : x ∈ A) :
-      IsAdmissibleCombination (fun z ↦ V.finHeisenbergOp z V.vacElem) A ϑ.normQ 1 (ϑ.Q = ∅) 1
-        (V.ω (1, g) (V.finHeisenbergOp x V.vacElem)) :=
-    isAdmissibleCombination_weil_of_mem_localLevel V hg (star_mem_Ô (coe_mem_Ô _)) hx
-      fun hQ ↦ by simp [hQ]
-  have h_moved : IsAdmissibleCombination (fun z ↦ V.finHeisenbergOp z V.vacElem) A ϑ.normQ
-      (absNorm (span {D.piM}) ^ Fintype.card (D.Y (k + 1) × D.Y k)) (ϑ.Q = ∅) 1
-      (V.ω (1, g) (pointDatumY ϑ k)) :=
-    ((D.isAdmissibleCombination_pointDatumY ϑ k _).map (V.ω (1, g)).toLinearMap).bind 1 1 h_term
-      (mul_one _).dvd fun _ ↦ by simp
+  -- The moved datum is an admissible combination of vacuum translates, and `c` scales it.
+  have h_moved := D.isAdmissibleCombination_weil_pointDatumY ϑ hg
   rw [h_act]
   exact h_moved.smul hc_int fun _ ↦ hc_size
 
@@ -464,9 +466,8 @@ multiplication by `D.piM` on the rows of `Y k` and by its conjugate on those of 
 coefficients become integral away from `q` after multiplication by the numbers of matrices modulo
 `D.piM` of the two shapes, and if `ϑ.Q` is empty the absolute sum of their images under any
 automorphism of `ℂ` is at most `1`. -/
-lemma isAdmissibleCombination_arrowProduct_translatedPointDatumY (ϑ : D.TameChar)
-    {y : ∀ k : ℕ, Gf D.E (D.Y k)}
-    (hy : ∀ k : ℕ, y k ∈ localLevel (D.Y k) {w : FinPlace D.E | ↑ϑ.normQ ∉ w.asIdeal}) (k : ℕ) :
+lemma isAdmissibleCombination_arrowProduct_translatedPointDatumY {y : ∀ k : ℕ, Gf D.E (D.Y k)}
+    (hy : ∀ k : ℕ, y k ∈ levelAway D.E (D.Y k) ϑ.normQ) (k : ℕ) :
     IsAdmissibleCombination
       (fun z : (D.Y k ⊕ D.Y (k + 2)) × D.Y (k + 1) → 𝔸f D.E ↦
         ((D.spaceY (k + 1)).hom (flipSum (D.spaceY k) (D.spaceY (k + 2)))).finHeisenbergOp z
@@ -501,7 +502,7 @@ from `q`, and if `ϑ.Q` is empty the absolute sum of their images under any auto
 most `1`. -/
 lemma exists_isAdmissibleCombination_evaluatedDatum {i : ℕ} (hi : i ≤ D.ϱ) :
     ∃ C : ℂ, ∀ (ϑ : D.TameChar) (y : ∀ k : ℕ, Gf D.E (D.Y k)),
-      (∀ k : ℕ, y k ∈ localLevel (D.Y k) {w : FinPlace D.E | ↑ϑ.normQ ∉ w.asIdeal}) →
+      (∀ k : ℕ, y k ∈ levelAway D.E (D.Y k) ϑ.normQ) →
         IsAdmissibleCombination
           (fun t : (D.X (2 * i + 1) × D.X (2 * i) → 𝔸f D.E) ×
               (D.X (2 * i + 2) × D.X (2 * i + 1) → 𝔸f D.E) ↦
@@ -531,6 +532,30 @@ lemma exists_isAdmissibleCombination_evaluatedDatum {i : ℕ} (hi : i ≤ D.ϱ) 
     (D.absNorm_pow_mul_card_dvd_residueMatrixCount_pow hi)
     fun _ ↦ by simp
 
+/-- The pair of translates at step `i` of a translation tuple `t`, glued at the level places. -/
+private noncomputable def gluedTranslateAt (i : ℕ) (t : D.Translations) :
+    (D.homX (2 * i)).finitePart ⊗[ℂ] (D.homX (2 * i + 1)).finitePart :=
+  gluedTranslate D.N D.piNPlaces (t (2 * i), t (2 * i + 1))
+
+/-- Rescaling each factor `gluedTranslateAt` at step `i` by `C i` and taking the pure tensor over
+`i ≤ D.ϱ` equals a scalar multiple of `D.gluedVacuum t`, after dividing out the vacuum-scale powers
+relating the integral vacuum to the vacuum. -/
+private lemma exists_pure_smul_gluedTranslate_eq_smul_gluedVacuum (C : ℕ → ℂ) :
+    ∃ c : ℂ, ∀ t : D.Translations,
+      pure (fun i ↦ C i • D.gluedTranslateAt i t) (D.ϱ + 1) = c • D.gluedVacuum t := by
+  -- `translateDatum t j` translates the integral vacuum, which is `κ j` times the vacuum.
+  let κ (j : ℕ) : ℂ := P.vacuumScale D.towerExp ^ Fintype.card (D.X (j + 1) × D.X j)
+  have h_datum (t : D.Translations) (j : ℕ) : D.translateDatum t j =
+      κ j • (D.homX j).heisenbergFinPart (t j) ⟨vacElem _, vacElem_mem_finitePart⟩ :=
+    ((D.homX j).heisenbergFinPart (t j)).map_smul (κ j) ⟨vacElem _, vacElem_mem_finitePart⟩
+  let c (i : ℕ) : ℂ := C i / (κ (2 * i) * κ (2 * i + 1))
+  have h_factor (t : D.Translations) (i : ℕ) :
+      C i • D.gluedTranslateAt i t = c i • D.gluedDoubleLiftDatum (D.translateDatum t) i := by
+    have h_const : c i * (κ (2 * i) * κ (2 * i + 1)) = C i := div_mul_cancel₀ _ (by simp [κ])
+    simp only [gluedTranslateAt, gluedTranslate, gluedDoubleLiftDatum, h_datum, smul_tmul_smul,
+      map_smul, smul_smul, h_const]
+  exact ⟨∏ i ∈ range (D.ϱ + 1), c i, fun t ↦ pure_smul _ c _ fun i _ ↦ h_factor t i⟩
+
 /-- The chain of spaces `Y j = D.spaceY j` ends at `j = D.m = 2 D.ϱ + 2`. There is a constant `C`
 with the following property. Let `ϑ` be a tame character of `U(1)(𝔸)`, with tame part supported on
 the finite set of places `ϑ.Q`, let `q = ϑ.normQ` be the product of their norms, and let the points
@@ -542,37 +567,22 @@ integral away from `q`, and if `ϑ.Q` is empty the absolute sum of their images 
 automorphism of `ℂ` is at most `1`. -/
 lemma exists_isAdmissibleCombination_gluedVacuum :
     ∃ C : ℂ, ∀ (ϑ : D.TameChar) (y : ∀ k : ℕ, Gf D.E (D.Y k)),
-      (∀ k : ℕ, y k ∈ localLevel (D.Y k) {w : FinPlace D.E | ↑ϑ.normQ ∉ w.asIdeal}) →
+      (∀ k : ℕ, y k ∈ levelAway D.E (D.Y k) ϑ.normQ) →
         IsAdmissibleCombination (fun t : D.Translations ↦ C • D.gluedVacuum t)
           (admissibleTranslations ϑ.normQ)
           ϑ.normQ (D.residueMatrixCount ^ (2 * D.m)) (ϑ.Q = ∅) 1
           (pure (evaluatedDatum ϑ y) (D.ϱ + 1)) := by
   -- Tensor the combinations of the pairs, and divide each constant by the factors `κ` that relate
   -- the integral vacuum to the vacuum.
-  let glued (i : ℕ) (t : D.Translations) :
-      (D.homX (2 * i)).finitePart ⊗[ℂ] (D.homX (2 * i + 1)).finitePart :=
-    gluedTranslate D.N D.piNPlaces (t (2 * i), t (2 * i + 1))
   choose! C hC using fun (i : ℕ) (hi : i ≤ D.ϱ) ↦ D.exists_isAdmissibleCombination_evaluatedDatum hi
-  -- `translateDatum t j` translates the integral vacuum, which is `κ j` times the vacuum.
-  let κ (j : ℕ) : ℂ := P.vacuumScale D.towerExp ^ Fintype.card (D.X (j + 1) × D.X j)
-  have h_datum (t : D.Translations) (j : ℕ) : D.translateDatum t j =
-      κ j • (D.homX j).heisenbergFinPart (t j) ⟨vacElem _, vacElem_mem_finitePart⟩ :=
-    ((D.homX j).heisenbergFinPart (t j)).map_smul (κ j) ⟨vacElem _, vacElem_mem_finitePart⟩
-  let c (i : ℕ) : ℂ := C i / (κ (2 * i) * κ (2 * i + 1))
-  have h_factor (t : D.Translations) (i : ℕ) :
-      C i • glued i t = c i • D.gluedDoubleLiftDatum (D.translateDatum t) i := by
-    have h_const : c i * (κ (2 * i) * κ (2 * i + 1)) = C i := div_mul_cancel₀ _ (by simp [κ])
-    simp only [glued, gluedTranslate, gluedDoubleLiftDatum, h_datum, smul_tmul_smul, map_smul,
-      smul_smul, h_const]
-  have h_pure (t : D.Translations) : pure (fun i ↦ C i • glued i t) (D.ϱ + 1) =
-      (∏ i ∈ range (D.ϱ + 1), c i) • D.gluedVacuum t :=
-    pure_smul _ c _ fun i _ ↦ h_factor t i
+  obtain ⟨c, h_pure⟩ := D.exists_pure_smul_gluedTranslate_eq_smul_gluedVacuum C
   have h_den : (D.residueMatrixCount ^ 4) ^ (D.ϱ + 1) = D.residueMatrixCount ^ (2 * D.m) := by
     rw [← pow_mul, D.m_eq_two_mul_varrho_add_two]
     ring
-  refine ⟨∏ i ∈ range (D.ϱ + 1), c i, fun ϑ y hy ↦ ?_⟩
+  refine ⟨c, fun ϑ y hy ↦ ?_⟩
   have h_tensor :
-      IsAdmissibleCombination (fun t : D.Translations ↦ pure (fun i ↦ C i • glued i t) (D.ϱ + 1))
+      IsAdmissibleCombination
+        (fun t : D.Translations ↦ pure (fun i ↦ C i • D.gluedTranslateAt i t) (D.ϱ + 1))
         (admissibleTranslations ϑ.normQ) ϑ.normQ ((D.residueMatrixCount ^ 4) ^ (D.ϱ + 1)) (ϑ.Q = ∅)
         (|1| ^ (D.ϱ + 1)) (pure (evaluatedDatum ϑ y) (D.ϱ + 1)) :=
     .pure (v := fun i x ↦ C i • gluedTranslate D.N D.piNPlaces x)

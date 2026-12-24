@@ -3,6 +3,7 @@ module
 public import Mathlib.FieldTheory.Galois.IsGaloisGroup
 public import Mathlib.RepresentationTheory.Invariants
 public import Mathlib.Topology.Algebra.Group.TopologicalAbelianization
+import TauCeti.GroupTheory.Index.Exact
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.RingTheory.SimpleRing.Principal
 public import Lib.ClassField.Places.GaloisDefs
@@ -61,6 +62,69 @@ Cochains are functions `G → M` and `G × G → M` (inhomogeneous cochains).
 
 namespace New
 
+section CocycleRelations
+
+/-! ### Maps with the cocycle relation
+
+For a map `x : G → M` with `x(gk) = x(g) + a(g)x(k)`, the zero set of `x` is a subgroup when `a` is
+a monoid homomorphism (`New.cocycleKer`).
+-/
+
+section
+
+variable {G : Type*} {R : Type*} {M : Type*} [Group G] [AddCommGroup M] {a : G → R} {x : G → M}
+
+/-- For x : G → M with the cocycle relation c : x(gk) = x(g) + a(g)x(k), where a : G → R is a
+monoid homomorphism, the subgroup of the g with x(g) = 0. -/
+def cocycleKer [Monoid R] [DistribMulAction R M] (a : G →* R)
+    (c : ∀ g k : G, x (g * k) = x g + a g • x k) : Subgroup G :=
+  Subgroup.ofDiv (x ⁻¹' {0})
+    -- `x 1 = x 1 + x 1` gives `x 1 = 0`
+    ⟨1, by
+      change x 1 = 0
+      have h1 := c 1 1
+      rwa [mul_one, map_one, one_smul, left_eq_add] at h1⟩
+    -- `x g = x (g * k⁻¹) + a (g * k⁻¹) • x k`, with `x g = 0` and `x k = 0`
+    (fun g (hg : x g = 0) k (hk : x k = 0) ↦ by
+      change x (g * k⁻¹) = 0
+      have h := c (g * k⁻¹) k
+      rw [inv_mul_cancel_right, hg, hk, smul_zero, add_zero] at h
+      exact h.symm)
+
+variable [Ring R] [Module R M]
+
+/-- Sah's lemma. Let x : G → M satisfy the cocycle relation c : x(gk) = x(g) + a(g)x(k), with
+scalars a(g) in the ring R. If x vanishes at (γg)⁻¹(gγ), then (a(γ) − 1)x(g) = (a(g) − 1)x(γ). -/
+lemma sah (c : ∀ g k : G, x (g * k) = x g + a g • x k) (γ g : G)
+    (h_zero : x ((γ * g)⁻¹ * (g * γ)) = 0) : (a γ - 1) • x g = (a g - 1) • x γ := by
+  -- The hypothesis gives `x (g * γ) = x (γ * g)`; expand both sides by the cocycle rule.
+  have h_comm : x (g * γ) = x (γ * g) := by
+    rw [← mul_inv_cancel_left (γ * g) (g * γ), c, h_zero, smul_zero, add_zero]
+  have h_expand : x g + a g • x γ = x γ + a γ • x g := by
+    rw [← c g γ, ← c γ g, h_comm]
+  rw [sub_smul, sub_smul, one_smul, one_smul, sub_eq_sub_iff_add_eq_add]
+  simpa only [add_comm] using h_expand.symm
+
+end
+
+/-- If `a g` fixes the single value `x γ⁻¹` of a cocycle, then `x (γ * g * γ⁻¹) = a γ • x g`.
+The scalar maps only need to distribute over addition. -/
+lemma cocycle_conj_eq_smul {G R M : Type*} [Group G] [AddCancelCommMonoid M] [DistribSMul R M]
+    {a : G → R} {x : G → M} (c : ∀ g k : G, x (g * k) = x g + a g • x k) {g γ : G}
+    (h_fix : a g • x γ⁻¹ = x γ⁻¹) : x (γ * g * γ⁻¹) = a γ • x g := by
+  have h_sum : x (g * γ⁻¹) = x g + x γ⁻¹ := by rw [c, h_fix]
+  -- The affine map y ↦ x 1 + a 1 • y fixes each reading. Here it also fixes their sum.
+  have at_one (k : G) : x 1 + a 1 • x k = x k := by simpa only [one_mul] using (c 1 k).symm
+  have h_pair := at_one (g * γ⁻¹)
+  rw [h_sum, smul_add, ← add_assoc, at_one g] at h_pair
+  have fixed : a 1 • x γ⁻¹ = x γ⁻¹ := add_left_cancel h_pair
+  have base : x 1 = 0 := by simpa only [fixed, add_eq_right] using at_one γ⁻¹
+  -- Expanding the inverse pair now gives zero.
+  have cancel : x γ + a γ • x γ⁻¹ = 0 := (c γ γ⁻¹).symm.trans (by simpa using base)
+  rw [mul_assoc, c γ _, h_sum, smul_add, add_left_comm, cancel, add_zero]
+
+end CocycleRelations
+
 open Submodule DistribMulAction
 
 variable {R G M H N : Type*} [CommRing R] [Group G] [TopologicalSpace G] [AddCommGroup M]
@@ -72,7 +136,10 @@ variable {R G M H N : Type*} [CommRing R] [Group G] [TopologicalSpace G] [AddCom
 instance (priority := 100) : ContinuousConstSMul R M := ⟨by fun_prop⟩
 
 /-- The continuous 1-cocycles of `ρ`: the `R`-submodule of continuous `f : G → M` with
-`f (g * h) = f g + ρ g (f h)`. -/
+`f (g * h) = f g + ρ g (f h)`.
+
+Reference: [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter I, §2, the group H^1(G, A), p. 15)][neukirch-schmidt-wingberg2008]. -/
 def Z1 : Submodule R (G → M) :=
   Submodule.mk (R := R)
     { carrier := {f : G → M | Continuous f ∧ ∀ g h : G, f (g * h) = f g + ρ g (f h)}
@@ -86,10 +153,15 @@ to `g ↦ ρ g m - m`. -/
 abbrev coboundaryMap : M →ₗ[R] G → M := LinearMap.pi fun g ↦ ρ g - LinearMap.id
 
 /-- The 1-coboundaries of `ρ`, as a submodule of the continuous 1-cocycles: the cocycles of the form
-`g ↦ ρ g m - m` for some `m : M`. -/
+`g ↦ ρ g m - m` for some `m : M`.
+
+Reference: [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter I, §2, the group H^1(G, A), p. 15)][neukirch-schmidt-wingberg2008]. -/
 def B1 : Submodule R (Z1 ρ) := (LinearMap.range (coboundaryMap ρ)).comap (Z1 ρ).subtype
 
 variable {ρ} in
+/-- A 1-cocycle `z` is a 1-coboundary (`z ∈ B1 ρ`) if and only if there is `m : M`
+such that `ρ g m - m = z g` for all `g : G`. -/
 lemma mem_B1_iff {z : Z1 ρ} : z ∈ B1 ρ ↔ ∃ m : M, ∀ g : G, ρ g m - m = (z : G → M) g := by
   simp [B1, funext_iff]
 
@@ -121,7 +193,10 @@ continuous 1-cochains `G → M`.
 For a discrete module `A`, this explicit quotient is identified with the cohomology `A.H 2`,
 Mathlib's `continuousCohomology 2`, by `New.DiscreteModule.H2EquivH`. It stays a separate definition
 until the class field theory built on it (`cyclicClass`, `IsLocalArtin`, `localArtin`) moves onto Tau
-Ceti's, which waits on Tau Ceti. -/
+Ceti's, which waits on Tau Ceti.
+
+Reference: [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter I, §2, inhomogeneous cochains, p. 14)][neukirch-schmidt-wingberg2008]. -/
 @[instance_reducible]
 def H2 : Type _ := Z2 ρ ⧸ (B2 ρ).comap (Z2 ρ).subtype
   deriving AddCommGroup, Module R
@@ -151,7 +226,7 @@ def pairMapH2 (h : ∀ (g : H) (m : M), u (ρ (φ g) m) = ρ' g (u m) := by boun
       map_add' f f' := Subtype.ext (funext (by simp))
       map_smul' a f := Subtype.ext (funext (by simp)) }
     -- The coboundary of `c` goes to the coboundary of `u ∘ c ∘ φ`.
-    fun f ⟨c, hc, hf⟩ ↦ ⟨u ∘ c ∘ φ, by fun_prop, by simp_all⟩
+    fun f ⟨c, _, _⟩ ↦ ⟨u ∘ c ∘ φ, by fun_prop, by simp_all⟩
 
 /-! ### Representations given by a homomorphism -/
 
@@ -207,6 +282,8 @@ def QZ.fracRep (a : QZ) : ℚ := (a.equivIco 1 0 : ℚ)
 representatives in `[0, 1)`; it is `0` or `1`, as both representatives lie in `[0, 1)`. -/
 def QZ.carry (a b : QZ) : ℤ := ⌊fracRep a + fracRep b⌋
 
+/-- The canonical quotient projection `mk` maps the fractional representative
+`a.fracRep` back to `a`: `mk a.fracRep = a`. -/
 @[simp]
 lemma QZ.mk_fracRep (a : QZ) : mk a.fracRep = a := a.coe_equivIco
 
@@ -214,6 +291,8 @@ lemma QZ.mk_fracRep (a : QZ) : mk a.fracRep = a := a.coe_equivIco
 lemma QZ.fracRep_mk (r : ℚ) : fracRep (mk r) = fract r :=
   show toIcoMod (zero_lt_one' ℚ) 0 r = fract r from toIcoMod_zero_one r
 
+/-- The fractional representative of a sum in `QZ` is the fractional part of the sum of
+the representatives: `fracRep (a + b) = fract (fracRep a + fracRep b)`. -/
 lemma QZ.fracRep_add (a b : QZ) : fracRep (a + b) = fract (fracRep a + fracRep b) := by
   rw [← fracRep_mk, map_add, mk_fracRep, mk_fracRep]
 
@@ -245,11 +324,15 @@ lemma QZChar.apply_mul (χ : QZChar G) (g h : G) :
     (χ : G → QZ) (g * h) = (χ : G → QZ) g + (χ : G → QZ) h := by
   simpa using χ.prop.right g h
 
+/-- The underlying function of a continuous `ℚ/ℤ`-character `χ : QZChar G` is continuous. -/
+@[fun_prop]
+lemma QZChar.continuous_val (χ : QZChar G) : Continuous χ.val :=
+  χ.prop.1
+
 /-- For a continuous character `χ : G → ℚ/ℤ` and an invariant `w` of `ρ`, the function
 `(g, h) ↦ carry (χ g) (χ h) • w` on `G × G` is a continuous 2-cocycle of `ρ`. -/
 lemma carry_smul_mem_Z2 (χ : QZChar G) (w : ρ.invariants) :
     (fun p : G × G ↦ ((χ : G → QZ) p.fst).carry ((χ : G → QZ) p.snd) • (w : M)) ∈ Z2 ρ := by
-  have hχ_cont : Continuous (χ : G → QZ) := χ.prop.left
   refine ⟨by fun_prop, fun g h k ↦ ?_⟩
   set f : G → QZ := (χ : G → QZ)
   change (f (g * h)).carry (f k) • (w : M) =
@@ -269,7 +352,7 @@ def cyclicClass : QZChar G →+ ρ.invariants →+ H2 ρ :=
     (fun χ ↦
       AddMonoidHom.mk' (fun w ↦ ⟦⟨fun p ↦ (χ.1 p.1).carry (χ.1 p.2) • w, carry_smul_mem_Z2 ρ χ w⟩⟧)
         (fun w w' ↦ by aesop))
-    (fun ⟨χ, hχ_cont, hχ⟩ ⟨ψ, hψ_cont, hψ⟩ ↦ by
+    (fun ⟨χ, _, hχ⟩ ⟨ψ, _, hψ⟩ ↦ by
       -- the cocycle of `χ + ψ` minus those of `χ` and `ψ` is the coboundary of
       -- `g ↦ -carry (χ g) (ψ g) • w`
       refine AddMonoidHom.ext fun w ↦ (Submodule.Quotient.eq _).mpr
@@ -347,7 +430,7 @@ lemma QZChar.toHom_apply (g : Γ) : toHom χ g = Multiplicative.ofAdd ((χ : Γ 
 
 /-- The kernel of a continuous character `χ : Γ → ℚ/ℤ` is closed in `Γ`. -/
 lemma QZChar.isClosed_ker : IsClosed (QZChar.ker χ : Set Γ) :=
-  (isClosed_discrete {0}).preimage χ.prop.left
+  (isClosed_discrete {0}).preimage (QZChar.continuous_val χ)
 
 /-- The homomorphism induced by the continuous character `χ` on the topological abelianisation of
 `Γ`, with values in `ℚ/ℤ` written multiplicatively. -/
@@ -608,8 +691,7 @@ abbrev quotient : DiscreteModule R Γ :=
 
 /-- For a `Γ`-stable submodule `W` of `A`, the inclusion and the quotient map form a short exact
 sequence `0 → W → A → A ⧸ W → 0` of discrete `Γ`-modules. -/
-lemma isShortExact_submodule (W : Submodule R A.V)
-    (hW_stable : ∀ g : Γ, W ≤ Submodule.comap (A.ρ g) W) :
+lemma isShortExact_submodule (hW_stable : ∀ g : Γ, W ≤ Submodule.comap (A.ρ g) W) :
     (A.submodule W hW_stable).IsShortExact (P := A.quotient W hW_stable)
       ⟨W.subtype, fun _ : Γ ↦ rfl⟩ ⟨W.mkQ, fun _ : Γ ↦ rfl⟩ :=
   ⟨W.injective_subtype, LinearMap.exact_subtype_mkQ W, W.mkQ_surjective⟩
@@ -680,21 +762,16 @@ lemma card_eq_mul_of_exact {A B C : Type*} [AddGroup A] [AddGroup B] [AddGroup C
     Nat.card W = Nat.card (comap f W) * Nat.card (map g W) := by
   -- The kernel of `g` on `W` is `W` met with the range of `f`, a copy of `comap f W`; its
   -- index in `W` is the order of the image.
-  have h_ker : Nat.card (comap f W) = Nat.card (g.ker.addSubgroupOf W) := by
-    rw [← card_map_of_injective hf, map_comap_eq, h_exact.addMonoidHom_ker_eq,
-      ← addSubgroupOf_map_subtype, card_subtype]
-  rw [h_ker, ← relIndex_ker, relIndex, card_mul_index]
+  have h_image : (comap f W).map f = g.ker ⊓ W := by
+    rw [map_comap_eq, h_exact.addMonoidHom_ker_eq]
+  rw [← card_map_of_injective hf, h_image, ← relIndex_ker, mul_comm, relIndex_mul_card]
 
 /-- In a short exact sequence `0 → M → N → P → 0` of discrete `Γ`-modules, given by `ι : M → N` and
 `π : N → P`, the number of elements of `N` is that of `M` times that of `P`. -/
 lemma IsShortExact.card_eq_card_mul_card {ι : M.Hom N} (h : M.IsShortExact ι π) :
     Nat.card N = Nat.card M * Nat.card P := by
-  obtain ⟨h_inj, h_exact, h_surj⟩ : Injective ι ∧ Exact ι π ∧ Surjective π := h
-  -- Count along `W = ⊤`: its preimage is all of `M` and, as `π` is onto, its image all of `P`.
-  have h_card : Nat.card (⊤ : AddSubgroup N) =
-      Nat.card (comap (ι : M →+ N) ⊤) * Nat.card (map (π : N →+ P) ⊤) :=
-    card_eq_mul_of_exact (ι : M →+ N) (π : N →+ P) h_inj h_exact ⊤
-  rwa [comap_top, map_top_of_surjective (π : N →+ P) h_surj, card_top, card_top, card_top] at h_card
+  have h_exact : Exact (ι : M →+ N) (π : N →+ P) := h.2.1
+  exact AddMonoidHom.card_eq_card_mul_card_of_exact _ _ h.1 h_exact.addMonoidHom_ker_eq.symm h.2.2
 
 /-- For an injective equivariant map `ι : M → N`, a function `f : Γ → M` is a continuous 1-cocycle
 as soon as `ι ∘ f` is one. -/
@@ -714,11 +791,14 @@ lemma Hom.card_eq_card_comap_mul_card_map (hι : Injective ι) (h_exact : Exact 
     (W : AddSubgroup (New.Z1 N.ρ)) :
     Nat.card W = Nat.card (comap ι.mapZ1 W) * Nat.card (map π.mapZ1 W) := by
   -- Injectivity and exactness pass from `M → N → P` to the cocycles.
-  have h_inj_Z1 : Injective ⇑ι.mapZ1 := fun a b h_eq ↦
-    Subtype.ext (funext fun x ↦ hι (congrFun (congrArg Subtype.val h_eq) x))
+  have h_inj_Z1 : Injective ⇑ι.mapZ1 := fun a b h ↦
+    Subtype.ext (hι.comp_left (congrArg Subtype.val h))
   have h_exact_Z1 : Exact ⇑ι.mapZ1 ⇑π.mapZ1 := by
-    refine fun c ↦ ⟨fun h_zero ↦ ?_, ?_⟩
+    refine Exact.of_comp_of_mem_range ?_ ?_
+    · -- A cocycle `ι ∘ a` goes to `π ∘ ι ∘ a = 0`.
+      exact funext fun a ↦ Subtype.ext (funext fun x ↦ h_exact.apply_apply_eq_zero (a.val x))
     · -- If `π ∘ c = 0`, every value of `c` comes from `M`, and the chosen preimages form a cocycle.
+      intro c h_zero
       have h_pt (x : Γ) : ∃ m : M, ι m = (c : Γ → N) x :=
         (h_exact _).mp (congrFun (congrArg Subtype.val h_zero) x)
       choose f hf using h_pt
@@ -726,10 +806,6 @@ lemma Hom.card_eq_card_comap_mul_card_map (hι : Injective ι) (h_exact : Exact 
       have hf_mem : f ∈ New.Z1 M.ρ :=
         mem_Z1_of_injective_of_comp_mem_Z1 ι hι f (by simp [h_comp])
       exact ⟨⟨f, hf_mem⟩, Subtype.ext h_comp⟩
-    · -- A cocycle `ι ∘ a` goes to `π ∘ ι ∘ a = 0`.
-      rintro ⟨a, rfl⟩
-      ext x
-      exact h_exact.apply_apply_eq_zero ((a : Γ → M) x)
   exact card_eq_mul_of_exact ι.mapZ1 π.mapZ1 h_inj_Z1 h_exact_Z1 W
 
 end New.DiscreteModule

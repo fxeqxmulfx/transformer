@@ -23,7 +23,6 @@ infinite coefficient modules. This file relates the two. Let `π` be a map from 
   topological representation over `ℤ`, and the map from its continuous 1-cocycles onto its
   continuous cohomology `continuousCohomology 1`, with kernel `B¹` (`ker_classMap`), from Tau
   Ceti's comparison of the explicit `H¹` with Mathlib's.
-* `New.DiscreteModule.quotB1EquivH1`: the explicit `H¹ = Z¹ / B¹` is `continuousCohomology 1`.
 
 ## Relation to the literature
 
@@ -68,20 +67,15 @@ def coboundaryZ1 (hρ : ∀ m : M, Continuous fun g : G ↦ ρ g m) : M →ₗ[R
   (coboundaryMap ρ).codRestrict (Z1 ρ) fun m ↦
     ⟨(hρ m).sub continuous_const, fun g h ↦ by simp [map_sub]⟩
 
+/-- The value of the coboundary 1-cocycle `coboundaryZ1 hρ m` at `g` is `ρ g m - m`. -/
 lemma coe_coboundaryZ1_apply (hρ : ∀ m : M, Continuous fun g : G ↦ ρ g m) (m : M) (g : G) :
     (coboundaryZ1 hρ m : G → M) g = ρ g m - m :=
   rfl
 
 /-- When the orbit maps of `ρ` are continuous, the coboundaries `B¹` are the image of `M`. -/
 lemma range_coboundaryZ1 (hρ : ∀ m : M, Continuous fun g : G ↦ ρ g m) :
-    LinearMap.range (coboundaryZ1 hρ) = B1 ρ := by
-  ext z
-  rw [mem_B1_iff, LinearMap.mem_range]
-  constructor
-  · rintro ⟨m, rfl⟩
-    exact ⟨m, fun _ ↦ rfl⟩
-  · rintro ⟨m, hm⟩
-    exact ⟨m, Subtype.ext (funext hm)⟩
+    LinearMap.range (coboundaryZ1 hρ) = B1 ρ :=
+  LinearMap.range_codRestrict _ _ _
 
 /-- For a finite module `M` on which `G` acts with continuous orbit maps, the coboundaries number
 `|M| / |H⁰|`: `|B¹| · |M^G| = |M|`. -/
@@ -91,9 +85,8 @@ theorem card_B1_mul_card_invariants (hρ : ∀ m : M, Continuous fun g : G ↦ �
     ext m
     rw [LinearMap.mem_ker, Representation.mem_invariants, Subtype.ext_iff, funext_iff]
     exact forall_congr' fun g ↦ sub_eq_zero
-  rw [← range_coboundaryZ1 hρ, ← h_ker,
-    Submodule.card_eq_card_quotient_mul_card (LinearMap.ker (coboundaryZ1 hρ)),
-    Nat.card_congr (coboundaryZ1 hρ).quotKerEquivRange.toEquiv, mul_comm]
+  rw [← range_coboundaryZ1 hρ, ← h_ker, mul_comm]
+  exact AddSubgroup.card_ker_mul_card_range (coboundaryZ1 hρ).toAddMonoidHom
 
 /-! ### Normalised cocycles -/
 
@@ -102,6 +95,7 @@ variable (ρ) in
 def vanishingAt (γ : G) : Submodule R (Z1 ρ) :=
   LinearMap.ker ((LinearMap.proj γ).comp (Z1 ρ).subtype)
 
+/-- A 1-cocycle `z` lies in `vanishingAt ρ γ` iff its evaluation at `γ` is zero. -/
 @[simp]
 lemma mem_vanishingAt {γ : G} {z : Z1 ρ} : z ∈ vanishingAt ρ γ ↔ (z : G → M) γ = 0 :=
   Iff.rfl
@@ -166,24 +160,16 @@ include hπ
 with kernel `B¹`. For a group `W` of cocycles containing `B¹`, `π` is an isomorphism from the
 members of `W` that vanish at `γ` onto the classes `π(W)`. -/
 def infVanishingAtEquivMap {W : AddSubgroup (Z1 ρ)} (hBW : (B1 ρ).toAddSubgroup ≤ W) :
-    ↥(W ⊓ (vanishingAt ρ γ).toAddSubgroup) ≃+ W.map π :=
-  AddEquiv.ofBijective
-    ((π.comp (W ⊓ (vanishingAt ρ γ).toAddSubgroup).subtype).codRestrict (W.map π) fun z ↦
-      AddSubgroup.mem_map_of_mem π (AddSubgroup.mem_inf.1 z.property).1)
-    ⟨fun z z' h ↦ by
-      have h' : π ((z : Z1 ρ) - z') = 0 := by
-        rw [map_sub, sub_eq_zero]
-        exact congrArg Subtype.val h
-      have hv : (z : Z1 ρ) - z' ∈ vanishingAt ρ γ :=
-        sub_mem (AddSubgroup.mem_inf.1 z.property).2 (AddSubgroup.mem_inf.1 z'.property).2
-      have hB : (z : Z1 ρ) - z' ∈ B1 ρ := by
-        rw [← Submodule.mem_toAddSubgroup, ← hπ]
-        exact h'
-      exact Subtype.ext <| sub_eq_zero.1 <| eq_zero_of_mem_B1_of_apply_eq_zero hγ hζ hB hv,
-    fun ⟨y, hy⟩ ↦ by
-      rw [← map_inf_vanishingAt_eq_map hγ hζ hρ π hπ hBW] at hy
-      obtain ⟨z, hz, rfl⟩ := AddSubgroup.mem_map.1 hy
-      exact ⟨⟨z, hz⟩, rfl⟩⟩
+    ↥(W ⊓ (vanishingAt ρ γ).toAddSubgroup) ≃+ W.map π := by
+  let V := W ⊓ (vanishingAt ρ γ).toAddSubgroup
+  have h_inj : Function.Injective (π.addSubgroupMap V) := by
+    refine (injective_iff_map_eq_zero _).2 fun z hz ↦ ?_
+    have hB : (z : Z1 ρ) ∈ (B1 ρ).toAddSubgroup := by
+      rw [← hπ]
+      exact AddMonoidHom.mem_ker.2 (congrArg Subtype.val hz)
+    exact Subtype.ext (eq_zero_of_mem_B1_of_apply_eq_zero hγ hζ hB z.property.2)
+  exact (AddEquiv.ofBijective (π.addSubgroupMap V) ⟨h_inj, π.addSubgroupMap_surjective V⟩).trans
+    (AddEquiv.addSubgroupCongr (map_inf_vanishingAt_eq_map hγ hζ hρ π hπ hBW))
 
 end Normalised
 
@@ -238,10 +224,10 @@ variable [IsTopologicalGroup Γ]
 `continuousCohomology 1` of `A`, through Tau Ceti's explicit `H¹`. -/
 def classMap : Z1 A.ρ →+ continuousCohomology 1 A.toTopRep :=
   (explicitH1AddEquivContinuousCohomology Γ A).toAddMonoidHom.comp <| (H1pi Γ A).comp
-    { toFun z := ⟨z, A.Z1_toAddSubgroup ▸ z.property⟩
-      map_zero' := rfl
-      map_add' _ _ := rfl }
+    (AddSubgroup.inclusion A.Z1_toAddSubgroup.le)
 
+/-- The class map `A.classMap` from continuous 1-cocycles `Z1 A.ρ` to
+`continuousCohomology 1 A.toTopRep` is surjective. -/
 theorem classMap_surjective : Function.Surjective A.classMap := by
   refine (explicitH1AddEquivContinuousCohomology Γ A).surjective.comp <|
     (QuotientAddGroup.mk'_surjective _).comp fun z ↦ ⟨⟨z, ?_⟩, rfl⟩
@@ -258,12 +244,6 @@ theorem ker_classMap : A.classMap.ker = (B1 A.ρ).toAddSubgroup := by
     QuotientAddGroup.eq_zero_iff, AddSubgroup.mem_addSubgroupOf,
     TauCeti.ContCohomology.mem_B1_iff, groupCohomology.IsCoboundary₁]
   rfl
-
-/-- The explicit `H¹`, continuous 1-cocycles modulo coboundaries, is Mathlib's
-`continuousCohomology 1`, as an additive equivalence. -/
-def quotB1EquivH1 : (Z1 A.ρ ⧸ B1 A.ρ) ≃+ continuousCohomology 1 A.toTopRep :=
-  QuotientAddGroup.liftEquiv (B1 A.ρ).toAddSubgroup A.classMap_surjective A.ker_classMap.symm
-
 
 end DiscreteModule
 

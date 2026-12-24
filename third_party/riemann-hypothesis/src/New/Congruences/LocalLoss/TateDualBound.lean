@@ -55,35 +55,48 @@ See `New.Congruences.FirstOrder.RibetElement` for related work.
 open New Matrix Period Lift Module Function Topology Submodule crysCocycles Ideal.Quotient
   NeZero LinearMap LE DistribSMul
 
+variable {ℓ : ℕ} [ThePrime ℓ] {R : Type} [CommRing R]
+
 /-- Let `Γ` be a group with a map to the absolute Galois group of `ℚ_ℓ` with open image
 (`OverGp Γ ℓ`), let `R` be the integer ring of a finite extension of `ℚ_ℓ`, and let `Γ` act through
 the matrix representation `σ` on vectors over `R / ℓ ^ m`. A map `s` from `Γ` to such vectors comes
 from the class of lattices `𝒬` if `s = t ∘ a` for a lattice `Y` in `𝒬`, a `Γ`-equivariant `R`-linear
 map `t : Y → (R / ℓ ^ m) ^ d` and a crystalline cocycle `a` of `Y` (a map `Γ → Y` that becomes a
 coboundary after tensoring with `Bmax`). -/
-def New.Selmer.ComesFromClass {ℓ : ℕ} [ThePrime ℓ] {R Γ d : Type} [CommRing R]
-    [PadicIntegerRing R ℓ] [Group Γ] [Fintype d] [DecidableEq d] [OverGp Γ ℓ]
-    (𝒬 : GalLattice R Γ → Prop) (σ : Γ →* Matrix d d R) (m : ℕ)
+def New.Selmer.ComesFromClass {Γ d : Type} [PadicIntegerRing R ℓ] [Group Γ] [Fintype d]
+    [DecidableEq d] [OverGp Γ ℓ] (𝒬 : GalLattice R Γ → Prop) (σ : Γ →* Matrix d d R) (m : ℕ)
     (s : Γ → d → QuotSpan (ℓ ^ m : R)) : Prop :=
   ∃ Y : GalLattice R Γ, 𝒬 Y ∧ ∃ t : Y →ₗ[R] d → QuotSpan (ℓ ^ m : R),
     (∀ (g : Γ) (x : Y), t (Y.ρ g x) = σ g • t x) ∧ ∃ a ∈ crysCocycles Y.ρ, t ∘ a = s
 
+/-- Coordinatewise reduction modulo `ℓ ^ m` of vectors over `R`. -/
+abbrev New.Selmer.reduceVecModPow {R : Type} [CommRing R] (ℓ : ℕ) {d : Type} (m : ℕ) :
+    (d → R) →ₗ[R] d → QuotSpan (ℓ ^ m : R) :=
+  (mkQ (R ∙ (ℓ : R) ^ m)).compLeft d
+
 /-- A vector over `R` reduces to `0` modulo `ℓ ^ m` exactly if it lies in `ℓ ^ m R ^ d`. -/
-lemma New.Selmer.ker_compLeft_mkQ_eq_pPowMultiples {ℓ : ℕ} [ThePrime ℓ] {R d : Type} [CommRing R]
-    [Algebra ℤ_[ℓ] R] (m : ℕ) :
-    ((mkQ (R ∙ (ℓ : R) ^ m)).compLeft d).toAddMonoidHom.ker = Period.pPowMultiples (d → R) m := by
+lemma New.Selmer.ker_reduceVecModPow_eq_pPowMultiples {d : Type} [Algebra ℤ_[ℓ] R] (m : ℕ) :
+    (reduceVecModPow ℓ m).toAddMonoidHom.ker = Period.pPowMultiples (d → R) m := by
   ext x
   -- Both sides say that every coordinate of `x` is divisible by `ℓ ^ m`.
-  change (mkQ (R ∙ (ℓ : R) ^ m)).compLeft d x = 0 ↔ ∃ y : d → R, (ℓ : ℤ_[ℓ]) ^ m • y = x
+  change reduceVecModPow ℓ m x = 0 ↔ ∃ y : d → R, (ℓ : ℤ_[ℓ]) ^ m • y = x
   simp [Algebra.smul_def, funext_iff, eq_zero_iff_mem, mem_span_singleton, Classical.skolem,
     mul_comm]
+
+/-- Reduction modulo `ℓ ^ m` is equivariant for the matrix action `σ` on `matrixLattice σ`. -/
+private lemma New.Selmer.reduceVecModPow_matrixLattice_rho {Γ d : Type} [PadicIntegerRing R ℓ]
+    [Group Γ] [Fintype d] [DecidableEq d] {σ : Γ →* Matrix d d R} {m : ℕ}
+    (g : Γ) (x : matrixLattice σ) :
+    reduceVecModPow ℓ m ((matrixLattice σ).ρ g x) = σ g • reduceVecModPow ℓ m x :=
+  funext fun i ↦ map_sum (mkQ (R ∙ (ℓ : R) ^ m)) (fun j : d ↦ σ g i j * x j) Finset.univ
+
+variable {Γ : Type} [PadicIntegerRing R ℓ] [Group Γ] [𝒥 : OverGp Γ ℓ]
 
 /-- Let `Y` and `L` be `R`-lattices with an action of `Γ`, and let the `R`-linear map `q : Y → L` be
 equivariant modulo `ℓ ^ m L` (`pPowMultiples L m`). Let `ψ` be the form `y ⊗ φ ↦ φ (q y)` on
 `Y ⊗ L^∨(1)`. Then the coboundary `g ↦ g ψ - ψ` is `ℓ ^ m` times a crystalline cocycle of the Tate
 dual of `Y ⊗ L^∨(1)`. -/
-lemma New.Selmer.exists_crysCocycles_pow_smul_eq_coboundary {ℓ : ℕ} [ThePrime ℓ] {R Γ : Type}
-    [CommRing R] [PadicIntegerRing R ℓ] [Group Γ] [OverGp Γ ℓ] {Y L : GalLattice R Γ} {m : ℕ}
+lemma New.Selmer.exists_crysCocycles_pow_smul_eq_coboundary {Y L : GalLattice R Γ} {m : ℕ}
     {q : Y →ₗ[R] L} (hq : ∀ (g : Γ) (y : Y), L.ρ g (q y) - q (Y.ρ g y) ∈ Period.pPowMultiples L m) :
     let ψ : (Y.tensor L.tateDual).tateDual := TensorProduct.lift (Dual.eval R L ∘ₗ q)
     ∃ c ∈ crysCocycles (Y.tensor L.tateDual).tateDual.ρ,
@@ -105,6 +118,80 @@ lemma New.Selmer.exists_crysCocycles_pow_smul_eq_coboundary {ℓ : ℕ} [ThePrim
   rw [show (ℓ : ℤ_[ℓ]) ^ m • c = _ from funext c_cob]
   exact coboundary_mem ψ
 
+/-- Composing a crystalline cocycle of a potentially crystalline lattice `Y` with an `R`-linear
+map into `d → QuotSpan (ℓ ^ m : R)` yields a continuous map. -/
+private lemma New.Selmer.continuous_comp_quotSpan_of_mem_crysCocycles [TopologicalSpace Γ]
+    (h_emb : IsOpenEmbedding 𝒥.toGp) {Y : GalLattice R Γ}
+    (hY : IsPotentiallyCrystalline Y.ρ) {d : Type} {m : ℕ}
+    [TopologicalSpace (QuotSpan (ℓ ^ m : R))]
+    (t : Y →ₗ[R] d → QuotSpan (ℓ ^ m : R)) {a : Γ → Y} (ha : a ∈ crysCocycles Y.ρ) :
+    Continuous (t ∘ a) :=
+  continuous_comp h_emb hY t.toAddMonoidHom (fun y ↦ nsmul_pi_quot_eq_zero dvd_rfl (t y)) ha
+
+variable {d : Type} [Fintype d] [DecidableEq d] {F : Filter Γ} {K : Γ → Polynomial R → Prop}
+  {U : (R →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+
+/-- If `matrixLattice σ` is potentially crystalline and `QuotSpan (ℓ ^ m : R)` has the discrete
+topology, then the matrix action of `Γ` on `d → QuotSpan (ℓ ^ m : R)` is continuous. -/
+private lemma New.Selmer.continuous_actionRep_quotSpan [TopologicalSpace Γ]
+    (h_emb : IsOpenEmbedding 𝒥.toGp) {σ : Γ →* Matrix d d R}
+    (hσ : IsPotentiallyCrystalline (matrixLattice σ).ρ) {m : ℕ}
+    [TopologicalSpace (QuotSpan (ℓ ^ m : R))] [DiscreteTopology (QuotSpan (ℓ ^ m : R))] :
+    Continuous fun p : Γ × (d → QuotSpan (ℓ ^ m : R)) ↦
+      actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ p.1 p.2 := by
+  suffices ∀ x : matrixLattice σ, Continuous fun g : Γ ↦ σ g • reduceVecModPow ℓ m x by
+    simpa [mk_surjective.comp_left.forall, continuous_prod_of_discrete_right]
+  intro x
+  -- `g ↦ g • reduceVecModPow ℓ m x` is a coboundary plus a constant.
+  have h_cob : Continuous (reduceVecModPow ℓ m ∘ fun g : Γ ↦ (matrixLattice σ).ρ g x - x) :=
+    continuous_comp_quotSpan_of_mem_crysCocycles h_emb hσ (reduceVecModPow ℓ m) (coboundary_mem x)
+  exact (h_cob.add_const (reduceVecModPow ℓ m x)).congr fun g ↦ by
+    rw [Function.comp_apply, map_sub, sub_add_cancel]
+    exact reduceVecModPow_matrixLattice_rho g x
+
+/-- A map `s : Γ → L / ℓ ^ m` coming from a crystalline cocycle of a lattice in `InClass F K U`
+(`ComesFromClass`) is a continuous cocycle whose cup products with `cupOrthogonal (InClass F K U)`
+on `L.tateDual` are coboundaries (`IsCupOrthogonal`). -/
+private lemma New.Selmer.isCupOrthogonal_of_comesFromClass [TopologicalSpace Γ]
+    (h_emb : IsOpenEmbedding 𝒥.toGp) {σ : Γ →* Matrix d d R} {m : ℕ}
+    {f : Dual ℤ_[ℓ] R}
+    (hf : Bijective ((restrictScalarsₗ ℤ_[ℓ] R (matrixLattice σ) R ℤ_[ℓ]).compr₂ f))
+    [TopologicalSpace (QuotSpan (ℓ ^ m : R))] [DiscreteTopology (QuotSpan (ℓ ^ m : R))]
+    (h_cont : Continuous fun p : Γ × (d → QuotSpan (ℓ ^ m : R)) ↦
+      actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ p.1 p.2)
+    {s : Γ → d → QuotSpan (ℓ ^ m : R)} (hs : ComesFromClass (InClass F K U) σ m s) :
+    let L : GalLattice R Γ := matrixLattice σ
+    let b : L.tateDual ≃ₗ[ℤ_[ℓ]] Dual ℤ_[ℓ] L := .ofBijective _ hf
+    let V : DiscreteModule ℤ_[ℓ] Γ :=
+      .of (actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ) h_cont
+    IsCupOrthogonal b m (V := V) ((reduceVecModPow ℓ m).restrictScalars ℤ_[ℓ])
+      (cupOrthogonal (InClass F K U) L.tateDual).toAddSubgroup s := by
+  intro L b V
+  obtain ⟨Y, hY, t, t_equiv, a, ha, rfl⟩ := hs
+  -- Lift `t` to a linear map `q : Y → L`, which is equivariant modulo `ℓ ^ m`.
+  obtain ⟨q, rfl⟩ := projective_lifting_property (reduceVecModPow ℓ m) t mk_surjective.comp_left
+  have q_equiv (g : Γ) (y : Y) :
+      reduceVecModPow ℓ m (q (Y.ρ g y)) = σ g • reduceVecModPow ℓ m (q y) :=
+    t_equiv g y
+  have h_ker : (reduceVecModPow ℓ m).toAddMonoidHom.ker = Period.pPowMultiples L m :=
+    ker_reduceVecModPow_eq_pPowMultiples m
+  -- The pairing `(y, φ) ↦ f (φ (q y))` modulo `ℓ ^ m` is one of those tested in `cupOrthogonal`.
+  obtain ⟨c, hc, c_cob⟩ := exists_crysCocycles_pow_smul_eq_coboundary (q := q) (m := m)
+    fun g y ↦ h_ker.le (by
+      simpa only [AddMonoidHom.mem_ker, LinearMap.toAddMonoidHom_coe, map_sub] using
+        sub_eq_zero.mpr ((reduceVecModPow_matrixLattice_rho g (q y)).trans (q_equiv g y).symm))
+  let P : Pairing Y L.tateDual :=
+    { exponent := m, integralForm := TensorProduct.lift (Dual.eval R L ∘ₗ q), toZp := f,
+      cocycle := ⟨c, hc⟩, pow_smul_cocycle := c_cob }
+  have cont_red : Continuous ((reduceVecModPow ℓ m ∘ₗ q) ∘ a) :=
+    continuous_comp_quotSpan_of_mem_crysCocycles h_emb hY.isPotentiallyCrystalline
+      (reduceVecModPow ℓ m ∘ₗ q) ha
+  have cocycle_eq (g h : Γ) : reduceVecModPow ℓ m (q (a (g * h))) =
+      reduceVecModPow ℓ m (q (a g)) + σ g • reduceVecModPow ℓ m (q (a h)) := by
+    rw [apply_mul ha, map_add, map_add, q_equiv]
+  -- The cup product of `q ∘ a` and `z` under `b` is that of `a` and `z` under `P`.
+  exact ⟨⟨cont_red, cocycle_eq⟩, q ∘ a, rfl, fun z hz ↦ hz Y P hY a ha⟩
+
 /-- Let the map `𝒥.toGp` from `Γ` to the absolute Galois group of `ℚ_ℓ` be an open embedding, and
 let `R` be the integer ring of a finite extension of `ℚ_ℓ`. Let `InClass F K U` be the class of
 potentially crystalline `Γ`-lattices `Y` over `R` such that `Bmax ⊗ Y` is spanned by the periods
@@ -116,15 +203,13 @@ crystalline cocycle `a` of a lattice `Y` of the class and a `Γ`-equivariant `R`
 crystalline cocycles of `L` is at most the length of the crystalline cocycles of the Tate dual
 `L^∨(1)` modulo those whose cup products with the crystalline cocycles of all lattices of the class
 are coboundaries (`dualDefect`). Here `relLength S T` is the length of `S / (S ∩ T)`. -/
-lemma New.Selmer.relLength_le_of_comesFromClass {ℓ : ℕ} [ThePrime ℓ] {R Γ d : Type} [CommRing R]
-    [PadicIntegerRing R ℓ] [Group Γ] [TopologicalSpace Γ] [IsTopologicalGroup Γ] [Fintype d]
-    [DecidableEq d] [𝒥 : OverGp Γ ℓ] (h_emb : IsOpenEmbedding 𝒥.toGp) {σ : Γ →* Matrix d d R}
-    {F : Filter Γ} {K : Γ → Polynomial R → Prop} {U : (R →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+lemma New.Selmer.relLength_le_of_comesFromClass [TopologicalSpace Γ]
+    (h_emb : IsOpenEmbedding 𝒥.toGp) {σ : Γ →* Matrix d d R}
     (hL : InClass F K U (matrixLattice σ)) {m : ℕ}
     {N : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R))}
     (hN : ∀ s ∈ N, ComesFromClass (InClass F K U) σ m s) :
     relLength N ((crysCocycles (matrixLattice σ).ρ).map
-        (((mkQ (R ∙ (ℓ : R) ^ m)).compLeft d).compLeft Γ)) ≤
+        ((reduceVecModPow ℓ m).compLeft Γ)) ≤
       dualDefect (InClass F K U) (matrixLattice σ).tateDual := by
   -- Apply local duality modulo `ℓ ^ m`. Each member of `N`, like each reduction of a crystalline
   -- cocycle of `L`, comes from the class, so it is orthogonal to `cupOrthogonal`.
@@ -135,56 +220,35 @@ lemma New.Selmer.relLength_le_of_comesFromClass {ℓ : ℕ} [ThePrime ℓ] {R Γ
   let b : L.tateDual ≃ₗ[ℤ_[ℓ]] Dual ℤ_[ℓ] L := .ofBijective _ hf
   let : TopologicalSpace (QuotSpan (ℓ ^ m : R)) := ⊥
   have : DiscreteTopology (QuotSpan (ℓ ^ m : R)) := discreteTopology_bot _
-  -- The reduction `τ` modulo `ℓ ^ m` is onto, has the kernel `ℓ ^ m L` and is equivariant.
-  let τ : (d → R) →ₗ[R] d → QuotSpan (ℓ ^ m : R) := (mkQ (R ∙ (ℓ : R) ^ m)).compLeft d
-  have τ_surj : Surjective τ := mk_surjective.comp_left
-  have τ_ker : τ.toAddMonoidHom.ker = Period.pPowMultiples L m :=
-    ker_compLeft_mkQ_eq_pPowMultiples m
-  have τ_equiv (g : Γ) (x : L) : τ (L.ρ g x) = σ g • τ x :=
-    funext fun i ↦ map_sum (mkQ (R ∙ (ℓ : R) ^ m)) (fun j : d ↦ σ g i j * x j) Finset.univ
-  -- A crystalline cocycle of a lattice of the class, mapped to `L / ℓ ^ m`, is continuous.
-  have cont_red {Y : GalLattice R Γ} (hY : InClass F K U Y) (q : Y →ₗ[R] L) {a : Γ → Y}
-      (ha : a ∈ crysCocycles Y.ρ) : Continuous ((τ ∘ₗ q) ∘ a) :=
-    continuous_comp h_emb hY.isPotentiallyCrystalline (τ ∘ₗ q).toAddMonoidHom
-      (fun y ↦ nsmul_pi_quot_eq_zero dvd_rfl (τ (q y))) ha
-  -- So `L / ℓ ^ m` is a discrete `Γ`-module: `g ↦ g • τ x` is a coboundary plus a constant.
-  let V : DiscreteModule ℤ_[ℓ] Γ := .of (actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ) <| by
-    suffices ∀ x : L, Continuous fun g : Γ ↦ σ g • τ x by
-      simpa [τ_surj.forall, continuous_prod_of_discrete_right]
-    intro x
-    simpa [τ_equiv] using (cont_red (Y := L) hL .id (coboundary_mem x)).add_const (τ x)
-  let A : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R)) := (crysCocycles L.ρ).map (τ.compLeft Γ)
+  -- `L / ℓ ^ m` is a discrete `Γ`-module.
+  have h_cont : Continuous fun p : Γ × (d → QuotSpan (ℓ ^ m : R)) ↦
+      actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ p.1 p.2 :=
+    continuous_actionRep_quotSpan h_emb hL.isPotentiallyCrystalline
+  let V : DiscreteModule ℤ_[ℓ] Γ := .of (actionRep ℤ_[ℓ] (d → QuotSpan (ℓ ^ m : R)) σ) h_cont
+  let A : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R)) :=
+    (crysCocycles L.ρ).map ((reduceVecModPow ℓ m).compLeft Γ)
   let H : Submodule R (Γ → L.tateDual) := cupOrthogonal (InClass F K U) L.tateDual
-  -- A map that comes from the class is a continuous cocycle, and its cup products with the members
-  -- of `H` are coboundaries.
-  have orthogonal (s : Γ → V) (hs : ComesFromClass (InClass F K U) σ m s) :
-      IsCupOrthogonal b m (V := V) (τ.restrictScalars ℤ_[ℓ]) H.toAddSubgroup s := by
-    obtain ⟨Y, hY, t, t_equiv, a, ha, rfl⟩ := hs
-    -- Lift `t` to a linear map `q : Y → L`, which is equivariant modulo `ℓ ^ m`.
-    obtain ⟨q, rfl⟩ := projective_lifting_property τ t τ_surj
-    have q_equiv (g : Γ) (y : Y) : τ (q (Y.ρ g y)) = σ g • τ (q y) := t_equiv g y
-    -- The pairing `(y, φ) ↦ f (φ (q y))` modulo `ℓ ^ m` is one of those tested in `cupOrthogonal`.
-    obtain ⟨c, hc, c_cob⟩ := exists_crysCocycles_pow_smul_eq_coboundary (q := q) (m := m)
-      fun g y ↦ τ_ker.le (by simp [τ_equiv, q_equiv])
-    let P : Pairing Y L.tateDual :=
-      { exponent := m, integralForm := TensorProduct.lift (Dual.eval R L ∘ₗ q), toZp := f,
-        cocycle := ⟨c, hc⟩, pow_smul_cocycle := c_cob }
-    have cocycle_eq (g h : Γ) : τ (q (a (g * h))) = τ (q (a g)) + σ g • τ (q (a h)) := by
-      rw [apply_mul ha, map_add, map_add, q_equiv]
-    -- The cup product of `q ∘ a` and `z` under `b` is that of `a` and `z` under `P`.
-    exact ⟨⟨cont_red hY q ha, cocycle_eq⟩, q ∘ a, rfl, fun z hz ↦ hz Y P hY a ha⟩
   -- Local duality: `[N : N ∩ A]` divides the index of `H ∩ Z` in the crystalline cocycles `Z` of
-  -- the dual. The reduction of a crystalline cocycle of `L` comes from the class by `τ` itself.
+  -- the dual, as the reduction modulo `ℓ ^ m` is onto, has the kernel `ℓ ^ m L` and is equivariant.
+  -- The reduction of a crystalline cocycle of `L` comes from the class by the reduction itself.
   have index_dvd : A.toAddSubgroup.relIndex N.toAddSubgroup ∣
       H.toAddSubgroup.relIndex (crysCocycles L.tateDual.ρ).toAddSubgroup :=
     IsPotentiallyCrystalline.relIndex_dvd_of_orthogonal h_emb hL.isPotentiallyCrystalline
       hL.dual.isPotentiallyCrystalline b
-      (by simp [b, ← map_mul]) (V := V) (q := τ.restrictScalars ℤ_[ℓ]) τ_equiv τ_surj τ_ker
-      (fun z hz ↦ orthogonal (τ ∘ z) ⟨L, hL, τ, τ_equiv, z, hz, rfl⟩)
-      fun s hs ↦ orthogonal s (hN s hs)
+      (by simp [b, ← map_mul]) (V := V) (q := (reduceVecModPow ℓ m).restrictScalars ℤ_[ℓ])
+      reduceVecModPow_matrixLattice_rho mk_surjective.comp_left
+      (ker_reduceVecModPow_eq_pPowMultiples m)
+      (fun z hz ↦ isCupOrthogonal_of_comesFromClass h_emb hf h_cont
+        ⟨L, hL, reduceVecModPow ℓ m, reduceVecModPow_matrixLattice_rho, z, hz, rfl⟩)
+      fun s hs ↦ isCupOrthogonal_of_comesFromClass h_emb hf h_cont (hN s hs)
   -- A relative index is the cardinality of the quotient whose length is `relLength`.
   change relLength N A ≤ relLength (crysCocycles L.tateDual.ρ) H
   exact length_le_of_card_dvd index_dvd
+
+namespace New.Selmer
+
+variable {X n G : Type} [Finite X] [Fintype n] [DecidableEq n] [Group G]
+  {η : Γ →* G} {u : X → G →* Matrix n n R} {ρ : G →* Matrix d d R}
 
 /-- Let `Γ` be a group with a map to the absolute Galois group of `ℚ_ℓ` with open image
 (`OverGp Γ ℓ`), and let `R` be the integer ring of a finite extension of `ℚ_ℓ`. Let `InClass F K U`
@@ -196,11 +260,7 @@ the class. Let `w` be a cocycle of `G` for the matrix representation `ρ`, with 
 `(R / ℓ ^ m) ^ d`, that obeys the linear relations among the families `(u x g - 1)_x`
 (`ribetCocycles`). Then `w ∘ η` is the image of a crystalline cocycle of a lattice `Y` of the class
 under an `R`-linear map `Y → (R / ℓ ^ m) ^ d` that is equivariant for `ρ ∘ η` (`ComesFromClass`). -/
-lemma New.Selmer.comesFromClass_of_mem_ribetCocycles {ℓ : ℕ} [ThePrime ℓ] {X n R Γ G d : Type}
-    [Finite X] [Fintype n] [DecidableEq n] [CommRing R] [PadicIntegerRing R ℓ] [Group Γ] [Group G]
-    [Fintype d] [DecidableEq d] [OverGp Γ ℓ] {η : Γ →* G} {u : X → G →* Matrix n n R}
-    {ρ : G →* Matrix d d R} {F : Filter Γ} {K : Γ → Polynomial R → Prop}
-    {U : (R →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+lemma comesFromClass_of_mem_ribetCocycles
     (hu : ∀ x : X, InClass F K U (matrixLattice ((u x).comp η))) {m : ℕ}
     {w : G → d → QuotSpan (ℓ ^ m : R)} (hw : w ∈ ribetCocycles u ρ (ℓ ^ m)) :
     ComesFromClass (InClass F K U) (ρ.comp η) m (w ∘ η) := by
@@ -249,12 +309,8 @@ whose restriction along `η` obeys (`obeying`) all linear relations that hold on
 cocycles of `L` (`relationsOn`). The length of this quotient is at most that of the crystalline
 cocycles of the Tate dual `L^∨(1)` modulo those whose cup products with the crystalline cocycles of
 all lattices of the class are coboundaries (`dualDefect`). -/
-lemma New.Selmer.relLength_ribetCocycles_le {ℓ : ℕ} [ThePrime ℓ] {X n R Γ G d : Type} [Finite X]
-    [Fintype n] [DecidableEq n] [CommRing R] [PadicIntegerRing R ℓ] [Group Γ] [TopologicalSpace Γ]
-    [IsTopologicalGroup Γ] [Group G] [Fintype d] [DecidableEq d] [𝒥 : OverGp Γ ℓ]
-    (h_emb : IsOpenEmbedding 𝒥.toGp) {η : Γ →* G} {u : X → G →* Matrix n n R}
-    {ρ : G →* Matrix d d R}
-    {F : Filter Γ} {K : Γ → Polynomial R → Prop} {U : (R →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+lemma relLength_ribetCocycles_le [TopologicalSpace Γ]
+    (h_emb : IsOpenEmbedding 𝒥.toGp)
     (hu : ∀ x : X, InClass F K U (matrixLattice ((u x).comp η))) (m : ℕ)
     (hL : InClass F K U (matrixLattice (ρ.comp η))) :
     relLength (ribetCocycles u ρ (ℓ ^ m))
@@ -268,7 +324,7 @@ lemma New.Selmer.relLength_ribetCocycles_le {ℓ : ℕ} [ThePrime ℓ] {X n R Γ
   -- and `B` the maps that obey the linear relations that hold on these cocycles.
   let N : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R)) := (ribetCocycles u ρ (ℓ ^ m)).map restrict
   let A : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R)) :=
-    (crysCocycles L.ρ).map (((mkQ (R ∙ (ℓ : R) ^ m)).compLeft d).compLeft Γ)
+    (crysCocycles L.ρ).map ((reduceVecModPow ℓ m).compLeft Γ)
   let B : Submodule R (Γ → d → QuotSpan (ℓ ^ m : R)) :=
     obeying (relationsOn (crysCocycles L.ρ)) (QuotSpan (ℓ ^ m : R))
   have hN : ∀ s ∈ N, ComesFromClass (InClass F K U) (ρ.comp η) m s :=
@@ -277,3 +333,5 @@ lemma New.Selmer.relLength_ribetCocycles_le {ℓ : ℕ} [ThePrime ℓ] {X n R Γ
       = relLength N B := relLength_comap (ribetCocycles u ρ (ℓ ^ m)) restrict
     _ ≤ relLength N A := relLength_mono le_rfl (map_le_iff_le_comap.2 mkQ_mem_obeying_relationsOn)
     _ ≤ dualDefect (InClass F K U) L.tateDual := relLength_le_of_comesFromClass h_emb hL hN
+
+end New.Selmer

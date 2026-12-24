@@ -3,7 +3,6 @@ module
 public import New.UpperBound.Seesaw.NeighbourLattice
 public import Lib.Weil.DualPair.TwoEdges
 public import New.UpperBound.Objects.Columns
-import New.UpperBound.Seesaw.EdgePairEvaluation
 
 /-!
 # The vacuum of the neighbour lattice
@@ -113,8 +112,10 @@ lemma semichar_eq_one_of_smul_eq (hπ : IsSplitSquarefree P (N : E) π) {ι : Ty
 
 section Commute
 
-variable [Fact N.Prime] {s : PairIndex X X'' × X' → ℤˣ} (Z : Space E (PairIndex X X'' × X') s)
-  {x : PairIndex X X'' × X' → 𝔸f E}
+variable {s : PairIndex X X'' × X' → ℤˣ} (Z : Space E (PairIndex X X'' × X') s)
+  {x : PairIndex X X'' × X' → 𝔸f E} (hπ : IsSplitSquarefree P (N : E) π) (y : X' → P → ZMod N)
+  (hx : x ∈ vanishingAbove (PairIndex X X'' × X') P)
+include hπ hx
 
 omit [DecidableEq X] [DecidableEq X'] [DecidableEq X''] in
 /-- Let `N = π π̄` with `π` a uniformiser at the places of `P`, none conjugate to another, and a
@@ -122,8 +123,7 @@ unit elsewhere (`hπ`). The matrix `neighbourTranslation X X'' y`, whose only no
 multiples of `ȳ / N` at the two last basis vectors and which is supported at the places conjugate
 to `P`, is orthogonal to every matrix `x` that vanishes at the places of `P` and their
 conjugates. -/
-lemma star_neighbourTranslation_dotProduct_eq_zero (hπ : IsSplitSquarefree P (N : E) π)
-    (y : X' → P → ZMod N) (hx : x ∈ vanishingAbove (PairIndex X X'' × X') P) :
+lemma star_neighbourTranslation_dotProduct_eq_zero :
     star (neighbourTranslation X X'' y) ⬝ᵥ x = 0 := by
   rw [← idem_conjClosure_smul_neighbourTranslation hπ, star_smul, star_idem_conjClosure,
     smul_dotProduct,
@@ -134,8 +134,7 @@ unit elsewhere (`hπ`). The matrix `neighbourTranslation X X'' y`, made from res
 `N`, is supported at the conjugates of these places. So if `x` vanishes at the places of `P` and
 their conjugates, the translation of `f ∈ 𝒮 Z` by `neighbourTranslation X X'' y + x` is the
 product of the translations by the two summands. -/
-lemma finHeisenbergOp_neighbourTranslation_add (hπ : IsSplitSquarefree P (N : E) π)
-    (y : X' → P → ZMod N) (hx : x ∈ vanishingAbove (PairIndex X X'' × X') P) (f : 𝒮 Z) :
+lemma finHeisenbergOp_neighbourTranslation_add (f : 𝒮 Z) :
     Z.finHeisenbergOp (neighbourTranslation X X'' y + x) f =
       Z.finHeisenbergOp (neighbourTranslation X X'' y) (Z.finHeisenbergOp x f) := by
   rw [finHeisenbergOp_finHeisenbergOp, star_dotProduct,
@@ -146,8 +145,7 @@ lemma finHeisenbergOp_neighbourTranslation_add (hπ : IsSplitSquarefree P (N : E
 unit elsewhere (`hπ`). The matrix `neighbourTranslation X X'' y`, made from residues `y` modulo
 `N`, is supported at the conjugates of these places. So the translation of `𝒮 Z` by it commutes
 with the translation by any `x` that vanishes at the places of `P` and their conjugates. -/
-lemma finHeisenbergOp_comm_neighbourTranslation (hπ : IsSplitSquarefree P (N : E) π)
-    (y : X' → P → ZMod N) (hx : x ∈ vanishingAbove (PairIndex X X'' × X') P) (f : 𝒮 Z) :
+lemma finHeisenbergOp_comm_neighbourTranslation (f : 𝒮 Z) :
     Z.finHeisenbergOp x (Z.finHeisenbergOp (neighbourTranslation X X'' y) f) =
       Z.finHeisenbergOp (neighbourTranslation X X'' y) (Z.finHeisenbergOp x f) := by
   rw [finHeisenbergOp_comm, star_neighbourTranslation_dotProduct_eq_zero hπ y hx,
@@ -186,7 +184,7 @@ lemma exists_finHeisenbergOp_vacElem_eq_of_coprime (hP : IsSplitLevel P N)
     refine fun i ↦ idem_mul_mem_Ô.2 fun w hw ↦ ?_
     have hN : ↑N ∈ w.asIdeal := by simpa [hP.natCast_mem_iff] using hw
     have h_le : v ((selfOrConj β i.1 * y i) w) ≤ 1 :=
-      hy i w (w.isPrime.notMem_of_isCoprime_of_mem hn.cast hN)
+      hy i w (natCast_notMem_of_coprime hn hN)
     simpa [v_selfOrConj_eq_one hκ i.1 hN] using h_le
   have hl_den : l ∈ weightedTranslations n fun i : (ι ⊕ ι'') × ι' ↦ selfOrConj β i.1 := by
     intro i w _
@@ -307,6 +305,69 @@ lemma exists_sum_finHeisenbergOp_neighbourTranslation_eq (hπ : IsSplitSquarefre
     arrowTensor_doubleLiftGluing hπ, map_smul, smul_sum]
 
 open scoped Classical in
+/-- The contribution of a class `q : AwayLatticeQuotient X' hπ hκ` to the translate by `x` of the
+neighbour-coset sum: first translate the vacuum by `q.out`, then by `x`, and finally sum over the
+shifts `neighbourTranslation X X'' y`. -/
+private noncomputable def neighbourClassTerm (hπ : IsSplitSquarefree P (N : E) π)
+    (hκ : IsScalingAtM N β δ κ) (x : PairIndex X X'' × X' → 𝔸f E)
+    (q : AwayLatticeQuotient X' hπ hκ) : 𝒮 (stdPairSpace E X X' X'') :=
+  ∑ y : X' → P → ZMod N,
+    (stdPairSpace E X X' X'').finHeisenbergOp (neighbourTranslation X X'' y)
+      ((stdPairSpace E X X' X'').finHeisenbergOp x
+        ((stdPairSpace E X X' X'').finHeisenbergOp q.out.val
+          (stdPairSpace E X X' X'').vacElem))
+
+open scoped Classical in
+/-- When `x` vanishes above `P`, translating the sum over `(y, q)` of the translates of the vacuum
+by `neighbourCosetRep (y, q)` splits off each class `q` and moves `x` past the shifts
+`neighbourTranslation X X'' y`, yielding `∑ q, neighbourClassTerm hπ hκ x q`. -/
+private lemma finHeisenbergOp_sum_neighbourCosetRep_eq (hπ : IsSplitSquarefree P (N : E) π)
+    (hκ : IsScalingAtM N β δ κ) {x : PairIndex X X'' × X' → 𝔸f E}
+    (hx_zero : x ∈ vanishingAbove (PairIndex X X'' × X') P) :
+    (stdPairSpace E X X' X'').finHeisenbergOp x
+        (∑ a : (X' → P → ZMod N) × AwayLatticeQuotient X' hπ hκ,
+          (stdPairSpace E X X' X'').finHeisenbergOp (neighbourCosetRep a)
+            (stdPairSpace E X X' X'').vacElem) =
+      ∑ q : AwayLatticeQuotient X' hπ hκ, neighbourClassTerm hπ hκ x q := by
+  let Z := stdPairSpace E X X' X''
+  rw [map_sum, Fintype.sum_prod_type_right]
+  refine sum_congr rfl fun q _ ↦ ?_
+  rw [neighbourClassTerm]
+  refine sum_congr rfl fun y _ ↦ ?_
+  have hq_zero : q.out.val ∈ vanishingAbove (PairIndex X X'' × X') P :=
+    (AddSubgroup.mem_inf.1 q.out.property).2
+  rw [neighbourCosetRep, finHeisenbergOp_neighbourTranslation_add Z hπ y hq_zero,
+    finHeisenbergOp_comm_neighbourTranslation Z hπ y hx_zero]
+
+open scoped Classical in
+/-- For each class `q : AwayLatticeQuotient X' hπ hκ` and `x` in the weighted translations away
+from `n`, `neighbourClassTerm hπ hκ x q` is a root of unity times
+`arrowTensor (gluedTranslate N P (t₁, t₂))` for translations `t₁`, `t₂` with `β̄ t₁`, `β̄ t₂`
+integral away from `n`. -/
+private lemma exists_isOfFinOrder_smul_arrowTensor_gluedTranslate_eq
+    (hπ : IsSplitSquarefree P (N : E) π) (hκ : IsScalingAtM N β δ κ)
+    {n : ℕ} {x : PairIndex X X'' × X' → 𝔸f E}
+    (hx : x ∈ weightedTranslations n fun i : PairIndex X X'' × X' ↦ selfOrConj β i.1)
+    (q : AwayLatticeQuotient X' hπ hκ) :
+    ∃ η : ℂ, IsOfFinOrder η ∧
+      ∃ t₁ ∈ translations (X' × (X ⊕ Unit)) n (star (β : 𝔸f E)),
+        ∃ t₂ ∈ translations ((X'' ⊕ Unit) × X') n (star (β : 𝔸f E)),
+          neighbourClassTerm hπ hκ x q = η • arrowTensor (gluedTranslate N P (t₁, t₂)) := by
+  let Z := stdPairSpace E X X' X''
+  -- Translations by `x` and by the representative of `q` compose to the translation by their sum
+  -- up to the value `ξ` of the standard additive character `selfDualAddChar`, a root of unity.
+  let ξ : ℂ := selfDualAddChar E (star traceOneAdele * star q.out.val ⬝ᵥ x)
+  have h_sum_mem : x + q.out.val ∈
+      weightedTranslations n fun i : PairIndex X X'' × X' ↦ selfOrConj β i.1 :=
+    add_mem hx (awayLattice_le_weightedTranslations hπ hκ n q.out.property)
+  obtain ⟨ζ, hζ, t₁, ht₁, t₂, ht₂, h_glue⟩ :=
+    exists_sum_finHeisenbergOp_neighbourTranslation_eq hπ h_sum_mem
+  refine ⟨ξ * ζ, (isOfFinOrder_ψf _).mul hζ, t₁, ht₁, t₂, ht₂, ?_⟩
+  rw [mul_smul, neighbourClassTerm, ← h_glue, smul_sum]
+  refine sum_congr rfl fun y _ ↦ ?_
+  rw [Z.finHeisenbergOp_finHeisenbergOp (x := x), map_smul]
+
+open scoped Classical in
 /-- Let `N = π π̄` be a split prime with places `P`. By `hκ`, `β` is a unit above `N` and each row
 factor `κ` is `1` or `δ`, with denominator at most `β̄`. The classes
 `q : AwayLatticeQuotient X' hπ hκ` are those, modulo integral matrices, of the elements of the
@@ -337,47 +398,17 @@ theorem isAdmissibleCombination_finHeisenbergOp_sum_neighbourCosetRep
         (∑ a : (X' → P → ZMod N) × AwayLatticeQuotient X' hπ hκ,
           (stdPairSpace E X X' X'').finHeisenbergOp (neighbourCosetRep a)
             (stdPairSpace E X X' X'').vacElem))) := by
-  let Z := stdPairSpace E X X' X''
   let K : ℕ := Fintype.card (AwayLatticeQuotient X' hπ hκ)
-  -- The term of a class `q`: its representative splits off, and `x` passes the shifts.
-  let classTerm (q : AwayLatticeQuotient X' hπ hκ) : 𝒮 Z := ∑ y : X' → P → ZMod N,
-    Z.finHeisenbergOp (neighbourTranslation X X'' y)
-      (Z.finHeisenbergOp x (Z.finHeisenbergOp q.out.val Z.vacElem))
-  have h_terms : Z.finHeisenbergOp x (∑ a : (X' → P → ZMod N) × AwayLatticeQuotient X' hπ hκ,
-      Z.finHeisenbergOp (neighbourCosetRep a) Z.vacElem) = ∑ q : AwayLatticeQuotient X' hπ hκ,
-        classTerm q := by
-    rw [map_sum, Fintype.sum_prod_type_right]
-    refine sum_congr rfl fun q _ ↦ sum_congr rfl fun y _ ↦ ?_
-    have hq_zero : q.out.val ∈ vanishingAbove (PairIndex X X'' × X') P :=
-      (AddSubgroup.mem_inf.1 q.out.property).2
-    rw [neighbourCosetRep, finHeisenbergOp_neighbourTranslation_add Z hπ y hq_zero,
-      finHeisenbergOp_comm_neighbourTranslation Z hπ y hx_zero]
-  have h_mean : arrowTensor.leftInverse (∑ q : AwayLatticeQuotient X' hπ hκ, classTerm q) =
-      ∑ q : AwayLatticeQuotient X' hπ hκ,
-        (1 / K : ℂ) • (K : ℂ) • arrowTensor.leftInverse (classTerm q) := by
-    simp [K, smul_smul]
-  have h_int : (Nat.card (PairIndex X X'' × X' → Ô E ⧸ Ideal.span {β}) : ℂ) * (1 / K) ∈
-      integralAway n := by
-    simpa [K, div_eq_mul_inv] using
-      div_mem_integralAway ((card_awayLatticeQuotient_dvd (X' := X') hπ hκ).mul_right (n ^ 0))
-  have h_size (σ : ℂ ≃+* ℂ) : ∑ _q : AwayLatticeQuotient X' hπ hκ, ‖σ (1 / K)‖ ≤ 1 := by
-    simp [K]
-  rw [h_terms, h_mean]
-  refine (IsAdmissibleCombination.of_sum (fun _ _ ↦ h_int)
-    fun _ ↦ h_size).of_eq_isOfFinOrder_smul fun q _ ↦ ?_
-  -- Translations by `x` and by the representative of `q` compose to the translation by their sum
-  -- up to the value `ξ` of the standard additive character `selfDualAddChar`, a root of unity.
-  let ξ : ℂ := selfDualAddChar E (star traceOneAdele * star q.out.val ⬝ᵥ x)
-  have h_sum_mem : x + q.out.val ∈
-      weightedTranslations n fun i : PairIndex X X'' × X' ↦ selfOrConj β i.1 :=
-    add_mem hx (awayLattice_le_weightedTranslations hπ hκ n q.out.property)
-  obtain ⟨ζ, hζ, t₁, ht₁, t₂, ht₂, h_glue⟩ :=
-    exists_sum_finHeisenbergOp_neighbourTranslation_eq hπ h_sum_mem
-  have h_term : classTerm q = ξ • ζ • arrowTensor (gluedTranslate N P (t₁, t₂)) := by
-    simp only [classTerm, Z, ξ, ← h_glue, smul_sum, Z.finHeisenbergOp_finHeisenbergOp (x := x),
-      map_smul]
-  refine ⟨ξ * ζ, (isOfFinOrder_ψf _).mul hζ, (t₁, t₂), ⟨ht₁, ht₂⟩, ?_⟩
-  rw [h_term, map_smul, map_smul, leftInverse_arrowTensor, ← mul_smul ξ, smul_comm]
+  have hK : (K : ℂ) ≠ 0 := Nat.cast_ne_zero.2 Fintype.card_ne_zero
+  rw [finHeisenbergOp_sum_neighbourCosetRep_eq hπ hκ hx_zero, map_sum,
+    sum_congr rfl fun q _ ↦ (inv_smul_smul₀ hK _).symm]
+  refine (IsAdmissibleCombination.of_mean _
+    ((card_awayLatticeQuotient_dvd (X' := X') hπ hκ).mul_right (n ^ 0))).of_eq_isOfFinOrder_smul
+    fun q _ ↦ ?_
+  obtain ⟨η, hη, t₁, ht₁, t₂, ht₂, h_eq⟩ :=
+    exists_isOfFinOrder_smul_arrowTensor_gluedTranslate_eq hπ hκ hx q
+  exact ⟨η, hη, (t₁, t₂), ⟨ht₁, ht₂⟩,
+    by rw [h_eq, map_smul, leftInverse_arrowTensor, smul_comm]⟩
 
 end Sum
 

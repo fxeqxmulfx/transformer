@@ -9,6 +9,7 @@ import Mathlib.LinearAlgebra.Matrix.Permutation
 import Mathlib.RingTheory.PicardGroup
 import Mathlib.Topology.Algebra.Group.Matrix
 import Mathlib.Topology.UniformSpace.Uniformizable
+import TauCeti.Analysis.Fourier.Torus.FiniteCharacter
 public import Lib.DiscreteSeries.Holomorphic.MaximalCompactMinors
 public import Lib.GLn.SchurModule.SchurMatrix
 public import Lib.General.Groups.BesselGroups
@@ -69,6 +70,8 @@ See also `Lib.DiscreteSeries.Character.FormalDegree`.
 
 noncomputable section
 
+open Matrix Finset
+
 namespace New.Orbital
 
 /-!
@@ -80,7 +83,7 @@ namespace New.Orbital
 
 section LaurentAlternants
 
-open Matrix Finset Int AddMonoidAlgebra UnitAddTorus AddCircle Equiv Function HCParam
+open Int AddMonoidAlgebra UnitAddTorus AddCircle Equiv Function HCParam
 
 variable {n : Type} [Fintype n] [DecidableEq n]
 
@@ -104,6 +107,8 @@ def oppositePairs (ε : n → ℤˣ) : Finset (n × n) :=
   univ.filter (ε · = 1) ×ˢ univ.filter (ε · ≠ 1)
 
 omit [DecidableEq n] in
+/-- Characterization of opposite sign pairs in root systems. A pair `p = (a, b)` belongs to
+`oppositePairs ε` if and only if `ε a = 1` and `ε b ≠ 1`. -/
 lemma mem_oppositePairs {ε : n → ℤˣ} {p : n × n} :
     p ∈ oppositePairs ε ↔ ε p.1 = 1 ∧ ε p.2 ≠ 1 := by
   simp [oppositePairs]
@@ -138,6 +143,8 @@ def leadingMonomials (l : n → ℤ) : Submonoid (Multiplicative (n → ℤ) × 
   one_mem' := by simp [← Finsupp.mem_support_iff]
 
 omit [DecidableEq n] in
+/-- `(a, P)` lies in `leadingMonomials l` iff the coefficient of `P` at `a` is `1` and
+every `γ` with nonzero coefficient satisfies `0 ≤ γ` and either `γ = a` or `l ⬝ᵥ γ < l ⬝ᵥ a`. -/
 lemma mem_leadingMonomials_iff (l : n → ℤ) {a : n → ℤ} {P : ℂ[n → ℤ]} :
     (Multiplicative.ofAdd a, P) ∈ leadingMonomials l ↔
       P.coeff a = 1 ∧ ∀ γ : n → ℤ, P.coeff γ ≠ 0 → 0 ≤ γ ∧ (γ = a ∨ l ⬝ᵥ γ < l ⬝ᵥ a) :=
@@ -171,10 +178,13 @@ of the product of the first terms `x_a` of the factors of `New.HCParam.rootProd 
 def _root_.New.HCParam.lowerCount (a : n) : ℤ := (#{b : n | r (ε a) (ε b) ∧ l b < l a} : ℤ)
 
 omit [DecidableEq n] in
+/-- Non-negativity of Harish-Chandra parameter lower counts. -/
 lemma _root_.New.HCParam.lowerCount_nonneg (a : n) : 0 ≤ l.lowerCount r a :=
   Nat.cast_nonneg _
 
 omit [DecidableEq n] in
+/-- Cardinality bound on Harish-Chandra parameter lower counts. The number of strictly lower
+parameters is bounded by the total dimension `Fintype.card n`. -/
 lemma _root_.New.HCParam.lowerCount_le_card (a : n) : l.lowerCount r a ≤ Fintype.card n :=
   Nat.cast_le.2 (card_le_univ _)
 
@@ -210,14 +220,14 @@ lemma torusEval_rootProd_ne_zero {x : n → Circle} (hx : Injective x) :
     torusEval x (l.rootProd r) ≠ 0 := by
   -- The value is a product of differences `x a - x b` with `l b < l a`, so `a ≠ b`.
   rw [torusEval_rootProd]
-  exact prod_ne_zero_iff.2 fun a _ ↦ prod_ne_zero_iff.2 fun b hb ↦
+  exact prod_ne_zero_iff.2 fun a _ ↦ prod_ne_zero_iff.2 fun b _ ↦
     sub_ne_zero.2 (Circle.coe_injective.ne (hx.ne (by grind)))
 
 /-- The coefficient of `x ^ γ` in the alternant of `ν` is the sum of the signs of the permutations
 `w` that preserve `ε` and satisfy `ν ∘ w = γ`. -/
 lemma alternant_apply (γ : n → ℤ) :
     (alternant ε ν).coeff γ = ∑ w : Perm n, if ε ∘ w = ε ∧ ν ∘ w = γ then (w.sign : ℂ) else 0 := by
-  simp [alternant, ite_and, Finsupp.single_apply, sum_ite]
+  simp [alternant, ite_and, Finsupp.single_apply, sum_ite, eq_comm]
 
 /-- At a point `x` of the torus, the alternant of `ν` is the determinant of the matrix with
 `(a, b)` entry `x a ^ ν b` if `ε a = ε b` and `0` otherwise. -/
@@ -235,19 +245,23 @@ section
 
 omit [DecidableEq n]
 
+/-- Evaluation of a Laurent polynomial on the torus is continuous. -/
 @[fun_prop]
-lemma continuous_torusEval : Continuous fun x : n → Circle ↦ torusEval x P := by continuity
+lemma continuous_torusEval : Continuous fun x : n → Circle ↦ torusEval x P := by
+  simp_rw [torusEval_eq_sum]
+  refine continuous_finsetSum _ fun γ _ ↦ continuous_const.mul <|
+    continuous_finsetProd _ fun i _ ↦ ?_
+  exact (continuous_subtypeVal.comp (continuous_apply i)).zpow₀ _
+    fun x ↦ .inl (Circle.coe_ne_zero _)
 
 /-- A Laurent polynomial is determined by its values on the torus. -/
 lemma eq_of_torusEval_eq (h_eval : ∀ x : n → Circle, torusEval x P = torusEval x Q) : P = Q := by
-  -- On the unit torus the monomials are the characters `mFourier`, which are orthonormal in `L²`,
-  -- hence linearly independent.
-  have h_indep : LinearIndependent ℂ (mFourier (d := n)) :=
-    orthonormal_mFourier.linearIndependent.of_comp _
+  -- On the unit torus the monomials are the characters `mFourier`.
   have h_value (R : ℂ[n → ℤ]) (t : UnitAddTorus n) :
-      Finsupp.linearCombination ℂ mFourier R.coeff t = torusEval (fun a ↦ (t a).toCircle) R := by
-    simp [torusEval_eq_sum, Finsupp.sum, Finsupp.linearCombination, mFourier, toCircle_zsmul]
-  exact ext (h_indep (ContinuousMap.ext fun t ↦ by rw [h_value, h_value, h_eval]))
+      (Pi.basisFun ℤ n).torusEval R t = torusEval (fun a ↦ (t a).toCircle) R := by
+    simp [Module.Basis.torusEval_apply, torusEval_eq_sum, mFourier, toCircle_zsmul]
+  exact (Pi.basisFun ℤ n).torusEval_injective Function.injective_id
+    (ContinuousMap.ext fun t ↦ by rw [h_value, h_value, h_eval])
 
 /-- Weierstrass approximation on a torus: Laurent polynomials are uniformly dense in the
 continuous complex functions on (S¹)ⁿ. -/
@@ -292,16 +306,18 @@ lemma torusEval_comp_eq_mul_iff {c : ℂ} :
 
 end
 
-/-- Alternants are antisymmetric under the Weyl group of `K`: the coefficient of `x ^ γ` in
-`alternant ε ν` is antisymmetric as a function of `γ`. -/
-lemma isWeylAntisymm_alternant : IsWeylAntisymm ε (alternant ε ν).coeff := by
-  -- By `torusEval_comp_eq_mul_iff` it is enough to permute `x`. This permutes the rows of the
-  -- determinant in `torusEval_alternant`, which multiplies it by `w.sign`.
-  intro w hw
-  refine (torusEval_comp_eq_mul_iff w).1 fun x ↦ ?_
+/-- On the torus, permuting the coordinates by an element `w` of the Weyl group of `K` multiplies
+the alternant by the sign of `w`, since it permutes the rows of the determinant. -/
+lemma torusEval_alternant_comp (hw : ε ∘ w = ε) (x : n → Circle) :
+    torusEval (x ∘ w) (alternant ε ν) = w.sign * torusEval x (alternant ε ν) := by
   rw [torusEval_alternant, torusEval_alternant, ← det_permute]
   congr with a b
   simp [show ε (w a) = ε a from congrFun hw a]
+
+/-- Alternants are antisymmetric under the Weyl group of `K`: the coefficient of `x ^ γ` in
+`alternant ε ν` is antisymmetric as a function of `γ`. -/
+lemma isWeylAntisymm_alternant : IsWeylAntisymm ε (alternant ε ν).coeff :=
+  fun w hw ↦ (torusEval_comp_eq_mul_iff w).1 (torusEval_alternant_comp w hw)
 
 /-- Let `K = maxCompactU ε`, and let `diagTorusK x` be the diagonal matrix with entries `x`. If `f`
 on the torus and `d` on `K` satisfy `d (y * diagTorusK x * y⁻¹) = f x` for all `y` and `x`, then `f`
@@ -317,7 +333,7 @@ lemma apply_comp_perm_of_conj_invariant {w : Perm n} (x : n → Circle) (hw : ε
   have h_form : (g : Matrix n n ℂ)ᴴ * signMatrix ε * g = signMatrix ε := by
     simp [g, ← Matrix.ext_iff, signMatrix, diagonal, Matrix.mul_apply, sum_ite, hw_apply]
   have h_unitary : (g : Matrix n n ℂ)ᴴ * 1 * g = 1 := by
-    simp [g, ← Matrix.ext_iff, Matrix.mul_apply, sum_ite, Matrix.one_apply]
+    simp [g, ← permMatrix_mul]
   let y : maxCompactU ε :=
     ⟨⟨g, mem_unitaryGroupOf_iff.2 h_form⟩, mem_unitaryGroupOf_iff.2 h_unitary⟩
   have h_conj : y * diagTorusK (x ∘ w) * y⁻¹ = diagTorusK x := by
@@ -376,7 +392,9 @@ lemma alternant_coeff_of_isKDominant {l : HCParam ε} {ν ν' : n → ℤ} (hl :
       (hji : l j < l i) : (μ + δ) j < (μ + δ) i := by
     -- `δ j < δ i`: the indices below `j` are below `i`, and `j` is below `i` but not below itself.
     exact add_lt_add_of_le_of_lt (hμ i j hε (neg_lt_neg hji)) (ofNat_lt.2 (card_lt_card
-      ((ssubset_iff_of_subset (by grind)).2 ⟨j, by simp [hε, hji], by simp⟩)))
+      ((ssubset_iff_of_subset fun b hb ↦ by
+        simp only [mem_filter, mem_univ, true_and] at hb ⊢
+        exact ⟨hε.trans hb.1, hb.2.trans hji⟩).2 ⟨j, by simp [hε, hji], by simp⟩)))
   rw [alternant_apply, sum_eq_single 1 (fun w _ h_ne ↦ ite_eq_right ?_) (by simp)]
   · simp [comm]
   rintro ⟨hw, h_eq⟩
@@ -387,17 +405,21 @@ lemma alternant_coeff_of_isKDominant {l : HCParam ε} {ν ν' : n → ℤ} (hl :
   have hwi_ne : w i ≠ i := Perm.mem_support.1 hi
   have hwi : l (w i) < l i :=
     (h_max (w i) (Perm.apply_mem_support.2 hi)).lt_of_ne (hl.ne hwi_ne)
-  have hji : l j < l i := (h_max j (by grind [Perm.mem_support])).lt_of_ne (hl.ne (by grind))
+  have hj_ne_i : j ≠ i := fun h ↦ hwi_ne (h ▸ hj)
+  have hj_supp : j ∈ w.support := Perm.mem_support.2 fun h ↦ hj_ne_i (h.symm.trans hj)
+  have hji : l j < l i := (h_max j hj_supp).lt_of_ne (hl.ne hj_ne_i)
   apply lt_irrefl ((ν' + δ) i)
   calc (ν' + δ) i = (ν + δ) (w i) := (congrFun h_eq i).symm
     _ < (ν + δ) i := h_strict hν (congrFun hw i).symm hwi
     _ = (ν' + δ) j := by rw [← h_eq, Function.comp_apply, hj]
     _ < (ν' + δ) i := h_strict hν' (by simpa [hj] using congrFun hw j) hji
 
+omit [DecidableEq n] in
 /-- Let `l` be injective. Every exponent `γ` can be sorted by a permutation `w` that preserves the
 signs `ε`: the exponent `γ ∘ w` is monotone in `l` on each class of `ε`. -/
 lemma exists_perm_comp_eq_and_apply_le_apply {l : HCParam ε} (hl : l.Injective) (γ : n → ℤ) :
     ∃ w : Perm n, ε ∘ w = ε ∧ ∀ a b : n, ε a = ε b → l a ≤ l b → γ (w a) ≤ γ (w b) := by
+  classical
   -- Order the indices by `l` and let `w` make `γ ∘ w` lexicographically least. An inversion
   -- could be removed by a swap, which makes `γ ∘ w` smaller.
   let : LinearOrder n := LinearOrder.lift' l hl
@@ -463,7 +485,7 @@ end LaurentAlternants
 
 section WeylCharacterK
 
-open Matrix Finset Complex DiscreteSeries Equiv HCParam BlockTriangular
+open Complex DiscreteSeries Equiv HCParam BlockTriangular
 
 variable {n : Type} [Fintype n] [DecidableEq n] {ε : n → ℤˣ} {l ν : HCParam (n := n) ε}
 
@@ -518,6 +540,17 @@ lemma exists_eq_const_add_partition (hν : IsKDominant ε (-l) ν)
       simp [h_succ, κ, h_antitone]
     linarith [ih hk']
 
+/-- A matrix in the block diagonal algebra is recovered from its diagonal blocks. -/
+private lemma blockDiagonal_toSquareBlock_eq_submatrix {A : Matrix n n ℂ}
+    (hA : A ∈ blockDiagAlg ε) :
+    blockDiagonal' (A.toSquareBlock ε) = A.submatrix (sigmaFiberEquiv ε) (sigmaFiberEquiv ε) := by
+  ext ⟨s, i, hi⟩ ⟨t, j, hj⟩
+  by_cases hst : s = t
+  · subst hst
+    simp [sigmaFiberEquiv, toSquareBlock_def]
+  · have h_off := mem_blockDiagAlg.1 hA i j (by rwa [hi, hj])
+    simp [sigmaFiberEquiv, blockDiagonal'_apply_ne, hst, h_off]
+
 /-- On an element `k` of `K`, which is block diagonal for `ε`, the function `New.weightMinors ν`
 (the product of determinant powers and principal minors with highest weight `ν`) is the product of
 the same functions on the diagonal blocks of `k`. -/
@@ -525,21 +558,18 @@ lemma prod_weightMinors_toSquareBlock (k : maxCompactU ε) :
     ∏ τ : ℤˣ, weightMinors (fun i : {i : n // ε i = τ} ↦ ν i)
         ((k : Matrix n n ℂ).toSquareBlock ε τ) = weightMinors ν (k : Matrix n n ℂ) := by
   set A : Matrix n n ℂ := (k : Matrix n n ℂ)
+  have hA : A ∈ blockDiagAlg ε := mem_maxCompactU.1 k.property
   have h_tri : A.BlockTriangular ε :=
-    fun i j hij ↦ mem_blockDiagAlg.1 (mem_maxCompactU.1 k.property) i j hij.ne'
+    fun i j hij ↦ mem_blockDiagAlg.1 hA i j hij.ne'
   have h_det : A.det = ∏ τ : ℤˣ, (A.toSquareBlock ε τ).det := h_tri.det_fintype
   have h_ne (τ : ℤˣ) : (A.toSquareBlock ε τ).det ≠ 0 :=
     prod_ne_zero_iff.1 (h_det.symm.trans_ne k.val.val.det_ne_zero) τ (mem_univ τ)
   -- each minor of `A` is the product of the corresponding minors of the blocks
   have h_minor (t : ℤ) : principalMinor A (t ≤ ν ·) =
       ∏ τ : ℤˣ, principalMinor (A.toSquareBlock ε τ) (fun i ↦ t ≤ ν i.val) := by
-    have h_minor_tri :
-        (1 - diagonal (fun i : n ↦ if t ≤ ν i then (1 : ℂ) else 0) * (1 - A)).BlockTriangular ε :=
-      blockTriangular_one.sub ((blockTriangular_diagonal _).mul (blockTriangular_one.sub h_tri))
-    simp only [principalMinor_eq_det, h_minor_tri.det_fintype]
-    congr! 2 with τ
-    ext i j
-    simp [toSquareBlock_def, Matrix.one_apply, Subtype.ext_iff]
+    let e := sigmaFiberEquiv ε
+    rw [← principalMinor_submatrix e, ← blockDiagonal_toSquareBlock_eq_submatrix hA]
+    exact principalMinor_blockDiagonal' _ (fun i ↦ t ≤ ν (e i))
   let N : ℤ := ∑ j : n, |ν j|
   have h_bounds : ∀ i : n, -N ≤ ν i ∧ ν i ≤ N := neg_sum_abs_le_and_le_sum_abs ν
   calc ∏ τ : ℤˣ, weightMinors (fun i : {i : n // ε i = τ} ↦ ν i) (A.toSquareBlock ε τ)
@@ -552,6 +582,47 @@ lemma prod_weightMinors_toSquareBlock (k : maxCompactU ε) :
     _ = A.det ^ (-N) * ∏ t ∈ Ioc (-N) N, principalMinor A (t ≤ ν ·) := by simp_rw [h_det, h_minor]
     _ = weightMinors ν A :=
       (weightMinors_eq_det_zpow_mul_prod k.val.val.det_ne_zero _ _ h_bounds).symm
+
+/-- Let `ε` be signs on a finite type `n`, `K = U(diag ε) ∩ U(n)`, and `ν : HCParam ε` a parameter.
+Let `R` be a continuous matrix representation of `K` on a finite index type `ι` whose only commuting
+matrices are scalars. If `New.weightMinors ν` is a matrix coefficient `k ↦ w ⬝ᵥ R k *ᵥ v` of `R` for
+vectors `v` and `w` on `ι`, then the normalised conjugation mean `New.HCParam.kTypeChar ν` equals
+the trace of `R` at every element `k` of `K`. -/
+private lemma kTypeChar_eq_trace_of_coeff {ι : Type} [Fintype ι] [DecidableEq ι]
+    (R : maxCompactU ε →* Matrix ι ι ℂ) (h_cont : Continuous fun k : maxCompactU ε ↦ R k)
+    {v w : ι → ℂ} (h_coeff : ∀ k : maxCompactU ε, w ⬝ᵥ R k *ᵥ v = weightMinors ν k)
+    (h_comm : ∀ A : Matrix ι ι ℂ, (∀ k : maxCompactU ε, A * R k = R k * A) →
+      A ∈ Set.range (scalar ι)) :
+    ∀ k : maxCompactU ε, ν.kTypeChar k = (R k).trace := by
+  -- The mean `A` of `R g (v wᵀ) R g⁻¹` over `K` commutes with `R`, hence is a scalar `z`;
+  -- `h_mean L` says that `L A` is the mean of `L (R g (v wᵀ) R g⁻¹)` for a linear map `L`.
+  obtain ⟨A, hA, h_mean⟩ :=
+    exists_intertwining_mean (haarK ε) R R (vecMulVec v w) (by fun_prop)
+  obtain ⟨z, rfl⟩ : A ∈ Set.range (scalar ι) := h_comm A hA
+  have h_one : w ⬝ᵥ v = 1 := by simpa using h_coeff 1
+  -- Apply the functionals `X ↦ tr (X R k)` and `X ↦ wᵀ X v` to the mean; the second takes the
+  -- value `z` on the scalar, because `wᵀ v = weightMinors ν 1 = 1`.
+  have h_integral (k : maxCompactU ε) :
+      ∫ g, weightMinors ν (g⁻¹ * k * g).val ∂haarK ε = z * (R k).trace := by
+    have h_trace_conj (g : maxCompactU ε) :
+        (R g * vecMulVec v w * R g⁻¹ * R k).trace = weightMinors ν (g⁻¹ * k * g).val := by
+      rw [← h_coeff]
+      simp [mul_vecMulVec, vecMulVec_mul, ← dotProduct_mulVec, dotProduct_comm (_ *ᵥ _)]
+    simpa [h_trace_conj, ← smul_one_eq_diagonal] using
+      h_mean (traceLinearMap _ ℂ ℂ ∘ₗ .mulRight ℂ (R k))
+  have h_norm : ν.kTypeNormSq = z := by
+    -- the functional `X ↦ wᵀ X v`
+    let coeffMap : Matrix ι ι ℂ →ₗ[ℂ] ℂ :=
+      (dotProductBilin ℂ ℂ w).comp ((mulVecBilin ℂ ℂ).flip v)
+    have h_normSq (g : maxCompactU ε) :
+        coeffMap (R g * vecMulVec v w * R g⁻¹) = (‖weightMinors ν g‖ ^ 2 : ℝ) := by
+      simp [coeffMap, mul_vecMulVec, vecMulVec_mul, vecMulVec_mulVec, ← dotProduct_mulVec,
+        weightMinors_unitary_inv, conj_mul', h_coeff]
+    rw [kTypeNormSq, ← integral_complex_ofReal,
+      ← show coeffMap (scalar _ z) = z by simp [coeffMap, ← smul_one_eq_diagonal, h_one],
+      ← h_mean coeffMap]
+    simp [h_normSq]
+  exact fun k ↦ by simp [↓h_integral, ← h_norm, ne_of_gt, kTypeChar]
 
 /-- Suppose that, with respect to numberings `p τ` of the blocks `{i | ε i = τ}`, the weight `ν` is
 a constant `e τ` plus the partition `New.diagramWeight` of `κ` (whose `k`th part is the sum of the
@@ -585,51 +656,53 @@ lemma kTypeChar_diagTorusK_eq_trace_schur {κ : ℤˣ → ℕ → ℕ} {e : ℤ�
     rw [← dotProduct_mulVec, ← prod_weightMinors_toSquareBlock k]
     refine (weylRep_coeff_eq_prod_weightMinors p (blocks k)).trans (prod_congr rfl fun τ _ ↦ ?_)
     exact congrArg₂ weightMinors (funext fun i ↦ (hν τ i).symm) rfl
+  have h_blk_eq (k : maxCompactU ε) (τ : ℤˣ) (i j : m τ) :
+      (blocks k τ : Matrix (m τ) (m τ) ℂ) i j = (k.1 : Matrix n n ℂ) i.1 j.1 := by
+    simp [blocks, toParabolic, blockHom, toSquareBlock_def]
+  have h_blk : Continuous fun k : maxCompactU ε ↦
+      fun τ : ℤˣ ↦ (blocks k τ : Matrix (m τ) (m τ) ℂ) := by
+    refine continuous_pi fun τ ↦ continuous_pi fun i ↦ continuous_pi fun j ↦ ?_
+    simp_rw [h_blk_eq]
+    exact (continuous_apply j.1).comp ((continuous_apply i.1).comp
+      (continuous_U_iff_matrix.1 continuous_subtypeVal))
+  have h_det (τ : ℤˣ) : Continuous fun k : maxCompactU ε ↦
+      ((blocks k τ : Matrix (m τ) (m τ) ℂ).det) ^ e τ :=
+    (Continuous.matrix_det ((continuous_apply τ).comp h_blk)).zpow₀ _
+      fun k ↦ .inl (blocks k τ).det_ne_zero
   have h_cont : Continuous fun k : maxCompactU ε ↦ R k := by
-    simp [R, blocks, toParabolic, weylRep, Units.smul_def, blockHom, toSquareBlock_def]
-    -- `try` is needed as the discharger is run on other side conditions as well
-    fun_prop (disch := try exact fun k ↦ .inl (blocks k _).det_ne_zero)
-  -- The mean `A` of `R g (v wᵀ) R g⁻¹` over `K` commutes with `R`, hence is a scalar `z`;
-  -- `h_mean L` says that `L A` is the mean of `L (R g (v wᵀ) R g⁻¹)` for a linear map `L`.
-  obtain ⟨A, hA, h_mean⟩ :=
-    exists_intertwining_mean (haarK ε) R R (vecMulVec v w) (by fun_prop)
-  obtain ⟨z, rfl⟩ : A ∈ Set.range (scalar (WeylIndexFamily m κ)) :=
+    simp only [R, MonoidHom.comp_apply, weylRep, MonoidHom.coe_mk, OneHom.coe_mk,
+      Units.smul_def, Units.coe_prod, Units.val_zpow_eq_zpow_val,
+      GeneralLinearGroup.val_det_apply]
+    exact continuous_smul.comp
+      ((continuous_finsetProd _ fun τ _ ↦ h_det τ).prodMk (continuous_schur.comp h_blk))
+  have h_comm (A : Matrix (WeylIndexFamily m κ) (WeylIndexFamily m κ) ℂ)
+      (hA : ∀ k : maxCompactU ε, A * R k = R k * A) :
+      A ∈ Set.range (scalar (WeylIndexFamily m κ)) :=
     mem_range_scalar_of_commute_schur fun g hg ↦ by
-      obtain ⟨y, -, rfl⟩ := exists_maxCompactU_of_blocks g hg
+      obtain ⟨y, -, hy⟩ := exists_maxCompactU_of_blocks g hg
       -- the two sides differ from those of `A * R y = R y * A` by a nonzero scalar
-      simpa [R, weylRep, Units.smul_def, GeneralLinearGroup.det_ne_zero, zpow_ne_zero] using! hA y
-  have h_one : w ⬝ᵥ v = 1 := by simpa using h_coeff 1
-  -- Apply the functionals `X ↦ tr (X R k)` and `X ↦ wᵀ X v` to the mean; the second takes the
-  -- value `z` on the scalar, because `wᵀ v = weightMinors ν 1 = 1`.
-  have h_integral (k : maxCompactU ε) :
-      ∫ g, weightMinors ν (g⁻¹ * k * g).val ∂haarK ε = z * (R k).trace := by
-    have h_trace_conj (g : maxCompactU ε) :
-        (R g * vecMulVec v w * R g⁻¹ * R k).trace = weightMinors ν (g⁻¹ * k * g).val := by
-      rw [← h_coeff]
-      simp [mul_vecMulVec, vecMulVec_mul, ← dotProduct_mulVec, dotProduct_comm (_ *ᵥ _)]
-    simpa [h_trace_conj, ← smul_one_eq_diagonal] using
-      h_mean (traceLinearMap _ ℂ ℂ ∘ₗ .mulRight ℂ (R k))
-  have h_norm : ν.kTypeNormSq = z := by
-    -- the functional `X ↦ wᵀ X v`
-    let coeffMap : Matrix (WeylIndexFamily m κ) (WeylIndexFamily m κ) ℂ →ₗ[ℂ] ℂ :=
-      (dotProductBilin ℂ ℂ w).comp ((mulVecBilin ℂ ℂ).flip v)
-    have h_normSq (g : maxCompactU ε) :
-        coeffMap (R g * vecMulVec v w * R g⁻¹) = (‖weightMinors ν g‖ ^ 2 : ℝ) := by
-      simp [coeffMap, mul_vecMulVec, vecMulVec_mul, vecMulVec_mulVec, ← dotProduct_mulVec,
-        weightMinors_unitary_inv, conj_mul', h_coeff]
-    rw [kTypeNormSq, ← integral_complex_ofReal,
-      ← show coeffMap (scalar _ z) = z by simp [coeffMap, ← smul_one_eq_diagonal, h_one],
-      ← h_mean coeffMap]
-    simp [h_normSq]
-  have h_trace (k : maxCompactU ε) : ν.kTypeChar k = (R k).trace := by
-    simp [↓h_integral, ← h_norm, ne_of_gt, kTypeChar]
+      have h_blk_y : (fun τ ↦ (blocks y τ : Matrix (m τ) (m τ) ℂ)) = g := by
+        rw [← hy]
+        ext τ i j
+        exact (h_blk_eq y τ i j).trans (by simp [toSquareBlock_def])
+      have h_comm : A * R y = R y * A := hA y
+      dsimp only [R, MonoidHom.comp_apply, weylRep, MonoidHom.coe_mk, OneHom.coe_mk] at h_comm
+      rw [h_blk_y, mul_smul_comm, smul_mul_assoc] at h_comm
+      replace h_comm := congrArg ((∏ τ : ℤˣ, (blocks y τ).det ^ e τ)⁻¹ • ·) h_comm
+      simp only [inv_smul_smul] at h_comm
+      exact h_comm
+  have h_trace (k : maxCompactU ε) : ν.kTypeChar k = (R k).trace :=
+    kTypeChar_eq_trace_of_coeff R h_cont h_coeff h_comm k
   have h_blocks (τ : ℤˣ) :
       (blocks (diagTorusK x) τ : Matrix (m τ) (m τ) ℂ) = diagonal fun a : m τ ↦ (x a : ℂ) := by
     ext
     simp [m, blocks, toParabolic, blockHom, toSquareBlock_def, diagTorus, diagonal_apply,
       Subtype.val_inj]
   rw [h_trace]
-  simp [R, weylRep, Units.smul_def, GeneralLinearGroup.val_det_apply, h_blocks, m, prod_zpow]
+  dsimp only [R, MonoidHom.comp_apply, weylRep, MonoidHom.coe_mk, OneHom.coe_mk]
+  simp only [Units.smul_def, Units.coe_prod, Units.val_zpow_eq_zpow_val,
+    GeneralLinearGroup.val_det_apply, h_blocks, det_diagonal, trace_smul, smul_eq_mul, prod_zpow]
+  rfl
 
 omit [DecidableEq n] in
 /-- If `q τ` enumerates the block of sign `τ` by increasing `l`, then the indices of this block at
@@ -668,12 +741,22 @@ lemma torusEval_rootProd_eq_prod_vandermonde
           (x (q τ j) - x (q τ i) : ℂ) := prod_comm' (by simp)
     _ = _ := (det_vandermonde _).symm
 
+section
+
+variable (hl : l.Injective)
+include hl
+
+section
+
+variable (hν : IsKDominant ε (-l) ν)
+include hν
+
 /-- Let `l` be injective and `ν` dominant for the order of `l`. Enumerate each block `{i | ε i = τ}`
 by increasing `l`, through `q τ`. Then on the block, read by decreasing `l`, the weight `ν` is a
 constant `e τ` plus the partition `New.diagramWeight` of some `κ` (value at `(τ, k)`: the sum of
 `κ τ h` for `k < h < rankAt _ τ`, the block size), and on the torus `New.HCParam.kTypeChar ν` is the
 trace of `New.schur κ` twisted by the powers `e τ` of the determinants of the blocks. -/
-lemma exists_kTypeChar_diagTorusK_eq_trace_schur (hl : l.Injective) (hν : IsKDominant ε (-l) ν) :
+lemma exists_kTypeChar_diagTorusK_eq_trace_schur :
     ∃ (q : ∀ τ : ℤˣ, Fin (Fintype.card {i : n // ε i = τ}) ≃ {i : n // ε i = τ})
       (κ : ℤˣ → ℕ → ℕ) (e : ℤˣ → ℤ),
       (∀ (τ : ℤˣ) (a b : Fin (Fintype.card {i : n // ε i = τ})), l (q τ a) < l (q τ b) ↔ a < b) ∧
@@ -697,7 +780,7 @@ lemma exists_kTypeChar_diagTorusK_eq_trace_schur (hl : l.Injective) (hν : IsKDo
 
 /-- If `l` is injective and `ν` is dominant for the order of `l`, then on the diagonal torus
 `New.HCParam.kTypeChar ν` is given by a Laurent polynomial. -/
-lemma exists_kTypeChar_diagTorusK_eq_torusEval (hl : l.Injective) (hν : IsKDominant ε (-l) ν) :
+lemma exists_kTypeChar_diagTorusK_eq_torusEval :
     ∃ P : AddMonoidAlgebra ℂ (n → ℤ), ∀ x : n → Circle,
       ν.kTypeChar (diagTorusK x) = torusEval x P := by
   -- The character is a twisted trace of `schur κ`, which on diagonal matrices is diagonal with
@@ -720,8 +803,7 @@ dominant for the order of `l`. The product of `x a - x b` over `ε a = ε b`, `l
 `New.HCParam.kTypeChar ν` at the diagonal matrix with entries `x`, is
 `∑ sgn(w) x ^ ((ν + δ) ∘ w)`, where `δ a` is the number of such `b` and `w` runs over the
 permutations preserving `ε`. -/
-lemma torusEval_rootProd_mul_kTypeChar_eq_alternant (hl : l.Injective)
-    (hν : IsKDominant ε (-l) ν) (x : n → Circle) :
+lemma torusEval_rootProd_mul_kTypeChar_eq_alternant (x : n → Circle) :
     torusEval x (l.rootProd Eq) * ν.kTypeChar (diagTorusK x) =
       torusEval x (alternant ε (ν + l.lowerCount Eq)) := by
   -- The character is a twisted trace of Schur modules, and `weyl_character` (the formula for
@@ -750,7 +832,7 @@ lemma torusEval_rootProd_mul_kTypeChar_eq_alternant (hl : l.Injective)
 polynomial in `x`; (b) `∏ (x a - x b) * χ x = ∑ sgn(w) x ^ ((ν + δ) ∘ w)`, the product over
 `ε a = ε b`, `l b < l a`, with `δ a` the number of such `b`, the sum over the permutations
 preserving `ε`. -/
-lemma weyl_character_kTypeChar (hl : l.Injective) (hν : IsKDominant ε (-l) ν) :
+lemma weyl_character_kTypeChar :
     (∃ P : AddMonoidAlgebra ℂ (n → ℤ), ∀ x : n → Circle,
       ν.kTypeChar (diagTorusK x) = torusEval x P) ∧
     ∀ x : n → Circle,
@@ -759,16 +841,20 @@ lemma weyl_character_kTypeChar (hl : l.Injective) (hν : IsKDominant ε (-l) ν)
   ⟨exists_kTypeChar_diagTorusK_eq_torusEval hl hν,
     torusEval_rootProd_mul_kTypeChar_eq_alternant hl hν⟩
 
+end
+
 /-- Weyl's denominator formula for `K`: for injective `l`, the product of `x a - x b` over
 `ε a = ε b`, `l b < l a` is `∑ sgn(w) x ^ (δ ∘ w)` over the permutations `w` that preserve
 `ε`, where `δ a` is the number of such `b`. -/
-lemma weyl_denominator (hl : l.Injective) : l.rootProd Eq = alternant ε (l.lowerCount Eq) := by
+lemma weyl_denominator : l.rootProd Eq = alternant ε (l.lowerCount Eq) := by
   -- the case `ν = 0` of the character formula, where the character is `1`
   refine eq_of_torusEval_eq fun x ↦ ?_
   have h_char : kTypeChar (0 : HCParam ε) (diagTorusK x) = 1 := by
     simp [kTypeNormSq, kTypeChar, GeneralLinearGroup.det_ne_zero, Pi.zero_def]
   simpa [h_char] using
     torusEval_rootProd_mul_kTypeChar_eq_alternant (ν := 0) hl (by simp [IsKDominant]) x
+
+end
 
 /-- Every element of the compact group `K` is conjugate in `K` to an element of the diagonal
 torus. -/
@@ -793,13 +879,9 @@ lemma exists_conj_diagTorusK (k : maxCompactU ε) :
       fun t ↦ U t * diagonal (fun i ↦ ((h_herm t).eigenvalues i : ℂ)) * star (U t) :=
     funext fun t ↦ (h_herm t).spectral_theorem
   -- `H` is block diagonal, as `X` is, so it is recovered from its blocks
-  have h_recover : e (blockDiagonal' (H.toSquareBlock ε)) = H := by
-    refine e.eq_symm_apply.1 (ext fun ⟨s, i, hi⟩ ⟨t, j, hj⟩ ↦ ?_)
-    by_cases hst : s = t
-    · subst hst
-      simp [e, sigmaFiberEquiv, toSquareBlock_def]
-    · have h_off : X.val i j = 0 := mem_blockDiagAlg.1 hX i j (by rwa [hi, hj])
-      simp [e, hH, sigmaFiberEquiv, blockDiagonal'_apply_ne, hst, h_off]
+  have h_recover : e (blockDiagonal' (H.toSquareBlock ε)) = H :=
+    e.eq_symm_apply.1
+      (blockDiagonal_toSquareBlock_eq_submatrix ((blockDiagAlg ε).smul_mem hX (-Complex.I)))
   have h_eigenvalues : e (blockDiagonal' fun t ↦ diagonal fun i ↦ ((h_herm t).eigenvalues i : ℂ)) =
       diagonal fun i ↦ (θ i : ℂ) := by
     simp [e, θ, submatrix_diagonal_equiv, blockDiagonal'_diagonal]
@@ -835,7 +917,23 @@ representation of highest weight `Λ = λ - ρ`, where `ρ` is half the sum of t
 
 section WeylDimension
 
-open Finset Complex Nat New Orbital AddCircle HCParam Matrix
+open Complex Nat New Orbital AddCircle HCParam
+
+/-- The exponent `κ` of the numerator in Weyl's character formula for the compact form of `l`. It
+is `paramAddRho l` plus the vector that counts, at `i`, the entries of `l` above `l i`. -/
+def New.Orbital.numeratorExponent {n : Type _} [Fintype n] {ε : n → ℤˣ} (l : HCParam ε) : n → ℤ :=
+  paramAddRho l + (-l).compactForm.lowerCount Eq
+
+/-- The exponent of Weyl's numerator is `(l + n - 1) / 2`. -/
+lemma New.Orbital.two_mul_numeratorExponent {n : Type _} [Fintype n] {ε : n → ℤˣ}
+    {h : ℕ} {l : HCParam ε} (hgap : l.HasGap h) (a : n) :
+    l a + Fintype.card n - 1 = 2 * numeratorExponent l a := by
+  classical
+  have count := card_lt_add_card_gt_add_one hgap.injective a
+  have h_two := two_mul_paramAddRho hgap a
+  simp [numeratorExponent, lowerCount, twoRho] at h_two ⊢
+  lia
+
 /-- For an injective `l` with all signs `1`, the numbers `δ i = l.lowerCount Eq i` of the `j` with
 `l j < l i` run through `0, …, n - 1`, so their Vandermonde product, taken in the order of `l`, is
 `∏_{i < n} i !`. -/
@@ -857,6 +955,59 @@ lemma New.HCParam.prod_prod_lowerCount_sub {n : Type} [Fintype n]
         simp [← e.prod_comp, h_map, h_count, ← Iio_eq_range, ← Fin.map_valEmbedding_Iio]
     _ = _ := by simp only [h_factorial, Fin.prod_univ_eq_prod_range (fun i : ℕ ↦ (i ! : ℂ))]
 
+/-- The Vandermonde product `∏ i, ∏ j with l j < l i, (a i - a j)` ordered by `l`. -/
+private noncomputable abbrev vandermondeProd {n : Type} [Fintype n] (l : HCParam (1 : n → ℤˣ))
+    (a : n → ℂ) : ℂ :=
+  ∏ i : n, ∏ j : n with l j < l i, (a i - a j)
+
+/-- For an injective `l` with all signs `1` and a `K`-dominant weight `Λ` for `-l`, comparing the
+Weyl denominator and character formulas along one-parameter subgroups of the torus as `t → 0` gives
+`vandermondeProd l (δ ·) * (Λ.kTypeNormSq : ℂ)⁻¹ = vandermondeProd l ((Λ + δ) ·)`, where
+`δ = l.lowerCount Eq`. -/
+private lemma vandermondeProd_mul_kTypeNormSq_inv {n : Type} [Fintype n] [DecidableEq n]
+    {l Λ : HCParam (1 : n → ℤˣ)} (hl : l.Injective) (hΛ : IsKDominant (1 : n → ℤˣ) (-l) Λ) :
+    vandermondeProd l (l.lowerCount Eq ·) * (Λ.kTypeNormSq : ℂ)⁻¹ =
+      vandermondeProd l ((Λ + l.lowerCount Eq) ·) := by
+  -- `δ i` counts the `j` with `l j < l i`; `x a t` has entries `exp (I t aᵢ)`; `χ ν` is the
+  -- character on the torus.
+  let δ : n → ℤ := l.lowerCount Eq
+  let x (a : n → ℤ) (t : ℝ) (i : n) : Circle := Circle.exp t ^ a i
+  let χ (ν : HCParam (1 : n → ℤˣ)) (y : n → Circle) : ℂ := ν.kTypeChar (diagTorusK y)
+  have hΔ (y : n → Circle) : Orbital.torusEval y (l.rootProd Eq) = vandermondeProd l (y ·) := by
+    simp [torusEval_rootProd, vandermondeProd]
+  -- Both sides are the determinant of `exp (I t (Λ + δ)ᵢ δⱼ)`, one of them transposed: the left by
+  -- the denominator formula, the right by the character formula.
+  have h_swap (t : ℝ) :
+      vandermondeProd l (x (Λ + δ) t ·) = vandermondeProd l (x δ t ·) * χ Λ (x δ t) := by
+    rw [← hΔ, ← hΔ, torusEval_rootProd_mul_kTypeChar_eq_alternant hl hΛ,
+      weyl_denominator hl, torusEval_alternant, torusEval_alternant, ← det_transpose]
+    simp [x, δ, transpose, zpow_comm]
+  -- Each factor `exp (I t aᵢ) - exp (I t aⱼ)`, divided by `t`, tends to `I (aᵢ - aⱼ)`.
+  have h_lim (a : n → ℤ) : Filter.Tendsto (fun t : ℝ ↦ (∏ i, (t : ℂ) ^ #{j | l j < l i})⁻¹ *
+      vandermondeProd l (x a t ·)) (nhdsWithin 0 {0}ᶜ)
+      (nhds ((∏ i, Complex.I ^ #{j | l j < l i}) * vandermondeProd l (a ·))) := by
+    have h_exp (c : ℂ) : HasDerivAt (fun t : ℝ ↦ cexp (c * (t * Complex.I))) (c * Complex.I) 0 := by
+      simpa using (((hasDerivAt_id 0).ofReal_comp.mul_const Complex.I).const_mul c).cexp
+    have h_slope (i j : n) : Filter.Tendsto (fun t : ℝ ↦ (t : ℂ)⁻¹ * (x a t i - x a t j))
+        (nhdsWithin 0 {0}ᶜ) (nhds (Complex.I * (a i - a j))) := by
+      simpa [exp_intCast_mul, mul_comm _ Complex.I, ← mul_sub, x] using
+        ((h_exp (a i)).sub (h_exp (a j))).tendsto_slope_zero
+    simpa [prod_mul_distrib, vandermondeProd] using
+      tendsto_finsetProd univ fun i _ ↦ tendsto_finsetProd {j | l j < l i} fun j _ ↦ h_slope i j
+  -- The limits of the two sides of `h_swap` agree, and at the identity `χ Λ 1 = Λ.kTypeNormSq⁻¹`.
+  have h_cont : Continuous fun t ↦ χ Λ (x δ t) := by fun_prop
+  have h_scaled : Filter.Tendsto
+      (fun t : ℝ ↦ (∏ i, (t : ℂ) ^ #{j | l j < l i})⁻¹ * vandermondeProd l (x δ t ·) *
+        χ Λ (x δ t))
+      (nhdsWithin 0 {0}ᶜ)
+      (nhds ((∏ i, Complex.I ^ #{j | l j < l i}) * vandermondeProd l ((Λ + δ) ·))) :=
+    (h_lim (Λ + δ)).congr fun t ↦ by rw [h_swap, mul_assoc]
+  have h_id : χ Λ (x δ 0) = (Λ.kTypeNormSq : ℂ)⁻¹ := by
+    simp [χ, kTypeChar, x, diagTorusK, diagTorus]
+  -- cancel the powers of `I`
+  simpa [h_id, prod_eq_zero_iff, mul_assoc] using
+    tendsto_nhds_unique ((h_lim δ).mul h_cont.continuousWithinAt) h_scaled
+
 /-- Weyl's dimension formula for `U(n)`. Let `l = 2λ` be a parameter for all signs `1` (distinct
 entries congruent to `n - 1` mod 2; the gap `h` plays no role as all signs are equal) and
 `Λ = l.lowestKType = λ - ρ`. The number `Λ.kTypeNormSq` is the integral of `|New.weightMinors Λ k|²`
@@ -869,52 +1020,18 @@ lemma New.weyl_dimension_formula {n : Type} [Fintype n] [DecidableEq n] {l : HCP
     l.lowestKType.kTypeNormSq⁻¹ = weylDimensionPoly l := by
   -- Compare the denominator formula and the character formula for `Λ` along two one-parameter
   -- subgroups of the torus, divide by a power of `t` and let `t → 0`.
-  -- `δ i` counts the `j` with `l j < l i`; `x a t` has entries `exp (I t aᵢ)`; `χ ν` is the
-  -- character on the torus; `Δ` is the Vandermonde product in the order of `l`.
+  -- `δ i` counts the `j` with `l j < l i`; `vandermondeProd l` is the Vandermonde product in the
+  -- order of `l`.
   set Λ : HCParam (1 : n → ℤˣ) := l.lowestKType
   let δ : n → ℤ := l.lowerCount Eq
-  let x (a : n → ℤ) (t : ℝ) (i : n) : Circle := Circle.exp t ^ a i
-  let χ (ν : HCParam (1 : n → ℤˣ)) (y : n → Circle) : ℂ := ν.kTypeChar (diagTorusK y)
-  let Δ (a : n → ℂ) : ℂ := ∏ i, ∏ j with l j < l i, (a i - a j)
-  have hΔ (y : n → Circle) : Orbital.torusEval y (l.rootProd Eq) = Δ (y ·) := by
-    simp [torusEval_rootProd, Δ]
-  -- Both sides are the determinant of `exp (I t (Λ + δ)ᵢ δⱼ)`, one of them transposed: the left by
-  -- the denominator formula, the right by the character formula.
-  have h_swap (t : ℝ) : Δ (x (Λ + δ) t ·) = Δ (x δ t ·) * χ Λ (x δ t) := by
-    rw [← hΔ, ← hΔ,
-      torusEval_rootProd_mul_kTypeChar_eq_alternant h_gap.injective h_gap.isKDominant_lowestKType,
-      weyl_denominator h_gap.injective, torusEval_alternant, torusEval_alternant, ← det_transpose]
-    simp [x, δ, Λ, transpose, zpow_comm]
-  -- Each factor `exp (I t aᵢ) - exp (I t aⱼ)`, divided by `t`, tends to `I (aᵢ - aⱼ)`.
-  have h_lim (a : n → ℤ) : Filter.Tendsto (fun t : ℝ ↦ (∏ i, (t : ℂ) ^ #{j | l j < l i})⁻¹ *
-      Δ (x a t ·)) (nhdsWithin 0 {0}ᶜ) (nhds ((∏ i, Complex.I ^ #{j | l j < l i}) * Δ (a ·))) := by
-    have h_exp (c : ℂ) : HasDerivAt (fun t : ℝ ↦ cexp (c * (t * Complex.I))) (c * Complex.I) 0 := by
-      simpa using (((hasDerivAt_id 0).ofReal_comp.mul_const Complex.I).const_mul c).cexp
-    have h_slope (i j : n) : Filter.Tendsto (fun t : ℝ ↦ (t : ℂ)⁻¹ * (x a t i - x a t j))
-        (nhdsWithin 0 {0}ᶜ) (nhds (Complex.I * (a i - a j))) := by
-      simpa [exp_intCast_mul, mul_comm _ Complex.I, ← mul_sub, x] using
-        ((h_exp (a i)).sub (h_exp (a j))).tendsto_slope_zero
-    simpa [prod_mul_distrib] using
-      tendsto_finsetProd univ fun i _ ↦ tendsto_finsetProd {j | l j < l i} fun j _ ↦ h_slope i j
-  -- The limits of the two sides of `h_swap` agree, and at the identity `χ Λ 1 = Λ.kTypeNormSq⁻¹`.
-  have h_cont : Continuous fun t ↦ χ Λ (x δ t) := by fun_prop
-  have h_scaled : Filter.Tendsto
-      (fun t : ℝ ↦ (∏ i, (t : ℂ) ^ #{j | l j < l i})⁻¹ * Δ (x δ t ·) * χ Λ (x δ t))
-      (nhdsWithin 0 {0}ᶜ) (nhds ((∏ i, Complex.I ^ #{j | l j < l i}) * Δ ((Λ + δ) ·))) :=
-    (h_lim (Λ + δ)).congr fun t ↦ by rw [h_swap, mul_assoc]
-  have h_limit_eq : Δ (δ ·) * (Λ.kTypeNormSq : ℂ)⁻¹ = Δ ((Λ + δ) ·) := by
-    have h_id : χ Λ (x δ 0) = (Λ.kTypeNormSq : ℂ)⁻¹ := by
-      simp [χ, kTypeChar, x, diagTorusK, diagTorus]
-    -- cancel the powers of `I`
-    simpa [h_id, prod_eq_zero_iff, mul_assoc] using
-      tendsto_nhds_unique ((h_lim δ).mul h_cont.continuousWithinAt) h_scaled
+  have h_limit_eq :
+      vandermondeProd l (δ ·) * (Λ.kTypeNormSq : ℂ)⁻¹ = vandermondeProd l ((Λ + δ) ·) :=
+    vandermondeProd_mul_kTypeNormSq_inv h_gap.injective h_gap.isKDominant_lowestKType
   -- `Λ + δ` differs from `l / 2` by the constant `(n - 1) / 2`.
   have h_shift (i : n) : (2 * (Λ + δ) i + 1 : ℂ) = l i + Fintype.card n := by
-    have h_two : 2 * Λ i = l i - (#{j | l j < l i} - #{j | l i < l j}) := by
-      simpa [twoRho] using two_mul_lowestKType h_gap i
     norm_cast
-    rw [Pi.add_apply, show δ i = #{j | l j < l i} by simp [δ, lowerCount],
-      ← card_lt_add_card_gt_add_one h_gap.injective i]
+    have h := two_mul_numeratorExponent h_gap i
+    simp [Λ, δ, lowestKType, numeratorExponent, lowerCount, twoRho] at h ⊢
     omega
   -- `δ` is a permutation of `0, …, n - 1`, so its Vandermonde product is `∏ i !`.
   rw [weylDimensionPoly, eq_div_iff (by positivity), ← ofReal_inj, mul_comm]
@@ -933,8 +1050,6 @@ end WeylDimension
 -/
 
 section WeylTrace
-
-open Matrix Finset
 
 namespace New.Variety
 
@@ -956,7 +1071,10 @@ lemma det_zpow_add {K m : Type*} [Field K] [Fintype m] [DecidableEq m]
 sum of the κ v h for k < h < a (`rankAt fun _ ↦ Fin a` gives every block the size a), and λ the
 weight `New.diagramWeight` of κ.
 
-Known result: Weyl's character formula for GL_a. -/
+Known result: Weyl's character formula for GL_a.
+
+This generalizes [Etingof et al., *Introduction to representation theory*
+(Theorem 4.63 (Weyl character formula), p. 67)][etingof-et-al2011]. -/
 lemma trace_weylRep [DecidableEq ι] (κ : ι → ℕ → ℕ) (e : ι → ℤ) {g : ι → GL (Fin a) ℂ}
     {x : ι → Fin a ↪ ℂ} (hg : ∀ (v : ι) (i : Fin a), (g v).val.charpoly.IsRoot (x v i)) :
     (weylRep κ e g).trace * ∏ v : ι, (vandermonde (x v)).det =

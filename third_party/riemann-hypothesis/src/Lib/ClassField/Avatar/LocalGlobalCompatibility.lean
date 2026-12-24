@@ -17,7 +17,7 @@ import Lib.General.NumberTheory.FrobeniusOrbits
 # Local-global compatibility for the ℓ-adic avatar of an algebraic Hecke character
 
 Local-global compatibility, including the places above `ℓ`, for the ℓ-adic avatar of an algebraic
-Hecke character `θ` of a CM field `E` satisfying `New.HasPrimitiveRoot5040`.
+Hecke character `θ` of a CM field `E` satisfying `HasEnoughRootsOfUnity E 5040`.
 
 * `New.GaloisRep.avatarCompatAt_of_hasPrimitiveRoot5040`: the statement
   `New.GaloisRep.AvatarCompatAt w θ` at every finite place `w`.
@@ -91,7 +91,7 @@ there is an eigenform `f` of weight `κ` on the definite unitary group of rank o
 (`stdSpace E (Fin 1)`), with system `P` of Hecke polynomials, that is spherical at `w` with Hecke
 polynomial `P w`. -/
 lemma New.GaloisRep.exists_eigenform_rank_one {E : Type} [Field E] [CMType E]
-    [HasPrimitiveRoot5040 E] {w : FinPlace E} (hw : w.IsSplit) (κ : Weight E) :
+    [HasEnoughRootsOfUnity E 5040] {w : FinPlace E} (hw : w.IsSplit) (κ : Weight E) :
     ∃ f ∈ (stdSpace E (Fin 1)).forms κ, ∃ P : FinPlace E → ℂ[X],
       IsEigenform f P ∧ HasHeckePolyAt f w hw (P w) := by
   -- Take principal level at one place `v` of large norm, away from `w` and `star w`.
@@ -125,6 +125,71 @@ lemma New.GaloisRep.exists_eigenform_rank_one {E : Type} [Field E] [CMType E]
   filter_upwards [eventually_notMem_star_notMem 1 {v}] with u ⟨hu, hu_star, _⟩ hq
   exact ⟨isSplit_of_q_prime hq, hf_poly u _ hu hu_star⟩
 
+/-- Let `E` be a CM field with CM type `Φ`, `w` a split finite place of `E`, and `f` a nonzero
+rank-one automorphic form spherical at `w` with Hecke polynomial `Q`, associated to an algebraic
+Hecke character `θ₁` (`IsRankOneCharacter k f θ₁`). Let `r` be a 1-dimensional ℓ-adic
+representation of `Gal(Ω/E)` compatible with `f` at a place `A` of `Ω` over `w`. Then for
+`m = 0` or `1`, every `s ∈ Gal(Ω/E)` whose inverse is a Frobenius for `q^m` at `A`, and every
+`x ∈ E_w^×` of order `m`, the polynomial `X - ι(θ₁(x))` kills `s` at `A`. -/
+private lemma New.GaloisRep.polyKillsAt_of_isRankOneCharacter {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ]
+    {E : Type} [Field E] [EmbeddedNumberField E] [CMType E] {w : FinPlace E}
+    (hw : w.IsSplit) {k : InfinitePlace E → ℤ}
+    {f : Gf E (Fin 1) → WeylIndex (Fin 1) (0 : InfinitePlace E → ℕ → ℕ) → ℂ}
+    (hf_ne : f ≠ 0) {Q : ℂ[X]} (hQ : HasHeckePolyAt f w hw Q) {θ₁ : AlgHeckeChar E}
+    (hθ₁ : IsRankOneCharacter k f θ₁) {r : GalRep ℓ E (Fin 1)} {A : ValuationSubring Ω}
+    (h_compat : IsCompatibleAt (κ := (0, k)) f 1 w r A) {s : Gal(Ω/E)} {m : ℕ} (hm : m ≤ 1)
+    (hs : IsFrob A (w.q ^ m) s⁻¹) {x : (w.adicCompletion E)ˣ}
+    (hx_val : Valued.v x.val = .exp (-m)) :
+    PolyKillsAt r A s (X - C (ιℓ (θ₁.val.1 (locIdele w x)))) := by
+  obtain ⟨h_good, -, h_frob⟩ := h_compat
+  have h_inertia := (isGoodAt_iff.1 h_good).2
+  interval_cases m
+  · -- `s` is in the inertia group and the unit `x` fixes the spherical form `f`.
+    have hx_mem : ofSplitPlace hw (Matrix.GeneralLinearGroup.scalar (Fin 1) x) ∈
+        maxCompactAt (Fin 1) w := by simp [mem_intGL, mem_LocInt, hx_val]
+    simpa [hθ₁.apply_locIdele hw x (hQ.1 ⟨_, hx_mem⟩)] using h_inertia s (inv_mem_iff.1 hs)
+  · -- `s` is a geometric Frobenius and `θ₁ x = -t` is the root of the Hecke polynomial `X + t`.
+    obtain ⟨t, ht⟩ : ∃ t : ℂ, Q = X + C t :=
+      isMonicOfDegree_one_iff.1 (by simpa using hQ.isMonicOfDegree hf_ne)
+    simpa [hθ₁.apply_uniformizer hw x hx_val hQ, ht] using
+      h_frob hw Q hQ s (by rwa [pow_one] at hs)
+
+/-- Weight on embeddings chosen so that a rank-one character `θ₁` of weight `(0, k ∘ Φ)` matches
+the infinity type of `θ` at every embedding inducing the split place `w`. -/
+private noncomputable def New.GaloisRep.splitRankOneWeight {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ]
+    {E : Type} [Field E] [EmbeddedNumberField E] (w : FinPlace E)
+    (θ : AlgHeckeChar E) (σ : E →+* ℂ) : ℤ := by
+  classical exact if inducedPrime σ = w then θ.val.2.toAdd σ else -θ.val.2.toAdd (star σ)
+
+/-- If `w` is split and `θ₁` is a rank-one character attached to a form `f` of weight
+`(0, splitRankOneWeight w θ ∘ Φ)`, then the quotient `θ / θ₁` has infinity type `0` at every
+embedding inducing `w`. -/
+private lemma New.GaloisRep.type_div_eq_zero_of_isRankOneCharacter {ℓ : ℕ} [ThePrime ℓ]
+    [PadicIso ℓ] {E : Type} [Field E] [EmbeddedNumberField E] [CMType E] {w : FinPlace E}
+    (hw : w.IsSplit) {θ θ₁ : AlgHeckeChar E}
+    {f : Gf E (Fin 1) → WeylIndex (Fin 1) (0, splitRankOneWeight (ℓ := ℓ) w θ ∘ Φ).1 → ℂ}
+    (hθ₁ : IsRankOneCharacter (splitRankOneWeight (ℓ := ℓ) w θ ∘ Φ) f θ₁)
+    (σ : E →+* ℂ) (hσ : inducedPrime σ = w) :
+    (θ / θ₁).val.2.toAdd σ = 0 := by
+  -- `σ` is `Φ (.mk σ)` or `star (Φ (.mk σ))`, and these induce different places since `w` is split.
+  have h_conj : inducedPrime (star (Φ (.mk σ))) = star (inducedPrime (Φ (.mk σ))) :=
+    (congrArg inducedPrime (IsCMField.isConj_complexConj E _)).trans
+      (placeOfEmb_comp_star (ιℓ.toRingHom.comp _))
+  suffices h_eq : θ₁.val.2.toAdd σ = θ.val.2.toAdd σ by simp [h_eq]
+  rw [hθ₁.type_eq, Function.comp_apply]
+  grind [splitRankOneWeight, Φ_mk_eq_or_star_eq σ]
+
+/-- For a rank-one character `θ₁` attached to a form `f` of weight `(0, k)`, shifting the jumps of
+`(0, k)` by the negative infinity type of `θ / θ₁` yields `{-type θ}`. -/
+private lemma New.GaloisRep.jumps_map_sub_eq_of_isRankOneCharacter {E : Type} [Field E] [CMType E]
+    {k : InfinitePlace E → ℤ} {f : Gf E (Fin 1) → WeylIndex (Fin 1) (0, k).1 → ℂ}
+    {θ θ₁ : AlgHeckeChar E} (hθ₁ : IsRankOneCharacter k f θ₁) (τ : E →+* ℂ) :
+    ({-θ.val.2.toAdd τ} : Multiset ℤ) =
+      (jumps (0, k) 1 τ).map fun v : ℤ ↦ v + -(θ / θ₁).val.2.toAdd τ := by
+  have h_jumps : jumps (0, k) 1 τ = {-θ₁.val.2.toAdd τ} := by
+    simp [jumps, Multiset.range, hθ₁.type_eq, neg_ite]
+  simp [h_jumps, sub_eq_add_neg]
+
 /-- Let `E` be a CM field containing a primitive root of unity of order `5040`, `θ` an algebraic
 Hecke character of `E` with infinity type `n`, and `w` a finite place of `E` that is split
 (`star w ≠ w`). Then the ℓ-adic avatar `r` of `θ`, taken through the chosen isomorphism
@@ -134,38 +199,27 @@ for `m = 0` or `1` and every `s` whose inverse is a Frobenius for `q^m`, with `q
 there is `x ∈ E_w^×` of order `m` whose local Artin symbol is the class of `s`, and `X − ι(θ(x))`
 kills `s`. -/
 lemma New.GaloisRep.avatarCompatAt_of_isSplit {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {E : Type}
-    [Field E] [EmbeddedNumberField E] [IsCMField E] [HasPrimitiveRoot5040 E] {w : FinPlace E}
+    [Field E] [EmbeddedNumberField E] [IsCMField E] [HasEnoughRootsOfUnity E 5040] {w : FinPlace E}
     (hw : w.IsSplit) (θ : AlgHeckeChar E) :
     AvatarCompatAt w θ := by
-  classical
   -- Write `θ = θ₁ (θ / θ₁)`, where `θ₁` belongs to an eigenform of rank one and `θ / θ₁` has type
   -- `0` over `w`. The weight is chosen so that `θ₁` has the type of `θ` at the embeddings that
   -- induce `w`.
   intro A hA
   have : CMType E := {}
-  let k (σ : E →+* ℂ) : ℤ :=
-    if inducedPrime σ = w then θ.val.2.toAdd σ else -θ.val.2.toAdd (star σ)
+  let k : (E →+* ℂ) → ℤ := splitRankOneWeight (ℓ := ℓ) w θ
   obtain ⟨f, hf, P, h_eig, hP⟩ := exists_eigenform_rank_one hw (0, k ∘ Φ)
   obtain ⟨⟨r, hr⟩, h_local⟩ := sphericalCompat_of_odd odd_one w hf h_eig
-  obtain ⟨h_good, h_jump, h_frob⟩ : IsCompatibleAt (κ := (0, k ∘ Φ)) f 1 w r A :=
-    h_local hr hP.1 A hA
-  obtain ⟨h_fin, h_inertia⟩ :
-      IsFiniteTypeAt r A ∧ ∀ s ∈ inertiaGroup Gal(Ω/E) A, PolyKillsAt r A s (X - 1) :=
-    isGoodAt_iff.1 h_good
+  have h_compat : IsCompatibleAt (κ := (0, k ∘ Φ)) f 1 w r A := h_local hr hP.1 A hA
+  have ⟨h_good, h_jump, _⟩ := h_compat
+  have h_fin : IsFiniteTypeAt r A := (isGoodAt_iff.1 h_good).1
   -- `det r` is the avatar of a character `θ₁` whose type at `Φ v` and its conjugate is `± k (Φ v)`
   -- and whose values at `w` are read off from `f`.
   obtain ⟨θ₁, hθ₁, h_det⟩ : ∃ θ₁ : AlgHeckeChar E, IsRankOneCharacter (k ∘ Φ) f θ₁ ∧
       ∀ g : Gal(Ω/E), (r g).val.det = θ₁.avatar g :=
     hr.exists_det_eq_avatar hf h_eig
-  have h_zero (σ : E →+* ℂ) (hσ : inducedPrime σ = w) : (θ / θ₁).val.2.toAdd σ = 0 := by
-    -- `σ` is `Φ (.mk σ)` or `star (Φ (.mk σ))`, and these induce different places since `w` is
-    -- split.
-    have h_conj : inducedPrime (star (Φ (.mk σ))) = star (inducedPrime (Φ (.mk σ))) :=
-      (congrArg inducedPrime (IsCMField.isConj_complexConj E _)).trans
-        (placeOfEmb_comp_star (ιℓ.toRingHom.comp _))
-    suffices h_eq : θ₁.val.2.toAdd σ = θ.val.2.toAdd σ by simp [h_eq]
-    rw [hθ₁.type_eq, Function.comp_apply]
-    grind [Φ_mk_eq_or_star_eq σ]
+  have h_zero : ∀ σ : E →+* ℂ, inducedPrime σ = w → (θ / θ₁).val.2.toAdd σ = 0 :=
+    type_div_eq_zero_of_isRankOneCharacter hw hθ₁
   obtain ⟨quot_fin, quot_jump, quot_poly⟩ := avatarCompatAt_of_type_eq_zero (θ / θ₁) h_zero hA
   -- The avatar of `θ` is the twist of `r = det r`, the avatar of `θ₁`, by that of `θ / θ₁`.
   have h_twist (g : Gal(Ω/E)) : ((Matrix.GeneralLinearGroup.scalar (Fin 1)).comp θ.avatar g).val =
@@ -174,26 +228,13 @@ lemma New.GaloisRep.avatarCompatAt_of_isSplit {ℓ : ℕ} [ThePrime ℓ] [PadicI
   obtain ⟨twist_fin, -, twist_jump, twist_poly⟩ := localConditions_twist A h_twist
   refine ⟨twist_fin h_fin quot_fin, ?_, fun s m hm hs ↦ ?_⟩
   · -- The jumps add: `-type θ = -type θ₁ - type (θ / θ₁)`.
-    have h_add (τ : E →+* ℂ) : ({-θ.val.2.toAdd τ} : Multiset ℤ) =
-        (jumps (0, k ∘ Φ) 1 τ).map fun v : ℤ ↦ v + -(θ / θ₁).val.2.toAdd τ := by
-      have h_jumps : jumps (0, k ∘ Φ) 1 τ = {-θ₁.val.2.toAdd τ} := by
-        simp [jumps, Multiset.range, hθ₁.type_eq, neg_ite]
-      simp [h_jumps, sub_eq_add_neg]
-    simpa only [HasJumpsAt, h_add] using twist_jump h_jump quot_jump
+    simpa only [HasJumpsAt, jumps_map_sub_eq_of_isRankOneCharacter hθ₁] using
+      twist_jump h_jump quot_jump
   obtain ⟨x, hx_val, hx_art, hx_poly⟩ := quot_poly s m hm hs
-  suffices h_kill : PolyKillsAt r A s (X - C (ιℓ (θ₁.val.1 (locIdele w x)))) from
-    ⟨x, hx_val, hx_art, twist_poly
-      (h_kill.of_dvd (by simp [dvd_iff_isRoot, AlgHeckeChar.character])) hx_poly⟩
-  interval_cases m
-  · -- `s` is in the inertia group and the unit `x` fixes the spherical form `f`.
-    have hx_mem : ofSplitPlace hw (Matrix.GeneralLinearGroup.scalar (Fin 1) x) ∈
-        maxCompactAt (Fin 1) w := by simp [mem_intGL, mem_LocInt, hx_val]
-    simpa [hθ₁.apply_locIdele hw x (hP.1 ⟨_, hx_mem⟩)] using h_inertia s (inv_mem_iff.1 hs)
-  · -- `s` is a geometric Frobenius and `θ₁ x = -t` is the root of the Hecke polynomial `X + t`.
-    obtain ⟨t, ht⟩ : ∃ t : ℂ, P w = X + C t :=
-      isMonicOfDegree_one_iff.1 (by simpa using hP.isMonicOfDegree h_eig.1)
-    simpa [hθ₁.apply_uniformizer hw x hx_val hP, ht] using
-      h_frob hw (P w) hP s (by rwa [pow_one] at hs)
+  have h_kill : PolyKillsAt r A s (X - C (ιℓ (θ₁.val.1 (locIdele w x)))) :=
+    New.GaloisRep.polyKillsAt_of_isRankOneCharacter hw h_eig.1 hP hθ₁ h_compat hm hs hx_val
+  exact ⟨x, hx_val, hx_art, twist_poly
+    (h_kill.of_dvd (by simp [dvd_iff_isRoot, AlgHeckeChar.character])) hx_poly⟩
 
 /-- Let `E` be a CM field containing a primitive root of unity of order `5040`, and `θ` an algebraic
 Hecke character of `E` with infinity type `n`. Then at every finite place `w` the ℓ-adic avatar `r`
@@ -204,7 +245,7 @@ whose inverse is a Frobenius for `q^m`, with `q` the norm of `w`, there is `x �
 whose local Artin symbol is the class of `s`, and `X − ι(θ(x))` kills `s`. -/
 lemma New.GaloisRep.avatarCompatAt_of_hasPrimitiveRoot5040 {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ]
     {E : Type} [Field E] [EmbeddedNumberField E] {w : FinPlace E} [IsCMField E]
-    [HasPrimitiveRoot5040 E] (θ : AlgHeckeChar E) :
+    [HasEnoughRootsOfUnity E 5040] (θ : AlgHeckeChar E) :
     AvatarCompatAt w θ := by
   intro A hA
   -- The field `L` of `exists_isQuadraticStep` for `n = w.q` is fixed by the decomposition group of
@@ -233,7 +274,8 @@ lemma New.GaloisRep.avatarCompatAt_of_hasPrimitiveRoot5040 {ℓ : ℕ} [ThePrime
   refine ⟨desc_fin h_fin, desc_jump (by simp) h_jump, fun s m hm hs ↦ ?_⟩
   -- `s` fixes `L`, so it is the image of an `s'` in `Gal(Ω/L)`; take the norm of the element `y`
   -- that belongs to `s'`.
-  let s' : Gal(Ω/L) := .ofRingEquiv (f := s) fun x ↦ x.property ⟨s, h_fix (inv_mem_iff.1 hs.1)⟩
+  let s' : Gal(Ω/L) :=
+    .ofCommutes s.toRingEquiv fun x ↦ x.property ⟨s, h_fix (inv_mem_iff.1 hs.1)⟩
   obtain ⟨y, hy_val, hy_art, hy_poly⟩ := h_poly s' m hm (by rwa [hq])
   refine ⟨localNorm E u y, by simp [v_localNorm (f := 1), hq, hy_val],
     (hu.localArtin_localNorm j).localArtin_localNorm hy_art, ?_⟩

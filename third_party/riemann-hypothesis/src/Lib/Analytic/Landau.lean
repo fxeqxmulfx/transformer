@@ -1,11 +1,6 @@
 module
 
 public import Mathlib.Probability.Moments.ComplexMGF
-import Mathlib.Algebra.Order.Star.Real
-import Mathlib.Analysis.Complex.HalfPlane
-import Mathlib.Analysis.Complex.TaylorSeries
-import Mathlib.Analysis.Meromorphic.Order
-import Mathlib.MeasureTheory.Order.Group.Lattice
 public import Lib.Analytic.EntireLFunction
 import TauCeti.Analysis.LaplaceTransform.Meromorphic
 
@@ -24,7 +19,7 @@ Landau's lemma in the one-sided form used here is Tau Ceti's
 
 ## Main results
 
-* `New.IsPolar.landau`: let `β > 0`. If `E v ≤ A e^{(β-1)v}` for all large `v` and `re (r x) ≥ 0`
+* `New.IsPolar.landau`: let `β ≥ 0`. If `E v ≤ A e^{(β-1)v}` for all large `v` and `re (r x) ≥ 0`
   for real `x > β`, then `r ρ = 0` for `re ρ > β`.
 
 Notions from other files:
@@ -51,13 +46,14 @@ variable {E : ℝ → ℝ}
 /-- **No pole to the right of `β`**, by Landau's lemma and the sign of the residues at real points.
 Suppose `IsPolar E r`: the transform `∫₀^∞ E(v) e^{(1-s)v} dv` converges for `re s > 2` and has a
 meromorphic continuation to `re s > 0` with at most simple poles of residue `r ρ` there. Let
-`β > 0`. If `E(v) ≤ A e^{(β-1)v}` for all large `v` and the residues at real points right of `β`
+`β ≥ 0`. If `E(v) ≤ A e^{(β-1)v}` for all large `v` and the residues at real points right of `β`
 have real part `≥ 0`, then there is no pole in `re s > β`, that is, `r ρ = 0`. -/
-lemma IsPolar.landau {r : ℂ → ℂ} (h : IsPolar E r) {A β : ℝ} (hβ : 0 < β)
+lemma IsPolar.landau {r : ℂ → ℂ} (h : IsPolar E r) {A β : ℝ} (hβ : 0 ≤ β)
     (hr : ∀ x : ℝ, β < x → 0 ≤ (r x).re)
     (hE_le : ∀ᶠ v : ℝ in atTop, E v ≤ A * Real.exp ((β - 1) * v))
     {ρ : ℂ} (hρ : β < ρ.re) :
     r ρ = 0 := by
+  -- Even at β = 0, all points tested below lie in the open half-plane of continuation.
   -- `Φ` is the Laplace transform of `g(v) = E(v) e^v`, and `g(v) ≤ A e^{βv}` for large `v`.
   obtain ⟨Φ, hΦ, hL, h_res⟩ := h
   obtain ⟨u₀, hu₀⟩ := hE_le.exists_forall_of_atTop
@@ -67,9 +63,9 @@ lemma IsPolar.landau {r : ℂ → ℂ} (h : IsPolar E r) {A β : ℝ} (hβ : 0 <
         _ = A * Real.exp (β * u) := by rw [mul_assoc, ← Real.exp_add]; ring_nf
   have h_sign (x : ℝ) (hx : x ∈ Ioc β 2) (h_neg : meromorphicOrderAt Φ x < 0) :
       0 ≤ (meromorphicTrailingCoeffAt Φ x).re := by
-    simpa [(h_res x (by simpa using hβ.trans hx.1)).2, h_neg] using hr x hx.1
+    simpa [(h_res x (hβ.trans_lt hx.1)).2, h_neg] using hr x hx.1
   obtain ⟨h_order, -⟩ := TauCeti.hasLaplace_toMeromorphicNFOn_of_ae_le_exp hg
-    (fun z (hz : β < z.re) ↦ hΦ z (hβ.trans hz)) hL h_sign
-  simp [(h_res ρ (hβ.trans hρ)).2, not_lt.2 (h_order ρ hρ)]
+    (fun z (hz : β < z.re) ↦ hΦ z (hβ.trans_lt hz)) hL h_sign
+  simp [(h_res ρ (hβ.trans_lt hρ)).2, not_lt.2 (h_order ρ hρ)]
 
 end New

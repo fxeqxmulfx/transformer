@@ -138,7 +138,7 @@ lemma exists_tsum_thetaTerm_le :
   -- Move h by a rational δ to where ω is bounded by a power of the height; the terms are only
   -- permuted (`thetaTerm_ratEmbed_mul`), and the norms of the slices of the moved datum `F` have
   -- sum at most M ‖F‖.
-  obtain ⟨C, B, hC, h_reduce⟩ := exists_mem_norm_pairWeil_le_mul_height_pow S T a b g
+  obtain ⟨C, B, _, h_reduce⟩ := exists_mem_norm_pairWeil_le_mul_height_pow S T a b g
   obtain ⟨M, hM⟩ := (D.homSource T).tsum_enorm_slice_le
   refine ⟨‖θ (S₀.hom T)‖ * M * C, B, fun f h ↦ ?_⟩
   obtain ⟨_, ⟨δ, rfl⟩, hδ⟩ := h_reduce h
@@ -210,18 +210,95 @@ omit [WeilData E] in
 to the columns of `c` at `g` is right invertible after a ring map `φ`, then the pairing (finite part
 of `T.coordMatrix k x`)ᴴ · y · (finite part of `S.coordMatrix g (d • c)`) is nonzero for every
 nonzero natural `d`. -/
-lemma _root_.New.Space.coordMatrix_mul_natCast_smul_ne_zero {q : Type} [Fintype q] [DecidableEq q]
+lemma _root_.New.Space.coordMatrix_mul_natCast_smul_ne_zero {q : Type} [Fintype q]
     {R : Type*} [CommRing R] [Nontrivial R] (φ : 𝔸f E →+* R) {x : Matrix n' Unit E} (hx : x ≠ 0)
     (k : G E s') {g : G E s} {c : Matrix n q E} {d : ℕ} (hd : d ≠ 0) {y : n' × n → 𝔸f E}
     (hy : HasLeftInv ((vecToMatrix y * (S.coordMatrix g c).map Prod.snd).map φ)ᵀ) :
     ((T.coordMatrix k x).map Prod.snd)ᴴ *
       (vecToMatrix y * (S.coordMatrix g ((d : E) • c)).map Prod.snd) ≠ 0 := by
+  classical
   have h_smul : (S.coordMatrix g ((d : E) • c)).map Prod.snd =
       (d : 𝔸f E) • (S.coordMatrix g c).map Prod.snd := by
     simp [coordMatrix, Nat.cast_smul_eq_nsmul, Matrix.map_smul]
   rw [h_smul, Matrix.mul_smul, Matrix.mul_smul, Ne, (isUnit_natCast_finAdele hd).smul_eq_zero]
   simpa using T.coordMatrix_mul_ne_zero hx 1 hy
 
+
+section SchrodingerOp
+
+variable {P : Set (FinPlace E)} (hP : Set.IsConjDisjoint P)
+  {Ψ : (n' × n → 𝔸f E) → ℂ} (hΨ : IsSchwartzBruhat P Ψ)
+  {v : Fock.fockSpace (realSigns E (homSigns s s'))} {R : Type*} [CommRing R] [Nontrivial R]
+  (φ : 𝔸f E →+* R) (hv : Exchange.IsSchwartzVector v) {g : G E s}
+  (h_supp : ∀ y : n' × n → 𝔸f E, Ψ y ≠ 0 →
+    HasLeftInv ((vecToMatrix y * (S.coordMatrix g (D.k.fromCols D.i)).map Prod.snd).map φ)ᵀ)
+
+include hP hΨ φ hv h_supp
+
+omit hP hΨ hv in
+/-- A finite linear combination `ℓ = ∑ x ∈ t, w x • (θ ∘ D.homSlice x)` of theta slices is
+invariant under rational translates along the scaled frame `d • (D.k | D.i)`. Whenever
+`T.height k > 2`, it therefore admits a short isotropic pair (`IsShortPair`) with parameter
+`Z * (2 / T.height k)`. -/
+private lemma exists_isShortPair_sum_homSlice {d : ℕ} {Z : ℝ} (hd : d ≠ 0)
+    (h_col : ∀ j : p ⊕ n₀, ((d : E) • D.k.fromCols D.i).col j ∈ (S.move g).latticeBall Z)
+    (t : Finset (Matrix n' p E)) (w : Matrix n' p E → ℂ) {k : G E s'} (h_ht : 2 < T.height k) :
+    ∃ (x : Matrix n' Unit E) (c : Matrix n (p ⊕ n₀) E) (r r' : ℝ),
+      IsShortPair g k (∑ x ∈ t, w x • θ (S₀.hom T) ∘L D.homSlice T (T.x⁻¹.val * x.map toAdele))
+        Ψ x c r r' (Z * (2 / T.height k)) := by
+  have h_inv (z : Matrix n' (p ⊕ n₀) E) (f : 𝒮 (S.hom T)) :
+      (∑ x ∈ t, w x • θ (S₀.hom T) ∘L D.homSlice T (T.x⁻¹.val * x.map toAdele))
+        (ϱ (S.hom T) (matrixToVec (T.ratMap S (z * ((d : E) • D.k.fromCols D.i)ᴴ * S.J))) f) =
+        (∑ x ∈ t, w x • θ (S₀.hom T) ∘L D.homSlice T (T.x⁻¹.val * x.map toAdele)) f := by
+    simp only [_root_.sum_apply, _root_.smul_apply, ContinuousLinearMap.comp_apply,
+      theta_homSlice_rho_ratMap_frame]
+  -- For `H > 2` the lattice at `k` has a short isotropic vector `x ≠ 0`; by the support condition
+  -- it pairs non-trivially with the columns of the frame.
+  obtain ⟨x, hx_ne, hx_iso, hx_short⟩ : ∃ x : Matrix n' Unit E, x ≠ 0 ∧ xᴴ * T.J * x = 0 ∧
+      ∀ j : Unit, x.col j ∈ (T.move k).latticeBall (2 / T.height k) :=
+    T.exists_short_isotropic h_ht
+  exact ⟨x, (d : E) • D.k.fromCols D.i, 2 / T.height k, Z,
+    { short_target := hx_short
+      short_source := h_col
+      mul_le := (mul_comm _ _).le
+      isotropic := .inl hx_iso
+      invariant := h_inv
+      ne_zero_or_mean_eq_zero := .inl fun y hy ↦
+        coordMatrix_mul_natCast_smul_ne_zero T φ hx_ne k hd (h_supp y hy) }⟩
+
+omit hP hΨ φ hv h_supp in
+/-- Finite linear combination of theta functionals composed with slices along `D.k` at rational
+matrices `x ∈ t`, weighted by `w x`. -/
+private noncomputable abbrev sumHomSliceFunctional (t : Finset (Matrix n' p E))
+    (w : Matrix n' p E → ℂ) : 𝒮 (S.hom T) →L[ℂ] ℂ :=
+  ∑ x ∈ t, w x • θ (S₀.hom T) ∘L D.homSlice T (T.x⁻¹.val * x.map toAdele)
+
+omit hP hΨ φ hv h_supp in
+/-- Evaluating `sumHomSliceFunctional t w` on `pairWeil S T a b (g, k) f` gives the weighted sum
+of `D.thetaTerm T a b f g x k` over `x ∈ t`. -/
+private lemma sumHomSliceFunctional_pairWeil (t : Finset (Matrix n' p E)) (w : Matrix n' p E → ℂ)
+    (k : G E s') (f : 𝒮 (S.hom T)) :
+    D.sumHomSliceFunctional T t w (pairWeil S T a b (g, k) f) =
+      ∑ x ∈ t, w x * D.thetaTerm T a b f g x k := by
+  simp [sumHomSliceFunctional, thetaTerm]
+
+omit hP hΨ φ hv h_supp in
+/-- Bounding `‖sumHomSliceFunctional t w (pairWeil S T a b (g, k) f)‖` when the weights `w x` have
+unit norm, from a `tsum` bound on the `thetaTerm` values. -/
+private lemma norm_sumHomSliceFunctional_pairWeil_le {C : ℝ} {B : ℕ}
+    (h_sum : ∀ (f : 𝒮 (S.hom T)) (k : G E s'),
+      ∑' x : Matrix n' p E, ‖D.thetaTerm T a b f g x k‖ₑ ≤
+        ENNReal.ofReal (|C| * ‖f‖ * T.height k ^ B))
+    (t : Finset (Matrix n' p E)) {w : Matrix n' p E → ℂ} (hw : ∀ x, ‖w x‖ = 1)
+    (k : G E s') (f : 𝒮 (S.hom T)) :
+    ‖D.sumHomSliceFunctional T t w (pairWeil S T a b (g, k) f)‖ ≤
+      |C| * ‖f‖ * T.height k ^ B := by
+  rw [D.sumHomSliceFunctional_pairWeil]
+  refine (norm_sum_le _ _).trans ?_
+  simp only [norm_mul, hw, one_mul]
+  rw [← ofReal_le_ofReal_iff (by bound [T.height_pos k]),
+    ofReal_sum_of_nonneg fun _ _ ↦ norm_nonneg _]
+  simpa only [ofReal_norm] using (sum_le_tsum t).trans (h_sum f k)
 
 /-- Let `D` split `S` over `S₀`, let `Ψ` be Schwartz–Bruhat above a set `P` of finite places
 disjoint from its conjugate, and let `v` be a Fock vector whose moments `fockMoment N v` are all
@@ -231,12 +308,7 @@ g⁻¹x_S⁻¹(k | i) (x_S the point of S) of the frame `(D.k | D.i)` spanning t
 of `D.k`. Then for f = v ⊗ Ψ ⊗ vac = ∫ v(y) ϱ(y)(Ψ⊗ e) dy, with e the vacuum of 𝒮(Hom(S,T)), the sum
 over rational n' × p matrices x of |θ((ω_{a,b}(g,k)f)[x])| (`thetaTerm`, f[x] the slice of f over
 the maps sending `D.k` to x) is bounded uniformly in k ∈ G E s'. -/
-lemma exists_tsum_thetaTerm_schrodingerOp_le {P : Set (FinPlace E)} (hP : Set.IsConjDisjoint P)
-    {Ψ : (n' × n → 𝔸f E) → ℂ} (hΨ : IsSchwartzBruhat P Ψ)
-    {v : Fock.fockSpace (realSigns E (homSigns s s'))} {R : Type*} [CommRing R] [Nontrivial R]
-    (φ : 𝔸f E →+* R) (hv : Exchange.IsSchwartzVector v) {g : G E s}
-    (h_supp : ∀ y : n' × n → 𝔸f E, Ψ y ≠ 0 →
-      HasLeftInv ((vecToMatrix y * (S.coordMatrix g (D.k.fromCols D.i)).map Prod.snd).map φ)ᵀ) :
+lemma exists_tsum_thetaTerm_schrodingerOp_le :
     ∃ C : NNReal, ∀ k : G E s',
       ∑' x : Matrix n' p E, ‖D.thetaTerm T a b
         (integrated (S.hom T) v (schrodingerOp (S.hom T) P Ψ (vacElem (S.hom T)))) g x k‖ₑ ≤ C := by
@@ -255,48 +327,22 @@ lemma exists_tsum_thetaTerm_schrodingerOp_le {P : Set (FinPlace E)} (hP : Set.Is
   obtain ⟨K, h_bound⟩ := exists_norm_pairWeil_schrodingerVacuum_le (p := Unit) (q := p ⊕ n₀)
     (S := S) (T := T) (Ψ := Ψ) a b hP B |C| Z (hv B)
   refine ⟨K.toNNReal, fun k ↦ tsum_le_of_sum_le' bot_le fun t ↦ ?_⟩
-  let ℓ : 𝒮 (S.hom T) →L[ℂ] ℂ := ∑ x ∈ t, u (D.thetaTerm T a b F g x k) •
-    θ (S₀.hom T) ∘L D.homSlice T (T.x⁻¹.val * x.map toAdele)
-  have h_apply (f : 𝒮 (S.hom T)) : ℓ (pairWeil S T a b (g, k) f) =
-      ∑ x ∈ t, u (D.thetaTerm T a b F g x k) * D.thetaTerm T a b f g x k := by
-    simp [ℓ, thetaTerm]
-  have h_sum_eq (f : 𝒮 (S.hom T)) : ∑ x ∈ t, ‖D.thetaTerm T a b f g x k‖ₑ =
-      ENNReal.ofReal (∑ x ∈ t, ‖D.thetaTerm T a b f g x k‖) := by simp [ofReal_sum_of_nonneg]
+  let w (x : Matrix n' p E) : ℂ := u (D.thetaTerm T a b F g x k)
+  let ℓ : 𝒮 (S.hom T) →L[ℂ] ℂ := D.sumHomSliceFunctional T t w
   have h_growth (f : 𝒮 (S.hom T)) :
-      ‖ℓ (pairWeil S T a b (g, k) f)‖ ≤ |C| * ‖f‖ * T.height k ^ B := by
-    rw [h_apply]
-    refine (norm_sum_le _ _).trans ?_
-    simp only [norm_mul, hu_norm, one_mul]
-    rw [← ofReal_le_ofReal_iff (by bound [T.height_pos k]), ← h_sum_eq]
-    exact (sum_le_tsum t).trans (h_sum f k)
-  have h_inv (z : Matrix n' (p ⊕ n₀) E) (f : 𝒮 (S.hom T)) :
-      ℓ (ϱ (S.hom T) (matrixToVec (T.ratMap S (z * ((d : E) • D.k.fromCols D.i)ᴴ * S.J))) f) =
-        ℓ f := by
-    simp only [ℓ, _root_.sum_apply, _root_.smul_apply, ContinuousLinearMap.comp_apply,
-      theta_homSlice_rho_ratMap_frame]
-  -- For `H > 2` the lattice at `k` has a short isotropic vector `x ≠ 0`; by the support condition
-  -- it pairs non-trivially with the columns of the frame.
-  have h_pair (h_ht : 2 < T.height k) :
-      ∃ (x : Matrix n' Unit E) (c : Matrix n (p ⊕ n₀) E) (r r' : ℝ),
-        IsShortPair g k ℓ Ψ x c r r' (Z * (2 / T.height k)) := by
-    obtain ⟨x, hx_ne, hx_iso, hx_short⟩ : ∃ x : Matrix n' Unit E, x ≠ 0 ∧ xᴴ * T.J * x = 0 ∧
-        ∀ j : Unit, x.col j ∈ (T.move k).latticeBall (2 / T.height k) :=
-      T.exists_short_isotropic h_ht
-    exact ⟨x, (d : E) • D.k.fromCols D.i, 2 / T.height k, Z,
-      { short_target := hx_short
-        short_source := h_col
-        mul_le := (mul_comm _ _).le
-        isotropic := .inl hx_iso
-        invariant := h_inv
-        ne_zero_or_mean_eq_zero := .inl fun y hy ↦
-          coordMatrix_mul_natCast_smul_ne_zero T φ hx_ne k hd (h_supp y hy) }⟩
+      ‖ℓ (pairWeil S T a b (g, k) f)‖ ≤ |C| * ‖f‖ * T.height k ^ B :=
+    D.norm_sumHomSliceFunctional_pairWeil_le T a b h_sum t (fun _ ↦ hu_norm _) k f
   have h_phase : ℓ (pairWeil S T a b (g, k) F) = (∑ x ∈ t, ‖D.thetaTerm T a b F g x k‖ : ℝ) := by
-    simp only [h_apply, ← hu_mul, Complex.ofReal_sum]
+    simpa only [w, ← hu_mul, Complex.ofReal_sum] using
+      D.sumHomSliceFunctional_pairWeil (g := g) T a b t w k F
   calc ∑ x ∈ t, ‖D.thetaTerm T a b F g x k‖ₑ
     _ = ENNReal.ofReal ‖ℓ (pairWeil S T a b (g, k) F)‖ := by
-      rw [h_sum_eq, h_phase, Complex.norm_of_nonneg (by positivity)]
+      rw [h_phase, Complex.norm_of_nonneg (by positivity),
+        ofReal_sum_of_nonneg fun _ _ ↦ norm_nonneg _]
+      simp only [ofReal_norm]
     _ ≤ ENNReal.ofReal K := ofReal_le_ofReal
-      (h_bound g k ℓ (T.height k) (height_pos k) h_growth h_pair)
+      (h_bound g k ℓ (T.height k) (height_pos k) h_growth
+        (D.exists_isShortPair_sum_homSlice T φ h_supp hd h_col t _))
 
 /-- Let `D` split `S` over `S₀`, let `Ψ` be Schwartz–Bruhat above a set `P` of finite places
 disjoint from its conjugate, and let `v` be a Fock vector whose moments `fockMoment N v` are all
@@ -306,12 +352,7 @@ finite. Suppose that whenever Ψ(y) ≠ 0, the product y·c becomes right invert
 function h ↦ ∑_ξ |θ((ω_{a,b}(g,h)f)[ξ])| has finite integral over the adelic quotient of U(T)
 (`HasIntegrableTerms`), with ξ over rational n' × p matrices and f[ξ] the slice of f over the maps
 sending `D.k` to ξ. -/
-lemma hasIntegrableTerms_integrated_schrodingerOp {P : Set (FinPlace E)} (hP : Set.IsConjDisjoint P)
-    {Ψ : (n' × n → 𝔸f E) → ℂ} (hΨ : IsSchwartzBruhat P Ψ)
-    {v : Fock.fockSpace (realSigns E (homSigns s s'))} {R : Type*} [CommRing R] [Nontrivial R]
-    (φ : 𝔸f E →+* R) (hv : Exchange.IsSchwartzVector v) {g : G E s}
-    (h_supp : ∀ y : n' × n → 𝔸f E, Ψ y ≠ 0 →
-      HasLeftInv ((vecToMatrix y * (S.coordMatrix g (D.k.fromCols D.i)).map Prod.snd).map φ)ᵀ) :
+lemma hasIntegrableTerms_integrated_schrodingerOp :
     D.HasIntegrableTerms T a b (integrated (S.hom T) v
       (schrodingerOp (S.hom T) P Ψ (vacElem (S.hom T))))
       g := by
@@ -319,6 +360,8 @@ lemma hasIntegrableTerms_integrated_schrodingerOp {P : Set (FinPlace E)} (hP : S
   obtain ⟨C, h_le⟩ := D.exists_tsum_thetaTerm_schrodingerOp_le T a b hP hΨ φ hv h_supp
   exact IsFiniteMeasure.lintegral_lt_top_of_bounded_to_ennreal _
     ⟨C, fun k ↦ by simpa only [mul_one] using h_le k⟩
+
+end SchrodingerOp
 
 end New.Space.Splitting
 
@@ -334,17 +377,10 @@ namespace New.Exchange
 
 open Matrix MeasureTheory Space CompactlyCoherentSpace
 
-variable {E : Type} {n n' : Type} {F : Type} [Field E] [CMType E] [WeilData E] [Fintype n]
+variable {E : Type} {n n' : Type} {F : Type} [Field E] [CMType E] [Fintype n]
   [DecidableEq n] [Fintype n'] [DecidableEq n'] {s : n → ℤˣ} {s' : n' → ℤˣ}
-  {μ : NumberField.InfinitePlace E → ℤ} (S : Space E n s) (T : Space E n' s')
-  -- `v` is the real part of a datum: a vector of the Fock model of `Hom(S, T)` at the real places
-  {v : Fock.fockSpace (realSigns E (homSigns s s'))} [SemilocalField F]
+  {μ : NumberField.InfinitePlace E → ℤ} [SemilocalField F]
   {A : Set (FinPlace E)} {φ : Matrix n' n F → ℂ} {π : 𝔸f E →+* F} {U : Set (Matrix n' n F)}
-  (𝔠 : SplitTameChar E μ)
-
-section
-
-omit [WeilData E]
 
 /-- The components at `P` of the matrix of `g`, entry by entry, form `atPlaces P g`. -/
 lemma map_evalPlaces_eq_atPlaces {P : Finset (FinPlace E)} (g : Gf E n) :
@@ -379,7 +415,9 @@ lemma ReadsAt.isSchwartzBruhat (h_read : ReadsAt A π) (hφ : φ ∈ schwartzBru
     simp [vecToMatrix, Matrix.map, ← h_idem, h_section]
   · exact ⟨(vecToMatrix x).map π, subset_closure hx, funext fun p ↦ h_idem (x p)⟩
 
-end
+variable [WeilData E] (S : Space E n s) (T : Space E n' s')
+  -- `v` is the real part of a datum: a vector of the Fock model of `Hom(S, T)` at the real places
+  {v : Fock.fockSpace (realSigns E (homSigns s s'))} (𝔠 : SplitTameChar E μ)
 
 /-! ### A growth bound, and linearity of the theta integral -/
 

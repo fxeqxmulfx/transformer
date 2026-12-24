@@ -45,7 +45,9 @@ Known result: the projective line formula for ℤ/ℓ coefficients, where the de
 Chern class of O(1) given by the Kummer sequence. Here the formula H(ℙ¹ × S) = H(S) ⊕ η H(S) is
 stated in Leray–Hirsch form for locally constant ℤ/ℓ coefficients on test rings; the tilted
 coefficients serve only to show that η acts non-trivially. Source: SGA 4½ [Cycle]; SGA 5
-(Jouanolou); Milne, Étale Cohomology; Scholze, p-adic Hodge theory for rigid-analytic varieties.
+(LNM 589, 1977), Exp. VII (Jouanolou), Thm 2.2.1 and Cor. 2.2.4, pp. 287–289, the projective
+bundle formula, of which this is the case r = 1; Milne, Étale Cohomology; Scholze, p-adic Hodge
+theory for rigid-analytic varieties.
 -/
 
 @[expose] public section
@@ -76,7 +78,6 @@ lemma isLerayHirschBasis_lineBasis_of_basis (Θ : Theory g) {I : Type*} {S : AbF
     (h_base : IsLerayHirschBasis θ S)
     (h_line : IsLerayHirschBasis θ ((abTensor.obj S).obj (freeAb (projLineAlong g)))) :
     IsLerayHirschBasis Θ.lineBasis S := by
-  classical
   -- By `isLerayHirschBasis_lineBasis_of_injective` it suffices that the product with η is injective
   -- on `S`, and that `x` is such a product as soon as `hx` holds over the points of ℙ¹.
   refine isLerayHirschBasis_lineBasis_of_injective Θ (fun v w hvw ↦ ?_) fun x hx ↦ ?_
@@ -128,30 +129,17 @@ lemma comp_restrict_pull_map {D D' : Type 1} [Category D] [Category D'] (φ : D'
     comp ((Comparison.restrict φ F).pull α n (H.map F f n x)).toTotalH T =
       pullbackAlong (α ≫ (restrictAlong φ).map f)
         (mapThenComp (restrictAlong φ) T x.toTotalH) := by
-  -- Restriction along `φ` commutes with pull-back, and the coefficient map of the comparison is
-  -- the identity.
-  have h_map : (H.map F f n x).mapExactFunctor (restrictAlong φ) =
-      H.map ((restrictAlong φ).obj F) ((restrictAlong φ).map f) n
-        (x.mapExactFunctor (restrictAlong φ)) := by
-    simp only [H.map, Abelian.Ext.precomp, Abelian.Ext.bilinearComp_apply_apply,
-      Abelian.Ext.mapExactFunctor_comp, Abelian.Ext.mapExactFunctor_mk₀]
-  have h_pull : (Comparison.restrict φ F).pull α n (H.map F f n x) =
-      H.map ((restrictAlong φ).obj F) (α ≫ (restrictAlong φ).map f) n
-        (x.mapExactFunctor (restrictAlong φ)) := by
-    rw [H.map_comp, ← h_map]
-    exact congrArg (H.map ((restrictAlong φ).obj F) α n) (Abelian.Ext.comp_mk₀_id _)
-  have h_total :
-      (H.map ((restrictAlong φ).obj F) (α ≫ (restrictAlong φ).map f) n
-        (x.mapExactFunctor (restrictAlong φ))).toTotalH =
-      pullbackAlong (α ≫ (restrictAlong φ).map f) (TotalH.map (restrictAlong φ) x.toTotalH) := by
+  -- The coefficient map of the restriction comparison is the identity.
+  have h_pull (y : H N F n) : ((Comparison.restrict φ F).pull α n y).toTotalH =
+      pullbackAlong α (TotalH.map (restrictAlong φ) y.toTotalH) := by
     rw [map_of, pullbackAlong_of]
-  calc comp ((Comparison.restrict φ F).pull α n (H.map F f n x)).toTotalH T
-      = comp (pullbackAlong (α ≫ (restrictAlong φ).map f)
-          (TotalH.map (restrictAlong φ) x.toTotalH)) T := by
-        rw [← h_total]
-        exact congrArg (fun y : H N' ((restrictAlong φ).obj F) n ↦ comp y.toTotalH T) h_pull
-    _ = pullbackAlong (α ≫ (restrictAlong φ).map f)
-          (mapThenComp (restrictAlong φ) T x.toTotalH) := comp_assoc ..
+    exact congrArg (DirectSum.of _ n)
+      (congrArg (H.map ((restrictAlong φ).obj F) α n) (Abelian.Ext.comp_mk₀_id _))
+  -- Restriction commutes with pull-back in total cohomology.
+  have h_map : (H.map F f n x).toTotalH = pullbackAlong f x.toTotalH :=
+    (pullbackAlong_of (f := f) x).symm
+  rw [h_pull, h_map, map_pullbackAlong, pullbackAlong_pullbackAlong]
+  exact comp_assoc ..
 
 /-- Let c be a test over A and u a map from the point to the functor d ↦ Hom(c, g(d)), that is, maps
 c → g(d) natural in the object d of C. Let T be a class in total Ext from the locally constant
@@ -197,6 +185,7 @@ lemma comp_pull_etaOneClass_eq_pullbackAlong_oneLocConst {M : TorsionCoeff g}
   exact (congrArg _ h_nat).trans
     (congrArg (fun f ↦ pullbackAlong f (comp T M.cupClass.toTotalH)) h_one)
 
+/-- Pulling back the zero cohomology class along any comparison datum `c` yields `0`. -/
 private lemma comparison_pull_zero {D D' : Type 1} [Category D] [Category D']
     {F : AbFunctor D} {F' : AbFunctor D'} (c : Comparison F F')
     {N : AbFunctor D} {N' : AbFunctor D'} (α : N' ⟶ c.functor ⋙ N) (n : ℕ) :
@@ -310,13 +299,15 @@ end
 
 /-! ### The projective line formula over a valuation ring -/
 
+variable [InvertsPrime A ℓ] [PreValuationRing A]
+
+variable (A) in
 /-- If every non-zero element of A is a unit in every test g(d) (so every g(d) lies over the generic
 point of A) and `New.Variety.etaOneClass` vanishes at the residue field of A at its generic point
 (`residueTest (TestOver.ofSelf A) ⊥`, with A seen as a test over itself), then y · η = 0 over the
 points of ℙ¹ for every class y of M on the point; here y · η is the Leray–Hirsch map of (1,
 η) = `New.Variety.TorsionCoeff.lineBasis` at (y at `false`, 0). -/
-lemma lerayHirsch_lineBasis_single_false_eq_zero_of_etaOneClass_eq_zero {C : Type _} [Category C]
-    {ℓ : ℕ} (A : Type) [CommRing A] {g : C ⥤ TestOver A} [InvertsPrime A ℓ] [PreValuationRing A]
+lemma lerayHirsch_lineBasis_single_false_eq_zero_of_etaOneClass_eq_zero
     (hg : ∀ d : C, ∀ a ≠ (0 : A), IsUnit (algebraMap A (g d).obj a)) (M : TorsionCoeff g)
     (h_generic : etaOneClass (ℓ := ℓ) (residueTest (TestOver.ofSelf A) ⊥).right = 0)
     (y : TotalH (freeAb.obj (onePointFunctor C)) M.functor) :
@@ -357,8 +348,7 @@ lemma lerayHirsch_lineBasis_single_false_eq_zero_of_etaOneClass_eq_zero {C : Typ
 
 /-- If `New.Variety.etaOneClass` vanishes at a test k over A that is a field, then it vanishes at
 the residue field of A at its generic point. -/
-lemma etaOneClass_residueTest_bot_eq_zero {ℓ : ℕ} {A : Type} [CommRing A] [InvertsPrime A ℓ]
-    [PreValuationRing A] {k : TestOver A} (k_field : IsField k.obj)
+lemma etaOneClass_residueTest_bot_eq_zero {k : TestOver A} (k_field : IsField k.obj)
     (h_eta_k : etaOneClass (ℓ := ℓ) k = 0) :
     etaOneClass (ℓ := ℓ) (residueTest (TestOver.ofSelf A) ⊥).right = 0 := by
   let k_field_inst : Field k.obj := k_field.toField
@@ -383,6 +373,37 @@ lemma etaOneClass_residueTest_bot_eq_zero {ℓ : ℕ} {A : Type} [CommRing A] [I
   have h_specializes : (⊥ : PrimeSpectrum A) ⤳ Q := (PrimeSpectrum.le_iff_specializes ..).mp bot_le
   exact h_specializes.mem_open h_open h_eta_under
 
+omit [InvertsPrime A ℓ] [PreValuationRing A] in
+/-- If a family of classes on the points of `ℙ¹` over tests over a field `k` is a Leray–Hirsch
+basis on every representable functor `ℤ[Hom(c, −)]`, then it is also a Leray–Hirsch basis on
+`ℤ[pt] ⊗ ℤ[ℙ¹]`. -/
+private lemma isLerayHirschBasis_onePoint_tensor_projLine
+    {k : Type} [Field k] [Algebra A k] [InvertsPrime k ℓ]
+    {I : Type*} {d : I → ℕ}
+    {f : ∀ i : I, H (restrictAlong (testOfPoint k projLine) (locConstAlong (𝟭 (TestOver k))))
+      Theory.locallyConstant.onElements.functor (d i)}
+    (h_repr : ∀ c : TestOver k, IsLerayHirschBasis f (freeAb (reprBy c))) :
+    IsLerayHirschBasis f
+      ((abTensor.obj (freeAb (onePointFunctor (TestOver k)))).obj
+        (freeAb (projLineAlong (TestOver.restrictScalars A k ⋙ 𝟭 (TestOver A))))) := by
+  classical
+  -- It is a basis on `projLinePow Unit` by dévissage from its affine cover.
+  have h_basis_pow :
+      IsLerayHirschBasis f (freeAb (ringOf (𝟭 (TestOver k)) ⋙ projLinePow Unit)) :=
+    -- `(… :)`: unifying with the expected type first runs out of heartbeats.
+    isLerayHirschBasis_iff_allBijective_truncMap.mpr
+      (isAffinelyCovered_projLinePow.devissage_bijective lerayHirsch.devissage fun c ↦
+        isLerayHirschBasis_iff_allBijective_truncMap.mp (h_repr c) :)
+  -- This is moved along `projLinePow Unit` ≅ ℙ¹ and then along ℤ[ℙ¹] ≅ ℤ[pt] ⊗ ℤ[ℙ¹].
+  let X : TestOver k ⥤ Type 1 := projLineAlong (TestOver.restrictScalars A k ⋙ 𝟭 (TestOver A))
+  let ev : ringOf (𝟭 (TestOver k)) ⋙ projLinePow Unit ⟶ X := { app _ := ↾fun f ↦ f () }
+  have h_ev : AllBijective fun c : TestOver k ↦ ev.app c := fun _ ↦ (Equiv.funUnique ..).bijective
+  have h_basis_X : IsLerayHirschBasis f (freeAb X) :=
+    isClosedClass_isLerayHirschBasis.freeAb_of_bijective ev h_ev h_basis_pow
+  exact (isClosedClass_isLerayHirschBasis.iff_of_isIso
+    (freeAb.map (λ_ X).inv ≫ freeAb.prod (onePointFunctor (TestOver k)) X)).mp h_basis_X
+
+variable (A) in
 -- Keeps unification from unfolding these two functors and the group structure of the Ext groups.
 seal locConstCoeff projLine addCommGroupH in
 /-- Let A be a valuation ring that is an absolutely integrally closed local domain (not a separate
@@ -394,14 +415,12 @@ y · η ≠ 0 over the points of ℙ¹, where η is the degree-2 class of
 family (1, η) = `lineBasis` at the family with y at the index `false` and 0 at the other index. Then
 the projective line formula holds for locally constant ℤ/ℓ-valued functions on tests over A: 1 and η
 form a basis of H(ℙ¹ × S) over H(S) for every S. -/
-lemma hasLineFormula_of_lerayHirsch_ne_zero {C : Type _} [Category C]
-    {ℓ : ℕ} (A : Type) [CommRing A] {g : C ⥤ TestOver A} [InvertsPrime A ℓ] [PreValuationRing A]
+lemma hasLineFormula_of_lerayHirsch_ne_zero
     (hg : ∀ d : C, ∀ a ≠ (0 : A), IsUnit (algebraMap A (g d).obj a)) (M : TorsionCoeff g)
     (h_ne :
       ¬∀ y : TotalH (freeAb.obj (onePointFunctor C)) M.functor,
         lerayHirsch M.lineBasis (freeAb (onePointFunctor C)) (Finsupp.single false y) = 0) :
     (Theory.locallyConstant (A := A)).HasLineFormula := by
-  classical
   -- Reduce to a test `k` over `A` that is a field, and then to the theory `Θ` on tests over `k`.
   -- There a Künneth basis contains η unless η · 1 = 0 over `k`; that vanishing would spread to the
   -- generic point of `A` and kill y · η for every class y of `M`, against `h_ne`.
@@ -439,25 +458,7 @@ lemma hasLineFormula_of_lerayHirsch_ne_zero {C : Type _} [Category C]
       IsLerayHirschBasis (fun i : b ↦ i.val.snd) (freeAb (onePointFunctor (TestOver k))) :=
     isClosedClass_isLerayHirschBasis.freeAb_of_bijective _ pointMap_ofSelf_bijective
       (h_basis_repr _)
-  -- It is a basis on `projLinePow Unit` by dévissage from its affine cover.
-  have h_basis_pow :
-      IsLerayHirschBasis (fun i : b ↦ i.val.snd)
-        (freeAb (ringOf (𝟭 (TestOver k)) ⋙ projLinePow Unit)) :=
-    -- `(… :)`: unifying with the expected type first runs out of heartbeats.
-    isLerayHirschBasis_iff_allBijective_truncMap.mpr
-      (isAffinelyCovered_projLinePow.devissage_bijective lerayHirsch.devissage fun c ↦
-        isLerayHirschBasis_iff_allBijective_truncMap.mp (h_basis_repr c) :)
-  -- This is moved along `projLinePow Unit` ≅ ℙ¹ and then along ℤ[ℙ¹] ≅ ℤ[pt] ⊗ ℤ[ℙ¹].
-  let X : TestOver k ⥤ Type 1 := projLineAlong (TestOver.restrictScalars A k ⋙ 𝟭 (TestOver A))
-  let ev : ringOf (𝟭 (TestOver k)) ⋙ projLinePow Unit ⟶ X := { app _ := ↾fun f ↦ f () }
-  have h_ev : AllBijective fun c : TestOver k ↦ ev.app c := fun _ ↦ (Equiv.funUnique ..).bijective
-  have h_basis_X : IsLerayHirschBasis (fun i : b ↦ i.val.snd) (freeAb X) :=
-    isClosedClass_isLerayHirschBasis.freeAb_of_bijective ev h_ev h_basis_pow
-  have h_basis_line :
-      IsLerayHirschBasis (fun i : b ↦ i.val.snd)
-        ((abTensor.obj (freeAb (onePointFunctor (TestOver k)))).obj (freeAb X)) :=
-    (isClosedClass_isLerayHirschBasis.iff_of_isIso
-      (freeAb.map (λ_ X).inv ≫ freeAb.prod (onePointFunctor (TestOver k)) X)).mp h_basis_X
+  have h_basis_line := isLerayHirschBasis_onePoint_tensor_projLine (A := A) h_basis_repr
   -- If η · 1 = 0 over `k`, then `etaOneClass` vanishes at `k`, hence at the generic point of `A`.
   -- All `g d` lie over that point, so η kills every class of `M`, against `h_ne`.
   have h_eta_ne : pullbackAlong oneLocConst Θ.cupClass.toTotalH ≠ 0 := by
@@ -471,14 +472,14 @@ lemma hasLineFormula_of_lerayHirsch_ne_zero {C : Type _} [Category C]
   exact isLerayHirschBasis_lineBasis_of_basis Θ (fun i : b ↦ i.val.snd)
     ⟨⟨2, Θ.cupClass⟩, h_eta_mem h_eta_ne⟩ rfl h_basis_point h_basis_line
 
+variable (A) in
 /-- Let `A` be a valuation ring (`PreValuationRing A`) that is local and absolutely integrally
 closed, with ℓ invertible in it (`InvertsPrime A ℓ`), and that has an injective ring map to ℂ_ℓ. A
 test over `A` is a commutative `A`-algebra whose underlying ring is a test ring. Then the theory
 `Theory.locallyConstant`, which sends a test B over `A` to the locally constant functions Spec
 B → ℤ/ℓ, satisfies the projective line formula: `1` and `η` form a basis of H(ℙ¹ × S) over H(S) for
 every S. -/
-lemma hasLineFormula_locallyConstant {ℓ : ℕ} (A : Type) [CommRing A] [InvertsPrime A ℓ]
-    [PreValuationRing A] [Algebra A ℂ_[ℓ]] [FaithfulSMul A ℂ_[ℓ]] :
+lemma hasLineFormula_locallyConstant [Algebra A ℂ_[ℓ]] [FaithfulSMul A ℂ_[ℓ]] :
     (Theory.locallyConstant (A := A)).HasLineFormula := by
   -- Apply `hasLineFormula_of_lerayHirsch_ne_zero` to the tilted theory Θ with coefficients
   -- S ↦ S^♭ ⊗ N ⊗ 𝔪 (S^♭ the tilt of the test S), where N = O^♭/π and π = `pFlat`. If η killed

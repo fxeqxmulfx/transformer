@@ -112,6 +112,7 @@ private lemma matrixToVec_fromRows_comp_inr {R m₁ m₂ k : Type*} (A : Matrix 
     matrixToVec (fromRows A B) ∘ (Equiv.sumProdDistrib m₁ m₂ k).symm ∘ Sum.inr = matrixToVec B :=
   rfl
 
+/-- The rational coordinate matrix of `g.neg` on `flipSpace V` equals that of `g` on `V`. -/
 @[simp]
 lemma ratCoordMatrix_flipSpace : (flipSpace V).ratCoordMatrix g.neg = V.ratCoordMatrix g := by
   simp [ratCoordMatrix_eq, ← star_mul, flipSpace_x, ← smul_eq_diagonal_mul, ← map_inv,
@@ -152,6 +153,21 @@ lemma homHeisenbergOp_arrowProduct (w : Matrix ι' ι (𝔸 E)) (w' : Matrix ι'
     matrixToVec_fromRows_comp_inl, matrixToVec_fromRows_comp_inr, formAdjoint, map_J_inv, V'.map_J,
     ← mul_smul, flipCoords_apply, vecToMatrix_matrixToVec, -matrixToVec_smul]
 
+omit [DecidableEq ι] [DecidableEq ι'] [DecidableEq ι''] in
+/-- Splitting `stdLattice.semichar y` over the two blocks of `y : (ι ⊕ ι'') × ι' → 𝔸f E`: flipping
+the first block by `normNegOne * star ·` negates its norm form, which is compensated by the square
+of `stdLattice.semichar` on the first block. -/
+private lemma semichar_arrowProduct (y : (ι ⊕ ι'') × ι' → 𝔸f E) :
+    stdLattice.semichar y =
+      (stdLattice.semichar fun q : ι' × ι ↦ y (Sum.inl q.2, q.1)) ^ 2 *
+        ((stdLattice.semichar fun q : ι'' × ι' ↦ y (Sum.inr q.1, q.2)) *
+          stdLattice.semichar fun q : ι' × ι ↦
+            ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y (Sum.inl q.2, q.1))) := by
+  simp [stdLattice.semichar, dotProduct, sum_prod_type, sq, ← AddChar.map_add_eq_mul,
+    mul_mul_mul_comm _ (y _), Finset.sum_comm (γ := ι)]
+  -- Without -two_mul_half, grind rewrites 2 * half = 1 first and misses the ring identity.
+  grind [-stdLattice.two_mul_half]
+
 /-- The finite Heisenberg operator of `y` on the joined datum acts on `f'` by the second block of
 `y` and on `f` by `normNegOne` (the fixed unit u of Ô with ūu = −1) times the conjugate transpose of
 the first block. The scalar is `stdLattice.semichar` of the first block, squared. -/
@@ -162,18 +178,6 @@ lemma finHeisenbergOp_arrowProduct (y : (ι ⊕ ι'') × ι' → 𝔸f E) :
           (finHeisenbergOp (V.hom V')
             (fun q : ι' × ι ↦ ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y (Sum.inl q.2, q.1))) f)
           (finHeisenbergOp (V'.hom V'') (fun q : ι'' × ι' ↦ y (Sum.inr q.1, q.2)) f') := by
-  -- `stdLattice.semichar y` is an additive character at a multiple of the norm form `y* y`, the sum
-  -- over the two blocks. The flip changes the sign of the first block; the square corrects it.
-  have h_scalar :
-      stdLattice.semichar y =
-        (stdLattice.semichar fun q : ι' × ι ↦ y (Sum.inl q.2, q.1)) ^ 2 *
-          ((stdLattice.semichar fun q : ι'' × ι' ↦ y (Sum.inr q.1, q.2)) *
-            stdLattice.semichar fun q : ι' × ι ↦
-              ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y (Sum.inl q.2, q.1))) := by
-    simp [stdLattice.semichar, dotProduct, sum_prod_type, sq, ← AddChar.map_add_eq_mul,
-      mul_mul_mul_comm _ (y _), Finset.sum_comm (γ := ι)]
-    -- Without -two_mul_half, grind rewrites 2 * half = 1 first and misses the ring identity.
-    grind [-stdLattice.two_mul_half]
   -- The action passes through the product and the flip; it remains to compare the scalars.
   simp only [finHeisenbergOp, arrowProduct, Equiv.prodCongr_refl_refl, Equiv.trans_refl,
     ContinuousLinearMap.comp_apply, _root_.smul_apply, rho_boxProd, ← CoordChange.map_rho, map_smul,
@@ -182,9 +186,11 @@ lemma finHeisenbergOp_arrowProduct (y : (ι ⊕ ι'') × ι' → 𝔸f E) :
       (finVec y ∘ (Equiv.sumProdDistrib ι ι'' ι').symm ∘ Sum.inl) =
       finVec (fun q : ι' × ι ↦ ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y (Sum.inl q.2, q.1))) :=
     CoordChange.apply_finVec _ (fun q : ι × ι' ↦ y (Sum.inl q.1, q.2))
-  rw [h_vec, h_scalar]
+  rw [h_vec, semichar_arrowProduct]
   rfl -- The second-block vectors agree by the definition of `finVec`.
 
+/-- Joining the vacuum elements of `V.hom V'` and `V'.hom V''` via `arrowProduct` yields the
+vacuum element of `V'.hom (flipSum V V'')`. -/
 @[simp]
 lemma arrowProduct_vacElem :
     arrowProduct (V.hom V').vacElem (V'.hom V'').vacElem = (V'.hom (flipSum V V'')).vacElem := by
@@ -196,14 +202,25 @@ lemma arrowProduct_twistedPairWeil (g' : G E ε') (g'' : G E ε'') :
     arrowProduct (twistedPairWeil (rankTwist a) (g, g') f)
         (twistedPairWeil (rankTwist b) (g', g'') f') =
       tripleWeil a b (g, g', g'') (arrowProduct f f') := by
-  -- `flipCoords_map_omega` moves the first action through the flip; `omega_boxProd` joins the two
-  -- Weil actions.
-  simp [pairWeil, flipCoords_map_omega, arrowProduct, ← mul_smul, tripleWeil]
-  rw [omega_boxProd (g₁ := .onHom (g', g.neg)) (g₂ := .onHom (g', g''))]
-  · -- The scalars on the two sides are the same product of character values.
-    module
-  · -- The matrix of `(g', g.neg ⊕ g'')` on `Hom(V', V⁻ ⊕ V'')` is block diagonal.
-    aesop
+  -- The matrix of `(g', g.neg ⊕ g'')` on `Hom(V', V⁻ ⊕ V'')` is block diagonal, so `omega_boxProd`
+  -- joins the two Weil actions; `flipCoords_map_omega` moves the first action through the flip.
+  have h_blocks :
+      (G.onHom (g', G.sum (g.neg, g''))).adeleMatrix.submatrix
+          (Equiv.sumProdDistrib ι ι'' ι').symm (Equiv.sumProdDistrib ι ι'' ι').symm =
+        fromBlocks (G.onHom (g', g.neg)).adeleMatrix 0 0 (G.onHom (g', g'')).adeleMatrix := by
+    ext i j : 1
+    rcases i with i | i <;> rcases j with j | j <;> simp
+  have h_box :
+      (V'.hom (flipSum V V'')).ω (G.onHom (g', G.sum (g.neg, g''))) (arrowProduct f f') =
+        (V'.hom (flipSum V V'')).boxProd (homSigns_sum_target signs_comp_refl) (V₂ := V'.hom V'')
+          ((V'.hom (flipSpace V)).ω (G.onHom (g', g.neg))
+            ((flipCoords star_normNegOne_mul_self rfl).map (V₁ := V.hom V') f))
+          ((V'.hom V'').ω (G.onHom (g', g'')) f') :=
+    omega_boxProd (homSigns_sum_target signs_comp_refl) h_blocks _ _
+  rw [tripleWeil, _root_.smul_apply, h_box]
+  simp [pairWeil, flipCoords_map_omega, arrowProduct, ← mul_smul]
+  -- The scalars on the two sides are the same product of character values.
+  module
 
 /-! ### The joining map on finite parts -/
 
@@ -215,7 +232,7 @@ lemma injective_arrowTensor :
   -- `theta_arrowProduct`, the value at `x'` of `t` contracted with the evaluation at the flip of
   -- `x`; the point evaluations separate, so contract with each.
   refine LinearMap.ker_eq_bot.mp (ker_eq_bot'.mpr fun t ht ↦ ?_)
-  obtain ⟨z, hz_ne, hz⟩ := theta_arrowProduct V V' V''
+  obtain ⟨z, _, _⟩ := theta_arrowProduct V V' V''
   refine tensor_eq_zero_of_separating
     (f := fun x ↦ ((V.hom V').θ ∘L (V.hom V').ϱ x).toLinearMap.domRestrict (V.hom V').finitePart)
     (fun h ↦ Subtype.ext ((V.hom V').data_ext fun x ↦ by simpa [theta_rho] using h x)) t
@@ -229,8 +246,16 @@ lemma injective_arrowTensor :
   simp_all [Function.comp_def, ← Finset.mul_sum, arrowProduct, arrowTensor, rho_boxProd,
     ← CoordChange.map_rho]
 
+/-- `arrowTensor.leftInverse` is a left inverse to `arrowTensor`. -/
 lemma leftInverse_arrowTensor : arrowTensor.leftInverse (arrowTensor t) = t :=
   leftInverse_apply_of_inj (LinearMap.ker_eq_bot.mpr injective_arrowTensor) t
+
+/-- Pointwise conjugation followed by multiplication by the unit `normNegOne` is surjective on
+functions `α → 𝔸f E`. -/
+private lemma surjective_normNegOne_mul_star {α : Type*} :
+    Function.Surjective fun (y : α → 𝔸f E) (q : α) ↦
+      ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y q) :=
+  (starMulAut.toEquiv.trans (normNegOne.map (Ô E).subtype.toMonoidHom).mulLeft).surjective.comp_left
 
 /-- The range of `arrowTensor`, the linear map induced by `arrowProduct` from 𝒮_f(Hom(V,
 V')) ⊗ 𝒮_f(Hom(V', V'')) to 𝒮(Hom(V', V⁻ ⊕ V'')), is exactly the finite part 𝒮_f of the target. Here
@@ -257,8 +282,7 @@ lemma range_arrowTensor : arrowTensor.range = (V'.hom (flipSum V V'')).finitePar
   -- Conjugation followed by multiplication by the unit `normNegOne` is onto.
   obtain ⟨y, rfl⟩ :
       ∃ y : ι' × ι → 𝔸f E, (fun q ↦ ((normNegOne : (Ô E)ˣ) : 𝔸f E) * star (y q)) = x :=
-    (starMulAut.toEquiv.trans
-      (normNegOne.map (Ô E).subtype.toMonoidHom).mulLeft).surjective.comp_left x
+    surjective_normNegOne_mul_star x
   -- The witness has blocks `y` and `x'`; its generator is the given product times a nonzero scalar.
   let z₀ : (ι ⊕ ι'') × ι' → 𝔸f E := matrixToVec (flip y.curry ⊕ᵥ vecToMatrix x')
   exact (smul_mem_iff _ (by simp)).mp (subset_span ⟨z₀, rfl⟩)

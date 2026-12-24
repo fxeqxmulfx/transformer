@@ -1,21 +1,16 @@
 module
 
 import Mathlib.Algebra.Category.Grp.Ulift
-import Mathlib.Algebra.Category.ModuleCat.Biproducts
-import Mathlib.Algebra.GroupWithZero.Submonoid.CancelMulZero
-import Mathlib.RingTheory.AdicCompletion.Completeness
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.Regular.IsSMulRegular
-import Mathlib.RingTheory.TotallySplit
-import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.Instances.ZMod
-import Mathlib.Topology.Separation.CompletelyRegular
+import TauCeti.LinearAlgebra.TensorProduct.IdealSection
+import TauCeti.RingTheory.AdicCompletion.Map
+import TauCeti.RingTheory.Perfectoid.PreTilt.NearZeros
+import TauCeti.RingTheory.Spectrum.Prime.LocallyConstant.AlgHom
+import TauCeti.RingTheory.WittVector.Ideal.Reduction
 public import Lib.Cohomology.TorsionTheories
 public import Lib.PadicComparison.Descent.AlmostDescent
 public import Lib.PadicComparison.HodgeTate.GenericFibre
 public import Lib.PadicHodge.ArtinSchreierSequence
-import Lib.PadicComparison.Completion
-import Lib.PadicComparison.Descent.TestCovers
 public import Lib.PadicComparison.Primitive.TiltProducts
 
 /-!
@@ -124,72 +119,50 @@ open CategoryTheory TensorProduct Function Functor Module LinearMap AlgebraTenso
 Here `𝔪` is the maximal ideal of `O♭` and `W(𝔪) = wittOfMaxIdeal`. -/
 lemma exists_isReductionMod_wittOfMaxIdeal {p : ℕ} [ThePrime p] :
     ∃ c : wittOfMaxIdeal →ₗ[Ainf] MaxIdealFlat, IsReductionMod p c := by
-  let c : wittOfMaxIdeal →ₗ[Ainf] MaxIdealFlat := (Algebra.linearMap Ainf OFlat).restrict
-    (q := (IsLocalRing.maximalIdeal OFlat).restrictScalars Ainf) fun _ hx ↦
-      mem_wittOfMaxIdeal.mp hx 0
-  obtain ⟨(h_mod : IsReductionMod p (constantCoeff : Ainf →+* OFlat)), -⟩ :=
-    isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat OFlat
-  refine ⟨c, ?_, ?_⟩
-  · -- Onto: `y ∈ 𝔪` is the zeroth coordinate of its Teichmüller lift `[y] ∈ W(𝔪)`.
-    exact fun y ↦ ⟨⟨teichmuller p (y : OFlat), teichmuller_mem_wittOfMaxIdeal y.prop⟩, rfl⟩
-  -- The kernel: `c x = 0` says that the zeroth coordinate of `x` vanishes, that is, `x ∈ p A_inf`;
-  -- and if `p y` lies in `W(𝔪)` then so does `y`.
-  rintro ⟨x, hx⟩
-  have h_zero_iff : c ⟨x, hx⟩ = 0 ↔ x ∈ Set.range fun y : Ainf ↦ p • y :=
-    Subtype.ext_iff.trans (h_mod.right x)
-  refine h_zero_iff.trans ?_
-  suffices h_iff : (∃ y : Ainf, p * y = x) ↔ ∃ y ∈ wittOfMaxIdeal, p * y = x by
-    simpa [Subtype.ext_iff] using h_iff
-  constructor
-  · rintro ⟨y, rfl⟩
-    -- The Witt vectors of the residue field form a domain, and `p` is nonzero there.
-    exact ⟨y, by simpa [wittOfMaxIdeal, p_ne_zero] using hx, rfl⟩
-  · rintro ⟨y, -, rfl⟩
-    exact ⟨y, rfl⟩
+  rw [show wittOfMaxIdeal = ideal p (IsLocalRing.maximalIdeal OFlat) from
+    Ideal.ext fun _ ↦ by rw [mem_wittOfMaxIdeal, mem_ideal_iff]; rfl]
+  exact ⟨{ idealConstantCoeff p _ with
+      map_smul' r x := Subtype.ext <| (idealConstantCoeff_apply p _ (r • x)).trans <|
+        (mul_coeff_zero r x.val).trans (congrArg _ (idealConstantCoeff_apply p _ x).symm) },
+    idealConstantCoeff_surjective p _,
+    idealConstantCoeff_eq_zero_iff p (IsLocalRing.maximalIdeal.isMaximal OFlat).isPrime.isRadical⟩
 
 /-- There are `S`-linear maps between `S ⊗ W(𝔪)` and `S`, with `W(𝔪) = wittOfMaxIdeal`, that compose
 to `τ` in both orders: `s ⊗ w ↦ w s` and `s ↦ s ⊗ τ`. -/
 lemma exists_comp_eq_tau_smul_id {p : ℕ} [ThePrime p] (S : Type*) [CommRing S] [Algebra Ainf S] :
     ∃ (u : S ⊗[Ainf] wittOfMaxIdeal →ₗ[S] S) (v : S →ₗ[S] S ⊗[Ainf] wittOfMaxIdeal),
       v ∘ₗ u = algebraMap Ainf S tau • LinearMap.id ∧
-      u ∘ₗ v = algebraMap Ainf S tau • LinearMap.id := by
-  refine ⟨liftBaseChange S (wittOfMaxIdeal.subtype.smulRight 1),
-    toSpanSingleton S _ (1 ⊗ₜ ⟨tau, toWittResidue_tau⟩), ?_, ?_⟩
-  · -- On `1 ⊗ w` both sides are `1 ⊗ w τ`: the scalar `w`, or `τ`, moves through the tensor sign.
-    ext w
-    have h_comm : (w : Ainf) • (⟨tau, toWittResidue_tau⟩ : wittOfMaxIdeal) = tau • w :=
-      Subtype.ext (mul_comm _ _)
-    simp [← tmul_smul, h_comm]
-  · -- `u (v 1) = u (1 ⊗ τ) = τ`.
-    ext
-    simp [Algebra.algebraMap_eq_smul_one]
+      u ∘ₗ v = algebraMap Ainf S tau • LinearMap.id :=
+  ⟨idealMul Ainf S S wittOfMaxIdeal, idealSection Ainf S S (toWittResidue_tau : tau ∈ _),
+    idealSection_comp_idealMul Ainf S S _, idealMul_comp_idealSection Ainf S S _⟩
 
-/-- The completed step of `CoeffCompBijective.periodAlg_of_almostCoeff`. Let `ψ`, `ψ'` be functors
-to `O♭`-algebras with perfect values on which `pFlat` is regular, compared by `β` along `φ`, and let
-`S` be a `p`-torsion-free `A_inf`-algebra; `α : N' ⟶ φ ⋙ N` compares `N` and `N'`, the functors on
-`C` and `C'` whose cohomology is taken. If the comparison is bijective for the coefficients
-`b ↦ b ⊗ (O♭ ⊗ S) ⊗ 𝔪`, then it is bijective for the coefficients `b ↦ ((S ⊗ W(𝔪)) ⊗ W(b))^`. Here
-`𝔪` is the maximal ideal of `O♭`, `W(𝔪) = wittOfMaxIdeal`, and `^` is the `p`-adic completion. -/
-private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' : Type 1}
-    [Category C] [Category C'] {p : ℕ} [ThePrime p] {N : AbFunctor C} {N' : AbFunctor C'}
-    {φ : C' ⥤ C} {α : N' ⟶ φ ⋙ N} {S : Type} [CommRing S] [Algebra Ainf S]
-    (h_reg : IsSMulRegular S p) {ψ : C ⥤ CommAlg OFlat} {ψ' : C' ⥤ CommAlg OFlat}
-    {β : φ ⋙ ψ ⟶ ψ'} (hψ : ∀ A : C, IsPerfectTorsionFree (ψ A))
-    (hψ' : ∀ A : C', IsPerfectTorsionFree (ψ' A))
-    (h_red : CoeffCompBijective β α (almostCoeff (OFlat ⊗[Ainf] S))) :
-    CoeffCompBijective β α ((asModules (wittFunctor (k := OFlat)) ⋙
-      tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)) ⋙ moduleCompletion S p) := by
-  -- Put `P b = (S ⊗ W(𝔪)) ⊗ W(b)`. The zeroth coordinates give a natural map
-  -- `red b : P b → b ⊗ (O♭ ⊗ S) ⊗ 𝔪` that kills `p` and is reduction modulo `p` for perfect `b`.
-  -- It induces `redCompl` on the completion of `P`, to which the adic step lifts `h_red`.
-  obtain ⟨(h_modW : IsReductionMod p (constantCoeff : Ainf →+* OFlat)),
-    (h_witt : IsCompleteTorsionFree Ainf), -⟩ :=
-      isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat OFlat
+/-- The functor `b ↦ (S ⊗ W(𝔪)) ⊗ W(b)` from `O♭`-algebras to `S`-modules, for an
+`A_inf`-algebra `S`. Here `𝔪` is the maximal ideal of `O♭` and `W(𝔪) = wittOfMaxIdeal`. -/
+private abbrev tensorWittOfMaxIdeal (p : ℕ) [ThePrime p] (S : Type) [CommRing S]
+    [Algebra Ainf S] :
+    CommAlg OFlat ⥤ ModuleCat S :=
+  asModules (wittFunctor (k := OFlat)) ⋙ tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)
+
+/-- The zeroth coordinates give a natural map `red b : (S ⊗ W(𝔪)) ⊗ W(b) → b ⊗ (O♭ ⊗ S) ⊗ 𝔪`
+that kills `p` and is reduction modulo `p` for perfect `b`. The same reductions show that `p`
+acts regularly on `S ⊗ W(𝔪)` when it acts regularly on `S`. Here `𝔪` is the maximal ideal of `O♭`
+and `W(𝔪) = wittOfMaxIdeal`. -/
+private lemma exists_isReductionMod_tensor_wittOfMaxIdeal {p : ℕ} [ThePrime p] (S : Type)
+    [CommRing S] [Algebra Ainf S] (h_reg : IsSMulRegular S p) :
+    IsSMulRegular (S ⊗[Ainf] wittOfMaxIdeal) p ∧
+      ∃ red : ∀ b : CommAlg OFlat,
+        (tensorWittOfMaxIdeal p S).obj b →+ (almostCoeff (OFlat ⊗[Ainf] S)).obj b,
+      (∀ b : CommAlg OFlat, ∀ x ∈ Ideal.span {(p : S)} ^ 1 •
+        (⊤ : Submodule S ((tensorWittOfMaxIdeal p S).obj b)), red b x = 0) ∧
+      (∀ {b b' : CommAlg OFlat} (f : b ⟶ b'),
+        (red b').comp ((tensorWittOfMaxIdeal p S).map f).hom.toAddMonoidHom =
+          ((almostCoeff (OFlat ⊗[Ainf] S)).map f).hom.toAddMonoidHom.comp (red b)) ∧
+      ∀ (b : CommAlg OFlat) [PerfectRing b p], IsReductionMod p (red b) := by
+  have h_modW : IsReductionMod p (constantCoeff : Ainf →+* OFlat) :=
+    isReductionMod_constantCoeff OFlat OFlat
+  have h_witt : IsCompleteTorsionFree Ainf := isCompleteTorsionFree_wittVector OFlat OFlat
   obtain ⟨c, hc⟩ : ∃ c : wittOfMaxIdeal →ₗ[Ainf] MaxIdealFlat, IsReductionMod p c :=
     exists_isReductionMod_wittOfMaxIdeal
-  let P : CommAlg OFlat ⥤ ModuleCat S :=
-    asModules (wittFunctor (k := OFlat)) ⋙ tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)
-  let Q : ModuleCat S ⥤ ModuleCat S := moduleCompletion S p
   -- `red b` takes zeroth coordinates, applies `c`, then rearranges the factors.
   have h_smul : TensorProduct.CompatibleSMul Ainf OFlat (OFlat ⊗[Ainf] S) MaxIdealFlat :=
     CompatibleSMul.of_algebraMap_surjective (OFlat ⊗[Ainf] S) MaxIdealFlat h_modW.left
@@ -200,17 +173,20 @@ private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' 
         ((cancelBaseChange Ainf OFlat OFlat b (S ⊗[Ainf] MaxIdealFlat)).symm ≪≫ₗ .lTensor b
           ((assoc Ainf Ainf OFlat OFlat S MaxIdealFlat).symm ≪≫ₗ
             equivOfCompatibleSMul OFlat Ainf OFlat (OFlat ⊗[Ainf] S) MaxIdealFlat))
-  let red (b : CommAlg OFlat) : P.obj b →+ (almostCoeff (OFlat ⊗[Ainf] S)).obj b :=
+  let red (b : CommAlg OFlat) :
+      (tensorWittOfMaxIdeal p S).obj b →+ (almostCoeff (OFlat ⊗[Ainf] S)).obj b :=
     ((rearrange b).toLinearMap ∘ₗ (c.lTensor S).rTensor b ∘ₗ
       (wittConstCoeff b).lTensor _).toAddMonoidHom
   have h_red_zero (b : CommAlg OFlat) :
-      ∀ x ∈ Ideal.span {(p : S)} ^ 1 • (⊤ : Submodule S (P.obj b)), red b x = 0 := by
+      ∀ x ∈ Ideal.span {(p : S)} ^ 1 • (⊤ : Submodule S ((tensorWittOfMaxIdeal p S).obj b)),
+        red b x = 0 := by
     -- A multiple of `p` goes to `p` times an element of an `O♭`-module, where `p = 0`.
     intro x hx
-    obtain ⟨y, rfl⟩ : ∃ y : P.obj b, p ^ 1 • y = x := nsmulRange.mem_span_pow_smul_top_iff.mp hx
+    obtain ⟨y, rfl⟩ : ∃ y : (tensorWittOfMaxIdeal p S).obj b, p ^ 1 • y = x :=
+      nsmulRange.mem_span_pow_smul_top_iff.mp hx
     simp [natCast_eq_zero_of_algebra_oFlat, ← Nat.cast_smul_eq_nsmul OFlat]
   have h_red_nat {b b' : CommAlg OFlat} (f : b ⟶ b') :
-      (red b').comp (P.map f).hom.toAddMonoidHom =
+      (red b').comp ((tensorWittOfMaxIdeal p S).map f).hom.toAddMonoidHom =
         ((almostCoeff (OFlat ⊗[Ainf] S)).map f).hom.toAddMonoidHom.comp (red b) :=
     tmul_ext fun _ _ ↦ rfl
   -- For perfect `b`, `red b` is reduction modulo `p`: so is `wittConstCoeff b`, and `c` becomes
@@ -220,9 +196,30 @@ private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' 
       (rearrange b).bijective.comp
         ((hc.lTensor _).bijective_rTensor _ (by simp [natCast_eq_zero_of_algebra_oFlat]))
     have h_mod : IsReductionMod p ((wittConstCoeff b).lTensor (S ⊗[Ainf] wittOfMaxIdeal)) :=
-      (isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat b).left.lTensor _
+      (isReductionMod_constantCoeff OFlat b).lTensor _
     exact ⟨h_bij.surjective.comp h_mod.left,
       fun x ↦ (map_eq_zero_iff _ h_bij.injective).trans (h_mod.right x)⟩
+  exact ⟨isSMulRegular_tensor_of_flat_mod c h_modW hc
+    (h_witt.regular.submodule (wittOfMaxIdeal.restrictScalars ℕ) _) h_reg,
+    red, h_red_zero, h_red_nat, h_red_mod⟩
+
+/-- Let `red b : P b → b ⊗ (O♭ ⊗ S) ⊗ 𝔪` be natural in `b`, kill `p`, and be reduction modulo `p`
+for perfect `b`, where `𝔪` is the maximal ideal of `O♭`. Then `red` induces a natural map `redCompl`
+on the `p`-adic completion of `P`, which is again reduction modulo `p` for perfect `b`. -/
+private lemma exists_isReductionMod_moduleCompletion {p : ℕ} [ThePrime p] {S : Type} [CommRing S]
+    [Algebra Ainf S] {P : CommAlg OFlat ⥤ ModuleCat S}
+    (red : ∀ b : CommAlg OFlat, P.obj b →+ (almostCoeff (OFlat ⊗[Ainf] S)).obj b)
+    (h_red_zero : ∀ b : CommAlg OFlat,
+      ∀ x ∈ Ideal.span {(p : S)} ^ 1 • (⊤ : Submodule S (P.obj b)), red b x = 0)
+    (h_red_nat : ∀ {b b' : CommAlg OFlat} (f : b ⟶ b'),
+      (red b').comp (P.map f).hom.toAddMonoidHom =
+        ((almostCoeff (OFlat ⊗[Ainf] S)).map f).hom.toAddMonoidHom.comp (red b))
+    (h_red_mod : ∀ (b : CommAlg OFlat) [PerfectRing b p], IsReductionMod p (red b)) :
+    ∃ redCompl : (P ⋙ moduleCompletion S p) ⋙ forget₂ _ Ab ⟶
+        almostCoeff (OFlat ⊗[Ainf] S) ⋙ forget₂ _ Ab,
+      ∀ (b : CommAlg OFlat) [PerfectRing b p],
+        IsReductionMod p fun y : (P ⋙ moduleCompletion S p).obj b ↦ redCompl.app b y := by
+  let Q : ModuleCat S ⥤ ModuleCat S := moduleCompletion S p
   -- As `red b` kills `p P b`, it induces a natural map on the completion, via `P b / p`.
   let redCompl : (P ⋙ Q) ⋙ forget₂ _ Ab ⟶ almostCoeff (OFlat ⊗[Ainf] S) ⋙ forget₂ _ Ab :=
     { app b := ofHom <| (QuotientAddGroup.lift _ (red b) (h_red_zero b)).comp
@@ -248,38 +245,72 @@ private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' 
     change redCompl.app b y = 0 ↔ ∃ z, p • z = y
     rw [hxy, (h_red_mod b).right x]
     exact h_rep_zero.symm.trans h_ker
+  exact ⟨redCompl, h_compl_mod⟩
+
+/-- The adic step: let `F` have a map `r` to the almost coefficients `b ↦ b ⊗ (O♭ ⊗ S) ⊗ 𝔪` that,
+on values with `IsPerfectTorsionFree`, completes `p` to a short exact sequence, and let the
+cohomology with coefficients `F` be derived `p`-complete. If `ψ` and `ψ'` take values with
+`IsPerfectTorsionFree` and the comparison `β`, `α` is bijective for the almost coefficients, then it
+is bijective for `F`. -/
+private lemma CoeffCompBijective.of_almostCoeff_of_modShortExact {C C' : Type 1} [Category C]
+    [Category C'] {p : ℕ} [ThePrime p] {N : AbFunctor C} {N' : AbFunctor C'} {φ : C' ⥤ C}
+    {α : N' ⟶ φ ⋙ N} {S : Type} [CommRing S] [Algebra Ainf S] {ψ : C ⥤ CommAlg OFlat}
+    {ψ' : C' ⥤ CommAlg OFlat} {β : φ ⋙ ψ ⟶ ψ'} (hψ : ∀ A : C, IsPerfectTorsionFree (ψ A))
+    (hψ' : ∀ A : C', IsPerfectTorsionFree (ψ' A))
+    (h_red : CoeffCompBijective β α (almostCoeff (OFlat ⊗[Ainf] S)))
+    {F : CommAlg OFlat ⥤ ModuleCat S}
+    (r : F ⋙ forget₂ _ Ab ⟶ almostCoeff (OFlat ⊗[Ainf] S) ⋙ forget₂ _ Ab)
+    (h : ∀ {D : Type 1} [Category D] {χ : D ⥤ CommAlg OFlat},
+      (∀ A : D, IsPerfectTorsionFree (χ.obj A)) →
+        ModShortExact (Φ := χ ⋙ F) (G := moduleCoeff (χ ⋙ almostCoeff (OFlat ⊗[Ainf] S)))
+          (p : S) (whiskerRight (χ.whiskerLeft r) uliftFunctor))
+    (h' : ∀ {D : Type 1} [Category D] (χ : D ⥤ CommAlg OFlat) (L : AbFunctor D) (n : ℕ),
+      IsDerivedComplete (p : S) (H L (moduleCoeff (χ ⋙ F)) n)) :
+    CoeffCompBijective β α F := by
+  refine .of_mod (h hψ) (h hψ') ?_ (fun n _ ↦ h' ψ N n) (h' ψ' N') h_red
+  -- The square of `r` and `β` commutes: it is its naturality, read in `ULift`.
+  ext A x
+  exact congrArg ULift.up (ConcreteCategory.congr_hom (r.naturality (β.app A)) x.down)
+
+/-- The completed step of `CoeffCompBijective.periodAlg_of_almostCoeff`. Let `ψ`, `ψ'` be functors
+to `O♭`-algebras with perfect values on which `pFlat` is regular, compared by `β` along `φ`, and let
+`S` be a `p`-torsion-free `A_inf`-algebra; `α : N' ⟶ φ ⋙ N` compares `N` and `N'`, the functors on
+`C` and `C'` whose cohomology is taken. If the comparison is bijective for the coefficients
+`b ↦ b ⊗ (O♭ ⊗ S) ⊗ 𝔪`, then it is bijective for the coefficients `b ↦ ((S ⊗ W(𝔪)) ⊗ W(b))^`. Here
+`𝔪` is the maximal ideal of `O♭`, `W(𝔪) = wittOfMaxIdeal`, and `^` is the `p`-adic completion. -/
+private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' : Type 1}
+    [Category C] [Category C'] {p : ℕ} [ThePrime p] {N : AbFunctor C} {N' : AbFunctor C'}
+    {φ : C' ⥤ C} {α : N' ⟶ φ ⋙ N} {S : Type} [CommRing S] [Algebra Ainf S]
+    (h_reg : IsSMulRegular S p) {ψ : C ⥤ CommAlg OFlat} {ψ' : C' ⥤ CommAlg OFlat}
+    {β : φ ⋙ ψ ⟶ ψ'} (hψ : ∀ A : C, IsPerfectTorsionFree (ψ A))
+    (hψ' : ∀ A : C', IsPerfectTorsionFree (ψ' A))
+    (h_red : CoeffCompBijective β α (almostCoeff (OFlat ⊗[Ainf] S))) :
+    CoeffCompBijective β α (tensorWittOfMaxIdeal p S ⋙ moduleCompletion S p) := by
+  -- Put `P b = (S ⊗ W(𝔪)) ⊗ W(b)`. The zeroth coordinates give a natural map
+  -- `red b : P b → b ⊗ (O♭ ⊗ S) ⊗ 𝔪` that kills `p` and is reduction modulo `p` for perfect `b`.
+  -- It induces `redCompl` on the completion of `P`, to which the adic step lifts `h_red`.
+  let Q : ModuleCat S ⥤ ModuleCat S := moduleCompletion S p
+  obtain ⟨h_reg_tensor, red, h_red_zero, h_red_nat, h_red_mod⟩ :=
+    exists_isReductionMod_tensor_wittOfMaxIdeal (p := p) S h_reg
+  obtain ⟨redCompl, h_compl_mod⟩ :=
+    exists_isReductionMod_moduleCompletion red h_red_zero h_red_nat h_red_mod
+  have h_fg : (Ideal.span {(p : S)}).FG := fg_span_singleton _
   -- So on values with `IsPerfectTorsionFree` the sequence of `p` and `redCompl` is short exact.
   have h_exact {D : Type 1} [Category D] {χ : D ⥤ CommAlg OFlat}
       (hχ : ∀ A : D, IsPerfectTorsionFree (χ.obj A)) :
-      ModShortExact (Φ := χ ⋙ P ⋙ Q) (G := moduleCoeff (χ ⋙ almostCoeff (OFlat ⊗[Ainf] S)))
+      ModShortExact (Φ := χ ⋙ tensorWittOfMaxIdeal p S ⋙ Q)
+        (G := moduleCoeff (χ ⋙ almostCoeff (OFlat ⊗[Ainf] S)))
         (p : S) (whiskerRight (χ.whiskerLeft redCompl) uliftFunctor) := by
-    refine modShortExact_of_isReductionMod (Φ := χ ⋙ P ⋙ Q) (q := χ.whiskerLeft redCompl) fun A ↦ ?_
+    refine modShortExact_of_isReductionMod (Φ := χ ⋙ tensorWittOfMaxIdeal p S ⋙ Q)
+      (q := χ.whiskerLeft redCompl) fun A ↦ ?_
     have h_perf : PerfectRing (χ.obj A) p := (hχ A).left
-    have h_reg_tensor : IsSMulRegular (S ⊗[Ainf] wittOfMaxIdeal) p :=
-      isSMulRegular_tensor_of_flat_mod c h_modW hc
-        (h_witt.regular.submodule (wittOfMaxIdeal.restrictScalars ℕ) _) h_reg
     exact ⟨Adic.isSMulRegular_completion (isSMulRegular_tensor_witt h_reg_tensor (hχ A)),
       h_compl_mod _⟩
   -- A comparison of derived complete cohomology groups is bijective if it is so modulo `p`.
   have h_dc {D : Type 1} [Category D] (χ : D ⥤ CommAlg OFlat) (L : AbFunctor D) (n : ℕ) :
-      IsDerivedComplete (p : S) (H L (moduleCoeff (χ ⋙ P ⋙ Q)) n) :=
+      IsDerivedComplete (p : S) (H L (moduleCoeff (χ ⋙ tensorWittOfMaxIdeal p S ⋙ Q)) n) :=
     .cohomology (fun _ ↦ .of_isAdicComplete (isAdicComplete h_fg)) L n
-  -- The adic step is stated for any functor `F` with a map `r` to the almost coefficients, in
-  -- place of `P ⋙ Q` and `redCompl`.
-  have h_adic {F : CommAlg OFlat ⥤ ModuleCat S}
-      (r : F ⋙ forget₂ _ Ab ⟶ almostCoeff (OFlat ⊗[Ainf] S) ⋙ forget₂ _ Ab)
-      (h : ∀ {D : Type 1} [Category D] {χ : D ⥤ CommAlg OFlat},
-        (∀ A : D, IsPerfectTorsionFree (χ.obj A)) →
-          ModShortExact (Φ := χ ⋙ F) (G := moduleCoeff (χ ⋙ almostCoeff (OFlat ⊗[Ainf] S)))
-            (p : S) (whiskerRight (χ.whiskerLeft r) uliftFunctor))
-      (h' : ∀ {D : Type 1} [Category D] (χ : D ⥤ CommAlg OFlat) (L : AbFunctor D) (n : ℕ),
-        IsDerivedComplete (p : S) (H L (moduleCoeff (χ ⋙ F)) n)) :
-      CoeffCompBijective β α F := by
-    refine .of_mod (h hψ) (h hψ') ?_ (fun n _ ↦ h' ψ N n) (h' ψ' N') h_red
-    -- The square of `r` and `β` commutes: it is its naturality, read in `ULift`.
-    ext A x
-    exact congrArg ULift.up (ConcreteCategory.congr_hom (r.naturality (β.app A)) x.down)
-  exact h_adic redCompl h_exact h_dc
+  exact CoeffCompBijective.of_almostCoeff_of_modShortExact hψ hψ' h_red redCompl h_exact h_dc
 
 /-- After `p`-adic completion and `K ⊗ –`, the functors `b ↦ (S ⊗ W(𝔪)) ⊗ W(b)` and
 `b ↦ S ⊗ W(b)` are isomorphic, for a period ring pair `(S, K)`: tensored with `W(b)`, the maps of
@@ -287,44 +318,37 @@ private lemma CoeffCompBijective.completion_wittOfMaxIdeal_of_almostCoeff {C C' 
 the maximal ideal of `O♭`. -/
 private lemma nonempty_completion_wittOfMaxIdeal_iso {p : ℕ} [ThePrime p] {S K : Type}
     [CommRing S] [Algebra Ainf S] [CommRing K] [Algebra S K] (hK : IsPeriodRingPair p S K) :
-    Nonempty ((asModules (wittFunctor (k := OFlat)) ⋙ tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)) ⋙
-        moduleCompletion S p ⋙ tensorWith K K ≅
+    Nonempty (tensorWittOfMaxIdeal p S ⋙ moduleCompletion S p ⋙ tensorWith K K ≅
       asModules (wittFunctor (k := OFlat) ⋙ algBaseChange S) ⋙ moduleCompletion S p ⋙
         tensorWith K K) := by
-  let P : CommAlg OFlat ⥤ ModuleCat S :=
-    asModules (wittFunctor (k := OFlat)) ⋙ tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)
-  let Q : ModuleCat S ⥤ ModuleCat S := moduleCompletion S p
-  let B : CommAlg OFlat ⥤ CommAlg S := wittFunctor (k := OFlat) ⋙ algBaseChange S
-  let G : ModuleCat S ⥤ ModuleCat K := Q ⋙ tensorWith K K
-  let τ : S := algebraMap Ainf S tau
   obtain ⟨u₀, v₀, huv₀, hvu₀⟩ := exists_comp_eq_tau_smul_id (p := p) S
-  -- Tensoring `u₀`, `v₀` with `W(b)` gives maps `u`, `v` between `P b` and `B b` that compose to
-  -- `τ` in both orders.
-  let u : P ⟶ asModules B :=
+  let u : tensorWittOfMaxIdeal p S ⟶ asModules (wittFunctor (k := OFlat) ⋙ algBaseChange S) :=
     { app _ := ↟(AlgebraTensorModule.rTensor _ _ u₀)
       naturality b b' f := hom_ext (tmul_ext fun _ _ ↦ rfl) }
-  let v (b : CommAlg OFlat) : (asModules B).obj b ⟶ P.obj b :=
-    ↟(AlgebraTensorModule.rTensor _ _ v₀)
-  have huv (b : CommAlg OFlat) : u.app b ≫ v b = τ • 𝟙 (P.obj b) :=
-    hom_ext (tmul_ext fun m x ↦ congrArg (fun w ↦ w ⊗ₜ x) (LinearMap.congr_fun huv₀ m))
-  have hvu (b : CommAlg OFlat) : v b ≫ u.app b = τ • 𝟙 ((asModules B).obj b) :=
-    hom_ext (tmul_ext fun m x ↦ congrArg (fun w ↦ w ⊗ₜ x) (LinearMap.congr_fun hvu₀ m))
-  -- `G` sends multiplication by `τ` to a bijection, as `τ` is a unit of `K`.
-  have h_tau {X Y : ModuleCat S} (f : X ⟶ Y) (g : Y ⟶ X) (hgf : g ≫ f = τ • 𝟙 Y) :
-      Bijective (G.map g ≫ G.map f) := by
-    have h_Q : Q.map (τ • 𝟙 Y) = τ • 𝟙 (Q.obj Y) := hom_ext (map_ext'' _ rfl)
-    rw [← G.map_comp, hgf, Functor.comp_map, h_Q]
-    -- On `K ⊗ Q Y`, `τ • –` is multiplication by the unit `τ` of `K`.
-    have h_fun : ⇑(ConcreteCategory.hom ((tensorWith K K).map (τ • 𝟙 (Q.obj Y)))) =
-        fun a : K ⊗[S] Q.obj Y ↦ algebraMap S K τ • a := by
-      refine funext fun a : K ⊗[S] Q.obj Y ↦ ?_
-      -- Both sides are `τ • a`: `simp` unfolds the base change, and the rest is by definition.
-      simp [tensorWith, algebraMap_smul]
-      rfl
-    rw [h_fun]
-    exact hK.isUnit_tau.smul_bijective
-  exact ⟨isoOfAppBijective (whiskerRight u G) fun b ↦
-    ⟨.of_comp (h_tau _ _ (huv b)).injective, .of_comp (h_tau _ _ (hvu b)).surjective⟩⟩
+  refine ⟨isoOfAppBijective (whiskerRight u (moduleCompletion S p ⋙ tensorWith K K)) fun b ↦ ?_⟩
+  let ub := AdicCompletion.map (Ideal.span {(p : S)}) (rTensor Ainf (wittFunctor.obj b) u₀)
+  let e := lTensorEquivOfCompEqSmul K K (ub.restrictScalars S)
+    ((AdicCompletion.map _ (rTensor Ainf (wittFunctor.obj b) v₀)).restrictScalars S)
+    (map_comp_map_eq_smul_id _ (tmul_ext fun m x ↦ congrArg (· ⊗ₜ x) congr($huv₀ m)))
+    (map_comp_map_eq_smul_id _ (tmul_ext fun m x ↦ congrArg (· ⊗ₜ x) congr($hvu₀ m))) hK.isUnit_tau
+  exact show Bijective ⇑(lTensor K K (ub.restrictScalars S)) from
+    (show ⇑e = _ from funext fun _ ↦ lTensorEquivOfCompEqSmul_apply ..) ▸ e.bijective
+
+/-- Bijectivity of the coefficient comparison along `β` and `α` passes along an isomorphism
+`W : F ≅ F'` of coefficient functors. -/
+private lemma CoeffCompBijective.of_iso {C C' : Type 1} [Category C] [Category C']
+    {p : ℕ} [ThePrime p] {N : AbFunctor C} {N' : AbFunctor C'} {φ : C' ⥤ C}
+    {α : N' ⟶ φ ⋙ N}
+    {K : Type} [CommRing K] {ψ : C ⥤ CommAlg OFlat} {ψ' : C' ⥤ CommAlg OFlat}
+    {β : φ ⋙ ψ ⟶ ψ'} {F F' : CommAlg OFlat ⥤ ModuleCat K} (W : F ≅ F')
+    (h : CoeffCompBijective β α F) : CoeffCompBijective β α F' := by
+  let γ {D : Type 1} [Category.{0} D] (χ : D ⥤ CommAlg OFlat) :
+      moduleCoeff (χ ⋙ F) ≅ moduleCoeff (χ ⋙ F') :=
+    isoWhiskerRight (isoWhiskerRight (χ.isoWhiskerLeft W) (forget₂ _ Ab)) uliftFunctor
+  refine (isBijective_iff_of_coeff_iso
+      (c := ofModuleHom φ (Φ := ψ ⋙ F) (whiskerRight β F)) (γ ψ).hom (γ ψ').hom ?_).mp h
+  ext A x
+  exact congrArg ULift.up (ConcreteCategory.congr_hom (W.hom.naturality (β.app A)).symm x.down)
 
 /-- Let `ψ`, `ψ'` be functors to `O♭`-algebras with perfect values on which `pFlat` is regular,
 compared by `β` along `φ`, and let `α : N' ⟶ φ ⋙ N`. Let `S` be an `A_inf`-algebra and `K` a flat
@@ -346,13 +370,12 @@ lemma CoeffCompBijective.periodAlg_of_almostCoeff {C C' : Type 1} [Category C] [
   -- Put `P b = (S ⊗ W(𝔪)) ⊗ W(b)`. Bijectivity lifts from `h_red` to the completion of `P` and
   -- passes to `K ⊗ –` by flatness. After completion and `K ⊗ –`, `P` is isomorphic to
   -- `b ↦ S ⊗ W(b)`, as `τ` is a unit of `K`.
-  let P : CommAlg OFlat ⥤ ModuleCat S :=
-    asModules (wittFunctor (k := OFlat)) ⋙ tensorWith S (S ⊗[Ainf] wittOfMaxIdeal)
   let B : CommAlg OFlat ⥤ CommAlg S := wittFunctor (k := OFlat) ⋙ algBaseChange S
   let G : ModuleCat S ⥤ ModuleCat K := moduleCompletion S p ⋙ tensorWith K K
-  have h_cpl : CoeffCompBijective β α (P ⋙ moduleCompletion S p) :=
+  have h_cpl : CoeffCompBijective β α (tensorWittOfMaxIdeal p S ⋙ moduleCompletion S p) :=
     .completion_wittOfMaxIdeal_of_almostCoeff hK.regular hψ hψ' h_red
-  obtain ⟨U⟩ : Nonempty (P ⋙ G ≅ asModules B ⋙ G) := nonempty_completion_wittOfMaxIdeal_iso hK
+  obtain ⟨U⟩ : Nonempty (tensorWittOfMaxIdeal p S ⋙ G ≅ asModules B ⋙ G) :=
+    nonempty_completion_wittOfMaxIdeal_iso hK
   -- Transport along `U` and along `moduleCompletionIso`, which compares the completions of
   -- modules and of algebras. The whiskering `κ` is stated for any functors `Q`, `Q'` in place of
   -- the two completions.
@@ -361,23 +384,14 @@ lemma CoeffCompBijective.periodAlg_of_almostCoeff {C C' : Type 1} [Category C] [
       asModules B ⋙ Q ⋙ tensorWith K K ≅
         asModules (wittFunctor (k := OFlat) ⋙ algBaseChange S ⋙ Q') ⋙ tensorWith K K :=
     (B.isoWhiskerLeft (isoWhiskerRight ι (tensorWith K K)) :)
-  let V : P ⋙ G ≅ asModules (periodAlg S) ⋙ tensorWith K K := U ≪≫ κ (moduleCompletionIso S p)
-  -- Bijectivity passes along an isomorphism `W` of coefficient functors `F` and `F'`.
-  have h_iso {F F' : CommAlg OFlat ⥤ ModuleCat K} (W : F ≅ F') (h : CoeffCompBijective β α F) :
-      CoeffCompBijective β α F' := by
-    let γ {D : Type 1} [Category.{0} D] (χ : D ⥤ CommAlg OFlat) :
-        moduleCoeff (χ ⋙ F) ≅ moduleCoeff (χ ⋙ F') :=
-      isoWhiskerRight (isoWhiskerRight (χ.isoWhiskerLeft W) (forget₂ _ Ab)) uliftFunctor
-    refine (isBijective_iff_of_coeff_iso
-      (c := ofModuleHom φ (Φ := ψ ⋙ F) (whiskerRight β F)) (γ ψ).hom (γ ψ').hom ?_).mp h
-    ext A x
-    exact congrArg ULift.up (ConcreteCategory.congr_hom (W.hom.naturality (β.app A)).symm x.down)
+  let V : tensorWittOfMaxIdeal p S ⋙ G ≅ asModules (periodAlg S) ⋙ tensorWith K K :=
+    U ≪≫ κ (moduleCompletionIso S p)
   -- By `hN` and `hN'`, `K ⊗ –` carries bijectivity from the coefficients `F ⋙ Q` to
   -- `F ⋙ Q ⋙ tensorWith K K`.
   have h_tensor (F : CommAlg OFlat ⥤ ModuleCat S) (Q : ModuleCat S ⥤ ModuleCat S)
       (h : CoeffCompBijective β α (F ⋙ Q)) : CoeffCompBijective β α (F ⋙ Q ⋙ tensorWith K K) :=
     (IsBijective.baseChangeMap_bijective_iff h hN).mp (hN' _)
-  exact h_iso V (h_tensor P (moduleCompletion S p) h_cpl)
+  exact CoeffCompBijective.of_iso V (h_tensor _ (moduleCompletion S p) h_cpl)
 
 end PeriodLifting
 
@@ -417,6 +431,12 @@ def PadicTest.nearZeros [Module S X] (κ : ∀ {d : PadicTest}, (c ⟶ d) → Su
     rw [← sub_sub, ← mul_one_sub, map_mul, IsUnit.mul_iff] at hf
     exact add_mem (hx d f hf.1) (hy d f hf.2)
   smul_mem' s y := fun ⟨a, ha, hy⟩ ↦ ⟨a, ha, fun d f hf ↦ (κ f).smul_mem s (hy d f hf)⟩
+
+private lemma PadicTest.nearZeros_eq [Module S X]
+    (κ : ∀ {d : PadicTest}, (c ⟶ d) → Submodule S X) :
+    c.nearZeros I κ =
+      Ideal.nearZeros I (fun g : Σ d, c ⟶ d ↦ (mapGeneric g.2).toRingHom) (κ ·.2) := by
+  ext; simp [nearZeros, Ideal.mem_nearZeros, Sigma.forall]
 
 variable (Ω : Type) [CommRing Ω] [Algebra Ω ℂ_[p]]
 
@@ -460,7 +480,29 @@ variable {p : ℕ} [ThePrime p] (c : PadicTest) (I : Ideal c.GenericRing)
 for every map of tests `g` that makes `1 - a` a unit, `g♭` the map of tilts: the near-zero
 elements (`PadicTest.nearZeros`) for the kernels of the maps of tilts. -/
 def PadicTest.tiltNearZeros : Ideal (TiltRing c) :=
-  c.nearZeros I fun g ↦ ker (tilt.map g).hom
+  c.nearZeros I fun g ↦ ker (tilt.map g).hom.toRingHom
+
+/-- Naturality of the ring homomorphism reading locally constant `𝔽_p`-valued functions on
+`Spec R` as elements of `R`: if a ring map `ρ : R₁ →+* R₂` between `𝔽_p`-algebras pulls back
+`x` on `Spec R₁` to `y` on `Spec R₂`, then `φ₂ y = ρ (φ₁ x)`. -/
+lemma map_ringHom_of_locallyConstant {R₁ R₂ : Type*} [CommRing R₁] [CommRing R₂]
+    [Algebra (ZMod p) R₁] [Algebra (ZMod p) R₂] (ρ : R₁ →+* R₂)
+    {φ₁ : LocallyConstant (PrimeSpectrum R₁) (ZMod p) →+* R₁}
+    {φ₂ : LocallyConstant (PrimeSpectrum R₂) (ZMod p) →+* R₂}
+    (hφ₁ : ∀ (x : LocallyConstant (PrimeSpectrum R₁) (ZMod p)) (q : PrimeSpectrum R₁),
+      algebraMap R₁ (Localization.AtPrime q.asIdeal) (φ₁ x) =
+        algebraMap (ZMod p) (Localization.AtPrime q.asIdeal) (x q))
+    (hφ₂ : ∀ (x : LocallyConstant (PrimeSpectrum R₂) (ZMod p)) (q : PrimeSpectrum R₂),
+      algebraMap R₂ (Localization.AtPrime q.asIdeal) (φ₂ x) =
+        algebraMap (ZMod p) (Localization.AtPrime q.asIdeal) (x q))
+    {x : LocallyConstant (PrimeSpectrum R₁) (ZMod p)}
+    {y : LocallyConstant (PrimeSpectrum R₂) (ZMod p)}
+    (hy : ∀ q : PrimeSpectrum R₂, y q = x (PrimeSpectrum.comap ρ q)) :
+    φ₂ y = ρ (φ₁ x) := by
+  rw [eq_locallyConstantAlgHom_of_algebraMap_atPrime x (hφ₁ x),
+    eq_locallyConstantAlgHom_of_algebraMap_atPrime y (hφ₂ y),
+    map_locallyConstantAlgHom (RingHom.id (ZMod p)) ρ (ext_zmod _ _) x]
+  exact congrArg _ (LocallyConstant.ext hy)
 
 /-- For a `p`-adic test `c` with ring `R = c.ProdRing`, the natural map of `𝔽_p`-algebras from the
 locally constant functions `Spec R[1/p] → 𝔽_p` to the tilt `R♭`. A function is extended to
@@ -483,10 +525,13 @@ def locConstToTilt : genericTest ⋙ testIncl ⋙ locConstAlg ⟶ tilt ⋙ restr
         c.bijective_locConstAlg_map_algebraMap))
       fun _ ↦ ?restrict).inv ≫
     { app c := ConcreteCategory.ofHom (.mk'
-        (.codRestrict (.pi fun _ ↦ (φ c).comp (locConstAlg.map (ofHom (mk _))).1.1) (subring ..)
-          fun x n ↦ ?root) (map_smul _))
+        (.codRestrict
+          (.pi fun _ ↦ (φ c).comp (locConstAlg.map (ofHom (Ideal.Quotient.mk _))).1.1)
+          (subring ..) fun x n ↦ ?root) (map_smul _))
       naturality c d f := ?natural }
-  case restrict => exact (locConstAlg.map_commSq ⟨hom_ext (ext (mapGeneric_algebraMap _))⟩).w.symm
+  case restrict =>
+    exact (locConstAlg.map_commSq
+      ⟨CommRingCat.hom_ext (RingHom.ext (mapGeneric_algebraMap _))⟩).w.symm
   -- The constant sequence lies in the tilt, because `t ^ p = t` in `ZMod p`.
   case root => exact (map_pow (φ c) ..).symm.trans (congrArg _ (ext fun _ ↦ ZMod.pow_card _))
   case natural =>
@@ -505,20 +550,8 @@ def locConstToTilt : genericTest ⋙ testIncl ⋙ locConstAlg ⟶ tilt ⋙ restr
       exact PreTilt.coeff_map f.1 y n
     simp only [CommAlgCat.hom_comp, AlgHom.coe_comp, Function.comp_apply]
     rw [h_coeff]
-    refine toPiLocalization_injective _ (funext fun q ↦ .trans ?_
-      (Localization.localRingHom_to_map _ _ (quotientMap _ f.1 (by simp)) (comap_asIdeal ..) _))
-    let ρ := quotientMap (I := Ideal.span {(p : c.ProdRing)})
-      (Ideal.span {(p : d.ProdRing)}) f.toRingHom (by simp)
-    let r := PrimeSpectrum.comap ρ q
-    let L := Localization.localRingHom r.asIdeal q.asIdeal ρ (comap_asIdeal ..)
-    let restrict (a : PadicTest) := locConstAlg.map (CommRingCat.ofHom (Ideal.Quotient.mk
-      (Ideal.span ({(p : a.ProdRing)} : Set a.ProdRing))))
-    change algebraMap _ (Localization.AtPrime q.asIdeal)
-        (φ d (restrict d ((ringFunctor ⋙ locConstAlg).map f x))) =
-      L (algebraMap _ (Localization.AtPrime r.asIdeal) (φ c (restrict c x)))
-    refine (hφ d _ q).trans (.trans ?_ (congrArg L (hφ c _ r).symm))
-    let α := (L.comp (algebraMap (ZMod p) (Localization.AtPrime r.asIdeal)))
-    exact (DFunLike.congr_fun (ext_zmod α (algebraMap _ _)) _).symm
+    exact map_ringHom_of_locallyConstant (quotientMap _ f.toRingHom (by simp)) (hφ c) (hφ d)
+      fun _ ↦ rfl
 
 /-- The functor from test rings to `O♭`-algebras sending `A` to `O♭ ⊗_{𝔽_p} LC(A)`, where `LC(A)` is
 the ring of locally constant functions `Spec A → 𝔽_p`. -/
@@ -535,64 +568,25 @@ Suppose the map of tilts `f♭` kills the ideal `PadicTest.tiltNearZeros c I`, w
 elements `y` of the tilt `R♭` for which some `a ∈ I` has `g♭ y = 0` for every map of tests `g` out
 of `c` that makes `1 - a` a unit. Then the induced map `mapGeneric f` of generic rings kills `I`. -/
 lemma PadicTest.le_ker_of_tiltNearZeros_le_ker {d : PadicTest} (f : c ⟶ d)
-    (hf : c.tiltNearZeros I ≤ ker (tilt.map f).hom) : I ≤ ker (mapGeneric f) := by
-  -- Up to a unit `a` comes from some `r` in `c.ProdRing`, and it is enough that every `p ^ n`
-  -- divides `f r`. An idempotent `e` with `r ∣ e * p ^ n` and `p ^ n ∣ (1 - e) * r` lies in `I`;
-  -- its constant sequence lies in `c.tiltNearZeros I`, so `f e` vanishes modulo `p`, `1 - f e` is
-  -- a unit and `p ^ n ∣ f r`.
-  intro a ha
-  let ι : c.ProdRing →+* c.GenericRing := algebraMap c.ProdRing c.GenericRing
-  obtain ⟨r, hr⟩ : ∃ r : c.ProdRing, Associated (ι r) a := exists_associated_localization a
-  suffices h_zero : f.toRingHom r = 0 from
-    mem_of_dvd _ hr.dvd (by rw [mem_ker, mapGeneric_algebraMap, h_zero, map_zero])
-  refine eq_of_forall_pow_dvd_sub (p : d.ProdRing) fun n ↦ ?_
-  obtain ⟨e, he, h_dvd, h_dvd'⟩ :
-      ∃ e : c.ProdRing, IsIdempotentElem e ∧ r ∣ e * p ^ n ∧ (p : c.ProdRing) ^ n ∣ (1 - e) * r :=
-    c.isTest.isComparableRing r (p ^ n)
-  -- As `a ∣ r ∣ e * p ^ n` and `p` is a unit of `c.GenericRing`, the idempotent `e` lies in `I`.
-  have h_dvd_image : ι r ∣ ι e * ι p ^ n := by simpa only [map_mul, map_pow] using map_dvd ι h_dvd
-  have he_mem : ι e ∈ I := I.mem_of_dvd
-    (hr.dvd'.trans ((algebraMap_pow_isUnit (p : c.ProdRing) n).dvd_mul_right.mp h_dvd_image)) ha
-  -- The constant sequence `ε = (e, e, …)` lies in the tilt, as `e ^ p = e`, and it dies wherever
-  -- `1 - e` is a unit.
-  let ε : TiltRing c := ⟨fun _ ↦ e, fun _ ↦ congrArg _ (he.pow_eq (NeZero.ne p))⟩
-  have hε : ε ∈ c.tiltNearZeros I := by
-    refine ⟨ι e, he_mem, fun d' g hg ↦ ?_⟩
-    -- `1 - e` is idempotent, so its image is `1` where it is a unit, and then `g e = 0`.
-    have h_one : mapGeneric g (1 - ι e) = 1 := hg.mul_eq_left.mp ((he.map ι).one_sub.map _).eq
-    rw [_root_.map_sub, map_one, sub_eq_self, c.mapGeneric_algebraMap g e] at h_one
-    have h_kill : g.toRingHom e = 0 := d'.eq_zero_of_algebraMap_genericRing _ h_one
-    -- Every coordinate of `g♭ ε` is the class of `g e = 0`.
-    refine PreTilt.ext fun n ↦ ((PreTilt.coeff_map _ ε n).trans ?_).trans (map_zero _).symm
-    exact (ModP.map_mk p _ e).trans ((congrArg (Ideal.Quotient.mk _) h_kill).trans (map_zero _))
-  -- So `f♭ ε = 0`, and its zeroth coordinate says that `f e` vanishes modulo `p`.
-  have h_mod : f.toRingHom e ∈ Ideal.span {(p : d.ProdRing)} := eq_zero_iff_mem.mp <|
-    (ModP.map_mk p f.toRingHom e).symm.trans <| (PreTilt.coeff_map _ ε 0).symm.trans <|
-      (congrArg (PreTilt.coeff 0) (hf hε)).trans (map_zero _)
-  -- Then `f e` lies in the Jacobson radical, `1 - f e` is a unit, and `p ^ n ∣ (1 - f e) * f r`
-  -- gives `p ^ n ∣ f r`.
-  have h_unit : IsUnit (1 - f.toRingHom e) := by
-    simpa [neg_add_eq_sub] using Ring.mem_jacobson_iff.mp (HenselianRing.jac h_mod) (-1)
-  exact h_unit.dvd_mul_left.mp (by simpa using map_dvd f.toRingHom h_dvd')
+    (hf : c.tiltNearZeros I ≤ ker (tilt.map f).hom.toRingHom) :
+    I ≤ ker (mapGeneric f).toRingHom :=
+  PreTilt.le_ker_of_nearZeros_le_ker p (g := fun g : Σ d' : PadicTest, c ⟶ d' ↦ g.2.toRingHom)
+    (gLoc := fun g ↦ (mapGeneric g.2).toRingHom) (φ := fun g ↦ algebraMap g.1.ProdRing _)
+    (fun g ↦ RingHom.ext fun x ↦ (c.mapGeneric_algebraMap g.2 x).symm)
+    (fun g ↦ (injective_iff_map_eq_zero _).mpr g.1.eq_zero_of_algebraMap_genericRing)
+    (fun r n ↦ c.isTest.isComparableRing r (p ^ n)) (ψ := algebraMap d.ProdRing d.GenericRing)
+    (RingHom.ext fun x ↦ (c.mapGeneric_algebraMap f x).symm) inferInstance
+    ((c.nearZeros_eq I _).symm.le.trans hf)
 
 /-- For an ideal `I` of the generic ring `R[1/p]` of `c`, the quotient of the tilt `R♭` by the
 ideal `PadicTest.tiltNearZeros c I` is perfect. -/
 lemma PadicTest.perfectRing_quotient_tiltNearZeros :
     PerfectRing (TiltRing c ⧸ c.tiltNearZeros I) p := by
+  rw [tiltNearZeros, nearZeros_eq]
   -- The ideal is radical, since the kernel of a map to a reduced ring is radical.
-  have h_reduced : IsReduced (TiltRing c ⧸ c.tiltNearZeros I) := by
-    refine (isRadical_iff_quotient_reduced _).mp fun y hy_rad ↦ ?_
-    obtain ⟨n, a, ha, hy_pow⟩ : ∃ n : ℕ, ∃ a ∈ I, ∀ (d : PadicTest) (f : c ⟶ d),
-        IsUnit (mapGeneric f (1 - a)) → y ^ n ∈ ker (tilt.map f).hom := hy_rad
-    refine ⟨a, ha, fun d f hf ↦ ?_⟩
-    have : IsReduced (tilt.obj d) := isReduced_of_perfectRing (isPerfectTorsionFree_tilt d).left
-    exact isRadical_bot.comap _ ⟨n, hy_pow d f hf⟩
-  -- Every class is a `p`-th power, since the tilt itself is perfect.
-  refine perfectRing_of_pow_surjective natCast_eq_zero_of_algebra_oFlat fun z ↦ ?_
-  obtain ⟨y, rfl⟩ := Ideal.Quotient.mk_surjective z
-  obtain ⟨x, rfl⟩ : ∃ x : TiltRing c, x ^ p = y :=
-    c.isPerfectTorsionFree_tilt.left.bijective_frobenius.surjective y
-  exact ⟨Ideal.Quotient.mk _ x, (map_pow _ x p).symm⟩
+  exact Ideal.perfectRing_quotient_nearZeros p I _ fun g ↦
+    have : IsReduced (tilt.obj g.1) := isReduced_of_perfectRing (isPerfectTorsionFree_tilt g.1).left
+    isRadical_bot.comap _
 
 /-- Let `M` be an `O♭`-module and `J = PadicTest.tiltNearZeros c I`. Let `x ∈ R♭ ⊗_{O♭} M` have
 image zero in `(R♭ ⧸ J) ⊗ M`. Then the same holds for `x` and the maps `g♭ ⊗ M`, `g♭` the map of
@@ -601,18 +595,9 @@ lemma PadicTest.mem_nearZeros_of_rTensor_eq_zero (M : ModuleCat OFlat) (x : Tilt
     (hx : (mkₐ OFlat (c.tiltNearZeros I)).toLinearMap.rTensor M x = 0) :
     x ∈ c.nearZeros I fun {d : PadicTest} (f : c ⟶ d) ↦
       ((tilt ⋙ tensorCoeff M).map f).hom.ker := by
-  let J : Submodule OFlat (TiltRing c) := (c.tiltNearZeros I).restrictScalars OFlat
-  -- By right exactness `x` is a sum of tensors `y ⊗ m` with `y` in `J`. The set is written in the
-  -- form used by `range_map_eq_span_tmul`.
-  have h_span : x ∈ Submodule.span OFlat
-      {t : TiltRing c ⊗[OFlat] M | ∃ (y : J) (m : M), J.subtype y ⊗ₜ LinearMap.id m = t} :=
-    (range_map_eq_span_tmul ..).le ((rTensor_mkQ M J).le hx)
-  -- Each `y ⊗ m` with `y ∈ J` dies along the maps along which `y` dies.
-  refine mem_span.mp h_span _ ?_
-  rintro _ ⟨⟨y, a, ha, hy⟩, m, rfl⟩
-  refine ⟨a, ha, fun d f hf ↦ ?_⟩
-  -- The map `f♭ ⊗ M` sends `y ⊗ m` to `f♭ y ⊗ m = 0`.
-  exact (congrArg (fun z : tilt.obj d ↦ z ⊗ₜ[OFlat] m) (hy d f hf)).trans (zero_tmul _ m)
+  rw [tiltNearZeros, nearZeros_eq] at hx; rw [nearZeros_eq]
+  exact Ideal.ker_rTensor_mkₐ_nearZeros_le (k := OFlat) (M := M) I
+    (fun g : Σ d, c ⟶ d ↦ (mapGeneric g.2).toRingHom) (fun g ↦ (tilt.map g.2).hom) hx
 
 end
 
@@ -625,7 +610,7 @@ lemma tiltTheory_supp {p : ℕ} (Ω : Type) [CommRing Ω] [InvertsPrime Ω p]
     [Algebra Ω ℂ_[p]] (M : ModuleCat OFlat)
     (ac : IsAcyclicOnPerfect (moduleCoeff (tensorCoeff M))) (c : PadicTest)
     (I : Ideal c.GenericRing) :
-    let J : Ideal (TiltRing c) := c.nearZeros I fun f ↦ ker (tilt.map f).hom
+    let J : Ideal (TiltRing c) := c.nearZeros I fun f ↦ ker (tilt.map f).hom.toRingHom
     let q : tilt.obj c ⟶ CommAlgCat.of OFlat (c.TiltRing ⧸ J) := CommAlgCat.ofHom (mkₐ OFlat J)
     (Function.Surjective ((moduleCoeff (tensorCoeff M)).map q) → ∀ n : ℕ,
       Function.Surjective (H.map (tilt ⋙ moduleCoeff (tensorCoeff M))
@@ -645,7 +630,7 @@ lemma tiltTheory_supp {p : ℕ} (Ω : Type) [CommRing Ω] [InvertsPrime Ω p]
       exact ConcreteCategory.congr_hom hg y)
     (fun f g hg ↦ (map_eq_bot_iff_le_ker _).2 <| c.le_ker_of_tiltNearZeros_le_ker I f fun y hy ↦
       RingHom.mem_ker.mpr <| (ConcreteCategory.congr_hom hg y).symm.trans
-        (mk_ker.ge.trans (ker_le_comap (K := ker g.hom) _) hy))
+        (mk_ker.ge.trans (ker_le_comap (K := ker g.hom.toRingHom) _) hy))
     (@ac (CommAlgCat.of OFlat (c.TiltRing ⧸ J)) (c.perfectRing_quotient_tiltNearZeros I))
 
 /-- The theory (`New.Variety.Theory`, for the prime `ℓ = p`) on `p`-adic tests along `R ↦ R[1/p]`
@@ -669,7 +654,7 @@ def tiltTheory {p : ℕ} (Ω : Type) [CommRing Ω] [InvertsPrime Ω p] [Algebra 
     zariski_descent :=
       letI : EmbeddedInQpBar p ℚ := {}
       hasZariskiDescent_genericOver (k := ℚ) (𝟭 PadicTest)
-        ⟨exists_isQuotientByElem, fun f g hfg ↦ (bijective_prod_tilt f g hfg).map_prod
+        ⟨exists_quotient, fun f g hfg ↦ (bijective_prod_tilt f g hfg).map_prod
           (moduleCoeff (MonoidalCategory.tensorRight M) ⋙ forget AddCommGrpCat)⟩
     -- By `h_supp` it is enough that `R♭ ⊗ M → (R♭ ⧸ J) ⊗ M` is onto.
     restrict_surjective c I :=

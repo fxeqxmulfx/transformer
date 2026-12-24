@@ -1,11 +1,16 @@
 module
 
+import TauCeti.NumberTheory.NumberField.Global.Adeles.Denominator
+import TauCeti.NumberTheory.NumberField.Global.Adeles.GeneralizedIndex
+import TauCeti.RingTheory.NormTrace.Pi
+public import TauCeti.RingTheory.Norm.Units
 public import TauCeti.RingTheory.DedekindDomain.AdicValuation.ResidueField
+import TauCeti.NumberTheory.LocalField.Haar.AdicCompletion
+import TauCeti.NumberTheory.NumberField.Countable
 import TauCeti.NumberTheory.NumberField.Global.Adeles.FiniteBaseChange
 import TauCeti.NumberTheory.NumberField.Global.Ideles.Norm.Compatibility
 import TauCeti.NumberTheory.NumberField.Global.Ideles.Norm.Open
-import TauCeti.NumberTheory.NumberField.Countable
-import TauCeti.NumberTheory.NumberField.Global.Places.HaarCharacter
+import TauCeti.NumberTheory.NumberField.Global.Ideles.Norm.Range
 import TauCeti.NumberTheory.NumberField.Global.Places.PowerClasses
 import TauCeti.RingTheory.DedekindDomain.FiniteAdeleRing.Haar
 import TauCeti.RingTheory.NormTrace.BaseChange
@@ -228,7 +233,7 @@ lemma isValuationPair_Ô : IsValuationPair (Ô E) := by
   -- so at each place it has the larger of the two valuations.
   intro a b
   let S : Set (FinPlace E) := {w | v (a w) ≤ v (b w)}
-  have h_idem : idem S * idem S = idem S := DFunLike.ext _ _ fun w ↦ by simp [idem_apply]
+  have h_idem : idem S * idem S = idem S := idem_mul_self S
   have h_le (w : FinPlace E) :
       v (a w) ≤ v ((a - idem S * (a - b)) w) ∧ v (b w) ≤ v ((a - idem S * (a - b)) w) := by
     by_cases hw : v (a w) ≤ v (b w) <;> simp [S, hw, le_of_not_ge]
@@ -276,15 +281,37 @@ lemma genIndex_eq_inv_finIdeleAbs (a : (𝔸f E)ˣ) : genIndex a.val = (finIdele
   -- Each local normalised absolute value agrees with Mathlib's norm `‖a_w‖` on `E_w`,
   -- so the finite product is `finIdeleAbs a`.
   refine (NNReal.toRealHom.toMonoidHom.map_finprod_of_injective NNReal.coe_injective _).trans ?_
-  exact finprod_congr fun w ↦ by
-    simpa using w.coe_normalizedAbsoluteValue_adicCompletion (a.val w)
+  exact finprod_congr fun w ↦ by simp
+
+/-- The generalised Haar index of a finite idele is the absolute norm of its fractional ideal. -/
+lemma genIndex_eq_absNorm_ideleDivisor (x : (𝔸f E)ˣ) :
+    genIndex x.val = (FractionalIdeal.absNorm (ideleDivisor x).val : ℝ) := by
+  -- On an integral idele both sides count the quotient by the ideal it generates.
+  have h_integral (y : (𝔸f E)ˣ) (hy : y.val ∈ Ô E) :
+      genIndex y.val = (FractionalIdeal.absNorm (ideleDivisor y).val : ℝ) := by
+    rw [genIndex_eq_card isOpen_Ô isCompact_Ô hy y.isUnit, absNorm_ideleDivisor_eq_cardQuot y hy]
+    norm_cast
+  -- Clear denominators by an integral idele whose index is nonzero.
+  obtain ⟨m, hm, hmx⟩ := NumberField.FiniteAdeleRing.exists_natCast_mul_mem_integralAdeles x.val
+  let u := (isUnit_natCast_finAdele (E := E) hm).unit
+  have hu : u.val ∈ Ô E := by simp [u]
+  have hux := h_integral (u * x) (by
+    simpa only [u, Units.val_mul, IsUnit.unit_spec] using (show (m : 𝔸f E) * x.val ∈ Ô E from hmx))
+  rw [Units.val_mul, map_mul, map_mul, Units.val_mul, map_mul, Rat.cast_mul, ← h_integral u hu]
+    at hux
+  exact mul_left_cancel₀ (u.isUnit.map genIndex).ne_zero hux
+
+/-- The module of a finite idele is the inverse absolute norm of its fractional ideal. -/
+lemma finIdeleAbs_eq_inv_absNorm_ideleDivisor (x : (𝔸f E)ˣ) :
+    finIdeleAbs x = (FractionalIdeal.absNorm (ideleDivisor x).val : ℝ)⁻¹ := by
+  rw [← genIndex_eq_absNorm_ideleDivisor, genIndex_eq_inv_finIdeleAbs, inv_inv]
 
 /-- The generalised index `genIndex` of an element of `E_wˣ`, the inverse of the factor by which it
 scales Haar measure on `E_w`, is the inverse of its absolute value. -/
 lemma genIndex_eq_inv_norm (a : (LocField w)ˣ) : genIndex a.val = ‖a.val‖⁻¹ := by
   -- `genIndex` is the inverse of `distribHaarChar` on `E_w`, which Tau Ceti identifies with
   -- Mathlib's norm `‖a‖₊` on the completion `E_w`.
-  rw [genIndex_eq_inv_distribHaarChar, w.distribHaarChar_adicCompletion, coe_nnNorm]
+  rw [genIndex_eq_inv_distribHaarChar, w.distribHaarChar_adicCompletion_eq_nnnorm, coe_nnNorm]
 
 /-! ### Linear maps and Haar measure -/
 
@@ -314,11 +341,7 @@ lemma volume_map_mulVec_adele (a : GL n (𝔸 E)) :
   let rFin : ℝ := ∏ᶠ w : FinPlace E, ‖a.val.det.2 w‖
   let L : (n → InfinitePlace E → ℂ) ≃ₗ[ℝ] _ := aInf.toLin.toLinearEquiv.restrictScalars ℝ
   have h_norm (z : InfinitePlace E → ℂ) : Algebra.norm ℝ z = ∏ w, ‖z w‖ ^ 2 := by
-    -- multiplication by `z` acts on each copy of `ℂ` separately
-    change LinearMap.det (LinearMap.pi fun w ↦ LinearMap.mul ℝ ℂ (z w) ∘ₗ LinearMap.proj w) = _
-    rw [det_pi]
-    exact Finset.prod_congr rfl fun w _ ↦
-      (Algebra.norm_complex_apply (z w)).trans (Complex.sq_norm (z w)).symm
+    simp [TauCeti.Algebra.norm_pi, Algebra.norm_complex_apply, Complex.sq_norm]
   have h_det : LinearMap.det L.toLinearMap = rInf := by
     change LinearMap.det ((toLin' (a.val.map (RingHom.fst _ (𝔸f E)))).restrictScalars ℝ) = rInf
     rw [det_restrictScalars, det_toLin', h_norm, ← RingHom.mapMatrix_apply, ← RingHom.map_det]
@@ -451,7 +474,7 @@ open scoped FiniteAdeleExtension in
 @[simp]
 lemma adeleNorm_algebraMap (x : L) : adeleNorm K L x = Algebra.norm K x := by
   have h_extension : finAdeleIncl K L = finiteAdeleExtension (𝓞 K) K (𝓞 L) L :=
-    eq_finiteAdeleExtension_of_continuous (𝓞 K) K (𝓞 L) L (continuous_adeleMap _) (by simp)
+    DFunLike.coe_injective (adeleMap_eq_of_continuous (algebraMap K L) _)
   unfold adeleNorm adeleAlgebra
   rw [h_extension, ← algebraMap_finiteAdeleExtensionAlgebra, toAlgebra_algebraMap]
   -- Under scalar extension the diagonal image of `x` is `1 ⊗ x`.
@@ -470,7 +493,6 @@ private lemma finIdeleAbs_eq_ideleNorm {F : Type*} [Field F] [NumberField F] (x 
       (IdeleGroup.ofFiniteIdele (𝓞 F) F x) : NNReal) : ℝ) := by
   rw [TauCeti.GlobalNumberFields.coe_ideleNorm, finIdeleAbs_apply]
   simp
-  rfl
 
 /-- For `a` a finite adele of `K`, the norm to `K` of its image in the adeles of `L` is
 `a ^ [L : K]`. -/
@@ -494,6 +516,28 @@ noncomputable def localNorm (w : FinPlace L) : (LocField w)ˣ →* (LocField (Fi
 
 variable {K L}
 
+/-- Taking the finite part of a relative idèle norm gives the norm of the finite part. -/
+private lemma toFiniteIdele_ideleNormMap (z : IdeleGroup (𝓞 L) L) :
+    IdeleGroup.toFiniteIdele (𝓞 K) K (TauCeti.GlobalNumberFields.ideleNormMap K L z) =
+      (IdeleGroup.toFiniteIdele (𝓞 L) L z).map (adeleNorm K L) := by
+  apply Units.ext
+  simpa only [IdeleGroup.coe_toFiniteIdele, TauCeti.GlobalNumberFields.coe_ideleNormMap,
+    TauCeti.GlobalNumberFields.adeleNorm_snd, Units.coe_map]
+    using (adeleNorm_eq_finiteAdeleNorm K L z.val.2).symm
+
+open scoped AdicCompletionExtension in
+/-- A finite idèle supported at w has norm supported at the place below w, with the local
+field norm as its value there. -/
+private lemma map_adeleNorm_locIdele_of_liesOver (v : FinPlace K) (w : FinPlace L)
+    [w.asIdeal.LiesOver v.asIdeal] (y : (LocField w)ˣ) :
+    (locIdele w y).map (adeleNorm K L) = locIdele v (TauCeti.Algebra.normUnits (LocField v) y) := by
+  apply Units.ext
+  simpa only [toFiniteIdele_ideleNormMap, IdeleGroup.toFiniteIdele_ofAdicCompletion, Units.coe_map,
+    IsDedekindDomain.FiniteAdeleRing.coe_unitsOfAdicCompletion_apply,
+    ofAdicCompletion_eq_locIdele_val]
+    using congrArg (fun z ↦ (IdeleGroup.toFiniteIdele (𝓞 K) K z).val)
+      (TauCeti.GlobalNumberFields.ideleNormMap_ofAdicCompletion v w y)
+
 open scoped AdicCompletionExtension in
 /-- Let `k` be a number field below `K` and `u` the place of `k` below `w`. The completion `K_w` is
 finite over `k_u`, along `New.locMap`, the map of completions induced by `k → K`, and the local norm
@@ -507,27 +551,15 @@ lemma IsPlaceOver.finite_and_localNorm_eq_norm {K : Type} [Field K] [NumberField
   classical
   let u := w.below k
   let _ : w.asIdeal.LiesOver u.asIdeal := ⟨rfl⟩
-  let P (a : Algebra (LocField u) (LocField w)) : Prop :=
-    letI := a
-    Module.Finite (LocField u) (LocField w) ∧
-      ∀ y : (LocField w)ˣ, localNorm k w y = y.map (Algebra.norm (LocField u))
-  have h_alg : (locMap (algebraMap k K) (rfl : w.comap (algebraMap k K) = u)).toAlgebra =
-      IsDedekindDomain.HeightOneSpectrum.adicCompletionExtensionAlgebra k K u w := by
-    refine Algebra.algebra_ext _ _ fun x ↦ ?_
-    rw [RingHom.algebraMap_toAlgebra,
-      IsDedekindDomain.HeightOneSpectrum.algebraMap_adicCompletionExtensionAlgebra]
-    exact RingHom.congr_fun
-      (IsDedekindDomain.HeightOneSpectrum.eq_adicCompletionExtension_of_continuous k K u w
-        (continuous_locMap _ _) (fun z ↦ locMap_algebraMap _ _ z)) x
-  change P _
-  rw [h_alg]
-  refine ⟨inferInstance, fun y ↦ Units.ext ?_⟩
-  change adeleNorm k K (locIdele w y).val u = Algebra.norm (LocField u) y.val
-  rw [adeleNorm_eq_finiteAdeleNorm, TauCeti.GlobalNumberFields.finiteAdeleNorm_apply,
-    finprod_eq_single _ ⟨w, inferInstance⟩]
-  · rw [locIdele_apply_self]
-  · rintro ⟨v, hv⟩ hne
-    rw [locIdele_apply_of_ne (fun h ↦ hne (Subtype.ext h)), map_one]
+  -- Both algebra structures come from the same map of completions.
+  have h_map := IsDedekindDomain.HeightOneSpectrum.eq_adicCompletionExtension_of_continuous
+    k K u w (continuous_locMap (algebraMap k K) rfl) (fun z ↦ locMap_algebraMap _ _ z)
+  rw [← IsDedekindDomain.HeightOneSpectrum.algebraMap_adicCompletionExtensionAlgebra] at h_map
+  rw [congrArg RingHom.toAlgebra h_map, toAlgebra_algebraMap]
+  refine ⟨inferInstance, fun y ↦ ?_⟩
+  change ideleAt u ((locIdele w y).map (adeleNorm k K)) = _
+  rw [map_adeleNorm_locIdele_of_liesOver u w y, ideleAt_locIdele]
+  exact Units.ext (TauCeti.Algebra.coe_normUnits _ y)
 
 /-- Shows that `adeleNorm K L y` lies in `Ô K` whenever `y ∈ Ô L`. -/
 lemma adeleNorm_mem_Ô {y : 𝔸f L} (hy : y ∈ Ô L) : adeleNorm K L y ∈ Ô K := by
@@ -541,16 +573,9 @@ lemma adeleNorm_mem_Ô {y : 𝔸f L} (hy : y ∈ Ô L) : adeleNorm K L y ∈ Ô 
 at every other place. -/
 lemma adeleNorm_locIdele (w : FinPlace L) (y : (LocField w)ˣ) :
     (locIdele w y).map (adeleNorm K L) = locIdele (FinPlace.below K w) (localNorm K w y) := by
-  ext v : 2
-  by_cases hv : v = w.below K
-  · subst hv
-    simp [localNorm, ideleAt]
-  · -- Away from the place below `w`, every local factor of the norm is one.
-    rw [Units.coe_map, adeleNorm_eq_finiteAdeleNorm,
-      TauCeti.GlobalNumberFields.finiteAdeleNorm_apply, locIdele_apply_of_ne hv]
-    refine finprod_eq_one_of_forall_eq_one fun u ↦ ?_
-    have hne : u.val ≠ w := fun h ↦ hv (h ▸ IsDedekindDomain.HeightOneSpectrum.ext u.property.over)
-    rw [locIdele_apply_of_ne hne, map_one]
+  let _ : w.asIdeal.LiesOver (w.below K).asIdeal := ⟨rfl⟩
+  change (locIdele w y).map _ = locIdele _ (ideleAt _ ((locIdele w y).map _))
+  rw [map_adeleNorm_locIdele_of_liesOver (w.below K) w y, ideleAt_locIdele]
 
 variable (K L) in
 /-- The norm group in the finite ideles of a number field is open. -/
@@ -565,10 +590,10 @@ lemma isOpen_range_finite_idele_norm :
   -- The finite part of a full norm is the norm of the finite part.
   refine Subgroup.isOpen_mono ?_ hU
   rintro x ⟨z, hz⟩
-  refine ⟨NumberField.IdeleGroup.toFiniteIdele (𝓞 L) L z, Units.ext ?_⟩
-  change adeleNorm K L _ = x.val
-  rw [adeleNorm_eq_finiteAdeleNorm]
-  simpa using congrArg (fun a : NumberField.IdeleGroup (𝓞 K) K ↦ a.val.2) hz
+  refine ⟨IdeleGroup.toFiniteIdele (𝓞 L) L z, ?_⟩
+  change TauCeti.GlobalNumberFields.ideleNormMap K L z = IdeleGroup.ofFiniteIdele (𝓞 K) K x at hz
+  simpa only [toFiniteIdele_ideleNormMap, IdeleGroup.toFiniteIdele_ofFiniteIdele] using
+    congrArg (IdeleGroup.toFiniteIdele (𝓞 K) K) hz
 
 /-- If every component of the finite idele `y` of `L` is a unit of the local integers, that is, `y`
 is in `idelesUnitOff ∅`, then every component of its norm to `K` has valuation `1`. -/
@@ -617,20 +642,38 @@ namespace New
 variable {K L : Type*} [Field K] [NumberField K] [Field L] [NumberField L] [Algebra K L]
   {w : FinPlace L}
 
+/-- On a purely finite idele `y`, the idele norm from `L` to `K` acts on the finite part by
+`adeleNorm K L` and is `1` at the infinite places. -/
+private lemma ideleNormMap_ofFiniteIdele (y : (𝔸f L)ˣ) :
+    TauCeti.GlobalNumberFields.ideleNormMap K L (IdeleGroup.ofFiniteIdele (𝓞 L) L y) =
+      IdeleGroup.ofFiniteIdele (𝓞 K) K (Units.map (adeleNorm K L) y) := by
+  apply Units.ext
+  apply Prod.ext
+  · simp [TauCeti.GlobalNumberFields.coe_ideleNormMap]
+  · simpa using congrArg Units.val
+      (toFiniteIdele_ideleNormMap (K := K) (IdeleGroup.ofFiniteIdele (𝓞 L) L y))
+
+variable (w) in
+open scoped TensorProduct in
+/-- Let `v` be the place of `K` below `w`. For a unit `y` of `L_w`, its local norm lies in the
+range of the norm map `normUnits` from the units of `K_v ⊗[K] L` to the units of `K_v`. -/
+lemma localNorm_mem_range_normUnits (y : (LocField w)ˣ) :
+    localNorm K w y ∈ (TauCeti.Algebra.normUnits (LocField (w.below K))
+      (S := (LocField (w.below K)) ⊗[K] L)).range := by
+  have h := TauCeti.GlobalNumberFields.mem_range_normUnits_ideleFiniteCoord_ideleNormMap K L
+    (IdeleGroup.ofFiniteIdele (𝓞 L) L (locIdele w y)) (w.below K)
+  have h_proj (a : (𝔸f K)ˣ) :
+      IsDedekindDomain.FiniteAdeleRing.unitsProj K (w.below K) a = ideleAt (w.below K) a :=
+    Units.ext (IsDedekindDomain.FiniteAdeleRing.coe_unitsProj_apply (w.below K) a)
+  rw [ideleNormMap_ofFiniteIdele,
+    IsDedekindDomain.HeightOneSpectrum.ideleFiniteCoord_ofFiniteIdele, h_proj] at h
+  simpa only [localNorm, MonoidHom.comp_apply] using h
+
 /-- The norm from `L` to `K` keeps the module `New.finIdeleAbs`, the product of the normalised
 absolute values of the components, of a finite idele. -/
 lemma finIdeleAbs_adeleNorm (y : (𝔸f L)ˣ) :
     finIdeleAbs (Units.map (adeleNorm K L) y) = finIdeleAbs y := by
-  have h_norm : TauCeti.GlobalNumberFields.ideleNormMap K L
-      (IdeleGroup.ofFiniteIdele (𝓞 L) L y) =
-      IdeleGroup.ofFiniteIdele (𝓞 K) K (Units.map (adeleNorm K L) y) := by
-    apply Units.ext
-    apply Prod.ext
-    · simp [TauCeti.GlobalNumberFields.coe_ideleNormMap]
-    · simpa only [TauCeti.GlobalNumberFields.coe_ideleNormMap,
-        TauCeti.GlobalNumberFields.adeleNorm_snd, IdeleGroup.coe_ofFiniteIdele, Units.coe_map]
-        using (adeleNorm_eq_finiteAdeleNorm K L y.val).symm
-  rw [finIdeleAbs_eq_ideleNorm, finIdeleAbs_eq_ideleNorm, ← h_norm,
+  rw [finIdeleAbs_eq_ideleNorm, finIdeleAbs_eq_ideleNorm, ← ideleNormMap_ofFiniteIdele (K := K) y,
     TauCeti.GlobalNumberFields.ideleNorm_ideleNormMap]
 
 /-- The local norm from `L_w` to the completion of `K` at the place below `w` keeps the normalised

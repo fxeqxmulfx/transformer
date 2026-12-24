@@ -1,5 +1,6 @@
 module
 
+import TauCeti.LinearAlgebra.Eigenspace.JointEigenvector.Interpolation
 import TauCeti.RepresentationTheory.AsAlgebraHom
 public import Lib.Adelic.TraceFormula.LevelAlgebra
 public import New.UpperBound.Objects.Rows
@@ -50,8 +51,8 @@ variable {E n : Type} [Field E] [NumberField E] [NumberField.IsCMField E] [Finty
   [DecidableEq n] {S : Set (FinPlace E)}
 
 /-- A vector has level `K` (with trivial character) if and only if every element of `K` fixes it. -/
-lemma mem_levelSpace_iff_forall_apply_eq {G M : Type*} [Group G] [AddCommGroup M] [Module ℂ M]
-    {ρ : Representation ℂ G M} {K : Subgroup G} {y : M} :
+lemma mem_levelSpace_iff_forall_apply_eq {A G M : Type*} [CommSemiring A] [Group G]
+    [AddCommMonoid M] [Module A M] {ρ : Representation A G M} {K : Subgroup G} {y : M} :
     y ∈ levelSpace ρ K ↔ ∀ k ∈ K, ρ k y = y := by simp
 
 /-- Let `G_f = Gf E n` be the finite adelic unitary group over the CM field `E` in the variables
@@ -59,9 +60,9 @@ indexed by `n`, let `S` be a set of finite places of `E`, and let `H = trivialOn
 subgroup of the elements with component `1` at the places of `S`. In every representation `ρ` of
 `G_f`, an element `a` of the group algebra of `H` commutes with the action of each `k` that is
 supported at the places of `S` and their conjugates. -/
-lemma commute_asAlgebraHom_mapDomain_trivialOn {W : Type} [AddCommGroup W] [Module ℂ W]
-    (ρ : Representation ℂ (Gf E n) W) {k : Gf E n} (hk : k ∈ supportedOn n S)
-    (a : ℂ[trivialOn n S]) :
+lemma commute_asAlgebraHom_mapDomain_trivialOn {A W : Type*} [CommRing A] [AddCommGroup W]
+    [Module A W] (ρ : Representation A (Gf E n) W) {k : Gf E n} (hk : k ∈ supportedOn n S)
+    (a : A[trivialOn n S]) :
     Commute (ρ k) (ρ.asAlgebraHom (mapDomain (trivialOn n S).subtype a)) := by
   rw [asAlgebraHom_mapDomain]
   exact Representation.commute_asAlgebraHom_of_forall_commute _
@@ -70,17 +71,17 @@ lemma commute_asAlgebraHom_mapDomain_trivialOn {W : Type} [AddCommGroup W] [Modu
 /-- Let `G_f = Gf E n` be the finite adelic unitary group over the CM field `E` in the variables
 indexed by `n`, `S` a set of finite places of `E`, and `H = trivialOn n S` the subgroup of the
 elements with component `1` at the places of `S`. Let `J` be a subgroup of the maximal compact group
-`K₀ = stdLevel E n` that contains `K₀ ∩ H`. If an element `a` of `ℂ[H]` keeps the vectors fixed by
-`K₀ ∩ H` in every representation of `H`, then its image in `ℂ[G_f]` keeps the vectors fixed by `J`
-in every representation of `G_f`. -/
-lemma mapDomain_mem_universalLevelAlgebra {J : Subgroup (Gf E n)} (hJ_le : J ≤ stdLevel E n)
-    (hJ_ge : stdLevel E n ⊓ trivialOn n S ≤ J) {a : ℂ[trivialOn n S]}
-    (ha : a ∈ universalLevelAlgebra ℂ ((stdLevel E n).subgroupOf (trivialOn n S))) :
-    mapDomain (trivialOn n S).subtype a ∈ universalLevelAlgebra ℂ J := by
+`K₀ = stdLevel E n` that contains `K₀ ∩ H`. If an element `a` of `A[H]` keeps the vectors fixed by
+`K₀ ∩ H` in every representation of `H` over a commutative ring `A`, then its image in `A[G_f]`
+keeps the vectors fixed by `J` in every representation of `G_f`. -/
+lemma mapDomain_mem_universalLevelAlgebra {A : Type*} [CommRing A] {J : Subgroup (Gf E n)}
+    (hJ_le : J ≤ stdLevel E n) (hJ_ge : stdLevel E n ⊓ trivialOn n S ≤ J) {a : A[trivialOn n S]}
+    (ha : a ∈ universalLevelAlgebra A ((stdLevel E n).subgroupOf (trivialOn n S))) :
+    mapDomain (trivialOn n S).subtype a ∈ universalLevelAlgebra A J := by
   refine mem_universalLevelAlgebra.2 fun W _ _ ρ ↦ mem_levelAlgebra.2 fun y hy ↦
     mem_levelSpace_iff_forall_apply_eq.2 fun k hk ↦ ?_
   rw [mem_levelSpace_iff_forall_apply_eq] at hy
-  set T : End ℂ W := ρ.asAlgebraHom (mapDomain (trivialOn n S).subtype a) with hT
+  set T : End A W := ρ.asAlgebraHom (mapDomain (trivialOn n S).subtype a) with hT
   -- Split `k ∈ J` as `u v` with `u` at `S` and `v ∈ K₀ ∩ H`; then `v` and `u` lie in `J`.
   obtain ⟨u, hu, v, hv, rfl, h_int⟩ := exists_supportedOn_mul_trivialOn S k
   have hv_int : v ∈ stdLevel E n := (h_int (hJ_le hk)).right
@@ -131,40 +132,42 @@ embedding `ofSplitPlace` of `GL(E_w)` in the finite adelic unitary group `G_f`, 
 and `star w`, has its image in the group `G^M = D.offLevelGroup` of the elements that are `1` at
 every chosen place. -/
 lemma IsSplitOffLevel.ofSplitPlace_mem {D : Data P} {w : FinPlace D.E} (hw : D.IsSplitOffLevel w)
-    (g : GL D.RowIndex (LocField w)) : ofSplitPlace hw.isSplit g ∈ D.offLevelGroup := by
-  obtain ⟨hw_off, hw_star_off⟩ : w ∉ Set.range D.chosenPlace ∧ star w ∉ Set.range
-    D.chosenPlace := by
-    simpa only [Set.mem_union, Set.mem_preimage, not_or] using hw.notMem_conjClosure
-  exact mem_trivialOn.2 fun u hu ↦ atPlace_ofSplitPlace_of_ne hw.isSplit g
-    (ne_of_mem_of_not_mem hu hw_off) fun h_eq ↦ hw_star_off (by simpa [← h_eq] using hu)
+    (g : GL D.RowIndex (LocField w)) : ofSplitPlace hw.isSplit g ∈ D.offLevelGroup :=
+  supportedOn_singleton_le_trivialOn hw.notMem_conjClosure
+    (ofSplitPlace_mem_supportedOn hw.isSplit g)
+
+section SplitOffLevel
+
+variable {w : FinPlace D.E} (hw : D.IsSplitOffLevel w)
+include hw
 
 /-- If `w` is split and not above `M`, the forms of principal level are spherical at `w`, that is,
 fixed by the part of `K₀` supported at `w` and its conjugate. -/
-lemma principalForms_le_sphericalAt {w : FinPlace D.E} (hw : D.IsSplitOffLevel w) :
+lemma principalForms_le_sphericalAt :
     D.principalForms V ≤ sphericalAt (V.formRep (typeKernel D.paramW s)) w :=
   levelSpace_anti (maxCompactAt_le_levelOf hw.notMem_conjClosure)
 
 /-- Let `w` be a split place such that neither it nor its conjugate is a chosen place above the
 level `M`. The Hecke operator `T_{w,i}` keeps the forms of principal level on `V`. -/
-lemma heckeSplit_mem_principalForms {w : FinPlace D.E} (hw : D.IsSplitOffLevel w) (i : ℕ)
-    {y : V.Form (typeKernel D.paramW s)} (hy : y ∈ D.principalForms V) :
+lemma heckeSplit_mem_principalForms (i : ℕ) {y : V.Form (typeKernel D.paramW s)}
+    (hy : y ∈ D.principalForms V) :
     heckeSplit (V.formRep (typeKernel D.paramW s)) hw.isSplit i y ∈ D.principalForms V :=
   heckeSplit_mem_levelSpace hw.isSplit i (D.principalForms_le_sphericalAt V hw hy)
     levelOf_le_stdLevel hy
 
 /-- The restriction of the Hecke operator `T_{w,i}` to the forms of principal level on `V`, at a
 split place `w` such that neither it nor its conjugate is a chosen place above the level `M`. -/
-def principalHeckeSplit {w : FinPlace D.E} (hw : D.IsSplitOffLevel w) (i : ℕ) :
-    End ℂ (D.principalForms V) :=
+def principalHeckeSplit (i : ℕ) : End ℂ (D.principalForms V) :=
   (heckeSplit (V.formRep (typeKernel D.paramW s)) hw.isSplit i).restrict
     fun _ hy ↦ D.heckeSplit_mem_principalForms V hw i hy
 
 /-- The restriction `D.principalHeckeSplit V hw i` of `T_{w,i}` to the forms of principal level
 acts on a form `y` as `T_{w,i}` does. -/
-lemma coe_principalHeckeSplit_apply {w : FinPlace D.E} (hw : D.IsSplitOffLevel w) (i : ℕ)
-    (y : D.principalForms V) :
+lemma coe_principalHeckeSplit_apply (i : ℕ) (y : D.principalForms V) :
     (D.principalHeckeSplit V hw i y).val =
       heckeSplit (V.formRep (typeKernel D.paramW s)) hw.isSplit i y := rfl
+
+end SplitOffLevel
 
 /-- The spherical elements away from `M`: the elements of the group algebra of
 `G^M = D.offLevelGroup` that keep the vectors fixed by the principal level `J_M = D.chosenLevel` in
@@ -218,10 +221,6 @@ variable {D}
 /-- The scalar multiple `c • T` of a family of operators acts on `V` as `c • T V`. -/
 @[simp] lemma smul_apply (c : ℂ) (T : D.OperatorFamily) :
     HSMul.hSMul (β := D.OperatorFamily) c @T V = c • T V := rfl
-
-/-- The difference of two families of operators acts on `V` as the difference `S V - T V`. -/
-@[simp] lemma sub_apply (S T : D.OperatorFamily) :
-    HSub.hSub (α := D.OperatorFamily) @S @T V = S V - T V := rfl
 
 end OperatorFamily
 
@@ -352,7 +351,6 @@ lemma hasHeckePolynomial_of_mem_eigenPart {p : FinPlace D.E × ℕ → ℂ} {y :
   hasHeckePolynomial_of_heckeSplit (D.principalForms_le_sphericalAt V hw y.prop) fun i ↦ by
     rw [← D.coe_heckeOperator_apply V hw, (D.mem_eigenPart V).1 hy, coe_smul]
 
-
 open scoped Classical in
 /-- For an eigensystem `q` and a finite set `F` of eigensystems, one member `T` of the Hecke algebra
 is, on all `V`, the identity on the forms with eigensystem `q` and zero on those with an eigensystem
@@ -361,35 +359,14 @@ lemma exists_hecke_proj_eigenPart (q : FinPlace D.E × ℕ → ℂ) (F : Finset 
     ∃ T : D.heckeAlgebra, ∀ d ∈ insert q F,
       ∀ {s : D.RowIndex → ℤˣ} {V : Space D.E D.RowIndex s}, ∀ y ∈ D.eigenPart V d,
         T.val V y = if d = q then y else 0 := by
-  induction F using Finset.induction with
-  | empty =>
-    refine ⟨1, fun d hd s V y _ ↦ ?_⟩
-    rw [insert_empty_eq, Finset.mem_singleton] at hd
-    rw [hd, ite_eq_left rfl]
-    rfl
-  | insert e F _ ih =>
-    obtain ⟨T, hT⟩ := ih
-    by_cases he_eq_q : e = q
-    · exact ⟨T, by rwa [he_eq_q, Finset.insert_idem]⟩
-    -- Choose `x` with `e x ≠ q x` and multiply by `(T_x - e x) / (q x - e x)`, which is `1` on the
-    -- `q`-part and `0` on the `e`-part.
-    obtain ⟨x, hx⟩ : ∃ x : FinPlace D.E × ℕ, q x ≠ e x := Function.ne_iff.1 (Ne.symm he_eq_q)
-    refine ⟨(q x - e x)⁻¹ • (T * D.heckeOperator x - e x • T), fun d hd s V y hy ↦ ?_⟩
-    have h_apply : ((q x - e x)⁻¹ • (T * D.heckeOperator x - e x • T)).val V y =
-        ((q x - e x)⁻¹ * (d x - e x)) • T.val V y := by
-      simp only [SetLike.val_smul, Subalgebra.coe_sub, MulMemClass.coe_mul,
-        OperatorFamily.smul_apply, OperatorFamily.sub_apply, OperatorFamily.mul_apply,
-        LinearMap.smul_apply, LinearMap.sub_apply, mul_apply_eq_comp,
-        (D.mem_eigenPart V).1 hy x, map_smul]
-      rw [← sub_smul, smul_smul]
-    rw [h_apply]
-    obtain rfl | hd_ne_e := eq_or_ne d e
-    · simp only [sub_self, mul_zero, zero_smul, he_eq_q, ↓reduceIte]
-    rw [Finset.insert_comm] at hd
-    rw [hT d (Finset.mem_of_mem_insert_of_ne hd hd_ne_e) y hy]
-    by_cases hd_eq_q : d = q
-    · simp only [hd_eq_q, ↓reduceIte, inv_mul_cancel₀ (sub_ne_zero.2 hx), one_smul]
-    · simp only [hd_eq_q, ↓reduceIte, smul_zero]
+  obtain ⟨T, -, hT⟩ := TauCeti.exists_mem_adjoin_apply_eq_smul_of_mem_iInf_eigenspace
+    D.heckeOperator (insert q F) fun d ↦ if d.val = q then 1 else 0
+  refine ⟨T, fun d hd s V y hy ↦ ?_⟩
+  let ρ : D.heckeAlgebra →ₐ[ℂ] End ℂ (D.principalForms V) :=
+    { toFun S := S.val V, map_one' := rfl, map_mul' _ _ := rfl, map_zero' := rfl,
+      map_add' _ _ := rfl, commutes' _ := rfl }
+  have h : T.val V y = (if d = q then (1 : ℂ) else 0) • y := hT ρ ⟨d, hd⟩ hy
+  simpa using h
 
 /-- An element `g` of `D.chosenGL` acts on forms of principal level through its integral lift
 `liftResidue g` to `G_f`. -/
@@ -401,6 +378,7 @@ lemma coe_principalRep_apply (g : D.chosenGL) (y : D.principalForms V) :
 def liftGroupAlgebra (x : ℂ[D.chosenGL]) : ℂ[Gf D.E D.RowIndex] :=
   mapDomain (fun g ↦ (liftResidue g).val) x
 
+/-- Lifting elements of the finite group algebra via `D.liftGroupAlgebra` is additive. -/
 lemma liftGroupAlgebra_add (x x' : ℂ[D.chosenGL]) :
     D.liftGroupAlgebra (x + x') = D.liftGroupAlgebra x + D.liftGroupAlgebra x' := mapDomain_add ..
 
@@ -454,11 +432,8 @@ lemma commute_heckeAlgebra_principalRep (T : D.heckeAlgebra) (x : ℂ[D.chosenGL
   have h_comm : Commute (ρ (liftResidue g).val) A :=
     commute_asAlgebraHom_mapDomain_trivialOn ρ (liftResidue_mem_supportedOn g) a
   ext y : 2
-  calc ((T.val V * D.principalRep V g) y).val = A (ρ (liftResidue g).val y) := by
-        rw [mul_apply_eq_comp, ha, D.coe_principalRep_apply]
-    _ = ρ (liftResidue g).val (A y) := by rw [← mul_apply_eq_comp, ← h_comm.eq, mul_apply_eq_comp]
-    _ = ((D.principalRep V g * T.val V) y).val := by
-        rw [mul_apply_eq_comp, D.coe_principalRep_apply, ha]
+  simpa only [mul_apply_eq_comp, D.coe_principalRep_apply, ha] using
+    LinearMap.congr_fun h_comm.symm.eq y.val
 
 /-- A spherical Hecke operator away from `M` preserves the good forms of `V`, the image of the
 idempotent `D.e₀` in the forms of principal level. This is the resulting action of the Hecke
@@ -480,9 +455,9 @@ lemma coe_heckeOnGood_apply (T : D.heckeAlgebra) (y : D.goodForms V) :
 lemma principalRep_mem_eigenPart {p : FinPlace D.E × ℕ → ℂ} {y : D.principalForms V}
     (hy : y ∈ D.eigenPart V p) (x : ℂ[D.chosenGL]) :
     (D.principalRep V).asAlgebraHom x y ∈ D.eigenPart V p := by
-  refine (D.mem_eigenPart V).2 fun z ↦ ?_
-  rw [← mul_apply_eq_comp, (D.commute_heckeAlgebra_principalRep V _ x).eq, mul_apply_eq_comp,
-    (D.mem_eigenPart V).1 hy z, map_smul]
+  simp only [eigenPart, Submodule.mem_iInf] at hy ⊢
+  exact fun z ↦ Module.End.mapsTo_genEigenspace_of_comm
+    (D.commute_heckeAlgebra_principalRep V (D.heckeOperator z) x) (p z) 1 (hy z)
 
 /-- The parts of the forms of principal level for the Hecke eigensystems are independent, so their
 sum is direct. -/

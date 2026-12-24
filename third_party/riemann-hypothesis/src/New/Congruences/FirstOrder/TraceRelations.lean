@@ -7,6 +7,7 @@ import Mathlib.Data.Rat.Cast.OfScientific
 import Mathlib.Topology.Algebra.Module.Compact
 import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
+public import New.Congruences.GaloisRepresentations.SelmerHypotheses
 public import New.Congruences.LocalLoss.LocalLattices
 public import New.Congruences.FirstOrder.EvenClasses
 public import New.Congruences.FirstOrder.FittingBlock
@@ -44,8 +45,12 @@ by 0, and `New.inertiaAbove S` is the union of the inertia groups above `S`. The
 Notions from other files:
 * `New.CoeffRing`: rings of integers of finite Galois extensions of `ℚ_ℓ` inside `ℚ̄_ℓ`; their
   `normLength` is length over `O`, scaled so that `O/ℓ` has length 1.
+* `New.Selmer.HasLiftTrace ψ R t u`: on traces, `u` is the sum of the twist `ψ R` and the characters
+  `O(-e)`, `e < t`.
 * `New.Selmer.tateTwist`: the rank-one representation `O(-e)`, given by the power `e` of the inverse
   `New.Selmer.cyclotomicInv` of the cyclotomic character.
+* `New.Selmer.tateSelmer ℓ E O e ν S`: the Selmer module of `(O/ℓ^ν)(-e)` unramified outside `S`,
+  with no further relations.
 * `New.Selmer.crystallineColength`: the length of the cocycles of a summand that obey the linear
   relations among the `u x g - 1`, modulo those that obey the crystalline relations above `ℓ`.
 * `New.Selmer.IsLiftSetting`: a descent pair `V` (`New.DescentPair`) has the places of the data and
@@ -256,6 +261,62 @@ lemma ribetCocycles.mem_selmerModule [Fintype Y] {u : Y → AbsGal D →* Matrix
   ext
   simp [← hv]
 
+/-- For a conjugate self-dual representation `u` of twist `t`, a family `f : K → AbsGal D`, an
+index `j : K`, a natural number `i`, and a Galois element `g : AbsGal D`, duality expresses the
+trace of `u` at `withConjInv f (j, false) ^ i * g` as
+`cyclotomicInv ℓ D.E O (withConjInv f (j, false) ^ i * g) ^ (t - 1)` times the trace at
+`f j ^ i * (conjGal g)⁻¹`. -/
+private lemma IsConjSelfDual.trace_withConjInv_pow_mul {u : GalRep ℓ D.E n}
+    (hu : IsConjSelfDual t u) (f : K → AbsGal D) (j : K) (i : ℕ) (g : AbsGal D) :
+    (u (withConjInv f (j, false) ^ i * g)).val.trace =
+      cyclotomicInv ℓ D.E O (withConjInv f (j, false) ^ i * g) ^ (t - 1) •
+        (u (f j ^ i * (conjGal g)⁻¹)).val.trace := by
+  simpa [idOrConjInv, cyclotomicInv, trace_mul_comm _⁻¹, O.val.smul_def] using
+    hu.trace_conj ((f j)⁻¹ ^ i * conjGal g)
+
+/-- An `S`-submodule `𝒥` of `Y → MvPolynomial K (PadicAlgCl ℓ)` is closed under scalar
+multiplication by elements of `O`. -/
+private lemma smul_mem_of_mem_submodule {S : Subalgebra O (Y → MvPolynomial K (PadicAlgCl ℓ))}
+    {𝒥 : Submodule S (Y → MvPolynomial K (PadicAlgCl ℓ))} (c : ↑O)
+    {f : Y → MvPolynomial K (PadicAlgCl ℓ)} (hf : f ∈ 𝒥) : c • f ∈ 𝒥 := by
+  rw [Algebra.smul_def]
+  exact 𝒥.smul_mem ⟨_, S.algebraMap_mem c⟩ hf
+
+/-- Expanding `G : O[X]` in powers, if each power trace `tr ((u x φ₁)^i * u x g)` equals
+`((1 + m * d i) * c) • tr ((u x φ₂)^i * u x g')` and every scaled trace
+`x ↦ C (m • tr (u x (φ₂^i * g')))` lies in the `S`-submodule `𝒥`, then
+`tr (aeval (u x φ₁) G * u x g)` equals `c • (tr (aeval (u x φ₂) G * u x g') + err x)` for some
+error `err : Y → PadicAlgCl ℓ` whose constant polynomial lies in `𝒥`. -/
+private lemma exists_trace_aeval_eq_smul_add
+    {S : Subalgebra O (Y → MvPolynomial K (PadicAlgCl ℓ))}
+    {𝒥 : Submodule S (Y → MvPolynomial K (PadicAlgCl ℓ))}
+    {u : Y → GalRep ℓ D.E n} {φ₁ φ₂ g g' : AbsGal D} {m c : ↑O} {d : ℕ → ↑O} (G : O[X])
+    (h_φ : ∀ (i : ℕ) (x : Y), ((u x φ₁).val ^ i * u x g).trace =
+      ((1 + m * d i) * c) • ((u x φ₂).val ^ i * u x g').trace)
+    (h_mem : ∀ i : ℕ, (fun x : Y ↦ MvPolynomial.C (m • (u x (φ₂ ^ i * g')).val.trace)) ∈ 𝒥) :
+    ∃ err : Y → PadicAlgCl ℓ,
+      (∀ x : Y, (aeval (u x φ₁).val G * u x g).trace =
+        c • ((aeval (u x φ₂).val G * u x g').trace + err x)) ∧
+      (fun x : Y ↦ MvPolynomial.C (err x)) ∈ 𝒥 := by
+  -- expand `G` in powers and apply `h_φ` to each of them; `err` collects the multiples of `m`
+  let err (x : Y) : PadicAlgCl ℓ := ∑ i ∈ range (G.natDegree + 1),
+    (d i * G.coeff i) • m • (u x (φ₂ ^ i * g')).val.trace
+  refine ⟨err, fun x ↦ ?_, ?_⟩
+  · simp only [err, aeval_eq_sum_range, sum_mul, trace_sum, smul_mul_assoc, trace_smul, h_φ,
+      smul_add, smul_sum, smul_smul, ← sum_add_distrib, map_mul, map_pow, Units.val_mul,
+      Units.val_pow_eq_pow_val]
+    refine sum_congr rfl fun i _ ↦ ?_
+    rw [← add_smul]
+    congr 1
+    ring
+  · have h_expand : (fun x : Y ↦ (.C (err x) : MvPolynomial K (PadicAlgCl ℓ))) =
+        ∑ i ∈ range (G.natDegree + 1), (d i * G.coeff i) •
+          fun x : Y ↦ .C (m • (u x (φ₂ ^ i * g')).val.trace) := by
+      funext x
+      simp [err, Subalgebra.smul_def, MvPolynomial.smul_eq_C_mul]
+    rw [h_expand]
+    exact sum_mem fun i _ ↦ smul_mem_of_mem_submodule _ (h_mem i)
+
 /-- Let every `u x` be conjugate self-dual with twist `t`. Let `w j` be new places with tame
 generators `τ j` and elements `φ j` that fix the `ℓ ^ ν`-th roots of unity. Let `𝒥` be a trace
 ideal. Then `𝒥` is also a trace ideal for the doubled families `withConjInv τ`, `withConjInv φ`,
@@ -279,9 +340,8 @@ lemma isTraceIdeal_withConjInv (hw : IsTameGeneratorFamily ν w τ φ)
   let χ : AbsGal D →* O := cyclotomicInv ℓ D.E O
   have h_dual (f : K → AbsGal D) (i : ℕ) (x : Y) :
       (u x (withConjInv f k ^ i * g)).val.trace =
-        χ (withConjInv f k ^ i * g) ^ (t - 1) • (u x (f j ^ i * g')).val.trace := by
-    simpa [k, g', χ, idOrConjInv, cyclotomicInv, trace_mul_comm _⁻¹, O.val.smul_def] using
-      (hu x).trace_conj ((f j)⁻¹ ^ i * conjGal g)
+        χ (withConjInv f k ^ i * g) ^ (t - 1) • (u x (f j ^ i * g')).val.trace :=
+    (hu x).trace_withConjInv_pow_mul (O := O) f j i g
   obtain ⟨hχτ : χ (withConjInv τ k) = 1, hχφ⟩ := hw.cyclotomicInv_withConjInv_eq_one_and_dvd O k
   have h_cong : ∀ i : ℕ, ∃ a : ↑O, χ (withConjInv φ k) ^ i - 1 = ℓ ^ ν * a := hχφ
   choose d hd using h_cong
@@ -293,31 +353,11 @@ lemma isTraceIdeal_withConjInv (hw : IsTameGeneratorFamily ν w τ φ)
   have h_φ (i : ℕ) (x : Y) : ((u x (withConjInv φ k)).val ^ i * u x g).trace =
       ((1 + ℓ ^ ν * d ((t - 1) * i)) * χ g ^ (t - 1)) • ((u x (φ j)).val ^ i * u x g').trace := by
     simpa [mul_pow, ← pow_mul', ← hd] using h_dual φ i x
-  have h_smul (c : ↑O) {f : Y → MvPolynomial K (PadicAlgCl ℓ)} (hf : f ∈ 𝒥) :
-      c • f ∈ 𝒥 := by
-    rw [Algebra.smul_def]
-    exact 𝒥.smul_mem ⟨_, S.algebraMap_mem c⟩ hf
-  -- expand `G` in powers and apply `h_φ` to each of them; `err` collects the multiples of `ℓ ^ ν`
   let G : O[X] := (X - 1) * H j
-  let err (x : Y) : PadicAlgCl ℓ := ∑ i ∈ range (G.natDegree + 1),
-    (d ((t - 1) * i) * G.coeff i) • (ℓ ^ ν : ↑O) • (u x (φ j ^ i * g')).val.trace
-  have h_G (x : Y) : (aeval (u x (withConjInv φ k)).val G * u x g).trace =
-      χ g ^ (t - 1) • ((aeval (u x (φ j)).val G * u x g').trace + err x) := by
-    simp only [err, aeval_eq_sum_range, sum_mul, trace_sum, smul_mul_assoc, trace_smul, h_φ,
-      smul_add, smul_sum, smul_smul, ← sum_add_distrib, map_mul, map_pow, Units.val_mul,
-      Units.val_pow_eq_pow_val]
-    refine sum_congr rfl fun i _ ↦ ?_
-    rw [← add_smul]
-    congr 1
-    ring
-  have h_err : (fun x : Y ↦ MvPolynomial.C (err x)) ∈ 𝒥 := by
-    have h_expand : (fun x : Y ↦ (.C (err x) : MvPolynomial K (PadicAlgCl ℓ))) =
-        ∑ i ∈ range (G.natDegree + 1), (d ((t - 1) * i) * G.coeff i) •
-          fun x : Y ↦ .C ((ℓ ^ ν : ↑O) • (u x (φ j ^ i * g')).val.trace) := by
-      funext x
-      simp [err, Subalgebra.smul_def, MvPolynomial.smul_eq_C_mul]
-    rw [h_expand]
-    exact sum_mem fun i _ ↦ h_smul _ (h𝒥.smul_trace_mem (φ j ^ i * g'))
+  obtain ⟨err, h_G : ∀ x : Y, (aeval (u x (withConjInv φ k)).val G * u x g).trace =
+      χ g ^ (t - 1) • ((aeval (u x (φ j)).val G * u x g').trace + err x),
+      h_err : (fun x : Y ↦ MvPolynomial.C (err x)) ∈ 𝒥⟩ :=
+    exists_trace_aeval_eq_smul_add G h_φ fun i ↦ h𝒥.smul_trace_mem (φ j ^ i * g')
   have h_X_err : (fun x : Y ↦ MvPolynomial.X j * MvPolynomial.C (err x)) ∈ 𝒥 :=
     𝒥.smul_mem ⟨_, h𝒥.X_mem j⟩ h_err
   -- `rel a b γ`: the trace of the relation that ties `a` to `b`, multiplied by `γ`
@@ -332,7 +372,7 @@ lemma isTraceIdeal_withConjInv (hw : IsTameGeneratorFamily ν w τ φ)
     ring
   change rel (withConjInv τ k) (withConjInv φ k) g ∈ 𝒥
   rw [h_new]
-  exact h_smul _ (sub_mem h_old h_X_err)
+  exact smul_mem_of_mem_submodule _ (sub_mem h_old h_X_err)
 
 /-- A subalgebra over the integers of `ℚ̄_ℓ`, read as a subalgebra over a coefficient ring. -/
 abbrev restrictToCoeffRing {A : Type} [CommRing A] [Algebra (PadicAlgCl ℓ) A]
@@ -370,11 +410,9 @@ lemma IsTraceIdeal.of_isLatticeIn (hw : IsTameGeneratorFamily ν w τ φ)
     · simpa [Algebra.smul_def] using! h𝒥.smul_trace_mem g
     · simpa [hH', ← aeval_map_algebraMap (PadicAlgCl ℓ)] using! h𝒥.trace_relation_mem g j
   -- `F x` carries `u' x` to `u x` and keeps traces
-  have h_algHom (x : Y) : ∃ F : Matrix n n O →ₐ[O] Matrix n n (PadicAlgCl ℓ),
-      (∀ g : AbsGal D, F (u' x g) = u x g) ∧ ∀ A : Matrix n n O, (F A).trace = A.trace.val := by
-    obtain ⟨F, -, hF, hF_det_trace⟩ := (hu' x).exists_algHom
-    exact ⟨F, hF, fun A ↦ (hF_det_trace A).2⟩
-  choose F hF hF_trace using h_algHom
+  choose F _ hF hF_det_trace using fun x ↦ (hu' x).exists_algHom
+  have hF_trace (x : Y) (A : Matrix n n O) : (F x A).trace = A.trace.val :=
+    (hF_det_trace x A).2
   refine ⟨h_conj.X_mem, fun g k ↦ ?_, fun g ↦ ?_, fun g k ↦ ?_⟩
   · simpa [↓(hu' _).charpoly_eq_map] using h_conj.charpoly_coeff_mem g k
   · simpa [← (hu' _).trace_eq, O.val.smul_def] using h_conj.smul_trace_mem g
@@ -418,8 +456,7 @@ diagonal with summands `ψ' R₀` and the characters (`summandRep`), the summand
 `ϵ`. -/
 lemma exists_blockDiagonal_lattice {ψ : AbsGal D →* PadicAlgCl ℓ} {R : GalRep ℓ D.E r}
     {R' : GalRep ℓ D.E n} (hR' : IsTraceNondeg R')
-    (h_trace : ∀ g : AbsGal D, (R' g).val.trace =
-      ψ g * (R g).val.trace + ∑ e ∈ range t, cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ e)
+    (h_trace : HasLiftTrace ψ R t R')
     {R₀ : AbsGal D →* Matrix r r O} (hR₀ : IsLatticeIn R R₀) {ψ' : AbsGal D →* O}
     (hψ' : ∀ g : AbsGal D, ψ' g = ψ g)
     (h_span : Submodule.span O (.range (twistRep (.id O) ψ' R₀)) = ⊤)
@@ -461,7 +498,7 @@ lemma exists_blockDiagonal_lattice {ψ : AbsGal D →* PadicAlgCl ℓ} {R : GalR
     simp! [map_pow, inv_pow]
   have h_trace_eq (g : AbsGal D) : (R' g).val.trace = (Φ (PadicAlgCl ℓ) (ρ g)).trace := calc
     _ = ∑ i : Option (Fin t), (ρ g i).trace := by
-      simp only [h_trace, sum_range, Fintype.sum_option, h_trace_main, h_trace_char]
+      simp only [h_trace g, sum_range, Fintype.sum_option, h_trace_main, h_trace_char]
     _ = _ := by simp [Φ, trace, ← ϵ.sum_comp, Fintype.sum_sigma]
   -- equal traces make `R'` conjugate to `Φ ρ`, which has entries in `O`
   obtain ⟨Z, hZ⟩ := hR'.exists_conj_of_trace_eq ρ (Φ _) h_semi h_trace_eq
@@ -483,8 +520,7 @@ lemma exists_blockDiagonal_lattices {u : Y → GalRep ℓ D.E n} {𝓧 : Set Y}
     (hu : ∀ x : 𝓧, IsTraceNondeg (u x))
     (h_lat : ∀ x : ↥(𝓧ᶜ), ∃ v : AbsGal D →* Matrix n n O, IsLatticeIn (u x) v)
     {ψ : AbsGal D →* PadicAlgCl ℓ} {R : 𝓧 → GalRep ℓ D.E r}
-    (h_trace : ∀ (x : 𝓧) (g : AbsGal D), (u x g).val.trace =
-      ψ g * (R x g).val.trace + ∑ e ∈ range t, cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ e)
+    (h_trace : ∀ x : 𝓧, HasLiftTrace ψ (R x) t (u x))
     {R₀ : 𝓧 → AbsGal D →* Matrix r r O} (hR₀ : ∀ x : 𝓧, IsLatticeIn (R x) (R₀ x))
     {ψ' : 𝓧 → AbsGal D →* O} (hψ' : ∀ (x : 𝓧) (g : AbsGal D), ψ' x g = ψ g)
     (h_span : ∀ x : 𝓧, Submodule.span O (.range (twistRep (.id O) (ψ' x) (R₀ x))) = ⊤)
@@ -526,7 +562,7 @@ lemma IsTwistedLattice.twistRep_eq_one_of_mem_inertiaAbove [PadicIso ℓ]
     (h_model : IsTwistedLattice ψ R γ R₀ ψ' ζ')
     (hψ : IsFromU1 (placesDividing D.E ℓ) Q ψ) {J : (D.E →+* ℂ) → Multiset ℤ}
     (h_summand : IsMainSummandLike D t J R) (g : AbsGal D)
-    (hg : g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)ᶜ) :
+    (hg : g ∈ inertiaAbove (placesAboveEllM D ℓ ∪ .conjClosure Q)ᶜ) :
     twistRep (.id O) ψ' R₀ g = 1 := by
   obtain ⟨v, hv, hg⟩ := hg
   rw [h_model.twistRep_apply_eq_of_eq_one (hψ.eq_one_of_mem_inertiaAbove g ⟨v, mt .inr hv, hg⟩)]
@@ -545,10 +581,10 @@ relations above `ℓ`, plus the length of the Selmer cocycles `selmerCocycles T 
 lemma length_ribetCocyclesVanishingOn_le [Fintype Y] (hw : IsTameGeneratorFamily ν w τ φ)
     {Q : Finset (FinPlace D.E)}
     {u : Y → AbsGal D →* Matrix n n O} (hu_cont : ∀ x : Y, Continuous (u x))
-    (hu_unr : ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪
+    (hu_unr : ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪
       (.conjClosure Q ∪ (Set.range w).conjClosure))ᶜ, ∀ x : Y, u x g = 1)
     {T : AbsGal D →* Matrix r r O}
-    (hT_unr : ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)ᶜ, T g = 1)
+    (hT_unr : ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪ .conjClosure Q)ᶜ, T g = 1)
     (m : ℕ) (γ : AbsGal D) :
     length O (ribetCocyclesVanishingOn u T (QuotSpan (ℓ ^ m : ↑O)) (.range (withConjInv τ)) γ) ≤
       crystallineColength T u m + length O (selmerCocycles T Q m γ) := by
@@ -561,11 +597,11 @@ lemma length_ribetCocyclesVanishingOn_le [Fintype Y] (hw : IsTameGeneratorFamily
   have h_selmer : Z ⊓ Zf ≤ selmerCocycles T Q m γ := by
     rintro z ⟨hzZ, hz_crys⟩
     obtain ⟨hz, hzτ, hzγ⟩ := (mem_ribetCocyclesVanishingOn u).1 hzZ
-    have hz_sel : z ∈ selmerModule T (placesDividing D.E ℓ ∪ placesAboveM D ∪
+    have hz_sel : z ∈ selmerModule T (placesAboveEllM D ℓ ∪
         (.conjClosure Q ∪ (Set.range w).conjClosure)) (crysRelations T) (QuotSpan (ℓ ^ m : ↑O)) :=
       ribetCocycles.mem_selmerModule hu_cont hu_unr hz hz_crys
     have hz_tame (k : K × Bool) : z (withConjInv τ k) = 0 := hzτ _ ⟨k, rfl⟩
-    have hz_unr : z ∈ selmerModule T (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)
+    have hz_unr : z ∈ selmerModule T (placesAboveEllM D ℓ ∪ .conjClosure Q)
         (crysRelations T) (QuotSpan (ℓ ^ m : ↑O)) := by
       rw [← Set.union_assoc] at hz_sel
       exact hw.mem_selmerModule_of_tame_eq_zero hz_sel hz_tame .rfl fun g hg _ ↦ hT_unr g hg
@@ -596,18 +632,17 @@ lemma hasTriangleCost_of_isCharacterCocycle [Fintype Y] [Fintype K] [LinearOrder
     (hu_cont : ∀ x : Y, Continuous (u x)) {W : Type} {q : W → FinPlace D.E} {δ : W → AbsGal D}
     (hq : IsTameGeneratorFamily 0 q δ 1) {Q : Finset (FinPlace D.E)}
     (hq_cover : placesAboveM D ∪ .conjClosure Q ⊆ placesDividing D.E ℓ ∪ (Set.range q).conjClosure)
-    (hu_unr : ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪
+    (hu_unr : ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪
       (.conjClosure Q ∪ (Set.range w).conjClosure))ᶜ, ∀ x : Y, u x g = 1)
     (e : Fin t) {γ : AbsGal D} (hγ : γ ∈ inertiaAbove (placesDividing D.E ℓ)ᶜ)
-    {s : Finset (AbsGal D)} (hs : IsDetectedBy
-      (selmerModule (tateTwist ℓ D.E O e) (placesDividing D.E ℓ) ∅ (QuotSpan (ℓ ^ ν : ↑O))) s)
+    {s : Finset (AbsGal D)} (hs : IsDetectedBy (tateSelmer ℓ D.E O e ν (placesDividing D.E ℓ)) s)
     {Z : Submodule O (AbsGal D → Unit → QuotSpan (ℓ ^ ν : ↑O))}
     (hZ : ∀ z ∈ Z, IsCharacterCocycle u (cyclotomicInv ℓ D.E O ^ e.val) (withConjInv δ) γ g₀ z) :
     HasTriangleCost Z τ (fun j : K ↦ (conjGal (τ j))⁻¹) φ (fun j : K ↦ (conjGal (φ j))⁻¹)
       {j : K | (ty j).val = e} (ℓ ^ sep)
       (crystallineColength (tateTwist ℓ D.E O e) u ν + length O (shaOdd ℓ D.E O e ν)) ∧
     IsDetectedBy Z (s ∪ image (withConjInv τ) univ) := by
-  have h_cover : placesDividing D.E ℓ ∪ placesAboveM D ∪
+  have h_cover : placesAboveEllM D ℓ ∪
       (.conjClosure Q ∪ (Set.range w).conjClosure) ⊆
       placesDividing D.E ℓ ∪ (Set.range w).conjClosure ∪ (Set.range q).conjClosure := by
     rintro v ((hv | hv) | hv | hv)
@@ -620,16 +655,14 @@ lemma hasTriangleCost_of_isCharacterCocycle [Fintype Y] [Fintype K] [LinearOrder
     obtain ⟨-, h_vanish, -⟩ := hZ z hz
     exact h_vanish
   -- A member of `Z` that is unramified off `ℓ` vanishes at `γ`, so `(χ g₀ - 1) z(g₀) = 0`.
-  have h_g₀ : ∀ z ∈ Z,
-      z ∈ selmerModule (tateTwist ℓ D.E O e) (placesDividing D.E ℓ) ∅ (QuotSpan (ℓ ^ ν : ↑O)) →
+  have h_g₀ : ∀ z ∈ Z, z ∈ tateSelmer ℓ D.E O e ν (placesDividing D.E ℓ) →
       (cyclotomicInv ℓ D.E O g₀ ^ e.val - 1) • z g₀ = 0 := by
     intro z hz hz_sel
     obtain ⟨-, h_unram, -⟩ := mem_selmerModule_iff.1 hz_sel
     obtain ⟨-, -, h_kill⟩ := hZ z hz
     exact h_kill (h_unram γ hγ) g₀
   -- The members of `Z` are unramified off `ℓ` and the new places.
-  have h_unr : Z ≤ selmerModule (tateTwist ℓ D.E O e)
-      (placesDividing D.E ℓ ∪ (Set.range w).conjClosure) ∅ (QuotSpan (ℓ ^ ν : ↑O)) :=
+  have h_unr : Z ≤ tateSelmer ℓ D.E O e ν (placesDividing D.E ℓ ∪ (Set.range w).conjClosure) :=
     fun z hz ↦ hq.mem_selmerModule_of_tame_eq_zero
       (ribetCocycles.mem_selmerModule hu_cont hu_unr (h_obey hz) (by simp [obeying]))
       (h_tame z hz) h_cover (fun _ _ ↦ tateTwist_eq_one_of_cyclotomicChar_eq_one)
@@ -639,6 +672,28 @@ lemma hasTriangleCost_of_isCharacterCocycle [Fintype Y] [Fintype K] [LinearOrder
     exact h_tri.isTameGeneratorFamily.mem_selmerModule_of_tame_eq_zero (h_unr hz)
       (fun k ↦ hzs _ (by simp)) .rfl (fun _ _ ↦ tateTwist_eq_one_of_cyclotomicChar_eq_one)
   · exact fun g hg ↦ hzs g (mem_union_left _ hg)
+
+open Period Lift in
+/-- Ribet's cocycles above `ℓ`. At each place `v` above `ℓ`, let the restrictions of all `u x` and
+of `ρ` lie in the class `InClass (F v) (C v) (U v)` of local lattices. This means three things.
+Their periods are admissible along the filter `F v`. Their Hodge–Tate jumps lie in the sets `U v`.
+Each inertial `s` is killed by every polynomial `Q` with `C v s Q`. Take the cocycles of `ρ` modulo
+`ℓ ^ M` that obey the linear relations among the `u x g - 1`. Those that also obey the crystalline
+relations above `ℓ` have colength at most the sum over `v` of the `dualDefect`. This defect is the
+length of the crystalline cocycles of the Tate dual of `ρ`, modulo those orthogonal under cup
+product to the class. -/
+lemma crystallineColength_le_sum_dualDefect [Fintype Y] {u : Y → AbsGal D →* Matrix n n O}
+    {ρ : AbsGal D →* Matrix r r O}
+    {F : ∀ v : placesDividing D.E ℓ, Filter (decompGroup (AbsGal D) (placeOver v.val))}
+    {C : ∀ v : placesDividing D.E ℓ, decompGroup (AbsGal D) (placeOver v.val) → O[X] → Prop}
+    {U : placesDividing D.E ℓ → (O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+    (hu : ∀ (v : placesDividing D.E ℓ) (x : Y), InClass (F v) (C v) (U v) (localLattice (u x) v))
+    (hρ : ∀ v : placesDividing D.E ℓ, InClass (F v) (C v) (U v) (localLattice ρ v)) (M : ℕ) :
+    crystallineColength ρ u M ≤ ∑ v : placesDividing D.E ℓ,
+      dualDefect (InClass (F v) (C v) (U v)) (localLattice ρ v).tateDual := by
+  rw [crystallineColength, obeying_crysRelations]
+  exact (relLength_iInf_le _ _).trans (sum_le_sum fun v _ ↦
+    relLength_ribetCocycles_le (localChart ℓ D.E v).inducesPlace.2.1 (hu v) M (hρ v))
 
 variable [PadicIso ℓ]
 
@@ -676,29 +731,6 @@ lemma isTameType_of_mem_placesAboveM {V : DescentPair D.E r n}
   -- `∏ (X - y)`, `y ∈ μ`, kills `s` on `R`, and `Q` vanishes on `μ`
   exact (hμ.polyKillsAt hR).isKilledBy_of_roots hs
     (by simpa [eval_multiset_prod, eval_map, sub_eq_zero] using! hQ)
-
-omit [PadicIso ℓ] in
-open Period Lift in
-/-- Ribet's cocycles above `ℓ`. At each place `v` above `ℓ`, let the restrictions of all `u x` and
-of `ρ` lie in the class `InClass (F v) (C v) (U v)` of local lattices. This means three things.
-Their periods are admissible along the filter `F v`. Their Hodge–Tate jumps lie in the sets `U v`.
-Each inertial `s` is killed by every polynomial `Q` with `C v s Q`. Take the cocycles of `ρ` modulo
-`ℓ ^ M` that obey the linear relations among the `u x g - 1`. Those that also obey the crystalline
-relations above `ℓ` have colength at most the sum over `v` of the `dualDefect`. This defect is the
-length of the crystalline cocycles of the Tate dual of `ρ`, modulo those orthogonal under cup
-product to the class. -/
-lemma crystallineColength_le_sum_dualDefect [Fintype Y] {u : Y → AbsGal D →* Matrix n n O}
-    {ρ : AbsGal D →* Matrix r r O}
-    {F : ∀ v : placesDividing D.E ℓ, Filter (decompGroup (AbsGal D) (placeOver v.val))}
-    {C : ∀ v : placesDividing D.E ℓ, decompGroup (AbsGal D) (placeOver v.val) → O[X] → Prop}
-    {U : placesDividing D.E ℓ → (O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
-    (hu : ∀ (v : placesDividing D.E ℓ) (x : Y), InClass (F v) (C v) (U v) (localLattice (u x) v))
-    (hρ : ∀ v : placesDividing D.E ℓ, InClass (F v) (C v) (U v) (localLattice ρ v)) (M : ℕ) :
-    crystallineColength ρ u M ≤ ∑ v : placesDividing D.E ℓ,
-      dualDefect (InClass (F v) (C v) (U v)) (localLattice ρ v).tateDual := by
-  rw [crystallineColength, obeying_crysRelations]
-  exact (relLength_iInf_le _ _).trans (sum_le_sum fun v _ ↦
-    relLength_ribetCocycles_le (localChart ℓ D.E v).inducesPlace.2.1 (hu v) M (hρ v))
 
 open Period in
 /-- Let `R` be a main summand (`IsMainSummandLike`), in particular conjugate self-dual with
@@ -765,6 +797,80 @@ lemma sum_index_mul_defectBound_le (hr : 1 ≤ card r) (ht : t ≤ D.t) :
       push_cast
       ring
 
+/-- The `i`-th summand local lattice of `T` at a place `v` above `ℓ`. -/
+private noncomputable abbrev summandLocalLattice {O : CoeffRing ℓ}
+    (T : AbsGal D →* Matrix r r O) (v : placesDividing D.E ℓ) (i : Option (Fin t)) :
+    Lift.GalLattice O (decompGroup (AbsGal D) (placeOver v.val)) :=
+  localLattice (summandRep T i) v
+
+/-- Splitting of `n → O` into the `t + 1` summand coordinate spaces along `ϵ`. -/
+private noncomputable def summandCoordEquiv (O : CoeffRing ℓ)
+    (ϵ : Sigma (SummandCoordIndex r (t := t)) ≃ n) :
+    (n → ↑O) ≃ₗ[O] ∀ i : Option (Fin t), SummandCoordIndex r i → ↑O :=
+  LinearEquiv.funCongrLeft O O ϵ ≪≫ₗ .piCurry O fun _ _ ↦ O
+
+section BlockDiagonal
+
+variable {O : CoeffRing ℓ} {T : AbsGal D →* Matrix r r O}
+  {uπ : AbsGal D →* Matrix n n O} {ϵ : Sigma (SummandCoordIndex r (t := t)) ≃ n}
+  (hπ : ∀ g : AbsGal D,
+    uπ g = reindex ϵ ϵ (blockDiagonal' fun i : Option (Fin t) ↦ summandRep T i g))
+
+include hπ
+
+omit [PadicIso ℓ] in
+/-- If `uπ` is block diagonal along `ϵ` with blocks `summandRep T i`, then `summandCoordEquiv O ϵ`
+intertwines `uπ g` with the action on `summandLocalLattice T v i` at each place `v` above `ℓ`. -/
+private lemma summandCoordEquiv_mulVec (v : placesDividing D.E ℓ) (i : Option (Fin t))
+    (g : decompGroup (AbsGal D) (placeOver v.val)) (x : n → ↑O) :
+    summandCoordEquiv O ϵ (uπ g *ᵥ x) i =
+      (summandLocalLattice T v i).ρ g (summandCoordEquiv O ϵ x i) := by
+  simp [summandCoordEquiv, funext_iff, hπ, mulVec_apply_eq_sum, ← ϵ.sum_comp, Fintype.sum_sigma,
+    blockDiagonal'_apply', Sigma.curry]
+
+omit [PadicIso ℓ] in
+open Period Lift Function GaloisRep in
+/-- Each summand `summandLocalLattice T v i` embeds equivariantly in `localLattice uπ v`,
+so it inherits membership in any class `InClass F C U` containing `localLattice uπ v`. -/
+private lemma inClass_localLattice_summandRep {v : placesDividing D.E ℓ}
+    {F : Filter (decompGroup (AbsGal D) (placeOver v.val))}
+    {C : decompGroup (AbsGal D) (placeOver v.val) → O[X] → Prop}
+    {U : (O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ}
+    (huπ : InClass F C U (localLattice uπ v)) (i : Option (Fin t)) :
+    InClass F C U (summandLocalLattice T v i) := by
+  refine InClass.of_jointly_injective (fun _ ↦ huπ)
+    (fun () ↦ (summandCoordEquiv O ϵ).symm ∘ₗ
+      .single O (fun j ↦ summandLocalLattice T v j) i) ?_ (by simp)
+  intro () g x
+  refine (summandCoordEquiv O ϵ).injective (funext fun j ↦ ?_)
+  rcases eq_or_ne j i with rfl | hji
+  · simp [summandCoordEquiv_mulVec hπ]
+  · simp [summandCoordEquiv_mulVec hπ, hji]
+
+omit [PadicIso ℓ] in
+open Period Lift Function GaloisRep in
+/-- Every Hodge–Tate jump of the block-diagonal local lattice `localLattice uπ v` is a jump of
+some summand `summandLocalLattice T v i`. -/
+private lemma exists_jump_localLattice_summandRep {v : placesDividing D.E ℓ}
+    (h_pcr : ∀ i : Option (Fin t),
+      IsPotentiallyCrystalline (summandLocalLattice T v i).ρ)
+    {γ : O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]} {a : ℤ}
+    (h_jump : jump (localLattice uπ v).ρ γ a ≠ 0) :
+    ∃ i : Option (Fin t), jump (summandLocalLattice T v i).ρ γ a ≠ 0 :=
+  exists_jump_of_jointly_injective h_pcr
+    (fun i ↦ .proj i ∘ₗ (summandCoordEquiv O ϵ).toLinearMap) (summandCoordEquiv_mulVec hπ v)
+    (by simp [← funext_iff, ← Pi.zero_def]) h_jump
+
+end BlockDiagonal
+
+section LiftSetting
+
+variable {V : DescentPair D.E r n}
+  {c : ∀ i : V.ChosenIndex, (ResField (V.chosenPlace i))[X]} {ϑ : D.Twist}
+  (hc : IsLiftSetting V c ϑ)
+
+include hc
+
 open Period Lift Function GaloisRep in
 /-- Let the descent pair `V`, with type polynomials `c i` at its chosen places, be a lift setting
 for the twist `ϑ` (`IsLiftSetting`). Let `R` be a main summand of rank `r' = card r`, and let the
@@ -778,9 +884,7 @@ summands of `u π`. The defect `dualDefect` of a summand at `v` is the length of
 cocycles of its Tate dual modulo those orthogonal to the class; the defects of the `t + 1` summands
 at all places above `ℓ`, scaled so that `O/ℓ` has length 1 (`normLength`), add up to at most
 `r' · localDefectBound D ℓ`. -/
-lemma eventually_exists_inClass_sum_dualDefect_le {V : DescentPair D.E r n}
-    {c : ∀ i : V.ChosenIndex, (ResField (V.chosenPlace i))[X]} {ϑ : D.Twist}
-    (hc : IsLiftSetting V c ϑ)
+lemma eventually_exists_inClass_sum_dualDefect_le
     {J J' : (D.E →+* ℂ) → Multiset ℤ} {S : Set (FinPlace D.E)} {R : GalRep ℓ D.E r}
     {ρ : Y → GalRep ℓ D.E n} (h_summand : IsMainSummandLike D t J R)
     (h_type : ∀ x : Y,
@@ -807,48 +911,34 @@ lemma eventually_exists_inClass_sum_dualDefect_le {V : DescentPair D.E r n}
   filter_upwards [eventually_all.2 fun v : placesDividing D.E ℓ ↦
     normLength_dualDefect_le_of_isSummandClass h_summand.toIsMainSummandWeights
       (localChart ℓ D.E v).inducesPlace.2]
-    with O h_place T T₀ u hπ hu_lat hT₀ hTT₀
-  -- `L v i`: the summands at `v`; `f`: the splitting of `u π` into its summands
+    with O h_place T _ u hπ hu_lat hT₀ hTT₀
+  -- `L v i`: the summands at `v`
   let G (v : placesDividing D.E ℓ) : Subgroup (AbsGal D) := decompGroup (AbsGal D) (placeOver v.val)
   let L (v : placesDividing D.E ℓ) (i : Option (Fin t)) : GalLattice O (G v) :=
-    localLattice (summandRep T i) v
-  let f : (n → ↑O) ≃ₗ[O] ∀ i : Option (Fin t), SummandCoordIndex r i → ↑O :=
-    LinearEquiv.funCongrLeft O O ϵ ≪≫ₗ .piCurry O fun _ _ ↦ O
-  have hf (v : placesDividing D.E ℓ) (i : Option (Fin t)) (g : G v) (x : n → ↑O) :
-      f (u π g *ᵥ x) i = (L v i).ρ g (f x i) := by
-    simp [L, f, funext_iff, hπ, mulVec_apply_eq_sum, ← ϵ.sum_comp, Fintype.sum_sigma,
-      blockDiagonal'_apply', Sigma.curry]
-  -- `σ v g`: the complex embeddings of `E` that belong to `v`. In the class at `v` the jumps are
-  -- those of the representations of a type. Above `p₀ p₁` the lattices are potentially crystalline,
-  -- and `C v s Q` says that `Q` kills `s` on every representation of the given type; elsewhere they
-  -- are crystalline (`F v = ⊤`) and `C v` is empty.
-  let σ (v : placesDividing D.E ℓ) : Gp ℓ → D.E →+* ℂ :=
-    complexEmbeddingOf ((localChart ℓ D.E v).e.comp (algebraMap D.E Ω))
-  let F (v : placesDividing D.E ℓ) : Filter (G v) := ⨅ _ : v.val ∈ placesAboveM D, ⊥
-  let C (v : placesDividing D.E ℓ) (s : G v) (Q : O[X]) : Prop := v.val ∈ placesAboveM D ∧
-    ∀ R₀ : GalRep ℓ D.E n,
-      IsRepOfType V t J' (fun i ↦ scaledTypePoly V c i * (X - 1) ^ t) S R₀ →
-      IsKilledBy (decompRep R₀ (placeOver v.val)) s 0 (Q.map O.val.val)
-  let U (v : placesDividing D.E ℓ) : (O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) → Finset ℤ :=
-    Multiset.toFinset ∘ (fun g ↦ J' (σ v g)) ∘ surjInv coefficientEmbedding_surjective
+    summandLocalLattice T v i
+  -- Use the local class of the given type. Above `p₀ p₁` the lattices are potentially
+  -- crystalline and `C` records the common annihilating polynomials. Elsewhere they are
+  -- crystalline and `C` is empty.
+  let F (v : placesDividing D.E ℓ) := crystallinityFilter v
+  let C (v : placesDividing D.E ℓ) := KillsAboveM (O := O) (n := n)
+    (IsRepOfType V t J' (fun i ↦ scaledTypePoly V c i * (X - 1) ^ t) S) v
+  let U (v : placesDividing D.E ℓ) := jumpSetAt (O := O) J' v
   have hu (v : placesDividing D.E ℓ) (x : Y) :
-      (∀ g : Gp ℓ, HasJumps (localLattice (u x) v).ρ (coefficientEmbedding O g) (J' (σ v g))) ∧
+      (∀ g : Gp ℓ, HasJumps (localLattice (u x) v).ρ (coefficientEmbedding O g)
+        (J' (complexEmbeddingAt v g))) ∧
       InClass (F v) (C v) (U v) (localLattice (u x) v) :=
     hasJumps_and_inClass_localLattice v (h_type x).toIsConjSelfDualOfLevel (h_type x) (hu_lat x)
   -- a summand embeds equivariantly in `u π`, so it belongs to the class
-  have hL (v : placesDividing D.E ℓ) (i : Option (Fin t)) : InClass (F v) (C v) (U v) (L v i) := by
-    refine InClass.of_jointly_injective (fun _ ↦ (hu v π).2)
-      (fun () ↦ f.symm ∘ₗ .single O (fun i ↦ L v i) i) ?_ (by simp)
-    simp [f.symm_apply_eq, funext_iff, hf, fun g ↦ Pi.apply_single fun i ↦ (L v i).ρ g]
+  have hL (v : placesDividing D.E ℓ) (i : Option (Fin t)) : InClass (F v) (C v) (U v) (L v i) :=
+    inClass_localLattice_summandRep hπ (hu v π).2 i
   -- every jump of `u π` is a jump of some summand
   have h_jump_from (v : placesDividing D.E ℓ) (γ : O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) (a : ℤ) (ha : a ∈ U v γ) :
       ∃ i : Option (Fin t), jump (L v i).ρ γ a ≠ 0 := by
-    obtain ⟨g, rfl, ha'⟩ : ∃ g : Gp ℓ, coefficientEmbedding O g = γ ∧ a ∈ J' (σ v g) :=
-      ⟨_, surjInv_eq coefficientEmbedding_surjective γ, by simpa [U] using ha⟩
-    have h_jump : jump (localLattice (u π) v).ρ (coefficientEmbedding O g) a ≠ 0 :=
-      ((hu v π).1 g a).trans_ne (by simpa using ha')
-    exact exists_jump_of_jointly_injective (fun i ↦ (hL v i).isPotentiallyCrystalline)
-      (fun i ↦ .proj i ∘ₗ f.toLinearMap) (hf v) (by simp [← funext_iff, ← Pi.zero_def]) h_jump
+    have h_jump : jump (localLattice (u π) v).ρ γ a ≠ 0 := by
+      dsimp only [U] at ha
+      rwa [jumpSetAt, Multiset.mem_toFinset, ← Multiset.count_ne_zero, ← (hu v π).1 _ a,
+        surjInv_eq coefficientEmbedding_surjective γ] at ha
+    exact exists_jump_localLattice_summandRep hπ (fun i ↦ (hL v i).isPotentiallyCrystalline) h_jump
   have h_defect (i : Option (Fin t)) (v : placesDividing D.E ℓ) :
       O.normLength (dualDefect (InClass (F v) (C v) (U v)) (L v i).tateDual) ≤
       (localChart ℓ D.E v).toGp.range.index *
@@ -863,7 +953,7 @@ lemma eventually_exists_inClass_sum_dualDefect_le {V : DescentPair D.E r n}
     -- the class is tame above `p₀ p₁` and crystalline elsewhere
     by_cases hv : v.val ∈ placesAboveM D
     · exact .inl (isTameType_of_mem_placesAboveM hc h_summand.t_le v hv)
-    · exact .inr (by simp [F, C, hv, funext_iff])
+    · exact .inr (by simp [F, C, crystallinityFilter, KillsAboveM, hv, funext_iff])
   refine ⟨F, C, U, fun v x ↦ (hu v x).2, hL, ?_⟩
   exact (sum_le_sum fun i _ ↦ sum_le_sum fun v _ ↦ h_defect i v).trans
     (sum_index_mul_defectBound_le h_summand.rank_mem.1 h_summand.t_le)
@@ -873,9 +963,7 @@ open GaloisRep in
 representation of a type on which inertia at the chosen places acts through the roots of the scaled
 type polynomials times `(X - 1) ^ t`. Then each element `g` of inertia at a place above `p₀ p₁` and
 prime to `ℓ` acts on `R` with order dividing `D.chosenGroupOrder`. -/
-lemma pow_chosenGroupOrder_eq_one_of_mem_inertiaAbove {V : DescentPair D.E r n}
-    {c : ∀ i : V.ChosenIndex, (ResField (V.chosenPlace i))[X]} {ϑ : D.Twist}
-    (hc : IsLiftSetting V c ϑ)
+lemma pow_chosenGroupOrder_eq_one_of_mem_inertiaAbove
     {J : (D.E →+* ℂ) → Multiset ℤ} {S : Set (FinPlace D.E)} {R : GalRep ℓ D.E n}
     (hR : IsRepOfType V t J (fun i : V.ChosenIndex ↦ scaledTypePoly V c i * (X - 1) ^ t) S R)
     {g : AbsGal D} (hg : g ∈ inertiaAbove (placesAboveM D \ placesDividing D.E ℓ)) :
@@ -892,11 +980,8 @@ lemma pow_chosenGroupOrder_eq_one_of_mem_inertiaAbove {V : DescentPair D.E r n}
     rw [hm, pow_mul, hyd, one_pow]
   -- inertia acts through a finite group, so a polynomial that vanishes on `μ` kills `R g`
   have h_finite : IsFiniteTypeAt R A := (hR.local_conditions v (·.2 (.inr ⟨i, hvi⟩)) hA).1
-  have h_aeval : aeval (R g).val (X ^ D.chosenGroupOrder - 1 : (PadicAlgCl ℓ)[X]) = 0 :=
-    h_finite.aeval_eq_zero_of_roots (hA.valuation_natCast_eq_one_iff.2 hvℓ) hgA
-      (hμ.polyKillsAt hR) _
-      (by simpa [eval_multiset_prod, sub_eq_zero] using h_root)
-  simpa [sub_eq_zero] using h_aeval
+  exact h_finite.pow_eq_one_of_roots (hA.valuation_natCast_eq_one_iff.2 hvℓ) hgA
+    (hμ.polyKillsAt hR) h_root
 
 /-- Let `V` with type polynomials `c i` form a lift setting (`IsLiftSetting`), and let `ψ` be an
 auxiliary twist (`IsAuxTwist`): it comes from the norm-one torus with modulus `Q`, the places of `Q`
@@ -909,9 +994,7 @@ with tame generators `δ j`. For each `δ` among the `δ j` and the inverses of 
 (`withConjInv δ`) there is a polynomial `o` such that `o(δ) (δ - 1)` vanishes on every `u' x`, and
 the valuations of the `o(1)` add up to at most `2 ram + 8 f v_ℓ(N)`, where `f = D.f` is the number
 of infinite places of `E` and `N = D.chosenGroupOrder`. -/
-lemma exists_tame_relations {V : DescentPair D.E r n}
-    {c : ∀ i : V.ChosenIndex, (ResField (V.chosenPlace i))[X]} {ϑ : D.Twist}
-    (hc : IsLiftSetting V c ϑ) {ψ : AbsGal D →* PadicAlgCl ℓ}
+lemma exists_tame_relations {ψ : AbsGal D →* PadicAlgCl ℓ}
     {Q : Finset (FinPlace D.E)} {ram : ℝ≥0∞} (h_twist : IsAuxTwist (badPlaces D ℓ) Q ψ ram)
     {J : (D.E →+* ℂ) → Multiset ℤ} {S : Set (FinPlace D.E)} {u : Y → GalRep ℓ D.E n}
     (h_type : ∀ x : Y,
@@ -933,7 +1016,7 @@ lemma exists_tame_relations {V : DescentPair D.E r n}
     h_ram : ∑ k : Q, ellVal (ψ (σ k) - 1) ≤ ram⟩ := h_twist
   have h_fin : (placesAboveM D \ placesDividing D.E ℓ).Finite :=
     (badPlaces D ℓ).finite_toSet.subset fun v hv ↦
-      placesDividing_union_subset_badPlaces D ℓ (.inr hv.1)
+      placesAboveEllM_subset_badPlaces D ℓ (.inr hv.1)
   let M : Finset (FinPlace D.E) := h_fin.toFinset
   have hM (v : M) : v.val ∈ placesAboveM D \ placesDividing D.E ℓ := h_fin.mem_toFinset.1 v.property
   let q : Q ⊕ M → FinPlace D.E := Sum.elim (↑) (↑)
@@ -985,6 +1068,8 @@ lemma exists_tame_relations {V : DescentPair D.E r n}
         ring
       _ ≤ 2 * ram + 2 * (4 * D.f) * padicValNat ℓ D.chosenGroupOrder := by gcongr
       _ = 2 * ram + 8 * D.f * padicValNat ℓ D.chosenGroupOrder := by ring
+
+end LiftSetting
 
 end RibetElement
 

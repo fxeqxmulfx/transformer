@@ -3,11 +3,7 @@ module
 import Mathlib.LinearAlgebra.SModEq.Pow
 import Mathlib.NumberTheory.Multiplicity
 public import Mathlib.RingTheory.Etale.Field -- shake: keep (needed public by an exposed definition)
-import Mathlib.RingTheory.Henselian
-import Mathlib.RingTheory.PicardGroup
-import Mathlib.RingTheory.RegularLocalRing.Defs
 public import Mathlib.RingTheory.Smooth.AdicCompletion -- shake: keep (needed public by an exposed definition)
-import Mathlib.Topology.Separation.CompletelyRegular
 public import Lib.PadicHodge.PeriodRings.CrystallineRings
 import Lib.ClassField.Places.DecompositionCyclotomic
 
@@ -65,6 +61,8 @@ open Period Ideal WittVector SModEq Ainf
 
 variable {p : ℕ} [ThePrime p]
 
+/-- Applying the Frobenius endomorphism `frobEnd` `n` times to the Teichmüller lift of `x : OFlat`
+raises it to the `p ^ n`-th power. -/
 @[simp]
 lemma iterate_frobEnd_teichmuller (x : OFlat) (n : ℕ) :
     frobEnd^[n] (teichmuller p x) = teichmuller p x ^ p ^ n := by
@@ -80,16 +78,11 @@ lemma pow_p_pow_sub_mem_of_xi_dvd {x y : Ainf} (h_xi_dvd : xi ∣ x - y) (m : �
     pow_pow_add_one (subset_span (by simp)) h_mod m
   exact Ideal.pow_le_pow_right m.le_succ (SModEq.sub_mem.mp h_pow)
 
-/-- Let `g` be an element of the Galois group `G_p` and `χ(g)` in `ℤ_[p]ˣ` its cyclotomic
-character. Then `μ ^ 2` divides `g μ - χ(g) μ` in `A_inf`, where `μ = [ε] - 1`: the element `g`
-sends `μ` to `χ(g) μ` modulo `μ ^ 2`. -/
-lemma mu_sq_dvd_smul_mu_sub (g : Gp p) : mu ^ 2 ∣ g • mu - (cyclotomicGp g : ℤ_[p]) • mu := by
-  -- As `p` does not divide `μ ^ 2`, it suffices (`dvd_of_forall_exists_sub_mem_span_pow`) to prove
-  -- the divisibility modulo `(p, ξ) ^ m` for every `m`.
-  have hp_not_dvd : ¬(p : Ainf) ∣ mu ^ 2 := by
-    simp [Witt.p_dvd_iff, -constantCoeff_apply, constantCoeff_mu_ne_zero]
-  refine dvd_of_forall_exists_sub_mem_span_pow prime_p.not_isUnit prime_xi.not_isUnit hp_not_dvd
-    fun m ↦ ?_
+/-- Letting `a = (cyclotomicCharMod ℂ_[p] (p ^ m) g).val`, we have
+`1 + g • μ - (1 + μ) ^ a ∈ (p, ξ) ^ m` in `A_inf`, where `μ = [ε] - 1`. -/
+private lemma one_add_smul_mu_sub_pow_mem_span_pow (g : Gp p) (m : ℕ) :
+    1 + g • mu - (1 + mu) ^ (cyclotomicCharMod ℂ_[p] (p ^ m) g : ZMod (p ^ m)).val ∈
+      span {(p : Ainf), xi} ^ m := by
   -- Let `u = [ε^{1/p^m}]` and let `a` be the cyclotomic character of `g` modulo `p ^ m`.
   let u : Ainf := teichmuller p ((frobeniusEquiv _ p).symm^[m] epsTilt)
   let a : ℕ := (cyclotomicCharMod ℂ_[p] (p ^ m) g : ZMod (p ^ m)).val
@@ -102,8 +95,21 @@ lemma mu_sq_dvd_smul_mu_sub (g : Gp p) : mu ^ 2 ∣ g • mu - (cyclotomicGp g :
     smul_eq_pow_cyclotomicCharMod g (mod_cast h_root)
   have h_xi : xi ∣ g • u - u ^ a := by
     simpa [← theta_eq_zero_iff_xi_dvd, u, Subtype.ext_iff, sub_eq_zero] using h_act
-  have h_pow : 1 + g • mu - (1 + mu) ^ a ∈ span {↑p, xi} ^ m := by
-    simpa [← smul_pow', pow_right_comm u a, hu] using pow_p_pow_sub_mem_of_xi_dvd h_xi m
+  simpa [← smul_pow', pow_right_comm u a, hu] using pow_p_pow_sub_mem_of_xi_dvd h_xi m
+
+/-- Let `g` be an element of the Galois group `G_p` and `χ(g)` in `ℤ_[p]ˣ` its cyclotomic
+character. Then `μ ^ 2` divides `g μ - χ(g) μ` in `A_inf`, where `μ = [ε] - 1`: the element `g`
+sends `μ` to `χ(g) μ` modulo `μ ^ 2`. -/
+lemma mu_sq_dvd_smul_mu_sub (g : Gp p) : mu ^ 2 ∣ g • mu - (cyclotomicGp g : ℤ_[p]) • mu := by
+  -- As `p` does not divide `μ ^ 2`, it suffices (`dvd_of_forall_exists_sub_mem_span_pow`) to prove
+  -- the divisibility modulo `(p, ξ) ^ m` for every `m`.
+  have hp_not_dvd : ¬(p : Ainf) ∣ mu ^ 2 := by
+    simp [Witt.p_dvd_iff, -constantCoeff_apply, constantCoeff_mu_ne_zero]
+  refine dvd_of_forall_exists_sub_mem_span_pow Ainf.prime_p.not_isUnit prime_xi.not_isUnit
+    hp_not_dvd fun m ↦ ?_
+  let a : ℕ := (cyclotomicCharMod ℂ_[p] (p ^ m) g : ZMod (p ^ m)).val
+  have h_pow : 1 + g • mu - (1 + mu) ^ a ∈ span {↑p, xi} ^ m :=
+    one_add_smul_mu_sub_pow_mem_span_pow g m
   -- The cyclotomic characters of the algebraic closure and of its completion agree.
   have h_chi : (p : ℤ_[p]) ^ m ∣ (cyclotomicGp g).val - a := by
     rw [cyclotomicGp,
@@ -164,6 +170,58 @@ lemma Amax.existsUnique_sub_mul_frobEnd_eq {u : Amax} (hp_dvd : (p : Amax) ∣ u
     rw [h_diff, pow_succ']
     exact mul_dvd_mul hp_dvd h_phi
 
+/-- Let `u` be a unit of `Amax` with `φ μ = p u μ`, for `μ = [ε] - 1` and `φ = frobEnd`. If `δ` is
+divisible by `μ ^ 2` and `φ δ = p δ`, then `δ = 0`. -/
+private lemma eq_zero_of_frobEnd_eq_mul_of_mu_sq_dvd {u : Amaxˣ}
+    (phi_μ : frobEnd (mu : Amax) = p * u * (mu : Amax)) {δ : Amax}
+    (phi_δ : frobEnd δ = p * δ) (hδ : (mu : Amax) ^ 2 ∣ δ) : δ = 0 := by
+  set μ : Amax := ↑mu with hμ
+  obtain ⟨z, hz⟩ := hδ
+  have h_mu_ne : μ ≠ 0 := by
+    intro h_zero
+    apply BPlus.mu_ne_zero (p := p)
+    simpa [hμ, ← IsScalarTower.algebraMap_apply] using congrArg (algebraMap Amax BPlus) h_zero
+  have h_z : z - p * u ^ 2 * frobEnd z = 0 := by
+    apply (mul_left_cancel₀ (mul_ne_zero (ne (p : Amax)) (pow_ne_zero 2 h_mu_ne)))
+    rw [mul_zero]
+    rw [hz, map_mul, map_pow, phi_μ] at phi_δ
+    linear_combination -phi_δ
+  have hz_zero : z = 0 :=
+    (existsUnique_sub_mul_frobEnd_eq (dvd_mul_right _ _) (0 : Amax)).unique h_z (by simp)
+  simpa [hz_zero] using hz
+
+/-- Let `u` be a unit of `Amax` with `φ μ = p u μ`, for `μ = [ε] - 1` and `φ = frobEnd`. If
+`t = μ * (p + μ * c)` satisfies `φ t = p * t`, then every `g ∈ G_p` acts on `t` by `χ(g)`, where
+`χ = cyclotomicGp` is the `p`-adic cyclotomic character. -/
+private lemma smul_eq_cyclotomicGp_of_frobEnd_eq {u : Amaxˣ} {c : Amax}
+    (phi_μ : frobEnd (mu : Amax) = p * u * (mu : Amax))
+    (phi_t : frobEnd ((mu : Amax) * (p + (mu : Amax) * c)) =
+      p * ((mu : Amax) * (p + (mu : Amax) * c)))
+    (g : Gp p) :
+    g • ((mu : Amax) * (p + (mu : Amax) * c)) =
+      (cyclotomicGp g : ℤ_[p]) • ((mu : Amax) * (p + (mu : Amax) * c)) := by
+  -- After removing the factor `μ²`, the Galois defect satisfies the homogeneous equation.
+  set μ : Amax := ↑mu
+  set t : Amax := μ * (p + μ * c)
+  set χ : ℤ_[p] := ↑(cyclotomicGp g)
+  set δ : Amax := g • t - χ • t with hδ
+  have phi_δ : frobEnd δ = p * δ := by
+    have phi_smul : frobEnd (χ • t) = χ • frobEnd t := by
+      let φ : FrobGal := (Multiplicative.ofAdd 1, 1)
+      exact smul_comm φ χ t
+    simp [hδ, ← smul_frobEnd, phi_smul, phi_t, mul_sub]
+  have hδ_dvd : μ ^ 2 ∣ δ := by
+    -- `g μ = μ² d + χ(g) μ` and `t = μ (p + μ c)`; expand `g t - χ(g) t`.
+    obtain ⟨d, hd⟩ : mu ^ 2 ∣ g • mu - χ • mu := Lift.mu_sq_dvd_smul_mu_sub g
+    have h_gμ : g • μ = μ ^ 2 * d + algebraMap ℤ_[p] Amax χ * μ := by
+      simp [μ, χ, eq_add_of_sub_eq hd, Algebra.smul_def, ← IsScalarTower.algebraMap_apply]
+    have h_gt : g • t = g • μ * (p + g • μ * g • c) := by simp [t, smul_mul', smul_add]
+    refine ⟨p * d + (algebraMap ℤ_[p] Amax χ + μ * d) ^ 2 * g • c - χ • c, ?_⟩
+    rw [hδ, h_gt, h_gμ, Algebra.smul_def χ c, Algebra.smul_def χ t]
+    ring
+  -- A multiple of `μ²` with `φ δ = p δ` vanishes.
+  exact sub_eq_zero.mp (eq_zero_of_frobEnd_eq_mul_of_mu_sq_dvd phi_μ phi_δ hδ_dvd)
+
 /-- There is an element `t` of Colmez's period ring `Amax` (the p-adic completion of
 `A_inf[X]/(pX − ξ)`) that is a unit multiple of `μ p`, where `μ = [ε] − 1` is the element `mu` of
 `A_inf`. It satisfies `φ t = p t` and `g t = χ(g) t` for all `g` in `G_p = Gal(Q̄_p/Q_p)`, where `χ`
@@ -198,36 +256,7 @@ lemma exists_tPeriod : ∃ t : Amax,
   have h_p_dvd : (p : Amax) ∣ u + μ * u ^ 2 * frobEnd c - u := by
     simp [μ, ← xi_mul_tau, mul_assoc]
   have h_unit : IsUnit (u + μ * u ^ 2 * frobEnd c) := isUnit_of_dvd_sub u.isUnit h_p_dvd
-  refine ⟨t, ⟨h_unit.unit, t_eq⟩, phi_t, fun g ↦ ?_⟩
-  -- After removing the factor `μ²`, the Galois defect satisfies the homogeneous equation.
-  set χ : ℤ_[p] := ↑(cyclotomicGp g)
-  set δ : Amax := g • t - χ • t with hδ
-  have phi_δ : frobEnd δ = p * δ := by
-    have phi_smul : frobEnd (χ • t) = χ • frobEnd t := by
-      let φ : FrobGal := (Multiplicative.ofAdd 1, 1)
-      exact smul_comm φ χ t
-    simp [hδ, ← smul_frobEnd, phi_smul, phi_t, mul_sub]
-  obtain ⟨z, hz⟩ : μ ^ 2 ∣ δ := by
-    -- `g μ = μ² d + χ(g) μ` and `t = μ (p + μ c)`; expand `g t - χ(g) t`.
-    obtain ⟨d, hd⟩ : mu ^ 2 ∣ g • mu - χ • mu := Lift.mu_sq_dvd_smul_mu_sub g
-    have h_gμ : g • μ = μ ^ 2 * d + algebraMap ℤ_[p] Amax χ * μ := by
-      simp [μ, χ, eq_add_of_sub_eq hd, Algebra.smul_def, ← IsScalarTower.algebraMap_apply]
-    have h_gt : g • t = g • μ * (p + g • μ * g • c) := by simp [t, smul_mul', smul_add]
-    refine ⟨p * d + (algebraMap ℤ_[p] Amax χ + μ * d) ^ 2 * g • c - χ • c, ?_⟩
-    rw [hδ, h_gt, h_gμ, Algebra.smul_def χ c, Algebra.smul_def χ t]
-    ring
-  have h_mu_ne : μ ≠ 0 := by
-    intro h_zero
-    apply BPlus.mu_ne_zero (p := p)
-    simpa [hμ, ← IsScalarTower.algebraMap_apply] using congrArg (algebraMap Amax BPlus) h_zero
-  have h_z : z - p * u ^ 2 * frobEnd z = 0 := by
-    apply (mul_left_cancel₀ (mul_ne_zero (ne (p : Amax)) (pow_ne_zero 2 h_mu_ne)))
-    rw [mul_zero]
-    rw [hz, map_mul, map_pow, phi_μ] at phi_δ
-    linear_combination -phi_δ
-  have hz_zero : z = 0 :=
-    (existsUnique_sub_mul_frobEnd_eq (dvd_mul_right _ _) (0 : Amax)).unique h_z (by simp)
-  exact sub_eq_zero.mp (by simpa [hz_zero] using hz)
+  exact ⟨t, ⟨h_unit.unit, t_eq⟩, phi_t, smul_eq_cyclotomicGp_of_frobEnd_eq phi_μ phi_t⟩
 
 /-- A chosen element `t` of `Amax` with the three properties of `exists_tPeriod`. These properties
 are unchanged when `t` is multiplied by a unit of `ℤ_[p]`, so they do not fix a normalisation. -/
@@ -269,6 +298,7 @@ variable {p : ℕ} [ThePrime p]
   {R : Type*} [CommRing R] [SMul (Gp p) R] [Algebra R BPlus] [SMulDistribClass (Gp p) R BPlus]
   {S : Type*} [CommRing S] [SMul R S]
 
+/-- The Frobenius–Galois action on `Bmax` commutes with scalar multiplication by `ℚ_[p]`. -/
 instance : SMulCommClass FrobGal ℚ_[p] Bmax where
   smul_comm g := map_smul ((toAlgHom ℤ_[p] Bmax g).extendScalarsOfIsLocalization ℚ_[p] ℤ_[p]⁰)
 
@@ -283,6 +313,7 @@ instance actBdRPlus : MulSemiringAction (Gp p) BdRPlus := by
   · exact DFunLike.ext' (map_ext _ fun x ↦ ext_evalₐ (by simp))
   · exact fun a b ↦ DFunLike.ext' (map_ext _ fun x ↦ ext_evalₐ (by simp [mul_smul]))
 
+/-- The action of `Gp p` on `BdRPlus` distributes over scalar multiplication by `R`. -/
 instance : SMulDistribClass (Gp p) R BdRPlus :=
   smulDistribClass_of_tower fun _ : BPlus ↦ by apply adicMap_algebraMap
 
@@ -295,19 +326,23 @@ variable [Algebra R BdRPlus] [Algebra S BdRPlus] [IsScalarTower R S BdRPlus]
   [FaithfulSMul R BdRPlus] in
 deriving instance Algebra R, IsScalarTower R S, IsFractionRing BdRPlus, FaithfulSMul R for @BdR p _
 
+/-- The de Rham period field `BdR` has characteristic zero. -/
 instance : CharZero BdR := charZero_of_charZero ℚ_[p] _
 
 /-- `G_p` acts on `B_dR`. -/
 instance actBdR : MulSemiringAction (Gp p) BdR := mulSemiringAction _ BdRPlus _
 
+/-- The action of `Gp p` on `BdR` distributes over scalar multiplication by `R`. -/
 instance : SMulDistribClass (Gp p) R BdR := smulDistribClass_of_tower fun _ : BdRPlus ↦ by simp
 
 /-- `B = B⁺[1/μ]` maps to `B_dR`, since `μ` is nonzero in the field `B_dR`. -/
 instance : Algebra Bmax BdR :=
   (Away.lift _ ((coe_eq_zero_iff ..).ne.mpr mu_ne_zero).isUnit).toAlgebra
 
+/-- The `R`-algebra structure on `BdR` factors through `Bmax`. -/
 instance : IsScalarTower R Bmax BdR := of_algebraMap_eq fun _ ↦ .symm (lift_eq _ _)
 
+/-- The map from `Bmax` to `BdR` is injective. -/
 instance : FaithfulSMul Bmax BdR :=
   .of_injective (ofId Bmax BdR)
     ((lift_injective_iff _).mpr (by simp [injective_BPlus_Bmax.eq_iff]))
@@ -321,6 +356,7 @@ instance : Algebra (PadicAlgCl p) BdRPlus :=
     (exists_adicCompletionEvalOneₐ_comp_eq (thetaEquiv.symm.toAlgHom.comp (algHom ..))) :
     _ →ₐ[ℚ_[p]] BdRPlus).toAlgebra
 
+/-- Scalar multiplication by `ℤ_[p]` on `BdRPlus` factors through the embedding of `ℚ̄_p`. -/
 instance : IsScalarTower ℤ_[p] (PadicAlgCl p) BdRPlus := to₁₃₄ _ ℚ_[p] ..
 
 /-- In B_dR⁺ the period t (`tPeriod`) equals ξ times a unit.
@@ -350,6 +386,7 @@ lemma thetaBdR_algebraMap_padicAlgCl (x : PadicAlgCl p) : thetaBdR x = .coe' x :
   thetaEquiv.eq_symm_apply.mp
     (AlgHom.congr_fun (exists_adicCompletionEvalOneₐ_comp_eq _).choose_spec x)
 
+/-- Fontaine's map `thetaBdR : B_dR⁺ → ℂ_p` is `G_p`-equivariant. -/
 @[simp]
 lemma thetaBdR_smul (g : Gp p) (x : BdRPlus) : thetaBdR (g • x) = g • thetaBdR x := by
   -- Modulo `xi`, which `thetaBdR` kills, `p ^ n * x` is an element `r` of `Ainf`, and on `Ainf` the
@@ -361,6 +398,7 @@ lemma thetaBdR_smul (g : Gp p) (x : BdRPlus) : thetaBdR (g • x) = g • thetaB
     simpa [smul_sub, sub_eq_zero] using congrArg (fun y : BdRPlus ↦ g • thetaBdR y) h_approx
   simpa [ne] using h_left.trans h_right.symm
 
+/-- The action of `Gp p` on `BdR` distributes over scalar multiplication by `Bmax`. -/
 instance : SMulDistribClass (Gp p) Bmax BdR := by
   -- two ring maps out of the localisation `Bmax` agree as soon as they agree on `BPlus`
   refine smulDistribClass_of_tower (B := Bmax) (congrFun ?_)
@@ -376,7 +414,7 @@ lemma BdR.smul_algebraMap_padicAlgCl (g : Gp p) (x : PadicAlgCl p) : g • (x : 
   -- The action of `g` on `BdR` is a `ℚ_[p]`-algebra map, so it restricts to some endomorphism `σ`
   -- of the normal extension `PadicAlgCl p`.
   let act : BdR (p := p) →ₐ[ℚ_[p]] BdR :=
-    (toAlgHom ℤ_[p] BdR g).extendScalarsOfIsLocalization ℚ_[p] ℤ_[p]⁰
+    (MulSemiringAction.toAlgHom ℤ_[p] BdR g).extendScalarsOfIsLocalization ℚ_[p] ℤ_[p]⁰
   let σ : PadicAlgCl p →ₐ[ℚ_[p]] PadicAlgCl p := act.restrictNormal (PadicAlgCl p)
   have hσ : (σ x : BdR) = g • (x : BdR) := act.restrictNormal_commutes _ x
   -- This holds already in `BdRPlus`; applying the equivariant map `thetaBdR` gives `σ x = g x`.
@@ -435,7 +473,10 @@ lemma Bmax.exists_frobEnd_sub_eq_and_coe_eq (a : Bmax (p := p)) :
   · simp [smul_def, hs, hv, mul_comm, ← IsScalarTower.algebraMap_apply]
 
 /-- Surjectivity in the fundamental exact sequence: for a in B and β in B_dR there is y in B
-with φ(y) − y = a and y − β in B_dR⁺. -/
+with φ(y) − y = a and y − β in B_dR⁺.
+
+This is a special case of [Colmez, *Théorie d'Iwasawa des représentations de de Rham d'un corps
+local* (Proposition III.3.1)][colmez1998]. -/
 lemma Bmax.fundamental_sequence_surjective (a : Bmax) (β : BdR) :
     ∃ y : Bmax, ∃ x : BdRPlus, frobEnd y - y = a ∧ (x : BdR) = y - β := by
   -- Take `y₀` congruent to `β` and correct `φ y₀ - y₀` by an element `y₁` of `B ∩ B_dR⁺`.

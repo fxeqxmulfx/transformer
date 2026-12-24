@@ -54,11 +54,15 @@ variable {ℓ : ℕ} [ThePrime ℓ] {E : Type} [Field E] [EmbeddedNumberField E]
   {S₀ : Finset (FinPlace E)} {g₀ : Gal(Ω/E)} {O n ι : Type} [CommRing O] [PadicIntegerRing O ℓ]
   [Fintype n] [DecidableEq n] (T : SelmerDatum ℓ S₀ g₀ O n) {M N : ℕ} {a : O}
 
+/-- The `O / ℓ ^ M`-module structure on `O / a` induced by `a ∣ ℓ ^ M`. -/
+private abbrev quotSpanModule (ha : a ∣ ℓ ^ M) :
+    Module (QuotSpan (ℓ ^ M : O)) (QuotSpan a) :=
+  IsTorsionBy.module (smul_quot_eq_zero_of_dvd ha)
+
 /-- An element that acts trivially on `T / ℓ ^ M` fixes `T / a` for `a ∣ ℓ ^ M`. -/
 lemma smul_eq_self_of_reduceModPow_eq_one (ha : a ∣ ℓ ^ M) {g : Gal(Ω/E)}
     (hg : reduceModPow ℓ M T.ρ g = 1) (b : n → QuotSpan a) : T.ρ g • b = b := by
-  let : Module (QuotSpan (ℓ ^ M : O)) (QuotSpan a) :=
-    IsTorsionBy.module (smul_quot_eq_zero_of_dvd ha)
+  let := quotSpanModule ha
   change reduceModPow ℓ M T.ρ g • b = b
   rw [hg, one_smul]
 
@@ -66,8 +70,7 @@ lemma smul_eq_self_of_reduceModPow_eq_one (ha : a ∣ ℓ ^ M) {g : Gal(Ω/E)}
 factors through the action on `T / ℓ ^ M`. -/
 lemma isLocallyConstant_smul (ha : a ∣ ℓ ^ M) (b : n → QuotSpan a) :
     IsLocallyConstant fun g : Gal(Ω/E) ↦ T.ρ g • b := by
-  let : Module (QuotSpan (ℓ ^ M : O)) (QuotSpan a) :=
-    IsTorsionBy.module (smul_quot_eq_zero_of_dvd ha)
+  let := quotSpanModule ha
   change IsLocallyConstant fun g : Gal(Ω/E) ↦ reduceModPow ℓ M T.ρ g • b
   exact (T.isLocallyConstant M).comp fun B ↦ B • b
 
@@ -124,6 +127,14 @@ lemma mem_obeying_tieRelations_iff {q : ℕ} {x : FinPlace E → AuxPrimeData E 
   rw [mem_obeying, tieRelations, Set.forall_mem_range]
   simp [sub_eq_zero]
 
+/-- The slope gives the tame value from the Frobenius value at a tied prime and its conjugate. -/
+lemma apply_tameGenerator_eq {R : Finset (FinPlace E)} {c : Gal(Ω/E) → n → QuotSpan a}
+    (hc : c ∈ T.tiedSelmer R J x i a) {v : FinPlace E} (hv : v ∈ J) (b : Bool) :
+    c (idOrConjInv b (x v).1.tameGenerator) = (x v).2 i • c (idOrConjInv b (x v).1.frob) :=
+  mem_obeying_tieRelations_iff.1
+    (mem_selmerModule_iff.1 (mem_selmerModule_of_subset hc Set.subset_union_right .rfl)).2.2.1
+    v hv b
+
 /-- Let `J` be a set of tied primes, where each `g` with `V i g` acts trivially on `T / ℓ ^ M`, and
 let `a ∣ ℓ ^ M`. Then the coboundary of `b ∈ T / a` obeys the ties on `J`: the tame generators `γ_v`
 fix `T / a`, and so do the Frobenius elements `φ_v` at the primes whose slope `s_v` is not zero. -/
@@ -154,7 +165,7 @@ lemma coboundary_mem_selmerModule (hp : IsTiedPrimes ℓ S₀ V W N P₀ J x)
     (b : n → QuotSpan a) :
     (fun g : Gal(Ω/E) ↦ T.ρ g • b - b) ∈
       selmerModule T.ρ T.places (T.localRelations ∪ tieRelations J x i) (QuotSpan a) := by
-  refine mem_selmerModule_iff.2 ⟨fun g h ↦ by simp [mul_smul, smul_sub],
+  refine mem_selmerModule_iff.2 ⟨fun g _ ↦ by simp [mul_smul, smul_sub],
     fun g hg ↦ by simp [T.unramified g hg], mem_obeying.2 ?_,
     (T.isLocallyConstant_smul ha b).sub (.const b)⟩
   rintro f (hf | hf)
@@ -168,8 +179,26 @@ lemma apply_first_tameGenerator_eq_zero_of_mem_tiedSelmer (hp : IsTiedPrimes ℓ
     {R : Finset (FinPlace E)} {z : Gal(Ω/E) → n → QuotSpan a} (hz : z ∈ T.tiedSelmer R J x i a)
     (side : Bool) :
     z (idOrConjInv side (x P₀).1.tameGenerator) = 0 := by
-  obtain ⟨-, -, h_obeys, -⟩ := mem_selmerModule_iff.1 hz
-  simpa [hp.first_slope] using mem_obeying.1 h_obeys _ (.inr ⟨(⟨P₀, hp.first_mem⟩, side), rfl⟩)
+  simpa [hp.first_slope] using T.apply_tameGenerator_eq hz hp.first_mem side
+
+/-- Let `w` be an auxiliary prime away from `ℓ`, and let `v = w` or `v = star w` lie outside
+`T.places`. If a Selmer cocycle modulo `a ∣ ℓ ^ M` vanishes at the chosen tame generator of `w`
+and its conjugate inverse, it vanishes on inertia above `v`. -/
+lemma eq_zero_on_inertiaAbove_of_tame_pair {q : ℕ} {w v : FinPlace E} {l : AuxPrimeData E q}
+    {S : Set (FinPlace E)} {K : Set (Gal(Ω/E) →₀ Matrix n n O)} {c : Gal(Ω/E) → n → QuotSpan a}
+    (h_aux : IsAuxPrimeDataAt (placesDividing E ℓ) w l) (ha : a ∣ ℓ ^ M)
+    (hv : v ∉ T.places) (hw : v = w ∨ v = star w) (hc : c ∈ selmerModule T.ρ S K (QuotSpan a))
+    (h_zero : ∀ side, c (idOrConjInv side l.tameGenerator) = 0) :
+    ∀ g ∈ inertiaAbove {v}, c g = 0 := by
+  have h_unr : ∀ g ∈ inertiaAbove {v}, T.ρ g = 1 := by
+    rintro g ⟨u, rfl, hu⟩
+    exact T.unramified g ⟨u, hv, hu⟩
+  obtain ⟨-, -, h_tame : h_aux.isPlaceOver.tameGenerator = l.tameGenerator⟩ := h_aux.tame_gen
+  -- A cocycle that vanishes at the tame generator on the side of `v` is unramified at `v`.
+  obtain ⟨side, _, _, h_side⟩ := exists_conj_side_detects (nsmul_quot_eq_zero ha)
+    h_aux.isPlaceOver h_aux.notMem h_unr hw
+  rw [h_tame] at h_side
+  exact (h_side c hc (h_zero side)).1
 
 open scoped Classical in
 /-- Let `J` be a set of tied primes with first prime `P₀`, let `a ∣ ℓ ^ M`, and let `z` be in the
@@ -181,19 +210,11 @@ lemma mem_selmerModule_erase (hp : IsTiedPrimes ℓ S₀ V W N P₀ J x) (ha : a
     {R : Finset (FinPlace E)} {z : Gal(Ω/E) → n → QuotSpan a} (hz : z ∈ T.tiedSelmer R J x i a) :
     z ∈ selmerModule T.ρ (unionWithConj T.places (R.erase P₀))
       (T.classRelations ∪ tieRelations J x i) (QuotSpan a) := by
-  refine mem_selmerModule_of_eq_zero_on_inertiaAbove hz .rfl fun v hv ↦ ?_
+  refine mem_selmerModule_of_eq_zero_on_inertiaAbove hz .rfl fun v _ ↦ ?_
   obtain ⟨hvS, hv₀⟩ : v ∉ T.places ∧ (v = P₀ ∨ v = star P₀) := by
     grind only [unionWithConj, = mem_union, = mem_image, = mem_erase, = Set.mem_sdiff, = mem_coe]
-  have h_aux : IsAuxPrimeDataAt (placesDividing E ℓ) P₀ (x P₀).1 :=
-    hp.isAuxPrimeDataAt P₀ hp.first_mem
-  have h_unr : ∀ g ∈ inertiaAbove {v}, T.ρ g = 1 :=
-    fun g ⟨u, hu, h_inertia⟩ ↦ T.unramified g ⟨u, by simp_all, h_inertia⟩
-  obtain ⟨-, -, h_tame : h_aux.isPlaceOver.tameGenerator = (x P₀).1.tameGenerator⟩ :=
-    h_aux.tame_gen
-  obtain ⟨side, B, -, h_side⟩ := exists_conj_side_detects (nsmul_quot_eq_zero ha)
-    h_aux.isPlaceOver h_aux.notMem h_unr hv₀
-  rw [h_tame] at h_side
-  exact (h_side z hz (T.apply_first_tameGenerator_eq_zero_of_mem_tiedSelmer hp hz side)).1
+  exact T.eq_zero_on_inertiaAbove_of_tame_pair (hp.isAuxPrimeDataAt P₀ hp.first_mem) ha hvS hv₀ hz
+    (T.apply_first_tameGenerator_eq_zero_of_mem_tiedSelmer hp hz)
 
 open scoped Classical in
 /-- The setting of global duality for the tied Selmer group modulo `a`: the module `T / a`, the
@@ -362,7 +383,10 @@ primes, `len Z(∅) + (#S' + f) len (T / a) ≤ len Sel^* + len (T / a) + ∑_{v
 the local conditions `T.localRelations` and the ties on `J`, and `Z(∅)` is the module of cocycles
 with values in `T / a`, unramified outside `S'`, whose restriction at `A v` lies in `L_v` for all
 `v ∈ S'`. Further, `f` is the number of infinite places of `E` and `Sel^*` is the dual Selmer module
-`T.dualSelmer` of relations off `R \ {P₀, P̄₀}`. -/
+`T.dualSelmer` of relations off `R \ {P₀, P̄₀}`.
+
+This is a special case of [Darmon, Diamond and Taylor, *Fermat's Last Theorem*
+(Theorem 2.19)][darmon-diamond-taylor1995]. -/
 lemma exists_length_cocycles_le (hp : IsTiedPrimes ℓ S₀ V W N P₀ J x)
     (hV : ∀ g : Gal(Ω/E), V i g ↔ reduceModPow ℓ M T.ρ g = 1) (hN : M < N) (ha : a ∣ ℓ ^ M)
     (A : ∀ v : FinPlace E, {A : ClosurePlace // IsPlaceOver A v}) :
@@ -389,7 +413,7 @@ lemma exists_length_cocycles_le (hp : IsTiedPrimes ℓ S₀ V W N P₀ J x)
       Nat.card (D.cocycles ∅) * Nat.card (n → QuotSpan a) ^ d ≤
         Nat.card (D.relations R) * Nat.card (n → QuotSpan a) *
           ∏ v ∈ D.localPrimes, Nat.card (D.localCocycles v)⟩ :=
-    D.exists_card_cocycles_le hN.ne_bot T.cyclotomicChar_γ h_comm h_fix
+    D.exists_card_cocycles_le T.cyclotomicChar_γ h_comm h_fix
       (T.tiedSetting_avoids hp hV hN ha A)
   have hP₀ : P₀ ∈ placesDividing E P₀.q := P₀.asIdeal.absNorm_mem
   have hR : R \ {P₀, star P₀} = R := by
@@ -489,7 +513,7 @@ lemma exists_sum_length_localCocycles_tied_le (hp : IsTiedPrimes ℓ S₀ V W N 
     by_cases hv : v ∈ S' \ T.places
     · obtain ⟨B, hB, h_le⟩ := T.exists_length_localCocycles_tied_le (x := x) (i := i) hp ha
         (v := v) (by grind) (mem_sdiff.1 hv).2
-      exact ⟨⟨B, hB⟩, by grind, fun _ ↦ h_le⟩
+      exact ⟨⟨B, hB⟩, by aesop, fun _ ↦ h_le⟩
     · exact ⟨⟨placeOver v, v.isPlaceOver_placeOver⟩, by grind⟩
   choose A hA h_tied using h_places
   refine ⟨A, ?_⟩

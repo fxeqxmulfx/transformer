@@ -43,36 +43,7 @@ See `New.Spanning.Bessel.CutTailBound` for related work.
 
 @[expose] public section
 
-open Matrix MeasureTheory Complex Subgroup ComplexConjugate
-
-/-- Let `W : G₁ → ℂ^I` be a Bessel function: a bounded measurable function on the unitary group G₁
-such that `W (u y) = ψ(u) W y` for `u` in the unipotent subgroup 𝖴, with ψ a fixed character, and
-`W (h y) = rep h (W y)` for `h` in the compact unitary group `U(κ)`, which sits in G₁ by
-`RealPlace.embedH`. Translating `W` on the left by `s ∈ U(κ)` does not change the integral of
-`W y i * conj (W y j)` over 𝖴∖G₁. -/
-lemma New.IsBesselFunction.integral_mul_conj_embedH_mul {𝔰 : Shape} {I : Type} [Fintype I]
-    [DecidableEq I] {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
-    {W : 𝔰.G₁ → EuclideanSpace ℂ I} (hW : IsBesselFunction rep W)
-    (s : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) (i j : I) :
-    ∫ y : 𝔰.G₁, W (RealPlace.embedH s * y) i * conj (W (RealPlace.embedH s * y) j)
-        ∂besselQuotMeasure =
-      ∫ y : 𝔰.G₁, W y i * conj (W y j) ∂besselQuotMeasure := by
-  -- The element normalises 𝖴, conjugation by it keeps the Haar measure of 𝖴, and the integrand
-  -- is invariant under 𝖴 because the characters cancel.
-  have h_meas : Measurable fun y ↦ W y i * conj (W y j) := by
-    have : StronglyMeasurable W := hW.stronglyMeasurable
-    fun_prop
-  have h_mem_besselS : RealPlace.embedH s ∈ Shape.Form.besselS :=
-    mem_partialUnitriangularGroup_of_mem_floorGroup (toBesselH_mem s)
-  have h_inv (u : (𝔰.middleGram (1 : ℂ)).besselU) (y : 𝔰.G₁) :
-      W (u • y) i * conj (W (u • y) j) = W y i * conj (W y j) := by
-    simp [Subgroup.smul_def, hW.map_unipotent_mul, mul_mul_mul_comm _ (W y i), mul_conj']
-  refine (identDistrib_orbitMeasure_comp (F := fun y ↦ W y i * conj (W y j))
-    (RealPlace.measurePreserving_conj_bessel mem_besselU besselS_le_normalizer_besselU
-      h_mem_besselS)
-    (measurePreserving_mul_left _ (RealPlace.embedH s)) (fun u y ↦ ?_) h_inv h_meas).integral_eq
-  -- Equivariance: `s * (u * y) = (s * u * s⁻¹) * (s * y)`.
-  simp [Subgroup.smul_def, ← mul_assoc]
+open Matrix MeasureTheory Complex ComplexConjugate
 
 /-- Pairing two linear combinations of the coordinates of `W` uses the matrix
 of integrals of `Wᵢ conj Wⱼ`. -/
@@ -86,16 +57,88 @@ private lemma integral_dotProduct_mul_conj {X I : Type*} [MeasurableSpace X] [Fi
     simp [dotProduct, Finset.mul_sum, Finset.sum_mul, mul_assoc, mul_comm (conj (W y _))]
   simp (disch := fun_prop) only [expand, integral_finsetSum, integral_mul_const, integral_const_mul]
 
+/-- If the coordinate integrals `∫ y, W y i * conj (W y j) ∂μ` form a real scalar multiple `c` of
+the identity matrix, then `∫ y, ‖⟪v, W y⟫‖ ^ 2 ∂μ = c * ‖v‖ ^ 2` for every vector `v`. -/
+private lemma integral_norm_inner_sq_eq_mul_norm_sq {X I : Type*} [MeasurableSpace X] [Fintype I]
+    [DecidableEq I] {μ : Measure X} {W : X → EuclideanSpace ℂ I} {c : ℝ}
+    (h_int : ∀ i j, Integrable (fun y ↦ W y i * conj (W y j)) μ)
+    (h_scalar : ∀ i j, ∫ y, W y i * conj (W y j) ∂μ = if i = j then (c : ℂ) else 0)
+    (v : EuclideanSpace ℂ I) :
+    ∫ y, ‖inner ℂ v (W y)‖ ^ 2 ∂μ = c * ‖v‖ ^ 2 := by
+  apply ofReal_injective
+  rw [← integral_complex_ofReal]
+  simp_rw [ofReal_pow, ← mul_conj', EuclideanSpace.inner_eq_star_dotProduct,
+    dotProduct_comm _ (star v.ofLp)]
+  rw [integral_dotProduct_mul_conj h_int]
+  simp [h_scalar, PiLp.norm_sq_eq_of_L2, Finset.mul_sum, mul_comm (c : ℂ),
+    mul_right_comm _ (c : ℂ), conj_mul']
+
+namespace New.IsBesselFunction
+
+variable {𝔰 : Shape} {I : Type} [Fintype I] [DecidableEq I]
+  {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ} {W : 𝔰.G₁ → EuclideanSpace ℂ I}
+  (hW : IsBesselFunction rep W)
+include hW
+
+/-- Let `W : G₁ → ℂ^I` be a Bessel function: a bounded measurable function on the unitary group G₁
+such that `W (u y) = ψ(u) W y` for `u` in the unipotent subgroup 𝖴, with ψ a fixed character, and
+`W (h y) = rep h (W y)` for `h` in the compact unitary group `U(κ)`, which sits in G₁ by
+`RealPlace.embedH`. Translating `W` on the left by `s ∈ U(κ)` does not change the integral of
+`W y i * conj (W y j)` over 𝖴∖G₁. -/
+lemma integral_mul_conj_embedH_mul (s : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) (i j : I) :
+    ∫ y : 𝔰.G₁, W (RealPlace.embedH s * y) i * conj (W (RealPlace.embedH s * y) j)
+        ∂besselQuotMeasure =
+      ∫ y : 𝔰.G₁, W y i * conj (W y j) ∂besselQuotMeasure := by
+  -- The element normalises 𝖴, conjugation by it keeps the Haar measure of 𝖴, and the integrand
+  -- is invariant under 𝖴 because the characters cancel.
+  have h_meas : Measurable fun y ↦ W y i * conj (W y j) := by
+    have : StronglyMeasurable W := hW.stronglyMeasurable
+    fun_prop
+  have h_mem_besselS : RealPlace.embedH s ∈ Shape.Form.besselS :=
+    𝔰.embedH_mem_besselS s
+  have h_inv (u : (𝔰.middleGram (1 : ℂ)).besselU) (y : 𝔰.G₁) :
+      W (u • y) i * conj (W (u • y) j) = W y i * conj (W y j) := by
+    simp [Subgroup.smul_def, hW.map_unipotent_mul, mul_mul_mul_comm _ (W y i), mul_conj']
+  refine (identDistrib_orbitMeasure_comp (F := fun y ↦ W y i * conj (W y j))
+    (RealPlace.measurePreserving_conj_bessel mem_besselU besselS_le_normalizer_besselU
+      h_mem_besselS)
+    (measurePreserving_mul_left _ (RealPlace.embedH s)) (fun u y ↦ ?_) h_inv h_meas).integral_eq
+  -- Equivariance: `s * (u * y) = (s * u * s⁻¹) * (s * y)`.
+  simp [Subgroup.smul_def, ← mul_assoc]
+
+/-- For an integrable Bessel function `W`, each coordinate product `y ↦ W y i * conj (W y j)` is
+integrable with respect to `besselQuotMeasure`. -/
+private lemma integrable_mul_conj (h_int : Integrable W besselQuotMeasure) (i j : I) :
+    Integrable (fun y ↦ W y i * conj (W y j)) besselQuotMeasure :=
+  (h_int.eval_piLp i).mul_of_top_left (hW.memLp_top.eval_piLp j).star
+
+/-- The matrix of integrals `(∫ y, W y k * conj (W y l))_{k, l}` of a function `W` over 𝖴∖G₁. -/
+private noncomputable abbrev integralMulConjMatrix (W : 𝔰.G₁ → EuclideanSpace ℂ I) : Matrix I I ℂ :=
+  of fun k l ↦ ∫ y, W y k * conj (W y l) ∂besselQuotMeasure
+
+/-- The matrix of integrals `integralMulConjMatrix W` of an integrable Bessel function `W` of type
+`rep` commutes with `rep s` for every `s ∈ U(κ)`. -/
+private lemma commute_integral_mul_conj_rep (h_int : Integrable W besselQuotMeasure)
+    (s : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :
+    Commute (integralMulConjMatrix W) (rep s : Matrix I I ℂ) := by
+  let R : Matrix I I ℂ := rep s
+  suffices h_conj : R * integralMulConjMatrix W * star R = integralMulConjMatrix W from
+    ((commute_unitary_iff_star_right_conjugate (SetLike.coe_mem (rep s))).2 h_conj).symm
+  ext p q
+  calc (R * integralMulConjMatrix W * star R) p q
+      = ∫ y, W (RealPlace.embedH s * y) p * conj (W (RealPlace.embedH s * y) q)
+          ∂besselQuotMeasure := by
+        simpa [R, hW.map_unitary_mul, mulVec, Matrix.mul_apply, Finset.sum_mul] using
+          (integral_dotProduct_mul_conj (hW.integrable_mul_conj h_int) (R p) (R q)).symm
+    _ = integralMulConjMatrix W p q := hW.integral_mul_conj_embedH_mul s p q
+
 /-- Let `W : 𝔰.G₁ → ℂ^I` be a Bessel function of type `rep`: it is bounded and measurable,
 `W (u y) = ψ(u) W y` for `u` in the unipotent subgroup 𝖴 of `𝔰.G₁`, with ψ a fixed character, and
 `W (h y) = rep h (W y)` for `h` in the compact unitary group `U(κ)` = `U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)`
 inside `𝔰.G₁`, with `rep` a unitary representation. Suppose that `W` is integrable over 𝖴∖G₁ and
 that every matrix commuting with all `rep h` is scalar. Then the operator `∫ W ⊗ W^*` over 𝖴∖G₁ is
 the scalar `‖W‖₂ ^ 2 / |I|`. -/
-lemma New.IsBesselFunction.integral_mul_conj_eq {𝔰 : Shape} {I : Type} [Fintype I] [DecidableEq I]
-    [Nonempty I] {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
-    {W : 𝔰.G₁ → EuclideanSpace ℂ I} (hW : IsBesselFunction rep W)
-    (h_int : Integrable W besselQuotMeasure)
+lemma integral_mul_conj_eq (h_int : Integrable W besselQuotMeasure)
     (h_irred : ∀ M : Matrix I I ℂ,
       (∀ h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ), Commute M (rep h : Matrix I I ℂ)) →
         M ∈ Set.range (scalar I))
@@ -103,31 +146,23 @@ lemma New.IsBesselFunction.integral_mul_conj_eq {𝔰 : Shape} {I : Type} [Finty
     ∫ y : 𝔰.G₁, W y i * conj (W y j) ∂besselQuotMeasure =
       if i = j then (((∫ y : 𝔰.G₁, ‖W y‖ ^ 2 ∂besselQuotMeasure) / Fintype.card I : ℝ) : ℂ)
       else 0 := by
-  -- The matrix `M` of these integrals commutes with `rep`, so it is scalar; its trace is the
+  have : Nonempty I := ⟨i⟩
+  -- The matrix `integralMulConjMatrix W` commutes with `rep`, so it is scalar; its trace is the
   -- squared norm of the function.
-  let M : Matrix I I ℂ := of fun k l ↦ ∫ y, W y k * conj (W y l) ∂besselQuotMeasure
-  have h_int_prod (k l : I) : Integrable (fun y ↦ W y k * conj (W y l)) besselQuotMeasure :=
-    (h_int.eval_piLp k).mul_of_top_left (hW.memLp_top.eval_piLp l).star
-  have h_comm (s : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) : Commute M (rep s : Matrix I I ℂ) := by
-    let R : Matrix I I ℂ := rep s
-    suffices h_conj : R * M * star R = M from
-      ((commute_unitary_iff_star_right_conjugate (SetLike.coe_mem (rep s))).2 h_conj).symm
-    ext p q
-    calc (R * M * star R) p q
-        = ∫ y, W (RealPlace.embedH s * y) p * conj (W (RealPlace.embedH s * y) q)
-            ∂besselQuotMeasure := by
-          simpa [R, hW.map_unitary_mul, mulVec, M, Matrix.mul_apply, Finset.sum_mul] using
-            (integral_dotProduct_mul_conj h_int_prod (R p) (R q)).symm
-      _ = M p q := hW.integral_mul_conj_embedH_mul s p q
-  have h_trace : M.trace = (∫ y, ‖W y‖ ^ 2 ∂besselQuotMeasure : ℝ) := by
-    calc M.trace = ∫ y, ∑ k, W y k * conj (W y k) ∂besselQuotMeasure :=
-        (integral_finsetSum _ fun k _ ↦ h_int_prod k k).symm
+  have h_trace :
+      (integralMulConjMatrix W).trace = (∫ y, ‖W y‖ ^ 2 ∂besselQuotMeasure : ℝ) := by
+    calc (integralMulConjMatrix W).trace
+        = ∫ y, ∑ k, W y k * conj (W y k) ∂besselQuotMeasure :=
+          (integral_finsetSum _ fun k _ ↦ hW.integrable_mul_conj h_int k k).symm
       _ = _ := by simp [mul_conj', PiLp.norm_sq_eq_of_L2, ← integral_complex_ofReal]
-  obtain ⟨c, hc⟩ : ∃ c : ℂ, scalar I c = M := h_irred M h_comm
+  obtain ⟨c, hc⟩ : ∃ c : ℂ, scalar I c = integralMulConjMatrix W :=
+    h_irred (integralMulConjMatrix W) (hW.commute_integral_mul_conj_rep h_int)
   have h_scalar : c = (∫ y, ‖W y‖ ^ 2 ∂besselQuotMeasure : ℝ) / Fintype.card I := by
     simp [← h_trace, ← hc]
   calc _ = scalar I c i j := (congrFun₂ hc i j).symm
     _ = _ := by simp [h_scalar, diagonal_apply]
+
+end New.IsBesselFunction
 
 /-- The coordinates of the full function of a Bessel system `B` are orthonormal in L²(𝖴∖G₁): the
 integral of `B.besselFn .full y i` times the conjugate of `B.besselFn .full y j` for the measure
@@ -138,55 +173,34 @@ lemma New.BesselSystem.orthonormal {𝔰 : Shape} {b : ℝ} {f : ℕ} (B : Besse
       if i = j then 1 else 0 := by
   have hW : IsBesselFunction B.rep (B.besselFn .full) := B.isCutPair.isBesselFunction .full
   have h_mass : ∫ y, ‖B.besselFn .full y‖ ^ 2 ∂besselQuotMeasure = Fintype.card B.Index := by
-    simpa [lintegral_enorm_sq B.isCutPair.integrable hW.memLp_top] using
+    simpa [lintegral_enorm_sq (B.isCutPair.integrable .full) hW.memLp_top] using
       B.isCutPair.lintegral_sq_full_eq
-  rw [hW.integral_mul_conj_eq B.isCutPair.integrable B.irreducible, h_mass]
+  rw [hW.integral_mul_conj_eq (B.isCutPair.integrable .full) B.irreducible, h_mass]
   simp
 
-/-- Let `W` be a cut pair on G₁: a Bessel function `W .full` and its cut `W .cut`, a Bessel function
-that vanishes outside a region whose size is bounded by a power of `b`. By hypothesis a power of the
-scaled size, with an exponent proportional to `f` and a base at least 1, times the norm of either
-function lies below a majorant `A` of finite integral. Hence the cut function is integrable over
-𝖴∖G₁. -/
-lemma New.IsCutPair.integrable_cut {𝔰 : Shape} {I : Type} [Fintype I] [DecidableEq I] {b : ℝ}
-    {f : ℕ} {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
-    {W : FullOrCut → C(𝔰.G₁, EuclideanSpace ℂ I)} (hW : IsCutPair b f rep W) :
-    Integrable (W .cut) besselQuotMeasure := by
-  -- The function lies below the decay majorant `A`, whose integral is finite.
-  obtain ⟨A, a, hA⟩ : ∃ (A : 𝔰.G₁ → ENNReal) (a : ENNReal), IsDecayMajorant b f W A a :=
-    hW.exists_majorant
-  have h_le (y : 𝔰.G₁) : ‖W .cut y‖ₑ ≤ A y := by
-    have h_one_le_weight : 1 ≤ ENNReal.ofReal (scaledBesselLength y b ^ (3 * 𝔰.r ^ 3 * f)) :=
-      ENNReal.one_le_ofReal.2 (one_le_pow₀ (one_le_scaledBesselLength y b))
-    exact (le_mul_of_one_le_left' h_one_le_weight).trans (hA.pow_mul_enorm_le .cut y)
-  have h_fin : ∫⁻ y, A y ∂besselQuotMeasure < ⊤ := by
-    obtain rfl | ha := eq_or_ne a 0
-    · have h_zero (y : 𝔰.G₁) : A y = 0 := nonpos_iff_eq_zero.1 (hA.le_bound y)
-      simp [h_zero]
-    · have h_mul : a * ∫⁻ y, A y ∂besselQuotMeasure < ⊤ :=
-        hA.bound_mul_lintegral_le.trans_lt (by finiteness)
-      exact ENNReal.lt_top_of_mul_ne_top_right h_mul.ne ha
-  exact ⟨(W .cut).continuous.aestronglyMeasurable, (lintegral_mono h_le).trans_lt h_fin⟩
+namespace New.IsCutPair
+
+variable {𝔰 : Shape} {I : Type} [Fintype I] [DecidableEq I] {b : ℝ} {f : ℕ}
+  {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
+  {W : FullOrCut → C(𝔰.G₁, EuclideanSpace ℂ I)} (hW : IsCutPair b f rep W)
+  (h_irred : ∀ M : Matrix I I ℂ,
+    (∀ h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ), Commute M (rep h : Matrix I I ℂ)) →
+      M ∈ Set.range (scalar I))
+include hW h_irred
 
 /-- Let `W` be a cut pair of type `rep` with values in `ℂ^I`: a Bessel function `W .full` and its
 cut `W♭ = W .cut`, a Bessel function that vanishes outside a region of size bounded in terms of `b`.
 Suppose that `rep` is irreducible: every matrix that commutes with all `rep h` is scalar. Then the
 operator `∫ W♭ ⊗ W♭^*` over 𝖴∖G₁ is a scalar `c` between `0` and `1`. -/
-theorem New.IsCutPair.exists_integral_cut_mul_conj_eq {𝔰 : Shape} {I : Type} [Fintype I]
-    [DecidableEq I] [Nonempty I] {b : ℝ} {f : ℕ}
-    {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
-    {W : FullOrCut → C(𝔰.G₁, EuclideanSpace ℂ I)} (hW : IsCutPair b f rep W)
-    (h_irred : ∀ M : Matrix I I ℂ,
-      (∀ h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ), Commute M (rep h : Matrix I I ℂ)) →
-        M ∈ Set.range (scalar I)) :
+theorem exists_integral_cut_mul_conj_eq :
     ∃ c ∈ Set.Icc (0 : ℝ) 1, ∀ i j : I,
       ∫ y : 𝔰.G₁, W .cut y i * conj (W .cut y j) ∂besselQuotMeasure =
         if i = j then (c : ℂ) else 0 := by
   have h_bessel : IsBesselFunction rep (W .cut) := hW.isBesselFunction .cut
   have h_mass : ∫ y, ‖W .cut y‖ ^ 2 ∂besselQuotMeasure ≤ Fintype.card I := by
-    simpa [lintegral_enorm_sq hW.integrable_cut h_bessel.memLp_top] using hW.lintegral_sq_cut_le
+    simpa [lintegral_enorm_sq (hW.integrable .cut) h_bessel.memLp_top] using hW.lintegral_sq_cut_le
   refine ⟨(∫ y, ‖W .cut y‖ ^ 2 ∂besselQuotMeasure) / Fintype.card I, ⟨?_, ?_⟩,
-    h_bessel.integral_mul_conj_eq hW.integrable_cut h_irred⟩
+    h_bessel.integral_mul_conj_eq (hW.integrable .cut) h_irred⟩
   · positivity
   · exact div_le_one_of_le₀ h_mass (Nat.cast_nonneg _)
 
@@ -196,30 +210,18 @@ cut `W♭ = W .cut`, both transforming on the left by a character under the unip
 at which `W` is cut, `f` the rate of decay in the length. Suppose that every matrix commuting with
 all `rep h` is scalar. Then for every vector `v` the integral of `|⟪v, W♭ y⟫| ^ 2` over 𝖴∖G₁ is at
 most `‖v‖ ^ 2`. -/
-theorem New.IsCutPair.lintegral_sq_inner_cut_le {𝔰 : Shape} {I : Type} [Fintype I] [DecidableEq I]
-    [Nonempty I] {b : ℝ} {f : ℕ} {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
-    {W : FullOrCut → C(𝔰.G₁, EuclideanSpace ℂ I)} (hW : IsCutPair b f rep W)
-    (h_irred : ∀ M : Matrix I I ℂ,
-      (∀ h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ), Commute M (rep h : Matrix I I ℂ)) →
-        M ∈ Set.range (scalar I))
-    (v : EuclideanSpace ℂ I) :
+theorem lintegral_sq_inner_cut_le (v : EuclideanSpace ℂ I) :
     ∫⁻ y : 𝔰.G₁, ‖inner ℂ v (W .cut y)‖ₑ ^ 2 ∂besselQuotMeasure ≤ ‖v‖ₑ ^ 2 := by
   -- The operator is a scalar `c ≤ 1`, so the integral is `c * ‖v‖ ^ 2`.
-  have h_int : Integrable (W .cut) besselQuotMeasure := hW.integrable_cut
+  have h_int : Integrable (W .cut) besselQuotMeasure := hW.integrable .cut
   have h_memLp_top : MemLp (W .cut) ⊤ besselQuotMeasure := (hW.isBesselFunction .cut).memLp_top
   obtain ⟨c, ⟨-, hc_le⟩, h_scalar⟩ : ∃ c ∈ Set.Icc (0 : ℝ) 1, ∀ i j : I,
       ∫ y : 𝔰.G₁, W .cut y i * conj (W .cut y j) ∂besselQuotMeasure =
         if i = j then (c : ℂ) else 0 := hW.exists_integral_cut_mul_conj_eq h_irred
-  have h_int_prod (i j : I) :
-      Integrable (fun y ↦ W .cut y i * conj (W .cut y j)) besselQuotMeasure :=
-    (h_int.eval_piLp i).mul_of_top_left (h_memLp_top.eval_piLp j).star
-  have h_integral : ∫ y, ‖inner ℂ v (W .cut y)‖ ^ 2 ∂besselQuotMeasure = c * ‖v‖ ^ 2 := by
-    apply ofReal_injective
-    rw [← integral_complex_ofReal]
-    simp_rw [ofReal_pow, ← mul_conj', EuclideanSpace.inner_eq_star_dotProduct,
-      dotProduct_comm _ (star v.ofLp)]
-    rw [integral_dotProduct_mul_conj h_int_prod]
-    simp [h_scalar, PiLp.norm_sq_eq_of_L2, Finset.mul_sum, mul_comm (c : ℂ),
-      mul_right_comm _ (c : ℂ), conj_mul']
-  grw [lintegral_enorm_sq (h_int.const_inner v) (h_memLp_top.const_inner v), h_integral, hc_le,
-    one_mul, ENNReal.ofReal_pow (norm_nonneg v), ofReal_norm]
+  have h_integral : ∫ y, ‖inner ℂ v (W .cut y)‖ ^ 2 ∂besselQuotMeasure = c * ‖v‖ ^ 2 :=
+    integral_norm_inner_sq_eq_mul_norm_sq ((hW.isBesselFunction .cut).integrable_mul_conj h_int)
+      h_scalar v
+  grw [lintegral_enorm_sq (h_int.const_inner (𝕜 := ℂ) v) (h_memLp_top.const_inner (𝕜 := ℂ) v),
+    h_integral, hc_le, one_mul, ENNReal.ofReal_pow (norm_nonneg v), ofReal_norm]
+
+end New.IsCutPair

@@ -4,8 +4,10 @@ public import Mathlib.Algebra.Homology.DerivedCategory.Ext.EnoughInjectives -- s
 import Mathlib.Algebra.Homology.DerivedCategory.Ext.EnoughProjectives
 import Mathlib.CategoryTheory.Abelian.Exact
 import Mathlib.CategoryTheory.Abelian.GrothendieckCategory.EnoughInjectives
-import TauCeti.Algebra.Homology.Ext.Basic
+import TauCeti.Algebra.Exact.LongSequence
+import TauCeti.Algebra.Homology.Ext.EquivFor
 import TauCeti.CategoryTheory.Abelian.FunctorCohomology.Basic
+import TauCeti.Logic.Function.BijectiveUpTo
 public import Lib.Cohomology.Etale.Basic
 
 /-!
@@ -75,9 +77,11 @@ structure LongExactSeq.{u} where
   /-- Exactness at A (n + 1). -/
   exact_delta_f (n : ℕ) : Exact (δ n) (f (n + 1))
 
+namespace LongExactSeq
+
 /-- Given additive maps a n, b n, c n on the terms of long exact sequences L and L', the statement
 that they form a morphism L → L', that is commute with the maps f, g and the connecting maps δ. -/
-structure LongExactSeq.Hom (L L' : LongExactSeq) (a : ∀ n : ℕ, L.A n →+ L'.A n)
+structure Hom (L L' : LongExactSeq) (a : ∀ n : ℕ, L.A n →+ L'.A n)
     (b : ∀ n : ℕ, L.B n →+ L'.B n) (c : ∀ n : ℕ, L.C n →+ L'.C n) where
   /-- The square formed by a n, b n and the maps A n → B n commutes. -/
   comm_f (n : ℕ) (x : L.A n) : b n (L.f n x) = L'.f n (a n x)
@@ -88,7 +92,7 @@ structure LongExactSeq.Hom (L L' : LongExactSeq) (a : ∀ n : ℕ, L.A n →+ L'
 
 /-- The sequence L moved by one place, 0 → 0 → A⁰ → B⁰ → C⁰ → ⋯: its terms in degree n are
 C^(n-1), Aⁿ, Bⁿ, with C^(-1) = 0. -/
-abbrev LongExactSeq.rotate (L : LongExactSeq) : LongExactSeq where
+abbrev rotate (L : LongExactSeq) : LongExactSeq where
   A
     | 0 => AddCommGrpCat.of PUnit
     | n + 1 => L.C n
@@ -109,14 +113,14 @@ abbrev LongExactSeq.rotate (L : LongExactSeq) : LongExactSeq where
 
 /-- Maps cₙ : Cⁿ → C'ⁿ between the third terms of L and L' give maps between the first terms of the
 rotated sequences: the zero map in degree 0 and cₙ in degree n + 1. -/
-def LongExactSeq.rotateMap {L L' : LongExactSeq} (c : (n : ℕ) → L.C n →+ L'.C n) :
+def rotateMap {L L' : LongExactSeq} (c : (n : ℕ) → L.C n →+ L'.C n) :
     (n : ℕ) → L.rotate.A n →+ L'.rotate.A n
   | 0 => 0
   | n + 1 => c n
 
 /-- A morphism (a, b, c) of long exact sequences L → L' gives one between the rotated sequences,
 whose components are `rotateMap c` = (0, c₀, c₁, …), a and b. -/
-lemma LongExactSeq.Hom.rotate {L L' : LongExactSeq} {a : (n : ℕ) → L.A n →+ L'.A n}
+lemma Hom.rotate {L L' : LongExactSeq} {a : (n : ℕ) → L.A n →+ L'.A n}
     {b : (n : ℕ) → L.B n →+ L'.B n} {c : (n : ℕ) → L.C n →+ L'.C n} (h : Hom L L' a b c) :
     L.rotate.Hom L'.rotate (rotateMap c) a b where
   comm_f
@@ -124,6 +128,8 @@ lemma LongExactSeq.Hom.rotate {L L' : LongExactSeq} {a : (n : ℕ) → L.A n →
     | n + 1, x => h.comm_delta n x
   comm_g := h.comm_f
   comm_delta := h.comm_g
+
+end LongExactSeq
 
 end New.Variety
 
@@ -152,16 +158,18 @@ def BijectiveUpTo (r : ℕ) : Prop :=
 
 variable {f}
 
+/-- A sequence bijective up to `r` is injective at degree `n` when `2 * n < r`. -/
 lemma BijectiveUpTo.injective (h : BijectiveUpTo f r) (hn : 2 * n < r) : Function.Injective (f n) :=
   (h n).1 hn
 
+/-- A sequence bijective up to `r` is surjective at degree `n` when `2 * n + 1 < r`. -/
 lemma BijectiveUpTo.surjective (h : BijectiveUpTo f r) (hn : 2 * n + 1 < r) : Surjective (f n) :=
   (h n).2 hn
 
+/-- Global bijectivity is equivalent to bijectivity up to all stages `r`. -/
 lemma allBijective_iff_forall_bijectiveUpTo : AllBijective f ↔ ∀ r : ℕ, BijectiveUpTo f r :=
-  -- for the converse, the first 2n + 2 conditions contain both conditions on f n
-  ⟨fun h r n ↦ ⟨fun _ ↦ (h n).injective, fun _ ↦ (h n).surjective⟩,
-    fun h n ↦ ⟨(h (2 * n + 2)).injective (by lia), (h (2 * n + 2)).surjective (by lia)⟩⟩
+  TauCeti.forall_bijective_iff_forall_bijectiveUpTo.trans <|
+    forall_congr' fun _ ↦ TauCeti.bijectiveUpTo_def
 
 /-- If bijections a_n: A_n → A'_n and b_n: B_n → B'_n carry the maps f_n to the maps g_n, then f
 satisfies the first r conditions of `BijectiveUpTo` (f₀ injective, f₀ surjective, f₁ injective, …)
@@ -183,6 +191,10 @@ lemma Comparison.bijective_iff_of_comm_sq {A B A' B' : Sort*} {f : A → B} {f' 
   rw [← hg.of_comp_iff f', show f' ∘ g = g' ∘ f from funext h_comm, hg'.of_comp_iff']
 
 namespace LongExactSeq
+
+private def toTauCeti.{u} (L : LongExactSeq.{u}) : TauCeti.LongExactSeq.{u} :=
+  ⟨fun n ↦ L.A n, fun n ↦ L.B n, fun n ↦ L.C n, L.f, L.g, L.δ, L.injective_f, L.exact_f_g,
+    L.exact_g_delta, L.exact_delta_f⟩
 
 /-! ### The long exact Ext sequences and the diagram chases -/
 
@@ -217,6 +229,9 @@ noncomputable def covariant (hS : S.ShortExact) (N : AbFunctor C) : LongExactSeq
 
 namespace Hom
 
+private lemma toTauCeti (h : Hom L L' a b c) : L.toTauCeti.IsHom L'.toTauCeti a b c :=
+  ⟨h.comm_f, h.comm_g, h.comm_delta⟩
+
 /-- Let (a i, b i, c i) be morphisms from the long exact sequence L to the sequences L' i. If the
 connecting maps δ out of degree n are onto in L and in all L' i, and the maps x ↦ (b i n x)ᵢ and
 x ↦ (c i n x)ᵢ into the products are bijective, then so is x ↦ (a i (n + 1) x)ᵢ. -/
@@ -226,22 +241,9 @@ lemma bijective_succ_family {ι : Type*} {L' : ι → LongExactSeq}
     (hb : Bijective (swap fun (i : ι) (x : L.B n) ↦ b i n x))
     (hc : Bijective (swap fun (i : ι) (x : L.C n) ↦ c i n x)) (hδ : Surjective (L.δ n))
     (hδ' : ∀ i : ι, Surjective ((L' i).δ n)) :
-    Bijective (swap fun (i : ι) (x : L.A n.succ) ↦ a i n.succ x) := by
-  -- As the connecting maps are onto, Aⁿ⁺¹ is the cokernel of Bⁿ → Cⁿ, and likewise for each `L' i`.
-  refine ⟨(injective_iff_map_eq_zero (AddMonoidHom.pi _)).2 fun x hx ↦ ?_, fun y ↦ ?_⟩
-  · -- write `x = δ w`; each `c i n w` is killed by δ, so it comes from `(L' i).B n`
-    obtain ⟨w, rfl⟩ := hδ x
-    have h_delta (i : ι) : (L' i).δ n (c i n w) = 0 :=
-      ((hom i).comm_delta n w).symm.trans (congrFun hx i)
-    choose v hv using fun i : ι ↦ ((L' i).exact_g_delta n _).1 (h_delta i)
-    -- the family `v` comes from one `z` in `L.B n`, and `g z = w` since `c` is jointly injective
-    obtain ⟨z, rfl⟩ := hb.surjective v
-    have hz : L.g n z = w := hc.injective (funext fun i ↦ ((hom i).comm_g n z).trans (hv i))
-    exact (L.exact_g_delta n w).2 ⟨z, hz⟩
-  · -- lift `y` along the connecting maps of the `L' i`, then along `c`
-    choose u hu using fun i : ι ↦ hδ' i (y i)
-    obtain ⟨w, rfl⟩ := hc.surjective u
-    exact ⟨L.δ n w, funext fun i ↦ ((hom i).comm_delta n w).trans (hu i)⟩
+    Bijective (swap fun (i : ι) (x : L.A n.succ) ↦ a i n.succ x) :=
+  TauCeti.LongExactSeq.IsHom.bijective_succ_family
+    (fun i ↦ (hom i).toTauCeti) hb.surjective hc hδ hδ'
 
 /-- The injectivity chase for a morphism (a, b, c) from a long exact sequence L to a second one L':
 if a is onto and b is injective in degree n, then an element of the third term Cⁿ of L that is
@@ -302,39 +304,15 @@ surjective in degree 0, injective in degree 1, …" (`BijectiveUpTo`) and c the 
 satisfies the first r. -/
 lemma four_lemma (h : Hom L L' a b c) (hb : BijectiveUpTo (fun n : ℕ ↦ b n) r)
     (hc : BijectiveUpTo (fun n : ℕ ↦ c n) (r - 1)) :
-    BijectiveUpTo (fun n : ℕ ↦ a n) r := by
-  -- Both halves are one of the chases above for a rotation of the sequences, in which the maps of
-  -- degree n - 1 are the components in degree n (`rotateMap`; zero maps of zero groups for n = 0).
-  refine fun n ↦ ⟨fun hn ↦ (injective_iff_map_eq_zero (a n)).2 fun x hx ↦
-    h.rotate.rotate.eq_zero_of_delta_eq_zero
-      (rotateMap_surjective _ fun _ hm ↦ hb.surjective (by lia))
-      (rotateMap_injective _ fun _ hm ↦ hc.injective (by lia))
-      x hx (hb.injective hn (by simp [h.comm_f, hx])), fun hn y ↦ ?_⟩
-  -- surjectivity on Aⁿ, from Cⁿ⁻¹ → Aⁿ → Bⁿ → Cⁿ: first lift the image of `y` in B'ⁿ
-  obtain ⟨x, hx⟩ := hb.surjective hn (L'.f n y)
-  exact (h.rotate.exists_preimage (n := n)
-    (rotateMap_surjective c fun _ hm ↦ hc.surjective (by lia))
-    (hc.injective (by lia)) y x hx).imp fun _ ↦ And.left
+    BijectiveUpTo (fun n : ℕ ↦ a n) r :=
+  TauCeti.bijectiveUpTo_def.mp <|
+    h.toTauCeti.four_lemma (TauCeti.bijectiveUpTo_def.mpr hb) (TauCeti.bijectiveUpTo_def.mpr hc)
 
 /-- Five lemma for the morphism h = (a, b, c) from the long exact sequence L to L': if c is
 bijective in all degrees (`AllBijective`), then b is bijective in all degrees exactly when a is. -/
 lemma five_lemma (h : Hom L L' a b c) (hc : AllBijective fun n : ℕ ↦ c n) :
-    (AllBijective fun n : ℕ ↦ b n) ↔ AllBijective fun n : ℕ ↦ a n := by
-  refine ⟨fun hb ↦ ?_, fun ha ↦ ?_⟩
-  · -- apply the four lemma for every bound r
-    rw [allBijective_iff_forall_bijectiveUpTo] at hb hc ⊢
-    exact fun r ↦ h.four_lemma (hb r) (hc (r - 1))
-  · -- Rotated twice, the morphism has b (n - 1), c (n - 1), a n as its components in degree n, so
-    -- the four lemma applied to it gives all b n, as the components in degree n + 1.
-    have hc' : AllBijective fun m : ℕ ↦ rotateMap c m := fun m ↦
-      ⟨rotateMap_injective c fun k _ ↦ (hc k).injective,
-        rotateMap_surjective c fun k _ ↦ (hc k).surjective⟩
-    have hb_upTo (r : ℕ) :
-        BijectiveUpTo (fun m : ℕ ↦ rotateMap (L := L.rotate) (L' := L'.rotate) b m) r :=
-      h.rotate.rotate.four_lemma (allBijective_iff_forall_bijectiveUpTo.1 hc' r)
-        (allBijective_iff_forall_bijectiveUpTo.1 ha (r - 1))
-    -- the component of `rotateMap b` in degree n + 1 is b n by definition
-    exact fun n ↦ allBijective_iff_forall_bijectiveUpTo.2 hb_upTo (n + 1)
+    (AllBijective fun n : ℕ ↦ b n) ↔ AllBijective fun n : ℕ ↦ a n :=
+  h.toTauCeti.five_lemma hc
 
 end Hom
 
@@ -355,8 +333,7 @@ lemma LongExactSeq.f_injective_of_g_surjective (L : LongExactSeq)
 /-- The comparison map of c = (φ, β), with φ = c.functor : C' ⥤ C and β = c.coeffHom : φ ⋙ F → F',
 along α: N' → N∘φ sends a class x to α · (x∘φ) · β, where · is the composition of Ext classes and
 x∘φ is the restriction of x along φ. -/
-lemma Comparison.pull_apply {F : AbFunctor C} {F' : AbFunctor C'} (c : Comparison F F')
-    (α : N' ⟶ c.functor ⋙ N) (x : H N F n) :
+lemma Comparison.pull_apply (c : Comparison F F') (α : N' ⟶ c.functor ⋙ N) (x : H N F n) :
     c.pull α n x = (mk₀ α).comp
       ((x.mapExactFunctor (C := AbFunctor C) (D := AbFunctor C') (restrictAlong c.functor)).comp
         (mk₀ c.coeffHom) (add_zero n))
@@ -400,32 +377,15 @@ lemma Comparison.pull_hom_covariant (hS : S.ShortExact) (hS' : S'.ShortExact) {�
 /-- For 0 → X₁ → X₂ → X₃ → 0 short exact, X₁ → X₂ induces bijections on Extⁿ(-, F) for all n (it is
 a cohomological equivalence for F) exactly when Extⁿ(X₃, F) = 0 for all n. -/
 lemma isCohomEquiv_iff_subsingleton (hS : S.ShortExact) :
-    IsCohomEquiv F S.f ↔ ∀ n : ℕ, Subsingleton (H S.X₃ F n) := by
-  -- The long exact sequence `contravariant hS F` is Hⁿ(X₃) → Hⁿ(X₂) → Hⁿ(X₁) → Hⁿ⁺¹(X₃), and its
-  -- middle map is the pull-back along `S.f`.
-  refine ⟨fun h n ↦ ?_, fun h n ↦ ⟨?_, fun y ↦ ?_⟩⟩
-  · -- The middle map is onto in all degrees, so Hⁿ(X₃) → Hⁿ(X₂) is injective; its image is killed
-    -- by the injective middle map, so it is zero.
-    have hf_inj : Function.Injective ((contravariant hS F).f n) :=
-      (contravariant hS F).f_injective_of_g_surjective fun m _ ↦ (h m).surjective
-    have h_comp (x : H S.X₃ F n) : H.map F S.f n ((contravariant hS F).f n x) = 0 :=
-      ((contravariant hS F).exact_f_g n).apply_apply_eq_zero x
-    exact ⟨fun x y ↦ hf_inj ((h n).injective ((h_comp x).trans (h_comp y).symm))⟩
-  · -- injective: the kernel is the image of Hⁿ(X₃) = 0
-    have h_inj (L : LongExactSeq) (hA : Subsingleton (L.A n)) : Function.Injective (L.g n) := by
-      refine (injective_iff_map_eq_zero _).2 fun x hx ↦ ?_
-      obtain ⟨z, rfl⟩ := (L.exact_f_g n x).1 hx
-      exact (congrArg _ (hA.elim z 0)).trans (map_zero _)
-    exact fun x y hxy ↦ h_inj (contravariant hS F) (h n) hxy
-  · -- onto: the connecting map lands in Hⁿ⁺¹(X₃) = 0
-    exact ((contravariant hS F).exact_g_delta n y).1 ((h (n + 1)).allEq _ _)
+    IsCohomEquiv F S.f ↔ ∀ n : ℕ, Subsingleton (H S.X₃ F n) :=
+  (isExtEquivFor_iff S.f).symm.trans (isExtEquivFor_iff_of_shortExact hS)
 
 /-- For a short exact sequence 0 → X₁ → X₂ → X₃ → 0 of functors with Extⁿ(X₁,F) = 0 for all n,
 the pull-back Extⁿ(X₃,F) → Extⁿ(X₂,F) is bijective for all n. -/
 lemma isCohomEquiv_quotient_of_acyclic (hS : S.ShortExact)
-    (hX₁ : ∀ (n : ℕ) (x : H S.X₁ F n), x = 0) : IsCohomEquiv F S.g := fun n ↦
-  ⟨hS.precomp_mk₀_g_injective F fun m _ _ ↦ ⟨0, (hX₁ m _).trans (hX₁ m _).symm⟩,
-    fun x ↦ contravariant_sequence_exact₂ hS F x (hX₁ n _)⟩
+    (hX₁ : ∀ (n : ℕ) (x : H S.X₁ F n), x = 0) : IsCohomEquiv F S.g :=
+  (isExtEquivFor_iff S.g).mp <|
+    isExtEquivFor_g_of_shortExact hS fun n ↦ subsingleton_of_forall_eq 0 (hX₁ n)
 
 end New.Variety
 
@@ -480,6 +440,7 @@ def kerComplex : ShortComplex (AbFunctor C) where
     ext A ⟨x, hx⟩
     exact hx
 
+/-- `kerComplex α` is short exact when `α c` is surjective for every `c : C`. -/
 lemma kerComplex_shortExact {α : M ⟶ G} (hα : ∀ c : C, Surjective (α c)) :
     (kerComplex α).ShortExact :=
   (shortExact_of_app (by simp) (by simp [Exact]) hα).2

@@ -62,6 +62,8 @@ Notions from other files:
 
 noncomputable section
 
+open TauCeti.OneSidedBound (towerDeg)
+
 namespace New.Data
 
 open Real Matrix Fintype Submodule LevelPlaces.LevelForm Space Rows Finset Function
@@ -208,6 +210,13 @@ lemma norm_mul_det_flipScalar_zpow_le_one {ϑ : D.MFoldTwist} {p : ℕ} [Fact p.
 
 end Denominators
 
+/-- The branching matrix has integer entries, so applying a ring homomorphism to its pairing
+amounts to applying it to the coordinates of both vectors. -/
+private lemma map_lastPathPairing {R : Type*} [Ring R] (f : ℂ →+* R)
+    (v' : D.LastPathVector false D.m) (v : D.LastPathVector true D.m) :
+    f (D.lastPathPairing v' v) = (f ∘ v') ⬝ᵥ D.lastPathBranching.map (↑) *ᵥ (f ∘ v) := by
+  simp [lastPathPairing, dotProduct, mulVec]
+
 /-- The pairing `lastPathPairing v' v = v' ⬝ᵥ lastPathBranching *ᵥ v` of the two halves at the
 middle of the last path, given by an integer branching matrix, is cleared by one natural number
 `N ≠ 0` with `log N ≤ x ^ 98 * b ^ 2`. For every twist `ϑ` and every prime `p` prime to the norm
@@ -258,11 +267,9 @@ lemma exists_norm_mul_lastPathPairing_le_one : ∃ N ≠ (0 : ℕ),
     NormedField.valuation.integer.sum_mem fun i _ ↦
       mul_mem (hw' i) (sum_mem fun k _ ↦ mul_mem (by simp) (hw k))
   have h_char : w' ⬝ᵥ D.lastPathBranching.map (↑) *ᵥ w = (∏ τ, χ τ : ℂ_[p]ˣ) * ιₚ
-    (D.lastPathPairing v' v) :=
-    (h_equiv _ _ f g⁻¹ u' _ _).trans <| by
-      congr 1
-      simp only [LinearMap.compl₂_apply, Matrix.mulVecLin_apply, dotProductBilin_apply_apply,
-        dotProduct, mulVec, map_sum, map_mul, map_intCast, Matrix.map_apply, Function.comp_apply]
+    (D.lastPathPairing v' v) := by
+    simpa only [D.map_lastPathPairing ιₚ] using
+      h_equiv _ _ f g⁻¹ u' (ιₚ ∘ v') (ιₚ ∘ v)
   calc _ = (∏ τ, ‖N τ * (χ τ)⁻¹.val‖) * ‖w' ⬝ᵥ D.lastPathBranching.map (↑) *ᵥ w‖ := by
         rw [h_char, ← norm_prod, ← norm_mul, ← mul_assoc, Units.coe_prod, ← prod_mul_distrib]
         simp only [mul_assoc, Units.inv_mul, mul_one, map_mul, map_natCast, map_prod,
@@ -382,18 +389,39 @@ private lemma norm_map_lastPathPairing_le (σ : ℂ ≃+* ℂ)
     ‖σ (D.lastPathPairing v' v)‖ ≤
       (((D.natB * D.r ^ 4) ^ (D.natB * D.r ^ 4)) ^ 3 : ℕ) *
         √(weylNormSq (σ ∘ v')) * √(weylNormSq (σ ∘ v)) :=
-  calc _ = ‖(σ ∘ v') ⬝ᵥ D.lastPathBranching.map (↑) *ᵥ (σ ∘ v)‖ := by
-        simp only [LinearMap.compl₂_apply, Matrix.mulVecLin_apply, dotProductBilin_apply_apply,
-          dotProduct, mulVec, map_sum, map_mul, map_intCast, Matrix.map_apply,
-          Function.comp_apply]
+  calc _ = ‖(σ ∘ v') ⬝ᵥ D.lastPathBranching.map (↑) *ᵥ (σ ∘ v)‖ :=
+        congrArg norm (D.map_lastPathPairing σ.toRingHom v' v)
     _ ≤ _ := D.norm_dotProduct_lastPathBranching_mulVec_le
       (boxes_lastPathColumns_le_natB_mul true le_rfl) _ _
 
+section TrivialTwistCount
+
+variable {L : ℕ}
+  (hL : L ≤ lastPathBound (1 : D.MFoldTwist) * edgeMatrixCountBound (1 : D.MFoldTwist) ^ (2 * D.m))
+include hL
+
+/-- For the trivial twist, a number `L` of terms at most
+`lastPathBound 1 * edgeMatrixCountBound 1 ^ (2 * D.m)` times the branching factor
+`((D.natB * D.r ^ 4) ^ (D.natB * D.r ^ 4)) ^ 3` is at most `exp (D.x ^ 199 * D.b ^ 2)`. -/
+private lemma natCast_mul_natB_pow_le_exp :
+    (L : ℝ) * (((D.natB * D.r ^ 4) ^ (D.natB * D.r ^ 4)) ^ 3 : ℕ) ≤
+      exp (D.x ^ 199 * D.b ^ 2) := by
+  have h_normQ : (1 : D.MFoldTwist).normQ = 1 := by
+    simp [toAutChar_one_and_toTwist_one_and_Q_one]
+  grw [hL]
+  refine le_exp_of_log_le ?_
+  rw [log_mul (by simp [lastPathBound, NeZero.ne]) (by simp [NeZero.ne]), lastPathBound,
+    Nat.cast_mul, Nat.cast_mul,
+    log_mul (by simp [NeZero.ne]) (by simp [NeZero.ne]),
+    log_mul (by simp [NeZero.ne]) (by simp [NeZero.ne])]
+  simp only [vectorCountBound, edgeMatrixCountBound, card_residueRing_twistModulus,
+    prod_q_chosenPlace, h_normQ, mul_one, Nat.cast_pow, log_pow, Nat.cast_mul,
+    Nat.cast_ofNat]
+  exact D.le_of_hasLogBound (by scale_grind D)
+
 /-- For the trivial twist, the number of terms in `exists_lastPathPeriod_mem_smul_norm_le` times
 the branching and lift growth factors is at most `exp (D.x ^ 200 * D.b ^ 2)`. -/
-private lemma lastPathPeriod_const_le {L : ℕ}
-    (hL : L ≤ lastPathBound (1 : D.MFoldTwist) *
-      edgeMatrixCountBound (1 : D.MFoldTwist) ^ (2 * D.m)) :
+private lemma lastPathPeriod_const_le :
     ((L * ∏ z : Bool, ∏ j ∈ range (D.m + (!z).toNat),
         Nat.card (StdClasses (lastPathLevel (1 : D.MFoldTwist) z j)) : ℕ) : ℝ) *
       ((((D.natB * D.r ^ 4) ^ (D.natB * D.r ^ 4)) ^ 3 : ℕ) *
@@ -415,19 +443,6 @@ private lemma lastPathPeriod_const_le {L : ℕ}
         L * (G ^ D.m * G ^ (D.m + 1)) := by
     grw [← h_prod true D.m (by simp), ← h_prod false (D.m + 1) le_rfl]
     simp [-Nat.card_eq_fintype_card]
-  have hLC : (L : ℝ) * C ≤ exp (D.x ^ 199 * D.b ^ 2) := by
-    have h_normQ : (1 : D.MFoldTwist).normQ = 1 := by
-      simp [toAutChar_one_and_toTwist_one_and_Q_one]
-    grw [hL]
-    refine le_exp_of_log_le ?_
-    rw [log_mul (by simp [lastPathBound, NeZero.ne]) (by simp [C, NeZero.ne]), lastPathBound,
-      Nat.cast_mul, Nat.cast_mul,
-      log_mul (by simp [NeZero.ne]) (by simp [NeZero.ne]),
-      log_mul (by simp [NeZero.ne]) (by simp [NeZero.ne])]
-    simp only [C, vectorCountBound, edgeMatrixCountBound, card_residueRing_twistModulus,
-      prod_q_chosenPlace, h_normQ, mul_one, Nat.cast_pow, log_pow, Nat.cast_mul,
-      Nat.cast_ofNat]
-    exact D.le_of_hasLogBound (by scale_grind D)
   have hG : G ^ (D.m + (D.m + 1) + D.m + D.m) =
       exp ((D.m + (D.m + 1) + D.m + D.m : ℕ) * (D.x ^ 99 * D.b ^ 2)) :=
     (exp_natCast_mul _ _).symm
@@ -436,9 +451,12 @@ private lemma lastPathPeriod_const_le {L : ℕ}
     _ ≤ exp (D.x ^ 199 * D.b ^ 2) *
           exp ((D.m + (D.m + 1) + D.m + D.m : ℕ) * (D.x ^ 99 * D.b ^ 2)) := by
         rw [hG]; gcongr
+        exact D.natCast_mul_natB_pow_le_exp hL
     _ = exp (D.x ^ 199 * D.b ^ 2 +
           (D.m + (D.m + 1) + D.m + D.m : ℕ) * (D.x ^ 99 * D.b ^ 2)) := (exp_add _ _).symm
     _ ≤ exp (D.x ^ 200 * D.b ^ 2) := exp_le_exp.2 <| D.le_of_hasLogBound (by scale_grind D)
+
+end TrivialTwistCount
 
 /-- Conjugates of `Ξ = lastPathPeriod Ψ y` for the trivial twist. Let `Ψ` be a path datum on the
 last path and `y` a pair of forms fixed by the levels at the outer ends of the two halves, whose
@@ -588,7 +606,7 @@ lemma mem_embValRing_of_dualPairing_eq_dualHook_mul {p : ℕ} [Fact p.Prime] [Pa
   obtain ⟨C, hC⟩ : ∃ C : Matrix _ _ ℤ, ∀ v : WeylIndex (D.Y D.m) D.columnsY → ℂ,
       C.map (↑) *ᵥ D.dualPairing.map (↑) *ᵥ v = (D.dualHook : ℂ) • v :=
     D.isDualPairing_dualPairing.exists_mul_eq_hookNumber
-  obtain ⟨a, ha, h_pair⟩ := hζ (C i)
+  obtain ⟨a, _, h_pair⟩ := hζ (C i)
   have h_coord : (D.dualHook : ℂ) * ζ i = D.dualHook * a := (congrFun (hC ζ) i).symm.trans h_pair
   rwa [mul_left_cancel₀ (by simp) h_coord]
 
@@ -640,6 +658,15 @@ lemma lastPathToAlgForm_lastPathConjDelta :
     D.lastPathToAlgForm false (lastPathConjDelta ϑ x v) = (lastPathDelta ϑ x v).val :=
   (D.lastPathToAlgForm false).apply_symm_apply _
 
+/-- `lastPathLevel ϑ false 0` is the principal level of `gridModulus ϑ`, which lies in `levelY`. -/
+private lemma lastPathLevel_false_zero_le_levelY :
+    lastPathLevel ϑ false 0 ≤ D.levelY ϑ D.m := by
+  refine Subgroup.map_mono fun k hk ↦ (LevelPlaces.ker_reductionGL_eq _).le ?_
+  -- Reduction to the triangle modulus `π_M Q` factors through the grid modulus.
+  have h_red : (gridModulus ϑ).reductionGL k = 1 := hk
+  have h_map := congrArg (GeneralLinearGroup.map (reduceToTriangle ϑ false)) h_red
+  exact (Units.ext Modulus.factor_reductionGL).symm.trans (h_map.trans (map_one _))
+
 /-- Let `ϑ` be an `m`-fold twist, `x` a finite point of `Y_m`, `v` a vector of the dual weight,
 `δ = lastPathConjDelta ϑ x v` the delta form on `Y_m` with value `v` on the class of `x`, and `φ` a
 form in `gridLevelForms`. Then the pair `(δ, φ)` satisfies `FixedByOuterLevels ϑ`: as algebraic
@@ -648,16 +675,7 @@ by the level `lastPathLevel ϑ true 0` of `Ỹ^m_0`, the integral points congrue
 part of that modulus that does not depend on `ϑ`. -/
 lemma fixedByOuterLevels_lastPathConjDelta (φ : D.gridLevelForms D.m) :
     FixedByOuterLevels ϑ fun z : Bool ↦ z.rec (lastPathConjDelta ϑ x v) φ.val := by
-  -- `lastPathLevel ϑ false 0` is the principal level of `gridModulus ϑ`, which lies in `levelY`.
-  have h_level : lastPathLevel ϑ false 0 ≤ D.levelY ϑ D.m := by
-    refine Subgroup.map_mono fun k hk ↦ funext fun i ↦ Units.ext ?_
-    -- Reduction modulo the place of index `i` factors through reduction modulo `gridModulus ϑ`.
-    have h_red : (gridModulus ϑ).reductionGL k = 1 := hk
-    have h_place : (D.levelPlaces ϑ.toTameChar).placeAt i ∈ (gridModulus ϑ).places :=
-      places_levelModulus.ge ⟨i, rfl⟩
-    exact (Rows.reductionGL_map_modulusResidue _ h_place k).symm.trans <| by
-      rw [h_red, Units.val_one, Matrix.map_one _ (map_zero _) (map_one _)]
-      rfl
+  have h_level := lastPathLevel_false_zero_le_levelY ϑ
   let e := (D.gridSpace 0 true 0 D.m).algFormEquiv (D.isHCParam_lastPathColumns true zero_le)
     (principalLevel (D.LastPathIndex true 0) D.gridLevelGen)
   have h_symm : (e.symm φ).val = D.lastPathToAlgForm true φ.val := rfl
@@ -668,6 +686,40 @@ lemma fixedByOuterLevels_lastPathConjDelta (φ : D.gridLevelForms D.m) :
   · change D.lastPathToAlgForm true φ.val ∈ _
     rw [← h_symm]
     exact fun k ↦ (e.symm φ).property ⟨k.val, lastPathLevel_le_principalLevel ϑ true 0 k.property⟩
+
+/-- Pointwise dual pairing of `lastPathDelta ϑ x v` with `lowerChain ϑ y`. -/
+private abbrev lastPathDeltaPairing (y : D.principalForms (D.spaceY 0))
+    (g : Gf D.E (D.Y D.m)) : ℂ :=
+  (lastPathDelta ϑ x v).val.val g ⬝ᵥ D.dualPairing.map (↑) *ᵥ (D.lowerChain ϑ y).val g
+
+/-- For an `m`-fold twist `ϑ`, a finite point `x` of `Y_m`, a vector `v` of the dual weight and a
+form `y` on `Y₀`, the quotient integral of `lastPathConjDelta ϑ x v` against
+`lowerChainUpTo ϑ m y` equals `(card (WeylIndex (D.Y D.m) D.columnsY) * stdLevelIndex
+(D.levelY ϑ D.m))⁻¹` times the `classIntegral` over `levelY ϑ m` of
+`lastPathDeltaPairing ϑ x v y`. -/
+private lemma integral_lastPathConjDelta_mul_eq_classIntegral
+    (y : D.principalForms (D.spaceY 0)) :
+    ∫ g : New.G D.E (D.signsY D.m),
+        lastPathConjDelta ϑ x v g * D.lowerChainUpTo ϑ D.m y g ∂(D.spaceY D.m).quotMeasure =
+      (card (WeylIndex (D.Y D.m) D.columnsY) * stdLevelIndex (D.levelY ϑ D.m) : ℂ)⁻¹ *
+        classIntegral stdRatPoints (D.levelY ϑ D.m) (lastPathDeltaPairing ϑ x v y) := by
+  have h_chain : (D.lowerChainUpTo ϑ D.m y).val =
+      ofAlgForm (D.paramY D.m) (D.signsY D.m) (D.lowerChain ϑ y) :=
+    (ofAlgForm_toAlgForm D.isHCParam_paramY (D.lowerChainUpTo ϑ D.m y)).symm
+  have h_delta : (lastPathConjDelta ϑ x v).val =
+      ofAlgForm (-D.paramY D.m) (D.signsY D.m) (lastPathDelta ϑ x v).val := rfl
+  let B (g : Gf D.E (D.Y D.m)) : (WeylIndex (D.Y D.m) D.columnsY → ℂ) →ₗ[ℂ] ℂ :=
+    (dotProductBilin ℂ ℂ).compl₂ (D.dualPairing.map (↑)).mulVecLin ((lastPathDelta ϑ x v).1.1 g)
+  have h_f : (fun g ↦ B g ((D.lowerChain ϑ y).val g)) = lastPathDeltaPairing ϑ x v y :=
+    funext fun g ↦ by
+      simp only [B, lastPathDeltaPairing, LinearMap.compl₂_apply, Matrix.mulVecLin_apply,
+        dotProductBilin_apply_apply]
+  refine (MeasureTheory.integral_congr_ae (.of_forall fun (g : New.G D.E (D.signsY D.m)) ↦
+    congrArg₂ (· * ·) (congrFun h_delta g) (congrFun h_chain g))).trans ?_
+  rw [← h_f]
+  exact integral_mul_eq_classIntegral (V := D.spaceY D.m) D.isHCParam_paramY (D.levelY ϑ D.m)
+    (isAutomorphic_algFormCoeff (lastPathDelta ϑ x v).val) B
+    (D.isDualPairing_dualPairing.ofAlgForm_eq_bilin (D.signsY D.m) (lastPathDelta ϑ x v).val)
 
 /-- Pairing with a delta form reads a value. Let `ϑ` be an `m`-fold twist, `x` a finite point of
 `Y_m`, `v` a vector of the dual weight and `y` a form on `Y₀`. The index of the level times the
@@ -691,28 +743,12 @@ lemma integral_lastPathConjDelta_mul (y : D.principalForms (D.spaceY 0)) :
   let L (g : Gf D.E (D.Y D.m)) : D.DualVector →+ ℂ :=
     .mk' (fun w ↦ w ⬝ᵥ D.dualPairing.map (↑) *ᵥ (D.lowerChain ϑ y).val g) fun w w' ↦
       add_dotProduct w w' _
-  let f (g : Gf D.E (D.Y D.m)) : ℂ := L g ((lastPathDelta ϑ x v).val.val g)
+  let f : Gf D.E (D.Y D.m) → ℂ := lastPathDeltaPairing ϑ x v y
   have h_integral : ∫ g : New.G D.E (D.signsY D.m),
       lastPathConjDelta ϑ x v g * D.lowerChainUpTo ϑ D.m y g ∂(D.spaceY D.m).quotMeasure =
         (card (WeylIndex (D.Y D.m) D.columnsY) * stdLevelIndex (D.levelY ϑ D.m) : ℂ)⁻¹ *
-          classIntegral stdRatPoints (D.levelY ϑ D.m) f := by
-    have h_chain : (D.lowerChainUpTo ϑ D.m y).val =
-        ofAlgForm (D.paramY D.m) (D.signsY D.m) (D.lowerChain ϑ y) :=
-      (ofAlgForm_toAlgForm D.isHCParam_paramY (D.lowerChainUpTo ϑ D.m y)).symm
-    have h_delta : (lastPathConjDelta ϑ x v).val =
-        ofAlgForm (-D.paramY D.m) (D.signsY D.m) (lastPathDelta ϑ x v).val := rfl
-    let B (g : Gf D.E (D.Y D.m)) : (WeylIndex (D.Y D.m) D.columnsY → ℂ) →ₗ[ℂ] ℂ :=
-      (dotProductBilin ℂ ℂ).compl₂ (D.dualPairing.map (↑)).mulVecLin ((lastPathDelta ϑ x v).1.1 g)
-    have h_f : (fun g ↦ B g ((D.lowerChain ϑ y).val g)) = f :=
-      funext fun g ↦ by
-        simp only [B, f, L, AddMonoidHom.mk'_apply, LinearMap.compl₂_apply, Matrix.mulVecLin_apply,
-          dotProductBilin_apply_apply]
-    refine (MeasureTheory.integral_congr_ae (.of_forall fun (g : New.G D.E (D.signsY D.m)) ↦
-      congrArg₂ (· * ·) (congrFun h_delta g) (congrFun h_chain g))).trans ?_
-    rw [← h_f]
-    exact integral_mul_eq_classIntegral (V := D.spaceY D.m) D.isHCParam_paramY (D.levelY ϑ D.m)
-      (isAutomorphic_algFormCoeff (lastPathDelta ϑ x v).val) B
-      (D.isDualPairing_dualPairing.ofAlgForm_eq_bilin (D.signsY D.m) (lastPathDelta ϑ x v).val)
+          classIntegral stdRatPoints (D.levelY ϑ D.m) f :=
+    integral_lastPathConjDelta_mul_eq_classIntegral ϑ x v y
   have h_sum : classSum stdRatPoints (D.levelY ϑ D.m) f = L x v := by
     refine classSum_deltaForm L fun γ k ↦ ?_
     have h_value : (D.lowerChain ϑ y).val ((stdSpace D.E (D.Y D.m)).embFin γ * x * k.val) =
@@ -730,7 +766,7 @@ lemma integral_lastPathConjDelta_mul (y : D.principalForms (D.spaceY 0)) :
         (one_smul ℂ _)
     have h_right : (D.lowerChain ϑ y).val (g * k) = (D.lowerChain ϑ y).val g :=
       congrFun (congrArg Subtype.val (h_fix k hk)) g
-    simp only [f, L, AddMonoidHom.mk'_apply, h_left, h_right]
+    simp only [f, lastPathDeltaPairing, h_left, h_right]
 
 /-- If `x` is integral above `p` and `w` is an integer vector, then the delta form `δ_x(w)` has
 `p`-adic gauge at most `1` at every point. -/
@@ -786,6 +822,67 @@ lemma exists_dualPairing_eq_mul_lastPathPeriod : ∃ c : D.MFoldTwist → ℂˣ,
 
 /-! ### Integrality and size of the values -/
 
+/-- The last-path period pairing `lastPathConjDelta ϑ x v` on the `false` half with `φ` on the
+`true` half. -/
+private abbrev lastPathConjDeltaPeriod (ϑ : D.MFoldTwist) (Ψ : EdgeTuple ϑ → ℂ)
+    (φ : D.gridLevelForms D.m) (x : Gf D.E (D.Y D.m)) (v : D.DualVector) : ℂ :=
+  lastPathPeriod Ψ fun z ↦ z.rec (lastPathConjDelta ϑ x v) φ.val
+
+/-- Pointwise norm bound for the scaled last-path period at `lastPathConjDelta 1 x v` and `φ`:
+for a path datum `Ψ`, `‖σ ε‖ ≤ 1`, `N ≤ exp (D.x ^ 99 * D.b ^ 2)`, and `σ`-conjugates of
+`D.lastPathToAlgForm true φ.val` bounded in `weylNormSq` by `B`, the `σ`-conjugate of
+`D.dualHook * (ε * (N * D.lastPathConjDeltaPeriod 1 Ψ φ x v))` has norm at most
+`exp (D.x ^ 201 * D.b ^ 2) * √B * √(weylNormSq (σ ∘ v))`. -/
+private lemma norm_dualHook_mul_lastPathPeriod_le {Ψ : EdgeTuple 1 → ℂ}
+    (hΨ : IsPathDatum (D.lastPathBound 1) (TwoGridPath.last D.m).edges Ψ) {N : ℕ}
+    (hN_le : (N : ℝ) ≤ exp (D.x ^ 99 * D.b ^ 2)) (σ : ℂ ≃+* ℂ) {ε : ℂ} (hε_le : ‖σ ε‖ ≤ 1)
+    {φ : D.gridLevelForms D.m} {B : ℝ}
+    (hB : ∀ g : Gf D.E (D.LastPathIndex true 0),
+      weylNormSq (σ ∘ (D.lastPathToAlgForm true φ.val).val g) ≤ B)
+    (x : Gf D.E (D.Y D.m)) (v : D.DualVector) :
+    ‖σ (D.dualHook * (ε * (N * D.lastPathConjDeltaPeriod 1 Ψ φ x v)))‖ ≤
+      exp (D.x ^ 201 * D.b ^ 2) * √B * √(weylNormSq (σ ∘ v)) := by
+  have hΞ_le :
+      ‖σ (D.lastPathConjDeltaPeriod 1 Ψ φ x v)‖ ≤
+        exp (D.x ^ 200 * D.b ^ 2) * √(weylNormSq (σ ∘ v)) * √B :=
+    D.norm_lastPathPeriod_le hΨ (fixedByOuterLevels_lastPathConjDelta 1 x v φ) σ
+      (B := fun z ↦ if z then B else weylNormSq (σ ∘ v))
+      (Bool.forall_bool.2 ⟨weylNormSq_lastPathConjDelta_le 1 x v σ, hB⟩)
+  have h_hook : (0 : ℝ) ≤ D.dualHook := mod_cast hookNumber_pos.le
+  calc
+    _ = D.dualHook * ‖σ ε‖ * N * ‖σ (D.lastPathConjDeltaPeriod 1 Ψ φ x v)‖ := by
+        simp [abs_of_nonneg h_hook, mul_assoc]
+    _ ≤ D.dualHook * 1 * exp (D.x ^ 99 * D.b ^ 2) *
+        (exp (D.x ^ 200 * D.b ^ 2) * √(weylNormSq (σ ∘ v)) * √B) := by
+        gcongr
+    _ = D.dualHook * exp (D.x ^ 99 * D.b ^ 2) * exp (D.x ^ 200 * D.b ^ 2) * √B *
+        √(weylNormSq (σ ∘ v)) := by ring
+    _ ≤ _ := by grw [D.dualHook_mul_exp_le]
+
+/-- If the dual pairing of `u` with every `v : D.DualVector` equals
+`D.dualHook * (ε * (N * D.lastPathConjDeltaPeriod 1 Ψ φ x v))`
+for a path datum `Ψ` with `‖σ ε‖ ≤ 1`, `N ≤ exp (D.x ^ 99 * D.b ^ 2)`, and `σ`-conjugates of
+`lastPathToAlgForm true φ.val` bounded in `weylNormSq` by `B`, then
+`weylNormSq (σ ∘ u) ≤ exp (2 * D.x ^ 201 * D.b ^ 2) * B`. -/
+private lemma weylNormSq_le_of_dualPairing_eq_lastPathPeriod {Ψ : EdgeTuple 1 → ℂ}
+    (hΨ : IsPathDatum (D.lastPathBound 1) (TwoGridPath.last D.m).edges Ψ) {N : ℕ}
+    (hN_le : (N : ℝ) ≤ exp (D.x ^ 99 * D.b ^ 2)) (σ : ℂ ≃+* ℂ) {ε : ℂ} (hε_le : ‖σ ε‖ ≤ 1)
+    {φ : D.gridLevelForms D.m} {B : ℝ}
+    (hB : ∀ g : Gf D.E (D.LastPathIndex true 0),
+      weylNormSq (σ ∘ (D.lastPathToAlgForm true φ.val).val g) ≤ B)
+    (x : Gf D.E (D.Y D.m)) {u : WeylIndex (D.Y D.m) D.columnsY → ℂ}
+    (h_pair : ∀ v : D.DualVector, v ⬝ᵥ D.dualPairing.map (↑) *ᵥ u =
+      D.dualHook * (ε * (N * D.lastPathConjDeltaPeriod 1 Ψ φ x v))) :
+    weylNormSq (σ ∘ u) ≤ exp (2 * D.x ^ 201 * D.b ^ 2) * B := by
+  have h_pair_le (v : D.DualVector) :
+      ‖σ (v ⬝ᵥ D.dualPairing.map (↑) *ᵥ u)‖ ≤
+        exp (D.x ^ 201 * D.b ^ 2) * √B * √(weylNormSq (σ ∘ v)) := by
+    rw [h_pair v]
+    exact D.norm_dualHook_mul_lastPathPeriod_le hΨ hN_le σ hε_le hB x v
+  refine (D.weylNormSq_le_of_dualPairing σ (by positivity) h_pair_le).trans_eq ?_
+  rw [mul_pow, sq_sqrt ((weylNormSq_nonneg _).trans (hB 1)), ← exp_natCast_mul, Nat.cast_ofNat,
+    ← mul_assoc]
+
 /-- There are constants `c ϑ` whose modulus is, up to a constant and a fixed power of the norm
 `ϑ.normQ` of the places of `ϑ`, the product of the ratios `turnRatio`, a restriction map `r` from
 `gridLevelForms` onto the forms on `Y₀` and a number `s ≠ 0` with two properties. (a) If the
@@ -824,7 +921,7 @@ lemma exists_lowerChain_integral_and_weylNormSq_le : ∃ c : D.MFoldTwist → �
     by_cases hβ0 : β = 0 <;> simp [s, ε, hβ0]
   let Ξ (ϑ : D.MFoldTwist) (φ : D.gridLevelForms D.m) (x : Gf D.E (D.Y D.m))
       (v : D.DualVector) : ℂ :=
-    lastPathPeriod (Ψ ϑ) fun z ↦ z.rec (lastPathConjDelta ϑ x v) φ.val
+    D.lastPathConjDeltaPeriod ϑ (Ψ ϑ) φ x v
   have h_pair (ϑ : D.MFoldTwist) (φ : D.gridLevelForms D.m) (x : Gf D.E (D.Y D.m))
       (v : D.DualVector) :
       v ⬝ᵥ D.dualPairing.map (↑) *ᵥ ((c ϑ / c 1 : ℂ) • D.lowerChain ϑ (s • r φ)).val x =
@@ -847,31 +944,11 @@ lemma exists_lowerChain_integral_and_weylNormSq_le : ∃ c : D.MFoldTwist → �
       D.mem_embValRing_of_dualPairing_eq_dualHook_mul fun w ↦
         ⟨_, mul_mem hε_int (hΞ_int hx w), h_pair ϑ φ x _⟩
   -- (b) The conjugates of the sum `Ξ` for delta forms are small.
-  have hΞ_le (v : D.DualVector) :
-      ‖σ (Ξ 1 φ x v)‖ ≤ exp (D.x ^ 200 * D.b ^ 2) * √(weylNormSq (σ ∘ v)) * √B :=
-    D.norm_lastPathPeriod_le (hΨ 1) (fixedByOuterLevels_lastPathConjDelta 1 x v φ) σ
-      (B := fun z ↦ if z then B else weylNormSq (σ ∘ v))
-      (Bool.forall_bool.2 ⟨weylNormSq_lastPathConjDelta_le 1 x v σ, hB⟩)
   have hε_le : ‖σ ε‖ ≤ 1 := by by_cases hβ0 : β = 0 <;> simp [ε, hβ0]
-  have h_hook : (0 : ℝ) ≤ D.dualHook := mod_cast hookNumber_pos.le
-  have h_pair_le (v : D.DualVector) :
-      ‖σ (v ⬝ᵥ D.dualPairing.map (↑) *ᵥ (D.lowerChain .one (s • r φ)).val x)‖ ≤
-        exp (D.x ^ 201 * D.b ^ 2) * √B * √(weylNormSq (σ ∘ v)) :=
-    calc _ = ‖σ (D.dualHook * (ε * (N * Ξ 1 φ x v)))‖ := by
-          rw [← h_pair, div_self (c 1).ne_zero, one_smul]
-          rfl
-      _ = D.dualHook * ‖σ ε‖ * N * ‖σ (Ξ 1 φ x v)‖ := by
-          simp [abs_of_nonneg h_hook, mul_assoc]
-      _ ≤ D.dualHook * 1 * exp (D.x ^ 99 * D.b ^ 2) *
-          (exp (D.x ^ 200 * D.b ^ 2) * √(weylNormSq (σ ∘ v)) * √B) := by
-          gcongr
-          exact hΞ_le v
-      _ = D.dualHook * exp (D.x ^ 99 * D.b ^ 2) * exp (D.x ^ 200 * D.b ^ 2) * √B *
-          √(weylNormSq (σ ∘ v)) := by ring
-      _ ≤ _ := by grw [D.dualHook_mul_exp_le]
-  refine (D.weylNormSq_le_of_dualPairing σ (by positivity) h_pair_le).trans_eq ?_
-  rw [mul_pow, sq_sqrt ((weylNormSq_nonneg _).trans (hB 1)), ← exp_natCast_mul, Nat.cast_ofNat,
-    ← mul_assoc]
+  refine D.weylNormSq_le_of_dualPairing_eq_lastPathPeriod (hΨ 1) hN_le σ hε_le hB x fun v ↦ ?_
+  have h := h_pair 1 φ x v
+  rw [div_self (c 1).ne_zero, one_smul] at h
+  exact h
 
 /-- The space `gridLevelForms` of forms of level `J(𝔟)` on `Ỹ^m_0`, the space at the outer end of
 the half `true` of the last path, is spanned by the forms `φ` whose algebraic forms
@@ -892,7 +969,7 @@ lemma span_isShort_eq_top_gridLevelForms : span ℂ {φ : D.gridLevelForms D.m |
     map_span, LinearEquiv.coe_coe, e.image_eq_preimage_symm]
   · rfl
   · grw [shortBasisConst, h_card]
-    exact le_exp_of_log_le D.le_of_hasLogBound
+    exact le_exp_of_log_le (D.le_of_hasLogBound (by scale_split D))
 
 /-- The space of forms on `Y₀` of principal level at the chosen places is spanned by auxiliary forms
 with integral and small lifts. There are constants `c ϑ`, whose modulus is, up to a constant and a

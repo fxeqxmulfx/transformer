@@ -4,12 +4,8 @@ public import TauCeti.MeasureTheory.Constructions.Polish.Units
 import TauCeti.MeasureTheory.Measure.Disintegration.Continuous
 public import Aesop.BuiltinRules
 public import Mathlib.Order.CompletePartialOrder
-import Mathlib.RingTheory.PiTensorProduct
-import Mathlib.Topology.Separation.CompletelyRegular
-import TauCeti.Topology.Algebra.Group.Units
 public import Lib.General.Groups.CongruenceSubgroups
 import Lib.Adelic.QuotientMeasure.Basic
-import Lib.Adelic.Witt.WittTheorem
 import Lib.Base
 import Lib.General.Measure.HaarModulus
 
@@ -125,6 +121,11 @@ class Place extends IsTopologicalRing A, ContinuousStar A, LocallyCompactSpace A
     G 0 = 1 ∧
     ∫⁻ z : A, ‖∫ v : A, G v * ψ (star v * z)‖ₑ ≤ kernelBound
 
+-- The projections to Mathlib's classes rank below Mathlib's fallback instances (priority 100), so
+-- that Mathlib's instances on `ℂ` are found first.
+attribute [instance 10] Place.toIsTopologicalRing Place.toContinuousStar
+  Place.toLocallyCompactSpace Place.toPolishSpace Place.toBorelSpace Place.toIsAddHaarMeasure
+
 variable {A}
 
 /-! ### Skew elements -/
@@ -162,33 +163,39 @@ variable [P : Place A] {ι : Type} [Fintype ι] [DecidableEq ι] (u : Aˣ) (T : 
 lemma measurable_inverse : Measurable (inverse : A → A) :=
   Units.measurableEmbedding_val.measurable_extend continuous_coe_inv.measurable measurable_const
 
+section
+
+variable {Z : Type*} [MeasurableSpace Z] {ζ : Measure Z}
+
 /-- For a map f : Z → Z, a measure ζ on Z with ζ.map f = c⁻¹ • ζ, and c neither zero nor infinite,
 the integral of g against ζ is c times the integral of g against the image ζ.map f. -/
-lemma lintegral_eq_mul_lintegral_map {Z : Type*} [MeasurableSpace Z] {ζ : Measure Z} {f : Z → Z}
+lemma lintegral_eq_mul_lintegral_map {f : Z → Z}
     {c : ℝ≥0∞} {g : Z → ℝ≥0∞} (h_map : ζ.map f = c⁻¹ • ζ) (hc_ne_zero : c ≠ 0)
     (hc_ne_top : c ≠ ∞) : ∫⁻ x : Z, g x ∂ζ = c * ∫⁻ x : Z, g x ∂ζ.map f := by
   simp [h_map, ENNReal.mul_inv_cancel_left hc_ne_zero hc_ne_top]
 
 /-- For a measure ζ on Z and f, g : Z → [0, ∞], if p holds ζ-almost everywhere and f = g where p
 holds, then f and g have the same lower integral. -/
-lemma lintegral_congr_of_ae_imp {Z : Type*} [MeasurableSpace Z] {ζ : Measure Z} {p : Z → Prop}
+lemma lintegral_congr_of_ae_imp {p : Z → Prop}
     {f g : Z → ℝ≥0∞} (hp : ∀ᵐ x : Z ∂ζ, p x) (hfg : ∀ x : Z, p x → f x = g x) :
     lintegral ζ f = lintegral ζ g := lintegral_congr_ae (hp.mono hfg)
 
 /-- For a measure ζ on Z and f, g : Z → [0, ∞], if p holds ζ-almost everywhere and f ≤ g where p
 holds, then the lower integral of f is at most that of g. -/
-lemma lintegral_le_of_ae_imp {Z : Type*} [MeasurableSpace Z] {ζ : Measure Z} {p : Z → Prop}
+lemma lintegral_le_of_ae_imp {p : Z → Prop}
     {f g : Z → ℝ≥0∞} (hp : ∀ᵐ x : Z ∂ζ, p x) (hfg : ∀ x : Z, p x → f x ≤ g x) :
     lintegral ζ f ≤ lintegral ζ g := lintegral_mono_ae (hp.mono hfg)
 
 /-- A continuous function f ≥ 0 of compact support has a finite integral against a measure ζ that
 is finite on compact sets. -/
-lemma lintegral_lt_top_of_hasCompactSupport {Z : Type*} [MeasurableSpace Z] {ζ : Measure Z}
+lemma lintegral_lt_top_of_hasCompactSupport
     [TopologicalSpace Z] [BorelSpace Z] [IsFiniteMeasureOnCompacts ζ] {f : Z → NNReal}
     (hf : Continuous f) (hf_supp : HasCompactSupport f) : ∫⁻ y : Z, f y ∂ζ < ∞ := by
   have h_int : Integrable (fun y : Z ↦ (f y : ℝ)) ζ :=
     Continuous.integrable_of_hasCompactSupport (by fun_prop) (hf_supp.comp_left NNReal.coe_zero)
   simp [lintegral_coe_eq_integral f h_int]
+
+end
 
 /-- Let F ≥ 0 be jointly continuous in x in X and y in Z, vanishing for y outside a compact set k,
 and let ζ be finite on compact sets. Then x ↦ ∫ F(x, y) dζ(y) is continuous. -/
@@ -218,6 +225,12 @@ lemma continuous_lintegral_and_lt_top {X Z : Type*} [TopologicalSpace X]
     lintegral_lt_top_of_hasCompactSupport (hF.uncurry_left x)
       (.of_support_subset_isCompact hk (h_supp x))⟩
 
+/-- Combining pairs of vectors via sum elimination `p.1 ⊕ᵥ p.2` is measurable. -/
+@[fun_prop]
+lemma measurable_sumElim_pair {X : Type} [MeasurableSpace X] {α : Type} {β : Type*} :
+    Measurable fun p : (α → X) × (β → X) ↦ p.1 ⊕ᵥ p.2 :=
+  (MeasurableEquiv.sumPiEquivProdPi (fun _ : α ⊕ β ↦ X)).symm.measurable
+
 section
 
 omit [DecidableEq ι]
@@ -226,11 +239,6 @@ omit [DecidableEq ι]
 from A^ι × A^κ to A^(ι ⊔ κ). -/
 lemma measurePreserving_sumElim : MeasurePreserving fun p : (ι → A) × (κ → A) ↦ p.1 ⊕ᵥ p.2 :=
   volume_measurePreserving_sumPiEquivProdPi_symm fun _ ↦ A
-
-/-- Combining pairs of vectors via sum elimination `p.1 ⊕ᵥ p.2` is measurable. -/
-@[fun_prop]
-lemma measurable_sumElim_pair : Measurable fun p : (ι → A) × (κ → A) ↦ p.1 ⊕ᵥ p.2 :=
-  measurePreserving_sumElim.measurable
 
 /-- For a place A and a finite index set ι, the map (s, t, w) ↦ (s, t) ⊕ w from A × A × A^ι to
 vectors indexed by the disjoint union of Fin 2 and ι preserves the volume. -/
@@ -297,40 +305,32 @@ structure IsDisintegration (J : Matrix ι ι A) (l : skewAdjoint A → Measure (
 /-- The modulus `P.modulus` is invariant under conjugation `star`. -/
 lemma modulus_star (x : A) : P.modulus (star x) = P.modulus x := (modulus_star_and_neg x).left
 
+/-- An invertible change of coordinates preserves volume when its determinant has modulus one. -/
+lemma measurePreserving_mulVec_of_modulus_det_one
+    (h_unit : IsUnit T.det) (h_modulus : P.modulus T.det = 1) : MeasurePreserving (T *ᵥ ·) :=
+  ⟨by fun_prop, by rw [map_mulVec_volume ι T h_unit, h_modulus, inv_one, one_smul]⟩
+
 /-- A matrix T over a place A whose determinant d satisfies d̄d = 1 preserves the volume of A^ι. -/
-lemma measurePreserving_mulVec (T : Matrix ι ι A) (h_det_norm : star T.det * T.det = 1) :
+lemma measurePreserving_mulVec (h_det_norm : star T.det * T.det = 1) :
     MeasurePreserving (T *ᵥ ·) := by
   have h_sq : P.modulus T.det ^ 2 = 1 ^ 2 := by
     simpa [modulus_star, sq] using congrArg P.modulus h_det_norm
   have h_md : P.modulus T.det = 1 := (ENNReal.pow_right_strictMono two_ne_zero).injective h_sq
-  refine ⟨by fun_prop, ?_⟩
-  simp [map_mulVec_volume ι T (.of_mul_eq_one_right _ h_det_norm), h_md]
+  exact P.measurePreserving_mulVec_of_modulus_det_one T (.of_mul_eq_one_right _ h_det_norm) h_md
 
 variable {T b μ}
 
 @[simp]
-lemma modulus_inv (u : Aˣ) : P.modulus ↑u⁻¹ = (P.modulus u)⁻¹ :=
+lemma modulus_inv : P.modulus ↑u⁻¹ = (P.modulus u)⁻¹ :=
   ENNReal.eq_inv_of_mul_eq_one_left (by rw [← map_mul, Units.inv_mul, map_one])
 
 @[simp]
-lemma modulus_ne_zero_and_ne_top (u : Aˣ) : P.modulus u ≠ 0 ∧ P.modulus u ≠ ∞ :=
+lemma modulus_ne_zero_and_ne_top : P.modulus u ≠ 0 ∧ P.modulus u ≠ ∞ :=
   isUnit_iff.1 (u.isUnit.map P.modulus)
 
-lemma modulus_ne_zero (u : Aˣ) : P.modulus u ≠ 0 := (modulus_ne_zero_and_ne_top u).left
+lemma modulus_ne_zero : P.modulus u ≠ 0 := (modulus_ne_zero_and_ne_top u).left
 
-lemma modulus_ne_top (u : Aˣ) : P.modulus u ≠ ∞ := (modulus_ne_zero_and_ne_top u).right
-
-/-- Multiplication by a unit u maps the volume of A to (`modulus` u)⁻¹ times itself. -/
-lemma map_mul_volume (u : Aˣ) : volume.map (u.val * ·) = (P.modulus u)⁻¹ • volume := by
-  -- The case of a `1 × 1` matrix in `map_mulVec_volume`, carried along `(Fin 1 → A) ≃ A`.
-  let e : (Fin 1 → A) ≃ᵐ A := MeasurableEquiv.funUnique (Fin 1) A
-  have h_eval : MeasurePreserving e := volume_preserving_funUnique (Fin 1) A
-  have h_det : MeasurePreserving (!![u.val] *ᵥ ·) volume ((P.modulus u)⁻¹ • volume) :=
-    ⟨by fun_prop, by simpa using P.map_mulVec_volume (Fin 1) !![u.val] (by simp)⟩
-  have h_conj : (u.val * ·) = e ∘ (!![u.val] *ᵥ ·) ∘ e.symm :=
-    funext fun x ↦ by simp [e, dotProduct]
-  rw [h_conj]
-  exact ((h_eval.smul_measure _).comp (h_det.comp (h_eval.symm e))).map_eq
+lemma modulus_ne_top : P.modulus u ≠ ∞ := (modulus_ne_zero_and_ne_top u).right
 
 /-- Scaling each of `card ι` coordinates by a unit multiplies the pushforward volume by the
 inverse modulus to that power. -/
@@ -340,41 +340,71 @@ lemma map_smul_volume_pi (ι : Type) [Fintype ι] (u : Aˣ) :
   simpa [smul_mulVec] using P.map_mulVec_volume ι
     (u.val • (1 : Matrix ι ι A)) (by simp [u.isUnit.pow])
 
+/-- Multiplication by a unit u maps the volume of A to (`modulus` u)⁻¹ times itself. -/
+lemma map_mul_volume : volume.map (u.val * ·) = (P.modulus u)⁻¹ • volume := by
+  -- Evaluate the one-dimensional scaling law at the unique coordinate.
+  have h_eval := volume_preserving_funUnique (Fin 1) A
+  have h_scale : MeasurePreserving (u.val • ·) (volume : Measure (Fin 1 → A))
+      ((P.modulus u)⁻¹ • volume) := ⟨by fun_prop, by simpa using P.map_smul_volume_pi (Fin 1) u⟩
+  exact ((h_eval.smul_measure _).comp (h_scale.comp (h_eval.symm _))).map_eq
+
+/-- Change variables by multiplying by a unit `u`. -/
+lemma lintegral_mul_left (u : Aˣ) (f : A → ℝ≥0∞) :
+    ∫⁻ x, f x = P.modulus u * ∫⁻ x, f (u.val * x) := by
+  rw [lintegral_eq_mul_lintegral_map (P.map_mul_volume u) (by simp) (by simp)]
+  exact congrArg _ (lintegral_map_equiv f (Homeomorph.smul u).toMeasurableEquiv)
+
+/-- Change variables by scaling every coordinate by the same unit. -/
+lemma lintegral_scale_pi (ι : Type) [Fintype ι] (u : Aˣ) (f : (ι → A) → ℝ≥0∞) :
+    ∫⁻ x, f x = P.modulus u ^ Fintype.card ι * ∫⁻ x, f (u.val • x) := by
+  rw [lintegral_eq_mul_lintegral_map (P.map_smul_volume_pi ι u) (by simp) (by simp)]
+  exact congrArg _ (lintegral_map_equiv f (Homeomorph.smul u).toMeasurableEquiv)
+
 @[simp]
 lemma star_skewUnit_inv : star P.skewUnit⁻¹.val = -P.skewUnit⁻¹.val := by
   have h_star : star P.skewUnit = -P.skewUnit := Units.ext star_skewUnit
   rw [← coe_star_inv, h_star, _root_.inv_neg, Units.val_neg]
+
+/-- The splitting map `(a, b) ↦ P.element * P.skewUnit⁻¹ * a + b` from
+`skewAdjoint A × skewAdjoint A` to `A`. -/
+private abbrev skewSplit (p : skewAdjoint A × skewAdjoint A) : A :=
+  P.element * P.skewUnit⁻¹.val * p.1 + p.2
+
+/-- The splitting map `skewSplit` is injective: `P.skewUnit * (x + star x)` recovers the first
+coordinate, and subtracting then recovers the second. -/
+private lemma injective_skewSplit : Injective (skewSplit (P := P)) := by
+  have h_fst (p : skewAdjoint A × skewAdjoint A) :
+      P.skewUnit.val * (skewSplit p + star (skewSplit p)) = p.1 := by
+    simp only [skewSplit, star_add, star_mul', star_skewUnit_inv, skewAdjoint.star_val_eq]
+    linear_combination p.1.val * (Units.mul_inv P.skewUnit * (P.element + star P.element) +
+      P.element_add_star)
+  intro a b hab
+  have h_eq : a.1 = b.1 := Subtype.ext (by rw [← h_fst, ← h_fst, hab])
+  exact Prod.ext h_eq (by simpa [skewSplit, h_eq] using hab)
 
 /-- For a place `A` (a locally compact star ring carrying a Haar measure ν = `skewMeasure` on its
 skew elements and a modulus `modulus` describing how matrices scale volume), multiplication β ↦ uβ
 by a hermitian unit `u` maps ν to (`modulus` u)^(-1/2) times ν. -/
 lemma map_skewMeasure_hermitianMul (hu : star u.val = u) :
     skewMeasure.map (hermitianMul u.val hu) = P.modulus u ^ (-(1 / 2) : ℝ) • skewMeasure := by
-  -- The chart `split` of `A` by two skew coordinates turns multiplication by `u` into `mul × mul`.
-  -- So `mul × mul` scales `ν × ν` by `(modulus u)⁻¹`; evaluate on a square `S ×ˢ S`.
+  -- The chart `skewSplit` of `A` by two skew coordinates turns multiplication by `u` into
+  -- `mul × mul`. So `mul × mul` scales `ν × ν` by `(modulus u)⁻¹`; evaluate on a square `S ×ˢ S`.
   let mul : skewAdjoint A → skewAdjoint A := hermitianMul u.val hu
-  let split (p : skewAdjoint A × skewAdjoint A) : A := P.element * P.skewUnit⁻¹.val * p.1 + p.2
   have h_mul : Measurable mul := by fun_prop
-  have h_split : MeasurePreserving split (skewMeasure.prod skewMeasure) := measurePreserving_split
-  have h_fst (p : skewAdjoint A × skewAdjoint A) :
-      P.skewUnit.val * (split p + star (split p)) = p.1 := by
-    simp only [split, star_add, star_mul', star_skewUnit_inv, skewAdjoint.star_val_eq]
-    linear_combination p.1.val * (Units.mul_inv P.skewUnit * (P.element + star P.element) +
-      P.element_add_star)
-  have h_inj : Injective split := fun a b hab ↦ by
-    have h_eq : a.1 = b.1 := Subtype.ext (by rw [← h_fst, ← h_fst, hab])
-    exact Prod.ext h_eq (by simpa [split, h_eq] using hab)
-  have h_comm : split ∘ Prod.map mul mul = (u.val * ·) ∘ split :=
-    funext fun p ↦ by simp [split, mul, mul_add, mul_left_comm]
+  have h_split : MeasurePreserving (skewSplit (P := P)) (skewMeasure.prod skewMeasure) :=
+    measurePreserving_split
+  have h_inj : Injective (skewSplit (P := P)) := injective_skewSplit
+  have h_comm : skewSplit (P := P) ∘ Prod.map mul mul = (u.val * ·) ∘ skewSplit :=
+    funext fun p ↦ by simp [skewSplit, mul, mul_add, mul_left_comm]
   have h_prod : (skewMeasure.map mul).prod (skewMeasure.map mul) =
       (P.modulus u)⁻¹ • skewMeasure.prod skewMeasure := by
     refine (h_split.measurable.measurableEmbedding h_inj).map_injective ?_
-    calc ((skewMeasure.map mul).prod (skewMeasure.map mul)).map split
-        = (skewMeasure.prod skewMeasure).map (split ∘ Prod.map mul mul) := by
+    calc ((skewMeasure.map mul).prod (skewMeasure.map mul)).map skewSplit
+        = (skewMeasure.prod skewMeasure).map (skewSplit ∘ Prod.map mul mul) := by
           rw [map_prod_map _ _ h_mul h_mul, Measure.map_map h_split.measurable (by fun_prop)]
       _ = volume.map (u.val * ·) := by
           rw [h_comm, ← Measure.map_map (by fun_prop) h_split.measurable, h_split.map_eq]
-      _ = ((P.modulus u)⁻¹ • skewMeasure.prod skewMeasure).map split := by
+      _ = ((P.modulus u)⁻¹ • skewMeasure.prod skewMeasure).map skewSplit := by
           rw [map_mul_volume, (h_split.smul_measure _).map_eq]
   apply eq_smul_of_prod_self_eq_sq_smul
   simpa [← rpow_mul_natCast, rpow_neg_one] using h_prod
@@ -461,6 +491,15 @@ lemma IsDisintegration.isFiniteMeasureOnCompacts {l : skewAdjoint A → Measure 
         meas_le_lintegral₀ (by fun_prop) fun x hx ↦ by simp [hf_one hx]
     _ < ∞ := (hl.continuous_and_lt_top (by fun_prop) (hf_supp.comp_left Real.toNNReal_zero)).right b
 
+/-- A continuous function of compact support is integrable against each measure of a
+disintegration along the form with matrix T. -/
+lemma IsDisintegration.integrable_of_hasCompactSupport {E : Type*} [NormedAddCommGroup E]
+    {l : skewAdjoint A → Measure (ι → A)} (hl : IsDisintegration μ T l) {f : (ι → A) → E}
+    (hf : Continuous f) (h_supp : HasCompactSupport f) (b : skewAdjoint A) :
+    Integrable f (l b) :=
+  have : IsFiniteMeasureOnCompacts (l b) := hl.isFiniteMeasureOnCompacts b
+  hf.integrable_of_hasCompactSupport h_supp
+
 /-- Two disintegrations l, l' of the same measure μ along the form h(x, x) = x̄ᵀTx agree at every
 skew element b. Here `IsDisintegration` requires two things: that ∫ f dl_b be finite and continuous
 in b for continuous compactly supported f ≥ 0, and that ∫ f(h(x, x), x) dμ = ∬ f(δ⁻¹b, x) dl_b dν(b)
@@ -471,7 +510,7 @@ lemma IsDisintegration.unique {l l' : skewAdjoint A → Measure (ι → A)}
   let : ∀ b, IsFiniteMeasureOnCompacts (l b) := hl.isFiniteMeasureOnCompacts
   let : ∀ b, IsFiniteMeasureOnCompacts (l' b) := hl'.isFiniteMeasureOnCompacts
   -- Retract the ambient ring onto its skew elements so both formulas have the same base.
-  obtain ⟨proj, hproj, hfix⟩ := (isClosed_skewAdjoint (A := A)).measurableSet.exists_measurable_proj
+  obtain ⟨proj, _, hfix⟩ := (isClosed_skewAdjoint (A := A)).measurableSet.exists_measurable_proj
     ⟨0, (skewAdjoint A).zero_mem⟩
   have disintegrates {m : skewAdjoint A → Measure (ι → A)} (hm : IsDisintegration μ T m)
       (F : skewAdjoint A × (ι → A) → ℝ≥0∞) (hF : Measurable F) :
@@ -496,7 +535,7 @@ lemma IsDisintegration.map [DecidableEq ι] {l : skewAdjoint A → Measure (ι �
   have h_emb : Topology.IsClosedEmbedding (M *ᵥ ·) :=
     LeftInverse.isClosedEmbedding (f := (L *ᵥ ·)) (fun x ↦ by simp [hL]) (by fun_prop) (by fun_prop)
   have h_form (x : ι → A) : star (M *ᵥ x) ⬝ᵥ J *ᵥ M *ᵥ x = star x ⬝ᵥ T *ᵥ x := by
-    simp [star_mulVec_dotProduct, ← Matrix.mul_assoc, hJ]
+    simp [Matrix.star_mulVec_dotProduct, ← Matrix.mul_assoc, hJ]
   refine ⟨fun {f} hf hf_supp ↦ ?_, fun f hf ↦ ?_⟩ <;>
     simp only [h_emb.measurableEmbedding.lintegral_map, h_form]
   · exact hl.continuous_and_lt_top (by fun_prop) (hf_supp.comp_isClosedEmbedding h_emb)
@@ -578,8 +617,7 @@ lemma lintegral_form_eq_lintegral_flatChart (hT : Tᴴ = T)
   have h_jac : P.modulus starInv * P.modulus (t * star t).val ^ (2⁻¹ : ℝ) = 1 := by
     simp [starInv, ← sq, ← rpow_natCast_mul, ENNReal.inv_mul_cancel]
   calc ∫⁻ y, G y = P.modulus starInv * ∫⁻ y, G (starInv * (y - shift)) := by
-        rw [lintegral_eq_mul_lintegral_map (map_mul_volume starInv) (by simp) (by simp),
-          lintegral_map (by fun_prop) (by fun_prop), ← lintegral_sub_right_eq_self _ shift]
+        rw [P.lintegral_mul_left starInv, ← lintegral_sub_right_eq_self _ shift]
     _ = P.modulus starInv * ∫⁻ a, ∫⁻ b, G (s b a) ∂skewMeasure ∂skewMeasure := by
       rw [← measurePreserving_split.lintegral_comp (by fun_prop),
         lintegral_prod_symm _ (by fun_prop)]
@@ -590,21 +628,22 @@ lemma lintegral_form_eq_lintegral_flatChart (hT : Tᴴ = T)
       lintegral_lintegral_swap (by fun_prop)
     _ = _ := by simp only [G, h_point, form_flatChart hT, t.isUnit]
 
-/-- For T hermitian, f ≥ 0 continuous of compact support and a base point p = (t, w) with t a
-unit, the integral of f over the fibre of the flat chart at p is continuous in b. -/
-lemma continuous_lintegral_flatChart (hT : Tᴴ = T) {f : (Fin 2 ⊕ ι → A) → NNReal}
+/-- For f ≥ 0 continuous of compact support and a base point p = (t, w) with t a unit,
+the integral of f over the fibre of the flat chart at p is continuous in b. -/
+lemma continuous_lintegral_flatChart {f : (Fin 2 ⊕ ι → A) → NNReal}
     (hf : Continuous f) (hf_supp : HasCompactSupport f) {p : A × (ι → A)} (hp : IsUnit p.1) :
     Continuous fun b : skewAdjoint A ↦
       ∫⁻ a : skewAdjoint A, f (flatChart T b (p, a)) ∂skewMeasure := by
-  -- The coordinate `a` is recovered from the chart point by `π`, free of `b`, so it stays in
-  -- the compact set `π '' tsupport f`.
-  let π (x : Fin 2 ⊕ ι → A) : skewAdjoint A := skewPart (star P.element * p.1⁻¹ʳ * x (inl 0))
+  -- Subtract the fixed chart origin before recovering `a`. The resulting map `π` is
+  -- independent of `b`, so `a` stays in the image of the compact support under `π`.
+  let origin := flatChart T 0 (p, 0) (inl 0)
+  let π (x : Fin 2 ⊕ ι → A) : skewAdjoint A :=
+    skewPart (star P.element * p.1⁻¹ʳ * (x (inl 0) - origin))
   refine continuous_lintegral_of_compact_support (hf_supp.image_of_continuous π) (hf.comp ?_)
     fun b a h_ne ↦ ⟨flatChart T b (p, a), subset_closure h_ne, ?_⟩
   · simp only [flatChart, continuous_pi_iff, Sum.forall, elim_inl, elim_inr]
     exact ⟨by fun_prop, by fun_prop⟩
-  · simp [Subtype.ext_iff, π, flatChart, inverse_star,
-      IsHermitian.star_dotProduct_mulVec_comm hT p.2 p.2]
+  · simp [Subtype.ext_iff, π, origin, flatChart, inverse_star]
     have h_inv := inverse_mul_cancel p.1 hp
     have h_inv_star : star p.1⁻¹ʳ * star p.1 = 1 := by rw [← star_mul', h_inv, star_one]
     linear_combination a.val * (star P.element * h_inv + P.element * h_inv_star +
@@ -644,12 +683,13 @@ lemma isDisintegration_quadricMeasure (hT : Tᴴ = T) :
     exact ⟨continuous_iff_continuousAt.2 fun b ↦
       tendsto_lintegral_filter_of_dominated_convergence bound (.of_forall (by fun_prop))
         (.of_forall fun β ↦ .of_forall (lintegral_flatChart_le hf hf_supp β)) h_fin.ne
-        (h_unit.mono fun p hp ↦ (continuous_lintegral_flatChart hT hf hf_supp hp).continuousAt),
+        (h_unit.mono fun p hp ↦ (continuous_lintegral_flatChart hf hf_supp hp).continuousAt),
       fun b ↦ (lintegral_mono (lintegral_flatChart_le hf hf_supp b)).trans_lt h_fin⟩
   · -- The disintegration formula, in coordinates `x = (s, t, w)`, for fixed `w` and unit `t`.
     let Φ (x : Fin 2 ⊕ ι → A) := f (star x ⬝ᵥ planeSumGram T *ᵥ x, x)
     exact (measurePreserving_pair_sumElim.lintegral_comp (by fun_prop)).symm.trans <|
-      (lintegral_prod_symm' (fun r ↦ Φ (![r.1, r.2.1] ⊕ᵥ r.2.2)) (by fun_prop)).trans <|
+      (lintegral_prod_symm' (fun r : A × A × (ι → A) ↦ Φ (![r.1, r.2.1] ⊕ᵥ r.2.2))
+        (by fun_prop)).trans <|
       (lintegral_congr_of_ae_imp h_unit fun p hp ↦
         lintegral_form_eq_lintegral_flatChart hT hf hp.unit p.2).trans <|
       lintegral_lintegral_swap (by fun_prop)

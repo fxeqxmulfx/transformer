@@ -54,7 +54,7 @@ Notions from other files:
   Harish-Chandra parameter, `l.dsCoeff` is the Flensted-Jensen matrix coefficient on `U(diag s)`,
   and `l.HasLargeGap A` says that `l` has gap at least `500 n ^ 3 + A`, for `n` the rank.
 * `New.signedSpace E s`: the standard space with matrix `diag(s)`; it needs a primitive root of
-  unity of order `5040` in `E` (`New.HasPrimitiveRoot5040`).
+  unity of order `5040` in `E` (`HasEnoughRootsOfUnity E 5040`).
 * `New.Space.Γ`, `New.Space.quotMeasure`: the rational points of a hermitian space `V` inside the
   adelic unitary group `G E s`, and the measure on a fundamental domain for them.
 * `New.principalLevel`: the finite adelic integral points congruent to `1` modulo an element `a`
@@ -87,21 +87,21 @@ lemma New.Data.abs_targetParameter_sub_lowestKType_le_and_eq {P : Parameters} (D
     let N : ℕ := D.r + z.toNat
     |L| ≤ N ∧ (ν y + 1 < D.k → L + N = ↑(N + N ⊓ D.k - 1 - 2 * ν y - (N - D.k) % 2)) := by
   -- `L` counts the entries below entry `ν y` minus those above, with the opposite count for the
-  -- entries of the opposite sign. Induction on `N` computes it: a far entry lies below every near
-  -- one, as `D.liftWeight 0 τ` is large against the gap, and far signs alternate.
+  -- entries of the opposite sign. Induction on `M` computes it: the entries strictly decrease, so
+  -- an entry lies below another exactly when its index is larger, and far signs alternate.
   intro L N
   let count (a i : ℕ) : ℤ :=
     (if D.targetParameter τ i < D.targetParameter τ a then 1
       else if D.targetParameter τ a < D.targetParameter τ i then -1 else 0) *
     (if (i + 1 - D.k) % 2 = (a + 1 - D.k) % 2 then 1 else -1)
-  have h_sq_le : D.gap ^ 2 ≤ D.liftWeight 0 τ := D.nat_le_of_hasLogBound
   have h_count (M a : ℕ) : |∑ i ∈ Finset.range M, count a i| ≤ M ∧ (a + 1 < D.k →
       ∑ i ∈ Finset.range M, count a i + M = ↑(M + M ⊓ D.k - 1 - 2 * a - (M - D.k) % 2)) := by
     induction M with
     | zero => simp
     | succ M ih =>
       rw [Finset.sum_range_succ]
-      grind [targetParameter_eq]
+      simp only [count, (D.targetParameter_strictAnti τ).lt_iff_gt] at ih ⊢
+      grind
   -- `entrySign 0 0 i` depends only on the parity of `i`
   have h_sign (i i' : ℕ) : entrySign 0 0 i = entrySign 0 0 i' ↔ i % 2 = i' % 2 := by
     have h_ne : (-1 : ℤˣ) ≠ 1 := by decide
@@ -156,7 +156,7 @@ lemma New.Data.exists_isSteep {P : Parameters} (D : Data P) (z : Bool) :
     D.abs_targetParameter_sub_lowestKType_le_and_eq h_entry y
   -- The signs come from `h_entry`. Then `h_count` gives `lowestKType = 0` on the near entries, and
   -- on the far entries `lowestKType` strictly decreasing and within `[-3 * B, -B]`.
-  refine ⟨fun x ↦ ?_, fun i ↦ ?_, fun x ↦ ?_, fun i i' h_lt ↦ ?_, fun i ↦ ?_⟩
+  refine ⟨fun x ↦ ?_, fun i ↦ ?_, fun x ↦ ?_, fun i i' _ ↦ ?_, fun i ↦ ?_⟩
   · grind [entrySign_eq_ite]
   · rw [neg_one_pow_eq_ite]
     grind [entrySign_eq_ite]
@@ -313,11 +313,17 @@ lemma New.G.inlLine_snd_mem_principalLevel_iff {E n : Type} {s : n → ℤˣ} [F
   simp [principalLevel, mem_stdLevel, ← adeleMatrix_snd, inlLine, zero_dvd, Subgroup.copy,
     Matrix.one_apply]
 
+namespace New.Space
+
+section LastColumn
+
+variable {E n : Type} {s : n → ℤˣ} [Field E] [CMType E] [Fintype n] [DecidableEq n]
+  [HasEnoughRootsOfUnity E 5040]
+
 /-- The rational vector `y` of `V ⊕ ⟨1⟩` is the last column of `γ`: in the coordinates at any point
 `u` it is the last column of the adelic matrix of `u⁻¹ γ (k ⊕ 1)`, for every `k`. Here `⟨1⟩` is
 the standard line `signedSpace E 1`; it needs a primitive root of unity of order `5040` in `E`. -/
-def New.Space.IsLastColumn {E n : Type} {s : n → ℤˣ} [Field E] [CMType E] [Fintype n]
-    [DecidableEq n] [HasPrimitiveRoot5040 E] (V : Space E n s)
+def IsLastColumn (V : Space E n s)
     (γ : G E (s ⊕ᵥ (1 : Unit → ℤˣ))) (y : n ⊕ Unit → E) : Prop :=
   ∀ (k : G E s) (u : G E (s ⊕ᵥ (1 : Unit → ℤˣ))),
     ((V.sum (signedSpace (n := Unit) E 1)).move u).vecAtPoint y =
@@ -326,8 +332,7 @@ def New.Space.IsLastColumn {E n : Type} {s : n → ℤˣ} [Field E] [CMType E] [
 /-- If `E` has a primitive root of unity of order `5040`, every rational point `γ` of `V ⊕ ⟨1⟩`
 has a last column: a rational vector whose coordinates are those of the image under `γ` of the
 last basis vector. -/
-lemma New.Space.exists_isLastColumn {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E] (V : Space E n s)
+lemma exists_isLastColumn (V : Space E n s)
     (γ : (V.sum (signedSpace (n := Unit) E 1)).Γ) : ∃ y : n ⊕ Unit → E, V.IsLastColumn γ y := by
   obtain ⟨_, g, rfl⟩ := γ
   refine ⟨g.val.val *ᵥ (0 ⊕ᵥ 1), fun k u ↦ ?_⟩
@@ -337,12 +342,11 @@ lemma New.Space.exists_isLastColumn {E n : Type} {s : n → ℤˣ} [Field E]
     rw [sum_vecAtPoint]
     simp [funext_iff, inlLine, Space.vecAtPoint, signedSpace]
   rw [vecAtPoint_move, ← ratEmbed_mulVec_vecAtPoint, ← column_eq, mulVec_mulVec, mulVec_mulVec]
-  simp [mul_assoc]
+  simp
 
 /-- If `γ` and `γ'` have the same last column `y` (`V.IsLastColumn`), then `γ⁻¹ * γ'` lies in the
 image of `inlLine E s`. -/
-lemma New.Space.IsLastColumn.inv_mul_mem_range {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E] {V : Space E n s}
+lemma IsLastColumn.inv_mul_mem_range {V : Space E n s}
     {γ γ' : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y : n ⊕ Unit → E} (hγ : V.IsLastColumn γ y)
     (hγ' : V.IsLastColumn γ' y) : γ⁻¹ * γ' ∈ (inlLine E s).range := by
   -- both send the last basis vector to the coordinates of `y`
@@ -362,41 +366,68 @@ lemma New.Space.IsLastColumn.inv_mul_mem_range {E n : Type} {s : n → ℤˣ} [F
     (adeleMatrix_sum _).trans (by simp)
   exact Subtype.ext (Units.ext h_blocks)
 
-/-- Separation of last columns, for `E` with a primitive root of unity of order `5040`. Let
-`y ≠ y'` be the last columns of `γ` and `γ'`, and let `(x ⊕ 1)⁻¹ γ (k ⊕ 1)` and
-`(x ⊕ 1)⁻¹ γ' (k' ⊕ 1)` have finite part of level `a ≠ 0`. If `|a| ≥ R ≥ 0` at all infinite
-places, the distance of `y` and `y'` at the point `x ⊕ 1` is at least `R` times the first minimum
-of `V` at `x`: the least length of a nonzero lattice vector there, cut off at `1`. -/
-lemma New.Space.IsLastColumn.le_norm_archCoords_sub {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E]
-    {V : Space E n s} {γ γ' : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y y' : n ⊕ Unit → E}
-    (hγ : V.IsLastColumn γ y) (hγ' : V.IsLastColumn γ' y') (h_ne : y ≠ y')
+/-- The space `V ⊕ ⟨1⟩` moved to the point `x ⊕ 1`, where the last columns are measured. -/
+noncomputable abbrev sumOneAt (V : Space E n s) (x : G E s) :
+    Space E (n ⊕ Unit) (s ⊕ᵥ (1 : Unit → ℤˣ)) :=
+  (V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)
+
+/-- Let `y` and `y'` be the last columns of `γ` and `γ'`, and let `(x ⊕ 1)⁻¹ γ (k ⊕ 1)` and
+`(x ⊕ 1)⁻¹ γ' (k' ⊕ 1)` have finite part of level `a ≠ 0`. Then every vector `w` with
+`a • w = y - y'` lies in the lattice of `V ⊕ ⟨1⟩` at the point `x ⊕ 1`: in the coordinates there,
+both columns are congruent to the last basis vector mod `a`. -/
+private lemma IsLastColumn.mem_baseLattice_of_smul_eq_sub {V : Space E n s}
+    {γ γ' : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y y' : n ⊕ Unit → E}
+    (hγ : V.IsLastColumn γ y) (hγ' : V.IsLastColumn γ' y')
     {a : NumberField.RingOfIntegers E} (ha : a ≠ 0) {x k k' : G E s}
     (hk : ((inlLine E s x)⁻¹ * γ * inlLine E s k).2 ∈ principalLevel (n ⊕ Unit) a)
+    (hk' : ((inlLine E s x)⁻¹ * γ' * inlLine E s k').2 ∈ principalLevel (n ⊕ Unit) a)
+    {w : n ⊕ Unit → E} (hw : a.val • w = y - y') :
+    w ∈ (V.sumOneAt x).baseLattice := by
+  set Zx := V.sumOneAt x
+  intro i
+  obtain ⟨t, t_mem, ht⟩ := hk.2 i (.inr ())
+  obtain ⟨t', t'_mem, ht'⟩ := hk'.2 i (.inr ())
+  convert sub_mem t_mem t'_mem
+  apply (isUnit_algebraMap_finAdele ha).mul_left_cancel
+  have h_entry : (Zx.vecAtPoint (a.val • w) i).2 = (Zx.vecAtPoint (y - y') i).2 := by rw [hw]
+  -- the left side is `a * (vecAtPoint w i)`, the right one the difference of the two entries
+  have h_left : (Zx.vecAtPoint (a.val • w) i).2 =
+      algebraMap (NumberField.RingOfIntegers E) (𝔸f E) a * (Zx.vecAtPoint w i).2 := by
+    simp [↓map_smulₛₗ, IsScalarTower.algebraMap_apply (NumberField.RingOfIntegers E) E (𝔸f E)]
+  have h_right : (Zx.vecAtPoint (y - y') i).2 =
+      algebraMap (NumberField.RingOfIntegers E) (𝔸f E) a * (t - t') := by
+    simp [Zx, hγ k, hγ' k', mul_sub, ← ht, ← ht', -adeleMatrix_mul]
+  exact h_left.symm.trans (h_entry.trans h_right)
+
+/-- Separation of last columns, for `E` with a primitive root of unity of order `5040`. Let
+`y ≠ y'` be the last columns of `γ` and `γ'`, and let `(x ⊕ 1)⁻¹ γ (k ⊕ 1)` and
+`(x ⊕ 1)⁻¹ γ' (k' ⊕ 1)` have finite part of level `a`. If `|a| ≥ R` at all infinite
+places, the distance of `y` and `y'` at the point `x ⊕ 1` is at least `R` times the first minimum
+of `V` at `x`: the least length of a nonzero lattice vector there, cut off at `1`. -/
+lemma IsLastColumn.le_norm_archCoords_sub {V : Space E n s}
+    {γ γ' : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y y' : n ⊕ Unit → E}
+    (hγ : V.IsLastColumn γ y) (hγ' : V.IsLastColumn γ' y') (h_ne : y ≠ y')
+    {a : NumberField.RingOfIntegers E} {x k k' : G E s}
+    (hk : ((inlLine E s x)⁻¹ * γ * inlLine E s k).2 ∈ principalLevel (n ⊕ Unit) a)
     (hk' : ((inlLine E s x)⁻¹ * γ' * inlLine E s k').2 ∈ principalLevel (n ⊕ Unit) a) {R : ℝ}
-    (hR_nonneg : 0 ≤ R) (hR_le : ∀ w : NumberField.InfinitePlace E, R ≤ ‖Φ w (a : E)‖) :
+    (hR_le : ∀ w : NumberField.InfinitePlace E, R ≤ ‖Φ w (a : E)‖) :
     R * (V.move x).firstMinimum ≤
-      ‖((V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)).archCoords (y - y')‖ := by
-  set Zx := (V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)
+      ‖(V.sumOneAt x).archCoords (y - y')‖ := by
+  by_cases hR_neg : R < 0
+  · exact (mul_nonpos_of_nonpos_of_nonneg hR_neg.le
+      (V.move x).firstMinimum_pos.le).trans (norm_nonneg _)
+  have hR_nonneg : 0 ≤ R := le_of_not_gt hR_neg
+  by_cases ha : a = 0
+  · obtain ⟨w⟩ : Nonempty (NumberField.InfinitePlace E) := inferInstance
+    have hR_zero : R = 0 := le_antisymm (by simpa [ha] using hR_le w) hR_nonneg
+    simp [hR_zero]
+  set Zx := V.sumOneAt x
   obtain ⟨w, hw⟩ : ∃ w : n ⊕ Unit → E, a.val • w = y - y' :=
     MulAction.surjective₀ (a.ext.mt ha) (y - y')
   have w_ne : w ≠ 0 := fun h_zero ↦ h_ne (sub_eq_zero.1 (by simp [← hw, h_zero]))
   -- both columns are congruent to the last basis vector mod `a`, so `w` is a lattice vector
-  have w_mem : w ∈ Zx.baseLattice := by
-    intro i
-    obtain ⟨t, t_mem, ht⟩ := hk.2 i (.inr ())
-    obtain ⟨t', t'_mem, ht'⟩ := hk'.2 i (.inr ())
-    convert sub_mem t_mem t'_mem
-    apply (isUnit_algebraMap_finAdele ha).mul_left_cancel
-    have h_entry : (Zx.vecAtPoint (a.val • w) i).2 = (Zx.vecAtPoint (y - y') i).2 := by rw [hw]
-    -- the left side is `a * (vecAtPoint w i)`, the right one the difference of the two entries
-    have h_left : (Zx.vecAtPoint (a.val • w) i).2 =
-        algebraMap (NumberField.RingOfIntegers E) (𝔸f E) a * (Zx.vecAtPoint w i).2 := by
-      simp [↓map_smulₛₗ, IsScalarTower.algebraMap_apply (NumberField.RingOfIntegers E) E (𝔸f E)]
-    have h_right : (Zx.vecAtPoint (y - y') i).2 =
-        algebraMap (NumberField.RingOfIntegers E) (𝔸f E) a * (t - t') := by
-      simp [Zx, hγ k, hγ' k', mul_sub, ← ht, ← ht', -adeleMatrix_mul]
-    exact h_left.symm.trans (h_entry.trans h_right)
+  have w_mem : w ∈ Zx.baseLattice :=
+    IsLastColumn.mem_baseLattice_of_smul_eq_sub hγ hγ' ha hk hk' hw
   -- the definite summand `⟨1⟩` has no short vector, so it does not lower the first minimum
   have firstMinimum_le_sum : (V.move x).firstMinimum ≤ Zx.firstMinimum := by
     change _ ≤ ((V.sum (signedSpace (n := Unit) E 1)).move (G.sum (x, 1))).firstMinimum
@@ -415,14 +446,21 @@ lemma New.Space.IsLastColumn.le_norm_archCoords_sub {E n : Type} {s : n → ℤ�
         mul_le_mul_of_nonneg_right (hR_le p.1) (norm_nonneg _)
     _ = ‖Zx.archCoords (y - y')‖ := by rw [hw]
 
+end LastColumn
+
+end New.Space
+
+section PoincareTerms
+
+variable {E n : Type} {s : n → ℤˣ} [Field E] [CMType E] [Fintype n] [DecidableEq n]
+
 /-- If `y` is the last column of `1` in `V ⊕ ⟨1⟩` (`hy : V.IsLastColumn 1 y`), then in the space
 moved to the point `x ⊕ 1` the length of `y` (the norm of `archCoords y`) is at most the number of
 infinite places of `E`. -/
-lemma New.Space.IsLastColumn.norm_archCoords_one_le {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E]
+lemma New.Space.IsLastColumn.norm_archCoords_one_le [HasEnoughRootsOfUnity E 5040]
     {V : Space E n s} {y : n ⊕ Unit → E}
     (hy : V.IsLastColumn 1 y) (x : G E s) :
-    ‖((V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)).archCoords y‖ ≤
+    ‖(V.sumOneAt x).archCoords y‖ ≤
       Core.numInfPlaces E := by
   have sqrt_le : √(Core.numInfPlaces E : ℝ) ≤ Core.numInfPlaces E := by
     simp [Real.sqrt_le_self_iff, NeZero.one_le]
@@ -430,14 +468,13 @@ lemma New.Space.IsLastColumn.norm_archCoords_one_le {E n : Type} {s : n → ℤ�
 
 /-- At the point `x ⊕ 1`, the last column of `γ` has length at most the number of infinite places
 times the product of the local operator norms of `(x ⊕ 1)⁻¹ γ (k ⊕ 1)`, for every `k`. -/
-lemma New.Space.IsLastColumn.norm_archCoords_le {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E] {V : Space E n s}
+lemma New.Space.IsLastColumn.norm_archCoords_le [HasEnoughRootsOfUnity E 5040] {V : Space E n s}
     {γ : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y : n ⊕ Unit → E} (hy : V.IsLastColumn γ y) (x k : G E s) :
-    ‖((V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)).archCoords y‖ ≤
+    ‖(V.sumOneAt x).archCoords y‖ ≤
       (∏ w : NumberField.InfinitePlace E,
         ‖(((inlLine E s x)⁻¹ * γ * inlLine E s k).1 w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖) *
         Core.numInfPlaces E := by
-  set Zx := (V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)
+  set Zx := V.sumOneAt x
   set g := (inlLine E s x)⁻¹ * γ * inlLine E s k
   obtain ⟨y₀, hy₀⟩ := V.exists_isLastColumn 1
   -- `g` maps the last column of `1` to that of `γ`
@@ -453,8 +490,7 @@ lemma New.Space.IsLastColumn.norm_archCoords_le {E n : Type} {s : n → ℤˣ} [
 `V ⊕ ⟨1⟩` is a sum over the cosets of the rational points of `V`, embedded by
 `inlLine E s : h ↦ h ⊕ 1`. Here `C` is a set of representatives, and `W ⊆ C` contains every `σ`
 for which `p` is nonzero somewhere on `σ (G E s ⊕ 1)`, in adelic points. -/
-lemma New.Space.tsum_eq_tsum_cosets {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] [HasPrimitiveRoot5040 E] (V : Space E n s)
+lemma New.Space.tsum_eq_tsum_cosets [HasEnoughRootsOfUnity E 5040] (V : Space E n s)
     {C : Set (V.sum (signedSpace (n := Unit) E 1)).Γ}
     (hC : Subgroup.IsComplement C
       ((inlLine E s).range.subgroupOf (V.sum (signedSpace (n := Unit) E 1)).Γ))
@@ -483,9 +519,8 @@ lemma New.Space.tsum_eq_tsum_cosets {E n : Type} {s : n → ℤˣ} [Field E]
 /-- Unfolding of a countable family `P` of integrable functions whose `L¹` norms are summable: the
 integrals of the `P i` over the group sum to the integral over the quotient of the sum of all
 translates of all `P i` by `V.Γ`. -/
-lemma New.Space.hasSum_integral_of_summable_integral_norm {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] (V : Space E n s) {ι : Type*} [Countable ι]
-    {P : ι → G E s → ℂ} (hP_int : ∀ i : ι, Integrable (P i))
+lemma New.Space.hasSum_integral_of_summable_integral_norm (V : Space E n s) {ι : Type*}
+    [Countable ι] {P : ι → G E s → ℂ} (hP_int : ∀ i : ι, Integrable (P i))
     (hP_sum : Summable fun i : ι ↦ ∫ h : G E s, ‖P i h‖) :
     HasSum (fun i : ι ↦ ∫ h : G E s, P i h)
       (∫ h : G E s, ∑' q : ι × V.Γ, P q.1 (q.2 * h) ∂V.quotMeasure) := by
@@ -507,8 +542,7 @@ lemma New.Space.hasSum_integral_of_summable_integral_norm {E n : Type} {s : n �
 
 /-- The product of an integrable function on the real group and the indicator function of the level
 `a ≠ 0` is integrable on the adelic group. -/
-lemma New.Exchange.integrable_mul_indicator {E n : Type} {s : n → ℤˣ} [Field E] [CMType E]
-    [Fintype n] [DecidableEq n] {a : NumberField.RingOfIntegers E} (ha : a ≠ 0)
+lemma New.Exchange.integrable_mul_indicator {a : NumberField.RingOfIntegers E} (ha : a ≠ 0)
     {ψ : GInf E s → ℂ} (hψ : Integrable ψ) :
     Integrable fun h : G E s ↦ ψ h.1 * indicator (principalLevel n a) 1 h.2 := by
   have level_int : Integrable (indicator (principalLevel n a : Set (Gf E n)) (1 : Gf E n → ℂ)) :=
@@ -518,44 +552,24 @@ lemma New.Exchange.integrable_mul_indicator {E n : Type} {s : n → ℤˣ} [Fiel
 
 /-- The `L¹` norm of `ψ` times the indicator function of the level `a ≠ 0` is the `L¹` norm of
 `ψ` on the real group times the volume of the level. -/
-lemma New.Exchange.integral_norm_mul_indicator {E n : Type} {s : n → ℤˣ} [Field E] [CMType E]
-    [Fintype n] [DecidableEq n] {a : NumberField.RingOfIntegers E} (ha : a ≠ 0) (ψ : GInf E s → ℂ) :
+lemma New.Exchange.integral_norm_mul_indicator {a : NumberField.RingOfIntegers E} (ha : a ≠ 0)
+    (ψ : GInf E s → ℂ) :
     ∫ h : G E s, ‖ψ h.1 * indicator (principalLevel n a) 1 h.2‖ =
       (∫ r : GInf E s, ‖ψ r‖) * volume.real (principalLevel n a : Set (Gf E n)) := by
   simp_rw [norm_mul, volume_eq_prod, norm_indicator_eq_indicator_norm]
   rw [integral_prod_mul fun r ↦ ‖ψ r‖]
   simp [(isOpen_principalLevel ha).measurableSet]
 
-/-- For `F` of level `a`, the integral of `ψ` times the indicator function of the level against the
-translate of `F` by `x` is the volume of the level times `realConv ψ F x`, the integral of
-`r ↦ ψ r * F (x * (r, 1))` over the real group (right convolution). -/
-lemma New.Exchange.integral_mul_indicator_mul_eq_smul_realConv {E n : Type} {s : n → ℤˣ} [Field E]
-    [CMType E] [Fintype n] [DecidableEq n] {F : G E s → ℂ}
-    {a : NumberField.RingOfIntegers E} (ha : a ≠ 0) (hF_level : HasLevel F (principalLevel n a))
-    (ψ : GInf E s → ℂ) (x : G E s) :
-    ∫ h : G E s, ψ h.1 * indicator (principalLevel n a) 1 h.2 * F (x * h) =
-      volume.real (principalLevel n a : Set (Gf E n)) • realConv ψ F x := by
-  have split (h : G E s) : ψ h.1 * indicator (principalLevel n a) 1 h.2 * F (x * h) =
-      ψ h.1 * F (x * (h.1, 1)) * indicator (principalLevel n a) (fun _ ↦ 1) h.2 := by
-    by_cases h_mem : h.2 ∈ principalLevel n a
-    · simp [h_mem, ← hF_level _ h_mem (x * (h.1, 1)), mul_assoc]
-    · simp [h_mem]
-  simp_rw [split, volume_eq_prod]
-  rw [integral_prod_mul fun r ↦ ψ r * F (x * (r, 1)),
-    integral_indicator_const _ (isOpen_principalLevel ha).measurableSet, mul_smul_one]
-  rfl
-
 /-- The kernel of a Poincaré series: the function `φ` of the real part of `g` times the indicator
 function of the level `K` at its finite part. -/
-noncomputable def New.Exchange.poincareKernel {E n : Type} {s : n → ℤˣ} [Field E] [CMType E]
-    [Fintype n] [DecidableEq n] (φ : GInf E s → ℂ) (K : Subgroup (Gf E n)) (g : G E s) : ℂ :=
+noncomputable def New.Exchange.poincareKernel (φ : GInf E s → ℂ) (K : Subgroup (Gf E n))
+    (g : G E s) : ℂ :=
   φ g.1 * indicator K 1 g.2
 
 /-- Let `E` be a CM field and let the finite part of `g` have principal level `a`. Then the kernel
 of level `a` at `g (h ⊕ 1)` is the value of `φ` at the real part of `g (h ⊕ 1)` times the indicator
 function of the level `a` at the finite part of `h`. -/
-lemma New.Exchange.poincareKernel_mul_inlLine {E n : Type} {s : n → ℤˣ} [Field E] [CMType E]
-    [Fintype n] [DecidableEq n] (φ : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ)) → ℂ)
+lemma New.Exchange.poincareKernel_mul_inlLine (φ : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ)) → ℂ)
     {a : NumberField.RingOfIntegers E} {g : G E (s ⊕ᵥ (1 : Unit → ℤˣ))}
     (hg : g.2 ∈ principalLevel (n ⊕ Unit) a) (h : G E s) :
     poincareKernel φ (principalLevel (n ⊕ Unit) a) (g * inlLine E s h) =
@@ -565,6 +579,8 @@ lemma New.Exchange.poincareKernel_mul_inlLine {E n : Type} {s : n → ℤˣ} [Fi
       g.2 * (inlLine E s h).2 ∈ principalLevel (n ⊕ Unit) a ↔ h.2 ∈ principalLevel n a :=
     (mul_mem_cancel_left hg).trans (inlLine_snd_mem_principalLevel_iff h)
   by_cases h_mem : h.2 ∈ principalLevel n a <;> simp [poincareKernel, real_eq, h_mem, mem_iff]
+
+end PoincareTerms
 
 /-- Decay of one term of a Poincaré series over a CM field `E`. The kernel `poincareKernel φ K g` is
 `φ` at the real part of `g` times the indicator function of `K` at its finite part. Here
@@ -623,8 +639,10 @@ lemma New.Exchange.tsum_div_norm_pow_le_of_separated {ι X : Type*} [NormedAddCo
     ∑' i : Elem {base}ᶜ, (d / ‖col i‖) ^ A ≤ 10 / d := by
   have d_pos : 0 < d := by linarith
   -- away from `base`, norms and mutual distances are at least `d ^ 2 / 2`
+  have h_base_le_half_sq : ‖col base‖ ≤ d ^ 2 / 2 :=
+    h_base.trans (by nlinarith only [hd_ten_le, sq_nonneg (d - 2)])
   have norm_ge (i : Elem {base}ᶜ) : d ^ 2 / 2 ≤ ‖col i‖ := by
-    nlinarith only [h_sep i.property, norm_sub_le (col i) (col base), h_base, hd_ten_le]
+    linarith only [h_sep i.property, norm_sub_le (col i) (col base), h_base_le_half_sq]
   have dist_ge : Pairwise fun i j : Elem {base}ᶜ ↦ d ^ 2 / 2 ≤ ‖col i - col j‖ :=
     fun i j h_ne ↦ (half_le_self (sq_nonneg d)).trans (h_sep (mt Subtype.ext h_ne))
   obtain ⟨summable, tsum_le⟩ : Summable (fun i : Elem {base}ᶜ ↦ ‖col i‖⁻¹ ^ A) ∧
@@ -639,11 +657,187 @@ lemma New.Exchange.tsum_div_norm_pow_le_of_separated {ι X : Type*} [NormedAddCo
       field
     _ ≤ 10 / d := pow_le_of_le_one (by positivity) ((div_le_one d_pos).2 hd_ten_le) (by omega)
 
+/-- Integrability and decay bound for one coset term of a Poincaré series of deep level against a
+measurable function `F` with an almost-everywhere bound. If `y` is the last column of `γ` and some
+translate of `γ` meets the principal level `a ≠ 0`, then the `γ`-term is integrable and its `L¹`
+norm is at most the volume of `principalLevel n a` times `sliceConst A α ω * S * (d / ‖c‖) ^ A`,
+where `c` is the archimedean coordinate vector of `y` after moving by `x ⊕ 1`. -/
+private lemma New.Exchange.integral_norm_poincareKernel_mul_le {E n : Type} {s : n → ℤˣ} [Field E]
+    [CMType E] [Fintype n] [DecidableEq n] {V : Space E n s} [HasEnoughRootsOfUnity E 5040]
+    {F : G E s → ℂ} {S : ℝ} {a : NumberField.RingOfIntegers E} {A : ℕ} {d : ℝ}
+    (hF_meas : AEStronglyMeasurable F) (hS : ∀ᵐ g : G E s, ‖F g‖ ≤ S) (ha : a ≠ 0)
+    {l : NumberField.InfinitePlace E → HCParam (s ⊕ᵥ (1 : Unit → ℤˣ))}
+    (hA_sq : 8 * (card n + 1) ^ 2 < A)
+    (h_gap : ∀ w : NumberField.InfinitePlace E, (l w).HasLargeGap (2 * A))
+    (hd : Core.numInfPlaces E ≤ d) (ω α : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ)))
+    (x : G E s) {γ : G E (s ⊕ᵥ (1 : Unit → ℤˣ))} {y : n ⊕ Unit → E}
+    (hy : V.IsLastColumn γ y) {k : G E s}
+    (hk : ((inlLine E s x)⁻¹ * γ * inlLine E s k).2 ∈ principalLevel (n ⊕ Unit) a) :
+    Integrable (fun h : G E s ↦
+      poincareKernel (translatedCoeff l α ω) (principalLevel (n ⊕ Unit) a)
+        ((inlLine E s x)⁻¹ * γ * inlLine E s h) * F h) ∧
+    ∫ h : G E s,
+        ‖poincareKernel (translatedCoeff l α ω) (principalLevel (n ⊕ Unit) a)
+            ((inlLine E s x)⁻¹ * γ * inlLine E s h) * F h‖ ≤
+      volume.real (principalLevel n a : Set (Gf E n)) * sliceConst A α ω * S *
+        (d / ‖(V.sumOneAt x).archCoords y‖) ^ A := by
+  let col := (V.sumOneAt x).archCoords y
+  let kernel (h : G E s) : ℂ :=
+    poincareKernel (translatedCoeff l α ω) (principalLevel (n ⊕ Unit) a)
+      ((inlLine E s x)⁻¹ * γ * inlLine E s h)
+  have hy_ne : y ≠ 0 := by
+    intro h0
+    have h1 := congr_fun (hy 1 γ) (.inr ())
+    simp [h0] at h1
+  have hd_pos : 0 < d := by
+    have h_places : 0 < Core.numInfPlaces E := Fintype.card_pos
+    exact (Nat.cast_pos.mpr h_places).trans_le hd
+  have col_pos : 0 < ‖col‖ :=
+    (V.sumOneAt x).norm_archCoords_pos hy_ne
+  have norm_transl_ge (h : G E s) :
+      ‖col‖ / d ≤
+        ∏ w, ‖(((inlLine E s x)⁻¹ * γ * inlLine E s h).1 w :
+          Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖ := by
+    have column_le : ‖col‖ ≤
+        (∏ w, ‖(((inlLine E s x)⁻¹ * γ * inlLine E s h).1 w :
+          Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖) * Core.numInfPlaces E :=
+      hy.norm_archCoords_le x h
+    grw [div_le_iff₀ hd_pos, column_le, hd]
+  obtain ⟨kernel_int, kernel_le⟩ :=
+    integral_norm_poincareKernel_le ha hA_sq h_gap ω α hk (div_pos col_pos hd_pos) norm_transl_ge
+  have S_nonneg : 0 ≤ S := hS.exists.elim fun g hg ↦ (norm_nonneg _).trans hg
+  have term_int : Integrable fun h : G E s ↦ kernel h * F h :=
+    kernel_int.mul_bdd hF_meas hS
+  refine ⟨term_int, ?_⟩
+  calc
+    ∫ h, ‖kernel h * F h‖ ≤ ∫ h, ‖kernel h‖ * S :=
+      integral_mono_ae term_int.norm (kernel_int.norm.mul_const S) <|
+        hS.mono fun h hh ↦ (norm_mul _ _).trans_le (mul_le_mul_of_nonneg_left hh (norm_nonneg _))
+    _ ≤ volume.real (principalLevel n a : Set (Gf E n)) * sliceConst A α ω * S *
+        (d / ‖col‖) ^ A := by
+      grw [integral_mul_const, kernel_le, inv_div, mul_right_comm]
+
+/-- Coset decomposition of a Poincaré series summand: for a left complement `reps` of `V.Γ` in
+`(V ⊕ ⟨1⟩).Γ` and an automorphic function `F` on `V`, the sum over `(V ⊕ ⟨1⟩).Γ` unfolds over pairs
+`(γ, δ)` with `γ` in the support of the level condition and `δ ∈ V.Γ`. -/
+private lemma New.Exchange.tsum_poincareKernel_mul_eq_cosets {E n : Type} {s : n → ℤˣ} [Field E]
+    [CMType E] [Fintype n] [DecidableEq n] {V : Space E n s} [HasEnoughRootsOfUnity E 5040]
+    {F : G E s → ℂ} (hF : V.IsAutomorphic F) (φ : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ)) → ℂ)
+    (a : NumberField.RingOfIntegers E) (x : G E s)
+    {reps : Set (V.sum (signedSpace (n := Unit) E 1)).Γ}
+    (hC : Subgroup.IsComplement reps
+      ((inlLine E s).range.subgroupOf (V.sum (signedSpace (n := Unit) E 1)).Γ))
+    (h : G E s) :
+    let supp : Set reps :=
+      {γ : reps | ∃ k : G E s,
+        ((inlLine E s x)⁻¹ * (γ : G E (s ⊕ᵥ 1)) * inlLine E s k).2 ∈ principalLevel (n ⊕ Unit) a}
+    ∑' γ : (V.sum (signedSpace (n := Unit) E 1)).Γ,
+        poincareKernel φ (principalLevel (n ⊕ Unit) a)
+          ((inlLine E s x)⁻¹ * γ.val * inlLine E s h) * F h =
+      ∑' q : supp × V.Γ,
+        poincareKernel φ (principalLevel (n ⊕ Unit) a)
+          ((inlLine E s x)⁻¹ * (q.1 : G E (s ⊕ᵥ 1)) * inlLine E s (q.2 * h)) * F (q.2 * h) := by
+  intro supp
+  let p (g : G E (s ⊕ᵥ 1)) : ℂ :=
+    poincareKernel φ (principalLevel (n ⊕ Unit) a) ((inlLine E s x)⁻¹ * g * inlLine E s h) * F h
+  have p_supp (σ : reps) (δ : G E s) (h_ne : p (σ * inlLine E s δ) ≠ 0) : σ ∈ supp := by
+    have level : ((inlLine E s x)⁻¹ * (σ * inlLine E s δ) * inlLine E s h).2 ∈
+        principalLevel (n ⊕ Unit) a :=
+      mem_of_indicator_ne_zero (right_ne_zero_of_mul (left_ne_zero_of_mul h_ne))
+    exact ⟨δ * h, by simpa [mul_assoc] using level⟩
+  have cosets : ∑' γ : (V.sum (signedSpace (n := Unit) E 1)).Γ, p γ =
+      ∑' q : supp × V.Γ, p (q.1 * inlLine E s q.2) :=
+    V.tsum_eq_tsum_cosets hC p_supp
+  simpa [hF.rat_mul, p, mul_assoc] using cosets
+
+/-- If `term γ` unfolds over cosets `supp × V.Γ` (`h_unfold`), each `term (toGamma γ)` is integrable
+with `∫ ‖term (toGamma γ)‖ ≤ C * bound γ` (`C ≥ 0`), and `bound` is summable off `base` with sum at
+most `B`, then the integral of `∑' γ, term γ` over `V.quotMeasure` differs from the `base`-term
+integral by at most `C * B`. -/
+private lemma New.Exchange.norm_integral_tsum_sub_main_le {E n : Type} {s : n → ℤˣ} [Field E]
+    [CMType E] [Fintype n] [DecidableEq n] {V : Space E n s} {Γ supp : Type*} [Countable supp]
+    (base : supp) {term : Γ → G E s → ℂ} {toGamma : supp → Γ} {bound : supp → ℝ} {C B : ℝ}
+    (hC : 0 ≤ C)
+    (h_term : ∀ γ : supp,
+      Integrable (term (toGamma γ)) ∧ ∫ h, ‖term (toGamma γ) h‖ ≤ C * bound γ)
+    (h_unfold : ∀ h : G E s,
+      ∑' γ : Γ, term γ h = ∑' q : supp × V.Γ, term (toGamma q.1) (q.2 * h))
+    (h_summable : Summable fun γ : Elem {base}ᶜ ↦ bound γ)
+    (h_bound_le : ∑' γ : Elem {base}ᶜ, bound γ ≤ B) :
+    ‖∫ h : G E s, ∑' γ : Γ, term γ h ∂V.quotMeasure - ∫ h : G E s, term (toGamma base) h‖ ≤
+      C * B := by
+  -- Unfolding over `V.Γ` turns the period into the sum of the integrals of `term γ` over the group.
+  have summable_norm : Summable fun γ : supp ↦ ∫ h, ‖term (toGamma γ) h‖ :=
+    .compl_add (s := {base}) (.of_nonneg_of_le (fun _ ↦ integral_nonneg fun _ ↦ norm_nonneg _)
+      (fun γ ↦ (h_term γ).2) (h_summable.mul_left C)) .of_finite
+  have period : HasSum (fun γ : supp ↦ ∫ h, term (toGamma γ) h)
+      (∫ h, ∑' γ : Γ, term γ h ∂V.quotMeasure) := by
+    simp_rw [h_unfold]
+    exact V.hasSum_integral_of_summable_integral_norm (fun γ ↦ (h_term γ).1) summable_norm
+  have rest : HasSum (fun γ : Elem {base}ᶜ ↦ ∫ h, term (toGamma γ) h)
+      (∫ h, ∑' γ : Γ, term γ h ∂V.quotMeasure - ∫ h, term (toGamma base) h) :=
+    (hasSum_singleton ..).hasSum_iff_compl.1 period
+  calc
+    _ ≤ C * ∑' γ : Elem {base}ᶜ, bound γ :=
+      rest.norm_le_of_bounded (h_summable.hasSum.mul_left C)
+        fun γ ↦ (norm_integral_le_integral_norm _).trans (h_term γ).2
+    _ ≤ C * B := mul_le_mul_of_nonneg_left h_bound_le hC
+
+/-- Main term of the Poincaré series period: for `F` of principal level `a ≠ 0`, the integral of the
+identity-coset term equals the volume of `principalLevel n a` times the right convolution of `F`
+with the slice `r ↦ φ (r ⊕ 1)` at `x`. -/
+private lemma New.Exchange.integral_poincareKernel_inlLine_mul_eq_smul_realConv {E n : Type}
+    {s : n → ℤˣ} [Field E] [CMType E] [Fintype n] [DecidableEq n] {F : G E s → ℂ}
+    {a : NumberField.RingOfIntegers E} (ha : a ≠ 0) (hF_level : HasLevel F (principalLevel n a))
+    (φ : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ)) → ℂ) (x : G E s) :
+    ∫ h : G E s,
+        poincareKernel φ (principalLevel (n ⊕ Unit) a) ((inlLine E s x)⁻¹ * inlLine E s h) * F h =
+      volume.real (principalLevel n a : Set (Gf E n)) •
+        realConv (fun r : GInf E s ↦ φ (inl s 1 ∘ r)) F x := by
+  have kernel_base (h : G E s) :
+      poincareKernel φ (principalLevel (n ⊕ Unit) a) ((inlLine E s x)⁻¹ * inlLine E s (x * h)) =
+        φ (inl s 1 ∘ h.1) * indicator (principalLevel n a) 1 h.2 := by
+    simpa [map_mul, ← mul_assoc] using
+      poincareKernel_mul_inlLine φ (g := 1) (Subgroup.one_mem _) h
+  rw [← integral_mul_left_eq_self _ x, ← integral_mul_indicator_mul_eq_smul_realConv
+    (isOpen_principalLevel ha).measurableSet hF_level]
+  simp only [kernel_base]
+
+/-- Distinct coset representatives in a left complement of `V.Γ` inside `(V ⊕ ⟨1⟩).Γ` have
+`d ^ 2`-separated last-column archimedean coordinates at `x ⊕ 1`: equal last columns would put
+`γ⁻¹ * γ'` in the image of `inlLine`, contradicting the complement, and distinct integral
+columns are `d ^ 2`-separated by `le_norm_archCoords_sub`. -/
+private lemma New.Exchange.pairwise_le_norm_archCoords_sub {E n : Type} {s : n → ℤˣ}
+    [Field E] [CMType E] [Fintype n] [DecidableEq n] {V : Space E n s}
+    [HasEnoughRootsOfUnity E 5040] {a : NumberField.RingOfIntegers E} {R d : ℝ}
+    (hR_le : ∀ w : NumberField.InfinitePlace E, R ≤ ‖Φ w (a : E)‖)
+    {x : G E s} (h_sep : d ^ 2 ≤ R * (V.move x).firstMinimum)
+    {reps : Set (V.sum (signedSpace (n := Unit) E 1)).Γ}
+    (hC : Subgroup.IsComplement reps
+      ((inlLine E s).range.subgroupOf (V.sum (signedSpace (n := Unit) E 1)).Γ))
+    {supp : Set reps} {k : supp → G E s}
+    (hk : ∀ γ : supp,
+      ((inlLine E s x)⁻¹ * γ.val.val.val * inlLine E s (k γ)).2 ∈ principalLevel (n ⊕ Unit) a)
+    {y : (V.sum (signedSpace (n := Unit) E 1)).Γ → n ⊕ Unit → E}
+    (hy : ∀ γ : (V.sum (signedSpace (n := Unit) E 1)).Γ, V.IsLastColumn γ (y γ)) :
+    Pairwise fun γ γ' : supp ↦
+      d ^ 2 ≤ ‖((V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)).archCoords (y γ) -
+        ((V.sum (signedSpace (n := Unit) E 1)).move (inlLine E s x)).archCoords (y γ')‖ := by
+  intro γ γ' h_ne
+  -- if the columns agreed, `γ⁻¹ * γ'` would lie in the image of `inlLine E s`, so `γ = γ'`
+  have y_ne : y γ ≠ y γ' := by
+    intro y_eq
+    have hγ' : V.IsLastColumn γ' (y γ) := by simpa only [y_eq] using hy γ'
+    exact h_ne (Subtype.ext (hC.leftQuotientEquiv.symm.injective
+      (QuotientGroup.eq.2 ((hy γ).inv_mul_mem_range hγ'))))
+  rw [← map_sub]
+  exact h_sep.trans ((hy γ).le_norm_archCoords_sub (hy γ') y_ne (hk γ) (hk γ') hR_le)
+
 /-- The period of a Poincaré series of deep level is its main term, up to a small error. Let `E`
 have a primitive root of unity of order `5040` and let `F` be automorphic on `V` of level `a ≠ 0`
 and bounded by `S`. Let the parameters `l w` for `V ⊕ ⟨1⟩` have a large gap for `2 A`, and let
 `φ = translatedCoeff l α ω`, the product over the infinite places `w` of their conjugated discrete
-series coefficients at `(α w)⁻¹ * g w * ω w`. Let `|a| ≥ R ≥ 0` at all infinite places and
+series coefficients at `(α w)⁻¹ * g w * ω w`. Let `|a| ≥ R` at all infinite places and
 `d² ≤ R λ`, where `λ = (V.move x).firstMinimum` is the least length of a nonzero lattice vector at
 the point `x`, cut off at `1`. Let `d ≥ 10` be at least the number `f` of infinite places,
 `A ≥ 2 f (N + 1) + 2` and `A > 8 (N + 1)²` for `N = card n`. Then the function `ψ : r ↦ φ (r ⊕ 1)`
@@ -651,14 +845,14 @@ on the real group of `V` is integrable. The period against `F` of the series wit
 differs from the volume of `principalLevel n a` times `realConv ψ F x` by at most that volume times
 `sliceConst A α ω * S * (10 / d)`. -/
 lemma New.Exchange.norm_poincare_period_sub_le {E n : Type} {s : n → ℤˣ} [Field E] [CMType E]
-    [Fintype n] [DecidableEq n] {V : Space E n s} [HasPrimitiveRoot5040 E]
+    [Fintype n] [DecidableEq n] {V : Space E n s} [HasEnoughRootsOfUnity E 5040]
     {F : G E s → ℂ} {S : ℝ} {a : NumberField.RingOfIntegers E} {R : ℝ} {A : ℕ} {d : ℝ}
     (hF : V.IsAutomorphic F) (hS : ∀ g : G E s, ‖F g‖ ≤ S) (ha : a ≠ 0)
     {l : NumberField.InfinitePlace E → HCParam (s ⊕ᵥ (1 : Unit → ℤˣ))}
     (hF_level : HasLevel F (principalLevel n a))
     (hR_le : ∀ w : NumberField.InfinitePlace E, R ≤ ‖Φ w (a : E)‖)
     (hA : 2 * Core.numInfPlaces E * (card n + 1) + 2 ≤ A) (hA_sq : 8 * (card n + 1) ^ 2 < A)
-    (h_gap : ∀ w : NumberField.InfinitePlace E, (l w).HasLargeGap (2 * A)) (hR_nonneg : 0 ≤ R)
+    (h_gap : ∀ w : NumberField.InfinitePlace E, (l w).HasLargeGap (2 * A))
     (x : G E s) (h_sep : d ^ 2 ≤ R * (V.move x).firstMinimum) (hd : Core.numInfPlaces E ≤ d)
     (hd_ten_le : 10 ≤ d) (ω α : GInf E (s ⊕ᵥ (1 : Unit → ℤˣ))) :
     Integrable (fun r : GInf E s ↦ translatedCoeff l α ω (inl s 1 ∘ r)) ∧
@@ -682,7 +876,6 @@ lemma New.Exchange.norm_poincare_period_sub_le {E n : Type} {s : n → ℤˣ} [F
     (integrable_translatedCoeff_and_integral_norm_le hA_sq h_gap ω α g one_pos
       fun r ↦ (le_prod_opNorm fun w ↦ g w * inl s 1 (r w)).1).1
   refine ⟨by simpa only [one_mul] using slice_int 1, ?_⟩
-  have d_pos : 0 < d := by linarith
   have S_nonneg : 0 ≤ S := (norm_nonneg _).trans (hS x)
   -- `reps` represents the cosets, `supp` those meeting the level condition, `base` is that of `1`
   obtain ⟨reps, hC, one_mem⟩ := ((inlLine E s).range.subgroupOf Z.Γ).exists_isComplement_left 1
@@ -697,84 +890,29 @@ lemma New.Exchange.norm_poincare_period_sub_le {E n : Type} {s : n → ℤˣ} [F
     Classical.skolem.1 V.exists_isLastColumn
   let col (γ : supp) : EuclideanSpace ℂ (NumberField.InfinitePlace E × (n ⊕ Unit)) :=
     (Z.move (inlLine E s x)).archCoords (y γ)
-  have separated : Pairwise fun γ γ' : supp ↦ d ^ 2 ≤ ‖col γ - col γ'‖ := by
-    intro γ γ' h_ne
-    -- if the columns agreed, `γ⁻¹ * γ'` would lie in the image of `inlLine E s`, so `γ = γ'`
-    have y_ne : y γ ≠ y γ' := by
-      intro y_eq
-      have hγ' : V.IsLastColumn γ' (y γ) := by simpa only [y_eq] using hy γ'
-      exact h_ne (Subtype.ext (hC.leftQuotientEquiv.symm.injective
-        (QuotientGroup.eq.2 ((hy γ).inv_mul_mem_range hγ'))))
-    rw [← map_sub]
-    exact h_sep.trans
-      ((hy γ).le_norm_archCoords_sub (hy γ') y_ne ha (hk γ) (hk γ') hR_nonneg hR_le)
+  have separated : Pairwise fun γ γ' : supp ↦ d ^ 2 ≤ ‖col γ - col γ'‖ :=
+    New.Exchange.pairwise_le_norm_archCoords_sub hR_le h_sep hC hk hy
   have norm_base_le : ‖col base‖ ≤ d := ((hy 1).norm_archCoords_one_le x).trans hd
   obtain ⟨summable, tsum_le⟩ : Summable (fun γ : Elem {base}ᶜ ↦ (d / ‖col γ‖) ^ A) ∧
       ∑' γ : Elem {base}ᶜ, (d / ‖col γ‖) ^ A ≤ 10 / d :=
     tsum_div_norm_pow_le_of_separated hd_ten_le separated norm_base_le
       (by simpa [← mul_assoc, finrank_real_of_complex])
-  have kernel_int (γ : supp) : Integrable fun h : G E s ↦ kernel (transl γ h) :=
-    (integral_norm_poincareKernel_le ha hA_sq h_gap ω α (hk γ) one_pos fun h ↦
-      (le_prod_opNorm (transl γ h).1).1).1
-  have term_int (γ : supp) : Integrable (term γ) :=
-    (kernel_int γ).mul_bdd hF.continuous.aestronglyMeasurable (.of_forall hS)
   -- the decay: the product of the local operator norms of `transl γ h` is at least `‖col γ‖ / d`
-  have term_le (γ : Elem {base}ᶜ) :
-      ∫ h, ‖term γ h‖ ≤ vol * sliceConst A α ω * S * (d / ‖col γ‖) ^ A := by
-    have col_pos : 0 < ‖col γ‖ := by
-      nlinarith only [separated γ.property, norm_sub_le (col γ) (col base), norm_base_le, hd_ten_le]
-    have norm_transl_ge (h : G E s) :
-        ‖col γ‖ / d ≤ ∏ w, ‖((transl γ h).1 w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖ := by
-      have column_le : ‖col γ‖ ≤
-          (∏ w, ‖((transl γ h).1 w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖) * Core.numInfPlaces E :=
-        (hy γ).norm_archCoords_le x h
-      grw [div_le_iff₀ d_pos, column_le, hd]
-    have kernel_le : ∫ h, ‖kernel (transl γ h)‖ ≤ vol * sliceConst A α ω * (‖col γ‖ / d)⁻¹ ^ A :=
-      (integral_norm_poincareKernel_le ha hA_sq h_gap ω α (hk γ) (div_pos col_pos d_pos)
-        norm_transl_ge).2
-    calc
-      ∫ h, ‖term γ h‖ ≤ ∫ h, ‖kernel (transl γ h)‖ * S :=
-        integral_mono (term_int γ).norm ((kernel_int γ).norm.mul_const S) fun h ↦ by
-          grw [norm_mul, hS]
-      _ ≤ vol * sliceConst A α ω * S * (d / ‖col γ‖) ^ A := by
-        grw [integral_mul_const, kernel_le, inv_div, mul_right_comm]
+  have term_bound (γ : supp) :
+      Integrable (term γ) ∧ ∫ h, ‖term γ h‖ ≤ vol * sliceConst A α ω * S * (d / ‖col γ‖) ^ A :=
+    integral_norm_poincareKernel_mul_le hF.continuous.aestronglyMeasurable (.of_forall hS) ha hA_sq
+      h_gap hd ω α x (hy γ) (hk γ)
   -- the sum over `Z.Γ` is a sum over cosets in `supp` and elements of `V.Γ`
-  have tsum_eq (h : G E s) : ∑' γ : Z.Γ, term γ h = ∑' q : supp × V.Γ, term q.1 (q.2 * h) := by
-    let p (g : G E (s ⊕ᵥ 1)) : ℂ := kernel ((inlLine E s x)⁻¹ * g * inlLine E s h) * F h
-    have p_supp (σ : reps) (δ : G E s) (h_ne : p (σ * inlLine E s δ) ≠ 0) : σ ∈ supp := by
-      have level : ((inlLine E s x)⁻¹ * (σ * inlLine E s δ) * inlLine E s h).2 ∈
-          principalLevel (n ⊕ Unit) a :=
-        mem_of_indicator_ne_zero (right_ne_zero_of_mul (left_ne_zero_of_mul h_ne))
-      exact ⟨δ * h, by simpa [transl, mul_assoc] using level⟩
-    have cosets : ∑' γ : Z.Γ, p γ = ∑' q : supp × V.Γ, p (q.1 * inlLine E s q.2) :=
-      V.tsum_eq_tsum_cosets hC p_supp
-    simpa [hF.rat_mul, p, term, transl, mul_assoc] using cosets
-  -- unfolding over `V.Γ` turns the period into the sum of the integrals of `term γ` over the group
-  have summable_norm : Summable fun γ : supp ↦ ∫ h, ‖term γ h‖ :=
-    .compl_add (s := {base}) (.of_nonneg_of_le (fun _ ↦ integral_nonneg fun _ ↦ norm_nonneg _)
-      term_le (summable.mul_left _)) .of_finite
-  have period : HasSum (fun γ : supp ↦ ∫ h, term γ h)
-      (∫ h, ∑' γ : Z.Γ, term γ h ∂V.quotMeasure) := by
-    simp_rw [tsum_eq]
-    exact V.hasSum_integral_of_summable_integral_norm term_int summable_norm
+  have tsum_eq (h : G E s) : ∑' γ : Z.Γ, term γ h = ∑' q : supp × V.Γ, term q.1 (q.2 * h) :=
+    tsum_poincareKernel_mul_eq_cosets hF (translatedCoeff l α ω) a x hC h
   -- at `base`, translate by `x`: as `F` has level `a`, the integral is `vol` times the convolution
   have main_term : ∫ h, term base h =
       vol • realConv (fun r : GInf E s ↦ translatedCoeff l α ω (inl s 1 ∘ r)) F x := by
-    have kernel_base (h : G E s) : kernel (transl base (x * h)) =
-        translatedCoeff l α ω (inl s 1 ∘ h.1) * indicator (principalLevel n a) 1 h.2 := by
-      simpa [kernel, transl, base] using
-        poincareKernel_mul_inlLine (translatedCoeff l α ω) (g := 1) (Subgroup.one_mem _) h
-    rw [← integral_mul_left_eq_self _ x, ← integral_mul_indicator_mul_eq_smul_realConv ha hF_level]
-    simp only [term, kernel_base]
-  have rest : HasSum (fun γ : Elem {base}ᶜ ↦ ∫ h, term γ h)
-      (∫ h, ∑' γ : Z.Γ, term γ h ∂V.quotMeasure - ∫ h, term base h) :=
-    (hasSum_singleton ..).hasSum_iff_compl.1 period
+    simpa only [term, kernel, transl, base, OneMemClass.coe_one, mul_one] using
+      integral_poincareKernel_inlLine_mul_eq_smul_realConv ha hF_level (translatedCoeff l α ω) x
   have const_nonneg : 0 ≤ sliceConst A α ω := Finset.prod_nonneg fun w _ ↦ by positivity
   rw [← main_term]
-  calc
-    _ ≤ vol * sliceConst A α ω * S * ∑' γ : Elem {base}ᶜ, (d / ‖col γ‖) ^ A :=
-      rest.norm_le_of_bounded (summable.hasSum.mul_left _)
-        fun γ ↦ (norm_integral_le_integral_norm _).trans (term_le γ)
-    _ ≤ vol * sliceConst A α ω * S * (10 / d) := by grw [tsum_le]
+  exact norm_integral_tsum_sub_main_le (toGamma := fun γ : supp ↦ (γ.val.val : Z.Γ)) base
+    (by positivity) term_bound tsum_eq summable tsum_le
 
 end DeepLevelPeriod

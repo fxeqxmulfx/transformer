@@ -54,15 +54,21 @@ variable {R G : Type} [CommRing R] [Group G] [TopologicalSpace G]
 
 /-! ### Finite modules, Higman's criterion and function modules -/
 
+section SubgroupAction
+
+variable (Q : Subgroup G)
+
 /-- Higman's criterion for the discrete `G`-module `A` relative to a subgroup `Q` of finite index:
 some additive `τ : A → A` has `∑ g τ g⁻¹ = 1`, summed over the chosen representatives `g.out` of the
 cosets in `G ⧸ Q`. The map `τ` is not asked to commute with `Q`. If `Q` acts trivially on `A`, the
 choice of representatives does not matter. -/
-def IsHigmanProjective (Q : Subgroup G) [Finite (G ⧸ Q)] (A : DiscreteModule R G) : Prop :=
+def IsHigmanProjective [Finite (G ⧸ Q)] (A : DiscreteModule R G) : Prop :=
   ∃ τ : A →+ A, ∀ a : A.V, ∑ g : G ⧸ Q, A.ρ g.out (τ (A.ρ g.out⁻¹ a)) = a
 
 /-- The subgroup `Q` of `G` acts trivially on the discrete `G`-module `A`. -/
-abbrev TrivialOn (Q : Subgroup G) (A : DiscreteModule R G) : Prop := ∀ g ∈ Q, ∀ m : A.V, A.ρ g m = m
+abbrev TrivialOn (A : DiscreteModule R G) : Prop := ∀ g ∈ Q, ∀ m : A.V, A.ρ g m = m
+
+end SubgroupAction
 
 /-- For a discrete `G`-module `A` and a finite set `Y` with an action of a discrete group `Δ`, the
 `G × Δ`-module of functions `f : Y → A`, with `((g, δ) f) x = g (f (δ⁻¹ x))`. -/
@@ -143,6 +149,35 @@ lemma FiniteKilledFixedInj.isHigmanProjective_of_coprime {n : ℕ} {Q : Subgroup
 
 /-! ### Dévissage and Sylow subgroups -/
 
+/-- If `B` is a finite discrete `G`-module whose cardinality is divisible by a prime `l`, `Q` acts
+trivially on `B`, and every element of a normal subgroup `P` has an `l`-power power in `Q`, then
+`B` has a nonzero `G`-stable submodule fixed by `P` and killed by `l`. -/
+private lemma exists_submodule_ne_bot_fixed_killed {l : ℕ} [hl : Fact l.Prime]
+    {P Q : Subgroup G} [P.Normal] {B : DiscreteModule R G} [Finite B]
+    (h_triv : B.TrivialOn Q) (h_pow : ∀ g ∈ P, ∃ i : ℕ, g ^ l ^ i ∈ Q) (h_dvd : l ∣ Nat.card B) :
+    ∃ (W : Submodule R B) (_ : ∀ g : G, W ≤ W.comap (B.ρ g)),
+      W ≠ ⊥ ∧ (∀ x ∈ W, l • x = 0) ∧ ∀ g ∈ P, ∀ x ∈ W, B.ρ g x = x := by
+  -- `P` acts through an `l`-group, as `Q` acts trivially. So `l` divides the number of fixed
+  -- vectors, and by Cauchy's theorem one of them, `b`, has order `l`.
+  have h_image : IsPGroup l (P.map B.ρ.toHomUnits) := by
+    rintro ⟨_, g, hg, rfl⟩
+    obtain ⟨i, hi⟩ := h_pow g hg
+    exact ⟨i, by simp [Subtype.ext_iff, Units.ext_iff, LinearMap.ext_iff, ← map_pow, h_triv _ hi]⟩
+  have h_fixed : l ∣ Nat.card (FixedPoints.addSubgroup (P.map B.ρ.toHomUnits) B) :=
+    ((h_image.card_modEq_card_fixedPoints B).dvd_iff dvd_rfl).1 h_dvd
+  obtain ⟨⟨b, hb_fixed⟩, hb_order⟩ := exists_prime_addOrderOf_dvd_card' l h_fixed
+  rw [AddSubgroup.addOrderOf_mk] at hb_order
+  let W : Submodule R B := (B.restrictTo P).H0 ⊓ (l • LinearMap.id : B →ₗ[R] B).ker
+  have mem_W {x : B} : x ∈ W ↔ (∀ g : P, B.ρ g x = x) ∧ l • x = 0 := Iff.rfl
+  -- `W` is stable under `G` because `P` is normal.
+  have hW_stable (g : G) : W ≤ W.comap (B.ρ g) := fun x hx ↦
+    mem_W.2 ⟨B.ρ.le_comap_invariants P g (mem_W.1 hx).1, by simp [← map_nsmul, (mem_W.1 hx).2]⟩
+  have hb_mem : b ∈ W :=
+    mem_W.2 ⟨fun g ↦ hb_fixed ⟨_, P.mem_map_of_mem _ g.property⟩, by simp [← hb_order]⟩
+  have hb_ne : b ≠ 0 := fun hb ↦ hl.out.ne_one (by rw [← hb_order, hb, addOrderOf_zero])
+  exact ⟨W, hW_stable, W.ne_bot_iff.2 ⟨b, hb_mem, hb_ne⟩,
+    fun x hx ↦ (mem_W.1 hx).2, fun g hg x hx ↦ (mem_W.1 hx).1 ⟨g, hg⟩⟩
+
 /-- Dévissage. Let `l` be prime, `n = l ^ j`, and let `p` be a property of the modules that are
 finite, killed by `n`, fixed by `Q` and on which `ρ z - m` is injective. Let `P` be a normal
 subgroup each of whose elements `g` has a power `g ^ l ^ i` in `Q`. If `p` holds for the modules
@@ -169,30 +204,14 @@ lemma devissage_induction {l n : ℕ} [hl : Fact l.Prime] {z : G} {m j : ℕ} (h
   · -- The zero module is a base case.
     have : Subsingleton B := card_le_one_iff_subsingleton.1 h_one.le
     exact h_base B _ ⟨h_fin, fun _ ↦ Subsingleton.elim .., fun _ _ _ ↦ Subsingleton.elim .., h_inj⟩
-  -- `P` acts through an `l`-group, as `Q` acts trivially. So `l` divides the number of fixed
-  -- vectors, and by Cauchy's theorem one of them, `b`, has order `l`.
-  have h_image : IsPGroup l (P.map B.ρ.toHomUnits) := by
-    rintro ⟨_, g, hg, rfl⟩
-    obtain ⟨i, hi⟩ := h_pow g hg
-    exact ⟨i, by simp [Subtype.ext_iff, Units.ext_iff, LinearMap.ext_iff, ← map_pow, h_triv _ hi]⟩
-  have h_fixed : l ∣ Nat.card (FixedPoints.addSubgroup (P.map B.ρ.toHomUnits) B) :=
-    ((h_image.card_modEq_card_fixedPoints B).dvd_iff dvd_rfl).1 h_dvd
-  obtain ⟨⟨b, hb_fixed⟩, hb_order⟩ := exists_prime_addOrderOf_dvd_card' l h_fixed
-  rw [AddSubgroup.addOrderOf_mk] at hb_order
-  let W : Submodule R B := (B.restrictTo P).H0 ⊓ (l • LinearMap.id : B →ₗ[R] B).ker
-  have mem_W {x : B} : x ∈ W ↔ (∀ g : P, B.ρ g x = x) ∧ l • x = 0 := Iff.rfl
-  -- `W` is stable under `G` because `P` is normal.
-  have hW_stable (g : G) : W ≤ W.comap (B.ρ g) := fun x hx ↦
-    mem_W.2 ⟨B.ρ.le_comap_invariants P g (mem_W.1 hx).1, by simp [← map_nsmul, (mem_W.1 hx).2]⟩
+  obtain ⟨W, hW_stable, hW_ne, hW_killed, hW_fixed⟩ :=
+    exists_submodule_ne_bot_fixed_killed h_triv h_pow h_dvd
   have hW_base : (B.submodule W hW_stable).FiniteKilledFixedInj l P z m :=
-    ⟨inferInstance, fun x ↦ Subtype.ext (mem_W.1 x.property).2,
-      fun g hg x ↦ Subtype.ext ((mem_W.1 x.property).1 ⟨g, hg⟩),
+    ⟨inferInstance, fun x ↦ Subtype.ext (hW_killed x x.property),
+      fun g hg x ↦ Subtype.ext (hW_fixed g hg x x.property),
       fun x y hxy ↦ Subtype.ext (h_inj (by simpa using Subtype.ext_iff.1 hxy))⟩
-  have hb_mem : b ∈ W :=
-    mem_W.2 ⟨fun g ↦ hb_fixed ⟨_, P.mem_map_of_mem _ g.property⟩, by simp [← hb_order]⟩
-  have hb_ne : b ≠ 0 := fun hb ↦ hl.out.ne_one (by rw [← hb_order, hb, addOrderOf_zero])
   exact h_ext (B.isShortExact_submodule W hW_stable) _ (h_base _ _ hW_base)
-    (ih _ (W.length_quotient_lt (W.ne_bot_iff.2 ⟨b, hb_mem, hb_ne⟩)) _)
+    (ih _ (W.length_quotient_lt hW_ne) _)
 
 /-- For a prime `l` and `U` open normal in a compact group there is an open subgroup `P ≥ U` of
 index prime to `l` each of whose elements `g` has a power `g ^ l ^ k` in `U`. -/
@@ -237,11 +256,9 @@ lemma exists_normal_pow_mem_not_dvd_card (l : ℕ) [hl : Fact l.Prime] (U : Open
   let S : Subgroup (G ⧸ (U : Subgroup G)) := zpowers (z ^ l ^ j)
   have hS_card : Nat.card S = n := by
     simp [S, Fintype.card_zpowers, orderOf_pow, h_order, hl.out.pos]
-  have central (g : G) : Commute (z : G ⧸ (U : Subgroup G)) g :=
-    commutatorElement_eq_one_iff_commute.1 ((eq_one_iff _).2 (hz_central g))
-  refine ⟨S, j, ⟨?_⟩, mem_zpowers _, by rwa [hS_card]⟩
-  rintro _ ⟨i, rfl⟩ ⟨g⟩
-  exact ⟨i, eq_mul_inv_of_mul_eq (((central g).pow_left _).zpow_left i)⟩
+  have hz : (z : G ⧸ (U : Subgroup G)) ∈ Subgroup.center (G ⧸ (U : Subgroup G)) :=
+    (upperCentralSeriesStep_eq_comap_center (U : Subgroup G)).le hz_central
+  exact ⟨S, j, normal_of_le_center (zpowers_le.2 (pow_mem hz _)), mem_zpowers _, by rwa [hS_card]⟩
 
 /-- Let `l` be prime and let `A` be finite, killed by `l` and fixed by `U`, with `ρ z - 1`
 injective. If `S` contains the image of a power `z ^ l ^ j`, the functions `Y → A` on a finite
@@ -401,13 +418,13 @@ lemma exists_isShortExact_permModule (A : DiscreteModule R G) {Γ Δ Y : Type} [
   · -- `π` is equivariant: check at the coset of `d`
     simp [π_apply, compHom_smul_def, mul_smul]
 
-/-- A permutation of an abelian group killed by `n` that preserves differences is a translation, so
-its `n`-th power is trivial. -/
-lemma perm_pow_eq_one_of_map_sub {V : Type*} [AddCommGroup V] {n : ℕ}
+/-- A permutation of an additive group killed by `n` that preserves differences is a translation,
+so its `n`-th power is trivial. -/
+lemma perm_pow_eq_one_of_map_sub {V : Type*} [AddGroup V] {n : ℕ}
     (h_killed : ∀ x : V, n • x = 0) {σ : Perm V} (hσ : ∀ x y : V, σ x - σ y = x - y) :
     σ ^ n = 1 := by
-  have h_transl : σ = .addLeft (σ 0) :=
-    Equiv.ext fun x ↦ by simpa [sub_eq_iff_eq_add'] using hσ x 0
+  have h_transl : σ = .addRight (σ 0) :=
+    Equiv.ext fun x ↦ by simpa [sub_eq_iff_eq_add] using hσ x 0
   rw [h_transl]
   simp [h_killed]
 
@@ -558,6 +575,68 @@ lemma apply_diagonalPermModule_eq_of_affine [Fact l.Prime] (h_mul : IsMultiplica
   exact apply_restrictAlong_eq_of_inv_mul_mem h_mul h_higman P hP_pow h_st
     ((B.permModule (Δ := Perm V) V).restrictTo H) hα hβ
 
+omit [IsTopologicalGroup G] [CompactSpace G] in
+variable (U) in
+/-- The finite quotient `(G ⧸ U) ⧸ S` for an open normal subgroup `U` of `G` and a subgroup `S` of
+`G ⧸ U`. -/
+private abbrev quotBySubgroup (S : Subgroup (G ⧸ (U : Subgroup G))) : Type :=
+  (G ⧸ (U : Subgroup G)) ⧸ S
+
+omit [CompactSpace G] in
+variable (φ) in
+/-- The value of `φ` on the diagonal permutation module `A.diagonalPermModule U S Y` for a finite
+`quotBySubgroup U S`-set `Y`. -/
+private abbrev applyDiagonalPermModule [Fact l.Prime]
+    {A : DiscreteModule R G} (hA : A.FiniteKilledFixedInj l U z 1)
+    {S : Subgroup (G ⧸ (U : Subgroup G))} [S.Normal] {j : ℕ}
+    (hz_mem : (z : G ⧸ (U : Subgroup G)) ^ l ^ j ∈ S)
+    (Y : Type) [Finite Y] [MulAction (quotBySubgroup U S) Y] : ℚ≥0 :=
+  φ (A.diagonalPermModule U S Y) (hA.diagonalPermModule hz_mem Y)
+
+open scoped Classical in
+/-- Let `φ` be a function of the modules that are finite, killed by the prime `l` and fixed by
+`U`, with `ρ z - 1` injective, that is multiplicative in short exact sequences and `1` on the
+modules with Higman's property relative to `U`. Let `S` be normal in `G ⧸ U` of order prime to `l`
+containing the image of `z ^ l ^ j`, let `Δ = quotBySubgroup U S`, and let `V` be the hyperplane of
+functions `Δ → ZMod l` of sum zero with action `hyperplaneAction 0`. For any subgroup `K` of `Δ`
+and any such `G`-module `A`, `applyDiagonalPermModule φ hA hz_mem (V × Δ ⧸ K) = 1`. -/
+private lemma apply_diagonalPermModule_hyperplane_prod_eq_one [Fact l.Prime]
+    (h_mul : IsMultiplicative φ)
+    (h_higman : ∀ {B : DiscreteModule R G} (hB : B.FiniteKilledFixedInj l U z 1),
+      B.IsHigmanProjective U → φ B hB = 1)
+    {S : Subgroup (G ⧸ (U : Subgroup G))} [S.Normal] {j : ℕ}
+    (hz_mem : (z : G ⧸ (U : Subgroup G)) ^ l ^ j ∈ S) (hS_card : ¬l ∣ Nat.card S)
+    {A : DiscreteModule R G} (hA : A.FiniteKilledFixedInj l U z 1)
+    (K : Subgroup (quotBySubgroup U S)) :
+    let V : AddSubgroup (quotBySubgroup U S → ZMod l) :=
+      (sumValuesHom (quotBySubgroup U S) (ZMod l)).ker
+    let : MulAction (quotBySubgroup U S) V := hyperplaneAction 0
+    applyDiagonalPermModule φ hA hz_mem (V × quotBySubgroup U S ⧸ K) = 1 := by
+  intro V _
+  -- `C e`: the functions `V → Δ ⧸ K → A`, where `V` is read as the hyperplane through `e`
+  let B : DiscreteModule R G := A.diagonalPermModule U S (quotBySubgroup U S ⧸ K)
+  have hB : B.FiniteKilledFixedInj l U z 1 :=
+    hA.diagonalPermModule hz_mem (quotBySubgroup U S ⧸ K)
+  let C (e : quotBySubgroup U S → ZMod l) : DiscreteModule R G :=
+    letI : MulAction (quotBySubgroup U S) V := hyperplaneAction e; B.diagonalPermModule U S V
+  have hC (e : quotBySubgroup U S → ZMod l) : (C e).FiniteKilledFixedInj l U z 1 :=
+    letI : MulAction (quotBySubgroup U S) V := hyperplaneAction e; hB.diagonalPermModule hz_mem V
+  let e₁ : quotBySubgroup U S → ZMod l := Pi.single 1 1
+  have hC_higman : (C e₁).IsHigmanProjective U :=
+    letI : MulAction (quotBySubgroup U S) V := hyperplaneAction e₁
+    isHigmanProjective_diagonalPermModule hB.nsmul_eq_zero hS_card (fun y : V ↦ e₁ 1 + y.val 1)
+      fun y ↦ (sum_hyperplaneAction_toPerm_apply_one e₁ y).trans (by simp [e₁])
+  have hV_killed (x : V) : l • x = 0 := by simp [Subtype.ext_iff, funext_iff, ZMod.natCast_self]
+  -- curry, then pass from the hyperplane through `0` to the one through `e₁`
+  calc applyDiagonalPermModule φ hA hz_mem (V × quotBySubgroup U S ⧸ K)
+      = φ (C 0) (hC 0) :=
+        apply_eq_of_equiv h_mul h_higman
+          (.mk (.curry R A V (quotBySubgroup U S ⧸ K)) fun _ ↦ rfl)
+    _ = φ (C e₁) (hC e₁) :=
+        apply_diagonalPermModule_eq_of_affine h_mul h_higman hV_killed
+          (hyperplaneAction_toPerm_sub 0) (hyperplaneAction_toPerm_sub e₁) B (hC 0) (hC e₁)
+    _ = 1 := h_higman (hC e₁) hC_higman
+
 end Multiplicative
 
 variable (R) in
@@ -584,38 +663,18 @@ lemma IsMultiplicative.eq_one_of_eq_one_on_isHigmanProjective (l : ℕ) [Fact l.
   -- functions on the product of `Δ ⧸ K` with the hyperplane of sum `1`, which have Higman's
   -- property.
   obtain ⟨S, j, hS, hz_mem, hS_card⟩ := exists_normal_pow_mem_not_dvd_card l U hz_central
-  let Δ : Type := (G ⧸ (U : Subgroup G)) ⧸ S
+  let Δ : Type := quotBySubgroup U S
   let V : AddSubgroup (Δ → ZMod l) := (sumValuesHom Δ (ZMod l)).ker
   let : MulAction Δ V := hyperplaneAction 0
-  let f (Y : Type) [Finite Y] [MulAction Δ Y] : ℚ≥0 :=
-    φ (A.diagonalPermModule U S Y) (hA.diagonalPermModule hz_mem Y)
+  let f (Y : Type) [Finite Y] [MulAction Δ Y] : ℚ≥0 := applyDiagonalPermModule φ hA hz_mem Y
   have h_empty (Y : Type) [Finite Y] [MulAction Δ Y] (hY : IsEmpty Y) : f Y = 1 :=
     h_higman _ ⟨0, by simp [funext_iff]⟩
   have h_orbit (Y : Type) [Finite Y] [MulAction Δ Y] (y : Y) :
       f Y = f (orbitCompl Δ y) * f (Δ ⧸ stabilizer Δ y) := by
     obtain ⟨ι, π, h_exact⟩ := A.exists_isShortExact_permModule (mk' S) y
     exact h_mul (h_exact.restrictAlong _) (hA.diagonalPermModule hz_mem Y)
-  have h_prod (K : Subgroup Δ) : f (V × Δ ⧸ K) = 1 := by
-    -- `C e`: the functions `V → Δ ⧸ K → A`, where `V` is read as the hyperplane through `e`
-    let B : DiscreteModule R G := A.diagonalPermModule U S (Δ ⧸ K)
-    have hB : B.FiniteKilledFixedInj l U z 1 := hA.diagonalPermModule hz_mem (Δ ⧸ K)
-    let C (e : Δ → ZMod l) : DiscreteModule R G :=
-      letI : MulAction Δ V := hyperplaneAction e; B.diagonalPermModule U S V
-    have hC (e : Δ → ZMod l) : (C e).FiniteKilledFixedInj l U z 1 :=
-      letI : MulAction Δ V := hyperplaneAction e; hB.diagonalPermModule hz_mem V
-    let e₁ : Δ → ZMod l := Pi.single 1 1
-    have hC_higman : (C e₁).IsHigmanProjective U :=
-      letI : MulAction Δ V := hyperplaneAction e₁
-      isHigmanProjective_diagonalPermModule hB.nsmul_eq_zero hS_card (fun y : V ↦ e₁ 1 + y.val 1)
-        fun y ↦ (sum_hyperplaneAction_toPerm_apply_one e₁ y).trans (by simp [e₁])
-    have hV_killed (x : V) : l • x = 0 := by simp [Subtype.ext_iff, funext_iff, ZMod.natCast_self]
-    -- curry, then pass from the hyperplane through `0` to the one through `e₁`
-    calc f (V × Δ ⧸ K) = φ (C 0) (hC 0) :=
-        apply_eq_of_equiv h_mul h_higman (.mk (.curry R A V (Δ ⧸ K)) fun _ ↦ rfl)
-      _ = φ (C e₁) (hC e₁) :=
-        apply_diagonalPermModule_eq_of_affine h_mul h_higman hV_killed
-          (hyperplaneAction_toPerm_sub 0) (hyperplaneAction_toPerm_sub e₁) B (hC 0) (hC e₁)
-      _ = 1 := h_higman (hC e₁) hC_higman
+  have h_prod (K : Subgroup Δ) : f (V × Δ ⧸ K) = 1 :=
+    apply_diagonalPermModule_hyperplane_prod_eq_one h_mul h_higman hz_mem hS_card hA K
   -- `A` is the module of functions on the point `Δ ⧸ ⊤`
   have h_point : φ A hA = f (Δ ⧸ (⊤ : Subgroup Δ)) := by
     have : Subsingleton (Δ ⧸ (⊤ : Subgroup Δ)) := subsingleton_quotient_top

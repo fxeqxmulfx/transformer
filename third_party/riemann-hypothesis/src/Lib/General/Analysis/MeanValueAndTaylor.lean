@@ -4,17 +4,17 @@ public import Mathlib.Analysis.SpecialFunctions.Complex.Circle
 public import Mathlib.RingTheory.PowerSeries.Basic
 public import Mathlib.Analysis.CStarAlgebra.Classes
 import TauCeti.Analysis.Analytic.TaylorSeries
+import TauCeti.Analysis.Calculus.BumpFunction.FiniteDimension
 import TauCeti.Analysis.Calculus.Deriv.Second
 import Mathlib.Analysis.Complex.MeanValue
 import Mathlib.Analysis.Complex.TaylorSeries
 import Mathlib.Analysis.SpecialFunctions.RegularizedHypergeometric
-import Mathlib.Geometry.Manifold.Algebra.SMul
-import Mathlib.Geometry.Manifold.BumpFunction
 import Mathlib.Order.CompletePartialOrder
 import Mathlib.RingTheory.SimpleRing.Principal
 public import Lib.Speed
-import Lib.General.Measure.IdempotentKernel
+import TauCeti.MeasureTheory.Integral.Prod.Basic
 public import TauCeti.MeasureTheory.Measure.Haar.UnitAddTorus
+import TauCeti.MeasureTheory.Integral.Circle.Haar
 
 /-!
 # Circle means, Taylor series at zero, a power bound, and smooth matrix operations
@@ -52,42 +52,37 @@ an entire function is determined by its Taylor series at 0.
 
 section CircleMean
 
+namespace New
+
 open MeasureTheory Real AddCircle
 
 /-- Averaging over a probability space of measure preserving maps leaves the integral unchanged.
 Suppose `μ` is s-finite and the maps `T θ` preserve `μ` and are jointly measurable.
 If `f` is integrable and `g x` is the average of `f (T θ x)`, then `f` and `g` have the same
 integral. -/
-theorem New.integral_eq_of_probability_mean {G Ω : Type*} [MeasurableSpace G] [MeasurableSpace Ω]
+theorem integral_eq_of_probability_mean {G Ω : Type*} [MeasurableSpace G] [MeasurableSpace Ω]
     {μ : Measure G} [SFinite μ] {ν : Measure Ω} [IsProbabilityMeasure ν]
     {f g : G → ℂ} {T : Ω → G → G} (hT_meas : Measurable T.uncurry)
     (hT : ∀ θ : Ω, MeasurePreserving (T θ) μ μ) (hf : Integrable f μ)
     (h_mean : ∀ x : G, ∫ θ : Ω, f (T θ x) ∂ν = g x) :
-    ∫ x : G, f x ∂μ = ∫ x : G, g x ∂μ := by
-  -- Fubini's theorem: average over `θ` last; each `T θ` preserves `μ`, so the inner integral is
-  -- then the integral of `f`.
-  calc ∫ x : G, f x ∂μ = ∫ _ : Ω, (∫ x : G, f x ∂μ) ∂ν := by simp
-    _ = ∫ x : G, (∫ θ : Ω, f (T θ x) ∂ν) ∂μ :=
-      (integral_integral_skew_product (fun θ ↦ (hT θ).map_eq) (hf.comp_snd ν) hT_meas).symm
-    _ = ∫ x : G, g x ∂μ := by simp only [h_mean]
+    ∫ x : G, f x ∂μ = ∫ x : G, g x ∂μ :=
+  MeasureTheory.integral_eq_of_probability_mean hT_meas
+    (.of_forall fun θ ↦ (hT θ).map_eq) hf (.of_forall h_mean)
 
 /-- The mean value property: the mean over the unit circle of a function holomorphic on the closed
 unit disc is its value at the centre. -/
-theorem New.integral_comp_toCircle_eq_apply_zero {f : ℂ → ℂ}
+theorem integral_comp_toCircle_eq_apply_zero {f : ℂ → ℂ}
     (hf : DifferentiableOn ℂ f (Metric.closedBall 0 1)) :
     ∫ θ : UnitAddCircle, f θ.toCircle = f 0 := by
-  -- Mathlib's mean value property, with the period of the angle rescaled from `2π` to `1`.
   calc ∫ θ : UnitAddCircle, f θ.toCircle
-      = ∫ t in (0 : ℝ)..1, f (Circle.exp (2 * π * t)) := by
-        simp [← AddCircle.intervalIntegral_preimage 1 0, toCircle, -Circle.coe_exp]
-    _ = circleAverage f 0 1 := by
-        rw [intervalIntegral.integral_comp_mul_left (fun t : ℝ ↦ f (Circle.exp t)) (by positivity)]
-        simp [circleAverage, circleMap]
+      = circleAverage f 0 1 := by
+        simpa only [AddCircle.integral_haarAddCircle, inv_one, one_smul, Complex.ofReal_one,
+          one_mul, add_zero] using AddCircle.integral_haarAddCircle_comp_toCircle (T := 1) f 0 1
     _ = f 0 := (hf.diffContOnCl_ball (by rw [abs_one])).circleAverage
 
 /-- Halving criterion: let `f` be a real function bounded above and `c ≥ 0`. If for every upper
 bound `M ≥ 0` of `f` each value is at most `M / 2` or at most `c`, then `f ≤ c`. -/
-lemma New.le_of_halving {X : Sort*} {f : X → ℝ} {c B : ℝ} (hB : ∀ x : X, f x ≤ B) (hc : 0 ≤ c)
+lemma le_of_halving {X : Sort*} {f : X → ℝ} {c B : ℝ} (hB : ∀ x : X, f x ≤ B) (hc : 0 ≤ c)
     (h_halve : ∀ M ≥ (0 : ℝ), (∀ x : X, f x ≤ M) → ∀ x : X, f x ≤ M / 2 ∨ f x ≤ c) (x : X) :
     f x ≤ c := by
   -- Let `s` be the supremum of `f`. Halving the bound `|s|` gives `s ≤ max (|s| / 2) c`, which
@@ -98,6 +93,8 @@ lemma New.le_of_halving {X : Sort*} {f : X → ℝ} {c B : ℝ} (hB : ∀ x : X,
       (fun z ↦ (h_le_sup z).trans (le_abs_self _)) y) (le_max_of_le_right hc)
   have h_sup_le : iSup f ≤ c := by grind
   exact (h_le_sup x).trans h_sup_le
+
+end New
 
 end CircleMean
 
@@ -123,15 +120,18 @@ namespace New
 noncomputable def taylorAtZero (f : ℂ → ℂ) : PowerSeries ℂ :=
   PowerSeries.mk fun n ↦ iteratedDeriv n f 0 / n.factorial
 
+/-- The `n`-th coefficient of `taylorAtZero f` is `iteratedDeriv n f 0 / n !`. -/
 @[simp]
 lemma coeff_taylorAtZero {f : ℂ → ℂ} (n : ℕ) :
     coeff n (taylorAtZero f) = iteratedDeriv n f 0 / n ! :=
   coeff_mk n _
 
+/-- The constant coefficient of `taylorAtZero f` is `f 0`. -/
 @[simp]
 lemma constantCoeff_taylorAtZero {f : ℂ → ℂ} : constantCoeff (taylorAtZero f) = f 0 := by
   simp [taylorAtZero]
 
+/-- The Taylor series at `0` of a constant function `c` is the constant power series `C c`. -/
 @[simp]
 lemma taylorAtZero_const (c : ℂ) : (taylorAtZero fun _ : ℂ ↦ c) = C c := by
   ext ⟨_ | n⟩ <;> simp [iteratedDeriv_const]
@@ -144,21 +144,21 @@ lemma taylorAtZero_comp_mul (a : ℂ) (f : ℂ → ℂ) :
   ext n
   simp [TauCeti.iteratedDeriv_comp_mul_left, smul_eq_mul, mul_div_assoc]
 
-/-- Two entire functions with the same Taylor series at 0 are equal. -/
-lemma eq_of_taylorAtZero_eq {f g : ℂ → ℂ} (hf_diff : Differentiable ℂ f)
-    (hg_diff : Differentiable ℂ g) (h_eq : taylorAtZero f = taylorAtZero g) : f = g := by
-  ext z
-  -- an entire function is the sum of its Taylor series
-  rw [← taylorSeries_eq_of_entire' 0 z hf_diff, ← taylorSeries_eq_of_entire' 0 z hg_diff]
-  simp [inv_mul_eq_div, ← coeff_taylorAtZero, h_eq]
-
 /-- For a function analytic at zero, the derivative formula for the Taylor series agrees
 with Tau Ceti's construction by iterated divided differences. -/
 private lemma taylorAtZero_eq_taylorSeries {f : ℂ → ℂ} (hf : AnalyticAt ℂ f 0) :
     taylorAtZero f = TauCeti.taylorSeries f 0 := by
   ext n
-  rw [coeff_taylorAtZero, ← hf.factorial_smul_coeff_taylorSeries n, nsmul_eq_mul,
-    mul_comm, mul_div_cancel_right₀ _ (Nat.cast_ne_zero.mpr (factorial_ne_zero n))]
+  rw [coeff_taylorAtZero, hf.coeff_taylorSeries_eq_iteratedDeriv_div n]
+
+/-- Two entire functions with the same Taylor series at 0 are equal. -/
+lemma eq_of_taylorAtZero_eq {f g : ℂ → ℂ} (hf_diff : Differentiable ℂ f)
+    (hg_diff : Differentiable ℂ g) (h_eq : taylorAtZero f = taylorAtZero g) : f = g := by
+  have h_tau : TauCeti.taylorSeries f 0 = TauCeti.taylorSeries g 0 := by
+    rwa [← taylorAtZero_eq_taylorSeries (hf_diff.analyticAt 0),
+      ← taylorAtZero_eq_taylorSeries (hg_diff.analyticAt 0)]
+  exact AnalyticOnNhd.eq_of_taylorSeries_eq (fun z _ ↦ hf_diff.analyticAt z)
+    (fun z _ ↦ hg_diff.analyticAt z) h_tau
 
 /-- The Taylor series at 0 of a sum of two functions analytic at 0 is the sum of their Taylor
 series. -/
@@ -185,11 +185,9 @@ evaluated at the Taylor series of `f`. -/
 @[simp]
 lemma taylorAtZero_eval {f : ℂ → ℂ} (hf : AnalyticAt ℂ f 0) (P : Polynomial ℂ) :
     taylorAtZero (fun z : ℂ ↦ P.eval (f z)) = Polynomial.aeval (taylorAtZero f) P := by
-  -- build `P` by adding constants and multiplying by `X`; `taylorAtZero` respects both
-  induction P using Polynomial.recOnHorner with
-  | M0 => simp
-  | MC P c _ _ ih => simp (disch := fun_prop) [ih]
-  | MX P _ ih => simp (disch := fun_prop) [ih]
+  have hPf : AnalyticAt ℂ (fun z ↦ P.eval (f z)) 0 := by fun_prop
+  rw [taylorAtZero_eq_taylorSeries hPf, taylorAtZero_eq_taylorSeries hf]
+  exact hf.taylorSeries_eval P
 
 /-- The Taylor series at 0 of `f ^ n` is the `n`-th power of that of `f`, for `f` analytic
 at 0. -/
@@ -243,14 +241,9 @@ variable {X l m o : Type*}
 lemma exists_contDiff_eventuallyEq {Y : Type*} [FiniteDimensional ℝ X] [NormedAddCommGroup Y]
     [NormedSpace ℝ Y] {f : X → Y} {x : X} (hf : ContDiffAt ℝ ω f x) :
     ∃ g : X → Y, ContDiff ℝ ∞ g ∧ g =ᶠ[nhds x] f := by
-  -- Multiply `f` by a bump function supported in the neighbourhood of `x` where `f` is analytic.
-  have h_near : {y : X | ContDiffAt ℝ ω f y} ∈ nhds x := hf.eventually (by simp)
-  obtain ⟨b, -, (h_supp : tsupport b ⊆ {y : X | ContDiffAt ℝ ω f y})⟩ :=
-    (SmoothBumpFunction.nhds_basis_tsupport (I := modelWithCornersSelf ℝ X) x).mem_iff.1 h_near
-  refine ⟨fun y ↦ b y • f y, ?_, b.eventuallyEq_one.mono fun y (hy : b y = 1) ↦ by simp [hy]⟩
-  refine (contMDiff_of_tsupport fun y hy ↦ ?_).contDiff
-  have hf_y : ContDiffAt ℝ ω f y := h_supp (tsupport_smul_subset_left _ _ hy)
-  exact b.contMDiffAt.smul (hf_y.contMDiffAt.of_le le_top)
+  obtain ⟨s, hs, hfs⟩ := hf.contDiffOn (m := ∞) (by simp) (by simp)
+  obtain ⟨g, hg, _, hgf⟩ := hfs.exists_contDiff_eventuallyEq_of_finiteDimensional hs
+  exact ⟨g, hg, hgf⟩
 
 /-- Complex conjugation is smooth over `ℝ`, of every order `N`. -/
 @[fun_prop]
@@ -268,21 +261,6 @@ lemma contDiff_matrix_mul [Fintype o] :
 @[fun_prop]
 lemma contDiff_conjTranspose : ContDiff ℝ N (conjTranspose : Matrix l m ℂ → Matrix m l ℂ) :=
   (conjTransposeLinearEquiv l m ℝ ℂ).toContinuousLinearEquiv.contDiff
-
-/-- The exponential of complex square matrices is smooth over `ℝ` for the elementwise norm. -/
-@[fun_prop]
-lemma contDiff_matrix_exp [DecidableEq m] : ContDiff ℝ N (NormedSpace.exp (𝔸 := Matrix m m ℂ)) := by
-  -- The goal uses the elementwise norm, but `exp` is known to be analytic for the operator norm.
-  -- The identity `e` from the first normed space to the second is a continuous linear
-  -- equivalence, so smoothness carries over.
-  open Norms.Operator in
-    let e : (m → m → ℂ) ≃L[ℝ] Matrix m m ℂ := .refl ..
-    have h_exp : ContDiff ℝ N (exp (𝔸 := Matrix m m ℂ)) :=
-      AnalyticOnNhd.contDiff fun A _ ↦ exp_analytic A
-    -- `e` is the identity map, so `e.symm ∘ exp ∘ e` is `exp` itself, now for the elementwise norm
-    have h_conj : ContDiff ℝ N (e.symm ∘ exp (𝔸 := Matrix m m ℂ) ∘ e) :=
-      e.symm.contDiff.comp (h_exp.comp e.contDiff)
-    exact h_conj
 
 end New
 

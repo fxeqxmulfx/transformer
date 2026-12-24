@@ -2,6 +2,7 @@ module
 
 import Mathlib.Topology.Algebra.Group.Units
 import TauCeti.MeasureTheory.Constructions.BorelSpace.Basic
+import Lib.General.Measure.Group
 public import New.Appendix.DiscreteSeries.Positions
 import Lib.DiscreteSeries.FlenstedJensen.PsiKTypes
 import Lib.DiscreteSeries.FlenstedJensen.RightDerivatives
@@ -46,14 +47,15 @@ open Finset Matrix MeasureTheory ComplexConjugate Norms.L2Operator
 
 namespace New.DiscreteSeries
 
-variable {n m X : Type} [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m] {ε : n → ℤˣ}
+variable {n m X : Type} [Fintype n] [Fintype m] [DecidableEq m] {ε : n → ℤˣ}
   {η : m → ℤˣ} {d : ℕ} {v : Matrix n (Fin (d + 1)) ℂ} {i₀ : Matrix n m ℂ}
 
-omit [DecidableEq n] in
 /-- Multiplying on the left commutes with taking the first `d` columns. -/
 lemma mul_initCols {p : Type} (A : Matrix p n ℂ) (v : Matrix n (Fin (d + 1)) ℂ) :
     A * initCols v = (A * v).submatrix id Fin.castSucc :=
   rfl
+
+variable [DecidableEq n]
 
 /-- Let `initCols` take the first `d` of `d + 1` columns. If `g - 1` maps the columns of `v` into
 the span of the first `d` columns with the matrix `N`, then `g` maps this span into itself, with
@@ -125,16 +127,19 @@ lemma exists_sub_one_mul_eq_initCols_mul (g : positionGroup ε v) :
 
 namespace IsPosition
 
+variable (hP : IsPosition ε η d v i₀)
+include hP
+
 /-- For a position `(v, i₀)`, the sum of the coefficients of `v_j` in `g v_{j + 1}` is additive on
 the group `positionGroup ε v`. -/
-lemma positionSum_mul (hP : IsPosition ε η d v i₀) (g₁ g₂ : positionGroup ε v) :
+lemma positionSum_mul (g₁ g₂ : positionGroup ε v) :
     positionSum (g₁ * g₂) = positionSum g₁ + positionSum g₂ :=
   hP.lowersFlag_unique (lowersFlag_positionSum (g₁ * g₂))
     ((lowersFlag_positionSum g₁).mul (lowersFlag_positionSum g₂))
 
 /-- For a position `(v, i₀)`, the group `positionGroup ε v` of the `g` for which `g - 1` lowers the
 flag of the columns of `v` is closed in `U(ε)`. -/
-lemma isClosed_positionGroup (hP : IsPosition ε η d v i₀) :
+lemma isClosed_positionGroup :
     IsClosed (positionGroup ε v : Set (USign ε)) := by
   -- In coordinates `Z` along `v₁, …, v_d` the matrix of `g - 1` is `Z (g - 1) v`.
   obtain ⟨Z, -, hZ : Z * initCols v = 1⟩ := hP.exists_mul_eq_zero_and_mul_initCols_eq_one
@@ -153,7 +158,7 @@ lemma isClosed_positionGroup (hP : IsPosition ε η d v i₀) :
 
 /-- For a position `(v, i₀)` and `g` in the group `positionGroup ε v`, the image of `(g - 1) i₀` is
 orthogonal to the columns of `v` for the form of signs `ε`. -/
-lemma vec_orthogonal_sub_one_mul (hP : IsPosition ε η d v i₀) (g : positionGroup ε v) :
+lemma vec_orthogonal_sub_one_mul (g : positionGroup ε v) :
     vᴴ * signMatrix ε * (((g : Matrix n n ℂ) - 1) * i₀) = 0 := by
   -- The adjoint `Y† = g⁻¹ - 1` maps the columns of `v` into the span of the first `d` columns.
   set Y : Matrix n n ℂ := (g : Matrix n n ℂ) - 1 with hY
@@ -167,26 +172,29 @@ lemma vec_orthogonal_sub_one_mul (hP : IsPosition ε η d v i₀) (g : positionG
         simp only [hN, conjTranspose_mul, Matrix.mul_assoc]
     _ = 0 := by rw [hP.initCols_orthogonal, Matrix.mul_zero]
 
+/-- The adjoint kills the flag, so it recovers the action induced by `g - 1`. -/
+private lemma sub_one_eq_of_inducesOn {g : Matrix n n ℂ} {T : Matrix m m ℂ}
+    (h : InducesOn d v i₀ (g - 1) T) : formAdjoint ε η i₀ * g * i₀ - 1 = T := by
+  obtain ⟨C, hC⟩ := h
+  have h_adj : formAdjoint ε η i₀ * ((g - 1) * i₀) = T := by
+    simp [hC, Matrix.mul_add, ← Matrix.mul_assoc, hP.formAdjoint_mul_self, mul_initCols,
+      hP.formAdjoint_mul_vec]
+  simpa [Matrix.sub_mul, Matrix.mul_sub, Matrix.mul_assoc, hP.formAdjoint_mul_self] using h_adj
+
 /-- Let `(v, i₀)` be a position: the `d + 1` columns of `v` are independent, their products for the
 form of signs `ε` vanish except that the last has norm `±1`, `i₀` is an isometry of `(ℂ^m, η)` into
 their orthogonal complement, and `card n = card m + 2 d + 1`. Let `g` lie in `positionGroup ε v`, so
 `g` is in `U(ε)` and `g - 1` maps each column of `v` into the span of the earlier ones. Then `g`
 acts by `i₀† g i₀` on the image of `i₀` modulo the span of the first `d` columns of `v`. -/
-lemma inducesOn (hP : IsPosition ε η d v i₀) (g : positionGroup ε v) :
+lemma inducesOn (g : positionGroup ε v) :
     InducesOn d v i₀ ((g : Matrix n n ℂ) - 1)
       (formAdjoint ε η i₀ * (g : Matrix n n ℂ) * i₀ - 1) := by
-  set Y : Matrix n n ℂ := (g : Matrix n n ℂ) - 1 with hY
+  set Y : Matrix n n ℂ := (g : Matrix n n ℂ) - 1
   have h_orth : vᴴ * signMatrix ε * (Y * i₀) = 0 := hP.vec_orthogonal_sub_one_mul g
   -- Write `Y i₀ = i₀ T₁ + v T₂`; the last row of `T₂` vanishes, as `v_{d + 1}` has norm `±1`.
   obtain ⟨T, hT_cols : Y * i₀ = fromCols i₀ v * T⟩ :=
     hP.exists_eq_of_orthogonal (congrArg (·.submatrix Fin.castSucc id) h_orth)
   have hT : Y * i₀ = i₀ * toRows₁ T + v * toRows₂ T := by simp [hT_cols, ← fromCols_mul_fromRows]
-  have h_top : formAdjoint ε η i₀ * (g : Matrix n n ℂ) * i₀ - 1 = toRows₁ T :=
-    calc _ = formAdjoint ε η i₀ * (Y * i₀) := by
-          simp [hY, Matrix.sub_mul, Matrix.mul_sub, Matrix.mul_assoc, hP.formAdjoint_mul_self]
-      _ = toRows₁ T := by
-          simp [hT, Matrix.mul_add, ← Matrix.mul_assoc, hP.formAdjoint_mul_self,
-            hP.formAdjoint_mul_vec]
   have h_last (j : m) : T (Sum.inr (Fin.last d)) j = 0 := by
     have h_gram : vᴴ * signMatrix ε * v * toRows₂ T = 0 := by
       rwa [hT, Matrix.mul_add, ← Matrix.mul_assoc, ← Matrix.mul_assoc, hP.vec_orthogonal,
@@ -196,17 +204,19 @@ lemma inducesOn (hP : IsPosition ε η d v i₀) (g : positionGroup ε v) :
       simpa [Matrix.mul_apply (M := vᴴ * signMatrix ε * v), hP.gram_eq_zero, Fin.sum_univ_castSucc,
         Fin.castSucc_ne_last] using congrFun₂ h_gram (Fin.last d) j
     obtain h_norm | h_norm := hP.gram_last_eq_sign <;> simpa [h_norm] using h_entry
-  refine ⟨(toRows₂ T).submatrix Fin.castSucc id, ?_⟩
-  rw [hT, h_top, add_right_inj]
-  ext i j
-  simp [Matrix.mul_apply, Fin.sum_univ_castSucc, h_last, initCols]
+  have h_ind : InducesOn d v i₀ Y (toRows₁ T) := by
+    refine ⟨(toRows₂ T).submatrix Fin.castSucc id, ?_⟩
+    rw [hT, add_right_inj]
+    ext i j
+    simp [Matrix.mul_apply, Fin.sum_univ_castSucc, h_last, initCols]
+  rwa [hP.sub_one_eq_of_inducesOn h_ind]
 
 /-- Let `(v, i₀)` be a position: the `d + 1` columns of `v` are independent, their products for the
 form of signs `ε` vanish except that the last has norm `±1`, `i₀` is an isometry of `(ℂ^m, η)` into
 their orthogonal complement, and `card n = card m + 2 d + 1`. Then `g ↦ i₀† g i₀` is multiplicative
 on the group `positionGroup ε v` of the `g` in `U(ε)` such that `g - 1` maps each column of `v` into
 the span of the earlier ones. -/
-lemma formAdjoint_conj_mul (hP : IsPosition ε η d v i₀) (g₁ g₂ : positionGroup ε v) :
+lemma formAdjoint_conj_mul (g₁ g₂ : positionGroup ε v) :
     formAdjoint ε η i₀ * (↑(g₁ * g₂) : Matrix n n ℂ) * i₀ =
       formAdjoint ε η i₀ * (g₁ : Matrix n n ℂ) * i₀ *
         (formAdjoint ε η i₀ * (g₂ : Matrix n n ℂ) * i₀) := by
@@ -228,7 +238,7 @@ lemma formAdjoint_conj_mul (hP : IsPosition ε η d v i₀) (g₁ g₂ : positio
 
 /-- For a position `(v, i₀)` and `g` in `positionGroup ε v`, the matrix `i₀† g i₀` preserves the
 form of signs `η`, where `i₀† = formAdjoint ε η i₀`. -/
-lemma isometry_formAdjoint_conj (hP : IsPosition ε η d v i₀) (g : positionGroup ε v) :
+lemma isometry_formAdjoint_conj (g : positionGroup ε v) :
     (formAdjoint ε η i₀ * (g : Matrix n n ℂ) * i₀)ᴴ * signMatrix η *
       (formAdjoint ε η i₀ * (g : Matrix n n ℂ) * i₀) = signMatrix η := by
   refine isometry_of_formAdjoint_mul_self ?_
@@ -239,34 +249,28 @@ lemma isometry_formAdjoint_conj (hP : IsPosition ε η d v i₀) (g : positionGr
 
 /-- The map `g ↦ g' = i₀† g i₀` from the group `positionGroup ε v` of a position `(v, i₀)` to
 `U(η)`, where `i₀† = formAdjoint ε η i₀`. -/
-def inducedHom (hP : IsPosition ε η d v i₀) : positionGroup ε v →* USign η :=
+def inducedHom : positionGroup ε v →* USign η :=
   MonoidHom.mk'
     (fun g ↦ U.of IsHermitianInvolution.isUnit (formAdjoint ε η i₀ * g.val.val.val * i₀)
       (hP.isometry_formAdjoint_conj g))
     fun g₁ g₂ ↦ Subtype.ext (Units.ext (hP.formAdjoint_conj_mul g₁ g₂))
 
-lemma inducedHom_val (hP : IsPosition ε η d v i₀) (g : positionGroup ε v) :
+lemma inducedHom_val (g : positionGroup ε v) :
     (hP.inducedHom g : Matrix m m ℂ) = formAdjoint ε η i₀ * (g : Matrix n n ℂ) * i₀ := rfl
 
 /-- For a position `(v, i₀)`, if `g` in `positionGroup ε v` acts by `y` on the image of `i₀` modulo
 the span of the first `d` columns of `v`, then `y` is the image `i₀† g i₀` of `g` in `U(η)`. -/
-lemma inducedHom_eq (hP : IsPosition ε η d v i₀) {g : positionGroup ε v} {y : USign η}
+lemma inducedHom_eq {g : positionGroup ε v} {y : USign η}
     (h_induces : InducesOn d v i₀ ((g : Matrix n n ℂ) - 1) ((y : Matrix m m ℂ) - 1)) :
-    hP.inducedHom g = y := by
-  obtain ⟨C, hC⟩ := h_induces
-  have h_adj : formAdjoint ε η i₀ * (((g : Matrix n n ℂ) - 1) * i₀) = (y : Matrix m m ℂ) - 1 := by
-    simp [hC, Matrix.mul_add, ← Matrix.mul_assoc, hP.formAdjoint_mul_self, mul_initCols,
-      hP.formAdjoint_mul_vec]
-  refine Subtype.ext (Units.ext ?_)
-  simpa [inducedHom_val, Matrix.sub_mul, Matrix.mul_sub, Matrix.mul_assoc, hP.formAdjoint_mul_self]
-    using h_adj
+    hP.inducedHom g = y :=
+  Subtype.ext (Units.ext (sub_left_inj.mp (hP.sub_one_eq_of_inducesOn h_induces)))
 
 /-- The function `θ g = c_l g * conj (c_k g') * exp (conj (σ g) - σ g)` on the group of a position
 `(v, i₀)`. Here `l` and `k` are integer vectors, doubled Harish-Chandra parameters for `U(ε)` and
 `U(η)`; `c_l`, `c_k` are their discrete series coefficients `HCParam.dsCoeff`, given by
 Flensted-Jensen's normalised integral over the maximal compact subgroup (`HCParam.flenstedJensen`);
 `g' = inducedHom g = i₀† g i₀`; and `σ` is the sum `positionSum`. -/
-def periodIntegrand (hP : IsPosition ε η d v i₀) (l : HCParam ε) (k : HCParam η)
+def periodIntegrand (l : HCParam ε) (k : HCParam η)
     (g : positionGroup ε v) : ℂ :=
   l.dsCoeff (g : Matrix n n ℂ) * conj (k.dsCoeff (hP.inducedHom g : Matrix m m ℂ)) *
     Complex.exp (conj (positionSum g) - positionSum g)
@@ -276,33 +280,50 @@ form of signs `ε` vanish except that the last has norm `±1`, `i₀` is an isom
 their orthogonal complement, and `card n = card m + 2 d + 1`. Every `y` in the unitary group
 `U(η) = USign η` of the form of signs `η` is the image `i₀† g i₀` of an element `g` of
 `positionGroup ε v` that acts by `y` on the image of `i₀` and fixes its orthogonal complement. -/
-lemma exists_inducedHom_eq (hP : IsPosition ε η d v i₀) (y : USign η) :
+lemma exists_inducedHom_eq (y : USign η) :
     ∃ g : positionGroup ε v, hP.inducedHom g = y ∧
       (g : Matrix n n ℂ) - 1 = i₀ * ((y : Matrix m m ℂ) - 1) * formAdjoint ε η i₀ := by
-  -- Extend `y` by the identity on the complement; the adjoint is the extension of `y⁻¹`.
-  let A (z : USign η) : Matrix n n ℂ := 1 - i₀ * (1 - (z : Matrix m m ℂ)) * formAdjoint ε η i₀
-  have h_cancel (M : Matrix m n ℂ) : formAdjoint ε η i₀ * (i₀ * M) = M := by
-    simp [← Matrix.mul_assoc, hP.formAdjoint_mul_self]
-  have h_sub : A y - 1 = i₀ * ((y : Matrix m m ℂ) - 1) * formAdjoint ε η i₀ := by
-    simp [A, Matrix.mul_sub, Matrix.sub_mul]
-  have h_adj : formAdjoint ε ε (A y) = A y⁻¹ := by
-    simp [A, formAdjoint_sub, formAdjoint_mul (η := η), formAdjoint_formAdjoint, formAdjoint_val,
-      formAdjoint_one, Matrix.mul_assoc]
-  have h_unitary : formAdjoint ε ε (A y) * A y = 1 := by
-    have h_inv (M : Matrix m n ℂ) : (↑y⁻¹ : Matrix m m ℂ) * ((y : Matrix m m ℂ) * M) = M := by
-      simp [← Matrix.mul_assoc]
-    rw [h_adj]
-    simp only [A, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_assoc, h_cancel, h_inv, Matrix.one_mul,
-      Matrix.mul_one]
-    abel
-  have h_lowers : LowersFlag d v (A y - 1) 0 :=
-    ⟨0, by simp, by simp [h_sub, Matrix.mul_assoc, hP.formAdjoint_mul_vec], by simp⟩
-  have h_induced : formAdjoint ε η i₀ * A y * i₀ = (y : Matrix m m ℂ) := by
-    simp [A, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_assoc, hP.formAdjoint_mul_self, h_cancel]
-  exact ⟨⟨U.of IsHermitianInvolution.isUnit (A y) (isometry_of_formAdjoint_mul_self h_unitary), 0,
-    h_lowers⟩, Subtype.ext (Units.ext h_induced), h_sub⟩
+  obtain ⟨g, hg⟩ := exists_unitary_sub_one_eq_of_isometry hP.formAdjoint_mul_self
+    (u := (y : Matrix m m ℂ)) (by rw [formAdjoint_val]; simp)
+  have h_lowers : LowersFlag d v ((g : Matrix n n ℂ) - 1) 0 :=
+    ⟨0, by simp, by simp [hg, Matrix.mul_assoc, hP.formAdjoint_mul_vec], by simp⟩
+  -- `g` acts by `y` on the image of `i₀`.
+  have h_on : ((g : Matrix n n ℂ) - 1) * i₀ = i₀ * ((y : Matrix m m ℂ) - 1) := by
+    simp [hg, Matrix.mul_assoc, hP.formAdjoint_mul_self]
+  exact ⟨⟨g, 0, h_lowers⟩, hP.inducedHom_eq ⟨0, by simpa using h_on⟩, hg⟩
 
 end IsPosition
+
+/-- Because `i₀ = 1` on `ℂ^X`, the image of `(subtype, hP.inducedHom)` on `positionGroup ε v`
+contains `U(X)` embedded diagonally via `e ∘ Sum.inl` and `e' ∘ Sum.inl`. -/
+private lemma IsStationary.exists_diagonal [Fintype X] [DecidableEq X] {l : HCParam ε}
+    {k : HCParam η} {M M' : ℕ} {e : X ⊕ Fin M ≃ n} {e' : X ⊕ Fin M' ≃ m}
+    (hP : IsStationary l k e e' d v i₀)
+    (h_sign_l : ∀ x : X, ε (e (Sum.inl x)) = 1)
+    (h_sign_r : ∀ x : X, η (e' (Sum.inl x)) = 1)
+    {u : Matrix X X ℂ} (hu : u ∈ unitaryGroup X ℂ) :
+    ∃ g : positionGroup ε v,
+      subOnePair ((positionGroup ε v).subtype.prod hP.inducedHom) g =
+        (inclMatrix ℂ (e ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e ∘ Sum.inl))ᴴ,
+          inclMatrix ℂ (e' ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e' ∘ Sum.inl))ᴴ) := by
+  -- As `i₀ = 1` on `ℂ^X`, the copy of `U(η)` contains `U(X)`, embedded diagonally.
+  obtain ⟨y, hy⟩ : ∃ y : USign η, (y : Matrix m m ℂ) - 1 =
+      inclMatrix ℂ (e' ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e' ∘ Sum.inl))ᴴ :=
+    exists_unitary_sub_one_eq_inclMatrix e' h_sign_r (mem_unitaryGroup_iff'.1 hu)
+  obtain ⟨g, rfl, hg⟩ := hP.exists_inducedHom_eq y
+  have h_inc : i₀ * inclMatrix ℂ (e' ∘ Sum.inl) = inclMatrix ℂ (e ∘ Sum.inl) := by
+    rw [mul_inclMatrix]
+    ext i x
+    simp [inclMatrix, hP.apply_inl, Matrix.one_apply]
+  have h_inc_adj : (inclMatrix ℂ (e' ∘ Sum.inl))ᴴ * formAdjoint ε η i₀ =
+      (inclMatrix ℂ (e ∘ Sum.inl))ᴴ := by
+    rw [← formAdjoint_inclMatrix (τ := e' ∘ Sum.inl) h_sign_r, ← formAdjoint_mul, h_inc,
+      formAdjoint_inclMatrix (τ := e ∘ Sum.inl) h_sign_l]
+  refine ⟨g, Prod.ext ?_ hy⟩
+  change (g : Matrix n n ℂ) - 1 =
+    inclMatrix ℂ (e ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e ∘ Sum.inl))ᴴ
+  rw [hg, hy, Matrix.mul_assoc, Matrix.mul_assoc, h_inc_adj, ← Matrix.mul_assoc, ← Matrix.mul_assoc,
+    h_inc]
 
 /-- Let `(v, i₀)` be a stationary position for the parameters `l` and `k`, where `e` and `e'` place
 the common coordinates `X` in `n` and `m`, and let `l` be steep: on `X` its sign is `+1` and its
@@ -342,25 +363,24 @@ theorem IsStationary.isLaplaceDatum [Fintype X] [DecidableEq X] {l : HCParam ε}
       re_phase_eq_zero := fun g ↦ by simp
       sign_weight_right := fun x ↦ ⟨h_sign_inl x, h_weight_inl x⟩
       weight_nonneg_and_le := fun i i' ↦ ⟨h_weight_nonneg i, h_weight_le i i'⟩
-      exists_diagonal := fun u hu ↦ ?_ }
-  -- As `i₀ = 1` on `ℂ^X`, the copy of `U(η)` contains `U(X)`, embedded diagonally.
-  obtain ⟨y, hy⟩ : ∃ y : USign η, (y : Matrix m m ℂ) - 1 =
-      inclMatrix ℂ (e' ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e' ∘ Sum.inl))ᴴ :=
-    exists_unitary_sub_one_eq_inclMatrix e' h_sign_inl (mem_unitaryGroup_iff'.1 hu)
-  obtain ⟨g, rfl, hg⟩ := hP.exists_inducedHom_eq y
-  have h_inc : i₀ * inclMatrix ℂ (e' ∘ Sum.inl) = inclMatrix ℂ (e ∘ Sum.inl) := by
-    rw [mul_inclMatrix]
-    ext i x
-    simp [inclMatrix, hP.apply_inl, Matrix.one_apply]
-  have h_inc_adj : (inclMatrix ℂ (e' ∘ Sum.inl))ᴴ * formAdjoint ε η i₀ =
-      (inclMatrix ℂ (e ∘ Sum.inl))ᴴ := by
-    rw [← formAdjoint_inclMatrix (τ := e' ∘ Sum.inl) h_sign_inl, ← formAdjoint_mul, h_inc,
-      formAdjoint_inclMatrix (τ := e ∘ Sum.inl) h_steep.sign_inl]
-  refine ⟨g, Prod.ext ?_ hy⟩
-  change (g : Matrix n n ℂ) - 1 =
-    inclMatrix ℂ (e ∘ Sum.inl) * (u - 1) * (inclMatrix ℂ (e ∘ Sum.inl))ᴴ
-  rw [hg, hy, Matrix.mul_assoc, Matrix.mul_assoc, h_inc_adj, ← Matrix.mul_assoc, ← Matrix.mul_assoc,
-    h_inc]
+      exists_diagonal := fun _ hu ↦ hP.exists_diagonal h_steep.sign_inl h_sign_inl hu }
+
+section
+
+variable [Fintype X] [Nonempty n] [Nonempty m] {l : HCParam ε} {k : HCParam η}
+  {M M' L h : ℕ} {e : X ⊕ Fin M ≃ n} {e' : X ⊕ Fin M' ≃ m} {B β : ℝ}
+  (hP : IsStationary l k e e' d v i₀) (h_steep : IsSteep l B e) (hB : 1 ≤ B)
+  (h_sign_inl : ∀ x : X, η (e' (Sum.inl x)) = 1)
+  (h_weight_inl : ∀ x : X, k.lowestKType (e' (Sum.inl x)) = 0)
+  (h_weight_nonneg : ∀ i : m, 0 ≤ k.lowestKType i)
+  (h_weight_le : ∀ i i' : m, η i ≠ η i' → k.lowestKType i ≤ 3 * B)
+  (hl_gap : l.HasLargeGap h) (hk_gap : k.HasLargeGap h)
+  (hl_le : ∀ a : n, |l a| ≤ L) (hk_le : ∀ a : m, |k a| ≤ L)
+  (hβ : 10 ^ 12 ≤ β) (h_card : Fintype.card n + Fintype.card m + L ≤ β)
+  (hh : 10 ^ 30 * ((Fintype.card n + Fintype.card m) ^ 2 * β.log) ^ 3 ≤ h)
+
+include hP h_steep hB h_sign_inl h_weight_inl h_weight_nonneg h_weight_le hl_gap hk_gap hl_le hk_le
+  hβ h_card hh
 
 /-- **Lower bound for the period over the group of a position.** Let the integer vectors `l = 2 λ`
 and `k = 2 λ'` be doubled Harish-Chandra parameters for `U(ε)` and `U(η)`. The weight of `l` is
@@ -380,24 +400,14 @@ integral.
 
 Here `positionGroup ε v` is the group of the `g` in `U(ε)` such that, for `j ≤ d + 1`, `g - 1` maps
 the span of `v_1, …, v_j` into that of `v_1, …, v_{j - 1}`. -/
-theorem IsStationary.integrable_periodIntegrand_and_measure_le [Fintype X] [DecidableEq X]
-    [Nonempty n] [Nonempty m] {l : HCParam ε} {k : HCParam η} {M M' L h : ℕ} {e : X ⊕ Fin M ≃ n}
-    {e' : X ⊕ Fin M' ≃ m} {B β : ℝ}
-    (hP : IsStationary l k e e' d v i₀) (h_steep : IsSteep l B e) (hB : 1 ≤ B)
-    (h_sign_inl : ∀ x : X, η (e' (Sum.inl x)) = 1)
-    (h_weight_inl : ∀ x : X, k.lowestKType (e' (Sum.inl x)) = 0)
-    (h_weight_nonneg : ∀ i : m, 0 ≤ k.lowestKType i)
-    (h_weight_le : ∀ i i' : m, η i ≠ η i' → k.lowestKType i ≤ 3 * B)
-    (hl_gap : l.HasLargeGap h) (hk_gap : k.HasLargeGap h)
-    (hl_le : ∀ a : n, |l a| ≤ L) (hk_le : ∀ a : m, |k a| ≤ L)
-    (hβ : 10 ^ 12 ≤ β) (h_card : Fintype.card n + Fintype.card m + L ≤ β)
-    (hh : 10 ^ 30 * ((Fintype.card n + Fintype.card m) ^ 2 * β.log) ^ 3 ≤ h)
+theorem IsStationary.integrable_periodIntegrand_and_measure_le
     (ν : Measure (positionGroup ε v)) [ν.IsMulRightInvariant] [IsFiniteMeasureOnCompacts ν] :
     Integrable (hP.periodIntegrand l k) ν ∧
     ν {g : positionGroup ε v |
         ‖(g : Matrix n n ℂ)‖ ≤ β + 1 ∧ ‖(hP.inducedHom g : Matrix m m ℂ)‖ ≤ β + 1} ≤
       ENNReal.ofReal (β ^ (20 * (Fintype.card n + Fintype.card m) ^ 2) *
         ‖∫ g : positionGroup ε v, hP.periodIntegrand l k g ∂ν‖) := by
+  classical
   let j : positionGroup ε v →* USign ε × USign η := (positionGroup ε v).subtype.prod hP.inducedHom
   have h_integrand_eq : hP.periodIntegrand l k = l.laplaceIntegrand k j
       fun g : positionGroup ε v ↦ positionSum g - conj (positionSum g) := by
@@ -433,18 +443,7 @@ that is finite on compact sets, the volume of the set where `‖g‖, ‖g'‖ �
 `β ^ (20 N²)` times the norm of the integral of
 `laplaceIntegrand = c_l g * conj (c_k g') * exp (conj (σ s) - σ s)`, with the discrete series
 coefficients `c_l`, `c_k`. -/
-theorem IsStationary.period_lower_bound_of_surjective [Fintype X] [DecidableEq X] [Nonempty n]
-    [Nonempty m] {l : HCParam ε} {k : HCParam η} {M M' L h : ℕ} {e : X ⊕ Fin M ≃ n}
-    {e' : X ⊕ Fin M' ≃ m} {B β : ℝ}
-    (hP : IsStationary l k e e' d v i₀) (h_steep : IsSteep l B e) (hB : 1 ≤ B)
-    (h_sign_inl : ∀ x : X, η (e' (Sum.inl x)) = 1)
-    (h_weight_inl : ∀ x : X, k.lowestKType (e' (Sum.inl x)) = 0)
-    (h_weight_nonneg : ∀ i : m, 0 ≤ k.lowestKType i)
-    (h_weight_le : ∀ i i' : m, η i ≠ η i' → k.lowestKType i ≤ 3 * B)
-    (hl_gap : l.HasLargeGap h) (hk_gap : k.HasLargeGap h)
-    (hl_le : ∀ a : n, |l a| ≤ L) (hk_le : ∀ a : m, |k a| ≤ L)
-    (hβ : 10 ^ 12 ≤ β) (h_card : Fintype.card n + Fintype.card m + L ≤ β)
-    (hh : 10 ^ 30 * ((Fintype.card n + Fintype.card m) ^ 2 * β.log) ^ 3 ≤ h)
+theorem IsStationary.period_lower_bound_of_surjective
     {S : Type} [Group S] [TopologicalSpace S] [MeasurableSpace S] [MeasurableMul S] [BorelSpace S]
     (ν : Measure S) [ν.IsMulRightInvariant] [IsFiniteMeasureOnCompacts ν]
     {j : S →* USign ε × USign η} {σ : S → ℂ} (h_proper : IsProperMap fun s : S ↦ (j s).1)
@@ -460,10 +459,10 @@ theorem IsStationary.period_lower_bound_of_surjective [Fintype X] [DecidableEq X
     ((MonoidHom.fst (USign ε) (USign η)).comp j).codRestrict _ fun s ↦ ⟨σ s, h_lowers s⟩
   have hf_val (s : S) : (f s : USign ε) = (j s).1 := rfl
   have hf : Continuous f := h_proper.continuous.subtype_mk _
-  have : (ν.map f).IsMulRightInvariant := ⟨fun g ↦ by
-    obtain ⟨t, rfl⟩ : ∃ t : S, f t = g := (h_onto g g.prop).imp fun _ ↦ Subtype.ext
-    conv_rhs => rw [← map_mul_right_eq_self ν t]
-    simp (disch := fun_prop) only [Measure.map_map, Function.comp_def, map_mul]⟩
+  have hf_surj : Function.Surjective f := fun g ↦
+    (h_onto g g.prop).imp fun _ hg ↦ Subtype.ext hg
+  have : (ν.map f).IsMulRightInvariant :=
+    New.isMulRightInvariant_map f hf.measurable hf_surj
   have hf_proper : IsProperMap f := isProperMap_of_comp_of_t2 hf continuous_subtypeVal h_proper
   have : IsFiniteMeasureOnCompacts (ν.map f) :=
     ν.isFiniteMeasureOnCompacts_map_of_isProperMap hf_proper
@@ -480,6 +479,8 @@ theorem IsStationary.period_lower_bound_of_surjective [Fintype X] [DecidableEq X
   rw [integral_map hf.measurable.aemeasurable h_int.aestronglyMeasurable] at h_vol
   simpa only [Set.preimage_ofPred_eq, hf_val, h_snd, h_integrand] using
     (Measure.le_map_apply hf.measurable.aemeasurable _).trans h_vol
+
+end
 
 end New.DiscreteSeries
 
@@ -502,16 +503,12 @@ lemma IsPosition.gram_fromCols {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : Mat
     (h_norm : (vᴴ * signMatrix (Sum.elim ε (1 : Unit → ℤˣ)) * v) 0 0 = 1) :
     (fromCols i₀ (replicateCol Unit (v.col 0)))ᴴ * signMatrix (Sum.elim ε 1) *
       fromCols i₀ (replicateCol Unit (v.col 0)) = signMatrix (Sum.elim ε 1) := by
-  have h_herm : ((fromCols i₀ (replicateCol Unit (v.col 0)))ᴴ * signMatrix (Sum.elim ε 1) *
-      fromCols i₀ (replicateCol Unit (v.col 0))).IsHermitian :=
-    isHermitian_conjTranspose_mul_mul _ (by simp [IsHermitian, signMatrix])
   refine Eq.trans ?_ (signMatrix_sum ε 1)
   -- The blocks: `i₀` is an isometry, `v₁` is orthogonal to its image (twice), `v₁` has norm `1`.
   ext (a | a) (b | b)
   · exact congrFun₂ hP.isometry a b
   · exact congrFun₂ hP.orthogonal a 0
-  · rw [← h_herm.apply, fromBlocks_apply₂₁, Matrix.zero_apply, star_eq_zero]
-    exact congrFun₂ hP.orthogonal b 0
+  · exact congrFun₂ hP.vec_orthogonal 0 b
   · exact h_norm.trans (by simp)
 
 /-- For `w` in `U(ε ⊕ 1)` and `g` in `U(ε)`: `w (g ⊕ 1) w⁻¹ - 1 = w ((g - 1) ⊕ 0) w⁻¹`. -/
@@ -556,13 +553,19 @@ private lemma mul_frame_blocks_iff
     Y * W = W * fromBlocks D 0 0 0 ↔ Y * A = A * D ∧ Y * b = 0 := by
   simp [hw, mul_fromCols, fromCols_mul_fromBlocks, fromCols_ext_iff]
 
+section ConjInl
+
+variable {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : Matrix (n ⊕ Unit) n ℂ}
+  {w : USign (Sum.elim ε (1 : Unit → ℤˣ))}
+  (hw : (w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) = fromCols i₀ (replicateCol Unit (v.col 0)))
+  (g : USign ε)
+
+include hw
+
 /-- Let `w = (i₀, v₁)` lie in `U(ε ⊕ 1)`, where `v₁` is the only column of `v`. For `g` in `U(ε)`
 the element `w (g ⊕ 1) w⁻¹` fixes `v₁`: its difference with `1` lowers the flag of `v`, with sum of
 coefficients `0`. -/
-lemma lowersFlag_conj_inl_sub_one {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : Matrix (n ⊕ Unit) n ℂ}
-    {w : USign (Sum.elim ε (1 : Unit → ℤˣ))}
-    (hw : (w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) = fromCols i₀ (replicateCol Unit (v.col 0)))
-    (g : USign ε) :
+lemma lowersFlag_conj_inl_sub_one :
     LowersFlag 0 v
       (((w * U.inl ε 1 g * w⁻¹ : USign (Sum.elim ε 1)) : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) - 1)
       0 := by
@@ -575,14 +578,13 @@ lemma lowersFlag_conj_inl_sub_one {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : 
 /-- Let `w = (i₀, v₁)` lie in `U(ε ⊕ 1)`, where `v₁` is the only column of `v`. For `g` in `U(ε)`,
 `InducesOn 0 v i₀` holds: `w (g ⊕ 1) w⁻¹ - 1` acts on the image of `i₀` as `g - 1`. So
 `(w (g ⊕ 1) w⁻¹ - 1) i₀ = i₀ (g - 1)`. -/
-lemma inducesOn_conj_inl_sub_one {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : Matrix (n ⊕ Unit) n ℂ}
-    {w : USign (Sum.elim ε (1 : Unit → ℤˣ))}
-    (hw : (w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) = fromCols i₀ (replicateCol Unit (v.col 0)))
-    (g : USign ε) :
+lemma inducesOn_conj_inl_sub_one :
     InducesOn 0 v i₀
       (((w * U.inl ε 1 g * w⁻¹ : USign (Sum.elim ε 1)) : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) - 1)
       ((g : Matrix n n ℂ) - 1) := by
   exact ⟨0, by simpa using ((mul_frame_blocks_iff hw).mp (conj_inl_sub_one_mul w g)).1⟩
+
+end ConjInl
 
 /-- Let `(v, i₀)` be a position of `U(ε)` in `U(ε ⊕ 1)` with `d = 0`: `v` has a single column `v₁`,
 of norm `±1` for the form `ε ⊕ 1`, and `i₀` is an isometry of `(ℂ^n, ε)` into its orthogonal
@@ -598,10 +600,10 @@ lemma IsPosition.exists_conj_inl_eq {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ 
   set Y : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ := (g : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ) - 1
   have h_image : Y * i₀ = i₀ * ((y : Matrix n n ℂ) - 1) := by
     obtain ⟨C, hC⟩ : InducesOn 0 v i₀ Y ((y : Matrix n n ℂ) - 1) := hP.inducesOn ⟨g, hg⟩
-    rw [hC, Subsingleton.elim C 0, Matrix.mul_zero, add_zero]
+    rw [hC, Matrix.empty_mul_empty, add_zero]
   have h_vec : Y * replicateCol Unit (v.col 0) = 0 := by
     obtain ⟨N, hN : Y * v = initCols v * N⟩ := exists_sub_one_mul_eq_initCols_mul ⟨g, hg⟩
-    rw [Subsingleton.elim N 0, Matrix.mul_zero] at hN
+    rw [Matrix.empty_mul_empty] at hN
     ext i b
     exact congrFun₂ hN i 0
   refine ⟨y, Subtype.ext (Units.ext (sub_left_injective (b := 1) ?_))⟩
@@ -633,6 +635,7 @@ lemma sq_norm_fromCols_le {v : Matrix (n ⊕ Unit) (Fin 1) ℂ} {i₀ : Matrix (
         exacts [hi₀ i a, hv i 0]
     _ = card (n ⊕ Unit) ^ 4 * R ^ 2 := by ring
 
+omit [Fintype X] in
 /-- Let the integer vectors `l = 2 λ` for `U(ε)` and `-l'` for `U(ε ⊕ 1)` be steep with `B ≥ 1`: on
 `X` the signs are `+1` and the weight of the lowest `K`-type is `0`; on the other `M`, resp.
 `M + 1`, coordinates the signs are `+, -, +, …` and the weight decreases strictly in `[-3 B, -B]`.
@@ -661,6 +664,38 @@ lemma IsSteep.exists_isStationary_conjTranspose_mul_mul_eq_one {B : ℝ} {l : HC
   rw [show 6 * B = 3 * B + 3 * B by ring]
   -- The form takes the value `(-1) ^ M` at `v`, and `M` is even.
   exact ⟨v, i₀, hP, h_norm.trans hM.neg_one_pow, h_vec_le, h_isometry_le⟩
+
+/-- The homomorphism `g ↦ (w (g ⊕ 1) w⁻¹, g)` embedding `U(ε)` into `U(ε ⊕ 1) × U(ε)` along the
+conjugate of `U.inl ε 1` by `w`. -/
+private noncomputable abbrev conjInlHom (w : USign (Sum.elim ε (1 : Unit → ℤˣ))) :
+    USign ε →* USign (Sum.elim ε (1 : Unit → ℤˣ)) × USign ε :=
+  ((MulAut.conj w).toMonoidHom.comp (U.inl ε 1)).prod (MonoidHom.id (USign ε))
+
+/-- For `l` and `l'` with `HasLargeGap h`, the Laplace integrand of `(-l', -l)` along
+`conjInlHom w` is `l.dsCoeff g * conj (l'.dsCoeff (w (g ⊕ 1) w⁻¹))`. -/
+private lemma laplaceIntegrand_conjInlHom_eq (w : USign (Sum.elim ε (1 : Unit → ℤˣ)))
+    {l : HCParam ε} {l' : HCParam (Sum.elim ε (1 : Unit → ℤˣ))} {h : ℕ}
+    (hl : l.HasLargeGap h) (hl' : l'.HasLargeGap h) (g : USign ε) :
+    (-l').laplaceIntegrand (-l) (conjInlHom w) (fun _ ↦ 0 - conj 0) g =
+      l.dsCoeff g * conj (l'.dsCoeff (w * U.inl ε 1 g * w⁻¹ : USign (Sum.elim ε 1))) := by
+  rw [HCParam.laplaceIntegrand, dsCoeff_neg hl, dsCoeff_neg hl']
+  simp [conjInlHom, mul_comm]
+
+/-- If `1 ≤ β` and `‖w‖ ^ 2 ≤ β`, then the unit ball `{g | ‖g - 1‖ ≤ 1}` in `U(ε)` maps under
+`conjInlHom w` into the set where both components have operator norm at most `β + 1`. -/
+private lemma ball_subset_conjInlHom_norm_le [Nonempty n]
+    (w : USign (Sum.elim ε (1 : Unit → ℤˣ))) {β : ℝ} (hβ : 1 ≤ β)
+    (hw_norm : ‖(w : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖ ^ 2 ≤ β) :
+    {g : USign ε | ‖(g : Matrix n n ℂ) - 1‖ ≤ 1} ⊆
+      {g : USign ε |
+        ‖((conjInlHom w g).1 : Matrix (n ⊕ Unit) (n ⊕ Unit) ℂ)‖ ≤ β + 1 ∧
+        ‖((conjInlHom w g).2 : Matrix n n ℂ)‖ ≤ β + 1} := fun g hg ↦
+  ⟨(norm_conj_inl_le w hg).trans (by linarith),
+    by
+      change ‖(g : Matrix n n ℂ)‖ ≤ β + 1
+      refine (norm_le_norm_add_norm_sub' _ 1).trans ?_
+      rw [norm_one]
+      exact add_le_add hβ hg⟩
 
 /-- **Restriction.** Let the parameter `l = 2 λ` of `U(ε)` be steep for `(X, M, B)` with `M` even
 and `B ≥ 1`, and let `l' = 2 λ'` be a parameter of `U(ε ⊕ 1)` with `-l'` steep for `(X, M + 1, B)`.
@@ -708,8 +743,7 @@ theorem IsSteep.exists_volume_le_mul_norm_integral_dsCoeff [Nonempty n] {B β : 
           sq_norm_fromCols_le h_vec_le h_isometry_le
       _ ≤ β := le_of_eq_of_le (by ring) h_size
   -- The first component of `j g = (w (g ⊕ 1) w⁻¹, g)` maps `U(ε)` onto the group of the position.
-  let j : USign ε →* USign (Sum.elim ε (1 : Unit → ℤˣ)) × USign ε :=
-    ((MulAut.conj w).toMonoidHom.comp (U.inl ε 1)).prod (MonoidHom.id (USign ε))
+  let j := conjInlHom w
   have h_proper : IsProperMap fun g : USign ε ↦ (j g).1 :=
     (Homeomorph.smul (ConjAct.toConjAct w)).isProperMap.comp isProperMap_inl
   have h_zero (x : X) : (-l).lowestKType (e (Sum.inl x)) = 0 := by simp [h_steep.weight_eq_zero]
@@ -729,19 +763,11 @@ theorem IsSteep.exists_volume_le_mul_norm_integral_dsCoeff [Nonempty n] {B β : 
       (fun _ ↦ hP.exists_conj_inl_eq hw) h_lowers h_induces
   -- The function `laplaceIntegrand` is the integrand of the pairing, and the ball `‖g - 1‖ ≤ 1`
   -- lies in the set whose volume `h_period` bounds.
-  have h_integrand (g : USign ε) : (-l').laplaceIntegrand (-l) j (fun _ ↦ 0 - conj 0) g =
-      l.dsCoeff g * conj (l'.dsCoeff (w * U.inl ε 1 g * w⁻¹ : USign (Sum.elim ε 1))) := by
-    rw [HCParam.laplaceIntegrand, dsCoeff_neg hl, dsCoeff_neg hl']
-    simp [j, mul_comm]
-  have h_ball : {g : USign ε | ‖(g : Matrix n n ℂ) - 1‖ ≤ 1} ⊆ Large := fun g hg ↦
-    ⟨(norm_conj_inl_le w hg).trans (by linarith),
-      by
-        change ‖(g : Matrix n n ℂ)‖ ≤ β + 1
-        refine (norm_le_norm_add_norm_sub' _ 1).trans ?_
-        rw [norm_one]
-        exact add_le_add (by linarith) hg⟩
+  have h_ball : {g : USign ε | ‖(g : Matrix n n ℂ) - 1‖ ≤ 1} ⊆ Large :=
+    ball_subset_conjInlHom_norm_le w (by linarith) hw_norm
   refine ⟨w⁻¹, by rwa [U.norm_inv], ENNReal.toReal_le_of_le_ofReal (by positivity) ?_⟩
-  simpa only [h_integrand, inv_inv] using (measure_mono h_ball).trans h_period
+  simpa only [j, laplaceIntegrand_conjInlHom_eq w hl hl', inv_inv] using
+    (measure_mono h_ball).trans h_period
 
 end New.DiscreteSeries
 

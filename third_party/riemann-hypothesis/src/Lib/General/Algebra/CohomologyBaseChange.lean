@@ -108,10 +108,8 @@ sends a morphism to its class in Ext^0. -/
 lemma push_homReprEquiv_symm (γ : K ⟶ N) (A : C) (x : (K.obj A)) :
     push (freeAb (reprBy A)) γ 0 (mk₀ ((homReprEquiv A K).symm x)) =
       mk₀ ((homReprEquiv A N).symm (γ A x)) := by
-  have h_natural (f : freeAb.obj (reprBy A) ⟶ K) :
-      homReprEquiv A N (f ≫ γ) = γ.app A (homReprEquiv A K f) := rfl
   have h_comp : (homReprEquiv A K).symm x ≫ γ = (homReprEquiv A N).symm (γ A x) := by
-    simp [AddEquiv.eq_symm_apply, h_natural]
+    simp [AddEquiv.eq_symm_apply, homReprEquiv_comp]
   exact (mk₀_comp_mk₀ _ _).trans (congrArg mk₀ h_comp)
 
 /-- The Yoneda isomorphism Φ(A) ≅ H^0(ℤ[h_A], Φ), as an S-linear map. -/
@@ -129,6 +127,24 @@ lemma HasBaseChange.yonedaEquiv₀_apply (Φ : C ⥤ ModuleCat S) (A : C) (x : �
     yonedaEquiv₀ Φ A x = mk₀ ((homReprEquiv A (moduleCoeff Φ)).symm (ULift.up x)) :=
   rfl
 
+/-- The Yoneda additive equivalence identifying `M ⊗_S Φ(A)` with morphisms
+`ℤ[h_A] ⟶ moduleCoeff (Φ ⋙ tensorWith T M)`. -/
+private noncomputable abbrev HasBaseChange.tensorYonedaEquiv (A : C) :
+    M ⊗[S] Φ.obj A ≃+ (freeAb.obj (reprBy A) ⟶ moduleCoeff (Φ ⋙ tensorWith T M)) :=
+  ((homReprEquiv A (moduleCoeff (Φ ⋙ tensorWith T M))).trans .ulift).symm
+
+/-- The degree-zero base-change map on `ℤ[h_A]` intertwines `M ⊗ yonedaEquiv₀ Φ A` with
+`mk₀ ∘ tensorYonedaEquiv`. -/
+private lemma HasBaseChange.baseChangeMap_zero_lTensor_yonedaEquiv₀ (A : C)
+    (x : M ⊗[S] Φ.obj A) :
+    baseChangeMap T M (freeAb.obj (reprBy A)) Φ 0 ((yonedaEquiv₀ Φ A).lTensor M x) =
+      mk₀ (HasBaseChange.tensorYonedaEquiv (T := T) (M := M) (Φ := Φ) A x) := by
+  induction x with
+  | add => simp [*, mk₀_add]
+  | tmul m x =>
+    rw [LinearEquiv.lTensor_tmul, baseChangeMap_tmul, yonedaEquiv₀_apply]
+    exact push_homReprEquiv_symm (tensorWith.mk T m Φ) A (ULift.up x)
+
 /-- For every object A, the map M ⊗_S H^n(ℤ[h_A], Φ) → H^n(ℤ[h_A], M ⊗_S Φ) is bijective in
 every degree n (`AllBijective`), h_A the functor represented by A; no flatness of M is assumed. -/
 lemma HasBaseChange.baseChangeMap_bijective_freeAb_reprBy (A : C) :
@@ -136,17 +152,10 @@ lemma HasBaseChange.baseChangeMap_bijective_freeAb_reprBy (A : C) :
   -- Both sides vanish in positive degree, as `ℤ[h_A]` is projective; in degree zero both are
   -- `M ⊗ Φ A` by the Yoneda lemma.
   rintro (_ | n)
-  · let e : Φ.obj A ≃ₗ[S] H (freeAb.obj (reprBy A)) (moduleCoeff Φ) 0 := yonedaEquiv₀ Φ A
-    let e' : M ⊗[S] Φ.obj A ≃+ (freeAb.obj (reprBy A) ⟶ moduleCoeff (Φ ⋙ tensorWith T M)) :=
-      ((homReprEquiv A (moduleCoeff (Φ ⋙ tensorWith T M))).trans .ulift).symm
-    have h_square (x : M ⊗[S] Φ.obj A) : baseChangeMap T M _ Φ 0 (e.lTensor M x) = mk₀ (e' x) := by
-      induction x with
-      | add => simp [*, mk₀_add]
-      | tmul m x =>
-        rw [LinearEquiv.lTensor_tmul, baseChangeMap_tmul, yonedaEquiv₀_apply]
-        exact push_homReprEquiv_symm (tensorWith.mk T m Φ) A (ULift.up x)
-    exact (bijective_iff_of_comm_sq h_square (e.lTensor M).bijective (mk₀_bijective _ _)).1
-      e'.bijective
+  · exact (bijective_iff_of_comm_sq
+      (HasBaseChange.baseChangeMap_zero_lTensor_yonedaEquiv₀ (T := T) (M := M) (Φ := Φ) A)
+      ((yonedaEquiv₀ Φ A).lTensor M).bijective (mk₀_bijective _ _)).1
+      (HasBaseChange.tensorYonedaEquiv (T := T) (M := M) (Φ := Φ) A).bijective
   · exact ⟨injective_of_subsingleton _, fun y ↦ ⟨0, Subsingleton.elim _ y⟩⟩
 
 /-- The functor ℤ[h_A] has flat base change, h_A being the functor represented by A: the map
@@ -172,6 +181,25 @@ lemma HasBaseChange.baseChangeMap_lTensor_precompₗ {N N' : AbFunctor C} {a n n
   | add => simp [*]
   | tmul m x => simp [precompₗ, H.push]
 
+/-- M ⊗ (composition with a class e, `precompₗ`), as a map of abelian groups
+M ⊗_S H^n(N, Φ) → M ⊗_S H^(a+n)(N', Φ): the maps of `tensoredSeq`. -/
+noncomputable def HasBaseChange.lTensorPrecomp (M : Type) [AddCommGroup M] [Module S M]
+    (Φ : C ⥤ ModuleCat S) {N N' : AbFunctor C} {a n n' : ℕ} (e : H N' N a) (h : a + n = n') :
+    AddCommGrpCat.of (M ⊗[S] H N (moduleCoeff Φ) n) →+
+      AddCommGrpCat.of (M ⊗[S] H N' (moduleCoeff Φ) n') :=
+  -- Stated once for all N and n, with `exact_lTensorPrecomp`: applying `lTensor_exact` directly in
+  -- each field of `tensoredSeq` made the kernel unfold the group and module structures of the Ext
+  -- groups there each time.
+  ((precompₗ Φ e h).lTensor M).toAddMonoidHom
+
+/-- For M flat, `lTensorPrecomp` preserves exactness. -/
+lemma HasBaseChange.exact_lTensorPrecomp (M : Type) [AddCommGroup M] [Module S M] [Flat S M]
+    (Φ : C ⥤ ModuleCat S) {N₁ N₂ N₃ : AbFunctor C} {a b n₁ n₂ n₃ : ℕ} (e : H N₂ N₁ a)
+    (e' : H N₃ N₂ b) (h : a + n₁ = n₂) (h' : b + n₂ = n₃)
+    (hex : Exact (precompₗ Φ e h) (precompₗ Φ e' h')) :
+    Exact (lTensorPrecomp M Φ e h) (lTensorPrecomp M Φ e' h') :=
+  lTensor_exact M hex
+
 /-- For M flat, the long exact sequence of Ext(–, Φ) of a short exact sequence X, tensored
 with M. -/
 noncomputable def HasBaseChange.tensoredSeq (M : Type) [AddCommGroup M] [Module S M] [Flat S M]
@@ -179,15 +207,17 @@ noncomputable def HasBaseChange.tensoredSeq (M : Type) [AddCommGroup M] [Module 
   A n := .of (M ⊗[S] H X.X₃ (moduleCoeff Φ) n)
   B n := .of (M ⊗[S] H X.X₂ (moduleCoeff Φ) n)
   C n := .of (M ⊗[S] H X.X₁ (moduleCoeff Φ) n)
-  f n := ((precompₗ Φ (mk₀ X.g) n.zero_add).lTensor M).toAddMonoidHom
-  g n := ((precompₗ Φ (mk₀ X.f) n.zero_add).lTensor M).toAddMonoidHom
-  δ n := ((precompₗ Φ hX.extClass n.one_add).lTensor M).toAddMonoidHom
+  f n := lTensorPrecomp M Φ (mk₀ X.g) n.zero_add
+  g n := lTensorPrecomp M Φ (mk₀ X.f) n.zero_add
+  δ n := lTensorPrecomp M Φ hX.extClass n.one_add
   injective_f :=
     lTensor_preserves_injective_linearMap (precompₗ Φ (mk₀ X.g) _)
       (contravariant hX (moduleCoeff Φ)).injective_f
-  exact_f_g n := lTensor_exact M ((contravariant hX (moduleCoeff Φ)).exact_f_g n)
-  exact_g_delta n := lTensor_exact M ((contravariant hX (moduleCoeff Φ)).exact_g_delta n)
-  exact_delta_f n := lTensor_exact M ((contravariant hX (moduleCoeff Φ)).exact_delta_f n)
+  exact_f_g n := exact_lTensorPrecomp M Φ _ _ _ _ ((contravariant hX (moduleCoeff Φ)).exact_f_g n)
+  exact_g_delta n :=
+    exact_lTensorPrecomp M Φ _ _ _ _ ((contravariant hX (moduleCoeff Φ)).exact_g_delta n)
+  exact_delta_f n :=
+    exact_lTensorPrecomp M Φ _ _ _ _ ((contravariant hX (moduleCoeff Φ)).exact_delta_f n)
 
 /-- For M flat over S, with M a module over the S-algebra T, the maps M ⊗_S H^n(N, Φ) → H^n(N,
 M ⊗ Φ) admit dévissage in N (`New.Variety.Devissage`): the four and five lemmas apply to them along
@@ -298,7 +328,7 @@ induces a map of localisations `A[1/p] → B[1/p]`.
 
 /-- Every ring map f : A → B maps the powers of a natural number p in A into the powers of p
 in B. -/
-lemma New.Variety.powers_le_comap_powers (p : ℕ) {A B : Type*} [CommRing A] [CommRing B]
+lemma New.Variety.powers_le_comap_powers (p : ℕ) {A B : Type*} [Semiring A] [Semiring B]
     (f : A →+* B) :
     Submonoid.powers (p : A) ≤ (Submonoid.powers (p : B)).comap f := by
   simp [Submonoid.powers_le]

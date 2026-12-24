@@ -1,6 +1,7 @@
 module
 
 public import Lib.Adelic.Unitary.Defs
+import TauCeti.Algebra.Polynomial.Map.Basic
 
 /-!
 # Twisted norms, matching pairs and base change maps for unitary groups
@@ -56,6 +57,7 @@ first `p` iterates `τ^[i] δ`. Here `τ : M → M` is any map. -/
 @[local simp]
 def twistedNorm (τ : M → M) (p : ℕ) (δ : M) : M := ((List.range p).map fun i ↦ τ^[i] δ).prod
 
+/-- The twisted norm of length `p + 1` is the twisted norm of length `p` times `τ^[p] δ`. -/
 lemma twistedNorm_succ (τ : M → M) (p : ℕ) (δ : M) :
     twistedNorm τ (p + 1) δ = twistedNorm τ p δ * τ^[p] δ := by
   simp [twistedNorm, List.range_add]
@@ -75,7 +77,7 @@ such that, for each natural number `M ≠ 0`, `M` divides `x N - L` for all `N` 
 hyperfilter (a fixed ultrafilter on `ℕ` that contains the cofinite sets). For the topology given by
 the ideals `(M)`, existence of `L` is a form of compactness and uniqueness says that only `0` is
 divisible by every `M ≠ 0`. -/
-def IsProfiniteRing (R : Type*) [CommRing R] : Prop :=
+def IsProfiniteRing (R : Type*) [Ring R] : Prop :=
   ∀ x : ℕ → R, ∃! L : R, ∀ M ≠ (0 : ℕ), ∀ᶠ N : ℕ in Filter.hyperfilter ℕ, Nat.cast M ∣ x N - L
 
 /-- The endomorphism of the unitary group `{g : gᴴ g = 1}` over `R` given by applying entrywise a
@@ -134,9 +136,7 @@ variable {R n : Type*} [CommRing R] [Fintype n] [DecidableEq n]
 /-- The `i`-th power of `Polynomial.mapRingHom f` maps the coefficients by `f ^ i`. -/
 theorem _root_.Polynomial.mapRingHom_pow_apply {R : Type*} [Semiring R] (f : R →+* R) (i : ℕ)
     (p : R[X]) : (mapRingHom f ^ i) p = p.map (f ^ i) :=
-  let F : (R →+* R) →* R[X] →+* R[X] :=
-    ⟨⟨mapRingHom, mapRingHom_id⟩, fun f g ↦ (mapRingHom_comp f g).symm⟩
-  DFunLike.congr_fun (map_pow F f i).symm p
+  DFunLike.congr_fun (Polynomial.mapRingHom_pow f i) p
 
 /-- The twisted norm `z · σ(z) ⋯ σ^(p-1)(z)` of a polynomial `z`, with `σ` acting on coefficients,
 is the product of the polynomials `z.map (σ ^ i)` for `i < p`. -/
@@ -232,10 +232,9 @@ section BaseChangePoints
 
 open Nat Function NumberField
 
-variable {E E' : Type*} [Field E] [NumberField E] [Field E'] [NumberField E']
-  [IsCMField E'] [Algebra E E'] {n : Type*} [Fintype n] [DecidableEq n] (σ : Gal(E'/E))
+variable {E E' : Type*} [Field E] [Field E']
+  [Algebra E E'] {n : Type*} [Fintype n] [DecidableEq n] (σ : Gal(E'/E))
 
-omit [NumberField E] [NumberField E'] [IsCMField E'] in
 /-- Moving a finite place `u` of `E'` by `σ ∈ Gal(E'/E)` does not change the place of `E`
 below it. -/
 @[simp]
@@ -245,7 +244,8 @@ lemma below_comap (u : FinPlace E') : (u.comap σ : FinPlace E').below E = u.bel
   change u.comap ((σ : E' →+* E').comp (algebraMap E E')) = u.comap (algebraMap E E')
   exact congrArg u.comap σ.toAlgHom.comp_algebraMap
 
-omit [IsCMField E'] in
+variable [NumberField E] [NumberField E']
+
 /-- In a Galois extension `E'/E` of prime degree `q = Module.finrank E E'`, the powers `σ ^ i`,
 `0 ≤ i < q`, of any `σ ≠ 1` are the elements of the Galois group, each once. -/
 lemma bijective_pow_of_ne_one_of_prime_finrank [IsGalois E E']
@@ -259,6 +259,8 @@ lemma bijective_pow_of_ne_one_of_prime_finrank [IsGalois E E']
   refine (Nat.bijective_iff_injective_and_card _).mpr ⟨fun i j h_pow_eq ↦ ?_, ?_⟩
   · exact Fin.ext (pow_injOn_Iio_orderOf (by simp [h_order]) (by simp [h_order]) h_pow_eq)
   · rw [h_card, Nat.card_fin]
+
+variable [IsCMField E']
 
 /-- The homomorphism from the finite adelic unitary group over E to the one over E' induced by
 the inclusion of finite adeles. -/

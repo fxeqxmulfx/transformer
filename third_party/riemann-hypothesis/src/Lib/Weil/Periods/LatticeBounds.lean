@@ -1,6 +1,7 @@
 module
 
 public import Lib.Weil.Periods.PointLattice
+import TauCeti.Topology.Algebra.Module.Quotient
 
 /-!
 # Finitely many orbits of lattices satisfy the bounds
@@ -22,12 +23,13 @@ The bounds are `q̄ ^ k Λ⁻ ⊆ Λ'⁻` and `q ^ k Λ'⁻ ⊆ Λ⁻`, for a fi
 
 Notions from other files:
 * `New.Grading`: an indexing of the basis of `V` by `X` and a string of vectors, with Gram matrix
-  `1` on `X` and anti-diagonal on the string, which spans `X^⊥`; `stringProj` projects onto `X^⊥`.
+  `1` on `X` and anti-diagonal on the string, which spans `X^⊥` (`stringSpace`); `stringProj`
+  projects onto `X^⊥`.
   It gives each basis vector an integer grade; the part of a vector in a grade is its projection to
   the span of the basis vectors of that grade.
 * `New.Space.lattice`: the lattice of a point `x`, the vectors with integral coordinates (entries in
-  `Ô E`) in its frame, the columns of the matrix `V.xFin * x`, where `V.xFin` is the fixed
-  invertible finite adelic matrix whose columns span the lattice of the point `1`.
+  `Ô E`) in its frame `V.frameFin x`, the columns of the matrix `V.xFin * x`, where `V.xFin` is
+  the fixed invertible finite adelic matrix whose columns span the lattice of the point `1`.
 * `New.idem`: the finite adele that is `1` at the places of a set and `0` at the others.
 * `atPlace`: the component of a finite point at a place; `v`: the valuation of such a place.
 
@@ -56,7 +58,7 @@ namespace Space
 inverse of the matrix of its frame. -/
 lemma isOpen_lattice (x : Gf E ι) : IsOpen (V.lattice x : Set (ι → 𝔸f E)) := by
   have h_preimage : (V.lattice x : Set (ι → 𝔸f E)) =
-      (V.xFin * x.val)⁻¹.val.mulVec ⁻¹' {z | ∀ i, z i ∈ Ô E} := Set.ext fun y ↦ mem_lattice
+      (V.frameFin x)⁻¹.val.mulVec ⁻¹' {z | ∀ i, z i ∈ Ô E} := Set.ext fun y ↦ mem_lattice
   rw [h_preimage]
   exact (isOpen_intVectors isOpen_Ô).preimage (continuous_const.matrix_mulVec continuous_id)
 
@@ -64,11 +66,8 @@ lemma isOpen_lattice (x : Gf E ι) : IsOpen (V.lattice x : Set (ι → 𝔸f E))
 matrix of its frame. -/
 lemma isCompact_lattice (x : Gf E ι) : IsCompact (V.lattice x : Set (ι → 𝔸f E)) := by
   have h_image : (V.lattice x : Set (ι → 𝔸f E)) =
-      (V.xFin * x.val).val.mulVec '' {z : ι → 𝔸f E | ∀ i : ι, z i ∈ Ô E} := by
-    refine Set.ext fun y ↦ ⟨fun hy ↦ ?_, ?_⟩
-    · exact ⟨_, mem_lattice.1 hy, by simp only [mulVec_mulVec, Units.mul_inv, one_mulVec]⟩
-    · rintro ⟨z, hz, rfl⟩
-      exact mulVec_mem_lattice.2 hz
+      (V.frameFin x).val.mulVec '' {z : ι → 𝔸f E | ∀ i : ι, z i ∈ Ô E} :=
+    ((GeneralLinearGroup.toLin (V.frameFin x)).toLinearEquiv.image_eq_preimage_symm _).symm
   rw [h_image]
   exact (isCompact_pi_infinite fun _ ↦ isCompact_Ô).image
     (continuous_const.matrix_mulVec continuous_id)
@@ -76,9 +75,9 @@ lemma isCompact_lattice (x : Gf E ι) : IsCompact (V.lattice x : Set (ι → �
 variable {x x' : Gf E ι} {y : ι → 𝔸f E} {T : Set (FinPlace E)}
 
 /-- The part `idem T • y` of `y` at the places of `T` lies in the lattice of `x` if and only if the
-coordinates of `y` in the frame `V.xFin * x` of that lattice are integral at these places. -/
+coordinates of `y` in the frame `V.frameFin x` of that lattice are integral at these places. -/
 lemma idem_smul_mem_lattice : idem T • y ∈ V.lattice x ↔
-    ∀ i : ι, ∀ w ∈ T, v (((V.xFin * x.val)⁻¹.val *ᵥ y) i w) ≤ 1 := by
+    ∀ i : ι, ∀ w ∈ T, v (((V.frameFin x)⁻¹.val *ᵥ y) i w) ≤ 1 := by
   simp only [mem_lattice, mulVec_smul, Pi.smul_apply, smul_eq_mul, idem_mul_mem_Ô]
 
 /-- If two points have the same components at the places of `T`, then the part `idem T • y` of a
@@ -86,7 +85,7 @@ vector `y` at these places lies in both of their lattices or in neither. -/
 lemma idem_smul_mem_lattice_congr (h_atPlace : ∀ w ∈ T, x.atPlace w = x'.atPlace w) :
     idem T • y ∈ V.lattice x ↔ idem T • y ∈ V.lattice x' := by
   -- The component at `w` of the coordinates depends only on the component of the point at `w`.
-  have h_coord (g : Gf E ι) (i : ι) (w : FinPlace E) : ((V.xFin * g.val)⁻¹.val *ᵥ y) i w =
+  have h_coord (g : Gf E ι) (i : ι) (w : FinPlace E) : ((V.frameFin g)⁻¹.val *ᵥ y) i w =
       ((V.xFin.map (evalAt w) * g.atPlace w)⁻¹.val *ᵥ (evalAt w ∘ y)) i := by
     change evalAt w (((V.xFin * g.val)⁻¹.val *ᵥ y) i) =
       ((V.xFin.map (evalAt w) * g.val.map (evalAt w))⁻¹.val *ᵥ (evalAt w ∘ y)) i
@@ -111,66 +110,50 @@ lemma mem_lattice_iff_idem_smul (T : Set (FinPlace E)) :
 end Space
 
 namespace Grading
-variable {Y : Grading V N X s}
+variable (Y : Grading V N X s)
 
-variable (Y) in
-/-- For `x` satisfying `Y.HasLatticeBounds q.val k x` with `q` invertible, intersecting
-the preimage of `(Y.latticeMinus x).map U.mkQ` under `U.mkQ` with `Y.stringProj.range`
-recovers `Y.latticeMinus x` by the modular law. -/
-private lemma latticeMinus_recover_of_hasLatticeBounds
-    (q : (𝔸f E)ˣ) (k : ℕ)
-    (U : Submodule (Ô E) (ι → 𝔸f E))
-    (h_inter : U ⊓ (Y.stringProj.range.restrictScalars (Ô E)) ≤
-      star q.val ^ k • Y.latticeMinus 1)
-    {x : Gf E ι} (hx : Y.HasLatticeBounds q.val k x) :
-    ((Y.latticeMinus x).map U.mkQ).comap U.mkQ ⊓
-      (Y.stringProj.range.restrictScalars (Ô E)) = Y.latticeMinus x := by
-  have h_le : Y.latticeMinus x ≤ Y.stringProj.range.restrictScalars (Ô E) := inf_le_right
-  rw [Submodule.comap_map_mkQ, sup_comm, sup_inf_assoc_of_le U h_le,
-    sup_eq_left.2 (h_inter.trans hx.lower)]
-
-variable (Y) in
 /-- For an invertible finite adele `q`, the points `x` of the finite adelic unitary group with the
 bounds `q̄ ^ k Λ⁻ ⊆ Λ'⁻`, `q ^ k Λ'⁻ ⊆ Λ⁻` give only finitely many intersections `Λ'⁻` of their
 lattice with `X^⊥`. Here `Λ⁻` is the intersection for `x = 1`. -/
 lemma finite_image_latticeMinus (q : (𝔸f E)ˣ) (k : ℕ) :
     (Y.latticeMinus '' {x : Gf E ι | Y.HasLatticeBounds q.val k x}).Finite := by
-  -- Such a lattice lies in the compact set `C` and is determined by its image modulo the open
-  -- subgroup `U`; the image of `C` modulo `U` is finite.
+  -- Such a lattice lies in the compact set `C` and contains `U ⊓ P` for the open submodule `U`.
   let U : Submodule (Ô E) (ι → 𝔸f E) := star q.val ^ k • V.lattice 1
   let C : Set (ι → 𝔸f E) := (q ^ k)⁻¹ • (V.lattice 1 : Set (ι → 𝔸f E))
-  have : DiscreteTopology ((ι → 𝔸f E) ⧸ U) := QuotientAddGroup.discreteTopology
-    (N := U.toAddSubgroup) ((q.isUnit.star.pow k).isOpenMap_smul _ (V.isOpen_lattice 1))
-  have h_finite : (U.mkQ '' C).Finite :=
-    (((V.isCompact_lattice 1).smul _).image U.continuous_mkQ).finite_of_discrete
-  let P : Submodule (Ô E) (ι → 𝔸f E) := Y.stringProj.range.restrictScalars (Ô E)
+  let P : Submodule (Ô E) (ι → 𝔸f E) := Y.stringSpace.restrictScalars (Ô E)
+  have hU : IsOpen (U : Set (ι → 𝔸f E)) :=
+    (q.isUnit.star.pow k).isOpenMap_smul _ (V.isOpen_lattice 1)
+  have hC : IsCompact C := (V.isCompact_lattice 1).smul _
   have h_inter : U ⊓ P ≤ star q.val ^ k • Y.latticeMinus 1 := by
-    rintro _ ⟨⟨u, hu, rfl⟩, z, hz : Y.stringProj z = star q.val ^ k • u⟩
-    exact Submodule.smul_mem_pointwise_smul u _ _ (mem_latticeMinus.2 ⟨hu,
-      (q.isUnit.star.pow k).smul_left_cancel.1 <| by rw [← map_smul, ← hz, stringProj_stringProj]⟩)
-  have h_recover {x : Gf E ι} (hx : Y.HasLatticeBounds q.val k x) :
-      ((Y.latticeMinus x).map U.mkQ).comap U.mkQ ⊓ P = Y.latticeMinus x :=
-    Y.latticeMinus_recover_of_hasLatticeBounds q k U h_inter hx
-  refine Set.Finite.of_injOn (f := fun L : Submodule (Ô E) (ι → 𝔸f E) ↦ U.mkQ '' L) ?_ ?_
-    h_finite.finite_subsets
-  · rintro _ ⟨x, hx : Y.HasLatticeBounds q.val k x, rfl⟩
-    exact Set.image_mono fun y hy ↦ Set.mem_inv_smul_set_iff.2
-      (latticeMinus_le_lattice (smul_le_iff_forall.1 hx.upper y hy))
-  · rintro _ ⟨x, hx, rfl⟩ _ ⟨x', hx', rfl⟩ h_image
-    have h_map : (Y.latticeMinus x).map U.mkQ = (Y.latticeMinus x').map U.mkQ :=
-      SetLike.coe_injective h_image
-    rw [← h_recover hx, h_map, h_recover hx']
+    rintro _ ⟨⟨u, hu, rfl⟩, hP⟩
+    exact Submodule.smul_mem_pointwise_smul u _ _
+      (mem_latticeMinus.2 ⟨hu, (Y.stringSpace.smul_mem_iff_of_isUnit (q.isUnit.star.pow k)).mp hP⟩)
+  refine (Submodule.finite_setOf_inf_le_le_subset hU P hC).subset ?_
+  rintro _ ⟨x, hx : Y.HasLatticeBounds q.val k x, rfl⟩
+  exact ⟨h_inter.trans hx.lower, inf_le_right, fun y hy ↦
+    Set.mem_inv_smul_set_iff.2 (latticeMinus_le_lattice (smul_le_iff_forall.1 hx.upper y hy))⟩
 
+/-- If `c • Y.latticeMinus g ≤ Y.latticeMinus g'` and `c` is a local unit on a set `S` of finite
+places, then every vector `y ∈ X^⊥` (`Y.stringSpace`) whose `S`-part lies in `V.lattice g`
+also has its `S`-part in `V.lattice g'`. -/
+private lemma idem_smul_mem_lattice_of_smul_latticeMinus_le {S : Set (FinPlace E)} {c : 𝔸f E}
+    {g g' : Gf E ι} (hc : ∀ w ∈ S, v (c w) = 1) (h_le : c • Y.latticeMinus g ≤ Y.latticeMinus g')
+    {y : ι → 𝔸f E} (hy : y ∈ Y.stringSpace) (hg : idem S • y ∈ V.lattice g) :
+    idem S • y ∈ V.lattice g' :=
+  (V.smul_idem_smul_mem_lattice hc).1 <| latticeMinus_le_lattice <|
+    smul_le_iff_forall.1 h_le _ (mem_latticeMinus.2 ⟨hg, Submodule.smul_mem _ _ hy⟩)
+
+variable {Y} in
 /-- Let `Y` present the hermitian space `V` as a part `X` plus a string of `s` vectors, which spans
 `X^⊥`. For a point `g` of the finite adelic unitary group `Gf E ι`, `Y.latticeMinus g` is the
 intersection with `X^⊥` of the lattice `V.lattice g`, the adelic vectors with integral coordinates
-in the frame `V.xFin * g`. Write `Λ'⁻ = Y.latticeMinus x` and `Λ⁻ = Y.latticeMinus 1`, and assume
+in the frame `V.frameFin g`. Write `Λ'⁻ = Y.latticeMinus x` and `Λ⁻ = Y.latticeMinus 1`, and assume
 the bounds `q̄ ^ k Λ⁻ ⊆ Λ'⁻` and `q ^ k Λ'⁻ ⊆ Λ⁻` for a finite adele `q`. Let `Q` be a set of finite
 places outside which `q` is a local unit (its multiplicative valuation `v` is `1`). Let
 `x' = Gf.componentOn ι Q x` be the point with the components of `x` at the places of `Q` and their
 conjugates, and with component `1` at the other places. Then `Y.latticeMinus x' = Λ'⁻`. -/
-lemma HasLatticeBounds.latticeMinus_componentOn {V : Space E ι ε} {Y : Grading V N X s}
-    {q : 𝔸f E} {k : ℕ} {x : Gf E ι} (h_bounds : Y.HasLatticeBounds q k x) {Q : Set (FinPlace E)}
+lemma HasLatticeBounds.latticeMinus_componentOn {q : 𝔸f E} {k : ℕ} {x : Gf E ι}
+    (h_bounds : Y.HasLatticeBounds q k x) {Q : Set (FinPlace E)}
     (hq : ∀ w : FinPlace E, w ∉ Q → v (q w) = 1) :
     Y.latticeMinus (Gf.componentOn ι Q x) = Y.latticeMinus x := by
   -- Split `y ∈ X^⊥` into its parts at `T = Q ∪ Q̄` and off `T`. Off `T` both `q` and its conjugate
@@ -184,17 +167,13 @@ lemma HasLatticeBounds.latticeMinus_componentOn {V : Space E ι ε} {Y : Grading
   have h_off : idem Tᶜ • y ∈ V.lattice (Gf.componentOn ι Q x) ↔ idem Tᶜ • y ∈ V.lattice 1 :=
     V.idem_smul_mem_lattice_congr fun w hw ↦ by
       rw [Gf.atPlace_componentOn, ite_eq_right hw, map_one]
-  have h_incl {c : 𝔸f E} {g g' : Gf E ι} (hc : ∀ w ∈ Tᶜ, v (c w) = 1)
-      (h_le : c • Y.latticeMinus g ≤ Y.latticeMinus g') (hg : idem Tᶜ • y ∈ V.lattice g) :
-      idem Tᶜ • y ∈ V.lattice g' :=
-    (V.smul_idem_smul_mem_lattice hc).1 <| latticeMinus_le_lattice <|
-      smul_le_iff_forall.1 h_le _ (mem_latticeMinus.2 ⟨hg, by rw [map_smul, hy]⟩)
   have h_agree : idem Tᶜ • y ∈ V.lattice 1 ↔ idem Tᶜ • y ∈ V.lattice x :=
-    ⟨h_incl (by simp +contextual [T, finAdele_pow_apply, hq]) h_bounds.lower,
-      h_incl (by simp +contextual [T, finAdele_pow_apply, hq]) h_bounds.upper⟩
+    ⟨Y.idem_smul_mem_lattice_of_smul_latticeMinus_le
+        (by simp +contextual [T, finAdele_pow_apply, hq]) h_bounds.lower hy,
+      Y.idem_smul_mem_lattice_of_smul_latticeMinus_le
+        (by simp +contextual [T, finAdele_pow_apply, hq]) h_bounds.upper hy⟩
   rw [V.mem_lattice_iff_idem_smul T, V.mem_lattice_iff_idem_smul (x := x) T, h_on, h_off, h_agree]
 
-variable (Y) in
 /-- Let `q` be an invertible finite adele of valuation `1` at the places outside `Q`, let `R` be the
 finite Bessel subgroup `Y.besselFin` (it contains the image `Y.inclXFin a` of each point `a` of the
 unitary group of `X`) and `J°` the stabiliser `stdLevel E ι` of the standard lattice. Assume that
@@ -203,7 +182,7 @@ supported on `Q` and its conjugate such that `R x J°` meets `T` whenever the `R
 bounded (`HasBoundedOrbit`: some point of it has a graded lattice whose intersection with `X^⊥`
 satisfies the bounds given by `q` and `k`; graded means that it contains the part in each grade of
 each of its vectors). -/
-lemma exists_finite_representatives [Fintype X] [HasPrimitiveRoot5040 E] (q : (𝔸f E)ˣ) (k : ℕ)
+lemma exists_finite_representatives [Fintype X] [HasEnoughRootsOfUnity E 5040] (q : (𝔸f E)ˣ) (k : ℕ)
     {Q : Set (FinPlace E)} (hq : ∀ w : FinPlace E, w ∉ Q → v (q.val w) = 1) :
     ∃ T : Set (Gf E ι), T.Finite ∧ T ⊆ Gf.supportedOn ι Q ∧
       ∀ x : Gf E ι, Y.HasBoundedOrbit q.val k x →

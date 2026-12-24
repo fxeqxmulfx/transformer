@@ -9,7 +9,7 @@ public import New.Congruences.Lifting.SidePoints
 This file concerns two sides of a Kummer chart with a pairing `P` modulo `p ^ m`. From numerical
 conditions on orders it derives safe moves. It then walks along Frobenius orbits to derive the
 condition `New.Lift.Pairing.IsScaledCupCoboundary`. It shows that at plain cuts deep enough standard
-points are stops, and it sorts jumps in the windows into sides that are down or up.
+points are stops, and constructs stops when the far windows of the two sides are aligned.
 
 ## Main definitions and results
 
@@ -59,7 +59,7 @@ noncomputable section
 
 namespace New.Lift.KummerChart
 
-open Period Submodule FrobGroup Module Finset JumpLattice Pairing Equiv Fintype LinearMap Algebra
+open Period Submodule FrobGroup Finset JumpLattice Pairing Equiv LinearMap Algebra
 
 variable {p : ℕ} [ThePrime p] [Γ : GroupOverGp p] {k : KummerChart Γ} {O : k.Coeffs}
 
@@ -67,27 +67,14 @@ namespace PairingSide
 
 variable {S S' : PairingSide O} {c : S.paramLattice} {i : k.Letter}
 
+variable {σ : ℤˣ}
+
 section Points
 
 variable {c' : S'.paramLattice} {l κ s e e' : ℕ} {o o' o₁ o₂ o₃ : ℕ → ℤ → ℤ}
   {x w : S.extensionLattice.Ambient} {y : S'.extensionLattice.Ambient} {P : S.SidePairing S'}
 
 /-! ### Safe pairs and the walk -/
-
-/-- The constant `1` of the Tate dual side of `P` at the letter `i` acts on `S.Ambient` as the
-projector to the letter `i`, and the pairing of `n` with `w ⊗ y` by `P.extensionForm`, reduced
-modulo `p ^ P.exponent` through `P.toZp`, is the pairing of the product of the projection of `n` and
-`w` with `y`. -/
-lemma wittPairing_constantAt_and_extensionForm (i : k.Letter) :
-    letI B := JumpLattice.wittPairing (C := S.kerLattice) (.lsmul O S.Carrier)
-    (∀ w : S.Ambient, B (P.tateDualSide.constantAt i 1) w = S.letterProj i w) ∧
-    ∀ (n : P.tateDualSide.extensionLattice.Ambient) (w : S.Ambient) (y : S'.Ambient),
-      DiagTensor.map (mkQ (Ideal.span {(p : ℤ_[p]) ^ P.exponent}) ∘ₗ P.toZp)
-          (JumpLattice.wittPairing (C := tateLattice O) P.extensionForm n
-            (JumpLattice.wittPairing (C := S.tensorLattice S')
-              (TensorProduct.mk O S.Carrier S'.Carrier) w y)) =
-        P.wittPairing (B (P.tateDualSide.projTrivial.wittMap n) w) y :=
-  ⟨wittPairing_constantAt_one i, map_wittPairing_extensionForm⟩
 
 /-- If the orders `o` are antitone in the jump at every level, so is `shiftedOrders l n o`, which is
 `n` at the levels below `l` and `o` shifted up by `l` levels from there on. -/
@@ -117,6 +104,54 @@ lemma z_smul_map_mem_smallPart {ξ : (tateLattice O).Ambient}
   refine ⟨_, smul_of_tower_mem _ (P.toZp t) (z_mem_wittOfMaxIdeal (k := k)), ?_⟩
   simp [red, mul_smul, ← map_smul, smul_def', smul_comm]
 
+/-- Pairing `w` of orders `wOrders` and `y` of orders `yOrders` at `i` via `TensorProduct.mk`
+lies in `(S.tensorLattice S').withOrders i (fun a v ↦ 1 - ηOrders a (-v - 1))` whenever
+`ηOrders a` is antitone and `ηOrders a (-u - u' - 1) + wOrders a u + yOrders a u' > 0` at all
+levels and jumps. -/
+private lemma wittPairing_tensorMk_mem_withOrders {ηOrders wOrders yOrders : ℕ → ℤ → ℤ}
+    {w : S.Ambient} {y : S'.Ambient}
+    (h_anti : ∀ a : ℕ, Antitone (ηOrders a))
+    (w_exp : w ∈ S.withOrders i wOrders) (y_exp : y ∈ S'.withOrders i yOrders)
+    (h_pos : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ u' ∈ S'.jumpSet (i.stepBack a),
+      0 < ηOrders a (-u - u' - 1) + wOrders a u + yOrders a u') :
+    S.wittTensor S' w y ∈
+      (S.tensorLattice S').withOrders i fun a v ↦ 1 - ηOrders a (-v - 1) := by
+  refine wittPairing_mem_withOrders (fun g s t ↦ by simp) w_exp y_exp
+    fun a u hu u' hu' v _ h_le ↦ ?_
+  have h_jump : -v - 1 ≤ -u - u' - 1 := by omega
+  linarith only [h_pos a u hu u' hu', h_anti a h_jump]
+
+/-- Pairing `w` and `y` of orders `wOrders` and `yOrders` at `i` with a Tate dual element `η` of
+antitone orders `ηOrders` via `P.extensionForm` yields an element of `tateLattice O` with standard
+orders `stdOrders 0` at `i`, provided `ηOrders a (-u - u' - 1) + wOrders a u + yOrders a u' > 0`
+at all levels and jumps. -/
+private lemma wittPairing_extensionForm_mem_stdOrders {ηOrders wOrders yOrders : ℕ → ℤ → ℤ}
+    {η : P.tateDualSide.extensionLattice.Ambient} {w : S.Ambient} {y : S'.Ambient}
+    (h_anti : ∀ a : ℕ, Antitone (ηOrders a))
+    (η_exp : η ∈ P.tateDualSide.extensionLattice.withOrders i ηOrders)
+    (w_exp : w ∈ S.withOrders i wOrders) (y_exp : y ∈ S'.withOrders i yOrders)
+    (h_pos : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ u' ∈ S'.jumpSet (i.stepBack a),
+      0 < ηOrders a (-u - u' - 1) + wOrders a u + yOrders a u') :
+    P.pairExtension η (S.wittTensor S' w y) ∈
+      (tateLattice O).withOrders i (stdOrders 0) := by
+  -- orders add under pairing, and the orders of `η` decrease in the jump
+  have wy_exp : S.wittTensor S' w y ∈
+      (S.tensorLattice S').withOrders i fun a v ↦ 1 - ηOrders a (-v - 1) :=
+    wittPairing_tensorMk_mem_withOrders h_anti w_exp y_exp h_pos
+  refine wittPairing_mem_withOrders (fun g s t ↦ P.extensionForm_equivariant g s t) η_exp
+    wy_exp fun a u _ u' _ v hv h_le ↦ ?_
+  obtain rfl : v = -1 := by simpa using hv
+  have h_std : stdOrders 0 a (-1) = 1 := by simp [stdOrders]
+  have h_jump : u ≤ -u' - 1 := by omega
+  linarith [h_anti a h_jump]
+
+section SafeOrders
+
+variable {νOrders νDepth : ℕ → ℤ → ℤ} {ν : P.tateDualSide.extensionLattice.Ambient}
+  (hν : ν ∈ P.tateDualSide.pointsOver 1 (i.stepBack l) κ νOrders νDepth)
+  (h_anti : ∀ a : ℕ, Antitone (νOrders a))
+include hν h_anti
+
 /-- Let `ν` be a point of the Tate dual side `P.tateDualSide` of the pairing `P` over `p ^ κ` at the
 letter `i.stepBack l`, `l` steps before `i`, with orders `νOrders`, antitone in the jump, and any
 depth (`pointsOver`). Let `w` and `y` be vectors of the two extensions that lie over `0` with orders
@@ -126,11 +161,7 @@ depth (`pointsOver`). Let `w` and `y` be vectors of the two extensions that lie 
 safe for `κ`: `p ^ κ` times the pairing of their components in `Y`, `Y'` lies in the image of
 `W(𝔪^♭)`, the Witt vectors of the maximal ideal of the tilt. Here `z τ = k.zTauUnit`, for the
 coordinate `z` of the chart and `τ = [ε^{1/p}] - 1`. -/
-lemma SidePairing.isSafe_of_orders {l κ : ℕ} {wOrders yOrders νOrders νDepth : ℕ → ℤ → ℤ}
-    {w : S.extensionLattice.Ambient} {y : S'.extensionLattice.Ambient} {P : S.SidePairing S'}
-    {ν : P.tateDualSide.extensionLattice.Ambient}
-    (hν : ν ∈ P.tateDualSide.pointsOver 1 (i.stepBack l) κ νOrders νDepth)
-    (h_anti : ∀ a : ℕ, Antitone (νOrders a))
+lemma SidePairing.isSafe_of_orders {wOrders yOrders : ℕ → ℤ → ℤ}
     (hw : w ∈ S.kerWithOrders i wOrders) (hy : y ∈ S'.kerWithOrders i yOrders)
     (h_pos : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ u' ∈ S'.jumpSet (i.stepBack a),
       0 < shiftedOrders l 0 νOrders a (-u - u' - 1) + wOrders a u + yOrders a u') :
@@ -142,31 +173,20 @@ lemma SidePairing.isSafe_of_orders {l κ : ℕ} {wOrders yOrders νOrders νDept
   obtain ⟨w, w_exp, rfl, -⟩ := exists_inclKer_eq_of_kerWithOrders hw
   obtain ⟨y, y_exp, rfl, -⟩ := exists_inclKer_eq_of_kerWithOrders hy
   obtain ⟨-, ν_over, ν_exp, -⟩ := phi_pow_smul_mem_pointsOver hν
-  let wy : (S.tensorLattice S').Ambient := JumpLattice.wittPairing (C := S.tensorLattice S')
-    (TensorProduct.mk O S.Carrier S'.Carrier) w y
-  -- orders add under pairing, and the orders of `φ ^ l • ν` decrease in the jump
-  have wy_exp : wy ∈ (S.tensorLattice S').withOrders i
-      fun a v ↦ 1 - shiftedOrders l 0 νOrders a (-v - 1) := by
-    refine wittPairing_mem_withOrders (fun g s t ↦ by simp) w_exp y_exp
-      fun a u hu u' hu' v _ h_le ↦ ?_
-    have h_jump : -v - 1 ≤ -u - u' - 1 := by omega
-    linarith only [h_pos a u hu u' hu', antitone_shiftedOrders h_anti l 0 a h_jump]
-  let ξ : (tateLattice O).Ambient :=
-    JumpLattice.wittPairing (C := tateLattice O) P.extensionForm (φ ^ l • ν) wy
-  have ξ_std : ξ ∈ (tateLattice O).withOrders i (stdOrders 0) := by
-    refine wittPairing_mem_withOrders (fun g s t ↦ P.extensionForm_equivariant g s t) ν_exp
-      wy_exp fun a u _ u' _ v hv h_le ↦ ?_
-    obtain rfl : v = -1 := by simpa using hv
-    have h_std : stdOrders 0 a (-1) = 1 := by simp [stdOrders]
-    have h_jump : u ≤ -u' - 1 := by omega
-    linarith [antitone_shiftedOrders h_anti l 0 a h_jump]
+  let wy : (S.tensorLattice S').Ambient := S.wittTensor S' w y
+  let ξ : (tateLattice O).Ambient := P.pairExtension (φ ^ l • ν) wy
+  have ξ_std : ξ ∈ (tateLattice O).withOrders i (stdOrders 0) :=
+    wittPairing_extensionForm_mem_stdOrders (antitone_shiftedOrders h_anti l 0) ν_exp w_exp y_exp
+      h_pos
   have τξ_int : tau ^ 1 • ξ ∈ (tateLattice O).ainfLattice :=
-    (tateLattice O).tau_pow_smul_mem_ainfLattice_of_eq_chi_pow_smul 1 ξ_std (by simp)
-  obtain ⟨⟨-, w_mem_letter⟩, -⟩ := w_exp
-  have w_letter : S.letterProj i w = w := mem_letterPart_iff_letterProj.1 w_mem_letter
+    (tateLattice O).tau_pow_smul_mem_ainfLattice_of_eq_chi_pow_smul 1
+      (withOrders_stdOrders_zero_le_kisinAinf ξ_std) (by simp)
+  have w_letter : S.letterProj i w = w :=
+    mem_letterPart_iff_letterProj.1 (withOrders_le_letterPart w_exp)
   have h_ξ : DiagTensor.map (mkQ (Ideal.span {(p : ℤ_[p]) ^ P.exponent}) ∘ₗ P.toZp) ξ =
       p ^ κ • P.wittPairing w y := by
-    simp [ξ, wy, w_letter, wittPairing_constantAt_and_extensionForm i, ν_over, -nsmul_eq_mul]
+    simp [ξ, wy, w_letter, wittPairing_constantAt_one (P := P) i,
+      map_wittPairing_extensionForm (P := P), ν_over, -nsmul_eq_mul]
   -- multiplied by `tau` and `k.z`, whose product is `k.zTau`, this value becomes small
   have h_small : k.zTau • p ^ κ • P.wittPairing w y ∈ smallPart P.exponent := by
     simpa [zTau, mul_comm tau, mul_smul, map_smul_of_tower, h_ξ, -nsmul_eq_mul] using
@@ -181,12 +201,7 @@ with any orders, fixed by `Γ'` modulo orders `yDepth`. If at all jumps `u`, `u'
 `φ ^ l • ν` at `-u - u' - 1` plus `wOrders a u + yDepth a u'` is positive, the move by `w` is safe
 with `y` at rest: for all `g` in `Γ'`, `p ^ κ` times the pairing of `w` with `g • y - y` lies in the
 image of `W(𝔪^♭)`. -/
-lemma SidePairing.isSafeMoveFst_of_orders {c' : S'.paramLattice} {l κ e' : ℕ}
-    {wOrders yDepth yOrders νOrders νDepth : ℕ → ℤ → ℤ}
-    {w : S.extensionLattice.Ambient} {y : S'.extensionLattice.Ambient} {P : S.SidePairing S'}
-    {ν : P.tateDualSide.extensionLattice.Ambient}
-    (hν : ν ∈ P.tateDualSide.pointsOver 1 (i.stepBack l) κ νOrders νDepth)
-    (h_anti : ∀ a : ℕ, Antitone (νOrders a))
+lemma SidePairing.isSafeMoveFst_of_orders {wOrders yDepth yOrders : ℕ → ℤ → ℤ}
     (hw : w ∈ S.kerWithOrders i wOrders) (hy : y ∈ S'.pointsOver c' i e' yOrders yDepth)
     (h_pos : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ u' ∈ S'.jumpSet (i.stepBack a),
       0 < shiftedOrders l 0 νOrders a (-u - u' - 1) + wOrders a u + yDepth a u') :
@@ -203,30 +218,23 @@ the first side over `p ^ e c` at `i`, with any orders, fixed by `Γ'` modulo ord
 `-u - u' - 1` plus `xDepth a u + yOrders a u'` is positive, the move by `y` is safe with `x` at
 rest: for all `g` in `Γ'`, `p ^ κ` times the pairing of `g • x - x` with `g • y` lies in the image
 of `W(𝔪^♭)`. -/
-lemma SidePairing.isSafeMoveSnd_of_orders {l κ e : ℕ}
-    {xDepth yOrders xOrders νOrders νDepth : ℕ → ℤ → ℤ}
-    {x : S.extensionLattice.Ambient} {y : S'.extensionLattice.Ambient} {P : S.SidePairing S'}
-    {ν : P.tateDualSide.extensionLattice.Ambient}
-    (hν : ν ∈ P.tateDualSide.pointsOver 1 (i.stepBack l) κ νOrders νDepth)
-    (h_anti : ∀ a : ℕ, Antitone (νOrders a))
+lemma SidePairing.isSafeMoveSnd_of_orders {xDepth yOrders xOrders : ℕ → ℤ → ℤ}
     (hx : x ∈ S.pointsOver c i e xOrders xDepth) (hy : y ∈ S'.kerWithOrders i yOrders)
     (h_pos : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ u' ∈ S'.jumpSet (i.stepBack a),
       0 < shiftedOrders l 0 νOrders a (-u - u' - 1) + xDepth a u + yOrders a u') :
     P.IsSafeMoveSnd κ x y := by
   intro g
-  have ⟨y_exp, (y_zero : S'.projTrivial.wittMap y = 0)⟩ := hy
-  have cocycle_mem : g • y - y ∈ S'.kerWithOrders i yOrders :=
-    ⟨smul_sub_mem_withOrders y_exp g, by simp [k.galMonoid.smul_def, y_zero]⟩
-  have gy_mem : g • y ∈ S'.kerWithOrders i yOrders := (sub_mem_iff_left _ hy).1 cocycle_mem
   have safe : P.IsSafe κ (k.zTauUnit • k.zTauUnit⁻¹ • (g • x - x)) (g • y) :=
-    (P.isSafe_of_orders hν h_anti (zTauUnit_inv_smul_sub_mem_kerWithOrders hx g) gy_mem
-      h_pos).left
+    (P.isSafe_of_orders hν h_anti (zTauUnit_inv_smul_sub_mem_kerWithOrders hx g)
+      (smul_mem_kerWithOrders hy g) h_pos).left
   simpa using safe
 
+end SafeOrders
+
+/-- Every point in `S.pointsOver c i e o o'` lies in `S.extensionLattice.letterPart i`. -/
 lemma mem_letterPart_of_mem_pointsOver (hx : x ∈ S.pointsOver c i e o o') :
-    x ∈ S.extensionLattice.letterPart i := by
-  obtain ⟨-, -, ⟨⟨-, x_letter⟩, -⟩, -⟩ := hx
-  exact x_letter
+    x ∈ S.extensionLattice.letterPart i :=
+  withOrders_le_letterPart hx.2.2.1
 
 open scoped Classical in
 /-- If `l i` is the distance back from each letter `i` to the nearest cut strictly before it, then
@@ -335,6 +343,7 @@ lemma shiftedOrders_raisedOrdersAtZero_add_ruleBound (l t a : ℕ) (u u' : ℤ) 
   simp only [shiftedOrders, raisedOrdersAtZero, ruleBound]
   split_ifs <;> omega
 
+/-- The order function `raisedOrdersAtZero t a u` is monotone in `t`. -/
 lemma raisedOrdersAtZero_mono {t t' : ℤ} (h_le : t ≤ t') (a : ℕ) (u : ℤ) :
     raisedOrdersAtZero t a u ≤ raisedOrdersAtZero t' a u := by
   grind
@@ -456,7 +465,7 @@ lemma SidePairing.exists_isSafePath_of_stop {c' : S'.paramLattice} {P : S.SidePa
     exact ⟨φ ^ l • x₀, q', liesOver_of_mem_pointsOver hy, liesOver_of_mem_pointsOver hq',
       fun g ↦ by simp [IsSafe], h_second, h_rest, h_fourth⟩
 
-/-- Let `P` be a pairing of the sides `S`, `S'`, and let `0 < l`. Let `x`, `x'` be standard points
+/-- Let `P` be a pairing of the sides `S`, `S'`. Let `x`, `x'` be standard points
 (`standardPoints`) of `S`, `S'` over `p ^ e c`, `p ^ e' c'` at the letter `d` steps before `i`.
 Their orders are `-u` on the line of jump `u`, lowered by `η` at the level `0`, and their depth is
 `standardDepth t η l`. Let `p ^ κ * E ^ t` kill the cokernel of the Tate dual side `P.tateDualSide`
@@ -465,17 +474,15 @@ there (`KillsCokernel`), and let `φ` be the Frobenius. Then for every `g` in `k
 `φ ^ d x` is at rest. -/
 lemma SidePairing.isSafeMoveSnd_cocycle {c' : S'.paramLattice} {P : S.SidePairing S'}
     {κ e e' η d l t : ℕ}
-    {x : S.extensionLattice.Ambient} {x' : S'.extensionLattice.Ambient} (hl : 0 < l)
+    {x : S.extensionLattice.Ambient} {x' : S'.extensionLattice.Ambient}
     (h_kill : P.tateDualSide.KillsCokernel (i.stepBack d) κ t)
     (hx : x ∈ S.standardPoints c (i.stepBack d) e t η l)
     (hx' : x' ∈ S'.standardPoints c' (i.stepBack d) e' t η l) (g : k.galMonoid) :
     P.IsSafeMoveSnd κ (φ ^ d • x) (g • φ ^ d • x' - φ ^ d • x') := by
   -- The depth of `x'` bounds the exponents of its cocycle; use the rule for `d`.
-  have hy' := phi_pow_smul_mem_pointsOver hx'
-  have ⟨_, _, _, h_deep⟩ := hy'
   have h_cocycle : g • φ ^ d • x' - φ ^ d • x' ∈
       S'.kerWithOrders i (shiftedOrders d 1 (standardDepth t η l)) :=
-    ⟨h_deep g, by simpa [inv_smul_eq_iff] using (zTauUnit_inv_smul_sub_mem_kerWithOrders hy' g).2⟩
+    smul_sub_mem_kerWithOrders (phi_pow_smul_mem_pointsOver hx') g
   refine P.isSafeMoveSnd_of_killsCokernel h_kill h_cocycle (phi_pow_smul_mem_pointsOver hx)
     fun a u _ v _ ↦ ?_
   simp only [ruleBound, shiftedOrders, standardDepth]
@@ -486,6 +493,8 @@ lemma isSafePath_refl {P : S.SidePairing S'} {κ : ℕ} (x : S.extensionLattice.
     (x' : S'.extensionLattice.Ambient) : P.IsSafePath κ x x x x' x' x' := by
   constructor <;> intro g <;> simp [IsSafe]
 
+/-- If `x` lies in `S.extensionLattice.letterPart i`, then `g • x - x` also lies in
+`S.extensionLattice.letterPart i`. -/
 lemma smul_sub_mem_letterPart {x : S.extensionLattice.Ambient} (g : k.galMonoid)
     (hx : x ∈ S.extensionLattice.letterPart i) : g • x - x ∈ S.extensionLattice.letterPart i :=
   sub_mem ((gal_smul_mem_letterPart g).2 hx) hx
@@ -579,6 +588,67 @@ lemma SidePairing.isScaledCupCoboundary_of_isSafePath {c' : S'.paramLattice} {P 
     (projTrivial_sum_of_liesOver hx') (projTrivial_sum_of_liesOver hw')
     h_cocycle_sum h_path_sum
 
+open scoped Classical in
+/-- The distance back from a letter `j` to the last cut at or before `j`: `0` if `cut j` holds,
+and the fallback distance `l j` otherwise. -/
+private def cutDist (cut : k.Letter → Prop) (l : k.Letter → ℕ) (j : k.Letter) : ℕ :=
+  if cut j then 0 else l j
+
+/-- If `l j` is the least positive number of steps back from each letter `j` to a cut, then for any
+family `z : k.Letter → L.Ambient` and the Frobenius `φ`,
+`φ • ∑ j, φ ^ cutDist cut l j • z (j.stepBack (cutDist cut l j))` equals
+`∑ j, φ ^ l j • z (j.stepBack (l j))`. -/
+private lemma phi_smul_sum_cutDist {cut : k.Letter → Prop} {l : k.Letter → ℕ}
+    (hl_least : ∀ j : k.Letter, IsLeast {a : ℕ | 0 < a ∧ cut (j.stepBack a)} (l j))
+    {L : JumpLattice O} (z : k.Letter → L.Ambient) :
+    φ • ∑ j, φ ^ cutDist cut l j • z (j.stepBack (cutDist cut l j)) =
+      ∑ j, φ ^ l j • z (j.stepBack (l j)) := by
+  rw [smul_sum, ← sum_comp k.letterFrob⁻¹]
+  refine Finset.sum_congr rfl fun j _ ↦ ?_
+  have h_frob : k.letterFrob⁻¹ j = j.stepBack 1 := by simp
+  have h_stepBack (a : ℕ) : (j.stepBack 1).stepBack a = j.stepBack (a + 1) := rfl
+  have hl_succ : l j = cutDist cut l (j.stepBack 1) + 1 := eq_ite_add_one_of_isLeast_cut hl_least j
+  rw [h_frob, h_stepBack, hl_succ, pow_succ' φ, mul_smul]
+
+namespace SidePairing
+
+variable {c' : S'.paramLattice} {P : S.SidePairing S'} {κ e e' η : ℕ}
+
+/-- For a pairing `P` of the sides `S` and `S'` (with Frobenius `φ` and Eisenstein polynomial
+`E`), there exist intermediate points `w` over `p ^ e c` and `w'` over `p ^ e' c'` (`LiesOver`)
+with a safe path (`P.IsSafePath κ`) at any letter `j` from `φ ^ l j` of the points at
+`j.stepBack (l j)` through `(w, w')` to `φ ^ cutDist cut l j` of the points at
+`j.stepBack (cutDist cut l j)`. This holds whenever `0 < l j` and `cut (j.stepBack (l j))` hold for
+every letter `j`, and at every cut `j`, `p ^ κ * E ^ t j` kills the cokernel of `P.tateDualSide`,
+`x j` and `x' j` are standard points over `p ^ e c` and `p ^ e' c'`, and one side has a stop while
+the other moves safely from `φ ^ l j` of its point at `j.stepBack (l j)`. -/
+private lemma exists_isSafePath_of_cutDist {cut : k.Letter → Prop} {l t : k.Letter → ℕ}
+    {x : k.Letter → S.extensionLattice.Ambient} {x' : k.Letter → S'.extensionLattice.Ambient}
+    (hl_pos : ∀ j : k.Letter, 0 < l j) (hl_cut : ∀ j : k.Letter, cut (j.stepBack (l j)))
+    (h_kill : ∀ j : k.Letter, cut j → P.tateDualSide.KillsCokernel j κ (t j))
+    (hx : ∀ j : k.Letter, cut j → x j ∈ S.standardPoints c j e (t j) η (l j))
+    (hx' : ∀ j : k.Letter, cut j → x' j ∈ S'.standardPoints c' j e' (t j) η (l j))
+    (h_stop : ∀ j : k.Letter, cut j →
+      (∃ q ∈ S.stopPoints c j e η (l j),
+        P.IsSafeMoveSnd κ q (φ ^ l j • x' (j.stepBack (l j)) - x' j)) ∨
+      ∃ q' ∈ S'.stopPoints c' j e' η (l j),
+        P.IsSafeMoveFst κ (φ ^ l j • x (j.stepBack (l j)) - x j) q')
+    (j : k.Letter) :
+    ∃ (w : S.extensionLattice.Ambient) (w' : S'.extensionLattice.Ambient),
+      S.LiesOver c j e w ∧ S'.LiesOver c' j e' w' ∧
+      P.IsSafePath κ (φ ^ l j • x (j.stepBack (l j))) w
+          (φ ^ cutDist cut l j • x (j.stepBack (cutDist cut l j)))
+        (φ ^ l j • x' (j.stepBack (l j))) w'
+          (φ ^ cutDist cut l j • x' (j.stepBack (cutDist cut l j))) := by
+  by_cases hj : cut j
+  · simp only [cutDist, ite_eq_left hj, pow_zero, one_smul, stepBack_zero]
+    exact P.exists_isSafePath_of_stop (hl_pos j) (hl_pos _) (h_kill j hj) (h_kill _ (hl_cut j))
+      (hx j hj) (hx' j hj) (hx _ (hl_cut j)) (hx' _ (hl_cut j)) (h_stop j hj)
+  · simp only [cutDist, ite_eq_right hj]
+    exact ⟨φ ^ l j • x (j.stepBack (l j)), φ ^ l j • x' (j.stepBack (l j)),
+      liesOver_phi_pow_smul (hx _ (hl_cut j)), liesOver_phi_pow_smul (hx' _ (hl_cut j)),
+      isSafePath_refl _ _⟩
+
 /-- The walk. Let `S` and `S'` be sides of the Kummer chart `k` over the coefficient ring `O`
 (lattices `Y`, `Y'` with crystalline cocycles `S.cocycleMap c`, `S'.cocycleMap c'` indexed by
 lattices `C`, `C'`), and let `P` pair `Y` and `Y'` modulo `p ^ P.exponent`. Letters are elements of
@@ -600,9 +670,7 @@ the Frobenius and `E` is the Eisenstein polynomial of the chart. Assume:
 
 Then for `N ≥ e + e' + κ` the cup product of `S.cocycleMap c` and `p ^ N • S'.cocycleMap c'` under
 `P` is the coboundary of a continuous cochain. -/
-lemma SidePairing.isScaledCupCoboundary_of_stops {S S' : PairingSide O} {c : S.paramLattice}
-    {c' : S'.paramLattice} {P : S.SidePairing S'}
-    {κ e e' η N : ℕ} (cut : k.Letter → Prop) (l t : k.Letter → ℕ)
+lemma isScaledCupCoboundary_of_stops {N : ℕ} (cut : k.Letter → Prop) (l t : k.Letter → ℕ)
     (x : k.Letter → S.extensionLattice.Ambient) (x' : k.Letter → S'.extensionLattice.Ambient)
     (hl_least : ∀ i : k.Letter, IsLeast {a : ℕ | 0 < a ∧ cut (i.stepBack a)} (l i))
     (h_kill : ∀ i : k.Letter, cut i → P.tateDualSide.KillsCokernel i κ (t i))
@@ -614,50 +682,30 @@ lemma SidePairing.isScaledCupCoboundary_of_stops {S S' : PairingSide O} {c : S.p
       ∃ q' ∈ S'.stopPoints c' i e' η (l i),
         P.IsSafeMoveFst κ (φ ^ l i • x (i.stepBack (l i)) - x i) q')
     (hN : e + e' + κ ≤ N) : P.IsScaledCupCoboundary N c c' := by
-  -- At a letter `i` take the points of the last cut up to `i`, `d i` steps back, and carry them to
-  -- `i` by `φ ^ d i`. Applying `φ` to their sum gives the same sum with the last cut strictly
-  -- before `i`. So off the cuts nothing moves, and at a cut there are the three moves.
-  classical
-  let d (i : k.Letter) : ℕ := if cut i then 0 else l i
+  -- At a letter `i`, take the points of the last cut up to `i`, `cutDist cut l i` steps back, and
+  -- carry them to `i` by `φ ^ cutDist cut l i`. Applying `φ` to their sum gives the same sum with
+  -- the last cut strictly before `i`. So off the cuts nothing moves, and at a cut there are the
+  -- three moves.
   obtain ⟨hl_pos, hl_cut⟩ : (∀ i : k.Letter, 0 < l i) ∧ ∀ i : k.Letter, cut (i.stepBack (l i)) :=
     forall_and.1 fun i ↦ (hl_least i).1
-  have hd_cut (i : k.Letter) : cut (i.stepBack (d i)) := by
+  have hd_cut (i : k.Letter) : cut (i.stepBack (cutDist cut l i)) := by
     by_cases hi : cut i
-    · simpa only [d, ite_eq_left hi, stepBack_zero] using hi
-    · simpa only [d, ite_eq_right hi] using hl_cut i
-  have h_phi {L : JumpLattice O} (z : k.Letter → L.Ambient) :
-      φ • ∑ i, φ ^ d i • z (i.stepBack (d i)) = ∑ i, φ ^ l i • z (i.stepBack (l i)) := by
-    rw [smul_sum, ← sum_comp k.letterFrob⁻¹]
-    refine Finset.sum_congr rfl fun i _ ↦ ?_
-    have h_frob : k.letterFrob⁻¹ i = i.stepBack 1 := by simp
-    have h_stepBack (a : ℕ) : (i.stepBack 1).stepBack a = i.stepBack (a + 1) := rfl
-    have hl_succ : l i = d (i.stepBack 1) + 1 := eq_ite_add_one_of_isLeast_cut hl_least i
-    rw [h_frob, h_stepBack, hl_succ, pow_succ' φ, mul_smul]
+    · simpa only [cutDist, ite_eq_left hi, stepBack_zero] using hi
+    · simpa only [cutDist, ite_eq_right hi] using hl_cut i
   have h_over {i : k.Letter} {a : ℕ} (ha : cut (i.stepBack a)) :
       S.LiesOver c i e (φ ^ a • x (i.stepBack a)) := liesOver_phi_pow_smul (hx _ ha)
   have h_over' {i : k.Letter} {a : ℕ} (ha : cut (i.stepBack a)) :
       S'.LiesOver c' i e' (φ ^ a • x' (i.stepBack a)) := liesOver_phi_pow_smul (hx' _ ha)
-  have exists_path (i : k.Letter) :
-      ∃ (w : S.extensionLattice.Ambient) (w' : S'.extensionLattice.Ambient),
-      S.LiesOver c i e w ∧ S'.LiesOver c' i e' w' ∧
-      P.IsSafePath κ (φ ^ l i • x (i.stepBack (l i))) w (φ ^ d i • x (i.stepBack (d i)))
-        (φ ^ l i • x' (i.stepBack (l i))) w' (φ ^ d i • x' (i.stepBack (d i))) := by
-    by_cases hi : cut i
-    · simp only [d, ite_eq_left hi, pow_zero, one_smul, stepBack_zero]
-      exact P.exists_isSafePath_of_stop (hl_pos i) (hl_pos _) (h_kill i hi) (h_kill _ (hl_cut i))
-        (hx i hi) (hx' i hi) (hx _ (hl_cut i)) (hx' _ (hl_cut i)) (h_stop i hi)
-    · simp only [d, ite_eq_right hi]
-      exact ⟨φ ^ l i • x (i.stepBack (l i)), φ ^ l i • x' (i.stepBack (l i)),
-        h_over (hl_cut i), h_over' (hl_cut i), isSafePath_refl _ _⟩
-  choose w w' hw hw' h_path using exists_path
+  choose w w' hw hw' h_path using
+    P.exists_isSafePath_of_cutDist hl_pos hl_cut h_kill hx hx' h_stop
   have h_cocycles (i : k.Letter) (g : k.galMonoid) : P.IsSafeMoveSnd κ
-      (φ ^ d i • x (i.stepBack (d i)))
-      (g • φ ^ d i • x' (i.stepBack (d i)) - φ ^ d i • x' (i.stepBack (d i))) :=
-    P.isSafeMoveSnd_cocycle (hl_pos _) (h_kill _ (hd_cut i)) (hx _ (hd_cut i)) (hx' _ (hd_cut i)) g
+      (φ ^ cutDist cut l i • x (i.stepBack (cutDist cut l i)))
+      (g • φ ^ cutDist cut l i • x' (i.stepBack (cutDist cut l i)) -
+        φ ^ cutDist cut l i • x' (i.stepBack (cutDist cut l i))) :=
+    P.isSafeMoveSnd_cocycle (h_kill _ (hd_cut i)) (hx _ (hd_cut i)) (hx' _ (hd_cut i)) g
   exact P.isScaledCupCoboundary_of_isSafePath (fun i ↦ h_over (hl_cut i))
-    (fun i ↦ h_over' (hl_cut i))
-    hw hw' (fun i ↦ h_over (hd_cut i)) (fun i ↦ h_over' (hd_cut i)) (h_phi x) (h_phi x')
-    h_cocycles h_path hN
+    (fun i ↦ h_over' (hl_cut i)) hw hw' (fun i ↦ h_over (hd_cut i)) (fun i ↦ h_over' (hd_cut i))
+    (phi_smul_sum_cutDist hl_least x) (phi_smul_sum_cutDist hl_least x') h_cocycles h_path hN
 
 /-- The walk `isScaledCupCoboundary_of_stops` with a cut at every letter and the same shift `t` at
 all of them, for a pairing `P` of the sides `S` and `S'`. At every letter `i`, let `p ^ κ * E ^ t`
@@ -668,8 +716,7 @@ have a stop at `i`, a point over the same constant with orders `stopOrders η 1`
 rests there, the other side moves safely to its point at `i` from `φ` of its point at the letter
 `i.stepBack 1` before. Then for `N ≥ e + e' + κ` the cup product of `S.cocycleMap c` and
 `p ^ N • S'.cocycleMap c'` is the coboundary of a continuous cochain. -/
-lemma SidePairing.isScaledCupCoboundary_of_stops_at_all_letters {c' : S'.paramLattice}
-    {P : S.SidePairing S'} {κ e e' t η N : ℕ}
+lemma isScaledCupCoboundary_of_stops_at_all_letters {t N : ℕ}
     (x : k.Letter → S.extensionLattice.Ambient) (x' : k.Letter → S'.extensionLattice.Ambient)
     (h_kill : ∀ i : k.Letter, P.tateDualSide.KillsCokernel i κ t)
     (hx : ∀ i : k.Letter, x i ∈ S.standardPoints c i e t η 1)
@@ -682,6 +729,8 @@ lemma SidePairing.isScaledCupCoboundary_of_stops_at_all_letters {c' : S'.paramLa
   exact P.isScaledCupCoboundary_of_stops (fun _ ↦ True) (fun _ ↦ 1) (fun _ ↦ t) x x'
     (fun _ ↦ h_least)
     (fun i _ ↦ h_kill i) (fun i _ ↦ hx i) (fun i _ ↦ hx' i) (fun i _ ↦ h_stop i) hN
+
+end SidePairing
 
 /-- If `Q` holds at the jumps at the letter `i`, it holds at the jumps at `i.stepBack a` for all
 `a < 1`, that is, for `a = 0`. -/
@@ -809,70 +858,27 @@ lemma SidePairing.exists_mem_stopPoints_isSafeMoveFst {c' : S'.paramLattice} {P 
   ⟨x', mem_stopPoints_of_down hl h_down (mem_standardPoints_of_plainDepth hx'),
     P.isSafeMoveFst_of_neg_le_jumps hl h_kill h_up hx hx₀ hx'⟩
 
-/-- A jump `u` of `U` in the windows (`FitsWindows η σ β V`: the low window `[-η, η]` or the far
-window `σ [β, β + V]`) is low, or `u` lies in `[β, β + V]`, or `-u` does. -/
-lemma low_or_far_of_fitsWindows {η β V : ℕ} {σ : ℤˣ} {U : Finset ℤ} {u : ℤ}
-    (hU : FitsWindows η σ β V U) (hu : u ∈ U) :
-    -η ≤ u ∧ u ≤ η ∨ β ≤ u ∧ u ≤ β + V ∨ β ≤ -u ∧ -u ≤ β + V :=
-  (hU u hu).imp_right (Or.imp And.right And.right)
-
-/-- In opposite windows two low jumps sum to at most `2η` in absolute value, and two far
-jumps sum to at most `W`. If only one is far, the absolute value of their sum lies between
-`b - η` and `b + W + η`. -/
-lemma _root_.New.Lift.FitsWindows.abs_add_of_opposite {η b W : ℕ} {ε : ℤˣ} {V V' : Finset ℤ}
-    (hV : FitsWindows η (-ε) b W V) (hV' : FitsWindows η ε b W V') {v v' : ℤ}
-    (hv : v ∈ V) (hv' : v' ∈ V') :
-    |v + v'| ≤ max (2 * (η : ℤ)) W ∨ (b : ℤ) - η ≤ |v + v'| ∧ |v + v'| ≤ b + W + η := by
-  have h_sign : ((-ε : ℤˣ) : ℤ) = -(ε : ℤ) := Units.val_neg ε
-  rcases hV v hv with h | ⟨h, hv⟩ | ⟨h, hv⟩ <;>
-    rcases hV' v' hv' with h' | ⟨h', hv'⟩ | ⟨h', hv'⟩ <;> simp only [abs_eq_max_neg] <;> omega
-
-/-- Let the jumps of `T` and `S` at a letter `i` lie in `[-η, η]` or in far windows `∓σ [β, β + W]`
-of opposite signs. Then each jump `u` of the Tate dual side of a pairing of `T` and `S` lies near
-`0`, `β` or `-β`: such a jump is `0` or `-(v + w) - 1` for jumps `v` of `T` and `w` of `S`. -/
-lemma tateDualSide_jump_near {k : KummerChart Γ} {O : k.Coeffs} {S : k.PairingSide O} {i : Letter}
-    {η W : ℕ} {T : PairingSide O} (P : SidePairing T S) {σ : ℤˣ} {β : ℕ}
-    (hT_window : FitsWindows η (-σ) β W (T.jumpSet i))
-    (hS_window : FitsWindows η σ β W (S.jumpSet i)) {u : ℤ}
-    (hu : u ∈ P.tateDualSide.jumpSet i) :
-    u = 0 ∨ |u + 1| ≤ max (2 * (η : ℤ)) W ∨
-      (β : ℤ) - η ≤ |u + 1| ∧ |u + 1| ≤ β + W + η := by
-  obtain rfl | ⟨v, hv, w, hw, rfl⟩ : u = 0 ∨ ∃ v ∈ T.jumpSet i, ∃ w ∈ S.jumpSet i,
-    -(v + w) - 1 = u := by simpa [mem_image₂] using hu
-  · exact .inl rfl
-  · exact .inr
-      (by simpa only [sub_add_cancel, abs_neg] using hT_window.abs_add_of_opposite hS_window hv hw)
-
-/-- A side is down, that is, its jumps are at most `η`, at a letter where they lie in the windows
-`[-η, η]` and `σ [β, β + V]` and the far window is negative or ends at or below `η`. -/
-lemma jump_le_of_fitsWindows {η β V : ℕ} {σ : ℤˣ} (hU : FitsWindows η σ β V (S.jumpSet i))
-    (h_sign : σ = -1 ∨ β + V ≤ η) : ∀ u ∈ S.jumpSet i, u ≤ η := by
-  intro u hu
-  obtain h_low | ⟨h_pos, h_far⟩ | ⟨-, h_far⟩ := hU u hu
-  · omega
-  · obtain rfl | h_small := h_sign
-    · exact absurd h_pos (by decide)
-    · omega
-  · omega
-
-/-- A side is up, that is, its jumps are at least `-η`, at a letter where they lie in the windows
-`[-η, η]` and `σ [β, β + V]` and the far window is positive or ends at or below `η` in modulus. -/
-lemma neg_le_jump_of_fitsWindows {η β V : ℕ} {σ : ℤˣ} (hU : FitsWindows η σ β V (S.jumpSet i))
-    (h_sign : σ = 1 ∨ β + V ≤ η) : ∀ u ∈ S.jumpSet i, -η ≤ u := by
-  intro u hu
-  obtain h_low | ⟨-, h_far⟩ | ⟨h_neg, h_far⟩ := hU u hu
-  · omega
-  · omega
-  · obtain rfl | h_small := h_sign
-    · exact absurd h_neg (by decide)
-    · omega
+/-- A point with pole bound `t` improved by its depth has pole bound `η` at a plain cut if its
+depth suffices there and either `t = 0` or the far window starts beyond `t`. -/
+lemma mem_pointsOver_plainDepth_of_fitsWindows {t η β V l h₀ e : ℕ} {d : ℕ → ℤ → ℤ}
+    {x : S.extensionLattice.Ambient} (hU : FitsWindows η σ β V (S.jumpSet i)) (ht : t = 0 ∨ t < β)
+    (hx : x ∈ S.pointsOver c i e (improvedOrders (raisedOrdersAtZero (-t)) d) d)
+    (hd : ∀ a u, plainDepth t η l h₀ a u ≤ d a u) :
+    x ∈ S.pointsOver c i e (raisedOrdersAtZero (-η)) (plainDepth t η l h₀) := by
+  have h_gap (u) (hu : u ∈ S.jumpSet i) : -(t : ℤ) ≤ u → -(η : ℤ) ≤ u := by
+    obtain h | h | h := low_or_far_of_fitsWindows hU hu <;> omega
+  have h_depth (a u) : raisedOrdersAtZero 0 a u ≤ d a u := by
+    grind [hd a u, raisedOrdersAtZero, plainDepth, standardDepth]
+  have h_pole := mem_pointsOver_raisedOrdersAtZero_of_gap hx (Int.natCast_nonneg η) h_gap
+    (fun a u _ ↦ by grind [h_depth a u, raisedOrdersAtZero]) (fun a u _ ↦ h_depth a u)
+  exact mem_pointsOver_of_le h_pole (fun _ _ _ ↦ le_rfl) fun a u _ ↦ hd a u
 
 /-- Let the sides have their jumps in the low window `[-η, η]` and in opposite far windows with
-signs `-ε` and `ε`. At each letter `i.stepBack a` with `a < l`, suppose `ε = ρ` or the far
-windows fit inside the low window. Let `x`, `x'` at `i` be points over `p ^ e c`, `p ^ e c'`
-with orders `raisedOrdersAtZero (-η)` and depth `plainDepth t η l η₀`. Let `x₀`, `x₀'` over
-the same parameters at `i.stepBack l` have orders `raisedOrdersAtZero (-η₀)` and depths `d₀`,
-`d₀'`. Suppose `p ^ κ * E ^ t` kills the cokernel at `i` of the Tate dual side.
+signs `-ε` and `ε` (`FitsOppositeWindows`). At each letter `i.stepBack a` with `a < l`, suppose
+`ε = ρ` or the far windows fit inside the low window. Let `x`, `x'` at `i` be points over
+`p ^ e c`, `p ^ e c'` with orders `raisedOrdersAtZero (-η)` and depth `plainDepth t η l η₀`. Let
+`x₀`, `x₀'` over the same parameters at `i.stepBack l` have orders `raisedOrdersAtZero (-η₀)` and
+depths `d₀`, `d₀'`. Suppose `p ^ κ * E ^ t` kills the cokernel at `i` of the Tate dual side.
 
 If `ρ = 1`, the first side has a stop `q` and the second makes the safe move
 `φ ^ l • x₀' - x'`. If `ρ = -1`, the second side has a stop `q'` and the first makes the
@@ -880,10 +886,9 @@ safe move `φ ^ l • x₀ - x`. Safety means that `p ^ κ` times the pairing of
 Galois difference of the stop lies in the image of `W(𝔪^♭)`. -/
 lemma SidePairing.exists_stop_of_aligned_windows {ε : k.Letter → ℤˣ} {β : k.Letter → ℕ}
     {η η₀ V κ e l t : ℕ} {ρ : ℤˣ} (P : S.SidePairing S')
-    (hU : ∀ j : k.Letter, FitsWindows η (-ε j) (β j) V (S.jumpSet j))
-    (hU' : ∀ j : k.Letter, FitsWindows η (ε j) (β j) V (S'.jumpSet j))
+    (hU : ∀ j : k.Letter, FitsOppositeWindows η (ε j) (β j) V (S.jumpSet j) (S'.jumpSet j))
     (hl : 0 < l) (h_kill : P.tateDualSide.KillsCokernel i κ t)
-    (h_sign : ∀ a < l, ε (i.stepBack a) = ρ ∨ β (i.stepBack a) + V ≤ η) {c' : S'.paramLattice}
+    (h_sign : i.HasSignBefore ε β η V l ρ) {c' : S'.paramLattice}
     {d₀ d₀' : ℕ → ℤ → ℤ} {x₀ x : S.extensionLattice.Ambient} {x₀' x' : S'.extensionLattice.Ambient}
     (hx : x ∈ S.pointsOver c i e (raisedOrdersAtZero (-η)) (plainDepth t η l η₀))
     (hx' : x' ∈ S'.pointsOver c' i e (raisedOrdersAtZero (-η)) (plainDepth t η l η₀))
@@ -893,14 +898,14 @@ lemma SidePairing.exists_stop_of_aligned_windows {ε : k.Letter → ℤˣ} {β :
       ∃ q' ∈ S'.stopPoints c' i e η l, P.IsSafeMoveFst κ (φ ^ l • x₀ - x) q' := by
   obtain rfl | rfl := Int.units_eq_one_or ρ
   · have h_down (a : ℕ) (ha : a < l) : ∀ u ∈ S.jumpSet (i.stepBack a), u ≤ η :=
-      jump_le_of_fitsWindows (hU _) ((h_sign a ha).imp_left neg_inj.2)
+      jump_le_of_fitsWindows (hU _).1 ((h_sign a ha).imp_left neg_inj.2)
     have h_up (a : ℕ) (ha : a < l) : ∀ u ∈ S'.jumpSet (i.stepBack a), -η ≤ u :=
-      neg_le_jump_of_fitsWindows (hU' _) (h_sign a ha)
+      neg_le_jump_of_fitsWindows (hU _).2 (h_sign a ha)
     exact .inl (P.exists_mem_stopPoints_isSafeMoveSnd hl h_kill h_down h_up hx hx' hx₀')
   · have h_down (a : ℕ) (ha : a < l) : ∀ u ∈ S'.jumpSet (i.stepBack a), u ≤ η :=
-      jump_le_of_fitsWindows (hU' _) (h_sign a ha)
+      jump_le_of_fitsWindows (hU _).2 (h_sign a ha)
     have h_up (a : ℕ) (ha : a < l) : ∀ u ∈ S.jumpSet (i.stepBack a), -η ≤ u :=
-      neg_le_jump_of_fitsWindows (hU _) ((h_sign a ha).imp_left neg_eq_iff_eq_neg.2)
+      neg_le_jump_of_fitsWindows (hU _).1 ((h_sign a ha).imp_left neg_eq_iff_eq_neg.2)
     exact .inr (P.exists_mem_stopPoints_isSafeMoveFst hl h_kill h_down h_up hx' hx hx₀)
 
 end PairingSide

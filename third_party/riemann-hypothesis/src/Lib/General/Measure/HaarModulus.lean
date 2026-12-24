@@ -1,6 +1,7 @@
 module
 
 import TauCeti.MeasureTheory.Measure.Haar.DistribChar
+import TauCeti.MeasureTheory.Measure.Haar.DistribChar.Matrix
 public import Mathlib.MeasureTheory.Measure.Haar.DistribChar
 import Mathlib.RingTheory.Coalgebra.IsFrobenius
 import Mathlib.RingTheory.Henselian
@@ -47,10 +48,9 @@ Notions from other files:
 @[expose] public section
 
 /-!
-## Units along non-unital ring maps and invertible matrices from spanning sets
+## Units along non-unital ring maps
 
 `New.unitsMapNonUnital` maps units along a ring map that need not preserve 1.
-`New.exists_GL_col_mem_of_span` picks the columns of an invertible matrix from a spanning set.
 -/
 
 section NonUnitalUnits
@@ -64,20 +64,6 @@ def New.unitsMapNonUnital {K R : Type*} [Ring K] [Ring R] (f : K →ₙ+* R) : K
       map_one' := by simp
       -- with `a = x - 1` and `b = y - 1`: `(1 + f a) (1 + f b) = 1 + f (a + b + a b)`
       map_mul' := by noncomm_ring [← map_mul, ← map_add, implies_true] }
-
-open Matrix Module Basis Submodule
-
-/-- If a set `s` spans `n → K` over a field `K`, then some invertible matrix has all its columns
-in `s`. -/
-lemma New.exists_GL_col_mem_of_span {K n : Type*} [Field K] [Fintype n] [DecidableEq n]
-    (s : Set (n → K)) (h_span : ⊤ ≤ span K s) :
-    ∃ U : GL n K, ∀ i : n, U.val.col i ∈ s := by
-  -- take a basis chosen from `s`, reindexed by `n`, as the columns
-  let b : Basis n K (n → K) :=
-    (ofSpan h_span).reindex (indexEquiv (ofSpan h_span) (Pi.basisFun K n))
-  have h_unit : IsUnit (Matrix.of b)ᵀ := linearIndependent_col_iff_isUnit.1 b.linearIndependent
-  exact ⟨h_unit.unit, fun i ↦ ofSpan_subset h_span
-    (by simp [b, Function.swap_def])⟩
 
 end NonUnitalUnits
 
@@ -113,14 +99,16 @@ translations preserve the set `O`. -/]
 def HasStableLifts (π : Z →* G) (O : Set Z) : Prop :=
   ∀ h : G, ∃ g : Z, π g = h ∧ (∀ x : Z, g * x ∈ O ↔ x ∈ O) ∧ ∀ x : Z, x * g ∈ O ↔ x ∈ O
 
+variable (μ : Measure Z) [μ.IsMulLeftInvariant] [μ.IsMulRightInvariant]
+
 /-- Let `μ` be a bi-invariant measure on `Z`, `π : Z →* G` measurable, and `O` a measurable set
 preserved by the translations by suitable lifts of the elements of `G` (`New.HasStableLifts`). Then
 the pushforward of `μ.restrict O` gives every two-sided translate of a measurable set `S` the
 measure `μ (π ⁻¹' S ∩ O)`. -/
 @[to_additive]
-lemma map_restrict_apply_preimage_mul_mul (μ : Measure Z) [μ.IsMulLeftInvariant]
-    [μ.IsMulRightInvariant] {π : Z →* G} (hπ : Measurable π) {O : Set Z} (hO : MeasurableSet O)
-    (h_lift : HasStableLifts π O) (a b : G) {S : Set G} (hS : MeasurableSet S) :
+lemma map_restrict_apply_preimage_mul_mul {π : Z →* G} (hπ : Measurable π) {O : Set Z}
+    (hO : MeasurableSet O) (h_lift : HasStableLifts π O) (a b : G) {S : Set G}
+    (hS : MeasurableSet S) :
     (μ.restrict O).map π ((fun x : G ↦ a * x * b) ⁻¹' S) = μ (π ⁻¹' S ∩ O) := by
   -- Translate by lifts `g` of `a` and `g'` of `b`, which preserve `O` and `μ`.
   obtain ⟨g, rfl, hg_left, -⟩ := h_lift a
@@ -135,24 +123,22 @@ lemma map_restrict_apply_preimage_mul_mul (μ : Measure Z) [μ.IsMulLeftInvarian
 /-- Let `μ` be a bi-invariant measure on `Z`, `π : Z →* G` measurable, and `O` a measurable set
 with `New.HasStableLifts π O`. Then the pushforward of `μ.restrict O` is left invariant. -/
 @[to_additive]
-lemma isMulLeftInvariant_map_restrict (μ : Measure Z) [μ.IsMulLeftInvariant]
-    [μ.IsMulRightInvariant] {π : Z →* G} (hπ : Measurable π) {O : Set Z} (hO : MeasurableSet O)
-    (h_lift : HasStableLifts π O) : ((μ.restrict O).map π).IsMulLeftInvariant := by
+lemma isMulLeftInvariant_map_restrict {π : Z →* G} (hπ : Measurable π) {O : Set Z}
+    (hO : MeasurableSet O) (h_lift : HasStableLifts π O) :
+    ((μ.restrict O).map π).IsMulLeftInvariant := by
   refine (forall_measure_preimage_mul_iff _).1 fun a S hS ↦ ?_
   rw [map_apply hπ hS, restrict_apply' hO]
   simpa using map_restrict_apply_preimage_mul_mul μ hπ hO h_lift a 1 hS
 
-variable [MeasurableInv G]
+variable [MeasurableInv G] [SFinite μ] (η : Measure G) [SFinite η] [η.IsMulLeftInvariant]
 
 /-- Let `μ` be an s-finite bi-invariant measure on `Z`, `η` an s-finite left invariant measure on
 `G`, `π : Z →* G` measurable, `O` a measurable set with `New.HasStableLifts π O`, and `K`
 measurable in `G`. Then `η K` times the pushforward of `μ.restrict O` equals `μ (π ⁻¹' K ∩ O)`
 times `η.inv`, the image of `η` under inversion. -/
 @[to_additive measure_smul_map_restrict_eq_smul_neg]
-lemma measure_smul_map_restrict_eq_smul_inv (μ : Measure Z) [SFinite μ] [μ.IsMulLeftInvariant]
-    [μ.IsMulRightInvariant] (η : Measure G) [SFinite η] [η.IsMulLeftInvariant] {π : Z →* G}
-    (hπ : Measurable π) {O : Set Z} (hO : MeasurableSet O) (h_lift : HasStableLifts π O)
-    {K : Set G} (hK : MeasurableSet K) :
+lemma measure_smul_map_restrict_eq_smul_inv {π : Z →* G} (hπ : Measurable π) {O : Set Z}
+    (hO : MeasurableSet O) (h_lift : HasStableLifts π O) {K : Set G} (hK : MeasurableSet K) :
     η K • (μ.restrict O).map π = μ (π ⁻¹' K ∩ O) • η.inv := by
   -- The pushforward `ν` is left invariant and gives all right translates of `K` the same measure.
   set ν : Measure G := (μ.restrict O).map π
@@ -168,10 +154,8 @@ lemma measure_smul_map_restrict_eq_smul_inv (μ : Measure Z) [SFinite μ] [μ.Is
 `G`, `π : Z →* G` measurable, `O` a measurable set with `New.HasStableLifts π O`, and `K`
 measurable in `G`. Then `μ (π ⁻¹' K ∩ O)` times `η.inv`, the image of `η` under inversion, is left
 invariant. -/
-lemma isMulLeftInvariant_measure_smul_inv (μ : Measure Z) [SFinite μ] [μ.IsMulLeftInvariant]
-    [μ.IsMulRightInvariant] (η : Measure G) [SFinite η] [η.IsMulLeftInvariant] {π : Z →* G}
-    (hπ : Measurable π) {O : Set Z} (hO : MeasurableSet O) (h_lift : HasStableLifts π O)
-    {K : Set G} (hK : MeasurableSet K) :
+lemma isMulLeftInvariant_measure_smul_inv {π : Z →* G} (hπ : Measurable π) {O : Set Z}
+    (hO : MeasurableSet O) (h_lift : HasStableLifts π O) {K : Set G} (hK : MeasurableSet K) :
     (μ (π ⁻¹' K ∩ O) • η.inv).IsMulLeftInvariant := by
   rw [← measure_smul_map_restrict_eq_smul_inv μ η hπ hO h_lift hK]
   have := isMulLeftInvariant_map_restrict μ hπ hO h_lift
@@ -249,9 +233,11 @@ factor by which multiplication by `a` scales Haar measure on `R`; for a non-unit
 noncomputable def genIndex : MulChar R ℝ :=
   MulChar.ofUnitHom (NNReal.toRealHom.toMonoidHom.comp (distribHaarChar R)).toHomUnits⁻¹
 
+/-- The generalised index `genIndex a` of a unit `a` is the inverse Haar scaling factor. -/
 lemma genIndex_eq_inv_distribHaarChar (a : Rˣ) :
     genIndex (a : R) = (distribHaarChar R a : ℝ)⁻¹ := by simp [genIndex]
 
+/-- The generalised index `genIndex (a : R)` of a unit `a : Rˣ` is positive. -/
 lemma genIndex_pos (a : Rˣ) : 0 < genIndex (a : R) := by simp [genIndex, distribHaarChar_pos]
 
 /-- Let `L` be a compact open additive subgroup of `R` and `u` a unit. The generalised index
@@ -306,34 +292,22 @@ lemma genIndex_det_eq_one (hO_open : IsOpen (O : Set R)) (hO_compact : IsCompact
 lemma distribHaarChar_eq_one_of_mem_intGL (hO_open : IsOpen (O : Set R))
     (hO_compact : IsCompact (O : Set R)) {k : GL n R} (hk : k ∈ intGL n O) :
     distribHaarChar (n → R) k = 1 := by
-  -- `k` preserves the compact open subgroup `L` of vectors with entries in `O`, so both indices
-  -- in `inv_distribHaarChar_eq_relIndex_div` are `1`.
-  let L : AddSubgroup (n → R) := (intVectors O n).toAddSubgroup
-  have h_stab : k⁻¹ • L = L :=
-    AddSubgroup.ext fun v ↦ mem_inv_pointwise_smul_iff.trans (mulVec_mem_intVectors_iff hk)
-  have h_div : (distribHaarChar (n → R) k⁻¹ : ℝ)⁻¹ = (k⁻¹ • L).relIndex L / L.relIndex (k⁻¹ • L) :=
-    inv_distribHaarChar_eq_relIndex_div L (isOpen_intVectors hO_open)
-      (isCompact_pi_infinite fun _ ↦ hO_compact) k⁻¹
-  simpa [h_stab] using h_div
+  borelize R
+  -- `k` preserves the compact open lattice, so its finite positive Haar measure forces scale one.
+  refine distribHaarChar_eq_of_measure_smul_eq_mul
+    ((isOpen_intVectors hO_open).measure_ne_zero addHaar ⟨0, zero_mem (intVectors O n)⟩)
+    (isCompact_pi_infinite fun _ ↦ hO_compact).measure_ne_top ?_
+  have h_stab : k • (intVectors O n : Set (n → R)) = intVectors O n :=
+    Set.ext fun _ ↦ mem_smul_set_iff_inv_smul_mem.trans (mulVec_mem_intVectors_iff (inv_mem hk))
+  simp [h_stab]
 
 /-- The diagonal matrix `diagGL d` with unit entries `d i` scales Haar measure on `n → R` by the
 product of the factors by which the `d i` scale Haar measure on `R`. -/
 lemma distribHaarChar_diagGL (d : n → Rˣ) :
     distribHaarChar (n → R) (diagGL d) = ∏ i : n, distribHaarChar R (d i) := by
-  borelize R
-  obtain ⟨C⟩ : Nonempty (TopologicalSpace.PositiveCompacts R) := inferInstance
-  -- A diagonal matrix maps the box `B = C ^ n` to the product of the `d i • C`.
-  let B : Set (n → R) := univ.pi fun _ : n ↦ (C : Set R)
-  have h_box : diagGL d • B = univ.pi fun i : n ↦ d i • (C : Set R) :=
-    (image_congr' rfl fun x ↦ funext (Matrix.mulVec_diagonal _ x)).trans (piMap_image_univ_pi _ _)
-  -- Compare measures, for the product of the Haar measures that give `C` measure `1`.
-  let μ : Measure (n → R) := Measure.pi fun _ : n ↦ addHaarMeasure C
-  have h_left : μ (diagGL d • B) = distribHaarChar (n → R) (diagGL d) := by
-    simp [μ, B, ← distribHaarChar_mul, addHaarMeasure_self]
-  have h_right : μ (univ.pi fun i : n ↦ d i • (C : Set R)) =
-      (∏ i : n, distribHaarChar R (d i) : NNReal) := by
-    simp [μ, ← distribHaarChar_mul, addHaarMeasure_self]
-  rw [← coe_inj, ← h_left, h_box, h_right]
+  have hd : diagGL d = Matrix.GeneralLinearGroup.diagonal d :=
+    Units.ext ((coe_diagGL d).trans (Matrix.GeneralLinearGroup.coe_diagonal_apply d).symm)
+  simpa only [hd] using MeasureTheory.distribHaarChar_diagGL d
 
 /-- Let `R` be a locally compact Polish commutative ring with a compact open subring `O` satisfying
 `New.IsValuationPair` (any `a b : R` are `O`-multiples of `(1 - e) a + e b` for an idempotent `e`
@@ -381,11 +355,13 @@ variable {A : Type*} [CommRing A] {R : Subring A} {n : Type*} [Fintype n] [Decid
 
 /-! ### Integral matrices -/
 
+/-- The determinant of an integral matrix over `R` lies in `R`. -/
 lemma IsIntMatrix.det_mem {M : Matrix n n A} (hM : IsIntMatrix R M) : M.det ∈ R := by
   let N : Matrix n n R := fun i j ↦ ⟨M i j, hM i j⟩
   have h_det : N.det = M.det := R.subtype.map_det N
   simp [← h_det]
 
+/-- The adjugate matrix of an integral matrix is integral. -/
 lemma IsIntMatrix.adjugate {M : Matrix n n A} (hM : IsIntMatrix R M) :
     IsIntMatrix R M.adjugate := by
   let N : Matrix n n R := fun i j ↦ ⟨M i j, hM i j⟩

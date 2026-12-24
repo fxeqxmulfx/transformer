@@ -4,6 +4,7 @@ import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Dynamics.Ergodic.Action.Regular
 import Mathlib.MeasureTheory.SpecificCodomains.WithLp
 import TauCeti.MeasureTheory.Integral.Pi
+import TauCeti.MeasureTheory.Measure.Count.Basic
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
 public import Lib.DiscreteSeries.Bessel.UnipotentHaarMeasure
@@ -134,7 +135,7 @@ lemma besselFn_mul_of_mem_classUnipotent {c : S.Classes} (u : S.classUnipotent c
     S.besselFn side (S.ratToInf u * y) = S.besselFn side y := by
   -- `besselFn` changes by the inverse of `unipotentChar`. The conjugate of `u` by the
   -- representative of `c` lies in `S.principalLevel`, so the character has at `u` its value at `1`.
-  obtain ⟨hu_besselU, hu_level⟩ := u.property
+  obtain ⟨hu_besselU, _⟩ := u.property
   have h_char : S.unipotentChar (S.ratToFin u) = 1 := by
     simp_all [unipotentChar_eq_of_mem_principalLevel (one_mem _) _ c.out]
   simp [besselFn_ratToInf_mul hu_besselU, h_char]
@@ -154,7 +155,7 @@ lemma besselKernel_besselU_mul {u u' : (S.ratMiddle E).G} (hu : u ∈ besselU) (
   ext p
   have h_arg : (S.ratToInf (u * γ * u'⁻¹))⁻¹ * (S.ratToInf u * y) =
       S.ratToInf u' * ((S.ratToInf γ)⁻¹ * y) := by
-    simp [mul_assoc]
+    simp [S.ratToInf.map_mul, S.ratToInf.map_inv, mul_assoc]
   have h_conj : starRingEnd ℂ (S.unipotentChar (S.ratToFin u')) =
       (S.unipotentChar (S.ratToFin u'))⁻¹ := by simp [unipotentChar, ← inv_eq_conj]
   simp only [besselKernel, PiLp.smul_apply, h_arg, besselFn_ratToInf_mul hu,
@@ -166,7 +167,7 @@ lemma besselKernel_besselU_mul {u u' : (S.ratMiddle E).G} (hu : u ∈ besselU) (
 (`FixesLeft`). Then the integral of the cutoff `S.classCutoff c y` of the class `c` times
 `∏ v, w v (y v)` is the covolume `S.unipotentCovolume` times the product of the integrals of the
 `w v` for the quotient measure `besselQuotMeasure` on `𝖴 \ G₁`. -/
-lemma lintegral_classCutoff_mul_prod [HasPrimitiveRoot5040 E] [S.IsAdmissible]
+lemma lintegral_classCutoff_mul_prod [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
     {w : InfinitePlace E → 𝔰.G₁ → ℝ≥0∞} (hw_meas : ∀ v : InfinitePlace E, Measurable (w v))
     (hw_inv : ∀ v : InfinitePlace E, besselU.FixesLeft (w v)) (c : S.Classes) :
     ∫⁻ y : InfinitePlace E → 𝔰.G₁, S.classCutoff c y * ∏ v : InfinitePlace E, w v (y v) =
@@ -174,6 +175,8 @@ lemma lintegral_classCutoff_mul_prod [HasPrimitiveRoot5040 E] [S.IsAdmissible]
         ∏ v : InfinitePlace E, ∫⁻ y : 𝔰.G₁, w v y ∂besselQuotMeasure := by
   -- Unfold `y = u * x` with `u` in the product of the groups `besselU`: the factors `w v` do not
   -- see `u`, and the integral of `S.classCutoff c` over `u` is `S.unipotentCovolume`.
+  -- Cache `SFinite` on `Measure.pi` so the `calc` steps below do not repeat fallback searches.
+  have : SFinite (Measure.pi fun _ : InfinitePlace E ↦ 𝔰.besselHaar) := instSFiniteOfSigmaFinite
   calc
     _ = ∫⁻ x, (∫⁻ u, S.classCutoff c (fun v ↦ ((u v).val : 𝔰.G₁) * x v)
           ∂(Measure.pi fun _ : InfinitePlace E ↦ 𝔰.besselHaar)) *
@@ -186,11 +189,11 @@ lemma lintegral_classCutoff_mul_prod [HasPrimitiveRoot5040 E] [S.IsAdmissible]
       exact lintegral_const_mul' _ _ ofReal_ne_top
     _ = _ := by rw [TauCeti.lintegral_fintype_prod_eq_prod _ hw_meas]
 
-/-- Summation by layers. Let `u ≥ 1` and `K ≥ 0`. If the points with `u p ≤ R` have total weight at
+/-- Summation by layers. Let `u ≥ 1`. If the points with `u p ≤ R` have total weight at
 most `(K R ^ e) ^ d` for all `R ≥ 1`, then the weighted sum of `u p ^ (-i)` is at most `2 K ^ d` as
 soon as `2 e d < i`. -/
 lemma tsum_mul_inv_pow_le_of_layers {α : Type*} {w : α → ℝ≥0∞} {u : α → ℝ} {K : ℝ} {e d i : ℕ}
-    (hu : ∀ p : α, 1 ≤ u p) (hK : 0 ≤ K)
+    (hu : ∀ p : α, 1 ≤ u p)
     (h_count : ∀ R ≥ (1 : ℝ), ∑' p : α, {p : α | u p ≤ R}.indicator w p ≤ .ofReal ((K * R ^ e) ^ d))
     (hi : 2 * (e * d) < i) :
     ∑' p : α, w p * .ofReal ((u p)⁻¹ ^ i) ≤ .ofReal (2 * K ^ d) := by
@@ -198,7 +201,6 @@ lemma tsum_mul_inv_pow_le_of_layers {α : Type*} {w : α → ℝ≥0∞} {u : α
   let : MeasurableSpace α := ⊤
   let μ : Measure α := Measure.count.withDensity w
   have hi_real : 2 * ((e : ℝ) * d) < i := mod_cast hi
-  have h_ed : 0 ≤ (e : ℝ) * d := by positivity
   have h_vol (R : ℝ) (hR : R ≥ 1) : μ {p | u p ≤ R} ≤ .ofReal ((K * R ^ e) ^ d) * 1 := by
     rw [withDensity_apply _ MeasurableSpace.measurableSet_top,
       ← lintegral_indicator MeasurableSpace.measurableSet_top, lintegral_count, mul_one]
@@ -209,7 +211,7 @@ lemma tsum_mul_inv_pow_le_of_layers {α : Type*} {w : α → ℝ≥0∞} {u : α
         lintegral_count]
       simp only [Pi.mul_apply, Real.rpow_neg (zero_le_one.trans (hu _)), Real.rpow_natCast, inv_pow]
     _ ≤ .ofReal (K ^ d * 2) * 1 :=
-      lintegral_rpow_neg_le_of_measure_sublevel_le measurable_from_top hu hK h_vol (by linarith)
+      lintegral_rpow_neg_le_of_measure_sublevel_le hu h_vol (by linarith)
         (by linarith)
     _ = .ofReal (2 * K ^ d) := by rw [mul_one, mul_comm]
 
@@ -238,7 +240,7 @@ finite group `S.ResidueGL`. Write `γ⁻¹ y` for `(S.ratToInf γ)⁻¹ * y`. Ov
 `S.scaledBesselLengthProd (γ⁻¹ y) ^ (-(r ^ 3 * f))` adds up to at most `2 b ^ (12 n ^ 3 r f)`. Here
 `b = S.b` is the real size parameter of `S`, `f` is the number of infinite places, `n = ϱ + 1` and
 `r` is the rank of `G₁`. -/
-lemma tsum_classCutoff_mul_inv_pow_le [HasPrimitiveRoot5040 E] [S.IsAdmissible]
+lemma tsum_classCutoff_mul_inv_pow_le [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
     (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL) (y : InfinitePlace E → 𝔰.G₁) :
     ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)), S.classCutoff d ((S.ratToInf γ)⁻¹ * y) *
         .ofReal ((S.scaledBesselLengthProd ((S.ratToInf γ)⁻¹ * y))⁻¹ ^ (𝔰.r ^ 3 * numInfPlaces E)) ≤
@@ -283,8 +285,7 @@ lemma tsum_classCutoff_mul_inv_pow_le [HasPrimitiveRoot5040 E] [S.IsAdmissible]
         .ofReal ((S.scaledBesselLengthProd (z p))⁻¹ ^ (𝔰.r ^ 3 * numInfPlaces E)) :=
       (tsum_sigma' _).symm
     _ ≤ .ofReal (2 * (S.b ^ (6 * 𝔰.n ^ 2)) ^ (2 * 𝔰.n * 𝔰.r * numInfPlaces E)) :=
-      tsum_mul_inv_pow_le_of_layers (fun p ↦ one_le_scaledBesselLengthProd (z p)) (by positivity)
-        h_count h_exp
+      tsum_mul_inv_pow_le_of_layers (fun p ↦ one_le_scaledBesselLengthProd (z p)) h_count h_exp
     _ = _ := by rw [← pow_mul]; ring_nf
 
 /-- Let `besselKernel γ y` be the tensor `besselFn(y) ⊗ besselFn(γ⁻¹ y)^*` of Bessel functions.
@@ -300,18 +301,17 @@ lemma le_scaledBesselLengthProd_mul {γ : S.G E} {y : InfinitePlace E → 𝔰.G
       (S.besselSystem v).besselFn .cut (z v) = (S.besselSystem v).besselFn .full (z v) := by
     by_contra h_cut
     have h_size : S.b ≤ scaledBesselLength (z v) S.b :=
-      le_scaledBesselLength (by linarith [S.thousand_le_b])
-        ((S.besselSystem v).isCutPair.lt_besselLength_of_ne _ h_cut)
+      le_scaledBesselLength two_le_b ((S.besselSystem v).isCutPair.lt_besselLength_of_ne _ h_cut)
     exact hz (h_size.trans (scaledBesselLength_le_scaledBesselLengthProd z v))
   have h_one_y : 1 ≤ S.scaledBesselLengthProd y := one_le_scaledBesselLengthProd y
   have h_one_z : 1 ≤ S.scaledBesselLengthProd ((S.ratToInf γ)⁻¹ * y) :=
     one_le_scaledBesselLengthProd _
   have h_left : ∀ v,
       (S.besselSystem v).besselFn .cut (y v) = (S.besselSystem v).besselFn .full (y v) :=
-    h_eq y fun h ↦ h_near (h.trans (le_mul_of_one_le_right (by linarith) h_one_z))
+    h_eq y fun h ↦ h_near (h.trans (le_mul_of_one_le_right (zero_le_one.trans h_one_y) h_one_z))
   have h_right : ∀ v, (S.besselSystem v).besselFn .cut (((S.ratToInf γ)⁻¹ * y) v) =
       (S.besselSystem v).besselFn .full (((S.ratToInf γ)⁻¹ * y) v) :=
-    h_eq _ fun h ↦ h_near (h.trans (le_mul_of_one_le_left (by linarith) h_one_y))
+    h_eq _ fun h ↦ h_near (h.trans (le_mul_of_one_le_left (zero_le_one.trans h_one_z) h_one_y))
   -- For the full kernel this gives equality; for the cut kernel there is nothing to prove.
   cases side with
   | full => exact h_ne (by simp only [besselKernel, besselFn, h_left, h_right])
@@ -321,6 +321,22 @@ section Majorant
 
 variable {w : InfinitePlace E → 𝔰.G₁ → ℝ≥0∞} {a : InfinitePlace E → ℝ≥0∞}
 
+/-- The gain factor `b ^ (2 r³ f)` in `ℝ≥0∞` paid by cutting the Bessel kernel. -/
+private noncomputable abbrev cutGain : ℝ≥0∞ :=
+  .ofReal (S.b ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)))
+
+/-- The decay majorant
+`(∏ v, w v (y v)) * ((∏ v, a v) * (scaledBesselLengthProd (γ⁻¹ y)) ^ (-r³ f))`
+bounding the cut-error kernel at `(γ, y)`. -/
+private noncomputable abbrev cutMajorant (w : InfinitePlace E → 𝔰.G₁ → ℝ≥0∞)
+    (a : InfinitePlace E → ℝ≥0∞) (γ : S.G E) (y : InfinitePlace E → 𝔰.G₁) : ℝ≥0∞ :=
+  (∏ v, w v (y v)) * ((∏ v, a v) *
+    .ofReal ((S.scaledBesselLengthProd ((S.ratToInf γ)⁻¹ * y))⁻¹ ^ (𝔰.r ^ 3 * numInfPlaces E)))
+
+variable (hw : ∀ v : InfinitePlace E,
+  IsDecayMajorant S.b (numInfPlaces E) (S.besselSystem v).besselFn (w v) (a v))
+include hw
+
 /-- Let `hw` say that at each infinite place `v` the function `w v` is a decay majorant
 (`IsDecayMajorant`, with constants `S.b` and `a v`) of the Bessel functions
 `(S.besselSystem v).besselFn`. That is, `w v` bounds their norms times the scaled length
@@ -328,10 +344,7 @@ variable {w : InfinitePlace E → 𝔰.G₁ → ℝ≥0∞} {a : InfinitePlace E
 is the rank of `G₁` and `f = numInfPlaces E`. Then for every `y`, the product over `v` of the norms
 `‖besselFn side (y v)‖`, times `scaledBesselLengthProd y` to the power
 `r ^ 3 * f + 2 * (r ^ 3 * f)`, is at most the product over `v` of `w v (y v)`. -/
-lemma pow_mul_pow_mul_prod_enorm_le
-    (hw : ∀ v : InfinitePlace E,
-      IsDecayMajorant S.b (numInfPlaces E) (S.besselSystem v).besselFn (w v) (a v))
-    (y : InfinitePlace E → 𝔰.G₁) :
+lemma pow_mul_pow_mul_prod_enorm_le (y : InfinitePlace E → 𝔰.G₁) :
     ENNReal.ofReal (S.scaledBesselLengthProd y) ^ (𝔰.r ^ 3 * numInfPlaces E) *
       (ENNReal.ofReal (S.scaledBesselLengthProd y) ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)) *
         ∏ v : InfinitePlace E, ‖(S.besselSystem v).besselFn side (y v)‖ₑ) ≤
@@ -351,10 +364,7 @@ Bessel functions: it bounds their norm times the scaled length to the power `3 *
 `r` is the rank of `G₁` and `f` the number of infinite places. Then the product over the places of
 the norms, times the product `scaledBesselLengthProd` of the scaled lengths to the power
 `2 * (r ^ 3 * f)`, is at most the product of the `w v`. -/
-lemma pow_mul_prod_enorm_le_majorant
-    (hw : ∀ v : InfinitePlace E,
-      IsDecayMajorant S.b (numInfPlaces E) (S.besselSystem v).besselFn (w v) (a v))
-    (y : InfinitePlace E → 𝔰.G₁) :
+lemma pow_mul_prod_enorm_le_majorant (y : InfinitePlace E → 𝔰.G₁) :
     ENNReal.ofReal (S.scaledBesselLengthProd y) ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)) *
       ∏ v : InfinitePlace E, ‖(S.besselSystem v).besselFn side (y v)‖ₑ ≤
       ∏ v : InfinitePlace E, w v (y v) := by
@@ -367,10 +377,7 @@ to the power `3 * r ^ 3 * f`, where `r` is the rank of `G₁` and `f` the number
 Then the product of the norms, times the product `scaledBesselLengthProd` of the scaled lengths to
 the power `2 * (r ^ 3 * f)`, is at most the product of the `a v` times `scaledBesselLengthProd` to
 the power `-(r ^ 3 * f)`. -/
-lemma pow_mul_prod_enorm_le_bound
-    (hw : ∀ v : InfinitePlace E,
-      IsDecayMajorant S.b (numInfPlaces E) (S.besselSystem v).besselFn (w v) (a v))
-    (y : InfinitePlace E → 𝔰.G₁) :
+lemma pow_mul_prod_enorm_le_bound (y : InfinitePlace E → 𝔰.G₁) :
     ENNReal.ofReal (S.scaledBesselLengthProd y) ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)) *
         ∏ v : InfinitePlace E, ‖(S.besselSystem v).besselFn side (y v)‖ₑ ≤
       (∏ v : InfinitePlace E, a v) *
@@ -391,10 +398,7 @@ most `2 * b ^ (-(2 * (r ^ 3 * f)))` times the product of the `w v` at `y`, the p
 and the product of the scaled lengths of `γ⁻¹ y` (`scaledBesselLengthProd`) to the power
 `-(r ^ 3 * f)`. Here `b = S.b`, `n = ϱ + 1`, `r` is the rank of `G₁` and `f` the number of infinite
 places. -/
-lemma enorm_besselKernel_sub_cut_le
-    (hw : ∀ v : InfinitePlace E,
-      IsDecayMajorant S.b (numInfPlaces E) (S.besselSystem v).besselFn (w v) (a v))
-    (γ : S.G E) (y : InfinitePlace E → 𝔰.G₁) :
+lemma enorm_besselKernel_sub_cut_le (γ : S.G E) (y : InfinitePlace E → 𝔰.G₁) :
     ‖S.besselKernel side γ y - S.besselKernel .cut γ y‖ₑ ≤
       (ENNReal.ofReal (S.b ^ (2 * (𝔰.r ^ 3 * numInfPlaces E))))⁻¹ *
         (2 * ((∏ v : InfinitePlace E, w v (y v)) * ((∏ v : InfinitePlace E, a v) *
@@ -404,10 +408,9 @@ lemma enorm_besselKernel_sub_cut_le
   · simp [h_eq]
   have hb : 0 < S.b := one_pos.trans_le S.one_le_b
   set z : InfinitePlace E → 𝔰.G₁ := (S.ratToInf γ)⁻¹ * y
-  let gain : ℝ≥0∞ := .ofReal (S.b ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)))
   -- The cut acts at one of the two points, so the spare powers of the scaled lengths pay for the
   -- gain.
-  have h_gain : gain ≤ ENNReal.ofReal (S.scaledBesselLengthProd y) ^
+  have h_gain : S.cutGain ≤ ENNReal.ofReal (S.scaledBesselLengthProd y) ^
     (2 * (𝔰.r ^ 3 * numInfPlaces E)) *
       ENNReal.ofReal (S.scaledBesselLengthProd z) ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)) := by
     have h_far : S.b ≤ S.scaledBesselLengthProd y * S.scaledBesselLengthProd z :=
@@ -415,8 +418,7 @@ lemma enorm_besselKernel_sub_cut_le
     rw [← mul_pow, ← ofReal_mul (zero_le_one.trans (one_le_scaledBesselLengthProd y)),
       ← ofReal_pow (hb.le.trans h_far)]
     exact ofReal_le_ofReal (pow_le_pow_left₀ hb.le h_far _)
-  have h_kernel (τ : FullOrCut) : gain * ‖S.besselKernel τ γ y‖ₑ ≤ (∏ v, w v (y v)) *
-      ((∏ v, a v) * .ofReal ((S.scaledBesselLengthProd z)⁻¹ ^ (𝔰.r ^ 3 * numInfPlaces E))) := by
+  have h_kernel (τ : FullOrCut) : S.cutGain * ‖S.besselKernel τ γ y‖ₑ ≤ S.cutMajorant w a γ y := by
     grw [h_gain, enorm_besselKernel, mul_mul_mul_comm, pow_mul_prod_enorm_le_majorant hw,
       pow_mul_prod_enorm_le_bound hw]
   rw [← mul_le_iff_le_inv (by positivity) ofReal_ne_top]
@@ -431,6 +433,7 @@ losses in the tail bound plus the saving k³ f is at most the gain 2 r³ f. -/
 lemma cut_exponent_le {n r k f : ℕ} (hk : 12 * n ^ 3 + 500 ≤ k) (hr : k + 1 ≤ r) (hf : 1 ≤ f) :
     12 * n ^ 3 * r * f + 1 + 400 * r ^ 2 * f + 2 * k * f + k ^ 3 * f ≤ 2 * (r ^ 3 * f) := by
   have h_count : 12 * n ^ 3 * r ≤ r ^ 2 := by grw [sq, show 12 * n ^ 3 ≤ r by lia]
+  -- Compare with (k + 1) ^ 2, which is at most r ^ 2 by the rank bound.
   have h_dim : 2 * k + 1 ≤ r ^ 2 := by nlinarith
   have h_small : 402 * r ^ 2 ≤ r ^ 3 := by grw [pow_succ' r 2, show 402 ≤ r by lia]
   have h_cube : k ^ 3 ≤ r ^ 3 := Nat.pow_le_pow_left (by lia) 3
@@ -445,7 +448,7 @@ rational elements. Sum, over all classes `d` and all `γ ∈ T` that are terms o
 `γ⁻¹ y` (`scaledBesselLengthProd`) to the power `-(r ^ 3 * f)`. The sum is at most
 `A * 2 b ^ (12 n ^ 3 r f)`. Here `b = S.b` is the size parameter of `S`, `f` is the number of
 infinite places, `n = ϱ + 1` and `r` is the rank of the hermitian space of `G₁`. -/
-lemma tsum_classCutoff_mul_const_mul_inv_pow_le [HasPrimitiveRoot5040 E]
+lemma tsum_classCutoff_mul_const_mul_inv_pow_le [HasEnoughRootsOfUnity E 5040]
     (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL) (A : ℝ≥0∞) (y : InfinitePlace E → 𝔰.G₁) :
     ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)), S.classCutoff d ((S.ratToInf γ)⁻¹ * y) *
         (A * .ofReal ((S.scaledBesselLengthProd ((S.ratToInf γ)⁻¹ * y))⁻¹ ^
@@ -464,7 +467,7 @@ and `scaledBesselLengthProd (γ⁻¹ y)` to the power `-(r ^ 3 * f)` is at most 
 f) * b ^ (400 r ^ 2 f) * card S.BesselCoord`. Here `β_c = S.classCutoff c`,
 `ν = S.unipotentCovolume`, `b` is the size parameter of `S`, `f` is the number of infinite places,
 `n = ϱ + 1` and `r` is the rank of `G₁`. -/
-lemma tsum_lintegral_classCutoff_mul_majorant_le [HasPrimitiveRoot5040 E]
+lemma tsum_lintegral_classCutoff_mul_majorant_le [HasEnoughRootsOfUnity E 5040]
     (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL)
     {w : InfinitePlace E → 𝔰.G₁ → ℝ≥0∞} {a : InfinitePlace E → ℝ≥0∞}
     (hw : ∀ v : InfinitePlace E,
@@ -546,7 +549,7 @@ lemma le_scaledBesselLengthProd_pow_mul (y : InfinitePlace E → 𝔰.G₁) (i :
     x ≤ ENNReal.ofReal (S.scaledBesselLengthProd y) ^ i * x :=
   le_mul_of_one_le_left' (one_le_pow₀ (one_le_ofReal.2 (one_le_scaledBesselLengthProd y)))
 
-variable [HasPrimitiveRoot5040 E]
+variable [HasEnoughRootsOfUnity E 5040]
 
 /-- Let the CM field `E` contain a primitive 5040th root of unity, and let the data `S` satisfy the
 standing hypotheses `IsAdmissible`. Let `d` run over all classes and `γ` over the elements of `T`
@@ -554,7 +557,7 @@ that are terms over `(c, s, d)`. Then the sum of `β_d(γ⁻¹ y) ∏_v ‖W_v((
 finite constant `C` that does not depend on the point `y` of G_∞, the product of one copy of `G₁`
 for each infinite place `v`. -/
 theorem exists_tsum_classCutoff_mul_prod_enorm_le {E : Type} [Field E] [CMType E]
-    [HasPrimitiveRoot5040 E] {𝔰 : Shape} {S : Filling E 𝔰} {side : FullOrCut} [S.IsAdmissible]
+    [HasEnoughRootsOfUnity E 5040] {𝔰 : Shape} {S : Filling E 𝔰} {side : FullOrCut} [S.IsAdmissible]
     (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL) :
     ∃ C : NNReal, ∀ y : InfinitePlace E → 𝔰.G₁,
       ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)),
@@ -598,6 +601,13 @@ theorem tsum_amplitudeMajorant_lt_top (T : Set (S.G E)) (c : S.Classes) (s : S.R
     ((le_scaledBesselLengthProd_pow_mul y _ _).trans (pow_mul_prod_enorm_le_majorant hw y))
     ((le_scaledBesselLengthProd_pow_mul _ _ _).trans (pow_mul_prod_enorm_le_bound hw _)))
 
+/-- Let `S` be admissible. For a fixed class `c'`, the sum over the elements `γ` of `T` that are
+terms over `(c, s, c')` of the majorants `S.amplitudeMajorant side c c' γ` is finite. -/
+theorem tsum_amplitudeMajorant_class_lt_top (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL)
+    (c' : S.Classes) :
+    ∑' γ : ↥(T ∩ S.termsOver c s c'), S.amplitudeMajorant side c c' γ < ∞ :=
+  (le_tsum _ c').trans_lt (tsum_amplitudeMajorant_lt_top T c s)
+
 /-- Let `S` be admissible, let `d` run over all classes and `γ` over the elements of `T` that are
 terms over `(c, s, d)`. The kernel `besselKernel side γ y` is `W(y) ⊗ W(γ⁻¹ y)^*`. The sum of the
 integrals of `β_c(y) β_d(γ⁻¹ y)` times the norm of the difference between this kernel and the one
@@ -611,20 +621,16 @@ theorem tsum_lintegral_enorm_besselKernel_sub_cut_le (T : Set (S.G E)) (c : S.Cl
         ‖S.besselKernel side γ y - S.besselKernel .cut γ y‖ₑ ≤
       .ofReal (S.unipotentCovolume * (S.b ^ (𝔰.k ^ 3 * numInfPlaces E))⁻¹ / 2) := by
   choose w a hw using fun v : InfinitePlace E ↦ (S.besselSystem v).isCutPair.exists_majorant
-  let gain : ℝ≥0∞ := .ofReal (S.b ^ (2 * (𝔰.r ^ 3 * numInfPlaces E)))
   have hb : 1 ≤ S.b := S.one_le_b
-  have h_gain_fin : gain⁻¹ ≠ ∞ := inv_ne_top.2 (by positivity)
-  let majorant (γ : S.G E) (y : InfinitePlace E → 𝔰.G₁) : ℝ≥0∞ :=
-    (∏ v, w v (y v)) * ((∏ v, a v) * .ofReal
-      ((S.scaledBesselLengthProd ((S.ratToInf γ)⁻¹ * y))⁻¹ ^ (𝔰.r ^ 3 * numInfPlaces E)))
   calc
     _ ≤ ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)), ∫⁻ y, S.classCutoff c y *
-          S.classCutoff d ((S.ratToInf γ)⁻¹ * y) * (gain⁻¹ * (2 * majorant γ y)) := by
+          S.classCutoff d ((S.ratToInf γ)⁻¹ * y) * (S.cutGain⁻¹ * (2 * S.cutMajorant w a γ y)) := by
       grw [enorm_besselKernel_sub_cut_le hw]
-    _ = gain⁻¹ * 2 * ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)),
-          ∫⁻ y, S.classCutoff c y * S.classCutoff d ((S.ratToInf γ)⁻¹ * y) * majorant γ y := by
-      simp (disch := finiteness) only [← mul_assoc gain⁻¹, mul_left_comm _ (gain⁻¹ * _),
-        lintegral_const_mul', ENNReal.tsum_mul_left]
+    _ = S.cutGain⁻¹ * 2 * ∑' (d : S.Classes) (γ : ↥(T ∩ S.termsOver c s d)),
+          ∫⁻ y, S.classCutoff c y * S.classCutoff d ((S.ratToInf γ)⁻¹ * y) *
+            S.cutMajorant w a γ y := by
+      simp (disch := finiteness) only [← mul_assoc S.cutGain⁻¹,
+        mul_left_comm _ (S.cutGain⁻¹ * _), lintegral_const_mul', ENNReal.tsum_mul_left]
     _ ≤ _ := (mul_le_mul_right (tsum_lintegral_classCutoff_mul_majorant_le T c s hw) _).trans
       inv_pow_mul_unipotentCovolume_mul_card_le
 
@@ -633,11 +639,11 @@ lemma summable_amplitude (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL) (c'
     Summable fun γ : ↥(T ∩ S.termsOver c s c') ↦ S.amplitude side c c' γ := by
   refine .of_eNorm (ne_of_lt ?_)
   grw [enorm_amplitude_le]
-  exact (le_tsum _ c').trans_lt (tsum_amplitudeMajorant_lt_top T c s)
+  exact tsum_amplitudeMajorant_class_lt_top T c s c'
 
 variable {T : Set (S.G E)}
 
-omit [HasPrimitiveRoot5040 E] [S.IsAdmissible] in
+omit [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] in
 /-- If `σ` is a term over `(c, t, c₁)` and `σ'` one over `(c', t', c₁')`, then `γ` is a term over
 `(c₁, s, c₁')` if and only if `σ γ σ'⁻¹` is one over `(c, t s t'⁻¹, c')`. -/
 lemma mem_termsOver_iff_mul_mul_inv_mem {c c₁ c' c₁' : S.Classes} {t t' s : S.ResidueGL}
@@ -679,7 +685,7 @@ lemma integral_classCutoff_eq_unipotentCovolume (c : S.Classes) (x : InfinitePla
 
 /-! ### Change of weight and moving blocks -/
 
-omit [HasPrimitiveRoot5040 E] [S.IsAdmissible] in
+omit [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] in
 /-- Let `S` be a filling of shape `𝔰` over the CM field `E`. For stable `T`, the set of terms of `T`
 over `(c, s, c')` is stable under `γ ↦ u γ u'⁻¹` for `u` in `S.classUnipotent c` and `u'` in
 `S.classUnipotent c'`. -/
@@ -688,7 +694,7 @@ lemma mul_mul_inv_mem_inter_termsOver (hT : S.IsStable T) {c : S.Classes} {s : S
     (hγ_mem : γ ∈ T ∩ S.termsOver c s c') : u.val * γ * u'.val⁻¹ ∈ T ∩ S.termsOver c s c' := by
   obtain ⟨hu, hu_over⟩ := u.property
   obtain ⟨hu', hu'_over⟩ := (u'⁻¹).property
-  exact ⟨by simpa using (hT u.val⁻¹ (inv_mem hu) u'.val⁻¹ hu' γ).2 hγ_mem.1,
+  exact ⟨(hT u.val⁻¹ (inv_mem hu) u'.val⁻¹ hu' γ).2 hγ_mem.1,
     by simpa using termsOver.mul (termsOver.mul hu_over hγ_mem.2) hu'_over⟩
 
 /-- Let the group `H`, with an s-finite inversion invariant measure `η`, act measurably on `Z` and
@@ -739,31 +745,38 @@ lemma hasSum_amplitudeSum_of_cutoff (hT : S.IsStable T) (c : S.Classes) (s : S.R
   let Δ : Type := S.classUnipotent c × S.classUnipotent c'
   let Y : Type := InfinitePlace E → 𝔰.G₁
   let : MeasurableSpace (S.G E) := ⊤
-  let : MulAction Δ X :=
+  let actX : MulAction Δ X :=
     { smul u γ := ⟨u.1 * γ * u.2⁻¹, mul_mul_inv_mem_inter_termsOver hT u.1 u.2 γ.property⟩
       one_smul := by simp [HSMul.hSMul, Δ]
       mul_smul := by simp [HSMul.hSMul, Δ, mul_assoc] }
+  -- Cache `SMul Δ X` locally to avoid repeated fallback typeclass searches below.
+  let : SMul Δ X := actX.toSMul
   -- The first component of `u` acts on `y` by left translation.
   let action : MulAction Δ Y := .compHom _ ((S.ratToInf.domRestrict _).comp (.fst _ _))
   let : SMul Δ Y := action.toSMul
   let ρ : Measure (X × Y) := Measure.count.prod volume
   have preserving (u : Δ) : MeasurePreserving (u • ·) ρ ρ :=
-    (measurePreserving_count (MulAction.toPerm u)).prod (measurePreserving_mul_left ..)
+    ((MulAction.toPerm u).measurePreserving_count).prod (measurePreserving_mul_left ..)
   have : MeasurableSMul₂ Δ (X × Y) :=
     ⟨measurable_from_prod_countable_right fun u ↦ (preserving u).measurable⟩
   have : SMulInvariantMeasure Δ (X × Y) ρ :=
     ((smulInvariantMeasure_tfae Δ ρ).out 7 1).1 preserving
+  -- Cache `SFinite ρ` locally so the Fubini and cutoff steps below do not re-search it.
+  have : SFinite ρ := Measure.prod.instSFinite
   let kernel (τ : FullOrCut) (p : X × Y) : EuclideanSpace ℂ (S.BesselCoord × S.BesselCoord) :=
     S.besselKernel τ p.1 p.2
   have kernel_smul (τ : FullOrCut) (u : Δ) (p : X × Y) : kernel τ (u • p) = kernel τ p := by
-    simp +zetaDelta [besselKernel, HSMul.hSMul, besselFn_mul_of_mem_classUnipotent, mul_assoc,
-      SMul.smul]
-  have kernel_meas (τ : FullOrCut) : Measurable (kernel τ) := by fun_prop [besselKernel]
+    simp +zetaDelta [besselKernel, HSMul.hSMul, S.ratToInf.map_mul, S.ratToInf.map_inv,
+      besselFn_mul_of_mem_classUnipotent, mul_assoc, SMul.smul]
+  have kernel_meas (τ : FullOrCut) : Measurable (kernel τ) :=
+    measurable_from_prod_countable_right fun _ ↦ by
+      dsimp only [kernel]; exact continuous_besselKernel.measurable
   let β₀ (p : X × Y) : ℝ≥0∞ := S.classCutoff c p.2 * S.classCutoff c' ((S.ratToInf p.1)⁻¹ * p.2)
   have β₀_cutoff : IsCutoff (count : Measure Δ) β₀ := by
     refine ⟨by fun_prop, fun p ↦ ?_⟩
-    simp +zetaDelta [HSMul.hSMul, tsum_classCutoff_eq_one, mul_assoc, lintegral_count,
-      tsum_prod', ENNReal.tsum_mul_left, SMul.smul]
+    simp +zetaDelta [HSMul.hSMul, S.ratToInf.map_mul, S.ratToInf.map_inv,
+      tsum_classCutoff_eq_one, mul_assoc, lintegral_count, tsum_prod', ENNReal.tsum_mul_left,
+      SMul.smul]
   have φ_cutoff : IsCutoff (count : Measure Δ) fun p : X × Y ↦ φ p.1 p.2 :=
     ⟨measurable_from_prod_countable_right fun γ ↦ hφ_meas γ,
       fun p ↦ (lintegral_count _).trans (h_sum p.1 p.1.property p.2)⟩
@@ -777,7 +790,7 @@ lemma hasSum_amplitudeSum_of_cutoff (hT : S.IsStable T) (c : S.Classes) (s : S.R
       Integrable (fun p ↦ (β p).toReal • kernel side p) ρ :=
     integrable_toReal_smul hβ.1 (kernel_meas side).aestronglyMeasurable
       ((lintegral_le hβ (kernel_meas side).eNorm (by simp [kernel_smul])).trans_lt
-        ((le_tsum _ c').trans_lt (tsum_amplitudeMajorant_lt_top T c s)))
+        (tsum_amplitudeMajorant_class_lt_top T c s c'))
   -- Fubini: for every cutoff the integrals over `y` sum to that of the kernel over the quotient.
   have hasSum {β : X × Y → ℝ≥0∞} (hβ : IsCutoff (count : Measure Δ) β) :
       HasSum (fun γ : X ↦ ∫ y, (β (γ, y)).toReal • S.besselKernel side γ y)
@@ -791,7 +804,8 @@ lemma hasSum_amplitudeSum_of_cutoff (hT : S.IsStable T) (c : S.Classes) (s : S.R
     (hasSum β₀_cutoff).tsum_eq
   refine ⟨by simpa only [block_eq] using hasSum φ_cutoff,
     ae_count_iff.1 (integrable φ_cutoff).prod_right_ae, ?_⟩
-  have diff_meas : Measurable fun p ↦ ‖kernel side p - kernel .cut p‖ₑ := by fun_prop
+  have diff_meas : Measurable fun p ↦ ‖kernel side p - kernel .cut p‖ₑ :=
+    ((kernel_meas side).sub (kernel_meas .cut)).eNorm
   calc
     _ = ∫⁻ p, φ p.1 p.2 * ‖kernel side p - kernel .cut p‖ₑ ∂ρ :=
       ((lintegral_prod _ (φ_cutoff.1.mul diff_meas).aemeasurable).trans (lintegral_count _)).symm
@@ -824,9 +838,10 @@ lemma amplitudeSum_mul_mul_inv (hT : S.IsStable T) {c : S.Classes} {t : S.Residu
   have φ_sum (γ : S.G E) (y : InfinitePlace E → 𝔰.G₁) :
       ∑' u : S.classUnipotent c₁ × S.classUnipotent c₁',
         φ (u.1 * γ * u.2⁻¹) (S.ratToInf u.1 * y) = 1 := by
-    simp [φ, tsum_classCutoff_ratToInf_mul_eq_one hσ hσ_over,
-      tsum_classCutoff_ratToInf_mul_eq_one hσ' hσ'_over,
-      mul_assoc, tsum_prod', ENNReal.tsum_mul_left]
+    simp [φ, S.ratToInf.map_mul, S.ratToInf.map_inv,
+      tsum_classCutoff_ratToInf_mul_eq_one hσ hσ_over,
+      tsum_classCutoff_ratToInf_mul_eq_one hσ' hσ'_over, mul_assoc, tsum_prod',
+      ENNReal.tsum_mul_left]
   have φ_meas (γ : S.G E) : Measurable (φ γ) := by fun_prop
   obtain ⟨hasSum, integrable, -⟩ :=
     hasSum_amplitudeSum_of_cutoff (side := side) hT c₁ s c₁' φ (fun γ _ ↦ φ_sum γ) φ_meas
@@ -837,7 +852,7 @@ lemma amplitudeSum_mul_mul_inv (hT : S.IsStable T) {c : S.Classes} {t : S.Residu
   change S.amplitude side c c' (σ * γ * σ'⁻¹) = L (∫ y, (φ γ y).toReal • S.besselKernel side γ y)
   rw [← L.integral_comp_comm (integrable γ), amplitude,
     ← integral_mul_left_eq_self _ (S.ratToInf σ)]
-  simp [φ, ← hL, mul_assoc]
+  simp [φ, S.ratToInf.map_mul, S.ratToInf.map_inv, ← hL, mul_assoc]
 
 /-- Let `S` be admissible and `T` stable (`IsStable`), and let `side` choose the full or the cut
 Bessel function. Let `u`, `u'` in `besselU` be integral finite adelic elements
@@ -854,7 +869,7 @@ lemma amplitudeSum_besselU_mul (hT : S.IsStable T) {u u' : S.latticeStabilizer}
   have approx (d : S.Classes) {v : S.latticeStabilizer} (hv : v.val ∈ besselU) :
       ∃ x : S.G E, x ∈ besselU ∧ x ∈ S.termsOver d (S.reduction v) d ∧
         S.unipotentChar (S.ratToFin x) = S.unipotentChar v := by
-    obtain ⟨x, hx, ⟨k, hk⟩, hψ⟩ := exists_rat_approx_unipotentChar_eq d hv
+    obtain ⟨x, hx, ⟨k, _⟩, hψ⟩ := exists_rat_approx_unipotentChar_eq d hv
     exact ⟨x, hx, ⟨v * k, by simp_all⟩, hψ⟩
   obtain ⟨x, hx, hx_over, hψ⟩ := approx c hu
   obtain ⟨x', hx', hx'_over, hψ'⟩ := approx c' hu'
@@ -892,7 +907,7 @@ place (`BesselCoord`). Sum, over the rational points `γ` of the Bessel subgroup
 the covolume of `S.classUnipotent c` in the real unipotent group, if `c = c'` and `i = j`, and `0`
 otherwise. -/
 lemma amplitudeSum_besselS_one_eq_ite {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
-    [S.IsAdmissible] [HasPrimitiveRoot5040 E] (c c' : S.Classes) (i j : S.BesselCoord) :
+    [S.IsAdmissible] [HasEnoughRootsOfUnity E 5040] (c c' : S.Classes) (i j : S.BesselCoord) :
     S.amplitudeSum .full (S.ratMiddle E).besselS c 1 c' (i, j) =
       (if c = c' ∧ i = j then S.unipotentCovolume else 0 : ℝ) := by
   -- Only `γ ∈ S.classUnipotent c` with `c = c'` contribute

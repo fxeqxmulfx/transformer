@@ -2,6 +2,9 @@ module
 
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.RingTheory.PiTensorProduct
+import TauCeti.Algebra.Module.ZLattice.TorsionPoints
+import TauCeti.Analysis.SpecialFunctions.Complex.Circle.Basic
+import TauCeti.RingTheory.Valuation.Basic
 public import Lib.Shimura.ThetaModuli.FlatClosure
 public import Lib.Shimura.ThetaNormality.NormalGeneration
 public import Lib.Shimura.Uniformisation.AdelicFrames
@@ -212,13 +215,6 @@ def HasClassLaws {S : AlgebraicGeometry.Scheme} {A : CategoryTheory.Over S} [Add
     -- (c) the pairing determines the class up to its value at `0`
     c.atPoint y = c.pairing (D.β • y) y + c.atPoint 0
 
-namespace HasClassLaws
-
-variable {D : PEL E} {S : AlgebraicGeometry.Scheme} {A : CategoryTheory.Over S} [AddObj (S := S) A]
-  [ModuleObj (𝓞 E) A] {c : Pic A.left}
-
-end HasClassLaws
-
 end PEL
 
 end New
@@ -242,12 +238,18 @@ variable {E : Type} [Field E] [CMBase E] (D : PEL E)
 `RealVectors E D.Index →ₗ[ℝ] RealVectors E D.Index →ₗ[ℝ] ℝ`. -/
 noncomputable def polarisationForm (β : Matrix D.Index D.Index E) :
     RealVectors E D.Index →ₗ[ℝ] RealVectors E D.Index →ₗ[ℝ] ℝ := by
+  have h_add (u w : RealVectors E D.Index) (v) :
+      (fun i ↦ (u + w) i v) = (u · v) + (w · v) := rfl
+  have h_smul (c : ℝ) (u : RealVectors E D.Index) (v) :
+      (fun i ↦ (c • u) i v) = (c : ℂ) • (u · v) := funext fun _ ↦ Complex.real_smul
   apply LinearMap.mk₂ ℝ fun y z : RealVectors E D.Index ↦
     ∑ v, 2 * (Φ v D.ξ * star (z · v) ⬝ᵥ β.map (Φ v) *ᵥ (y · v)).re
-  -- Real bilinearity: expand the matrix products into sums and compare term by term.
+  -- Real bilinearity follows termwise from linearity of `mulVec`, `dotProduct`, and `Complex.re`.
   all_goals
-    simp [mulVec, dotProduct, mul_sum, -sum_sub_distrib, ← sum_add_distrib]
-    grind
+    simp [↓h_add, ↓h_smul, mulVec_add, mulVec_smul, dotProduct_add, add_dotProduct,
+      dotProduct_smul, smul_dotProduct, mul_add, -Complex.mul_re, ← sum_add_distrib,
+      Finset.mul_sum, mul_left_comm (Φ _ D.ξ), Complex.re_ofReal_mul, star_trivial,
+      mul_left_comm (2 : ℝ)]
 
 /-- A polarised period map for the frame `g` and the matrix `ℓ`: a period map Q = `realEquiv` onto
 `V`, a matrix β = `formMatrix` over `E` with gᴴ β g a scalar unit of Ẑ, and a form
@@ -317,7 +319,7 @@ lemma fourierChar_polarisationForm {a : 𝔸f E}
   -- Both sides are values of `ψf E`; compare their arguments in the finite adeles.
   rw [polarisationForm_toRealVectors, ← ψf_coe]
   congr 1
-  rw [xiForm, frameCoords_eq_mulVec, frameCoords_eq_mulVec, star_mulVec_dotProduct, mulVec_mulVec]
+  rw [xiForm, frameCoords_eq_mulVec, frameCoords_eq_mulVec, Matrix.star_mulVec_dotProduct, mulVec_mulVec]
   simp [dotProduct, RingHom.map_mulVec, ← gram_inv_of_gram_eq h_gram, smul_mulVec,
     Finset.mul_sum]
   exact Finset.sum_congr rfl fun _ _ ↦ by ring
@@ -382,6 +384,12 @@ lemma frameTorsionClass_ratLift (s : AdelicTorsion E D.Index) :
 transported through the period map. -/
 def PeriodMap.intAction : 𝓞 E →+* V →L[ℂ] V :=
   x.isPeriodMap.complexMul.comp (cmEmbedding.comp (algebraMap (𝓞 E) E))
+
+/-- Multiplication by `β₁ = |T|β − ⌊|T|/2⌋` (`New.PEL.rescaledBeta`) sends `u` to
+`β (|T| • u) - ⌊|T|/2⌋ • u`. -/
+lemma PeriodMap.intAction_rescaledBeta (u : V) : x.intAction D.rescaledBeta u =
+    x.intAction D.β (Nat.card D.dualTorsion • u) - (Nat.card D.dualTorsion / 2) • u := by
+  simp [PEL.rescaledBeta]
 
 variable (D g ℓ V) in
 /-- A theta torus is a polarised period map in which ℓ is a reflection and multiplication by c̄ is
@@ -455,40 +463,36 @@ lemma dualLattice_inf_latticeOver_top
     x.automorphyForm.dualLattice (L := x.latticeOver S) ⊓ x.latticeOver ⊤ = x.latticeOver S' := by
   ext u
   -- Annihilating the vectors over `S` is a closed condition, so rational vectors (dense) suffice.
-  have h_dense (y : D.Index → 𝔸f E)
-      (hy : ∀ a : D.Index → E,
-        torsionClass (frameCoords g a) ∈ S → ψf E (xiForm D.ξ y (frameCoords g a)) = 1) :
-      ∀ w : D.Index → 𝔸f E, torsionClass w ∈ S → ψf E (xiForm D.ξ y w) = 1 :=
-    isClosed_property denseRange_frameCoords (isClosed_imp (isOpen_preimage_torsionClass S.carrier)
-      (isClosed_eq (by fun_prop [xiForm]) continuous_one)) hy
+  have h_dense (y : D.Index → 𝔸f E) :
+      (∀ w : D.Index → 𝔸f E, torsionClass w ∈ S → ψf E (xiForm D.ξ y w) = 1) ↔
+        ∀ b : D.Index → E,
+          torsionClass (frameCoords g b) ∈ S → ψf E (xiForm D.ξ y (frameCoords g b)) = 1 :=
+    ⟨fun h b hb ↦ h _ hb, fun hy ↦
+      isClosed_property denseRange_frameCoords
+        (isClosed_imp (isOpen_preimage_torsionClass S.carrier)
+          (isClosed_eq (by fun_prop [xiForm]) continuous_one)) hy⟩
   -- On rational vectors, the Riemann form is integral exactly when the adelic pairing is trivial.
   have h_riem (a b : D.Index → E) :
-      Real.fourierChar (x.automorphyForm.riemannForm (x.periodPoint a) (x.periodPoint b)) = 1 ↔
+      (∃ n : ℤ, x.automorphyForm.riemannForm (x.periodPoint a) (x.periodPoint b) = n) ↔
         ψf E (xiForm D.ξ (frameCoords g a) (frameCoords g b)) = 1 := by
-    rw [x.riemannForm_eq, fourierChar_polarisationForm x.isFrameFor.choose_spec,
-      ψf_unit_mul_eq_one_iff]
+    rw [← Real.fourierChar_eq_one_iff, x.riemannForm_eq,
+      fourierChar_polarisationForm x.isFrameFor.choose_spec, ψf_unit_mul_eq_one_iff]
+  have h_dual (a : D.Index → E) :
+      x.periodPoint a ∈ x.automorphyForm.dualLattice (L := x.latticeOver S) ↔
+        ∀ b : D.Index → E, frameTorsionClass g b ∈ S →
+          ∃ n : ℤ, x.automorphyForm.riemannForm (x.periodPoint a) (x.periodPoint b) = n :=
+    ⟨fun h b hb ↦ h _ (x.mem_latticeOver.mpr hb), fun h _ ⟨b, hb, hbl⟩ ↦ hbl ▸ h b hb⟩
   -- Both sides consist of images `x.periodPoint a` of rational vectors `a`; compare the conditions.
-  constructor
-  · rintro ⟨hu_dual, hu_top⟩
-    obtain ⟨a, -, rfl⟩ := mem_classLattice.mp hu_top
-    have h_pair : ∀ b : D.Index → E, torsionClass (frameCoords g b) ∈ S →
-        ψf E (xiForm D.ξ (frameCoords g a) (frameCoords g b)) = 1 := by
-      intro b hb
-      obtain ⟨n, hn⟩ : ∃ n : ℤ, x.automorphyForm.riemannForm (x.periodPoint a) (x.periodPoint b) =
-        n :=
-        hu_dual (x.periodPoint b) (x.mem_latticeOver.mpr (by rwa [frameTorsionClass_apply]))
-      exact (h_riem a b).mp (fourierChar_eq_one_iff.mpr ⟨n, hn⟩)
-    rw [x.mem_latticeOver, frameTorsionClass_apply]
-    exact (h_ann _).mpr (h_dense _ h_pair)
-  · intro hu
-    obtain ⟨a, ha, rfl⟩ := mem_classLattice.mp hu
-    have ha_ann : ∀ w : D.Index → 𝔸f E,
-        torsionClass w ∈ S → ψf E (xiForm D.ξ (frameCoords g a) w) = 1 :=
-      (h_ann (frameCoords g a)).mp (by rwa [← frameTorsionClass_apply])
-    refine ⟨fun l hl ↦ ?_, x.mem_latticeOver.mpr (AddSubgroup.mem_top _)⟩
-    obtain ⟨b, hb, rfl⟩ := mem_classLattice.mp hl
-    rw [frameTorsionClass_apply] at hb
-    exact fourierChar_eq_one_iff.mp ((h_riem a b).mpr (ha_ann _ hb))
+  simp only [Submodule.mem_inf, latticeOver, mem_classLattice, AddSubgroup.mem_top, true_and,
+    ← exists_and_left]
+  refine exists_congr fun a ↦ and_congr_left fun ha ↦ ?_
+  rw [← ha, h_dual]
+  simp only [frameTorsionClass_apply, h_riem, ← h_dense, ← h_ann]
+
+/-- The period map intertwines the two actions of the integers of `E`. -/
+lemma intAction_periodPoint (c : 𝓞 E) (y : D.Index → E) :
+    x.intAction c (x.periodPoint y) = x.periodPoint (c • y) := by
+  simp [intAction, ← toRealVectors_smul]
 
 /-- Multiplication by an integer of `E` maps the period lattice into itself. -/
 lemma intAction_mem_periodLattice (c : 𝓞 E) :
@@ -496,12 +500,10 @@ lemma intAction_mem_periodLattice (c : 𝓞 E) :
   intro l hl
   obtain ⟨y, hy, rfl⟩ := mem_classLattice.mp hl
   -- `x.intAction c` sends the image of `y` to the image of `c • y`, and `c • y` is again integral.
-  have h_image : x.intAction c (x.realEquiv (toRealVectors y)) = x.periodPoint (c • y) := by
-    simp [intAction, ← toRealVectors_smul]
   have h_class : frameTorsionClass g (c • y) ∈ (⊥ : AddSubgroup (AdelicTorsion E D.Index)) := by
     rw [AddSubgroup.mem_bot] at hy ⊢
     rw [map_smul, hy, smul_zero]
-  rw [h_image]
+  rw [x.intAction_periodPoint c y]
   exact x.mem_latticeOver.mpr h_class
 
 /-- For `m ≠ 0`, `m • u` lies in the lattice over `S` exactly when `u` lies in the lattice over the
@@ -552,10 +554,8 @@ lemma intAction_rescaledBeta_mem_latticeOver (h_le : S ≤ D.dualTorsion) (hu : 
   have h_β : x.intAction D.β (Nat.card D.dualTorsion • u) ∈ x.periodLattice :=
     x.intAction_mem_periodLattice D.β _
       (x.card_nsmul_mem_periodLattice (x.latticeOver_mono h_le hu))
-  have h_eq : x.intAction D.rescaledBeta u =
-      x.intAction D.β (Nat.card D.dualTorsion • u) - (Nat.card D.dualTorsion / 2) • u := by
-        simp [rescaledBeta]
-  simpa only [h_eq] using _root_.sub_mem (x.latticeOver_mono bot_le h_β) (nsmul_mem hu _)
+  simpa only [x.intAction_rescaledBeta u] using
+    _root_.sub_mem (x.latticeOver_mono bot_le h_β) (nsmul_mem hu _)
 
 /-- e(β₁u, w) + e(u, β₁w) = e(u, w) for the Riemann form e of B, where β₁ is `D.rescaledBeta`. -/
 lemma riemannForm_intAction_rescaledBeta (u w : V) :
@@ -619,6 +619,12 @@ lemma dualLattice_periodLattice : x.automorphyForm.dualLattice = x.latticeOver D
   rw [← inf_of_le_left x.dualLattice_le_latticeOver_top,
     x.dualLattice_inf_latticeOver_top D.mem_dualTorsion]
 
+/-- The Lagrangian subgroup is its own annihilator, so the lattice above it is self-dual. -/
+private lemma dualLattice_latticeOver_lagrangian :
+    x.automorphyForm.dualLattice (L := x.latticeOver D.lagrangian) = x.latticeOver D.lagrangian :=
+  (inf_of_le_left x.dualLattice_le_latticeOver_top).symm.trans
+    (x.dualLattice_inf_latticeOver_top D.mem_lagrangian)
+
 /-- The lattice over `D.lagrangian` is discrete. -/
 instance discreteTopology_latticeOver_lagrangian : DiscreteTopology (x.latticeOver D.lagrangian) :=
   -- `x.latticeOver D.lagrangian` lies in `x.latticeOver D.dualTorsion`, the dual lattice of
@@ -653,32 +659,25 @@ lemma riemannPhase_rescaledBeta_eq (hu : u ∈ x.latticeOver D.dualTorsion)
   -- Write `rescaledBeta = #T • β - ⌊#T / 2⌋`. The term in `#T • β` is integral, as `#T • u` lies in
   -- `x.periodLattice`; in the other term `y` may be replaced by `z`, as the two differ by a vector
   -- of `x.periodLattice`.
-  obtain ⟨m₁, hm₁⟩ :
-      ∃ m : ℤ, x.automorphyForm.riemannForm (x.periodPoint y)
-        (x.intAction D.β (Nat.card D.dualTorsion • u)) = m :=
-    x.dualLattice_periodLattice.ge hy _
+  have h_beta : Real.fourierChar (x.automorphyForm.riemannForm (x.periodPoint y)
+      (x.intAction D.β (Nat.card D.dualTorsion • u))) = 1 :=
+    Real.fourierChar_eq_one_iff.mpr <| x.dualLattice_periodLattice.ge hy _
       (x.intAction_mem_periodLattice D.β _ (x.card_nsmul_mem_periodLattice hu))
-  obtain ⟨m₂, hm₂⟩ : ∃ m : ℤ, x.automorphyForm.riemannForm u (x.periodPoint z - x.periodPoint y) =
-    m :=
-    x.dualLattice_periodLattice.ge hu _ (x.sub_mem_periodLattice_iff.mpr hzy)
-  set k : ℕ := Nat.card D.dualTorsion / 2 with hk
-  have h_rescaled : x.intAction D.rescaledBeta u =
-      x.intAction D.β (Nat.card D.dualTorsion • u) - k • u := by simp [rescaledBeta, hk]
-  -- The two Riemann forms differ by the integer `-m₁ + k m₂`, where `k = ⌊#T / 2⌋`.
-  have h_diff : x.automorphyForm.riemannForm (x.intAction D.rescaledBeta u) (x.periodPoint y) =
-      x.automorphyForm.riemannForm (x.periodPoint z) (k • u) + ((-m₁ + k * m₂ : ℤ) : ℝ) := by
-    have h_beta_eq :
-        x.automorphyForm.riemannForm (x.intAction D.β (Nat.card D.dualTorsion • u))
-          (x.periodPoint y) = -m₁ := by
-      rw [riemannForm_swap, hm₁]
-    rw [map_sub] at hm₂
-    rw [h_rescaled, map_sub, LinearMap.sub_apply, h_beta_eq, map_nsmul, LinearMap.smul_apply,
-      map_nsmul, riemannForm_swap u (x.periodPoint z), nsmul_eq_mul, nsmul_eq_mul]
-    push_cast
-    linear_combination (k : ℝ) * hm₂
-  have h_int_phase : Real.fourierChar (((-m₁ + k * m₂ : ℤ) : ℝ)) = 1 :=
-    fourierChar_eq_one_iff.mpr ⟨_, rfl⟩
-  simp only [RealComplexForm.riemannPhase, h_diff, map_add_eq_mul, h_int_phase, mul_one]
+  have h_zy : Real.fourierChar
+      (x.automorphyForm.riemannForm u (x.periodPoint z - x.periodPoint y)) = 1 :=
+    Real.fourierChar_eq_one_iff.mpr <|
+      x.dualLattice_periodLattice.ge hu _ (x.sub_mem_periodLattice_iff.mpr hzy)
+  -- Express `e(β₁ u, y)` as `e(z, ⌊#T / 2⌋ • u)` plus the two integer-valued terms above.
+  have h_form : x.automorphyForm.riemannForm (x.intAction D.rescaledBeta u) (x.periodPoint y) =
+      -x.automorphyForm.riemannForm (x.periodPoint y)
+          (x.intAction D.β (Nat.card D.dualTorsion • u)) +
+        x.automorphyForm.riemannForm (x.periodPoint z) ((Nat.card D.dualTorsion / 2) • u) +
+        (Nat.card D.dualTorsion / 2) •
+          x.automorphyForm.riemannForm u (x.periodPoint z - x.periodPoint y) := by
+    simp [x.intAction_rescaledBeta u, riemannForm_swap (x.periodPoint y),
+      riemannForm_swap u (x.periodPoint z)]
+  simp only [RealComplexForm.riemannPhase, h_form, map_add_eq_mul, map_neg_eq_inv,
+    map_nsmul_eq_pow, h_beta, h_zy, inv_one, one_pow, one_mul, mul_one]
 
 /-- For u in the lattice over T, the additive character t ↦ exp(2πi·e(β₁u, a_t)) of T, with e
 the Riemann form of B and a_t the chosen lift of t. -/
@@ -711,21 +710,16 @@ lemma mem_lagrangian_of_bicharacter_sq
   -- Since `D.lagrangian` is its own annihilator, it suffices that `riemannForm (x.torsionLift s) l`
   -- is integral on `x.latticeOver D.lagrangian`.
   suffices h_dual : x.torsionLift s ∈ x.automorphyForm.dualLattice (L := x.latticeOver D.lagrangian)
-    by
-    have h_top : x.torsionLift s ∈ x.latticeOver ⊤ := by simp [torsionLift]
-    have h_mem : x.torsionLift s ∈ x.latticeOver D.lagrangian :=
-      (x.dualLattice_inf_latticeOver_top D.mem_lagrangian).le ⟨h_dual, h_top⟩
-    simpa [torsionLift] using h_mem
+    by simpa [torsionLift] using x.dualLattice_latticeOver_lagrangian.le h_dual
   intro l ⟨y, hyL, hyl⟩
   have hyT : frameTorsionClass g y ∈ D.dualTorsion := D.lagrangian_le_dualTorsion hyL
-  -- With `#T = 2 τ + 1`, both `(2 τ + 1) * riemannForm l (x.torsionLift s)` and, by the hypothesis
-  -- and `riemannPhase_rescaledBeta_eq`, `2 τ * riemannForm l (x.torsionLift s)` are integers;
-  -- subtract.
+  -- The character value has consecutive powers equal to one, of degrees `2 τ` and `2 τ + 1`.
   obtain ⟨τ, hτ⟩ : ∃ τ : ℕ, Nat.card D.dualTorsion = 2 * τ + 1 := D.odd_card
-  obtain ⟨m, hm⟩ : ∃ m : ℤ, x.automorphyForm.riemannForm l
-    (Nat.card D.dualTorsion • x.torsionLift s) = m :=
-    x.dualLattice_periodLattice.ge ⟨y, hyT, hyl⟩ _
+  let c := Real.fourierChar (x.automorphyForm.riemannForm l (x.torsionLift s))
+  have h_card : c ^ Nat.card D.dualTorsion = 1 := by
+    have h := Real.fourierChar_eq_one_iff.mpr <| x.dualLattice_periodLattice.ge ⟨y, hyT, hyl⟩ _
       (x.card_nsmul_mem_periodLattice (x.torsionLift_mem_latticeOver s))
+    simpa only [map_nsmul, map_nsmul_eq_pow, c] using h
   -- The hypothesis at the class of `y`, moved to `l` by `riemannPhase_rescaledBeta_eq`.
   have h_phase : x.bicharacter (x.torsionLift_mem_latticeOver s) ⟨frameTorsionClass g y, hyT⟩ =
       x.automorphyForm.riemannPhase l (τ • x.torsionLift s) := by
@@ -733,22 +727,13 @@ lemma mem_lagrangian_of_bicharacter_sq
     exact x.riemannPhase_rescaledBeta_eq (x.torsionLift_mem_latticeOver s)
       (x.torsionLift_mem_latticeOver _)
       (frameTorsionClass_ratLift _).symm
-  have h_sq_phase : x.automorphyForm.riemannPhase l (τ • x.torsionLift s) ^ 2 = 1 := by
-    rw [← h_phase]
-    exact h_sq ⟨⟨frameTorsionClass g y, hyT⟩, hyL⟩
-  obtain ⟨n, hn⟩ : ∃ n : ℤ, 2 * τ * x.automorphyForm.riemannForm l (x.torsionLift s) = n := by
-    refine fourierChar_eq_one_iff.mp (Circle.coe_eq_one.mp ?_)
-    calc (Real.fourierChar (2 * τ * x.automorphyForm.riemannForm l (x.torsionLift s)) : ℂ)
-        = x.automorphyForm.riemannPhase l (τ • x.torsionLift s) ^ 2 := by
-          simp [RealComplexForm.riemannPhase, ← Complex.exp_natCast_mul, mul_assoc, mul_left_comm]
-      _ = 1 := h_sq_phase
-  -- `(2 τ + 1) r = m` and `2 τ r = n` for `r = riemannForm l (x.torsionLift s)`; subtract.
-  have h_odd : (2 * τ + 1) * x.automorphyForm.riemannForm l (x.torsionLift s) = m := by
-    simpa [hτ] using hm
-  refine ⟨n - m, ?_⟩
-  rw [riemannForm_swap]
-  push_cast
-  linarith
+  have h_even : (c ^ τ) ^ 2 = 1 := by
+    apply Circle.coe_eq_one.mp
+    simpa only [Circle.coe_pow, c, h_phase, RealComplexForm.riemannPhase, map_nsmul,
+      map_nsmul_eq_pow] using h_sq ⟨⟨frameTorsionClass g y, hyT⟩, hyL⟩
+  rw [hτ, pow_succ, Nat.mul_comm 2 τ, pow_mul, h_even, one_mul] at h_card
+  apply Real.fourierChar_eq_one_iff.mp
+  simpa only [riemannForm_swap l (x.torsionLift s), map_neg_eq_inv, inv_eq_one] using h_card
 
 /-- The theta functions for the lattice over the Lagrangian subgroup form a line: there is a
 nonzero one of which all are complex multiples. -/
@@ -757,14 +742,11 @@ lemma exists_generator_thetaSpace :
       θ ≠ 0 ∧ ∀ f : x.automorphyForm.thetaSpace (L := x.latticeOver D.lagrangian) x.multiplier,
         ∃ c : ℂ, c • θ = f := by
   -- The lattice is its own dual, and the square of the dimension is its index in the dual.
-  have h_self_dual :
-      x.automorphyForm.dualLattice (L := x.latticeOver D.lagrangian) = x.latticeOver D.lagrangian :=
-    (inf_of_le_left x.dualLattice_le_latticeOver_top).symm.trans
-      (x.dualLattice_inf_latticeOver_top D.mem_lagrangian)
   have h_finrank :
       Module.finrank ℂ (x.automorphyForm.thetaSpace (L := x.latticeOver D.lagrangian) x.multiplier)
         = 1 := by
-    simpa [h_self_dual] using x.isAppellHumbert_latticeOver_lagrangian.finrank_thetaSpace_sq
+    simpa [x.dualLattice_latticeOver_lagrangian] using
+      x.isAppellHumbert_latticeOver_lagrangian.finrank_thetaSpace_sq
   exact finrank_eq_one_iff'.1 h_finrank
 
 /-- A chosen generator of the line of theta functions for the lattice over the Lagrangian
@@ -837,8 +819,7 @@ namespace ThetaTori
 
 variable {E : Type} [Field E] [CMBase E] {D : PEL E} {g : GL D.Index (𝔸f E)}
   {ℓ : Matrix D.Index D.Index ℂ} {y z : D.Index → E} {V : Type} [FinComplexSpace V]
-  (x : PeriodMap D g ℓ V) {s t : D.dualTorsion} {u : V} {S : AddSubgroup (AdelicTorsion E D.Index)}
-  {S' : AddSubgroup (AdelicTorsion E D.Index)}
+  (x : PeriodMap D g ℓ V) {s t : D.dualTorsion} {u : V}
 
 namespace PeriodMap
 
@@ -855,7 +836,7 @@ lemma thetaCoord_eq_normalizedShift (y : D.Index → E) (hy : frameTorsionClass 
     (x.intAction_rescaledBeta_mem_latticeOver bot_le hl)
   have h_cocycle :
       x.automorphyForm.riemannPhase (x.intAction D.rescaledBeta l) (x.torsionLift t) = 1 :=
-    Circle.coe_eq_one.mpr (fourierChar_eq_one_iff.mpr
+    Circle.coe_eq_one.mpr (Real.fourierChar_eq_one_iff.mpr
       ⟨-m, by rw [riemannForm_swap, hm, Int.cast_neg]⟩)
   rw [← (mem_thetaSpace_iff_normalizedShift.mp (x.thetaCoord_mem_thetaSpace t)).2 l hl,
     thetaCoord, x.isAppellHumbert_periodLattice.normalizedShift_normalizedShift
@@ -918,12 +899,7 @@ lemma exists_thetaCoord_sign_smul (m : ℤˣ) :
       refine ⟨h_diff.comp differentiable_fun_id.neg, fun l hl z ↦ ?_⟩
       -- The functional equation at `-l` and `-z`; the multiplier is even in `l`, and the exponent
       -- is unchanged when `l` and `z` are both negated.
-      have h_at : x.lagrangianTheta (-z + -l) =
-          x.multiplier (-l) * cexp (x.automorphyForm (-l) (-z) + x.automorphyForm (-l) (-l) / 2) *
-            x.lagrangianTheta (-z) :=
-        h_eq (-l) (neg_mem hl) (-z)
-      simp only [neg_add, h_at]
-      simp [canonicalMultiplier]
+      simpa [add_comm, canonicalMultiplier] using h_eq (-l) (neg_mem hl) (-z)
     obtain ⟨ε, hε⟩ := x.exists_smul_lagrangianTheta_eq h_neg
     refine ⟨ε, fun z t ↦ ?_⟩
     -- Compute `x.thetaCoord (-t)` with the representative `-ratLift g t` of `-t`.
@@ -954,7 +930,7 @@ lemma valuation_multiplier_mul_bicharacter_eq_one (v : Valuation ℂ NNReal)
   -- over `T` into `x.periodLattice`.
   have h_val : ∀ {w : V}, w ∈ x.latticeOver D.dualTorsion →
       v (cexp (Real.pi * I * x.automorphyForm.riemannForm (x.intAction D.rescaledBeta u) w)) = 1 :=
-    fun hw ↦ valuation_eq_one_of_pow_eq_one (by simp [Nat.card_pos.ne'])
+    fun hw ↦ v.map_eq_one_of_pow_eq_one (by simp [Nat.card_pos.ne'])
       (x.isAppellHumbert_periodLattice.exp_riemannForm_pow_eq_one
         (x.card_nsmul_mem_periodLattice (x.intAction_rescaledBeta_mem_latticeOver le_rfl hu))
         (x.card_nsmul_mem_periodLattice hw))
@@ -966,13 +942,15 @@ form `B` on the lattice `x.periodLattice` (a norm other than `1` means every siz
 vanishes on the torsion points, hence everywhere). -/
 private lemma thetaNorm_one_eq_one (B : LatticeForm x.periodLattice) {f : V → ℂ}
     (hf : Differentiable ℂ f) (hf_ne : f ≠ 0) : B.thetaNorm 1 f = 1 := by
-  by_contra h_nm
-  have h_not_greatest : ¬IsGreatest (range (B.sizeAt 1 f)) 1 := mt IsGreatest.csSup_eq h_nm
-  have h_torsion_zero : ∀ w : torsionPoints x.periodLattice, f w = 0 := by
-    -- `-map_mul` keeps the valuation of each product in one piece.
-    simpa [IsGreatest, LatticeForm.sizeAt, upperBounds, -map_mul,
-      Valuation.one_apply_le_one, thetaShift_apply] using h_not_greatest
-  exact hf_ne (eq_zero_of_torsionPoints hf.continuous h_torsion_zero)
+  obtain ⟨w, hw⟩ : ∃ w : x.periodLattice.torsionPoints, f w ≠ 0 := by
+    by_contra! h_zero
+    exact hf_ne (hf.continuous.eq_zero_of_vanishes_on_torsionPoints h_zero)
+  apply IsGreatest.csSup_eq
+  refine ⟨⟨w, ?_⟩, ?_⟩
+  · rw [LatticeForm.sizeAt, Valuation.one_apply_eq_one_iff]
+    simpa [thetaShift_apply] using hw
+  · rintro _ ⟨u, rfl⟩
+    exact Valuation.one_apply_le_one _
 
 /-- At the trivial valuation `1` on ℂ, the form `x.automorphyForm` of the polarised period map `x`
 and its multiplier `x.multiplier` satisfy `HasGoodReduction` of level `D.paddedNorm`. This means the
@@ -1000,10 +978,6 @@ lemma hasGoodReduction_one :
   -- is 1 unless the function is zero; a product of nonzero entire functions is nonzero.
   -- `@` names the theta functions, which are implicit arguments of `LatticeForm.sizes`.
   rintro B C _ _ @⟨_, f, -, hf, -⟩ @⟨_, f', -, hf', -⟩
-  -- A nonzero entire function has theta norm `1`.
-  have h_norm_one : ∀ (B : LatticeForm x.periodLattice) (f : V → ℂ), Differentiable ℂ f →
-      f ≠ 0 → B.thetaNorm 1 f = 1 :=
-    fun B _ hf hf_ne ↦ thetaNorm_one_eq_one x B hf hf_ne
   -- The three sup norms are `0` or `1`.
   rw [← sizeAt_mul]
   change (B + C).thetaNorm 1 (f * f') = B.thetaNorm 1 f * C.thetaNorm 1 f'
@@ -1013,8 +987,8 @@ lemma hasGoodReduction_one :
   · simp [hf'_zero, thetaNorm_zero]
   have h_prod_ne : f * f' ≠ 0 := fun h_prod ↦
     hf'_zero (eq_zero_of_differentiable_of_mul_eq_zero hf hf' h_prod hf_zero)
-  rw [h_norm_one (B + C) (f * f') (hf.mul hf') h_prod_ne, h_norm_one B f hf hf_zero,
-    h_norm_one C f' hf' hf'_zero, mul_one]
+  rw [thetaNorm_one_eq_one x (B + C) (hf.mul hf') h_prod_ne, thetaNorm_one_eq_one x B hf hf_zero,
+    thetaNorm_one_eq_one x C hf' hf'_zero, mul_one]
 
 /-- For a valuation `v` on `ℂ`, every theta coordinate `θ_i` has the theta norm of `θ_0`. The theta
 norm of f is the supremum, over torsion points a, of the size v(exp(-B(a, a)/2)·f(a)). -/
@@ -1083,11 +1057,13 @@ lemma thetaCoord_vector_ne_zero (z : V) : (x.thetaCoord · z) ≠ 0 := by
   -- Some theta function of degree `D.paddedNorm` does not vanish at `z`; by `formSpan_eq_normBall`
   -- it lies in the span of degree-`D.paddedNorm` monomials in `x.thetaCoord`, contradiction.
   intro h_zero
+  have hθ := x.thetaCoord_mem_thetaSpace 0
+  have hθ_ne := x.thetaCoord_ne_zero 0
   obtain ⟨f, hf, hfz⟩ :=
-    x.isAppellHumbert_periodLattice.exists_mem_thetaSpace_nsmul_apply_ne_zero z D.paddedNorm
-      x.hasGoodReduction_one.one_lt
+    x.isAppellHumbert_periodLattice.exists_mem_thetaSpace_nsmul_apply_ne_zero_of_ne_zero
+      hθ hθ_ne z D.paddedNorm x.hasGoodReduction_one.one_lt
   obtain ⟨c, f₀, h_ball, rfl, -⟩ := (x.hasGoodReduction_one.pow 1).exists_eq_smul_normBall
-    (pow (x.thetaCoord_mem_thetaSpace 0) (D.paddedNorm ^ 1)) (by simp [thetaCoord_ne_zero])
+    (pow hθ (D.paddedNorm ^ 1)) (by simp [hθ_ne])
     (g := f) (by simpa using hf)
   rw [← x.formSpan_eq_normBall 1 x.hasGoodReduction_one] at h_ball
   set ev := mapHom (Pi.evalAlgHom (1 : Valuation ℂ NNReal).valuationSubring (fun _ : V ↦ ℂ) z)

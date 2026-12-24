@@ -63,6 +63,8 @@ See also `Lib.Shimura.IntegralModel.TowerExistence`, `Lib.Shimura.Uniformisation
 
 noncomputable section
 
+open NumberField CategoryTheory Module
+
 /-!
 ## The tower of varieties and its required properties
 
@@ -75,7 +77,7 @@ vectors), with isomorphisms `New.Variety.ModuliPoint.IsLevelIso` and the action 
 
 section Model
 
-open NumberField CategoryTheory AlgebraicGeometry Fintype Module
+open AlgebraicGeometry Fintype
 
 /-- The tower of Kuga–Sato varieties over `R`, given by a list of properties. A level `i` is a
 finite set of pairs (non-zero integer of `E`, element of `New.Variety.GUPlus`), ordered by
@@ -176,7 +178,7 @@ end Model
 
 section LocalHecke
 
-open NumberField Matrix CategoryTheory Set Module WithZero Valued
+open Matrix Set WithZero Valued
 
 namespace New.Variety
 
@@ -306,7 +308,7 @@ lemma conjAtSplit_dualComponent_mem_levelGU (h_notMem : 𝔑 ∉ (star w.val).as
     conjAtSplit_mem_intGL_iff.mpr ((invTransposeGL_mem_intGL _).mpr (mem_intGL_Ô.mp hκ_int _))
   -- At a place `u` containing `𝔑` the element agrees with `κ` (if `u = w`) or with `1`, since
   -- `u ≠ star w` by `h_notMem`.
-  refine mem_levelGU_of_map_evalAt_eq (conjAtSplit_mem_GU _) h_int fun u hu ↦ ?_
+  refine mem_levelGU_of_map_evalAt_eq (conjAtSplit_mem_GU _) h_int fun u _ ↦ ?_
   by_cases huw : w = u
   · subst huw
     exact ⟨κ, hκ, evalAt_conjAtSplit _⟩
@@ -433,6 +435,34 @@ private lemma val_inv_conjAtSplit (g : GL n (LocField (w : FinPlace E))) :
         star (singleGL (w : FinPlace E) g⁻¹ : Matrix n n (𝔸f E)))ᵀ :=
   rfl
 
+omit [IsCMField E] in
+/-- Multiplying `singleGL w g` by an integral finite adele `a` yields an integral matrix whenever
+its `w`-component is integral. -/
+private lemma mul_singleGL_mem_Ô {w : FinPlace E} (g : GL n (LocField w)) {a : 𝔸f E}
+    (ha : a ∈ Ô E) (hg : ∀ i j : n, v (a w * g i j) ≤ 1) (i j : n) :
+    a * singleGL w g i j ∈ Ô E := by
+  rw [mem_Ô, ← and_forall_ne w]
+  by_cases i = j <;> simp_all [singleGL, mem_Ô]
+
+/-- For a split finite place `w` of `E`, the norm `uniformizerNorm w` of a uniformiser at `w`
+is integral in `K₀`. -/
+private lemma uniformizerNorm_mem_Ô (w : SplitFinPlace E) :
+    (uniformizerNorm w).val ∈ Ô (QuadField d₀) := by
+  have h_loc_mem : ((locIdele w.val (uniformizer w.val) : (𝔸f E)ˣ) : 𝔸f E) ∈ Ô E := by
+    simp +decide +contextual [mem_Ô, ← and_forall_ne w.val]
+  exact adeleNorm_mem_Ô h_loc_mem
+
+/-- For a split finite place `w` of `E`, the image of `uniformizerNorm w` in `𝔸f E` is not a
+unit at `w`. -/
+private lemma v_uniformizerNorm_lt_one (w : SplitFinPlace E) :
+    v (finAdeleIncl (QuadField d₀) E (uniformizerNorm w).val w) < 1 := by
+  -- `norm_localNorm` meets `uniformizerNorm w` at the place below `w` only by unfolding
+  -- `uniformizerNorm` and the local idele, so these steps are used as equations.
+  refine (isEquiv_comap_locMap _ rfl).lt_one_iff_lt_one.mpr ?_
+  rw [← toNormedField.norm_lt_one_iff]
+  refine (norm_localNorm ..).trans_lt ?_
+  simp +decide
+
 /-- For a split finite place w of E and a subspace U of k_wⁿ of dimension r, where k_w is the
 residue field at w, the matrix `invHeckeIsogeny w U` lies in `GUPlus E n`: it is a similitude whose
 inverse has integral entries. This matrix is the scalar matrix of the conjugate of the (−r)-th power
@@ -446,30 +476,15 @@ lemma invHeckeIsogeny_mem_GUPlus (w : SplitFinPlace E)
   -- is the transpose of the product of `singleGL w D` and the conjugate transpose of
   -- `q ^ dim U • singleGL w D⁻¹`; both are integral.
   obtain ⟨h_int, -, h_det⟩ := basicCosetRep_mem_basicDoubleCoset U
-  have h_mul_locGL_mem (g : GL n (LocField w.val)) (a : 𝔸f E) (ha : a ∈ Ô E)
-      (hg : ∀ i j : n, v (a w * g i j) ≤ 1) (i j : n) :
-      a * singleGL _ g i j ∈ Ô E := by
-    rw [mem_Ô, ← and_forall_ne w.val]
-    by_cases h_ij : i = j <;> simp_all [singleGL, mem_Ô]
-  -- `q` is integral, and its image in the adeles of `E` is not a unit at `w`.
-  have h_loc_mem : ((locIdele w.val (uniformizer w.val) : (𝔸f E)ˣ) : 𝔸f E) ∈ Ô E := by
-    simp +decide +contextual [mem_Ô, ← and_forall_ne w.val]
-  have hq_int : (uniformizerNorm w).val ∈ Ô (QuadField d₀) := adeleNorm_mem_Ô h_loc_mem
-  have hq_lt : v (finAdeleIncl (QuadField d₀) E (uniformizerNorm w).val w) < 1 := by
-    -- `norm_localNorm` meets `uniformizerNorm w` at the place below `w` only by unfolding
-    -- `uniformizerNorm` and the local idele, so these steps are used as equations.
-    refine (isEquiv_comap_locMap _ rfl).lt_one_iff_lt_one.mpr ?_
-    rw [← toNormedField.norm_lt_one_iff]
-    refine (norm_localNorm ..).trans_lt ?_
-    simp +decide
   -- `D⁻¹ = (det D)⁻¹ • adjugate D`, and `q ^ dim U` absorbs `det D`, of order `dim U` at `w`.
   have h_inv (i j : n) :
       v (finAdeleIncl (QuadField d₀) E ((uniformizerNorm w).val ^ finrank (ResField w.val) U) w *
         (transposeGL (basicCosetRep U))⁻¹ i j) ≤ 1 := by
     have h_adj : v ((basicCosetRep U).valᵀ.adjugate i j) ≤ 1 :=
       (IsIntMatrix.transpose (R := (LocInt _).toSubring) h_int).adjugate i j
-    have h_pow := pow_le_one' (v_uniformizer_inv_mul_le_one_iff.2 hq_lt) (finrank (ResField w.1) U)
-    simpa [mul_comm (exp _), inv_def, h_det, mul_pow, mul_assoc] using mul_le_one' h_pow h_adj
+    have h_pow := pow_le_one
+      (v_uniformizer_inv_mul_le_one_iff.2 (v_uniformizerNorm_lt_one w)) (finrank (ResField w.1) U)
+    simpa [mul_comm (exp _), inv_def, h_det, mul_pow, mul_assoc] using mul_le_one h_pow h_adj
   refine ⟨mul_mem (mem_GU_centralScalar _) (conjAtSplit_mem_GU _), ?_⟩
   unfold invHeckeIsogeny
   -- write the inverse as the transpose of `singleGL w D * (q ^ dim U • singleGL w D⁻¹)ᴴ`
@@ -478,9 +493,9 @@ lemma invHeckeIsogeny_mem_GUPlus (w : SplitFinPlace E)
   refine IsIntMatrix.transpose (.mul ?_ (.conjTranspose ?_))
   · have h_loc : ∀ i j : n,
         (singleGL _ (transposeGL (basicCosetRep U)) : Matrix n n (𝔸f E)) i j ∈ Ô E := by
-      simpa [h_int] using h_mul_locGL_mem (transposeGL (basicCosetRep U)) 1
+      simpa [h_int] using mul_singleGL_mem_Ô (transposeGL (basicCosetRep U)) (one_mem _)
     exact h_loc
-  · exact h_mul_locGL_mem _ _ ((adeleMap_mem_Ô _).2 (pow_mem hq_int _)) h_inv
+  · exact mul_singleGL_mem_Ô _ ((adeleMap_mem_Ô _).2 (pow_mem (uniformizerNorm_mem_Ô w) _)) h_inv
 
 /-- Let `x` be fixed by the level K(𝔑), and let `w` be the safe place of the pair `s = (w, j)`. Then
 `x` is fixed by GL_n(O_w) (`New.localIntGL`), acting through `New.Variety.conjAtSplit w`. -/
@@ -539,6 +554,47 @@ lemma asAlgebraHom_tauHecke_mem_levelSpace (h : x ∈ levelSpace π (levelGU n �
     π.asAlgebraHom (tauHecke s).val x ∈ levelSpace π (levelGU n 𝔑) :=
   (heckeSum_mem_heckeAlgebra s).right h
 
+/-- The central scalar matrix of `(uniformizerNorm w ^ j)⁻¹` accompanying the local Hecke operator
+in the action of `tauHecke (w, j)`. -/
+private abbrev tauHeckeCentral (n : Type) [Fintype n] [DecidableEq n] (w : SafePlace 𝔑)
+    (j : ℕ) : GL n (𝔸f E) :=
+  centralScalar (uniformizerNorm w.val ^ j)⁻¹
+
+/-- The local `j`-th Hecke operator at a safe split place `w`, acting on `W` through
+`π.comp (conjAtSplit w)`. -/
+private abbrev tauHeckeOp (π : Representation k (GL n (𝔸f E)) W) (w : SafePlace 𝔑)
+    (j : ℕ) (y : W) : W :=
+  heckeGL (π.comp (conjAtSplit w.val)) j y
+
+/-- The central scalar `tauHeckeCentral n w j` commutes with every `π g` on `W`. -/
+private lemma apply_tauHeckeCentral_comm (w : SafePlace 𝔑) (j : ℕ) (g : GL n (𝔸f E)) (y : W) :
+    π (tauHeckeCentral n w j) (π g y) = π g (π (tauHeckeCentral n w j) y) :=
+  LinearMap.congr_fun ((commute_scalar_GL _ g).symm.map π).eq y
+
+/-- On a `K(𝔑)`-fixed vector `x`, the composite action of `tauHecke (w, i)` and `tauHecke (w', j)`
+pulls the two central scalars out in front of the composite of the local Hecke operators. -/
+private lemma asAlgebraHom_tauHecke_comp (h : x ∈ levelSpace π (levelGU n 𝔑))
+    (w : SafePlace 𝔑) (i : ℕ) (w' : SafePlace 𝔑) (j : ℕ) :
+    π.asAlgebraHom (tauHecke (w, i)).val (π.asAlgebraHom (tauHecke (w', j)).val x) =
+      π (tauHeckeCentral n w i)
+        (π (tauHeckeCentral n w' j) (tauHeckeOp π w i (tauHeckeOp π w' j x))) :=
+  -- By `asAlgebraHom_heckeSum`, each `τ_{w,j}` is a central element times a Hecke operator, and
+  -- the inner central element moves out of the outer Hecke operator.
+  calc
+    _ = π (tauHeckeCentral n w i)
+          (tauHeckeOp π w i (π.asAlgebraHom (tauHecke (w', j)).val x)) :=
+      asAlgebraHom_heckeSum (w, i) (asAlgebraHom_tauHecke_mem_levelSpace (w', j) h)
+    _ = π (tauHeckeCentral n w i)
+          (tauHeckeOp π w i (π (tauHeckeCentral n w' j) (tauHeckeOp π w' j x))) :=
+      congrArg (fun y ↦ π (tauHeckeCentral n w i) (tauHeckeOp π w i y))
+        (asAlgebraHom_heckeSum (w', j) h)
+    _ = π (tauHeckeCentral n w i)
+          (π (tauHeckeCentral n w' j) (tauHeckeOp π w i (tauHeckeOp π w' j x))) :=
+      congrArg (π (tauHeckeCentral n w i))
+        (map_heckeFun (π := π.comp (conjAtSplit w.val)) (π (tauHeckeCentral n w' j))
+          (by simp) fun g ↦
+            apply_tauHeckeCentral_comm w' j (conjAtSplit w.val g) (tauHeckeOp π w' j x)).symm
+
 /-- Let π be a representation of GL_n(𝔸f E) on the k-module W, and let s = (w, j) and s' be pairs of
 a split place of E that is safe for the level 𝔑 (`SafePlace 𝔑`) and a natural number. The Hecke
 elements τ_{w,j} = `tauHecke s` and `tauHecke s'` of level K(𝔑) over k then act through π by
@@ -547,34 +603,17 @@ congruent to 1 modulo 𝔑. -/
 lemma asAlgebraHom_tauHecke_comm (h : x ∈ levelSpace π (levelGU n 𝔑)) :
     π.asAlgebraHom (tauHecke s).val (π.asAlgebraHom (tauHecke s').val x) =
       π.asAlgebraHom (tauHecke s').val (π.asAlgebraHom (tauHecke s).val x) := by
-  -- By `asAlgebraHom_heckeSum`, τ_{w,j} is a central element `z w j` times a Hecke operator
-  -- `H w j`.
-  let z (w : SafePlace 𝔑) (j : ℕ) : GL n (𝔸f E) := centralScalar (uniformizerNorm w.val ^ j)⁻¹
-  let H (w : SafePlace 𝔑) (j : ℕ) (y : W) : W := heckeGL (π.comp (conjAtSplit w.val)) j y
-  have h_central (w : SafePlace 𝔑) (j : ℕ) (g : GL n (𝔸f E)) (y : W) :
-      π (z w j) (π g y) = π g (π (z w j) y) :=
-    LinearMap.congr_fun ((commute_scalar_GL _ g).symm.map π).eq y
-  -- The inner central element moves out of the outer Hecke operator.
-  have h_prod (w : SafePlace 𝔑) (i : ℕ) (w' : SafePlace 𝔑) (j : ℕ) :
-      π.asAlgebraHom (tauHecke (w, i)).val (π.asAlgebraHom (tauHecke (w', j)).val x) =
-        π (z w i) (π (z w' j) (H w i (H w' j x))) :=
-    calc
-      _ = π (z w i) (H w i (π.asAlgebraHom (tauHecke (w', j)).val x)) :=
-        asAlgebraHom_heckeSum (w, i) (asAlgebraHom_tauHecke_mem_levelSpace (w', j) h)
-      _ = π (z w i) (H w i (π (z w' j) (H w' j x))) :=
-        congrArg (fun y ↦ π (z w i) (H w i y)) (asAlgebraHom_heckeSum (w', j) h)
-      _ = π (z w i) (π (z w' j) (H w i (H w' j x))) :=
-        congrArg (π (z w i)) (map_heckeFun (π := π.comp (conjAtSplit w.val)) (π (z w' j))
-          (by simp) fun g ↦ h_central w' j (conjAtSplit w.val g) (H w' j x)).symm
   -- Through the inverse transpose, `π` is a representation of the unitary group in which `x` is
   -- spherical at every safe place; there the Hecke operators commute.
   let ρ : Representation k (Gf E n) W := π.comp (invTransposeGL.toMonoidHom.comp (U 1).subtype)
   have h_sph (w : SafePlace 𝔑) : x ∈ sphericalAt ρ (w.val : FinPlace E) :=
     (mem_sphericalAt_iff w.val.property).mpr (SafePlace.mem_levelSpace_conjAtSplit (w, 0) h)
   obtain ⟨⟨w, i⟩, w', j⟩ := s, s'
-  have h_comm : H w i (H w' j x) = H w' j (H w i x) :=
-    heckeSplit_comm w.val.property w'.val.property i j (h_sph w) (h_sph w')
-  rw [h_prod, h_prod, h_comm, h_central]
+  have h_comm : tauHeckeOp π w i (tauHeckeOp π w' j x) =
+      tauHeckeOp π w' j (tauHeckeOp π w i x) :=
+    heckeSplit_comm w.val.property w'.val.property i j (h_sph w)
+  rw [asAlgebraHom_tauHecke_comp h, asAlgebraHom_tauHecke_comp h, h_comm,
+    apply_tauHeckeCentral_comm]
 
 end
 
@@ -681,6 +720,32 @@ lemma Model.eventually_cosetSum_mul_prod_of_legPullback_comp
 
 /-! ### The operators on the base of a model -/
 
+/-- At a level `i` containing all `invHeckeIsogeny w.val U`, the coset sum of `heckeSum n k w j`
+on `F(W_i)` is deck-invariant and hence factors through the injective pull-back along the leg of
+`1` as a `k`-linear endomorphism of `F(T.base)`. -/
+private lemma Model.exists_legPullback_comp_eq_cosetSum
+    {i : Finset (nonZeroDivisors (𝓞 E) × GUPlus E n)}
+    (h_inj : Function.Injective (T.legPullback F i ⟦1⟧))
+    (h_descent : ∀ y : F.obj (Opposite.op (T.cover i)),
+      (∀ δ : T.deckGroup i, F.map (T.deck i δ).asHom.op y = y) → y ∈ (T.legPullback F i ⟦1⟧).range)
+    (w : SafePlace 𝔑)
+    (hI : ∀ U : Submodule (ResField (w.val : FinPlace E)) (n → ResField (w.val : FinPlace E)),
+      invHeckeIsogeny w.val U ∈ T.legIndices i) (j : ℕ) :
+    ∃ t : Module.End k (F.obj (Opposite.op T.base)),
+      T.legPullback F i ⟦1⟧ ∘ₗ t = cosetSum (T.legPullback F i) (heckeSum n k w j) := by
+  refine ⟨_, codRestrictOfInjective_comp _ _ h_inj fun x ↦ h_descent _ fun δ ↦ ?_⟩
+  -- `δ` moves the leg at `q` to the leg at `κ * q`, for some `κ` in the level.
+  obtain ⟨κ, hδ⟩ := T.deck_comp_leg i δ
+  -- The image `a` of τ_{w,j} in the permutation module on the cosets is fixed by `κ`.
+  let ρ := Representation.ofMulAction k (GL n (𝔸f E)) (GL n (𝔸f E) ⧸ levelGU n 𝔑)
+  let a : MonoidAlgebra k (GL n (𝔸f E) ⧸ levelGU n 𝔑) :=
+    ρ.asAlgebraHom (heckeSum n k w j) (MonoidAlgebra.single ⟦1⟧ 1)
+  have h_fixed : ρ κ a = a :=
+    (asAlgebraHom_tauHecke_mem_levelSpace (w, j) single_one_mem_levelSpace κ).trans (one_smul k a)
+  -- sum the legs against the coefficients of `ρ κ a = a`
+  simpa [ρ, a, ← F.map_comp_apply, ← op_comp, legPullback, hδ, hI, cosetSum, cosetFn, heckeSum]
+    using congrArg (fun b ↦ Finsupp.linearCombination k (T.legPullback F i) b.coeff x) h_fixed
+
 /-- Let `T` be a model of the Kuga–Sato tower over `R`, with base Z = `T.base`, schemes
 W_i = `T.cover i` over levels `i`, legs W_i → Z and finite deck groups Δ_i = `T.deckGroup i`, and
 let F be a contravariant functor to k-modules. Suppose each pull-back along the leg of 1 is
@@ -703,21 +768,8 @@ lemma Model.exists_isHeckeAction
   -- The sum of the legs over τ_{w,j} is invariant under the deck group, since the function of
   -- τ_{w,j} on the cosets is left invariant under the level. So it factors through the injective
   -- pull-back along the leg of 1, and this defines t(w, j).
-  have exists_t (w : SafePlace 𝔑) (j : ℕ) : ∃ t : Module.End k (F.obj (Opposite.op T.base)),
-      T.legPullback F (I w) ⟦1⟧ ∘ₗ t = cosetSum (T.legPullback F (I w)) (heckeSum n k w j) := by
-    refine ⟨_, codRestrictOfInjective_comp _ _ (h_inj _) fun x ↦ h_descent _ _ fun δ ↦ ?_⟩
-    -- `δ` moves the leg at `q` to the leg at `κ * q`, for some `κ` in the level.
-    obtain ⟨κ, hδ⟩ := T.deck_comp_leg (I w) δ
-    -- The image `a` of τ_{w,j} in the permutation module on the cosets is fixed by `κ`.
-    let ρ := Representation.ofMulAction k (GL n (𝔸f E)) (GL n (𝔸f E) ⧸ levelGU n 𝔑)
-    let a : MonoidAlgebra k (GL n (𝔸f E) ⧸ levelGU n 𝔑) :=
-      ρ.asAlgebraHom (heckeSum n k w j) (MonoidAlgebra.single ⟦1⟧ 1)
-    have h_fixed : ρ κ a = a :=
-      (asAlgebraHom_tauHecke_mem_levelSpace (w, j) single_one_mem_levelSpace κ).trans (one_smul k a)
-    -- sum the legs against the coefficients of `ρ κ a = a`
-    simpa [ρ, a, ← F.map_comp_apply, ← op_comp, legPullback, hδ, hI, cosetSum, cosetFn, heckeSum]
-      using congrArg (fun b ↦ Finsupp.linearCombination k (T.legPullback F (I w)) b.coeff x) h_fixed
-  choose t₀ ht using exists_t
+  choose t₀ ht using fun (w : SafePlace 𝔑) (j : ℕ) ↦
+    T.exists_legPullback_comp_eq_cosetSum (h_inj (I w)) (h_descent (I w)) w (hI w) j
   let t (s : SafePlace 𝔑 × ℕ) : Module.End k (F.obj (Opposite.op T.base)) := t₀ s.1 s.2
   have h_word := eventually_cosetSum_mul_prod_of_legPullback_comp (t := t) hI ht
   refine ⟨t, fun s s' ↦ ?_, ht, h_word⟩
@@ -751,8 +803,8 @@ the group of its sections. `New.AdelicTorsion E n` is the module `(𝔸f E / Ô 
 
 namespace New
 
-open CategoryTheory AlgebraicGeometry AddSubgroup NumberField Submodule Variety FractionalIdeal
-  Module LinearMap Ideal Nat MonoidalCategory
+open AlgebraicGeometry AddSubgroup Submodule Variety FractionalIdeal LinearMap Ideal Nat
+  MonoidalCategory
 
 section
 
@@ -832,8 +884,8 @@ lemma ThetaObject.exists_apply_eq_of_torsion
     (p := (· ∈ torsionBySet (𝓞 E) _ (span {(m : 𝓞 E)} : Ideal (𝓞 E))))
     (fun l hl => by simp_all [← map_nsmul, cast_smul_eq_nsmul]) hf).bijective_of_nat_card_le <|
     le_of_eq <| by
-      rw [u.card_torsion hm, card_torsionBySet_adelicTorsion (by simpa), absNorm_span_natCast,
-        finrank_fin_fun, RingOfIntegers.rank, finrank_eq_two_mul_card_infinitePlace, abelianDim]
+      rw [u.card_torsion hm, card_torsionBySet_adelicTorsion (by simpa),
+        absNorm_span_natCast_eq_pow_numInfPlaces, finrank_fin_fun, abelianDim]
       ring).surjective ⟨y, hy⟩).elim fun l hl => ⟨l, congrArg Subtype.val hl⟩
 
 end New
@@ -842,7 +894,7 @@ end New
 
 section TowerLevels
 
-open NumberField Subgroup Submodule nonZeroDivisors
+open Subgroup Submodule nonZeroDivisors
 
 namespace New.Variety
 
@@ -864,7 +916,7 @@ lemma exists_level_conj_mem (h𝔑 : 𝔑 ≠ 0) (s : Finset ((𝓞 E)⁰ × GUP
       (x.2 : GL n (𝔸f E))⁻¹ * k * x.2 ∈ levelGU n 𝔑 ⊓ levelGU n x.1 := by
   -- Each condition on `k` is open and holds at `k = 1`, so the finitely many of them hold on a
   -- congruence subgroup of some non-zero integer level `M`.
-  obtain ⟨M, hM, hL⟩ := exists_congruenceGL_subset <| (insert 1 s).eventually_all.mpr fun x _ ↦
+  obtain ⟨M, _, hL⟩ := exists_congruenceGL_subset <| (insert 1 s).eventually_all.mpr fun x _ ↦
     ContinuousAt.preimage_mem_nhds (f := fun k : GL n (𝔸f E) ↦ (x.2 : GL n (𝔸f E))⁻¹ * k * x.2)
       (by fun_prop) <| ((isOpen_congruenceGL_span h𝔑).inter
         (isOpen_congruenceGL_span (show (x.1 : 𝓞 E) ≠ 0 by simp))).mem_nhds (by simp)

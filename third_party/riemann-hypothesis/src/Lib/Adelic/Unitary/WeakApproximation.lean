@@ -1,9 +1,10 @@
 module
 
 import TauCeti.Algebra.Ring.Invertible
+import TauCeti.Algebra.Star.Unitary.Infinitude
+import TauCeti.LinearAlgebra.Matrix.Determinant.Pencil
+import TauCeti.LinearAlgebra.Matrix.IndefiniteUnitaryGroup.Cayley
 import TauCeti.LinearAlgebra.Matrix.Nonsingular.Inverse
-import Mathlib.RingTheory.PiTensorProduct
-import Mathlib.Topology.Algebra.Group.Units
 import TauCeti.Analysis.Matrix.IndefiniteUnitaryGroup
 public import Lib.Adelic.Unitary.GramMatrix
 public import Lib.Adelic.Unitary.ComponentsAndBlockSums
@@ -119,50 +120,44 @@ variable {E n : Type*} [Field E] [CMType E] [Fintype n] [DecidableEq n] {s : n �
   (V : Space E n s)
 
 /-- A CM field has infinitely many elements `c` with `star c * c = 1`. -/
-instance : Infinite (unitary E) := by
-  -- For `z ≠ star z`, the quotients `star y / y` with `y = k + z`, `k : ℕ`, are pairwise distinct.
-  obtain ⟨z, hz⟩ : ∃ z : E, IsUnit (z - star z) := exists_isUnit_sub_star
-  -- `1 - (y - star y) * y⁻¹` is `star y / y` for `y ≠ 0` and `1` for `y = 0`.
-  have h_mem (y : E) : 1 - (y - star y) * y⁻¹ ∈ unitary E := by
-    suffices h : (1 - (star y - y) * (star y)⁻¹) * (1 - (y - star y) * y⁻¹) = 1 by
-      simpa [unitary, mul_comm] using h
-    grind [star_eq_zero]
-  refine .of_injective (fun k : ℕ ↦ ⟨_, h_mem (k + z)⟩) fun k l hkl ↦ ?_
-  -- The difference `y - star y = z - star z` is nonzero and does not depend on `k`.
-  simpa [hz.ne_zero] using hkl
+instance : Infinite (unitary E) :=
+  TauCeti.infinite_unitary_of_exists_star_ne <|
+    let ⟨z, hz⟩ := exists_isUnit_sub_star (E := E)
+    ⟨z, (sub_ne_zero.1 hz.ne_zero).symm⟩
 
-/-- The Cayley transform `(1 - A) (1 + A)⁻¹` of a square matrix (`0` if `1 + A` is singular). -/
-noncomputable def _root_.New.cayleyTransform {K : Type*} [Field K] (A : Matrix n n K) :
+section CayleyTransform
+
+variable {K : Type*}
+
+/-- The Cayley transform `(1 - A) (1 + A)⁻¹` of a square matrix
+(`0` if `1 + A` is not invertible). -/
+noncomputable def _root_.New.cayleyTransform [CommRing K] (A : Matrix n n K) :
     Matrix n n K :=
   (1 - A) * (1 + A)⁻¹
 
 /-- The Cayley transform is an involution where it is defined: if `2 ≠ 0` in `K` and `1 + A` is
 invertible and `C` is the transform of `A`, then `1 + C` is invertible and the transform of `C` is
 `A`. -/
-lemma _root_.New.cayleyTransform_cayleyTransform {K : Type*} [Field K] (h_two : (2 : K) ≠ 0)
+lemma _root_.New.cayleyTransform_cayleyTransform [Field K] (h_two : (2 : K) ≠ 0)
     {A : Matrix n n K} (hA : (1 + A).det ≠ 0) :
     (1 + cayleyTransform A).det ≠ 0 ∧ cayleyTransform (cayleyTransform A) = A := by
-  -- `(1 + C) (1 + A) = 2` and `(1 - C) (1 + A) = 2 A`.
-  have h_cancel : cayleyTransform A * (1 + A) = 1 - A := by simp [cayleyTransform, hA]
-  have h_add : (1 + cayleyTransform A) * ((2 : K)⁻¹ • (1 + A)) = 1 := by
-    rw [mul_smul_comm, one_add_mul, h_cancel, inv_smul_eq_iff₀ h_two, two_smul, add_add_sub_cancel]
-  have h_sub : (1 - cayleyTransform A) * ((2 : K)⁻¹ • (1 + A)) = A := by
-    rw [mul_smul_comm, one_sub_mul, h_cancel, inv_smul_eq_iff₀ h_two, two_smul, add_sub_sub_cancel]
-  exact ⟨(isUnit_det_of_right_inverse h_add).ne_zero,
-    by rw [cayleyTransform, inv_eq_right_inv h_add, h_sub]⟩
+  have h2 : IsUnit (2 : Matrix n n K) := by
+    simpa only [map_ofNat] using h_two.isUnit.map (algebraMap K (Matrix n n K))
+  have hA' : IsUnit (1 + A) := (isUnit_iff_isUnit_det _).2 hA.isUnit
+  simp only [cayleyTransform, nonsing_inv_eq_ringInverse, ← TauCeti.cayleyCoord_def]
+  exact ⟨((isUnit_iff_isUnit_det _).1 (TauCeti.isUnit_one_add_cayleyCoord_one h2 A)).ne_zero,
+    TauCeti.cayleyCoord_one_cayleyCoord_one h2 hA'⟩
 
 /-- The two factors of the Cayley transform commute. -/
-lemma _root_.New.cayleyTransform_eq_inv_mul {K : Type*} [Field K] (A : Matrix n n K) :
+lemma _root_.New.cayleyTransform_eq_inv_mul [CommRing K] (A : Matrix n n K) :
     cayleyTransform A = (1 + A)⁻¹ * (1 - A) := by
-  have h_comm : Commute (1 - A) (1 + A) :=
-    (Commute.one_left _).sub_left ((Commute.one_right A).add_right (Commute.refl A))
-  rw [cayleyTransform, nonsing_inv_eq_ringInverse]
-  exact h_comm.ringInverse_right.eq
+  simpa only [cayleyTransform, TauCeti.cayleyCoord_def, ← nonsing_inv_eq_ringInverse] using
+    TauCeti.cayleyCoord_one_eq_ringInverse_mul A
 
 /-- The Cayley transform of an isometry is skew. Here `B` stands for the conjugate transpose of
 `A`: if `B J A = J` with `J` and `1 + A` invertible, then `1 + B` is invertible and the
 transforms `A'`, `B'` satisfy `B' J = -J A'`. -/
-lemma _root_.New.cayleyTransform_mul_eq_neg {K : Type*} [Field K] {A B J : Matrix n n K}
+lemma _root_.New.cayleyTransform_mul_eq_neg [Field K] {A B J : Matrix n n K}
     (h_gram : B * J * A = J) (hJ : J.det ≠ 0) (hA : (1 + A).det ≠ 0) :
     (1 + B).det ≠ 0 ∧ cayleyTransform B * J = -(J * cayleyTransform A) := by
   have h_add : (1 + B) * J * A = J * (1 + A) := by simp [add_mul, mul_add, h_gram, add_comm]
@@ -177,17 +172,17 @@ lemma _root_.New.cayleyTransform_mul_eq_neg {K : Type*} [Field K] {A B J : Matri
     _ = -(J * cayleyTransform A) := by simp [h_cross, cayleyTransform, Matrix.mul_assoc, hB]
 
 /-- The Cayley transform commutes with maps of fields. -/
-lemma _root_.New.cayleyTransform_map {K L : Type*} [Field K] [Field L] (φ : K →+* L)
+lemma _root_.New.cayleyTransform_map {L : Type*} [Field K] [Field L] (φ : K →+* L)
     (A : Matrix n n K) : (cayleyTransform A).map φ = cayleyTransform (A.map φ) := by
   simp [cayleyTransform, map_nonsing_inv, Matrix.map_add, Matrix.map_sub]
 
 /-- The Cayley transform is continuous where `1 + A` is invertible. -/
-lemma _root_.New.continuousAt_cayleyTransform {K : Type*} [NormedField K] {A : Matrix n n K}
-    (hA : (1 + A).det ≠ 0) : ContinuousAt cayleyTransform A := by
-  have h_inv : ContinuousAt Ring.inverse (1 + A).det := by
-    simpa only [Ring.inverse_eq_inv'] using continuousAt_inv₀ hA
-  exact (continuousAt_const.sub continuousAt_id).mul
-    ((continuousAt_matrix_inv _ h_inv).comp (continuousAt_const.add continuousAt_id))
+lemma _root_.New.continuousAt_cayleyTransform [NormedField K] {A : Matrix n n K}
+    (hA : (1 + A).det ≠ 0) : ContinuousAt cayleyTransform A :=
+  (continuousAt_const.sub continuousAt_id).mul
+    ((continuousAt_const.add continuousAt_id).matrix_inv hA)
+
+end CayleyTransform
 
 /-- The part of a rational matrix `C` that is skew for the form `J = V.J`, namely
 `(C - J⁻¹ Cᴴ J) / 2`. -/
@@ -206,16 +201,15 @@ the Cayley transform of `u` is an isometry of `V`. -/
 lemma smul_cayleyTransform_isometry (c : unitary E) {u : Matrix n n E}
     (hu : uᴴ * V.J = -(V.J * u)) (h_det : (1 + u).det ≠ 0) :
     (c.val⁻¹ • cayleyTransform u)ᴴ * V.J * (c.val⁻¹ • cayleyTransform u) = V.J := by
-  -- `(1 - u)ᴴ J (1 - u) = (1 + u)ᴴ J (1 + u)`; multiply by the inverse of `1 + u` on both sides.
-  have h_gram : (1 - u)ᴴ * V.J * (1 - u) = (1 + u)ᴴ * V.J * (1 + u) := by
-    simp only [conjTranspose_sub, conjTranspose_add, conjTranspose_one, sub_mul, add_mul, hu]
-    noncomm_ring
-  have hc : c.val⁻¹ * star c.val⁻¹ = 1 := by simp [← mul_inv]
-  calc _ = (c.val⁻¹ * star c.val⁻¹) • ((1 + u)⁻¹ᴴ * ((1 - u)ᴴ * V.J * (1 - u)) * (1 + u)⁻¹) := by
-        simp [cayleyTransform, smul_smul, Matrix.mul_assoc]
-    _ = ((1 + u) * (1 + u)⁻¹)ᴴ * V.J * ((1 + u) * (1 + u)⁻¹) := by
-        simp only [hc, h_gram, one_smul, conjTranspose_mul, Matrix.mul_assoc]
-    _ = V.J := by simp [h_det]
+  have hc : star c.val⁻¹ * c.val⁻¹ = 1 := by rw [star_inv₀, ← mul_inv, c.prop.1, inv_one]
+  have h_cay : (cayleyTransform u)ᴴ * V.J * cayleyTransform u = V.J := by
+    simpa only [cayleyTransform, TauCeti.cayleyCoord_def, ← nonsing_inv_eq_ringInverse,
+      star_eq_conjTranspose] using
+      star_cayleyCoord_one_mul_mul_cayleyCoord_one (A := V.J)
+        (by simpa [star_eq_conjTranspose] using add_eq_zero_iff_eq_neg.2 hu)
+        ((isUnit_iff_isUnit_det _).2 h_det.isUnit)
+  rw [conjTranspose_smul, smul_mul_assoc, smul_mul_assoc, mul_smul_comm, smul_smul, hc, one_smul,
+    h_cay]
 
 open scoped Classical in
 /-- A map from rational matrices to rational points of the space `V`. For `star c * c = 1` and a
@@ -235,17 +229,9 @@ invertible for all but finitely many `c : unitary E`, as `-(φ c)⁻¹` avoids t
 private lemma eventually_det_one_add_smul_ne_zero {K : Type*} [Field K] (φ : E →+* K)
     (M : Matrix n n K) :
     ∀ᶠ c : unitary E in cofinite, (1 + φ c • M).det ≠ 0 := by
-  have off_spectrum : ∀ᶠ c : unitary E in cofinite, -(φ c)⁻¹ ∉ spectrum K M :=
-    ((neg_injective.comp inv_injective).comp
-      (φ.injective.comp Subtype.val_injective)).tendsto_cofinite.eventually
-      M.finite_spectrum.eventually_cofinite_notMem
-  filter_upwards [off_spectrum] with c hc
-  have h_norm : φ (star c.val) * φ c = 1 := by rw [← map_mul, c.prop.left, map_one]
-  have hc_ne : φ c ≠ 0 := right_ne_zero_of_mul_eq_one h_norm
-  have h_eq : 1 + φ c • M = -φ c • (algebraMap K _ (-(φ c)⁻¹) - M) := by
-    simp [algebraMap_eq_smul_one, smul_sub, smul_smul, hc_ne]
-  rw [h_eq, det_smul]
-  simpa [hc_ne, isUnit_iff_isUnit_det] using spectrum.notMem_iff.1 hc
+  simpa only [Filter.eventually_cofinite, ← isUnit_iff_ne_zero, ← isUnit_iff_isUnit_det,
+    Set.preimage_ofPred_eq] using
+    (Matrix.finite_setOf_not_isUnit_one_add_smul φ M).preimage Subtype.val_injective.injOn
 
 /-- Under a ring map `φ : E →+* K`, the skew part of the Cayley transform of `c • A` depends only
 on the images of `A` and `Aᴴ`. -/
@@ -289,7 +275,7 @@ private lemma tendsto_map_formSkewPart_cayleyTransform (g : G E s) (e : 𝔸 E) 
       simpa [J, φ, γ, coe_comp, star_eq_conjTranspose] using
         congrArg (map · f) (mem_unitaryGroupOf_iff.1 (V.toRatCoords g).prop)
     simp [smul_smul, mul_comm (φ c), h_norm, h_gram]
-  obtain ⟨h_det_star, skew⟩ := cayleyTransform_mul_eq_neg gram hJ h_det
+  obtain ⟨_, skew⟩ := cayleyTransform_mul_eq_neg gram hJ h_det
   have u_value : u (γ.map f) (γᴴ.map f) = C := by
     simp [u, C, Matrix.mul_assoc, skew, hJ, ← two_smul K, smul_smul, h_two]
   have h_cont (A : Matrix n n K) (hA : (1 + A).det ≠ 0) : ContinuousAt cayleyTransform A :=
@@ -344,7 +330,7 @@ lemma eventually_tendsto_cayleyMap (g : G E s) (e : 𝔸 E) {K : Type*} [NormedF
   have Ψ_cont : ContinuousAt Ψ C := by fun_prop (disch := assumption)
   have h_near : ∀ᶠ x in 𝓝 C, (1 + x).det ≠ 0 := ContinuousAt.eventually_ne (by fun_prop) h_back
   rw [← value]
-  refine (Ψ_cont.tendsto.comp u_tendsto).congr' ((u_tendsto.eventually h_near).mono fun p hp ↦ ?_)
+  refine (Ψ_cont.tendsto.comp u_tendsto).congr' ((u_tendsto.eventually h_near).mono fun p _ ↦ ?_)
   have h_rat : (1 + v p.1).det ≠ 0 := by rwa [← map_ne_zero φ, φ.map_det, map_add, map_one]
   have h_map : (φ c)⁻¹ • cayleyTransform ((v p.1).map φ) =
       (c.val⁻¹ • cayleyTransform (v p.1)).map φ := by simp [cayleyTransform_map, map_smul']
@@ -355,7 +341,8 @@ lemma eventually_tendsto_cayleyMap (g : G E s) (e : 𝔸 E) {K : Type*} [NormedF
 /-- For a finite set `T` of finite places, multiplying a finite adele `y` by the idempotent
 `idem T` (component `1` on `T` and `0` elsewhere) gives the sum over `w ∈ T` of the adeles
 `singleAdele w (evalAt w y)` with component `evalAt w y = y w` at `w` and `0` elsewhere. -/
-lemma _root_.New.idem_mul_eq_sum_singleAdele {T : Set (FinPlace E)} (hT : T.Finite) (y : 𝔸f E) :
+lemma _root_.New.idem_mul_eq_sum_singleAdele {E : Type*} [Field E] [NumberField E]
+    {T : Set (FinPlace E)} (hT : T.Finite) (y : 𝔸f E) :
     idem T * y = ∑ w ∈ hT.toFinset, singleAdele w (evalAt w y) := by
   classical
   refine DFunLike.ext _ _ fun u ↦ ?_
@@ -426,7 +413,7 @@ lemma weak_approximation {S : Set (FinPlace E)} (hS : S.Finite) :
   have at_finite : ∀ᶠ c : unitary E in cofinite, ∀ w ∈ S.conjClosure,
       Tendsto (fun p ↦ (V.cayleyMap c p.1).adeleMatrix.map fun a ↦ evalAt w a.2) l
         (𝓝 (g.adeleMatrix.map fun a ↦ evalAt w a.2)) :=
-    (eventually_all_finite hS.conjClosure).2 fun w hw ↦ V.eventually_tendsto_cayleyMap g e
+    (eventually_all_finite hS.conjClosure).2 fun w _ ↦ V.eventually_tendsto_cayleyMap g e
       ((evalAt w).comp (snd _ _)) (continuous_evalAt w).snd' (by aesop (add norm simp e))
   obtain ⟨c, h_inf, h_fin⟩ := (at_infinite.and at_finite).exists
   -- `π` keeps the components at infinity and on `S.conjClosure` and replaces the others by `1`.

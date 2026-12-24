@@ -1,13 +1,11 @@
 module
 
+import TauCeti.LinearAlgebra.Matrix.Defs
 import TauCeti.Topology.Algebra.Group.Units
-import TauCeti.Topology.Instances.Matrix
 public import Lib.SiegelWeil.Tower.LineGaussSums
 import Lib.Adelic.Landherr
-import Lib.Adelic.Unitary.WeakApproximation
 import Lib.Adelic.Witt.WittTheorem
 import Lib.ClassField.HeckeCharacter.TameModulus
-import Lib.Cohomology.Etale.Basic
 import Lib.Weil.DualPair.ThetaIntegrals
 import New.Determinant.Exchange.MatchingPartners
 
@@ -90,6 +88,7 @@ lemma IntegralFrame.exists_stdRowDatum_eq_stdDatum (A : IntegralFrame F n m b) (
     rw [invOnUnits_eq_mul_of_unit h_unit]
     simp [P, hL'K, hL'I, hL'L, ↓fromRows_mul_fromCols, ← det_mul, ← submatrix_mul]
 
+omit [DecidableEq b] in
 /-- Let χ be tame (χ⁻¹ on the units of O is a primitive character of the finite ring O/ϖO) and let Ψ
 be locally constant with a matched function Φ for χ over O (`AreMatched`: for k in GL_n(O), Φ at the
 rows a of k⁻¹ is χ(det k) times Ψ at the columns b of k, in the order e, and both vanish
@@ -106,10 +105,12 @@ lemma exists_pow_smul_add_eq (hΨ : IsLocallyConstant Ψ) (hΦΨ : AreMatched V.
     isLocallyConstant_curry hΨ_mem (· + ·) (-· + ·) neg_add_cancel_left
   have h_maps : ∀ᶠ c : ℕ in .atTop, Set.MapsTo (V.ϖ.val ^ c • ContinuousMap.id (Matrix n b F))
       (SetLike.coe V.O).matrix {t | (fun y ↦ Ψ (t + y)) = Ψ} :=
-    (V.isTopologicallyNilpotent_ϖ.smul_const (.id _)).eventually <| ContinuousMap.eventually_mapsTo
-      isCompact_O.matrix (h_translate.isOpen_fiber Ψ) (by simp_intro _ _)
+    (V.isTopologicallyNilpotent_ϖ.smul_const (ContinuousMap.id _)).eventually <|
+      ContinuousMap.eventually_mapsTo isCompact_O.matrix (h_translate.isOpen_fiber Ψ)
+        (by simp_intro _ _)
   exact h_maps.exists.imp fun c hc t ht ↦ congrFun (hc ht)
 
+omit [Fintype a] in
 /-- Let χ be tame (χ⁻¹ on the units of O is a primitive character of the finite ring O/ϖO), let Φ be
 a matched function of Ψ for χ over O (`AreMatched`: Φ at the rows a of k⁻¹ is χ(det k) times Ψ at
 the columns b of k, for k in GL_n(O), the n indices being split as b ⊕ a by e, and both vanish
@@ -134,8 +135,7 @@ lemma match_mul_stdColDatum_translate (hΦΨ : AreMatched V.O e χ Φ Ψ) {p : M
   obtain ⟨hz_int : IsIntMatrix O z, h_prim : IsPrimitiveMatrix O (s * z)⟩ :=
     isIntMatrix_of_stdColDatum_ne_zero hs h_zero
   obtain ⟨g, hg : g ∈ intGL b O, hg_eq : g.val = s * z⟩ := isPrimitiveMatrix_iff.1 h_prim
-  have h_unit : IsIntegralUnit g.val.det :=
-    (isPrimitiveMatrix_iff_int_and_unit_det.1 ((isPrimitiveMatrix_iff_mem_intGL g).2 hg)).2
+  have h_unit : IsIntegralUnit g.val.det := isIntegralUnit_det_of_mem_intGL hg
   -- `y` is congruent to `k⁻¹ * x * g` mod `ϖ ^ c`, where `g = s * z`, so `Ψ` agrees on the two.
   have h_congr : V.ϖ ^ c • (k' * (z - x * g.val)) + k' * x * g.val = y := by
     simp [hd, hz, hk', hg_eq, hsx, smul_sub, ← Matrix.mul_assoc, sub_sub, Matrix.mul_sub,
@@ -151,6 +151,50 @@ lemma match_mul_stdColDatum_translate (hΦΨ : AreMatched V.O e χ Φ Ψ) {p : M
   have h_ne : χ g.val.det ≠ 0 := by simp [← norm_ne_zero_iff, h_norm]
   rw [hΨy, h_value]
   simp [h_norm, field]
+
+/-- The Haar integral `∫ k : intGL n V.O, ‖p ((d * k).val * y)‖` of a dilated matrix function. -/
+private noncomputable abbrev normHaarAvg [CompactSpace (intGL n V.O)] (d : GL n F)
+    (p : Matrix n b F → ℂ) (y : Matrix n b F) : ℝ :=
+  ∫ k : intGL n V.O, ‖p ((d * k : GL n F).val * y)‖ ∂.haar
+
+omit [Fintype a] [Fintype b] hχ in
+/-- `normHaarAvg d p` takes a single value on the support of a matched function `Ψ`: each point `y`
+there is `firstCols e l` for some `l` in `GL_n(O)`, and so is `x`, and right translation by an
+element of `GL_n(O)` does not change the Haar integral. -/
+private lemma normHaarAvg_eq_of_ne_zero [CompactSpace (intGL n V.O)]
+    (hΦΨ : AreMatched V.O e χ Φ Ψ) {p : Matrix n b F → ℂ} {x : Matrix n b F} {s : Matrix b n F}
+    {d : GL n F} (hx : IsIntMatrix O x) (hs : IsIntMatrix O s) (hsx : s * x = 1)
+    {y : Matrix n b F} (hy : Ψ y ≠ 0) :
+    normHaarAvg d p y = normHaarAvg d p x := by
+  obtain ⟨l, hl, rfl⟩ := hΦΨ.supp_right y hy
+  -- `x` is integral with an integral left inverse, so it is a column block of some `j` too.
+  obtain ⟨j, hj, rfl⟩ := (isValuationPair.exists_firstCols_iff e).2 ⟨hx, s, hs, hsx⟩
+  -- Substitute `k * (j / l)` for `k`: the Haar measure is right invariant.
+  let q : intGL n V.O := ⟨j / l, div_mem hj hl⟩
+  calc normHaarAvg d p (firstCols e l)
+      = ∫ k : intGL n V.O, ‖p ((d * ↑(k * q) : GL n F).val * firstCols e l)‖ ∂.haar :=
+        (integral_mul_right_eq_self _ _).symm
+    _ = normHaarAvg d p (firstCols e j) := by
+        simp [normHaarAvg, q, mul_firstCols, Matrix.mul_assoc]
+
+omit [Fintype a] hχ in
+/-- `normHaarAvg d p x` is positive: the integrand is continuous and nonnegative in `k`, and at
+`k = 1` it is `r x ≠ 0`, because `d * x = x` and `s * x = 1`. -/
+private lemma normHaarAvg_pos [CompactSpace (intGL n V.O)] {p : Matrix n b F → ℂ}
+    {x : Matrix n b F} {s : Matrix b n F} {c : ℕ} {d : GL n F} (hx : IsIntMatrix O x)
+    (hsx : s * x = 1) {r : Matrix n b F → ℕ}
+    (hp_eq : ∀ y : Matrix n b F, p y = r y • stdColDatum χ s y) (hr : r x ≠ 0)
+    (hd : d.val = (V.ϖ ^ c)⁻¹ • (1 - x * (s - V.ϖ ^ c • s)))
+    (h_translates : IsLocallyConstant fun (k : intGL n V.O) (y : Matrix n b F) ↦
+      p ((d * k : GL n F).val * y)) :
+    0 < normHaarAvg d p x := by
+  have h_one : p ((d * (1 : intGL n V.O) : GL n F).val * x) ≠ 0 := by
+    -- the value is `r x`, as `d * x = x` and `s * x = 1`
+    simp [hd, hp_eq, hsx, hx, hr, invOnUnits, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_assoc,
+      stdColDatum]
+  have h_cont := (h_translates.comp fun f ↦ ‖f x‖).continuous
+  exact h_cont.integral_pos_of_hasCompactSupport_nonneg_ne_zero (.of_compactSpace _)
+    (fun _ ↦ norm_nonneg _) (norm_ne_zero_iff.2 h_one)
 
 /-- Let χ be tame and let P be a GL_n(F)-stable space of functions on n × b matrices.
 Suppose that P contains a locally constant, compactly supported function p = r · `stdColDatum χ s`.
@@ -181,26 +225,11 @@ lemma match_mem_of_stdColDatum
       (fun (k : intGL n V.O) y ↦ d.val * (k : GL n F).val * y)
       (fun k y ↦ (k : GL n F).inv * d.inv * y) (fun k y ↦ by simp [Matrix.mul_assoc])
       (hg := by simp only [Units.inv_eq_val_inv]; fun_prop)
-  -- The integral `I y` of `‖p (d * k * y)‖` over `k` is constant where `Ψ y ≠ 0`: these `y` are in
-  -- the orbit of `x`.
-  let I (y : Matrix n b F) : ℝ := ∫ k : intGL n V.O, ‖p ((d * k : GL n F).val * y)‖ ∂.haar
-  have h_orbit (y : Matrix n b F) (hy : Ψ y ≠ 0) : I y = I x := by
-    obtain ⟨l, hl, rfl⟩ := hΦΨ.supp_right y hy
-    -- `x` is integral with an integral left inverse, so it is a column block of some `j` too.
-    obtain ⟨j, hj, rfl⟩ := (isValuationPair.exists_firstCols_iff e).2 ⟨hx, s, hs, hsx⟩
-    -- Substitute `k * (j / l)` for `k`: the Haar measure is right invariant.
-    let q : intGL n V.O := ⟨j / l, div_mem hj hl⟩
-    calc I (firstCols e l)
-        = ∫ k : intGL n V.O, ‖p ((d * ↑(k * q) : GL n F).val * firstCols e l)‖ ∂.haar :=
-          (integral_mul_right_eq_self _ _).symm
-      _ = I (firstCols e j) := by simp [I, q, mul_firstCols, Matrix.mul_assoc]
-  have h_one : p ((d * (1 : intGL n V.O) : GL n F).val * x) ≠ 0 := by
-    -- the value is `r x`, as `d * x = x` and `s * x = 1`
-    simp [hd, hp_eq, hsx, hx, hr, invOnUnits, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_assoc,
-      stdColDatum]
-  have h_pos : 0 < I x :=
-    (h_translates.comp fun f ↦ ‖f x‖).continuous.integral_pos_of_hasCompactSupport_nonneg_ne_zero
-      (.of_compactSpace _) (fun _ ↦ norm_nonneg _) (norm_ne_zero_iff.2 h_one)
+  -- The integral `normHaarAvg d p y` over `k` is constant where `Ψ y ≠ 0`: these `y` are in the
+  -- orbit of `x`. It is positive at `x`.
+  have h_orbit (y : Matrix n b F) (hy : Ψ y ≠ 0) : normHaarAvg d p y = normHaarAvg d p x :=
+    normHaarAvg_eq_of_ne_zero hΦΨ hx hs hsx hy
+  have h_pos : 0 < normHaarAvg d p x := normHaarAvg_pos hx hsx hp_eq hr hd h_translates
   -- The weighted translate is a nonnegative multiple of `Ψ`, point by point.
   have key_eq (k : intGL n V.O) (y : Matrix n b F) :
       Ψ ((↑k⁻¹ : GL n F).val * x) * p ((d * k : GL n F).val * y) =
@@ -208,9 +237,9 @@ lemma match_mem_of_stdColDatum
     match_mul_stdColDatum_translate hΦΨ hx hs hsx hp_eq hc hd k y
   have h_mem (k : intGL n V.O) : (fun y ↦ ‖p ((d * k : GL n F).val * y)‖ * Ψ y) ∈ P := by
     simpa only [← key_eq, Pi.smul_def, smul_eq_mul] using P.smul_mem _ (hP_stable (d * k) p hp)
-  -- The average over `k` equals `I x • Ψ` and lies in `P`.
+  -- The average over `k` equals `normHaarAvg d p x • Ψ` and lies in `P`.
   have h_eq : (fun y ↦ ∫ k : intGL n V.O, (‖p ((d * k : GL n F).val * y)‖ * Ψ y : ℂ) ∂.haar) =
-      I x • Ψ := by
+      normHaarAvg d p x • Ψ := by
     funext y
     rw [integral_mul_const, integral_complex_ofReal]
     obtain hy | hy := eq_or_ne (Ψ y) 0
@@ -247,7 +276,7 @@ lemma IntegralFrame.stdColDatum_shear_of_isIntMatrix (A : IntegralFrame F n m b)
 additive character of R with φ(π x) = ψ(ϖ⁻¹ x), and l a section of the reduction of matrices by π.
 If η vanishes at the determinant of the reduction of T, then the sum over b × b matrices r over R of
 η(det r) ψ(ϖ⁻¹ trace(T l(r))) is zero. -/
-lemma sum_mul_addChar_lift_eq_zero {R : Type} [CommRing R] [Fintype R] [DecidableEq R]
+lemma sum_mul_addChar_lift_eq_zero {R : Type} [CommRing R] [Fintype R]
     {π : V.O →+* R} {η : MulChar R ℂ} (h_prim : IsPrimitiveMulChar η)
     {φ : AddChar R ℂ} (hφ : φ.IsPrimitive) {ψ : AddChar F ℂ}
     (hφπ : ∀ x : V.O, φ (π x) = ψ (V.ϖ⁻¹.val * x)) {l : Matrix b b R → Matrix b b V.O}
@@ -255,6 +284,7 @@ lemma sum_mul_addChar_lift_eq_zero {R : Type} [CommRing R] [Fintype R] [Decidabl
     (h_det : η (T.map π).det = 0) :
     ∑ r : Matrix b b R, η r.det * ψ (↑V.ϖ⁻¹ * (T.map Subtype.val * (l r).map Subtype.val).trace) =
       0 := by
+  classical
   obtain ⟨γ, -, h_fourier⟩ := exists_matrixFourier_eq_mul_inv_det (a := b) hφ h_prim
   calc
     _ = matrixFourier φ (fun r ↦ η r.det) (T.map π) := by
@@ -270,11 +300,6 @@ lemma invOnUnits_det_eq_resChar_det (N : Matrix b b V.O) :
     invOnUnits χ (N.map Subtype.val).det = hχ.resChar (N.map hχ.reduction).det := by
   simpa [RingHom.map_det, ← V.O.subtype_apply, -Subring.subtype_apply] using
     hχ.isPrimitive_resChar_and_invOnUnits_eq.right N.det
-
-omit [Fintype b] [DecidableEq b] in
-private lemma exists_integral_lift {M : Matrix b b F} (hM : IsIntMatrix O M) :
-    ∃ M₀ : Matrix b b V.O, M₀.map Subtype.val = M :=
-  ⟨of fun i j ↦ ⟨M i j, hM i j⟩, rfl⟩
 
 /-- Let χ be tame: there are a reduction π of O onto a finite ring with kernel ϖO and a primitive
 character η of that ring with η ∘ π equal to χ⁻¹ on units and 0 on the rest of O. Let A be an
@@ -293,8 +318,8 @@ lemma IntegralFrame.stdColDatum_mul_sub_smul (A : IntegralFrame F n m b) (r : Ma
       (.mul (fun i j ↦ (r i j).property) (h_blocks.isIntMatrix_dualK.mul hx))).sub (hx.smul ϖ_mem)
   -- With `k`, `u` the lifts of `A.dualK * x`, `A.dualL * x` to `O`, `A.dualL * y` is
   -- `r * k - ϖ • u`.
-  obtain ⟨k, hk⟩ := exists_integral_lift (h_blocks.isIntMatrix_dualK.mul hx)
-  obtain ⟨u, hu⟩ := exists_integral_lift (h_blocks.isIntMatrix_dualL.mul hx)
+  obtain ⟨k, hk⟩ := (h_blocks.isIntMatrix_dualK.mul hx).exists_integral_lift
+  obtain ⟨u, hu⟩ := (h_blocks.isIntMatrix_dualL.mul hx).exists_integral_lift
   let N : Matrix b b V.O := r * k - (⟨V.ϖ.val, ϖ_mem⟩ : V.O) • u
   have hN : A.dualL * y = N.map Subtype.val := by
     simp [N, hy, ← Matrix.mul_assoc, h_blocks.dualL_mul_L, ← hk, ← hu, ← Matrix.ext_iff,
@@ -352,7 +377,7 @@ private lemma IntegralFrame.sum_resChar_smul_shear_mem (A : IntegralFrame F n m 
     have h_single : IsIntMatrix O (single j i a) := fun _ _ ↦ by simp [single_apply, ite_mem, ha]
     simpa [S, A.stdColDatum_shear_of_isIntMatrix h_single, h_std, trace_mul_single] using
       hΛ (single j i a)
-  obtain ⟨T₀, rfl⟩ := exists_integral_lift hT
+  obtain ⟨T₀, rfl⟩ := hT.exists_integral_lift
   -- `T` is not unimodular, so the Gauss sum of index `T` is zero.
   have h_det : hχ.resChar (T₀.map hχ.reduction).det = 0 := by
     rw [← invOnUnits_det_eq_resChar_det, invOnUnits,
@@ -465,6 +490,36 @@ section StandardCoefficients
 
 open Matrix Prod New Exchange SemilocalField G Space Splitting Gf RingHom WeilData
 
+variable {E : Type} [Field E] [CMType E] [H : WeilData E] {n a b m : Type} [Fintype n]
+  [DecidableEq n] [Fintype a] [DecidableEq a] [Fintype b] [DecidableEq b] [Fintype m]
+  [DecidableEq m] {s : n → ℤˣ} {t : a → ℤˣ} {r : m → ℤˣ} {μ : NumberField.InfinitePlace E → ℤ}
+  {𝔠 : SplitTameChar E μ} {X : Space E m r} {W₁ : Space E n s} {W : Space E a t}
+  {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
+  {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
+
+/-- For a splitting `D : X.Splitting W₁ b`, an automorphic function `φ : G E r → ℂ`, and a point
+`x : G E r`, if the center Fourier coefficient `D.centerCoeff T φ x` vanishes for every
+skew-hermitian rational matrix `T : Matrix b b E` (`Tᴴ = -T`), then `φ x = 0`. -/
+private lemma eq_zero_of_forall_centerCoeff_eq_zero (D : X.Splitting W₁ b) {φ : G E r → ℂ}
+    (hφ : Continuous φ ∧ X.Γ.FixesLeft φ) (x : G E r)
+    (h_coeff : ∀ T : Matrix b b E, Tᴴ = -T → D.centerCoeff T φ x = 0) :
+    φ x = 0 := by
+  suffices h_centre : φ (D.radicalCenter 0 * x) = 0 by simpa using h_centre
+  refine IsDualFamily.eq_zero_of_quotMean_mul_eq_zero
+    (D.isContPeriodic_radicalCentre hφ x) (fun T h_per ↦ ?_) 0
+  -- Hermitian matrices are periods of `D.radicalCenter`, so only skew-hermitian `T` are to be
+  -- tested.
+  have hT : Tᴴ + T = 0 := by
+    refine isDualFamily_ratMatrices.eq_zero_of_forall_eq_one _ fun Z ↦ ?_
+    have h_period (y : Matrix b b (𝔸 E)) : D.radicalCenter (y + (Zᴴ + Z)) = D.radicalCenter y :=
+      ext_adeleMatrix (by simp [add_sub_add_comm])
+    have h_one : (stdAddChar E (T.map toAdele * (Zᴴ + Z)).trace : ℂ) = 1 :=
+      h_per (Zᴴ + Z) 1 (by simp [h_period])
+    simpa [↓isDualFamily_ratMatrices.add_left, ↓isDualFamily_ratMatrices.add_right,
+      ← stdAddChar_inv_two_mul_add_star (trace _), ← trace_conjTranspose, add_comm,
+      Z.trace_mul_comm, Zᴴ.trace_mul_comm] using h_one
+  exact h_coeff T (eq_neg_of_add_eq_zero_left hT)
+
 /-- Let `𝒟` be an equivariant lift on `M`: a linear map from functions of `m × b` matrices over the
 completions at the ramified places `S = 𝔠.ramifiedPlaces` of the character `𝔠` to functions on
 `U(X)` which, on the space `M` of locally constant compactly supported such functions, has
@@ -481,12 +536,6 @@ every point `(1, g)`, with `g` trivial at `S`, whenever `(invDifferentIdele E)�
 `GL_b(O)` at `S`. Then `𝒟` kills every locally constant datum `Ψ` that has a matched function
 `Φ`. -/
 lemma New.Exchange.IsEquivariantLift.apply_eq_zero_of_centreCoeff_eq_zero
-    {E : Type} [Field E] [CMType E] [H : WeilData E] {n b m : Type}
-    [Fintype n] [DecidableEq n] [Fintype b] [DecidableEq b] [Fintype m] [DecidableEq m]
-    {s : n → ℤˣ} {r : m → ℤˣ} {μ : NumberField.InfinitePlace E → ℤ} {𝔠 : SplitTameChar E μ}
-    {X : Space E m r} {W₁ : Space E n s}
-    {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
-    {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
     (h_lift : IsEquivariantLift 𝔠 X M 𝒟) (D : X.Splitting W₁ b) [IsBaseAdapted D]
     (h_frame : stdColDatum 𝔠.semilocalChar (adaptedFrame 𝔠.readsAt D).dualL ∈ M)
     {p : Type} [Fintype p] {σ : b ⊕ p ≃ m} {Φ : Matrix p m (LocProd 𝔠.ramifiedPlaces) → ℂ}
@@ -525,49 +574,36 @@ lemma New.Exchange.IsEquivariantLift.apply_eq_zero_of_centreCoeff_eq_zero
   obtain ⟨h_cont, h_left⟩ := h_lift.isAutFunction hf
   refine funext ((X.weak_approximation 𝔠.ramifiedPlaces.finite_toSet).eq (fun ⟨γ, g, hg⟩ ↦ ?_)
     h_cont)
-  suffices h_centre : 𝒟 f (D.radicalCenter 0 * (1, g)) = 0 by simpa [h_left] using h_centre
-  refine IsDualFamily.eq_zero_of_quotMean_mul_eq_zero
-    (D.isContPeriodic_radicalCentre ⟨h_cont, h_left⟩ (1, g))
-    (fun T h_per ↦ ?_) 0
-  -- Hermitian matrices are periods of `D.radicalCenter`, so only skew-hermitian `T` are to be
-  -- tested.
-  have hT : Tᴴ + T = 0 := by
-    refine isDualFamily_ratMatrices.eq_zero_of_forall_eq_one _ fun Z ↦ ?_
-    have h_period (x : Matrix b b (𝔸 E)) : D.radicalCenter (x + (Zᴴ + Z)) = D.radicalCenter x :=
-      ext_adeleMatrix (by simp [add_sub_add_comm])
-    have h_one : (stdAddChar E (T.map toAdele * (Zᴴ + Z)).trace : ℂ) = 1 :=
-      h_per (Zᴴ + Z) 1 (by simp [h_period])
-    simpa [↓isDualFamily_ratMatrices.add_left, ↓isDualFamily_ratMatrices.add_right,
-      ← stdAddChar_inv_two_mul_add_star (trace _), ← trace_conjTranspose, add_comm,
-        Z.trace_mul_comm,
-      Zᴴ.trace_mul_comm] using h_one
+  rw [h_left γ.val γ.property]
+  refine eq_zero_of_forall_centerCoeff_eq_zero D ⟨h_cont, h_left⟩ (1, g) fun T hT ↦ ?_
   refine (hΛ_eq T _ hf).symm.trans (h_kill (τ T) _ (fun w ↦ ?_) fun hP ↦ ?_)
   · -- `(1, g)` is `1` at `𝔠.ramifiedPlaces`, so the frame there is that of `D`.
     have h_components (x : G E r) :
         (adeleMatrix x).map (componentsAt 𝔠) = (atPlaces 𝔠.ramifiedPlaces x.2).val := rfl
     simpa [Ψ₀, atPlaces_eq_one_of_mem_trivialOn hg, h_components] using! (hΛ_shear T (1, g) w).2
-  · exact (hΛ_eq T _ h_frame).trans (h_coeff T (eq_neg_of_add_eq_zero_left hT) hP g hg)
+  · exact (hΛ_eq T _ h_frame).trans (h_coeff T hT hP g hg)
 
-/-- Let `S` be the set of finite places outside `𝔠.ramifiedPlaces` and its conjugate and let `e` be
-the idempotent adele `idemAdele S.conjClosure`, which is `1` on `S` and `0` elsewhere. If `P` is
-integral at the places of `S` and their conjugates and the hermitian `Q` is integral at
-`𝔠.ramifiedPlaces`, then `e • P + (1 - e) • Q` has integral finite part. -/
-lemma New.Exchange.SplitTameChar.isIntMatrix_glue_hermitian {E : Type} [Field E] [CMType E]
-    {μ : NumberField.InfinitePlace E → ℤ} (𝔠 : SplitTameChar E μ) {ι : Type*}
-    {S : Set (FinPlace E)} (hS : S = (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ)
+omit H in
+variable (𝔠) in
+/-- Let `e` be the idempotent adele `idemAdele S.conjClosure`, which is `1` on `S` and its
+conjugate and `0` elsewhere. Suppose `S` and its conjugate cover all finite places
+outside `𝔠.ramifiedPlaces` and its conjugate. If `P` is integral on `S` and its conjugate, and
+the hermitian `Q` is integral on `𝔠.ramifiedPlaces`, then `e • P + (1 - e) • Q` has integral
+finite part. -/
+lemma New.Exchange.SplitTameChar.isIntMatrix_glue_hermitian {ι : Type*}
+    {S : Set (FinPlace E)} (hS : (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ ⊆ S.conjClosure)
     {P Q : Matrix ι ι (𝔸 E)} (hQ : Qᴴ = Q) (P_int : IsIntMatrix (closureIntegers S) P)
     (Q_int : IsIntMatrix O (Q.map (componentsAt 𝔠))) :
     let e : 𝔸 E := idemAdele S.conjClosure
     IsIntMatrix (Ô E) ((e • P + (1 - e) • Q).map Prod.snd) := by
-  subst hS
   intro e i j
   -- at a place conjugate to one of `𝔠.ramifiedPlaces`, the entry `Q i j` is the conjugate of
   -- `Q j i`
   have entry_int (v : FinPlace E)
-      (hv : v ∉ ((𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ).conjClosure) :
+      (hv : v ∉ S.conjClosure) :
       Valued.v ((Q i j).snd v) ≤ 1 := by
     obtain hv | hv : v ∈ 𝔠.ramifiedPlaces ∨ star v ∈ 𝔠.ramifiedPlaces :=
-      Set.notMem_compl_iff.1 fun h ↦ hv (Or.inl h)
+      Set.notMem_compl_iff.1 fun h ↦ hv (hS h)
     · exact Q_int i j ⟨v, hv⟩ trivial
     · rw [← hQ]
       exact (v_star_apply ..).trans_le (Q_int j i ⟨star v, hv⟩ trivial)
@@ -581,8 +617,7 @@ the idele of `WeilData E` that makes `Ô` self-dual), where the finite part of `
 `k ∈ GL_b(Ô)` is unitary for the form `1` (`U 1`), so that the columns of `V'.x * Y` span a lattice
 that is self-dual for `T`; or (b) `T` is invertible and not of the form `aᴴ diag(t') a` at some
 infinite place, and `q` is arbitrary. -/
-def New.Exchange.IsSelfDualTestPair {E : Type} [Field E] [CMType E] [H : WeilData E]
-    {b : Type} [Fintype b] [DecidableEq b] {t' : b → ℤˣ} (V' : Space E b t') (T : Matrix b b E)
+def New.Exchange.IsSelfDualTestPair {t' : b → ℤˣ} (V' : Space E b t') (T : Matrix b b E)
     (q : GL b (𝔸 E)) : Prop :=
   (∃ Y : GL b (𝔸 E), ∃ k ∈ intGL b (Ô E),
     scaleIdele E • V'.x * Y = q ∧
@@ -597,9 +632,6 @@ index `j • T` (`j` is the fixed skew element of `WeilData E`), vanishes at eac
 of `q ∈ GL_b(𝔸)` and `g ∈ U(W₁)`) for which `(T, q)` is a test pair for `V'`
 (`IsSelfDualTestPair`). -/
 def New.Space.Splitting.VanishesAtSelfDual
-    {E : Type} [Field E] [CMType E] [H : WeilData E] {n b m : Type}
-    [Fintype n] [DecidableEq n] [Fintype b] [DecidableEq b] [Fintype m] [DecidableEq m]
-    {s : n → ℤˣ} {r : m → ℤˣ} {X : Space E m r} {W₁ : Space E n s}
     (D : X.Splitting W₁ b) {t' : b → ℤˣ} (V' : Space E b t') (f : G E r → ℂ) : Prop :=
   ∀ (T : Matrix b b E) (c : Matrix n b (𝔸 E)) (z : Matrix b b (𝔸 E)) (q : GL b (𝔸 E))
       (g : G E s),
@@ -615,10 +647,7 @@ the finite part of `Y` times some `k ∈ GL_b(Ô)` is unitary, or (b) `T` is inv
 infinite place not of the form `aᴴ diag(t') a`. Let `det β ≠ 0`, and let the columns of `q * k`,
 with `k ∈ GL_b(Ô)`, be orthonormal for `β` at the finite places. Then the coefficient at `j • β`
 vanishes at `D.radicalElement l z * D.levi (scaleIdele E • q, g)`. -/
-lemma New.Space.Splitting.centreCoeff_eq_zero_of_orthonormal
-    {E : Type} [Field E] [CMType E] [H : WeilData E] {n b m : Type}
-    [Fintype n] [DecidableEq n] [Fintype b] [DecidableEq b] [Fintype m] [DecidableEq m]
-    {s : n → ℤˣ} {r : m → ℤˣ} {X : Space E m r} {W₁ : Space E n s} (D : X.Splitting W₁ b)
+lemma New.Space.Splitting.centreCoeff_eq_zero_of_orthonormal (D : X.Splitting W₁ b)
     {t' : b → ℤˣ} (V' : Space E b t') {f : G E r → ℂ} (h_aut : IsAutFunction X f)
     (h_van : D.VanishesAtSelfDual V' f) {β : Matrix b b E} (hdet : β.det ≠ 0) {q : GL b (𝔸 E)}
     {k : GL b (𝔸f E)} (k_int : k ∈ intGL b (Ô E))
@@ -655,14 +684,6 @@ lemma New.Space.Splitting.centreCoeff_eq_zero_of_orthonormal
   convert w.2.property
   simpa [mul_assoc] using! h_snd
 
-section PartialMeans
-
-variable {E : Type} [Field E] [CMType E] [H : WeilData E] {n a b m : Type} [Fintype n]
-  [DecidableEq n] [Fintype a] [DecidableEq a] [Fintype b] [DecidableEq b] [Fintype m]
-  [DecidableEq m]
-variable {s : n → ℤˣ} {t : a → ℤˣ} {r : m → ℤˣ} {μ : NumberField.InfinitePlace E → ℤ}
-  {𝔠 : SplitTameChar E μ} {X : Space E m r} {W₁ : Space E n s} {W : Space E a t}
-
 /-- Let `𝒟` be an equivariant lift on `M` and let `ν ∈ U(X)` have matrix `1 + e u c - ē N`, with
 `c u = 0`, `e` the idempotent of `𝔠.ramifiedPlaces` and `N` any matrix, so that `ν` is `1 + u c` at
 `𝔠.ramifiedPlaces`. Let `A` split one isotropic line off `X`, leaving `W₀`, let `B` split `b` planes
@@ -670,8 +691,6 @@ off `W₀`, leaving `W`, and let `D` split `X` over `W₁`. For `Ψ ∈ M`, let 
 the component of `x⁻¹ ν x` at `𝔠.ramifiedPlaces`. Then `Ψ' ∈ M`, and the partial mean of `𝒟 Ψ'` at
 `x` equals that of `𝒟 Ψ` at `ν⁻¹ x`. -/
 lemma New.Exchange.IsEquivariantLift.partialMean_shear
-    {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
-    {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
     (h_lift : IsEquivariantLift 𝔠 X M 𝒟) {W₀ : Space E ((b ⊕ b) ⊕ a) (hyperbolicSigns b ⊕ᵥ t)}
     (A : X.Splitting W₀ Unit) (B : W₀.Splitting W b) (D : X.Splitting W₁ b) (T : Matrix b b E)
     {Ψ : Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ} (hΨ : Ψ ∈ M) {ν : G E r}
@@ -696,8 +715,6 @@ invariant on `M` under composition with `y ↦ y + u w l y` for all rows `w`. He
 components at the ramified places of `x⁻¹ A.kAdelic` (the isotropic vector of `A`) and of
 `D.lCoord x`. -/
 lemma New.Exchange.IsEquivariantLift.exists_linear_partialMean
-    {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
-    {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
     (h_lift : IsEquivariantLift 𝔠 X M 𝒟) {W₀ : Space E ((b ⊕ b) ⊕ a) (hyperbolicSigns b ⊕ᵥ t)}
     {A : X.Splitting W₀ Unit} {B : W₀.Splitting W b} {D : X.Splitting W₁ b}
     (hD : D.kAdelic = A.iAdelic * B.kAdelic) (T : Matrix b b E) (x : G E r) :
@@ -707,34 +724,62 @@ lemma New.Exchange.IsEquivariantLift.exists_linear_partialMean
         L (fun y : Matrix m b (LocProd 𝔠.ramifiedPlaces) ↦
           Ψ (y + (x⁻¹.adeleMatrix * A.kAdelic).map (componentsAt 𝔠) *
             (w * ((D.lCoord * x.adeleMatrix).map (componentsAt 𝔠) * y)))) = L Ψ := by
-  let L₀ : M →ₗ[ℂ] ℂ :=
-    { toFun Ψ := A.partialMean B D T (𝒟 Ψ) x
-      map_add' Ψ Φ := by
-        simpa using partialMean_add hD (h_lift.isAutFunction Ψ.2) (h_lift.isAutFunction Φ.2) x
-      map_smul' := by simp [partialMean, centerCoeff, mul_left_comm] }
-  obtain ⟨L, hL₀ : L ∘ₗ M.subtype = L₀⟩ := L₀.exists_extend
-  have hL (Ψ : Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) (hΨ : Ψ ∈ M) :
-      L Ψ = A.partialMean B D T (𝒟 Ψ) x := LinearMap.congr_fun hL₀ ⟨Ψ, hΨ⟩
-  refine ⟨L, fun Ψ hΨ ↦ ⟨hL Ψ hΨ, fun w ↦ ?_⟩⟩
-  -- Lift `w` to an adelic row `N`. The shift `ν` by the part of `N` on `𝔠.ramifiedPlaces` acts on
-  -- the datum by the given map, and it fixes the partial mean.
-  obtain ⟨N, rfl⟩ : ∃ N : Matrix Unit b (𝔸 E), N.map (componentsAt 𝔠) = w :=
-    ⟨w.map (0, adeleOfLocal _ ·), ext fun i j ↦ evalPlaces_adeleOfLocal _ (w i j)⟩
   let e : 𝔸 E := idemAdele 𝔠.ramifiedPlaces
-  let ν : G E r := A.symm.lineShift B (e • N)
   have h_coord : D.lCoord = B.lCoord * A.iCoord := lCoord_eq_lCoord_mul_iCoord hD
-  have h_mat : ν.adeleMatrix =
-      1 + (e • (A.kAdelic * (N * D.lCoord)) - star e • (D.kAdelic * (Nᴴ * A.lCoord))) := by
-    simp [ν, lineShift, hD, h_coord, comp_kAdelic, fromBlocks_conjTranspose, sub_eq_add_neg,
-      Matrix.mul_add, Matrix.add_mul, fromCols_mul_fromBlocks, fromCols_mul_fromRows,
-      Matrix.mul_assoc]
-  obtain ⟨h_mem, h_mean⟩ := h_lift.partialMean_shear A B D T hΨ h_mat
-    (by simp [h_coord, Matrix.mul_assoc]) x
-  simp only [Matrix.mul_assoc N, Matrix.map_mul, Matrix.mul_assoc (N.map _)] at h_mem h_mean ⊢
-  -- the shift `ν` fixes the partial mean
-  rw [hL _ h_mem, hL _ hΨ, h_mean,
-    ← partialMean_lineShift_symm_mul hD (h_lift.isAutFunction hΨ) (e • N) (ν⁻¹ * x),
-    mul_inv_cancel_left]
+  -- The shift `ν N = A.symm.lineShift B (e • N)` induces the shear on the datum and fixes the
+  -- partial mean.
+  have hν (N : Matrix Unit b (𝔸 E)) :
+      (A.symm.lineShift B (e • N)).adeleMatrix =
+        1 + (e • (A.kAdelic * (N * D.lCoord)) - star e • (D.kAdelic * (Nᴴ * A.lCoord))) := by
+    simp only [adeleMatrix_lineShift, hD, h_coord, Matrix.mul_smul, Matrix.smul_mul,
+      conjTranspose_smul, Matrix.mul_assoc]
+    rfl
+  obtain ⟨L, hL⟩ := h_lift.exists_linear_shear (A.partialMean B D T) x
+    (fun hf hg ↦ partialMean_add hD hf hg x)
+    (fun c _ ↦ by simp [partialMean, centerCoeff, mul_left_comm])
+    (fun h ↦ by simp only [partialMean, centerCoeff, ← mul_assoc, h])
+    A.kAdelic D.lCoord (by simp [h_coord, Matrix.mul_assoc]) (fun N ↦ A.symm.lineShift B (e • N))
+    (fun N ↦ D.kAdelic * (Nᴴ * A.lCoord)) hν (fun _ ↦ 1)
+    (fun hf N ↦ by
+      rw [one_smul, ← partialMean_lineShift_symm_mul hD hf (e • N) (_ * x), mul_inv_cancel_left])
+  exact ⟨L, fun Ψ hΨ ↦ ⟨(hL Ψ hΨ).1, fun w ↦ by simpa using ((hL Ψ hΨ).2 w).2⟩⟩
+
+open scoped Pointwise in
+/-- Let `g` fix the frame of the adapted splitting `D` at all places outside `S`, the set of finite
+places outside `𝔠.ramifiedPlaces` and its conjugate, and let `ν` have matrix `1 + u c` at
+`𝔠.ramifiedPlaces`, where `u` is the isotropic vector of `A`. Suppose that
+`D.lCoord = (removePlanes b W).lCoord * A.iCoord` (`h_coord`). Then the dual block of the frame
+`D` read at the ramified places is the components there of `D.lCoord * (ν * g)`. -/
+private lemma dualL_adaptedFrame_eq_map_lCoord_mul (D : X.Splitting W₁ b) [IsBaseAdapted D]
+    (A : X.Splitting (hyperbolicSum b W) Unit)
+    (hA : D.kAdelic = A.iAdelic * (removePlanes b W).kAdelic)
+    (h_coord : D.lCoord = (removePlanes b W).lCoord * A.iCoord)
+    {S : Set (FinPlace E)} (hS : S = (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ)
+    {g ν : G E r} (hg : g ∈ D.frameStabilizer (1 - idemAdele S.conjClosure))
+    {c : Matrix Unit m (𝔸 E)} {N : Matrix m m (𝔸 E)}
+    (hν : ν.adeleMatrix =
+      1 + (star (idemAdele (star (𝔠.ramifiedPlaces : Set (FinPlace E))) : 𝔸 E) •
+        (A.kAdelic * c :) - (idemAdele (star (𝔠.ramifiedPlaces : Set (FinPlace E))) : 𝔸 E) • N)) :
+    (adaptedFrame 𝔠.readsAt D).dualL =
+      (D.lCoord * (ν * g).adeleMatrix).map (componentsAt 𝔠) := by
+  let e : 𝔸 E := idemAdele S.conjClosure
+  have lCoord_g : (1 - e) • D.lCoord = (1 - e) • (D.lCoord * g.adeleMatrix) := by
+    -- conjugate-transpose `g * (1 - e) • k = (1 - e) • k` and use that `g` is unitary
+    have h_conj : (g.adeleMatrix * (1 - e) • D.kAdelic)ᴴ * (stdForm E r * g.adeleMatrix) =
+        ((1 - e) • D.kAdelic)ᴴ * (stdForm E r * g.adeleMatrix) := by
+      rw [mem_frameStabilizer.1 hg]
+    rw [conjTranspose_mul, Matrix.mul_assoc, ← Matrix.mul_assoc g.adeleMatrixᴴ,
+      conjTranspose_adeleMatrix_mul_stdForm_mul_adeleMatrix] at h_conj
+    simpa only [e, conjTranspose_smul, star_sub, star_one, star_idemAdele_conjClosure,
+      Matrix.smul_mul,
+      ← Matrix.mul_assoc, lCoord] using h_conj
+  rw [h_coord]
+  funext i j ⟨u, hu⟩
+  have h_entry : (D.lCoord i j).2 u = ((D.lCoord * g.adeleMatrix) i j).2 u := by
+    simpa [e, hS, 𝔠.star_notMem, hu] using congrArg (fun Y ↦ (Y i j).2 u) lCoord_g
+  -- at `u` the matrix of `ν` is `1 + A.kAdelic * c`, and `A.iCoord * A.kAdelic = 0`
+  simpa [lCoord.eq_1 D, componentsAt, adaptedFrame, 𝔠.star_notMem, hu, hν, hA,
+    Matrix.mul_assoc, add_mul, Matrix.sub_mul, Matrix.mul_add, Matrix.mul_sub] using h_entry
 
 open scoped Pointwise in
 /-- Invariance under shears. Let `𝒟` be an equivariant lift on `M` and `f = 𝒟 Ψ₀`, where `Ψ₀ ∈ M` is
@@ -749,8 +794,6 @@ and `W`, so that the frame of `D` is the image under `A` of the frame of the tau
 `ν` that is `1 + u c` at `𝔠.ramifiedPlaces` and `1` away from `𝔠.ramifiedPlaces` and its conjugate,
 where `u` is the isotropic vector of `A` and `c u = 0`. -/
 lemma New.Exchange.IsEquivariantLift.shearInvariant_stdColDatum
-    {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
-    {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
     (h_lift : IsEquivariantLift 𝔠 X M 𝒟) (D : X.Splitting W₁ b) [IsBaseAdapted D]
     (h_frame : stdColDatum 𝔠.semilocalChar (adaptedFrame 𝔠.readsAt D).dualL ∈ M) (T : Matrix b b E)
     (A : X.Splitting (hyperbolicSum b W) Unit)
@@ -764,28 +807,11 @@ lemma New.Exchange.IsEquivariantLift.shearInvariant_stdColDatum
   -- shear. The maps `y ↦ y + k w dualL y` along the line `k` of `A` fix `Λ`, so the shear fixes its
   -- value at `Ψ` (`map_shear_stdColDatum_eq`).
   intro ν c N hc hν
-  -- At `𝔠.ramifiedPlaces`, neither `g` nor `ν` changes the coordinates that the datum reads.
-  let e : 𝔸 E := idemAdele S.conjClosure
-  have lCoord_g : (1 - e) • D.lCoord = (1 - e) • (D.lCoord * g.adeleMatrix) := by
-    -- conjugate-transpose `g * (1 - e) • k = (1 - e) • k` and use that `g` is unitary
-    have h_conj : (g.adeleMatrix * (1 - e) • D.kAdelic)ᴴ * (stdForm E r * g.adeleMatrix) =
-        ((1 - e) • D.kAdelic)ᴴ * (stdForm E r * g.adeleMatrix) := by
-      rw [mem_frameStabilizer.1 hg]
-    rw [conjTranspose_mul, Matrix.mul_assoc, ← Matrix.mul_assoc g.adeleMatrixᴴ,
-      conjTranspose_adeleMatrix_mul_stdForm_mul_adeleMatrix] at h_conj
-    simpa only [e, conjTranspose_smul, star_sub, star_one, star_idemAdele_conjClosure,
-      Matrix.smul_mul,
-      ← Matrix.mul_assoc, lCoord] using h_conj
   have h_coord : D.lCoord = (removePlanes b W).lCoord * A.iCoord := lCoord_eq_lCoord_mul_iCoord hA
+  -- At `𝔠.ramifiedPlaces`, neither `g` nor `ν` changes the coordinates that the datum reads.
   have L'_eq :
-      (adaptedFrame 𝔠.readsAt D).dualL = (D.lCoord * (ν * g).adeleMatrix).map (componentsAt 𝔠) := by
-    rw [h_coord]
-    funext i j ⟨u, hu⟩
-    have h_entry : (D.lCoord i j).2 u = ((D.lCoord * g.adeleMatrix) i j).2 u := by
-      simpa [e, hS, 𝔠.star_notMem, hu] using congrArg (fun Y ↦ (Y i j).2 u) lCoord_g
-    -- at `u` the matrix of `ν` is `1 + A.kAdelic * c`, and `A.iCoord * A.kAdelic = 0`
-    simpa [lCoord.eq_1 D, componentsAt, adaptedFrame, 𝔠.star_notMem, hu, hν, hA,
-      Matrix.mul_assoc, add_mul, Matrix.sub_mul, Matrix.mul_add, Matrix.mul_sub] using h_entry
+      (adaptedFrame 𝔠.readsAt D).dualL = (D.lCoord * (ν * g).adeleMatrix).map (componentsAt 𝔠) :=
+    dualL_adaptedFrame_eq_map_lCoord_mul D A hA h_coord hS hg hν
   let Ψ : Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ :=
     stdColDatum 𝔠.semilocalChar (adaptedFrame 𝔠.readsAt D).dualL
   let k : Matrix m Unit (LocProd 𝔠.ramifiedPlaces) :=
@@ -814,7 +840,68 @@ lemma New.Exchange.IsEquivariantLift.shearInvariant_stdColDatum
     _ = A.partialMean (removePlanes b W) D T (𝒟 Ψ) (ν⁻¹ * (ν * g)) := mean_shear
     _ = _ := by rw [inv_mul_cancel_left]
 
-end PartialMeans
+variable (𝔠) in
+/-- For a CM field `E` with `WeilData E`, weights `μ : NumberField.InfinitePlace E → ℤ` at the
+infinite places, a split tame character `𝔠 : SplitTameChar E μ`, a splitting `D` of a
+hermitian space `X` (indices `m`, signs `r`) over `W₁` (indices `n`, signs `s`) along `b` hyperbolic
+planes, and a hermitian space `V'` of index `b` and signs `t'`, let `f` be an automorphic function
+on `U(X)` that vanishes at self-dual lattices for `V'` (`D.VanishesAtSelfDual V' f`). Let
+`T : Matrix b b E` be skew-hermitian (`Tᴴ = -T`) with `T.det ≠ 0` such that
+`(invDifferentIdele E)⁻¹ • T` is primitive at `𝔠.ramifiedPlaces`. Write `S` for the complement of
+the conjugation closure of `𝔠.ramifiedPlaces`. If a point `x : G E r` acts on the frame of `D` by
+`idemAdele S.conjClosure • γ + (1 - idemAdele S.conjClosure) • 1` for a matrix
+`γ : Matrix b b (𝔸 E)` whose Gram matrix `siegelBracket T γ` is primitive over
+`closureIntegers S`, then the Fourier coefficient `D.centerCoeff T f x` vanishes. -/
+private lemma centreCoeff_eq_zero_of_unimodular_on_compl (D : X.Splitting W₁ b)
+    {t' : b → ℤˣ} (V' : Space E b t') {f : G E r → ℂ} (h_aut : IsAutFunction X f)
+    (h_van : D.VanishesAtSelfDual V' f) {T : Matrix b b E} (hT : Tᴴ = -T) (hdet : T.det ≠ 0)
+    (hP : IsPrimitiveMatrix O (((invDifferentIdele E)⁻¹.val • T.map toAdele).map (componentsAt 𝔠)))
+    {x : G E r} {γ : Matrix b b (𝔸 E)}
+    (hx : D.ActsOnFrame x
+      (idemAdele ((𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ).conjClosure • γ +
+        (1 - idemAdele ((𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ).conjClosure) • 1))
+    (hγ : IsPrimitiveMatrix (closureIntegers (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ)
+      (siegelBracket T γ)) :
+    D.centerCoeff T f x = 0 := by
+  set S : Set (FinPlace E) := (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ
+  obtain ⟨C_int, C', C'_int, hC'⟩ := hγ
+  -- Let `τ` be the normalised index `invDifferentIdele⁻¹ T`, and write `x` as a point
+  -- `D.radicalElement l z * D.levi (q₀, g)` of the parabolic.
+  let τ : GL b (𝔸 E) :=
+    (invDifferentIdele E)⁻¹ • (GeneralLinearGroup.mkOfDetNeZero T hdet).map toAdele
+  have hτ : τ.valᴴ = τ := by simp [τ, hT, Units.smul_def, star_invDifferentIdele_inv,
+    Matrix.map_neg]
+  obtain ⟨l, z, q₀, g, rfl, hq₀, -⟩ := D.exists_eq_radicalElement_mul_levi hx
+  -- The Gram matrix `siegelBracket T q₀` is `siegelBracket T γ` on `S` and `τ` off `S`, so it is
+  -- unimodular at all finite places.
+  let e : 𝔸 E := idemAdele S.conjClosure
+  let Q : Matrix b b (𝔸 E) := e • siegelBracket T γ + (1 - e) • τ.val
+  have Q_prim : IsPrimitiveMatrix (Ô E) (Q.map snd) := by
+    have τ_inv_int := ((isPrimitiveMatrix_iff_mem_intGL (τ.map _)).1 hP).isIntMatrix_inv
+    have h_cover : (𝔠.ramifiedPlaces : Set (FinPlace E)).conjClosureᶜ ⊆ S.conjClosure :=
+      fun _ h ↦ Or.inl h
+    refine ⟨𝔠.isIntMatrix_glue_hermitian h_cover hτ C_int hP.1, _,
+        𝔠.isIntMatrix_glue_hermitian h_cover ?_ C'_int τ_inv_int, ?_⟩
+    -- the inverse glues `C'` and `τ⁻¹`: show that `τ⁻¹` is hermitian and compute the product
+    · simp [hτ, conjTranspose_nonsing_inv]
+    · simp [Q, e, ← coe_snd, ← Matrix.map_mul, sub_mul, hC', mul_add, add_mul, smul_smul, mul_sub]
+  have Q_eq : Q = siegelBracket T q₀.val := by
+    simp [Q, e, S, hq₀, siegelBracket, τ, mul_comm, smul_smul, Units.smul_def, mul_sub, add_mul,
+      mul_add]
+  have Q_herm : (Q.map snd)ᴴ = Q.map snd := by
+    simp [Q, e, ← conjTranspose_map _ snd_star, siegelBracket, hτ, hT, mul_assoc,
+      star_invDifferentIdele_inv, Matrix.map_neg]
+  -- a unimodular hermitian matrix over `Ô E` has an integral orthonormal basis `k`
+  obtain ⟨k, k_int, h_orth⟩ := exists_orthonormal_Ô ⟨Q_herm, isPrimitiveMatrix_iff.1 Q_prim⟩
+  -- With `T = j • β` and `q₀ = scaleIdele • q`, the columns of `q * k` are orthonormal for `β`.
+  obtain ⟨β, rfl⟩ : ∃ β : Matrix b b E, H.j • β = T := MulAction.surjective₀ H.j_ne_zero T
+  obtain ⟨q, rfl⟩ : ∃ q : GL b (𝔸 E), scaleIdele E • q = q₀ := MulAction.surjective _ q₀
+  have δ_eq : (scaleIdele E).1 * (toAdele H.j * star (scaleIdele E).1) = invDifferentIdele E := by
+    simp [invDifferentIdele, mul_left_comm, mul_assoc]
+  have hβ_det : β.det ≠ 0 := by simpa [j_ne_zero] using hdet
+  have h_orth_β : k.valᴴ * ((q.valᴴ * (β.map toAdele * q.val)).map Prod.snd * k.val) = 1 := by
+    simpa [Q_eq, siegelBracket, δ_eq, Units.smul_def, map_smul', smul_smul, mul_assoc] using h_orth
+  exact D.centreCoeff_eq_zero_of_orthonormal V' h_aut h_van hβ_det k_int h_orth_β l z g
 
 /-- Self-dual lattices suffice. Let `𝒟` be an equivariant lift on `M` (a linear map from data at the
 ramified places `S = 𝔠.ramifiedPlaces` to functions on `U(X)`, automorphic and `S`-equivariant on
@@ -826,13 +913,6 @@ determinant, 0 elsewhere, for the dual block `dualL` of the frame of `D` read at
 pairs of the hermitian space `V'` with form `V'.J`. Then `𝒟` maps to zero every locally constant
 datum `Ψ` that has a matched function `Φ`. -/
 theorem New.Exchange.IsEquivariantLift.apply_eq_zero_of_areMatched
-    {E : Type} [Field E] [CMType E] [H : WeilData E] {n a b m : Type}
-    [Fintype n] [DecidableEq n] [Fintype a] [DecidableEq a] [Fintype b] [DecidableEq b]
-    [Fintype m] [DecidableEq m] {s : n → ℤˣ} {t : a → ℤˣ} {r : m → ℤˣ}
-    {μ : NumberField.InfinitePlace E → ℤ} {𝔠 : SplitTameChar E μ}
-    {X : Space E m r} {W₁ : Space E n s} {W : Space E a t}
-    {M : Submodule ℂ (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ)}
-    {𝒟 : (Matrix m b (LocProd 𝔠.ramifiedPlaces) → ℂ) →ₗ[ℂ] G E r → ℂ}
     (h_lift : IsEquivariantLift 𝔠 X M 𝒟) (D : X.Splitting W₁ b) (D₁ : W₁.Splitting W Unit)
     [IsBaseAdapted D] [IsBaseAdapted D₁] {t' : b → ℤˣ} (V' : Space E b t')
     (h_van : D.VanishesAtSelfDual V'
@@ -870,45 +950,10 @@ theorem New.Exchange.IsEquivariantLift.apply_eq_zero_of_areMatched
   have h_level : HasLevel f (stdLevel E m ⊓ supportedOn m S) :=
     supportedOn_compl.substr (h_lift.invariant_off _ h_frame)
   have hg₀_supp : g₀ ∈ supportedOn m S := supportedOn_compl.ge hg₀
-  refine centreCoeff_eq_zero_of_unimodular h_level h_aut A _ hD_frame hdet (.star 𝔠.nonempty)
+  exact centreCoeff_eq_zero_of_unimodular h_level h_aut A _ hD_frame hdet (.star 𝔠.nonempty)
     (h_lift.shearInvariant_stdColDatum D h_frame T A hD_frame rfl)
     (h_lift.shearInvariant_stdColDatum D h_frame T A.symm hD_frame rfl)
-    (fun x γ hx hγ ↦ ?_) (mem_frameStabilizer_of_mem_supportedOn hg₀_supp)
-  obtain ⟨C_int, C', C'_int, hC'⟩ := hγ
-  -- Let `τ` be the normalised index `invDifferentIdele⁻¹ T`, and write `x` as a point
-  -- `D.radicalElement l z * D.levi (q₀, g)` of the parabolic.
-  let τ : GL b (𝔸 E) :=
-    (invDifferentIdele E)⁻¹ • (GeneralLinearGroup.mkOfDetNeZero T hdet).map toAdele
-  have hτ : τ.valᴴ = τ := by simp [τ, hT, Units.smul_def, star_invDifferentIdele_inv,
-    Matrix.map_neg]
-  obtain ⟨l, z, q₀, g, rfl, hq₀, -⟩ := D.exists_eq_radicalElement_mul_levi hx
-  -- The Gram matrix `siegelBracket T q₀` is `siegelBracket T γ` on `S` and `τ` off `S`, so it is
-  -- unimodular at all finite places.
-  let e : 𝔸 E := idemAdele S.conjClosure
-  let Q : Matrix b b (𝔸 E) := e • siegelBracket T γ + (1 - e) • τ.val
-  have Q_prim : IsPrimitiveMatrix (Ô E) (Q.map snd) := by
-    have τ_inv_int := ((isPrimitiveMatrix_iff_mem_intGL (τ.map _)).1 hP).isIntMatrix_inv
-    refine ⟨𝔠.isIntMatrix_glue_hermitian (S := S) rfl hτ C_int hP.1, _,
-        𝔠.isIntMatrix_glue_hermitian (S := S) rfl ?_ C'_int τ_inv_int, ?_⟩
-    -- the inverse glues `C'` and `τ⁻¹`: show that `τ⁻¹` is hermitian and compute the product
-    · simp [hτ, conjTranspose_nonsing_inv]
-    · simp [Q, e, ← coe_snd, ← Matrix.map_mul, sub_mul, hC', mul_add, add_mul, smul_smul, mul_sub]
-  have Q_eq : Q = siegelBracket T q₀.val := by
-    simp [Q, e, S, hq₀, siegelBracket, τ, mul_comm, smul_smul, Units.smul_def, mul_sub, add_mul,
-      mul_add]
-  have Q_herm : (Q.map snd)ᴴ = Q.map snd := by
-    simp [Q, e, ← conjTranspose_map _ snd_star, siegelBracket, hτ, hT, mul_assoc,
-      star_invDifferentIdele_inv, Matrix.map_neg]
-  -- a unimodular hermitian matrix over `Ô E` has an integral orthonormal basis `k`
-  obtain ⟨k, k_int, h_orth⟩ := exists_orthonormal_Ô ⟨Q_herm, isPrimitiveMatrix_iff.1 Q_prim⟩
-  -- With `T = j • β` and `q₀ = scaleIdele • q`, the columns of `q * k` are orthonormal for `β`.
-  obtain ⟨β, rfl⟩ : ∃ β : Matrix b b E, H.j • β = T := MulAction.surjective₀ H.j_ne_zero T
-  obtain ⟨q, rfl⟩ : ∃ q : GL b (𝔸 E), scaleIdele E • q = q₀ := MulAction.surjective _ q₀
-  have δ_eq : (scaleIdele E).1 * (toAdele H.j * star (scaleIdele E).1) = invDifferentIdele E := by
-    simp [invDifferentIdele, mul_left_comm, mul_assoc]
-  have hβ_det : β.det ≠ 0 := by simpa [j_ne_zero] using hdet
-  have h_orth_β : k.valᴴ * ((q.valᴴ * (β.map toAdele * q.val)).map Prod.snd * k.val) = 1 := by
-    simpa [Q_eq, siegelBracket, δ_eq, Units.smul_def, map_smul', smul_smul, mul_assoc] using h_orth
-  exact D.centreCoeff_eq_zero_of_orthonormal V' h_aut h_van hβ_det k_int h_orth_β l z g
+    (fun _ _ hx hγ ↦ centreCoeff_eq_zero_of_unimodular_on_compl 𝔠 D V' h_aut h_van hT hdet hP hx hγ)
+    (mem_frameStabilizer_of_mem_supportedOn hg₀_supp)
 
 end StandardCoefficients

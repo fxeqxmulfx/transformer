@@ -65,6 +65,18 @@ variable {A : Type} [CommRing A] [StarRing A] [TopologicalSpace A] [MeasureSpace
 
 variable {j p q W x}
 
+/-- Replacing a head by its conjugate inverts the Weyl element and preserves each modulus. -/
+private lemma Gauge.lintegral_inv_weylElem_le {B : T.G → ℝ≥0∞}
+    (hj : j ≤ 𝔰.ϱ) (hp : Γ.IsHead j p) (hx : x ∈ F.positions)
+    (hB : (partialUnitriangularGroup j).FixesLeft B ∧ ∀ g : T.G, ¬F.IsNear j g → B g = 0)
+    (h_meas : Measurable B) :
+    ∫⁻ g, B g * F.invDepthWeight j x ((weylElem j p)⁻¹ * g) ∂F.partialGroupMeasure 0 j ≤
+      (∏ a ∈ range j, F.floorModulus a (p a)⁻¹) * Γ.floorsConst *
+        ∫⁻ g, B g ∂descConv F.floorMeasure 0 j := by
+  grw [← weylElem_star, partialGroupMeasure_zero_eq,
+    Γ.lintegral_mul_invDepthWeight_le hj hp.star_head hx .refl hB h_meas]
+  simp [floorModulus]
+
 /-- **Separating the frames.** Let `p` be a head of length j ≤ ϱ with Weyl element
 w_p = `weylElem j p`, let `x` be a position and `F.groupMeasure` a Haar measure. Let `B`, `B'` be
 measurable, left invariant under `partialUnitriangularGroup j` and zero off the points near at `j`.
@@ -113,13 +125,7 @@ theorem Gauge.sq_lintegral_le_mul_lintegral (hj : j ≤ 𝔰.ϱ) (hp : Γ.IsHead
       _ ≤ D * ∫⁻ g, B' g ∂descConv F.floorMeasure 0 j := by
           rw [partialGroupMeasure_zero_eq]
           exact Γ.lintegral_mul_invDepthWeight_le hj hp hx .refl hB' hB'_meas
-  -- In the second, `w_p⁻¹` is the Weyl element of the head `star p`.
-  have h_second : ∫⁻ g, B g * F.invDepthWeight j x ((weylElem j p)⁻¹ * g) ∂F.partialGroupMeasure 0 j
-    ≤
-      D * ∫⁻ g, B g ∂descConv F.floorMeasure 0 j := by
-    grw [← weylElem_star, partialGroupMeasure_zero_eq,
-      Γ.lintegral_mul_invDepthWeight_le hj hp.star_head hx .refl hB hB_meas]
-    simp [D, floorModulus]
+  have h_second := Γ.lintegral_inv_weylElem_le hj hp hx hB hB_meas
   calc (∫⁻ g, f g ∂F.partialGroupMeasure 0 j) ^ 2
       ≤ (∫⁻ g, B' ((weylElem j p)⁻¹ * g) * F.invDepthWeight j x g ∂F.partialGroupMeasure 0 j) *
           ∫⁻ g, K * (B g * F.invDepthWeight j x ((weylElem j p)⁻¹ * g)) ∂F.partialGroupMeasure 0
@@ -195,13 +201,13 @@ theorem PlaceData.IsPairingKernel.pivotL1Norm_le_sum_deepModulus {k : T.G → T.
     have h_vanish : ¬∃ σ ∈ floorGroup l, k (σ * g) (σ * (g * x)) ≠ 0 := by
       rintro ⟨σ, hσ, h_ne⟩
       obtain ⟨a, hla, -⟩ : ∃ a : Fin 𝔰.ϱ, l ≤ a ∧ D ≤ F.depth a (σ * g) x := h_deep σ hσ h_ne
-      lia
+      omega
     have h_zero : F.pivotL1Norm l k g (g * x) = 0 := by
       by_contra h_ne
       exact h_vanish (exists_ne_zero_of_pivotL1Norm_ne_zero h_ne)
     simp [h_zero]
   | succ i ih =>
-    lift l to Fin 𝔰.ϱ using (by lia)
+    lift l to Fin 𝔰.ϱ using (by omega)
     -- Each piece is an integral over floor `l` of an integral over the floors from `l + 1` to `a`.
     have h_piece (a : Fin 𝔰.ϱ) :
         ∫⁻ σ, F.deepModulus x D k a (σ * g) ∂descConv F.floorMeasure l (a - l + 1) =
@@ -227,13 +233,13 @@ theorem PlaceData.IsPairingKernel.pivotL1Norm_le_sum_deepModulus {k : T.G → T.
           simpa only [mul_assoc] using h_deep (τ * σ) h_mem (by simpa only [mul_assoc] using h_ne)
         refine ⟨a, Nat.lt_of_le_of_ne hla fun h_eq ↦ h_first ?_, h_depth⟩
         rwa [← Fin.ext h_eq, h_same] at h_depth
-      have h_len (a : Fin 𝔰.ϱ) (ha : l.val + 1 ≤ a) : a.val - (l + 1) + 1 = a - l := by lia
+      have h_len (a : Fin 𝔰.ϱ) (ha : l.val + 1 ≤ a) : a.val - (l + 1) + 1 = a - l := by omega
       calc ‖F.partialCorrelation (l + 1) k (σ * g) (σ * (g * x))‖ₑ
           ≤ F.pivotL1Norm (l + 1) k (σ * g) (σ * g * x) := by
             grw [hK.enorm_partialCorrelation_le, mul_assoc]
         _ ≤ ∑ a : Fin 𝔰.ϱ with l.val + 1 ≤ a.val, ∫⁻ τ, F.deepModulus x D k a (τ * (σ * g))
               ∂descConv F.floorMeasure (l + 1) (a - l) :=
-            (ih h_later (by lia)).trans_eq
+            (ih h_later (by omega)).trans_eq
               (Finset.sum_congr rfl fun a ha ↦ by rw [h_len a (mem_filter.1 ha).2])
         _ ≤ ∑ a : Fin 𝔰.ϱ with l.val ≤ a.val, ∫⁻ τ, F.deepModulus x D k a (τ * (σ * g))
               ∂descConv F.floorMeasure (l + 1) (a - l) :=
@@ -343,14 +349,18 @@ theorem Gauge.pivotL1Norm_sq_le_of_deep {k : T.G → T.G → ℂ} {d g : T.G} {�
         ring
     _ ≤ _ := by grw [h_const]
 
+section FormMajorant
+
+variable (hk : F.IsCut W) (hj : j ≤ 𝔰.ϱ) (hp : Γ.IsHead j p) (hx : x ∈ F.positions)
+  [F.groupMeasure.IsHaarMeasure] {V : ℝ≥0∞} (h_vol : F.FloorMassLe j V 1)
+include hk hj hp hx h_vol
+
 /-- One position, no gain. Let `W` be a cut Bessel function, `p` a head of length j ≤ ϱ, `q` any
 sequence of units, `x` a position and `F.groupMeasure` a Haar measure. Let `V` bound the mass of
 floor `j`: for every g, the τ with τ g near at j + 1 have `F.floorMeasure j`-measure at most `V`.
 Then Cauchy–Schwarz on floor `j` for each of the two factors `F.pivotL1Norm` gives `F.formMajorant
 j p q W x ^ 2 ≤ V ^ 2 * Γ.weightedSquareProduct j p q W x`. -/
-theorem Gauge.formMajorant_sq_le_of_floorMassLe (hk : F.IsCut W) (hj : j ≤ 𝔰.ϱ)
-    (hp : Γ.IsHead j p) (hx : x ∈ F.positions) [F.groupMeasure.IsHaarMeasure] {V : ℝ≥0∞}
-    (h_vol : F.FloorMassLe j V 1) :
+theorem Gauge.formMajorant_sq_le_of_floorMassLe :
     F.formMajorant j p q W x ^ 2 ≤ V ^ 2 * Γ.weightedSquareProduct j p q W x := by
   -- Each pivot costs a factor `V`; the constant `Γ.floorsConst ≥ 1` is not needed.
   refine Γ.sq_lintegral_le_weightedSquareProduct hk hj hp hx fun y _ ↦ ?_
@@ -368,9 +378,8 @@ every active point g has a floor a ≥ j with `σ⁻¹ ≤ F.depth a g x`. Then 
 `F.formMajorant j p q W x` of the form at `x` is at most `σ ^ F.volumeExponent * V ^ 2` times
 `Γ.weightedSquareProduct`, the product of the second moments of the two correlations with its
 constants. -/
-theorem Gauge.formMajorant_sq_le_of_hasDeepVector (hk : F.IsCut W) (hj : j ≤ 𝔰.ϱ)
-    (hp : Γ.IsHead j p) (hx : x ∈ F.positions) [F.groupMeasure.IsHaarMeasure] {σ V : ℝ≥0∞}
-    (h_vol : F.FloorMassLe j V 1) (hV : 1 ≤ V) (h_deep : F.HasDeepVector j p q W x σ⁻¹) :
+theorem Gauge.formMajorant_sq_le_of_hasDeepVector {σ : ℝ≥0∞} (hV : 1 ≤ V)
+    (h_deep : F.HasDeepVector j p q W x σ⁻¹) :
     F.formMajorant j p q W x ^ 2 ≤
       σ ^ F.volumeExponent * V ^ 2 * Γ.weightedSquareProduct j p q W x := by
   -- The second pivot is bounded by the mass `V`, the first by the lemma on a deep vector.
@@ -401,15 +410,15 @@ w_q = `weylElem j q`. Suppose that, if `σ < 1`, every active point g has a floo
 Then the square of the majorant of the form at `x` is at most `σ ^ F.volumeExponent * V ^ 2` times
 `Γ.weightedSquareProduct`, the product of the second moments of the two correlations with its
 constants. -/
-theorem Gauge.formMajorant_sq_le (hk : F.IsCut W) (hj : j ≤ 𝔰.ϱ) (hp : Γ.IsHead j p)
-    (hx : x ∈ F.positions) [F.groupMeasure.IsHaarMeasure] {σ V : ℝ≥0∞}
-    (h_vol : F.FloorMassLe j V 1) (hV : 1 ≤ V)
+theorem Gauge.formMajorant_sq_le {σ : ℝ≥0∞} (hV : 1 ≤ V)
     (h_deep : σ < 1 → F.HasDeepVector j p q W x σ⁻¹) :
     F.formMajorant j p q W x ^ 2 ≤
       σ ^ F.volumeExponent * V ^ 2 * Γ.weightedSquareProduct j p q W x := by
   rcases lt_or_ge σ 1 with hσ | hσ
   · exact Γ.formMajorant_sq_le_of_hasDeepVector hk hj hp hx h_vol hV (h_deep hσ)
   · grw [Γ.formMajorant_sq_le_of_floorMassLe hk hj hp hx h_vol, ← hσ, one_pow, one_mul]
+
+end FormMajorant
 
 /-- With no head, both pivots give the same integral: the majorant of floor `0` for the heads `1`,
 `1` is the square of the integral `F.pivotL1Norm` over the pivot of the kernel ⟨W y, W y'⟩ at
@@ -428,18 +437,16 @@ theorem Gauge.formMajorant_zero_sq_le_of_hasDeepVector (hk : F.IsCut W) (hx : x 
     F.formMajorant 0 1 1 W x ^ 2 ≤ (σ ^ F.volumeExponent) ^ 2 * Γ.weightedSquareProduct 0 1 1 W
       x := by
   let k : T.G → T.G → ℂ := frameCorrelation W 1
-  -- At floor `0` every point is near as soon as the box is nonempty.
-  have h_near {y z : T.G} (hy : W y ≠ 0) : F.IsNear 0 z :=
-    let ⟨u, _, hu⟩ := hk.exists_mul_mem_box hy
-    ⟨u * y * z⁻¹, by simp, by simpa using hu⟩
   -- The gain for one pivot; the weight of length `0` is `1`.
   have h_pivot_le : F.pivotL1Norm 0 k 1 x ^ 2 ≤
       σ ^ F.volumeExponent * Γ.floorsConst * F.weightedSquareSum k x 0 1 := by
     simpa [depthWeight] using Γ.pivotL1Norm_sq_le_of_deep (l := 0) (g := 1)
       (Γ.isPairingKernel_frameCorrelation_one hk 0) hx fun y _ hy ↦ by
         have h_pair : ⟪W y, W (y * x)⟫_ℂ ≠ 0 := by simpa [k] using hy
-        have h_ne : W y ≠ 0 := fun h ↦ h_pair (by simp [h])
-        simpa using h_deep y ⟨h_pair, h_near h_ne, h_near h_ne⟩
+        have h_left : W y ≠ 0 := fun h ↦ h_pair (by simp [h])
+        have h_right : W (y * x) ≠ 0 := fun h ↦ h_pair (by simp [h])
+        simpa using h_deep y ⟨h_pair, by simpa using hk.isNear_of_ne_zero (j := 0) h_left,
+          by simpa using hk.isNear_of_ne_zero (j := 0) h_right⟩
   have h_norm : Γ.weightedSquareProduct 0 1 1 W x =
       Γ.floorsConst ^ 3 * F.weightedSquareSum k x 0 1 ^ 2 := by
     simp [k, descConv, weylRatio, Gauge.weightedSquareProduct, PlaceData.weightedSquareIntegral,
@@ -448,6 +455,40 @@ theorem Gauge.formMajorant_zero_sq_le_of_hasDeepVector (hk : F.IsCut W) (hx : x 
   grw [h_pivot_le]
   rw [mul_pow, mul_pow, mul_assoc]
   grw [pow_le_pow_right₀ (one_le_pow₀ Γ.one_le_loss) (show 2 ≤ 3 by norm_num)]
+
+/-- If a double integral of `w σ τ * (f σ * conj (f' τ))` over `F.floorMeasure j` has nonzero
+`eNorm`, then there exist `σ, τ ∈ floorGroup j` where both `f σ` and `f' τ` are nonzero. -/
+private lemma exists_mem_floorGroup_ne_zero_of_eNorm_integral_ne_zero {j : Fin 𝔰.n}
+    {w : T.G → T.G → ℂ} {f f' : T.G → ℂ}
+    (h_ne : ‖∫ σ, ∫ τ, w σ τ * (f σ * conj (f' τ)) ∂F.floorMeasure j ∂F.floorMeasure j‖ₑ ≠ 0) :
+    ∃ σ ∈ floorGroup j, ∃ τ ∈ floorGroup j, f σ ≠ 0 ∧ f' τ ≠ 0 := by
+  by_contra! h_zero
+  refine eNorm_ne_zero.1 h_ne (integral_eq_zero_of_ae (ae_floorMeasure_mem.mono fun σ hσ ↦
+    integral_eq_zero_of_ae (ae_floorMeasure_mem.mono fun τ hτ ↦ ?_)))
+  exact mul_eq_zero_of_right _ (by simpa [or_iff_not_imp_left] using h_zero σ hσ τ hτ)
+
+/-- On pairs `(σ, τ)` whose `t`-translated orbit points lie in `Γ.vecsOfSize (60 * 𝔰.n ^ 2 + 6)`
+and `Γ.vecsOfSize (99 * 𝔰.n ^ 2 + 6)`, the Gram entry has size `200 * 𝔰.n ^ 2`, so any character
+agreement `hφ` replaces the frequency `η` by `ξ` on the translated orbit points. -/
+private lemma Gauge.psi_mul_splitGram_orbitPoint_eq {j : Fin 𝔰.n} {η : A}
+    (hφ : ∀ z ∈ Γ.ofSize (200 * 𝔰.n ^ 2), ψ (η * z) = ψ (ξ * z)) {t σ τ : T.G}
+    (hσ : t.val.val *ᵥ orbitPoint j σ ∈ Γ.vecsOfSize (60 * 𝔰.n ^ 2 + 6))
+    (hτ : t.val.val *ᵥ orbitPoint j τ ∈ Γ.vecsOfSize (99 * 𝔰.n ^ 2 + 6)) :
+    ψ (η * star (orbitPoint j σ) ⬝ᵥ T.splitGram *ᵥ orbitPoint j τ) =
+      ψ (ξ * star (t.val.val *ᵥ orbitPoint j σ) ⬝ᵥ
+        T.splitGram *ᵥ t.val.val *ᵥ orbitPoint j τ) := by
+  rw [← U.form_mulVec_mulVec t]
+  exact hφ _ (Γ.mem_ofSize_mono (Γ.dotProduct_mem_ofSize
+    (fun a _ ↦ Γ.neg_mem_iff_and_star_mem_iff.2.2 (hσ a))
+    (Size.HasMatrixSize.mulVec Γ.splitGram_and_inv_mem.1 hτ)))
+
+/-- The product of the two Plancherel loss factors is absorbed into `Γ.floorsConst`. -/
+private lemma Gauge.loss_pow_mul_loss_pow_le_floorsConst :
+    Γ.loss ^ (99 * 𝔰.n * (60 * 𝔰.n ^ 2 + 6 + 6)) *
+      Γ.loss ^ (99 * 𝔰.n * (99 * 𝔰.n ^ 2 + 12)) ≤ Γ.floorsConst := by
+  have h_cube : 𝔰.n ≤ 𝔰.n ^ 3 := Nat.le_self_pow three_ne_zero _
+  rw [← pow_add]
+  exact pow_le_pow_right₀ Γ.one_le_loss (by linarith)
 
 /-- Let `W` be a cut Bessel function, `p` a head of length j ≤ ϱ, `q` a second sequence of units,
 `x` a position and `F.groupMeasure` a Haar measure. Let ψ be the additive character of the place,
@@ -466,7 +507,7 @@ theorem Gauge.formIntegrandL1Norm_sq_le_of_char (hk : F.IsCut W) (hj : j ≤ �
   -- times the conjugate of a Fourier transform `G` of `f'`. Cauchy–Schwarz in `σ` and the
   -- Plancherel bound of `Gauge.correlation_plancherel` conclude.
   refine Γ.sq_lintegral_le_weightedSquareProduct hk hj hp hx fun g h_ne ↦ ?_
-  lift j to Fin 𝔰.n using (by lia)
+  lift j to Fin 𝔰.n using (by show j < 𝔰.ϱ + 1; omega)
   grw [← lintegral_partialCorrelation_sq_le hj, ← lintegral_partialCorrelation_sq_le hj]
   have ker₁ : F.IsPairingKernel j (frameCorrelation W 1) 1 :=
     Γ.isPairingKernel_frameCorrelation_one hk j
@@ -480,41 +521,39 @@ theorem Gauge.formIntegrandL1Norm_sq_le_of_char (hk : F.IsCut W) (hj : j ≤ �
         ∫ σ, ∫ τ, ψ (η * star (orbitPoint j σ) ⬝ᵥ T.splitGram *ᵥ orbitPoint j τ) *
           (f σ * conj (f' τ)) ∂F.floorMeasure j ∂F.floorMeasure j := by
     -- The Gram entry is rewritten before `simp` distributes the coercion over `σ * τ⁻¹`.
-    simp [Matrix.diag, ↓frameGram_eq_form_orbitPoint, formIntegrand, partialCorrelationProduct,
-      mul_assoc,
-      f, f']
+    simp only [Matrix.diag, ↓frameGram_eq_form_orbitPoint, formIntegrand, partialCorrelationProduct,
+      Fin.eta, _root_.mul_inv_rev, inv_inv, inv_mul_cancel_left, mul_assoc, f, f']
   rw [h_form] at h_ne ⊢
   -- The double integral is not zero, so `g` and `(weylElem j p)⁻¹ * g` are near at `j`, and one
   -- `t` moves both to a bounded size.
-  obtain ⟨σ, hσ, τ, hτ, hfσ, hfτ⟩ : ∃ σ ∈ floorGroup j, ∃ τ ∈ floorGroup j, f σ ≠ 0 ∧ f' τ ≠ 0 := by
-    by_contra! h_zero
-    refine eNorm_ne_zero.1 h_ne (integral_eq_zero_of_ae (ae_floorMeasure_mem.mono fun σ hσ ↦
-      integral_eq_zero_of_ae (ae_floorMeasure_mem.mono fun τ hτ ↦ ?_)))
-    exact mul_eq_zero_of_right _ (by simpa [or_iff_not_imp_left] using h_zero σ hσ τ hτ)
+  obtain ⟨σ, hσ, τ, hτ, hfσ, hfτ⟩ :=
+    exists_mem_floorGroup_ne_zero_of_eNorm_integral_ne_zero h_ne
   obtain ⟨t, ht, h_size, h_size'⟩ := Γ.exists_hasMatrixSize_of_isNear hj hp
-    ((ker₁.isNear_of_partialCorrelation_ne_zero hfσ).of_floorGroup_mul hσ)
-    ((ker₂.isNear_of_partialCorrelation_ne_zero hfτ).of_floorGroup_mul hτ)
+    ((ker₁.isNear_of_partialCorrelation_ne_zero hfσ).of_floorGroup_mul hσ (Nat.le_succ _))
+    ((ker₂.isNear_of_partialCorrelation_ne_zero hfτ).of_floorGroup_mul hτ (Nat.le_succ _))
   let S : Set T.G := {σ | t.val.val *ᵥ orbitPoint j σ ∈ Γ.vecsOfSize (60 * 𝔰.n ^ 2 + 6)}
   let S' : Set T.G := {τ | t.val.val *ᵥ orbitPoint j τ ∈ Γ.vecsOfSize (99 * 𝔰.n ^ 2 + 6)}
   have h_supp : ∀ᵐ σ ∂F.floorMeasure j, f σ ≠ 0 → σ ∈ S :=
     Γ.correlation_support ht h_size ker₁ (g * x)
   have h_supp' : ∀ᵐ τ ∂F.floorMeasure j, f' τ ≠ 0 → τ ∈ S' :=
     Γ.correlation_support ht h_size' ker₂ ((weylElem j p)⁻¹ * (g * x))
-  -- On the supports the Gram entry has size `200 * 𝔰.n ^ 2`, where `hφ` applies.
-  have h_char {σ τ : T.G} (hσ : σ ∈ S) (hτ : τ ∈ S') :
-      ψ (η * star (orbitPoint j σ) ⬝ᵥ T.splitGram *ᵥ orbitPoint j τ) =
-        ψ (ξ * star (t.val.val *ᵥ orbitPoint j σ) ⬝ᵥ
-          T.splitGram *ᵥ t.val.val *ᵥ orbitPoint j τ) := by
-    rw [← U.form_mulVec_mulVec t]
-    exact hφ _ (Γ.mem_ofSize_mono (Γ.dotProduct_mem_ofSize
-      (fun a _ ↦ Γ.neg_mem_iff_and_star_mem_iff.2.2 (hσ a))
-      (Size.HasMatrixSize.mulVec Γ.splitGram_and_inv_mem.1 hτ)))
   let G (v : 𝔰.BesselIndex → A) : ℂ :=
     ∫ τ, ψ ((-ξ).val * star (v + 0) ⬝ᵥ T.splitGram *ᵥ t *ᵥ orbitPoint j τ) * f' τ
       ∂F.floorMeasure j
-  have hG : Measurable G := by
-    unfold G f'
-    fun_prop
+  have hf' : Measurable f' := by
+    have h := (ker₂.stronglyMeasurable_partialCorrelation (l := j + 1)).measurable.comp
+      ((continuous_mul_const ((weylElem j p)⁻¹ * g)).prodMk
+        (continuous_mul_const ((weylElem j p)⁻¹ * (g * x)))).measurable
+    exact h
+  have h_tv : Continuous fun σ : T.G ↦ t.val.val *ᵥ orbitPoint j σ :=
+    continuous_const.matrix_mulVec (continuous_orbitPoint (b := j))
+  have h_ker : Continuous fun q : (𝔰.BesselIndex → A) × T.G ↦
+      ψ ((-ξ).val * star (q.1 + 0) ⬝ᵥ T.splitGram *ᵥ t *ᵥ orbitPoint j q.2) :=
+    P.continuous_psi.comp (continuous_const.mul
+      (((continuous_fst.add continuous_const).star).dotProduct
+        (continuous_const.matrix_mulVec (h_tv.comp continuous_snd))))
+  have hG : Measurable G :=
+    New.measurable_integral (h_ker.measurable.mul (hf'.comp measurable_snd))
   have h_inner : ∀ᵐ σ ∂F.floorMeasure j,
       ∫ τ, ψ (η * star (orbitPoint j σ) ⬝ᵥ T.splitGram *ᵥ orbitPoint j τ) *
         (f σ * conj (f' τ)) ∂F.floorMeasure j = f σ * conj (G (t *ᵥ orbitPoint j σ)) := by
@@ -526,41 +565,41 @@ theorem Gauge.formIntegrandL1Norm_sq_le_of_char (hk : F.IsCut W) (hj : j ≤ �
     · simp [hfσ]
     by_cases hfτ : f' τ = 0
     · simp [hfτ]
-    rw [h_char (hσ hfσ) (hτ hfτ)]
+    rw [Γ.psi_mul_splitGram_orbitPoint_eq hφ (hσ hfσ) (hτ hfτ)]
     simp [P.ψ.map_neg_eq_inv, inv_eq_conj, mul_left_comm _ (ψ _)]
-  have h_const : Γ.loss ^ (99 * 𝔰.n * (60 * 𝔰.n ^ 2 + 6 + 6)) *
-      Γ.loss ^ (99 * 𝔰.n * (99 * 𝔰.n ^ 2 + 12)) ≤ Γ.floorsConst := by
-    have h_cube : 𝔰.n ≤ 𝔰.n ^ 3 := Nat.le_self_pow three_ne_zero _
-    rw [← pow_add]
-    exact pow_le_pow_right₀ Γ.one_le_loss (by linarith)
   have h_bound : ∫⁻ σ in S, ‖G (t *ᵥ orbitPoint j σ)‖ₑ ^ 2 ∂F.floorMeasure j ≤
       Γ.floorsConst * (P.kernelBound / P.modulus ξ) ^ card F.FreeIndex *
         ∫⁻ τ, ‖f' τ‖ₑ ^ 2 ∂F.floorMeasure j := by
     calc ∫⁻ σ in S, ‖G (t *ᵥ orbitPoint j σ)‖ₑ ^ 2 ∂F.floorMeasure j
         = ∫⁻ v in Γ.vecsOfSize (60 * 𝔰.n ^ 2 + 6), ‖G v‖ₑ ^ 2 ∂F.floorQuadricMeasure j :=
           (measurePreserving_mulVec_orbitPoint j ht).setLIntegral_comp_preimage
-            (f := fun v ↦ ‖G v‖ₑ ^ 2) measurableSet_vecsOfSize (by fun_prop)
+            (f := fun v ↦ ‖G v‖ₑ ^ 2) measurableSet_vecsOfSize (hG.eNorm.pow_const 2)
       _ ≤ Γ.loss ^ (99 * 𝔰.n * (60 * 𝔰.n ^ 2 + 6 + 6)) * Γ.loss ^ (99 * 𝔰.n * (99 * 𝔰.n ^ 2 + 12)) *
             (P.kernelBound / P.modulus (-ξ).val) ^ card F.FreeIndex *
             ∫⁻ τ, ‖f' τ‖ₑ ^ 2 ∂F.floorMeasure j :=
-          Γ.correlation_plancherel ht h_size' ker₂ ((weylElem j p)⁻¹ * (g * x)) (by simp) (-ξ) 0
-            (.inr rfl)
+          Γ.correlation_plancherel ht h_size' ker₂ ((weylElem j p)⁻¹ * (g * x))
+            (by rw [inv_mul_cancel]; exact one_mem _) (-ξ) 0 (.inr rfl)
       _ ≤ _ := by
-          grw [h_const]
-          simp
+          rw [Units.val_neg, (P.modulus_star_and_neg _).2]
+          exact mul_le_mul' (mul_le_mul' Γ.loss_pow_mul_loss_pow_le_floorsConst le_rfl) le_rfl
   have h_off : ∀ᵐ σ ∂F.floorMeasure j, σ ∉ S → f σ * conj (G (t *ᵥ orbitPoint j σ)) = 0 :=
     h_supp.mono fun σ hσ h_out ↦ mul_eq_zero_of_left (of_not_not (mt hσ h_out)) _
+  have hf : Measurable f := by
+    have h := (ker₁.stronglyMeasurable_partialCorrelation (l := j + 1)).measurable.comp
+      ((continuous_mul_const g).prodMk (continuous_mul_const (g * x))).measurable
+    exact h
   rw [integral_congr_ae h_inner, ← setIntegral_eq_integral_of_ae_compl_eq_zero h_off]
   calc ‖∫ σ in S, f σ * conj (G (t *ᵥ orbitPoint j σ)) ∂F.floorMeasure j‖ₑ ^ 2
-      ≤ (∫⁻ σ in S, ‖f σ * conj (G (t *ᵥ orbitPoint j σ))‖ₑ ∂F.floorMeasure j) ^ 2 := by
-        grw [eNorm_integral_le_lintegral_eNorm]
+      ≤ (∫⁻ σ in S, ‖f σ * conj (G (t *ᵥ orbitPoint j σ))‖ₑ ∂F.floorMeasure j) ^ 2 :=
+        pow_le_pow_left' (eNorm_integral_le_lintegral_eNorm _) 2
     _ ≤ (∫⁻ σ in S, ‖f σ‖ₑ ^ 2 ∂F.floorMeasure j) *
           ∫⁻ σ in S, ‖G (t *ᵥ orbitPoint j σ)‖ₑ ^ 2 ∂F.floorMeasure j :=
-        sq_lintegral_le (by fun_prop) (by fun_prop) (by simp [mul_pow])
+        sq_lintegral_le (hf.eNorm.pow_const 2).aemeasurable
+          ((hG.comp h_tv.measurable).eNorm.pow_const 2).aemeasurable
+          fun σ ↦ by rw [eNorm_mul, eNorm_conj, mul_pow]
     _ ≤ (P.kernelBound / P.modulus ξ) ^ card F.FreeIndex * Γ.floorsConst *
-          (∫⁻ σ, ‖f σ‖ₑ ^ 2 ∂F.floorMeasure j) * ∫⁻ τ, ‖f' τ‖ₑ ^ 2 ∂F.floorMeasure j := by
-        grw [h_bound, setLIntegral_le_lintegral]
-        exact le_of_eq (by ring)
+          (∫⁻ σ, ‖f σ‖ₑ ^ 2 ∂F.floorMeasure j) * ∫⁻ τ, ‖f' τ‖ₑ ^ 2 ∂F.floorMeasure j :=
+        (mul_le_mul' (setLIntegral_le_lintegral _ _) h_bound).trans_eq (by ring)
     _ = _ := by simp only [f, f', mul_assoc]
 
 /-- Let `t₀`, `t` lie in `floorGroup (a + 1)`, and let the matrices `t₀ n₀ g` and `t n g` have size
@@ -574,17 +613,62 @@ lemma Gauge.sub_one_mulVec_eStar_mem_vecsOfSize {a : Fin 𝔰.ϱ} {s : ℕ} {t�
       Γ.vecsOfSize (2 * s + 6) := by
   -- The inverses of `t₀` and `t` fix `eStar a`, so the column can be read off
   -- `(t₀ n₀ g) (t n g)⁻¹ - 1`.
-  have h_fix (r : T.G) (hr : r ∈ floorGroup (a + 1)) (b : 𝔰.BesselIndex) :
-      r.val.val⁻¹ b (eStar a) = if b = eStar a then 1 else 0 := by
-    simpa [Matrix.one_apply] using mem_floorGroup.1 (inv_mem hr) b (eStar a) (by simp)
+  have h_fix (r : T.G) (hr : r ∈ floorGroup (a + 1)) :
+      r.val.val⁻¹ *ᵥ Pi.single (eStar a) 1 = Pi.single (eStar a) 1 := by
+    ext b
+    simpa [mulVec_single, Matrix.one_apply, Pi.single_apply] using
+      mem_floorGroup.1 (inv_mem hr) b (eStar a) (by simp)
   have h_prod : Γ.HasMatrixSize (s + (s + 4) + 1 + 1)
       ((t₀ * n₀ * g).val.val * (t * n * g)⁻¹.val.val - 1) := (h_size₀.mul h_size.inv).sub .one
+  have h_eq : ((t₀ * n₀ * (t₀ * n)⁻¹).val.val - 1) *ᵥ Pi.single (eStar a) 1 =
+      ((t₀ * n₀ * g).val.val * (t * n * g)⁻¹.val.val - 1) *ᵥ Pi.single (eStar a) 1 := by
+    have h1 : t₀ * n₀ * g * (t * n * g)⁻¹ = t₀ * n₀ * n⁻¹ * t⁻¹ := by group
+    have h2 : t₀ * n₀ * (t₀ * n)⁻¹ = t₀ * n₀ * n⁻¹ * t₀⁻¹ := by group
+    rw [← Units.val_mul, ← Subgroup.coe_mul, h1, h2]
+    simp only [sub_mulVec, Subgroup.coe_mul, Units.val_mul, ← mulVec_mulVec,
+      Subgroup.coe_inv, coe_units_inv, h_fix t ht, h_fix t₀ ht₀]
   intro c
-  have h_col : ((t₀ * n₀ * (t₀ * n)⁻¹).val.val - 1) c (eStar a) ∈
-      Γ.ofSize (s + (s + 4) + 1 + 1) := by
-    simpa [Matrix.mul_apply, Matrix.one_apply, h_fix t ht, h_fix t₀ ht₀, mul_assoc] using
-      h_prod c (eStar a)
-  exact Γ.mem_ofSize_mono (by simpa using h_col)
+  rw [h_eq, mulVec_single, MulOpposite.op_one, one_smul]
+  exact Γ.mem_ofSize_mono (h_prod c (eStar a)) (by omega)
+
+/-- Let `p` be a head of length `i + 1` and let both `weylElem (i + 1) p * (n₀ * g)` and `n₀ * g`
+be near at floor `i + 1`. Then some `t₀ ∈ floorGroup (i + 1)` moves `n₀ * g` to matrix size
+`99 n²`, and for every `n` with both `weylElem (i + 1) p * (n * g)` and `n * g` near at `i + 1`,
+the dual column of `t₀ n₀ (t₀ n)⁻¹`, divided by `(p i)⁻¹`, has size `999 n²`
+(`Size.HasDualColumnSize`). -/
+private lemma Gauge.exists_floorGroup_hasDualColumnSize (i : Fin 𝔰.ϱ)
+    (hp : Γ.IsHead (i + 1) p) (g n₀ : T.G)
+    (h_weyl₀ : F.IsNear (i + 1) (weylElem (i + 1) p * (n₀ * g)))
+    (h_near₀ : F.IsNear (i + 1) (n₀ * g)) :
+    ∃ t₀ ∈ floorGroup (i + 1), Γ.HasMatrixSize (99 * 𝔰.n ^ 2) (t₀ * n₀ * g).val.val ∧
+      ∀ n : T.G, F.IsNear (i + 1) (weylElem (i + 1) p * (n * g)) → F.IsNear (i + 1) (n * g) →
+        Γ.HasDualColumnSize i (p i)⁻¹ (999 * 𝔰.n ^ 2) (t₀ * n₀ * (t₀ * n)⁻¹) := by
+  -- For any such `n`, some `t` in `floorGroup (i + 1)` moves `n g` to size `99 n²`, and the entry
+  -- `p_i` of the head has size `10 n`.
+  have h_move (n : T.G) (h_weyl : F.IsNear (i + 1) (weylElem (i + 1) p * (n * g)))
+      (h_near : F.IsNear (i + 1) (n * g)) :
+      ∃ t ∈ floorGroup (i + 1), Γ.HasMatrixSize (99 * 𝔰.n ^ 2) (t * n * g).val.val := by
+    obtain ⟨t, ht, -, h_size⟩ :=
+      Γ.exists_hasMatrixSize_of_isNear i.isLt hp h_weyl (by simpa using h_near)
+    exact ⟨t, ht, by simpa only [inv_mul_cancel_left, mul_assoc] using h_size⟩
+  have h_head (n : T.G) (h_weyl : F.IsNear (i + 1) (weylElem (i + 1) p * (n * g)))
+      (h_near : F.IsNear (i + 1) (n * g)) : (p i).val ∈ Γ.ofSize (10 * 𝔰.n) := by
+    obtain ⟨s, h_box⟩ := h_weyl
+    have h_near' :
+        F.IsNear (i + 1) ((weylElem (i + 1) p)⁻¹ * (weylElem (i + 1) p * (n * g))) := by
+      simpa using h_near
+    exact (Size.head_entries_mem_ofSize Γ.hasMatrixSize_boxSet i.isLt h_near' h_box hp .refl).1
+  obtain ⟨t₀, ht₀, h_size₀⟩ := h_move n₀ h_weyl₀ h_near₀
+  refine ⟨t₀, ht₀, h_size₀, fun n h_weyl h_near ↦ ?_⟩
+  obtain ⟨t, ht, h_size⟩ := h_move n h_weyl h_near
+  -- The column has size `198 n² + 6`, so `p_i` times it has size `999 n²`.
+  have hv : ((t₀ * n₀ * (t₀ * n)⁻¹).val.val - 1) *ᵥ Pi.single (eStar i) 1 ∈
+      Γ.vecsOfSize (2 * (99 * 𝔰.n ^ 2) + 6) :=
+    Γ.sub_one_mulVec_eStar_mem_vecsOfSize ht₀ ht h_size₀ h_size
+  -- The column is its own lift.
+  refine ⟨_, .refl _ _, fun c ↦ ?_⟩
+  rw [inv_inv]
+  exact Γ.mem_ofSize_mono (Γ.mul_mem_ofSize (h_head n h_weyl h_near) (hv c))
 
 /-- Parseval's inequality along the last vector of two heads. Let `W` be a cut Bessel function, `p`
 a head of length i + 1 ≤ ϱ, `q` a second sequence of units, and
@@ -627,38 +711,13 @@ lemma Gauge.lintegral_heisenbergMeasure_le_of_heads (hk : F.IsCut W) {i : ℕ} (
     have h_up : F.partialCorrelation (i + 1) k (n * g) (n * y) ≠ 0 :=
       fun h ↦ h_ne (by simpa [h] using h_le)
     exact ⟨⟨hn, h_near, ker₂.isNear_of_partialCorrelation_ne_zero h_up⟩, by rwa [pow_one]⟩
-  -- For `n` in `S`, some `t` in `floorGroup (i + 1)` moves `n g` to size `99 n²`, and the entry
-  -- `p_i` of the head has size `10 n`.
-  have h_move (n : T.G) (hn : n ∈ S) : ∃ t ∈ floorGroup (i + 1),
-      Γ.HasMatrixSize (99 * 𝔰.n ^ 2) (t * n * g).val.val := by
-    obtain ⟨-, h_weyl, h_near⟩ := hn
-    obtain ⟨t, ht, -, h_size⟩ :=
-      Γ.exists_hasMatrixSize_of_isNear i.isLt hp h_weyl (by simpa using h_near)
-    exact ⟨t, ht, by simpa only [inv_mul_cancel_left, mul_assoc] using h_size⟩
-  have h_head (n : T.G) (hn : n ∈ S) : (p i).val ∈ Γ.ofSize (10 * 𝔰.n) := by
-    obtain ⟨-, ⟨s, h_box⟩, h_near⟩ := hn
-    have h_near' :
-        F.IsNear (i + 1) ((weylElem (i + 1) p)⁻¹ * (weylElem (i + 1) p * (n * g))) := by
-      simpa using h_near
-    exact (Size.head_entries_mem_ofSize Γ.hasMatrixSize_boxSet i.isLt h_near' h_box hp .refl).1
   have h_centre (n₀ : T.G) (hn₀ : n₀ ∈ S) : ∃ t₀ ∈ partialUnitriangularGroup (i + 1) ⊓ floorGroup i,
       ∃ u ∈ unipotentBelow (i + 1), Γ.HasMatrixSize (99 * 𝔰.n ^ 2) (t₀ * u * g).val.val ∧
-        ∀ n ∈ S, ∃ v : 𝔰.BesselIndex → A,
-          CongrBelow i (((t₀ * n₀ * (t₀ * n)⁻¹).val.val - 1) *ᵥ Pi.single (eStar i) 1) v ∧
-          (p i)⁻¹⁻¹.val • v ∈ Γ.vecsOfSize (999 * 𝔰.n ^ 2) := by
-    obtain ⟨t₀, ht₀, h_size₀⟩ := h_move n₀ hn₀
-    obtain ⟨⟨-, hn₀_low⟩, -⟩ := hn₀
-    have ht₀_mem : t₀ ∈ partialUnitriangularGroup (i + 1) ⊓ floorGroup i :=
-      ⟨mem_partialUnitriangularGroup_of_mem_floorGroup ht₀, floorGroup_anti i.val.le_succ ht₀⟩
-    refine ⟨t₀, ht₀_mem, n₀, hn₀_low, h_size₀, fun n hn ↦ ?_⟩
-    obtain ⟨t, ht, h_size⟩ := h_move n hn
-    -- The column is its own lift; it has size `198 n² + 6`, so `p_i` times it has size `999 n²`.
-    let v : 𝔰.BesselIndex → A := ((t₀ * n₀ * (t₀ * n)⁻¹).val.val - 1) *ᵥ Pi.single (eStar i) 1
-    have hv : v ∈ Γ.vecsOfSize (2 * (99 * 𝔰.n ^ 2) + 6) :=
-      Γ.sub_one_mulVec_eStar_mem_vecsOfSize ht₀ ht h_size₀ h_size
-    refine ⟨v, fun _ _ ↦ rfl, fun c ↦ ?_⟩
-    rw [inv_inv]
-    exact Γ.mem_ofSize_mono (Γ.mul_mem_ofSize (h_head n hn) (hv c))
+        ∀ n ∈ S, Γ.HasDualColumnSize i (p i)⁻¹ (999 * 𝔰.n ^ 2) (t₀ * n₀ * (t₀ * n)⁻¹) := by
+    obtain ⟨t₀, ht₀, h_size₀, h_col⟩ :=
+      Γ.exists_floorGroup_hasDualColumnSize i hp g n₀ hn₀.2.1 hn₀.2.2
+    exact ⟨t₀, ⟨mem_partialUnitriangularGroup_of_mem_floorGroup ht₀,
+      floorGroup_anti i.val.le_succ ht₀⟩, n₀, hn₀.1.2, h_size₀, fun n hn ↦ h_col n hn.2.1 hn.2.2⟩
   have h_modulus : P.modulus (↑(-ξ * p i) * ↑(p i)⁻¹) = P.modulus ξ := by simp
   have h_exp : 100 * 𝔰.n * (99 * 𝔰.n ^ 2 + 999 * 𝔰.n ^ 2 + 31) ≤ 10 ^ 6 * 𝔰.n ^ 3 := by
     have h_cube : 𝔰.n ≤ 𝔰.n ^ 3 := Nat.le_self_pow three_ne_zero _
@@ -752,6 +811,46 @@ lemma Gauge.lintegral_indicator_le_of_section (hx : x ∈ F.positions)
         grw [lintegral_mono h_heisenberg, lintegral_const_mul _ (by fun_prop)]
     _ ≤ _ := by grw [Γ.lintegral_mul_invDepthWeight_le (by lia) hp_short hx i.le_succ hB hB_meas]
 
+/-- Let `wgt_i φ₁²` and `φ₂` vanish off the points near at `i + 1`, where
+`wgt_l = F.depthWeight l · x`, and let `w = weylElem (i + 1) p`. Then `(φ₁ g * φ₂ (w⁻¹ g))²` is at
+most `wgt_i(g) φ₁(g)²` times the inverse weight of length `i + 1` at `w⁻¹ g` times the value at
+`w⁻¹ g` of `wgt_(i+1) φ₂²` times the inverse weight of length `i` at `weylElem i p ·`, cut off to
+the points `h` with `w h` near at `i + 1`. -/
+private lemma PlaceData.sq_mul_comp_weylElem_inv_le {i : ℕ} {φ₁ φ₂ : T.G → ℝ≥0∞}
+    (hφ₁ : ∀ g : T.G, ¬F.IsNear (i + 1) g → F.depthWeight i g x * φ₁ g ^ 2 = 0)
+    (hφ₂ : ∀ g : T.G, ¬F.IsNear (i + 1) g → φ₂ g = 0) (g : T.G) :
+    (φ₁ g * φ₂ ((weylElem (i + 1) p)⁻¹ * g)) ^ 2 ≤
+      F.depthWeight i g x * φ₁ g ^ 2 *
+          F.invDepthWeight (i + 1) x ((weylElem (i + 1) p)⁻¹ * g) *
+        {h : T.G | F.IsNear (i + 1) (weylElem (i + 1) p * h)}.indicator
+          (fun h ↦ F.depthWeight (i + 1) h x * F.invDepthWeight i x (weylElem i p * h) *
+            φ₂ h ^ 2)
+          ((weylElem (i + 1) p)⁻¹ * g) := by
+  let w : T.G := weylElem (i + 1) p
+  let r (g : T.G) : ℝ≥0∞ := F.depthWeight (i + 1) g x * F.invDepthWeight i x (weylElem i p * g)
+  let u : T.G → ℝ≥0∞ := {g | F.IsNear (i + 1) (w * g)}.indicator fun g ↦ r g * φ₂ g ^ 2
+  change (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2 ≤
+    F.depthWeight i g x * φ₁ g ^ 2 * F.invDepthWeight (i + 1) x (w⁻¹ * g) * u (w⁻¹ * g)
+  -- Where the left side is not zero, both points are near and the weights cancel.
+  rcases em' (F.IsNear (i + 1) g) with h_far | h_near
+  · have h_zero : φ₁ g = 0 := by simpa using hφ₁ g h_far
+    simp [h_zero]
+  rcases em' (F.IsNear (i + 1) (w⁻¹ * g)) with h_far' | h_near'
+  · simp [hφ₂ _ h_far']
+  have h_short : F.invDepthWeight i x (weylElem i p * (w⁻¹ * g)) = (F.depthWeight i g x)⁻¹ :=
+    invDepthWeight_weylElem_of_isNear_succ h_near
+  have h_long : F.invDepthWeight (i + 1) x (w⁻¹ * g) = (F.depthWeight (i + 1) (w⁻¹ * g) x)⁻¹ := by
+    simp [invDepthWeight, h_near']
+  have h_u : u (w⁻¹ * g) = r (w⁻¹ * g) * φ₂ (w⁻¹ * g) ^ 2 :=
+    Set.indicator_of_mem (by simpa using h_near) _
+  calc (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2
+      = F.depthWeight i g x * (F.depthWeight i g x)⁻¹ *
+          (F.depthWeight (i + 1) (w⁻¹ * g) x * (F.depthWeight (i + 1) (w⁻¹ * g) x)⁻¹) *
+          (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2 := by simp [ENNReal.mul_inv_cancel]
+    _ ≤ _ := by
+        simp only [h_long, h_u, r, h_short]
+        exact le_of_eq (by ring)
+
 /-- **Separating the frames when one pivot runs over a section.** Let `p` be a head of length
 i + 1 ≤ ϱ with Weyl element w_p = `weylElem (i + 1) p`, let `x` be a position and `F.groupMeasure`
 a Haar measure. Let `wgt_i φ₁²` and `B` be left invariant under `partialUnitriangularGroup (i + 1)`
@@ -790,34 +889,9 @@ theorem Gauge.sq_lintegral_mul_comp_weylElem_inv_le_of_section (hx : x ∈ F.pos
   have hu_meas : Measurable u :=
     .indicator (by fun_prop) (measurable_const_mul w measurableSet_isNear)
   have h_cross (g : T.G) : (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2 ≤
-      F.depthWeight i g x * φ₁ g ^ 2 * F.invDepthWeight (i + 1) x (w⁻¹ * g) * u (w⁻¹ * g) := by
-    -- Where the left side is not zero, both points are near and the weights cancel.
-    rcases em' (F.IsNear (i + 1) g) with h_far | h_near
-    · have h_zero : φ₁ g = 0 := by simpa using hφ₁.2 g h_far
-      simp [h_zero]
-    rcases em' (F.IsNear (i + 1) (w⁻¹ * g)) with h_far' | h_near'
-    · simp [hφ₂_zero _ h_far']
-    have h_short : F.invDepthWeight i x (weylElem i p * (w⁻¹ * g)) = (F.depthWeight i g x)⁻¹ :=
-      invDepthWeight_weylElem_of_isNear_succ h_near
-    have h_long : F.invDepthWeight (i + 1) x (w⁻¹ * g) = (F.depthWeight (i + 1) (w⁻¹ * g) x)⁻¹ := by
-      simp [invDepthWeight, h_near']
-    have h_u : u (w⁻¹ * g) = r (w⁻¹ * g) * φ₂ (w⁻¹ * g) ^ 2 :=
-      Set.indicator_of_mem (by simpa using h_near) _
-    calc (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2
-        = F.depthWeight i g x * (F.depthWeight i g x)⁻¹ *
-            (F.depthWeight (i + 1) (w⁻¹ * g) x * (F.depthWeight (i + 1) (w⁻¹ * g) x)⁻¹) *
-            (φ₁ g * φ₂ (w⁻¹ * g)) ^ 2 := by simp [ENNReal.mul_inv_cancel]
-      _ ≤ _ := by
-          simp only [h_long, h_u, r, h_short]
-          exact le_of_eq (by ring)
-  -- In the first integral, `w⁻¹` is the Weyl element of the head `star p`.
-  have h_first : ∫⁻ g, F.depthWeight i g x * φ₁ g ^ 2 * F.invDepthWeight (i + 1) x (w⁻¹ * g)
-        ∂F.partialGroupMeasure 0 (i + 1) ≤
-      (∏ a ∈ range (i + 1), F.floorModulus a (p a)⁻¹) * Γ.floorsConst *
-        ∫⁻ g, F.depthWeight i g x * φ₁ g ^ 2 ∂descConv F.floorMeasure 0 (i + 1) := by
-    grw [← weylElem_star, partialGroupMeasure_zero_eq,
-      Γ.lintegral_mul_invDepthWeight_le hi hp.star_head hx .refl hφ₁ (by fun_prop)]
-    simp [floorModulus]
+      F.depthWeight i g x * φ₁ g ^ 2 * F.invDepthWeight (i + 1) x (w⁻¹ * g) * u (w⁻¹ * g) :=
+    PlaceData.sq_mul_comp_weylElem_inv_le hφ₁.2 hφ₂_zero g
+  have h_first := Γ.lintegral_inv_weylElem_le hi hp hx hφ₁ (by fun_prop)
   have h_second : ∫⁻ g, u (w⁻¹ * g) ∂F.partialGroupMeasure 0 (i + 1) ≤
       K * F.floorModulus i (p i)⁻¹ * Γ.floorsConst *
         ((∏ a ∈ range i, F.floorModulus a (p a)⁻¹) * Γ.floorsConst *
@@ -873,11 +947,8 @@ lemma Gauge.partialCorrelation_mul_eq_integral_sectionPoint (Γ : Gauge F) (hk :
     rw [← U.form_mulVec_mulVec σ, h_fix, orbitPoint_eq_iff.1 rfl]
   have h_floor : floorOf (𝔰.besselFrame i.succ) = i + 1 := floorOf_besselFrame
   have h_e : star (Pi.single (Sum.inl i) (1 : A)) ⬝ᵥ T.splitGram *ᵥ orbitPoint i.succ σ = 0 := by
-    have h_ne : eStar i ≠ 𝔰.besselFrame i.succ := fun h ↦ by
-      rw [← h] at h_floor
-      exact i.val.succ_ne_self h_floor.symm
     rw [h_orth _ (by simp)]
-    simp [h_ne]
+    simp
   have h_dual : star (Pi.single (eStar i) (1 : A)) ⬝ᵥ T.splitGram *ᵥ orbitPoint i.succ σ = 0 := by
     have h_ne : Sum.inl i ≠ 𝔰.besselFrame i.succ := fun h ↦ by simp [← h] at h_floor
     rw [h_orth _ (by simp)]

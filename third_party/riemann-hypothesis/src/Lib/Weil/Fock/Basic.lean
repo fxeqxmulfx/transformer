@@ -1,7 +1,8 @@
 module
 
+public import TauCeti.Analysis.HeisenbergModel.Fock.Basic
+import TauCeti.Analysis.HeisenbergModel.Fock.PolynomialVector
 import TauCeti.MeasureTheory.Measure.Lebesgue.EqHaar
-import TauCeti.Analysis.SpecialFunctions.Gaussian.Reproducing
 public import Mathlib.RingTheory.MvPolynomial.IrreducibleQuadratic
 public import Mathlib.Analysis.LocallyConvex.AbsConvexOpen
 public import Mathlib.RingTheory.Coalgebra.IsFrobenius
@@ -9,17 +10,17 @@ public import Mathlib.RingTheory.HopfAlgebra.Basic
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import Mathlib.MeasureTheory.Integral.Pi
+import TauCeti.MeasureTheory.Constructions.Pi
+import TauCeti.Analysis.MvPolynomial.L1Norm
 import Mathlib.RingTheory.Coalgebra.CoassocSimps
 import Mathlib.RingTheory.SimpleRing.Principal
 import Mathlib.Topology.Separation.CompletelyRegular
-import Mathlib.Topology.Sheaves.Presheaf
 public import TauCeti.Topology.Instances.Matrix -- shake: keep (needed public by an exposed definition)
 public import Lib.General.LinearAlgebra.HermitianMatrices
 public import Lib.Weil.Construction.WeilOperators
 public import Lib.General.Analysis.GaussianIntegral
 import Lib.Base
 import Lib.General.Analysis.HolomorphicIntegrals
-import Lib.General.Measure.IntegralOperators
 import Lib.General.Topology
 
 /-!
@@ -179,20 +180,12 @@ namespace New.Fock
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ} (u : USign ε)
 
-@[simp]
-lemma posProj_mul_posProj : posProj ε * posProj ε = posProj ε := by
-  simp [posProj]
-
-omit [Fintype ι] in
-@[simp]
-lemma conjTranspose_posProj : (posProj ε)ᴴ = posProj ε := by
-  simp [posProj]
-
 attribute [simp] conjTranspose_signMatrix
 
 omit [Fintype ι] in
+/-- Both sides are diagonal matrices with `+1` where `ε i = 1` and `-1` where `ε i = -1`, splitting
+the sign matrix into its positive and negative orthogonal projections. -/
 theorem signMatrix_eq_posProj_sub : signMatrix ε = posProj ε - (1 - posProj ε) := by
-  -- Both sides are diagonal; compare the entries where εᵢ = 1 and where εᵢ = -1.
   rw [signMatrix, posProj, ← diagonal_one, diagonal_sub, diagonal_sub]
   congr 1
   funext i
@@ -205,27 +198,30 @@ theorem principalMinor_sign_eq_det (u : Matrix ι ι ℂ) :
   -- The minor is `det (1 - D * (1 - u))`, with `D` the projection on the negative indices;
   -- since `D = 1 - P₊`, this matrix is `P₊ + (1 - P₊) * u`.
   have h_neg_proj : diagonal (fun i : ι ↦ if ε i = -1 then (1 : ℂ) else 0) = 1 - posProj ε := by
-    ext i j
-    rcases Int.units_eq_one_or (ε i) with h_sign | h_sign <;>
-      simp [posProj, diagonal_apply, Matrix.one_apply, h_sign]
-  rw [principalMinor_eq_det, h_neg_proj]
-  congr 1
-  noncomm_ring
+    simp [posProj, ← diagonal_one, diagonal_sub, ← Int.units_ne_iff_eq_neg, ite_not, apply_ite]
+  simp [principalMinor_eq_det, h_neg_proj, mul_sub, ← sub_add]
 
 /-- For u in the unitary group U(ε), the complex conjugate of the determinant of the block of u on
 the indices of sign −1. -/
 noncomputable def realMultiplier : ℂ := starRingEnd ℂ (principalMinor u (ε · = -1))
 
+/-- The matrix of `u` in Tau Ceti's unitary group for the signs `ε`. -/
+def toTauCetiUnitary : TauCeti.Fock.unitaryGroup ε :=
+  ⟨u.val, by
+    rw [TauCeti.Fock.unitaryGroup, TauCeti.Fock.signMatrix_eq_diagonal]
+    exact u.prop⟩
+
+/-- Tau Ceti's negative block of `x` is the submatrix of `x` on the indices of sign −1, so its
+determinant is the principal minor of `x` on these indices. -/
+private theorem det_negBlock (x : Matrix ι ι ℂ) :
+    (TauCeti.Fock.negBlock ε x).det = principalMinor x (ε · = -1) :=
+  congrArg det (Matrix.ext fun i j ↦ TauCeti.Fock.negBlock_apply x i j)
+
 /-- For u in the unitary group U(ε), the multiplier `realMultiplier u` has modulus at most
 ‖u‖^{|ι|}, where ‖u‖ is the operator norm of the matrix of u. -/
 theorem norm_realMultiplier_le : ‖realMultiplier u‖ ≤ ‖u.val.val‖ ^ card ι := by
-  have h_minor : ‖realMultiplier u‖ ≤ ‖u.val.val‖ ^ card {i // ε i = -1} := by
-    simpa only [realMultiplier, RCLike.norm_conj] using norm_principalMinor_le_pow
-  -- the exponent may be raised, since `1 ≤ ‖u‖` when `ι` is nonempty
-  refine h_minor.trans ?_
-  cases isEmpty_or_nonempty ι
-  · simp
-  · exact pow_le_pow_right₀ (U.one_le_norm u) (card_subtype_le _)
+  simpa only [TauCeti.Fock.multiplier_apply, det_negBlock, realMultiplier, toTauCetiUnitary] using
+    TauCeti.Fock.norm_multiplier_le (toTauCetiUnitary u)
 
 end New.Fock
 
@@ -236,9 +232,7 @@ end FockSignProjections
 
 * `New.Fock.beta_mul_realVac`: the translated Gaussian is the reproducing kernel `exp (ζ(y)* ζ(x))`
   times two Gaussians, where `ζ = New.Fock.holomorphicCoord ε` conjugates the positive coordinates.
-* `New.Fock.integral_exp_holomorphicCoord`: the reproducing formula for exponentials, a Gaussian
-  integral.
-* `New.Fock.isVacuum_realVac`: the Gaussian is a vacuum, by these two formulas.
+* `New.Fock.isVacuum_realVac`: the Gaussian is a vacuum for the real Heisenberg datum.
 -/
 
 section FockVacuum
@@ -249,107 +243,64 @@ namespace New.Fock
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ}
 
+omit [DecidableEq ι] in
+theorem gaussian_eq_realVac : TauCeti.Fock.gaussian ι = realVac :=
+  funext fun x ↦ TauCeti.Fock.gaussian_eq_exp_star_dotProduct x
+
+private theorem heisenbergDatum_apply_eq_beta (x y : ι → ℂ) :
+    TauCeti.Fock.heisenbergDatum ε x y = (realHeisenberg ε).β x y := by
+  simp only [TauCeti.Fock.heisenbergDatum_apply, TauCeti.Fock.signMatrix_eq_diagonal,
+    realHeisenberg, signMatrix]
+
+/-- Our continuous ℝ-linear map and Tau Ceti's formula conjugate just the entries with `ε i = 1`. -/
+lemma tauCeti_holomorphicCoord (ε : ι → ℤˣ) (x : ι → ℂ) :
+    TauCeti.Fock.holomorphicCoord ε x = holomorphicCoord ε x := by
+  funext i
+  simp [holomorphicCoord_eq, TauCeti.Fock.holomorphicCoord_apply, Complex.star_def]
+
 /-- For the Gaussian e and the real bicharacter β of signs ε, β(y,x) e(x − y) = e(x) e(y)
 exp(conj ζ(y) · ζ(x)), with ζ = `New.Fock.holomorphicCoord` ε the holomorphic coordinates. -/
 lemma beta_mul_realVac (x y : ι → ℂ) :
     (realHeisenberg ε).β y x * realVac (x - y) =
       realVac x * realVac y * exp (star (holomorphicCoord ε y) ⬝ᵥ holomorphicCoord ε x) := by
-  -- Both sides are exponentials; the exponents agree coordinate by coordinate.
-  have h_exponent :
-      (star x ⬝ᵥ signMatrix ε *ᵥ y - star y ⬝ᵥ signMatrix ε *ᵥ x) / 2 +
-          -(star (x - y) ⬝ᵥ (x - y)) / 2 =
-        -(star x ⬝ᵥ x) / 2 + -(star y ⬝ᵥ y) / 2 + star (holomorphicCoord ε y) ⬝ᵥ holomorphicCoord ε
-          x := by
-    simp [posProj, dotProduct, signMatrix_eq_posProj_sub, sub_mulVec, mulVec_diagonal,
-      ← sum_sub_distrib, sum_div, ← sum_neg_distrib, ← sum_add_distrib, holomorphicCoord_eq]
-    grind [conj_conj]
-  simp only [realHeisenberg, realVac, ← exp_add]
-  rw [h_exponent]
+  simpa only [heisenbergDatum_apply_eq_beta, gaussian_eq_realVac, tauCeti_holomorphicCoord,
+    dotProduct, Pi.star_apply, Complex.star_def] using
+    TauCeti.Fock.heisenbergDatum_mul_gaussian (ε := ε) x y
 
+/-- Both Fock models divide Lebesgue measure by `π ^ card ι`, so changing models introduces
+no extra factor in the integral. -/
+theorem measure_eq_normalizedVolume (ι : Type*) [Fintype ι] :
+    TauCeti.Fock.measure ι = normalizedVolume ι := by
+  rw [TauCeti.Fock.measure_def, normalizedVolume, ← Measure.coe_nnreal_smul,
+    ← ENNReal.ofReal_coe_nnreal]
+  congr 2
+  simp
+
+omit [DecidableEq ι] in
 /-- For every real C, the function u ↦ exp(C‖u‖) exp(−|u|²/2) on ℂ^ι, with ‖u‖ the maximum norm
 and |u| the Euclidean norm, is integrable for the normalised Lebesgue measure
 `New.Fock.normalizedVolume`. -/
 lemma integrable_exp_mul_realVac (C : ℝ) :
     Integrable (fun u : ι → ℂ ↦ Real.exp (C * ‖u‖) * ‖realVac u‖) (normalizedVolume ι) := by
-  -- The wider Gaussian `exp (-|u|² / 4)` is integrable, since its integral is not zero.
-  have h_accretive : (scalar ι (4⁻¹ : ℂ)).IsAccretive := by norm_num [IsAccretive]
-  have h_gauss : ∫ u : ι → ℂ, exp (-(star u ⬝ᵥ scalar ι (4⁻¹ : ℂ) *ᵥ (u - 0))) ∂normalizedVolume ι =
-      (scalar ι (4⁻¹ : ℂ)).det⁻¹ :=
-    integral_gauss h_accretive 0
-  have h_int : Integrable (fun u : ι → ℂ ↦ exp (-(4⁻¹ * star u ⬝ᵥ u))) (normalizedVolume ι) := by
-    simpa using Integrable.of_integral_ne_zero (h_gauss.trans_ne (by simp))
-  refine (h_int.norm.const_mul (C ^ 2).exp).mono' (by fun_prop [realVac]) (.of_forall fun u ↦ ?_)
-  -- As `realVac u = exp (-|u|² / 2)`, the bound on exponents `C ‖u‖ - |u|² / 2 ≤ C² - |u|² / 4`
-  -- follows from `C ‖u‖ ≤ C² + ‖u‖² / 4 ≤ C² + |u|² / 4` (sup norm against Euclidean norm).
-  have h_exponent_le : C * ‖u‖ - (star u ⬝ᵥ u).re / 2 ≤ C ^ 2 - 4⁻¹ * (star u ⬝ᵥ u).re := by
-    linarith only [norm_sq_le_re_star_dotProduct_self u, sq_nonneg (‖u‖ - 2 * C)]
-  calc
-    ‖Real.exp (C * ‖u‖) * ‖realVac u‖‖ = Real.exp (C * ‖u‖ - (star u ⬝ᵥ u).re / 2) := by
-      simp [realVac, norm_exp, ← Real.exp_add, neg_div, ← sub_eq_add_neg]
-    _ ≤ Real.exp (C ^ 2 - 4⁻¹ * (star u ⬝ᵥ u).re) := Real.exp_le_exp.mpr h_exponent_le
-    _ = Real.exp (C ^ 2) * ‖exp (-(4⁻¹ * star u ⬝ᵥ u))‖ := by
-      simp [norm_exp, ← Real.exp_add, ← sub_eq_add_neg]
-
-/-- The reproducing formula of Fock space for an exponential. With ζ = `New.Fock.holomorphicCoord` ε
-z and F(ζ) = exp(c · ζ), the integral of F(ζ) exp(conj ζ · ζ₀) exp(−|z|²) over z in ℂ^ι, for the
-normalised Lebesgue measure `New.Fock.normalizedVolume`, is F(ζ₀). A case of Bargmann's reproducing
-formula for entire functions (Folland, *Harmonic Analysis in Phase Space*). -/
-lemma integral_exp_holomorphicCoord (c ζ₀ : ι → ℂ) :
-    ∫ z : ι → ℂ, exp (c ⬝ᵥ holomorphicCoord ε z) * exp (star (holomorphicCoord ε z) ⬝ᵥ ζ₀) * exp
-      (-(star z ⬝ᵥ z))
-      ∂normalizedVolume ι = exp (c ⬝ᵥ ζ₀) := by
-  have h_measure : ENNReal.ofReal ((1 / Real.pi) ^ Fintype.card ι) •
-      (volume : Measure (ι → ℂ)) = normalizedVolume ι := by
-    rw [normalizedVolume, ← Measure.coe_nnreal_smul, ← ENNReal.ofReal_coe_nnreal]
-    congr 2
-    simp
-  have h := TauCeti.integral_cexp_reproducing (by norm_num : (0 : ℝ) < 1)
-    (fun i ↦ decide (ε i = 1)) c ζ₀
-  rw [h_measure] at h
-  simpa [dotProduct, holomorphicCoord_eq, ← conj_mul'] using h
+  simpa only [gaussian_eq_realVac, measure_eq_normalizedVolume] using
+    TauCeti.Fock.integrable_exp_mul_norm_gaussian (ι := ι) C
 
 /-- The Gaussian `New.Fock.realVac` is a vacuum for the Heisenberg datum `New.Fock.realHeisenberg ε`
 and the normalised measure `New.Fock.normalizedVolume`. -/
 instance isVacuum_realVac : (realHeisenberg ε).IsVacuum (normalizedVolume ι) realVac := by
-  have h_cont : Continuous (realVac : (ι → ℂ) → ℂ) := by fun_prop [realVac]
-  refine
-    { cont := h_cont
-      apply_zero := by simp [realVac]
-      apply_neg := by simp [realVac]
-      conj_apply := by simp [star_dotProduct_self_eq_sum, ← exp_conj, map_ofNat, realVac]
-      twisted_conv := fun y x ↦ ?_
-      integrable := (integrable_exp_mul_realVac 0).mono' h_cont.aestronglyMeasurable (by simp) }
-  -- The integrand is `realVac z` times the value at `x` of the vacuum translated by `y`, then by
-  -- `z`. Two uses of the kernel formula turn it into the integrand of the reproducing formula for
-  -- the function `ζ ↦ exp (conj ζ(y) · (ζ(x) - ζ))`, whose value at `ζ(x)` is `1`.
-  have h_beta (z : ι → ℂ) : (realHeisenberg ε).β z y * (realHeisenberg ε).β (z + y) x =
-      (realHeisenberg ε).β z x * (realHeisenberg ε).β y (x - z) := by
-    rw [sub_eq_add_neg, Heisenberg.add_left, Heisenberg.add_right, Heisenberg.beta_neg_right]
-    ring
-  have h_integrand (z : ι → ℂ) :
-      realVac z * ((realHeisenberg ε).β z y *
-        ((realHeisenberg ε).β (z + y) x * realVac (x - (z + y)))) =
-        realVac y * realVac x * exp (star (holomorphicCoord ε y) ⬝ᵥ holomorphicCoord ε x) *
-          (exp (-star (holomorphicCoord ε y) ⬝ᵥ holomorphicCoord ε z) *
-            exp (star (holomorphicCoord ε z) ⬝ᵥ holomorphicCoord ε x) * exp (-(star z ⬝ᵥ z))) := by
-    calc
-      _ = realVac z * (realHeisenberg ε).β z x *
-        ((realHeisenberg ε).β y (x - z) * realVac (x - z - y)) := by
-        rw [← mul_assoc ((realHeisenberg ε).β z y), h_beta, sub_add_eq_sub_sub]
-        ring
-      _ = realVac z * realVac y * ((realHeisenberg ε).β z x * realVac (x - z)) *
-            exp (star (holomorphicCoord ε y) ⬝ᵥ holomorphicCoord ε (x - z)) := by
-        rw [beta_mul_realVac]
-        ring
-      _ = _ := by
-        have h_sq : exp (-(star z ⬝ᵥ z)) = realVac z * realVac z := by
-          rw [realVac, ← exp_add, add_halves]
-        rw [beta_mul_realVac, map_sub, dotProduct_sub, sub_eq_add_neg, exp_add, neg_dotProduct,
-          h_sq]
-        ring
-  simp_rw [h_integrand, integral_const_mul, integral_exp_holomorphicCoord, mul_assoc, ← exp_add,
-    neg_dotProduct, add_neg_cancel, exp_zero, mul_one]
+  have h := TauCeti.Fock.isVacuum_gaussian (ε := ε)
+  rw [measure_eq_normalizedVolume, gaussian_eq_realVac] at h
+  exact
+    { cont := h.continuous
+      apply_zero := h.apply_zero
+      apply_neg := h.apply_neg
+      conj_apply := h.conj_apply
+      integrable := h.integrable
+      twisted_conv := fun y x ↦ by
+        simpa only [heisenbergDatum_apply_eq_beta] using h.integral_mul_apply y x }
 
+/-- For signs `ε` and `y : ι → ℂ`, `holomorphicCoord ε y` preserves both the sup norm
+and every coordinate norm. -/
 @[simp]
 lemma norm_holomorphicCoord (y : ι → ℂ) : ‖holomorphicCoord ε y‖ = ‖y‖ ∧ ∀ i : ι,
   ‖holomorphicCoord ε y i‖ = ‖y i‖ := by
@@ -360,23 +311,13 @@ omit [DecidableEq ι] in
 in ℝ with ‖P(l)‖ ≤ |C| exp(k ‖l‖) for every l in ℂ^ι, where ‖l‖ is the maximum norm. -/
 lemma exists_norm_eval_le_exp (P : MvPolynomial ι ℂ) :
     ∃ (k : ℕ) (C : ℝ), ∀ l : ι → ℂ, ‖eval l P‖ ≤ |C| * Real.exp (k * ‖l‖) := by
-  -- Take `k` the sum of the degrees in the variables, `C` the sum of the norms of the coefficients.
-  refine ⟨∑ i, P.degreeOf i, ∑ d ∈ P.support, ‖P.coeff d‖, fun l ↦ ?_⟩
-  -- Each monomial is at most `exp ‖l‖ ^ k`, as `‖l i‖ ≤ exp ‖l‖` and `1 ≤ exp ‖l‖`.
-  have h_coord (i : ι) : ‖l i‖ ≤ Real.exp ‖l‖ := by
-    grw [norm_le_pi_norm l, lt_add_one ‖l‖, Real.add_one_le_exp]
-  have h_mono (d : ι →₀ ℕ) (hd_support : d ∈ P.support) :
-      ∏ i, ‖l i‖ ^ d i ≤ Real.exp ‖l‖ ^ ∑ i, P.degreeOf i := by
-    grw [← prod_pow_eq_pow_sum, h_coord, P.monomial_le_degreeOf _ hd_support]
-    simp
-  calc
-    ‖eval l P‖ ≤ ∑ d ∈ P.support, ‖P.coeff d‖ * ∏ i, ‖l i‖ ^ d i := by
-      simpa [eval_eq', norm_prod] using
-        norm_sum_le P.support fun d ↦ P.coeff d * ∏ i, l i ^ d i
-    _ ≤ ∑ d ∈ P.support, ‖P.coeff d‖ * Real.exp ‖l‖ ^ ∑ i, P.degreeOf i := by
-      gcongr with d hd_support
-      exact h_mono d hd_support
-    _ ≤ _ := by grw [← sum_mul, ← le_abs_self, Real.exp_natCast_mul]
+  refine ⟨P.totalDegree, P.l1Norm, fun l ↦ ?_⟩
+  have h_exp : max 1 ‖l‖ ≤ Real.exp ‖l‖ :=
+    max_le (by simp)
+      ((le_add_of_nonneg_right zero_le_one).trans (Real.add_one_le_exp _))
+  rw [abs_of_nonneg P.l1Norm_nonneg, Real.exp_natCast_mul]
+  exact (P.norm_eval_le_l1Norm_mul_max_one_pow l).trans
+    (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) h_exp _) P.l1Norm_nonneg)
 
 end New.Fock
 
@@ -420,36 +361,6 @@ def realCoordSum {ι₁ ι₂ : Type*} [Fintype ι₁] [DecidableEq ι₁] [Fint
 @[simp]
 lemma unitary_smul_eq_mulVec {ε : ι → ℤˣ} (g : USign ε) (x : ι → ℂ) : g • x = g.val.val *ᵥ x := rfl
 
-/-- For g and h in U(ε), with k = g h, P₊ = `posProj ε` and T a function with
-T(x) = P₊ + (1 − P₊) x, the product of the block matrices (T(h), 1 − P₊; 0, T(k⁻¹) k)ᴴ,
-(P₊, P₊ − 1; 1, 1) and (1, 1; −T(h), −T(h) + T(g⁻¹) k) has determinant
-`realMultiplier g * realMultiplier h * realMultiplier k⁻¹`. -/
-private lemma det_fromBlocks_mul_fromBlocks_eq_realMultiplier_mul {ε : ι → ℤˣ} (g h : USign ε)
-    (T : Matrix ι ι ℂ → Matrix ι ι ℂ)
-    (hT : ∀ x : Matrix ι ι ℂ, T x = posProj ε + (1 - posProj ε) * x) :
-    (((T h).fromBlocks (1 - posProj ε) 0 (T ↑(g * h)⁻¹ * ((g * h : USign ε) : Matrix ι ι ℂ)))ᴴ *
-        (posProj ε).fromBlocks (posProj ε - 1) 1 1 *
-        fromBlocks 1 1 (-T h) (-T h + T ↑g⁻¹ * ((g * h : USign ε) : Matrix ι ι ℂ))).det =
-      realMultiplier g * realMultiplier h * realMultiplier (g * h)⁻¹ := by
-  set k : USign ε := g * h
-  -- The determinants of the three factors are `conj (det (T h) * det (T k⁻¹) * det k)`, `1` and
-  -- `det (T g⁻¹) * det k`. Here `conj (det (T x)) = realMultiplier x`,
-  -- `det (T x⁻¹) = realMultiplier x`, and `det k` has modulus one.
-  have h_conj_det_T (x : USign ε) : starRingEnd ℂ (T x).det = realMultiplier x := by
-    rw [hT, realMultiplier, principalMinor_sign_eq_det]
-  have h_det_T_inv (x : USign ε) : (T ↑x⁻¹).det = realMultiplier x := by
-    rw [hT, realMultiplier, ← principalMinor_coe_inv, principalMinor_sign_eq_det]
-  have h_det_k : starRingEnd ℂ (k : Matrix ι ι ℂ).det * (k : Matrix ι ι ℂ).det = 1 := by
-    simp [conj_mul', U.norm_det k]
-  -- In the last two factors the Schur complements are `1` and `T g⁻¹ * k`.
-  have h_middle : posProj ε - (posProj ε - 1) * 1 = 1 := by simp
-  have h_last :
-      -T h + T ↑g⁻¹ * (k : Matrix ι ι ℂ) - -T h * 1 = T ↑g⁻¹ * (k : Matrix ι ι ℂ) := by simp
-  rw [det_mul, det_mul, det_conjTranspose, det_fromBlocks_zero₂₁, det_fromBlocks_one₂₂,
-    det_fromBlocks_one₁₁, h_middle, h_last, det_one, det_mul, det_mul]
-  rw [Complex.star_def, map_mul, map_mul, h_conj_det_T h, h_conj_det_T k⁻¹, h_det_T_inv g]
-  linear_combination (realMultiplier g * realMultiplier h * realMultiplier k⁻¹) * h_det_k
-
 /-- The cocycle identity for the multiplier `realMultiplier`: for g and h in U(ε), the product
 `realMultiplier g * realMultiplier h * realMultiplier (g * h)⁻¹` times the double integral
 ∫∫ e(h x) e(g h y) β(x, y) e(x + y) dx dy is 1. Here e is the Gaussian `New.Fock.realVac`, β the
@@ -459,62 +370,11 @@ lemma realMultiplier_mul_integral_eq_one {ε : ι → ℤˣ} (g h : USign ε) :
     realMultiplier g * realMultiplier h * realMultiplier (g * h)⁻¹ *
       ∫ x : ι → ℂ, ∫ y : ι → ℂ, realVac (h • x) * realVac ((g * h) • y) * (realHeisenberg ε).β x y *
         realVac (x + y) ∂normalizedVolume ι ∂normalizedVolume ι = 1 := by
-  -- The integrand is a Gaussian `exp (-z* A z)` in `z = (x, y)`, with `A` accretive. The
-  -- Gaussian integral is `(det A)⁻¹`, and a factorisation of `A` into three block matrices gives
-  -- `det A = realMultiplier g * realMultiplier h * realMultiplier (g * h)⁻¹`.
-  set k : USign ε := g * h
-  let J : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ := fromBlocks (h : Matrix ι ι ℂ) 0 0 (k : Matrix ι ι ℂ)
-  let A : Matrix (ι ⊕ ι) (ι ⊕ ι) ℂ :=
-    ofReal 2⁻¹ • (Jᴴ * J + fromBlocks 1 (1 + signMatrix ε) (1 - signMatrix ε) 1)
-  -- `A + Aᴴ = Jᴴ J + (1 1; 1 1)` is positive definite: `Jᴴ J` is positive definite as `J` is
-  -- invertible, and `(1 1; 1 1)` is positive semidefinite.
-  have hA_pos : A.IsAccretive := by
-    have hA_add : A + Aᴴ = Jᴴ * J + (1 : Matrix ι ι ℂ).submatrix (id ⊕ᵥ id) (id ⊕ᵥ id) := by
-      simp [A, J, ← ext_iff, fromBlocks_conjTranspose, fromBlocks_multiply, fromBlocks_smul,
-        Matrix.one_apply]
-      grind
-    rw [IsAccretive, hA_add]
-    exact (PosDef.conjTranspose_mul_self J
-      (by simp [J, mulVec_injective_iff_isUnit])).add_posSemidef (PosSemidef.one.submatrix _)
-  -- A factorisation of `A` into three block matrices, from the unitarity of `h` and `k`.
-  let T (x : Matrix ι ι ℂ) : Matrix ι ι ℂ := posProj ε + (1 - posProj ε) * x
-  have h_blocks :
-      ofReal 2⁻¹ • fromBlocks ((h : Matrix ι ι ℂ)ᴴ * signMatrix ε * (h : Matrix ι ι ℂ)) 0 0
-          (-((k : Matrix ι ι ℂ)ᴴ * signMatrix ε * (k : Matrix ι ι ℂ))) =
-        ofReal 2⁻¹ • fromBlocks (signMatrix ε) 0 0 (-signMatrix ε) := by
-    rw [← star_eq_conjTranspose, ← star_eq_conjTranspose, mem_unitaryGroupOf_iff.mp h.prop,
-      mem_unitaryGroupOf_iff.mp k.prop]
-  have hA_factor :
-      A = ((T h).fromBlocks (1 - posProj ε) 0 (T ↑k⁻¹ * (k : Matrix ι ι ℂ)))ᴴ *
-          (posProj ε).fromBlocks (posProj ε - 1) 1 1 *
-          fromBlocks 1 1 (-T h) (-T h + T ↑g⁻¹ * (k : Matrix ι ι ℂ)) := by
-    -- The difference of the two sides is half of `diag (hᴴ ε h - ε, ε - kᴴ ε k) = 0`: expand both
-    -- sides block by block, with `ε = P₊ - (1 - P₊)`, and compare the four blocks.
-    linear_combination (norm :=
-      (simp +zetaDelta [mul_sub, mul_add, add_mul, signMatrix_eq_posProj_sub, sub_mul,
-         ← mul_assoc (posProj _) (posProj _), fromBlocks_conjTranspose, fromBlocks_multiply,
-         mul_assoc, fromBlocks_smul, fromBlocks_add, sub_eq_zero]
-       split_ands <;> module) ) h_blocks
-  have hA_det : realMultiplier g * realMultiplier h * realMultiplier k⁻¹ = A.det := by
-    rw [hA_factor]
-    exact (det_fromBlocks_mul_fromBlocks_eq_realMultiplier_mul g h T fun x ↦ rfl).symm
-  -- The Gaussian integral over `ι ⊕ ι → ℂ`, written as an iterated integral.
-  have h_gauss : A.det * ∫ z : ι ⊕ ι → ℂ,
-    cexp (-(star z ⬝ᵥ A *ᵥ z)) ∂normalizedVolume (ι ⊕ ι) = 1 := by
-    simpa [field, mul_comm, hA_pos.det_ne_zero] using integral_gauss hA_pos 0
-  let S : (realHeisenberg (ε ⊕ᵥ ε)).OrthogonalSum (realHeisenberg ε) (realHeisenberg ε) realVac :=
-    realCoordSum (e := .refl _) (ε ⊕ᵥ ε).comp_id
-  rw [S.integral_eq_integral_prod] at h_gauss
-  rw [integral_prod _ (.of_integral_ne_zero (right_ne_zero_of_mul_eq_one h_gauss))] at h_gauss
-  -- It remains to compare the integrands, which have the same exponent.
-  have h_integrand (x y : ι → ℂ) :
-      realVac (h • x) * realVac (k • y) * (realHeisenberg ε).β x y * realVac (x + y) =
-        cexp (-(star (S.equiv (x, y)) ⬝ᵥ A *ᵥ S.equiv (x, y))) := by
-    simp [S, A, J, field, realCoordSum, ← exp_add, fromBlocks_mulVec, star_mulVec_dotProduct,
-      Function.star_sumElim, realVac, realHeisenberg, fromBlocks_conjTranspose, fromBlocks_multiply,
-      fromBlocks_smul, fromBlocks_add, add_mulVec, smul_mulVec, sub_mulVec]
-    ring_nf
-  simpa only [h_integrand, hA_det] using h_gauss
+  simpa only [TauCeti.HeisenbergDatum.Multiplier.cocycle_def, TauCeti.Fock.multiplier_apply,
+    det_negBlock, gaussian_eq_realVac, TauCeti.Fock.smul_def, heisenbergDatum_apply_eq_beta,
+    measure_eq_normalizedVolume, unitary_smul_eq_mulVec, realMultiplier, Subgroup.coe_mul,
+    Subgroup.coe_inv, toTauCetiUnitary] using
+    TauCeti.Fock.cocycle_multiplier (ε := ε) (toTauCetiUnitary g) (toTauCetiUnitary h)
 
 /-- The linear action of the unitary group `U(ε)` on `ℂ^ι` preserves the bicharacter of
 `New.Fock.realHeisenberg ε` and the measure. Its multiplier is `New.Fock.realMultiplier g`, the
@@ -652,6 +512,38 @@ private lemma eval_heisenbergDeriv (v l : ι → ℂ) (P : MvPolynomial ι ℂ) 
   rcases units_eq_one_or (ε i) with h_sign | h_sign <;>
     simp [h_sign, holomorphicCoord_eq, raiseOp, lowerOp, mul_assoc, neg_add_eq_sub]
 
+/-- Pairs the polynomial argument and Gaussian exponent for `t ↦ realHeisenbergOp (t • v) u`;
+the auxiliary variable `s` makes the two components homogeneous of degrees `1` and `2`. -/
+private abbrev heisenbergCurveArg (ε : ι → ℤˣ) (v : ι → ℂ) (t : ℂ) :
+    ℂ × (ι → ℂ) → (ι → ℂ) × ℂ := fun (s, w) ↦
+  (holomorphicCoord ε w + t • s • -holomorphicCoord ε v, -(star w ⬝ᵥ w) / 2 +
+    t * s * (star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w - s * star v ⬝ᵥ v / 2 * t))
+
+/-- Pointwise derivative at `t = 0` of `t ↦ P (f t (1, w)).1 * exp (f t (1, w)).2`, where
+`f = heisenbergCurveArg ε v`. -/
+private lemma hasDerivAt_eval_mul_exp_heisenbergCurveArg (P : MvPolynomial ι ℂ) (v w : ι → ℂ) :
+    HasDerivAt
+      (fun t : ℝ ↦
+        eval (heisenbergCurveArg ε v t (1, w)).1 P * exp (heisenbergCurveArg ε v t (1, w)).2)
+      (eval (holomorphicCoord ε w) (heisenbergDeriv ε v P) * realVac w) 0 := by
+  -- The argument of `P` moves along a line in the direction `-holomorphicCoord ε v`.
+  have h_poly : HasDerivAt (fun t : ℂ ↦ eval (heisenbergCurveArg ε v t (1, w)).1 P)
+      (-∑ i : ι, holomorphicCoord ε v i * eval (holomorphicCoord ε w) (pderiv i P)) 0 := by
+    simpa [heisenbergCurveArg, HasLineDerivAt, mul_comm] using
+      (hasFDerivAt_mvPolynomial_eval P (holomorphicCoord ε w)).hasLineDerivAt
+        (-holomorphicCoord ε v)
+  -- The exponent is a constant plus `t` times a differentiable function of `t`.
+  have h_exp : HasDerivAt (fun t : ℂ ↦ (heisenbergCurveArg ε v t (1, w)).2)
+      (star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w) 0 := by
+    have h_diff : DifferentiableAt ℂ (fun t : ℂ ↦
+        star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w - star v ⬝ᵥ v / 2 * t) 0 := by
+      fun_prop
+    simpa [heisenbergCurveArg] using (hasDerivAt_id' (0 : ℂ)).fun_mul h_diff.hasDerivAt
+  -- The product rule for the two factors, at real `t`.
+  refine (h_poly.mul h_exp.cexp).comp_ofReal.congr_deriv ?_
+  simp [realVac, eval_heisenbergDeriv]
+  ring
+
 /-- If v_P(x) = P(ζ(x))exp(−|x|²/2), ζ = `New.Fock.holomorphicCoord` ε, lies in the Fock space, then
 for v in ℂ^ι so does v_Q, Q = ∑_i (conj(ζ_i(v)) X_i − ζ_i(v) ∂_i)P, and v_Q is the derivative at t =
 0 of t ↦ `New.Fock.realHeisenbergOp`(tv)v_P, t real. Here `hP_mem` and `h_mem` are the memberships
@@ -672,61 +564,49 @@ lemma exists_hasDerivAt_realHeisenbergOp {P : MvPolynomial ι ℂ} (v : ι → �
   -- `differentiableAt_integral_smul_realHeisenbergOp` the curve has some derivative `D` in the Fock
   -- space, found by differentiating pointwise.
   set u : fockSpace ε := ⟨(fun x ↦ P.eval (holomorphicCoord ε x)) * realVac, hP_mem⟩
-  -- `f t (1, w)` pairs the argument of `P` with the exponent of the Gaussian; the variable `s`
-  -- makes the two components homogeneous of degrees `1` and `2`.
-  let f (t : ℂ) : ℂ × (ι → ℂ) → (ι → ℂ) × ℂ := fun (s, w) ↦
-    (holomorphicCoord ε w + t • s • -holomorphicCoord ε v, -(star w ⬝ᵥ w) / 2 +
-      t * s * (star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w - s * star v ⬝ᵥ v / 2 * t))
   have h_val (t : ℝ) (w : ι → ℂ) :
-      realHeisenbergOp (t • v) u w = P.eval (f t (1, w)).1 * (f t (1, w)).2.exp := by
+      realHeisenbergOp (t • v) u w =
+        P.eval (heisenbergCurveArg ε v t (1, w)).1 * (heisenbergCurveArg ε v t (1, w)).2.exp := by
     -- By `heisenbergOp_apply` the left side is `β (t • v) w * u (w - t • v)`; compare the
     -- exponents.
     have h_u : u (w - t • v) = eval (holomorphicCoord ε (w - t • v)) P * realVac (w - t • v) := rfl
     have h_exponent : realVac w * realVac (t • v) *
-        exp (star (holomorphicCoord ε (t • v)) ⬝ᵥ holomorphicCoord ε w) = exp (f t (1, w)).2 := by
-      simp [star_trivial, f, realVac, ← exp_add]
+        exp (star (holomorphicCoord ε (t • v)) ⬝ᵥ holomorphicCoord ε w) =
+        exp (heisenbergCurveArg ε v t (1, w)).2 := by
+      simp [star_trivial, realVac, ← exp_add]
       ring_nf
     rw [realHeisenbergOp, heisenbergOp_apply, h_u, mul_left_comm, beta_mul_realVac, h_exponent]
-    simp [f, sub_eq_add_neg]
+    simp [sub_eq_add_neg]
   obtain ⟨⟨D, h_mem⟩, hD⟩ :
       ∃ D : fockSpace ε, HasDerivAt (fun t : ℝ ↦ realHeisenbergOp (t • v) u) D 0 := by
     have hf_base (y : ℂ × (ι → ℂ)) :
-        f (0 : ℝ) y = (holomorphicCoord ε y.2, -(star y.2 ⬝ᵥ y.2) / 2) := by simp [f]
+        heisenbergCurveArg ε v (0 : ℝ) y = (holomorphicCoord ε y.2, -(star y.2 ⬝ᵥ y.2) / 2) := by
+      simp [heisenbergCurveArg]
     have hf_homog : ∀ (t : ℂ) (r : ℝ) (y : ℂ × (ι → ℂ)),
-        f t (r • y) = (r • (f t y).1, r ^ 2 • (f t y).2) := by
-      simp [star_trivial, f, _root_.funext_iff, field]
+        heisenbergCurveArg ε v t (r • y) =
+          (r • (heisenbergCurveArg ε v t y).1, r ^ 2 • (heisenbergCurveArg ε v t y).2) := by
+      simp [star_trivial, heisenbergCurveArg, _root_.funext_iff, field]
     -- The integral is the reproducing formula `integrated_vacElem` for the vector
     -- `realHeisenbergOp (t • v) u`.
     have h_integral (t : ℝ) :
-        realHeisenbergOp (t • v) u = ∫ x : ι → ℂ, (eval (f t (1, x)).1 P * exp (f t (1, x)).2) •
+        realHeisenbergOp (t • v) u = ∫ x : ι → ℂ,
+          (eval (heisenbergCurveArg ε v t (1, x)).1 P *
+            exp (heisenbergCurveArg ε v t (1, x)).2) •
           realHeisenbergOp x (vacVector : fockSpace ε) ∂normalizedVolume ι := by
       simp_rw [← h_val, ← Rep.integrated_apply, integrated_vacElem]
     simp_rw [h_integral]
     have h_diff :=
-      differentiableAt_integral_smul_realHeisenbergOp ε P f (by fun_prop) (by fun_prop) hf_base
-        hf_homog
+      differentiableAt_integral_smul_realHeisenbergOp ε P (heisenbergCurveArg ε v) (by fun_prop)
+        (by fun_prop) hf_base hf_homog
     -- Restrict the complex derivative of the integral to real `t`.
     exact ⟨_, h_diff.hasDerivAt.scomp (0 : ℝ) (hasDerivAt_id 0).ofReal_comp⟩
   obtain rfl : D = (fun x ↦ (heisenbergDeriv ε v P).eval (holomorphicCoord ε x)) * realVac := by
     funext w
-    -- The argument of `P` moves along a line in the direction `-holomorphicCoord ε v`.
-    have h_poly : HasDerivAt (fun t : ℂ ↦ eval (f t (1, w)).1 P)
-        (-∑ i : ι, holomorphicCoord ε v i * eval (holomorphicCoord ε w) (pderiv i P)) 0 := by
-      simpa [f, HasLineDerivAt, mul_comm] using (hasFDerivAt_mvPolynomial_eval P
-        (holomorphicCoord ε w)).hasLineDerivAt (-holomorphicCoord ε v)
-    -- The exponent is a constant plus `t` times a differentiable function of `t`.
-    have h_exp : HasDerivAt (fun t : ℂ ↦ (f t (1, w)).2)
-        (star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w) 0 := by
-      have h_diff : DifferentiableAt ℂ (fun t : ℂ ↦
-          star (holomorphicCoord ε v) ⬝ᵥ holomorphicCoord ε w - star v ⬝ᵥ v / 2 * t) 0 := by
-        fun_prop
-      simpa [f] using (hasDerivAt_id' (0 : ℂ)).fun_mul h_diff.hasDerivAt
-    -- The product rule for the two factors, at real `t`.
-    have h_deriv : HasDerivAt (fun t : ℝ ↦ eval (f t (1, w)).1 P * exp (f t (1, w)).2)
-        (eval (holomorphicCoord ε w) (heisenbergDeriv ε v P) * realVac w) 0 := by
-      refine (h_poly.mul h_exp.cexp).comp_ofReal.congr_deriv ?_
-      simp [f, realVac, eval_heisenbergDeriv]
-      ring
+    have h_deriv : HasDerivAt
+        (fun t : ℝ ↦
+          eval (heisenbergCurveArg ε v t (1, w)).1 P * exp (heisenbergCurveArg ε v t (1, w)).2)
+        (eval (holomorphicCoord ε w) (heisenbergDeriv ε v P) * realVac w) 0 :=
+      hasDerivAt_eval_mul_exp_heisenbergCurveArg P v w
     -- By `h_val` this is the derivative of the value of the curve at `w`, which is also `D w`.
     simp_rw [← h_val] at h_deriv
     exact (hD.map_clm (valueAt w)).unique h_deriv
@@ -740,24 +620,15 @@ def polyVector (ε : ι → ℤˣ) : MvPolynomial ι ℂ →ₗ[ℂ] fockSpace �
   LinearMap.codRestrict (modelSubmodule (realHeisenberg ε))
     (LinearMap.pi fun x ↦ (aeval (holomorphicCoord ε x)).toLinearMap.smulRight (realVac x))
     fun P ↦ by
-      induction P using induction_on with
-      | C c =>
-        convert (c • vacVector).property
-        ext
-        simp
-      | add => aesop
-      | mul_X P i hP =>
-        -- The derivative along `holomorphicCoord ε (Pi.single i c)` is the vector of the polynomial
-        -- `conj c • X i * P - c • pderiv i P`, for either sign of `i`. Multiply by `c / 2` and add
-        -- the cases `c = 1` and `c = I`: the terms `pderiv i P` cancel.
-        have h_deriv (c : ℂ) : (c / 2) • ((fun x : ι → ℂ ↦ eval (holomorphicCoord ε x)
-            (heisenbergDeriv ε (holomorphicCoord ε (Pi.single i c)) P)) * realVac) ∈
-              modelSubmodule (realHeisenberg ε) :=
-          (modelSubmodule _).smul_mem _ (exists_hasDerivAt_realHeisenbergOp _ hP).1
-        convert add_mem (h_deriv 1) (h_deriv I)
-        ext
-        simp_all [heisenbergDeriv, holomorphicCoord_eq, sum_eq_single i]
-        split <;> simp_all [units_ne_iff_eq_neg, raiseOp, lowerOp] <;> grind [I_sq]
+      -- Tau Ceti's polynomial vector satisfies the same reproducing identity.
+      let v := TauCeti.Fock.polyVector ε P
+      change (fun x ↦ eval (holomorphicCoord ε x) P * realVac x) ∈ modelSubmodule (realHeisenberg ε)
+      have h_poly (x : ι → ℂ) : v x = eval (holomorphicCoord ε x) P * realVac x := by
+        simp only [v, TauCeti.Fock.polyVector_apply, tauCeti_holomorphicCoord, gaussian_eq_realVac]
+      rw [← funext h_poly]
+      exact ⟨by simpa only [measure_eq_normalizedVolume] using v.integrable, fun x ↦ by
+        simpa only [measure_eq_normalizedVolume, gaussian_eq_realVac, heisenbergDatum_apply_eq_beta]
+          using v.integral_mul_kernel x⟩
 
 instance : Coe (MvPolynomial ι ℂ) (fockSpace ε) := ⟨polyVector ε⟩
 
@@ -837,7 +708,9 @@ lemma pi_normalizedVolume :
     Measure.pi (fun _ : T ↦ normalizedVolume ι) =
       (normalizedVolume (T × ι)).map (MeasurableEquiv.curry T ι ℂ) := by
   refine Measure.pi_eq ?_
-  simp [normalizedVolume, pow_mul', -inv_pow, Measure.map_smul, measurePreserving_curry.map_eq,
+  have h_curry : MeasurePreserving (MeasurableEquiv.curry T ι ℂ) :=
+    TauCeti.measurePreserving_curry fun _ _ ↦ (volume : Measure ℂ)
+  simp [normalizedVolume, pow_mul', -inv_pow, Measure.map_smul, h_curry.map_eq,
     (MeasurableEquiv.measurable _).aemeasurable, prod_mul_distrib, ← volume_pi_pi]
 
 /-- The continuous multilinear map sending (for signs ε : ι → ℤˣ) a T-indexed family of Fock vectors

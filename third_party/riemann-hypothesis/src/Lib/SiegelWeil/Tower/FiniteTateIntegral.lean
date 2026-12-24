@@ -3,6 +3,8 @@ module
 import Mathlib.Dynamics.Ergodic.Action.Regular
 import Mathlib.MeasureTheory.Measure.Haar.MulEquivHaarChar
 import Mathlib.Order.Interval.Finset.Box
+import TauCeti.MeasureTheory.Integral.Bochner.SumMeasure
+import TauCeti.MeasureTheory.Measure.Prod
 import TauCeti.Topology.Algebra.Group.Units
 public import Lib.ClassField.Avatar.HeckeBaseChange
 public import Lib.SiegelWeil.Tower.RealConeIntegral
@@ -210,29 +212,32 @@ lemma lineFinFactor_congr {a a' : 𝔸f E} (ha : a ∈ Ô E) (ha' : a' ∈ Ô E)
     h_eq w (by simp)
   have h_eval_star : evalPlaces 𝔠.ramifiedPlaces (star a') = evalPlaces 𝔠.ramifiedPlaces (star a) :=
     funext fun w ↦ by simp [evalPlaces, evalAt_apply, finAdele_star_apply, h_eq]
-  have h_int {x : 𝔸f E} (hx : x ∈ Ô E) :
-      idem (conjClosure (𝔠.ramifiedPlaces : Set (FinPlace E)))ᶜ * x ∈ Ô E :=
-    idem_mul_mem_Ô.2 fun w _ ↦ mem_Ô.1 hx w
-  rw [lineFinFactor, lineFinFactor, ite_eq_left (h_int ha), ite_eq_left (h_int ha'), h_eval,
-    h_eval_star]
+  have h_int : idem (conjClosure (𝔠.ramifiedPlaces : Set (FinPlace E)))ᶜ ∈ Ô E := idem_mem_Ô _
+  rw [lineFinFactor, lineFinFactor, ite_eq_left (mul_mem h_int ha), ite_eq_left (mul_mem h_int ha'),
+    h_eval, h_eval_star]
 
 /-- The integrand of Tate's integral over the finite ideles: the finite factor times the base change
 of `𝔠.character` times the `x`-th power of the module. -/
 def finTateIntegrand (x : ℝ) (a : (𝔸f E)ˣ) : ℂ :=
   lineFinFactor 𝔠 1 a * 𝔠.character.baseChange.finPart a * (finIdeleAbs a ^ x : ℝ)
 
+section FinTateHaar
+
 /-- A Haar measure `ρ` of the finite ideles gives positive real measure to the group of ideles
 whose components at all places are units. -/
-lemma measureReal_idelesUnitOff_empty_pos (ρ : Measure (𝔸f E)ˣ) [IsHaarMeasure ρ] :
-    0 < ρ.real (idelesUnitOff (K := E) ∅) :=
+lemma measureReal_idelesUnitOff_empty_pos {F : Type} [Field F] [NumberField F]
+    (ρ : Measure (𝔸f F)ˣ) [IsHaarMeasure ρ] :
+    0 < ρ.real (idelesUnitOff (K := F) ∅) :=
   ENNReal.toReal_pos ((isOpen_idelesUnitOff ∅).measure_ne_zero ρ ⟨1, one_mem _⟩)
     isCompact_idelesUnitOff_empty.measure_ne_top
+
+variable (ρ : Measure (𝔸f E)ˣ) [IsHaarMeasure ρ]
 
 /-- For `x > 1` and a Haar measure `ρ`, Tate's integrand `finTateIntegrand 𝔠 x` over the finite
 ideles is integrable. It is the finite factor times the base change of `ν = 𝔠.character` times the
 `x`-th power of the module. Its integral is the partial `L`-value `L^S(x, ν)`, for
 `S = 𝔠.ramifiedPlaces`, times the `ρ`-volume of the unit ideles `idelesUnitOff ∅`. -/
-lemma integral_finTateIntegrand (ρ : Measure (𝔸f E)ˣ) [IsHaarMeasure ρ] {x : ℝ} (hx : 1 < x) :
+lemma integral_finTateIntegrand {x : ℝ} (hx : 1 < x) :
     Integrable (finTateIntegrand 𝔠 x) ρ ∧
       ∫ a : (𝔸f E)ˣ, finTateIntegrand 𝔠 x a ∂ρ = 𝔠.character.L 𝔠.ramifiedPlaces x * ρ.real
         (idelesUnitOff (K := E) ∅) := by
@@ -244,6 +249,8 @@ lemma integral_finTateIntegrand (ρ : Measure (𝔸f E)ˣ) [IsHaarMeasure ρ] {x
     (h_local := fun a a' ↦ lineFinFactor_congr 𝔠)
   unfold finTateIntegrand AutChar.L
   simpa only [inter_univ] using h_tate x hx
+
+end FinTateHaar
 
 /-- The partial `L`-function of a split tame character is continuous on `[1, ∞)`, as a character of
 nonzero weight is not trivial. -/
@@ -260,19 +267,17 @@ variable (E) in
 def poissonVariable (β : Bool) : (𝔸 E)ˣ ≃ₜ* (𝔸 E)ˣ :=
   cond β (.refl (𝔸 E)ˣ) ⟨.inv (𝔸 E)ˣ * starMulAut, continuous_star.inv, continuous_inv.star⟩
 
+/-- For `β = true`, `poissonVariable E true` is the identity on ideles. -/
 lemma poissonVariable_true (a : (𝔸 E)ˣ) : poissonVariable E true a = a := rfl
 
+/-- For `β = false`, `poissonVariable E false` sends an idele `a` to `(star a)⁻¹`. -/
 lemma poissonVariable_false (a : (𝔸 E)ˣ) : poissonVariable E false a = (star a)⁻¹ := rfl
 
 /-- The base change `x ↦ ν(x / x̄)` of a character `ν` of `[U(1)]` has the same value at `a` and at
 the Poisson variable `poissonVariable E β a`, which is `a` or `ā⁻¹`. -/
 lemma baseChange_poissonVariable (ν : AutChar E) (β : Bool) (a : (𝔸 E)ˣ) :
     ν.baseChange.val (poissonVariable E β a) = ν.baseChange.val a := by
-  cases β
-  · have h_div : divStar (star a)⁻¹ = divStar a :=
-      Subtype.ext (by simp [coe_divStar, mul_comm, ← star_inv])
-    exact congrArg ν.val h_div
-  · rw [poissonVariable_true]
+  cases β <;> simp [poissonVariable_false, poissonVariable_true, ν.baseChange_star]
 
 /-- The module of the Poisson variable `ā⁻¹` of `a` is the inverse of the module of `a`. -/
 lemma ideleAbs_poissonVariable_false (a : (𝔸 E)ˣ) :
@@ -305,10 +310,11 @@ lemma _root_.New.measurePreserving_of_involutive_mulEquiv {G : Type*} [Group G]
   exact ⟨by fun_prop, by simpa [h_one] using mulEquivHaarChar_smul_map μ e⟩
 
 variable (E) in
-/-- The Poisson change of variable preserves Haar measure because it is an involution. -/
-lemma measurePreserving_poissonVariable (β : Bool) :
-    MeasurePreserving (poissonVariable E β) haar haar := by
-  refine New.measurePreserving_of_involutive_mulEquiv haar (poissonVariable E β) ?_
+/-- The Poisson change of variable preserves any regular Haar measure because it is an
+involution. -/
+lemma measurePreserving_poissonVariable (β : Bool) {ν : Measure (𝔸 E)ˣ} [IsHaarMeasure ν]
+    [Regular ν] : MeasurePreserving (poissonVariable E β) ν ν := by
+  refine New.measurePreserving_of_involutive_mulEquiv ν (poissonVariable E β) ?_
   intro a
   cases β <;> simp [poissonVariable_false, poissonVariable_true, ← star_inv]
 
@@ -360,15 +366,12 @@ lemma measurePreserving_prod_parameters {X₁ X₂ Y₁ Y₂ Z₁ Z₂ : Type} [
       (fun ((((x₁, y₁), y₂), x₂) : ((X₁ × Y₁) × Y₂) × X₂) ↦
         ((y₁, y₂, (φ (x₁, x₂)).1), (φ (x₁, x₂)).2))
       (((ξ₁.prod m₁).prod m₂).prod ξ₂) ((m₁.prod (m₂.prod ζ₁)).prod ζ₂) := by
-  have h_source : MeasurePreserving (fun (((x₁, y₁), y₂), x₂) ↦ ((y₁, y₂), x₁, x₂))
-      (((ξ₁.prod m₁).prod m₂).prod ξ₂) ((m₁.prod m₂).prod (ξ₁.prod ξ₂)) :=
-    (measurePreserving_prodAssoc (m₁.prod m₂) ξ₁ ξ₂).comp
-      ((measurePreserving_swap.comp (measurePreserving_prodAssoc ξ₁ m₁ m₂)).prod (.id ξ₂))
+  have h_source := (measurePreserving_prodAssoc ξ₁ m₁ m₂).prod (.id ξ₂)
   have h_target : MeasurePreserving (fun ((y₁, y₂), z₁, z₂) ↦ ((y₁, y₂, z₁), z₂))
       ((m₁.prod m₂).prod (ζ₁.prod ζ₂)) ((m₁.prod (m₂.prod ζ₁)).prod ζ₂) :=
     ((measurePreserving_prodAssoc m₁ m₂ ζ₁).prod (.id ζ₂)).comp
       (measurePreserving_prodAssoc (m₁.prod m₂) ζ₁ ζ₂).symm
-  exact h_target.comp (((MeasurePreserving.id (m₁.prod m₂)).prod hφ).comp h_source)
+  exact h_target.comp ((hφ.prod_param (m₁.prod m₂)).comp h_source)
 
 /-- Unfolding a sum over `Eˣ` against the integral over the idele classes (computed by the
 measure `quotMeasure` on the ideles), with parameters in two further measure spaces `Y₁` and `Y₂`.
@@ -403,15 +406,12 @@ lemma integral_ideleClass_tsum {β : Bool} {ρ : Measure (𝔸f E)ˣ} [SFinite �
   have hT : MeasurePreserving T (m.prod count) ((m₁.prod (m₂.prod haar)).prod ρ) :=
     measurePreserving_prod_parameters hφ m₁ m₂
   obtain ⟨J, hJ⟩ := exists_equiv_principalAdeleUnits E β
-  have h_sum : Θ = fun p ↦ ∫ ξ, Z (T (p, ξ)).1 * ζ (T (p, ξ)).2 ∂count := by
+  have h_sum : Θ = fun p ↦ ∑' ξ : principalAdeleUnits E, Z (T (p, ξ)).1 * ζ (T (p, ξ)).2 := by
     funext ⟨⟨a, y₁⟩, y₂⟩
-    rw [hΘ, integral_count_eq_tsum, ← J.tsum_eq]
+    rw [hΘ, ← J.tsum_eq]
     simp [T, φ, Subgroup.smul_def, hJ, j]
-  obtain ⟨h_int, h_value⟩ : Integrable (fun q ↦ Z (T q).1 * ζ (T q).2) (m.prod count) ∧
-      ∫ p, ∫ ξ, Z (T (p, ξ)).1 * ζ (T (p, ξ)).2 ∂count ∂m =
-        ∫ z, Z z.1 * ζ z.2 ∂(m₁.prod (m₂.prod haar)).prod ρ := hT.fubini (hZ.mul_prod hζ)
   rw [h_sum, ← integral_prod_mul]
-  exact ⟨h_int.integral_prod_left, h_value⟩
+  exact hT.integral_tsum (hZ.mul_prod hζ)
 
 end
 

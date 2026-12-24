@@ -65,7 +65,7 @@ variable {E : Type}
 of unity of order `5040`, and `E'` is a CM field Galois over `E` of prime degree. Some integer of
 `E'` has trace `1`. The character `μ` has open kernel, is trivial on `E^×`, and `μ (z z̄) = 1`
 exactly when `z` is a principal idele times a norm from `E'`. -/
-class IsStep [IsCMField E'] extends HasPrimitiveRoot5040 E, IsGalois E E',
+class IsStep [IsCMField E'] extends HasEnoughRootsOfUnity E 5040, IsGalois E E',
   Fact (Module.finrank E E').Prime where
   /-- The kernel of `μ` is open in the finite ideles of `E`. -/
   isOpen_ker : μ.ker.IsOpen
@@ -134,6 +134,14 @@ variable (E') in
 place of `S`. -/
 noncomputable def placesAbove : Set (FinPlace E') := FinPlace.below (L := E') E ⁻¹' S.conjClosure
 
+variable (E') in
+omit [CMType E'] in
+/-- If no place of `T` lies in `S` or its conjugate, the places of `E'` above `S` and its
+conjugate are disjoint from those above `T` and its conjugate. -/
+lemma disjoint_placesAbove {S T : Set (FinPlace E)} (h : Disjoint S.conjClosure T) :
+    Disjoint (placesAbove E' S) (placesAbove E' T) :=
+  h.conjClosure_right.preimage (FinPlace.below E)
+
 omit [CMType E] in
 /-- If `σ` pulls the place `u` back to `v`, the component of `σ g` at `u` is the image of the
 component of `g` at `v` under `locMap σ h`, the map of completions given by `σ`, where
@@ -159,7 +167,9 @@ lemma continuous_baseChangeGf : Continuous (baseChangeGf : Gf E n → Gf E' n) :
 place below `u`. -/
 lemma atPlace_baseChangeGf :
     (baseChangeGf g).atPlace u =
-      GeneralLinearGroup.map (locMap (algebraMap E E') rfl) (g.atPlace (u.below E)) := rfl
+      -- name the place as in `g.atPlace (u.below E)`; read off `rfl` it is a slower `comap`
+      GeneralLinearGroup.map (locMap (u := u.below E) (algebraMap E E') rfl)
+        (g.atPlace (u.below E)) := rfl
 
 /-- Entry `(i, j)` of `g.atPlace w - 1` is entry `(i, j)` of `g - 1` evaluated at `w`. -/
 lemma atPlace_sub_one_apply (i j : n) : ((g.atPlace w).val - 1) i j = (g.val.val - 1) i j w := by
@@ -176,11 +186,15 @@ lemma star_mem_placesAbove : star u ∈ placesAbove E' S ↔ u ∈ placesAbove E
   simp only [placesAbove, Set.mem_preimage, below_star, Set.conjClosure, Set.mem_union, star_star]
   exact or_comm
 
-omit [Algebra E E'] in
+/-- Conjugation preserves the support of the idempotent above `S`. -/
+lemma star_idem_placesAbove : star (idem (placesAbove E' S)) = idem (placesAbove E' S) := by
+  simp [star_idem, Set.preimage]
+
 /-- An invertible matrix over the completion at `w` is integral with integral inverse exactly when
 its image at a place `u` above `w` is, under `locMap f h` with `h : u.comap f = w` (`v.integer`: the
 valuation ring of `Valued.v`). -/
-lemma map_locMap_mem_intGL_iff {f : E →+* E'} (h : u.comap f = w)
+lemma map_locMap_mem_intGL_iff {E E' : Type _} [Field E] [NumberField E] [Field E']
+    [NumberField E'] {w : FinPlace E} {u : FinPlace E'} {f : E →+* E'} (h : u.comap f = w)
     {g : GL n (IsDedekindDomain.HeightOneSpectrum.adicCompletion E w)} :
     .map (locMap f h) g ∈ intGL n v.integer ↔ g ∈ intGL n v.integer := by
   simp [mem_intGL, ← map_inv, v.mem_integer_iff]
@@ -216,34 +230,39 @@ lemma Gf.supportedOn_le_trivialOn {T : Set (FinPlace E)} (H : ∀ w ∈ T, w ∉
   biInf_mono H
 
 /-- The adelic map along `σ` fixes `idem (placesAbove E' S)`. -/
-lemma adeleMap_idem_placesAbove :
+lemma adeleMap_idem_placesAbove {E E' : Type _} [Field E] [CMType E] [Field E'] [NumberField E']
+    [Algebra E E'] {σ : Gal(E'/E)} {S : Set (FinPlace E)} :
     adeleMap σ (idem (placesAbove E' S)) = idem (placesAbove E' S) := by
   -- A place `u` and its pullback under `σ` lie above the same place of `E`.
   ext1 u
   aesop (add simp [adeleMap_apply, idem_apply, placesAbove])
 
+namespace IsStep
+
+variable (hμ : IsStep E' μ)
+include hμ
+
 /-- For a step `hμ : IsStep E' μ`, the underlying carrier of
 `kerCompNorm E' μ` is clopen. -/
-lemma IsStep.isClopen_kerCompNorm (hμ : IsStep E' μ) : IsClopen (kerCompNorm E' μ).carrier :=
+lemma isClopen_kerCompNorm : IsClopen (kerCompNorm E' μ).carrier :=
   OpenSubgroup.isClopen ⟨kerCompNorm E' μ, hμ.isOpen_ker.preimage_of_continuous⟩
 
 /-- For a step `hμ : IsStep E' μ`, there exists a nontrivial element
 `σ : Gal(E'/E)`. -/
-lemma IsStep.exists_gal_ne_one (hμ : IsStep E' μ) : ∃ σ : Gal(E'/E), σ ≠ 1 := by
+lemma exists_gal_ne_one : ∃ σ : Gal(E'/E), σ ≠ 1 := by
   -- The order of the Galois group is the degree, which is prime.
   refine Fintype.exists_ne_of_one_lt_card ?_ 1
   simpa [← card_aut_eq_finrank] using hμ.out.one_lt
 
+end IsStep
+
 /-- Raising `adeleMap (σ : E' →+* E')` to the power `finrank E E'` gives
 `1` when `E'` is Galois over `E`. -/
-lemma adeleMap_pow_finrank_eq_one [IsGalois E E'] :
+lemma adeleMap_pow_finrank_eq_one {E E' : Type _} [Field E] [NumberField E] [Field E']
+    [NumberField E'] [Algebra E E'] {σ : Gal(E'/E)} [IsGalois E E'] :
     adeleMap (σ : E' →+* E') ^ finrank E E' = 1 := by
-  -- `σ ^ [E' : E] = 1`, as the order of the Galois group is the degree. The image of
-  -- `1 : Gal(E'/E)` is the identity ring map up to unfolding.
-  ext x v
-  simp only [← card_aut_eq_finrank, Nat.card_eq_fintype_card, adeleMap_gal_pow, pow_card_eq_one,
-    RingHom.coe_one, id_eq]
-  exact congrArg (fun y ↦ (y v).toCompletion) (adeleMap_id x)
+  change galAdeleHom σ ^ finrank E E' = 1
+  rw [← map_pow, ← card_aut_eq_finrank, Nat.card_eq_fintype_card, pow_card_eq_one, map_one]
 
 end BaseChangePlaces
 
@@ -279,6 +298,7 @@ def IsOperatorOf (f : G → ℂ) : Prop :=
 
 variable {π K T}
 
+/-- For `k ∈ K`, left translation by `k` preserves `indicator K 1`. -/
 lemma indicator_subgroup_mul_left {k g : G} :
     k ∈ K → indicator K 1 (k * g) = (indicator K 1 g : ℂ) := by
   aesop (add simp [indicator, mul_mem_cancel_left])
@@ -401,6 +421,69 @@ structure IsHeckeFunctionRelation (family : J ⊕ X × ℕ → Module.End ℂ (l
 
 variable {π L₀ B C F}
 
+/-- Let `A` be a retract at `S` through `a` and `r`, and let `L` be the level given by `L₀` through
+`r` and by a subgroup `N` that contains the image of `a`. Then the `L`-fixed vectors are those fixed
+by `L₀` acting through `a` and by the part of `L` that is trivial on `S`. -/
+private lemma levelSpace_eq_inf_of_isLocalRetraction {N : Subgroup (Gf E n)}
+    (h_retract : IsLocalRetraction a r S) (hL : L = L₀.comap r ⊓ N) (h_local : ∀ g : A, a g ∈ N) :
+    levelSpace π L = levelSpace (π.comp a) L₀ ⊓ levelSpace π (trivialOn n S ⊓ L) := by
+  obtain ⟨-, h_retr, h_ker⟩ : (∀ g : A, a g ∈ supportedOn n S) ∧ (∀ g : A, r (a g) = g) ∧
+      r.ker = trivialOn n S := h_retract
+  have h_mem (g : A) (hg : g ∈ L₀) : a g ∈ L := by
+    have hg_comap : a g ∈ L₀.comap r := by simpa [h_retr] using hg
+    exact hL.ge ⟨hg_comap, h_local g⟩
+  -- An element `k` of `L` is `k * (a (r k))⁻¹`, which is trivial on `S`, times `a (r k)`.
+  apply le_antisymm
+  · intro v hv
+    have hv_local : v ∈ levelSpace (π.comp a) L₀ :=
+      mem_levelSpace.2 fun g ↦ mem_levelSpace.1 hv ⟨a g, h_mem g g.prop⟩
+    exact ⟨hv_local, levelSpace_anti inf_le_right hv⟩
+  rintro v ⟨hv_local, hv_off⟩ ⟨k, hk⟩
+  obtain ⟨hk_local, -⟩ : r k ∈ L₀ ∧ k ∈ N := Subgroup.mem_inf.1 (hL.le hk)
+  have hk_ker : k * (a (r k))⁻¹ ∈ r.ker := by simp [h_retr]
+  have hk_L : k * (a (r k))⁻¹ ∈ L := L.mul_mem hk (L.inv_mem (h_mem (r k) hk_local))
+  have hk_off : k * (a (r k))⁻¹ ∈ trivialOn n S ⊓ L := ⟨h_ker.le hk_ker, hk_L⟩
+  have h_fix_local : π (a (r k)) v = v := by
+    simpa using mem_levelSpace.1 hv_local ⟨r k, hk_local⟩
+  calc π k v = π (k * (a (r k))⁻¹) (π (a (r k)) v) := by
+        rw [← mul_apply_eq_comp, ← map_mul, inv_mul_cancel_right]
+    _ = π (k * (a (r k))⁻¹) v := by rw [h_fix_local]
+    _ = (1 : ℂ) • v := mem_levelSpace.1 hv_off ⟨k * (a (r k))⁻¹, hk_off⟩
+
+/-- If `a : A →* Gf E n` lands in `supportedOn n S` and `w` is a split place outside `S ∪ S̄`, then
+for every `i : ℕ`, the spherical Hecke operator `heckeSplit π hw i` commutes with every `π (a g)`
+and hence with `heckeFun (π.comp a) L₀ f` for every `L₀`-bi-invariant function `f`. -/
+private lemma commute_heckeSplit_of_supportedOn {w : FinPlace E} (hw : w.IsSplit)
+    (h_on : ∀ g : A, a g ∈ supportedOn n S) (h_off : w ∉ S.conjClosure) (i : ℕ) :
+    (∀ g : A, Commute (heckeSplit π hw i) (π (a g))) ∧
+    ∀ {f : A → ℂ}, IsHeckeFunction L₀ f → ∀ v : W,
+      heckeSplit π hw i (heckeFun (π.comp a) L₀ f v) =
+        heckeFun (π.comp a) L₀ f (heckeSplit π hw i v) := by
+  -- `a g` is trivial at `w`, so `π (a g)` commutes with the spherical operator there.
+  have h_sph (g : A) : Commute (heckeSplit π hw i) (π (a g)) := by
+    have h_trivial : a g ∈ trivialOn n {w} := by
+      apply Gf.supportedOn_le_trivialOn (S := S) _ (h_on g)
+      rintro v rfl
+      exact ⟨fun h ↦ h_off (.inl h), fun h ↦ h_off (.inr h)⟩
+    refine LinearMap.ext fun v ↦ ?_
+    exact (heckeSplit_comm_of_trivialOn hw i h_trivial).symm
+  refine ⟨h_sph, fun hf v ↦ ?_⟩
+  obtain ⟨h_finite, -⟩ : HasFiniteCosets L₀ _ ∧ _ := hf
+  exact map_heckeFun (heckeSplit π hw i) h_finite fun g ↦ LinearMap.congr_fun (h_sph g).eq v
+
+/-- If `levelSpace π L = levelSpace (π.comp a) L₀ ⊓ V` and `π (a g)` preserves `V` for every
+`g : A`, then the local Hecke operator `heckeFun (π.comp a) L₀ f` preserves `levelSpace π L` for
+every `L₀`-bi-invariant function `f`. -/
+private lemma heckeFun_mem_levelSpace_of_eq_inf {f : A → ℂ} (hf : IsHeckeFunction L₀ f)
+    {V : Submodule ℂ W} (h_fixed : levelSpace π L = levelSpace (π.comp a) L₀ ⊓ V)
+    (h_apply : ∀ g : A, ∀ v ∈ V, π (a g) v ∈ V) {v : W} (hv : v ∈ levelSpace π L) :
+    heckeFun (π.comp a) L₀ f v ∈ levelSpace π L := by
+  -- the local operator is a finite sum of multiples of `π (a g)`, which preserve `V`
+  rw [h_fixed] at hv ⊢
+  obtain ⟨hv_local, hv_off⟩ : v ∈ levelSpace (π.comp a) L₀ ∧ v ∈ V := Submodule.mem_inf.1 hv
+  refine Submodule.mem_inf.2 ⟨hf.heckeFun_mem hv_local, ?_⟩
+  simp [hf, sum_mem, V.smul_mem, fun g : A ↦ h_apply g v hv_off, heckeFun_eq_sum_toFinset]
+
 /-- Let `A` be a retract at `S`, and let `L ≤ New.stdLevel` be the level given by `L₀` through `r`
 and by a subgroup `N` that contains the image of `a`. Let `F j` be `L₀`-bi-invariant functions with
 commuting operators, and let `u x` be split places off `S ∪ S̄` where `L` is maximal. Then
@@ -413,31 +496,11 @@ lemma isCommutingHeckeFamily_of_isLocalRetraction {N : Subgroup (Gf E n)}
     (h_comm : ∀ i j : J, HeckeCommute (π.comp a) L₀ (F i) (F j))
     (h_off : ∀ x : X, u x ∉ S.conjClosure) (h_max : ∀ x : X, maxCompactAt n (u x) ≤ L) :
     IsCommutingHeckeFamily π S a L L₀ F hu := by
-  obtain ⟨h_on, h_retr, h_ker⟩ : (∀ g : A, a g ∈ supportedOn n S) ∧ (∀ g : A, r (a g) = g) ∧
-      r.ker = trivialOn n S := h_retract
   let ρ : Representation ℂ A W := π.comp a
   let V : Submodule ℂ W := levelSpace π (trivialOn n S ⊓ L)
-  have h_mem (g : A) (hg : g ∈ L₀) : a g ∈ L := by
-    have hg_comap : a g ∈ L₀.comap r := by simpa [h_retr] using hg
-    exact hL.ge ⟨hg_comap, h_local g⟩
-  -- An element `k` of `L` is `k * (a (r k))⁻¹`, which is trivial on `S`, times `a (r k)`.
-  have h_fixed : levelSpace π L = levelSpace ρ L₀ ⊓ V := by
-    apply le_antisymm
-    · intro v hv
-      have hv_local : v ∈ levelSpace ρ L₀ :=
-        mem_levelSpace.2 fun g ↦ mem_levelSpace.1 hv ⟨a g, h_mem g g.prop⟩
-      exact ⟨hv_local, levelSpace_anti inf_le_right hv⟩
-    rintro v ⟨hv_local, hv_off⟩ ⟨k, hk⟩
-    obtain ⟨hk_local, -⟩ : r k ∈ L₀ ∧ k ∈ N := Subgroup.mem_inf.1 (hL.le hk)
-    have hk_ker : k * (a (r k))⁻¹ ∈ r.ker := by simp [h_retr]
-    have hk_L : k * (a (r k))⁻¹ ∈ L := L.mul_mem hk (L.inv_mem (h_mem (r k) hk_local))
-    have hk_off : k * (a (r k))⁻¹ ∈ trivialOn n S ⊓ L := ⟨h_ker.le hk_ker, hk_L⟩
-    have h_fix_local : π (a (r k)) v = v := by
-      simpa [ρ] using mem_levelSpace.1 hv_local ⟨r k, hk_local⟩
-    calc π k v = π (k * (a (r k))⁻¹) (π (a (r k)) v) := by
-          rw [← mul_apply_eq_comp, ← map_mul, inv_mul_cancel_right]
-      _ = π (k * (a (r k))⁻¹) v := by rw [h_fix_local]
-      _ = (1 : ℂ) • v := mem_levelSpace.1 hv_off ⟨k * (a (r k))⁻¹, hk_off⟩
+  have h_fixed : levelSpace π L = levelSpace ρ L₀ ⊓ V :=
+    levelSpace_eq_inf_of_isLocalRetraction a r L h_retract hL h_local
+  obtain ⟨h_on, -, -⟩ : (∀ g : A, a g ∈ supportedOn n S) ∧ _ := h_retract
   have h_le_local : levelSpace π L ≤ levelSpace ρ L₀ := h_fixed.le.trans inf_le_left
   -- The image of `a` is supported on `S ∪ S̄`, so it commutes with the elements trivial on `S`.
   have h_apply_mem (g : A) : ∀ v ∈ V, π (a g) v ∈ V := by
@@ -446,28 +509,17 @@ lemma isCommutingHeckeFamily_of_isLocalRetraction {N : Subgroup (Gf E n)}
     obtain ⟨hk_triv, -⟩ : (k : Gf E n) ∈ trivialOn n S ∧ (k : Gf E n) ∈ L := k.prop
     exact (commute_supportedOn_trivialOn (h_on g) hk_triv).symm.map π
   -- It is trivial at the places `u x`, so it commutes with the spherical operators there.
-  have h_sph (g : A) (x : X) (i : ℕ) : Commute (heckeSplit π (hu x) i) (π (a g)) := by
-    have h_trivial : a g ∈ trivialOn n {u x} := by
-      apply Gf.supportedOn_le_trivialOn (S := S) _ (h_on g)
-      rintro w rfl
-      exact ⟨fun h ↦ h_off x (.inl h), fun h ↦ h_off x (.inr h)⟩
-    refine LinearMap.ext fun v ↦ ?_
-    exact (heckeSplit_comm_of_trivialOn (hu x) i h_trivial).symm
+  have h_sph (g : A) (x : X) (i : ℕ) : Commute (heckeSplit π (hu x) i) (π (a g)) :=
+    (commute_heckeSplit_of_supportedOn (π := π) (L₀ := L₀) a (hu x) h_on (h_off x) i).1 g
   have h_stable : ∀ i : J ⊕ X × ℕ,
       ∀ v ∈ levelSpace π L, heckeFamily π a L₀ F hu i v ∈ levelSpace π L := by
     rintro (j | ⟨x, i⟩) v hv
-    · -- the local operator is a finite sum of multiples of `π (a g)`, which preserve `V`
-      rw [h_fixed] at hv ⊢
-      obtain ⟨hv_local, hv_off⟩ : v ∈ levelSpace ρ L₀ ∧ v ∈ V := Submodule.mem_inf.1 hv
-      refine Submodule.mem_inf.2 ⟨(hF j).heckeFun_mem hv_local, ?_⟩
-      simp [hF, sum_mem, V.smul_mem, fun g : A ↦ h_apply_mem g v hv_off, heckeFun_eq_sum_toFinset]
+    · exact heckeFun_mem_levelSpace_of_eq_inf a L (hF j) h_fixed h_apply_mem hv
     · exact heckeSplit_mem_levelSpace (hu x) i (levelSpace_anti (h_max x) hv) hK hv
   have h_mixed (j : J) (x : X) (i : ℕ) (v : W) :
       heckeSplit π (hu x) i (heckeFun ρ L₀ (F j) v) =
-        heckeFun ρ L₀ (F j) (heckeSplit π (hu x) i v) := by
-    obtain ⟨h_finite, -⟩ : HasFiniteCosets L₀ (F j) ∧ _ := hF j
-    refine map_heckeFun (heckeSplit π (hu x) i) h_finite fun g ↦ ?_
-    exact LinearMap.congr_fun (h_sph g x i).eq v
+        heckeFun ρ L₀ (F j) (heckeSplit π (hu x) i v) :=
+    (commute_heckeSplit_of_supportedOn (π := π) (L₀ := L₀) a (hu x) h_on (h_off x) i).2 (hF j) v
   refine ⟨h_fixed, h_apply_mem, h_sph, h_stable, ?_⟩
   rintro (i | ⟨x, m⟩) (j | ⟨y, m'⟩)
   · ext ⟨v, hv⟩
@@ -477,8 +529,35 @@ lemma isCommutingHeckeFamily_of_isLocalRetraction {N : Subgroup (Gf E n)}
   · ext ⟨v, hv⟩
     exact h_mixed j x m v
   · ext ⟨v, hv⟩
-    exact heckeSplit_comm (hu x) (hu y) m m'
-      (levelSpace_anti (h_max x) hv) (levelSpace_anti (h_max y) hv)
+    exact heckeSplit_comm (hu x) (hu y) m m' (levelSpace_anti (h_max x) hv)
+
+/-- For a retraction `(a, r)` with `L = L₀.comap r ⊓ (B ⊓ C)` and `a g ∈ B ⊓ C`, the local Hecke
+operator of an `L₀`-bi-invariant function `f` restricted to `levelSpace π L` is the operator of
+`(f ∘ r) * (indicator B 1 * indicator C 1)`. -/
+private lemma isOperatorOf_heckeFun_of_isLocalRetraction {f : A → ℂ} (hf : IsHeckeFunction L₀ f)
+    (h_retr : ∀ g : A, r (a g) = g) (hL : L = L₀.comap r ⊓ (B ⊓ C))
+    (h_local : ∀ g : A, a g ∈ B ⊓ C)
+    (h_mem : ∀ v ∈ levelSpace π L, heckeFun (π.comp a) L₀ f v ∈ levelSpace π L) :
+    IsOperatorOf π L ((heckeFun (π.comp a) L₀ f).restrict h_mem)
+      (f ∘ r * (indicator B 1 * indicator C 1)) := by
+  classical
+  -- The identity is the operator of the indicator of `L`; apply the local operator to it.
+  have h_one : IsOperatorOf π L 1 fun g : Gf E n ↦ cosetFn L 1 g := by
+    refine ⟨1, rfl, fun v ↦ ?_⟩
+    simp
+  have h_finite : HasFiniteCosets L₀ f := hf.1
+  rw [← mul_one ((heckeFun (π.comp a) L₀ f).restrict h_mem)]
+  refine .heckeFun_mul h_finite ?_ h_one
+  -- The chosen representative of the coset of `g` is `g * c g`, with `c g ∈ L₀`.
+  have h_out : ∀ g : A, ∃ h : L₀, (g : A ⧸ L₀).out = g * h := QuotientGroup.mk_out_eq_mul L₀
+  choose c hc using h_out
+  simp only [Subgroup.mem_inf, forall_and] at h_local
+  subst hL
+  simp [cosetFn, Finsupp.single_apply, QuotientGroup.eq, hf, hc, h_retr, h_local, indicator,
+    mul_mem_cancel_left, ← QuotientGroup.eq (s := L₀), ite_and, leftTranslation,
+    heckeFun_eq_sum_toFinset, funext_iff]
+  -- What is left: both sides are `f (r x)` on `B ∩ C` and `0` off it, as nested `if`s.
+  lia
 
 /-- Let `A` be a retract at `S`, and let `L ≤ New.stdLevel` be `L₀.comap r ⊓ (B ⊓ C)`, where `a`
 maps `A` into `B ⊓ C`. Let `F j` be `L₀`-bi-invariant functions with commuting operators, and let
@@ -512,24 +591,9 @@ lemma exists_isHeckeFunctionRelation (h_retract : IsLocalRetraction a r S)
     ∃ s : Module.End ℂ (levelSpace π L), t = family (.inl k) * s ∧
       ∀ i : J, IsOperatorOf π L (family (.inl i) * s) (F i ∘ r * (φ * indicator C 1))
   refine ⟨h_family, R, fun k ↦ ⟨1, rfl, fun i ↦ ?_⟩, ?_, ?_, ?_⟩
-  · -- The identity is the operator of the indicator of `L`; apply the local operator of index `i`
-    -- to that function.
-    have h_one : IsOperatorOf π L 1 fun g : Gf E n ↦ cosetFn L 1 g := by
-      refine ⟨1, rfl, fun v ↦ ?_⟩
-      simp
-    obtain ⟨h_finite, -⟩ : HasFiniteCosets L₀ (F i) ∧ _ := hF i
-    refine .heckeFun_mul h_finite ?_ h_one
-    -- The chosen representative of the coset of `g` is `g * c g`, with `c g ∈ L₀`.
-    have h_out : ∀ g : A, ∃ h : L₀, (g : A ⧸ L₀).out = g * h := QuotientGroup.mk_out_eq_mul L₀
-    choose c hc using h_out
-    simp only [Subgroup.mem_inf, forall_and] at h_local
-    subst hL
-    simp [cosetFn, Finsupp.single_apply, QuotientGroup.eq, hF, hc, h_retr, h_local, indicator,
-      mul_mem_cancel_left, ← QuotientGroup.eq (s := L₀), ite_and, leftTranslation,
-        heckeFun_eq_sum_toFinset,
-      funext_iff]
-    -- What is left: both sides are `F i (r x)` on `B ∩ C` and `0` off it, as nested `if`s
-    lia
+  · rw [mul_one]
+    exact isOperatorOf_heckeFun_of_isLocalRetraction a r L (hF i) h_retr hL h_local
+      (h_family.heckeFamily_mem (.inl i))
   · rintro k t φ ⟨s, rfl, hs⟩
     exact hs k
   · rintro k t φ ⟨s, rfl, hs⟩ i j h_prod
@@ -547,8 +611,7 @@ lemma exists_isHeckeFunctionRelation (h_retract : IsLocalRetraction a r S)
       isHeckeFunction_basicDoubleCoset m
     refine (hs i).heckeFun_mul h_finite (map_heckeSplit (hu x) m
       (mulLeft ℂ (F i ∘ r) * mulRight ℂ (indicator C 1)) fun g hg ↦ ?_)
-    have h_subset : {u x} ⊆ S.conjClosureᶜ := singleton_subset_iff.2 (h_off x)
-    have h_trivial : r g = 1 := h_ker.ge (supportedOn_compl.le (supportedOn_mono h_subset hg))
+    have h_trivial : r g = 1 := h_ker.ge (supportedOn_singleton_le_trivialOn (h_off x) hg)
     simp [indicator_subgroup_mul_left, hx hg, h_trivial, leftTranslation, funext_iff]
 
 end Family
@@ -566,18 +629,60 @@ lemma isLocalRetraction_ofSplitPlace (n : Type*) [Fintype n] [DecidableEq n] {w 
     localLevel n (placesAbove E' {w}) = (intGL n Valued.v.integer).comap (atPlace u) := by
   -- As `u` is the only place above `w`, the set `placesAbove E' {w}` is `{u, star u}`, and the
   -- component of a unitary element at `star u` is determined by that at `u`.
+  have h_above : placesAbove E' {w} = {u, star u} := by
+    ext v
+    simp [placesAbove, ← below_star, h_unique, star_eq_iff_star_eq]
+    rw [eq_comm (a := star u)]
+  rw [h_above]
   refine ⟨?_, ?_, ?_⟩
   · -- (a) `atPlace w` is a retraction of the embedding at `w`
-    simp_all [IsLocalRetraction, SetLike.ext_iff]
+    simp [IsLocalRetraction, SetLike.ext_iff]
   · -- (b) the places above `w` and `w̄` are `u` and `ū`
-    simp_all [IsLocalRetraction, ← below_star, star_eq_iff_star_eq, atPlace_star_eq_one_iff,
-      atPlace_ofSplitPlace_of_ne, SetLike.ext_iff, placesAbove]
+    refine ⟨fun g ↦ Gf.supportedOn_mono (by simp) (ofSplitPlace_mem_supportedOn hu g),
+      atPlace_ofSplitPlace hu, ?_⟩
+    simp [SetLike.ext_iff, atPlace_star_eq_one_iff]
   · -- (c) the component at `ū` is integral exactly when that at `u` is
-    suffices h : ∀ x : Gf E' n,
-        atPlace u x ∈ localIntGL n u ↔ atPlace u x ∈ intGL n Valued.v.integer by
-      simp_all [← below_star, star_eq_iff_star_eq, SetLike.ext_iff, placesAbove, localLevel]
-    -- what is left: `localIntGL n u` is `GL_n` of the valuation integers at `u`
-    exact fun x ↦ Iff.rfl
+    change localLevel n {u, star u} = (localIntGL n u).comap (atPlace u)
+    simp [SetLike.ext_iff, localLevel]
+
+/-- The set of places of `E` lying outside `S`, `T`, and their conjugates. -/
+private noncomputable def remainingPlaces (S T : Set (FinPlace E)) : Set (FinPlace E) :=
+  (S ∪ T).conjClosureᶜ
+
+omit [CMType E'] in
+/-- A place `u` of `E'` lies above `remainingPlaces S T` iff it lies neither above `S` nor above
+`T`. -/
+private lemma mem_placesAbove_remainingPlaces_iff (u : FinPlace E') :
+    u ∈ placesAbove E' (remainingPlaces S T) ↔ u ∉ placesAbove E' S ∧ u ∉ placesAbove E' T := by
+  simp only [placesAbove, remainingPlaces, mem_preimage, mem_union, mem_compl_iff, star_star]
+  tauto
+
+omit [CMType E'] in
+/-- If `T` avoids `S` and its conjugates, then `(placesAbove E' S)ᶜ` is the union of
+`placesAbove E' T` and `placesAbove E' (remainingPlaces S T)`. -/
+private lemma compl_placesAbove_eq_union_remainingPlaces (H : ∀ w ∈ T, w ∉ S ∧ star w ∉ S) :
+    (placesAbove E' S)ᶜ = placesAbove E' T ∪ placesAbove E' (remainingPlaces S T) := by
+  have h_disj : Disjoint S.conjClosure T := Set.disjoint_left.2 fun w hw hT ↦
+    hw.elim (H w hT).1 (H w hT).2
+  have h_notMem_S (u : FinPlace E') (hu : u ∈ placesAbove E' T) : u ∉ placesAbove E' S :=
+    Set.disjoint_right.1 (disjoint_placesAbove E' h_disj) hu
+  exact (union_sdiff_cancel (t := (placesAbove E' S)ᶜ) h_notMem_S).symm.trans
+    (congrArg (placesAbove E' T ∪ ·) (Set.ext fun u ↦
+      (mem_placesAbove_remainingPlaces_iff (E' := E') (S := S) (T := T) u).symm))
+
+/-- If a local level family `K` equals `localIntGL n u` at every place `u` of `E'` above each
+`w ∈ T`, then `localLevel n (placesAbove E' T) K = localLevel n (placesAbove E' T)`. -/
+private lemma localLevel_placesAbove_eq_of_eq_localIntGL
+    {K : (w : FinPlace E') → Subgroup (GL n (LocField w))}
+    (h_max : ∀ x : T, ∀ u ∈ placesAbove E' {x.val}, K u = localIntGL n u) :
+    localLevel n (placesAbove E' T) K = localLevel n (placesAbove E' T) := by
+  have hK (u : FinPlace E') (hu : u ∈ placesAbove E' T) : K u = localIntGL n u := by
+    rcases hu with hu | hu
+    · exact h_max ⟨u.below E, hu⟩ u (.inl rfl)
+    · exact h_max ⟨star (u.below E), hu⟩ u (.inr rfl)
+  ext g
+  refine forall₂_congr fun u hu ↦ ?_
+  rw [hK u hu]
 
 /-- Let `T` avoid `S ∪ S̄`, and let the level `K` be maximal at the places above `T ∪ T̄`. Then
 there is a set `Y` of places of `E` with these properties. (a) The places of `E'` above `T ∪ T̄`
@@ -600,21 +705,11 @@ lemma exists_remaining_places (H : ∀ w ∈ T, w ∉ S ∧ star w ∉ S)
       localLevel n (placesAbove E' S)ᶜ K =
         localLevel n (placesAbove E' T) ⊓ localLevel n (placesAbove E' Y) K := by
   classical
-  -- `Y` is the set of places outside `S`, `T` and their conjugates, so the places not above `S`
-  -- are the disjoint union of those above `T` and those above `Y`.
-  let Y : Set (FinPlace E) := (S ∪ T).conjClosureᶜ
-  have h_mem_Y (u : FinPlace E') :
-      u ∈ placesAbove E' Y ↔ u ∉ placesAbove E' S ∧ u ∉ placesAbove E' T := by
-    simp only [placesAbove, Y, mem_preimage, mem_union, mem_compl_iff, star_star]
-    tauto
-  have h_disj : Disjoint S.conjClosure T := Set.disjoint_left.2 fun w hw hT ↦
-    hw.elim (H w hT).1 (H w hT).2
-  have h_notMem_S (u : FinPlace E') (hu : u ∈ placesAbove E' T) : u ∉ placesAbove E' S :=
-    Set.disjoint_right.1 h_disj.conjClosure_right (show u.below E ∈ T.conjClosure from hu)
-  have h_compl : (placesAbove E' S)ᶜ = placesAbove E' T ∪ placesAbove E' Y :=
-    (union_sdiff_cancel (t := (placesAbove E' S)ᶜ) h_notMem_S).symm.trans
-      (congrArg (placesAbove E' T ∪ ·) (Set.ext fun u ↦ (h_mem_Y u).symm))
-  refine ⟨Y, ?_, ?_, ?_, ?_, ?_⟩
+  -- `remainingPlaces S T` is the set of places outside `S`, `T` and their conjugates, so the
+  -- places not above `S` are the disjoint union of those above `T` and those above it.
+  have h_mem_Y := mem_placesAbove_remainingPlaces_iff (E' := E') (S := S) (T := T)
+  have h_compl := compl_placesAbove_eq_union_remainingPlaces (E' := E') H
+  refine ⟨remainingPlaces S T, ?_, ?_, ?_, ?_, ?_⟩
   · refine DFunLike.ext _ _ fun u ↦ ?_
     by_cases hu : u ∈ placesAbove E' T <;> simp [h_mem_Y, hu]
   · refine (Gf.supportedOn_le_trivialOn (fun u hu ↦ ?_)).trans trivialOn_le_localLevel
@@ -627,17 +722,7 @@ lemma exists_remaining_places (H : ∀ w ∈ T, w ∉ S ∧ star w ∉ S)
   · rw [← idem_compl, h_compl]
     refine DFunLike.ext _ _ fun u ↦ ?_
     by_cases hu : u ∈ placesAbove E' T <;> simp [idem_apply, h_mem_Y, hu]
-  · have h_level : localLevel n (placesAbove E' T) K = localLevel n (placesAbove E' T) := by
-      have hK (u : FinPlace E') (hu : u ∈ placesAbove E' T) : K u = localIntGL n u := by
-        rcases hu with hu | hu
-        · exact h_max ⟨u.below E, hu⟩ u (.inl rfl)
-        · exact h_max ⟨star (u.below E), hu⟩ u (.inr rfl)
-      ext g
-      refine forall₂_congr fun u hu ↦ ?_
-      rw [hK u hu]
-    rw [← h_level, h_compl]
-    ext g
-    simp only [Subgroup.mem_inf, mem_localLevel, mem_union, or_imp, forall_and]
+  · rw [← localLevel_placesAbove_eq_of_eq_localIntGL h_max, h_compl, localLevel_union]
 
 end BaseChangeHeckeFamily
 

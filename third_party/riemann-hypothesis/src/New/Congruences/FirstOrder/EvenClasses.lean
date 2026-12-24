@@ -39,6 +39,8 @@ Notions from other files:
   are unramified outside `S` and satisfy the relations `L`.
 * `New.Selmer.tateTwist ℓ E O e`: the character `cyclotomicInv ℓ E O ^ e` as `1 × 1` matrices, where
   `cyclotomicInv` is `cyc⁻¹` with values in `O`.
+* `New.Selmer.tateSelmer ℓ E O e ν S`: the Selmer module of `(O/ℓ^ν)(-e)` unramified outside `S`,
+  with no further relations.
 * `New.Selmer.shaLocalSet ℓ E 1`: the elements of decomposition groups above `ℓ` with `cyc = 1`.
 * `New.Z1` and `New.charRep`: the continuous cocycles of a representation, and the representation
   given by scalars through a character.
@@ -59,8 +61,7 @@ by complex conjugation), and vanish on the elements with trivial cyclotomic char
 decomposition groups above `ℓ` (`shaLocalSet ℓ E 1`). -/
 def evenClasses (O : CoeffRing ℓ) (S : Set (FinPlace E)) (ν : ℕ) (e : ℕ) :
     Set (Gal(Ω/E) → Unit → QuotSpan ((ℓ : (O : Subalgebra ℤ_[ℓ] (PadicAlgCl ℓ))) ^ ν)) :=
-  {c ∈ selmerModule (tateTwist ℓ E O e) (placesDividing E ℓ ∪ Set.conjClosure S) ∅
-    (QuotSpan (ℓ ^ ν : ↑O)) |
+  {c ∈ tateSelmer ℓ E O e ν (placesDividing E ℓ ∪ Set.conjClosure S) |
     (∀ g : Gal(Ω/E), c (conjGal g) = c g) ∧ ∀ g ∈ shaLocalSet ℓ E 1, c g = 0}
 
 /-- The `τ j` are tame generators at the places `w j` of `E`, with auxiliary elements `φ j`: each
@@ -103,7 +104,7 @@ structure IsPrimeTriangle (ν : ℕ) (w : J → FinPlace E) (τ φ : J → Gal(�
     (∀ g ∈ s, cyclotomicChar Ω ℓ g = 1) ∧
     (Fintype.card J + (s.card + 1)) * h ≤ c ∧
     (∀ (O : CoeffRing ℓ) (e : ℕ),
-      ∀ z ∈ selmerModule (tateTwist ℓ E O e) (placesDividing E ℓ) ∅ (QuotSpan (ℓ ^ ν : ↑O)),
+      ∀ z ∈ tateSelmer ℓ E O e ν (placesDividing E ℓ),
       z a = 0 → (∀ g ∈ s, z g = 0) → z = 0) ∧
     ∀ e : {e : Fin t // 0 < (e : ℕ)}, ∀ g ∈ s, ∃ j : J, ty j = e ∧
       ∀ O : CoeffRing ℓ, ∀ z ∈ evenClasses O ∅ ν e, z (φ j) = 2 • z g
@@ -138,17 +139,13 @@ contains the `5040`-th roots of unity. The value of the `ℓ`-adic cyclotomic ch
 lemma four_dvd_cyclotomicChar_sub_one {ℓ : ℕ} [ThePrime ℓ] {E : Type} [Field E]
     [CMFieldWithRoot5040 E] (a : Gal(Ω/E)) :
     (2 ^ 2 : ℤ_[ℓ]) ∣ (cyclotomicChar Ω ℓ a).val - 1 := by
-  obtain rfl | h_odd := (Fact.out : ℓ.Prime).eq_two_or_odd'
-  · -- `E` contains a primitive `5040`-th root of unity, which `a` fixes, and `4 ∣ 5040`.
-    obtain ⟨ζ, hζ⟩ := HasPrimitiveRoot5040.exists_primitive_root (E := E)
-    have h_fix : (cyclotomicCharMod Ω 5040 a).val = (1 : ℕ) :=
-      cyclotomicCharMod_eq_of_isPrimitiveRoot (hζ.map_of_injective (algebraMap E Ω).injective)
-        (by simp)
-    exact (pow_dvd_cyclotomicChar_sub_iff 2).2 (cyclotomicCharMod_eq_of_dvd (by norm_num) h_fix)
-  · -- For odd `ℓ`, `2` is a unit of `ℤ_[ℓ]`.
-    have h_unit : IsUnit ((2 : ℕ) : ℤ_[ℓ]) :=
-      isUnit_iff.2 (norm_natCast_eq_one_iff.2 (Nat.coprime_two_right.2 h_odd))
-    exact (h_unit.pow 2).dvd
+  -- `E` contains a primitive `5040`-th root of unity, which `a` fixes, and `4 ∣ 5040`.
+  obtain ⟨ζ, hζ⟩ := HasEnoughRootsOfUnity.exists_isPrimitiveRoot E 5040
+  have h_fix : (cyclotomicCharMod Ω 5040 a).val = (1 : ℕ) :=
+    cyclotomicCharMod_eq_of_isPrimitiveRoot (hζ.map_of_injective (algebraMap E Ω).injective)
+      (by simp)
+  simpa only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using
+    dvd_cyclotomicChar_sub_of_mod_eq (l := ℓ) (by decide : 2 ^ 2 ∣ 5040) h_fix
 
 /-- The Tate twist `cyc^(-e)` with values in a `ℤ_[ℓ]`-algebra `Λ` is trivial on the kernel of the
 `ℓ`-adic cyclotomic character `cyc`. -/
@@ -167,7 +164,7 @@ lemma IsTameGeneratorFamily.cyclotomicInv_withConjInv_eq_one_and_dvd {ℓ : ℕ}
     cyclotomicInv ℓ E O (withConjInv τ k) = 1 ∧
     ∀ e : ℕ, (ℓ ^ ν : ↑O) ∣ cyclotomicInv ℓ E O (withConjInv φ k) ^ e - 1 := by
   -- The cyclotomic character is invariant under `conjGal`, so only `τ j` and `φ j` matter.
-  obtain ⟨h_off, h_fix, A, hA, hτ⟩ := hw k.1
+  obtain ⟨h_off, _, A, hA, hτ⟩ := hw k.1
   refine ⟨?_, fun e ↦ ?_⟩
   · -- `τ j` lies in an inertia group at `w j`, which is not above `ℓ`.
     have h_cyc_τ : cyclotomicChar Ω ℓ (τ k.1) = 1 := by
@@ -223,6 +220,18 @@ end New.Selmer
 
 /-! ## Detecting even classes modulo ℓ^ν -/
 
+/-- For an additive map `u : M →+ ZMod (ℓ ^ ν)` from a `ℤ_[ℓ]`-module `M`, the `e`-th power of
+the `ℓ`-adic cyclotomic character at `g⁻¹` acts through `u` as multiplication by
+`cyclotomicCharMod Ω (ℓ ^ ν) (g ^ e)⁻¹`. -/
+private lemma New.Selmer.map_cyclotomicChar_pow_smul {ℓ : ℕ} [ThePrime ℓ] {E : Type} [Field E]
+    [EmbeddedNumberField E] {M : Type*} [AddCommGroup M] [Module ℤ_[ℓ] M] {ν e : ℕ}
+    (u : M →+ ZMod (ℓ ^ ν)) (g : Gal(Ω/E)) (x : M) :
+    u ((cyclotomicChar Ω ℓ g⁻¹).val ^ e • x) =
+      (cyclotomicCharMod Ω (ℓ ^ ν) (g ^ e)⁻¹).val * u x := by
+  rw [← Units.val_pow_eq_pow_val, ← map_pow, inv_pow,
+    map_cyclotomicChar_smul u ν (fun y ↦ by simp [CharP.cast_eq_zero]), nsmul_eq_mul,
+    ZMod.natCast_zmod_val]
+
 /-- Let `c` be an even class of exponent `e`: a locally constant cocycle of `Gal(Ω/E)` in
 `O / ℓ ^ ν` for the `-e`-th power of the cyclotomic character, unramified outside `ℓ`, `S` and their
 conjugates, invariant under conjugation by complex conjugation, and zero on the kernel of the
@@ -254,9 +263,7 @@ lemma New.Selmer.eq_zero_of_forall_mem_Z1_of_mem_evenClasses {ℓ : ℕ} [ThePri
   -- The `ℓ`-adic character acts on `ℤ/ℓ ^ ν` through the one modulo `ℓ ^ ν`; both are taken
   -- at `g⁻¹ ^ e`.
   have h_twist : u ((cyclotomicChar Ω ℓ g⁻¹).val ^ e • c g') =
-      (cyclotomicCharMod Ω (ℓ ^ ν) (g ^ e)⁻¹).val * u (c g') := by
-    rw [← Units.val_pow_eq_pow_val, ← map_pow, inv_pow,
-      map_cyclotomicChar_smul u ν (fun y ↦ by simp [CharP.cast_eq_zero]), nsmul_eq_mul,
-      ZMod.natCast_zmod_val]
+      (cyclotomicCharMod Ω (ℓ ^ ν) (g ^ e)⁻¹).val * u (c g') :=
+    map_cyclotomicChar_pow_smul u g (c g')
   simpa [h_cocycle, tateTwist, cyclotomicInv, charRep, ← map_pow, ← map_inv, -map_smul] using
     h_twist

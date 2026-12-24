@@ -20,6 +20,9 @@ index separately. The same family of twists must also satisfy the inverse-ratio 
 
 ## Main definitions
 
+* `New.Data.CriticalPair.lowerPoint`, `New.Data.CriticalPair.ratio_lowerPoint`: for a pair `p`
+  and a point `z`, the pair with the character of `p` and the point `z` clamped to `[1, p.z]`, and
+  for `1 ≤ z ≤ p.z` its ratio as a quotient of `L`-values at `z`.
 * `New.Data.goodLift`: the lift `New.Data.singleLift` restricted to good forms, whose range is the
   space of lifts.
 * `New.Data.CriticalPair.IsRamified`, `New.Data.CriticalPair.IsMainPair`: ramified pairs and main
@@ -88,6 +91,66 @@ noncomputable def CriticalPair.ratio (p : D.CriticalPair) (ϑ : D.TameChar) (s :
   (‖(p.character * ϑ.toAutChar ^ (s : ℤ))⁻¹.L ({w : FinPlace D.E | D.IsChosen w} ∪ ϑ.Q) p.z‖ /
     ‖p.character⁻¹.L {w : FinPlace D.E | D.IsChosen w} p.z‖ : ℂ)
 
+namespace CriticalPair
+
+variable (p : D.CriticalPair)
+
+/-- For a critical pair `p : D.CriticalPair`, `(1 : ℝ) ≤ p.z`. -/
+lemma one_le_cast_z : (1 : ℝ) ≤ p.z := mod_cast p.z_mem.left
+
+/-- The weight `-c` of the character `ν` of a pair `p = (ν, z)`, that is, the function
+`v ↦ -(p.negWeight v)` on `D.Φ` with `c = p.negWeight`, is not zero, as `1 ≤ z ≤ c(v)` for every
+`v`. -/
+lemma neg_negWeight_ne_zero : (fun v : D.Φ ↦ -(p.negWeight v : ℤ)) ≠ 0 := by
+  refine Function.ne_iff.2 ⟨1, ?_⟩
+  simpa [Nat.one_le_iff_ne_zero] using p.z_mem.left.trans (p.le_negWeight 1)
+
+/-- Let `p = (ν, z)` be a pair, `ϑ` a tame character and `s` an integer. The `L`-function of
+`(ν ϑ ^ s)⁻¹`, without the Euler factors at the chosen places, the modulus `ϑ.Q` and their
+conjugates, is not zero at `z`. -/
+lemma L_mul_zpow_inv_ne_zero (ϑ : D.TameChar) (s : ℤ) :
+    (p.character * ϑ.toAutChar ^ s)⁻¹.L ({w : FinPlace D.E | D.IsChosen w} ∪ ϑ.Q) p.z ≠ 0 := by
+  -- As `ϑ` has weight zero, `(ν ϑ ^ s)⁻¹` has weight `c ≠ 0`.
+  refine (p.hasWeight.mul (ϑ.hasWeight.zpow s)).inv.L_ne_zero
+    (D.finite_isChosen.union ϑ.Q.finite_toSet) ?_ p.one_le_cast_z
+  simpa using p.neg_negWeight_ne_zero
+
+/-- For a pair `p = (ν, z)`, a tame character `ϑ` and a sign `s = ±1`, the ratio `p.ratio ϑ s` of
+the absolute values of the `L`-values at `z` of `(ν ϑ ^ s)⁻¹` and of `ν⁻¹` is nonzero. -/
+lemma ratio_ne_zero (ϑ : D.TameChar) (s : ℤˣ) : p.ratio ϑ s ≠ 0 := by
+  have h_den : p.character⁻¹.L {w | D.IsChosen w} p.z ≠ 0 := by
+    simpa [toAutChar_one_and_toTwist_one_and_Q_one] using p.L_mul_zpow_inv_ne_zero .one 0
+  simpa [ratio, -mul_inv_rev] using ⟨p.L_mul_zpow_inv_ne_zero ϑ s, h_den⟩
+
+/-- For a pair `p`, a tame character `ϑ` and a sign `s = ±1`, the ratio `p.ratio ϑ s`, a quotient
+of absolute values, is real: complex conjugation fixes it. -/
+lemma star_ratio (ϑ : D.TameChar) (s : ℤˣ) :
+    star (p.ratio ϑ s) = p.ratio ϑ s := by
+  simp [ratio]
+
+/-- The pair with the same character as `p` and the point `max 1 (min z p.z)`; for `1 ≤ z ≤ p.z`
+this is `z`. Clamping makes the definition total. -/
+def lowerPoint (z : ℕ) : CriticalPair D :=
+  { p with
+    z := 1 ⊔ z ⊓ p.z
+    z_mem :=
+      ⟨le_sup_left,
+        sup_le (p.z_mem.left.trans p.z_mem.right) (inf_le_right.trans p.z_mem.right)⟩
+    le_negWeight := fun v ↦ sup_le (p.z_mem.left.trans (p.le_negWeight v))
+      (inf_le_right.trans (p.le_negWeight v)) }
+
+/-- For `1 ≤ z ≤ p.z`, the ratio of the pair `p.lowerPoint z = (ν, z)` at a tame character `ϑ` and
+a sign `s` is the quotient of the absolute values of the `L`-values at `z` of `(ν ϑ ^ s)⁻¹` and of
+`ν⁻¹`. -/
+lemma ratio_lowerPoint (s : ℤˣ) (ϑ : D.TameChar) {z : ℕ} (hz : z ∈ Finset.Icc 1 p.z) :
+    (p.lowerPoint z).ratio ϑ s =
+      ‖(p.character * ϑ.toAutChar ^ (s : ℤ))⁻¹.L ({w : FinPlace D.E | D.IsChosen w} ∪ ϑ.Q) z‖ /
+        ‖p.character⁻¹.L {w : FinPlace D.E | D.IsChosen w} z‖ := by
+  simp only [ratio, lowerPoint, inf_of_le_left (Finset.mem_Icc.1 hz).right,
+    sup_of_le_right (Finset.mem_Icc.1 hz).left]
+
+end CriticalPair
+
 end LValueRatio
 
 /-!
@@ -118,10 +181,14 @@ noncomputable abbrev goodLift (ϑ : D.TameChar) (j : ℕ) :
     D.goodForms (D.spaceW j) →ₗ[ℂ] (D.descentPair ϑ j).FormV :=
   D.singleLift ϑ j ∘ₗ (D.goodForms (D.spaceW j)).subtype
 
+namespace CriticalPair
+
+variable {D}
+
 /-- A pair `p = (ν, z)` is ramified if the tame part `ψ` of `ν`, a character `ψ_w` of the residue
 field at each finite place `w` of `E`, is nontrivial exactly at the chosen places, those dividing
 the integer `D.piM` of norm `p₀ p₁` of the imaginary quadratic field `K`. -/
-def CriticalPair.IsRamified {D : Data P} (p : D.CriticalPair) : Prop :=
+def IsRamified (p : D.CriticalPair) : Prop :=
   ∀ w : FinPlace D.E, p.tamePart w ≠ 1 ↔ D.IsChosen w
 
 /-- The pair `p = (ν, z)`, with `ν` of weight `-c`, is a main pair for `j`: the type
@@ -130,7 +197,7 @@ part of `ν` is `D.chiMLocal ^ j`, and `w_j + r - t ≤ c ≤ w_j` at every infi
 `m = D.m` is the number of lifts, `r = D.r` the rank of the spaces `W_j` and `t = D.t = 5 r`;
 `D.chiMLocal` is the fixed family of residue characters that is trivial off the chosen places, and
 `w_j = D.liftWeight j` is minus the weight of the character of the `j`-th lift. -/
-structure CriticalPair.IsMainPair {D : Data P} (p : D.CriticalPair) (j : ℕ) : Prop where
+structure IsMainPair (p : D.CriticalPair) (j : ℕ) : Prop where
   /-- The type `RankOneIndex z` has `2 z` elements, and `2 ≤ z`. -/
   hasLiftRank : p.HasLiftRank (RankOneIndex p.z)
   /-- The point satisfies `m < z ≤ r`. -/
@@ -148,12 +215,14 @@ structure CriticalPair.IsMainPair {D : Data P} (p : D.CriticalPair) (j : ℕ) : 
 main pair for `j`, so in particular `1 ≤ j ≤ m` and the tame part is `ω ^ j` for the fixed family
 `ω = D.chiMLocal` of residue characters, trivial off the chosen places and of order above `8 m` at
 them, then `p` is ramified: its tame part is nontrivial exactly at the chosen places. -/
-lemma CriticalPair.IsMainPair.isRamified {D : Data P} {p : D.CriticalPair} {j : ℕ}
+lemma IsMainPair.isRamified {p : D.CriticalPair} {j : ℕ}
     (hp : p.IsMainPair j) :
     p.IsRamified := by
   obtain ⟨hj_pos, hj_le⟩ : 1 ≤ j ∧ j ≤ D.m := hp.j_mem
-  rw [CriticalPair.IsRamified, hp.tamePart_eq]
+  rw [IsRamified, hp.tamePart_eq]
   exact D.chiMLocal_zpow_ne_one_iff_isChosen j (by omega) (by omega)
+
+end CriticalPair
 
 /-- The bound `denominatorBudget = f a log³ b / (m k)` for the sum over all primes of the
 logarithmic denominator bounds. The numerator is `D.errorUnit`, with `f` the number of infinite
@@ -174,10 +243,10 @@ def ClearsProjection {ℓ : ℕ} [Fact ℓ.Prime] (ι : ℂ ≃+* PadicAlgCl ℓ
     (β : ℝ) : Prop :=
   ∃ Λ : Module.End ℂ (D.goodLift ϑ j).range,
     Real.exp (-(Module.finrank ℂ (D.goodLift ϑ j).range * (D.r * β))) ≤ ‖ι Λ.det‖ ∧
-    ∀ y ∈ LevelPlaces.LevelForm.integralForms ⟨(algebraMap (PadicAlgCl ℓ) ℂ_[ℓ]).comp ι.toRingHom⟩,
+    ∀ y ∈ LevelPlaces.LevelForm.integralForms (PadicPlace.ofIso ι),
       (D.descentPair ϑ j).IsOrthogonalToFalseLifts D.e₀ (D.goodLift ϑ j).rangeᗮ y →
         (Λ ((D.goodLift ϑ j).range.orthogonalProjectionOnto y) : (D.descentPair ϑ j).FormV) ∈
-          LevelPlaces.LevelForm.integralForms ⟨(algebraMap (PadicAlgCl ℓ) ℂ_[ℓ]).comp ι.toRingHom⟩
+          LevelPlaces.LevelForm.integralForms (PadicPlace.ofIso ι)
 
 /-- At `ι` and for the twist `ϑ`, two bounds hold. An operator on the space `Z` of lifts from `W_j`,
 with determinant of norm at least `exp (-(dim Z) r β)` at `ι`, clears the denominators of the
@@ -230,6 +299,28 @@ structure HasSmallRatios (θ : PrimePadicIso → D.MFoldTwist) : Prop where
   (`s = 1`) or at their inverses (`s = -1`) form a family of height at most `D.x₁`. -/
   height_le (j : D.LiftIndex) (p : D.CriticalPair) (s : ℤˣ) (hp : p.IsRamified) :
     HeightLe (fun ι : PrimePadicIso ↦ (p.ratio ((θ ι).powTwist j) s)⁻¹) D.x₁
+
+variable {D} in
+/-- For each pair `ι` of a prime `ℓ` and an isomorphism `ℂ ≃ ℚ̄_ℓ` let `θ ι` be an `m`-fold twist
+(`New.Data.MFoldTwist`: a twist whose tame part has nontrivial powers of exponent `1, …, m` at the
+places of its modulus, for the number `m = D.m` fixed by the data `D`). Assume that the family has
+small ratios (`New.Data.HasSmallRatios`), so that the norm of the modulus of `θ ι` is prime to `ℓ`.
+Height at most `c` (`TauCeti.PrimePadicIso.HeightLe`) means that there are `H ≠ 0`, a real `α` and
+reals `h ℓ ≥ 0` with `‖σ H‖ ≤ exp α` for every automorphism `σ` of `ℂ`, with `ℓ`-adic absolute value
+of `H * y ι` at most `ℓ ^ h ℓ` for every `ι`, and with `α + ∑ ℓ ∈ T, h ℓ * log ℓ ≤ c` for every
+finite set `T` of primes. If the family `y` has height at most `c ≤ c'`, and each `y' ι` is zero or
+is `y ι` times an integer power of that norm, then `y'` has height at most `c'`. -/
+lemma HasSmallRatios.heightLe_of_eq_zpow_mul {c c' : ℝ} {y y' : PrimePadicIso → ℂ}
+    {θ : PrimePadicIso → D.MFoldTwist} (hθ : D.HasSmallRatios θ) (h_height : HeightLe y c)
+    (hc : c ≤ c') (hy : ∀ ι : PrimePadicIso, y' ι ≠ 0 → ∃ k : ℤ, y' ι = (θ ι).normQ ^ k * y ι) :
+    HeightLe y' c' := by
+  choose! k hk using hy
+  -- Multiplying by powers of numbers prime to `ℓ` keeps the bound on the height.
+  refine (h_height.rpow_mul _ (fun ι ↦ k ι) hθ.coprime).mono hc fun ι ↦ ?_
+  by_cases h_zero : y' ι = 0
+  · simp only [h_zero, map_zero, norm_zero, norm_nonneg]
+  · rw [hk ι h_zero, Rat.cast_intCast, Real.rpow_intCast, Complex.ofReal_zpow,
+      Complex.ofReal_natCast]
 
 /-- A family of `m`-fold twists `θ ι`, one for each prime `ℓ` and `ι : ℂ ≃ ℚ̄_ℓ`, is regular if it
 has small ratios (`HasSmallRatios`) and, for `1 ≤ j ≤ m`, the `j`-th powers `(θ ι).powTwist j`

@@ -1,13 +1,11 @@
 module
 
-import Mathlib.Algebra.Order.Star.Int
-import Mathlib.Algebra.Ring.IsFormallyReal
-import Std.Tactic.BVDecide.Normalize.Bool
-public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle
+import TauCeti.GroupTheory.Index.Pi
+public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle.Basic
 public import New.Determinant.Chain.Moduli
 public import New.Determinant.Chain.TriangleLifts
 public import New.Determinant.Chain.TriangleNorms
-import Lib.General.Groups.IndexOfProduct
+public import New.UpperBound.Objects.RowChain
 import New.Determinant.Exchange.OneSquare
 
 /-!
@@ -86,11 +84,17 @@ namespace Data
 
 attribute [local implicit_reducible] Data.GridIndex BlockIndex kernelPair
 
+variable {P : Parameters} (D : Data P)
+
 /-! ### The two squares -/
+
+section
+
+variable (z : Bool)
 
 /-- The two diagonals of the square with nodes `(i, n + 1)`, `(i, n + 2)`, `(i + 1, n)` and
 `(i + 1, n + 1)` have the same number of negative signs. -/
-lemma negCount_gridSigns_add {P : Parameters} (D : Data P) (z : Bool) {i n : ℕ} :
+lemma negCount_gridSigns_add {i n : ℕ} :
     negCount (D.gridSigns z i 0 (n + 1)) + negCount (D.gridSigns z (i + 1) 0 (n + 1)) =
       negCount (D.gridSigns z i 0 (n + 1 + 1)) + negCount (D.gridSigns z (i + 1) 0 n) := by
   simp_rw [negCount_gridSigns_eq_sum, ← Finset.sum_add_distrib]
@@ -101,17 +105,17 @@ lemma negCount_gridSigns_add {P : Parameters} (D : Data P) (z : Bool) {i n : ℕ
 /-- Fewer than half of the signs `gridSigns` at the node `(0, n + 1)`, taken with the offsets `i`
 and `i + 1`, are negative; both have the index set `GridIndex z 0 (n + 1)`. Only base entries can be
 negative: the added blocks have sign `+1`. -/
-lemma negCount_gridSigns_add_lt {P : Parameters} (D : Data P) (z : Bool) {i n : ℕ} :
+lemma negCount_gridSigns_add_lt {i n : ℕ} :
     negCount (D.gridSigns z i 0 (n + 1)) + negCount (D.gridSigns z (i + 1) 0 (n + 1)) <
       card (D.GridIndex z 0 (n + 1)) := by
   have h_neg (j : ℕ) : negCount (D.gridSigns z j 0 (n + 1)) ≤ D.r + z.toNat := by
     simpa [negCount_gridSigns_eq_sum] using Finset.card_filter_le (.range (D.r + z.toNat)) _
   have h_block : D.r + z.toNat < D.t - z.toNat := by grind [D.r_add_six_le_t, z.toNat_le]
   rw [card_gridIndex]
-  nlinarith [h_neg i, h_neg (i + 1)]
+  grind [h_neg i, h_neg (i + 1)]
 
 /-- The ranks along a row of the triangle form an arithmetic progression. -/
-lemma card_gridIndex_add_card_gridIndex {P : Parameters} (D : Data P) (z : Bool) (n : ℕ) :
+lemma card_gridIndex_add_card_gridIndex (n : ℕ) :
     card (D.GridIndex z 0 n) + card (D.GridIndex z 0 (n + 1 + 1)) =
       2 * card (D.GridIndex z 0 (n + 1)) := by
   simp +arith [card_gridIndex, add_mul]
@@ -119,7 +123,7 @@ lemma card_gridIndex_add_card_gridIndex {P : Parameters} (D : Data P) (z : Bool)
 /-- Let `1 ≤ j ≤ D.m` (`LiftIndex`), and let `quotientPair j` be the pair of the quotient of two
 characters of the chain at distance `j`, of weight `-c τ = -j * D.gap` at the place `τ`. The rank in
 column `j` of the triangle is at most `c τ`. -/
-lemma card_gridIndex_le_quotientPair_negWeight {P : Parameters} (D : Data P) (z : Bool)
+lemma card_gridIndex_le_quotientPair_negWeight
     (j : D.LiftIndex) (τ : NumberField.InfinitePlace D.E) :
     card (D.GridIndex z 0 j) ≤ (D.quotientPair j).negWeight τ := by
   change card (D.GridIndex z 0 j) ≤ j.val * (2 * D.halfGap)
@@ -135,7 +139,7 @@ times the character `leftPairChar` of the left pairs of row `i` at an end of ind
 Here `ν`, the character of `quotientPair (n + 1)`, is the quotient of `untwistedLiftChar` at
 `j + n + 1` by that at `j`, for any `j`, and `ϑ` is replaced by the trivial twist if `z = true`
 (`triangleTwist`). -/
-lemma gridChar_mul_leftPairChar {P : Parameters} (D : Data P) (z : Bool) (ϑ : D.MFoldTwist)
+lemma gridChar_mul_leftPairChar (ϑ : D.MFoldTwist)
     {i n : ℕ} (hn : n + 1 ∈ D.LiftIndex) {p q r : Type} [Fintype p] [Fintype q] [Fintype r]
     (h_card : card p + card q = card r) (h_even : Even (card r)) :
     D.gridChar ϑ (!z) (n + i + 1) p * D.leftPairChar z ϑ i q =
@@ -165,7 +169,7 @@ rows of `k⁻¹` and the first columns of `k`, for invertible `k`, with values t
 constant times `lValueProd`, the product of the `|L(k, (ν * ϑ ^ (n + 1))⁻¹)| ^ 2` off the modulus
 for `k` from `1` to the block length `D.t - z.toNat`, times a power of the residue cardinalities at
 the modulus. -/
-lemma exists_squareLaw_triangleTransposedLift {P : Parameters} (D : Data P) (z : Bool) {i n : ℕ}
+lemma exists_squareLaw_triangleTransposedLift {i n : ℕ}
     (h_lt : i + (n + 1) < D.m) (hn : n + 1 ∈ D.LiftIndex)
     {Φ₀ : D.EdgePoly z n (n + 1)} {Φ₁ : D.EdgePoly z (n + 1) (n + 1 + 1)}
     (h_pair₀ : D.IsLeftPair z i n Φ₀) (h_pair₁ : D.IsLeftPair z i (n + 1) Φ₁)
@@ -216,7 +220,7 @@ the transposed lift with datum `Ψ` followed by the lift, weighted by the group 
 `nextDatum Ψ`, weighted by `triangleGLCard z ϑ (n + 2)`. The factor is `conj (β ϑ)⁻¹`, which is `0`
 where `β ϑ = 0`. For `z = false`, `‖β ϑ‖²` is the square of `quotientRatio`, a product of ratios of
 Hecke values, times a constant and a fixed power of the norm of the modulus Q of `ϑ`. -/
-theorem exists_triangleLift_triangleTransposedLift_comm {P : Parameters} (D : Data P) (z : Bool)
+theorem exists_triangleLift_triangleTransposedLift_comm
     {i n : ℕ} (h_lt : i + (n + 1) < D.m) {Φ₀ : D.EdgePoly z n (n + 1)}
     {Φ₁ : D.EdgePoly z (n + 1) (n + 1 + 1)} (h_pair₀ : D.IsLeftPair z i n Φ₀)
     (h_pair₁ : D.IsLeftPair z i (n + 1) Φ₁) :
@@ -252,6 +256,8 @@ theorem exists_triangleLift_triangleTransposedLift_comm {P : Parameters} (D : Da
           hc_norm ϑ
     rw [RCLike.norm_conj, norm_div, div_pow, h_norm, div_mul_eq_mul_div]
 
+end
+
 /-- The square law for point data in the square with reversed pairs of the triangle `z = false` (the
 twisted one), for `i + n + 1 < D.m`. The reversed lifts `triangleReversedLift` go from `(i + 1, j)`
 to `(i, j + 1)` and are formed with polynomials `Φ₀`, `Φ₁` that make edges along the reversed pairs
@@ -262,7 +268,7 @@ two composites from `(i + 1, n)` to `(i, n + 2)`, each edge having as datum the 
 of a block of the matrix `ξ` or `η`. These functions `A ξ`, `B η` satisfy `SquareLaw` with constant
 `κ / c`: both transform by `χ ϑ ∘ det`, and `∑ g B = κ / c * ∑ f A` for all functions `f`, `g`
 matched by `χ ϑ` (`AreMatched`). Here `‖c‖ ^ 2` does not depend on `ϑ`. -/
-lemma exists_squareLaw_triangleReversedLift {P : Parameters} (D : Data P) {i n : ℕ}
+lemma exists_squareLaw_triangleReversedLift {i n : ℕ}
     (h_lt : i + (n + 1) < D.m) (hn : n + 1 ∈ D.LiftIndex)
     {Φ₀ : D.EdgePoly false (n + 1) n} {Φ₁ : D.EdgePoly false (n + 1 + 1) (n + 1)}
     (h_rev₀ : D.IsReversedPair false i n Φ₀) (h_rev₁ : D.IsReversedPair false i (n + 1) Φ₁)
@@ -298,16 +304,16 @@ lemma exists_squareLaw_triangleReversedLift {P : Parameters} (D : Data P) {i n :
   case chars =>
     intro ϑ p q _ _ h_card
     rw [inv_inv, ← add_assoc]
-    exact D.gridChar_mul_leftPairChar false ϑ hn (by simpa using h_card) (by grind)
+    exact D.gridChar_mul_leftPairChar false ϑ hn (by simpa using h_card) (by aesop)
   -- the two middle spaces have equal rank, so the product of `L`-values is empty
   have h_empty (S : Set (FinPlace D.E)) (ν : AutChar D.E) : lValueProd S ν 0 = 1 := by
     simp [lValueProd]
   simpa only [h_empty, mul_one] using! h_square
 
+variable {D} in
 /-- If `‖c ϑ‖ ^ 2` is the inverse of a fixed power of the number of elements of the residue ring of
 `triangleModulus false ϑ`, then `c` has modulus `1` in the sense of `HasAbsUpToNormPower`. -/
-lemma HasAbsUpToNormPower.of_norm_sq_mul_card_pow_eq_one {P : Parameters} {D : Data P}
-    {c : D.MFoldTwist → ℂ} {k : ℕ}
+lemma HasAbsUpToNormPower.of_norm_sq_mul_card_pow_eq_one {c : D.MFoldTwist → ℂ} {k : ℕ}
     (hc : ∀ ϑ : D.MFoldTwist, ‖c ϑ‖ ^ 2 * card (triangleModulus false ϑ).ResidueRing ^ k = 1) :
     D.HasAbsUpToNormPower c 1 := by
   refine .of_norm_sq_eq_mul_card_zpow 1 1 (-k) fun ϑ ↦ ?_
@@ -322,7 +328,7 @@ twisted one), for `i + n + 1 < D.m`, the number of lifts of the data `D`. The re
 `nextDatum Ψ` to the next column. The reversed lift followed by the lift is `γ ϑ` times the lift
 followed by the reversed lift, where `‖γ ϑ‖²` is a constant times a fixed power of the norm of the
 modulus Q of the twist `ϑ` (`HasAbsUpToNormPower γ 1`). -/
-theorem exists_triangleLift_triangleReversedLift_comm {P : Parameters} (D : Data P) {i n : ℕ}
+theorem exists_triangleLift_triangleReversedLift_comm {i n : ℕ}
     (h_lt : i + (n + 1) < D.m) {Φ₀ : D.EdgePoly false (n + 1) n}
     {Φ₁ : D.EdgePoly false (n + 1 + 1) (n + 1)} (h_rev₀ : D.IsReversedPair false i n Φ₀)
     (h_rev₁ : D.IsReversedPair false i (n + 1) Φ₁) :
@@ -362,7 +368,7 @@ theorem exists_triangleLift_triangleReversedLift_comm {P : Parameters} (D : Data
 
 /-- The scalar matrix `Modulus.flipScalar` of the modulus of the triangle, a central element of the
 finite adelic unitary group of a node in column `n`. Reversing a theta kernel translates by it. -/
-abbrev reversalScalar {P : Parameters} (D : Data P) (z : Bool) (ϑ : D.MFoldTwist) (n : ℕ) :
+abbrev reversalScalar (z : Bool) (ϑ : D.MFoldTwist) (n : ℕ) :
     Gf D.E (D.GridIndex z 0 n) :=
   (triangleModulus z ϑ).flipScalar (D.GridIndex z 0 n)
 
@@ -374,7 +380,7 @@ function on matrices modulo the modulus (`EdgeDatum`), and a polynomial `Φ` at 
 `fourierDatum Ψ`, the Fourier transform of the conjugate of `Ψ`, and with the signed transpose
 `flipPoly` of the conjugate of `Φ`, translated by the scalar matrix `reversalScalar`. Here `‖τ ϑ‖²`
 is a constant times a fixed power of the norm of the modulus Q of `ϑ`. -/
-lemma exists_conj_modKernel_leftPair_eq {P : Parameters} (D : Data P) (i n : ℕ) :
+lemma exists_conj_modKernel_leftPair_eq (i n : ℕ) :
     let V : Space D.E (D.GridIndex false 0 n) (D.gridSigns false (i + 1) 0 n) :=
       D.gridSpace (i + 1) false 0 n
     let W : Space D.E (D.GridIndex false 0 (n + 1)) (D.gridSigns false i 0 (n + 1)) :=
@@ -403,7 +409,7 @@ adjoint of `triangleTransposedLift` with `Φ` and datum `Ψ`, from forms at `(i,
 the scalar matrix `reversalScalar`, then `triangleReversedLift` with `Φ'` and `fourierDatum Ψ`, the
 Fourier transform of the conjugate of `Ψ`. Here `‖c ϑ‖²` is a constant times a fixed power of the
 norm of the modulus Q of the twist `ϑ`. -/
-lemma exists_inner_triangleTransposedLift_eq {P : Parameters} (D : Data P) {i n : ℕ}
+lemma exists_inner_triangleTransposedLift_eq {i n : ℕ}
     {Φ : D.EdgePoly false n (n + 1)} {Φ' : D.EdgePoly false (n + 1) n}
     (hΦ : D.IsLeftPair false i n Φ) (hΦ' : D.IsReversedPair false i n Φ') :
     ∃ c : D.MFoldTwist → ℂ, D.HasAbsUpToNormPower c 1 ∧
@@ -451,7 +457,7 @@ Right translation (`triangleRep`) by the inverse of the scalar matrix `reversalS
 `triangleReversedLift` with `Φ'` and `fourierDatum Ψ`, the Fourier transform of the conjugate of
 `Ψ`, is `c ϑ` times the adjoint of `triangleTransposedLift` with `Φ` and `Ψ`. Here `‖c ϑ‖²` is a
 constant times a fixed power of the norm of the modulus Q of the twist `ϑ`. -/
-lemma exists_inner_triangleReversedLift_eq {P : Parameters} (D : Data P) {i n : ℕ}
+lemma exists_inner_triangleReversedLift_eq {i n : ℕ}
     {Φ : D.EdgePoly false n (n + 1)} {Φ' : D.EdgePoly false (n + 1) n}
     (hΦ : D.IsLeftPair false i n Φ) (hΦ' : D.IsReversedPair false i n Φ') :
     ∃ c : D.MFoldTwist → ℂ, D.HasAbsUpToNormPower c 1 ∧
@@ -492,7 +498,7 @@ lemma exists_inner_triangleReversedLift_eq {P : Parameters} (D : Data P) {i n : 
 twist `ϑ`, from forms at the node `(i, n)` of the triangle `z` to forms at `(i, n + 1)`, commutes up
 to a scalar of absolute value `1` with the right translations (`triangleRep`) by the inverses of the
 scalar matrices `reversalScalar` in the finite adelic unitary groups of the two nodes. -/
-lemma exists_triangleLift_reversalScalar_eq {P : Parameters} (D : Data P) (z : Bool)
+lemma exists_triangleLift_reversalScalar_eq (z : Bool)
     (ϑ : D.MFoldTwist) {i n : ℕ} (h_lt : i + n < D.m) :
     ∃ η : ℂ, ‖η‖ = 1 ∧ ∀ y : D.TriangleForm z i n,
       D.triangleLift z ϑ i n (D.triangleRep z i n (D.reversalScalar z ϑ n)⁻¹ y) =
@@ -513,7 +519,7 @@ lemma exists_triangleLift_reversalScalar_eq {P : Parameters} (D : Data P) (z : B
 
 /-- For `i + n < D.m`, every form `x` at the node `(i, n + 1)` has an image `x'` at the node
 `(i, n)` under the adjoint of the lift `triangleLift`. -/
-lemma exists_inner_triangleLift_eq {P : Parameters} (D : Data P) (z : Bool) (ϑ : D.MFoldTwist)
+lemma exists_inner_triangleLift_eq (z : Bool) (ϑ : D.MFoldTwist)
     {i n : ℕ} (h_lt : i + n < D.m) (x : D.TriangleForm z i (n + 1)) :
     ∃ x' : D.TriangleForm z i n, ∀ y : D.TriangleForm z i n,
       ⟪D.triangleLift z ϑ i n y, x⟫ = ⟪y, x'⟫ := by
@@ -531,7 +537,7 @@ transposed lift of `x` with `nextDatum Ψ`, the extension of the datum `Ψ` to t
 apply the adjoint of `triangleLift` from `(i + 1, n)` to `(i + 1, n + 1)`. Up to a factor
 `conj (κ ϑ)` this is the transposed lift of `x'` with `Ψ`, where `‖κ ϑ‖²` is a constant times a
 fixed power of the norm of the modulus Q of the twist `ϑ` (`HasAbsUpToNormPower κ 1`). -/
-theorem exists_triangleTransposedLift_adjoint_comm {P : Parameters} (D : Data P) {i n : ℕ}
+theorem exists_triangleTransposedLift_adjoint_comm {i n : ℕ}
     (h_lt : i + (n + 1) < D.m) {Φ₀ : D.EdgePoly false n (n + 1)}
     {Φ₁ : D.EdgePoly false (n + 1) (n + 1 + 1)} (h_pair₀ : D.IsLeftPair false i n Φ₀)
     (h_pair₁ : D.IsLeftPair false i (n + 1) Φ₁) :
@@ -569,6 +575,69 @@ theorem exists_triangleTransposedLift_adjoint_comm {P : Parameters} (D : Data P)
       rw [h_shift, map_smul, inner_smul_right, h_ascent]
     _ = _ := by simp only [Pi.mul_apply, mul_assoc]
 
+/-- Let `triangleTransposedLift z ϑ i 0 Φ Ψ` be adjoint to `triangleLift z ϑ i 0` up to
+`formNegEquiv`. If the copy of `v` in row `i + 1` is the transposed lift of the lift of the copy of
+the base form `y` in row `i`, then `⟪v, x⟫ = ⟪a y, a x⟫` for `a = triangleFirstLift`, so `v` is a
+base form and `v = 0` only if `y = 0`. -/
+private lemma mem_triangleBase_of_eq_triangleTransposedLift
+    {z : Bool} {i : ℕ} (h : i < D.m) {ϑ : D.MFoldTwist} {Φ : D.EdgePoly z 0 (0 + 1)}
+    {Ψ : D.EdgeDatum z ϑ 0 (0 + 1)}
+    (h_adj : ∀ (y : D.TriangleForm z i 0) (x : D.TriangleForm z i 1),
+      ⟪x, D.triangleLift z ϑ i 0 y⟫ =
+        ⟪D.triangleTransposedLift z ϑ i 0 Φ Ψ x, formNegEquiv _ _ y⟫)
+    {y : D.triangleBase z} {v : D.TriangleForm z 0 0}
+    (hv : D.triangleNegEquiv z (i + 1) v =
+      D.triangleTransposedLift z ϑ i 0 Φ Ψ (D.triangleLift z ϑ i 0 (D.triangleEmbedding z i y))) :
+    v ∈ D.triangleBase z ∧ (v = 0 → y = 0) := by
+  have h_pair (x : D.TriangleForm z 0 0) :
+      ⟪v, x⟫ = ⟪D.triangleFirstLift z ϑ i y, D.triangleFirstLift z ϑ i x⟫ := by
+    rw [← (D.triangleNegEquiv z (i + 1)).inner_map_map, hv]
+    exact (h_adj (D.triangleNegEquiv z i x) _).symm
+  obtain ⟨C, h_lift⟩ := D.exists_hasSum_inner_triangleFirstLift z i h
+  obtain ⟨h_level, -⟩ := h_lift ϑ y
+  exact h_level v h_pair
+
+/-- If the descents `d ϑ i n` and `d ϑ i (n + 1)` are given by `triangleTransposedLift` at left
+pairs `Φ₁`, `Φ₂` and consecutive edge data `e ϑ` and `nextDatum (e ϑ)`, then the `(i, n)` square
+commutes up to a scalar `β` whose modulus for `z = false` is `D.quotientRatio`. -/
+private lemma exists_squareCommutes_triangle (z : Bool)
+    {d : D.MFoldTwist → ∀ i n : ℕ, D.TriangleForm z i (n + 1) →ₗ[ℂ] D.TriangleForm z (i + 1) n}
+    {i n : ℕ} (h : i + (n + 1) < D.m)
+    {Φ₁ : D.EdgePoly z n (n + 1)} {Φ₂ : D.EdgePoly z (n + 1) (n + 1 + 1)}
+    (hΦ₁ : D.IsLeftPair z i n Φ₁) (hΦ₂ : D.IsLeftPair z i (n + 1) Φ₂)
+    (e : ∀ ϑ : D.MFoldTwist, D.EdgeDatum z ϑ n (n + 1))
+    (hd₁ : ∀ ϑ : D.MFoldTwist, d ϑ i n = D.triangleTransposedLift z ϑ i n Φ₁ (e ϑ))
+    (hd₂ : ∀ ϑ : D.MFoldTwist,
+      d ϑ i (n + 1) = D.triangleTransposedLift z ϑ i (n + 1) Φ₂ (nextDatum (e ϑ))) :
+    ∃ β : D.MFoldTwist → ℂ,
+      SquareCommutes (fun ϑ n ↦ (D.triangleGLCard z ϑ n : ℝ)) (D.triangleLift z) d i n β ∧
+      (z = false → D.HasAbsUpToNormPower β (D.quotientRatio (i + 1) (i + 1 + n + 1))) := by
+  obtain ⟨β, h_comm, hβ⟩ := D.exists_triangleLift_triangleTransposedLift_comm z h hΦ₁ hΦ₂
+  refine ⟨β, squareCommutes_iff.2 (fun ϑ y ↦ ext_inner_left ℂ fun x ↦ ?_), hβ⟩
+  rw [hd₁ ϑ, hd₂ ϑ, inner_smul_right, inner_smul_right, div_eq_inv_mul, ← map_inv₀]
+  simpa only [RCLike.ofReal_natCast] using! h_comm ϑ (e ϑ) y x
+
+/-- For `z = false`, if the descents `d ϑ i n` and `d ϑ i (n + 1)` are given by
+`triangleTransposedLift` at left pairs `Φ₁`, `Φ₂` and consecutive edge data `e ϑ` and
+`nextDatum (e ϑ)`, then the `(i, n)` square satisfies the adjoint commutation relation up to a
+constant `κ` of modulus `1` in the sense of `HasAbsUpToNormPower`. -/
+private lemma exists_squareAdjoint_triangle
+    {d : D.MFoldTwist → ∀ i n : ℕ,
+      D.TriangleForm false i (n + 1) →ₗ[ℂ] D.TriangleForm false (i + 1) n}
+    {i n : ℕ} (h : i + (n + 1) < D.m)
+    {Φ₁ : D.EdgePoly false n (n + 1)} {Φ₂ : D.EdgePoly false (n + 1) (n + 1 + 1)}
+    (hΦ₁ : D.IsLeftPair false i n Φ₁) (hΦ₂ : D.IsLeftPair false i (n + 1) Φ₂)
+    (e : ∀ ϑ : D.MFoldTwist, D.EdgeDatum false ϑ n (n + 1))
+    (hd₁ : ∀ ϑ : D.MFoldTwist, d ϑ i n = D.triangleTransposedLift false ϑ i n Φ₁ (e ϑ))
+    (hd₂ : ∀ ϑ : D.MFoldTwist,
+      d ϑ i (n + 1) = D.triangleTransposedLift false ϑ i (n + 1) Φ₂ (nextDatum (e ϑ))) :
+    ∃ κ : D.MFoldTwist → ℂ, D.HasAbsUpToNormPower κ 1 ∧
+      SquareAdjoint (D.triangleLift false) d i n κ := by
+  obtain ⟨κ, hκ, h_adj⟩ := D.exists_triangleTransposedLift_adjoint_comm h hΦ₁ hΦ₂
+  refine ⟨κ, hκ, squareAdjoint_iff.2 fun ϑ x ↦ ?_⟩
+  obtain ⟨x', hx'⟩ := D.exists_inner_triangleLift_eq false ϑ h x
+  exact ⟨x', hx', by simpa only [hd₁ ϑ, hd₂ ϑ] using h_adj ϑ (e ϑ) x x' hx'⟩
+
 /-- There are linear maps `d`, the descents, from `(i, n + 1)` to `(i + 1, n)` with the following
 properties. With the theta lifts `triangleLift` from `(i, n)` to `(i, n + 1)`, the group orders
 `triangleGLCard` as weights and the embeddings `triangleEmbedding` at `(i, 0)` of the forms at
@@ -579,7 +648,7 @@ descent, and their composite maps the copy in row `i` injectively to that in row
 in the sense of `HasAbsUpToNormPower`, and the descent of the adjoint image of a form under the
 upper lift is a multiple of the adjoint image of its descent under the lower lift, by a constant of
 modulus `1` in the sense of `HasAbsUpToNormPower`. -/
-theorem exists_isTriangle {P : Parameters} (D : Data P) (z : Bool) :
+theorem exists_isTriangle (z : Bool) :
     ∃ d : D.MFoldTwist → ∀ i n : ℕ, D.TriangleForm z i (n + 1) →ₗ[ℂ] D.TriangleForm z (i + 1) n,
       TauCeti.IsArrowTriangle D.m (fun ϑ n ↦ (D.triangleGLCard z ϑ n : ℝ))
         (D.triangleLift z) d (D.triangleEmbedding z) ∧
@@ -603,31 +672,13 @@ theorem exists_isTriangle {P : Parameters} (D : Data P) (z : Bool) :
   let d (ϑ : D.MFoldTwist) (i n : ℕ) : D.TriangleForm z i (n + 1) →ₗ[ℂ] D.TriangleForm z (i + 1)
     n :=
     D.triangleTransposedLift z ϑ i n (Φ i n) (e ϑ i n)
-  -- the first commutation relation
+  -- the first commutation relation; the datum `e ϑ i (n + 1)` is by definition
+  -- `nextDatum (e ϑ i n)`
   have h_square (i n : ℕ) (h : i + (n + 1) < D.m) : ∃ β : D.MFoldTwist → ℂ,
       SquareCommutes (fun ϑ n ↦ (D.triangleGLCard z ϑ n : ℝ)) (D.triangleLift z) d i n β ∧
-      (z = false → D.HasAbsUpToNormPower β (D.quotientRatio (i + 1) (i + 1 + n + 1))) := by
-    obtain ⟨β, h_comm, hβ⟩ :=
-      D.exists_triangleLift_triangleTransposedLift_comm z h (h_left_pair i n h.le)
-        (h_left_pair i (n + 1) h)
-    refine ⟨β, squareCommutes_iff.2 (fun ϑ y ↦ ext_inner_left ℂ fun x ↦ ?_), hβ⟩
-    rw [inner_smul_right, inner_smul_right, div_eq_inv_mul, ← map_inv₀]
-    -- the datum `e ϑ i (n + 1)` is by definition `nextDatum (e ϑ i n)`
-    simpa only [RCLike.ofReal_natCast] using! h_comm ϑ (e ϑ i n) y x
-  -- With a = `triangleFirstLift`, let v be the form whose copy is d (a y). Then
-  -- ⟪v, x⟫ = ⟪a y, a x⟫, which gives the level of v and the injectivity.
-  have h_base (i : ℕ) (h : i < D.m) (ϑ : D.MFoldTwist) (y : D.triangleBase z)
-    (v : D.TriangleForm z 0 0)
-      (hv : D.triangleNegEquiv z (i + 1) v = d ϑ i 0
-        (D.triangleLift z ϑ i 0 (D.triangleEmbedding z i y))) :
-      v ∈ D.triangleBase z ∧ (v = 0 → y = 0) := by
-    have h_pair (x : D.TriangleForm z 0 0) :
-        ⟪v, x⟫ = ⟪D.triangleFirstLift z ϑ i y, D.triangleFirstLift z ϑ i x⟫ := by
-      rw [← (D.triangleNegEquiv z (i + 1)).inner_map_map, hv]
-      exact (h_adjoint i h ϑ (D.triangleNegEquiv z i x) _).symm
-    obtain ⟨C, h_lift⟩ := D.exists_hasSum_inner_triangleFirstLift z i h
-    obtain ⟨h_level, -⟩ := h_lift ϑ y
-    exact h_level v h_pair
+      (z = false → D.HasAbsUpToNormPower β (D.quotientRatio (i + 1) (i + 1 + n + 1))) :=
+    D.exists_squareCommutes_triangle z h (h_left_pair i n h.le) (h_left_pair i (n + 1) h)
+      (fun ϑ ↦ e ϑ i n) (fun _ ↦ rfl) (fun _ ↦ rfl)
   -- Nonzero weights, commuting squares, adjointness, return to the base and injectivity.
   refine ⟨d, ⟨fun ϑ n ↦ by exact_mod_cast (NeZero.ne (D.triangleGLCard z ϑ n)),
     fun i n h ↦ ?_, fun i h ϑ y ↦ ?_, fun i h ϑ y ↦ ?_, fun i h ϑ y hy ↦ ?_⟩, ?_⟩
@@ -637,21 +688,18 @@ theorem exists_isTriangle {P : Parameters} (D : Data P) (z : Bool) :
     exact h_adjoint i h ϑ (D.triangleEmbedding z i y)
   · obtain ⟨v, hv⟩ := (D.triangleNegEquiv z (i + 1)).surjective
       (d ϑ i 0 (D.triangleLift z ϑ i 0 (D.triangleEmbedding z i y)))
-    obtain ⟨hv_mem, -⟩ := h_base i h ϑ y v hv
+    obtain ⟨hv_mem, -⟩ := mem_triangleBase_of_eq_triangleTransposedLift D h (h_adjoint i h ϑ) hv
     exact ⟨⟨v, hv_mem⟩, hv⟩
-  · obtain ⟨-, h_inj⟩ := h_base i h ϑ y 0 (by rw [hy, map_zero])
+  · obtain ⟨-, h_inj⟩ := mem_triangleBase_of_eq_triangleTransposedLift D h (h_adjoint i h ϑ)
+      (by rw [hy, map_zero] : D.triangleNegEquiv z (i + 1) 0 = d ϑ i 0 (D.triangleLift z ϑ i 0 _))
     exact h_inj rfl
   · rintro rfl
     refine ⟨.one, .mul, fun i n h ↦ ?_, fun i n h ↦ ?_⟩
     · obtain ⟨β, h_comm, hβ⟩ := h_square i n h
       exact ⟨β, hβ rfl, h_comm⟩
-    · -- the second commutation relation
-      obtain ⟨κ, hκ, h_adj⟩ :=
-        D.exists_triangleTransposedLift_adjoint_comm h (h_left_pair i n h.le)
-          (h_left_pair i (n + 1) h)
-      refine ⟨κ, hκ, squareAdjoint_iff.2 fun ϑ x ↦ ?_⟩
-      obtain ⟨x', hx'⟩ := D.exists_inner_triangleLift_eq false ϑ h x
-      exact ⟨x', hx', h_adj ϑ (e ϑ i n) x x' hx'⟩
+    · -- the second commutation relation; `e ϑ i (n + 1)` is by definition `nextDatum (e ϑ i n)`
+      exact D.exists_squareAdjoint_triangle h (h_left_pair i n h.le) (h_left_pair i (n + 1) h)
+        (fun ϑ ↦ e ϑ i n) (fun _ ↦ rfl) (fun _ ↦ rfl)
 
 end Data
 
@@ -663,10 +711,12 @@ namespace New.Data
 
 open Finset Fintype Exchange Subgroup LevelPlaces TauCeti.ArrowTriangle
 
+variable {P : Parameters} (D : Data P)
+
 /-- The index set `D.Y 1` has two blocks: `blockNumber 1` is `0` on `RowIndex` and `1` on `Fin D.t`.
 In `GL (D.Y 1)` over a commutative ring, the group of block upper triangular matrices (`parabolic`)
 has the same index as the opposite parabolic `rangeParabolic` of the first block. -/
-lemma index_rangeParabolic_inl_eq {P : Parameters} (D : Data P) (R : Type) [CommRing R] :
+lemma index_rangeParabolic_inl_eq (R : Type) [CommRing R] :
     (rangeParabolic (R := R) (.inl : D.RowIndex ↪ D.Y 1)).index =
       (parabolic (R := R) (blockNumber (R := D.RowIndex) (T := Fin D.t) 1)).index := by
   rw [index_rangeParabolic]
@@ -678,19 +728,19 @@ lemma index_rangeParabolic_inl_eq {P : Parameters} (D : Data P) (R : Type) [Comm
 /-- The index of the level `New.Data.lastLevel` ϑ in K₀ is the product of the orders of the full
 `GL (D.Y D.m)` over the residue fields at the chosen places and of the indices of the block upper
 triangular groups over the residue fields at the places of ϑ. -/
-lemma stdLevelIndex_lastLevel_eq_prod {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist) :
+lemma stdLevelIndex_lastLevel_eq_prod (ϑ : D.MFoldTwist) :
     stdLevelIndex (D.lastLevel ϑ) =
       (∏ i : (D.levelPlaces ϑ).ChosenIndex,
           Nat.card (GL (D.Y D.m) (ResField ((D.levelPlaces ϑ).chosenPlace i)))) *
         ∏ w : (D.levelPlaces ϑ).TwistIndex,
           (parabolic (R := ResField ((D.levelPlaces ϑ).twistPlace w))
             (blockNumber (R := D.RowIndex) (T := Fin D.t) D.m)).index := by
-  simp +instances [lastResidueLevel, relIndex_levelOf, Seesaw.index_pi_univ, placeAt,
+  simp +instances [lastResidueLevel, relIndex_levelOf, TauCeti.subgroup_index_pi_univ, placeAt,
     -Nat.card_eq_fintype_card]
 
 /-- The weight `triangleGLCard false ϑ n` is the product of the orders of the general linear group
 of the node `(0, n)` over the residue fields at the chosen places and at the places of ϑ. -/
-lemma triangleGLCard_false_eq_prod {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist) (n : ℕ) :
+lemma triangleGLCard_false_eq_prod (ϑ : D.MFoldTwist) (n : ℕ) :
     D.triangleGLCard false ϑ n =
       (∏ i : (D.levelPlaces ϑ).ChosenIndex,
           Nat.card (GL (D.GridIndex false 0 n) (ResField ((D.levelPlaces ϑ).chosenPlace i)))) *
@@ -709,7 +759,7 @@ N_n = `triangleGLCard false ϑ n` is the order of a general linear group over a 
 denominator is not zero. The number δ(ϑ) is the `gramFactor` of `descentPair ϑ 1`, a pair of spaces
 W and V of ranks r and r + t: the index in K₀ of the level `DescentPair.levelGroup` on V, times
 |GL_r| modulo Q and N(Q)^(tr), over |GL_r| modulo the prime divisors `chosenPlace` of `D.piM`. -/
-lemma exists_stdLevelIndex_lastLevel_eq {P : Parameters} (D : Data P) :
+lemma exists_stdLevelIndex_lastLevel_eq :
     ∃ (C : ℂ) (k : ℤ), ∀ ϑ : D.MFoldTwist,
       (stdLevelIndex (D.lastLevel ϑ) : ℂ) =
         C * Fintype.card (D.twistModulus ϑ 0).ResidueRing ^ k * (D.descentPair ϑ 1).gramFactor ^ D.m
@@ -745,13 +795,24 @@ lemma exists_stdLevelIndex_lastLevel_eq {P : Parameters} (D : Data P) :
   simp +instances [κ, index_rangeParabolic_inl_eq, no_places, ← card_GL_eq 1, ← card_GL_eq D.m,
     DescentPair.gramFactor, descentPair, DescentPair.rankDiff, descentResidueLevel,
     card_levelModulus_residueRing, card_ResField, relIndex_levelOf, Nat.card_pi,
-      Seesaw.index_pi_univ,
+      TauCeti.subgroup_index_pi_univ,
     div_pow, prod_eq_zero_iff, zpow_sub₀, zpow_add₀, zpow_mul, prod_pow,
     -Nat.card_eq_fintype_card, prod_mul_distrib, IsDedekindDomain.HeightOneSpectrum.ne_bot]
   field_simp [prod_eq_zero_iff, NeZero.ne, index_ne_zero_of_finite,
     IsDedekindDomain.HeightOneSpectrum.ne_bot]
   -- The factors at the chosen places for `ϑ` and for the trivial twist agree by definition.
   ring!
+
+/-- On forms `f` of level `J_M` on `Y₀`, the chain of theta lifts `lowerChainUpTo ϑ D.m f` agrees
+with `weightedChain` using the level-group orders `triangleGLCard` as weights. -/
+lemma lowerChainUpTo_eq_weightedChain (ϑ : D.MFoldTwist)
+    (f : D.principalForms (D.spaceY 0)) :
+    D.lowerChainUpTo ϑ D.m f =
+      weightedChain (fun ϑ n ↦ (D.triangleGLCard false ϑ n : ℝ))
+        (D.triangleLift false) ϑ 0 D.m f.val := by
+  simp +unfoldPartialApp [liftY, lowerChainUpTo, Exchange.weightedChain_eq_compUpTo,
+    ← LevelPlaces.card_GL_levelModulus]
+  rfl
 
 /-- Let m = `D.m` be the number of lifts of the data `D`, let ϑ be an m-fold twist, and let x, y be
 forms on Y₀ = `spaceY 0` fixed by J_M, the principal level at the prime divisors of `D.piM`
@@ -760,7 +821,7 @@ definite space Y_m, and their inner product, a sum over the classes of the level
 [K₀ : J]·d·⟨u x, u y⟩. Here J = `lastLevel ϑ`, [K₀ : J] = `stdLevelIndex J`, d is the dimension of
 the weight on Y_m with column counts `columnsY`, the cardinality of `WeylIndex`, and u is the chain
 of m lifts Y₀ → Y_m of the triangle, each multiplied by its weight `triangleGLCard`. -/
-lemma inner_lowerChainAtLevel {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist)
+lemma inner_lowerChainAtLevel (ϑ : D.MFoldTwist)
     (x y : D.principalForms (D.spaceY 0)) :
     let u : D.TriangleForm false 0 0 →ₗ[ℂ] D.TriangleForm false 0 D.m :=
       weightedChain (fun ϑ n ↦ (D.triangleGLCard false ϑ n : ℝ)) (D.triangleLift false) ϑ 0 D.m
@@ -774,9 +835,8 @@ lemma inner_lowerChainAtLevel {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist)
   -- weights of the lifts, indices of principal levels, are the orders `D.triangleGLCard false ϑ`.
   have h_chain (v : D.principalForms (D.spaceY 0)) :
       ofAlgForm (D.paramY D.m) (D.signsY D.m) (D.lowerChainAtLevel ϑ v).val = (u v.val).val := by
-    simpa [u, weightedChain_eq_compUpTo, triangleGLCard, triangleModulus,
-      LevelPlaces.card_GL_levelModulus]
-      using! Space.ofAlgForm_toAlgForm D.isHCParam_paramY _
+    exact (Space.ofAlgForm_toAlgForm D.isHCParam_paramY (D.lowerChainUpTo ϑ D.m v)).trans
+      (congrArg Subtype.val (D.lowerChainUpTo_eq_weightedChain ϑ v))
   simp_rw [h_chain, Space.inner_eq_petersson]
   -- `stdLevelIndex` is by definition the relative index of the level in K₀
   rfl
@@ -784,7 +844,7 @@ lemma inner_lowerChainAtLevel {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist)
 /-- For every m-fold twist ϑ, the chain ι_ϑ (`New.Data.lowerChainAtLevel`) from forms of level J_M
 on U(Y₀) to forms of level `New.Data.lastLevel` ϑ on U(Y_m) is injective. -/
 @[simp]
-lemma lowerChainAtLevel_injective {P : Parameters} (D : Data P) (ϑ : D.MFoldTwist) :
+lemma lowerChainAtLevel_injective (ϑ : D.MFoldTwist) :
     Function.Injective (D.lowerChainAtLevel ϑ) := by
   -- If `D.lowerChainAtLevel ϑ y = 0`, the chain of lifts of `y` vanishes
   -- (`inner_lowerChainAtLevel`); chains are injective.

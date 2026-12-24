@@ -1,8 +1,10 @@
 module
 
 public import Mathlib.LinearAlgebra.ExteriorAlgebra.Basis
+public import TauCeti.LinearAlgebra.ExteriorAlgebra.Semilinear.Basic
 import Mathlib.RingTheory.RegularLocalRing.Defs
 import Mathlib.RingTheory.SimpleRing.Principal
+import TauCeti.Algebra.Group.Pi.Lemmas
 public import Lib.Cohomology.Hodge.CupProduct
 public import Lib.General.Geometry.EtaleCharts
 
@@ -54,34 +56,21 @@ variable {T T' M M' : Type} [CommRing T] [CommRing T'] [AddCommGroup M] [AddComm
 
 /-! ### Semilinear maps on exterior algebras -/
 
-/-- A ring homomorphism out of an exterior algebra is determined by its values on scalars
-and on the degree-one generators. -/
-lemma exteriorRingHom_ext {S : Type*} [Semiring S] {f g : ExteriorAlgebra T M →+* S}
-    (h_scalar : ∀ r, f (algebraMap T _ r) = g (algebraMap T _ r))
-    (h_generator : ∀ v, f (ι T v) = g (ι T v)) : f = g := by
-  refine RingHom.ext fun x ↦ ?_
-  induction x using ExteriorAlgebra.induction <;> simp_all
-
 /-- For a ring map a: T → T' and an a-semilinear map m: M → M', the ring homomorphism ⋀_T M →
 ⋀_{T'} M' extending a and m. -/
 def exteriorMap : ExteriorAlgebra T M →+* ExteriorAlgebra T' M' :=
-  -- View the target as a `T`-algebra through `a`; then `ι ∘ m` is `T`-linear with squares zero.
-  letI := Algebra.compHom (ExteriorAlgebra T' M') a
-  (ExteriorAlgebra.lift T ⟨⟨(ι T' ∘ₛₗ m).toAddHom, (ι T' ∘ₛₗ m).map_smul'⟩, by simp⟩).toRingHom
+  ExteriorAlgebra.semilinearMap m
 
 /-- The map `exteriorMap m` sends the degree-one generator `ι x` to `ι (m x)`. -/
 @[simp]
-lemma exteriorMap_iota (x : M) : exteriorMap m (ι T x) = ι T' (m x) := by
-  simp [exteriorMap]
+lemma exteriorMap_iota (x : M) : exteriorMap m (ι T x) = ι T' (m x) :=
+  ExteriorAlgebra.semilinearMap_ι m x
 
 /-- The map `exteriorMap m` is semilinear over `a`: it sends `r • x` to `a r • exteriorMap m x`. -/
 @[simp]
 lemma exteriorMap_smul (r : T) (x : ExteriorAlgebra T M) :
-    exteriorMap m (r • x) = a r • exteriorMap m x := by
-  -- `exteriorMap m` is `T`-linear for the action of `T` on the target through `a`, and that
-  -- action of `r` is the action of `a r`.
-  let : Algebra T (ExteriorAlgebra T' M') := Algebra.compHom (ExteriorAlgebra T' M') a
-  exact map_smul (ExteriorAlgebra.lift T _) r x
+    exteriorMap m (r • x) = a r • exteriorMap m x :=
+  ExteriorAlgebra.semilinearMap_smul m r x
 
 /-- The map `exteriorMap m` sends the wedge `ιMulti v` of `d` vectors `v i` in `M` to the wedge of
 their images `m (v i)`. -/
@@ -114,17 +103,25 @@ abbrev HodgeTest.withIndex : CommAlg k ⥤ HodgeTest k where
   obj A := ⟨A, ι⟩
   map a := ⟨a, { toFun x := a ∘ x, map_add' := by simp, map_smul' := by aesop }⟩
 
-variable {ι} {A B : CommAlg k} (f : A ⟶ B) (a) (v : ι → M')
+variable {ι} {A B : CommAlg k} (f : A ⟶ B)
 
-/-- For a ring map a: T → T' and vectors v_i in M', the a-semilinear map T^ι → M', (t_i) ↦ Σ
-a(t_i) v_i. -/
-def semilinearOfBasis : (ι → T) →ₛₗ[a] M' :=
-  ∑ i : ι, LinearMap.toSpanSingleton T' M' (v i) ∘ₛₗ a.toSemilinearMap ∘ₛₗ LinearMap.proj i
+section
 
-/-- The map `semilinearOfBasis a v` sends the `i`-th standard basis vector to `v i`. -/
+variable {α R S N : Type*} [Fintype α] [Semiring R] [Semiring S] [AddCommMonoid N] [Module S N]
+  (g : R →+* S) (w : α → N)
+
+/-- For a ring map `g : R →+* S` and vectors `w_i` in an `S`-module `N`, the `g`-semilinear map
+`R^α → N`, `(r_i) ↦ Σ g(r_i) w_i`. -/
+def semilinearOfBasis : (α → R) →ₛₗ[g] N :=
+  ∑ i : α, LinearMap.toSpanSingleton S N (w i) ∘ₛₗ g.toSemilinearMap ∘ₛₗ LinearMap.proj i
+
+/-- The map `semilinearOfBasis g w` sends the `i`-th standard basis vector to `w i`. -/
 @[simp]
-lemma semilinearOfBasis_single (i : ι) : semilinearOfBasis a v (single i 1) = v i := by
+lemma semilinearOfBasis_single [DecidableEq α] (i : α) :
+    semilinearOfBasis g w (single i 1) = w i := by
   simp [semilinearOfBasis, single_apply]
+
+end
 
 /-- The functor sending a pair (A, M) to the square-zero extension A ⊕ M, as a k-algebra. -/
 def HodgeTest.sqZeroExt : HodgeTest k ⥤ CommAlg k where
@@ -158,15 +155,6 @@ def HodgeTest.sqZeroExt : HodgeTest k ⥤ CommAlg k where
             simp only [Algebra.algebraMap_eq_smul_one, fst_smul, snd_smul, fst_one, snd_one,
               _root_.map_smul, map_one, smul_zero, map_zero, fst_mk, snd_mk] }
 
-/-- Two algebra maps out of the exterior algebra ⋀_A A^ι of a pair (A, A^ι) are equal if they
-agree on scalars and on the degree-one generators. -/
-private lemma exteriorHom_ext {X : HodgeTest k} {Y : AlgCat k}
-    {f g : AlgCat.of k (ExteriorAlgebra X.baseAlg (X.Index → X.baseAlg)) ⟶ Y}
-    (hT : ∀ r, f (algebraMap X.baseAlg _ r) = g (algebraMap X.baseAlg _ r))
-    (hM : ∀ v, f (ExteriorAlgebra.ι X.baseAlg v) = g (ExteriorAlgebra.ι X.baseAlg v)) : f = g := by
-  apply AlgCat.hom_ext
-  exact AlgHom.toRingHom_injective (exteriorRingHom_ext hT hM)
-
 /-- The functor sending a pair (A, M) to the exterior algebra ⋀_A M, as a k-algebra. -/
 def exteriorAlg : HodgeTest k ⥤ AlgCat k where
   obj X := AlgCat.of k (ExteriorAlgebra X.baseAlg (X.Index → X.baseAlg))
@@ -176,17 +164,21 @@ def exteriorAlg : HodgeTest k ⥤ AlgCat k where
         simpa only [algebraMap_smul, RingHom.coe_coe, AlgHom.commutes] using
           exteriorMap_smul f.2 (algebraMap k _ r) x
   map_id _ := by
-    apply exteriorHom_ext <;> intro x <;>
-      simp only [ConcreteCategory.hom_ofHom, Algebra.algebraMap_eq_smul_one, AlgHom.coe_mk',
-        exteriorMap_smul, exteriorMap_iota, RingHom.coe_coe, map_one, AlgCat.hom_id, AlgHom.coe_id,
-        id_eq]
-    all_goals rfl
+    apply AlgCat.hom_ext
+    exact AlgHom.toRingHom_injective ExteriorAlgebra.semilinearMap_id
   map_comp _ _ := by
-    apply exteriorHom_ext <;> intro x <;>
-      simp only [ConcreteCategory.hom_ofHom, Algebra.algebraMap_eq_smul_one, AlgHom.coe_mk',
-        exteriorMap_smul, exteriorMap_iota, RingHom.coe_coe, map_one, AlgCat.hom_comp,
-        AlgHom.coe_comp, Function.comp_apply]
-    all_goals rfl
+    apply AlgCat.hom_ext
+    exact AlgHom.toRingHom_injective <|
+      ExteriorAlgebra.ringHom_ext
+        (fun _ ↦ by
+          simp only [AlgCat.hom_comp, AlgHom.coe_comp, AlgHom.coe_toRingHom, AlgCat.hom_ofHom,
+            AlgHom.coe_mk', Function.comp_apply, exteriorMap,
+            ExteriorAlgebra.semilinearMap_algebraMap]
+          rfl)
+        (fun _ ↦ by
+          simp only [AlgCat.hom_comp, AlgHom.coe_comp, AlgHom.coe_toRingHom, AlgCat.hom_ofHom,
+            AlgHom.coe_mk', Function.comp_apply, exteriorMap, ExteriorAlgebra.semilinearMap_ι]
+          rfl)
 
 /-- The functor (A, M) ↦ ⋀_A M with values in abelian groups: the coefficient of Hodge
 cohomology. -/
@@ -232,8 +224,7 @@ standard basis vector of A^ι to the corresponding one of B^ι. -/
 private lemma HodgeTest.withIndex_map_snd_single (i : ι) :
     ((withIndex ι).map f).2 (single i 1) = single i 1 := by
   change f ∘ single i 1 = single i 1
-  exact (Pi.single_op (fun _ ↦ f) (fun _ ↦ map_zero f.hom) i 1).symm.trans
-    (congrArg (single i) (map_one f.hom))
+  rw [TauCeti.map_comp_single f.hom, map_one]
 
 /-- Let f : A → B be a map of k-algebras and x a form in ⋀_A A^ι. Under the map ⋀_A A^ι → ⋀_B B^ι
 induced by f, the coordinate at a set s of indices in the basis of wedge products of standard basis
@@ -301,12 +292,37 @@ A ⊕ M. -/
 abbrev HodgeH.scale : HodgeH N q →+ HodgeH N q :=
   H.map hodgeCoeff (HodgeTest.scaleModule t (HodgeTest.sqZeroExt ⋙ N)) q
 
+namespace HodgeTest
+
+section Away
+
+variable (g : A) (h_loc : (Submonoid.powers g).IsLocalizationMap f) (Z : HodgeTest k)
+
+include h_loc
+
+/-- Let `f : A → B` be a localisation of `k`-algebras at the powers of `g`. Then a morphism of
+pairs out of `(B, B^ι)` is determined by its composite with the morphism `(A, A^ι) → (B, B^ι)`
+induced by `f`. -/
+private lemma injective_withIndex_map_comp_of_away :
+    Injective fun y : (withIndex ι).obj B ⟶ Z ↦ (withIndex ι).map f ≫ y := by
+  let : Algebra A B := f.hom.toAlgebra
+  have : Away g B := ⟨h_loc⟩
+  intro y y' h_eq
+  refine hom_ext ?_ fun i ↦ ?_
+  · -- The algebra maps agree after the localisation map `f`, hence everywhere.
+    have h_fst : f ≫ y.1 = f ≫ y'.1 := congrArg Sigma.fst h_eq
+    exact Hom.ext (algHom_ext (.powers g) (congrArg Hom.hom h_fst))
+  · -- On the basis vectors, which `f` sends to basis vectors.
+    have h_snd : ((withIndex ι).map f ≫ y).2 (single i 1) =
+        ((withIndex ι).map f ≫ y').2 (single i 1) :=
+      congrArg (fun h : (withIndex ι).obj A ⟶ Z ↦ h.2 (single i 1)) h_eq
+    rwa [comp_snd_apply, comp_snd_apply, withIndex_map_snd_single f i] at h_snd
+
 /-- Objects of `HodgeTest k` are pairs (A, A^ι): a commutative k-algebra A with the free module on a
 finite index set ι, and `withIndex ι` sends A to (A, A^ι). Let f : A → B be a map of k-algebras that
 is a localisation at the powers of g. Then any morphism of pairs φ : (A, A^ι) → Z whose algebra map
 φ.1 sends g to a unit factors uniquely through the morphism (A, A^ι) → (B, B^ι) induced by f. -/
-lemma HodgeTest.existsUnique_lift_away (g : A) (h_loc : (Submonoid.powers g).IsLocalizationMap f)
-    (Z : HodgeTest k) (φ : (withIndex ι).obj A ⟶ Z) (hg : IsUnit (φ.1 g)) :
+lemma existsUnique_lift_away (φ : (withIndex ι).obj A ⟶ Z) (hg : IsUnit (φ.1 g)) :
     ∃! y : (withIndex ι).obj B ⟶ Z, (withIndex ι).map f ≫ y = φ := by
   -- A morphism out of `(B, B^ι)` is an algebra map with the images of the basis vectors. The
   -- algebra map is fixed by the universal property of the localisation, and `f` preserves the
@@ -321,18 +337,12 @@ lemma HodgeTest.existsUnique_lift_away (g : A) (h_loc : (Submonoid.powers g).IsL
     hom_ext (Hom.ext (AlgHom.ext fun x ↦ Away.lift_eq (S := B) g hg x)) fun i ↦ by
       rw [comp_snd_apply, withIndex_map_snd_single f i]
       exact semilinearOfBasis_single _ _ i
-  have h_injective : Injective fun y : (withIndex ι).obj B ⟶ Z ↦ (withIndex ι).map f ≫ y := by
-    intro y y' h_eq
-    refine hom_ext ?_ fun i ↦ ?_
-    · -- The algebra maps agree after the localisation map `f`, hence everywhere.
-      have h_fst : f ≫ y.1 = f ≫ y'.1 := congrArg Sigma.fst h_eq
-      exact Hom.ext (algHom_ext (.powers g) (congrArg Hom.hom h_fst))
-    · -- On the basis vectors, which `f` sends to basis vectors.
-      have h_snd : ((withIndex ι).map f ≫ y).2 (single i 1) =
-          ((withIndex ι).map f ≫ y').2 (single i 1) :=
-        congrArg (fun h : (withIndex ι).obj A ⟶ Z ↦ h.2 (single i 1)) h_eq
-      rwa [comp_snd_apply, comp_snd_apply, withIndex_map_snd_single f i] at h_snd
-  exact h_injective.existsUnique_of_mem_range ⟨lift, h_lift⟩
+  exact (injective_withIndex_map_comp_of_away f g h_loc Z).existsUnique_of_mem_range
+    ⟨lift, h_lift⟩
+
+end Away
+
+end HodgeTest
 
 variable {E : Type} [CommRing E] [Algebra E k] {N N' : AbFunctor (CommAlg E)}
 
@@ -366,10 +376,12 @@ variable {k : Type} [Field k] {d : ℕ} {X : CommAlg k ⥤ Type 1} (a : EtaleCha
 
 /-! ### The universal point of a chart -/
 
+namespace EtaleChart
+
 /-- Étale maps lift uniquely along square-zero extensions, so exactly one k-algebra map u :
 a.coordRing → a.coordRing ⊕ a.coordRing^d lifts the identity and sends each coordinate x_i to (x_i,
 e_i). -/
-private lemma EtaleChart.existsUnique_univPoint :
+private lemma existsUnique_univPoint :
     ∃! u : a.coordRing ⟶ HodgeTest.sqZeroExt.obj ⟨a.coordRing, Fin d⟩,
       u ≫ baseProj ⟨a.coordRing, Fin d⟩ = 𝟙 a.coordRing ∧
         ∀ i : Fin d, u (a.coordinate i) = (a.coordinate i, single i 1) :=
@@ -381,67 +393,85 @@ private lemma EtaleChart.existsUnique_univPoint :
 k-algebra map u : R → R ⊕ R^d that lifts the identity of R and sends each x_i to (x_i, e_i), where
 e_i is the i-th basis vector of R^d. These two conditions determine u. -/
 @[no_expose]
-def EtaleChart.univPoint : a.coordRing ⟶ HodgeTest.sqZeroExt.obj ⟨a.coordRing, Fin d⟩ :=
-  (EtaleChart.existsUnique_univPoint a).exists.choose
+def univPoint : a.coordRing ⟶ HodgeTest.sqZeroExt.obj ⟨a.coordRing, Fin d⟩ :=
+  (existsUnique_univPoint a).exists.choose
 
 /-- The universal point of a chart followed by the projection R ⊕ R^d → R is the identity of R. -/
-private lemma EtaleChart.univPoint_comp_baseProj :
+private lemma univPoint_comp_baseProj :
     a.univPoint ≫ baseProj ⟨a.coordRing, Fin d⟩ = 𝟙 a.coordRing :=
-  (EtaleChart.existsUnique_univPoint a).exists.choose_spec.left
+  (existsUnique_univPoint a).exists.choose_spec.left
 
 /-- The universal point of a chart sends the coordinate x_i to (x_i, e_i). -/
-private lemma EtaleChart.univPoint_coordinate (i : Fin d) :
+private lemma univPoint_coordinate (i : Fin d) :
     a.univPoint (a.coordinate i) = (a.coordinate i, single i 1) :=
-  (EtaleChart.existsUnique_univPoint a).exists.choose_spec.right i
+  (existsUnique_univPoint a).exists.choose_spec.right i
 
 /-- The first projection R ⊕ R^d → R is a left inverse of the universal point of a chart. -/
-lemma EtaleChart.leftInverse_fst_univPoint : LeftInverse fst a.univPoint :=
+lemma leftInverse_fst_univPoint : LeftInverse fst a.univPoint :=
   -- The projection `baseProj` takes the first part, and after u it is the identity.
   fun r ↦ ConcreteCategory.congr_hom a.univPoint_comp_baseProj r
+
+/-- The morphism of pairs `(R, R^d) → c` induced by a `k`-algebra map `s : R → A ⊕ M`, taking
+`s ≫ c.baseProj` on the base ring and the `M`-parts of `s (x_i)` on the basis vectors. -/
+private abbrev univPointInv (c : HodgeTest k) (s : a.coordRing ⟶ sqZeroExt.obj c) :
+    (⟨a.coordRing, Fin d⟩ : HodgeTest k) ⟶ c :=
+  ⟨s ≫ c.baseProj, semilinearOfBasis _ fun i ↦ (s (a.coordinate i)).snd⟩
+
+/-- Pulling back `sqZeroExt.map f` along `a.univPoint` and projecting to the base recovers `f.1`. -/
+private lemma univPoint_comp_sqZeroExt_map_baseProj (c : HodgeTest k)
+    (f : (⟨a.coordRing, Fin d⟩ : HodgeTest k) ⟶ c) :
+    (a.univPoint ≫ sqZeroExt.map f) ≫ c.baseProj = f.1 := by
+  rw [Category.assoc]
+  change a.univPoint ≫ (baseProj ⟨a.coordRing, Fin d⟩ ≫ f.1) = f.1
+  simp only [reassoc_of% a.univPoint_comp_baseProj]
+
+/-- Precomposing `sqZeroExt.map (a.univPointInv c s)` with `a.univPoint` recovers `s`. -/
+private lemma univPoint_comp_sqZeroExt_map_univPointInv (c : HodgeTest k)
+    (s : a.coordRing ⟶ sqZeroExt.obj c) :
+    a.univPoint ≫ sqZeroExt.map (a.univPointInv c s) = s := by
+  -- Both sides lift s followed by the projection, and u sends x_i to (x_i, e_i).
+  refine a.lift_unique (π := c.baseProj) fst_surjective_and_kerIdeal_sq_eq_bot
+    (a.univPoint_comp_sqZeroExt_map_baseProj c (a.univPointInv c s)) fun i ↦ ?_
+  calc (a.univPoint ≫ sqZeroExt.map (a.univPointInv c s)) (a.coordinate i)
+      = sqZeroExt.map (a.univPointInv c s) (a.coordinate i, single i 1) :=
+        congrArg (sqZeroExt.map (a.univPointInv c s)) (a.univPoint_coordinate i)
+    _ = s (a.coordinate i) := TrivSqZeroExt.ext rfl (semilinearOfBasis_single _ _ i)
 
 /-- Through the universal point u of a chart with ring R and d coordinates, the pair (R, R^d)
 represents c = (A, M) ↦ (k-algebra maps R → A ⊕ M): at each pair c, `pointMap`, which sends a
 morphism of pairs f : (R, R^d) → c to u followed by `sqZeroExt.map f`, is a bijection. -/
-lemma EtaleChart.bijective_pointMap_univPoint (c : HodgeTest k) :
+lemma bijective_pointMap_univPoint (c : HodgeTest k) :
     Bijective (pointMap (Y := HodgeTest.sqZeroExt ⋙ reprBy a.coordRing) ⟨a.univPoint⟩ c) := by
   -- A map s : R → A ⊕ M is determined by its first part and by the M-parts of the s (x_i), since
   -- étale maps lift uniquely along A ⊕ M → A. These data are a morphism of pairs (R, R^d) → c.
-  let inv (s : a.coordRing ⟶ sqZeroExt.obj c) : (⟨a.coordRing, Fin d⟩ : HodgeTest k) ⟶ c :=
-    ⟨s ≫ c.baseProj, semilinearOfBasis _ fun i ↦ (s (a.coordinate i)).snd⟩
   -- The algebra map of f is recovered: naturality of the projection, then u followed by the
   -- projection is the identity.
-  have h_base (f : ⟨a.coordRing, Fin d⟩ ⟶ c) :
-    (a.univPoint ≫ sqZeroExt.map f) ≫ c.baseProj = f.1 := by
-    rw [Category.assoc]
-    change a.univPoint ≫ (baseProj ⟨a.coordRing, Fin d⟩ ≫ f.1) = f.1
-    simp only [reassoc_of% a.univPoint_comp_baseProj]
-  have h_left (f : ⟨a.coordRing, Fin d⟩ ⟶ c) : inv (a.univPoint ≫ sqZeroExt.map f) = f := by
-    refine hom_ext (h_base f) fun i ↦ ?_
+  have h_left (f : ⟨a.coordRing, Fin d⟩ ⟶ c) :
+      a.univPointInv c (a.univPoint ≫ sqZeroExt.map f) = f := by
+    refine hom_ext (a.univPoint_comp_sqZeroExt_map_baseProj c f) fun i ↦ ?_
     -- The basis vector e_i is the M-part of the image of x_i.
-    simp only [inv, semilinearOfBasis_single]
+    simp only [univPointInv, semilinearOfBasis_single]
     change f.2 (a.univPoint (a.coordinate i)).snd = f.2 (single i 1)
-    rw [EtaleChart.univPoint_coordinate]
+    rw [univPoint_coordinate]
     rfl
-  have h_right (s : a.coordRing ⟶ sqZeroExt.obj c) : a.univPoint ≫ sqZeroExt.map (inv s) = s := by
-    -- Both sides lift s followed by the projection, and u sends x_i to (x_i, e_i).
-    refine a.lift_unique (π := c.baseProj) fst_surjective_and_kerIdeal_sq_eq_bot (h_base (inv s))
-      fun i ↦ ?_
-    calc (a.univPoint ≫ sqZeroExt.map (inv s)) (a.coordinate i)
-        = sqZeroExt.map (inv s) (a.coordinate i, single i 1) :=
-          congrArg (sqZeroExt.map (inv s)) (a.univPoint_coordinate i)
-      _ = s (a.coordinate i) := TrivSqZeroExt.ext rfl (semilinearOfBasis_single _ _ i)
+  -- Both sides lift s followed by the projection, and u sends x_i to (x_i, e_i).
+  have h_right (s : a.coordRing ⟶ sqZeroExt.obj c) :
+      a.univPoint ≫ sqZeroExt.map (a.univPointInv c s) = s :=
+    a.univPoint_comp_sqZeroExt_map_univPointInv c s
   -- `pointMap` sends f to u followed by `sqZeroExt.map f`.
-  exact bijective_iff_has_inverse.2 ⟨fun s ↦ ⟨inv s.down⟩,
+  exact bijective_iff_has_inverse.2 ⟨fun s ↦ ⟨a.univPointInv c s.down⟩,
     fun f ↦ ULift.down_injective (h_left f.down), fun s ↦ ULift.down_injective (h_right s.down)⟩
 
 /-- A chart with ring R and d coordinates has a section u of `fst : R ⊕ R^d → R` through which
 (R, R^d) represents (A, M) ↦ (k-algebra maps R → A ⊕ M), namely `EtaleChart.univPoint`. -/
-lemma EtaleChart.exists_univPoint :
+lemma exists_univPoint :
     ∃ u : a.coordRing ⟶ HodgeTest.sqZeroExt ⟨a.coordRing, Fin d⟩,
       LeftInverse fst u ∧
         AllBijective fun c : HodgeTest k ↦
           pointMap (Y := HodgeTest.sqZeroExt ⋙ reprBy a.coordRing) ⟨u⟩ c :=
   ⟨a.univPoint, a.leftInverse_fst_univPoint, a.bijective_pointMap_univPoint⟩
+
+end EtaleChart
 
 /-- Over a field k of characteristic zero, the values of a functor F to k-vector spaces are flat
 as abelian groups: k is flat over ℤ, and every k-vector space is flat over k. -/

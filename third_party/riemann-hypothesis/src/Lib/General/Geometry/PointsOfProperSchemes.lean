@@ -1,10 +1,12 @@
 module
 
+import TauCeti.AlgebraicGeometry.AffineScheme.Basic
 import TauCeti.AlgebraicGeometry.Morphisms.Separated
 import TauCeti.AlgebraicGeometry.Morphisms.Smooth.StandardSmooth
 public import Mathlib.AlgebraicGeometry.Sites.Fpqc
 import Mathlib.AlgebraicGeometry.QuasiAffine
 import Mathlib.AlgebraicGeometry.ValuativeCriterion
+import TauCeti.AlgebraicGeometry.Morphisms.ClosedImmersion.Basic
 import Mathlib.CategoryTheory.Sites.SubcanonicalOver
 import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
 import Mathlib.RingTheory.Henselian
@@ -80,9 +82,11 @@ Spec R. -/
 noncomputable def map : specOver R D ⟶ specOver R C :=
   homMk (Spec.map (ofHom φ)) (by simp [← Spec.map_comp, ← ofHom_comp])
 
+/-- Composing `map ψ` and `map φ` equals the morphism `map (ψ.comp φ)` induced by `ψ.comp φ`. -/
 @[reassoc]
 lemma map_comp : map ψ ≫ map φ = map (ψ.comp φ) := ext (Spec.map_comp ..).symm
 
+/-- The identity `R`-algebra endomorphism induces the identity morphism on `specOver R C`. -/
 @[simp]
 lemma map_id : map (AlgHom.id R C) = 𝟙 (specOver R C) := ext (Spec.map_id _)
 
@@ -118,9 +122,9 @@ lemma le_ker_iff_factors {S B : Type} [CommRing S] [CommRing B] {I : Ideal S} {�
     map_inj.1 (by simpa using hl)
   simpa [eq_zero_iff_mem.2 hx] using (ConcreteCategory.congr_hom h_factor x).symm
 
-/-- For a closed immersion i: Z → X and a: Spec S → X, there is an ideal I of S, finitely
-generated if i is of finite presentation, such that a∘Spec γ factors through Z exactly when
-γ: S → B kills I. -/
+/-- For a closed immersion `i : Z ⟶ X` and `a : Spec S ⟶ X`, let `I` be the defining ideal of the
+pullback of `i` along `a`. Then `Spec γ ≫ a` factors through `i` exactly when `γ` kills `I`.
+If `i` is locally of finite presentation, `I` is finitely generated. -/
 lemma exists_ideal_le_ker_iff_factors {S : Type} [CommRing S] {X Z : Scheme} (i : Z ⟶ X)
     [IsClosedImmersion i] (a : Spec (of S) ⟶ X) :
     ∃ I : Ideal S,
@@ -128,24 +132,8 @@ lemma exists_ideal_le_ker_iff_factors {S : Type} [CommRing S] {X Z : Scheme} (i 
       (LocallyOfFinitePresentation i → I.FG) ∧
       -- (b) the ring maps along which `a` lands in `Z` are those that kill `I`
       ∀ ⦃B : Type⦄ [CommRing B] (γ : S →+* B),
-        I ≤ ker γ ↔ ∃ l : Spec (of B) ⟶ Z, l ≫ i = Spec.map (ofHom γ) ≫ a := by
-  -- The pull-back of `i` along `a` is a closed subscheme of `Spec S`, so it is `Spec (S ⧸ I)`.
-  obtain ⟨I, e, he⟩ : ∃ (I : Ideal S) (e : Limits.pullback i a ≅ Spec (of (S ⧸ I))),
-      snd i a = e.hom ≫ Spec.map (ofHom (mk I)) :=
-    (IsClosedImmersion.Spec_iff (f := snd i a)).1 inferInstance
-  refine ⟨I, fun _ ↦ ?_, fun B _ γ ↦ le_ker_iff_factors.trans ⟨?_, ?_⟩⟩
-  · -- `S ⧸ I` is of finite presentation over `S`, so the kernel `I` is finitely generated.
-    have h_scheme : LocallyOfFinitePresentation (map (ofHom (mk I))) := by
-      rw [← e.inv_comp_eq.2 he]
-      infer_instance
-    have : Algebra.FinitePresentation S (S ⧸ I) := HasRingHomProperty.Spec_iff.1 h_scheme
-    simpa using Algebra.FinitePresentation.ker_fG_of_surjective (mkₐ S I) mk_surjective
-  · -- A map to `Spec (S ⧸ I)` composes with the first projection of the pull-back.
-    rintro ⟨l, hl⟩
-    exact ⟨l ≫ e.inv ≫ fst i a, by grind [condition]⟩
-  · -- A map to `Z` that lifts `Spec γ ≫ a` gives a map to the pull-back, which is `Spec (S ⧸ I)`.
-    rintro ⟨l, hl⟩
-    exact ⟨lift l _ hl ≫ e.hom, by grind [lift_snd]⟩
+        I ≤ ker γ ↔ ∃ l : Spec (of B) ⟶ Z, l ≫ i = Spec.map (ofHom γ) ≫ a :=
+  AlgebraicGeometry.Scheme.Hom.exists_ideal_le_ker_iff_factors i a
 
 end New.Variety
 
@@ -160,26 +148,16 @@ open CategoryTheory Limits AlgebraicGeometry CommRingCat Scheme Spec terminal Id
 
 variable {X : Scheme} {R : CommRingCat} (s : X ⟶ Spec R)
 
-/-- If X is quasi-compact, there is a morphism a: Spec T → X, locally of finite type, through
-which every morphism Spec O → X factors, for all rings O whose identity map satisfies
-`New.Variety.IsComparableRing`: any two elements are comparable for divisibility after a partition
-by an idempotent. -/
-lemma New.Variety.exists_locallyOfFiniteType_forall_factors (X : Scheme) [CompactSpace X] :
-    ∃ (T : CommRingCat) (a : Spec T ⟶ X),
-      LocallyOfFiniteType a ∧
-      ∀ O : CommRingCat,
-        IsComparableRing (id : O → O) →
-          ∀ z : Spec O ⟶ X, ∃ u : T ⟶ O, Spec.map u ≫ a = z := by
-  -- Take the disjoint union of a finite affine open cover `𝒰` of `X`. Partition `Spec O` into
-  -- finitely many clopen pieces, each sent by the `O`-valued point `z` into one member of `𝒰`.
-  let 𝒰 : X.OpenCover := X.affineCover.finiteSubcover
-  have : LocallyOfFiniteType (Sigma.desc 𝒰.f) :=
-    HasRingHomProperty.instIsZariskiLocalAtSource.sigmaDesc inferInstance
-  refine ⟨_, inv (toSpecΓ _) ≫ Sigma.desc 𝒰.f, locallyOfFiniteType_comp ..,
-    fun O h_comparable z ↦ ?_⟩
-  -- Around each prime `x` there is such a clopen piece: take a maximal ideal `m ⊇ x`, a basic open
-  -- `D(g) ∋ m` sent into one member, and an idempotent `e ∉ m` divisible by `g` (this is where
-  -- `h_comparable` is used). The clopen set `D(e)` contains `x` and lies in `D(g)`.
+/-- For any open cover `𝒰` of a scheme `X` and any comparable ring `O`, every morphism
+`z : Spec O ⟶ X` factors through the coproduct morphism `Sigma.desc 𝒰.f : (∐ 𝒰.X) ⟶ X`. -/
+private lemma New.Variety.exists_comp_sigmaDesc_eq_of_isComparableRing.{u} {X : Scheme.{u}}
+    (𝒰 : X.OpenCover.{u}) {O : CommRingCat.{u}} (h_comparable : IsComparableRing (id : O → O))
+    (z : Spec O ⟶ X) :
+    ∃ glued : Spec O ⟶ ∐ 𝒰.X, glued ≫ Sigma.desc 𝒰.f = z := by
+  -- Around each prime `x` there is a clopen piece sent into one member of `𝒰`: take a maximal
+  -- ideal `m ⊇ x`, a basic open `D(g) ∋ m` sent into one member, and an idempotent `e ∉ m`
+  -- divisible by `g` (this is where `h_comparable` is used). The clopen `D(e)` contains `x` and
+  -- lies in `D(g)`.
   have h_local (x : Spec O) :
       ∃ (C : Clopens (Spec O)) (i : 𝒰.I₀), x ∈ C ∧ ∀ y ∈ C, z y ∈ range (𝒰.f i) := by
     obtain ⟨m, hm, hxm⟩ := exists_le_maximal x.asIdeal x.isPrime.ne_top
@@ -191,8 +169,8 @@ lemma New.Variety.exists_locallyOfFiniteType_forall_factors (X : Scheme) [Compac
     exact hg_sub fun hgy ↦ hy (mem_of_dvd _ hge hgy)
   choose C i mem_C hC using h_local
   -- Finitely many pieces cover; shrink them to be disjoint, so that `Spec O` is their coproduct.
-  obtain ⟨t, ht⟩ := finite_cover_nhds fun x ↦ (C x).isOpen.mem_nhds (mem_C x)
-  obtain ⟨D, hD_le, hD_sup, hD_disj⟩ := exists_disjointed_le fun x : t ↦ C x
+  obtain ⟨t, _⟩ := finite_cover_nhds fun x ↦ (C x).isOpen.mem_nhds (mem_C x)
+  obtain ⟨D, hD_le, _, hD_disj⟩ := exists_disjointed_le fun x : t ↦ C x
   have hD_cover : ⨆ x : t, Scheme.Hom.opensRange (Opens.ι (D x).toOpens) = ⊤ := by
     simp_all [Clopens.ext_iff, iUnion_subtype]
   obtain ⟨c⟩ : Nonempty (IsColimit (Cofan.mk (Spec O) fun x ↦ Opens.ι (D x).toOpens)) :=
@@ -200,11 +178,28 @@ lemma New.Variety.exists_locallyOfFiniteType_forall_factors (X : Scheme) [Compac
   -- Lift `z` on each piece and glue along the coproduct `c`; equality is checked piece by piece.
   let piece (x : t) : Opens.toScheme (D x).toOpens ⟶ 𝒰.X (i x) :=
     lift (𝒰.f (i x)) (Opens.ι _ ≫ z) (range_subset_iff.2 fun y ↦ hC x y.val (hD_le x y.property))
-  let glued : Spec O ⟶ ∐ 𝒰.X := desc c fun x ↦ piece x ≫ Sigma.ι 𝒰.X (i x)
-  have h_glued : glued ≫ Sigma.desc 𝒰.f = z :=
-    hom_ext c _ _ fun x ↦ by
-      rw [reassoc_of% (Cofan.IsColimit.fac c (fun x ↦ piece x ≫ Sigma.ι 𝒰.X (i x)) x)]
-      simp [piece]
+  refine ⟨desc c fun x ↦ piece x ≫ Sigma.ι 𝒰.X (i x), hom_ext c _ _ fun x ↦ ?_⟩
+  rw [reassoc_of% (Cofan.IsColimit.fac c (fun x ↦ piece x ≫ Sigma.ι 𝒰.X (i x)) x)]
+  simp [piece]
+
+/-- If X is quasi-compact, there is a morphism a: Spec T → X, locally of finite type, through
+which every morphism Spec O → X factors, for all rings O whose identity map satisfies
+`New.Variety.IsComparableRing`: any two elements are comparable for divisibility after a partition
+by an idempotent. -/
+lemma New.Variety.exists_locallyOfFiniteType_forall_factors (X : Scheme) [CompactSpace X] :
+    ∃ (T : CommRingCat) (a : Spec T ⟶ X),
+      LocallyOfFiniteType a ∧
+      ∀ O : CommRingCat,
+        IsComparableRing (id : O → O) →
+          ∀ z : Spec O ⟶ X, ∃ u : T ⟶ O, Spec.map u ≫ a = z := by
+  -- Take the disjoint union of a finite affine open cover `𝒰` of `X`; every `O`-valued point
+  -- factors through `Sigma.desc 𝒰.f` by `exists_comp_sigmaDesc_eq_of_isComparableRing`.
+  let 𝒰 : X.OpenCover := X.affineCover.finiteSubcover
+  have : LocallyOfFiniteType (Sigma.desc 𝒰.f) :=
+    HasRingHomProperty.instIsZariskiLocalAtSource.sigmaDesc inferInstance
+  refine ⟨_, inv (toSpecΓ _) ≫ Sigma.desc 𝒰.f, locallyOfFiniteType_comp ..,
+    fun O h_comparable z ↦ ?_⟩
+  obtain ⟨glued, h_glued⟩ := exists_comp_sigmaDesc_eq_of_isComparableRing 𝒰 h_comparable z
   exact ⟨preimage (glued ≫ toSpecΓ _), by simpa using h_glued⟩
 
 /-- For two `A`-valued points of a separated scheme, pulling back the diagonal gives an ideal
@@ -296,28 +291,98 @@ lemma isOpenSubfunctor_of_landsIn {Z : Scheme}
     _ ↔ LandsIn (specMap (φ.hom : A →+* B) ≫ t x) V := by rw [hU, ht]
     _ ↔ specMap (φ.hom : A →+* B) ⁻¹ᵁ t x ⁻¹ᵁ V = ⊤ := eq_top_iff.symm
     _ ↔ I.map (φ.hom : A →+* B) = ⊤ := hI B φ.hom
-    _ ↔ I.map φ.hom = ⊤ := by rw [Ideal.map_coe]
+
+section AlgebraPoints
+
+variable {A B : CommAlg k}
 
 /-- A point of `W` with values in a `k`-algebra `A` lies over the composite
 `Spec A ⟶ Spec k ⟶ Spec R`, so it is also a point of the base change of `W` to `k`. -/
-lemma left_comp_hom {A : CommAlg k} (x : PointsIn W A) :
+lemma left_comp_hom (x : PointsIn W A) :
     x.down.left ≫ W.hom = specMap (algebraMap k A) ≫ specMap (algebraMap R k) :=
   x.down.w.trans (Spec.map_comp (CommRingCat.ofHom _) (CommRingCat.ofHom _))
 
-lemma PointsIn.eq_of_left_eq {A : CommAlg k} {x y : PointsIn W A}
+/-- Two `A`-points of `W` are equal if their underlying scheme morphisms `Spec A ⟶ W` coincide. -/
+lemma PointsIn.eq_of_left_eq {x y : PointsIn W A}
     (h_left : x.down.left = y.down.left) : x = y :=
   ULift.down_injective (OverMorphism.ext h_left)
 
 /-- The image of a point `x` under `φ : A → B` has underlying morphism `Spec φ ≫ x`. -/
-lemma PointsIn.map_left {A B : CommAlg k} (φ : A ⟶ B) (x : PointsIn W A) :
+lemma PointsIn.map_left (φ : A ⟶ B) (x : PointsIn W A) :
     (x.map φ).down.left = specMap φ.hom ≫ x.down.left := rfl
+
+/-- A `k`-algebra point `x` of `W` over `Spec R`, viewed as a point of the base change
+`W ×_{Spec R} Spec k` over `Spec k`. -/
+noncomputable def PointsIn.toBaseChange (x : PointsIn W A) :
+    Spec (.of A) ⟶ Limits.pullback W.hom (specMap (algebraMap R k)) :=
+  lift x.down.left (specMap (algebraMap k A)) (left_comp_hom x)
+
+/-- Projecting a base-changed point `x.toBaseChange` to `W` recovers the underlying morphism
+`Spec A ⟶ W`. -/
+lemma PointsIn.toBaseChange_fst (x : PointsIn W A) :
+    x.toBaseChange ≫ fst W.hom (specMap (algebraMap R k)) = x.down.left :=
+  lift_fst ..
+
+/-- Projecting a base-changed point `x.toBaseChange` to `Spec k` recovers the `k`-algebra structure
+map of `A`. -/
+lemma PointsIn.toBaseChange_snd (x : PointsIn W A) :
+    x.toBaseChange ≫ snd W.hom (specMap (algebraMap R k)) = specMap (algebraMap k A) :=
+  lift_snd ..
+
+/-- Viewing `k`-algebra points of `W` as points of the base change `W ×_{Spec R} Spec k` is
+natural in the `k`-algebra `A`. -/
+lemma PointsIn.toBaseChange_map (φ : A ⟶ B) (x : PointsIn W A) :
+    (x.map φ).toBaseChange = specMap φ.hom ≫ x.toBaseChange := by
+  apply pullback.hom_ext
+  · rw [assoc, toBaseChange_fst, toBaseChange_fst, PointsIn.map_left]
+  · -- `φ` commutes with the structure maps from `k`.
+    rw [assoc, toBaseChange_snd, toBaseChange_snd, ← φ.hom.comp_algebraMap]
+    exact Spec.map_comp (CommRingCat.ofHom _) (CommRingCat.ofHom _)
+
+/-- A `k`-algebra point of `W` is uniquely determined by its image in the base change
+`W ×_{Spec R} Spec k`. -/
+lemma PointsIn.toBaseChange_injective :
+    Function.Injective (PointsIn.toBaseChange (W := W) (A := A)) :=
+  fun _ _ h_eq ↦ PointsIn.eq_of_left_eq (by rw [← toBaseChange_fst, h_eq, toBaseChange_fst])
 
 /-- A ring map `u : A → B` of `k`-algebras whose spectrum commutes with the structure maps to
 `Spec k` induces the same morphism of spectra as some map of `k`-algebras `A → B`. -/
-lemma exists_hom_specMap_eq {A B : CommAlg k} (u : CommRingCat.of A ⟶ CommRingCat.of B)
+lemma exists_hom_specMap_eq (u : CommRingCat.of A ⟶ CommRingCat.of B)
     (hu : Spec.map u ≫ specMap (algebraMap k A) = specMap (algebraMap k B)) :
     ∃ φ : A ⟶ B, specMap (φ.hom : A →+* B) = Spec.map u := by
-  exact ⟨ofHom ⟨u.hom, ConcreteCategory.congr_hom (map_inj.1 ((Spec.map_comp ..).trans hu))⟩, rfl⟩
+  let φ : A →ₐ[k] B :=
+    { toRingHom := u.hom
+      commutes' := ConcreteCategory.congr_hom (map_inj.1 ((Spec.map_comp _ _).trans hu)) }
+  exact ⟨ofHom φ, rfl⟩
+
+/-- A morphism over `Spec k` gives a point of `W` by the first projection.
+The two projections determine the original morphism. -/
+private lemma exists_toBaseChange
+    (j : Spec (.of B) ⟶ Limits.pullback W.hom (specMap (algebraMap R k)))
+    (hj : j ≫ snd W.hom (specMap (algebraMap R k)) = specMap (algebraMap k B)) :
+    ∃ y : PointsIn (R := R) W B, y.toBaseChange = j := by
+  let b := specMap (algebraMap R k)
+  have h_w : (j ≫ fst W.hom b) ≫ W.hom = specMap (algebraMap k B) ≫ b := by
+    rw [assoc, condition, reassoc_of% hj]
+  let y : PointsIn (R := R) W B := ⟨homMk (j ≫ fst W.hom b) (h_w.trans (Spec.map_comp ..).symm)⟩
+  exact ⟨y, hom_ext y.toBaseChange_fst (y.toBaseChange_snd.trans hj.symm)⟩
+
+/-- An algebra map sending `y` to `x` gives a factorization of their base-change points.
+Conversely, projecting a factorization to `Spec k` shows that the ring map respects `k`,
+and injectivity of base change then identifies its image of `y` with `x`. -/
+private lemma mem_range_pointMap_iff_factors (y : PointsIn W B) (x : PointsIn W A) :
+    x ∈ (Subfunctor.range (pointMap y)).obj A ↔
+      ∃ u : CommRingCat.of B ⟶ CommRingCat.of A, Spec.map u ≫ y.toBaseChange = x.toBaseChange := by
+  constructor
+  · rintro ⟨⟨φ⟩, hφ : y.map φ = x⟩
+    exact ⟨CommRingCat.ofHom (φ.hom : B →+* A), by rw [← hφ, PointsIn.toBaseChange_map]⟩
+  · rintro ⟨u, hu⟩
+    obtain ⟨φ, hφ⟩ : ∃ φ : B ⟶ A, specMap (φ.hom : B →+* A) = Spec.map u :=
+      exists_hom_specMap_eq u (by rw [← y.toBaseChange_snd, reassoc_of% hu, x.toBaseChange_snd])
+    exact ⟨⟨φ⟩, PointsIn.toBaseChange_injective (a₁ := y.map φ)
+      (by rw [PointsIn.toBaseChange_map, hφ, hu])⟩
+
+end AlgebraPoints
 
 /-- If `W` is separated over `Spec R`, its functor of points on `k`-algebras is separated: the locus
 where two points of `W` with values in `A` agree is cut out by an ideal of `A`. -/
@@ -352,62 +417,40 @@ lemma exists_etale_coordinates_of_smooth (d : ℕ) {Y : Scheme} (f : Y ⟶ Spec 
       (Scheme.ΓSpecIso (.of k)).symm.commRingCatIsoToRingEquiv h_smooth
   obtain ⟨g, hg⟩ : ∃ g : MvPolynomial (Fin d) k →ₐ[k] Γ(Y, V), g.Etale :=
     hσ_smooth.toAlgebra.exists_etale_mvPolynomial
-  have h_struct : hV.fromSpec ≫ f = Spec.map σ := by
-    rw [Spec.map_comp, ← Scheme.isoSpec_Spec_inv, ← IsAffineOpen.fromSpec_top,
-      (isAffineOpen_top _).SpecMap_appLE_fromSpec f hV le_top]
+  have h_struct : hV.fromSpec ≫ f = Spec.map σ := hV.fromSpec_comp_eq_SpecMap f
   refine ⟨.of k Γ(Y, V), hV.fromSpec, inferInstance, fun i ↦ g (MvPolynomial.X i),
     by rwa [hV.opensRange_fromSpec], h_struct, ?_⟩
   rwa [MvPolynomial.aeval_unique g] at hg
 
-/-- Suppose the base change `Wₖ` of `W` to `k` is smooth of relative dimension `d`, and `t` sends
-each point `x` of `W` with values in a `k`-algebra `A` (`PointsIn`) to the corresponding `A`-point
-of `Wₖ`, naturally in `A` and compatibly with the two projections. Then each `z` in `Wₖ` has an open
-neighbourhood `V` and an `EtaleChart` of `algPointsOf k R W`. Such a chart is a `k`-algebra `S` with
-`d` étale coordinates together with a point `y` of `W` in `S` that embeds `Spec S` as an open
-subfunctor. Its `locus` (the points `φ(y)` for `φ : S → A`) consists exactly of the `x` with `t x`
-landing in `V` (`LandsIn`). -/
+/-- Suppose the base change `Wₖ` of `W` to `k` is smooth of relative dimension `d`. Then each `z`
+in `Wₖ` has an open neighbourhood `V` and an `EtaleChart` of `algPointsOf k R W`. Such a chart is
+a `k`-algebra `S` with `d` étale coordinates together with a point `y` of `W` in `S` that embeds
+`Spec S` as an open subfunctor. Its `locus` (the points `φ(y)` for `φ : S → A`) consists exactly
+of the points `x` whose base-change point `x.toBaseChange` lands in `V` (`LandsIn`). -/
 lemma exists_etaleChart_of_smooth (d : ℕ)
     [hW : SmoothOfRelativeDimension d (snd W.hom (specMap (algebraMap R k)))]
-    (t : ∀ {A : CommAlg k}, PointsIn (R := R) W A →
-      (Spec (.of A) ⟶ Limits.pullback W.hom (specMap (algebraMap R k))))
-    (t_fst : ∀ {A : CommAlg k} (x : PointsIn W A),
-      t x ≫ fst W.hom (specMap (algebraMap R k)) = x.down.left)
-    (t_snd : ∀ {A : CommAlg k} (x : PointsIn W A),
-      t x ≫ snd W.hom (specMap (algebraMap R k)) = specMap (algebraMap k A))
-    (t_map : ∀ (A B : CommAlg k) (φ : A ⟶ B) (x : PointsIn W A),
-      t (x.map φ) = specMap φ.hom ≫ t x)
     (z : (Limits.pullback W.hom (specMap (algebraMap R k)) : Scheme)) :
     ∃ V : (Limits.pullback W.hom (specMap (algebraMap R k))).Opens, z ∈ V ∧
       ∃ a : EtaleChart d (algPointsOf k R W),
-        ∀ (A : CommAlg k) (x : PointsIn W A), x ∈ a.locus.obj A ↔ LandsIn (t x) V := by
+        ∀ (A : CommAlg k) (x : PointsIn W A),
+          x ∈ a.locus.obj A ↔ LandsIn x.toBaseChange V := by
   let b : Spec (.of k) ⟶ Spec R := specMap (algebraMap R k)
   obtain ⟨B, j, _, coord, hz, hj, h_etale⟩ := exists_etale_coordinates_of_smooth d (snd W.hom b) z
   -- The point `y` of the chart is the open immersion `j : Spec B ⟶ Wₖ`, read in `W`.
-  have h_w : (j ≫ fst W.hom b) ≫ W.hom = specMap (algebraMap k B) ≫ b := by
-    rw [assoc, condition, reassoc_of% hj]
-  let y : PointsIn (R := R) W B := ⟨homMk (j ≫ fst W.hom b) (h_w.trans (Spec.map_comp ..).symm)⟩
-  have hy : t y = j := hom_ext (t_fst y) ((t_snd y).trans hj.symm)
-  have t_inj {A : CommAlg k} {x x' : PointsIn W A} (h_eq : t x = t x') : x = x' :=
-    PointsIn.eq_of_left_eq (by rw [← t_fst, h_eq, t_fst])
+  obtain ⟨y, hy⟩ := exists_toBaseChange (B := B) j hj
   -- A point is the image of `y` under an algebra map iff it factors through `j`.
   have h_range (A : CommAlg k) (x : PointsIn W A) :
-      x ∈ (Subfunctor.range (pointMap y)).obj A ↔ LandsIn (t x) j.opensRange := by
-    rw [landsIn_opensRange]
-    constructor
-    · rintro ⟨⟨φ⟩, hφ : y.map φ = x⟩
-      exact ⟨CommRingCat.ofHom (φ.hom : B →+* A), by rw [← hφ, t_map, hy]⟩
-    · rintro ⟨u, hu⟩
-      obtain ⟨φ, hφ⟩ : ∃ φ : B ⟶ A, specMap (φ.hom : B →+* A) = Spec.map u :=
-        exists_hom_specMap_eq u (by rw [← hj, reassoc_of% hu, t_snd])
-      exact ⟨⟨φ⟩, t_inj (x := y.map φ) (by rw [t_map, hy, hφ, hu])⟩
+      x ∈ (Subfunctor.range (pointMap y)).obj A ↔ LandsIn x.toBaseChange j.opensRange := by
+    rw [mem_range_pointMap_iff_factors, hy, landsIn_opensRange]
   have h_inj (A : CommAlg k) : Function.Injective fun φ : B ⟶ A ↦ y.map φ := by
     intro φ ψ (h_eq : y.map φ = y.map ψ)
     have h_spec : specMap (φ.hom : B →+* A) ≫ j = specMap (ψ.hom : B →+* A) ≫ j := by
-      rw [← hy, ← t_map, ← t_map, h_eq]
+      rw [← hy, ← PointsIn.toBaseChange_map, ← PointsIn.toBaseChange_map, h_eq]
     simpa [cancel_mono, map_inj, ConcreteCategory.hom_ext_iff] using h_spec
   let chart : EtaleChart d (algPointsOf k R W) :=
     { coordRing := B, point := y, coordinate := coord, etale := h_etale, injective := h_inj
-      isOpenSubfunctor := isOpenSubfunctor_of_landsIn t t_map _ h_range }
+      isOpenSubfunctor := isOpenSubfunctor_of_landsIn PointsIn.toBaseChange
+        (fun _ _ ↦ PointsIn.toBaseChange_map) _ h_range }
   exact ⟨j.opensRange, hz, chart, h_range⟩
 
 /-- If `W` is proper over `Spec R` and its base change to `k` is smooth of relative dimension `d`,
@@ -416,29 +459,17 @@ finitely many charts with `d` étale coordinates contain all its field-valued po
 lemma hasAtlas_algPointsOf (d : ℕ) [IsProper W.hom]
     [hW : SmoothOfRelativeDimension d (snd W.hom (specMap (algebraMap R k)))] :
     HasAtlas d (algPointsOf k R W) := by
-  -- A point `x` of `W` with values in a `k`-algebra is a point `t x` of the base change `Wₖ`. Each
-  -- point of `Wₖ` has a standard smooth affine neighbourhood, which is a chart; `Wₖ` is compact.
-  let b : Spec (.of k) ⟶ Spec R := specMap (algebraMap R k)
-  let t {A : CommAlg k} (x : PointsIn W A) : Spec (.of A) ⟶ Limits.pullback W.hom b :=
-    lift x.down.left (specMap (algebraMap k A)) (left_comp_hom x)
-  have t_fst {A : CommAlg k} (x : PointsIn W A) : t x ≫ fst W.hom b = x.down.left := lift_fst ..
-  have t_snd {A : CommAlg k} (x : PointsIn W A) :
-      t x ≫ snd W.hom b = specMap (algebraMap k A) := lift_snd ..
-  have t_map (A B : CommAlg k) (φ : A ⟶ B) (x : PointsIn W A) :
-      t (x.map φ) = specMap φ.hom ≫ t x := by
-    apply pullback.hom_ext
-    · rw [assoc, t_fst, t_fst, PointsIn.map_left]
-    · -- `φ` commutes with the structure maps from `k`.
-      rw [assoc, t_snd, t_snd, ← φ.hom.comp_algebraMap]
-      exact Spec.map_comp (CommRingCat.ofHom _) (CommRingCat.ofHom _)
+  -- A point `x` of `W` with values in a `k`-algebra is a point `x.toBaseChange` of the base
+  -- change `Wₖ`. Each point of `Wₖ` has a standard smooth affine neighbourhood, which is a chart;
+  -- `Wₖ` is compact.
   -- An open neighbourhood `V z` of each `z`, and a chart `a z` for the points that land in it.
-  choose V hV a ha using exists_etaleChart_of_smooth d t t_fst t_snd t_map
+  choose V hV a ha using exists_etaleChart_of_smooth (k := k) (W := W) d
   obtain ⟨T, hT⟩ := finite_cover_nhds fun z ↦ (V z).isOpen.mem_nhds (hV z)
-  refine ⟨T.card, fun i ↦ a (T.equivFin.symm i), fun K hK x ↦ ?_⟩
+  refine ⟨T.card, fun i ↦ a (T.equivFin.symm i), fun K hK (x : PointsIn W K) ↦ ?_⟩
   -- A point with values in a field lies in an open set as soon as its closed point does.
   let : Field K := hK.toField
-  obtain ⟨z, hzT, hz⟩ : ∃ z ∈ T, t x (IsLocalRing.closedPoint K) ∈ V z := by
-    simpa using Set.eq_univ_iff_forall.1 hT (t x (IsLocalRing.closedPoint K))
+  obtain ⟨z, hzT, _⟩ : ∃ z ∈ T, x.toBaseChange (IsLocalRing.closedPoint K) ∈ V z := by
+    simpa using Set.eq_univ_iff_forall.1 hT (x.toBaseChange (IsLocalRing.closedPoint K))
   have h_mem : x ∈ (a z).locus.obj K := by rwa [ha, landsIn_iff_mem]
   exact ⟨T.equivFin ⟨z, hzT⟩, by simpa using h_mem⟩
 
@@ -460,23 +491,12 @@ lemma isAffinelyCovered_algPointsOf {C : Type 1} [Category C] {ι : C ⥤ CommAl
   obtain ⟨ρ, hρ⟩ : ∃ ρ : CommRingCat.of k ⟶ T, Spec.map ρ = t ≫ snd W.hom b := map_surjective _
   let : Algebra k T := ρ.hom.toAlgebra
   -- `t` followed by the first projection is a `T`-point of `W` over `Spec R`.
-  have h_w : (t ≫ fst W.hom b) ≫ W.hom = Spec.map (CommRingCat.ofHom (algebraMap R k) ≫ ρ) := by
-    rw [Spec.map_comp, hρ, assoc, assoc, condition]
-  let y : PointsIn (R := R) W (.of k T) := ⟨homMk (t ≫ fst W.hom b) h_w⟩
+  obtain ⟨y, hy⟩ := exists_toBaseChange (B := .of k T) t hρ.symm
   refine ⟨isSeparatedFunctor_algPointsOf, .of k T, y, fun c (x : PointsIn W (ι c)) ↦ ?_⟩
-  -- A point `x` gives a point `x'` of the base change, which factors through `t` along some `u`.
-  obtain ⟨x', hx'_fst, hx'_snd⟩ : ∃ x' : Spec (.of (ι c)) ⟶ Limits.pullback W.hom b,
-      x' ≫ fst W.hom b = x.down.left ∧ x' ≫ snd W.hom b = specMap (algebraMap k (ι c)) :=
-    exists_lift _ _ _ _ (left_comp_hom x)
-  obtain ⟨u, hu⟩ : ∃ u : T ⟶ .of (ι c), Spec.map u ≫ t = x' := h_lift _ (h_comparable c) x'
-  -- Second projection: `u` is a map of `k`-algebras.
-  have h_snd : Spec.map u ≫ Spec.map ρ = specMap (algebraMap k (ι c)) := by
-    rw [hρ, reassoc_of% hu, hx'_snd]
-  obtain ⟨φ, hφ⟩ := exists_hom_specMap_eq (A := .of k T) u h_snd
-  -- First projection: it sends `y` to `x`.
-  have h_fst : specMap (φ.hom : T →+* ι c) ≫ t ≫ fst W.hom b = x.down.left := by
-    rw [hφ, reassoc_of% hu, hx'_fst]
-  exact ⟨⟨φ⟩, PointsIn.eq_of_left_eq (x := y.map φ) h_fst⟩
+  -- Every base-change point over a comparable ring factors through `t`.
+  apply (mem_range_pointMap_iff_factors y x).mpr
+  rw [hy]
+  exact h_lift _ (h_comparable c) x.toBaseChange
 
 end New.Variety
 
@@ -490,20 +510,53 @@ end ProperAtlas
 
 section RelationDescent
 
+namespace New.Variety
+
 open CategoryTheory GrothendieckTopology Sheaf Precoverage CartesianMonoidalCategory AddGrpObj
+
+variable {S : AlgebraicGeometry.Scheme} {A B W : Over S} [AddObj A] [AddObj B] [AddObj W]
+  (f : W ⟶ B) [IsAdditive f] (R : ∀ {T : Over S}, (T ⟶ W) → (T ⟶ A) → Prop)
+  (h_nat : ∀ {T' T : Over S} {x : T ⟶ W} {y : T ⟶ A} (a : T' ⟶ T),
+    R x y → R (T := T') (a ≫ x) (a ≫ y))
+  (h_sub : ∀ {T : Over S} {x : T ⟶ W} {y : T ⟶ A} {x' : T ⟶ W} {y' : T ⟶ A},
+    R x y → R x' y' → R (x - x') (y - y'))
+  (h_ker : ∀ {T : Over S} (x : T ⟶ W), R x 0 → x ≫ f = 0)
+
+include h_nat h_sub h_ker
+
+/-- Let `R` relate points of `W` and of `A`, stable under pull-back and subtraction, with
+`x ≫ f = 0` whenever `x` is related to `0`. If the points of `A` related to some point of `W`
+form a sieve `D` covering `A` for the canonical topology, then there is `F : A ⟶ B` with
+`y ≫ F = x ≫ f` whenever `x` is related to `y`. -/
+private lemma exists_comp_eq_of_rel (D : Sieve A) (hD : D ∈ canonicalTopology (Over S) A)
+    (hDR : ∀ {T : Over S} (y : T ⟶ A), D.arrows y ↔ ∃ x, R x y) :
+    ∃ F : A ⟶ B, ∀ (T : Over S) (x : T ⟶ W) (y : T ⟶ A), R x y → y ≫ F = x ≫ f := by
+  -- Two points related to the same `y` differ by a point related to `0`.
+  have same_value {T : Over S} (x x' : T ⟶ W) (y : T ⟶ A) (hx : R x y) (hx' : R x' y) :
+      x ≫ f = x' ≫ f := by
+    have h_zero : R (x - x') 0 := by simpa using h_sub hx hx'
+    rw [← sub_eq_zero, ← sub_comp, h_ker _ h_zero]
+  -- The values `x ≫ f`, for a chosen `x` related to `y`, form a compatible family on `D`.
+  let values : Presieve.FamilyOfElements (yoneda.obj B) D.arrows :=
+    fun _ y hy ↦ ((hDR y).1 hy).choose ≫ f
+  have h_compatible : values.Compatible := fun T₁ T₂ U a₁ a₂ y₁ y₂ hy₁ hy₂ h_eq ↦ by
+    have h_rel : R (a₂ ≫ ((hDR y₂).1 hy₂).choose) (a₁ ≫ y₁) := by
+      simpa only [h_eq] using h_nat a₂ ((hDR y₂).1 hy₂).choose_spec
+    simpa [values, ← Category.assoc] using
+      same_value _ _ _ (h_nat a₁ ((hDR y₁).1 hy₁).choose_spec) h_rel
+  obtain ⟨F, hF⟩ : ∃ F : A ⟶ B, ∀ (T : Over S) (y : T ⟶ A) (hy : D.arrows y),
+      y ≫ F = ((hDR y).1 hy).choose ≫ f :=
+    (isSheaf_yoneda_obj B D hD values h_compatible).exists
+  refine ⟨F, fun T x y hxy ↦ ?_⟩
+  have hy : D.arrows y := (hDR y).2 ⟨x, hxy⟩
+  exact (hF T y hy).trans (same_value _ x y ((hDR y).1 hy).choose_spec hxy)
 
 /-- fpqc descent: let f : W → B be a homomorphism of commutative group objects over S and R a
 relation between T-points of W and of A. Suppose R is stable under pull-back and under subtraction,
 and x ≫ f = 0 whenever x is related to 0. If every member of an fpqc cover P of A is related to
 some point of W, then there is a homomorphism F : A → B with y ≫ F = x ≫ f whenever x is related
 to y. -/
-lemma New.Variety.exists_hom_of_rel {S : AlgebraicGeometry.Scheme} {A B W : Over S} [AddObj A]
-    [AddObj B] [AddObj W] (f : W ⟶ B) [IsAdditive f] (R : ∀ {T : Over S}, (T ⟶ W) → (T ⟶ A) → Prop)
-    (h_nat : ∀ {T' T : Over S} {x : T ⟶ W} {y : T ⟶ A} (a : T' ⟶ T),
-      R x y → R (T := T') (a ≫ x) (a ≫ y))
-    (h_sub : ∀ {T : Over S} {x : T ⟶ W} {y : T ⟶ A} {x' : T ⟶ W} {y' : T ⟶ A},
-      R x y → R x' y' → R (x - x') (y - y'))
-    (h_ker : ∀ {T : Over S} (x : T ⟶ W), R x 0 → x ≫ f = 0) (P : Presieve A.left)
+lemma exists_hom_of_rel (P : Presieve A.left)
     (hP : P ∈ AlgebraicGeometry.Scheme.fpqcPrecoverage A.left)
     (h_total : ∀ (Z : AlgebraicGeometry.Scheme) (g : Z ⟶ A.left),
       @P Z g → ∃ x : Over.mk (g ≫ A.hom) ⟶ W, R x ((Over.mk (g ≫ A.hom)).homMk g)) :
@@ -517,23 +570,8 @@ lemma New.Variety.exists_hom_of_rel {S : AlgebraicGeometry.Scheme} {A B W : Over
     mem_toGrothendieck_iff_of_isStableUnderComposition.2
       ⟨P, hP, fun Z g hg ↦ ⟨_, _, 𝟙 _, h_total Z g hg, rfl⟩⟩
   have hD : D ∈ canonicalTopology (Over S) A := le_canonical _ _ ((mem_over_iff _ D).2 hD_fpqc)
-  -- Two points related to the same `y` differ by a point related to `0`.
-  have same_value {T : Over S} (x x' : T ⟶ W) (y : T ⟶ A) (hx : R x y) (hx' : R x' y) :
-      x ≫ f = x' ≫ f := by
-    have h_zero : R (x - x') 0 := by simpa using h_sub hx hx'
-    rw [← sub_eq_zero, ← sub_comp, h_ker _ h_zero]
-  -- The values `hy.choose ≫ f` form a compatible family on `D`.
-  let values : Presieve.FamilyOfElements (yoneda.obj B) D.arrows := fun _ _ hy ↦ hy.choose ≫ f
-  have h_compatible : values.Compatible := fun T₁ T₂ U a₁ a₂ y₁ y₂ hy₁ hy₂ h_eq ↦ by
-    have h_rel : R (a₂ ≫ hy₂.choose) (a₁ ≫ y₁) := by
-      simpa only [h_eq] using h_nat a₂ hy₂.choose_spec
-    simpa [values, ← Category.assoc] using same_value _ _ _ (h_nat a₁ hy₁.choose_spec) h_rel
-  obtain ⟨F, hF⟩ :
-      ∃ F : A ⟶ B, ∀ (T : Over S) (y : T ⟶ A) (hy : ∃ x, R x y), y ≫ F = hy.choose ≫ f :=
-    (isSheaf_yoneda_obj B D hD values h_compatible).exists
-  have hF_spec (T : Over S) (x : T ⟶ W) (y : T ⟶ A) (hxy : R x y) : y ≫ F = x ≫ f := by
-    have hy : ∃ x, R x y := ⟨x, hxy⟩
-    exact (hF T y hy).trans (same_value _ x y hy.choose_spec hxy)
+  -- Points related to the same `y` have the same image under `f`, so these values glue to `F`.
+  obtain ⟨F, hF_spec⟩ := exists_comp_eq_of_rel f R h_nat h_sub h_ker D hD fun _ ↦ Iff.rfl
   refine ⟨F, isAdditive_of_universal ?_, hF_spec⟩
   -- Additivity on the projections `p`, `q` is local on `A × A`: test it on the points at which
   -- `p + q` is related to some `x` and `q` to some `x'`; there `p` is related to `x - x'`.
@@ -547,5 +585,7 @@ lemma New.Variety.exists_hom_of_rel {S : AlgebraicGeometry.Scheme} {A B W : Over
     _ = (x - x') ≫ f + x' ≫ f := by simp [sub_comp]
     _ = a ≫ (fst A A ≫ F + snd A A ≫ F) := by
       simp [← hF_spec T _ _ h_diff, ← hF_spec T _ _ hx', comp_add]
+
+end New.Variety
 
 end RelationDescent

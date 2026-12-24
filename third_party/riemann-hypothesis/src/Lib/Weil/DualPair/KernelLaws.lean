@@ -54,20 +54,22 @@ open NumberField Matrix MvPolynomial ComplexConjugate WeilData Space Fock Weil C
 
 variable {E : Type} [Field E] [CMType E]
   {n n' n₁ n₂ : Type _} [Fintype n] [DecidableEq n] [Fintype n'] [DecidableEq n'] [Fintype n₁]
-  [DecidableEq n₁] [Fintype n₂] [DecidableEq n₂] [WeilData E] {s : n → ℤˣ} {s' : n' → ℤˣ}
-  {s₁ : n₁ → ℤˣ} {s₂ : n₂ → ℤˣ} (S : Space E n s) (T : Space E n' s') (a b : AutChar E)
-  (𝔪 : Modulus E) (V : Space E n₁ s₁)
+  [DecidableEq n₁] [Fintype n₂] [DecidableEq n₂]
 
 /-- Reduction modulo 𝔪, as a homomorphism from the stabiliser of Ô^n in the finite adelic
 unitary group to GL_n(O_E/𝔪). -/
 def Modulus.reductionGL {E : Type} [Field E] [NumberField E] [IsCMField E] (𝔪 : Modulus E) :
     stdLevel E n →* GL n 𝔪.ResidueRing := stdLevel.map n 𝔪.reduction
 
-omit [WeilData E] in
+/-- Reducing `k : stdLevel E n` modulo `𝔫` and factoring along `𝔫.ideal ≤ 𝔪.ideal` agrees with
+reducing `k` directly modulo `𝔪`. -/
 @[simp]
 lemma Modulus.factor_reductionGL {𝔪 𝔫 : Modulus E} {h : 𝔫.ideal ≤ 𝔪.ideal} {k : stdLevel E n} :
     (reductionGL 𝔫 k).val.map (factor h) = (reductionGL 𝔪 k).val :=
   Matrix.ext fun i j ↦ by simp [reductionGL]
+
+variable [WeilData E] {s : n → ℤˣ} {s' : n' → ℤˣ} {s₁ : n₁ → ℤˣ} {s₂ : n₂ → ℤˣ} (S : Space E n s)
+  (T : Space E n' s') (a b : AutChar E) (𝔪 : Modulus E) (V : Space E n₁ s₁)
 
 /-- The theta kernel θ^{S,I}_{a,b}[Ψ, P](g, (1, h)), where I is the standard space I_{n′} of rank n′
 and h lies in its finite adelic unitary group. -/
@@ -99,15 +101,21 @@ def modKernelBilin (g : G E s) (h : G E s') :
     (fun Ψ P P' ↦ by simp [modKernel, pairTheta, modDatum])
     (fun c Ψ P ↦ by simp [modKernel, pairTheta, modDatum])
 
+/-- Evaluating the bilinear form `modKernelBilin` at `Ψ` and `P` recovers
+`modKernel S T a b 𝔪 Ψ P g h`. -/
 @[simp]
 lemma modKernelBilin_apply (g : G E s) (h : G E s') (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
     (P : MvPolynomial (InfinitePlace E × n' × n) ℂ) :
     modKernelBilin S T a b 𝔪 g h Ψ P = modKernel S T a b 𝔪 Ψ P g h :=
   rfl
 
+section Twist
+
+variable (μ μ' : AutChar E)
+
 /-- Multiplying the characters `a`, `b` of the Weil representation of a pair by characters `μ`, `μ'`
 of `[U(1)]` multiplies the operator `ω_{a,b}(g, h)` by `μ (det h) / μ' (det g)`. -/
-lemma pairWeil_twist (μ μ' : AutChar E) (g : G E s) (h : G E s') :
+lemma pairWeil_twist (g : G E s) (h : G E s') :
     pairWeil S T (a * μ) (b * μ') (g, h) =
       ((μ.val h.det : ℂ) / (μ'.val g.det : ℂ)) • pairWeil S T a b (g, h) := by
   have h_char : pairChar (a * μ) (b * μ') (g, h) =
@@ -120,18 +128,20 @@ lemma pairWeil_twist (μ μ' : AutChar E) (g : G E s) (h : G E s') :
 function `f` in `𝒮 (S.hom T)`, and unitary group elements `g : G E s` and `h : G E s'`:
 replacing the characters `a`, `b` of the theta kernel `pairTheta S T a b f` by `a * μ` and `b * μ'`
 multiplies its value at `(g, h)` by `μ (det h) / μ' (det g)`. -/
-lemma pairTheta_twist (μ μ' : AutChar E) (f : 𝒮 (S.hom T)) (g : G E s) (h : G E s') :
+lemma pairTheta_twist (f : 𝒮 (S.hom T)) (g : G E s) (h : G E s') :
     pairTheta S T (a * μ) (b * μ') f (g, h) =
       μ.val h.det / μ'.val g.det * pairTheta S T a b f (g, h) := by
   simp [pairTheta, pairWeil_twist]
 
 /-- Twisting the characters: for characters μ, μ′ of [U(1)], θ_{aμ,bμ′}[Ψ,P](g,h) = μ(det h)
 μ′(det g)⁻¹ θ_{a,b}[Ψ,P](g,h), for all Ψ modulo 𝔪, polynomials P, and g, h. -/
-lemma modKernel_twist (μ μ' : AutChar E) (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
+lemma modKernel_twist (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
     (P : MvPolynomial (InfinitePlace E × n' × n) ℂ) (g : G E s) (h : G E s') :
     modKernel S T (a * μ) (b * μ') 𝔪 Ψ P g h =
       μ.val h.det / μ'.val g.det * modKernel S T a b 𝔪 Ψ P g h :=
   pairTheta_twist S T a b μ μ' _ g h
+
+end Twist
 
 /-- For integral finite k in U(S) and k′ in U(T), ω_{a,b}(k, k′) sends the datum `New.modDatum` of
 Ψ mod 𝔪 and a real Fock vector v to a(det k′) b(det k)⁻¹ times the datum of x ↦ Ψ(k′⁻¹xk) and v,
@@ -199,7 +209,7 @@ lemma modKernel_mul_stdLevel_right (k : stdLevel E n') (Ψ : Matrix n' n 𝔪.Re
         fun y : Matrix n' n 𝔪.ResidueRing ↦ Ψ ((𝔪.reductionGL k)⁻¹.val * y)) P g (x, h) := by
   simpa [Prod.mk_one_one] using modKernel_mul_stdLevel S T a b 𝔪 1 k Ψ P g (x, h)
 
-omit [DecidableEq n] [DecidableEq n₁] [DecidableEq n₂] [WeilData E] in
+omit [Fintype n] [DecidableEq n] [DecidableEq n₁] [DecidableEq n₂] [WeilData E] in
 /-- Along a splitting `e` of the coordinates, the lift `liftFn` to finite adelic vectors (Φ of the
 reduction mod 𝔪 of the components at the places dividing 𝔪 if these are integral, 0 otherwise) of a
 product of functions modulo `𝔪` of the two blocks is the product of their lifts. -/
@@ -207,6 +217,7 @@ lemma Modulus.liftFn_mul_blocks (e : n₁ ⊕ n₂ ≃ n) (Φ₁ : (n₁ → �
     (Φ₂ : (n₂ → 𝔪.ResidueRing) → ℂ) :
     𝔪.liftFn (fun y : n → 𝔪.ResidueRing ↦ Φ₁ (y ∘ e ∘ Sum.inl) * Φ₂ (y ∘ e ∘ Sum.inr)) =
       fun x : n → 𝔸f E ↦ 𝔪.liftFn Φ₁ (x ∘ e ∘ Sum.inl) * 𝔪.liftFn Φ₂ (x ∘ e ∘ Sum.inr) := by
+  let : Fintype n := Fintype.ofEquiv (n₁ ⊕ n₂) e
   funext x
   -- `x` is integral at `𝔪.places` exactly when both blocks are
   have h_int : (∀ i : n, idem 𝔪.places * x i ∈ Ô E) ↔
@@ -313,6 +324,50 @@ lemma modKernel_sum_left (a' : AutChar E) (Ψ : Matrix n' n 𝔪.ResidueRing →
 /-- The unit of O_E/𝔪 that is the reduction of the chosen element of norm −1 of Ô. -/
 def Modulus.normNegOne : 𝔪.ResidueRingˣ := Weil.normNegOne.map 𝔪.reduction.toMonoidHom
 
+/-- The function x ↦ conj(`𝔪.liftFn (Ψ ∘ vecToMatrix)` (`negSource.finEquiv` x)) is
+`𝔪.liftFn` of the function X ↦ conj(Ψ(u⁻¹X)) composed with `vecToMatrix`. Here E is a CM field with
+Weil data, 𝔪 is a modulus of E with residue ring O_E/𝔪, and Ψ is a complex function on n′ × n
+matrices over O_E/𝔪. The map `vecToMatrix` reads vectors indexed by n′ × n as n′ × n matrices, and
+for a function Φ of such vectors over O_E/𝔪, `𝔪.liftFn Φ` is the function on finite adelic vectors
+x ∈ (𝔸f E)^{n′ × n} that is Φ of the reduction modulo 𝔪 of the components of x at the primes
+dividing 𝔪 when these are integral, and 0 otherwise. The map `negSource.finEquiv` is the finite part
+of the negation change of coordinates from Hom(S⁻,T) to Hom(S,T), for spaces S and T with signs s
+and s′: it scales by ε⁻¹, where ε is the chosen unit of the integral finite adeles Ô with εε̄ = −1.
+Finally, u = `𝔪.normNegOne` is the unit of O_E/𝔪 obtained by reducing ε. -/
+private lemma conj_liftFn_negSource_finEquiv (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ) :
+    (fun x : n' × n → 𝔸f E ↦
+        conj (𝔪.liftFn (Ψ ∘ vecToMatrix) ((negSource (s := s) (s' := s')).finEquiv x))) =
+      𝔪.liftFn ((fun X : Matrix n' n 𝔪.ResidueRing ↦ conj (Ψ (𝔪.normNegOne⁻¹ • X))) ∘
+        vecToMatrix) := by
+  -- `negSource` scales by the unit `normNegOne⁻¹` of `Ô`, which keeps integrality and reduces to
+  -- `𝔪.normNegOne⁻¹`.
+  funext x
+  let c : (Ô E)ˣ := Weil.normNegOne⁻¹
+  have h_int (i : n' × n) : idem 𝔪.places * (c • x) i ∈ Ô E ↔ idem 𝔪.places * x i ∈ Ô E := by
+    simp [Units.smul_def, Subring.smul_def, mem_Ô, isUnit_Ô.1]
+  change conj (𝔪.liftFn (Ψ ∘ vecToMatrix) (c • x)) = _
+  rw [liftFn_apply, liftFn_apply]
+  by_cases hx : ∀ i : n' × n, idem 𝔪.places * x i ∈ Ô E
+  · simp only [dite_eq_left hx, dite_eq_left fun i ↦ (h_int i).2 (hx i), Function.comp_apply]
+    congr 2 with i j
+    simp only [vecToMatrix, of_apply, Pi.smul_apply, mul_smul_comm]
+    exact map_mul 𝔪.reduction c.val ⟨idem 𝔪.places * x (i, j), hx (i, j)⟩
+  · rw [dite_eq_right hx, dite_eq_right fun h ↦ hx fun i ↦ (h_int i).1 (h i), map_zero]
+
+/-- The real part `negSource.realMap` of the negation change of coordinates sends the polynomial
+Fock vector of `P` for signs `s′s` to that of `MvPolynomial.map conj P` for signs `s′(−s)`. -/
+private lemma realMap_negSource_polyVector (P : MvPolynomial (InfinitePlace E × n' × n) ℂ) :
+    (negSource (s := s) (s' := s')).realMap (polyVector (realSigns E (homSigns s s')) P) =
+      polyVector (realSigns E (homSigns (-s) s')) (MvPolynomial.map conj P) := by
+  -- Negating the signs conjugates the holomorphic coordinates.
+  ext x
+  have h_coord : conj ∘ holomorphicCoord (realSigns E (homSigns s s')) x =
+      holomorphicCoord (realSigns E (homSigns (-s) s')) x := funext fun i ↦ by
+    rcases Int.units_eq_one_or (realSigns E (homSigns s s') i) with h_sign | h_sign <;>
+      simp_all [holomorphicCoord_eq, pairSign]
+  simp [CoordChange.realMap, negSource, (isVacuum_realVac (ε := 1)).conj_apply x, map_eval,
+    h_coord]
+
 /-- Let Ψ be a function on n′ × n matrices over O_E/𝔪 and P a complex polynomial. The antilinear map
 `negSource.map`, from data on Hom(S,T) to data on Hom(S⁻,T), sends the datum `modDatum` of v_P and Ψ
 to the datum of v_{P̄} and x ↦ conj(Ψ(u⁻¹x)). Here P̄ is P with conjugated coefficients, the
@@ -329,32 +384,14 @@ lemma map_negSource_modDatum (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
     smul_comm (Weil.normNegOne (E := E))⁻¹ (idem R) x
   -- The real part: negating the signs conjugates the holomorphic coordinates.
   have h_real : negSource.realMap (polyVector (realSigns E (homSigns s s')) P) =
-      polyVector (realSigns E (homSigns (-s) s')) (MvPolynomial.map conj P) := by
-    ext x
-    have h_coord : conj ∘ holomorphicCoord (realSigns E (homSigns s s')) x =
-        holomorphicCoord (realSigns E (homSigns (-s) s')) x := funext fun i ↦ by
-      rcases Int.units_eq_one_or (realSigns E (homSigns s s') i) with h_sign | h_sign <;>
-        simp_all [holomorphicCoord_eq, pairSign]
-    simp [CoordChange.realMap, negSource, (isVacuum_realVac (ε := 1)).conj_apply x, map_eval,
-      h_coord]
-  -- The finite part: `negSource` scales by the unit `normNegOne⁻¹` of `Ô`, which keeps integrality
-  -- and reduces to `𝔪.normNegOne⁻¹`.
+      polyVector (realSigns E (homSigns (-s) s')) (MvPolynomial.map conj P) :=
+    realMap_negSource_polyVector P
+  -- The finite part.
   have h_fin : (fun x : n' × n → 𝔸f E ↦
         conj (𝔪.liftFn (Ψ ∘ vecToMatrix) ((negSource (s := s) (s' := s')).finEquiv x))) =
       𝔪.liftFn ((fun X : Matrix n' n 𝔪.ResidueRing ↦ conj (Ψ (𝔪.normNegOne⁻¹ • X))) ∘
-        vecToMatrix) := by
-    funext x
-    let c : (Ô E)ˣ := Weil.normNegOne⁻¹
-    have h_int (i : n' × n) : idem 𝔪.places * (c • x) i ∈ Ô E ↔ idem 𝔪.places * x i ∈ Ô E := by
-      simp [Units.smul_def, Subring.smul_def, mem_Ô, isUnit_Ô.1]
-    change conj (𝔪.liftFn (Ψ ∘ vecToMatrix) (c • x)) = _
-    rw [liftFn_apply, liftFn_apply]
-    by_cases hx : ∀ i : n' × n, idem 𝔪.places * x i ∈ Ô E
-    · simp only [dite_eq_left hx, dite_eq_left fun i ↦ (h_int i).2 (hx i), Function.comp_apply]
-      congr 2 with i j
-      simp only [vecToMatrix, of_apply, Pi.smul_apply, mul_smul_comm]
-      exact map_mul 𝔪.reduction c.val ⟨idem 𝔪.places * x (i, j), hx (i, j)⟩
-    · rw [dite_eq_right hx, dite_eq_right fun h ↦ hx fun i ↦ (h_int i).1 (h i), map_zero]
+        vecToMatrix) :=
+    conj_liftFn_negSource_finEquiv 𝔪 Ψ
   rw [modDatum, map_integrated, h_real, CoordChange.map_schrodingerOp _ (h_idem _) (h_idem _)
     𝔪.isConjDisjoint_places 𝔪.isConjDisjoint_places, h_fin, modDatum]
 
@@ -384,6 +421,34 @@ lemma exists_conj_modKernel_eq_mul_modKernel_neg :
 
 variable {S T a b 𝔪}
 
+omit [WeilData E] in
+/-- For a CM field `E`, moduli `𝔪` and `𝔪'` with `𝔪'.ideal ≤ 𝔪.ideal`, a set `R` of finite places
+such that `𝔪.places ∪ R = 𝔪'.places`, a finite index type `ι`, and a function `Ψ` on `ι`-tuples
+over `𝔪.ResidueRing`, multiplying `𝔪.liftFn Ψ` by the box indicator `boxIndicator ι R` gives the
+lift at `𝔪'` of `Ψ` composed with the reduction map `factor h`. -/
+private lemma liftFn_mul_boxIndicator {ι : Type _} [Fintype ι] {𝔪' : Modulus E}
+    (h : 𝔪'.ideal ≤ 𝔪.ideal) {R : Set (FinPlace E)}
+    (h_union : 𝔪.places ∪ R = 𝔪'.places) (Ψ : (ι → 𝔪.ResidueRing) → ℂ) :
+    𝔪.liftFn Ψ * boxIndicator ι R =
+      𝔪'.liftFn fun x : ι → 𝔪'.ResidueRing ↦ Ψ (factor h ∘ x) := by
+  have h_sub : 𝔪.places ⊆ 𝔪'.places := h_union ▸ Set.subset_union_left
+  funext x
+  have h_int : (∀ i : ι, idem 𝔪'.places * x i ∈ Ô E) ↔
+      (∀ i : ι, idem 𝔪.places * x i ∈ Ô E) ∧ x ∈ integralBox ι R := by
+    simp [← h_union, idem_mul_mem_Ô, mem_integralBox, or_imp, forall_and]
+  simp only [Pi.mul_apply, liftFn_apply, boxIndicator_apply]
+  by_cases hx : ∀ i : ι, idem 𝔪'.places * x i ∈ Ô E
+  · obtain ⟨hx_old, hx_new⟩ := h_int.1 hx
+    -- The parts of `x` at the two sets of places agree modulo `𝔪`.
+    have h_red (i : ι) : 𝔪.reduction ⟨idem 𝔪.places * x i, hx_old i⟩ =
+        factor h (𝔪'.reduction ⟨idem 𝔪'.places * x i, hx i⟩) := by
+      simpa using 𝔪.reduction_congr fun w hw ↦ by simp [hw, h_sub hw]
+    simp [dite_eq_left hx, dite_eq_left hx_old, ite_eq_left hx_new, h_red, Function.comp_def]
+  · -- Either `x` is not integral at `𝔪.places`, or it lies outside the box at `R`.
+    obtain hx_old | hx_new := not_and_or.1 (mt h_int.2 hx)
+    · rw [dite_eq_right hx, dite_eq_right hx_old, zero_mul]
+    · rw [dite_eq_right hx, ite_eq_right hx_new, mul_zero]
+
 /-- If the ideal 𝔪′ is contained in 𝔪, the datum modulo 𝔪′ given by the pullback of Ψ under
 reduction to O_E/𝔪 and by the real Fock vector v equals the datum modulo 𝔪 given by Ψ and v. -/
 lemma modDatum_factor {𝔪' : Modulus E} (h : 𝔪'.ideal ≤ 𝔪.ideal) (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
@@ -400,24 +465,8 @@ lemma modDatum_factor {𝔪' : Modulus E} (h : 𝔪'.ideal ≤ 𝔪.ideal) (Ψ :
   have h_diff : R.IsConjDisjoint :=
     𝔪'.isConjDisjoint_places.mono Set.sdiff_subset (Set.preimage_mono Set.sdiff_subset)
   have h_lift : 𝔪.liftFn (Ψ ∘ vecToMatrix) * boxIndicator (n' × n) R =
-      𝔪'.liftFn ((fun X : Matrix n' n 𝔪'.ResidueRing ↦ Ψ (X.map (factor h))) ∘ vecToMatrix) := by
-    funext x
-    have h_int : (∀ i : n' × n, idem 𝔪'.places * x i ∈ Ô E) ↔
-        (∀ i : n' × n, idem 𝔪.places * x i ∈ Ô E) ∧ x ∈ integralBox (n' × n) R := by
-      simp [← h_union, idem_mul_mem_Ô, mem_integralBox, or_imp, forall_and]
-    simp only [Pi.mul_apply, liftFn_apply, boxIndicator_apply]
-    by_cases hx : ∀ i : n' × n, idem 𝔪'.places * x i ∈ Ô E
-    · obtain ⟨hx_old, hx_new⟩ := h_int.1 hx
-      -- The parts of `x` at the two sets of places agree modulo `𝔪`.
-      have h_red (i : n' × n) : 𝔪.reduction ⟨idem 𝔪.places * x i, hx_old i⟩ =
-          factor h (𝔪'.reduction ⟨idem 𝔪'.places * x i, hx i⟩) := by
-        simpa using 𝔪.reduction_congr fun w hw ↦ by simp [hw, h_sub hw]
-      simp [dite_eq_left hx, dite_eq_left hx_old, ite_eq_left hx_new, h_red, vecToMatrix,
-        Matrix.map]
-    · -- Either `x` is not integral at `𝔪.places`, or it lies outside the box at `R`.
-      obtain hx_old | hx_new := not_and_or.1 (mt h_int.2 hx)
-      · rw [dite_eq_right hx, dite_eq_right hx_old, zero_mul]
-      · rw [dite_eq_right hx, ite_eq_right hx_new, mul_zero]
+      𝔪'.liftFn ((fun X : Matrix n' n 𝔪'.ResidueRing ↦ Ψ (X.map (factor h))) ∘ vecToMatrix) :=
+    liftFn_mul_boxIndicator h h_union (Ψ ∘ vecToMatrix)
   rw [modDatum, modDatum, ← h_lift, ← h_union,
     schrodingerOp_union _ h_conj disjoint_sdiff_self_right,
     schrodingerOp_boxIndicator h_diff, projOn_vacElem]
@@ -456,7 +505,7 @@ lemma modKernel_reindex (e : n ≃ n₁) (he : s ∘ e.symm = s₁) (e' : n' ≃
     V₀.integrated (polyVector (realSigns E 1) 1) (V₀.schrodingerOp 𝔪.places (𝔪.liftFn 1) V₀.vacElem)
   have h_one : V₀.θ (V₀.ω 1 f₀) = 1 := by
     simp [f₀, liftFn_one, schrodingerOp_boxIndicator 𝔪.isConjDisjoint_places, theta_apply,
-      vacElem_apply_eq_prod_lineTheta, funext_iff]
+      vacElem_apply_of_isEmpty]
   have h_signs : homSigns (s ∘ e.symm) (s' ∘ e'.symm) ∘ ε = homSigns s s' ⊕ᵥ 1 := by
     simp [ε, funext_iff, pairSign]
   have h_point : (S'.hom T').x.val.submatrix ε ε = fromBlocks (S.hom T).x 0 0 V₀.x := by

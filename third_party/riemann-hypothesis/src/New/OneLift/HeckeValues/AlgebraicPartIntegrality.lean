@@ -19,10 +19,8 @@ multiple of its normalised squared norm `New.Data.CriticalPair.algPart`.
 * `New.Data.CriticalPair.weylGauge_denomBound_smul_pointKernel_le_one`:
   `New.Data.CriticalPair.denomBound` times each kernel value is integral at primes prime to the norm
   of `Q`, in terms of the gauge `New.weylGauge`.
-* `New.Data.CriticalPair.denomBound_smul_trivialLift_mem_integralForms`,
-  `New.Data.CriticalPair.integralAlgebraicPart_mem_integralAway`: so
-  `New.Data.CriticalPair.denomBound` times the lift is an integral form away from `Q`, and
-  `New.Data.CriticalPair.integralAlgebraicPart` is an integral number away from `Q`.
+* `New.Data.CriticalPair.denomBound_smul_trivialLift_mem_integralForms` shows that
+  `New.Data.CriticalPair.denomBound` times the lift is an integral form away from `Q`.
 * `New.Data.CriticalPair.norm_sq_trivialLift_eq_sum`: the squared norm of the lift as a double sum
   of values of the tame character times pairings `New.Data.CriticalPair.kernelPairing` that depend
   on `Q` only.
@@ -30,6 +28,8 @@ multiple of its normalised squared norm `New.Data.CriticalPair.algPart`.
   `Q`, by one element of the group ring of `U(1)(𝔸)` that is integral away from `Q`.
 * `New.Data.CriticalPair.isIntegralMeasure_integralAlgebraicPart`: the multiple
   `New.Data.CriticalPair.integralAlgebraicPart` is such a function.
+* `New.Data.CriticalPair.integralAlgebraicPart_mem_integralAway` follows by evaluating that
+  measure. Its coefficients are integral away from `Q`, and the character values are roots of unity.
 
 Notions from other files:
 * `New.Data.TameChar`: a character of `U(1)(𝔸)` of weight 0 with tame part supported on a finite set
@@ -133,8 +133,7 @@ The factor is `a ^ card n * b ^ p.rowLengthSum`. The number `a = P.vacuumScale D
 vacuum Schwartz function of rank one integral. The number `b` scales the variables of the Taylor
 series: it is the period scale `P.jetScale D.towerExp` times the conjugate of `D.piMBar`, an integer
 of `P.K` of norm `D.M`. -/
-lemma smul_kernelForm_apply (H : p.HasLiftRank n) (ϑ : D.TameChar) (g : Gf D.E Unit)
-    (h : Gf D.E n) :
+lemma smul_kernelForm_apply (g : Gf D.E Unit) (h : Gf D.E n) :
     (P.vacuumScale D.towerExp ^ card n * (star (D.piMBar : ℂ) * P.jetScale D.towerExp) ^
       p.rowLengthSum) •
         (lValueData H ϑ).kernelForm g h =
@@ -151,7 +150,7 @@ lemma smul_kernelForm_apply (H : p.HasLiftRank n) (ϑ : D.TameChar) (g : Gf D.E 
       sum_mulVec, rep_apply_apply]
   -- the two scales of `pointKernel` come out of the datum and of the jets as powers
   simp [X, form_eq, smul_sum, kernelValue, pointDatum, boxes_eq, smul_smul, smul_mulVec,
-    schurJet_jetSeries_eq_smul (isLiftWeight _) (_ * _)]
+    schurJet_jetSeries_eq_smul (isLiftWeight _).1 (_ * _)]
 
 /-- Let `p = (ν, z)` be a critical pair with `z ≥ 2`, let `n` have `2 z` elements (hypothesis `H`),
 and let `ϑ` be a tame character. The form `trivialLift H ϑ` is the normalised theta lift of `ν ϑ`
@@ -161,7 +160,7 @@ kernel `pointKernel H ϑ` at `(c.1.out * twistResidueLift c.2, h)`. Here `c.1` r
 cosets of the finite adelic `U(1)` by its rational points and `D.chosenLevel`, `c.1.out` is a
 representative, `c.2` runs over the families of units of the residue fields at the modulus of `ϑ`,
 and `twistResidueLift c.2` is an integral lift of the inverse family. -/
-lemma trivialLift_apply (H : p.HasLiftRank n) (ϑ : D.TameChar) (h : Gf D.E n) :
+lemma trivialLift_apply (h : Gf D.E n) :
     trivialLift H ϑ h =
       ∑ c : StdClasses (n := Unit) D.chosenLevel × TwistGL (D.levelPlaces ϑ) Unit,
         pointKernel H ϑ (c.1.out * (D.levelPlaces ϑ).twistResidueLift c.2) h := by
@@ -170,9 +169,8 @@ lemma trivialLift_apply (H : p.HasLiftRank n) (ϑ : D.TameChar) (h : Gf D.E n) :
     D.classAut_eq_bot_of_le_chosenLevel le_rfl (by simpa using D.nat_le_of_hasLogBound) g
   have lift_eq : (lValueData H ϑ).trivialLift =
       ∑ c : StdClasses (n := Unit) D.chosenLevel, (lValueData H ϑ).kernelForm c.out := by
-    change classSum (stdSpace D.E Unit).Γf D.chosenLevel (lValueData H ϑ).kernelForm = _
-    rw [classSum, ← finsum_eq_sum_of_fintype]
-    exact finsum_congr fun c ↦ by simp [classAut_eq]
+    apply classSum_eq_sum_of_free
+    exact classAut_eq
   rw [sum_prod_type, trivialLift, lift_eq]
   simp only [← smul_kernelForm_apply, apply_eq_evalForm, map_smul, map_sum, smul_sum]
 
@@ -184,8 +182,8 @@ be the product of the two level primes, `f = D.f` the number of infinite places 
 times the value at `(g, h)` of the theta kernel `pointKernel H ϑ` has gauge at most `1` at the point
 `h` with respect to `j`: the inverse of `h`, acting in the highest weight of the lift with no power
 of the determinant, moves it to a vector whose coordinates have absolute value at most `1`. -/
-lemma weylGauge_denomBound_smul_pointKernel_le_one (H : p.HasLiftRank n) (ϑ : D.TameChar) {l : ℕ}
-    [Fact l.Prime] {j : PadicPlace l} (g : Gf D.E Unit) (h : Gf D.E n) (hl : l.Coprime ϑ.normQ) :
+lemma weylGauge_denomBound_smul_pointKernel_le_one {l : ℕ} [Fact l.Prime] {j : PadicPlace l}
+    (g : Gf D.E Unit) (h : Gf D.E n) (hl : l.Coprime ϑ.normQ) :
     weylGauge (ι := j) (lValueData H ϑ).descentPair.columnCount 0 h
       ((p.denomBound : ℂ) • pointKernel H ϑ g h) ≤ 1 := by
   -- `p.denomBound` clears the denominators of the datum `pointDatum H ϑ` and those of the jets; so
@@ -212,8 +210,8 @@ lemma weylGauge_denomBound_smul_pointKernel_le_one (H : p.HasLiftRank n) (ϑ : D
 let `ϑ` be a tame character, `l` a prime that does not divide the norm of the modulus of `ϑ`, and
 `j` an embedding of `ℂ` into `ℂ_[l]`. Then the theta lift `trivialLift H ϑ` of `ν ϑ` to `U(n)`,
 times the natural number `p.denomBound`, is a form integral at `j`. -/
-lemma denomBound_smul_trivialLift_mem_integralForms (H : p.HasLiftRank n) (ϑ : D.TameChar) {l : ℕ}
-    [Fact l.Prime] (j : PadicPlace l) (hl : l.Coprime ϑ.normQ) :
+lemma denomBound_smul_trivialLift_mem_integralForms {l : ℕ} [Fact l.Prime] (j : PadicPlace l)
+    (hl : l.Coprime ϑ.normQ) :
     (p.denomBound : ℂ) • trivialLift H ϑ ∈ LevelForm.integralForms j := by
   -- The value at `h` is a sum of kernel values, each integral after scaling by `p.denomBound`,
   -- and the gauge is ultrametric.
@@ -224,46 +222,6 @@ lemma denomBound_smul_trivialLift_mem_integralForms (H : p.HasLiftRank n) (ϑ : 
     show (lValueData H ϑ).descentPair.detExp = 0 from funext fun τ ↦ by simp]
   exact weylGauge_sum_le h zero_le_one fun c _ ↦
     weylGauge_denomBound_smul_pointKernel_le_one H ϑ _ h hl
-
-/-- Let `p = (ν, z)` be a critical pair with `z ≥ 2`, let `n` have `2 z` elements (hypothesis `H`),
-and let `ϑ` be a tame character whose modulus has norm `N = ϑ.normQ`. The number
-`integralAlgebraicPart H ϑ = D.chosenGroupOrder * p.denomBound ^ 2 * ‖φ‖ ^ 2 / N ^ (2 z - 1)`, where
-`φ = trivialLift H ϑ` is the normalised theta lift of `ν ϑ` to `U(n)`, is integral at every prime
-that does not divide `N`. -/
-lemma integralAlgebraicPart_mem_integralAway (H : p.HasLiftRank n) (ϑ : D.TameChar) :
-    integralAlgebraicPart H ϑ ∈ Seesaw.integralAway ϑ.normQ := by
-  -- The form `φ` is integral at `j` and at `j ∘ conj`, so its squared norm is integral up to the
-  -- orders of the stabilisers; the norm of the modulus is a unit.
-  intro l _ hl j
-  let φ : (lValueData H ϑ).descentPair.FormV := (p.denomBound : ℂ) • trivialLift H ϑ
-  have h_inner : ‖j (D.chosenGroupOrder • inner ℂ φ φ)‖ ≤ 1 :=
-    LevelForm.norm_nsmul_inner_le_one φ φ ⟨j⟩
-      (D.card_classAut_dvd_chosenGroupOrder (H.1.trans_le D.nat_le_of_hasLogBound)
-        levelOf_le_stdLevel)
-      (denomBound_smul_trivialLift_mem_integralForms H ϑ _ hl)
-      (denomBound_smul_trivialLift_mem_integralForms H ϑ _ hl)
-  have h_value : integralAlgebraicPart H ϑ =
-      D.chosenGroupOrder • inner ℂ φ φ / (ϑ.normQ : ℂ) ^ (card n - 1) := by
-    simp [φ, integralAlgebraicPart, algPart, inner_self_eq_norm_sq_to_K, norm_smul, mul_pow,
-      mul_assoc, mul_div_assoc]
-  rwa [h_value, map_div₀, map_pow, map_natCast, norm_div, norm_pow, hl.norm_natCast_eq_one, one_pow,
-    div_one]
-
-/-- Let `p = (ν, z)` be a critical pair with `z ≥ 2`, let `n` have `2 z` elements (hypothesis `H`),
-and let `φ = trivialLift H TameChar.one` be the normalised theta lift of `ν` to `U(n)`, with no
-twist. The number `integralAlgebraicPart H TameChar.one`, the squared norm `‖φ‖ ^ 2` times the
-natural number `D.chosenGroupOrder * p.denomBound ^ 2`, is integral at every prime `l`: its image
-under every field isomorphism `ι : ℂ ≃+* PadicAlgCl l` has norm at most one. -/
-lemma norm_integralAlgebraicPart_one_le_one (H : p.HasLiftRank n) {l : ℕ} [Fact l.Prime]
-    (ι : ℂ ≃+* PadicAlgCl l) :
-    ‖ι (integralAlgebraicPart H TameChar.one)‖ ≤ 1 := by
-  -- The modulus of the trivial character is empty, so every prime `l` is allowed.
-  have h_coprime : l.Coprime (TameChar.one : D.TameChar).normQ := by
-    simp [TameChar.normQ, toAutChar_one_and_toTwist_one_and_Q_one]
-  calc ‖ι (integralAlgebraicPart H TameChar.one)‖
-      = ‖complexToCp ι (integralAlgebraicPart H TameChar.one)‖ :=
-        (PadicComplex.norm_extends l _).symm
-    _ ≤ 1 := integralAlgebraicPart_mem_integralAway H TameChar.one l h_coprime (complexToCp ι)
 
 /-! ### One group ring element for all twists -/
 
@@ -284,8 +242,7 @@ twisted by `ϑ.pow 0`, the trivial character regarded as tame of modulus `ϑ.Q`.
 of `U(1)` at the principal level at the chosen places with a family of units of the residue fields
 at the modulus, `g = liftPoint ϑ a` is the finite point of `U(1)` attached to `a`, and `(1, g)` is
 the adelic point with component `1` at the infinite places and finite part `g`. -/
-lemma trivialLift_apply_eq_sum_smul (H : p.HasLiftRank n) (ϑ : D.TameChar) {ϑ' : D.TameChar}
-    (hQ : ϑ'.Q = ϑ.Q) (h : Gf D.E n) :
+lemma trivialLift_apply_eq_sum_smul {ϑ' : D.TameChar} (hQ : ϑ'.Q = ϑ.Q) (h : Gf D.E n) :
     trivialLift H ϑ' h = ∑ a : TrivialLiftIndex ϑ,
       (ϑ'.toAutChar.val (G.det (s := 1) (1, liftPoint ϑ a)) : ℂ)⁻¹ •
         pointKernel H (ϑ.pow 0) (liftPoint ϑ a) h := by
@@ -314,8 +271,7 @@ pairings of its values with themselves) is the sum of the numbers
 component `1` at the infinite places and finite part `liftPoint ϑ a`. Here `a`, `b` run over
 `TrivialLiftIndex ϑ`, and `kernelPairing H ϑ a b` is the same class sum for the kernels of `p`
 twisted by the trivial character of that modulus, taken at `g b` and `g a`. -/
-lemma norm_sq_trivialLift_eq_sum (H : p.HasLiftRank n) (ϑ : D.TameChar) {ϑ' : D.TameChar}
-    (hQ : ϑ'.Q = ϑ.Q) :
+lemma norm_sq_trivialLift_eq_sum {ϑ' : D.TameChar} (hQ : ϑ'.Q = ϑ.Q) :
     (‖trivialLift H ϑ'‖ : ℂ) ^ 2 =
       ∑ a : TrivialLiftIndex ϑ, ∑ b : TrivialLiftIndex ϑ,
         ϑ'.toAutChar.val (G.det (s := 1) ((1, liftPoint ϑ b) / (1, liftPoint ϑ a))) *
@@ -343,8 +299,8 @@ lemma norm_sq_trivialLift_eq_sum (H : p.HasLiftRank n) (ϑ : D.TameChar) {ϑ' : 
 of the kernel values at `liftPoint ϑ b` and `liftPoint ϑ a`. Times
 `D.chosenGroupOrder * p.denomBound ^ 2` it is integral at every prime `l` that does not divide the
 norm of the modulus: its image under an embedding `j` of `ℂ` into `ℂ_[l]` has norm at most `1`. -/
-lemma mul_kernelPairing_mem_embValRing (H : p.HasLiftRank n) (ϑ : D.TameChar)
-    (a b : TrivialLiftIndex ϑ) {l : ℕ} [Fact l.Prime] (hl : l.Coprime ϑ.normQ) (j : PadicPlace l) :
+lemma mul_kernelPairing_mem_embValRing (a b : TrivialLiftIndex ϑ) {l : ℕ} [Fact l.Prime]
+    (hl : l.Coprime ϑ.normQ) (j : PadicPlace l) :
     (D.chosenGroupOrder * p.denomBound ^ 2 : ℕ) * kernelPairing H ϑ a b ∈ embValRing (ι := j) := by
   have scaled_eq : (D.chosenGroupOrder * p.denomBound ^ 2 : ℕ) * kernelPairing H ϑ a b =
       D.chosenGroupOrder • classSum stdRatPoints (lValueData H ϑ).descentPair.levelGroup
@@ -369,7 +325,7 @@ multiplied by a natural number that does not depend on `ϑ'`. This function of `
 measure at `Q`: there are finitely many points `u a` of `U(1)(𝔸)` and numbers `c a`, integral at the
 primes that do not divide the norm of `Q`, such that its value at every `ϑ'` of modulus `Q` is
 `∑ a, c a * ϑ' (u a)`. -/
-lemma isIntegralMeasure_integralAlgebraicPart (H : p.HasLiftRank n) (ϑ : D.TameChar) :
+lemma isIntegralMeasure_integralAlgebraicPart :
     ϑ.IsIntegralMeasure (integralAlgebraicPart H) := by
   -- By `norm_sq_trivialLift_eq_sum` the squared norm is a sum over pairs of indices; the points are
   -- the determinants of the quotients, the coefficients the scaled pairings.
@@ -390,6 +346,39 @@ lemma isIntegralMeasure_integralAlgebraicPart (H : p.HasLiftRank n) (ϑ : D.Tame
       show ϑ'.normQ = ϑ.normQ by rw [TameChar.normQ, hQ], ← sum_prod_type', sum_div,
       mul_sum]
     exact sum_congr rfl fun x _ ↦ by ring
+
+/-- Let `p = (ν, z)` be a critical pair with `z ≥ 2`, let `n` have `2 z` elements (hypothesis `H`),
+and let `ϑ` be a tame character whose modulus has norm `N = ϑ.normQ`. The number
+`integralAlgebraicPart H ϑ = D.chosenGroupOrder * p.denomBound ^ 2 * ‖φ‖ ^ 2 / N ^ (2 z - 1)`, where
+`φ = trivialLift H ϑ` is the normalised theta lift of `ν ϑ` to `U(n)`, is integral at every prime
+that does not divide `N`. -/
+lemma integralAlgebraicPart_mem_integralAway :
+    integralAlgebraicPart H ϑ ∈ Seesaw.integralAway ϑ.normQ := by
+  obtain ⟨α, _, u, c, hc, h⟩ := isIntegralMeasure_integralAlgebraicPart H ϑ
+  -- The character factors through the finite class group, so its values are roots of unity.
+  obtain ⟨χ, hχ⟩ :=
+    AutChar.exists_classGroup_char_eq_of_hasWeight_zero ϑ.hasWeight ϑ.tamePart_eq_one
+  rw [h ϑ rfl]
+  refine sum_mem fun a _ ↦ mul_mem (hc a) ?_
+  intro l _ _ j
+  rw [← hχ]
+  have horder := χ.isOfFinOrder (isOfFinOrder_of_finite (u a : AdelicU1ClassGroup ϑ.Q))
+  exact (j.isOfFinOrder (Circle.coeHom.isOfFinOrder horder)).norm_eq_one.le
+
+/-- Let `p = (ν, z)` be a critical pair with `z ≥ 2`, let `n` have `2 z` elements (hypothesis `H`),
+and let `φ = trivialLift H TameChar.one` be the normalised theta lift of `ν` to `U(n)`, with no
+twist. The number `integralAlgebraicPart H TameChar.one`, the squared norm `‖φ‖ ^ 2` times the
+natural number `D.chosenGroupOrder * p.denomBound ^ 2`, is integral at every prime `l`: its image
+under every field isomorphism `ι : ℂ ≃+* PadicAlgCl l` has norm at most one. -/
+lemma norm_integralAlgebraicPart_one_le_one {l : ℕ} [Fact l.Prime] (ι : ℂ ≃+* PadicAlgCl l) :
+    ‖ι (integralAlgebraicPart H TameChar.one)‖ ≤ 1 := by
+  -- The modulus of the trivial character is empty, so every prime `l` is allowed.
+  have h_coprime : l.Coprime (TameChar.one : D.TameChar).normQ := by
+    simp [TameChar.normQ, toAutChar_one_and_toTwist_one_and_Q_one]
+  calc ‖ι (integralAlgebraicPart H TameChar.one)‖
+      = ‖complexToCp ι (integralAlgebraicPart H TameChar.one)‖ :=
+        (PadicComplex.norm_extends l _).symm
+    _ ≤ 1 := integralAlgebraicPart_mem_integralAway H TameChar.one l h_coprime (complexToCp ι)
 
 end CriticalPair
 

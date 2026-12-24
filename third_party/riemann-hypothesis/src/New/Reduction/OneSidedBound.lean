@@ -8,14 +8,17 @@ import New.Reduction.MainInequality
 import New.Reduction.Zeros.Criterion
 import New.Reduction.Zeros.PrimeNumberTheorem
 public import TauCeti.NumberTheory.DirichletCharacter.LFunction.ZeroReflection -- shake: keep (`New.Main` uses it)
+import TauCeti.Data.Nat.ModEq
+import TauCeti.NumberTheory.LFunctions.Zeros.OneSidedBound.IntegerEstimate
+import TauCeti.NumberTheory.LFunctions.Zeros.OneSidedBound.TwoCutoffs
 
 /-!
 # The one-sided bound, and the theorem in half-plane form
 
-For `0 < δ < 1/100` and all sufficiently large integers `x`, choose admissible data with
-`log b ≤ 2 x ^ δ` and `m ≥ √x`. The term `log⁶ b / m` from the main inequality
-then gives the exponent `-1/2 + 6 δ`. The prime number theorem bounds both remainders at the
-larger cut-off `x₁` by `x ^ (-2)` in absolute value. Together these estimates give
+For `0 < δ < 1/100` and all sufficiently large integers `x`, the admissible data give
+`x ^ (δ / 6) - 1 ≤ log x₁`, `log b ≤ x ^ δ + 1` and `√x ≤ m`. The term `log⁶ b / m` in the
+main inequality gives the exponent `-1/2 + 6 δ`. At the second cutoff `x₁`, the prime number
+theorem bounds both remainders by any inverse power of `log x₁`. Together these estimates give
 `R_{q₀}(x) ≤ (64 φ(q₀) + 3) x ^ (-1/2 + 6 δ)`.
 
 Given `ε > 0`, choose `0 < δ < 1/100` with `6 δ ≤ ε`.
@@ -43,7 +46,7 @@ namespace New
 /-- Let `q₀ = P.q₀` and `d = P.d` be the modulus and the prime of the parameters `P`. Let
 `R_q(y) = primeRemainder d q y = ∑_{n ≤ y} λ(n) (1/n - 1/y) - log y / φ(q) - c_q`. Admissible data
 `D` for `P` include scales `x = D.x`, `x₁ = D.x₁` and `b` (`D.logB = log b`) with
-`(log b) ^ 100 ≤ x`, `x ^ 10⁶ ≤ x₁`, `x₁ ^ 10⁶ ≤ b` and `log log b ≥ 10¹² P.constantBound`, and an
+`(log b) ^ 100 ≤ x`, `x ^ 1000 ≤ x₁`, `x₁ ^ 100 ≤ b` and `log log b ≥ 100 P.constantBound`, and an
 integer `m = D.m` in `[√x, 2 √x]`. Then `R_{q₀}(x) ≤ φ(q₀) log⁶ b / m + |R_{q₀}(x₁)| + log
 b · |R₁(x₁)|`. -/
 lemma Data.primeRemainder_le {P : Parameters} (D : Data P) :
@@ -51,85 +54,20 @@ lemma Data.primeRemainder_le {P : Parameters} (D : Data P) :
       |primeRemainder P.d P.q₀ D.x₁| + D.logB * |primeRemainder P.d 1 D.x₁| := by
   -- Write `R_{q₀}(x)` through the total remainder, divide the main inequality by `m a #Φ_b`, and
   -- use `f = φ(q₀) #Φ_a` and `#Φ_a ≤ #Φ_b log b`, where `Φ_a = D.aPlaces` and `Φ_b = D.bPlaces`.
-  have hm : (0 : ℝ) < D.m := Data.HasLogBound.pos D
-  have ha : (0 : ℝ) < D.a := Data.HasLogBound.pos D
-  have h_logB_pos : 0 < D.logB := Data.HasLogBound.pos D
-  have h_aPlaces_pos : (0 : ℝ) < #D.aPlaces := by
-    rw [D.card_aPlaces]
-    exact Data.HasLogBound.pos D
-  have h_card : (#D.aPlaces : ℝ) ≤ #D.bPlaces * D.logB := by
+  have h_log : 0 < D.logB := Data.HasLogBound.pos D
+  have h_share : (#D.aPlaces : ℝ) ≤ #D.bPlaces * D.logB := by
     rw [D.card_aPlaces]
     exact D.towerDeg_le_card_bPlaces_mul
-  have h_bPlaces_pos : (0 : ℝ) < #D.bPlaces :=
-    (mul_pos_iff_of_pos_right h_logB_pos).1 (h_aPlaces_pos.trans_le h_card)
-  have h_ratio : (#D.aPlaces : ℝ) / #D.bPlaces ≤ D.logB := (div_le_iff₀' h_bPlaces_pos).2 h_card
-  have h_main : D.totalRemainder ≤ D.f * D.a * D.logB ^ 5 / D.m :=
-    (le_div_iff₀' hm).2 (star_inequality D)
-  calc primeRemainder P.d P.q₀ D.x
-      = D.totalRemainder / (D.a * #D.bPlaces) + primeRemainder P.d P.q₀ D.x₁ -
-          #D.aPlaces / #D.bPlaces * primeRemainder P.d 1 D.x₁ := by
-        rw [D.totalRemainder_eq]
-        field
-    _ ≤ D.f * D.a * D.logB ^ 5 / D.m / (D.a * #D.bPlaces) + |primeRemainder P.d P.q₀ D.x₁| +
-          #D.aPlaces / #D.bPlaces * |primeRemainder P.d 1 D.x₁| := by
-        grw [h_main, le_abs_self (primeRemainder P.d P.q₀ D.x₁), sub_eq_add_neg, ← mul_neg,
-          neg_le_abs]
-    _ = P.q₀.totient * (#D.aPlaces / #D.bPlaces * D.logB ^ 5) / D.m +
-          |primeRemainder P.d P.q₀ D.x₁| +
-          #D.aPlaces / #D.bPlaces * |primeRemainder P.d 1 D.x₁| := by
-        rw [D.f_eq_card_aPlaces_mul, Nat.cast_mul]
-        field
-    _ ≤ P.q₀.totient * D.logB ^ 6 / D.m + |primeRemainder P.d P.q₀ D.x₁| +
-          D.logB * |primeRemainder P.d 1 D.x₁| := by grw [h_ratio, ← pow_succ']
-
-/-- Let `0 < ε < 1/100`. A term `D : Data P` (admissible data) bundles all the choices that the main
-inequality needs, among them integer scales `x`, `x₁`, `b` with `x ^ 10⁶ ≤ x₁` and `x₁ ^ 10⁶ ≤ b`
-(`D.logX₁ = log x₁`, `D.logB = log b`) and a power of two `m = D.m` in `[√x, 2 √x]`. For every large
-integer `x` such data exist with `D.x = x`, `log b ≤ 2 x ^ ε`, `√x ≤ m` and
-`x ^ (ε / 12) ≤ log x₁`. -/
-lemma eventually_exists_data_scales (P : Parameters) {ε : ℝ} (hε : 0 < ε) (hε_lt : ε < 1 / 100) :
-    ∀ᶠ x : ℕ in atTop, ∃ D : Data P, D.x = x ∧ D.logB ≤ 2 * (x : ℝ) ^ ε ∧
-      (x : ℝ) ^ (1 / 2 : ℝ) ≤ D.m ∧ (x : ℝ) ^ (ε / 12) ≤ D.logX₁ := by
-  have h_two : ∀ᶠ x : ℕ in atTop, (2 : ℝ) ≤ (x : ℝ) ^ (ε / 12) :=
-    ((tendsto_rpow_atTop (by positivity)).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop 2
-  filter_upwards [eventually_exists_data P hε hε_lt, h_two, eventually_ge_atTop 1]
-    with x ⟨D, hx, _, _, _, _, hx₁_ge, _, hb_le⟩ hx_two hx_one
-  have hx_ge : (1 : ℝ) ≤ x := mod_cast hx_one
-  have hx_eq : D.x = x := by rw [← hx, ← D.exp_logX]
-  refine ⟨D, hx_eq, by linarith [one_le_rpow hx_ge hε.le], ?_, ?_⟩
-  · rw [← hx_eq, Data.x, ← exp_mul, mul_one_div]
-    exact (Set.mem_Icc.1 D.m_mem).1
-  · have h_sq : (x : ℝ) ^ (ε / 6) = (x : ℝ) ^ (ε / 12) * (x : ℝ) ^ (ε / 12) := by
-      rw [← rpow_add (by positivity)]
-      ring_nf
-    nlinarith
-
-/-- Let `q₀ = P.q₀` and `d = P.d` be the modulus and the prime of the parameters `P`, and let
-`ε > 0`. Let `R_q(y) = primeRemainder d q y = ∑_{n ≤ y} λ(n) (1/n - 1/y) - log y / φ(q) - c_q`. For
-all large integers `x` and all `l ≥ x ^ (ε / 12)`, the values `|R_{q₀}(exp l)|` and `|R₁(exp l)|`
-are at most `x ^ (-2)`, by the prime number theorem. -/
-lemma eventually_abs_primeRemainder_exp_le (P : Parameters) {ε : ℝ} (hε : 0 < ε) :
-    ∀ᶠ x : ℕ in atTop, ∀ l : ℝ, (x : ℝ) ^ (ε / 12) ≤ l →
-      |primeRemainder P.d P.q₀ (exp l)| ≤ (x : ℝ) ^ (-2 : ℝ) ∧
-      |primeRemainder P.d 1 (exp l)| ≤ (x : ℝ) ^ (-2 : ℝ) := by
-  obtain ⟨B, hB⟩ : ∃ B : ℕ, 24 / ε ≤ B := exists_nat_ge (24 / ε)
-  have hd : P.d ≠ 2 := by linarith [P.sixty_four_lt_d]
-  have h_cop : P.q₀.Coprime P.d := (P.coprime_q₁_d 0).coprime_mul_right
-  have h_cutoff : Tendsto (fun x : ℕ ↦ (x : ℝ) ^ (ε / 12)) atTop atTop :=
-    (tendsto_rpow_atTop (by positivity)).comp tendsto_natCast_atTop_atTop
-  have h_pnt := (eventually_abs_primeRemainder_exp_le_inv_pow hd h_cop B).and
-    (eventually_abs_primeRemainder_exp_le_inv_pow hd P.d.coprime_one_left B)
-  filter_upwards [h_cutoff.eventually_forall_ge_atTop h_pnt, eventually_ge_atTop 1]
-    with x hx_bound hx_one l hl
-  have hx_ge : (1 : ℝ) ≤ x := mod_cast hx_one
-  have hx_pos : (0 : ℝ) < x := one_pos.trans_le hx_ge
-  have h_exp : -(ε / 12 * B) ≤ -2 := by linarith [(div_le_iff₀ hε).1 hB]
-  have h_small : 1 / l ^ B ≤ (x : ℝ) ^ (-2 : ℝ) :=
-    calc 1 / l ^ B ≤ 1 / ((x : ℝ) ^ (ε / 12)) ^ B := by grw [← hl]
-      _ = (x : ℝ) ^ (-(ε / 12 * B)) := by
-        rw [← rpow_mul_natCast hx_pos.le, rpow_neg hx_pos.le, one_div]
-      _ ≤ (x : ℝ) ^ (-2 : ℝ) := rpow_le_rpow_of_exponent_le hx_ge h_exp
-  exact (hx_bound l hl).imp h_small.trans' h_small.trans'
+  have ha_pos : (0 : ℝ) < #D.aPlaces := by rw [D.card_aPlaces]; exact Data.HasLogBound.pos D
+  have hb_pos : (0 : ℝ) < #D.bPlaces :=
+    (mul_pos_iff_of_pos_right h_log).1 (ha_pos.trans_le h_share)
+  have h_main : D.m * D.totalRemainder ≤ P.q₀.totient * (#D.aPlaces : ℝ) * D.a * D.logB ^ 5 := by
+    refine (star_inequality D).trans_eq ?_
+    rw [D.f_eq_card_aPlaces_mul, Nat.cast_mul]
+    ring
+  exact TauCeti.primeRemainder_le_of_two_cutoff_identity (Data.HasLogBound.pos D)
+    (Data.HasLogBound.pos D) ha_pos.le hb_pos (Nat.cast_nonneg P.q₀.totient)
+    h_share D.totalRemainder_eq h_main
 
 /-- The one-sided bound at integers. Let `q₀ = P.q₀` and `d = P.d` be the modulus and the prime of
 the parameters `P`, and let `0 < ε < 1/100`. Let
@@ -141,35 +79,26 @@ lemma eventually_primeRemainder_natCast_le (P : Parameters) {ε : ℝ} (hε : 0 
     (hε_lt : ε < 1 / 100) :
     ∀ᶠ x : ℕ in atTop,
       primeRemainder P.d P.q₀ x ≤ (64 * P.q₀.totient + 3) * (x : ℝ) ^ (-1 / 2 + 6 * ε) := by
-  -- Insert the scales of the data and the bounds at `x₁` into `Data.primeRemainder_le`; each of the
-  -- three terms is at most a multiple of `x ^ (-1/2 + 6 ε)`.
-  filter_upwards [eventually_exists_data_scales P hε hε_lt,
-    eventually_abs_primeRemainder_exp_le P hε, eventually_ge_atTop 1]
-    with x ⟨D, hx_eq, h_logB, hm, h_logX₁⟩ h_at_x₁ hx_one
-  have hx_ge : (1 : ℝ) ≤ x := mod_cast hx_one
-  have hx_pos : (0 : ℝ) < x := one_pos.trans_le hx_ge
-  obtain ⟨h_rem_q₀, h_rem_one⟩ : |primeRemainder P.d P.q₀ D.x₁| ≤ (x : ℝ) ^ (-2 : ℝ) ∧
-      |primeRemainder P.d 1 D.x₁| ≤ (x : ℝ) ^ (-2 : ℝ) := h_at_x₁ D.logX₁ h_logX₁
-  have h_logB_pos : 0 < D.logB := Data.HasLogBound.pos D
-  have h_remainder_decay : (x : ℝ) ^ (-2 : ℝ) ≤ (x : ℝ) ^ (-1 / 2 + 6 * ε) :=
-    rpow_le_rpow_of_exponent_le hx_ge (by linarith)
-  have h_weighted_remainder_decay :
-      (x : ℝ) ^ ε * (x : ℝ) ^ (-2 : ℝ) ≤ (x : ℝ) ^ (-1 / 2 + 6 * ε) := by
-    rw [← rpow_add hx_pos]
-    exact rpow_le_rpow_of_exponent_le hx_ge (by linarith)
-  have h_main_exponent :
-      ((x : ℝ) ^ ε) ^ 6 / (x : ℝ) ^ (1 / 2 : ℝ) = (x : ℝ) ^ (-1 / 2 + 6 * ε) := by
-    rw [← rpow_mul_natCast hx_pos.le, ← rpow_sub hx_pos]
-    ring_nf
-  calc primeRemainder P.d P.q₀ x = primeRemainder P.d P.q₀ D.x := by rw [hx_eq]
-    _ ≤ P.q₀.totient * D.logB ^ 6 / D.m + |primeRemainder P.d P.q₀ D.x₁| +
-        D.logB * |primeRemainder P.d 1 D.x₁| := D.primeRemainder_le
-    _ ≤ P.q₀.totient * (2 * (x : ℝ) ^ ε) ^ 6 / (x : ℝ) ^ (1 / 2 : ℝ) + (x : ℝ) ^ (-2 : ℝ) +
-        2 * (x : ℝ) ^ ε * (x : ℝ) ^ (-2 : ℝ) := by
-      grw [h_rem_q₀, h_rem_one, h_logB, ← hm]
-    _ ≤ (64 * P.q₀.totient + 3) * (x : ℝ) ^ (-1 / 2 + 6 * ε) := by
-      rw [mul_pow, mul_div_assoc, mul_div_assoc, h_main_exponent]
-      linarith
+  -- Choose an inverse-log power for both moduli with `24 ≤ ε * B`.
+  obtain ⟨B, hB⟩ : ∃ B : ℕ, 24 / ε ≤ B := exists_nat_ge _
+  have hd : P.d ≠ 2 := (lt_trans (by decide : 2 < 64) P.sixty_four_lt_d).ne'
+  have decay (q : ℕ) [NeZero q] (hq : q.Coprime P.d) :
+      ∀ᶠ y : ℝ in atTop, |primeRemainder P.d q y| ≤ log y ^ (-(B : ℝ)) := by
+    filter_upwards [tendsto_log_atTop.eventually
+      (eventually_abs_primeRemainder_exp_le_inv_pow hd hq B), eventually_gt_atTop (1 : ℝ)]
+      with y hy hy_one
+    simpa only [exp_log (zero_lt_one.trans hy_one), rpow_neg (log_pos hy_one).le,
+      rpow_natCast, one_div] using hy
+  rw [neg_div]
+  refine TauCeti.eventually_le_rpow_natCast_of_two_cutoffs (Nat.cast_nonneg P.q₀.totient)
+    (by simpa only [mul_comm] using (div_le_iff₀ hε).1 hB)
+    (decay _ (P.coprime_q₁_d 0).coprime_mul_right) (decay 1 P.d.coprime_one_left) ?_
+  -- The data give the logarithmic bounds at the second cutoff. Their lift count is at least `√x`.
+  filter_upwards [eventually_exists_data P hε hε_lt]
+    with x ⟨D, hx, _, _, hm, _, h_logX₁, h_logB⟩
+  refine ⟨D.x₁, exp_pos _, D.logB, (Data.HasLogBound.pos D).le, D.m, ?_, h_logB.2, hm.1.2, ?_⟩
+  · simpa only [Data.x₁, log_exp] using h_logX₁
+  · simpa only [Data.x, D.exp_logX, hx] using D.primeRemainder_le
 
 /-- Let `d` be a prime, `q > 0`, and `R_q(y) = primeRemainder d q y = ∑_{n ≤ y} λ(n) (1/n - 1/y) -
 log y / φ(q) - c_q`. Then `R_q(y) - R_q(⌊y⌋) ≤ 26 / y` for `y ≥ 2`. -/
@@ -199,16 +128,8 @@ lemma natFloor_rpow_le_two_mul_rpow {y t : ℝ} (hy : 2 ≤ y) (ht_ge : -1 ≤ t
 /-- If `q₀ > 0` is even and `d ≡ q₀ / 2 - 1` modulo `q₀`, then `q₀` divides `2 (d + 1)` but not
 `d + 1`. This is the form of the congruence in `Parameters`. -/
 lemma dvd_two_mul_succ_and_not_dvd_succ {q₀ d : ℕ} (hq₀_pos : 0 < q₀) (hq₀_even : 2 ∣ q₀)
-    (hd : d ≡ q₀ / 2 - 1 [MOD q₀]) : q₀ ∣ 2 * (d + 1) ∧ ¬q₀ ∣ d + 1 := by
-  obtain ⟨q, rfl⟩ := hq₀_even
-  have h_half : 2 * q / 2 - 1 + 1 = q := by omega
-  have hd_succ : ((d + 1 : ℕ) : ZMod (2 * q)) = q := by
-    rw [natCast_eq_natCast_iff]
-    simpa only [h_half] using hd.add_right 1
-  constructor
-  · rw [← natCast_eq_zero_iff, Nat.cast_mul, hd_succ, ← Nat.cast_mul, natCast_self]
-  · rw [← natCast_eq_zero_iff, hd_succ, natCast_eq_zero_iff]
-    exact Nat.not_dvd_of_pos_of_lt (by omega) (by omega)
+    (hd : d ≡ q₀ / 2 - 1 [MOD q₀]) : q₀ ∣ 2 * (d + 1) ∧ ¬q₀ ∣ d + 1 :=
+  (Nat.modEq_div_two_sub_one_iff (even_iff_two_dvd.2 hq₀_even) hq₀_pos.ne').1 hd
 
 /-- **One-sided bound.** Let `q₀ > 0` be a multiple of `18480`, let `d ≡ q₀ / 2 - 1` modulo `q₀` be
 a prime, and let `ε > 0`. Then `R = primeRemainder d q₀` satisfies
@@ -216,21 +137,22 @@ a prime, and let `ε > 0`. Then `R = primeRemainder d q₀` satisfies
 theorem eventually_primeRemainder_le_mul_rpow {q₀ : ℕ} [NeZero q₀] (hq₀ : 18480 ∣ q₀) {d : ℕ}
     [hd_prime : Fact d.Prime] (hd : d ≡ q₀ / 2 - 1 [MOD q₀]) {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ y : ℝ in atTop, primeRemainder d q₀ y ≤ (128 * q₀.totient + 32) * y ^ (-1 / 2 + ε) := by
+  have hq₀_even : 2 ∣ q₀ := Nat.dvd_trans (by decide) hq₀
   let P : Parameters :=
     { q₀ := q₀
       d := d
       dvd_q₀ := hq₀
       d_prime := hd_prime.out
-      q₀_dvd_and_not_dvd := dvd_two_mul_succ_and_not_dvd_succ (NeZero.pos q₀) (by omega) hd }
+      q₀_dvd_and_not_dvd := dvd_two_mul_succ_and_not_dvd_succ (NeZero.pos q₀) hq₀_even hd }
   -- It suffices to prove the bound with `6 δ` in place of `ε`, for `0 < δ < 1/100`.
-  obtain ⟨δ, hδ, hδ_lt, h_exponent_slack⟩ : ∃ δ > (0 : ℝ), δ < 1 / 100 ∧ 6 * δ ≤ ε := by
+  obtain ⟨δ, hδ, hδ_lt, hδε⟩ : ∃ δ > (0 : ℝ), δ < 1 / 100 ∧ 6 * δ ≤ ε := by
     refine ⟨min (1 / 200) (ε / 6), by positivity, ?_, ?_⟩
-    · linarith [min_le_left (1 / 200) (ε / 6)]
-    · linarith [min_le_right (1 / 200) (ε / 6)]
+    · exact (min_le_left _ _).trans_lt (by norm_num)
+    · exact (le_div_iff₀' (by norm_num)).mp (min_le_right _ _)
   set C : ℝ := 64 * q₀.totient + 3
   set t : ℝ := -1 / 2 + 6 * δ with ht
-  have ht_ge : -1 ≤ t := by linarith
-  have ht_le : t ≤ 0 := by linarith
+  have ht_ge : -1 ≤ t := by linarith only [ht, hδ]
+  have ht_le : t ≤ 0 := by linarith only [ht, hδ_lt]
   have h_integer_bound : ∀ᶠ y : ℝ in atTop, primeRemainder d q₀ ⌊y⌋₊ ≤ C * (⌊y⌋₊ : ℝ) ^ t :=
     tendsto_nat_floor_atTop.eventually (eventually_primeRemainder_natCast_le P hδ hδ_lt)
   filter_upwards [h_integer_bound, eventually_ge_atTop 2] with y hy_floor hy
@@ -244,7 +166,7 @@ theorem eventually_primeRemainder_le_mul_rpow {q₀ : ℕ} [NeZero q₀] (hq₀ 
         exact natFloor_rpow_le_two_mul_rpow hy ht_ge ht_le
     _ = (128 * q₀.totient + 32) * y ^ t := by dsimp [C]; ring
     _ ≤ (128 * q₀.totient + 32) * y ^ (-1 / 2 + ε) :=
-      mul_le_mul_of_nonneg_left (rpow_le_rpow_of_exponent_le hy_one (by linarith [ht]))
+      mul_le_mul_of_nonneg_left (rpow_le_rpow_of_exponent_le hy_one (add_le_add le_rfl hδε))
           (by positivity)
 
 /-- **Main theorem**, in half-plane form: no Dirichlet `L`-function vanishes in `re s > 1/2`

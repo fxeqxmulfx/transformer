@@ -1,7 +1,10 @@
 module
 
 import Mathlib.LinearAlgebra.Matrix.Integer
+import TauCeti.Data.Fin.ComplementaryProd
+import TauCeti.Data.Matrix.Mul
 import TauCeti.LinearAlgebra.Matrix.Determinant.ComplementaryMinor
+import TauCeti.LinearAlgebra.Matrix.Kronecker.Basic
 public import Lib.Adelic.AutomorphicForms.SmoothAlgebraicForms
 public import Lib.GLn.SchurModule.GramMatrix
 public import Lib.GLn.SchurModule.WeylKernel
@@ -82,15 +85,13 @@ section Duality
 
 open ComplexOrder Finset Matrix MvPolynomial «GL» SetLike Equiv
 
-variable {Φ : Type} {n : Φ → Type} [Fintype Φ] [∀ τ, Fintype (n τ)]
-  [∀ τ, DecidableEq (n τ)] {κ κ' : Φ → ℕ → ℕ}
+variable {Φ : Type} {n : Φ → Type} [∀ τ, Fintype (n τ)] {κ κ' : Φ → ℕ → ℕ}
 
-omit [Fintype Φ] in
 /-- For an enumeration `e` of the rows, every family `A` of square matrices is the square part
 `New.GL.squarePart e y` of some array `y`, the family whose matrix at `τ` has the entry
 `y ((τ, a), e_τ b)` at `(a, b)`. -/
-lemma GL.exists_squarePart_eq {R : Type} [CommRing R] (e : ∀ τ : Φ, n τ ≃ Fin (rankAt n τ))
-    (A : ∀ τ : Φ, Matrix (n τ) (n τ) R) :
+lemma GL.exists_squarePart_eq [∀ τ, DecidableEq (n τ)] {R : Type} [CommRing R]
+    (e : ∀ τ : Φ, n τ ≃ Fin (rankAt n τ)) (A : ∀ τ : Φ, Matrix (n τ) (n τ) R) :
     ∃ y : (Σ τ : Φ, n τ) × ℕ → R, squarePart e y = A := by
   refine ⟨fun ⟨⟨τ, b⟩, t⟩ ↦ ∑ a with e τ a = t, A τ b a, ?_⟩
   ext τ b a
@@ -98,14 +99,12 @@ lemma GL.exists_squarePart_eq {R : Type} [CommRing R] (e : ∀ τ : Φ, n τ ≃
 
 /-- The value at `(τ, 0)` of the weight of the diagram `κ` counts the columns of height `h` with
 `0 < h < N τ`; the factor `min 1 h` drops the term `h = 0`. -/
-lemma GL.diagramWeight_zero_eq_sum_min_mul (N : Φ → ℕ) (κ : Φ → ℕ → ℕ) (τ : Φ) :
+lemma GL.diagramWeight_zero_eq_sum_min_mul [Fintype Φ] (N : Φ → ℕ) (κ : Φ → ℕ → ℕ) (τ : Φ) :
     diagramWeight N κ (τ, 0) = ∑ h : Fin (N τ), min 1 (h : ℕ) * κ τ h := by
   have h_Ioo : Ioo 0 (N τ) = {h ∈ range (N τ) | 0 < h} := by grind
   rw [diagramWeight_apply, h_Ioo, sum_filter, sum_range]
   refine sum_congr rfl ?_
   rintro ⟨_ | h, -⟩ - <;> simp
-
-variable [DecidableEq Φ]
 
 /-- If `c'` counts the columns of the diagram complementary to that of `c`, then `c` counts those
 of the diagram complementary to that of `c'`. -/
@@ -113,26 +112,6 @@ lemma GL.complementary_columns_symm {N : ℕ} {c c' : ℕ → ℕ}
     (hc : ∀ h ∈ Ico 1 N, c' h = c (N - h)) : ∀ h ∈ Ico 1 N, c h = c' (N - h) := by
   intro h hh
   rw [hc _ (by grind), Nat.sub_sub_self (mem_Ico.1 hh).2.le]
-
-/-- A product over the columns of a diagram with `c h` columns of height `h < N` may be taken over
-those of the complementary diagram, which has `c' h = c (N - h)` columns of height `h`: the factors
-of matching columns agree, and the factors of empty columns are `1`. -/
-lemma GL.prod_columns_eq_prod_complementary {M : Type*} [CommMonoid M] {N : ℕ} {c c' : ℕ → ℕ}
-    (hc : ∀ h ∈ Ico 1 N, c' h = c (N - h)) (f : ∀ h : Fin N, Fin (c h) → M)
-    (f' : ∀ h : Fin N, Fin (c' h) → M)
-    (h_match : ∀ (h h' : Fin N) (j : Fin (c h)) (j' : Fin (c' h')),
-      (h : ℕ) + h' = N → (j : ℕ) = j' → f h j = f' h' j')
-    (h_empty : ∀ (h : Fin N) (j : Fin (c h)), (h : ℕ) = 0 → f h j = 1)
-    (h_empty' : ∀ (h : Fin N) (j : Fin (c' h)), (h : ℕ) = 0 → f' h j = 1) :
-    ∏ h : Fin N, ∏ j : Fin (c h), f h j = ∏ h : Fin N, ∏ j : Fin (c' h), f' h j := by
-  -- Negation in `Fin N` fixes the height `0` and sends a positive height `h` to `N - h`.
-  refine prod_equiv (.neg _) (by simp) ?_
-  rintro ⟨_ | h, hh⟩ -
-  · simp [Fin.neg_def, h_empty, h_empty']
-  · let h' : Fin N := -⟨h + 1, hh⟩
-    have h_neg : (h' : ℕ) = N - (h + 1) := by simp [h', Fin.neg_def, Nat.mod_eq_of_lt, hh.pos]
-    have h_card : c (h + 1) = c' h' := by rw [h_neg, complementary_columns_symm hc _ (by grind)]
-    exact Fintype.prod_equiv (finCongr h_card) _ _ fun j ↦ h_match ⟨h + 1, hh⟩ h' j _ (by grind) rfl
 
 /-- The increasing sequence of the indices outside an increasing sequence. -/
 noncomputable def columnComplement {N a b : ℕ} (hab : a + b = N) (I : IncreasingMap N a) :
@@ -145,6 +124,8 @@ lemma range_columnComplement {N a b : ℕ} (hab : a + b = N) (I : IncreasingMap 
     Set.range (columnComplement hab I).val = (Set.range I.val)ᶜ := by
   simp [columnComplement]
 
+/-- Since `columnComplement` sends the range of an increasing map `I` to its complement and set
+complementation is injective, `I` is uniquely determined by its column complement. -/
 lemma columnComplement_injective {N a b : ℕ} (hab : a + b = N) :
     (columnComplement hab : IncreasingMap N a → IncreasingMap N b).Injective := by
   intro I I' h_eq
@@ -158,7 +139,10 @@ invertible `A`, `u` times the minor of `A` on the rows outside `I` and the first
 
 This is Jacobi's identity for complementary minors of a matrix and its inverse, for an arbitrary set
 of rows and an initial segment of columns, with a sign that is independent of `A` but not
-computed. -/
+computed.
+
+This is a special case of [Grinberg, *An Introduction to Algebraic Combinatorics*
+(Theorem 6.4.48 (Jacobi's complementary minor theorem for adjugates), p. 408)][grinberg2025]. -/
 lemma GL.exists_sign_minor_columnComplement {m : Type*} [Fintype m] [DecidableEq m] {N a b : ℕ}
     (hab : a + b = N) (e pos : m ≃ Fin N) (I : IncreasingMap N a) :
     ∃ u : ℤˣ, ∀ {R : Type} [CommRing R] {A : Matrix m m R}, IsUnit A.det →
@@ -204,7 +188,6 @@ noncomputable def fillingComplement
     (T τ ⟨rankAt n τ - h', by omega⟩
       (Fin.cast (hκ τ h' (mem_Ico.2 ⟨Nat.pos_of_ne_zero h_zero, h'.isLt⟩)) j))
 
-omit [Fintype Φ] [DecidableEq Φ] [∀ τ, DecidableEq (n τ)] in
 /-- The column `j` of height `h'` of the complementary filling is the complement of the column `j`
 of height `h`, when `h + h' = |n_τ|`. -/
 lemma fillingComplement_apply
@@ -212,35 +195,102 @@ lemma fillingComplement_apply
     (T : ColumnFilling n κ) {τ : Φ} {h h' : Fin (rankAt n τ)} {j : Fin (κ τ h)}
     {j' : Fin (κ' τ h')} (hh : (h : ℕ) + h' = rankAt n τ) (hj : (j : ℕ) = j') :
     fillingComplement hκ T τ h' j' = columnComplement hh (T τ h j) := by
-  obtain ⟨h, h_lt⟩ := h
-  obtain ⟨j, j_lt⟩ := j
+  obtain ⟨h, _⟩ := h
+  obtain ⟨j, _⟩ := j
   obtain rfl : h = rankAt n τ - h' := Nat.eq_sub_of_add_eq hh
   obtain rfl : j = j' := hj
   exact dite_eq_right (by omega)
 
-omit [∀ τ, DecidableEq (n τ)] in
+/-- For complementary diagrams `κ`, `κ'`, replacing every column by its complement
+(`New.fillingComplement`) is injective. -/
+private lemma fillingComplement_injective
+    (hκ : ∀ τ : Φ, ∀ h ∈ Ico 1 (rankAt n τ), κ' τ h = κ τ (rankAt n τ - h)) :
+    (fillingComplement hκ : ColumnFilling n κ → ColumnFilling n κ').Injective := by
+  intro T T' hT
+  ext τ h j : 3
+  by_cases h_zero : (h : ℕ) = 0
+  · exact Subtype.ext (funext fun s ↦ (Fin.cast h_zero s).elim0)
+  let h' : Fin (rankAt n τ) := ⟨rankAt n τ - h, by omega⟩
+  have hh : (h : ℕ) + h' = rankAt n τ := Nat.add_sub_of_le h.is_le'
+  have h_card : κ τ h = κ' τ h' := complementary_columns_symm (hκ τ) h (by grind)
+  refine columnComplement_injective hh ?_
+  rw [← fillingComplement_apply hκ T (j' := Fin.cast h_card j) hh rfl, hT,
+    fillingComplement_apply hκ T' hh rfl]
+
+variable [Fintype Φ] [DecidableEq Φ]
+
+omit [DecidableEq Φ] in
 /-- For complementary diagrams `κ`, `κ'`, replacing every column by its complement
 (`New.fillingComplement`) is a bijection from the fillings of `κ` to those of `κ'`. -/
 lemma fillingComplement_bijective
     (hκ : ∀ τ : Φ, ∀ h ∈ Ico 1 (rankAt n τ), κ' τ h = κ τ (rankAt n τ - h)) :
     (fillingComplement hκ).Bijective := by
+  classical
   -- It is injective, and so is the map in the other direction; both sets are finite.
-  have h_injective {c c' : Φ → ℕ → ℕ}
-      (hc : ∀ τ : Φ, ∀ h ∈ Ico 1 (rankAt n τ), c' τ h = c τ (rankAt n τ - h)) :
-      (fillingComplement hc : ColumnFilling n c → ColumnFilling n c').Injective := by
-    intro T T' hT
-    ext τ h j : 3
-    by_cases h_zero : (h : ℕ) = 0
-    · exact Subtype.ext (funext fun s ↦ (Fin.cast h_zero s).elim0)
-    let h' : Fin (rankAt n τ) := ⟨rankAt n τ - h, by omega⟩
-    have hh : (h : ℕ) + h' = rankAt n τ := Nat.add_sub_of_le h.is_le'
-    have h_card : c τ h = c' τ h' := complementary_columns_symm (hc τ) h (by grind)
-    refine columnComplement_injective hh ?_
-    rw [← fillingComplement_apply hc T (j' := Fin.cast h_card j) hh rfl, hT,
-      fillingComplement_apply hc T' hh rfl]
-  refine (Fintype.bijective_iff_injective_and_card _).2 ⟨h_injective hκ, le_antisymm ?_ ?_⟩
-  · exact Fintype.card_le_of_injective _ (h_injective hκ)
-  · exact Fintype.card_le_of_injective _ (h_injective fun τ ↦ complementary_columns_symm (hκ τ))
+  refine (Fintype.bijective_iff_injective_and_card _).2 ⟨fillingComplement_injective hκ,
+    le_antisymm ?_ ?_⟩
+  · exact Fintype.card_le_of_injective _ (fillingComplement_injective hκ)
+  · exact Fintype.card_le_of_injective _
+      (fillingComplement_injective fun τ ↦ complementary_columns_symm (hκ τ))
+
+variable [∀ τ, DecidableEq (n τ)]
+
+/-- Given complementary diagrams `κ`, `κ'`, column signs `u`, and scalars `d τ` satisfying the
+one-column minor identity between arrays `y` and `z`, the signed permutation matrix attached to
+`fillingComplement hκ` sends `fillingMatrixOver R n κ' *ᵥ weylEval n κ' y` to
+`(∏ τ, d τ ^ diagramWeight (rankAt n) κ (τ, 0)) • fillingMatrixOver R n κ *ᵥ weylEval n κ z`. -/
+private lemma star_matrix_mulVec_fillingMatrixOver
+    (hκ : ∀ τ : Φ, ∀ h ∈ Ico 1 (rankAt n τ), κ' τ h = κ τ (rankAt n τ - h))
+    (u : ∀ (τ : Φ) (h : Fin (rankAt n τ)), IncreasingMap (rankAt n τ) h → ℤˣ)
+    {R : Type} [CommRing R] (y z : (Σ τ : Φ, n τ) × ℕ → R) (d : Φ → R)
+    (h_col : ∀ (τ : Φ) (h : Fin (rankAt n τ)) (I : IncreasingMap (rankAt n τ) h),
+      (u τ h I : R) * eval y (minor R (Sigma.mk τ ∘ (rowEquivFin n τ).symm ∘
+          (columnComplement (Nat.add_sub_of_le h.is_le') I).val)) =
+        d τ * eval z (minor R (Sigma.mk τ ∘ (rowEquivFin n τ).symm ∘ I.val))) :
+    let sign (T : ColumnFilling n κ) : ℤˣ :=
+      ∏ τ : Φ, ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ τ h), u τ h (T τ h j) ^ min 1 (h : ℕ)
+    let P : Matrix (ColumnFilling n κ) (ColumnFilling n κ') ℤ :=
+      of fun T T' ↦ if fillingComplement hκ T = T' then (sign T : ℤ) else 0
+    P.map (Int.cast : ℤ → R) *ᵥ fillingMatrixOver R n κ' *ᵥ weylEval n κ' y =
+      (∏ τ : Φ, d τ ^ diagramWeight (rankAt n) κ (τ, 0)) •
+        fillingMatrixOver R n κ *ᵥ weylEval n κ z := by
+  intro sign P
+  ext T
+  -- The minor of an array `x` on the rows listed by a column `I` at `τ`.
+  let col (x : (Σ τ : Φ, n τ) × ℕ → R) (τ : Φ) {k : ℕ} (I : IncreasingMap (rankAt n τ) k) : R :=
+    eval x (minor R (Sigma.mk τ ∘ (rowEquivFin n τ).symm ∘ I.val))
+  -- The complements of the columns of `T` are the columns of the complementary filling.
+  have h_reindex (τ : Φ) :
+      ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ τ h),
+          col y τ (columnComplement (Nat.add_sub_of_le h.is_le') (T τ h j)) ^ min 1 (h : ℕ) =
+        ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ' τ h), col y τ (fillingComplement hκ T τ h j) := by
+    refine TauCeti.prod_fin_complementary_eq (hκ τ) _ _ ?_ (fun h j h_zero ↦ by simp [h_zero]) ?_
+    · intro ⟨h, h_lt⟩ ⟨h', h'_lt⟩ j j' (hh : h + h' = rankAt n τ) hj
+      obtain rfl : h' = rankAt n τ - h := by omega
+      have h_min : min 1 h = 1 := by omega
+      simp [h_min, fillingComplement_apply hκ T hh hj]
+    · rintro ⟨_, h_lt⟩ j rfl
+      simp [col, minor]
+  -- An empty minor is `1`, so the exponent `min 1 h` does not change a minor of size `h`.
+  have h_empty (τ : Φ) (h : Fin (rankAt n τ)) (I : IncreasingMap (rankAt n τ) h) :
+      col z τ I ^ min 1 (h : ℕ) = col z τ I := by
+    obtain ⟨_ | h, hh⟩ := h <;> simp [col, minor]
+  have h_filling (x : (Σ τ : Φ, n τ) × ℕ → R) {c : Φ → ℕ → ℕ} (S : ColumnFilling n c) :
+      eval x (fillingPoly R S) =
+        ∏ τ : Φ, ∏ h : Fin (rankAt n τ), ∏ j : Fin (c τ h), col x τ (S τ h j) := by
+    simp only [fillingPoly, tableauPoly, map_prod]
+    rfl
+  calc (P.map (Int.cast : ℤ → R) *ᵥ fillingMatrixOver R n κ' *ᵥ weylEval n κ' y) T
+    _ = (sign T : R) * eval y (fillingPoly R (fillingComplement hκ T)) := by
+      simp [P, mulVec, dotProduct, ← fillingMatrixOver_mulVec_weylEval, apply_ite]
+    _ = ∏ τ : Φ, ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ τ h),
+        (d τ * col z τ (T τ h j)) ^ min 1 (h : ℕ) := by
+      simp only [sign, Units.coe_prod, Units.val_pow_eq_pow_val, Int.cast_prod, Int.cast_pow,
+        h_filling, ← h_reindex, ← prod_mul_distrib, ← _root_.mul_pow, col, h_col]
+    _ = ((∏ τ : Φ, d τ ^ diagramWeight (rankAt n) κ (τ, 0)) •
+          fillingMatrixOver R n κ *ᵥ weylEval n κ z) T := by
+      simp [fillingMatrixOver_mulVec_weylEval, _root_.mul_pow, h_empty, prod_mul_distrib, ← pow_mul,
+        prod_pow_eq_pow_sum, diagramWeight_zero_eq_sum_min_mul, h_filling]
 
 /-- The product of the Hodge stars of all columns. Let `κ`, `κ'` be complementary diagrams and `e'`
 the enumeration `e` of the rows reversed. There is an integer matrix `P` from the basis tensors of
@@ -274,50 +324,13 @@ lemma GL.exists_star_matrix (e e' : ∀ τ : Φ, n τ ≃ Fin (rankAt n τ))
     obtain ⟨S', rfl⟩ := (fillingComplement_bijective hκ).surjective T'
     simp [P, Matrix.mul_apply, Matrix.one_apply, (fillingComplement_bijective hκ).injective.eq_iff,
       eq_comm]
-  ext T
-  -- The minor of an array `x` on the rows listed by a column `I` at `τ`.
-  let col (x : (Σ τ : Φ, n τ) × ℕ → R) (τ : Φ) {k : ℕ} (I : IncreasingMap (rankAt n τ) k) : R :=
-    eval x (minor R (Sigma.mk τ ∘ (rowEquivFin n τ).symm ∘ I.val))
+  refine star_matrix_mulVec_fillingMatrixOver hκ u y z (fun τ ↦ (squarePart e y τ).det)
+    fun τ h I ↦ ?_
   -- Jacobi's formula in one column, read on the arrays of coordinates.
-  have h_column (τ : Φ) (h : Fin (rankAt n τ)) (I : IncreasingMap (rankAt n τ) h) :
-      (u τ h I : R) * col y τ (columnComplement (Nat.add_sub_of_le h.is_le') I) =
-        (squarePart e y τ).det * col z τ I := by
-    have h_jacobi := hu τ h I (hy τ)
-    rw [← hz τ] at h_jacobi
-    simpa [col, RingHom.map_det, submatrix, Matrix.map, minor, squarePart, h_rev, -Fin.val_rev]
-      using h_jacobi
-  -- The complements of the columns of `T` are the columns of the complementary filling.
-  have h_reindex (τ : Φ) :
-      ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ τ h),
-          col y τ (columnComplement (Nat.add_sub_of_le h.is_le') (T τ h j)) ^ min 1 (h : ℕ) =
-        ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ' τ h), col y τ (fillingComplement hκ T τ h j) := by
-    refine prod_columns_eq_prod_complementary (hκ τ) _ _ ?_ (fun h j h_zero ↦ by simp [h_zero]) ?_
-    · intro ⟨h, h_lt⟩ ⟨h', h'_lt⟩ j j' (hh : h + h' = rankAt n τ) hj
-      obtain rfl : h' = rankAt n τ - h := by omega
-      have h_min : min 1 h = 1 := by omega
-      simp [h_min, fillingComplement_apply hκ T hh hj]
-    · rintro ⟨_, h_lt⟩ j rfl
-      simp [col, minor]
-  -- An empty minor is `1`, so the exponent `min 1 h` does not change a minor of size `h`.
-  have h_empty (τ : Φ) (h : Fin (rankAt n τ)) (I : IncreasingMap (rankAt n τ) h) :
-      col z τ I ^ min 1 (h : ℕ) = col z τ I := by
-    obtain ⟨_ | h, hh⟩ := h <;> simp [col, minor]
-  have h_filling (x : (Σ τ : Φ, n τ) × ℕ → R) {c : Φ → ℕ → ℕ} (S : ColumnFilling n c) :
-      eval x (fillingPoly R S) =
-        ∏ τ : Φ, ∏ h : Fin (rankAt n τ), ∏ j : Fin (c τ h), col x τ (S τ h j) := by
-    simp only [fillingPoly, tableauPoly, map_prod]
-    rfl
-  calc (P.map (Int.cast : ℤ → R) *ᵥ fillingMatrixOver R n κ' *ᵥ weylEval n κ' y) T
-    _ = (sign T : R) * eval y (fillingPoly R (fillingComplement hκ T)) := by
-      simp [P, mulVec, dotProduct, ← fillingMatrixOver_mulVec_weylEval, apply_ite]
-    _ = ∏ τ : Φ, ∏ h : Fin (rankAt n τ), ∏ j : Fin (κ τ h),
-        ((squarePart e y τ).det * col z τ (T τ h j)) ^ min 1 (h : ℕ) := by
-      simp only [sign, Units.coe_prod, Units.val_pow_eq_pow_val, Int.cast_prod, Int.cast_pow,
-        h_filling, ← h_reindex, ← prod_mul_distrib, ← _root_.mul_pow, h_column]
-    _ = ((∏ τ : Φ, (squarePart e y τ).det ^ diagramWeight (rankAt n) κ (τ, 0)) •
-          fillingMatrixOver R n κ *ᵥ weylEval n κ z) T := by
-      simp [fillingMatrixOver_mulVec_weylEval, _root_.mul_pow, h_empty, prod_mul_distrib, ← pow_mul,
-        prod_pow_eq_pow_sum, diagramWeight_zero_eq_sum_min_mul, h_filling]
+  have h_jacobi := hu τ h I (hy τ)
+  rw [← hz τ] at h_jacobi
+  simpa [RingHom.map_det, submatrix, Matrix.map, minor, squarePart, h_rev, -Fin.val_rev]
+    using h_jacobi
 
 /-- The star maps one Weyl module to the other. Let `κ`, `κ'` be complementary diagrams and `e'`
 the enumeration `e` of the rows reversed. There are an integer matrix `P` between the basis tensors,
@@ -358,9 +371,10 @@ lemma GL.exists_int_duality_matrix (e e' : ∀ τ : Φ, n τ ≃ Fin (rankAt n �
   refine ⟨P, Q * (P * fillingMatrix n κ'), hP, map_injective (Int.cast_injective (α := ℂ)) ?_,
     fun R _ g hg ↦ ?_⟩
   · -- Compare both sides over `ℂ` on the vectors `S(g) ev_e`, which span the Weyl module.
-    refine toLin'.injective (ext_schur_weylEval e fun g ↦ ?_)
+    refine mulVecLin_injective (ext_schur_weylEval e fun g ↦ ?_)
     have hg (τ : Φ) : IsUnit (g τ).val.det := (isUnit_iff_isUnit_det _).1 (g τ).isUnit
-    simp only [toLin'_apply, map_mul_intCast, ← mulVec_mulVec, h_tensor ℂ _ hg, mulVec_smul, h_left]
+    simp only [mulVecLin_apply, map_mul_intCast, ← mulVec_mulVec, h_tensor ℂ _ hg, mulVec_smul,
+      h_left]
   · simp only [map_mul_intCast, ← mulVec_mulVec, h_tensor R g hg, mulVec_smul, h_left]
 
 /-- For an enumeration `e` of the rows, the integer matrix `J`, from coordinates of weight `κ'` to
@@ -375,9 +389,9 @@ structure GL.IsDualIsometry (e : ∀ τ : Φ, n τ ≃ Fin (rankAt n τ))
   exists_inv : ∃ K : Matrix (WeylIndexFamily n κ') (WeylIndexFamily n κ) ℤ, J * K = 1 ∧ K * J = 1
   /-- `J` is an isometry for the Gram matrices: `Jᵀ G_κ J = G_κ'`. -/
   gram_eq : Jᵀ * weylGram n κ * J = weylGram n κ'
-  /-- Over a field of characteristic zero, `J` sends the evaluation vector at the frame `e` to
+  /-- Over any field, `J` sends the evaluation vector at the frame `e` to
   that at the reversed frame. -/
-  mulVec_weylEval (R : Type) [Field R] [CharZero R] :
+  mulVec_weylEval (R : Type) [Field R] :
     J.map (Int.cast : ℤ → R) *ᵥ weylEval n κ' (permArray e) =
       weylEval n κ (permArray fun (τ : Φ) (a : n τ) ↦ (e τ a).rev)
   /-- Over a field of characteristic zero, `S_κ(g⁻¹ᵀ) J = ∏_τ det (g_τ)^(-d_τ) J S_κ'(g)` for
@@ -429,7 +443,7 @@ lemma exists_isDualIsometry (e : ∀ τ : Φ, n τ ≃ Fin (rankAt n τ))
     simp +contextual [hJ, h_exp, Units.smul_def, Matrix.mul_inv_rev, -Nat.cast_sum,
       GeneralLinearGroup.det_ne_zero, weylRep, mul_pow, prod_mul_distrib, smul_smul,
       prod_eq_zero_iff]
-  refine ⟨J, ⟨K, hJK, hKJ⟩, ?_, fun R _ _ ↦ by simpa only [h_rev] using h_ev R, h_rule _⟩
+  refine ⟨J, ⟨K, hJK, hKJ⟩, ?_, fun R _ ↦ by simpa only [h_rev] using h_ev R, h_rule _⟩
   -- Isometry: the Gram matrices are restricted from tensors, and `J` is the restriction of `P`,
   -- which has `Pᵀ P = 1`.
   rw [← fillingMatrix_transpose_mul_self, ← fillingMatrix_transpose_mul_self]
@@ -473,16 +487,8 @@ lemma GL.exists_weylGram_mul_eq_hookNumber_dual_smul
   -- The duality `J` is unimodular and carries the Gram matrix of `κ` to that of `κ'`, which the
   -- matrix `F` of Fock pairings inverts up to the hook number of `κ'`.
   obtain ⟨J, K, hJK, -, h_gram, -⟩ := exists_dual_isometry (rowEquivFin n) _ rfl hκ
-  let F : Matrix (WeylIndexFamily n κ') (WeylIndexFamily n κ') ℤ :=
-    of fun i j ↦ fockPairing ℤ (nablaBasis ℤ n κ' i) (nablaBasis ℤ n κ' j)
-  have h_fock : weylGram n κ' * F = hookNumber κ' (rankAt n) • 1 := weylGram_mul_fockPairing
-  have h_inv : Kᵀ * Jᵀ = 1 := by rw [← transpose_mul, hJK, transpose_one]
-  refine ⟨J * F * Jᵀ, ?_⟩
-  calc weylGram n κ * (J * F * Jᵀ) = Kᵀ * Jᵀ * weylGram n κ * (J * F * Jᵀ) := by
-        rw [h_inv, Matrix.one_mul]
-    _ = Kᵀ * (Jᵀ * weylGram n κ * J * F) * Jᵀ := by simp only [Matrix.mul_assoc]
-    _ = hookNumber κ' (rankAt n) • 1 := by
-        rw [h_gram, h_fock, Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul, h_inv]
+  exact ⟨J * fockPairingMatrix n κ' * Jᵀ,
+    Matrix.mul_mul_mul_transpose_eq_smul_one hJK h_gram weylGram_mul_fockPairing⟩
 
 end Duality
 
@@ -540,11 +546,11 @@ structure GL.MixedCartanEmbedding where
   gram_eq :
     matrixᵀ * weylGram (fun _ : Φ ↦ n) kp ⊗ₖ weylGram (fun _ : Φ ↦ n) km * matrix =
       weylGram (fun _ : Φ ↦ n) l
-  /-- Over a field of characteristic zero, M ev₁ = ev₁ ⊗ ev_{w₀}: `M` sends the evaluation vector
+  /-- Over any field, M ev₁ = ev₁ ⊗ ev_{w₀}: `M` sends the evaluation vector
   `New.GL.weylEvalAt` of weight `l` at the identity to the tensor of that of weight `kp` at the
   identity and that of weight `km` at the reversal w₀. Here `(vecMulVec x y).vec` has the entry
   `x j * y i` at `(i, j)`. -/
-  top (R : Type) [Field R] [CharZero R] :
+  top (R : Type) [Field R] :
       matrix.map ((↑) : ℤ → R) *ᵥ weylEvalAt n R l Fin.val =
         (vecMulVec (weylEvalAt n R km fun i : Fin (Fintype.card n) ↦ (i.rev : ℕ))
           (weylEvalAt n R kp Fin.val)).vec
@@ -562,8 +568,8 @@ structure GL.MixedCartanEmbedding where
 `kp τ i + km τ (card n - i)` columns of height `i` (truncated subtraction). Then there is an integer
 matrix embedding its lattice into the tensor product of the lattices of weights `kp` and `km`, in
 the sense of `New.GL.MixedCartanEmbedding`. That is, the matrix has an integral left inverse, is an
-isometry for the Gram matrices, and over every field of characteristic zero matches the evaluation
-vectors and intertwines the Schur matrices up to a power of the determinant. -/
+isometry for the Gram matrices and matches the evaluation vectors over every field. Over fields of
+characteristic zero it intertwines the Schur matrices up to a power of the determinant. -/
 lemma nonempty_mixedCartanEmbedding :
     Nonempty (MixedCartanEmbedding n kp km (mixedWeight n kp km)) := by
   -- Let `kc` be `km` with reversed columns, so that `mixedWeight n kp km` is `kp + kc`. A witness
@@ -598,7 +604,7 @@ lemma nonempty_mixedCartanEmbedding :
         refine .trans ?_ comulMatrix_isometry
         simp [K, ← (_ ⊗ₖ _).mul_assoc, ← mul_kronecker_mul, ← kroneckerMap_transpose, h_cast,
           ← hJ.gram_eq, Matrix.mul_assoc]
-      top R _ _ := by
+      top R _ := by
         -- `comulMatrix` splits the evaluation vector, and `J` reverses the second factor.
         rw [hK_map R]
         simp [K, weylEvalAt, comulMatrix_mulVec_weylEval, ← mulVec_mulVec (weylEval _ _ _),
@@ -640,15 +646,35 @@ namespace New.Rows
 
 open Finset Matrix Fintype Kronecker Sum «GL»
 
-variable {Φ n N m R L : Type} [CommRing R] [Fintype Φ] [DecidableEq Φ] [Fintype n]
-  [Fintype N] [Fintype m] {kp km : Φ → ℕ → ℕ} [NormedField L] [IsUltrametricDist L]
+variable {Φ n N m R L : Type} [CommRing R] [Fintype N] [Fintype m]
 
-omit [Fintype n] in
 /-- Casting an integer matrix product entrywise to `R` and applying it to `v` is applying the
 casts of the two factors in turn. -/
 lemma _root_.New.map_intCast_mul_mulVec (A : Matrix n m ℤ) (B : Matrix m N ℤ) (v : N → R) :
     (A * B).map (↑) *ᵥ v = A.map (↑) *ᵥ B.map (↑) *ᵥ v := by
   simp [← Int.coe_castRingHom]
+
+variable [Fintype n] {kp km : Φ → ℕ → ℕ}
+
+/-- `New.FitsRanks` holds and `New.schurDetExp` vanishes: `card N ≤ card n`, and `kp τ h = 0` for
+every column height `h` with `card N ≤ h < card n`. -/
+abbrev HasColumnsBelow {Φ : Type} (n N : Type) [Fintype n] [Fintype N] (kp : Φ → ℕ → ℕ) : Prop :=
+  FitsRanks (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp ∧
+    schurDetExp (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp = 0
+
+/-- If `HasColumnsBelow n N kp`, then `kp` fits the ranks (`New.FitsRanks`): `card N ≤ card n`,
+and `kp` has no column of height strictly between the two. -/
+lemma HasColumnsBelow.fitsRanks (hkp : HasColumnsBelow n N kp) :
+    FitsRanks (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp :=
+  hkp.left
+
+/-- If `HasColumnsBelow n N kp`, then the determinant exponent `New.schurDetExp` of `kp` for
+`n × N` matrices is zero. -/
+lemma HasColumnsBelow.schurDetExp_eq_zero (hkp : HasColumnsBelow n N kp) :
+    schurDetExp (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp = 0 :=
+  hkp.right
+
+variable [Fintype Φ] [DecidableEq Φ] [NormedField L] [IsUltrametricDist L]
 
 /-- A chosen left inverse, with integer entries, of the matrix of `mixedCartan n kp km`. -/
 noncomputable def mixedCartanLeftInv {Φ : Type} (n : Type) [Fintype Φ] [DecidableEq Φ] [Fintype n]
@@ -671,30 +697,14 @@ lemma mixedCartanLeftInv_mulVec_mixedCartan_mulVec [DecidableEq n]
   rw [← map_intCast_mul_mulVec, mixedCartanLeftInv_mul]
   simp
 
-/-- The Kronecker product `P ⊗ₖ Q` sends the tensor of `a` and `b`, written `(vecMulVec a b)ᵀ.vec`,
-to the tensor of `P *ᵥ a` and `Q *ᵥ b`. -/
-lemma _root_.Matrix.kronecker_mulVec_vec_transpose_vecMulVec {ι ι' κ κ' S : Type} [CommSemiring S]
-    [Fintype ι] [Fintype κ] (P : Matrix ι' ι S) (Q : Matrix κ' κ S) (a : ι → S) (b : κ → S) :
-    (P ⊗ₖ Q) *ᵥ (vecMulVec a b)ᵀ.vec = (vecMulVec (P *ᵥ a) (Q *ᵥ b))ᵀ.vec := by
-  rw [kronecker_mulVec_vec, transpose_vecMulVec, transpose_vecMulVec, mul_vecMulVec, vecMulVec_mul,
-    vecMul_transpose]
-
-/-- The Hermitian product of the tensors of `a` and `b` and of `c` and `d`, each written
-`(vecMulVec _ _)ᵀ.vec`, is the product of the Hermitian products of `a` with `c` and of `b`
-with `d`. -/
-lemma _root_.Matrix.star_vec_transpose_vecMulVec_dotProduct {ι κ S : Type} [CommSemiring S]
-    [StarRing S] [Fintype ι] [Fintype κ] (a c : ι → S) (b d : κ → S) :
-    star (vecMulVec a b)ᵀ.vec ⬝ᵥ (vecMulVec c d)ᵀ.vec = (star a ⬝ᵥ c) * (star b ⬝ᵥ d) := by
-  simp only [dotProduct, Fintype.sum_prod_type, Finset.sum_mul_sum, Pi.star_apply, vec,
-    transpose_apply, vecMulVec_apply, star_mul', mul_mul_mul_comm]
-
 /-- Let `n × N` matrices act on the weight `kp` (`New.FitsRanks`: `card N ≤ card n` and `kp` has no
 column of height strictly between the two). Over an ultrametric normed field, the Schur matrix
 of such matrices with entries of norm at most `1` does not increase the sup norm. -/
-lemma norm_schur_mulVec_le [DecidableEq n] [DecidableEq N]
+lemma norm_schur_mulVec_le
     (hF : FitsRanks (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp)
     {A : Φ → Matrix n N L} (hA : ∀ (τ : Φ) (i : n) (j : N), ‖A τ i j‖ ≤ 1)
     (v : WeylIndex N kp → L) : ‖schur kp A *ᵥ v‖ ≤ ‖v‖ := by
+  classical
   -- `A` comes from the valuation ring, hence so does its Schur matrix: its entries have norm `≤ 1`.
   let 𝒪 : Subring L := (NormedField.valuation (K := L)).integer
   let A₀ (τ : Φ) : Matrix n N 𝒪 := fun i j ↦ ⟨A τ i j, hA τ i j⟩
@@ -702,26 +712,6 @@ lemma norm_schur_mulVec_le [DecidableEq n] [DecidableEq N]
     rw [show schur kp A = (schur kp A₀).map 𝒪.subtype from schur_map hF A₀ 𝒪.subtype]
     exact (schur kp A₀ i j).prop
   exact (norm_mulVec_le h_entry v).trans_eq (one_mul ‖v‖)
-
-/-- `New.FitsRanks` holds and `New.schurDetExp` vanishes: `card N ≤ card n`, and `kp τ h = 0` for
-every column height `h` with `card N ≤ h < card n`. -/
-abbrev HasColumnsBelow {Φ : Type} (n N : Type) [Fintype n] [Fintype N] (kp : Φ → ℕ → ℕ) : Prop :=
-  FitsRanks (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp ∧
-    schurDetExp (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp = 0
-
-omit [Fintype Φ] [DecidableEq Φ] in
-/-- If `HasColumnsBelow n N kp`, then `kp` fits the ranks (`New.FitsRanks`): `card N ≤ card n`,
-and `kp` has no column of height strictly between the two. -/
-lemma HasColumnsBelow.fitsRanks (hkp : HasColumnsBelow n N kp) :
-    FitsRanks (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp :=
-  hkp.left
-
-omit [Fintype Φ] [DecidableEq Φ] in
-/-- If `HasColumnsBelow n N kp`, then the determinant exponent `New.schurDetExp` of `kp` for
-`n × N` matrices is zero. -/
-lemma HasColumnsBelow.schurDetExp_eq_zero (hkp : HasColumnsBelow n N kp) :
-    schurDetExp (fun _ : Φ ↦ N) (fun _ : Φ ↦ n) kp = 0 :=
-  hkp.right
 
 variable [DecidableEq n] [DecidableEq N] [DecidableEq m] (ε : N ⊕ m ≃ n)
 
@@ -746,22 +736,86 @@ lemma cartanProduct_apply (g : Φ → GL n R) (y : WeylIndex N kp → R) (η : W
         (schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ.submatrix id (ε ∘ inr)) *ᵥ η))ᵀ.vec :=
   rfl
 
-omit [DecidableEq n] in
+omit [DecidableEq n] [DecidableEq N] in
 /-- For a weight that is `HasColumnsBelow`, the Schur matrices are multiplicative with no
 determinant factor: `S(A) S(B) = S(A B)` for `n × N` matrices `A τ` and square matrices `B τ`. -/
 lemma HasColumnsBelow.schur_mul_schur (hkp : HasColumnsBelow n N kp) (A : Φ → Matrix n N R)
     (B : Φ → Matrix N N R) : schur kp A * schur kp B = schur kp fun τ : Φ ↦ A τ * B τ := by
+  classical
   simp [schur_mul_right hkp.fitsRanks, hkp.schurDetExp_eq_zero]
 
-/-- For weights that are `HasColumnsBelow`, a ring homomorphism `f` from `ℂ` to a field `K` of
-characteristic zero, applied entrywise, commutes with the product at `g = 1`. -/
+omit [DecidableEq N] [DecidableEq m] in
+/-- For weights that are `HasColumnsBelow`, a ring homomorphism `f` from `ℂ` to a commutative ring
+`K`, applied entrywise, commutes with the product at `g = 1`. -/
 lemma map_cartanProduct (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsBelow n m km)
-    (ε : N ⊕ m ≃ n) {K : Type} [Field K] [CharZero K] (y : WeylIndex N kp → ℂ)
+    (ε : N ⊕ m ≃ n) {K : Type} [CommRing K] (y : WeylIndex N kp → ℂ)
     (η : WeylIndex m km → ℂ) (f : ℂ →+* K) :
     f ∘ cartanProduct ε 1 y η = cartanProduct ε 1 (f ∘ y) (f ∘ η) := by
+  classical
   ext p
   simp [cartanProduct, ← mul_inclMatrix, ← map_inclMatrix f, schur_map hkp.fitsRanks,
     schur_map hkm.fitsRanks, dotProduct, mulVec, vecMulVec_apply]
+
+/-- Let `Φ` be a finite index type of factors, let `ε : N ⊕ m ≃ n` split the finite letter type
+`n` into `N` and `m`, and let weights `kp`, `km : Φ → ℕ → ℕ` satisfy `HasColumnsBelow n N kp` and
+`HasColumnsBelow n m km` (`card N ≤ card n` with no column of height `h` satisfying
+`card N ≤ h < card n`, and likewise for `m`, `km`). Over a field `K` of characteristic zero, let
+`u : Φ → GL N K` and `w : Φ → GL m K`, and let `y` and `η` be the images of the standard evaluation
+vectors `weylEval` (at `permArray` of `rowEquivFin`) under `schur kp (fun τ ↦ (u τ).val)` and
+`schur km (fun τ ↦ (w τ).val)`. Then the tensor product of
+`schur kp (fun _ ↦ inclMatrix K (ε ∘ inl)) *ᵥ y` and
+`schur km (fun _ ↦ inclMatrix K (ε ∘ inr)) *ᵥ η` (written `(vecMulVec _ _)ᵀ.vec`) lies in the image
+of `(mixedCartan n kp km).matrix.map (↑) *ᵥ ·`: it equals
+`(mixedCartan n kp km).matrix.map (↑) *ᵥ v` for some `v : WeylIndex n (mixedWeight n kp km) → K`.
+-/
+private lemma exists_mixedCartan_mulVec_eq_tensor_weylEval
+    (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsBelow n m km)
+    {K : Type} [Field K] [CharZero K] (u : Φ → GL N K) (w : Φ → GL m K) :
+    ∃ v : WeylIndex n (mixedWeight n kp km) → K,
+      (vecMulVec
+        (schur kp (fun _ : Φ ↦ inclMatrix K (ε ∘ inl)) *ᵥ
+          (schur kp (fun τ : Φ ↦ (u τ).val) *ᵥ weylEval (fun _ : Φ ↦ N) kp
+            (permArray fun (τ : Φ) (i : N) ↦ (rowEquivFin (fun _ : Φ ↦ N) τ i : ℕ))))
+        (schur km (fun _ : Φ ↦ inclMatrix K (ε ∘ inr)) *ᵥ
+          (schur km (fun τ : Φ ↦ (w τ).val) *ᵥ weylEval (fun _ : Φ ↦ m) km
+            (permArray fun (τ : Φ) (i : m) ↦ (rowEquivFin (fun _ : Φ ↦ m) τ i : ℕ)))))ᵀ.vec =
+        (mixedCartan n kp km).matrix.map (↑) *ᵥ v := by
+  -- `δ` puts the letters of `N` first, in order, and those of `m` last, in reverse order;
+  -- `g τ` is the block matrix of `u τ` and `(w τ)ᵀ⁻¹`, with rows along `ε` and columns along `δ`.
+  have h_card : card N + card m = card n := by simp [← card_congr ε]
+  let δ : N ⊕ m ≃ n :=
+    (((equivFin N).sumCongr ((equivFin m).trans Fin.revPerm)).trans finSumFinEquiv).trans
+      ((finCongr h_card).trans (equivFin n).symm)
+  have h_unit (τ : Φ) : IsUnit (reindex ε δ (fromBlocks (u τ).val 0 0 (w τ).valᵀ⁻¹)) := by simp
+  let g (τ : Φ) : GL n K := (h_unit τ).unit
+  -- The tensor is the image under `mixedCartan` of the translate by `g` of the evaluation vector.
+  refine ⟨weylRep (mixedWeight n kp km) (mixedDetExp n km) g *ᵥ
+    weylEval (fun _ : Φ ↦ n) (mixedWeight n kp km)
+      (permArray fun (_ : Φ) (a : n) ↦ (equivFin n a).val), ?_⟩
+  rw [MixedCartanEmbedding.intertwines, MixedCartanEmbedding.top]
+  -- Each coordinate is a product of minors; compare the entries of the matrices, block by block.
+  -- The columns read lie in the block of `N`, or of `m`, because `kp` and `km` are
+  -- `HasColumnsBelow`.
+  ext
+  simp [hkp, hkm, g, inclMatrix, ← card_congr ε,
+    schur_mulVec_weylEval_of_schurDetExp_eq_zero,
+    inv_fromBlocks_zero₂₁_of_isUnit_iff, Matrix.one_apply, vecMulVec_apply, kronecker_mulVec_vec,
+    mul_vecMulVec, vecMulVec_mul, vecMul_transpose, weylEvalAt]
+  unfold weylEval nablaBasis tableauPoly minor
+  simp only [Function.comp_apply, map_prod, RingHom.map_det, RingHom.mapMatrix_apply, Matrix.map,
+    of_apply, MvPolynomial.eval_X]
+  -- Each side is the product of the minors of the `N`-block and of the `m`-block, in the two
+  -- orders; `congr!` matches them entry by entry, and each entry is closed by the case split on
+  -- the block of `ε.symm`.
+  refine (mul_comm _ _).trans ?_
+  congr!
+  all_goals
+    simp [← ε.symm_apply_eq, permArray, reindex_equiv δ, δ]
+    rcases ε.symm _ with i | i
+    · simp
+      grind [univ.sum_eq_zero, Fin]
+    · simp
+      grind [univ.sum_eq_zero, Fin]
 
 /-- Let `ε : N ⊕ m ≃ n` split the letters. Let `kp` satisfy `HasColumnsBelow n N kp`:
 `card N ≤ card n` and `kp` has no columns of height `h` with `card N ≤ h < card n`; let `km`
@@ -772,15 +826,17 @@ matrix of the embedding `mixedCartan n kp km` sends `cartanProduct ε 1 y η`, w
 inverse applied to the tensor product of these images, back to that tensor product (written
 `(vecMulVec _ _)ᵀ.vec`), so the left inverse loses nothing. -/
 lemma mixedCartan_mulVec_cartanProduct {Φ n N m : Type} [Fintype Φ] [DecidableEq Φ] [Fintype n]
-    [DecidableEq n] [Fintype N] [DecidableEq N] [Fintype m] [DecidableEq m] {kp km : Φ → ℕ → ℕ}
+    [DecidableEq n] [Fintype N] [Fintype m] {kp km : Φ → ℕ → ℕ}
     (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsBelow n m km)
     (ε : N ⊕ m ≃ n) {K : Type} [Field K] [CharZero K] (y : WeylIndexFamily (fun _ : Φ ↦ N) kp → K)
     (η : WeylIndexFamily (fun _ : Φ ↦ m) km → K) :
     (mixedCartan n kp km).matrix.map (↑) *ᵥ cartanProduct ε 1 y η =
       (vecMulVec (schur kp (fun _ : Φ ↦ inclMatrix K (ε ∘ inl)) *ᵥ y)
         (schur km (fun _ : Φ ↦ inclMatrix K (ε ∘ inr)) *ᵥ η))ᵀ.vec := by
+  classical
   -- Both sides are bilinear in `(y, η)`; `T` is the right side. By `ext_schur_weylEval` it suffices
-  -- to take for `y` and `η` the translates of evaluation vectors by invertible `u` and `w`.
+  -- to take for `y` and `η` the translates of evaluation vectors by invertible `u` and `w`, where
+  -- `exists_mixedCartan_mulVec_eq_tensor_weylEval` puts `T y η` in the image of `mixedCartan`.
   let T : (WeylIndexFamily (fun _ : Φ ↦ N) kp → K) →ₗ[K] (WeylIndexFamily (fun _ : Φ ↦ m) km → K)
     →ₗ[K]
       WeylIndex n kp × WeylIndex n km → K :=
@@ -799,47 +855,13 @@ lemma mixedCartan_mulVec_cartanProduct {Φ n N m : Type} [Fintype Φ] [Decidable
     ext_schur_weylEval (rowEquivFin fun _ : Φ ↦ m) fun w ↦ ?_
   set y : WeylIndexFamily (fun _ : Φ ↦ N) kp → K := schur kp (fun τ : Φ ↦ (u τ).val) *ᵥ
     weylEval (fun _ : Φ ↦ N) kp
-      (permArray fun (τ : Φ) (i : N) ↦ (rowEquivFin (fun _ : Φ ↦ N) τ i : ℕ)) with hy
+      (permArray fun (τ : Φ) (i : N) ↦ (rowEquivFin (fun _ : Φ ↦ N) τ i : ℕ))
   set η : WeylIndexFamily (fun _ : Φ ↦ m) km → K := schur km (fun τ : Φ ↦ (w τ).val) *ᵥ
     weylEval (fun _ : Φ ↦ m) km
-      (permArray fun (τ : Φ) (i : m) ↦ (rowEquivFin (fun _ : Φ ↦ m) τ i : ℕ)) with hη
-  -- `δ` puts the letters of `N` first, in order, and those of `m` last, in reverse order;
-  -- `g τ` is the block matrix of `u τ` and `(w τ)ᵀ⁻¹`, with rows along `ε` and columns along `δ`.
-  have h_card : card N + card m = card n := by simp [← card_congr ε]
-  let δ : N ⊕ m ≃ n :=
-    (((equivFin N).sumCongr ((equivFin m).trans Fin.revPerm)).trans finSumFinEquiv).trans
-      ((finCongr h_card).trans (equivFin n).symm)
-  have h_unit (τ : Φ) : IsUnit (reindex ε δ (fromBlocks (u τ).val 0 0 (w τ).valᵀ⁻¹)) := by simp
-  let g (τ : Φ) : GL n K := (h_unit τ).unit
-  -- The tensor is the image under `mixedCartan` of the translate by `g` of the evaluation vector.
-  have h_range : T y η = (mixedCartan n kp km).matrix.map (↑) *ᵥ
-      weylRep (mixedWeight n kp km) (mixedDetExp n km) g *ᵥ
-        weylEval (fun _ : Φ ↦ n) (mixedWeight n kp km)
-          (permArray fun (_ : Φ) (a : n) ↦ (equivFin n a).val) := by
-    rw [MixedCartanEmbedding.intertwines, MixedCartanEmbedding.top]
-    -- Each coordinate is a product of minors; compare the entries of the matrices, block by block.
-    -- The columns read lie in the block of `N`, or of `m`, because `kp` and `km` are
-    -- `HasColumnsBelow`.
-    ext
-    simp [hy, hη, hkp, hkm, g, T, inclMatrix, ← card_congr ε,
-      schur_mulVec_weylEval_of_schurDetExp_eq_zero,
-      inv_fromBlocks_zero₂₁_of_isUnit_iff, Matrix.one_apply, vecMulVec_apply, kronecker_mulVec_vec,
-      mul_vecMulVec, vecMulVec_mul, vecMul_transpose, weylEvalAt]
-    unfold weylEval nablaBasis tableauPoly minor
-    simp only [Function.comp_apply, map_prod, RingHom.map_det, RingHom.mapMatrix_apply, Matrix.map,
-      of_apply, MvPolynomial.eval_X]
-    -- Each side is the product of the minors of the `N`-block and of the `m`-block, in the two
-    -- orders; `congr!` matches them entry by entry, and each entry is closed by the case split on
-    -- the block of `ε.symm`.
-    refine (mul_comm _ _).trans ?_
-    congr!
-    all_goals
-      simp [← ε.symm_apply_eq, permArray, reindex_equiv δ, δ]
-      rcases ε.symm _ with i | i
-      · simp
-        grind [univ.sum_eq_zero, Fin]
-      · simp
-        grind [univ.sum_eq_zero, Fin]
+      (permArray fun (τ : Φ) (i : m) ↦ (rowEquivFin (fun _ : Φ ↦ m) τ i : ℕ))
+  obtain ⟨v, h_range⟩ : ∃ v : WeylIndex n (mixedWeight n kp km) → K,
+      T y η = (mixedCartan n kp km).matrix.map (↑) *ᵥ v :=
+    exists_mixedCartan_mulVec_eq_tensor_weylEval ε hkp hkm u w
   -- At `g = 1` the Schur matrices in `cartanProduct` are those of the inclusions of the letters.
   have h_one : cartanProduct ε 1 y η = (mixedCartanLeftInv n kp km).map (↑) *ᵥ T y η := by
     rw [cartanProduct_apply, h_T]
@@ -849,6 +871,35 @@ lemma mixedCartan_mulVec_cartanProduct {Φ n N m : Type} [Fintype Φ] [Decidable
       = (mixedCartan n kp km).matrix.map (↑) *ᵥ cartanProduct ε 1 y η := rfl
     _ = T y η := by rw [h_one, h_range, mixedCartanLeftInv_mulVec_mixedCartan_mulVec]
 
+omit [DecidableEq N] [DecidableEq m] in
+/-- The image of the Cartan product under the mixed Cartan embedding is the tensor product of the
+two Schur images. -/
+private lemma mixedCartan_mulVec_weylRep_mulVec_cartanProduct
+    (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsBelow n m km) (ε : N ⊕ m ≃ n)
+    {K : Type} [Field K] [CharZero K]
+    (y : WeylIndex N kp → K) (η : WeylIndex m km → K) (g : Φ → GL n K) :
+    (mixedCartan n kp km).matrix.map (↑) *ᵥ weylRep (mixedWeight n kp km)
+      (mixedDetExp n km) g *ᵥ cartanProduct ε 1 y η =
+      (vecMulVec (schur kp (fun τ : Φ ↦ (g τ).val.submatrix id (ε ∘ inl)) *ᵥ y)
+        (schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ.submatrix id (ε ∘ inr)) *ᵥ η))ᵀ.vec := by
+  -- `MixedCartanEmbedding.intertwines` moves `g` across `mixedCartan`, and
+  -- `mixedCartan_mulVec_cartanProduct` computes the vector it then acts on.
+  calc _ = schur kp (fun τ : Φ ↦ (g τ).val) ⊗ₖ schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ) *ᵥ
+          (mixedCartan n kp km).matrix.map (↑) *ᵥ cartanProduct ε 1 y η := by
+        rw [MixedCartanEmbedding.intertwines]
+    _ = (vecMulVec
+          (schur kp (fun τ : Φ ↦ (g τ).val) *ᵥ schur kp (fun _ : Φ ↦ inclMatrix K (ε ∘ inl)) *ᵥ y)
+          (schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ) *ᵥ
+            schur km (fun _ : Φ ↦ inclMatrix K (ε ∘ inr)) *ᵥ η))ᵀ.vec := by
+        rw [mixedCartan_mulVec_cartanProduct hkp hkm]
+        exact Matrix.kronecker_mulVec_mul _ _ _ _
+    _ = _ := by
+        classical
+        -- `S(g) S(ι) = S(g ι)`, and `g ι` is the block of columns of `g` picked by the inclusion.
+        simp only [mulVec_mulVec, ← schur_mul_left hkp.fitsRanks, ← schur_mul_left hkm.fitsRanks,
+          mul_inclMatrix]
+
+omit [DecidableEq N] [DecidableEq m] in
 /-- Let `ε : N ⊕ m ≃ n` split the letters, suppose `kp` and `km` satisfy `HasColumnsBelow`
 (`card N ≤ card n` with `kp τ h = 0` for `card N ≤ h < card n`, likewise for `m`, `km`), and let `K`
 be a field of characteristic zero. Take `y` of weight `kp`, `η` of weight `km`, and
@@ -861,26 +912,10 @@ lemma weylRep_mulVec_cartanProduct (hkp : HasColumnsBelow n N kp) (hkm : HasColu
     (η : WeylIndex m km → K) (g : Φ → GL n K) :
     weylRep (mixedWeight n kp km) (mixedDetExp n km) g *ᵥ cartanProduct ε 1 y η =
       cartanProduct ε g y η := by
-  -- `MixedCartanEmbedding.intertwines` moves `g` across `mixedCartan`, and
-  -- `mixedCartan_mulVec_cartanProduct` computes the vector it then acts on.
-  have h_image : (mixedCartan n kp km).matrix.map (↑) *ᵥ weylRep (mixedWeight n kp km)
-      (mixedDetExp n km) g *ᵥ cartanProduct ε 1 y η =
-        (vecMulVec (schur kp (fun τ : Φ ↦ (g τ).val.submatrix id (ε ∘ inl)) *ᵥ y)
-          (schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ.submatrix id (ε ∘ inr)) *ᵥ η))ᵀ.vec := by
-    calc _ = schur kp (fun τ : Φ ↦ (g τ).val) ⊗ₖ schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ) *ᵥ
-            (mixedCartan n kp km).matrix.map (↑) *ᵥ cartanProduct ε 1 y η := by
-          simpa using (mixedCartan n kp km).intertwines g (cartanProduct ε 1 y η)
-      _ = (vecMulVec
-            (schur kp (fun τ : Φ ↦ (g τ).val) *ᵥ schur kp (fun _ : Φ ↦ inclMatrix K (ε ∘ inl)) *ᵥ y)
-            (schur km (fun τ : Φ ↦ (g τ)⁻¹.valᵀ) *ᵥ
-              schur km (fun _ : Φ ↦ inclMatrix K (ε ∘ inr)) *ᵥ η))ᵀ.vec := by
-          rw [mixedCartan_mulVec_cartanProduct hkp hkm, kronecker_mulVec_vec_transpose_vecMulVec]
-      _ = _ := by
-          -- `S(g) S(ι) = S(g ι)`, and `g ι` is the block of columns of `g` picked by the inclusion.
-          simp only [mulVec_mulVec, ← schur_mul_left hkp.fitsRanks, ← schur_mul_left hkm.fitsRanks,
-            mul_inclMatrix]
+  have h_image := mixedCartan_mulVec_weylRep_mulVec_cartanProduct hkp hkm ε y η g
   rw [cartanProduct_apply ε g, ← h_image, mixedCartanLeftInv_mulVec_mixedCartan_mulVec]
 
+omit [DecidableEq N] [DecidableEq m] in
 /-- Let ε : N ⊕ m ≃ n split the letters, and let `kp`, `km` satisfy `HasColumnsBelow`: card N, card
 m ≤ card n, and there are no columns of height from card N (resp. card m) up to below card n. Then
 for y, η of weights kp, km, the squared Gram norm `New.weylNormSq` of their product
@@ -888,6 +923,7 @@ for y, η of weights kp, km, the squared Gram norm `New.weylNormSq` of their pro
 lemma weylNormSq_cartanProduct (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsBelow n m km)
     (ε : N ⊕ m ≃ n) (y : WeylIndex N kp → ℂ) (η : WeylIndex m km → ℂ) :
     weylNormSq (cartanProduct ε 1 y η) = weylNormSq y * weylNormSq η := by
+  classical
   -- `mixedCartan` is an isometry (`gram_eq`) that sends the product to the tensor of the images
   -- `a` of `y` and `b` of `η` (`mixedCartan_mulVec_cartanProduct`). The Gram form of the tensor
   -- product factors, and the inclusions of the letters keep each squared norm.
@@ -907,17 +943,21 @@ lemma weylNormSq_cartanProduct (hkp : HasColumnsBelow n N kp) (hkm : HasColumnsB
       {f : k → n} (hf : f.Injective) (v : WeylIndex k κ → ℂ) :
       weylNormSq (schur κ (fun _ : Φ ↦ inclMatrix ℂ f) *ᵥ v) = weylNormSq v := by
     have h_incl : (inclMatrix ℂ f)ᴴ * inclMatrix ℂ f = 1 := inclMatrix_gram_eq_one hf
-    simp [weylNormSq, star_mulVec_dotProduct, schur_conjTranspose_weylGram_schur hκ.fitsRanks,
+    simp [weylNormSq, Matrix.star_mulVec_dotProduct, schur_conjTranspose_weylGram_schur hκ.fitsRanks,
       hκ.schurDetExp_eq_zero, h_incl, schur_one]
   calc weylNormSq c
       = (star (M *ᵥ c) ⬝ᵥ G *ᵥ M *ᵥ c).re := by
         rw [weylNormSq, h_gram]
-        simp only [star_mulVec_dotProduct, mulVec_mulVec, Matrix.mul_assoc]
+        simp only [Matrix.star_mulVec_dotProduct, mulVec_mulVec, Matrix.mul_assoc]
     _ = (star (vecMulVec a b)ᵀ.vec ⬝ᵥ G *ᵥ (vecMulVec a b)ᵀ.vec).re := by
         rw [mixedCartan_mulVec_cartanProduct hkp hkm]
     _ = weylNormSq a * weylNormSq b := by
-        rw [kronecker_mulVec_vec_transpose_vecMulVec, star_vec_transpose_vecMulVec_dotProduct,
-          ← coe_weylNormSq, ← coe_weylNormSq, ← Complex.ofReal_mul, Complex.ofReal_re]
+        have hstar : star (vecMulVec a b)ᵀ.vec = fun p ↦ star a p.1 * star b p.2 :=
+          funext fun _ ↦ star_mul' _ _
+        rw [hstar]
+        change (_ ⬝ᵥ G *ᵥ (fun p ↦ a p.1 * b p.2)).re = _
+        rw [Matrix.mul_dotProduct_kronecker_mulVec_mul, ← coe_weylNormSq, ← coe_weylNormSq,
+          ← Complex.ofReal_mul, Complex.ofReal_re]
     _ = weylNormSq y * weylNormSq η := by
         rw [h_norm hkp (ε.injective.comp inl_injective),
           h_norm hkm (ε.injective.comp inr_injective)]
@@ -947,7 +987,6 @@ parameter of `(κ', e')` is minus entry `q` of that of `(κ, e)`. -/
 lemma IsHCParam.hcParameter_rev (hl : IsHCParam κ e l) (hl_neg : IsHCParam κ' e' (-l)) (w : Φ)
     {p q : ℕ} (hpq : p + q + 1 = card n) :
     hcParameter κ' e' (card n) w p = -hcParameter κ e (card n) w q := by
-  classical
   -- Entry `q` of the parameter of `(κ, e)` sits at the index `i` of position `q` for `l`; for
   -- `-l` that index has the reversed position `p`.
   obtain ⟨f, hf⟩ : ∃ f : n ≃ Fin (card n), ∀ a : n,
@@ -967,7 +1006,7 @@ lemma IsHCParam.hcParameter_rev (hl : IsHCParam κ e l) (hl_neg : IsHCParam κ' 
 `1 ≤ j < card n`, `κ` has as many columns of height `j` as `κ'` has of height `card n - j`. -/
 lemma IsHCParam.columns_eq_of_neg (hl : IsHCParam κ e l) (hl_neg : IsHCParam κ' e' (-l)) (w : Φ)
     {j : ℕ} (hj : j ∈ Ico 1 (card n)) : κ w j = κ' w (card n - j) := by
-  obtain ⟨hj_pos, hj_lt⟩ := mem_Ico.mp hj
+  obtain ⟨_, hj_lt⟩ := mem_Ico.mp hj
   obtain ⟨q, rfl⟩ : ∃ q : ℕ, j = q + 1 := ⟨j - 1, by omega⟩
   obtain ⟨p, hp⟩ : ∃ p : ℕ, card n - (q + 1) = p + 1 := ⟨card n - (q + 1) - 1, by omega⟩
   have h_step : hcParameter κ e (card n) w q - hcParameter κ e (card n) w (q + 1) =
@@ -991,8 +1030,8 @@ lemma IsHCParam.add_eq_neg_sum_of_neg [Nonempty n] (hl : IsHCParam κ e l)
   obtain ⟨q, hq⟩ : ∃ q : ℕ, card n = q + 1 := Nat.exists_eq_succ_of_ne_zero card_ne_zero
   have h_first : diagramWeight (fun _ ↦ card n) κ' (w, 0) = ∑ j ∈ Ico 1 (card n), κ' w j := by
     simp [diagramWeight_apply, ← Ico_add_one_left_eq_Ioo]
-  have h_last : diagramWeight (fun _ ↦ card n) κ (w, q) = 0 := by
-    simp [diagramWeight_apply, ← Ico_add_one_left_eq_Ioo, hq]
+  have h_last : diagramWeight (fun _ ↦ card n) κ (w, q) = 0 :=
+    diagramWeight_eq_zero_of_le_succ w hq.le
   have h_rev : hcParameter κ' e' (card n) w 0 = -hcParameter κ e (card n) w q :=
     hl.hcParameter_rev hl_neg w (by omega)
   simp only [hcParameter, h_first, h_last, Nat.cast_sum] at h_rev
@@ -1093,13 +1132,10 @@ lemma exists_isDualPairing_of_isHCParam [Nonempty n] (hl : IsHCParam κ e l)
       _ = η.val g ⬝ᵥ A.map (↑) *ᵥ conjWeylRep κ e x (highestVector κ l) := by simp
   case left_inverse =>
     -- The matrix `F` of Fock pairings inverts `G` up to the hook number, and `J'` inverts `J`.
-    let F : Matrix (WeylIndex n κ') (WeylIndex n κ') ℤ := of fun i j ↦
-      fockPairing ℤ (nablaBasis ℤ (fun _ ↦ n) κ' i) (nablaBasis ℤ (fun _ ↦ n) κ' j)
-    have h_fock : Fᵀ * G = hookNumber κ' (rankAt fun _ ↦ n) • 1 :=
-      transpose_injective (by simp [F, G, weylGram_isSymm.eq, weylGram_mul_fockPairing])
+    let F := fockPairingMatrix (fun _ ↦ n) κ'
     have h_left : J' * Fᵀ * A = hookNumber κ' (rankAt fun _ ↦ n) • 1 := by
-      rw [Matrix.mul_assoc, ← Fᵀ.mul_assoc, h_fock, smul_mul, Matrix.one_mul, J'.mul_smul,
-        h_left_inv]
+      exact Matrix.mul_transpose_mul_mul_eq_smul_one weylGram_isSymm.eq h_left_inv
+        weylGram_mul_fockPairing
     refine ⟨J' * Fᵀ, fun v ↦ ?_⟩
     rw [← map_intCast_mul_mulVec, h_left]
     simp [← diagonal_intCast]
@@ -1110,7 +1146,7 @@ lemma exists_isDualPairing_of_isHCParam [Nonempty n] (hl : IsHCParam κ e l)
       _ = weylNormSq v := by
         simp only [weylNormSq, ← hJ.gram_eq, A, G, map_intCast_mul_mulVec]
         -- `J` has integer entries, so `star (J *ᵥ v) ⬝ᵥ w = star v ⬝ᵥ Jᵀ *ᵥ w`.
-        simp [star_mulVec_dotProduct, conjTranspose, transpose_map, Function.comp_def]
+        simp [Matrix.star_mulVec_dotProduct, conjTranspose, transpose_map, Function.comp_def]
 
 end New
 

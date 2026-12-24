@@ -1,12 +1,9 @@
 module
 
-import Mathlib.Algebra.Order.Star.Real
-import Mathlib.Algebra.Ring.IsFormallyReal
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.PicardGroup
-import Mathlib.RingTheory.TotallySplit
+import TauCeti.LinearAlgebra.Matrix.ColumnRowPartitioned
 import TauCeti.LinearAlgebra.Matrix.Rank
 public import New.Spanning.Unfolding.Terms
+import Lib.Adelic.Unitary.GramMatrix
 import Lib.DiscreteSeries.Bruhat.BigCell
 
 /-!
@@ -37,10 +34,9 @@ vanishes if and only if the spans of the frame and of its image under `γ` share
   `σ`.
 * `New.Filling.linkIsometry`, `New.Filling.mem_link_iff_linkIsometry`: the isometry `Υ_γ`, and the
   link as its graph.
-* `New.Filling.linkIsometry_frameImage_mulVec`, `New.Filling.mul_dotProduct_comp_indexX₀_eq_sub`:
-  the link on combinations of the second frame, and the norm identity that follows.
-* `New.Filling.termDisc_eq_zero_of_inf_ne_bot`: the sufficient condition for the vanishing of
-  `termDisc γ`.
+* `New.Filling.linkIsometry_frameImage_mulVec`: the link on combinations of the second frame.
+* `New.Filling.termDisc_eq_zero_iff_inf_ne_bot`: the vanishing of `termDisc γ` as a nonzero
+  intersection of the spans of the two frames.
 
 Notions from other files:
 * `New.Shape.Form.splitGram`: the Gram matrix of `ϱ` hyperbolic planes and a middle space with Gram
@@ -75,15 +71,16 @@ open Matrix Fin Fintype New.Floors FloorGroups Sum Function
 
 namespace New
 
-variable {F : Type*} [CommRing F] [StarRing F] {𝔰 : Shape} {T : Shape.Form 𝔰 F}
+variable {F : Type*} [CommRing F] {𝔰 : Shape} {T : Shape.Form 𝔰 F}
 
-omit [StarRing F] in
 /-- The form `T.splitGram` exchanges the first and last blocks of coordinates of `v` and applies `T`
 to the middle block. -/
 lemma splitGram_mulVec (v : 𝔰.BesselIndex → F) :
     T.splitGram *ᵥ v = (fun a : Fin 𝔰.ϱ ↦ v (eStar a)) ⊕ᵥ
       (T *ᵥ (fun b : 𝔰.MiddleIndex ↦ v (inr (inl b))) ⊕ᵥ fun a : Fin 𝔰.ϱ ↦ v (inl a)) := by
   simp [funext_iff, splitGram, fromBlocks_mulVec, comp_def]
+
+variable [StarRing F]
 
 /-- The matrix `linkMatrix γ` sends `t` to the pair of the middle blocks of `t` and of `γ⁻¹ t`. -/
 @[simp↓]
@@ -296,9 +293,8 @@ theorem Filling.frameDisc_weylElem_mul {A : Type} [Field A] [StarRing A] {T : �
   have h_det : (T.frameGram (weylElem 𝔰.ϱ p * σ).val).det = d * t := by
     rw [frameGram_weylElem_mul hσ]
     simp [prod_univ_castSucc, d, t]
-  have h_minor : leadingMinor (T.frameGram (weylElem 𝔰.ϱ p * σ).val) 𝔰.top.castSucc = d := by
-    rw [frameGram_weylElem_mul hσ]
-    simp [leadingMinor, submatrix_diagonal, castLE_injective, snoc, d]
+  have h_minor : leadingMinor (T.frameGram (weylElem 𝔰.ϱ p * σ).val) 𝔰.top.castSucc = d :=
+    leadingMinor_weylElem_mul hσ 𝔰.top
   rw [frameDisc, h_det, h_minor, star_mul']
   ring
 
@@ -355,14 +351,6 @@ section LinkIsometry
 open Matrix Module Fin Sum Function
 
 namespace New
-
-/-- The columns of two matrices set side by side span the sum of the two column spaces. -/
-lemma colSpan_fromCols {K m n₁ n₂ : Type*} [CommRing K] [Fintype n₁] [Fintype n₂]
-    (A : Matrix m n₁ K) (B : Matrix m n₂ K) : colSpan (A.fromCols B) = colSpan A ⊔ colSpan B := by
-  ext v
-  simp only [Submodule.mem_sup, LinearMap.mem_range, mulVecLin_apply, exists_exists_eq_and]
-  exact ⟨fun ⟨c, hc⟩ ↦ ⟨c ∘ inl, c ∘ inr, by rw [← hc, fromCols_mulVec]⟩,
-    fun ⟨a, b, hab⟩ ↦ ⟨a ⊕ᵥ b, (fromCols_mulVec_sumElim A B a b).trans hab⟩⟩
 
 namespace Filling
 
@@ -548,32 +536,60 @@ lemma mem_isotropicSpan_coe {γ : S.G E} {y : 𝔰.BesselIndex → E} :
   rintro ⟨x, hx, rfl⟩
   simpa using hx
 
+/-- A vector lies in `commonIsotropic γ` if and only if it lies in both `isotropicSpan 1` and
+`isotropicSpan γ.val.val`. -/
+lemma mem_commonIsotropic_iff {γ : S.G E} {y : 𝔰.BesselIndex → E} :
+    y ∈ commonIsotropic γ ↔ y ∈ isotropicSpan 1 ∧ y ∈ isotropicSpan γ.val.val :=
+  Submodule.mem_inf
+
+/-- The common isotropic subspace `commonIsotropic γ` is contained in `isotropicSpan 1`. -/
+lemma commonIsotropic_le_isotropicSpan_one (γ : S.G E) : commonIsotropic γ ≤ isotropicSpan 1 :=
+  inf_le_left
+
+/-- The common isotropic subspace `commonIsotropic γ` is contained in `isotropicSpan γ.val.val`. -/
+lemma commonIsotropic_le_isotropicSpan_coe (γ : S.G E) :
+    commonIsotropic γ ≤ isotropicSpan γ.val.val :=
+  inf_le_right
+
 /-- A vector `y` lies in `commonIsotropic γ` if and only if it lies in `isotropicPerp γ` and
 `linkMatrix γ *ᵥ y = 0`. -/
 lemma mem_commonIsotropic {γ : S.G E} {y : 𝔰.BesselIndex → E} :
     y ∈ commonIsotropic γ ↔ y ∈ isotropicPerp γ ∧ linkMatrix γ *ᵥ y = 0 := by
-  rw [commonIsotropic, Submodule.mem_inf, mem_isotropicSpan_coe, mem_isotropicSpan_one,
+  rw [mem_commonIsotropic_iff, mem_isotropicSpan_coe, mem_isotropicSpan_one,
     mem_isotropicSpan_one, mem_isotropicPerp, linkMatrix_mulVec]
   -- Both sides say that the middle and the last block of `y` and of `γ⁻¹ y` vanish.
   simp only [funext_iff, Sum.forall (α := 𝔰.MiddleIndex), elim_inl, elim_inr, Pi.zero_apply]
   rw [and_and_and_comm, and_comm]
 
-/-- The image of the Bessel frame under an isometry consists of distinct columns of its
-invertible matrix, hence is linearly independent. -/
-lemma linearIndependent_col_frameImage (γ : S.G E) :
-    LinearIndependent E (frameImage γ.val.val).col :=
-  (linearIndependent_cols_of_isUnit γ.val.isUnit).comp _ besselFrame_injective
+variable {M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E}
+
+omit [CMType E] in
+/-- The frame selects distinct columns of an invertible matrix, hence is independent. -/
+lemma linearIndependent_col_frameImage (hM : IsUnit M) : LinearIndependent E (frameImage M).col :=
+  (linearIndependent_cols_of_isUnit hM).comp _ besselFrame_injective
+
+omit [CMType E] in
+/-- An invertible matrix sends any `m` distinct frame vectors to a family of rank `m`. -/
+lemma finrank_colSpan_frameImage_submatrix (hM : IsUnit M) {m : ℕ} {f : Fin m → Fin (𝔰.ϱ + 1)}
+    (hf : Injective f) : finrank E (colSpan ((frameImage M).submatrix id f)) = m := by
+  rw [colSpan, range_mulVecLin, finrank_span_eq_card, Fintype.card_fin]
+  exact (linearIndependent_col_frameImage hM).comp _ hf
+
+omit [CMType E] in
+/-- The space `A`, spanned by the first `ϱ` basis vectors `e_1, …, e_ϱ`, has rank `ϱ`. -/
+lemma finrank_isotropicSpan_one :
+    finrank E (isotropicSpan (𝔰 := 𝔰) (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E)) = 𝔰.ϱ :=
+  finrank_colSpan_frameImage_submatrix isUnit_one (castSucc_injective 𝔰.ϱ)
 
 /-- The space `γ A`, spanned by `γ e_1, …, γ e_ϱ`, has rank `ϱ`. -/
-lemma finrank_isotropicSpan_coe (γ : S.G E) : finrank E (isotropicSpan γ.val.val) = 𝔰.ϱ := by
-  rw [isotropicSpan, colSpan, range_mulVecLin, finrank_span_eq_card, Fintype.card_fin]
-  exact (linearIndependent_col_frameImage γ).comp _ (castSucc_injective 𝔰.ϱ)
+lemma finrank_isotropicSpan_coe (γ : S.G E) : finrank E (isotropicSpan γ.val.val) = 𝔰.ϱ :=
+  finrank_colSpan_frameImage_submatrix γ.val.isUnit (castSucc_injective 𝔰.ϱ)
 
 /-- The columns `e_1, …, e_ϱ, γ e_1, …, γ e_ϱ` of `isotropicFramePair γ` span `A + γ A`, where `A`
 is the span of `e_1, …, e_ϱ`. -/
 lemma colSpan_isotropicFramePair (γ : S.G E) :
     colSpan (isotropicFramePair γ) = isotropicSpan 1 ⊔ isotropicSpan γ.val.val := by
-  rw [isotropicSpan, isotropicSpan, ← colSpan_fromCols]
+  rw [isotropicSpan, isotropicSpan, ← Matrix.range_mulVecLin_fromCols]
   congr 1
   ext i (a | a) <;> rfl
 
@@ -581,21 +597,26 @@ lemma colSpan_isotropicFramePair (γ : S.G E) :
 `isotropicFramePair γ`, and the rank of `commonIsotropic γ = A ∩ γ A` add up to `2 ϱ`. -/
 lemma rank_isotropicFramePair_add_finrank_commonIsotropic (γ : S.G E) :
     (isotropicFramePair γ).rank + finrank E (commonIsotropic γ) = 2 * 𝔰.ϱ := by
-  have h_one : finrank E (isotropicSpan (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E)) = 𝔰.ϱ :=
-    finrank_isotropicSpan_coe (1 : S.G E)
   rw [← finrank_range_mulVecLin, ← colSpan, colSpan_isotropicFramePair, commonIsotropic,
-    Submodule.finrank_sup_add_finrank_inf_eq, h_one, finrank_isotropicSpan_coe, two_mul]
+    Submodule.finrank_sup_add_finrank_inf_eq, finrank_isotropicSpan_one,
+    finrank_isotropicSpan_coe, two_mul]
+
+/-- The column rank of a matrix and the dimension of its orthogonal complement for
+the nonsingular form `S.ratGram` add up to the ambient dimension. -/
+lemma rank_add_finrank_ker_perp (S : Filling E 𝔰) {ι : Type} [Finite ι]
+    (M : Matrix 𝔰.BesselIndex ι E) :
+    M.rank + finrank E (Mᴴ * S.ratGram).mulVecLin.ker = 𝔰.r := by
+  have h_unit : IsUnit S.ratGram.det := (isUnit_iff_isUnit_det _).1 Floors.IsHermitianUnit.isUnit
+  simpa only [finrank_range_mulVecLin, rank_mul_eq_left_of_isUnit_det _ _ h_unit,
+    rank_conjTranspose_of_field, finrank_fintype_fun_eq_card, Shape.r] using
+    (Mᴴ * S.ratGram).mulVecLin.finrank_range_add_finrank_ker
 
 /-- Let `A = ⟨e_1, …, e_ϱ⟩`. The rank of `A + γ A`, which is the column space of
 `isotropicFramePair γ`, plus the rank of its orthogonal complement `isotropicPerp γ` equals the rank
 `𝔰.r` of the whole space. -/
 lemma rank_add_finrank_isotropicPerp (γ : S.G E) :
     (isotropicFramePair γ).rank + finrank E (isotropicPerp γ) = 𝔰.r := by
-  have h_unit : IsUnit S.ratGram.det := (isUnit_iff_isUnit_det _).1 Floors.IsHermitianUnit.isUnit
-  have h_rank : ((isotropicFramePair γ)ᴴ * S.ratGram).rank = (isotropicFramePair γ).rank := by
-    rw [rank_mul_eq_left_of_isUnit_det _ _ h_unit, rank_conjTranspose_of_field]
-  rw [← h_rank, Shape.r, ← finrank_fintype_fun_eq_card E, ← finrank_range_mulVecLin]
-  exact ((isotropicFramePair γ)ᴴ * S.ratGram).mulVecLin.finrank_range_add_finrank_ker
+  exact S.rank_add_finrank_ker_perp (isotropicFramePair γ)
 
 /-- The rank of `link γ` plus the rank of `commonIsotropic γ` (the space `I_γ = A ∩ γ A`, with
 `A = ⟨e_1, …, e_ϱ⟩`) equals the rank of `isotropicPerp γ = (A + γ A)^⊥`. So the link has the rank of
@@ -604,10 +625,9 @@ lemma finrank_link_add_finrank_commonIsotropic (γ : S.G E) :
     finrank E (link γ) + finrank E (commonIsotropic γ) = finrank E (isotropicPerp γ) := by
   have h_ker : commonIsotropic γ = isotropicPerp γ ⊓ (linkMatrix γ).mulVecLin.ker :=
     Submodule.ext fun _ ↦ mem_commonIsotropic
-  -- This is the rank-nullity formula for `linkMatrix γ` restricted to `(A + γ A)^⊥`.
-  rw [← ((linkMatrix γ).mulVecLin.domRestrict (isotropicPerp γ)).finrank_range_add_finrank_ker,
-    LinearMap.range_domRestrict, LinearMap.ker_domRestrict, ← Submodule.finrank_map_subtype_eq,
-    Submodule.map_comap_subtype, ← h_ker, link_eq_map]
+  rw [link_eq_map, h_ker]
+  simpa only [← Module.finrank_eq_rank, ← Nat.cast_add, Nat.cast_inj] using
+    (linkMatrix γ).mulVecLin.rank_map_add_rank_inf_ker (isotropicPerp γ)
 
 /-- The link `link γ` consists of the pairs of middle blocks of `y` and `γ⁻¹ y`, for `y` orthogonal
 to `A = ⟨e_1, …, e_ϱ⟩` and to `γ A`. It has rank `𝔰.k + 1`, where `𝔰.k` is the rank of `X₀`. -/
@@ -619,7 +639,7 @@ lemma finrank_link (γ : S.G E) : finrank E (link γ) = 𝔰.k + 1 := by
     rank_isotropicFramePair_add_finrank_commonIsotropic γ
   have h_perp : (isotropicFramePair γ).rank + finrank E (isotropicPerp γ) = 𝔰.r :=
     rank_add_finrank_isotropicPerp γ
-  have h_r : 𝔰.r = 𝔰.ϱ + (𝔰.k + 1 + 𝔰.ϱ) := by simp [Shape.r]
+  have h_r := 𝔰.r_eq
   lia
 
 /-- A linear map from pairs of middle coordinate vectors to middle coordinate vectors that is
@@ -627,7 +647,7 @@ injective on the link of `γ` is a bijection from the link onto the middle coord
 lemma bijective_domRestrict_link {γ : S.G E}
     {f : (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E) →ₗ[E] (𝔰.MiddleIndex → E)}
     (h_inj : ∀ p ∈ link γ, f p = 0 → p = 0) : Bijective (f.domRestrict (link γ)) := by
-  have h_injective : Injective (f.domRestrict (link γ)) :=
+  have h_injective : Function.Injective (f.domRestrict (link γ)) :=
     (injective_iff_map_eq_zero _).2 fun ⟨p, hp⟩ h ↦ Subtype.ext (h_inj p hp h)
   exact ⟨h_injective, (LinearMap.injective_iff_surjective_of_finrank_eq_finrank
     (by simp [finrank_link])).1 h_injective⟩
@@ -644,9 +664,11 @@ def linkTargetEquiv (γ : S.G E) : link γ ≃ₗ[E] (𝔰.MiddleIndex → E) :=
     (bijective_domRestrict_link fun _ hp h ↦
       eq_zero_of_linkSource_or_linkTarget_eq_zero hp (.inr h))
 
+/-- Evaluation of `linkSourceEquiv γ` on a link element `p` gives `linkSource E 𝔰 p`. -/
 lemma linkSourceEquiv_apply (γ : S.G E) (p : link γ) : linkSourceEquiv γ p = linkSource E 𝔰 p :=
   rfl
 
+/-- Evaluation of `linkTargetEquiv γ` on a link element `p` gives `linkTarget E 𝔰 p`. -/
 lemma linkTargetEquiv_apply (γ : S.G E) (p : link γ) : linkTargetEquiv γ p = linkTarget E 𝔰 p :=
   rfl
 
@@ -662,6 +684,16 @@ lemma linkIsometry_linkSource {γ : S.G E} {p : 𝔰.MiddleIndex ⊕ 𝔰.Middle
     (hp : p ∈ link γ) : linkIsometry γ (linkSource E 𝔰 p) = linkTarget E 𝔰 p := by
   rw [← linkSourceEquiv_apply γ ⟨p, hp⟩, ← linkTargetEquiv_apply γ ⟨p, hp⟩, linkIsometry,
     LinearEquiv.trans_apply, LinearEquiv.symm_apply_apply]
+
+/-- For a vector `y` orthogonal to `A` and `γ A` (`isotropicPerp γ`), the link isometry `Υ_γ` sends
+`y₀ + λ z⁺` to `y₀' + λ' z⁺`, where `y₀` and `λ'` are the `X₀`- and `z`-coordinates of `y`, and
+`y₀'` and `λ` are those of `γ⁻¹ y`. -/
+lemma linkIsometry_of_mem_isotropicPerp {γ : S.G E} {y : 𝔰.BesselIndex → E}
+    (hy : y ∈ isotropicPerp γ) :
+    linkIsometry γ ((y ∘ 𝔰.indexX₀) ⊕ᵥ fun _ : Unit ↦ (γ⁻¹.val.val *ᵥ y) 𝔰.z) =
+      ((γ⁻¹.val.val *ᵥ y) ∘ 𝔰.indexX₀) ⊕ᵥ fun _ : Unit ↦ y 𝔰.z := by
+  simpa only [linkSource_linkMatrix_mulVec, linkTarget_linkMatrix_mulVec] using
+    linkIsometry_linkSource (linkMatrix_mulVec_mem_link hy)
 
 /-- The map `linkSource` sends the link of `γ` onto `X₀ ⊥ E z⁺`. -/
 lemma exists_mem_link_linkSource_eq (γ : S.G E) (a : 𝔰.MiddleIndex → E) :
@@ -684,14 +716,10 @@ theorem dotProduct_positiveGram_mulVec_linkIsometry (γ : S.G E) (a b : 𝔰.Mid
 def perpToPositive (γ : S.G E) : isotropicPerp γ →ₗ[E] (𝔰.MiddleIndex → E) :=
   (linkSource E 𝔰 ∘ₗ (linkMatrix γ).mulVecLin).domRestrict (isotropicPerp γ)
 
+/-- Evaluation of `perpToPositive γ` at `y` gives `linkSource E 𝔰 (linkMatrix γ *ᵥ y)`. -/
 lemma perpToPositive_apply (γ : S.G E) (y : isotropicPerp γ) :
     perpToPositive γ y = linkSource E 𝔰 (linkMatrix γ *ᵥ y) :=
   rfl
-
-/-- Let `A` be the span of `e_1, …, e_ϱ`. The space `commonIsotropic γ = A ∩ γ A` lies in
-`isotropicPerp γ = (A + γ A)^⊥`. -/
-lemma commonIsotropic_le_isotropicPerp (γ : S.G E) : commonIsotropic γ ≤ isotropicPerp γ :=
-  fun _ hy ↦ (mem_commonIsotropic.1 hy).1
 
 /-- Let `A` be the span of `e_1, …, e_ϱ`, and let `γ` lie in the unitary group `S.G E`. The map
 `perpToPositive γ` sends `y` in `isotropicPerp γ = (A + γ A)^⊥` to `y₀ + λ z⁺` in the positive space
@@ -701,14 +729,11 @@ viewed inside `isotropicPerp γ`. -/
 lemma ker_perpToPositive (γ : S.G E) :
     (perpToPositive γ).ker = (commonIsotropic γ).submoduleOf (isotropicPerp γ) := by
   ext ⟨y, hy⟩
-  -- A pair in the link vanishes exactly when its image under `linkSource` vanishes.
-  have h_zero : linkSource E 𝔰 (linkMatrix γ *ᵥ y) = 0 ↔ linkMatrix γ *ᵥ y = 0 :=
-    ⟨fun h ↦ eq_zero_of_linkSource_or_linkTarget_eq_zero (linkMatrix_mulVec_mem_link hy) (.inl h),
-      fun h ↦ by rw [h, map_zero]⟩
-  calc (⟨y, hy⟩ : isotropicPerp γ) ∈ (perpToPositive γ).ker
-    _ ↔ linkMatrix γ *ᵥ y = 0 := by rw [LinearMap.mem_ker, perpToPositive_apply, h_zero]
-    _ ↔ y ∈ commonIsotropic γ := by rw [mem_commonIsotropic, and_iff_right hy]
-    _ ↔ (⟨y, hy⟩ : isotropicPerp γ) ∈ (commonIsotropic γ).submoduleOf (isotropicPerp γ) := Iff.rfl
+  -- The source projection is an equivalence on the link, so it detects zero.
+  change linkSourceEquiv γ ⟨linkMatrix γ *ᵥ y, linkMatrix_mulVec_mem_link hy⟩ = 0 ↔
+    y ∈ commonIsotropic γ
+  rw [LinearEquiv.map_eq_zero_iff, mem_commonIsotropic, and_iff_right hy]
+  exact Subtype.ext_iff
 
 /-- The map `perpToPositive γ`, `y ↦ y₀ + λ z⁺`, sends `isotropicPerp γ = (A + γ A)^⊥` onto
 `X₀ ⊥ E z⁺`, where `A` is the span of `e_1, …, e_ϱ`. -/
@@ -717,16 +742,6 @@ lemma perpToPositive_surjective (γ : S.G E) : Surjective (perpToPositive γ) :=
   obtain ⟨p, hp, rfl⟩ := exists_mem_link_linkSource_eq γ a
   obtain ⟨y, hy, rfl⟩ := mem_link_iff_exists_mem_isotropicPerp.1 hp
   exact ⟨⟨y, hy⟩, perpToPositive_apply γ ⟨y, hy⟩⟩
-
-/-- The space `commonIsotropic γ = A ∩ γ A`, for `A` the span of `e_1, …, e_ϱ`, lies in
-`isotropicPerp γ = (A + γ A)^⊥`. The map `perpToPositive γ`, `y ↦ y₀ + λ z⁺`, sends `y` to its
-`X₀`-part `y₀` plus `λ z⁺`, where `λ` is the `z_N`-coordinate of `γ⁻¹ y`. It has kernel `A ∩ γ A`
-and is surjective, so it induces a bijection from `(A + γ A)^⊥ / (A ∩ γ A)` onto `X₀ ⊥ E z⁺`. -/
-theorem ker_perpToPositive_and_surjective (γ : S.G E) :
-    commonIsotropic γ ≤ isotropicPerp γ ∧
-    (perpToPositive γ).ker = (commonIsotropic γ).submoduleOf (isotropicPerp γ) ∧
-    Surjective (perpToPositive γ) :=
-  ⟨commonIsotropic_le_isotropicPerp γ, ker_perpToPositive γ, perpToPositive_surjective γ⟩
 
 /-- The link of `γ` is the graph of `Υ_γ`: a pair `p` lies in it if and only if `Υ_γ` sends
 `linkSource p` to `linkTarget p`. -/
@@ -798,31 +813,8 @@ theorem linkIsometry_frameImage_mulVec {γ : S.G E} {c : Fin (𝔰.ϱ + 1) → E
     simp [← frameImage_one_mulVec, hy, frameImage_mulVec γ.val.val]
   have h_perp : y ∈ isotropicPerp γ := mem_isotropicPerp.2
     ⟨frameImage_mulVec_eStar_eq_zero h_products, fun a ↦ congrFun h_inv (eStar a)⟩
-  have h_image := linkIsometry_linkSource (linkMatrix_mulVec_mem_link h_perp)
-  rwa [linkSource_linkMatrix_mulVec, linkTarget_linkMatrix_mulVec, h_inv, h_coord] at h_image
-
-/-- Let `S` be a filling over the CM field `E`, with the prime `N = S.N`, and let `γ ∈ S.G E`. Let
-`y = frameImage γ *ᵥ c` be a combination of the image `γ f` of the frame `f = (e_1, …, e_ϱ, z)`
-whose products with `f`, the vector `S.frameProducts γ *ᵥ c`, are `(0, …, 0, c')`. Let
-`y₀ = y ∘ 𝔰.indexX₀` be the part of `y` in the definite summand `X₀`, and `c_z = c 𝔰.top` the
-coefficient at `z`. Then `N ⟨y₀, y₀⟩ = c' c̄' - N² c_z c̄_z`. -/
-theorem mul_dotProduct_comp_indexX₀_eq_sub {γ : S.G E} {c : Fin (𝔰.ϱ + 1) → E} {c' : E}
-    (h_products : S.frameProducts γ *ᵥ c = Pi.single 𝔰.top c') :
-    S.N * (star ((frameImage γ *ᵥ c) ∘ 𝔰.indexX₀) ⬝ᵥ (frameImage γ *ᵥ c) ∘ 𝔰.indexX₀) =
-      c' * star c' - S.N ^ 2 * (c 𝔰.top * star (c 𝔰.top)) := by
-  set y₀ : 𝔰.κ → E := (frameImage γ *ᵥ c) ∘ 𝔰.indexX₀
-  have hN : (S.N : E) ≠ 0 := Nat.cast_ne_zero.2 S.N_prime.ne_zero
-  have h_norm : S.N * (star (c' / S.N) * (c' / S.N)) =
-      star y₀ ⬝ᵥ y₀ + S.N * (star (c 𝔰.top) * c 𝔰.top) := by
-    let a : 𝔰.MiddleIndex → E := y₀ ⊕ᵥ fun _ : Unit ↦ c 𝔰.top
-    have h_form : star (linkIsometry γ a) ⬝ᵥ S.positiveGram *ᵥ linkIsometry γ a =
-        star a ⬝ᵥ S.positiveGram *ᵥ a := dotProduct_positiveGram_mulVec_linkIsometry γ a a
-    rw [linkIsometry_frameImage_mulVec h_products, dotProduct_positiveGram_mulVec_eq_sum_add,
-      dotProduct_positiveGram_mulVec_eq_sum_add] at h_form
-    simpa [a, dotProduct] using h_form
-  rw [star_div₀, star_natCast] at h_norm
-  field_simp at h_norm
-  linear_combination -h_norm
+  have h_image := linkIsometry_of_mem_isotropicPerp h_perp
+  rwa [h_inv, h_coord] at h_image
 
 /-- Let `f = (e_1, …, e_ϱ, z)` be the frame and let `y = γ f · c` have the products
 `S.frameProducts γ *ᵥ c = (0, …, 0, c')` with `f`. Then `y` is a combination of `f` if and only if
@@ -853,32 +845,23 @@ lemma exists_frameImage_eq_of_frameProducts_mulVec_eq_zero {γ : S.G E} {c : Fin
       (by simp [linkIsometry_frameImage_mulVec h_products, funext_iff])
   exact (exists_frameImage_eq_iff h_products).2 (funext fun i ↦ congrFun h_zero (inl i))
 
-/-- Let `S` be a filling over the CM field `E`, with the prime `N = S.N`. Let `f = frameImage 1` be
-the frame `(e_1, …, e_ϱ, z)`, and let `frameImage γ` be its image `γ f`. Let `δ` be the determinant
-of the matrix of products of `f` with `γ f`, and `δ'` its leading minor of size `ϱ`. Then
-`S.termDisc γ = |δ|² - N² |δ'|²` vanishes if and only if there are coefficient vectors `x` and
-`y ≠ 0` with `frameImage 1 *ᵥ x = frameImage γ *ᵥ y`. -/
-lemma termDisc_eq_zero_iff_exists {γ : S.G E} :
+/-- When `S.frameProducts γ` has nonzero determinant, let `c` be the last column of its adjugate
+and `y₀` the `X₀`-part of `γ f · c`. Then `S.termDisc γ = N ⟨y₀, y₀⟩`: if `S.termDisc γ = 0`,
+anisotropy gives `y₀ = 0`, so `γ f · c` lies in the span of `f`, yielding `x` and `y = c ≠ 0`;
+conversely, any common vector forces `y` to be a nonzero multiple of `c`, so `y₀ = 0` and
+`S.termDisc γ = 0`. -/
+private lemma termDisc_eq_zero_iff_exists_of_det_ne_zero {γ : S.G E}
+    (h_det : (S.frameProducts γ).det ≠ 0) :
     S.termDisc γ = 0 ↔
       ∃ x y : Fin (𝔰.ϱ + 1) → E, y ≠ 0 ∧ frameImage 1 *ᵥ x = frameImage γ *ᵥ y := by
-  by_cases h_det : (S.frameProducts γ).det = 0
-  · -- Here `termDisc γ = 0`, and a nonzero vector of the kernel is shared.
-    obtain ⟨y, hy, h_ker⟩ := exists_mulVec_eq_zero_iff.2 h_det
-    obtain ⟨x, hxy⟩ := exists_frameImage_eq_of_frameProducts_mulVec_eq_zero h_ker
-    exact iff_of_true ((termDisc_pos_or_eq_zero γ).resolve_left fun h ↦ h.2 h_det) ⟨x, y, hy, hxy⟩
   -- The last column `c` of the adjugate has the products `(0, …, 0, δ)` and the last entry `δ'`,
   -- so `termDisc γ` is `N ⟨y₀, y₀⟩` for the `X₀`-part `y₀` of `γ f · c`.
   obtain ⟨c, h_products, hc_top⟩ := exists_mulVec_eq_single_det (S.frameProducts γ)
   have h_disc : S.termDisc γ = 0 ↔ (frameImage γ *ᵥ c) ∘ 𝔰.indexX₀ = 0 := by
     rw [termDisc, frameDisc, ← hc_top, ← mul_dotProduct_comp_indexX₀_eq_sub h_products,
       mul_eq_zero_iff_left (Nat.cast_ne_zero.2 S.N_prime.ne_zero)]
-    refine ⟨fun h_norm ↦ funext fun i ↦ ?_, fun h ↦ by rw [h, dotProduct_zero]⟩
-    -- The space `X₀` is positive.
-    have h_zero : (((frameImage γ *ᵥ c) ∘ 𝔰.indexX₀) ⊕ᵥ 0 : 𝔰.MiddleIndex → E) = 0 := by
-      refine eq_zero_of_positiveGram_form_eq_zero (S := S) ?_
-      rw [dotProduct_positiveGram_mulVec_eq_sum_add]
-      simpa [dotProduct] using h_norm
-    exact congrFun h_zero (inl i)
+    -- The standard hermitian form on the middle coordinates is anisotropic.
+    exact ⟨eq_zero_of_star_dotProduct_self, fun h ↦ by rw [h, dotProduct_zero]⟩
   rw [h_disc]
   constructor
   · intro h_zero
@@ -897,20 +880,39 @@ lemma termDisc_eq_zero_iff_exists {γ : S.G E} :
     rwa [h_multiple, mulVec_smul, Pi.smul_comp,
       smul_eq_zero_iff_right fun ht ↦ hy (by rw [h_multiple, ht, zero_smul])] at h_zero
 
-/-- The vectors `γ e_1, …, γ e_ϱ, γ z`, the columns of `frameImage γ`, are linearly independent. -/
+/-- Let `S` be a filling over the CM field `E`, with the prime `N = S.N`. Let `f = frameImage 1` be
+the frame `(e_1, …, e_ϱ, z)`, and let `frameImage γ` be its image `γ f`. Let `δ` be the determinant
+of the matrix of products of `f` with `γ f`, and `δ'` its leading minor of size `ϱ`. Then
+`S.termDisc γ = |δ|² - N² |δ'|²` vanishes if and only if there are coefficient vectors `x` and
+`y ≠ 0` with `frameImage 1 *ᵥ x = frameImage γ *ᵥ y`. -/
+lemma termDisc_eq_zero_iff_exists {γ : S.G E} :
+    S.termDisc γ = 0 ↔
+      ∃ x y : Fin (𝔰.ϱ + 1) → E, y ≠ 0 ∧ frameImage 1 *ᵥ x = frameImage γ *ᵥ y := by
+  by_cases h_det : (S.frameProducts γ).det = 0
+  · -- Here `termDisc γ = 0`, and a nonzero vector of the kernel is shared.
+    obtain ⟨y, hy, h_ker⟩ := exists_mulVec_eq_zero_iff.2 h_det
+    obtain ⟨x, hxy⟩ := exists_frameImage_eq_of_frameProducts_mulVec_eq_zero h_ker
+    exact iff_of_true (termDisc_eq_zero_of_det_eq_zero h_det) ⟨x, y, hy, hxy⟩
+  · exact termDisc_eq_zero_iff_exists_of_det_ne_zero h_det
+
+/-- A linear combination `frameImage γ *ᵥ y` of the columns `γ e_1, …, γ e_ϱ, γ z` vanishes if
+and only if `y = 0`. -/
 lemma frameImage_mulVec_eq_zero_iff {γ : S.G E} {y : Fin (𝔰.ϱ + 1) → E} :
     frameImage (𝔰 := 𝔰) γ *ᵥ y = 0 ↔ y = 0 := by
-  simpa only [mulVec_zero] using
-    (mulVec_injective_iff.mpr (linearIndependent_col_frameImage γ)).eq_iff (a := y) (b := 0)
+  simpa only [mulVec_zero] using (mulVec_injective_iff.mpr
+    (linearIndependent_col_frameImage γ.val.isUnit)).eq_iff (a := y) (b := 0)
 
 /-- The quantity `S.termDisc γ`, formed from the last two leading minors of the matrix of products
-of the frame `f = (e_1, …, e_ϱ, z)` with `γ f`, vanishes if the spans of `f` and of `γ f` have a
-nonzero intersection. -/
-theorem termDisc_eq_zero_of_inf_ne_bot {γ : S.G E}
-    (h : colSpan (frameImage 1) ⊓ colSpan (frameImage γ.val.val) ≠ ⊥) :
-    S.termDisc γ = 0 := by
-  obtain ⟨t, ⟨⟨x, hxy⟩, ⟨y, rfl⟩⟩, h_ne⟩ := (Submodule.ne_bot_iff _).1 h
-  exact termDisc_eq_zero_iff_exists.2 ⟨x, y, frameImage_mulVec_eq_zero_iff.not.1 h_ne, hxy⟩
+of the frame `f = (e_1, …, e_ϱ, z)` with `γ f`, vanishes if and only if the spans of `f` and of
+`γ f` have a nonzero intersection. -/
+theorem termDisc_eq_zero_iff_inf_ne_bot {γ : S.G E} :
+    S.termDisc γ = 0 ↔ colSpan (frameImage 1) ⊓ colSpan (frameImage γ.val.val) ≠ ⊥ := by
+  rw [termDisc_eq_zero_iff_exists, Submodule.ne_bot_iff]
+  constructor
+  · rintro ⟨x, y, hy, hxy⟩
+    exact ⟨frameImage γ *ᵥ y, ⟨⟨x, hxy⟩, ⟨y, rfl⟩⟩, frameImage_mulVec_eq_zero_iff.not.2 hy⟩
+  · rintro ⟨_, ⟨⟨x, hxy⟩, ⟨y, rfl⟩⟩, h_ne⟩
+    exact ⟨x, y, frameImage_mulVec_eq_zero_iff.not.1 h_ne, hxy⟩
 
 end Filling
 

@@ -8,6 +8,9 @@ import Mathlib.RingTheory.PiTensorProduct
 import Mathlib.Topology.Algebra.Group.Units
 import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
+import TauCeti.Algebra.Algebra.Quasiregular
+import TauCeti.LinearAlgebra.Matrix.Charpoly.Block
+import TauCeti.NumberTheory.Padics.Complex.HodgeTate.Cocharacter
 public import Lib.Shimura.HeckeTower.HeckeData
 public import Lib.GaloisRep.Main.LocalConditions
 public import Lib.GaloisRep.Pseudocharacter.SemisimpleRepresentations
@@ -16,8 +19,10 @@ import Lib.GaloisRep.Pseudocharacter.Pseudorepresentations
 import Lib.General.LinearAlgebra.HermiteForm
 import Lib.General.NumberTheory.SUnitsAndClassNumber
 import Lib.PadicHodge.Characters
+import Lib.PadicHodge.Crystalline.HodgeTateForms
 import Lib.PadicHodge.Crystalline.HodgeTateJumps
 import Lib.PadicHodge.Limit.TraceLimit
+public import Mathlib.LinearAlgebra.Matrix.Charpoly.Minpoly
 
 /-!
 # Cuspidal types, multiplicity-free sums and the Hodge–Tate cocharacter
@@ -98,26 +103,45 @@ lemma exists_irreducible_charpoly_residue (N : ℕ) [NeZero N] :
   rw [hb, charpoly_leftMulMatrix basis]
   exact minpoly.irreducible basis.isIntegral_gen
 
-/-- A matrix with irreducible characteristic polynomial is not block triangular: if `p` holds for
-some indices but not for all, some entry in a row with `p` and a column without `p` is nonzero. -/
-lemma exists_ne_zero_of_irreducible_charpoly {F : Type*} [Field F] {A : Matrix n n F}
-    (hA : Irreducible A.charpoly) {p : n → Prop} (h₁ : ∃ j : n, p j) (h₂ : ∃ i : n, ¬p i) :
-    ∃ j i : n, p j ∧ ¬p i ∧ A j i ≠ 0 := by
-  classical
-  let := Prop.linearOrder
-  by_contra! h_zero
-  have h_block : A.BlockTriangular p := by
-    -- On `Prop`, `p i' < p j'` says that `p j'` holds and `p i'` does not.
-    intro j' i' (h_lt : p i' < p j')
-    obtain ⟨hj', hi'⟩ : p j' ∧ ¬p i' := Classical.not_imp.mp h_lt.not_ge
-    exact h_zero j' i' hj' hi'
-  -- The characteristic polynomial factors along the two blocks, and neither block is empty.
-  -- `h_factor`: `det (charmatrix A)` is the product of the determinants of its blocks on and off
-  -- `p`. Untyped: a written type gets other decidability instances than `det_fintype`.
-  have h_factor := h_block.charmatrix.det_fintype.trans (Fintype.prod_Prop _)
-  -- A block with at least one row has a characteristic polynomial of positive degree, not a unit.
-  rcases hA.isUnit_or_isUnit h_factor with h_unit | h_unit <;>
-    simp_all [← charmatrix_toSquareBlock, ← charpoly.eq_1, card_subtype, isUnit_iff_degree_eq_zero]
+/-- Given an integral `N × N` matrix `b`, an integral unit `k` with image `K`, an invertible matrix
+`q`, a diagonal vector `d` with `d j = 0`, `i ≠ j`, and `t` with `v (d i * t) = exp (-1)`, the
+conjugated transvection `K (1 + single i j (d i * t)) K⁻¹` lies in `1 + ϖ M_N(O_w)`, has the form
+`1 + ε Y (1 - ε)` for `ε = K * diagonal d * q`, and has trace `(k⁻¹ b k) j i * d i * t` against
+`b`. -/
+private lemma exists_localCongruence_eq_one_add_mul_and_trace_eq {N : ℕ}
+    (b : Matrix (Fin N) (Fin N) (LocInt w))
+    {K : GL (Fin N) (LocField w)} {k : GL (Fin N) (LocInt w)}
+    (hk : GeneralLinearGroup.map (LocInt w).toSubring.subtype k = K)
+    (q : GL (Fin N) (LocField w)) {d : Fin N → LocField w} {i j : Fin N} (hj : d j = 0)
+    (h_ne : i ≠ j) {t : LocField w} (h_dt_val : v (d i * t) = .exp (-1)) :
+    ∃ (m : localCongruence (Fin N) w 0) (Y : Matrix (Fin N) (Fin N) (LocField w)),
+      1 + (K.val * diagonal d * q.val) * Y * (1 - K.val * diagonal d * q.val) =
+        (m : GL (Fin N) (LocField w)).val ∧
+      (b.map Subtype.val * ((m : GL (Fin N) (LocField w)).val - 1)).trace =
+        (k⁻¹ * b * k) j i * d i * t := by
+  have h_dt_int : d i * t ∈ v.integer := by simp +decide [v.mem_integer_iff, h_dt_val]
+  have h_transv_mem : transvectionGL h_ne (d i * t) ∈ localCongruence (Fin N) w 0 := by
+    refine ⟨transvectionGL_mem_intGL h_ne h_dt_int, fun i' j' ↦ ?_⟩
+    aesop (add simp [transvection, single_apply])
+  obtain ⟨_, h_red⟩ := mem_localCongruence_zero.mp h_transv_mem
+  have h_conj : K * transvectionGL h_ne (d i * t) * K⁻¹ ∈ localCongruence (Fin N) w 0 :=
+    mem_localCongruence_zero.mpr ⟨_, reduceGL.normal_ker.conj_mem _ h_red ⟨K, k, hk⟩⟩
+  let s : Matrix (Fin N) (Fin N) (LocField w) := Matrix.single i j t
+  have hs_mul_diag : s * diagonal d = 0 := by aesop (add simp single_apply)
+  have hs_single : Matrix.single i j (d i * t) = diagonal d * s := by aesop (add simp single_apply)
+  -- With `Y = q⁻¹ * s * K⁻¹` one has `ε * Y * (1 - ε) = K * (diagonal d * s) * K⁻¹`, as
+  -- `s * diagonal d = 0`.
+  refine ⟨⟨_, h_conj⟩, q⁻¹ * s * K⁻¹, ?_, ?_⟩
+  · simp [mul_add, add_mul, mul_sub, mul_assoc, ← s.mul_assoc, -coe_units_inv, hs_mul_diag,
+      hs_single, transvection]
+  · -- At the test element `m - 1 = K * (diagonal d * s) * K⁻¹`, and the trace against `b` is
+    -- `(k⁻¹ * b * k) j i * d i * t`.
+    have h_sub : (K * transvectionGL h_ne (d i * t) * K⁻¹ : GL (Fin N) (LocField w)).val - 1 =
+        K.val * (diagonal d * (s * K⁻¹.val)) := by
+      simp [mul_add, add_mul, mul_assoc, -coe_units_inv, hs_single, transvection]
+    rw [h_sub]
+    simp [s, ← hk, ← mul_assoc, trace_mul_cycle _ s, trace_mul_single, Matrix.mul_apply,
+      ← map_inv, diagonal]
 
 /-- Let `b` be an integral `N × N` matrix whose characteristic polynomial modulo `w` is
 irreducible, and let `u` be an additive map from `E_w / ϖ² O_w` to `QZ = ℚ/ℤ` with `u a ≠ 0` for
@@ -144,9 +168,10 @@ lemma exists_eq_one_add_mul_mul_and_map_trace_ne_zero (N : ℕ) {a : LocField w}
   have h_some : ∃ j : Fin N, d j = 0 := by
     by_contra! h_ne
     simp_all [Pi.isUnit_iff, IsIdempotentElem.iff_eq_one_of_isUnit]
-  obtain ⟨j, i, hj, hi, h_entry_ne⟩ := exists_ne_zero_of_irreducible_charpoly hb h_some <| by
-    by_contra! h_eq
-    simp_all [funext h_eq]
+  obtain ⟨j, i, hj, hi, h_entry_ne⟩ :=
+    Matrix.exists_ne_zero_of_irreducible_charpoly hb h_some <| by
+      by_contra! h_eq
+      simp_all [funext h_eq]
   have h_unit_val : v ((k⁻¹ * b * k) j i : LocField w) = 1 := by
     simpa [adicCompletionIntegers.isUnit_iff_valued_eq_one] using h_entry_ne
   -- Write `a = (k⁻¹ b k) j i * d i * t` in the field `LocField w`; then `d i * t` has the
@@ -159,30 +184,9 @@ lemma exists_eq_one_add_mul_mul_and_map_trace_ne_zero (N : ℕ) {a : LocField w}
   have h_ne : i ≠ j := ne_of_apply_ne d fun h ↦ hi (h.trans hj)
   have h_dt_val : v (d i * t) = .exp (-1) := by
     rwa [mul_assoc, map_mul, h_unit_val, one_mul] at ha
-  have h_dt_int : d i * t ∈ v.integer := by simp +decide [v.mem_integer_iff, h_dt_val]
-  have h_transv_mem : transvectionGL h_ne (d i * t) ∈ localCongruence (Fin N) w 0 := by
-    refine ⟨transvectionGL_mem_intGL h_ne h_dt_int, fun i' j' ↦ ?_⟩
-    aesop (add simp [transvection, single_apply])
-  obtain ⟨h_int', h_red⟩ := mem_localCongruence_zero.mp h_transv_mem
-  have h_conj : K * transvectionGL h_ne (d i * t) * K⁻¹ ∈ localCongruence (Fin N) w 0 :=
-    mem_localCongruence_zero.mpr ⟨_, reduceGL.normal_ker.conj_mem _ h_red ⟨K, k, hk⟩⟩
-  let s : Matrix (Fin N) (Fin N) (LocField w) := Matrix.single i j t
-  have hs_mul_diag : s * diagonal d = 0 := by aesop (add simp single_apply)
-  have hs_single : Matrix.single i j (d i * t) = diagonal d * s := by aesop (add simp single_apply)
-  -- With `Y = q⁻¹ * s * K⁻¹` one has `ε * Y * (1 - ε) = K * (diagonal d * s) * K⁻¹`, as
-  -- `s * diagonal d = 0`.
-  refine ⟨⟨_, h_conj⟩, q⁻¹ * s * K⁻¹, ?_, ?_⟩
-  · simp [mul_add, add_mul, mul_sub, mul_assoc, ← s.mul_assoc, -coe_units_inv, hs_mul_diag,
-      hs_single, transvection]
-  · -- At the test element `k - 1 = K * (diagonal d * s) * K⁻¹`, and the trace against `b` is `a`.
-    suffices h_ne_zero : u (b.map Subtype.val * (K.val * (diagonal d * (s * K⁻¹.val)))).trace ≠ 0 by
-      simpa [mul_add, add_mul, mul_assoc, -coe_units_inv, hs_mul_diag, hs_single, transvection]
-        using h_ne_zero
-    have h_trace : (b.map Subtype.val * (K.val * (diagonal d * (s * K⁻¹.val)))).trace =
-        (k⁻¹ * b * k) j i * d i * t := by
-      simp [s, ← hk, ← mul_assoc, trace_mul_cycle _ s, trace_mul_single, Matrix.mul_apply,
-        ← map_inv, diagonal]
-    rwa [h_trace]
+  obtain ⟨m, Y, hY, h_trace⟩ :=
+    exists_localCongruence_eq_one_add_mul_and_trace_eq w b hk q hj h_ne h_dt_val
+  exact ⟨m, Y, hY, by rwa [h_trace]⟩
 
 /-- For N ≥ 1 and a finite place w, some character of 1 + ϖM_N(O_w) is nontrivial on every
 unipotent radical (`New.Variety.IsCuspidalType`) and trivial on 1 + ϖ²M_N(O_w). -/
@@ -214,12 +218,10 @@ lemma exists_isCuspidalType (N : ℕ) [NeZero N] :
   · -- Multiplicativity: `xy - 1 = (x - 1) + (y - 1) + (x - 1)(y - 1)`, the last term being `O(ϖ²)`.
     have hx : ∀ i j : Fin N, v ((mat x - 1) i j) ≤ .exp (-1) := x.prop.right
     have hy : ∀ i j : Fin N, v ((mat y - 1) i j) ≤ .exp (-1) := y.prop.right
-    have h_xy : mat (x * y) - 1 = (mat x - 1) + (mat y - 1) + (mat x - 1) * (mat y - 1) := by
-      simp only [mat, Subgroup.coe_mul, Units.val_mul]
-      noncomm_ring
     have h_cross : u (b.map Subtype.val * ((mat x - 1) * (mat y - 1))).trace = 0 :=
       h_small (v_matrix_mul_le hx hy)
-    simp only [h_xy, mul_add, trace_add, mk_add, map_add, h_cross, add_zero, ofAdd_add]
+    rw [show mat (x * y) = mat x * mat y from rfl, TauCeti.mul_sub_one_eq_add_add_mul]
+    simp only [mul_add, trace_add, mk_add, map_add, h_cross, add_zero, ofAdd_add]
   · -- Cuspidality: the test element for `ε` has `θ ≠ 1`.
     obtain ⟨k, Y, hY, h_trace_ne⟩ :=
       exists_eq_one_add_mul_mul_and_map_trace_ne_zero w N ha hb hu h_idem hε₀ hε₁
@@ -227,6 +229,43 @@ lemma exists_isCuspidalType (N : ℕ) [NeZero N] :
   · -- On `1 + ϖ² M_N(O_w)` the entries of `k - 1` lie in `ϖ² O_w`, so the trace term vanishes.
     have hk_entries : ∀ i j : Fin N, v ((mat k - 1) i j) ≤ .exp (-2) := hk.right
     simpa [expUnit_eq_one_iff] using h_small hk_entries
+
+/-- If an open subgroup `H` of `Gf E n` contains every element of `stdLevel E n` that is trivial at
+the places of `S`, and each `w ∈ S` has `w` or `star w` in `B`, then there are exponents `k w` such
+that every element of `stdLevel E n` lying in `localCongruence n w (k w)` at each `w ∈ B` belongs
+to `H`. Indeed, the compact image of `stdLevel E n ∖ H` in the components at `B` misses `1`, hence
+misses a box of neighbourhoods of `1`. -/
+lemma exists_stdLevel_localCongruence_le [IsCMField E] {H : Subgroup (Gf E n)} (hH : H.IsOpen)
+    {S B : Finset (FinPlace E)} (hS : stdLevel E n ⊓ trivialOn n S ≤ H)
+    (hB : ∀ w ∈ S, w ∈ B ∨ star w ∈ B) :
+    ∃ k : B → ℕ, ∀ g ∈ stdLevel E n,
+      (∀ w : B, g.atPlace w.val ∈ localCongruence n w.val (k w)) → g ∈ H := by
+  let comp (g : Gf E n) (w : B) : GL n (LocField w.val) := g.atPlace w
+  have h_closed : IsClosed (comp '' (stdLevel E n \ H)) :=
+    ((isCompact_stdLevel.diff hH).image
+      (continuous_pi fun w : B ↦ continuous_atPlace w.val)).isClosed
+  -- An integral point that is `1` at every place of `B` is `1` at every place of `S`, since `w`
+  -- or `star w` lies in `B`; so it lies in `stdLevel E n ⊓ trivialOn n S ≤ H`.
+  have h_one : 1 ∉ comp '' (stdLevel E n \ H) := by
+    rintro ⟨g, ⟨hg_int, hg_not⟩, hg_one⟩
+    have hg_B (w : FinPlace E) (hw : w ∈ B) : g.atPlace w = 1 := congrFun hg_one ⟨w, hw⟩
+    refine hg_not (hS ⟨hg_int, ?_⟩)
+    suffices hg_S : ∀ w ∈ S, g.atPlace w = 1 by simpa [trivialOn] using hg_S
+    intro w hw
+    rcases hB w hw with hw_B | _
+    · exact hg_B w hw_B
+    · grind [atPlace_star_eq_one_iff]
+  obtain ⟨t, ht, h_box⟩ : ∃ t : (w : B) → Set (GL n (LocField w.val)),
+      (∀ w : B, IsOpen (t w) ∧ (1 : (w : B) → GL n (LocField w.val)) w ∈ t w) ∧
+      Set.univ.pi t ⊆ (comp '' (stdLevel E n \ H))ᶜ :=
+    isOpen_pi_iff'.mp h_closed.isOpen_compl 1 h_one
+  have h_exists_k (w : B) :
+      ∃ m : ℕ, (localCongruence n w.val m : Set (GL n (LocField w.val))) ⊆ t w :=
+    (eventually_localCongruence_subset ((ht w).1.mem_nhds (ht w).2)).exists
+  choose k hk using h_exists_k
+  refine ⟨k, fun g hg h_near ↦ ?_⟩
+  by_contra hg_not
+  exact h_box (fun w _ ↦ hk w (h_near w)) ⟨g, ⟨hg, hg_not⟩, rfl⟩
 
 /-- Let `H` be an open subgroup of the finite adelic unitary group `Gf E n` that contains every
 element of `stdLevel E n` (the stabiliser of the standard lattice) that is trivial at each place of
@@ -241,39 +280,9 @@ lemma exists_levelGU_invTransposeGL_le [IsCMField E] {H : Subgroup (Gf E n)} (hH
       N ∣ 𝔑 ∧
       (∀ w : FinPlace E, 𝔑 ∈ w.asIdeal ↔ N ∈ w.asIdeal ∨ w ∈ B) ∧
       ∀ u : Gf E n, invTransposeGL u.val ∈ levelGU n 𝔑 → u ∈ H := by
-  -- By compactness there are exponents `k w` such that an integral point lying in
-  -- `localCongruence n w (k w)` at every `w ∈ B` belongs to `H`: the compact image of
-  -- `stdLevel ∖ H` in the components at `B` misses `1`, hence misses a box of neighbourhoods of
-  -- `1`.
-  obtain ⟨k, hk⟩ :
-      ∃ k : B → ℕ, ∀ g ∈ stdLevel E n,
-        (∀ w : B, g.atPlace w.val ∈ localCongruence n w.val (k w)) → g ∈ H := by
-    let comp (g : Gf E n) (w : B) : GL n (LocField w.val) := g.atPlace w
-    have h_closed : IsClosed (comp '' (stdLevel E n \ H)) :=
-      ((isCompact_stdLevel.diff hH).image
-        (continuous_pi fun w : B ↦ continuous_atPlace w.val)).isClosed
-    -- An integral point that is `1` at every place of `B` is `1` at every place of `S`, since `w`
-    -- or `star w` lies in `B`; so it lies in `stdLevel E n ⊓ trivialOn n S ≤ H`.
-    have h_one : 1 ∉ comp '' (stdLevel E n \ H) := by
-      rintro ⟨g, ⟨hg_int, hg_not⟩, hg_one⟩
-      have hg_B (w : FinPlace E) (hw : w ∈ B) : g.atPlace w = 1 := congrFun hg_one ⟨w, hw⟩
-      refine hg_not (hS ⟨hg_int, ?_⟩)
-      suffices hg_S : ∀ w ∈ S, g.atPlace w = 1 by simpa [trivialOn] using hg_S
-      intro w hw
-      rcases hB w hw with hw_B | hw_star
-      · exact hg_B w hw_B
-      · grind [atPlace_star_eq_one_iff]
-    obtain ⟨t, ht, h_box⟩ : ∃ t : (w : B) → Set (GL n (LocField w.val)),
-        (∀ w : B, IsOpen (t w) ∧ (1 : (w : B) → GL n (LocField w.val)) w ∈ t w) ∧
-        Set.univ.pi t ⊆ (comp '' (stdLevel E n \ H))ᶜ :=
-      isOpen_pi_iff'.mp h_closed.isOpen_compl 1 h_one
-    have h_exists_k (w : B) :
-        ∃ m : ℕ, (localCongruence n w.val m : Set (GL n (LocField w.val))) ⊆ t w :=
-      (eventually_localCongruence_subset ((ht w).1.mem_nhds (ht w).2)).exists
-    choose k hk using h_exists_k
-    refine ⟨k, fun g hg h_near ↦ ?_⟩
-    by_contra hg_not
-    exact h_box (fun w _ ↦ hk w (h_near w)) ⟨g, ⟨hg, hg_not⟩, rfl⟩
+  -- Choose exponents `k w` such that an integral point in `localCongruence n w (k w)` at every
+  -- `w ∈ B` belongs to `H`.
+  obtain ⟨k, hk⟩ := exists_stdLevel_localCongruence_le hH hS hB
   -- A positive power of `∏ w ^ (k w + 1)` is principal, generated by `y`; take `𝔑 = N * y`.
   obtain ⟨m, hm, y, hy⟩ :
       ∃ m ≠ 0, ∃ y : 𝓞 E, (∏ w : B, w.val.asIdeal ^ (k w + 1)) ^ m = span {y} :=
@@ -345,7 +354,7 @@ lemma New.exists_retract_of_trace_map_piMatrixUnit_eq_one {k N n : Type} [Field 
 /-- If the image of `s` spans the product of matrix algebras `∏ M_{d i}(k)`, then every diagonal
 matrix lies in the span of the image of `s` under the block diagonal embedding, whose rows
 `Σ i, Fin (d i)` are renumbered as `Fin (∑ i, d i)`. -/
-lemma New.diagonal_mem_span_range_blockDiagonal {k G : Type} [Field k] [Monoid G] {b : ℕ}
+lemma New.diagonal_mem_span_range_blockDiagonal {k G : Type} [CommRing k] [Monoid G] {b : ℕ}
     {d : Fin b → ℕ} (s : G →* PiMatrix k d) (s_span : span k (Set.range s) = ⊤)
     (v : Fin (∑ i, d i) → k) :
     diagonal v ∈ span k (Set.range fun g : G ↦
@@ -360,11 +369,25 @@ lemma New.diagonal_mem_span_range_blockDiagonal {k G : Type} [Field k] [Monoid G
     Set.range_comp f'.toLinearMap s, span_image, s_span, ← h_block]
   exact mem_map_of_mem mem_top
 
+namespace New.GaloisRep
+
+variable {ℓ : ℕ} [ThePrime ℓ]
+
+/-- The representation `g ↦ f' (s g)` of `Gal(Ω/E)` on the rows `Fin (∑ i, d i)`, for a
+homomorphism `s` to a product `∏ᵢ M_{d i}(ℚ̄_ℓ)` of matrix algebras and a `ℚ̄_ℓ`-algebra map `f'`
+from this product to square matrices of size `∑ i, d i`. -/
+noncomputable abbrev piMatrixRep {E : Type} [Field E] [EmbeddedNumberField E] {b : ℕ}
+    {d : Fin b → ℕ}
+    (f' : PiMatrix (PadicAlgCl ℓ) d →ₐ[PadicAlgCl ℓ]
+      Matrix (Fin (∑ i, d i)) (Fin (∑ i, d i)) (PadicAlgCl ℓ))
+    (s : Gal(Ω/E) →* PiMatrix (PadicAlgCl ℓ) d) : GalRep ℓ E (Fin (∑ i, d i)) :=
+  .toHomUnits (.comp f' s)
+
 /-- Let `ρ τ` be continuous representations of `Gal(Ω/E)` by matrices over `ℚ̄_ℓ = PadicAlgCl ℓ`
 (`(ρ τ).rep`, rows indexed by `(ρ τ).Index`), one for each index `τ` of a finite type. Some
 continuous representation `σ` with non-degenerate trace form has as trace the sum of the traces of
 the `ρ τ`; it acts on the rows `Σ τ, (ρ τ).Index` of their block diagonal sum. -/
-lemma New.GaloisRep.exists_continuous_isTraceNondeg_trace_eq_sum {ℓ : ℕ} [ThePrime ℓ]
+lemma exists_continuous_isTraceNondeg_trace_eq_sum
     {E ι : Type} [Field E] [EmbeddedNumberField E] [Fintype ι] [DecidableEq ι]
     (ρ : ι → PadicRep Gal(Ω/E) ℓ) (ρ_cont : ∀ τ : ι, Continuous (ρ τ).rep) :
     ∃ σ : GalRep ℓ E (Σ τ : ι, (ρ τ).Index),
@@ -390,7 +413,7 @@ in square matrices of size `∑ i, d i`. Suppose each `f' (piMatrixUnit i)` has 
 `piMatrixUnit i` is the matrix unit `E₀₀` in factor `i` and zero elsewhere. If `u` is not a
 Hodge–Tate jump at `γ` of the representation `f' ∘ s` restricted to the decomposition group of `A`,
 then it is not a jump at `γ` of `σ` restricted to that group. -/
-lemma New.GaloisRep.jump_eq_zero_of_jump_eq_zero_of_trace_eq_one {ℓ : ℕ} [ThePrime ℓ]
+lemma jump_eq_zero_of_jump_eq_zero_of_trace_eq_one
     {E m : Type} [Field E] [EmbeddedNumberField E] [Fintype m] [DecidableEq m] {b : ℕ}
     {d : Fin b → ℕ} [∀ i : Fin b, NeZero (d i)] {σ : GalRep ℓ E m}
     {s : Gal(Ω/E) →* PiMatrix (PadicAlgCl ℓ) d}
@@ -400,11 +423,11 @@ lemma New.GaloisRep.jump_eq_zero_of_jump_eq_zero_of_trace_eq_one {ℓ : ℕ} [Th
     (hf : ∀ g : Gal(Ω/E), f (s g) = (σ g).val)
     (f'_trace : ∀ i : Fin b, (f' (piMatrixUnit i)).trace = 1) {A : ClosurePlace}
     [PadicPlaceEmbedding E A ℓ] {γ : PadicAlgCl ℓ →ₐ[ℤ_[ℓ]] ℂ_[ℓ]} {u : ℤ}
-    (h_jump : jump (decompRep (.toHomUnits (.comp f' s) : GalRep ℓ E (Fin (∑ i, d i))) A) γ u = 0) :
+    (h_jump : jump (decompRep (piMatrixRep f' s) A) γ u = 0) :
     jump (decompRep σ A) γ u = 0 := by
   -- Let `r = f' ∘ s`. As `r` has no jump `u`, a period map `ψ` of `σ` vanishes on the images of all
   -- intertwiners from `r` to `σ`, and these images span.
-  let r : GalRep ℓ E (Fin (∑ i, d i)) := .toHomUnits (.comp f' s)
+  let r := piMatrixRep f' s
   rw [jump_eq_zero_iff] at h_jump ⊢
   intro ψ hψ
   refine ψ.ext fun v ↦ ?_
@@ -433,13 +456,81 @@ lemma New.GaloisRep.jump_eq_zero_of_jump_eq_zero_of_trace_eq_one {ℓ : ℕ} [Th
       sum_piMatrixUnit]
   simp only [← v_eq, map_sum, ψ_I, Finset.sum_const_zero, LinearMap.zero_apply]
 
+/-- For a prime `ℓ`, a number field `E` embedded in `ℂ`, a finite index type `m`, a natural number
+`b`, and positive integers `d : Fin b → ℕ`, let `ρ : (E →+* ℂ) → PadicRep Gal(Ω/E) ℓ` be a family of
+continuous representations and let `σ : GalRep ℓ E m` be a continuous representation with
+non-degenerate trace form whose trace at every `g : Gal(Ω/E)` is
+`∑ τ : E →+* ℂ, trace ((ρ τ).rep g)`. Let `s : Gal(Ω/E) →* PiMatrix (PadicAlgCl ℓ) d` and
+`ℚ̄_ℓ`-algebra maps `f` and `f'` out of `PiMatrix (PadicAlgCl ℓ) d` satisfy `f (s g) = (σ g).val`
+for all `g` and `trace (f' (piMatrixUnit i)) = 1` for all `i : Fin b`, and let `incl` and `proj` be
+matrices with `proj * incl = 1` and `(σ g).val * incl = incl * f' (s g)` for all `g`. Given a jump
+family `J : (E →+* ℂ) → Multiset ℤ`, a finite place `w` of `E`, and a polynomial
+`P : (PadicAlgCl ℓ)[X]`, if `IsSphericalAbove (ρ τ).rep OccursIn (Set.indicator {τ} J) w P` holds
+for every embedding `τ : E →+* ℂ`, then `IsSphericalAbove (piMatrixRep f' s) OccursIn J w P`
+holds as well. -/
+private lemma isSphericalAbove_of_trace_eq_sum_retract
+    [PadicIso ℓ] {E m : Type} [Field E] [EmbeddedNumberField E] [Fintype m] [DecidableEq m] {b : ℕ}
+    {d : Fin b → ℕ} [∀ i : Fin b, NeZero (d i)] {ρ : (E →+* ℂ) → PadicRep Gal(Ω/E) ℓ}
+    (ρ_cont : ∀ τ : E →+* ℂ, Continuous (ρ τ).rep) {σ : GalRep ℓ E m} (σ_cont : Continuous σ)
+    (σ_ss : IsTraceNondeg σ)
+    (σ_trace : ∀ g : Gal(Ω/E), (σ g).val.trace = ∑ τ : E →+* ℂ, ((ρ τ).rep g).val.trace)
+    {s : Gal(Ω/E) →* PiMatrix (PadicAlgCl ℓ) d}
+    (f : PiMatrix (PadicAlgCl ℓ) d →ₐ[PadicAlgCl ℓ] Matrix m m (PadicAlgCl ℓ))
+    (f' : PiMatrix (PadicAlgCl ℓ) d →ₐ[PadicAlgCl ℓ]
+      Matrix (Fin (∑ i, d i)) (Fin (∑ i, d i)) (PadicAlgCl ℓ))
+    (hf : ∀ g : Gal(Ω/E), f (s g) = (σ g).val)
+    (f'_trace : ∀ i : Fin b, (f' (piMatrixUnit i)).trace = 1)
+    {incl : Matrix m (Fin (∑ i, d i)) (PadicAlgCl ℓ)}
+    {proj : Matrix (Fin (∑ i, d i)) m (PadicAlgCl ℓ)}
+    (h_proj_incl : proj * incl = 1)
+    (intertwine : ∀ g : Gal(Ω/E), (σ g).val * incl = incl * (piMatrixRep f' s g).val)
+    {J : (E →+* ℂ) → Multiset ℤ} {w : FinPlace E} {P : (PadicAlgCl ℓ)[X]}
+    (h_spherical : ∀ τ : E →+* ℂ, IsSphericalAbove (ρ τ).rep OccursIn (Set.indicator {τ} J) w P) :
+    IsSphericalAbove (piMatrixRep f' s) OccursIn J w P := by
+  classical
+  let r := piMatrixRep f' s
+  -- Fix a place `A` over `w`.
+  intro A hA
+  -- The clauses for each `ρ τ` at `A`.
+  have hρ_at (τ : E →+* ℂ) :
+      IsGoodAt (ρ τ).rep A ∧
+      JumpsRelAt (ρ τ).rep A OccursIn (Set.indicator {τ} J) ∧
+      ∀ s : Gal(Ω/E), IsFrob A w.q s⁻¹ → PolyKillsAt (ρ τ).rep A s P :=
+    h_spherical τ hA
+  choose hρ_good hρ_jumps hρ_poly using hρ_at
+  -- The trace sum gives a constant trace limit. An element of `J τ` is a jump of `ρ τ`,
+  -- so the sum of the multiplicities is nonzero.
+  have σ_limit : IsTraceLimit σ A (pure ()) 1 fun _ ↦ ρ :=
+    .of_trace_eq_sum σ_cont σ_ss ρ_cont hρ_good (by simpa using σ_trace)
+  obtain ⟨σ_good, (σ_jump : JumpsRelAt σ A OccursIn J), -⟩ :=
+    local_clauses_of_trace_limit σ_limit (R := OccursIn) (J := J) (fun _ τ ↦ hρ_jumps τ)
+    fun τ u x n h_occ _ hu_count _ ↦ by
+      have h_count_ne : (Set.indicator {τ} J τ).count u ≠ 0 := by simpa using hu_count
+      -- the limit `n = 0` is the sum of the natural numbers `x () τ'`, so each of them is `0`
+      have hx_zero : x () τ = 0 := by simp_all [Tendsto, ← Nat.cast_sum]
+      exact h_occ () τ h_count_ne hx_zero
+  -- Finite type and killing polynomials pass to the retract `r`.
+  obtain ⟨(r_finite : IsFiniteTypeAt σ A → IsFiniteTypeAt r A), -, r_poly⟩ :=
+    local_clauses_of_retract (A := A) (c := 1) (i := 1) (φ := .id _) (hi := by simp) (hφ := by simp)
+      (hφ_open := .id) (hS := univ_mem) (h_comm := fun g _ ↦ intertwine g) (hP := h_proj_incl)
+  replace r_poly (s : Gal(Ω/E)) (Q : (PadicAlgCl ℓ)[X]) :
+      PolyKillsAt σ A s Q → PolyKillsAt r A s Q :=
+    r_poly s ⟨⟩
+  refine ⟨?_, ?_, fun s hs ↦ ?_⟩
+  · obtain ⟨σ_finite, σ_inertia⟩ := (isGoodAt_iff ..).mp σ_good
+    exact (isGoodAt_iff ..).mpr ⟨r_finite σ_finite, fun s hs ↦ r_poly s _ (σ_inertia s hs)⟩
+  · -- A jump of `σ` is a jump of its retract `r`.
+    intro L γ g hg u hu
+    exact mt (jump_eq_zero_of_jump_eq_zero_of_trace_eq_one f f' hf f'_trace) (σ_jump hg u hu)
+  · exact r_poly s _ (σ_limit.polyKillsAt_of_forall fun _ τ ↦ hρ_poly τ s hs)
+
 /-- Suppose that for each embedding `τ` there is a continuous `ρ` which, at `F`-almost all places
 `w`, is unramified or crystalline, has every member of `J τ` among its jumps at `τ`, and has
 geometric Frobenius killed by `P w`. (`Set.indicator {τ} J` is `J τ` at `τ` and the empty multiset,
 no condition, elsewhere.) Then there is one continuous `r` such that (a) every diagonal matrix is
 in the span of its image, and (b) the same conditions hold at `F`-almost all `w`, with the jumps
 `J τ` at all `τ` at once. -/
-lemma New.GaloisRep.exists_rep_span_diagonal {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {E : Type} [Field E]
+lemma exists_rep_span_diagonal [PadicIso ℓ] {E : Type} [Field E]
     [EmbeddedNumberField E] (F : Filter (FinPlace E)) (J : (E →+* ℂ) → Multiset ℤ)
     (P : FinPlace E → (PadicAlgCl ℓ)[X])
     (h_each : ∀ τ : E →+* ℂ, ∃ ρ : PadicRep Gal(Ω/E) ℓ,
@@ -460,7 +551,7 @@ lemma New.GaloisRep.exists_rep_span_diagonal {ℓ : ℕ} [ThePrime ℓ] [PadicIs
   obtain ⟨σ, σ_cont, σ_ss, σ_trace⟩ := exists_continuous_isTraceNondeg_trace_eq_sum ρ ρ_cont
   -- By Wedderburn, `σ = f ∘ s`, where the image of `s` spans a product of matrix algebras and `f`
   -- kills no block unit `piMatrixUnit i`.
-  obtain ⟨b, d, d_ne_zero, s, f, f_ne, s_span, hf : ∀ g : Gal(Ω/E), f (s g) = (σ g).val⟩ :=
+  obtain ⟨b, d, _, s, f, f_ne, s_span, hf : ∀ g : Gal(Ω/E), f (s g) = (σ g).val⟩ :=
     exists_wedderburn _ (MonoidHom.id Gal(Ω/E)) σ_ss.hasSemiprimeSpan ⟨by simp⟩
   -- `f'` is the block diagonal embedding of the product.
   let f' : PiMatrix (PadicAlgCl ℓ) d →ₐ[PadicAlgCl ℓ]
@@ -471,53 +562,19 @@ lemma New.GaloisRep.exists_rep_span_diagonal {ℓ : ℕ} [ThePrime ℓ] [PadicIs
   -- Each factor occurs in `f` and occurs once in `f'`, so `f'` is a retract of `f`.
   obtain ⟨incl, proj, h_proj_incl, h_incl⟩ :=
     exists_retract_of_trace_map_piMatrixUnit_eq_one f f' f_ne f'_trace
-  let r : GalRep ℓ E (Fin (∑ i, d i)) := .toHomUnits (.comp f' s)
+  let r := piMatrixRep f' s
   have intertwine (g : Gal(Ω/E)) : (σ g).val * incl = incl * (r g).val :=
     (congrArg (· * incl) (hf g).symm).trans (h_incl (s g))
   refine ⟨_, r, .of_coeHom_comp ?_, diagonal_mem_span_range_blockDiagonal s s_span, ?_⟩
   · -- `r g = proj * σ g * incl`
     refine .congr (f := fun g ↦ proj * ((σ g).val * incl)) (by fun_prop) fun g ↦ ?_
     simp [intertwine, ← proj.mul_assoc, h_proj_incl]
-  -- Fix `w` where the clauses hold for every `ρ τ`, and a place `A` over `w`.
-  filter_upwards [eventually_all.mpr hρ] with w h_spherical A hA
-  -- The clauses for each `ρ τ` at `A`.
-  have hρ_at (τ : E →+* ℂ) :
-      IsGoodAt (ρ τ).rep A ∧
-      JumpsRelAt (ρ τ).rep A OccursIn (Set.indicator {τ} J) ∧
-      ∀ s : Gal(Ω/E), IsFrob A w.q s⁻¹ → PolyKillsAt (ρ τ).rep A s (P w) :=
-    h_spherical τ hA
-  choose hρ_good hρ_jumps hρ_poly using hρ_at
-  -- The clauses for `σ`, by `local_clauses_of_trace_limit` for a family with one member: an element
-  -- of `J τ` is a jump of `ρ τ`, so the sum of the multiplicities is not `0`.
-  have σ_limit : IsTraceLimit σ A (pure ()) 1 fun _ ↦ ρ :=
-    { continuous_limit := σ_cont
-      isTraceNondeg := σ_ss
-      continuous_approx := fun _ ↦ ρ_cont
-      isGoodAt_approx := fun _ τ ↦ hρ_good τ
-      finite_or_hasJumpsAt := .inl inferInstance
-      tendstoUniformly_trace := by simp [σ_trace, tendstoUniformly_iff] }
-  obtain ⟨σ_good, (σ_jump : JumpsRelAt σ A OccursIn J), σ_poly⟩ :=
-    local_clauses_of_trace_limit σ_limit (R := OccursIn) (J := J) (fun _ τ ↦ hρ_jumps τ)
-    fun τ u x n h_occ h_tendsto hu_count hn_zero ↦ by
-      have h_count_ne : (Set.indicator {τ} J τ).count u ≠ 0 := by simpa using hu_count
-      -- the limit `n = 0` is the sum of the natural numbers `x () τ'`, so each of them is `0`
-      have hx_zero : x () τ = 0 := by simp_all [Tendsto, ← Nat.cast_sum]
-      exact h_occ () τ h_count_ne hx_zero
-  -- Finite type and killing polynomials pass to the retract `r`.
-  obtain ⟨(r_finite : IsFiniteTypeAt σ A → IsFiniteTypeAt r A), -, r_poly⟩ :=
-    local_clauses_of_retract (A := A) (c := 1) (i := 1) (φ := .id _) (hi := by simp) (hφ := by simp)
-      (hφ_open := .id) (hS := univ_mem) (h_comm := fun g _ ↦ intertwine g) (hP := h_proj_incl)
-  replace r_poly (s : Gal(Ω/E)) (Q : (PadicAlgCl ℓ)[X]) :
-      PolyKillsAt σ A s Q → PolyKillsAt r A s Q :=
-    r_poly s ⟨⟩
-  refine ⟨?_, ?_, fun s hs ↦ ?_⟩
-  · obtain ⟨σ_finite, σ_inertia⟩ := (isGoodAt_iff ..).mp σ_good
-    exact (isGoodAt_iff ..).mpr ⟨r_finite σ_finite, fun s hs ↦ r_poly s _ (σ_inertia s hs)⟩
-  · -- A jump of `σ` is a jump of its retract `r`.
-    intro L γ g hg u hu
-    exact mt (jump_eq_zero_of_jump_eq_zero_of_trace_eq_one f f' hf f'_trace) (σ_jump hg u hu)
-  · refine r_poly s _ (σ_poly .refl (fun _ τ ↦ ⟨.refl, hρ_poly τ s hs⟩) ?_)
-    simp [σ_trace, Finset.mul_sum, tendstoUniformly_iff]
+  -- Fix `w` where the clauses hold for every `ρ τ`.
+  filter_upwards [eventually_all.mpr hρ] with w h_spherical
+  exact isSphericalAbove_of_trace_eq_sum_retract ρ_cont σ_cont σ_ss σ_trace f f' hf f'_trace
+    h_proj_incl intertwine h_spherical
+
+end New.GaloisRep
 
 end MultiplicityFreeSum
 
@@ -525,46 +582,24 @@ end MultiplicityFreeSum
 
 section HodgeTateCocharacter
 
-open Finset Matrix LaurentPolynomial
+open LaurentPolynomial
 
 /-- Let `p` be a prime, `x i ∈ ℂ_p` and `κ i` integers. The absolute Galois group `G_p = Gp p` of
 `ℚ_p` (that is, Gal(Q̄_p/Q_p)) acts on `ℂ_p` by `g • ·`, and `χ = cyclotomicGp` is its p-adic
 cyclotomic character. If a polynomial `F` over `ℂ_p` vanishes at `(χ(g) ^ (-κ i) g(x i))_i` for all
 `g ∈ G_p` near `1`, then `F` vanishes at `(T ^ (κ i) x i)_i` in the Laurent polynomials over
 `ℂ_p`. -/
-lemma New.Period.aeval_cocharacter_eq_zero {p : ℕ} [ThePrime p] {n : Type _} [Fintype n] (κ : n → ℤ)
+lemma New.Period.aeval_cocharacter_eq_zero {p : ℕ} [ThePrime p] {n : Type _} (κ : n → ℤ)
     (x : n → ℂ_[p]) (F : MvPolynomial n ℂ_[p])
     (h : ∀ᶠ g : Gp p in nhds 1, F.aeval (fun i : n ↦ (cyclotomicGp g ^ (-κ i)).val • g • x i) = 0) :
     F.aeval (fun i : n ↦ T (κ i) * C (x i)) = 0 := by
-  -- View `F` as the vector of its coefficients, indexed by its monomials `ν`. The vectors that
-  -- vanish at the twisted translates form a space `W` stable under the twisted Galois action, so
-  -- by `le_of_hodgeTate_stable` it suffices to treat vectors of pure weight.
-  simp only [F.aeval_def, F.eval₂_eq', ← F.support.sum_coe_sort, ← Algebra.smul_def] at h ⊢
-  obtain ⟨V, hV⟩ := NonarchimedeanGroup.is_nonarchimedean _ h
-  -- `u ν` is the weight of the monomial `ν`; `W` consists of the vectors that vanish at the
-  -- translates by all `g` in the open subgroup `V`, and `W'` of those that vanish at `T ^ κ * x`.
-  let u (ν : F.support) : ℤ := ∑ i, ν.val i * κ i
-  let W : Submodule ℂ_[p] (F.support → ℂ_[p]) := (of fun (ν : F.support) (g : V) ↦
-    ∏ i, ((cyclotomicGp g ^ (-κ i)).val • (g : Gp p) • x i) ^ ν.val i).vecMulLinear.ker
-  let W' : Submodule ℂ_[p] (F.support → ℂ_[p]) := (Fintype.linearCombination ℂ_[p]
-    fun ν : F.support ↦ ∏ i, (T (κ i) * C (x i)) ^ ν.val i).ker
-  refine le_of_hodgeTate_stable le_rfl u W W'
-    (fun a ha ↦ ?_) (fun v ν hv _ h_supp _ _ ↦ ?_) (funext fun g ↦ hV g.prop)
-  · -- Stability: for `k ∈ V`, apply `k` to the equation of `W` at `k⁻¹ * g`.
-    filter_upwards [V.mem_nhds_one] with k hk
-    refine LinearMap.mem_ker.mpr (funext fun g ↦ ?_)
-    have zpow_sum (f : n → ℤ) : cyclotomicGp k ^ ∑ i, f i = ∏ i, cyclotomicGp k ^ f i := by
-      simpa [-map_prod] using map_prod (zpowersHom _ (cyclotomicGp k)) (.ofAdd ∘ f) univ
-    simpa [u, mul_pow, smul_smul, smul_prod', dotProduct, _root_.zpow_mul', vecMul, smul_sum,
-      zpow_sum, mul_zpow, smul_pow, prod_smul, smul_comm k, prod_mul_distrib] using
-      congrArg (k • ·) (congrFun (LinearMap.mem_ker.mp ha) (⟨k, hk⟩⁻¹ * g))
-  · -- For `v` of pure weight `u ν`, the equation of `W'` is that of `W` at `1`, times `T (u ν)`.
-    have h_one : ∑ l, (v l : ℂ_[p]) * ∏ i, x i ^ (l : n →₀ ℕ) i = 0 := by
-      simpa [vecMul, dotProduct] using congrFun (LinearMap.mem_ker.mp hv) 1
-    calc ∑ l, (v l : ℂ_[p]) • ∏ i, (T (κ i) * C (x i)) ^ (l : n →₀ ℕ) i
-        = ∑ l, ((v l : ℂ_[p]) * ∏ i, x i ^ (l : n →₀ ℕ) i) • T (u ν) :=
-          sum_congr rfl fun l _ ↦ (h_supp l).elim
-            (fun hl ↦ by simp [← hl, u, T, C, -single_eq_C_mul_T]) (fun hl ↦ by simp [hl])
-      _ = 0 := by rw [← sum_smul, h_one, zero_smul]
+  -- Translate the cyclotomic twist into Tau Ceti's `PadicComplex.twist`.
+  have h' : ∀ᶠ g : Gp p in nhds 1,
+      MvPolynomial.eval (fun i : n ↦ PadicComplex.twist (-κ i) g.toRingEquiv * g • x i) F = 0 :=
+    h.mono fun g hg ↦ by
+      simpa only [New.Period.twist_eq_algebraMap_chi, ← Algebra.smul_def,
+        MvPolynomial.aeval_eq_eval] using hg
+  simpa only [mul_comm (C _)] using
+    PadicComplex.aeval_C_mul_T_eq_zero_of_eventually_eval_twist_eq_zero h'
 
 end HodgeTateCocharacter

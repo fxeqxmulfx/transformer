@@ -1,5 +1,6 @@
 module
 
+public import Lib.General.Algebra.AbsIntegrallyClosed
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Algebra.Order.Star.Rat
 import Mathlib.CategoryTheory.Shift.Basic
@@ -7,9 +8,7 @@ public import Lib.ClassField.GaloisCohomology.ShapiroCorestriction
 public import Lib.ClassField.Places.DecompositionCyclotomic
 public import Lib.General.Groups.ProfiniteCharacters
 import TauCeti.FieldTheory.Normal.Embeddings
-import Lib.Adelic.Hecke.ClassSums
-import Lib.ClassField.Places.LocalFields
-import Lib.ClassField.Places.ProfiniteGalois
+import TauCeti.RepresentationTheory.GaloisDescent.FiniteIndex
 import TauCeti.FieldTheory.GaloisCohomology.Hilbert90
 
 /-!
@@ -104,11 +103,9 @@ lemma val_ofBase (a : Additive Kˣ) :
 
 /-- If Ω is algebraically closed and `n ≠ 0`, every `x` in `Ωˣ` (written additively) is `n • y`
 for some `y`: the element `x` has an `n`-th root in `Ωˣ`. -/
-lemma exists_nsmul (x : DiscreteUnits Ω) [IsAlgClosed Ω] {n : ℕ} (hn : n ≠ 0) :
-    ∃ y : DiscreteUnits Ω, n • y = x := by
-  -- an `n`-th root of `x` in the field is again a unit
-  obtain ⟨z, hz⟩ := IsAlgClosed.exists_pow_nat_eq (x.toMul : Ω) hn.pos
-  exact ⟨Additive.ofMul (Units.ofPow x.toMul z hn hz), ext hz⟩
+lemma exists_nsmul [IsAlgClosed Ω] {n : ℕ} (hn : n ≠ 0) :
+    ∃ y : DiscreteUnits Ω, n • y = x :=
+  Variety.IsAbsIntegrallyClosed.exists_nsmul_unit hn x
 
 end New.DiscreteUnits
 
@@ -143,12 +140,6 @@ abbrev unitsModule : DiscreteModule ℤ Γ :=
 instance [Finite A] : Finite (A →+ DiscreteUnits Ω) :=
   .of_equiv (Multiplicative A →* Ωˣ) toMultiplicativeLeft.symm
 
-/-- For Ω algebraically closed, `Ωˣ` written additively is divisible by every non-zero integer,
-since every unit has `n`-th roots (`New.DiscreteUnits.exists_nsmul`). -/
-instance : DivisibleBy (DiscreteUnits Ω) ℤ :=
-  @AddGroup.divisibleByIntOfDivisibleByNat _ _
-    (divisibleByOfSMulRightSurj _ _ (swap (·.exists_nsmul)))
-
 variable {Γ}
   (W : DiscreteModule S Γ) (M : DiscreteModule R Γ) (N : DiscreteModule R' Γ) (b : A →+ B →+ C)
 
@@ -178,18 +169,49 @@ lemma index_ker_flip_dvd (e : QZ ≃+ C) (β : A →+ B →+ C) : β.flip.ker.in
 /-- Let `b : A × B → C` be biadditive and let `e` identify ℚ/ℤ (`New.QZ`) with `C`. For a subgroup
 `L` of `A` with annihilator `L^⊥ = pairingAnnihilator b L` in `B`,
 `#L^⊥ · #L = #B · #(L ∩ left kernel of b)`, where `#` is `Nat.card` (`0` for infinite groups). -/
-lemma card_pairingAnnihilator_mul_card (b : A →+ B →+ C) (e : QZ ≃+ C) (L : AddSubgroup A) :
+lemma card_pairingAnnihilator_mul_card (e : QZ ≃+ C) (L : AddSubgroup A) :
     Nat.card (pairingAnnihilator b L) * Nat.card L = Nat.card B * Nat.card ↥(b.ker ⊓ L) := by
   -- Restrict `b` to `β : L × B → C`. Its two kernels have the same index (duality), the right
   -- kernel is the annihilator, and the left kernel is `b.ker ⊓ L` seen inside `L`.
   let β : L →+ B →+ C := b.comp L.subtype
   have h_index : β.flip.ker.index = b.ker.relIndex L :=
     dvd_antisymm (index_ker_flip_dvd e β) (index_ker_flip_dvd e β.flip)
-  have h_left : Nat.card ↥(b.ker ⊓ L) * b.ker.relIndex L = Nat.card L := by
-    simpa only [bot_inf_eq, relIndex_bot_left] using relIndex_inf_mul_relIndex ⊥ b.ker L
+  have h_left : b.ker.relIndex L * Nat.card ↥(b.ker ⊓ L) = Nat.card L := b.ker.relIndex_mul_card L
   rw [show pairingAnnihilator b L = β.flip.ker from β.flip.ker.copy_eq _ _, ← h_left,
-    ← β.flip.ker.card_mul_index, h_index]
-  ring
+    ← β.flip.ker.card_mul_index, h_index, Nat.mul_assoc]
+
+/-- For a biadditive pairing of finite abelian groups, let `X` and `W` be orthogonal subgroups.
+If their product of orders is largest among orthogonal pairs, each is the full annihilator of the
+other. -/
+lemma eq_pairingAnnihilators_of_card_mul_max [Finite A] [Finite B]
+    {X : AddSubgroup A} {W : AddSubgroup B} (h_orth : W ≤ pairingAnnihilator b X)
+    (h_max : ∀ (Y : AddSubgroup A) (Z : AddSubgroup B), Y ≤ pairingAnnihilator b.flip Z →
+      Nat.card Y * Nat.card Z ≤ Nat.card X * Nat.card W) :
+    X = pairingAnnihilator b.flip W ∧ W = pairingAnnihilator b X := by
+  -- The orthogonality of `X` and `W`, read from the side of `X`.
+  have h_orth' : X ≤ pairingAnnihilator b.flip W := fun x hx w hw ↦ h_orth hw x hx
+  -- `X` pairs to zero with everything that annihilates it.
+  have h_double : X ≤ pairingAnnihilator b.flip (pairingAnnihilator b X) :=
+    fun x hx w hw ↦ hw x hx
+  exact ⟨eq_of_le_of_card_ge h_orth' (le_of_mul_le_mul_right (h_max _ _ le_rfl) card_pos),
+    eq_of_le_of_card_ge h_orth (le_of_mul_le_mul_left (h_max _ _ h_double) (card_pos (α := X)))⟩
+
+/-- For a biadditive pairing with values in a group isomorphic to `ℚ/ℤ`, suppose `Z` annihilates
+`Y`, `X` contains the part of `Y` in the left kernel, and `W` contains the annihilator of `X`.
+Then `#Z * #Y` divides `#W * #X`, where `#` denotes `Nat.card`. -/
+lemma card_mul_dvd_of_pairingAnnihilator_le (e : QZ ≃+ C)
+    {Y X : AddSubgroup A} {Z W : AddSubgroup B} (h_orth : Z ≤ pairingAnnihilator b Y)
+    (h_ker : b.ker ⊓ Y ≤ X) (hW : pairingAnnihilator b X ≤ W) :
+    Nat.card Z * Nat.card Y ∣ Nat.card W * Nat.card X := by
+  calc
+    Nat.card Z * Nat.card Y ∣ Nat.card (pairingAnnihilator b Y) * Nat.card Y :=
+      mul_dvd_mul_right (card_dvd_of_le h_orth) _
+    _ = Nat.card B * Nat.card ↥(b.ker ⊓ Y) := card_pairingAnnihilator_mul_card b e Y
+    _ ∣ Nat.card B * Nat.card ↥(b.ker ⊓ X) :=
+      mul_dvd_mul_left _ (card_dvd_of_le (le_inf inf_le_left h_ker))
+    _ = Nat.card (pairingAnnihilator b X) * Nat.card X :=
+      (card_pairingAnnihilator_mul_card b e X).symm
+    _ ∣ Nat.card W * Nat.card X := mul_dvd_mul_right (card_dvd_of_le hW) _
 
 /-! ### Hom modules and cup products -/
 
@@ -228,8 +250,8 @@ def cupProduct : Z1 M.ρ →+ Z1 N.ρ →+ W.H2 :=
         AddMonoidHom.mk'
           (fun y : Z1 N.ρ ↦
             (⟨fun p ↦ b (x.val p.1) (N.ρ p.1 (y.val p.2)), by
-              obtain ⟨hx_cont, hx⟩ := x.property
-              obtain ⟨hy_cont, hy⟩ := y.property
+              obtain ⟨_, hx⟩ := x.property
+              obtain ⟨_, hy⟩ := y.property
               -- The cocycle identities and `e` make the terms cancel in pairs.
               exact ⟨by fun_prop, fun g h k ↦ by simp [hx, hy, ← e]⟩⟩ : Z2 W.ρ))
           (by simp [funext_iff]))
@@ -247,7 +269,10 @@ be discrete Γ-modules (`New.DiscreteModule`: a discrete module `V` with a conti
 `x` and `y` be continuous 1-cocycles (`New.Z1`) with values in `M` and `N`. The cup product
 `New.cupProduct W M N b h_equivariant x y` is the class in `H²(Γ, W)` of the 2-cocycle
 `(g, h) ↦ b (x g) (g (y h))`. The flipped pairing `b.flip : (n, m) ↦ b m n` is equivariant too,
-and the cup product of `y` and `x` for `b.flip` is minus the cup product of `x` and `y` for `b`. -/
+and the cup product of `y` and `x` for `b.flip` is minus the cup product of `x` and `y` for `b`.
+
+This is a special case of [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter I, §4, Proposition (1.4.4))][neukirch-schmidt-wingberg2008]. -/
 lemma cupProduct_flip {R R' S Γ : Type} [CommRing R] [CommRing R'] [CommRing S] [Group Γ]
     [TopologicalSpace Γ] {W : DiscreteModule S Γ} {M : DiscreteModule R Γ}
     {N : DiscreteModule R' Γ} (b : M →+ N →+ W)
@@ -255,9 +280,9 @@ lemma cupProduct_flip {R R' S Γ : Type} [CommRing R] [CommRing R'] [CommRing S]
     (x : Z1 M.ρ) (y : Z1 N.ρ) :
     cupProduct W N M b.flip (fun (g : Γ) (n : N.V) (m : M.V) ↦ h_equivariant g m n) y x =
       -cupProduct W M N b h_equivariant x y := by
-  obtain ⟨x, hx_cont : Continuous x,
+  obtain ⟨x, _ : Continuous x,
     hx_mul : ∀ g h : Γ, x (g * h) = x g + M.ρ g (x h)⟩ := x
-  obtain ⟨y, hy_cont : Continuous y,
+  obtain ⟨y, _ : Continuous y,
     hy_mul : ∀ g h : Γ, y (g * h) = y g + N.ρ g (y h)⟩ := y
   -- the sum of the two cup products is the coboundary of `g ↦ -b (x g) (y g)`
   refine (Submodule.Quotient.eq _).mpr ⟨fun g ↦ -b (x g) (y g), by fun_prop, fun g h ↦ ?_⟩
@@ -278,7 +303,7 @@ end New
 
 section GaloisDescentSpan
 
-open Submodule Subgroup FixedPoints QuotientGroup Quotient MulDistribMulAction MulAction Pi
+open Submodule Subgroup MulAction
 
 /-- Galois descent. Let `G` act on the field `A`, let `τ` be semilinear along `j : Γ →* G`, and let
 `U` have finite index in `G` and be the fixer of its own fixed scalars. A vector `y` fixed by every
@@ -289,49 +314,15 @@ lemma New.Period.mem_span_fixed {G Γ A V R : Type*} [Group G] [Group Γ] [Field
     (h_semilin : ∀ (g : Γ) (a : A) (x : V), τ g (a • x) = (j g • a) • τ g x) {y : V}
     (hy : ∀ g : Γ, j g ∈ U → τ g y = y) (h_fixer : fixingSubgroup G (fixedPoints U A) ≤ U) :
     y ∈ span A {x : V | ∀ g : Γ, τ g x = x} := by
-  classical
-  -- Let `q` run over the cosets of `U' = j⁻¹ U`, and let `Λ` send coefficients `c` to
-  -- `∑ q, c q • τ q y`. The vectors `(j q • b)_q`, for `U`-fixed scalars `b`, span all coefficients
-  -- and go to invariant vectors; the unit vector at the trivial coset goes to `y`.
-  set U' : Subgroup Γ := U.comap j
-  let h_fintype : Fintype (Γ ⧸ U') := fintypeOfIndexNeZero ((U.index_comap j).trans_ne
-    (mt index_eq_zero_of_relIndex_eq_zero index_ne_zero_of_finite))
-  let Λ : (Γ ⧸ U' → A) →ₗ[A] V := (basisFun A _).constr A fun q ↦ τ q.out y
-  let χ (q : Γ ⧸ U') : submonoid U A →* A := (toMonoidHom A (j q.out)).domRestrict _
-  -- Representatives with the same character differ by an element whose image under `j` fixes
-  -- all `U`-fixed scalars, so by an element of `U'`.
-  have χ_inj : χ.Injective := by
-    intro q r h_eq
-    have h_fix : j (q.out⁻¹ * r.out) ∈ fixingSubgroup G (fixedPoints U A) := by
-      refine (mem_fixingSubgroup_iff G).mpr fun b hb ↦ ?_
-      rw [map_mul, map_inv, mul_smul, inv_smul_eq_iff]
-      simpa [χ] using (DFunLike.congr_fun h_eq ⟨b, hb⟩).symm
-    exact out_equiv_out.mp (leftRel_apply.mpr (mem_comap.mpr (h_fixer h_fix)))
-  -- Dedekind's lemma: distinct characters are linearly independent.
-  have h_span : span A (.range fun (b : submonoid U A) (q : Γ ⧸ U') ↦ χ q b) = ⊤ :=
-    span_flip_eq_top_iff_linearIndependent.mpr ((linearIndependent_monoidHom _ A).comp χ χ_inj)
-  -- The image of `(j q • b)_q` is the trace `∑ q, τ q (b • y)`, unchanged by left translation.
-  have h_trace (b : submonoid U A) (g : Γ) : τ g (Λ fun q ↦ χ q b) = Λ fun q ↦ χ q b := by
-    have h_Λ : (Λ fun q ↦ χ q b) = ∑ q : Γ ⧸ U', τ q.out ((b : A) • y) := by
-      simp [Λ, χ, h_semilin]
-    -- `γ ↦ τ γ (b • y)` is right `U'`-invariant, since `U'` fixes both `b` and `y`
-    have h_right_inv : ∀ x : Γ, ∀ u ∈ U', τ (x * u) ((b : A) • y) = τ x ((b : A) • y) := by
-      intro x u hu
-      have h_b_fixed : j u • (b : A) = b := b.property ⟨j u, hu⟩
-      rw [map_mul, mul_apply_eq_comp, h_semilin u, h_b_fixed, hy u hu]
-    calc τ g (Λ fun q ↦ χ q b) = ∑ q : Γ ⧸ U', τ (g * q.out) ((b : A) • y) := by simp [h_Λ]
-      _ = ∑ q : Γ ⧸ U', τ q.out ((b : A) • y) :=
-          sum_mul_out U' (fun γ : Γ ↦ τ γ ((b : A) • y)) h_right_inv g
-      _ = Λ fun q ↦ χ q b := h_Λ.symm
-  have h_one : Λ (single ⟦1⟧ 1) = y := by
-    obtain ⟨⟨u, hu⟩, h_out⟩ := mk_out_eq_mul U' 1
-    simpa [Λ, h_out] using hy u hu
-  -- The vectors `(χ q b)_q` span everything and go to invariants, so `y = Λ (single ⟦1⟧ 1)` is
-  -- in the span of the invariants.
-  have h_image_le : (span A (.range fun (b : submonoid U A) (q : Γ ⧸ U') ↦ χ q b)).map Λ ≤
-      span A {x : V | ∀ g : Γ, τ g x = x} :=
-    (map_span_le Λ _ _).mpr (Set.forall_mem_range.mpr fun b ↦ subset_span (h_trace b))
-  exact h_image_le ⟨single ⟦1⟧ 1, h_span.ge Submodule.mem_top, h_one⟩
+  have : U.FiniteIndex := U.finiteIndex_of_finite_quotient
+  let τ' : Representation ℤ Γ V :=
+    { toFun g := (τ g).toAddMonoidHom.toIntLinearMap
+      map_one' := by ext x; simp
+      map_mul' g h := by ext x; simp [map_mul] }
+  have hinv : (τ'.invariants : Set V) = {x : V | ∀ g : Γ, τ g x = x} :=
+    Set.ext fun _ ↦ Representation.mem_invariants _ _
+  exact hinv ▸
+    TauCeti.GaloisDescent.mem_span_invariants_of_finiteIndex j U h_fixer (τ := τ') h_semilin hy
 
 end GaloisDescentSpan
 
@@ -392,7 +383,10 @@ include K
 
 /-- Hilbert's Theorem 90. Let `Γ` act on `Ω` as the Galois group of `Ω / K` (`New.IsProGalois`).
 Every continuous 1-cocycle `f` of `Γ` with values in `Ωˣ` is a coboundary: `f g = g m / m` for some
-`m`, written additively as `unitsRep g m - m`. -/
+`m`, written additively as `unitsRep g m - m`.
+
+Reference: [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter VI, §2, Theorem (6.2.1) (Hilbert's Satz 90))][neukirch-schmidt-wingberg2008]. -/
 lemma hilbert90_unitsRep : ∃ m : DiscreteUnits Ω, ∀ g : Γ, f.val g = unitsRep g m - m := by
   let e := proGaloisEquiv (K := K) (Ω := Ω) Γ
   -- Transport the cocycle to the automorphism group, with coefficients written multiplicatively.
@@ -520,10 +514,10 @@ lemma exists_carry_eq_one_sub_ite {Q : Type*} [Group Q] [Finite Q] [DecidableEq 
   grind [mul_eq_right, QZ.fracRep, Equiv.injective, toAdd_mul]
 
 /-- The integer carry after pulling back along a character of `Q`. -/
-private abbrev characterCarry {Q : Type*} [Group Q] (f : Q →* Multiplicative QZ) (p q : Q) : ℤ :=
+private abbrev characterCarry {Q : Type*} [Monoid Q] (f : Q →* Multiplicative QZ) (p q : Q) : ℤ :=
   carry (f p).toAdd (f q).toAdd
 
-private lemma carry_mul_right {Q : Type*} [Group Q] (f : Q →* Multiplicative QZ) (p q r : Q) :
+private lemma carry_mul_right {Q : Type*} [Monoid Q] (f : Q →* Multiplicative QZ) (p q r : Q) :
     characterCarry f p (q * r) =
       characterCarry f p q - (characterCarry f q r - characterCarry f (p * q) r) := by
   simp only [characterCarry, map_mul, toAdd_mul]
@@ -692,7 +686,10 @@ lemma QZChar.exists_corestrictH0_eq_of_cyclicClass_eq_zero (χ : ↥(QZChar Γ))
 /-- Let `χ : Γ → ℚ/ℤ` be a continuous character and `U` its kernel, an open subgroup of `Γ`. A class
 in `H²(Γ, Ωˣ)` dies on `U` exactly when it is a symbol `(χ, w)` with `w` in `Kˣ`; and for a
 `Γ`-invariant `w` in `Ωˣ` the symbol `(χ, w)` is zero exactly when `w` is a norm
-`New.DiscreteModule.corestrictH0 U y` of a `U`-invariant `y`. -/
+`New.DiscreteModule.corestrictH0 U y` of a `U`-invariant `y`.
+
+Reference: [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter VI, §3, Exercise 4)][neukirch-schmidt-wingberg2008]. -/
 lemma QZChar.cyclicClass_spec (χ : ↥(QZChar Γ)) :
     let U := OpenSubgroup.mk (ker χ) (isOpen_ker χ)
     -- (a) the classes that die on `U` are the symbols of `χ` with elements of `Kˣ`
@@ -750,7 +747,10 @@ lemma corestrictH0_ofBase_eq_norm (U : OpenSubgroup Γ) [IsProGalois U.toSubgrou
 
 /-- If the kernel of the character `χ : Γ → ℚ/ℤ` is the Galois group of `Ω / L` (`J`), with `L / K`
 finite separable and `Ω` algebraically closed, then the symbol `(χ, x)` (`New.cyclicClass`) of `x`
-in `Kˣ` vanishes exactly when `x` is the norm of a unit of `L`. -/
+in `Kˣ` vanishes exactly when `x` is the norm of a unit of `L`.
+
+This is a special case of [Neukirch, Schmidt and Wingberg, *Cohomology of Number Fields*
+(Chapter VI, §3, Exercise 4)][neukirch-schmidt-wingberg2008]. -/
 lemma cyclicClass_eq_zero_iff_norm {χ : QZChar Γ} [J : IsProGalois (ker χ) L Ω] (x : Kˣ) :
     cyclicClass unitsRep χ (DiscreteUnits.ofBase Γ Ω (Additive.ofMul x)) = 0 ↔
       ∃ z : Lˣ, z.map (Algebra.norm K) = x := by

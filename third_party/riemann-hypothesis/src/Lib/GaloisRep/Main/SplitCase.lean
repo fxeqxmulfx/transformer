@@ -1,5 +1,6 @@
 module
 
+import TauCeti.LinearAlgebra.Matrix.Charpoly.Newton
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
@@ -9,7 +10,6 @@ public import Lib.Adelic.AutomorphicForms.HeckeEigenforms
 public import Lib.Shimura.HeckeTower.HeckeData
 import Lib.GaloisRep.Main.CuspidalTypes
 import Lib.GaloisRep.Main.SeedRepresentation
-import Lib.General.LinearAlgebra.Eigenvalues
 import Lib.PadicComparison.ToricTower
 import Lib.PadicHodge.Limit.TraceLimit
 
@@ -89,7 +89,8 @@ structure New.GaloisRep.IsPlaceApart {ℓ : ℕ} {E : Type} (D : ℕ) [ThePrime 
 of `E`. Over the place below `z` there is a place `x`, induced by an `ℓ`-adic embedding `θ`, that
 is apart from `y` and `u` up to conjugation (`New.GaloisRep.IsPlaceApart`). -/
 lemma New.GaloisRep.exists_place_apart {ℓ : ℕ} {E : Type} {D : ℕ} [ThePrime ℓ] [PadicIso ℓ]
-    [Field E] [CMType E] [EmbeddedNumberField E] [HasPrimitiveRoot5040 E] [HasQuadSubfield D E]
+    [Field E] [CMType E] [EmbeddedNumberField E] [HasEnoughRootsOfUnity E 5040]
+    [HasQuadSubfield D E]
     {z : FinPlace E} (hz : ↑ℓ ∈ z.asIdeal) (z_split : IsSplitPrimeToDisc (z.below (QuadField D)))
     (y u : FinPlace E) :
     ∃ (x : FinPlace E) (θ : Ω →+* PadicAlgCl ℓ), IsPlaceApart D z y u x θ := by
@@ -145,6 +146,62 @@ lemma New.HasHeckePolyAt.coeff_pred_mem {ℓ : ℕ} {E : Type} {a : ℕ} {M : Ty
   rw [coeff_heckePoly, map_mul]
   exact mul_mem (by simp [-Int.cast_mul]) (c_mem _)
 
+/-- The scaled integral Newton polynomial expressing the `(d - k)`-th coefficient of the
+characteristic polynomial of a `d × d` matrix as a polynomial in the traces of its powers. -/
+private noncomputable def charpolyCoeffNewtonPoly (K : Type*) [Field K] (k : ℕ) :
+    MvPolynomial ℕ K :=
+  MvPolynomial.C (((-1 : K) ^ k * (k ! : K))⁻¹) * TauCeti.integralNewtonPolynomial k 1
+
+/-- Over a field of characteristic zero, evaluating `charpolyCoeffNewtonPoly K (card n - i)` at
+the traces of the powers of an `n × n` matrix `A` gives `A.charpoly.coeff i` for `i ≤ card n`. -/
+private lemma eval_charpolyCoeffNewtonPoly_trace_pow {K : Type*} [Field K] [CharZero K]
+    {n : Type*} [Fintype n] [DecidableEq n] (A : Matrix n n K) {i : ℕ} (hi : i ≤ Fintype.card n) :
+    (charpolyCoeffNewtonPoly K (Fintype.card n - i)).eval (fun m : ℕ ↦ (A ^ m).trace) =
+      A.charpoly.coeff i := by
+  have h_coeff : A.charpolyRev.coeff (Fintype.card n - i) = A.charpoly.coeff i :=
+    A.coeff_charpolyRev_card_sub hi
+  have h_scale : ((-1 : K) ^ (Fintype.card n - i) * ((Fintype.card n - i)! : K)) ≠ 0 :=
+    mul_ne_zero (pow_ne_zero _ (neg_ne_zero.mpr one_ne_zero))
+      (Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _))
+  rw [charpolyCoeffNewtonPoly, map_mul, MvPolynomial.eval_C,
+    A.eval_integralNewtonPolynomial_trace_pow, h_coeff, ← mul_assoc, inv_mul_cancel₀ h_scale,
+    one_mul]
+
+/-- Construct a continuous, trace-nondegenerate Galois representation `R` whose trace pairs with
+the `r i` lie in an approximating monoid `N`, from elements `d p ∈ N` matching the degree-`a - 1`
+characteristic polynomial coefficients `-ιℓ ((Q i p.place).coeff (a - 1))` at most Frobenii. -/
+private lemma New.GaloisRep.exists_galRep_trace_mem_of_isApproximatingMonoid {ℓ : ℕ} {E : Type}
+    {a : ℕ} [ThePrime ℓ] [PadicIso ℓ] [Field E] [EmbeddedNumberField E] [NeZero a]
+    {s : Set.Ioi (0 : ℝ) → ℕ} {t : (η : Set.Ioi 0) → Fin (s η) → PadicAlgCl ℓ}
+    {N : Submonoid (PadicAlgCl ℓ × ((η : Set.Ioi 0) × Fin (s η) → PadicAlgCl ℓ))}
+    (apx : IsApproximatingMonoid s t N)
+    {r : (Σ η : Set.Ioi (0 : ℝ), Fin (s η)) → GalRep ℓ E (Fin a)}
+    {Q : (Σ η : Set.Ioi (0 : ℝ), Fin (s η)) → FinPlace E → ℂ[X]}
+    (r_cont : ∀ i : (η : Set.Ioi 0) × Fin (s η), Continuous (r i))
+    (r_frob : ∀ i : (η : Set.Ioi 0) × Fin (s η), ∀ᶠ p : FrobeniusDatum E in mostFrobenii E,
+      (r i p.frob).val.charpoly = (Q i p.place).map ιℓ)
+    {L : Set (PadicAlgCl ℓ)} (hL : IsComplete L) (d : FrobeniusDatum E → N)
+    (hd : ∀ᶠ p : FrobeniusDatum E in mostFrobenii E,
+      (d p).val.fst ∈ L ∧
+      ∀ i : (η : Set.Ioi 0) × Fin (s η), (d p).val.snd i = -ιℓ ((Q i p.place).coeff (a - 1))) :
+    ∃ R : GalRep ℓ E (Fin a), Continuous R ∧ IsTraceNondeg R ∧
+      ∀ g : Gal(Ω/E),
+        ((R g).val.trace, fun i : (η : Set.Ioi 0) × Fin (s η) ↦ (r i g).val.trace) ∈ N := by
+  -- The trace of a matrix is minus the coefficient `a - 1` of its characteristic polynomial.
+  have trace_eq (i : (η : Set.Ioi 0) × Fin (s η)) : ∀ᶠ p : FrobeniusDatum E in mostFrobenii E,
+      (r i p.frob).val.trace = (d p).val.snd i := by
+    filter_upwards [r_frob i, hd] with p h_char ⟨_, h_snd⟩
+    simp [trace_eq_neg_charpoly_coeff, h_char, h_snd]
+  have fst_mem : ∀ᶠ p : FrobeniusDatum E in mostFrobenii E, (d p).val.fst ∈ L :=
+    hd.mono fun _ h ↦ h.1
+  have trace_tendsto (g : Gal(Ω/E)) (i : (η : Set.Ioi 0) × Fin (s η)) :
+      (mostFrobeniiAt E g).Tendsto (fun p : FrobeniusDatum E ↦ (d p).val.snd i)
+        (nhds (r i g).val.trace) :=
+    (tendsto_mostFrobeniiAt fun g ↦ (r i g).val.trace).congr' (mem_inf_of_left (trace_eq i))
+  exact exists_continuous_isTraceNondeg_of_tendsto_trace apx
+    (fun g ↦ (mostFrobeniiAt E g).map d) hL (fun _ ↦ mem_inf_of_left fst_mem) r_cont
+    fun g i ↦ tendsto_map' (trace_tendsto g i)
+
 /-- Let the continuous `r i` have characteristic polynomials `Q i` at most Frobenius elements. Let
 the monoid `N` of an approximation (`New.IsApproximatingMonoid`: on it the first component is the
 uniform limit of the combinations, with coefficients `t`, of the others) contain the pairs formed
@@ -174,28 +231,15 @@ lemma New.GaloisRep.exists_attached_of_isApproximatingMonoid {ℓ : ℕ} {E : Ty
       Attached P R ∧
       ∀ g : Gal(Ω/E),
         ((R g).val.trace, fun i : (η : Set.Ioi 0) × Fin (s η) ↦ (r i g).val.trace) ∈ N := by
-  -- The trace of a matrix is minus the coefficient `a - 1` of its characteristic polynomial.
-  have trace_eq (i : (η : Set.Ioi 0) × Fin (s η)) : ∀ᶠ p : FrobeniusDatum E in mostFrobenii E,
-      (r i p.frob).val.trace = (d p (a - 1)).val.snd i := by
-    filter_upwards [r_frob i, hd] with p h_char ⟨_, _, h_pair⟩
-    simp [trace_eq_neg_charpoly_coeff, h_char, h_pair]
-  have fst_mem : ∀ᶠ p : FrobeniusDatum E in mostFrobenii E, (d p (a - 1)).val.fst ∈ L :=
-    hd.mono fun p ⟨_, h_mem, h_pair⟩ ↦ by rwa [h_pair]
-  have trace_tendsto (g : Gal(Ω/E)) (i : (η : Set.Ioi 0) × Fin (s η)) :
-      (mostFrobeniiAt E g).Tendsto (fun p : FrobeniusDatum E ↦ (d p (a - 1)).val.snd i)
-        (nhds (r i g).val.trace) :=
-    (tendsto_mostFrobeniiAt fun g ↦ (r i g).val.trace).congr' (mem_inf_of_left (trace_eq i))
   obtain ⟨R, R_cont, R_nondeg, R_mem⟩ :=
-    exists_continuous_isTraceNondeg_of_tendsto_trace apx
-      (fun g ↦ (mostFrobeniiAt E g).map fun p ↦ d p (a - 1)) hL
-      (fun _ ↦ mem_inf_of_left fst_mem) r_cont fun g i ↦ tendsto_map' (trace_tendsto g i)
+    exists_galRep_trace_mem_of_isApproximatingMonoid apx r_cont r_frob hL (fun p ↦ d p (a - 1))
+      (hd.mono fun p ⟨_, h_mem, h_pair⟩ ↦ ⟨by rwa [h_pair], fun i ↦ by simp [h_pair]⟩)
   let tr (g : Gal(Ω/E)) : N := ⟨_, R_mem g⟩
   -- By Newton's identities the coefficient `i` of a characteristic polynomial is a polynomial in
   -- the traces of the powers. Add `d p i`: for each `r i` the sum is `0` at most Frobenius
   -- elements, and for `R` and `P` it is the difference to bound.
   refine ⟨R, ⟨R_cont, R_nondeg, .id, fun η hη ↦ ?_⟩, R_mem⟩
-  let B (i : ℕ) : MvPolynomial ℕ (PadicAlgCl ℓ) :=
-    .C ((-1) ^ (a - i) / (a - i)!) * newtonPoly (a - i) 1
+  let B (i : ℕ) : MvPolynomial ℕ (PadicAlgCl ℓ) := charpolyCoeffNewtonPoly _ (a - i)
   have tends (i : ℕ) : TendstoUniformly
       (fun (ε : Set.Ioi (0 : ℝ)) (p : FrobeniusDatum E) ↦
         ∑ j : Fin (s ε), t ε j * (B i).eval (fun m : ℕ ↦ (r ⟨ε, j⟩ (p.frob ^ m)).val.trace) +
@@ -212,8 +256,7 @@ lemma New.GaloisRep.exists_attached_of_isApproximatingMonoid {ℓ : ℕ} {E : Ty
   · -- Newton's identities give the coefficient `i` from the traces of the powers.
     have eval_B (G : GalRep ℓ E (Fin a)) :
         (B i).eval (fun m : ℕ ↦ ((G p.frob).val ^ m).trace) = (G p.frob).val.charpoly.coeff i := by
-      simp [B, hi, eval_newtonPoly, trace_pow_eq_sum_roots, charpoly_monic,
-        coeff_eq_esymm_roots_of_splits, IsAlgClosed.splits, ← mul_assoc]
+      simpa [B] using eval_charpolyCoeffNewtonPoly_trace_pow (G p.frob).val (by simpa using hi)
     simpa [eval_B, h_char, h_pair, sub_eq_add_neg] using (close i (mem_Iic.2 hi) p).le
   · simp [hi, hη.le, coeff_eq_zero_of_natDegree_lt, h_monic.natDegree_eq]
 
@@ -477,7 +520,7 @@ integers `-∑_{j < h < a} (μ_h + 1)` satisfy `New.HasNoSmallRelations`). Then 
 representation has characteristic polynomials `Q` at most Frobenius elements and, if `u` and its
 conjugate are off `U`, satisfies the spherical clause at `u` with the jumps of `κ`. -/
 private lemma New.GaloisRep.exists_rep_of_free_weight {ℓ : ℕ} {E : Type} {a D : ℕ} [ThePrime ℓ]
-    [PadicIso ℓ] [Field E] [CMType E] [EmbeddedNumberField E] [HasPrimitiveRoot5040 E]
+    [PadicIso ℓ] [Field E] [CMType E] [EmbeddedNumberField E] [HasEnoughRootsOfUnity E 5040]
     [HasQuadSubfield D E] (ha : Odd a) {z u v x : FinPlace E} {θ θ' : Ω →+* PadicAlgCl ℓ}
     (hv : IsPlaceApart D z u u v θ') (hx : IsPlaceApart D z v u x θ)
     (u_split : IsSplitPrimeToDisc (u.below (QuadField D))) (huz : ↑ℓ ∈ u.asIdeal → u = z)
@@ -571,6 +614,166 @@ private lemma New.GaloisRep.exists_attached_of_coeff_mem {ℓ : ℕ} {E : Type} 
     L.toSubmodule.isComplete_of_finiteDimensional d
     most_frob
 
+/-- Let every place above `ℓ`, and `u`, lie over primes of `QuadField D` that split
+(`New.GaloisRep.IsSplitPrimeToDisc`). Then some place `z` above `ℓ`, equal to `u` if `u` lies above
+`ℓ`, has places `v` and `x` over the place of `QuadField D` below it, induced by `ℓ`-adic embeddings
+`θ'` and `θ`, with `v` apart from `u`, and `x` apart from `v` and `u`, up to conjugation
+(`New.GaloisRep.IsPlaceApart`). -/
+private lemma New.GaloisRep.exists_isPlaceApart_isPlaceApart {ℓ : ℕ} {E : Type} {D : ℕ}
+    [ThePrime ℓ] [PadicIso ℓ] [Field E] [CMType E] [EmbeddedNumberField E]
+    [HasEnoughRootsOfUnity E 5040] [HasQuadSubfield D E] {u : FinPlace E}
+    (hsp : ∀ v : FinPlace E,
+      ↑ℓ ∈ v.asIdeal ∨ v = u → IsSplitPrimeToDisc (v.below (QuadField D))) :
+    ∃ (z v x : FinPlace E) (θ' θ : Ω →+* PadicAlgCl ℓ), (↑ℓ ∈ u.asIdeal → u = z) ∧
+      IsPlaceApart D z u u v θ' ∧ IsPlaceApart D z v u x θ := by
+  obtain ⟨z, hz, huz⟩ : ∃ z : FinPlace E, ↑ℓ ∈ z.asIdeal ∧ (↑ℓ ∈ u.asIdeal → u = z) := by
+    by_cases hu : ↑ℓ ∈ u.asIdeal
+    · exact ⟨u, hu, fun _ ↦ rfl⟩
+    · obtain ⟨z, hz⟩ := FinPlace.exists_natCast_mem E ℓ
+      exact ⟨z, hz, fun hu' ↦ absurd hu' hu⟩
+  obtain ⟨v, θ', hv⟩ := exists_place_apart hz (hsp z (.inl hz)) u u
+  obtain ⟨x, θ, hx⟩ := exists_place_apart hz (hsp z (.inl hz)) v u
+  exact ⟨z, v, x, θ', θ, huz, hv, hx⟩
+
+/-- The seeds of `New.GaloisRep.sphericalCompat_of_split`: the `ℓ`-adic functions `F` of weight `κ`
+with polynomials `Q` and a continuous representation `r` such that `F` is an eigenvector of each
+operator `T y hy j` off `U`, with eigenvalue `b y hy j * ιℓ ((Q y).coeff j)`, at the split places
+`y` prime to `ℓ` or equal to `u`; `r` has characteristic polynomials `Q` at most Frobenius elements;
+and if `u` and its conjugate are off `U`, `r` is spherical above `u` with the jumps of `κ`, and
+`Q u` has degree `a` if `u` is split. -/
+private def New.GaloisRep.seeds {ℓ : ℕ} {E : Type} {a : ℕ} [ThePrime ℓ] [PadicIso ℓ] [Field E]
+    [CMType E] [EmbeddedNumberField E] (κ : Weight E) (u : FinPlace E) (U : Finset (FinPlace E))
+    (b : (y : FinPlace E) → star y ≠ y → ℕ → PadicAlgCl ℓ)
+    (T : (y : FinPlace E) → star y ≠ y → ℕ →
+      (Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) →ₗ[PadicAlgCl ℓ]
+        Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) :
+    Set (Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) :=
+  {F | ∃ (r : GalRep ℓ E (Fin a)) (Q : FinPlace E → ℂ[X]),
+    (∀ (y : FinPlace E) (hy : star y ≠ y) (j : ℕ), y ∉ U → star y ∉ U →
+      (↑ℓ ∈ y.asIdeal → y = u) → T y hy j F = (b y hy j * ιℓ ((Q y).coeff j)) • F) ∧
+    Continuous r ∧
+    (∀ᶠ p : FrobeniusDatum E in mostFrobenii E, (r p.frob).val.charpoly = (Q p.place).map ιℓ) ∧
+    (u ∉ U ∧ star u ∉ U →
+      IsSphericalAbove r Eq (jumps κ a) u ((Q u).map ιℓ) ∧ (star u ≠ u → (Q u).natDegree = a))}
+
+/-- The approximation step of `New.GaloisRep.sphericalCompat_of_split`. Let `E` be a CM field with a
+primitive 5040th root of unity and quadratic subfield `QuadField D`, let `ℓ` be a prime, and let
+`a` be odd. Given places `z`, `u`, `v`, `x` with `IsPlaceApart D z u u v θ'` and
+`IsPlaceApart D z v u x θ`, `u` lying over a split place of `QuadField D` prime to `D`, and `u = z`
+when `u` lies above `ℓ`, let `ϑ` be a cuspidal type at `v`, `f` a form of weight `κ`, and
+`K`, `χ`, `U` a type level for `ϑ`, `x`, and `rightStabilizer f`. If each operator `T y hy j` acts
+on `padicModel κ κ' M g` by `b y hy j * ιℓ (P.coeff j)` whenever `HasHeckePolyAt g y hy P` and `M`
+intertwines the weight representations on `padicComponents (ofSplitPlace hy h)`, then
+`padicModel κ κ 1 f` lies in `uniformClosure (seeds κ u U b T)`. -/
+private lemma New.GaloisRep.padicModel_mem_uniformClosure_seeds {ℓ : ℕ} {E : Type} {a D : ℕ}
+    [ThePrime ℓ] [PadicIso ℓ] [Field E] [CMType E] [EmbeddedNumberField E]
+    [HasEnoughRootsOfUnity E 5040]
+    [HasQuadSubfield D E] (ha : Odd a) {z u v x : FinPlace E} {θ θ' : Ω →+* PadicAlgCl ℓ}
+    (hv : IsPlaceApart D z u u v θ') (hx : IsPlaceApart D z v u x θ)
+    (u_split : IsSplitPrimeToDisc (u.below (QuadField D))) (huz : ↑ℓ ∈ u.asIdeal → u = z)
+    {v_split : v.IsSplit} {ϑ : localCongruence (Fin a) v 0 →* ℂ}
+    (ϑ_type : Variety.IsCuspidalType (localCongruence (Fin a) v 0) ϑ) {κ : Weight E}
+    {f : Gf E (Fin a) → WeylIndex (Fin a) κ.1 → ℂ} (hf : f ∈ (stdSpace E (Fin a)).forms κ)
+    {K : Subgroup (Gf E (Fin a))} {χ : K →* ℂ} {U : Finset (FinPlace E)}
+    (hK : IsTypeLevel v_split ϑ x (rightStabilizer f) K χ U)
+    {b : (y : FinPlace E) → star y ≠ y → ℕ → PadicAlgCl ℓ}
+    {T : (y : FinPlace E) → star y ≠ y → ℕ →
+      (Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) →ₗ[PadicAlgCl ℓ]
+        Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ}
+    (hE : ∀ (y : FinPlace E) (hy : star y ≠ y) (j : ℕ) {κ' : Weight E}
+      {g : Gf E (Fin a) → WeylIndexFamily (fun _ : NumberField.InfinitePlace E ↦ Fin a) κ'.1 → ℂ}
+      (M : Matrix (WeylIndex (Fin a) κ.1) (WeylIndexFamily (fun _ ↦ Fin a) κ'.1) (PadicAlgCl ℓ))
+      (P : ℂ[X]),
+      HasHeckePolyAt g y hy P →
+      (∀ h : GL (Fin a) (LocField y),
+        weylRep κ.1 κ.2 (padicComponents (ofSplitPlace hy h)) * M *
+          weylRep κ'.1 κ'.2 (padicComponents (ofSplitPlace hy h))⁻¹ = M) →
+      T y hy j (padicModel (n := Fin a) κ κ' M g) =
+        (b y hy j * ιℓ (P.coeff j)) • padicModel (n := Fin a) κ κ' M g) :
+    padicModel κ κ 1 f ∈ uniformClosure (seeds κ u U b T) := by
+  classical
+  have : NeZero a := .of_pos ha.pos
+  -- The model of `f` is a uniform limit of combinations of models of forms of type `χ`, whose
+  -- weights `μ` are free except at the infinite places that induce the pair of `u`.
+  refine padicModel_mem_uniformClosure κ hK.isLevel hK.eventuallyEq_one
+    {σ | ¬InducesPlacePair u σ} ⟨f, hf⟩ (fun k hk ↦ ?_) fun μ g₀ hg₀ μ_eq μ_free M hM ↦ ?_
+  · -- Such a `k` is `1` at `v` and at `x`, so it fixes `f` and `χ k = 1`.
+    exact hK.mem_of_atPlace_eq_one k
+      (hv.inducesPlacePair.atPlace_eq_one v (hk _ hv.not_inducesPlacePair))
+      (hx.inducesPlacePair.atPlace_eq_one x (hk _ hx.not_inducesPlacePair))
+  -- The forms of type `χ` and weight `μ` are spanned by Hecke eigenforms `g` off `U`.
+  refine Submodule.mapsTo_span (f := (padicModel κ μ M).domRestrict _) ?_
+    (hK.levelSpace_le_span μ hg₀)
+  rintro g ⟨hg, Q, hQ⟩
+  obtain ⟨r, r_cont, r_frob, r_sph⟩ :=
+    exists_rep_of_free_weight ha hv hx u_split huz
+      (fun τ hτ ↦ μ_eq τ (not_not_intro hτ)) μ_free ϑ_type hK hg hQ
+  obtain ⟨g_ne, -, g_hecke⟩ := hQ
+  refine ⟨r, Q, fun y hy j h₁ h₂ h₃ ↦ ?_, r_cont, r_frob, fun hu ↦ ⟨r_sph hu, fun h ↦ ?_⟩⟩
+  · -- The matrix `M` intertwines the two weights at `y`, so `T y hy j` has the eigenvalue wanted.
+    refine hE y hy j M _ (g_hecke y hy h₁ h₂) fun _ ↦ hM _ fun _ _ ↦ ?_
+    exact padicComponents_ofSplitPlace _ _ _ fun hℓ ↦ by rwa [h₃ hℓ]
+  · simpa using ((g_hecke u h hu.left hu.right).isMonicOfDegree g_ne).natDegree_eq
+
+/-- The step of `New.GaloisRep.sphericalCompat_of_split` after the approximation. Let the operators
+`T y hy j` not increase sup norms and multiply the model of the eigenform `f` (polynomials `P`) by
+`b y hy j * ιℓ (X.coeff j)` when `f` has the Hecke polynomial `X` at `y`, where `b ≠ 0`, and
+`b = -1` at the places `y` prime to `ℓ`. If the model of `f` is a uniform limit of combinations of
+seeds (`New.GaloisRep.seeds`), and `u` and its conjugate are off `U` when `f` is spherical at `u`,
+then `f` has an attached representation, and, if `f` is spherical at `u`, every attached
+representation satisfies the local conditions `IsCompatibleAt` at every place of `Ω` over `u`. -/
+private lemma New.GaloisRep.exists_attached_and_isCompatibleAt_of_mem_uniformClosure {ℓ : ℕ}
+    {E : Type} {a : ℕ} [ThePrime ℓ] [PadicIso ℓ] [Field E] [CMType E] [EmbeddedNumberField E]
+    [NeZero a] {P : FinPlace E → ℂ[X]} {κ : Weight E}
+    {f : Gf E (Fin a) → WeylIndex (Fin a) κ.1 → ℂ} (hf : f ∈ (stdSpace E (Fin a)).forms κ)
+    (h_eig : IsEigenform f P) {u : FinPlace E} {U : Finset (FinPlace E)}
+    {b : (y : FinPlace E) → star y ≠ y → ℕ → PadicAlgCl ℓ}
+    {T : (y : FinPlace E) → star y ≠ y → ℕ →
+      (Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) →ₗ[PadicAlgCl ℓ]
+        Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ}
+    (hb : ∀ y hy j, b y hy j ≠ 0) (hb' : ∀ y hy j, ↑ℓ ∉ y.asIdeal → b y hy j = -1)
+    (hT : ∀ y hy j (F : Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) (r : ℝ),
+      (∀ z, ‖F z‖ ≤ r) → ∀ z, ‖T y hy j F z‖ ≤ r)
+    (hE : ∀ y hy j (X : ℂ[X]), HasHeckePolyAt f y hy X →
+      T y hy j (padicModel κ κ 1 f) = (b y hy j * ιℓ (X.coeff j)) • padicModel κ κ 1 f)
+    (mem_closure : padicModel κ κ 1 f ∈ uniformClosure (seeds κ u U b T))
+    (hU : f ∈ sphericalAt (rightRegular ℂ (Gf E (Fin a)) (WeylIndex (Fin a) κ.1 → ℂ)) u →
+      u ∉ U ∧ star u ∉ U) :
+    (∃ R : GalRep ℓ E (Fin a), Attached P R) ∧
+      ∀ ⦃ρ : GalRep ℓ E (Fin a)⦄, Attached P ρ →
+        f ∈ sphericalAt (rightRegular ℂ (Gf E (Fin a)) (WeylIndex (Fin a) κ.1 → ℂ)) u →
+        ∀ A : ValuationSubring Ω, IsPlaceOver A u → IsCompatibleAt f a u ρ A := by
+  -- So there are seeds `y i` and a closed monoid `N` of pairs on which the first entry is the
+  -- limit of combinations of the others. It contains the pairs of eigenvalues of the `T w hw j`.
+  obtain ⟨s, t, N, apx, y, mem_N⟩ :=
+    exists_isApproximatingMonoid_of_mem_uniformClosure (padicModel_one_ne_zero h_eig.1) mem_closure
+  choose r Q y_eig y_cont y_frob y_sph using fun i ↦ (y i).property
+  have pair_mem (w : FinPlace E) (hw : star w ≠ w) (X : ℂ[X]) (j : ℕ) (h₁ : w ∉ U)
+      (h₂ : star w ∉ U) (h₃ : ↑ℓ ∈ w.asIdeal → w = u) (hX : HasHeckePolyAt f w hw X) :
+      (b w hw j * ιℓ (X.coeff j), fun i ↦ b w hw j * ιℓ ((Q i w).coeff j)) ∈ N :=
+    mem_N _ ⟨T w hw j, hT w hw j, hE w hw j X hX, fun i ↦ y_eig i w hw j h₁ h₂ h₃⟩
+  -- At places prime to `ℓ` the constant `b` is `-1`.
+  have neg_pair_mem (w : FinPlace E) (hw : star w ≠ w) (X : ℂ[X]) (j : ℕ) (h₁ : w ∉ U)
+      (h₂ : star w ∉ U) (hℓ : ↑ℓ ∉ w.asIdeal) (hX : HasHeckePolyAt f w hw X) :
+      (-ιℓ (X.coeff j), fun i ↦ -ιℓ ((Q i w).coeff j)) ∈ N := by
+    simpa only [hb' w hw j hℓ, neg_one_mul] using
+      pair_mem w hw X j h₁ h₂ (fun h ↦ absurd h hℓ) hX
+  obtain ⟨R, attached, R_mem⟩ :=
+    exists_attached_of_coeff_mem apx hf h_eig y_cont y_frob neg_pair_mem
+  -- Any attached `ρ` has the trace of `R`, the limit of combinations of the traces of the `r i`.
+  refine ⟨⟨R, attached⟩, fun ρ hρ f_sph A hA ↦ ?_⟩
+  have u_good : u ∉ U ∧ star u ∉ U := hU f_sph
+  have coeff_mem (u_split : star u ≠ u) (X : ℂ[X]) (hX : HasHeckePolyAt f u u_split X) (j : ℕ) :
+      ∃ c : PadicAlgCl ℓ, c ≠ 0 ∧
+        (c * ιℓ (X.coeff j), fun i ↦ c * ιℓ ((Q i u).coeff j)) ∈ N :=
+    ⟨b u u_split j, hb u u_split j,
+      pair_mem u u_split X j u_good.left u_good.right (fun _ ↦ rfl) hX⟩
+  have trace_mem (g : Gal(Ω/E)) : ((ρ g).val.trace, fun i ↦ (r i g).val.trace) ∈ N := by
+    simpa [hρ.trace_eq attached g rfl] using R_mem g
+  exact isCompatibleAt_of_isApproximatingMonoid apx h_eig.1 y_cont (fun i ↦ (y_sph i u_good).1)
+    (fun u_split i ↦ (y_sph i u_good).2 u_split) coeff_mem hρ.continuous hρ.isTraceNondeg
+    trace_mem hA
+
 -- Keeps definitional checks from unfolding the finite sums.
 seal Finset.univ in
 /-- Let `E` be a CM field containing a primitive 5040th root of unity and `ℚ(√−D)`, with
@@ -581,12 +784,11 @@ at `u`, every representation attached to its Hecke polynomials satisfies the loc
 `IsCompatibleAt` at every place of `Ω` over `u` (`New.GaloisRep.SphericalCompat`): it is good there,
 has the jumps of the weight and, if `u` is split, the Hecke polynomial kills geometric Frobenius. -/
 lemma New.GaloisRep.sphericalCompat_of_split {ℓ : ℕ} {E : Type} {a D : ℕ} [ThePrime ℓ] [PadicIso ℓ]
-    [Field E] [CMType E] [EmbeddedNumberField E] [HasPrimitiveRoot5040 E] (ha : Odd a)
+    [Field E] [CMType E] [EmbeddedNumberField E] [HasEnoughRootsOfUnity E 5040] (ha : Odd a)
     [HasQuadSubfield D E] {u : FinPlace E}
     (hsp : ∀ v : FinPlace E,
       ↑ℓ ∈ v.asIdeal ∨ v = u → IsSplitPrimeToDisc (v.below (QuadField D))) :
     SphericalCompat (ℓ := ℓ) E (Fin a) a u := by
-  classical
   -- Approximate the `ℓ`-adic model of `f` by eigenforms that are wildly ramified at a place `v`
   -- above `ℓ` and whose weights equal `κ` at the infinite places that induce `u` or its conjugate
   -- and are free at the others; these have representations by `exists_rep_of_free_weight`.
@@ -596,13 +798,7 @@ lemma New.GaloisRep.sphericalCompat_of_split {ℓ : ℕ} {E : Type} {a D : ℕ} 
   have : NeZero a := .of_pos ha.pos
   -- Places `v`, `x` above `ℓ`, over one split place of `QuadField D`, apart from each other and
   -- from `u` up to conjugation.
-  obtain ⟨z, hz, huz⟩ : ∃ z : FinPlace E, ↑ℓ ∈ z.asIdeal ∧ (↑ℓ ∈ u.asIdeal → u = z) := by
-    by_cases hu : ↑ℓ ∈ u.asIdeal
-    · exact ⟨u, hu, fun _ ↦ rfl⟩
-    · obtain ⟨z, hz⟩ := FinPlace.exists_natCast_mem E ℓ
-      exact ⟨z, hz, fun hu' ↦ absurd hu' hu⟩
-  obtain ⟨v, θ', hv⟩ := exists_place_apart hz (hsp z (.inl hz)) u u
-  obtain ⟨x, θ, hx⟩ := exists_place_apart hz (hsp z (.inl hz)) v u
+  obtain ⟨z, v, x, θ', θ, huz, hv, hx⟩ := exists_isPlaceApart_isPlaceApart hsp
   have v_split : v.IsSplit := hv.isSplitPrimeToDisc.isSplit_of_below
   have x_split : x.IsSplit := hx.isSplitPrimeToDisc.isSplit_of_below
   -- `ϑ`: a cuspidal type on the matrices `≡ 1` modulo `v`, trivial on those `≡ 1` modulo `v ^ 2`
@@ -617,69 +813,14 @@ lemma New.GaloisRep.sphericalCompat_of_split {ℓ : ℕ} {E : Type} {a D : ℕ} 
   -- with polynomial `X` at `y` the eigenvalue is `b y hy j * ιℓ (X.coeff j)` (`hE`), where `b` is
   -- not zero (`hb`) and is `-1` for `y` prime to `ℓ` (`hb'`).
   choose b hb hb' T hT hE using exists_padicModel_hecke_contraction (N := a) (l := ℓ) κ
-  -- A seed is a common eigenvector, with polynomials `Q`, that has a representation `r`.
-  let Seed : Set (Gf E (Fin a) × WeylIndex (Fin a) κ.1 → PadicAlgCl ℓ) :=
-    {F | ∃ (r : GalRep ℓ E (Fin a)) (Q : FinPlace E → ℂ[X]),
-      (∀ (y : FinPlace E) (hy : star y ≠ y) (j : ℕ), y ∉ U → star y ∉ U →
-        (↑ℓ ∈ y.asIdeal → y = u) → T y hy j F = (b y hy j * ιℓ ((Q y).coeff j)) • F) ∧
-      Continuous r ∧
-      (∀ᶠ p : FrobeniusDatum E in mostFrobenii E, (r p.frob).val.charpoly = (Q p.place).map ιℓ) ∧
-      (u ∉ U ∧ star u ∉ U →
-        IsSphericalAbove r Eq (jumps κ a) u ((Q u).map ιℓ) ∧ (star u ≠ u → (Q u).natDegree = a))}
   -- The model of `f` is a uniform limit of combinations of models of forms of type `χ`, whose
-  -- weights `μ` are free except at the infinite places that induce the pair of `u`.
-  have mem_closure : padicModel κ κ 1 f ∈ uniformClosure Seed := by
-    refine padicModel_mem_uniformClosure κ hK.isLevel hK.eventuallyEq_one
-      {σ | ¬InducesPlacePair u σ} ⟨f, hf⟩ (fun k hk ↦ ?_) fun μ g₀ hg₀ μ_eq μ_free M hM ↦ ?_
-    · -- Such a `k` is `1` at `v` and at `x`, so it fixes `f` and `χ k = 1`.
-      exact hK.mem_of_atPlace_eq_one k
-        (hv.inducesPlacePair.atPlace_eq_one v (hk _ hv.not_inducesPlacePair))
-        (hx.inducesPlacePair.atPlace_eq_one x (hk _ hx.not_inducesPlacePair))
-    -- The forms of type `χ` and weight `μ` are spanned by Hecke eigenforms `g` off `U`.
-    refine Submodule.mapsTo_span (f := (padicModel κ μ M).domRestrict _) ?_
-      (hK.levelSpace_le_span μ hg₀)
-    rintro g ⟨hg, Q, hQ⟩
-    obtain ⟨r, r_cont, r_frob, r_sph⟩ :=
-      exists_rep_of_free_weight ha hv hx (hsp u (.inr rfl)) huz
-        (fun τ hτ ↦ μ_eq τ (not_not_intro hτ)) μ_free ϑ_type hK hg hQ
-    obtain ⟨g_ne, -, g_hecke⟩ := hQ
-    refine ⟨r, Q, fun y hy j h₁ h₂ h₃ ↦ ?_, r_cont, r_frob, fun hu ↦ ⟨r_sph hu, fun h ↦ ?_⟩⟩
-    · -- The matrix `M` intertwines the two weights at `y`, so `T y hy j` has the eigenvalue wanted.
-      refine hE y hy j M _ (g_hecke y hy h₁ h₂) fun _ ↦ hM _ fun _ h_not_over ↦ ?_
-      exact padicComponents_ofSplitPlace _ _ _ fun hℓ ↦ by rwa [h₃ hℓ]
-    · simpa using ((g_hecke u h hu.left hu.right).isMonicOfDegree g_ne).natDegree_eq
-  -- So there are seeds `y i` and a closed monoid `N` of pairs on which the first entry is the
-  -- limit of combinations of the others. It contains the pairs of eigenvalues of the `T w hw j`.
-  obtain ⟨s, t, N, apx, y, mem_N⟩ :=
-    exists_isApproximatingMonoid_of_mem_uniformClosure (padicModel_one_ne_zero h_eig.1) mem_closure
-  choose r Q y_eig y_cont y_frob y_sph using fun i ↦ (y i).property
-  have pair_mem (w : FinPlace E) (hw : star w ≠ w) (X : ℂ[X]) (j : ℕ) (h₁ : w ∉ U)
-      (h₂ : star w ∉ U) (h₃ : ↑ℓ ∈ w.asIdeal → w = u) (hX : HasHeckePolyAt f w hw X) :
-      (b w hw j * ιℓ (X.coeff j), fun i ↦ b w hw j * ιℓ ((Q i w).coeff j)) ∈ N :=
-    mem_N _ ⟨T w hw j, hT w hw j, hE w hw j 1 X hX (by simp [← map_mul]),
-      fun i ↦ y_eig i w hw j h₁ h₂ h₃⟩
-  -- At places prime to `ℓ` the constant `b` is `-1`.
-  have neg_pair_mem (w : FinPlace E) (hw : star w ≠ w) (X : ℂ[X]) (j : ℕ) (h₁ : w ∉ U)
-      (h₂ : star w ∉ U) (hℓ : ↑ℓ ∉ w.asIdeal) (hX : HasHeckePolyAt f w hw X) :
-      (-ιℓ (X.coeff j), fun i ↦ -ιℓ ((Q i w).coeff j)) ∈ N := by
-    simpa only [hb' w hw j hℓ, neg_one_mul] using
-      pair_mem w hw X j h₁ h₂ (fun h ↦ absurd h hℓ) hX
-  obtain ⟨R, attached, R_mem⟩ :=
-    exists_attached_of_coeff_mem apx hf h_eig y_cont y_frob neg_pair_mem
-  -- Any attached `ρ` has the trace of `R`, the limit of combinations of the traces of the `r i`.
-  refine ⟨⟨R, attached⟩, fun ρ hρ f_sph A hA ↦ ?_⟩
-  have u_good : u ∉ U ∧ star u ∉ U :=
-    hK.notMem_of_maxCompactAt_le u hv.ne_right hv.star_ne_right hx.ne_right hx.star_ne_right
-      fun g hg ↦ mem_rightStabilizer.2 (by simpa [funext_iff] using f_sph ⟨g, hg⟩)
-  have coeff_mem (u_split : star u ≠ u) (X : ℂ[X]) (hX : HasHeckePolyAt f u u_split X) (j : ℕ) :
-      ∃ c : PadicAlgCl ℓ, c ≠ 0 ∧
-        (c * ιℓ (X.coeff j), fun i ↦ c * ιℓ ((Q i u).coeff j)) ∈ N :=
-    ⟨b u u_split j, hb u u_split j,
-      pair_mem u u_split X j u_good.left u_good.right (fun _ ↦ rfl) hX⟩
-  have trace_mem (g : Gal(Ω/E)) : ((ρ g).val.trace, fun i ↦ (r i g).val.trace) ∈ N := by
-    simpa [hρ.trace_eq attached g rfl] using R_mem g
-  exact isCompatibleAt_of_isApproximatingMonoid apx h_eig.1 y_cont (fun i ↦ (y_sph i u_good).1)
-    (fun u_split i ↦ (y_sph i u_good).2 u_split) coeff_mem hρ.continuous hρ.isTraceNondeg
-    trace_mem hA
+  -- weights `μ` are free except at the infinite places that induce the pair of `u`. These are
+  -- seeds: common eigenvectors with polynomials `Q` that have a representation `r`.
+  have mem_closure : padicModel κ κ 1 f ∈ uniformClosure (seeds κ u U b T) :=
+    padicModel_mem_uniformClosure_seeds ha hv hx (hsp u (.inr rfl)) huz ϑ_type hf hK hE
+  exact exists_attached_and_isCompatibleAt_of_mem_uniformClosure hf h_eig hb hb' hT
+    (fun w hw j X hX ↦ hE w hw j 1 X hX (by simp [← map_mul])) mem_closure fun f_sph ↦
+      hK.notMem_of_maxCompactAt_le u hv.ne_right hv.star_ne_right hx.ne_right hx.star_ne_right
+        fun g hg ↦ mem_rightStabilizer.2 (by simpa [funext_iff] using f_sph ⟨g, hg⟩)
 
 end OddRank

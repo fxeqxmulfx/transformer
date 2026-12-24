@@ -3,8 +3,12 @@ module
 public import Mathlib.RingTheory.PowerSeries.Log
 import TauCeti.RingTheory.MvPowerSeries.Derivative
 import TauCeti.RingTheory.MvPowerSeries.Rescale
-import TauCeti.RingTheory.PowerSeries.Log
+import TauCeti.RingTheory.MvPowerSeries.Subst.Subring
+import TauCeti.RingTheory.MvPowerSeries.Substitution
+import TauCeti.RingTheory.PowerSeries.Cubic.Addition
+import TauCeti.RingTheory.PowerSeries.Log.Basic
 import TauCeti.RingTheory.PowerSeries.Rescale
+import TauCeti.RingTheory.PowerSeries.Subst.Subring
 public import Lib.General.NumberTheory.PadicLimitsValuation
 public import Lib.CM.FormalGroup.IntegralParameter
 import Lib.CM.Integrality.IsogenyIntegrality
@@ -37,7 +41,7 @@ modulo `8` (`PrimeSevenModEight d`). The main imported notions are the following
 * `New.CMLattice.rescale_translatedY_mem_of_mem_normPairClosure`,
   `New.CMLattice.expSubst_sub_rescale_mem`: for a limit `(δ, s)` of pairs `(α, α ᾱ)` with `α` an
   integer of `K`, the series `y(δ z)` and `exp (s g(z) - g(δ z))` lie in `𝒪[[y]]`.
-* `New.CMLattice.norm_sqrt_mul_coeff_two_negLogTheta_le_one`: `√-d g''(0)` is integral.
+* `New.CMLattice.sqrt_mul_coeff_two_negLogTheta_mem_valRingCp`: `√-d g''(0) / 2` is integral.
 * `New.CMLattice.multiSeriesRing`: for linear forms `μ_i`, the ring `𝒪[[y(μ_i z)]]` of integral
   power series in the series `y(μ_i z)`.
 * `New.CMLattice.translatedY_add_mem_multiSeriesRing`: the group law is integral.
@@ -66,7 +70,7 @@ open PowerSeries WithPiTopology ComplexConjugate
 namespace New
 
 /-- The series `f(a z)` depends continuously on `a`, coefficient by coefficient. -/
-lemma continuous_rescale {R : Type*} [CommRing R] [TopologicalSpace R] [IsTopologicalRing R]
+lemma continuous_rescale {R : Type*} [CommSemiring R] [TopologicalSpace R] [ContinuousMul R]
     (f : R⟦X⟧) : Continuous fun a : R ↦ rescale a f := by
   refine continuous_iff_continuousAt.2 fun a ↦ (tendsto_iff_coeff_tendsto _ _ _ _).2 fun n ↦ ?_
   simp only [coeff_rescale]
@@ -78,49 +82,12 @@ lemma continuous_expSubst_smul {p : ℕ} [Fact p.Prime] {g : ℂ_[p]⟦X⟧}
   simp only [expSubst, ← subst_rescale_eq_subst_smul _ (.of_constantCoeff_zero' hg₀)]
   exact (continuous_subst (.of_constantCoeff_zero' hg₀)).comp (continuous_rescale (exp ℂ_[p]))
 
-/-- If the subring `B` is the ring `𝒪[[T]]` of integral power series in `T`, then it is closed
-under coefficientwise limits. -/
-lemma IsSeriesGenerator.isClosed {p : ℕ} [Fact p.Prime] {B : Subring ℂ_[p]⟦X⟧} {T : ℂ_[p]⟦X⟧}
-    (hB : IsSeriesGenerator B T) : IsClosed (B : Set ℂ_[p]⟦X⟧) := by
-  obtain ⟨Z, hZ0, -, -, h_mem⟩ := hB.exists_subst_inverse
-  have h_eq : (B : Set ℂ_[p]⟦X⟧) = ⋂ n : ℕ, {f : ℂ_[p]⟦X⟧ | ‖coeff n (subst Z f)‖ ≤ 1} :=
-    Set.ext fun f ↦ by simp only [SetLike.mem_coe, h_mem, mem_range_seriesToCp, Set.mem_iInter,
-      Set.mem_ofPred_eq]
-  rw [h_eq]
-  exact isClosed_iInter fun n ↦ isClosed_le (Continuous.norm ((continuous_coeff _ n).comp
-    (continuous_subst (.of_constantCoeff_zero' hZ0)))) continuous_const
-
-/-- If `T(0) = 0`, then the coefficient of `X²` in `f(T)` is `f₁ T₂ + f₂ T₁²`, where `f_n` and
-`T_n` are the coefficients of `X ^ n` in `f` and `T`. -/
-lemma coeff_two_subst {R : Type*} [CommRing R] {T f : R⟦X⟧} (hT₀ : constantCoeff T = 0) :
-    coeff 2 (f.subst T) = coeff 1 f * coeff 2 T + coeff 2 f * coeff 1 T ^ 2 := by
-  rw [coeff_subst_eq_sum_range f hT₀]
-  simp [Finset.sum_range_succ, coeff_one, sq, coeff_mul, Finset.Nat.antidiagonal_succ, hT₀]
-
-/-- If an element `f` of the ring `B = 𝒪[[T]]` of integral power series in `T = X + ⋯` has no
-linear term, then its coefficient of `X²` is its coefficient of `T²`, so it is integral. -/
-lemma IsSeriesGenerator.norm_coeff_two_le_one {p : ℕ} [Fact p.Prime] {B : Subring ℂ_[p]⟦X⟧}
-    {T f : ℂ_[p]⟦X⟧}
-    (hB : IsSeriesGenerator B T) (hf : f ∈ B) (hf₁ : coeff 1 f = 0) : ‖coeff 2 f‖ ≤ 1 := by
-  obtain ⟨g, rfl⟩ := (hB.mem_iff f).1 hf
-  rw [coeff_one_subst hB.constantCoeff_eq_zero, hB.coeff_one, mul_one,
-    Algebra.algebraMap_self_apply] at hf₁
-  rw [coeff_two_subst hB.constantCoeff_eq_zero, hf₁, hB.coeff_one, zero_mul, zero_add, one_pow,
-    mul_one]
-  exact mem_range_seriesToCp.1 ⟨g, rfl⟩ 2
-
 /-- For a series `g` without constant term, `exp g * exp (-g) = 1`. -/
 lemma expSubst_mul_expSubst_neg_eq_one {p : ℕ} [Fact p.Prime] {g : ℂ_[p]⟦X⟧}
     (hg₀ : constantCoeff g = 0) : expSubst g * expSubst (-g) = 1 := by
   have h_neg : constantCoeff (-g) = 0 := by rw [map_neg, hg₀, neg_zero]
   rw [← expSubst_add _ hg₀ h_neg, add_neg_cancel, expSubst, subst_zero_eq_C_constantCoeff,
     constantCoeff_exp, map_one, map_one]
-
-/-- For a series `g` without constant term and a natural number `n`, `exp (n g) = (exp g) ^ n`. -/
-lemma expSubst_natCast_smul_eq_pow {p : ℕ} [Fact p.Prime] {g : ℂ_[p]⟦X⟧}
-    (hg₀ : constantCoeff g = 0) (n : ℕ) : expSubst ((n : ℂ_[p]) • g) = expSubst g ^ n := by
-  rw [expSubst, ← subst_rescale_eq_subst_smul _ (.of_constantCoeff_zero' hg₀),
-    ← exp_pow_eq_rescale_exp, subst_pow (.of_constantCoeff_zero' hg₀)]
 
 namespace CMLattice
 variable {d : ℕ} (C : CMLattice d)
@@ -165,10 +132,13 @@ lemma constantCoeff_taylorVia_translatedX : constantCoeff (taylorVia ιₚ C.tra
 lemma constantCoeff_negLogTheta : constantCoeff C.negLogTheta = 0 := by
   rw [negLogTheta, map_neg, constantCoeff_logOf C.constantCoeff_taylorVia_theta, neg_zero]
 
+/-- The Taylor expansion of `θ` is the formal exponential of `-C.negLogTheta`. -/
 lemma taylorVia_theta_eq_expSubst : taylorVia ιₚ C.θ = expSubst (-C.negLogTheta) := by
   rw [negLogTheta, neg_neg]
   exact (subst_exp_logOf C.constantCoeff_taylorVia_theta).symm
 
+/-- Logarithmic derivative identity for `θ` in `ℂ_p[[X]]`, expressing the derivative of
+`taylorVia ιₚ C.θ` via `-log θ`. -/
 lemma derivative_taylorVia_theta :
     d⁄dX (taylorVia ιₚ C.θ) = -(taylorVia ιₚ C.θ * d⁄dX C.negLogTheta) := by
   rw [negLogTheta, map_neg, mul_neg, neg_neg,
@@ -224,6 +194,17 @@ lemma derivative_derivative_negLogTheta : d⁄dX (d⁄dX C.negLogTheta) =
       congrArg (coeff 0) h_eq
   rw [h_const, h_eq]
 
+/-- If `g = -log θ` and `x` is the Taylor series of `translatedX`, then
+`x_{k+1} = (k+3)(k+2) g_{k+3}`, since the constant in `g'' = g''(0) + x` drops out. -/
+lemma coeff_succ_taylorVia_translatedX (k : ℕ) :
+    coeff (k + 1) (taylorVia ιₚ C.translatedX) =
+      ((k + 3 : ℕ) : ℂ_[p]) * (k + 2 : ℕ) * coeff (k + 3) C.negLogTheta := by
+  have h := congrArg (coeff (k + 1)) C.derivative_derivative_negLogTheta
+  rw [map_add, coeff_succ_C, zero_add, coeff_derivative, coeff_derivative] at h
+  rw [← h]
+  push_cast
+  ring
+
 /-- The identity `exp (s g(z) - g(δ z)) = exp (s g(z)) θ(δ z)` for `g = -log θ`, where
 `exp f = expSubst f` is the exponential series evaluated at `f`. -/
 lemma expSubst_sub_rescale_eq (δ s : ℂ_[p]) :
@@ -244,9 +225,9 @@ lemma expSubst_smul_negLogTheta_sub_rescale_eq {n : ℕ} {δ : ℂ_[p]} {u : ℂ
     expSubst ((n : ℂ_[p]) • C.negLogTheta - rescale δ C.negLogTheta) = u := by
   have h_inv : expSubst C.negLogTheta * taylorVia ιₚ C.θ = 1 := by
     rw [C.taylorVia_theta_eq_expSubst, expSubst_mul_expSubst_neg_eq_one C.constantCoeff_negLogTheta]
-  rw [C.expSubst_sub_rescale_eq, h_rescale,
-    expSubst_natCast_smul_eq_pow C.constantCoeff_negLogTheta, ← mul_assoc, ← mul_pow, h_inv,
-    one_pow, one_mul]
+  rw [C.expSubst_sub_rescale_eq, h_rescale, Nat.cast_smul_eq_nsmul, expSubst,
+    TauCeti.subst_exp_nsmul (.of_constantCoeff_zero' C.constantCoeff_negLogTheta), ← mul_assoc,
+    ← mul_pow, h_inv, one_pow, one_mul]
 
 /-- The Taylor series at `0` of `x = C.translatedX`, i.e. of `℘(z + t) − ℘(t)`, with `ιₚ` applied to
 its coefficients, is divisible by `X ^ 2` in `ℂ_p⟦X⟧`: it has no terms of degree below two. -/
@@ -257,7 +238,7 @@ lemma X_sq_dvd_taylorVia_translatedX : X ^ 2 ∣ taylorVia ιₚ C.translatedX :
       coeff_zero_eq_constantCoeff_apply, C.constantCoeff_taylorVia_translatedX,
       C.isSeriesGenerator_translatedY.constantCoeff_eq_zero] using
       congrArg (coeff 0) (C.derivative_taylorVia_translatedX ιₚ)
-  refine X_pow_dvd_iff.2 fun n hn ↦ ?_
+  refine X_pow_dvd_iff.2 fun n _ ↦ ?_
   interval_cases n <;> simp [h1, translatedX]
 
 /-- The coefficient of `z²` in the series of `x = translatedX` in `ℂ_p` is `1`. -/
@@ -278,14 +259,16 @@ lemma expSubst_sub_rescale_mem_of_mem_quadInt [PrimeSevenModEight d] {a : ℂ} (
     expSubst (ιₚ (a * conj a) • C.negLogTheta - rescale (ιₚ a) C.negLogTheta) ∈
       C.integralSeriesRing := by
   obtain ⟨N, hN⟩ : ∃ N : ℕ, C.IsIsogeny C.periodPair a N :=
-    exists_isIsogeny_of_mul_mem_lattice (C.mul_mem_of_quadInt ha)
-  obtain ⟨v, hv, h_eq⟩ : ∃ v ∈ C.integralSeriesRing,
+    C.exists_isIsogeny_of_mem_quadInt ha
+  obtain ⟨v, _, _, h_eq⟩ : ∃ v ∈ C.integralSeriesRing, constantCoeff v = 1 ∧
       rescale (ιₚ a) (taylorVia ιₚ C.θ) = taylorVia ιₚ C.θ ^ N * v :=
     C.exists_rescale_theta_eq_theta_pow_mul hN
-  obtain ⟨-, h_area⟩ := hN
-  have h_norm : a * conj a = N :=
-    mul_right_cancel₀ (Complex.ofReal_ne_zero.2 (area_pos C.periodPair).ne') h_area
-  rwa [h_norm, map_natCast, C.expSubst_smul_negLogTheta_sub_rescale_eq h_eq]
+  rwa [hN.mul_conj_eq, map_natCast, C.expSubst_smul_negLogTheta_sub_rescale_eq h_eq]
+
+/-- `C.integralSeriesRing` coincides with Tau Ceti's univariate substitution subring `𝒪⟦y⟧`. -/
+private lemma integralSeriesRing_eq_substSubring : C.integralSeriesRing =
+    substSubring (valRingCp p) (taylorVia ιₚ C.translatedY)
+      C.isSeriesGenerator_translatedY.constantCoeff_eq_zero := (substSubring_def ..).symm
 
 /-- Let `F δ s` be a series that depends continuously on `(δ, s)` and lies in `integralSeriesRing`,
 the ring `𝒪[[y]]` of integral series in `y = translatedY`, at the pairs `(α, α ᾱ)` in `ℂ_p²`, with
@@ -294,12 +277,20 @@ lemma mem_integralSeriesRing_of_mem_normPairClosure {F : ℂ_[p] → ℂ_[p] →
     (hF : Continuous F.uncurry)
     (h_base : ∀ a ∈ quadInt d, F (ιₚ a) (ιₚ (a * conj a)) ∈ C.integralSeriesRing) {δ s : ℂ_[p]}
     (h_pair : (δ, s) ∈ normPairClosure d) : F δ s ∈ C.integralSeriesRing := by
-  refine C.isSeriesGenerator_translatedY.isClosed.closure_subset
-    (map_mem_closure (f := F.uncurry) hF h_pair ?_)
+  rw [C.integralSeriesRing_eq_substSubring] at h_base ⊢
+  refine (isClosed_substSubring (isClosed_le continuous_norm continuous_const)
+    (by simp)).closure_subset (map_mem_closure (f := F.uncurry) hF h_pair ?_)
   rintro x ⟨a, ha, rfl⟩
   exact h_base a ha
 
 variable [PrimeSevenModEight d]
+
+/-- For `α` in the ring of integers `quadInt d` of `ℚ(√-d)`, the series `y(α z)` lies in
+`C.integralSeriesRing = 𝒪[[y]]`, where `y` is the Taylor series of `C.translatedY`. -/
+lemma rescale_translatedY_mem_of_mem_quadInt {α : ℂ} (hα : α ∈ quadInt d) :
+    rescale (ιₚ α) (taylorVia ιₚ C.translatedY) ∈ C.integralSeriesRing := by
+  obtain ⟨_, hν⟩ := C.exists_isIsogeny_of_mem_quadInt hα
+  exact C.rescale_translatedY_mem_integralSeriesRing hν
 
 /-- For `d` a prime `≡ 7 (mod 8)`, a `p`-adic place `ιₚ`, and `(δ, s)` in `normPairClosure d`, the
 closure in `ℂ_p²` of the pairs `ιₚ(α, α ᾱ)` with `α` an integer of `K = ℚ(√-d)`: let `y(X)` be the
@@ -309,11 +300,10 @@ closure in `ℂ_p²` of the pairs `ιₚ(α, α ᾱ)` with `α` an integer of `K
 lemma rescale_translatedY_mem_of_mem_normPairClosure {δ s : ℂ_[p]}
     (h_pair : (δ, s) ∈ normPairClosure d) :
     rescale δ (taylorVia ιₚ C.translatedY) ∈ C.integralSeriesRing := by
-  refine C.mem_integralSeriesRing_of_mem_normPairClosure
+  exact C.mem_integralSeriesRing_of_mem_normPairClosure
     (F := fun δ _ ↦ rescale δ (taylorVia ιₚ C.translatedY))
-    ((continuous_rescale _).comp continuous_fst) (fun a ha ↦ ?_) h_pair
-  obtain ⟨N, hN⟩ := exists_isIsogeny_of_mul_mem_lattice (C.mul_mem_of_quadInt ha)
-  exact C.rescale_translatedY_mem_integralSeriesRing hN
+    ((continuous_rescale _).comp continuous_fst)
+    (fun a ha ↦ C.rescale_translatedY_mem_of_mem_quadInt ha) h_pair
 
 /-- For `d` a prime `≡ 7 (mod 8)`, a `p`-adic place `ιₚ`, and `(δ, s)` in `normPairClosure d`, the
 closure in `ℂ_p²` of the pairs `ιₚ(α, α ᾱ)` with `α` an integer of `K = ℚ(√-d)`: let
@@ -346,18 +336,14 @@ lemma mul_coeff_two_negLogTheta_mem_valRingCp {a : ℂ} (ha : a ∈ quadInt d) :
     rw [expSubst, coeff_one_subst h_zero, h_one, mul_zero]
   have h_exp_two : coeff 2 (expSubst f) = coeff 2 f := by
     simp [expSubst, coeff_two_subst h_zero, h_one, coeff_exp]
-  have h_norm : ‖coeff 2 (expSubst f)‖ ≤ 1 :=
-    C.isSeriesGenerator_translatedY.norm_coeff_two_le_one
-      (C.expSubst_sub_rescale_mem_of_mem_quadInt ha) h_exp_one
-  -- An element of `valRingCp p` is by definition one of norm at most `1`.
-  rwa [h_exp_two, h_two] at h_norm
+  rw [← h_two, ← h_exp_two]
+  exact coeff_two_mem_of_mem_substSubring (by simp) (by simp [isRegular_one])
+    (C.integralSeriesRing_eq_substSubring ▸ C.expSubst_sub_rescale_mem_of_mem_quadInt ha) h_exp_one
 
-/-- Let `d` be a prime that is 7 modulo 8 and `ιₚ : ℂ → ℂ_[p]` a `p`-adic place. Let `g = -log θ` be
-the negative logarithm, with `g(0) = 0`, of the Taylor series at `0` of the theta function `θ` of
-`C`, read in `ℂ_[p]`. Then, for `√-d = i √d`, the number `ιₚ(√-d) g''(0)` has norm at most `1` in
-`ℂ_[p]`; here `g''(0)` is twice the second coefficient of `g`. -/
-lemma norm_sqrt_mul_coeff_two_negLogTheta_le_one :
-    ‖ιₚ (.I * √d) * (2 * coeff 2 C.negLogTheta)‖ ≤ 1 := by
+/-- Let `d` be a prime congruent to `7` modulo `8` and `g = -log θ`. At every `p`-adic place,
+the product of `√-d` with the quadratic coefficient `g''(0) / 2` is integral. -/
+lemma sqrt_mul_coeff_two_negLogTheta_mem_valRingCp :
+    ιₚ (.I * √d) * coeff 2 C.negLogTheta ∈ valRingCp p := by
   -- The difference of the numbers `a (ā - a) g''(0) / 2` at `a = β̄` and `a = β`, with `β` the
   -- generator of the integers of `K`, is `√-d g''(0) / 2`.
   set β : ℂ := quadGen d with hβ
@@ -366,14 +352,20 @@ lemma norm_sqrt_mul_coeff_two_negLogTheta_le_one :
     rw [← map_sub, Complex.conj_conj, hβ, conj_quadGen, quadGen]
     congr 1
     ring
-  have h_half : ιₚ (.I * √d) * coeff 2 C.negLogTheta ∈ valRingCp p := by
-    rw [h_diff, sub_mul]
-    exact sub_mem
-      (C.mul_coeff_two_negLogTheta_mem_valRingCp (conj_mem_quadInt quadGen_mem_quadInt))
-      (C.mul_coeff_two_negLogTheta_mem_valRingCp quadGen_mem_quadInt)
+  rw [h_diff, sub_mul]
+  exact sub_mem
+    (C.mul_coeff_two_negLogTheta_mem_valRingCp (conj_mem_quadInt quadGen_mem_quadInt))
+    (C.mul_coeff_two_negLogTheta_mem_valRingCp quadGen_mem_quadInt)
+
+/-- Let `d` be a prime that is 7 modulo 8 and `ιₚ : ℂ → ℂ_[p]` a `p`-adic place. Let `g = -log θ` be
+the negative logarithm, with `g(0) = 0`, of the Taylor series at `0` of the theta function `θ` of
+`C`, read in `ℂ_[p]`. Then, for `√-d = i √d`, the number `ιₚ(√-d) g''(0)` has norm at most `1` in
+`ℂ_[p]`; here `g''(0)` is twice the second coefficient of `g`. -/
+lemma norm_sqrt_mul_coeff_two_negLogTheta_le_one :
+    ‖ιₚ (.I * √d) * (2 * coeff 2 C.negLogTheta)‖ ≤ 1 := by
   -- Multiply by `2`, which is integral.
   rw [mul_left_comm]
-  exact mul_mem (ofNat_mem _ 2) h_half
+  exact mul_mem (ofNat_mem _ 2) C.sqrt_mul_coeff_two_negLogTheta_mem_valRingCp
 
 end CMLattice
 
@@ -416,11 +408,8 @@ namespace New
 section LinearForms
 variable {R X : Type} [CommRing R] [Fintype X]
 
-/-- The linear form `linearSeries c = ∑ x, c x • X x` has constant term zero, so it can be
-substituted into a power series. -/
-lemma hasSubst_linearSeries (c : X → R) : PowerSeries.HasSubst (linearSeries c) :=
-  .of_constantCoeff_zero (constantCoeff_linearSeries c)
-
+/-- The partial derivative of the linear series `linearSeries c` in the variable `x` is the
+constant `C (c x)`. -/
 lemma pderiv_linearSeries (c : X → R) (x : X) : pderiv x (linearSeries c) = C (c x) := by
   classical
   simp [linearSeries, pderiv_X, Pi.single_apply, smul_eq_C_mul]
@@ -441,49 +430,9 @@ lemma rescale_subst_linearSeries_eq_mul (a c : X → R) (g : PowerSeries R) :
     simp only [linearSeries, ← rescaleAlgHom_apply, map_sum, map_smul, rescaleAlgHom_X,
       ← smul_eq_C_mul, smul_smul, Pi.mul_apply]
     exact Finset.sum_congr rfl fun x _ ↦ by rw [mul_comm (c x) (a x)]
-  rw [PowerSeries.subst_def, MvPowerSeries.rescale_subst a (hasSubst_linearSeries c).const,
-    PowerSeries.subst_def]
-  simp [h_linear]
+  rw [MvPowerSeries.rescale_powerSeriesSubst g a (hasSubst_linearSeries c), h_linear]
 
 end LinearForms
-
-section AdditionFormula
-variable {A : Type} [CommRing A] (a x₀ y₀ x₁ y₁ u : A)
-
-/-- Euler's formula for the `y`-coordinate of the sum of two points `(x₀, y₀)` and `(x₁, y₁)` on
-the cubic `y² + a x y = x³ + x` with origin `(0, 0)`; here `u` stands for `1 / (1 - x₀ x₁)`.
-The factor `1 + x₀ x₁ u` then equals `u`; in this form the value at `x₀ = y₀ = 0` is `y₁` for every
-`u`. -/
-def eulerAddition : A :=
-  (1 + x₀ * x₁ * u) ^ 2 * ((1 + x₀ * x₁) * (y₀ + y₁) - a * (y₀ * y₁)) +
-    u ^ 3 * ((3 + x₀ * x₁) * (x₀ + x₁) + a ^ 2 * (x₀ * x₁)) * (x₀ * y₁ + x₁ * y₀ + a * (x₀ * x₁))
-
-variable {a x₀ y₀ x₁ y₁ u}
-
-/-- A subring that contains `a`, the coordinates `x₀`, `y₀`, `x₁`, `y₁` and `u` contains the value
-of Euler's formula at them. -/
-lemma eulerAddition_mem {S : Subring A} (ha : a ∈ S) (hx₀ : x₀ ∈ S) (hy₀ : y₀ ∈ S) (hx₁ : x₁ ∈ S)
-    (hy₁ : y₁ ∈ S) (hu : u ∈ S) : eulerAddition a x₀ y₀ x₁ y₁ u ∈ S := by
-  unfold eulerAddition
-  repeat' apply_rules [add_mem, sub_mem, mul_mem, pow_mem, one_mem, ofNat_mem]
-
-/-- Euler's formula is constant when the two points move on the cubic in opposite directions along
-the invariant vector field `x' = 2 y + a x`, `y' = 1 + 3 x² - a y`: a derivation `D` with `D a = 0`
-that acts in this way on two points of the cubic kills Euler's formula, if
-`u (1 - x₀ x₁) = 1`. -/
-lemma derivation_eulerAddition {R : Type} [CommRing R] [Algebra R A] (D : Derivation R A A)
-    (h₀ : y₀ ^ 2 + a * x₀ * y₀ = x₀ ^ 3 + x₀) (h₁ : y₁ ^ 2 + a * x₁ * y₁ = x₁ ^ 3 + x₁)
-    (hu : u * (1 - x₀ * x₁) = 1) (ha : D a = 0)
-    (hx₀ : D x₀ = 2 * y₀ + a * x₀) (hy₀ : D y₀ = 1 + 3 * x₀ ^ 2 - a * y₀)
-    (hx₁ : D x₁ = -(2 * y₁ + a * x₁)) (hy₁ : D y₁ = -(1 + 3 * x₁ ^ 2 - a * y₁)) :
-    D (eulerAddition a x₀ y₀ x₁ y₁ u) = 0 := by
-  simp only [eulerAddition, map_add, map_sub, D.leibniz, D.leibniz_pow, D.map_one_eq_zero,
-    show D 3 = 0 from D.map_natCast 3, D.leibniz_of_mul_eq_one hu, ha, hx₀, hy₀, hx₁, hy₁,
-    smul_eq_mul, nsmul_eq_mul]
-  -- What remains is a polynomial identity modulo `h₀`, `h₁` and `hu`.
-  grind
-
-end AdditionFormula
 
 namespace CMLattice
 
@@ -521,6 +470,7 @@ lemma mem_multiSeriesRing_iff : H ∈ C.multiSeriesRing μ ↔ ∃ G : MvPowerSe
   simp only [multiSeriesRing, RingHom.mem_range, RingHom.comp_apply, AlgHom.toRingHom_eq_coe,
     RingHom.coe_coe, coe_substAlgHom, Function.comp_def]
 
+/-- Constant series `C c` with `‖c‖ ≤ 1` belong to `C.multiSeriesRing μ`. -/
 lemma C_mem_multiSeriesRing {c : ℂ_[p]} (hc : ‖c‖ ≤ 1) : MvPowerSeries.C c ∈ C.multiSeriesRing μ :=
   C.mem_multiSeriesRing_iff.2 ⟨MvPowerSeries.C ⟨c, hc⟩, by
     rw [map_C, subst_C, Subring.subtype_apply]⟩
@@ -530,68 +480,25 @@ lemma smul_mem_multiSeriesRing {c : ℂ_[p]} (hc : ‖c‖ ≤ 1) (hH : H ∈ C.
   rw [smul_eq_C_mul]
   exact mul_mem (C.C_mem_multiSeriesRing hc) hH
 
-/-- Substituting the series `y(μ_i z)`, for `y = translatedY`, into a series `G` does not change its
-constant term. -/
-lemma constantCoeff_subst_translatedY_subst (μ : I → X → ℂ_[p]) (G : MvPowerSeries I ℂ_[p]) :
-    constantCoeff (G.subst fun i : I ↦ (taylorVia ιₚ C.translatedY).subst (linearSeries (μ i))) =
-      constantCoeff G := by
-  have hy := C.hasSubst_translatedY_subst μ
-  -- The series `G` minus its constant term stays without constant term after the substitution.
-  have h_sub : constantCoeff ((G - .C (constantCoeff G)).subst
-      fun i : I ↦ (taylorVia ιₚ C.translatedY).subst (linearSeries (μ i))) = 0 :=
-    constantCoeff_subst_eq_zero hy
-      (fun i : I ↦ C.constantCoeff_translatedY_subst_linearSeries (μ i)) (by simp)
-  rwa [subst_sub hy, subst_C, map_sub, constantCoeff_C, sub_eq_zero] at h_sub
+/-- `C.multiSeriesRing μ` coincides with Tau Ceti's multivariate substitution subring. -/
+private lemma multiSeriesRing_eq_substSubring (μ : I → X → ℂ_[p]) : C.multiSeriesRing μ =
+    substSubring (valRingCp p) ((taylorVia ιₚ C.translatedY).subst ∘ linearSeries ∘ μ)
+      (C.hasSubst_translatedY_subst μ) := (substSubring_def ..).symm
 
+/-- The constant term of any element of `C.multiSeriesRing μ` has `p`-adic norm at most `1`. -/
 lemma norm_constantCoeff_le_of_mem_multiSeriesRing (hH : H ∈ C.multiSeriesRing μ) :
     ‖constantCoeff H‖ ≤ 1 := by
-  obtain ⟨G, rfl⟩ := C.mem_multiSeriesRing_iff.1 hH
-  rw [constantCoeff_subst_translatedY_subst, constantCoeff_map]
-  exact (constantCoeff G).property
+  exact constantCoeff_mem_of_mem_substSubring
+    (fun i ↦ C.constantCoeff_translatedY_subst_linearSeries (μ i))
+    (C.multiSeriesRing_eq_substSubring μ ▸ hH)
 
 /-- An element of `𝒪[[y(μ_i z)]]` whose constant term has norm one is a unit of that ring. -/
 lemma exists_mul_eq_one_of_mem_multiSeriesRing (hH : H ∈ C.multiSeriesRing μ)
     (h_unit : ‖constantCoeff H‖ = 1) : ∃ K ∈ C.multiSeriesRing μ, H * K = 1 := by
-  obtain ⟨G, rfl⟩ := C.mem_multiSeriesRing_iff.1 hH
-  rw [constantCoeff_subst_translatedY_subst, constantCoeff_map] at h_unit
-  obtain ⟨G', hG'⟩ := (isUnit_iff_constantCoeff.2
-    (isUnit_integer_iff_norm_eq_one.2 h_unit) : IsUnit G).exists_right_inv
-  refine ⟨_, C.mem_multiSeriesRing_iff.2 ⟨G', rfl⟩, ?_⟩
-  rw [← coe_substAlgHom (C.hasSubst_translatedY_subst μ), ← map_mul, ← map_mul, hG', map_one,
-    map_one]
-
-/-- The series `x(c z)` and `y(c z)`, for the Taylor series `x` of `translatedX` and `y` of
-`translatedY`, satisfy the equation `y² + a₁ x y = x³ + x` of the cubic. -/
-lemma taylorVia_curve_eq_subst_linearSeries (c : X → ℂ_[p]) :
-    (taylorVia ιₚ C.translatedY).subst (linearSeries c) ^ 2 +
-        MvPowerSeries.C (ιₚ C.a₁) * (taylorVia ιₚ C.translatedX).subst (linearSeries c) *
-          (taylorVia ιₚ C.translatedY).subst (linearSeries c) =
-      (taylorVia ιₚ C.translatedX).subst (linearSeries c) ^ 3 +
-        (taylorVia ιₚ C.translatedX).subst (linearSeries c) := by
-  simpa only [← PowerSeries.coe_substAlgHom (hasSubst_linearSeries c), map_add, map_mul, map_pow,
-    PowerSeries.C_eq_algebraMap, AlgHom.commutes, MvPowerSeries.c_eq_algebraMap] using
-    congrArg (PowerSeries.substAlgHom (hasSubst_linearSeries c)) (C.taylorVia_curve_eq ιₚ)
-
-/-- The equation `x' = 2 y + a₁ x`, read at a linear form: the partial derivative of `x(c z)` in
-the variable `z_j` is `c j` times `2 y(c z) + a₁ x(c z)`. -/
-lemma pderiv_translatedX_subst_linearSeries (c : X → ℂ_[p]) (j : X) :
-    pderiv j ((taylorVia ιₚ C.translatedX).subst (linearSeries c)) =
-      c j • (2 * (taylorVia ιₚ C.translatedY).subst (linearSeries c) +
-        MvPowerSeries.C (ιₚ C.a₁) * (taylorVia ιₚ C.translatedX).subst (linearSeries c)) := by
-  rw [pderiv_subst_linearSeries, derivative_taylorVia_translatedX]
-  simp only [← PowerSeries.coe_substAlgHom (hasSubst_linearSeries c), map_add, map_mul, map_ofNat,
-    PowerSeries.C_eq_algebraMap, AlgHom.commutes, MvPowerSeries.c_eq_algebraMap]
-
-/-- The equation `y' = 1 + 3 x² - a₁ y`, read at a linear form: the partial derivative of `y(c z)`
-in the variable `z_j` is `c j` times `1 + 3 x(c z)² - a₁ y(c z)`. -/
-lemma pderiv_translatedY_subst_linearSeries (c : X → ℂ_[p]) (j : X) :
-    pderiv j ((taylorVia ιₚ C.translatedY).subst (linearSeries c)) =
-      c j • (1 + 3 * (taylorVia ιₚ C.translatedX).subst (linearSeries c) ^ 2 -
-        MvPowerSeries.C (ιₚ C.a₁) * (taylorVia ιₚ C.translatedY).subst (linearSeries c)) := by
-  rw [pderiv_subst_linearSeries, derivative_taylorVia_translatedY]
-  simp only [← PowerSeries.coe_substAlgHom (hasSubst_linearSeries c), map_add, map_sub, map_mul,
-    map_pow, map_one, map_ofNat, PowerSeries.C_eq_algebraMap, AlgHom.commutes,
-    MvPowerSeries.c_eq_algebraMap]
+  rw [C.multiSeriesRing_eq_substSubring μ] at hH ⊢
+  exact exists_mul_eq_one_of_mem_substSubring
+    (fun i ↦ C.constantCoeff_translatedY_subst_linearSeries (μ i)) hH
+    (u := (isUnit_integer_iff_norm_eq_one (c := ⟨_, h_unit.le⟩).2 h_unit).unit) rfl
 
 variable {C}
 
@@ -601,46 +508,23 @@ hypothesis `PrimeSevenModEight d` says that `d` is a prime that is 7 modulo 8. -
 lemma subst_mem_multiSeriesRing (μ : I → X → ℂ_[p]) {v : PowerSeries ℂ_[p]}
     (hv : v ∈ C.integralSeriesRing) (i : I) :
     v.subst (linearSeries (μ i)) ∈ C.multiSeriesRing μ := by
-  -- If `v = g(y)` with `g` integral, then `v(μ i)` is `g(X i)` evaluated at the series `y(μ j)`.
-  obtain ⟨g, rfl⟩ : ∃ g : PowerSeries (valRingCp p),
-      v = PowerSeries.subst (taylorVia ιₚ C.translatedY) (seriesToCp g) :=
-    ((C.isSeriesGenerator_translatedY (p := p)).mem_iff v).1 hv
-  set ys : I → MvPowerSeries X ℂ_[p] :=
-    fun j ↦ (taylorVia ιₚ C.translatedY).subst (linearSeries (μ j))
-  have h_ys : HasSubst ys := C.hasSubst_translatedY_subst μ
-  have h_eval (f : PowerSeries ℂ_[p]) :
-      (f.subst (MvPowerSeries.X i : MvPowerSeries I ℂ_[p])).subst ys = f.subst (ys i) := by
-    rw [PowerSeries.subst_def, PowerSeries.subst_def,
-      subst_comp_subst_apply (PowerSeries.HasSubst.X i).const h_ys, subst_X h_ys]
-  have h_map : seriesToCp (PowerSeries.subst (MvPowerSeries.X i) g) =
-      PowerSeries.subst (MvPowerSeries.X i : MvPowerSeries I ℂ_[p]) (seriesToCp g) := by
-    rw [PowerSeries.map_subst (.X i), map_X]
-    rfl
-  refine C.mem_multiSeriesRing_iff.2 ⟨PowerSeries.subst (.X i) g, ?_⟩
-  rw [h_map, h_eval, PowerSeries.subst_comp_subst_apply
-    (.of_constantCoeff_zero' C.isSeriesGenerator_translatedY.constantCoeff_eq_zero)
-    (hasSubst_linearSeries (μ i))]
-
-omit [PadicPlace p] in
-/-- A series in two variables is determined by its image under `∂₀ - ∂₁` and its value at
-`z₀ = 0`. -/
-lemma eq_of_pderiv_sub_eq_of_rescale_eq {E F : MvPowerSeries (Fin 2) ℂ_[p]}
-    (h_deriv : E.pderiv 0 - E.pderiv 1 = F.pderiv 0 - F.pderiv 1)
-    (h_zero : E.rescale ![0, 1] = F.rescale ![0, 1]) : E = F := by
-  -- Compare the coefficients of `z ^ D` by induction on the exponent `D 0` of `z₀`.
-  ext D
-  induction hD : D 0 generalizing D with
-  | zero =>
-    simpa [coeff_rescale, Finsupp.prod_pow, hD] using congrArg (coeff D) h_zero
-  | succ n ih =>
-    -- In the coefficient of `h_deriv` at `D' = D - single 0 1` the terms of `∂₁` agree by `ih`.
-    set D' : Fin 2 →₀ ℕ := D - Finsupp.single 0 1 with hD'
-    have h_one : coeff (D' + Finsupp.single 1 1) E = coeff (D' + Finsupp.single 1 1) F :=
-      ih _ (by simp [hD', hD])
-    have h_add : D' + Finsupp.single 0 1 = D := tsub_add_cancel_of_le (by simp [hD])
-    simpa [coeff_pderiv, h_one, h_add, Nat.cast_add_one_ne_zero] using congrArg (coeff D') h_deriv
+  rw [C.multiSeriesRing_eq_substSubring μ]
+  exact powerSeries_subst_mem_substSubring (C.integralSeriesRing_eq_substSubring ▸ hv)
+    (hasSubst_linearSeries (μ i)) rfl
 
 variable (C)
+
+/-- The integral formal group law in the parameter `y = translatedY`, in two variables. -/
+lemma exists_translatedY_add [PrimeSevenModEight d] :
+    let y := taylorVia ιₚ C.translatedY
+    ∃ G : MvPowerSeries (Fin 2) (valRingCp p),
+      y.subst (MvPowerSeries.X (R := ℂ_[p]) (0 : Fin 2) + MvPowerSeries.X 1) =
+        (seriesToCp G).subst (fun i ↦ y.subst (MvPowerSeries.X i)) := by
+  obtain ⟨G, hG⟩ := (valRingCp p).subtype.exists_map_subst_eq_subst_add_of_cubic_series
+    ⟨ιₚ C.a₁, C.norm_a₁_le_one⟩ (C.constantCoeff_taylorVia_translatedX (p := p))
+    C.isSeriesGenerator_translatedY.constantCoeff_eq_zero (C.taylorVia_curve_eq ιₚ)
+    (C.derivative_taylorVia_translatedY ιₚ)
+  exact ⟨G, hG.symm.trans (congrArg (seriesToCp G).subst (by funext i; fin_cases i <;> rfl))⟩
 
 /-- Let `d` be a prime that is 7 modulo 8 and `ιₚ : ℂ → ℂ_[p]` a `p`-adic place. Let `y(z)` be the
 Taylor series at `0` of `translatedY`, `y(z) = ½(℘′(z + t) − a₁x(z))` with `x(z) = ℘(z + t) − ℘(t)`,
@@ -651,59 +535,13 @@ the integrality of the formal group law of a Weierstrass curve (Silverman, The A
 Elliptic Curves, IV.1 and IV.2) for the cubic of `C`, proved by Euler's addition formula. -/
 lemma translatedY_add_mem_multiSeriesRing [PrimeSevenModEight d] :
     (taylorVia ιₚ C.translatedY).subst (linearSeries 1) ∈ C.multiSeriesRing !![1, 0; 0, 1] := by
-  -- Euler's formula gives an element of the ring. It equals `y(z₀ + z₁)`, because both series are
-  -- killed by `∂₀ - ∂₁` and equal `y(z₁)` at `z₀ = 0`.
-  let μ : Fin 2 → Fin 2 → ℂ_[p] := !![1, 0; 0, 1]
-  let x (i : Fin 2) : MvPowerSeries (Fin 2) ℂ_[p] :=
-    (taylorVia ιₚ C.translatedX).subst (linearSeries (μ i))
-  let y (i : Fin 2) : MvPowerSeries (Fin 2) ℂ_[p] :=
-    (taylorVia ιₚ C.translatedY).subst (linearSeries (μ i))
-  let a : MvPowerSeries (Fin 2) ℂ_[p] := .C (ιₚ C.a₁)
-  have hx (i : Fin 2) : x i ∈ C.multiSeriesRing μ :=
-    subst_mem_multiSeriesRing μ C.taylorVia_translatedX_mem_integralSeriesRing i
-  have hy (i : Fin 2) : y i ∈ C.multiSeriesRing μ :=
-    subst_mem_multiSeriesRing μ C.isSeriesGenerator_translatedY.generator_mem i
-  have hx_zero := C.constantCoeff_taylorVia_translatedX (p := p)
-  -- `1 - x₀ x₁` has constant term `1`, so it has an inverse `u` in the ring.
-  obtain ⟨u, hu, h_inv⟩ : ∃ u ∈ C.multiSeriesRing μ, (1 - x 0 * x 1) * u = 1 := by
-    refine C.exists_mul_eq_one_of_mem_multiSeriesRing (sub_mem (one_mem _) (mul_mem (hx 0) (hx 1)))
-      ?_
-    simp [x, PowerSeries.constantCoeff_subst_eq_zero (constantCoeff_linearSeries (μ 0)) _ hx_zero]
-  suffices h : (taylorVia ιₚ C.translatedY).subst (linearSeries 1) =
-      eulerAddition a (x 0) (y 0) (x 1) (y 1) u by
-    rw [h]
-    exact eulerAddition_mem (C.C_mem_multiSeriesRing C.norm_a₁_le_one)
-      (hx 0) (hy 0) (hx 1) (hy 1) hu
-  -- The equation of the cubic and the differential equations of `x` and `y`, in each variable.
-  have h_curve (i : Fin 2) : y i ^ 2 + a * x i * y i = x i ^ 3 + x i :=
-    C.taylorVia_curve_eq_subst_linearSeries (μ i)
-  have hx_deriv (i j : Fin 2) : pderiv j (x i) = μ i j • (2 * y i + a * x i) :=
-    C.pderiv_translatedX_subst_linearSeries (μ i) j
-  have hy_deriv (i j : Fin 2) : pderiv j (y i) = μ i j • (1 + 3 * x i ^ 2 - a * y i) :=
-    C.pderiv_translatedY_subst_linearSeries (μ i) j
-  refine eq_of_pderiv_sub_eq_of_rescale_eq ?_ ?_
-  · -- Under `∂₀ - ∂₁` the two points move in opposite directions along the vector field.
-    let D : Derivation ℂ_[p] (MvPowerSeries (Fin 2) ℂ_[p]) (MvPowerSeries (Fin 2) ℂ_[p]) :=
-      pderiv 0 - pderiv 1
-    have hDx₀ : D (x 0) = 2 * y 0 + a * x 0 := by simp [D, hx_deriv, μ]
-    have hDy₀ : D (y 0) = 1 + 3 * x 0 ^ 2 - a * y 0 := by simp [D, hy_deriv, μ]
-    have hDx₁ : D (x 1) = -(2 * y 1 + a * x 1) := by simp [D, hx_deriv, μ]
-    have hDy₁ : D (y 1) = -(1 + 3 * x 1 ^ 2 - a * y 1) := by simp [D, hy_deriv, μ]
-    have h_euler : D (eulerAddition a (x 0) (y 0) (x 1) (y 1) u) = 0 :=
-      derivation_eulerAddition D (h_curve 0) (h_curve 1) (by rwa [mul_comm])
-        (by simp [D, a, pderiv_C]) hDx₀ hDy₀ hDx₁ hDy₁
-    rw [← sub_apply (pderiv 0) (pderiv 1) (eulerAddition ..), h_euler]
-    simp [pderiv_subst_linearSeries]
-  · -- At `z₀ = 0` both `x₀` and `y₀` vanish.
-    have h_kill {g : PowerSeries ℂ_[p]} (hg : g.constantCoeff = 0) :
-        rescale ![0, 1] (g.subst (linearSeries (μ 0))) = 0 := by
-      rw [rescale_subst_linearSeries_eq_mul, show linearSeries (![0, 1] * μ 0) = 0 by
-        simp [linearSeries, μ], PowerSeries.subst_zero_of_constantCoeff_zero hg]
-    have h_keep : ![0, 1] * μ 1 = ![0, 1] * 1 := by simp [funext_iff, Fin.forall_fin_two, μ]
-    simp only [eulerAddition, map_add, map_sub, map_mul, map_pow, map_one, x, y, h_kill hx_zero,
-      h_kill C.isSeriesGenerator_translatedY.constantCoeff_eq_zero,
-      rescale_subst_linearSeries_eq_mul, h_keep]
-    ring
+  obtain ⟨G, hG⟩ := C.exists_translatedY_add (p := p)
+  have h_args (i : Fin 2) : linearSeries (!![1, 0; 0, 1] i : Fin 2 → ℂ_[p]) =
+      MvPowerSeries.X i := by
+    fin_cases i <;> simp [linearSeries, Fin.sum_univ_two]
+  refine C.mem_multiSeriesRing_iff.2 ⟨G, ?_⟩
+  simp only [h_args]
+  simpa [linearSeries, Fin.sum_univ_two] using hG.symm
 
 end CMLattice
 

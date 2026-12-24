@@ -1,7 +1,7 @@
 module
 
-import Mathlib.Algebra.Polynomial.Reverse
-import Mathlib.LinearAlgebra.PiTensorProduct.Finite
+import TauCeti.Algebra.Polynomial.Eval.MulPow
+import TauCeti.RingTheory.IntegralClosure.IsIntegral.Units
 public import Lib.Adelic.AutomorphicForms.PAdicGauge
 public import Lib.General.LinearAlgebra.BlockEmbeddings
 public import Lib.Weil.DualPair.KernelDecay
@@ -68,29 +68,46 @@ lemma Rows.prod_places_le_iff {w : FinPlace E} :
     ∏ i : ι, (u i).asIdeal ≤ w.asIdeal ↔ ∃ i : ι, u i = w := by
   simp [prod_le, IsMaximal.eq_iff_le, ne_top, (u _).ext_iff]
 
-variable [IsCMField E] (S : LevelPlaces E)
+variable [IsCMField E]
+
+/-- The modulus `M ^ c`, where `M` is the product of finitely many places `u i`, none conjugate to
+itself or to another. -/
+noncomputable def placesPowModulus {ι : Type} [Fintype ι] (u : ι → FinPlace E)
+    (h_conj : ∀ i j, star (u i) ≠ u j) (c : ℕ) : Modulus E where
+  ideal := (∏ i : ι, (u i).asIdeal) ^ c
+  ne_bot := by simp [← absNorm_eq_zero_iff, prod_eq_zero_iff]
+  not_le_star := fun w hw hw' ↦ by
+    obtain ⟨i, hi⟩ := prod_places_le_iff.1 (w.isPrime.le_of_pow_le hw)
+    obtain ⟨j, hj⟩ := prod_places_le_iff.1 ((star w).isPrime.le_of_pow_le hw')
+    exact h_conj i j (by rw [hi, hj])
+
+variable (S : LevelPlaces E)
 
 /-- The modulus M^c·Q if b is true and M^c otherwise, with M and Q the products of the places
 `New.LevelPlaces.chosenPlace` and `New.LevelPlaces.twistPlace` of S. -/
-noncomputable def LevelPlaces.levelModulus (c : ℕ) (b := true) : Modulus E where
-  ideal :=
-    (∏ i : S.ChosenIndex, (S.chosenPlace i).asIdeal) ^ c *
-      if b then ∏ i : S.TwistIndex, (S.twistPlace i).asIdeal else 1
-  ne_bot := by simp [← absNorm_eq_zero_iff, prod_eq_zero_iff, ite_eq_iff]
-  not_le_star := by
-    -- A place that divides the modulus is a chosen place or a twist place, and none of these is
-    -- conjugate to itself or to another.
-    obtain ⟨-, h_conj⟩ := S.apart
-    have h_place : ∀ w : FinPlace E,
+noncomputable def LevelPlaces.levelModulus (c : ℕ) (b := true) : Modulus E :=
+  -- Use `Bool.casesOn` rather than `if b` so `b = false` ι-reduces directly to `placesPowModulus`
+  -- without unifying the dead `true` branch.
+  b.casesOn (placesPowModulus S.chosenPlace (fun i j ↦ S.apart.star_ne (.inl i) (.inl j)) c)
+    { ideal :=
         (∏ i : S.ChosenIndex, (S.chosenPlace i).asIdeal) ^ c *
-          (if b then ∏ i : S.TwistIndex, (S.twistPlace i).asIdeal else 1) ≤ w.asIdeal →
-          ∃ i : S.ChosenIndex ⊕ S.TwistIndex, (S.chosenPlace ⊕ᵥ S.twistPlace) i = w := fun w hw ↦ by
-      rw [Sum.exists]
-      exact (w.isPrime.mul_le.1 hw).imp (fun h ↦ prod_places_le_iff.1 (w.isPrime.le_of_pow_le h))
-        fun h ↦ prod_places_le_iff.1 (by cases b <;> simp_all [w.isPrime.ne_top])
-    intro w hw hw'
-    obtain ⟨⟨i, hi⟩, ⟨j, hj⟩⟩ := And.intro (h_place w hw) (h_place (star w) hw')
-    exact h_conj i j (by rw [hi, hj])
+          ∏ i : S.TwistIndex, (S.twistPlace i).asIdeal
+      ne_bot := by simp [← absNorm_eq_zero_iff, prod_eq_zero_iff]
+      not_le_star := by
+        -- A place that divides the modulus is a chosen place or a twist place, and none of these is
+        -- conjugate to itself or to another.
+        obtain ⟨-, h_conj⟩ := S.apart
+        have h_place : ∀ w : FinPlace E,
+            (∏ i : S.ChosenIndex, (S.chosenPlace i).asIdeal) ^ c *
+              ∏ i : S.TwistIndex, (S.twistPlace i).asIdeal ≤ w.asIdeal →
+              ∃ i : S.ChosenIndex ⊕ S.TwistIndex,
+                (S.chosenPlace ⊕ᵥ S.twistPlace) i = w := fun w hw ↦ by
+          rw [Sum.exists]
+          exact (w.isPrime.mul_le.1 hw).imp
+            (fun h ↦ prod_places_le_iff.1 (w.isPrime.le_of_pow_le h)) prod_places_le_iff.1
+        intro w hw hw'
+        obtain ⟨⟨i, hi⟩, ⟨j, hj⟩⟩ := And.intro (h_place w hw) (h_place (star w) hw')
+        exact h_conj i j (by rw [hi, hj]) }
 
 /-- The modulus M·Q is the product of the chosen places and the twist places of S. -/
 lemma LevelPlaces.ideal_levelModulus_one :
@@ -100,8 +117,8 @@ lemma LevelPlaces.ideal_levelModulus_one :
 
 /-- The modulus M is the product of the chosen places of S. -/
 lemma LevelPlaces.ideal_levelModulus_one_false :
-    (S.levelModulus 1 false).ideal = ∏ i : S.ChosenIndex, (S.chosenPlace i).asIdeal := by
-  simp [LevelPlaces.levelModulus]
+    (S.levelModulus 1 false).ideal = ∏ i : S.ChosenIndex, (S.chosenPlace i).asIdeal :=
+  pow_one _
 
 variable {S}
 
@@ -128,7 +145,9 @@ lemma Modulus.mem_places_of_ideal_eq_prod {𝔪 : Modulus E}
     (h𝔪 : 𝔪.ideal = ∏ i : ι, (u i).asIdeal) (i : ι) : u i ∈ 𝔪.places :=
   h𝔪.trans_le (prod_places_le_iff.2 ⟨i, rfl⟩)
 
-/-- Residues at the distinct prime factors determine a class modulo their product. -/
+/-- If the ideal of `𝔪` is the product of the distinct primes `u i`, then two elements of
+`𝔪.ResidueRing` are equal if and only if their reductions along `modulusResidue` agree at every
+`u i`. -/
 lemma Modulus.eq_iff_modulusResidue_eq {𝔪 : Modulus E} (hu : u.Injective)
     (h𝔪 : 𝔪.ideal = ∏ i : ι, (u i).asIdeal) {x y : 𝔪.ResidueRing} :
     x = y ↔ ∀ i, modulusResidue 𝔪 (mem_places_of_ideal_eq_prod h𝔪 i) x =
@@ -181,7 +200,7 @@ omit [DecidableEq n] [DecidableEq n'] in
 `w i` on matrices integral there, `0` elsewhere) is the lift `New.Modulus.liftFn` to adelic vectors
 of the function that sends a matrix `T` modulo `𝔪` to `f` of the reductions `modulusResidue` of `T`
 at the `w i`; `vecToMatrix` reads a vector indexed by `n' × n` as a matrix. -/
-lemma Rows.liftFn_eq_residueDatum {𝔪 : Modulus E} (h_places : places 𝔪 = range w)
+lemma Rows.liftFn_eq_residueDatum (h_places : places 𝔪 = range w)
     (f : ((i : ι) → Matrix n' n (ResField (w i))) → ℂ) :
     𝔪.liftFn
         ((fun T : Matrix n' n 𝔪.ResidueRing ↦
@@ -227,18 +246,20 @@ open Space stdLattice Ideal
 
 variable {n n' E : Type} [Field E] [CMType E] {ι : Type*} [Fintype ι] {w : ι → FinPlace E}
   (f : ((i : ι) → Matrix n' n (ResField (w i))) → ℂ) [Fintype n] [DecidableEq n] [Fintype n']
-  [DecidableEq n'] {x : n' × n → 𝔸f E} {𝔪 : Modulus E} [WeilData E] {s : n → ℤˣ} {s' : n' → ℤˣ}
-  (V : Space E n s) (V' : Space E n' s')
+  [DecidableEq n'] {x : n' × n → 𝔸f E} {𝔪 : Modulus E}
 
-omit [WeilData E] in
+omit [DecidableEq n] [DecidableEq n'] in
 /-- If no `w i` is conjugate to a `w j`, then `New.residueDatum w f` (`f` of the reductions at the
 `w i` on matrices integral there, `0` elsewhere) is Schwartz–Bruhat at the places `w i`: it depends
 only on the components there and, as a function of these, is locally constant of compact support. -/
 lemma isSchwartzBruhat_residueDatum (hw : ∀ i j : ι, star (w i) ≠ w j) :
     IsSchwartzBruhat (range w) (residueDatum w f) := by
+  classical
   obtain ⟨𝔪, h𝔪, -⟩ := exists_modulus_places_eq hw
   rw [← h𝔪, ← liftFn_eq_residueDatum h𝔪 f]
   exact isSchwartzBruhat_liftFn 𝔪 _
+
+variable [WeilData E] {s : n → ℤˣ} {s' : n' → ℤˣ} (V : Space E n s) (V' : Space E n' s')
 
 /-- The datum `New.modDatum` of a function `Ψ` on matrices modulo `𝔪` with the Gaussian
 `Fock.vacVector` as real part is what the operator `schrodingerOp` of the lift of `Ψ` (`vecToMatrix`
@@ -258,19 +279,18 @@ lemma modDatum_vacVector (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ) :
   -- vacuum.
   simp [modDatum, integrated_schrodingerOp]
 
-/-- Let the ideal of the modulus `𝔪` be `(star g)`, and let `x` be a finite adelic vector of
-`V.hom V' = Hom(V, V')` with `g x` in `Ô E` (integral). Apply the Heisenberg operator `ϱ` of
-`New.finVec x` (finite part `α x`, where `α` is the finite idele of the Weil data; real part zero)
-to the vacuum `vacElem`. The result is `∑_T New.stdLattice.selfDualAddChar E (z T) • New.modDatum V
-V' 𝔪 (Pi.single T 1) Fock.vacVector` for some `z`, where `T` runs over the matrices modulo `𝔪`, and
-each datum has real part the Gaussian `Fock.vacVector`, equals the lift of the indicator of `T` at
-the places dividing `𝔪`, and equals the vacuum elsewhere. -/
-lemma exists_rho_finVec_vacElem_eq_sum_modDatum {g : 𝓞 E} (h_ideal : 𝔪.ideal = span {star g})
-    (hx : ∀ i : n' × n, algebraMap E (𝔸f E) g * x i ∈ Ô E) :
-    ∃ z : Matrix n' n 𝔪.ResidueRing → 𝔸f E,
+/-- Under the hypotheses of `exists_rho_finVec_vacElem_eq_sum_modDatum`, there exist `y` and an
+integral vector `u : n' × n → Ô E` such that translating the vacuum by `finVec x` equals
+`semichar y • selfDualAddChar E (half * star y ⬝ᵥ x)` times the Schrödinger operator of the lifted
+character `r ↦ 𝔪.primAddChar (r ⬝ᵥ 𝔪.reduction ∘ u)` applied to the vacuum. -/
+private lemma exists_rho_finVec_vacElem_eq_schrodingerOp {g : 𝓞 E}
+    (h_ideal : 𝔪.ideal = span {star g}) (hx : ∀ i : n' × n, algebraMap E (𝔸f E) g * x i ∈ Ô E) :
+    ∃ (y : n' × n → 𝔸f E) (u : n' × n → Ô E),
       (V.hom V').ϱ (finVec x) (Space.vacElem (V.hom V')) =
-        ∑ T : Matrix n' n 𝔪.ResidueRing,
-          selfDualAddChar E (z T) • modDatum V V' 𝔪 (Pi.single T 1) Fock.vacVector := by
+        semichar y • selfDualAddChar E (half * star y ⬝ᵥ x) •
+          schrodingerOp (V.hom V') 𝔪.places
+            (𝔪.liftFn fun r ↦ 𝔪.primAddChar (r ⬝ᵥ 𝔪.reduction ∘ u))
+            (Space.vacElem (V.hom V')) := by
   -- `x` differs by a lattice vector `y` from its part above the conjugates of the places of `𝔪`.
   -- The operator `finHeisenbergOp y` fixes the vacuum, and the translate of the vacuum by that part
   -- is the datum of an additive character modulo `𝔪` (`schrodingerOp_char_eq_translate_projOn`).
@@ -290,18 +310,30 @@ lemma exists_rho_finVec_vacElem_eq_sum_modDatum {g : 𝓞 E} (h_ideal : 𝔪.ide
     h_ker_mul q ⟨𝔪.generator, 𝔪.generator_spec.1⟩ (by simp [generator_spec])⟩
   have h_part : x + y = star (idem 𝔪.places • 𝔪.generator⁻¹.val • Subtype.val ∘ u) := by
     ext; simp [y, u]
-  -- The translate is a multiple of the operator of that character applied to the vacuum.
   let W := V.hom V'
-  have h_translate : W.ϱ (finVec x) W.vacElem =
-      semichar y • selfDualAddChar E (half * star y ⬝ᵥ x) •
-        schrodingerOp W 𝔪.places (𝔪.liftFn fun r ↦ 𝔪.primAddChar (r ⬝ᵥ 𝔪.reduction ∘ u))
-          W.vacElem := calc
+  refine ⟨y, u, ?_⟩
+  calc W.ϱ (finVec x) W.vacElem
     _ = semichar y • W.ϱ (finVec x) (W.ϱ (finVec y) W.vacElem) := by
       conv_lhs => rw [← finHeisenbergOp_vacElem hy]
       simp [W, finHeisenbergOp]
     _ = semichar y • selfDualAddChar E (half * star y ⬝ᵥ x) • W.ϱ (finVec (x + y)) W.vacElem := by
       rw [rho_finVec_rho_finVec]
     _ = _ := by rw [schrodingerOp_char_eq_translate_projOn, projOn_vacElem, h_part]
+
+/-- Let the ideal of the modulus `𝔪` be `(star g)`, and let `x` be a finite adelic vector of
+`V.hom V' = Hom(V, V')` with `g x` in `Ô E` (integral). Apply the Heisenberg operator `ϱ` of
+`New.finVec x` (finite part `α x`, where `α` is the finite idele of the Weil data; real part zero)
+to the vacuum `vacElem`. The result is `∑_T New.stdLattice.selfDualAddChar E (z T) • New.modDatum V
+V' 𝔪 (Pi.single T 1) Fock.vacVector` for some `z`, where `T` runs over the matrices modulo `𝔪`, and
+each datum has real part the Gaussian `Fock.vacVector`, equals the lift of the indicator of `T` at
+the places dividing `𝔪`, and equals the vacuum elsewhere. -/
+lemma exists_rho_finVec_vacElem_eq_sum_modDatum {g : 𝓞 E} (h_ideal : 𝔪.ideal = span {star g})
+    (hx : ∀ i : n' × n, algebraMap E (𝔸f E) g * x i ∈ Ô E) :
+    ∃ z : Matrix n' n 𝔪.ResidueRing → 𝔸f E,
+      (V.hom V').ϱ (finVec x) (Space.vacElem (V.hom V')) =
+        ∑ T : Matrix n' n 𝔪.ResidueRing,
+          selfDualAddChar E (z T) • modDatum V V' 𝔪 (Pi.single T 1) Fock.vacVector := by
+  obtain ⟨y, u, h_translate⟩ := exists_rho_finVec_vacElem_eq_schrodingerOp V V' h_ideal hx
   have h_lift : (fun r : n' × n → 𝔪.ResidueRing ↦ 𝔪.primAddChar (r ⬝ᵥ 𝔪.reduction ∘ u)) =
     (fun T ↦ 𝔪.primAddChar (matrixToVec T ⬝ᵥ 𝔪.reduction ∘ u)) ∘ vecToMatrix := rfl
   rw [h_translate, h_lift, ← modDatum_vacVector, modDatum_eq_sum]
@@ -325,19 +357,14 @@ end New
 
 section PositiveDegreeDescent
 
-open Polynomial Finset Ideal Quotient PiTensorProduct
+open Polynomial
 
 /-- A unit in a finite commutative algebra satisfies a polynomial relation with constant
 coefficient `1`: reverse a monic relation for its inverse. -/
 lemma New.exists_annihilating_polynomial_of_isUnit {K B : Type*} [CommRing K] [CommRing B]
     [Algebra K B] [Module.Finite K B] (y : B) (hy : IsUnit y) :
-    ∃ p : K[X], p.coeff 0 = 1 ∧ aeval y p = 0 := by
-  obtain ⟨u, rfl⟩ := hy
-  obtain ⟨p, hp, hzero⟩ := Algebra.IsIntegral.isIntegral (R := K) (↑u⁻¹ : B)
-  refine ⟨p.reverse, by simpa using hp.leadingCoeff, ?_⟩
-  let : Invertible (↑u⁻¹ : B) := u⁻¹.invertible
-  simpa only [invOf_units, Units.val_inv_eq_inv_val, inv_inv, aeval_def] using
-    (Polynomial.eval₂_reverse_eq_zero_iff (algebraMap K B) (↑u⁻¹ : B) p).2 hzero
+    ∃ p : K[X], p.coeff 0 = 1 ∧ aeval y p = 0 :=
+  hy.exists_coeff_zero_eq_one_and_aeval_eq_zero (Algebra.IsIntegral.isIntegral (R := K) _)
 
 /-- Let `K` be a commutative ring, let `S`, `T` lie in a `K`-algebra `Z`, and let `α i`, `a i`
 be scalars with each `a i` invertible. If `∏ (T - a i) = 0`, and
@@ -346,50 +373,8 @@ lemma New.GaloisRep.aeval_prod_eq_zero_of_mul_pow {K Z : Type*} {n : ℕ} [CommR
     [Algebra K Z] {α a : Fin n → K} (S T : Z) (hT : aeval T (∏ i : Fin n, (X - C (a i))) = 0)
     (ha : ∀ i : Fin n, IsUnit (a i))
     (hST : ∀ k > (0 : ℕ), aeval (S * T ^ k) (∏ i : Fin n, (X - C (α i * a i ^ k))) = 0) :
-    aeval S (∏ i : Fin n, (X - C (α i))) = 0 := by
-  -- Work in the `n`-th tensor power of `R = K[X] / (q)`, one factor for each index `i`.
-  set q : K[X] := ∏ i, (X - C (a i))
-  let R : Type _ := K[X] ⧸ span {q}
-  have : Module.Finite K R := (monic_prod_X_sub_C a univ).finite_quotient
-  -- The class `ξ` of `X` is a unit of `R`, as it divides `q - q(0)` and `q(0)` is a unit.
-  let ξ : R := Ideal.Quotient.mk (span {q}) X
-  have hX : IsUnit ξ := by
-    refine isUnit_of_dvd_unit (map_dvd _ q.X_dvd_sub_C) ?_
-    have hq0 : IsUnit (q.coeff 0) := by
-      simpa [q, coeff_zero_prod] using (IsUnit.prod_univ_iff.mpr fun i : Fin n ↦ (ha i).neg)
-    have hq : Ideal.Quotient.mk (span {q}) q = 0 := Ideal.Quotient.mk_singleton_self q
-    rw [map_sub, hq, zero_sub]
-    exact ((hq0.map C).map (Ideal.Quotient.mk (span {q}))).neg
-  -- So `y = X ⊗ ⋯ ⊗ X` is a unit of a finite algebra: `p(y) = 0` for some `p` with `p(0) = 1`.
-  let y : PiTensorProduct K fun _ : Fin n ↦ R := tprodMonoidHom K (Pi.constRingHom (Fin n) R ξ)
-  have hy : IsUnit y := (hX.map (Pi.constRingHom (Fin n) R)).map (tprodMonoidHom K)
-  obtain ⟨p, hp0, hp⟩ : ∃ p : K[X], p.coeff 0 = 1 ∧ aeval y p = 0 :=
-    New.exists_annihilating_polynomial_of_isUnit y hy
-  -- `ev i` sends `X` to `(T, a i)`; it is well defined on `R` as `q(T) = 0` and `q(a i) = 0`.
-  have h_vanish (i : Fin n) (r : K[X]) (hr : r ∈ span {q}) : aeval (T, a i) r = 0 :=
-    aeval_eq_zero_of_dvd_aeval_eq_zero (mem_span_singleton.1 hr) <| by
-      simp [aeval_prod_apply, hT, q, prod_eq_zero (mem_univ i)]
-  let ev (i : Fin n) : R →ₐ[K] Z × K := liftₐ (span {q}) (aeval (T, a i)) (h_vanish i)
-  have hev (i : Fin n) : ev i ξ = (T, a i) := aeval_X (T, a i)
-  -- `L i` multiplies `ev i r` by `(S, -α i)` and adds the two components in `Z`.
-  let L (i : Fin n) : R →ₗ[K] Z :=
-    LinearMap.coprod LinearMap.id (Algebra.linearMap K Z) ∘ₗ
-      LinearMap.mulLeft K (S, -α i) ∘ₗ (ev i).toLinearMap
-  have hL (i : Fin n) (k : ℕ) : L i (ξ ^ k) = S * T ^ k - algebraMap K Z (α i * a i ^ k) := by
-    simp [L, hev, sub_eq_add_neg]
-  -- The product of the `L i` sends `y ^ k` to `∏ (S * T ^ k - α i * a i ^ k)`, which is zero for
-  -- `k > 0`; in the image of `p(y) = 0` only `p(0) • ∏ (S - α i)` is left.
-  have h_image (k : ℕ) : lift (MultilinearMap.mkPiAlgebraFin K n Z) (map L (y ^ k)) =
-      aeval (S * T ^ k) (∏ i : Fin n, (X - C (α i * a i ^ k))) := by
-    simp_rw [y, ← map_pow]
-    simp [hL, ← List.prod_ofFn, map_list_prod, Function.comp_def]
-  have h_smul : p.coeff 0 • aeval S (∏ i : Fin n, (X - C (α i))) = 0 := calc
-    _ = lift (MultilinearMap.mkPiAlgebraFin K n Z) (map L (aeval y p)) := by
-      rw [aeval_eq_sum_range (p := p) y, sum_range_succ']
-      simp only [map_add, map_sum, map_smul, h_image, hST _ (Nat.succ_pos _)]
-      simp
-    _ = 0 := by simp [hp]
-  simpa [hp0] using h_smul
+    aeval S (∏ i : Fin n, (X - C (α i))) = 0 :=
+  aeval_prod_X_sub_C_eq_zero_of_mul_pow hT (fun i _ ↦ ha i) (Filter.eventually_atTop.2 ⟨1, hST⟩)
 
 /-- Let `g : K →+* A` be a ring map from a commutative ring `K`, let `S`, `T` in `A` commute
 with the image of `g`, and let `α i`, `a i` in `K` with each `a i` invertible. If
@@ -400,20 +385,8 @@ lemma New.GaloisRep.eval₂_prod_eq_zero_of_mul_pow {K A : Type*} {n : ℕ} [Com
     (hT_comm : ∀ c : K, Commute (g c) T) (hT : (∏ i : Fin n, (X - C (a i))).eval₂ g T = 0)
     (ha : ∀ i : Fin n, IsUnit (a i))
     (hST : ∀ k > (0 : ℕ), (∏ i : Fin n, (X - C (α i * a i ^ k))).eval₂ g (S * T ^ k) = 0) :
-    (∏ i : Fin n, (X - C (α i))).eval₂ g S = 0 := by
-  -- The centralizer `Z` of the image of `g` contains `S` and `T`. It is a `K`-algebra, in which
-  -- `eval₂ g` is `aeval`.
-  let Z : Subring A := Subring.centralizer (Set.range g)
-  let S' : Z := ⟨S, Subring.mem_centralizer_iff.2 (Set.forall_mem_range.2 hS_comm)⟩
-  let T' : Z := ⟨T, Subring.mem_centralizer_iff.2 (Set.forall_mem_range.2 hT_comm)⟩
-  have h_mem (x : K) : g x ∈ Z := by
-    simp +contextual [Z, Subring.mem_centralizer_iff, ← map_mul, mul_comm]
-  let : Algebra K Z := (g.codRestrict Z h_mem).toAlgebra' fun c x ↦
-    Subtype.ext (Subring.mem_centralizer_iff.1 x.property (g c) (Set.mem_range_self c))
-  have h_eval (P : K[X]) (x : Z) : eval₂ g x P = 0 ↔ aeval x P = 0 := by
-    have h_coe : (aeval x P : A) = eval₂ g x P := hom_eval₂ P _ Z.subtype x
-    rw [← h_coe, ZeroMemClass.coe_eq_zero]
-  exact (h_eval _ S').2 <| aeval_prod_eq_zero_of_mul_pow S' T' ((h_eval _ T').1 hT) ha
-    fun k hk ↦ (h_eval _ (S' * T' ^ k)).1 (hST k hk)
+    (∏ i : Fin n, (X - C (α i))).eval₂ g S = 0 :=
+  eval₂_prod_X_sub_C_eq_zero_of_mul_pow hS_comm hT_comm hT (fun i _ ↦ ha i)
+    (Filter.eventually_atTop.2 ⟨1, hST⟩)
 
 end PositiveDegreeDescent

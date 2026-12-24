@@ -49,6 +49,7 @@ namespace New.Filling
 
 open NumberField MeasureTheory Matrix ENNReal Fintype Floors FloorGroups Function
   ComplexOrder SemilocalField Measure Filter Complex Set
+open Units (unitOrOne)
 
 variable {E : Type} [Field E] [CMType E] {𝔰 : Shape}
 
@@ -82,8 +83,7 @@ lemma finite_boundedNonzeroIntegers : S.boundedNonzeroIntegers.Finite := by
   refine (Embeddings.finite_of_norm_le E ℂ √(S.b ^ (270 * 𝔰.n ^ 2))).subset ?_
   rintro δ ⟨-, h_int, h_le⟩
   refine ⟨h_int, fun φ ↦ Real.le_sqrt_of_sq_le ?_⟩
-  rw [← InfinitePlace.apply, ← mk_Φ (InfinitePlace.mk φ), InfinitePlace.apply]
-  exact h_le _
+  simpa only [PlaceEmbedding.norm_mk_eq] using h_le (.mk φ)
 
 /-- There are finitely many quotients of two elements of `boundedNonzeroIntegers`. -/
 lemma finite_quotient_boundedNonzeroIntegers :
@@ -115,14 +115,12 @@ class IsFillingData [P : IntegralPlace (LocProd T)]
   levelUnit_eq : F.levelUnit = S.ideleM.map (evalPlaces T)
 
 /-- A finite adele is integral off T for all sufficiently large finite sets T of finite places. -/
-lemma eventually_mem_integralOff (a : 𝔸f E) :
+lemma eventually_mem_integralOff {E : Type} [Field E] [NumberField E] (a : 𝔸f E) :
     ∀ᶠ T : Finset (FinPlace E) in Filter.atTop, a ∈ integralOff T := by
   -- It suffices that `T` contain the finitely many places where `a` is not integral.
-  have h_fin : {w : FinPlace E | a w ∉ LocInt w}.Finite := a.property
-  filter_upwards [eventually_ge_atTop h_fin.toFinset] with T hT
-  have h_int (w : FinPlace E) (hw : w ∉ T) : a w ∈ LocInt w :=
-    by_contra fun h_not ↦ hw (hT (h_fin.mem_toFinset.2 h_not))
-  simpa [integralOff] using h_int
+  obtain ⟨S, hS⟩ := IsDedekindDomain.FiniteAdeleRing.exists_finset_mem_sIntegralAdeles a
+  exact (eventually_ge_atTop S).mono fun _ hT ↦
+    IsDedekindDomain.FiniteAdeleRing.sIntegralAdeles_mono (𝓞 E) E (Finset.coe_subset.mpr hT) hS
 
 /-- For a finite set `T₀` of nonzero elements of `E` there is a finite set `T` of places, stable
 under conjugation, off which the elements of `T₀` are units and the following are integral: the
@@ -131,7 +129,7 @@ number `S.N`. Here `ratIntegralOff T` is the ring of `T`-integers of `E`. -/
 theorem exists_places_integralOff (T₀ : Finset Eˣ) :
     ∃ T : Finset (FinPlace E),
       T.StarStable ∧
-      (∀ t ∈ T₀, t.val ∈ ratIntegralOff T ∧ t⁻¹.val ∈ ratIntegralOff T) ∧
+      (∀ t ∈ T₀, t ∈ (T : Set (FinPlace E)).unit E) ∧
       Fact (S.ideleM⁻¹.val ∈ integralOff T) ∧
       S.latticeBasis ∈ intGL 𝔰.BesselIndex (integralOff T) ∧
       (S.N : E)⁻¹ ∈ ratIntegralOff T := by
@@ -147,15 +145,16 @@ theorem exists_places_integralOff (T₀ : Finset Eˣ) :
       exact Finset.mem_union_left _ hv
   -- The other conditions ask finitely many adeles to be integral off `T`.
   refine (h_star.and_eventually ?_).exists
-  simp [mem_intGL, eventually_mem_integralOff, fact_iff, -eventually_atTop, -Sum.forall]
+  simp [mem_unit_iff_ratIntegralOff, mem_intGL, eventually_mem_integralOff, fact_iff,
+    -eventually_atTop, -Sum.forall]
 
 end
 
-variable [WeilData E] {S : Filling E 𝔰} {T : Finset (FinPlace E)} [T.StarStable] {x : S.GFin}
+variable {S : Filling E 𝔰} {T : Finset (FinPlace E)}
 
 section
 
-omit [WeilData E]
+variable [T.StarStable] {x : S.GFin}
 
 /-- Let `w_p = weylElem 𝔰.ϱ p` be the Weyl element with `e_a ↦ p_a e*_a` and `e*_a ↦ e_a / p̄_a` on
 the `𝔰.ϱ` hyperbolic pairs of the hermitian space of `S`. At an infinite place `v` with chosen
@@ -171,7 +170,7 @@ lemma ratToInf_weylElem (p : ℕ → Eˣ) (v : InfinitePlace E) :
   simp only [ratToInf_apply, weylElem, weylOn, Matrix.of_apply, Units.isUnit, and_true, and_self]
   rcases j with a | (a | a) | a
   all_goals
-    simp [BesselIndex.level, basisScale, frameScaleSq, unitOrOne, two_mul,
+    simp [BesselIndex.level, basisScale, frameScaleSq, two_mul,
       pow_add, Nat.add_sub_assoc, Nat.Prime.ne_zero]
     split_ifs with hi
     · simp [field, ← Complex.ofReal_pow, hi, Nat.Prime.ne_zero]
@@ -183,6 +182,47 @@ lemma ratToInf_weylElem_mul {σ : S.G E} {p : ℕ → Eˣ} (v : InfinitePlace E)
     S.ratToInf (weylElem 𝔰.ϱ p * σ) v =
       weylElem 𝔰.ϱ (fun i : ℕ ↦ unitOrOne (S.frameScaleSq v i * Φ v (p i))) * S.ratToInf σ v := by
   rw [map_mul, Pi.mul_apply, ratToInf_weylElem]
+
+/-- Extending `y - 1` by zero off `T` lifts a local unitary matrix `y` to a finite adelic element
+of `S.GFin`. -/
+private lemma unitsMapNonUnital_mem_GFin
+    (φ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T) →ₙ+*
+      Matrix 𝔰.BesselIndex 𝔰.BesselIndex (𝔸f E))
+    (hφ : ∀ (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) (i j : 𝔰.BesselIndex),
+      φ M i j = adeleOfLocal T (M i j))
+    (y : U (S.latticeMiddle (LocProd T)).splitGram) :
+    unitsMapNonUnital φ y ∈ S.GFin := by
+  let J : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (𝔸f E) := (S.latticeMiddle (𝔸f E)).splitGram
+  have h_left (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) :
+      φ (J.map (evalPlaces T) * M) = J * φ M := by
+    ext i j : 1
+    simp only [hφ, Matrix.mul_apply, _root_.map_sum, Matrix.map_apply,
+      adeleOfLocal_evalPlaces_mul]
+  have h_right (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) :
+      φ (M * J.map (evalPlaces T)) = φ M * J := by
+    ext i j : 1
+    simp only [hφ, Matrix.mul_apply, _root_.map_sum, Matrix.map_apply, mul_comm (M _ _),
+      mul_comm (adeleOfLocal T _), adeleOfLocal_evalPlaces_mul]
+  have h_star (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) : φ Mᴴ = (φ M)ᴴ := by
+    ext i j : 1
+    simp only [hφ, conjTranspose_apply, adeleOfLocal_star]
+  -- For `y = 1 + z` the condition on `y` reads `zᴴ J z + zᴴ J + J z = 0`; apply `φ` to it.
+  obtain ⟨z, hz⟩ : ∃ z : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T), 1 + z = y.val.val :=
+    add_left_surjective 1 y.val.val
+  have hy : (1 + z)ᴴ * J.map (evalPlaces T) * (1 + z) = J.map (evalPlaces T) := by
+    rw [hz, S.map_splitGram_latticeMiddle (evalPlaces T)]
+    exact mem_unitaryGroupOf_iff.1 y.prop
+  have h_zero : zᴴ * (J.map (evalPlaces T) * z) + zᴴ * J.map (evalPlaces T) +
+      J.map (evalPlaces T) * z = 0 := by
+    rw [conjTranspose_add, conjTranspose_one] at hy
+    linear_combination (norm := noncomm_ring) hy
+  have h_map : (φ z)ᴴ * (J * φ z) + (φ z)ᴴ * J + J * φ z = 0 := by
+    rw [← h_star, ← h_left, ← h_right, ← map_mul, ← map_add, ← map_add, h_zero, map_zero]
+  have hfy : (unitsMapNonUnital φ y).val = 1 + φ z := by simp [← hz]
+  rw [mem_unitaryGroupOf_iff]
+  change (unitsMapNonUnital φ y).valᴴ * J * (unitsMapNonUnital φ y).val = J
+  rw [hfy, conjTranspose_add, conjTranspose_one]
+  linear_combination (norm := noncomm_ring) h_map
 
 /-- Every element `y` of the unitary group over the completions at `T` is the projection of a finite
 adelic element `x` that is integral off `T`. Moreover, `x` lies in the unipotent group
@@ -199,44 +239,11 @@ theorem exists_isIntegralOff_toPlaces_eq (y : U (S.latticeMiddle (LocProd T)).sp
       map_mul' := by simp
       map_zero' := by simp
       map_add' := Matrix.map_add _ (map_add _) }
-  have hφ (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) (i j : 𝔰.BesselIndex) :
-      φ M i j = adeleOfLocal T (M i j) := rfl
   let f : GL 𝔰.BesselIndex (LocProd T) →* GL 𝔰.BesselIndex (𝔸f E) := unitsMapNonUnital φ
   have hf (g : GL 𝔰.BesselIndex (LocProd T)) (i j : 𝔰.BesselIndex) :
       (f g).val i j = (1 : Matrix _ _ (𝔸f E)) i j +
         adeleOfLocal T (g.val i j - (1 : Matrix _ _ (LocProd T)) i j) := rfl
-  have h_unitary : f y ∈ S.GFin := by
-    let J : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (𝔸f E) := (S.latticeMiddle (𝔸f E)).splitGram
-    have h_left (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) :
-        φ (J.map (evalPlaces T) * M) = J * φ M := by
-      ext i j : 1
-      simp only [hφ, Matrix.mul_apply, _root_.map_sum, Matrix.map_apply,
-        adeleOfLocal_evalPlaces_mul]
-    have h_right (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) :
-        φ (M * J.map (evalPlaces T)) = φ M * J := by
-      ext i j : 1
-      simp only [hφ, Matrix.mul_apply, _root_.map_sum, Matrix.map_apply, mul_comm (M _ _),
-        mul_comm (adeleOfLocal T _), adeleOfLocal_evalPlaces_mul]
-    have h_star (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T)) : φ Mᴴ = (φ M)ᴴ := by
-      ext i j : 1
-      simp only [hφ, conjTranspose_apply, adeleOfLocal_star]
-    -- For `y = 1 + z` the condition on `y` reads `zᴴ J z + zᴴ J + J z = 0`; apply `φ` to it.
-    obtain ⟨z, hz⟩ : ∃ z : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (LocProd T), 1 + z = y.val.val :=
-      add_left_surjective 1 y.val.val
-    have hy : (1 + z)ᴴ * J.map (evalPlaces T) * (1 + z) = J.map (evalPlaces T) := by
-      rw [hz, S.map_splitGram_latticeMiddle (evalPlaces T)]
-      exact mem_unitaryGroupOf_iff.1 y.prop
-    have h_zero : zᴴ * (J.map (evalPlaces T) * z) + zᴴ * J.map (evalPlaces T) +
-        J.map (evalPlaces T) * z = 0 := by
-      rw [conjTranspose_add, conjTranspose_one] at hy
-      linear_combination (norm := noncomm_ring) hy
-    have h_map : (φ z)ᴴ * (J * φ z) + (φ z)ᴴ * J + J * φ z = 0 := by
-      rw [← h_star, ← h_left, ← h_right, ← map_mul, ← map_add, ← map_add, h_zero, map_zero]
-    have hfy : (f y).val = 1 + φ z := by simp [f, ← hz]
-    rw [mem_unitaryGroupOf_iff]
-    change (f y).valᴴ * J * (f y).val = J
-    rw [hfy, conjTranspose_add, conjTranspose_one]
-    linear_combination (norm := noncomm_ring) h_map
+  have h_unitary : f y ∈ S.GFin := unitsMapNonUnital_mem_GFin φ (fun _ _ _ ↦ rfl) y
   have h_int (g : GL 𝔰.BesselIndex (LocProd T)) : IsIntMatrix (integralOff T) (f g).val :=
     IsIntMatrix.one.add fun _ _ ↦ adeleOfLocal_mem_integralOff T _
   refine ⟨⟨f y, h_unitary⟩, ?_, mem_intGL.2 ⟨h_int y, h_int y⁻¹⟩, ?_⟩
@@ -292,8 +299,8 @@ end
 /-- Let `i` and `τ` be integral at `T`, with `i² = -1`, `star i = -i` and `τ + star τ = 1`. There is
 a Haar measure `ν` on the skew elements, of mass one on the integral ones, such that
 `(a, b) ↦ τ i a + b` takes `ν.prod ν` to the volume. -/
-lemma exists_isAddHaarMeasure_skewAdjoint {i τ : LocProd T} (hi : i ∈ O) (hτ : τ ∈ O)
-    (h_sq : -i * i = 1) (h_skew : star i = -i) (h_tr : τ + star τ = 1) :
+lemma exists_isAddHaarMeasure_skewAdjoint [WeilData E] [T.StarStable] {i τ : LocProd T}
+    (hi : i ∈ O) (hτ : τ ∈ O) (h_sq : -i * i = 1) (h_skew : star i = -i) (h_tr : τ + star τ = 1) :
     ∃ ν : Measure (skewAdjoint (LocProd T)),
       ν.IsAddHaarMeasure ∧
       ν {b : skewAdjoint (LocProd T) | b.val ∈ O} = 1 ∧
@@ -332,41 +339,50 @@ lemma exists_isAddHaarMeasure_skewAdjoint {i τ : LocProd T} (hi : i ∈ O) (hτ
         isCompact_O.measurableSet
   exact ⟨ν, inferInstance, hν, by fun_prop, h_map⟩
 
+open Classical in
+/-- The indicator function of the integers `O` at `T`. -/
+private noncomputable abbrev indicator_O : LocProd T → ℝ :=
+  (O : Subring (LocProd T)).carrier.indicator 1
+
+/-- If the integers `O` at `T` are self-dual for the character `ψ`, then `indicator_O` is
+its own Fourier transform with respect to `ψ (star · * z)`. -/
+private lemma integral_indicator_O_mul_char [WeilData E] [T.StarStable]
+    {ψ : AddChar (LocProd T) ℂ} (h_dual : ∀ a : LocProd T, (∀ r ∈ O, ψ (r * a) = 1) ↔ a ∈ O)
+    (z : LocProd T) :
+    ∫ v : LocProd T, (indicator_O v : ℂ) * ψ (star v * z) = (indicator_O z : ℂ) := by
+  classical
+  -- Orthogonality of characters and self-duality: `indicator_O` is its own transform.
+  have h_star : (∀ v ∈ O, ψ (star v * z) = 1) ↔ z ∈ O :=
+    ⟨fun h ↦ (h_dual z).1 fun r hr ↦ by simpa using h _ (IsStarStable.star_mem hr),
+      fun h v hv ↦ (h_dual z).2 h _ (IsStarStable.star_mem hv)⟩
+  calc
+    _ = ∫ v in (O : Subring (LocProd T)), ψ (star v * z) := by
+      simp [indicator_O, ← integral_indicator isCompact_O.measurableSet, indicator_apply,
+        apply_ite Complex.ofReal]
+    _ = if ∀ v ∈ O, ψ (star v * z) = 1 then 1 else 0 := by
+      simpa [real_def, volume_O] using setIntegral_char (ν := volume) (M := O.toAddSubgroup)
+        isOpen_O (χ := fun v ↦ ψ (star v * z)) (by simp [add_mul, AddChar.map_add_eq_mul])
+    _ = (indicator_O z : ℂ) := by
+      simp [indicator_O, h_star, indicator_apply, apply_ite Complex.ofReal]
+
 /-- If the integers at `T` are self-dual for the character `ψ`, then there is a kernel `G` for
 Plancherel's inequality. It is continuous, integrable and nonnegative, with `G 0 = 1`, and its
 transform has mass at most one. -/
-lemma exists_plancherel_kernel {ψ : AddChar (LocProd T) ℂ}
+lemma exists_plancherel_kernel [WeilData E] [T.StarStable] {ψ : AddChar (LocProd T) ℂ}
     (h_dual : ∀ a : LocProd T, (∀ r ∈ O, ψ (r * a) = 1) ↔ a ∈ O) :
     ∃ G : LocProd T → ℝ,
       Continuous G ∧ Integrable G ∧ 0 ≤ G ∧ G 0 = 1 ∧
       ∫⁻ z : LocProd T, ‖∫ v : LocProd T, G v * ψ (star v * z)‖ₑ ≤ 1 := by
   classical
-  let G : LocProd T → ℝ := (O : Subring (LocProd T)).carrier.indicator 1
-  -- Orthogonality of characters and self-duality: `G` is its own transform.
-  have h_transform (z : LocProd T) : ∫ v : LocProd T, G v * ψ (star v * z) = G z := by
-    have h_star : (∀ v ∈ O, ψ (star v * z) = 1) ↔ z ∈ O :=
-      ⟨fun h ↦ (h_dual z).1 fun r hr ↦ by simpa using h _ (IsStarStable.star_mem hr),
-        fun h v hv ↦ (h_dual z).2 h _ (IsStarStable.star_mem hv)⟩
-    calc
-      _ = ∫ v in (O : Subring (LocProd T)), ψ (star v * z) := by
-        simp [G, ← integral_indicator isCompact_O.measurableSet, indicator_apply,
-          apply_ite Complex.ofReal]
-      _ = if ∀ v ∈ O, ψ (star v * z) = 1 then 1 else 0 := by
-        simpa [real_def, volume_O] using setIntegral_char (ν := volume) (M := O.toAddSubgroup)
-          isOpen_O (χ := fun v ↦ ψ (star v * z)) (by simp [add_mul, AddChar.map_add_eq_mul])
-      _ = G z := by simp [G, h_star, indicator_apply, apply_ite Complex.ofReal]
+  let G : LocProd T → ℝ := indicator_O
   refine ⟨G, IsClopen.continuous_indicator ⟨isCompact_O.isClosed, isOpen_O⟩ continuous_one, ?_,
-    fun _ ↦ indicator_nonneg (by simp) _, by simp [G], ?_⟩
-  · simp [G, integrable_indicator_iff, isCompact_O.measurableSet, Pi.one_def, volume_O]
+    fun _ ↦ indicator_nonneg (by simp) _, by simp [G, indicator_O], ?_⟩
+  · simp [G, indicator_O, integrable_indicator_iff, isCompact_O.measurableSet, Pi.one_def, volume_O]
   · calc
       _ = ∫⁻ z : LocProd T, (O : Subring (LocProd T)).carrier.indicator 1 z := by
-        simp_rw [h_transform]
-        simp [G, indicator_apply, apply_ite eNorm, apply_ite Complex.ofReal]
+        simp_rw [G, integral_indicator_O_mul_char h_dual]
+        simp [indicator_O, indicator_apply, apply_ite eNorm, apply_ite Complex.ofReal]
       _ ≤ 1 := (lintegral_indicator_one_le _).trans_eq volume_O
-
-section
-
-omit [WeilData E] [T.StarStable]
 
 /-- The integers at `T` are self-dual for the character `charOnPlaces`: `a` is integral if and only
 if the character is trivial on the integral multiples of `a`. -/
@@ -382,7 +398,8 @@ lemma forall_charOnPlaces_mul_eq_one_iff (a : LocProd T) :
 open Valued in
 /-- The product over the places `w` of `T` of the functions `1 + √(‖x w‖⁻¹ - 1)` is locally
 integrable. -/
-lemma locallyIntegrable_prod_one_add_sqrt :
+lemma locallyIntegrable_prod_one_add_sqrt {F : Type} [Field F] [NumberField F]
+    {T : Finset (FinPlace F)} :
     LocallyIntegrable fun x : LocProd T ↦ ∏ w : T, (1 + √(‖x w‖⁻¹ - 1)) := fun x ↦ by
   have h_loc (w : T) :
       ∃ C ∈ nhds (x w), IntegrableOn (fun y : LocField w.val ↦ 1 + √(‖y‖⁻¹ - 1)) C :=
@@ -392,10 +409,11 @@ lemma locallyIntegrable_prod_one_add_sqrt :
     (Integrable.fintype_prod_dep hC_int).mono_measure (restrict_pi_pi _ C).le⟩
 
 open Valued in
-/-- Let `x` lie in the product `LocProd T` of the completions of `E` at the places `w` of `T`. The
+/-- Let `x` lie in the product `LocProd T` of the completions of `F` at the places `w` of `T`. The
 generalized index of `x`, the inverse of `∏ w, ‖x w‖`, is at most the square of the product over
 `w ∈ T` of the numbers `1 + √(‖x w‖⁻¹ - 1)`. -/
-lemma ofReal_genIndex_le_enorm_prod_sq (x : LocProd T) :
+lemma ofReal_genIndex_le_enorm_prod_sq {F : Type} [Field F] [NumberField F]
+    {T : Finset (FinPlace F)} (x : LocProd T) :
     ENNReal.ofReal (genIndex x) ≤ ‖∏ w : T, (1 + √(‖x w‖⁻¹ - 1))‖ₑ ^ 2 := by
   have h_real (r : ℝ) : r ≤ (1 + √(r - 1)) ^ 2 := by grind [Real.sqrt_nonneg]
   calc
@@ -407,7 +425,7 @@ lemma ofReal_genIndex_le_enorm_prod_sq (x : LocProd T) :
     _ ≤ ‖∏ w : T, (1 + √(‖x w‖⁻¹ - 1)) ^ 2‖ₑ := Real.ofReal_le_eNorm _
     _ = _ := by rw [Finset.prod_pow, eNorm_pow]
 
-end
+variable [T.StarStable]
 
 variable (S T) in
 open Valued Finset in
@@ -415,7 +433,8 @@ open Valued Finset in
 additive character is `S.charOnPlaces T`. This is `x ↦ ψ_f(-x / ϖ)` read at `T` through extension by
 zero, where `ψ_f = ψf E` is the standard character of the finite adeles and `ϖ = S.deltaE` is the
 generator of the different of `E` in the data `S`. -/
-theorem exists_integralPlace : ∃ P : IntegralPlace (LocProd T), P.ψ = S.charOnPlaces T := by
+theorem exists_integralPlace [WeilData E] :
+    ∃ P : IntegralPlace (LocProd T), P.ψ = S.charOnPlaces T := by
   obtain ⟨i, hi, τ, hτ, h_sq, h_skew, h_tr⟩ :
       ∃ i ∈ O, ∃ τ ∈ O, -i * i = 1 ∧ star i = -i ∧ τ + star τ = 1 :=
     IsAdelic.exists_skew_unit (A := LocProd T)
@@ -452,9 +471,8 @@ theorem exists_integralPlace : ∃ P : IntegralPlace (LocProd T), P.ψ = S.charO
         fun_prop
       star_skewUnit := by simp [h_skew]
       measurePreserving_split := h_split
-      modulus_star_and_neg := by
-        simp [modulus]
-        simp [genIndex_eq_inv_prod_norm]
+      modulus_star_and_neg := fun _ ↦
+        ⟨by simp [modulus], by simp [modulus, genIndex_eq_inv_prod_norm]⟩
       map_mulVec_volume := h_det
       ae_isUnit := by simpa [Pi.isUnit_iff, -Subtype.forall] using! fun w ↦ ae_eval_ne _ w 0
       exists_locallyIntegrable_bound := ⟨_, locallyIntegrable_prod_one_add_sqrt, h_le⟩
@@ -475,7 +493,7 @@ variable (S T) in
 at `T`, of `ϱ` hyperbolic planes plus the space `X₀ ⊕ E z` with its Gram matrix `S.latticeMiddle` in
 the lattice basis. This group is unimodular: the inverse of a left Haar measure is left invariant.
 Here `P` is any structure of a finite place on that product; its character plays no part. -/
-theorem isMulLeftInvariant_haar_inv [P : IntegralPlace (LocProd T)] :
+theorem isMulLeftInvariant_haar_inv [WeilData E] [P : IntegralPlace (LocProd T)] :
     (haar (G := (S.latticeMiddle (LocProd T)).G)).inv.IsMulLeftInvariant := by
   -- An orthonormal basis `k` over `Ô E` identifies the adelic group with `Gf E _`, whose measure is
   -- bi-invariant; push this measure forward from the points integral off `T`
@@ -512,10 +530,6 @@ theorem isMulLeftInvariant_haar_inv [P : IntegralPlace (LocProd T)] :
       h_lift P.measurableSet_unitaryLevel
   simpa using h_inv
 
-section
-
-omit [WeilData E]
-
 /-- The image in the finite adeles `𝔸f E` of `-ϖ⁻¹`, where `ϖ = S.deltaE`, is skew: its conjugate
 under `star` is its negative. -/
 lemma star_neg_inv_deltaE :
@@ -539,8 +553,6 @@ lemma charOnPlaces_add_star (x : LocProd T) : S.charOnPlaces T (x + star x) = 1 
   rw [charOnPlaces_apply_eq_ψf, map_add, adeleOfLocal_star, mul_add, AddChar.map_add_eq_mul, h_neg,
     ← AddChar.map_add_eq_mul, add_neg_cancel, AddChar.map_zero_eq_one, Circle.coe_one]
 
-end
-
 variable (T) in
 open Valued Finset in
 /-- Let `ϱ = 𝔰.ϱ` be the number of hyperbolic planes, `k = 𝔰.k` the dimension of the definite
@@ -548,7 +560,7 @@ summand `X₀`, and `S.latticeMiddle` the Gram matrix of `X₀ ⊕ E z` in the l
 of the completions at a conjugation-stable finite set `T` is a finite place `P` with a place datum
 `F`, with 3ϱ + 6 further hyperbolic pairs and an orthonormal part of size `k - (6ϱ + 13)`, that
 satisfies `New.Filling.IsFillingData`. -/
-theorem exists_isFillingData :
+theorem exists_isFillingData [WeilData E] :
     ∃ _ : IntegralPlace (LocProd T),
       ∃ F : PlaceData (Fin (𝔰.k - (6 * 𝔰.ϱ + 13))) (S.latticeMiddle (LocProd T))
         (𝔰.ϱ + 1 + 2 * 𝔰.ϱ + 5),

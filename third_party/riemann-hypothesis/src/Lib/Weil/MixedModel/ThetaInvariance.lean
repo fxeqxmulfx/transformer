@@ -67,6 +67,11 @@ Segal Algebras, LNM 1382 (1989) (space of data, after H. Feichtinger, On a new S
 Monatsh. Math. 92 (1981)); E. Zelenov, p-adic Heisenberg group and Maslov index, Comm. Math. Phys.
 155 (1993) 489-502, Prop. 4 (cocycle of three lattices); Robinson and Rawnsley, Mem. AMS 410 (1989)
 (real normalisation).
+
+## References
+
+* [Weil, *Sur certains groupes d'opérateurs unitaires*
+  (Chapitre I, n° 19, Théorème 4, p. 168)][weil1964]
 -/
 
 @[expose] public section
@@ -74,6 +79,10 @@ Monatsh. Math. 92 (1981)); E. Zelenov, p-adic Heisenberg group and Maslov index,
 noncomputable section
 
 namespace New.Space.Splitting
+
+variable {E : Type*} [Field E] [CMType E] [WeilData E] {n : Type*} [Fintype n] [DecidableEq n]
+  {s : n → ℤˣ} {n₀ p : Type*} [Fintype n₀] [DecidableEq n₀] [Fintype p] [DecidableEq p]
+  {s₀ : n₀ → ℤˣ} {V : Space E n s} {V₀ : Space E n₀ s₀} (D : V.Splitting V₀ p)
 
 /-!
 ## Continuity and integrability of x ↦ f[x]
@@ -85,10 +94,6 @@ Integrability follows from the bound `New.Space.Splitting.tsum_enorm_slice_le` o
 section MixedModelIntegrable
 
 open MeasureTheory Equiv
-
-variable {E : Type*} [Field E] [CMType E] [WeilData E] {n : Type*} [Fintype n] [DecidableEq n]
-  {s : n → ℤˣ} {n₀ p : Type*} [Fintype n₀] [DecidableEq n₀] [Fintype p] [DecidableEq p]
-  {s₀ : n₀ → ℤˣ} {V : Space E n s} {V₀ : Space E n₀ s₀} (D : V.Splitting V₀ p)
 
 /-- For a Witt decomposition `D` of `V` as `(l E^p ⊕ k E^p) ⊥ ι V₀` over a CM field `E` with Weil
 data, and any `f` in 𝒮(V), the slice `x ↦ D.slice x f` is a continuous map from 𝔸^p to 𝒮(V₀) with
@@ -137,11 +142,43 @@ on `𝒮`.
 open Exchange MeasureTheory Matrix ComplexOrder WeilData Fock Finset Complex G Circle
   Heisenberg.IsVacuum
 
-variable {E : Type*} [Field E] [CMType E] [WeilData E] {n : Type*} [Fintype n] [DecidableEq n]
-  {s : n → ℤˣ} {n₀ p : Type*} [Fintype n₀] [DecidableEq n₀] [Fintype p] [DecidableEq p]
-  {s₀ : n₀ → ℤˣ} {V : Space E n s} {V₀ : Space E n₀ s₀} (D : V.Splitting V₀ p) {g : G E s}
-  (g₀ : G E s₀) (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = g₀.adeleMatrix) (a : GL p (𝔸 E))
-  (hk : D.ActsOnFrame g a.val)
+variable {g : G E s} (g₀ : G E s₀) (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = g₀.adeleMatrix)
+  (a : GL p (𝔸 E)) (hk : D.ActsOnFrame g a.val)
+
+/-- Let `a ∈ GL_p(𝔸)`, let `x` be the frame of `hyperbolicSpace E p`, and let `g₁` be a point of the
+adelic unitary group of the hyperbolic space whose matrix is `x⁻¹ diag(a*⁻¹, a) x`. At each infinite
+place `w`, the multiplier `realMultiplier (g₁ w)` times the phase of `det a` at `w` is a nonnegative
+real number. -/
+private lemma realMultiplier_mul_det_div_norm_nonneg {g₁ : G E (hyperbolicSigns p)}
+    (h_mat : g₁.adeleMatrix = (hyperbolicSpace E p).x⁻¹.val * fromBlocks a⁻¹.valᴴ 0 0 a.val *
+      (hyperbolicSpace E p).x) (w : NumberField.InfinitePlace E) :
+    0 ≤ realMultiplier (g₁.1 w) * (a.det.val.1 w / ‖a.det.val.1 w‖) := by
+  -- At `w` the frame `x` is `(1, -1; 1, 1) / √2`, so the lower right block of
+  -- `x⁻¹ diag(a⁻¹ᴴ, a) x` is `(a⁻¹ᴴ + a) / 2`. Its adjoint times `a` is `(1 + aᴴ a) / 2`, whose
+  -- determinant is nonnegative.
+  have hx : (hyperbolicSpace E p).x.1.map (evalInf w) = (√2 : ℂ)⁻¹ • fromBlocks 1 (-1) 1 1 := rfl
+  have hx_inv : (hyperbolicSpace E p).x⁻¹.val.map (evalInf w) = (√2 : ℂ)⁻¹ • fromBlocks 1 1 (-1)
+    1 := rfl
+  have h_lower : (g₁.adeleMatrix.map (evalInf w)).toBlocks₂₂ =
+      (2 : ℂ)⁻¹ • ((a⁻¹.val.map (evalInf w))ᴴ + a.val.map (evalInf w)) := by
+    have h_star : Function.Semiconj (evalInf w) star star := fun _ ↦ rfl
+    simp only [h_mat, Matrix.map_mul, hx, hx_inv]
+    simp [-coe_units_inv, fromBlocks_map, fromBlocks_smul, fromBlocks_multiply, smul_smul,
+      conjTranspose_map (evalInf w) h_star, ← smul_add, ← mul_inv, ← Complex.ofReal_mul]
+  have h_one : a⁻¹.val.map (evalInf w) * a.val.map (evalInf w) = 1 := by
+    simp [← Matrix.map_mul, -coe_units_inv]
+  have h_det : 0 ≤ (1 + (a.val.map (evalInf w))ᴴ * a.val.map (evalInf w)).det :=
+    (PosSemidef.one.add (posSemidef_conjTranspose_mul_self _)).det_nonneg
+  -- `realMultiplier` is the conjugate determinant of that block.
+  have h_mult : realMultiplier (g₁.1 w) = star
+    (g₁.adeleMatrix.map (evalInf w)).toBlocks₂₂.det := by
+    let e_neg : {i // hyperbolicSigns p i = -1} ≃ p :=
+      (Equiv.subtypeEquivRight (by simp)).trans Equiv.sumIsRight
+    rw [realMultiplier, ← star_def, principalMinor, ← det_reindex_self e_neg]
+    rfl
+  rw [h_mult, h_lower, det_smul]
+  simp [h_one, h_det, -coe_units_inv, ← det_conjTranspose, ← evalInf_apply, RingHom.map_det,
+    add_mul, ← det_mul, field, div_nonneg]
 
 /-- For a in GL_p(𝔸) and x the point of the space `New.hyperbolicSpace` of p hyperbolic planes
 (signs `hyperbolicSigns p`: +1 on the first p and −1 on the last p coordinates; x is (1, −1; 1,
@@ -162,34 +199,6 @@ lemma exists_hyperbolic_levi_multiplier_nonneg :
   -- Both `weilMultiplier` and `υ` are products of factors at the infinite places and a finite
   -- factor.
   let a_fin : GL p (𝔸f E) := a.map (RingHom.snd (NumberField.InfinitePlace E → ℂ) (𝔸f E))
-  have h_inf (w : NumberField.InfinitePlace E) :
-      0 ≤ realMultiplier (g₁.1 w) * (a.det.val.1 w / ‖a.det.val.1 w‖) := by
-    -- At `w` the frame `x` is `(1, -1; 1, 1) / √2`, so the lower right block of
-    -- `x⁻¹ diag(a⁻¹ᴴ, a) x` is `(a⁻¹ᴴ + a) / 2`. Its adjoint times `a` is `(1 + aᴴ a) / 2`, whose
-    -- determinant is nonnegative.
-    have hx : (hyperbolicSpace E p).x.1.map (evalInf w) = (√2 : ℂ)⁻¹ • fromBlocks 1 (-1) 1 1 := rfl
-    have hx_inv : (hyperbolicSpace E p).x⁻¹.val.map (evalInf w) = (√2 : ℂ)⁻¹ • fromBlocks 1 1 (-1)
-      1 := rfl
-    have h_lower : (g₁.adeleMatrix.map (evalInf w)).toBlocks₂₂ =
-        (2 : ℂ)⁻¹ • ((a⁻¹.val.map (evalInf w))ᴴ + a.val.map (evalInf w)) := by
-      have h_star : Function.Semiconj (evalInf w) star star := fun _ ↦ rfl
-      simp only [h_mat, Matrix.map_mul, hx, hx_inv]
-      simp [-coe_units_inv, fromBlocks_map, fromBlocks_smul, fromBlocks_multiply, smul_smul,
-        conjTranspose_map (evalInf w) h_star, ← smul_add, ← mul_inv, ← Complex.ofReal_mul]
-    have h_one : a⁻¹.val.map (evalInf w) * a.val.map (evalInf w) = 1 := by
-      simp [← Matrix.map_mul, -coe_units_inv]
-    have h_det : 0 ≤ (1 + (a.val.map (evalInf w))ᴴ * a.val.map (evalInf w)).det :=
-      (PosSemidef.one.add (posSemidef_conjTranspose_mul_self _)).det_nonneg
-    -- `realMultiplier` is the conjugate determinant of that block.
-    have h_mult : realMultiplier (g₁.1 w) = star
-      (g₁.adeleMatrix.map (evalInf w)).toBlocks₂₂.det := by
-      let e_neg : {i // hyperbolicSigns p i = -1} ≃ p :=
-        (Equiv.subtypeEquivRight (by simp)).trans Equiv.sumIsRight
-      rw [realMultiplier, ← star_def, principalMinor, ← det_reindex_self e_neg]
-      rfl
-    rw [h_mult, h_lower, det_smul]
-    simp [h_one, h_det, -coe_units_inv, ← det_conjTranspose, ← evalInf_apply, RingHom.map_det,
-      add_mul, ← det_mul, field, div_nonneg]
   have h_fin :
       finMultiplier g₁.2 = ‖glMultiplier a_fin‖ ^ 2 * starRingEnd ℂ (chiFin a_fin.det) := by
     -- The finite part of `x` is integral, so only the two diagonal blocks count.
@@ -203,7 +212,8 @@ lemma exists_hyperbolic_levi_multiplier_nonneg :
   -- The idele `det a` has the valuations of its finite part `det a_fin`.
   rw [upsilon_eq_prod_mul_of_v_eq a_fin.det (by simp [a_fin, a.map_det]), weilMultiplier,
     mul_mul_mul_comm, ← prod_mul_distrib, h_fin]
-  refine mul_nonneg (prod_nonneg fun w _ ↦ h_inf w) ?_
+  refine mul_nonneg (prod_nonneg fun w _ ↦
+    realMultiplier_mul_det_div_norm_nonneg a h_mat w) ?_
   -- In the finite factor, the phases of `conj (chiFin a_fin.det)` and of `υ` cancel.
   simp [chiFin, chiAdelic, field, ← coe_inv_eq_conj]
 
@@ -263,13 +273,13 @@ lemma exists_zeroTerm_omega_eq_smul :
     trans (L ∘L V.ϱ (D.lAdelic *ᵥ 0)) (V.ϱ (k.adeleMatrix *ᵥ y) (V.ω k V.vacElem))
     · simp [omega_rho]
     · rw [h_law]
-      simp [↓hc, hc', smul_smul, ← slice_zero, omega_rho, mul_left_comm]
+      simp [↓hc, hc', smul_smul, ← slice_zero, omega_rho, mul_left_comm _ (c / c')]
   simpa [L, rep_apply_apply] using congrArg (V₀.ω g₀) (DFunLike.congr_fun hL f)
 
 omit [WeilData E] in
 /-- The push-forward of the volume under `x ↦ aᴴ x` is `|det a|⁻¹` times the volume: for continuous
 F on 𝔸^p, the integral of F(aᴴ x) is |det a|⁻¹ times the integral of F. -/
-lemma integral_comp_conjTranspose_mulVec (a : GL p (𝔸 E)) {F : (p → 𝔸 E) → ℝ} (hF : Continuous F) :
+lemma integral_comp_conjTranspose_mulVec {F : (p → 𝔸 E) → ℝ} (hF : Continuous F) :
     ∫ x : p → 𝔸 E, F (a.valᴴ *ᵥ x) = (ideleAbs a.det)⁻¹ * ∫ x : p → 𝔸 E, F x := by
   simpa [↓volume_map_mulVec_adele, star_eq_conjTranspose] using
     (integral_map (μ := volume) (φ := fun x ↦ (star a).val *ᵥ x) (by fun_prop)
@@ -326,18 +336,19 @@ lemma levi_mulVec_lAdelic_mulVec_conjTranspose_mulVec (x : p → 𝔸 E) :
     (D.levi (a, g₀)).adeleMatrix *ᵥ D.lAdelic *ᵥ a.valᴴ *ᵥ x = D.lAdelic *ᵥ x := by
   simp [levi_mul_lAdelic, ← Matrix.mul_assoc, Matrix.mul_assoc D.lAdelic, ← conjTranspose_mul]
 
-/-- For the Levi element `D.levi (a, g₀)` attached to `a ∈ GL_p(𝔸)` and `g₀` in the group of `V₀`,
-one has ev ω(`D.levi (a, g₀)`) = χ_𝔸(det a)⁻¹ ω(g₀) ev. Here ev is the zero term
-`New.Space.Splitting.zeroTerm`, and `χ_𝔸 = υ |·|^(-1/2)`. -/
-lemma zeroTerm_omega_levi (f : 𝒮 V) :
-    D.zeroTerm (V.ω (D.levi (a, g₀)) f) = (chiAdelic a.det)⁻¹ • V₀.ω g₀ (D.zeroTerm f) := by
-  -- The scalar `c` of `exists_zeroTerm_omega_eq_smul` is found from `integral_dataInner_slice`
-  -- for `u = ω(k) vacElem`, `k` adapted, and `v = ω(g) u`: the pair `(v, v)` gives
-  -- `‖c‖ ^ 2 = |det a|`, the pair `(u, v)` gives its phase.
-  set g : G E s := D.levi (a, g₀) with hg
-  obtain ⟨c, hc⟩ : ∃ c : ℂ, ∀ f : 𝒮 V, D.zeroTerm (V.ω g f) = c • V₀.ω g₀ (D.zeroTerm f) :=
-    D.exists_zeroTerm_omega_eq_smul g₀ (by simp [hg, levi_mul_iAdelic]) a (D.actsOnFrame_levi a g₀)
-  obtain ⟨g₁, h_sign, hg₁⟩ := exists_hyperbolic_levi_multiplier_nonneg a
+/-- If `D.zeroTerm (V.ω (D.levi (a, g₀)) f) = c • V₀.ω g₀ (D.zeroTerm f)` for all `f` and `g₁`
+realises the Levi action of `a` on the hyperbolic space, then `‖c‖ ^ 2 = ideleAbs a.det` and
+`c * J * star (weilMultiplier g₁) = I` for some reals `I > 0` and `J ≥ 0`. -/
+private lemma exists_norm_sq_and_phase_of_zeroTerm_omega_levi {c : ℂ}
+    (hc : ∀ f : 𝒮 V, D.zeroTerm (V.ω (D.levi (a, g₀)) f) = c • V₀.ω g₀ (D.zeroTerm f))
+    {g₁ : G E (hyperbolicSigns p)}
+    (hg₁ : g₁.adeleMatrix = (hyperbolicSpace E p).x⁻¹.val *
+      fromBlocks (a⁻¹.val)ᴴ 0 0 a.val * (hyperbolicSpace E p).x.val) :
+    ∃ I J : ℝ, 0 < I ∧ 0 ≤ J ∧ ‖c‖ ^ 2 = ideleAbs a.det ∧
+      c * J * star (weilMultiplier g₁) = I := by
+  -- Evaluate `integral_dataInner_slice` on `u = ω(k) vacElem` (`k` adapted) and `v = ω(g) u`:
+  -- the pair `(v, v)` gives `‖c‖ ^ 2 = |det a|`, and `(u, v)` gives the phase relation.
+  set g : G E s := D.levi (a, g₀)
   obtain ⟨k, h_adapted, e, hs, h_frame⟩ := D.exists_isAdapted_and_frame_eq 1
   let u : 𝒮 V := V.ω k V.vacElem
   let v : 𝒮 V := V.ω g u
@@ -390,8 +401,22 @@ lemma zeroTerm_omega_levi (f : 𝒮 V) :
     simpa [field, hw, weilMultiplier_ne_zero g₁, weilMultiplier_ne_zero g₀] using h_uv
   have h_abs : ‖c‖ ^ 2 = ideleAbs a.det := by
     simpa [field, mul_conj, hw, normSq_eq_norm_sq, -ofReal_pow] using h_vv
-  rw [hc, eq_inv_chiAdelic_of_norm_sq_of_phase a hI (integral_nonneg fun x ↦ by positivity) h_abs
-    h_phase h_sign]
+  exact ⟨I, J, hI, integral_nonneg fun x ↦ by positivity, h_abs, h_phase⟩
+
+/-- For the Levi element `D.levi (a, g₀)` attached to `a ∈ GL_p(𝔸)` and `g₀` in the group of `V₀`,
+one has ev ω(`D.levi (a, g₀)`) = χ_𝔸(det a)⁻¹ ω(g₀) ev. Here ev is the zero term
+`New.Space.Splitting.zeroTerm`, and `χ_𝔸 = υ |·|^(-1/2)`. -/
+lemma zeroTerm_omega_levi (f : 𝒮 V) :
+    D.zeroTerm (V.ω (D.levi (a, g₀)) f) = (chiAdelic a.det)⁻¹ • V₀.ω g₀ (D.zeroTerm f) := by
+  -- The scalar `c` of `exists_zeroTerm_omega_eq_smul` is determined by its modulus and phase
+  -- against an adapted translate of the vacuum, giving `c = (chiAdelic a.det)⁻¹`.
+  obtain ⟨c, hc⟩ : ∃ c : ℂ,
+      ∀ f : 𝒮 V, D.zeroTerm (V.ω (D.levi (a, g₀)) f) = c • V₀.ω g₀ (D.zeroTerm f) :=
+    D.exists_zeroTerm_omega_eq_smul g₀ (by simp [levi_mul_iAdelic]) a (D.actsOnFrame_levi a g₀)
+  obtain ⟨g₁, h_sign, hg₁⟩ := exists_hyperbolic_levi_multiplier_nonneg a
+  obtain ⟨I, J, hI, hJ, h_abs, h_phase⟩ :=
+    exists_norm_sq_and_phase_of_zeroTerm_omega_levi D g₀ a hc hg₁
+  rw [hc, eq_inv_chiAdelic_of_norm_sq_of_phase a hI hJ h_abs h_phase h_sign]
 
 /-- The Levi element with parts `a` (on the isotropic frame) and `g₀` (on `V₀`) acts on the slices
 `x ↦ D.slice x f` by the substitution `x ↦ aᴴ x`, the operator `ω(g₀)` on the values and the
@@ -562,13 +587,9 @@ lemma exists_theta_boxProd_eq_mul (y : 𝒮 V') :
     rintro _ ⟨x, rfl⟩ (f : 𝒮 V)
     have h_act : boxProd signs_comp_refl (V.ϱ (V.vecAtPoint x) f) y =
         (V.sum V').ϱ ((V.sum V').vecAtPoint (x ⊕ᵥ 0)) (boxProd signs_comp_refl f y) := by
-      rw [sum_vecAtPoint, rho_boxProd]
-      simp [Function.comp_def, ← Pi.zero_def]
-    calc ℓ (V.ϱ (V.vecAtPoint x) f)
-      _ = (V.sum V').rawTheta
-            ((V.sum V').ϱ ((V.sum V').vecAtPoint (x ⊕ᵥ 0)) (boxProd signs_comp_refl f y)) :=
-        congrArg (V.sum V').rawTheta h_act
-      _ = ℓ f := h_sum _ ⟨x ⊕ᵥ 0, rfl⟩ _
+      simpa [sum_vecAtPoint] using
+        (V.sum V').boxProd_rho signs_comp_refl (V.vecAtPoint x) 0 f y
+    exact (congrArg (V.sum V').rawTheta h_act).trans (h_sum _ ⟨x ⊕ᵥ 0, rfl⟩ _)
   obtain ⟨c, hc⟩ : ∃ c : ℂ, ℓ = c • V.rawTheta := V.isThetaFunctional_rawTheta.eq_smul h_inv
   exact ⟨c, fun f ↦ by simpa [ℓ, theta_eq_rawTheta] using DFunLike.congr_fun hc f⟩
 
@@ -579,18 +600,22 @@ lemma exists_theta_boxProd_ne_zero :
     ∃ (f : 𝒮 V) (y : 𝒮 V'), (V.sum V').θ (boxProd signs_comp_refl f y) ≠ 0 := by
   -- Otherwise the theta function of the vacuum `vacElem ⊠ vacElem` would vanish at every point.
   by_contra! h_zero
-  have h_vac : (V.sum V').vacElem = 0 := by
-    ext x
-    rw [← theta_rho, ← boxProd_vacElem (V₁ := V) (V₂ := V') signs_comp_refl, rho_boxProd, h_zero,
-      zero_apply]
-  simpa [h_vac] using (V.sum V').dataInner_vacElem_vacElem
+  apply (V.sum V').vacElem_ne_zero
+  ext x
+  rw [← theta_rho, ← boxProd_vacElem (V₁ := V) (V₂ := V') signs_comp_refl, rho_boxProd, h_zero,
+    zero_apply]
+
+variable (γ : U V.J) (f : 𝒮 V)
 
 /-- The theta functional is invariant under rational points: θ(ω(γ)f) = θ(f) for every γ in the
 rational unitary group of V and every f in 𝒮(V), where ω is the Weil representation.
 
 A case of Weil's invariance of the theta distribution under rational points, for the unitary group
-of a hermitian space V with a point, with the representation ω and the functional θ on 𝒮(V). -/
-lemma theta_omega_ratEmbed (γ : U V.J) (f : 𝒮 V) : V.θ (V.ω (V.ratEmbed γ) f) = V.θ f := by
+of a hermitian space V with a point, with the representation ω and the functional θ on 𝒮(V).
+
+This is a special case of [Weil, *Sur certains groupes d'opérateurs unitaires*
+(Chapitre III, n° 41, Théorème 6, p. 193)][weil1964]. -/
+lemma theta_omega_ratEmbed : V.θ (V.ω (V.ratEmbed γ) f) = V.θ f := by
   -- Doubling. The space `V ⊕ V⁻` is split, so `(γ, 1)` fixes its theta functional, and with it
   -- the functionals `θ (· ⊠ y)`. These are multiples of the `θ` of `V`, not all zero.
   obtain ⟨f₀, y, h_ne⟩ := exists_theta_boxProd_ne_zero V V.neg
@@ -602,7 +627,7 @@ lemma theta_omega_ratEmbed (γ : U V.J) (f : 𝒮 V) : V.θ (V.ω (V.ratEmbed γ
 
 /-- A rational point γ acts on a datum f, read as the function f(x) = θ(ϱ(x)f) of the adelic vector
 x, by substitution: (ω(γ)f)(x) = f(γ⁻¹x). -/
-lemma omega_ratEmbed_apply (γ : U V.J) (f : 𝒮 V) (x : n → 𝔸 E) :
+lemma omega_ratEmbed_apply (x : n → 𝔸 E) :
     V.ω (V.ratEmbed γ) f x = f ((V.ratEmbed γ)⁻¹.adeleMatrix *ᵥ x) := by
   rw [← theta_rho, ← theta_rho, ← theta_omega_ratEmbed γ (V.ϱ _ f), omega_rho]
   simp [← G.adeleMatrix_mul]

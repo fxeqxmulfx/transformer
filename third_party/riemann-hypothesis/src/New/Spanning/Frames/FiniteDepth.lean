@@ -32,6 +32,9 @@ Notions from other files:
   are stable at two points `x` and `x * y`.
 * `New.Floors.PlaceData.IsNear`: `x` is near at `j` if a translate of `x` by
   `T.partialUnitriangularGroup j` lies in the box.
+* `New.Floors.PlaceData.IsActive`: `y` is active at the position `x` if the values of the Bessel
+  function at `y` and `y * x` are not orthogonal and both points are near at `j` after the Weyl
+  elements of the two heads are undone.
 * `New.Floors.PlaceData.IntermediateGroup.besselVector`: for a group `Z` with K(g) ≤ Z ≤ K, the
   vector whose coordinate at the coset K(g) z is `extendedBesselChar F.levelUnit (y * z⁻¹)`.
 * `New.Floors.PlaceData.formMajorant`: an integral of moduli of orbital integrals that bounds the
@@ -58,8 +61,11 @@ variable {F : PlaceData ι T (m + 1)} {x y : T.G} (Z : F.IntermediateGroup)
 
 namespace IntegralPlace.IsLargeLatticeData
 
-private lemma exists_ne_zero_of_formMajorant_ne_zero (Z : F.IntermediateGroup)
-    {j : ℕ} {p q : ℕ → Aˣ} {x : T.G} (hx : F.formMajorant j p q Z.besselVector x ≠ 0) :
+/-- Because `formMajorant` is an integral against `partialGroupMeasure` on `floorGroup 0`, its
+nonvanishing at `x` forces the integrand—the product of the two shifted `pivotL1Norm` factors—to be
+nonzero at some `y ∈ floorGroup 0`. -/
+private lemma exists_ne_zero_of_formMajorant_ne_zero
+    {j : ℕ} {p q : ℕ → Aˣ} (hx : F.formMajorant j p q Z.besselVector x ≠ 0) :
     ∃ y ∈ floorGroup 0,
       F.pivotL1Norm j (frameCorrelation Z.besselVector 1) y (y * x) *
         F.pivotL1Norm j (frameCorrelation Z.besselVector (weylRatio j p q))
@@ -89,20 +95,22 @@ theorem inv_two_pow_le_groupMeasure {B : ℝ≥0∞}
   grw [h_units, ← h.boxSet_eq]
   exact h.le_partialGroupMeasure_boxSet 𝔰.ϱ 0 (zero_add _)
 
-/-- For a large lattice datum, the set 𝔡_a = `F.stableProducts a x y` (the coordinates at the dual
-of e_a of the vectors that are stable, `F.IsStable a`, at the points x and x y) is c R for some unit
-c of A, where R = `integers`. -/
-theorem exists_stableProducts_eq_unit_mul_integers (a : Fin 𝔰.ϱ) (x y : T.G) :
-    ∃ c : Aˣ, F.stableProducts a x y = {t : A | c⁻¹.val * t ∈ integers} := by
-  -- A stable vector `w` with second lift `w + d` is a point `(w, d)` of the lattice on which `X`
-  -- is integral. The weight `wt` makes the coordinate of `w` at `e*_a` the leading one: larger
-  -- weights belong to the `e*_b`, `b < a`, and to the coordinates of `d` off the `e_b`, `b < a`.
+variable (F x y) in
+/-- For a semilocal field `A` with integral place `P`, a form `T` of shape `𝔰` over `A`, a large
+lattice datum `F` with close-pair set `F.closePairs`, and elements `x, y : T.G`, there is a
+left-invertible matrix `X` (`HasLeftInv X`) over `A` indexed by `𝔰.BesselIndex ⊕ 𝔰.BesselIndex`
+such that for all `w, d : 𝔰.BesselIndex → A`, the vector `X *ᵥ (w ⊕ᵥ d)` lies in
+`intVectors P.integers _` (all entries belong to `P.integers`) if and only if
+`(x⁻¹.val.val *ᵥ w, (x * y)⁻¹.val.val *ᵥ (w + d))` lies in `F.closePairs`. -/
+private lemma exists_hasLeftInv_closePairs_iff :
+    ∃ X : Matrix (𝔰.BesselIndex ⊕ 𝔰.BesselIndex) (𝔰.BesselIndex ⊕ 𝔰.BesselIndex) A,
+      HasLeftInv X ∧ ∀ w d : 𝔰.BesselIndex → A,
+        X *ᵥ (w ⊕ᵥ d) ∈ intVectors P.integers _ ↔
+          (x⁻¹.val.val *ᵥ w, (x * y)⁻¹.val.val *ᵥ (w + d)) ∈ F.closePairs := by
   let M (z : T.G) : Matrix 𝔰.BesselIndex 𝔰.BesselIndex A := z
   let X : Matrix (𝔰.BesselIndex ⊕ 𝔰.BesselIndex) (𝔰.BesselIndex ⊕ 𝔰.BesselIndex) A :=
     fromBlocks (M x⁻¹) 0 (F.levelUnit⁻¹.val • (M x⁻¹ - M (x * y)⁻¹))
       (-F.levelUnit⁻¹.val • M (x * y)⁻¹)
-  let wt : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex → ℕ :=
-    BesselIndex.level ⊕ᵥ fun k ↦ if BesselIndex.level k < a then 0 else 2 * 𝔰.ϱ + 1
   have hX : HasLeftInv X := by
     refine ⟨fromBlocks (M x) 0 (M (x * y) - M x) (-F.levelUnit.val • M (x * y)), ?_⟩
     simp [X, M, fromBlocks_multiply, smul_smul, mul_sub, sub_mul, mul_assoc]
@@ -110,6 +118,26 @@ theorem exists_stableProducts_eq_unit_mul_integers (a : Fin 𝔰.ϱ) (x y : T.G)
       (M x⁻¹ *ᵥ w, M (x * y)⁻¹ *ᵥ (w + d)) ∈ F.closePairs := by
     simp [closePairs_eq, X, fromBlocks_mulVec, smul_mulVec, sub_mulVec, neg_mulVec, mulVec_add,
       intVectors, mul_sub, sub_add_eq_sub_sub, ← sub_eq_add_neg]
+  exact ⟨X, hX, h_close⟩
+
+omit [StarRing A] P in
+/-- For a semilocal field `A`, a shape `𝔰` with Bessel index type `𝔰.BesselIndex`, and an index
+`a : Fin 𝔰.ϱ` with dual basis index `eStar a`, there is a weight function
+`wt : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex → ℕ` such that `.inl (eStar a)` is the unique index with
+weight `wt (.inl (eStar a))`, and for all `w, d : 𝔰.BesselIndex → A`, the block vector `w ⊕ᵥ d`
+vanishes at every index `l` with `wt (.inl (eStar a)) < wt l` if and only if
+`IsOrthogonalBelow a w` and `CongrBelow a w (w + d)` hold. -/
+private lemma exists_weight_isOrthogonalBelow_and_congrBelow_iff (a : Fin 𝔰.ϱ) :
+    ∃ wt : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex → ℕ,
+      (∀ w d : 𝔰.BesselIndex → A,
+        (∀ l : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex, wt (.inl (eStar a)) < wt l → (w ⊕ᵥ d) l = 0) ↔
+          IsOrthogonalBelow a w ∧ CongrBelow a w (w + d)) ∧
+      ∀ l : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex,
+        wt l = wt (.inl (eStar a)) → l = .inl (eStar a) := by
+  -- The weight `wt` makes the coordinate of `w` at `e*_a` the leading one: larger weights belong
+  -- to the `e*_b`, `b < a`, and to the coordinates of `d` off the `e_b`, `b < a`.
+  let wt : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex → ℕ :=
+    BesselIndex.level ⊕ᵥ fun k ↦ if BesselIndex.level k < a then 0 else 2 * 𝔰.ϱ + 1
   have h_zero (w d : 𝔰.BesselIndex → A) :
       (∀ l : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex, wt (.inl (eStar a)) < wt l → (w ⊕ᵥ d) l = 0) ↔
         IsOrthogonalBelow a w ∧ CongrBelow a w (w + d) := by
@@ -120,6 +148,18 @@ theorem exists_stableProducts_eq_unit_mul_integers (a : Fin 𝔰.ϱ) (x y : T.G)
       wt l = wt (.inl (eStar a)) → l = .inl (eStar a) := by
     simp only [wt, BesselIndex.level, Sum.forall, Sum.elim_inl, Sum.elim_inr, Sum.inl.injEq]
     grind
+  exact ⟨wt, h_zero, h_alone⟩
+
+/-- For a large lattice datum, the set 𝔡_a = `F.stableProducts a x y` (the coordinates at the dual
+of e_a of the vectors that are stable, `F.IsStable a`, at the points x and x y) is c R for some unit
+c of A, where R = `integers`. -/
+theorem exists_stableProducts_eq_unit_mul_integers (a : Fin 𝔰.ϱ) (x y : T.G) :
+    ∃ c : Aˣ, F.stableProducts a x y = {t : A | c⁻¹.val * t ∈ integers} := by
+  -- A stable vector `w` with second lift `w + d` is a point `w ⊕ᵥ d` of the lattice on which the
+  -- matrix `X` from `exists_hasLeftInv_closePairs_iff` is integral, with leading coordinate at
+  -- `e*_a` for the weight `wt` from `exists_weight_isOrthogonalBelow_and_congrBelow_iff`.
+  obtain ⟨X, hX, h_close⟩ := exists_hasLeftInv_closePairs_iff F x y
+  obtain ⟨wt, h_zero, h_alone⟩ := exists_weight_isOrthogonalBelow_and_congrBelow_iff (A := A) a
   obtain ⟨c, hc⟩ : ∃ c : Aˣ, ∀ t : A,
       (∃ v : 𝔰.BesselIndex ⊕ 𝔰.BesselIndex → A, X *ᵥ v ∈ intVectors P.integers _ ∧
         (∀ l, wt (.inl (eStar a)) < wt l → v l = 0) ∧
@@ -127,7 +167,7 @@ theorem exists_stableProducts_eq_unit_mul_integers (a : Fin 𝔰.ϱ) (x y : T.G)
     exists_unit_leadingCoord_iff_mem_integers hX wt (.inl (eStar a)) h_alone
   refine ⟨c, Set.ext fun t ↦ Iff.trans ?_ (hc t)⟩
   constructor
-  · rintro ⟨w, ⟨h_orth, w', h_congr, hw⟩, rfl⟩
+  · rintro ⟨w, ⟨h_orth, w', h_congr, _⟩, rfl⟩
     have h_add : w + (w' - w) = w' := add_sub_cancel w w'
     refine ⟨w ⊕ᵥ (w' - w), (h_close w (w' - w)).2 ?_, (h_zero w (w' - w)).2 ⟨h_orth, ?_⟩, rfl⟩
     · rwa [h_add]
@@ -165,11 +205,8 @@ theorem exists_unit_mem_stableProducts (a : Fin 𝔰.ϱ) {z : T.G} (y : T.G)
       volume (F.stableProducts a x y) ≤ P.modulus c := by
   obtain ⟨c, hc⟩ : ∃ c : Aˣ, F.stableProducts a x y = {t : A | c⁻¹.val * t ∈ integers} :=
     exists_stableProducts_eq_unit_mul_integers a x y
-  obtain ⟨u, hu, v, hv, hux, -⟩ : ∃ u ∈ besselU, ∃ v ∈ besselU,
-      u * x ∈ unitaryLevel integers 1 T.splitGram ∧ (u * x)⁻¹ * (v * z) ∈ F.congruenceSubgroup :=
-    exists_mem_congruenceSubgroup_of_inner_ne_zero Z h_inner
-  have h_near : F.IsNear (a + 1) x := ⟨u, mem_partialUnitriangularGroup_of_mem_besselU hu,
-    boxSet_eq.ge hux⟩
+  have h_near : F.IsNear (a + 1) x :=
+    (isCut_besselVector Z).isNear_of_ne_zero fun hx ↦ h_inner (by rw [hx, inner_zero_left])
   have hc_mem : c.val ∈ F.stableProducts a x y := hc.ge (by simp)
   have h_volume : volume (F.stableProducts a x y) = P.modulus c := by
     rw [hc, volume_setOf_mul_mem, modulus_inv, inv_inv]
@@ -188,8 +225,7 @@ theorem exists_mem_boxSet_hasMatrixSize_of_inner_ne_zero {Γ : Gauge F}
       u * x ∈ F.boxSet ∧ v * y ∈ F.boxSet ∧
       -- (b)
       Γ.HasMatrixSize 2 (F.levelUnit⁻¹.val • ((v * y).val.val - (u * x).val.val)) := by
-  obtain ⟨u, hu, v, hv, hux, h_close⟩ : ∃ u ∈ besselU, ∃ v ∈ besselU,
-      u * x ∈ unitaryLevel integers 1 T.splitGram ∧ (u * x)⁻¹ * (v * y) ∈ F.congruenceSubgroup :=
+  obtain ⟨u, hu, v, hv, hux, h_close⟩ :=
     exists_mem_congruenceSubgroup_of_inner_ne_zero Z h_inner
   -- `(v y - u x) / g = u x · ((u x)⁻¹ v y - 1) / g` is a product of integral matrices.
   have h_int : IsIntMatrix integers (F.levelUnit⁻¹.val • ((v * y).val.val - (u * x).val.val)) := by
@@ -212,8 +248,7 @@ integral group K, `j ≤ ϱ`, and let `p`, `q` be sequences of units. If the maj
 of their form of floor `j` (an integral of moduli of orbital integrals of the Bessel vector of `Z`)
 is nonzero at a point `x`, then the products `p 0 ⋯ p (l - 1)` and `q 0 ⋯ q (l - 1)`, `l ≤ j`, lie
 in the ring `integers`. -/
-theorem prod_mem_of_formMajorant_ne_zero (Z : F.IntermediateGroup) {j : ℕ}
-    (hj : j ≤ 𝔰.ϱ) {p q : ℕ → Aˣ} {x : T.G}
+theorem prod_mem_of_formMajorant_ne_zero {j : ℕ} (hj : j ≤ 𝔰.ϱ) {p q : ℕ → Aˣ}
     (hx : F.formMajorant j p q Z.besselVector x ≠ 0) {l : ℕ} (hl : l ≤ j) :
     (∏ a ∈ Finset.range l, p a).val ∈ integers ∧ (∏ a ∈ Finset.range l, q a).val ∈ integers := by
   -- Where the integrand is not zero, the frames `y`, `y * x` and their translates by the inverses
@@ -251,14 +286,12 @@ theorem exists_unit_multiple_of_prod_mem (j K : ℕ) (r : ℕ → Aˣ)
       finHeadWeight K j r = √(genIndex β.val) ^ K := by
   let β : Aˣ := ∏ l ∈ Finset.range (j + 1), ∏ a ∈ Finset.range l, r a
   have h_weight : finHeadWeight K j r = √(genIndex β.val) ^ K := by
-    unfold β
-    induction j with
-    | zero => simp [finHeadWeight]
-    | succ j ih =>
-      have h_last : (∏ a ∈ Finset.range (j + 1), r a).val ∈ integers := h_minor (j + 1) le_rfl
-      rw [finHeadWeight, prod_range_succ, ← finHeadWeight,
-        ih fun l hl ↦ h_minor l (hl.trans j.le_succ), prod_range_succ _ (j + 1)]
-      simp [h_last, ← Units.coe_prod, genIndex_pos, le_of_lt, mul_pow]
+    -- The empty prefix contributes one, and the index is multiplicative on the remaining factors.
+    have hβ_prod : β = ∏ l ∈ Finset.range j, ∏ a ∈ Finset.range (l + 1), r a := by
+      simp [β, prod_range_succ' _ j]
+    rw [finHeadWeight, hβ_prod, Units.coe_prod, map_prod,
+      Real.sqrt_prod _ (fun _ _ ↦ (genIndex_pos _).le), ← Finset.prod_pow]
+    exact prod_congr rfl fun l hl ↦ by simp [← Units.coe_prod, h_minor _ (Finset.mem_range.mp hl)]
   have h_int (l : ℕ) (hl : l ∈ Finset.range (j + 1)) : (∏ a ∈ Finset.range l, r a).val ∈ integers :=
     h_minor l (Nat.lt_succ_iff.1 (Finset.mem_range.1 hl))
   have hβ : β.val ∈ integers := by
@@ -303,6 +336,46 @@ theorem two_div_modulus_pow_le_mul_sqrt_genIndex_pow {α g β γ : Aˣ} (hg : g.
         (pow_le_pow_right₀ (one_le_mul hb_base hc_base) hE)
     _ = _ := by simp [b, c, mul_pow]
 
+/-- Let `g`, `β`, `γ` be units of `A` lying in `integers`, with `g` fixed by the involution. Then
+there is a unit `α` of `A` lying in `integers` and fixed by the involution, with
+`modulus α = modulus g * (modulus β * modulus γ) ^ 2`, such that `α * u⁻¹ ∈ integers` whenever
+`u = g` or `u` divides `β` or `γ` in `integers` (meaning `β / u ∈ integers` or
+`γ / u ∈ integers`). -/
+private lemma exists_star_eq_scale {g β γ : Aˣ} (hg : g.val ∈ integers)
+    (hg_star : star g.val = g.val) (hβ : β.val ∈ integers) (hγ : γ.val ∈ integers) :
+    ∃ α : Aˣ, α.val ∈ integers ∧ star α.val = α.val ∧
+      (∀ u : Aˣ, (β / u).val ∈ integers → α.val * u⁻¹.val ∈ integers) ∧
+      (∀ u : Aˣ, (γ / u).val ∈ integers → α.val * u⁻¹.val ∈ integers) ∧
+      α.val * g⁻¹.val ∈ integers ∧
+      P.modulus α = P.modulus g * (P.modulus β * P.modulus γ) ^ 2 := by
+  have h_star : (star (β * γ)).val ∈ integers := isAdelic.toIsStarStable.star_mem (mul_mem hβ hγ)
+  let α : Aˣ := g * (star (β * γ) * (β * γ))
+  have hα_mem : α.val ∈ integers := mul_mem hg (mul_mem h_star (mul_mem hβ hγ))
+  have hα_star : star α.val = α.val := by
+    simp [α, hg_star, mul_comm, mul_left_comm, mul_assoc]
+  -- A unit that divides `β` or `γ` divides `α`, and so does `g`.
+  have h_dvd (v w u : Aˣ) (hvw : β * γ = v * w)
+      (hw : w.val ∈ integers) (hu : (v / u).val ∈ integers) :
+      α.val * u⁻¹.val ∈ integers := by
+    have h_quot : α * u⁻¹ = g * star (β * γ) * w * (v / u) := by
+      simp [α, hvw, div_eq_mul_inv, mul_assoc, mul_left_comm]
+    rw [← Units.val_mul, h_quot]
+    exact mul_mem (mul_mem (mul_mem hg h_star) hw) hu
+  have h_dvd_left (u : Aˣ) := h_dvd β γ u rfl hγ
+  have h_dvd_right (u : Aˣ) := h_dvd γ β u (mul_comm β γ) hβ
+  have h_dvd_g : α.val * g⁻¹.val ∈ integers := by
+    have h_quot : α * g⁻¹ = star (β * γ) * (β * γ) := by rw [mul_comm, inv_mul_cancel_left]
+    rw [← Units.val_mul, h_quot]
+    exact mul_mem h_star (mul_mem hβ hγ)
+  -- The involution keeps the modulus.
+  have h_modulus : P.modulus α = P.modulus g * (P.modulus β * P.modulus γ) ^ 2 := by
+    simp only [α, Units.val_mul, Units.coe_star, map_mul, modulus_star, sq, mul_assoc]
+  exact ⟨α, hα_mem, hα_star, h_dvd_left, h_dvd_right, h_dvd_g, h_modulus⟩
+
+section FloorMajorant
+
+variable {j : ℕ}
+
 /-- Let `F` be a large lattice datum with level unit `g = F.levelUnit`, let `Z` be a group between
 the congruence subgroup of level `g` and the group of integral points, let `j ≤ 𝔰.ϱ`, and let `p`,
 `q` be sequences of units of `A`. Suppose that the majorant `F.formMajorant` of their form of floor
@@ -312,8 +385,7 @@ in `integers` and fixed by the involution, with the following properties in the 
 (`Γ.IsHead`); so have `g⁻¹` if `j ≠ 0` and `1 / p i - 1 / q i` for `i < j`; and if `4 E ≤ K`, then
 `Γ.loss ^ E` is at most `(2 / modulus g) ^ K` times the weights `New.finHeadWeight K j` of `p` and
 `q`. -/
-theorem exists_gauge_of_formMajorant_ne_zero {F : PlaceData ι T (m + 1)} [h : IsLargeLatticeData F]
-    (Z : F.IntermediateGroup) {j : ℕ} (hj : j ≤ 𝔰.ϱ) (K : ℕ) (p q : ℕ → Aˣ)
+theorem exists_gauge_of_formMajorant_ne_zero (hj : j ≤ 𝔰.ϱ) (K : ℕ) (p q : ℕ → Aˣ)
     (h_ne : ∃ x : T.G, F.formMajorant j p q Z.besselVector x ≠ 0) :
     ∃ (α : Aˣ) (hα_mem : α.val ∈ integers) (hα_star : star α.val = α.val),
       let Γ : Gauge F := h.gauge α hα_mem hα_star
@@ -330,50 +402,22 @@ theorem exists_gauge_of_formMajorant_ne_zero {F : PlaceData ι T (m + 1)} [h : I
   have hg : F.levelUnit.val ∈ integers := by
     obtain ⟨-, -, hg, -⟩ := h.integral_data
     exact hg
-  obtain ⟨x, hx⟩ : ∃ x : T.G, F.formMajorant j p q Z.besselVector x ≠ 0 := h_ne
+  obtain ⟨x, hx⟩ := h_ne
   have h_minors (l : ℕ) (hl : l ≤ j) :
       (∏ a ∈ Finset.range l, p a).val ∈ integers ∧ (∏ a ∈ Finset.range l, q a).val ∈ integers :=
     prod_mem_of_formMajorant_ne_zero Z hj hx hl
-  obtain ⟨β, hβ, hβ_minor, hβ_entry, hβ_weight⟩ : ∃ β : Aˣ, β.val ∈ integers ∧
-      (∀ l ≤ j, (β / ∏ a ∈ Finset.range l, p a).val ∈ integers) ∧
-        (∀ i < j, (β / p i).val ∈ integers) ∧
-      finHeadWeight K j p = √(genIndex β.val) ^ K :=
+  obtain ⟨β, hβ, hβ_minor, hβ_entry, hβ_weight⟩ :=
     exists_unit_multiple_of_prod_mem j K p fun l hl ↦ (h_minors l hl).left
-  obtain ⟨γ, hγ, hγ_minor, hγ_entry, hγ_weight⟩ : ∃ γ : Aˣ, γ.val ∈ integers ∧
-      (∀ l ≤ j, (γ / ∏ a ∈ Finset.range l, q a).val ∈ integers) ∧
-        (∀ i < j, (γ / q i).val ∈ integers) ∧
-      finHeadWeight K j q = √(genIndex γ.val) ^ K :=
+  obtain ⟨γ, hγ, hγ_minor, hγ_entry, hγ_weight⟩ :=
     exists_unit_multiple_of_prod_mem j K q fun l hl ↦ (h_minors l hl).right
-  have h_star : (star (β * γ)).val ∈ integers := isAdelic.toIsStarStable.star_mem (mul_mem hβ hγ)
-  let α : Aˣ := F.levelUnit * star (β * γ) * β * γ
-  have hα_mem : α.val ∈ integers := mul_mem (mul_mem (mul_mem hg h_star) hβ) hγ
-  have hα_star : star α.val = α.val := by
-    simp [α, star_levelUnit, mul_comm, mul_left_comm, mul_assoc]
+  -- Form the scale `α` from `g = F.levelUnit` and the common multiples `β` and `γ`.
+  obtain ⟨α, hα_mem, hα_star, h_dvd_left, h_dvd_right, h_dvd_g, h_modulus⟩ :=
+    exists_star_eq_scale hg F.star_levelUnit hβ hγ
   let Γ : Gauge F := h.gauge α hα_mem hα_star
   have h_size (z : A) : z ∈ Γ.ofSize 1 ↔ α.val * z ∈ integers := by simp [Γ]
-  -- A unit that divides `β` or `γ` divides `α`, and so does `g`.
-  have h_dvd (v w u : Aˣ) (hvw : β * γ = v * w)
-      (hw : w.val ∈ integers) (hu : (v / u).val ∈ integers) :
-      α.val * u⁻¹.val ∈ integers := by
-    have h_quot : α * u⁻¹ = F.levelUnit * star (β * γ) * w * (v / u) := by
-      rw [show α = F.levelUnit * star (β * γ) * (β * γ) by simp [α, mul_assoc], hvw]
-      simp [div_eq_mul_inv, mul_assoc, mul_left_comm]
-    rw [← Units.val_mul, h_quot]
-    exact mul_mem (mul_mem (mul_mem hg h_star) hw) hu
-  have h_dvd_left (u : Aˣ) := h_dvd β γ u rfl hγ
-  have h_dvd_right (u : Aˣ) := h_dvd γ β u (mul_comm β γ) hβ
-  have h_dvd_g : α.val * F.levelUnit⁻¹.val ∈ integers := by
-    have h_quot : α * F.levelUnit⁻¹ = star (β * γ) * β * γ := by
-      rw [mul_comm]
-      simp only [α, mul_assoc, inv_mul_cancel_left]
-    rw [← Units.val_mul, h_quot]
-    exact mul_mem (mul_mem h_star hβ) hγ
   have h_close (i : ℕ) (hi : i < j) : α.val * ((p i)⁻¹.val - (q i)⁻¹.val) ∈ integers := by
     rw [mul_sub]
     exact sub_mem (h_dvd_left (p i) (hβ_entry i hi)) (h_dvd_right (q i) (hγ_entry i hi))
-  -- The involution keeps the modulus.
-  have h_modulus : P.modulus α = P.modulus F.levelUnit * (P.modulus β * P.modulus γ) ^ 2 := by
-    simp only [α, Units.val_mul, Units.coe_star, map_mul, modulus_star, sq, mul_assoc]
   have hp_head : Γ.IsHead j p := fun l hl ↦ (h_size _).2 (h_dvd_left _ (hβ_minor l hl))
   have hq_head : Γ.IsHead j q := fun l hl ↦ (h_size _).2 (h_dvd_right _ (hγ_minor l hl))
   refine ⟨α, hα_mem, hα_star, hp_head, hq_head, fun _ ↦ (h_size _).2 h_dvd_g,
@@ -387,8 +431,7 @@ subgroup K(g) = `F.congruenceSubgroup` and the group of integral points, and let
 sequences of units. A point `x` at which the majorant `F.formMajorant` of their form of floor `j`,
 for the Bessel vector of `Z`, does not vanish lies in `F.positions`, the set of products of a
 conjugate of an element of the Bessel unipotent group `besselU` and an element of K(g). -/
-theorem mem_positions_of_formMajorant_ne_zero {F : PlaceData ι T (m + 1)} {x : T.G}
-    (Z : F.IntermediateGroup) [h : IsLargeLatticeData F] {j : ℕ} {p q : ℕ → Aˣ}
+theorem mem_positions_of_formMajorant_ne_zero {p q : ℕ → Aˣ}
     (hx : F.formMajorant j p q Z.besselVector x ≠ 0) :
     x ∈ F.positions := by
   -- Some frames `σ * y` and `σ * y * x` pair; by
@@ -400,26 +443,19 @@ theorem mem_positions_of_formMajorant_ne_zero {F : PlaceData ι T (m + 1)} {x : 
       ∃ σ ∈ floorGroup j, ⟪Z.besselVector (σ * y), Z.besselVector (1 * (σ * (y * x)))⟫_ℂ ≠ 0 :=
     exists_ne_zero_of_pivotL1Norm_ne_zero (left_ne_zero_of_mul hy)
   rw [one_mul] at h_pair
-  obtain ⟨u, hu, v, hv, -, h_lev⟩ :
-      ∃ u ∈ besselU, ∃ v ∈ besselU,
-        u * (σ * y) ∈ unitaryLevel integers 1 T.splitGram ∧
-        (u * (σ * y))⁻¹ * (v * (σ * (y * x))) ∈ F.congruenceSubgroup :=
+  obtain ⟨u, hu, v, hv, -, h_lev⟩ :=
     exists_mem_congruenceSubgroup_of_inner_ne_zero Z h_pair
-  have h_positions (z : T.G) : z ∈ F.positions ↔
-      ∃ a : T.G, (∃ s : T.G, ∃ w ∈ besselU, s⁻¹ * w * s = a) ∧ ∃ k ∈ F.congruenceSubgroup,
-        a * k = z := by
-    obtain ⟨-, -, -, -, h_eq⟩ := h.volume_le_and_boxSet_closePairs_positions_eq
-    rw [h_eq]
-    exact Set.mem_mul
   have h_factor :
       (σ * y)⁻¹ * (v⁻¹ * u) * (σ * y) * ((u * (σ * y))⁻¹ * (v * (σ * (y * x)))) = x := by
     simp [mul_assoc]
-  exact (h_positions x).2 ⟨_, ⟨σ * y, v⁻¹ * u, mul_mem (inv_mem hv) hu, rfl⟩, _, h_lev, h_factor⟩
+  obtain ⟨-, -, -, -, h_positions⟩ := h.volume_le_and_boxSet_closePairs_positions_eq
+  rw [h_positions, ← h_factor]
+  exact Set.mul_mem_mul ⟨σ * y, v⁻¹ * u, mul_mem (inv_mem hv) hu, rfl⟩ h_lev
 
 /-- Let `d i`, `i < ϱ`, be units of `A` lying in `integers`, and let `σ ≤ 1` satisfy `σ ^ 2 ≤ |d i|`
 for `j ≤ i`. Then the `d i` with `j ≤ i` have a common multiple `C` in `integers`, a unit of `A`
 fixed by the involution, of modulus at least `σ ^ (4 n)`. -/
-theorem exists_star_eq_common_multiple {j : ℕ} {d : Fin 𝔰.ϱ → Aˣ}
+theorem exists_star_eq_common_multiple {d : Fin 𝔰.ϱ → Aˣ}
     (hd_int : ∀ i : Fin 𝔰.ϱ, (d i).val ∈ P.integers) {σ : ℝ≥0∞} (hσ_le : σ ≤ 1)
     (hd_modulus : ∀ i : Fin 𝔰.ϱ, j ≤ i → σ ^ 2 ≤ P.modulus (d i)) :
     ∃ C : Aˣ, C.val ∈ P.integers ∧ star C.val = C.val ∧
@@ -439,44 +475,51 @@ theorem exists_star_eq_common_multiple {j : ℕ} {d : Fin 𝔰.ϱ → Aˣ}
   refine ⟨C, hC, hC_star, hC_div, ?_⟩
   calc σ ^ (4 * 𝔰.n)
     _ ≤ ∏ i : Fin 𝔰.ϱ with j ≤ i.val, (σ ^ 2) ^ 2 := by
-      simpa [← pow_mul] using pow_le_pow_right_of_le_one' hσ_le h_card
+      simpa [← pow_mul] using pow_le_pow_right_of_le_one hσ_le h_card
     _ ≤ ∏ i : Fin 𝔰.ϱ with j ≤ i.val, P.modulus (d i) ^ 2 :=
-      prod_le_prod fun i hi ↦ pow_le_pow_left' (hd_modulus i (by simpa using hi)) 2
+      prod_le_prod fun i hi ↦ pow_le_pow_left (hd_modulus i (by simpa using hi)) 2
     _ = P.modulus C := by simp [C, sq]
 
-/-- Let `F` be a large lattice datum with level unit `g`, let `Z` be a group between the congruence
-subgroup of level `g` and the group of integral points, let `n = 𝔰.n`, and let `Γ` be the gauge of
-scale `α`, in which size 1 means that `α` times the element lies in `integers` and
-`Γ.loss = 2 / modulus α`. Let `c` divide every common denominator in `integers` of the entries of
-`(x - 1) / g`, let `σ < 1` satisfy `modulus c * Γ.loss ^ (10 n · 99 n) ≤ σ ^ (400 n²)`, let `p`, `q`
-be heads of length `j ≤ ϱ` for `Γ`, and let `g⁻¹` have size 1 if `j ≠ 0`. Suppose that the Bessel
-vectors of `Z` at `y` and `y * x` are not orthogonal and that these two points, moved back by the
-Weyl elements `weylElem j p` and `weylElem j q`, are near at `j`. Then for some `i ≥ j` the set
-`F.stableProducts i y x`, the coordinates at the dual of e_i of the vectors that are stable at `y`
-and `y * x`, has volume at most `σ ^ 2`. -/
-theorem exists_volume_stableProducts_le {F : PlaceData ι T (m + 1)} [h : IsLargeLatticeData F]
-    {x y : T.G} (Z : F.IntermediateGroup) {j : ℕ} {p q : ℕ → Aˣ} {Γ : Gauge F} (hj : j ≤ 𝔰.ϱ)
+end FloorMajorant
+
+/-- The moduli of units `c`, `C` can not satisfy all of `σ ^ (4 n) ≤ modulus C`,
+`modulus (c⁻¹ C ^ (99 n)) ≤ L ^ (10 n · 99 n)` and `modulus c * L ^ (10 n · 99 n) ≤ σ ^ (400 n²)`
+for `σ < 1` and `n = 𝔰.n`: since `4 · 99 < 400`, they would give `X < X` for
+`X = modulus (C ^ (99 n))`. -/
+private lemma not_modulus_mul_pow_le_of_lt_one {c C : Aˣ} {σ L : ℝ≥0∞} (hσ_lt : σ < 1)
+    (hC_md : σ ^ (4 * 𝔰.n) ≤ P.modulus C)
+    (h_md : P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val ≤ L ^ (10 * 𝔰.n * (99 * 𝔰.n))) :
+    ¬P.modulus c * L ^ (10 * 𝔰.n * (99 * 𝔰.n)) ≤ σ ^ (400 * 𝔰.n ^ 2) := by
+  intro hσ_bound
+  let X : ℝ≥0∞ := P.modulus (C ^ (99 * 𝔰.n)).val
+  have hX_zero : X ≠ 0 := by simp [X]
+  have hX_top : X ≠ ∞ := by simp [X]
+  have hX_lt : X < X :=
+    calc X = P.modulus c * P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val := by simp [X, ← map_mul]
+      _ ≤ σ ^ (400 * 𝔰.n ^ 2) := by grw [h_md, hσ_bound]
+      _ ≤ σ * (σ ^ (4 * 𝔰.n)) ^ (99 * 𝔰.n) := by
+        simpa only [← pow_mul, ← pow_succ'] using pow_le_pow_right_of_le_one hσ_lt.le (by lia)
+      _ ≤ σ * X := by grw [hC_md, ← map_pow, ← C.val_pow_eq_pow_val]
+      _ < X := by simpa using ENNReal.mul_lt_mul_left hX_zero hX_top hσ_lt
+  exact hX_lt.false
+
+/-- Let the point `y` be active at `x` (`F.IsActive`) for the Bessel vector of `Z`. Rescaling the
+gauge `Γ = h.gauge α` by an integral self-adjoint common multiple `C` of the stable-product elements
+`d i` (`j ≤ i`) gives `(x - 1) / g` matrix size `99 * 𝔰.n`, so any `c` dividing all common
+denominators of `(x - 1) / g` satisfies
+`P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)) ≤ Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n))`. -/
+private lemma modulus_inv_mul_pow_le_loss_pow {j : ℕ} {p q : ℕ → Aˣ} {Γ : Gauge F}
     {α : Aˣ} {hα_mem : α.val ∈ integers} {hα_star : star α.val = α.val}
     (hΓ : Γ = h.gauge α hα_mem hα_star) (hp_head : Γ.IsHead j p) (hq_head : Γ.IsHead j q)
-    (hg_size : j ≠ 0 → F.levelUnit⁻¹.val ∈ Γ.ofSize 1) {c : Aˣ} {σ : ℝ≥0∞} (hσ_lt : σ < 1)
-    (hσ_bound : P.modulus c * Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n)) ≤ σ ^ (400 * 𝔰.n ^ 2))
+    (hg_size : j ≠ 0 → F.levelUnit⁻¹.val ∈ Γ.ofSize 1) {c : Aˣ}
     (h_den : ∀ ε : A, ε ∈ integers →
       (∀ i k : 𝔰.BesselIndex, ε * (F.levelUnit⁻¹.val • (x.val.val - 1)) i k ∈ integers) →
         c⁻¹.val * ε ∈ integers)
-    (h_pair : ⟪Z.besselVector y, Z.besselVector (y * x)⟫_ℂ ≠ 0)
-    (hp_near : F.IsNear j ((weylElem j p)⁻¹ * y))
-    (hq_near : F.IsNear j ((weylElem j q)⁻¹ * (y * x))) :
-    ∃ i : Fin 𝔰.ϱ, j ≤ i ∧ volume (F.stableProducts i y x) ≤ σ ^ 2 := by
-  by_contra! h_large
-  -- Each ideal holds a unit `d i` lying in `integers` whose modulus bounds the volume of the ideal.
-  have h_units (i : Fin 𝔰.ϱ) : ∃ d : Aˣ, d.val ∈ integers ∧ d.val ∈ F.stableProducts i y x ∧
-      volume (F.stableProducts i y x) ≤ P.modulus d :=
-    exists_unit_mem_stableProducts Z i x h_pair
-  choose d hd_int hd_mem hd_vol using h_units
-  obtain ⟨C, hC, hC_star, hC_div, hC_md⟩ : ∃ C : Aˣ, C.val ∈ P.integers ∧ star C.val = C.val ∧
-      (∀ i : Fin 𝔰.ϱ, j ≤ i → (C / d i).val ∈ P.integers) ∧ σ ^ (4 * 𝔰.n) ≤ P.modulus C :=
-    exists_star_eq_common_multiple hd_int hσ_lt.le fun i hi ↦
-      (h_large i hi).le.trans (hd_vol i)
+    (hy : F.IsActive j p q Z.besselVector x y)
+    {d : Fin 𝔰.ϱ → Aˣ} (hd_mem : ∀ i : Fin 𝔰.ϱ, (d i).val ∈ F.stableProducts i y x)
+    {C : Aˣ} (hC : C.val ∈ integers) (hC_star : star C.val = C.val)
+    (hC_div : ∀ i : Fin 𝔰.ϱ, j ≤ i → (C / d i).val ∈ integers) :
+    P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val ≤ Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n)) := by
   -- In the gauge of scale `α ^ (10 * 𝔰.n) * C` every `(d i)⁻¹`, `j ≤ i`, has size 1, so by
   -- `Gauge.hasMatrixSize_sub_one_of_stableProducts` the matrix `(x - 1) / g` has size `99 * 𝔰.n`.
   have h_scale : (α ^ (10 * 𝔰.n) * C).val ∈ integers := mul_mem (pow_mem hα_mem _) hC
@@ -489,9 +532,9 @@ theorem exists_volume_stableProducts_le {F : PlaceData ι T (m + 1)} [h : IsLarg
   have hd_inv (i : Fin 𝔰.ϱ) (hi : j ≤ i) : (d i)⁻¹.val ∈ Γ'.ofSize 1 := by
     simpa [Γ', mul_assoc, div_eq_mul_inv] using mul_mem (pow_mem hα_mem _) (hC_div i hi)
   have h_size : Γ'.HasMatrixSize (99 * 𝔰.n) (F.levelUnit⁻¹.val • (x.val.val - 1)) :=
-    Γ'.hasMatrixSize_sub_one_of_stableProducts Γ hj hp_head hq_head hg_size (fun _ ↦ h_subset)
-      (exists_mem_boxSet_hasMatrixSize_of_inner_ne_zero Z h_pair) hp_near hq_near
-      fun i hi ↦ ⟨d i, hd_mem i, hd_inv i hi⟩
+    Γ'.hasMatrixSize_sub_one_of_stableProducts Γ hp_head hq_head hg_size (fun _ ↦ h_subset)
+      (exists_mem_boxSet_hasMatrixSize_of_inner_ne_zero Z hy.inner_ne_zero) hy.isNear_left
+      hy.isNear_right fun i hi ↦ ⟨d i, hd_mem i, hd_inv i hi⟩
   -- That power of the scale is then a common denominator, so `c` divides it.
   have h_entries (i k : 𝔰.BesselIndex) :
       (α ^ (10 * 𝔰.n) * C).val ^ (99 * 𝔰.n) * (F.levelUnit⁻¹.val • (x.val.val - 1)) i k ∈
@@ -499,21 +542,43 @@ theorem exists_volume_stableProducts_le {F : PlaceData ι T (m + 1)} [h : IsLarg
     h_size i k
   have h_dvd : c⁻¹.val * (α ^ (10 * 𝔰.n) * C).val ^ (99 * 𝔰.n) ∈ integers :=
     h_den _ (pow_mem h_scale _) h_entries
-  have h_md : P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val ≤ Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n)) := by
-    refine Γ.modulus_le _ _ ?_
-    simpa [hΓ, ← pow_mul, mul_left_comm c⁻¹.val, mul_pow] using h_dvd
-  -- Compare moduli: `4 * 99 < 400` leaves a spare factor `σ < 1`.
-  let X : ℝ≥0∞ := P.modulus (C ^ (99 * 𝔰.n)).val
-  have hX_zero : X ≠ 0 := by simp [X]
-  have hX_top : X ≠ ∞ := by simp [X]
-  have hX_lt : X < X :=
-    calc X = P.modulus c * P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val := by simp [X, ← map_mul]
-      _ ≤ σ ^ (400 * 𝔰.n ^ 2) := by grw [h_md, hσ_bound]
-      _ ≤ σ * (σ ^ (4 * 𝔰.n)) ^ (99 * 𝔰.n) := by
-        simpa only [← pow_mul, ← pow_succ'] using pow_le_pow_right_of_le_one' hσ_lt.le (by lia)
-      _ ≤ σ * X := by grw [hC_md, ← map_pow, ← C.val_pow_eq_pow_val]
-      _ < X := by simpa using ENNReal.mul_lt_mul_left hX_zero hX_top hσ_lt
-  exact hX_lt.false
+  refine Γ.modulus_le _ _ ?_
+  simpa [hΓ, ← pow_mul, mul_left_comm c⁻¹.val, mul_pow] using h_dvd
+
+/-- Let `F` be a large lattice datum with level unit `g`, let `Z` be a group between the congruence
+subgroup of level `g` and the group of integral points, let `n = 𝔰.n`, and let `Γ` be the gauge of
+scale `α`, in which size 1 means that `α` times the element lies in `integers` and
+`Γ.loss = 2 / modulus α`. Let `c` divide every common denominator in `integers` of the entries of
+`(x - 1) / g`, let `σ < 1` satisfy `modulus c * Γ.loss ^ (10 n · 99 n) ≤ σ ^ (400 n²)`, let `p`, `q`
+be heads of length `j` for `Γ`, and let `g⁻¹` have size 1 if `j ≠ 0`. Suppose that the point `y` is
+active at `x` (`F.IsActive`) for these heads and the Bessel vector of `Z`. Then for some `i ≥ j` the
+set `F.stableProducts i y x`, the coordinates at the dual of e_i of the vectors that are stable at
+`y` and `y * x`, has volume at most `σ ^ 2`. -/
+theorem exists_volume_stableProducts_le {j : ℕ} {p q : ℕ → Aˣ} {Γ : Gauge F}
+    {α : Aˣ} {hα_mem : α.val ∈ integers} {hα_star : star α.val = α.val}
+    (hΓ : Γ = h.gauge α hα_mem hα_star) (hp_head : Γ.IsHead j p) (hq_head : Γ.IsHead j q)
+    (hg_size : j ≠ 0 → F.levelUnit⁻¹.val ∈ Γ.ofSize 1) {c : Aˣ} {σ : ℝ≥0∞} (hσ_lt : σ < 1)
+    (hσ_bound : P.modulus c * Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n)) ≤ σ ^ (400 * 𝔰.n ^ 2))
+    (h_den : ∀ ε : A, ε ∈ integers →
+      (∀ i k : 𝔰.BesselIndex, ε * (F.levelUnit⁻¹.val • (x.val.val - 1)) i k ∈ integers) →
+        c⁻¹.val * ε ∈ integers)
+    (hy : F.IsActive j p q Z.besselVector x y) :
+    ∃ i : Fin 𝔰.ϱ, j ≤ i ∧ volume (F.stableProducts i y x) ≤ σ ^ 2 := by
+  by_contra! h_large
+  -- Each ideal holds a unit `d i` lying in `integers` whose modulus bounds the volume of the ideal.
+  have h_units (i : Fin 𝔰.ϱ) : ∃ d : Aˣ, d.val ∈ integers ∧ d.val ∈ F.stableProducts i y x ∧
+      volume (F.stableProducts i y x) ≤ P.modulus d :=
+    exists_unit_mem_stableProducts Z i x hy.inner_ne_zero
+  choose d hd_int hd_mem hd_vol using h_units
+  obtain ⟨C, hC, hC_star, hC_div, hC_md⟩ : ∃ C : Aˣ, C.val ∈ P.integers ∧ star C.val = C.val ∧
+      (∀ i : Fin 𝔰.ϱ, j ≤ i → (C / d i).val ∈ P.integers) ∧ σ ^ (4 * 𝔰.n) ≤ P.modulus C :=
+    exists_star_eq_common_multiple hd_int hσ_lt.le fun i hi ↦
+      (h_large i hi).le.trans (hd_vol i)
+  have h_md : P.modulus (c⁻¹ * C ^ (99 * 𝔰.n)).val ≤ Γ.loss ^ (10 * 𝔰.n * (99 * 𝔰.n)) :=
+    h.modulus_inv_mul_pow_le_loss_pow Z hΓ hp_head hq_head hg_size h_den hy hd_mem hC
+      hC_star hC_div
+  -- Compare moduli (`not_modulus_mul_pow_le_of_lt_one`).
+  exact not_modulus_mul_pow_le_of_lt_one hσ_lt hC_md h_md hσ_bound
 
 end IntegralPlace.IsLargeLatticeData
 

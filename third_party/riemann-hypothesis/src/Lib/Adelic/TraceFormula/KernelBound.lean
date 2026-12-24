@@ -4,7 +4,7 @@ import Mathlib.Algebra.Ring.IsFormallyReal
 import Mathlib.MeasureTheory.Integral.Pi
 import Mathlib.Topology.Algebra.Group.Units
 import Mathlib.Topology.Separation.CompletelyRegular
-import TauCeti.NumberTheory.NumberField.Countable
+public import TauCeti.NumberTheory.NumberField.Countable
 public import Lib.Adelic.TraceFormula.TestFunction
 public import Lib.Adelic.Reduction.FirstMinimumShortBases
 public import Lib.DiscreteSeries.Haar.CayleyChart
@@ -102,9 +102,11 @@ lemma TestFunction.exists_isLevel_invariant {E n : Type} [Field E] [NumberField 
 
 variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] [Nonempty n] {s : n → ℤˣ}
 
-/-- An element of a real unitary group within distance `1` of the identity has norm at most `2`. -/
-lemma norm_le_two_of_norm_sub_one_le {z : USign s} (hz : ‖z.val.val - 1‖ ≤ 1) : ‖z.val.val‖ ≤ 2 :=
-  calc ‖z.val.val‖ ≤ ‖(1 : Matrix n n ℂ)‖ + ‖z.val.val - 1‖ := norm_le_norm_add_norm_sub' _ _
+/-- An element of a seminormed additive group with `‖1‖ = 1` within distance `1` of `1` has norm at
+most `2`. -/
+lemma norm_le_two_of_norm_sub_one_le {R : Type*} [SeminormedAddGroup R] [One R] [NormOneClass R]
+    {z : R} (hz : ‖z - 1‖ ≤ 1) : ‖z‖ ≤ 2 :=
+  calc ‖z‖ ≤ ‖(1 : R)‖ + ‖z - 1‖ := norm_le_norm_add_norm_sub' _ _
     _ ≤ 1 + 1 := add_le_add norm_one.le hz
     _ = 2 := one_add_one_eq_two
 
@@ -167,7 +169,38 @@ namespace Space
 
 variable (V : Space E n s)
 
-instance : Countable (GL n E) := Units.val_injective.countable
+instance {R : Type} [Semiring R] [Countable R] : Countable (GL n R) := Units.val_injective.countable
+
+omit [Nonempty n] in
+/-- If `x⁻¹ γ x` is integral at the finite places (`stdLevel E n`) and within distance `r` of `1`
+at every infinite place, then for every `y ∈ (V.move x).baseLattice` the difference `γ y - y` also
+lies in `(V.move x).baseLattice` and satisfies
+`‖(V.move x).archCoords (γ y - y)‖ ≤ r * ‖(V.move x).archCoords y‖`. -/
+private lemma sub_mem_baseLattice_and_norm_le_of_norm_sub_one_le {x : G E s} {γ : U V.J} {r : ℝ}
+    (h_int : (x⁻¹ * V.ratEmbed γ * x).2 ∈ stdLevel E n)
+    (h_close : ∀ w : InfinitePlace E, ‖((x⁻¹ * V.ratEmbed γ * x).1 w).val.val - 1‖ ≤ r)
+    {y : n → E} (hy : y ∈ (V.move x).baseLattice) :
+    γ.val.val *ᵥ y - y ∈ (V.move x).baseLattice ∧
+      ‖(V.move x).archCoords (γ.val.val *ᵥ y - y)‖ ≤ r * ‖(V.move x).archCoords y‖ := by
+  set t : G E s := x⁻¹ * V.ratEmbed γ * x
+  have h_arch (w : InfinitePlace E) :
+      ‖(t.adeleMatrix - 1).map fun a : 𝔸 E ↦ a.1 w‖ ≤ r := by
+    convert h_close w
+    ext i j
+    rcases eq_or_ne i j with rfl | hij <;> simp [*]
+  -- The factor `1` here and below is the common denominator that `mem_and_norm_le_of_vecAtPoint`
+  -- allows for the entries of the matrix.
+  have h_fin (i j : n) : ((1 : ℕ) : 𝔸f E) * ((t.adeleMatrix - 1) i j).2 ∈ Ô E := by
+    rw [Nat.cast_one, one_mul]
+    refine sub_mem (mem_stdLevel.1 h_int i j) ?_
+    rcases eq_or_ne i j with rfl | hij <;> simp [one_mem, zero_mem, *]
+  have h_coords : (V.move x).vecAtPoint (γ.val.val *ᵥ y - y) =
+      1 • (t.adeleMatrix - 1) *ᵥ (V.move x).vecAtPoint y := by
+    rw [one_smul, sub_mulVec, one_mulVec, map_sub, V.vecAtPoint_move_mulVec x]
+  obtain ⟨h_mem_of_integral, h_norm⟩ :=
+    (V.move x).mem_and_norm_le_of_vecAtPoint _ (V.move x) y (t.adeleMatrix - 1) 1 h_arch h_coords
+  rw [Nat.cast_one, one_mul] at h_norm
+  exact ⟨h_mem_of_integral h_fin hy, h_norm⟩
 
 omit [Nonempty n] in
 /-- If, for a natural number `b`, the element `x⁻¹ γ x` is integral at the finite places and within
@@ -182,29 +215,11 @@ lemma mulVec_eq_self_of_norm_sub_one_le {x : G E s} {γ : U V.J} {b : ℕ}
     {y : n → E} (hy : y ∈ (V.move x).latticeBall (b * V.height x)) :
     γ.val.val *ᵥ y = y := by
   -- Otherwise `γ y - y` would be a nonzero lattice vector shorter than the first minimum.
-  obtain ⟨hy_mem, hy_norm⟩ := hy
-  set t : G E s := x⁻¹ * V.ratEmbed γ * x
-  have h_arch (w : InfinitePlace E) :
-      ‖(t.adeleMatrix - 1).map fun a : 𝔸 E ↦ a.1 w‖ ≤ ((b + 1) * V.height x ^ 2)⁻¹ := by
-    convert h_close w
-    ext i j
-    rcases eq_or_ne i j with rfl | hij <;> simp [*]
-  -- The factor `1` here and below is the common denominator that `mem_and_norm_le_of_vecAtPoint`
-  -- allows for the entries of the matrix.
-  have h_fin (i j : n) : ((1 : ℕ) : 𝔸f E) * ((t.adeleMatrix - 1) i j).2 ∈ Ô E := by
-    rw [Nat.cast_one, one_mul]
-    refine sub_mem (mem_stdLevel.1 h_int i j) ?_
-    rcases eq_or_ne i j with rfl | hij <;> simp [one_mem, zero_mem, *]
-  have h_coords : (V.move x).vecAtPoint (γ.val.val *ᵥ y - y) =
-      1 • (t.adeleMatrix - 1) *ᵥ (V.move x).vecAtPoint y := by
-    rw [one_smul, sub_mulVec, one_mulVec, map_sub, vecAtPoint_move_mulVec]
-  obtain ⟨h_mem_of_integral, h_norm⟩ :=
-    (V.move x).mem_and_norm_le_of_vecAtPoint _ (V.move x) y (t.adeleMatrix - 1) 1 h_arch h_coords
-  have h_mem : γ.val.val *ᵥ y - y ∈ (V.move x).baseLattice := h_mem_of_integral h_fin hy_mem
+  obtain ⟨hy_mem, _⟩ := hy
+  obtain ⟨h_mem, h_norm⟩ :=
+    V.sub_mem_baseLattice_and_norm_le_of_norm_sub_one_le h_int h_close hy_mem
   by_contra h_ne
   refine (firstMinimum_le h_mem (sub_ne_zero.2 h_ne)).not_gt ?_
-  have h_height : 0 < V.height x := V.height_pos x
-  rw [Nat.cast_one, one_mul] at h_norm
   calc ‖(V.move x).archCoords (γ.val.val *ᵥ y - y)‖
       ≤ ((b + 1) * V.height x ^ 2)⁻¹ * (b * V.height x) := h_norm.trans (by gcongr)
     _ < (V.height x)⁻¹ := by field_simp; exact lt_add_one _
@@ -238,7 +253,7 @@ theorem exists_levelBox_disjoint {J : Subgroup (Gf E n)} (hJ : J ≤ stdLevel E 
       ∀ z ∈ levelBox E s (c * V.height x ^ 2)⁻¹ J, ∀ z' ∈ levelBox E s (c * V.height x ^ 2)⁻¹ J,
       g⁻¹ * V.ratEmbed γ * x * z = g⁻¹ * V.ratEmbed γ' * x * z' → γ = γ' := by
   -- The quotient `γ'⁻¹ γ` is conjugate to `z' z⁻¹`, which is integral and close to the identity.
-  obtain ⟨c, hc, h_one⟩ := V.exists_eq_one_of_norm_sub_one_le
+  obtain ⟨c, _, h_one⟩ := V.exists_eq_one_of_norm_sub_one_le
   refine ⟨4 * c, by linarith, fun g x γ γ' z hz z' hz' h_eq ↦ ?_⟩
   rw [mem_levelBox] at hz hz'
   have h_quot : x⁻¹ * V.ratEmbed (γ'⁻¹ * γ) * x = z' * z⁻¹ := eq_mul_inv_iff_mul_eq.2 <| by
@@ -297,6 +312,55 @@ lemma integrable_majorant (φ : TestFunction (Gf E n)) {A : ℕ} (hA : 8 * card 
     simp [majorant, Finset.prod_pow, mul_comm]
   exact (h_inf.mul_prod h_fin.norm).congr (.of_forall h_eq)
 
+/-- Given an open subgroup `J` fixing `φ` on the right, a scale `c ≥ 1` whose boxes of radius
+`(c * V.height x ^ 2)⁻¹` have disjoint `U(V.J)`-translates at every `(g, x)`, and a lower bound
+`v ≠ 0` for `(12 D) ^ d * volume (levelBox E s D⁻¹ J)` (`D ≥ 1`), the orbit sum of the majorant at
+`(g, x)` is bounded by `(12 * c) ^ d * (bound / v).toReal * V.height x ^ (4 f n²)`. -/
+private lemma tsum_majorant_le_of_levelBox (φ : TestFunction (Gf E n)) {J : Subgroup (Gf E n)}
+    (hJ_open : IsOpen (J : Set (Gf E n))) (hJ_fix : ∀ u ∈ J, ∀ y : Gf E n, φ.val (y * u) = φ.val y)
+    {c : ℝ} (hc : 1 ≤ c) {v : ℝ≥0∞} (hv : v ≠ 0)
+    (h_volume : ∀ D : ℝ, 1 ≤ D →
+      v ≤ .ofReal ((12 * D) ^ (2 * card n ^ 2 * Core.numInfPlaces E)) *
+        volume (levelBox E s D⁻¹ J))
+    (h_disjoint : ∀ (g x : G E s) (γ γ' : U V.J) (z : G E s),
+      z ∈ levelBox E s (c * V.height x ^ 2)⁻¹ J → ∀ (z' : G E s),
+      z' ∈ levelBox E s (c * V.height x ^ 2)⁻¹ J →
+      g⁻¹ * V.ratEmbed γ * x * z = g⁻¹ * V.ratEmbed γ' * x * z' → γ = γ') :
+    let A : ℕ := 8 * card n ^ 2 + 1
+    let d : ℕ := 2 * card n ^ 2 * Core.numInfPlaces E
+    let bound : ℝ≥0∞ :=
+      .ofReal ((2 ^ Core.numInfPlaces E) ^ A) * ∫⁻ y : G E s, .ofReal (majorant φ A y)
+    ∀ g x : G E s,
+      ∑' γ : U V.J, ENNReal.ofReal (majorant φ A (g⁻¹ * V.ratEmbed γ * x)) ≤
+        .ofReal ((12 * c) ^ d * (bound / v).toReal *
+          V.height x ^ (4 * Core.numInfPlaces E * card n ^ 2)) := by
+  intro A d bound g x
+  have h_bound_ne_top : bound ≠ ⊤ :=
+    mul_ne_top ofReal_ne_top (integrable_majorant φ (Nat.lt_succ_self _)).lintegral_lt_top.ne
+  have hD : 1 ≤ c * V.height x ^ 2 :=
+    one_le_mul_of_one_le_of_one_le hc (one_le_pow₀ (V.one_le_height x))
+  set S : ℝ≥0∞ := ∑' γ : U V.J, ENNReal.ofReal (majorant φ A (g⁻¹ * V.ratEmbed γ * x))
+  set B : Set (G E s) := levelBox E s (c * V.height x ^ 2)⁻¹ J
+  set cover : ℝ := (12 * (c * V.height x ^ 2)) ^ d
+  have h_sum : S * volume B ≤ bound := by
+    refine tsum_mul_measure_le_lintegral volume (measurableSet_levelBox _ hJ_open)
+      (h_disjoint g x) (f := fun y ↦ .ofReal (majorant φ A y)) ofReal_ne_top fun y z hz ↦ ?_
+    rw [← ofReal_mul (by positivity)]
+    exact ofReal_le_ofReal (majorant_le_mul_majorant_mul hJ_fix A (inv_le_one_of_one_le₀ hD) y hz)
+  have h_le : S * v ≤ .ofReal cover * bound :=
+    calc S * v ≤ S * (.ofReal cover * volume B) := by gcongr; exact h_volume _ hD
+      _ = .ofReal cover * (S * volume B) := mul_left_comm _ _ _
+      _ ≤ .ofReal cover * bound := by gcongr
+  calc S ≤ .ofReal cover * bound / v :=
+        (ENNReal.le_div_iff_mul_le (.inl hv)
+          (.inr (mul_ne_top ofReal_ne_top h_bound_ne_top))).2 h_le
+    _ = .ofReal (cover * (bound / v).toReal) := by
+        rw [mul_div_assoc, ofReal_mul (by positivity), ofReal_toReal (div_ne_top h_bound_ne_top hv)]
+    _ = .ofReal ((12 * c) ^ d * (bound / v).toReal *
+          V.height x ^ (4 * Core.numInfPlaces E * card n ^ 2)) := by
+        simp only [cover, d]
+        ring_nf
+
 /-- Let `E` be a CM field and `V` a hermitian space with a point. Let `φ` be a test function on the
 finite unitary group, a locally constant, compactly supported complex function. Then there is a
 constant `C ≥ 0` such that, for all adelic points `g` and `x`, the following holds with `f` the
@@ -312,36 +376,9 @@ theorem exists_tsum_majorant_le (φ : TestFunction (Gf E n)) : ∃ C ≥ (0 : �
   obtain ⟨c, hc, h_disjoint⟩ := V.exists_levelBox_disjoint hJ.le
   -- `v` is a lower bound for `(12 D) ^ d` times the volume of the box of radius `D⁻¹`.
   obtain ⟨v, hv, h_volume⟩ := exists_le_mul_volume_levelBox s hJ.isOpen
-  set A : ℕ := 8 * card n ^ 2 + 1
-  set d : ℕ := 2 * card n ^ 2 * Core.numInfPlaces E with hd
-  let factor : ℝ := (2 ^ Core.numInfPlaces E) ^ A
-  let bound : ℝ≥0∞ := .ofReal factor * ∫⁻ y : G E s, .ofReal (majorant φ A y)
-  have h_bound_ne_top : bound ≠ ⊤ :=
-    mul_ne_top ofReal_ne_top (integrable_majorant φ (Nat.lt_succ_self _)).lintegral_lt_top.ne
-  refine ⟨(12 * c) ^ d * (bound / v).toReal, by positivity, fun g x ↦ ?_⟩
-  have hD : 1 ≤ c * V.height x ^ 2 :=
-    one_le_mul_of_one_le_of_one_le hc (one_le_pow₀ (V.one_le_height x))
-  set S : ℝ≥0∞ := ∑' γ : U V.J, ENNReal.ofReal (majorant φ A (g⁻¹ * V.ratEmbed γ * x))
-  set B : Set (G E s) := levelBox E s (c * V.height x ^ 2)⁻¹ J
-  set cover : ℝ := (12 * (c * V.height x ^ 2)) ^ d
-  have h_sum : S * volume B ≤ bound := by
-    refine tsum_mul_measure_le_lintegral volume (measurableSet_levelBox _ hJ.isOpen)
-      (h_disjoint g x) (f := fun y ↦ .ofReal (majorant φ A y)) ofReal_ne_top fun y z hz ↦ ?_
-    rw [← ofReal_mul (by positivity)]
-    exact ofReal_le_ofReal (majorant_le_mul_majorant_mul hJ_fix A (inv_le_one_of_one_le₀ hD) y hz)
-  have h_le : S * v ≤ .ofReal cover * bound :=
-    calc S * v ≤ S * (.ofReal cover * volume B) := by gcongr; exact h_volume _ hD
-      _ = .ofReal cover * (S * volume B) := mul_left_comm _ _ _
-      _ ≤ .ofReal cover * bound := by gcongr
-  calc S ≤ .ofReal cover * bound / v :=
-        (ENNReal.le_div_iff_mul_le (.inl hv)
-          (.inr (mul_ne_top ofReal_ne_top h_bound_ne_top))).2 h_le
-    _ = .ofReal (cover * (bound / v).toReal) := by
-        rw [mul_div_assoc, ofReal_mul (by positivity), ofReal_toReal (div_ne_top h_bound_ne_top hv)]
-    _ = .ofReal ((12 * c) ^ d * (bound / v).toReal *
-          V.height x ^ (4 * Core.numInfPlaces E * card n ^ 2)) := by
-        simp only [cover, hd]
-        ring_nf
+  have h_le := V.tsum_majorant_le_of_levelBox φ hJ.isOpen hJ_fix hc hv h_volume h_disjoint
+  extract_lets A d bound at h_le
+  exact ⟨(12 * c) ^ d * (bound / v).toReal, by positivity, h_le⟩
 
 end Space
 

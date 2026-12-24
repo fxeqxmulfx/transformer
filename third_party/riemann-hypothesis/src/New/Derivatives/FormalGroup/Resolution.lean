@@ -1,5 +1,6 @@
 module
 
+import TauCeti.NumberTheory.NumberField.FinitePlace.PrimeIntegral
 import TauCeti.RingTheory.MvPowerSeries.Derivative
 public import Lib.CM.Integrality.LogTheta
 public import Lib.Weil.Construction.ThetaJets
@@ -74,62 +75,36 @@ def IsIntegralAbove (p : ℕ) (y : E) : Prop :=
 
 variable {p : ℕ} [Fact p.Prime]
 
+omit [Fact p.Prime] in
 /-- An element of a CM number field is integral at every prime above `p` exactly when it
 has an algebraic integer numerator and a natural denominator coprime to `p`. -/
 lemma isIntegralAbove_iff_exists_coprime_denominator {y : E} :
-    IsIntegralAbove p y ↔ ∃ N : ℕ, p.Coprime N ∧ IsIntegral ℤ ((N : E) * y) := by
-  have hp : p.Prime := Fact.out
-  constructor
-  · intro hy
-    -- Write a denominator of `y` as `p ^ k * N` with `N` prime to `p`.
-    obtain ⟨D, β, hD, hβ⟩ : ∃ (D : ℕ) (β : 𝓞 E), D ≠ 0 ∧ D • y = (β : E) :=
-      ((IsFractionRing.isAlgebraic_iff ℤ ℚ E).2
-        (Algebra.IsAlgebraic.isAlgebraic y)).exists_nsmul_eq (𝓞 E)
-    obtain ⟨k, N, hN, rfl⟩ : ∃ k N : ℕ, ¬p ∣ N ∧ D = p ^ k * N :=
-      Nat.exists_eq_pow_mul_and_not_dvd hD p hp.ne_one
-    have h_mul_denom (w : FinPlace E) : w.valuation E ((p : E) ^ k * (N * y)) ≤ 1 := by
-      rw [← mul_assoc, ← Nat.cast_pow, ← Nat.cast_mul, ← nsmul_eq_mul, hβ]
-      exact w.valuation_le_one β
-    -- `N y` is integral above `p` because `y` is, and elsewhere because `p ^ k N y` is and `p` is a
-    -- unit there.
-    have h_val (w : FinPlace E) : w.valuation E (N * y) ≤ 1 := by
-      by_cases hw : ↑p ∈ w.asIdeal
-      · simpa only [map_mul] using
-          mul_le_one' (by simpa using w.valuation_le_one (N : 𝓞 E)) (hy w hw)
-      · have h_unit : w.valuation E (p : E) = 1 := (w.valuation_eq_one_iff_notMem (K := E)).2 hw
-        simpa only [map_mul, map_pow, h_unit, one_pow, one_mul] using h_mul_denom w
-    obtain ⟨α, hα⟩ : ∃ α : 𝓞 E, (α : E) = N * y :=
-      HeightOneSpectrum.mem_integers_of_valuation_le_one E (N * y : E) h_val
-    exact ⟨N, hp.coprime_iff_not_dvd.2 hN, hα ▸ α.prop⟩
-  · rintro ⟨N, hN, hy⟩ w hw
-    -- A denominator coprime to `p` has valuation one at every prime above `p`.
-    have hN_val : w.valuation E (N : E) = 1 := by
-      rw [← map_natCast (algebraMap (𝓞 E) E), w.valuation_eq_one_iff_notMem]
-      exact mt (w.natCast_mem_iff_dvd hw).1 (hp.coprime_iff_not_dvd.1 hN)
-    have h_val : w.valuation E (N * y) ≤ 1 := w.valuation_le_one (⟨N * y, hy⟩ : 𝓞 E)
-    rwa [map_mul, hN_val, one_mul] at h_val
+    IsIntegralAbove p y ↔ ∃ N : ℕ, p.Coprime N ∧ IsIntegral ℤ ((N : E) * y) :=
+  (TauCeti.exists_coprime_natCast_mul_isIntegral_iff y p).symm
 
 /-- An element integral above `p` is integral under every embedding into `ℂ_p`. -/
 lemma IsIntegralAbove.norm_le_one {y : E} (hy : IsIntegralAbove p y) (σ : E →+* ℂ_[p]) :
     ‖σ y‖ ≤ 1 :=
   (isEquiv_placeOfEmb σ).le_one_iff_le_one.2 (hy _ (natCast_mem_placeOfEmb σ))
 
+variable [PadicPlace p]
+
 /-- If `y` is integral above `p`, then the complex conjugate of its image under any complex
 embedding `τ` has norm at most one in `ℂ_p`, read there by `ιₚ`. -/
-lemma IsIntegralAbove.norm_conj_le_one [PadicPlace p] {y : E} (hy : IsIntegralAbove p y)
+lemma IsIntegralAbove.norm_conj_le_one {y : E} (hy : IsIntegralAbove p y)
     (τ : E →+* ℂ) : ‖ιₚ (conj (τ y))‖ ≤ 1 :=
   hy.norm_le_one (ιₚ.comp ((starRingEnd ℂ).comp τ))
 
 /-- The coefficients of the linear forms `u_j† z` of a family of vectors, read in `ℂ_p` by `ιₚ`. -/
-noncomputable def daggerForms [PadicPlace p] (u : J → n → E) (j : J) (x : InfinitePlace E × n) :
+noncomputable def daggerForms (u : J → n → E) (j : J) (x : InfinitePlace E × n) :
     ℂ_[p] :=
   ιₚ (dagger (u j) x)
 
 /-- For a resolution datum `(u, m)` and integral `ℂ_p` lifts `ν`, `μ` of the frame and
 dual-form values at `x`, the weighted sum `∑ j, m j * ν j * μ j y` equals `1` if `x = y` and
 `0` otherwise. -/
-private lemma sum_mul_valRingCp_eq_ite [PadicPlace p] [Fintype n]
-    {u : J → n → E} {m : J → ℕ} (hu : IsResolution u m) (x : InfinitePlace E × n)
+private lemma sum_mul_valRingCp_eq_ite {u : J → n → E} {m : J → ℕ} (hu : IsResolution u m)
+    (x : InfinitePlace E × n)
     {ν : J → valRingCp p} {μ : J → InfinitePlace E × n → valRingCp p}
     (hν : ∀ j : J, (ν j : ℂ_[p]) = ιₚ (Φ x.1 (u j x.2)))
     (hμ : ∀ (j : J) (y : InfinitePlace E × n), (μ j y : ℂ_[p]) = daggerForms u j y)
@@ -137,12 +112,13 @@ private lemma sum_mul_valRingCp_eq_ite [PadicPlace p] [Fintype n]
     ∑ j : J, m j * ν j * μ j y = if x = y then 1 else 0 := by
   ext
   simpa [hν, hμ, daggerForms, mul_assoc, apply_ite] using congrArg ιₚ (hu x y)
+
 /-- Let `∑ m_j u_j u_j† = 1` (`IsResolution u m`), where `u j` in `Eⁿ` is read as the complex vector
 with coordinates `Φ w (u j c)`, and fix `x = (w, c)`. Suppose the integral elements `ν j` of `ℂ_p`
 are the images of `Φ w (u j c)` under the embedding `ιₚ` of `ℂ`, and the integral vectors `μ j` are
 the coefficients `daggerForms u j` of the forms `u_j† z`, read in `ℂ_p` by `ιₚ`. Then
 `∑ m_j ν_j (μ_j z) = z_x` as power series over the valuation ring `valRingCp p` of `ℂ_p`. -/
-lemma IsResolution.sum_smul_linearSeries [PadicPlace p] [Fintype n] {u : J → n → E} {m : J → ℕ}
+lemma IsResolution.sum_smul_linearSeries [Fintype n] {u : J → n → E} {m : J → ℕ}
     (hu : IsResolution u m) (x : InfinitePlace E × n) {ν : J → valRingCp p}
     {μ : J → InfinitePlace E × n → valRingCp p}
     (hν : ∀ j : J, (ν j : ℂ_[p]) = ιₚ (Φ x.1 (u j x.2)))
@@ -158,7 +134,7 @@ order two, stable under the ring of integers of `ℚ(√-d)` if `d ≠ 0`; `C.θ
 translate by `t` of its sigma function, normalized by `θ(0) = 1`; `taylorVia ιₚ f` is the Taylor
 series of `f` at `0`, its coefficients read in `ℂ_p` by the embedding `ιₚ` of `ℂ`; and
 `linearSeries (μ j)` is the linear form `μ_j z = ∑ μ j x * z x`. -/
-noncomputable def CMLattice.thetaProd [PadicPlace p] {d : ℕ} (C : CMLattice d) {X : Type}
+noncomputable def CMLattice.thetaProd {d : ℕ} (C : CMLattice d) {X : Type}
     [Fintype X] (μ : J → X → ℂ_[p]) (m : J → ℕ) : MvPowerSeries X ℂ_[p] :=
   ∏ j : J, (taylorVia ιₚ C.θ).subst (linearSeries (μ j)) ^ m j
 
@@ -180,13 +156,12 @@ variable {R X : Type} [CommRing R]
 /-- Scaling every variable by `a` in the power series `g.subst (linearSeries c)`, i.e. `g` evaluated
 at the linear form `∑ c_i z_i`, gives `g.subst (linearSeries (a • c))`. -/
 lemma rescale_subst_linearSeries_eq_subst_smul [Fintype X] (a : R) (c : X → R) (g : PowerSeries R) :
-    rescale (fun _ : X ↦ a) (g.subst (linearSeries c)) = g.subst (linearSeries (a • c)) := by
-  rw [rescale_subst_linearSeries_eq_mul]
-  rfl
+    rescale (fun _ : X ↦ a) (g.subst (linearSeries c)) = g.subst (linearSeries (a • c)) :=
+  rescale_subst_linearSeries_eq_mul (fun _ ↦ a) c g
 
 /-- Applying a ring homomorphism `φ` to the coefficients turns a scaling of the variables by `a`
 into a scaling by `φ a`. -/
-lemma map_rescale {S : Type} [CommRing S] (φ : R →+* S) (a : R) (F : MvPowerSeries X R) :
+lemma map_rescale {S : Type} [CommSemiring S] (φ : R →+* S) (a : R) (F : MvPowerSeries X R) :
     map φ (rescale (fun _ : X ↦ a) F) = rescale (fun _ : X ↦ φ a) (map φ F) := by
   ext α
   simp [Finsupp.prod]
@@ -204,6 +179,15 @@ lemma Space.jetSeries_mul_eq_rescale {E n : Type} [Field E] [CMType E] [WeilData
   rw [coeff_rescale, Finsupp.prod, Finset.prod_pow_eq_pow_sum, ← Finsupp.degree_apply]
   simp only [coeff_apply, jetSeries_apply]
   ring
+
+/-- Mapping the coefficients of `V.jetSeries (a * b) f` along a ring homomorphism `φ : ℂ →+* S`
+scales the variables of `(V.jetSeries b f).map φ` by `φ a`. -/
+lemma Space.map_jetSeries_mul {E n S : Type} [Field E] [CMType E] [WeilData E] [Fintype n]
+    [DecidableEq n] [CommSemiring S] {ε : n → ℤˣ} (V : Space E n ε) (φ : ℂ →+* S) (a b : ℂ)
+    (f : 𝒮 V) :
+    (V.jetSeries (a * b) f).map φ =
+      rescale (fun _ : NumberField.InfinitePlace E × n ↦ φ a) ((V.jetSeries b f).map φ) := by
+  rw [jetSeries_mul_eq_rescale, map_rescale]
 
 namespace CMLattice
 
@@ -230,8 +214,8 @@ lemma rescale_mem_multiSeriesRing {μ : I → X → ℂ_[p]} {H : MvPowerSeries 
   refine C.mem_multiSeriesRing_iff.2 ⟨G, ?_⟩
   have h_rescale (i : I) : rescale (fun _ : X ↦ a)
       ((taylorVia ιₚ C.translatedY).subst (linearSeries (μ i))) =
-        (taylorVia ιₚ C.translatedY).subst (linearSeries ((a • μ) i)) := by
-    rw [rescale_subst_linearSeries_eq_subst_smul, Pi.smul_apply]
+        (taylorVia ιₚ C.translatedY).subst (linearSeries ((a • μ) i)) :=
+    rescale_subst_linearSeries_eq_subst_smul a (μ i) _
   rw [rescale_eq_subst, subst_comp_subst_apply (C.hasSubst_translatedY_subst μ) (.smul_X _)]
   simp only [← rescale_eq_subst, h_rescale]
 
@@ -248,7 +232,7 @@ lemma pderiv_mem_multiSeriesRing [PrimeSevenModEight d]
   obtain ⟨G, rfl⟩ := C.mem_multiSeriesRing_iff.1 hH
   rw [pderiv_subst (C.hasSubst_translatedY_subst μ)]
   refine sum_mem fun i _ ↦ mul_mem ?_ ?_
-  · exact C.mem_multiSeriesRing_iff.2 ⟨pderiv i G, by rw [map_pderiv]⟩
+  · exact C.mem_multiSeriesRing_iff.2 ⟨pderiv i G, by rw [pderiv_map]⟩
   · -- The derivative of `y` lies in the ring `C.integralSeriesRing` of integral series in `y`.
     rw [pderiv_subst_linearSeries]
     exact C.smul_mem_multiSeriesRing (hμ i x) (subst_mem_multiSeriesRing μ

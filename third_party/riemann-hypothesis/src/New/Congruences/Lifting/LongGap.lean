@@ -95,6 +95,7 @@ lemma JumpLattice.frobEUnit_zpow_smul_mem_withOrders_shiftedStdOrders (m : ℤ)
     k.frobEUnit 0 ^ m • x ∈ L.withOrders i (shiftedStdOrders l fun u : ℤ ↦ o u + m) :=
   frobEUnit_zpow_smul_mem_withOrders 0 m hx (by grind)
 
+/-- Shifting the standard orders of level `l` by `0` at `E` leaves `stdOrders l` unchanged. -/
 lemma JumpLattice.shiftedStdOrders_zero : shiftedStdOrders l (fun _ : ℤ ↦ (0 : ℤ)) = stdOrders l :=
   funext₂ fun a u ↦ by simp [shiftedStdOrders]
 
@@ -118,6 +119,7 @@ lemma JumpLattice.Hom.wittMap_mem_constantsModE {L' : JumpLattice O} (F : L.Hom 
   refine ⟨⟨F.wittMap_mem_kisinLoc hx_loc, F.wittMap_mem_withOrders hU hx_std⟩, fun g ↦ ?_⟩
   simpa [k.galMonoid.smul_def] using F.wittMap_mem_withOrders hU (hx_inv g)
 
+/-- Scalar multiplication by `k.frobEUnit 0` agrees with scalar multiplication by `k.E`. -/
 lemma JumpLattice.frobEUnit_zero_smul : k.frobEUnit 0 • x = k.E • x := rfl
 
 /-- The standard orders of level `l` (`stdOrders l`) are `0` for `a < l` and `-u` for `a ≥ l`;
@@ -176,7 +178,7 @@ lemma JumpLattice.mem_withOrders_of_expansion_mem (hl : 0 < l) {ξ : ℕ → L.A
       simpa only [zpow_neg_one, inv_smul_smul] using
         frobEUnit_zpow_smul_mem_withOrders_shiftedStdOrders (-1) h_exp
     have h_index : ∀ u : ℤ, (if o u ≤ (N + 1 : ℕ) then 0 else A : ℤ) ≤
-        (if o u + -1 ≤ N then 0 else A : ℤ) := by grind
+        (if o u + -1 ≤ N then 0 else A : ℤ) := by aesop
     exact mem_withOrders_shiftedStdOrders_of_le (ih (fun n ↦ hξ (n + 1)) (by grind) hy'_exp) h_index
 
 /-- The forms of `L` are the `A_inf`-linear maps `μ : W(C^♭) ⊗ L → B_dR` that are equivariant on
@@ -272,6 +274,8 @@ lemma JumpLattice.exists_taylor_expansion_of_mem_stdOrdersPart (hl : 0 < l)
         simp only [add_smul, sum_smul, mul_smul, smul_sum, sum_add_distrib]
         rw [sum_comm]
 
+/-- Scalar multiplication by `k.frobEUnit a ^ (n : ℤ)` agrees with scalar multiplication by
+`k.frobE a ^ n`. -/
 lemma JumpLattice.frobEUnit_zpow_natCast_smul (a n : ℕ) :
     k.frobEUnit a ^ (n : ℤ) • x = k.frobE a ^ n • x := by
   rw [zpow_natCast, frobEUnit_pow_smul]
@@ -291,7 +295,7 @@ lemma JumpLattice.exists_isMonicOfDegree_aeval_smul_mem (hk : k.IsUnramified) {s
   obtain ⟨hE, -⟩ := hk
   induction l with
   | zero =>
-    refine ⟨X ^ s, by simpa using isMonicOfDegree_X_pow ℤ s, ?_⟩
+    refine ⟨X ^ s, isMonicOfDegree_X_pow ℤ s, ?_⟩
     rw [map_pow, aeval_X, show k.E = k.frobE 0 by rfl, ← frobEUnit_zpow_natCast_smul]
     exact frobEUnit_zpow_smul_mem_withOrders 0 s hy (by grind)
   | succ l ih =>
@@ -326,8 +330,7 @@ lemma PairingSide.projTrivial_coeff_sub_mem_withOrders {S : PairingSide O} (hl :
   have hU : S.trivialLattice.jumpSet ≤ S.extensionLattice.jumpSet := fun j ↦
     singleton_subset_iff.2 (S.zero_mem j)
   have hc : S.constantAt i c ∈ S.trivialLattice.constantsModE l A i :=
-    ⟨constantAt_mem_stdOrdersPart c, fun g ↦ by
-      simp [k.galMonoid.smul_def, constantAt, gal_smul_letterProj]⟩
+    ⟨constantAt_mem_stdOrdersPart c, fun g ↦ by simp [k.galMonoid.smul_def, gal_smul_constantAt]⟩
   set η : ℕ → S.trivialLattice.Ambient :=
     fun n ↦ S.projTrivial.wittMap (ξ n) - p ^ e • f.coeff n • S.constantAt i c with hη_def
   have hη (n : ℕ) : η n ∈ S.trivialLattice.constantsModE l A i :=
@@ -366,7 +369,7 @@ lemma PairingSide.exists_lift_pow_smul_of_killsCokernel_stepBack {l κ : ℕ} {i
 
 /-- The Taylor coefficient in the long gap lemma. Let `S` be a side, with lattices Y and
 `C = S.paramLattice`, cocycles, and a finite jump set `S.jumpSet` at each letter. Let the chart be
-unramified (`E = z + p` and `e = 1`). Let `0 < l`, `3 ≤ p ^ l` and `A ≤ p ^ l δ`. Let `E ^ s` kill
+unramified (`E = z + p` and `e = 1`). Let `3 ≤ p ^ l` and `A ≤ p ^ l δ`. Let `E ^ s` kill
 the cokernel at `i` (`KillsCokernel i 0 s`: it multiplies `A_inf ⊗ C` at `i` into the image of the
 extension of level `0`). Let the jumps at the `l` letters `i.stepBack a` (`a` Frobenius steps before
 `i`, `a < l`) be at most `g`, and let `N = s + g (1 + p + ⋯ + p ^ (l - 1)) < A`. Then for each `c`
@@ -375,7 +378,7 @@ It has the standard orders of level `l` (`0` below `l`, `-u` on the jump `u` fro
 `A` at `E` at the jumps `u < -N`. Moreover `projTrivial` sends `ξ` to `p ^ (4 δ) • S.constantAt i c`
 up to a vector of the trivial lattice with these orders raised by `A` at `E` at every jump. -/
 lemma PairingSide.exists_wittMap_sub_smul_constantAt_mem_of_long_gap {l A s g δ N : ℕ}
-    {i : k.Letter} {S : PairingSide O} (hl : 0 < l) (hk : k.IsUnramified) (h_three : 3 ≤ p ^ l)
+    {i : k.Letter} {S : PairingSide O} (hk : k.IsUnramified) (h_three : 3 ≤ p ^ l)
     (h_depth : A ≤ p ^ l * δ) (h_kill : S.KillsCokernel i 0 s)
     (h_jumps : ∀ a : ℕ, a < l → ∀ u ∈ S.jumpSet (i.stepBack a), u ≤ g)
     (hN : s + g * ∑ a ∈ range l, p ^ a = N) (h_long : N < A) (c : S.paramLattice) :
@@ -383,6 +386,7 @@ lemma PairingSide.exists_wittMap_sub_smul_constantAt_mem_of_long_gap {l A s g δ
       ξ ∈ S.extensionLattice.withOrders i (shiftedStdOrders l fun u : ℤ ↦ if u < -N then A else 0) ∧
       S.projTrivial.wittMap ξ - p ^ (4 * δ) • S.constantAt i c ∈
         S.trivialLattice.withOrders i (shiftedStdOrders l fun _ : ℤ ↦ A) := by
+  have hl : 0 < l := Nat.pos_of_ne_zero fun h_zero ↦ by simp [h_zero] at h_three
   -- Multiply a point `y` over `c` by `f(E)` with `f` monic of degree `N`, and take the `N`-th
   -- Taylor coefficient of `p^(4δ) f(E) y`.
   -- As the jumps are at most `g`, the exponents of `f(E) y` are at least these two systems.
@@ -418,33 +422,22 @@ lemma PairingSide.exists_wittMap_sub_smul_constantAt_mem_of_long_gap {l A s g δ
   refine projTrivial_coeff_sub_mem_withOrders hl hf h_long hξ hy' ?_
   simp [← h_sum, hy_over]
 
-/-- Long gap, for a side `S` with lattice `C = S.paramLattice` and finite jump sets at the letters.
-Let the chart be unramified, `3 ≤ p ^ l` and `A ≤ p ^ l δ`. Let `p ^ κ` kill the cokernel at the
-letter `l` steps before `i`, and `E ^ s` the cokernel at `i`. Let the jumps at the `l` letters up to
-`i` be at most `g`, and let `N = s + g (1 + p + ⋯ + p ^ (l - 1)) < A`. Then for each `c` in `C` the
-extension has a point `x` at `i` over `p ^ (κ + 4 δ) c` with the standard orders of level `l`,
-raised by `A` at `E` at the jumps `u < -N`, such that all `γ x - x` with `γ` in the subgroup `Γ'` of
-the chart have the standard orders raised by `A` at `E` at every jump. -/
-lemma PairingSide.pointsOver_nonempty_of_long_gap {l A κ s g δ N : ℕ} {i : k.Letter}
-    {S : PairingSide O} (hk : k.IsUnramified) (h_three : 3 ≤ p ^ l) (h_depth : A ≤ p ^ l * δ)
-    (h_kill_before : S.KillsCokernel (i.stepBack l) κ 0) (h_kill : S.KillsCokernel i 0 s)
-    (h_jumps : ∀ a : ℕ, a < l → ∀ u ∈ S.jumpSet (i.stepBack a), u ≤ g)
-    (hN : s + g * ∑ a ∈ range l, p ^ a = N) (h_long : N < A) (c : S.paramLattice) :
-    (S.pointsOver c i (κ + 4 * δ) (shiftedStdOrders l fun u : ℤ ↦ if u < -N then A else 0)
+/-- Given `ξ` in `S.extensionLattice.constantsModE l A i` with orders `shiftedStdOrders l f`
+(`f u ≤ A`) whose projection to `S.trivialLattice` agrees with `p ^ m • S.constantAt i c` up to an
+error of orders `shiftedStdOrders l (fun _ ↦ A)`, if `p ^ κ` kills the cokernel `l` steps before
+`i`, then lifting `E ^ (-A)` times the error removes it and produces a point in
+`S.pointsOver c i (κ + m)`. -/
+private lemma PairingSide.pointsOver_nonempty_of_approx {l A κ m : ℕ} {i : k.Letter}
+    {S : PairingSide O} {f : ℤ → ℤ} (hf : ∀ u : ℤ, f u ≤ A)
+    (h_kill_before : S.KillsCokernel (i.stepBack l) κ 0) (c : S.paramLattice)
+    {ξ : S.extensionLattice.Ambient} (hξ : ξ ∈ S.extensionLattice.constantsModE l A i)
+    (hξ_order : ξ ∈ S.extensionLattice.withOrders i (shiftedStdOrders l f))
+    (hw_exp : S.projTrivial.wittMap ξ - p ^ m • S.constantAt i c ∈
+      S.trivialLattice.withOrders i (shiftedStdOrders l fun _ : ℤ ↦ A)) :
+    (S.pointsOver c i (κ + m) (shiftedStdOrders l f)
       (shiftedStdOrders l fun _ : ℤ ↦ A)).Nonempty := by
-  -- Take the Taylor coefficient `ξ` over `p^(4δ) c` up to an error `w` divisible by `E^A`. The
-  -- killer `p^κ` lifts the error, so it can be removed.
-  have hl : 0 < l := Nat.pos_of_ne_zero fun h_zero ↦ by simp [h_zero] at h_three
-  obtain ⟨ξ, ⟨⟨hξ_loc, -⟩, hξ_inv⟩, hξ_order, hw_exp⟩ :
-      ∃ ξ ∈ S.extensionLattice.constantsModE l A i,
-        ξ ∈ S.extensionLattice.withOrders i (shiftedStdOrders l fun u : ℤ ↦ if u < -N then A else 0)
-          ∧
-        S.projTrivial.wittMap ξ - p ^ (4 * δ) • S.constantAt i c ∈
-          S.trivialLattice.withOrders i (shiftedStdOrders l fun _ : ℤ ↦ A) :=
-    exists_wittMap_sub_smul_constantAt_mem_of_long_gap hl hk h_three h_depth h_kill h_jumps hN
-      h_long c
-  set w : S.trivialLattice.Ambient := S.projTrivial.wittMap ξ - p ^ (4 * δ) • S.constantAt i c with
-    hw
+  obtain ⟨⟨hξ_loc, -⟩, hξ_inv⟩ := hξ
+  set w : S.trivialLattice.Ambient := S.projTrivial.wittMap ξ - p ^ m • S.constantAt i c with hw
   have hw_loc : w ∈ S.trivialLattice.kisinLoc := by
     obtain ⟨hc_loc, -⟩ := constantAt_mem_stdOrdersPart (l := l) (i := i) c
     exact sub_mem (S.projTrivial.wittMap_mem_kisinLoc hξ_loc) (nsmul_mem hc_loc _)
@@ -462,17 +455,38 @@ lemma PairingSide.pointsOver_nonempty_of_long_gap {l A κ s g δ N : ℕ} {i : k
   set z : S.extensionLattice.Ambient := p ^ κ • ξ - k.frobEUnit 0 ^ (A : ℤ) • x with hz
   have hz_loc : z ∈ S.extensionLattice.kisinLoc :=
     sub_mem (nsmul_mem hξ_loc _) (frobEUnit_zpow_smul_mem_kisinLoc_iff.2 hx)
-  have hz_over : S.projTrivial.wittMap z = p ^ (κ + 4 * δ) • S.constantAt i c := by
-    have h_over : S.projTrivial.wittMap ξ = w + p ^ (4 * δ) • S.constantAt i c := by simp [hw]
+  have hz_over : S.projTrivial.wittMap z = p ^ (κ + m) • S.constantAt i c := by
+    have h_over : S.projTrivial.wittMap ξ = w + p ^ m • S.constantAt i c := by simp [hw]
     simp [hz, h_over, hx_over, smul_comm (_ ^ A) (p ^ κ), pow_add, mul_smul, smul_add,
       -nsmul_eq_mul]
-  have hz_exp : z ∈
-      S.extensionLattice.withOrders i (shiftedStdOrders l fun u : ℤ ↦ if u < -N then A else 0) :=
-    sub_mem (nsmul_mem hξ_order _) (mem_withOrders_shiftedStdOrders_of_le hEx_exp fun u ↦ by omega)
+  have hz_exp : z ∈ S.extensionLattice.withOrders i (shiftedStdOrders l f) :=
+    sub_mem (nsmul_mem hξ_order _) (mem_withOrders_shiftedStdOrders_of_le hEx_exp hf)
   have hz_inv : z ∈ invariantsMod (S.extensionLattice.withOrders i
     (shiftedStdOrders l fun _ : ℤ ↦ A)) :=
     sub_mem (nsmul_mem hξ_inv _) (smul_sub_mem_withOrders hEx_exp)
   exact ⟨z, hz_loc, hz_over, hz_exp, hz_inv⟩
+
+/-- Long gap, for a side `S` with lattice `C = S.paramLattice` and finite jump sets at the letters.
+Let the chart be unramified, `3 ≤ p ^ l` and `A ≤ p ^ l δ`. Let `p ^ κ` kill the cokernel at the
+letter `l` steps before `i`, and `E ^ s` the cokernel at `i`. Let the jumps at the `l` letters up to
+`i` be at most `g`, and let `N = s + g (1 + p + ⋯ + p ^ (l - 1)) < A`. Then for each `c` in `C` the
+extension has a point `x` at `i` over `p ^ (κ + 4 δ) c` with the standard orders of level `l`,
+raised by `A` at `E` at the jumps `u < -N`, such that all `γ x - x` with `γ` in the subgroup `Γ'` of
+the chart have the standard orders raised by `A` at `E` at every jump. -/
+lemma PairingSide.pointsOver_nonempty_of_long_gap {l A κ s g δ N : ℕ} {i : k.Letter}
+    {S : PairingSide O} (hk : k.IsUnramified) (h_three : 3 ≤ p ^ l) (h_depth : A ≤ p ^ l * δ)
+    (h_kill_before : S.KillsCokernel (i.stepBack l) κ 0) (h_kill : S.KillsCokernel i 0 s)
+    (h_jumps : ∀ a : ℕ, a < l → ∀ u ∈ S.jumpSet (i.stepBack a), u ≤ g)
+    (hN : s + g * ∑ a ∈ range l, p ^ a = N) (h_long : N < A) (c : S.paramLattice) :
+    (S.pointsOver c i (κ + 4 * δ) (shiftedStdOrders l fun u : ℤ ↦ if u < -N then A else 0)
+      (shiftedStdOrders l fun _ : ℤ ↦ A)).Nonempty := by
+  -- Take the Taylor coefficient `ξ` over `p^(4δ) c` up to an error `w` divisible by `E^A`. The
+  -- killer `p^κ` lifts the error, so it can be removed.
+  obtain ⟨ξ, hξ, hξ_order, hw_exp⟩ :=
+    exists_wittMap_sub_smul_constantAt_mem_of_long_gap hk h_three h_depth h_kill h_jumps hN
+      h_long c
+  exact S.pointsOver_nonempty_of_approx (f := fun u : ℤ ↦ if u < -N then (A : ℤ) else 0)
+    (fun u ↦ by omega) h_kill_before c hξ hξ_order hw_exp
 
 end LongGap
 

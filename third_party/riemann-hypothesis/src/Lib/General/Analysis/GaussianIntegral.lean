@@ -1,27 +1,17 @@
 module
 
 import TauCeti.Analysis.Matrix.Accretive
-import TauCeti.Analysis.SpecialFunctions.Gaussian.Accretive
+import TauCeti.Analysis.SpecialFunctions.Gaussian.Accretive.Basic
 import TauCeti.Analysis.Matrix.L2OpNorm
 public import Mathlib.Analysis.CStarAlgebra.Matrix
-import Mathlib.Algebra.Algebra.Field
-import Mathlib.Algebra.Module.StablyFree.Basic
-import Mathlib.Algebra.Ring.IsFormallyReal
-import Mathlib.Analysis.Matrix.Order
-import Mathlib.MeasureTheory.Integral.Pi
-import Mathlib.RingTheory.Complex
-import Mathlib.RingTheory.PiTensorProduct
-import Mathlib.RingTheory.SimpleRing.Principal
-import Mathlib.RingTheory.TotallySplit
-import Mathlib.Topology.Separation.CompletelyRegular
 public import Lib.Speed
 import Lib.Base
 
 /-!
 # Matrix norm estimates and the complex Gaussian integral
 
-This file proves estimates for complex matrices and computes the complex Gaussian integral on
-`ι → ℂ`. Here `‖A‖` is the `ℓ²` operator norm. For accretive `A`, the integral of
+This file proves estimates for real or complex matrices and computes the complex Gaussian integral
+on `ι → ℂ`. Here `‖A‖` is the `ℓ²` operator norm. For accretive `A`, the integral of
 `exp (-x* A (x - a))` against normalised Lebesgue measure is `(det A)⁻¹`.
 The accretive matrix results and change of variables follow from Tau Ceti. Its Gaussian
 integral against Lebesgue measure gives the normalised formula by rescaling.
@@ -51,18 +41,15 @@ namespace New
 
 open Matrix Norms.L2Operator ComplexOrder Fintype
 
-variable {m n : Type _} [Fintype m] [Fintype n] [DecidableEq n] {A : Matrix m n ℂ}
+variable {m n 𝕜 : Type*} [Fintype m] [Fintype n] [DecidableEq n] [RCLike 𝕜] {A : Matrix m n 𝕜}
 
-lemma l2_opNorm_single [DecidableEq m] {i : m} {j : n} {c : ℂ} : ‖single i j c‖ = ‖c‖ := by
-  simp [← mul_self_inj, ← l2_opNorm_conjTranspose_mul_self, ← diagonal_single, Pi.norm_single]
-
-/-- If all entries of an `m × n` complex matrix `A` have norm at most `M`, then the `ℓ²` operator
-norm of `A` is at most `|m| |n| M`. -/
+/-- If all entries of an `m × n` real or complex matrix `A` have norm at most `M`, then the `ℓ²`
+operator norm of `A` is at most `|m| |n| M`. -/
 lemma l2_opNorm_le_of_apply {M : ℝ} (h_apply : ∀ (i : m) (j : n), ‖A i j‖ ≤ M) :
     ‖A‖ ≤ card m * card n * M := by
   classical
   -- `A` is the sum of `card m * card n` matrices with one entry each.
-  grw [A.matrix_eq_sum_single, norm_sum_le, norm_sum_le, l2_opNorm_single.le, h_apply]
+  grw [A.matrix_eq_sum_single, norm_sum_le, norm_sum_le, (l2_opNorm_single _ _ _).le, h_apply]
   simp [field]
 
 end New
@@ -73,13 +60,14 @@ section GaussianIntegral
 
 open MeasureTheory Matrix Complex Finset ComplexOrder MatrixOrder PiLp CStarAlgebra NNReal WithLp
 
-variable {ι : Type _} [Fintype ι] (x : ι → ℂ) {A : Matrix ι ι ℂ}
+variable {ι : Type _} {A : Matrix ι ι ℂ}
 
 /-- A complex square matrix `A` is (strictly) accretive if `A + Aᴴ` is positive definite. -/
 def Matrix.IsAccretive (A : Matrix ι ι ℂ) : Prop := (A + Aᴴ).PosDef
 
-omit [Fintype ι] in
 lemma Matrix.PosDef.isAccretive (hA : A.PosDef) : A.IsAccretive := hA.add hA.conjTranspose
+
+variable [Fintype ι] (x : ι → ℂ)
 
 lemma Matrix.IsAccretive.det_ne_zero [DecidableEq ι]
     (hA : A.IsAccretive) : A.det ≠ 0 :=
@@ -96,6 +84,7 @@ instance : (normalizedVolume ι).IsAddHaarMeasure := .nnreal_smul _ (by simp [pi
 lemma star_dotProduct_self_eq_sum : star x ⬝ᵥ x = (∑ i : ι, ‖x i‖ ^ 2 : ℝ) := by
   simp [dotProduct, conj_mul']
 
+/-- The dot product of `star x` with `x` is the square of the Euclidean norm of `x`. -/
 lemma star_dotProduct_self_eq_norm_sq : star x ⬝ᵥ x = (‖toLp 2 x‖ : ℂ) ^ 2 := by
   rw [star_dotProduct_self_eq_sum, ← ofReal_pow, norm_sq_eq_of_L2]
 

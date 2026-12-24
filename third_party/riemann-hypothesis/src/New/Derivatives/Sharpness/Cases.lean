@@ -1,9 +1,11 @@
 module
 
 import Mathlib.Data.Finsupp.Pointwise
-import Mathlib.Data.Rat.Cast.OfScientific
+import TauCeti.NumberTheory.LFunctions.Zeros.OneSidedBound.InertPrimeCoupling
+import TauCeti.NumberTheory.Padics.Coupling.Degrees
 public import New.Derivatives.Sharpness.Couplings
 public import New.Derivatives.Sharpness.NearPairs
+import New.Reduction.Data.LevelAndTwists
 
 /-!
 # The valuation bound `v(l!) + val₁₂(l) ≤ S_p + 2 ∑ v(B_τ)` for every prime
@@ -29,12 +31,14 @@ Notions from other files:
   `∑ c_i σ(w_i) conj (τ(w_i)) = M δ_(σ τ)` for all places `σ`, `τ` of the CM type.
 * `C.LeastValLE μ c n ν r`: `val_n(ν) ≤ r`, where `val_n(ν)` is the least valuation of a coefficient
   of degree `ν` in a product of `n` copies of `Θ = ∏ θ(μ_i z) ^ c_i` times integral series.
+* `valFactorial p l`: the valuation `v(l!) = ∑ v(l_τ!)`.
 * `chiK P.d p`: the character of `K = ℚ(√-d)`; it is `1`, `-1`, `0` for split, inert, ramified `p`.
 * `gammaPrime P.d p`, `partnerExponents P.d p`: the rate `γ_p`, and the set `I_p°` of exponents (the
   odd numbers if `p` is inert, all numbers if `p = d`); `I_p` consists of its positive elements.
 * `D.weight τ`, `P.partner D.towerExp p e τ`: the weight `κ(τ)` and the partner `-p ^ e * τ` of a
   place `τ`.
-* `l₀ = New.l₀ D.towerExp`: the range of exponents in which the `b`-places are sparse.
+* `l₀ = TauCeti.OneSidedBound.l₀ D.towerExp`: the range of exponents in which the `b`-places are
+  sparse.
 * `D.localPrimeSumTotal p`, `D.lossProduct l_τ`: the predicted valuation
   `S_p = ∑ D.localPrimeSum p κ(τ) τ`, and the product `B_τ` of the `n♯ = D.lossFactorCount` integers
   after `(l_τ - n♯)₊`.
@@ -48,6 +52,8 @@ Notions from other files:
 
 A prime that does not split in `K` does not divide `q₁ M`, where `q₁ = D.q₁`.
 -/
+
+open TauCeti.OneSidedBound (l₀)
 
 section SharpnessFrame
 
@@ -69,26 +75,30 @@ noncomputable def Parameters.resolutionForms (P : Parameters) (s : ℕ) (w : J �
 
 namespace Data
 
-variable {P : Parameters}
+variable {P : Parameters} (D : Data P)
 
 /-- The vectors `u = w / π̄_M` of `E¹`, where the integer `π̄_M = D.piMBar` of `K` has norm
 `M = D.M`. -/
-noncomputable def resolutionVectors (D : Data P) (w : J → D.E) (i : J) (_ : Unit) : D.E :=
+noncomputable def resolutionVectors (w : J → D.E) (i : J) (_ : Unit) : D.E :=
   w i / algebraMap P.K (P.E D.towerExp) D.piMBar
 
 /-- The scale `𝔰 = periodFactor * π_M` of the Taylor series, read in `ℂ_p`, where `π_M` is the
 conjugate of `D.piMBar`. -/
-noncomputable def taylorScale (D : Data P) : ℂ_[p] :=
+noncomputable def taylorScale : ℂ_[p] :=
   ιₚ (P.periodFactor D.towerExp * conj (D.piMBar : ℂ))
 
-lemma piMBar_mul_conj (D : Data P) : D.piMBar * conj (D.piMBar : ℂ) = D.M := by
+/-- In `ℂ`, the product of `D.piMBar` with its complex conjugate equals `D.M`. -/
+lemma piMBar_mul_conj : D.piMBar * conj (D.piMBar : ℂ) = D.M := by
   simpa [M] using congrArg (fun z : 𝓞 P.K ↦ (z : ℂ)) D.piMBar_mul_star
 
-lemma coe_piMBar_ne_zero (D : Data P) : (D.piMBar : ℂ) ≠ 0 :=
+/-- As a complex number, `D.piMBar` is nonzero. -/
+lemma coe_piMBar_ne_zero : (D.piMBar : ℂ) ≠ 0 :=
   left_ne_zero_of_mul (D.piMBar_mul_conj.trans_ne (cast_ne_zero.2 (NeZero.ne D.M)))
 
 omit [Fintype J] in
-lemma phi_resolutionVectors (D : Data P) {w : J → D.E} (τ : D.Φ) (i : J) :
+/-- At each place `τ ∈ D.Φ`, `New.Φ τ` maps the `i`-th resolution vector `D.resolutionVectors w i`
+to `New.Φ τ (w i) / D.piMBar`. -/
+lemma phi_resolutionVectors {w : J → D.E} (τ : D.Φ) (i : J) :
     New.Φ τ (D.resolutionVectors w i ()) = New.Φ τ (w i) / D.piMBar := by
   rw [resolutionVectors, map_div₀, P.phi_algebraMap]
 
@@ -99,7 +109,7 @@ the lattice `𝔞₀` of `E`, and `∑ c_i σ(w_i) conj (τ(w_i)) = M δ_(σ τ)
 the vectors `u_i = w_i / π̄_M`, where the integer `π̄_M = D.piMBar` of `K` has norm `M`, are a
 resolution of the identity: `z = ∑ c_i (u_i† z) u_i` for all complex vectors `z` indexed by the
 places, where `u_i† z = ∑ conj (τ u_i) z_τ` is a sum over the places `τ`. -/
-lemma isResolution_resolutionVectors (D : Data P) {w : J → D.E} {c : J → ℕ}
+lemma isResolution_resolutionVectors {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) : IsResolution (D.resolutionVectors w) c := by
   rintro ⟨σ, ⟨⟩⟩ ⟨τ, ⟨⟩⟩
   have h_gram : ∑ i : J, c i * (New.Φ σ (w i) * conj (New.Φ τ (w i))) =
@@ -114,7 +124,7 @@ lemma isResolution_resolutionVectors (D : Data P) {w : J → D.E} {c : J → ℕ
 omit [Fintype J] in
 /-- The forms of `w` are the scale `𝔰 = D.taylorScale` times the forms `z ↦ u† z` of the vectors
 `u_i = w_i / π̄_M`. -/
-lemma resolutionForms_eq_smul (D : Data P) {w : J → D.E} :
+lemma resolutionForms_eq_smul {w : J → D.E} :
     P.resolutionForms D.towerExp w = (D.taylorScale : ℂ_[p]) • daggerForms
       (D.resolutionVectors w) := by
   ext i ⟨τ, ⟨⟩⟩
@@ -126,12 +136,12 @@ lemma resolutionForms_eq_smul (D : Data P) {w : J → D.E} :
 /-- A prime `p` that does not split in `K` (`χ_K(p) ≠ 1`) does not divide `q₁ M`, where `q₁ = D.q₁`
 is the order of the root of unity that generates `E` over `K` and the level `M = D.M` is the
 product of the two primes `D.levelPrime i`. -/
-lemma not_dvd_q₁_mul_M (D : Data P) (h_nonsplit : chiK P.d p ≠ 1) : ¬p ∣ D.q₁ * D.M := by
+lemma not_dvd_q₁_mul_M (h_nonsplit : chiK P.d p ≠ 1) : ¬p ∣ D.q₁ * D.M := by
   have hp : p.Prime := Fact.out
   have h_level (i : Fin 2) : ¬p ∣ D.levelPrime i := fun h_dvd ↦ by
     obtain rfl : p = D.levelPrime i := (prime_dvd_prime_iff_eq hp (D.levelPrime_prime i)).1 h_dvd
     exact h_nonsplit (Parameters.chiK_eq_one_of_modEq_one (D.levelPrime_modEq_one i))
-  exact hp.not_dvd_mul (fun h_dvd ↦ h_nonsplit (P.chiK_eq_one_of_dvd hp h_dvd))
+  exact hp.not_dvd_mul (fun h_dvd ↦ h_nonsplit (P.chiK_eq_one_of_dvd h_dvd))
     (hp.not_dvd_mul (h_level 0) (h_level 1))
 
 /-- Let `D` be admissible data for the parameters `P`, with the CM field `E = D.E` over the
@@ -141,7 +151,7 @@ with multiplicities `c`: the `w_i` lie in the lattice `𝔞₀` of `E`, and
 that does not split in `K` (`χ_K(p) ≠ 1`). Then `u_i = w_i / π̄_M`, where `π̄_M = D.piMBar` has norm
 `M`, is integral at every finite place `v` of `E` above `p`, that is, its `v`-adic absolute value is
 at most `1`. -/
-lemma isIntegralAbove_resolutionVectors (D : Data P) {w : J → D.E} {c : J → ℕ}
+lemma isIntegralAbove_resolutionVectors {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) (h_nonsplit : chiK P.d p ≠ 1) (i : J) (x : Unit) :
     IsIntegralAbove p (D.resolutionVectors w i x) := by
   cases x
@@ -168,7 +178,7 @@ lemma isIntegralAbove_resolutionVectors (D : Data P) {w : J → D.E} {c : J → 
 two primes `D.levelPrime i`. For every prime `p` that does not divide `q₁ M` the scale
 `𝔰 = D.taylorScale` is a `p`-adic unit. The scale is the complex number `periodFactor * π_M`, read
 in `ℂ_p` by the homomorphism `ιₚ : ℂ → ℂ_p` of `PadicPlace p`. -/
-lemma norm_taylorScale_eq_one_of_not_dvd (D : Data P) (h_not_dvd : ¬p ∣ D.q₁ * D.M) :
+lemma norm_taylorScale_eq_one_of_not_dvd (h_not_dvd : ¬p ∣ D.q₁ * D.M) :
     ‖(D.taylorScale : ℂ_[p])‖ = 1 := by
   have hp : p.Prime := Fact.out
   obtain ⟨hN₁, hM⟩ : ¬p ∣ D.q₁ ∧ ¬p ∣ D.M := not_or.1 (mt hp.dvd_mul.2 h_not_dvd)
@@ -184,14 +194,14 @@ lemma norm_taylorScale_eq_one_of_not_dvd (D : Data P) (h_not_dvd : ¬p ∣ D.q�
 
 /-- The scale `𝔰 = D.taylorScale` is a `p`-adic unit for every prime `p` that does not split in `K`
 (`χ_K(p) ≠ 1`). -/
-lemma norm_taylorScale (D : Data P) (h_nonsplit : chiK P.d p ≠ 1) :
+lemma norm_taylorScale (h_nonsplit : chiK P.d p ≠ 1) :
     ‖(D.taylorScale : ℂ_[p])‖ = 1 :=
   D.norm_taylorScale_eq_one_of_not_dvd (D.not_dvd_q₁_mul_M h_nonsplit)
 
 /-- Let `D` be admissible data for the parameters `P`, `p` a prime that is inert in `K = ℚ(√-d)`,
 and `w` a tight frame of length `M = D.M` with multiplicities `c`. Then `val₆(ν) ≤ 0` for every
 degree `ν`, a multi-index over the places `τ ∈ D.Φ`. -/
-lemma leastValLE_six_zero_of_inert (D : Data P) {w : J → D.E} {c : J → ℕ}
+lemma leastValLE_six_zero_of_inert {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) (h_inert : chiK P.d p = -1) (ν : D.Φ × Unit →₀ ℕ) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 6 ν 0 := by
   have h_nonsplit : chiK P.d p ≠ 1 := by norm_num [h_inert]
@@ -216,7 +226,7 @@ the series `W` in the variables `z_τ` and the numbers `λ_(e j) = lam e j` are 
 `c_ϖ = ϖ ^ (p + 1) / p`, and `Γ_e` is the coupling `∑ z_τ ^ p ^ e * z_(-p ^ e * τ)` of the places
 `τ` with their partners, for `e` in `partnerExponents P.d p`, the set of odd numbers. Moreover `ϖ`
 has valuation `ρ_p = varpiValuation P.d p = 1 / (p² - 1)`, and `λ_(e 0)` is a unit for odd `e`. -/
-lemma exists_hasNormalForm_resolutionForms (D : Data P) {w : J → D.E} {c : J → ℕ}
+lemma exists_hasNormalForm_resolutionForms {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) (h_inert : chiK P.d p = -1) :
     ∃ (ϖ : ℂ_[p]) (lam : ℕ → ℕ → valRingCp p),
       ‖ϖ‖ = p ^ (-varpiValuation P.d p) ∧
@@ -241,10 +251,11 @@ lemma exists_hasNormalForm_resolutionForms (D : Data P) {w : J → D.E} {c : J �
 /-- If `w`, taken `c i` times, is a tight frame with frame bound `M = D.M` (`IsTightFrame w c D.M`),
 then every coefficient of the forms `P.resolutionForms D.towerExp w` has `p`-adic norm at most `1`,
 for every prime `p`. -/
-lemma norm_resolutionForms_le_one (D : Data P) {w : J → D.E} {c : J → ℕ}
+lemma norm_resolutionForms_le_one {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) (i : J) (x : D.Φ × Unit) :
     ‖(P.resolutionForms D.towerExp w i x : ℂ_[p])‖ ≤ 1 :=
-  Parameters.norm_periodFactor_mul_conj_le_one (hw.finiteImage_mem i) x.1
+  Parameters.norm_periodFactor_mul_conj_le_one x.1
+    (norm_adeleExtension_le_one _ (hw.finiteImage_mem i))
 
 end Data
 
@@ -283,9 +294,13 @@ lemma le_two_mul_b (D : Data P) {l : D.Φ × Unit →₀ ℕ} (hl : D.IsNearWeig
     (place : D.Φ × Unit) : l place ≤ 2 * D.b :=
   (hl.le_weight_add place.1).trans (D.weight_add_x_pow_le_two_mul_b place.1)
 
+section NearWeights
+
+variable (D : Data P) {p : ℕ}
+
 /-- Let `D.k < p`, and let the degree `l` be near the weights. Then at each
 place `τ` the number `⌊(l_τ - n♯)₊ / p⌋` is at most `n♯ = D.lossFactorCount = ⌈6 * D.b / D.k⌉`. -/
-lemma div_le_lossFactorCount (D : Data P) {p : ℕ} {l : D.Φ × Unit →₀ ℕ}
+lemma div_le_lossFactorCount {l : D.Φ × Unit →₀ ℕ}
     (hl : D.IsNearWeights l) (hk : D.k < p) (place : D.Φ × Unit) :
     (l place - D.lossFactorCount) / p ≤ D.lossFactorCount := by
   have hk_pos : (0 : ℝ) < D.k := mod_cast D.k_pos
@@ -296,69 +311,44 @@ lemma div_le_lossFactorCount (D : Data P) {p : ℕ} {l : D.Φ × Unit →₀ ℕ
     _ ≤ 6 * D.b / D.k := by grw [show (2 : ℝ) ≤ 6 by norm_num]
     _ ≤ D.lossFactorCount := le_ceil _
 
-/-- At a prime `p` that is inert in `ℚ(√-d)`, `d = P.d` (`χ_K(p) = -1`), the local prime sum
-`D.localPrimeSum p κ(τ) τ = ∑ (κ(τ) / p ^ e - κ(-p ^ e * τ))₊` over odd `e` at a place `τ ∈ D.Φ` of
-the CM type is at least its term for `e = 1`. -/
-lemma posPart_le_localPrimeSum (D : Data P) {p : ℕ} [Fact p.Prime] (h_inert : chiK P.d p = -1)
-    (τ : D.Φ) :
-    (D.weight τ / p - D.weight (P.partner D.towerExp p 1 τ) : ℝ)⁺ ≤
-      D.localPrimeSum p (D.weight τ) τ := by
-  have h_ne : p ≠ P.d := ne_of_chiK_ne_zero (by simp [h_inert])
-  let t (e : ℕ) : ℝ := if e ∈ positivePartnerExponents P.d p then
-    (D.weight τ / p ^ e - D.weight (D.placeOfInt (-p ^ e) * τ))⁺ else 0
-  calc _ = t 1 := by simp [t, partner, one_mem_positivePartnerExponents, h_inert]
-    _ ≤ ∑' e : ℕ, t e :=
-      (D.summable_posPart_sub_weight p (D.weight τ) τ).le_tsum 1 fun e _ ↦ by positivity
-    _ = D.localPrimeSum p (D.weight τ) τ := by
-      rw [localPrimeSum, piPrimeValuation_of_ne h_ne, one_mul]
-
 /-- Let `p > D.k` be a prime that is inert in `ℚ(√-d)` and let the degrees `l_τ` lie between the
 weights `κ(τ) = D.weight τ` and `κ(τ) + D.x ^ 42`. Put `i_τ = ⌊(l_τ - n♯)₊ / p⌋` with
 `n♯ = D.lossFactorCount = ⌈6 b / k⌉`, and `j_τ = min i_τ l_(-p τ)` with the partner `-p τ` of `τ`.
 Then `v(l_τ!) - j_τ` exceeds the local prime sum `D.localPrimeSum p κ(τ) τ = ∑ (κ(τ) / p ^ e - κ(-p
 ^ e τ))₊` (over odd `e`) by at most `2 v(B_τ)`. -/
-lemma padicValNat_factorial_sub_min_le (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
+lemma padicValNat_factorial_sub_min_le [Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
     (hl : D.IsNearWeights l) (h_inert : chiK P.d p = -1) (hk : D.k < p) (τ : D.Φ) :
     (padicValNat p (l (τ, ()))! : ℝ) -
         (min ((l (τ, ()) - D.lossFactorCount) / p) (l (P.partner D.towerExp p 1 τ, ())) : ℕ) ≤
       D.localPrimeSum p (D.weight τ) τ + 2 * padicValNat p (D.lossProduct (l (τ, ()))) := by
-  set i : ℕ := (l (τ, ()) - D.lossFactorCount) / p with hi
-  set B : ℕ := D.lossProduct (l (τ, ()))
-  have h_fact : padicValNat p i ! ≤ padicValNat p B :=
-    (padicValNat_mono_of_dvd (factorial_dvd_factorial (D.div_le_lossFactorCount hl hk _))
-      (factorial_ne_zero _)).trans (D.padicValNat_factorial_lossFactorCount_le _)
-  have h_val : padicValNat p (l (τ, ()))! ≤ i + 2 * padicValNat p B :=
-    calc _ ≤ padicValNat p (l (τ, ()) - D.lossFactorCount)! + padicValNat p B :=
-          D.padicValNat_factorial_le_add_lossProduct _
-      _ = i + padicValNat p i ! + padicValNat p B := by rw [padicValNat_factorial_eq_div_add]
-      _ ≤ i + 2 * padicValNat p B := by lia
-  have h_sub_le_weight : ((l (τ, ()) - D.lossFactorCount : ℕ) : ℝ) ≤ D.weight τ := by
-    rw [cast_le, tsub_le_iff_right, ← cast_le (α := ℝ), cast_add]
-    linarith only [hl.le_weight_add τ, D.x_pow_le_lossFactorCount]
-  have h_quot : (i : ℝ) ≤ D.weight τ / p := by grw [hi, cast_div_le, h_sub_le_weight]
-  have h_min : (i : ℝ) - (min i (l (P.partner D.towerExp p 1 τ, ())) : ℕ) ≤
-      (D.weight τ / p - D.weight (P.partner D.towerExp p 1 τ) : ℝ)⁺ := by
-    rw [cast_min, ← max_sub_sub_left, sub_self]
-    exact max_le (posPart_nonneg _) ((sub_le_sub h_quot (hl.weight_le _)).trans (le_posPart _))
-  rw [← cast_le (α := ℝ), cast_add, cast_mul, cast_ofNat] at h_val
-  linarith [D.posPart_le_localPrimeSum h_inert τ]
+  let w (a : ℕ) : ℝ := D.weight (D.placeOfInt (-(a : ℤ)) * τ)
+  have h_degree : l (τ, ()) ≤ D.weight τ + D.lossFactorCount := by
+    exact_mod_cast (hl.le_weight_add τ).trans (add_le_add_right D.x_pow_le_lossFactorCount _)
+  have h_partner : w p ≤ l (P.partner D.towerExp p 1 τ, ()) := by
+    simpa [w, partner] using hl.weight_le (P.partner D.towerExp p 1 τ)
+  have h_legendre : legendreSym P.d p = -1 := by
+    rwa [← chiK_eq_legendreSym]
+  simpa [lossProduct, Nat.padicValNat_def, ← posPart_def, w, D.localPrimeSum_eq_legendreSum] using
+    TauCeti.OneSidedBound.multiplicity_factorial_sub_min_le h_legendre
+      (D.div_le_lossFactorCount hl hk (τ, ())) h_degree (w := w) (fun _ ↦ Nat.cast_nonneg _)
+      h_partner
 
 /-- The errors in Legendre's formula. Let `p ≥ 3` be prime, `v` the `p`-adic valuation, and let
-`l = ν' + ν'' + η` be a degree within `D.x ^ 42` above the weights `D.weight`. Then `v(l!)` exceeds
+`l = ν' + ν'' + η` have every coordinate at most `2 b`. Then `v(l!)` exceeds
 `v(ν'! ν''! η!)` by at most `3 f (log b + 2)`, where `f = D.f` is the number of infinite places and
 `log b = D.logB` is the logarithm of the weight `b = D.b` at the `b`-places; the number
 `3 (log b + 2)` bounds the valuation of a multinomial coefficient. -/
-lemma sum_padicValNat_factorial_le_add (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
-    (hl : D.IsNearWeights l) (hp3 : 3 ≤ p) {ν' ν'' η : D.Φ × Unit →₀ ℕ}
+lemma valFactorial_le_add [Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
+    (h_size : ∀ x : D.Φ × Unit, (l x : ℝ) ≤ 2 * D.b) (hp3 : 3 ≤ p)
+    {ν' ν'' η : D.Φ × Unit →₀ ℕ}
     (h_decomp : l = ν' + ν'' + η) :
-    ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ) ≤
-      ∑ x : D.Φ × Unit, (padicValNat p (ν' x)! : ℝ) +
-        ∑ x : D.Φ × Unit, (padicValNat p (ν'' x)! : ℝ) +
-        ∑ x : D.Φ × Unit, (padicValNat p (η x)! : ℝ) + 3 * D.f * (D.logB + 2) := by
+    valFactorial p l ≤
+      valFactorial p ν' + valFactorial p ν'' + valFactorial p η + 3 * D.f * (D.logB + 2) := by
   subst h_decomp
+  unfold valFactorial
   have h_place (x : D.Φ × Unit) : (padicValNat p ((ν' + ν'' + η) x)! : ℝ) ≤
       padicValNat p (ν' x)! + padicValNat p (ν'' x)! + padicValNat p (η x)! + 3 * (D.logB + 2) :=
-    D.padicValNat_factorial_add_add_le hp3 (D.le_two_mul_b hl x)
+    D.padicValNat_factorial_add_add_le hp3 (h_size x)
   refine (sum_le_sum fun x _ ↦ h_place x).trans_eq ?_
   simp [sum_add_distrib, mul_left_comm, mul_assoc]
 
@@ -374,7 +364,7 @@ and its partner `-p ^ e' * τ` are `b`-places, that is, lie in `D.bPlaces`, wher
 `γ_p = gammaPrime P.d p` is `0`, `p / (p² - 1)`, `1 / (2 p - 2)` for split, inert, ramified `p`,
 `f = D.f` is the number of infinite places, `log b = D.logB` and `B_τ = D.lossProduct l_τ` is the
 product of the `n♯ = D.lossFactorCount` integers after `(l_τ - n♯)₊`. -/
-lemma gammaPrime_mul_degree_sub_le_localPrimeSumTotal_add (D : Data P) {p : ℕ} [Fact p.Prime]
+lemma gammaPrime_mul_degree_sub_le_localPrimeSumTotal_add [Fact p.Prime]
     {l : D.Φ × Unit →₀ ℕ} (hl : D.IsNearWeights l) (hk : p ≤ D.k) {e j : D.Φ → ℕ}
     (h_exponent : ∀ (τ : D.Φ) (e' : ℕ), D.IsNearPair p τ e' → e' = e τ)
     (h_floor : ∀ (τ : D.Φ) (e' : ℕ), D.IsNearPair p τ e' → j τ = l (τ, ()) / p ^ e') :
@@ -396,7 +386,7 @@ lemma gammaPrime_mul_degree_sub_le_localPrimeSumTotal_add (D : Data P) {p : ℕ}
       padicValNat p (D.lossProduct (l (τ, ()))) := by
     have h_min : D.partnerMinSum p τ ≤ j τ + 1 + l₀ D.towerExp * (D.a / D.x₁) + 2 * D.b /
       (D.k * p) := by
-      refine D.partnerMinSum_le (e₀ := e τ) (cast_nonneg _) fun e' he' ↦ ⟨h_exponent τ e' he', ?_⟩
+      refine D.partnerMinSum_le (e₀ := e τ) (by positivity) fun e' he' ↦ ⟨h_exponent τ e' he', ?_⟩
       calc (D.weight τ : ℝ) / p ^ e' ≤ l (τ, ()) / (p ^ e' : ℕ) := by grw [hl.weight_le τ, cast_pow]
         _ ≤ j τ + 1 := by grw [h_floor τ e' he', ← floor_div_eq_div (K := ℝ), ← lt_floor_add_one]
     linarith [D.error_le_padicValNat_lossProduct hk (l (τ, ()))]
@@ -408,14 +398,14 @@ lemma gammaPrime_mul_degree_sub_le_localPrimeSumTotal_add (D : Data P) {p : ℕ}
   simp only [sum_sub_distrib, sum_add_distrib, h_count] at h_sum
   linarith
 
-/-- Let `p` be a prime that does not split in `ℚ(√-d)` and is at most `k = D.k = r + 1 - m` (the
-rank of the source, for the ranks `m`, `r` of the data), and let `(τ, e τ)` be a near pair for each
+/-- Let `p` be a prime at most `k = D.k = r + 1 - m` (the rank of the source, for the
+ranks `m`, `r` of the data), and let `(τ, e τ)` be a near pair for each
 `τ ∈ Φ₀`: `e τ < l₀ / 2`, with `l₀` the least power of `3` above `27 * D.towerExp`; `e τ` lies in
 the set `I_p`; and `τ` and its partner `-p ^ e τ * τ` are `b`-places. Then `Φ₀` and `e` are a family
 of couplings: the exponents are odd, and no other pair `(τ₁, e')` with `τ₁ ∈ Φ₀` and odd `e' ≤ e τ`
 has the partner of `(τ, e τ)`. -/
-lemma isCouplingFamily_of_isNearPair (D : Data P) {p : ℕ} [hp : Fact p.Prime]
-    (h_nonsplit : chiK P.d p ≠ 1) (hk : p ≤ D.k) {Φ₀ : Finset D.Φ} {e : D.Φ → ℕ}
+lemma isCouplingFamily_of_isNearPair [hp : Fact p.Prime]
+    (hk : p ≤ D.k) {Φ₀ : Finset D.Φ} {e : D.Φ → ℕ}
     (he : ∀ τ ∈ Φ₀, D.IsNearPair p τ (e τ)) :
     IsCouplingFamily (P.partner D.towerExp p) Φ₀ e := by
   refine ⟨fun τ hτ ↦ (he τ hτ).odd, fun τ hτ τ₁ hτ₁ e' he' h_odd h_end ↦ ?_⟩
@@ -425,41 +415,39 @@ lemma isCouplingFamily_of_isNearPair (D : Data P) {p : ℕ} [hp : Fact p.Prime]
       two_mul_lt := (Nat.mul_le_mul_left 2 he').trans_lt (he τ hτ).two_mul_lt
       start_mem := (he τ₁ hτ₁).start_mem
       end_mem := by simpa only [h_end] using (he τ hτ).end_mem }
-  exact h_pair.eq_and_eq_of_partner_eq hp.out h_nonsplit hk (he τ hτ) h_end
+  exact h_pair.eq_and_eq_of_partner_eq hp.out (hk.trans (Nat.le_mul_of_pos_right _ D.t_odd.pos))
+    (he τ hτ) h_end
 
-/-- Let `p ≤ k = D.k` be a prime that does not split in `ℚ(√-d)` and `l` a degree between the
-weights `κ(τ) = D.weight τ` and `κ(τ) + x ^ 42`, `x = D.x`. For each `τ ∈ Φ₀` let `(τ, e τ)` be a
+/-- Let `p ≤ k = D.k` be a prime and `l` a degree between the weights `κ(τ) = D.weight τ` and
+`κ(τ) + x ^ 42`, `x = D.x`. For each `τ ∈ Φ₀` let `(τ, e τ)` be a
 near pair. Then the couplings `z_τ ^ p ^ e τ * z_(-p ^ e τ * τ)`, each used `j τ = ⌊l_τ / p ^ e τ⌋`
 times, have total degree at most `l`; `powerDegree` and `partnerDegree` are the degrees of the first
 and of the second factors. -/
-lemma powerDegree_add_partnerDegree_le_of_isNearPair (D : Data P) {p : ℕ} [hp : Fact p.Prime]
-    {l : D.Φ × Unit →₀ ℕ} (hl : D.IsNearWeights l) (h_nonsplit : chiK P.d p ≠ 1) (hk : p ≤ D.k)
+lemma powerDegree_add_partnerDegree_le_of_isNearPair [hp : Fact p.Prime]
+    {l : D.Φ × Unit →₀ ℕ} (hl : D.IsNearWeights l) (hk : p ≤ D.k)
     {Φ₀ : Finset D.Φ} {e j : D.Φ → ℕ} (he : ∀ τ ∈ Φ₀, D.IsNearPair p τ (e τ))
     (hj : ∀ τ ∈ Φ₀, j τ = l (τ, ()) / p ^ e τ) :
     powerDegree p Φ₀ e j + partnerDegree (P.partner D.towerExp p) Φ₀ e j ≤ l := by
-  rintro ⟨t, ⟨⟩⟩
-  rw [Finsupp.add_apply]
-  let dest := fun τ ↦ P.partner D.towerExp p (e τ) τ
-  have inj : Set.InjOn dest Φ₀ := fun a ha b hb h ↦
-    ((he a ha).eq_and_eq_of_partner_eq hp.out h_nonsplit hk (he b hb) h).1
-  by_cases reached : t ∈ Φ₀.image dest
-  · obtain ⟨τ, hτ, rfl⟩ := mem_image.1 reached
-    -- A partner is not a start, so its entire degree comes from its unique incoming pair.
-    have outside : dest τ ∉ Φ₀ := fun h ↦
-      (he τ hτ).end_ne_start hp.out h_nonsplit hk (he _ h) rfl
-    rw [powerDegree_apply_of_notMem outside, zero_add, partnerDegree_apply_of_injOn inj hτ,
-      ← cast_le (α := ℝ)]
-    have h_pow : (2 : ℝ) ≤ p ^ e τ :=
-      mod_cast hp.out.two_le.trans (le_self_pow (he τ hτ).pos.ne' p)
-    -- At the partner, j τ ≤ 2 b / p ^ (e τ) ≤ b ≤ l (dest τ, ()).
-    calc (j τ : ℝ) ≤ 2 * D.b / 2 := by
-           grw [hj τ hτ, cast_div_le, D.le_two_mul_b hl, cast_pow, ← h_pow]
-      _ ≤ D.weight (dest τ) := by linarith [D.b_le_weight (he τ hτ).end_mem]
-      _ ≤ l (dest τ, ()) := hl.weight_le _
-  · rw [partnerDegree_apply_of_notMem_image reached, add_zero]
-    by_cases ht : t ∈ Φ₀
-    · simpa [powerDegree_apply_of_mem ht, hj t ht] using mul_div_le (l (t, ())) (p ^ e t)
-    · simp [powerDegree_apply_of_notMem ht]
+  let src : Φ₀ ↪ D.Φ × Unit := ⟨fun τ ↦ (τ.1, ()), fun _ _ h ↦ Subtype.ext (Prod.mk.inj h).1⟩
+  let dst : Φ₀ ↪ D.Φ × Unit := ⟨fun τ ↦ (P.partner D.towerExp p (e τ) τ, ()), fun a b h ↦
+    Subtype.ext ((he a a.2).eq_and_eq_of_partner_eq hp.out
+      (hk.trans (Nat.le_mul_of_pos_right _ D.t_odd.pos)) (he b b.2) (Prod.mk.inj h).1).1⟩
+  -- A partner is never a start, so its entire degree comes from its unique incoming pair.
+  have hdisj : Disjoint (Set.range src) (Set.range dst) := Set.disjoint_left.2 fun _ ⟨a, ha⟩
+    ⟨b, hb⟩ ↦ (he b b.2).end_ne_start hp.out (hk.trans (Nat.le_mul_of_pos_right _ D.t_odd.pos))
+      (he a a.2) (Prod.mk.inj (hb.trans ha.symm)).1
+  rw [powerDegree, partnerDegree, ← sum_add_distrib, ← sum_coe_sort Φ₀,
+    sum_congr rfl fun τ _ ↦ by simp only [hj τ τ.2]; rfl]
+  -- Each start satisfies `l ≤ 2 b` and each partner satisfies `b ≤ l`, giving `j τ ≤ b ≤ l`.
+  exact TauCeti.sum_couplingDegrees_le_of_bounds src dst hdisj (fun τ ↦ p ^ e τ)
+    (fun τ ↦ hp.out.two_le.trans (le_self_pow (he τ τ.2).pos.ne' p)) l (b := D.natB)
+    (fun τ ↦ by have h := D.le_two_mul_b hl (src τ); rw [← D.cast_natB] at h; exact_mod_cast h)
+    (fun τ ↦ by
+      have h := (D.b_le_weight (he τ τ.2).end_mem).trans (hl.weight_le _)
+      rw [← D.cast_natB] at h
+      exact_mod_cast h)
+
+end NearWeights
 
 /-- The map `τ ↦ -p ^ e * τ` from a place to its partner is a bijection. -/
 lemma partner_bijective (D : Data P) (p e : ℕ) : Function.Bijective (P.partner D.towerExp p e) :=
@@ -474,17 +462,17 @@ lemma powerDegree_add_partnerDegree_le_of_k_lt (D : Data P) {p : ℕ}
     (hj : ∀ τ : D.Φ, j τ = min ((l (τ, ()) - D.lossFactorCount) / p)
       (l (P.partner D.towerExp p 1 τ, ()))) :
     powerDegree p univ 1 j + partnerDegree (P.partner D.towerExp p) univ 1 j ≤ l := by
-  -- At `t = -p τ` the two degrees add up to `p j_t + j_τ ≤ (l_t - n♯)₊ + min n♯ l_t = l_t`.
+  -- At `σ τ` the outgoing degree is `p * j (σ τ)` and the incoming degree is `j τ`.
+  let σ := Equiv.ofBijective _ (D.partner_bijective p 1)
   rintro ⟨t, ⟨⟩⟩
-  obtain ⟨τ, rfl⟩ := (D.partner_bijective p 1).surjective t
-  have h_power : p * j (P.partner D.towerExp p 1 τ) ≤
-      l (P.partner D.towerExp p 1 τ, ()) - D.lossFactorCount := by grw [hj, min_le_left, mul_div_le]
-  have h_partner : j τ ≤ min D.lossFactorCount (l (P.partner D.towerExp p 1 τ, ())) := by
-    grw [hj, D.div_le_lossFactorCount hl hk (τ, ())]
-  have h_end : partnerDegree (P.partner D.towerExp p) univ 1 j (P.partner D.towerExp p 1 τ, ()) =
-      j τ := partnerDegree_apply_of_injOn (D.partner_bijective p 1).injective.injOn (mem_univ τ)
-  rw [Finsupp.add_apply, powerDegree_apply_of_mem (mem_univ _), h_end, Pi.one_apply, pow_one]
-  lia
+  obtain ⟨τ, rfl⟩ := σ.surjective t
+  have h_end : partnerDegree (P.partner D.towerExp p) univ 1 j (σ τ, ()) = j τ :=
+    partnerDegree_apply_of_injOn σ.injective.injOn (mem_univ τ)
+  rw [add_apply, powerDegree_apply_of_mem (mem_univ _), h_end,
+    Pi.one_apply, pow_one, hj, hj]
+  simpa only [σ.symm_apply_apply] using!
+    TauCeti.OneSidedBound.mul_min_div_add_min_div_le_of_perm (σ := σ) (fun v ↦ l (v, ()))
+      (fun v ↦ D.div_le_lossFactorCount hl hk (v, ())) (σ τ)
 
 /-- Let `D` be admissible data for the parameters `P`, `p` a prime that splits in `ℚ(√-d)`
 (`d = P.d`), `w` vectors of `D.E` with multiplicities `c`, and suppose that the linear form of
@@ -495,11 +483,11 @@ lemma leastValLE_twelve_of_split (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ
     {i₀ : J} (h_unit : ∀ x : D.Φ × Unit, ‖(P.resolutionForms D.towerExp w i₀ x : ℂ_[p])‖ = 1)
     (h_split : chiK P.d p = 1) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
-      (D.localPrimeSumTotal p - ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ)) := by
+      (D.localPrimeSumTotal p - valFactorial p l) := by
   have hS : D.localPrimeSumTotal p = 0 := by
     simp [localPrimeSumTotal, localPrimeSum, positivePartnerExponents_of_split h_split]
   have h_six : P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 6 l
-      (0 - ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ)) := by
+      (0 - valFactorial p l) := by
     simpa only [gammaPrime_of_split h_split, zero_mul] using
       P.cmCurve.leastValLE_of_unit_coefficients c h_unit l
   simpa only [hS, zero_add] using (leastValLE_zero (n := 6)).add h_six
@@ -508,13 +496,12 @@ lemma leastValLE_twelve_of_split (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ
 that is inert in `ℚ(√-d)`, `d = P.d`. Let `w` be a tight frame of length `M = D.M` with
 multiplicities `c`, and `l` a degree between the weights `κ(τ) = D.weight τ` and `κ(τ) + x ^ 42`.
 Then `v(l!) + val₁₂(l) ≤ S_p + 2 ∑ v(B_τ)`. -/
-lemma leastValLE_twelve_of_lt (D : Data P) {p : ℕ} [hp : Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
+lemma leastValLE_twelve_of_lt (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ × Unit →₀ ℕ}
     (hl : D.IsNearWeights l) [PadicPlace p] {J : Type} [Fintype J] {w : J → D.E} {c : J → ℕ}
     (hw : IsTightFrame w c D.M) (h_inert : chiK P.d p = -1) (hk : D.k < p) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
       (D.localPrimeSumTotal p + 2 * ∑ x : D.Φ × Unit, (padicValNat p (D.lossProduct (l x)) : ℝ) -
-        ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ)) := by
-  have h13 : 13 ≤ p := P.thirteen_le_of_chiK_ne_one hp.out (by norm_num [h_inert])
+        valFactorial p l) := by
   let j (τ : D.Φ) : ℕ := min ((l (τ, ()) - D.lossFactorCount) / p)
     (l (P.partner D.towerExp p 1 τ, ()))
   -- All places are coupled with `e_τ = 1`; this is allowed as `τ ↦ -p τ` is a bijection.
@@ -529,7 +516,7 @@ lemma leastValLE_twelve_of_lt (D : Data P) {p : ℕ} [hp : Fact p.Prime] {l : D.
   have h_couple : P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 6
       (powerDegree p univ 1 j + partnerDegree (P.partner D.towerExp p) univ 1 j)
         (-∑ τ : D.Φ, (j τ : ℝ)) :=
-    (P.cmCurve.leastValLE_six_of_isCouplingFamily h_inert (by lia)
+    (P.cmCurve.leastValLE_six_of_isCouplingFamily h_inert
       (D.norm_resolutionForms_le_one hw) hϖ h_lam_unit h_normal h_family j).1
   -- The last six copies supply the remaining degree `η` at valuation at most `0`.
   have h_twelve : P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
@@ -541,7 +528,7 @@ lemma leastValLE_twelve_of_lt (D : Data P) {p : ℕ} [hp : Fact p.Prime] {l : D.
       D.localPrimeSumTotal p + 2 * ∑ τ : D.Φ, (padicValNat p (D.lossProduct (l (τ, ()))) : ℝ) := by
     rw [localPrimeSumTotal, mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
     exact sum_le_sum fun τ _ ↦ D.padicValNat_factorial_sub_min_le hl h_inert hk τ
-  simp only [Fintype.sum_prod_type, Fintype.sum_unique]
+  simp only [valFactorial, Fintype.sum_prod_type, Fintype.sum_unique]
   linarith
 
 /-- For primes `p ≠ d`, the Legendre symbol `chiK d p = (p / d)` is `-1` unless it is `1`. -/
@@ -549,9 +536,10 @@ lemma _root_.New.chiK_eq_neg_one_of_ne {d : ℕ} [Fact d.Prime] {p : ℕ} [Fact 
     (h_ne : p ≠ d) (h_nonsplit : chiK d p ≠ 1) : chiK d p = -1 := by
   simpa [h_ne, h_nonsplit] using chiK_cases d p
 
-/-- Let `D` be admissible data for the parameters `P`, `p` a prime with `2 < p ≤ k = D.k` that does
-not split in `ℚ(√-d)`, `w` a tight frame of length `M = D.M` with multiplicities `c`, and `(τ, e τ)`
-a near pair for each `τ ∈ Φ₀`: `e τ` lies in `I_p`, `e τ < l₀ / 2` with `l₀` the least power of `3`
+/-- Let `D` be admissible data for the parameters `P`, `p` a prime with `p ≤ k = D.k`, and `w` a
+tight frame of length `M = D.M` with multiplicities `c`. Let `(τ, e τ)` be a near pair
+for each `τ ∈ Φ₀`:
+`e τ` lies in `I_p`, `e τ < l₀ / 2` with `l₀` the least power of `3`
 above `27 * D.towerExp`, and `τ` and its partner `-p ^ e τ * τ` lie in the set `D.bPlaces` of places
 of weight `b`. Let `ν'`, `ν''` be the degrees of the two factors of the couplings
 `z_τ ^ p ^ e τ * z_(-p ^ e τ * τ)`, used `j τ` times. Let `val₆(ν)` be the least valuation of a
@@ -560,23 +548,22 @@ theta product along the forms `P.resolutionForms D.towerExp w` and `H` integral.
 `v(ν'! ν''!) + val₆(ν) ≤ γ_p |ν| - |j|`. -/
 lemma leastValLE_six_of_isNearPair (D : Data P) {p : ℕ} [Fact p.Prime] [PadicPlace p]
     {J : Type} [Fintype J] {w : J → D.E} {c : J → ℕ} (hw : IsTightFrame w c D.M)
-    (h_nonsplit : chiK P.d p ≠ 1) (hp2 : 2 < p) (hk : p ≤ D.k) {Φ₀ : Finset D.Φ} {e : D.Φ → ℕ}
+    (hk : p ≤ D.k) {Φ₀ : Finset D.Φ} {e : D.Φ → ℕ}
     (he : ∀ τ ∈ Φ₀, D.IsNearPair p τ (e τ)) (j : D.Φ → ℕ) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 6
       (powerDegree p Φ₀ e j + partnerDegree (P.partner D.towerExp p) Φ₀ e j)
       (gammaPrime P.d p *
           (powerDegree p Φ₀ e j + partnerDegree (P.partner D.towerExp p) Φ₀ e j).degree -
-        ∑ τ ∈ Φ₀, (j τ : ℝ) - ∑ x : D.Φ × Unit, (padicValNat p (powerDegree p Φ₀ e j x)! : ℝ) -
-        ∑ x : D.Φ × Unit,
-          (padicValNat p (partnerDegree (P.partner D.towerExp p) Φ₀ e j x)! : ℝ)) := by
+        ∑ τ ∈ Φ₀, (j τ : ℝ) - valFactorial p (powerDegree p Φ₀ e j) -
+        valFactorial p (partnerDegree (P.partner D.towerExp p) Φ₀ e j)) := by
   rcases Φ₀.eq_empty_or_nonempty with rfl | ⟨τ, hτ⟩
   · -- Without near pairs, in particular for `p = d`, the degree is `0`.
-    simpa [powerDegree, partnerDegree, Nat.padicValNat_def] using leastValLE_zero
+    simpa [powerDegree, partnerDegree, valFactorial, Nat.padicValNat_def] using leastValLE_zero
   have h_inert : chiK P.d p = -1 := (he τ hτ).inert
   obtain ⟨ϖ, lam, hϖ, h_lam_unit, h_normal⟩ :=
     D.exists_hasNormalForm_resolutionForms (p := p) hw h_inert
-  exact (P.cmCurve.leastValLE_six_of_isCouplingFamily h_inert hp2 (D.norm_resolutionForms_le_one hw)
-    hϖ h_lam_unit h_normal (D.isCouplingFamily_of_isNearPair h_nonsplit hk he) j).2
+  exact (P.cmCurve.leastValLE_six_of_isCouplingFamily h_inert (D.norm_resolutionForms_le_one hw)
+    hϖ h_lam_unit h_normal (D.isCouplingFamily_of_isNearPair hk he) j).2
 
 /-- Let `D` be admissible data for the parameters `P`, with the CM field `E = D.E` and its places
 `τ ∈ D.Φ`, and `p ≤ k = D.k` a prime that does not split in `ℚ(√-d)`, `d = P.d`, with `ℂ` read in
@@ -591,7 +578,7 @@ lemma leastValLE_twelve_localPrimeSumTotal_of_le (D : Data P) {p : ℕ} [hp : Fa
     (h_nonsplit : chiK P.d p ≠ 1) (hk : p ≤ D.k) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
       (D.localPrimeSumTotal p + ∑ x : D.Φ × Unit, (padicValNat p (D.lossProduct (l x)) : ℝ) -
-        ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ)) := by
+        valFactorial p l) := by
   classical
   have h13 : 13 ≤ p := P.thirteen_le_of_chiK_ne_one hp.out h_nonsplit
   -- `Φ₀` is the set of starts of near pairs `(τ, e τ)`; each is coupled `⌊l_τ / p ^ e τ⌋` times.
@@ -603,21 +590,22 @@ lemma leastValLE_twelve_localPrimeSumTotal_of_le (D : Data P) {p : ℕ} [hp : Fa
   have h_mem {τ : D.Φ} {e' : ℕ} (h_near : D.IsNearPair p τ e') : τ ∈ Φ₀ :=
     mem_filter.2 ⟨mem_univ τ, e', h_near⟩
   have h_exponent (τ : D.Φ) (e' : ℕ) (h_near : D.IsNearPair p τ e') : e' = e τ :=
-    h_near.exponent_unique hp.out h_nonsplit hk (he τ (h_mem h_near))
+    h_near.exponent_unique hp.out (hk.trans (Nat.le_mul_of_pos_right _ D.t_odd.pos))
+      (he τ (h_mem h_near))
   have h_floor (τ : D.Φ) (e' : ℕ) (h_near : D.IsNearPair p τ e') : j τ = l (τ, ()) / p ^ e' := by
     rw [h_exponent τ e' h_near, hj_mem τ (h_mem h_near)]
   set ν' : D.Φ × Unit →₀ ℕ := powerDegree p Φ₀ e j
   set ν'' : D.Φ × Unit →₀ ℕ := partnerDegree (P.partner D.towerExp p) Φ₀ e j
   obtain ⟨η, h_decomp⟩ :=
-    exists_add_of_le (D.powerDegree_add_partnerDegree_le_of_isNearPair hl h_nonsplit hk he hj_mem)
+    exists_add_of_le (D.powerDegree_add_partnerDegree_le_of_isNearPair hl hk he hj_mem)
   set γ : ℝ := gammaPrime P.d p
-  let v (ν : D.Φ × Unit →₀ ℕ) : ℝ := ∑ x : D.Φ × Unit, (padicValNat p (ν x)! : ℝ)
   have h_couple : P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 6 (ν' + ν'')
-      (γ * (ν' + ν'').degree - ∑ τ ∈ Φ₀, (j τ : ℝ) - v ν' - v ν'') :=
-    D.leastValLE_six_of_isNearPair hw h_nonsplit (by lia) hk he j
+      (γ * (ν' + ν'').degree - ∑ τ ∈ Φ₀, (j τ : ℝ) - valFactorial p ν' - valFactorial p ν'') :=
+    D.leastValLE_six_of_isNearPair hw hk he j
   -- The last six copies supply the remaining degree `η` at the rate `γ`.
   have h_twelve : P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
-      (γ * l.degree - ∑ τ : D.Φ, (j τ : ℝ) - v ν' - v ν'' - v η) := by
+      (γ * l.degree - ∑ τ : D.Φ, (j τ : ℝ) - valFactorial p ν' - valFactorial p ν'' -
+        valFactorial p η) := by
     have h_j : ∑ τ ∈ Φ₀, (j τ : ℝ) = ∑ τ : D.Φ, (j τ : ℝ) :=
       sum_subset (subset_univ _) fun τ _ hτ ↦ cast_eq_zero.2 (ite_eq_right hτ)
     rw [← h_j, h_decomp]
@@ -625,8 +613,9 @@ lemma leastValLE_twelve_localPrimeSumTotal_of_le (D : Data P) {p : ℕ} [hp : Fa
     rw [map_add _ _ η, cast_add]
     ring
   -- Replace `l!` by `ν'! ν''! η!`.
-  have h_legendre : v l ≤ v ν' + v ν'' + v η + 3 * D.f * (D.logB + 2) :=
-    D.sum_padicValNat_factorial_le_add hl (by lia) h_decomp
+  have h_legendre : valFactorial p l ≤
+      valFactorial p ν' + valFactorial p ν'' + valFactorial p η + 3 * D.f * (D.logB + 2) :=
+    D.valFactorial_le_add (D.le_two_mul_b hl) (by lia) h_decomp
   have h_compare : γ * l.degree - ∑ τ : D.Φ, (j τ : ℝ) + 3 * D.f * (D.logB + 2) ≤
       D.localPrimeSumTotal p + ∑ x : D.Φ × Unit, (padicValNat p (D.lossProduct (l x)) : ℝ) := by
     simpa [Fintype.sum_prod_type] using
@@ -642,7 +631,7 @@ lemma leastValLE_twelve (D : Data P) {p : ℕ} [Fact p.Prime] {l : D.Φ × Unit 
     {i₀ : J} (h_unit : ∀ x : D.Φ × Unit, ‖(P.resolutionForms D.towerExp w i₀ x : ℂ_[p])‖ = 1) :
     P.cmCurve.LeastValLE (p := p) (P.resolutionForms D.towerExp w) c 12 l
       (D.localPrimeSumTotal p + 2 * ∑ x : D.Φ × Unit, (padicValNat p (D.lossProduct (l x)) : ℝ) -
-        ∑ x : D.Φ × Unit, (padicValNat p (l x)! : ℝ)) := by
+        valFactorial p l) := by
   have h_nonneg : 0 ≤ ∑ x : D.Φ × Unit, (padicValNat p (D.lossProduct (l x)) : ℝ) := by positivity
   by_cases h_split : chiK P.d p = 1
   · exact (D.leastValLE_twelve_of_split h_unit h_split).mono (by linarith)

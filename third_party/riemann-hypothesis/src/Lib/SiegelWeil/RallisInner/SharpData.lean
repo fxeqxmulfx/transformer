@@ -154,6 +154,11 @@ lemma weilMatrixCoeff_integrated [b.HasWeight γ' ψ] (hF : F ∈ finitePart (S.
   rw [weilMatrixCoeff, pairWeil_integrated_all, dataInner_integrated, ← pairWeil_integrated_fin]
   simp [hF, realPairWeil, Prod.mk_one_one]
 
+namespace IsSharp
+
+variable (hF : IsSharp b S₀ F J c) [hb : b.HasWeight γ' ψ]
+include hF hb
+
 open scoped Classical in
 /-- The coefficient of a sharp datum. Let `F` be sharp for `J` off `S₀`, `v` a vector of the Fock
 space and `φ = v ⊗ F`. For a real point `x`, a finite point `u` supported on `S₀ᶜ` and its conjugate
@@ -161,7 +166,7 @@ and a finite point `g` integral off `S₀`, `⟨φ, ω(x u g) φ⟩` is the prod
 `⟨v, Ω(x) v⟩`, the coefficient of the vacuum at `u`, and `⟨F, F⟩` times the indicator of
 `J ⊓ stdLevel E n` at `g`. Here `Ω(x) = realPairWeil γ γ' (x, 1)`, with `γ'` the weight of `b` and
 any `γ`. -/
-theorem IsSharp.weilMatrixCoeff_integrated_mul (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ]
+theorem weilMatrixCoeff_integrated_mul
     (γ : NumberField.InfinitePlace E → ℤ) (v : PairFock E s t) (x : GInf E s) {u g : Gf E n}
     (hu : u ∈ Gf.supportedOn n S₀ᶜ) (hg : g ∈ localLevel n S₀ᶜ) :
     weilMatrixCoeff b (integrated (S.hom T) v F) (integrated (S.hom T) v F) (x, u * g) =
@@ -172,42 +177,42 @@ theorem IsSharp.weilMatrixCoeff_integrated_mul (hF : IsSharp b S₀ F J c) [b.Ha
     weilMatrixCoeff_integrated hF.mem_finitePart γ, hF.weilMatrixCoeff_eq g hg, mul_left_comm,
     mul_assoc]
 
+open scoped Classical in
+/-- Compare the coefficient of `vac ⊗ F` at `k = k * 1 = 1 * k`. The first expression never
+vanishes, so the second forces `k ∈ J`. Cancelling the common factors gives the vacuum identity. -/
+private lemma mem_and_vacuumCoeff_eq {k : Gf E n} (hk : k ∈ stdLevel E n ⊓ Gf.supportedOn n S₀ᶜ) :
+    k ∈ J ∧ vacuumCoeff (card m) b k = vacuumCoeff (card m) b (1 : Gf E n) := by
+  let φ := integrated (S.hom T) vacVector F
+  let r := fockInner (vacVector : PairFock E s t) (realPairWeil 0 γ' (1, 1) vacVector)
+  have h₁ : weilMatrixCoeff b φ φ (1, k * 1) = r * vacuumCoeff (card m) b k *
+      (if (1 : Gf E n) ∈ J ⊓ stdLevel E n then dataInner (S.hom T) F F else 0) :=
+    hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 hk.2 (one_mem _)
+  have h₂ : weilMatrixCoeff b φ φ (1, 1 * k) = r * vacuumCoeff (card m) b (1 : Gf E n) *
+      (if k ∈ J ⊓ stdLevel E n then dataInner (S.hom T) F F else 0) :=
+    hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 (one_mem _) (stdLevel_le_localLevel hk.1)
+  rw [mul_one, ite_eq_left (one_mem _)] at h₁
+  rw [one_mul] at h₂
+  have h : r * vacuumCoeff (card m) b k * dataInner (S.hom T) F F =
+      r * vacuumCoeff (card m) b (1 : Gf E n) *
+        (if k ∈ J ⊓ stdLevel E n then dataInner (S.hom T) F F else 0) := h₁.symm.trans h₂
+  have h_real : r ≠ 0 := by simp [r, Prod.mk_one_one, Fock.realVac]
+  split_ifs at h with hJ
+  · exact ⟨hJ.1, mul_left_cancel₀ h_real (mul_right_cancel₀ hF.self_ne_zero h)⟩
+  · simp [h_real, vacuumCoeff, finMultiplier_ne_zero, hF.self_ne_zero] at h
+
 /-- Let `b` have weight `γ'` and tame part `ψ`, and let `F` be sharp for `J` off `S₀` (see
 `IsSharp`). Then `J` contains every point of `stdLevel E n`, the stabiliser in `G_f` of `Ô ^ n`,
 whose component is 1 at every place outside `S₀ᶜ` and the conjugate places of `S₀ᶜ`. -/
-lemma IsSharp.inf_supportedOn_le (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ] :
-    stdLevel E n ⊓ Gf.supportedOn n S₀ᶜ ≤ J := by
-  -- Compute the coefficient of `vac ⊗ F` at `k = k * 1 = 1 * k` in two ways.
-  rintro k ⟨k_int, k_supp⟩
-  by_contra h_not
-  let φ : 𝒮 (S.hom T) := integrated (S.hom T) vacVector F
-  have h_ne : weilMatrixCoeff b φ φ (1, k * 1) ≠ 0 := by
-    rw [hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 k_supp (one_mem _)]
-    simp [Prod.mk_one_one, vacuumCoeff, finMultiplier_ne_zero, hF.self_ne_zero, Fock.realVac]
-  have h_zero : weilMatrixCoeff b φ φ (1, 1 * k) = 0 := by
-    rw [hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 (one_mem _) (stdLevel_le_localLevel k_int)]
-    simp [h_not]
-  exact h_ne (by rw [mul_one, ← h_zero, one_mul])
+lemma inf_supportedOn_le :
+    stdLevel E n ⊓ Gf.supportedOn n S₀ᶜ ≤ J :=
+  fun _ hk ↦ (hF.mem_and_vacuumCoeff_eq hk).1
 
 /-- Let `b` have a weight and a tame part. If `F` is sharp, a vacuum off `S₀`, then `b ∘ det` is
 trivial on the integral points supported on the places of `S₀ᶜ` and their conjugates. -/
-lemma IsSharp.isUnramifiedOn (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ] :
+lemma isUnramifiedOn :
     IsUnramifiedOn b n S₀ᶜ := by
-  -- Compute the coefficient of `vac ⊗ F` at `k = k * 1 = 1 * k` in two ways.
   intro k hk
-  let φ : 𝒮 (S.hom T) := integrated (S.hom T) vacVector F
-  let realCoeff : ℂ := fockInner (vacVector : PairFock E s t) (realPairWeil 0 γ' (1, 1) vacVector)
-  have h_left : weilMatrixCoeff b φ φ (1, k) =
-      realCoeff * vacuumCoeff (card m) b k * dataInner (S.hom T) F F := by
-    rw [← mul_one k, hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 hk.2 (one_mem _),
-      ite_eq_left (one_mem _), mul_one]
-  have h_right : weilMatrixCoeff b φ φ (1, k) =
-      realCoeff * vacuumCoeff (card m) b (1 : Gf E n) * dataInner (S.hom T) F F := by
-    rw [← one_mul k, hF.weilMatrixCoeff_integrated_mul 0 vacVector 1 (one_mem _)
-      (stdLevel_le_localLevel hk.1), ite_eq_left ⟨hF.inf_supportedOn_le hk, hk.1⟩]
-  have h_real : realCoeff ≠ 0 := by simp [realCoeff, Prod.mk_one_one, Fock.realVac]
-  have h_coeff : vacuumCoeff (card m) b k = vacuumCoeff (card m) b (1 : Gf E n) :=
-    mul_left_cancel₀ h_real (mul_right_cancel₀ hF.self_ne_zero (h_left.symm.trans h_right))
+  have h_coeff := (hF.mem_and_vacuumCoeff_eq hk).2
   simpa [vacuumCoeff, finMultiplier_eq_one_of_mem hk.1, Prod.mk_one_one, ← Circle.coe_inj,
     finMultiplier_eq_one_of_mem (one_mem (stdLevel E n))] using h_coeff
 
@@ -217,7 +222,7 @@ points. If `g ↦ ⟨φ, ω(x g) φ⟩ P(g)` is integrable, its integral is the 
 the points integral off `S₀`, of `c ⟨v, Ω(x) v⟩` times the coefficient of the vacuum and the value
 of `P` at `cosetRep q`, the representative of `q` supported on `S₀ᶜ` and its conjugate. Here
 `Ω(x) = realPairWeil γ γ' (x, 1)`, with `γ'` the weight of `b` and any `γ`. -/
-lemma IsSharp.hasSum_integral_weilMatrixCoeff_mul (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ]
+lemma hasSum_integral_weilMatrixCoeff_mul
     (γ : NumberField.InfinitePlace E → ℤ) (v : PairFock E s t) (x : GInf E s) {P : Gf E n → ℂ}
     (hP : ∀ k ∈ J, ∀ g : Gf E n, P (g * k) = P g)
     (h_int : Integrable fun g : Gf E n ↦
@@ -257,8 +262,7 @@ the finite points integral at `S₀ᶜ`, with `mc` the vacuum coefficient. Then 
 volume of `[U(T)]` times `c` times the absolutely convergent integral of `⟨v, Ω(x) v⟩ ⟨y', R(x) z⟩`
 over the real points `x` of `U(S)`. Here `R` is right translation and
 `Ω(x) = realPairWeil γ γ' (x, 1)`, with `γ'` the weight of `b` and `γ` arbitrary. -/
-theorem IsSharp.petersson_lift_eq_integral {S₀ : Set (FinPlace E)} {F : 𝒮 (S.hom T)}
-    {J : Subgroup (Gf E n)} {c : ℂ} (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ]
+theorem petersson_lift_eq_integral
     (h_rank : 2 * card n < card m) (a : AutChar E) (γ : NumberField.InfinitePlace E → ℤ)
     (v : PairFock E s t) {y y' : G E s → ℂ} (hy : y ∈ S.rapidFunctions)
     (hy' : y' ∈ S.rapidFunctions) (hJ : HasLevel y J) :
@@ -298,6 +302,8 @@ theorem IsSharp.petersson_lift_eq_integral {S₀ : Set (FinPlace E)} {F : 𝒮 (
   rw [h_adelic, Measure.volume_eq_prod, integral_prod _ h_int, integral_congr_ae h_finite,
     integral_const_mul, mul_assoc]
 
+end IsSharp
+
 /-! ### Partial integrals and injectivity by the dual datum -/
 
 /-- The integral of `Φ` over the points `g` of the adelic unitary group whose finite part is
@@ -328,6 +334,37 @@ lemma tendsto_partialIntegral (B : Set (FinPlace E)) {Φ : G E s → ℂ} (hΦ :
     (fun R : Finset (FinPlace E) ↦ h_meas _) h_anti ⟨∅, hΦ.integrableOn⟩
   rwa [h_inter] at h_lim
 
+open scoped Classical in
+/-- On the points `g = (x, k)` integral off `S₀`, the integrand of `IsSharp.partialIntegral_eq`
+factors as the product of the real factor at `x` and the finite indicator factor at `k`. -/
+private lemma IsSharp.indicator_weilMatrixCoeff_mul_petersson (hF : IsSharp b S₀ F J c)
+    [b.HasWeight γ' ψ] (γ : NumberField.InfinitePlace E → ℤ) (v : PairFock E s t)
+    (hJ : HasLevel y J) (y' : G E s → ℂ) (u : Gf E n) (g : G E s) :
+    {g : G E s | g.2 ∈ localLevel n S₀ᶜ}.indicator (fun g ↦
+        weilMatrixCoeff b (integrated (S.hom T) v F) (integrated (S.hom T) v F) g *
+          S.petersson y' (rightRegular ℂ (G E s) ℂ ((u : G E s) * g) y)) g =
+      (fockInner v (realPairWeil γ γ' (g.1, 1) v) *
+          S.petersson y' (fun h ↦ y (h * (g.1, 1) * (u : G E s)))) *
+        (if g.2 ∈ J ⊓ stdLevel E n then dataInner (S.hom T) F F else 0) := by
+  obtain ⟨x, k⟩ := g
+  by_cases hk : k ∈ localLevel n S₀ᶜ
+  · rw [indicator_of_mem (show (x, k) ∈ {g : G E s | g.2 ∈ localLevel n S₀ᶜ} from hk),
+      weilMatrixCoeff_integrated hF.mem_finitePart γ, hF.weilMatrixCoeff_eq k hk]
+    by_cases hJk : k ∈ J ⊓ stdLevel E n
+    · -- Right translation by `k ∈ J` does not change `y`.
+      have h_translate : rightRegular ℂ (G E s) ℂ ((u : G E s) * (x, k)) y =
+          fun h ↦ y (h * (x, 1) * (u : G E s)) := by
+        funext h
+        have h_split : h * ((u : G E s) * (x, k)) = h * (x, 1) * (u : G E s) * (1, k) := by
+          simp [Prod.mul_def, mul_assoc]
+        simp only [rightRegular_apply_apply, h_split, hJ k hJk.1]
+      simp only [h_translate, hJk, ite_true]
+      ring
+    · simp only [ite_eq_right hJk, mul_zero, zero_mul]
+  · have hJk : k ∉ J ⊓ stdLevel E n := fun h ↦ hk (stdLevel_le_localLevel h.2)
+    rw [indicator_of_notMem (show (x, k) ∉ {g : G E s | g.2 ∈ localLevel n S₀ᶜ} from hk)]
+    simp only [ite_eq_right hJk, mul_zero]
+
 /-- Let `F` be sharp for `J` off `S₀`, of mass `c`, let `v` be a vector of the Fock space and
 `φ = v ⊗ F`, let `y` be fixed by `J`, `y'` any function and `u` a finite point. The integral of
 `⟨φ, ω(g) φ⟩ ⟨y', R(u g) y⟩` over the points `g` integral off `S₀` is `c` times the real integral of
@@ -344,35 +381,42 @@ lemma IsSharp.partialIntegral_eq (hF : IsSharp b S₀ F J c) [b.HasWeight γ' ψ
   classical
   -- On the points integral off `S₀` the integrand is a product of a function of the real part and
   -- the function of the finite part whose integral is the mass `c`.
-  let φ : 𝒮 (S.hom T) := integrated (S.hom T) v F
-  let realPart (x : GInf E s) : ℂ := fockInner v (realPairWeil γ γ' (x, 1) v) *
-    S.petersson y' (fun h ↦ y (h * (x, 1) * (u : G E s)))
-  let finPart (k : Gf E n) : ℂ := if k ∈ J ⊓ stdLevel E n then dataInner (S.hom T) F F else 0
   have h_meas : MeasurableSet {g : G E s | g.2 ∈ localLevel n S₀ᶜ} :=
     ((isOpen_coe_localLevel S₀ᶜ).preimage continuous_snd).measurableSet
-  have h_point (g : G E s) : {g : G E s | g.2 ∈ localLevel n S₀ᶜ}.indicator (fun g ↦
-      weilMatrixCoeff b φ φ g * S.petersson y' (rightRegular ℂ (G E s) ℂ ((u : G E s) * g) y)) g =
-      realPart g.1 * finPart g.2 := by
-    obtain ⟨x, k⟩ := g
-    by_cases hk : k ∈ localLevel n S₀ᶜ
-    · rw [indicator_of_mem (show (x, k) ∈ {g : G E s | g.2 ∈ localLevel n S₀ᶜ} from hk),
-        weilMatrixCoeff_integrated hF.mem_finitePart γ, hF.weilMatrixCoeff_eq k hk]
-      by_cases hJk : k ∈ J ⊓ stdLevel E n
-      · -- Right translation by `k ∈ J` does not change `y`.
-        have h_translate : rightRegular ℂ (G E s) ℂ ((u : G E s) * (x, k)) y =
-            fun h ↦ y (h * (x, 1) * (u : G E s)) := by
-          funext h
-          have h_split : h * ((u : G E s) * (x, k)) = h * (x, 1) * (u : G E s) * (1, k) := by
-            simp [Prod.mul_def, mul_assoc]
-          simp only [rightRegular_apply_apply, h_split, hJ k hJk.1]
-        simp only [h_translate, realPart, finPart, hJk, ite_true]
-        ring
-      · simp only [finPart, ite_eq_right hJk, mul_zero, zero_mul]
-    · have hJk : k ∉ J ⊓ stdLevel E n := fun h ↦ hk (stdLevel_le_localLevel h.2)
-      rw [indicator_of_notMem (show (x, k) ∉ {g : G E s | g.2 ∈ localLevel n S₀ᶜ} from hk)]
-      simp only [finPart, ite_eq_right hJk, mul_zero]
-  rw [partialIntegral, ← integral_indicator h_meas, funext h_point, Measure.volume_eq_prod,
-    integral_prod_mul, hF.integral_ite_eq_mass, mul_comm]
+  rw [partialIntegral, ← integral_indicator h_meas]
+  simp_rw [hF.indicator_weilMatrixCoeff_mul_petersson γ v hJ y' u]
+  rw [Measure.volume_eq_prod, ← hF.integral_ite_eq_mass, mul_comm, ← integral_prod_mul]
+
+/-- The integrand `g ↦ weilMatrixCoeff b φ φ g * S.petersson y' (rightRegular ℂ (G E s) ℂ g y)`
+of the Rallis inner product formula. -/
+private noncomputable abbrev matrixCoeffPetersson (b : AutChar E) (φ : 𝒮 (S.hom T))
+    (y' y : G E s → ℂ) (g : G E s) : ℂ :=
+  weilMatrixCoeff b φ φ g * S.petersson y' (rightRegular ℂ (G E s) ℂ g y)
+
+/-- Pairing `φ = integrated (S.hom T) v F` with the dual datum of `R \ S₀` in the inner product
+formula shows that `partialIntegral (R \ S₀) (matrixCoeffPetersson b φ y' y) = 0` whenever the
+theta lift of `y` by `φ` vanishes. -/
+private lemma partialIntegral_sdiff_eq_zero_of_lift_eq_zero (hF : IsSharp b S₀ F J c)
+    (v : PairFock E s t) (hy : y ∈ S.rapidFunctions) (h_rank : 2 * card n < card m)
+    (h_lift : lift (pairThetaKer S T a b) (integrated (S.hom T) v F) y = 0)
+    {y' : G E s → ℂ} (hy' : y' ∈ S.rapidFunctions) (R : Finset (FinPlace E)) :
+    partialIntegral ((R : Set (FinPlace E)) \ S₀)
+      (matrixCoeffPetersson b (integrated (S.hom T) v F) y' y) = 0 := by
+  classical
+  set φ : 𝒮 (S.hom T) := integrated (S.hom T) v F
+  obtain ⟨f', hf'⟩ : ∃ f' : 𝒮 (S.hom T), ∀ g : G E s, weilMatrixCoeff b φ f' g =
+      if g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀) then weilMatrixCoeff b φ φ g else 0 :=
+    exists_dualDatum b h_rank.le (hF.vacuum_off _ v disjoint_sdiff_right)
+      R.finite_toSet.sdiff
+  obtain ⟨-, h_eq⟩ := inner_product_formula h_rank a b (hF.clean v) hy hy' f'
+  have h_vanish : ∫ g, weilMatrixCoeff b φ f' g * S.petersson y' (rightRegular ℂ (G E s) ℂ g y) =
+      0 := by
+    simpa [φ, h_lift, petersson, measureReal_univ_ne_zero] using h_eq.symm
+  have h_meas : MeasurableSet {g : G E s | g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀)} :=
+    ((isOpen_coe_localLevel _).preimage continuous_snd).measurableSet
+  rw [partialIntegral, ← integral_indicator h_meas]
+  simpa only [matrixCoeffPetersson, hf', Set.indicator_apply, Set.mem_ofPred_eq, ite_zero_mul]
+    using h_vanish
 
 /-- Let `card m > 2 * card n`, `F` sharp for `J` off `S₀`, `y` rapidly decreasing, automorphic and
 fixed by `J`, with zero theta lift by `v ⊗ F`. For every rapidly decreasing automorphic `y'`, the
@@ -391,29 +435,10 @@ lemma integral_eq_zero_of_lift_eq_zero (hF : IsSharp b S₀ F J c) [b.HasWeight 
   -- By the inner product formula with the dual datum of `R \ S₀`, the integral over the points
   -- integral at `R \ S₀` vanishes for every finite `R`; let `R` exhaust the places.
   set φ : 𝒮 (S.hom T) := integrated (S.hom T) v F
-  let Φ (g : G E s) : ℂ := weilMatrixCoeff b φ φ g * S.petersson y' (rightRegular ℂ (G E s) ℂ g y)
-  have h_formula (f' : 𝒮 (S.hom T)) := inner_product_formula h_rank a b (hF.clean v) hy hy' f'
-  obtain ⟨h_int, -⟩ := h_formula φ
-  have h_zero (R : Finset (FinPlace E)) : partialIntegral ((R : Set (FinPlace E)) \ S₀) Φ = 0 := by
-    obtain ⟨f', hf'⟩ : ∃ f' : 𝒮 (S.hom T), ∀ g : G E s, weilMatrixCoeff b φ f' g =
-        if g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀) then weilMatrixCoeff b φ φ g else 0 :=
-      exists_dualDatum b h_rank.le (hF.vacuum_off _ v disjoint_sdiff_right)
-      R.finite_toSet.sdiff
-    obtain ⟨-, h_eq⟩ := h_formula f'
-    have h_vanish : ∫ g, weilMatrixCoeff b φ f' g * S.petersson y' (rightRegular ℂ (G E s) ℂ g y) =
-        0 := by
-      simpa [φ, h_lift, petersson, measureReal_univ_ne_zero] using h_eq.symm
-    have h_meas : MeasurableSet {g : G E s | g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀)} :=
-      ((isOpen_coe_localLevel _).preimage continuous_snd).measurableSet
-    rw [partialIntegral, ← integral_indicator h_meas, ← h_vanish]
-    refine integral_congr_ae (.of_forall fun g ↦ ?_)
-    by_cases hg : g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀)
-    · rw [indicator_of_mem (show g ∈ {g : G E s | g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀)}
-        from hg)]
-      simp only [Φ, hf' g, hg, ↓reduceIte]
-    · rw [indicator_of_notMem
-        (show g ∉ {g : G E s | g.2 ∈ localLevel n ((R : Set (FinPlace E)) \ S₀)} from hg)]
-      simp only [hf' g, hg, ↓reduceIte, zero_mul]
+  let Φ : G E s → ℂ := matrixCoeffPetersson b φ y' y
+  obtain ⟨h_int, -⟩ := inner_product_formula h_rank a b (hF.clean v) hy hy' φ
+  have h_zero (R : Finset (FinPlace E)) : partialIntegral ((R : Set (FinPlace E)) \ S₀) Φ = 0 :=
+    partialIntegral_sdiff_eq_zero_of_lift_eq_zero hF v hy h_rank h_lift hy' R
   have h_lim : partialIntegral S₀ᶜ Φ = 0 :=
     tendsto_nhds_unique (tendsto_partialIntegral S₀ h_int) (by simp [h_zero])
   have h_sharp := hF.partialIntegral_eq γ v hJ y' 1
@@ -455,7 +480,10 @@ depending only on these real data and the spaces, with the following property. L
 characters of weights `γ`, `γ'`, let the finite datum `F` be sharp for `J`
 off `S₀`, of mass `c` (see `IsSharp`), and let `L` be the lift by `v ⊗ F`. On the forms `y` of type
 `e` fixed by `J` the lift is injective, and `⟨L y', L y⟩` is `C c` times the Petersson product of
-`y'` with the series `rallisSeries` of `y` off `S₀`, for all forms `y'` of type `e`. -/
+`y'` with the series `rallisSeries` of `y` off `S₀`, for all forms `y'` of type `e`.
+
+The proof follows [Rallis, *Injectivity properties of liftings associated to Weil
+representations* (Proposition 1.1, p. 149)][rallis1984b]. -/
 theorem exists_petersson_formLift_eq_rallisSeries {γ : NumberField.InfinitePlace E → ℤ}
     {v : PairFock E s t} {e : GInf E s → ℂ} {e' : GInf E t → ℂ}
     (h_edge : IsEdge (realPairWeil γ γ') e e' v) (h_rank : 2 * card n < card m) :
@@ -589,16 +617,15 @@ variable {S : Space E n s} {T : Space E m t} {b : AutChar E} {J : Subgroup (Gf E
 
 /-- If `Ψ` is sharp for `J`, then at a place of `𝔪` every matrix in the support of the lift of `Ψ`
 to finite adelic vectors is primitive: integral with an integral left inverse. -/
-lemma SiegelWeil.IsSharpFn.isPrimitiveMatrix (hΨ : IsSharpFn S T b 𝔪 J Ψ) {w : FinPlace E}
+lemma SiegelWeil.IsSharpFn.isPrimitiveMatrix (hΨ : IsSharpFn S T b 𝔪 J Ψ)
     (hw : w ∈ 𝔪.places) {x : m × n → 𝔸f E} (hx : 𝔪.liftFn (Ψ ∘ vecToMatrix) x ≠ 0) :
     IsPrimitiveMatrix (LocInt w).toSubring ((vecToMatrix x).map (evalAt w)) := by
   obtain ⟨A, hA⟩ := hΨ.exists_mul_eq
   refine isPrimitiveMatrix_of_liftFn_ne_zero (of Prod.mk) (fun y hy ↦ ?_) hw hx
   -- The matrix `A y` is invertible, so `y` has a left inverse modulo `𝔪`.
   obtain ⟨k, -, hk⟩ := hA (vecToMatrix y) hy
-  have h_inv : (𝔪.reductionGL k)⁻¹.val * A * vecToMatrix y = (1 : Matrix n n 𝔪.ResidueRing) := by
-    rw [Matrix.mul_assoc, ← hk, Units.inv_mul]
-  exact ⟨_, h_inv⟩
+  have h_inv : HasLeftInv (A * vecToMatrix y) := hk ▸ ⟨_, (𝔪.reductionGL k).inv_mul⟩
+  exact h_inv.of_mul
 
 /-- Let `Ψ` be sharp for `J` and let the integral point `g` lie outside `J`. Then `x` and `x ḡ`,
 where `ḡ` is `g` modulo `𝔪`, are not both in the support of `Ψ`. -/
@@ -699,7 +726,7 @@ lemma SiegelWeil.IsSharpFn.isSharp (hΨ : IsSharpFn S T b 𝔪 J Ψ)
   · -- cleanness: if `𝔪` has a place `w`, primitive matrices have a left inverse there
     refine ⟨𝔪.places, 𝔪.liftFn (Ψ ∘ vecToMatrix), w.val, _, 𝔪.isConjDisjoint_places,
       inferInstance, fun y hy ↦ ?_, integrated_schrodingerOp ..⟩
-    exact (hΨ.isPrimitiveMatrix w.property hy).2.imp fun L h ↦ h.2
+    exact (hΨ.isPrimitiveMatrix w.property hy).hasLeftInv
 
 end IsSharpFn
 
@@ -722,7 +749,7 @@ lemma SiegelWeil.isSharpFn_of_mul_eq_one (S : Space E n s) (T : Space E m t) (b 
       exists_mul_eq := ⟨A, fun x hx ↦ ⟨1, one_mem _, by simp [hA x hx]⟩⟩ }
   rintro _ ⟨k, hk, rfl⟩
   -- An element `k ≡ 1` modulo `𝔪` acts by the scalar `b (det k)⁻¹ = 1`.
-  have h_red : 𝔪.reductionGL k = 1 := by simpa using hk
+  have h_red : 𝔪.reductionGL k = 1 := hk
   change pairWeil S T 1 b ((1, k.val), 1) (vacuumDatum S T 𝔪 F).val = (vacuumDatum S T 𝔪 F).val
   simp [pairWeil_stdLevel_vacuumDatum, h_red, hb.apply_det_eq_charOfTamePart hψ k]
 
@@ -785,10 +812,10 @@ lemma glMultiplier_singleGL_uniformizer_zpow (z : ℤ) :
   have h_ord : (-(v y.val.det).log).toNat = (-z).toNat := by cases z <;> simp [y]
   rw [glMultiplier_eq_pow_of_local (by simp +contextual [g]) h_sat, h_ord]
 
-omit [WeilData E] in
 /-- In rank one a point at `w` lies in the integral level `localIntGL Unit w` exactly when its
 determinant has order zero. -/
-lemma mem_localIntGL_unit_iff (g : GL Unit (LocField w)) :
+lemma mem_localIntGL_unit_iff {E : Type} [Field E] [NumberField E] {w : FinPlace E}
+    (g : GL Unit (LocField w)) :
     g ∈ localIntGL Unit w ↔ (v g.val.det).log = 0 := by
   have h_ne : v g.val.det ≠ 0 := by simp [-det_unique, GeneralLinearGroup.det_ne_zero]
   rw [← WithZero.exp_eq_one, WithZero.exp_log h_ne]
@@ -798,6 +825,8 @@ lemma mem_localIntGL_unit_iff (g : GL Unit (LocField w)) :
   cases j
   simpa only [Matrix.det_unique] using hv.le
 
+variable {l : InfinitePlace E → ℤ} {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ}
+
 /-- The vacuum coefficient in rank one at a split place `w`. Here `vacuumCoeff M b g = (b(det g) *
 finMultiplier g ^ M)⁻¹` is the factor by which `g` changes the matrix coefficient of a vacuum. Let
 `ν` have weight `l` and tame part `ψ`, trivial at `w` and `w̄`. Let `γ = ofSplitPlace (ϖ_w ^ z)` be
@@ -806,8 +835,7 @@ Write `υ` for the splitting character (`upsilonU1` on `U(1)`), and
 `ν̃(ϖ_u) = ν.baseChange.atUniformizer u` for the value of the base change of `ν`. Then
 `vacuumCoeff (2 k) (ν υ ^ k) γ` is `(ν̃(ϖ_u) / q_u ^ k) ^ |z|`, with `u = w̄` if `z ≥ 0` and `u = w`
 otherwise, where `q_u` is the norm of `u`. -/
-lemma vacuumCoeff_ofSplitPlace_uniformizer_zpow {l : InfinitePlace E → ℤ}
-    {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ} (hν : ν.HasWeight l ψ) (hw : w.IsSplit)
+lemma vacuumCoeff_ofSplitPlace_uniformizer_zpow (hν : ν.HasWeight l ψ) (hw : w.IsSplit)
     (hψ : ψ w = 1) (hψ_star : ψ (star w) = 1) (k : ℕ) (z : ℤ) :
     vacuumCoeff (2 * k) (ν * upsilonU1 ^ k)
         (ofSplitPlace hw (diagGL fun _ : Unit ↦ uniformizer w ^ z)) =
@@ -827,15 +855,12 @@ lemma vacuumCoeff_ofSplitPlace_uniformizer_zpow {l : InfinitePlace E → ℤ}
       glMultiplier_star]
     simp [hg, ← map_inv, Pi.inv_def, ← _root_.zpow_neg, glMultiplier_singleGL_uniformizer_zpow]
   -- The determinant is `x / x̄` for the idele `x` of `det g` at `w`, where `χ` is unramified.
-  have h_idele : detFin 1 (ofSplitPlace hw g) = divStar (locFullIdele w g.det) := by
-    simp [G.detFin_of_mem_supportedOn (by simp [hw]) (ofSplitPlace_mem_supportedOn hw g),
-      ← coe_singleton, detOn_eq_prod]
   have h_det : ((ν * upsilonU1 ^ k).val (detFin 1 (ofSplitPlace hw g)) : ℂ) = χ.atUniformizer w ^
     z := by
     have h_unram : CharUnramifiedAt χ.finPart w :=
       (hν.mul_upsilonU1_pow k).charUnramifiedAt hψ hψ_star
-    rw [h_idele]
-    exact (h_unram.apply_locFullIdele g.det).trans (by simp [hg])
+    rw [h_unram.detFin_of_supportedAt hw (ofSplitPlace_mem_supportedOn hw g)]
+    simp [hg, χ]
   have h_unif : χ.atUniformizer w = ν.baseChange.atUniformizer w * υ.atUniformizer w ^ (2 * k) := by
     simp [χ, HeckeChar.atUniformizer, pow_mul]
   have h_conj : starRingEnd ℂ (υ.atUniformizer w) = (υ.atUniformizer w)⁻¹ := by
@@ -849,6 +874,50 @@ lemma vacuumCoeff_ofSplitPlace_uniformizer_zpow {l : InfinitePlace E → ℤ}
     simp [h_conj, mul_pow]
     field
 
+/-- Let `w` be a split place with conjugate `w̄`, let `ν` have weight `l` and tame part `ψ`, trivial
+at `w` and `w̄`, and let `k > 1`. For `z : ℤ` let `γ_z` be the unitary point with component
+`ϖ_w ^ z` at `w`, its conjugate inverse at `w̄` and `1` elsewhere, where `ϖ_w` is the uniformizer
+at `w`. Then `∑_z vacuumCoeff (2 k) (ν υ ^ k) γ_z` is the product over `u ∈ {w, w̄}` of
+`(1 - ε_u q_u ^ (-k)) / (1 - ν̃(ϖ_u)⁻¹ q_u ^ (-k))`. Here `υ` is the splitting character
+(`upsilonU1` on `U(1)`), `ε_u = placeSign u`, `q_u` is the norm of `u`, and
+`ν̃(ϖ_u) = ν.baseChange.atUniformizer u`. -/
+private lemma hasSum_vacuumCoeff_ofSplitPlace_uniformizer_zpow {k : ℕ} (hν : ν.HasWeight l ψ)
+    (hw : w.IsSplit) (hψ : ψ w = 1) (hψ_star : ψ (star w) = 1) (hk : 1 < k) :
+    HasSum (fun z : ℤ ↦ vacuumCoeff (2 * k) (ν * upsilonU1 ^ k)
+        (ofSplitPlace hw (diagGL fun _ : Unit ↦ uniformizer w ^ z)))
+      ((1 - placeSign w / w.q ^ k) / (1 - (ν.baseChange.atUniformizer w)⁻¹ / w.q ^ k) *
+        ((1 - placeSign (star w) / (star w).q ^ k) /
+          (1 - (ν.baseChange.atUniformizer (star w))⁻¹ / (star w).q ^ k))) := by
+  -- The ratios of the two geometric series.
+  let ξ (u : FinPlace E) : ℂ := ν.baseChange.atUniformizer u / u.q ^ k
+  have norm_lt (u : FinPlace E) : ‖ξ u‖ < 1 := by simp [ξ, field, one_lt_pow₀, hk.ne_zero]
+  have geometric (u : FinPlace E) : HasSum (fun i : ℕ ↦ ξ u ^ i) (1 - ξ u)⁻¹ :=
+    hasSum_geometric_of_norm_lt_one (norm_lt u)
+  have at_star := hν.atUniformizer_star hψ hψ_star
+  have h_coeff (z : ℤ) : vacuumCoeff (2 * k) (ν * upsilonU1 ^ k)
+      (ofSplitPlace hw (diagGL fun _ : Unit ↦ uniformizer w ^ z)) =
+      ξ (star w) ^ z.toNat * ξ w ^ (-z).toNat :=
+    vacuumCoeff_ofSplitPlace_uniformizer_zpow hν hw hψ hψ_star k z
+  -- By `placeSign_factor_mul` the numerators multiply to `1 - x ^ 2` with `x = (w.q ^ k)⁻¹`,
+  -- and `x ^ 2` is the product of the two ratios.
+  have numerator : (1 - placeSign w / w.q ^ k) *
+      (1 - placeSign (star w) / (star w).q ^ k) = 1 - ξ (star w) * ξ w := by
+    have h_ne : ν.baseChange.atUniformizer w ≠ 0 := Units.ne_zero _
+    rw [mul_comm, q_star, div_eq_mul_inv, div_eq_mul_inv, placeSign_factor_mul hw]
+    simp [ξ, at_star, q_star, field]
+  have denominator : (1 - (ν.baseChange.atUniformizer w)⁻¹ / w.q ^ k) *
+      (1 - (ν.baseChange.atUniformizer (star w))⁻¹ / (star w).q ^ k) =
+      (1 - ξ (star w)) * (1 - ξ w) := by simp [ξ, at_star, q_star]
+  have sum_eq : (1 - ξ (star w) * ξ w) / ((1 - ξ (star w)) * (1 - ξ w)) =
+      (1 - ξ (star w))⁻¹ + (1 - ξ w)⁻¹ * ξ w := by
+    field_simp [fun u ↦ (isUnit_one_sub_of_norm_lt_one (norm_lt u)).ne_zero]
+    ring
+  rw [div_mul_div_comm, numerator, denominator, sum_eq, funext h_coeff]
+  -- The terms with `z ≥ 0` and those with `z < 0` form one geometric series each.
+  refine .of_nat_of_neg_add_one (by simpa using geometric (star w)) ?_
+  have h_toNat (i : ℕ) : (-1 + -(i : ℤ)).toNat = 0 := by omega
+  simpa [pow_succ, add_nonneg, h_toNat] using (geometric w).mul_right (ξ w)
+
 open scoped Classical in
 /-- Let `ν` have weight `l` and tame part `ψ`, trivial at the place `w` and at its conjugate `w̄`,
 and let `k > 1`.
@@ -860,8 +929,7 @@ Here `ε = placeSign` is the sign that is `1` when `u = ū` (inert or ramified),
 place and `1` for the other of a split pair `u ≠ ū` (fixed by a well-ordering); `υ` is the splitting
 character, `upsilonU1` its restriction to `U(1)`, and `localLevel Unit {w}` consists of the points
 integral at `w`. -/
-lemma exists_hasSum_vacuumCoeff_at_place {l : InfinitePlace E → ℤ}
-    {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ} {k : ℕ} (hν : ν.HasWeight l ψ) (hψ : ψ w = 1)
+lemma exists_hasSum_vacuumCoeff_at_place {k : ℕ} (hν : ν.HasWeight l ψ) (hψ : ψ w = 1)
     (hψ_star : ψ (star w) = 1) (hk : 1 < k) :
     ∃ (ι : Type) (r : ι → supportedOn Unit {w}),
       (∀ g : Gf E Unit, ∃! γ : ι, (r γ).val⁻¹ * g ∈ localLevel Unit {w}) ∧
@@ -887,36 +955,9 @@ lemma exists_hasSum_vacuumCoeff_at_place {l : InfinitePlace E → ℤ}
   refine ⟨ℤ, r, fun g ↦ by
     simp [r, mem_localIntGL_unit_iff, localLevel, add_eq_zero_iff_eq_neg, -det_unique,
       GeneralLinearGroup.det_ne_zero], ?_⟩
-  -- The ratios of the two geometric series.
-  let ξ (u : FinPlace E) : ℂ := ν.baseChange.atUniformizer u / u.q ^ k
-  have norm_lt (u : FinPlace E) : ‖ξ u‖ < 1 := by simp [ξ, field, one_lt_pow₀, hk.ne_zero]
-  have geometric (u : FinPlace E) : HasSum (fun i : ℕ ↦ ξ u ^ i) (1 - ξ u)⁻¹ :=
-    hasSum_geometric_of_norm_lt_one (norm_lt u)
-  have at_star := hν.atUniformizer_star hψ hψ_star
-  have h_coeff (z : ℤ) : vacuumCoeff (2 * k) (ν * upsilonU1 ^ k) (r z).val =
-      ξ (star w) ^ z.toNat * ξ w ^ (-z).toNat :=
-    vacuumCoeff_ofSplitPlace_uniformizer_zpow hν hw hψ hψ_star k z
-  -- By `placeSign_factor_mul` the numerators multiply to `1 - x ^ 2` with `x = (w.q ^ k)⁻¹`,
-  -- and `x ^ 2` is the product of the two ratios.
-  have numerator : (1 - placeSign w / w.q ^ k) *
-      (1 - placeSign (star w) / (star w).q ^ k) = 1 - ξ (star w) * ξ w := by
-    have h_ne : ν.baseChange.atUniformizer w ≠ 0 := Units.ne_zero _
-    rw [mul_comm, q_star, div_eq_mul_inv, div_eq_mul_inv, placeSign_factor_mul hw]
-    simp [ξ, at_star, q_star, field]
-  have denominator : (1 - (ν.baseChange.atUniformizer w)⁻¹ / w.q ^ k) *
-      (1 - (ν.baseChange.atUniformizer (star w))⁻¹ / (star w).q ^ k) =
-      (1 - ξ (star w)) * (1 - ξ w) := by simp [ξ, at_star, q_star]
-  have sum_eq : (1 - ξ (star w) * ξ w) / ((1 - ξ (star w)) * (1 - ξ w)) =
-      (1 - ξ (star w))⁻¹ + (1 - ξ w)⁻¹ * ξ w := by
-    field_simp [fun u ↦ (isUnit_one_sub_of_norm_lt_one (norm_lt u)).ne_zero]
-    ring
-  rw [prod_pair (Ne.symm hw), div_mul_div_comm, numerator, denominator, sum_eq, funext h_coeff]
-  -- The terms with `z ≥ 0` and those with `z < 0` form one geometric series each.
-  refine .of_nat_of_neg_add_one (by simpa using geometric (star w)) ?_
-  have h_toNat (i : ℕ) : (-1 + -(i : ℤ)).toNat = 0 := by omega
-  simpa [pow_succ, add_nonneg, h_toNat] using (geometric w).mul_right (ξ w)
-
-variable {l : InfinitePlace E → ℤ} {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ}
+  -- The sum over `ℤ` splits into two geometric series.
+  rw [prod_pair (Ne.symm hw)]
+  exact hasSum_vacuumCoeff_ofSplitPlace_uniformizer_zpow hν hw hψ hψ_star hk
 
 open scoped Classical in
 /-- The sum of the vacuum coefficients at one place of the real subfield. Let `ν` have weight `l`
@@ -932,7 +973,7 @@ lemma vacuumSum_pair {k : ℕ} (hν : ν.HasWeight l ψ) (hψ : ψ w = 1) (hψ_s
         (1 - placeSign u / u.q ^ k) / (1 - (ν.baseChange.atUniformizer u)⁻¹ / u.q ^ k) := by
   obtain ⟨ι, r, h_rep, h_sum⟩ := exists_hasSum_vacuumCoeff_at_place hν hψ hψ_star hk
   have hψ_pair : ∀ u ∈ ({w, star w} : Set (FinPlace E)).conjClosure, ψ u = 1 := by
-    grind [star_star, star_inj]
+    simp [Set.conjClosure_pair_star, hψ, hψ_star]
   have h_unram : IsUnramifiedOn (ν * upsilonU1 ^ k) Unit {w, star w} :=
     (hν.mul_upsilonU1_pow k).isUnramifiedOn hψ_pair
   -- A point is integral at `w̄` if and only if it is integral at `w`.

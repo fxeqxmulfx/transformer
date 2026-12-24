@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Integral.Pi
 import Mathlib.MeasureTheory.SpecificCodomains.WithLp
 public import Lib.Weil.Periods.Equivariant
 public import New.Spanning.Unfolding.PoincareSeries
+import Lib.Weil.CompactLift.ThetaKernelDefs
 
 /-!
 # The Bessel function as an integral over `R(F_∞)`
@@ -20,7 +21,8 @@ Notions from other files:
   idempotent, and the finite part of `V.x` is described by `S` and the central element `η`.
 * `Y.besselGroup` is `R = U ⋊ H`, with `U = Y.unipotent` and `H` the unitary group of `κ`, embedded
   by `Y.inclX`; `Y.leviPart (n * Y.inclX a) = a`, and `Y.besselReal` is the group `R(F_∞)` of the
-  real points of `R`.
+  real points of `R`. For `s` in it, `Y.realLeviPart s` is the real component of the Levi part of
+  `(s, 1)`.
 * `𝔰.besselGraph` is the local group `R`, as pairs `(g, a)` in `G₁ × U(κ)` with `g (embedH a)⁻¹` in
   the local unipotent group `besselU`.
 * `S.adelicToInf` takes the components at the infinite places in rescaled bases, and
@@ -52,10 +54,10 @@ namespace New
 
 /-- The dot product of a vector `a` with the tensor product of finitely many vector-valued integrals
 `∫ f v` is one integral over the product space, if each `f v` is integrable. -/
-lemma dotProduct_prod_integral {T X : Type} [Fintype T] [DecidableEq T] [MeasurableSpace X]
-    (μ : Measure X) [SigmaFinite μ] {I : T → Type} [∀ v : T, Fintype (I v)]
-    {f : ∀ v : T, X → EuclideanSpace ℂ (I v)} (hf : ∀ v : T, Integrable (f v) μ)
-    (a : (∀ v : T, I v) → ℂ) :
+lemma dotProduct_prod_integral {𝕜 : Type*} [RCLike 𝕜] {T X : Type} [Fintype T] [DecidableEq T]
+    [MeasurableSpace X] (μ : Measure X) [SigmaFinite μ] {I : T → Type} [∀ v : T, Fintype (I v)]
+    {f : ∀ v : T, X → EuclideanSpace 𝕜 (I v)} (hf : ∀ v : T, Integrable (f v) μ)
+    (a : (∀ v : T, I v) → 𝕜) :
     a ⬝ᵥ (fun i : ∀ v : T, I v ↦ ∏ v : T, (∫ s : X, f v s ∂μ) (i v)) =
       ∫ q : T → X, a ⬝ᵥ (fun i : ∀ v : T, I v ↦ ∏ v : T, f v (q v) (i v))
         ∂Measure.pi fun _ : T ↦ μ := by
@@ -85,37 +87,42 @@ variable {E : Type} {𝔰 : Shape} [Field E] [CMType E] {S : Filling E 𝔰}
   {ε : 𝔰.BesselIndex → ℤˣ} {l : InfinitePlace E → HCParam ε}
   {kw : InfinitePlace E → ℕ → ℕ} {V : Space E 𝔰.BesselIndex ε}
   {Y : Grading V S.N 𝔰.κ (2 * 𝔰.ϱ + 1)} {η : Gf E 𝔰.κ} [UnitarySignFrame 𝔰 ε]
+  (h : S.Fits V l kw Y η)
+
+include h
 
 /-! ### The group `R(F_∞)` place by place -/
 
 /-- The homomorphism that takes a real point of the group of `V` to the components at the infinite
 places (`S.adelicToInf`) of its image in the adelic group of `S` (`h.adelicEquiv`). At each place it
 is a conjugation that carries `U(diag ε)` onto `G₁`. -/
-def realCoords (h : S.Fits V l kw Y η) : GInf E ε →* InfinitePlace E → 𝔰.G₁ :=
+def realCoords : GInf E ε →* InfinitePlace E → 𝔰.G₁ :=
   S.adelicToInf.comp (h.adelicEquiv.toMonoidHom.comp (MonoidHom.inl _ _))
 
 /-- The homeomorphism `realHomeomorph` turns left translation by `s` into left translation by
 `realCoords s`. -/
-lemma realCoords_mul_realHomeomorph (h : S.Fits V l kw Y η) (s y : GInf E ε) :
+lemma realCoords_mul_realHomeomorph (s y : GInf E ε) :
     h.realCoords s * h.realHomeomorph y = h.realHomeomorph (s * y) :=
   (h.realHomeomorph_mul (s, 1) (y, 1)).symm
 
 /-- The map `realCoords` as a homeomorphism: it is `realHomeomorph` followed by right multiplication
 by the inverse of its value at one. -/
-def realCoordsHomeomorph (h : S.Fits V l kw Y η) : GInf E ε ≃ₜ (InfinitePlace E → 𝔰.G₁) :=
+def realCoordsHomeomorph : GInf E ε ≃ₜ (InfinitePlace E → 𝔰.G₁) :=
   h.realHomeomorph.trans (Homeomorph.mulRight (h.realHomeomorph 1)⁻¹)
 
-lemma coe_realCoordsHomeomorph (h : S.Fits V l kw Y η) :
+/-- The underlying map of the homeomorphism `h.realCoordsHomeomorph` is `h.realCoords`. -/
+lemma coe_realCoordsHomeomorph :
     ⇑h.realCoordsHomeomorph = h.realCoords := by
   simp [funext_iff, realCoordsHomeomorph, mul_inv_eq_iff_eq_mul, realCoords_mul_realHomeomorph]
 
-lemma isEmbedding_realCoords (h : S.Fits V l kw Y η) : Topology.IsEmbedding h.realCoords := by
+/-- The homomorphism `h.realCoords` is a topological embedding. -/
+lemma isEmbedding_realCoords : Topology.IsEmbedding h.realCoords := by
   simpa only [coe_realCoordsHomeomorph] using h.realCoordsHomeomorph.isEmbedding
 
 /-- Let `g` lie in `Y.unipotent`, the adelic unipotent group of the grading `Y` of `V`. Carry `g` to
 the adelic unitary group of `S` by `h.adelicEquiv`. Then its component in `G₁` at each infinite
 place `v` lies in `besselU`, the block upper unitriangular subgroup of `G₁`. -/
-lemma adelicToInf_mem_besselU (h : S.Fits V l kw Y η) {g : New.G E ε} (hg : g ∈ Y.unipotent)
+lemma adelicToInf_mem_besselU {g : New.G E ε} (hg : g ∈ Y.unipotent)
     (v : InfinitePlace E) :
     S.adelicToInf (h.adelicEquiv g) v ∈ besselU :=
   -- The diagonal change of basis at `v` keeps a matrix unitriangular.
@@ -127,7 +134,7 @@ hypothesis `h`), so that `h.adelicEquiv` identifies the adelic unitary group `Ne
 that of `S`. A point `g` with trivial finite part lies in the unipotent group `Y.unipotent` if, at
 each infinite place, the component in `G₁` (`adelicToInf`) of its image under `h.adelicEquiv` lies
 in `besselU`, the block upper unitriangular subgroup of `G₁`. -/
-lemma mem_unipotent_of_snd_eq_one (h : S.Fits V l kw Y η) {g : New.G E ε} (h_fin : g.2 = 1)
+lemma mem_unipotent_of_snd_eq_one {g : New.G E ε} (h_fin : g.2 = 1)
     (h_inf : ∀ v : InfinitePlace E, S.adelicToInf (h.adelicEquiv g) v ∈ besselU) :
     g ∈ Y.unipotent := by
   refine h.mem_unipotent_iff_mem_besselU.mpr (mem_besselU.2 fun a b hab ↦ Prod.ext ?_ ?_)
@@ -148,7 +155,7 @@ lemma mem_unipotent_of_snd_eq_one (h : S.Fits V l kw Y η) {g : New.G E ε} (h_f
 the definite form on `𝔰.κ`, embedded by `Y.inclX`. The component in `G₁` at `v` of the adelic point
 `(s, 1) * (Y.inclX a)⁻¹` is `realCoords s v`, the component of `(s, 1)`, times the inverse of the
 component `a.1 v` of `a`, embedded in `G₁` by `embedH`. -/
-lemma adelicToInf_mul_inv_inclX (h : S.Fits V l kw Y η) (s : GInf E ε)
+lemma adelicToInf_mul_inv_inclX (s : GInf E ε)
     (a : New.G E (1 : 𝔰.κ → ℤˣ)) (v : InfinitePlace E) :
     S.adelicToInf (h.adelicEquiv ((s, 1) * (Y.inclX a)⁻¹)) v =
       h.realCoords s v * (embedH (unitSignEquiv 𝔰.κ (a.1 v)))⁻¹ := by
@@ -158,43 +165,36 @@ lemma adelicToInf_mul_inv_inclX (h : S.Fits V l kw Y η) (s : GInf E ε)
 
 /-- The components at the infinite places of an element `s` of `R(F_∞)`: the pair of the component
 of `s` in `G₁` and of its Levi part in `U(κ)`. -/
-def besselRealToPi (h : S.Fits V l kw Y η) :
+def besselRealToPi :
     Y.besselReal →* InfinitePlace E → 𝔰.besselGraph :=
-  .mk' (fun s v ↦ ⟨(h.realCoords s v, unitSignEquiv 𝔰.κ ((Y.leviPart ⟨(s.1, 1), s.2⟩).1 v)), by
-      rw [Shape.mem_besselGraph_iff_mul_inv_mem, ← h.adelicToInf_mul_inv_inclX]
+  .mk' (fun s v ↦ ⟨(h.realCoords s v, unitSignEquiv 𝔰.κ (Y.realLeviPart s v)), by
+      rw [Shape.mem_besselGraph_iff_mul_inv_mem, ← h.adelicToInf_mul_inv_inclX _ (_, 1),
+        ← Y.leviPart_mk_inl]
       exact h.adelicToInf_mem_besselU (Y.mul_inv_inclX_leviPart_mem ⟨(s.val, 1), s.property⟩) v⟩)
     fun s t ↦ by
-      have h_levi : Y.leviPart ⟨((s * t).val, 1), (s * t).property⟩ =
-          Y.leviPart ⟨(s.val, 1), s.property⟩ * Y.leviPart ⟨(t.val, 1), t.property⟩ := by
-        rw [← map_mul]
-        exact congrArg _ (Subtype.ext (by simp))
-      ext v : 3
-      · simp
-      · simp only [h_levi]
-        exact map_mul _ _ _
+      ext v : 3 <;> simp
 
 /-- The component in `G₁` at `v` of `besselRealToPi s` is that of `s`. -/
-lemma besselRealToPi_apply_fst (h : S.Fits V l kw Y η) (s : Y.besselReal) (v : InfinitePlace E) :
+lemma besselRealToPi_apply_fst (s : Y.besselReal) (v : InfinitePlace E) :
     (h.besselRealToPi s v).val.fst = h.realCoords s v := rfl
 
 /-- The component in `U(κ)` at `v` of `besselRealToPi s` is that of the Levi part of `s`. -/
-lemma besselRealToPi_apply_snd (h : S.Fits V l kw Y η) (s : Y.besselReal) (v : InfinitePlace E) :
-    (h.besselRealToPi s v).val.snd =
-      unitSignEquiv 𝔰.κ ((Y.leviPart ⟨(s.val, 1), s.property⟩).fst v) := rfl
+lemma besselRealToPi_apply_snd (s : Y.besselReal) (v : InfinitePlace E) :
+    (h.besselRealToPi s v).val.snd = unitSignEquiv 𝔰.κ (Y.realLeviPart s v) := rfl
 
 /-- The map `besselRealToPi` is continuous, as both components at each place are. -/
-lemma continuous_besselRealToPi (h : S.Fits V l kw Y η) : Continuous h.besselRealToPi := by
+lemma continuous_besselRealToPi : Continuous h.besselRealToPi := by
   have h_coords : Continuous h.realCoords := h.isEmbedding_realCoords.continuous
   refine continuous_pi fun v ↦ continuous_induced_rng.2 ?_
   change Continuous fun s : Y.besselReal ↦
-    (h.realCoords s v, unitSignEquiv 𝔰.κ ((Y.leviPart ⟨(s.val, 1), s.property⟩).1 v))
+    (h.realCoords s v, unitSignEquiv 𝔰.κ (Y.realLeviPart s v))
   fun_prop
 
 /-- Suppose the hermitian space `V` with grading `Y` fits the filling data `S`. Then
 `besselRealToPi` is surjective: it maps `Y.besselReal`, the real points of the Bessel group
 `R = U ⋊ H` of `Y`, onto the product over the infinite places of the local Bessel group
 `𝔰.besselGraph`. -/
-lemma besselRealToPi_surjective (h : S.Fits V l kw Y η) :
+lemma besselRealToPi_surjective :
     Function.Surjective h.besselRealToPi := by
   -- Take the real point `s` of `G` and the real point `a` of `H` with the given components. Then
   -- `s a⁻¹` lies in `U` at each place, so `s` lies in `R` and has the Levi part `a`.
@@ -210,8 +210,8 @@ lemma besselRealToPi_surjective (h : S.Fits V l kw Y η) :
     exact Shape.mem_besselGraph_iff_mul_inv_mem.1 (q v).property
   have h_mem : (s, 1) ∈ Y.besselGroup := by
     simpa using mul_mem (Y.unipotent_le_besselGroup h_unip) (Y.inclX_mem_besselGroup (a, 1))
-  have h_levi : Y.leviPart ⟨(s, 1), h_mem⟩ = (a, 1) := by
-    simpa using Y.leviPart_mul_inclX h_unip (a, 1)
+  have h_levi : Y.realLeviPart ⟨s, h_mem⟩ = a := by
+    simpa [Y.leviPart_mk_inl ⟨s, h_mem⟩] using Y.leviPart_mul_inclX h_unip (a, 1)
   refine ⟨⟨s, h_mem⟩, ?_⟩
   ext v : 3
   · rw [besselRealToPi_apply_fst, hs]
@@ -219,7 +219,7 @@ lemma besselRealToPi_surjective (h : S.Fits V l kw Y η) :
 
 /-- The group `R(F_∞)` is the product of the groups `R` at the infinite places: `besselRealToPi` as
 an isomorphism of topological groups. -/
-def besselRealEquiv (h : S.Fits V l kw Y η) :
+def besselRealEquiv :
     Y.besselReal ≃ₜ* (InfinitePlace E → 𝔰.besselGraph) :=
   -- The first components of the image are given by `realCoords`, an embedding of `G(F_∞)`.
   have h_emb : Topology.IsEmbedding h.besselRealToPi :=
@@ -234,7 +234,7 @@ with a product of copies of the local Bessel group `𝔰.besselGraph`. The latte
 `𝔰.besselGraphMeasure`, a product of Haar measures on its unipotent and Levi factors. For a real
 constant `c`, the integral of any `F` against the product of these measures is `c` times the
 integral of `F ∘ besselRealToPi` against the Haar measure `haar` of `Y.besselReal`. -/
-lemma exists_integral_pi_eq (h : S.Fits V l kw Y η) :
+lemma exists_integral_pi_eq :
     ∃ c : ℝ, ∀ F : (InfinitePlace E → 𝔰.besselGraph) → ℂ,
       ∫ q : InfinitePlace E → 𝔰.besselGraph, F q
           ∂(Measure.pi fun _ : InfinitePlace E ↦ 𝔰.besselGraphMeasure) =
@@ -259,33 +259,27 @@ product of the two level primes and `ϖ = S.deltaE` is the chosen generator of t
 On `R(𝔸)` this is a character that is trivial on `H(𝔸)`; it extends `ψ_U` when the constant
 `c = Y.genericConst` of `ψ_U` satisfies `ȷ * c = -(M ϖ)⁻¹`, where `ȷ = WeilData.j` is the purely
 imaginary element of `E` fixed by the Weil data. -/
-def besselChar (h : S.Fits V l kw Y η) (r : New.G E ε) : ℂ :=
+def besselChar (r : New.G E ε) : ℂ :=
   stdAddChar E (toAdele (-(S.M * S.deltaE : E)⁻¹) * simpleRootSum (h.adelicEquiv r))
 
 /-- Suppose `V` fits `S`. Let `s` be a point of `GInf E ε = ∏_v U(diag ε)`, so that `(s, 1)` is the
 adelic point with infinite part `s` and trivial finite part, and let `g_v = realCoords s v` be its
 conjugate in the complex unitary group `G₁` at `v`. The inverse of `besselChar (s, 1)` is the
 product over `v` of `wave (-simpleRootSum g_v)`. -/
-lemma besselChar_inl_inv (h : S.Fits V l kw Y η) (s : GInf E ε) :
+lemma besselChar_inl_inv (s : GInf E ε) :
     (h.besselChar (s, 1))⁻¹ = ∏ v : InfinitePlace E, wave (-simpleRootSum (h.realCoords s v)) := by
   set x : S.G (𝔸 E) := h.adelicEquiv (s, 1) with hx
-  set z : 𝔸 E := toAdele (-(S.M * S.deltaE : E)⁻¹) * simpleRootSum x with hz
   have hx_fin : S.adelicToFin x = 1 := by
     simpa [← hx, mul_assoc, eq_inv_mul_iff_mul_eq] using h.finiteEquiv_eq_conj_adelicToFin (s, 1)
-  have hz_fin : z.2 = 0 := by
-    simp [hz, ← S.simpleRootSum_adelicToFin, hx_fin, simpleRootSum_eq_zero_of_mem_besselH]
-  have hz_inf (v : InfinitePlace E) :
-      simpleRootSum (h.realCoords s v) = -Real.pi * 2 * Complex.I * z.1 v :=
-    S.simpleRootSum_adelicToInf x v
-  -- With `c = 2πi z_v` one has `c - c̄ = 2πi · 2 Re z_v`; multiply over the infinite places.
-  have h_wave (v : InfinitePlace E) : wave (-simpleRootSum (h.realCoords s v)) =
-      Complex.exp (2 * Real.pi * Complex.I * (2 * (z.1 v).re : ℝ)) := by
-    rw [wave, hz_inf, Complex.sub_conj]
-    exact congrArg Complex.exp (by simp [Complex.ext_iff, mul_assoc])
-  calc (h.besselChar (s, 1))⁻¹ = (stdAddChar E z : ℂ)⁻¹ := rfl
-    _ = Complex.exp (∑ v, 2 * Real.pi * Complex.I * (2 * (z.1 v).re : ℝ)) := by
-        simp [stdAddChar, hz_fin, ← Complex.exp_neg, Finset.mul_sum, mul_assoc, mul_comm Complex.I]
-    _ = ∏ v, wave (-simpleRootSum (h.realCoords s v)) := by simp only [Complex.exp_sum, h_wave]
+  -- The finite factor is trivial at a real point. Take inverses in the product formula.
+  have h_prod : ∏ v : InfinitePlace E, wave (simpleRootSum (h.realCoords s v)) =
+      h.besselChar (s, 1) := by
+    change (∏ v, wave (simpleRootSum (S.adelicToInf x v))) = _
+    rw [besselChar, ← hx]
+    simpa only [hx_fin, unipotentChar_one, div_one] using S.prod_wave_simpleRootSum_adelicToInf x
+  have h_neg (z : ℂ) : wave (-z) = (wave z)⁻¹ := by
+    simp [wave, ← Complex.exp_neg, sub_eq_add_neg, add_comm]
+  simp only [h_neg, Finset.prod_inv_distrib, h_prod]
 
 /-- Suppose `V` fits `S` (the hypothesis `h`), so that `h.realHomeomorph` gives each point of
 `GInf E ε = ∏_v U(diag ε)` a component in the complex unitary group `G₁` at each infinite place `v`.
@@ -294,18 +288,15 @@ coefficient of the discrete series of doubled Harish-Chandra parameter `l v`. It
 `g⁻¹ y` is the product of the formal degrees times the product of `(l v).dsCoeffInFrame` at
 `g_v⁻¹ y_v`, where `g_v` and `y_v` are the components of `g` and `y`, and `dsCoeffInFrame` is the
 coefficient carried from `U(diag ε)` to `G₁` by the fixed unitary matrix `UnitarySignFrame 𝔰 ε`. -/
-lemma conj_typeKernel (h : S.Fits V l kw Y η) (g y : GInf E ε) :
+lemma conj_typeKernel (g y : GInf E ε) :
     conj (typeKernel l ε (g⁻¹ * y)) = (∏ v : InfinitePlace E, ((l v).formalDegree : ℂ)) *
       ∏ v : InfinitePlace E, (l v).dsCoeffInFrame
         ((h.realHomeomorph g v)⁻¹ * h.realHomeomorph y v) := by
   rw [map_prod, ← Finset.prod_mul_distrib]
   refine Finset.prod_congr rfl fun v _ ↦ ?_
   have h_frame : frameEquiv ((h.realHomeomorph g v)⁻¹ * h.realHomeomorph y v) = (g⁻¹ * y) v := by
-    -- `realHomeomorph` is the inverse frame followed by left multiplication by some `k` at each
-    -- place.
-    obtain ⟨k, hk⟩ : ∃ k : 𝔰.G₁, ∀ z : GInf E ε, h.realHomeomorph z v = k * frameEquiv.symm (z v) :=
-      ⟨_, fun _ ↦ rfl⟩
-    simp [hk, mul_assoc]
+    rw [← ContinuousMulEquiv.eq_symm_apply, inv_mul_eq_iff_eq_mul,
+      ← h.realHomeomorph_mul_right, mul_inv_cancel_left]
   simp [HCParam.dsCoeffInFrame, h_frame, HCParam.dsKernel]
 
 /-- Suppose `V` fits `S` (the hypothesis `h`); in particular the Bessel system `S.besselSystem v` at
@@ -316,7 +307,7 @@ conjugate of `a`; the argument `0` is the exponent of the determinant twist. In 
 `weylBesselEquiv` this action is the transpose of the Kronecker product `kroneckerPi` of the unitary
 matrices `(S.besselSystem v).rep` by which `a⁻¹` acts on the values of the local Bessel
 functions. -/
-lemma weylBesselEquiv_conjWeylRep (h : S.Fits V l kw Y η) (a : GInf E (1 : 𝔰.κ → ℤˣ))
+lemma weylBesselEquiv_conjWeylRep (a : GInf E (1 : 𝔰.κ → ℤˣ))
     (ζ : WeylIndex 𝔰.κ kw → ℂ) :
     h.weylBesselEquiv (conjWeylRep kw 0 a ζ) = h.weylBesselEquiv ζ ᵥ*
       kroneckerPi fun v : InfinitePlace E ↦
@@ -330,7 +321,7 @@ lemma weylBesselEquiv_conjWeylRep (h : S.Fits V l kw Y η) (a : GInf E (1 : 𝔰
 
 /-- If `V` fits `S`, the product over the infinite places `v` of the formal degrees of the discrete
 series of parameters `l v` is not zero. -/
-lemma prod_formalDegree_ne_zero (h : S.Fits V l kw Y η) :
+lemma prod_formalDegree_ne_zero :
     ∏ v : InfinitePlace E, ((l v).formalDegree : ℂ) ≠ 0 := by
   -- It is a factor of the conjugate of the value at one of the idempotent kernel.
   intro h_zero
@@ -348,7 +339,7 @@ of the integrands, in coordinates `S.BesselCoord`, is the product of the coeffic
 `(realHomeomorph g)⁻¹ * realHomeomorph (s * y)`, times the inverse of `besselChar` at `s`, times the
 tensor product of the `u v` moved by the Kronecker product `kroneckerPi` of the matrices `rep` of
 the inverse of the Levi part of `s`. -/
-lemma prod_besselIntegrand (h : S.Fits V l kw Y η) (g y : GInf E ε)
+lemma prod_besselIntegrand (g y : GInf E ε)
     (u : ∀ v : InfinitePlace E, EuclideanSpace ℂ (S.besselSystem v).Index) (s : Y.besselReal) :
     (fun i : S.BesselCoord ↦ ∏ v : InfinitePlace E,
       besselIntegrand (l v) (S.besselSystem v).rep (h.realHomeomorph g v) (u v)
@@ -356,7 +347,7 @@ lemma prod_besselIntegrand (h : S.Fits V l kw Y η) (g y : GInf E ε)
       (∏ v : InfinitePlace E,
           (l v).dsCoeffInFrame ((h.realHomeomorph g v)⁻¹ * h.realHomeomorph (s * y) v)) •
         (h.besselChar (s.val, 1))⁻¹ • (kroneckerPi fun v : InfinitePlace E ↦ ((S.besselSystem v).rep
-          (unitSignEquiv 𝔰.κ ((Y.leviPart ⟨(s.val, 1), s.property⟩).fst v))⁻¹).val) *ᵥ
+          (unitSignEquiv 𝔰.κ (Y.realLeviPart s v))⁻¹).val) *ᵥ
           fun i : S.BesselCoord ↦ ∏ v : InfinitePlace E, u v (i v) := by
   ext i
   simp only [Pi.smul_apply, besselChar_inl_inv, ← realCoords_mul_realHomeomorph,
@@ -375,13 +366,13 @@ following property. Evaluate the tensor product `S.besselFn .full` of the local 
 `weylBesselEquiv`. The result is the integral of `conj (typeKernel l ε (g⁻¹ s y)) (besselChar s)⁻¹
 t(a ζ)` over `s = n a` in `Y.besselReal`, the real points of the Bessel group `R = U ⋊ H` of `Y`,
 against the Haar measure `haar`, whose normalisation is absorbed in `t`. -/
-theorem exists_besselFn_eq_integral (h : S.Fits V l kw Y η) :
+theorem exists_besselFn_eq_integral :
     ∃ (g : GInf E ε) (t : (WeylIndex 𝔰.κ kw → ℂ) →ₗ[ℂ] ℂ),
       ∀ (y : GInf E ε) (ζ : WeylIndex 𝔰.κ kw → ℂ),
         h.weylBesselEquiv ζ ⬝ᵥ S.besselFn .full (h.realHomeomorph y) =
           ∫ s : Y.besselReal, conj (typeKernel l ε (g⁻¹ * s.val * y)) *
             ((h.besselChar (s.val, 1))⁻¹ *
-              t (conjWeylRep kw 0 (Y.leviPart ⟨(s.val, 1), s.property⟩).fst ζ)) ∂haar := by
+              t (conjWeylRep kw 0 (Y.realLeviPart s) ζ)) ∂haar := by
   -- Take the point with components `x v` and pair with the tensor product of the vectors `u v`;
   -- the constants `a v`, the formal degrees and the ratio `c` of the Haar measures go into `t`.
   choose a x u h_int h_eq using fun v ↦ (h.isDiscreteSeriesBessel v).exists_eq_besselAverage

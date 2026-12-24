@@ -121,6 +121,24 @@ lemma isReflection_markedReflection (hy_sep : y.val.charpoly.Separable) (i : n) 
   rw [h_eig, h_uw, units_smul_def, ofConjAct_toConjAct]
   exact IsReflection.conj k ⟨Pi.single i 1, Pi.single i 2, by simp, rfl⟩
 
+/-- If `ρ : n ↪ ℂ` has distinct entries and the rank-one matrix `vecMulVec u w` commutes with
+`diagonal ρ` and satisfies `w ⬝ᵥ u = 2`, then `vecMulVec u w = diagonal (Pi.single i 2)` for some
+`i : n`. -/
+private lemma exists_vecMulVec_eq_diagonal_single_two {ρ : n ↪ ℂ} {u w : n → ℂ}
+    (h_dot : w ⬝ᵥ u = 2)
+    (h_comm : diagonal ρ * vecMulVec u w = vecMulVec u w * diagonal ρ) :
+    ∃ i : n, vecMulVec u w = diagonal (Pi.single i 2) := by
+  have h_diag (a b : n) : a = b ∨ u a = 0 ∨ w b = 0 :=
+    or_iff_not_imp_left.mpr fun hab ↦
+      mul_eq_zero.mp (TauCeti.apply_eq_zero_of_commute_diagonal h_comm (ρ.injective.ne hab))
+  -- Some term `w i * u i` of `w ⬝ᵥ u = 2` is not zero; by `h_diag`, `u` and `w` vanish off `i`.
+  obtain ⟨i, -, h_wu_ne⟩ := exists_ne_zero_of_sum_ne_zero (h_dot.trans_ne two_ne_zero)
+  have h_off (b : n) (hb : b ≠ i) : w b * u b = 0 := by grind [h_diag b i]
+  have h_wu_two : w i * u i = 2 := by rw [← h_dot, dotProduct, Fintype.sum_eq_single i h_off]
+  refine ⟨i, ?_⟩
+  ext a b
+  grind [vecMulVec_apply, diagonal_apply]
+
 /-- Let `y` have separable characteristic polynomial, and let `J` be a reflection fixed by
 conjugation with Φ_{v₀}(y). Then `J` equals `markedReflection y i` for exactly one `i`, and
 Φ_{v₀}(y) acts on the image of `J + 1` by the `i`-th listed root `numberedRoots (Φ v₀) _ i` of its
@@ -140,20 +158,11 @@ lemma exists_eq_markedReflection_iff_of_ratConj_eq (hy_sep : y.val.charpoly.Sepa
   obtain ⟨u, w, h_dot, hJ_uw⟩ : IsReflection ((toConjAct k)⁻¹ • J) := by
     simpa [units_smul_def] using hJ.conj k⁻¹
   obtain rfl : J = toConjAct k • (vecMulVec u w - 1) := inv_smul_eq_iff.mp hJ_uw
-  -- As `J` is fixed, `diagonal ρ` commutes with `u wᵀ`; so `u a * w b = 0` for `a ≠ b`.
+  -- As `J` is fixed, `diagonal ρ` commutes with `u wᵀ`; so `u wᵀ = 2 e_i e_iᵀ` for some `i`.
   have h_comm : diagonal ρ * vecMulVec u w = vecMulVec u w * diagonal ρ := by
     rw [ratConj, units_smul_def, ofConjAct_toConjAct, Units.mul_inv_eq_iff_eq_mul] at h_fix
     simpa [hy_diag, ← smul_mul', mul_sub, sub_mul, smul_left_cancel_iff] using h_fix
-  have h_diag (a b : n) : a = b ∨ u a = 0 ∨ w b = 0 := by
-    exact or_iff_not_imp_left.mpr fun hab ↦
-      mul_eq_zero.mp (TauCeti.apply_eq_zero_of_commute_diagonal h_comm (ρ.injective.ne hab))
-  -- Some term `w i * u i` of `w ⬝ᵥ u = 2` is not zero; by `h_diag`, `u` and `w` vanish off `i`.
-  obtain ⟨i, -, h_wu_ne⟩ := exists_ne_zero_of_sum_ne_zero (h_dot.trans_ne two_ne_zero)
-  have h_off (b : n) (hb : b ≠ i) : w b * u b = 0 := by grind [h_diag b i]
-  have h_wu_two : w i * u i = 2 := by rw [← h_dot, dotProduct, Fintype.sum_eq_single i h_off]
-  have h_uw : vecMulVec u w = diagonal (Pi.single i 2) := by
-    ext a b
-    grind [vecMulVec_apply, diagonal_apply]
+  obtain ⟨i, h_uw⟩ := exists_vecMulVec_eq_diagonal_single_two h_dot h_comm
   rw [h_uw]
   refine ⟨i, ?_, fun j ↦ ?_⟩
   · -- `J + 1 = k • diagonal (Pi.single i 2)`, on which Φ_{v₀}(y) acts by `ρ i`.

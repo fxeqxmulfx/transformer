@@ -1,14 +1,7 @@
 module
 
-import Mathlib.Algebra.Order.Star.Int
-import Mathlib.FieldTheory.Galois.Profinite
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
-import Mathlib.RingTheory.TotallySplit
-import Mathlib.Topology.Algebra.Group.Units
-import Mathlib.Topology.Connected.Separation
-import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 import TauCeti.Analysis.Normed.Ring.CompactMonoid
+import TauCeti.LinearAlgebra.Eigenspace.Eventual
 public import Lib.ClassField.Avatar.HeckeBaseChange
 public import Lib.GaloisRep.Main.AttachedRepresentations
 public import Lib.GaloisRep.Pseudocharacter.SemisimpleRepresentations
@@ -56,7 +49,11 @@ Frobenii `s` at places `w` (`New.mostFrobenii`).
 These replace base change to `GL_n` (Labesse), Galois representations with local–global
 compatibility (Shin, Chenevier–Harris, Barnet-Lamb–Gee–Geraghty–Taylor) and the local Langlands
 correspondence. Local polynomials kill but need not be characteristic. No Weil–Deligne
-representation is built.
+representation is built. For Chenevier–Harris: G. Chenevier, M. Harris, Construction of
+automorphic Galois representations, II, Cambridge J. Math. 1 (2013) 53–73, Thm 3.2.3
+(pp. 66–67); there for GL_n over a CM field, with local–global compatibility at places not above ℓ
+only up to Frobenius semisimplification and the partial order ≺ (part (a′), Remark 4.3); full
+compatibility is due to Caraiani.
 
 Plan. `Lib.Shimura`: models of signature `(1, n - 1)`, the congruence relation and, for odd `n`,
 eigenvalues of forms with a cuspidal type in cohomology. `Lib.Cohomology`: base change, fixed point
@@ -143,7 +140,7 @@ lemma New.AutChar.exists_pair_heckeCoeff_ne {E : Type} [Field E] [CMType E] [Wei
     -torsionOrder E * ((-e v).toNat + (if v = Classical.ofNonempty then i.val else 0))
   -- An integral `u` with `u ū = 1` is a root of unity, so `u ^ torsionOrder E = 1`.
   have h_exists (i : Fin 2) : ∃ μ : AutChar E, μ.HasWeight (c i) fun _ : FinPlace E ↦ 1 := by
-    refine exists_hasWeight_of_prod_eq_one (S := ∅) (fun _ _ ↦ rfl) fun u hu ↦ ?_
+    refine exists_hasWeight_of_prod_eq_one (S := ∅) (fun _ _ ↦ rfl) fun u _ ↦ ?_
     have hu_root : (u : E) ^ torsionOrder E = 1 := by simp_all [pow_torsionOrder_eq_one]
     simp [c, _root_.zpow_mul, ← map_pow, hu_root]
   choose μ hμ using h_exists
@@ -153,12 +150,11 @@ lemma New.AutChar.exists_pair_heckeCoeff_ne {E : Type} [Field E] [CMType E] [Wei
   -- Comparing arguments in `h_val`, the quotient `μ 0 / μ 1` is trivial at `u = ϖ / star ϖ`.
   let u : unitary (𝔸 E) := divStar (locFullIdele w (uniformizer w))
   -- The value of the base change of `μ i` at `ϖ` is the value of `μ i` at `u`.
-  have h_base (i : Fin 2) :
-      (AutChar.baseChange (μ i)).val (finIdeleIncl (locIdele w (uniformizer w))) = (μ i).val u :=
-    rfl
+  have h_base (i : Fin 2) : (μ i).baseChange.atUniformizer w = (μ i).val u := rfl
   have h_val_u : ((μ 0).val u : ℂ) = (μ 1).val u := by
-    simpa [h_base, heckeCoeff, HasWeight.toAlgebraic, HeckeChar.finPart, abs_of_nonneg,
-      Real.sqrt_eq_zero', Circle.norm_coe, zpow_ne_zero, (zero_lt_one.trans w.one_lt_q).ne'] using
+    simp only [AlgHeckeChar.character, HasWeight.heckeCoeff_toAlgebraic, h_base] at h_val
+    simpa [HeckeChar.atUniformizer, HeckeChar.finPart, abs_of_nonneg, Real.sqrt_eq_zero',
+      Circle.norm_coe, zpow_ne_zero, (zero_lt_one.trans w.one_lt_q).ne'] using
       congrArg (fun a : ℂ ↦ a / ‖a‖) h_val
   have h_triv : (μ 0 * (μ 1)⁻¹).val u = 1 := mul_inv_eq_one.mpr (Circle.ext h_val_u)
   -- There are `n > 0` and `γ` with `u ^ n * γ` a unit at all finite places; the `n`-th power of the
@@ -205,19 +201,12 @@ lemma New.GaloisRep.isGoodAt_hasJumpsAt_of_trace_eq_sub {ℓ : ℕ} {E n m T : T
   have hσ_jumps : ∀ i : Option T, HasJumpsAt (σ i).rep A (Option.elim' (J + ∑ l : T, j l) j i) :=
     Option.forall.mpr ⟨hρ_jumps, hχ_jumps⟩
   have h_limit : IsTraceLimit r A (pure ()) (fun _ ↦ a) fun _ ↦ σ :=
-    { continuous_limit := hr
-      isTraceNondeg := hr_nondeg
-      continuous_approx := fun _ ↦ Option.forall.mpr ⟨hρ_cont, hχ_cont⟩
-      isGoodAt_approx := fun _ ↦ Option.forall.mpr ⟨hρ_good, hχ_good⟩
-      finite_or_hasJumpsAt := .inl inferInstance
-      tendstoUniformly_trace := by simp +instances [tendstoUniformly_iff, htr, a, σ] }
+    .of_trace_eq_sum hr hr_nondeg (Option.forall.mpr ⟨hρ_cont, hχ_cont⟩)
+      (Option.forall.mpr ⟨hρ_good, hχ_good⟩) (by simp +instances [htr, a, σ, sub_eq_add_neg])
   refine ⟨h_limit.isGoodAt, h_limit.jumpsRelAt (fun _ ↦ hσ_jumps) ?_, fun s P hρ_kill hχ_kill ↦ ?_⟩
   · -- The count of a jump in `J` is its count in `J + ∑ l, j l` minus its counts in the `j l`.
     simp +contextual [eq_comm, Multiset.count_sum', a]
-  · -- All members of the family are killed by the same polynomial `P`.
-    refine h_limit.polyKillsAt (n := P.natDegree + 1) (Q := fun _ _ ↦ P) (Nat.lt_add_one _)
-      (fun _ _ ↦ Nat.lt_add_one _) (fun _ ↦ Option.forall.mpr ⟨hρ_kill, hχ_kill⟩) fun d ↦ ?_
-    simp +instances [tendstoUniformly_iff, htr, mul_sub, mul_sum, a, σ]
+  · exact h_limit.polyKillsAt_of_forall fun _ ↦ Option.forall.mpr ⟨hρ_kill, hχ_kill⟩
 
 /-- If `P` and `Q` kill `s` for `r` at `A`, so does `P + Q`. -/
 private lemma New.GaloisRep.PolyKillsAt.add {ℓ : ℕ} {E n : Type} [ThePrime ℓ] [Field E]
@@ -336,7 +325,7 @@ lemma New.GaloisRep.Attached.exists_attached_of_mul_prod {ℓ : ℕ} {E n m T : 
     (hρ i).tendsto_trace_sub hcard (hψ i) hP_monic (hψ_val.mono fun _ hy_val ↦ hy_val i) g
   obtain ⟨r₀, hnd, hr₀⟩ : ∃ r₀ : GalRep ℓ E n, IsTraceNondeg r₀ ∧
       ∀ g : Gal(Ω/E), (ρ 0 g).val.trace - ∑ l : T, (ψ 0 l g).val = (r₀ g).val.trace :=
-    IsTraceNondeg.exists_cancel_chars hcard (fun i ↦ (hρ i).isTraceNondeg) hne
+    IsTraceNondeg.exists_cancel_chars hcard hne
       fun i g ↦ eq_add_of_sub_eq (tendsto_nhds_unique (htrace g i) (htrace g 0))
   refine ⟨⟨r₀, (hρ 0).of_trace_sub (hψ 0) hnd hr₀ ?_⟩, fun r hr i g ↦ ?_⟩
   · filter_upwards [hψ_val] with y hy_val
@@ -367,6 +356,30 @@ lemma New.GaloisRep.Attached.twistByChar_of_scaleRoots_eq {ℓ : ℕ} {E m : Typ
     simpa [coeff_sub, coeff_map] using hy y.frob rfl i
   simpa [← hQ_scale, Units.smul_def, charpoly_smul_coeff, hQ_monic.natDegree_eq, ← hν_val,
     mul_comm (ιℓ _), ← mul_sub, hν_norm] using hy_frob
+
+/-- For `t > 0`, the first `m` jumps of the theta-lift weight shifted by the twist
+`hμ.toAlgebraic t t` agree with `jumps κ m`, and the last `t` agree with the jumps of the
+characters `hμ.toAlgebraic (m + t) (t - l)`. -/
+private lemma New.GaloisRep.jumps_add_sum_toAlgebraic {E : Type} [Field E] [EmbeddedNumberField E]
+    [CMType E] [WeilData E] {μ : AutChar E} {c : InfinitePlace E → ℤ} (hμ : μ.HasWeight c 1)
+    {κ : Weight E} (hc : c ≤ κ.2) (m : ℕ) {t : ℕ} (ht : 0 < t) :
+    (jumps κ m + ∑ l : Fin t, fun τ : E →+* ℂ ↦
+        ({-(hμ.toAlgebraic (m + t) (t - l)).val.2.toAdd τ} : Multiset ℤ)) =
+      fun τ : E →+* ℂ ↦
+        (jumps (fun (v : InfinitePlace E) (h : ℕ) ↦ if h < m then κ.1 v h
+            else if h = m then (κ.2 v - c v).toNat else 0, 0) (m + t) τ).map
+          fun v : ℤ ↦ v + -(hμ.toAlgebraic t t).val.2.toAdd τ := by
+  have hc_le (v : InfinitePlace E) : c v ≤ κ.2 v := hc v
+  funext τ
+  simp [jumps, HasWeight.toAlgebraic, IsHeckeOfType.toAlgebraic, sum_ite, hc_le,
+    ← range_val, ← sum_multiset_singleton, ← Multiset.coe_mapAddMonoidHom, sum_range,
+    Fin.sum_univ_add]
+  -- Both sides are now a sum over `Fin m` plus a sum over `Fin t`; compare each.
+  refine congrArg₂ (· + ·) (by grind) ?_
+  -- The last `t` jumps match in the same order if `τ` is in the CM type, reversed otherwise.
+  split
+  · ring_nf
+  · exact sum_equiv Fin.revPerm _ _ (by simp +arith)
 
 /-- Let `μ` be a character of `U(1)(𝔸)` with trivial tame part and weight `c ≤ κ.2`, and let `f` be
 an eigenform of weight `κ` on the standard definite space of rank `card n`, with Hecke polynomials
@@ -435,26 +448,10 @@ private lemma New.GaloisRep.exists_attached_mul_prod_X_sub_C {ℓ : ℕ} {E n : 
       (hμ.charUnramifiedAt_toAlgebraic rfl rfl a l) hA
   have h_twist_val (g : Gal(Ω/E)) : (ρ g).val = (ν.avatar g).val • (σ g).val := rfl
   obtain ⟨-, hρ_good, hρ_jumps, hρ_kill⟩ := localConditions_twist A h_twist_val
-  have hc_le (v : InfinitePlace E) : c v ≤ κ.2 v := hc v
   refine ⟨hρ_good hσ_loc.isGoodAt hχ_good, ?_, fun hw Pw hPw s hs ↦ ?_⟩
-  · -- The first `n` jumps of the lift, of weight `κ'`, shifted by the twist, are those of `κ`, the
-    -- last `t` those of the characters `θ l`.
-    let κ' : Weight E := (fun (v : InfinitePlace E) (h : ℕ) ↦ if h < card n then κ.1 v h
-      else if h = card n then (κ.2 v - c v).toNat else 0, 0)
-    have h_jumps_eq : (jumps κ (card n) + ∑ l : Fin t, fun τ : E →+* ℂ ↦
-        ({-(θ l).val.2.toAdd τ} : Multiset ℤ)) = fun τ : E →+* ℂ ↦
-        (jumps κ' (card n + t) τ).map fun v : ℤ ↦ v + -ν.val.2.toAdd τ := by
-      funext τ
-      simp [κ', θ, ν, jumps, HasWeight.toAlgebraic, IsHeckeOfType.toAlgebraic, sum_ite, hc_le,
-        ← range_val, ← sum_multiset_singleton, ← Multiset.coe_mapAddMonoidHom, sum_range,
-        Fin.sum_univ_add]
-      -- Both sides are now a sum over `Fin (card n)` plus a sum over `Fin t`; compare each.
-      refine congrArg₂ (· + ·) (by grind) ?_
-      -- The last `t` jumps match in the same order if `τ` is in the CM type, reversed otherwise.
-      split
-      · ring_nf
-      · exact sum_equiv Fin.revPerm _ _ (by simp +arith)
-    rw [h_jumps_eq]
+  · -- The first `n` jumps of the lift, shifted by the twist, are those of `κ`, and the last `t`
+    -- are those of the characters `θ l`.
+    rw [jumps_add_sum_toAlgebraic hμ hc (card n) (Nat.zero_lt_of_lt ht)]
     exact hρ_jumps hσ_loc.hasJumpsAt hχ_jumps
   · refine hρ_kill ((hσ_loc.polyKillsAt (hQ hPw.left hPw) hs).of_dvd ?_) (hχ_kill s hs)
     -- By `hQR`, `(Pw * R w)(z X)` is a power of `z` times `Q`, `z` the value of `ν`.
@@ -463,6 +460,59 @@ private lemma New.GaloisRep.exists_attached_mul_prod_X_sub_C {ℓ : ℕ} {E n : 
       ((Pw * R w).map ιℓ.toRingHom).comp ((C.comp ιℓ.toRingHom) (z w) * X)
     rw [← h_scale, Polynomial.comp, eval₂_map, scaleRoots_eval₂_mul]
     exact dvd_mul_left _ _
+
+/-- Transfer local goodness, Hodge–Tate jumps, and Frobenius polynomial annihilation from a pair
+of representations `ρ 0`, `ρ 1` whose traces differ from that of `r` by sums of 1-dimensional
+characters `ψ i l`. Whenever `P_pred Pw` holds, `Pw` times `∏ l, (X - c i l)` kills Frobenius on
+`ρ i` for both `i`, and the two sets of roots `c 0 l`, `c 1 l'` are disjoint, so `Pw` itself kills
+Frobenius on `r`. -/
+private lemma New.GaloisRep.localConditions_of_trace_eq_sub_pair {ℓ t : ℕ} {E n n' : Type}
+    [ThePrime ℓ] [PadicIso ℓ] [Field E] [EmbeddedNumberField E]
+    [Fintype n] [DecidableEq n] [Fintype n'] [DecidableEq n']
+    {A : ValuationSubring Ω} {J : (E →+* ℂ) → Multiset ℤ}
+    {r : GalRep ℓ E n} (hr_cont : Continuous r) (hr_nondeg : IsTraceNondeg r)
+    {ρ : Fin 2 → GalRep ℓ E n'} (hρ_cont : ∀ i, Continuous (ρ i))
+    {ψ : Fin 2 → Fin t → Gal(Ω/E) →* (PadicAlgCl ℓ)ˣ} (hψ_cont : ∀ i l, Continuous (ψ i l))
+    {Jχ : Fin 2 → Fin t → (E →+* ℂ) → Multiset ℤ} {c : Fin 2 → Fin t → ℂ}
+    (h_trace : ∀ (i : Fin 2) (g : Gal(Ω/E)),
+      (r g).val.trace = (ρ i g).val.trace - ∑ l : Fin t, (ψ i l g).val)
+    (hρ_good : ∀ i, IsGoodAt (ρ i) A)
+    (hρ_jumps : ∀ i, HasJumpsAt (ρ i) A (J + ∑ l : Fin t, Jχ i l))
+    (hχ_good : ∀ i l, IsGoodAt ((GeneralLinearGroup.scalar (Fin 1)).comp (ψ i l)) A)
+    (hχ_jumps : ∀ i l, HasJumpsAt ((GeneralLinearGroup.scalar (Fin 1)).comp (ψ i l)) A (Jχ i l))
+    {Frob : Gal(Ω/E) → Prop}
+    (hχ_kill : ∀ (i : Fin 2) (l : Fin t) (s : Gal(Ω/E)), Frob s →
+      PolyKillsAt ((GeneralLinearGroup.scalar (Fin 1)).comp (ψ i l)) A s (X - C (ιℓ (c i l))))
+    {P_pred : ℂ[X] → Prop}
+    (hρ_kill : ∀ (i : Fin 2) {Pw : ℂ[X]}, P_pred Pw → ∀ s, Frob s →
+      PolyKillsAt (ρ i) A s ((Pw * ∏ l : Fin t, (X - C (c i l))).map ιℓ.toRingHom))
+    (h_ne : ∀ {Pw : ℂ[X]}, P_pred Pw → ∀ (l l' : Fin t), c 0 l ≠ c 1 l') :
+    IsGoodAt r A ∧ HasJumpsAt r A J ∧
+      ∀ {Pw : ℂ[X]}, P_pred Pw → ∀ s, Frob s →
+        PolyKillsAt r A s (Pw.map ιℓ.toRingHom) := by
+  let χ (i : Fin 2) (l : Fin t) : GalRep ℓ E (Fin 1) :=
+    (GeneralLinearGroup.scalar (Fin 1)).comp (ψ i l)
+  have hχ_cont (i : Fin 2) (l : Fin t) : Continuous (χ i l) := by
+    refine .of_coeHom_comp (.matrix_diagonal ?_)
+    simp only [Pi.constRingHom_eq_algebraMap]
+    exact continuous_pi fun _ ↦ Units.continuous_val.comp (hψ_cont i l)
+  -- The trace of `r` is `tr ρ i - ∑ l, ψ i l`, so the local clauses pass from `ρ i` to `r`.
+  have h_trace_scalar (i : Fin 2) (g : Gal(Ω/E)) :
+      (r g).val.trace = (ρ i g).val.trace - ∑ l : Fin t, (χ i l g).val.trace := by
+    simpa [χ] using h_trace i g
+  choose hr_good hr_jumps hr_kill using fun i : Fin 2 ↦
+    isGoodAt_hasJumpsAt_of_trace_eq_sub (χ := χ i) hr_cont hr_nondeg (h_trace_scalar i)
+      (hρ_cont i) (hρ_good i) (hρ_jumps i) (hχ_cont i) (hχ_good i) (hχ_jumps i)
+  refine ⟨hr_good 0, hr_jumps 0, fun {Pw} hPw s hs ↦ ?_⟩
+  let R (i : Fin 2) : ℂ[X] := ∏ l : Fin t, (X - C (c i l))
+  -- `Pw * R i` kills `s` for both `i`, and `R 0`, `R 1` are coprime.
+  have hkill (i : Fin 2) : PolyKillsAt r A s ((Pw * R i).map ιℓ.toRingHom) := by
+    refine hr_kill i s _ (hρ_kill i hPw s hs) fun l ↦ (hχ_kill i l s hs).of_dvd ?_
+    simp [dvd_iff_isRoot, R, eval_map, eval₂_finsetProd, prod_eq_zero (mem_univ l)]
+  have hcop : IsCoprime (R 0) (R 1) := .prod_left fun l _ ↦ .prod_right fun l' _ ↦
+    pairwise_coprime_X_sub_C Function.injective_id (h_ne hPw l l')
+  simp only [Polynomial.map_mul] at hkill
+  exact (hkill 0).of_mul_of_isCoprime (hkill 1) (hcop.map (mapRingHom ιℓ.toRingHom))
 
 /-- Let `E` be a CM field with Weil data (a primitive 5040th root of unity, an element ȷ, an idele α
 and a splitting character υ), and let `n` be nonempty. Then `SphericalCompat E n (card n) w` holds:
@@ -515,31 +565,14 @@ lemma New.GaloisRep.sphericalCompat_std {ℓ : ℕ} {E n : Type} [ThePrime ℓ] 
   choose hχ_good hχ_jumps hχ_kill using fun {i : Fin 2} {a l : ℤ} ↦
     (avatarCompatAt_of_hasPrimitiveRoot5040 (ℓ := ℓ) _).isSphericalAbove_of_unramified
       ((hμ i).charUnramifiedAt_toAlgebraic rfl rfl a l) hA
-  let χ (i : Fin 2) (l : Fin t) : GalRep ℓ E (Fin 1) :=
-    (GeneralLinearGroup.scalar (Fin 1)).comp (ψ i l)
-  have hχ_cont (i : Fin 2) (l : Fin t) : Continuous (χ i l) := by
-    refine .of_coeHom_comp (.matrix_diagonal ?_)
-    simp only [Pi.constRingHom_eq_algebraMap]
-    fun_prop
   choose hρ_good hρ_jumps hρ_kill using fun i : Fin 2 ↦ hρ_loc i hfK A hA
-  -- The trace of `r` is `tr ρ i - ∑ l, ψ i l`, so the local clauses pass from `ρ i` to `r`.
-  have h_trace_scalar (i : Fin 2) (g : Gal(Ω/E)) :
-      (r g).val.trace = (ρ i g).val.trace - ∑ l : Fin t, (χ i l g).val.trace := by
-    simp [h_trace_r r hr i g, χ, ψ]
-  choose hr_good hr_jumps hr_kill using fun i : Fin 2 ↦
-    isGoodAt_hasJumpsAt_of_trace_eq_sub (χ := χ i)
-    hr.continuous hr.isTraceNondeg (h_trace_scalar i) (hρ i).continuous (hρ_good i) (hρ_jumps i)
-    (hχ_cont i) (fun _ ↦ hχ_good) fun _ ↦ hχ_jumps
-  refine ⟨hr_good 0, hr_jumps 0, fun hw Pw hPw s hs ↦ ?_⟩
-  -- `Pw * R i` kills `s` for both `i`, and `R 0`, `R 1` are coprime at the split place `w`.
-  have hkill (i : Fin 2) : PolyKillsAt r A s ((Pw * R i w).map ιℓ.toRingHom) := by
-    refine hr_kill i s _ (hρ_kill i hw Pw hPw s hs) fun l ↦ (hχ_kill s hs).of_dvd ?_
-    -- The value of `θ i l` is a root of `R i w`.
-    simp [dvd_iff_isRoot, R, θ, eval_map, eval₂_finsetProd, prod_eq_zero (mem_univ l)]
-  have hcop : IsCoprime (R 0 w) (R 1 w) := .prod_left fun l _ ↦ .prod_right fun l' _ ↦
-    pairwise_coprime_X_sub_C Function.injective_id (h_split_ne hw)
-  simp only [Polynomial.map_mul] at hkill
-  exact (hkill 0).of_mul_of_isCoprime (hkill 1) (hcop.map (mapRingHom ιℓ.toRingHom))
+  obtain ⟨hr_good, hr_jumps, hr_kill⟩ := localConditions_of_trace_eq_sub_pair
+    (P_pred := fun Pw ↦ ∃ hw : star w ≠ w, HasHeckePolyAt f w hw Pw)
+    hr.continuous hr.isTraceNondeg (fun i ↦ (hρ i).continuous) (fun i l ↦ continuous_avatar (θ i l))
+    (h_trace_r r hr) hρ_good hρ_jumps (fun _ _ ↦ hχ_good) (fun _ _ ↦ hχ_jumps)
+    (fun _ _ s hs ↦ hχ_kill s hs) (fun i _ ⟨hw, hPw⟩ s hs ↦ hρ_kill i hw _ hPw s hs)
+    (fun ⟨hw, _⟩ _ _ ↦ h_split_ne hw)
+  exact ⟨hr_good, hr_jumps, fun hw Pw hPw s hs ↦ hr_kill ⟨hw, hPw⟩ s hs⟩
 
 end SphericalAllRanks
 
@@ -614,26 +647,30 @@ def Isotypic : Type :=
 variable {V κ} {S : Finset (FinPlace E)} {a : V.forms κ →ₗ[ℂ] V.forms κ} {f : V.forms κ}
   {v w : FinPlace E} {t : ℕ → ℂ} (x : Isotypic V κ)
 
+namespace Isotypic
+
 /-- An isotypic space `x` is cut out by some system `t` of Hecke eigenvalues: a form lies in `x`
 exactly when it lies in `eigenformsAt V κ w (t w)` at all but finitely many places `w`. -/
-lemma Isotypic.exists_heckeEigenvalues :
+lemma exists_heckeEigenvalues :
     ∃ t : FinPlace E → ℕ → ℂ, ∀ f : V.forms κ,
       f ∈ x.val ↔ ∀ᶠ w : FinPlace E in cofinite, f ∈ eigenformsAt V κ w (t w) :=
   x.prop
 
 /-- A chosen system of Hecke eigenvalues, one sequence for each finite place, whose isotypic
 space is x (`Isotypic.exists_heckeEigenvalues`). -/
-abbrev Isotypic.heckeEigenvalues : FinPlace E → ℕ → ℂ := x.exists_heckeEigenvalues.choose
+abbrev heckeEigenvalues : FinPlace E → ℕ → ℂ := x.exists_heckeEigenvalues.choose
 
 /-- The Hecke polynomial `heckePoly w.q (card n)` of the chosen eigenvalues of the isotypic space x
 at w. -/
-abbrev Isotypic.heckePolyAt (w : FinPlace E) : Polynomial ℂ :=
+abbrev heckePolyAt (w : FinPlace E) : Polynomial ℂ :=
   heckePoly w.q (card n) (x.heckeEigenvalues w)
 
 /-- A chosen representation `Gal(Ω/E) → GL_n(ℚ̄_ℓ)` attached to the Hecke polynomials of the
 isotypic space x; arbitrary if none exists. -/
-def Isotypic.galRep [Algebra E Ω] : Gal(Ω/E) →* GL n (PadicAlgCl ℓ) :=
+def galRep [Algebra E Ω] : Gal(Ω/E) →* GL n (PadicAlgCl ℓ) :=
   Classical.epsilon (Attached (n := n) x.heckePolyAt)
+
+end Isotypic
 
 end
 
@@ -701,16 +738,16 @@ lemma Isotypic.map_mem (ha : a ∈ localGroupAlgebra v) (hf : f ∈ x.val) : a f
     exact (LinearMap.congr_fun (commute_of_mem_localGroupAlgebra ha hg_off).eq f).symm
   -- hence it keeps the vectors fixed by `maxCompactAt n w` and the eigenspaces of the `T_{w,j}`
   refine mem_eigenformsAt_iff.mpr fun hw_split ↦ ?_
-  obtain ⟨hf_sph, hf_eig⟩ := mem_eigenformsAt_iff.mp hfw hw_split
+  obtain ⟨_, hf_eig⟩ := mem_eigenformsAt_iff.mp hfw hw_split
   refine ⟨?_, fun j ↦ ?_⟩
   · -- `maxCompactAt n w` is supported at `w`, so its elements commute with `a` on `f`
     simp_all [← h_comm]
   · rw [← map_heckeSplit _ _ a h_comm, hf_eig j, map_smul]
 
 /-- A nonzero form `f` in the isotypic space `x` is an eigenform for the Hecke polynomials
-`x.heckePolyAt`. The hypothesis `HasPrimitiveRoot5040 E` (`E` contains a primitive 5040th root of
-unity) makes every place of prime norm split. -/
-lemma Isotypic.isEigenform [HasPrimitiveRoot5040 E] (hf : f ∈ x.val) (hf_ne : f ≠ 0) :
+`x.heckePolyAt`. The hypothesis `HasEnoughRootsOfUnity E 5040` (`E` contains a primitive 5040th root
+of unity) makes every place of prime norm split. -/
+lemma Isotypic.isEigenform [HasEnoughRootsOfUnity E 5040] (hf : f ∈ x.val) (hf_ne : f ≠ 0) :
     IsEigenform f.val x.heckePolyAt := by
   exact ⟨by simpa using hf_ne, (mem_iff_eventually.mp hf).mono fun w hf_w hq_prime ↦
     ⟨isSplit_of_q_prime hq_prime, hasHeckePolyAt_of_mem_eigenformsAt hf_w _⟩⟩
@@ -740,50 +777,42 @@ lemma exists_isotypic_of_isSphericalOff {P : FinPlace E → Polynomial ℂ}
 
 /-! ### Independence and the attached Galois representation -/
 
+namespace Isotypic
+
+/-- Two isotypic subspaces of `V.forms κ` whose Hecke eigenvalues agree at almost all split finite
+places are equal. -/
+private lemma eq_of_eventually_heckeEigenvalues_eq {x y : Isotypic V κ}
+    (h : ∀ᶠ w in cofinite, star w ≠ w → x.heckeEigenvalues w = y.heckeEigenvalues w) :
+    x = y := by
+  have h_ev : ∀ᶠ w in cofinite,
+      eigenformsAt V κ w (x.heckeEigenvalues w) = eigenformsAt V κ w (y.heckeEigenvalues w) :=
+    h.mono fun w hw ↦ iInf_congr fun hw_split ↦ by rw [hw hw_split]
+  refine Subtype.ext (Submodule.ext fun g ↦ ?_)
+  simp only [mem_iff_eventually]
+  exact eventually_congr (h_ev.mono fun w hw ↦ by rw [hw])
+
 /-- Let `s` be a set of isotypic subspaces of `V.forms κ`, where an isotypic subspace is one given
 by a system of Hecke eigenvalues at all finite places: it consists of the forms that are eigenforms
 with those eigenvalues at all but finitely many places. Then these subspaces are independent, so
 their sum is direct. -/
-lemma Isotypic.iSupIndep_val {s : Set (Isotypic V κ)} : iSupIndep fun x : s ↦ x.val.val := by
-  -- Let a finite sum of forms `φ x ∈ x` vanish. At almost all places every `φ x` is an eigenform
-  -- with the eigenvalues chosen for `x`. The joint eigenspaces of the Hecke operators at these
-  -- places are independent, and the eigenvalues at these places determine `x`.
-  refine (iSupIndep_iff_finsetSum_eq_zero_imp_eq_zero _).mpr fun s' φ hφ_mem ↦ ?_
-  let Good (w : FinPlace E) : Prop :=
-    ∀ x ∈ s', φ x ∈ eigenformsAt V κ w (x.val.heckeEigenvalues w)
-  have good_ev : ∀ᶠ w in cofinite, Good w :=
-    s'.eventually_all.mpr fun x hx ↦ mem_iff_eventually.mp (hφ_mem x hx)
-  -- `W`: the split places where every `φ x` lies in the chosen eigenspaces of `x`
-  let W : Type := {w : FinPlace E // star w ≠ w ∧ Good w}
-  let T (w : W) (j : ℕ) : Module.End ℂ (V.forms κ) :=
-    heckeSplit (V.formTranslation κ) w.prop.left j
-  have joint_indep : iSupIndep fun t : W → ℕ → ℂ ↦ ⨅ w, ⨅ j, (T w j).eigenspace (t w j) :=
-    .iInf (fun (w : W) (t : ℕ → ℂ) ↦ ⨅ j, (T w j).eigenspace (t j)) fun w ↦
-      .iInf (fun j ↦ (T w j).eigenspace) fun j ↦ (T w j).eigenspaces_iSupIndep
-  let eigenvalues (x : s) (w : W) : ℕ → ℂ := x.val.heckeEigenvalues w.val
-  -- the eigenvalues at the places of `W`, that is at almost all split places, determine `x`
-  have h_inj : eigenvalues.Injective := by
-    intro x y hxy
-    have h_ev : ∀ᶠ w in cofinite,
-        eigenformsAt V κ w (x.val.heckeEigenvalues w) =
-          eigenformsAt V κ w (y.val.heckeEigenvalues w) := by
-      refine good_ev.mono fun w hw ↦ iInf_congr fun hw_split ↦ ?_
-      have h_eq : x.val.heckeEigenvalues w = y.val.heckeEigenvalues w :=
-        congrFun hxy ⟨w, hw_split, hw⟩
-      rw [h_eq]
-    refine Subtype.ext (Subtype.ext (Submodule.ext fun g ↦ ?_))
-    simp only [mem_iff_eventually]
-    exact eventually_congr (h_ev.mono fun w hw ↦ by rw [hw])
-  refine (iSupIndep_iff_finsetSum_eq_zero_imp_eq_zero _).mp (joint_indep.comp h_inj) s' φ ?_
-  -- each `φ x` lies in the joint eigenspace of the `T_{w,j}` for the eigenvalues of `x`
-  intro x hx
-  simp only [Submodule.mem_iInf, Module.End.mem_eigenspace_iff, Function.comp_apply]
-  rintro ⟨w, hw_split, hw_good⟩
-  exact (mem_eigenformsAt_iff.mp (hw_good x hx) hw_split).right
+lemma iSupIndep_val {s : Set (Isotypic V κ)} : iSupIndep fun x : s ↦ x.val.val := by
+  let W := {w : FinPlace E // star w ≠ w}
+  let L : Filter W := cofinite.comap Subtype.val
+  let T (w : W) (j : ℕ) : Module.End ℂ (V.forms κ) := heckeSplit (V.formTranslation κ) w.prop j
+  -- The eventual Hecke eigenspaces are independent once the eigenvalue systems differ at
+  -- infinitely many split places, since eigenvalues at almost all places determine `x`.
+  refine (Filter.iSupIndep_eventualEigenspace (L := L) (T := T)
+      (χ := fun x : s ↦ (x.val.heckeEigenvalues ·.val)) fun x y hxy h ↦ ?_).mono fun x f hf ↦ ?_
+  · exact hxy <| Subtype.ext <| eq_of_eventually_heckeEigenvalues_eq <|
+      (eventually_comap.mp h).mono fun w hw hw_split ↦
+        funext fun j ↦ by_contra fun hj ↦ hw ⟨w, hw_split⟩ rfl ⟨j, hj⟩
+  · exact Filter.mem_eventualEigenspace.mpr <| eventually_comap.mpr <|
+      (mem_iff_eventually.mp hf).mono fun w hw (b : W) hb ↦ by
+        cases hb; exact (mem_eigenformsAt_iff.mp hw b.prop).right
 
 /-- If some representation is attached to the Hecke polynomials of the isotypic space `x`, then
 the chosen `x.galRep` is attached to them. -/
-lemma Isotypic.attached_galRep_of_exists [Algebra E Ω]
+lemma attached_galRep_of_exists [Algebra E Ω]
     (h_exists : ∃ r : GalRep ℓ E n, Attached x.heckePolyAt r) :
     Attached x.heckePolyAt x.galRep :=
   Classical.epsilon_spec h_exists
@@ -791,7 +820,7 @@ lemma Isotypic.attached_galRep_of_exists [Algebra E Ω]
 /-- If the isotypic space `x` on the standard definite space `V` holds a form `f ≠ 0`, then some
 Galois representation is attached to the Hecke polynomials of `x`. Here `Ω` is the algebraic
 closure of `ℚ`, an `E`-algebra, and a representation is a homomorphism `Gal(Ω/E) → GL_n(ℚ̄_ℓ)`. -/
-lemma Isotypic.exists_attached [Algebra E Ω] [Nonempty n] [V.IsStd] [WeilData E] (hf : f ∈ x.val)
+lemma exists_attached [Algebra E Ω] [Nonempty n] [V.IsStd] [WeilData E] (hf : f ∈ x.val)
     (hf_ne : f ≠ 0) : ∃ r : GalRep ℓ E n, Attached x.heckePolyAt r := by
   -- `V` is the standard space and `f` an eigenform on it, so `sphericalCompat_std` gives an
   -- attached representation; its existence clause does not depend on the place, so any place
@@ -801,9 +830,11 @@ lemma Isotypic.exists_attached [Algebra E Ω] [Nonempty n] [V.IsStd] [WeilData E
 
 /-- If the isotypic space `x` on the standard definite space `V` holds a form `f ≠ 0`, then
 `x.galRep` is attached to its Hecke polynomials. -/
-lemma Isotypic.attached_galRep [Algebra E Ω] [Nonempty n] [V.IsStd] [WeilData E] (hf : f ∈ x.val)
+lemma attached_galRep [Algebra E Ω] [Nonempty n] [V.IsStd] [WeilData E] (hf : f ∈ x.val)
     (hf_ne : f ≠ 0) : Attached x.heckePolyAt x.galRep :=
-  attached_galRep_of_exists (Isotypic.exists_attached hf hf_ne)
+  attached_galRep_of_exists (exists_attached hf hf_ne)
+
+end Isotypic
 
 end New.Patching
 

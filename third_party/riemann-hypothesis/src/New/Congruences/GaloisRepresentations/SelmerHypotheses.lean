@@ -4,6 +4,7 @@ import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 public import Lib.GaloisRep.LocalGlobal.LabelCompatibility
 public import Lib.GaloisRep.Main.DivisibleSelmerModules
+public import New.Congruences.GaloisRepresentations.LocalData
 public import New.Congruences.LocalLoss.Basic
 public import New.OneLift.TestedForms
 public import New.UpperBound.Objects.Rows
@@ -16,23 +17,19 @@ import Lib.GaloisRep.Main.QuadraticStep
 import Lib.General.NumberTheory.FrobeniusOrbits
 
 /-!
-# Bad places, ℓ-adic avatars and hypotheses on conjugate self-dual representations
+# ℓ-adic avatars and hypotheses on conjugate self-dual representations
 
 Fix data `D`, a prime `ℓ` and a descent pair `O` (`New.DescentPair`) with chosen places
-`O.chosenPlace`. This file introduces the bad places and the `ℓ`-adic avatars of characters of
-`U(1)`. It states the hypotheses on conjugate self-dual `ℓ`-adic representations `R` of the
-absolute Galois group of the CM field `D.E` under which Selmer groups are bounded: conjugate
-self-dual representations of given level, main summands and representations of a type. It also
-defines lift settings and the idempotents of tuples of types acting on forms. The two primes
-`p₀`, `p₁` of the data are `D.levelPrime 0` and `D.levelPrime 1`.
+`O.chosenPlace`. This file studies the `ℓ`-adic avatars of characters of `U(1)`. It states
+hypotheses on conjugate self-dual `ℓ`-adic representations of the absolute Galois group of `D.E`
+under which Selmer groups are bounded. These include conditions on the level, the main summands
+and the type. The file also defines lift settings and the idempotents of tuples of types acting on
+forms. The two primes `p₀`, `p₁` of the data are `D.levelPrime 0` and `D.levelPrime 1`.
 
 ## Main definitions and results
 
-* `New.Selmer.IsConjSelfDual`: `R` is continuous, has a non-degenerate trace form on the span of its
-  image, and is conjugate self-dual up to a twist.
-* `New.Selmer.IsConjSelfDualOfLevel`: moreover `R` has given jumps and is of finite type at the
-  places off a set `S` and at those above `ℓ p₀ p₁`, and has good reduction at those of them prime
-  to `p₀ p₁`.
+The local hypotheses come from `New.Congruences.GaloisRepresentations.LocalData`.
+
 * `New.Selmer.IsMainSummandLike`: the case `S = ∅`, with conditions on the jumps, the ramification
   above `p₀ p₁` and the size of the image.
 * `New.Selmer.IsLiftSetting`, `New.Selmer.typeProjection`: descent pairs with type polynomials
@@ -56,7 +53,7 @@ See `Lib.ClassField.Avatar.LocalGlobalCompatibility` for sources.
 noncomputable section
 
 /-!
-## Bad places and ℓ-adic avatars of characters of U(1)
+## ℓ-adic avatars of characters of U(1)
 
 For the data `D`, an embedding of `D.E` in `ℚ̄` (`New.Ω`) is fixed.
 
@@ -69,85 +66,29 @@ open Matrix.GeneralLinearGroup Polynomial Units GaloisRep AlgHeckeChar WeilData 
 
 variable {P : Parameters} (D : Data P) (ℓ : ℕ) [ThePrime ℓ]
 
-/-- `D.E` is a `New.CMFieldWithRoot5040`. Its embedding in `Ω` factors through the cyclotomic field
-of conductor `D.cyclotomicConductor`. -/
-noncomputable instance : CMFieldWithRoot5040 D.E :=
-  {((cycloField _).val.comp P.toCycloField).toAlgebra with}
-
-lemma _root_.New.Data.algebraMap_mem_cycloField (x : D.E) :
-    algebraMap D.E Ω x ∈ cycloField D.cyclotomicConductor :=
-  Subtype.prop (P.toCycloField x)
-
-/-! ### The Galois group and the bad places -/
-
-/-- The absolute Galois group of the field E of the data D: automorphisms of an algebraic
-closure of E fixing E. -/
-abbrev AbsGal : Type := Gal(Ω/D.E)
-
-/-- The set of finite places of E above one of the two primes p₀, p₁ of the data. -/
-def placesAboveM : Set (FinPlace D.E) :=
-  {v : FinPlace D.E | ∃ i : Fin 2, ↑(D.levelPrime i) ∈ v.asIdeal}
-
-/-- The finite set of places of E dividing `ℓ p₀ p₁ N`, with `N` the level of the data; these are
-the bad places. -/
-noncomputable def badPlaces : Finset (FinPlace D.E) :=
-  (finite_natCast_mem (K := D.E) (ℓ * (D.M * D.N))).toFinset
-
-/-- The places dividing `ℓ` and the places above `p₀` or `p₁` are bad places. -/
-lemma placesDividing_union_subset_badPlaces :
-    placesDividing D.E ℓ ∪ placesAboveM D ⊆ badPlaces D ℓ := by
-  intro w hw
-  -- A prime ideal contains `ℓ p₀ p₁ N` as soon as it contains one of the factors.
-  suffices h_mem : ↑(ℓ * (D.M * D.N)) ∈ w.asIdeal by simpa [badPlaces] using h_mem
-  obtain hℓ | ⟨i, hi⟩ := hw
-  · simpa using w.asIdeal.mul_mem_right _ hℓ
-  · have h_dvd : D.levelPrime i ∣ D.M := by fin_cases i <;> simp [Data.M]
-    exact w.asIdeal.mem_of_dvd (Nat.cast_dvd_cast ((h_dvd.mul_right D.N).mul_left ℓ)) hi
-
 variable {D ℓ}
-
-/-- A chosen place (`New.Data.IsChosen`) lies above `p₀` or `p₁`. -/
-lemma _root_.New.Data.IsChosen.mem_placesAboveM {v : FinPlace D.E} (hv : D.IsChosen v) :
-    v ∈ placesAboveM D :=
-  let ⟨i, _, h_above⟩ := D.isChosen_iff.1 hv
-  ⟨i, h_above⟩
-
-@[simp, grind =]
-lemma star_mem_placesAboveM {v : FinPlace D.E} : star v ∈ placesAboveM D ↔ v ∈ placesAboveM D := by
-  simp [placesAboveM]
-
-/-- Two distinct `N`-th roots of unity in `ℚ̄_ℓ` have distance at least `‖N‖`. -/
-lemma norm_natCast_le_norm_sub_of_pow_eq_one {x y : PadicAlgCl ℓ} {N : ℕ} :
-    x ^ N = 1 → y ^ N = 1 → x ≠ y → ‖(N : PadicAlgCl ℓ)‖ ≤ ‖x - y‖ := by
-  intro hx hy hxy
-  by_contra! h_lt
-  -- Roots of unity closer than `N` in the valuation are equal.
-  have h_val : intQpBar ℓ (x - y) < intQpBar ℓ N :=
-    lt_of_not_ge fun h_le ↦ h_lt.not_ge ((valuation_intQpBar_le_iff _ _).1 h_le)
-  exact hxy (eq_of_pow_eq_of_val_sub_lt (hx.trans hy.symm) (by rw [hy, map_one]) h_val)
-
-@[fun_prop]
-lemma continuous_cyclotomicInv : Continuous (cyclotomicInv ℓ D.E (PadicAlgCl ℓ)) :=
-  continuous_coe_inv.comp continuous_cyclotomicCharIn
-
-/-- For a Frobenius datum `x` whose place `x.place` does not divide `ℓ`, the inverse cyclotomic
-character `cyclotomicInv ℓ D.E (PadicAlgCl ℓ)` takes the value `x.place.q`, the norm of `x.place`,
-at `x.frob`, a geometric Frobenius at `x.place`. -/
-lemma cyclotomicInv_frob (x : FrobeniusDatum D.E) (hℓ : ↑ℓ ∉ x.place.asIdeal) :
-    cyclotomicInv ℓ D.E (PadicAlgCl ℓ) x.frob = x.place.q := by
-  have h_unit : x.valuationSubring.valuation (ℓ : Ω) = 1 :=
-    x.isPlaceOver.valuation_natCast_eq_one_iff.2 hℓ
-  simp [cyclotomicInv, ← map_inv, x.isFrob_inv.cyclotomicChar_eq ℓ h_unit]
 
 variable [PadicIso ℓ]
 
 /-! ### Avatars and the cyclotomic character -/
 
-/-- The ℓ-adic avatar, through ι, of the base change to E of ϑ⁻¹: a character of the absolute
-Galois group of E with values in ℚ̄_ℓ. Here ι is the isomorphism of ℂ with ℚ̄_ℓ that the instance
-`New.PadicIso ℓ` fixes. -/
-noncomputable def _root_.New.Data.TameChar.invAvatar (ϑ : D.TameChar) : AbsGal D →* PadicAlgCl ℓ :=
-  (coeHom (PadicAlgCl ℓ)).comp (ϑ.hasWeight.inv.toAlgebraic 0 0).avatar
+/-- At a finite place `w` where the tame part `ψ` of `a` is trivial at `w` and `star w`, the
+product of the Hecke coefficients of `ha.toAlgebraic k j` at `star w` and `w` equals
+`(w.q : ℂ) ^ (k - 2 * j)`. -/
+private lemma heckeCoeff_toAlgebraic_star_mul {a : AutChar D.E}
+    {e : NumberField.InfinitePlace D.E → ℤ} {ψ : (w : FinPlace D.E) → MulChar (ResField w) ℂ}
+    (ha : a.HasWeight e ψ) (k j : ℤ) {w : FinPlace D.E} (hψ : ψ w = 1) (hψ_star : ψ (star w) = 1) :
+    heckeCoeff (ha.toAlgebraic k j).val.1 ∅ (star w) *
+        heckeCoeff (ha.toAlgebraic k j).val.1 ∅ w =
+      (w.q : ℂ) ^ (k - 2 * j) := by
+  -- In the product of the values at `star w` and `w` the factors from `a.baseChange` and `υ`
+  -- cancel.
+  have bc_star : a.baseChange.atUniformizer (star w) = (a.baseChange.atUniformizer w)⁻¹ :=
+    atUniformizer_star hψ hψ_star
+  have bc_ne : a.baseChange.atUniformizer w ≠ 0 := Units.ne_zero _
+  have υ_cancel : υ.atUniformizer (star w) * υ.atUniformizer w = 1 := by
+    rw [mul_comm, upsilon_atUniformizer_mul_star]
+  simp [ha.heckeCoeff_toAlgebraic, bc_star, υ_cancel, field, sq, ← mul_zpow, ← Complex.ofReal_mul]
 
 /-- Let `x` be a Frobenius datum whose place does not divide `ℓ`, with the tame part `ψ` of `a`
 trivial at the place and at its conjugate, and let `μ` be the avatar of the algebraic Hecke
@@ -164,17 +105,8 @@ lemma avatar_conjGal_mul_frob {a : AutChar D.E} {e : NumberField.InfinitePlace D
   let coeff : FinPlace D.E → ℂ := heckeCoeff (ha.toAlgebraic k j).val.1 ∅
   -- In the product of the values at `star x.place` and `x.place` the factors from `a.baseChange`
   -- and `υ` cancel.
-  have value_mul : coeff (star x.place) * coeff x.place = (x.place.q : ℂ) ^ (k - 2 * j) := by
-    have bc_star : a.baseChange.atUniformizer (star x.place) =
-      (a.baseChange.atUniformizer x.place)⁻¹ := atUniformizer_star hψ hψ_star
-    have value (v : FinPlace D.E) :
-        coeff v = a.baseChange.atUniformizer v * (υ.atUniformizer v ^ k)⁻¹ *
-          (√v.q : ℂ) ^ (k - 2 * j) := by
-      simp [coeff, HeckeChar.atUniformizer, heckeCoeff, toAlgebraic]
-    have bc_ne : a.baseChange.atUniformizer x.place ≠ 0 := Units.ne_zero _
-    have υ_cancel : υ.atUniformizer (star x.place) * υ.atUniformizer x.place = 1 := by
-      rw [mul_comm, upsilon_atUniformizer_mul_star]
-    simp [value, bc_star, υ_cancel, field, sq, ← mul_zpow, ← Complex.ofReal_mul]
+  have value_mul : coeff (star x.place) * coeff x.place = (x.place.q : ℂ) ^ (k - 2 * j) :=
+    heckeCoeff_toAlgebraic_star_mul ha k j hψ hψ_star
   have cyc_eq : (cyclotomicCharIn (PadicAlgCl ℓ) Ω ℓ x.frob).val =
       (x.place.q : PadicAlgCl ℓ)⁻¹ := by
     simp [← cyclotomicInv_frob x hℓ, cyclotomicInv]
@@ -251,14 +183,6 @@ For the level places L = `D.levelPlaces ϑ`, the chosen places of L are chosen i
 `New.Data.IsChosen`, lie above p₀ or p₁ and are outside the modulus of ϑ.
 -/
 
-/-- The tame part of a tame character `ϑ` is trivial at every chosen place
-(`New.Data.IsChosen`). -/
-lemma New.Data.TameChar.tamePart_eq_one_of_isChosen {P : Parameters} {D : Data P} (ϑ : D.TameChar)
-    {v : FinPlace D.E} (hv : D.IsChosen v) : ϑ.tamePart v = 1 := by
-  refine ϑ.tamePart_eq_one v fun hQ ↦ ?_
-  -- The places of the modulus `ϑ.Q` are not chosen.
-  obtain ⟨-, h_not_chosen, -⟩ := D.normQ_mem_and_notMem_of_mem_Q ϑ (.inl hQ)
-  exact h_not_chosen hv
 
 /-- Each chosen place of the level places `D.levelPlaces ϑ` is chosen in the sense of
 `New.Data.IsChosen`. -/
@@ -294,23 +218,13 @@ section RowColumnDefs
 
 open Fintype GaloisRep Set
 
-variable {ℓ : ℕ} [ThePrime ℓ] {P : Parameters} {D : Data P} [PadicIso ℓ]
-  {n : Type} [Fintype n] [DecidableEq n]
+variable {ℓ : ℕ} [ThePrime ℓ] {P : Parameters} {D : Data P}
+
+section
+
+variable {n : Type} [Fintype n] [DecidableEq n]
   (t : ℕ) (J : (D.E →+* ℂ) → Multiset ℤ) (ψ : AbsGal D →* PadicAlgCl ℓ) (S : Set (FinPlace D.E))
   (R : GalRep ℓ D.E n)
-
-/-- `R` is continuous, has non-degenerate trace form, and is conjugate self-dual up to twist,
-`R^c ≅ R^∨(1 − t)`. Self-duality is stated on traces: `tr R(g^c) = cyc(g)^{1−t} tr R(g⁻¹)` for all
-`g`, where `t = 0` is read as `t = 1`. -/
-structure IsConjSelfDual : Prop where
-  /-- `R` is continuous. -/
-  continuous : Continuous R
-  /-- The trace form on the span of the image of `R` is non-degenerate. -/
-  nondeg : IsTraceNondeg R
-  /-- Conjugate self-duality on traces: `tr R(g^c) = cyc(g)^{1 - t} tr R(g⁻¹)`, where
-  `cyclotomicInv` is the inverse of the cyclotomic character `cyc`; `t = 0` is read as `t = 1`. -/
-  trace_conj (g : Gal(Ω/D.E)) :
-      (R (conjGal g)).val.trace = cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ (t - 1) * (R g⁻¹).val.trace
 
 variable (ℓ D) in
 /-- The negligible number `e'_ℓ = (4 f + 3) r v_ℓ(D.chosenGroupOrder) + 2 ^ (-ℓ)` that bounds the
@@ -326,7 +240,7 @@ condition singles out one cocycle in each class when `ρ γ - 1` is invertible. 
 noncomputable def selmerCocycles {O : CoeffRing ℓ} (ρ : AbsGal D →* Matrix n n O)
     (Q : Finset (FinPlace D.E)) (m : ℕ)
     (γ : AbsGal D) : Submodule O (AbsGal D → n → QuotSpan (ℓ ^ m : ↑O)) :=
-  selmerModule ρ (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q) (crysRelations ρ)
+  selmerModule ρ (placesAboveEllM D ℓ ∪ .conjClosure Q) (crysRelations ρ)
     (QuotSpan (ℓ ^ m : ↑O)) ⊓ (LinearMap.proj γ).ker
 
 section SelmerLength
@@ -349,7 +263,6 @@ structure IsTwistedLattice {O : CoeffRing ℓ} (u : AbsGal D →* Matrix n n O) 
   mem_inertiaAbove : γ ∈ inertiaAbove (placesDividing D.E ℓ)ᶜ
 
 variable {ψ R γ} in
-omit [PadicIso ℓ] in
 /-- The cyclotomic character is `1` at `γ`, which lies in inertia at a place not above `ℓ`. -/
 lemma IsTwistedLattice.cyclotomicChar_eq_one {O : CoeffRing ℓ} {u : AbsGal D →* Matrix n n O}
     {ψ' : AbsGal D →* O} {ζ' : ↑O} (h : IsTwistedLattice ψ R γ u ψ' ζ') :
@@ -368,16 +281,16 @@ end SelmerLength
 /-- The length of the Selmer group of a lattice `ρ` with coefficients in `Frac(O) / O`: the
 continuous cocycles that are unramified off `ℓ p₀ p₁`, `Q` and `Q̄`, lie in `H¹_f` above `ℓ` and
 vanish at `γ`. -/
-noncomputable def crystallineSelmerLength {n : Type} [Fintype n] [DecidableEq n] {O : CoeffRing ℓ}
+noncomputable def crystallineSelmerLength {O : CoeffRing ℓ}
     (ρ : AbsGal D →* Matrix n n O) (Q : Finset (FinPlace D.E)) (γ : AbsGal D) : ℕ∞ :=
-  divisibleSelmerLength ρ (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)
+  divisibleSelmerLength ρ (placesAboveEllM D ℓ ∪ .conjClosure Q)
     (crysRelations ρ ∪ {Finsupp.single γ 1})
 
 /-- Over all large coefficient rings `O` there are models `u` and `ψ'` of `R` and `ψ` such that `γ`
 acts on the twisted lattice `ψ' u` by a scalar `ζ'` (see `IsTwistedLattice`) and the
 Selmer group of `ψ' u` with coefficients in `Frac(O) / O` has length at most `sel`, normalised by
 `len O / ℓ = 1`. -/
-def HasDivisibleSelmerLengthLe {n : Type} [Fintype n] [DecidableEq n]
+def HasDivisibleSelmerLengthLe
     (ψ : AbsGal D →* PadicAlgCl ℓ) (R : GalRep ℓ D.E n) (Q : Finset (FinPlace D.E)) (γ : AbsGal D)
     (sel : ENNReal) : Prop :=
   ∀ᶠ O : CoeffRing ℓ in Filter.atTop,
@@ -385,19 +298,18 @@ def HasDivisibleSelmerLengthLe {n : Type} [Fintype n] [DecidableEq n]
       IsTwistedLattice ψ R γ u ψ' ζ' ∧
       O.normLength (crystallineSelmerLength (twistRep (.id O) ψ' u) Q γ) ≤ sel
 
-omit [PadicIso ℓ] in
 /-- Let `ρ` be a matrix representation over `O` of the absolute Galois group of `E = D.E`, `Q` a
 finite set of places of `E` and `γ` an element of the Galois group. Consider the locally constant
 cocycles for `ρ` that are unramified at the places prime to `ℓ p₀ p₁` and outside `Q` and `Q̄`, obey
 the relations of the crystalline cocycles above `ℓ` (`crysRelations ρ`) and vanish at `γ`. The
 module of those with coefficients in `O / ℓ ^ M` (`selmerCocycles`) is at most as long as the module
 of those with coefficients in `Frac(O) / O`, whose length is `crystallineSelmerLength`. -/
-lemma length_selmerCocycles_le_crystallineSelmerLength {n : Type} [Fintype n] [DecidableEq n]
+lemma length_selmerCocycles_le_crystallineSelmerLength
     {O : CoeffRing ℓ} (ρ : AbsGal D →* Matrix n n O) (Q : Finset (FinPlace D.E)) (M : ℕ)
     (γ : AbsGal D) :
     Module.length O (selmerCocycles ρ Q M γ) ≤ crystallineSelmerLength ρ Q γ := by
   have h_sub : selmerCocycles ρ Q M γ ≤
-      selmerModule ρ (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)
+      selmerModule ρ (placesAboveEllM D ℓ ∪ .conjClosure Q)
         (crysRelations ρ ∪ {Finsupp.single γ 1}) (QuotSpan (ℓ ^ M : ↑O)) := by
     rintro z ⟨⟨hz_obey, hz_const⟩, hzγ⟩
     refine ⟨mem_obeying.2 ?_, hz_const⟩
@@ -405,35 +317,28 @@ lemma length_selmerCocycles_le_crystallineSelmerLength {n : Type} [Fintype n] [D
     exact ⟨mem_obeying.1 hz_obey, by simpa using hzγ⟩
   exact (length_mono h_sub).trans (length_le_divisibleSelmerLength (NeZero.ne _))
 
-omit [PadicIso ℓ] in
 /-- A bound for the Selmer group with divisible coefficients comes with a twisted lattice. -/
-lemma HasDivisibleSelmerLengthLe.hasTwistedLattice {n : Type} [Fintype n] [DecidableEq n]
+lemma HasDivisibleSelmerLengthLe.hasTwistedLattice
     {ψ : AbsGal D →* PadicAlgCl ℓ} {R : GalRep ℓ D.E n} {Q : Finset (FinPlace D.E)} {γ : AbsGal D}
     {sel : ENNReal} (h : HasDivisibleSelmerLengthLe ψ R Q γ sel) :
     HasTwistedLattice ψ R γ :=
   Filter.Eventually.mono h fun _ ⟨u, ψ', ζ', h_lattice, _⟩ ↦ ⟨u, ψ', ζ', h_lattice⟩
 
-omit [PadicIso ℓ] in
 /-- A bound for the Selmer group with divisible coefficients holds for every larger bound. -/
-lemma HasDivisibleSelmerLengthLe.mono {n : Type} [Fintype n] [DecidableEq n]
+lemma HasDivisibleSelmerLengthLe.mono
     {ψ : AbsGal D →* PadicAlgCl ℓ} {R : GalRep ℓ D.E n} {Q : Finset (FinPlace D.E)} {γ : AbsGal D}
     {sel sel' : ENNReal} (h : HasDivisibleSelmerLengthLe ψ R Q γ sel)
     (h_le : sel ≤ sel') : HasDivisibleSelmerLengthLe ψ R Q γ sel' :=
   Filter.Eventually.mono h fun _ ⟨u, ψ', ζ', h_lattice, h_len⟩ ↦
     ⟨u, ψ', ζ', h_lattice, h_len.trans h_le⟩
 
-variable (D)
+end
 
-/-- A conjugate self-dual representation of level `S`: `R` satisfies `IsConjSelfDual`, and three
-local conditions hold at every place `v` that is outside `S` or divides `ℓ p₀ p₁`. -/
-structure IsConjSelfDualOfLevel : Prop extends IsConjSelfDual t R where
-  /-- At every place `v` off `S` or above `ℓ p₀ p₁`, and every `A` over `v`: `R` is trivial on
-  inertia near `1` (potentially crystalline above `ℓ`), has jumps `J` (`HasJumpsAt R A J`, read
-  through the isomorphism fixed by the instance `New.PadicIso ℓ`), and is unramified (crystalline
-  above `ℓ`) if `v` is prime to `p₀ p₁`. -/
-  local_conditions : ∀ v ∉ S \ (placesDividing D.E ℓ ∪ placesAboveM D), ∀ ⦃A : ClosurePlace⦄,
-    IsPlaceOver A v →
-    IsFiniteTypeAt R A ∧ HasJumpsAt R A J ∧ (v ∉ placesAboveM D → GaloisRep.IsGoodAt R A)
+variable [PadicIso ℓ] {n : Type} [Fintype n] [DecidableEq n]
+  (t : ℕ) (J : (D.E →+* ℂ) → Multiset ℤ) (ψ : AbsGal D →* PadicAlgCl ℓ) (S : Set (FinPlace D.E))
+  (R : GalRep ℓ D.E n)
+
+variable (D)
 
 /-- A main summand: a conjugate self-dual representation of empty level whose jumps satisfy
 `IsMainSummandWeights`, with four more conditions. At the places above `p₀ p₁` prime to `ℓ`, a power
@@ -500,7 +405,7 @@ section AptTupleDefs
 open Polynomial Fintype Set GaloisRep AlgHeckeChar AutChar
 
 variable {ℓ : ℕ} [ThePrime ℓ] {P : Parameters} {D : Data P} [PadicIso ℓ] {r n : Type}
-  {m : Type} [Fintype r] [DecidableEq r] [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m]
+  {m : Type} [Fintype r] [DecidableEq r] [Fintype n] [Fintype m] [DecidableEq m]
 
 /-! ### The normalising character -/
 
@@ -510,7 +415,6 @@ normalises the representations attached to forms on `V`, which has dimension `ca
 abbrev normalizingAvatar (O : DescentPair D.E r n) : Gal(Ω/D.E) →* (PadicAlgCl ℓ)ˣ :=
   ((HasWeight.inv (μ := O.charW)).toAlgebraic (-card r) 0).avatar
 
-omit [DecidableEq n] in
 /-- The value of the normalising character `New.Selmer.normalizingAvatar O` at `s` when `s⁻¹` fixes
 a place `A` over `w ∤ ℓ` and acts there as the `d`-th power of Frobenius: it is the `d`-th power of
 the image under the fixed isomorphism `ιℓ` of the inverse of `O.charW.frobValue r w`, the value at a
@@ -532,7 +436,9 @@ lemma normalizingAvatar_eq_of_isFrob_inv {O : DescentPair D.E r n} {w : FinPlace
   have h_unr : CharUnramifiedAt θ.val.1 w :=
     HasWeight.charUnramifiedAt_toAlgebraic (by simp) (by simp) _ _
   rw [avatar_localArtin _ hA (.inl hℓ) h_art, h_unr.apply_locIdele_eq_zpow z, hz]
-  simp [θ, ← h_unif]
+  simp [← h_unif]
+
+variable [DecidableEq n]
 
 variable (O : DescentPair D.E r n) (k : ℕ) (J : (D.E →+* ℂ) → Multiset ℤ)
   (c : ∀ i : O.ChosenIndex, (ResField (O.chosenPlace i))[X]) (S : Set (FinPlace D.E))
@@ -627,8 +533,8 @@ residue fields at the places `O.chosenPlace i`. Only `New.Selmer.IsLiftSetting.c
 * `New.Selmer.IsLiftSetting.isSymmetric_typeProjection`,
   `New.Selmer.IsLiftSetting.typeProjection_eq_self_of_mem_range`,
   `New.Selmer.IsLiftSetting.range_typeProjection_mem_invtSubmodule`: the idempotent
-  `typeProjection O c` is self-adjoint and fixes its range. Its range is stable under the Hecke
-  polynomials `O.heckePolyOnForms` off the level.
+  `typeProjection O c` is self-adjoint and fixes its range. Its range is Hecke-stable
+  (`New.DescentPair.IsHeckeStable`).
 -/
 
 section AptTuples
@@ -640,20 +546,22 @@ variable {P : Parameters} {D : Data P}
 
 section Labels
 
+namespace IsLiftSetting
+
 variable {O : DescentPair D.E r n}
   {c : (i : O.ChosenIndex) → Polynomial (ResField (O.chosenPlace i))} {ϑ : D.Twist}
 
 /-- If the labels `c` form a lift setting for the twist `ϑ` (`New.Selmer.IsLiftSetting`), the
 dimension `card n` of the space `V` of the descent pair is at most twice the rank
 `D.n D.m = D.k + D.m * (D.t + 1)`. -/
-lemma IsLiftSetting.card_le (hc : IsLiftSetting O c ϑ) : card n ≤ 2 * D.n D.m := by
+lemma card_le (hc : IsLiftSetting O c ϑ) : card n ≤ 2 * D.n D.m := by
   -- `card n ≤ D.r + D.t` with `D.t = 5 * D.r`, while `D.n D.m ≥ D.m * D.t ≥ 10000 * D.t`.
   have h_card : card n ≤ D.r + D.t := by grind [hc.rank_le]
   grind [Data.n, mul_le_mul_left D.ten_thousand_le_m D.t]
 
 /-- If the labels `c` form a lift setting for the twist `ϑ` (`New.Selmer.IsLiftSetting`), every
 place `O.chosenPlace i` of the descent pair is chosen in the sense of `New.Data.IsChosen`. -/
-lemma IsLiftSetting.isChosen_chosenPlace (hc : IsLiftSetting O c ϑ) (i : O.ChosenIndex) :
+lemma isChosen_chosenPlace (hc : IsLiftSetting O c ϑ) (i : O.ChosenIndex) :
     D.IsChosen (O.chosenPlace i) := by
   obtain ⟨j, hj⟩ : O.chosenPlace i ∈ Set.range (D.levelPlaces ϑ).chosenPlace := by
     rw [← hc.toLevelPlaces_eq]
@@ -663,28 +571,25 @@ lemma IsLiftSetting.isChosen_chosenPlace (hc : IsLiftSetting O c ϑ) (i : O.Chos
 open scoped Classical in
 /-- The idempotent `typeProjection O c`, by which the tuple of labels `c` acts on the forms on the
 space `V` of the descent pair `O`, is self-adjoint. -/
-lemma IsLiftSetting.isSymmetric_typeProjection [DecidableEq n] : (typeProjection O c).IsSymmetric :=
+lemma isSymmetric_typeProjection [DecidableEq n] : (typeProjection O c).IsSymmetric :=
   O.innerAt_groupAlgAction (isCentralProj_tupleIdem c) _
 
 open scoped Classical in
 /-- The idempotent `typeProjection O c` fixes every form `y` in its range. -/
-lemma IsLiftSetting.typeProjection_eq_self_of_mem_range [DecidableEq n] {y : O.FormV}
+lemma typeProjection_eq_self_of_mem_range [DecidableEq n] {y : O.FormV}
     (hy : y ∈ (typeProjection O c).range) : typeProjection O c y = y :=
   (LinearMap.IsIdempotentElem.mem_range_iff ((isCentralProj_tupleIdem c).1.map _)).1 hy
 
-end Labels
-
 /-- Let `c` be a tuple of polynomials over the residue fields at the chosen places of the descent
 pair `O`, and `typeProjection O c` the idempotent by which the tensor product of their label
-idempotents (`New.tupleIdem`) acts on the forms on `V`. Let `w` be a split place such that neither
-`w` nor its conjugate is among the places of `O`. For every complex number `x`, the range of
-`typeProjection O c` is stable under the Hecke polynomial at `w` evaluated at `x`, the operator
-`∑_{i ≤ card n} (-x) ^ i q ^ (i (i - 1) / 2) T_{w,i}`, with `q` the norm of `w` and `T_{w,i}` the
-Hecke operators at `w`. -/
-lemma IsLiftSetting.range_typeProjection_mem_invtSubmodule {O : DescentPair D.E r n}
-    {c : (i : O.ChosenIndex) → Polynomial (ResField (O.chosenPlace i))} [DecidableEq n]
-    {w : FinPlace D.E} (hw : star w ≠ w) (hw_places : w ∉ O.places.conjClosure) (x : ℂ) :
-    (typeProjection O c).range ∈ (O.heckePolyOnForms hw hw_places x).invtSubmodule := by
+idempotents (`New.tupleIdem`) acts on the forms on `V`. The range of `typeProjection O c` is
+Hecke-stable (`New.DescentPair.IsHeckeStable`): at every split place `w` such that neither `w` nor
+its conjugate is among the places of `O`, and for every complex number `x`, it is stable under the
+Hecke polynomial `∑_{i ≤ card n} (-x) ^ i q ^ (i (i - 1) / 2) T_{w,i}`, with `q` the norm of `w` and
+`T_{w,i}` the Hecke operators at `w`. -/
+lemma range_typeProjection_mem_invtSubmodule [DecidableEq n] :
+    O.IsHeckeStable (typeProjection O c).range := by
+  intro w hw hw_places x
   -- It suffices that the action of each group element `g` on forms commutes with the Hecke
   -- polynomial. Up to a scalar it is translation by an element that is trivial at `w` and `star w`;
   -- this commutes with the translations by elements `u` supported there, which is enough by
@@ -699,6 +604,10 @@ lemma IsLiftSetting.range_typeProjection_mem_invtSubmodule {O : DescentPair D.E 
   refine (map_smul ..).trans (congrArg _ (map_heckePolyOp (algFormRep _ _ _) x fun u hu ↦ ?_).symm)
   rw [← mul_apply_eq_comp, ← (h_comm u hu).map, mul_apply_eq_comp]
 
+end IsLiftSetting
+
+end Labels
+
 /-- Infinitely many places of `E` are split and are, with their conjugates, outside the places of
 the descent pair `O`. -/
 lemma frequently_isSplit_notMem_places (O : DescentPair D.E r n) :
@@ -706,8 +615,8 @@ lemma frequently_isSplit_notMem_places (O : DescentPair D.E r n) :
   classical
   -- Places of prime norm are split and infinite in number; finitely many lie in
   -- `O.places.conjClosure`.
-  exact frequently_prime_q.mp ((eventually_notMem_star_notMem 1 O.places.toFinset).mono
-    fun w h_off h_prime ↦ ⟨isSplit_of_q_prime h_prime, by grind⟩)
+  exact frequently_prime_q.mp (O.places.toFinite.conjClosure.eventually_cofinite_notMem.mono
+    fun w hw hq ↦ ⟨isSplit_of_q_prime hq, hw⟩)
 
 end AptTuples
 

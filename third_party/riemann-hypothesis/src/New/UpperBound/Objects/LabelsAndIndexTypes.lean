@@ -1,5 +1,6 @@
 module
 
+public import TauCeti.FieldTheory.Finite.PrimitivePolynomial.Basic
 public import Lib.LocalGL.Green.LabelCharacters
 public import New.Reduction.Data.LevelAndTwists
 import Lib.General.NumberTheory.FrobeniusOrbits
@@ -30,6 +31,7 @@ X_j, Y_j and W_j.
   `l ≠ 0`, `χ ^ q₂ = 1`.
 
 Notions from other files:
+* `New.BlockIndex` and `New.blockNumber` are defined in `Lib.General.Groups.BesselGroups`.
 * `New.Data`: the data D, with m lifts, block size t and ranks k, n_j = k + j (t + 1) and
   r = k + m − 1; s is its parameter `D.towerExp`, and q₂ = q₂(s) the integer `New.Parameters.q₂`.
 * `New.Data.ChosenPlace`: the chosen places above the level prime p_i (i = 0, 1), the finite places
@@ -55,31 +57,47 @@ variable {k : Type*} [Field k] [Finite k] {c : k[X]} {r : ℕ}
 root of order `|k| ^ r - 1`, that is, a root that generates the units of the field with `|k| ^ r`
 elements. -/
 def IsPrimitivePolynomial (r : ℕ) (c : k[X]) : Prop :=
-  IsLabel r c ∧ Irreducible c ∧
-    ∃ ξ : AlgebraicClosure k, c.aeval ξ = 0 ∧ IsPrimitiveRoot ξ (Nat.card k ^ r - 1)
+  IsLabel r c ∧ c.IsPrimitivePolynomial
+
+namespace IsPrimitivePolynomial
+
+omit [Finite k] in
+/-- The degree recorded by a primitive label is the natural degree of its polynomial. -/
+lemma natDegree_eq (hc : IsPrimitivePolynomial r c) : c.natDegree = r := hc.1.2.2.1
+
+omit [Finite k] in
+/-- A primitive label of degree `r` has a root of order `|k| ^ r - 1` in the algebraic closure. -/
+lemma exists_primitiveRoot (hc : IsPrimitivePolynomial r c) :
+    ∃ ξ : AlgebraicClosure k, c.aeval ξ = 0 ∧ IsPrimitiveRoot ξ (Nat.card k ^ r - 1) := by
+  obtain ⟨ξ, hξ⟩ := IsAlgClosed.exists_aeval_eq_zero (AlgebraicClosure k) c
+    (degree_pos_of_irreducible hc.2.irreducible).ne'
+  refine ⟨ξ, hξ, IsPrimitiveRoot.iff_orderOf.mpr ?_⟩
+  simpa only [hc.natDegree_eq] using
+    ((Polynomial.isPrimitivePolynomial_iff_orderOf_eq hξ).1 hc.2).2.2
 
 /-- If there is a primitive polynomial of degree `r` over `k`, then `|k| ^ r ≥ 2`. -/
-lemma IsPrimitivePolynomial.two_le_card_pow (hc : IsPrimitivePolynomial r c) :
+lemma two_le_card_pow (hc : IsPrimitivePolynomial r c) :
     2 ≤ Nat.card k ^ r := by
-  obtain ⟨⟨-, -, h_deg, h_coeff⟩, h_irr, ξ, h_root, -⟩ := hc
-  obtain ⟨-, h_two_le⟩ := root_pow_card_pow_pred_eq_one h_irr h_coeff h_root
-  rwa [h_deg] at h_two_le
+  rw [← hc.natDegree_eq]
+  exact one_lt_pow₀ Finite.one_lt_card
+    (natDegree_pos_iff_degree_pos.mpr (degree_pos_of_irreducible hc.2.irreducible)).ne'
 
 /-- Let `k` be a finite field and `c : k[X]` a primitive polynomial of degree `r`: a monic
 irreducible polynomial of degree `r` with `c(0) ≠ 0` that has a root of order `|k| ^ r - 1` in the
 algebraic closure of `k`. If `M ^ 2` divides `|k| - 1` and `a` is an `M`-th root of unity of `k`,
 then `c.scaleRoots a`, whose roots are those of `c` multiplied by `a`, is again a primitive
 polynomial of degree `r`. -/
-lemma IsPrimitivePolynomial.scaleRoots {c : k[X]} (a : kˣ) {r M : ℕ} (ha : (a : k) ^ M = 1)
+lemma scaleRoots (a : kˣ) {M : ℕ} (ha : (a : k) ^ M = 1)
     (hM : M ^ 2 ∣ Nat.card k - 1) (hc : IsPrimitivePolynomial r c) :
     IsPrimitivePolynomial r (c.scaleRoots a) := by
   have h_two_le : 2 ≤ Nat.card k ^ r := hc.two_le_card_pow
-  obtain ⟨h_label, h_irr, ξ, h_root, h_prim⟩ := hc
+  obtain ⟨ξ, h_root, h_prim⟩ := hc.exists_primitiveRoot
   set b : AlgebraicClosure k := algebraMap k (AlgebraicClosure k) a with hb
-  refine ⟨h_label.scaleRoots a, h_irr.map (scaleRootsEquiv a),
-    b * ξ, scaleRoots_aeval_eq_zero h_root, ?_⟩
+  have h_root' : (c.scaleRoots (a : k)).aeval (b * ξ) = 0 := scaleRoots_aeval_eq_zero h_root
+  refine ⟨hc.1.scaleRoots a, (Polynomial.isPrimitivePolynomial_iff_orderOf_eq h_root').2
+    ⟨(monic_scaleRoots_iff _).2 hc.2.monic, hc.2.irreducible.map (scaleRootsEquiv a), ?_⟩⟩
   -- It remains to see that the root `a ξ` has the order `|k| ^ r - 1` of `ξ`.
-  rw [h_prim.eq_orderOf, IsPrimitiveRoot.iff_orderOf]
+  rw [natDegree_scaleRoots, hc.natDegree_eq, h_prim.eq_orderOf]
   refine (Commute.all _ ξ).orderOf_mul_eq_right_of_forall_prime_mul_dvd
     (h_prim.isOfFinOrder (Nat.sub_ne_zero_of_lt h_two_le)) fun p _ hp ↦ ?_
   -- A prime `p` dividing `ord a` has `p * ord a ∣ (ord a) ^ 2 ∣ M ^ 2 ∣ |k| - 1 ∣ ord ξ`.
@@ -91,21 +109,20 @@ lemma IsPrimitivePolynomial.scaleRoots {c : k[X]} (a : kˣ) {r M : ℕ} (ha : (a
 
 /-- With `q = |k|`, the product of the roots of a primitive polynomial of degree `r` is
 `ξ ^ (1 + q + ⋯ + q ^ (r - 1))` for each root `ξ`. -/
-lemma IsPrimitivePolynomial.pow_geom_sum_eq_prod_aroots (hc : IsPrimitivePolynomial r c)
+lemma pow_geom_sum_eq_prod_aroots (hc : IsPrimitivePolynomial r c)
     {ξ : AlgebraicClosure k} (hξ : c.aeval ξ = 0) :
     ξ ^ ∑ i ∈ range r, Nat.card k ^ i = (c.aroots (AlgebraicClosure k)).prod := by
   -- The roots of `c` are the conjugates `ξ ^ q ^ i` for `i < r`.
-  obtain ⟨⟨-, -, h_deg, -⟩, h_irr, -⟩ := hc
-  rw [aroots_eq_frobenius_orbit h_irr hξ, h_deg, ← prod_pow_eq_pow_sum, prod_eq_multiset_prod,
-    range_val]
+  rw [aroots_eq_frobenius_orbit hc.2.irreducible hξ, hc.natDegree_eq, ← prod_pow_eq_pow_sum,
+    prod_eq_multiset_prod, range_val]
 
 /-- The norm of a generator is a generator: the product of the roots of a primitive polynomial has
 order `|k| - 1`. -/
-lemma IsPrimitivePolynomial.isPrimitiveRoot_prod_aroots (hc : IsPrimitivePolynomial r c) :
+lemma isPrimitiveRoot_prod_aroots (hc : IsPrimitivePolynomial r c) :
     IsPrimitiveRoot (c.aroots (AlgebraicClosure k)).prod (Nat.card k - 1) := by
   -- With `q = |k|`, the product is `ξ ^ e` for a root `ξ` of order `q ^ r - 1` and the
   -- geometric sum `e`, and `e * (q - 1) = q ^ r - 1`.
-  obtain ⟨-, -, ξ, hξ, h_prim⟩ := id hc
+  obtain ⟨ξ, hξ, h_prim⟩ := hc.exists_primitiveRoot
   rw [← hc.pow_geom_sum_eq_prod_aroots hξ]
   exact h_prim.pow (Nat.sub_pos_of_lt hc.two_le_card_pow)
     (geom_sum_mul_of_one_le Nat.card_pos r).symm
@@ -113,12 +130,14 @@ lemma IsPrimitivePolynomial.isPrimitiveRoot_prod_aroots (hc : IsPrimitivePolynom
 /-- The product of the roots of a primitive polynomial has order `|k| - 1`, and it is one and the
 same power of every root. This power is the norm from the field with `|k| ^ r` elements to `k`; see
 `New.IsPrimitivePolynomial.pow_geom_sum_eq_prod_aroots` for the exponent. -/
-lemma IsPrimitivePolynomial.isPrimitiveRoot_prod_aroots_and_exists_pow_eq
+lemma isPrimitiveRoot_prod_aroots_and_exists_pow_eq
     (hc : IsPrimitivePolynomial r c) :
     IsPrimitiveRoot (c.aroots (AlgebraicClosure k)).prod (Nat.card k - 1) ∧
     ∃ e : ℕ, ∀ ξ ∈ c.aroots (AlgebraicClosure k), ξ ^ e = (c.aroots (AlgebraicClosure k)).prod :=
   ⟨hc.isPrimitiveRoot_prod_aroots, ∑ i ∈ range r, Nat.card k ^ i,
     fun _ hξ ↦ hc.pow_geom_sum_eq_prod_aroots (mem_aroots.1 hξ).2⟩
+
+end IsPrimitivePolynomial
 
 /-- The polynomial `c` is an allowed polynomial: a label of degree `r` over `k` that has no root `x`
 in `k` with `x ^ M = 1`. -/
@@ -126,6 +145,8 @@ def IsAllowedPolynomial (M r : ℕ) (c : k[X]) : Prop :=
   IsLabel r c ∧ ∀ x : k, x ^ M = 1 → ¬c.IsRoot x
 
 omit [Finite k] in
+/-- If `c` is an allowed polynomial for `r` (`IsAllowedPolynomial M r c`),
+then `c` is a label: `IsLabel r c`. -/
 lemma IsAllowedPolynomial.isLabel {M : ℕ} (hc : IsAllowedPolynomial M r c) : IsLabel r c := hc.1
 
 omit [Finite k] in
@@ -156,7 +177,7 @@ lemma mem_goodTuples {M r : ℕ} {c : ∀ w : ι, (k w)[X]} :
   refine mem_filter.trans <| and_iff_right_of_imp fun ⟨h_allowed, _⟩ ↦
     Fintype.mem_piFinset.2 fun w ↦ ?_
   obtain ⟨h_monic, -, h_deg, -⟩ := (h_allowed w).isLabel
-  simp [monicsOfDegree, h_monic, h_deg]
+  exact TauCeti.Polynomial.mem_monicsOfDegree.2 ⟨h_monic, h_deg⟩
 
 end
 
@@ -178,12 +199,6 @@ variable {S T α : Type}
 
 /-! ### A block followed by j equal blocks -/
 
-/-- The disjoint union of S and j copies of T, the index type of Y_j. -/
-@[instance_reducible]
-def BlockIndex (S T : Type) : ℕ → Type
-  | 0 => S
-  | j + 1 => BlockIndex S T j ⊕ T
-
 /-- The inclusion of the first block S into the union of S and j copies of T. -/
 def BlockIndex.firstBlock : ∀ j : ℕ, S ↪ BlockIndex S T j
   | 0 => Function.Embedding.refl S
@@ -191,7 +206,7 @@ def BlockIndex.firstBlock : ∀ j : ℕ, S ↪ BlockIndex S T j
 
 /-- If `S` is in bijection with `α`, then `BlockIndex S T j` is in bijection with
 `α ⊕ Fin j × T`. -/
-lemma BlockIndex.nonempty_equiv_sum {S T α : Type} (ν : S ≃ α) (j : ℕ) :
+lemma BlockIndex.nonempty_equiv_sum (ν : S ≃ α) (j : ℕ) :
     Nonempty (BlockIndex S T j ≃ α ⊕ Fin j × T) := by
   induction j with
   | zero => exact ⟨ν.trans (Equiv.sumEmpty α (Fin 0 × T)).symm⟩
@@ -215,22 +230,9 @@ def BlockIndex.equivSum (ν : S ≃ α) : (j : ℕ) → BlockIndex S T j ≃ α 
   | 0 => ν.trans (Equiv.sumEmpty α (Fin 0 × T)).symm
   | j + 1 => (nonempty_equiv_sum ν (j + 1)).some
 
-variable [Fintype S] [Fintype T]
-
-/-- The index type `BlockIndex S T j` is finite. -/
-instance instFintypeBlockIndex : ∀ j : ℕ, Fintype (BlockIndex S T j)
-  | 0 => ‹Fintype S›
-  | j + 1 => @instFintypeSum (BlockIndex S T j) T (instFintypeBlockIndex j) ‹Fintype T›
-
-/-- Equality in `BlockIndex S T j` is decidable if it is in `S` and `T`, by recursion on `j`. -/
-instance decEqBlockIndex [DecidableEq S] [DecidableEq T] :
-    ∀ j : ℕ, DecidableEq (BlockIndex S T j)
-  | 0 => ‹DecidableEq S›
-  | j + 1 => @instDecidableEqSum (BlockIndex S T j) T (decEqBlockIndex j) ‹DecidableEq T›
-
 /-- The union of `S` and `j` copies of `T` has `|S| + j |T|` elements. -/
 @[simp]
-lemma BlockIndex.card {S T : Type} [Fintype S] [Fintype T] (j : ℕ) :
+lemma BlockIndex.card [Fintype S] [Fintype T] (j : ℕ) :
     card (BlockIndex S T j) = card S + j * card T := by
   simp [card_congr (equivSum (.refl S) j)]
 

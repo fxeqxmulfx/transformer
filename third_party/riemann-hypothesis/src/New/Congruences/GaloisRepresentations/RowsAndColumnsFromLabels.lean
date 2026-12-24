@@ -6,7 +6,7 @@ import Mathlib.Data.Rat.Cast.OfScientific
 public import New.Congruences.Selmer.AuxiliaryPrimes
 public import New.Congruences.GaloisRepresentations.SelmerHypotheses
 import Lib.GaloisRep.Pseudocharacter.Pseudorepresentations
-import Lib.General.LinearAlgebra.Eigenvalues
+import TauCeti.LinearAlgebra.Matrix.Charpoly.Roots
 import Lib.General.NumberTheory.FrobeniusOrbits
 import Lib.PadicComparison.ToricTower
 import New.Congruences.GaloisRepresentations.AttachedRepresentations
@@ -80,13 +80,34 @@ lemma norm_pow_sub_pow_eq_one {x : PadicAlgCl ℓ} (hx : IsOfFinOrder x) (a b : 
     rw [← pow_mul, ← h_ord, pow_right_comm, pow_orderOf_eq_one, one_pow]
   let z : NormedField.valuation.integer := ⟨x, hx.norm_eq_one.le⟩
   refine le_antisymm (z ^ a - z ^ b).prop ?_
-  calc 1 ≤ ‖(k : PadicAlgCl ℓ)‖ := by
-        simpa only [← Padic.norm_natCast_lt_one_iff, ← PadicAlgCl.norm_extends, map_natCast,
-          not_lt] using hk
+  calc 1 = ‖(k : PadicAlgCl ℓ)‖ :=
+        ((Nat.Prime.coprime_iff_not_dvd out).2 hk).norm_natCast_eq_one _ |>.symm
     _ ≤ ‖(x ^ a) ^ ℓ ^ u - (x ^ b) ^ ℓ ^ u‖ :=
       norm_natCast_le_norm_sub_of_pow_eq_one (h_root a) (h_root b) (h_ne u)
     _ ≤ ‖x ^ a - x ^ b‖ :=
       (Valuation.integer.integers _).le_of_dvd (sub_dvd_pow_sub_pow (z ^ a) (z ^ b) _)
+
+/-- If the product of linear factors with roots `μ` kills `Z`, and each root of `μ` is not `1`
+and has order dividing `D.levelPrime i ^ d - 1`, then every root `x` of `Z.charpoly` satisfies
+`ellVal (x - 1) ≤ padicValNat ℓ D.chosenGroupOrder`. -/
+private lemma ellVal_sub_one_le_of_mem_roots_charpoly {i : Fin 2}
+    {μ : Multiset (PadicAlgCl ℓ)}
+    (hμ : ∀ y ∈ μ, y ≠ 1 ∧ ∃ d ∈ Set.Icc 1 D.r,
+      y ^ (D.levelPrime i ^ d - 1) = 1)
+    {Z : Matrix r r (PadicAlgCl ℓ)}
+    (h_kill : aeval Z (μ.map (X - C ·)).prod = 0)
+    {x : PadicAlgCl ℓ} (hx : x ∈ Z.charpoly.roots) :
+    ellVal (x - 1) ≤ padicValNat ℓ D.chosenGroupOrder := by
+  have hxμ : x ∈ μ := by
+    simpa only [IsRoot.def, eval_multiset_prod, Multiset.map_map, Function.comp_apply, eval_sub,
+      eval_X, eval_C, prod_eq_zero_iff, mem_map, sub_eq_zero,
+      exists_eq_right'] using isRoot_of_isRoot_charpoly h_kill (isRoot_of_mem_roots hx)
+  obtain ⟨h_ne, d, ⟨hd_pos, hd_le⟩, hxd⟩ := hμ x hxμ
+  have h_norm : ‖(D.levelPrime i ^ d - 1 : PadicAlgCl ℓ)‖ ≤ ‖x - 1‖ := by
+    simpa only [NeZero.pos, Nat.cast_pred,
+      Nat.cast_pow] using norm_natCast_le_norm_sub_of_pow_eq_one hxd (one_pow _) h_ne
+  exact (ellVal_le_ellVal h_norm).trans
+    (ellVal_levelPrime_pow_sub_one_le D ℓ i ⟨hd_pos, hd_le.trans D.nat_le_of_hasLogBound⟩)
 
 /-- Let the matrix `Z` be killed by the polynomial with roots `μ`, where each member `y` of `μ` is
 different from `1` and satisfies `y ^ (D.levelPrime i ^ d - 1) = 1` for some `1 ≤ d ≤ D.r`. Then the
@@ -97,26 +118,13 @@ lemma ellVal_det_sub_one_le_card_mul {i : Fin 2} {μ : Multiset (PadicAlgCl ℓ)
     ellVal (Z - 1).det ≤ card r * padicValNat ℓ D.chosenGroupOrder := by
   -- Each eigenvalue `x` is a root of unity `≠ 1` of order dividing some `D.levelPrime i ^ d - 1`,
   -- so the valuation of `x - 1` is at most that of `D.levelPrime i ^ d - 1`.
-  have h_root : ∀ x ∈ Z.charpoly.roots, ellVal (x - 1) ≤ padicValNat ℓ D.chosenGroupOrder := by
-    intro x hx
-    have hxμ : x ∈ μ := by
-      simpa only [IsRoot.def, eval_multiset_prod, Multiset.map_map, Function.comp_apply, eval_sub,
-        eval_X, eval_C, prod_eq_zero_iff, mem_map, sub_eq_zero,
-        exists_eq_right'] using isRoot_of_isRoot_charpoly h_kill (isRoot_of_mem_roots hx)
-    obtain ⟨h_ne, d, ⟨hd_pos, hd_le⟩, hxd⟩ := hμ x hxμ
-    have h_norm : ‖(D.levelPrime i ^ d - 1 : PadicAlgCl ℓ)‖ ≤ ‖x - 1‖ := by
-      simpa only [NeZero.pos, Nat.cast_pred,
-        Nat.cast_pow] using norm_natCast_le_norm_sub_of_pow_eq_one hxd (one_pow _) h_ne
-    exact (ellVal_le_ellVal h_norm).trans
-      (ellVal_levelPrime_pow_sub_one_le D ℓ i ⟨hd_pos, hd_le.trans D.nat_le_of_hasLogBound⟩)
+  have h_root : ∀ x ∈ Z.charpoly.roots, ellVal (x - 1) ≤ padicValNat ℓ D.chosenGroupOrder :=
+    fun x hx ↦ ellVal_sub_one_le_of_mem_roots_charpoly hμ h_kill hx
   have h_det : (Z - 1).det = (Z.charpoly.roots.map (· - 1)).prod := by
-    simpa only [aeval_sub, aeval_neg, aeval_X, neg_neg, map_one, eval_sub, eval_neg, eval_X,
-      eval_one] using (det_aeval_neg_eq_prod_roots Z (-X - 1) :)
+    simpa using (Matrix.det_aeval_eq_prod_roots_charpoly Z (X - 1) :)
   rw [h_det]
   calc _ ≤ ((Z.charpoly.roots.map (· - 1)).map ellVal).sum :=
-        apply_prod_le_sum_map _ ellVal (by
-          simp only [ellVal, norm_one, one_ne_zero, ↓reduceIte, Real.logb_one, neg_zero,
-            ENNReal.ofReal_zero, Std.le_refl]) fun _ _ ↦ ellVal_mul_le
+        apply_prod_le_sum_map _ ellVal (ellVal_eq_zero_iff.2 norm_one.ge).le fun _ _ ↦ ellVal_mul_le
     _ ≤ _ := sum_le_card_nsmul _ _ (by simpa only [forall_mem_map_iff] using h_root)
     _ = card r * padicValNat ℓ D.chosenGroupOrder := by
       simp only [Multiset.map_map, Function.comp_apply, card_map, card_roots_eq_natDegree,
@@ -149,6 +157,155 @@ lemma not_q₂_dvd_mul_pow_mul {j t : ℕ} (hj : j ∈ Set.Icc 1 D.m)
       _ = ℓ ^ b * (j * t) := mul_left_comm _ _ _
   exact Nat.not_dvd_of_pos_of_lt (mul_pos hj.1 ht.1) h_lt
     ((Nat.coprime_pow_primes D.towerExp b hp_prime out hpℓ).dvd_mul_left.1 h_pow_dvd)
+
+section
+
+variable {O : DescentPair D.E r n} {ϑ : D.Twist}
+  {c : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]}
+
+variable (ℓ O c) in
+/-- The roots of the scaled type polynomial `scaledTypePoly O c i`, taken in an algebraic closure of
+the residue field of `O.chosenPlace i`, have the common `e`-th power `y`, of large order relative to
+`j`. With `q` the order of the residue field, each root is fixed by the `q ^ card r`-th power, and
+its Frobenius conjugates stay distinct after raising to powers of `ℓ`. -/
+structure IsCommonRootPower (i : O.ChosenIndex) (j e : ℕ)
+    (y : AlgebraicClosure (ResField (O.chosenPlace i))) : Prop where
+  /-- Each root `ξ` has `ξ ^ e = y`. -/
+  pow_eq : ∀ ξ ∈ (scaledTypePoly O c i).aroots (AlgebraicClosure (ResField (O.chosenPlace i))),
+    ξ ^ e = y
+  /-- Each root is fixed by the `q ^ card r`-th power. -/
+  pow_q_pow_card_eq : ∀ ξ ∈ (scaledTypePoly O c i).aroots
+    (AlgebraicClosure (ResField (O.chosenPlace i))), ξ ^ (O.chosenPlace i).q ^ card r = ξ
+  /-- For each root `ξ` and each `u`, the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
+  distinct. -/
+  injOn_pow : ∀ ξ ∈ (scaledTypePoly O c i).aroots (AlgebraicClosure (ResField (O.chosenPlace i))),
+    ∀ u : ℕ, (Set.Iio (card r)).InjOn fun a : ℕ ↦ (ξ ^ (O.chosenPlace i).q ^ a) ^ ℓ ^ u
+  /-- If `y ^ x = 1` then `P.q₂ D.towerExp`, the order of `D.chiMLocal` at the chosen places,
+  divides `j * x`. -/
+  dvd_of_pow_eq_one (x : ℕ) (hx : y ^ x = 1) : P.q₂ D.towerExp ∣ j * x
+
+/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
+polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
+let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order `N = P.q₂ D.towerExp`
+at the chosen places (`P`: the parameters of the data `D`). Let `card r` be a power of `3` other
+than `1` and `c i` a primitive polynomial: monic irreducible of degree `card r` with a root of
+order `q ^ card r - 1`.
+Then the roots `ξ` of the scaled type polynomial `scaledTypePoly O c i` have a common `e`-th power
+`y` such that, for every `x : ℕ`, `y ^ x = 1` forces `N ∣ j * x`; moreover (`IsCommonRootPower`)
+`ξ ^ q ^ card r = ξ`, and for each `u` the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
+distinct. -/
+lemma IsLiftSetting.exists_isCommonRootPower_of_isPrimitivePolynomial (hc : IsLiftSetting O c ϑ)
+    {i : O.ChosenIndex} (h_card : ∃ r_exp : ℕ, card r = 3 ^ (r_exp + 1))
+    (h_primitive : IsPrimitivePolynomial (card r) (c i)) {j : ℕ}
+    (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
+    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
+      IsCommonRootPower ℓ O c i j e y := by
+  -- A primitive polynomial stays primitive after normalisation; `y` is the product of its roots.
+  have h_chosen : D.IsChosen (O.chosenPlace i) := hc.isChosen_chosenPlace i
+  obtain ⟨l, hl⟩ : O.chosenPlace i ∈ placesAboveM D := h_chosen.mem_placesAboveM
+  obtain ⟨r_exp, hr_exp⟩ := h_card
+  -- `q = D.levelPrime l`, so `q₂ ^ 2` divides `q - 1`; and so does `9`, as `3 ∣ 18480 ∣ q₀ ∣ q₂`
+  have h_Mω_sq : P.q₂ D.towerExp ^ 2 ∣ Nat.card (ResField (O.chosenPlace i)) - 1 := by
+    simpa only [card_ResField, D.q_eq_levelPrime hl] using D.dvd_levelPrime_sub_one l
+  have h_nine : 3 ^ 2 ∣ Nat.card (ResField (O.chosenPlace i)) - 1 := by
+    refine (pow_dvd_pow_of_dvd ?_ 2).trans h_Mω_sq
+    exact dvd_pow ((Nat.dvd_trans (by norm_num) P.dvd_q₀).mul_right P.d) (by omega)
+  have h_tamePart_pow : O.tamePart (O.chosenPlace i) ^ P.q₂ D.towerExp = 1 := by
+    rw [h_tamePart, D.chiMLocal_zpow_mul_pow_eq_one j (ϑ.tamePart_eq_one_of_isChosen h_chosen)]
+  have h_twisted : IsPrimitivePolynomial (card r) (Selmer.scaledTypePoly O c i) :=
+    h_primitive.scaleRoots _ (charName_pow_eq_one (by
+      simp only [inv_pow, h_tamePart_pow, inv_one])) h_Mω_sq
+  let K : Type := AlgebraicClosure (ResField (O.chosenPlace i))
+  let roots : Multiset K := (Selmer.scaledTypePoly O c i).aroots K
+  obtain ⟨h_prod, e, h_pow⟩ :
+      IsPrimitiveRoot roots.prod (Nat.card (ResField (O.chosenPlace i)) - 1) ∧
+      ∃ e : ℕ, ∀ ξ ∈ roots, ξ ^ e = roots.prod :=
+    h_twisted.isPrimitiveRoot_prod_aroots_and_exists_pow_eq
+  obtain ⟨η, hη, hη_order⟩ := h_twisted.exists_primitiveRoot
+  have h_irred := h_twisted.2.irreducible
+  have h_deg := h_twisted.natDegree_eq
+  refine ⟨e, roots.prod,
+    { pow_eq := h_pow
+      pow_q_pow_card_eq := fun ξ hξ ↦ ?_
+      injOn_pow := fun ξ hξ u a ha b hb hab ↦ ?_
+      dvd_of_pow_eq_one := fun x hx ↦ ?_ }⟩
+  · -- the type polynomial is irreducible of degree `card r`
+    rw [← card_ResField, root_pow_card_pow_eq_self_iff h_irred (mem_aroots.mp hξ).2, h_deg]
+  · -- `ξ` is a Frobenius conjugate of the primitive root `η`; as `9 ∣ q - 1` and `card r` is a
+    -- power of `3`, the conjugates of `η ^ ℓ ^ u` are distinct
+    obtain ⟨d, -, rfl⟩ := exists_pow_card_pow_eq_of_root h_irred (mem_aroots.mp hξ).2 hη
+    rw [hr_exp] at hη_order ha hb
+    apply injOn_Iio_pow_card_pow_of_isPrimitiveRoot u h_nine hη_order hp.out ha hb
+    have h_comm (q a : ℕ) : ((ξ ^ q ^ d) ^ ℓ ^ u) ^ q ^ a = ((ξ ^ q ^ a) ^ ℓ ^ u) ^ q ^ d := by ring
+    simp only [h_comm, card_ResField, hab]
+  · -- `y` has order `q - 1`, a multiple of `q₂ ^ 2`
+    grw [dvd_pow_self (P.q₂ D.towerExp) two_ne_zero, h_Mω_sq, h_prod.dvd_of_pow_eq_one x hx]
+    exact dvd_mul_left x j
+
+omit hp in
+/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
+polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
+let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order
+`N = P.q₂ D.towerExp` at the chosen places (`P`: the parameters of the data `D`). Let `card r = 1`
+and `c i = X - 1`, so that `scaledTypePoly O c i` has as only root `ξ` the element naming
+`O.tamePart⁻¹`. Then some power `y = ξ ^ e` has the property that, for every `x : ℕ`, `y ^ x = 1`
+forces `N ∣ j * x`; moreover (`IsCommonRootPower`) `ξ ^ q = ξ`, the remaining condition being
+empty in rank `1`. -/
+lemma IsLiftSetting.exists_isCommonRootPower_of_eq_X_sub_one (hc : IsLiftSetting O c ϑ)
+    {i : O.ChosenIndex} (h_card : card r = 1) (h_eq : c i = X - 1) {j : ℕ}
+    (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
+    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
+      IsCommonRootPower ℓ O c i j e y := by
+  -- The only root is the name `z` of `ω⁻ʲ`, where the character
+  -- `ω = D.chiMLocal (O.chosenPlace i)` has order `q₂`.
+  have h_chosen : D.IsChosen (O.chosenPlace i) := hc.isChosen_chosenPlace i
+  let K : Type := AlgebraicClosure (ResField (O.chosenPlace i))
+  let z : (ResField (O.chosenPlace i))ˣ :=
+    charName (faithfulChar (ResField (O.chosenPlace i))) (O.tamePart (O.chosenPlace i))⁻¹
+  let y : K := algebraMap _ K z.val
+  have h_scaled_eq : Selmer.scaledTypePoly O c i = X - C z.val := by
+    rw [Selmer.scaledTypePoly, h_eq, ← C_1, X_sub_C_scaleRoots, one_mul]
+  have h_root (ξ : K) (hξ : ξ ∈ (Selmer.scaledTypePoly O c i).aroots K) : ξ = y := by
+    simpa only [h_scaled_eq, aroots_X_sub_C, mem_singleton] using hξ
+  refine ⟨1, y,
+    { pow_eq := fun ξ hξ ↦ by rw [pow_one, h_root ξ hξ]
+      pow_q_pow_card_eq := fun ξ hξ ↦ ?_
+      injOn_pow := fun ξ hξ u a ha b hb _ ↦ ?_
+      dvd_of_pow_eq_one := fun x hx ↦ ?_ }⟩
+  · simp only [h_root ξ hξ, ← card_ResField, Nat.card_eq_fintype_card, h_card, pow_one, ← map_pow,
+      FiniteField.pow_card, y]
+  · -- the only index below `card r = 1` is `0`
+    rw [h_card, Set.mem_Iio] at ha hb
+    omega
+  · have hz : z ^ x = 1 := by
+      simpa only [y, K, ← map_pow, ← Units.val_pow_eq_pow_val, FaithfulSMul.algebraMap_eq_one_iff,
+        Units.val_eq_one] using hx
+    have hω : O.tamePart (O.chosenPlace i) = D.chiMLocal (O.chosenPlace i) ^ j := by
+      simp only [h_tamePart, zpow_natCast, Pi.mul_apply, Pi.pow_apply,
+        ϑ.toTameChar.tamePart_eq_one_of_isChosen h_chosen, mul_one]
+    rw [← D.orderOf_chiMLocal h_chosen, orderOf_dvd_iff_pow_eq_one, pow_mul, ← hω]
+    simpa only [z, map_inv, inv_pow, ← map_pow, inv_eq_one, MulEquiv.map_eq_one_iff] using hz
+
+/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
+polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
+let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order `N = P.q₂ D.towerExp`
+at the chosen places (`P`: the parameters of the data `D`). Let `c i` be primitive with
+`card r = D.r`, or `X - 1` with `card r = 1`. Then the roots `ξ` of `scaledTypePoly O c i` have a
+common `e`-th power `y` such that, for every `x : ℕ`, `y ^ x = 1` forces `N ∣ j * x`; moreover
+`ξ ^ q ^ card r = ξ`, and for each `u` the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
+distinct. -/
+lemma IsLiftSetting.exists_isCommonRootPower (hc : IsLiftSetting O c ϑ) {i : O.ChosenIndex}
+    (h_primitive_or_one :
+      (card r = D.r ∧ IsPrimitivePolynomial (card r) (c i)) ∨ (card r = 1 ∧ c i = X - 1))
+    {j : ℕ} (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
+    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
+      IsCommonRootPower ℓ O c i j e y := by
+  obtain ⟨h_card, h_primitive⟩ | ⟨h_card, h_eq⟩ := h_primitive_or_one
+  · exact hc.exists_isCommonRootPower_of_isPrimitivePolynomial
+      (D.exists_r_eq_three_pow.imp fun _ ↦ h_card.trans) h_primitive h_tamePart
+  · exact hc.exists_isCommonRootPower_of_eq_X_sub_one h_card h_eq h_tamePart
+
+end
 
 variable [PadicIso ℓ]
   {O : DescentPair D.E r n} {ϑ : D.Twist}
@@ -253,7 +410,7 @@ lemma exists_isInertiaSpectrum_chosenPlace (m : Type) [Fintype m] [DecidableEq m
   · -- duality carries the relation to the conjugate place
     have h_above : O.chosenPlace i ∈ placesAboveM D := ⟨l, hv⟩
     obtain ⟨h_fin, -⟩ := hR.local_conditions _ (by
-      simp only [Set.mem_sdiff, Set.mem_union, h_above, or_true, not_true_eq_false, and_false,
+      simp only [Set.mem_sdiff, mem_placesAboveEllM, h_above, or_true, not_true_eq_false, and_false,
         not_false_eq_true]) hA
     obtain ⟨-, -, h_dual⟩ := isFiniteTypeAt_and_hasJumpsAt_of_conjPlace hR.toIsConjSelfDual
       (A := conjPlace A) (by simpa only [conjPlace_conjPlace] using h_fin)
@@ -341,15 +498,9 @@ lemma IsRepOfType.exists_map_pow_eq_one_and_ellVal_det_le (hc : IsLiftSetting O 
       zero_sub, neg_eq_zero, one_ne_zero, N]
   · -- the members of `μ` are roots of `X ^ N - 1`
     obtain ⟨μ, hμ, -⟩ := h_eigen s hs
-    have h_pow : aeval (R s).val (X ^ N - 1 : (PadicAlgCl ℓ)[X]) = 0 :=
-      (hR.local_conditions v (by simp) hA).1.aeval_eq_zero_of_roots h_val hs
-        (hμ.polyKillsAt hR_zero) _
-        (by
-          simpa only [IsRoot.def, eval_multiset_prod, Multiset.map_map, Function.comp_apply,
-            eval_sub, eval_X, eval_C, prod_eq_zero_iff, mem_map, sub_eq_zero, exists_eq_right',
-            eval_pow, eval_one] using hμ.pow_factorial_eq_one)
-    simpa only [map_pow, Units.ext_iff, Units.val_pow_eq_pow_val, Units.val_one, aeval_sub, aeval_X,
-      map_one, sub_eq_zero] using h_pow
+    rw [map_pow]
+    exact Units.ext <| (hR.local_conditions v (by simp) hA).1.pow_eq_one_of_roots
+      h_val hs (hμ.polyKillsAt hR_zero) hμ.pow_factorial_eq_one
   · -- both matrices are killed by the polynomial with roots `μ`
     obtain ⟨μ, hμ, h_one⟩ := h_eigen γ γ.prop
     have h_roots : ∀ y ∈ μ, y ≠ 1 ∧ ∃ d ∈ Set.Icc 1 D.r, y ^ (D.levelPrime l ^ d - 1) = 1 :=
@@ -360,146 +511,6 @@ lemma IsRepOfType.exists_map_pow_eq_one_and_ellVal_det_le (hc : IsLiftSetting O 
     · exact ellVal_det_sub_one_le_card_mul h_roots ((hμ.polyKillsAt hR_zero).1 h_val)
     · apply ellVal_det_sub_one_le_card_mul h_roots
       simpa only [map_inv, coe_units_inv] using (hμ.polyKillsAt_conjPlace hR_zero).1 h_val_conj
-
-variable (ℓ O c) in
-/-- The roots of the scaled type polynomial `scaledTypePoly O c i`, taken in an algebraic closure of
-the residue field of `O.chosenPlace i`, have the common `e`-th power `y`, of large order relative to
-`j`. With `q` the order of the residue field, each root is fixed by the `q ^ card r`-th power, and
-its Frobenius conjugates stay distinct after raising to powers of `ℓ`. -/
-structure IsCommonRootPower (i : O.ChosenIndex) (j e : ℕ)
-    (y : AlgebraicClosure (ResField (O.chosenPlace i))) : Prop where
-  /-- Each root `ξ` has `ξ ^ e = y`. -/
-  pow_eq : ∀ ξ ∈ (scaledTypePoly O c i).aroots (AlgebraicClosure (ResField (O.chosenPlace i))),
-    ξ ^ e = y
-  /-- Each root is fixed by the `q ^ card r`-th power. -/
-  pow_q_pow_card_eq : ∀ ξ ∈ (scaledTypePoly O c i).aroots
-    (AlgebraicClosure (ResField (O.chosenPlace i))), ξ ^ (O.chosenPlace i).q ^ card r = ξ
-  /-- For each root `ξ` and each `u`, the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
-  distinct. -/
-  injOn_pow : ∀ ξ ∈ (scaledTypePoly O c i).aroots (AlgebraicClosure (ResField (O.chosenPlace i))),
-    ∀ u : ℕ, (Set.Iio (card r)).InjOn fun a : ℕ ↦ (ξ ^ (O.chosenPlace i).q ^ a) ^ ℓ ^ u
-  /-- If `y ^ x = 1` then `P.q₂ D.towerExp`, the order of `D.chiMLocal` at the chosen places,
-  divides `j * x`. -/
-  dvd_of_pow_eq_one (x : ℕ) (hx : y ^ x = 1) : P.q₂ D.towerExp ∣ j * x
-
-omit [PadicIso ℓ] in
-/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
-polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
-let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order `N = P.q₂ D.towerExp`
-at the chosen places (`P`: the parameters of the data `D`). Let `card r = D.r` and let `c i` be a
-primitive polynomial: monic irreducible of degree `card r` with a root of order `q ^ card r - 1`.
-Then the roots `ξ` of the scaled type polynomial `scaledTypePoly O c i` have a common `e`-th power
-`y` such that, for every `x : ℕ`, `y ^ x = 1` forces `N ∣ j * x`; moreover (`IsCommonRootPower`)
-`ξ ^ q ^ card r = ξ`, and for each `u` the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
-distinct. -/
-lemma IsLiftSetting.exists_isCommonRootPower_of_isPrimitivePolynomial (hc : IsLiftSetting O c ϑ)
-    {i : O.ChosenIndex} (h_card : card r = D.r)
-    (h_primitive : IsPrimitivePolynomial (card r) (c i)) {j : ℕ}
-    (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
-    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
-      IsCommonRootPower ℓ O c i j e y := by
-  -- A primitive polynomial stays primitive after normalisation; `y` is the product of its roots.
-  have h_chosen : D.IsChosen (O.chosenPlace i) := hc.isChosen_chosenPlace i
-  obtain ⟨l, hl⟩ : O.chosenPlace i ∈ placesAboveM D := h_chosen.mem_placesAboveM
-  obtain ⟨r_exp, hr_exp⟩ := D.exists_r_eq_three_pow
-  -- `q = D.levelPrime l`, so `q₂ ^ 2` divides `q - 1`; and so does `9`, as `3 ∣ 18480 ∣ q₀ ∣ q₂`
-  have h_Mω_sq : P.q₂ D.towerExp ^ 2 ∣ Nat.card (ResField (O.chosenPlace i)) - 1 := by
-    simpa only [card_ResField, D.q_eq_levelPrime hl] using D.dvd_levelPrime_sub_one l
-  have h_nine : 3 ^ 2 ∣ Nat.card (ResField (O.chosenPlace i)) - 1 := by
-    refine (pow_dvd_pow_of_dvd ?_ 2).trans h_Mω_sq
-    exact dvd_pow ((Nat.dvd_trans (by norm_num) P.dvd_q₀).mul_right P.d) (by omega)
-  have h_tamePart_pow : O.tamePart (O.chosenPlace i) ^ P.q₂ D.towerExp = 1 := by
-    rw [h_tamePart, D.chiMLocal_zpow_mul_pow_eq_one j (ϑ.tamePart_eq_one_of_isChosen h_chosen)]
-  have h_twisted : IsPrimitivePolynomial (card r) (Selmer.scaledTypePoly O c i) :=
-    h_primitive.scaleRoots _ (charName_pow_eq_one (by
-      simp only [inv_pow, h_tamePart_pow, inv_one])) h_Mω_sq
-  let K : Type := AlgebraicClosure (ResField (O.chosenPlace i))
-  let roots : Multiset K := (Selmer.scaledTypePoly O c i).aroots K
-  obtain ⟨h_prod, e, h_pow⟩ :
-      IsPrimitiveRoot roots.prod (Nat.card (ResField (O.chosenPlace i)) - 1) ∧
-      ∃ e : ℕ, ∀ ξ ∈ roots, ξ ^ e = roots.prod :=
-    h_twisted.isPrimitiveRoot_prod_aroots_and_exists_pow_eq
-  obtain ⟨⟨-, -, h_deg, -⟩, h_irred, η, hη, hη_order⟩ := h_twisted
-  refine ⟨e, roots.prod,
-    { pow_eq := h_pow
-      pow_q_pow_card_eq := fun ξ hξ ↦ ?_
-      injOn_pow := fun ξ hξ u a ha b hb hab ↦ ?_
-      dvd_of_pow_eq_one := fun x hx ↦ ?_ }⟩
-  · -- the type polynomial is irreducible of degree `card r`
-    rw [← card_ResField, root_pow_card_pow_eq_self_iff h_irred (mem_aroots.mp hξ).2, h_deg]
-  · -- `ξ` is a Frobenius conjugate of the primitive root `η`; as `9 ∣ q - 1` and `card r` is a
-    -- power of `3`, the conjugates of `η ^ ℓ ^ u` are distinct
-    obtain ⟨d, -, rfl⟩ := exists_pow_card_pow_eq_of_root h_irred (mem_aroots.mp hξ).2 hη
-    rw [h_card, hr_exp] at hη_order ha hb
-    apply injOn_Iio_pow_card_pow_of_isPrimitiveRoot u h_nine hη_order hp.out ha hb
-    have h_comm (q a : ℕ) : ((ξ ^ q ^ d) ^ ℓ ^ u) ^ q ^ a = ((ξ ^ q ^ a) ^ ℓ ^ u) ^ q ^ d := by ring
-    simp only [h_comm, card_ResField, hab]
-  · -- `y` has order `q - 1`, a multiple of `q₂ ^ 2`
-    grw [dvd_pow_self (P.q₂ D.towerExp) two_ne_zero, h_Mω_sq, h_prod.dvd_of_pow_eq_one x hx]
-    exact dvd_mul_left x j
-
-omit hp [PadicIso ℓ] in
-/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
-polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
-let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order
-`N = P.q₂ D.towerExp` at the chosen places (`P`: the parameters of the data `D`). Let `card r = 1`
-and `c i = X - 1`, so that `scaledTypePoly O c i` has as only root `ξ` the element naming
-`O.tamePart⁻¹`. Then some power `y = ξ ^ e` has the property that, for every `x : ℕ`, `y ^ x = 1`
-forces `N ∣ j * x`; moreover (`IsCommonRootPower`) `ξ ^ q = ξ`, the remaining condition being
-empty in rank `1`. -/
-lemma IsLiftSetting.exists_isCommonRootPower_of_eq_X_sub_one (hc : IsLiftSetting O c ϑ)
-    {i : O.ChosenIndex} (h_card : card r = 1) (h_eq : c i = X - 1) {j : ℕ}
-    (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
-    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
-      IsCommonRootPower ℓ O c i j e y := by
-  -- The only root is the name `z` of `ω⁻ʲ`, where the character
-  -- `ω = D.chiMLocal (O.chosenPlace i)` has order `q₂`.
-  have h_chosen : D.IsChosen (O.chosenPlace i) := hc.isChosen_chosenPlace i
-  let K : Type := AlgebraicClosure (ResField (O.chosenPlace i))
-  let z : (ResField (O.chosenPlace i))ˣ :=
-    charName (faithfulChar (ResField (O.chosenPlace i))) (O.tamePart (O.chosenPlace i))⁻¹
-  let y : K := algebraMap _ K z.val
-  have h_scaled_eq : Selmer.scaledTypePoly O c i = X - C z.val := by
-    rw [Selmer.scaledTypePoly, h_eq, ← C_1, X_sub_C_scaleRoots, one_mul]
-  have h_root (ξ : K) (hξ : ξ ∈ (Selmer.scaledTypePoly O c i).aroots K) : ξ = y := by
-    simpa only [h_scaled_eq, aroots_X_sub_C, mem_singleton] using hξ
-  refine ⟨1, y,
-    { pow_eq := fun ξ hξ ↦ by rw [pow_one, h_root ξ hξ]
-      pow_q_pow_card_eq := fun ξ hξ ↦ ?_
-      injOn_pow := fun ξ hξ u a ha b hb _ ↦ ?_
-      dvd_of_pow_eq_one := fun x hx ↦ ?_ }⟩
-  · simp only [h_root ξ hξ, ← card_ResField, Nat.card_eq_fintype_card, h_card, pow_one, ← map_pow,
-      FiniteField.pow_card, y]
-  · -- the only index below `card r = 1` is `0`
-    rw [h_card, Set.mem_Iio] at ha hb
-    omega
-  · have hz : z ^ x = 1 := by
-      simpa only [y, K, ← map_pow, ← Units.val_pow_eq_pow_val, FaithfulSMul.algebraMap_eq_one_iff,
-        Units.val_eq_one] using hx
-    have hω : O.tamePart (O.chosenPlace i) = D.chiMLocal (O.chosenPlace i) ^ j := by
-      simp only [h_tamePart, zpow_natCast, Pi.mul_apply, Pi.pow_apply,
-        ϑ.toTameChar.tamePart_eq_one_of_isChosen h_chosen, mul_one]
-    rw [← D.orderOf_chiMLocal h_chosen, orderOf_dvd_iff_pow_eq_one, pow_mul, ← hω]
-    simpa only [z, map_inv, inv_pow, ← map_pow, inv_eq_one, MulEquiv.map_eq_one_iff] using hz
-
-omit [PadicIso ℓ] in
-/-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`, so that `c i` is a type
-polynomial over the residue field, of order `q`, of the place `O.chosenPlace i` above the level, and
-let `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart`, where `D.chiMLocal` has order `N = P.q₂ D.towerExp`
-at the chosen places (`P`: the parameters of the data `D`). Let `c i` be primitive with
-`card r = D.r`, or `X - 1` with `card r = 1`. Then the roots `ξ` of `scaledTypePoly O c i` have a
-common `e`-th power `y` such that, for every `x : ℕ`, `y ^ x = 1` forces `N ∣ j * x`; moreover
-`ξ ^ q ^ card r = ξ`, and for each `u` the powers `(ξ ^ q ^ a) ^ ℓ ^ u`, `a < card r`, are
-distinct. -/
-lemma IsLiftSetting.exists_isCommonRootPower (hc : IsLiftSetting O c ϑ) {i : O.ChosenIndex}
-    (h_primitive_or_one :
-      (card r = D.r ∧ IsPrimitivePolynomial (card r) (c i)) ∨ (card r = 1 ∧ c i = X - 1))
-    {j : ℕ} (h_tamePart : O.tamePart = D.chiMLocal ^ (j : ℤ) * ϑ.tamePart) :
-    ∃ (e : ℕ) (y : AlgebraicClosure (ResField (O.chosenPlace i))),
-      IsCommonRootPower ℓ O c i j e y := by
-  obtain ⟨h_card, h_primitive⟩ | ⟨h_card, h_eq⟩ := h_primitive_or_one
-  · exact hc.exists_isCommonRootPower_of_isPrimitivePolynomial h_card h_primitive h_tamePart
-  · exact hc.exists_isCommonRootPower_of_eq_X_sub_one h_card h_eq h_tamePart
 
 /-- Let `c` be a lift setting for the descent pair `O` and the twist `ϑ`. Let `R` be a rank `card r`
 representation of `AbsGal D = Gal(Ω/D.E)` over `ℚ̄_ℓ` of empty level whose inertia at each chosen
@@ -611,8 +622,7 @@ lemma IsRepOfType.isMainSummandLike (hc : IsLiftSetting O c ϑ) {R : GalRep ℓ 
   obtain ⟨e, y, hy⟩ := hc.exists_isCommonRootPower (ℓ := ℓ) h_primitive_or_one h_tamePart
   let w : FinPlace D.E := O.chosenPlace i
   obtain ⟨A, hA⟩ : ∃ A : ClosurePlace, IsPlaceOver A w := ⟨_, w.isPlaceOver_placeOver⟩
-  have hwℓ : w ∉ placesDividing D.E ℓ :=
-    fun hw ↦ hl ((w.natCast_prime_mem_iff_eq hli).mp hw)
+  have hwℓ : w ∉ placesDividing D.E ℓ := w.natCast_prime_notMem_of_ne hli hl
   have hwM : w ∈ placesAboveM D := ⟨l, hli⟩
   have h_val : A.valuation ℓ = 1 := hA.valuation_natCast_eq_one_iff.2 hwℓ
   -- `τ ξ` is an eigenvalue of `R s`
@@ -720,8 +730,30 @@ then no place `w` of `ϑ.Q` or of its conjugate divides `ℓ`, that is, `ℓ ∉
 lemma natCast_notMem_of_mem_conjClosure (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q) {w : FinPlace D.E}
     (hwQ : w ∈ Set.conjClosure ϑ.Q) : (ℓ : 𝓞 D.E) ∉ w.asIdeal := by
   have h_bad {v : FinPlace D.E} (hv : v ∈ placesDividing D.E ℓ) : v ∉ ϑ.Q :=
-    fun hvQ ↦ (hQ v hvQ).1 (placesDividing_union_subset_badPlaces D ℓ (.inl hv))
+    fun hvQ ↦ (hQ v hvQ).1 (placesAboveEllM_subset_badPlaces D ℓ (.inl hv))
   exact fun hw ↦ hwQ.elim (h_bad hw) (h_bad (star_mem_placesDividing.2 hw))
+
+/-- In a lift setting `hc` for `O` and `ϑ`, the characters `O.tamePart` and `ϑ.tamePart` agree at a
+twist place of `O` in `ϑ.Q`: there `D.chiMLocal` is trivial and `O.tamePart = D.chiMLocal ^ j *
+ϑ.tamePart`. -/
+private lemma tamePart_twistPlace_eq (hc : IsLiftSetting O c ϑ) {i : O.TwistIndex}
+    (hw : O.twistPlace i ∈ ϑ.Q) :
+    O.tamePart (O.twistPlace i) = ϑ.tamePart (O.twistPlace i) := by
+  obtain ⟨j, -, hj⟩ := hc.exists_tamePart_eq_chiMLocal_zpow_mul
+  rw [hj]
+  exact New.Data.liftTamePart_eq_of_mem_Q ϑ.toTameChar j ⟨O.twistPlace i, hw⟩
+
+/-- Block `0` is empty, so its label idempotent `labelIdem Empty 1` is `1` and does not kill a
+nonzero `f`. -/
+private lemma asAlgebraHom_labelIdem_empty_ne_zero [DecidableEq n]
+    {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} (hf : f.val ≠ 0) (i : O.TwistIndex) :
+    (1 : Representation ℂ _ _).asAlgebraHom
+      (labelIdem (k := ResField (O.twistPlace i)) Empty 1) f.val ≠ 0 := by
+  have h_one : labelIdem (k := ResField (O.twistPlace i)) Empty 1 = 1 := by
+    ext
+    simp [labelIdem, IsLabel, Hall.evalGL, MonoidAlgebra.one_def,
+      Subsingleton.elim (default : GL Empty (ResField (O.twistPlace i))) 1]
+  simpa only [h_one, map_one, one_apply_eq_self] using hf
 
 /-- In a lift setting `hc` for `O` and `ϑ`, a nonzero form `f` with the parahoric type of `O` at a
 twist place `w = O.twistPlace i ∈ ϑ.Q` admits a product label with trivial block `0` and characters
@@ -732,39 +764,27 @@ private lemma hasProductLabel_of_hasTwistParahoricType [DecidableEq n] (hc : IsL
     ∃ t : Fin 2 → ℕ,
       HasProductLabel f.val (isSplit_twistPlace O i) (faithfulChar (ResField (O.twistPlace i)))
         (card Empty) 1 ![1, (ϑ.tamePart (O.twistPlace i))⁻¹] t := by
-  -- `D.chiMLocal` is trivial at `Q`, so there `O.tamePart = D.chiMLocal ^ j * ϑ.tamePart` is
-  -- `ϑ.tamePart`
-  have h_tamePart : O.tamePart (O.twistPlace i) = ϑ.tamePart (O.twistPlace i) := by
-    obtain ⟨j, -, hj⟩ := hc.exists_tamePart_eq_chiMLocal_zpow_mul
-    obtain ⟨-, h_not_chosen, -⟩ := D.normQ_mem_and_notMem_of_mem_Q _ (.inl hw)
-    simp only [hj, zpow_natCast, Pi.mul_apply, Pi.pow_apply,
-      D.chiMLocal_eq_one_of_not_isChosen h_not_chosen, one_pow, one_mul]
-  -- block `0` is empty, so its label is `1`, whose idempotent does not kill `f`
-  have h_idem : (1 : Representation ℂ _ _).asAlgebraHom
-      (labelIdem (k := ResField (O.twistPlace i)) Empty 1) f.val ≠ 0 := by
-    simp only [labelIdem, IsLabel, monic_one, isUnit_one, IsUnit.squarefree, natDegree_one,
-      Fintype.card_eq_zero, AddMonoidAlgebra.coeff_one_zero, ne_eq, one_ne_zero,
-      not_false_eq_true, and_self, ↓reduceIte, Hall.evalGL, Units.val_one, toLin'_one, map_one,
-      Hall.one_apply, dim_simClassOf, Module.finrank_fintype_fun_eq_card,
-      Nat.card_eq_fintype_card, card_unique, Nat.cast_one, div_self, mul_one,
-      Representation.asAlgebraHom_eq_sum,
-      Finset.univ_unique, coeff_groupAlgElem, Finsupp.equivFunOnFinite_symm_apply_apply,
-      MonoidHom.one_apply, one_smul, Finset.sum_const, Finset.card_singleton, one_apply_eq_self,
-      hf]
+  have h_tamePart := tamePart_twistPlace_eq hc hw
+  have h_idem := asAlgebraHom_labelIdem_empty_ne_zero hf i
   have h_lab := h_type.hasProductLabel 1 Function.injective_id h_idem
     (by
       simp only [Nat.succ_eq_add_one, Nat.reduceAdd, h_tamePart, Matrix.injective_pair_iff_ne,
         ne_eq, one_eq_inv, hw, ϑ.tamePart_ne_one, not_false_eq_true]) (by simp)
   exact ⟨_, by simpa only [scaleRoots_one, map_one, Units.val_one, h_tamePart] using h_lab⟩
 
+section QuadraticOnInertia
+
+variable [DecidableEq n] [Nonempty n] (hc : IsLiftSetting O c ϑ)
+  (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q)
+  {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} {H : FinPlace D.E → ℂ[X]}
+  {R : Gal(Ω/D.E) →* GL n (PadicAlgCl ℓ)} (he : IsEigenform f.val H) (hR : Attached H R)
+  (h_type : ∀ i : O.TwistIndex, HasTwistParahoricType O f.val i)
+include hc hQ he hR h_type
+
 /-- The `w ∈ ϑ.Q` case of `isFiniteTypeAt_and_polyKillsAt_of_mem_conjClosure`: at a place `A`
 above `w ∈ ϑ.Q`, `R` has finite type and `(X - ϑ.invAvatar s) * (X - 1)` kills each `s` in the
 inertia group of `A`. -/
-private lemma isFiniteTypeAt_and_polyKillsAt_of_mem_Q [DecidableEq n] [Nonempty n]
-    (hc : IsLiftSetting O c ϑ) (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q)
-    {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} {H : FinPlace D.E → ℂ[X]}
-    {R : Gal(Ω/D.E) →* GL n (PadicAlgCl ℓ)} (he : IsEigenform f.val H) (hR : Attached H R)
-    (h_type : ∀ i : O.TwistIndex, HasTwistParahoricType O f.val i) {w : FinPlace D.E}
+private lemma isFiniteTypeAt_and_polyKillsAt_of_mem_Q {w : FinPlace D.E}
     (hw : w ∈ ϑ.Q) {A : ClosurePlace} (hA : IsPlaceOver A w) :
     IsFiniteTypeAt R A ∧
       ∀ s ∈ inertiaGroup (AbsGal D) A, PolyKillsAt R A s ((X - C (ϑ.invAvatar s)) * (X - 1)) := by
@@ -785,14 +805,8 @@ private lemma isFiniteTypeAt_and_polyKillsAt_of_mem_Q [DecidableEq n] [Nonempty 
   · -- the roots of the label are `1` and the name of `(ϑ.tamePart)⁻¹`, whose images are the roots
     -- of the quadratic
     rw [invAvatar_eq_of_isTameExponent hw h_split h_val ha]
-    simp +contextual only [Nat.succ_eq_add_one, Nat.reduceAdd, Fin.prod_univ_two, Fin.isValue,
-      cons_val_zero, map_one, Units.val_one, cons_val_one, cons_val_fin_one, map_inv,
-      Units.val_inv_eq_inv_val, one_mul, IsRoot.def, eval_multiset_prod, Multiset.map_map,
-      Function.comp_apply, eval_sub, eval_X, eval_C, prod_eq_zero_iff, mem_map, mem_roots',
-      Polynomial.map_mul, Polynomial.map_pow, Polynomial.map_sub, map_X, Polynomial.map_one, map_C,
-      map_inv₀, ne_eq, mul_eq_zero, pow_eq_zero_iff', sub_eq_zero, not_or, not_and,
-      Decidable.not_not, eval_mul, eval_pow, eval_one, forall_exists_index,
-      EmbeddingLike.apply_eq_iff_eq, and_imp, or_imp, or_true, implies_true, true_or, and_self]
+    simp only [one_mul, Polynomial.prod_map_aroots_prod_X_sub_C_pow]
+    simp +contextual [Fin.prod_univ_two, IsRoot.def, pow_eq_zero_iff', or_imp]
   · -- `A` is not above `ℓ`, so no embedding in `ℚ̄_ℓ` induces it
     obtain ⟨⟨h_comap, -⟩, -⟩ := L.inducesPlace
     rw [← h_comap] at h_val
@@ -807,11 +821,7 @@ the form `f` has the parahoric type of `O`: block triangular integral matrices a
 `O.tamePart⁻¹` of the determinant of the block indexed by `r`. Let `A` lie over a place `w` in
 `Set.conjClosure ϑ.Q`. Then `R` has finite type at `A`. Also `(X - a s) (X - 1)` kills each `s` in
 the inertia group of `A`, where `a = ϑ.invAvatar` is the `ℓ`-adic avatar of `ϑ⁻¹`. -/
-lemma isFiniteTypeAt_and_polyKillsAt_of_mem_conjClosure [DecidableEq n] [Nonempty n]
-    (hc : IsLiftSetting O c ϑ) (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q)
-    {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)} {H : FinPlace D.E → ℂ[X]}
-    {R : Gal(Ω/D.E) →* GL n (PadicAlgCl ℓ)} (he : IsEigenform f.val H) (hR : Attached H R)
-    (h_type : ∀ i : O.TwistIndex, HasTwistParahoricType O f.val i) {w : FinPlace D.E}
+lemma isFiniteTypeAt_and_polyKillsAt_of_mem_conjClosure {w : FinPlace D.E}
     (hwQ : w ∈ Set.conjClosure ϑ.Q) {A : ClosurePlace} (hA : IsPlaceOver A w) :
     IsFiniteTypeAt R A ∧
       ∀ s ∈ inertiaGroup (AbsGal D) A, PolyKillsAt R A s ((X - C (ϑ.invAvatar s)) * (X - 1)) := by
@@ -847,10 +857,7 @@ within `η` of those of `ιℓ (H w)`. Let `u = normalizedRep O R` be the twist 
 `normalizingAvatar O`, the avatar of a Hecke character made from the inverse of the character
 `O.charW` of the hermitian space of `O`. Then `(u g - a g) (u g - 1) = 0` for `g` in inertia above
 `ϑ.Q` and its conjugates, where `a = ϑ.invAvatar` is the `ℓ`-adic avatar of `ϑ⁻¹`. -/
-lemma normalizedRep_quadratic_on_inertia [DecidableEq n] [Nonempty n] (hc : IsLiftSetting O c ϑ)
-    (hQ : IsAuxiliary (badPlaces D ℓ) ϑ.Q) {f : (stdSpace D.E n).forms (O.columnCount, O.detExp)}
-    {H : FinPlace D.E → ℂ[X]} {R : Gal(Ω/D.E) →* GL n (PadicAlgCl ℓ)} (he : IsEigenform f.val H)
-    (hR : Attached H R) (h_type : ∀ i : O.TwistIndex, HasTwistParahoricType O f.val i) :
+lemma normalizedRep_quadratic_on_inertia :
     ∀ g ∈ inertiaAbove (Set.conjClosure ϑ.Q),
       ((normalizedRep O R g).val - ϑ.invAvatar g • 1) * ((normalizedRep O R g).val - 1) = 0 := by
   -- On inertia away from `ℓ` the normalising character is trivial, so it is enough that
@@ -863,5 +870,7 @@ lemma normalizedRep_quadratic_on_inertia [DecidableEq n] [Nonempty n] (hc : IsLi
   simpa only [MonoidHom.mk'_apply, Units.val_smul, Units.smul_def,
     normalizingAvatar_eq_of_isFrob_inv hA hℓ 0 (inv_mem hs), map_inv₀, pow_zero, Algebra.smul_def,
     map_one, one_mul, mul_one, map_mul, aeval_sub, aeval_X, aeval_C] using h_aeval
+
+end QuadraticOnInertia
 
 end New.Selmer

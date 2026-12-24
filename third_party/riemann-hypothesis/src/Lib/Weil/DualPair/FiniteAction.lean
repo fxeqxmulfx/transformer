@@ -1,10 +1,9 @@
 module
 
 public import Lib.Weil.DualPair.Defs
-import Lib.Adelic.Adeles.LocalFactors
-import Lib.Adelic.Unitary.WeakApproximation
 import Lib.Weil.Construction.CanonicalTheta
 import Lib.Weil.DualPair.WeilAction
+import TauCeti.LinearAlgebra.Matrix.TensorProduct
 
 /-!
 # Weil representation of unitary pairs: finite action, sums, negation and change of point
@@ -45,6 +44,8 @@ noncomputable section
 
 namespace New
 
+open NumberField Matrix Fintype G Space
+
 /-!
 ## Action of finite points of a pair on named data
 
@@ -59,7 +60,7 @@ Hom(S, T).
 
 section PairFinite
 
-open NumberField Matrix GeneralLinearGroup Kronecker Unitary Fintype Gf G Space
+open GeneralLinearGroup Kronecker Unitary Gf
 
 section
 
@@ -76,11 +77,14 @@ lemma Exchange.detOn_preimage_star (g : Gf E n) :
   ext <;> simp [detOn, cutGL, star_idem, ← det_conjTranspose, star_eq_conjTranspose,
       inv_eq_left_inv (mem_unitaryGroupOf_iff.1 g.prop)]
 
+/-- Multiplying `x` by the inverse of the second component of `G.onHom p` is
+`x ↦ p.2.2⁻¹ * x * p.1.2` on the underlying matrix. -/
 @[simp↓]
 lemma onHom_snd_inv_mulVec {p : G E s × G E s'} (x : n' × n → 𝔸f E) :
     (G.onHom p).2⁻¹.val.val *ᵥ x = matrixToVec (p.2.2⁻¹.val.val * vecToMatrix x * p.1.2.val.val) :=
   kronecker_mulVec_eq_matrixToVec ..
 
+/-- Local place evaluation commutes with the dual pair group action `onHom`. -/
 @[simp]
 lemma G.onHom_atPlace {p : G E s × G E s'} {w : FinPlace E} :
     ((onHom p).2.atPlace w).val = (p.2.2.atPlace w).val ⊗ₖ (p.1.2⁻¹.atPlace w).valᵀ := rfl
@@ -168,18 +172,13 @@ lemma finMultiplier_onHom_left {g : G E s} :
   -- `g⁻¹`, then `1 ⊗ₖ u` saturates `1 ⊗ₖ g⁻¹`, the transpose of `onHom (g, 1)`, and
   -- `det (1 ⊗ₖ u) = det u ^ card n'`.
   let u : GL n (𝔸f E) := (saturatingElem g.2⁻¹.val).val
-  let φ : Matrix n n (𝔸f E) →+* Matrix (n' × n) (n' × n) (𝔸f E) :=
-    { toFun u := (1 : Matrix n' n' (𝔸f E)) ⊗ₖ u
-      map_one' := one_kronecker_one
-      map_mul' u v := by simp [← mul_kronecker_mul]
-      map_zero' := kronecker_zero _
-      map_add' := kronecker_add _ }
+  let φ := (Matrix.oneKroneckerStarAlgHom (𝔸f E) (α := 𝔸f E) (m := n') n).toAlgHom.toRingHom
   let Φ : GL n (𝔸f E) →* GL (n' × n) (𝔸f E) := Units.map φ.toMonoidHom
   have h_sat : IsSaturating (Ô E).matrix (Φ g.2⁻¹.val) (Φ u) :=
     (saturatingElem g.2⁻¹.val).prop.map_of_le_comap φ fun x hx i ↦ by
-      aesop (add simp Matrix.one_apply)
+      aesop (add simp [φ, Matrix.one_apply])
   have h_transpose : (G.onHom (s' := s') (g, 1)).2.val.val = (φ g.2⁻¹.val.val)ᵀ := by
-    aesop (add simp [onHom_snd, Matrix.one_apply])
+    aesop (add simp [φ, onHom_snd, Matrix.one_apply])
   have h_det : (Φ u).det = u.det ^ card n' := by simp [Φ, φ, Units.ext_iff, det_kronecker]
   rw [finMultiplier, h_sat.glMultiplier_transpose h_transpose, h_det, map_pow]
   rfl
@@ -270,9 +269,10 @@ lemma pairWeil_schrodingerOp_of_mem (hA : A.IsConjDisjoint) {Ψ : (n' × n → �
           Ψ (matrixToVec ((↑h.2⁻¹ : Matrix n' n' (𝔸f E)) * vecToMatrix x *
             (g.2 : Matrix n n (𝔸f E)))))
         (pairWeil S T a b (g, h) f) := by
-  rw [pairWeil_apply, pairWeil_apply, map_smul,
-    omega_schrodingerOp_of_mem hA fun w _ ↦ onHom_atPlace_mem (mem_stdLevel_iff.1 hg w)
-      (mem_stdLevel_iff.1 hh w)]
+  have h_mem : ∀ w ∈ A, (onHom (g, h)).2.atPlace w ∈ localIntGL (n' × n) w :=
+    fun w _ ↦ onHom_atPlace_mem (p := (g, h)) (mem_stdLevel_iff.1 hg w)
+      (mem_stdLevel_iff.1 hh w)
+  rw [pairWeil_apply, pairWeil_apply, map_smul, omega_schrodingerOp_of_mem hA h_mem]
   simp only [onHom_snd_inv_mulVec]
 
 end PairFinite
@@ -289,7 +289,7 @@ end PairFinite
 
 section PairSumNegation
 
-open NumberField Matrix WeilData Space Equiv CoordChange Fintype G Fock ComplexConjugate Weil Int
+open WeilData Equiv CoordChange Fock ComplexConjugate Weil Int
 
 variable {E : Type} [Field E] [CMType E] [WeilData E]
   {n n' n₁ n₂ : Type} [Fintype n] [DecidableEq n] [Fintype n'] [DecidableEq n'] [Fintype n₁]
@@ -391,6 +391,7 @@ end Sums
 
 /-! ### Negation of the source -/
 
+/-- The inverse of `normNegOne` equals `-star normNegOne` in `𝔸f E`. -/
 lemma normNegOne_inv : normNegOne⁻¹.val.val = -star (normNegOne.val.val : 𝔸f E) := rfl
 
 /-- The negation change of coordinates from Hom(S⁻,T) to Hom(S,T): x ↦ (1, u⁻¹)x, u the chosen
@@ -419,6 +420,7 @@ noncomputable def negSource : CoordChange E conj (homSigns s s') (homSigns (-s) 
       ContinuousAddEquiv.mk']
 
 omit [WeilData E] in
+/-- The second group component is invariant under the negation automorphism `g.neg`. -/
 lemma G.neg_snd : g.neg.2 = g.2 := by
   -- Comparing matrix entries, rather than `rfl`, keeps the kernel from unfolding the groups.
   refine Subtype.ext (Units.ext (Matrix.ext fun i j ↦ ?_))
@@ -442,6 +444,7 @@ lemma conj_weilMultiplier_of_eq_neg {g : G E s} {t : n → ℤˣ} {g₁ : G E t}
   ring
 
 omit [WeilData E] in
+/-- The element `g.neg` of signs `-s`, with the same matrix as `g`, has the same determinant. -/
 @[simp]
 lemma G.det_neg : g.neg.det = g.det := by simp [Subtype.ext_iff]
 
@@ -494,7 +497,13 @@ lemma exists_theta_negSource :
 
 /-! ### Change of point -/
 
+omit [WeilData E] in
 open Kronecker in
+/-- Moving both points acts on the Hom space by `x ↦ γ' x γ⁻¹`. -/
+lemma Space.hom_move (γ : G E s) (γ' : G E s') :
+    (S.move γ).hom (T.move γ') = (S.hom T).move (G.onHom (γ, γ')) := by
+  simp [move, Space.hom, Units.ext_iff, mul_kronecker_mul, G.onHom]
+
 /-- Change of point for a pair. If the points of `S` and `T` are moved by `γ` and `γ'`, the theta
 kernel for the characters `a` (of `det h`) and `b` (of `det g⁻¹`) at `(g, h)` becomes
 `b (det γ) a (det γ')⁻¹` times the old kernel at `(γ g, γ' h)`. -/
@@ -502,16 +511,10 @@ lemma Space.pairTheta_move (S : Space E n s) (T : Space E n' s') (a b : AutChar 
     (γ' h : G E s') (f : 𝒮 (S.hom T)) :
     pairTheta (S.move γ) (T.move γ') a b f (g, h) =
       b.val γ.det * (a.val γ'.det : ℂ)⁻¹ * pairTheta S T a b f (γ * g, γ' * h) := by
-  -- The point of the moved space is that of `Hom(S, T)` times `x ↦ γ' x γ⁻¹`. The two spaces have
-  -- the same space of data, so `f` may be read on either.
-  have h_point : (T.x.val * γ'.adeleMatrix) ⊗ₖ (γ⁻¹.adeleMatrix * S.x⁻¹.val)ᵀ =
-      T.x.val ⊗ₖ S.x⁻¹.valᵀ * (G.onHom (γ, γ')).adeleMatrix := by
-    rw [G.adeleMatrix_onHom, ← mul_kronecker_mul, transpose_mul]
-  have h_hom : (S.move γ).hom (T.move γ') = (S.hom T).move (G.onHom (γ, γ')) := by
-    simpa only [hom, move, Space.mk.injEq, true_and] using Units.ext h_point
+  -- The two spaces have the same space of data, so `f` may be read on either.
   have h_theta (f' : 𝒮 (S.hom T)) : ((S.move γ).hom (T.move γ')).θ f' =
-      (S.hom T).θ ((S.hom T).ω (G.onHom (γ, γ')) f') :=
-    (congrArg (fun V : Space E (n' × n) (homSigns s s') ↦ V.θ f') h_hom).trans (theta_move ..)
+      (S.hom T).θ ((S.hom T).ω (G.onHom (γ, γ')) f') := by
+    rw [Space.hom_move, theta_move]
   have h_char : pairChar a b (g, h) =
       b.val γ.det * (a.val γ'.det : ℂ)⁻¹ * pairChar a b (γ * g, γ' * h) := by simp [field]
   calc pairTheta (S.move γ) (T.move γ') a b f (g, h)

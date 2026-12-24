@@ -1,15 +1,18 @@
 module
 
+import TauCeti.RingTheory.Valuation.ValuationSubring
+
 import Mathlib.Algebra.Ring.IsFormallyReal
-import Mathlib.Data.Rat.Cast.OfScientific
 import Mathlib.RingTheory.Etale.Weakly
 import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
 import Mathlib.Topology.Algebra.Ring.Compact
 import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 import TauCeti.Algebra.Order.GroupWithZero.WithZeroInt
+import TauCeti.Analysis.Matrix.DeterminantBound.L2OpNorm
 import TauCeti.LinearAlgebra.Dimension.Submodule
-public import Lib.CM.FormalGroup.PrimeNotation
+import TauCeti.LinearAlgebra.End.CyclicNorm
+import TauCeti.NumberTheory.ModularForms.ThetaLift.RamifiedCodimension
 public import New.UpperBound.Objects.Columns
 public import Lib.Adelic.AutomorphicForms.PAdicGauge
 import Lib.GLn.Dual
@@ -19,20 +22,16 @@ import New.Reduction.Data.Sizes
 import New.UpperBound.Kernels.JetConjugatesAndBounds
 
 /-!
-# Prime-by-prime divisibility measures; short forms span the ramified source forms
+# Short forms span the ramified source forms
 
-This file defines numbers that measure, prime by prime, how divisible the chain of theta lifts on
-source forms must be, and shows that short algebraic forms span. `New.AlgForm` is the space of
-algebraic forms of weight (κ, e) on the definite unitary group of `New.stdSpace`, with right
-translation `New.algFormRep`. The source forms `New.Data.SourceForm` form its subspace fixed by
-`New.Data.levelX` 0. `New.Data.piNPlaces` is the set of the f primes dividing π, where ππ̄ = N and f
-is the number of infinite places of E. Short forms span at a free level.
+This file shows that short algebraic forms span the source forms and the ramified source forms.
+`New.AlgForm` is the space of algebraic forms of weight (κ, e) on the definite unitary group of
+`New.stdSpace`, with right translation `New.algFormRep`. The source forms `New.Data.SourceForm` form
+its subspace fixed by `New.Data.levelX` 0. `New.Data.piNPlaces` is the set of the f primes dividing
+π, where ππ̄ = N and f is the number of infinite places of E. Short forms span at a free level.
 
 ## Main definitions and results
 
-* `New.Data.localPrimeSum`: the exponent asked at p for a height y at an infinite place σ.
-* `New.Data.localPrimeSumTotal`, `New.Data.gain`: the sum of these exponents over all infinite
-  places, and the total exponent asked of the m lifts.
 * `New.IsShort`: the values of a form are p-adically integral, and their conjugates under Aut(ℂ)
   have squared norm at most B.
 * `New.span_isShort_eq_top`: at a free level K ≤ `New.stdLevel` the short forms span, for an
@@ -55,8 +54,8 @@ Notions from other files:
 
 ## Role in the proof
 
-The exponents are used in `New.UpperBound.Divisibility.LocalDivisibility`, the short forms in
-`New.Reduction.ShortAndEnough` and `New.Determinant.AuxiliaryForms.SpanningForms`.
+The short forms are used in `New.Reduction.ShortAndEnough` and
+`New.Determinant.AuxiliaryForms.SpanningForms`.
 -/
 
 @[expose] public section
@@ -64,96 +63,10 @@ The exponents are used in `New.UpperBound.Divisibility.LocalDivisibility`, the s
 noncomputable section
 
 /-!
-## Prime-by-prime measures of the divisibility asked of the lifted map
-
-The infinite places of E form the group (ℤ/q₁)^×, where q₁ = `New.Data.q₁` is a multiple of q₀. The
-a-places (`New.Data.aPlaces`) are the places whose class is 1 modulo q₀; the b-places
-(`New.Data.bPlaces`) are a set of places of class −1 modulo q₀, part of the data. The numbers m (of
-lifts), k, x, x₁, b and the long order a = xb (`New.Data.a`) are those of `New.Data`.
-
-* `New.Data.IsSmallNonsplit`, `New.Data.IsPlusMinusOneModLifts`, `New.Data.IsExceptional`: the
-  classes of primes in the local proof; `New.Data.ceilLogLifts`: the base-p logarithm of m, rounded
-  up.
--/
-
-namespace New.Data
-
-variable {P : Parameters} (D : Data P) (p : ℕ)
-
-/-- The prime sum s_p(y, σ) = v(π_p) ∑_{e ∈ I_p} (y/p^e − w(u(−p^e) σ))⁺. Here v(π_p) is
-`New.piPrimeValuation` (1/2 if p = d, and 1 otherwise), I_p is `New.positivePartnerExponents` (the
-odd numbers if p is inert, all e ≥ 1 if p = d, none if p splits), and w is `New.Data.weight` (b on
-the set `New.Data.bPlaces`, a/x₁ elsewhere). The infinite places form the group (ℤ/q₁)^×, with
-q₁ = `New.Data.q₁`; u(ν) = `New.Data.placeOfInt` ν is the place given by the class of ν if ν is
-prime to q₁, and the identity place otherwise. -/
-def localPrimeSum (y : ℝ) (σ : D.Φ) : ℝ := piPrimeValuation P.d p *
-  ∑' e : ℕ, if e ∈ positivePartnerExponents P.d p then
-    (y / p ^ e - D.weight (D.placeOfInt (-p ^ e) * σ))⁺ else 0
-
-/-- The total F(p) = ∑_σ s_p(w(σ), σ) of the prime sums s_p = `New.Data.localPrimeSum` p over the
-infinite places σ, with w = `New.Data.weight`. -/
-def localPrimeSumTotal : ℝ := ∑ σ : D.Φ, D.localPrimeSum p (D.weight σ) σ
-
-/-- The divisibility asked of the chain of m lifts at p: gain(p) = m(∑_τ s_p(a, τ) + k F(p)). The
-sum runs over the a-places τ (`New.Data.aPlaces`, the infinite places of class 1 modulo q₀), s_p is
-`New.Data.localPrimeSum` p and F(p) is `New.Data.localPrimeSumTotal` p. -/
-def gain : ℝ := D.m * (∑ τ ∈ D.aPlaces, D.localPrimeSum p D.a τ + D.k * D.localPrimeSumTotal p)
-
-/-- The natural number p satisfies p < x₁ and χ_K(p) ≠ 1; for prime p, this says that p is below
-x₁ and inert or ramified in the quadratic field of the character χ_K = `New.chiK`. -/
-abbrev IsSmallNonsplit : Prop := p < D.x₁ ∧ chiK P.d p ≠ 1
-
-/-- The number m of lifts divides p − 1 (truncated at 0) or p + 1; for a prime p, this says
-p ≡ ±1 modulo m. -/
-def IsPlusMinusOneModLifts : Prop := D.m ∣ p - 1 ∨ D.m ∣ p + 1
-
-open scoped Classical in
-/-- The unit of the allowed losses at a non-split p < x₁: f a (log b)²/p, times m if p ≡ ±1 modulo
-m. -/
-def loss : ℝ := D.f * D.logB ^ 2 * (D.a / p * (if D.IsPlusMinusOneModLifts p then D.m else 1))
-
-/-- The least natural number 𝔯 with m ≤ p^𝔯 (for p > 1). -/
-def ceilLogLifts : ℕ := p.clog D.m
-
-/-- The natural number ν_p = 𝔯f(n_m + 𝔯), with 𝔯 = `New.Data.ceilLogLifts` p and f the number of
-infinite places of E. Here n_j = k + j(t + 1) (`New.Data.n`) is the rank of the space X_j of stage
-j, and m is the number of lifts. -/
-def transferExponent : ℕ := D.ceilLogLifts p * D.f * (D.n D.m + D.ceilLogLifts p)
-
-/-- The natural number j_p = ⌈2mfa/p⌉, with f the number of infinite places of E. -/
-def collisionExponent : ℕ := ⌈(D.m * (2 * D.f * D.a / p) : ℝ)⌉₊
-
-/-- The order o₀ in (ℤ/q₀)^× of the class of the infinite place named by −p
-(`New.Data.placeOfInt`). The places form the group (ℤ/q₁)^×, where q₁ = q₀ · `New.towerDeg` s and
-s = `D.towerExp`, and `New.Parameters.placeClass` reduces modulo the divisor q₀ of q₁. For p prime
-to q₀, o₀ is the order of −p in (ℤ/q₀)^×. -/
-def o₀ : ℕ := orderOf (P.placeClass ⟨towerDeg D.towerExp, rfl⟩ (D.placeOfInt (-p)))
-
-/-- p is exceptional if χ_K(p) = −1, p is not ±1 modulo the number m of lifts, and the order
-o₀ = `New.Data.o₀` p is odd and at most 𝔯 = `New.Data.ceilLogLifts` p. Then, for e = o₀, the
-infinite place named by −p^e is an a-place. -/
-def IsExceptional : Prop :=
-  chiK P.d p = -1 ∧ ¬D.IsPlusMinusOneModLifts p ∧ Odd (D.o₀ p) ∧ D.o₀ p ≤ D.ceilLogLifts p
-
-/-- A collision outside ev: e lies in I_p = `New.positivePartnerExponents`, and both τ and its
-product with the place named by −p^e are a-places not in ev. -/
-def IsCollision (ev : Finset D.Φ) (τ : D.Φ) (e : ℕ) : Prop :=
-  e ∈ positivePartnerExponents P.d p ∧ τ ∈ D.aPlaces \ ev ∧
-    D.placeOfInt (-p ^ e) * τ ∈ D.aPlaces \ ev
-
-open scoped Classical in
-/-- The sum of a/p^e over all pairs (τ, e) that are collisions outside ev
-(`New.Data.IsCollision`). -/
-def collisionSum (ev : Finset D.Φ) : ℝ :=
-  ∑ τ : D.Φ, ∑' e : ℕ, if D.IsCollision p ev τ e then (D.a / p ^ e : ℝ) else 0
-
-end New.Data
-
-/-!
 ## Short forms and the ramified source forms
 
-* `New.Data.finrank_ker_ramifyingOp_le`: the kernel of ∏_{w∈s} (1 − z_w) has dimension at most
-  #s/(N − 1) times the dimension of the source forms.
+* `New.Data.le_finrank_ramifiedSourceForms`: the ramification conditions lose at most a fraction
+  f/(N − 1) of the source dimension.
 * `New.Data.isShort_ramifyingOp`: ∏_{w∈s} (1 − z_w) keeps integrality and at most multiplies the
   squared-norm bound by 4^#s.
 -/
@@ -200,14 +113,13 @@ lemma IsShort.sub_translate {B : ℝ} {k : Gf E n} {φ : AlgForm n κ e} (hφ : 
     change weylNormSq (σ ∘ (φ.val g - φ.val (g * k))) ≤ 4 * B
     linarith [h_norm σ g, h_norm σ (g * k), weylNormSq_nonneg (σ ∘ (φ.val g + φ.val (g * k)))]
 
-omit [DecidableEq n] in
 /-- Let y be an array over ℂ_p with entries of absolute value at most 1. The evaluation vector
 `New.weylEval` at y has norm at most 1: its coordinates are the values at y of the products of
 minors `New.nablaBasis`, which are polynomials with integer coefficients. -/
-lemma norm_weylEval_le_one_of_integral {p : ℕ} [Fact p.Prime]
-    {y : (Σ _ : InfinitePlace E, n) × ℕ → ℂ_[p]}
-    (hy : ∀ x : (Σ _ : InfinitePlace E, n) × ℕ, ‖y x‖ ≤ 1) :
-    ‖weylEval (fun _ : InfinitePlace E ↦ n) κ y‖ ≤ 1 := by
+lemma norm_weylEval_le_one_of_integral {Φ n : Type} [Fintype Φ] [DecidableEq Φ] [Fintype n]
+    {κ : Φ → ℕ → ℕ} {p : ℕ} [Fact p.Prime] {y : (Σ _ : Φ, n) × ℕ → ℂ_[p]}
+    (hy : ∀ x : (Σ _ : Φ, n) × ℕ, ‖y x‖ ≤ 1) :
+    ‖weylEval (fun _ : Φ ↦ n) κ y‖ ≤ 1 := by
   refine (pi_norm_le_iff_of_nonneg zero_le_one).2 fun i ↦ ?_
   rw [weylEval, ← map_nablaBasis (Int.castRingHom ℂ_[p]), eval_map]
   change eval₂ (Int.castRingHom ℂ_[p]) y (nablaBasis ℤ (fun _ ↦ n) κ i) ∈
@@ -218,10 +130,12 @@ lemma norm_weylEval_le_one_of_integral {p : ℕ} [Fact p.Prime]
 of the powers `(det G_τ) ^ e_τ` times the Schur matrix of `G Z`. The Schur matrix `schur κ z` is the
 map that a family `z` of matrices induces on the Weyl module of the diagram with `κ τ h` columns
 of height `h` at `τ`. -/
-lemma weylRep_mul_weylRep_zero {R : Type} [CommRing R] (G Z : InfinitePlace E → GL n R) :
+lemma weylRep_mul_weylRep_zero {Φ n : Type} [Fintype Φ] [DecidableEq Φ] [Fintype n]
+    [DecidableEq n] {κ : Φ → ℕ → ℕ} {e : Φ → ℤ} {R : Type} [CommRing R]
+    (G Z : Φ → GL n R) :
     weylRep κ e G * weylRep κ 0 Z =
-      (∏ τ : InfinitePlace E, (G τ).det ^ e τ) •
-        schur κ (fun τ : InfinitePlace E ↦ (G τ).val * (Z τ).val) := by
+      (∏ τ : Φ, (G τ).det ^ e τ) •
+        schur κ (fun τ : Φ ↦ (G τ).val * (Z τ).val) := by
   simp [weylRep]
 
 /-- Let g lie in G_f = `Gf E n`, the unitary group of rank n over the finite adeles of the CM field
@@ -287,37 +201,37 @@ lemma norm_weylRep_mulVec_det_smul_weylEval_le_one {p : ℕ} [Fact p.Prime] [Pad
       rw [norm_smul, norm_prod]
     _ ≤ 1 := (mul_le_of_le_one_left (norm_nonneg _) h_prod).trans h_schur
 
-/-- Consider the Weyl module whose Young diagram at the infinite place τ of E has κ τ h columns of
-height h. A family Y₀ of invertible matrices indexed by the infinite places acts on it by
+/-- Let Φ be a finite type of cardinality f. At each index τ the Young diagram has κ τ h columns
+of height h. A family Y₀ of invertible matrices indexed by Φ acts on the Weyl module by
 `New.weylRep` κ 0 Y₀.
 
 Let R be at least the rank n, let the complex matrices of the families Y₀ and Y have entries of
 absolute value at most R, and let y have entries of absolute value at most 1. Let M be at least n·f
-plus the number of boxes of κ in columns of height below n (`New.boxes`), where f is the number of
-infinite places, and let R^(6M) ≤ B. Then ∏_τ det Y_τ times the image under Y₀ of the evaluation
-vector at y has squared norm at most B. -/
-lemma weylNormSq_det_smul_weylRep_mulVec_weylEval_le [Nonempty n] {R B : ℝ} {M : ℕ}
+plus the number of boxes of κ in columns of height below n (`New.boxes`), and let R^(6M) ≤ B. Then
+∏_τ det Y_τ times the image under Y₀ of the evaluation vector at y has squared norm at most B. -/
+lemma weylNormSq_det_smul_weylRep_mulVec_weylEval_le {Φ : Type} [Fintype Φ] [DecidableEq Φ]
+    {κ : Φ → ℕ → ℕ} [Nonempty n] {R B : ℝ} {M : ℕ}
     (hn_le : Fintype.card n ≤ R)
-    (hM : Fintype.card n * Fintype.card (InfinitePlace E) + boxes κ (Fintype.card n) ≤ M)
-    (hB : R ^ (6 * M) ≤ B) {Y₀ Y : InfinitePlace E → GL n ℂ}
-    (hY₀ : ∀ (τ : InfinitePlace E) (i j : n), ‖(Y₀ τ).val i j‖ ≤ R)
-    (hY : ∀ (τ : InfinitePlace E) (i j : n), ‖(Y τ).val i j‖ ≤ R)
-    {y : ((_ : InfinitePlace E) × n) × ℕ → ℂ}
-    (hy : ∀ x : ((_ : InfinitePlace E) × n) × ℕ, ‖y x‖ ≤ 1) :
-    weylNormSq (((∏ τ : InfinitePlace E, (Y τ).det) • weylRep κ 0 Y₀) *ᵥ
-      weylEval (fun _ : InfinitePlace E ↦ n) κ y) ≤ B := by
+    (hM : Fintype.card n * Fintype.card Φ + boxes κ (Fintype.card n) ≤ M)
+    (hB : R ^ (6 * M) ≤ B) {Y₀ Y : Φ → GL n ℂ}
+    (hY₀ : ∀ (τ : Φ) (i j : n), ‖(Y₀ τ).val i j‖ ≤ R)
+    (hY : ∀ (τ : Φ) (i j : n), ‖(Y τ).val i j‖ ≤ R)
+    {y : ((_ : Φ) × n) × ℕ → ℂ}
+    (hy : ∀ x : ((_ : Φ) × n) × ℕ, ‖y x‖ ≤ 1) :
+    weylNormSq (((∏ τ : Φ, (Y τ).det) • weylRep κ 0 Y₀) *ᵥ
+      weylEval (fun _ : Φ ↦ n) κ y) ≤ B := by
   -- The evaluation vector at `y` is `schur κ` of the square frame of `y` applied to a unit vector,
   -- so the action of `Y₀` gives `schur κ z` of that unit vector.
   have one_le : 1 ≤ R := (Nat.one_le_cast.2 Fintype.card_pos).trans hn_le
-  let z (τ : InfinitePlace E) : Matrix n n ℂ :=
-    (Y₀ τ).val * GL.squarePart (GL.rowEquivFin fun _ : InfinitePlace E ↦ n) y τ
+  let z (τ : Φ) : Matrix n n ℂ :=
+    (Y₀ τ).val * GL.squarePart (GL.rowEquivFin fun _ : Φ ↦ n) y τ
   let u : WeylIndex n κ → ℂ := weylEval _ κ (permArray fun τ a ↦ GL.rowEquivFin (fun _ ↦ n) τ a)
-  have h_ev : weylRep κ 0 Y₀ *ᵥ weylEval (fun _ : InfinitePlace E ↦ n) κ y = schur κ z *ᵥ u := by
+  have h_ev : weylRep κ 0 Y₀ *ᵥ weylEval (fun _ : Φ ↦ n) κ y = schur κ z *ᵥ u := by
     simp [weylRep, z, u, ← GL.schur_squarePart_mulVec (GL.rowEquivFin _) y]
   -- `schur κ z` multiplies the squared norm by at most `∏ ρ τ i ^ λ(τ, i)`, where `∑ i, ρ τ i` is
   -- at most the sum of the squared entries of `z τ`, each at most `(n R)²`.
   obtain ⟨ρ, hρ, schur_le⟩ := weylNormSq_schur_le (κ := κ) .refl z
-  have ρ_le (τ : InfinitePlace E) (i : Fin (card n)) : ρ τ i ≤ R ^ 6 :=
+  have ρ_le (τ : Φ) (i : Fin (card n)) : ρ τ i ≤ R ^ 6 :=
     calc (ρ τ i : ℝ) ≤ ∑ a, ∑ b, ‖z τ a b‖ ^ 2 :=
         (NNReal.coe_mono (single_le_sum_of_canonicallyOrdered (by simp))).trans (hρ τ)
       _ ≤ ∑ _ : n, ∑ _ : n, (∑ _ : n, R * 1) ^ 2 := by
@@ -326,10 +240,10 @@ lemma weylNormSq_det_smul_weylRep_mulVec_weylEval_le [Nonempty n] {R B : ℝ} {M
       _ = card n ^ 4 * R ^ 2 := by simp [field]
       _ ≤ R ^ 6 := by grw [hn_le, ← pow_add]
   -- `|det Y| ≤ ‖Y‖ ^ n ≤ (n² R) ^ n ≤ (R ^ 3) ^ n`.
-  have det_le (τ : InfinitePlace E) : ‖(Y τ).val.det‖ ^ 2 ≤ (R ^ 6) ^ card n := by
-    grw [norm_det_le_norm_pow, l2_opNorm_le_of_apply (hY τ), ← sq, hn_le]
+  have det_le (τ : Φ) : ‖(Y τ).val.det‖ ^ 2 ≤ (R ^ 6) ^ card n := by
+    grw [Matrix.norm_det_le_l2_opNorm_pow, l2_opNorm_le_of_apply (hY τ), ← sq, hn_le]
     exact le_of_eq (by ring)
-  have h_dets : ‖∏ τ, (Y τ).val.det‖ ^ 2 ≤ (R ^ 6) ^ (card n * card (InfinitePlace E)) := by
+  have h_dets : ‖∏ τ, (Y τ).val.det‖ ^ 2 ≤ (R ^ 6) ^ (card n * card Φ) := by
     simpa [← pow_mul, ← prod_pow, mul_assoc] using
       prod_le_prod₀ (s := univ) (by simp) fun τ _ ↦ det_le τ
   -- The exponents λ(τ, i) add up to the number of boxes.
@@ -341,7 +255,7 @@ lemma weylNormSq_det_smul_weylRep_mulVec_weylEval_le [Nonempty n] {R B : ℝ} {M
     exact ρ_le _ _
   rw [smul_mulVec, h_ev, Units.smul_def, weylNormSq_smul, Units.coe_prod]
   calc
-    _ ≤ (R ^ 6) ^ (card n * card (InfinitePlace E)) * (R ^ 6) ^ boxes κ (card n) :=
+    _ ≤ (R ^ 6) ^ (card n * card Φ) * (R ^ 6) ^ boxes κ (card n) :=
       mul_le_mul h_dets h_schur (weylNormSq_nonneg _) (by positivity)
     _ ≤ R ^ (6 * M) := by grw [← pow_add, ← pow_mul, hM]
     _ ≤ B := hB
@@ -462,32 +376,14 @@ lemma coe_algFormCentralRep_apply {J : Subgroup (Gf E n)} {χ : J →* ℂ} (z :
     (algFormCentralRep z φ).val = algFormRep κ e (scalarFin n z) φ.val :=
   rfl
 
-private lemma one_sub_dvd_natCast_sub_geom_sum {R : Type*} [Ring R] (x : R) (r : ℕ) :
-    1 - x ∣ (r : R) - ∑ i ∈ range r, x ^ i := by
-  rw [show (r : R) - ∑ i ∈ range r, x ^ i = ∑ i ∈ range r, (1 - x ^ i) by simp]
-  exact dvd_sum fun i _ ↦ one_sub_dvd_one_sub_pow x i
-
 /-- Let `T` be an endomorphism of a complex vector space with `T ^ r = 1`, where `r ≠ 0`. The
 vectors `T ^ i φ`, `0 ≤ i < r`, have sum `0` if and only if `φ = ψ - T ψ` for some vector `ψ`. -/
 lemma sum_pow_apply_eq_zero_iff_exists_eq_sub {V : Type*} [AddCommGroup V] [Module ℂ V]
     {T : Module.End ℂ V} {r : ℕ} (hr : (r : ℂ) ≠ 0) (hT : T ^ r = 1) (φ : V) :
     ∑ i ∈ range r, (T ^ i) φ = 0 ↔ ∃ ψ : V, φ = ψ - T ψ := by
-  rw [← LinearMap.sum_apply]
-  constructor
-  · intro h_sum
-    -- The operator `r - ∑ T ^ i` is the scalar `r` on `φ`, and `1 - T` divides it.
-    obtain ⟨S, hS⟩ := one_sub_dvd_natCast_sub_geom_sum T r
-    have h_scalar : (r : ℂ) • φ = S φ - T (S φ) :=
-      calc
-        (r : ℂ) • φ = ((r : Module.End ℂ V) - ∑ i ∈ range r, T ^ i) φ := by
-          simp [h_sum, Nat.cast_smul_eq_nsmul]
-        _ = S φ - T (S φ) := by simp [hS]
-    refine ⟨(r : ℂ)⁻¹ • S φ, ?_⟩
-    rw [map_smul, ← smul_sub, ← h_scalar, inv_smul_smul₀ hr]
-  · rintro ⟨ψ, rfl⟩
-    calc
-      (∑ i ∈ range r, T ^ i) (ψ - T ψ) = ((∑ i ∈ range r, T ^ i) * (1 - T)) ψ := by simp
-      _ = 0 := by rw [geom_sum_mul_neg, hT, sub_self, LinearMap.zero_apply]
+  rw [← LinearMap.sum_apply, ← LinearMap.mem_ker,
+    ← T.range_one_sub_eq_ker_geom_sum hr.isUnit hT, LinearMap.mem_range]
+  exact exists_congr fun _ ↦ by rw [LinearMap.sub_apply, one_apply_eq_self, eq_comm]
 
 /-- Let `π` be a complex representation of a commutative group and `z w` a finite family of
 elements with `π (z w) ^ r = 1`, where `r ≠ 0`. The vectors whose translates by `z w ^ i`,
@@ -497,39 +393,15 @@ lemma iInf_ker_sum_pow_eq_range {G V ι : Type*} [CommGroup G] [AddCommGroup V] 
     (hz : ∀ w : ι, π (z w) ^ r = 1) :
     ⨅ w : ι, LinearMap.ker (∑ i ∈ range r, π (z w) ^ i) =
       (π.asAlgebraHom (∏ w : ι, (1 - .of ℂ G (z w)))).range := by
-  classical
-  -- Compute in the commutative group algebra, with `σ w = ∑ i < r, z w ^ i`.
-  let ρ : MonoidAlgebra ℂ G →ₐ[ℂ] Module.End ℂ V := π.asAlgebraHom
-  let y (w : ι) : MonoidAlgebra ℂ G := .of ℂ G (z w)
-  let σ (w : ι) : MonoidAlgebra ℂ G := ∑ i ∈ range r, y w ^ i
-  have h_mem (φ : V) :
-      φ ∈ ⨅ w : ι, LinearMap.ker (∑ i ∈ range r, π (z w) ^ i) ↔ ∀ w, ρ (σ w) φ = 0 := by
-    simp only [Submodule.mem_iInf, LinearMap.mem_ker, ρ, σ, y, map_sum, map_pow,
-      Representation.asAlgebraHom_of]
-  change _ = (ρ (∏ w, (1 - y w))).range
-  refine le_antisymm (fun φ hφ ↦ ?_) ?_
-  · -- On a vector killed by `σ w` the element `r - σ w` is the scalar `r`; `1 - z w` divides it.
-    have h_scalar (s : Finset ι) : ρ (∏ w ∈ s, (↑r - σ w)) φ = (r : ℂ) ^ #s • φ := by
-      induction s using cons_induction with
-      | empty => simp
-      | cons w s hw ih =>
-        have h_factor : ρ (↑r - σ w) φ = (r : ℂ) • φ := by
-          simp [(h_mem φ).1 hφ w, Nat.cast_smul_eq_nsmul]
-        simp only [prod_cons, map_mul, mul_apply_eq_comp, ih, map_smul, h_factor, card_cons,
-          pow_succ, mul_smul]
-    have h_dvd : ∀ w ∈ (univ : Finset ι), 1 - y w ∣ ↑r - σ w :=
-      fun w _ ↦ one_sub_dvd_natCast_sub_geom_sum (y w) r
-    obtain ⟨q, hq⟩ := prod_dvd_prod_of_dvd _ _ h_dvd
-    rw [← smul_mem_iff _ (pow_ne_zero _ hr), ← h_scalar univ, hq, map_mul]
-    exact ⟨ρ q φ, (mul_apply_eq_comp _ _ φ).symm⟩
-  · -- `σ w * (1 - z w) = 1 - z w ^ r` acts as `0`.
-    rintro _ ⟨ψ, rfl⟩
-    refine (h_mem _).2 fun w ↦ ?_
-    have h_zero : ρ (σ w * (1 - y w)) = 0 := by
-      rw [geom_sum_mul_neg, map_sub, map_one, map_pow, Representation.asAlgebraHom_of, hz,
-        sub_self]
-    rw [← mul_apply_eq_comp, ← map_mul, prod_eq_mul_prod_compl w, ← mul_assoc, map_mul, h_zero,
-      zero_mul, LinearMap.zero_apply]
+  let s : List ι := (univ : Finset ι).toList
+  have h_prod : π.asAlgebraHom (∏ w : ι, (1 - .of ℂ G (z w))) =
+      (s.map fun w ↦ 1 - π (z w)).prod := by
+    rw [← prod_map_toList, map_list_prod, List.map_map]
+    simp [Function.comp_def, s]
+  rw [h_prod, List.range_map_prod_one_sub_eq_iInf_ker_geom_sum s (fun w ↦ π (z w)) (fun _ ↦ r)
+    ((nodup_toList _).imp fun _ ↦ (Commute.all _ _).map π) (fun _ _ ↦ hr.isUnit)
+    (fun w _ ↦ hz w)]
+  simp [s]
 
 /-- For levels `K' ≤ K` such that `classAut stdRatPoints K g` and `classAut stdRatPoints K' g` are
 trivial for every `g`, the dimension of `levelSpace (algFormRep κ e) K'` is `[K : K']` times the
@@ -545,14 +417,14 @@ lemma relIndex_mul_finrank_levelSpace {K K' : Subgroup (Gf E n)} [IsLevel K] [Is
     Nat.cast_mul, mul_assoc, card_classes_eq_classSum K_free, card_classes_eq_classSum K'_free,
     classSum_one_of_le h_le]
 
-/-- If a set `S` spans a vector space and an endomorphism `f` with image `W` maps `S` into `T`,
-then the elements of `W` that lie in `T` span `W`. -/
-lemma span_setOf_mem_eq_top_of_eq_range {V : Type*} [AddCommGroup V] [Module ℂ V]
-    {f : Module.End ℂ V} {W : Submodule ℂ V} (hW : W = f.range) {S T : Set V}
-    (hS : span ℂ S = ⊤) (h_maps : Set.MapsTo f S T) :
-    span ℂ {φ : W | φ.val ∈ T} = ⊤ := by
+/-- If a set `S` spans a module and an endomorphism `f` with image `W` maps `S` into `T`, then
+the elements of `W` that lie in `T` span `W`. -/
+lemma span_setOf_mem_eq_top_of_eq_range {R V : Type*} [Semiring R] [AddCommMonoid V] [Module R V]
+    {f : Module.End R V} {W : Submodule R V} (hW : W = f.range) {S T : Set V}
+    (hS : span R S = ⊤) (h_maps : Set.MapsTo f S T) :
+    span R {φ : W | φ.val ∈ T} = ⊤ := by
   subst hW
-  have h_image : span ℂ (f.rangeRestrict '' S) = ⊤ := by
+  have h_image : span R (f.rangeRestrict '' S) = ⊤ := by
     rw [span_image, hS, Submodule.map_top, LinearMap.range_rangeRestrict]
   refine eq_top_mono (span_mono ?_) h_image
   rintro _ ⟨φ, hφ, rfl⟩
@@ -569,14 +441,12 @@ open Representation Module Valued Subgroup
 lemma not_isChosen_of_N_mem {P : Parameters} (D : Data P) {w : FinPlace D.E}
     (hw : ↑D.N ∈ w.asIdeal) :
     ¬D.IsChosen w ∧ ¬D.IsChosen (star w) := by
-  -- A chosen place has norm a prime `D.levelPrime i < D.N`; `w` and `star w` have norm `D.N`.
-  have h_norm : w.q = D.N := P.q_eq_of_modEq_one D.N_modEq_one hw
-  have h_not_chosen (u : FinPlace D.E) (hu : u.q = D.N) (h_chosen : D.IsChosen u) : False := by
-    obtain ⟨i, -, h_above⟩ := D.isChosen_iff.1 h_chosen
+  -- A chosen place lies over a level prime strictly smaller than `D.N`.
+  have h_not_chosen (u : FinPlace D.E) (hu : ↑D.N ∈ u.asIdeal) (hc : D.IsChosen u) : False := by
+    obtain ⟨i, hi⟩ := D.exists_levelPrime_mem_of_isChosen hc
     have h_lt : D.levelPrime i < D.N := Nat.cast_lt.1 (D.levelPrime_mem_Ioo i).2
-    have h_eq : D.levelPrime i = D.N := by rw [← D.q_eq_levelPrime h_above, hu]
-    exact h_lt.ne h_eq
-  exact ⟨h_not_chosen w h_norm, h_not_chosen (star w) (by rw [q_star, h_norm])⟩
+    exact u.natCast_prime_notMem_of_ne hi h_lt.ne hu
+  exact ⟨h_not_chosen w hw, h_not_chosen (star w) (by simpa [mem_star_place])⟩
 
 /-- Let `D` be admissible data, with CM field `E = D.E` and integer `π = D.piN` of `E` with `π π̄`
 prime. The chain of theta lifts passes through hermitian spaces `X_j` of rank `D.n j`, with basis
@@ -638,13 +508,11 @@ lemma exists_isScalingAt_valuation_pow_iff {P : Parameters} (D : Data P) (w : D.
       D.N - 1 ∣ i := by
     rw [← D.isSplitLevel_piNPlaces.q_eq w w.property, ← card_ResField, ← Nat.card_units, ← hx,
       orderOf_dvd_iff_pow_eq_one]
-    exact ⟨fun h ↦ Units.ext (residue_eq_iff_valuation_sub_lt_one.2 h),
-      fun h ↦ residue_eq_iff_valuation_sub_lt_one.1 (Units.ext_iff.1 h)⟩
-  have h_idele {y : (LocField w.val)ˣ} (hy : v y.val = 1) (u : FinPlace D.E) :
-      v ((locIdele w.val y).val u) = 1 :=
-    mem_idelesUnitOff.1 (locIdele_mem_idelesUnitOff (S := ∅) hy) u (Set.notMem_empty u)
+    exact ⟨fun h ↦ Units.ext ((Valuation.residue_eq_residue_iff_sub_lt_one _).2 h),
+      fun h ↦ (Valuation.residue_eq_residue_iff_sub_lt_one _).1 (Units.ext_iff.1 h)⟩
   refine ⟨divStar (locIdele w x), ⟨?_, fun u hu hu_star ↦ ?_⟩, fun i ↦ ?_⟩
-  · simp [coe_divStar, ← map_inv, mem_Ô, h_idele, (v.mem_unitGroup_iff _ _).1 x.property]
+  · rw [divStar_locIdele_mem_Ô_iff]
+    exact fun _ ↦ (v.mem_unitGroup_iff _ _).1 x.property
   · simp [coe_divStar, ← map_inv, hu, hu_star]
   · -- As `w` splits, the component at `w` is `x`.
     simpa [coe_divStar, ← map_inv, h_split, ← WithZero.exp_add] using h_order i
@@ -655,6 +523,7 @@ the units of the residue field. -/
 def scalingGenerator {P : Parameters} (D : Data P) (w : D.piNPlaces) : unitary (𝔸f D.E) :=
   (D.exists_isScalingAt_valuation_pow_iff w).choose
 
+/-- The chosen scaling `D.scalingGenerator w` is a scaling at `w` (`D.IsScalingAt w`). -/
 lemma isScalingAt_scalingGenerator {P : Parameters} (D : Data P) (w : D.piNPlaces) :
     D.IsScalingAt w (D.scalingGenerator w) :=
   (D.exists_isScalingAt_valuation_pow_iff w).choose_spec.1
@@ -857,11 +726,8 @@ lemma coe_mem_levelSpace_sup_zpowers {P : Parameters} (D : Data P) {z : unitary 
     simpa using levelSpace_smoothFormRep_apply φ.property 1 g ⟨k, hk⟩
   have h_fixed : algFormRep D.columnCount (D.lastEntry 0) (scalarFin (D.X 0) z) φ.val = φ.val := by
     rw [← coe_centralRep_apply, hφ]
-  have h_scalar : scalarFin (D.X 0) z ∈ rightStabilizer F := fun g ↦ by
-    have h_apply :
-        (algFormRep D.columnCount (D.lastEntry 0) (scalarFin (D.X 0) z) φ.val).val g = F g := by
-      rw [h_fixed]
-    exact h_apply
+  have h_scalar : scalarFin (D.X 0) z ∈ rightStabilizer F := fun g ↦
+    congrArg (fun ψ ↦ ψ.val g) h_fixed
   refine mem_levelSpace.2 fun k ↦ ?_
   ext g a
   have h_eq : F (g * k) = F g := sup_le h_level (zpowers_le.2 h_scalar) k.property g
@@ -913,20 +779,14 @@ lemma finrank_ker_one_sub_scalingGenerator_le {P : Parameters} (D : Data P) (w :
         mul_le_mul cast_index_ge (Nat.cast_le.2 h_ker) (Nat.cast_nonneg _) (Nat.cast_nonneg _)
     _ = finrank ℂ D.SourceForm := h_dim
 
-/-- The kernel of a product of two endomorphisms of a finite-dimensional space has dimension at most
-the sum of the dimensions of the two kernels. -/
-lemma _root_.New.finrank_ker_mul_le {V : Type} [AddCommGroup V] [Module ℂ V] [Module.Finite ℂ V]
-    (f g : End ℂ V) : finrank ℂ (f * g).ker ≤ finrank ℂ f.ker + finrank ℂ g.ker := by
-  rw [End.mul_eq_comp, LinearMap.ker_comp, LinearMap.finrank_comap]
-  exact Nat.add_le_add_right (Submodule.finrank_mono inf_le_right) _
-
 lemma ramifyingOp_empty {P : Parameters} (D : Data P) : D.ramifyingOp ∅ = 1 := by
   simp [ramifyingOp]
 
+variable {P : Parameters} (D : Data P)
+
 /-- Adding a prime `w ∉ s` to `s` multiplies `D.ramifyingOp s` on the left by `1 - z_w`, where
 `z_w = D.scalingGenerator w` acts on source forms through `D.centralRep`. -/
-lemma ramifyingOp_cons {P : Parameters} (D : Data P) (w : D.piNPlaces) {s : Finset D.piNPlaces}
-    (hw : w ∉ s) :
+lemma ramifyingOp_cons (w : D.piNPlaces) {s : Finset D.piNPlaces} (hw : w ∉ s) :
     D.ramifyingOp (cons w s hw) = (1 - D.centralRep (D.scalingGenerator w)) * D.ramifyingOp s := by
   -- The ring map lemmas are applied through `toRingHom`: the instance search behind `map_mul`
   -- for `D.centralRep.asAlgebraHom` times out.
@@ -936,55 +796,37 @@ lemma ramifyingOp_cons {P : Parameters} (D : Data P) (w : D.piNPlaces) {s : Fins
     show ∀ x y, φ (x - y) = φ x - φ y from φ.toRingHom.map_sub,
     show φ 1 = 1 from φ.toRingHom.map_one, Representation.asAlgebraHom_of]
 
-/-- For admissible data `D`, let `s` be a finite set of primes of `E` dividing `π = D.piN`, where
-`π π̄ = N` is the prime `D.N`. For `w ∈ s` the chosen scaling `z_w = D.scalingGenerator w` acts on
-the space `D.SourceForm` of source forms by right translation by its scalar matrix. The kernel of
-`D.ramifyingOp s`, the product of the operators `1 - z_w` over `w ∈ s`, has dimension at most
-`#s / (N - 1)` times the dimension of all source forms. -/
-lemma finrank_ker_ramifyingOp_le {P : Parameters} (D : Data P) (s : Finset D.piNPlaces) :
-    finrank ℂ (D.ramifyingOp s).ker ≤ #s * ((D.N - 1 : ℝ)⁻¹ * finrank ℂ D.SourceForm) := by
-  induction s using cons_induction with
-  | empty => simp [ramifyingOp_empty, End.one_eq_id]
-  | cons w s hw ih =>
-    calc (finrank ℂ (D.ramifyingOp (cons w s hw)).ker : ℝ)
-        ≤ finrank ℂ (1 - D.centralRep (D.scalingGenerator w)).ker +
-            finrank ℂ (D.ramifyingOp s).ker := by
-          rw [D.ramifyingOp_cons w hw]
-          exact_mod_cast finrank_ker_mul_le _ _
-      _ ≤ (D.N - 1 : ℝ)⁻¹ * finrank ℂ D.SourceForm +
-            #s * ((D.N - 1 : ℝ)⁻¹ * finrank ℂ D.SourceForm) :=
-          add_le_add (D.finrank_ker_one_sub_scalingGenerator_le w) ih
-      _ = #(cons w s hw) * ((D.N - 1 : ℝ)⁻¹ * finrank ℂ D.SourceForm) := by
-          rw [card_cons, Nat.cast_succ, add_one_mul, add_comm]
-
 /-- The ramified source forms have dimension at least `1 - f / (N - 1)` times the dimension of all
 source forms, where `f` is the number of infinite places of `E`. -/
-lemma le_finrank_ramifiedSourceForms {P : Parameters} (D : Data P) :
+lemma le_finrank_ramifiedSourceForms :
     (1 - D.f / (D.N - 1 : ℝ)) * finrank ℂ D.SourceForm ≤ finrank ℂ D.ramifiedSourceForms := by
-  have h_rank : (finrank ℂ D.ramifiedSourceForms + finrank ℂ (D.ramifyingOp univ).ker : ℝ) =
-      finrank ℂ D.SourceForm := by
-    rw [ramifiedSourceForms_eq_range, ← Nat.cast_add, LinearMap.finrank_range_add_finrank_ker]
-  have h_ker : finrank ℂ (D.ramifyingOp univ).ker ≤
-      D.f / (D.N - 1 : ℝ) * finrank ℂ D.SourceForm := by
-    simpa [card_piNPlaces, div_eq_mul_inv, mul_assoc] using D.finrank_ker_ramifyingOp_le univ
-  linarith
+  have hN : 1 ≤ D.N := D.N_prime.one_lt.le
+  refine TauCeti.OneSidedBound.le_finrank_ramifiedSourceForms
+    (fun w : D.piNPlaces ↦ D.centralRep (D.scalingGenerator w))
+    hN (by simpa only [Fintype.card_coe] using D.card_piNPlaces.le)
+    D.centralRep_scalingGenerator_pow_eq_one fun w ↦ ?_
+  rw [LinearMap.fixedSubmodule_eq_ker, ← End.one_eq_id, ← neg_sub, LinearMap.ker_neg]
+  apply (Nat.cast_le (α := ℝ)).mp
+  rw [Nat.cast_mul, Nat.cast_sub hN, Nat.cast_one]
+  exact (le_inv_mul_iff₀ (sub_pos.2 (Nat.one_lt_cast.2 D.N_prime.one_lt))).1
+    (D.finrank_ker_one_sub_scalingGenerator_le w)
 
-/-- The proportion `f / (N - 1)` is at most `b⁻⁸`, because `f ≤ b` and `b⁹ + 1 ≤ N`. -/
-lemma f_div_N_sub_one_le {P : Parameters} (D : Data P) : D.f / (D.N - 1 : ℝ) ≤ (D.b ^ 8)⁻¹ := by
-  have hf : D.f ≤ D.b := D.le_of_hasLogBound
-  have hN : D.b ^ 9 ≤ D.N - 1 := le_sub_iff_add_le.2 D.le_of_hasLogBound
-  calc D.f / (D.N - 1 : ℝ) ≤ D.b / D.b ^ 9 := by gcongr
-    _ = (D.b ^ 8)⁻¹ := by field
+/-- Since `f ≤ b`, a denominator of at least `b⁹` keeps the loss `f / (N - 1)` at most `b⁻⁸`.
+The level bound `b¹⁰¹ ≤ N` supplies Tau Ceti's hypothesis `b¹⁰ ≤ N`. -/
+lemma f_div_N_sub_one_le : D.f / (D.N - 1 : ℝ) ≤ (D.b ^ 8)⁻¹ := by
+  have hf : D.f ≤ D.natB := D.nat_le_of_hasLogBound
+  have hN : D.natB ^ 10 ≤ D.N := D.nat_le_of_hasLogBound
+  simpa only [D.cast_natB, one_div] using TauCeti.OneSidedBound.f_div_N_sub_one_le hf hN
 
 /-- If the source form `φ` is `B`-short, then `D.ramifyingOp s φ`, its image under the product of
 the operators `1 - z_w` over `w ∈ s`, with `z_w = D.scalingGenerator w` acting by its scalar matrix,
 is `4 ^ #s * B`-short. -/
-lemma isShort_ramifyingOp {P : Parameters} (D : Data P) (s : Finset D.piNPlaces) {B : ℝ}
-    {φ : D.SourceForm} (hφ : IsShort B φ.val) :
+lemma isShort_ramifyingOp (s : Finset D.piNPlaces) {B : ℝ} {φ : D.SourceForm}
+    (hφ : IsShort B φ.val) :
     IsShort (4 ^ #s * B) (D.ramifyingOp s φ).val := by
   induction s using cons_induction with
   | empty => simpa [ramifyingOp_empty] using hφ
-  | cons w s hw ih =>
+  | cons w s _ ih =>
     rw [card_cons, pow_succ', mul_assoc]
     simpa [ramifyingOp_cons, coe_centralRep_apply] using
       ih.sub_translate (mem_of_le_of_mem inf_le_left
@@ -995,7 +837,7 @@ field `D.E`, let `x` and `b` be the scales of `D` and `a = x b`, so that
 `D.errorUnit = f a (log b)³`. The source forms are spanned by those that are `B`-short for
 `B = exp D.errorUnit / 4 ^ f`: their values are `p`-adically integral for every `p`, and all
 conjugates of the values have squared norm at most `B`. -/
-lemma span_isShort_eq_top {P : Parameters} (D : Data P) :
+lemma span_isShort_eq_top :
     span ℂ {φ : D.SourceForm | IsShort (D.errorUnit.exp / 4 ^ D.f) φ.val} = ⊤ := by
   have h_boxes : boxes D.columnCount (Fintype.card (D.X 0)) ≤ D.f * D.a := by
     simpa using sum_le_card_nsmul univ _ D.a fun τ _ ↦ D.sum_height_mul_columnCount_le τ
@@ -1007,21 +849,16 @@ lemma span_isShort_eq_top {P : Parameters} (D : Data P) :
   have h_bound : 4 ^ D.f * (6 * (D.q₁ * P.d) * (D.f * D.k) ^ 2 : ℝ) ^
       (6 * (D.k * D.f + D.f * D.a)) ≤ D.errorUnit.exp :=
     Real.le_exp_of_log_le <| D.le_of_hasLogBound (h_exp := by
-      obtain ⟨⟨_, _, _, _⟩, _, _, _, _, _⟩ := New.Data.scale_inequalities' D
-      -- `scale_arith D` splits the `max`es into too many cases; distribute them instead
-      simp only [Bool.false_eq_true, ↓reduceIte, Nat.cast_ofNat, neg_zero, ← max_add_add_right,
-        ← max_add_add_left, ← max_sub_sub_right, max_lt_iff]
-      constructorm* _ ∧ _ <;> linarith)
-  have h_rank : Fintype.card (D.X 0) = D.k := by rw [card_X, n, zero_mul, add_zero]
+      scale_grind D)
   refine New.span_isShort_eq_top D.classAut_levelX_zero_eq_bot P.conductor_mem_differentIdeal
     (Nat.add_le_add_left h_boxes _) ?_
-  rw [le_div_iff₀' (by positivity), h_const, h_rank]
+  rw [le_div_iff₀' (by positivity), h_const, D.card_X₀]
   exact h_bound
 
 /-- The ramified source forms `D.ramifiedSourceForms` are spanned by those that are `B`-short for
 `B = exp D.errorUnit`: their values are `p`-adically integral for every `p`, and all conjugates of
 the values have squared norm at most `B`. -/
-lemma span_isShort_ramifiedSourceForms_eq_top {P : Parameters} (D : Data P) :
+lemma span_isShort_ramifiedSourceForms_eq_top :
     span ℂ {φ : D.ramifiedSourceForms | IsShort D.errorUnit.exp (φ : D.SourceForm).val} = ⊤ := by
   -- The `Z`-short source forms span, and `∏ (1 - z_w)` makes them `4 ^ f Z`-short.
   let Z : ℝ := D.errorUnit.exp / 4 ^ D.f

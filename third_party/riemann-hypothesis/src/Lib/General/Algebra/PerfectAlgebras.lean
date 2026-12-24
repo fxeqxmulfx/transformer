@@ -2,6 +2,8 @@ module
 
 import TauCeti.AlgebraicGeometry.Frobenius.Perfect
 import TauCeti.RingTheory.Perfect.Colimit
+import TauCeti.RingTheory.Perfect.MonoidAlgebra
+import TauCeti.RingTheory.Perfect.TensorProduct
 import Mathlib.CategoryTheory.Limits.Shapes.Connected
 import Mathlib.RingTheory.PiTensorProduct
 public import Lib.PadicComparison.Descent.TestCategory
@@ -50,9 +52,9 @@ section LaurentConstant
 
 open Polynomial LaurentPolynomial
 
-/-- `H⁰(ℙ¹, 𝒪) = k`: if `P(T) = Q(T⁻¹)` as Laurent polynomials over the commutative ring `k`, then
-`P` and `Q` are the same constant. -/
-lemma New.Variety.eq_C_of_toLaurent_eq {k : Type} [CommRing k] (P Q : k[X])
+/-- `H⁰(ℙ¹, 𝒪) = k`: if `P(T) = Q(T⁻¹)` as Laurent polynomials over the commutative semiring `k`,
+then `P` and `Q` are the same constant. -/
+lemma New.Variety.eq_C_of_toLaurent_eq {k : Type} [CommSemiring k] (P Q : k[X])
     (hPQ : P.toLaurent = invert Q.toLaurent) :
     ∃ c : k, P = Polynomial.C c ∧ Q = Polynomial.C c := by
   -- `trunc` cuts off the negative powers of `T`: it returns `P` on the left side, and of the right
@@ -121,18 +123,8 @@ open AddMonoidAlgebra in
 monoid algebra O♭[G] is perfect: x ↦ x^p is bijective on it. Here p is the fixed prime and
 O♭ = `OFlat` is the tilt of the ring of integers of ℂ_p, a perfect ring of characteristic p. -/
 lemma perfectRing_monoidAlgebra (G : Type) [AddCommMonoid G] [Module ℚ≥0 G] :
-    PerfectRing OFlat[G] p := by
-  -- Frobenius is the composite of two ring isomorphisms: multiplication by `p` on the exponents
-  -- and Frobenius on the coefficients.
-  let e : OFlat[G] ≃+* OFlat[G] :=
-    mapDomainRingEquiv _ (DistribMulAction.toAddEquiv₀ G (p : ℚ≥0) (NeZero.ne _)) *
-      mapRingEquiv G (frobeniusEquiv OFlat p)
-  have he : e.toRingHom = frobPow natCast_eq_zero_of_algebra_oFlat 1 := by
-    ext
-    · simp [e, frobenius_def]
-    · simp [e, ← Nat.cast_smul_eq_nsmul ℚ≥0, DistribMulAction.toAddEquiv₀]
-  refine perfectRing_of_bijective_frobPow natCast_eq_zero_of_algebra_oFlat ?_
-  simpa [← he] using e.bijective
+    PerfectRing OFlat[G] p :=
+  TauCeti.AddMonoidAlgebra.perfectRing_of_isUnit_natCast ℚ≥0 p (NeZero.ne (p : ℚ≥0)).isUnit
 
 /-- A perfect ring `S` is reduced, since `x ↦ x ^ p` is injective on it. -/
 lemma isReduced_of_perfectRing (h_perf : PerfectRing S p) : IsReduced S := by
@@ -160,14 +152,19 @@ lemma surjective_toLaurent_add_invert :
 
 /-! ### Algebras over a ring with p = 0: colimits and perfection -/
 
+section CharPBase
+
+variable (hp : (p : S) = 0)
+include hp
+
 omit [ThePrime p] in
-/-- If `p = 0` in `S`, then `p = 0` in every commutative `S`-algebra `B`. -/
-lemma natCast_eq_zero_of_algebra (hp : (p : S) = 0) (B : Type) [CommRing B] [Algebra S B] :
+/-- If `p = 0` in `S`, then `p = 0` in every `S`-algebra `B`. -/
+lemma natCast_eq_zero_of_algebra (B : Type) [Semiring B] [Algebra S B] :
     (p : B) = 0 := by
   rw [← map_natCast (algebraMap S B), hp, map_zero]
 
 /-- If p = 0 in S, a wide pushout (indexed by any type J) of perfect S-algebras is perfect. -/
-lemma PerfectAlg.isClosedUnderColimitsOfShape_widePushoutShape (hp : (p : S) = 0) (J : Type*) :
+lemma PerfectAlg.isClosedUnderColimitsOfShape_widePushoutShape (J : Type*) :
     IsClosedUnderColimitsOfShape (fun A : CommAlg S ↦ PerfectRing A p) (WidePushoutShape J) := by
   -- Frobenius is a natural endomorphism `τ` of the forgetful functor to rings, invertible on the
   -- diagram. The functor preserves connected colimits, so `τ` is invertible at the colimit too.
@@ -183,13 +180,42 @@ lemma PerfectAlg.isClosedUnderColimitsOfShape_widePushoutShape (hp : (p : S) = 0
   have : IsIso (τ.app A) := isIso_app_coconePt_of_preservesColimit _ τ _ c.isColimit
   exact perfectRing_of_bijective_frobPow (hp_alg A) (ConcreteCategory.bijective_of_isIso (τ.app A))
 
+/-- For a prime `p` with `p = 0` in the commutative ring `S` and any `S`-algebra `Q`, there is a
+perfection of `Q`: a perfect `S`-algebra `c` with an `S`-algebra map `ι : Q →ₐ[S] c.obj` such
+that (a) every `S`-algebra map from `Q` to a perfect `S`-algebra factors through `ι`;
+(b) `ι q₁ = ι q₂` implies `q₁ ^ p ^ n = q₂ ^ p ^ n` for some `n`; and (c) every `y` in `c` has
+some power `y ^ p ^ n` in the image of `ι`. -/
+private lemma exists_perfection (Q : Type) [CommRing Q] [Algebra S Q] :
+    ∃ (c : PerfectAlg p S) (ι : Q →ₐ[S] c.obj),
+      (∀ {d : PerfectAlg p S} (φ : Q →ₐ[S] d.obj),
+        ∃ ψ : c.obj →ₐ[S] d.obj, ψ.comp ι = φ) ∧
+      (∀ q₁ q₂ : Q, ι q₁ = ι q₂ → ∃ n : ℕ, q₁ ^ p ^ n = q₂ ^ p ^ n) ∧
+      ∀ y : c.obj, ∃ (n : ℕ) (q : Q), ι q = y ^ p ^ n := by
+  have hQ : (p : Q) = 0 := natCast_eq_zero_of_algebra hp Q
+  algebraize [(ColimitPerfection.of Q p hQ).comp (algebraMap S Q)]
+  let ι : Q →ₐ[S] ColimitPerfection Q p hQ := { toRingHom := ColimitPerfection.of Q p hQ
+                                                commutes' := fun _ ↦ rfl }
+  refine ⟨⟨.of S (ColimitPerfection Q p hQ), inferInstance⟩, ι, ?_, ?_, fun y ↦ ?_⟩
+  · -- (a) Every map from `Q` to a perfect ring lifts along `ColimitPerfection.of`.
+    intro d φ
+    refine ⟨{ toRingHom := ColimitPerfection.lift hQ φ.toRingHom, commutes' := fun s ↦ ?_ },
+      AlgHom.ext fun q ↦ ColimitPerfection.lift_of _ q⟩
+    exact (ColimitPerfection.lift_of _ (algebraMap S Q s)).trans (φ.commutes s)
+  · -- (b) Two elements of `Q` have the same image iff an iterate of Frobenius identifies them.
+    intro q₁ q₂ (hq : ColimitPerfection.of Q p hQ q₁ = ColimitPerfection.of Q p hQ q₂)
+    rw [← ColimitPerfection.mk_zero_eq_of] at hq
+    exact ColimitPerfection.mk_eq_mk_iff.1 hq
+  · -- (c) Every element of the colimit perfection has a `p ^ n`-th power in the image of `Q`.
+    obtain ⟨n, q, rfl⟩ := ColimitPerfection.exists_eq_mk y
+    exact ⟨n, q, (ColimitPerfection.mk_pow_pow n _).symm⟩
+
 /-- For a prime `p` (fixed by the class `ThePrime p`) with `p = 0` in the commutative ring `S`, an
 `S`-algebra `B` and an element `t ∈ B`, there is a perfection of `B/t`: a perfect `S`-algebra `c`
 (one on which x ↦ x^p is bijective) with an `S`-algebra map `e : B → c` such that (a) every
 `S`-algebra map `φ` from `B` to a perfect `S`-algebra with `φ t = 0` factors as `ψ ∘ e`; (b)
 `e r = e s` implies `t ∣ r^{p^n} − s^{p^n}` for some `n`; (c) `e t = 0`; (d) every `y` in `c` has
 some power `y^{p^n}` in the image of `e`. -/
-lemma exists_perfection_quotient (hp : (p : S) = 0) (B : Type) [CommRing B] [Algebra S B] (t : B) :
+lemma exists_perfection_quotient (B : Type) [CommRing B] [Algebra S B] (t : B) :
     ∃ (c : PerfectAlg p S) (e : B →ₐ[S] c.obj),
       (∀ {d : PerfectAlg p S} (φ : B →ₐ[S] d.obj), φ t = 0 →
         ∃ ψ : c.obj →ₐ[S] d.obj, ψ.comp e = φ) ∧
@@ -198,32 +224,25 @@ lemma exists_perfection_quotient (hp : (p : S) = 0) (B : Type) [CommRing B] [Alg
       ∀ y : c.obj, ∃ (n : ℕ) (r : B), e r = y ^ p ^ n := by
   let Q : Type := B ⧸ span ({t} : Set B)
   let π : B →ₐ[S] Q := Ideal.Quotient.mkₐ S (span {t})
-  have hQ : (p : Q) = 0 := natCast_eq_zero_of_algebra hp Q
   have h_ker (r : B) : π r = 0 ↔ t ∣ r := Ideal.Quotient.eq_zero_iff_dvd t r
-  -- A map that kills `t` descends to the quotient `Q`.
-  let descend {d : PerfectAlg p S} (φ : B →ₐ[S] d.obj) (hφ : φ t = 0) : Q →ₐ[S] d.obj :=
-    liftₐ (span {t}) φ ((RingHom.ker φ).span_singleton_le_iff_mem.2 hφ)
-  algebraize [(ColimitPerfection.of Q p hQ).comp (algebraMap S Q)]
-  let ι : Q →ₐ[S] ColimitPerfection Q p hQ := ⟨ColimitPerfection.of Q p hQ, fun _ ↦ rfl⟩
-  refine ⟨⟨.of S (ColimitPerfection Q p hQ), inferInstance⟩, ι.comp π, ?_, ?_, ?_, fun y ↦ ?_⟩
-  · -- (a) Every map from `Q` to a perfect ring lifts along `ColimitPerfection.of`.
-    intro d φ hφ
-    refine ⟨⟨ColimitPerfection.lift hQ (descend φ hφ).toRingHom, fun s ↦ ?_⟩,
-      AlgHom.ext fun b ↦ ColimitPerfection.lift_of _ (π b)⟩
-    exact (ColimitPerfection.lift_of _ (algebraMap S Q s)).trans ((descend φ hφ).commutes s)
-  · -- (b) Two elements of `Q` have the same image iff an iterate of Frobenius identifies them.
-    intro r s (hrs : ColimitPerfection.of Q p hQ (π r) = ColimitPerfection.of Q p hQ (π s))
-    rw [← ColimitPerfection.mk_zero_eq_of] at hrs
-    obtain ⟨n, hn⟩ := ColimitPerfection.mk_eq_mk_iff.1 hrs
+  obtain ⟨c, ι, h_lift, h_eq, h_pow⟩ := exists_perfection hp Q
+  refine ⟨c, ι.comp π, fun φ hφ ↦ ?_, fun r s hrs ↦ ?_, ?_, fun y ↦ ?_⟩
+  · -- (a) A map killing `t` descends to `Q` and then lifts along `ι`.
+    let φ' : Q →ₐ[S] _ := liftₐ (span {t}) φ fun a ha ↦ by
+      obtain ⟨b, rfl⟩ := mem_span_singleton.1 ha
+      simp [hφ]
+    obtain ⟨ψ, hψ⟩ := h_lift φ'
+    exact ⟨ψ, by rw [← AlgHom.comp_assoc, hψ]; exact AlgHom.ext fun _ ↦ rfl⟩
+  · -- (b) Apply `h_eq` in `Q = B / (t)`.
+    obtain ⟨n, hn⟩ := h_eq (π r) (π s) hrs
     exact ⟨n, (h_ker _).1 (by simp [hn])⟩
   · simp [(h_ker t).2 dvd_rfl]
-  · -- (d) Every element of the colimit perfection has a `p ^ n`-th power in the image of `Q`.
-    obtain ⟨n, q, rfl⟩ := ColimitPerfection.exists_eq_mk y
+  · obtain ⟨n, q, hq⟩ := h_pow y
     obtain ⟨r, rfl⟩ := Ideal.Quotient.mk_surjective q
-    exact ⟨n, r, (ColimitPerfection.mk_pow_pow n _).symm⟩
+    exact ⟨n, r, hq⟩
 
 /-- If p = 0 in the reduced ring S and every element is a p-th power, then S is perfect. -/
-lemma perfectRing_of_pow_surjective (hp : (p : S) = 0) [IsReduced S]
+lemma perfectRing_of_pow_surjective [IsReduced S]
     (h_surj : Surjective fun x : S ↦ x ^ p) : PerfectRing S p := by
   -- Frobenius is a ring homomorphism, and its kernel consists of nilpotent elements.
   have h_inj : Injective (frobPow hp 1) := (injective_iff_map_eq_zero _).2 (by simp [ne])
@@ -233,22 +252,39 @@ lemma perfectRing_of_pow_surjective (hp : (p : S) = 0) [IsReduced S]
 
 /-- If `p = 0` in the perfect ring `S`, the tensor product of two perfect `S`-algebras is
 perfect. -/
-lemma perfectRing_tensor (hp : (p : S) = 0) [PerfectRing S p] (B D : PerfectAlg p S) :
+lemma perfectRing_tensor [PerfectRing S p] (B D : PerfectAlg p S) :
     PerfectRing (B.obj ⊗[S] D.obj) p := by
-  -- The tensor product is the pushout of `B` and `D` over `S`, and all three rings are perfect.
-  have h_pushout :=
-    IsPushout.of_is_coproduct (B.obj.binaryCofanIsColimit D.obj) CommAlgCat.isInitialSelf
-  refine (PerfectAlg.isClosedUnderColimitsOfShape_widePushoutShape hp
-    WalkingPair).colimitsOfShape_le _
-    ⟨{ diag := _, ι := _, isColimit := h_pushout.isColimit, prop_diag_obj := ?_ }⟩
-  -- The vertices of the span are `S`, `B` and `D`.
-  rintro (_ | _ | _)
-  exacts [inferInstanceAs (PerfectRing S p), B.property, D.property]
+  rcases subsingleton_or_nontrivial (B.obj ⊗[S] D.obj) with _ | _
+  · exact ⟨⟨fun _ _ _ ↦ Subsingleton.elim _ _, fun x ↦ ⟨x, Subsingleton.elim _ _⟩⟩⟩
+  have : Nontrivial S := (algebraMap S (B.obj ⊗[S] D.obj)).domain_nontrivial
+  have : Nontrivial B.obj :=
+    (includeLeft : B.obj →ₐ[S] B.obj ⊗[S] D.obj).toRingHom.domain_nontrivial
+  have : Nontrivial D.obj :=
+    (includeRight : D.obj →ₐ[S] B.obj ⊗[S] D.obj).toRingHom.domain_nontrivial
+  have : CharP S p := (charP_iff_prime_eq_zero Fact.out).2 hp
+  have : CharP B.obj p := (charP_iff_prime_eq_zero Fact.out).2 (natCast_eq_zero_of_algebra hp _)
+  have : CharP D.obj p := (charP_iff_prime_eq_zero Fact.out).2 (natCast_eq_zero_of_algebra hp _)
+  exact Algebra.TensorProduct.perfectRing p
+
+omit [ThePrime p] hp in
+/-- If `η ∘ φ ∘ includeLeft = ψ ∘ i` for `S`-algebra homomorphisms `i : B →ₐ[S] A`,
+`φ : B ⊗[S] D →ₐ[S] L`, `η : L →ₐ[S] K`, and `ψ : A →ₐ[S] K`, then `η ∘ φ` factors through
+`i.toLinearMap.rTensor D` via `productMap ψ (η.comp (φ.comp includeRight))`. -/
+private lemma comp_eq_productMap_rTensor {B A D L K : Type*} [CommRing B] [Algebra S B]
+    [CommRing A] [Algebra S A] [CommRing D] [Algebra S D] [CommRing L] [Algebra S L]
+    [CommRing K] [Algebra S K] {i : B →ₐ[S] A} {φ : B ⊗[S] D →ₐ[S] L} {η : L →ₐ[S] K}
+    {ψ : A →ₐ[S] K} (hψ : ψ.comp i = η.comp (φ.comp includeLeft)) (u : B ⊗[S] D) :
+    η (φ u) = productMap ψ (η.comp (φ.comp includeRight)) (i.toLinearMap.rTensor D u) := by
+  induction u with
+  | tmul b d =>
+    have hb : ψ (i b) = η (φ (b ⊗ₜ 1)) := AlgHom.congr_fun hψ b
+    simp [hb, ← map_mul]
+  | add u v hu hv => simp [hu, hv]
 
 /-- Let S be perfect with p = 0 and i a map from a perfect S-algebra B to an S-algebra A. Suppose
 that for every field k and every map a : B → k some injective map η from k to a perfect S-algebra
 makes η ∘ a factor through i. Then i is injective after tensoring with any perfect S-algebra. -/
-lemma injective_rTensor_of_field_maps_factor (hp : (p : S) = 0) [PerfectRing S p]
+lemma injective_rTensor_of_field_maps_factor [PerfectRing S p]
     (B : PerfectAlg p S) {A : Type} [CommRing A] [Algebra S A] (i : B.obj →ₐ[S] A)
     (h_factor : ∀ (k : Type) [Field k] [Algebra S k] (a : B.obj →ₐ[S] k),
       ∃ (K : PerfectAlg p S) (η : k →ₐ[S] K.obj) (ψ : A →ₐ[S] K.obj),
@@ -262,13 +298,11 @@ lemma injective_rTensor_of_field_maps_factor (hp : (p : S) = 0) [PerfectRing S p
   obtain ⟨K, η, ψ, h_inj, hψ⟩ := h_factor _ (φ.comp includeLeft)
   -- `η ∘ φ` factors through `A ⊗ D`, so it kills `x`.
   have factor (u : B.obj ⊗[S] D.obj) : η (φ u) =
-      productMap ψ (η.comp (φ.comp includeRight)) (i.toLinearMap.rTensor D.obj u) := by
-    induction u with
-    | tmul b d =>
-      have hb : ψ (i b) = η (φ (b ⊗ₜ 1)) := AlgHom.congr_fun hψ b
-      simp [hb, ← map_mul]
-    | add u v hu hv => simp [hu, hv]
+      productMap ψ (η.comp (φ.comp includeRight)) (i.toLinearMap.rTensor D.obj u) :=
+    comp_eq_productMap_rTensor hψ u
   simpa [φ] using show φ x = 0 from h_inj (by simp [factor, hx])
+
+end CharPBase
 
 /-- The relation f = g T in terms of T⁻¹: (g - f T⁻¹) = -(f - g T) T⁻¹. -/
 lemma invert_toLaurent_C_sub_C_mul_X {R : Type} [CommRing R] (f g : R) :
@@ -297,7 +331,8 @@ lemma exists_injective_algHom_perfect (hp : (p : S) = 0) (k : Type) [Field k] [A
   have : CharP k p := (charP_iff_prime_eq_zero Fact.out).2 (natCast_eq_zero_of_algebra hp k)
   algebraize [(PerfectClosure.of k p).comp (algebraMap S k)]
   exact ⟨⟨.of S (PerfectClosure k p), inferInstance⟩,
-    ⟨PerfectClosure.of k p, fun _ ↦ rfl⟩, (PerfectClosure.of k p).injective⟩
+    { toRingHom := PerfectClosure.of k p
+      commutes' := fun _ ↦ rfl }, (PerfectClosure.of k p).injective⟩
 
 omit [ThePrime p] in
 /-- On a perfect algebra `A`, the map `x ↦ x ^ p ^ n` is bijective for every `n`. -/
@@ -410,8 +445,9 @@ lemma exists_perfect_blowup_charts (hp : (p : S) = 0) [PerfectRing S p] (B : Per
   obtain ⟨B₁, E₁, lift₁, -, rel₁, root₁⟩ := exists_perfection_quotient hp _ (C f - C g * X)
   obtain ⟨B₂, E₂, lift₂, -, rel₂, root₂⟩ := exists_perfection_quotient hp _ (C g - C f * X)
   obtain ⟨B₀, E₀, -, ker₀, rel₀, root₀⟩ := exists_perfection_quotient hp _ (C f - C g * X).toLaurent
-  obtain ⟨j₁, hj₁'⟩ := lift₁ (E₀.comp ⟨toLaurent, by simp⟩) rel₀
-  obtain ⟨j₂, hj₂'⟩ := lift₂ (E₀.comp ⟨.comp invert.toRingHom toLaurent, by simp⟩)
+  obtain ⟨j₁, hj₁'⟩ := lift₁ (E₀.comp { toRingHom := toLaurent, commutes' := by simp }) rel₀
+  obtain ⟨j₂, hj₂'⟩ := lift₂ (E₀.comp { toRingHom := .comp invert.toRingHom toLaurent
+                                        commutes' := by simp })
     (show E₀ (invert (C g - C f * X).toLaurent) = 0 by
       simp [invert_toLaurent_C_sub_C_mul_X, rel₀, -map_sub])
   have hj₁ : ∀ P : B.obj[X], j₁ (E₁ P) = E₀ P.toLaurent := AlgHom.congr_fun hj₁'

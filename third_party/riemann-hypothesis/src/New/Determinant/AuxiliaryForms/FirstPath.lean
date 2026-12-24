@@ -1,9 +1,10 @@
 module
 
-public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle
+public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle.Basic
 public import New.Determinant.AuxiliaryForms.GridFirstColumns
 public import New.Determinant.Chain.TriangleLifts
 public import New.Determinant.Chain.TriangleNorms
+public import New.UpperBound.Objects.RowChain
 import New.Determinant.AuxiliaryForms.DeepLevelVanishing
 import New.Determinant.Chain.ChainNorms
 import New.OneLift.ComparisonOperator.ExchangeData
@@ -186,18 +187,9 @@ lemma integral_transposedChain_mul_weightedChain (z : Bool) (ϑ : D.MFoldTwist) 
       (i := ϑ) (S := D.gridSpace 0 z 0 i) (T := D.gridSpace 0 z 0 (i + 1))
       (Ψ := Exchange.pointDatum (triangleModulus z ϑ).ResidueRing)
   -- The lift and the transposed lift along the edge carry the same weight.
-  have h_transpose (x : D.GridForm z 0 (i + 1)) (w : D.TriangleForm z 0 i) :
-      ∫ g, x g * ((triangleGLCard z ϑ i : ℂ) • D.triangleLift z ϑ 0 i w) g
-          ∂(D.gridSpace 0 z 0 (i + 1)).quotMeasure =
-        ∫ g, pointTransposedLift ϑ z i x g * w g ∂(D.gridSpace 0 z 0 i).quotMeasure := by
-    -- Move the weight inside the lift, transpose, and regroup it with the transposed lift.
-    rw [← map_smul]
-    refine (h_lift.integral_mul_formLift_swap h_transposed
-      ((triangleGLCard z ϑ i : ℂ) • w) x).trans ?_
-    congr 1 with g
-    exact mul_right_comm (triangleGLCard z ϑ i : ℂ) (w g) _
-  rw [weightedChain_succ_apply, RCLike.ofReal_natCast, h_transpose, ← ih (Nat.le_of_succ_le hi_le),
+  rw [weightedChain_succ_apply, RCLike.ofReal_natCast, ← ih (Nat.le_of_succ_le hi_le),
     transposedChain_of_lt ϑ hi_le, LinearMap.comp_apply]
+  exact h_lift.integral_mul_smul_formLift_swap h_transposed (triangleGLCard z ϑ i) _ _
 
 /-- The grid of the `Ỹ` (the Boolean `true`) has the weight of the `Y` with the opposite sign, so
 its `TriangleForm`s are conjugate forms; `D.triangleBase true` consists of those on `Ỹ^0_0` of level
@@ -356,6 +348,21 @@ lemma exists_isFlatRestriction_range_eq_top :
     hr ⟨φ, hφ⟩ 1 _ (levelSpace_anti (levelY_le_chosenLevel ..) y.property)
   exact h_ne (h_pairing.symm.trans h_orthogonal)
 
+/-- The conjugate of the transposed lift `transposedChain ϑ false 0 y'` of a conjugate form `y'`
+on `Y_m` has level `levelY ϑ 0` on `Y₀`. -/
+private lemma conjForm_transposedChain_mem_levelSpace (ϑ : D.MFoldTwist)
+    (y' : D.GridForm false 0 D.m) :
+    conjForm (isConjKernelPair_gridKernel (by simp) true).2 (transposedChain ϑ false 0 y') ∈
+      levelSpace ((D.gridSpace 0 false 0 0).formRep (D.gridKernel false 0 0 false))
+        (levelY ϑ 0) :=
+  (conjForm_mem_levelSpace_iff _).2 fun k ↦ by
+    have h_fix : (D.gridSpace 0 false 0 0).formRep (D.gridKernel false 0 0 true) k.val
+        (transposedChain ϑ false 0 y') = transposedChain ϑ false 0 y' :=
+      D.formRep_transposedChain_eq_self false ϑ (Nat.pos_of_neZero D.m) y'
+        ⟨k.val, (mem_levelOf.1 k.property).1⟩
+        ((LevelPlaces.ker_reductionGL_eq _).ge (mem_levelOf.1 k.property).2)
+    exact h_fix.trans (one_smul ℂ _).symm
+
 variable {D} in
 /-- Let `r` be a restriction map at `g` (`IsFlatRestriction`): it sends a form `φ` of level `𝔟` on
 `Ỹ^m_0` to the form on `Y₀` with the Petersson products of `h ↦ (Θ^♭ φ) (h g)`. Let `y'` be in
@@ -372,32 +379,14 @@ lemma IsFlatRestriction.integral_lowerChainUpTo {g : GInf D.E (D.gridSigns true 
   -- Transpose to `Y₀`; against the transposed lift `y'Lift` of `y'`, of level `𝔪₀`, one may
   -- replace `r φ` by the restriction of `Θ^♭ φ`.
   let y'Lift : D.GridForm false 0 0 := transposedChain ϑ false 0 y'
-  let y'Lift_conj : (D.gridSpace 0 false 0 0).Form (D.gridKernel false 0 0 false) :=
-    conjForm (isConjKernelPair_gridKernel (by simp) true).2 y'Lift
-  have h_level : y'Lift_conj ∈
-      levelSpace ((D.gridSpace 0 false 0 0).formRep (D.gridKernel false 0 0 false))
-        (levelY ϑ 0) :=
-    (conjForm_mem_levelSpace_iff _).2 fun k ↦ by
-      have h_fix : (D.gridSpace 0 false 0 0).formRep (D.gridKernel false 0 0 true) k.val y'Lift =
-          y'Lift :=
-        D.formRep_transposedChain_eq_self false ϑ (Nat.pos_of_neZero D.m) y'
-          ⟨k.val, (mem_levelOf.1 k.property).1⟩
-          ((LevelPlaces.ker_reductionGL_eq _).ge (mem_levelOf.1 k.property).2)
-      exact h_fix.trans (one_smul ℂ y'Lift).symm
   have h_restrict :
       ∫ x, y'Lift x * (r φ).val x ∂(D.spaceY 0).quotMeasure =
         diagonalPeriodForm ϑ zero_le g y'Lift (D.transposedChain 1 true 0 φ) := by
-    simpa [y'Lift_conj, petersson, periodPairing] using! hr φ ϑ y'Lift_conj h_level
-  -- The chain of lifts is `weightedChain` with the weight written as the order of a group.
-  have h_chain : D.lowerChainUpTo ϑ D.m (r φ) =
-      weightedChain (fun ϑ n ↦ (D.triangleGLCard false ϑ n : ℝ))
-        (D.triangleLift false) ϑ 0 D.m (r φ).val := by
-    simp +unfoldPartialApp [liftY, lowerChainUpTo, Exchange.weightedChain_eq_compUpTo,
-      ← LevelPlaces.card_GL_levelModulus]
-    rfl
+    simpa [y'Lift, petersson, periodPairing] using!
+      hr φ ϑ _ (D.conjForm_transposedChain_mem_levelSpace ϑ y')
   -- By transposition the left side is `∫ y'Lift x * r φ x`.
   refine Eq.trans ?_ h_restrict
-  simpa [transposedChain_self, h_chain] using!
+  simpa [transposedChain_self, D.lowerChainUpTo_eq_weightedChain ϑ (r φ)] using!
     D.integral_transposedChain_mul_weightedChain false ϑ le_rfl (r φ).val y'
 
 /-- The twisted edges are those that carry a power of the twist `ϑ` (`IsVerticalEdge`). There are

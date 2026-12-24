@@ -23,6 +23,9 @@ computes its correlations and norms.
 * `New.Floors.PlaceData.IntermediateGroup.besselVector`,
   `New.Floors.IntegralPlace.IsLargeLatticeData.isCut_besselVector`: the vector of its translates by
   the cosets of `K(g)` in `Z`; it is a cut Bessel function.
+* `New.Floors.PlaceData.massIntegral`, `New.Floors.PlaceData.HasMassGain`: the mean square of the
+  extended character averaged over a group, and the factor by which it drops, relative to the
+  volume, from one group to another.
 * `New.Floors.IntegralPlace.IsLargeLatticeData.unipotentMass_mul_inner_besselVector`: its
   correlations as integrals over `𝖴` of the extended character, cut off by `Z`.
 * `New.Floors.IntegralPlace.IsLargeLatticeData.lintegral_enorm_sq_besselVector`,
@@ -59,34 +62,38 @@ variable {A ι : Type} {𝔰 : Shape} [SemilocalField A] [StarRing A] [P : Integ
 
 section Phase
 
+namespace IntegralPlace
+
 open scoped Classical in
 /-- The function χ_g on the unitary group: equal to ψ(σ(u) / g) on u K(g) for `u` in the Bessel
 unipotent group 𝖴 = `besselU`, and to 0 off 𝖴 K(g). Here ψ is the character of the place,
 σ = `simpleRootSum` is the sum of the entries at the simple roots, and K(g) is the principal
 congruence subgroup of level `g`. The value does not depend on the chosen `u`: see
 `extendedBesselChar_eq`. -/
-def IntegralPlace.extendedBesselChar (g : Aˣ) (z : T.G) : ℂ :=
+def extendedBesselChar (g : Aˣ) (z : T.G) : ℂ :=
   if h : ∃ u ∈ T.besselU, u⁻¹ * z ∈ unitaryLevel integers g T.splitGram then
     P.ψ (g⁻¹.val * simpleRootSum h.choose)
   else
     0
 
+variable {g : Aˣ}
+
 /-- The function χ_g = `extendedBesselChar g` vanishes off 𝖴 K(g), the product of the Bessel
 unipotent group and the principal congruence subgroup of level `g`. -/
-theorem IntegralPlace.extendedBesselChar_eq_zero {y : T.G} {g : Aˣ}
+theorem extendedBesselChar_eq_zero {y : T.G}
     (hy : ¬∃ u ∈ T.besselU, u⁻¹ * y ∈ unitaryLevel integers g T.splitGram) :
       extendedBesselChar g y = 0 :=
   dite_eq_right hy
 
 /-- A point where χ_g = `extendedBesselChar g` does not vanish lies in 𝖴 K(g), the product of the
 Bessel unipotent group and the principal congruence subgroup of level `g`. -/
-theorem IntegralPlace.exists_besselU_of_extendedBesselChar_ne_zero {y : T.G} {g : Aˣ}
+theorem exists_besselU_of_extendedBesselChar_ne_zero {y : T.G}
     (hy : extendedBesselChar g y ≠ 0) :
     ∃ u ∈ T.besselU, u⁻¹ * y ∈ unitaryLevel integers g T.splitGram :=
   by_contra fun h_none ↦ hy (extendedBesselChar_eq_zero h_none)
 
 /-- The values of χ_g = `extendedBesselChar g` have absolute value at most 1. -/
-theorem IntegralPlace.norm_extendedBesselChar_le_one {y : T.G} {g : Aˣ} :
+theorem norm_extendedBesselChar_le_one {y : T.G} :
     ‖extendedBesselChar g y‖ ≤ 1 := by
   fun_cases extendedBesselChar
   · exact (P.norm_psi _).le
@@ -95,7 +102,7 @@ theorem IntegralPlace.norm_extendedBesselChar_le_one {y : T.G} {g : Aˣ} :
 /-- If `y` lies in u K(g), with `u` in the Bessel unipotent group and K(g) the principal congruence
 subgroup, then χ_g = `extendedBesselChar g` has the value ψ(σ(u) / g) at `y`, where σ =
 `simpleRootSum`. -/
-lemma IntegralPlace.extendedBesselChar_eq {y u : T.G} {g : Aˣ} (hu : u ∈ T.besselU)
+lemma extendedBesselChar_eq {y u : T.G} (hu : u ∈ T.besselU)
     (huy : u⁻¹ * y ∈ unitaryLevel integers g T.splitGram) :
     extendedBesselChar g y = P.ψ (g⁻¹.val * simpleRootSum u) := by
   -- `extendedBesselChar` is defined with a chosen `v` in place of `u`; the two differ by an element
@@ -119,7 +126,7 @@ lemma IntegralPlace.extendedBesselChar_eq {y u : T.G} {g : Aˣ} (hu : u ∈ T.be
 /-- Let `x` lie in the Bessel subgroup `besselS`, which contains and normalises the Bessel unipotent
 group 𝖴, and in u K(g), with `u` in 𝖴 and K(g) the principal congruence subgroup. Then left
 translation by `x` multiplies χ_g = `extendedBesselChar g` by ψ(σ(u) / g). -/
-theorem IntegralPlace.extendedBesselChar_besselS_mul {x y u : T.G} {g : Aˣ} (hx : x ∈ T.besselS)
+theorem extendedBesselChar_besselS_mul {x y u : T.G} (hx : x ∈ T.besselS)
     (hu : u ∈ T.besselU) (hux : u⁻¹ * x ∈ unitaryLevel integers g T.splitGram) :
     extendedBesselChar g (x * y) = P.ψ (g⁻¹.val * simpleRootSum u) * extendedBesselChar g y := by
   -- `x` normalises `besselU`, so `y ∈ v K(g)` iff `x * y ∈ (x * v * x⁻¹ * u) K(g)`.
@@ -141,23 +148,31 @@ theorem IntegralPlace.extendedBesselChar_besselS_mul {x y u : T.G} {g : Aˣ} (hx
 
 /-- The function χ_g = `extendedBesselChar g` is invariant under right translation by the principal
 congruence subgroup K(g). -/
-theorem IntegralPlace.extendedBesselChar_mul_of_mem_unitaryLevel {y k : T.G} {g : Aˣ}
+theorem extendedBesselChar_mul_of_mem_unitaryLevel {y k : T.G}
     (hk : k ∈ unitaryLevel integers g T.splitGram) :
       extendedBesselChar g (y * k) = extendedBesselChar g y := by
   classical
   simp only [extendedBesselChar, ← mul_assoc, mul_mem_cancel_right hk]
 
+/-- For a unit `g` let `K(g)` be the subgroup of points integral over `P.integers` and congruent to
+`1` modulo `g`. The finite Bessel function `extendedBesselChar g` is constant on the cosets
+`y K(g)`: if `y⁻¹ z` lies in `K(g)`, it takes the same value at `z` as at `y`. -/
+lemma extendedBesselChar_eq_of_inv_mul_mem {y z : T.G}
+    (hyz : y⁻¹ * z ∈ unitaryLevel P.integers g T.splitGram) :
+      extendedBesselChar g z = extendedBesselChar g y := by
+  rw [← extendedBesselChar_mul_of_mem_unitaryLevel (y := y) hyz, mul_inv_cancel_left]
+
 /-- Left translation by an element `u` of the Bessel unipotent group multiplies χ_g =
 `extendedBesselChar g` by ψ(σ(u) / g), where ψ is the character of the place and σ =
 `simpleRootSum`. -/
-theorem IntegralPlace.extendedBesselChar_besselU_mul {y u : T.G} {g : Aˣ} (hu : u ∈ T.besselU) :
+theorem extendedBesselChar_besselU_mul {y u : T.G} (hu : u ∈ T.besselU) :
     extendedBesselChar g (u * y) = P.ψ (g⁻¹.val * simpleRootSum u) * extendedBesselChar g y :=
   extendedBesselChar_besselS_mul (mem_partialUnitriangularGroup_of_mem_besselU hu) hu (by simp)
 
 /-- The function χ_g = `extendedBesselChar g`, the Bessel character extended to 𝖴 K(g) and by zero
 outside it, is continuous. -/
 @[fun_prop]
-theorem IntegralPlace.continuous_extendedBesselChar {g : Aˣ} :
+theorem continuous_extendedBesselChar :
     Continuous (extendedBesselChar (T := T) g) := by
   -- `extendedBesselChar g` is fixed by right translation by the open subgroup K(g), so it is
   -- locally constant.
@@ -169,11 +184,13 @@ theorem IntegralPlace.continuous_extendedBesselChar {g : Aˣ} :
 
 /-- The principal congruence subgroup K(g) = `unitaryLevel integers g T.splitGram` of level `g` lies
 in the integral unitary group K(1) = `unitaryLevel integers 1 T.splitGram`. -/
-theorem IntegralPlace.unitaryLevel_le_unitaryLevel_one {g : Aˣ} :
+theorem unitaryLevel_le_unitaryLevel_one :
     unitaryLevel integers g T.splitGram ≤ unitaryLevel integers 1 T.splitGram := by
   rintro k ⟨hk_int, -⟩
   rw [unitaryLevel_one]
   exact hk_int
+
+end IntegralPlace
 
 end Phase
 
@@ -196,6 +213,14 @@ def PlaceData.massIntegral (F : PlaceData ι T (m + 1)) (Z : Subgroup T.G) : ℝ
   ∫⁻ x : T.G, ‖∫ y : T.G in Z, extendedBesselChar F.levelUnit (y * x * y⁻¹) ∂F.groupMeasure‖ₑ ^ 2
     ∂F.groupMeasure
 
+/-- Passing from the group `K` to the group `Z` gains the factor `c` in the mass integral per
+volume: with ϰ = `F.massIntegral` and vol = `F.groupMeasure`, the quotient ϰ(Z) / vol(Z) is at most
+c⁻¹ ϰ(K) / vol(K). The inequality is written without division, so it can be multiplied over the
+factors of a product group. For `K` the integral unitary group and `Z` the stabiliser of vectors at
+chosen places, this gain is what the sieve saves at these places. -/
+def PlaceData.HasMassGain (F : PlaceData ι T (m + 1)) (Z K : Subgroup T.G) (c : ℝ≥0∞) : Prop :=
+  F.massIntegral Z * F.groupMeasure K * c ≤ F.massIntegral K * F.groupMeasure Z
+
 variable {F : PlaceData ι T (m + 1)} {x y : T.G} (Z : F.IntermediateGroup)
 
 /-- Every intermediate group `Z` of the place datum `F` lies in
@@ -203,6 +228,11 @@ variable {F : PlaceData ι T (m + 1)} {x y : T.G} (Z : F.IntermediateGroup)
 theorem PlaceData.IntermediateGroup.le_unitaryLevel_one (Z : F.IntermediateGroup) :
     Z.val ≤ unitaryLevel integers 1 T.splitGram :=
   Z.prop.2
+
+/-- Every intermediate group normalises the principal congruence subgroup `K(g)`. -/
+theorem PlaceData.IntermediateGroup.le_normalizer_congruenceSubgroup :
+    Z.val ≤ Subgroup.normalizer F.congruenceSubgroup :=
+  Subgroup.le_normalizer_iff.2 fun _ hy _ hx ↦ conj_mem_unitaryLevel (Z.le_unitaryLevel_one hy) hx
 
 /-- The cosets K(g) a of K(g) = `F.congruenceSubgroup` in a group `Z` with K(g) ≤ Z ≤ K, for a in
 `Z`. -/
@@ -251,11 +281,13 @@ theorem PlaceData.exists_mem_congruenceSubgroup_of_inner_ne_zero (Z : F.Intermed
     exists_besselU_of_extendedBesselChar_ne_zero fun h_zero ↦ hc (by rw [h_zero, inner_zero_left])
   obtain ⟨v, hv, hvy⟩ : ∃ v ∈ T.besselU, v⁻¹ * (y * c.out.val⁻¹) ∈ F.congruenceSubgroup :=
     exists_besselU_of_extendedBesselChar_ne_zero fun h_zero ↦ hc (by rw [h_zero, inner_zero_right])
-  -- The representative of `c` is integral, so it normalises K(g).
-  have hc_int : c.out.val ∈ unitaryLevel integers 1 T.splitGram := Z.le_unitaryLevel_one c.out.prop
+  -- The inverse of the coset representative belongs to `Z`, so it normalises K(g).
+  have h_norm : c.out.val⁻¹ ∈ Subgroup.normalizer F.congruenceSubgroup :=
+    Z.le_normalizer_congruenceSubgroup (Z.val.inv_mem c.out.property)
   refine ⟨u⁻¹, inv_mem hu, v⁻¹, inv_mem hv, ?_, ?_⟩
-  · simpa [mul_assoc] using mul_mem (unitaryLevel_le_unitaryLevel_one hux) hc_int
-  · simpa [mul_assoc] using conj_mem_unitaryLevel (inv_mem hc_int) (mul_mem (inv_mem hux) hvy)
+  · simpa [mul_assoc] using mul_mem (unitaryLevel_le_unitaryLevel_one hux)
+      (Z.le_unitaryLevel_one c.out.property)
+  · simpa [mul_assoc] using (h_norm _).1 (mul_mem (inv_mem hux) hvy)
 
 /-- A group `Z` with K(g) ≤ Z ≤ K is open, since it contains the open subgroup K(g). -/
 theorem PlaceData.IntermediateGroup.isOpen : Z.val.IsOpen :=
@@ -273,6 +305,53 @@ theorem PlaceData.IntermediateGroup.exists_forall_mul_inv_mem_congruenceSubgroup
     _ ↔ ⟨y, hy⟩ * c.out⁻¹ ∈ F.congruenceSubgroup.subgroupOf Z.val := by rw [rightRel_apply]
     _ ↔ y * c.out.val⁻¹ ∈ F.congruenceSubgroup := mem_subgroupOf
 
+/-- Let `u` lie in the Bessel unipotent group with `u * y` in `Z`. Then exactly one coset `d`
+satisfies `u * (y * d.out⁻¹) ∈ F.congruenceSubgroup`, and at `d` the coordinate of
+`Z.besselVector (y * x)` times the conjugate coordinate of `Z.besselVector y` is χ_g(u y x (u y)⁻¹),
+where χ_g = `extendedBesselChar F.levelUnit`. -/
+private lemma PlaceData.IntermediateGroup.exists_besselVector_mul_star_eq {u : T.G}
+    (hu : u ∈ T.besselU) (huy : u * y ∈ Z.val) :
+    ∃ d : Z.Cosets, (∀ c : Z.Cosets, u * (y * c.out.val⁻¹) ∈ F.congruenceSubgroup ↔ c = d) ∧
+      Z.besselVector (y * x) d * star (Z.besselVector y d) =
+        extendedBesselChar F.levelUnit (u * y * x * (u * y)⁻¹) := by
+  obtain ⟨d, hS⟩ : ∃ d : Z.Cosets,
+      ∀ c : Z.Cosets, u * (y * c.out.val⁻¹) ∈ F.congruenceSubgroup ↔ c = d := by
+    simpa [mul_assoc] using Z.exists_forall_mul_inv_mem_congruenceSubgroup_iff_eq huy
+  have hu_mem : u * (y * d.out.val⁻¹) ∈ F.congruenceSubgroup := (hS d).2 rfl
+  have h_right : Z.besselVector y d = P.ψ (F.levelUnit⁻¹.val * simpleRootSum u⁻¹) :=
+    extendedBesselChar_eq (inv_mem hu) (hu_mem)
+  have h_left : Z.besselVector (y * x) d =
+      P.ψ (F.levelUnit⁻¹.val * simpleRootSum u⁻¹) * extendedBesselChar F.levelUnit
+        (u * y * x * (u * y)⁻¹) := by
+    rw [← extendedBesselChar_mul_of_mem_unitaryLevel hu_mem,
+      ← extendedBesselChar_besselU_mul (inv_mem hu)]
+    simp [IntermediateGroup.besselVector, mul_assoc]
+  refine ⟨d, hS, ?_⟩
+  simp [h_left, h_right, mul_comm (P.ψ _), mul_assoc, Complex.conj_mul']
+
+/-- For a place datum `F` on `T`, an intermediate subgroup `Z` with
+`F.congruenceSubgroup ≤ Z ≤ unitaryLevel integers 1 T.splitGram`, elements `y`, `x` of `T.G`, and
+`u` in the Bessel unipotent group `T.besselU`, the extended Bessel character
+`extendedBesselChar F.levelUnit` of `u y x (u y)⁻¹`, restricted to `u y ∈ Z`, equals the sum over
+the cosets `c` of `F.congruenceSubgroup` in `Z` of the coefficient
+`Z.besselVector (y * x) c * star (Z.besselVector y c)` on the set of elements that carry
+`y * c.out⁻¹` into `F.congruenceSubgroup`. -/
+private lemma PlaceData.IntermediateGroup.indicator_extendedBesselChar_eq_sum {u : T.G}
+    (hu : u ∈ T.besselU) :
+    Set.indicator Z (fun z : T.G ↦ extendedBesselChar F.levelUnit (z * x * z⁻¹)) (u * y) =
+      ∑ c : Z.Cosets,
+        ({v : T.G | v * (y * c.out.val⁻¹) ∈ F.congruenceSubgroup}).indicator
+          (fun _ ↦ Z.besselVector (y * x) c * star (Z.besselVector y c)) u := by
+  classical
+  by_cases huy : u * y ∈ Z.val
+  · -- `u` lies in exactly one coset set; there the characters of `u⁻¹` in the two factors cancel.
+    obtain ⟨d, hS, h_cancel⟩ := Z.exists_besselVector_mul_star_eq (x := x) hu huy
+    simpa [huy, hS, Set.indicator] using h_cancel.symm
+  · -- `u` lies in no coset set, as K(g) ≤ `Z`.
+    have hS (c : Z.Cosets) : u ∉ {v : T.G | v * (y * c.out.val⁻¹) ∈ F.congruenceSubgroup} :=
+      fun hc ↦ huy (by simpa [mul_assoc] using mul_mem (Z.prop.1 hc) c.out.prop)
+    simp [huy, hS]
+
 /-- The inverse modulus of a unit `u` is its generalised index `genIndex u` (the inverse of the
 factor by which `u` scales Haar measure), written as the square of its square root. -/
 theorem IntegralPlace.inv_modulus_eq_sqrt_genIndex_sq (u : Aˣ) :
@@ -284,46 +363,19 @@ index `i` be alone in its weight `wt i`. Consider the vectors `v` that vanish at
 larger weight and such that `X *ᵥ v` has entries in the ring of integers R = `integers`. Their
 coordinates at `i` form the set c R for some unit c of `A`. -/
 theorem IntegralPlace.exists_unit_leadingCoord_iff_mem_integers {n κ : Type} [Fintype n] [Fintype κ]
-    [DecidableEq n] [DecidableEq κ] {X : Matrix n κ A} (hX : HasLeftInv X) (wt : κ → ℕ) (i : κ)
+    [DecidableEq κ] {X : Matrix n κ A} (hX : HasLeftInv X) (wt : κ → ℕ) (i : κ)
     (hi : ∀ l : κ, wt l = wt i → l = i) :
     ∃ c : Aˣ, ∀ t : A,
       (∃ v : κ → A, X *ᵥ v ∈ intVectors P.integers n ∧ (∀ l : κ, wt i < wt l → v l = 0) ∧ v i = t) ↔
         c⁻¹.val * t ∈ P.integers := by
-  -- The lattice of the `v` with `X *ᵥ v` integral has a triangular basis `b`, and the diagonal
-  -- entry `b i i` is the unit sought.
-  obtain ⟨b, hb_tri, hXb, L, hL, hLXb⟩ : ∃ b : GL κ A, b.val.BlockTriangular wt ∧
-      IsIntMatrix integers (X * b.val) ∧ ∃ L : Matrix κ n A,
-        IsIntMatrix integers L ∧ L * (X * b.val) = 1 :=
-    isValuationPair.exists_isPrimitiveMatrix_mul hX wt
-  have h_col (l : κ) (hl : wt i < wt l) : b.val l i = 0 := hb_tri hl
-  -- On vectors that vanish at the larger weights the row `i` of `b⁻¹` sees only the entry `i`.
-  have h_row (v : κ → A) (hv : ∀ l : κ, wt i < wt l → v l = 0) :
-      (b⁻¹.val *ᵥ v) i = b⁻¹.val i i * v i := by
-    have h_inv_tri : b⁻¹.val.BlockTriangular wt := by
-      simpa using blockTriangular_inv_of_blockTriangular hb_tri
-    refine sum_eq_single i (fun l _ hl ↦ ?_) (by simp)
-    obtain h_lt | h_gt : wt l < wt i ∨ wt i < wt l := Nat.lt_or_gt_of_ne (mt (hi l) hl)
-    · exact mul_eq_zero_of_left (h_inv_tri h_lt) _
-    · exact mul_eq_zero_of_right _ (hv l h_gt)
-  have h_unit : b.val i i * b⁻¹.val i i = 1 := by
-    have h_one : (b⁻¹.val * b.val) i i = b⁻¹.val i i * b.val i i := h_row (b.val.col i) h_col
-    rw [mul_comm, ← h_one, Units.inv_mul, one_apply_eq]
-  let c : Aˣ := .mkOfMulEqOne (b.val i i) (b⁻¹.val i i) h_unit
-  refine ⟨c, fun t ↦ ⟨?_, fun ht ↦ ?_⟩⟩
-  · -- For `v` in the lattice `b⁻¹ *ᵥ v = L *ᵥ X *ᵥ v` is integral.
-    rintro ⟨v, hv_int, hv, rfl⟩
-    have h_inv : b⁻¹.val = L * X := by
-      rw [coe_units_inv, inv_eq_left_inv ((L.mul_assoc X b.val).trans hLXb)]
-    change b⁻¹.val i i * v i ∈ integers
-    rw [← h_row v hv, h_inv, ← mulVec_mulVec]
-    exact hL.mulVec hv_int i
-  · -- Conversely, `t` is the coordinate of the multiple `c⁻¹ * t` of the column `i` of `b`.
-    refine ⟨(c⁻¹.val * t) • b.val.col i, fun k ↦ ?_, fun l hl ↦ by simp [h_col l hl], ?_⟩
-    · rw [mulVec_smul]
-      change c⁻¹.val * t * (X * b.val) k i ∈ integers
-      exact mul_mem ht (hXb k i)
-    · change c⁻¹.val * t * c.val = t
-      rw [mul_right_comm, Units.inv_mul, one_mul]
+  classical
+  obtain ⟨b, hb, hprim⟩ := isValuationPair.exists_isPrimitiveMatrix_mul hX wt
+  obtain ⟨c, -, hc⟩ := exists_unit_leadingCoord_colLattice (R := P.integers) hb i hi
+  -- Hermite reduction identifies the vectors sent to integral vectors with the column lattice of b.
+  refine ⟨c, fun t ↦ ?_⟩
+  change (∃ v ∈ preimageLattice P.integers X, _ ∧ v i = t) ↔ _
+  rw [hprim.preimageLattice_eq_colLattice]
+  exact hc t
 
 namespace IntegralPlace.IsLargeLatticeData
 
@@ -347,7 +399,7 @@ theorem massRatio_ne_zero_and_ne_top : Z.massRatio ≠ 0 ∧ Z.massRatio ≠ ∞
   have hZ_fin : F.groupMeasure Z ≠ ∞ := groupMeasure_ne_top Z.le_unitaryLevel_one
   have hK_fin : F.groupMeasure F.congruenceSubgroup ≠ ∞ :=
     groupMeasure_ne_top unitaryLevel_le_unitaryLevel_one
-  simp [IntermediateGroup.massRatio, hZ_pos, hK_pos, hZ_fin, hK_fin, div_eq_top, mul_eq_top]
+  simp [IntermediateGroup.massRatio, hZ_pos, hK_pos, hZ_fin, hK_fin, mul_eq_top]
 
 /-- For a large lattice datum `F` (hypothesis `IsLargeLatticeData F`) and a group `Z` with
 K(g) ≤ Z ≤ K, the contribution of K(g) = `F.congruenceSubgroup` to the integral `F.massIntegral Z`
@@ -362,7 +414,7 @@ theorem setLIntegral_congruenceSubgroup_integral_sq :
       extendedBesselChar F.levelUnit (y * x * y⁻¹) = P.ψ
         (F.levelUnit⁻¹.val * simpleRootSum (1 : T.G)) := by
     have h_conj : y * x * y⁻¹ ∈ F.congruenceSubgroup :=
-      conj_mem_unitaryLevel (Z.le_unitaryLevel_one hy) hx
+      (Z.le_normalizer_congruenceSubgroup hy x).1 hx
     exact extendedBesselChar_eq (one_mem _) (by simpa using h_conj)
   have h_inner (x : T.G) (hx : x ∈ F.congruenceSubgroup) :
       ‖∫ y : T.G in Z, extendedBesselChar F.levelUnit (y * x * y⁻¹) ∂F.groupMeasure‖ₑ ^ 2 =
@@ -386,8 +438,7 @@ theorem isCut_besselVector : F.IsCut Z.besselVector := by
     ext c
     simp [IntermediateGroup.besselVector, extendedBesselChar_besselU_mul hu, mul_assoc]
   have h_supp {x : T.G} (hx : Z.besselVector x ≠ 0) : ∃ u ∈ T.besselU, u * x ∈ F.boxSet := by
-    obtain ⟨u, hu, -, -, hux, -⟩ : ∃ u ∈ T.besselU, ∃ v ∈ T.besselU,
-        u * x ∈ unitaryLevel integers 1 T.splitGram ∧ (u * x)⁻¹ * (v * x) ∈ F.congruenceSubgroup :=
+    obtain ⟨u, hu, -, -, hux, -⟩ :=
       exists_mem_congruenceSubgroup_of_inner_ne_zero Z (inner_self_ne_zero.2 hx)
     exact ⟨u, hu, boxSet_eq.ge hux⟩
   exact { toIsBoundedMeasurable := ⟨h_meas, _,
@@ -425,30 +476,8 @@ theorem unipotentMass_mul_inner_besselVector (y x : T.G) :
     measurable_mul_const _ measurableSet_unitaryLevel
   have h_integrand (u : T.G) (hu : u ∈ T.besselU) :
       Set.indicator Z (fun z : T.G ↦ extendedBesselChar F.levelUnit (z * x * z⁻¹)) (u * y) =
-        ∑ c : Z.Cosets, (S c).indicator (fun _ ↦ a c) u := by
-    by_cases huy : u * y ∈ Z.val
-    · -- `u` lies in exactly one `S d`; there the characters of `u⁻¹` in the two factors cancel.
-      obtain ⟨d, hS⟩ : ∃ d : Z.Cosets, ∀ c : Z.Cosets, u ∈ S c ↔ c = d := by
-        simpa [S, mul_assoc] using Z.exists_forall_mul_inv_mem_congruenceSubgroup_iff_eq huy
-      have hu_mem : u * (y * d.out.val⁻¹) ∈ F.congruenceSubgroup := (hS d).2 rfl
-      have h_right : Z.besselVector y d = P.ψ (F.levelUnit⁻¹.val * simpleRootSum u⁻¹) :=
-        extendedBesselChar_eq (inv_mem hu) (hu_mem)
-      have h_left : Z.besselVector (y * x) d =
-          P.ψ (F.levelUnit⁻¹.val * simpleRootSum u⁻¹) * extendedBesselChar F.levelUnit
-            (u * y * x * (u * y)⁻¹) := by
-        rw [← extendedBesselChar_mul_of_mem_unitaryLevel hu_mem,
-          ← extendedBesselChar_besselU_mul (inv_mem hu)]
-        simp [IntermediateGroup.besselVector, mul_assoc]
-      have h_cancel : a d = extendedBesselChar F.levelUnit (u * y * x * (u * y)⁻¹) := by
-        simp [a, h_left, h_right, mul_comm (P.ψ _), mul_assoc, Complex.conj_mul']
-      simpa [huy, hS, Set.indicator] using h_cancel.symm
-    · -- `u` lies in no `S c`, as K(g) ≤ `Z`.
-      obtain ⟨h_lower, -⟩ : F.congruenceSubgroup ≤ Z.val ∧ Z.val ≤ unitaryLevel integers 1
-        T.splitGram :=
-        Z.prop
-      have hS (c : Z.Cosets) : u ∉ S c := fun hc ↦
-        huy (by simpa [mul_assoc] using mul_mem (h_lower hc) c.out.prop)
-      simp [huy, hS]
+        ∑ c : Z.Cosets, (S c).indicator (fun _ ↦ a c) u :=
+    Z.indicator_extendedBesselChar_eq_sum hu
   have h_ae : ∀ᵐ u : T.G ∂ν, Set.indicator Z
     (fun z : T.G ↦ extendedBesselChar F.levelUnit (z * x * z⁻¹)) (u * y) =
       ∑ c : Z.Cosets, (S c).indicator (fun _ ↦ a c) u :=
@@ -544,6 +573,34 @@ theorem lintegral_enorm_sq_besselVector :
     _ = (ν ∗ₘ F.quotientMeasureFrom 0) Z := (mconv_apply_eq_lintegral Z.isOpen.measurableSet).symm
     _ = F.groupMeasure Z := by rw [h_conv]
 
+omit h Z in
+/-- The set of points `y` whose right translate `y * z⁻¹` meets `F.congruenceSubgroup` under left
+multiplication by `T.besselU`. -/
+private abbrev besselCoset (z : T.G) : Set T.G :=
+  {y : T.G | ∃ v ∈ T.besselU, v * (y * z⁻¹) ∈ F.congruenceSubgroup}
+
+/-- For `u ∈ T.besselU` with `u * x ∈ F.boxSet`, the pairing `⟪Z.besselVector x, Z.besselVector y⟫`
+is supported on `besselCoset (F := F) (u * x)` and satisfies
+`‖⟪Z.besselVector x, Z.besselVector y⟫_ℂ‖ₑ ^ 2 * F.unipotentMass ≤
+  (besselCoset (F := F) (u * x)).indicator (fun _ ↦ ‖Z.besselVector x‖ₑ ^ 2) y`. -/
+private lemma enorm_sq_inner_besselVector_mul_le_indicator {x u : T.G} (hu : u ∈ T.besselU)
+    (hux : u * x ∈ F.boxSet) (y : T.G) :
+    ‖⟪Z.besselVector x, Z.besselVector y⟫_ℂ‖ₑ ^ 2 * F.unipotentMass ≤
+      (besselCoset (F := F) (u * x)).indicator (fun _ ↦ ‖Z.besselVector x‖ₑ ^ 2) y := by
+  by_cases hy : ⟪Z.besselVector x, Z.besselVector y⟫_ℂ = 0
+  · simp [hy]
+  -- The pairing vanishes outside `besselCoset (u * x)`: the integral point `u * x` normalises K(g).
+  have h_supp : y ∈ besselCoset (F := F) (u * x) := by
+    obtain ⟨v, hv, w, hw, -, h_close⟩ :=
+      exists_mem_congruenceSubgroup_of_inner_ne_zero Z hy
+    refine ⟨u * v⁻¹ * w, mul_mem (mul_mem hu (inv_mem hv)) hw, ?_⟩
+    simpa [mul_assoc] using conj_mem_unitaryLevel (boxSet_eq.le hux) h_close
+  have h_schwarz : ‖⟪Z.besselVector x, Z.besselVector y⟫_ℂ‖ₑ ≤
+      ‖Z.besselVector x‖ₑ * ‖Z.besselVector y‖ₑ :=
+    coe_le_coe.2 (nnNorm_inner_le_nnNorm _ _)
+  rw [Set.indicator_of_mem h_supp]
+  grw [h_schwarz, mul_pow, mul_assoc, enorm_sq_besselVector_mul_le_one, mul_one]
+
 /-- For a large lattice datum `F` and a group `Z` with K(g) ≤ Z ≤ K, let `fl = F.unipotentMass` be
 the mass of 𝖴 ∩ K(g) and `W_Z = Z.besselVector`. For fixed `x`, the integral of |⟨W_Z(x), W_Z(y)⟩|²
 over `y` in 𝖴∖G, that is against `F.quotientMeasureFrom 0`, times fl², is at most
@@ -561,7 +618,7 @@ theorem lintegral_inner_besselVector_sq_mul_le (x : T.G) :
   · simp [hx]
   obtain ⟨u, hu, hux⟩ : ∃ u ∈ T.besselU, u * x ∈ F.boxSet :=
     (isCut_besselVector Z).exists_mul_mem_box hx
-  let S : Set T.G := {y : T.G | ∃ v ∈ T.besselU, v * (y * (u * x)⁻¹) ∈ F.congruenceSubgroup}
+  let S : Set T.G := besselCoset (F := F) (u * x)
   -- By right invariance K(g) has the measure of the coset K(g) `u * x`; unfold along `besselU`.
   have h_mass : F.groupMeasure F.congruenceSubgroup = F.unipotentMass * θ S := by
     have hg : F.levelUnit.val ∈ integers ∧ star F.levelUnit.val = F.levelUnit := h.integral_data.2.2
@@ -571,26 +628,10 @@ theorem lintegral_inner_besselVector_sq_mul_le (x : T.G) :
       _ = F.unipotentMass * θ S := by
         rw [h_conv]
         exact h.ascConv_mconv_unitaryLevel_coset hg
-  -- The pairing vanishes outside `S`: the integral point `u * x` normalises K(g).
-  have h_supp (y : T.G) (hy : ⟪Z.besselVector x, Z.besselVector y⟫_ℂ ≠ 0) : y ∈ S := by
-    obtain ⟨v, hv, w, hw, -, h_close⟩ : ∃ v ∈ besselU, ∃ w ∈ besselU,
-        v * x ∈ unitaryLevel integers 1 T.splitGram ∧ (v * x)⁻¹ * (w * y) ∈ F.congruenceSubgroup :=
-      exists_mem_congruenceSubgroup_of_inner_ne_zero Z hy
-    refine ⟨u * v⁻¹ * w, mul_mem (mul_mem hu (inv_mem hv)) hw, ?_⟩
-    simpa [mul_assoc] using conj_mem_unitaryLevel (boxSet_eq.le hux) h_close
-  have h_bound (y : T.G) :
-      ‖⟪Z.besselVector x, Z.besselVector y⟫_ℂ‖ₑ ^ 2 * F.unipotentMass ≤
-        S.indicator (fun _ ↦ ‖Z.besselVector x‖ₑ ^ 2) y := by
-    by_cases hy : ⟪Z.besselVector x, Z.besselVector y⟫_ℂ = 0
-    · simp [hy]
-    have h_schwarz : ‖⟪Z.besselVector x, Z.besselVector y⟫_ℂ‖ₑ ≤
-        ‖Z.besselVector x‖ₑ * ‖Z.besselVector y‖ₑ :=
-      coe_le_coe.2 (nnNorm_inner_le_nnNorm _ _)
-    rw [Set.indicator_of_mem (h_supp y hy)]
-    grw [h_schwarz, mul_pow, mul_assoc, enorm_sq_besselVector_mul_le_one, mul_one]
   calc
     _ ≤ (∫⁻ y : T.G, S.indicator (fun _ ↦ ‖Z.besselVector x‖ₑ ^ 2) y ∂θ) * F.unipotentMass := by
-      grw [lintegral_mul_const_le, lintegral_mono h_bound]
+      grw [lintegral_mul_const_le,
+        lintegral_mono (enorm_sq_inner_besselVector_mul_le_indicator Z hu hux)]
     _ ≤ ‖Z.besselVector x‖ₑ ^ 2 * F.groupMeasure F.congruenceSubgroup := by
       grw [lintegral_indicator_const_le, h_mass, mul_assoc, mul_comm F.unipotentMass]
 

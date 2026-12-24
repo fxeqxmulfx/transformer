@@ -66,38 +66,19 @@ lemma isClosed_range_artinMap : IsClosed (artinMap (K := K) Γ).range.carrier :=
   rw [h_range]
   exact (isCompact_iUnion fun q : (𝔸f K)ˣ ⧸ H ↦ h_compact.smul (artinMap Γ q.out)).isClosed
 
-/-- The global Artin map from the finite ideles of `K` to the topological abelianisation `Γ^ab` of
-the absolute Galois group `Γ` of `K` is surjective.
-
-A consequence of Artin's global reciprocity law. -/
-lemma artinMap_surjective : Surjective (artinMap (K := K) Γ) := by
-  -- The range of `artinMap` is closed, so by duality (`mem_of_forall_abelianLift`) it suffices to
-  -- show that a character `ψ` killing it is trivial. In the fixed field of `ker ψ` every prime
-  -- splits completely, and counting primes of degree one shows that this field is `K`.
-  intro σ
-  rw [← MonoidHom.mem_range]
-  refine mem_of_forall_abelianLift (isClosed_range_artinMap Γ) σ fun ψ hψ ↦ ?_
-  let U : Subgroup Γ := ker ψ
+/-- An open normal subgroup `U` of `Γ` containing the decomposition group at `placeOver v` for
+every finite place `v` of `K` has index `1`: every prime splits completely in `fixedFieldOf U`, so
+comparing the prime density of degree-one places with `[fixedFieldOf U : K]` forces
+`[fixedFieldOf U : K] = 1`. -/
+private lemma index_eq_one_of_forall_decompGroup_le {U : Subgroup Γ} [U.Normal]
+    [Fact (IsOpen (X := Γ) U)] (h_dec : ∀ v : FinPlace K, decompGroup Γ (placeOver v) ≤ U) :
+    U.index = 1 := by
   let F : IntermediateField K Ω := fixedFieldOf U
-  suffices h_index : U.index = 1 by
-    have h_top : U = ⊤ := index_eq_one.mp h_index
-    obtain ⟨g, rfl⟩ : ∃ g : Γ, (g : TopologicalAbelianization Γ) = σ :=
-      QuotientGroup.mk_surjective σ
-    rw [abelianLift_mk, ← QZChar.toHom_apply, ← MonoidHom.mem_ker]
-    exact h_top.ge (mem_top g)
-  -- `ψ` kills every local symbol, so all decomposition groups lie in `U` and every `v` splits.
   have h_count (v : FinPlace K) :
       {w : FinPlace F | w.below K = v ∧ w.q = v.q}.ncard = finrank K F := by
-    have h_dec : decompGroup Γ (placeOver v) ≤ U :=
-      (v.isPlaceOver_placeOver.artinAt_trivial_iff_decompGroup_le ψ).mp fun x ↦
-        hψ (artinAt Γ v x) (MonoidHom.mem_range.mpr ⟨locIdele v x, artinMap_locIdele v x⟩)
-    have h_card :
-        {w : FinPlace F | w.below K = v}.ncard * U.relIndex (decompGroup Γ (placeOver v)) =
-          finrank K F :=
-      v.isPlaceOver_placeOver.ncard_above_mul_relIndex_eq_finrank (L := F) U
     have h_same_q (w : FinPlace F) (hw : w.below K = v) : w.q = v.q :=
-      (v.isPlaceOver_placeOver.q_eq_and_comap_ne_self_of_decompGroup_le h_dec w hw).1
-    rw [← h_card, relIndex_eq_one.mpr h_dec, mul_one]
+      (v.isPlaceOver_placeOver.q_eq_and_comap_ne_self_of_decompGroup_le (h_dec v) w hw).1
+    rw [← v.isPlaceOver_placeOver.ncard_above_eq_finrank_of_decompGroup_le (L := F) (h_dec v)]
     congr! with w
     exact and_iff_left_of_imp (h_same_q w)
   -- The family `v ↦ #{places of F over v with the same norm}` has density `1`
@@ -110,6 +91,29 @@ lemma artinMap_surjective : Surjective (artinMap (K := K) Γ) := by
   have h_le : finrank K F ≤ 1 := by simpa using h_re_le
   exact (finrank_fixedFieldOf U).symm.trans (h_le.antisymm finrank_pos)
 
+/-- The global Artin map from the finite ideles of `K` to the topological abelianisation `Γ^ab` of
+the absolute Galois group `Γ` of `K` is surjective.
+
+A consequence of Artin's global reciprocity law. -/
+lemma artinMap_surjective : Surjective (artinMap (K := K) Γ) := by
+  -- The range of `artinMap` is closed, so by duality (`mem_of_forall_abelianLift`) it suffices to
+  -- show that a character `ψ` killing it is trivial. In the fixed field of `ker ψ` every prime
+  -- splits completely, and counting primes of degree one shows that this field is `K`.
+  intro σ
+  rw [← MonoidHom.mem_range]
+  refine mem_of_forall_abelianLift (isClosed_range_artinMap Γ) σ fun ψ hψ ↦ ?_
+  let U : Subgroup Γ := ker ψ
+  suffices h_index : U.index = 1 by
+    have h_top : U = ⊤ := index_eq_one.mp h_index
+    obtain ⟨g, rfl⟩ : ∃ g : Γ, (g : TopologicalAbelianization Γ) = σ :=
+      QuotientGroup.mk_surjective σ
+    rw [abelianLift_mk, ← QZChar.toHom_apply, ← MonoidHom.mem_ker]
+    exact h_top.ge (mem_top g)
+  -- `ψ` kills every local symbol, so all decomposition groups lie in `U` and every `v` splits.
+  refine index_eq_one_of_forall_decompGroup_le Γ fun v ↦
+    (v.isPlaceOver_placeOver.artinAt_trivial_iff_decompGroup_le ψ).mp fun x ↦
+      hψ (artinAt Γ v x) (MonoidHom.mem_range.mpr ⟨locIdele v x, artinMap_locIdele v x⟩)
+
 variable {Γ} [IsScalarTower K L Ω] [hχ : IsProGalois (ker χ) L Ω] [IsGalois K L]
 
 /-- Let L/K be a cyclic extension of number fields inside an algebraic closure Ω of ℚ. There is
@@ -117,20 +121,15 @@ a continuous character χ : Gal(Ω/K) → ℚ/ℤ whose kernel acts on Ω as the
 lemma exists_isProGalois_ker_of_isCyclic (h_cyc : IsCyclic Gal(L/K)) :
     ∃ χ : QZChar Gal(Ω/K), IsProGalois (ker χ) L Ω := by
   -- Pull back a faithful character `ψ` of the cyclic group `Gal(L/K)` along restriction `φ`.
-  obtain ⟨φ, hφ⟩ : ∃ φ : Gal(Ω/K) →ₜ* Gal(L/K),
-      ∀ (g : Gal(Ω/K)) (x : L), algebraMap L Ω (φ g • x) = g • algebraMap L Ω x :=
-    exists_galois_restrict _ _ (algebraMap L Ω) (by simp [← algebraMap_apply])
+  let φ : Gal(Ω/K) →ₜ* Gal(L/K) :=
+    ⟨AlgEquiv.restrictNormalHom L, continuous_of_equivariant_emb (algebraMap L Ω)
+      fun g x ↦ g.restrictNormal_commutes L x⟩
   obtain ⟨ψ, hψ⟩ : ∃ ψ : QZChar Gal(L/K), ker ψ = ⊥ :=
     exists_ker_eq_of_isCyclic ⟨⊥, by simp⟩ (quotientBot.isCyclic.mpr h_cyc)
   refine ⟨comap φ ψ, .of_fixingSubgroup_eq (K := K) ?_⟩
-  -- `g` fixes `L` pointwise iff `φ g = 1` iff `ψ (φ g)` is trivial.
-  ext g
-  have h_fix_iff : g ∈ fixingSubgroup Gal(Ω/K) (Set.range (algebraMap L Ω)) ↔ φ g = 1 := by
-    simp only [mem_fixingSubgroup_iff, forall_mem_range, AlgEquiv.ext_iff, AlgEquiv.one_apply]
-    refine forall_congr' fun x ↦ ?_
-    rw [← hφ, (algebraMap L Ω).injective.eq_iff, AlgEquiv.smul_def]
-  rw [h_fix_iff, ← Subgroup.mem_bot, ← hψ]
-  rfl
+  change _ = (ker ψ).comap φ.toMonoidHom
+  rw [hψ, MonoidHom.comap_bot]
+  exact (AlgEquiv.ker_restrictNormalHom (F := K) (K₁ := Ω) L).symm
 
 omit [EmbeddedNumberField K] [EmbeddedNumberField L] in
 variable [NumberField K] [NumberField L] in
@@ -139,7 +138,10 @@ in `K` that is a local norm (a limit of norms from `L` in the completion `LocFie
 at every finite place `v` is a norm.
 
 A case of the Hasse norm theorem, with x assumed totally positive, which is stronger than being a
-local norm at each real place. -/
+local norm at each real place.
+
+This is a special case of [Milne, *Class Field Theory*
+(Chapter VIII, Theorem 3.1 (Hasse Norm Theorem))][milne-cft2020]. -/
 lemma hasse_norm [IsCyclic Gal(L/K)] (x : Kˣ)
     (h_loc : ∀ v : FinPlace K,
       algebraMap K (LocField v) x ∈ closure
@@ -180,7 +182,10 @@ lemma index_ker_abelianLift_comp_artinMap :
 
 /-- The norm group of the extension `L / K` cut out by `χ`: a finite idele `a` of `K` is killed by
 `χ ∘ artinMap` exactly when it is a totally positive element of `Kˣ` times the norm of a finite
-idele of `L`. A case of the Artin reciprocity law. -/
+idele of `L`. A case of the Artin reciprocity law.
+
+This is a special case of [Milne, *Class Field Theory*
+(Chapter V, Theorem 5.3(b) (Reciprocity Law))][milne-cft2020]. -/
 lemma abelianLift_artinMap_eq_one_iff (a : (𝔸f K)ˣ) :
     abelianLift χ (artinMap Γ a) = 1 ↔
       ∃ (x : Kˣ) (y : (𝔸f L)ˣ),

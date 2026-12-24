@@ -1,33 +1,20 @@
 module
 
 import TauCeti.Analysis.Analytic.ContinuousMap
+import TauCeti.Analysis.Analytic.DilationEquation.Linear
 import TauCeti.Analysis.Complex.CauchyIntegralPolydisc
 import TauCeti.Analysis.Complex.ParametricIntegralHolomorphy
 import TauCeti.Analysis.Complex.WeaklyHolomorphic
-import TauCeti.Analysis.Matrix.HuaIntegral
+import TauCeti.Analysis.Matrix.HuaIntegral.Basic
+import TauCeti.MeasureTheory.Integral.Bochner.PointwiseOperator
 public import Mathlib.Analysis.CStarAlgebra.ContinuousMap
 import TauCeti.Analysis.SpecialFunctions.Pow.Bounds
 public import Mathlib.Analysis.LocallyConvex.AbsConvexOpen
-import Mathlib.Algebra.Module.StablyFree.Basic
-import Mathlib.AlgebraicTopology.FundamentalGroupoid.SimplyConnected
-import Mathlib.Analysis.Calculus.LineDeriv.Basic
+import Mathlib.Analysis.Analytic.Uniqueness
 import Mathlib.Analysis.Complex.Schwarz
-import Mathlib.Analysis.Convex.Contractible
-import Mathlib.Analysis.Matrix.Order
-import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.MeasureTheory.Function.LpSpace.ContinuousFunctions
-import Mathlib.RingTheory.Coalgebra.IsFrobenius
-import Mathlib.RingTheory.Complex
-import Mathlib.RingTheory.HopfAlgebra.Basic
-import Mathlib.RingTheory.PiTensorProduct
-import Mathlib.RingTheory.SimpleRing.Principal
-import Mathlib.RingTheory.TotallySplit
 import TauCeti.Analysis.MvPolynomial.Jacobian
-import TauCeti.Topology.Instances.Matrix
 public import Lib.Speed
-import Lib.General.Groups.CongruenceSubgroups
-import Lib.General.Measure.HaarNormalisation
-import Lib.General.Topology
 
 /-!
 # Strong operator integrals, analyticity of parameter integrals, and Hua's integral bound
@@ -63,21 +50,23 @@ Analysis of Functions of Several Complex Variables in the Classical Domains, AMS
 
 @[expose] public section
 
+open MeasureTheory
+
 /-! ## The strong integral of a family of bounded operators -/
 
 section OperatorIntegral
 
-open MeasureTheory Function
+open Function
 
 variable {Y X Z : Type*} [MeasurableSpace Y] [NormedAddCommGroup X] [NormedSpace ℂ X]
   [NormedAddCommGroup Z] [NormedSpace ℂ Z]
   (μ : Measure Y) (F : Y → X →L[ℂ] Z)
 
 /-- The strong integral of a family `F` of bounded operators. If some bounded operator agrees
-with the map `x ↦ ∫ y, F y x ∂μ`, this is that operator (`New.strongIntegral_apply_of_exists`;
-`invFun (⇑)` picks a preimage under the coercion from operators to functions); otherwise it is an
+with the map `x ↦ ∫ y, F y x ∂μ`, this is that operator;
+`invFun (⇑)` picks a preimage under the coercion from operators to functions. Otherwise it is an
 unspecified operator. The first case holds when every `y ↦ F y x` is integrable and the spaces are
-complete (`New.exists_continuousLinearMap_apply_eq_integral`, `New.strongIntegral_apply`). -/
+complete (`ContinuousLinearMap.exists_apply_eq_integral` and `New.strongIntegral_apply`). -/
 noncomputable def New.strongIntegral : X →L[ℂ] Z := invFun (⇑) fun x ↦ ∫ y : Y, F y x ∂μ
 
 lemma New.rep_apply_apply {G : Type*} [Monoid G] (ρ : G →* X →L[ℂ] X) (g h : G) (v : X) :
@@ -90,48 +79,13 @@ lemma HasDerivAt.map_clm {f : ℝ → X} {f' : X} {t : ℝ} (hf : HasDerivAt f f
     HasDerivAt (fun s : ℝ ↦ L (f s)) (L f') t :=
   (L.restrictScalars ℝ).hasFDerivAt.comp_hasDerivAt t hf
 
-/-- If some bounded operator agrees at every point with the map `x ↦ ∫ y, F y x ∂μ`, then so does
-the strong integral of `F`. -/
-lemma New.strongIntegral_apply_of_exists
-    (h_exists : ∃ A : X →L[ℂ] Z, ∀ x : X, A x = ∫ y : Y, F y x ∂μ) (x : X) :
-    strongIntegral μ F x = ∫ y : Y, F y x ∂μ := by
-  obtain ⟨A, hA⟩ := h_exists
-  exact congrFun (invFun_eq ⟨A, funext hA⟩) x
-
-/-- For Banach spaces `X`, `Z` and a family `F` of bounded operators such that `y ↦ F y x` is
-integrable for every `x`, the map `x ↦ ∫ y, F y x ∂μ` is a bounded operator. No bound on the
-norms of the `F y` is assumed: the closed graph theorem gives the boundedness. -/
-lemma New.exists_continuousLinearMap_apply_eq_integral [CompleteSpace X] [CompleteSpace Z]
-    (h_int : ∀ x : X, Integrable (fun y : Y ↦ F y x) μ) :
-    ∃ A : X →L[ℂ] Z, ∀ x : X, A x = ∫ y : Y, F y x ∂μ := by
-  -- The linear map `T : X → L¹(μ, Z)`, `x ↦ fun y ↦ F y x`, has a closed graph, so it is bounded.
-  let T : X →ₗ[ℂ] Lp Z 1 μ :=
-    { toFun := fun x ↦ (h_int x).toL1
-      map_add' := fun v w ↦ by
-        simpa only [map_add, Pi.add_def] using Integrable.toL1_add _ _ (h_int v) (h_int w)
-      map_smul' := fun c v ↦ by
-        simpa only [map_smul, RingHom.id_apply] using Integrable.toL1_smul _ (h_int v) c }
-  have h_closed (u : ℕ → X) (x : X) (g : Lp Z 1 μ) (hu : Filter.Tendsto u .atTop (nhds x))
-      (hg : Filter.Tendsto (T ∘ u) .atTop (nhds g)) : g = T x := by
-    -- Along a subsequence `F y (u n)` tends to `g y` for almost every `y`; it tends to `F y x`
-    -- for every `y`.
-    have h_measure : TendstoInMeasure μ (fun (n : ℕ) (y : Y) ↦ F y (u n)) .atTop g :=
-      (tendstoInMeasure_of_tendsto_Lp hg).congr_left fun n ↦ (h_int (u n)).coeFn_toL1
-    obtain ⟨φ, hφ, h_ae⟩ := h_measure.exists_seq_tendsto_ae'
-    have h_limit : (fun y : Y ↦ F y x) =ᵐ[μ] g :=
-      h_ae.mono fun y hy ↦ tendsto_nhds_unique ((F y).cont.seqContinuous (hu.comp hφ)) hy
-    exact Lp.ext ((h_int x).coeFn_toL1.trans h_limit).symm
-  -- Compose with the integral on `L¹`.
-  refine ⟨L1.integralCLM' ℂ ∘L .ofSeqClosedGraph h_closed, fun v : X ↦ ?_⟩
-  change L1.integralCLM' ℂ ((h_int v).toL1) = ∫ y : Y, F y v ∂μ
-  rw [integral_eq _ (h_int v), L1.integral_eq' ℂ]
-
 /-- For Banach spaces `X`, `Z` and a family `F` of bounded operators such that `y ↦ F y x` is
 integrable for every `x`, the strong integral sends `x` to `∫ y, F y x ∂μ`. -/
 lemma New.strongIntegral_apply [CompleteSpace X] [CompleteSpace Z]
     (h_int : ∀ x : X, Integrable (fun y : Y ↦ F y x) μ) (x : X) :
-    strongIntegral μ F x = ∫ y : Y, F y x ∂μ :=
-  strongIntegral_apply_of_exists μ F (exists_continuousLinearMap_apply_eq_integral μ F h_int) x
+    strongIntegral μ F x = ∫ y : Y, F y x ∂μ := by
+  obtain ⟨A, hA⟩ := ContinuousLinearMap.exists_apply_eq_integral h_int
+  exact congrFun (invFun_eq ⟨A, funext hA⟩) x
 
 end OperatorIntegral
 
@@ -146,9 +100,9 @@ The strong integral `New.strongIntegral` serves here as the functional f ↦ ∫
 
 namespace New
 
-open MeasureTheory Metric ContinuousMap Module Real Finset
+open Metric ContinuousMap Module Real Finset
 
-variable {E F K : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E] [FiniteDimensional ℂ E]
+variable {E F K : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
   {p : E} [NormedAddCommGroup F] [NormedSpace ℂ F] [TopologicalSpace K] [CompactSpace K]
   {f : E → K → ℂ}
 
@@ -165,7 +119,6 @@ at a. -/
 def DiscreteSeries.IsAnalyticFamily (f : E → K → ℂ) (a : E) : Prop :=
   ∃ g : E → C(K, ℂ), AnalyticAt ℂ g a ∧ ∀ᶠ x : E in nhds a, g x = f x
 
-omit [FiniteDimensional ℂ E] in
 /-- Let E be a complex normed space, K a compact space and μ a finite Borel
 measure on K. If x ↦ f(x, ·) is analytic at p ∈ E as a map to C(K, ℂ) (`IsAnalyticFamily f p`), then
 its integral against μ is an analytic function of x at p. -/
@@ -178,52 +131,35 @@ lemma DiscreteSeries.IsAnalyticFamily.analyticAt_integral {mK : MeasurableSpace 
     (h_eq.mono fun x hx ↦ ?_)
   simp [strongIntegral_eval, hx]
 
-/-- Let E be a finite-dimensional complex normed space and K a compact space. If, for all x near
-p ∈ E and all k ∈ K, f : E → K → ℂ is jointly continuous at (x, k) and f(·, k) is complex
-differentiable at x, then x ↦ f(x, ·) is analytic at p as a map to the Banach space C(K, ℂ), that
-is, `IsAnalyticFamily f p`. -/
-lemma isAnalyticFamily_of_continuousAt_of_differentiableAt {f : E → K → ℂ} {p : E}
-    (hf_cont : ∀ᶠ x : E in nhds p, ∀ k : K, ContinuousAt f.uncurry (x, k))
-    (hf_diff : ∀ᶠ x : E in nhds p, ∀ k : K, DifferentiableAt ℂ (fun z : E ↦ f z k) x) :
+variable [FiniteDimensional ℂ E]
+
+/-- Let `E` be a finite-dimensional complex normed space and `K` a compact space. If for all
+`x` near `p` and all `k : K`, `f : E → K → ℂ` is jointly continuous at `(x, k)` and `f (·, k)`
+is complex differentiable at `x`, then `x ↦ f x` is analytic at `p` as a map to `C(K, ℂ)`. -/
+lemma isAnalyticFamily_of_differentiable
+    (hf : ∀ᶠ x : E in nhds p, ∀ k : K,
+      ContinuousAt f.uncurry (x, k) ∧ DifferentiableAt ℂ (fun z : E ↦ f z k) x) :
     DiscreteSeries.IsAnalyticFamily f p := by
-  obtain ⟨U, hU, hU_open, hp⟩ := _root_.eventually_nhds_iff.1 (hf_cont.and hf_diff)
+  obtain ⟨U, hU, hU_open, hp⟩ := _root_.eventually_nhds_iff.1 hf
   let g (x : E) := ContinuousMap.mkD (f x) 0
   have hc : ContinuousOn f.uncurry (U ×ˢ Set.univ) :=
-    fun ⟨x, k⟩ hx ↦ ((hU x hx.1).1 k).continuousWithinAt
+    fun ⟨x, k⟩ hx ↦ (hU x hx.1 k).1.continuousWithinAt
   have hg : ContinuousOn g U := ContinuousMap.continuousOn_mkD_of_uncurry f 0 hc
   have heq (x : E) (hx : x ∈ U) (k : K) : g x k = f x k :=
     ContinuousMap.mkD_apply_of_continuous (hc.comp_continuous (Continuous.prodMk_right x)
       (fun _ ↦ ⟨hx, Set.mem_univ _⟩))
-  refine ⟨g, ?_, Filter.eventually_of_mem (hU_open.mem_nhds hp) fun x hx ↦ funext (heq x hx)⟩
-  let e := (Module.finBasis ℂ E).equivFunL
-  have h : AnalyticAt ℂ (g ∘ e.symm) (e p) := by
-    apply ContinuousOn.analyticAt_of_differentiableAt_update
-      (hg.comp e.symm.continuous.continuousOn (Set.mapsTo_preimage _ _))
-      (e.symm.continuous.continuousAt.preimage_mem_nhds (by simpa using hU_open.mem_nhds hp))
-    intro y hy i
-    let line (z : ℂ) := e.symm (Function.update y i z)
-    have hline : Differentiable ℂ line :=
-      e.symm.differentiable.comp ((contDiff_update 1 y i).differentiable (by simp))
-    have hopen : IsOpen (line ⁻¹' U) := hU_open.preimage hline.continuous
-    have hd := TauCeti.differentiableOn_of_continuousOn_of_forall_comp (evalCLM ℂ)
-      (fun h hh ↦ ContinuousMap.ext hh) (hg.comp hline.continuous.continuousOn
-        (Set.mapsTo_preimage _ _)) (fun k ↦ ?_) hopen
-    · exact hd.differentiableAt (hopen.mem_nhds (by simpa [line] using hy))
-    · apply DifferentiableOn.congr _ (fun z hz ↦ heq (line z) hz k)
-      intro z hz
-      exact (((hU (line z) hz).2 k).comp z (hline z)).differentiableWithinAt
-  simpa only [Function.comp_def, e.symm_apply_apply] using h.comp (e.analyticAt p)
-
-/-- Let E be a finite-dimensional complex normed space, K a compact space and f : E → K → ℂ. If,
-for all x near p ∈ E and all k ∈ K, f is jointly continuous at (x, k) and f(·, k) is complex
-differentiable at x, then x ↦ f(x, ·) is analytic at p as a map to C(K, ℂ). The two hypotheses of
-`New.isAnalyticFamily_of_continuousAt_of_differentiableAt` are here joined in one. -/
-lemma isAnalyticFamily_of_differentiable
-    (hf : ∀ᶠ x : E in nhds p, ∀ k : K,
-      ContinuousAt f.uncurry (x, k) ∧ DifferentiableAt ℂ (fun z : E ↦ f z k) x) :
-    DiscreteSeries.IsAnalyticFamily f p :=
-  isAnalyticFamily_of_continuousAt_of_differentiableAt (hf.mono fun _ hx k ↦ (hx k).1)
-    (hf.mono fun _ hx k ↦ (hx k).2)
+  refine ⟨g, hg.analyticAt_of_lineDifferentiableAt (hU_open.mem_nhds hp) fun y hy v ↦ ?_,
+    Filter.eventually_of_mem (hU_open.mem_nhds hp) fun x hx ↦ funext (heq x hx)⟩
+  let line (z : ℂ) := y + z • v
+  have hline : Differentiable ℂ line := by fun_prop
+  have hopen : IsOpen (line ⁻¹' U) := hU_open.preimage hline.continuous
+  refine (TauCeti.differentiableOn_of_continuousOn_of_forall_comp (evalCLM ℂ)
+    (fun _ hh ↦ ContinuousMap.ext hh) (hg.comp hline.continuous.continuousOn
+      (Set.mapsTo_preimage _ _)) (fun k ↦ ?_) hopen).differentiableAt
+    (hopen.mem_nhds (show y + (0 : ℂ) • v ∈ U by rw [zero_smul, add_zero]; exact hy))
+  exact DifferentiableOn.congr
+    (fun z hz ↦ ((hU (line z) hz k).2.comp z (hline z)).differentiableWithinAt)
+    (fun z hz ↦ heq (line z) hz k)
 
 /-- Let E be a finite-dimensional complex normed space and F a complex normed space. If ι : K → F is
 continuous, K is compact, and Θ is analytic at (p, ι k) for every k, then x ↦ Θ(x, ι ·) is
@@ -244,8 +180,7 @@ lemma analyticAt_of_eventually_differentiableAt [FiniteDimensional ℂ F] {f : E
     (hf : ∀ᶠ z : E in nhds p, DifferentiableAt ℂ f z) :
     AnalyticAt ℂ f p :=
   have := FiniteDimensional.completeSpace ℂ F
-  DifferentiableOn.analyticAt_of_finiteDimensional
-    (s := {z | DifferentiableAt ℂ f z}) (fun _ hz ↦ hz.differentiableWithinAt) hf
+  TauCeti.analyticAt_iff_eventually_differentiableAt_of_finiteDimensional.2 hf
 
 /-- A complex polynomial P in finitely many variables is differentiable at every x, with
 derivative v ↦ ∑ᵢ (∂P/∂Xᵢ)(x)·vᵢ, given by the formal partial derivatives. -/
@@ -260,7 +195,7 @@ end New
 
 section HolomorphicIntegral
 
-open Complex MeasureTheory Metric Module Set
+open Complex Metric Module Set
 
 variable {E F X : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E] [NormedAddCommGroup F]
   [NormedSpace ℂ F] [MeasurableSpace X] {μ : Measure X}
@@ -270,26 +205,8 @@ by a scalar of norm greater than one. -/
 lemma New.eq_fderiv_of_smul {𝕜 V W : Type*} [NontriviallyNormedField 𝕜]
     [NormedAddCommGroup V] [NormedSpace 𝕜 V] [NormedAddCommGroup W] [NormedSpace 𝕜 W]
     (P : V → W) (hP : DifferentiableAt 𝕜 P 0) {a : 𝕜} (ha : 1 < ‖a‖)
-    (h_scale : ∀ x, P (a • x) = a • P x) (w : V) : P w = fderiv 𝕜 P 0 w := by
-  have ha₀ : a ≠ 0 := norm_pos_iff.mp (zero_lt_one.trans ha)
-  have ha₁ : a ≠ 1 := by
-    intro h
-    simp [h] at ha
-  have h_zero : P 0 = 0 := by
-    have h : (a - 1) • P 0 = 0 := by
-      rw [sub_smul, one_smul, ← h_scale, smul_zero, sub_self]
-    exact (smul_eq_zero.mp h).resolve_left (sub_ne_zero.mpr ha₁)
-  have h_inverse (x : V) : a • P (a⁻¹ • x) = P x := by
-    rw [← h_scale, smul_inv_smul₀ ha₀]
-  -- The difference quotients along the shrinking vectors `(a ^ n)⁻¹ • w` all equal `P w`.
-  have quotient_eq (n : ℕ) : a ^ n • (P (0 + (a ^ n)⁻¹ • w) - P 0) = P w := by
-    rw [zero_add, h_zero, sub_zero]
-    induction n with
-    | zero => simp
-    | succ n ih => rw [pow_succ, mul_inv_rev, mul_smul, mul_smul, h_inverse, ih]
-  have h_norm : Filter.Tendsto (fun n : ℕ ↦ ‖a ^ n‖) .atTop .atTop := by
-    simpa only [norm_pow] using tendsto_pow_atTop_atTop_of_one_lt ha
-  exact tendsto_const_nhds_iff.1 ((hP.hasFDerivAt.lim w h_norm).congr quotient_eq)
+    (h_scale : ∀ x, P (a • x) = a • P x) (w : V) : P w = fderiv 𝕜 P 0 w :=
+  congrFun (hP.eq_fderiv_of_comp_smul_eq_smul ha h_scale) w
 
 /-- Schwarz lemma, at the centre of a ball: if a map f between complex normed spaces is complex
 differentiable and of norm at most B on the open ball of radius r about c, then
@@ -323,13 +240,12 @@ lemma New.analyticAt_integral {f : E → X → F} {z : E} {g : X → ℝ}
 /-- A Mellin integral that converges at two points converges between them. Let N > 0 be a
 measurable function on X and T a complex-valued function on X. If the norm of T·N^s has finite
 integral and T·N^t is integrable for μ, then T·N^z is integrable for real z in [s, t], and
-z ↦ ∫ T·N^z dμ is continuous on [s, t] and real-analytic on (s, t). -/
+z ↦ ∫ T·N^z dμ is real-analytic on (s, t). -/
 lemma New.analyticOnNhd_integral_mul_rpow {T : X → ℂ} {N : X → ℝ} {s t : ℝ}
     (hN_pos : ∀ a : X, 0 < N a) (hN : Measurable N)
     (hs : HasFiniteIntegral (fun a : X ↦ T a * (N a ^ s : ℝ)) μ)
     (ht : Integrable (fun a : X ↦ T a * (N a ^ t : ℝ)) μ) :
     (∀ z ∈ Icc s t, Integrable (fun a : X ↦ T a * (N a ^ z : ℝ)) μ) ∧
-      ContinuousOn (fun z : ℝ ↦ ∫ a : X, T a * (N a ^ z : ℝ) ∂μ) (Icc s t) ∧
       AnalyticOnNhd ℝ (fun z : ℝ ↦ ∫ a : X, T a * (N a ^ z : ℝ) ∂μ) (Ioo s t) := by
   -- For complex `z` the integrand is entire in `z`; in the strip `s ≤ re z ≤ t` it is dominated
   -- by the sum of the norms of the two integrands at the ends.
@@ -351,13 +267,11 @@ lemma New.analyticOnNhd_integral_mul_rpow {T : X → ℂ} {N : X → ℝ} {s t :
       mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_add_rpow_of_mem_Icc ha hz) (norm_nonneg (T a))
   have h_dom (z : ℝ) (hz : z ∈ Icc s t) : ∀ᵐ a ∂μ, ‖T a * N a ^ (z : ℂ)‖ ≤ bound a :=
     ae_of_all μ fun a ↦ (h_strip z hz a).2
-  refine ⟨fun z hz ↦ h_bound.mono' (h_meas z) (h_dom z hz), ?_, fun z hz ↦ ?_⟩
-  · exact continuousOn_of_dominated (fun z _ ↦ h_meas z) h_dom h_bound
-      (.of_forall fun a ↦ .const_mul (.const_cpow (by fun_prop) (.inl (h_ne a))) (T a))
-  · -- Use holomorphy of dominated integrals, then restrict to the real line.
-    have h_near : ∀ᶠ w in nhds (z : ℂ), w.re ∈ Icc s t := continuous_re.tendsto z (by simpa)
-    exact (analyticAt_integral h_bound h_meas (h_near.mono h_strip)).restrictScalars.comp
-      (ofRealCLM.analyticAt z)
+  refine ⟨fun z hz ↦ h_bound.mono' (h_meas z) (h_dom z hz), fun z hz ↦ ?_⟩
+  -- Use holomorphy of dominated integrals, then restrict to the real line.
+  have h_near : ∀ᶠ w in nhds (z : ℂ), w.re ∈ Icc s t := continuous_re.tendsto z (by simpa)
+  exact (analyticAt_integral h_bound h_meas (h_near.mono h_strip)).restrictScalars.comp
+    (ofRealCLM.analyticAt z)
 
 end HolomorphicIntegral
 
@@ -393,19 +307,7 @@ The integrals are lower Lebesgue integrals with values in `[0, ∞]`.
 
 section HuaIntegral
 
-open ComplexOrder Fintype Function Matrix MatrixOrder MeasureTheory Real
-
-/-- The volume `π ^ k / k!` of the unit ball of `ℂ ^ k` is at most `1` for `k ≥ 7`. -/
-lemma New.pi_pow_div_factorial_le_one {k : ℕ} (hk : 7 ≤ k) : π ^ k / k.factorial ≤ 1 := by
-  rw [div_le_one (by positivity)]
-  induction k, hk using Nat.le_induction with
-  | base =>
-    grw [pi_lt_d2]
-    norm_num [Nat.factorial]
-  | succ k hk ih =>
-    have h_le : π ≤ k + 1 := by linarith [pi_le_four, (Nat.ofNat_le_cast.2 hk : (7 : ℝ) ≤ k)]
-    rw [pow_succ', Nat.factorial_succ, Nat.cast_mul, Nat.cast_succ]
-    gcongr
+open ComplexOrder Fintype Matrix
 
 /-- For fixed matrices `S`, `c`, `G` the map `A ↦ det (G + (S A + c)ᴴ (S A + c))` is measurable. -/
 lemma New.measurable_det_add_conjTranspose_mul {ι κ : Type} [Fintype ι] [Fintype κ]
@@ -418,18 +320,16 @@ run through `ℂ ^ κ` and `#κ ≥ 7`, and let `G` be positive definite. The in
 `C |det (G + vᴴ v)| ^ (-(#κ + #ι))` is at most `C |det S| ^ (-2 #κ) |det G| ^ (-#κ)`. -/
 lemma New.lintegral_norm_det_add_inv_pow_le {ι κ : Type} [Fintype ι] [DecidableEq ι] [Fintype κ]
     [DecidableEq κ] {S : Matrix ι ι ℂ} (hS : S.det ≠ 0) (c : Matrix ι κ ℂ) {G : Matrix κ κ ℂ}
-    (hG : G.PosDef) {C : ℝ} (hC : 0 ≤ C) (hκ : 7 ≤ card κ) :
+    (hG : G.PosDef) {C : ℝ} (hκ : 7 ≤ card κ) :
     ∫⁻ A : ι → κ → ℂ,
         ENNReal.ofReal (C * ‖(G + (S * of A + c)ᴴ * (S * of A + c)).det‖⁻¹ ^ (card κ + card ι)) ≤
       ENNReal.ofReal (C * (‖S.det‖⁻¹ ^ (2 * card κ) * ‖G.det‖⁻¹ ^ card κ)) := by
-  -- Tau Ceti's two-sided bound with `T = 1` and `r = #κ`, and `π ^ #κ / #κ! ≤ 1`
-  have h := TauCeti.lintegral_norm_det_add_conjTranspose_mul_inv_pow_le hS (T := 1) (by simp) c hG
-    (r := card κ) le_rfl
-  simp only [Matrix.mul_one, det_one, norm_one, inv_one, one_pow, one_mul] at h
-  simp_rw [ENNReal.ofReal_mul hC]
+  have ofReal_mul_factor (x : ℝ) (hx : 0 ≤ x) :
+      ENNReal.ofReal (C * x) = ENNReal.ofReal C * ENNReal.ofReal x := by
+    rw [mul_comm C, ENNReal.ofReal_mul hx, mul_comm]
+  simp (disch := positivity) only [ofReal_mul_factor]
   rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
   gcongr
-  refine h.trans (ENNReal.ofReal_le_ofReal ?_)
-  grw [pi_pow_div_factorial_le_one hκ, one_pow, one_mul]
+  exact hG.lintegral_norm_det_add_conjTranspose_mul_inv_pow_le_of_seven_le_card hS c hκ
 
 end HuaIntegral

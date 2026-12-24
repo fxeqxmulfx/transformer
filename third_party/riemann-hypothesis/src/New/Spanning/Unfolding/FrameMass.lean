@@ -2,6 +2,7 @@ module
 
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Data.Rat.Cast.OfScientific
+import TauCeti.RepresentationTheory.Automorphic.Bessel.OpenCellMass
 public import New.Spanning.Bessel.FillingData
 import Lib.SiegelWeil.OneVector.SiegelClassSum
 
@@ -43,13 +44,16 @@ open Finset Real Filling Shape NumberField
 
 variable {P : Parameters} (D : Data P)
 
+/-- Since the prime level `N` is at least `2`, the number `N ^ k - 1` is positive. -/
+lemma pow_sub_one_pos : (0 : ℝ) < D.N ^ D.k - 1 :=
+  sub_pos.mpr (one_lt_pow₀ (mod_cast D.N_prime.one_lt) D.k_pos.ne')
+
 /-- For the prime level `N` and the rank `k ≥ 1` of the data, the logarithm of `N ^ k / (N ^ k - 1)`
 is at most `2 / N`. -/
 lemma log_pow_div_pow_sub_one_le : log (D.N ^ D.k / (D.N ^ D.k - 1)) ≤ (2 / D.N : ℝ) := by
   have two_le_N : 2 ≤ D.N := D.N_prime.two_le
   have N_le_pow : D.N ≤ D.N ^ D.k := Nat.le_self_pow D.k_pos.ne' D.N
-  have pow_sub_one_pos : (0 : ℝ) < D.N ^ D.k - 1 :=
-    sub_pos.mpr (one_lt_pow₀ (mod_cast D.N_prime.one_lt) D.k_pos.ne')
+  have pred_pos : (0 : ℝ) < D.N ^ D.k - 1 := D.pow_sub_one_pos
   calc _ ≤ (D.N ^ D.k : ℝ) / (D.N ^ D.k - 1) - 1 := log_le_sub_one_of_pos (by positivity)
     _ = 1 / (D.N ^ D.k - 1) := by field
     _ ≤ 2 / D.N := by
@@ -96,11 +100,14 @@ def unitSphereMass (l : ℕ) (v : D.Φ) : ℝ :=
 def frameMass (v : D.Φ) : ℝ :=
   D.N ^ D.k * ∏ i ∈ Ico D.k D.r, D.unitSphereMass (i + 1) v
 
+/-- The sphere mass `sph_l = D.unitSphereMass l v` is positive for every `l` and infinite place
+`v`. -/
 lemma unitSphereMass_pos (l : ℕ) (v : D.Φ) : 0 < D.unitSphereMass l v := by
   have hϖ : 0 < v (P.deltaE D.towerExp).val := InfinitePlace.pos_iff.mpr D.filling.deltaE_ne_zero
   unfold unitSphereMass
   positivity
 
+/-- The frame mass `fr_v = D.frameMass v` is positive at every infinite place `v`. -/
 lemma frameMass_pos (v : D.Φ) : 0 < D.frameMass v :=
   mul_pos (pow_pos (mod_cast D.N_prime.pos) _) (prod_pos fun _ _ ↦ D.unitSphereMass_pos _ v)
 
@@ -108,11 +115,6 @@ lemma frameMass_pos (v : D.Φ) : 0 < D.frameMass v :=
 `ϱ` the number of hyperbolic planes. -/
 lemma r_eq_k_add_two_mul_varrho_add_one : D.r = D.k + (2 * D.ϱ + 1) := by
   linarith only [D.r_add_one, D.m_eq_two_mul_varrho_add_two]
-
-/-- For the ranks `k ≤ r` of the data there are `2 ϱ + 1` integers `i` with `k ≤ i < r`, where `ϱ`
-is the number of hyperbolic planes. -/
-lemma cast_card_Ico_k_r : ((Ico D.k D.r).card : ℝ) = 2 * D.ϱ + 1 := by
-  simp [D.r_eq_k_add_two_mul_varrho_add_one]
 
 /-- The logarithm of the product of the sphere masses `sph_{i+1}` over the `f` infinite places is
 `-f ((i + 1/2) log rd + log i! - (i + 1) log 2π)`, with `rd` the root discriminant of `E`. -/
@@ -126,6 +128,8 @@ lemma log_prod_unitSphereMass (i : ℕ) :
   simp (disch := positivity) only [log_div, log_mul, log_rpow, log_pow, Nat.cast_add, Nat.cast_one]
   ring
 
+/-- The product of the sphere masses `sph_l = D.unitSphereMass l v` over all infinite places `v`
+is positive. -/
 lemma prod_unitSphereMass_pos (l : ℕ) : 0 < ∏ v : D.Φ, D.unitSphereMass l v :=
   prod_pos fun v _ ↦ D.unitSphereMass_pos l v
 
@@ -143,81 +147,45 @@ lemma prod_frameMass_eq_mul_prod :
   simp only [frameMass, prod_mul_distrib, prod_const, card_univ]
   rw [prod_comm]
 
+/-- Taking logarithms telescopes the mass ratios `mass_i / mass_{i+1}` against the sphere masses
+`sph_{i+1}` over `k ≤ i < r`, bounding `log mass_r - log mass_k + log (∏_i ∏_v sph_{i+1,v})` above
+by `log (1 + b⁻⁹) - 2 f (2 / N)`. -/
+private lemma log_mass_sub_add_log_prod_unitSphereMass_le :
+    log (mass D.E D.r) - log (mass D.E D.k) +
+        log (∏ i ∈ Ico D.k D.r, ∏ v : D.Φ, D.unitSphereMass (i + 1) v) ≤
+      log (1 + D.b⁻¹ ^ 9) - 2 * (D.f * (2 / D.N)) := by
+  rw [log_prod fun i _ ↦ (D.prod_unitSphereMass_pos (i + 1)).ne',
+    ← sum_Ico_sub (fun i : ℕ ↦ log (mass D.E i)) D.k_le_r, ← sum_add_distrib]
+  simpa [log_prod_unitSphereMass, sub_eq_add_neg] using
+    le_of_abs_le D.abs_sum_log_mass_ratio_sub_le
+
+/-- The product of the sphere masses `sph_{k+1}, …, sph_r` over all infinite places satisfies
+`(∏_{k ≤ i < r} ∏_v sph_{i+1,v}) · mass_r · (N^k / (N^k - 1))^(2f) ≤ (1 + b⁻⁹) · mass_k`. -/
+private lemma prod_unitSphereMass_mul_mass_le :
+    (∏ i ∈ Ico D.k D.r, ∏ v : D.Φ, D.unitSphereMass (i + 1) v) * mass D.E D.r *
+        (D.N ^ D.k / (D.N ^ D.k - 1)) ^ (2 * D.f) ≤
+      (1 + D.b⁻¹ ^ 9) * mass D.E D.k := by
+  -- Take logarithms and combine the telescoping mass-ratio bound with the `N^k / (N^k - 1)` bound.
+  have sphereProd_pos : 0 < ∏ i ∈ Ico D.k D.r, ∏ v : D.Φ, D.unitSphereMass (i + 1) v :=
+    D.prod_prod_unitSphereMass_pos
+  have mass_k_pos : 0 < mass D.E D.k := mass_pos D.E D.k
+  have mass_r_pos : 0 < mass D.E D.r := mass_pos D.E D.r
+  have ratio_pos : (0 : ℝ) < D.N ^ D.k / (D.N ^ D.k - 1) := div_pos
+    (mod_cast pow_pos D.N_prime.pos _) D.pow_sub_one_pos
+  have h_ratio : D.f * log (D.N ^ D.k / (D.N ^ D.k - 1)) ≤ D.f * (2 / D.N) :=
+    mul_le_mul_of_nonneg_left D.log_pow_div_pow_sub_one_le D.f.cast_nonneg
+  rw [← log_le_log_iff (by positivity) (by positivity)]
+  simp (disch := positivity) only [log_mul, log_pow, Nat.cast_mul, Nat.cast_ofNat]
+  linarith [D.log_mass_sub_add_log_prod_unitSphereMass_le, h_ratio]
+
 /-- The product of the `fr_v = N ^ k sph_{k+1} ⋯ sph_r` over the `f` infinite places is at most
 `(1 + b⁻⁹) (1 - N ^ (-k)) ^ (2 f) N ^ (k f) mass_k / mass_r`. The statement has `mass_r` and the
 factor `(1 - N ^ (-k)) ^ (2 f)` moved to the left side. -/
 lemma prod_frameMass_mul_le :
     (∏ v : D.Φ, D.frameMass v) * mass D.E D.r * (D.N ^ D.k / (D.N ^ D.k - 1)) ^ (2 * D.f) ≤
       (1 + D.b⁻¹ ^ 9) * ((D.N ^ D.k) ^ D.f * mass D.E D.k) := by
-  -- Take logarithms: the product of the `sph_{i+1}` is `mass_i / mass_{i+1}` up to a small error,
-  -- and these ratios telescope.
-  let sphereProd : ℝ := ∏ i ∈ Ico D.k D.r, ∏ v : D.Φ, D.unitSphereMass (i + 1) v
-  have sphereProd_pos : 0 < sphereProd := D.prod_prod_unitSphereMass_pos
-  have mass_k_pos : 0 < mass D.E D.k := mass_pos D.E D.k
-  have mass_r_pos : 0 < mass D.E D.r := mass_pos D.E D.r
-  have ratio_pos : (0 : ℝ) < D.N ^ D.k / (D.N ^ D.k - 1) := div_pos
-    (mod_cast pow_pos D.N_prime.pos _)
-    (sub_pos.mpr (one_lt_pow₀ (mod_cast D.N_prime.one_lt) D.k_pos.ne'))
-  have log_sphereProd_add_le : log (mass D.E D.r) - log (mass D.E D.k) + log sphereProd ≤
-      log (1 + D.b⁻¹ ^ 9) - 2 * (D.f * (2 / D.N)) := by
-    rw [log_prod fun i _ ↦ (D.prod_unitSphereMass_pos (i + 1)).ne',
-      ← sum_Ico_sub (fun i : ℕ ↦ log (mass D.E i)) D.k_le_r, ← sum_add_distrib]
-    simpa [log_prod_unitSphereMass, sub_eq_add_neg] using
-      le_of_abs_le D.abs_sum_log_mass_ratio_sub_le
-  have h_ratio : D.f * log (D.N ^ D.k / (D.N ^ D.k - 1)) ≤ D.f * (2 / D.N) :=
-    mul_le_mul_of_nonneg_left D.log_pow_div_pow_sub_one_le D.f.cast_nonneg
-  have sphereProd_mul_mass_le :
-      sphereProd * mass D.E D.r * (D.N ^ D.k / (D.N ^ D.k - 1)) ^ (2 * D.f) ≤
-        (1 + D.b⁻¹ ^ 9) * mass D.E D.k := by
-    rw [← log_le_log_iff (by positivity) (by positivity)]
-    simp (disch := positivity) only [log_mul, log_pow, Nat.cast_mul, Nat.cast_ofNat]
-    linarith
   rw [D.prod_frameMass_eq_mul_prod]
-  linear_combination ((D.N : ℝ) ^ D.k) ^ D.f * sphereProd_mul_mass_le
-
-/-- For the ranks `k` and `r = k + 2 ϱ + 1` of the data, the sum of the integers `i` with
-`k ≤ i < r` is `(2 ϱ + 1) (k + ϱ)`, where `ϱ` is the number of hyperbolic planes. -/
-lemma sum_Ico_k_r_cast : ∑ i ∈ Ico D.k D.r, (i : ℝ) = (2 * D.ϱ + 1) * (D.k + D.ϱ) := by
-  have h_gauss : (∑ i ∈ range (2 * D.ϱ + 1), i) * 2 = (2 * D.ϱ + 1) * (2 * D.ϱ) :=
-    sum_range_id_mul_two (2 * D.ϱ + 1)
-  rw [← Nat.cast_sum _ fun i : ℕ ↦ i, sum_Ico_eq_sum_range, D.r_eq_k_add_two_mul_varrho_add_one,
-    add_tsub_cancel_left, sum_add_distrib, sum_const, card_range, smul_eq_mul]
-  norm_cast
-  linarith
-
-/-- The logarithm of the product of the `fr_v = N ^ k sph_{k+1} ⋯ sph_r` over the `f` infinite
-places, as a linear form in the logarithms of `N`, `2`, `π`, the root discriminant and the `i!`. -/
-lemma log_prod_frameMass :
-    log (∏ v : D.Φ, D.frameMass v) =
-      D.f * (D.k * log D.N - ∑ i ∈ Ico D.k D.r, log i.factorial + (2 * D.ϱ + 1) *
-        ((D.k + D.ϱ + 1) * (log 2 + log π) - (D.k + D.ϱ + 1 / 2) * log D.rootDisc)) := by
-  have N_pos : (0 : ℝ) < D.N := mod_cast D.N_prime.pos
-  rw [prod_frameMass_eq_mul_prod, log_mul (by positivity) D.prod_prod_unitSphereMass_pos.ne',
-    log_prod fun i _ ↦ (D.prod_unitSphereMass_pos (i + 1)).ne', log_pow, log_pow]
-  simp only [log_prod_unitSphereMass, sum_neg_distrib, ← mul_sum, sum_sub_distrib, sum_add_distrib,
-    ← sum_mul, sum_const, nsmul_eq_mul, sum_Ico_k_r_cast, cast_card_Ico_k_r,
-    log_mul two_ne_zero pi_ne_zero]
-  ring
-
-/-- The logarithm of `c_G = vol U(k) (2 π ^ k / (k - 1)!) / vol U(r)`, the constant of the open
-cell, as a linear form in the logarithms of `2`, `π` and the factorials. Here `vol U(j)` is the
-volume of the compact unitary group. The shape `D.shape` records the number `ϱ` of hyperbolic planes
-and an index set with `k` elements. -/
-lemma log_openCellConst :
-    log D.shape.openCellConst =
-      log 2 + D.k * log π - log (D.k - 1).factorial + ∑ i ∈ Ico D.k D.r, log i.factorial -
-        (2 * D.ϱ + 1) * (log 2 + (D.k + D.ϱ + 1) * log π) := by
-  have h_vol : volU D.r = volU D.k * ∏ i ∈ Ico D.k D.r, 2 * π ^ (i + 1) / i.factorial := by
-    simp only [volU, sphereDensity, add_tsub_cancel_right, one_pow, mul_one,
-      prod_range_mul_prod_Ico _ D.k_le_r]
-  have h_cell : D.shape.openCellConst = (∏ i ∈ Ico D.k D.r, 2 * π ^ (i + 1) / i.factorial)⁻¹ *
-      (2 * π ^ D.k / (D.k - 1).factorial) := by
-    rw [openCellConst, Shape.k, Shape.r, card_X₀, card_rowIndex, h_vol,
-      div_mul_cancel_left₀ (volU_pos _).ne', sphereDensity, one_pow, mul_one]
-  rw [h_cell, log_mul (by positivity) (by positivity), log_inv, log_prod fun i _ ↦ by positivity]
-  simp (disch := positivity) only [log_div, log_mul, log_pow, sum_sub_distrib, sum_add_distrib,
-    ← sum_mul, sum_const, nsmul_eq_mul, Nat.cast_succ, sum_Ico_k_r_cast, cast_card_Ico_k_r]
-  ring
+  linear_combination ((D.N : ℝ) ^ D.k) ^ D.f * D.prod_unitSphereMass_mul_mass_le
 
 /-- The product of the `fr_v = N ^ k sph_{k+1} ⋯ sph_r` over the `f` infinite places `v` of `E`
 satisfies `(∏ fr_v) c_G ^ f |disc E| ^ (ϱ / 2) = c_S N ^ (2 k f) vol(Ô) ^ (ϱ + 1 + 2 ϱ (ϱ + k))`. -/
@@ -226,23 +194,56 @@ lemma prod_frameMass_mul_openCellConst_eq :
         (D.shape.openCellConst ^ D.f * (√√|NumberField.discr D.E| ^ D.ϱ) ^ 2) =
       D.filling.siegelConst * ((D.N ^ D.k) ^ D.f) ^ 2 *
         volÔ D.E ^ (D.ϱ + 1 + 2 * (D.ϱ * (D.ϱ + D.k))) := by
-  -- Both sides are positive, and their logarithms are linear in those of `2`, `π`, `N`, the root
-  -- discriminant and the factorials.
-  have rd_pos : 0 < D.rootDisc := rootDiscr_pos D.E
-  have N_pos : (0 : ℝ) < D.N := mod_cast D.N_prime.pos
-  have frame_pos : 0 < ∏ v : D.Φ, D.frameMass v := prod_pos fun v _ ↦ D.frameMass_pos v
-  have cell_pos : 0 < D.shape.openCellConst := D.shape.openCellConst_pos
-  have h_root : √√|(NumberField.discr D.E : ℝ)| = √(D.rootDisc ^ D.f) := by
-    rw [abs_discr_eq_rootDiscr_pow, sqrt_sq (by positivity)]
-  have h_siegel : D.filling.siegelConst = (π ^ D.k / (D.k - 1).factorial / D.N ^ D.k) ^ D.f *
-      √(D.rootDisc ^ D.f) * ((D.rootDisc / 2) ^ D.f)⁻¹ ^ D.k := by
-    rw [siegelConst, volÔ_eq, h_root, Shape.k, card_X₀, show D.filling.N = D.N from rfl]
-  rw [h_siegel, volÔ_eq, h_root]
-  refine log_injOn_pos (Set.mem_Ioi.mpr (by positivity)) (Set.mem_Ioi.mpr (by positivity)) ?_
-  simp (disch := positivity) only [log_mul, log_div, log_pow, log_inv, log_sqrt,
-    log_prod_frameMass, log_openCellConst]
-  push_cast
-  ring
+  have htc := TauCeti.prod_frameMass_mul_openCellConstant
+    (P.differentIdeal_eq_span_deltaE (s := D.towerExp)) D.k D.ϱ (D.N : ℝ)
+  have hvolU (n : ℕ) : TauCeti.unitaryGroupVolume n = volU n := by
+    induction n with
+    | zero => simp [volU]
+    | succ n ih =>
+      rw [TauCeti.unitaryGroupVolume_succ, ih, volU, volU, prod_range_succ, sphereDensity]
+      simp
+  have hframe (v : D.Φ) : D.frameMass v = (D.N : ℝ) ^ D.k * ∏ j ∈ range (2 * D.ϱ + 1),
+      (2 * π) ^ (D.k + j + 1) / (D.k + j).factorial /
+        v (P.deltaE D.towerExp).val ^ ((↑(D.k + j) : ℝ) + 1 / 2) := by
+    rw [frameMass, D.r_eq_k_add_two_mul_varrho_add_one, prod_Ico_eq_prod_range,
+      add_tsub_cancel_left]
+    refine congrArg _ (prod_congr rfl fun j _ ↦ ?_)
+    rw [unitSphereMass, Nat.add_sub_cancel, ← div_div, div_right_comm]
+    congr 2
+    push_cast
+    ring
+  have hcell : D.shape.openCellConst =
+      TauCeti.unitaryGroupVolume D.k / TauCeti.unitaryGroupVolume (D.k + (2 * D.ϱ + 1)) *
+        (2 * (π ^ D.k / (D.k - 1).factorial)) := by
+    rw [hvolU, hvolU, ← D.r_eq_k_add_two_mul_varrho_add_one, openCellConst, Shape.k, Shape.r,
+      card_X₀, card_rowIndex, sphereDensity, one_pow, mul_one, mul_div_assoc]
+  have hdisc_nonneg : (0 : ℝ) ≤ |(NumberField.discr D.E : ℝ)| := abs_nonneg _
+  have hdisc_ϱ : (√√|(NumberField.discr D.E : ℝ)| ^ D.ϱ) ^ 2 =
+      |(NumberField.discr D.E : ℝ)| ^ ((D.ϱ : ℝ) / 2) := by
+    rw [← pow_mul, mul_comm, pow_mul, sq_sqrt (sqrt_nonneg _), sqrt_eq_rpow,
+      ← rpow_natCast, ← rpow_mul hdisc_nonneg]
+    ring_nf
+  have hdisc_quarter : √√|(NumberField.discr D.E : ℝ)| =
+      |(NumberField.discr D.E : ℝ)| ^ (1 / 4 : ℝ) := by
+    rw [sqrt_eq_rpow, sqrt_eq_rpow, ← rpow_mul hdisc_nonneg]
+    norm_num
+  have hvolÔ : (volÔ D.E : ℝ) = (2 / rootDiscr D.E) ^ D.f := by
+    rw [volÔ_eq, ← inv_pow, inv_div]
+  have hN : ((D.N : ℝ) ^ D.k) ^ D.f ≠ 0 := by
+    have : (0 : ℝ) < D.N := mod_cast D.N_prime.pos
+    positivity
+  have hpow : D.k + (D.ϱ + 1 + 2 * (D.ϱ * (D.ϱ + D.k))) = (2 * D.ϱ + 1) * (D.k + D.ϱ) + 1 := by
+    ring
+  rw [show (∏ v : D.Φ, D.frameMass v) *
+        (D.shape.openCellConst ^ D.f * (√√|NumberField.discr D.E| ^ D.ϱ) ^ 2) =
+      (∏ v : D.Φ, D.frameMass v) * D.shape.openCellConst ^ D.f *
+        (√√|NumberField.discr D.E| ^ D.ϱ) ^ 2 by ring]
+  simp_rw [hframe, hcell, hdisc_ϱ]
+  rw [htc, siegelConst, Shape.k, card_X₀, show D.filling.N = D.N from rfl, hdisc_quarter,
+    show Fintype.card (InfinitePlace (P.E D.towerExp)) = D.f from rfl,
+    show Core.numInfPlaces D.E = D.f from rfl, ← hvolÔ, ← hpow, pow_add, pow_mul, div_pow, div_pow,
+    div_pow]
+  field_simp [hN]
 
 end New.Data
 

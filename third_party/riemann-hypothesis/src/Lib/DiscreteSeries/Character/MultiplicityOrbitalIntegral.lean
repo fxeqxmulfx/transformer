@@ -115,12 +115,17 @@ lemma integral_conj_kTypeChar :
       integral_mul_left_eq_self (μ := haarK ε) (weightMinors ν ·) (diagTorusK t)
   exact hν (AddMonoidAlgebra.single_left_injective hI (eq_of_torusEval_eq h_eval))
 
+section
+
+variable [Nonempty n] [hg : l.HasLargeGap A]
+include hg
+
 /-- Let `l` have a large gap and let `ν` be `K`-dominant in the order of `-l`. For
 `u = l.dsGenerator` and `ι = hg.toL2` the embedding of the discrete series module in `L²`, let
 `φ w = ∫_K conj (weightMinors ν k) * ⟪ι u, rightRegularL2 x (rightRegularL2 k w)⟫`. For indices
 `a`, `c` with `ε a = ε c` and `l c ≤ l a`, applying the matrix unit `E c a` to a vector `y` of the
 module multiplies `φ (ι y)` by `ν c` if `c = a`, and by `0` otherwise. -/
-lemma mean_coefficient_lowering [Nonempty n] [hg : l.HasLargeGap A] (hν : IsKDominant ε (-l) ν)
+lemma mean_coefficient_lowering (hν : IsKDominant ε (-l) ν)
     {x : USign ε} {φ : (USign ε →₂[volume] ℂ) →L[ℂ] ℂ}
     (hφ : ∀ w : Lp ℂ 2 volume, φ w = ∫ k : maxCompactU ε, conj (weightMinors ν k) *
       ⟪hg.toL2 l.dsGenerator, rightRegularL2 x (rightRegularL2 k w)⟫_ℂ ∂haarK ε)
@@ -165,7 +170,7 @@ embedding in `L²`. Let `s` bound the excess of the `K`-Casimir eigenvalue of `�
 lowest `K`-type. Then some vector of weight `ν` in step `s` of the filtration (increasing
 finite-dimensional subspaces, each stable under `E c a` for `ε a = ε c`), killed by the compact
 raising operators, represents `y ↦ φ (ι y)` on every step. -/
-lemma exists_isKHighest_inner_eq_mean_coefficient [Nonempty n] [hg : l.HasLargeGap A]
+lemma exists_isKHighest_inner_eq_mean_coefficient
     (hν : IsKDominant ε (-l) ν) {s : ℕ}
     (hs : (l.casimirKValue ν - l.casimirKValue l.lowestKType : ℝ) ≤ s)
     {x : USign ε} {φ : (USign ε →₂[volume] ℂ) →L[ℂ] ℂ}
@@ -199,16 +204,17 @@ lemma exists_isKHighest_inner_eq_mean_coefficient [Nonempty n] [hg : l.HasLargeG
   have h_perp : (z (s ⊔ t)).val - z s ∈ (W t)ᗮ :=
     mem_orthogonal_filtration_of_casimirK (θ := l.casimirKValue ν) s h_inv h_high _
       (by simp [(z_high _).casimirK_eq_smul, smul_sub]) (sub_le_iff_le_add'.1 hs)
-      (fun y' hy' ↦ inner_eq_zero_symm.mpr (by simp [hz hy', inner_sub_left])) t
+      (fun _ hy' ↦ inner_eq_zero_symm.mpr (by simp [hz hy', inner_sub_left])) t
   -- so `⟪z (s ⊔ t) - z s, y⟫ = 0`, and `⟪z (s ⊔ t), y⟫ = φ (ι y)` by `hz`
   have h_zero : ⟪(z (s ⊔ t)).val - (z s).val, y⟫_ℂ = 0 := inner_eq_zero_symm.1 (h_perp y hy)
   rw [inner_sub_left, hz hy le_sup_right, sub_eq_zero] at h_zero
   exact h_zero
 
+omit hg in
 /-- The mean `w ↦ ∫_K conj (weightMinors ν k) * ⟪hg.toL2 l.dsGenerator, rightRegularL2 x
 (rightRegularL2 k w)⟫` is a continuous linear functional on `L²(G)`, constructed as a strong
 integral over `K`. -/
-private lemma exists_mean_coefficient_clm [Nonempty n] (hg : l.HasLargeGap A)
+private lemma exists_mean_coefficient_clm (hg : l.HasLargeGap A)
     (ν : HCParam (n := n) ε) (x : USign ε) :
     ∃ φ : (USign ε →₂[volume] ℂ) →L[ℂ] ℂ, ∀ w : Lp ℂ 2 volume,
       φ w = ∫ k : maxCompactU ε, conj (weightMinors ν k) *
@@ -224,7 +230,7 @@ private lemma exists_mean_coefficient_clm [Nonempty n] (hg : l.HasLargeGap A)
 /-- Analytic-vector extension: if a continuous linear functional `φ` on `L²(G)` agrees with
 `y ↦ ⟪v, y⟫` on every step of the filtration of `l.DsModule`, then it agrees with
 `⟪hg.toL2 v, ·⟫` at every group translate `rightRegularL2 g (hg.toL2 l.dsGenerator)`. -/
-private lemma apply_rightRegularL2_dsGenerator_eq_inner [Nonempty n] [hg : l.HasLargeGap A]
+private lemma apply_rightRegularL2_dsGenerator_eq_inner
     (φ : (USign ε →₂[volume] ℂ) →L[ℂ] ℂ) (v : l.DsModule)
     (hv : ∀ t : ℕ, ∀ y ∈ l.dsAction.filtration ε l.dsGenerator t, φ (hg.toL2 y) = ⟪v, y⟫_ℂ)
     (g : USign ε) :
@@ -251,7 +257,7 @@ private lemma apply_rightRegularL2_dsGenerator_eq_inner [Nonempty n] [hg : l.Has
 orthonormal basis of `V`, then expanding `v` in `b` expresses
 `⟪hg.toL2 v, rightRegularL2 x⁻¹ (hg.toL2 l.dsGenerator)⟫` as `ν.kTypeNormSq` times
 `∑ i, |b i x|²`. -/
-private lemma inner_toL2_rightRegularL2_dsGenerator_eq_sum [Nonempty n] [hg : l.HasLargeGap A]
+private lemma inner_toL2_rightRegularL2_dsGenerator_eq_sum
     (hν : IsKDominant ε (-l) ν) {s : ℕ} {V : Submodule ℂ l.DsModule}
     (hV : ∀ v : DsModule (l := l),
       v ∈ V ↔ l.IsKHighest l.dsAction ν v ∧ v ∈ l.dsAction.filtration ε l.dsGenerator s)
@@ -298,7 +304,7 @@ the mean `∫_K conj (weightMinors ν k) * dsCoeff (x * k * x⁻¹)`, divided by
 `ν.kTypeNormSq = ∫_K |weightMinors ν k|²`, is `∑ i, |b i x|²`. Here `dsCoeff` is `c_λ`,
 `weightMinors ν` is the product of principal minors of weight `ν`, and `K` carries Haar measure of
 mass one. -/
-lemma mean_coefficient_eq_sum_norm_sq [Nonempty n] [hg : l.HasLargeGap A]
+lemma mean_coefficient_eq_sum_norm_sq
     (hν : IsKDominant ε (-l) ν) {s : ℕ}
     (hs : (l.casimirKValue ν - l.casimirKValue l.lowestKType : ℝ) ≤ s) {V : Submodule ℂ l.DsModule}
     (hV : ∀ v : DsModule (l := l),
@@ -324,19 +330,27 @@ lemma mean_coefficient_eq_sum_norm_sq [Nonempty n] [hg : l.HasLargeGap A]
   rw [φ_u, h_sum] at h_rep
   simpa [← inv_mul_eq_iff_eq_mul₀, ne_of_gt] using h_rep
 
-/-- Let `n` be nonempty, let `l = 2λ` have a large gap (`New.HCParam.HasLargeGap` with constant `A`)
-and let `ν` be `K`-dominant in the order of `-l`. Put `R g = ∫_K ψ(g⁻¹ k g) conj (kTypeChar ν k) dk`
-with `ψ = New.HCParam.dsCoeff l` the discrete series coefficient and `kTypeChar ν` the character of
-the `K`-type of highest weight `ν`. Then `R` is integrable over the group, and
-`formalDegree l * ∫ R` is a natural number `m`, the multiplicity of that `K`-type: `m = 1` for the
-lowest `K`-type `ν = lowestKType l`, and `m = 0` unless `ν - lowestKType l` lies in the cone
-`rootCone l` of positive roots. Here `m` is the dimension of the space of `K`-highest vectors of
-weight `ν` in a large step of the filtration of the discrete series; no formula for `m` is given. -/
-lemma exists_kType_multiplicity [Nonempty n] [hg : l.HasLargeGap A] (hν : IsKDominant ε (-l) ν) :
-    let R (g : USign ε) :=
-      ∫ k : maxCompactU ε, l.dsCoeff (g⁻¹ * k * g :) * conj (ν.kTypeChar k) ∂haarK ε
-    Integrable R ∧ ∃ m : ℕ, l.formalDegree * ∫ g : USign ε, R g = m ∧
-      (ν = l.lowestKType → m = 1) ∧ (m ≠ 0 → ν - l.lowestKType ∈ l.rootCone) := by
+omit [Nonempty n] hg in
+variable (l ν) in
+/-- The normalised `K`-mean `(ν.kTypeNormSq : ℂ)⁻¹ * ∫_K conj (weightMinors ν k) *
+l.dsCoeff (x * k * x⁻¹) ∂haarK ε` at `x : USign ε`, for a finite type `n` with signs `ε : n → ℤˣ`
+and Harish-Chandra parameters `l` and `ν` on `USign ε`. Here `K = maxCompactU ε` carries the Haar
+probability measure `haarK ε`, `weightMinors ν` is the product of principal minors of weight `ν`,
+`ν.kTypeNormSq` is `∫_K |weightMinors ν k|²`, and `l.dsCoeff` is the discrete series
+coefficient. -/
+private noncomputable def meanCoeff (x : USign ε) : ℂ :=
+  (ν.kTypeNormSq : ℂ)⁻¹ *
+    ∫ k : maxCompactU ε, conj (weightMinors ν k) * l.dsCoeff (x * k.val * x⁻¹ :) ∂haarK ε
+
+/-- For a nonempty finite type `n` with signs `ε : n → ℤˣ`, a Harish-Chandra parameter `l` on
+`USign ε` with a large gap (`hg : l.HasLargeGap A` for `A : ℕ`), and a parameter `ν` that is
+`K`-dominant in the order of `-l` (where `K = maxCompactU ε`), the function `meanCoeff l ν` is
+integrable on `USign ε` and `(m : ℂ) = l.formalDegree * ∫ g, meanCoeff l ν g` for some natural
+number `m`, where `l.formalDegree` is the formal degree of `l`. -/
+private lemma exists_meanCoeff_integral_eq_nat
+    (hν : IsKDominant ε (-l) ν) :
+    Integrable (meanCoeff l ν) ∧
+      ∃ m : ℕ, (m : ℂ) = l.formalDegree * ∫ g : USign ε, meanCoeff l ν g := by
   -- The multiplicity is the dimension of the space `V` of `K`-highest vectors of weight `ν` in a
   -- large step `s` of the filtration: integrate `key` over the group.
   obtain ⟨s, hs⟩ := exists_nat_ge (l.casimirKValue ν - l.casimirKValue l.lowestKType : ℝ)
@@ -347,8 +361,7 @@ lemma exists_kType_multiplicity [Nonempty n] [hg : l.HasLargeGap A] (hν : IsKDo
       l.dsAction.filtration ε l.dsGenerator s
   let b : OrthonormalBasis (Fin (Module.finrank ℂ V)) ℂ V := stdOrthonormalBasis ℂ V
   let S (g : USign ε) : ℂ := ∑ i, (b i).val.val.val g * conj ((b i).val.val.val g)
-  have key (x : USign ε) : (ν.kTypeNormSq : ℂ)⁻¹ * ∫ k : maxCompactU ε,
-      conj (weightMinors ν k) * l.dsCoeff (x * k.val * x⁻¹ :) ∂haarK ε = S x :=
+  have key (x : USign ε) : meanCoeff l ν x = S x :=
     mean_coefficient_eq_sum_norm_sq hν hs (by simp [V, IsKHighest]) b x
   have h_int (y : l.DsModule) : Integrable fun g : USign ε ↦ y.val.val g * conj (y.val.val g) := by
     simpa [Pi.mul_def] using (hg.memLp y).integrable_mul (hg.memLp y).star
@@ -358,31 +371,52 @@ lemma exists_kType_multiplicity [Nonempty n] [hg : l.HasLargeGap A] (hν : IsKDo
     simpa [b_norm] using (hg.inner_toL2_rightRegularL2 (b i) (b i) 1).symm
   have h_dim : (Module.finrank ℂ V : ℂ) = l.formalDegree * ∫ g : USign ε, S g := by
     simp [S, integral_finsetSum, h_int, mul_sum, b_int]
+  have S_int : Integrable S := integrable_finsetSum univ fun i _ ↦ h_int (b i)
+  have h_eq : meanCoeff l ν = S := funext key
+  exact ⟨h_eq ▸ S_int, Module.finrank ℂ V, h_eq ▸ h_dim⟩
+
+/-- Let `n` be nonempty, let `l = 2λ` have a large gap (`New.HCParam.HasLargeGap` with constant `A`)
+and let `ν` be `K`-dominant in the order of `-l`. Put `R g = ∫_K ψ(g⁻¹ k g) conj (kTypeChar ν k) dk`
+with `ψ = New.HCParam.dsCoeff l` the discrete series coefficient and `kTypeChar ν` the character of
+the `K`-type of highest weight `ν`. Then `R` is integrable over the group, and
+`formalDegree l * ∫ R` is a natural number `m`, the multiplicity of that `K`-type: `m = 1` for the
+lowest `K`-type `ν = lowestKType l`, and `m = 0` unless `ν - lowestKType l` lies in the cone
+`rootCone l` of positive roots. Here `m` is the dimension of the space of `K`-highest vectors of
+weight `ν` in a large step of the filtration of the discrete series; no formula for `m` is given. -/
+lemma exists_kType_multiplicity (hν : IsKDominant ε (-l) ν) :
+    let R (g : USign ε) :=
+      ∫ k : maxCompactU ε, l.dsCoeff (g⁻¹ * k * g :) * conj (ν.kTypeChar k) ∂haarK ε
+    Integrable R ∧ ∃ m : ℕ, l.formalDegree * ∫ g : USign ε, R g = m ∧
+      (ν = l.lowestKType → m = 1) ∧ (m ≠ 0 → ν - l.lowestKType ∈ l.rootCone) := by
+  -- Average `meanCoeff l ν` over `K` using the integrability and natural-number integral `m` from
+  -- `exists_meanCoeff_integral_eq_nat`.
+  obtain ⟨S_int, m, h_dim⟩ := exists_meanCoeff_integral_eq_nat hν
   intro R
   -- `ν.kTypeChar` is the mean of `weightMinors ν / ν.kTypeNormSq` under conjugation by `y ∈ K`;
   -- this mean is absorbed by the invariance of the measure under `g ↦ g⁻¹ * y`.
   -- (`hf` is passed explicitly: filling in the default argument makes the elaborator wait for all
   -- earlier proofs of this file.)
-  have hR : R = fun g ↦ ∫ y : maxCompactU ε, S (g⁻¹ * y) ∂haarK ε :=
+  have hR : R = fun g ↦ ∫ y : maxCompactU ε, meanCoeff l ν (g⁻¹ * y) ∂haarK ε :=
     funext fun g ↦ .trans (integral_mul_conj_kTypeChar (hf := by fun_prop))
-      (by simp [← key, div_eq_inv_mul, mul_assoc])
-  have S_int : Integrable S := integrable_finsetSum univ fun i _ ↦ h_int (b i)
-  obtain ⟨R_int, R_eq⟩ := integral_skew_product
+      (by simp [meanCoeff, div_eq_inv_mul, mul_assoc])
+  obtain ⟨_, R_eq⟩ := integral_skew_product
     (fun y : maxCompactU ε ↦ ((Measure.measurePreserving_inv _).mul_right _ y.val).map_eq)
     (S_int.comp_snd (haarK ε))
-  refine ⟨by rwa [hR], Module.finrank ℂ V, by simp [hR, h_dim, R_eq], ?_, fun hm ↦ ?_⟩
-  · -- For `ν = l.lowestKType` the left side of `key` is `|dsCoeff x|²`, of integral
+  refine ⟨by rwa [hR], m, by simp [hR, h_dim, R_eq], ?_, fun hm ↦ ?_⟩
+  · -- For `ν = l.lowestKType`, `meanCoeff l ν x` is `|dsCoeff x|²`, of integral
     -- `1 / l.formalDegree`.
     rintro rfl
-    have hS (x : USign ε) : S x = l.dsCoeff x * conj (l.dsCoeff x) := by
-      rw [← key, integral_conj_weightMinors_lowestKType_mul_dsCoeff hg x x⁻¹]
+    have hS (x : USign ε) : meanCoeff l l.lowestKType x = l.dsCoeff x * conj (l.dsCoeff x) := by
+      rw [meanCoeff, integral_conj_weightMinors_lowestKType_mul_dsCoeff hg x x⁻¹]
       simp [↓dsCoeff_inv, ne_of_gt]
     exact Nat.cast_eq_one.1 (h_dim.trans (by simpa [hS] using dsCoeff_schur_orthogonality hg 1 1))
-  · -- Off the cone the left side of `key` vanishes.
+  · -- Off the cone `meanCoeff l ν` vanishes.
     by_contra h_cone
-    have hS (x : USign ε) : S x = 0 := by
-      rw [← key, integral_conj_weightMinors_mul_dsCoeff_eq_zero hg x x⁻¹ hν h_cone, mul_zero]
+    have hS (x : USign ε) : meanCoeff l ν x = 0 := by
+      rw [meanCoeff, integral_conj_weightMinors_mul_dsCoeff_eq_zero hg x x⁻¹ hν h_cone, mul_zero]
     exact hm (by simpa [hS] using h_dim)
+
+end
 
 end New.Orbital
 
@@ -407,6 +441,12 @@ open Matrix MeasureTheory Finset AddMonoidAlgebra Equiv ConjAct InnerProductSpac
   CStarRing Norms.L2Operator Fintype Metric Int
 
 variable {n : Type} [Fintype n] [DecidableEq n] {ε : n → ℤˣ} (l : New.HCParam ε)
+
+/-- The map from continuous functions on K = `maxCompactU ε` to L²(K) for the Haar measure of mass
+one. -/
+noncomputable abbrev New.Orbital.toL2K (ε : n → ℤˣ) :
+    C(maxCompactU ε, ℂ) →L[ℂ] Lp ℂ 2 (haarK ε) :=
+  toLp 2 (haarK ε) ℂ
 
 /-- `P` is `D` times a formal series `t` with `t a = 1`, each of whose exponents occurs in the
 alternant `New.Orbital.alternant ε μ` for some `μ` such that `μ - a` lies in the cone of positive
@@ -442,16 +482,41 @@ lemma New.Orbital.sq_norm_mul_norm_prod_sub_le [Nonempty n] (u : USign ε) (t : 
       grw [sq_le_norm_det_blockDiagPart, norm_det_blockDiagPart 1, φ_eq, principalMinor_mul,
         principalMinor_mul, U.principalMinor_coe_inv]
       · -- the minor of T is the product of the t_a - t_b
-        simp [principalMinor_eq_det (x := diagonal _), oppositePairs, prod_product,
-          ← diagonal_one, sub_ite, sq, mul_right_comm, prod_ite]
+        simp [oppositePairs, prod_product, sq, mul_right_comm, prod_ite]
       · -- T is diagonal
-        exact fun _ j k _ hj hk ↦ .inr (diagonal_apply_ne _ (by grind))
+        exact fun _ j k _ _ _ ↦ .inr (diagonal_apply_ne _ (by grind))
       · -- the columns of u⁻¹ T of sign - vanish
         exact fun _ j _ _ hj ↦ by simp [prod_eq_zero (i := j), hj]
     _ ≤ (2 * ‖g.val.val‖) ^ #(oppositePairs ε) := by
       -- a minor of size p of a product of q matrices of norm at most 2 ‖g‖
       grw [norm_principalMinor_le_pow, Fintype.card_subtype, norm_prod, ← two_mul, ← pow_mul]
       simp [oppositePairs, mul_comm]
+
+/-- Pointwise decay bound for `integrable_mul_dsCoeff_conj`. For `n` nonempty, `l = 2λ` with large
+gap `10 (card n)⁵`, `N = 4 (card n)² + 1`, `u ∈ U(diag ε)`, and `t` on the torus,
+`‖∏ (t_a - t_b)‖ ^ N * ‖l.dsCoeff (u⁻¹ * diag(t) * u)‖ ≤ 4^(mN) * (2 / ‖u‖)^(2N)` where
+`m = #(oppositePairs ε)`. -/
+private lemma New.Orbital.norm_prod_sub_pow_mul_norm_dsCoeff_conj_le [Nonempty n]
+    (hg : l.HasLargeGap (10 * card n ^ 5)) (u : USign ε) (t : n → Circle) :
+    let N : ℕ := 4 * card n ^ 2 + 1
+    ‖∏ p ∈ oppositePairs ε, (t p.1 - t p.2 : ℂ)‖ ^ N *
+        ‖l.dsCoeff (u⁻¹ * diagTorus ε t * u).val.val‖ ≤
+      ((2 ^ #(oppositePairs ε)) ^ N) ^ 2 * ((2 / ‖u.val.val‖) ^ 2) ^ N := by
+  intro N
+  let g : USign ε := u⁻¹ * diagTorus ε t * u
+  have gap : #(oppositePairs ε) * N ≤ gapThreshold n (10 * card n ^ 5) := by
+    grw [card_le_univ]
+    simp only [N, gapThreshold, Fintype.card_prod]
+    have card_pow (k : ℕ) : 1 ≤ card n ^ k := Nat.one_le_pow k _ Fintype.card_pos
+    nlinarith [card_pow 1, card_pow 2, card_pow 3, card_pow 4]
+  have minor : ‖∏ p ∈ oppositePairs ε, (t p.1 - t p.2 : ℂ)‖ ≤
+      (2 * ‖g.val.val‖) ^ #(oppositePairs ε) / (‖u.val.val‖ / 2) ^ 2 :=
+    (le_div_iff₀' (by simp)).2 (sq_norm_mul_norm_prod_sub_le u t)
+  calc
+    _ ≤ ((2 * ‖g.val.val‖) ^ #(oppositePairs ε) / (‖u.val.val‖ / 2) ^ 2) ^ N *
+        (2 / ‖g.val.val‖) ^ (#(oppositePairs ε) * N) := by
+      grw [minor, DiscreteSeries.norm_dsCoeff_le_pow hg gap]
+    _ = _ := by simp [div_pow, field, mul_pow, ← pow_mul]
 
 /-- Let `n` be nonempty, let `l = 2λ` have a large gap for `A = 10 (card n)⁵`, and let
 `K = U(diag ε) ∩ U(n)`. Let `d` be a continuous class function on `K` whose value at `diag(x)` is
@@ -477,29 +542,16 @@ lemma New.Orbital.integrable_mul_dsCoeff_conj [Nonempty n] (hg : l.HasLargeGap (
     (.of_forall fun x ↦ (norm_le_of_nonempty _).2 fun k ↦ ?_)
   obtain ⟨y, t, rfl⟩ := exists_conj_diagTorusK k
   let u : USign ε := y⁻¹ * x
-  let g : USign ε := u⁻¹ * diagTorus ε t * u
-  have gap : #(oppositePairs ε) * N ≤ gapThreshold n (10 * card n ^ 5) := by
-    grw [card_le_univ]
-    simp only [N, gapThreshold, Fintype.card_prod]
-    have card_pow (k : ℕ) : 1 ≤ card n ^ k := Nat.one_le_pow k _ Fintype.card_pos
-    nlinarith [card_pow 1, card_pow 2, card_pow 3, card_pow 4]
-  have minor : ‖∏ p ∈ oppositePairs ε, (t p.1 - t p.2 : ℂ)‖ ≤
-      (2 * ‖g.val.val‖) ^ #(oppositePairs ε) / (‖u.val.val‖ / 2) ^ 2 :=
-    (le_div_iff₀' (by simp)).2 (sq_norm_mul_norm_prod_sub_le u t)
-  have norm_u : ‖u.val.val‖ = ‖x.val.val‖ := by
-    simp [u, norm_mem_unitary_mul, Unitary.mem_iff, star, ← maxCompactU.coe_inv,
-      conjTranspose_nonsing_inv]
+  have norm_u : ‖u.val.val‖ = ‖x.val.val‖ :=
+    norm_mem_unitary_mul x.val.val (maxCompactU.mem_unitaryGroup y⁻¹)
   have g_eq : x.val.val⁻¹ * (y.val.val.val * (diagTorus ε t).val.val * y.val.val.val⁻¹) *
-      x.val.val = g.val.val := by simp [g, u, mul_assoc]
-  suffices key : ‖∏ p ∈ oppositePairs ε, (t p.1 - t p.2 : ℂ)‖ ^ N * ‖l.dsCoeff g.val.val‖ ≤
-      ((2 ^ #(oppositePairs ε)) ^ N) ^ 2 * ((2 / ‖x.val.val‖) ^ 2) ^ N by
-    simpa [g_eq, hd, hψ, pow_mul, torusEval_rootProd_noncompact hg.neg.injective, -norm_prod,
-      prod_ite] using key
-  calc
-    _ ≤ ((2 * ‖g.val.val‖) ^ #(oppositePairs ε) / (‖u.val.val‖ / 2) ^ 2) ^ N *
-        (2 / ‖g.val.val‖) ^ (#(oppositePairs ε) * N) := by
-      grw [minor, DiscreteSeries.norm_dsCoeff_le_pow hg gap]
-    _ = _ := by simp [norm_u, div_pow, field, mul_pow, ← pow_mul]
+      x.val.val = (u⁻¹ * diagTorus ε t * u).val.val := by simp [u, mul_assoc]
+  have key : ‖∏ p ∈ oppositePairs ε, (t p.1 - t p.2 : ℂ)‖ ^ N *
+      ‖l.dsCoeff (u⁻¹ * diagTorus ε t * u).val.val‖ ≤
+      ((2 ^ #(oppositePairs ε)) ^ N) ^ 2 * ((2 / ‖x.val.val‖) ^ 2) ^ N := by
+    simpa only [norm_u] using norm_prod_sub_pow_mul_norm_dsCoeff_conj_le l hg u t
+  simpa [g_eq, hd, hψ, pow_mul, torusEval_rootProd_noncompact hg.neg.injective, -norm_prod,
+    prod_ite] using key
 
 /-- If all coefficients of a vector against an orthonormal family are integers, only finitely many
 are not zero: they tend to zero by Bessel's inequality. -/
@@ -551,7 +603,7 @@ lemma New.Orbital.mem_closure_of_conj_eq {h : C(maxCompactU ε, ℂ)} {S : Set C
     h ∈ closure S := by
   refine Metric.mem_closure_iff.mpr fun r hr ↦ ?_
   -- Approximate `h` on the torus by a Laurent polynomial (Weierstrass), then average over W.
-  obtain ⟨p, hp⟩ := denseRange_torusEval.exists_dist_lt (h.comp (mk diagTorusK)) hr
+  obtain ⟨p, hp⟩ := denseRange_torusEval.exists_dist_lt (h.comp (ContinuousMap.mk diagTorusK)) hr
   obtain ⟨f, hfS, hf⟩ := hS p
   refine ⟨f, hfS, (dist_lt_iff hr).mpr fun k ↦ ?_⟩
   obtain ⟨y, x, rfl⟩ := exists_conj_diagTorusK k
@@ -579,11 +631,13 @@ structure New.Orbital.IsWeylFamily (X : (n → ℤ) → C(maxCompactU ε, ℂ))
 namespace New.Orbital.IsWeylFamily
 
 variable {l : New.HCParam ε} {X : (n → ℤ) → C(maxCompactU ε, ℂ)} {Y : (n → ℤ) → ℂ[n → ℤ]}
+  (hXY : IsWeylFamily l X Y)
+include hXY
 
 /-- Let `X`, `Y` satisfy Weyl's formula (`IsWeylFamily`). Replacing each monomial `x ^ γ` of `p`
 by `Y γ` and multiplying by the Weyl denominator antisymmetrises `p` over the Weyl group
 of K. -/
-lemma torusEval_rootProd_mul (hXY : IsWeylFamily l X Y) (p : ℂ[n → ℤ]) (x : n → Circle) :
+lemma torusEval_rootProd_mul (p : ℂ[n → ℤ]) (x : n → Circle) :
     torusEval x (l.rootProd Eq * Finsupp.linearCombination ℂ Y p.coeff) =
       ∑ w : {w : Perm n // ε ∘ w = ε}, w.val.sign * torusEval (x ∘ w.val) p := by
   have alternant_eval (γ : n → ℤ) : torusEval x (alternant ε γ) =
@@ -599,18 +653,17 @@ lemma torusEval_rootProd_mul (hXY : IsWeylFamily l X Y) (p : ℂ[n → ℤ]) (x 
       rw [sum_comm]
       simp [torusEval, lift_apply', Finsupp.sum, mul_sum, mul_left_comm]
 
-/-- Let `X`, `Y` satisfy Weyl's formula and let `l` be injective. If the antisymmetrisation of
+/-- Let `X`, `Y` satisfy Weyl's formula. If the antisymmetrisation of
 `p` over the Weyl group of K is the Weyl denominator times `q` on the torus, then the combination
 of the `X γ` with the coefficients of `p` is `q` on the torus. -/
-lemma linearCombination_apply_conj (hXY : IsWeylFamily l X Y) (hl : l.Injective) {p q : ℂ[n → ℤ]}
+lemma linearCombination_apply_conj {p q : ℂ[n → ℤ]}
     (hpq : ∀ x : n → Circle, ∑ w : {w : Perm n // ε ∘ w = ε}, w.val.sign * torusEval (x ∘ w.val) p =
       torusEval x (l.rootProd Eq * q))
     (y : maxCompactU ε) (x : n → Circle) :
     Finsupp.linearCombination ℂ X p.coeff (y * diagTorusK x * y⁻¹) = torusEval x q := by
-  have zero_dominant : IsKDominant ε (-l) 0 := fun _ _ _ _ ↦ le_rfl
   have denominator_ne : l.rootProd Eq ≠ 0 := fun h_zero ↦ by
-    simpa [hXY.alternant_eq, h_zero] using
-      alternant_coeff_of_isKDominant hl zero_dominant zero_dominant
+    have h_top := rootProd_mem_leadingMonomials l Eq l fun _ _ h ↦ h
+    simpa [h_zero] using ((mem_leadingMonomials_iff l).mp h_top).1
   have q_eq : Finsupp.linearCombination ℂ Y p.coeff = q := mul_left_cancel₀ denominator_ne <|
     eq_of_torusEval_eq fun x ↦ (hXY.torusEval_rootProd_mul p x).trans (hpq x)
   simp [Finsupp.linearCombination_apply, hXY.apply_conj, ← q_eq, Finsupp.sum]
@@ -618,23 +671,21 @@ lemma linearCombination_apply_conj (hXY : IsWeylFamily l X Y) (hl : l.Injective)
 /-- Let `X`, `Y` satisfy Weyl's formula and let `l` be injective. The combination of the `X γ`
 with the coefficients of `l.rootProd Eq * p` is, on the torus, the symmetrisation of `p` over the
 Weyl group of K, because the Weyl denominator is antisymmetric. -/
-lemma linearCombination_rootProd_mul_apply_conj (hXY : IsWeylFamily l X Y) (hl : l.Injective)
+lemma linearCombination_rootProd_mul_apply_conj (hl : l.Injective)
     (p : ℂ[n → ℤ]) (y : maxCompactU ε) (x : n → Circle) :
     Finsupp.linearCombination ℂ X (l.rootProd Eq * p).coeff (y * diagTorusK x * y⁻¹) =
       ∑ w : {w : Perm n // ε ∘ w = ε}, torusEval (x ∘ w.val) p := by
   simp_rw [torusEval_comp_perm, ← map_sum]
-  refine hXY.linearCombination_apply_conj hl (fun x ↦ ?_) y x
-  have denominator_comp (w : {w : Perm n // ε ∘ w = ε}) :
-      torusEval (x ∘ w.val) (alternant ε (l.lowerCount Eq)) =
-        w.val.sign * torusEval x (alternant ε (l.lowerCount Eq)) :=
-    (torusEval_comp_eq_mul_iff _).2 (isWeylAntisymm_alternant _ w.property) x
+  refine hXY.linearCombination_apply_conj (fun x ↦ ?_) y x
+  have denominator_comp (w : {w : Perm n // ε ∘ w = ε}) :=
+    torusEval_alternant_comp (ν := l.lowerCount Eq) w.val w.property x
   simp [weyl_denominator hl, ← torusEval_comp_perm, ← mul_assoc, ← cast_mul, denominator_comp,
     mul_sum]
 
 /-- Let `X`, `Y` satisfy Weyl's formula and let `l` be injective. A Laurent polynomial `D` that
 is symmetric under the Weyl group of K extends from the torus to a continuous class function
 on K. -/
-lemma exists_apply_conj_eq (hXY : IsWeylFamily l X Y) (hl : l.Injective) {D : ℂ[n → ℤ]}
+lemma exists_apply_conj_eq (hl : l.Injective) {D : ℂ[n → ℤ]}
     (hD : ∀ w : Perm n, ε ∘ w = ε → ∀ x : n → Circle, torusEval (x ∘ w) D = torusEval x D) :
     ∃ d : C(maxCompactU ε, ℂ), ∀ (y : maxCompactU ε) (x : n → Circle),
       d (y * diagTorusK x * y⁻¹) = torusEval x D := by
@@ -643,18 +694,17 @@ lemma exists_apply_conj_eq (hXY : IsWeylFamily l X Y) (hl : l.Injective) {D : �
   refine ⟨Finsupp.linearCombination ℂ X (l.rootProd Eq * (card W : ℂ)⁻¹ • D).coeff, fun y x ↦ ?_⟩
   simp [W, hXY.linearCombination_rootProd_mul_apply_conj hl, fun w : W ↦ hD w.val w.property x]
 
-/-- Brauer's rule. Let `l` be injective, and let `X`, `Y` be a Weyl family for `l`: each `X γ` is a
+/-- Brauer's rule. Let `X`, `Y` be a Weyl family for `l`: each `X γ` is a
 continuous class function on K = U(diag ε) ∩ U(n) that equals the Laurent polynomial `Y γ` on the
 diagonal torus, and the Weyl denominator of `l` times `Y γ` is the alternant of `γ`. If a continuous
 `d` on K satisfies `d (y diag(x) y⁻¹) = D(x)` for a Laurent polynomial `D = ∑ a_β x ^ β`, then
 `⟪X γ, d f⟫ = ∑ a_β ⟪X (-β + γ), f⟫` in L²(K) for the Haar measure of mass one. -/
-lemma inner_toLp_mul (hXY : IsWeylFamily l X Y) (hl : l.Injective) {d : C(maxCompactU ε, ℂ)}
-    {D : ℂ[n → ℤ]}
+lemma inner_toLp_mul {d : C(maxCompactU ε, ℂ)} {D : ℂ[n → ℤ]}
     (hd : ∀ (y : maxCompactU ε) (x : n → Circle), d (y * diagTorusK x * y⁻¹) = torusEval x D)
     (γ : n → ℤ) (f : C(maxCompactU ε, ℂ)) :
-    ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (X γ), toLp (E := ℂ) 2 (haarK ε) ℂ (d * f)⟫_ℂ =
+    ⟪toL2K ε (X γ), toL2K ε (d * f)⟫_ℂ =
       D.coeff.sum fun (β : n → ℤ) (a : ℂ) ↦
-        a * ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (X (-β + γ)), toLp (E := ℂ) 2 (haarK ε) ℂ f⟫_ℂ := by
+        a * ⟪toL2K ε (X (-β + γ)), toL2K ε f⟫_ℂ := by
   -- `S` is the conjugate of `D` on the torus, and `conj d * X γ` is the combination of the `X β`
   -- with the coefficients of `S * x ^ γ`.
   let S : ℂ[n → ℤ] := D.coeff.sum fun β a ↦ .single (-β) (star a)
@@ -666,17 +716,16 @@ lemma inner_toLp_mul (hXY : IsWeylFamily l X Y) (hl : l.Injective) {d : C(maxCom
   have S_apply (y : maxCompactU ε) (x : n → Circle) :
       Finsupp.linearCombination ℂ X (S * .single γ 1).coeff (y * diagTorusK x * y⁻¹) =
         torusEval x (S * Y γ) := by
-    refine hXY.linearCombination_apply_conj hl (fun x ↦ ?_) y x
+    refine hXY.linearCombination_apply_conj (fun x ↦ ?_) y x
     rw [mul_left_comm, map_mul _ S, alternant_sum, mul_sum]
     exact sum_congr rfl fun w _ ↦ by
       simp [hS, apply_comp_perm_of_conj_invariant _ w.property hd, mul_left_comm]
   calc
-    _ = ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (Finsupp.linearCombination ℂ X (S * .single γ 1).coeff),
-          toLp (E := ℂ) 2 (haarK ε) ℂ f⟫_ℂ := by
+    _ = ⟪toL2K ε (Finsupp.linearCombination ℂ X (S * .single γ 1).coeff), toL2K ε f⟫_ℂ := by
       simp_rw [inner_toLp]
       congr with k
       obtain ⟨y, x, rfl⟩ := exists_conj_diagTorusK k
-      rw [S_apply, ContinuousMap.mul_apply, hd, hXY.apply_conj]
+      rw [S_apply, _root_.mul_apply, hd, hXY.apply_conj]
       rw [map_mul (torusEval x) S, hS, map_mul (starRingEnd ℂ), Complex.star_def,
         Complex.conj_conj, mul_comm (torusEval x D), mul_assoc]
     _ = _ := by simp [S, sum_mul, sum_inner, Finsupp.sum, inner_smul_left]
@@ -684,22 +733,21 @@ lemma inner_toLp_mul (hXY : IsWeylFamily l X Y) (hl : l.Injective) {d : C(maxCom
 /-- Completeness. Let `X`, `Y` satisfy Weyl's formula, let `l` be injective and let `e` be an
 orthonormal family in L²(K) whose span contains every `X γ`. A continuous class function with
 finitely many coefficients `a i` against `e` is `∑ a i • e i`. -/
-lemma eq_linearCombination (hXY : IsWeylFamily l X Y) (hl : l.Injective) {ι : Type*}
-    {e : ι → C(maxCompactU ε, ℂ)} (he : Orthonormal ℂ (toLp (E := ℂ) 2 (haarK ε) ℂ ∘ e))
+lemma eq_linearCombination (hl : l.Injective) {ι : Type*}
+    {e : ι → C(maxCompactU ε, ℂ)} (he : Orthonormal ℂ (toL2K ε ∘ e))
     (hX : ∀ γ : n → ℤ, X γ ∈ Submodule.span ℂ (Set.range e)) {h : C(maxCompactU ε, ℂ)}
     (h_class : ∀ (y : maxCompactU ε) (x : n → Circle),
       h (y * diagTorusK x * y⁻¹) = h (diagTorusK x)) {a : ι →₀ ℂ}
-    (ha : ∀ i : ι, a i = ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (e i), toLp (E := ℂ) 2 (haarK ε) ℂ h⟫_ℂ) :
+    (ha : ∀ i : ι, a i = ⟪toL2K ε (e i), toL2K ε h⟫_ℂ) :
     h = Finsupp.linearCombination ℂ e a := by
   -- The inner product `A` with r = h - ∑ a_i e_i kills every `X γ`, hence `h`, which is a uniform
   -- limit of combinations of the `X γ` (Weierstrass on the torus); so r = 0.
-  let L : C(maxCompactU ε, ℂ) →L[ℂ] Lp ℂ 2 (haarK ε) := toLp 2 (haarK ε) ℂ
   let r : C(maxCompactU ε, ℂ) := h - Finsupp.linearCombination ℂ e a
-  let A : C(maxCompactU ε, ℂ) →L⋆[ℂ] ℂ := innerSLFlip ℂ (L r) ∘SL L
+  let A : C(maxCompactU ε, ℂ) →L⋆[ℂ] ℂ := innerSLFlip ℂ (toL2K ε r) ∘SL toL2K ε
   have A_e (i : ι) : A (e i) = 0 := by
-    have inner_sum_eq : ⟪L (e i), L (Finsupp.linearCombination ℂ e a)⟫_ℂ = a i := by
+    have inner_sum_eq : ⟪toL2K ε (e i), toL2K ε (Finsupp.linearCombination ℂ e a)⟫_ℂ = a i := by
       simpa [Finsupp.linearCombination_apply, Finsupp.sum] using he.inner_right_finsupp a i
-    change ⟪L (e i), L r⟫_ℂ = 0
+    change ⟪toL2K ε (e i), toL2K ε r⟫_ℂ = 0
     rw [map_sub, inner_sub_right, inner_sum_eq, ha, sub_self]
   have A_X (γ : n → ℤ) : X γ ∈ A.ker := Submodule.span_le.2 (Set.range_subset_iff.2 A_e) (hX γ)
   have h_mem : h ∈ A.ker := by
@@ -711,12 +759,12 @@ lemma eq_linearCombination (hXY : IsWeylFamily l X Y) (hl : l.Injective) {ι : T
       exact A.ker.sum_mem fun γ _ ↦ A.ker.smul_mem _ (A_X γ)
     · simp only [q, hXY.linearCombination_rootProd_mul_apply_conj hl, AlgHom.map_smul_of_tower]
   have A_r : A r = 0 := sub_mem h_mem (by simp [Finsupp.linearCombination_apply, A_e, Finsupp.sum])
-  have L_r : L r = 0 := inner_self_eq_zero.1 A_r
-  exact sub_eq_zero.1 ((map_eq_zero_iff L (toLp_injective _)).1 L_r)
+  have L_r : toL2K ε r = 0 := inner_self_eq_zero.1 A_r
+  exact sub_eq_zero.1 ((map_eq_zero_iff (toL2K ε) (toLp_injective _)).1 L_r)
 
 /-- Let `X`, `Y` satisfy Weyl's formula. On the torus, a combination of alternants is the Weyl
 denominator times the same combination of the class functions `X γ`. -/
-lemma torusEval_linearCombination_alternant (hXY : IsWeylFamily l X Y) {ι : Type*}
+lemma torusEval_linearCombination_alternant {ι : Type*}
     (μ : ι → n → ℤ) (a : ι →₀ ℂ) (y : maxCompactU ε) (x : n → Circle) :
     torusEval x (Finsupp.linearCombination ℂ (fun i : ι ↦ alternant ε (μ i)) a) =
       torusEval x (l.rootProd Eq) *
@@ -744,10 +792,12 @@ noncomputable def New.Orbital.virtualChar (ε : n → ℤˣ) (s : (n → ℤ) �
 namespace New.Orbital.IsStraightening
 
 variable {l : New.HCParam ε} {s : (n → ℤ) → ℤ} {ν : (n → ℤ) → n → ℤ}
+  (hs : IsStraightening l s ν) (hl : l.Injective)
+include hs hl
 
 /-- For a straightening `s`, `ν`, injective `l` and dominant μ, the coefficient of `x ^ γ` in
 the alternant of μ + δ, where δ = `l.lowerCount Eq`, is `s γ` if `ν γ = μ` and `0` otherwise. -/
-lemma coeff_alternant (hs : IsStraightening l s ν) (hl : l.Injective) {μ : n → ℤ}
+lemma coeff_alternant {μ : n → ℤ}
     (hμ : IsKDominant ε (-l) μ) (γ : n → ℤ) :
     (alternant ε (μ + l.lowerCount Eq)).coeff γ = s γ * if ν γ = μ then 1 else 0 := by
   rw [hs.apply_eq γ _ isWeylAntisymm_alternant,
@@ -755,14 +805,14 @@ lemma coeff_alternant (hs : IsStraightening l s ν) (hl : l.Injective) {μ : n �
 
 /-- For a straightening `s`, `ν` and injective `l`, an exponent `μ + δ` with μ dominant is
 already straight: its weight is μ and its sign is `1`. Here δ = `l.lowerCount Eq`. -/
-lemma apply_add_lowerCount (hs : IsStraightening l s ν) (hl : l.Injective) {μ : n → ℤ}
+lemma apply_add_lowerCount {μ : n → ℤ}
     (hμ : IsKDominant ε (-l) μ) : ν (μ + l.lowerCount Eq) = μ ∧ s (μ + l.lowerCount Eq) = 1 := by
   simpa [hs.coeff_alternant hl hμ, ite_eq_iff] using
     alternant_coeff_of_isKDominant hl hμ hμ
 
 /-- For a straightening `s`, `ν` of exponents and injective `l`, the virtual characters
 `s γ • kTypeChar (ν γ)` satisfy Weyl's formula for suitable Laurent polynomials `Y γ`. -/
-lemma exists_isWeylFamily (hs : IsStraightening l s ν) (hl : l.Injective) :
+lemma exists_isWeylFamily :
     ∃ Y : (n → ℤ) → ℂ[n → ℤ], IsWeylFamily l (virtualChar ε s ν) Y := by
   choose Y hY alt_eq using fun γ ↦ exists_alternant_eq_rootProd_mul l hl (hs.isKDominant γ)
     (hs.apply_eq γ)
@@ -770,13 +820,12 @@ lemma exists_isWeylFamily (hs : IsStraightening l s ν) (hl : l.Injective) :
 
 /-- For a straightening `s`, `ν` of exponents and injective `l`, the inner product in L²(K) of
 the virtual characters of γ and μ is the coefficient of `x ^ γ` in the alternant of μ. -/
-lemma inner_virtualChar (hs : IsStraightening l s ν) (hl : l.Injective) (γ μ : n → ℤ) :
-    ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (virtualChar ε s ν γ),
-      toLp (E := ℂ) 2 (haarK ε) ℂ (virtualChar ε s ν μ)⟫_ℂ = (alternant ε μ).coeff γ := by
+lemma inner_virtualChar (γ μ : n → ℤ) :
+    ⟪toL2K ε (virtualChar ε s ν γ), toL2K ε (virtualChar ε s ν μ)⟫_ℂ = (alternant ε μ).coeff γ := by
   -- Brauer's rule with d the virtual character of μ and f = 1; by orthogonality to the trivial
   -- character, the coefficients of 1 are those of the Weyl denominator.
   have inner_one (β : n → ℤ) :
-      ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (virtualChar ε s ν β), toLp (E := ℂ) 2 (haarK ε) ℂ 1⟫_ℂ =
+      ⟪toL2K ε (virtualChar ε s ν β), toL2K ε 1⟫_ℂ =
         (alternant ε (l.lowerCount Eq)).coeff β := by
     rw [← zero_add (l.lowerCount Eq), hs.coeff_alternant hl (fun _ _ _ _ ↦ le_rfl),
       ← integral_conj_kTypeChar (ε := ε)]
@@ -785,15 +834,15 @@ lemma inner_virtualChar (hs : IsStraightening l s ν) (hl : l.Injective) (γ μ 
   calc
     _ = (Y μ).coeff.sum fun (β : n → ℤ) (c : ℂ) ↦
         c * (alternant ε (l.lowerCount Eq)).coeff (-β + γ) := by
-      rw [← mul_one (virtualChar ε s ν μ), hY.inner_toLp_mul hl (hY.apply_conj μ)]
+      rw [← mul_one (virtualChar ε s ν μ), hY.inner_toLp_mul (hY.apply_conj μ)]
       simp only [inner_one]
     _ = _ := by rw [hY.alternant_eq μ, weyl_denominator hl, mul_comm, coeff_mul_apply_left]
 
 /-- For a straightening `s`, `ν` of exponents and injective `l`, the virtual characters of the
 exponents μ + δ with μ dominant, that is, the characters of the K-types, are orthonormal
 in L²(K). Here δ = `l.lowerCount Eq`. -/
-lemma orthonormal_virtualChar (hs : IsStraightening l s ν) (hl : l.Injective) :
-    Orthonormal ℂ (toLp (E := ℂ) 2 (haarK ε) ℂ ∘
+lemma orthonormal_virtualChar :
+    Orthonormal ℂ (toL2K ε ∘
       fun μ : {μ : n → ℤ // IsKDominant ε (-l) μ} ↦ virtualChar ε s ν (μ + l.lowerCount Eq)) := by
   refine orthonormal_iff_ite.2 fun i j ↦ ?_
   simp [hs.inner_virtualChar hl, hs.apply_add_lowerCount hl i.property,
@@ -801,7 +850,7 @@ lemma orthonormal_virtualChar (hs : IsStraightening l s ν) (hl : l.Injective) :
 
 /-- For a straightening `s`, `ν` of exponents and injective `l`, every virtual character is in
 the span of the characters of the K-types. -/
-lemma virtualChar_mem_span (hs : IsStraightening l s ν) (hl : l.Injective) (γ : n → ℤ) :
+lemma virtualChar_mem_span (γ : n → ℤ) :
     virtualChar ε s ν γ ∈ Submodule.span ℂ (Set.range fun μ : {μ : n → ℤ // IsKDominant ε (-l) μ} ↦
       virtualChar ε s ν (μ + l.lowerCount Eq)) := by
   rw [show virtualChar ε s ν γ = (s γ : ℂ) • virtualChar ε s ν (ν γ + l.lowerCount Eq) by
@@ -821,17 +870,17 @@ lemma New.Orbital.integral_mul_dsCoeff_apply_conj {d : C(maxCompactU ε, ℂ)} {
     (∫ g : USign ε, d * ψ g) (y * diagTorusK x * y⁻¹) =
       torusEval x D * ∫ g : USign ε, l.dsCoeff (g⁻¹ * diagTorus ε x * g :) := by
   -- Evaluate under the integral, then substitute `g ↦ y g`.
-  simp_rw [integral_apply h_int, ContinuousMap.mul_apply, hd, hψ]
+  simp_rw [integral_apply h_int, _root_.mul_apply, hd, hψ]
   rw [integral_const_mul, ← integral_mul_left_eq_self _ y.val]
   simp [mul_assoc]
 
 /-- Let `ψ g k = l.dsCoeff (g⁻¹ k g)`, let `d` be a class function on K that equals `D` on the
 torus, with `g ↦ d * ψ g` integrable, and let `m γ` be the formal degree times the integral over G
-of the coefficient of `ψ g` against the character of `ν γ`, assumed integrable. Let `l` be
-injective and let the virtual characters of `s`, `ν` satisfy Weyl's formula. Then the inner product
+of the coefficient of `ψ g` against the character of `ν γ`, assumed integrable. Let
+the virtual characters of `s`, `ν` satisfy Weyl's formula. Then the inner product
 in L²(K) of the virtual character of γ with `l.formalDegree • ∫ d * ψ g` is
 `∑ D_β s (-β + γ) m (-β + γ)`, by Brauer's rule. -/
-lemma New.Orbital.inner_virtualChar_formalDegree_smul_integral (hl : l.Injective)
+lemma New.Orbital.inner_virtualChar_formalDegree_smul_integral
     {s : (n → ℤ) → ℤ} {ν : (n → ℤ) → n → ℤ} {Y : (n → ℤ) → ℂ[n → ℤ]}
     (hXY : IsWeylFamily l (virtualChar ε s ν) Y) {d : C(maxCompactU ε, ℂ)} {D : ℂ[n → ℤ]}
     (hd : ∀ (y : maxCompactU ε) (x : n → Circle), d (y * diagTorusK x * y⁻¹) = torusEval x D)
@@ -843,22 +892,21 @@ lemma New.Orbital.inner_virtualChar_formalDegree_smul_integral (hl : l.Injective
     (hm : ∀ γ : n → ℤ, l.formalDegree * ∫ g : USign ε, ∫ k : maxCompactU ε,
       l.dsCoeff (g⁻¹ * k * g :) * starRingEnd ℂ ((toHCParam ε (ν γ)).kTypeChar k) ∂haarK ε = m γ)
     (γ : n → ℤ) :
-    ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (virtualChar ε s ν γ),
-      toLp (E := ℂ) 2 (haarK ε) ℂ (l.formalDegree • ∫ g : USign ε, d * ψ g)⟫_ℂ =
+    ⟪toL2K ε (virtualChar ε s ν γ),
+      toL2K ε (l.formalDegree • ∫ g : USign ε, d * ψ g)⟫_ℂ =
         D.coeff.sum fun (β : n → ℤ) (c : ℂ) ↦ c * (s (-β + γ) * m (-β + γ)) := by
-  let L : C(maxCompactU ε, ℂ) →L[ℂ] Lp ℂ 2 (haarK ε) := toLp 2 (haarK ε) ℂ
-  have inner_ψ (β : n → ℤ) (g : USign ε) : ⟪L (virtualChar ε s ν β), L (ψ g)⟫_ℂ =
+  have inner_ψ (β : n → ℤ) (g : USign ε) : ⟪toL2K ε (virtualChar ε s ν β), toL2K ε (ψ g)⟫_ℂ =
       s β * ∫ k, l.dsCoeff (g⁻¹ * k * g :) *
         starRingEnd ℂ ((toHCParam ε (ν β)).kTypeChar k) ∂haarK ε := by
-    simp [L, virtualChar, hψ, inner_smul_left, inner_toLp, ← integral_const_mul]
+    simp [virtualChar, hψ, inner_smul_left, inner_toLp, ← integral_const_mul]
   -- move the inner product under the integral, then integrate Brauer's rule term by term
-  have swap : ⟪L (virtualChar ε s ν γ), L (∫ g, d * ψ g)⟫_ℂ =
-      ∫ g, ⟪L (virtualChar ε s ν γ), L (d * ψ g)⟫_ℂ :=
-    ((innerSL ℂ _ ∘L L).integral_comp_comm h_int).symm
-  rw [L.map_smul_of_tower, inner_smul_right_eq_smul, swap]
-  simp only [L, hXY.inner_toLp_mul hl hd, Finsupp.sum] at inner_ψ ⊢
+  have swap : ⟪toL2K ε (virtualChar ε s ν γ), toL2K ε (∫ g, d * ψ g)⟫_ℂ =
+      ∫ g, ⟪toL2K ε (virtualChar ε s ν γ), toL2K ε (d * ψ g)⟫_ℂ :=
+    ((innerSL ℂ _ ∘L toL2K ε).integral_comp_comm h_int).symm
+  rw [(toL2K ε).map_smul_of_tower, inner_smul_right_eq_smul, swap]
+  simp only [hXY.inner_toLp_mul hd, Finsupp.sum] at inner_ψ ⊢
   simp only [inner_ψ]
-  rw [integral_finsetSum _ fun β _ ↦ ((int_m _).const_mul _).const_mul _]
+  rw [integral_finsetSum _ fun _ _ ↦ ((int_m _).const_mul _).const_mul _]
   -- termwise: pull the constants out of the integral and insert `hm`
   rw [Complex.real_smul, mul_sum]
   refine sum_congr rfl fun β _ ↦ ?_
@@ -902,14 +950,14 @@ lemma New.Orbital.exists_classFun_orbital_integral [Nonempty n]
     ∃ (h : C(maxCompactU ε, ℂ)) (m : (n → ℤ) → ℕ),
       (∀ (y : maxCompactU ε) (x : n → Circle), h (y * diagTorusK x * y⁻¹) = torusEval x D *
         (l.formalDegree * ∫ g : USign ε, l.dsCoeff (g⁻¹ * diagTorus ε x * g :))) ∧
-      (∀ γ : n → ℤ, ⟪toLp (E := ℂ) 2 (haarK ε) ℂ (virtualChar ε s ν γ),
-          toLp (E := ℂ) 2 (haarK ε) ℂ h⟫_ℂ =
+      (∀ γ : n → ℤ, ⟪toL2K ε (virtualChar ε s ν γ), toL2K ε h⟫_ℂ =
         D.coeff.sum fun (β : n → ℤ) (c : ℂ) ↦ c * (s (-β + γ) * m (-β + γ))) ∧
       (∀ γ : n → ℤ, ν γ = l.lowestKType → m γ = 1) ∧
       ∀ γ : n → ℤ, m γ ≠ 0 → ν γ - l.lowestKType ∈ l.rootCone := by
   intro D
   let ψ : C(USign ε, C(maxCompactU ε, ℂ)) :=
-    (mk fun p : USign ε × maxCompactU ε ↦ l.dsCoeffSmooth.val (p.1⁻¹ * p.2 * p.1)).curry
+    (ContinuousMap.mk fun p : USign ε × maxCompactU ε ↦
+      l.dsCoeffSmooth.val (p.1⁻¹ * p.2 * p.1)).curry
   have hψ (g : USign ε) (k : maxCompactU ε) : ψ g k = l.dsCoeff (g⁻¹ * k * g :) := rfl
   -- `D` is symmetric under the Weyl group, so it extends to a continuous class function d on K.
   obtain ⟨d, hd⟩ := hXY.exists_apply_conj_eq (D := D) hg.injective fun w hw x ↦ by
@@ -919,9 +967,86 @@ lemma New.Orbital.exists_classFun_orbital_integral [Nonempty n]
   -- character of `ν γ`.
   choose int_m m hm m_top m_cone using fun γ ↦ exists_kType_multiplicity (hs.isKDominant γ)
   refine ⟨l.formalDegree • ∫ g, d * ψ g, m, fun y x ↦ ?_,
-    inner_virtualChar_formalDegree_smul_integral l hg.injective hXY hd hψ integrable int_m hm,
+    inner_virtualChar_formalDegree_smul_integral l hXY hd hψ integrable int_m hm,
     m_top, m_cone⟩
   simp [integral_mul_dsCoeff_apply_conj l hd hψ integrable, mul_left_comm]
+
+/-- A continuous class function `h` on `K = maxCompactU ε` is a finite `ℂ`-linear combination of
+the `K`-type characters `virtualChar ε s ν (i + l.lowerCount Eq)` for `K`-dominant weights `i`.
+This holds when `l` is injective, `s` and `ν` satisfy `IsStraightening l s ν`,
+`virtualChar ε s ν` satisfies `IsWeylFamily l`, and all `L²(K)` inner products of `h` against
+those characters are integers. -/
+private lemma New.Orbital.exists_eq_linearCombination_virtualChar (hl : l.Injective)
+    {s : (n → ℤ) → ℤ} {ν : (n → ℤ) → n → ℤ} (hs : IsStraightening l s ν)
+    {Y : (n → ℤ) → ℂ[n → ℤ]} (hXY : IsWeylFamily l (virtualChar ε s ν) Y)
+    {h : C(maxCompactU ε, ℂ)}
+    (h_class : ∀ (y : maxCompactU ε) (x : n → Circle),
+      h (y * diagTorusK x * y⁻¹) = h (diagTorusK x))
+    (h_int : ∀ i : {μ : n → ℤ // IsKDominant ε (-l) μ}, ∃ z : ℤ,
+      ⟪toL2K ε (virtualChar ε s ν (i.val + l.lowerCount Eq)), toL2K ε h⟫_ℂ = z) :
+    ∃ a : {μ : n → ℤ // IsKDominant ε (-l) μ} →₀ ℂ,
+      h = Finsupp.linearCombination ℂ
+        (fun i ↦ virtualChar ε s ν (i.val + l.lowerCount Eq)) a := by
+  -- `e i` is the character of the `K`-type `i`.
+  let e (i : {μ : n → ℤ // IsKDominant ε (-l) μ}) : C(maxCompactU ε, ℂ) :=
+    virtualChar ε s ν (i.val + l.lowerCount Eq)
+  -- The inner products of `h` against the `e i` are integers, so only finitely many are not zero.
+  have orthonormal : Orthonormal ℂ (toL2K ε ∘ e) := hs.orthonormal_virtualChar hl
+  have finite : (Function.support fun i ↦ ⟪toL2K ε (e i), toL2K ε h⟫_ℂ).Finite :=
+    finite_support_inner_of_int orthonormal h_int
+  -- By completeness, `h = ∑ a_i e_i`.
+  let a : {μ : n → ℤ // IsKDominant ε (-l) μ} →₀ ℂ :=
+    Finsupp.ofSupportFinite (fun i ↦ ⟪toL2K ε (e i), toL2K ε h⟫_ℂ) finite
+  exact ⟨a, hXY.eq_linearCombination hl orthonormal (hs.virtualChar_mem_span hl) h_class
+    fun _ ↦ rfl⟩
+
+/-- The finite `ℂ`-linear combination `∑ a_i alternant ε (i + δ)` (with `δ = l.lowerCount Eq`)
+satisfies `IsOrbitalLaurent l D` (Weyl antisymmetry, the torus evaluation identity, and
+`IsConeSeriesMultiple`) under the following conditions on `K = maxCompactU ε`. The parameter `l`
+is injective with `K`-dominant `l.lowestKType`, `s` and `ν` satisfy `IsStraightening l s ν`, and
+`virtualChar ε s ν` satisfies `IsWeylFamily l`. The function `h` is the matching combination
+`∑ a_i virtualChar ε s ν (i + δ)` and equals `D` times the normalized orbital integral on the
+diagonal torus `diagTorusK`. Its `L²(K)` inner product against `virtualChar ε s ν γ` equals
+`∑ β, D.coeff β * (s (-β + γ) * m (-β + γ))` for multiplicities `m : (n → ℤ) → ℕ` such that
+`m γ = 1` when `ν γ = l.lowestKType` and `ν γ - l.lowestKType ∈ l.rootCone` when `m γ ≠ 0`. -/
+private lemma New.Orbital.isOrbitalLaurent_linearCombination_alternant (hl : l.Injective)
+    (hΛ : IsKDominant ε (-l) l.lowestKType) {s : (n → ℤ) → ℤ} {ν : (n → ℤ) → n → ℤ}
+    (hs : IsStraightening l s ν) {Y : (n → ℤ) → ℂ[n → ℤ]}
+    (hXY : IsWeylFamily l (virtualChar ε s ν) Y) {D : ℂ[n → ℤ]} {h : C(maxCompactU ε, ℂ)}
+    {m : (n → ℤ) → ℕ} {a : {μ : n → ℤ // IsKDominant ε (-l) μ} →₀ ℂ}
+    (h_eq : h = Finsupp.linearCombination ℂ
+      (fun i ↦ virtualChar ε s ν (i.val + l.lowerCount Eq)) a)
+    (h_apply : ∀ x : n → Circle, h (diagTorusK x) = torusEval x D *
+      (l.formalDegree * ∫ g : USign ε, l.dsCoeff (g⁻¹ * diagTorus ε x * g :)))
+    (coeff_eq : ∀ γ : n → ℤ,
+      ⟪toL2K ε (virtualChar ε s ν γ), toL2K ε h⟫_ℂ =
+        D.coeff.sum fun (β : n → ℤ) (c : ℂ) ↦ c * (s (-β + γ) * m (-β + γ)))
+    (m_top : ∀ γ : n → ℤ, ν γ = l.lowestKType → m γ = 1)
+    (m_cone : ∀ γ : n → ℤ, m γ ≠ 0 → ν γ - l.lowestKType ∈ l.rootCone) :
+    IsOrbitalLaurent l D
+      (Finsupp.linearCombination ℂ (fun i ↦ alternant ε (i.val + l.lowerCount Eq)) a) := by
+  let t (γ : n → ℤ) : ℂ := s γ * m γ
+  refine ⟨?_, fun x ↦ ?_, t, ?_, ?_, fun γ hγ ↦ ⟨ν γ + l.lowerCount Eq, ?_⟩⟩
+  · -- Alternants are antisymmetric.
+    simp +contextual [Finsupp.linearCombination_apply, IsWeylAntisymm, isWeylAntisymm_alternant _,
+      mul_left_comm (a _), Finsupp.sum, mul_sum]
+  · -- Weyl's formula applies to each character.
+    calc
+      _ = torusEval x (l.rootProd Eq) * h (diagTorusK x) := by
+        simpa [h_eq] using hXY.torusEval_linearCombination_alternant _ a 1 x
+      _ = _ := by rw [h_apply, map_mul, mul_assoc]
+  · -- The coefficient of `x ^ γ` is the `L²(K)` inner product of `virtualChar ε s ν γ` with `h`.
+    -- Rewrite the sum with `coeff_eq` before `simp` unfolds `Finsupp.sum`.
+    intro γ
+    dsimp only [t]
+    rw [← coeff_eq]
+    simp [h_eq, Finsupp.linearCombination_apply, hs.inner_virtualChar hl, Finsupp.sum, inner_sum,
+      inner_smul_right]
+  · -- The lowest `K`-type has multiplicity one.
+    simp [t, hs.apply_add_lowerCount hl hΛ, m_top]
+  · -- The `K`-types that occur lie in the shifted cone.
+    have s_m_ne : s γ ≠ 0 ∧ m γ ≠ 0 := by simpa [t] using hγ
+    simp [hs.coeff_alternant hl (hs.isKDominant γ), m_cone, s_m_ne]
 
 /-- The normalised orbital integral Θ(x) = deg ∫ ψ(g⁻¹ x g) dg, for ψ = `l.dsCoeff` and `l` with a
 large gap, becomes a Laurent polynomial once its denominators are cleared; here `n` is nonempty, and
@@ -941,57 +1066,24 @@ lemma New.Orbital.exists_laurent_orbital_integral [Nonempty n]
   -- of K are integers (Brauer's rule and `exists_kType_multiplicity`) and square-summable, so
   -- almost all vanish; by completeness `h` is a finite sum of characters, and Weyl's formula
   -- gives `P = Vc h`.
-  let δ : n → ℤ := l.lowerCount Eq
-  let D : ℂ[n → ℤ] := (-l).rootProd Ne ^ (4 * card n ^ 2 + 1)
-  change ∃ P, IsOrbitalLaurent l D P
   have hl : l.Injective := hg.injective
-  -- `X γ` is the virtual character of γ, `e i` is the character of the K-type i, and `L` maps
-  -- continuous functions on K to L²(K).
   choose s ν hν apply_eq using exists_sign_isKDominant hl
   have hs : IsStraightening l s ν := ⟨hν, apply_eq⟩
-  let X : (n → ℤ) → C(maxCompactU ε, ℂ) := virtualChar ε s ν
   obtain ⟨Y, hXY⟩ := hs.exists_isWeylFamily hl
-  let e (i : {μ : n → ℤ // IsKDominant ε (-l) μ}) : C(maxCompactU ε, ℂ) := X (i + δ)
-  let L : C(maxCompactU ε, ℂ) →L[ℂ] Lp ℂ 2 (haarK ε) := toLp 2 (haarK ε) ℂ
   obtain ⟨h, m, h_apply, coeff_eq, m_top, m_cone⟩ := exists_classFun_orbital_integral l hg hs hXY
-  let t (γ : n → ℤ) : ℂ := s γ * m γ
-  have coeff_h (γ : n → ℤ) : ⟪L (X γ), L h⟫_ℂ = D.coeff.sum fun β c ↦ c * t (-β + γ) := coeff_eq γ
+  set D : ℂ[n → ℤ] := (-l).rootProd Ne ^ (4 * card n ^ 2 + 1)
   have h_class (y : maxCompactU ε) (x : n → Circle) :
       h (y * diagTorusK x * y⁻¹) = h (diagTorusK x) := by
     simpa using (h_apply y x).trans (h_apply 1 x).symm
-  -- The coefficients of `h` against the `e i` are integers, as `D` has integer coefficients `Z`;
-  -- so only finitely many are not zero.
+  -- The coefficients of `h` against the `K`-type characters are integers, as `D` has integer
+  -- coefficients `Z`, so only finitely many are not zero and `h` is a finite sum of characters.
   obtain ⟨Z, hZ : mapRingHom (n → ℤ) (castRingHom ℂ) Z = D⟩ := exists_int_rootProd_pow (-l) Ne _
-  have orthonormal : Orthonormal ℂ (L ∘ e) := hs.orthonormal_virtualChar hl
-  have finite : (Function.support fun i ↦ ⟪L (e i), L h⟫_ℂ).Finite :=
-    finite_support_inner_of_int orthonormal fun i ↦
-      ⟨∑ β ∈ D.coeff.support, Z.coeff β * (s (-β + (i + δ)) * m (-β + (i + δ))),
-        by simp [e, coeff_h, ← hZ, t, Finsupp.sum]⟩
-  -- By completeness `h = ∑ a_i e_i`.
-  let a : {μ : n → ℤ // IsKDominant ε (-l) μ} →₀ ℂ :=
-    Finsupp.ofSupportFinite (fun i ↦ ⟪L (e i), L h⟫_ℂ) finite
-  have h_eq : h = Finsupp.linearCombination ℂ e a :=
-    hXY.eq_linearCombination hl orthonormal (hs.virtualChar_mem_span hl) h_class fun _ ↦ rfl
-  -- `P = ∑ a_i alternant ε (i + δ)`
-  refine ⟨Finsupp.linearCombination ℂ (fun i ↦ alternant ε (i.val + δ)) a, ?_, fun x ↦ ?_, t, ?_,
-    ?_, fun γ hγ ↦ ⟨ν γ + δ, ?_⟩⟩
-  · -- alternants are antisymmetric
-    simp +contextual [Finsupp.linearCombination_apply, IsWeylAntisymm, isWeylAntisymm_alternant _,
-      mul_left_comm (a _), Finsupp.sum, mul_sum]
-  · -- Weyl's formula for each character
-    calc
-      _ = torusEval x (l.rootProd Eq) * h (1 * diagTorusK x * 1⁻¹) := by
-        rw [h_eq]
-        exact hXY.torusEval_linearCombination_alternant _ a 1 x
-      _ = _ := by rw [h_apply, map_mul, mul_assoc]
-  · -- the coefficient of x^γ in `P` is ⟪L (X γ), L h⟫
-    -- `coeff_h` must rewrite the sum before simp unfolds it
-    simp [↓← coeff_h, h_eq, Finsupp.linearCombination_apply, e, X, L, hs.inner_virtualChar hl,
-      Finsupp.sum, inner_sum, inner_smul_right]
-  · -- the lowest K-type has multiplicity one
-    simp [t, hs.apply_add_lowerCount hl hg.isKDominant_lowestKType, m_top]
-  · -- the K-types that occur lie in the shifted cone
-    have s_m_ne : s γ ≠ 0 ∧ m γ ≠ 0 := by simpa [t] using hγ
-    simp [δ, hs.coeff_alternant hl (hν γ), m_cone, s_m_ne]
+  obtain ⟨a, h_eq⟩ := exists_eq_linearCombination_virtualChar l hl hs hXY h_class fun i ↦
+    ⟨∑ β ∈ D.coeff.support,
+        Z.coeff β * (s (-β + (i.val + l.lowerCount Eq)) * m (-β + (i.val + l.lowerCount Eq))),
+      by simp [coeff_eq, ← hZ, Finsupp.sum]⟩
+  -- The witness is `P = ∑ a_i alternant ε (i + l.lowerCount Eq)`.
+  exact ⟨_, isOrbitalLaurent_linearCombination_alternant l hl hg.isKDominant_lowestKType hs hXY
+    h_eq (fun x ↦ by simpa using h_apply 1 x) coeff_eq m_top m_cone⟩
 
 end OrbitalLaurent

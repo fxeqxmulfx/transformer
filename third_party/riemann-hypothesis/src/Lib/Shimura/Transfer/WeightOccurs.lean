@@ -5,12 +5,12 @@ import Mathlib.LinearAlgebra.Matrix.Charpoly.Eigs
 public import Lib.Shimura.TraceFormula.DefiniteTrace
 public import Lib.Shimura.TraceFormula.TestFunction
 public import Lib.Shimura.Transfer.Lefschetz
-public import Lib.Adelic.AutomorphicForms.SmoothAlgebraicForms
+public import Lib.GLn.SchurModule.SchurOrthogonality
+public import Lib.GaloisRep.Main.Defs
 public import Lib.General.Combinatorics
-public import Lib.Shimura.Uniformisation.HolomorphicFamilies
 import Lib.DiscreteSeries.Character.WeylCharacterFormula
 import Lib.GLn.SchurModule.SchurNorm
-import Lib.General.NumberTheory.FrobeniusOrbits
+import Lib.General.Algebra.IntegerPowerProducts
 import Lib.Shimura.TraceFormula.MarkedDefiniteSums
 import Lib.Shimura.Transfer.MarkedPairs
 
@@ -94,7 +94,7 @@ lemma New.Variety.prod_map_tauHecke_mem_spanOn {E : Type} [Field E] [NumberField
 of the operators `heckeSum`, with eigenvalues `θ`, by the product of the eigenvalues of its
 letters. -/
 lemma New.Variety.asAlgebraHom_prod_map_tauHecke_apply {E : Type} [Field E] [NumberField E]
-    [IsCMField E] {a d₀ : ℕ} [HasQuadSubfield d₀ E] {W : Type} [AddCommGroup W] [Module ℂ W]
+    [IsCMField E] {a d₀ : ℕ} [HasQuadSubfield d₀ E] {W : Type*} [AddCommMonoid W] [Module ℂ W]
     {𝔑 : 𝓞 E} {π : Representation ℂ (GL (Fin a) (𝔸f E)) W} {φ : W} {θ : SafePlace 𝔑 → ℕ → ℂ}
     (h_eig : ∀ (w : SafePlace 𝔑) (j : ℕ), π.asAlgebraHom (heckeSum (Fin a) ℂ w.val j) φ = θ w j • φ)
     (L : List (SafePlace 𝔑 × ℕ)) :
@@ -174,10 +174,53 @@ lemma New.Variety.sum_basis_comp_mul_prod_rootCoeffEval_eq {E : Type} [Field E] 
     rw [hc, prod_embeddings_eq_prod_pairs, prod_eq_mul_prod_subtype_ne _ v₀, mul_assoc]
   calc _ = X ^ N * C c * ∑ k : Fin a, (Lagrange.basis univ r k).comp (X * C (r k)) *
         rootCoeffEval (lieRoots P (r k) (Φ v₀)) (q (Φ v₀)) := by
-        simp only [h_prod, mul_sum, mul_left_comm]
+        simp only [h_prod, mul_sum]
+        exact sum_congr rfl fun _ _ ↦ mul_left_comm ..
     _ = C (∏ σ : E →+* ℂ, s σ) * ∑ k : Fin a, X ^ (N + l k) := by
         simp only [h_sum_marked, h_const, pow_add, ← mul_sum, map_mul]
         ring
+
+/-- Let `f` be an element of `heckeAlgebra (Fin a) ℂ 𝔑` whose unweighted marked orbit sum
+`countTerm True f 1` has finite support, and let `q σ` be integer polynomials in `a` variables for
+each complex embedding `σ : E →+* ℂ`. If the marked orbit sum weighted by the `X ^ d` coefficient of
+`localTerm (2 * α)` vanishes for every `α : Fin (∑ σ, (q σ).totalDegree + 1) → 𝓞 E`, then the
+marked orbit sum weighted by the `X ^ d` coefficient of the Lagrange factor times
+`∏ σ, rootCoeffEval (lieRoots P r_k σ) (q σ)` vanishes as well, where `P` is the characteristic
+polynomial of the class and `r_k = numberedRoots (Φ v₀) P k` its marked root. -/
+private lemma New.Variety.finsum_countTerm_lagrange_mul_prod_eq_zero {E : Type} [Field E]
+    [CMBase E] {a : ℕ} {q : (E →+* ℂ) → MvPolynomial (Fin a) ℤ} {𝔑 : 𝓞 E}
+    {f : heckeAlgebra (Fin a) ℂ 𝔑} {d : ℕ} (h_fin : (countTerm True f 1).support.Finite)
+    (h_sum : ∀ α : Fin (∑ σ : E →+* ℂ, (q σ).totalDegree + 1) → 𝓞 E,
+      ∑ᶠ c, countTerm True f (fun P μ ↦ (localTerm (2 * α) P μ).coeff d) c = 0) :
+    ∑ᶠ c, countTerm True f (fun P k ↦
+      ((Lagrange.basis univ (numberedRoots (Φ v₀) P) k).comp
+        (X * C (numberedRoots (Φ v₀) P k)) *
+        ∏ σ : E →+* ℂ, rootCoeffEval (lieRoots P (numberedRoots (Φ v₀) P k) σ) (q σ)).coeff d)
+      c = 0 := by
+  classical
+  let lagrange (P : E[X]) (k : Fin a) : ℂ[X] :=
+    (Lagrange.basis univ (numberedRoots (Φ v₀) P) k).comp (X * C (numberedRoots (Φ v₀) P k))
+  simp_rw [finsum_countTerm_eq_sum _ h_fin, ← sum_coe_sort h_fin.toFinset] at h_sum ⊢
+  -- A class `c` has a characteristic polynomial `P c` and a marked root, numbered `μ c`. Now
+  -- `h_sum` says that the linear form `L` (multiply by the Lagrange factor, take the `X ^ d`
+  -- coefficient, sum over classes) kills the products `∏ (1 - σ (2 α) t)`, `t` in `lieRoots`, for
+  -- all `α`; by `map_prod_rootCoeffEval_eq_zero` it then kills the products of the `q σ`.
+  -- `c.val.out` is a triple (frame, element `y`, marked index), as in `countTerm`
+  let P (c : h_fin.toFinset) : E[X] := c.val.out.snd.fst.val.charpoly
+  let μ (c : h_fin.toFinset) : Fin a := c.val.out.snd.snd
+  let L : (h_fin.toFinset → ℂ[X]) →ₗ[ℂ] ℂ :=
+    dotProductBilin ℂ ℂ (fun c : h_fin.toFinset ↦ countTerm True f 1 c) ∘ₗ
+      (lcoeff ℂ d).compLeft h_fin.toFinset ∘ₗ mulLeft ℂ fun c ↦ lagrange (P c) (μ c)
+  have h_card (c : h_fin.toFinset) (σ : E →+* ℂ) :
+      (lieRoots (P c) (numberedRoots (Φ v₀) (P c) (μ c)) σ).card = a := by
+    simp [P, lieRoots, card_roots_eq_natDegree]
+  have h_degree (σ : E →+* ℂ) :
+      (q σ).totalDegree ≤ Fintype.card (Fin (∑ τ, (q τ).totalDegree + 1)) := by
+    simp [sum_eq_add_sum_subtype_ne _ σ, add_assoc]
+  change L (fun c ↦ ∏ σ, rootCoeffEval
+    (lieRoots (P c) (numberedRoots (Φ v₀) (P c) (μ c)) σ) (q σ)) = 0
+  exact map_prod_rootCoeffEval_eq_zero h_degree algebraicIndependent_embedding_two_mul h_card L
+    h_sum
 
 /-- Comparison of trace formulas, for `a` odd and `𝔑` neat. Let the trace of `ξ y⁻¹` at regular `y`
 be the product of the values of `q σ` at the eigenvalues of `σ y` (`q` as in
@@ -200,7 +243,6 @@ lemma New.Variety.trace_definiteForms_rep_eq_zero_of_isNullHecke {E : Type} [Fie
     (h_null : IsNullHecke (∑ σ : E →+* ℂ, (q σ).totalDegree + 1)
       (m * (a - 1 + a * (Core.numInfPlaces E - 1)) + l j) f) :
     (definiteForms.rep 𝔑 ξ f).trace ℂ (definiteForms 𝔑 ξ) = 0 := by
-  classical
   -- The definite trace formula writes the trace as an orbit sum weighted by the `X ^ d`
   -- coefficients of the local terms, divided by `mult`. By `finsum_countTerm_marked_eq_definite`
   -- this equals the marked orbit sum, which `h_null` kills.
@@ -232,30 +274,9 @@ lemma New.Variety.trace_definiteForms_rep_eq_zero_of_isNullHecke {E : Type} [Fie
           trace_definiteForms_eq_finsum_countTerm ξ hN h_reg h_weight
       _ = _ :=
           (finsum_countTerm_marked_eq_definite hN (by simpa using ha) h_reg hχ h_type w h_both).symm
-  rw [h_trace]
   -- Both sums run over the finite set `h_fin.toFinset`, and the constant `mult` cancels.
-  simp_rw [finsum_countTerm_eq_sum _ h_fin, ← sum_coe_sort h_fin.toFinset, w, mul_div_assoc',
-    ← sum_div, div_eq_zero_iff, h_mult, or_false] at h_sum ⊢
-  -- A class `c` has a characteristic polynomial `P c` and a marked root, numbered `μ c`. Now
-  -- `h_sum` says that the linear form `L` (multiply by the Lagrange factor, take the `X ^ d`
-  -- coefficient, sum over classes) kills the products `∏ (1 - σ (2 α) t)`, `t` in `lieRoots`, for
-  -- all `α`; by `map_prod_rootCoeffEval_eq_zero` it then kills the products of the `q σ`.
-  -- `c.val.out` is a triple (frame, element `y`, marked index), as in `countTerm`
-  let P (c : h_fin.toFinset) : E[X] := c.val.out.snd.fst.val.charpoly
-  let μ (c : h_fin.toFinset) : Fin a := c.val.out.snd.snd
-  let L : (h_fin.toFinset → ℂ[X]) →ₗ[ℂ] ℂ :=
-    dotProductBilin ℂ ℂ (fun c : h_fin.toFinset ↦ countTerm True f 1 c) ∘ₗ
-      (lcoeff ℂ d).compLeft h_fin.toFinset ∘ₗ mulLeft ℂ fun c ↦ lagrange (P c) (μ c)
-  have h_card (c : h_fin.toFinset) (σ : E →+* ℂ) :
-      (lieRoots (P c) (numberedRoots (Φ v₀) (P c) (μ c)) σ).card = a := by
-    simp [P, lieRoots, card_roots_eq_natDegree]
-  have h_degree (σ : E →+* ℂ) :
-      (q σ).totalDegree ≤ Fintype.card (Fin (∑ τ, (q τ).totalDegree + 1)) := by
-    simp [sum_eq_add_sum_subtype_ne _ σ, add_assoc]
-  change L (fun c ↦ ∏ σ, rootCoeffEval
-    (lieRoots (P c) (numberedRoots (Φ v₀) (P c) (μ c)) σ) (q σ)) = 0
-  exact map_prod_rootCoeffEval_eq_zero h_degree algebraicIndependent_embedding_two_mul h_card L
-    h_sum
+  simpa [h_trace, finsum_countTerm_eq_sum _ h_fin, w, lagrange, mul_div_assoc', ← sum_div,
+    h_mult] using finsum_countTerm_lagrange_mul_prod_eq_zero h_fin h_sum
 
 /-- `φ` is a definite form of level `𝔑` with coefficients in `ξ`, a test vector, and an
 eigenvector of the Hecke operators at the safe places with eigenvalues `θ`. -/
@@ -360,6 +381,44 @@ lemma New.Variety.rootCoeffEval_genericSchur_mul_det_zpow {a : ℕ} {r : Fin a �
   rw [← h_vandermonde, rootCoeffEval_genericSchur_mul_det, h_exponents, det_zpow_add h_ne,
     zpow_natCast]
 
+/-- Place-by-place factor of `New.Variety.mul_trace_weylRep_eq_prod_rootCoeffEval`: for odd `a`,
+nonzero tuples `r₁, r₂ : Fin a → ℂ`, and exponents `u : Fin a → ℤ`, the `m`-th power of
+`(∏ r₁) (∏ r₂)` times the alternant determinant in `(r₁ i.rev)⁻¹` (if `p`) or `r₂ i` (if `¬p`)
+equals the product of the two `rootCoeffEval` factors times the Vandermonde determinant. -/
+private lemma New.Variety.mul_det_alternant_eq_rootCoeffEval_mul_vandermonde {a : ℕ} [NeZero a]
+    (ha : Odd a) {p : Prop} [Decidable p] {r₁ r₂ : Fin a → ℂ} (hr₁ : ∀ i : Fin a, r₁ i ≠ 0)
+    (hr₂ : ∀ i : Fin a, r₂ i ≠ 0) {u : Fin a → ℤ} {q₁ q₂ : MvPolynomial (Fin a) ℤ}
+    {l₁ l₂ : Fin a → ℕ} {m : ℕ}
+    (hl_pos : p → ∀ j : Fin a, (l₁ j : ℤ) = m + (a - 1 - u j.rev))
+    (hq_pos : p → q₁ = genericSchur l₁) (hq_conj_pos : p → q₂ = (-.X 0) ^ m)
+    (hl_neg : ¬p → ∀ j : Fin a, (l₂ j : ℤ) = m + u j)
+    (hq_neg : ¬p → q₁ = (-.X 0) ^ m) (hq_conj_neg : ¬p → q₂ = genericSchur l₂) :
+    (univ.prod r₁ * univ.prod r₂) ^ m *
+        (of fun i j : Fin a ↦ (if p then (r₁ i.rev)⁻¹ else r₂ i) ^ u j).det =
+      rootCoeffEval (univ.val.map r₁) q₁ * rootCoeffEval (univ.val.map r₂) q₂ *
+        (vandermonde fun i : Fin a ↦ if p then (r₁ i.rev)⁻¹ else r₂ i).det := by
+  rw [show vandermonde (fun i : Fin a ↦ if p then (r₁ i.rev)⁻¹ else r₂ i) =
+      of fun i j : Fin a ↦ (if p then (r₁ i.rev)⁻¹ else r₂ i) ^ (j : ℤ) by simp [vandermonde]]
+  by_cases hv : p
+  · -- Both determinants in the inverted eigenvalues give the same factor `(∏ r) ^ (1 - a)`.
+    have h_bialternant : rootCoeffEval (univ.val.map r₁) (genericSchur l₁) *
+        (of fun i j : Fin a ↦ r₁ i ^ (j : ℤ)).det = univ.prod r₁ ^ m *
+        (of fun i j : Fin a ↦ r₁ i ^ (a - 1 - u j.rev)).det :=
+      rootCoeffEval_genericSchur_mul_det_zpow hr₁ (hl_pos hv)
+    have h_rev (j : Fin a) : (a - 1 - j.rev : ℤ) = j := by simp [Fin.val_rev]
+    simp only [hq_pos hv, hq_conj_pos hv, hv, ite_true, h_rev, map_pow, map_neg,
+      det_inv_rev_zpow hr₁, rootCoeffEval_X_zero_of_odd ha, neg_neg]
+    -- What is left is `h_bialternant` times the factors that the two sides share.
+    linear_combination -univ.prod r₂ ^ m * univ.prod r₁ ^ (1 - a : ℤ) * h_bialternant
+  · have h_bialternant :
+        rootCoeffEval (univ.val.map r₂) (genericSchur l₂) *
+        (of fun i j : Fin a ↦ r₂ i ^ (j : ℤ)).det = univ.prod r₂ ^ m *
+        (of fun i j : Fin a ↦ r₂ i ^ u j).det :=
+      rootCoeffEval_genericSchur_mul_det_zpow hr₂ (hl_neg hv)
+    simp only [hq_neg hv, hq_conj_neg hv, hv, ite_false, map_pow, map_neg,
+      rootCoeffEval_X_zero_of_odd ha, neg_neg]
+    linear_combination -univ.prod r₁ ^ m * h_bialternant
+
 open scoped Classical in
 /-- Weyl's character formula for a twist of `weylRep κ.1 κ.2`, for `a` odd. At the places `v` with
 `p v` the regular element `y` enters through `Φ v y⁻¹`, at the others through the transpose of
@@ -415,28 +474,9 @@ lemma New.Variety.mul_trace_weylRep_eq_prod_rootCoeffEval {E : Type} [Field E] [
   -- The other side is a product over the embeddings; they come in pairs `Φ v`, `star (Φ v)`.
   simp_rw [h_det, h_roots, prod_embeddings_eq_prod_pairs, ← prod_pow, ← prod_mul_distrib]
   refine prod_congr rfl fun v _ ↦ ?_
-  rw [show vandermonde (x v) = of fun i j : Fin a ↦ x v i ^ (j : ℤ) by simp [vandermonde]]
-  by_cases hv : p v
-  · -- Both determinants in the inverted eigenvalues give the same factor `(∏ r) ^ (1 - a)`.
-    have h_bialternant : rootCoeffEval (univ.val.map (r (Φ v))) (genericSchur (l (Φ v))) *
-        (of fun i j : Fin a ↦ r (Φ v) i ^ (j : ℤ)).det = univ.prod (r (Φ v)) ^ m *
-        (of fun i j : Fin a ↦ r (Φ v) i ^ (a - 1 - u v j.rev)).det :=
-      rootCoeffEval_genericSchur_mul_det_zpow (h_ne (Φ v)) (hl_pos v hv)
-    have h_rev (j : Fin a) : (a - 1 - j.rev : ℤ) = j := by simp [Fin.val_rev]
-    simp only [hq_pos v hv, hq_conj_pos v hv, x, hv, ite_true, Function.Embedding.coeFn_mk, h_rev,
-      map_pow, map_neg, det_inv_rev_zpow (h_ne (Φ v)), rootCoeffEval_X_zero_of_odd ha, neg_neg,
-      prod_mul_distrib]
-    -- What is left is `h_bialternant` times the factors that the two sides share.
-    linear_combination
-      -univ.prod (r (star (Φ v))) ^ m * univ.prod (r (Φ v)) ^ (1 - a : ℤ) * h_bialternant
-  · have h_bialternant :
-        rootCoeffEval (univ.val.map (r (star (Φ v)))) (genericSchur (l (star (Φ v)))) *
-        (of fun i j : Fin a ↦ r (star (Φ v)) i ^ (j : ℤ)).det = univ.prod (r (star (Φ v))) ^ m *
-        (of fun i j : Fin a ↦ r (star (Φ v)) i ^ u v j).det :=
-      rootCoeffEval_genericSchur_mul_det_zpow (h_ne (star (Φ v))) (hl_neg v hv)
-    simp only [hq_neg v hv, hq_conj_neg v hv, x, hv, ite_false, Function.Embedding.coeFn_mk,
-      map_pow, map_neg, rootCoeffEval_X_zero_of_odd ha, neg_neg, prod_mul_distrib]
-    linear_combination -univ.prod (r (Φ v)) ^ m * h_bialternant
+  simpa only [x, Function.Embedding.coeFn_mk, prod_mul_distrib] using
+    mul_det_alternant_eq_rootCoeffEval_mul_vandermonde ha (h_ne (Φ v)) (h_ne (star (Φ v)))
+      (hl_pos v) (hq_pos v) (hq_conj_pos v) (hl_neg v) (hq_neg v) (hq_conj_neg v)
 
 /-- In the representation `weylRep κ.1 κ.2` of weight `κ` (`New.weylRep`), a family whose component
 at `v` is the scalar `t ^ ε v` acts by a power of `t`: the exponent is the sum of the `ε v` times
@@ -451,22 +491,27 @@ lemma New.Variety.weylRep_of_scalar {E : Type} [Field E] [NumberField E] {a : �
   simp [weylRep, hg, schur_smul, Units.smul_def, smul_smul, ← zpow_natCast, ← _root_.zpow_mul,
     ← DiscreteSeries.zpow_sum_of_ne_zero ht, ← zpow_add₀ ht, mul_add, sum_add_distrib, mul_assoc]
 
+namespace New.Variety
+
+variable {d₀ : ℕ} [Fact (d₀ % 4 = 3)]
+
 open scoped Classical in
 /-- The complex embeddings of `QuadField d₀` are `s₀` and its conjugate. -/
-lemma New.Variety.pair_star_eq_univ {d₀ : ℕ} [Fact (d₀ % 4 = 3)] (s₀ : QuadField d₀ →+* ℂ) :
+lemma pair_star_eq_univ (s₀ : QuadField d₀ →+* ℂ) :
     ({star s₀, s₀} : Finset (QuadField d₀ →+* ℂ)) = univ := by
   exact eq_univ_of_card _ (by simp [Embeddings.card, finrank_eq_two])
 
-private lemma New.Variety.eq_star_or_eq {d₀ : ℕ} [Fact (d₀ % 4 = 3)] (s s₀ : QuadField d₀ →+* ℂ) :
+private lemma eq_star_or_eq (s s₀ : QuadField d₀ →+* ℂ) :
     s = star s₀ ∨ s = s₀ := by
-  classical
   simpa [← pair_star_eq_univ s₀] using mem_univ s
 
 /-- Exactly one of `s` and its conjugate is `s₀`. -/
-lemma New.Variety.conjugate_eq_iff_ne {d₀ : ℕ} [Fact (d₀ % 4 = 3)] (s s₀ : QuadField d₀ →+* ℂ) :
+lemma conjugate_eq_iff_ne (s s₀ : QuadField d₀ →+* ℂ) :
     ComplexEmbedding.conjugate s = s₀ ↔ s ≠ s₀ := by
   change star s = s₀ ↔ s ≠ s₀
   rcases eq_star_or_eq s s₀ with rfl | rfl <;> simp
+
+end New.Variety
 
 open scoped Classical in
 /-- An embedding of `E` restricts to `s₀` or to its conjugate. -/
@@ -479,32 +524,34 @@ lemma New.Variety.apply_eq_ite_comp_eq {E : Type} [Field E] {d₀ : ℕ} [Fact (
   · simp [h_star, h_ne]
   · simp [h_self]
 
+namespace New.Variety
+
+variable {E : Type} [Field E] [CMType E] {a : ℕ}
+
 open scoped Classical in
 /-- An extension to `GL (Fin a) E` of the embedding of the unitary group at the infinite places:
 `z` goes to `Φ v z` if `p v` holds, and to the inverse transpose of its conjugate if not. -/
-noncomputable def New.Variety.extendedEmbedding {E : Type} [Field E] [CMType E] {a : ℕ}
-    (p : InfinitePlace E → Prop) : GL (Fin a) E →* InfinitePlace E → GL (Fin a) ℂ :=
+noncomputable def extendedEmbedding (p : InfinitePlace E → Prop) :
+    GL (Fin a) E →* InfinitePlace E → GL (Fin a) ℂ :=
   MonoidHom.mk' (fun z v ↦ if p v then z.map (Φ v) else transposeGL (z⁻¹.map (star (Φ v))))
     (by simp +contextual [funext_iff, apply_ite, Units.ext_iff])
 
 /-- The matrices of weight `κ` along `extendedEmbedding p`, twisted by the `-m`-th power of the
 norm of the determinant. -/
-noncomputable def New.Variety.twistedWeylMatrix {E : Type} [Field E] [CMType E] {a : ℕ}
-    (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) :
+noncomputable def twistedWeylMatrix (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) :
     GL (Fin a) E →* Matrix (WeylIndex (Fin a) κ.1) (WeylIndex (Fin a) κ.1) ℂ where
   toFun z := (∏ σ : E →+* ℂ, σ z⁻¹.val.det) ^ m • weylRep κ.1 κ.2 (extendedEmbedding p z)
   map_one' := by simp
   map_mul' := by simp [prod_mul_distrib, smul_smul, mul_pow]
 
 /-- The representation given by the matrices `twistedWeylMatrix κ p m`. -/
-noncomputable def New.Variety.twistedWeylRep {E : Type} [Field E] [CMType E] {a : ℕ}
-    (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) :
+noncomputable def twistedWeylRep (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) :
     Representation ℂ (GL (Fin a) E) (WeylIndex (Fin a) κ.1 → ℂ) :=
   toLinAlgEquiv'.toMonoidHom.comp (twistedWeylMatrix κ p m)
 
 /-- For unitary `y`, `twistedWeylRep κ p m y` is the action of `ȳ` in weight `κ`. -/
-lemma New.Variety.weightRep_entryConj_eq_twistedWeylRep {E : Type} [Field E] [CMType E] {a : ℕ}
-    (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) (y : U (1 : Matrix (Fin a) (Fin a) E)) :
+lemma weightRep_entryConj_eq_twistedWeylRep (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ)
+    (y : U (1 : Matrix (Fin a) (Fin a) E)) :
     (stdSpace E (Fin a)).weightRep κ.1 κ.2 (entryConj y) = twistedWeylRep κ p m y.val := by
   -- The determinant has norm one, and both branches of the embedding at `v` are `Φ v y`; on the
   -- other side `entryConj` and `stdSpace_weightRep_apply` each conjugate the entries once.
@@ -526,8 +573,8 @@ representation `twistedWeylRep κ p m` of `GL_a(E)` given by the matrices `twist
 for the weight `κ`. Then there is one integer `A` such that, for every `x` in `(QuadField d₀)ˣ`, the
 scalar matrix `i(x̄)` acts by `s̄₀ x ^ (-A) * s₀ x ^ (-μ)`, where `μ` is `m * a` times the number of
 infinite places of `E`. -/
-lemma New.Variety.exists_twistedWeylRep_scalar {E : Type} [Field E] [CMType E] {a d₀ : ℕ}
-    [Fact (d₀ % 4 = 3)] (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E) (m : ℕ) :
+lemma exists_twistedWeylRep_scalar {d₀ : ℕ} [Fact (d₀ % 4 = 3)]
+    (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E) (m : ℕ) :
     ∃ A : ℤ, ∀ x : (QuadField d₀)ˣ,
       twistedWeylRep κ (fun v : InfinitePlace E ↦ (Φ v).comp i = s₀) m
           (GeneralLinearGroup.scalar (Fin a) (star (x.map i))) =
@@ -570,8 +617,8 @@ embedding of `QuadField d₀`. The representation `ξ` extends the weight `κ` t
 centre acts through the exponents `A`, with `A s₀ = μ`. The eigenvalues of the test eigenforms with
 coefficients in `ξ` occur in the weights `z + μ`, for `z` a jump of `κ` at an embedding over `s₀`
 (`New.Variety.OccursInWeight` with the parameter `N + 1`). -/
-structure New.Variety.IsCoefficientSystem {E : Type} [Field E] [CMType E] {a d₀ : ℕ}
-    [HasQuadSubfield d₀ E] (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E)
+structure IsCoefficientSystem {d₀ : ℕ} [HasQuadSubfield d₀ E]
+    (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E)
     (ξ : Representation ℂ (GL (Fin a) E) (WeylIndex (Fin a) κ.1 → ℂ)) (μ N : ℕ)
     (A : (QuadField d₀ →+* ℂ) → ℤ) : Prop where
   /-- The central exponent at `s₀` is `μ`. -/
@@ -599,15 +646,111 @@ open scoped Classical in
 `mul_trace_weylRep_eq_prod_rootCoeffEval`: the `m`-th power of the norm of `det y` times the trace
 of `weylRep κ.1 κ.2` at the family that is `Φ v y⁻¹` where `p v` holds and the transpose of the
 conjugate of `y` elsewhere. -/
-private lemma New.Variety.trace_twistedWeylRep_inv {E : Type} [Field E] [CMType E] {a : ℕ}
-    (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ) (y : GL (Fin a) E) :
+private lemma trace_twistedWeylRep_inv (κ : Weight E) (p : InfinitePlace E → Prop) (m : ℕ)
+    (y : GL (Fin a) E) :
     (twistedWeylRep κ p m y⁻¹).trace ℂ (WeylIndex (Fin a) κ.1 → ℂ) =
       (∏ σ : E →+* ℂ, σ y.val.det) ^ m *
         (weylRep κ.1 κ.2 fun v : InfinitePlace E ↦
           if p v then y⁻¹.map (Φ v) else transposeGL (y.map (star (Φ v)))).trace := by
-  change (Matrix.toLin' ((∏ σ : E →+* ℂ, σ y.val.det) ^ m • weylRep κ.1 κ.2 fun v ↦
+  change (Matrix.mulVecLin ((∏ σ : E →+* ℂ, σ y.val.det) ^ m • weylRep κ.1 κ.2 fun v ↦
     if p v then y⁻¹.map (Φ v) else transposeGL (y.map (star (Φ v))))).trace ℂ _ = _
-  rw [trace_toLin'_eq, trace_smul, smul_eq_mul]
+  rw [trace_mulVecLin_eq, trace_smul, smul_eq_mul]
+
+/-- The exponents in Weyl's character formula for weight `κ` at infinite place `v` and index
+`j : Fin a`. -/
+private noncomputable def weylFormulaExponents (κ : Weight E) (v : InfinitePlace E) (j : Fin a) :
+    ℤ :=
+  κ.2 v + ↑(diagramWeight (rankAt fun _ : InfinitePlace E ↦ Fin a) κ.1 (v, j.rev) + j)
+
+open scoped Classical in
+/-- The exponents for the eigenvalues at embedding `σ`, built from the Weyl-formula exponents
+`weylFormulaExponents κ`; adding a large `m` turns them into natural numbers. -/
+private noncomputable def weylEigenExponents (κ : Weight E) (σ : E →+* ℂ) (j : Fin a) : ℤ :=
+  if σ = Φ (.mk σ) then
+    a - 1 - weylFormulaExponents κ (.mk σ) j.rev
+  else
+    weylFormulaExponents κ (.mk σ) j
+
+/-- Adding a natural number `m` at least `|weylEigenExponents κ σ j|` turns the signed eigenvalue
+exponent into a natural number without changing its integer value. -/
+private lemma natCast_toNat_add_weylEigenExponents {κ : Weight E} {m : ℕ} {σ : E →+* ℂ} {j : Fin a}
+    (hm : (weylEigenExponents κ σ j).natAbs ≤ m) :
+    ((m + weylEigenExponents κ σ j).toNat : ℤ) = m + weylEigenExponents κ σ j :=
+  Int.toNat_of_nonneg (by omega)
+
+open scoped Classical in
+/-- The symmetric polynomial in the eigenvalues at embedding `σ` for `exists_isCoefficientSystem`:
+the shifted Schur polynomial when `σ` extends `s₀`, and `(-X 0) ^ m` otherwise. -/
+private noncomputable def coeffSystemPoly [NeZero a] {d₀ : ℕ}
+    (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E) (m : ℕ)
+    (σ : E →+* ℂ) : MvPolynomial (Fin a) ℤ :=
+  if σ.comp i = s₀ then
+    genericSchur fun j : Fin a ↦ (m + weylEigenExponents κ σ j).toNat
+  else
+    (-.X 0) ^ m
+
+open scoped Classical in
+/-- For odd `a` and `m` bounding `|weylEigenExponents κ σ j|`, the trace of
+`twistedWeylRep κ (fun v ↦ (Φ v).comp i = s₀) m` at `y⁻¹` for a separable `y` is the product over
+all complex embeddings `σ` of `rootCoeffEval (y.val.charpoly.map σ).roots (coeffSystemPoly ...)`. -/
+private lemma trace_twistedWeylRep_inv_eq_prod_rootCoeffEval [NeZero a] {d₀ : ℕ}
+    [HasQuadSubfield d₀ E] (ha : Odd a) (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ)
+    (κ : Weight E) {m : ℕ}
+    (hm : ∀ (σ : E →+* ℂ) (j : Fin a), (weylEigenExponents κ σ j).natAbs ≤ m)
+    {y : GL (Fin a) E} (hy : y.val.charpoly.Separable) :
+    (twistedWeylRep κ (fun v : InfinitePlace E ↦ (Φ v).comp i = s₀) m y⁻¹).trace ℂ
+        (WeylIndex (Fin a) κ.1 → ℂ) =
+      ∏ σ : E →+* ℂ,
+        rootCoeffEval (y.val.charpoly.map σ).roots (coeffSystemPoly (a := a) i s₀ κ m σ) := by
+  let l (σ : E →+* ℂ) (j : Fin a) : ℕ := (m + weylEigenExponents κ σ j).toNat
+  let p (v : InfinitePlace E) : Prop := (Φ v).comp i = s₀
+  -- The exponents and polynomials at `Φ v` and at its conjugate, as
+  -- `mul_trace_weylRep_eq_prod_rootCoeffEval` needs them.
+  have hl_pos (v : InfinitePlace E) (j : Fin a) :
+      (l (Φ v) j : ℤ) = m + (a - 1 - weylFormulaExponents κ v j.rev) := by
+    dsimp only [l]
+    rw [natCast_toNat_add_weylEigenExponents (hm _ _)]
+    simp [weylEigenExponents, -Fin.val_rev]
+  have hq_pos (v : InfinitePlace E) (hv : p v) :
+      coeffSystemPoly (a := a) i s₀ κ m (Φ v) = genericSchur (l (Φ v)) := by
+    simp [coeffSystemPoly, l, show (Φ v).comp i = s₀ from hv]
+  have hq_conj_pos (v : InfinitePlace E) (hv : p v) :
+      coeffSystemPoly (a := a) i s₀ κ m (star (Φ v)) = (-.X 0) ^ m := by
+    simp [coeffSystemPoly, show (Φ v).comp i = s₀ from hv]
+  have hl_neg (v : InfinitePlace E) (j : Fin a) :
+      (l (star (Φ v)) j : ℤ) = m + weylFormulaExponents κ v j := by
+    dsimp only [l]
+    rw [natCast_toNat_add_weylEigenExponents (hm _ _)]
+    simp [weylEigenExponents]
+  have hq_neg (v : InfinitePlace E) (hv : ¬p v) :
+      coeffSystemPoly (a := a) i s₀ κ m (Φ v) = (-.X 0) ^ m := by
+    simp [coeffSystemPoly, show ¬(Φ v).comp i = s₀ from hv]
+  have hq_conj_neg (v : InfinitePlace E) (hv : ¬p v) :
+      coeffSystemPoly (a := a) i s₀ κ m (star (Φ v)) = genericSchur (l (star (Φ v))) := by
+    simp [coeffSystemPoly, l, show ¬(Φ v).comp i = s₀ from hv, conjugate_eq_iff_ne]
+  rw [trace_twistedWeylRep_inv κ p m y]
+  exact mul_trace_weylRep_eq_prod_rootCoeffEval ha κ p (u := weylFormulaExponents κ) (l := l)
+    (fun _ _ ↦ rfl) (fun v _ ↦ hl_pos v) hq_pos hq_conj_pos (fun v _ ↦ hl_neg v) hq_neg
+    hq_conj_neg hy
+
+open scoped Classical in
+/-- Each jump `z` of `κ` at `σ`, shifted by `m * a * numInfPlaces E`, equals the natural weight
+`m * (a - 1 + a * (numInfPlaces E - 1)) + (m + weylEigenExponents κ σ j).toNat` for some `j`. -/
+private lemma exists_jump_add_eq_shifted_exponent (κ : Weight E) {m : ℕ}
+    (hm : ∀ (σ : E →+* ℂ) (j : Fin a), (weylEigenExponents κ σ j).natAbs ≤ m)
+    (σ : E →+* ℂ) {z : ℤ} (hz : z ∈ jumps κ a σ) :
+    ∃ j : Fin a, z + (m * a * Core.numInfPlaces E : ℕ) =
+      (m * (a - 1 + a * (Core.numInfPlaces E - 1)) +
+        (m + weylEigenExponents κ σ j).toNat : ℕ) := by
+  obtain ⟨n, hn, rfl⟩ := Multiset.mem_map.mp hz
+  let n' : Fin a := ⟨n, Multiset.mem_range.mp hn⟩
+  refine ⟨if σ = Φ (.mk σ) then n' else n'.rev, ?_⟩
+  rw [Nat.cast_add, natCast_toNat_add_weylEigenExponents (hm _ _)]
+  simp [weylEigenExponents, weylFormulaExponents, n', diagramWeight_apply, Fintype.card_pos]
+  -- What is left is index arithmetic with products of casts, which `omega` cannot expand;
+  -- `grind` closes it once the context is cleared, and does not finish with the whole context.
+  clear * - hn
+  grind
 
 /-- Let `a` be odd, `i` an embedding of the imaginary quadratic field `QuadField d₀` in `E` and `s₀`
 a complex embedding of `QuadField d₀`. A weight `κ` extends to a representation `ξ` of
@@ -618,64 +761,22 @@ directly and does not pass through automorphic representations of `GL_n`.
 
 In the literature the same occurrence follows from the description, due to Labesse and to
 Moeglin–Waldspurger, of automorphic representations of unitary groups via `GL_n`. -/
-lemma New.Variety.exists_isCoefficientSystem {E : Type} [Field E] [CMType E] {a d₀ : ℕ}
-    [HasQuadSubfield d₀ E] (ha : Odd a) (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ)
-    (κ : Weight E) :
+lemma exists_isCoefficientSystem {d₀ : ℕ} [HasQuadSubfield d₀ E] (ha : Odd a)
+    (i : QuadField d₀ →+* E) (s₀ : QuadField d₀ →+* ℂ) (κ : Weight E) :
     ∃ (ξ : Representation ℂ (GL (Fin a) E) (WeylIndex (Fin a) κ.1 → ℂ)) (μ N : ℕ)
       (A : (QuadField d₀ →+* ℂ) → ℤ), IsCoefficientSystem i s₀ κ ξ μ N A := by
   classical
   -- Twist the representation of weight `κ` so that its character is a product over all embeddings
-  -- `σ` of polynomials `q σ` in the eigenvalues: a Schur polynomial with natural exponents `l σ` if
-  -- `σ` extends `s₀`, and `det ^ m` if not. Then `occursInWeight_of_isTestEigenform` applies.
-  have ha_ne : NeZero a := NeZero.of_pos ha.pos
-  -- `u v` are the exponents in Weyl's formula, `k σ` the exponents for the eigenvalues at `σ`;
-  -- adding a large `m` turns them into natural numbers `l σ`.
-  let u (v : InfinitePlace E) (j : Fin a) : ℤ :=
-    κ.2 v + ↑(diagramWeight (rankAt fun _ : InfinitePlace E ↦ Fin a) κ.1 (v, j.rev) + j)
-  let k (σ : E →+* ℂ) (j : Fin a) : ℤ :=
-    if σ = Φ (.mk σ) then a - 1 - u (.mk σ) j.rev else u (.mk σ) j
-  obtain ⟨m, hm_bound⟩ := Finite.exists_le (Int.natAbs ∘ k.uncurry)
-  let l (σ : E →+* ℂ) (j : Fin a) : ℕ := (m + k σ j).toNat
-  have hl (σ : E →+* ℂ) (j : Fin a) : (l σ j : ℤ) = m + k σ j := by
-    have h_abs : (k σ j).natAbs ≤ m := hm_bound (σ, j)
-    exact Int.toNat_of_nonneg (by omega)
+  -- `σ` of `coeffSystemPoly i s₀ κ m σ`, then apply `occursInWeight_of_isTestEigenform`.
+  have : NeZero a := NeZero.of_pos ha.pos
+  obtain ⟨m, hm_bound⟩ := Finite.exists_le (Int.natAbs ∘ (weylEigenExponents (a := a) κ).uncurry)
+  have hm (σ : E →+* ℂ) (j : Fin a) : (weylEigenExponents κ σ j).natAbs ≤ m := hm_bound (σ, j)
   let p (v : InfinitePlace E) : Prop := (Φ v).comp i = s₀
-  let q (σ : E →+* ℂ) : MvPolynomial (Fin a) ℤ :=
-    if σ.comp i = s₀ then genericSchur (l σ) else (-.X 0) ^ m
   let ξ : Representation ℂ (GL (Fin a) E) (WeylIndex (Fin a) κ.1 → ℂ) := twistedWeylRep κ p m
-  -- The exponents and polynomials at `Φ v` and at its conjugate, as
-  -- `mul_trace_weylRep_eq_prod_rootCoeffEval` needs them.
-  have hl_pos (v : InfinitePlace E) (j : Fin a) :
-      (l (Φ v) j : ℤ) = m + (a - 1 - u v j.rev) := by simp [hl, k]
-  have hq_conj_pos (v : InfinitePlace E) (hv : p v) : q (star (Φ v)) = (-.X 0) ^ m := by
-    simp [q, show (Φ v).comp i = s₀ from hv]
-  have hl_neg (v : InfinitePlace E) (j : Fin a) :
-      (l (star (Φ v)) j : ℤ) = m + u v j := by simp [hl, k]
-  have hq_conj_neg (v : InfinitePlace E) (hv : ¬p v) :
-      q (star (Φ v)) = genericSchur (l (star (Φ v))) := by
-    simp [q, show ¬(Φ v).comp i = s₀ from hv, conjugate_eq_iff_ne]
-  have h_char (y : GL (Fin a) E) (hy : y.val.charpoly.Separable) :
-      (ξ y⁻¹).trace ℂ (WeylIndex (Fin a) κ.1 → ℂ) =
-        ∏ σ, rootCoeffEval (y.val.charpoly.map σ).roots (q σ) := by
-    rw [trace_twistedWeylRep_inv κ p m y]
-    exact mul_trace_weylRep_eq_prod_rootCoeffEval ha κ p (u := u) (l := l) (fun _ _ ↦ rfl)
-      (fun v _ ↦ hl_pos v) (fun _ hv ↦ ite_eq_left hv) hq_conj_pos
-      (fun v _ ↦ hl_neg v) (fun _ hv ↦ ite_eq_right hv) hq_conj_neg hy
   let μ : ℕ := m * a * Core.numInfPlaces E
   obtain ⟨A, h_scalar⟩ := exists_twistedWeylRep_scalar (a := a) i s₀ κ m
-  -- Each jump at `σ` is some `k σ j = l σ j - m`, so adding `μ` gives the weight in
-  -- `occursInWeight_of_isTestEigenform`.
-  have h_jump (σ : E →+* ℂ) : ∀ z ∈ jumps κ a σ, ∃ j : Fin a,
-      z + μ = (m * (a - 1 + a * (Core.numInfPlaces E - 1)) + l σ j : ℕ) := by
-    refine Multiset.forall_mem_map_iff.mpr fun n hn ↦ ?_
-    let n' : Fin a := ⟨n, Multiset.mem_range.mp hn⟩
-    refine ⟨if σ = Φ (.mk σ) then n' else n'.rev, ?_⟩
-    simp [hl, k, u, μ, n', diagramWeight_apply, Fintype.card_pos]
-    -- What is left is index arithmetic with products of casts, which `omega` cannot expand;
-    -- `grind` closes it once the context is cleared, and does not finish with the whole context.
-    clear * - hn
-    grind
-  refine ⟨ξ, μ, ∑ σ, (q σ).totalDegree, fun s ↦ if s = s₀ then μ else A,
+  refine ⟨ξ, μ, ∑ σ, (coeffSystemPoly (a := a) i s₀ κ m σ).totalDegree,
+    fun s ↦ if s = s₀ then μ else A,
     { exponent_self := ite_eq_left rfl
       weightRep_entryConj := weightRep_entryConj_eq_twistedWeylRep κ _ m
       map_scalar := fun x ↦ ?_
@@ -683,12 +784,15 @@ lemma New.Variety.exists_isCoefficientSystem {E : Type} [Field E] [CMType E] {a 
       occursInWeight := fun hσ z hz ↦ ?_ }⟩
   · rw [h_scalar, ← pair_star_eq_univ s₀]
     simp [μ, mul_comm]
-  · obtain ⟨j, hj⟩ := h_jump _ z hz
+  · obtain ⟨j, hj⟩ := exists_jump_add_eq_shifted_exponent κ hm _ hz
     omega
-  · obtain ⟨j, hj⟩ := h_jump _ z hz
+  · obtain ⟨j, hj⟩ := exists_jump_add_eq_shifted_exponent κ hm _ hz
     rintro Ψ rfl hΨ 𝔑 hN φ θ h_form
     rw [hj, Int.toNat_natCast]
-    refine occursInWeight_of_isTestEigenform ha h_char (ite_eq_left hσ) (ite_eq_right ?_)
-      (fun v hv ↦ ite_eq_right (hΨ v hv)) hN
-      h_form j
-    simpa [conjugate_eq_iff_ne] using hσ
+    refine occursInWeight_of_isTestEigenform ha
+      (fun y hy ↦ trace_twistedWeylRep_inv_eq_prod_rootCoeffEval ha i s₀ κ hm hy)
+      (by rw [coeffSystemPoly, ite_eq_left hσ])
+      (by rw [coeffSystemPoly, ite_eq_right (by simpa [conjugate_eq_iff_ne] using hσ)])
+      (fun v hv ↦ by rw [coeffSystemPoly, ite_eq_right (hΨ v hv)]) hN h_form j
+
+end New.Variety

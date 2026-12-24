@@ -1,6 +1,6 @@
 module
 
-import Mathlib.Data.Finset.Slice
+import TauCeti.RepresentationTheory.DiscreteSeries.CenterSystem
 public import Lib.DiscreteSeries.Theta.BlockRule
 
 /-!
@@ -37,6 +37,7 @@ Notions from other files:
 namespace New
 
 open Fintype Finset
+open TauCeti.DiscreteSeries (CenterSystem centeredBlock)
 
 /-- A stem and a finite set of centres at one place. Each centre has a value, a length and a kind,
 down or up. The entries of the stem are doubled; the values of the centres are not. -/
@@ -118,93 +119,106 @@ lemma IsSeparated.subset {ι : Type} {X : CentreSystem ι} {h : ℕ} (hX : X.IsS
   stem_far c hc := hX.stem_far c (hC hc)
   block_far c hc c' hc' := hX.block_far c (hC hc) c' (hC hc')
 
+variable {ι : Type} [DecidableEq ι] (X : CentreSystem ι) {B : Finset ι} {h : ℕ}
+
+/-- Restrict to the finite type of centres of `X`. The ambient index type can be infinite. -/
+private def finiteSystem : CenterSystem X.centres where
+  stem := X.stem
+  center c := X.center c
+  length c := X.length c
+  kind c := if X.isUp c then .up else .down
+
+private def selected (B : Finset ι) : Finset X.centres :=
+  B.subtype (· ∈ X.centres)
+
+private theorem selected_map (hB : B ⊆ X.centres) :
+    (X.selected B).map (Function.Embedding.subtype _) = B :=
+  Finset.subtype_map_of_mem fun _ hx ↦ hB hx
+
+private theorem selected_entries (hB : B ⊆ X.centres) :
+    X.finiteSystem.entries (X.selected B) = X.entries B := by
+  conv_rhs => rw [← X.selected_map hB]
+  ext y
+  simp [CenterSystem.mem_entries, entries, block, finiteSystem]
+
+private theorem selected_rank (hB : B ⊆ X.centres) :
+    X.finiteSystem.rank (X.selected B) = X.rank B := by
+  conv_rhs => rw [← X.selected_map hB]
+  simp [CenterSystem.rank_def, rank, finiteSystem]
+
+private theorem selected_lowering (hB : B ⊆ X.centres) :
+    (X.finiteSystem.lowering (X.selected B) : ℤ) = X.lowering B := by
+  conv_rhs => rw [← X.selected_map hB]
+  simp only [CenterSystem.lowering_eq_mod_two, finiteSystem, lowering, card_map, ← Nat.odd_mul]
+  split_ifs with h <;> simp only [Nat.odd_iff] at h <;> omega
+
+omit [DecidableEq ι] in
+private theorem selected_flips (c : X.centres) (y : ℤ) :
+    X.finiteSystem.Flips c y ↔ X.CountsFor c y := by
+  cases hc : X.isUp c <;> simp [CenterSystem.flips_iff, finiteSystem, CountsFor, hc]
+
+private theorem selected_sign (B : Finset ι) (y : ℤ) :
+    X.finiteSystem.sign (X.selected B) y = X.sign B y := by
+  classical
+  have eq_sets : ((X.selected B)ᶜ.filter fun c ↦ X.finiteSystem.Flips c y).map
+      (Function.Embedding.subtype _) = {c ∈ X.centres \ B | X.CountsFor c y} := by
+    ext c
+    simp [X.selected_flips, selected, and_comm, and_assoc]
+  rw [CenterSystem.sign_def, sign, ← eq_sets, Finset.card_map]
+
+omit [DecidableEq ι] in
+/-- Restricting a separated `CentreSystem` `X` on `ℕ ⊕ ℕ` to its `Finset` `X.finiteSystem`
+preserves separation: the parity condition follows from `X.length_mod_two` at each centre, and
+distinctness of block indices lifts cleanly to `ℕ ⊕ ℕ`. -/
+private theorem finite_separated (hX : X.IsSeparated h) : X.finiteSystem.IsSeparated h where
+  even_length_add_card c := by
+    have hpar := hX.length_mod_two c c.property
+    change Even (X.length c + #X.stem)
+    rw [Nat.even_iff]
+    omega
+  odd_add_card := hX.odd_add_card
+  le_abs_sub_of_mem_stem c := hX.stem_far c c.property
+  le_abs_sub_of_mem_centeredBlock c d hcd :=
+    hX.block_far c c.property d d.property (fun eq ↦ hcd (Subtype.ext eq.symm))
+
+private theorem selected_insert (B : Finset ι) {c : ι} (hc : c ∈ X.centres) :
+    X.selected (insert c B) = insert ⟨c, hc⟩ (X.selected B) := by
+  ext x
+  simp [selected, Subtype.ext_iff]
+
+private theorem finite_param {n : Type} [Fintype n] {s : n → ℤˣ} {σ : ℤˣ} {l : HCParam s}
+    (hB : B ⊆ X.centres) (hl : X.IsParam B σ l) :
+    X.finiteSystem.IsParam (X.selected B) σ s l where
+  card_eq := hl.card_eq.trans (X.selected_rank hB).symm
+  image_eq := by simpa only [X.selected_lowering hB, X.selected_entries hB] using hl.image_eq
+  sign_eq i := by simpa only [X.selected_lowering hB, X.selected_sign] using hl.sign_eq i
+
 variable {ι : Type} [DecidableEq ι] {X : CentreSystem ι} {h : ℕ} {B : Finset ι} {c : ι} {y : ℤ}
 
+/-- Inserting a centre `c` into `B` adjoins `X.block c` to the entries `X.entries B`. -/
 lemma entries_insert : X.entries (insert c B) = X.entries B ∪ X.block c := by
   rw [entries, entries, biUnion_insert, union_comm (X.block c), union_assoc]
-
-lemma rank_insert (hcB : c ∉ B) : X.rank (insert c B) = X.rank B + X.length c := by
-  rw [rank, rank, sum_insert hcB, add_comm (X.length c), add_assoc]
 
 /-- Inserting the block of a centre c outside B changes the sign of the doubled entry y exactly if
 c counts for y (it is down and above y/2, or up and below y/2). -/
 lemma sign_eq_ite_sign_insert (hc : c ∈ X.centres) (hcB : c ∉ B) :
     X.sign B y = if X.CountsFor c y then -X.sign (insert c B) y else X.sign (insert c B) y := by
-  have h_missing : X.centres \ B = insert c (X.centres \ insert c B) := by
-    rw [sdiff_insert, insert_erase (mem_sdiff.2 ⟨hc, hcB⟩)]
-  rw [sign, sign, h_missing, filter_insert]
-  split_ifs
-  · rw [card_insert_of_notMem (by simp), pow_succ, mul_neg_one]
-  · rfl
-
-omit [DecidableEq ι] in
-/-- In a system with separation h, a centre c outside B is at a distance of at least (h + l_c)/2
-from every entry y/2 of λ⁺_B (the stem and the blocks of the centres in B). -/
-lemma IsSeparated.add_length_le_abs_sub_two_mul_centre (hX : X.IsSeparated h) (hB : B ⊆ X.centres)
-    (hc : c ∈ X.centres) (hcB : c ∉ B) (hy : y ∈ X.entries B) :
-    (h + X.length c : ℤ) ≤ |y - 2 * X.center c| := by
-  obtain hy_stem | hy_blocks := mem_union.1 hy
-  · exact hX.stem_far c hc y hy_stem
-  · obtain ⟨c', hc'B, hy_block⟩ := mem_biUnion.1 hy_blocks
-    exact hX.block_far c hc c' (hB hc'B) (ne_of_mem_of_not_mem hc'B hcB) y hy_block
-
-omit [DecidableEq ι] in
-/-- In a separated system the block of a centre c outside B is disjoint from the entries of
-λ⁺_B. -/
-lemma IsSeparated.disjoint_entries_block (hX : X.IsSeparated h) (hB : B ⊆ X.centres)
-    (hc : c ∈ X.centres) (hcB : c ∉ B) : Disjoint (X.entries B) (X.block c) := by
-  refine disjoint_left.2 fun y hy_entries hy_block ↦ ?_
-  have h_far : (h + X.length c : ℤ) ≤ |y - 2 * X.center c| :=
-    hX.add_length_le_abs_sub_two_mul_centre hB hc hcB hy_entries
-  have h_near := (mem_centeredBlock_iff_abs_lt_and_odd.1 hy_block).1
-  omega
-
-omit [DecidableEq ι] in
-/-- In a separated system the stem and the blocks of the centres in B are pairwise disjoint, so the
-number of entries of λ⁺_B is the rank n_B, the sum of the lengths of the stem and the blocks. -/
-lemma IsSeparated.card_entries (hX : X.IsSeparated h) (hB : B ⊆ X.centres) :
-    #(X.entries B) = X.rank B := by
-  classical
-  induction B using Finset.induction_on with
-  | empty => simp [entries, rank]
-  | insert c B hcB ih =>
-    obtain ⟨hc, hB⟩ := insert_subset_iff.1 hB
-    rw [entries_insert, card_union_of_disjoint (hX.disjoint_entries_block hB hc hcB), ih hB,
-      rank_insert hcB, block, card_centeredBlock]
-
-omit [DecidableEq ι] in
-/-- In a separated system every doubled entry y of λ⁺_B (the stem and the blocks of the centres
-in B) has the parity opposite to that of the length of the stem. -/
-lemma IsSeparated.odd_add_card_of_mem_entries (hX : X.IsSeparated h) (hB : B ⊆ X.centres)
-    (hy : y ∈ X.entries B) : Odd (y + #X.stem) := by
-  obtain hy_stem | hy_blocks : y ∈ X.stem ∨ y ∈ B.biUnion X.block := mem_union.1 hy
-  · exact hX.odd_add_card y hy_stem
-  · obtain ⟨c, hcB, hy_block⟩ : ∃ c ∈ B, y ∈ X.block c := mem_biUnion.1 hy_blocks
-    have h_odd := (mem_centeredBlock_iff_abs_lt_and_odd.1 hy_block).2
-    have h_length : X.length c % 2 = #X.stem % 2 := hX.length_mod_two c (hB hcB)
-    grind
-
-omit [DecidableEq ι] in
-/-- In a separated system the residue mod 2 of the rank n_B is that of the length of the stem minus
-the lowering (1 if the length of the stem and #B are odd, 0 otherwise). -/
-lemma IsSeparated.rank_mod_two (hX : X.IsSeparated h) (hB : B ⊆ X.centres) :
-    (X.rank B : ℤ) % 2 = #X.stem % 2 - X.lowering B := by
-  classical
-  induction B using Finset.induction_on with
-  | empty => simp [rank, lowering]
-  | insert c B hcB ih =>
-    obtain ⟨hc, hB⟩ := insert_subset_iff.1 hB
-    have h_length : X.length c % 2 = #X.stem % 2 := hX.length_mod_two c hc
-    rw [rank_insert hcB]
-    grind [lowering]
+  have hnot : (⟨c, hc⟩ : X.centres) ∉ X.selected B := by simpa [selected] using hcB
+  by_cases h : X.CountsFor c y <;>
+    simp [← X.selected_sign, X.selected_insert B hc, CenterSystem.sign_insert hnot,
+      X.selected_flips, h]
 
 variable {n n' : Type} [Fintype n] [Fintype n'] {s : n → ℤˣ} {t : n' → ℤˣ}
   {l : HCParam s} {l' : HCParam t} {σ : ℤˣ}
 
-/-- If l lists 2λ_B, each of its entries becomes an entry of 2λ⁺_B when the lowering is added. -/
-lemma IsParam.add_lowering_mem (hl : X.IsParam B σ l) (x : n) :
-    l x + X.lowering B ∈ X.entries B := by
-  simp [← hl.image_eq]
+/-- The finite system read off the selected centres sees the list of `insert c B` as that of the
+selected centres of `B` with `c` adjoined: `finite_param` for `insert c B`, with the selection of
+`insert c B` rewritten by `selected_insert`. -/
+private theorem finite_param_insert (hB : B ⊆ X.centres) (hc : c ∈ X.centres)
+    (hl' : X.IsParam (insert c B) σ l') :
+    X.finiteSystem.IsParam (insert ⟨c, hc⟩ (X.selected B)) σ t l' := by
+  have h := X.finite_param (insert_subset hc hB) hl'
+  rwa [X.selected_insert B hc] at h
 
 /-- If l lists 2λ_B on the space with signs s and common sign σ, then it lists 2λ_B on the opposite
 space, with signs −s and common sign −σ (`toHCParam (-s) l` is l, read for the signs −s). -/
@@ -213,82 +227,14 @@ lemma IsParam.neg_signs (hl : X.IsParam B σ l) : X.IsParam B (-σ) (toHCParam (
   image_eq := hl.image_eq
   sign_eq x := by rw [Pi.neg_apply, hl.sign_eq, neg_mul]
 
-/-- If l lists 2λ_B and the coordinates x, x' have different signs, then some centre outside B
-counts for exactly one of the two corresponding entries of 2λ⁺_B. -/
-lemma IsParam.exists_not_countsFor_iff_of_sign_ne (hl : X.IsParam B σ l) {x x' : n}
-    (h_sign_ne : s x ≠ s x') :
-    ∃ c ∈ X.centres \ B,
-      ¬(X.CountsFor c (l x + X.lowering B) ↔ X.CountsFor c (l x' + X.lowering B)) := by
-  by_contra! h_same
-  apply h_sign_ne
-  rw [hl.sign_eq, hl.sign_eq, sign, sign, filter_congr h_same]
-
 /-- Let X be a system with separation h and B a set of its centres. Let l list 2λ_B on a space of
 rank n: λ_B consists of the stem and the blocks of the centres in B, lowered by ½ or 0, and the
 sign of a coordinate is σ times −1 to the number of centres outside B that count for its entry.
 Then l has gap h: its entries are distinct and congruent to n − 1 mod 2, and the entries of λ_B at
 coordinates of opposite signs are at least h apart. -/
 theorem IsParam.hasGap (hl : X.IsParam B σ l) (hX : X.IsSeparated h) (hB : B ⊆ X.centres) :
-    l.HasGap h where
-  injective := by
-    have h_inj : Set.InjOn (fun x : n ↦ l x + X.lowering B) (univ : Finset n) := by
-      rw [← card_image_iff, hl.image_eq, hX.card_entries hB, card_univ, hl.card_eq]
-    exact fun x x' hx ↦ h_inj (mem_univ x) (mem_univ x') (by simp [hx])
-  parity x := by
-    have h_entry : Odd (l x + X.lowering B + #X.stem) :=
-      hX.odd_add_card_of_mem_entries hB (hl.add_lowering_mem x)
-    have h_rank : (X.rank B : ℤ) % 2 = #X.stem % 2 - X.lowering B := hX.rank_mod_two hB
-    rw [hl.card_eq]
-    grind
-  gap x x' h_sign_ne := by
-    obtain ⟨c, hc_mem, h_sep⟩ : ∃ c ∈ X.centres \ B,
-        ¬(X.CountsFor c (l x + X.lowering B) ↔ X.CountsFor c (l x' + X.lowering B)) :=
-      hl.exists_not_countsFor_iff_of_sign_ne h_sign_ne
-    obtain ⟨hc, hcB⟩ := mem_sdiff.1 hc_mem
-    have h_far (z : n) : (h + X.length c : ℤ) ≤ |l z + X.lowering B - 2 * X.center c| :=
-      hX.add_length_le_abs_sub_two_mul_centre hB hc hcB (hl.add_lowering_mem z)
-    -- The two entries lie on opposite sides of c, and both are far from it.
-    grind [CountsFor, h_far x, h_far x']
-
-/-- In a separated system let c be a centre outside B, and B' = B ∪ {c}. The lowering of either set
-is the rank of the other mod 2: that for B is n_B' mod 2, and that for B' is n_B mod 2. So raising
-a parameter by ½ if the other space has odd rank undoes the lowering. -/
-lemma IsSeparated.lowering_eq_rank_emod_two (hX : X.IsSeparated h) (hB : B ⊆ X.centres)
-    (hc : c ∈ X.centres) (hcB : c ∉ B) :
-    X.lowering B = (X.rank (insert c B) : ℤ) % 2 ∧
-      X.lowering (insert c B) = (X.rank B : ℤ) % 2 := by
-  have h_rank : (X.rank B : ℤ) % 2 = #X.stem % 2 - X.lowering B := hX.rank_mod_two hB
-  have h_rank' : (X.rank (insert c B) : ℤ) % 2 = #X.stem % 2 - X.lowering (insert c B) :=
-    hX.rank_mod_two (insert_subset hc hB)
-  grind [lowering]
-
-/-- If l lists 2λ_B and l' lists 2λ_B', for a centre c outside B and B' = B ∪ {c}, then the rank of
-the space of l is at most that of the space of l'. -/
-lemma IsParam.card_le_card_insert (hl : X.IsParam B σ l) (hl' : X.IsParam (insert c B) σ l')
-    (hcB : c ∉ B) : card n ≤ card n' := by
-  simp [hl.card_eq, hl'.card_eq, rank_insert hcB]
-
-/-- Let l and l' list 2λ_B and 2λ_B' (`X.IsParam`, common sign `σ`) with coordinate signs `s` and
-`t`. Here X is separated with bound h (`X.IsSeparated h`), and B' = B ∪ {c} for a centre
-c ∈ `X.centres` outside B ⊆ `X.centres`. Raise each entry of l by `card n'` % 2 and each entry of l'
-by `card n` % 2. Then the raised entries of l' are those of l together with
-`centeredBlock (X.center c) (card n' - card n)`. Take coordinates x of l and r of l' with equal
-raised entries. Then `s x ≠ t r` exactly if `X.CountsFor c` holds for that entry. -/
-lemma IsParam.image_eq_union_and_sign_ne_iff (hl : X.IsParam B σ l)
-    (hl' : X.IsParam (insert c B) σ l') (hX : X.IsSeparated h) (hB : B ⊆ X.centres)
-    (hc : c ∈ X.centres) (hcB : c ∉ B) :
-    univ.image (fun r : n' ↦ l' r + (card n : ℤ) % 2) =
-        univ.image (fun x : n ↦ l x + (card n' : ℤ) % 2) ∪
-          centeredBlock (X.center c) (card n' - card n) ∧
-      ∀ (x : n) (r : n'), l x + (card n' : ℤ) % 2 = l' r + (card n : ℤ) % 2 →
-        (s x ≠ t r ↔ X.CountsFor c (l x + (card n' : ℤ) % 2)) := by
-  obtain ⟨h_low, h_low'⟩ : X.lowering B = (X.rank (insert c B) : ℤ) % 2 ∧
-      X.lowering (insert c B) = (X.rank B : ℤ) % 2 := hX.lowering_eq_rank_emod_two hB hc hcB
-  rw [hl.card_eq, hl'.card_eq, ← h_low, ← h_low']
-  refine ⟨?_, fun x r h_eq ↦ ?_⟩
-  · rw [hl.image_eq, hl'.image_eq, rank_insert hcB, Nat.add_sub_cancel_left, entries_insert, block]
-  · rw [hl.sign_eq, hl'.sign_eq, ← h_eq, sign_eq_ite_sign_insert hc hcB]
-    split_ifs with h_counts <;> simp [h_counts]
+    l.HasGap h :=
+  hasGap_iff_tauCeti.2 ((X.finite_param hB hl).hasGap (X.finite_separated hX))
 
 /-- Let X be separated with bound h (`IsSeparated h`), B ⊆ `X.centres`, c a centre outside B with
 `X.isUp c = false`, B' = B ∪ {c}. Let l list 2λ_B and l' list 2λ_B' for one sign σ on spaces of
@@ -300,13 +246,13 @@ theorem IsParam.isBlockRule_insert_of_down {B' : Finset ι} (hl : X.IsParam B σ
     (hB : B ⊆ X.centres) (hc : c ∈ X.centres) (hcB : c ∉ B)
     (h_gap : 500 * (card n + card n') ^ 3 ≤ h) (h_down : X.isUp c = false) :
     IsBlockRule (X.center c + (card n : ℤ) / 2) (X.center c + (card n' : ℤ) / 2) l l' := by
-  subst h_insert
-  obtain ⟨h_entries, h_signs⟩ := hl.image_eq_union_and_sign_ne_iff hl' hX hB hc hcB
-  rw [isBlockRule_iff_of_character (hl.card_le_card_insert hl' hcB) rfl rfl]
-  refine ⟨(hl.hasGap hX hB).mono h_gap, (hl'.hasGap hX (insert_subset hc hB)).mono h_gap,
-    h_entries, fun x r h_eq ↦ ?_⟩
-  -- For a down centre, c counts for the entries below it.
-  simp [h_signs x r h_eq, CountsFor, h_down]
+  subst B'
+  have hnext := X.finite_param_insert hB hc hl'
+  apply isBlockRule_iff_tauCeti.2
+  simpa only [finiteSystem, Int.natCast_ediv, Nat.cast_ofNat, Nat.cast_add, Nat.cast_one] using
+    CenterSystem.IsParam.isBlockRule_insert (X.finite_separated hX)
+      (c := ⟨c, hc⟩) (by simpa [selected] using hcB) (by simp [finiteSystem, h_down])
+      h_gap (X.finite_param hB hl) hnext
 
 /-- Let X have separation h, let B be a set of its centres, c a centre outside B that is up, B' = B
 ∪ {c}. Let l list 2λ_B and l' list 2λ_B' for one sign σ on spaces of ranks n, n', where λ_B is the
@@ -320,22 +266,13 @@ theorem IsParam.isBlockRule_neg_insert_of_up {B' : Finset ι} (hl : X.IsParam B 
     (h_gap : 500 * (card n + card n') ^ 3 ≤ h) (h_up : X.isUp c = true) :
     IsBlockRule (-X.center c + ((card n : ℤ) + 1) / 2) (-X.center c + ((card n' : ℤ) + 1) / 2)
       (-l) (-l') := by
-  subst h_insert
-  obtain ⟨h_entries, h_signs⟩ := hl.image_eq_union_and_sign_ne_iff hl' hX hB hc hcB
-  rw [isBlockRule_iff_of_character_conj (hl.card_le_card_insert hl' hcB) rfl rfl]
-  refine ⟨((hl.hasGap hX hB).mono h_gap).neg,
-    ((hl'.hasGap hX (insert_subset hc hB)).mono h_gap).neg, ?_, fun x r h_eq ↦ ?_⟩
-  · have h_neg : (univ.image fun r : n' ↦ l' r + (card n : ℤ) % 2).image Neg.neg =
-        (univ.image fun x : n ↦ l x + (card n' : ℤ) % 2).image Neg.neg ∪
-          centeredBlock (-X.center c) (card n' - card n) := by
-      rw [h_entries, image_union, image_neg_centeredBlock]
-    simpa only [image_image, Function.comp_def, neg_add, sub_eq_add_neg, Pi.neg_apply,
-      centeredBlock] using h_neg
-  · change -l x - (card n' : ℤ) % 2 = -l' r - (card n : ℤ) % 2 at h_eq
-    change s x ≠ t r ↔ -l x - (card n' : ℤ) % 2 < 2 * -X.center c
-    -- For an up centre, c counts for the entries above it.
-    simp only [h_signs x r (by omega), CountsFor, h_up, ite_eq_left]
-    omega
+  subst B'
+  have hnext := X.finite_param_insert hB hc hl'
+  apply isBlockRule_iff_tauCeti.2
+  simpa only [finiteSystem, Int.natCast_ediv, Nat.cast_ofNat, Nat.cast_add, Nat.cast_one] using
+    CenterSystem.IsParam.isBlockRule_neg_insert (X.finite_separated hX)
+      (c := ⟨c, hc⟩) (by simpa [selected] using hcB) (by simp [finiteSystem, h_up])
+      h_gap (X.finite_param hB hl) hnext
 
 end CentreSystem
 

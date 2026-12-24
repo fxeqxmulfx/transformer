@@ -2,6 +2,7 @@ module
 
 public import TauCeti.LinearAlgebra.Matrix.Rank
 import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.SubspaceOrbit
+import TauCeti.RingTheory.DedekindDomain.AdicValuation.Completion
 import Mathlib.LinearAlgebra.Matrix.Module
 import Mathlib.RingTheory.Coalgebra.IsFrobenius
 import Mathlib.RingTheory.Etale.Weakly
@@ -111,15 +112,8 @@ lemma mem_localCongruence {m : ℕ} :
 
 /-- The congruence subgroups `New.localCongruence` n w m are open in GL_n(E_w). -/
 lemma isOpen_localCongruence {m : ℕ} : (localCongruence n w m).IsOpen := by
-  refine isOpen_congruenceGL (isOpen_integer _) ?_
-  -- The level is the closed ball of radius `v (ϖ ^ (m + 1))`, which is open.
-  have h_ball : ((v (R := LocField w)).leSubmodule (exp (-(m.succ : ℤ))) : Set (LocField w)) =
-      {x | v.restrict x ≤ v.restrict ((uniformizer w ^ m.succ : (LocField w)ˣ) : LocField w)} := by
-    ext x
-    rw [SetLike.mem_coe, Set.mem_ofPred_eq, v.restrict_le_iff]
-    simp [v_uniformizer]
-  rw [h_ball]
-  exact isOpen_closedBall _ ((uniformizer w ^ m.succ).isUnit.map v.restrict).ne_zero
+  -- The level is a closed valuation ball of nonzero radius, hence open.
+  exact isOpen_congruenceGL (isOpen_integer _) (w.isOpen_setOf_valued_le (K := E) exp_ne_zero)
 
 /-- The first congruence subgroup is the kernel of the reduction of GL_n(O_w). -/
 lemma mem_localCongruence_zero :
@@ -209,20 +203,25 @@ lemma residueOrZero_eq_zero_iff_lt {x : LocField w} (hx_le : v x ≤ 1) :
     residueOrZero x = 0 ↔ v x < 1 :=
   residueOrZero_eq_zero.trans hx_le.lt_iff_ne.symm
 
+/-- Including a matrix over the local integers in the local field and applying `residueOrZero`
+entrywise gives the matrix of residues of its entries. -/
+lemma map_subtype_residueOrZero {ι κ : Type*} (M : Matrix ι κ (LocInt w)) :
+    (M.map (LocInt w).subtype).map residueOrZero = M.map (residue (LocInt w)) :=
+  Matrix.ext fun i j ↦ residueOrZero_coe (M i j)
+
 omit [DecidableEq n] in
 /-- For matrices z and y with integral entries, the entrywise reduction `New.residueOrZero` of
 z * y is the product of the reductions of z and of y. -/
 lemma map_residueOrZero_mul {y : Matrix n n (LocField w)} (hz : ∀ (i : m) (j : n), v (z i j) ≤ 1)
     (hy : ∀ i j : n, v (y i j) ≤ 1) :
     (z * y).map residueOrZero = z.map residueOrZero * y.map residueOrZero := by
-  ext a b
-  -- The entry of `z * y` comes from a sum of products in the local integers.
-  let s : LocInt w := ∑ k, ⟨z a k, hz a k⟩ * ⟨y k b, hy k b⟩
-  have h_val : s.val = (z * y) a b := by simp [s, Matrix.mul_apply]
-  rw [Matrix.map_apply, ← h_val, residueOrZero_coe, map_sum, Matrix.mul_apply]
-  refine Finset.sum_congr rfl fun k _ ↦ ?_
-  rw [map_mul, Matrix.map_apply, Matrix.map_apply, ← residueOrZero_coe ⟨z a k, hz a k⟩,
-    ← residueOrZero_coe ⟨y k b, hy k b⟩]
+  -- Each entry of the product is a sum of products in the local integers, where reduction is
+  -- a ring homomorphism.
+  obtain ⟨Z, rfl⟩ : ∃ Z : Matrix m n (LocInt w), Z.map (LocInt w).subtype = z :=
+    IsIntMatrix.exists_integral_lift (R := (LocInt w).toSubring) hz
+  obtain ⟨Y, rfl⟩ : ∃ Y : Matrix n n (LocInt w), Y.map (LocInt w).subtype = y :=
+    IsIntMatrix.exists_integral_lift (R := (LocInt w).toSubring) hy
+  simp only [← Matrix.map_mul, map_subtype_residueOrZero]
 
 /-! ### The double cosets and their parametrisation by subspaces -/
 
@@ -230,7 +229,6 @@ lemma map_residueOrZero_mul {y : Matrix n n (LocField w)} (hz : ∀ (i : m) (j :
 elsewhere lies in the double coset `New.basicDoubleCoset` n w #s. -/
 lemma diagGL_ite_mem_basicDoubleCoset (hϖ : v ϖ.val = exp (-1)) (s : Finset n) :
     diagGL (fun i : n ↦ if i ∈ s then ϖ else 1) ∈ basicDoubleCoset n w #s := by
-  classical
   -- Each condition is read off the diagonal entries. `coe_units_inv` is left out so that the
   -- inverse stays the image of a unit under `diagGL`.
   simp +decide [basicDoubleCoset, -coe_units_inv, ← map_inv, diagonal_apply, apply_ite, hϖ,
@@ -315,7 +313,7 @@ lemma exists_residueKer_eq_and_inv_mul_mem_localIntGL (hg : g ∈ basicDoubleCos
   obtain ⟨s, hs⟩ := GeneralLinearGroup.exists_smul_eq_of_finrank_eq h_finrank.symm
   obtain ⟨l, rfl⟩ : ∃ l : localIntGL n w, reduceGL l = s := reduceGL_surjective s
   have h_red : l.val.val.map residueOrZero = (reduceGL l).val :=
-    Matrix.ext fun i j ↦ residueOrZero_coe ⟨l.val i j, l.property.isIntMatrix i j⟩
+    map_subtype_residueOrZero (intGL.toMatrix l)
   refine ⟨g * l, by simpa using mul_mul_mem_basicDoubleCoset hg (one_mem _) l.property, ?_, by simp⟩
   rw [residueKer, Units.val_mul, map_residueOrZero_mul hg.1 l.property.isIntMatrix, h_red,
     mulVecLin_mul, LinearMap.ker_comp]
@@ -356,6 +354,8 @@ lemma basicCosetRep_mem_basicDoubleCoset :
     basicCosetRep U ∈ basicDoubleCoset n w (finrank (ResField w) U) :=
   (exists_mem_basicDoubleCoset_residueKer_eq U).choose_spec.left
 
+/-- Second defining property of `basicCosetRep U`: its reduction kernel realizes `U`,
+pairing subspaces with the cosets `K g` in the double coset. -/
 lemma residueKer_basicCosetRep : residueKer (basicCosetRep U).val = U :=
   (exists_mem_basicDoubleCoset_residueKer_eq U).choose_spec.right
 
@@ -399,10 +399,11 @@ lemma le_card_of_mem_basicDoubleCoset (hg : g ∈ basicDoubleCoset n w j) :
 /-- The space k_w^n over the finite residue field has finitely many subspaces. -/
 instance : Fintype (Submodule (ResField w) (n → ResField w)) := .ofFinite _
 
+/-- Transposing permutes the matrix entries of `g` and `g⁻¹` while preserving the determinant, so
+membership in `basicDoubleCoset n w j` is invariant under `transposeGL`. -/
 lemma transposeGL_mem_basicDoubleCoset :
     transposeGL g ∈ basicDoubleCoset n w j ↔ g ∈ basicDoubleCoset n w j := by
   simp only [basicDoubleCoset, Set.mem_ofPred_eq]
-  -- Transposing permutes the entries of `g` and of `g⁻¹` and keeps the determinant.
   refine and_congr forall_comm (and_congr forall_comm ?_)
   simp
 
@@ -419,12 +420,37 @@ lemma isHeckeFunction_basicDoubleCoset (j : ℕ) :
   · rw [basicDoubleCoset_eq hg]
     exact isHeckeFunction_doubleCoset (isOpen_localIntGL w) g
 
+/-- The indicator of `basicDoubleCoset n w j` is invariant under right multiplication by
+`GL_n(O_w)`. -/
+lemma indicator_basicDoubleCoset_mul (j : ℕ) (g : GL n (LocField w)) (k : localIntGL n w) :
+    (basicDoubleCoset n w j).indicator (1 : GL n (LocField w) → A) (g * k) =
+      (basicDoubleCoset n w j).indicator 1 g :=
+  ((isHeckeFunction_basicDoubleCoset (A := A) j).2 g k k.property).1
+
 /-- The function g ↦ 1_D(g⁻¹), D = `New.basicDoubleCoset` n w j, is invariant under right
 multiplication by GL_n(O_w). -/
 lemma indicator_basicDoubleCoset_mul_inv (j : ℕ) (g : GL n (LocField w)) (k : localIntGL n w) :
     (basicDoubleCoset n w j).indicator (1 : GL n (LocField w) → A) (g * k)⁻¹ =
       (basicDoubleCoset n w j).indicator 1 g⁻¹ := by
   simp
+
+/-- For `g ∈ basicDoubleCoset n w i`, the left `GL_n(O_w)`-coset of `(basicCosetRep U)⁻¹` equals
+that of `g⁻¹` if and only if `U = residueKer g.val`. -/
+private lemma coe_basicCosetRep_inv_eq_iff {i : ℕ} {g : GL n (LocField w)}
+    (U : Submodule (ResField w) (n → ResField w)) (hg : g ∈ basicDoubleCoset n w i) :
+    (↑(basicCosetRep U)⁻¹ : GL n (LocField w) ⧸ localIntGL n w) = ↑g⁻¹ ↔
+      U = residueKer g.val := by
+  rw [QuotientGroup.eq, inv_inv, mul_inv_mem_localIntGL_iff (basicCosetRep_mem_basicDoubleCoset U)
+    hg, residueKer_basicCosetRep U]
+
+/-- Distinct subspaces `U` of `k_w^n` yield distinct left `GL_n(O_w)`-cosets
+`(basicCosetRep U)⁻¹ GL_n(O_w)`. -/
+private lemma injective_basicCosetRep_inv :
+    Function.Injective (fun U : Submodule (ResField w) (n → ResField w) ↦
+      (↑(basicCosetRep U)⁻¹ : GL n (LocField w) ⧸ localIntGL n w)) := by
+  intro U V h_eq
+  rw [(coe_basicCosetRep_inv_eq_iff U (basicCosetRep_mem_basicDoubleCoset V)).mp h_eq,
+    residueKer_basicCosetRep]
 
 /-- Let x be fixed by K = GL_n(O_w), and let D = `New.basicDoubleCoset` j, which is K diag(ϖ 1_j, 1)
 K for j ≤ n. Then the Hecke operator `heckeFun` of the function g ↦ 1_D(g⁻¹) sends x to ∑_U
@@ -438,31 +464,21 @@ lemma heckeFun_basicDoubleCoset_inv {x : W} (hx : x ∈ levelSpace (A := A) π (
   -- The elements `(basicCosetRep U)⁻¹`, `dim U = j`, represent the cosets `g⁻¹ localIntGL` with `g`
   -- in the double coset, because such a coset is determined by `residueKer g`, and
   -- `residueKer (basicCosetRep U) = U`.
-  have h_coset_iff {i : ℕ} {g : GL n (LocField w)} (U : Submodule (ResField w) (n → ResField w))
-      (hg : g ∈ basicDoubleCoset n w i) :
-      (↑(basicCosetRep U)⁻¹ : GL n (LocField w) ⧸ localIntGL n w) = ↑g⁻¹ ↔
-        U = residueKer g.val := by
-    rw [QuotientGroup.eq, inv_inv, mul_inv_mem_localIntGL_iff (basicCosetRep_mem_basicDoubleCoset U)
-      hg, residueKer_basicCosetRep U]
   let S : Finset (Submodule (ResField w) (n → ResField w)) := {U | finrank (ResField w) U = j}
-  -- Distinct subspaces give distinct cosets.
-  have h_inj :
-      InjOn (fun U ↦ (↑(basicCosetRep U)⁻¹ : GL n (LocField w) ⧸ localIntGL n w))
-        (SetLike.coe S) := by
-    intro U _ V _ h_eq
-    rw [(h_coset_iff U (basicCosetRep_mem_basicDoubleCoset V)).mp h_eq, residueKer_basicCosetRep]
   -- The coset of `g⁻¹` is represented by the subspace `residueKer g`, which has dimension `j`.
   have h_cover : ∀ g : GL n (LocField w), (basicDoubleCoset n w j).indicator 1 g⁻¹ ≠ (0 : A) →
       ∃ U ∈ S, (↑(basicCosetRep U)⁻¹ : GL n (LocField w) ⧸ localIntGL n w) = g := by
     refine inv_surjective.forall.mpr fun g h_ne ↦ ?_
     have hg : g ∈ basicDoubleCoset n w j := by simpa using mem_of_indicator_ne_zero h_ne
-    exact ⟨residueKer g.val, by simp [S, finrank_residueKer hg], (h_coset_iff _ hg).mpr rfl⟩
+    exact ⟨residueKer g.val, by simp [S, finrank_residueKer hg],
+      (coe_basicCosetRep_inv_eq_iff _ hg).mpr rfl⟩
   -- `heckeFun_eq_sum` sums over these representatives; the indicator is `1` at each of them.
   calc heckeFun π (localIntGL n w) (fun g ↦ (basicDoubleCoset n w j).indicator 1 g⁻¹) x
       = ∑ U ∈ S, (basicDoubleCoset n w j).indicator 1 ((basicCosetRep U)⁻¹)⁻¹ •
           π (basicCosetRep U)⁻¹ x :=
         (heckeFun_eq_sum (f := fun g ↦ (basicDoubleCoset n w j).indicator 1 g⁻¹)
-          (indicator_basicDoubleCoset_mul_inv j) hx h_inj h_cover).right
+          (indicator_basicDoubleCoset_mul_inv j) hx
+          (injective_basicCosetRep_inv (n := n) (w := w)).injOn h_cover).right
     _ = ∑ U ∈ S, π (basicCosetRep U)⁻¹ x := by
         refine sum_congr rfl fun U hU ↦ ?_
         obtain rfl : finrank (ResField w) U = j := by simpa [S] using hU
@@ -519,10 +535,7 @@ lemma heckeGL_dual {x : W} (hx : x ∈ levelSpace (A := A) π (localIntGL n w))
   classical
   -- Acting by `ϖ⁻¹` on `T_j x` translates the indicator function of `New.basicDoubleCoset` n w j
   -- by `ϖ`, which turns it into `g ↦ 1_D(g⁻¹)`, D = `New.basicDoubleCoset` n w i.
-  have h_right_inv (g : GL n (LocField w)) (k : localIntGL n w) :
-      (basicDoubleCoset n w j).indicator (1 : GL n (LocField w) → A) (g * k) =
-        (basicDoubleCoset n w j).indicator 1 g := by
-    simp
+  have h_right_inv := indicator_basicDoubleCoset_mul (A := A) (n := n) (w := w) j
   have h_indicator :
       (fun g : GL n (LocField w) ↦
         (basicDoubleCoset n w j).indicator (1 : GL n (LocField w) → A) ((.scalar n ϖ)⁻¹⁻¹ * g)) =
@@ -532,7 +545,7 @@ lemma heckeGL_dual {x : W} (hx : x ∈ levelSpace (A := A) π (localIntGL n w))
       heckeFun π (localIntGL n w) (fun g ↦ (basicDoubleCoset n w i).indicator 1 g⁻¹) x =
         π (.scalar n ϖ)⁻¹ (heckeGL π j x) := by
     rw [← h_indicator, heckeGL]
-    exact heckeFun_comp_inv_mul (isHeckeFunction_basicDoubleCoset j).left h_right_inv hx
+    exact heckeFun_comp_inv_mul h_right_inv hx
       (.scalar n ϖ)⁻¹
   rw [eq_comm, ← π.inv_apply_eq_iff]
   exact h_shift.symm

@@ -110,7 +110,7 @@ lemma le_natAbs_descentPair_jump_and_le {j : ℕ} (hj : j ∈ D.LiftIndex) (σ :
     D.gap ≤ 4 * u.natAbs ∧ u.natAbs ≤ 2 * D.m * D.gap := by
   -- With `i = q + 2 - k` in `[1, m]` we have `targetParameter q + w_j = (j - i + 1 / 2) Δ`, of
   -- modulus in `[Δ / 2, m Δ]`, and `t / 2 ≤ Δ / 4`.
-  obtain ⟨hj_pos, hj_le⟩ : 1 ≤ j ∧ j ≤ D.m := hj
+  obtain ⟨hj_pos, _⟩ : 1 ≤ j ∧ j ≤ D.m := hj
   obtain ⟨i, hi⟩ : ∃ i : ℕ, q + 2 - D.k = i := ⟨_, rfl⟩
   have h_rank : D.r + 1 = D.k + D.m := D.r_add_one
   have ht_le : D.k + D.t + 1 ≤ D.halfGap := D.k_add_t_add_one_le_halfGap
@@ -212,7 +212,7 @@ lemma isMainSummandWeights_mainPair {p : D.CriticalPair} {j : ℕ} (hp : p.IsMai
     IsMainSummandWeights D 1 (2 * p.z - 1) fun σ : D.E →+* ℂ ↦
       {(p.z - 1 - cmSign σ * p.negWeight (InfinitePlace.mk σ) : ℤ)} := by
   have ht : D.t = 5 * D.r := rfl
-  obtain ⟨hz_gt, hz_le⟩ := hp.z_mem
+  obtain ⟨_, _⟩ := hp.z_mem
   refine
     { rank_mem := ⟨le_rfl, by omega⟩
       t_le := by omega
@@ -239,10 +239,8 @@ variable {P : Parameters} {D : Data P}
 
 section DescentPair
 
-variable {r n : Type} [Fintype r] [DecidableEq r] [Fintype n] {O : DescentPair D.E r n} {ℓ : ℕ}
-  [ThePrime ℓ]
+variable {r n : Type} [Fintype r] [Fintype n] {ℓ : ℕ} [ThePrime ℓ]
 
-omit [DecidableEq r] in
 /-- Let `r` and `n` be nonempty. Suppose that, for all `X`, the Hecke polynomial at `w` of rank `n`
 with eigenvalues `s` equals `qPochhammer q t (α X) = ∏_{l < t} (1 - q ^ l α X)` times the Hecke
 polynomial of rank `r` with eigenvalues `z` at `β X`, where `q` is the norm of `w`. Comparing the
@@ -256,6 +254,8 @@ lemma apply_one_eq_of_heckePolyEval_eq (r_pos : 0 < Fintype.card r) (n_pos : 0 <
   simp (disch := fun_prop) only [heckePolyEval, qPochhammer, smul_eq_mul, deriv_fun_mul,
     deriv_fun_finsetProd, deriv_fun_sum, deriv_fun_pow] at deriv_eq
   simpa [← sum_mul, zero_pow_eq, n_pos, r_pos, sum_range_succ'] using deriv_eq
+
+variable [DecidableEq r] {O : DescentPair D.E r n}
 
 /-- Let `O` be a descent pair over the CM field `D.E` of the data `D`: two spaces of dimensions
 `r < n`, a character `μ = O.u1Char` of `U(1)` of weight `O.weight`, and chosen places
@@ -280,7 +280,7 @@ lemma IsRepOfType.isMainSummandLike_twistByChar [PadicIso ℓ]
       (twistByChar (O.hasWeight.inv.toAlgebraic 0 a).avatar R) := by
   -- the tame part of `O.u1Char⁻¹` is trivial off the chosen places, as it is a power of `chiMLocal`
   have ψ_inv_eq_one : ∀ w : FinPlace D.E, ¬D.IsChosen w → O.tamePart⁻¹ w = 1 := by
-    obtain ⟨j, -, hψ : O.tamePart = D.chiMLocal ^ (j : ℤ) * (1 : D.Twist).tamePart⟩ :=
+    obtain ⟨j, -, _ : O.tamePart = D.chiMLocal ^ (j : ℤ) * (1 : D.Twist).tamePart⟩ :=
       hO.exists_tamePart_eq_chiMLocal_zpow_mul
     aesop
   have h_weight_eq : (O.rankDiff - 1 : ℕ) + (2 * a - 0) = (card r - 1 : ℕ) := by
@@ -327,6 +327,26 @@ lemma neg_coeff_eq_of_hasLiftHeckePolynomial [DecidableEq n] (r_pos : 0 < Fintyp
     simp [Nat.sub_sub_self V.rank_lt.pos]
   rw [coeff_eq, apply_one_eq_of_heckePolyEval_eq r_pos V.rank_lt.pos hecke_eq, b_zero, mul_one]
 
+/-- For an even-rank descent pair `V` with `V.u1Char = O.u1Char * ϑ.toAutChar` and
+`(card r - O.rankDiff : ℤ) = 2 * a`, the values of `θ₀ = ϑ⁻¹(x / x̄)` and
+`θ = μ⁻¹(x / x̄) |x| ^ a` at a finite place `w` multiply to
+`w.q ^ V.rankDiff / V.charV.frobValue n w`. -/
+private lemma heckeCoeff_mul_heckeCoeff_eq_div_frobValue
+    {a : ℤ} (ha : (Fintype.card r - O.rankDiff : ℤ) = 2 * a) {ϑ : D.TameChar}
+    {V : DescentPair D.E r n} (hμ : V.u1Char = O.u1Char * ϑ.toAutChar)
+    (hn_even : 2 ∣ Fintype.card n) {θ₀ θ : AlgHeckeChar D.E}
+    (hθ₀ : θ₀ = ϑ.hasWeight.inv.toAlgebraic 0 0) (hθ : θ = O.hasWeight.inv.toAlgebraic 0 a)
+    (w : FinPlace D.E) :
+    (w.q : ℂ) ^ V.rankDiff / V.charV.frobValue n w =
+      heckeCoeff θ₀.val.1 ∅ w * heckeCoeff θ.val.1 ∅ w := by
+  -- the values of `θ₀` and `θ` at the place multiply to `q ^ (n - r) / ν'`, where `ν'` is the
+  -- `frobValue` of `V.charV`
+  subst hθ₀ hθ
+  simp [HasWeight.toAlgebraic, field, HeckeChar.atUniformizer, heckeCoeff, hμ, ← ha,
+    AutChar.frobValue, zpow_sub₀, Exchange.spaceChar_rankTwist hn_even, FinPlace.coe_q_eq_sq_sqrt,
+    pow_sub₀, O.rank_lt.le, IsDedekindDomain.HeightOneSpectrum.ne_bot]
+  ring
+
 /-- The identity of traces at Frobenius elements. Let `O` be a descent pair over `D.E` of ranks
 `r < n` with character `μ = O.u1Char`, let `c` be admissible labels for it and the trivial twist
 (`IsLiftSetting`), and let `r - (n - r) = 2 a`. Let the descent pair `V` have character `μ ϑ`, with
@@ -350,9 +370,8 @@ lemma eventually_trace_frob_eq_of_hasLiftHeckePolynomial (ι : PadicIso ℓ) [De
         ((ϑ.hasWeight.inv.toAlgebraic 0 0).avatar x.frob).val *
             (((O.hasWeight.inv.toAlgebraic 0 a).avatar x.frob).val * ι.ιℓ (b x.place 1)) +
           ∑ e ∈ Finset.range V.rankDiff, cyclotomicInv ℓ D.E (PadicAlgCl ℓ) x.frob ^ e := by
-  classical
   have n_even : 2 ∣ card n := by
-    obtain ⟨⟨k, hk⟩, ⟨l, hl⟩⟩ := hO.odd
+    obtain ⟨⟨k, _⟩, ⟨l, hl⟩⟩ := hO.odd
     have := O.rank_lt
     simp only [DescentPair.rankDiff] at hl
     omega
@@ -360,29 +379,16 @@ lemma eventually_trace_frob_eq_of_hasLiftHeckePolynomial (ι : PadicIso ℓ) [De
   let θ₀ : AlgHeckeChar D.E := ϑ.hasWeight.inv.toAlgebraic 0 0
   let θ : AlgHeckeChar D.E := O.hasWeight.inv.toAlgebraic 0 a
   filter_upwards [eventually_mostFrobenii
-      (hH.and (eventually_notMem_star_notMem ℓ (.image V.placeAt ⊤))) fun _ ↦ id,
+      (hH.and (V.places.toFinite.conjClosure.eventually_cofinite_notMem.and
+        (finite_natCast_mem (K := D.E) ℓ).eventually_cofinite_notMem)) fun _ ↦ id,
     θ₀.eventually_avatar_frob, θ.eventually_avatar_frob] with
-    x ⟨hx_eig, hx_off, hx_star_off, hℓ⟩ avatar_θ₀ avatar_θ
+    x ⟨hx_eig, hw_off, hℓ⟩ avatar_θ₀ avatar_θ
   obtain ⟨hw_split, hx_poly⟩ := hx_eig x.prime_q
-  have hw_off : x.place ∉ V.places.conjClosure := by
-    rintro (⟨i, hi⟩ | ⟨i, hi⟩)
-    · exact hx_off (hi ▸ Finset.mem_image_of_mem _ (Finset.mem_univ i))
-    · exact hx_star_off (hi ▸ Finset.mem_image_of_mem _ (Finset.mem_univ i))
-  -- the values of `θ₀` and `θ` at the place multiply to `q ^ (n - r) / ν'`, where `ν'` is the
-  -- `frobValue` of `V.charV`
-  have char_eq : (x.place.q : ℂ) ^ V.rankDiff / V.charV.frobValue n x.place =
-      heckeCoeff θ₀.val.1 ∅ x.place * heckeCoeff θ.val.1 ∅ x.place := by
-    simp [θ₀, θ, HasWeight.toAlgebraic, field, HeckeChar.atUniformizer, heckeCoeff, hμ, ← ha,
-      AutChar.frobValue, zpow_sub₀, Exchange.spaceChar_rankTwist n_even, FinPlace.coe_q_eq_sq_sqrt,
-      pow_sub₀, O.rank_lt.le, IsDedekindDomain.HeightOneSpectrum.ne_bot]
-    ring
-  have ν_ne : V.charW.frobValue r x.place ≠ 0 := by
-    simp [AutChar.frobValue, HeckeChar.atUniformizer, IsDedekindDomain.HeightOneSpectrum.ne_bot]
   have normalised_eq : (V.charW.frobValue r x.place)⁻¹ * -(H x.place).coeff (card n - 1) =
       heckeCoeff θ₀.val.1 ∅ x.place * heckeCoeff θ.val.1 ∅ x.place * b x.place 1 +
         ∑ e ∈ .range V.rankDiff, (x.place.q : ℂ) ^ e := by
     rw [neg_coeff_eq_of_hasLiftHeckePolynomial hO.odd.1.pos hy_lifts hy_ne hw_split hw_off hx_poly,
-      ← char_eq]
+      ← heckeCoeff_mul_heckeCoeff_eq_div_frobValue ha hμ n_even rfl rfl x.place]
     field
   rw [avatar_θ₀, avatar_θ, cyclotomicInv_frob x hℓ,
     normalizingAvatar_eq_of_isFrob_inv x.isPlaceOver hℓ 1 (by simpa using x.isFrob_inv)]
@@ -447,7 +453,7 @@ lemma map_jumps_sub_eq_map_targetParameter {d : D.Φ → ℕ → ℕ} {κ : D.Φ
       (Multiset.range D.r).map fun q : ℕ ↦
         (D.t / 2 - cmSign σ * (D.targetParameter (NumberField.InfinitePlace.mk σ) q + w) : ℤ) := by
   rw [jumps, Multiset.map_map]
-  refine Multiset.map_congr rfl fun q hq ↦ ?_
+  refine Multiset.map_congr rfl fun q _ ↦ ?_
   set v : D.Φ := NumberField.InfinitePlace.mk σ
   have h_param : 2 * D.targetParameter v q =
       2 * (κ v + ∑ h ∈ Finset.Ioo q D.r, (d v h : ℤ)) + D.r - 1 - 2 * q := by
@@ -467,9 +473,68 @@ theorem _root_.New.Data.isEigenform_of_hasHeckePolyAt [DecidableEq n] (D : Data 
   classical
   -- Almost every `w` has `w` and `star w` off `chosenPlace`; if its norm is prime it is also split.
   refine ⟨hf, (eventually_notMem_star_notMem 1 (Finset.image D.chosenPlace ⊤)).mono ?_⟩
-  exact fun w h_off h_prime ↦ ⟨_, h_eig w ⟨isSplit_of_q_prime h_prime, by simp_all⟩⟩
+  exact fun w _ h_prime ↦ ⟨_, h_eig w ⟨isSplit_of_q_prime h_prime, by simp_all⟩⟩
 
 end DescentPair
+
+/-- The linear map sending a form on `D.spaceW D.m` to its algebraic form of weight `(d, κ)` as a
+function on `Gf D.E D.RowIndex`. -/
+private noncomputable def algFormMap (D : Data P) {d : D.Φ → ℕ → ℕ} {κ : D.Φ → ℤ}
+    (hκ : IsHCParam d κ D.paramW) :
+    (D.spaceW D.m).Form (typeKernel D.paramW _) →ₗ[ℂ]
+      Gf D.E D.RowIndex → WeylIndex D.RowIndex d → ℂ :=
+  (AlgForm D.RowIndex d κ).subtype ∘ₗ ((D.spaceW D.m).toAlgForm hκ).toLinearMap
+
+/-- `algFormMap D hκ` intertwines the unitary form representation with right translation. -/
+private lemma algFormMap_formRep {D : Data P} {d : D.Φ → ℕ → ℕ} {κ : D.Φ → ℤ}
+    (hκ : IsHCParam d κ D.paramW) (g : Gf D.E D.RowIndex)
+    (y : (D.spaceW D.m).Form (typeKernel D.paramW _)) :
+    algFormMap D hκ ((D.spaceW D.m).formRep _ g y) = rightRegular ℂ _ _ g (algFormMap D hκ y) :=
+  congrArg Subtype.val (toAlgForm_formRep hκ g y)
+
+/-- `algFormMap D hκ` sends every principal form on `D.spaceW D.m` into the `D.chosenLevel`-fixed
+space under right translation. -/
+private lemma algFormMap_mem_levelSpace {D : Data P} {d : D.Φ → ℕ → ℕ} {κ : D.Φ → ℤ}
+    (hκ : IsHCParam d κ D.paramW) (z : D.principalForms (D.spaceW D.m)) :
+    algFormMap D hκ z.val ∈
+      levelSpace (rightRegular ℂ (Gf D.E D.RowIndex) _) D.chosenLevel := by
+  simp [← algFormMap_formRep hκ, mem_levelSpace.1 z.property]
+
+/-- A nonzero principal form `z` on `D.spaceW D.m` in `D.eigenPart _ p` maps under `algFormMap` to
+an eigenform with Hecke polynomials `heckePoly w.q (card D.RowIndex) (fun i ↦ p (w, i))`. -/
+private lemma isEigenform_algFormMap {D : Data P} {d : D.Φ → ℕ → ℕ} {κ : D.Φ → ℤ}
+    (hκ : IsHCParam d κ D.paramW) {p : FinPlace D.E × ℕ → ℂ}
+    {z : D.principalForms (D.spaceW D.m)} (hz_ne : z ≠ 0)
+    (hz_eig : z ∈ D.eigenPart (D.spaceW D.m) p) :
+    IsEigenform (algFormMap D hκ z.val) fun w : FinPlace D.E ↦
+      heckePoly w.q (card D.RowIndex) fun i : ℕ ↦ p (w, i) := by
+  refine D.isEigenform_of_hasHeckePolyAt (by simpa [algFormMap] using hz_ne) fun w hw ↦
+    ⟨levelSpace_anti (maxCompactAt_le_levelOf hw.notMem_conjClosure)
+        (algFormMap_mem_levelSpace hκ z),
+      fun i ↦ p (w, i), rfl, fun i ↦ ?_⟩
+  -- `algFormMap` commutes with the Hecke operators, and these act on `z` by the scalars `p`
+  have h_scalar : heckeSplit ((D.spaceW D.m).formRep _) hw.isSplit i z.val = p (w, i) • z.val := by
+    rw [← D.coe_heckeOperator_apply _ hw, (D.mem_eigenPart _).1 hz_eig, Submodule.coe_smul]
+  rw [← map_heckeSplit hw.isSplit i (algFormMap D hκ) (fun g _ ↦ algFormMap_formRep hκ g _),
+    h_scalar, map_smul]
+
+open scoped Classical in
+/-- At each chosen place `i` of `O = D.descentPair .one j`, the algebraic form `algFormMap D hκ z`
+of a principal form `z` on `D.spaceW D.m` has parahoric type with one block for the finite-group
+action `D.principalRep`. -/
+private lemma hasParahoricType_algFormMap {D : Data P} {d : D.Φ → ℕ → ℕ} {κ : D.Φ → ℤ}
+    (hκ : IsHCParam d κ D.paramW) (j : D.LiftIndex) (z : D.principalForms (D.spaceW D.m))
+    (i : (D.descentPair .one j).ChosenIndex) :
+    HasParahoricType (algFormMap D hκ z.val)
+      ((D.descentPair .one j).isConjApart_chosenPlace.star_ne i i) (.refl D.RowIndex) 0 1
+      (1 : Fin 0 → MulChar (ResField ((D.descentPair .one j).chosenPlace i)) ℂ)
+      fun x ↦ algFormMap D hκ (D.principalRep (D.spaceW D.m) (Pi.mulSingle i x) z).val := by
+  refine ⟨by simp, fun k x _ hx ↦ ?_⟩
+  obtain rfl : reduceGL k = x := Units.ext hx
+  -- on `z`, the lift of the reduction of `k` that defines `principalRep` acts as `k` itself
+  have h_lift := apply_liftResidue_eq z _ (reduceFamily_ofSplitPlace (w := D.chosenPlace) i k)
+  simpa [-GeneralLinearGroup.val_det_apply] using!
+    ((congrArg (algFormMap D hκ) h_lift).trans (algFormMap_formRep hκ _ z.val)).symm
 
 -- Keeps definitional checks from unfolding the finite sums.
 seal Finset.sum in
@@ -486,18 +551,12 @@ theorem exists_isMainSummand_descentPair {ℓ : ℕ} [ThePrime ℓ] (ι : PadicI
         T := by
   classical
   -- A nonzero good form `z` with system `p` is not killed by the idempotent of some good tuple `c`.
-  -- Its algebraic form `L z` is an eigenform with labels `c`; `exists_isMainSummand_of_isRepOfType`
-  -- makes the main summand out of the attached representation.
+  -- Its algebraic form `algFormMap D hκ z` is an eigenform with labels `c`;
+  -- `exists_isMainSummand_of_isRepOfType` builds the main summand from the attached representation.
   set W : Space D.E D.RowIndex (D.signsW D.m) := D.spaceW D.m
   obtain ⟨z, ⟨hz_good, hz_eig⟩, hz_ne : z ≠ 0⟩ := (Submodule.ne_bot_iff _).1 h_ne_bot
   obtain ⟨d, κ, hκ : IsHCParam d κ D.paramW⟩ :=
     Exchange.exists_isHCParam_of_hasGap D.hasGap_signsY_paramW
-  -- `L` sends a form on `W` to its algebraic form of weight `(d, κ)`, a function on `Gf`
-  let L : W.Form (typeKernel D.paramW _) →ₗ[ℂ] Gf D.E D.RowIndex → WeylIndex D.RowIndex d → ℂ :=
-    (AlgForm D.RowIndex d κ).subtype ∘ₗ (W.toAlgForm hκ).toLinearMap
-  have L_equiv (g : Gf D.E D.RowIndex) (y : W.Form (typeKernel D.paramW _)) :
-      L (W.formRep _ g y) = rightRegular ℂ _ _ g (L y) :=
-    congrArg Subtype.val (toAlgForm_formRep hκ g y)
   -- the action of the product of the finite groups at the chosen places
   let π : Representation ℂ D.chosenGL (D.principalForms W) := D.principalRep W
   let O : DescentPair D.E D.RowIndex (D.RowIndex ⊕ Fin D.t) := D.descentPair .one j
@@ -507,53 +566,34 @@ theorem exists_isMainSummand_descentPair {ℓ : ℕ} [ThePrime ℓ] (ι : PadicI
       ∃ c ∈ D.goodTupleFamilies, π.asAlgebraHom (tupleIdem D.RowIndex c) z ≠ 0 :=
     D.goodTupleFamilies.exists_ne_zero_of_sum_ne_zero (by simpa [e₀] using h_fixed.trans_ne hz_ne)
   have h_setting : IsLiftSetting O c 1 := isLiftSetting_descentPair D 1 j hc_good
-  have h_level : L z ∈ levelSpace (rightRegular ℂ (Gf D.E D.RowIndex) _) D.chosenLevel := by
-    simp [← L_equiv, mem_levelSpace.1 z.property]
-  have h_form : L z ∈ (stdSpace D.E D.RowIndex).forms (d, κ) := (toAlgForm _ hκ z.val).property
-  have h_eig : IsEigenform (L z) fun w : FinPlace D.E ↦
-      heckePoly w.q (card D.RowIndex) fun i : ℕ ↦ p (w, i) := by
-    refine D.isEigenform_of_hasHeckePolyAt (by simpa [L]) fun w hw ↦
-      ⟨levelSpace_anti (maxCompactAt_le_levelOf hw.notMem_conjClosure) h_level,
-        fun i ↦ p (w, i), rfl, fun i ↦ ?_⟩
-    -- `L` commutes with the Hecke operators, and these act on `z` by the scalars `p`
-    have h_scalar : heckeSplit (W.formRep _) hw.isSplit i z.val = p (w, i) • z.val := by
-      rw [← D.coe_heckeOperator_apply _ hw, (D.mem_eigenPart _).1 hz_eig, Submodule.coe_smul]
-    rw [← map_heckeSplit hw.isSplit i L, h_scalar, map_smul]
+  have h_level := algFormMap_mem_levelSpace hκ z
+  have h_form : algFormMap D hκ z.val ∈ (stdSpace D.E D.RowIndex).forms (d, κ) :=
+    (toAlgForm _ hκ z.val).property
+  have h_eig := isEigenform_algFormMap hκ hz_ne hz_eig
   obtain ⟨R : GalRep ℓ D.E D.RowIndex, hR⟩ :=
     (sphericalCompat_std Classical.ofNonempty h_form h_eig).1
-  -- at a chosen place, `GL_r(O_w)` acts on `L z` through `π`: a parahoric type with one block
-  have h_type (i : O.ChosenIndex) : HasParahoricType (L z) (O.isConjApart_chosenPlace.star_ne i i)
-      (.refl D.RowIndex) 0 1 (1 : Fin 0 → MulChar (ResField (O.chosenPlace i)) ℂ)
-      fun x ↦ L (π (Pi.mulSingle i x) z) := by
-    refine ⟨by simp, fun k x hk hx ↦ ?_⟩
-    obtain rfl : reduceGL k = x := Units.ext hx
-    -- on `z`, the lift of the reduction of `k` that defines `π` acts as `k` itself
-    have h_lift := apply_liftResidue_eq z _ (reduceFamily_ofSplitPlace (w := D.chosenPlace) i k)
-    simpa [-GeneralLinearGroup.val_det_apply] using!
-      ((congrArg L h_lift).trans (L_equiv _ z.val)).symm
   refine exists_isMainSummand_of_isRepOfType ι h_setting _ (jumps (d, κ) (card D.RowIndex)) R ?_
     (fun g ↦ ?_) ?_
   · -- the level is maximal off the chosen places and their conjugates; at the chosen place `i`
     -- the idempotent of the label `c i` does not kill `z`, or else `tupleIdem c` would
-    have L_inj : Function.Injective (L.domRestrict (D.principalForms W)) := fun _ ↦ by simp [L]
-    have h_label (i : O.ChosenIndex) : HasProductLabel (L z)
+    have L_inj : Function.Injective ((algFormMap D hκ).domRestrict (D.principalForms W)) :=
+      fun _ ↦ by simp [algFormMap]
+    have h_label (i : O.ChosenIndex) : HasProductLabel (algFormMap D hκ z.val)
         (O.isConjApart_chosenPlace.star_ne i i) (faithfulChar (ResField (O.chosenPlace i)))
         (card D.RowIndex)
         ((c i).scaleRoots (charName (faithfulChar (ResField (O.chosenPlace i))) 1).val) 1 _ :=
       HasParahoricType.hasProductLabel _ L_inj
-        (fun h_zero ↦ hcz_ne (piTensorElem_apply_eq_zero i h_zero)) (h_type i) nofun nofun
+        (fun h_zero ↦ hcz_ne (piTensorElem_apply_eq_zero i h_zero))
+        (hasParahoricType_algFormMap hκ j z i) nofun nofun
     convert isRepOfType_of_hasProductLabel h_setting h_form h_eig hR
       (fun v _ hv ↦ levelSpace_anti (maxCompactAt_le_levelOf hv) h_level) h_label
     simp
   · -- the trace and the first Hecke eigenvalue are minus the coefficients of `X ^ (r - 1)`
-    have h_trace : (R g).val.trace = -(R g).val.charpoly.coeff (D.r - 1) := by
-      rw [trace_eq_neg_charpoly_coeff, card_rowIndex]
     have h_hecke (w : FinPlace D.E) :
         p (w, 1) = -(heckePoly w.q (card D.RowIndex) fun i : ℕ ↦ p (w, i)).coeff (D.r - 1) := by
       rw [card_rowIndex]
       simp [Nat.sub_sub_self D.r_odd.pos]
-    simpa only [h_trace, h_hecke, map_neg, id_eq] using
-      (hR.tendsto_charpoly_coeff g (D.r - 1)).neg
+    simpa only [h_hecke, map_neg, card_rowIndex, id_eq] using hR.tendsto_trace g
   · -- the shifted jumps are those of `isMainSummandWeights_descentPair`
     have h_weight (v : D.Φ) : O.weight v = -D.liftWeight j v := rfl
     have h_rankDiff : O.rankDiff = D.t := by simp [DescentPair.rankDiff]

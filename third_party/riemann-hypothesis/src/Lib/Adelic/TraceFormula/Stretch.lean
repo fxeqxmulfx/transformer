@@ -2,7 +2,6 @@ module
 
 public import Lib.Adelic.Reduction.FirstMinimumShortBases
 import Lib.Adelic.Adeles.StrongApproximation
-import Lib.Adelic.Unitary.RationalPoints
 
 /-!
 # Rational points that pair short lattice vectors non-trivially
@@ -37,31 +36,75 @@ namespace New.Space
 variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] {s : n → ℤˣ}
   (V : Space E n s)
 
-/-- For `x` in the adelic unitary group `G E s` and a rational point `γ` of the unitary group of
-the form `V.J`, the adelic coordinates `vecAtPoint` of `γ b` in `V.move x` (the space `V` with its
-basis moved by `x`) are those of `b` multiplied by the matrix `adeleMatrix` of `x⁻¹ γ x`, where `γ`
-is embedded in `G E s` by `ratEmbed`. -/
-lemma vecAtPoint_move_mulVec (x : G E s) (γ : U V.J) (b : n → E) :
-    (V.move x).vecAtPoint ((γ : Matrix n n E) *ᵥ b) =
-      (x⁻¹ * V.ratEmbed γ * x).adeleMatrix *ᵥ (V.move x).vecAtPoint b := by
-  rw [vecAtPoint_move, vecAtPoint_move, ← ratEmbed_mulVec_vecAtPoint, mulVec_mulVec, mulVec_mulVec,
-    ← G.adeleMatrix_mul, ← G.adeleMatrix_mul, mul_inv_cancel_right]
+section MovedPoint
+
+variable (x : G E s) (γ : U V.J)
 
 /-- Let `x` lie in the adelic unitary group `G E s` (first factor: the part at infinity) and let
 `γ` be a rational point of `U V.J`, embedded by `ratEmbed`. At an infinite place `w` the length of
 `γ b` in the coordinates `coordsAt w` of `V.move x` (the space `V` with its basis moved by `x`) is
 at most the length of `b` times the operator norm of the component at `w` of `x⁻¹ γ x`. -/
-lemma norm_coordsAt_mulVec_le (x : G E s) (γ : U V.J) (w : InfinitePlace E) (b : n → E) :
+lemma norm_coordsAt_mulVec_le (w : InfinitePlace E) (b : n → E) :
     ‖(V.move x).coordsAt w ((γ : Matrix n n E) *ᵥ b)‖ ≤
       ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ * ‖(V.move x).coordsAt w b‖ := by
   set t : G E s := x⁻¹ * V.ratEmbed γ * x
   have h_mulVec : (V.move x).coordsAt w ((γ : Matrix n n E) *ᵥ b) =
       WithLp.toLp 2 ((t.1 w : Matrix n n ℂ) *ᵥ WithLp.ofLp ((V.move x).coordsAt w b)) := by
-    rw [coordsAt, V.vecAtPoint_move_mulVec]
+    rw [coordsAt, V.vecAtPoint_move_mulVec x]
     ext i
     exact (evalInf w).map_mulVec t.adeleMatrix ((V.move x).vecAtPoint b) i
   rw [h_mulVec]
   exact l2_opNorm_mulVec _ _
+
+/-- For a hermitian space `V : Space E n s` over a CM field `E` with form `V.J`, an adelic point
+`x : G E s`, a rational point `γ : U V.J`, vectors `y`, `y'` in `n → E` whose archimedean lengths
+`‖archCoords‖` in `V.move x` have product at most `δ`, and an infinite place `w` of `E` with
+embedding `Φ w`, the modulus `‖Φ w ⟨y', γ y⟩‖` of the pairing for `V.J` is at most `δ` times the
+operator norm at `w` of `x⁻¹ γ x`. -/
+private lemma norm_Φ_dotProduct_le (y y' : n → E) {δ : ℝ}
+    (hδ : ‖(V.move x).archCoords y‖ * ‖(V.move x).archCoords y'‖ ≤ δ) (w : InfinitePlace E) :
+    ‖Φ w (star y' ⬝ᵥ V.J *ᵥ ((γ : Matrix n n E) *ᵥ y))‖ ≤
+      δ * ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ := by
+  calc ‖Φ w (star y' ⬝ᵥ V.J *ᵥ ((γ : Matrix n n E) *ᵥ y))‖
+      ≤ ‖(V.move x).coordsAt w y'‖ * ‖(V.move x).coordsAt w ((γ : Matrix n n E) *ᵥ y)‖ :=
+        (V.move x).norm_form_le w y' ((γ : Matrix n n E) *ᵥ y)
+    _ ≤ ‖(V.move x).archCoords y'‖ *
+          (‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ * ‖(V.move x).archCoords y‖) := by
+        grw [V.norm_coordsAt_mulVec_le x γ w y, (V.move x).norm_coordsAt_le w y',
+          (V.move x).norm_coordsAt_le w y]
+    _ = ‖(V.move x).archCoords y‖ * ‖(V.move x).archCoords y'‖ *
+          ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ := by ring
+    _ ≤ δ * ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ := by gcongr
+
+/-- If `c ≠ 0` clears the denominator of `γ y` in `(V.move x).baseLattice`, `y'` lies in
+`(V.move x).baseLattice`, the lengths of `y` and `y'` in `V.move x` have product at most `δ`, and
+`⟨y', γ y⟩ ≠ 0`, then `(c * δ) ^ f` times the product of the operator norms of `x⁻¹ γ x` at the
+infinite places is at least `1`. -/
+private lemma one_le_pow_mul_prod_norm_of_smul_mem {c : ℕ} (hc : c ≠ 0) {y y' : n → E} {δ : ℝ}
+    (h_mem : (c : E) • ((γ : Matrix n n E) *ᵥ y) ∈ (V.move x).baseLattice)
+    (hy' : y' ∈ (V.move x).baseLattice)
+    (hδ : ‖(V.move x).archCoords y‖ * ‖(V.move x).archCoords y'‖ ≤ δ)
+    (h_ne : star y' ⬝ᵥ V.J *ᵥ ((γ : Matrix n n E) *ᵥ y) ≠ 0) :
+    1 ≤ (c * δ) ^ Core.numInfPlaces E *
+      ∏ w : InfinitePlace E, ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ := by
+  set t : G E s := x⁻¹ * V.ratEmbed γ * x
+  set z : E := star y' ⬝ᵥ V.J *ᵥ ((γ : Matrix n n E) *ᵥ y) with hz
+  have h_int : IsIntegral ℤ ((c : E) * z) := by
+    simpa only [hz, move_J, mulVec_smul, dotProduct_smul, smul_eq_mul] using
+      (V.move x).isIntegral_form hy' h_mem
+  have h_place (w : InfinitePlace E) :
+      ‖Φ w (c * z)‖ ≤ c * δ * ‖(t.1 w : Matrix n n ℂ)‖ := by
+    rw [map_mul, map_natCast, norm_mul, Complex.norm_natCast, mul_assoc]
+    gcongr
+    exact V.norm_Φ_dotProduct_le x γ y y' hδ w
+  calc 1 ≤ ∏ w : InfinitePlace E, ‖Φ w (c * z)‖ :=
+        one_le_prod_norm_Φ h_int (mul_ne_zero (Nat.cast_ne_zero.2 hc) h_ne)
+    _ ≤ ∏ w : InfinitePlace E, c * δ * ‖(t.1 w : Matrix n n ℂ)‖ :=
+        Finset.prod_le_prod₀ (fun w _ ↦ norm_nonneg _) fun w _ ↦ h_place w
+    _ = (c * δ) ^ Core.numInfPlaces E * ∏ w : InfinitePlace E, ‖(t.1 w : Matrix n n ℂ)‖ := by
+        rw [Finset.prod_mul_distrib, Finset.prod_const, Finset.card_univ]
+
+end MovedPoint
 
 /-- If `⟨y', γ y⟩ ≠ 0` for short lattice vectors `y` and `y'`, then `x⁻¹ γ x` is large at infinity.
 Here `x` lies in the adelic unitary group `G E s`, whose two factors are the part at infinity and
@@ -82,36 +125,11 @@ theorem exists_one_le_pow_mul_prod_norm {Ω : Set (Gf E n)} (hΩ : IsCompact Ω)
   -- at least `1`. Cauchy–Schwarz bounds it at each infinite place.
   obtain ⟨c, hc, h_denom⟩ := V.exists_smul_mulVec_mem_latticeBall hΩ
   refine ⟨c, c.cast_nonneg, fun x γ y y' δ hy hy' hδ hγ h_ne ↦ ?_⟩
-  set t : G E s := x⁻¹ * V.ratEmbed γ * x
-  set γy : n → E := (γ : Matrix n n E) *ᵥ y
-  set z : E := star y' ⬝ᵥ V.J *ᵥ γy with hz
   -- `h_denom` needs one bound on the operator norms at all infinite places; take their supremum.
   have h_norm_le (w : InfinitePlace E) :
-      ‖(t.1 w : Matrix n n ℂ)‖ ≤ ‖fun v : InfinitePlace E ↦ (t.1 v : Matrix n n ℂ)‖ :=
-    norm_le_pi_norm (fun v : InfinitePlace E ↦ (t.1 v : Matrix n n ℂ)) w
-  have h_mem : (c : E) • γy ∈ (V.move x).baseLattice := (h_denom hγ h_norm_le y hy).1
-  have h_int : IsIntegral ℤ ((c : E) * z) := by
-    simpa only [hz, move_J, mulVec_smul, dotProduct_smul, smul_eq_mul] using
-      (V.move x).isIntegral_form hy' h_mem
-  have h_place (w : InfinitePlace E) :
-      ‖Φ w (c * z)‖ ≤ c * δ * ‖(t.1 w : Matrix n n ℂ)‖ :=
-    calc ‖Φ w (c * z)‖
-        = c * ‖Φ w z‖ := by rw [map_mul, map_natCast, norm_mul, Complex.norm_natCast]
-      _ ≤ c * (‖(V.move x).coordsAt w y'‖ * ‖(V.move x).coordsAt w γy‖) := by
-          gcongr
-          exact (V.move x).norm_form_le w y' γy
-      _ ≤ c * (‖(V.move x).archCoords y'‖ *
-            (‖(t.1 w : Matrix n n ℂ)‖ * ‖(V.move x).archCoords y‖)) := by
-          grw [V.norm_coordsAt_mulVec_le x γ w y, (V.move x).norm_coordsAt_le w y',
-            (V.move x).norm_coordsAt_le w y]
-      _ = c * (‖(V.move x).archCoords y‖ * ‖(V.move x).archCoords y'‖) *
-            ‖(t.1 w : Matrix n n ℂ)‖ := by ring
-      _ ≤ c * δ * ‖(t.1 w : Matrix n n ℂ)‖ := by gcongr
-  calc 1 ≤ ∏ w : InfinitePlace E, ‖Φ w (c * z)‖ :=
-        one_le_prod_norm_Φ h_int (mul_ne_zero (Nat.cast_ne_zero.2 hc) h_ne)
-    _ ≤ ∏ w : InfinitePlace E, c * δ * ‖(t.1 w : Matrix n n ℂ)‖ :=
-        Finset.prod_le_prod₀ (fun w _ ↦ norm_nonneg _) fun w _ ↦ h_place w
-    _ = (c * δ) ^ Core.numInfPlaces E * ∏ w : InfinitePlace E, ‖(t.1 w : Matrix n n ℂ)‖ := by
-        rw [Finset.prod_mul_distrib, Finset.prod_const, Finset.card_univ]
+      ‖((x⁻¹ * V.ratEmbed γ * x).1 w : Matrix n n ℂ)‖ ≤
+        ‖fun v : InfinitePlace E ↦ ((x⁻¹ * V.ratEmbed γ * x).1 v : Matrix n n ℂ)‖ :=
+    norm_le_pi_norm (fun v : InfinitePlace E ↦ ((x⁻¹ * V.ratEmbed γ * x).1 v : Matrix n n ℂ)) w
+  exact V.one_le_pow_mul_prod_norm_of_smul_mem x γ hc (h_denom hγ h_norm_le y hy).1 hy' hδ h_ne
 
 end New.Space

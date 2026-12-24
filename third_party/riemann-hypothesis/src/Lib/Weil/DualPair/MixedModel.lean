@@ -81,32 +81,29 @@ namespace Splitting
 
 /-! ### The induced splittings and their frames -/
 
+omit [WeilData E] in
+/-- The Gram pairing in `V.hom T` of the Kronecker frames `A ⊗ (U J)ᵀ` and `B ⊗ (W J)ᵀ` is
+`(Aᴴ J_T B) ⊗ ((U J Wᴴ)ᴴ)ᵀ`. -/
+private lemma homSource_gram {m₁ m₂ : Type}
+    (A B : Matrix n' n' E) (U : Matrix m₁ n E) (W : Matrix m₂ n E) :
+    (A ⊗ₖ (U * V.J)ᵀ)ᴴ * (V.hom T).J * (B ⊗ₖ (W * V.J)ᵀ) =
+      (Aᴴ * T.J * B) ⊗ₖ ((U * V.J * Wᴴ)ᴴ)ᵀ := by
+  simp [conjTranspose_kronecker, conjTranspose_J, hom_J, Matrix.mul_assoc,
+    conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
+
 /-- From a splitting (k, l, ι) of V over V₀, the splitting of Hom(V,T) over Hom(V₀,T) with
 frames J_T⁻¹⊗(k*J)ᵀ, 1⊗(l*J)ᵀ, 1⊗(J₀⁻¹ι*J)ᵀ; the first spans the maps killing k^⊥. -/
 def homSource : (V.hom T).Splitting (V₀.hom T) (n' × p) where
   k := T.J⁻¹ ⊗ₖ (D.kᴴ * V.J)ᵀ
   l := 1 ⊗ₖ (D.lᴴ * V.J)ᵀ
   i := 1 ⊗ₖ (V₀.J⁻¹ * D.iᴴ * V.J)ᵀ
-  gram_kk := by simp [conjTranspose_kronecker, conjTranspose_J, hom_J,
-    conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
-  gram_ll := by simp [conjTranspose_kronecker, conjTranspose_J, hom_J,
-    conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
-  gram_lk := by
-    rw [← conjTranspose_inj]
-    simp [-gram_kl, conjTranspose_kronecker, hom_J, Matrix.mul_assoc,
-      conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
+  gram_kk := by simp [↓homSource_gram]
+  gram_ll := by simp [↓homSource_gram]
+  gram_lk := by simp [↓homSource_gram]
   gram_ii := by
-    rw [← conjTranspose_inj]
-    simp [conjTranspose_kronecker, hom_J, Matrix.mul_assoc,
-      conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
-  gram_ik := by
-    rw [← conjTranspose_inj]
-    simp [conjTranspose_kronecker, hom_J, Matrix.mul_assoc,
-      conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
-  gram_il := by
-    rw [← conjTranspose_inj]
-    simp [conjTranspose_kronecker, hom_J, Matrix.mul_assoc,
-      conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
+    simp [↓homSource_gram, hom_J, Matrix.mul_assoc V₀.J⁻¹, ← Matrix.mul_assoc (D.iᴴ * V.J)]
+  gram_ik := by simp [↓homSource_gram, Matrix.mul_assoc V₀.J⁻¹]
+  gram_il := by simp [↓homSource_gram, Matrix.mul_assoc V₀.J⁻¹]
   card_eq := by
     simp [D.card_eq]
     ring
@@ -211,43 +208,57 @@ lemma hasSum_theta_homSlice (f : 𝒮 (V.hom T)) :
   simp_rw [homSlice_eq_slice]
   exact (Equiv.curry n' p E).hasSum_iff.mp ((D.homSource T).hasSum_theta_slice f)
 
+/-- For a splitting `D` of `V` over `V₀`, a datum `f : 𝒮 V`, and adelic vectors `y : n₀ → 𝔸 E` and
+`x : p → 𝔸 E`, summing the slices `D.slice (ξ +ᵥ x) f y` over rational vectors
+`ξ : New.ratVectors E p` yields `f (D.iAdelic *ᵥ y + D.lAdelic *ᵥ x)`. -/
+private lemma hasSum_slice_ratVectors_vadd (f : 𝒮 V) (y : n₀ → 𝔸 E) (x : p → 𝔸 E) :
+    HasSum (fun ξ : New.ratVectors E p ↦ D.slice (ξ +ᵥ x) f y)
+      (f (D.iAdelic *ᵥ y + D.lAdelic *ᵥ x)) := by
+  refine (Equiv.ofInjective _ (toAdele (E := E)).injective.comp_left).hasSum_iff.mp ?_
+  -- After reindexing, the index is a rational vector ξ, which acts by adding `toAdele ∘ ξ`.
+  change HasSum (fun ξ : p → E ↦ D.slice (toAdele ∘ ξ + x) f y) _
+  simpa [mulVec_add] using
+    D.hasSum_theta_slice (V.ϱ (D.iAdelic *ᵥ y + D.lAdelic *ᵥ x) f)
+
+/-- For any splitting `D` of `V` over `V₀`, the zero term of the swapped splitting `D.symm` equals
+the integral of the slices `D.slice x f` over adelic vectors `x`. -/
+private lemma symm_zeroTerm_eq_integral (f : 𝒮 V) :
+    D.symm.zeroTerm f = ∫ x : p → 𝔸 E, D.slice x f := by
+  ext y
+  -- At each `x`, the values of the terms `f[ξ + x]` at `y` sum over rational `ξ` to the value of
+  -- `f` at `ι y + l x`: the expansion `hasSum_theta_slice` of θ at the translate of `f`.
+  have h_sum (x : p → 𝔸 E) :
+      HasSum (fun ξ : New.ratVectors E p ↦ D.slice (ξ +ᵥ x) f y)
+        (f (D.iAdelic *ᵥ y + D.lAdelic *ᵥ x)) :=
+    D.hasSum_slice_ratVectors_vadd f y x
+  -- Evaluation at `y` is the continuous linear map `evalAt`, so it commutes with the integral.
+  let evalAt := V₀.rawTheta ∘L V₀.ϱ y
+  have h_int := D.integrable_slice f
+  -- Unfold the mean over the quotient by the rational vectors, which has volume one.
+  have h_unfold :
+      quotMean (New.ratVectors E p) (fun x ↦ f (D.iAdelic *ᵥ y + D.lAdelic *ᵥ x)) =
+        ∫ x, evalAt (D.slice x f) := by
+    simpa [symm, kAdelic, lAdelic, iAdelic] using
+      quotMean_tsum_eq_integral _ _ (evalAt.integrable_comp h_int)
+        (D.symm.isContPeriodic_along_k f y) h_sum
+  rw [zeroTerm_apply]
+  exact h_unfold.trans (evalAt.integral_comp_comm h_int)
+
 /-- On Hom(V,T), the zero term for the splitting with k and l exchanged, that is along the maps
 killing l^⊥, is the integral over adelic x, in rational coordinates, of the terms of the mixed model
 (the terms f[x_T⁻¹x], by `New.Space.Splitting.homSlice_eq_slice`). -/
 lemma symm_homSource_zeroTerm_eq_integral (f : 𝒮 (V.hom T)) :
     (D.symm.homSource T).zeroTerm f = ∫ x : n' × p → 𝔸 E, (D.homSource T).slice x f := by
-  -- Replace the zero term by that of `H.symm`; it is a mean over the quotient by the rational
-  -- vectors, which unfolds into the integral of the mixed model.
-  set H : (V.hom T).Splitting (V₀.hom T) (n' × p) := D.homSource T
+  -- Replace the zero term by that of `(D.homSource T).symm`; it is a mean over the quotient by
+  -- the rational vectors, which unfolds into the integral of the mixed model.
   -- Both splittings have the same `i`, and their frames `k` are orthogonal, as `l` is isotropic.
-  have h_zeroTerm_symm : (D.symm.homSource T).zeroTerm = H.symm.zeroTerm := by
-    apply H.symm.zeroTerm_congr
-    · simp [symm, homSource, H, gram_ll, conjTranspose_kronecker, conjTranspose_J, hom_J,
+  have h_zeroTerm_symm : (D.symm.homSource T).zeroTerm = (D.homSource T).symm.zeroTerm := by
+    apply (D.homSource T).symm.zeroTerm_congr
+    · simp [symm, homSource, gram_ll, conjTranspose_kronecker, conjTranspose_J, hom_J,
         conjTranspose_transpose_eq_transpose_conjTranspose, ← mul_kronecker_mul, ← transpose_mul]
-    · simp [symm, homSource, H]
-  ext y
-  -- At each `x`, the values of the terms `f[ξ + x]` at `y` sum over rational `ξ` to the value of
-  -- `f` at `ι y + l x`: the expansion `hasSum_theta_slice` of θ at the translate of `f`.
-  have h_sum (x : n' × p → 𝔸 E) :
-      HasSum (fun ξ : New.ratVectors E (n' × p) ↦ H.slice (ξ +ᵥ x) f y)
-        (f (H.iAdelic *ᵥ y + H.lAdelic *ᵥ x)) := by
-    refine (Equiv.ofInjective _ (toAdele (E := E)).injective.comp_left).hasSum_iff.mp ?_
-    -- After reindexing, the index is a rational vector ξ, which acts by adding `toAdele ∘ ξ`.
-    change HasSum (fun ξ : n' × p → E ↦ H.slice (toAdele ∘ ξ + x) f y) _
-    simpa [mulVec_add] using
-      H.hasSum_theta_slice ((V.hom T).ϱ (H.iAdelic *ᵥ y + H.lAdelic *ᵥ x) f)
-  -- Evaluation at `y` is the continuous linear map `evalAt`, so it commutes with the integral.
-  let evalAt := (V₀.hom T).rawTheta ∘L (V₀.hom T).ϱ y
-  have h_int := H.integrable_slice f
-  -- Unfold the mean over the quotient by the rational vectors, which has volume one.
-  have h_unfold :
-      quotMean (New.ratVectors E (n' × p)) (fun x ↦ f (H.iAdelic *ᵥ y + H.lAdelic *ᵥ x)) =
-        ∫ x, evalAt (H.slice x f) := by
-    simpa [symm, kAdelic, lAdelic, iAdelic] using
-      quotMean_tsum_eq_integral _ _ (evalAt.integrable_comp h_int)
-        (H.symm.isContPeriodic_along_k f y) h_sum
-  rw [h_zeroTerm_symm, zeroTerm_apply]
-  exact h_unfold.trans (evalAt.integral_comp_comm h_int)
+    · simp [symm, homSource]
+  rw [h_zeroTerm_symm]
+  exact (D.homSource T).symm_zeroTerm_eq_integral f
 
 /-- For split V, y in Hom(V,T) and f[x] = `New.Space.Splitting.homSlice` x f:
 (ϱ(y)f)[x] = ψ(½ȷ tr((yl)*ε'(2x + yk))) ϱ(yι) f[x + yk], with ε' the standard form of T. -/
@@ -270,11 +281,16 @@ of u is one. -/
 lemma chiAdelic_toUnits (u : unitary (𝔸 E)) : chiAdelic (Unitary.toUnits u) = upsilonU1.val u := by
   simp [ideleAbs_eq_one_of_mem_unitary, chiAdelic, upsilonU1_apply]
 
+section ParabolicAction
+
+variable (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 E)) (hk : D.ActsOnFrame g m.val)
+  (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = adeleMatrix (s := s₀) g₀)
+include hk hi
+
 omit [WeilData E] in
 /-- If g k = k m for an invertible adelic p × p matrix m (`hk`), and g₀ is the block of g on ιV₀,
 that is, the ι-coordinates of gι (`hi`), then det g = (det m / star (det m)) · det g₀. -/
-lemma det_eq_divStar_mul (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 E)) (hk : D.ActsOnFrame g m.val)
-    (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = adeleMatrix (s := s₀) g₀) :
+lemma det_eq_divStar_mul :
     g.det = divStar m.det * g₀.det := by
   -- In the frame `(k, ι, l)` the matrix of `g` is block triangular with diagonal blocks
   -- `m`, `g₀` and `m⁻¹ᴴ`.
@@ -294,10 +310,7 @@ lemma det_eq_divStar_mul (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 E)) (hk :
 /-- Suppose g k = k m with m ∈ GL_p(𝔸) (`hk`), and g₀ is the block of g on ιV₀ (`hi`). On Hom(V,T),
 ev ω_{aυ^p,b}(g,h)f = χ_T(det m)⁻¹ |det m|^(n′/2) ω_{a,b}(g₀,h) ev f,
 with ev the zero term, n′ the rank of T and χ_T(x) = b(x/x̄)υ(x)^(−n′) (`New.AutChar.spaceChar`). -/
-lemma homSource_zeroTerm_pairWeil (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 E))
-    (hk : D.ActsOnFrame g m.val)
-    (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = adeleMatrix (s := s₀) g₀) (h : G E s')
-    (f : 𝒮 (V.hom T)) :
+lemma homSource_zeroTerm_pairWeil (h : G E s') (f : 𝒮 (V.hom T)) :
     (D.homSource T).zeroTerm (pairWeil V T (a * upsilonU1 ^ card p) b (g, h) f) =
       (((b.spaceChar (card n')).val m.det).val⁻¹ * √(ideleAbs m.det) ^ card n') •
         pairWeil V₀ T a b (g₀, h) ((D.homSource T).zeroTerm f) := by
@@ -334,10 +347,7 @@ lemma homSource_zeroTerm_pairWeil (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 
 /-- Suppose g k = k m with m ∈ GL_p(𝔸) (`hk`), and g₀ is the block of g on ιV₀ (`hi`). On Hom(T,V),
 ev ω_{a,bυ^p}(h,g)f = χ(det m) |det m|^(n′/2) ω_{a,b}(h,g₀) ev f, with ev the zero term, n′ the rank
 of T and χ(x) = a(x/x̄)υ(x)^(−n′) (`New.AutChar.spaceChar`). -/
-lemma homTarget_zeroTerm_pairWeil (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 E))
-    (hk : D.ActsOnFrame g m.val)
-    (hi : D.iCoord * (g.adeleMatrix * D.iAdelic) = adeleMatrix (s := s₀) g₀) (h : G E s')
-    (f : 𝒮 (T.hom V)) :
+lemma homTarget_zeroTerm_pairWeil (h : G E s') (f : 𝒮 (T.hom V)) :
     (D.homTarget T).zeroTerm (pairWeil T V a (b * upsilonU1 ^ card p) (h, g) f) =
       (((a.spaceChar (card n')).val m.det).val * √(ideleAbs m.det) ^ card n') •
         pairWeil T V₀ a b (h, g₀) ((D.homTarget T).zeroTerm f) := by
@@ -368,6 +378,8 @@ lemma homTarget_zeroTerm_pairWeil (g : G E s) (g₀ : G E s₀) (m : GL p (𝔸 
   rw [pairWeil_apply, map_smul, (D.homTarget T).zeroTerm_omega (G.onHom (h, g₀)) h_onHom_iAdelic
     h_onHom_kAdelic _ h_det_M, pairWeil_apply, smul_smul, smul_smul, h_char]
 
+end ParabolicAction
+
 /-! ### The Levi and radical laws -/
 
 /-- For the Levi element g = `New.Space.Splitting.levi` (m, g₀), which has gk = km and gι = ιg₀:
@@ -382,6 +394,28 @@ lemma homSlice_levi (m : GL p (𝔸 E)) (g₀ : G E s₀) (h : G E s') (x : Matr
   -- The hole is the matrix form of `D.levi (m, g₀)`, which simp reaches by unfolding `levi`.
   simp [D.homSource_zeroTerm_pairWeil T a b _ g₀ m, homSlice, levi, Matrix.mul_assoc,
     rho_pairWeil, Matrix.mul_add, Matrix.add_mul]
+
+/-- The additive character phase for `y = x * D.kCoord * (D.radicalElement c z).adeleMatrix`
+entering `homSlice_rho` simplifies to
+`stdAddChar E (toAdele (2⁻¹ : E) * (z * (xᴴ * stdForm E s' * x)).trace)`: under
+`stdAddChar_inv_two_mul_add_star`, the `c`-term cancels and the `z` and `zᴴ` terms combine. -/
+private lemma stdAddChar_radicalElement_mul_lAdelic (c : Matrix n₀ p (𝔸 E)) (z : Matrix p p (𝔸 E))
+    (x : Matrix n' p (𝔸 E)) :
+    let y : Matrix n' n (𝔸 E) := x * D.kCoord * (D.radicalElement c z).adeleMatrix
+    stdAddChar E (toAdele (j / 2) *
+        ((y * D.lAdelic)ᴴ * stdForm E s' * (0 + 0 + x)).trace) =
+      stdAddChar E (toAdele (2⁻¹ : E) * (z * (xᴴ * (stdForm E s' * x))).trace) := by
+  intro y
+  set X : Matrix p p (𝔸 E) := xᴴ * (stdForm E s' * x) with hX
+  have hXH : Xᴴ = X := by simp [hX, Matrix.mul_assoc]
+  have hj : toAdele (j / 2) * toAdele j⁻¹ = toAdele (2⁻¹ : E) := by
+    rw [← map_mul, div_mul_eq_mul_div, mul_inv_cancel₀ j_ne_zero, one_div]
+  rw [← stdAddChar_inv_two_mul_add_star, eq_comm, ← stdAddChar_inv_two_mul_add_star]
+  congr 1
+  simp [y, radicalElement, Matrix.mul_assoc, Matrix.mul_add, Matrix.add_mul, Matrix.mul_sub,
+    Matrix.sub_mul, ← hX, hXH, ← trace_conjTranspose, trace_mul_comm X, neg_div]
+  linear_combination -(toAdele (2⁻¹ : E) ^ 2 * ((z * X).trace + (zᴴ * X).trace)) *
+    (toAdele_half_add_half (E := E) + 2 * hj)
 
 /-- For the unipotent element u = `New.Space.Splitting.radicalElement` c z, which fixes k:
 (ω_{a,b}(u,1)f)[x] = ψ(½ tr(z x*ε′x)) ϱ(x c* ε₀) f[x], where ε′, ε₀ are the standard forms of T
@@ -412,24 +446,8 @@ lemma homSlice_radicalElement (c : Matrix n₀ p (𝔸 E)) (z : Matrix p p (𝔸
     simp [y, Matrix.mul_assoc, h_kAdelic]
   have h_yi : y * D.iAdelic = x * cᴴ * stdForm E s₀ := by
     simp [y, Matrix.mul_assoc, radicalElement_mul_iAdelic, Matrix.mul_add]
-  -- After the law `homSlice_rho` the two sides differ only in the value of `stdAddChar E`.
-  -- Its argument is a term in `c` plus terms in `z`, `zᴴ`. By `stdAddChar_inv_two_mul_add_star`
-  -- the value depends only on `t + star t`. The term in `c` is `j` times a self-conjugate adele
-  -- and drops out of this sum; the terms in `z` and `zᴴ` are conjugate.
-  set X : Matrix p p (𝔸 E) := xᴴ * (stdForm E s' * x) with hX
-  have h_char : stdAddChar E (toAdele (j / 2) *
-        ((y * D.lAdelic)ᴴ * stdForm E s' * (0 + 0 + y * D.kAdelic)).trace) =
-      stdAddChar E (toAdele (2⁻¹ : E) * (z * X).trace) := by
-    have hXH : Xᴴ = X := by simp [hX, Matrix.mul_assoc]
-    have hj : toAdele (j / 2) * toAdele j⁻¹ = toAdele (2⁻¹ : E) := by
-      rw [← map_mul, div_mul_eq_mul_div, mul_inv_cancel₀ j_ne_zero, one_div]
-    rw [h_yk, ← stdAddChar_inv_two_mul_add_star, eq_comm, ← stdAddChar_inv_two_mul_add_star]
-    congr 1
-    simp [y, radicalElement, Matrix.mul_assoc, Matrix.mul_add, Matrix.add_mul, Matrix.mul_sub,
-      Matrix.sub_mul, ← hX, hXH, ← trace_conjTranspose, trace_mul_comm X, neg_div]
-    linear_combination -(toAdele (2⁻¹ : E) ^ 2 * ((z * X).trace + (zᴴ * X).trace)) *
-      (toAdele_half_add_half (E := E) + 2 * hj)
-  rw [h_sourceTerm_eq, homSlice_rho, h_char, h_yi, h_yk, zero_add, hX, ← Matrix.mul_assoc xᴴ]
+  rw [h_sourceTerm_eq, homSlice_rho, h_yk, D.stdAddChar_radicalElement_mul_lAdelic c z x, h_yi,
+    zero_add, ← Matrix.mul_assoc xᴴ]
 
 end Splitting
 

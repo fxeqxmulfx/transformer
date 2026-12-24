@@ -2,6 +2,7 @@ module
 
 import Mathlib.Algebra.Module.StablyFree.Basic
 import Mathlib.GroupTheory.Nilpotent
+import TauCeti.Algebra.Exact.Hom
 public import Lib.General.Algebra.CartanMap
 public import Lib.ClassField.GaloisCohomology.KummerCyclicClasses
 public import Lib.ClassField.Places.ProfiniteGalois
@@ -61,13 +62,91 @@ lemma Cohomology.char_eq_zero_of_cyclicClass_eq_zero {χ : QZChar Γ}
   -- The class with invariant `χ g` dies over the fixed field of `ker χ`, since restriction
   -- multiplies the invariant by the index. So it is a symbol `(χ, w)`, hence zero.
   have h_index : (ker χ).index • χ.val g = 0 :=
-    congrArg Multiplicative.toAdd
-      (by simpa using (ker χ).pow_index_mem g : toHom χ g ^ (ker χ).index = 1)
+    congrArg Multiplicative.toAdd (toHom_pow_index_ker χ g)
   obtain ⟨w, hw⟩ : ∃ w : kˣ, classOfInvariant Γ k A (χ.val g) = cyclicClass _ χ
     (ofBase Γ Ω (.ofMul w)) :=
     ((cyclicClass_spec χ).1 _).mp (resH2_classOfInvariant_eq_zero _ h_index)
   -- `classOfInvariant` is injective
   exact (map_eq_zero_iff _ isClassOfInvariant_classOfInvariant.left).mp (hw.trans (h _))
+
+/-- Let `k` be a local field whose absolute Galois group `Γ` acts on an algebraically closed
+extension `Ω` with valuation subring `A` (`IsLocalGalois Γ k A`), let `U` be an open subgroup of
+`Γ`, let `M` and `N` be discrete `Γ`-modules over commutative rings `R` and `S`, and let
+`b : M × N → Ωˣ` be a `Γ`-equivariant biadditive pairing. Suppose `Y` is a subgroup of `Z1 N.ρ`
+containing the coboundaries and corestrictions of a subgroup `Y'` of `Z1 (N.restrictTo U).ρ`
+(`N.HoldsCorestrictions U Y' Y`). If a 1-cocycle `z : Z1 M.ρ` annihilates `Y` under the cup
+product `cupProduct (unitsModule Γ) M N b`, then its restriction
+`pairMapZ1 (subgroupIncl (U : Subgroup Γ)) .id _ z` to `U` annihilates `Y'` under the cup product
+over `U`. -/
+private lemma restrict_mem_pairingAnnihilator_of_holdsCorestrictions {U : OpenSubgroup Γ}
+    {Y : AddSubgroup ↥(Z1 N.ρ)} {Y' : AddSubgroup ↥(Z1 (N.restrictTo U).ρ)}
+    (hY : N.HoldsCorestrictions U Y' Y)
+    {b : (M.restrictTo (U : Subgroup Γ)).V →+ (N.restrictTo (U : Subgroup Γ)).V →+
+      (unitsModule (U : Subgroup Γ)).V}
+    (h_equivariant : ∀ (g : Γ) (x : M.V) (y : N.V),
+      (b ((M.ρ g) x)) ((N.ρ g) y) = ((unitsModule Γ).ρ g) ((b x) y))
+    {z : Z1 M.ρ}
+    (hz : z ∈ pairingAnnihilator (cupProduct (unitsModule Γ) M N b h_equivariant).flip Y) :
+    pairMapZ1 (subgroupIncl (U : Subgroup Γ)) .id (fun _ _ ↦ rfl) z ∈
+      pairingAnnihilator
+        (cupProduct (unitsModule U.toSubgroup) (M.restrictTo U.toSubgroup)
+          (N.restrictTo U.toSubgroup) b fun g : (U : Subgroup Γ) ↦ h_equivariant g).flip Y' := by
+  let z' : Z1 (M.restrictTo (U : Subgroup Γ)).ρ :=
+    pairMapZ1 (subgroupIncl (U : Subgroup Γ)) .id (fun _ _ ↦ rfl) z
+  intro y hy
+  -- `y` is the Shapiro image of a cocycle `F` in functions on `Γ ⧸ U` with sum in `Y`.
+  obtain ⟨F, rfl, hF : (N.sum U).mapZ1 F ∈ Y⟩ := hY.exists_corestriction y hy
+  -- Pair `z` with the Shapiro lift `F` of `y`, in functions on `Γ ⧸ U`.
+  let β : ((unitsModule Γ).funModule (U : Subgroup Γ)).H2 :=
+    cupProduct ((unitsModule Γ).funModule (U : Subgroup Γ)) M (N.funModule _)
+      (.mk' (fun m ↦ (b m).compLeft _) (by bound)) (by simp [funext_iff, h_equivariant]) z F
+  -- Its Shapiro image is the class to be killed; its sum over `Γ ⧸ U` vanishes by `hz`.
+  have h_shapiro_β :
+      shapiroH2 U β =
+        cupProduct (unitsModule (U : Subgroup Γ)) _ _ b (fun g ↦ h_equivariant g) z'
+          (N.shapiroZ1 U F) :=
+    -- Both are classes of cocycles that agree pointwise, by evaluating `F` at the trivial coset.
+    congrArg (Quotient.mk _)
+      (Subtype.ext (funext fun _ ↦ congrArg (b _) (N.funModule_apply_one U ..)))
+  have h_sum_β :
+      ((unitsModule Γ).sum _).mapH2 β =
+        cupProduct (unitsModule Γ) M N b h_equivariant z ((N.sum _).mapZ1 F) :=
+    -- The cocycles agree pointwise: the sum over the cosets commutes with the action.
+    congrArg (Quotient.mk _) (by
+      simp [← (sum ..).isIntertwining]
+      simp [sum])
+  -- The Shapiro image is the restriction of a class of invariant `s`, and the sum has
+  -- invariant `U.index • s`; so `U.index • s = 0` and the restriction vanishes.
+  obtain ⟨s, hs⟩ : ∃ s : QZ, (unitsModule Γ).resH2 U (classOfInvariant Γ k A s) = shapiroH2 U β :=
+    exists_resH2_classOfInvariant_eq U _
+  have h_index : classOfInvariant Γ k A (U.index • s) = 0 := by
+    rw [map_nsmul, ← mapH2_sum_eq_index_smul U _ _ hs, h_sum_β]
+    exact hz _ hF
+  have h_res : (unitsModule Γ).resH2 U (classOfInvariant Γ k A s) = 0 :=
+    resH2_classOfInvariant_eq_zero U ((map_eq_zero_iff _
+      isClassOfInvariant_classOfInvariant.left).mp h_index)
+  exact (hs.trans h_shapiro_β).symm.trans h_res
+
+/-- If a 1-cocycle `F` in `M.funModule U` agrees with `z : Z1 M.ρ` on `U` at the trivial coset,
+then `U.index • z` differs from the corestriction `(M.sum U).mapZ1 F` by a coboundary. -/
+private lemma exists_index_smul_eq_sum_sub_coboundary (U : OpenSubgroup Γ) {z : Z1 M.ρ}
+    {F : Z1 (M.funModule (U : Subgroup Γ)).ρ}
+    (h_sh : ∀ u : (U : Subgroup Γ), F.val u ⟦1⟧ = z.val u) :
+    ∃ m : M.V, U.index • z = (M.sum (U : Subgroup Γ)).mapZ1 F - M.coboundary m := by
+  -- On `U`, at the trivial coset, `F` agrees with `z`; so `F` minus the constant lift of `z` is a
+  -- coboundary, by Shapiro's lemma.
+  have h_diff (u : (U : Subgroup Γ)) : (F - (M.const _).mapZ1 z).val u ⟦1⟧ = M.ρ u 0 - 0 := by
+    simpa [sub_eq_zero, DiscreteModule.const] using h_sh u
+  obtain ⟨n, hn⟩ : ∃ n : (M.funModule U).V, ∀ g : Γ,
+      (F - (M.const _).mapZ1 z).val g = (M.funModule (U : Subgroup Γ)).ρ g n - n :=
+    shapiro_H1 U _ 0 h_diff
+  refine ⟨M.sum _ n, ?_⟩
+  ext g
+  -- Sum the equation `hn g` over the cosets.
+  have h_const : M.sum (U : Subgroup Γ) (M.const (U : Subgroup Γ) (z.val g)) =
+      M.sum (U : Subgroup Γ) fun _ ↦ z.val g := rfl
+  simpa [index_smul_eq_sum_const, ← (sum ..).isIntertwining, h_const] using
+    congrArg (fun f ↦ M.sum _ (F.val g - f)) (hn g)
 
 /-- Let `k` be local, `i · [Γ : U]` act as the identity on `M`, `b : M × N → Ωˣ` an equivariant
 pairing, and let `X`, `Y` contain the coboundaries and corestrictions of `X'`, `Y'`. If `X'`
@@ -88,61 +167,18 @@ lemma DiscreteModule.HoldsCorestrictions.pairingAnnihilator_le {U : OpenSubgroup
         Y' ≤ X') :
     pairingAnnihilator (cupProduct (unitsModule Γ) M N b h_equivariant).flip Y ≤ X := by
   intro z hz
-  -- The restriction of `z` to `U` is orthogonal to `Y'`, hence lies in `X'`.
+  -- The restriction of `z` to `U` is orthogonal to `Y'`
+  -- (`restrict_mem_pairingAnnihilator_of_holdsCorestrictions`), hence lies in `X'`.
   let z' : Z1 (M.restrictTo (U : Subgroup Γ)).ρ :=
     pairMapZ1 (subgroupIncl (U : Subgroup Γ)) .id (fun _ _ ↦ rfl) z
-  have h_res_mem : z' ∈ X' := by
-    refine h_ann fun y hy ↦ ?_
-    -- `y` is the Shapiro image of a cocycle `F` in functions on `Γ ⧸ U` with sum in `Y`.
-    obtain ⟨F, rfl, hF : (N.sum U).mapZ1 F ∈ Y⟩ := hY.exists_corestriction y hy
-    -- Pair `z` with the Shapiro lift `F` of `y`, in functions on `Γ ⧸ U`.
-    let β : ((unitsModule Γ).funModule (U : Subgroup Γ)).H2 :=
-      cupProduct ((unitsModule Γ).funModule (U : Subgroup Γ)) M (N.funModule _)
-        (.mk' (fun m ↦ (b m).compLeft _) (by bound)) (by simp [funext_iff, h_equivariant]) z F
-    -- Its Shapiro image is the class to be killed; its sum over `Γ ⧸ U` vanishes by `hz`.
-    have h_shapiro_β :
-        shapiroH2 U β =
-          cupProduct (unitsModule (U : Subgroup Γ)) _ _ b (fun g ↦ h_equivariant g) z'
-            (N.shapiroZ1 U F) :=
-      -- Both are classes of cocycles that agree pointwise, by evaluating `F` at the trivial coset.
-      congrArg (Quotient.mk _)
-        (Subtype.ext (funext fun _ ↦ congrArg (b _) (N.funModule_apply_one U ..)))
-    have h_sum_β :
-        ((unitsModule Γ).sum _).mapH2 β =
-          cupProduct (unitsModule Γ) M N b h_equivariant z ((N.sum _).mapZ1 F) :=
-      -- The cocycles agree pointwise: the sum over the cosets commutes with the action.
-      congrArg (Quotient.mk _) (by
-        simp [← (sum ..).isIntertwining]
-        simp [sum])
-    -- The Shapiro image is the restriction of a class of invariant `s`, and the sum has
-    -- invariant `U.index • s`; so `U.index • s = 0` and the restriction vanishes.
-    obtain ⟨s, hs⟩ : ∃ s : QZ, (unitsModule Γ).resH2 U (classOfInvariant Γ k A s) = shapiroH2 U β :=
-      exists_resH2_classOfInvariant_eq U _
-    have h_index : classOfInvariant Γ k A (U.index • s) = 0 := by
-      rw [map_nsmul, ← mapH2_sum_eq_index_smul U _ _ hs, h_sum_β]
-      exact hz _ hF
-    have h_res : (unitsModule Γ).resH2 U (classOfInvariant Γ k A s) = 0 :=
-      resH2_classOfInvariant_eq_zero U ((map_eq_zero_iff _
-        isClassOfInvariant_classOfInvariant.left).mp h_index)
-    exact (hs.trans h_shapiro_β).symm.trans h_res
+  have h_res_mem : z' ∈ X' :=
+    h_ann (restrict_mem_pairingAnnihilator_of_holdsCorestrictions hY h_equivariant hz)
   -- A corestriction of it lies in `X`, and differs from `U.index • z` by a coboundary.
   obtain ⟨F, sh_F, hF : (M.sum U).mapZ1 F ∈ X⟩ := hX.exists_corestriction z' h_res_mem
-  -- On `U`, at the trivial coset, `F` agrees with `z`; so `F` minus the constant lift of `z` is a
-  -- coboundary, by Shapiro's lemma.
   have h_sh (u : (U : Subgroup Γ)) : F.val u ⟦1⟧ = z.val u :=
     congrFun (congrArg Subtype.val sh_F) u
-  have h_diff (u : (U : Subgroup Γ)) : (F - (M.const _).mapZ1 z).val u ⟦1⟧ = M.ρ u 0 - 0 := by
-    simpa [sub_eq_zero, DiscreteModule.const] using h_sh u
-  obtain ⟨n, hn⟩ : ∃ n : (M.funModule U).V, ∀ g : Γ,
-      (F - (M.const _).mapZ1 z).val g = (M.funModule (U : Subgroup Γ)).ρ g n - n :=
-    shapiro_H1 U _ 0 h_diff
-  have h_index : U.index • z = (M.sum _).mapZ1 F - M.coboundary (M.sum _ n) := by
-    ext g
-    -- Sum the equation `hn g` over the cosets.
-    have h_const : M.sum (U : Subgroup Γ) (M.const (U : Subgroup Γ) (z.val g)) =
-        M.sum (U : Subgroup Γ) fun _ ↦ z.val g := rfl
-    simpa [index_smul_eq_sum_const, ← (sum ..).isIntertwining, h_const] using
-      congrArg (fun f ↦ M.sum _ (F.val g - f)) (hn g)
+  obtain ⟨m, h_index⟩ : ∃ m : M.V, U.index • z = (M.sum _).mapZ1 F - M.coboundary m :=
+    exists_index_smul_eq_sum_sub_coboundary U h_sh
   -- Multiplication by `i` inverts multiplication by `U.index`.
   have h_inv' : z = i • U.index • z := Subtype.ext (funext fun g ↦ (h_inv _).symm)
   rw [h_inv', h_index]
@@ -184,6 +220,33 @@ lemma card_dual_cocycles_le_of_trivial [Finite M] {d : ℕ}
     _ = (l ^ (2 + d)) ^ Module.finrank (ZMod l) M := by simp [Nat.card_fun, K_card, hd, pow_add]
     _ = _ := by simp [Nat.card_congr e.equivFun.toEquiv, pow_right_comm]
 
+omit [Fact l.Prime] in
+/-- Given a trivial finite discrete `Γ`-module `M`, an additive character `j : M →+ ZMod l`, and an
+`l`-th root `a` of `x ∈ kˣ` in `Ωˣ`, the Kummer cocycle `g ↦ g • a - a` twisted by `j` defines a
+continuous 1-cocycle in `Hom(M, Ωˣ)`. -/
+private def twistedKummerCocycle [Finite M] (h_triv : M.TrivialOn ⊤) (j : M →+ ZMod l)
+    {x : Additive kˣ} {a : DiscreteUnits Ω} (ha : l • a = DiscreteUnits.ofBase Γ Ω x) :
+    Z1 M.cartierDual.ρ :=
+  have h_units_cont :
+      Continuous (uncurry fun (g : Γ) (u : (unitsModule Γ).V) ↦ (unitsModule Γ).ρ g u) :=
+    (unitsModule Γ).continuous
+  ⟨fun g ↦ .mk' (fun m ↦ (j m).val • (unitsRep g a - a)) (by
+      simp [ZMod.val_add, add_smul, ← nsmul_eq_mod_nsmul, smul_sub l, ← map_nsmul, ha,
+        DiscreteUnits.ext_iff]),
+    .congr (by
+      simp only [AddMonoidHom.mk'_apply]
+      fun_prop) (leftInverse_invFun coe_injective ∘' _),
+    by simp [ext_iff, h_triv, smul_sub]⟩
+
+/-- The cup product of `twistedKummerCocycle h_triv j ha` with a 1-cocycle `y` of `M` is minus the
+cyclic class of `j ∘ y` and `x`. -/
+private lemma evalCup_twistedKummerCocycle [Finite M] (h_triv : M.TrivialOn ⊤) (j : M →+ ZMod l)
+    {x : Additive kˣ} {a : DiscreteUnits Ω} (ha : l • a = DiscreteUnits.ofBase Γ Ω x)
+    (y : Z1 M.ρ) (ξ : Z1 (Representation.trivial ℤ Γ (ZMod l))) (hξ : ξ.val = j ∘ y.val) :
+    M.evalCup (twistedKummerCocycle h_triv j ha) y =
+      -cyclicClass unitsRep (ofZModCocycle l ξ) (DiscreteUnits.ofBase Γ Ω x) :=
+  mk_eq_neg_cyclicClass_ofZModCocycle ha ξ _ (by simp [twistedKummerCocycle, hξ, h_triv])
+
 /-- One side of the nondegeneracy of the Hilbert symbol, extended to a trivial module. Let `Γ` act
 as `Gal(Ω/k)` on an algebraically closed field `Ω` of characteristic 0, with `A ∩ k` a discrete
 valuation ring with finite residue field (`IsLocalGalois Γ k A`), and let `M` be a finite discrete
@@ -193,9 +256,6 @@ of `M` is zero if its cup product `M.evalCup x y` vanishes for every continuous 
 lemma eq_zero_of_evalCup_eq_zero_of_trivialOn [Finite M] (h_kill : ∀ m : M, l • m = 0)
     (h_triv : M.TrivialOn ⊤) {y : Z1 M.ρ} (hy : ∀ x : Z1 M.cartierDual.ρ, M.evalCup x y = 0) :
     y = 0 := by
-  have h_units_cont :
-      Continuous (uncurry fun (g : Γ) (u : (unitsModule Γ).V) ↦ (unitsModule Γ).ρ g u) :=
-    (unitsModule Γ).continuous
   -- It is enough that each coordinate `ξ = j ∘ y` in `ZMod l` vanishes, and for this
   -- (`char_eq_zero_of_cyclicClass_eq_zero`) that its symbol with each `x` in `kˣ` vanishes.
   ext g
@@ -207,17 +267,9 @@ lemma eq_zero_of_evalCup_eq_zero_of_trivialOn [Finite M] (h_kill : ∀ m : M, l 
   -- The Kummer cocycle of an `l`-th root `a` of `x`, twisted by `j`, takes values in `Hom(M, Ωˣ)`.
   obtain ⟨a, ha⟩ : ∃ a : DiscreteUnits Ω, l • a = DiscreteUnits.ofBase Γ Ω x :=
     exists_nsmul (DiscreteUnits.ofBase Γ Ω x).val (out : l ≠ 0)
-  let z : Z1 M.cartierDual.ρ :=
-    ⟨fun g ↦ .mk' (fun m ↦ (j m).val • (unitsRep g a - a)) (by
-        simp [ZMod.val_add, add_smul, ← nsmul_eq_mod_nsmul, smul_sub l, ← map_nsmul, ha,
-          DiscreteUnits.ext_iff]),
-      .congr (by
-        simp only [AddMonoidHom.mk'_apply]
-        fun_prop) (leftInverse_invFun coe_injective ∘' _),
-      by simp [ext_iff, h_triv, smul_sub]⟩
-  -- Its cup product with `y` is minus the symbol (`mk_eq_neg_cyclicClass_ofZModCocycle`).
   exact neg_eq_zero.mp
-    ((mk_eq_neg_cyclicClass_ofZModCocycle ha ξ _ (by simp [z, ξ, h_triv])).symm.trans (hy z))
+    ((evalCup_twistedKummerCocycle h_triv j ha y ξ rfl).symm.trans
+      (hy (twistedKummerCocycle h_triv j ha)))
 
 /-- Precomposition with an equivariant homomorphism `f : M₁ → M₂` of finite discrete `Γ`-modules
 induces the dual equivariant homomorphism `M₂* → M₁*` on Cartier duals. -/
@@ -238,18 +290,12 @@ private lemma cartierDual_injective_and_exact {M' M M'' : DiscreteModule R Γ}
     [Finite M'] [Finite M] [Finite M''] {ι : M'.Hom M} {π : M.Hom M''} (s : IsShortExact ι π) :
     Injective (π.cartierDual (Ω := Ω)) ∧
       Exact (π.cartierDual (Ω := Ω)) (ι.cartierDual (Ω := Ω)) := by
-  refine ⟨fun f f' h_eq ↦ ext f f' (s.2.2.forall.mpr (DFunLike.congr_fun h_eq)),
-    fun f ↦ ⟨fun hf ↦ ?_, ?_⟩⟩
-  · -- A map on `M` that kills `M'` extends from `M''`.
-    have h_kills (m : M') : f (ι m) = 0 := DFunLike.congr_fun hf m
-    obtain ⟨f', hf'⟩ : ∃ f' : M'' →+ DiscreteUnits Ω, ∀ m : M, f' (π m) = f m :=
-      exists_extend π.toAddMonoidHom f fun m hm ↦ by
-        obtain ⟨m', rfl⟩ := (s.2.1 m).mp hm
-        exact h_kills m'
-    exact ⟨f', ext _ _ hf'⟩
-  · rintro ⟨f', rfl⟩
-    -- `π ∘ ι = 0`.
-    exact ext _ _ fun m ↦ by simp [Hom.cartierDual, s.2.1.apply_apply_eq_zero]
+  refine ⟨fun f f' h_eq ↦ ext f f' (s.2.2.forall.mpr (DFunLike.congr_fun h_eq)), ?_⟩
+  -- Since π is onto, a character of M ⧸ ker π transports to M′′.
+  have h : Exact ι.toAddMonoidHom π.toAddMonoidHom := s.2.1
+  let e := QuotientAddGroup.quotientKerEquivOfSurjective π.toAddMonoidHom s.2.2
+  exact h.exact_compHom'_iff_forall_exists_comp_eq.mpr fun χ ↦
+    ⟨χ.comp e.symm.toAddMonoidHom, AddMonoidHom.ext fun x ↦ congrArg χ (e.symm_apply_apply x)⟩
 
 /-- Multiplicativity of the cocycle-duality bound in extensions: for a short exact sequence
 `M' → M → M''` of finite discrete `Γ`-modules, if `#X · #W ≤ #M' ^ e` on `M'` and
@@ -272,16 +318,18 @@ private lemma card_mul_card_le_of_isShortExact {M' M M'' : DiscreteModule R Γ}
   obtain ⟨π'_inj, dual_exact⟩ := cartierDual_injective_and_exact (Ω := Ω) s
   -- The part of `X` from `M''` is orthogonal to the image of `W`, and symmetrically, by
   -- adjointness of `π`, `ι` and their Cartier duals for `evalCup`.
-  have orth'' : comap π'.mapZ1 X ≤ pairingAnnihilator M''.evalCup.flip (map π.mapZ1 W) := by
+  have orth'' :
+      AddSubgroup.comap π'.mapZ1 X ≤ pairingAnnihilator M''.evalCup.flip (map π.mapZ1 W) := by
     rintro x hx _ ⟨w, hw, rfl⟩
     exact (evalCup_cartierDual_mapZ1 π x w).symm.trans (h hx w hw)
-  have orth' : map ι'.mapZ1 X ≤ pairingAnnihilator M'.evalCup.flip (comap ι.mapZ1 W) := by
+  have orth' :
+      map ι'.mapZ1 X ≤ pairingAnnihilator M'.evalCup.flip (AddSubgroup.comap ι.mapZ1 W) := by
     rintro _ ⟨x, hx, rfl⟩ w hw
     exact (evalCup_cartierDual_mapZ1 ι x w).trans (h hx (ι.mapZ1 w) hw)
   -- Count `X` and `W` by their two parts, pair the parts crosswise, and multiply the bounds.
   calc Nat.card X * Nat.card W
-      = (Nat.card (comap π'.mapZ1 X) * Nat.card (map π.mapZ1 W)) *
-          (Nat.card (map ι'.mapZ1 X) * Nat.card (comap ι.mapZ1 W)) := by
+      = (Nat.card (AddSubgroup.comap π'.mapZ1 X) * Nat.card (map π.mapZ1 W)) *
+          (Nat.card (map ι'.mapZ1 X) * Nat.card (AddSubgroup.comap ι.mapZ1 W)) := by
         rw [π'.card_eq_card_comap_mul_card_map π'_inj dual_exact X,
           ι.card_eq_card_comap_mul_card_map s.1 s.2.1 W]
         ring
@@ -348,6 +396,8 @@ lemma card_mul_card_le_of_orthogonal {d : ℕ} (Q : Subgroup Γ)
     have : Finite M := hM.finite
     card_mul_card_le_of_le_pairingAnnihilator Q hd hM h_pow X W h_orth
 
+set_option doc.verso true in
+set_option doc.verso.suggestions false in
 /-- A divisibility form of local duality. Let `M` be finite and `U` an open subgroup of index prime
 to `#M`. Let `X'`, `W'` be groups of cocycles of `U` in `Hom(M, Ωˣ)` and `M` that are orthogonal
 under the cup product, with `#X' · #W'` largest among such pairs, and let `X`, `W` contain the
@@ -373,17 +423,11 @@ lemma DiscreteModule.local_duality_card_dvd [Finite M] {U : OpenSubgroup Γ}
   -- `classOfInvariant` identifies `ℚ/ℤ` with `H²(Γ, Ωˣ)`.
   let e : QZ ≃+ New.H2 unitsRep := AddEquiv.ofBijective _ J.classOfInvariant_bijective
   have := (of_finite U).isLocalGalois.finite_Z1
-  -- The orthogonality of `X'` and `W'`, read from the side of `X'`.
-  have h_orth' : X' ≤ pairingAnnihilator (M.restrictTo U).evalCup.flip W' := fun x hx w hw ↦
-    h_orth hw x hx
-  -- `X'` pairs to zero with everything that annihilates it.
-  have h_double : X' ≤ pairingAnnihilator (M.restrictTo U).evalCup.flip
-      (pairingAnnihilator (M.restrictTo U).evalCup X') := fun x hx w hw ↦ hw x hx
   -- By maximality each of `X'`, `W'` is the whole annihilator of the other.
-  have X'_eq : X' = pairingAnnihilator (M.restrictTo U).evalCup.flip W' :=
-    eq_of_le_of_card_ge h_orth' (le_of_mul_le_mul_right (h_max _ _ le_rfl) card_pos)
-  have W'_eq : W' = pairingAnnihilator (M.restrictTo U).evalCup X' :=
-    eq_of_le_of_card_ge h_orth (le_of_mul_le_mul_left (h_max _ _ h_double) (card_pos (α := X')))
+  obtain ⟨X'_eq, W'_eq⟩ :
+      X' = pairingAnnihilator (M.restrictTo U).evalCup.flip W' ∧
+        W' = pairingAnnihilator (M.restrictTo U).evalCup X' :=
+    eq_pairingAnnihilators_of_card_mul_max (M.restrictTo U).evalCup h_orth h_max
   -- Annihilators descend to `Γ`, on both sides; the second uses anticommutativity of the cup.
   -- On `Hom(M, Ωˣ)` too, `i · [Γ : U]` acts as the identity.
   have index_inv_dual (f : M.cartierDual) : i • U.index • f = f :=
@@ -398,13 +442,7 @@ lemma DiscreteModule.local_duality_card_dvd [Finite M] {U : OpenSubgroup Γ}
         neg_eq_zero.mp ((cupProduct_flip ..).symm.trans (hw' x hx)))
       (fun x hx ↦ (cupProduct_flip ..).trans (by simpa using hw x hx))
   have ker_le : M.evalCup.ker ≤ X := fun x hx ↦ ann_W fun w _ ↦ ext_iff.mp hx w
-  calc
-    Nat.card (pairingAnnihilator M.evalCup L) * Nat.card L
-    _ = Nat.card (Z1 M.ρ) * Nat.card ↥(M.evalCup.ker ⊓ L) := card_pairingAnnihilator_mul_card _ e L
-    _ ∣ Nat.card (Z1 M.ρ) * Nat.card ↥(M.evalCup.ker ⊓ X) :=
-      mul_dvd_mul_left _ (card_dvd_of_le (inf_le_of_left_le (le_inf le_rfl ker_le)))
-    _ = Nat.card (pairingAnnihilator M.evalCup X) * Nat.card X :=
-      (card_pairingAnnihilator_mul_card _ e X).symm
-    _ ∣ Nat.card W * Nat.card X := mul_dvd_mul_right (card_dvd_of_le ann_X) _
+  exact card_mul_dvd_of_pairingAnnihilator_le M.evalCup e (Y := L) le_rfl
+    (inf_le_left.trans ker_le) ann_X
 
 end New

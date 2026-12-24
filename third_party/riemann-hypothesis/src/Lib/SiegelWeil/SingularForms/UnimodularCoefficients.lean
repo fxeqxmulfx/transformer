@@ -78,21 +78,21 @@ variable {E : Type*} [Field E] [CMType E] [WeilData E]
 
 instance : CompactSpace (maxCompact E t) := isCompact_iff_compactSpace.1 isCompact_maxCompact
 
-/-- Let `μ` be a Haar measure on the hermitian `1 × 1` matrices over the adeles, and let `a` be
-invertible. The push-forward of `μ` under `x ↦ a x a*` is `μ` scaled by the inverse of the idelic
-absolute value of `det a`. -/
-lemma map_conjugate_selfAdjoint {a : GL Unit (𝔸 E)}
-    (μ : Measure (selfAdjoint (Matrix Unit Unit (𝔸 E)))) [IsAddHaarMeasure μ] :
-    μ.map (β := selfAdjoint (Matrix Unit Unit (𝔸 E)))
-        (fun b : selfAdjoint (Matrix Unit Unit (𝔸 E)) ↦
-          ⟨a.val * b.val * star a.val, IsSelfAdjoint.conjugate b.property a.val⟩) =
-      ENNReal.ofReal (ideleAbs a.det)⁻¹ • μ := by
-  -- A 1×1 matrix `z` is a pair of hermitian ones, `z + z*` and `j z + (j z)*`, and `z ↦ a z a*`
-  -- acts on both by the given map. It scales the measure on matrices by `|a a*|⁻¹ = |a|⁻²`, so
-  -- `μ × μ` is scaled by `|a|⁻²`; on squares `s ×ˢ s` take the square root.
-  have : IsAddHaarMeasure (μ.prod μ) := prod.instIsAddHaarMeasure μ μ
-  let conj (b : selfAdjoint (Matrix Unit Unit (𝔸 E))) : selfAdjoint (Matrix Unit Unit (𝔸 E)) :=
-    ⟨a.val * b.val * star a.val, b.property.conjugate a.val⟩
+/-- For invertible `a`, there is an additive homeomorphism `e` from pairs of hermitian `1 × 1`
+adelic matrices onto all `1 × 1` adelic matrices such that `e` carries `x ↦ a x a*` on both
+factors to `z ↦ a z a*`. -/
+private lemma exists_continuousAddEquiv_selfAdjoint_prod (a : GL Unit (𝔸 E)) :
+    ∃ e : selfAdjoint (Matrix Unit Unit (𝔸 E)) × selfAdjoint (Matrix Unit Unit (𝔸 E)) ≃ₜ+
+        Matrix Unit Unit (𝔸 E),
+      ∀ x, e (Prod.map
+          (fun b : selfAdjoint (Matrix Unit Unit (𝔸 E)) ↦
+            (⟨a.val * b.val * star a.val, b.property.conjugate a.val⟩ :
+              selfAdjoint (Matrix Unit Unit (𝔸 E))))
+          (fun b : selfAdjoint (Matrix Unit Unit (𝔸 E)) ↦
+            (⟨a.val * b.val * star a.val, b.property.conjugate a.val⟩ :
+              selfAdjoint (Matrix Unit Unit (𝔸 E)))) x) =
+        a.val * e x * (star a).val := by
+  -- the explicit map is `(p, q) ↦ 2⁻¹ (j⁻¹ q + p)`
   let e : selfAdjoint (Matrix Unit Unit (𝔸 E)) × selfAdjoint (Matrix Unit Unit (𝔸 E)) ≃ₜ+
       Matrix Unit Unit (𝔸 E) :=
     { toFun := fun (p, q) ↦ toAdele (2⁻¹ : E) • (toAdele (j⁻¹ : E) • q + p)
@@ -123,10 +123,25 @@ lemma map_conjugate_selfAdjoint {a : GL Unit (𝔸 E)}
         obtain ⟨⟨p₂, hp₂⟩, ⟨q₂, hq₂⟩⟩ := x₂
         simp only [AddSubgroup.coe_add, smul_add]
         abel }
-  have h_semiconj (x : selfAdjoint (Matrix Unit Unit (𝔸 E)) ×
-      selfAdjoint (Matrix Unit Unit (𝔸 E))) :
-      e (Prod.map conj conj x) = a.val * e x * (star a).val := by
-    simp [e, conj, Matrix.mul_add, Matrix.add_mul]
+  refine ⟨e, fun x ↦ ?_⟩
+  simp [e, Matrix.mul_add, Matrix.add_mul]
+
+/-- Let `μ` be a Haar measure on the hermitian `1 × 1` matrices over the adeles, and let `a` be
+invertible. The push-forward of `μ` under `x ↦ a x a*` is `μ` scaled by the inverse of the idelic
+absolute value of `det a`. -/
+lemma map_conjugate_selfAdjoint {a : GL Unit (𝔸 E)}
+    (μ : Measure (selfAdjoint (Matrix Unit Unit (𝔸 E)))) [IsAddHaarMeasure μ] :
+    μ.map (β := selfAdjoint (Matrix Unit Unit (𝔸 E)))
+        (fun b : selfAdjoint (Matrix Unit Unit (𝔸 E)) ↦
+          ⟨a.val * b.val * star a.val, IsSelfAdjoint.conjugate b.property a.val⟩) =
+      ENNReal.ofReal (ideleAbs a.det)⁻¹ • μ := by
+  -- A 1×1 matrix `z` is a pair of hermitian ones, `z + z*` and `j z + (j z)*`, and `z ↦ a z a*`
+  -- acts on both by the given map. It scales the measure on matrices by `|a a*|⁻¹ = |a|⁻²`, so
+  -- `μ × μ` is scaled by `|a|⁻²`; on squares `s ×ˢ s` take the square root.
+  have : IsAddHaarMeasure (μ.prod μ) := prod.instIsAddHaarMeasure μ μ
+  let conj (b : selfAdjoint (Matrix Unit Unit (𝔸 E))) : selfAdjoint (Matrix Unit Unit (𝔸 E)) :=
+    ⟨a.val * b.val * star a.val, b.property.conjugate a.val⟩
+  obtain ⟨e, h_semiconj⟩ := exists_continuousAddEquiv_selfAdjoint_prod a
   have h_prod : (μ.prod μ).map (Prod.map conj conj) =
       ENNReal.ofReal (ideleAbs ((star a).det ^ Fintype.card Unit * a.det))⁻¹ • μ.prod μ :=
     map_addHaar_eq_smul_of_semiconj _ e h_semiconj (by fun_prop)
@@ -159,38 +174,23 @@ variable {T : Matrix p p E} {s₂ : n₂ → ℤˣ} {W₀ : Space E ((p ⊕ p) �
 
 /-- The ring of adeles that are integral at the places of S ∪ S̄. -/
 def closureIntegers {E : Type} [Field E] [NumberField E] [IsCMField E] (S : Set (FinPlace E)) :
-    Subring (𝔸 E) := by
+    Subring (𝔸 E) where
   -- the set is closed under the ring operations, as one sees place by place
-  refine
-    { carrier := {x | (idemAdele S.conjClosure * x).2 ∈ Ô E}
-      mul_mem' := fun {a b} ha hb ↦ ?_
-      one_mem' := ?_
-      add_mem' := fun ha hb ↦ ?_
-      zero_mem' := ?_
-      neg_mem' := fun ha ↦ ?_ }
-  · have h : (idemAdele S.conjClosure * (a * b)).2 =
+  carrier := {x | (idemAdele S.conjClosure * x).2 ∈ Ô E}
+  mul_mem' {a b} ha hb := by
+    have h : (idemAdele S.conjClosure * (a * b)).2 =
         (idemAdele S.conjClosure * a).2 * (idemAdele S.conjClosure * b).2 := by
       rw [← snd_mul, mul_mul_mul_comm]
       simp [idem_mul_self]
     change (idemAdele S.conjClosure * (a * b)).2 ∈ Ô E
     rw [h]
     exact (Ô E).mul_mem ha hb
-  · change (idemAdele S.conjClosure * 1).2 ∈ Ô E
-    rw [mul_one]
-    simp only [Ô, Subring.mem_mk, Subalgebra.mem_toSubsemiring,
-      IsDedekindDomain.FiniteAdeleRing.mem_integralAdeles, idem_apply, Set.mem_union,
-      Set.star_preimage, Set.mem_star]
-    intro i
-    split_ifs <;> simp only [one_mem, zero_mem]
-  · change (idemAdele S.conjClosure * (_ + _)).2 ∈ Ô E
-    rw [mul_add, snd_add]
-    exact (Ô E).add_mem ha hb
-  · change (idemAdele S.conjClosure * 0).2 ∈ Ô E
-    rw [mul_zero, snd_zero]
-    exact (Ô E).zero_mem
-  · change (idemAdele S.conjClosure * -_).2 ∈ Ô E
-    rw [mul_neg, snd_neg]
-    exact (Ô E).neg_mem ha
+  one_mem' := by
+    change (idemAdele S.conjClosure * 1).2 ∈ Ô E
+    simpa only [mul_one] using idem_mem_Ô S.conjClosure
+  add_mem' ha hb := by simpa [mul_add] using (Ô E).add_mem ha hb
+  zero_mem' := by simp
+  neg_mem' ha := by simpa using (Ô E).neg_mem ha
 
 /-- The endomorphism of the adelic unitary group that keeps the components on S ∪ S̄ and
 replaces all others by 1. -/
@@ -308,14 +308,11 @@ lemma centreCoeff_mul_radicalCentre (hf : IsAutFunction W f) {T : Matrix p p E} 
     rw [hX, ← map_mul, D.mul_radicalCenter hg M, map_mul]
   -- Off `S ∪ S̄` both sides below are `X`; on `S ∪ S̄` they are the two sides of `h_part`.
   have h_comm : X * closurePart S (D.radicalCenter M) =
-      closurePart S (D.radicalCenter (c * M * cᴴ)) * X := ext_adeleMatrix <| by
-    have h_mat := congrArg adeleMatrix h_part
-    simp only [adeleMatrix_mul, closurePart_radicalCentre, adeleMatrix_closurePart,
-      adeleMatrix_radicalCenter, conjTranspose_smul, star_idemAdele_conjClosure, Matrix.mul_sub,
-      Matrix.sub_mul, Matrix.mul_assoc, Matrix.mul_add, Matrix.add_mul, smul_add, smul_sub,
-      sub_smul, smul_smul, Matrix.mul_smul, smul_mul, Matrix.mul_one, Matrix.one_mul, one_smul,
-      idemAdele_conjClosure_mul_self, sub_self, add_zero] at h_mat ⊢
-    exact sub_eq_zero.1 ((by abel : _ = _).trans (sub_eq_zero.2 h_mat))
+      closurePart S (D.radicalCenter (c * M * cᴴ)) * X := by
+    refine Prod.ext (by simp [closurePart, Prod.map]) (Gf.ext fun w ↦ ?_)
+    by_cases hw : w ∈ S.conjClosure
+    · simpa [closurePart, Prod.map, hw] using congrArg (fun a : G E s ↦ Gf.atPlace w a.2) h_part
+    · simp [closurePart, Prod.map, hw]
   have h_char : selfDualAddChar E (idemAdele S.conjClosure * (M * siegelBracket T c).trace).2 =
       stdAddChar E (T.map toAdele * idemAdele S.conjClosure • (c * M * cᴴ)).trace := by
     rw [← stdAddChar_idemAdele_mul S.conjClosure]
@@ -325,10 +322,10 @@ lemma centreCoeff_mul_radicalCentre (hf : IsAutFunction W f) {T : Matrix p p E} 
 
 /-! ### The index of a lattice in its dual -/
 
-omit [WeilData E] in
 /-- The denominator of a finite adele `a` (the index in `Ô` of the group of the `x` with `a x ∈ Ô`)
 is smaller than that of `b`, if `a = u b` with `u ∈ Ô` and some `y ∈ Ô` has `a y ∈ Ô`, `b y ∉ Ô`. -/
-lemma denomIndex_lt_of_mul_mem_of_mul_notMem {a b u y : 𝔸f E} (hu : u ∈ Ô E) (h_eq : a = u * b)
+lemma denomIndex_lt_of_mul_mem_of_mul_notMem {E : Type} [Field E] [NumberField E]
+    {a b u y : 𝔸f E} (hu : u ∈ Ô E) (h_eq : a = u * b)
     (hy : y ∈ Ô E) (hay : a * y ∈ Ô E) (hby : b * y ∉ Ô E) :
     denomIndex (Ô E) a < denomIndex (Ô E) b := by
   let H (c : 𝔸f E) : AddSubgroup (Ô E).toAddSubgroup :=
@@ -366,20 +363,19 @@ lemma dualIndex_lt_dualIndex_mul_of_det_inv_notMem {T : Matrix p p E} {γ r : Ma
   rw [hC_mul] at hunit
   rw [dualIndex, dualIndex, hC_mul]
   generalize siegelBracket T γ = C at hγ hunit ⊢
-  obtain ⟨⟨hrH_unit, hC_unit⟩, hr_unit⟩ : (IsUnit rᴴ.det ∧ IsUnit C.det) ∧ IsUnit r.det := by
-    simpa only [det_mul, IsUnit.mul_iff] using hunit
-  have h_inv : (rᴴ * C * r)⁻¹.det = Ring.inverse r.det * (C⁻¹.det * Ring.inverse rᴴ.det) := by
-    simp [det_nonsing_inv, Ring.mul_inverse_rev]
+  -- Cancel either factor of the determinant of the transformed bracket.
+  have cancel {a b : 𝔸 E} (h : (rᴴ * C * r).det = a * b) :
+      (rᴴ * C * r)⁻¹.det * a = Ring.inverse b := by
+    rw [det_nonsing_inv, h, Ring.mul_inverse_rev,
+      Ring.inverse_mul_cancel_right _ _ (IsUnit.mul_iff.mp (h ▸ hunit)).1]
   have h_det : C⁻¹.det = (rᴴ * r).det * (rᴴ * C * r)⁻¹.det := by
-    rw [det_mul, h_inv, mul_assoc rᴴ.det, mul_comm C⁻¹.det, ← mul_assoc r.det,
-      Ring.mul_inverse_cancel _ hr_unit, one_mul, mul_comm rᴴ.det, mul_right_comm _ C⁻¹.det,
-      Ring.inverse_mul_cancel _ hrH_unit, one_mul]
+    rw [det_nonsing_inv, mul_comm]
+    exact (cancel (by rw [det_mul, det_mul, det_mul, mul_right_comm])).symm
+  have h_not_clear : (rᴴ * C * r)⁻¹.det * (rᴴ * C).det = Ring.inverse r.det :=
+    cancel (det_mul (rᴴ * C) r)
   have h_clear : C⁻¹.det * (rᴴ * C).det = rᴴ.det := by
-    rw [det_mul, mul_left_comm, det_nonsing_inv_mul_det _ hC_unit, mul_one]
-  have h_not_clear : (rᴴ * C * r)⁻¹.det * (rᴴ * C).det = Ring.inverse r.det := by
-    rw [h_inv, det_mul, mul_assoc (Ring.inverse r.det), mul_assoc C⁻¹.det,
-      ← mul_assoc (Ring.inverse rᴴ.det), Ring.inverse_mul_cancel _ hrH_unit, one_mul,
-      det_nonsing_inv_mul_det _ hC_unit, mul_one]
+    have hr_unit : IsUnit r.det := (IsUnit.mul_iff.mp ((det_mul (rᴴ * C) r) ▸ hunit)).2
+    rw [h_det, mul_assoc, h_not_clear, det_mul, Ring.mul_inverse_cancel_right _ _ hr_unit]
   refine denomIndex_lt_of_mul_mem_of_mul_notMem
     (mem_closureIntegers_iff.1 (hr.conjTranspose.mul hr).det_mem) ?_
     (mem_closureIntegers_iff.1 (hr.conjTranspose.mul hγ).det_mem) ?_ ?_ <;>
@@ -562,10 +558,10 @@ lemma exists_eq_radicalElement_mul_actsOnFrame {g : G E s} {α : Matrix Unit Uni
   obtain ⟨c, z, t, g₀, hg_eq, -, hg₀⟩ := A.exists_eq_radicalElement_mul_levi h_line
   have h_compl :
       (A.levi (t, g₀)).adeleMatrix * (A.iAdelic * B.kAdelic) = A.iAdelic * (B.kAdelic * γ) := by
-    simp [Splitting.levi, hg₀, h_rest, Matrix.mul_assoc, Matrix.add_mul, Matrix.mul_add]
-  obtain ⟨h_k, h_l⟩ : A.ActsOnFrame (A.levi (t, g₀)) t.val ∧
-      A.symm.ActsOnFrame (A.levi (t, g₀)) (t⁻¹).valᴴ := by
-    constructor <;> simp [Splitting.levi, Matrix.mul_assoc, Matrix.add_mul]
+    rw [← Matrix.mul_assoc, A.levi_mul_iAdelic]
+    simp [hg₀, h_rest, Matrix.mul_assoc, Matrix.mul_add]
+  have h_k : A.ActsOnFrame (A.levi (t, g₀)) t.val := A.actsOnFrame_levi t g₀
+  have h_l : A.symm.ActsOnFrame (A.levi (t, g₀)) (t⁻¹).valᴴ := A.levi_mul_lAdelic t g₀
   refine ⟨c, z, t.val, (t⁻¹).valᴴ, A.levi (t, g₀), hg_eq, ?_, ?_,
     by rw [conjTranspose_conjTranspose, t.inv_mul]⟩ <;>
     (simp only [ActsOnFrame, comp_kAdelic, mul_fromCols, h_k, h_l]
@@ -588,14 +584,12 @@ lemma dualIndex_lt_of_actsOnFrame [IsBaseAdapted A] [IsBaseAdapted B] {h κ : G 
     dualIndex S T γ' < dualIndex S T γ := by
   -- Let `a` be the integral matrix of `κ⁻¹` on the frame. Then `x = γ' a₂₁` and `γ = γ' a₂₂`, so
   -- `γ⁻¹ x = a₂₂⁻¹ a₂₁`, and `det a₂₂` has no integral inverse.
-  obtain ⟨a, ha⟩ : fromBlocks α β 0 γ' ∣ fromBlocks τ 0 x γ := hhκ.isUnit.dvd
-  have hκa : (A.comp B).ActsOnFrame κ⁻¹ a := by
-    calc κ⁻¹.adeleMatrix * (A.comp B).kAdelic
-        = (h * κ)⁻¹.adeleMatrix * (h.adeleMatrix * (A.comp B).kAdelic) := by
-          simp [← Matrix.mul_assoc, ← adeleMatrix_mul]
-      _ = (A.comp B).kAdelic * a := by
-        rw [hh, ha, ← Matrix.mul_assoc (A.comp B).kAdelic, ← hhκ]
-        simp [← Matrix.mul_assoc, ← adeleMatrix_mul]
+  obtain ⟨a, ha, hκa⟩ : ∃ a, fromBlocks τ 0 x γ = fromBlocks α β 0 γ' * a ∧
+      (A.comp B).ActsOnFrame κ⁻¹ a := by
+    let u := hhκ.isUnit.unit
+    exact ⟨_, (u.mul_inv_cancel_left _).symm, by
+      simpa only [_root_.mul_inv_rev, inv_mul_cancel_right] using
+        (ActsOnFrame.inv _ (a := u) hhκ).mul hh⟩
   have ha_int : IsIntMatrix (closureIntegers S) a :=
     isIntMatrix_closureIntegers_of_actsOnFrame (k := κ⁻¹) (inv_mem hκ) hκa
   have ha₂₂ : IsIntMatrix (closureIntegers S) a.toBlocks₂₂ := fun i j ↦ ha_int (.inr i) (.inr j)
@@ -760,8 +754,7 @@ lemma isIntMatrix_of_shiftedMean_ne_zero (hK : HasLevel f (stdLevel E n ⊓ supp
   by_contra h_not
   have h_frame : (A.comp B).ActsOnFrame (A.lineShift B a * P.blockPoint)
       (fromBlocks P.lineScalar 0 (-(aᴴ * P.lineScalar)) P.γ) := by
-    simp [← (adeleMatrix _).mul_assoc, P.actsOnFrame_comp, Matrix.mul_assoc, actsOnFrame_lineShift,
-      fromBlocks_multiply]
+    simpa [fromBlocks_multiply] using (A.actsOnFrame_lineShift B a).mul P.actsOnFrame_comp
   obtain ⟨κ, α, β, γ', hκ, h_flag⟩ :=
     exists_mem_stdLevel_actsOnFrame_fromBlocks A B (A.lineShift B a * P.blockPoint)
   obtain ⟨Q, rfl, hQ⟩ :=

@@ -27,7 +27,7 @@ other places not dividing `N`.
   injective on `V` and with `z • r − n • r` fixed by `U` for every unit `r` fixed by all `s.φ i`
   with `l • r` a `U`-fixed `N`-unit, at most `#V ^ (#ι + 1)` trivialised cocycles, with equality
   under further hypotheses.
-* `New.IsLargeLevel.SplitPlaces.hasFewCocycles_of_central`: let `K` be totally complex and `r ≠ 0`.
+* `New.IsLargeLevel.SplitPlaces.hasFewCocycles_of_central`: let `K` be totally complex.
   Suppose some `z`, central modulo `U` and with `l`-adic cyclotomic character `1`, satisfies
   `V.FiniteKilledFixedInj (l ^ r) U z 1`. Suppose also that the Frobenii of the split places detect
   roots. Then `V` has at most `#V ^ (#ι + 1)` trivialised cocycles.
@@ -39,6 +39,9 @@ Notions from other files:
   trivially on it, and ρ(z) − m is injective on it.
 * `New.IsLargeLevel.fixedSUnits`: The N-units of the fixed field of U: the N-units of Ω that are
   fixed by U.
+* `New.IsLargeLevel.SplitPlaces.PowerResidueSymbols`: power residue symbols of the N-units at the
+  split places, with the linear relations they give among the values of trivialised cocycles at tame
+  generators.
 
 ## Relation to the literature
 
@@ -64,7 +67,7 @@ of trivialised cocycles by `#V ^ (#ι + 1)`, with a case of equality, under furt
 and `z` (`hV_fin`, `h_fix`).
 
 The proof compares the group with the `G ⧸ U`-equivariant maps from (`N`-units) `× ℤ` to `V`. It
-uses the reciprocity law `New.IsLargeLevel.SplitPlaces.power_residue_reciprocity` and the unit
+uses the reciprocity law `New.IsLargeLevel.SplitPlaces.exists_powerResidueSymbols` and the unit
 theorem `New.IsLargeLevel.dirichlet_fixedSUnits`.
 -/
 
@@ -166,42 +169,53 @@ private lemma exists_act_sub_nsmul_eq_nsmul_of_symbol_eq_zero {G K : Type} [Grou
   exact ⟨⟨unitsRep z w - n • w, mem_sUnits_of_nsmul_mem h_mul, h_fix w hyE h_frob⟩,
     (Subtype.ext h_mul).symm⟩
 
+section SymbolIntertwining
+
+variable {G K R : Type} [Group G] [TopologicalSpace G]
+  [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R]
+  {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G} {U : OpenNormalSubgroup G}
+  [Module (ZMod l) V]
+
+/-- The product representation of `G ⧸ U` on `fixedSUnits N U × ℤ`, acting on `N`-units via
+`fixedSUnitsRep N U` and trivially on `ℤ`. -/
+private noncomputable abbrev fixedSUnitsProdRep (N : ℕ) (U : OpenNormalSubgroup G) :
+    Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) (fixedSUnits N U × ℤ) :=
+  (fixedSUnitsRep N U).prod (Representation.trivial ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) ℤ)
+
+/-- The `G ⧸ U`-shifted symbol map sending an `N`-unit `y` to `(i, δ) ↦ b (δ • y) i`. -/
+private noncomputable def shiftedSymbols {ι : Type} (b : fixedSUnits N U →+ ι → ZMod l) :
+    fixedSUnits N U →+ ι × (G ⧸ U.toOpenSubgroup.toSubgroup) → ZMod l :=
+  mk' (fun y (i, δ) ↦ b (fixedSUnitsRep N U δ y) i) (by simp [funext_iff])
+
 /-- The equivariant maps given by power residue symbols. For `a : ι → V` and `c` fixed by `G` (in
 the kernel of the coboundary map `coboundaryMap V.ρ`), the map from (`N`-units) `× ℤ` to `V` given
 by `(y, k) ↦ ∑ (i, δ), b (δ y) i • δ⁻¹ (a i) + k • c` is `G ⧸ U`-equivariant, where `W` is the
 action of `G ⧸ U` on `V`. -/
-private noncomputable def symbolIntertwiningMap {G K R : Type} [Group G] [TopologicalSpace G]
-    [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R]
-    {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G} {U : OpenNormalSubgroup G}
-    [Module (ZMod l) V] {ι : Type} [Fintype ι]
+private noncomputable def symbolIntertwiningMap {ι : Type} [Fintype ι]
     (W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V) (hW : ∀ g : G, ⇑(V.ρ g) = W g)
     (b : fixedSUnits N U →+ ι → ZMod l) :
     (ι → V) × (coboundaryMap V.ρ).toAddMonoidHom.ker →+
-      ((fixedSUnitsRep N U).prod
-        (Representation.trivial ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) ℤ)).IntertwiningMap W :=
-  let β : fixedSUnits N U →+ ι × (G ⧸ U.toOpenSubgroup.toSubgroup) → ZMod l :=
-    mk' (fun y (i, δ) ↦ b (fixedSUnitsRep N U δ y) i) (by simp [funext_iff])
+      (fixedSUnitsProdRep N U).IntertwiningMap W :=
   mk' (fun (a, c) ↦
       ⟨.coprod (∑ θ : ι × G ⧸ (U.toOpenSubgroup : Subgroup G),
-        .smulRight (.proj θ ∘ₗ β.toIntLinearMap) (W θ.2⁻¹ (a θ.1))) (.smulRight .id c),
+        .smulRight (.proj θ ∘ₗ (shiftedSymbols b).toIntLinearMap) (W θ.2⁻¹ (a θ.1)))
+        (.smulRight .id c),
         fun δ ↦ by
           -- equivariance: on units shift the index by `δ`; on `ℤ` use that `c` is fixed
           have hc_fixed (g : G) : (c : V) = W g c :=
             (eq_of_sub_eq_zero (congrFun c.prop g)).symm.trans (congrFun (hW g) c)
           ext y
-          · simpa [β, ZMod.map_smul] using sum_equiv (.prodCongr 1 (.mulRight δ)) _ _ (by simp)
+          · simpa [shiftedSymbols, ZMod.map_smul] using
+              sum_equiv (.prodCongr 1 (.mulRight δ)) _ _ (by simp)
           · simpa using δ.ind' hc_fixed⟩)
-    fun _ _ ↦ by ext <;> simp [sum_add_distrib]
+    fun _ _ ↦ by apply Representation.IntertwiningMap.ext; ext <;> simp [sum_add_distrib]
 
 /-- Let `W` be the action of `G ⧸ U` on `V` (that is, `V.ρ g = W g`), let `l` kill `V`, and let
 `z - n` be injective on `V`. Let `τ` be a Higman trace: `∑ δ, δ (τ (δ⁻¹ a)) = a`. Let `b` and
 `h_fix` be as in `exists_act_sub_nsmul_eq_nsmul_of_symbol_eq_zero`. Then every `G ⧸ U`-equivariant
 `x` from (`N`-units) `× ℤ` to `V` is given by symbols: it lies in the range of
 `symbolIntertwiningMap W hW b`. -/
-private lemma mem_range_symbolIntertwiningMap {G K R : Type} [Group G] [TopologicalSpace G]
-    [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R]
-    {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G} {U : OpenNormalSubgroup G}
-    [Module (ZMod l) V] {ι : Type} [Fintype ι]
+private lemma mem_range_symbolIntertwiningMap {ι : Type} [Fintype ι]
     (W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V) (hW : ∀ g : G, ⇑(V.ρ g) = W g)
     (h_tors : ∀ a : V, l • a = 0) {z : G} {n : ℕ} (h_inj_sub : Function.Injective ⇑(V.ρ z - n))
     (τ : V →+ V) (hτ : ∀ a : V, ∑ δ : G ⧸ (U.toOpenSubgroup : Subgroup G), W δ (τ (W δ⁻¹ a)) = a)
@@ -210,60 +224,54 @@ private lemma mem_range_symbolIntertwiningMap {G K R : Type} [Group G] [Topologi
       (rootPowHom Ω l).val (b y i) = unitsRep (frob i) r - r)
     (h_fix : ∀ r : DiscreteUnits Ω, l • r ∈ fixedSUnits N U → (∀ i : ι, unitsRep (frob i) r = r) →
       unitsRep z r - n • r ∈ (unitsModule U.toOpenSubgroup.toSubgroup).H0)
-    (x : ((fixedSUnitsRep N U).prod
-      (Representation.trivial ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) ℤ)).IntertwiningMap W) :
+    (x : (fixedSUnitsProdRep N U).IntertwiningMap W) :
     x ∈ (symbolIntertwiningMap W hW b).range := by
   classical
-  let ρ : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) (fixedSUnits N U × ℤ) :=
-    (fixedSUnitsRep N U).prod (.trivial _ _ ℤ)
-  let β : fixedSUnits N U →+ ι × (G ⧸ U.toOpenSubgroup.toSubgroup) → ZMod l :=
-    mk' (fun y (i, δ) ↦ b (fixedSUnitsRep N U δ y) i) (by simp [funext_iff])
-  -- `x` kills every unit `y` whose symbols `β y` vanish.
-  have h_kill (y : fixedSUnits N U) (hy : β y = 0) : x (y, 0) = 0 := by
+  -- `x` kills every unit `y` whose symbols `shiftedSymbols b y` vanish.
+  have h_kill (y : fixedSUnits N U) (hy : shiftedSymbols b y = 0) : x (y, 0) = 0 := by
     -- The symbols of `y` vanish, so `z y - n • y = l • c` for an `N`-unit `c`.
-    have hy_symbol (i : ι) : b y i = 0 := by simpa [β] using congr_fun hy (i, 1)
+    have hy_symbol (i : ι) : b y i = 0 := by simpa [shiftedSymbols] using congr_fun hy (i, 1)
     obtain ⟨c, hc⟩ := exists_act_sub_nsmul_eq_nsmul_of_symbol_eq_zero frob b hb h_fix y hy_symbol
-    have hc_pair : ρ z (y, 0) - n • (y, 0) = l • (c, 0) := Prod.ext hc (by simp [ρ])
+    have hc_pair : fixedSUnitsProdRep N U z (y, 0) - n • (y, 0) = l • (c, 0) :=
+      Prod.ext hc (by simp [fixedSUnitsProdRep])
     -- As `l` kills `V`, `z - n` kills the value of `x`.
     have h_zero : W z (x (y, 0)) - n • x (y, 0) = 0 := by
       rw [← x.isIntertwining, ← map_nsmul, ← map_sub, hc_pair, map_nsmul, h_tors]
     exact (injective_iff_map_eq_zero _).mp h_inj_sub _ (by simpa [hW] using h_zero)
-  -- Write `x (y, 0) = v (β y)` with `v` linear, then average `v` with `τ`.
-  obtain ⟨v, hv⟩ : ∃ v : _ →ₗ[ZMod l] V, ∀ y, v (β y) = x (y, 0) :=
-    exists_linearMap_factor_of_ker_le β (x.toAddMonoidHom.comp (inl (fixedSUnits N U) ℤ)) h_kill
+  -- Write `x (y, 0) = v (shiftedSymbols b y)` with `v` linear, then average `v` with `τ`.
+  obtain ⟨v, hv⟩ : ∃ v : _ →ₗ[ZMod l] V, ∀ y, v (shiftedSymbols b y) = x (y, 0) :=
+    exists_linearMap_factor_of_ker_le (shiftedSymbols b)
+      (x.toAddMonoidHom.comp (inl (fixedSUnits N U) ℤ)) h_kill
   -- `x (0, 1)` is fixed by `G`.
   refine ⟨(fun i ↦ ∑ δ, W δ (τ (v (Pi.single (i, δ) 1))),
     ⟨x (0, 1), by simp [funext_iff, coboundaryMap, hW, ← x.isIntertwining]⟩), ?_⟩
+  apply Representation.IntertwiningMap.ext
   ext y
   swap
   · simp [symbolIntertwiningMap]
   suffices h_coords :
-      ∑ θ, β y θ • ∑ g, W θ.2⁻¹ (W g (τ (v (Pi.single (θ.1, g) 1)))) = x (y, 0) by
-    simpa [symbolIntertwiningMap, β] using h_coords
-  -- Expand `x (y, 0) = ∑ δ, δ (τ (v (β (δ⁻¹ y))))` in coordinates; the two sums match under
-  -- `((i, δ), g) ↦ (δ⁻¹ * g, i, g)`.
+      ∑ θ, shiftedSymbols b y θ • ∑ g, W θ.2⁻¹ (W g (τ (v (Pi.single (θ.1, g) 1)))) = x (y, 0) by
+    simpa [symbolIntertwiningMap, shiftedSymbols] using h_coords
+  -- Expand `x (y, 0) = ∑ δ, δ (τ (v (shiftedSymbols b (δ⁻¹ y))))` in coordinates; the two sums
+  -- match under `((i, δ), g) ↦ (δ⁻¹ * g, i, g)`.
   rw [← hτ (x _)]
   suffices h_reindex :
       ∑ p : (ι × (G ⧸ U.toOpenSubgroup.toSubgroup)) × (G ⧸ U.toOpenSubgroup.toSubgroup),
-        β y p.1 • W p.1.2⁻¹ (W p.2 (τ (v (Pi.single (p.1.1, p.2) 1)))) =
+        shiftedSymbols b y p.1 • W p.1.2⁻¹ (W p.2 (τ (v (Pi.single (p.1.1, p.2) 1)))) =
       ∑ q : (G ⧸ U.toOpenSubgroup.toSubgroup) × (ι × (G ⧸ U.toOpenSubgroup.toSubgroup)),
-        β (fixedSUnitsRep N U q.1⁻¹ y) q.2 • W q.1 (τ (v (Pi.single q.2 1))) by
-    simpa [↓← x.isIntertwining, congrArg v (pi_eq_sum_univ' (β _)), ZMod.map_smul,
+        shiftedSymbols b (fixedSUnitsRep N U q.1⁻¹ y) q.2 • W q.1 (τ (v (Pi.single q.2 1))) by
+    simpa [↓← x.isIntertwining, congrArg v (pi_eq_sum_univ' (shiftedSymbols b _)), ZMod.map_smul,
       ← sum_product', smul_sum, ← hv] using h_reindex
   refine sum_nbij' (fun ((i, δ), g) ↦ (δ⁻¹ * g, i, g)) (fun (δ, i, g) ↦ ((i, g / δ), g))
-    ?_ ?_ ?_ ?_ ?_ <;> simp [β]
+    ?_ ?_ ?_ ?_ ?_ <;> simp [shiftedSymbols]
 
 /-- Let `l` kill `V`, let `z - n` be injective on `V`, and let `z` raise the `l`-th roots of unity
 in `Ω` (`New.Ω`, the algebraic closure of `ℚ`) to the power `n`. Then every `ℤ`-linear `x` from
 (`N`-units) `× ℤ` to `V` that commutes with `z` kills the torsion. -/
-private lemma torsion_le_ker_of_map_act_eq {G K R : Type} [Group G] [TopologicalSpace G]
-    [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R]
-    {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G} {U : OpenNormalSubgroup G}
-    [Module (ZMod l) V] {z : G} {n : ℕ}
+private lemma torsion_le_ker_of_map_act_eq {z : G} {n : ℕ}
     (h_inj_sub : Function.Injective ⇑(V.ρ z - n)) (h_cyc : (cyclotomicCharMod Ω l z).val = n)
     (x : fixedSUnits N U × ℤ →ₗ[ℤ] V)
-    (hx : ∀ y : fixedSUnits N U × ℤ, x (((fixedSUnitsRep N U).prod
-      (Representation.trivial ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) ℤ)) z y) = V.ρ z (x y)) :
+    (hx : ∀ y : fixedSUnits N U × ℤ, x (fixedSUnitsProdRep N U z y) = V.ρ z (x y)) :
     torsion ℤ (fixedSUnits N U × ℤ) ≤ LinearMap.ker x := by
   -- `z` acts on a torsion element `y` by an integer `a = n` modulo `l`, so `z - n` kills `x y`.
   intro y hy
@@ -279,10 +287,7 @@ private lemma torsion_le_ker_of_map_act_eq {G K R : Type} [Group G] [Topological
 symbol relations gives, for each `a : V`, a trivialised cocycle with value `∑ δ, δ (f (i, δ) • a)`
 at each `γ i`. If `(a, c)` lies in the kernel, then `c = 0` and some trivialised cocycle takes the
 value `a i` at each `γ i`. -/
-private lemma exists_mem_trivializedCocycles_of_mem_ker {G K R : Type} [Group G]
-    [TopologicalSpace G] [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω]
-    [IsProGalois G K Ω] [CommRing R] {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G}
-    {U : OpenNormalSubgroup G} [Module (ZMod l) V] [Finite V] {ι : Type}
+private lemma exists_mem_trivializedCocycles_of_mem_ker [Finite V] {ι : Type}
     [Fintype ι] {I : Set G}
     (W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V) (hW : ∀ g : G, ⇑(V.ρ g) = W g)
     (τ : V →+ V) (hτ : ∀ a : V, ∑ δ : G ⧸ (U.toOpenSubgroup : Subgroup G), W δ (τ (W δ⁻¹ a)) = a)
@@ -304,7 +309,7 @@ private lemma exists_mem_trivializedCocycles_of_mem_ker {G K R : Type} [Group G]
   have h_coord (k : Fin _) (y : fixedSUnits N U) :
       ∑ θ : ι × G ⧸ U.toOpenSubgroup.toSubgroup,
         b (fixedSUnitsRep N U θ.2 y) θ.1 * basis.repr (τ (W θ.2⁻¹ (a θ.1))) k = 0 := by
-    simpa [symbolIntertwiningMap, ZMod.map_smul] using
+    simpa [symbolIntertwiningMap, shiftedSymbols, ZMod.map_smul] using
       congr_arg (fun v ↦ basis.repr (τ v) k) (DFunLike.congr_fun h_zero (y, 0))
   have h_cocycles (k : Fin _) : ∃ P ∈ V.trivializedCocycles (PlaceAboveLevel N) I, ∀ i : ι,
       P.2 (γ i) = ∑ δ : G ⧸ U.toOpenSubgroup.toSubgroup,
@@ -318,14 +323,90 @@ private lemma exists_mem_trivializedCocycles_of_mem_ker {G K R : Type} [Group G]
     simp [← map_sum, hW]
   simpa [Prod.snd_sum, h_val, sum_comm (γ := Fin _), h_expand] using hτ (a i)
 
+end SymbolIntertwining
+
+/-- The `ℤ`-linear representation of `G ⧸ U` on a discrete `R`-module `V` over `G` induced by an
+open normal subgroup `U` acting trivially on `V` (`h_triv`). -/
+private noncomputable def liftedActionRep {G R : Type} [Group G] [TopologicalSpace G] [CommRing R]
+    {V : DiscreteModule R G} {U : OpenNormalSubgroup G}
+    (h_triv : ∀ g ∈ U, ∀ a : V, V.ρ g a = a) :
+    Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V :=
+  QuotientGroup.lift _ (actionRep ℤ V V.ρ) fun g hg ↦ LinearMap.ext (h_triv g hg)
+
+/-- Let `G` act on `Ω` as the Galois group of `K`, let `V` be a discrete `R`-module over `G`, let
+`U` be an open normal subgroup of `G` acting trivially on `V` (`h_triv`), and let
+`W := liftedActionRep h_triv` be the lifted action of `G ⧸ U` on `V`. Let `I ⊆ U` (`hI`), let `τ`
+be a Higman trace for `W` (`∑ δ, W δ (τ (W δ⁻¹ a)) = a` for all `a : V`), and for a level
+`N` let `r : V.trivializedCocycles (PlaceAboveLevel N) I →+ J` be an additive homomorphism
+into an additive group `J` such that every element of `r.ker` has cocycle vanishing on `U`
+(`h_vanish`), and `r.ker` contains all trivialised cocycles with zero cocycle component
+(`h_zero_ker`) as well as every constant trivialisation of a coboundary
+`a ↦ (fun _ ↦ a, fun g ↦ V.ρ g a - a)` (`h_cob_ker`). Then projecting to the cocycle component
+gives a surjective homomorphism `p : r.ker →+ (coboundaryMap V.ρ).toAddMonoidHom.range` with
+`(p P).val = P.val.val.2` for all `P : r.ker` whose kernel has the same cardinality as the
+`G ⧸ U`-equivariant functions from the `U`-orbits of `PlaceAboveLevel N` to `V`. -/
+private lemma exists_coboundary_map_ker_surjective {G K R J : Type} [Group G] [TopologicalSpace G]
+    [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R]
+    [AddCommGroup J] {N : ℕ} {V : DiscreteModule R G} {I : Set G}
+    {U : OpenNormalSubgroup G} (h_triv : ∀ g ∈ U, ∀ a : V, V.ρ g a = a) (hI : ∀ g ∈ I, g ∈ U)
+    (τ : V →+ V)
+    (hτ : ∀ a : V, ∑ δ : G ⧸ (U.toOpenSubgroup : Subgroup G),
+      liftedActionRep h_triv δ (τ (liftedActionRep h_triv δ⁻¹ a)) = a)
+    (r : V.trivializedCocycles (PlaceAboveLevel N) I →+ J)
+    (h_vanish : ∀ P ∈ r.ker, ∀ g ∈ U, P.val.2 g = 0)
+    (h_zero_ker : ∀ P : V.trivializedCocycles (PlaceAboveLevel N) I, P.val.2 = 0 → r P = 0)
+    (h_cob_ker : ∀ (a : V)
+      (hP : (fun _ : PlaceAboveLevel N ↦ a, fun g ↦ V.ρ g a - a) ∈
+        V.trivializedCocycles (PlaceAboveLevel N) I), r ⟨_, hP⟩ = 0) :
+    ∃ p : r.ker →+ (coboundaryMap V.ρ).toAddMonoidHom.range,
+      (∀ P : r.ker, (p P).val = P.val.val.2) ∧
+      p.range = ⊤ ∧
+      Nat.card {F : MulAction.orbitRel.Quotient U.1.1 (PlaceAboveLevel N) → V //
+        ∀ (δ : G ⧸ U.toOpenSubgroup.toSubgroup) (x),
+          F (δ • x) = liftedActionRep h_triv δ (F x)} = Nat.card p.ker := by
+  classical
+  set W := liftedActionRep h_triv
+  have hW (g : G) : ⇑(V.ρ g) = W g := rfl
+  -- In `ker r` the cocycle vanishes on `U`, so the trivialisation descends to `U`-orbits.
+  let f (P : r.ker) : MulAction.orbitRel.Quotient U.1.1 (PlaceAboveLevel N) → V :=
+    Quotient.lift P.val.val.1 fun _ x ⟨g, hg⟩ ↦ by
+      have h_zero : ∀ g ∈ U, P.val.val.2 g = 0 := h_vanish P.val P.property
+      simpa [← hg, h_triv, h_zero] using! (P.val.property.2.1 g x).symm
+  have hf (P : r.ker) (g : G) (x : MulAction.orbitRel.Quotient U.1.1 (PlaceAboveLevel N)) :
+      W g (f P x) = f P ((g : G ⧸ U.toOpenSubgroup.toSubgroup) • x) + P.val.val.2 g :=
+    x.ind' (P.val.property.2.1 g)
+  -- There the cocycle is a coboundary: average `f P` with `τ` along the orbit of `x₀`.
+  have h_cob (P : r.ker) : P.val.val.2 ∈ (coboundaryMap V.ρ).toAddMonoidHom.range := by
+    let x₀ : PlaceAboveLevel N := Classical.arbitrary _
+    exact ⟨∑ δ, W δ (τ (W δ⁻¹ (f P (δ • ⟦x₀⟧)))), funext fun g ↦
+      sub_eq_of_eq_add' (W.apply_sum_trace_eq_add τ hτ (f P) ⟦x₀⟧ g (P.val.val.2 g) (hf P g))⟩
+  let p : r.ker →+ (coboundaryMap V.ρ).toAddMonoidHom.range :=
+    mk' (fun P ↦ ⟨P.val.val.2, h_cob P⟩) fun _ _ ↦ rfl
+  refine ⟨p, fun _ ↦ rfl, ?_, ?_⟩
+  · -- `p` is onto: the constant function `a` trivialises the coboundary of `a`.
+    refine p.range_eq_top.mpr fun ⟨_cocycle, a, ha⟩ ↦ ?_
+    have hP : (fun _ : PlaceAboveLevel N ↦ a, (V.ρ · a - a)) ∈
+        V.trivializedCocycles (PlaceAboveLevel N) I :=
+      ⟨by fun_prop, by simp +contextual [h_triv _ (hI ..)]⟩
+    exact ⟨⟨⟨_, hP⟩, h_cob_ker a hP⟩, Subtype.ext ha⟩
+  · -- `ker p` consists of the equivariant functions on the `U`-orbits of places.
+    exact Nat.card_congr
+      { toFun F := ⟨⟨⟨⟨(F.val ⟦·⟧), 0⟩, by fun_prop,
+          fun g x ↦ by simpa [hW] using! (F.property g ⟦x⟧).symm, by simp⟩,
+          h_zero_ker _ rfl⟩, rfl⟩
+        invFun P := ⟨f P, fun δ ↦ δ.ind' (by simp [hf, Subtype.mk.inj P.property])⟩
+        left_inv F := Subtype.ext (funext fun x ↦ x.inductionOn fun _ ↦ rfl)
+        right_inv P := Subtype.ext <| Subtype.ext <| Subtype.ext <|
+          Prod.ext rfl (congrArg Subtype.val P.property).symm }
+
 end New.IsLargeLevel
 
 end SymbolMaps
 
 /-- Counting along `r : T → J` and a surjection `p` from `ker r` onto `D`:
 `#T = #(ker p) * #D * #(range r)`. -/
-lemma AddMonoidHom.card_eq_card_ker_mul_card_mul_card_range {T J D : Type} [AddCommGroup T]
-    [AddCommGroup J] [AddCommGroup D] (r : T →+ J) (p : r.ker →+ D) (hp : p.range = ⊤) :
+lemma AddMonoidHom.card_eq_card_ker_mul_card_mul_card_range {T J D : Type} [AddGroup T]
+    [AddGroup J] [AddGroup D] (r : T →+ J) (p : r.ker →+ D) (hp : p.range = ⊤) :
     Nat.card T = Nat.card p.ker * Nat.card D * Nat.card r.range := by
   rw [← AddSubgroup.card_ker_mul_card_range r,
     ← AddSubgroup.card_ker_mul_card_of_surjective (p.range_eq_top.mp hp)]
@@ -333,12 +414,93 @@ lemma AddMonoidHom.card_eq_card_ker_mul_card_mul_card_range {T J D : Type} [AddC
 /-- Counting along `d : A → B` and a surjection `j` from `(ι → A) × ker d` onto `H`:
 `#A ^ (#ι + 1) = #H * #(range d) * #(ker j)`. -/
 lemma AddMonoidHom.card_pow_succ_eq_card_mul_card_range_mul_card_ker {ι A B H : Type} [Fintype ι]
-    [AddCommGroup A] [AddCommGroup B] [AddCommGroup H] (d : A →+ B) (j : (ι → A) × d.ker →+ H)
+    [AddGroup A] [AddGroup B] [AddGroup H] (d : A →+ B) (j : (ι → A) × d.ker →+ H)
     (hj : Function.Surjective j) :
     Nat.card A ^ (Fintype.card ι + 1) = Nat.card H * Nat.card d.range * Nat.card j.ker := by
   rw [pow_succ, ← card_eq_fintype_card, ← Nat.card_fun,
     ← AddSubgroup.card_ker_mul_card_range d, ← mul_assoc, ← Nat.card_prod,
     ← AddSubgroup.card_ker_mul_card_of_surjective hj, mul_rotate]
+
+/-- The `Δ`-equivariant maps from `fixedSUnits N U × ℤ` to `W` that kill the torsion subgroup. -/
+private abbrev New.IsLargeLevel.torsionFreeIntertwiningMaps {G K : Type} [Group G]
+    [TopologicalSpace G] [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω]
+    [IsProGalois G K Ω] {V : Type} [AddCommGroup V] (N : ℕ) (U : OpenNormalSubgroup G)
+    (W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V) : Type :=
+  {x : (fixedSUnitsProdRep N U).IntertwiningMap W //
+    torsion ℤ (fixedSUnits N U × ℤ) ≤ LinearMap.ker x.1}
+
+/-- Evaluating a trivialised cocycle at the tame inertia generators `γ i` sends it into the kernel
+of `symbolIntertwiningMap W hW β₀`, by power-residue reciprocity. -/
+private noncomputable def New.IsLargeLevel.SplitPlaces.evalTameGeneratorsHom {G K R ι : Type}
+    [Group G] [TopologicalSpace G] [Field K] [EmbeddedNumberField K] [MulSemiringAction G Ω]
+    [IsProGalois G K Ω] [CommRing R] {l N : ℕ} [Fact l.Prime] {V : DiscreteModule R G}
+    {I : Set G} {U : OpenNormalSubgroup G} (s : SplitPlaces l N I U ι) [Fintype ι]
+    (W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V)
+    (hW : ∀ g : G, ⇑(V.ρ g) = W g)
+    [Module (ZMod l) V] (γ : ι → G) (β₀ : fixedSUnits N U →+ ι → ZMod l)
+    (hβ : s.PowerResidueSymbols (V := V) γ β₀) :
+    V.trivializedCocycles (PlaceAboveLevel N) I →+ (symbolIntertwiningMap W hW β₀).ker :=
+  let _ := Classical.decEq (G ⧸ U.toOpenSubgroup.toSubgroup)
+  AddMonoidHom.mk' (fun P ↦ ⟨(P.val.2 ∘ γ, 0), by
+      have h_sym (y : fixedSUnits N U) :
+          ∑ θ : ι × G ⧸ U.toOpenSubgroup.toSubgroup,
+            β₀ (fixedSUnitsRep N U θ.2 y) θ.1 • W θ.2⁻¹ (P.val.2 (γ θ.1)) = 0 := by
+        simpa [hW] using hβ.sum_smul_eq_zero _ P.property y
+      ext <;> simp [symbolIntertwiningMap, shiftedSymbols, h_sym]⟩)
+    fun _ _ ↦ by ext <;> simp
+
+/-- Counting the trivialised cocycles along `r = evalTameGeneratorsHom` and the coboundary
+projection `p : ker r → range d`: `#trivializedCocycles = #H₀ * #(range d) * #(range r)`, where
+`H₀` is `torsionFreeIntertwiningMaps N U W`. -/
+private lemma New.IsLargeLevel.SplitPlaces.card_trivializedCocycles_eq_mul_card_range
+    {G K R ι : Type} [Group G] [TopologicalSpace G] [Field K] [EmbeddedNumberField K]
+    [MulSemiringAction G Ω] [IsProGalois G K Ω] [CommRing R] {l N : ℕ} [Fact l.Prime]
+    {V : DiscreteModule R G} [Finite V] {I : Set G} {U : OpenNormalSubgroup G}
+    (s : SplitPlaces l N I U ι) [Fintype ι] [Module.Finite ℤ (fixedSUnits N U)]
+    (h_triv : V.TrivialOn U.toOpenSubgroup.toSubgroup)
+    [Module (ZMod l) V]
+    (τ : V →+ V)
+    (hτ : ∀ a : V, ∑ δ, liftedActionRep h_triv δ (τ (liftedActionRep h_triv δ⁻¹ a)) = a)
+    {Λ : MulAction.orbitRel.Quotient U.toOpenSubgroup.toSubgroup (PlaceAboveLevel N) →
+      fixedSUnits N U × ℤ →ₗ[ℤ] ℝ}
+    (hΛ : ∀ (g : G ⧸ U.toOpenSubgroup.toSubgroup)
+      (z : MulAction.orbitRel.Quotient U.toOpenSubgroup.toSubgroup (PlaceAboveLevel N))
+      (y : fixedSUnits N U × ℤ),
+      Λ z ((fixedSUnitsProdRep N U g⁻¹) y) = Λ (g • z) y)
+    (h_indep : LinearIndependent ℝ Λ)
+    (h_rank : Module.finrank ℤ (fixedSUnits N U × ℤ) ≤
+      Nat.card (MulAction.orbitRel.Quotient U.toOpenSubgroup.toSubgroup (PlaceAboveLevel N)))
+    (γ : ι → G) (hγ : ∀ i : ι, IsTameGeneratorFor l (s.valuationSubring i) (γ i))
+    (β₀ : fixedSUnits N U →+ ι → ZMod l)
+    (hβ : s.PowerResidueSymbols (V := V) γ β₀) :
+    Nat.card (V.trivializedCocycles (PlaceAboveLevel N) I) =
+      Nat.card (torsionFreeIntertwiningMaps N U (liftedActionRep h_triv)) *
+        Nat.card (coboundaryMap V.ρ).toAddMonoidHom.range *
+        Nat.card (s.evalTameGeneratorsHom (liftedActionRep h_triv) (fun _ ↦ rfl) γ β₀
+          hβ).range := by
+  classical
+  let r := s.evalTameGeneratorsHom (liftedActionRep h_triv) (fun _ ↦ rfl) γ β₀ hβ
+  -- Project `ker r` onto `d.range` (`exists_coboundary_map_ker_surjective`): in `ker r` the
+  -- cocycle vanishes on `U` so the trivialisation descends to `U`-orbits and averaging with `τ`
+  -- exhibits it as a coboundary.
+  have h_vanish : ∀ P ∈ r.ker, ∀ g ∈ U, P.val.2 g = 0 := fun P hP ↦
+    hβ.snd_eq_zero_of_forall_snd_eq_zero _ P.property fun i ↦ congrArg (fun q :
+      (symbolIntertwiningMap (liftedActionRep h_triv) (fun _ ↦ rfl) β₀).ker ↦ q.val.1 i) hP
+  have h_cob_ker (a : V)
+      (hP : (fun _ : PlaceAboveLevel N ↦ a, fun g ↦ V.ρ g a - a) ∈
+        V.trivializedCocycles (PlaceAboveLevel N) I) : r ⟨_, hP⟩ = 0 := by
+    simp [Subtype.ext_iff, funext_iff, r, evalTameGeneratorsHom, h_triv,
+      s.decompGroup_le (s.isPlaceOver _) (hγ _).1.1]
+  obtain ⟨p, -, h_range_p, h_ker_p_card⟩ :=
+    exists_coboundary_map_ker_surjective h_triv (fun g hg ↦ (s.mem_and_conj_mem g hg).1) τ hτ r
+      h_vanish (fun P hP ↦ by ext <;> simp [r, evalTameGeneratorsHom, hP]) h_cob_ker
+  -- `ker p` consists of the equivariant functions on the `U`-orbits of places; by Dirichlet's
+  -- theorem and `card_hom_lattice_eq_card_equivariant` there are as many as maps in `H₀`, those
+  -- that kill torsion.
+  have h_ker_p : Nat.card (torsionFreeIntertwiningMaps N U (liftedActionRep h_triv)) =
+      Nat.card p.ker := by
+    rw [card_hom_lattice_eq_card_equivariant l hτ hΛ h_indep h_rank, h_ker_p_card]
+  rw [h_ker_p, r.card_eq_card_ker_mul_card_mul_card_range p h_range_p]
 
 /-- Count of the trivialised cocycles, for split places indexed by `ι`. Let `V` be finite, killed by
 the prime `l`, fixed by `U`, Higman-projective over `G ⧸ U`, with `z - n` injective; let `U` fix
@@ -371,83 +533,43 @@ lemma New.IsLargeLevel.SplitPlaces.card_trivialized_of_isHigmanProjective {G K R
   --
   -- Dirichlet: independent equivariant real forms `Λ` on (`N`-units) `× ℤ`, one for each
   -- `U`-orbit of places; the rank is at most the number of orbits.
-  obtain ⟨h_units_fg, Λ, hΛ, h_indep, h_rank⟩ := dirichlet_fixedSUnits G N U
-  obtain ⟨hV_finite, h_tors, h_triv, h_inj⟩ := hV_fin
+  obtain ⟨_, Λ, hΛ, h_indep, h_rank⟩ := dirichlet_fixedSUnits G N U
+  obtain ⟨_, h_tors, h_triv, h_inj⟩ := hV_fin
   obtain ⟨τ, hτ_out⟩ := hV_proj
   have hV_module : Module (ZMod l) V := AddCommGroup.zmodModule h_tors
   -- `γ i` is an element of inertia above `s.v i` that multiplies an `l`-th root of a uniformiser
   -- by the fixed primitive `l`-th root of unity.
   choose γ hγ using fun i ↦ exists_isTameGeneratorFor G l (s.isPlaceOver i)
-  -- Reciprocity. `hβ₀`: `β₀ y i` is the power residue symbol of the unit `y` at `s.φ i`.
-  -- `h_rel`: a trivialised cocycle that vanishes at all `γ i` vanishes on `U`, and its values at
-  -- the `γ i` satisfy one linear relation for each `y`. `h_conv`: the converse of the latter.
-  obtain ⟨β₀, hβ₀, h_rel, h_conv⟩ := s.power_residue_reciprocity γ hγ h_triv
-  let W : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) V :=
-    QuotientGroup.lift _ (actionRep ℤ V V.ρ) fun g hg ↦ LinearMap.ext (h_triv g hg)
+  -- Reciprocity. `β₀ y i` is the power residue symbol of the unit `y` at `s.φ i`. By `hβ`, a
+  -- trivialised cocycle that vanishes at all `γ i` vanishes on `U`, and its values at the `γ i`
+  -- satisfy one linear relation for each `y`; `hβ` also contains the converse of the latter.
+  obtain ⟨β₀, hβ⟩ := s.exists_powerResidueSymbols γ hγ h_triv
+  set W := liftedActionRep h_triv
   have hW (g : G) : ⇑(V.ρ g) = W g := rfl
   have hτ (a : V) : ∑ δ, W δ (τ (W δ⁻¹ a)) = a := by simpa [hW] using hτ_out a
-  let ρ : Representation ℤ (G ⧸ U.toOpenSubgroup.toSubgroup) (fixedSUnits N U × ℤ) :=
-    (fixedSUnitsRep N U).prod (.trivial _ _ ℤ)
+  let ρ := fixedSUnitsProdRep N U
   -- `d a` is the coboundary `g ↦ g a - a`.
   let d : V →+ G → V := (coboundaryMap V.ρ).toAddMonoidHom
   -- `j (a, c)`, for `c` fixed by `G`, sends `(y, k)` to `∑ β₀ (δ y) i • δ⁻¹ (a i) + k • c`.
   let j : (ι → V) × d.ker →+ ρ.IntertwiningMap W := symbolIntertwiningMap W hW β₀
   -- `r` evaluates a trivialised cocycle at the `γ i`; by reciprocity the values lie in `ker j`.
   let r : V.trivializedCocycles (PlaceAboveLevel N) I →+ j.ker :=
-    mk' (fun P ↦ ⟨(P.val.2 ∘ γ, 0), by
-        have h_symbols (y : fixedSUnits N U) :
-            ∑ θ : ι × G ⧸ U.toOpenSubgroup.toSubgroup,
-              β₀ (fixedSUnitsRep N U θ.2 y) θ.1 • W θ.2⁻¹ (P.val.2 (γ θ.1)) = 0 := by
-          simpa [hW] using (h_rel _ P.property).2 y
-        ext <;> simp [j, symbolIntertwiningMap, h_symbols]⟩)
-      fun _ _ ↦ by ext <;> simp
-  -- In `ker r` the cocycle vanishes on `U`, so the trivialisation descends to `U`-orbits.
-  let f (P : r.ker) : MulAction.orbitRel.Quotient U.1.1 (PlaceAboveLevel N) → V :=
-    Quotient.lift P.val.val.1 fun _ x ⟨g, hg⟩ ↦ by
-      have h_gamma (i : ι) : P.val.val.2 (γ i) = 0 :=
-        congrArg (fun q : j.ker ↦ q.val.1 i) P.property
-      have h_zero : ∀ g ∈ U, P.val.val.2 g = 0 := (h_rel _ P.val.property).1 h_gamma
-      simpa [← hg, h_triv, h_zero] using! (P.val.property.2.1 g x).symm
-  have hf (P : r.ker) (g : G) (x : MulAction.orbitRel.Quotient U.1.1 (PlaceAboveLevel N)) :
-      W g (f P x) = f P ((g : G ⧸ U.toOpenSubgroup.toSubgroup) • x) + P.val.val.2 g :=
-    x.ind' (P.val.property.2.1 g)
-  -- There the cocycle is a coboundary: average `f P` with `τ` along the orbit of `x₀`.
-  have h_cob (P : r.ker) : P.val.val.2 ∈ d.range := by
-    let x₀ : PlaceAboveLevel N := Classical.arbitrary _
-    exact ⟨∑ δ, W δ (τ (W δ⁻¹ (f P (δ • ⟦x₀⟧)))), funext fun g ↦
-      sub_eq_of_eq_add' (W.apply_sum_trace_eq_add τ hτ (f P) ⟦x₀⟧ g (P.val.val.2 g) (hf P g))⟩
-  let p : r.ker →+ d.range := mk' (fun P ↦ ⟨P.val.val.2, h_cob P⟩) (by tauto)
+    s.evalTameGeneratorsHom W hW γ β₀ hβ
   -- `j` is onto: every equivariant `x` is given by the symbols.
   have h_onto : Function.Surjective j :=
-    mem_range_symbolIntertwiningMap W hW h_tors h_inj τ hτ s.φ β₀ hβ₀ h_fix
+    mem_range_symbolIntertwiningMap W hW h_tors h_inj τ hτ s.φ β₀ hβ.rootPowHom_apply h_fix
   have h_finite_maps : Finite (ρ.IntertwiningMap W) := .of_surjective j h_onto
-  -- `ker p` consists of the equivariant functions on the `U`-orbits of places; by Dirichlet's
-  -- theorem and `card_hom_lattice_eq_card_equivariant` there are as many as maps in `H₀`, those
-  -- that kill torsion.
-  let H₀ := {x : ρ.IntertwiningMap W // torsion ℤ (fixedSUnits N U × ℤ) ≤ LinearMap.ker x.1}
-  have h_ker_p : Nat.card H₀ = Nat.card p.ker := by
-    rw [card_hom_lattice_eq_card_equivariant l hτ hΛ h_indep h_rank]
-    exact card_congr
-      { toFun F := ⟨⟨⟨⟨(F.val ⟦·⟧), 0⟩, by fun_prop,
-          fun g x ↦ by simpa [hW] using! (F.property g ⟦x⟧).symm, by simp⟩, rfl⟩, rfl⟩
-        invFun P := ⟨f P, fun δ ↦ δ.ind' (by simp [hf, Subtype.mk.inj P.property])⟩
-        left_inv F := Subtype.ext (funext fun x ↦ x.inductionOn fun _ ↦ rfl)
-        right_inv := fun ⟨⟨⟨⟨_, _⟩, _⟩, _⟩, rfl⟩ ↦ rfl }
-  -- `p` is onto: the constant function `a` trivialises the coboundary of `a`.
-  have h_range_p : p.range = ⊤ := by
-    refine p.range_eq_top.mpr fun ⟨_cocycle, a, ha⟩ ↦
-      ⟨⟨⟨(fun _ ↦ a, (V.ρ · a - a)), by fun_prop, ?_⟩, ?_⟩, Subtype.ext ha⟩
-    · simp +contextual [h_triv _ (s.mem_and_conj_mem ..).1]
-    · simp [Subtype.ext_iff, funext_iff, r, h_triv, s.decompGroup_le (s.isPlaceOver _) (hγ _).1.1]
+  let H₀ := torsionFreeIntertwiningMaps N U W
   have h_left : Nat.card (V.trivializedCocycles (PlaceAboveLevel N) I) =
-      Nat.card H₀ * Nat.card d.range * Nat.card r.range := by
-    rw [h_ker_p, r.card_eq_card_ker_mul_card_mul_card_range p h_range_p]
+      Nat.card H₀ * Nat.card d.range * Nat.card r.range :=
+    s.card_trivializedCocycles_eq_mul_card_range h_triv τ hτ hΛ h_indep h_rank γ hγ β₀ hβ
   have h_right : Nat.card V ^ (card ι + 1) =
       Nat.card (ρ.IntertwiningMap W) * Nat.card d.range * Nat.card j.ker :=
     d.card_pow_succ_eq_card_mul_card_range_mul_card_ker j h_onto
   rw [DiscreteModule.HasFewCocycles, h_left, h_right]
   refine ⟨⟨?_, ?_⟩, fun h_cyc _ ↦ ?_⟩
   · have h_nonempty : Nonempty H₀ := ⟨0, by simp⟩
+    have : Nonempty r.range := ⟨0⟩
     exact mul_pos (mul_pos card_pos card_pos) card_pos
   · grw [r.range.card_le_card_addGroup, Finite.card_subtype_le]
   -- Equality, first part: every `x` kills torsion, since `z` acts on a torsion element `y` by an
@@ -459,7 +581,7 @@ lemma New.IsLargeLevel.SplitPlaces.card_trivialized_of_isHigmanProjective {G K R
   have h_range_r : r.range = ⊤ := by
     refine r.range_eq_top.mpr fun ⟨⟨a, c⟩, h_ker⟩ ↦ ?_
     obtain ⟨rfl, P, hP, hPγ⟩ := exists_mem_trivializedCocycles_of_mem_ker W hW τ hτ β₀ γ
-      (h_conv (isTotallyComplex_of_algebra K _)) h_ker
+      (hβ.exists_mem_trivializedCocycles (isTotallyComplex_of_algebra K _)) h_ker
     exact ⟨⟨P, hP⟩, Subtype.ext (Prod.ext (funext hPγ) rfl)⟩
   rw [h_range_r, card_top, Nat.card_congr (.subtypeUnivEquiv h_torsion)]
 
@@ -639,11 +761,11 @@ private lemma New.DiscreteModule.trivializedCocycles.map_range_eq_top_of_restric
     {πB : (W.restrictTo B).Hom (W₂.restrictTo B)} (hπB : ∀ m : W, πB m = π m)
     (h_lift : (map X ((↑) ⁻¹' I) πB).range = ⊤) :
     (map X I π).range = ⊤ := by
-  refine (map X I π).range_eq_top.mpr fun ⟨⟨f, x⟩, hx_cont, hfx, hxI⟩ ↦ ?_
+  refine (map X I π).range_eq_top.mpr fun ⟨⟨f, x⟩, _, hfx, hxI⟩ ↦ ?_
   -- Lift the restriction of `(f, x)` to a trivialised cocycle `(q, c)` of `W` for `B`.
   have h_res : (f, x ∘ (↑)) ∈ (W₂.restrictTo B).trivializedCocycles X ((↑) ⁻¹' I) :=
     ⟨by fun_prop, fun g ↦ hfx g, fun g ↦ hxI g⟩
-  obtain ⟨⟨⟨q, c⟩, hq⟩, hπq⟩ := (map X ((↑) ⁻¹' I) πB).range_eq_top.mp h_lift ⟨_, h_res⟩
+  obtain ⟨⟨⟨q, c⟩, hq⟩, hπq⟩ := (map X (Subtype.val ⁻¹' I) πB).range_eq_top.mp h_lift ⟨_, h_res⟩
   have hπq_apply (y : X) : π (q y) = f y :=
     (hπB (q y)).symm.trans (congrFun (congrArg Prod.fst (Subtype.ext_iff.mp hπq)) y)
   -- The corestriction of `(q, c)` maps to `i • f + ∑ x δ`, with `i` the index of `B`; remove the
@@ -685,6 +807,38 @@ private lemma OpenSubgroup.exists_le_normal_mem_coprime_index {G : Type} [Group 
     rwa [relIndex_mul_index le_normalizer]
   exact ⟨B, le_normalizer, normal_in_normalizer, hz, coprime_mul_iff_right.mp hcop_mul⟩
 
+/-- Upper bound on trivialised cocycles over an open subgroup `B` normalizing a pro-`l` open
+subgroup `P / U` of index prime to `l` in `B`. Let `S`, `z` and `hfix` be as in
+`card_trivialized_restrict_of_isHigmanProjective`. Filtering by `P`-invariants reduces by dévissage
+to `P`-fixed modules, which are projective over `B / P` since `l ∤ [B : P]`, where
+`card_trivialized_restrict_of_isHigmanProjective` applies. -/
+private lemma New.IsLargeLevel.SplitPlaces.hasFewCocycles_restrict_of_sylow {K R ι : Type}
+    [Field K] [EmbeddedNumberField K] [CommRing R] {l N : ℕ} [Fact l.Prime] [NeZero N]
+    {I : Set Gal(Ω/K)} [Fintype ι] [IsTotallyComplex K] {U : OpenNormalSubgroup Gal(Ω/K)}
+    (S : SplitPlaces l N I U ι) {z : Gal(Ω/K)} (hz : (cyclotomicCharMod Ω l z).val = (1 : ℕ))
+    (hfix : ∀ x : DiscreteUnits Ω, l • x ∈ fixedSUnits N U → (∀ i : ι, unitsRep (S.φ i) x = x) →
+      ∀ g : Gal(Ω/K), unitsRep g (l • x) = l • x →
+        unitsRep g (unitsRep z x - 1 • x) = unitsRep z x - 1 • x)
+    {P B : OpenSubgroup Gal(Ω/K)} (hUP : U.toOpenSubgroup.toSubgroup ≤ P) (hPB : P ≤ B)
+    (hnormal : (P.toSubgroup.subgroupOf B).Normal) (hzB : z ∈ B)
+    (hcopP : l.Coprime (P.toSubgroup.subgroupOf B).index) (hP : ∀ g ∈ P, ∃ k, g ^ l ^ k ∈ U)
+    (U' : OpenNormalSubgroup B.1) (hPU' : ∀ g ∈ P.1.subgroupOf B, ∃ k, g ^ l ^ k ∈ U')
+    (X : DiscreteModule R B.toSubgroup) (hX : X.FiniteKilledFixedInj l U' ⟨z, hzB⟩ 1) :
+    X.HasFewCocycles (PlaceAboveLevel N) ((↑) ⁻¹' I)
+      (Fintype.card (ι × Gal(Ω/K) ⧸ B.toSubgroup) + 1) := by
+  classical
+  refine devissage_induction l.pow_one (P.1.subgroupOf B) U' hPU' (fun Y _ hY ↦ ?_)
+    (fun hses _ h₁ h₂ ↦ (hasFewCocycles_of_isShortExact hses h₁ h₂).1) X hX
+  have h_finite_index : Finite (B.toSubgroup ⧸ P.toSubgroup.subgroupOf B) :=
+    (P.toSubgroup.subgroupOf B).quotient_finite_of_isOpen P.isOpen'.preimage_val
+  refine (S.card_trivialized_restrict_of_isHigmanProjective hz hfix (hUP.trans hPB) hzB
+    ⟨⟨_, P.isOpen'.preimage_val⟩, hnormal⟩ (fun g hg ↦ hUP hg) (fun g hg ↦ ?_) hY
+    (hY.isHigmanProjective_of_coprime hcopP)).1
+  -- A power `g ^ l ^ i` lies in `U`, and `t ^ l ^ i = t` in `ZMod l`.
+  obtain ⟨i, hi⟩ : ∃ i : ℕ, (g : Gal(Ω/K)) ^ l ^ i ∈ U := hP g hg
+  change cyclotomicCharMod Ω l (g : Gal(Ω/K)) = 1
+  simpa [← Units.val_eq_one] using S.cyclotomicCharMod_eq_one _ hi
+
 /-- Lifting trivialized cocycles along short exact sequences of modules killed by `l`. Let `K` be
 totally complex, let `S` be split places for `l` and `N`, and let `z` be central modulo `U` and fix
 the `l`-th roots of unity. Under the root-detection condition `hfix`, for every short exact sequence
@@ -721,19 +875,9 @@ private lemma New.IsLargeLevel.SplitPlaces.map_range_eq_top_of_central {K R ι :
   let z' : B.toSubgroup := ⟨z, hzB⟩
   let k := Fintype.card (ι × Gal(Ω/K) ⧸ B.toSubgroup) + 1
   -- Upper bound over `B`: filter by `P`-invariants; `P`-fixed modules are projective over `B / P`.
-  have hupper : ∀ (X : DiscreteModule R B.toSubgroup) (_ : X.FiniteKilledFixedInj l U' z' 1),
-      X.HasFewCocycles (PlaceAboveLevel N) I' k := by
-    refine devissage_induction l.pow_one (P.1.subgroupOf B) U' (fun g ↦ hP g) (fun X _ hX ↦ ?_)
-      fun hses _ h₁ h₂ ↦ (hasFewCocycles_of_isShortExact hses h₁ h₂).1
-    have h_finite_index : Finite (B.toSubgroup ⧸ P.toSubgroup.subgroupOf B) :=
-      (P.toSubgroup.subgroupOf B).quotient_finite_of_isOpen P.isOpen'.preimage_val
-    refine (S.card_trivialized_restrict_of_isHigmanProjective hz hfix hUB hzB
-      ⟨⟨_, P.isOpen'.preimage_val⟩, hnormal⟩ (fun g hg ↦ hUP hg) (fun g hg ↦ ?_) hX
-      (hX.isHigmanProjective_of_coprime hcopP)).1
-    -- A power `g ^ l ^ i` lies in `U`, and `t ^ l ^ i = t` in `ZMod l`.
-    obtain ⟨i, hi⟩ : ∃ i : ℕ, (g : Gal(Ω/K)) ^ l ^ i ∈ U := hP g hg
-    change cyclotomicCharMod Ω l (g : Gal(Ω/K)) = 1
-    simpa [← Units.val_eq_one] using S.cyclotomicCharMod_eq_one _ hi
+  have hupper (X : DiscreteModule R B.toSubgroup) (hX : X.FiniteKilledFixedInj l U' z' 1) :
+      X.HasFewCocycles (PlaceAboveLevel N) I' k :=
+    S.hasFewCocycles_restrict_of_sylow hz hfix hUP hPB hnormal hzB hcopP hP U' (fun g ↦ hP g) X hX
   -- Projective modules over `B / U` attain the bound, so cocycles lift over `B`.
   have hproj (F : DiscreteModule R B.toSubgroup) (hF : F.FiniteKilledFixedInj l U' z' 1)
       (hhig : F.IsHigmanProjective U') :
@@ -758,7 +902,7 @@ private lemma New.IsLargeLevel.SplitPlaces.map_range_eq_top_of_central {K R ι :
   have hπB (m : W) : πB m = π m := rfl
   exact map_range_eq_top_of_restrictTo hI hcopB hsurj hI_fix hkill hπB hliftB
 
-/-- Let `K` be totally complex and `r ≠ 0`, and let `s` be split places for `U` indexed by the
+/-- Let `K` be totally complex, and let `s` be split places for `U` indexed by the
 finite type `ι`, at levels `l ^ r` and `N`: distinct primes prime to `N` with Frobenii `s.φ i` in
 `U`, where `I` is the union of the inertia groups above the other primes prime to `N`. Let `V` be
 finite, killed by `l ^ r`, fixed by `U`, with `ρ(z) − 1` injective; let `z` have `l`-adic cyclotomic
@@ -773,10 +917,20 @@ Selmer group. -/
 theorem New.IsLargeLevel.SplitPlaces.hasFewCocycles_of_central {K R ι : Type} [Field K]
     [EmbeddedNumberField K] [CommRing R] {l r N : ℕ} [Fact l.Prime] [NeZero N] {I : Set Gal(Ω/K)}
     {V : DiscreteModule R Gal(Ω/K)} [Fintype ι] [IsTotallyComplex K]
-    {U : OpenNormalSubgroup Gal(Ω/K)} (s : SplitPlaces (l ^ r) N I U ι) (hr : r ≠ 0) {z : Gal(Ω/K)}
+    {U : OpenNormalSubgroup Gal(Ω/K)} (s : SplitPlaces (l ^ r) N I U ι) {z : Gal(Ω/K)}
     (hV : V.FiniteKilledFixedInj (l ^ r) U z 1) (hcyc : cyclotomicChar Ω l z = 1)
     (hcentral : ∀ g : Gal(Ω/K), ⁅z, g⁆ ∈ U) (hdetect : s.FrobeniiDetectRoots) :
     V.HasFewCocycles (PlaceAboveLevel N) I (Fintype.card ι + 1) := by
+  by_cases hr : r = 0
+  · -- A module killed by `l ^ 0 = 1` is trivial, as is its group of cocycles.
+    let : Subsingleton V := ⟨fun x y ↦ by
+      have h_zero (v : V) : v = 0 := by simpa [hr] using hV.nsmul_eq_zero v
+      exact (h_zero x).trans (h_zero y).symm⟩
+    change Nat.card (V.trivializedCocycles (PlaceAboveLevel N) I) ∈ Set.Ioc 0
+      (Nat.card V ^ (Fintype.card ι + 1))
+    have h_cocycles : Nat.card (V.trivializedCocycles (PlaceAboveLevel N) I) = 1 := Nat.card_unique
+    rw [h_cocycles, Nat.card_unique]
+    simp
   -- Reduce the split places from `l ^ r` to `l`, then filter `V` by modules killed by `l`; for
   -- those, cocycles lift (`map_range_eq_top_of_central`), so the count is multiplicative and hence
   -- exact by `IsMultiplicative.eq_one_of_eq_one_on_isHigmanProjective`.

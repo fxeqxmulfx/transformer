@@ -1,23 +1,13 @@
 module
 
 public import TauCeti.RepresentationTheory.AsAlgebraHom
-import TauCeti.RepresentationTheory.Simple.Basic
+import TauCeti.Algebra.MonoidAlgebra.PiTensor
 import TauCeti.RepresentationTheory.CharacterTable.Values
+import TauCeti.RepresentationTheory.CharacterTable.VirtualCharacter
+import TauCeti.RepresentationTheory.GroupAlgebra.IdempotentCoefficients
 public import Aesop.BuiltinRules
 public import Mathlib.RepresentationTheory.Character
-import Mathlib.Algebra.Module.StablyFree.Basic
-import Mathlib.Algebra.Order.PUnit
-import Mathlib.Analysis.CStarAlgebra.Classes
-import Mathlib.LinearAlgebra.Matrix.FiniteDimensional
-import Mathlib.RingTheory.Coalgebra.CoassocSimps
-import Mathlib.RingTheory.Coalgebra.IsFrobenius
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
-import Mathlib.RingTheory.HopfAlgebra.Basic
-import Mathlib.RingTheory.SimpleRing.Principal
-import Mathlib.RingTheory.TotallySplit
 import TauCeti.RepresentationTheory.CharacterTable.CentralCharacter
-import TauCeti.RepresentationTheory.CharacterTable.Completeness
 import TauCeti.RepresentationTheory.Unitary
 public import Lib.Speed
 
@@ -40,11 +30,9 @@ This file sets up the character theory of a finite group `G` that is used for th
   criteria for a class function `f` to be an irreducible character, for `f` to be a combination of
   characters with coefficients in a given semiring, and for an element of `ℂ[G]` to be recovered
   from its product with `New.groupAlgElem f`.
-* `New.IsCentralProj.isChar_card_mul_coeff`: for a central idempotent `e` of `ℂ[G]`, the function
-  `g ↦ |G| · e(g)` is a character. Its pairing with any character is the rank of an idempotent, so a
-  natural number. It is the character of a representation of dimension at most `|G|`
-  (`New.IsCentralProj.exists_character_eq_and_finrank_le_card`), so the coefficients of `e` have
-  norm at most `1` (`New.IsCentralProj.norm_coeff_le_one`).
+* `New.IsCentralProj.isChar_card_mul_coeff`, `New.IsCentralProj.norm_coeff_le_one`: for a central
+  idempotent `e` of `ℂ[G]`, the function `g ↦ |G| · e(g)` is a character, and the coefficients of
+  `e` have norm at most `1`.
 * `New.IsCentralProj.self_adjoint`, `New.IsCentralProj.sum_norm_sq_conv_le`: a central idempotent of
   `ℂ[G]` acts self-adjointly for every `G`-invariant form that is sesquilinear for `σ⁻¹ ∘ conj ∘ σ`,
   complex conjugation transported along an automorphism `σ` of `ℂ`. So it acts as an orthogonal
@@ -113,13 +101,17 @@ attribute [local instance low] Fintype.ofFinite
 variable {α β : Type*} {ι : Type*} [Finite α] [Finite β] {f : α → ℂ} {g : β → ℂ}
 
 omit [Finite α] in
+/-- The finite average `finMean f` equals the sum over `α` divided by `Fintype.card α`. -/
 lemma finMean_eq [Fintype α] : finMean f = (∑ x : α, f x) / Fintype.card α := by
   rw [finMean, finsum_eq_sum_of_fintype, Nat.card_eq_fintype_card]
 
+omit [Finite α] in
+/-- Factoring out a scalar constant `c` from the average `finMean`. -/
 @[simp]
 lemma finMean_const_mul (c : ℂ) : finMean (fun x : α ↦ c * f x) = c * finMean f := by
-  simp [finMean_eq, mul_div, mul_sum]
+  rw [finMean, finMean, ← mul_finsum, mul_div_assoc]
 
+/-- The finite average distributes over finite sums of functions. -/
 lemma finMean_sum (s : Finset ι) (f : ι → α → ℂ) :
     finMean (fun x : α ↦ ∑ i ∈ s, f i x) = ∑ i ∈ s, finMean (f i) := by
   simp [finMean_eq, s.sum_comm, sum_div]
@@ -129,13 +121,19 @@ lemma finMean_sum (s : Finset ι) (f : ι → α → ℂ) :
 lemma finMean_const [Nonempty α] (c : ℂ) : finMean (fun _ : α ↦ c) = c := by
   simp [finMean_eq]
 
+omit [Finite α] in
 /-- Complex conjugation commutes with `finMean`. -/
 lemma finMean_conj : finMean (fun x : α ↦ conj (f x)) = conj (finMean f) := by
-  simp [finMean_eq]
+  unfold finMean
+  rw [map_div₀, map_natCast]
+  congr 1
+  exact (Complex.conjAe.toAddEquiv.map_finsum f).symm
 
+omit [Finite α] [Finite β] in
 /-- A bijection `e : β ≃ α` preserving values identifies `finMean f` with `finMean g`. -/
 lemma finMean_equiv (e : β ≃ α) (hfg : ∀ x : β, f (e x) = g x) : finMean f = finMean g := by
-  simp [finMean_eq, ← hfg, card_congr e, Equiv.sum_comp]
+  unfold finMean
+  rw [Nat.card_congr e, finsum_eq_of_bijective e e.bijective (fun x ↦ (hfg x).symm)]
 
 /-- Fubini: the average over a product is the iterated average. -/
 lemma finMean_prod (f : α × β → ℂ) :
@@ -182,6 +180,8 @@ lemma IsChar.mul (hχ : IsChar χ) (hψ : IsChar ψ) : IsChar (χ * ψ) := by
   obtain ⟨W, rfl⟩ := hψ
   exact ⟨CategoryTheory.MonoidalCategory.tensorObj V W, FDRep.char_tensor V W⟩
 
+/-- Every group homomorphism `l : G →* ℂ` is the character of a one-dimensional
+representation of `G`. -/
 lemma isChar_monoidHom (l : G →* ℂ) : IsChar l :=
   -- the one-dimensional representation in which `g` acts as multiplication by `l g`
   ⟨.of (.comp MonoidHom.smulOneHom l), funext fun g ↦ Algebra.trace_self_apply (l g)⟩
@@ -207,6 +207,7 @@ lemma IsChar.add (hχ : IsChar χ) (hψ : IsChar ψ) : IsChar (χ + ψ) := by
   obtain ⟨W, rfl⟩ := hψ
   exact ⟨.of (.prod V.ρ W.ρ), funext fun g ↦ trace_prodMap' (V.ρ g) (W.ρ g)⟩
 
+/-- Any `ℕ`-linear combination of characters of `G` is itself a character. -/
 lemma isChar_of_mem_virtualChars (hf : f ∈ virtualChars ℕ G) : IsChar f := by
   -- The characters form an additive submonoid, which is therefore its own `ℕ`-span.
   let M : AddSubmonoid (G → ℂ) := ⟨⟨{χ : G → ℂ | IsChar χ}, IsChar.add⟩, isChar_zero⟩
@@ -236,29 +237,42 @@ lemma IsIrreducibleChar.re_apply_one_pos (hχ : IsIrreducibleChar χ) : 0 < (χ 
 
 variable [Finite G]
 
-lemma IsChar.apply_inv (hχ : IsChar χ) (g : G) : χ g⁻¹ = conj (χ g) := by
+/-- For representation characters, the conjugated factor in `classInner` is evaluation at
+the inverse. This gives the normalized sum used by Mathlib's character theory. -/
+private lemma classInner_eq_char_sum (V W : FDRep ℂ G) :
+    classInner V.character W.character =
+      (Nat.card G : ℂ)⁻¹ * ∑ g : G, W.character g * V.character g⁻¹ := by
+  rw [classInner, finMean_eq, Nat.card_eq_fintype_card, div_eq_inv_mul]
+  exact congrArg _ (Finset.sum_congr rfl fun g _ ↦ by rw [← V.conj_char, mul_comm])
+
+namespace IsChar
+
+variable (hχ : IsChar χ)
+include hχ
+
+lemma apply_inv (g : G) : χ g⁻¹ = conj (χ g) := by
   obtain ⟨V, rfl⟩ := hχ
   exact (V.conj_char g).symm
 
 /-- The values of a character of a finite group are algebraic integers. -/
-lemma IsChar.isIntegral (hχ : IsChar χ) (g : G) : IsIntegral ℤ (χ g) := by
+lemma isIntegral (g : G) : IsIntegral ℤ (χ g) := by
   obtain ⟨V, rfl⟩ := hχ
   exact V.isIntegral_character g
 
 /-- The norm of a character of a finite group is largest at the identity. -/
-lemma IsChar.norm_apply_le (hχ : IsChar χ) (g : G) : ‖χ g‖ ≤ ‖χ 1‖ := by
+lemma norm_apply_le (g : G) : ‖χ g‖ ≤ ‖χ 1‖ := by
   obtain ⟨V, rfl⟩ := hχ
   simpa [FDRep.char_one] using V.norm_char_le_finrank g
 
 /-- The complex conjugate of a character is a character, that of the dual representation. -/
-lemma IsChar.star (hχ : IsChar χ) : IsChar fun g : G ↦ conj (χ g) := by
+lemma star : IsChar fun g : G ↦ conj (χ g) := by
   simp only [← hχ.apply_inv]
   obtain ⟨V, rfl⟩ := hχ
   exact ⟨.of (.dual V.ρ), funext fun g ↦ by simp⟩
 
 /-- The inner product `classInner χ f` (the average of `conj (χ g) * f g`) of a character `χ` with
 an `S`-linear combination `f` of characters lies in the image of `S` in `ℂ`. -/
-lemma IsChar.exists_classInner_eq (hχ : IsChar χ) (hf : f ∈ virtualChars S G) :
+lemma exists_classInner_eq (hf : f ∈ virtualChars S G) :
     ∃ m : S, classInner χ f = algebraMap S ℂ m := by
   -- Write `f = ∑ j, a j • ψ j` with characters `ψ j`. Each pairing is the dimension of the
   -- space of equivariant maps from the representation for `χ` to the one for `ψ j`.
@@ -268,13 +282,15 @@ lemma IsChar.exists_classInner_eq (hχ : IsChar χ) (hf : f ∈ virtualChars S G
       obtain ⟨V, rfl⟩ := hχ
       obtain ⟨W, hW⟩ := (ψ j).property
       rw [← hW]
-      exact ⟨_, by simpa [classInner, finMean_eq, div_eq_inv_mul, V.conj_char, mul_comm] using
-        V.scalar_product_char_eq_finrank_equivariant W⟩
+      rw [classInner_eq_char_sum]
+      exact ⟨_, V.scalar_product_char_eq_finrank_equivariant W⟩
   use ∑ j : Fin n, a j * m j
   calc classInner χ (∑ j : Fin n, a j • (ψ j : G → ℂ))
       = ∑ j : Fin n, algebraMap S ℂ (a j) * classInner χ (ψ j) := by
         simp [classInner, mul_sum, finMean_sum, Algebra.smul_def, mul_left_comm]
     _ = algebraMap S ℂ (∑ j : Fin n, a j * m j) := by simp [hm]
+
+end IsChar
 
 omit [Finite G] in
 /-- The pull-back along a homomorphism from a finite group of an `S`-linear combination of
@@ -285,12 +301,10 @@ lemma comp_mem_virtualChars (hf : f ∈ virtualChars S G) {H : Type*} [Group H]
   mapsTo_span (f := funLeft S ℂ p) (s := {χ | IsChar χ}) (fun _ hχ ↦ IsChar.comp hχ p) hf
 
 omit [Finite G] in
-lemma isClassFunction_of_mem_virtualChars (hf : f ∈ virtualChars S G) : IsClassFunction f := by
-  induction hf using span_induction with
-  | mem χ hχ => exact IsChar.isClassFunction hχ
-  | zero => simp
-  | add χ ψ _ _ hχ hψ => exact fun g x ↦ by simp [hχ g x, hψ g x]
-  | smul a χ _ hχ => exact fun g x ↦ by simp [hχ g x]
+/-- Every genuine character is a class function and class functions are closed under `S`-linear
+combinations, so every virtual character in their span is a class function. -/
+lemma isClassFunction_of_mem_virtualChars (hf : f ∈ virtualChars S G) : IsClassFunction f :=
+  TauCeti.apply_conj_of_mem_span_character hf
 
 end VirtualCharacters
 
@@ -344,44 +358,32 @@ noncomputable def piTensorElem : (∀ i : ι, ℂ[G i]) →* ℂ[∀ i : ι, G i
     -- the convolution at `s` factors over `ι`, as a product of sums is a sum over families
     aesop (add simp [coeff_mul_apply_left, sum_fintype, prod_univ_sum, prod_mul_distrib])
 
+private lemma piTensorElem_eq_piTensor (x : ∀ i : ι, ℂ[G i]) :
+    piTensorElem x = MonoidAlgebra.piTensor x := by
+  ext s
+  simp
+
 /-- The tensor `1 ⊗ ⋯ ⊗ x ⊗ ⋯ ⊗ 1`, with `x` in place `i`, acts in a representation `ρ` of the
 product of the groups `G j` as `x` does in the restriction of `ρ` to the factor `G i`. -/
 lemma asAlgebraHom_piTensorElem_mulSingle (i : ι) (x : ℂ[G i]) :
     ρ.asAlgebraHom (piTensorElem (Pi.mulSingle i x)) =
       asAlgebraHom (ρ.comp (MonoidHom.mulSingle G i)) x := by
-  classical
-  -- Both sides are sums over a group; compare them along the inclusion of `G i` in the product.
-  -- Every factor other than the one at `i` is a coefficient of `1`, so it is `1` or `0`.
-  have h_coeff (s : ∀ j : ι, G j) : (piTensorElem (Pi.mulSingle i x)).coeff s =
-      x.coeff (s i) * if ∀ j : ι, j ≠ i → s j = 1 then 1 else 0 := by
-    simp +contextual [prod_congr rfl, Fintype.prod_eq_mul_prod_compl i, Pi.mulSingle, one_def,
-      single_apply, prod_boole, eq_comm]
-  rw [asAlgebraHom_eq_sum, asAlgebraHom_eq_sum,
-    Fintype.sum_of_injective _ (Pi.mulSingle_injective i)]
-  · -- an element outside the image is nontrivial at some index other than `i`
-    intro s hs
-    have h_ne : ¬ ∀ j : ι, j ≠ i → s j = 1 := fun h_one ↦
-      hs ⟨s i, update_eq_iff.2 ⟨rfl, fun j hj ↦ (h_one j hj).symm⟩⟩
-    simp [h_coeff, h_ne]
-  · simp +contextual [h_coeff]
+  rw [piTensorElem_eq_piTensor]
+  exact ρ.asAlgebraHom_piTensor_mulSingle i x
 
 /-- If the factor `x i` kills the vector `v` in the restriction of `ρ` to `G i`, then the tensor
 product of the `x j` kills `v` in `ρ`. -/
 lemma piTensorElem_apply_eq_zero {v : V} (i : ι)
     (hv : asAlgebraHom (ρ.comp (MonoidHom.mulSingle G i)) (x i) v = 0) :
     ρ.asAlgebraHom (piTensorElem x) v = 0 := by
-  -- split off the i-th component of x, which acts first and kills v
-  have h_split : x = update x i 1 * Pi.mulSingle i (x i) := by
-    rw [Pi.mulSingle, ← update_mul, one_mul, mul_one, update_eq_self]
-  rw [h_split]
-  simp [asAlgebraHom_piTensorElem_mulSingle, hv]
+  rw [piTensorElem_eq_piTensor]
+  exact ρ.asAlgebraHom_piTensor_apply_eq_zero i hv
 
 /-- Two tensor products multiply to zero as soon as their factors in one place `i` do. -/
 lemma piTensorElem_mul_eq_zero {y : (i : ι) → ℂ[G i]} (i : ι) (h_mul : x i * y i = 0) :
     piTensorElem x * piTensorElem y = 0 := by
-  ext s
-  simpa [← map_mul] using
-    prod_eq_zero (f := fun j ↦ (x j * y j).coeff (s j)) (mem_univ i) (by simp [h_mul])
+  rw [piTensorElem_eq_piTensor, piTensorElem_eq_piTensor]
+  exact MonoidAlgebra.piTensor_mul_eq_zero i h_mul
 
 namespace IsCentralProj
 
@@ -457,13 +459,29 @@ lemma eq_of_eq_sum_of_classInner_eq_intCast {ι : Type*} [Fintype ι] {χ : ι �
   · have h_re : (f 1).re = -(χ i 1).re := by simp [hf_eq, hm_neg]
     linarith
 
-/-- An irreducible character has norm `1` (Mathlib's `FDRep.char_orthonormal`). -/
-lemma IsIrreducibleChar.classInner_self (hχ : IsIrreducibleChar χ) : classInner χ χ = 1 := by
-  obtain ⟨V, hV, rfl⟩ := hχ
-  have h := FDRep.char_orthonormal V V
-  simp only [Nonempty.intro (CategoryTheory.Iso.refl V), ite_true] at h
-  rw [← h, classInner, finMean_eq, Nat.card_eq_fintype_card, div_eq_inv_mul]
-  exact congrArg _ (Finset.sum_congr rfl fun g _ ↦ by rw [← V.conj_char, mul_comm])
+/-- For a finite group `G`, a simple finite-dimensional complex representation `W` of `G`, and
+a class function `φ : G → ℂ` (`IsClassFunction φ`), there is a scalar `c : ℂ` such that
+`∑ x : G, conj (W.character x) * φ (x * y) = c * W.character y` for every `y : G`. -/
+private lemma exists_sum_conj_character_mul_eq_mul (W : FDRep ℂ G)
+    [CategoryTheory.Simple W] {φ : G → ℂ} (hφ : IsClassFunction φ) :
+    ∃ c : ℂ, ∀ y : G, ∑ x : G, conj (W.character x) * φ (x * y) = c * W.character y := by
+  classical
+  have := FDRep.isIrreducible_of_simple W
+  have hφ_inv : IsClassFunction (fun t : G ↦ φ t⁻¹) := fun g x ↦ by
+    simpa [mul_assoc] using hφ g⁻¹ x
+  let z : Subalgebra.center ℂ ℂ[G] :=
+    ⟨groupAlgElem fun t ↦ φ t⁻¹, Subalgebra.mem_center_iff.2 hφ_inv.commute⟩
+  refine ⟨TauCeti.Representation.centralCharacter W.ρ z, fun y ↦ ?_⟩
+  calc ∑ x : G, conj (W.character x) * φ (x * y)
+      = LinearMap.trace ℂ _ (asAlgebraHom W.ρ (z.val * single y 1)) := by
+        rw [asAlgebraHom_eq_sum, map_sum]
+        refine Fintype.sum_equiv (Equiv.inv G) _ _ fun x ↦ ?_
+        have h_swap : φ (y * x) = φ (x * y) := hφ.apply_mul_comm y x
+        rw [W.conj_char]
+        simp [z, h_swap, FDRep.character, mul_comm]
+    _ = TauCeti.Representation.centralCharacter W.ρ z * W.character y := by
+        rw [map_mul, TauCeti.Representation.asAlgebraHom_center]
+        simp [FDRep.character, Module.End.mul_eq_comp]
 
 /-- A class function `φ` acts by a scalar in an irreducible representation; on characters this
 reads `χ 1 * mean (conj χ · φ (· * y)) = ⟨χ, φ⟩ * χ y`. -/
@@ -472,23 +490,9 @@ lemma IsIrreducibleChar.mul_classInner_translate (hχ : IsIrreducibleChar χ) {�
     χ 1 * finMean (fun t ↦ conj (χ t) * φ (t * y)) = classInner χ φ * χ y := by
   classical
   obtain ⟨V, hV, rfl⟩ := hχ
-  have := FDRep.isIrreducible_of_simple V
-  have hφ_inv : IsClassFunction (fun t : G ↦ φ t⁻¹) := fun g x ↦ by
-    simpa [mul_assoc] using hφ g⁻¹ x
-  let z : Subalgebra.center ℂ ℂ[G] :=
-    ⟨groupAlgElem fun t ↦ φ t⁻¹, Subalgebra.mem_center_iff.2 hφ_inv.commute⟩
-  have h_translate (y : G) : ∑ x : G, conj (V.character x) * φ (x * y) =
-      TauCeti.Representation.centralCharacter V.ρ z * V.character y := by
-    calc ∑ x : G, conj (V.character x) * φ (x * y)
-        = LinearMap.trace ℂ _ (asAlgebraHom V.ρ (z.val * single y 1)) := by
-          rw [asAlgebraHom_eq_sum, map_sum]
-          refine Fintype.sum_equiv (Equiv.inv G) _ _ fun x ↦ ?_
-          have h_swap : φ (y * x) = φ (x * y) := hφ.apply_mul_comm y x
-          rw [V.conj_char]
-          simp [z, h_swap, FDRep.character, mul_comm]
-      _ = TauCeti.Representation.centralCharacter V.ρ z * V.character y := by
-          rw [map_mul, TauCeti.Representation.asAlgebraHom_center]
-          simp [FDRep.character, Module.End.mul_eq_comp]
+  obtain ⟨c, h_translate⟩ : ∃ c : ℂ, ∀ y : G,
+      ∑ x : G, conj (V.character x) * φ (x * y) = c * V.character y :=
+    exists_sum_conj_character_mul_eq_mul V hφ
   have h_one := h_translate 1
   simp only [mul_one] at h_one
   rw [classInner, finMean_eq, finMean_eq, h_translate y, h_one]
@@ -648,9 +652,7 @@ end New
 
 section ProjectionCharacter
 
-open MonoidAlgebra LinearMap Representation Finset
-
-attribute [local instance low] Fintype.ofFinite
+open MonoidAlgebra Representation
 
 variable {G : Type*} [Group G] [Finite G] {e : ℂ[G]}
 
@@ -658,44 +660,17 @@ variable {G : Type*} [Group G] [Finite G] {e : ℂ[G]}
 `g ↦ |G| · e(g)`, with `e(g)` the coefficient of `g`, is the character of a finite-dimensional
 representation of `G`. -/
 lemma New.IsCentralProj.isChar_card_mul_coeff (h : IsCentralProj e) :
-    IsChar fun g : G ↦ Nat.card G * e.coeff g := by
-  -- The pairing of |G|·e with a character χ is the trace of e on a representation with character
-  -- conj χ. As e acts there by an idempotent, this trace is a natural number, the rank.
-  -- A class function whose pairing with every character is in `ℕ` is an `ℕ`-combination of
-  -- characters, hence a character.
-  refine isChar_of_mem_virtualChars <|
-    IsClassFunction.mem_virtualChars (by simp [h.isClassFunction _ _]) fun χ hχ ↦ ?_
-  obtain ⟨ρ, hρ⟩ := hχ.star
-  refine ⟨_, by simpa [classInner, finMean, finsum_eq_sum_of_fintype, ← congrFun hρ,
-    asAlgebraHom_eq_sum, FDRep.character, sum_div, mul_rotate', eq_natCast] using
-    (h.isIdempotentElem.map (asAlgebraHom ρ.ρ)).isProj_range.trace⟩
-
-/-- If `e` is a central idempotent of the complex group algebra of a finite group `G`, then
-`g ↦ |G| · e(g)`, with `e(g)` the coefficient of `g`, is the character of a representation of `G` of
-dimension at most `|G|`. -/
-lemma New.IsCentralProj.exists_character_eq_and_finrank_le_card (h : IsCentralProj e) :
-    ∃ V : FDRep ℂ G,
-      V.character = (fun g : G ↦ Nat.card G * e.coeff g) ∧
-      Module.finrank ℂ V ≤ Nat.card G := by
-  -- As `1 - e` is again a central idempotent, it gives a second representation. The two
-  -- dimensions, the values of the characters at the identity, add up to `|G|`.
-  obtain ⟨V, hV⟩ : IsChar fun g : G ↦ Nat.card G * e.coeff g := h.isChar_card_mul_coeff
-  obtain ⟨W, hW⟩ : IsChar fun g : G ↦ Nat.card G * (1 - e).coeff g :=
-    h.one_sub.isChar_card_mul_coeff
-  have h_sum : (Module.finrank ℂ V + Module.finrank ℂ W : ℂ) = Nat.card G :=
-    calc
-      _ = V.character 1 + W.character 1 := by rw [FDRep.char_one, FDRep.char_one]
-      _ = Nat.card G * (e.coeff 1 + (1 - e).coeff 1) := by rw [hV, hW, mul_add]
-      _ = Nat.card G := by simp
-  exact ⟨V, hV, Nat.le.intro (mod_cast h_sum)⟩
+    IsChar fun g : G ↦ Nat.card G * e.coeff g :=
+  ⟨FDRep.ofShrink (ofModule' (k := ℂ) (G := G) (Ideal.span {e} : Ideal ℂ[G])).dual,
+    funext fun g ↦ by
+      rw [FDRep.character_ofShrink, char_dual,
+        h.isIdempotentElem.character_ofModule'_span_singleton_eq_card_mul_coeff_inv
+          (Subring.mem_center_iff.2 h.isClassFunction.commute) g⁻¹, inv_inv]⟩
 
 /-- The coefficients of a central idempotent of `ℂ[G]` have norm at most `1`. -/
-lemma New.IsCentralProj.norm_coeff_le_one (h : IsCentralProj e) (g : G) : ‖e.coeff g‖ ≤ 1 := by
-  obtain ⟨V, hV, h_dim⟩ := h.exists_character_eq_and_finrank_le_card
-  refine le_of_mul_le_mul_left (a := (Nat.card G : ℝ)) ?_ (Nat.cast_pos.2 Nat.card_pos)
-  calc (Nat.card G : ℝ) * ‖e.coeff g‖ = ‖V.character g‖ := by simp [hV]
-    _ ≤ ‖V.character 1‖ := IsChar.norm_apply_le ⟨V, rfl⟩ g
-    _ ≤ Nat.card G * 1 := by simpa [FDRep.char_one] using h_dim
+lemma New.IsCentralProj.norm_coeff_le_one (h : IsCentralProj e) (g : G) : ‖e.coeff g‖ ≤ 1 :=
+  h.isIdempotentElem.norm_map_coeff_le_one
+    (Subring.mem_center_iff.2 h.isClassFunction.commute) (.refl ℂ) g
 
 end ProjectionCharacter
 
@@ -739,6 +714,30 @@ lemma isSymmetricProjection {H : Type*} [Group H] [Fintype H]
   ρ.isSymmetricProjection_asAlgebraHom hρ (fun s ↦ by
     simpa using hz.isChar_card_mul_coeff.apply_inv s) hz.isIdempotentElem
 
+omit [Fintype G] in
+/-- Left translation of `ℓ²(H, V)` along a group homomorphism `φ : G →* H`, as a unitary
+representation of `G`. -/
+private noncomputable def leftTranslationRep {V : Type*} [NormedAddCommGroup V]
+    [InnerProductSpace ℂ V] {H : Type*} [Group H] [Fintype H] (φ : G →* H) :
+    Representation ℂ G (PiLp 2 fun _ : H ↦ V) where
+  toFun t := (piLpCongrLeft 2 ℂ V (.mulLeft (φ t))).toLinearEquiv.toLinearMap
+  map_one' := by
+    ext f s
+    change f ((φ 1)⁻¹ * s) = f s
+    simp
+  map_mul' t u := by
+    ext f s
+    change f ((φ (t * u))⁻¹ * s) = f ((φ u)⁻¹ * ((φ t)⁻¹ * s))
+    simp [mul_assoc]
+
+omit [Fintype G] in
+/-- Left translation of `ℓ²(H, V)` along `φ : G →* H` preserves inner products. -/
+private lemma inner_leftTranslationRep {V : Type*} [NormedAddCommGroup V]
+    [InnerProductSpace ℂ V] {H : Type*} [Group H] [Fintype H] (φ : G →* H) (t : G)
+    (x y : PiLp 2 fun _ : H ↦ V) :
+    ⟪leftTranslationRep φ t x, leftTranslationRep φ t y⟫_ℂ = ⟪x, y⟫_ℂ :=
+  LinearIsometryEquiv.inner_map_map (piLpCongrLeft 2 ℂ V (.mulLeft (φ t))) x y
+
 /-- Convolution with a central idempotent e of ℂ[G], along a homomorphism φ : G → H of finite
 groups, is a contraction of ℓ²(H, V): ∑_s ‖∑_t e(t) f(φ(t)⁻¹ s)‖² ≤ ∑_s ‖f(s)‖². -/
 lemma sum_norm_sq_conv_le {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℂ V]
@@ -746,26 +745,15 @@ lemma sum_norm_sq_conv_le {V : Type*} [NormedAddCommGroup V] [InnerProductSpace 
     ∑ s : H, ‖∑ t : G, e.coeff t • f ((φ t)⁻¹ * s)‖ ^ 2 ≤ ∑ s : H, ‖f s‖ ^ 2 := by
   -- `G` acts on `ℓ²(H, V)` by left translation through `φ`, unitarily; so `e` acts as an orthogonal
   -- projection, which does not increase the norm.
-  let L (t : G) : PiLp 2 (fun _ : H ↦ V) ≃ₗᵢ[ℂ] PiLp 2 fun _ : H ↦ V :=
-    piLpCongrLeft 2 ℂ V (.mulLeft (φ t))
-  let ρ : Representation ℂ G (PiLp 2 fun _ : H ↦ V) :=
-    { toFun t := (L t).toLinearEquiv.toLinearMap
-      map_one' := by
-        ext f s
-        change f ((φ 1)⁻¹ * s) = f s
-        simp
-      map_mul' t u := by
-        ext f s
-        change f ((φ (t * u))⁻¹ * s) = f ((φ u)⁻¹ * ((φ t)⁻¹ * s))
-        simp [mul_assoc] }
+  let ρ := leftTranslationRep (V := V) φ
   obtain ⟨K, _, hK : ρ.asAlgebraHom e = K.starProjection⟩ :=
     isSymmetricProjection_iff_eq_coe_starProjection.1
-      (he.isSymmetricProjection (ρ := ρ) fun t ↦ (L t).inner_map_map)
+      (he.isSymmetricProjection (ρ := ρ) (inner_leftTranslationRep φ))
   have h_norm : ‖ρ.asAlgebraHom e (.toLp 2 f)‖ ≤ ‖WithLp.toLp 2 f‖ := by
     simpa [hK] using K.norm_starProjection_apply_le _
   -- write both norms in coordinates and square
-  simpa (disch := positivity) [ρ, L, PiLp.norm_eq_of_L2, Representation.asAlgebraHom_eq_sum]
-    using h_norm
+  simpa (disch := positivity) [ρ, leftTranslationRep, PiLp.norm_eq_of_L2,
+    Representation.asAlgebraHom_eq_sum] using h_norm
 
 end New.IsCentralProj
 

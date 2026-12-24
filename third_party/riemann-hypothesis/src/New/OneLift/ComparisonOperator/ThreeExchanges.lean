@@ -1,43 +1,31 @@
 module
 
-public import New.Determinant.Exchange.ExplicitMatching
-public import New.OneLift.ComparisonOperator.LineCoordinates
+public import New.OneLift.ComparisonOperator.CarrierForm
 import Lib.Adelic.AutomorphicForms.Cuspidality
 import Lib.Adelic.Unitary.RationalPoints
-import Lib.Adelic.Unitary.WeakApproximation
-import Lib.DiscreteSeries.FlenstedJensen.PsiKTypes
 import Lib.DiscreteSeries.Holomorphic.MaximalCompactMinors
-import Lib.SiegelWeil.RallisInner.SharpData
 import Lib.SiegelWeil.Reproduction
 import New.OneLift.ComparisonOperator.FirstFactors
 
 /-!
-# Three exchanges: the carrier, the third exchange and its left side as a theta series
+# The third exchange and its left side as a theta series
 
-The exchange identity (`New.Rows.exists_mul_stdClassSum_eq_integral_modKernel`) is applied three
-times, until only a number is left of the twist. The first two exchanges evaluate a class sum of
-twisted square kernels on the space S of signature (2m, m) as a multiple of the carrier φ° =
-`New.Rows.carrierForm`, the theta lift of the constant function 1 from the definite group U(0, m) to
-U(S). The third exchange equates a multiple of a double class sum of kernels with 𝖥_i =
-`New.Data.choiceFn j i`, the function on U(W_j) given by the integral of the carrier against a theta
-kernel. The modulus of the product of the three constants is given by the product Γ_j of Hecke
-values at three pairs (ν, z) of a character and an integer.
+The third exchange equates a multiple of a double class sum of kernels with `𝖥_i =
+New.Data.choiceFn j i`, the function on `U(W_j)` given by the integral of the carrier form
+`φ° = New.Rows.carrierForm` (defined in `New.OneLift.ComparisonOperator.ExchangeData`) against a
+theta kernel, and expresses that double class sum as a theta series on `U(W_j)`.
+
+The three exchange pairs (`New.Data.exchangePair`), their Hecke-value product `Γ_j`
+(`New.Data.heckeValueProd`), the first two exchanges
+(`New.Rows.exists_mul_stdClassSum_eq_carrierForm`), and the rapid decay, level, holomorphy, and
+nonvanishing of `New.Rows.carrierForm` (`New.Rows.carrierForm_mem_rapidOfLevel_and_isAdelicHol`)
+live in `New.OneLift.ComparisonOperator.CarrierForm` and are re-exported here.
 
 Letters: the twist is ϑ, υ = `upsilonU1` is the splitting character on U(1), and I_m = E^m is the
 standard definite space of rank m.
 
 ## Main definitions and results
 
-* `New.Data.exchangePair`: three pairs for each `1 ≤ j ≤ m`, indexed by `none` and the two signs.
-* `New.Data.heckeValueProd`: the product `Γ_j` of the values `Exchange.lValueProd` at the inverses
-  of the characters of these pairs, twisted by a tame character or its inverse. It is not divided by
-  its value at the trivial twist.
-* `New.Rows.exists_mul_stdClassSum_eq_carrierForm`, from the first two exchanges: for even `m` and a
-  character c of weight 0 that is tame for (𝔪, χ), the carrier is a constant γ of known size times a
-  class sum of `New.Rows.carrierCoeff` times a theta kernel twisted by χ∘det.
-* `New.Rows.carrierForm_mem_rapidOfLevel_and_isAdelicHol`: for even `m`, if there is a tame
-  character of weight 0, the carrier lies in `New.Rows.rapidOfLevel` for every level. So it has full
-  level and is rapidly decreasing. It is also holomorphic.
 * `New.Data.exists_mul_thirdExchangeLeftSide_eq_choiceFn`,
   `New.Data.thirdExchangeLeftSide_eq_kernelClassSum`: a number times a double class sum of kernels
   is 𝖥_i, and this double sum is a theta series on U(W_j).
@@ -79,496 +67,6 @@ for related work.
 @[expose] public section
 
 noncomputable section
-
-/-!
-## Pairs (ν, z) of the three exchanges and the products Γ_j of Hecke values
-
-A pair (`New.Data.CriticalPair`) consists of a character `ν` of `U(1)(𝔸)` of weight `-c` whose tame
-part `ψ` is trivial off the chosen places, and an integer `1 ≤ z ≤ t`, with `z ≤ c v ≤ 4 b` at every
-infinite place `v`.
--/
-
-namespace New.Data
-
-open WeilData
-
-variable {P : Parameters} (D : Data P)
-
-/-- The point `z_±` of the pair of sign `s`: it is `m` for `s = 1` and `m / 2` for `s = -1`. -/
-def signPoint (s : ℤˣ) : ℕ := if s = 1 then D.m else D.m / 2
-
-/-- The number `z_* = 7 (m / 2) + k / 2`, the point of the pair of the third exchange. Here
-`k = r + 1 - m` is the rank of the source. -/
-def mainPairPoint : ℕ := 7 * (D.m / 2) + D.k / 2
-
-/-- The rank `k` of the source satisfies `k + 6 ≤ t`, for `t = 5 r`. -/
-lemma k_add_six_le_t : D.k + 6 ≤ D.t :=
-  (Nat.add_le_add_right D.k_le_r 6).trans D.r_add_six_le_t
-
-/-- For any sign `s : ℤˣ`, `D.signPoint s` lies in the closed interval from `1`
-to `D.t`. -/
-lemma signPoint_mem_Icc (s : ℤˣ) : D.signPoint s ∈ Set.Icc 1 D.t := by
-  grind [signPoint, D.ten_thousand_le_m, D.hundred_mul_m_le_k, D.k_add_six_le_t]
-
-/-- The point `z_* = D.mainPairPoint`, the point of the pair of the third exchange, lies in the
-closed interval from `1` to `t = 5 r`. -/
-lemma mainPairPoint_mem_Icc : D.mainPairPoint ∈ Set.Icc 1 D.t := by
-  grind [mainPairPoint, D.ten_thousand_le_m, D.hundred_mul_m_le_k, D.k_add_six_le_t]
-
-/-- The weight `w j v = D.liftWeight j v` of the character of the `j`-th lift at an infinite
-place `v` is at least `k + t + 1`, with `k` the rank of the source and `t = 5 r`. This holds for
-every natural number `j`. -/
-lemma k_add_t_add_one_le_liftWeight (j : ℕ) (v : D.Φ) : D.k + D.t + 1 ≤ D.liftWeight j v := by
-  grind [D.liftWeight_eq, D.k_add_t_add_one_le_halfGap]
-
-variable {D} (j : D.LiftIndex)
-
-/-- For a lift index `j`, that is `1 ≤ j ≤ m`, the weight `D.liftWeight j v` of the character of
-the `j`-th lift at an infinite place `v` is at most `4 b`, where `b = D.b` is the real number
-`exp D.logB` of the data. -/
-lemma liftWeight_le_four_mul_b (v : D.Φ) : D.liftWeight j v ≤ 4 * D.b := by
-  linarith only [D.liftWeight_le_two_mul_b (j := j) (by grind) v]
-
-/-- For a lift index `j`, let `n = j + (t - 11 m - 1) / 2`; this is the exponent of the splitting
-character `υ` in the character `ν_j = μ_j⁰ υ ^ n` of `exchangePair`. At every infinite place `v`,
-the weight `D.liftWeight j v` of the `j`-th lift is at least `n + D.mainPairPoint`. -/
-lemma exponent_add_mainPairPoint_le_liftWeight (v : D.Φ) :
-    j + (D.t - 11 * D.m - 1) / 2 + D.mainPairPoint ≤ D.liftWeight j v := by
-  obtain ⟨j, -, hj_le⟩ := j
-  have hm_le : 100 * D.m ≤ D.k := D.hundred_mul_m_le_k
-  have h_w : D.k + D.t + 1 ≤ D.liftWeight j v := D.k_add_t_add_one_le_liftWeight j v
-  grind [mainPairPoint]
-
-/-- If `w` is not a chosen place, raising `D.chiMLocal` to any integer power `n`
-evaluates to `1` at `w`. -/
-lemma chiMLocal_zpow_eq_one_of_not_isChosen (n : ℤ) (w : New.FinPlace D.E) (hw : ¬D.IsChosen w) :
-    (D.chiMLocal ^ n) w = 1 := by
-  rw [Pi.pow_apply, D.chiMLocal_eq_one_of_not_isChosen hw, one_zpow]
-
-/-- The pairs of the three exchanges, indexed by `Option ℤˣ`: the sign `-1` belongs to the first,
-the sign `1` to the second and `none` to the third exchange. Here `j` is a lift index
-(`1 ≤ j ≤ m`), `w j v = D.liftWeight j v` is the weight and `μ_j⁰ = D.untwistedLiftChar j` the
-untwisted part of the character of the `j`-th lift, `υ = upsilonU1`, `t = 5 r`, and `ω` is the tame
-part of `χ`. For `none`: `ν_j = μ_j⁰ υ ^ n` with `n = j + (t - 11 m - 1) / 2`, of weight
-`-(w j v - n)` at `v` and tame part `ω ^ j`, at the point `z_* = D.mainPairPoint`.
-For a sign `s = ±1`: `ν_± = υ ^ (-z_±) χ ^ (± j)`, of weight `-z_±` at every place and tame part
-`ω ^ (± j)`, at the point `z_± = D.signPoint s`. -/
-noncomputable def exchangePair : Option ℤˣ → D.CriticalPair
-  | none =>
-    let n : ℕ := j + (D.t - 11 * D.m - 1) / 2
-    have h_le (v : D.Φ) : n + D.mainPairPoint ≤ D.liftWeight j v :=
-      exponent_add_mainPairPoint_le_liftWeight j v
-    { character := D.untwistedLiftChar j * upsilonU1 ^ n
-      negWeight v := D.liftWeight j v - n
-      tamePart := D.chiMLocal ^ (j : ℤ)
-      z := D.mainPairPoint
-      -- `n ≤ w j v`, so the subtraction in `negWeight` is not truncated
-      hasWeight := ((D.untwistedLiftChar_hasWeight j).mul_upsilonU1_pow n).of_weight_eq <|
-        funext fun v ↦ by
-        have hn_le : n ≤ D.liftWeight j v := le_self_add.trans (h_le v)
-        omega
-      tamePart_eq_one := chiMLocal_zpow_eq_one_of_not_isChosen j
-      z_mem := D.mainPairPoint_mem_Icc
-      le_negWeight v := Nat.le_sub_of_add_le' (h_le v)
-      negWeight_le v := (Nat.mono_cast (Nat.sub_le _ n)).trans (liftWeight_le_four_mul_b j v) }
-  | some s =>
-    { character := (upsilonU1 ^ D.signPoint s)⁻¹ * D.chiM ^ ((s : ℤ) * j)
-      negWeight _ := D.signPoint s
-      tamePart := D.chiMLocal ^ ((s : ℤ) * j)
-      z := D.signPoint s
-      hasWeight := by simpa using!
-        (hasWeight_upsilonU1_pow (D.signPoint s)).inv.mul (D.chiM_hasWeight.zpow (s * j))
-      tamePart_eq_one := chiMLocal_zpow_eq_one_of_not_isChosen ((s : ℤ) * j)
-      z_mem := D.signPoint_mem_Icc s
-      le_negWeight _ := le_rfl
-      negWeight_le v := by
-                have h_le : D.signPoint s ≤ D.liftWeight j v := by
-                  grind [D.signPoint_mem_Icc s, D.k_add_t_add_one_le_liftWeight j v]
-                exact (Nat.mono_cast h_le).trans (liftWeight_le_four_mul_b j v) }
-
-/-- The product of the Hecke values for the three pairs `(ν, z)` of `exchangePair j`,
-twisted by `ϑ`. A twist consists of a character `ϑ.toAutChar` of U(1)(𝔸) with a tame part that is
-non-trivial at every place of its finite set of places `ϑ.Q`. The factor of a pair is the real
-number `Exchange.lValueProd` for the set of the chosen places and the places of `ϑ.Q`, the
-character `(ν χ')⁻¹` and the integer `z`. Here `χ'` is `ϑ.toAutChar` for the pair `none` and
-`ϑ.toAutChar ^ s` for the pair of sign `s`. -/
-noncomputable def heckeValueProd (ϑ : D.Twist) : ℂ :=
-  ∏ i : Option ℤˣ, (Exchange.lValueProd ({w : FinPlace D.E | D.IsChosen w} ∪ ϑ.Q)
-    ((exchangePair j i).character * ϑ.toAutChar ^ ((i.getD 1 : ℤˣ) : ℤ))⁻¹ (exchangePair j i).z : ℝ)
-
-end New.Data
-
-namespace New.Rows
-
-/-!
-## Equal-rank theta class sums and the twisted carrier identity
-
-The first two exchanges, for characters that are tame for a modulus 𝔪 (`New.Exchange.IsTameFor`).
-Here m is positive. The two exchange lemmas also assume that m is even; the lemma on conjugating a
-constant class sum does not.
-
-Notation: θ_{a,b}[Ψ,P] is the theta kernel with characters a, b, a function Ψ on matrices mod 𝔪 and
-a polynomial P. I_m is the standard definite space, `New.stdClassSum` is the class sum on it, and
-`stdLevel` is the integral level. υ is the splitting character restricted to U(1).
--/
-
-section Carrier
-
-open Matrix MeasureTheory WeilData Exchange Space Pi
-open NumberField (InfinitePlace)
-
-variable (E : Type) [Field E] [CMType E] [WeilData E]
-
-/-- The first exchange. Let `E` be a CM field, `m = 2e > 0`, and fix exponents `k τ` at the infinite
-places `τ`. There is a constant `C` such that each character `α` of `U(1)(𝔸)` of weight `-k` that is
-tame for `(𝔪, χ)` has a `γ` with (a) `‖γ‖ ^ 2 = C / lValueProd 𝔪.places (α⁻¹ υ ^ e) e`, and (b) `γ
-Σ_h θ_{α,α}[χ ∘ det, ∏_τ det (y_τ) ^ k τ](g, h) = 1` for all `g` in `G E 1`, the adelic unitary
-group of the standard definite space `I_m = stdSpace E (Fin m)`. The kernel `θ = modKernelStdSpace`
-is the theta kernel of `I_m` with itself, `y_τ` is the `m × m` matrix of variables at `τ`, and
-`Σ_h = stdClassSum` is the sum, with weights `1 / #Aut`, over the double cosets of the rational
-points and `stdLevel`, the stabilizer of the standard lattice. -/
-lemma exists_mul_stdClassSum_modKernelStdSpace_eq_one {m : ℕ} [NeZero m] (hm_even : Even m)
-    (k : InfinitePlace E → ℕ) :
-    ∃ C : ℝ, ∀ {𝔪 : Modulus E} {α : AutChar E} {χ : MulChar 𝔪.ResidueRing ℂ},
-      IsTameFor 𝔪 α (fun τ : InfinitePlace E ↦ -k τ) χ → ∃ γ : ℂ,
-        -- (a)
-        ‖γ‖ ^ 2 = C / lValueProd 𝔪.places (α⁻¹ * upsilonU1 ^ (m / 2)) (m / 2) ∧
-        -- (b)
-        ∀ g : G E 1, γ * stdClassSum (stdLevel E (Fin m))
-          (modKernelStdSpace (stdSpace E (Fin m)) α α 𝔪
-            (fun x : Matrix (Fin m) (Fin m) 𝔪.ResidueRing ↦ χ x.det)
-            (∏ τ : InfinitePlace E, variableMinor τ id id ^ k τ) g) = 1 := by
-  -- `exists_mul_stdClassSum_eq_integral_modKernel` equates a multiple of the class sum of the
-  -- kernel of `(W, I_m)` with an integral of the kernel of `(V', W)`. For `W = I_m` and `V' = 0`
-  -- the data `χ ∘ det` and `1` are matched functions, and the integral is `1`.
-  obtain ⟨C, h_match⟩ :=
-    exists_mul_stdClassSum_eq_integral_modKernel (stdSpace E (Fin m)) (.sumEmpty Empty Empty)
-      (stdSpace E Empty)
-      (.emptySum Empty (Fin m)) (.emptySum Empty (Fin m)) (.sumEmpty (Fin m) Empty) rfl (d := m / 2)
-      (by grind [Fintype.card_fin, Fintype.card_empty])
-      (by grind [Fintype.card_fin, Fintype.card_empty, NeZero]) fun τ : InfinitePlace E ↦ Fin (k τ)
-  refine ⟨C, fun {𝔪 α χ} h_tame ↦ ?_⟩
-  obtain ⟨γ, h_norm, h_sum⟩ := h_match (by simpa using h_tame)
-  refine ⟨γ, by simpa using h_norm, fun g ↦ ?_⟩
-  convert! h_sum 0 (areMatched_det_one _ χ) α g
-  -- With no rows to add, the polynomial `stackedDet` is the product of powers of determinants.
-  · simp [stackedDet, ← det_reindex_self (.emptySum Empty (Fin m)), det_apply, variableMinor,
-      stackedDetProd]
-  -- Up to the factor `α (det x)⁻¹` the kernel with the zero space has the standard characters.
-  · rw [← integral_modKernel_matchedPoly_of_isEmpty (stdSpace E (Fin m)) (.sumEmpty Empty Empty)
-      (stdSpace E Empty) (.sumEmpty (Fin m) Empty) (𝔪 := 𝔪) (ι := fun τ ↦ Fin (k τ)) α 0 g]
-    refine integral_congr_ae (.of_forall fun x ↦ ?_)
-    simpa using (modKernel_twist _ _ 1 1 𝔪 1 α 1 _ x g).symm
-
-/-- Let `E` be a CM field, `m > 0`, `I_m` the standard definite space of rank `m` and
-`I_m⁻ = (stdSpace E (Fin m)).neg` the same space with its form negated. There is a number `n` of
-norm 1 such that the following holds for every modulus `𝔪`, character `c` of `U(1)(𝔸)`, character
-`χ` of the residue ring of `𝔪` and number `γ`. If `γ` times the class sum on `I_m`, at the integral
-level `stdLevel`, of the theta kernel of `(I_m, I_m)` with characters `c⁻¹, c⁻¹` and function
-`χ⁻¹ ∘ det` is the constant 1, then so is the conjugate of `γ` times `n / χ(η) ^ m` times the class
-sum of the kernel of `(I_m⁻, I_m)` with characters `c υ ^ m, c υ ^ m` and function `χ ∘ det`. Here
-`υ = upsilonU1` is the splitting character of `WeilData E` on the norm-one ideles, and
-`η = 𝔪.normNegOne` is the unit mod 𝔪 that is the reduction of a chosen element of norm -1. -/
-lemma exists_stdClassSum_modKernelStdSpace_neg_eq_one {m : ℕ} :
-    ∃ n : ℂ, ‖n‖ = 1 ∧ ∀ (𝔪 : Modulus E) (c : AutChar E) (χ : MulChar 𝔪.ResidueRing ℂ) (γ : ℂ),
-      (∀ g : G E (1 : Fin m → ℤˣ), γ * stdClassSum (stdLevel E (Fin m))
-        (modKernelStdSpace (stdSpace E (Fin m)) c⁻¹ c⁻¹ 𝔪
-          (fun z : Matrix (Fin m) (Fin m) 𝔪.ResidueRing ↦ χ⁻¹ z.det) 1 g) = 1) →
-      ∀ y : G E (-1 : Fin m → ℤˣ), star γ * stdClassSum (stdLevel E (Fin m))
-        (fun h : Gf E (Fin m) ↦ n * (χ 𝔪.normNegOne ^ m)⁻¹ *
-          modKernelStdSpace (stdSpace E (Fin m)).neg (c * upsilonU1 ^ m) (c * upsilonU1 ^ m) 𝔪
-            (fun z : Matrix (Fin m) (Fin m) 𝔪.ResidueRing ↦ χ z.det) 1 y h) = 1 := by
-  obtain ⟨n, hn, h_conj⟩ := exists_conj_modKernel_eq_mul_modKernel_neg (stdSpace E (Fin m))
-    (stdSpace E (Fin m))
-  refine ⟨n, hn, fun 𝔪 c χ γ h_sum y ↦ ?_⟩
-  -- Conjugation scales `χ ∘ det` by `(χ η ^ m)⁻¹`, and kernels are linear in the function.
-  have h_star : star γ * stdClassSum (stdLevel E (Fin m)) (fun h ↦
-      n * modKernelStdSpace (stdSpace E (Fin m)).neg (c * upsilonU1 ^ m) (c * upsilonU1 ^ m) 𝔪
-        (fun z ↦ (χ 𝔪.normNegOne ^ m)⁻¹ * χ z.det) 1 y h) = 1 := by
-    simpa [map_classSum, h_conj, Units.smul_def, ← χ.star_apply'] using
-      star_inj.2 (h_sum (G.neg.symm y))
-  simpa [← smul_eq_mul, ← smul_def, ← modKernelBilin_apply, ← smul_assoc] using h_star
-
-/-- Let `E` be a CM field and `m = 2e > 0`. There is a constant `C` such that each character `c` of
-`U(1)(𝔸)` of weight 0 that is tame for `(𝔪, χ)` has a `γ` with (a) `‖γ‖ ^ 2 = C / (lValueProd (c⁻¹ υ
-^ m, m) * lValueProd (c υ ^ e, e))`, and (b) `γ Σ_h carrierCoeff m c h · θ_{υ^m,c}[χ ∘ det, 1](x,
-h) = φ°(x)` for all `x` in `G E (1 ⊕ᵥ -1)`, the adelic unitary group of the space `S` of signature
-`(2m, m)`. The sum is the class sum on the finite adelic group `Gf` of the standard definite space
-of rank `3m`, at the level `stdLevel`, and θ is the theta kernel of `S` and that space. -/
-lemma exists_mul_stdClassSum_eq_carrierForm {m : ℕ} [NeZero m] (hm_even : Even m) :
-    ∃ C : ℝ, ∀ {𝔪 : Modulus E} {c : AutChar E} {χ : MulChar 𝔪.ResidueRing ℂ},
-      IsTameFor 𝔪 c 0 χ → ∃ γ : ℂ,
-        -- (a) the size of the constant
-        ‖γ‖ ^ 2 = C / (lValueProd 𝔪.places (c⁻¹ * upsilonU1 ^ m) m *
-          lValueProd 𝔪.places (c * upsilonU1 ^ (m / 2)) (m / 2)) ∧
-        -- (b) the carrier as a class sum
-        ∀ x : G E (1 ⊕ᵥ -1), γ * stdClassSum (stdLevel E (Fin (2 * m) ⊕ Fin m))
-          (fun h : Gf E (Fin (2 * m) ⊕ Fin m) ↦ carrierCoeff m c h *
-            modKernelStdSpace (signedSpace E (1 ⊕ᵥ -1)) (upsilonU1 ^ m) c 𝔪
-              (fun y : Matrix (Fin (2 * m) ⊕ Fin m) (Fin (2 * m) ⊕ Fin m) 𝔪.ResidueRing ↦ χ y.det)
-              1 x h) = carrierForm E m x := by
-  -- Two exchanges are chained by `mul_stdClassSum_eq_integral_mul_modKernel`. The first is
-  -- `exists_mul_stdClassSum_modKernelStdSpace_eq_one` for `c⁻¹`, conjugated so that it lives on
-  -- `I_m⁻`; the second is `exists_mul_stdClassSum_eq_integral_modKernel` with `W = I_m ⊕ S`,
-  -- `V' = I_m⁻` and `V = I_{3m}`. The kernel on `W` then splits into the summand of `carrierCoeff`
-  -- and the kernel on `S`. Below, `J` is `I_m` and `H` is `S`.
-  let J : Space E (Fin m) 1 := stdSpace E (Fin m)
-  let H := signedSpace E (1 ⊕ᵥ -1 : Fin (2 * m) ⊕ Fin m → ℤˣ)
-  obtain ⟨C₁, h_full⟩ := exists_mul_stdClassSum_modKernelStdSpace_eq_one (m := m) E hm_even 0
-  obtain ⟨C₂, h_match⟩ :=
-    exists_mul_stdClassSum_eq_integral_modKernel (J.sum H) (.emptySum Empty _) J.neg 1
-      (.trans (.emptySum ..) (.sumComm ..))
-      (.sumAssoc ..) (by ext1 (_ | (_ | _)) <;> rfl) (d := m) (by simp +arith)
-      (by simp [Fintype.card_sum, Fintype.card_fin]; have := NeZero.pos m; omega)
-      fun _ : InfinitePlace E ↦ Empty
-  obtain ⟨n, hn_norm, h_conj⟩ := exists_stdClassSum_modKernelStdSpace_neg_eq_one E (m := m)
-  refine ⟨C₁ * C₂, fun {𝔪 c χ} h_tame ↦ ?_⟩
-  obtain ⟨γ₁, h_norm₁, h_sum₁⟩ := h_full h_tame.inv
-  obtain ⟨γ₂, h_norm₂, h_sum₂⟩ := h_match (α := c * upsilonU1 ^ m) (χ := χ)
-    (by simpa using h_tame.mul (hasWeight_upsilonU1_pow m))
-  have h_eta_norm : ‖χ 𝔪.normNegOne‖ = 1 :=
-    (χ.isOfFinOrder 𝔪.normNegOne.isUnit.isOfFinOrder).norm_eq_one
-  refine ⟨γ₂ * star γ₁ * n / χ 𝔪.normNegOne ^ m, ?_, fun x ↦ ?_⟩
-  · rw [inv_inv] at h_norm₁
-    -- the character of the second exchange is `(c υ ^ m)⁻¹ υ ^ (2m) = c⁻¹ υ ^ m`
-    rw [Fintype.card_fin, pow_add, mul_inv, mul_assoc, inv_mul_cancel_left] at h_norm₂
-    -- `n` and `χ η` have norm 1, so the square norms of `γ₁` and `γ₂` multiply.
-    simp [mul_pow, hn_norm, h_eta_norm, h_norm₁, h_norm₂, field]
-  -- The conjugate of the first exchange: the class sum on `I_m` of kernels of `(I_m⁻, I_m)` is
-  -- constant on `U(I_m⁻)`.
-  have h_neg := h_conj 𝔪 c χ γ₁ (by simpa using h_sum₁)
-  -- The kernel on `I_m ⊕ H` is a product of two kernels.
-  have h_seesaw (b : AutChar E) (g : G E (1 : Fin m → ℤˣ)) (h : G E 1) :
-      modKernel (J.sum H) (stdSpace E _) (c * b) 1 𝔪 (χ ·.toCols₂.det) 1 (.sum (g, x)) h =
-        modKernel J (stdSpace E _) c 1 𝔪 1 1 g h *
-          modKernel H (stdSpace E (Fin (2 * m) ⊕ Fin m)) b 1 𝔪 (χ ·.det) 1 x h := by
-    simpa using modKernel_sum_left J (stdSpace E _) c 1 𝔪 H b 1 (χ ·.det) 1 1 g x h
-  -- The second exchange, with the datum `Ψ' = 1`, is summed over the classes of `I_m` by `h_neg`:
-  -- a multiple of a double class sum of kernels of `(W, I_{3m})` is the integral of the kernel of
-  -- `(I_m⁻, H)` with datum 1.
-  have h_move := mul_stdClassSum_eq_integral_mul_modKernel J.neg H (β' := 1) h_tame.1
-    (P := ∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) (g := x) h_neg
-    (Ψ' := 1) (fun _ _ ↦ rfl) fun Φ Ψ h_partner h ↦ by
-      simpa [det_apply, two_mul, ← tsub_tsub, variableMinor, stackedDetProd, matchedPoly,
-        pairedDetProd] using! h_sum₂ 0 h_partner 1 (.sum ((1, h), x))
-  simp_rw [mul_classSum, classSum_comm (G := Gf E (Fin m))] at h_move
-  -- Split the kernel on `W`; the result is the claim times `c (det x)` on both sides.
-  have h_split :
-      stdClassSum (stdLevel E (Fin (2 * m) ⊕ Fin m)) (fun h ↦
-        stdClassSum (stdLevel E (Fin m)) fun g ↦ γ₂ * star γ₁ * (n * (χ 𝔪.normNegOne ^ m)⁻¹ *
-          (modKernelStdSpace J c 1 𝔪 1 1 (1, g) h *
-            modKernelStdSpace H (upsilonU1 ^ m) 1 𝔪 (χ ·.det) 1 x h))) =
-        ∫ y : G E (-1), modKernel J.neg H (c * upsilonU1 ^ m) 1 𝔪 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x ∂J.neg.quotMeasure := by
-    simpa [h_seesaw] using h_move
-  let cx : ℂ := ((c.val x.det : Circle) : ℂ)
-  have hcx_ne : cx ≠ 0 := Circle.coe_ne_zero _
-  have h_mod1 (g : Gf E (Fin m)) (h : Gf E (Fin (2 * m) ⊕ Fin m)) :
-      modKernelStdSpace J c 1 𝔪 1 1 (1, g) h =
-        modKernelStdSpace J c 1 (unitModulus E) 1 1 (1, g) h := by
-    simp only [modKernelStdSpace, modKernel, modDatum, Pi.one_comp, Modulus.liftFn_one,
-      Modulus.isConjDisjoint_places, schrodingerOp_boxIndicator, Space.projOn_vacElem]
-  have h_mod2 (h : Gf E (Fin (2 * m) ⊕ Fin m)) :
-      modKernelStdSpace H (upsilonU1 ^ m) 1 𝔪 (χ ·.det) 1 x h =
-        cx * modKernelStdSpace H (upsilonU1 ^ m) c 𝔪 (χ ·.det) 1 x h := by
-    have ht := modKernel_twist H (stdSpace E (Fin (2 * m) ⊕ Fin m)) (upsilonU1 ^ m) 1 𝔪 1 c
-      (χ ·.det) 1 x (1, h)
-    rw [mul_one, one_mul] at ht
-    change modKernel H (stdSpace E (Fin (2 * m) ⊕ Fin m)) (upsilonU1 ^ m) 1 𝔪 (χ ·.det) 1 x (1, h) =
-      cx * modKernel H (stdSpace E (Fin (2 * m) ⊕ Fin m)) (upsilonU1 ^ m) c 𝔪 (χ ·.det) 1 x (1, h)
-    rw [ht]
-    have h1 : (((1 : AutChar E).val (G.det (s := 1) (1, h)) : Circle) : ℂ) = 1 := rfl
-    rw [h1, one_div, mul_inv_cancel_left₀ hcx_ne]
-  have h_mod3 (y : G E (-1)) :
-      modKernel J.neg H (c * upsilonU1 ^ m) 1 𝔪 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x =
-        cx * modKernel J.neg H (upsilonU1 ^ m) 1 (unitModulus E) 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x := by
-    have ht := modKernel_twist J.neg H (upsilonU1 ^ m) 1 𝔪 c 1 1
-      (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x
-    rw [mul_one] at ht
-    rw [mul_comm c, ht]
-    have h1 : (((1 : AutChar E).val y.det : Circle) : ℂ) = 1 := rfl
-    rw [h1, div_one]
-    congr 1
-    simp only [modKernel, modDatum, Pi.one_comp, Modulus.liftFn_one,
-      Modulus.isConjDisjoint_places, schrodingerOp_boxIndicator, Space.projOn_vacElem]
-  have h_factor : cx * (γ₂ * star γ₁ * n / χ 𝔪.normNegOne ^ m *
-      stdClassSum (stdLevel E (Fin (2 * m) ⊕ Fin m)) (fun h ↦ carrierCoeff m c h *
-        modKernelStdSpace H (upsilonU1 ^ m) c 𝔪 (fun y ↦ χ y.det) 1 x h)) =
-      cx * carrierForm E m x := by
-    rw [carrierForm, lift, ← integral_const_mul]
-    have h_rhs : ∫ y : G E (-1), cx * (modKernel J.neg H (upsilonU1 ^ m) 1 (unitModulus E) 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x * 1) ∂J.neg.quotMeasure =
-        ∫ y : G E (-1), modKernel J.neg H (c * upsilonU1 ^ m) 1 𝔪 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x ∂J.neg.quotMeasure :=
-      MeasureTheory.integral_congr_ae (.of_forall fun y ↦ by dsimp only; rw [mul_one, h_mod3 y])
-    change _ = ∫ y : G E (-1), cx * (modKernel J.neg H (upsilonU1 ^ m) 1 (unitModulus E) 1
-          (∏ τ, variableMinor τ Sum.inr id ^ (2 * m)) y x * 1) ∂J.neg.quotMeasure
-    rw [h_rhs, ← h_split]
-    simp_rw [h_mod1, h_mod2, carrierCoeff, div_eq_mul_inv, mul_classSum, classSum_mul]
-    congr 1; funext h
-    rw [mul_classSum, mul_classSum]
-    congr 1; funext g; ring
-  exact mul_left_cancel₀ hcx_ne h_factor
-
-end Carrier
-
-/-! ## The carrier as a nonzero holomorphic rapidly decreasing form -/
-
-section CarrierProperties
-
-open Exchange Matrix Function MeasureTheory SiegelWeil Finset Sum Heisenberg.IsVacuum Space
-open NumberField (InfinitePlace RingOfIntegers)
-
-variable {E : Type} [Field.{0} E] [CMType E] [WeilData E]
-
-/-- Let `E` be a CM field and `m` a nonzero even natural number, and let `E` have a character `c` of
-`U(1)(𝔸)` of weight 0 that is tame for some `(𝔪, χ)`: its tame part is non-trivial exactly at the
-places of `𝔪 ≠ 1` and induces `χ`. The carrier `carrierForm E m` is the theta lift of the constant 1
-from `U(0, m)` to `U(S)`, with `S = signedSpace E (1 ⊕ᵥ -1)` of signature `(2m, m)`. (a) For every
-integer `N` of `E` the carrier lies in `rapidOfLevel S N`: it is continuous, invariant under the
-rational points of `U(S)` on the left and under the principal congruence subgroup `K(N)` on the
-right, and rapidly decreasing. (b) There is an order `o`, an injective integer numbering of the
-basis of `S` with the positive vectors before the negative ones (`IsPosFirstOrder`), for which the
-carrier is holomorphic (`IsAdelicHol`): each left translate, restricted to the real group, extends
-analytically to the products `h b` with `b` invertible and `o`-triangular. -/
-lemma carrierForm_mem_rapidOfLevel_and_isAdelicHol {m : ℕ} [NeZero m] (hm_even : Even m)
-    {𝔪 : Modulus E} {c : AutChar E} {χ : MulChar 𝔪.ResidueRing ℂ} (h_tame : IsTameFor 𝔪 c 0 χ) :
-    -- (a)
-    (∀ N : RingOfIntegers E, carrierForm E m ∈ rapidOfLevel (signedSpace E (1 ⊕ᵥ -1)) N) ∧
-    -- (b)
-    ∃ o : Fin (2 * m) ⊕ Fin m → ℤ, IsPosFirstOrder (1 ⊕ᵥ -1) o ∧
-      IsAdelicHol o (fun _ : InfinitePlace E ↦ 0 ⊕ᵥ 3 * m) (carrierForm E m) := by
-  -- By `exists_mul_stdClassSum_eq_carrierForm`, the carrier is a finite combination of theta
-  -- kernels `θ h` with polynomial 1; level, rapid decay and holomorphy are read off from these
-  -- kernels.
-  let V : Space E (Fin (2 * m) ⊕ Fin m) (1 ⊕ᵥ -1) := signedSpace E (1 ⊕ᵥ -1)
-  let θ (h : Gf E (Fin (2 * m) ⊕ Fin m)) (x : G E (1 ⊕ᵥ -1)) : ℂ :=
-    modKernelStdSpace V (WeilData.upsilonU1 ^ m) c 𝔪 (fun y ↦ χ y.det) 1 x h
-  obtain ⟨ι, _, coef, h, h_comb⟩ : ∃ (ι : Type) (_ : Fintype ι) (coef : ι → ℂ) (h : ι → Gf E _),
-      (fun x ↦ ∑ i, coef i * θ (h i) x) = carrierForm E m := by
-    obtain ⟨C, h_carrier⟩ := exists_mul_stdClassSum_eq_carrierForm (m := m) E hm_even
-    obtain ⟨γ, -, h_class_sum⟩ := h_carrier h_tame
-    simp only [classSum, finsum_eq_sum_of_fintype, Rat.smul_def, mul_sum, ← mul_assoc,
-      ← funext_iff] at h_class_sum
-    -- the class sum is now a finite sum: read off the index type, the coefficients and the points
-    exact ⟨_, _, _, _, h_class_sum⟩
-  -- `hψ` is the weight instance that `isAdelicHol_pairTheta` needs.
-  let ⟨h𝔪, ψ, hψ, _⟩ := h_tame
-  have h_mem (N : RingOfIntegers E) (g : Gf E (Fin (2 * m) ⊕ Fin m)) : θ g ∈ rapidOfLevel V N := by
-    -- Level one: on `stdLevel` the factor `c (det k)⁻¹` cancels against `χ (det k)`.
-    have h_level : HasLevel (θ g) (⟨stdLevel E _, isOpen_stdLevel⟩ : OpenSubgroup _) := by
-      intro k hk x
-      change modKernel V (stdSpace E _) (WeilData.upsilonU1 ^ m) c 𝔪 (fun y ↦ χ y.det) 1
-          (x * (1, k)) (1, g) =
-        modKernel V (stdSpace E _) (WeilData.upsilonU1 ^ m) c 𝔪 (fun y ↦ χ y.det) 1 x (1, g)
-      rw [modKernel_mul_stdLevel_left (k := ⟨k, hk⟩)]
-      congr 1
-      ext y
-      simp only [Pi.smul_apply, smul_eq_mul, Matrix.det_mul, map_mul]
-      have hne : ((c.val (detFin (1 ⊕ᵥ -1) k) : Circle) : ℂ) ≠ 0 := Circle.coe_ne_zero _
-      rw [h_tame.apply_det (s := 1 ⊕ᵥ -1) ⟨k, hk⟩] at hne
-      rw [h_tame.apply_det (s := 1 ⊕ᵥ -1) ⟨k, hk⟩, mul_comm (χ y.det), ← mul_assoc,
-        inv_mul_cancel₀ hne, one_mul]
-    -- Rapid decay: `χ (det y) ≠ 0` makes `y` invertible.
-    have h_rapid : V.IsRapid (θ g) := isRapid_modKernel _ _ _ _ h𝔪
-      (fun y hy ↦ ⟨y⁻¹, y.nonsing_inv_mul (χ.apply_ne_zero_iff.1 hy)⟩) _ _
-    -- A theta kernel is continuous and invariant under the rational points.
-    have h_aut : V.IsAutomorphic (θ g) :=
-      ⟨by fun_prop [modKernel], (pairThetaKer ..).theta_rat_mul, _, h_level⟩
-    exact ⟨⟨h_aut, h_rapid⟩, fun ⟨k, hk⟩ ↦ funext (h_level k hk.1)⟩
-  let o : Fin (2 * m) ⊕ Fin m → ℤ := (fun i ↦ -1 - (i : ℤ)) ⊕ᵥ fun i ↦ (i : ℤ)
-  have h_first : IsPosFirstOrder (1 ⊕ᵥ -1) o := by
-    simp [o, IsPosFirstOrder, Injective]
-    -- the positive indices get negative values, the negative ones values at least 0
-    lia
-  -- The polynomial 1 is a product of zeroth powers of minors, so its Fock vector is holomorphic.
-  have h_vacuum : Fock.polyVector _ 1 ∈ holomorphicData (E := E) (1 ⊕ᵥ -1)
-      (1 : Fin (2 * m) ⊕ Fin m → ℤˣ) o (fun _ ↦ 0 ⊕ᵥ 3 * m) (fun _ ↦ m) 0 := by
-    simpa +arith using
-      (prod_variableMinor_mem_holomorphicData h_first (Embedding.inl (β := Fin m)) 0 _).2
-  rw [← h_comb]
-  refine ⟨fun N ↦ ?_, o, h_first, fun g ↦ .sum _ fun i ↦ isAdelicHol_pairTheta h_vacuum g⟩
-  have h_one_mul (i : ι) : 1 * θ (h i) ∈ rapidOfLevel V N := by simpa using h_mem N (h i)
-  simpa using mul_sum_mem_rapidOfLevel (c := coef) h_one_mul
-
-omit [WeilData E] in
-/-- Let `E` be a CM field and `m > 0`. In the Fock space `PairFock` of the pair
-`(U(0, m), U(2m, m))`, let `v` be the vector of the polynomial `∏_τ det (y⁻_τ) ^ (2m)`, where `τ`
-runs over the infinite places and `y⁻_τ` is the `m × m` block of variables in the negative rows of
-`U(2m, m)`. Then `⟨v, Ω(u, 1) v⟩ = ⟨v, v⟩` for every `u` in `GInf E (-1)`, the product over `τ` of
-copies of the compact group `U(0, m)`.
-Here `Ω = realPairWeil 0 0` is the real Weil representation of the pair with both weights `0`, and
-`⟨·, ·⟩ = Fock.fockInner` is the sesquilinear form of the Fock space. -/
-lemma fockInner_realPairWeil_variableMinor_pow_eq_self {m : ℕ}
-    (u : GInf E (-1 : Fin m → ℤˣ)) :
-    let v : PairFock E (-1 : Fin m → ℤˣ) (1 ⊕ᵥ -1 : Fin (2 * m) ⊕ Fin m → ℤˣ) :=
-      Fock.polyVector (realSigns E (homSigns (-1) (1 ⊕ᵥ -1)))
-        (∏ τ : InfinitePlace E, variableMinor τ inr id ^ (2 * m))
-    Fock.fockInner v (realPairWeil 0 0 (u, 1) v) = Fock.fockInner v v := by
-  intro v
-  let negMinorPoly : MvPolynomial (InfinitePlace E × (Fin (2 * m) ⊕ Fin m) × Fin m) ℂ :=
-    ∏ τ, variableMinor τ inr id ^ (2 * m)
-  -- every variable of a minor in the rows `inr` has sign 1
-  have h_supp : negMinorPoly ∈
-      MvPolynomial.supported ℂ {p | realSigns E (homSigns (-1) (1 ⊕ᵥ -1)) p = 1} := by
-    refine prod_mem fun τ _ ↦ pow_mem ?_ (2 * m)
-    rw [variableMinor, det_apply']
-    refine sum_mem fun σ _ ↦ mul_mem (intCast_mem _ _) (prod_mem fun k _ ↦ ?_)
-    simp [pairSign]
-  -- each `g` scales `negMinorPoly` by the `2m`-th powers of its determinants
-  have h_scale (g : GInf E (-1 : Fin m → ℤˣ)) :
-      linSubst (Fock.complexLinearPart (pairHomInf (s' := 1 ⊕ᵥ -1) (g⁻¹, 1))) negMinorPoly =
-        (∏ τ, principalMinor (g τ) (fun k ↦ (-1 : Fin m → ℤˣ) k = -1) ^ (2 * m)) •
-          negMinorPoly := by
-    simp [negMinorPoly, linSubst_variableMinor (κ := -1) (elim_inr _ _) injective_id, smul_pow,
-      prod_smul]
-  let μ : ℂ := holMinorsPi (-1) (fun _ _ ↦ 3 * m) u
-  have h_coeff : polyMatrixCoeff (-1) (1 ⊕ᵥ -1) 0 0 negMinorPoly u 1 =
-      polyMatrixCoeff (-1) (1 ⊕ᵥ -1) 0 0 negMinorPoly 1 1 * μ * starRingEnd ℂ μ := by
-    have h_three : (2 * m + m : ℤ) = 3 * m := by ring
-    simpa [h_three] using polyMatrixCoeff_eq_holMinorsPi_mul_conj (-1) (1 ⊕ᵥ -1) negMinorPoly h_supp
-      (ν := 0) (c := fun _ ↦ 2 * m) 0 0 (by simpa using h_scale) u
-  -- `μ` is a product of powers of determinants of unitary matrices
-  have h_unit : μ * starRingEnd ℂ μ = 1 := by
-    simp [μ, holMinorsPi, holMinors, ← prod_mul_distrib, ← mul_zpow, Complex.mul_conj',
-      GeneralLinearGroup.det_ne_zero]
-  simpa [v, negMinorPoly, polyMatrixCoeff, mul_assoc, h_unit, Prod.mk_one_one] using h_coeff
-
-/-- Let `E` be a CM field. For every positive `m`, even or odd, the carrier `φ° = carrierForm E m`
-is not zero. It is the theta lift of the constant 1 from the definite group U(0, m) to U(S), S of
-signature (2m, m). -/
-lemma carrierForm_ne_zero {m : ℕ} [NeZero m] : carrierForm E m ≠ 0 := by
-  -- If the lift vanished, `realConv_eq_zero_of_lift_eq_zero` would give `∫ ⟨v, Ω(u, 1) v⟩ du = 0`
-  -- over the compact real group. But `⟨v, Ω(u, 1) v⟩ = ⟨v, v⟩` for all `u`, so the integrand is a
-  -- nonzero constant.
-  let v : PairFock E (-1 : Fin m → ℤˣ) (1 ⊕ᵥ -1 : Fin (2 * m) ⊕ Fin m → ℤˣ) :=
-    Fock.polyVector _ (∏ τ : InfinitePlace E, variableMinor τ inr id ^ (2 * m))
-  have hv_ne : v ≠ 0 := by simp [v, prod_eq_zero_iff, inr_injective, injective_id]
-  have h_fockInner_const (u : GInf E (-1)) :
-      Fock.fockInner v (realPairWeil 0 0 (u, 1) v) = Fock.fockInner v v :=
-    fockInner_realPairWeil_variableMinor_pow_eq_self u
-  have : CompactSpace (USign (-1 : Fin m → ℤˣ)) := by
-    rw [show USign (-1 : Fin m → ℤˣ) = U 1 by ext; simp [mem_unitaryGroupOf_iff]]
-    infer_instance
-  intro h_lift_zero
-  -- The modulus is trivial, so the finite part of the datum is the vacuum, which is sharp.
-  have h_sharp := isSharp_vacuumDatum_of_mul_eq_one (𝔪 := unitModulus E)
-    (S := (stdSpace E (Fin m)).neg) (F := 1)
-    (signedSpace E (1 ⊕ᵥ -1 : Fin (2 * m) ⊕ Fin m → ℤˣ)) 1 (by simp) 0 (by subsingleton) (by simp)
-    (by simp)
-  have h_conv : realConv (fun u ↦ Fock.fockInner v (realPairWeil 0 0 (u, 1) v)) (fun _ ↦ 1) = 0 :=
-    realConv_eq_zero_of_lift_eq_zero h_sharp v (by simp)
-      (by simp [IsAutomorphic.mem_rapidFunctions, isAutomorphic_const]) (by simp [NeZero.pos])
-      h_lift_zero 0 (by simp [h_fockInner_const])
-  -- The integrand is the constant `⟨v, v⟩`, which is not zero.
-  simpa [realConv, h_fockInner_const, eq_zero_of_modelInner_self.mt hv_ne,
-    measureReal_univ_ne_zero] using congrFun h_conv 1
-
-end CarrierProperties
-
-end New.Rows
 
 namespace New.Data
 
@@ -622,16 +120,23 @@ abbrev enlargedPoint (i : ChoiceIndex j) (g : New.G D.E (D.signsW j)) :
     New.G D.E (n := FirstFactorIndex j) (padSigns j ⊕ᵥ 1) :=
   .sum (.sum (g, 1), (1, i.rowChoice.classRep))
 
+/-- The map placing the positive, then negative basis vectors of `W = E^{3m} ⊕ W'` is
+bijective. -/
+lemma bijective_signOrder : Bijective (regroupEquiv j ∘
+    Sum.map (D.rowIndexOfNumber ∘ (Fin.val : Fin (D.posRank j) → ℕ)) inr ⊕ᵥ
+      inr ∘ inl ∘ negIndex j) := by
+  refine (bijective_iff_injective_and_card _).2 ⟨?_, ?_⟩
+  · simp [Injective, rowIndexOfNumber, negIndex, regroupEquiv]
+    -- different basis numbers give different vectors
+    grind [Equiv.injective]
+  · -- `↓` counts the indices before they are unfolded
+    simp [↓card_rowIndex]
+    grind
+
 /-- The list of the positive, then the negative basis vectors of `W = E^{3m} ⊕ W'`. -/
 def signOrder : (Fin (D.posRank j) ⊕ AddedIndex j) ⊕ Fin D.m ≃ D.CarrierIndex ⊕ FirstFactorIndex
   j :=
-  .ofBijective
-    (regroupEquiv j ∘ Sum.map (D.rowIndexOfNumber ∘ Fin.val) inr ⊕ᵥ inr ∘ inl ∘ negIndex j) <| by
-    -- an injection between sets of equal size; `↓` counts the indices before they are unfolded
-    simp [↓card_rowIndex, ↓bijective_iff_injective_and_card, Injective, rowIndexOfNumber, negIndex,
-      regroupEquiv]
-    -- different basis numbers give different vectors
-    grind [Equiv.injective]
+  .ofBijective _ (bijective_signOrder j)
 
 /-- The left side lists the signs of `W = E^{3m} ⊕ W'` with `W' = W_j ⊕ (E^j)⁻ ⊕ E^{3m-j} ⊕ W♭`:
 sign `1` on the `3m` indices `D.CarrierIndex` of `E^{3m}`, the signs `padSigns j` on the first three
@@ -651,24 +156,26 @@ lemma signs_eq_blockSigns_signOrder :
     simp [signOrder, signsW, rowIndexOfNumber, negIndex, apply_dite (padSigns j)]
     grind
 
+section InvariantTraceChar
+
+variable (Λ : Matrix D.CarrierIndex (FirstFactorIndex j) (D.untwistedModulus 2).ResidueRing)
+  (x : Matrix (FirstFactorIndex j) D.CarrierIndex (D.twistModulus ϑ 2).ResidueRing)
+
 /-- The invariant trace character `ψ^inv_Λ`: the sum over `γ` in `GL_{3m}` modulo `ϖ²` of the
 additive character `traceChar Λ` at `x γ`, for `x` reduced modulo `ϖ²`. -/
-def invariantTraceChar (Λ : Matrix D.CarrierIndex (FirstFactorIndex j)
-  (D.untwistedModulus 2).ResidueRing)
-    (x : Matrix (FirstFactorIndex j) D.CarrierIndex (D.twistModulus ϑ 2).ResidueRing) : ℂ :=
+def invariantTraceChar : ℂ :=
   ∑ γ : GL D.CarrierIndex (D.untwistedModulus 2).ResidueRing,
     traceChar Λ (x.map (forgetTwist ϑ.toTameChar) * γ.val)
 
 /-- The invariant trace character `ψ^inv_Λ = invariantTraceChar ϑ j Λ` is invariant under right
 multiplication of its argument `x` by an invertible matrix `γ` over the residue ring of
 `D.twistModulus ϑ 2`. -/
-lemma invariantTraceChar_mul
-    (Λ : Matrix D.CarrierIndex (FirstFactorIndex j) (D.untwistedModulus 2).ResidueRing)
-    (x : Matrix (FirstFactorIndex j) D.CarrierIndex (D.twistModulus ϑ 2).ResidueRing)
-    (γ : GL D.CarrierIndex (D.twistModulus ϑ 2).ResidueRing) :
+lemma invariantTraceChar_mul (γ : GL D.CarrierIndex (D.twistModulus ϑ 2).ResidueRing) :
     invariantTraceChar ϑ j Λ (x * γ.val) = invariantTraceChar ϑ j Λ x :=
   Finset.sum_equiv (.mulLeft (γ.map (forgetTwist ϑ.toTameChar))) (by simp)
     (by simp [Matrix.mul_assoc])
+
+end InvariantTraceChar
 
 /-- The character of the residue ring modulo `D.twistModulus ϑ 2 = ϖ² Q`, with `ϖ` the product of
 the chosen places and `Q` the product of the places of `ϑ`, that comes from the tame part of
@@ -723,11 +230,8 @@ by the tame part of `χ'`. Its weight at an infinite place `τ` is `m` minus the
 lemma isTameFor_twistedChiMPow_mul_carrierChar :
     Exchange.IsTameFor (D.twistModulus ϑ 2) (twistedChiMPow ϑ j * carrierChar j)
       (fun τ : InfinitePlace D.E ↦ card (Fin D.m) - card (DetIndex j τ)) (twistedChiMod ϑ j) := by
-  have h_weight : (fun τ : InfinitePlace D.E ↦ (card (Fin D.m) : ℤ) - card (DetIndex j τ)) =
-      0 + fun τ : InfinitePlace D.E ↦ ↑(D.m + firstFactorCharExp j) - (D.liftWeight j τ : ℤ) := by
-    simp [← card_detIndex_add_firstFactorCharExp j]
-  simpa only [h_weight] using
-    (isTameFor_twistedChiMPow (c := 2) j ϑ).mul (carrierChar_hasWeight j)
+  simpa only [Fintype.card_fin, zero_add] using
+    (isTameFor_twistedChiMPow (c := 2) j ϑ).mul (carrierChar_hasWeight_sub_card j)
 
 /-- Let `D` be admissible data, `j` a lift index (`1 ≤ j ≤ m`) and `W = E^{3m} ⊕ W'`, where
 `W' = W_j ⊕ (E^j)⁻ ⊕ E^{3m-j} ⊕ W♭`: the space `W_j = D.spaceW j`, its padding, and the definite
@@ -740,17 +244,14 @@ indices, `k < D.reducedHalfGap`. The matrices `constantRows` have as rows either
 `W_j` and the padding, or the rows `i.rows τ k` of `D.shortRows i`, an invertible matrix over `E`
 with small rows in the lattice of the class, read at `τ` by the embedding `Φ τ`. For them
 `matchedPoly` involves only the rows of `W'`: it is `paddedMinorProd j`, a product of minors in the
-rows of `W_j` and the padding, times the determinants `pairedDetProd` in the rows of `W♭`. The maps
+rows of `W_j` and the padding, times the determinants `flatDetProd i` in the rows of `W♭`. The maps
 `renameRowsCols` place each factor in its block of rows. -/
 lemma matchedPoly_constantRows (i : D.RowChoice) :
     matchedPoly (.refl (Fin (2 * D.m) ⊕ Fin D.m)) (signOrder j) (constantRows j i (D.shortRows i)) =
-      renameRowsCols inr id (renameRowsCols inl id (paddedMinorProd j) * renameRowsCols inr id
-        (pairedDetProd
-          (fun (τ : InfinitePlace D.E) (r : D.FlatIndex) (c : Fin (2 * D.m)) ↦ .X ⟨τ, r, inl c⟩)
-          fun (τ : InfinitePlace D.E) (k : Fin D.reducedHalfGap) ↦
-            ((D.shortRows i).map (Φ τ)).submatrix (i.rows τ k) id)) := by
-  simp [signOrder, matchedPoly, pairedDetProd, variableMinor, ← mul_assoc, paddedMinorProd,
-    prod_sigma,
+      renameRowsCols inr id
+        (renameRowsCols inl id (paddedMinorProd j) * renameRowsCols inr id (flatDetProd i)) := by
+  simp [signOrder, matchedPoly, flatDetProd, pairedDetProd, variableMinor, ← mul_assoc,
+    paddedMinorProd, prod_sigma,
     AlgHom.map_det, Matrix.map, ← Finset.prod_mul_distrib, negIndex, constantRows, regroupEquiv]
   -- What is left: the exponent of the negative minor, the positive minors of `paddedMinorProd`, and
   -- the determinants on `W♭`. The last two agree entry by entry.
@@ -765,8 +266,6 @@ lemma matchedPoly_constantRows (i : D.RowChoice) :
     split_ifs <;> rfl
   · simp [← ext_iff, Matrix.mul_apply]
 
--- Keeps definitional checks from unfolding `Finset.prod`.
-seal Finset.prod in
 /-- Let `D` be admissible data over the CM field `D.E`, `ϑ` a twist, `j` a lift index, `g` a point
 of the adelic group `New.G D.E (D.signsW j)` of `W_j = D.spaceW j`, and `i : ChoiceIndex j` a
 choice: a matrix `Λ = i.matrix` modulo `ϖ²` (`ϖ` the product of the chosen places), a class `h♭` of
@@ -787,10 +286,8 @@ lemma integral_carrierForm_mul_eq_card_mul_choiceFn (i : ChoiceIndex j)
     ∫ x : New.G D.E (1 ⊕ᵥ -1), carrierForm D.E D.m x *
       modKernel (signedSpace D.E (1 ⊕ᵥ -1)) (enlargedSpace j) (upsilonU1 ^ D.m) (carrierChar j)
         (D.twistModulus ϑ 2) (invariantTraceChar ϑ j i.matrix)
-        (renameRowsCols inl id (paddedMinorProd j) * renameRowsCols inr id (pairedDetProd
-          (fun (τ : InfinitePlace D.E) (r : D.FlatIndex) (c : Fin (2 * D.m)) ↦ .X ⟨τ, r, inl c⟩)
-          fun (τ : InfinitePlace D.E) (k : Fin D.reducedHalfGap) ↦
-            ((D.shortRows i.rowChoice).map (Φ τ)).submatrix (i.rowChoice.rows τ k) id))
+        (renameRowsCols inl id (paddedMinorProd j) * renameRowsCols inr id
+          (flatDetProd i.rowChoice))
         x (enlargedPoint j i g) ∂(signedSpace D.E (1 ⊕ᵥ -1)).quotMeasure =
       card (GL D.CarrierIndex (D.untwistedModulus 2).ResidueRing) * choiceFn j i g := by
   obtain ⟨h_rapid, h_level⟩ :=
@@ -858,7 +355,7 @@ lemma exists_mul_thirdExchangeLeftSide_eq_choiceFn : ∃ (C : ℂ) (c : D.Twist 
     rw [← integral_carrierForm_mul_eq_card_mul_choiceFn ϑ]
     refine mul_stdClassSum_eq_integral_mul_modKernel _ (enlargedSpace j) (h_tame ϑ).1
       (h_carrier (h_tame ϑ))
-      (invariantTraceChar_mul ϑ j i.matrix) (K := thirdExchangeKernel ϑ j i g) fun Φ Ψ hΦΨ h' ↦ ?_
+      (invariantTraceChar_mul ϑ j i.matrix) (K := thirdExchangeKernel ϑ j i g) fun Φ Ψ hΦΨ _ ↦ ?_
     rw [← matchedPoly_constantRows, eq_div_of_mul_eq'' (firstFactorChar_mul_upsilonU1_pow ϑ j)]
     exact h_third (h_tame₃ ϑ) (constantRows j i.rowChoice (D.shortRows i.rowChoice)) hΦΨ _ _
 
@@ -874,6 +371,72 @@ def productDatum {a : Type}
       (x.toCols₂.submatrix id (inl ∘ inl)) *
     if FixesColsOff (r := D.RowIndex) (.trans .inl .inl) x.toCols₂ then
       invariantTraceChar ϑ j Λ x.toCols₁ else 0
+
+/-- `FixesColsOff e A` holds iff every column of `A` outside the range of `e` agrees with the
+corresponding column of the identity matrix. -/
+private lemma fixesColsOff_iff {R r N : Type} [CommRing R] [Fintype r]
+    [Fintype N] [DecidableEq N] {e : r ↪ N} {A : Matrix N N R} :
+    FixesColsOff e A ↔ ∀ a b : N, b ∉ Set.range e → A a b = (1 : Matrix N N R) a b := by
+  let P : Matrix N N R := 1 - inclMatrix R e * (inclMatrix R e)ᵀ
+  have hP (a b : N) : P a b = if b ∈ Set.range e then 0 else (1 : Matrix N N R) a b := by
+    change (1 : Matrix N N R) a b - ∑ r' : r, inclMatrix R e a r' * inclMatrix R e b r' = _
+    by_cases hb : b ∈ Set.range e
+    · obtain ⟨r₀, rfl⟩ := hb
+      have h_sum : ∑ r' : r, inclMatrix R e a r' * inclMatrix R e (e r₀) r' =
+          (1 : Matrix N N R) a (e r₀) := by
+        rw [Finset.sum_eq_single r₀]
+        · simp [inclMatrix, Matrix.one_apply]
+        · intro r' _ hr'
+          simp [inclMatrix, Matrix.one_apply, e.injective.ne hr'.symm]
+        · simp
+      simp [h_sum]
+    · have h_zero (r' : r) : inclMatrix R e b r' = 0 := by
+        simp [inclMatrix, show b ≠ e r' from fun h ↦ hb ⟨r', h.symm⟩]
+      simp [hb, h_zero]
+  change A * P = P ↔ _
+  simp only [← Matrix.ext_iff, Matrix.mul_apply, hP, mul_ite, mul_zero, Matrix.one_apply]
+  constructor
+  · intro h a b hb
+    simpa [hb] using h a b
+  · intro h a b
+    by_cases hb : b ∈ Set.range e
+    · simp [hb]
+    · simpa [hb] using h a b hb
+
+/-- Regrouping the point `(h', g, 1, 1, h♭)` of `U(E^{3m} ⊕ W')` along `(regroupEquiv j).symm`
+yields the block-diagonal point `(g, 1, (1, h♭, h'))` of `U(W_j ⊕ (E^j)⁻ ⊕ W^add)`. -/
+private lemma reindex_regroupEquiv_symm_sum_enlargedPoint (i : ChoiceIndex j)
+    (g : New.G D.E (D.signsW j)) (h' : Gf D.E D.CarrierIndex)
+    (h_sign : ((1 : D.CarrierIndex → ℤˣ) ⊕ᵥ (padSigns j ⊕ᵥ 1)) ∘ regroupEquiv j =
+      D.signsW j ⊕ᵥ (-1 ⊕ᵥ 1)) :
+    G.reindex (regroupEquiv j).symm h_sign (.sum ((1, h'), enlargedPoint j i g)) =
+      .sum (g, .sum (1, (1, U.blockSumOne (1, U.blockSumOne (i.rowChoice.classRep, h'))))) := by
+  apply G.ext_adeleMatrix
+  have h_blk : G.adeleMatrix (s := (1 : AddedIndex j → ℤˣ))
+        (1, U.blockSumOne (1, U.blockSumOne (i.rowChoice.classRep, h'))) =
+      (1 : Matrix (Fin (2 * D.m + (D.m - j))) _ (𝔸 D.E)).fromBlocks 0 0
+        ((G.adeleMatrix (s := (1 : D.FlatIndex → ℤˣ)) (1, i.rowChoice.classRep)).fromBlocks 0 0
+          (G.adeleMatrix (s := (1 : D.CarrierIndex → ℤˣ)) (1, h'))) := by
+    refine Matrix.ext fun a b ↦ Prod.ext (funext fun w ↦ ?_) ?_
+    · rcases a with a | a | a <;> rcases b with b | b | b
+      all_goals simp [G.adeleMatrix_fst, Matrix.one_apply]
+      split_ifs <;> rfl
+    · rcases a with a | a | a <;> rcases b with b | b | b
+      all_goals first
+        | rfl
+        | (simp [G.adeleMatrix_snd, U.blockSumOne, U.sum, Matrix.one_apply]
+           split_ifs <;> rfl)
+  simp only [G.adeleMatrix_reindex, G.adeleMatrix_sum, G.adeleMatrix_one, h_blk]
+  refine Matrix.ext fun a b ↦ ?_
+  rcases a with a | a | a | a | a <;> rcases b with b | b | b | b | b
+  all_goals first
+    | rfl
+    | (change (1 : Matrix (PadIndex j) (PadIndex j) (𝔸 D.E)) (inl a) (inl b) =
+        (1 : Matrix (Fin j) (Fin j) (𝔸 D.E)) a b
+       simp only [Matrix.one_apply, inl.injEq])
+    | (change (1 : Matrix (PadIndex j) (PadIndex j) (𝔸 D.E)) (inr a) (inr b) =
+        (1 : Matrix (Fin (2 * D.m + (D.m - j))) (Fin (2 * D.m + (D.m - j))) (𝔸 D.E)) a b
+       simp only [Matrix.one_apply, inr.injEq])
 
 -- Keeps definitional checks from unfolding `Finset.univ`.
 seal Finset.univ in
@@ -921,7 +484,7 @@ lemma stdClassSum_thirdExchangeKernel_productDatum {a : Type}
     simp only [← modKernelBilin_apply]
     rw [← map_sum, modKernelBilin_apply]
   -- compare the two kernels argument by argument
-  congr! 1
+  congr 1
   · -- the first spaces
     ext1
     simp [GeneralLinearGroup.ext_iff, Space.reindex, Space.sum, regroupEquiv, Matrix.one_apply]
@@ -934,48 +497,7 @@ lemma stdClassSum_thirdExchangeKernel_productDatum {a : Type}
     congr! 2
     simp only [addedDatum, invariantTraceChar, ← ite_and, regroupEquiv]
     congr 1
-    have h_fixes (A : Matrix (FirstFactorIndex j) (FirstFactorIndex j)
-        (D.twistModulus ϑ 2).ResidueRing) :
-        FixesColsOff (r := D.RowIndex) (.trans .inl .inl) A ↔
-          ∀ a (b : FirstFactorIndex j), (∀ r : D.RowIndex, b ≠ inl (inl r)) →
-            A a b = (1 : Matrix _ _ _) a b := by
-      let P : Matrix (FirstFactorIndex j) (FirstFactorIndex j) (D.twistModulus ϑ 2).ResidueRing :=
-        1 - inclMatrix (D.twistModulus ϑ 2).ResidueRing
-              (Function.Embedding.inl.trans Function.Embedding.inl) *
-            (inclMatrix (D.twistModulus ϑ 2).ResidueRing
-              (Function.Embedding.inl.trans Function.Embedding.inl))ᵀ
-      have h_rhs (a b : FirstFactorIndex j) :
-          P a b = if ∀ r : D.RowIndex, b ≠ inl (inl r) then (1 : Matrix _ _ _) a b else 0 := by
-        change (1 : Matrix (FirstFactorIndex j) (FirstFactorIndex j) _) a b -
-            ∑ r' : D.RowIndex,
-              inclMatrix (D.twistModulus ϑ 2).ResidueRing
-                (Function.Embedding.inl.trans Function.Embedding.inl) a r' *
-              inclMatrix (D.twistModulus ϑ 2).ResidueRing
-                (Function.Embedding.inl.trans Function.Embedding.inl) b r' = _
-        rcases b with (r | p) | f
-        · simp only [inclMatrix, Matrix.submatrix_apply, Matrix.one_apply, id_eq,
-            Embedding.trans_apply, Embedding.inl_apply, inl.injEq, mul_ite, mul_one, mul_zero,
-            Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte, sub_self, ne_eq]
-          exact (ite_eq_right fun h' ↦ False.elim (h' r rfl)).symm
-        · simp only [inclMatrix, Matrix.submatrix_apply, Matrix.one_apply, id_eq,
-            Embedding.trans_apply, Embedding.inl_apply, inl.injEq, reduceCtorEq, ↓reduceIte,
-            mul_zero, Finset.sum_const_zero, sub_zero, ne_eq, not_false_eq_true, implies_true]
-        · simp only [inclMatrix, Matrix.submatrix_apply, Matrix.one_apply, id_eq,
-            Embedding.trans_apply, Embedding.inl_apply, reduceCtorEq, ↓reduceIte, mul_zero,
-            Finset.sum_const_zero, sub_zero, ne_eq, not_false_eq_true, implies_true]
-      change A * P = P ↔ _
-      simp only [← Matrix.ext_iff, Matrix.mul_apply, h_rhs, mul_ite, mul_zero, Matrix.one_apply]
-      constructor
-      · intro h a b hb
-        have h_ab := h a b
-        simp only [eq_true hb, ↓reduceIte, mul_one, Finset.sum_ite_eq', Finset.mem_univ] at h_ab
-        exact h_ab
-      · intro h a b
-        by_cases hb : ∀ r : D.RowIndex, b ≠ inl (inl r)
-        · simp only [eq_true hb, ↓reduceIte, mul_one, Finset.sum_ite_eq', Finset.mem_univ]
-          exact h a b hb
-        · simp only [eq_false hb, ↓reduceIte, Finset.sum_const_zero]
-    rw [h_fixes]
+    rw [fixesColsOff_iff]
     apply propext
     constructor
     · intro h
@@ -985,7 +507,7 @@ lemma stdClassSum_thirdExchangeKernel_productDatum {a : Type}
         · exact h a (inl (inr (inr b))) (by simp)
         · exact h a (inr b) (by simp)
     · rintro ⟨h1, h2⟩ a ((r | (p | p)) | f) hne
-      · exact absurd rfl (hne r)
+      · exact absurd ⟨r, rfl⟩ hne
       · exact congrFun (congrFun h1 a) p
       · exact congrFun (congrFun h2 a) (inl p)
       · exact congrFun (congrFun h2 a) (inr f)
@@ -994,35 +516,8 @@ lemma stdClassSum_thirdExchangeKernel_productDatum {a : Type}
     simpa [signOrder, Prod.map_comp_map, ← comp_assoc] using!
       renameRowsCols_stackedDetProd_eq_sum j _ inl (inr ∘ inr)
   · -- the points, entry by entry
-    apply G.ext_adeleMatrix
-    have h_blk : G.adeleMatrix (s := (1 : AddedIndex j → ℤˣ))
-          (1, U.blockSumOne (1, U.blockSumOne (i.rowChoice.classRep, h'))) =
-        (1 : Matrix (Fin (2 * D.m + (D.m - j))) _ (𝔸 D.E)).fromBlocks 0 0
-          ((G.adeleMatrix (s := (1 : D.FlatIndex → ℤˣ)) (1, i.rowChoice.classRep)).fromBlocks 0 0
-            (G.adeleMatrix (s := (1 : D.CarrierIndex → ℤˣ)) (1, h'))) := by
-      refine Matrix.ext fun a b ↦ Prod.ext (funext fun w ↦ ?_) ?_
-      · rcases a with a | a | a <;> rcases b with b | b | b
-        all_goals simp [G.adeleMatrix_fst, Matrix.one_apply]
-        split_ifs <;> rfl
-      · rcases a with a | a | a <;> rcases b with b | b | b
-        all_goals first
-          | rfl
-          | (simp [G.adeleMatrix_snd, U.blockSumOne, U.sum, Matrix.one_apply]
-             split_ifs <;> rfl)
-    simp only [G.adeleMatrix_reindex, G.adeleMatrix_sum, G.adeleMatrix_one, h_blk]
-    refine Matrix.ext fun a b ↦ ?_
-    rcases a with a | a | a | a | a <;> rcases b with b | b | b | b | b
-    all_goals first
-      | rfl
-      | (change (1 : Matrix (PadIndex j) (PadIndex j) (𝔸 D.E)) (inl a) (inl b) =
-          (1 : Matrix (Fin j) (Fin j) (𝔸 D.E)) a b
-         simp only [Matrix.one_apply, inl.injEq])
-      | (change (1 : Matrix (PadIndex j) (PadIndex j) (𝔸 D.E)) (inr a) (inr b) =
-          (1 : Matrix (Fin (2 * D.m + (D.m - j))) (Fin (2 * D.m + (D.m - j))) (𝔸 D.E)) a b
-         simp only [Matrix.one_apply, inr.injEq])
+    exact reindex_regroupEquiv_symm_sum_enlargedPoint j i g h' h_sign
 
--- Keeps definitional checks from unfolding `Finset.prod`.
-seal Finset.prod in
 /-- Let `D` be admissible data, `ϑ` a twist, `j` a lift index, `W_j = D.spaceW j`, and `V″` the
 standard definite space on `FirstFactorIndex j`, which contains the indices of `W_j`. Let `i` be a
 choice with matrix `Λ = i.matrix` modulo `ϖ²` (`ϖ` the product of the chosen places), and `w` rows
@@ -1143,7 +638,7 @@ lemma exists_choiceFn_eq_mul_kernelClassSum (i : ChoiceIndex j) :
     ∃ c : ℂ, choiceFn j i = fun g : New.G D.E (D.signsW j) ↦
       c * kernelClassSum (D.descentPair (1 : D.Twist) j) (firstFactorChar (1 : D.Twist) j) i.matrix
         (.trans .inl .inl) (leftSideSeries (1 : D.Twist) j i) g := by
-  obtain ⟨C, c, h_third⟩ := exists_mul_thirdExchangeLeftSide_eq_choiceFn j
+  obtain ⟨_, c, h_third⟩ := exists_mul_thirdExchangeLeftSide_eq_choiceFn j
   refine ⟨c 1, funext fun g ↦ ?_⟩
   rw [← (h_third 1).2 i g, thirdExchangeLeftSide_eq_kernelClassSum 1 j i.matrix.one_mul]
 
@@ -1152,11 +647,11 @@ is automorphic of level `D.piM ^ 2` and rapidly decreasing. -/
 lemma mul_choiceFn_mem_rapidOfLevel (F : D.goodForms (D.spaceW j)) (i : ChoiceIndex j) :
     (F : New.G D.E (D.signsW j) → ℂ) * choiceFn j i ∈ rapidOfLevel (D.spaceW j) (D.piM ^ 2) := by
   -- `𝖥_i` is a finite combination of kernels of `(W_j, V″)` with data modulo `ϖ²`.
-  obtain ⟨c, h_series⟩ := exists_choiceFn_eq_mul_kernelClassSum i
+  obtain ⟨_, h_series⟩ := exists_choiceFn_eq_mul_kernelClassSum i
   simp only [h_series, kernelClassSum, classSum, finsum_eq_sum_of_fintype,
     Rat.smul_def, Finset.mul_sum, ← mul_assoc]
   refine mul_sum_mem_rapidOfLevel fun _ ↦ mul_modKernel_mem_rapidOfLevel
-    D.ideal_untwistedModulus_eq_span (fun v hv ↦ ?_)
+    ((mul_one _).trans D.ideal_untwistedModulus_eq_span) (fun v hv ↦ ?_)
     (goodForms_mem_rapidOfLevel F (dvd_pow_self D.piM two_ne_zero)) _ _ _
   -- The tame part of the character of the kernels is trivial off the modulus.
   exact (D.descentPair (1 : D.Twist) j).tame_eq_one v (places_levelModulus.ge.mt hv)
@@ -1167,7 +662,7 @@ lemma isAdelicHol_choiceFn (i : ChoiceIndex j) :
     IsAdelicHol (orderW j) (conjHolomorphicWeight j - kernelWeight j) (choiceFn j i) := by
   -- `𝖥_i` is a finite combination of kernels of `(W_j, V″)` with polynomials in the positive
   -- letters, and each of these kernels is holomorphic.
-  obtain ⟨c, h_series⟩ := exists_choiceFn_eq_mul_kernelClassSum i
+  obtain ⟨_, h_series⟩ := exists_choiceFn_eq_mul_kernelClassSum i
   simp only [h_series, kernelClassSum, classSum, finsum_eq_sum_of_fintype,
     Rat.smul_def, Finset.mul_sum, ← mul_assoc]
   exact fun g ↦ .sum _ fun _ ↦ isAdelicHol_pairTheta (polyVector_letterPoly_mem_holomorphicData _) g

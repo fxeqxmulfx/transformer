@@ -7,8 +7,6 @@ public import Lib.Cohomology.TorsionTheories
 public import Lib.PadicComparison.Descent.AlmostDescent
 public import Lib.PadicComparison.HodgeTate.GenericFibre
 import Lib.Cohomology.LerayHirsch
-import Lib.PadicComparison.Completion
-import Lib.PadicComparison.Descent.TestCovers
 import Lib.PadicComparison.Primitive.PeriodCoefficients
 
 /-!
@@ -189,6 +187,24 @@ lemma projFirst_true (c : PadicTest)
     ((projFirst (B := B)).app c).hom (.of (⟨⟨true⟩, t⟩ : (tiltPointsSum B).obj c)) = .of t :=
   freeAb.desc_of ..
 
+section ProjFirstComp
+
+variable {F : AbFunctor PadicTest} (φ : freeAb (tilt ⋙ reprBy (B ⟨true⟩)) ⟶ F) (c : PadicTest)
+
+/-- Precomposing a morphism `φ` with `projFirst` kills a generator of the false summand. -/
+lemma projFirst_comp_false (t : (tilt ⋙ reprBy (B ⟨false⟩)).obj c) :
+    ((projFirst (B := B) ≫ φ).app c).hom (.of (⟨⟨false⟩, t⟩ : (tiltPointsSum B).obj c)) = 0 :=
+  (congrArg (φ.app c).hom (projFirst_false c t)).trans (map_zero _)
+
+/-- Precomposing a morphism `φ` with `projFirst` evaluates on a generator of the true summand by
+applying `φ`. -/
+lemma projFirst_comp_true (t : (tilt ⋙ reprBy (B ⟨true⟩)).obj c) :
+    ((projFirst (B := B) ≫ φ).app c).hom (.of (⟨⟨true⟩, t⟩ : (tiltPointsSum B).obj c)) =
+      (φ.app c).hom (.of t) :=
+  congrArg (φ.app c).hom (projFirst_true c t)
+
+end ProjFirstComp
+
 /-- For endomorphisms Δ_b of the O^♭-algebras B_b, the endomorphism 1 − Δ of the functor S ↦
 ℤ[⊔_b Hom(B_b, S^♭)], sending [x] to [x] − [x∘Δ_b]. -/
 abbrev oneSub : freeAb (tiltPointsSum B) ⟶ freeAb (tiltPointsSum B) :=
@@ -241,6 +257,15 @@ private lemma oneSub_ofDisc (A : PadicTest) (b : ULift.{1} Bool) (t : monoidAlg 
     (oneSub (discTwist χ)).app A (ofDisc (ψ := 𝟭 _) b t) =
       ofDisc (ψ := 𝟭 _) b t - ofDisc (ψ := 𝟭 _) b (discTwist χ b ≫ t) :=
   freeAb.desc_of (Y := twoDiscs) _ _ A ⟨b, ⟨t⟩⟩
+
+/-- The twist fixes the origin of either disc, so the operator one minus the twist kills it. -/
+lemma origin_comp_oneSub_discTwist_eq_zero :
+    origin a ≫ oneSub (discTwist χ) = 0 := by
+  refine freeAb.hom_ext fun c x ↦ ?_
+  have ho : (origin a).app c (.of x) = ofDisc (ψ := 𝟭 _) a (evalZero (tilt.obj c)) :=
+    freeAb.desc_of ..
+  change (oneSub (discTwist χ)).app c ((origin a).app c (.of x)) = 0
+  rw [ho, oneSub_ofDisc, discTwist_comp_evalZero, sub_self]
 
 /-- The gluing map commutes with the operators `1 - Δ`, where `Δ` is the twist by `χ` on the
 torus and on the two discs, and the identity on the point. -/
@@ -339,7 +364,7 @@ lemma hasFlatBaseChange_freeAb_tiltPointsSum (B : ULift.{1} Bool → CommAlg OFl
     (.piMap fun _ ↦ hasFlatBaseChange_of_iso_reprBy homTiltIso.symm ..)
   induction x with
   | tmul m y => simp [e, mapₗ, map_push, funext_iff]
-  | add x y hx hy => simp_all [funext_iff]
+  | add x y _ _ => simp_all [funext_iff]
 
 /-- The projection of a pair `(y₀, y₁)` of elements of `O^♭[ℚ≥0]` to `y₀` (for `false`) or to
 `y₁` (for `true`). -/
@@ -382,7 +407,7 @@ private lemma bijective_glueLinear :
     · simp
     · simp
     · simp
-      split_ifs with h_nonneg
+      split_ifs
       · simp_all [Rat.coe_toNNRat, ← single_neg]
       · simp_all [le_of_lt, Rat.coe_toNNRat]
   · -- The inverse after the gluing maps is the identity of `O^♭[ℚ≥0] × O^♭[ℚ≥0]`: check it on the
@@ -390,7 +415,7 @@ private lemma bijective_glueLinear :
     dsimp +zetaDelta [glueLinear, pairProj, pointOrTorus, Bool.cond_true]
     ext : 3
     · simp
-      split_ifs with h_zero
+      split_ifs
       · simp_all [← one_def, Prod.ext_iff]
       · simp_all
     · simp
@@ -419,6 +444,94 @@ lemma hasFlatBaseChange_freeAb_tiltPointsSum_pointOrTorus (c : PadicTest) :
   hasFlatBaseChange_freeAb_tiltPointsSum _ _ fun b ↦
     perfectRing_tensorLeft_tilt c _ (perfectRing_pointOrTorus b)
 
+/-- The coefficient functor `Y ↦ (c^♭ ⊗ Y) ⊗ N` on `O^♭`-modules. -/
+private abbrev tensorCoeffOnMod (c : PadicTest) (N : ModuleCat OFlat) :
+    AbFunctor (ModuleCat OFlat) :=
+  tensorWith (S := OFlat) OFlat (tilt c) ⋙ moduleCoeff (tensorRight N)
+
+/-- The section of `moduleCoeff (tensorCoeff N)` attached to `x : tensorCoeffOnMod c N Y` by
+linear maps `f b` from `Y` to the rings `A b`. -/
+private def sectionOfMaps (c : PadicTest) {Y : ModuleCat OFlat}
+    (A : ULift.{1} Bool → CommAlg OFlat)
+    (f : ∀ b, Y ⟶ asModules (𝟭 (CommAlg OFlat)) (A b)) (x : tensorCoeffOnMod c N Y) :
+    freeAb (tiltPointsSum A (tensorLeft (tilt c))) ⟶ tilt ⋙ moduleCoeff (tensorCoeff N) :=
+  freeAb.desc (fun _ t ↦
+      (moduleCoeff (tensorCoeff N)).map t.snd.down ((tensorCoeffOnMod c N).map (f t.fst) x))
+    (by solve_by_elim [(moduleCoeff (tensorCoeff N)).map_comp_apply])
+
+/-- Pulling `sectionOfMaps c _ (fun b ↦ pairProj b.down) x` back along `gluing` gives
+`sectionOfMaps c pointOrTorus glueLinear x`. -/
+private lemma gluing_comp_sectionOfMaps (c : PadicTest)
+    (x : tensorCoeffOnMod c N (ModuleCat.of OFlat (monoidAlg ℚ≥0 × monoidAlg ℚ≥0))) :
+    gluing (tensorLeft (tilt c)) ≫
+        sectionOfMaps c (fun _ ↦ monoidAlg ℚ≥0) (fun b ↦ pairProj b.down) x =
+      sectionOfMaps c pointOrTorus glueLinear x := by
+  let G : AbFunctor (CommAlg OFlat) := moduleCoeff (tensorCoeff N)
+  let ψc : CommAlg OFlat ⥤ CommAlg OFlat := tensorLeft (tilt c)
+  let L : CommAlg OFlat ⥤ ModuleCat OFlat := asModules (𝟭 (CommAlg OFlat))
+  let U : AbFunctor (ModuleCat OFlat) := tensorCoeffOnMod c N
+  -- `G (ψc b)` and `U (L b)` are the same module `(c^♭ ⊗ b) ⊗ N`, with the same maps.
+  have h_GU {b b' : CommAlg OFlat} (g : b ⟶ b') : G.map (ψc.map g) = U.map (L.map g) := rfl
+  apply freeAb.hom_ext
+  rintro A ⟨b, ⟨t⟩⟩
+  have h_section {B : ULift.{1} Bool → CommAlg OFlat}
+      (f : ∀ b, ModuleCat.of OFlat (monoidAlg ℚ≥0 × monoidAlg ℚ≥0) ⟶ L (B b))
+      (b : ULift.{1} Bool) (s : ψc (B b) ⟶ tilt A) :
+      (sectionOfMaps c B f x).app A (FreeAddCommGroup.of ⟨b, ⟨s⟩⟩) = G.map s (U.map (f b) x) :=
+    freeAb.desc_of (Y := tiltPointsSum B ψc) _ _ A ⟨b, ⟨s⟩⟩
+  rcases b with ⟨_ | _⟩
+  · let t' : ψc (CommAlgCat.of OFlat OFlat) ⟶ tilt A := t
+    change (sectionOfMaps c _ (fun b ↦ pairProj b.down) x).app A
+        ((gluing ψc).app A (ofPoint t')) =
+      (sectionOfMaps c pointOrTorus glueLinear x).app A (ofPoint t')
+    rw [gluing_ofPoint, ofDisc, h_section, ofPoint, h_section, G.map_comp, h_GU]
+    change G.map t' (U.map (L.map (evalZero (CommAlgCat.of OFlat OFlat)))
+        (U.map (pairProj false) x)) =
+      G.map t' (U.map (pairProj false ≫ L.map (evalZero (CommAlgCat.of OFlat OFlat))) x)
+    rw [U.map_comp]
+    rfl
+  · let t' : ψc (monoidAlg ℚ) ⟶ tilt A := t
+    change (sectionOfMaps c _ (fun b ↦ pairProj b.down) x).app A
+        ((gluing ψc).app A (ofTorus t')) =
+      (sectionOfMaps c pointOrTorus glueLinear x).app A (ofTorus t')
+    rw [gluing_ofTorus, map_sub, ofDisc, ofDisc, h_section, h_section, ofTorus, h_section,
+      G.map_comp, G.map_comp, h_GU, h_GU]
+    change G.map t' (U.map (L.map (discToTorus (-coeHom))) (U.map (pairProj false) x)) -
+        G.map t' (U.map (L.map (discToTorus coeHom)) (U.map (pairProj true) x)) =
+      G.map t' (U.map (pairProj false ≫ L.map (discToTorus (-coeHom)) -
+        pairProj true ≫ L.map (discToTorus coeHom)) x)
+    rw [U.map_sub, U.map_comp, U.map_comp]
+    exact (map_sub (G.map t').hom _ _).symm
+
+/-- For a pair of perfect algebras the degree-zero sections are the product of the sections of
+the two represented functors. If the maps from `Y` identify it with the product of the underlying
+modules, then tensoring preserves that identification and `sectionOfMaps` gives all the
+degree-zero classes. -/
+private lemma bijective_mk₀_sectionOfMaps (c : PadicTest)
+    (h_acyclic : IsAcyclicOnPerfect (moduleCoeff (tensorCoeff N)))
+    {Y : ModuleCat OFlat} (A : ULift.{1} Bool → CommAlg OFlat)
+    (hA : ∀ b, PerfectRing (A b) p)
+    (f : ∀ b, Y ⟶ asModules (𝟭 (CommAlg OFlat)) (A b))
+    (hf : Bijective fun x ↦ (f ⟨false⟩ x, f ⟨true⟩ x)) :
+    Bijective (mk₀ ∘ sectionOfMaps (N := N) c A f) := by
+  let G : AbFunctor (CommAlg OFlat) := moduleCoeff (tensorCoeff N)
+  let ψc : CommAlg OFlat ⥤ CommAlg OFlat := tensorLeft (tilt c)
+  let U : AbFunctor (ModuleCat OFlat) := tensorCoeffOnMod c N
+  have h_perf (b : ULift.{1} Bool) : PerfectRing (ψc (A b)) p :=
+    perfectRing_tensorLeft_tilt c (A b) (hA b)
+  have h_zero (b : ULift.{1} Bool) :
+      Bijective ((Comparison.restrict tilt G).homOfValue (𝟙 (tilt ⋙ reprBy (ψc (A b))))) :=
+    (isBijective_reprBy_iff.1 (h_acyclic (ψc (A b)))).1
+  have h_prod : Bijective fun (x : U Y) b ↦ U.map (f b) x := by
+    have h_pair : Bijective fun x : U Y ↦ (U.map (f ⟨false⟩) x, U.map (f ⟨true⟩) x) :=
+      hf.map_prod (U ⋙ forget _)
+    refine (bijective_iff_existsUnique _).2 fun y ↦ ?_
+    simpa [funext_iff] using h_pair.existsUnique (y ⟨false⟩, y ⟨true⟩)
+  refine (bijective_iff_of_comm_sq (fun _ ↦ ?_) (.comp (.piMap h_zero) h_prod)
+    (sigma_bijective ..)).2 (.piMap fun _ ↦ mk₀_bijective ..)
+  ext
+  simpa [H.map] using congrArg _ freeAb.hom_ext
+
 /-- Let `G` be the coefficient functor `b ↦ b ⊗ N` on `O^♭`-algebras, and assume it is acyclic on
 perfect algebras: for every perfect `O^♭`-algebra b, the functor S ↦ Hom(b, S^♭) on p-adic tests has
 cohomology `G(b)` in degree 0 with coefficients S ↦ G(S^♭). Then for every p-adic test `c`, the
@@ -435,84 +548,23 @@ lemma isCohomEquiv_tensorCoeff_gluing (c : PadicTest)
   -- with `gluing`.
   let G : AbFunctor (CommAlg OFlat) := moduleCoeff (tensorCoeff N)
   let ψc : CommAlg OFlat ⥤ CommAlg OFlat := tensorLeft (tilt c)
-  let L : CommAlg OFlat ⥤ ModuleCat OFlat := asModules (𝟭 (CommAlg OFlat))
-  let U : AbFunctor (ModuleCat OFlat) :=
-    tensorWith (S := OFlat) OFlat (tilt c) ⋙ moduleCoeff (tensorRight N)
-  -- The section of `G` attached to `x : U Y` by linear maps `f b` from `Y` to the rings `A b`.
-  let sectionOfMaps {Y : ModuleCat OFlat} (A : ULift.{1} Bool → CommAlg OFlat)
-      (f : ∀ b, Y ⟶ L (A b)) (x : U Y) : freeAb (tiltPointsSum A ψc) ⟶ tilt ⋙ G :=
-    freeAb.desc (fun _ t ↦ G.map t.snd.down (U.map (f t.fst) x))
-      (by solve_by_elim [G.map_comp_apply])
-  -- In degree `0`: `U` keeps finite products, so `U Y` is the product of the
-  -- `U (A b) = G (ψc (A b))`, and these are the sections of the parts.
-  have h_sections {Y : ModuleCat OFlat} (A : ULift.{1} Bool → CommAlg OFlat)
-      (hA : ∀ b, PerfectRing (A b) p) (f : ∀ b, Y ⟶ L (A b))
-      (hf : Bijective fun x ↦ (f ⟨false⟩ x, f ⟨true⟩ x)) :
-      Bijective (mk₀ ∘ sectionOfMaps A f) := by
-    have h_perf (b : ULift.{1} Bool) : PerfectRing (ψc (A b)) p :=
-      perfectRing_tensorLeft_tilt c (A b) (hA b)
-    have h_zero (b : ULift.{1} Bool) :
-        Bijective ((Comparison.restrict tilt G).homOfValue (𝟙 (tilt ⋙ reprBy (ψc (A b))))) :=
-      (isBijective_reprBy_iff.1 (h_acyclic (ψc (A b)))).1
-    have h_prod : Bijective fun (x : U Y) b ↦ U.map (f b) x := by
-      have h_pair : Bijective fun x : U Y ↦ (U.map (f ⟨false⟩) x, U.map (f ⟨true⟩) x) :=
-        hf.map_prod (U ⋙ forget _)
-      refine (bijective_iff_existsUnique _).2 fun y ↦ ?_
-      simpa [funext_iff] using h_pair.existsUnique (y ⟨false⟩, y ⟨true⟩)
-    refine (bijective_iff_of_comm_sq (fun _ ↦ ?_) (.comp (.piMap h_zero) h_prod)
-      (sigma_bijective ..)).2 (.piMap fun _ ↦ mk₀_bijective ..)
-    ext
-    simpa [H.map] using congrArg _ freeAb.hom_ext
   have h_perf_discs (_ : ULift.{1} Bool) : PerfectRing (monoidAlg ℚ≥0) p :=
     perfectRing_monoidAlg_nnrat
   rintro (_ | n)
-  · -- In degree `0`, pulling the section `sectionOfMaps _ (fun b ↦ pairProj b.down) x` back along
-    -- `gluing` gives `sectionOfMaps pointOrTorus glueLinear x`.
+  · -- In degree `0`, pulling the section `sectionOfMaps c _ (fun b ↦ pairProj b.down) x` back
+    -- along `gluing` gives `sectionOfMaps c pointOrTorus glueLinear x`.
     have h_pullback :
         ⇑(H.map (tilt ⋙ G) (gluing ψc) 0) ∘ mk₀ ∘
-            sectionOfMaps (fun _ ↦ monoidAlg ℚ≥0) (fun b ↦ pairProj b.down) =
-          mk₀ ∘ sectionOfMaps pointOrTorus glueLinear := by
-      -- `G (ψc b)` and `U (L b)` are the same module `(c^♭ ⊗ b) ⊗ N`, with the same maps.
-      have h_GU {b b' : CommAlg OFlat} (g : b ⟶ b') : G.map (ψc.map g) = U.map (L.map g) := rfl
+            sectionOfMaps c (fun _ ↦ monoidAlg ℚ≥0) (fun b ↦ pairProj b.down) =
+          mk₀ ∘ sectionOfMaps c pointOrTorus glueLinear := by
       ext x
-      simp [H.map]
-      congr
-      apply freeAb.hom_ext
-      rintro A ⟨b, ⟨t⟩⟩
-      have h_disc (b : ULift.{1} Bool) (s : ψc (monoidAlg ℚ≥0) ⟶ tilt A) :
-          (sectionOfMaps _ (fun b ↦ pairProj b.down) x).app A (ofDisc b s) =
-            G.map s (U.map (pairProj b.down) x) :=
-        freeAb.desc_of (Y := twoDiscs ψc) _ _ A ⟨b, ⟨s⟩⟩
-      have h_glue (b : ULift.{1} Bool) (s : ψc (pointOrTorus b) ⟶ tilt A) :
-          (sectionOfMaps pointOrTorus glueLinear x).app A (FreeAddCommGroup.of ⟨b, ⟨s⟩⟩) =
-            G.map s (U.map (glueLinear b) x) :=
-        freeAb.desc_of (Y := tiltPointsSum pointOrTorus ψc) _ _ A ⟨b, ⟨s⟩⟩
-      rcases b with ⟨_ | _⟩
-      · let t' : ψc (CommAlgCat.of OFlat OFlat) ⟶ tilt A := t
-        change (sectionOfMaps _ (fun b ↦ pairProj b.down) x).app A
-          ((gluing ψc).app A (ofPoint t')) =
-          (sectionOfMaps pointOrTorus glueLinear x).app A (ofPoint t')
-        rw [gluing_ofPoint, h_disc, ofPoint, h_glue ⟨false⟩ t', G.map_comp, h_GU]
-        change G.map t' (U.map (L.map (evalZero (CommAlgCat.of OFlat OFlat)))
-            (U.map (pairProj false) x)) =
-          G.map t' (U.map (pairProj false ≫ L.map (evalZero (CommAlgCat.of OFlat OFlat))) x)
-        rw [U.map_comp]
-        rfl
-      · let t' : ψc (monoidAlg ℚ) ⟶ tilt A := t
-        change (sectionOfMaps _ (fun b ↦ pairProj b.down) x).app A
-          ((gluing ψc).app A (ofTorus t')) =
-          (sectionOfMaps pointOrTorus glueLinear x).app A (ofTorus t')
-        rw [gluing_ofTorus, map_sub, h_disc, h_disc, ofTorus, h_glue ⟨true⟩ t',
-          G.map_comp, G.map_comp, h_GU, h_GU]
-        change G.map t' (U.map (L.map (discToTorus (-coeHom))) (U.map (pairProj false) x)) -
-            G.map t' (U.map (L.map (discToTorus coeHom)) (U.map (pairProj true) x)) =
-          G.map t' (U.map (pairProj false ≫ L.map (discToTorus (-coeHom)) -
-            pairProj true ≫ L.map (discToTorus coeHom)) x)
-        rw [U.map_sub, U.map_comp, U.map_comp]
-        exact (map_sub (G.map t').hom _ _).symm
-    refine ((h_sections _ h_perf_discs (fun b ↦ pairProj b.down) bijective_id).of_comp_iff _).1 ?_
+      simpa [H.map] using congrArg mk₀ (gluing_comp_sectionOfMaps c x)
+    have h_sections_discs :=
+      bijective_mk₀_sectionOfMaps c h_acyclic _ h_perf_discs (fun b ↦ pairProj b.down) bijective_id
+    refine (h_sections_discs.of_comp_iff _).1 ?_
     rw [h_pullback]
-    exact h_sections pointOrTorus perfectRing_pointOrTorus glueLinear bijective_glueLinear
+    exact bijective_mk₀_sectionOfMaps c h_acyclic pointOrTorus perfectRing_pointOrTorus
+      glueLinear bijective_glueLinear
   · -- In positive degree both groups vanish.
     have h_vanish (A : ULift.{1} Bool → CommAlg OFlat) (hA : ∀ b, PerfectRing (A b) p) :
         Subsingleton (H (freeAb (tiltPointsSum A ψc)) (tilt ⋙ G) (n + 1)) :=
@@ -544,7 +596,114 @@ lemma isCohomEquiv_gluing_generic (c : PadicTest) :
   -- `by exact` delays elaborating `θ` until the expected type is known.
   exact ((coeffCompBijective_id_iff_restrict (by exact θ)).1 h_lift).eqv
 
+/-- Base change of `O^♭`-algebras along the tilt of a `p`-adic test `c`. -/
+private abbrev tiltTensorLeft (c : PadicTest) : CommAlg OFlat ⥤ CommAlg OFlat :=
+  tensorLeft (tilt c)
+
+/-- The natural map splitting a map out of `(c j)^♭ ⊗ B b` into its two restrictions to `(c j)^♭`
+(via the full faithfulness of `tilt`) and to `B b`. -/
+private noncomputable def sigmaTiltPointsHom {ι : Type 1} (c : ι → PadicTest)
+    (B : ULift.{1} Bool → CommAlg OFlat) :
+    (sigma fun j ↦ tiltPointsSum B (tiltTensorLeft (c j))) ⟶
+      (sigma fun j ↦ reprBy (c j)) ⊗ tiltPointsSum B where
+  app _ := ↾fun ⟨j, b, t⟩ ↦
+    (⟨j, ⟨tilt.preimage (tensorInl ≫ t.down)⟩⟩, ⟨b, ⟨tensorInr ≫ t.down⟩⟩)
+  naturality _ _ f := by
+    ext ⟨j, b, t⟩
+    have h_restrict : tilt.preimage ((tensorInl ≫ t.down) ≫ tilt.map f) =
+        tilt.preimage (tensorInl ≫ t.down) ≫ f := by
+      rw [Functor.preimage_comp, Functor.preimage_map]
+    exact Prod.ext (Sigma.ext rfl (heq_of_eq (congrArg ULift.up h_restrict))) rfl
+
 open Algebra.TensorProduct Functor in
+/-- `sigmaTiltPointsHom c B` is componentwise bijective: a map out of `(c j)^♭ ⊗ B b` corresponds
+uniquely to a pair of maps from `c j` and `B b`. -/
+private lemma bijective_sigmaTiltPointsHom {ι : Type 1} (c : ι → PadicTest)
+    (B : ULift.{1} Bool → CommAlg OFlat) (d : PadicTest) :
+    Bijective ((sigmaTiltPointsHom c B).app d) := by
+  -- The inverse sends a pair of maps to the induced map on the tensor product.
+  let uInv : ((sigma fun j ↦ reprBy (c j)) ⊗ tiltPointsSum B).obj d →
+      (sigma fun j ↦ tiltPointsSum B (tiltTensorLeft (c j))).obj d :=
+    fun (⟨j, ⟨f⟩⟩, ⟨b, ⟨t⟩⟩) ↦ ⟨j, b, ⟨ofHom (productMap (tilt.map f).hom t.hom)⟩⟩
+  refine bijective_iff_has_inverse.mpr ⟨uInv, fun ⟨j, b, ⟨t⟩⟩ ↦ ?_, fun ⟨⟨j, ⟨f⟩⟩, b, ⟨t⟩⟩ ↦ ?_⟩
+  · -- An algebra map out of `(c j)^♭ ⊗ B b` is determined by its two restrictions.
+    have h_product :
+        productMap (t.hom.comp includeLeft) (t.hom.comp includeRight) = t.hom :=
+      Algebra.TensorProduct.ext (productMap_left ..) (productMap_right ..)
+    exact Sigma.ext rfl <| heq_of_eq <| Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up <| by
+      change ofHom (productMap (tilt.map (tilt.preimage (tensorInl ≫ t))).hom
+        (tensorInr ≫ t).hom) = t
+      rw [Functor.map_preimage]
+      exact CommAlgCat.hom_ext h_product
+  · refine Prod.ext (Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up ?_)
+        (Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up ?_)
+    · change tilt.preimage (tensorInl ≫ ofHom (productMap (tilt.map f).hom t.hom)) = f
+      exact (congrArg tilt.preimage (CommAlgCat.hom_ext (productMap_left ..))).trans
+        (Functor.preimage_map f)
+    · change tensorInr ≫ ofHom (productMap (tilt.map f).hom t.hom) = t
+      exact CommAlgCat.hom_ext (productMap_right ..)
+
+/-- The free-abelian morphism induced by `sigmaTiltPointsHom c B` into the tensor product
+`ℤ[⊔ h_{c j}] ⊗ ℤ[⊔ Hom(B b, –^♭)]`. -/
+private noncomputable abbrev sigmaTiltPointsAbHom {ι : Type 1} (c : ι → PadicTest)
+    (B : ULift.{1} Bool → CommAlg OFlat) :
+    freeAb (sigma fun j ↦ tiltPointsSum B (tiltTensorLeft (c j))) ⟶
+      abTensor (freeAb (sigma fun j ↦ reprBy (c j))) (freeAb (tiltPointsSum B)) :=
+  freeAb.map (sigmaTiltPointsHom c B) ≫ freeAb.prod _ _
+
+/-- On each summand `j`, `sigmaTiltPointsAbHom c` intertwines `gluing (tiltTensorLeft (c j))`
+with `ℤ[⊔ h_{c k}] ⊗ gluing`, since `discToTorus` and `evalZero` leave the restriction to `(c j)^♭`
+unchanged. -/
+private lemma gluing_comp_sigmaTiltPointsAbHom {ι : Type 1} (c : ι → PadicTest) (j : ι) :
+    gluing (tiltTensorLeft (c j)) ≫
+        freeAb.map (sigma.ι (fun k ↦ twoDiscs (tiltTensorLeft (c k))) j) ≫
+        sigmaTiltPointsAbHom c (fun _ ↦ monoidAlg ℚ≥0) =
+      freeAb.map (sigma.ι (fun k ↦ tiltPointsSum pointOrTorus (tiltTensorLeft (c k))) j) ≫
+        sigmaTiltPointsAbHom c pointOrTorus ≫
+        (abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing := by
+  let ψ (k : ι) : CommAlg OFlat ⥤ CommAlg OFlat := tiltTensorLeft (c k)
+  let summandMap (B : ULift.{1} Bool → CommAlg OFlat) :=
+    freeAb.map (sigma.ι (fun k ↦ tiltPointsSum B (ψ k)) j) ≫ sigmaTiltPointsAbHom c B
+  -- On any generator, restrict the algebra map to the two tensor factors.
+  have on_generator (B : ULift.{1} Bool → CommAlg OFlat) (A : PadicTest) (b : ULift.{1} Bool)
+      (t : ψ j (B b) ⟶ tilt A) :
+      (summandMap B).app A (FreeAddCommGroup.of ⟨b, ⟨t⟩⟩) =
+        (FreeAddCommGroup.of ⟨j, ⟨tilt.preimage (tensorInl ≫ t)⟩⟩ :
+          (freeAb (sigma fun k ↦ reprBy (c k))).obj A) ⊗ₜ[ℤ]
+          (FreeAddCommGroup.of ⟨b, ⟨tensorInr ≫ t⟩⟩ : (freeAb (tiltPointsSum B)).obj A) := by
+    change (freeAb.prod _ _).app A (FreeAddCommGroup.of
+      ((sigmaTiltPointsHom c B).app A
+        ((sigma.ι (fun k ↦ tiltPointsSum B (ψ k)) j).app A ⟨b, ⟨t⟩⟩))) = _
+    exact freeAb.desc_of ..
+  have h_inl {X Y : CommAlg OFlat} (f : X ⟶ Y) :
+      tensorInl ≫ (ψ j).map f = tensorInl :=
+    CommAlgCat.hom_ext (Algebra.TensorProduct.map_comp_includeLeft (AlgHom.id _ _) f.hom)
+  have h_inr {X Y : CommAlg OFlat} (f : X ⟶ Y) :
+      tensorInr ≫ (ψ j).map f = f ≫ tensorInr :=
+    CommAlgCat.hom_ext (Algebra.TensorProduct.map_comp_includeRight (AlgHom.id _ _) f.hom)
+  apply freeAb.hom_ext
+  rintro A ⟨⟨_ | _⟩, ⟨t⟩⟩
+  · let t' : ψ j (CommAlgCat.of OFlat OFlat) ⟶ tilt A := t
+    change (summandMap (fun _ ↦ monoidAlg ℚ≥0)).app A ((gluing (ψ j)).app A (ofPoint t')) =
+      ((abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing).app A
+        ((summandMap pointOrTorus).app A (ofPoint t'))
+    rw [gluing_ofPoint]
+    simp only [ofDisc, ofPoint, on_generator]
+    change _ = _ ⊗ₜ[ℤ] gluing.app A (ofPoint (ψ := 𝟭 _) (tensorInr ≫ t'))
+    rw [gluing_ofPoint]
+    rw [← Category.assoc, h_inl, ← Category.assoc, h_inr, Category.assoc]
+    rfl
+  · let t' : ψ j (monoidAlg ℚ) ⟶ tilt A := t
+    change (summandMap (fun _ ↦ monoidAlg ℚ≥0)).app A ((gluing (ψ j)).app A (ofTorus t')) =
+      ((abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing).app A
+        ((summandMap pointOrTorus).app A (ofTorus t'))
+    rw [gluing_ofTorus, _root_.map_sub]
+    simp only [ofDisc, ofTorus, on_generator]
+    change _ = _ ⊗ₜ[ℤ] gluing.app A (ofTorus (ψ := 𝟭 _) (tensorInr ≫ t'))
+    rw [gluing_ofTorus, tmul_sub]
+    simp only [← Category.assoc, h_inl, h_inr, Functor.id_map]
+    rfl
+
 /-- The perfect projective line has the cohomology of a point. For an endofunctor ψ of
 `O^♭`-algebras, `gluing ψ` is the map ℤ[torus ⊔ point] → ℤ[two discs] of functors on p-adic tests,
 where the discs are the points of ψ(O^♭[ℚ≥0]) in tilts; it sends t in the torus to t⁻¹ in the disc
@@ -566,97 +725,25 @@ lemma subsingleton_H_cokernel_gluing {F : AbFunctor PadicTest}
   have h_devissage := (Comparison.id F).devissage (abTensor.flip _) (abTensor.flip.map gluing)
   refine Comparison.IsBijective.eqv (h_devissage.allBijective_of_allBijective_sigma_reprBy
     (fun ι c n ↦ ?_) S)
-  let ψ (j : ι) : CommAlg OFlat ⥤ CommAlg OFlat := tensorLeft (tilt (c j))
-  -- A map out of `(c j)^♭ ⊗ B b` is sent to its two restrictions; `tilt` is fully faithful.
-  let u (B : ULift.{1} Bool → CommAlg OFlat) :
-      (sigma fun j ↦ tiltPointsSum B (ψ j)) ⟶ (sigma fun j ↦ reprBy (c j)) ⊗ tiltPointsSum B :=
-    { app _ := ↾fun ⟨j, b, t⟩ ↦
-        (⟨j, ⟨tilt.preimage (tensorInl ≫ t.down)⟩⟩, ⟨b, ⟨tensorInr ≫ t.down⟩⟩)
-      naturality d d' f := by
-        ext ⟨j, b, t⟩
-        have h_restrict : tilt.preimage ((tensorInl ≫ t.down) ≫ tilt.map f) =
-            tilt.preimage (tensorInl ≫ t.down) ≫ f := by
-          rw [Functor.preimage_comp, Functor.preimage_map]
-        exact Prod.ext (Sigma.ext rfl (heq_of_eq (congrArg ULift.up h_restrict))) rfl }
-  have hu_bijective (B : ULift.{1} Bool → CommAlg OFlat) (d : PadicTest) : Bijective (u B d) := by
-    -- The inverse sends a pair of maps to the induced map on the tensor product.
-    let uInv : ((sigma fun j ↦ reprBy (c j)) ⊗ tiltPointsSum B).obj d →
-        (sigma fun j ↦ tiltPointsSum B (ψ j)).obj d :=
-      fun (⟨j, ⟨f⟩⟩, ⟨b, ⟨t⟩⟩) ↦ ⟨j, b, ⟨ofHom (productMap (tilt.map f).hom t.hom)⟩⟩
-    refine bijective_iff_has_inverse.mpr ⟨uInv, fun ⟨j, b, ⟨t⟩⟩ ↦ ?_, fun ⟨⟨j, ⟨f⟩⟩, b, ⟨t⟩⟩ ↦ ?_⟩
-    · -- An algebra map out of `(c j)^♭ ⊗ B b` is determined by its two restrictions.
-      have h_product :
-          productMap (t.hom.comp includeLeft) (t.hom.comp includeRight) = t.hom :=
-        Algebra.TensorProduct.ext (productMap_left ..) (productMap_right ..)
-      exact Sigma.ext rfl <| heq_of_eq <| Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up <| by
-        change ofHom (productMap (tilt.map (tilt.preimage (tensorInl ≫ t))).hom
-          (tensorInr ≫ t).hom) = t
-        rw [Functor.map_preimage]
-        exact CommAlgCat.hom_ext h_product
-    · refine Prod.ext (Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up ?_)
-          (Sigma.ext rfl <| heq_of_eq <| congrArg ULift.up ?_)
-      · change tilt.preimage (tensorInl ≫ ofHom (productMap (tilt.map f).hom t.hom)) = f
-        exact (congrArg tilt.preimage (CommAlgCat.hom_ext (productMap_left ..))).trans
-          (Functor.preimage_map f)
-      · change tensorInr ≫ ofHom (productMap (tilt.map f).hom t.hom) = t
-        exact CommAlgCat.hom_ext (productMap_right ..)
+  let ψ (j : ι) : CommAlg OFlat ⥤ CommAlg OFlat := tiltTensorLeft (c j)
   -- So the cohomology of `ℤ[⊔ h_{c j}] ⊗ ℤ[⊔ Hom(B b, –^♭)]` is the product over `j` of that of
   -- the `ℤ[⊔ Hom((c j)^♭ ⊗ B b, –^♭)]`.
   let v (B : ULift.{1} Bool → CommAlg OFlat) :
       freeAb (sigma fun j ↦ tiltPointsSum B (ψ j)) ⟶
         abTensor (freeAb (sigma fun j ↦ reprBy (c j))) (freeAb (tiltPointsSum B)) :=
-    freeAb.map (u B) ≫ freeAb.prod _ _
+    sigmaTiltPointsAbHom c B
   have hv_bijective (B : ULift.{1} Bool → CommAlg OFlat) : Bijective fun x j ↦
       map F (freeAb.map (sigma.ι (fun j ↦ tiltPointsSum B (ψ j)) j)) n (map F (v B) n x) :=
     have hv_eqv : IsCohomEquiv F (v B) :=
-      (IsCohomEquiv.of_bijective (hu_bijective B)).comp_iff.2 (.of_isIso _)
+      (IsCohomEquiv.of_bijective (bijective_sigmaTiltPointsHom c B)).comp_iff.2 (.of_isIso _)
     (sigma_bijective ..).comp (hv_eqv n)
   -- The square commutes already on generators of the sources, since the maps `discToTorus` and
   -- `evalZero` do not change the restriction to `(c j)^♭`.
   have h_square (j : ι) :
       gluing (ψ j) ≫ freeAb.map (sigma.ι (fun k ↦ twoDiscs (ψ k)) j) ≫ v (fun _ ↦ monoidAlg ℚ≥0) =
         freeAb.map (sigma.ι (fun k ↦ tiltPointsSum pointOrTorus (ψ k)) j) ≫ v pointOrTorus ≫
-          (abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing := by
-    let summandMap (B : ULift.{1} Bool → CommAlg OFlat) :=
-      freeAb.map (sigma.ι (fun k ↦ tiltPointsSum B (ψ k)) j) ≫ v B
-    -- On any generator, restrict the algebra map to the two tensor factors.
-    have on_generator (B : ULift.{1} Bool → CommAlg OFlat) (A : PadicTest) (b : ULift.{1} Bool)
-        (t : ψ j (B b) ⟶ tilt A) :
-        (summandMap B).app A (FreeAddCommGroup.of ⟨b, ⟨t⟩⟩) =
-          (FreeAddCommGroup.of ⟨j, ⟨tilt.preimage (tensorInl ≫ t)⟩⟩ :
-            (freeAb (sigma fun k ↦ reprBy (c k))).obj A) ⊗ₜ[ℤ]
-            (FreeAddCommGroup.of ⟨b, ⟨tensorInr ≫ t⟩⟩ : (freeAb (tiltPointsSum B)).obj A) := by
-      change (freeAb.prod _ _).app A (FreeAddCommGroup.of
-        ((u B).app A ((sigma.ι (fun k ↦ tiltPointsSum B (ψ k)) j).app A ⟨b, ⟨t⟩⟩))) = _
-      exact freeAb.desc_of ..
-    have h_inl {X Y : CommAlg OFlat} (f : X ⟶ Y) :
-        tensorInl ≫ (ψ j).map f = tensorInl :=
-      CommAlgCat.hom_ext (Algebra.TensorProduct.map_comp_includeLeft (AlgHom.id _ _) f.hom)
-    have h_inr {X Y : CommAlg OFlat} (f : X ⟶ Y) :
-        tensorInr ≫ (ψ j).map f = f ≫ tensorInr :=
-      CommAlgCat.hom_ext (Algebra.TensorProduct.map_comp_includeRight (AlgHom.id _ _) f.hom)
-    apply freeAb.hom_ext
-    rintro A ⟨⟨_ | _⟩, ⟨t⟩⟩
-    · let t' : ψ j (CommAlgCat.of OFlat OFlat) ⟶ tilt A := t
-      change (summandMap (fun _ ↦ monoidAlg ℚ≥0)).app A ((gluing (ψ j)).app A (ofPoint t')) =
-        ((abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing).app A
-          ((summandMap pointOrTorus).app A (ofPoint t'))
-      rw [gluing_ofPoint]
-      simp only [ofDisc, ofPoint, on_generator]
-      change _ = _ ⊗ₜ[ℤ] gluing.app A (ofPoint (ψ := 𝟭 _) (tensorInr ≫ t'))
-      rw [gluing_ofPoint]
-      rw [← Category.assoc, h_inl, ← Category.assoc, h_inr, Category.assoc]
-      rfl
-    · let t' : ψ j (monoidAlg ℚ) ⟶ tilt A := t
-      change (summandMap (fun _ ↦ monoidAlg ℚ≥0)).app A ((gluing (ψ j)).app A (ofTorus t')) =
-        ((abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing).app A
-          ((summandMap pointOrTorus).app A (ofTorus t'))
-      rw [gluing_ofTorus, _root_.map_sub]
-      simp only [ofDisc, ofTorus, on_generator]
-      change _ = _ ⊗ₜ[ℤ] gluing.app A (ofTorus (ψ := 𝟭 _) (tensorInr ≫ t'))
-      rw [gluing_ofTorus, tmul_sub]
-      simp only [← Category.assoc, h_inl, h_inr, Functor.id_map]
-      rfl
+          (abTensor (freeAb (sigma fun k ↦ reprBy (c k)))).map gluing :=
+    gluing_comp_sigmaTiltPointsAbHom c j
   refine (bijective_iff_of_comm_sq (fun x ↦ ?_) (hv_bijective _) (hv_bijective _)).2
     (.piMap fun j ↦ h_rep (c j) n)
   ext j

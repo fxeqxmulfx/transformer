@@ -160,6 +160,16 @@ lemma rho_swap (x y : n → 𝔸 E) (f : 𝒮 V) :
   -- Both sides are multiples of `V.ϱ (x + y) f`, and `β x y * β y x = 1`.
   simp [add_comm, sq, mul_assoc, mul, smul_smul]
 
+/-- Evaluate at `x` by applying `θ` after `ϱ(x)`. Commuting `ϱ(x)` past `ϱ(y)` gives `β(x,y)²`,
+and `θ` absorbs `ϱ(y)` because `y` is rational. -/
+lemma rho_apply_of_mem_ratVectors {y : n → 𝔸 E} (hy : y ∈ V.ratVectors) (x : n → 𝔸 E) :
+    V.ϱ y f x = (adelicHeisenberg E s).β x y ^ 2 * f x := by
+  -- `θ` is invariant under the rational translation `ϱ(y)`.
+  have h_inv (v : 𝒮 V) : V.rawTheta (V.ϱ y v) = V.rawTheta v :=
+    V.isThetaFunctional_rawTheta.left y hy v
+  rw [← theta_rho, theta_eq_rawTheta, rho_swap, map_smul, h_inv, ← theta_eq_rawTheta, theta_rho,
+    smul_eq_mul]
+
 /-- A Heisenberg operator at a vector `y` with zero real part commutes with `integrated v`. -/
 lemma rho_integrated {y : n → 𝔸 E} (hy : ∀ i : n, (y i).fst = 0) :
     V.ϱ y (V.integrated v f) = V.integrated v (V.ϱ y f) := by
@@ -215,11 +225,10 @@ lemma omega_finHeisenbergOp (g : G E s) (x : n → 𝔸f E) (f : 𝒮 V) :
   simp [semichar, mulVec_finVec, finHeisenbergOp, omega_rho]
   rfl
 
-omit [WeilData E] in
 /-- Universal idempotent evaluation. The adelic idempotent associated with the universal set of
 places equals the identity element `1` in `𝔸f E`. -/
 @[simp]
-lemma idem_univ : idem univ = (1 : 𝔸f E) := by
+lemma idem_univ {E : Type*} [Field E] [NumberField E] : idem univ = (1 : 𝔸f E) := by
   ext w
   simp
 
@@ -626,6 +635,26 @@ lemma map_eq_zero_of_map_integrated_eq_zero {f : 𝒮 V} (hf_fix : V.projOn S f 
   rw [← finHeisenbergOp_vacElem (neg_mem h_int), finHeisenbergOp_finHeisenbergOp, map_smul,
     map_smul, h_off, smul_zero]
 
+/-- The vacuum case of `projOn_omega`: if `g ∈ G_f` is supported on `S ∪ S̄`, then
+`P^S (ω(g) vacElem) = Δ_f(g⁻¹)⁻¹ • vacElem`. -/
+private lemma projOn_omega_vacElem {g : Gf E n} (hg : g ∈ supportedOn n S) :
+    V.projOn S (V.ω g V.vacElem) = (finMultiplier g⁻¹)⁻¹ • V.vacElem := by
+  -- Split the projection on `vacElem` into the real part, the part above `S.conjClosure` and the
+  -- rest.
+  have h_proj : V.dataInner V.vacElem (V.ω g V.vacElem) • V.vacElem =
+      V.projReal (V.projOn S (V.projOn S.conjClosureᶜ (V.ω g V.vacElem))) := by
+    have h_univ : conjClosure univ = conjClosure (S ∪ S.conjClosureᶜ) := by grind
+    rw [dataInner_vacElem_smul_vacElem, ← projOn_union, projOn, projOn, h_univ]
+  -- `ω g vacElem` is already a vacuum at the real places and off `S.conjClosure`, so `projOn S`
+  -- alone sends it to this multiple of `vacElem`.
+  have h_compl : V.projOn S.conjClosureᶜ (V.ω g V.vacElem) = V.ω g V.vacElem := by
+    rw [← V.omega_projOn (g := (1, g)) (fun w hw ↦ by simp_all [supportedOn]), projOn_vacElem]
+  have h_real : V.projReal (V.projOn S (V.ω g V.vacElem)) = V.projOn S (V.ω g V.vacElem) := by
+    simpa [projReal, omega_integrated] using
+      congrArg (fun u ↦ V.projOn S (V.ω (1, g) u)) V.projReal_vacElem
+  rw [h_compl, h_real] at h_proj
+  simpa [weilMultiplier, realMultiplier, finMultiplier_inv] using h_proj.symm
+
 /-- Let S be a set of finite places and P^S = `New.Space.projOn` S, the averaging operator on 𝒮(V)
 given by the mean over y ∈ Ô^n of the finite Heisenberg operator at the part of y above S ∪ S̄. If
 g ∈ G_f is supported on S ∪ S̄ (its component is 1 at all other places) and P^S f = f, then P^S
@@ -648,27 +677,13 @@ invertible matrix. -/
     by_cases hw : w ∈ S.conjClosure <;>
       simp_all [Gf.atPlace, mulVec_eq_sum, ← evalAt_apply, GeneralLinearGroup.ext_iff,
         Matrix.one_apply]
-  -- Split the projection on `vacElem` into the real part, the part above `S.conjClosure` and the
-  -- rest.
-  have h_proj : V.dataInner V.vacElem (V.ω g V.vacElem) • V.vacElem =
-      V.projReal (V.projOn S (V.projOn S.conjClosureᶜ (V.ω g V.vacElem))) := by
-    have h_univ : conjClosure univ = conjClosure (S ∪ S.conjClosureᶜ) := by grind
-    rw [dataInner_vacElem_smul_vacElem, ← projOn_union, projOn, projOn, h_univ]
-  -- `ω g vacElem` is already a vacuum at the real places and off `S.conjClosure`, so `projOn S`
-  -- alone sends it to this multiple of `vacElem`. Apply `integrated P ∘ finHeisenbergOp y`, which
-  -- commutes with `projOn S` and `ω g`, to both sides of `h_proj`.
-  replace h_proj :=
-    congrArg (fun u : 𝒮 V ↦ V.integrated (polyVector (realSigns E s) P) (V.finHeisenbergOp y u))
-      h_proj
-  simp_all [← omega_projOn, omega_integrated, ← integrated_finHeisenbergOp, weilMultiplier,
-    realMultiplier, finMultiplier_inv]
-  -- What remains: `projOn S` commutes with `finHeisenbergOp y`, as `y` is `0` above
-  -- `S.conjClosure`, and the real vacuum takes the value `1` at `0`.
-  change V.integrated (polyVector (realSigns E s) P)
-        (V.projOn S (V.finHeisenbergOp y (V.ω (1, g) V.vacElem))) =
-      realVac 0 • V.integrated (polyVector (realSigns E s) P)
-        (V.finHeisenbergOp y (V.projOn S (V.ω (1, g) V.vacElem)))
-  simp_all [finHeisenbergOp, realVac, finVec]
+  -- `projOn S` and `ω g` commute with `integrated P` and `finHeisenbergOp y` (as `g *ᵥ y = y` and
+  -- `y` is `0` above `S.conjClosure`), reducing to `projOn_omega_vacElem`.
+  have h_comm : V.projOn S (V.finHeisenbergOp y (V.ω (1, g) V.vacElem)) =
+      V.finHeisenbergOp y (V.projOn S (V.ω (1, g) V.vacElem)) := by
+    simp [finHeisenbergOp,
+      V.projOn_rho (S := S) (y := finVec y) (fun i w hw ↦ by simp [finVec, hy i w hw])]
+  simp [omega_integrated, hgy_eq, h_comm, V.projOn_omega_vacElem hg]
 
 /-- Let `g` be an element of the finite adelic unitary group that lies in K_0 = G_f ∩ GL_n(Ô), the
 stabiliser of the standard lattice, and has component 1 at every place outside S ∪ S̄. Let `f` in
@@ -708,9 +723,7 @@ lemma finHeisenbergOp_mulVec_add_vacElem {g : Gf E n} {x y : n → 𝔸f E} (hx 
 operator ϱ_f(gx) applied to the vacuum of 𝒮(V), is the same for every representative `x` of `q` as
 for `q.out`. This vector is the term of `omega_vacElem_sum` at `q`. -/
 lemma finHeisenbergOp_mulVec_out_vacElem {g : Gf E n}
-    {q : stdLattice E n ⧸
-      ((stdLattice E n).comap (g : Matrix n n (𝔸f E)).mulVecLin).addSubgroupOf (stdLattice E n)}
-    {x : stdLattice E n} (hx : QuotientAddGroup.mk x = q) :
+    {q : stdLattice E n ⧸ keptBy g} {x : stdLattice E n} (hx : QuotientAddGroup.mk x = q) :
     V.finHeisenbergOp (g *ᵥ q.out.val) V.vacElem = V.finHeisenbergOp (g *ᵥ x.val) V.vacElem := by
   have h_mem : g *ᵥ (-x.val + q.out.val) ∈ stdLattice E n :=
     QuotientAddGroup.eq.mp (hx.trans q.out_eq'.symm)
@@ -727,10 +740,7 @@ compact and `g⁻¹ Λ` is open, and the terms do not depend on the representati
 lemma omega_vacElem_sum {g : Gf E n} :
     V.ω g V.vacElem =
       (finMultiplier g / ‖finMultiplier g‖ ^ 2) •
-        ∑ᶠ q : stdLattice E n ⧸
-            ((stdLattice E n).comap (g : Matrix n n (𝔸f E)).mulVecLin).addSubgroupOf
-              (stdLattice E n),
-          V.finHeisenbergOp (g *ᵥ q.out.val) V.vacElem := by
+        ∑ᶠ q : stdLattice E n ⧸ keptBy g, V.finHeisenbergOp (g *ᵥ q.out.val) V.vacElem := by
   -- By `omega_vacElem` the left side is a multiple of the mean of `F` over the lattice. `F` is
   -- constant on the cosets of `Λ ∩ g⁻¹ Λ`, so the mean is the sum over the cosets times the volume
   -- of `Λ ∩ g⁻¹ Λ`, which is `‖finMultiplier g‖⁻²`.
@@ -808,6 +818,31 @@ lemma projReal_eq_self_of_mem_finitePart (hf : f ∈ V.finitePart) : V.projReal 
   -- `projReal` commutes with ϱ_f(z) and fixes the vacuum.
   simp [integrated_finHeisenbergOp, projReal_vacElem]
 
+/-- For any finite adelic vector `z`, the map `x ↦ V.ϱ (finVec x) (V.finHeisenbergOp z V.vacElem)`
+on finite adelic vectors `x` is locally constant. -/
+private lemma isLocallyConstant_rho_finVec_finHeisenbergOp_vacElem (z : n → 𝔸f E) :
+    IsLocallyConstant fun x : n → 𝔸f E ↦ V.ϱ (finVec x) (V.finHeisenbergOp z V.vacElem) := by
+  refine (iff_eventually_eq _).mpr fun x ↦ ?_
+  -- For `x - d` in the lattice, `V.finHeisenbergOp (x - d)` fixes the vacuum; composing the three
+  -- Heisenberg operators gives a vector independent of `d`, times `selfDualAddChar E` of a
+  -- continuous phase.
+  let phase (d : n → 𝔸f E) : 𝔸f E :=
+    traceOneAdele * half * star (x - d) ⬝ᵥ (x - d) + traceOneAdele * half * star z ⬝ᵥ z +
+      half * star (x - d) ⬝ᵥ z + half * star (z + (x - d)) ⬝ᵥ d
+  have h_rho_eq (d : n → 𝔸f E) (hd : x - d ∈ stdLattice E n) :
+      V.ϱ (finVec d) (V.finHeisenbergOp z V.vacElem) =
+        selfDualAddChar E (phase d) • V.ϱ (finVec (x + z)) V.vacElem := by
+    nth_rw 1 [← finHeisenbergOp_vacElem hd]
+    have h_sum : d + (z + (x - d)) = x + z := by ring
+    simp only [finHeisenbergOp, rho_finVec_rho_finVec, semichar, map_smul, _root_.smul_apply,
+      smul_smul, ← AddChar.map_add_eq_mul, phase, add_assoc, h_sum]
+  -- The lattice is open and `selfDualAddChar E` is locally constant.
+  have h_phase : IsLocallyConstant fun d : n → 𝔸f E ↦ selfDualAddChar E (phase d) :=
+    isLocallyConstant_selfDualAddChar.comp_continuous (by fun_prop)
+  filter_upwards [h_phase.eventually_eq x,
+    (isOpen_stdLattice.preimage (continuous_sub_left x)).mem_nhds (by simp)] with d hd hd_mem
+  rw [h_rho_eq d hd_mem, hd, h_rho_eq x (by simp)]
+
 /-- For f in the finite part, the map x ↦ ϱ(x)f on finite adelic vectors x is locally constant. -/
 lemma isLocallyConstant_rho_finVec (hf_mem : f ∈ V.finitePart) :
     IsLocallyConstant fun x : n → 𝔸f E ↦ V.ϱ (finVec x) f := by
@@ -817,27 +852,7 @@ lemma isLocallyConstant_rho_finVec (hf_mem : f ∈ V.finitePart) :
   | smul c f₁ _ h₁ => simpa [map_smul, Function.comp_def] using h₁.comp fun v : 𝒮 V ↦ c • v
   | mem _ h_gen =>
     obtain ⟨z, rfl⟩ := h_gen
-    refine (iff_eventually_eq _).mpr fun x ↦ ?_
-    -- For `x - d` in the lattice, `V.finHeisenbergOp (x - d)` fixes the vacuum; composing the three
-    -- Heisenberg operators gives a vector independent of `d`, times `selfDualAddChar E` of a
-    -- continuous phase.
-    let phase (d : n → 𝔸f E) : 𝔸f E :=
-      traceOneAdele * half * star (x - d) ⬝ᵥ (x - d) + traceOneAdele * half * star z ⬝ᵥ z +
-        half * star (x - d) ⬝ᵥ z + half * star (z + (x - d)) ⬝ᵥ d
-    have h_rho_eq (d : n → 𝔸f E) (hd : x - d ∈ stdLattice E n) :
-        V.ϱ (finVec d) (V.finHeisenbergOp z V.vacElem) =
-          selfDualAddChar E (phase d) • V.ϱ (finVec (x + z)) V.vacElem := by
-      nth_rw 1 [← finHeisenbergOp_vacElem hd]
-      have h_sum : d + (z + (x - d)) = x + z := by ring
-      simp only [finHeisenbergOp, rho_finVec_rho_finVec, semichar, map_smul, _root_.smul_apply,
-        smul_smul,
-        ← AddChar.map_add_eq_mul, phase, add_assoc, h_sum]
-    -- The lattice is open and `selfDualAddChar E` is locally constant.
-    have h_phase : IsLocallyConstant fun d : n → 𝔸f E ↦ selfDualAddChar E (phase d) :=
-      isLocallyConstant_selfDualAddChar.comp_continuous (by fun_prop)
-    filter_upwards [h_phase.eventually_eq x,
-      (isOpen_stdLattice.preimage (continuous_sub_left x)).mem_nhds (by simp)] with d hd hd_mem
-    rw [h_rho_eq d hd_mem, hd, h_rho_eq x (by simp)]
+    exact isLocallyConstant_rho_finVec_finHeisenbergOp_vacElem z
 
 /-- The finite part is stable under the projection P^S = `projOn` S. -/
 lemma projOn_mem_finitePart {S : Set (FinPlace E)} (hf : f ∈ V.finitePart) :
@@ -903,9 +918,5 @@ attribute [irreducible] finitePart
 end FinitePart
 
 end New.Space
-
-namespace New
-
-end New
 
 end

@@ -1,10 +1,12 @@
 module
 
 import Mathlib.FieldTheory.Galois.Profinite
+import TauCeti.Analysis.Normed.Field.UnitPerturbation
 import TauCeti.Analysis.Normed.Ring.CompactMonoid
+import TauCeti.Analysis.Normed.Ring.Ultra
 public import New.Congruences.Selmer.AuxiliaryPrimes
-import Lib.GaloisRep.Hilbert90.UnitaryGroups
 import Lib.General.NumberTheory.GaussValuation
+import Lib.General.NumberTheory.PadicLimitsValuation
 
 /-!
 # Stickelberger systems
@@ -15,8 +17,9 @@ characters for `Q` change by Euler factors when `Q` grows to an auxiliary set. A
 `Q` is a Galois character with `IsFromU1 (placesDividing E ℓ) Q`; it is read on `Cl_Q` through
 `y / ȳ ↦ Art y`. Its order is not assumed to be a power of `ℓ`.
 
-* `New.Selmer.U1ClassGroup`, `New.Selmer.groupRingEval`: the group `Cl_Q`, and the value of a
-  function on the Galois group at an element of its group ring.
+* `New.Selmer.U1ClassGroup`, `New.Selmer.groupRingEval`, `New.Selmer.evalOne`: the group `Cl_Q`,
+  the value of a function on the Galois group at an element of its group ring, and evaluation at
+  the trivial character.
 * `New.Selmer.StickelbergerSystem`, `New.Selmer.StickelbergerSystem.β`: the systems and their
   constant.
 
@@ -51,6 +54,8 @@ open scoped ENNReal
 
 section Characters
 
+namespace IsFromU1
+
 variable {E : Type} [Field E] [EmbeddedNumberField E] [NumberField.IsCMField E] {C C' : Type*}
   [CommMonoid C] [CommMonoid C'] {S I I' : Set (FinPlace E)} {χ χ' : Gal(Ω/E) →* C}
 
@@ -58,7 +63,7 @@ variable {E : Type} [Field E] [EmbeddedNumberField E] [NumberField.IsCMField E] 
 `χ(Art y) = η(y / ȳ)` for an idele class character `η` of modulus `I` that is trivial at the places
 of `S` and their conjugates (`IsFromU1 S I χ`). Then the same holds for any modulus `I'` that
 contains `I`. -/
-lemma IsFromU1.mono (hχ : IsFromU1 S I χ) (h_subset : I ⊆ I') : IsFromU1 S I' χ := by
+lemma mono (hχ : IsFromU1 S I χ) (h_subset : I ⊆ I') : IsFromU1 S I' χ := by
   obtain ⟨η, η_principal, η_unit, η_artin⟩ := hχ.exists_ideleChar
   exact ⟨hχ.isLocallyConstant, η, η_principal,
     fun a ha h_one ↦ η_unit a ha fun w ⟨hw_mem, hw⟩ ↦ h_one w ⟨h_subset hw_mem, hw⟩, η_artin⟩
@@ -67,26 +72,28 @@ lemma IsFromU1.mono (hχ : IsFromU1 S I χ) (h_subset : I ⊆ I') : IsFromU1 S I
 `χ(Art y) = η(y / ȳ)` for an idele class character `η` of modulus `I` that is trivial at the places
 of `S` and their conjugates (`IsFromU1 S I χ`). For a homomorphism `f : C → C'` the same holds for
 `f ∘ χ`, with `f ∘ η` in place of `η`. -/
-lemma IsFromU1.map (hχ : IsFromU1 S I χ) (f : C →* C') : IsFromU1 S I (f.comp χ) := by
+lemma map (hχ : IsFromU1 S I χ) (f : C →* C') : IsFromU1 S I (f.comp χ) := by
   obtain ⟨η, η_principal, η_unit, η_artin⟩ := hχ.exists_ideleChar
   exact ⟨hχ.isLocallyConstant.comp f, f.comp η, fun x ↦ by simp [η_principal],
     fun a ha h_one ↦ by simp [η_unit a ha h_one], fun x g hx ↦ by simp [η_artin x g hx]⟩
 
 /-- The trivial Galois character comes from the trivial idele class character, so it satisfies
 `IsFromU1 S I` for all sets `S` and `I` of places. -/
-lemma IsFromU1.one : IsFromU1 S I (1 : Gal(Ω/E) →* C) :=
+lemma one : IsFromU1 S I (1 : Gal(Ω/E) →* C) :=
   ⟨IsLocallyConstant.const 1, 1, by simp⟩
 
 /-- If the Galois characters `χ` and `χ'` of `Gal(Ω/E)` both satisfy `IsFromU1 S I`, that is, they
 come by `y ↦ y / ȳ` from idele class characters of modulus `I` that are trivial at the places of `S`
 and their conjugates, then so does their product `χ * χ'`; it comes from the product of these idele
 class characters. -/
-lemma IsFromU1.mul (hχ : IsFromU1 S I χ) (hχ' : IsFromU1 S I χ') : IsFromU1 S I (χ * χ') := by
+lemma mul (hχ : IsFromU1 S I χ) (hχ' : IsFromU1 S I χ') : IsFromU1 S I (χ * χ') := by
   obtain ⟨η, η_principal, η_unit, η_artin⟩ := hχ.exists_ideleChar
   obtain ⟨η', η'_principal, η'_unit, η'_artin⟩ := hχ'.exists_ideleChar
   exact ⟨hχ.isLocallyConstant.mul hχ'.isLocallyConstant, η * η', by simp [*],
     fun a ha h_one ↦ by simp [η_unit a ha h_one, η'_unit a ha h_one],
     fun x g hx ↦ by simp [η_artin x g hx, η'_artin x g hx]⟩
+
+end IsFromU1
 
 end Characters
 
@@ -120,19 +127,9 @@ def divStarClass : (𝔸f E)ˣ →* U1ClassGroup Q := (QuotientGroup.mk' _).comp
 /-- Let `E` be a CM field, with complex conjugation `y ↦ ȳ`, and `Q` a finite set of finite places
 of `E`. The map `divStarClass Q`, which sends a finite idele `y` to the class of `y / ȳ` in `Cl_Q`,
 is surjective, by Hilbert's Theorem 90 for finite ideles. -/
-lemma divStarClass_surjective (Q : Finset (FinPlace E)) :
-    Function.Surjective (divStarClass Q : (𝔸f E)ˣ → U1ClassGroup Q) := by
-  refine QuotientGroup.mk_surjective.forall.2 fun u ↦ ?_
-  let σ : Gal(E/NumberField.maximalRealSubfield E) := NumberField.IsCMField.complexConj E
-  -- The adele map of complex conjugation is, by definition, the involution `star`.
-  have h_star_mul : adeleMap σ u.val * u.val = 1 := Unitary.coe_star_mul_self u
-  have h_norm : ∏ i ∈ range (orderOf σ), adeleMap (↑(σ ^ i) : E →+* E) u.val = 1 := by
-    simpa [σ, NumberField.IsCMField.orderOf_complexConj, range, AlgEquiv.aut_one] using h_star_mul
-  obtain ⟨_, ⟨y, rfl⟩, hy⟩ := hilbert90_finite_idele h_norm
-  have h_eq : u.val * star y.val = y.val := hy
-  have h_divStar : y.val * star y⁻¹.val = u.val := by
-    nth_rw 1 [← h_eq, mul_assoc, ← star_mul', Units.mul_inv, star_one, mul_one]
-  exact ⟨y, congrArg QuotientGroup.mk (Subtype.ext h_divStar)⟩
+lemma divStarClass_surjective :
+    Function.Surjective (divStarClass Q : (𝔸f E)ˣ → U1ClassGroup Q) :=
+  QuotientGroup.mk_surjective.comp finIdele_divStar_surjective
 
 variable {Q}
 
@@ -141,17 +138,14 @@ variable {Q}
 def galoisLift (c : U1ClassGroup Q) : Gal(Ω/E) :=
   (artinMap Gal(Ω/E) (Function.surjInv (divStarClass_surjective Q) c)).out
 
-/-- Let `E` be a CM field, `Gal(Ω/E)` its absolute Galois group, and `Q` a finite set of places of
-`E`. Let the character `χ` of `Gal(Ω/E)` satisfy `χ(Art y) = η(y / ȳ)` for an idele class character
-`η` of modulus `Q` that is trivial at the places of `S` and their conjugates (`IsFromU1 S Q χ`). If
-the image of `g` in the abelianised Galois group is the Artin symbol of the idele `y`, then `χ` has
-the same value at `g` and at `galoisLift (divStarClass Q y)`, the chosen Galois element for the
-class of `y / ȳ` in `Cl_Q`. -/
-lemma _root_.New.IsFromU1.apply_galoisLift {C : Type*} [CommMonoid C] {S : Set (FinPlace E)}
-    {χ : Gal(Ω/E) →* C} (hχ : IsFromU1 S Q χ) {y : (𝔸f E)ˣ} {g : Gal(Ω/E)}
-    (hy : artinMap Gal(Ω/E) y = g) : χ (galoisLift (divStarClass Q y)) = χ g := by
-  -- On norm-one ideles the idele character of `χ` factors through a homomorphism `η'` on `Cl_Q`;
-  -- both sides are the value of `η'` at the class of `y / ȳ`.
+/-- A Galois character `χ` satisfying `IsFromU1 S Q χ` induces a homomorphism
+`η' : U1ClassGroup Q →* C` such that `η' (divStarClass Q x) = χ g` whenever
+`artinMap Gal(Ω/E) x = g`. -/
+private lemma _root_.New.IsFromU1.exists_u1ClassGroup_hom {C : Type*} [CommMonoid C]
+    {S : Set (FinPlace E)} {χ : Gal(Ω/E) →* C} (hχ : IsFromU1 S Q χ) :
+    ∃ η' : U1ClassGroup Q →* C, ∀ (x : (𝔸f E)ˣ) (g : Gal(Ω/E)),
+      artinMap Gal(Ω/E) x = g → η' (divStarClass Q x) = χ g := by
+  -- On norm-one ideles the idele character of `χ` factors through a homomorphism `η'` on `Cl_Q`.
   obtain ⟨η, η_principal, η_unit, η_artin⟩ : ∃ η : (𝔸f E)ˣ →* C,
       (∀ x : Eˣ, η (principalIdele x) = 1) ∧ (∀ a ∈ idelesUnitOff (Set.conjClosure S),
         (∀ w ∈ (Q : Set _) \ S.conjClosure, Valued.v ((ideleAt w a).val - 1) < 1) → η a = 1) ∧
@@ -162,14 +156,28 @@ lemma _root_.New.IsFromU1.apply_galoisLift {C : Type*} [CommMonoid C] {S : Set (
     rintro u (⟨x, hx⟩ | ⟨h_unit, h_one⟩)
     · simpa [← hx] using η_principal x
     · exact η_unit _ (idelesUnitOff_mono bot_le h_unit) fun w ⟨hw, _⟩ ↦ h_one w hw
-  have hη' (x : (𝔸f E)ˣ) : η' (divStarClass Q x) = η (x / star x) :=
+  refine ⟨η', fun x g hx ↦ ?_⟩
+  have hη' : η' (divStarClass Q x) = η (x / star x) :=
     congrArg η (Units.ext rfl : Unitary.toUnits (divStar x) = x / star x)
+  rw [hη', η_artin x g hx]
+
+/-- Let `E` be a CM field, `Gal(Ω/E)` its absolute Galois group, and `Q` a finite set of places of
+`E`. Let the character `χ` of `Gal(Ω/E)` satisfy `χ(Art y) = η(y / ȳ)` for an idele class character
+`η` of modulus `Q` that is trivial at the places of `S` and their conjugates (`IsFromU1 S Q χ`). If
+the image of `g` in the abelianised Galois group is the Artin symbol of the idele `y`, then `χ` has
+the same value at `g` and at `galoisLift (divStarClass Q y)`, the chosen Galois element for the
+class of `y / ȳ` in `Cl_Q`. -/
+lemma _root_.New.IsFromU1.apply_galoisLift {C : Type*} [CommMonoid C] {S : Set (FinPlace E)}
+    {χ : Gal(Ω/E) →* C} (hχ : IsFromU1 S Q χ) {y : (𝔸f E)ˣ} {g : Gal(Ω/E)}
+    (hy : artinMap Gal(Ω/E) y = g) : χ (galoisLift (divStarClass Q y)) = χ g := by
+  -- Both sides are the value of the induced character `η'` on `Cl_Q` at the class of `y / ȳ`.
+  obtain ⟨η', hη'⟩ := hχ.exists_u1ClassGroup_hom (Q := Q)
   -- By definition, `galoisLift` lifts the Artin symbol of a chosen preimage `z` of the class.
   let z : (𝔸f E)ˣ := Function.surjInv (divStarClass_surjective Q) (divStarClass Q y)
   have h_lift : artinMap Gal(Ω/E) z = galoisLift (divStarClass Q y) := (Quotient.out_eq _).symm
-  calc χ (galoisLift (divStarClass Q y)) = η (z / star z) := η_artin z _ h_lift
-    _ = η' (divStarClass Q y) := by rw [← hη', Function.surjInv_eq (divStarClass_surjective Q)]
-    _ = χ g := by rw [hη', η_artin y g hy]
+  calc χ (galoisLift (divStarClass Q y)) = η' (divStarClass Q z) := (hη' z _ h_lift).symm
+    _ = η' (divStarClass Q y) := by rw [Function.surjInv_eq (divStarClass_surjective Q)]
+    _ = χ g := hη' y g hy
 
 variable {O R R' : Type*} [CommSemiring O] [AddCommMonoid R] [Module O R] [AddCommMonoid R']
   [Module O R']
@@ -204,8 +212,11 @@ signs. -/
 def eulerFactor : K :=
   (exps.map fun e ↦ ∏ ε : ℤˣ, (1 - a ^ (ε : ℤ) * (q : K) ^ (-e))).prod
 
+/-- The Euler factor associated with an empty list of exponents is `1`. -/
 lemma eulerFactor_nil : eulerFactor [] a q = 1 := rfl
 
+/-- Prepending an exponent `e` multiplies the Euler factor by
+`(1 - a * q ^ (-e)) * (1 - a⁻¹ * q ^ (-e))`. -/
 lemma eulerFactor_cons (e : ℤ) : eulerFactor (e :: exps) a q =
     (1 - a * (q : K) ^ (-e)) * (1 - a⁻¹ * (q : K) ^ (-e)) * eulerFactor exps a q := by
   simp [eulerFactor]
@@ -217,7 +228,58 @@ lemma eulerFactor_zpow_units (δ : ℤˣ) :
 
 end EulerFactor
 
+section Valuation
+
+variable {ℓ : ℕ} [ThePrime ℓ] {a b : PadicAlgCl ℓ} {M : ℝ≥0∞}
+
+/-- If `ellVal b < ellVal (a - b)`, then `a` and `b` have the same valuation. -/
+lemma ellVal_eq_of_lt_ellVal_sub (h_lt : ellVal b < ellVal (a - b)) : ellVal a = ellVal b := by
+  have h_norm : ‖a - b‖ < ‖b‖ := lt_of_not_ge fun h_le ↦ h_lt.not_ge (ellVal_le_ellVal h_le)
+  refine ellVal_congr_norm ?_
+  simpa [max_eq_right h_norm.le] using IsUltrametricDist.norm_add_eq_max_of_norm_ne_norm h_norm.ne
+
+/-- For a unit `a`, the valuation of `a ^ k - 1` is at least that of `a - 1`, for every integer
+`k`. -/
+lemma ellVal_sub_one_le_ellVal_zpow_sub_one (ha : ‖a‖ = 1) (k : ℤ) :
+    ellVal (a - 1) ≤ ellVal (a ^ k - 1) :=
+  ellVal_le_ellVal (TauCeti.norm_zpow_sub_one_le_norm_sub_one ha k)
+
+/-- Let `a` be an `ℓ`-adic unit with `a ≡ b` and `q ≡ 1` up to valuation `M`, and let
+`M > 2 r v(b - 1)`, where `r` is the length of the list `exps`. Then the product
+`eulerFactor exps a q` of the factors `1 - a ^ (±1) q ^ (-e)`, `e ∈ exps`, has valuation at most
+`2 r v(b - 1)`. -/
+lemma ellVal_eulerFactor_le {q : ℕ} (exps : List ℤ) (ha : ‖a‖ = 1) (hab : M ≤ ellVal (a - b))
+    (hq : M ≤ ellVal (q - 1 : PadicAlgCl ℓ)) (hM : exps.length * (2 * ellVal (b - 1)) < M) :
+    ellVal (eulerFactor exps a q) ≤ exps.length * (2 * ellVal (b - 1)) := by
+  induction exps with
+  | nil => simp [ellVal, eulerFactor_nil]
+  | cons e exps ih =>
+    rw [List.length_cons, Nat.cast_succ, add_one_mul] at hM ⊢
+    have hlt : ellVal (b - 1) < M :=
+      (le_self_add.trans_eq (two_mul _).symm).trans_lt (le_add_self.trans_lt hM)
+    have hab' : ‖a - b‖ < ‖b - 1‖ :=
+      lt_of_not_ge fun h ↦ (hlt.trans_le hab).not_ge (ellVal_le_ellVal h)
+    have hq' : ‖(q : PadicAlgCl ℓ) - 1‖ < ‖b - 1‖ :=
+      lt_of_not_ge fun h ↦ (hlt.trans_le hq).not_ge (ellVal_le_ellVal h)
+    have hfac : ellVal ((1 - a * (q : PadicAlgCl ℓ) ^ (-e)) *
+        (1 - a⁻¹ * (q : PadicAlgCl ℓ) ^ (-e))) = 2 * ellVal (b - 1) := by
+      rw [← Nat.cast_two, ← ellVal_pow]
+      exact ellVal_congr_norm <| by
+        simpa [norm_pow] using
+          TauCeti.norm_one_sub_mul_zpow_mul_one_sub_inv_mul_zpow_eq ha hab' hq' (-e)
+    rw [eulerFactor_cons, add_comm]
+    exact ellVal_mul_le.trans (add_le_add hfac.le (ih (le_self_add.trans_lt hM)))
+
+end Valuation
+
 variable (ℓ : ℕ) [ThePrime ℓ] {E : Type} [Field E] [EmbeddedNumberField E] [NumberField.IsCMField E]
+
+/-- The value `1(a)` of the trivial character at an element `a` of the group ring of `Cl_Q` over
+`ℤ̄_ℓ`, read in `PadicAlgCl ℓ`: the sum of the coefficients of `a`. The number `β` of a
+Stickelberger system is read from `1(Θ_∅)`. -/
+abbrev evalOne {ℓ : ℕ} [ThePrime ℓ] {Q : Finset (FinPlace E)}
+    (a : MonoidAlgebra (intQpBar ℓ) (U1ClassGroup Q)) : PadicAlgCl ℓ :=
+  groupRingEval (1 : Gal(Ω/E) →* PadicAlgCl ℓ) a
 
 open scoped Classical in
 /-- A Stickelberger system for a finite set `S₀` of places of the CM field `E` and an element `g₀`
@@ -237,7 +299,7 @@ structure StickelbergerSystem (S₀ : Finset (FinPlace E)) (g₀ : Gal(Ω/E)) wh
   /-- The element `Θ_Q` of the group ring of `Cl_Q` attached to a finite set `Q` of places. -/
   element (Q : Finset (FinPlace E)) : MonoidAlgebra (intQpBar ℓ) (U1ClassGroup Q)
   /-- The trivial character does not vanish at the element for the empty set. -/
-  one_element_empty_ne_zero : groupRingEval (1 : Gal(Ω/E) →* PadicAlgCl ℓ) (element ∅) ≠ 0
+  one_element_empty_ne_zero : evalOne (element ∅) ≠ 0
   /-- The norm relation: for a character `ψ` for `Q`, adding a prime `P` to `Q` multiplies the
   value of `ψ` by the factors `1 - (ϑ ψ)(φ) ^ (±1) (N P) ^ (-e)`, where `φ` is any Frobenius
   element at `P`. As both signs occur, arithmetic and geometric Frobenius elements give the same
@@ -258,7 +320,7 @@ the `ℓ`-adic valuation `ellVal`, `ϑ = Y.twistChar`, `g₀` is the Galois elem
 has `ϑ(g₀) ≠ 1`, `e` runs over the list `Y.exponents`, and `1(Θ_∅)` is the value of the trivial
 character at the group-ring element `Θ_∅ = Y.element ∅`. -/
 def β : ℝ≥0∞ :=
-  ellVal (groupRingEval (1 : Gal(Ω/E) →* PadicAlgCl ℓ) (Y.element ∅)) +
+  ellVal (evalOne (Y.element ∅)) +
     Y.exponents.length * (2 * ellVal (Y.twistChar g₀ - 1 : PadicAlgCl ℓ))
 
 /-- The values of the character `Y.twistChar` (written `ϑ`), read in `PadicAlgCl ℓ`, have norm one,
@@ -270,9 +332,9 @@ lemma norm_twistChar (g : Gal(Ω/E)) : ‖(Y.twistChar g : PadicAlgCl ℓ)‖ = 
 `ℤ̄_ℓ` of the group `Cl_Q` of norm-one idele classes. The value of the trivial character at `Θ_Q`
 has norm at most one, as it is the image of an element of `ℤ̄_ℓ`. -/
 lemma norm_groupRingEval_one_element_le_one (Q : Finset (FinPlace E)) :
-    ‖groupRingEval (1 : Gal(Ω/E) →* PadicAlgCl ℓ) (Y.element Q)‖ ≤ 1 := by
+    ‖evalOne (Y.element Q)‖ ≤ 1 := by
   have h_coe : ((groupRingEval (fun _ ↦ 1) (Y.element Q) : intQpBar ℓ) : PadicAlgCl ℓ) =
-      groupRingEval (1 : Gal(Ω/E) →* PadicAlgCl ℓ) (Y.element Q) :=
+      evalOne (Y.element Q) :=
     map_groupRingEval (Algebra.linearMap (intQpBar ℓ) (PadicAlgCl ℓ)) (fun _ ↦ 1) (Y.element Q)
   rw [← h_coe]
   exact norm_coe_le_one _
@@ -297,7 +359,7 @@ character of modulus `Q` trivial above `ℓ` (`IsFromU1`), and for `v` in `I`, o
 `φ v` be a Frobenius element at a place (valuation subring) `A v : ClosurePlace` of `Ω` over `v`.
 Then the value of `ψ` at `Θ_{Q ∪ I}` is its value at `Θ_Q` times the factors
 `1 - (ϑ ψ)(φ v) ^ (±1) (v.q) ^ (-e)` for `v` in `I`, `e` in the list and both signs. -/
-lemma groupRingEval_element_union (Y : StickelbergerSystem ℓ S₀ g₀)
+lemma groupRingEval_element_union
     {Q I : Finset (FinPlace E)} (h_disj : Disjoint Q I) (h_aux : IsAuxiliary S₀ (Q ∪ I))
     {ψ : Gal(Ω/E) →* PadicAlgCl ℓ} (hψ : IsFromU1 (placesDividing E ℓ) Q ψ)
     {A : FinPlace E → ClosurePlace} (hA : ∀ v ∈ I, IsPlaceOver (A v) v)
@@ -316,8 +378,8 @@ lemma groupRingEval_element_union (Y : StickelbergerSystem ℓ S₀ g₀)
           eulerFactor Y.exponents ((Y.twistChar (φ v) : PadicAlgCl ℓ) * ψ (φ v)) v.q :=
       Y.element_insert (Q ∪ I) v (notMem_union.2 ⟨hvQ, hv⟩) h_aux ψ
         (hψ.mono (coe_subset.2 subset_union_left)) (A v) hAv (φ v) hφv
-    rw [h_insert, prod_insert hv, ih h_disj' (h_aux.mono (subset_insert _ _)) hA hφ]
-    ring
+    rw [h_insert, prod_insert hv, ih h_disj' (h_aux.mono (subset_insert _ _)) hA hφ,
+      mul_right_comm, mul_assoc]
 
 end StickelbergerSystem
 

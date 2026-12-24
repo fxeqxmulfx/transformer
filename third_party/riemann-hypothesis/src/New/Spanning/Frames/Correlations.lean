@@ -21,6 +21,7 @@ correlation is a kernel on pairs of points with a character law; integrating it 
   partial correlations.
 * `New.Floors.PlaceData.weightedSquare`, `New.Floors.PlaceData.weightedSquareIntegral`: the second
   moments of one frame.
+* `New.Floors.Size.HasDualColumnSize`: the size of the vector (x - 1) e*_a up to the e_b with b < a.
 * `New.Floors.Gauge.isBalanced_of_isNear`: near points are balanced.
 
 Notions from other files:
@@ -208,13 +209,8 @@ namespace PlaceData
 @[simp]
 lemma isNear_mul_iff (hξ : ξ ∈ partialUnitriangularGroup j) :
     F.IsNear j (ξ * g) ↔ F.IsNear j g := by
-  constructor
-  · rintro ⟨η, hη, h_box⟩
-    refine ⟨η * ξ, mul_mem hη hξ, ?_⟩
-    rwa [mul_assoc]
-  · rintro ⟨η, hη, h_box⟩
-    refine ⟨η * ξ⁻¹, mul_mem hη (inv_mem hξ), ?_⟩
-    rwa [mul_assoc, inv_mul_cancel_left]
+  refine (Equiv.mulRight ξ).exists_congr fun η ↦ ?_
+  simp only [Equiv.coe_mulRight, mul_mem_cancel_right hξ, mul_assoc]
 
 /-- If g is near at i (an element of `partialUnitriangularGroup i` moves it into `F.boxSet`), it is
 near at every j ≤ i, since these groups decrease with i. -/
@@ -230,6 +226,19 @@ lemma IsNear.of_floorGroup_mul (h_near : F.IsNear i (x * g)) (hx : x ∈ floorGr
   (isNear_mul_iff (mem_partialUnitriangularGroup_of_mem_floorGroup hx)).mp (h_near.anti hji)
 
 open Pointwise in
+/-- The pointwise product of a subgroup `H` with a set `S` consists of the elements `g` for which
+some `ξ ∈ H` moves `g` into `S`. -/
+private lemma subgroup_mul_eq_setOf_exists_mul {G : Type*} [Group G] (H : Subgroup G) (S : Set G) :
+    (H : Set G) * S = {g : G | ∃ ξ ∈ H, ξ * g ∈ S} := by
+  ext g
+  constructor
+  · rintro ⟨ξ, hξ, x, hx, rfl⟩
+    refine ⟨ξ⁻¹, inv_mem hξ, ?_⟩
+    rwa [inv_mul_cancel_left]
+  · rintro ⟨ξ, hξ, hξ_mem⟩
+    exact ⟨ξ⁻¹, inv_mem hξ, ξ * g, hξ_mem, inv_mul_cancel_left ξ g⟩
+
+open Pointwise in
 /-- The set of points of the unitary group that are near at `j` for the place datum `F` (some
 element of `partialUnitriangularGroup j` moves them into the compact set `F.boxSet`) is
 measurable. -/
@@ -239,16 +248,48 @@ lemma measurableSet_isNear : MeasurableSet {g : T.G | F.IsNear j g} := by
   have h_closed : IsClosed (T.partialUnitriangularGroup j : Set T.G) :=
     isClosed_of_entries_eq_one (H := partialUnitriangularGroup j) .rfl
   have h_box : IsCompact F.boxSet := F.isCompact_boxSet_and_measurableSet_positions.1
-  have h_eq : (T.partialUnitriangularGroup j : Set T.G) * F.boxSet = {g : T.G | F.IsNear j g} := by
-    ext g
-    constructor
-    · rintro ⟨ξ, hξ, x, hx, rfl⟩
-      refine ⟨ξ⁻¹, inv_mem hξ, ?_⟩
-      rwa [inv_mul_cancel_left]
-    · rintro ⟨ξ, hξ, hξ_box⟩
-      exact ⟨ξ⁻¹, inv_mem hξ, ξ * g, hξ_box, inv_mul_cancel_left ξ g⟩
+  have h_eq : (T.partialUnitriangularGroup j : Set T.G) * F.boxSet = {g : T.G | F.IsNear j g} :=
+    subgroup_mul_eq_setOf_exists_mul (T.partialUnitriangularGroup j) F.boxSet
   rw [← h_eq]
   exact (h_closed.mul_right_of_isCompact h_box).measurableSet
+
+/-- If `l < 𝔰.n` and `y` is not near at floor `l + 1`, then almost no point `x` for
+`F.quotientMeasureFrom (l + 1)` makes `x * y` near at `𝔰.ϱ + 2`, so
+`{x | F.IsNear (𝔰.ϱ + 2) (x * y)}` has measure zero. -/
+private lemma quotientMeasureFrom_isNear_eq_zero {l : ℕ} (hl : l < 𝔰.n) {y : T.G}
+    (hy : ¬ F.IsNear (l + 1) y) :
+    F.quotientMeasureFrom (l + 1) {x : T.G | F.IsNear (𝔰.ϱ + 2) (x * y)} = 0 := by
+  have h_ae : ∀ᵐ x : T.G ∂F.quotientMeasureFrom (l + 1), x ∈ floorGroup (l + 1) :=
+    ae_descConv_mem ae_floorMeasure_mem
+  refine measure_eq_zero_iff_ae_notMem.2 ?_
+  filter_upwards [h_ae] with x hx_floor hx
+  exact hy (IsNear.of_floorGroup_mul hx hx_floor)
+
+/-- Peeling off one floor in `quotientMeasureFrom`: if `l < 𝔰.n`, the `l`-th floor gives
+`{σ | F.IsNear (l + 1) (σ * c)}` mass at most `V`, and for every `σ` the higher floors from `l + 1`
+on give `{x | F.IsNear (𝔰.ϱ + 2) (x * (σ * c))}` mass at most `C`, then `F.quotientMeasureFrom l`
+gives `{g | F.IsNear (𝔰.ϱ + 2) (g * c)}` mass at most `C * V`. -/
+private lemma quotientMeasureFrom_isNear_le_mul {V C : ℝ≥0∞} {l : ℕ} (hl : l < 𝔰.n) (c : T.G)
+    (h_floor : F.floorMeasure l {σ : T.G | F.IsNear (l + 1) (σ * c)} ≤ V)
+    (h_next : ∀ σ : T.G,
+      F.quotientMeasureFrom (l + 1) {x : T.G | F.IsNear (𝔰.ϱ + 2) (x * (σ * c))} ≤ C) :
+    F.quotientMeasureFrom l {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * c)} ≤ C * V := by
+  have h_meas : MeasurableSet {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * c)} :=
+    measurable_mul_const c measurableSet_isNear
+  let mass (σ : T.G) : ℝ≥0∞ :=
+    F.quotientMeasureFrom (l + 1) {x : T.G | F.IsNear (𝔰.ϱ + 2) (x * (σ * c))}
+  let N : Set T.G := {σ : T.G | F.IsNear (l + 1) (σ * c)}
+  -- if `σ * c` is not near at `l + 1`, no point `x * σ * c` with `x` on the higher floors is near
+  have h_support : support mass ⊆ N :=
+    support_subset_iff'.2 fun σ hσ ↦ F.quotientMeasureFrom_isNear_eq_zero hl hσ
+  calc F.quotientMeasureFrom l {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * c)}
+    _ = ∫⁻ σ : T.G, mass σ ∂F.floorMeasure l := by
+      rw [quotientMeasureFrom_eq_succ_mconv, mconv_apply_eq_lintegral h_meas]
+      simp only [mass, mem_ofPred_eq, mul_assoc]
+    _ = ∫⁻ σ : T.G in N, mass σ ∂F.floorMeasure l :=
+      (setLIntegral_eq_of_support_subset h_support).symm
+    _ ≤ ∫⁻ _ : T.G in N, C ∂F.floorMeasure l := lintegral_mono h_next
+    _ ≤ C * V := by grw [setLIntegral_const, h_floor]
 
 /-- Suppose that on each floor a < n the σ with σ g near at a + 1 (`IsNear`) have mass at most V for
 `F.floorMeasure a`, whatever g is. Then for every c the g with g c near at ϱ + 2 have mass at most
@@ -267,52 +308,40 @@ lemma quotientMeasureFrom_isNear_le {V : ℝ≥0∞} (hV : ∀ a : Fin 𝔰.n, F
     · simp [hl, descConv, indicator_apply_le']
   | succ i ih =>
     have hl : l < 𝔰.n := by lia
-    have h_meas : MeasurableSet {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * c)} :=
-      measurable_mul_const c measurableSet_isNear
-    let mass (σ : T.G) : ℝ≥0∞ :=
-      F.quotientMeasureFrom (l + 1) {x : T.G | F.IsNear (𝔰.ϱ + 2) (x * (σ * c))}
-    let N : Set T.G := {σ : T.G | F.IsNear (l + 1) (σ * c)}
-    have h_floor : F.floorMeasure l N ≤ V := by
+    have h_floor : F.floorMeasure l {σ : T.G | F.IsNear (l + 1) (σ * c)} ≤ V := by
       simpa [Set.univ_inter] using hV ⟨l, hl⟩ c
-    -- if `σ * c` is not near at `l + 1`, no point `x * σ * c` with `x` on the higher floors is near
-    have h_support : support mass ⊆ N := by
-      have h_ae : ∀ᵐ x : T.G ∂F.quotientMeasureFrom (l + 1), x ∈ floorGroup (l + 1) :=
-        ae_descConv_mem ae_floorMeasure_mem
-      refine support_subset_iff'.2 fun σ hσ ↦ measure_eq_zero_iff_ae_notMem.2 ?_
-      filter_upwards [h_ae] with x hx_floor hx
-      exact hσ (IsNear.of_floorGroup_mul hx hx_floor)
-    calc F.quotientMeasureFrom l {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * c)}
-      _ = ∫⁻ σ : T.G, mass σ ∂F.floorMeasure l := by
-        rw [quotientMeasureFrom_eq_succ_mconv, mconv_apply_eq_lintegral h_meas]
-        simp only [mass, mem_ofPred_eq, mul_assoc]
-      _ = ∫⁻ σ : T.G in N, mass σ ∂F.floorMeasure l :=
-        (setLIntegral_eq_of_support_subset h_support).symm
-      _ ≤ ∫⁻ _ : T.G in N, V ^ i ∂F.floorMeasure l :=
-        lintegral_mono fun σ ↦ ih (l + 1) (σ * c) (by lia)
-      _ ≤ V ^ (i + 1) := by grw [setLIntegral_const, h_floor, pow_succ]
+    simpa only [pow_succ] using F.quotientMeasureFrom_isNear_le_mul hl c h_floor fun σ ↦
+      ih (l + 1) (σ * c) (by lia)
 
 end PlaceData
 
+/-- The dual column of x on floor a is the vector (x - 1) e*_a. Divided by the unit u, it has size i
+if v / u has size i for some vector v that differs from it by a combination of the e_b with b < a
+(`CongrBelow`). These coordinates are left free because a factor ν in U_(<a) = `unipotentBelow a`
+changes them: for n in `floorGroup a`, the dual columns of n and ν n differ only there
+(`congrBelow_sub_one_mulVec`). For n in the Heisenberg group of floor a, the other coordinates
+contain the parameters of n, so the size of the dual column bounds these parameters
+(`Size.mem_vecsOfSize_of_hasDualColumnSize`). -/
+def Size.HasDualColumnSize (S : Size T) (a : Fin 𝔰.ϱ) (u : Aˣ) (i : ℕ) (x : T.G) : Prop :=
+  ∃ v : 𝔰.BesselIndex → A, CongrBelow a ((x.val.val - 1) *ᵥ Pi.single (eStar a) 1) v ∧
+    u⁻¹.val • v ∈ S.vecsOfSize i
+
 /-- Coordinates of a Heisenberg element. Let n = `heisenbergElem a t` have the parameters
 t = (ω, β) on floor a, so that (n - 1) e*_a = ω + (β - τ ⟨ω, ω⟩) e_a, where τ = `element` has trace
-one and ω is extended by zero. If v differs from (n - 1) e*_a only in the coordinates e_b, b < a
-(`CongrBelow`), and v / u has size i, then ω / u and (β - τ ⟨ω, ω⟩) / u have size i. -/
-lemma Size.mem_vecsOfSize_of_congrBelow_heisenbergElem {S : Size T} {u : Aˣ}
-    {t : ({k : 𝔰.BesselIndex // a + 1 ≤ floorOf k} → A) × skewAdjoint A} {v : 𝔰.BesselIndex → A}
-    (h_congr : CongrBelow a
-      (((heisenbergElem (T := T) a t).val.val - 1) *ᵥ Pi.single (eStar a) 1) v)
-    (h_short : u⁻¹.val • v ∈ S.vecsOfSize i) :
+one and ω is extended by zero. If this dual column, divided by u, has size i
+(`Size.HasDualColumnSize`), then so have ω / u and (β - τ ⟨ω, ω⟩) / u. -/
+lemma Size.mem_vecsOfSize_of_hasDualColumnSize {S : Size T} {u : Aˣ}
+    {t : ({k : 𝔰.BesselIndex // a + 1 ≤ floorOf k} → A) × skewAdjoint A}
+    (h_column : S.HasDualColumnSize a u i (heisenbergElem (T := T) a t)) :
     u⁻¹.val • inclMatrix A Subtype.val *ᵥ t.1 ∈ S.vecsOfSize i ∧
     u⁻¹ * (t.2.val - element * star (inclMatrix A Subtype.val *ᵥ t.1) ⬝ᵥ
       T.splitGram *ᵥ inclMatrix A Subtype.val *ᵥ t.1) ∈ S.ofSize i := by
+  obtain ⟨v, h_congr, h_short⟩ := h_column
   set ω : 𝔰.BesselIndex → A := inclMatrix A Subtype.val *ᵥ t.1 with hω
   have hω_low (k : 𝔰.BesselIndex) (hk : floorOf k ≤ a) : ω k = 0 := by
     simp [hω, inclMatrix_val_mulVec, hk.not_gt]
-  have h_column : ((heisenbergElem (T := T) a t).val.val - 1) *ᵥ Pi.single (eStar a) 1 =
-      ω + (t.2.val - element * star ω ⬝ᵥ T.splitGram *ᵥ ω) • Pi.single (inl a) 1 := by
-    rw [sub_mulVec, one_mulVec, heisenbergElem_mulVec, ← hω]
-    simp [splitGram_col, hω_low, add_assoc]
-  rw [h_column] at h_congr
+  rw [sub_mulVec, one_mulVec, heisenbergElem_mulVec_single_eStar, ← hω, add_assoc,
+    add_sub_cancel_left] at h_congr
   have h_inl : v (inl a) = t.2.val - element * star ω ⬝ᵥ T.splitGram *ᵥ ω := by
     simp [h_congr (inl a) le_rfl, hω_low]
   refine ⟨fun k ↦ ?_, by simpa [h_inl] using h_short (inl a)⟩
@@ -327,7 +356,7 @@ omit [StarRing A] [TopologicalSpace A] [MeasureSpace A] [Place A] in
 /-- The vector e*_a is orthogonal to the e_b with b < a. -/
 lemma isOrthogonalBelow_single_eStar (a : Fin 𝔰.ϱ) :
     IsOrthogonalBelow a (Pi.single (eStar a) (1 : A) : 𝔰.BesselIndex → A) :=
-  fun b hb ↦ Pi.single_eq_of_ne (by grind) 1
+  fun b _ ↦ Pi.single_eq_of_ne (by grind) 1
 
 omit [TopologicalSpace A] [MeasureSpace A] [Place A] [IsHermitianUnit T.splitGram] in
 /-- For n in G^(a) = `floorGroup a` and ν in U_(<a) = `unipotentBelow a`, the vector (ν n - 1) e*_a
@@ -355,16 +384,16 @@ lemma Size.mem_vecsOfSize_and_mem_ofSize_of_heisenbergElem {S : Size T} {u : Aˣ
     u⁻¹.val • inclMatrix A Subtype.val *ᵥ t.1 ∈ S.vecsOfSize i ∧
     u⁻¹ * (t.2.val - element * star (inclMatrix A Subtype.val *ᵥ t.1) ⬝ᵥ
       T.splitGram *ᵥ inclMatrix A Subtype.val *ᵥ t.1) ∈ S.ofSize i := by
-  obtain ⟨ν, hν, h_short⟩ := h_column
+  obtain ⟨ν, hν, _⟩ := h_column
   have h_floor : heisenbergElem (T := T) a t ∈ floorGroup a :=
     (heisenbergElem_mem_floorUnipotent a t).1
-  refine mem_vecsOfSize_of_congrBelow_heisenbergElem (congrBelow_sub_one_mulVec h_floor hν) ?_
+  refine mem_vecsOfSize_of_hasDualColumnSize ⟨_, congrBelow_sub_one_mulVec h_floor hν, ?_⟩
   rwa [mulVec_single_one]
 
 namespace Gauge
 
 /-- The set of vectors all of whose entries have size `j` for the gauge `Γ` is measurable. -/
-lemma measurableSet_vecsOfSize {n : Type} [Fintype n] : MeasurableSet (Γ.vecsOfSize (n := n) j) :=
+lemma measurableSet_vecsOfSize {n : Type} [Finite n] : MeasurableSet (Γ.vecsOfSize (n := n) j) :=
   .univ_pi' fun _ ↦ (Γ.isCompact_ofSize j).measurableSet
 
 /-- If the isometry g is near at j for the place datum `F`, each vector e_a (`a : Fin 𝔰.ϱ`) with
@@ -428,22 +457,25 @@ variable {R ι : Type} {𝔰 : Shape} [CommRing R] [StarRing R] [TopologicalSpac
 
 namespace IsPairingKernel
 
+variable (hk : F.IsPairingKernel j k d)
+include hk
+
 /-! ### The averaged kernel -/
 
 /-- For a pairing kernel `k`, the correlation from floor `l` on is jointly strongly measurable. -/
 @[fun_prop]
-lemma stronglyMeasurable_partialCorrelation (hk : F.IsPairingKernel j k d) :
+lemma stronglyMeasurable_partialCorrelation :
     StronglyMeasurable ↿(F.partialCorrelation l k) := by
   have h_meas : Measurable ↿k := hk.measurable
   exact .integral_prod_right (by fun_prop)
 
 /-- If `k` is a pairing kernel at floor `j`, it is one at every floor `l ≥ j`, with the same `d`. -/
-lemma mono (hk : F.IsPairingKernel j k d) (h : j ≤ l) : F.IsPairingKernel l k d :=
+lemma mono (h : j ≤ l) : F.IsPairingKernel l k d :=
   { hk with conj_eq_self := fun s hs ↦ hk.conj_eq_self s (floorGroup_anti h hs) }
 
 /-- For a pairing kernel `k`, the integral over the floors from `l` on that defines
 `F.partialCorrelation l k g y` converges absolutely. -/
-lemma integrable_quotientMeasureFrom (hk : F.IsPairingKernel j k d) (l : ℕ) (g y : T.G) :
+lemma integrable_quotientMeasureFrom (l : ℕ) (g y : T.G) :
     Integrable (fun x : T.G ↦ k (x * g) (x * y)) (F.quotientMeasureFrom l) := by
   obtain ⟨c, hc, h_bound⟩ :
       ∃ c < ⊤, ∀ g y : T.G, ∫⁻ x : T.G, ‖k (x * g) (x * y)‖ₑ ∂F.quotientMeasureFrom l ≤ c :=
@@ -453,8 +485,7 @@ lemma integrable_quotientMeasureFrom (hk : F.IsPairingKernel j k d) (l : ℕ) (g
 
 /-- For a pairing kernel `k`, the function x ↦ k(x g, x y) is integrable for the convolution of the
 measure of the floors from `l + 1` on with the measure of floor `l`. -/
-lemma integrable_quotientMeasureFrom_mconv_floorMeasure (hk : F.IsPairingKernel j k d) (l : ℕ)
-    (g y : T.G) :
+lemma integrable_quotientMeasureFrom_mconv_floorMeasure (l : ℕ) (g y : T.G) :
     Integrable (fun x : T.G ↦ k (x * g) (x * y))
       (F.quotientMeasureFrom (l + 1) ∗ₘ F.floorMeasure l) := by
   rw [← F.quotientMeasureFrom_eq_succ_mconv]
@@ -462,7 +493,7 @@ lemma integrable_quotientMeasureFrom_mconv_floorMeasure (hk : F.IsPairingKernel 
 
 /-- For a pairing kernel `k`, the correlation `F.partialCorrelation (l + 1) k (σ * g) (σ * y)` from
 floor `l + 1` on is integrable in σ for the measure `F.floorMeasure l` of floor `l`. -/
-lemma integrable_partialCorrelation_succ (hk : F.IsPairingKernel j k d) :
+lemma integrable_partialCorrelation_succ :
     Integrable (fun σ : T.G ↦ F.partialCorrelation (l + 1) k (σ * g) (σ * y))
       (F.floorMeasure l) := by
   have h_prod : Integrable (fun p : T.G × T.G ↦ k (p.1 * p.2 * g) (p.1 * p.2 * y))
@@ -474,7 +505,7 @@ lemma integrable_partialCorrelation_succ (hk : F.IsPairingKernel j k d) :
 /-- For a pairing kernel `k`, the correlation `F.partialCorrelation l k g y` from floor `l` on is
 the integral of `F.partialCorrelation (l + 1) k (σ * g) (σ * y)` in σ for the measure
 `F.floorMeasure l` of floor `l`. -/
-lemma partialCorrelation_eq_integral_floorMeasure (hk : F.IsPairingKernel j k d) :
+lemma partialCorrelation_eq_integral_floorMeasure :
     F.partialCorrelation l k g y =
       ∫ σ : T.G, F.partialCorrelation (l + 1) k (σ * g) (σ * y) ∂F.floorMeasure l := by
   -- `F.quotientMeasureFrom l` is `F.quotientMeasureFrom (l + 1)` convolved with `F.floorMeasure l`;
@@ -493,32 +524,39 @@ lemma partialCorrelation_eq_integral_floorMeasure (hk : F.IsPairingKernel j k d)
 /-- For a pairing kernel `k`, the modulus of the correlation from floor `l` on is at most
 `F.pivotL1Norm l k g y`, the integral over floor `l` of the modulus of the correlation from floor
 `l + 1` on. -/
-lemma enorm_partialCorrelation_le (hk : F.IsPairingKernel j k d) :
+lemma enorm_partialCorrelation_le :
     ‖F.partialCorrelation l k g y‖ₑ ≤ F.pivotL1Norm l k g y := by
   rw [hk.partialCorrelation_eq_integral_floorMeasure]
   exact eNorm_integral_le_lintegral_eNorm _
 
+/-- At the top floor, where `𝔰.ϱ + 2 - l = 0`, the correlation `F.partialCorrelation l k` of a
+pairing kernel `k` is unchanged when both arguments are left translated by the same `s` in
+R^(l) ∩ G^(j): no averaging is left, and `s` commutes with `d`. -/
+private lemma partialCorrelation_mul_left_of_sub_eq_zero (h_floor : 𝔰.ϱ + 2 - l = 0)
+    (hs : s ∈ partialUnitriangularGroup l ⊓ floorGroup j) :
+    F.partialCorrelation l k (s * g) (s * y) = F.partialCorrelation l k g y := by
+  -- `s` lies in `T.besselU = unipotentBelow 𝔰.n` and commutes with `d`, so the character in
+  -- `hk.equivariance` is `1`.
+  obtain ⟨hs_unitri, hs_floor⟩ : s ∈ partialUnitriangularGroup l ∧ s ∈ floorGroup j :=
+    Subgroup.mem_inf.1 hs
+  have hs_U : s ∈ T.besselU := partialUnitriangularGroup_add_two_eq_besselU.le
+    (partialUnitriangularGroup_anti (by lia) hs_unitri)
+  have hs_N : s ∈ unipotentBelow 𝔰.n := by rwa [unipotentBelow_eq_besselU 𝔰.ϱ.le_succ]
+  have h_law : F.partialCorrelation (𝔰.n + 1) k (s * g) (s * y) = F.partialCorrelation (𝔰.n + 1) k
+    g y := by
+    simpa [hk.conj_eq_self s hs_floor] using hk.equivariance hs_N hs_N g y
+  -- from floor `l` on, as from floor `𝔰.n + 1 = 𝔰.ϱ + 2` on, the measure is the unit mass at `1`
+  simpa [partialCorrelation, descConv, h_floor] using h_law
+
 /-- Let `k` satisfy `F.IsPairingKernel j k d` with `j ≤ l`. Then `F.partialCorrelation l k`, the
 integral of k(x g, x y) in x for `F.quotientMeasureFrom l`, is unchanged when both arguments are
 left translated by the same `s` in R^(l) ∩ G^(j). -/
-lemma partialCorrelation_mul_left (hk : F.IsPairingKernel j k d) (hl : j ≤ l)
+lemma partialCorrelation_mul_left (hl : j ≤ l)
     (hs : s ∈ partialUnitriangularGroup l ⊓ floorGroup j) :
     F.partialCorrelation l k (s * g) (s * y) = F.partialCorrelation l k g y := by
   -- Descending induction on the floor `l`.
   induction h_floor : 𝔰.ϱ + 2 - l generalizing l s g y with
-  | zero =>
-    -- Here no averaging is left; `s` lies in `T.besselU = unipotentBelow 𝔰.n` and commutes with
-    -- `d`, so the character in `hk.equivariance` is `1`.
-    obtain ⟨hs_unitri, hs_floor⟩ : s ∈ partialUnitriangularGroup l ∧ s ∈ floorGroup j :=
-      Subgroup.mem_inf.1 hs
-    have hs_U : s ∈ T.besselU := partialUnitriangularGroup_add_two_eq_besselU.le
-      (partialUnitriangularGroup_anti (by lia) hs_unitri)
-    have hs_N : s ∈ unipotentBelow 𝔰.n := by rwa [unipotentBelow_eq_besselU 𝔰.ϱ.le_succ]
-    have h_law : F.partialCorrelation (𝔰.n + 1) k (s * g) (s * y) = F.partialCorrelation (𝔰.n + 1) k
-      g y := by
-      simpa [hk.conj_eq_self s hs_floor] using hk.equivariance hs_N hs_N g y
-    -- from floor `l` on, as from floor `𝔰.n + 1 = 𝔰.ϱ + 2` on, the measure is the unit mass at `1`
-    simpa [partialCorrelation, descConv, h_floor] using h_law
+  | zero => exact partialCorrelation_mul_left_of_sub_eq_zero hk h_floor hs
   | succ i ih =>
     -- `F.partialCorrelation l` is the integral of `Φ`, which is invariant by induction, so by
     -- `lintegral_floorMeasure_mul_right` the translate of `Φ` by `s` has the law of `Φ`.

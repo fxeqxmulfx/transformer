@@ -1,5 +1,7 @@
 module
 
+import Mathlib.RingTheory.Ideal.Int
+import TauCeti.NumberTheory.RamificationInertia.Tower
 public import Mathlib.NumberTheory.DirichletCharacter.Basic
 public import Lib.General.Algebra.FittingIdealsAndLengths
 public import Lib.Adelic.Unitary.ComponentsAndBlockSums
@@ -24,6 +26,7 @@ facts on places of `Ω` above a rational prime for use with Gauss sums.
   `L`.
 * `New.Selmer.tateTwist`, `New.Selmer.shaOdd`: the Tate twist `Λ(-e)` and a module of cocycles that
   for `e ≠ 0` describes the odd part of `Ш¹`.
+* `New.Selmer.tateSelmer`: the Selmer module of `Λ/ℓ^ν(-e)` unramified outside a set of places.
 * `New.cyclotomicPowDirichlet l e ψ`: the character of `Gal(Ω/ℚ)` with values in `Oˣ` that is the
   `e`-th power of the `l`-adic cyclotomic character times the Dirichlet character `ψ` modulo `N`.
   The latter is read through the action on `N`-th roots of unity.
@@ -62,9 +65,9 @@ variable {ℓ : ℕ} [Fact ℓ.Prime]
   (E : Type) [Field E] [EmbeddedNumberField E] [NumberField.IsCMField E] {C : Type*} [CommMonoid C]
 
 /-- `E` is a CM number field with an embedding into the algebraic closure `Ω` of `ℚ`, and it
-contains a primitive root of unity of order `7! = 5040` (`New.HasPrimitiveRoot5040`). -/
+contains a primitive root of unity of order `7! = 5040` (`HasEnoughRootsOfUnity E 5040`). -/
 class CMFieldWithRoot5040 (E : Type*) [Field E] extends EmbeddedNumberField E,
-  NumberField.IsCMField E, HasPrimitiveRoot5040 E
+  NumberField.IsCMField E, HasEnoughRootsOfUnity E 5040
 
 /-! ### Places and complex conjugation -/
 
@@ -82,6 +85,16 @@ def placesDividing (N : ℕ) : Set (FinPlace E) := {v : FinPlace E | ↑N ∈ v.
 
 /-- Only finitely many places of `E` divide the prime `ℓ`. -/
 instance : Fintype (placesDividing E ℓ) := (finite_natCast_mem ℓ).fintype
+
+open NumberField Ideal IsDedekindDomain.HeightOneSpectrum in
+/-- A number field `K` has at most `[K : ℚ]` places above a prime `l`. -/
+lemma ncard_placesDividing_le_finrank (K : Type) [Field K] [EmbeddedNumberField K] (l : ℕ)
+    [ThePrime l] : (placesDividing K l).ncard ≤ Module.finrank ℚ K := by
+  have hl : span {(l : ℤ)} ≠ ⊥ := by simp [NeZero.ne l]
+  grw [← RingOfIntegers.rank,
+    ← TauCeti.RamificationInertia.ncard_primesOver_le_finrank (span {(l : ℤ)})]
+  refine (Set.ncard_congr' (.trans (.subtypeEquivRight fun P ↦ ?_) (equivPrimesOver _ hl))).le
+  simp [placesDividing, map_span]
 
 variable {E} {G O O' n : Type _} [CommRing O] [CommRing O'] [Fintype n] [DecidableEq n] [Monoid G]
 
@@ -103,7 +116,8 @@ lemma cmConj_algebraMap (x : E) : cmConj (algebraMap E Ω x) = algebraMap E Ω (
 /-- The endomorphism `g ↦ c g c` of `Gal(Ω/E)`, where `c` is the chosen complex conjugation
 `New.cmConj`. -/
 def conjGal : Gal(Ω/E) →* Gal(Ω/E) :=
-  MonoidHom.mk' (fun g ↦ { cmConj * g.restrictScalars ℚ * cmConj with commutes' := by simp })
+  MonoidHom.mk' (fun g ↦ .ofCommutes (cmConj * g.restrictScalars ℚ * cmConj).toRingEquiv
+    fun _ ↦ by simp)
     (by aesop)
 
 /-! ### Characters that come from the norm-one torus -/
@@ -135,7 +149,8 @@ variable (ρ : Gal(Ω/E) → Matrix n n O) (S : Set (FinPlace E)) (L : Set (Gal(
 
 /-- The O-submodule of functions from a topological space G to an O-module B consisting of the
 locally constant functions. -/
-def locConst [TopologicalSpace G] : Submodule O (G → B) where
+def locConst {G O : Type*} [Semiring O] [TopologicalSpace G] (B : Type*) [AddCommMonoid B]
+    [Module O B] : Submodule O (G → B) where
   carrier := {f | IsLocallyConstant f}
   add_mem' hf hg := hf.add hg
   zero_mem' := IsLocallyConstant.const 0
@@ -166,6 +181,12 @@ def cyclotomicInv : Gal(Ω/E) →* Λ :=
 def tateTwist : Gal(Ω/E) →* Matrix Unit Unit Λ :=
   (Matrix.scalar Unit).toMonoidHom.comp (cyclotomicInv ℓ E Λ ^ e)
 
+/-- The Selmer module of `Λ/ℓ^ν(-e)` that is unramified outside `S`: the locally constant cocycles
+for the Tate twist `Λ(-e)` with values in `Λ/ℓ^ν`, zero on the inertia groups at the places off `S`,
+with no further local conditions. -/
+abbrev tateSelmer (S : Set (FinPlace E)) : Submodule Λ (Gal(Ω/E) → Unit → QuotSpan (ℓ ^ ν : Λ)) :=
+  selmerModule (tateTwist ℓ E Λ e) S ∅ (QuotSpan (ℓ ^ ν : Λ))
+
 /-- The elements of `Gal(Ω/E)` on which the local condition above `ℓ` is imposed. For `e = 0` they
 form the union of the inertia groups at the places `A` of `Ω` above `ℓ`. For `e ≠ 0` they are the
 elements of the decomposition groups at these places with trivial cyclotomic character. -/
@@ -181,7 +202,7 @@ is odd under `conjGal` if `e ≠ 0`, and `z` is a continuous cocycle for `Λ(-e)
 def shaOdd : Submodule Λ (Gal(Ω/E) → Unit → QuotSpan (ℓ ^ ν : Λ)) where
   carrier := {z : Gal(Ω/E) → Unit → QuotSpan ((ℓ : Λ) ^ ν) | (∀ g ∈ shaLocalSet ℓ E e, z g = 0) ∧
     (e ≠ 0 → ∀ g : Gal(Ω/E), z (conjGal g) = -z g) ∧
-    z ∈ selmerModule (tateTwist ℓ E Λ e) (placesDividing E ℓ) ∅ (QuotSpan (ℓ ^ ν : Λ))}
+    z ∈ tateSelmer ℓ E Λ e ν (placesDividing E ℓ)}
   add_mem' := by
     rintro z z' ⟨hz_local, hz_odd, hz_sel⟩ ⟨hz'_local, hz'_odd, hz'_sel⟩
     exact ⟨fun g hg ↦ by simp [hz_local g hg, hz'_local g hg],
@@ -202,7 +223,7 @@ lemma mem_shaOdd {ℓ : ℕ} [Fact ℓ.Prime] {E : Type} [Field E] [EmbeddedNumb
     z ∈ shaOdd ℓ E Λ e ν ↔
       (∀ g ∈ shaLocalSet ℓ E e, z g = 0) ∧
       (e ≠ 0 → ∀ g : Gal(Ω/E), z (conjGal g) = -z g) ∧
-      z ∈ selmerModule (tateTwist ℓ E Λ e) (placesDividing E ℓ) ∅ (QuotSpan (ℓ ^ ν : Λ)) :=
+      z ∈ tateSelmer ℓ E Λ e ν (placesDividing E ℓ) :=
   Iff.rfl
 
 end New.Selmer
@@ -229,8 +250,8 @@ def _root_.New.cyclotomicPowDirichlet : Gal(Ω/ℚ) →* Oˣ :=
 
 /-- The O-module of locally constant maps x : Gal(Ω/ℚ) → B with x(gh) = x(g) + χ(g)x(h) (cocycles
 for the character χ) that vanish on the set s. -/
-def vanishingCocycles (χ : Gal(Ω/ℚ) →* Oˣ) (B : Type*) [AddCommGroup B] [Module O B]
-    (s : Set Gal(Ω/ℚ)) : Submodule O (Gal(Ω/ℚ) → B) :=
+def vanishingCocycles {O : Type*} [CommSemiring O] (χ : Gal(Ω/ℚ) →* Oˣ) (B : Type*)
+    [AddCommMonoid B] [Module O B] (s : Set Gal(Ω/ℚ)) : Submodule O (Gal(Ω/ℚ) → B) :=
   locConst B ⊓
     { carrier := {x : Gal(Ω/ℚ) → B |
         (∀ g h : Gal(Ω/ℚ), x (g * h) = x g + (χ g).val • x h) ∧ ∀ g ∈ s, x g = 0}

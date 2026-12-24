@@ -37,6 +37,11 @@ oscillator pair, a case of the correspondence of infinitesimal characters. Sourc
 First occurrence for the dual pairs (U(p,q), U(r,s)), Canad. J. Math. 51 (1999), Theorem 2.11.
 
 See also `Lib.DiscreteSeries.Theta.LocalCorrespondence`.
+
+## References
+
+* [Paul, *First Occurrence for the Dual Pairs (U(p,q), U(r,s))*
+  (Theorem 2.11 (Przebinda), p. 642)][paul1999]
 -/
 
 @[expose] public section
@@ -54,11 +59,11 @@ theorem three_mul_sum_sq_of_injOn {α : Type*} (s : Finset α) (f : α → ℤ) 
     (h_parity : ∀ i ∈ s, Even (f i + #s - 1)) (h_bound : ∀ i ∈ s, |f i| < #s) :
     3 * ∑ i ∈ s, f i ^ 2 = #s * (#s ^ 2 - 1) := by
   let g (k : Fin #s) : ℤ := (#s - 1) - 2 * k
-  have hg_inj : Function.Injective g := fun j k hjk ↦ Fin.ext (by lia)
+  have hg_inj : Function.Injective g := fun j k _ ↦ Fin.ext (by lia)
   have h_subset : s.image f ⊆ univ.image g := by
     intro z hz
     obtain ⟨i, hi, rfl⟩ := mem_image.1 hz
-    obtain ⟨k, hk⟩ := h_parity i hi
+    obtain ⟨k, _⟩ := h_parity i hi
     have hi_bound := abs_lt.1 (h_bound i hi)
     exact mem_image.2 ⟨⟨(#s - 1 - k).toNat, by lia⟩, mem_univ _, by grind⟩
   have h_image : s.image f = univ.image g := eq_of_subset_of_card_le h_subset <| by
@@ -99,10 +104,14 @@ theorem sum_twoRho_eq_zero (l : n → ℤ) (r : n → n → Prop) [DecidableRel 
   refine sum_congr rfl fun i _ ↦ sum_congr rfl fun j _ ↦ ?_
   simp only [Iff.intro (hr j i) (hr i j)]
 
+namespace HCParam.HasGap
+
+variable {ε : n → ℤˣ} {l : HCParam ε} {h : ℕ} (hg : l.HasGap h)
+include hg
+
 /-- For a parameter `l = 2λ` with a gap (distinct entries of the parity of `n - 1`, those of
 different signs `ε` far apart), the lowest K-type and `λ` have the same sum of entries. -/
-theorem HCParam.HasGap.two_mul_sum_lowestKType {ε : n → ℤˣ} {l : HCParam ε} {h : ℕ}
-    (hg : l.HasGap h) : 2 * ∑ i : n, l.lowestKType i = ∑ i : n, l i := by
+theorem two_mul_sum_lowestKType : 2 * ∑ i : n, l.lowestKType i = ∑ i : n, l i := by
   have h_noncompact : ∑ i, twoRho l (fun i j ↦ ε i ≠ ε j) i = 0 :=
     sum_twoRho_eq_zero l _ fun i j ↦ Ne.symm
   have h_compact : ∑ i, twoRho l (fun i j ↦ ε i = ε j) i = 0 :=
@@ -113,8 +122,7 @@ theorem HCParam.HasGap.two_mul_sum_lowestKType {ε : n → ℤˣ} {l : HCParam �
 different signs far apart), with Casimir value `κ = |λ|² - |ρ|²` and lowest K-type `μ`. For any
 scalar `w`, the value with the centre `w` removed, `κ - 2w ∑ μ_a + n w²`, is
 `∑ (λ_a - w)² - n (n² - 1) / 12`, where `n` is the number of entries. -/
-theorem HCParam.HasGap.casimirValue_sub_center {ε : n → ℤˣ} {l : HCParam ε} {h : ℕ}
-    (hg : l.HasGap h) (w : ℂ) :
+theorem casimirValue_sub_center (w : ℂ) :
     l.casimirValue - 2 * w * ∑ a : n, (l.lowestKType a : ℂ) + card n * w ^ 2 =
       ∑ a : n, (l a / 2 - w) ^ 2 - (card n * (card n ^ 2 - 1) / 12 : ℂ) := by
   have h_rho : 3 * ∑ a, (twoRho l ⊤ a : ℂ) ^ 2 = card n * (card n ^ 2 - 1) :=
@@ -131,19 +139,70 @@ theorem HCParam.HasGap.casimirValue_sub_center {ε : n → ℤˣ} {l : HCParam �
   rw [h_value, h_square]
   linear_combination -w * h_sum - h_rho / 12
 
+end HCParam.HasGap
+
 end SumsOfSquares
 
 section Casimir
 
-variable {R C ι : Type} [Fintype R] [DecidableEq R] [Fintype C] {ε : R → ℤˣ} {ε' : C → ℤˣ}
+variable {R C ι : Type} [Fintype C] {ε : R → ℤˣ} {ε' : C → ℤˣ}
 
-omit [Fintype R] [DecidableEq R] in
 /-- The centred parameters `l r - 2γ + card C` of a vector `l` with distinct entries are
 distinct. -/
 theorem FockDualPair.centeredParam_injective (T : FockDualPair ε ε' ι) {l : HCParam ε}
     (hl : Function.Injective l) : Function.Injective (T.centeredParam l) :=
   fun a b hab ↦ hl (by simpa [FockDualPair.centeredParam] using hab)
 
+/-- For matching parameters `l`, `l'` of `T` with `card C ≤ card R`, every column `c` is matched
+injectively to a row `m c` with opposite centred parameter
+`T.centeredParam l (m c) = -T.swap.centeredParam l' c`. -/
+private lemma IsMatch.exists_injective_opposite [Fintype R] {T : FockDualPair ε ε' ι}
+    {l : HCParam ε} {l' : HCParam ε'} (hm : IsMatch T l l') (h_le : card C ≤ card R) :
+    ∃ m : C → R, Function.Injective m ∧
+      ∀ c : C, T.centeredParam l (m c) = -T.swap.centeredParam l' c := by
+  have h_matched (c : C) : ∃ r : R, T.centeredParam l r = -T.swap.centeredParam l' c := by
+    obtain ⟨r, h_eq, -⟩ | _ := hm.right c
+    · exact ⟨r, h_eq⟩
+    · grind [abs_nonneg]
+  choose m h_opposite using h_matched
+  refine ⟨m, fun c c' hc ↦ ?_, h_opposite⟩
+  refine T.swap.centeredParam_injective hm.hasGap_column.injective (neg_injective ?_)
+  rw [← h_opposite c, ← h_opposite c', hc]
+
+variable [Fintype R] [DecidableEq R]
+
+/-- For matching parameters `l`, `l'` of `T` and an injective matching `m : C → R` with opposite
+centred parameters, the `card R - card C` unmatched rows in `(univ.image m)ᶜ` contribute
+`(card R - card C) * ((card R - card C)² - 1)` to three times the sum of squared centred
+parameters. -/
+private lemma IsMatch.three_mul_sum_sq_compl_image {T : FockDualPair ε ε' ι} {l : HCParam ε}
+    {l' : HCParam ε'} (hm : IsMatch T l l') {m : C → R} (hm_inj : Function.Injective m)
+    (h_opposite : ∀ c : C, T.centeredParam l (m c) = -T.swap.centeredParam l' c) :
+    3 * ∑ r ∈ (univ.image m)ᶜ, T.centeredParam l r ^ 2 =
+      (card R - card C) * ((card R - card C) ^ 2 - 1) := by
+  have h_row_inj : Function.Injective (T.centeredParam l) :=
+    T.centeredParam_injective hm.hasGap_row.injective
+  -- So the larger group has `n - n'` unmatched entries.
+  set free : Finset R := (univ.image m)ᶜ with h_free
+  have h_card : (#free : ℤ) = card R - card C := by
+    simp [h_free, card_compl, card_image_of_injective _ hm_inj,
+      Fintype.card_le_of_injective m hm_inj]
+  -- They are distinct, of the parity of `n - n' - 1` and of modulus below `n - n'`.
+  have h_small (r : R) (hr : r ∈ free) : |T.centeredParam l r| < #free := by
+    rw [h_card]
+    refine (hm.left r).resolve_left ?_
+    rintro ⟨c, hr_eq, -⟩
+    have h_eq : m c = r := h_row_inj ((h_opposite c).trans hr_eq.symm)
+    exact mem_compl.1 hr (mem_image.2 ⟨c, mem_univ c, h_eq⟩)
+  have h_parity (r : R) (_ : r ∈ free) : Even (T.centeredParam l r + #free - 1) := by
+    obtain ⟨k, _⟩ : Even (l r + card R - 1) := hm.hasGap_row.parity r
+    refine ⟨k - T.rowShift, ?_⟩
+    rw [h_card, FockDualPair.centeredParam]
+    lia
+  rw [← h_card]
+  exact three_mul_sum_sq_of_injOn free _ h_row_inj.injOn h_parity h_small
+
+omit [DecidableEq R] in
 /-- Let `l`, `l'` be matching parameters of the pair `T`: they have a large gap, and each row and
 column is matched, with opposite centred parameters, or has a small one. Let `n' ≤ n` for
 `n = card R` and `n' = card C`. The squares of the centred parameters `l r - 2 T.rowShift + n'` of
@@ -153,45 +212,21 @@ theorem IsMatch.three_mul_sum_sq_sub_of_le {T : FockDualPair ε ε' ι} {l : HCP
     {l' : HCParam ε'} (hm : IsMatch T l l') (h_le : card C ≤ card R) :
     3 * (∑ r : R, T.centeredParam l r ^ 2 - ∑ c : C, T.swap.centeredParam l' c ^ 2) =
       (card R - card C) * ((card R - card C) ^ 2 - 1) := by
+  classical
   -- Every index of the smaller group is matched, with one row `m c`.
-  have h_matched (c : C) : ∃ r : R, T.centeredParam l r = -T.swap.centeredParam l' c := by
-    obtain ⟨r, h_eq, -⟩ | h_lt := hm.right c
-    · exact ⟨r, h_eq⟩
-    · grind [abs_nonneg]
-  choose m h_opposite using h_matched
-  have h_row_inj : Function.Injective (T.centeredParam l) :=
-    T.centeredParam_injective hm.hasGap_row.injective
-  have hm_inj : Function.Injective m := by
-    refine fun c c' hc ↦
-        T.swap.centeredParam_injective hm.hasGap_column.injective (neg_injective ?_)
-    rw [← h_opposite c, ← h_opposite c', hc]
-  -- So the larger group has `n - n'` unmatched entries.
-  set free : Finset R := (univ.image m)ᶜ with h_free
-  have h_card : (#free : ℤ) = card R - card C := by
-    simp [h_free, card_compl, card_image_of_injective _ hm_inj, h_le]
+  obtain ⟨m, hm_inj, h_opposite⟩ := hm.exists_injective_opposite h_le
   have h_split : ∑ r, T.centeredParam l r ^ 2 =
-      ∑ c, T.swap.centeredParam l' c ^ 2 + ∑ r ∈ free, T.centeredParam l r ^ 2 := by
+      ∑ c, T.swap.centeredParam l' c ^ 2 + ∑ r ∈ (univ.image m)ᶜ, T.centeredParam l r ^ 2 := by
     rw [← sum_add_sum_compl (univ.image m), sum_image hm_inj.injOn]
-    simp only [h_opposite, neg_sq, h_free]
-  -- They are distinct, of the parity of `n - n' - 1` and of modulus below `n - n'`.
-  have h_small (r : R) (hr : r ∈ free) : |T.centeredParam l r| < #free := by
-    rw [h_card]
-    refine (hm.left r).resolve_left ?_
-    rintro ⟨c, hr_eq, -⟩
-    have h_eq : m c = r := h_row_inj ((h_opposite c).trans hr_eq.symm)
-    exact mem_compl.1 hr (mem_image.2 ⟨c, mem_univ c, h_eq⟩)
-  have h_parity (r : R) (_ : r ∈ free) : Even (T.centeredParam l r + #free - 1) := by
-    obtain ⟨k, hk⟩ : Even (l r + card R - 1) := hm.hasGap_row.parity r
-    refine ⟨k - T.rowShift, ?_⟩
-    rw [h_card, FockDualPair.centeredParam]
-    lia
-  rw [h_split, add_sub_cancel_left, ← h_card]
-  exact three_mul_sum_sq_of_injOn free _ h_row_inj.injOn h_parity h_small
+    simp only [h_opposite, neg_sq]
+  rw [h_split, add_sub_cancel_left]
+  exact hm.three_mul_sum_sq_compl_image hm_inj h_opposite
 
+omit [DecidableEq R] in
 /-- For matching parameters `l`, `l'` of the pair `T`, the squares of the centred parameters
 `l r - 2γ + n'` of the rows and `l' c - 2γ' + n` of the columns differ in sum by `d₀ (d₀² - 1) / 3`,
 where `n = card R`, `n' = card C`, and `d₀ = n - n'` may have either sign. -/
-theorem IsMatch.three_mul_sum_sq_sub [DecidableEq C] {T : FockDualPair ε ε' ι} {l : HCParam ε}
+theorem IsMatch.three_mul_sum_sq_sub {T : FockDualPair ε ε' ι} {l : HCParam ε}
     {l' : HCParam ε'} (hm : IsMatch T l l') :
     3 * (∑ r : R, T.centeredParam l r ^ 2 - ∑ c : C, T.swap.centeredParam l' c ^ 2) =
       (card R - card C) * ((card R - card C) ^ 2 - 1) := by
@@ -210,13 +245,13 @@ noncomputable def GlModule.centeredCasimir {M : Type*} [AddCommGroup M] [Module 
     (ρ : GlModule R M) (w : ℂ) : Module.End ℂ M :=
   ∑ a : R, ∑ b : R, (ρ.E a b - if a = b then w • 1 else 0) * (ρ.E b a - if b = a then w • 1 else 0)
 
-/-- On a vector of weight `ν`, the Casimir element with the centre `w` removed is
+/-- On a vector of complex weight `ν : R → ℂ`, the Casimir element with the centre `w` removed is
 `Ω - 2w ∑ ν_a + n w²`, where `n = card R`. Here `Ω = ρ.casimirK 1` is the full Casimir element
 `∑ E_ab E_ba`: all signs are `1`, so every pair of indices counts. -/
 theorem GlModule.centeredCasimir_apply {M : Type*} [AddCommGroup M] [Module ℂ M]
-    (ρ : GlModule R M) (w : ℂ) {ν : R → ℤ} {v : M} (hv : ∀ a : R, ρ.E a a v = (ν a : ℂ) • v) :
+    (ρ : GlModule R M) (w : ℂ) {ν : R → ℂ} {v : M} (hv : ∀ a : R, ρ.E a a v = ν a • v) :
     ρ.centeredCasimir w v =
-      ρ.casimirK 1 v - (2 * w * ∑ a : R, (ν a : ℂ)) • v + (card R * w ^ 2) • v := by
+      ρ.casimirK 1 v - (2 * w * ∑ a : R, ν a) • v + (card R * w ^ 2) • v := by
   have h_expand : ρ.centeredCasimir w =
       ρ.casimirK 1 + (2 * -w) • ∑ a, ρ.E a a + (card R * (-w) ^ 2) • 1 := by
     have h_casimir : ρ.casimirK 1 = ∑ a, ∑ b, ρ.E a b * ρ.E b a := by
@@ -270,7 +305,8 @@ private theorem rename_oscillator_operators (x : R × C) :
   · change rename T.varEquiv
       (TauCeti.oscLower ℂ (TauCeti.IsEvenPair T.rowParity (columnParity ε')) x
         ((renameEquiv ℂ T.varEquiv).symm P)) = _
-    rw [TauCeti.rename_oscLower (q := fun i ↦ T.indexSign i = 1) T.varEquiv.injective h_even,
+    rw [TauCeti.rename_oscLower (q := fun i ↦ T.indexSign i = 1) x (h_even x)
+        fun _ _ h ↦ T.varEquiv.injective h,
       ← renameEquiv_apply, AlgEquiv.apply_symm_apply]
     by_cases hx : T.varSign x = 1 <;> simp [lowerOp, hx]
 
@@ -293,23 +329,29 @@ private theorem centered_row_action_eq (a b : R) :
     module
   · simp [hab]
 
+omit [Fintype R] [Fintype C] [DecidableEq R] in
+/-- Commutation relation for the oscillator lowering and raising operators at variables indexed by
+the same row `r : R`. -/
+private theorem lowerOp_mul_raiseOp_varEquiv (r : R) (a b : C) :
+    lowerOp T.indexSign (T.varEquiv (r, a)) * raiseOp T.indexSign (T.varEquiv (r, b)) =
+      raiseOp T.indexSign (T.varEquiv (r, b)) * lowerOp T.indexSign (T.varEquiv (r, a)) +
+        if a = b then 1 else 0 := by
+  classical
+  apply LinearMap.ext fun P ↦ ?_
+  simpa [DFunLike.ite_apply] using
+    lowerOp_raiseOp T.indexSign (T.varEquiv (r, a)) (T.varEquiv (r, b)) P
+
 /-- On a matrix unit, the centred column action is the renamed negative transpose of the Tau Ceti
 action multiplied by the column sign factor. -/
 private theorem centered_column_action_eq (a b : C) :
     T.swap.oscRows.E a b - (if a = b then T.swap.center • 1 else 0) =
       -(if ε' a = ε' b then 1 else T.globalSign : ℂ) •
         T.renameEnd (TauCeti.fockColHom ℂ T.rowParity (columnParity ε') (single b a 1)) := by
-  have h_comm (r : R) (a b : C) :
-      lowerOp T.indexSign (T.varEquiv (r, a)) * raiseOp T.indexSign (T.varEquiv (r, b)) =
-        raiseOp T.indexSign (T.varEquiv (r, b)) * lowerOp T.indexSign (T.varEquiv (r, a)) +
-          if a = b then 1 else 0 := by
-    simpa [apply_ite T.renameEnd, T.rename_oscillator_operators] using congrArg T.renameEnd
-      (TauCeti.oscLower_mul_oscRaise (K := ℂ)
-        (p := TauCeti.IsEvenPair T.rowParity (columnParity ε')) (r, a) (r, b))
   -- Commuting the two operators accounts for the scalar on the diagonal.
   rw [TauCeti.fockColHom_single, swap_oscRows_E]
   simp only [map_add, map_sum, map_mul, map_smul, apply_ite T.renameEnd, map_one, map_zero,
-    T.rename_oscillator_operators, h_comm, sum_add_distrib, sum_const, card_univ]
+    T.rename_oscillator_operators, T.lowerOp_mul_raiseOp_varEquiv, sum_add_distrib, sum_const,
+    card_univ]
   obtain rfl | hab := eq_or_ne a b
   · simp only [ite_true, one_smul, center, intCast_end_eq_smul_one, ← Nat.cast_smul_eq_nsmul ℂ]
     module
@@ -350,6 +392,7 @@ theorem sum_centeredParam_sq (l : HCParam ε) :
 
 end FockDualPair
 
+omit [DecidableEq R] [DecidableEq C] in
 /-- For matching parameters `l = 2λ`, `l' = 2λ'` of the pair `T` (both of large gap, with centred
 parameters that are opposite or small), `|u|² - |ρ|² + n n' d₀ / 4 = |u'|² - |ρ'|²`. Here
 `u = λ - T.center` and `u' = λ' - T.swap.center`, with the centres `T.rowShift - n'/2` and
@@ -360,6 +403,7 @@ theorem IsMatch.centered_casimirValue_eq {T : FockDualPair ε ε' ι} {l : HCPar
     (∑ r : R, (l r / 2 - T.center) ^ 2 - card R * (card R ^ 2 - 1) / 12 +
         card R * card C * (card R - card C) / 4 : ℂ) =
       (∑ c : C, (l' c / 2 - T.swap.center) ^ 2 - card C * (card C ^ 2 - 1) / 12 : ℂ) := by
+  classical
   have h_unmatched :
       3 * (∑ r, (T.centeredParam l r : ℂ) ^ 2 - ∑ c, (T.swap.centeredParam l' c : ℂ) ^ 2) =
         (card R - card C) * ((card R - card C) ^ 2 - 1) :=

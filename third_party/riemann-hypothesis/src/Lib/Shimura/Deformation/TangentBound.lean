@@ -139,7 +139,7 @@ modulo ε. Then y is killed by the characteristic of k. Suppose further that the
 `x.baseHom : 𝓞 E →+* k[ε]` factors as some ψ : k → k[ε] after `x₀.baseHom`. Then y is also killed
 by (β* − b)·c, for every integer b and every c in 𝓞 E such that β − b and c both map to 0 under
 `x₀.baseHom`; here `D.β` is the integer β of `E` that the PEL datum `D` carries. -/
-lemma AgreeModEps.ringChar_smul_and_smul_eq_zero (hq : IsPullbackAlong (sqZeroReduction k k) x₀ x)
+lemma AgreeModEps.ringChar_smul_and_smul_eq_zero
     {T : Over (Spec (of (TrivSqZeroExt k k)))}
     {y : T ⟶ x.groupScheme} (h_agree : AgreeModEps hq hq T y 0) :
     ringChar k • y = 0 ∧
@@ -158,7 +158,7 @@ lemma AgreeModEps.ringChar_smul_and_smul_eq_zero (hq : IsPullbackAlong (sqZeroRe
     let τ : mk (t ≫ T.hom) ⟶ T := homMk t
     have h_tiny : IsInfinitesimal ψ (τ ≫ y) := by
       simpa [IsInfinitesimal, eq_zero_iff_factors_zero_section] using
-        h_agree B b (homMk _ h_over ≫ τ)
+        h_agree B b (homMk (V := mk (t ≫ T.hom)) _ h_over ≫ τ)
     change (τ ≫ y').left = (τ ≫ 0).left
     rw [hy' _ ψ τ h_tiny, AddMonObj.comp_zero]
   constructor
@@ -178,25 +178,39 @@ lemma AgreeModEps.ringChar_smul_and_smul_eq_zero (hq : IsPullbackAlong (sqZeroRe
     have h_log : ω (c • (τ ≫ y)) = 0 := by simp [(hω h_tiny).map_smul, hρ, hc]
     simpa [mul_smul] using (hω (h_tiny.smul c)).smul_eq_zero_of_eq_zero h_log
 
-/-- Drinfeld's lifting lemma. Let `x`, `x'` deform `x₀` over `k[ε]`, and let `c` in `𝓞 E` kill all
-points of `x'.groupScheme` that vanish modulo `ε`. Then some homomorphism
-`F : x.groupScheme ⟶ x'.groupScheme` reduces to multiplication by `c`: composed with the inclusion
-`hq.schemeMap` of the reduction `x₀.groupScheme` into `x.groupScheme`, it is `c` times the
-inclusion `hq'.schemeMap`. Also `y ≫ F = c • y'` whenever `y` and `y'` agree modulo `ε`. -/
-lemma drinfeld_lift (hq : IsPullbackAlong (sqZeroReduction k k) x₀ x)
-    (hq' : IsPullbackAlong (sqZeroReduction k k) x₀ x') {c : 𝓞 E}
-    (hc : ∀ (T : Over (Spec (of (TrivSqZeroExt k k)))) (y : T ⟶ x'.groupScheme),
-      AgreeModEps hq' hq' T y 0 → c • y = 0) :
-    ∃ F : x.groupScheme ⟶ x'.groupScheme,
-      IsAdditive F ∧
-      hq.schemeMap ≫ F = c • hq'.schemeMap ∧
-      ∀ (T : Over (Spec (of (TrivSqZeroExt k k)))) (y' : T ⟶ x'.groupScheme)
-        (y : T ⟶ x.groupScheme),
-        AgreeModEps hq' hq T y' y → y ≫ F = c • y' := by
-  -- Descend multiplication by `c` along the relation `AgreeModEps`. The relation is additive, `c`
-  -- kills the points related to `0`, and it is locally total because points of a smooth scheme lift
-  -- along `ε`. Cover `x.groupScheme` by affine opens `j a`, each mapping into an étale chart of the
-  -- family.
+/-- Let `j : Spec C ⟶ x.groupScheme` land in the preimage of an étale chart `V` of the family.
+Then some point of `x'.groupScheme` over `j ≫ x.groupScheme.hom` agrees with `j` modulo `ε`. -/
+private lemma exists_agreeModEps_of_range_subset {C : CommRingCat}
+    (j : Spec C ⟶ ((Over.map x).obj x.groupScheme).left) {V : Y.total.left.Opens}
+    {z : Fin (abelianDim E D.Index) → Γ(Y.total.left, V)} (hV : IsEtaleChart Y.total.hom V z)
+    (hj_sub : Set.range j ⊆ ↑(x.toFamily.left ⁻¹ᵁ V)) :
+    ∃ y' : mk (j ≫ x.groupScheme.hom) ⟶ x'.groupScheme,
+      AgreeModEps hq' hq _ y' ((mk (j ≫ x.groupScheme.hom)).homMk j) := by
+  obtain ⟨B, ψ, b, h_sq, hψ, -, h_fac⟩ := exists_isReductionModEps (j ≫ x.groupScheme.hom)
+  -- Reduce `j` modulo `ε` and lift the result in the chart to a point of the family over `x'`,
+  -- with any lifts of its coordinates.
+  have hψ_onto : Function.Surjective ψ := hψ.coe_surjective
+  have h_base : (map ψ ≫ j ≫ x.toFamily.left) ≫ Y.total.hom =
+      Spec.map ψ ≫ (j ≫ x.groupScheme.hom) ≫ x' := by
+    simp [reassoc_of% h_sq, hq, hq']
+  obtain ⟨y, ⟨hy_red, -⟩, -⟩ :=
+    hV (t := (j ≫ x.groupScheme.hom) ≫ x') (map ψ ≫ j ≫ x.toFamily.left) _
+      (fun _ _ ↦ hj_sub ⟨_, rfl⟩) h_base (hψ_onto.comp_left _).choose_spec
+  refine ⟨x'.isGroupBaseChange.pointEquiv.symm y, fun _ _ t ↦ ?_⟩
+  obtain ⟨l, hl⟩ := h_fac t.w
+  ext
+  simp [pointEquiv, ← hl, hy_red]
+
+/-- The relation `AgreeModEps hq' hq` is locally total on `x.groupScheme`: there is an `fpqc`
+cover `R` of `x.groupScheme.left` such that every arrow `f` in `R` has a point of `x'.groupScheme`
+over `f ≫ x.groupScheme.hom` agreeing with `f` modulo `ε`. -/
+private lemma exists_fpqcCover_agreeModEps :
+    ∃ R : Presieve x.groupScheme.left,
+      R ∈ Scheme.fpqcPrecoverage x.groupScheme.left ∧
+      ∀ ⦃U : Scheme⦄ (f : U ⟶ x.groupScheme.left), R f →
+        ∃ y' : mk (f ≫ x.groupScheme.hom) ⟶ x'.groupScheme,
+          AgreeModEps hq' hq _ y' ((mk (f ≫ x.groupScheme.hom)).homMk f) := by
+  -- Cover `x.groupScheme` by affine opens `j a`, each mapping into an étale chart of the family.
   have h_chart : ∀ a : Y.total.left, ∃ (V : Y.total.left.Opens)
       (z : Fin (abelianDim E D.Index) → Γ(Y.total.left, V)), a ∈ V ∧ IsEtaleChart Y.total.hom V z :=
     fun a ↦ exists_isEtaleChart a Y.relative_dim
@@ -207,22 +221,30 @@ lemma drinfeld_lift (hq : IsPullbackAlong (sqZeroReduction k k) x₀ x)
     fun a ↦ exists_affine_mem_range_and_range_subset (x := a)
       (U := x.toFamily.left ⁻¹ᵁ V _) (hV_mem _)
   choose C j hj_open hj_mem hj_sub using h_affine
-  have h_local (a : x.groupScheme.left) : ∃ y' : mk (j a ≫ x.groupScheme.hom) ⟶ x'.groupScheme,
-      AgreeModEps hq' hq _ y' ((mk (j a ≫ x.groupScheme.hom)).homMk (j a)) := by
-    obtain ⟨B, ψ, b, h_sq, hψ, -, h_fac⟩ := exists_isReductionModEps (j a ≫ x.groupScheme.hom)
-    -- Reduce `j a` modulo `ε` and lift the result in the chart to a point of the family over `x'`,
-    -- with any lifts of its coordinates.
-    have hψ_onto : Function.Surjective ψ := hψ.coe_surjective
-    have h_base : (map ψ ≫ j a ≫ x.toFamily.left) ≫ Y.total.hom =
-        Spec.map ψ ≫ (j a ≫ x.groupScheme.hom) ≫ x' := by
-      simp [reassoc_of% h_sq, hq, hq']
-    obtain ⟨y, ⟨hy_red, -⟩, -⟩ :=
-      hV _ (t := (j a ≫ x.groupScheme.hom) ≫ x') (map ψ ≫ j a ≫ x.toFamily.left) _
-        (fun _ _ ↦ hj_sub a ⟨_, rfl⟩) h_base (hψ_onto.comp_left _).choose_spec
-    refine ⟨x'.isGroupBaseChange.pointEquiv.symm y, fun _ _ t ↦ ?_⟩
-    obtain ⟨l, hl⟩ := h_fac t.w
-    ext
-    simp [pointEquiv, ← hl, hy_red]
+  refine ⟨.ofArrows (fun a ↦ Spec (C a)) j, ?_, fun _ _ ⟨a⟩ ↦
+    exists_agreeModEps_of_range_subset hq hq' (j a) (hV _) (hj_sub a)⟩
+  -- each `j a` is an open immersion (`hj_open`) and `a` lies in its range (`hj_mem`)
+  exact zariskiPrecoverage_le_fpqcPrecoverage _
+    ((Scheme.ofArrows_mem_precoverage_iff _).mpr ⟨fun a ↦ ⟨a, hj_mem a⟩, hj_open⟩)
+
+/-- Drinfeld's lifting lemma. Let `x`, `x'` deform `x₀` over `k[ε]`, and let `c` in `𝓞 E` kill all
+points of `x'.groupScheme` that vanish modulo `ε`. Then some homomorphism
+`F : x.groupScheme ⟶ x'.groupScheme` reduces to multiplication by `c`: composed with the inclusion
+`hq.schemeMap` of the reduction `x₀.groupScheme` into `x.groupScheme`, it is `c` times the
+inclusion `hq'.schemeMap`. Also `y ≫ F = c • y'` whenever `y` and `y'` agree modulo `ε`. -/
+lemma drinfeld_lift {c : 𝓞 E}
+    (hc : ∀ (T : Over (Spec (of (TrivSqZeroExt k k)))) (y : T ⟶ x'.groupScheme),
+      AgreeModEps hq' hq' T y 0 → c • y = 0) :
+    ∃ F : x.groupScheme ⟶ x'.groupScheme,
+      IsAdditive F ∧
+      hq.schemeMap ≫ F = c • hq'.schemeMap ∧
+      ∀ (T : Over (Spec (of (TrivSqZeroExt k k)))) (y' : T ⟶ x'.groupScheme)
+        (y : T ⟶ x.groupScheme),
+        AgreeModEps hq' hq T y' y → y ≫ F = c • y' := by
+  -- Descend multiplication by `c` along the relation `AgreeModEps`. The relation is additive, `c`
+  -- kills the points related to `0`, and it is locally total on an `fpqc` cover
+  -- (`exists_fpqcCover_agreeModEps`).
+  obtain ⟨R, h_cover, h_lift⟩ := exists_fpqcCover_agreeModEps hq hq'
   have h_sub {T : Over (Spec (of (TrivSqZeroExt k k)))} {y₁' : T ⟶ x'.groupScheme}
       {y₁ : T ⟶ x.groupScheme} {y₂' : T ⟶ x'.groupScheme} {y₂ : T ⟶ x.groupScheme}
       (h₁ : AgreeModEps hq' hq T y₁' y₁) (h₂ : AgreeModEps hq' hq T y₂' y₂) :
@@ -232,18 +254,13 @@ lemma drinfeld_lift (hq : IsPullbackAlong (sqZeroReduction k k) x₀ x)
   have h_ker {T : Over (Spec (of (TrivSqZeroExt k k)))} (y' : T ⟶ x'.groupScheme)
       (h_agree : AgreeModEps hq' hq T y' 0) : y' ≫ (c • 𝟙 x'.groupScheme) = 0 := by
     simpa [comp_nsmul] using hc T y' (by simpa using h_agree)
-  -- `AgreeModEps` is stable under pull-back, and the affine opens `j a` cover `x.groupScheme`.
+  -- `AgreeModEps` is stable under pull-back.
   have h_nat {T' T : Over (Spec (of (TrivSqZeroExt k k)))} {y' : T ⟶ x'.groupScheme}
       {y : T ⟶ x.groupScheme} (g : T' ⟶ T) (h_agree : AgreeModEps hq' hq T y' y) :
       AgreeModEps hq' hq T' (g ≫ y') (g ≫ y) :=
     fun B b t ↦ h_agree B b (t ≫ g)
-  have h_cover : Presieve.ofArrows (fun a ↦ Spec (C a)) j ∈
-      Scheme.fpqcPrecoverage x.groupScheme.left :=
-    -- each `j a` is an open immersion (`hj_open`) and `a` lies in its range (`hj_mem`)
-    zariskiPrecoverage_le_fpqcPrecoverage _
-      ((Scheme.ofArrows_mem_precoverage_iff _).mpr ⟨fun a ↦ ⟨a, hj_mem a⟩, hj_open⟩)
-  obtain ⟨F, hF_add, hF⟩ := exists_hom_of_rel (c • 𝟙 _) (AgreeModEps hq' hq _) h_nat h_sub h_ker
-    (.ofArrows _ j) h_cover fun _ _ ⟨a⟩ ↦ h_local a
+  obtain ⟨F, hF_add, hF⟩ :=
+    exists_hom_of_rel (c • 𝟙 _) (AgreeModEps hq' hq _) h_nat h_sub h_ker R h_cover h_lift
   have h_val (T : Over (Spec (of (TrivSqZeroExt k k)))) (y' : T ⟶ x'.groupScheme)
       (y : T ⟶ x.groupScheme) (h_agree : AgreeModEps hq' hq T y' y) : y ≫ F = c • y' := by
     simpa using hF T y' y h_agree
@@ -276,6 +293,27 @@ variable {E k : Type} [Field E] [CMBase E]
 
 include hf
 
+omit [IsAlgClosed k] [IsAdditive f] [Fact (ringChar k).Prime] in
+/-- On a point `v` whose base lies in `ε = 0`, a morphism `f : x.groupScheme ⟶ x'.groupScheme`
+reducing to multiplication by `a` acts as multiplication by `a` on `x₀.groupScheme` and pulls back
+`x'.lineBundle.picClass` to `x.lineBundle.picClass` at `a • v`. -/
+private lemma comp_and_atPoint_eq_of_reduction {T : Over (Spec (CommRingCat.of k))}
+    (v : (map (sqZeroReduction k k)).obj T ⟶ x.groupScheme) :
+    v ≫ f = hq'.isGroupBaseChange.pointEquiv (hq.isGroupBaseChange.pointEquiv.symm (a • v)) ∧
+    x'.lineBundle.picClass.atPoint (v ≫ f) = x.lineBundle.picClass.atPoint (a • v) := by
+  obtain ⟨w, rfl⟩ := hq.isGroupBaseChange.pointEquiv.surjective v
+  rw [← map_smul, LinearEquiv.symm_apply_apply]
+  have h_fst : hq.isGroupBaseChange.pointEquiv w ≫ f =
+      hq'.isGroupBaseChange.pointEquiv (a • w) := by
+    simp [pointEquiv_apply, ← (IsPullbackAlong.isGroupBaseChange _).linear.map_smul, hf]
+  refine ⟨h_fst, ?_⟩
+  -- Both classes are the class of `x₀.lineBundle` at `a • w`. (Rewriting with
+  -- `atPoint_picClass_pull` instead of unfolding `Pic.atPoint` by `simp` keeps the kernel check
+  -- short.)
+  rw [h_fst, ← hq'.isGroupBaseChange.atPoint_picClass_pull,
+    ← hq.isGroupBaseChange.atPoint_picClass_pull, ← hq'.lineBundle_eq_pull,
+    ← hq.lineBundle_eq_pull]
+
 /-- Let `f : x.groupScheme ⟶ x'.groupScheme` be a homomorphism of deformations of `x₀.groupScheme`
 over `k[ε]`, `k` algebraically closed of prime characteristic, that reduces to multiplication by `a`
 (`hf : hq.schemeMap ≫ f = a • hq'.schemeMap`). Then (a) `f` is linear over `𝓞 E`; (b) if `f` kills
@@ -291,23 +329,6 @@ lemma isLinear_and_pairing_eq_of_reduction :
       ∀ ⦃T : Over (Spec (CommRingCat.of (TrivSqZeroExt k k)))⦄ (y z : T ⟶ x.groupScheme),
       x'.lineBundle.picClass.pairing (y ≫ f) (z ≫ f) =
         x.lineBundle.picClass.pairing (y ≫ (a • 𝟙 x.groupScheme)) (z ≫ (a • 𝟙 x.groupScheme)) := by
-  -- On points whose base lies in `ε = 0`, the map `f` is multiplication by `a` on `x₀.groupScheme`.
-  have h_red {T : Over (Spec (CommRingCat.of k))}
-      (v : (map (sqZeroReduction k k)).obj T ⟶ x.groupScheme) :
-      v ≫ f = hq'.isGroupBaseChange.pointEquiv (hq.isGroupBaseChange.pointEquiv.symm (a • v)) ∧
-      x'.lineBundle.picClass.atPoint (v ≫ f) = x.lineBundle.picClass.atPoint (a • v) := by
-    obtain ⟨w, rfl⟩ := hq.isGroupBaseChange.pointEquiv.surjective v
-    rw [← map_smul, LinearEquiv.symm_apply_apply]
-    have h_fst : hq.isGroupBaseChange.pointEquiv w ≫ f =
-        hq'.isGroupBaseChange.pointEquiv (a • w) := by
-      simp [pointEquiv_apply, ← (IsPullbackAlong.isGroupBaseChange _).linear.map_smul, hf]
-    refine ⟨h_fst, ?_⟩
-    -- Both classes are the class of `x₀.lineBundle` at `a • w`. (Rewriting with
-    -- `atPoint_picClass_pull` instead of unfolding `Pic.atPoint` by `simp` keeps the kernel check
-    -- short.)
-    rw [h_fst, ← hq'.isGroupBaseChange.atPoint_picClass_pull,
-      ← hq.isGroupBaseChange.atPoint_picClass_pull, ← hq'.lineBundle_eq_pull,
-      ← hq.lineBundle_eq_pull]
   have h_isog_char : IsIsogeny (ringChar k • 𝟙 x.groupScheme) :=
     mod_cast x.isIsogeny_smul_id (a := ringChar k) NeZero.out
   -- For the pairing, `pairing_eq_of_fpqc_cover` lets us assume that the first point is a multiple
@@ -315,19 +336,21 @@ lemma isLinear_and_pairing_eq_of_reduction :
   refine ⟨⟨fun c ↦ ?_⟩, fun y hy B b t ↦ ?_, fun hs ↦ ?_⟩
   · -- The defect of linearity vanishes modulo `ε`, so `ringChar k` kills it; cancel this isogeny.
     have h_agree : AgreeModEps hq' hq' x.groupScheme ((c • 𝟙 x.groupScheme) ≫ f - c • f) 0 := by
-      simp [AgreeModEps, ← assoc, h_red, smul_comm c, AddGrpObj.comp_sub]
+      simp [AgreeModEps, ← assoc, comp_and_atPoint_eq_of_reduction f hf, smul_comm c,
+        AddGrpObj.comp_sub]
     obtain ⟨h_char_kills, -⟩ := h_agree.ringChar_smul_and_smul_eq_zero hq'
     refine (epi_of_epi_left (ringChar k • 𝟙 _)).left_cancellation _ _ (eq_of_sub_eq_zero ?_)
     simpa [← smul_sub, nsmul_comp] using h_char_kills
-  · -- `t` lies over `ε = 0`, where `h_red` turns `f` into `a`. `map_smul` is left out: with it
-    -- `simp` moves `a` across `pointEquiv` and the fact no longer matches the goal.
+  · -- `t` lies over `ε = 0`, where `comp_and_atPoint_eq_of_reduction` turns `f` into `a`.
+    -- `map_smul` is left out: with it `simp` moves `a` across `pointEquiv` and the fact no longer
+    -- matches the goal.
     have h_zero : t ≫ y ≫ f = t ≫ 0 := t ≫= hy
-    simpa [← assoc, h_red, -map_smul] using h_zero
+    simpa [← assoc, comp_and_atPoint_eq_of_reduction f hf, -map_smul] using h_zero
   · refine pairing_eq_of_fpqc_cover hs.isGroupBaseChange.isPullback (ringChar k • 𝟙 _) f f _ _
       fun T y z ↦ ?_
     -- So we compare the pairings times `ringChar k`. That multiple of a class is its pull-back
-    -- along the absolute Frobenius `Fr` of `T`, which factors through `ε = 0`, where `h_red`
-    -- applies.
+    -- along the absolute Frobenius `Fr` of `T`, which factors through `ε = 0`, where
+    -- `comp_and_atPoint_eq_of_reduction` applies.
     let X : Over (Spec (CommRingCat.of k)) := Over.mk (T.hom ≫ (specOver k _).hom)
     let Fr :
         (map (sqZeroReduction k k)).obj
@@ -349,7 +372,46 @@ lemma isLinear_and_pairing_eq_of_reduction :
     suffices h_mul : ringChar k • x'.lineBundle.picClass.pairing (y ≫ f) (z ≫ f) =
         ringChar k • x.lineBundle.picClass.pairing (a • y) (a • z) by
       simpa [(ThetaObject.hasClassLaws _).1.pairing_nsmul_left, nsmul_comp, comp_nsmul] using h_mul
-    simp [Pic.pairing, smul_sub, h_frob, ← add_comp, ← assoc, (h_red _).right, comp_add]
+    simp [Pic.pairing, smul_sub, h_frob, ← add_comp, ← assoc,
+      (comp_and_atPoint_eq_of_reduction f hf _).right, comp_add]
+
+/-- Let `f` reduce to multiplication by `a` (`hf`) and be an isogeny. Then `a ^ 2` kills the kernel
+of `f`: if `y ≫ f = 0` for a point `y`, then `a • a • y = 0`. -/
+private lemma smul_smul_eq_zero_of_comp_eq_zero (h_isog : IsIsogeny f)
+    {T : Over (Spec (CommRingCat.of (TrivSqZeroExt k k)))} (y : T ⟶ x.groupScheme)
+    (hy : y ≫ f = 0) : a • a • y = 0 := by
+  obtain ⟨h_lin, h_ker_agree, -⟩ := isLinear_and_pairing_eq_of_reduction f hf
+  -- The kernel of `f` is `Spec S`. On it, multiplication by `a` is a ring map `γ`, the zero
+  -- section is `o`, and `γ ≡ o` modulo `ε` by `h_ker_agree`.
+  obtain ⟨S, ι, -, -, hι_closed, hι, h_univ⟩ := exists_finite_kernel_ring h_isog.toIsFinite
+  obtain ⟨z, rfl⟩ := h_univ y hy
+  obtain ⟨γ, hγ⟩ : ∃ γ : S →ₐ[k[ε]] S, specOver.map γ ≫ ι = a • ι :=
+    specOver.map_bijective.surjective.exists.mp (h_univ (a • ι) (by simp [hι]))
+  obtain ⟨o, ho⟩ : ∃ o : S →ₐ[k[ε]] k[ε], specOver.map o ≫ ι = 0 :=
+    specOver.map_bijective.surjective.exists.mp (h_univ 0 (by simp))
+  -- `ψ` is the quotient map of `S` modulo `ε`, and `u` the closed immersion it defines.
+  obtain ⟨B, ψ, b, hψ, -, hψ_ker, -⟩ := exists_isReductionModEps (specOver k[ε] S).hom
+  let u : (map (sqZeroReduction k k)).obj (mk b) ⟶ specOver _ S := homMk _ hψ
+  have hu : u ≫ specOver.map γ = u ≫ specOver.map (.comp (ofId ..) o) :=
+    (mono_of_mono_left ι).right_cancellation _ _ <| by
+      -- `map_smul` is left out: with it `simp` moves `a` out of `pointEquiv`, off the goal.
+      simpa [← specOver.map_comp_assoc, -map_smul, hγ, ho] using h_ker_agree ι hι _ _ u
+  have h_split (s : S) :
+      ∃ d : S, γ s = preimage (specOver k[ε] S).hom ε * d + ofId _ S (o s) := by
+    have h_eq : preimage (u ≫ specOver.map γ).left s =
+        preimage (u ≫ specOver.map ((ofId _ S).comp o)).left s := by rw [hu]
+    have h_dvd : preimage (specOver k[ε] S).hom ε ∣ γ s - ofId _ S (o s) :=
+      (hψ_ker _).mp (by simpa [specOver.map, u, sub_eq_zero] using h_eq)
+    exact Exists.imp (fun _ ↦ eq_add_of_sub_eq) h_dvd
+  choose d hd using h_split
+  -- With `γ s = ε * d s + o s` and `ε * ε = 0`, both sides below are `ε * o (d s) + o s`.
+  -- On points: applying `a` twice factors through the zero section, so `a • a • ι = 0`.
+  have hγγ : γ.comp γ = .comp (.comp (ofId ..) o) γ := by
+    ext s
+    simp [hd s, hd (d s), ← smul_def, smul_smul]
+  have h_comp : z ≫ specOver.map (γ.comp γ) ≫ ι =
+      z ≫ specOver.map (((ofId _ S).comp o).comp γ) ≫ ι := by rw [hγγ]
+  simpa [← specOver.map_comp_assoc, hγ, ho] using h_comp
 
 /-- Let `f : x.groupScheme ⟶ x'.groupScheme` and `F : x.groupScheme ⟶ x₁.groupScheme` be
 homomorphisms of deformations of `x₀.groupScheme` over `k[ε]` (`k` algebraically closed of prime
@@ -369,7 +431,7 @@ lemma exists_isAdditive_schemeMap_comp_eq_smul (ha : a ≠ 0)
       IsAdditive μ ∧ hq'.schemeMap ≫ μ = c • hq₁.schemeMap := by
   -- `f` is an isogeny whose kernel is killed by `a ^ 2`, so `F` factors as `f ≫ μ`; then `μ`
   -- reduces to `c` because `f` reduces to `a`.
-  obtain ⟨h_lin, h_ker_agree, -⟩ := isLinear_and_pairing_eq_of_reduction f hf
+  obtain ⟨h_lin, -, -⟩ := isLinear_and_pairing_eq_of_reduction f hf
   have h_artinian : IsArtinianRing k[ε] := of_finite k k[ε]
   have h_isog_a : IsIsogeny (a • 𝟙 x₀.groupScheme) := x₀.isIsogeny_smul_id ha
   -- The reductions do not change the underlying spaces, so `f` is quasi-finite and onto as `a` is.
@@ -394,43 +456,9 @@ lemma exists_isAdditive_schemeMap_comp_eq_smul (ha : a ≠ 0)
     infer_instance
   have h_isog : IsIsogeny f := isIsogeny_of_locallyQuasiFinite f h_quasi
     (.of_comp hq.schemeMap.left _)
-  -- The kernel of `f` is killed by `a ^ 2`.
-  have h_kill {T : Over (Spec (CommRingCat.of (TrivSqZeroExt k k)))} (y : T ⟶ x.groupScheme)
-      (hy : y ≫ f = 0) : a • a • y = 0 := by
-    -- The kernel of `f` is `Spec S`. On it, multiplication by `a` is a ring map `γ`, the zero
-    -- section is `o`, and `γ ≡ o` modulo `ε` by `h_ker_agree`.
-    obtain ⟨S, ι, -, -, hι_closed, hι, h_univ⟩ := exists_finite_kernel_ring h_isog.toIsFinite
-    obtain ⟨z, rfl⟩ := h_univ y hy
-    obtain ⟨γ, hγ⟩ : ∃ γ : S →ₐ[k[ε]] S, specOver.map γ ≫ ι = a • ι :=
-      specOver.map_bijective.surjective.exists.mp (h_univ (a • ι) (by simp [hι]))
-    obtain ⟨o, ho⟩ : ∃ o : S →ₐ[k[ε]] k[ε], specOver.map o ≫ ι = 0 :=
-      specOver.map_bijective.surjective.exists.mp (h_univ 0 (by simp))
-    -- `ψ` is the quotient map of `S` modulo `ε`, and `u` the closed immersion it defines.
-    obtain ⟨B, ψ, b, hψ, -, hψ_ker, -⟩ := exists_isReductionModEps (specOver k[ε] S).hom
-    let u : (map (sqZeroReduction k k)).obj (mk b) ⟶ specOver _ S := homMk _ hψ
-    have hu : u ≫ specOver.map γ = u ≫ specOver.map (.comp (ofId ..) o) :=
-      (mono_of_mono_left ι).right_cancellation _ _ <| by
-        -- `map_smul` is left out: with it `simp` moves `a` out of `pointEquiv`, off the goal.
-        simpa [← specOver.map_comp_assoc, -map_smul, hγ, ho] using h_ker_agree ι hι _ _ u
-    have h_split (s : S) :
-        ∃ d : S, γ s = preimage (specOver k[ε] S).hom ε * d + ofId _ S (o s) := by
-      have h_eq : preimage (u ≫ specOver.map γ).left s =
-          preimage (u ≫ specOver.map ((ofId _ S).comp o)).left s := by rw [hu]
-      have h_dvd : preimage (specOver k[ε] S).hom ε ∣ γ s - ofId _ S (o s) :=
-        (hψ_ker _).mp (by simpa [specOver.map, u, sub_eq_zero] using h_eq)
-      exact Exists.imp (fun _ ↦ eq_add_of_sub_eq) h_dvd
-    choose d hd using h_split
-    -- With `γ s = ε * d s + o s` and `ε * ε = 0`, both sides below are `ε * o (d s) + o s`.
-    -- On points: applying `a` twice factors through the zero section, so `a • a • ι = 0`.
-    have hγγ : γ.comp γ = .comp (.comp (ofId ..) o) γ := by
-      ext s
-      simp [hd s, hd (d s), ← smul_def, smul_smul]
-    have h_comp : z ≫ specOver.map (γ.comp γ) ≫ ι =
-        z ≫ specOver.map (((ofId _ S).comp o).comp γ) ≫ ι := by rw [hγγ]
-    simpa [← specOver.map_comp_assoc, hγ, ho] using h_comp
   -- Hence `F` kills the kernel of the isogeny `f`, and `F = f ≫ μ`.
   obtain ⟨μ, hμ_add, hμ⟩ := exists_isAdditive_comp_eq_of_isIsogeny f F
-    fun S _ _ _ _ _ y hy ↦ h_ker S y hy (h_kill y hy)
+    fun S _ _ _ _ _ y hy ↦ h_ker S y hy (smul_smul_eq_zero_of_comp_eq_zero f hf h_isog y hy)
   refine ⟨μ, hμ_add, ?_⟩
   -- Modulo `ε` this is the claim multiplied by `a`; cancel the isogeny `a` of `x₀.groupScheme`.
   have h_epi : Epi (a • 𝟙 x₀.groupScheme) := epi_of_epi_left _
@@ -598,7 +626,7 @@ lemma eq_of_lift_star_sub [IsAlgClosed k] [Fact (ringChar k).Prime] (h_rig : x�
     have h_t := by simpa using t.w
     simp [d, hq.levelPoints_eq_pullSection, ← hq₀.levelPoints_eq_pullSection, hν,
       OverMorphism.ext_iff, h_t, ← hq.isGroupBaseChange.pullSection_comp,
-      ← hq₀.isGroupBaseChange.pullSection_comp_assoc, ← comp_left _ _ _ hq₀.schemeMap,
+      ← hq₀.isGroupBaseChange.pullSection_comp_assoc, ← comp_left hq₀.schemeMap,
       AddGrpObj.comp_sub, sub_eq_zero]
   have h_lev : Ideal.span {D.level} ≤ Ideal.torsionOf (𝓞 E) _ d := by
     have h_torsion : D.level • l = 0 := Subtype.ext l.prop
@@ -731,12 +759,41 @@ private lemma eq_zero_of_forall_snd_logarithm_eq_zero [IsAlgClosed k] [Fact (rin
     simpa [↓ω_comp v_tiny d rfl, h_snd, θ, ↓ lift_def] using ω_red v_tiny
   simpa [y', ← smul_smul] using ω_ker (v_tiny.precomp d rfl ψ θ_red) h_log
 
+/-- The projection `(a, φ) ↦ (a.fst, fun l ↦ (φ l).fst)` from `k[ε] ⊕ Hom_k(M, k[ε])` to
+`k ⊕ Hom_k(M, k)` is a square-zero extension. -/
+private lemma isSqZeroExt_sqZeroMap_fstHom :
+    IsSqZeroExt (ofHom (sqZeroMap (M := M) (fstHom k k k))) :=
+  ⟨fun a ↦ ⟨sqZeroMap (ofId k k[ε]) a, by ext <;> simp⟩,
+    by simp +contextual [TrivSqZeroExt.ext_iff, DFunLike.ext_iff]⟩
+
+include hp in
+/-- If a `k[ε]`-point `y` of `placeTorsion x₀` vanishes at `ε = 0` (`hy`) and `Z` lifts `y` to
+`x.groupScheme` (`hZ`), then subtracting the pull-back of `Z` along `ε ↦ 0` gives another lift `Z'`
+of `y` that is infinitesimal for `sqZeroMap (fstHom k k k)`. -/
+private lemma exists_lift_isInfinitesimal_of_comp_fstHom_eq_zero
+    {y : placeTorsion x₀ k[ε]} (hy : specOver.map (fstHom k k k) ≫ y.val = 0)
+    (Z : Over.mk (specMap (sqZeroMap (ofId k k[ε]))) ⟶ x.groupScheme)
+    (hZ : toSqZeroSpec k[ε] ≫ Z = hp.isGroupBaseChange.pointEquiv y) :
+    ∃ Z' : Over.mk (specMap (sqZeroMap (ofId k k[ε]))) ⟶ x.groupScheme,
+      toSqZeroSpec k[ε] ≫ Z' = hp.isGroupBaseChange.pointEquiv y ∧
+      IsInfinitesimal (ofHom (sqZeroMap (M := M) (fstHom k k k))) Z' := by
+  let Z' := Z - sqZeroSpecMap ((ofId k k[ε]).comp (fstHom k k k)) ≫ Z
+  have hZ' : toSqZeroSpec _ ≫ Z' = hp.isGroupBaseChange.pointEquiv y := by
+    simp [Z', sqZeroSpecMap_point_lift hp, ← specOver.map_comp_assoc, hZ, hy, AddGrpObj.comp_sub]
+  have Z'_infinitesimal : IsInfinitesimal (ofHom (sqZeroMap (fstHom k k k))) Z' := by
+    simp [Z', IsInfinitesimal, OverMorphism.ext_iff, sqZeroSpecMap, AddGrpObj.comp_sub,
+      sub_eq_zero, ← map_comp_assoc, ← ofHom_comp]
+    congr
+    ext <;> simp
+  exact ⟨Z', hZ', Z'_infinitesimal⟩
+
 include hp in
 /-- **Tangent bound.** Let `M` be a `k`-vector space over an algebraically closed field `k`, let
 `x₀` be an object of the family `X` over `k`, and let `x` be an object over the square-zero
 extension `k ⊕ M*`, where `M*` is the dual of `M`. Assume: (a) `D` is good at `ker x₀.baseHom`
-(`PEL.IsGoodAt`, which via `ringChar_prime_and_exists_isCoprime_of_isGoodAt_ker` gives the
-generator, localizer and residue integer of `TangentBoundData`); `x₀` is rigid
+(`PEL.IsGoodAt`, which via `ringChar_prime_and_exists_isCoprime_of_isGoodAt_ker` gives `c ≠ 0`
+in this kernel, `t ≡ 1` modulo it with `t` times the kernel inside `(c)`, and an integer
+congruent to `D.β` modulo it); `x₀` is rigid
 (`New.ThetaObject.HasSpanningCoords`) and is the fibre of an object `w` over a valuation subring of
 `ℂ` that carries a `FullLevelStructure`; (b) `x` reduces to `x₀`, and `𝓞 E` maps to `k ⊕ M*` through
 `k`;
@@ -801,19 +858,13 @@ lemma _root_.New.Variety.finrank_tangent_le_card_index_sub_one [IsAlgClosed k]
   · -- Naturality: `sqZeroSpecMap φ ≫ Y y` is a lift of `placeTorsionMap φ y`.
     simp [f, ω_lift (placeTorsionMap φ y) _ (sqZeroSpecMap_point_lift hp φ (hY _)),
       ← ModuleObj.comp_smul, ω_comp (c_Y_infinitesimal y) (sqZeroSpecMap φ) rfl]
-  · -- Tangent vectors: as `y` is `0` at `ε = 0`, the point `Z'` below also lifts `y`. It vanishes
-    -- at `ε = 0`, so `ω (c • Z')` is `x₀.baseHom c = 0` times `ω Z'`.
-    let Z' := Y y.val - sqZeroSpecMap ((ofId k k[ε]).comp (fstHom k k k)) ≫ Y y.val
-    have hZ' : toSqZeroSpec _ ≫ Z' = hp.isGroupBaseChange.pointEquiv y := by
-      simp [Z', sqZeroSpecMap_point_lift hp, ← specOver.map_comp_assoc, hY, hy, AddGrpObj.comp_sub]
+  · -- Tangent vectors: as `y` is `0` at `ε = 0`, we get a lift `Z'` of `y` vanishing at `ε = 0`,
+    -- so `ω (c • Z')` is `x₀.baseHom c = 0` times `ω Z'`.
     have : IsSqZeroExt (ofHom (sqZeroMap (M := M) (fstHom k k k))) :=
-      ⟨fun a ↦ ⟨sqZeroMap (ofId k k[ε]) a, by ext <;> simp⟩,
-        by simp +contextual [TrivSqZeroExt.ext_iff, DFunLike.ext_iff]⟩
-    have Z'_infinitesimal : IsInfinitesimal (ofHom (sqZeroMap (fstHom k k k))) Z' := by
-      simp [Z', IsInfinitesimal, OverMorphism.ext_iff, sqZeroSpecMap, AddGrpObj.comp_sub,
-        sub_eq_zero, ← map_comp_assoc, ← ofHom_comp]
-      congr
-      ext <;> simp
+      isSqZeroExt_sqZeroMap_fstHom (k := k) (M := M)
+    obtain ⟨Z', (hZ' : toSqZeroSpec _ ≫ Z' = hp.isGroupBaseChange.pointEquiv y),
+        (Z'_infinitesimal : IsInfinitesimal (ofHom (sqZeroMap (fstHom k k k))) Z')⟩ :=
+      exists_lift_isInfinitesimal_of_comp_fstHom_eq_zero hp hy (Y y.val) (hY y.val)
     simp [f, (ω_lift y Z' hZ').trans (ω_smul Z'_infinitesimal c), hc]
   -- Let all `f C y` kill `l`; then `l = 0` by the last step.
   exact eq_zero_of_forall_snd_logarithm_eq_zero hp h_rig hρ hc hc_ne ht hct hb h_coprime h_level

@@ -1,17 +1,17 @@
 module
 
 import Mathlib.Analysis.Matrix.Order
-import TauCeti.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Polar
+import TauCeti.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Polar.Basic
 public import Lib.General.LinearAlgebra.MatricesNearIdentity
 
 /-!
 # Steep parameters and the setting of Laplace's method
 
-This file begins the localization near the compact subgroups. It concerns a group `S` that maps to
+This file begins the localization near the compact subgroups. It concerns a monoid `S` that maps to
 `U(ε) × U(η)`, for two vectors of signs `ε` and `η`, together with the parameters of two discrete
-series. Let `μ` and `μ'` be the diagonal matrices of the weights of their lowest `K`-types. Among
-other properties, the function `φ s = tr (μ (g - 1)) - tr (μ' (g' - 1))` of the image `(g, g')` of
-`s`, the difference of the two phases, is additive and purely imaginary.
+series. Let `μ` and `μ'` be the diagonal matrices of the weights of their lowest `K`-types. For `s`
+with image `(g, g')`, the Laplace datum requires the phase difference
+`φ s = tr (μ (g - 1)) - tr (μ' (g' - 1))` to satisfy `φ (s * t) = φ s + φ t` and `(φ s).re = 0`.
 The file defines the phase difference `New.HCParam.phase`, steep parameters, the properties
 `New.DiscreteSeries.IsLaplaceDatum` and the integrand `New.HCParam.laplaceIntegrand`. It also
 proves the polar decomposition of an invertible matrix.
@@ -39,7 +39,7 @@ noncomputable section
 
 section Localization
 
-open Finset Matrix Complex ComplexConjugate Set ComplexOrder Int New.HCParam
+open Matrix Complex ComplexConjugate ComplexOrder
 
 namespace New.DiscreteSeries
 
@@ -53,10 +53,8 @@ lemma exists_unitary_mul_posSemidef {X : Type} [Fintype X] [DecidableEq X] {a : 
   exact ⟨u.polarUnitary, u.polarUnitary.property, CFC.abs (u : Matrix X X ℂ),
     (CFC.abs_nonneg _).posSemidef, u.polarUnitary_mul_sqrt_star_mul.symm⟩
 
-open Norms.Frobenius
-
 variable {n m X S : Type} [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m] [Fintype X]
-  [DecidableEq X] [Group S] {ε : n → ℤˣ} (l : HCParam ε) {η : m → ℤˣ} (k : HCParam η)
+  [DecidableEq X] [Monoid S] {ε : n → ℤˣ} (l : HCParam ε) {η : m → ℤˣ} (k : HCParam η)
   (j : S →* USign ε × USign η) (τ : X → m) (B : ℝ) {M : ℕ} (e : X ⊕ Fin M ≃ n) (φ : S → ℂ)
 
 /-! ### The setting of Laplace's method -/

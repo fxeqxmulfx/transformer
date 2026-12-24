@@ -3,6 +3,7 @@ module
 import Mathlib.Algebra.Polynomial.Eval.Irreducible
 import Mathlib.RingTheory.PiTensorProduct
 import TauCeti.Analysis.Normed.Ring.Ultra
+import TauCeti.Topology.Algebra.Group.OpenSubgroup.Basic
 public import Lib.General.LinearAlgebra.IdempotentRadical
 public import Lib.Adelic.TraceFormula.ChangingSigns
 import Lib.General.Combinatorics
@@ -74,11 +75,10 @@ lemma card_block_inter_orbit {π : X → Set X} (h_block : ∀ p q : X, p ∈ π
     rwa [hp, Subgroup.mem_bot, inv_mul_eq_one] at h_mem
   have h_image : (fun z : Γ ↦ z • p) '' stabilizer Γ (π p) =
       {s ∈ π p | (⟦s⟧ : orbitRel.Quotient Γ X) = ⟦p⟧} := by
-    refine subset_antisymm ?_ fun s ⟨hs, h_orbit⟩ ↦ ?_
-    · rintro _ ⟨z, hz, rfl⟩
-      exact ⟨(h_block _ p).2 ((h_smul z p).trans hz), orbitRel.Quotient.quotient_smul_eq⟩
-    · obtain ⟨z, rfl⟩ : s ∈ orbit Γ p := Quotient.exact h_orbit
-      exact ⟨z, (h_smul z p).symm.trans ((h_block _ p).1 hs), rfl⟩
+    ext s
+    simp only [mem_image, mem_ofPred_eq, Quotient.eq, orbitRel_apply, mem_orbit_iff,
+      ← exists_and_left]
+    exact exists_congr fun z ↦ and_congr_left fun hz ↦ by simp [← hz, h_block, h_smul]
   rw [← h_image, Nat.card_image_of_injective h_inj, SetLike.coe_sort_coe]
 
 /-- Let `Γ` permute the blocks `π p` of a partition of `X`. An orbit `a` meets the block of `s` if
@@ -114,7 +114,7 @@ lemma finsum_orbits_eq_zero_of_free_of_blocks {F : orbitRel.Quotient Γ X → �
   · exact finsum_of_infinite_support hF
   rw [finsum_eq_sum F hF]
   refine Finset.sum_cancels_of_partition_cancels
-    ((orbitRel Γ (Set X)).comap fun c ↦ π c.out) fun c hc ↦ ?_
+    ((orbitRel Γ (Set X)).comap fun c ↦ π c.out) fun c _ ↦ ?_
   have hc_ne : F ⟦c.out⟧ ≠ 0 := by rwa [Quotient.out_eq, ← mem_support, ← hF.mem_toFinset]
   set T : Set X := π c.out ∩ {p : X | F ⟦p⟧ ≠ 0}
   -- The action is free on `T`, so all fibres of the map from `T` to the orbits have one size.
@@ -158,21 +158,23 @@ section Cosets
 
 variable {M X : Type*} [Group M] {L : Subgroup M} {r : M → X} {F : X → ℂ}
 
+/-- The bijection from left cosets of `L` to the image of `r` when these cosets are its fibres. -/
+private def cosetEquivRange (hr : ∀ m m' : M, r m = r m' ↔ m⁻¹ * m' ∈ L) :
+    M ⧸ L ≃ range r :=
+  (Quotient.congrRight fun m m' ↦ QuotientGroup.leftRel_apply.trans (hr m m').symm).trans
+    (Setoid.quotientKerEquivRange r)
+
 /-- Let the fibres of `r` be the cosets of `L`. If translation by `a` multiplies `F ∘ r` by a
 constant other than `1`, the sum of `F` over the image of `r` is zero. -/
 lemma finsum_mem_range_eq_zero_of_translate (hr : ∀ m m' : M, r m = r m' ↔ m⁻¹ * m' ∈ L)
     {a : M} {c : ℂ} (hc : c ≠ 1) (h_translate : ∀ m : M, F (r (a * m)) = c * F (r m)) :
     ∑ᶠ p ∈ range r, F p = 0 := by
-  let r' : M ⧸ L → X :=
-    Quotient.lift r fun m m' h ↦ (hr m m').2 (QuotientGroup.leftRel_apply.1 h)
-  have h_inj : Injective r' :=
-    Quotient.ind₂ fun m m' h ↦ QuotientGroup.eq.2 ((hr m m').1 h)
-  have h_sum : c * ∑ᶠ q : M ⧸ L, F (r' q) = ∑ᶠ q : M ⧸ L, F (r' q) := by
+  let e := cosetEquivRange hr
+  rw [← finsum_set_coe_eq_finsum_mem, ← finsum_comp_equiv e]
+  have h_sum : c * ∑ᶠ q : M ⧸ L, F (e q) = ∑ᶠ q : M ⧸ L, F (e q) := by
     rw [mul_finsum]
     exact finsum_eq_of_bijective (toPerm a) (toPerm a).bijective
       (Quotient.ind fun m ↦ (h_translate m).symm)
-  rw [show range r = range r' from QuotientGroup.mk_surjective.range_comp r',
-    finsum_mem_range h_inj]
   exact eq_zero_of_mul_eq_self_left hc h_sum
 
 /-- Let the fibres of `r` be the cosets of an open subgroup `L`. If every point of the image of `r`
@@ -181,9 +183,7 @@ lemma finite_range_inter_support [TopologicalSpace M] [IsTopologicalGroup M]
     (hL : IsOpen (L : Set M)) (hr : ∀ m m' : M, r m = r m' ↔ m⁻¹ * m' ∈ L) {C : Set M}
     (hC : IsCompact C) (h_supp : ∀ m : M, F (r m) ≠ 0 → ∃ m' ∈ C, r m' = r m) :
     (range r ∩ {p : X | F p ≠ 0}).Finite := by
-  let r' : M ⧸ L → X :=
-    Quotient.lift r fun m m' h ↦ (hr m m').2 (QuotientGroup.leftRel_apply.1 h)
-  refine ((finite_quotient_image_of_isCompact hL hC).image r').subset ?_
+  refine ((hC.finite_image_mk ⟨L, hL⟩).image (Subtype.val ∘ cosetEquivRange hr)).subset ?_
   rintro _ ⟨⟨m, rfl⟩, hm⟩
   obtain ⟨m', hm', h_eq⟩ := h_supp m hm
   exact ⟨m', ⟨m', hm', rfl⟩, h_eq⟩
@@ -239,9 +239,11 @@ lemma splittingIdempotent_ne_zero_and_ne_one [Nonempty n] {g : GL n F}
       ¬IsCoprime g.val.charpoly (splittingPoly g.val.charpoly) :=
     (exists_idempotent_mod g.val.charpoly).choose_spec.2 h_sep h_red h_unit
   rw [splittingIdempotent]
-  exact ⟨fun h ↦ h_one_sub (isUnit_aeval_iff_isCoprime.1 (by simp [h])),
-    fun h ↦ h_self (isUnit_aeval_iff_isCoprime.1 (by simp [h]))⟩
+  exact ⟨fun h ↦ h_one_sub (Matrix.isUnit_aeval_iff_isCoprime_charpoly.1 (by simp [h])),
+    fun h ↦ h_self (Matrix.isUnit_aeval_iff_isCoprime_charpoly.1 (by simp [h]))⟩
 
+/-- Polynomial evaluation commutes with conjugation by units:
+`aeval (b⁻¹ * g * b).val p = b⁻¹ * aeval g.val p * b`. -/
 lemma aeval_units_conj (b g : GL n F) (p : F[X]) :
     aeval (b⁻¹ * g * b).val p = b⁻¹.val * aeval g.val p * b.val := by
   have h_semiconj : b.val * (b⁻¹ * g * b).val = g.val * b.val := by simp [← mul_assoc]
@@ -327,7 +329,7 @@ lemma IsCuspidalType.exists_mem_range_splittingRadical {F : Type*} {n : Type} [F
   obtain ⟨j, Y, hj, hχj⟩ : ∃ (j : J) (Y : Matrix n n F),
       1 + splittingIdempotent g * Y * (1 - splittingIdempotent g) = j.val ∧ χ j ≠ 1 :=
     hχ _ (isIdempotentElem_splittingIdempotent g) h_ne_zero h_ne_one
-  exact ⟨j, ⟨ofAdd Y, Units.ext hj⟩, hχj⟩
+  exact ⟨j, ⟨ofAdd Y, Units.ext ((coe_radicalHom _ _).trans hj)⟩, hχj⟩
 
 /-! ### The blocks of triples -/
 
@@ -464,6 +466,7 @@ lemma blockOf_markedTriple (hK : K ≤ GU E n) (x : GL n (𝔸f E)) (y : GL n E)
   change tripleBlock K w₀ (x : GL n (𝔸f E) ⧸ K).out y μ = tripleBlock K w₀ x y μ
   rw [hk, tripleBlock_mul_of_mem w₀ hK x y μ k.property]
 
+/-- Every marked triple `p` belongs to its own block `blockOf w₀ p`. -/
 lemma mem_blockOf_self (p : MarkedTriple K n) : p ∈ blockOf w₀ p :=
   (mem_tripleBlock w₀).2 ⟨1, one_mem _, by rw [map_one, mul_one, markedTriple_out]⟩
 
@@ -493,7 +496,7 @@ lemma stabilizer_markedTriple (hN : IsNeat n 𝔑)
     stabilizer (GL n E) (markedTriple (levelGU n 𝔑) x y μ) = ⊥ := by
   refine eq_bot_iff.2 fun z hz ↦ ?_
   rw [mem_stabilizer_iff, smul_markedTriple, eq_comm, markedTriple_eq_iff] at hz
-  obtain ⟨h_level, h_comm : y = z * y * z⁻¹⟩ := hz
+  obtain ⟨_, h_comm : y = z * y * z⁻¹⟩ := hz
   have h_mem : x⁻¹ * toFinGL z * x ∈ levelGU n 𝔑 := by rwa [mul_assoc]
   have h_fix : ratConj z (eigenReflection ε y μ) = eigenReflection ε y μ := by
     rw [ratConj_eigenReflection, ← h_comm]
@@ -553,6 +556,7 @@ abbrev blockPoint (Y : Multiplicative (Matrix n n (LocField w₀.val))) :
     MarkedTriple (levelGU n 𝔑) n :=
   markedTriple (levelGU n 𝔑) (x * conjAtSplit w₀ (splittingRadical (localAut w₀ y x) Y)) y μ
 
+/-- The block `tripleBlock (levelGU n 𝔑) w₀ x y μ` is the range of `blockPoint 𝔑 w₀ x y μ`. -/
 lemma tripleBlock_eq_range_blockPoint :
     tripleBlock (levelGU n 𝔑) w₀ x y μ = range (blockPoint 𝔑 w₀ x y μ) := rfl
 
@@ -668,7 +672,7 @@ end Reducible
 
 section Irreducible
 
-variable {E n : Type} [Field E] [CMBase E] [Fintype n] [DecidableEq n] {𝔑 : 𝓞 E}
+variable {E n : Type} [Field E] [CMBase E] [DecidableEq n] {𝔑 : 𝓞 E}
 
 open Classical in
 /-- The signs of `eigenReflection ε y μ` at the roots of `y`, place by place: `-1` at the place
@@ -676,10 +680,11 @@ open Classical in
 def reflectionSigns (ε : Prop) (μ : n) (v : InfinitePlace E) (i : n) : ℤˣ :=
   if v = v₀ ∧ ε ∧ i ≠ μ then -1 else 1
 
-omit [Fintype n] in
 /-- In the definite case all signs are `1`. -/
 lemma reflectionSigns_false (μ : n) : reflectionSigns (E := E) False μ = 1 :=
   funext₂ fun v i ↦ by simp [reflectionSigns]
+
+variable [Fintype n]
 
 /-- In odd rank the marked signs have product one: `-1` occurs `card n - 1` times. -/
 lemma prod_reflectionSigns (hn : Odd (Fintype.card n)) (μ : n) :
@@ -727,14 +732,12 @@ lemma isSignedFrame_iff_hasSignType {x : GL n (𝔸f E)} {y : GL n E} {ν : ℚ}
   have h_fix : ratConj y (eigenReflection ε y μ) = eigenReflection ε y μ := by
     rw [ratConj_eigenReflection, mul_inv_cancel_right]
   -- For a form `β`, both sides have the same frame condition and the same positivity conditions.
-  constructor
-  · rintro ⟨β, h_frame, h_pos⟩
-    obtain ⟨h_form, h_root⟩ :=
-      IsSignedFrameFor.similitude_and_root_norm ⟨h_frame, h_pos⟩ (by rwa [h_inv]) h_fix
-    exact ⟨β, ⟨h_irr, hν.1.ne', h_form, h_root⟩, h_frame,
-      by simpa only [ite_eigenReflection_eq] using h_pos⟩
-  · rintro ⟨β, -, h_frame, h_pos⟩
-    exact ⟨β, h_frame, by simpa only [ite_eigenReflection_eq] using h_pos⟩
+  simp only [HasSignType, ← ite_eigenReflection_eq]
+  refine exists_congr fun β ↦ (and_iff_right_of_imp ?_).symm
+  intro h
+  obtain ⟨h_form, h_root⟩ :=
+    IsSignedFrameFor.similitude_and_root_norm h (by rwa [h_inv]) h_fix
+  exact ⟨h_irr, hν.1.ne', h_form, h_root⟩
 
 /-- The term of the marked count: `countTerm` with the sign condition on the class of
 `(xK, y, μ)` taken for the reflection attached to the marked root `μ` of `y`. -/
@@ -794,6 +797,12 @@ end Irreducible
 section Comparison
 
 variable {E n : Type} [Field E] [CMBase E] [Fintype n] [DecidableEq n] {𝔑 : 𝓞 E}
+  (hN : IsNeat n 𝔑) (hn : Odd (Fintype.card n))
+  {f : heckeAlgebra n ℂ 𝔑} (h_regular : IsRegularHecke f) {w₀ : SplitFinPlace E}
+  {J : Subgroup (GL n (LocField w₀.val))} {χ : J →* ℂ} (hχ : IsCuspidalType J χ)
+  (hJ : f.val ∈ fixedToEigen (levelGU n 𝔑) (conjAtSplit w₀) J χ) (w : E[X] → n → ℂ)
+
+include hN hn h_regular hχ hJ
 
 /-- The marked and the definite orbit sums agree. Assume that `𝔑` is neat and the rank is odd; that
 `f` is a regular Hecke function of level `levelGU n 𝔑`; that in every representation `f` sends
@@ -802,10 +811,7 @@ vectors of that level to `χ`-eigenvectors of `J`, acting through `conjAtSplit` 
 radical); and that with weight `1` finitely many classes have a non-zero marked term and finitely
 many a non-zero definite term. Then for every weight `w` the sums over all classes of the marked and
 of the definite terms are equal. -/
-lemma finsum_markedTerm_eq_finsum_definiteTerm (hN : IsNeat n 𝔑) (hn : Odd (Fintype.card n))
-    {f : heckeAlgebra n ℂ 𝔑} (h_regular : IsRegularHecke f) {w₀ : SplitFinPlace E}
-    {J : Subgroup (GL n (LocField w₀.val))} {χ : J →* ℂ} (hχ : IsCuspidalType J χ)
-    (hJ : f.val ∈ fixedToEigen (levelGU n 𝔑) (conjAtSplit w₀) J χ) (w : E[X] → n → ℂ)
+lemma finsum_markedTerm_eq_finsum_definiteTerm
     (h_marked : (markedTerm f 1).support.Finite)
     (h_definite : (definiteTerm f 1).support.Finite) :
     ∑ᶠ c : orbitRel.Quotient (GL n E) (MarkedTriple (levelGU n 𝔑) n), markedTerm f w c =
@@ -832,10 +838,7 @@ function (its terms vanish unless the characteristic polynomial is separable) of
 `(J, χ)` at the split place `w₀`, and with weight `1` finitely many classes have a non-zero term.
 
 Known result: the comparison of orbit sums in the simple trace formula on a definite group. -/
-lemma finsum_countTerm_marked_eq_definite (hN : IsNeat n 𝔑) (hn : Odd (Fintype.card n))
-    {f : heckeAlgebra n ℂ 𝔑} (h_regular : IsRegularHecke f) {w₀ : SplitFinPlace E}
-    {J : Subgroup (GL n (LocField w₀.val))} {χ : J →* ℂ} (hχ : IsCuspidalType J χ)
-    (hJ : f.val ∈ fixedToEigen (levelGU n 𝔑) (conjAtSplit w₀) J χ) (w : E[X] → n → ℂ)
+lemma finsum_countTerm_marked_eq_definite
     (h_finite : ∀ ε : Prop, (countTerm ε f 1).support.Finite) :
     ∑ᶠ c : orbitRel.Quotient (GL n E) (MarkedTriple (levelGU n 𝔑) n), countTerm True f w c =
       ∑ᶠ c : orbitRel.Quotient (GL n E) (MarkedTriple (levelGU n 𝔑) n), countTerm False f w c :=

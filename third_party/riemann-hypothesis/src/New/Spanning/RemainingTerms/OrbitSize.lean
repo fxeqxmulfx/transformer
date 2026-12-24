@@ -72,12 +72,11 @@ variable {S} {γ : S.G E}
 products of the frame with its image under `γ`, and `n = ϱ + 1`. -/
 lemma norm_map_termDisc_le (v : NumberField.InfinitePlace E) :
     ‖Φ v (S.termDisc γ)‖ ≤ ‖Φ v (leadingMinor (S.frameProducts γ) ⊤)‖ ^ 2 := by
-  change _ ≤ ‖Φ v (S.frameProducts γ).det‖ ^ 2
-  have h_eq : ‖Φ v (S.termDisc γ)‖ = ‖Φ v (S.frameProducts γ).det‖ ^ 2 -
-      (S.N * ‖Φ v (leadingMinor (S.frameProducts γ) 𝔰.top.castSucc)‖) ^ 2 := by
-    rw [← Complex.ofReal_inj, ← map_termDisc_eq_norm]
-    simp [frameDisc, Complex.mul_conj', mul_pow]
-  exact h_eq.le.trans (sub_le_self _ (sq_nonneg _))
+  have h_eq :
+      ‖Φ v (S.termDisc γ)‖ + (S.N * ‖Φ v (leadingMinor (S.frameProducts γ) 𝔰.top.castSucc)‖) ^ 2 =
+        ‖Φ v (S.frameProducts γ).det‖ ^ 2 :=
+    norm_map_termDisc_add_sq_eq_norm_det_sq v
+  exact (le_add_of_nonneg_right (sq_nonneg _)).trans_eq h_eq
 
 /-- For admissible data with size parameter `b = S.b` and a near term `γ` (see `IsNear`), the
 product of the absolute values of `S.termDisc γ` over the `f` infinite places is at most
@@ -195,6 +194,65 @@ lemma prod_frameScaleSq_bounds [S.IsAdmissible] (v : NumberField.InfinitePlace E
     grw [prod_le_prod₀ (fun a _ ↦ pow_nonneg (h_pos a) _) fun a _ ↦ h_factor a]
     simp [← pow_mul, mul_assoc, ← pow_succ]
 
+/-- The exponent of `S.b` appearing in the local open-cell bound at an infinite place. -/
+private abbrev pairingBoundExp (n : ℕ) : ℕ :=
+  453 * n ^ 2 * (10 ^ 5 * n ^ 4) + (92 * n ^ 2 + 184 * n ^ 3)
+
+/-- For `1000 ≤ n`, `pairingBoundExp n` is at most `10⁵ n⁹`, also after multiplying both sides by
+`m`. -/
+private lemma exponent_mul_le_ten_pow_five_mul {n m : ℕ} (hn : 1000 ≤ n) :
+    pairingBoundExp n * m ≤ 10 ^ 5 * n ^ 9 * m := by
+  have h_two : n ^ 2 ≤ n ^ 6 := Nat.pow_le_pow_right (by omega) (by norm_num)
+  have h_three : n ^ 3 ≤ n ^ 6 := Nat.pow_le_pow_right (by omega) (by norm_num)
+  have h_nine : 1000 * n ^ 6 ≤ n ^ 9 :=
+    (Nat.mul_le_mul_right _ (hn.trans (Nat.le_self_pow three_ne_zero _))).trans_eq (by ring)
+  have h_six : 453 * n ^ 2 * (10 ^ 5 * n ^ 4) = 453 * 10 ^ 5 * n ^ 6 := by ring
+  refine Nat.mul_le_mul_right _ ?_
+  rw [pairingBoundExp, h_six]
+  omega
+
+/-- For admissible data and an infinite place `v`, the factor of `pairingBoundConst` at `v` is at
+most `2 ^ k b ^ (pairingBoundExp n)` times `d_v² / (deg_v c_G Λ_v²)`, where `d_v` and `deg_v` are
+the dimension and degree of the Bessel system at `v`, and `Λ_v` is the factor of `frameScaleProd`
+at `v`. -/
+private lemma pairingBoundConst_factor_le [S.IsAdmissible] (v : NumberField.InfinitePlace E) :
+    (S.frameBoxRadius ^ (9 * 𝔰.n) / (∏ a : Fin 𝔰.n, S.frameScaleSq v a) ^ 2) ^
+        (10 ^ 5 * 𝔰.n ^ 4) *
+      ((card (S.besselSystem v).Index : ℝ) ^ 2 / ((S.besselSystem v).deg * 𝔰.openCellConst *
+        ((∏ a : Fin 𝔰.n, S.frameScaleSq v a) ^ 2 / 2) ^ (𝔰.k - 1))) ≤
+    2 ^ 𝔰.k * S.b ^ pairingBoundExp 𝔰.n *
+      (card (S.besselSystem v).Index ^ 2 / ((S.besselSystem v).deg * 𝔰.openCellConst *
+        (∏ a : Fin 𝔰.n, S.frameScaleSq v a ^ (𝔰.k + 2 * (𝔰.ϱ - a))) ^ 2)) := by
+  have hb : 1 ≤ S.b := S.one_le_b
+  have h_const : 0 < 𝔰.openCellConst := 𝔰.openCellConst_pos
+  have h_radius : 0 < S.frameBoxRadius := pow_pos b_pos _
+  obtain ⟨k₀, hk₀⟩ := Nat.exists_eq_add_one.2 S.k_pos
+  obtain ⟨h_lower, h_upper, h_local⟩ := prod_frameScaleSq_bounds (S := S) v
+  set s : ℝ := ∏ a : Fin 𝔰.n, S.frameScaleSq v a
+  have hs : 0 < s := lt_of_lt_of_le (by positivity) h_lower
+  have h_deg : 0 < (S.besselSystem v).deg := (S.besselSystem v).deg_pos
+  have h_pos : 0 < ∏ a : Fin 𝔰.n, S.frameScaleSq v a ^ (𝔰.k + 2 * (𝔰.ϱ - a)) :=
+    prod_pos fun a _ ↦ pow_pos (div_pos ((even_two_mul _).pow_pos (by simp))
+      (Nat.cast_pos.2 S.N_prime.pos)) _
+  have h_box : S.frameBoxRadius ^ (9 * 𝔰.n) / s ^ 2 ≤ S.b ^ (453 * 𝔰.n ^ 2) := by
+    grw [← h_lower, frameBoxRadius]
+    exact le_of_eq (by field)
+  grw [h_box, h_local]
+  calc
+    _ = 2 ^ k₀ * (S.b ^ (453 * 𝔰.n ^ 2)) ^ (10 ^ 5 * 𝔰.n ^ 4) * s ^ 2 *
+        (card (S.besselSystem v).Index ^ 2 /
+          ((S.besselSystem v).deg * 𝔰.openCellConst * (s ^ 𝔰.k) ^ 2)) := by
+      rw [hk₀, Nat.add_sub_cancel, div_pow]
+      field
+    _ ≤ 2 ^ 𝔰.k * (S.b ^ (453 * 𝔰.n ^ 2)) ^ (10 ^ 5 * 𝔰.n ^ 4) * (S.b ^ (46 * 𝔰.n ^ 2)) ^ 2 *
+        (card (S.besselSystem v).Index ^ 2 /
+          ((S.besselSystem v).deg * 𝔰.openCellConst * (s ^ 𝔰.k) ^ 2)) := by
+      gcongr
+      exacts [one_le_two, k₀.le_succ.trans_eq hk₀.symm]
+    _ = _ := by
+      simp only [pow_add, ← pow_mul]
+      field
+
 /-- For admissible data, `pairingBoundConst ≤ 2 ^ (k f) τ d² / (deg c_G ^ f Λ²)`. The left side is
 the factor of the product over the infinite places of the open-cell bounds `pairingBoundSq` that
 does not depend on the rational element at which they are taken. The numbers `d = card BesselCoord`
@@ -206,67 +264,65 @@ with `s = (S.realM v) ^ (2 (ϱ - a)) / N` the squared scale of the frame vector 
 lemma pairingBoundConst_le_mul [S.IsAdmissible] :
     S.pairingBoundConst ≤ 2 ^ (𝔰.k * numInfPlaces E) * S.tailScale * (card S.BesselCoord ^ 2 /
       (S.besselDegree * 𝔰.openCellConst ^ numInfPlaces E * S.frameScaleProd ^ 2)) := by
-  have hb : 1 ≤ S.b := S.one_le_b
   have h_const : 0 < 𝔰.openCellConst := 𝔰.openCellConst_pos
   have h_radius : 0 < S.frameBoxRadius := pow_pos b_pos _
   have h_degree : 0 < ∏ v : NumberField.InfinitePlace E, (S.besselSystem v).deg :=
     S.besselDegree_pos
-  obtain ⟨k₀, hk₀⟩ : ∃ k₀ : ℕ, 𝔰.k = k₀ + 1 := ⟨𝔰.k - 1, by grind [S.pow_le_k]⟩
-  let e : ℕ := 453 * 𝔰.n ^ 2 * (10 ^ 5 * 𝔰.n ^ 4) + (92 * 𝔰.n ^ 2 + 184 * 𝔰.n ^ 3)
-  have h_place (v : NumberField.InfinitePlace E) :
-      (S.frameBoxRadius ^ (9 * 𝔰.n) / (∏ a : Fin 𝔰.n, S.frameScaleSq v a) ^ 2) ^
-          (10 ^ 5 * 𝔰.n ^ 4) *
-        ((card (S.besselSystem v).Index : ℝ) ^ 2 / ((S.besselSystem v).deg * 𝔰.openCellConst *
-          ((∏ a : Fin 𝔰.n, S.frameScaleSq v a) ^ 2 / 2) ^ (𝔰.k - 1))) ≤
-      2 ^ 𝔰.k * S.b ^ e * (card (S.besselSystem v).Index ^ 2 /
-        ((S.besselSystem v).deg * 𝔰.openCellConst *
-          (∏ a : Fin 𝔰.n, S.frameScaleSq v a ^ (𝔰.k + 2 * (𝔰.ϱ - a))) ^ 2)) := by
-    obtain ⟨h_lower, h_upper, h_local⟩ := prod_frameScaleSq_bounds (S := S) v
-    set s : ℝ := ∏ a : Fin 𝔰.n, S.frameScaleSq v a
-    have hs : 0 < s := lt_of_lt_of_le (by positivity) h_lower
-    have h_deg : 0 < (S.besselSystem v).deg := (S.besselSystem v).deg_pos
-    have h_pos : 0 < ∏ a : Fin 𝔰.n, S.frameScaleSq v a ^ (𝔰.k + 2 * (𝔰.ϱ - a)) :=
-      prod_pos fun a _ ↦ pow_pos (div_pos ((even_two_mul _).pow_pos (by simp))
-        (Nat.cast_pos.2 S.N_prime.pos)) _
-    have h_box : S.frameBoxRadius ^ (9 * 𝔰.n) / s ^ 2 ≤ S.b ^ (453 * 𝔰.n ^ 2) := by
-      grw [← h_lower, frameBoxRadius]
-      exact le_of_eq (by field)
-    grw [h_box, h_local]
-    calc
-      _ = 2 ^ k₀ * (S.b ^ (453 * 𝔰.n ^ 2)) ^ (10 ^ 5 * 𝔰.n ^ 4) * s ^ 2 *
-          (card (S.besselSystem v).Index ^ 2 /
-            ((S.besselSystem v).deg * 𝔰.openCellConst * (s ^ 𝔰.k) ^ 2)) := by
-        rw [hk₀, Nat.add_sub_cancel, div_pow]
-        field
-      _ ≤ 2 ^ 𝔰.k * (S.b ^ (453 * 𝔰.n ^ 2)) ^ (10 ^ 5 * 𝔰.n ^ 4) * (S.b ^ (46 * 𝔰.n ^ 2)) ^ 2 *
-          (card (S.besselSystem v).Index ^ 2 /
-            ((S.besselSystem v).deg * 𝔰.openCellConst * (s ^ 𝔰.k) ^ 2)) := by
-        gcongr
-        exacts [one_le_two, k₀.le_succ.trans_eq hk₀.symm]
-      _ = _ := by
-        simp only [e, pow_add, ← pow_mul]
-        field
-  have h_exponent : e * numInfPlaces E ≤ 10 ^ 5 * 𝔰.n ^ 9 * numInfPlaces E := by
-    have h_large : 1000 ≤ 𝔰.n := by linarith [S.ten_pow_five_le_varrho]
-    have h_two : 𝔰.n ^ 2 ≤ 𝔰.n ^ 6 := Nat.pow_le_pow_right 𝔰.ϱ.succ_pos (by norm_num)
-    have h_three : 𝔰.n ^ 3 ≤ 𝔰.n ^ 6 := Nat.pow_le_pow_right 𝔰.ϱ.succ_pos (by norm_num)
-    have h_nine : 1000 * 𝔰.n ^ 6 ≤ 𝔰.n ^ 9 :=
-      (Nat.mul_le_mul_right _ (h_large.trans (Nat.le_self_pow three_ne_zero _))).trans_eq (by ring)
-    have h_six : 453 * 𝔰.n ^ 2 * (10 ^ 5 * 𝔰.n ^ 4) = 453 * 10 ^ 5 * 𝔰.n ^ 6 := by ring
-    refine Nat.mul_le_mul_right _ ?_
-    unfold e
-    rw [h_six]
-    omega
+  have h_exponent : pairingBoundExp 𝔰.n * numInfPlaces E ≤ 10 ^ 5 * 𝔰.n ^ 9 * numInfPlaces E :=
+    exponent_mul_le_ten_pow_five_mul (by linarith [S.ten_pow_five_le_varrho])
   refine (prod_le_prod₀ (fun v _ ↦ by
     have h_deg : 0 < (S.besselSystem v).deg := (S.besselSystem v).deg_pos
-    positivity) fun v _ ↦ h_place v).trans ?_
+    positivity) fun v _ ↦ pairingBoundConst_factor_le v).trans ?_
   simp only [prod_mul_distrib, prod_div_distrib, prod_const, prod_pow, card_univ, ← pow_mul]
   rw [← Nat.cast_prod, ← Fintype.card_pi]
   exact mul_le_mul_of_nonneg_right
     (mul_le_mul_of_nonneg_left (pow_le_tailScale h_exponent) (by positivity))
       (div_nonneg (sq_nonneg _) (mul_nonneg (mul_nonneg h_degree.le (by positivity)) (sq_nonneg _)))
 
-/-- For admissible data (`S.IsAdmissible`), `2 ^ (k f) n_p M ^ (2 ϱ f k) ≤ τ a_* vol(Ô) ^ n`, where
+/-- For any `x : ℝ` with `x ^ 1000 ≤ S.b`, we have
+`x ^ (4 * (𝔰.k * numInfPlaces E)) ≤ S.tailScale`. -/
+private lemma pow_four_mul_le_tailScale {x : ℝ} (hxb : x ^ 1000 ≤ S.b) :
+    x ^ (4 * (𝔰.k * numInfPlaces E)) ≤ S.tailScale := by
+  have hτ : 1 ≤ S.tailScale := one_le_tailScale
+  refine le_of_pow_le_pow_left₀ (by norm_num : 250 ≠ 0) (by positivity) ?_
+  calc
+    _ = (x ^ 1000) ^ (𝔰.k * numInfPlaces E) := by
+      rw [← pow_mul, ← pow_mul]
+      congr 1
+      ring
+    _ ≤ S.tailScale ^ 4 := by
+      grw [hxb, tailScale_pow_four]
+    _ ≤ _ := pow_le_pow_right₀ hτ (by norm_num)
+
+/-- For any `x : ℝ` with `𝔰.k ≤ x` and `NumberField.rootDiscr E ≤ x`, the Siegel constant times
+`volÔ E ^ 𝔰.n` is at least `(x ^ (3 * (𝔰.k * numInfPlaces E)))⁻¹ / S.N ^ (𝔰.k * numInfPlaces E)`. -/
+private lemma inv_pow_div_le_siegelConst_mul_volÔ_pow {x : ℝ}
+    (h_k_le : (𝔰.k : ℝ) ≤ x) (h_rd_le : NumberField.rootDiscr E ≤ x) :
+    (x ^ (3 * (𝔰.k * numInfPlaces E)))⁻¹ / S.N ^ (𝔰.k * numInfPlaces E) ≤
+      S.siegelConst * volÔ E ^ 𝔰.n := by
+  have h_discr : (1 : ℝ) ≤ |(NumberField.discr E : ℝ)| :=
+    mod_cast Int.one_le_abs (NumberField.discr_ne_zero E)
+  have hx : 1 ≤ x := (TauCeti.NumberField.one_le_rootDiscr E).trans h_rd_le
+  have hN : (0 : ℝ) < S.N := Nat.cast_pos.2 S.N_prime.pos
+  have h_volume : (x ^ numInfPlaces E)⁻¹ ≤ volÔ E := by
+    have h_rd_pos : 0 < NumberField.rootDiscr E :=
+      zero_lt_one.trans_le (TauCeti.NumberField.one_le_rootDiscr E)
+    rw [volÔ_eq]
+    gcongr
+    exact (half_le_self h_rd_pos.le).trans h_rd_le
+  have h_factorial : ((𝔰.k - 1).factorial : ℝ) ≤ x ^ 𝔰.k := by
+    grw [Nat.factorial_le tsub_le_self, Nat.factorial_le_pow, Nat.cast_pow, h_k_le]
+  have h_root_discr : 1 ≤ √√|(NumberField.discr E : ℝ)| := by rwa [one_le_sqrt, one_le_sqrt]
+  have h_power : (x ^ numInfPlaces E)⁻¹ ^ 𝔰.k ≤ volÔ E ^ 𝔰.n := by
+    grw [← h_volume]
+    exact pow_le_pow_of_le_one (by positivity)
+      (inv_le_one_of_one_le₀ (one_le_pow₀ hx)) (by grind [S.thousand_mul_le_k])
+  grw [siegelConst, ← h_power, ← h_volume, h_factorial, ← h_root_discr,
+    ← one_le_pow₀ (one_le_two.trans two_le_pi)]
+  simp only [div_pow, inv_pow]
+  exact le_of_eq (by field)
+
+/-- For filling data `S : Filling E 𝔰`, `2 ^ (k f) n_p M ^ (2 ϱ f k) ≤ τ a_* vol(Ô) ^ n`, where
 `n = 𝔰.n = ϱ + 1`. Here `k` is the rank of `X₀`, `f` is the number of infinite places,
 `τ = tailScale = b ^ (k f / 4)` for the size parameter `b`, `M = p₀ p₁` is the level and
 `vol(Ô) = volÔ E = 2 ^ f / √|disc E|`. With `R̄₀` the reduced image of the Bessel subgroup, `n_X`
@@ -281,43 +337,22 @@ lemma two_pow_mul_pairCountScale_mul_le :
   -- `2`, `k` and `rd`, and `unipotentOrder` is at least `M ^ (2 ϱ f k)`.
   set f : ℕ := numInfPlaces E with hf_eq
   set rd : ℝ := NumberField.rootDiscr E
-  set x : ℝ := 200 * (f * 𝔰.k) * rd with hx
-  have h_discr : (1 : ℝ) ≤ |(NumberField.discr E : ℝ)| :=
-    mod_cast Int.one_le_abs (NumberField.discr_ne_zero E)
-  have h_rd : 1 ≤ rd := New.one_le_rootDiscr E
+  set x : ℝ := 200 * (f * 𝔰.k) * rd
+  have h_rd : 1 ≤ rd := TauCeti.NumberField.one_le_rootDiscr E
   have hf : (1 : ℝ) ≤ f := Nat.one_le_cast.2 NeZero.one_le
-  have hk : (1 : ℝ) ≤ 𝔰.k := Nat.one_le_cast.2 (by grind [S.pow_le_k])
-  have hN : (0 : ℝ) < S.N := Nat.cast_pos.2 S.N_prime.pos
+  have hk : (1 : ℝ) ≤ 𝔰.k := Nat.one_le_cast.2 S.k_pos
   have hM : (1 : ℝ) ≤ S.M := Nat.one_le_cast.2 (one_le_two.trans two_le_M)
-  have h_two : 2 ≤ x := by nlinarith [mul_le_mul hf hk zero_le_one (by positivity)]
-  have h_k_le : 𝔰.k ≤ x := by nlinarith [mul_le_mul hf h_rd zero_le_one (by positivity)]
-  have h_rd_le : rd ≤ x := by nlinarith [mul_le_mul hf hk zero_le_one (by positivity)]
-  have hτ : 1 ≤ S.tailScale := one_le_tailScale
-  have h_tail : x ^ (4 * (𝔰.k * f)) ≤ S.tailScale := by
-    refine le_of_pow_le_pow_left₀ (by norm_num : 250 ≠ 0) (by positivity) ?_
-    calc
-      _ = (x ^ 1000) ^ (𝔰.k * f) := by
-        rw [← pow_mul, ← pow_mul]
-        congr 1
-        ring
-      _ ≤ S.tailScale ^ 4 := by grw [S.mul_rootDiscr_pow_le, tailScale_pow_four]
-      _ ≤ _ := pow_le_pow_right₀ hτ (by norm_num)
-  have h_siegel : (x ^ (3 * (𝔰.k * f)))⁻¹ / S.N ^ (𝔰.k * f) ≤ S.siegelConst * volÔ E ^ 𝔰.n := by
-    have h_volume : (x ^ f)⁻¹ ≤ volÔ E := by
-      rw [volÔ_eq]
-      gcongr
-      exact (half_le_self (by positivity)).trans h_rd_le
-    have h_factorial : ((𝔰.k - 1).factorial : ℝ) ≤ x ^ 𝔰.k := by
-      grw [Nat.factorial_le tsub_le_self, Nat.factorial_le_pow, Nat.cast_pow, h_k_le]
-    have h_root_discr : 1 ≤ √√|(NumberField.discr E : ℝ)| := by rwa [one_le_sqrt, one_le_sqrt]
-    have h_power : (x ^ f)⁻¹ ^ 𝔰.k ≤ volÔ E ^ 𝔰.n := by
-      grw [← h_volume]
-      exact pow_le_pow_of_le_one (by positivity)
-        (inv_le_one_of_one_le₀ (one_le_pow₀ (by linarith))) (by grind [S.thousand_mul_le_k])
-    grw [siegelConst, ← h_power, ← h_volume, h_factorial, ← h_root_discr,
-      ← one_le_pow₀ (one_le_two.trans two_le_pi), ← hf_eq]
-    simp only [div_pow, inv_pow]
-    exact le_of_eq (by field)
+  have h_two : 2 ≤ x := by
+    nlinarith only [mul_le_mul hf hk zero_le_one (by positivity), h_rd]
+  have h_k_le : 𝔰.k ≤ x := by
+    nlinarith only [mul_le_mul hf h_rd zero_le_one (by positivity), hk]
+  have h_rd_le : rd ≤ x := by
+    nlinarith only [mul_le_mul hf hk zero_le_one (by positivity), h_rd]
+  have h_tail : x ^ (4 * (𝔰.k * f)) ≤ S.tailScale :=
+    pow_four_mul_le_tailScale S.mul_rootDiscr_pow_le
+  have hτ : 0 ≤ S.tailScale := S.tailScale_nonneg
+  have h_siegel : (x ^ (3 * (𝔰.k * f)))⁻¹ / S.N ^ (𝔰.k * f) ≤ S.siegelConst * volÔ E ^ 𝔰.n :=
+    inv_pow_div_le_siegelConst_mul_volÔ_pow h_k_le h_rd_le
   have h_order : (S.M : ℝ) ^ (2 * 𝔰.ϱ * f * 𝔰.k) ≤ S.unipotentOrder := by
     simpa [unipotentOrder] using pow_le_pow_right₀ hM (by lia : 2 * 𝔰.ϱ * f * 𝔰.k ≤ _)
   grw [scaledSiegelConst, mul_assoc _ S.siegelConst, ← h_siegel, ← h_order, ← h_tail, h_two,

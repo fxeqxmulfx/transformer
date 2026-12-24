@@ -73,14 +73,13 @@ section RankZero
 
 open Finset
 
-variable {n : Type} [Fintype n] [DecidableEq n] {s : n → ℤˣ}
+variable {n : Type} [Fintype n] [DecidableEq n] {s : n → ℤˣ} (W : Space E n s)
 
 /-- For a hermitian space `W` of rank zero (`n` empty) over a CM field `E` with Weil data, the theta
 functional `W.θ` takes the value `1` on the vacuum `W.vacElem` (the Gaussian times twisted lattice
 indicator, as an element of 𝒮(W)). -/
-lemma theta_vacElem_of_isEmpty (W : Space E n s) [IsEmpty n] : W.θ W.vacElem = 1 := by
-  rw [theta_apply, vacElem_apply_eq_prod_lineTheta (fun _ ↦ Subsingleton.elim _ _), univ_eq_empty,
-    Finset.prod_empty]
+lemma theta_vacElem_of_isEmpty [IsEmpty n] : W.θ W.vacElem = 1 :=
+  W.vacElem_apply_of_isEmpty 0
 
 /-- Take the datum with the Fock vector `x` as archimedean part and the function `Φ` at the ramified
 places of `𝔠`. When `Hom(W, V)` has rank zero (`m × n` empty), the theta kernel of the pair
@@ -88,7 +87,7 @@ places of `𝔠`. When `Hom(W, V)` has rank zero (`m × n` empty), the theta ker
 `(g, h)` is `α (det h) * β (det g)⁻¹ * Φ 0` times the theta functional of `Hom(W, V)` at the image
 of the vacuum under the integrated operator of `x`. -/
 lemma pairTheta_of_isEmpty {m : Type} [Fintype m] [DecidableEq m] {t : m → ℤˣ} [IsEmpty (m × n)]
-    (W : Space E n s) (V : Space E m t) (α β : AutChar E) {μ : InfinitePlace E → ℤ}
+    (V : Space E m t) (α β : AutChar E) {μ : InfinitePlace E → ℤ}
     (𝔠 : SplitTameChar E μ) (x : PairFock E s t)
     (Φ : Matrix m n (LocProd 𝔠.ramifiedPlaces) → ℂ) (g : G E s) (h : G E t) :
     pairTheta W V α β (localDatum W V x Φ 𝔠.readsAt) (g, h) =
@@ -104,7 +103,7 @@ lemma pairTheta_of_isEmpty {m : Type} [Fintype m] [DecidableEq m] {t : m → ℤ
 
 /-- The theta kernel of the pair `(0, W)` twisted by `α` and `β`, at the datum with the vacuum as
 archimedean part and the function `Ψ` at the ramified places of `𝔠`, is `α (det g) * Ψ 0`. -/
-lemma pairTheta_source_zero (W : Space E n s) (α β : AutChar E) {μ : InfinitePlace E → ℤ}
+lemma pairTheta_source_zero (α β : AutChar E) {μ : InfinitePlace E → ℤ}
     (𝔠 : SplitTameChar E μ) (Ψ : Matrix n Empty (LocProd 𝔠.ramifiedPlaces) → ℂ)
     (h : G E (1 : Empty → ℤˣ)) (g : G E s) :
     pairTheta (stdSpace E Empty) W α β
@@ -116,7 +115,7 @@ lemma pairTheta_source_zero (W : Space E n s) (α β : AutChar E) {μ : Infinite
 /-- For the pair `(W, 0)`, the theta integral at `1` of the datum with the vacuum as archimedean
 part and the function `Φ` at the ramified places of `𝔠` is the volume of `[U(0)]`, the domain of
 integration, times `Φ 0`. -/
-lemma thetaLarge_stdSpace_empty_vacVector_one (W : Space E n s) {μ : InfinitePlace E → ℤ}
+lemma thetaLarge_stdSpace_empty_vacVector_one {μ : InfinitePlace E → ℤ}
     (𝔠 : SplitTameChar E μ) (Φ : Matrix Empty n (LocProd 𝔠.ramifiedPlaces) → ℂ) :
     thetaLarge W (stdSpace E Empty) 𝔠 vacVector Φ 1 =
       (stdSpace E Empty).quotMeasure.real univ * Φ 0 := by
@@ -132,7 +131,7 @@ end RankZero
 
 variable {n n' r r' b : Type} [Fintype n]
   [DecidableEq n] [Fintype n'] [DecidableEq n'] [Fintype r] [DecidableEq r] [Fintype r']
-  [DecidableEq r'] [Fintype b] [DecidableEq b] {s : n → ℤˣ} {s' : n' → ℤˣ} {t : r → ℤˣ}
+  [DecidableEq r'] {s : n → ℤˣ} {s' : n' → ℤˣ} {t : r → ℤˣ}
   {t' : r' → ℤˣ} {μ : InfinitePlace E → ℤ} {𝔠 : SplitTameChar E μ}
 
 variable (𝔠) in
@@ -160,14 +159,12 @@ def ThetaLargeVanishesOnDetVectors (k : ℕ) (W : Space E n s) (V : Space E r t)
       thetaLarge W V 𝔠 (c • detVector s t k (fun w ↦ (μ w - k).toNat) F)
         (stdRowDatum σ 𝔠.semilocalChar y) g = 0
 
-omit [Fintype b] [DecidableEq b] in
 /-- A theta integral that vanishes on all Schwartz vectors vanishes on the multiples of the
 determinant vectors. -/
 lemma ThetaLargeVanishes.onDetVectors {W : Space E n s} {V : Space E r t} {σ : b ⊕ r ≃ n}
     (h_zero : ThetaLargeVanishes 𝔠 W V σ) (k : ℕ) : ThetaLargeVanishesOnDetVectors 𝔠 k W V σ :=
   fun c F ↦ h_zero _ (isSchwartzVector_smul_detVector c k _ F)
 
-omit [Fintype b] [DecidableEq b] in
 /-- Let `W`, `W₁` be hermitian spaces with the same signs `s`, and `V`, `V₁` with the same signs
 `t`. If, for the split tame character `𝔠`, the theta integral of `(W, V)` at every point of the
 unitary group of `W` vanishes on all multiples of determinant vectors and all standard data, so
@@ -180,6 +177,16 @@ lemma ThetaLargeVanishesOnDetVectors.congr_spaces {k : ℕ} {W : Space E n s} {V
   obtain ⟨u, h_eq_mul⟩ := (h_transport 𝔠).left
   intro c F y hy g
   rw [h_eq_mul, h_zero c F y hy, mul_zero]
+
+variable [Fintype b]
+
+/-- Every integer `d` satisfies `(d + 1 : ℝ) = cond β (z + 1 : ℝ) (1 - (z + 1))` for some
+`β : Bool` and `z : ℕ`. -/
+private lemma exists_cond_eq_int_add_one (d : ℤ) :
+    ∃ (β : Bool) (z : ℕ), ((d : ℝ) + 1) = cond β (z + 1 : ℝ) (1 - (z + 1)) := by
+  cases d with
+  | ofNat z => exact ⟨true, z, by simp⟩
+  | negSucc z => exact ⟨false, z, by simp [Int.negSucc_eq]⟩
 
 /-- Descent along one hyperbolic plane `H`. Let `A` and `X` be adapted splittings (orthonormal at
 the infinite and integral at the finite places) `W' = W ⊕ H` and `V' = V ⊕ H` of hermitian spaces.
@@ -199,6 +206,7 @@ theorem ThetaLargeVanishesOnDetVectors.of_add_plane {k : ℕ} {W : Space E n s} 
     (hk_le : ∀ w : InfinitePlace E, k ≤ μ w) (h_card : card n' = 2 * (k + negCount s'))
     (h_zero : ThetaLargeVanishesOnDetVectors 𝔠 k W' V' σ') :
     ThetaLargeVanishesOnDetVectors 𝔠 k W V σ := by
+  classical
   intro c F y hy g
   have hμ (w : InfinitePlace E) : μ w = k + ((μ w - k).toNat : ℕ) := by
     have h_le := hk_le w
@@ -206,12 +214,8 @@ theorem ThetaLargeVanishesOnDetVectors.of_add_plane {k : ℕ} {W : Space E n s} 
   -- The sign of `rk V - rk W / 2` decides on which side of the summation formula on the line the
   -- cone is formed.
   obtain ⟨β, z, hz⟩ : ∃ (β : Bool) (z : ℕ),
-      ((card r - card n / 2 : ℤ) + 1 : ℝ) = cond β (z + 1 : ℝ) (1 - (z + 1)) := by
-    obtain ⟨z, hz | hz⟩ : ∃ z : ℕ,
-        (card r - card n / 2 : ℤ) = z ∨ (card r - card n / 2 : ℤ) = -(z + 1) := by
-      cases (card r - card n / 2 : ℤ) <;> simp [Int.negSucc_eq]
-    · exact ⟨true, z, by simp [hz]⟩
-    · exact ⟨false, z, by simp [hz]⟩
+      ((card r - card n / 2 : ℤ) + 1 : ℝ) = cond β (z + 1 : ℝ) (1 - (z + 1)) :=
+    exists_cond_eq_int_add_one (card r - card n / 2 : ℤ)
   -- The constant term of the theta integral of `(W', V')` is `γ ≠ 0` times the theta integral of
   -- `(W, V)` at the cone integral, and `c • detVector s t k m F` is such a cone integral.
   obtain ⟨C, hC_pos, h_plane⟩ := exists_planeConstantTerm_eq_thetaLarge A X σ' σ hn_even μ β hz

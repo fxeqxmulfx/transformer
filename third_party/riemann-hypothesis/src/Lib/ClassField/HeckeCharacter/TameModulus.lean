@@ -7,7 +7,8 @@ public import Lib.Adelic.Unitary.CongruenceLevels
 import Lib.ClassField.HeckeCharacter.SplittingCharacters
 import Lib.ClassField.Local.ArtinMap
 import Lib.Cohomology.Etale.Basic
-import Lib.General.LinearAlgebra.PartnerAlgebra
+import TauCeti.Analysis.Complex.Circle.BigOperators
+import TauCeti.LinearAlgebra.Matrix.Nonsingular.Inverse
 
 /-!
 # Characters on determinants, local values and characters tame for a modulus
@@ -83,6 +84,7 @@ lemma spaceChar_rankTwist [WeilData E] {ν : AutChar E} (hn : 2 ∣ card n) :
     (rankTwist ν n).spaceChar (card n) = ν.baseChange := by
   rw [ν.spaceChar_rankTwist_eq_ite, ite_eq_left (even_iff_two_dvd.mpr hn)]
 
+/-- An element `k` of `Gf.trivialOn n P` has component `1` at the places of `P`. -/
 lemma atPlaces_eq_one_of_mem_trivialOn (hk : k ∈ Gf.trivialOn n P) : atPlaces P k = 1 := by
   -- The entries of `k` are those of `1` at every place of `P`, so are their components at `P`.
   have h_entry : ∀ w ∈ P, ∀ i j : n, (k.val.val i j) w = if i = j then 1 else 0 := by
@@ -100,9 +102,6 @@ lemma localChar_det (ξ : HeckeChar E) (k : ℤ) (g : Gf E n) :
   -- Both sides are products over the places `w` of `P` of `ξ (t w) * √‖t w‖ ^ k`, where `t w` is
   -- the idele with the component of the determinant of `g` at `w` and `1` elsewhere.
   let t (w : P) : (𝔸 E)ˣ := locFullIdele w.val (GeneralLinearGroup.det (atPlace w.val g))
-  -- The inclusion of the circle into `ℂ` is multiplicative.
-  have h_coe (s : Finset P) (f : P → Circle) : ((∏ w ∈ s, f w : Circle) : ℂ) = ∏ w ∈ s, (f w : ℂ) :=
-    map_prod Circle.coeHom f s
   calc localChar P ξ k (atPlaces P g).val.det
     _ = ∏ w : P, (ξ.val (t w) * √(ideleAbs (t w)) ^ k : ℂ) := by
       rw [← GeneralLinearGroup.val_det_apply, localChar, MulChar.ofUnitHom_coe]
@@ -111,7 +110,7 @@ lemma localChar_det (ξ : HeckeChar E) (k : ℤ) (g : Gf E n) :
       -- `locFullIdele`.
       exact .inl rfl
     _ = ξ.val (∏ w, t w) * √(ideleAbs (∏ w, t w)) ^ k := by
-      simp [t, h_coe, Real.sqrt_prod, ideleAbs_locFullIdele, prod_zpow, prod_mul_distrib]
+      simp [t, Circle.coe_prod, Real.sqrt_prod, ideleAbs_locFullIdele, prod_zpow, prod_mul_distrib]
     _ = _ := by rw [detOn_eq_prod, ← P.prod_coe_sort]
 
 /-- Every invertible matrix over the product of the completions at the ramified places
@@ -170,7 +169,7 @@ lemma Rows.exists_reductionGL_eq :
     fun i j ↦ ⟨(M i j).val w, mem_Ô.mp (M i j).property w⟩
   -- The residue of `Mloc w` is the invertible matrix `g` read modulo `w`.
   have h_unit (w : S) : IsUnit (Mloc w) :=
-    isUnit_of_mapMatrix (IsLocalRing.residue _)
+    (Matrix.isUnit_map_iff (IsLocalRing.residue _) _).1
       ⟨g.map (modulusResidue 𝔪 (hS.le w.property)), by
         ext i j
         have h_res : reduceAt w.val (M i j) = IsLocalRing.residue _ (Mloc w i j) := rfl
@@ -189,10 +188,12 @@ lemma Rows.exists_reductionGL_eq :
 conjugates. -/
 def Rows.liftMod : stdLevel E n := (exists_reductionGL_eq g).choose
 
+/-- The chosen lift `liftMod g` reduces modulo `𝔪` to `g`. -/
 @[simp]
 lemma Rows.reductionGL_liftMod : 𝔪.reductionGL (liftMod g) = g :=
   (exists_reductionGL_eq g).choose_spec.right
 
+/-- Reduction modulo `𝔪` from `stdLevel E n` to `GL n 𝔪.ResidueRing` is surjective. -/
 @[simp]
 lemma Rows.reductionGL_surjective : Surjective (𝔪.reductionGL (n := n)) :=
   fun g ↦ ⟨liftMod g, reductionGL_liftMod g⟩
@@ -235,6 +236,10 @@ lemma Modulus.mem_principalLevel_iff (h𝔪 : 𝔪.ideal = span {a}) (k : stdLev
   -- `↓` applies `reduction_eq_zero_iff` before simp splits `reduction (k - 1)` into a difference.
   simpa [principalLevel, h𝔪, reductionGL, stdLevel.map_eq_one, ↓reduction_eq_zero_iff, map_span,
     mem_span_singleton, dvd_def, Subtype.ext_iff, Subgroup.copy] using .rfl
+
+/-- The chosen lift is supported at the places of the modulus and their conjugates. -/
+lemma Rows.liftMod_supportedOn_places : (liftMod g).val ∈ Gf.supportedOn n 𝔪.places :=
+  (exists_reductionGL_eq g).choose_spec.left
 
 /-! ### Tame characters -/
 
@@ -285,21 +290,24 @@ lemma AutChar.HasWeight.apply_det_eq_charOfTamePart {ψ : (w : FinPlace E) → M
 
 namespace Exchange.IsTameFor
 
+variable (h : IsTameFor 𝔪 ν e χ)
+include h
+
 /-- If ν is tame for 𝔪 with weight e and character χ, then ν⁻¹ is so with -e and χ⁻¹. -/
-lemma inv (h : IsTameFor 𝔪 ν e χ) : IsTameFor 𝔪 ν⁻¹ (-e) χ⁻¹ := by
+lemma inv : IsTameFor 𝔪 ν⁻¹ (-e) χ⁻¹ := by
   obtain ⟨h_ne, ψ, hν, h_ram, rfl⟩ := h
   refine ⟨h_ne, ψ⁻¹, hν.inv, by simpa using h_ram, ?_⟩
   ext x
   simp [charOfTamePart_apply, inv_apply_eq_inv, finprod_eq_prod_of_fintype]
 
 /-- Multiplying by a character of weight d with trivial tame part keeps ν tame with the same χ. -/
-lemma mul (h : IsTameFor 𝔪 ν e χ) {μ : AutChar E} {d : InfinitePlace E → ℤ}
-    (hμ : μ.HasWeight d 1) : IsTameFor 𝔪 (ν * μ) (e + d) χ := by
+lemma mul {μ : AutChar E} {d : InfinitePlace E → ℤ} (hμ : μ.HasWeight d 1) :
+    IsTameFor 𝔪 (ν * μ) (e + d) χ := by
   obtain ⟨h_ne, ψ, hν, h_ram, rfl⟩ := h
   exact ⟨h_ne, ψ, by simpa using hν.mul hμ, h_ram, rfl⟩
 
 /-- If ν is tame for 𝔪 with character χ, then ν(det k) = χ(det(k mod 𝔪)) for k in K₀. -/
-lemma apply_det (h : IsTameFor 𝔪 ν e χ) (k : stdLevel E n) :
+lemma apply_det (k : stdLevel E n) :
     ν.val (detFin s k.val) = χ (𝔪.reductionGL k).val.det := by
   obtain ⟨-, ψ, hν, h_ram, rfl⟩ := h
   exact hν.apply_det_eq_charOfTamePart (fun w hw ↦ by simpa [hw] using h_ram w) k

@@ -4,7 +4,7 @@ public import Aesop.BuiltinRules
 public import TauCeti.Analysis.Normed.Ring.Ultra
 public import Lib.General.Algebra.AdicCompletion
 public import Lib.General.NumberTheory.ImaginaryQuadraticField
-import TauCeti.Data.Nat.GCD
+import TauCeti.NumberTheory.ComplexMultiplication.NumbersAtPrime
 import TauCeti.RingTheory.DedekindDomain.AdicValuation.Basic
 import Lib.General.NumberTheory.PadicLimitsValuation
 import Lib.General.NumberTheory.SUnitsAndClassNumber
@@ -62,9 +62,9 @@ noncomputable def piPrime (d p : ℕ) : ℂ := if p = d then .I * √d else p
 /-- The prime norm `primeNorm d p` is a positive power of `p` (in fact `p` or `p ^ 2`). -/
 lemma exists_primeNorm_eq_pow (d p : ℕ) [Fact d.Prime] :
     ∃ e : ℕ, e ≠ 0 ∧ primeNorm d p = p ^ e := by
-  by_cases h : chiK d p = -1
-  · exact ⟨2, two_ne_zero, by simp [primeNorm, h]⟩
-  · exact ⟨1, one_ne_zero, by simp [primeNorm, h]⟩
+  simpa only [primeNorm, chiK_eq_legendreSym, TauCeti.ComplexMultiplication.primeNorm_def,
+    Nat.pos_iff_ne_zero] using
+    TauCeti.ComplexMultiplication.exists_primeNorm_eq_pow (d := d) (p := p)
 
 /-- The prime norm `primeNorm d p` is strictly greater than 1 for any prime `p`. -/
 lemma one_lt_primeNorm (d p : ℕ) [Fact d.Prime] [Fact p.Prime] : 1 < primeNorm d p := by
@@ -73,8 +73,8 @@ lemma one_lt_primeNorm (d p : ℕ) [Fact d.Prime] [Fact p.Prime] : 1 < primeNorm
 /-- For primes `d` and `p`, the prime `p` is coprime to `q_p - 1`, where `q_p = primeNorm d p`. -/
 lemma coprime_primeNorm_sub_one (d p : ℕ) [Fact d.Prime] [Fact p.Prime] :
     p.Coprime (primeNorm d p - 1) := by
-  obtain ⟨e, he, h_eq⟩ := exists_primeNorm_eq_pow d p
-  exact h_eq ▸ Nat.coprime_pow_sub_one (Fact.out : p.Prime).ne_zero he
+  simpa only [primeNorm, chiK_eq_legendreSym, TauCeti.ComplexMultiplication.primeNorm_def] using
+    TauCeti.ComplexMultiplication.coprime_primeNorm_sub_one (d := d) (Fact.out : p.Prime).ne_zero
 
 instance (d p : ℕ) [Fact d.Prime] [Fact p.Prime] : NeZero (primeNorm d p - 1) :=
   ⟨Nat.sub_ne_zero_of_lt (one_lt_primeNorm d p)⟩
@@ -113,6 +113,14 @@ lemma chiK_self (d : ℕ) [Fact d.Prime] : chiK d d = 0 := by
 lemma ne_of_chiK_ne_zero {d p : ℕ} [Fact d.Prime] (hp : chiK d p ≠ 0) : p ≠ d :=
   fun h ↦ hp (by rw [h, chiK_self])
 
+/-- If `p` splits, that is, `chiK d p = 1`, then `p ≠ d`. -/
+lemma ne_of_chiK_eq_one {d p : ℕ} [Fact d.Prime] (h_split : chiK d p = 1) : p ≠ d :=
+  ne_of_chiK_ne_zero (by simp [h_split])
+
+/-- If `p` is inert, that is, `chiK d p = -1`, then `p ≠ d`. -/
+lemma ne_of_chiK_eq_neg_one {d p : ℕ} [Fact d.Prime] (h_inert : chiK d p = -1) : p ≠ d :=
+  ne_of_chiK_ne_zero (by simp [h_inert])
+
 /-- The number `ρ_p = v(π_p) / (q_p - 1)`, where `v(π_p) = piPrimeValuation d p` and
 `q_p = primeNorm d p`. For primes `p` and `d ≡ 7 mod 8` it is `1 / (p - 1)`, `1 / (p² - 1)`,
 `1 / (2 p - 2)` when `p` is split, inert, ramified in `ℚ(√-d)`. -/
@@ -122,14 +130,14 @@ noncomputable def varpiValuation (d p : ℕ) [Fact d.Prime] : ℝ :=
 /-- If `p` splits, that is, `chiK d p = 1`, then `ρ_p = varpiValuation d p` is `1 / (p - 1)`. -/
 lemma varpiValuation_of_split {d p : ℕ} [Fact d.Prime] (h_split : chiK d p = 1) :
     varpiValuation d p = 1 / (p - 1) := by
-  have hd : p ≠ d := ne_of_chiK_ne_zero (by simp [h_split])
+  have hd : p ≠ d := ne_of_chiK_eq_one h_split
   simp [varpiValuation, primeNorm, h_split, piPrimeValuation_of_ne hd]
 
 /-- If `p` is inert, that is, `chiK d p = -1`, then `ρ_p = varpiValuation d p` is
 `1 / (p ^ 2 - 1)`. -/
 lemma varpiValuation_of_inert {d p : ℕ} [Fact d.Prime] (h_inert : chiK d p = -1) :
     varpiValuation d p = 1 / (p ^ 2 - 1) := by
-  have hd : p ≠ d := ne_of_chiK_ne_zero (by simp [h_inert])
+  have hd : p ≠ d := ne_of_chiK_eq_neg_one h_inert
   simp [varpiValuation, primeNorm, h_inert, piPrimeValuation_of_ne hd]
 
 /-- At the ramified prime `d`, the number `ρ_d = varpiValuation d d` is `1 / (2 d - 2)`. -/
@@ -140,12 +148,11 @@ lemma varpiValuation_self (d : ℕ) [Fact d.Prime] : varpiValuation d d = 1 / (2
 lemma varpiValuation_nonneg (d p : ℕ) [Fact p.Prime] [Fact d.Prime] : 0 ≤ varpiValuation d p :=
   div_nonneg (piPrimeValuation_pos d p).le (sub_nonneg.2 (mod_cast (one_lt_primeNorm d p).le))
 
-/-- For primes `d` and `p`, the number `ρ_p = varpiValuation d p` is at most `1 / (p - 1)`. -/
-lemma varpiValuation_le_one_div_sub_one (d p : ℕ) [Fact d.Prime] [Fact p.Prime] :
-    varpiValuation d p ≤ 1 / ((p : ℝ) - 1) := by
-  have h_le : p ≤ primeNorm d p := by grind [Nat.le_self_pow]
-  exact div_le_div₀ zero_le_one (piPrimeValuation_le_one d p)
-    (sub_pos.2 (mod_cast (Fact.out : p.Prime).one_lt)) (sub_le_sub_right (mod_cast h_le) 1)
+private lemma rhoPrime_eq_varpiValuation (d p : ℕ) [Fact d.Prime] :
+    TauCeti.ComplexMultiplication.rhoPrime d p = varpiValuation d p := by
+  rw [TauCeti.ComplexMultiplication.rhoPrime_def,
+    TauCeti.ComplexMultiplication.piPrimeValuation_def, TauCeti.ComplexMultiplication.primeNorm_def]
+  simp [varpiValuation, piPrimeValuation, primeNorm, chiK_eq_legendreSym]
 
 /-- The number `γ_p = 1 / (p - 1) - ρ_p`, where `ρ_p = varpiValuation d p`. For primes `p` and
 `d ≡ 7 mod 8` it is `0`, `p / (p² - 1)`, `1 / (2 p - 2)` when `p` is split, inert, ramified in
@@ -157,30 +164,29 @@ lemma gammaPrime_of_split {d p : ℕ} [Fact d.Prime] (h_split : chiK d p = 1) :
     gammaPrime d p = 0 := by
   rw [gammaPrime, varpiValuation_of_split h_split, sub_self]
 
-/-- If the prime `p` is inert, that is, `chiK d p = (p / d) = -1`, then `γ_p = p / (p² - 1)`. -/
-lemma gammaPrime_of_inert {d p : ℕ} [Fact d.Prime] [Fact p.Prime] (h_inert : chiK d p = -1) :
-    gammaPrime d p = p / (p ^ 2 - 1) := by
-  have hp : (1 : ℝ) < p := mod_cast (Fact.out : p.Prime).one_lt
-  have h_sq : (p : ℝ) ^ 2 - 1 ≠ 0 := by nlinarith
-  grind [gammaPrime, varpiValuation_of_inert h_inert]
+private lemma gammaPrime_eq_tauCeti (d p : ℕ) [Fact d.Prime] :
+    TauCeti.ComplexMultiplication.gammaPrime d p = gammaPrime d p := by
+  rw [TauCeti.ComplexMultiplication.gammaPrime_def, rhoPrime_eq_varpiValuation, gammaPrime]
 
-/-- At the ramified prime `d`, the number `γ_d = gammaPrime d d` is `1 / (2 d - 2)`. -/
-lemma gammaPrime_self (d : ℕ) [Fact d.Prime] : gammaPrime d d = 1 / (2 * d - 2) := by
-  grind [gammaPrime, varpiValuation_self d]
+section GammaPrimeBounds
 
-/-- For primes `d` and `p`, the number `γ_p = gammaPrime d p` is nonnegative. -/
-lemma gammaPrime_nonneg (d p : ℕ) [Fact d.Prime] [Fact p.Prime] : 0 ≤ gammaPrime d p :=
-  sub_nonneg.2 (varpiValuation_le_one_div_sub_one d p)
+variable (d p : ℕ) [Fact d.Prime]
+
+/-- For prime `d`, the number `γ_p = gammaPrime d p` is nonnegative. -/
+lemma gammaPrime_nonneg : 0 ≤ gammaPrime d p :=
+  gammaPrime_eq_tauCeti d p ▸ TauCeti.ComplexMultiplication.gammaPrime_nonneg
 
 /-- For primes `d` and `p`, the number `γ_p = gammaPrime d p` is at most `1 / (p - 1)`. -/
-lemma gammaPrime_le_one_div (d p : ℕ) [Fact d.Prime] [Fact p.Prime] :
+lemma gammaPrime_le_one_div [Fact p.Prime] :
     gammaPrime d p ≤ 1 / ((p : ℝ) - 1) :=
-  sub_le_self _ (varpiValuation_nonneg d p)
+  gammaPrime_eq_tauCeti d p ▸
+    TauCeti.ComplexMultiplication.gammaPrime_le_one_div (Fact.out : p.Prime).ne_zero
 
-/-- For primes `d` and `p`, the number `γ_p = gammaPrime d p` is at most `1`. -/
-lemma gammaPrime_le_one (d p : ℕ) [Fact d.Prime] [Fact p.Prime] : gammaPrime d p ≤ 1 := by
-  have hp : (2 : ℝ) ≤ p := mod_cast (Fact.out : p.Prime).two_le
-  exact (gammaPrime_le_one_div d p).trans (div_le_one_of_le₀ (by linarith) (by linarith))
+/-- For prime `d`, the number `γ_p = gammaPrime d p` is at most `1`. -/
+lemma gammaPrime_le_one : gammaPrime d p ≤ 1 :=
+  gammaPrime_eq_tauCeti d p ▸ TauCeti.ComplexMultiplication.gammaPrime_le_one
+
+end GammaPrimeBounds
 
 /-! ### The sets `I_p°` and `I_p` of exponents -/
 
@@ -216,79 +222,53 @@ noncomputable instance (d p : ℕ) [Fact d.Prime] :
 `chiK d p ≠ 1`. -/
 lemma chiK_ne_one_of_mem_partnerExponents {d p e : ℕ} [Fact d.Prime]
     (he : e ∈ partnerExponents d p) : chiK d p ≠ 1 := by
-  obtain rfl | ⟨h_inert, -⟩ := he <;> simp [↓chiK_self, *]
+  obtain rfl | ⟨_, -⟩ := he <;> simp [↓chiK_self, *]
 
 /-- If `p` does not split, that is, `chiK d p ≠ 1`, then `1` lies in
 `I_p = positivePartnerExponents d p`. -/
 lemma one_mem_positivePartnerExponents {d p : ℕ} [Fact d.Prime] [Fact p.Prime]
     (hp : chiK d p ≠ 1) : 1 ∈ positivePartnerExponents d p := by
-  obtain ⟨hd, -⟩ | ⟨-, h_split | h_inert⟩ := chiK_cases d p <;>
+  obtain ⟨_, -⟩ | ⟨-, _ | _⟩ := chiK_cases d p <;>
     simp_all [mem_positivePartnerExponents, mem_partnerExponents]
 
 /-- If `p` is inert, that is, `chiK d p = -1`, then `I_p° = partnerExponents d p` is the set of
 odd numbers. -/
 lemma partnerExponents_of_inert {d p : ℕ} [Fact d.Prime] (h_inert : chiK d p = -1) :
     partnerExponents d p = {e : ℕ | Odd e} := by
-  simp [partnerExponents, h_inert, ne_of_chiK_ne_zero (d := d) (p := p) (by simp [h_inert])]
+  simp [partnerExponents, h_inert, ne_of_chiK_eq_neg_one h_inert]
 
 /-- If `p` splits, that is, `chiK d p = 1`, then `I_p = positivePartnerExponents d p` is empty. -/
 lemma positivePartnerExponents_of_split {d p : ℕ} [Fact d.Prime] (h_split : chiK d p = 1) :
     positivePartnerExponents d p = ∅ :=
   Set.eq_empty_of_forall_notMem fun _ ⟨_, he⟩ ↦ chiK_ne_one_of_mem_partnerExponents he h_split
 
-/-- For primes `d` and `p`, the number `(1 - χ_K(p) ^ e) / 2` is `v(π_p)` if `e ∈ I_p`, and `0`
-otherwise. Here `χ_K(p) = chiK d p` is the Legendre symbol `(p / d)`,
-`v(π_p) = piPrimeValuation d p` and `I_p = positivePartnerExponents d p`. -/
-lemma one_sub_chiK_pow_div_two (d p e : ℕ) [Fact d.Prime] [Fact p.Prime] :
-    ((1 - chiK d p ^ e) / 2 : ℝ) =
-      if e ∈ positivePartnerExponents d p then piPrimeValuation d p else 0 := by
-  simp only [mem_positivePartnerExponents, mem_partnerExponents, piPrimeValuation]
-  obtain ⟨hd, h_zero⟩ | ⟨hd, h_split | h_inert⟩ := chiK_cases d p
-  · rw [h_zero]
-    cases e <;> simp [hd]
-  · simp [hd, h_split]
-  · obtain he | he := e.even_or_odd
-    · simp [hd, h_inert, he.neg_one_pow, Nat.not_odd_iff_even.2 he]
-    · simp [hd, h_inert, he.neg_one_pow, he, he.pos]
 
-/-- For primes `d` and `p`, the number `γ_p = gammaPrime d p` (defined as
+/-- For a prime `d` and a natural number `p`, the number `γ_p = gammaPrime d p` (defined as
 `1 / (p - 1) - varpiValuation d p`) equals the sum of `v(π_p) p⁻ᵉ` over
 `e ∈ I_p = positivePartnerExponents d p`. Here `v(π_p) = piPrimeValuation d p` is `1/2` if `p = d`
 and `1` otherwise. `I_p` consists of the positive odd numbers if `chiK d p = -1`, of all positive
-numbers if `p = d`, and is empty otherwise (for `d ≡ 7 mod 8`: `p` inert, ramified, split in
-`ℚ(√-d)`). -/
-lemma hasSum_gammaPrime (d p : ℕ) [Fact d.Prime] [Fact p.Prime] :
+numbers if `p = d`, and is empty otherwise (for prime `p` and `d ≡ 7 mod 8`: `p` inert, ramified,
+split in `ℚ(√-d)`). -/
+lemma hasSum_gammaPrime (d p : ℕ) [Fact d.Prime] :
     HasSum
       (fun e : ℕ ↦ if e ∈ positivePartnerExponents d p then piPrimeValuation d p / p ^ e else 0)
       (gammaPrime d p) := by
-  -- With `χ = chiK d p`, the `e`-th term is `(p⁻¹ ^ e - (χ / p) ^ e) / 2`: half the difference
-  -- of two geometric series.
-  have hp : (1 : ℝ) < p := mod_cast (Fact.out : p.Prime).one_lt
-  have h_inv : |(p : ℝ)⁻¹| < 1 := by simp [inv_lt_one_of_one_lt₀ hp]
-  have h_quot : |(chiK d p / p : ℝ)| < 1 := by
-    obtain ⟨-, hχ⟩ | ⟨-, hχ | hχ⟩ := chiK_cases d p <;>
-      simp [hχ, neg_div, inv_lt_one_of_one_lt₀ hp]
-  have h_term (e : ℕ) :
-      (if e ∈ positivePartnerExponents d p then piPrimeValuation d p / p ^ e else 0) =
-        ((p : ℝ)⁻¹ ^ e - (chiK d p / p) ^ e) / 2 := by
-    rw [← zero_div ((p : ℝ) ^ e), ← ite_div, ← one_sub_chiK_pow_div_two, div_pow, inv_pow]
-    ring
-  have h_value : gammaPrime d p = ((1 - (p : ℝ)⁻¹)⁻¹ - (1 - chiK d p / p : ℝ)⁻¹) / 2 := by
-    have h_sq : (p : ℝ) ^ 2 - 1 ≠ 0 := by nlinarith
-    obtain ⟨rfl, h_zero⟩ | ⟨-, h_split | h_inert⟩ := chiK_cases d p
-    · rw [gammaPrime_self, h_zero]
-      grind
-    · simp [gammaPrime_of_split h_split, h_split]
-    · rw [gammaPrime_of_inert h_inert, h_inert]
-      grind
-  simp only [h_term, h_value]
-  exact ((hasSum_geometric_of_abs_lt_one h_inv).sub
-    (hasSum_geometric_of_abs_lt_one h_quot)).div_const 2
+  have h_partners : TauCeti.ComplexMultiplication.positivePartnerExponents d p =
+      positivePartnerExponents d p := by
+    ext e
+    simp [mem_positivePartnerExponents, mem_partnerExponents, chiK_eq_legendreSym, and_comm]
+  -- Pass from the sum over the subtype of positive partners to the indicator on ℕ.
+  have h_sum := (hasSum_subtype_iff_indicator
+    (f := fun e : ℕ ↦ TauCeti.ComplexMultiplication.piPrimeValuation d p / (p : ℝ) ^ e)).1
+    (TauCeti.ComplexMultiplication.hasSum_gammaPrime (d := d) (p := p))
+  rw [h_partners, gammaPrime_eq_tauCeti d p,
+    TauCeti.ComplexMultiplication.piPrimeValuation_def] at h_sum
+  exact h_sum.congr_fun fun e ↦ by simp [Set.indicator, piPrimeValuation]
 
-/-- For primes `d` and `p` and a real number `c`, the sum of `c p⁻ᵉ` over
+/-- For a prime `d`, a natural number `p` and a real number `c`, the sum of `c p⁻ᵉ` over
 `e ∈ I_p = positivePartnerExponents d p` is `c γ_p / v(π_p)`, where `γ_p = gammaPrime d p` and
 `v(π_p) = piPrimeValuation d p`. -/
-lemma hasSum_div_pow_positivePartnerExponents (d p : ℕ) [Fact d.Prime] [Fact p.Prime] (c : ℝ) :
+lemma hasSum_div_pow_positivePartnerExponents (d p : ℕ) [Fact d.Prime] (c : ℝ) :
     HasSum (fun e : ℕ ↦ if e ∈ positivePartnerExponents d p then (c / p ^ e : ℝ) else 0)
       (c * gammaPrime d p / piPrimeValuation d p) := by
   exact (((hasSum_gammaPrime d p).mul_left c).div_const (piPrimeValuation d p)).congr_fun
@@ -326,10 +306,12 @@ lemma piPrime_sq_of_ramified {p : ℕ} [Fact p.Prime] {d : ℕ} [PadicPlace p] (
     ιₚ (piPrime d p) ^ 2 = -(p : ℂ_[p]) := by
   rw [piPrime, ite_eq_left hd, map_I_mul_sqrt_sq, ← hd]
 
+variable (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [PadicPlace p]
+
 /-- Under the embedding `ιₚ : ℂ →+* ℂ_[p]` given by a `PadicPlace p`, the number `π_p` (`√-d` if
 `p = d`, else `p`) has valuation `piPrimeValuation d p`, which is `1 / 2` for `p = d` and `1`
 otherwise. -/
-lemma norm_piPrime (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [PadicPlace p] :
+lemma norm_piPrime :
     ‖ιₚ (piPrime d p)‖ = p ^ (-piPrimeValuation d p) := by
   obtain rfl | hd := eq_or_ne p d
   · have h_norm_sq : ‖ιₚ (piPrime p p)‖ ^ 2 = ((p : ℝ) ^ (-piPrimeValuation p p)) ^ 2 :=
@@ -343,7 +325,7 @@ lemma norm_piPrime (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [Pa
 
 /-- Under the embedding `ιₚ : ℂ →+* ℂ_[p]` given by a `PadicPlace p`, the number `π_p` has
 norm less than `1`. -/
-lemma norm_piPrime_lt_one (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [PadicPlace p] :
+lemma norm_piPrime_lt_one :
     ‖ιₚ (piPrime d p)‖ < 1 := by
   rw [norm_piPrime]
   exact Real.rpow_lt_one_of_one_lt_of_neg (mod_cast (Fact.out : p.Prime).one_lt)
@@ -353,8 +335,7 @@ lemma norm_piPrime_lt_one (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Pri
 one has `v(π_p) = (q_p - 1) ρ_p`. Here `π_p = piPrime d p` is `√-d` if `p = d` and `p` otherwise,
 `q_p = primeNorm d p` is `p ^ 2` if `p` is inert in `ℚ(√-d)` and `p` otherwise, and
 `ρ_p = varpiValuation d p`, for a prime `d ≡ 7 mod 8`. -/
-lemma norm_piPrime_eq_rpow_pow (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime]
-    [PadicPlace p] :
+lemma norm_piPrime_eq_rpow_pow :
     ‖ιₚ (piPrime d p)‖ = ((p : ℝ) ^ (-varpiValuation d p)) ^ (primeNorm d p - 1) := by
   have hq : (1 : ℝ) < primeNorm d p := mod_cast one_lt_primeNorm d p
   have h_exponent :
@@ -365,23 +346,21 @@ lemma norm_piPrime_eq_rpow_pow (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact 
 
 /-- The image `ιₚ π_p` of the number `π_p` in the ring of integers of `ℂ_p`, for the `p`-adic
 place that is given by the instance `PadicPlace p`. -/
-noncomputable def piPrimeInt (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime]
-    [PadicPlace p] : valRingCp p := ⟨ιₚ (piPrime d p), (norm_piPrime_lt_one d).le⟩
+noncomputable def piPrimeInt : valRingCp p := ⟨ιₚ (piPrime d p), (norm_piPrime_lt_one d).le⟩
 
 /-- The image `piPrimeInt d` of `π_p`, viewed in `ℂ_[p]`, is `ιₚ (piPrime d p)`. -/
-lemma coe_piPrimeInt (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [PadicPlace p] :
+lemma coe_piPrimeInt :
     (piPrimeInt d : ℂ_[p]) = ιₚ (piPrime d p) := rfl
 
 /-- The norm of the image `piPrimeInt d` of `π_p` in `valRingCp p` is `p ^ (-v(π_p))`, where
 `v(π_p) = piPrimeValuation d p`. -/
-lemma norm_piPrimeInt (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime] [PadicPlace p] :
+lemma norm_piPrimeInt :
     ‖((piPrimeInt d : valRingCp p) : ℂ_[p])‖ = p ^ (-piPrimeValuation d p) :=
   norm_piPrime d
 
 /-- In `valRingCp p`, the ring of integers of `ℂ_p`, the image `piPrimeInt d` of the number `π_p`
 (`√-d` if `p = d`, and `p` otherwise; the prime `p` is implicit in the notation) divides `p`. -/
-lemma piPrimeInt_dvd_natCast (d : ℕ) {p : ℕ} [PrimeSevenModEight d] [Fact p.Prime]
-    [PadicPlace p] : piPrimeInt d ∣ (p : valRingCp p) := by
+lemma piPrimeInt_dvd_natCast : piPrimeInt d ∣ (p : valRingCp p) := by
   obtain rfl | hd := eq_or_ne p d
   · have h_sq := piPrime_sq_of_ramified (p := p) rfl
     exact ⟨-piPrimeInt p, Subtype.ext (by simp [coe_piPrimeInt, ← sq, h_sq])⟩
@@ -405,24 +384,14 @@ lemma QuadField.star_ne_of_chiK_eq_one {d p : ℕ} [PrimeSevenModEight d] [Fact 
     (hp : chiK d p = 1) (w : FinPlace (QuadField d))
     (hw : (p : 𝓞 (QuadField d)) ∈ w.asIdeal) : star w ≠ w := by
   intro h_star
-  -- The residue field has `p` elements, so `betaK d = (1 + √-d) / 2` is congruent to an integer
-  -- `n`. If `w` is its own conjugate, `star (betaK d)` is congruent to `n` too; their difference
-  -- `sqrtNegDInt d = √-d` is then in `w`, so `p ∣ d`.
-  have h_card : Nat.card (𝓞 (QuadField d) ⧸ w.asIdeal) = p :=
-    Ideal.absNorm_eq_natCard w.asIdeal ▸ (q_eq_iff_chiK_ne_neg_one w hw).2 (by simp [hp])
-  have : Nontrivial (𝓞 (QuadField d) ⧸ w.asIdeal) :=
-    Ideal.Quotient.nontrivial_iff.2 w.isPrime.ne_top
-  obtain ⟨n, hn⟩ :
-      ∃ n : ℤ, n • (1 : 𝓞 (QuadField d) ⧸ w.asIdeal) = Ideal.Quotient.mk w.asIdeal (betaK d) :=
-    mem_zmultiples_of_prime_card h_card one_ne_zero
-  have h_mem : betaK d - n ∈ w.asIdeal := Ideal.Quotient.eq.1 (by rw [← hn, map_intCast, zsmul_one])
-  have h_star_mem : star (betaK d - n) ∈ w.asIdeal := mem_star_place.1 (by rwa [h_star])
+  have hq : w.q = p := (q_eq_iff_chiK_ne_neg_one w hw).2 (by simp [hp])
+  -- Conjugation fixes residues at `w`, so `betaK d - star (betaK d) = √-d` lies in `w`.
+  -- Squaring gives `p ∣ d`.
   have h_sqrt : sqrtNegDInt d ∈ w.asIdeal := by
-    have h_sub : betaK d - n - star (betaK d - n) = sqrtNegDInt d := by simp [star_betaK]; ring
-    simpa only [h_sub] using w.asIdeal.sub_mem h_mem h_star_mem
-  have h_dvd : p ∣ d := (w.natCast_mem_iff_dvd hw).1
+    simpa [star_betaK, sqrtNegDInt, two_mul, sub_sub_eq_add_sub] using
+      w.sub_star_mem_of_prime_norm (hq ▸ Fact.out) h_star (betaK d)
+  exact w.natCast_prime_notMem_of_ne hw (ne_of_chiK_eq_one hp)
     (by simpa only [sqrtNegDInt_sq, neg_mem_iff] using w.asIdeal.pow_mem_of_mem h_sqrt 2 two_pos)
-  exact ne_of_chiK_ne_zero (by simp [hp]) ((Nat.prime_dvd_prime_iff_eq Fact.out Fact.out).1 h_dvd)
 
 /-- Let `d ≡ 7 mod 8` and `p` be primes with Legendre symbol `chiK d p = (p / d) = 1`, and let
 `ιₚ : ℂ →+* ℂ_[p]` be the embedding given by a `p`-adic place. Then there are an exponent `h` and

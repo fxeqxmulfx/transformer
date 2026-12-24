@@ -231,7 +231,7 @@ lemma exists_theta_flipCoords_map_eq_mul
   have h_ratVectors (x : a × n → 𝔸 E)
       (hx : (flipCoords (s := s) hc ht).φ x ∈ (V.hom W).ratVectors) :
       (1 : G E (homSigns s t')) • x ∈ (W.hom V').ratVectors := by
-    obtain ⟨ξ, hξ⟩ := V.mem_ratVectors_hom.1 hx
+    obtain ⟨ξ, _⟩ := V.mem_ratVectors_hom.1 hx
     refine W.mem_ratVectors_hom.2 ⟨V.J⁻¹ * ξᴴ * W.J, ?_⟩
     simp_all [← conjTranspose_map_toAdele, V.map_J_inv, W.map_J, flipCoords_apply,
       conjTranspose_nonsing_inv, Matrix.mul_assoc, -matrixToVec_smul]
@@ -373,11 +373,9 @@ private lemma Modulus.vacTranslate_eq_schrodingerOp_boxIndicator {ι : Type} [Fi
         (fun x : ι → 𝔸f E ↦
           boxIndicator ι 𝔪.places (x + -(↑𝔪.generator⁻¹ : 𝔸f E) • Subtype.val ∘ w))
         X.vacElem := by
-  have h_idem : idem 𝔪.places.conjClosure * idem 𝔪.places = idem 𝔪.places := by
-    grind [idem_mul_self, idem_mul_star, idem_conjClosure_eq_add_star, 𝔪.isConjDisjoint_places]
   rw [vacTranslate, ← isSchwartzBruhat_boxIndicator.schrodingerAct_idem 𝔪.isConjDisjoint_places,
     schrodingerOp_schrodingerAct_boxIndicator 𝔪.isConjDisjoint_places, projOn_vacElem,
-    smul_smul _ (idem _), h_idem]
+    smul_smul _ (idem _), idem_conjClosure_mul_idem]
 
 variable {E : Type} [Field E] [NumberField E] [IsCMField E] (𝔪 : Modulus E) in
 /-- The module of the idele `𝔪.generator` is the inverse of the number N𝔪 of elements of O_E/𝔪. -/
@@ -386,14 +384,38 @@ lemma Modulus.finIdeleAbs_generator :
   -- The idele generates the kernel of the reduction of `Ô E` onto `𝔪.ResidueRing`.
   have h_ker : Ideal.span {(⟨𝔪.generator.val, 𝔪.generator_mem⟩ : Ô E)} =
       RingHom.ker 𝔪.reduction := by
-    ext x
-    rw [RingHom.mem_ker, reduction_eq_zero_iff_generator_inv_mul_mem, Ideal.mem_span_singleton]
-    exact ⟨fun ⟨y, hy⟩ ↦ by simp [hy], fun hx ↦ ⟨⟨_, hx⟩, Subtype.ext (by simp)⟩⟩
+    rw [← 𝔪.isGenerator_generator.map_ideal_eq_span]
+    exact Ideal.ext fun x ↦ (𝔪.reduction_eq_zero_iff (z := x)).symm
   have h_index : genIndex 𝔪.generator.val = card 𝔪.ResidueRing := by
     rw [genIndex_eq_card isOpen_Ô isCompact_Ô 𝔪.generator_mem (Units.isUnit _), h_ker,
       Nat.card_congr (RingHom.quotientKerEquivOfSurjective 𝔪.reduction_surjective).toEquiv,
       Nat.card_eq_fintype_card]
   rw [← h_index, genIndex_eq_inv_finIdeleAbs, inv_inv]
+
+/-- The scalar `ḡ / g` for the generator `g` of `𝔪`, in the finite unitary group of rank `m`. -/
+private noncomputable abbrev Modulus.vacTranslateScalar {E : Type} [Field E] [NumberField E]
+    [IsCMField E] (𝔪 : Modulus E) (m : Type) [Fintype m] [DecidableEq m] : Gf E m :=
+  scalarFin m (divStar (star 𝔪.generator))
+
+/-- Above `𝔪.places`, the determinant of `𝔪.vacTranslateScalar m` is the inverse of
+`𝔪.generator ^ card m`, so its idele norm is `card 𝔪.ResidueRing ^ card m`. -/
+private lemma Modulus.ideleAbs_detOn_vacTranslateScalar {E m : Type} [Field E]
+    [NumberField E] [IsCMField E] [Fintype m] [DecidableEq m] (𝔪 : Modulus E) :
+    ideleAbs (detOn 𝔪.places (𝔪.vacTranslateScalar m).val) =
+      card 𝔪.ResidueRing ^ card m := by
+  have h_det : detOn 𝔪.places (𝔪.vacTranslateScalar m).val *
+      finIdeleIncl (𝔪.generator ^ card m) = 1 := by
+    ext w
+    · simp
+    · have h_ne : 𝔪.generator.val w ≠ 0 := (𝔪.generator.isUnit.map (evalAt w)).ne_zero
+      rw [Units.val_mul, Prod.snd_mul, ← evalAt_apply, map_mul, evalAt_apply, detOn_apply]
+      split_ifs with hw
+      · simp [Modulus.vacTranslateScalar, atPlace, scalarFin, coe_divStar, map_zero, map_mul, h_ne,
+          𝔪.generator_apply_of_notMem (𝔪.not_le_star w hw)]
+      · simp [𝔪.generator_apply_of_notMem hw]
+  rw [eq_inv_of_mul_eq_one_left h_det, map_inv]
+  change (finIdeleAbs (𝔪.generator ^ card m))⁻¹ = _
+  rw [map_pow, finIdeleAbs_generator, inv_pow, inv_inv]
 
 /-- Let u = ḡ / g for the generator g of 𝔪, as a scalar in the finite unitary group of rank m.
 For a space V of rank m with signs −t, a space S of rank n and characters a, b there is one
@@ -403,34 +425,24 @@ point mass at the class of w modulo 𝔪, applied to the vacuum. Here ω_{a,b} i
 pair (V, S), and N𝔪 is the number of elements of O_E/𝔪. -/
 private lemma Modulus.exists_pairWeil_vacTranslate (V : Space E m (-t)) (a b : AutChar E) :
     ∃ C : ℂ, ‖C‖ ^ 2 = card 𝔪.ResidueRing ^ (card m * card n) ∧ ∀ w : n × m → Ô E,
-      pairWeil V S a b ((1, scalarFin m (divStar (star 𝔪.generator))), 1, 1)
+      pairWeil V S a b ((1, 𝔪.vacTranslateScalar m), 1, 1)
           (𝔪.vacTranslate (V.hom S) w) =
         C • (V.hom S).schrodingerOp 𝔪.places (𝔪.liftFn (Pi.single (𝔪.reduction ∘ w) 1))
           (V.hom S).vacElem := by
   classical
   have h_disj : 𝔪.places.IsConjDisjoint := 𝔪.isConjDisjoint_places
-  let u : Gf E m := scalarFin m (divStar (star 𝔪.generator))
+  let u : Gf E m := 𝔪.vacTranslateScalar m
   have hu : u ∈ supportedOn m 𝔪.places := by
-    simp_all [u, atPlace, scalarFin, generator_spec, map_mul, Units.ext_iff, map_zero, coe_divStar]
+    simp_all [u, Modulus.vacTranslateScalar, atPlace, scalarFin, generator_spec, map_mul,
+      Units.ext_iff, map_zero, coe_divStar]
   -- `C` is the factor in `pairWeil_schrodingerOp_of_mem_supportedOn`. Above `𝔪` the determinant of
   -- `u` is `g⁻¹ ^ m`, of module `N𝔪 ^ m`.
   let C : ℂ := (a.spaceChar (card m)).val (detOn 𝔪.places (1 : Gf E n).val) /
       (b.spaceChar (card n)).val (detOn 𝔪.places u.val) *
     √(ideleAbs (detOn 𝔪.places u.val)) ^ card n /
     √(ideleAbs (detOn 𝔪.places (1 : Gf E n).val)) ^ card m
-  have h_det : detOn 𝔪.places u.val * finIdeleIncl (𝔪.generator ^ card m) = 1 := by
-    ext w
-    · simp
-    · have h_ne : 𝔪.generator.val w ≠ 0 := (𝔪.generator.isUnit.map (evalAt w)).ne_zero
-      rw [Units.val_mul, Prod.snd_mul, ← evalAt_apply, map_mul, evalAt_apply, detOn_apply]
-      split_ifs with hw
-      · simp [u, atPlace, scalarFin, coe_divStar, map_zero, map_mul, h_ne,
-          𝔪.generator_apply_of_notMem (𝔪.not_le_star w hw)]
-      · simp [𝔪.generator_apply_of_notMem hw]
-  have h_abs : ideleAbs (detOn 𝔪.places u.val) = card 𝔪.ResidueRing ^ card m := by
-    rw [eq_inv_of_mul_eq_one_left h_det, map_inv]
-    change (finIdeleAbs (𝔪.generator ^ card m))⁻¹ = _
-    rw [map_pow, finIdeleAbs_generator, inv_pow, inv_inv]
+  have h_abs : ideleAbs (detOn 𝔪.places u.val) = card 𝔪.ResidueRing ^ card m :=
+    𝔪.ideleAbs_detOn_vacTranslateScalar
   have h_norm : ‖C‖ ^ 2 = card 𝔪.ResidueRing ^ (card m * card n) := by
     simp [C, h_abs, Circle.norm_coe, ← pow_mul, mul_comm _ 2, pow_mul _ 2]
   simp only [vacTranslate_eq_schrodingerOp_boxIndicator]
@@ -443,10 +455,13 @@ private lemma Modulus.exists_pairWeil_vacTranslate (V : Space E m (-t)) (a b : A
   -- (x − w) / 𝔪.generator being integral above 𝔪, and `generator_spec` matches the two conditions.
   rw [𝔪.liftFn_single]
   ext
-  simp [u, boxIndicator, mem_integralBox, mem_Ô, vecToMatrix, scalarFin, idem_apply, coe_divStar,
-    matrixToVec]
+  simp [u, Modulus.vacTranslateScalar, boxIndicator, mem_integralBox, mem_Ô, vecToMatrix, scalarFin,
+    idem_apply, coe_divStar, matrixToVec]
   congr! 6
-  grind [generator_spec]
+  split_ifs with hw
+  · rw [𝔪.generator_apply_of_notMem (𝔪.not_le_star _ hw), map_one]
+    ring
+  · rfl
 
 /-- Let c be a unit of Ô such that −c satisfies c̄c = −1 (the form in which the flip takes it), V a
 space of rank m with signs −t, and v an integral n × m matrix. The flip φ = `New.flipCoords` for
@@ -470,12 +485,115 @@ private lemma Modulus.flipCoords_map_vacTranslate {c : (Ô E)ˣ}
       (flipCoords (s := s) hc_neg (neg_neg t).symm).finEquiv
         (star (idem 𝔪.places • (↑𝔪.generator⁻¹ : 𝔸f E) • Subtype.val ∘ y)) := by
     simp [y, flipCoords, starCoordEquiv, funext_iff, matrixToVec]
-    grind
+    intro i j
+    linear_combination (-(idem 𝔪.places * ((↑𝔪.generator⁻¹ : 𝔸f E) * (v i j : 𝔸f E)))) * hc
   rw [vacTranslate, h_vec, ← apply_finVec, map_rho, map_vacElem, ← projOn_vacElem (S := 𝔪.places),
     ← 𝔪.schrodingerOp_char_eq_translate_projOn, projOn_vacElem]
   congr with x
   simp [y, vecToMatrix, trace, Matrix.mul_apply, dotProduct, sum_prod_type, mul_left_comm (x _),
     ← Finset.mul_sum, matrixToVec]
+
+/-- If `pairWeil V S a b ((1, u), 1, 1)` carries each vacuum translate `𝔪.vacTranslate (V.hom S) w`
+to `C` times the Schrödinger operator of the indicator at `𝔪.reduction ∘ w` applied to the vacuum,
+where `u = 𝔪.vacTranslateScalar m`, then `C` times `modKernel V S a b 𝔪` of the matrix indicator at
+the reduction of `v` evaluated at `(g, h)` equals `pairTheta V S a b` of the integrated vacuum
+translate by `matrixToVec v` evaluated at `(g * (1, u), h)`. -/
+private lemma Modulus.mul_modKernel_single_eq_pairTheta_vacTranslate
+    (V : Space E m (-t)) (a b : AutChar E) {C : ℂ}
+    (hC : ∀ w : n × m → Ô E,
+      pairWeil V S a b ((1, 𝔪.vacTranslateScalar m), 1, 1) (𝔪.vacTranslate (V.hom S) w) =
+        C • (V.hom S).schrodingerOp 𝔪.places (𝔪.liftFn (Pi.single (𝔪.reduction ∘ w) 1))
+          (V.hom S).vacElem)
+    (P : MvPolynomial (InfinitePlace E × n × m) ℂ) (g : G E (-t)) (h : G E s)
+    (v : Matrix n m (Ô E)) :
+    C * modKernel V S a b 𝔪 (Pi.single (fun i j ↦ 𝔪.reduction (v i j)) 1) P g h =
+      pairTheta V S a b
+        (integrated _ (Fock.polyVector _ P) (𝔪.vacTranslate (V.hom S) (matrixToVec v)))
+        (g * (1, 𝔪.vacTranslateScalar m), h) := by
+  classical
+  -- Identify the matrix indicator in vector coordinates before applying linearity.
+  let v₀ : Matrix n m 𝔪.ResidueRing := fun i j ↦ 𝔪.reduction (v i j)
+  have h_indicator : Pi.single v₀ (1 : ℂ) ∘ vecToMatrix =
+      Pi.single (𝔪.reduction ∘ matrixToVec v) 1 :=
+    Pi.single_comp_equiv (.curry ..) v₀ 1
+  let theta (f : (n × m → 𝔪.ResidueRing) → ℂ) :=
+    pairTheta V S a b
+      (integrated _ (Fock.polyVector _ P)
+        ((V.hom S).schrodingerOp 𝔪.places (𝔪.liftFn f) (V.hom S).vacElem))
+      (g, h)
+  change C * theta (Pi.single v₀ 1 ∘ vecToMatrix) = _
+  rw [h_indicator]
+  dsimp only [theta]
+  rw [← smul_eq_mul C]
+  nth_rw 1 [pairTheta]
+  rw [← map_smul, ← map_smul, ← map_smul, ← hC, ← pairWeil_integrated_fin, ← pairTheta,
+    ← pairTheta_mul, Prod.mk_mul_mk, show h * (1, 1) = h from mul_one h]
+
+/-- Let `E` be a CM field with Weil data (with finite idele `α`), let `𝔪` be a modulus of `E`, and
+let `S`, `T` be hermitian spaces of index types `n`, `m` with signs `s`, `t`. Let `c` be a unit of
+`Ô E` such that `-c` satisfies `star (-c) * (-c) = -1` (hypothesis `hc_neg`), let `V` be a space of
+index type `m` with signs `-t`, let `a`, `b` be characters in `AutChar E`, and let `C`, `z : ℂ`.
+Suppose `hC` states that for every integral vector `w : n × m → Ô E`,
+`pairWeil V S a b ((1, u), 1, 1)` carries `𝔪.vacTranslate (V.hom S) w` to `C` times the Schrödinger
+operator of `𝔪.liftFn (Pi.single (𝔪.reduction ∘ w) 1)` applied to `(V.hom S).vacElem`, where
+`u = scalarFin m (divStar (star 𝔪.generator))`. Suppose `h_flip` states that for every datum
+`f : 𝒮 (V.hom S)` and points `g : G E (-t)`, `h : G E s`, `g' : G E t` with
+`g'.adeleMatrix = l.adeleMatrix * g.adeleMatrix` for `l = (1, scalarFin m (divStar (star α)))`,
+`pairTheta S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m)` of the flipped datum
+`(flipCoords hc_neg (neg_neg t).symm).map f` at `(h, g')` equals `z` times `pairTheta V S a b f` at
+`(g, h)`. Then for every polynomial `P`, points `g : G E t` and `h : G E s`, and class matrix
+`v : Matrix n m 𝔪.ResidueRing`, `z * C * modKernel V S a b 𝔪 (Pi.single v 1) P (G.neg g) h` equals
+`modKernel S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m) 𝔪` of the additive character
+`fun ρ ↦ ψ (ρ * v).trace` (with `ψ = 𝔪.primAddChar.mulShift (𝔪.reduction (-star c))` and
+`ρ : Matrix m n 𝔪.ResidueRing`) and `flipPoly t s P`, evaluated at `(h, g * (1, 𝔪.flipScalar m))`.
+-/
+private lemma Modulus.modKernel_flip_single {c : (Ô E)ˣ}
+    (hc_neg : star ((-c : (Ô E)ˣ) : 𝔸f E) * ((-c : (Ô E)ˣ) : 𝔸f E) = -1)
+    (V : Space E m (-t)) (a b : AutChar E) {C z : ℂ}
+    (hC : ∀ w : n × m → Ô E,
+      pairWeil V S a b ((1, scalarFin m (divStar (star 𝔪.generator))), 1, 1)
+          (𝔪.vacTranslate (V.hom S) w) =
+        C • (V.hom S).schrodingerOp 𝔪.places (𝔪.liftFn (Pi.single (𝔪.reduction ∘ w) 1))
+          (V.hom S).vacElem)
+    (h_flip : ∀ (f : 𝒮 (V.hom S)) (g : G E (-t)) (h : G E s) (g' : G E t),
+      g'.adeleMatrix =
+        G.adeleMatrix ((1, scalarFin m (divStar (star α))) : G E t) * g.adeleMatrix →
+      pairTheta S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m)
+          ((flipCoords (s := s) hc_neg (neg_neg t).symm).map f) (h, g') =
+        z * pairTheta V S a b f (g, h))
+    (P : MvPolynomial (InfinitePlace E × n × m) ℂ) (g : G E t) (h : G E s)
+    (v : Matrix n m 𝔪.ResidueRing) :
+    z * C * modKernel V S a b 𝔪 (Pi.single v 1) P (.neg g) h =
+      modKernel S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m) 𝔪
+        (fun ρ ↦ 𝔪.primAddChar.mulShift (𝔪.reduction (-star c)) (ρ * v).trace)
+        (flipPoly t s P) h (g * (1, 𝔪.flipScalar m)) := by
+  classical
+  -- The scalar `u` carries a translate of the vacuum to `C` times the datum of `Pi.single v 1`;
+  -- `h_flip` flips the kernel of that translate, and the flipped translate is the datum of the
+  -- character `ρ ↦ ψ (tr (ρ v))`.
+  let u : Gf E m := 𝔪.vacTranslateScalar m
+  let l : G E t := (1, scalarFin m (divStar (star α)))
+  obtain ⟨v, rfl⟩ := 𝔪.reduction_surjective.comp_left.comp_left v
+  have h_mat : (g * (1, 𝔪.flipScalar m)).adeleMatrix = l.adeleMatrix *
+    (G.neg g * (1, u)).adeleMatrix := by
+    -- `-map_mul` keeps the image of a product whole, in the form that `ring` closes.
+    simp [l, u, vacTranslateScalar, flipScalar, -map_mul, smul_smul, adeleMatrix_scalarFin,
+      coe_divStar]
+    congr 2
+    ring
+  -- Move `(1, u)` from the datum into the group argument (`hC`, `pairTheta_mul`), then flip.
+  calc
+    _ = z * pairTheta V S a b
+          (integrated _ (Fock.polyVector _ P) (𝔪.vacTranslate (V.hom S) (matrixToVec v)))
+          (G.neg g * (1, u), h) := by
+      rw [mul_assoc]
+      exact congrArg (z * ·)
+        (𝔪.mul_modKernel_single_eq_pairTheta_vacTranslate S V a b hC P (.neg g) h v)
+    _ = _ := by
+      refine (h_flip _ (G.neg g * (1, u)) h (g * (1, 𝔪.flipScalar m)) h_mat).symm.trans ?_
+      rw [map_integrated, realMap_flipCoords_polyVector,
+        𝔪.flipCoords_map_vacTranslate S T hc_neg V v]
+      rfl
 
 /-- Flip of a pair. Let c be a unit of Ô with c̄c = −1, T a space of rank m, V a space with the
 opposite signs whose point is (1, c) times that of T (hypothesis `hV`), and S a space of rank n.
@@ -498,18 +616,15 @@ lemma Modulus.exists_modKernel_flip (c : (Ô E)ˣ) (hc : star (c : 𝔸f E) * c 
           C * modKernel S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m) 𝔪
             (matrixFourier (𝔪.primAddChar.mulShift (𝔪.reduction (-star c))) D) (flipPoly t s P) h
             (g * (1, 𝔪.flipScalar m)) := by
-  classical
-  -- By linearity take for `D` the indicator of one class `v`. The scalar `u` carries a translate
-  -- of the vacuum to `C` times the datum of `D`; `exists_pairTheta_flip` flips the kernel of that
-  -- translate, and the flipped translate is the datum of the character `ρ ↦ ψ (tr (ρ v))`.
-  let u : Gf E m := scalarFin m (divStar (star 𝔪.generator))
+  -- By linearity take for `D` the indicator of one class `v` (`modKernel_flip_single`).
   obtain ⟨C, hC_norm, hC⟩ := 𝔪.exists_pairWeil_vacTranslate S V a b
   -- The scalar `l = ᾱ / α` links the points of `T` and `V` as the flip requires.
   let l : G E t := (1, scalarFin m (divStar (star α)))
   have h_point : (T.x : Matrix m m (𝔸 E)) * l.adeleMatrix = star (flipIdele (-c) 1 : 𝔸 E) •
     V.x := by
     simp [l, ← hV, val_flipIdele, smul_smul, Prod.star_def, adeleMatrix_scalarFin, coe_divStar]
-    grind
+    congr 2
+    linear_combination (star ((α : (𝔸f E)ˣ) : 𝔸f E) * ↑(α : (𝔸f E)ˣ)⁻¹) * hc
   have hc_neg : star ((-c : (Ô E)ˣ) : 𝔸f E) * ((-c : (Ô E)ˣ) : 𝔸f E) = -1 := by simpa using hc
   -- `exists_pairTheta_flip`: a number `z` of modulus one relates the theta function of `(V, S)` at
   -- `(g, h)` to that of `(S, T)` at `(h, l g)`, for the datum moved by `flipCoords`.
@@ -521,40 +636,8 @@ lemma Modulus.exists_modKernel_flip (c : (Ô E)ˣ) (hc : star (c : 𝔸f E) * c 
   have h_single (v : Matrix n m 𝔪.ResidueRing) :
       z * C * modKernel V S a b 𝔪 (Pi.single v 1) P (.neg g) h =
         modKernel S T (b⁻¹ * upsilonU1 ^ card n) (a⁻¹ * upsilonU1 ^ card m) 𝔪
-          (fun ρ ↦ ψ (ρ * v).trace) (flipPoly t s P) h (g * (1, 𝔪.flipScalar m)) := by
-    obtain ⟨v, rfl⟩ := 𝔪.reduction_surjective.comp_left.comp_left v
-    have h_mat : (g * (1, 𝔪.flipScalar m)).adeleMatrix = l.adeleMatrix *
-      (G.neg g * (1, u)).adeleMatrix := by
-      -- `-map_mul` keeps the image of a product whole, in the form that `grind` matches.
-      simp [l, u, flipScalar, -map_mul, smul_smul, adeleMatrix_scalarFin, coe_divStar]
-      grind
-    -- Move `(1, u)` from the datum into the group argument (`hC`, `pairTheta_mul`), then flip.
-    calc
-      _ = z * pairTheta V S a b
-            (integrated _ (Fock.polyVector _ P) (𝔪.vacTranslate (V.hom S) (matrixToVec v)))
-            (G.neg g * (1, u), h) := by
-        -- Identify the matrix indicator in vector coordinates before applying linearity.
-        let v₀ : Matrix n m 𝔪.ResidueRing := Matrix.of fun i j ↦ 𝔪.reduction (v i j)
-        have h_indicator : Pi.single v₀ (1 : ℂ) ∘ vecToMatrix =
-            Pi.single (𝔪.reduction ∘ matrixToVec v) 1 :=
-          Pi.single_comp_equiv (.curry ..) v₀ 1
-        let theta (f : (n × m → 𝔪.ResidueRing) → ℂ) :=
-          pairTheta V S a b
-            (integrated _ (Fock.polyVector _ P)
-              ((V.hom S).schrodingerOp 𝔪.places (𝔪.liftFn f) (V.hom S).vacElem))
-            (G.neg g, h)
-        change z * C * theta (Pi.single v₀ 1 ∘ vecToMatrix) = _
-        rw [h_indicator]
-        dsimp only [theta]
-        rw [mul_assoc, ← smul_eq_mul C]
-        nth_rw 1 [pairTheta]
-        rw [← map_smul, ← map_smul, ← map_smul, ← hC, ← pairWeil_integrated_fin, ← pairTheta,
-          ← pairTheta_mul, Prod.mk_mul_mk, show h * (1, 1) = h from mul_one h]
-      _ = _ := by
-        refine (h_flip a _ (G.neg g * (1, u)) h (g * (1, 𝔪.flipScalar m)) h_mat).symm.trans ?_
-        rw [map_integrated, realMap_flipCoords_polyVector,
-          𝔪.flipCoords_map_vacTranslate S T hc_neg V v]
-        rfl
+          (fun ρ ↦ ψ (ρ * v).trace) (flipPoly t s P) h (g * (1, 𝔪.flipScalar m)) :=
+    𝔪.modKernel_flip_single S T hc_neg V a b hC (h_flip a) P g h v
   -- Expand `D` in indicators of classes; both kernels are linear in their datum.
   have h_ft : matrixFourier ψ D = ∑ v, D v • fun ρ ↦ ψ (ρ * v).trace := (Finset.sum_fn ..).symm
   have hzC_ne : z * C ≠ 0 := fun h0 ↦ by simp [h0] at h_norm
@@ -593,10 +676,9 @@ lemma Exchange.exists_conj_modKernel_eq_swap (a b : AutChar E) :
       (fun v ↦ conj (D (𝔪.normNegOne⁻¹ • v))) = matrixFourier 𝔪.primAddChar fun v ↦ conj (D v) := by
     ext ρ
     apply sum_equiv (MulAction.toPerm 𝔪.normNegOne⁻¹)
-    simp only [Units.coe_star, AddChar.mulShift_apply, MulAction.toPerm_apply, Matrix.mul_smul,
-      trace_smul, mul_eq_mul_left_iff, map_eq_zero]
+    simp only [MulAction.toPerm_apply, Matrix.mul_smul, trace_smul]
     -- Termwise the characters agree: `𝔪.normNegOne⁻¹` is the class of `-star normNegOne`.
-    exact fun v ↦ Or.inl rfl
+    exact fun _ ↦ rfl
   rw [h_neg a b 𝔪, h_flip, h_ft, mul_assoc]
   simp [inv_mul_cancel_comm]
 

@@ -12,6 +12,7 @@ import Lib.GaloisRep.Pseudocharacter.SemisimpleRepresentations
 import Lib.PadicHodge.Characters
 import Lib.PadicHodge.Crystalline.HodgeTateJumps
 import Lib.PadicHodge.Crystalline.Regularity
+import TauCeti.RingTheory.Norm.Embeddings
 
 /-!
 # Base change of U(1) and Hecke characters, their L-functions and parallel twists
@@ -136,13 +137,12 @@ lemma atUniformizer_star (hψ_w : ψ w = 1) (hψ_star : ψ (star w) = 1) :
     ν.baseChange.atUniformizer (star w) = (ν.baseChange.atUniformizer w)⁻¹ := by
   have h_unr : CharUnramifiedAt ν.baseChange.finPart (star w) :=
     h.charUnramifiedAt hψ_star (by rwa [star_star])
-  -- Conjugation inverts `x / x̄`, so it inverts the value of the base change.
-  have h_div (x : (𝔸f E)ˣ) :
-      divStar (.map (.inr (NumberField.InfinitePlace E → ℂ) (𝔸f E)) (star x) : (𝔸 E)ˣ) =
-        (divStar (.map (.inr (NumberField.InfinitePlace E → ℂ) (𝔸f E)) x))⁻¹ :=
-    Subtype.ext (Prod.ext (star_mul_star _ _) (star_mul' _ _)).symm
+  have h_incl (x : (𝔸f E)ˣ) : finIdeleIncl (star x) = star (finIdeleIncl x) :=
+    Units.ext (Prod.ext (star_one _).symm rfl)
   have h_star (x : (𝔸f E)ˣ) : ν.baseChange.finPart (star x) = (ν.baseChange.finPart x)⁻¹ := by
-    simp [HeckeChar.finPart, baseChange_apply_coe_toFun, h_div, Units.ext_iff]
+    change Circle.toUnits (ν.baseChange.val (finIdeleIncl (star x))) = _
+    rw [h_incl, ν.baseChange_star, map_inv]
+    rfl
   -- The conjugate of the uniformiser at `w` is a uniformiser at `star w`, where `ν.baseChange` is
   -- unramified.
   simpa [star_locIdele, h_unr.apply_locIdele_eq_zpow (.map _ _), HeckeChar.atUniformizer,
@@ -204,6 +204,16 @@ def toAlgebraic : AlgHeckeChar E :=
       congr 1
       simp +arith)
 
+omit hψ_w hψ_star in
+/-- At a chosen uniformiser, the algebraic Hecke character of `ν` has the base-change value
+times the inverse `k`-th power of the splitting character and the `(k - 2 * j)`-th power of
+`√q_w`. -/
+lemma heckeCoeff_toAlgebraic (v : FinPlace E) :
+    heckeCoeff (h.toAlgebraic k j).val.fst ∅ v =
+      ν.baseChange.atUniformizer v * (υ.atUniformizer v ^ k)⁻¹ *
+        (√v.q : ℂ) ^ (k - 2 * j) := by
+  simp [HeckeChar.atUniformizer, heckeCoeff, toAlgebraic]
+
 /-- The algebraic character made from `ν` is unramified at `w` if the tame part of `ν` is trivial at
 `w` and at `w̄` (the section hypotheses `hψ_w`, `hψ_star`). -/
 lemma charUnramifiedAt_toAlgebraic : CharUnramifiedAt (h.toAlgebraic k j).val.fst w := by
@@ -234,22 +244,22 @@ variable {E K₀ : Type _}
 open Polynomial GaloisRep Units Fintype Period
 
 /-- For the norm from `E` to `K₀`: `∏ s, s (N x) ^ n s = ∏ σ, σ x ^ n (σ|K₀)`, the products running
-over the complex embeddings of `K₀` and of `E`. -/
-lemma prod_norm_zpow [Algebra K₀ E] (x : E) (n : (K₀ →+* ℂ) → ℤ) :
-    ∏ s : K₀ →+* ℂ, s (Algebra.norm K₀ x) ^ n s =
-      ∏ σ : E →+* ℂ, σ x ^ n (σ.comp (algebraMap K₀ E)) := by
+over the embeddings of `K₀` and of `E` into an algebraically closed field `L` of characteristic
+zero. -/
+lemma prod_norm_zpow {L : Type*} [Field L] [CharZero L] [IsAlgClosed L] [Algebra K₀ E] (x : E)
+    (n : (K₀ →+* L) → ℤ) :
+    ∏ s : K₀ →+* L, s (Algebra.norm K₀ x) ^ n s =
+      ∏ σ : E →+* L, σ x ^ n (σ.comp (algebraMap K₀ E)) := by
   classical
   -- Group the `σ` by their restriction `s`; the norm is the product over the `σ` that extend `s`.
-  rw [← prod_fiberwise fun σ : E →+* ℂ ↦ σ.comp (algebraMap K₀ E)]
+  rw [← prod_fiberwise fun σ : E →+* L ↦ σ.comp (algebraMap K₀ E)]
   refine Finset.prod_congr rfl fun s _ ↦ ?_
-  let s_algebra : Algebra K₀ ℂ := s.toAlgebra
-  let extensions : {σ : E →+* ℂ // σ.comp (algebraMap K₀ E) = s} ≃ (E →ₐ[K₀] ℂ) :=
-    { toFun σ := ⟨σ.val, RingHom.congr_fun σ.prop⟩
-      invFun τ := ⟨τ, τ.comp_algebraMap⟩ }
-  rw [show s (Algebra.norm K₀ x) = ∏ τ : E →ₐ[K₀] ℂ, τ x from Algebra.norm_eq_prod_embeddings ..,
-    ← Finset.prod_zpow]
-  exact (prod_equiv extensions _ (fun τ ↦ τ x ^ n s)
-    fun σ ↦ congrArg (fun t ↦ σ.val x ^ n t) σ.prop).symm
+  have h_norm : s (Algebra.norm K₀ x) =
+      ∏ σ : {σ : E →+* L // σ.comp (algebraMap K₀ E) = s}, σ.val x := by
+    rw [s.apply_norm_eq_finprod_comp_algebraMap_eq x, ← finprod_subtype_eq_finprod_cond,
+      finprod_eq_prod_of_fintype]
+  rw [h_norm, ← Finset.prod_zpow]
+  exact Finset.prod_congr rfl fun σ _ ↦ by rw [σ.prop]
 
 /-- Base change `ω ∘ N` to `E` of an algebraic Hecke character `ω` of `K₀`; its exponent at an
 embedding `σ` of `E` is that of `ω` at `σ|K₀`. -/
@@ -268,6 +278,7 @@ noncomputable def AlgHeckeChar.baseChange [Algebra K₀ E] (ω : AlgHeckeChar K�
       _ = ∏ s : K₀ →+* ℂ, s (Algebra.norm K₀ x.val) ^ (-ω.val.2.toAdd s) := ω.property.2 _
       _ = _ := prod_norm_zpow x.val _
 
+/-- The `ℓ`-adic cyclotomic character on `Gal(Ω/E)` valued in `(PadicAlgCl ℓ)ˣ` is continuous. -/
 @[fun_prop]
 lemma Selmer.continuous_cyclotomicCharIn :
   Continuous (cyclotomicCharIn (Γ := Gal(Ω/E)) (PadicAlgCl ℓ) Ω ℓ) :=

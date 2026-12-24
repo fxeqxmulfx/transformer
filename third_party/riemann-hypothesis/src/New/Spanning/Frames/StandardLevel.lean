@@ -3,6 +3,7 @@ module
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.CategoryTheory.Countable
 public import Mathlib.Topology.Algebra.ProperConstSMul -- shake: keep (needed public by an exposed definition)
+import TauCeti.LinearAlgebra.Matrix.DotProduct
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
 public import Lib.DiscreteSeries.Bruhat.QuadricBlocks
@@ -50,6 +51,8 @@ Notions from other files:
   natural number s, with values in [0, ∞].
 * `New.Floors.HyperbolicBasis`: A basis of the middle block made of a first hyperbolic pair, `m`
   more pairs and an orthonormal part indexed by `ι`.
+* `New.Shape.Form.IsDualToTop`: A vector `u` is dual to z if pairing with `u` reads the coordinate
+  at z and this coordinate of `u` is zero. The Eichler maps `topEichler` are built along such a `u`.
 * `New.Shape.Form.besselU`, `New.Shape.Form.besselH`: The block upper unitriangular isometries, and
   the isometries that fix all basis vectors outside X₀.
 
@@ -103,7 +106,7 @@ lemma form_vectorOfLastEntry (hN : π * star ↑π = N) :
   constructor
   · calc star e ⬝ᵥ J *ᵥ e
       _ = star v ⬝ᵥ (𝔰.middleGram N).splitGram *ᵥ v := by
-        rw [h_pair, ← star_mulVec_dotProduct, h_coord]
+        rw [h_pair, ← Matrix.star_mulVec_dotProduct, h_coord]
       _ = star x ⬝ᵥ x - star s * (N * s) := by
         simp [v, splitGram, middleGram, mulVec, dotProduct, Matrix.one_apply, sub_eq_add_neg]
       _ = star x ⬝ᵥ x - (π * star π)⁻¹.val * t * star t := by
@@ -124,8 +127,11 @@ end TailVector
 /-! ### The lattice datum of integral vectors -/
 
 variable {ι : Type} {𝔰 : Shape} [Fintype ι] [DecidableEq ι] {m : ℕ}
-  {A : Type} [SemilocalField A] [StarRing A] [P : IntegralPlace A]
-  {T : 𝔰.Form A} [IsHermitianUnit T.splitGram] {g : Aˣ} (F : PlaceData ι T m)
+  {A : Type} [SemilocalField A] [StarRing A] [P : IntegralPlace A] {T : 𝔰.Form A} {g : Aˣ}
+
+section
+
+variable [IsHermitianUnit T.splitGram] (F : PlaceData ι T m)
 
 /-- The principal congruence subgroup K(g) of the place datum `F`: the integral isometries congruent
 to 1 modulo the unit `g = F.levelUnit`. -/
@@ -176,10 +182,9 @@ structure IntegralPlace.IsLatticeData : Prop where
       F.measureH F.boxSet = 1 ∧
       F.closePairs = P.congruentPairs 𝔰 F.levelUnit ∧
       F.positions = {y⁻¹ * u * y | (y : T.G) (u ∈ T.besselU)} * F.congruenceSubgroup
-  /-- There is a vector `u` such that pairing with `u` reads the coordinate at the last frame vector
-  z, and this coordinate of `u` is zero; so `u` is isotropic with h(u, z) = 1. -/
-  exists_isotropic : ∃ u : 𝔰.BesselIndex → A,
-    star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1 ∧ u (𝔰.besselFrame 𝔰.top) = 0
+  /-- There is a vector `u` dual to the last frame vector z; such a `u` is isotropic with
+  h(u, z) = 1. -/
+  exists_isotropic : ∃ u : 𝔰.BesselIndex → A, T.IsDualToTop u
 
 /-- A lattice datum with `m + 1` further hyperbolic pairs is large if its ranks satisfy the bounds
 of `zeta_le_and_le_card`, the character of the place is trivial on traces, and the unitary group is
@@ -198,7 +203,8 @@ class IntegralPlace.IsLargeLatticeData (F : PlaceData ι T (m + 1)) :
   /-- The unitary group is unimodular: some left Haar measure is right invariant. -/
   unimodular : ∃ ν : Measure T.G, ν.IsHaarMeasure ∧ ν.IsMulRightInvariant
 
-omit [IsHermitianUnit T.splitGram] in
+end
+
 /-- Let `T.G` be the unitary group of the form with middle block `T` over the finite place `A`, and
 K = `unitaryLevel integers 1 T.splitGram` its subgroup of isometries over the ring of integers.
 Let H = `T.besselH` be the fixer of the basis vectors outside `𝔰.κ`, and 𝖴 = `T.besselU` the group
@@ -251,63 +257,60 @@ lemma IntegralPlace.exists_isIntMatrix_hyperbolicBasis {N : A} (hN : N ∈ P.int
     (hN_star : star N = N) (hm : 𝔰.k = Fintype.card ι + 2 * m + 1) :
     ∃ B : HyperbolicBasis ι (latticeMiddleGram 𝔰 N) m,
       IsIntMatrix P.integers B.basisMatrix ∧ B.basisMatrix (inr ()) = Pi.single (inl 1) 1 := by
-  -- `E` makes the plane of `𝔰.k₀` and z hyperbolic, turns `2 * m` orthonormal vectors into `m`
-  -- hyperbolic pairs by means of `c` with `star c * c = -1`, and keeps the others.
-  obtain ⟨c, hc, hc_norm⟩ : ∃ c ∈ P.integers, star c * c = -1 := P.isAdelic.exists_norm_neg_one
+  -- Split the distinguished plane separately from the orthonormal complement.
   let f : SplitIndex m ι ≃ {i : 𝔰.κ // 𝔰.k₀ ≠ i} := equivOfCardEq (by simp +arith [hm])
-  let C : Matrix (SplitIndex m ι) (SplitIndex m ι) A :=
-    fromBlocks 1 (fromCols 0 (P.element • 1)) (fromRows 0 (c • 1))
-      (fromBlocks 1 0 0 ((-star P.element * c) • 1))
+  obtain ⟨C, hC, hC_int⟩ := P.exists_integral_hyperbolicBlock (Fin m) ι
+  let coords : Fin 2 ⊕ SplitIndex m ι → 𝔰.MiddleIndex :=
+    ![inl 𝔰.k₀, inr ()] ⊕ᵥ fun i ↦ inl (f i)
   let E : Matrix 𝔰.MiddleIndex (Fin 2 ⊕ SplitIndex m ι) A :=
-    inclMatrix A (![inl 𝔰.k₀, inr ()] ⊕ᵥ fun i ↦ inl (f i)) *
-      fromBlocks !![-1, -N * P.element; 0, 1] 0 0 C
+    inclMatrix A coords * fromBlocks !![-1, -N * P.element; 0, 1] 0 0 C
   have E_int : IsIntMatrix P.integers E :=
-    .mul (by simp [IsIntMatrix, inclMatrix, Matrix.one_apply, ite_mem]) (by
-      simp [C, hc, hN, IsIntMatrix, data_normalised, mul_mem, Matrix.one_apply, ite_mem,
-        IsStarStable.star_mem])
+    .mul (fun i j ↦ IsIntMatrix.one i (coords j)) (by
+      rintro (i | i) (j | j)
+      · fin_cases i <;> fin_cases j <;> simp [hN, mul_mem, P.element_mem]
+      · simp
+      · simp
+      · exact hC_int i j)
   have E_form : Eᴴ * latticeMiddleGram 𝔰 N * E = planeSumGram (hyperbolicGram (Fin m) 1) := by
     have h_ne (i : SplitIndex m ι) : (f i : 𝔰.κ) ≠ 𝔰.k₀ := (f i).prop.symm
     have h_trace : P.element + star P.element = 1 := P.element_add_star
-    rw [gram_mul, conjTranspose_inclMatrix_mul_mul_inclMatrix]
-    -- each entry reduces to `hc_norm`, `h_trace` or `hN_star`
-    simp [← Matrix.ext_iff, Matrix.mul_apply, C, latticeMiddleGram, diagonal, h_ne,
-      Subtype.val_inj, fromBlocks_conjTranspose, conjTranspose_fromRows_eq_fromCols_conjTranspose,
-      conjTranspose_fromCols_eq_fromRows_conjTranspose, Matrix.one_apply]
+    have h_mid : (latticeMiddleGram 𝔰 N).submatrix coords coords =
+        fromBlocks !![0, -1; -1, -N] 0 0 1 := by
+      simp [← Matrix.ext_iff, Matrix.submatrix_apply, coords, latticeMiddleGram, diagonal, h_ne,
+        Subtype.val_inj, Matrix.one_apply]
+    rw [gram_mul, conjTranspose_inclMatrix_mul_mul_inclMatrix, h_mid]
+    simp [fromBlocks_conjTranspose, fromBlocks_multiply, hC, planeSumGram, hN_star,
+      ← Matrix.ext_iff, Matrix.mul_apply]
     grind
   obtain ⟨V, hV, hV_eq⟩ : ∃ V ∈ intGL 𝔰.MiddleIndex P.integers, V.val = latticeMiddleGram 𝔰 N :=
     (isUnimodular_latticeMiddleGram 𝔰 ⟨hN, hN_star⟩).2
   have h_det : P.modulus (latticeMiddleGram 𝔰 N).det = 1 := by rw [← hV_eq, modulus_det_eq_one hV]
   refine ⟨⟨E, E_form, by lia, h_det⟩, E_int, ?_⟩
-  simp [E, funext_iff, Matrix.mul_apply, inclMatrix, Matrix.one_apply]
+  simp [E, coords, funext_iff, Matrix.mul_apply, inclMatrix, Matrix.one_apply]
 
-omit [IsHermitianUnit T.splitGram] in
 /-- If a hyperbolic basis of the middle block is integral, so is the basis of each floor. -/
 lemma IntegralPlace.isIntMatrix_floorBasis {B : HyperbolicBasis ι T m}
     (hB : IsIntMatrix P.integers B.basisMatrix) (b : Fin 𝔰.n) :
       IsIntMatrix P.integers (B.floorBasis b) := by
   refine .mul (.mul ?_ ?_) ?_
-  · simp [IsIntMatrix, inclMatrix, Matrix.one_apply, ite_mem]
+  · exact fun i _ ↦ IsIntMatrix.one i _
   · simp [IsIntMatrix, hB _, diagonal, ite_mem]
-  · simp [IsIntMatrix, inclMatrix, Matrix.one_apply, ite_mem]
+  · exact fun i _ ↦ IsIntMatrix.one i _
 
-omit [IsHermitianUnit T.splitGram] in
 /-- A combination of the columns of `B.floorBasis b`, the basis of the space of the floor `b`,
 vanishes at every basis index whose floor (`floorOf`) is below `b`. -/
 lemma HyperbolicBasis.floorBasis_mulVec_eq_zero (B : HyperbolicBasis ι T m) {b : Fin 𝔰.n}
     (v : Fin 2 ⊕ FloorPairs b m ⊕ ι ⊕ FloorPairs b m → A) {i : 𝔰.BesselIndex}
     (hi : floorOf i < b) : (B.floorBasis b *ᵥ v) i = 0 := by
-  have hb : (b : ℕ) < 𝔰.ϱ + 1 := b.is_lt
-  -- the columns of `floorBasis b` involve only basis indices of floor at least `b`
+  -- Each column index has floor at least b, including z at floor ϱ and X₀ at ϱ + 1.
   simp only [floorBasis, ← mulVec_mulVec]
   refine sum_eq_zero fun j _ ↦ mul_eq_zero_of_left (one_apply_ne ?_) _
   rintro rfl
-  rcases j with (j | j) | ⟨j, hj⟩ | ⟨j, hj⟩
-  · -- an index of X₀ has floor `ϱ + 1`
-    exact absurd (hi.trans hb) (lt_irrefl (𝔰.ϱ + 1))
-  · -- the index of z has floor `ϱ`
-    exact absurd hb (Nat.not_lt.2 hi)
-  · exact absurd hi (Nat.not_lt.2 hj)
-  · exact absurd hi (Nat.not_lt.2 hj)
+  apply hi.not_ge
+  rcases j with (_ | _) | j | j
+  · exact b.is_lt.le
+  · exact b.is_le
+  all_goals exact j.property
 
 omit [DecidableEq ι] in
 /-- An integral form `J` takes values in `P.integers` on integral vectors. -/
@@ -322,8 +325,7 @@ omit [DecidableEq ι] in
 lemma IntegralPlace.isIntMatrix_vecMulVec_star_vecMul {J : Matrix ι ι A}
     (hJ : IsIntMatrix P.integers J) {v w : ι → A} (hv : v ∈ intVectors P.integers ι)
     (hw : w ∈ intVectors P.integers ι) : IsIntMatrix P.integers (vecMulVec v (star w ᵥ* J)) :=
-  fun i j ↦ mul_mem (hv i)
-    (sum_mem fun k _ ↦ mul_mem (isAdelic.toIsStarStable.star_mem (hw k)) (hJ k j))
+  fun i j ↦ mul_mem (hv i) (hJ.vecMul (fun k ↦ isAdelic.toIsStarStable.star_mem (hw k)) j)
 
 omit [DecidableEq ι] in
 /-- The flat chart `flatChart J β` of the quadric `h(v, v) = δ⁻¹ β` in a hyperbolic plane plus an
@@ -348,19 +350,18 @@ lemma IntegralPlace.flatChart_mem_intVectors {J : Matrix ι ι A} (hJ : IsIntMat
     · exact ht
   · exact hw i
 
+variable [IsHermitianUnit T.splitGram]
 
-/-- Let `T.splitGram` be unimodular over `P.integers`. Let `u` be an integral vector with
-`star u ᵥ* T.splitGram` equal to the dual of the last frame vector z, and with z-coordinate `0`. Let
-`e` be integral with z-coordinate `r`, a unit of `P.integers`. Then the scaled Eichler map along `u`
-attached to `e` lies in `unitaryLevel P.integers 1 T.splitGram`, the group of integral
-isometries. -/
+/-- Let `T.splitGram` be unimodular over `P.integers`. Let `u` be an integral vector dual to the
+last frame vector z, and let `e` be integral with z-coordinate `r`, a unit of `P.integers`. Then the
+scaled Eichler map along `u` attached to `e` lies in `unitaryLevel P.integers 1 T.splitGram`, the
+group of integral isometries. -/
 lemma IntegralPlace.topEichler_mem_unitaryLevel_one (hT : IsUnimodular P.integers T.splitGram)
     {u : 𝔰.BesselIndex → A} (hu : u ∈ intVectors P.integers 𝔰.BesselIndex)
-    (hu_dual : star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1)
-    (hu_last : u (𝔰.besselFrame 𝔰.top) = 0) {e : 𝔰.BesselIndex → A}
+    (hu_dual : T.IsDualToTop u) {e : 𝔰.BesselIndex → A}
     (he : e ∈ intVectors P.integers 𝔰.BesselIndex) {r : Aˣ} (hr_inv : r⁻¹.val ∈ P.integers)
     (he_last : e 𝔰.z = r) :
-    topEichler hu_dual hu_last e ∈ unitaryLevel P.integers 1 T.splitGram := by
+    topEichler hu_dual e ∈ unitaryLevel P.integers 1 T.splitGram := by
   -- The map is `1 + r⁻¹ (r u h(v, ·) - (v + s u) h(u, ·))` with `r⁻¹`, `v` and `s` integral.
   let z : 𝔰.BesselIndex → A := Pi.single (𝔰.besselFrame 𝔰.top) 1
   let s : A := star (e - z) ⬝ᵥ T.splitGram *ᵥ e -
@@ -387,16 +388,78 @@ lemma IntegralPlace.topEichler_mem_unitaryLevel_one (hT : IsUnimodular P.integer
   rw [h_last]
   exact h_int
 
-/-- Let the form be unimodular, let `u` be an integral isotropic vector dual to the last frame
-vector z, and let `B` be an integral hyperbolic basis in which the z-coordinate is the coefficient
-at the second vector of the first pair. Then there is a measure `θ` on the group of the top floor
+/-- Chart parametrising points of the top-floor quadric through `z` in the basis `B`. -/
+private noncomputable def IntegralPlace.topFloorChart (B : HyperbolicBasis ι T m)
+    (p : (A × (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m → A)) × skewAdjoint A) :
+    𝔰.BesselIndex → A :=
+  B.floorBasis 𝔰.top *ᵥ
+    flatChart (hyperbolicGram (FloorPairs 𝔰.top m) 1)
+      (P.skewUnitMul (T.splitGram (𝔰.besselFrame 𝔰.top) (𝔰.besselFrame 𝔰.top))) p
+
+/-- The top-floor Eichler map attached to the quadric chart `P.topFloorChart B`. -/
+private noncomputable def IntegralPlace.topFloorEichler {u : 𝔰.BesselIndex → A}
+    (hu_dual : T.IsDualToTop u) (B : HyperbolicBasis ι T m)
+    (p : (A × (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m → A)) × skewAdjoint A) : T.G :=
+  topEichler hu_dual (P.topFloorChart B p)
+
+/-- The `z`-coordinate of `P.topFloorChart B ((t, w), a)` is `t` when `B.basisMatrix (inr ())` is
+the standard basis vector at `inl 1`. -/
+private lemma IntegralPlace.topFloorChart_apply_z {B : HyperbolicBasis ι T m}
+    (hB_last : B.basisMatrix (inr ()) = Pi.single (inl 1) 1) (t : A) (w) (a : skewAdjoint A) :
+    P.topFloorChart B ((t, w), a) 𝔰.z = t := by
+  simp [topFloorChart, Matrix.mul_apply, mulVec, dotProduct, HyperbolicBasis.floorBasis,
+    inclMatrix, flatChart, Matrix.one_apply, hB_last]
+
+/-- When the first chart coordinate `t` is a unit, `orbitPoint 𝔰.top` sends
+`P.topFloorEichler hu_dual B ((t, w), a)` back to `P.topFloorChart B ((t, w), a)`. -/
+private lemma IntegralPlace.orbitPoint_topFloorEichler {u : 𝔰.BesselIndex → A}
+    (hu_dual : T.IsDualToTop u) {B : HyperbolicBasis ι T m}
+    (hB_last : B.basisMatrix (inr ()) = Pi.single (inl 1) 1) (t : A) (w) (a : skewAdjoint A)
+    (ht : IsUnit t) :
+    orbitPoint 𝔰.top (P.topFloorEichler hu_dual B ((t, w), a)) =
+      P.topFloorChart B ((t, w), a) := by
+  have hJ : (hyperbolicGram (FloorPairs 𝔰.top m) (1 : Matrix ι ι A))ᴴ =
+      hyperbolicGram (FloorPairs 𝔰.top m) 1 := by
+    simp [conjTranspose_hyperbolicGram]
+  refine orbitPoint_topEichler hu_dual ?_
+    (by simpa [P.topFloorChart_apply_z hB_last])
+  rw [topFloorChart, Matrix.star_mulVec_dotProduct, mulVec_mulVec, mulVec_mulVec, B.gram_floorBasis,
+    form_flatChart hJ ht]
+  simp
+
+/-- Integral chart parameters whose first coordinate is a unit of `P.integers` map under
+`P.topFloorEichler` into the group of integral isometries `unitaryLevel P.integers 1 T.splitGram`.
+-/
+private lemma IntegralPlace.topFloorEichler_mapsTo_unitaryLevel
+    (hT : IsUnimodular P.integers T.splitGram)
+    {u : 𝔰.BesselIndex → A} (hu : u ∈ intVectors P.integers 𝔰.BesselIndex)
+    (hu_dual : T.IsDualToTop u) {B : HyperbolicBasis ι T m}
+    (hB : IsIntMatrix P.integers B.basisMatrix)
+    (hB_last : B.basisMatrix (inr ()) = Pi.single (inl 1) 1) :
+    (intUnits ×ˢ SetLike.coe (intVectors P.integers _)) ×ˢ
+        {a : skewAdjoint A | a.val ∈ P.integers} ⊆
+      P.topFloorEichler hu_dual B ⁻¹' unitaryLevel P.integers 1 T.splitGram := by
+  rintro ⟨⟨_, w⟩, a⟩ ⟨⟨⟨ht, t, ht_inv, rfl⟩, hw⟩, ha⟩
+  have hJ : IsIntMatrix P.integers (hyperbolicGram (FloorPairs 𝔰.top m) (1 : Matrix ι ι A)) := by
+    simp [IsIntMatrix, Matrix.one_apply, ite_mem]
+  obtain ⟨-, h_skew, -⟩ := data_normalised (A := A)
+  have hβ : (P.skewUnitMul (T.splitGram (𝔰.besselFrame 𝔰.top) (𝔰.besselFrame 𝔰.top)) : A) ∈
+      P.integers :=
+    mul_mem h_skew (hT.isIntMatrix _ _)
+  have φ_int : P.topFloorChart B ((t, w), a) ∈ intVectors P.integers 𝔰.BesselIndex :=
+    (isIntMatrix_floorBasis hB _).mulVec (flatChart_mem_intVectors hJ hβ ha ht ht_inv hw)
+  exact topEichler_mem_unitaryLevel_one hT hu hu_dual φ_int ht_inv
+    (P.topFloorChart_apply_z hB_last t w a)
+
+/-- Let the form be unimodular, let `u` be an integral vector dual to the last frame vector z,
+and let `B` be an integral hyperbolic basis in which the z-coordinate is the coefficient at the
+second vector of the first pair. Then there is a measure `θ` on the group of the top floor
 (`T.floorGroup 𝔰.ϱ`) that `orbitPoint`, the map `σ ↦ σ⁻¹ z`, carries to the measure
 `B.floorQuadricMeasure` of the top quadric, and that gives the group of integral isometries mass at
 least the volume of `P.intUnits`, the set of units of the ring of integers. -/
 lemma IntegralPlace.exists_measure_floorGroup_top (hT : IsUnimodular P.integers T.splitGram)
     {u : 𝔰.BesselIndex → A} (hu : u ∈ intVectors P.integers 𝔰.BesselIndex)
-    (hu_dual : star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1)
-    (hu_last : u (𝔰.besselFrame 𝔰.top) = 0) {B : HyperbolicBasis ι T m}
+    (hu_dual : T.IsDualToTop u) {B : HyperbolicBasis ι T m}
     (hB : IsIntMatrix P.integers B.basisMatrix)
     (hB_last : B.basisMatrix (inr ()) = Pi.single (inl 1) 1) :
     ∃ θ : Measure T.G,
@@ -406,48 +469,22 @@ lemma IntegralPlace.exists_measure_floorGroup_top (hT : IsUnimodular P.integers 
       volume P.intUnits ≤ θ (unitaryLevel P.integers 1 T.splitGram) := by
   -- `θ` is the image of the chart measure under the Eichler maps `Φ p` attached to the points
   -- `φ p` of the quadric through z
-  let J : Matrix (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m)
-      (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m) A := hyperbolicGram (FloorPairs 𝔰.top m) 1
-  let β : skewAdjoint A :=
-    P.skewUnitMul (T.splitGram (𝔰.besselFrame 𝔰.top) (𝔰.besselFrame 𝔰.top))
-  let φ (p : (A × (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m → A)) × skewAdjoint A) :
-      𝔰.BesselIndex → A := B.floorBasis 𝔰.top *ᵥ flatChart J β p
-  let Φ (p : (A × (FloorPairs 𝔰.top m ⊕ ι ⊕ FloorPairs 𝔰.top m → A)) × skewAdjoint A) : T.G :=
-    topEichler hu_dual hu_last (φ p)
-  have φ_last (t : A) (w) (a : skewAdjoint A) : φ ((t, w), a) 𝔰.z = t := by
-    simp [φ, Matrix.mul_apply, mulVec, dotProduct, HyperbolicBasis.floorBasis, inclMatrix,
-      flatChart, Matrix.one_apply, hB_last]
-  have Φ_meas : Measurable Φ := (measurable_topEichler hu_dual hu_last).comp (by fun_prop)
-  have Φ_orbit (t : A) (w) (a : skewAdjoint A) (ht : IsUnit t) :
-      orbitPoint 𝔰.top (Φ ((t, w), a)) = φ ((t, w), a) := by
-    have hJ : Jᴴ = J := by
-      simp [J, fromBlocks_conjTranspose, conjTranspose_fromRows_eq_fromCols_conjTranspose,
-        conjTranspose_fromCols_eq_fromRows_conjTranspose]
-    refine orbitPoint_topEichler hu_dual hu_last ?_ (by simpa [φ_last])
-    rw [star_mulVec_dotProduct, mulVec_mulVec, mulVec_mulVec, B.gram_floorBasis,
-      form_flatChart hJ ht]
-    simp [β]
-  -- integral parameters whose first coordinate is a unit of `integers` give integral isometries
-  have Φ_box : (intUnits ×ˢ SetLike.coe (intVectors P.integers _)) ×ˢ
-      {a : skewAdjoint A | a.val ∈ P.integers} ⊆ Φ ⁻¹' unitaryLevel P.integers 1 T.splitGram := by
-    rintro ⟨⟨_, w⟩, a⟩ ⟨⟨⟨ht, t, ht_inv, rfl⟩, hw⟩, ha⟩
-    have hJ : IsIntMatrix P.integers J := by simp [J, IsIntMatrix, Matrix.one_apply, ite_mem]
-    obtain ⟨-, h_skew, -⟩ := data_normalised (A := A)
-    have hβ : (β : A) ∈ P.integers := mul_mem h_skew (hT.isIntMatrix _ _)
-    have φ_int : φ ((t, w), a) ∈ intVectors P.integers 𝔰.BesselIndex :=
-      (isIntMatrix_floorBasis hB _).mulVec (flatChart_mem_intVectors hJ hβ ha ht ht_inv hw)
-    exact topEichler_mem_unitaryLevel_one hT hu hu_dual hu_last φ_int ht_inv (φ_last t w a)
+  let φ := P.topFloorChart B
+  let Φ := P.topFloorEichler hu_dual B
+  have φ_meas : Measurable φ := by unfold φ topFloorChart; fun_prop
+  have Φ_meas : Measurable Φ := (measurable_topEichler hu_dual).comp φ_meas
   refine ⟨(volume.prod P.skewMeasure).map Φ, inferInstance, ?_, ?_, ?_⟩
   · refine (ae_map_iff Φ_meas.aemeasurable measurableSet_floorGroup).2 (.of_forall fun p ↦ ?_)
-    exact topEichler_mem_floorGroup hu_dual hu_last fun i hi ↦ B.floorBasis_mulVec_eq_zero _ hi
+    exact topEichler_mem_floorGroup hu_dual fun i hi ↦ B.floorBasis_mulVec_eq_zero _ hi
   · have h_chart : B.floorQuadricMeasure 𝔰.top = (volume.prod P.skewMeasure).map φ :=
       Measure.map_map (by fun_prop) (by fun_prop)
     rw [Measure.map_map (by fun_prop) Φ_meas, h_chart]
     -- the first coordinate is almost always a unit
     refine map_congr ?_
     filter_upwards [quasiMeasurePreserving_fst.ae (quasiMeasurePreserving_fst.ae ae_isUnit)]
-      with ⟨⟨t, w⟩, a⟩ ht using Φ_orbit t w a ht
-  · grw [← le_map_apply Φ_meas.aemeasurable, ← Φ_box]
+      with ⟨⟨t, w⟩, a⟩ ht using P.orbitPoint_topFloorEichler hu_dual hB_last t w a ht
+  · grw [← le_map_apply Φ_meas.aemeasurable,
+      ← P.topFloorEichler_mapsTo_unitaryLevel hT hu hu_dual hB hB_last]
     simp [volume_eq_prod, isOpen_isCompact_volume_intVectors, data_normalised]
 
 
@@ -463,15 +500,14 @@ theorem IntegralPlace.exists_isLatticeData {N : A}
   let K : Subgroup T.G := unitaryLevel integers 1 T.splitGram
   have h_unimod : IsUnimodular integers T.splitGram :=
     (isUnimodular_latticeMiddleGram 𝔰 hN).splitGram
-  -- pairing with `x` reads the coordinate at z
+  -- pairing with `x` reads the coordinate at z, and this coordinate of `x` is zero
   let x : 𝔰.BesselIndex → A := Pi.single (𝔰.indexX₀ 𝔰.k₀) (-1)
   have hx : x ∈ intVectors integers 𝔰.BesselIndex := fun i ↦ by simp [x, Pi.single_apply, ite_mem]
-  have hx_dual : star x ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1 := by
-    simp [x, T, splitGram, latticeMiddleGram, diagonal, funext_iff]
-  have hx_last : x (𝔰.besselFrame 𝔰.top) = 0 := by simp [x]
+  have hx_dual : T.IsDualToTop x :=
+    ⟨by simp [x, T, splitGram, latticeMiddleGram, diagonal, funext_iff], by simp [x]⟩
   obtain ⟨B, hB, hB_last⟩ := exists_isIntMatrix_hyperbolicBasis hN.1 hN.2 hm
   obtain ⟨θ, _, θ_mem, θ_map, θ_box⟩ :=
-    exists_measure_floorGroup_top h_unimod hx hx_dual hx_last hB hB_last
+    exists_measure_floorGroup_top h_unimod hx hx_dual hB hB_last
   obtain ⟨η, _, η_box, η_spec⟩ := exists_right_invariant_measure_besselH (T := T)
   let F : PlaceData ι T m :=
     { B with
@@ -490,7 +526,7 @@ theorem IntegralPlace.exists_isLatticeData {N : A}
       isCompact_boxSet_and_measurableSet_positions :=
                                             ⟨unitaryLevel_open_compact.2,
                                               unitaryLevel_open_compact.1.mul_left.measurableSet⟩ }
-  exact ⟨F, ⟨⟨h_unimod, hB, hg⟩, ⟨θ_box, rfl, η_box, rfl, rfl⟩, x, hx_dual, hx_last⟩, rfl⟩
+  exact ⟨F, ⟨⟨h_unimod, hB, hg⟩, ⟨θ_box, rfl, η_box, rfl, rfl⟩, x, hx_dual⟩, rfl⟩
 
 /-! ### Large lattice data: gauges and masses -/
 
@@ -554,8 +590,7 @@ include h in
 theorem star_dotProduct_splitGram_mulVec_mem {v w : 𝔰.BesselIndex → A}
     (hv : v ∈ intVectors integers 𝔰.BesselIndex) (hw : w ∈ intVectors integers 𝔰.BesselIndex) :
     star v ⬝ᵥ T.splitGram *ᵥ w ∈ integers :=
-  sum_mem fun i _ ↦ mul_mem (isAdelic.toIsStarStable.star_mem (hv i))
-    (h.isUnimodular_splitGram.isIntMatrix.mulVec hw i)
+  star_dotProduct_mulVec_mem_integers h.isUnimodular_splitGram.isIntMatrix hv hw
 
 include h in
 /-- The quadrics of a block. The place datum has m + 1 further hyperbolic pairs, so a block has rank
@@ -582,21 +617,12 @@ lemma mem_of_mem_productDifferences {c : A} (hc : c ∈ F.productDifferences) : 
   obtain ⟨hz_int, hz_cong⟩ := hz
   obtain ⟨hz'_int, hz'_cong⟩ := hz'
   obtain ⟨-, -, hg, -⟩ := h.integral_data
-  -- Write `z.1 - z.2 = g • b` and `z'.1 - z'.2 = g • d` with `b` and `d` integral.
-  let b : 𝔰.BesselIndex → A := F.levelUnit⁻¹.val • (z.1 - z.2)
-  let d : 𝔰.BesselIndex → A := F.levelUnit⁻¹.val • (z'.1 - z'.2)
-  have h_gap : F.levelUnit⁻¹ * (star z.1 ⬝ᵥ T.splitGram *ᵥ z'.1 - star z.2 ⬝ᵥ T.splitGram *ᵥ z'.2) =
-      star z.1 ⬝ᵥ T.splitGram *ᵥ d + star b ⬝ᵥ T.splitGram *ᵥ z'.1 -
-        F.levelUnit * star b ⬝ᵥ T.splitGram *ᵥ d := by
-    have h_star : star F.levelUnit⁻¹.val = F.levelUnit⁻¹.val := by
-      simp [← inverse_star_unit, F.star_levelUnit]
-    simp only [b, d, mulVec_sub, mulVec_smul, star_smul, star_sub, h_star, smul_sub,
-      dotProduct_sub, sub_dotProduct, dotProduct_smul, smul_dotProduct, smul_eq_mul]
-    grind [F.levelUnit.mul_inv]
-  rw [h_gap]
-  exact sub_mem (add_mem (h.star_dotProduct_splitGram_mulVec_mem hz_int hz'_cong)
-    (h.star_dotProduct_splitGram_mulVec_mem hz_cong hz'_int))
-    (mul_mem hg (h.star_dotProduct_splitGram_mulVec_mem hz_cong hz'_cong))
+  -- The second vector is the first minus an integral multiple of their scaled difference.
+  have hz₂ : z.2 ∈ intVectors P.integers 𝔰.BesselIndex := fun k ↦ by
+    simpa [← mul_assoc] using sub_mem (hz_int k) (mul_mem hg (hz_cong k))
+  rw [star_dotProduct_mulVec_sub_eq F.star_levelUnit, Units.inv_mul_cancel_left]
+  exact add_mem (h.star_dotProduct_splitGram_mulVec_mem hz_cong hz'_int)
+    (h.star_dotProduct_splitGram_mulVec_mem hz₂ hz'_cong)
 
 /-- Let `F` be a large lattice datum, `x` an integral isometry, and `z = y⁻¹ u y k` with `u` in
 `T.besselU` and `k` in `F.congruenceSubgroup`. Let `v` have `ϱ` rows, and let `σ` split
@@ -619,7 +645,7 @@ lemma exists_intGL_mulVec_mem_commonVectors {x y u k : T.G}
     (.trans .inl σ.toEmbedding)
   let Y : Matrix F.FreeIndex (Fin d) A := V.val.submatrix id (σ ∘ inr)
   have h_zero (a : Fin 𝔰.ϱ ⊕ Fin 𝔰.ϱ ⊕ Fin 𝔰.ϱ) (j : Fin d) : (C * Y) a j = 0 :=
-    h_clear a (σ (inr j)) (by simp)
+    h_clear a (σ (inr j)) (fun ⟨x, hx⟩ ↦ Sum.inl_ne_inr (σ.injective hx))
   have h_orth : v * Y = 0 := ext fun a ↦ h_zero (inl a)
   -- `u⁻¹` fixes the columns of `N Y`: off the first rows it is the identity except in the last
   -- columns (`apply_inr_of_mem_besselU`), and these meet the last rows of `N Y`, which vanish
@@ -636,12 +662,21 @@ lemma exists_intGL_mulVec_mem_commonVectors {x y u k : T.G}
   have h_act : (x * (y⁻¹ * u * y * k))⁻¹.val.val * (F.orthonormalPart * Y) = k⁻¹.val.val * W := by
     rw [Matrix.mul_assoc, Matrix.sub_mul, Matrix.one_mul, sub_eq_zero] at h_fix
     calc
-      _ = (k⁻¹ * y⁻¹).val.val * (u⁻¹.val.val * (N * Y)) := by simp [N, Matrix.mul_assoc]
+      _ = (k⁻¹ * y⁻¹).val.val * (u⁻¹.val.val * (N * Y)) := by
+        simp only [N, _root_.mul_inv_rev, inv_inv, Subgroup.coe_mul, InvMemClass.coe_inv,
+          Units.val_mul, Matrix.mul_assoc]
       _ = (k⁻¹ * y⁻¹).val.val * (N * Y) := by rw [h_fix]
-      _ = k⁻¹.val.val * W := by simp [N, W, Matrix.mul_assoc]
+      _ = k⁻¹.val.val * W := by
+        simp only [N, W, Subgroup.coe_mul, InvMemClass.coe_inv, Units.val_mul, Matrix.mul_assoc]
+        rw [← Matrix.mul_assoc _ y.val.val, ← Units.val_mul, inv_mul_cancel, Units.val_one,
+          Matrix.one_mul]
+  have h_orth_int : IsIntMatrix integers F.orthonormalPart := by
+    rintro (i | (i | i)) j
+    · exact zero_mem _
+    · exact h.isIntMatrix_basisMatrix i (inr (inr (inl (F.freeIndex j))))
+    · exact zero_mem _
   have h_int : IsIntMatrix integers W :=
-    (inv_mem hx).1.isIntMatrix.mul (by simp [Matrix.mul_apply, h.isIntMatrix_basisMatrix _, Y,
-      hV.isIntMatrix _, IsIntMatrix, mul_mem, sum_mem])
+    (inv_mem hx).1.isIntMatrix.mul (h_orth_int.mul fun i j ↦ hV.isIntMatrix i (σ (inr j)))
   have h_cong : IsIntMatrix integers (F.levelUnit⁻¹.val • (W - k⁻¹.val.val * W)) := by
     simpa [← smul_neg, Matrix.sub_mul, Units.smul_def] using ((inv_mem hk).2.mul h_int).neg
   refine ⟨V, hV, fun t ht ↦ ⟨?_, ?_⟩⟩
@@ -664,7 +699,7 @@ lemma exists_isCommonBound {α : Aˣ} (hα : α.val ∈ integers) {S : Size T}
       F.IsCommonBound S (2 / P.modulus α) (F.commonVectors x z v) φ := by
   -- Take for φ(u) the content index of `Yᴴ u`, where the integral combinations of the columns of
   -- `Y` are common vectors.
-  obtain ⟨-, hm, h_card⟩ := h.zeta_le_and_le_card
+  obtain ⟨-, hm, _⟩ := h.zeta_le_and_le_card
   simp only [h.volume_le_and_boxSet_closePairs_positions_eq] at hx hz
   obtain ⟨_, ⟨y, n, hn, rfl⟩, k, hk, rfl⟩ := Set.mem_mul.1 hz
   let σ : SplitIndex 𝔰.ϱ (Fin 𝔰.ϱ) ⊕ Fin (F.volumeExponent + (m + 5)) ≃ F.FreeIndex :=
@@ -713,17 +748,13 @@ a number `x` has size `j` if `α ^ j * x` is integral, and the field `loss` is `
 def gauge (α : Aˣ := 1) (hα : α.val ∈ integers := by simp)
     (sα : star α.val = α := by simp [*] <;> ring) :
     Gauge F where
-  ofSize j := {x : A | α ^ j * x ∈ integers}
+  toSize := Size.ofGramSize (TauCeti.GramSize.ofSubring integers
+    (fun _ hx ↦ isAdelic.toIsStarStable.star_mem hx) α.val hα sα
+    (fun i j ↦ mul_mem hα (h.integral_data.1.isIntMatrix i j))
+    (fun i j ↦ mul_mem hα (h.integral_data.1.isUnit_det_and_isIntMatrix_inv.2 i j)))
+    (fun j ↦ {x : A | α ^ j * x ∈ integers})
+    (funext fun _ ↦ Set.ext fun _ ↦ TauCeti.GramSize.mem_ofSubring_ofSize)
   loss := 2 / P.modulus α
-  mul_mem_ofSize hx hy := by
-    simpa only [Set.mem_ofPred_eq, pow_add, mul_mul_mul_comm] using integers.mul_mem hx hy
-  sum_mem_ofSize := by simp_all [pow_succ', mul_assoc, mul_sum, mul_mem, sum_mem]
-  neg_mem_iff_and_star_mem_iff := by
-             refine ⟨by simp, fun hx ↦ ?_, fun hx ↦ ?_⟩ <;> simpa [sα] using isAdelic.1.1 hx
-  zero_one_mem_ofSize := by simp [pow_mem hα]
-  splitGram_and_inv_mem := by
-          simp [hα, h.integral_data.1.isIntMatrix _,
-            h.integral_data.1.isUnit_det_and_isIntMatrix_inv.2 _, mul_mem]
   isCompact_ofSize j := isCompact_O.preimage_smul (α ^ j)
   two_le_loss := two_le_two_div_modulus hα
   loss_ne_top := by simp [div_eq_top]
@@ -767,6 +798,45 @@ def gauge (α : Aˣ := 1) (hα : α.val ∈ integers := by simp)
   exists_commonBound _ hx _ hz := h.exists_isCommonBound hα (fun _ ↦ rfl) hx hz
 
 include h in
+/-- At a large lattice datum `F`, let `g` be an integral self-conjugate unit of `A`, `a < 𝔰.ϱ`,
+`v` a vector on floors strictly above `a`, and `β` a skew-adjoint element of `A`. If `g⁻¹ * β` is
+integral, the extension of `v` by zero has the form `g • w` for an integral vector `w`, and
+`P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w` is integral, then `P.heisenbergElem a (v, β)` lies in
+the congruence subgroup `unitaryLevel integers g T.splitGram`. -/
+private lemma heisenbergElem_mem_unitaryLevel (hg : g.val ∈ integers ∧ star g.val = g)
+    (a : Fin 𝔰.ϱ) {v : {i : 𝔰.BesselIndex // a + 1 ≤ floorOf i} → A} {β : skewAdjoint A}
+    {w : 𝔰.BesselIndex → A} (hw : g • w = inclMatrix A Subtype.val *ᵥ v)
+    (hw_int : w ∈ intVectors integers 𝔰.BesselIndex)
+    (h_form : P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w ∈ integers)
+    (hβ : g⁻¹.val * (β : A) ∈ integers) :
+    P.heisenbergElem (T := T) a (v, β) ∈ unitaryLevel integers g T.splitGram := by
+  -- With `e = e_a`, the Eichler map minus `1`, divided by `g`, is
+  -- `(w - s e) h(e, ·) - e h(w, ·)` with `s` integral.
+  obtain ⟨hg_mem, hg_star⟩ := hg
+  let e : 𝔰.BesselIndex → A := Pi.single (inl a) 1
+  let s : A := P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w - g⁻¹.val * (β : A)
+  have hJ : IsIntMatrix integers T.splitGram := h.isUnimodular_splitGram.isIntMatrix
+  have he : e ∈ intVectors integers 𝔰.BesselIndex := single_mem_intVectors _
+  have hs : s ∈ integers := sub_mem h_form hβ
+  have hws : w - s • e ∈ intVectors integers 𝔰.BesselIndex :=
+    fun i ↦ sub_mem (hw_int i) (mul_mem hs (he i))
+  have h_param : P.element * star (g • w) ⬝ᵥ T.splitGram *ᵥ (g • w) - (β : A) = g * s := by
+    simp [s, Units.smul_def, mulVec_smul, hg_star, mul_sub, mul_left_comm, mul_assoc]
+  have h_eichler : eichlerMap T.splitGram e (-(g • w)) (g * s) - 1 =
+      g • (vecMulVec (w - s • e) (star e ᵥ* T.splitGram) -
+        vecMulVec e (star w ᵥ* T.splitGram)) := by
+    simp only [eichlerMap, Units.smul_def, star_neg, star_smul, hg_star, neg_vecMul, smul_vecMul,
+      vecMulVec_neg, vecMulVec_smul, mul_smul, add_vecMulVec, neg_vecMulVec, smul_vecMulVec,
+      sub_vecMulVec, smul_sub]
+    abel
+  refine h.isUnimodular_splitGram.mem_unitaryLevel hg_mem ?_
+  simp only [TraceOne.heisenbergElem, ← hw]
+  change IsIntMatrix integers (g⁻¹ • (eichlerMap T.splitGram e (-(g • w)) _ - 1))
+  rw [h_param, h_eichler, inv_smul_smul]
+  exact .sub (isIntMatrix_vecMulVec_star_vecMul hJ hws he)
+    (isIntMatrix_vecMulVec_star_vecMul hJ he hw_int)
+
+include h in
 /-- At a large lattice datum `F`, let `g` be an integral self-conjugate unit of `A`, `a < 𝔰.ϱ`, and
 `S` a subgroup of the unipotent group `unipotentBelow a` of the floors below `a`. Some `u ∈ S` moves
 the point `P.heisenbergElem a (v, β)` of the Heisenberg group of floor `a` into the congruence
@@ -784,7 +854,15 @@ lemma exists_mul_heisenbergElem_mem_unitaryLevel_iff
     MulAction.surjective g _
   have h_int : (∀ i, g⁻¹.val * v i ∈ integers) ↔ w ∈ intVectors integers 𝔰.BesselIndex := by
     rw [← inv_smul_smul g w, hw]
-    simp [inclMatrix_val_mulVec, dite_mem, intVectors, Units.smul_def]
+    constructor
+    · intro hv i
+      simp only [Pi.smul_apply, Units.smul_def, smul_eq_mul, inclMatrix_val_mulVec]
+      split_ifs with hi
+      · exact hv ⟨i, hi⟩
+      · rw [mul_zero]; exact zero_mem _
+    · intro hw' ⟨i, hi⟩
+      simpa only [Pi.smul_apply, Units.smul_def, smul_eq_mul, inclMatrix_val_mulVec, hi,
+        ↓reduceDIte] using hw' i
   obtain ⟨hg_mem, hg_star⟩ := hg
   have h_form (hw_int : w ∈ intVectors integers 𝔰.BesselIndex) :
       P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w ∈ integers :=
@@ -794,40 +872,23 @@ lemma exists_mul_heisenbergElem_mem_unitaryLevel_iff
   constructor
   · -- In the gauge of scale `1`, the column of `e*_a` gives `w` and `(β - τ h(v, v)) / g`.
     rintro ⟨u, hu, -, h_cong⟩
-    obtain ⟨hw_int, hβ⟩ := h.gauge.mem_vecsOfSize_and_mem_ofSize_of_heisenbergElem (i := 0) (u := g)
-      (t := (v, β)) ⟨u, hS hu, fun i ↦ by simpa [Units.smul_def] using h_cong i (eStar a)⟩
+    let G := h.gauge 1 (by simp only [Units.val_one, one_mem])
+      (by simp only [Units.val_one, star_one])
+    obtain ⟨hw_int, hβ⟩ := G.mem_vecsOfSize_and_mem_ofSize_of_heisenbergElem (i := 0) (u := g)
+      (t := (v, β)) ⟨u, hS hu, fun i ↦ by
+        simpa only [G, gauge, Size.HasMatrixSize, Set.mem_ofPred_eq, pow_zero, one_mul,
+          Units.smul_def, Matrix.smul_apply, Pi.smul_apply] using h_cong i (eStar a)⟩
     rw [← hw] at hw_int hβ
     replace hw_int : w ∈ intVectors integers 𝔰.BesselIndex := fun i ↦ by
-      simpa [Units.smul_def] using hw_int i
+      simpa [G, Units.smul_def] using hw_int i
     replace hβ : g⁻¹.val * (β : A) - P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w ∈ integers := by
-      simpa [Units.smul_def, mulVec_smul, hg_star, mul_sub, mul_left_comm, mul_assoc] using hβ
+      simpa [G, Units.smul_def, mulVec_smul, hg_star, mul_sub, mul_left_comm, mul_assoc] using hβ
     exact ⟨hw_int, by simpa using add_mem hβ (h_form hw_int)⟩
-  · -- Take `u = 1`: with `e = e_a`, the Eichler map minus `1`, divided by `g`, is
-    -- `(w - s e) h(e, ·) - e h(w, ·)` with `s` integral.
+  · -- Take `u = 1`: `P.heisenbergElem a (v, β)` already lies in the congruence subgroup.
     rintro ⟨hw_int, hβ⟩
-    let e : 𝔰.BesselIndex → A := Pi.single (inl a) 1
-    let s : A := P.element * g * star w ⬝ᵥ T.splitGram *ᵥ w - g⁻¹.val * (β : A)
-    have hJ : IsIntMatrix integers T.splitGram := h.isUnimodular_splitGram.isIntMatrix
-    have he : e ∈ intVectors integers 𝔰.BesselIndex := single_mem_intVectors _
-    have hs : s ∈ integers := sub_mem (h_form hw_int) hβ
-    have hws : w - s • e ∈ intVectors integers 𝔰.BesselIndex :=
-      fun i ↦ sub_mem (hw_int i) (mul_mem hs (he i))
-    have h_param : P.element * star (g • w) ⬝ᵥ T.splitGram *ᵥ (g • w) - (β : A) = g * s := by
-      simp [s, Units.smul_def, mulVec_smul, hg_star, mul_sub, mul_left_comm, mul_assoc]
-    have h_eichler : eichlerMap T.splitGram e (-(g • w)) (g * s) - 1 =
-        g • (vecMulVec (w - s • e) (star e ᵥ* T.splitGram) -
-          vecMulVec e (star w ᵥ* T.splitGram)) := by
-      ext i j
-      simp only [eichlerMap, Units.smul_def, star_neg, star_smul, hg_star, neg_vecMul, smul_vecMul,
-        Matrix.sub_apply, Matrix.add_apply, Matrix.smul_apply, vecMulVec_apply, Pi.add_apply,
-        Pi.sub_apply, Pi.neg_apply, Pi.smul_apply, smul_eq_mul]
-      ring
-    refine ⟨1, S.one_mem, h.isUnimodular_splitGram.mem_unitaryLevel hg_mem ?_⟩
-    simp only [one_mul, TraceOne.heisenbergElem, ← hw]
-    change IsIntMatrix integers (g⁻¹ • (eichlerMap T.splitGram e (-(g • w)) _ - 1))
-    rw [h_param, h_eichler, inv_smul_smul]
-    exact .sub (isIntMatrix_vecMulVec_star_vecMul hJ hws he)
-      (isIntMatrix_vecMulVec_star_vecMul hJ he hw_int)
+    refine ⟨1, S.one_mem, ?_⟩
+    simpa only [one_mul] using
+      h.heisenbergElem_mem_unitaryLevel ⟨hg_mem, hg_star⟩ a hw hw_int (h_form hw_int) hβ
 
 /-- For a large lattice datum, an integral self-conjugate unit `g` of `A`, `a < ϱ` and a subgroup
 `S` of the unipotent group `unipotentBelow a` of the floors below `a`, the set `S·K(g)` has mass
@@ -891,38 +952,44 @@ theorem ascConv_mconv_unitaryLevel_coset (hg : g.val ∈ integers ∧ star g.val
   rw [ascConv_mconv_unfolding, h_top, h.ascConv_unitaryLevel hg 𝔰.ϱ le_rfl]
   simp [unipotentBelow_eq_besselU]
 
+/-- For a large lattice datum `F` at a finite place and any floor `l : Fin 𝔰.n`, the
+`F.floorMeasure l`-mass of the `σ` with `σ * g` near at `l + 1` (`F.IsNear`) is at most
+`idealZeta P.integers m`, for every `g`: `F.FloorMassLe l (idealZeta P.integers m) 1`. -/
+private lemma floorMassLe_idealZeta (l : Fin 𝔰.n) :
+    F.FloorMassLe l (idealZeta P.integers m) 1 := by
+  -- Solve the equation in a block. The other coordinates are free in `P.integers`.
+  obtain ⟨q, _, h_dis, h_mass⟩ := h.exists_kernel_isDisintegration_coordinateBox_le
+  obtain ⟨blk', blk, h_inj⟩ : ∃ blk' blk : Fin F.blockRank → ι,
+      Function.Injective (F.freeIndex ⊕ᵥ (blk' ⊕ᵥ blk)) := h.gauge.exists_blocks
+  have h_blocks : Function.Injective (blk' ⊕ᵥ blk) := h_inj.comp inr_injective
+  have h_blk : Function.Injective blk := h_blocks.comp inr_injective
+  -- `mid` places the orthonormal indices among the indices of the hyperbolic form
+  let mid : ι → FloorPairs l (m + 1) ⊕ ι ⊕ FloorPairs l (m + 1) := inr ∘ inl
+  have h_mid : Function.Injective mid := inr_injective.comp inl_injective
+  refine h.gauge.floorMassLe_one_of_le l fun β ↦ ?_
+  have h_solved : IsSolvedIn (inr ∘ mid ∘ blk)
+      (quadricMeasure (hyperbolicGram (FloorPairs l (m + 1)) (1 : Matrix ι ι A)) β) P.integers
+      (idealZeta P.integers m) := by
+    refine h_dis.isSolvedIn_quadricMeasure (h_mass := fun b ↦ by simpa using h_mass b 1)
+      (hT := ?_) (h_inj := h_mid.comp h_blk) (h_orth := ?_) β
+    · simp [conjTranspose_hyperbolicGram]
+    · rintro i (k | k | k) <;> simp [mid, Matrix.one_apply]
+  have h_disjoint : Function.Injective ((inr ∘ mid ∘ blk') ⊕ᵥ (inr ∘ mid ∘ blk) :
+      Fin F.blockRank ⊕ Fin F.blockRank →
+        Fin 2 ⊕ FloorPairs l (m + 1) ⊕ ι ⊕ FloorPairs l (m + 1)) := by
+    simpa only [comp_elim] using inr_injective.comp (h_mid.comp h_blocks)
+  simpa [SemilocalField.volume_O, volume_coordinateBox, Size.vecsOfSize, -Sum.forall,
+    Set.univ_inter] using!
+    h_solved.setLIntegral_le isOpen_O.measurableSet h_disjoint measurable_one
+
 /-- For a large lattice datum `F` at a finite place, the box `F.boxSet`, which is the group of
 integral isometries, has `F.groupMeasure`-mass at most `1 + 2⁻¹ ^ n`, where `n = ϱ + 1`. -/
 theorem groupMeasure_boxSet_le : F.groupMeasure F.boxSet ≤ ENNReal.ofReal (1 + 2⁻¹ ^ 𝔰.n) := by
   -- Unfolding at level `1` bounds `F.groupMeasure F.boxSet` by the mass of the frames near the box,
   -- and each of the `𝔰.n` floors contributes at most `idealZeta P.integers m`: for the gauge of
   -- scale `1` every `ofSize j` is `P.integers`, of volume `1`.
-  have h_floor (l : Fin 𝔰.n) : F.FloorMassLe l (idealZeta P.integers m) 1 := by
-    -- Solve the equation in a block. The other coordinates are free in `P.integers`.
-    obtain ⟨q, _, h_dis, h_mass⟩ := h.exists_kernel_isDisintegration_coordinateBox_le
-    obtain ⟨blk', blk, h_inj⟩ : ∃ blk' blk : Fin F.blockRank → ι,
-        Function.Injective (F.freeIndex ⊕ᵥ (blk' ⊕ᵥ blk)) := h.gauge.exists_blocks
-    have h_blocks : Function.Injective (blk' ⊕ᵥ blk) := h_inj.comp inr_injective
-    have h_blk : Function.Injective blk := h_blocks.comp inr_injective
-    -- `mid` places the orthonormal indices among the indices of the hyperbolic form
-    let mid : ι → FloorPairs l (m + 1) ⊕ ι ⊕ FloorPairs l (m + 1) := inr ∘ inl
-    have h_mid : Function.Injective mid := inr_injective.comp inl_injective
-    refine h.gauge.floorMassLe_one_of_le l fun β ↦ ?_
-    have h_solved : IsSolvedIn (inr ∘ mid ∘ blk)
-        (quadricMeasure (hyperbolicGram (FloorPairs l (m + 1)) (1 : Matrix ι ι A)) β) P.integers
-        (idealZeta P.integers m) := by
-      refine h_dis.isSolvedIn_quadricMeasure (h_mass := fun b ↦ by simpa using h_mass b 1)
-        (hT := ?_) (h_inj := h_mid.comp h_blk) (h_orth := ?_) β
-      · simp [fromBlocks_conjTranspose, conjTranspose_fromRows_eq_fromCols_conjTranspose,
-          conjTranspose_fromCols_eq_fromRows_conjTranspose]
-      · rintro i (k | k | k) <;> simp [mid, Matrix.one_apply]
-    have h_disjoint : Function.Injective ((inr ∘ mid ∘ blk') ⊕ᵥ (inr ∘ mid ∘ blk) :
-        Fin F.blockRank ⊕ Fin F.blockRank →
-          Fin 2 ⊕ FloorPairs l (m + 1) ⊕ ι ⊕ FloorPairs l (m + 1)) := by
-      simpa only [comp_elim] using inr_injective.comp (h_mid.comp h_blocks)
-    simpa [SemilocalField.volume_O, volume_coordinateBox, Size.vecsOfSize, -Sum.forall,
-      Set.univ_inter] using!
-      h_solved.setLIntegral_le isOpen_O.measurableSet h_disjoint measurable_one
+  have h_floor (l : Fin 𝔰.n) : F.FloorMassLe l (idealZeta P.integers m) 1 :=
+    h.floorMassLe_idealZeta l
   calc F.groupMeasure F.boxSet
     _ ≤ F.quotientMeasureFrom 0 {g : T.G | F.IsNear (𝔰.ϱ + 2) (g * 1)} := by
       simpa [h.boxSet_eq, floorModulus, IsNear, partialGroupMeasure_zero_eq] using

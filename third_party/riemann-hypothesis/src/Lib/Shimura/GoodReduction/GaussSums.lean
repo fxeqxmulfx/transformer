@@ -2,7 +2,7 @@ module
 
 public import Aesop.BuiltinRules
 import Mathlib.LinearAlgebra.Matrix.Module
-import Mathlib.NumberTheory.SumFourSquares
+import TauCeti.LinearAlgebra.FiniteBilinearModule.GaussSum.QuadraticExp
 import Mathlib.Topology.UniformSpace.Uniformizable
 public import Lib.Shimura.ComplexTheta.DimensionFormula
 import Lib.General.Analysis.GaussianIntegral
@@ -60,8 +60,7 @@ open Complex ComplexConjugate QuotientAddGroup LinearMap LinearEquiv NeZero Alge
 namespace New.ThetaTori
 
 variable {V R : Type} [FinComplexSpace V] [CommRing R] [StarRing R]
-  (L : Submodule ℤ V) (B : LatticeForm L) (F : R →+* V →L[ℂ] V)
-  (β : R) [IsDomain R] [Module.Finite ℤ R]
+  (L : Submodule ℤ V) (B : LatticeForm L) (F : R →+* V →L[ℂ] V) (β : R)
 
 /-! ### Hermitian data and invertibility of multiplications -/
 
@@ -87,28 +86,26 @@ variable {L B F β} {x y : V} {f : V → ℂ} (h : IsHermitianAction L B F β) (
 /-- `star a` is nonzero when `a` is. -/
 instance : NeZero (star a) := ⟨by simp [NeZero.ne a]⟩
 
-omit [StarRing R] [IsDomain R] [Module.Finite ℤ R] in
+omit [StarRing R] in
 /-- The multiplications `F r` and `F s` commute, as `R` is commutative. -/
 lemma action_comm (r s : R) (x : V) : F r (F s x) = F s (F r x) := by
   simpa using DFunLike.congr_fun (congrArg F (mul_comm r s)) x
 
-omit [StarRing R] [Module.Finite ℤ R] in
+omit [StarRing R] in
 /-- A nonzero element of the domain `R`, algebraic over `ℤ`, acts injectively on `V`. -/
-lemma action_injective [Algebra.IsAlgebraic ℤ R] : (⇑(F a)).Injective := by
+lemma action_injective [IsDomain R] [Algebra.IsAlgebraic ℤ R] : (⇑(F a)).Injective := by
   -- `a` divides a nonzero integer `r`, and `F r` is multiplication by `r` on a complex space.
   obtain ⟨b, r, hr, hab⟩ := exists_smul_eq_mul ℤ 1 (NeZero.ne a)
-  intro x y hxy
-  have h_key : F (r • 1) (x - y) = F (a * b) (x - y) := by rw [hab]
-  -- the left side is `r • (x - y)` and the right side is `F b (F a x - F a y) = 0`
-  have h_smul : (r : ℂ) • (x - y) = 0 := by
-    simpa [hxy, action_comm a, ← Int.cast_smul_eq_zsmul ℂ] using h_key
-  exact sub_eq_zero.mp ((smul_eq_zero.mp h_smul).resolve_left (Int.cast_ne_zero.mpr hr))
+  refine Function.Injective.of_comp (f := F b) ?_
+  change Function.Injective ⇑(F b * F a)
+  rw [← map_mul, mul_comm b, ← hab, map_zsmul, map_one, ← Int.cast_smul_eq_zsmul ℂ]
+  exact smul_right_injective V (Int.cast_ne_zero.mpr hr : (r : ℂ) ≠ 0)
 
-omit [StarRing R] [Module.Finite ℤ R] in
+omit [StarRing R] in
 /-- A nonzero element of the domain `R`, algebraic over `ℤ`, acts invertibly on the
 finite-dimensional complex space `V`. -/
 @[simp]
-lemma action_isInvertible [Algebra.IsAlgebraic ℤ R] : (F a).IsInvertible :=
+lemma action_isInvertible [IsDomain R] [Algebra.IsAlgebraic ℤ R] : (F a).IsInvertible :=
   ⟨(ofInjectiveEndo _ (action_injective a)).toContinuousLinearEquiv, rfl⟩
 
 namespace IsHermitianAction
@@ -138,19 +135,15 @@ provides the finite quotient instance. -/
 abbrev MulKernel (_ : IsHermitianAction L B F β) : Type :=
     divLattice L F a ⧸ L.toAddSubgroup.addSubgroupOf (divLattice L F a)
 
-omit [StarRing R] [IsDomain R] [Module.Finite ℤ R] [NeZero a] in
+omit [StarRing R] [NeZero a] in
 @[simp]
 lemma map_divLattice_mem (z : divLattice L F a) : F a z ∈ L := z.prop
 
-omit [IsDomain R] [Module.Finite ℤ R] [NeZero a] in
-/-- The chosen representative of a class in a⁻¹L / L lies in L only for the zero class. -/
+omit [NeZero a] in
+/-- The chosen representative of a class in a⁻¹L / L lies in L exactly for the zero class. -/
 lemma out_mem_iff_eq_zero (z : h.MulKernel a) : z.out.val ∈ L ↔ z = 0 := by
   conv_rhs => rw [← out_eq' z, eq_zero_iff]
   rfl
-
-section
-
-omit [IsDomain R] [Module.Finite ℤ R]
 
 /-- For hermitian data `h` and the Riemann form `E` of `B`: `E(β u, w) = E(u, w) - E(u, β w)`, so
 that `F β` behaves as one half of the identity. -/
@@ -162,9 +155,10 @@ lemma riemannForm_apply_beta_eq_sub (h : IsHermitianAction L B F β) (u w : V) :
 
 /-- For hermitian data `h`, the canonical multiplier of `F β` (`h.multiplier`) and `B` are
 Appell–Humbert data (`New.IsAppellHumbert`). -/
-lemma isAppellHumbert (h : IsHermitianAction L B F β) : IsAppellHumbert B h.multiplier := by
-  grind [isAppellHumbert_canonicalMultiplier, riemannForm_apply_beta_eq_sub, IsHermitianAction,
-    conj_re]
+lemma isAppellHumbert : IsAppellHumbert B h.multiplier :=
+  isAppellHumbert_canonicalMultiplier h.riemannForm_apply_beta_eq_sub
+    (fun x y ↦ by rw [h.conj_symm x y, conj_re])
+    (fun u hu w hw ↦ h.riemannForm_integral _ (h.map_mem β u hu) _ hw)
 
 /-- Let `x` lie in the dual lattice of `B` (`E(x, l)` is an integer for `l ∈ L`, `E` the Riemann
 form) and let `F (star a) y ∈ L`. Then the phase `exp (2πi E(F a x, y))` is `1`. -/
@@ -172,21 +166,20 @@ lemma riemannPhase_eq_one (h : IsHermitianAction L B F β) {a : R} (hx : x ∈ B
     (hy : F (star a) y ∈ L) :
     B.riemannPhase (F a x) y = 1 := by
   -- By adjointness the exponent is `2πi` times the integer `B.riemannForm x (F (star a) y)`.
-  obtain ⟨n, hn⟩ : ∃ n : ℤ, B.riemannForm x (F (star a) y) = n := hx _ hy
+  obtain ⟨n, _⟩ : ∃ n : ℤ, B.riemannForm x (F (star a) y) = n := hx _ hy
   have h_adj : B.riemannForm (F a x) y = n := by grind [riemannForm_def, h.adjoint, star_star]
   simp [h_adj, mul_comm _ (n : ℂ)]
 
 /-- For `u, w ∈ L` the normalised translations by `u` and `w` compose to that by `u + w`: on `L`
 the phase in their composition law is `1`. -/
-lemma normShift_normShift_of_mem (h : IsHermitianAction L B F β) {u w : V} (hu : u ∈ L)
-    (hw : w ∈ L) (g : V → ℂ) : h.normShift u (h.normShift w g) = h.normShift (u + w) g := by
+lemma normShift_normShift_of_mem {u w : V} (hu : u ∈ L) (hw : w ∈ L) (g : V → ℂ) :
+    h.normShift u (h.normShift w g) = h.normShift (u + w) g := by
   rw [h.isAppellHumbert.normalizedShift_normalizedShift h.riemannForm_apply_beta_eq_sub,
     h.riemannPhase_eq_one (h.riemannForm_integral u hu) (h.map_mem _ w hw), one_smul]
 
 /-- Let `f` be fixed by the normalised translations by `a l`, `l ∈ L`. For `z ∈ a⁻¹ L`, the chosen
 representative of the class of `z` in `a⁻¹ L / L` gives the same translate of `f` as `z`. -/
-lemma normShift_map_out (h : IsHermitianAction L B F β) {a : R}
-    (hf : ∀ l ∈ L, h.normShift (F a l) f = f) (z : divLattice L F a) :
+lemma normShift_map_out {a : R} (hf : ∀ l ∈ L, h.normShift (F a l) f = f) (z : divLattice L F a) :
     h.normShift (F a ((z : h.MulKernel a).out : V)) f = h.normShift (F a (z : V)) f := by
   -- the representative is `z + l` with `l ∈ L`, and the translation by `a l` fixes `f`
   obtain ⟨l, hl⟩ : ∃ l : L.toAddSubgroup.addSubgroupOf (divLattice L F a),
@@ -198,8 +191,7 @@ lemma normShift_map_out (h : IsHermitianAction L B F β) {a : R}
 
 /-- The canonical multiplier written with `B` and `F (star β)`, without the Riemann form: it equals
 `exp (B x (F (star β) x) - B x x / 2)`. -/
-lemma multiplier_eq_exp (h : IsHermitianAction L B F β) :
-    h.multiplier x = exp (B x (F (star β) x) - B x x / 2) := by
+lemma multiplier_eq_exp : h.multiplier x = exp (B x (F (star β) x) - B x x / 2) := by
   grind [canonicalMultiplier, h.isAppellHumbert.sub_eq_riemannForm, h.star_eq_one_sub, h.adjoint]
 
 /-- Hermitian data stay hermitian data when `B` is multiplied by a positive integer `m`. -/
@@ -214,9 +206,7 @@ lemma nsmul (h : IsHermitianAction L B F β) {m : ℕ} (hm : m ≠ 0) :
   · -- `F (star a)` is adjoint to `F a` for `m • B`
     simp [h.adjoint]
 
-end
-
-variable [IsFullRankLattice L]
+variable [IsFullRankLattice L] [IsDomain R] [Module.Finite ℤ R]
 
 include h
 
@@ -283,39 +273,15 @@ lemma sum_conj_pow_four_eq_sum_pow_four [IsFullRankLattice L] [IsDomain R] [Modu
     {κ r : R} [NeZero κ] (q : h.MulKernel κ → ℂ)
     (hq : ∀ x : divLattice L F κ, q x = exp (B x (F r x))) :
     (∑ z : h.MulKernel κ, conj (q z)) ^ 4 = (∑ z : h.MulKernel κ, q z) ^ 4 := by
-  -- With `N` the order of the group, `q z ^ N ^ 2 = 1`, so `conj (q z) = q z ^ (N ^ 2 - 1)`. Write
-  -- `N ^ 2 - 1` as a sum of four squares; the quaternion matrix `M` with `M Mᵀ = N ^ 2 - 1`
-  -- permutes the quadruples `p`, and it turns the product of the `q (p i)` into its
-  -- `(N ^ 2 - 1)`-th power.
-  set N : ℕ := card (h.MulKernel κ) with hN
-  have q_pow (z : h.MulKernel κ) : q z ^ N ^ 2 = 1 := by
-    obtain ⟨x, rfl⟩ := mk_surjective z
-    -- Both `N • x` and `0` are lifts of `0`.
-    have h_one : exp (B (N • x) (F r (N • x))) = 1 := by
-      simpa [hN, hq, ← mk_zero] using (hq (N • x)).symm
-    simpa [hq, sq, ← exp_nsmul, pow_mul] using h_one
-  have q_conj (z : h.MulKernel κ) : conj (q z) = q z ^ (N ^ 2 - 1) := by
-    -- `q z` is a root of unity, so its conjugate is its inverse `q z ^ (N ^ 2 - 1)`
-    have h_mul : q z ^ (N ^ 2 - 1) * q z = 1 := by simpa [pow_sub_one_mul, hN] using q_pow z
-    rw [← inv_eq_conj (norm_eq_one_of_pow_eq_one (q_pow z) (by simp [hN])),
-      inv_eq_of_mul_eq_one_left h_mul]
-  obtain ⟨a, b, c, d, h_sq⟩ := (N ^ 2 - 1).sum_four_squares
-  let M : Matrix (Fin 4) (Fin 4) ℤ := !![(a : ℤ), b, c, d; -b, a, -d, c; -c, d, a, -b; -d, -c, b, a]
-  -- On a group killed by `N`, `M Mᵀ = N ^ 2 - 1` acts as `-1`, so `-Mᵀ` is a right inverse of `M`.
-  have M_surj : Function.Surjective fun p : Fin 4 → h.MulKernel κ ↦ M • p := by
-    refine fun p ↦ ⟨-Mᵀ • p, funext fun j ↦ ?_⟩
-    calc (M • -Mᵀ • p) j = (a ^ 2 + b ^ 2 + c ^ 2 + d ^ 2) • -p j := by
-          fin_cases j <;> simp [M, Fin.sum_univ_four] <;> module
-      -- `↓`: rewrite by `h_sq` before simp takes the sum of squares apart
-      _ = p j := by simp [↓h_sq, hN, sq, sub_nsmul, NeZero.one_le, mul_smul]
-  have prod_M (p : Fin 4 → h.MulKernel κ) : ∏ i, q (p i) ^ (N ^ 2 - 1) = ∏ i, q ((M • p) i) := by
-    obtain ⟨y, rfl⟩ := mk_surjective.comp_left p
-    -- Expand both exponents; since `Mᵀ M = N ^ 2 - 1` as well, the mixed terms cancel.
-    simp [← mk_zsmul, ← mk_add, hq, ← h_sq, ← Complex.exp_nsmul, ← exp_sum, M, Fin.sum_univ_four]
-    grind
-  simp only [q_conj, sum_pow, prod_M]
-  exact Finset.sum_bijective (fun p ↦ M • p) (Finite.surjective_iff_bijective.mp M_surj)
-    (by simp) (by simp)
+  let ψ : divLattice L F κ →+ divLattice L F κ →+ ℂ :=
+    { toFun x :=
+        { toFun y := B x (F r y)
+          map_zero' := by simp
+          map_add' y₁ y₂ := by simp }
+      map_zero' := by ext y; simp
+      map_add' x₁ x₂ := by ext y; simp }
+  simp only [← finsum_eq_sum_of_fintype]
+  exact (TauCeti.finsum_pow_four_eq_finsum_conj_pow_four_of_eq_exp_diagonal (ψ := ψ) hq).symm
 
 include h
 
@@ -350,7 +316,7 @@ lemma poincareSeries_add (l : V) (hl : l ∈ L) :
 lemma isContPeriodic_poincareSeries [IsFullRankLattice L] (a : R) (w : V) :
     IsContPeriodic L.toAddSubgroup fun x : V ↦
       B.poincareSeries h.multiplier (F (star a) (x + w)) (F a (x + w)) := by
-  obtain ⟨-, h_cont, h_theta, -⟩ := h.isAppellHumbert.poincareSeries_mem_thetaSpace_and_quotMean
+  obtain ⟨-, _, h_theta, -⟩ := h.isAppellHumbert.poincareSeries_mem_thetaSpace_and_quotMean
     h.pos
   refine ⟨by fun_prop, fun l hl x ↦ ?_⟩
   -- Both arguments move by lattice vectors: use `poincareSeries_add` in the first, the theta
@@ -393,11 +359,10 @@ private lemma hasSum_poincareSeries_mulKernel {c κ : R} [NeZero κ] (hκ : κ =
   let e_mul : divLattice L F κ ≃ L :=
     (LinearEquiv.ofInjectiveEndo _ (action_injective κ)).subtypeEquivOfSubtype
   -- the series of `K(c̄ x, c x)`, reindexed by `(l, z) ↦ κ (z.out + l)`, summed over the fibres
-  have h_reindexed : HasSum (fun p : L × h.MulKernel κ ↦
-      B.poincareTerm h.multiplier (F (star c) x) (F c x) (e_mul (e_rep p)))
-      (B.poincareSeries h.multiplier (F (star c) x) (F c x)) :=
-    -- elaborated without the expected type, which `?f ∘ e` would only match by unfolding `HasSum`
-    ((e_rep.trans e_mul).hasSum_iff.mpr (h_summable _ _).hasSum :)
+  have h_reindexed :
+      HasSum (B.poincareTerm h.multiplier (F (star c) x) (F c x) ∘ e_rep.trans e_mul)
+        (B.poincareSeries h.multiplier (F (star c) x) (F c x)) :=
+    (e_rep.trans e_mul).hasSum_iff.mpr (h_summable (F (star c) x) (F c x)).hasSum
   refine h_reindexed.prod_fiberwise fun l ↦ (hasSum_fintype _).congr_fun fun z ↦ ?_
   -- The term of index `κ w`, `w = z.out + l`, is `exp (B w (F (κ α) w)) * exp (B v (F (κ c) v))`,
   -- `v = w + x`: compare the exponents.
@@ -407,29 +372,23 @@ private lemma hasSum_poincareSeries_mulKernel {c κ : R} [NeZero κ] (hκ : κ =
     hκ, h.adjoint, action_comm, ThetaTori.LatticeForm.poincareTerm]
   grind
 
-/-- Let `h` say that `B` is a positive definite hermitian form whose Riemann form is integral on the
-full-rank lattice `L`, and that `F` is an action of `R` preserving `L` with `F (star a)` adjoint to
-`F a` and `star β = 1 - β`. Let `K(x, y) = ∑_{l ∈ L} exp(B(x, y - x + l) - B(l, y) - B(l,
-l)/2) / χ(l)` be the Poincaré series of the Appell–Humbert data `h.isAppellHumbert`, and let
-`κ = c - star c` be non-zero. Then the mean over `V / L` of `x ↦ K(c̄ x, c x)`, where `c̄ = star c`,
-times the complex conjugate of the determinant of `F c̄` on `V`, has a real fourth power. -/
-lemma isSelfAdjoint_quotMean_pow (c : R) {κ : R} [NeZero κ] (hκ : κ = c - star c) :
-    IsSelfAdjoint
-      ((quotMean L.toAddSubgroup
-          (fun x : V ↦ B.poincareSeries h.multiplier (F (star c) x) (F c x)) *
-        conj (F (star c)).det) ^ 4) := by
-  -- Write the terms of the series as `l = κ z`, `z ∈ κ⁻¹ L`. Unfolding turns the mean into a Gauss
-  -- sum over `h.MulKernel κ` times a Gaussian integral over `V`, divided by the covolume of `L`.
-  -- The integral is `1 / conj (det (M κ) * det c̄)`, with `M κ` the matrix of `B x (κ y)`; the
-  -- Gauss sum and `det (M κ)` have real fourth powers.
-  borelize V
+/-- The quadratic exponential `x ↦ exp (B x (F (κ * a) x))` associated with `κ` and `a`. -/
+private abbrev quadExp (_ : IsHermitianAction L B F β) (κ a : R) (x : V) : ℂ :=
+  exp (B x (F (κ * a) x))
+
+omit [IsFullRankLattice L] in
+/-- For `κ = c - star c ≠ 0`, there is an additive Haar measure `μ` on `V` and a non-zero scalar
+`D` with real fourth power such that `F (star c)` has non-zero determinant and the Gaussian
+integral `∫ x, h.quadExp κ c x ∂μ` equals `(conj D)⁻¹ * (conj (F (star c)).det)⁻¹`. -/
+private lemma exists_haar_integral_exp_form_eq [MeasurableSpace V] [BorelSpace V] (c : R) {κ : R}
+    [NeZero κ] (hκ : κ = c - star c) :
+    ∃ (μ : Measure V) (_ : μ.IsAddHaarMeasure) (D : ℂ),
+      D ≠ 0 ∧ (F (star c)).det ≠ 0 ∧ conj D ^ 4 = D ^ 4 ∧
+        ∫ x : V, h.quadExp κ c x ∂μ = (conj D)⁻¹ * (conj (F (star c)).det)⁻¹ := by
   -- `μ` is Lebesgue measure on `V` in the coordinates `e` of a basis `b`, divided by `π ^ dim V`.
   let b : Basis (Fin (finrank ℂ V)) ℂ V := finBasis ℂ V
   let e : (Fin (finrank ℂ V) → ℂ) ≃L[ℂ] V := b.equivFun.symm.toContinuousLinearEquiv
   let μ : Measure V := (normalizedVolume _).map e
-  have : DiscreteTopology L.toAddSubgroup := inferInstanceAs (DiscreteTopology L)
-  have : IsFiniteMeasure (L.toAddSubgroup.quotMeasure μ) :=
-    isFiniteMeasure_addOrbitMeasure μ isCocompact_of_isFullRankLattice
   -- `M a` is the matrix of the form `(x, y) ↦ B x (a y)` in the basis `b`.
   let M (a : R) : Matrix (Fin (finrank ℂ V)) (Fin (finrank ℂ V)) ℂ :=
     (.pi (fun i ↦ B (b i)) ∘ₗ (F a).toLinearMap ∘ₗ e.toLinearEquiv.toLinearMap).toMatrix'
@@ -456,35 +415,58 @@ lemma isSelfAdjoint_quotMean_pow (c : R) {κ : R} [NeZero κ] (hκ : κ = c - st
     have h_skew : (M κ)ᴴ = -M κ := by rw [M_adj, h_star]; ext; simp [M]
     have h_four : (M κ)ᴴ ^ 4 = M κ ^ 4 := by rw [h_skew, Even.neg_pow (by decide)]
     simpa [det_pow] using congrArg det h_four
-  -- `g c` is the Gaussian, and `g α` below gives the terms of the Gauss sum.
-  let g (a : R) (x : V) : ℂ := exp (B x (F (κ * a) x))
-  have h_gauss : ∫ x, g c x ∂μ = (conj (M κ).det)⁻¹ * (conj (F (star c)).det)⁻¹ := by
-    -- This is `integral_gauss` for `(M (κ * star c))ᴴ = -M (κ * c)`.
-    refine .trans ?_ ((integral_gauss h_pos 0).trans (by simp [M_mul]))
-    simp (disch := fun_prop) [μ, integral_map, g, ← h.conj_symm, M_adj, M_form, hκ]
-  have h_gauss_ne : ∫ x, g c x ∂μ ≠ 0 := by simp [h_gauss, h_det_M, h_det_c]
-  have h_intg (z : V) (c' : ℂ) : Integrable (fun x ↦ c' * g c (x + z)) μ :=
+  refine ⟨μ, inferInstance, (M κ).det, h_det_M, h_det_c, h_real, ?_⟩
+  -- This is `integral_gauss` for `(M (κ * star c))ᴴ = -M (κ * c)`.
+  refine .trans ?_ ((integral_gauss h_pos 0).trans (by simp [M_mul]))
+  simp (disch := fun_prop) [μ, integral_map, quadExp, ← h.conj_symm, M_adj, M_form, hκ]
+
+/-- Let `h` say that `B` is a positive definite hermitian form whose Riemann form is integral on the
+full-rank lattice `L`, and that `F` is an action of `R` preserving `L` with `F (star a)` adjoint to
+`F a` and `star β = 1 - β`. Let `K(x, y) = ∑_{l ∈ L} exp(B(x, y - x + l) - B(l, y) - B(l,
+l)/2) / χ(l)` be the Poincaré series of the Appell–Humbert data `h.isAppellHumbert`, and let
+`κ = c - star c` be non-zero. Then the mean over `V / L` of `x ↦ K(c̄ x, c x)`, where `c̄ = star c`,
+times the complex conjugate of the determinant of `F c̄` on `V`, has a real fourth power. -/
+lemma isSelfAdjoint_quotMean_pow (c : R) {κ : R} [NeZero κ] (hκ : κ = c - star c) :
+    IsSelfAdjoint
+      ((quotMean L.toAddSubgroup
+          (fun x : V ↦ B.poincareSeries h.multiplier (F (star c) x) (F c x)) *
+        conj (F (star c)).det) ^ 4) := by
+  -- Write the terms of the series as `l = κ z`, `z ∈ κ⁻¹ L`. Unfolding turns the mean into a Gauss
+  -- sum over `h.MulKernel κ` times a Gaussian integral over `V`, divided by the covolume of `L`.
+  -- The integral is `1 / conj (D * det c̄)` with `D` from `exists_haar_integral_exp_form_eq`;
+  -- the Gauss sum and `D` have real fourth powers.
+  have : DiscreteTopology L.toAddSubgroup := (inferInstance : DiscreteTopology L)
+  borelize V
+  obtain ⟨μ, _, D, h_det_M, h_det_c, h_real, h_gauss⟩ :=
+    h.exists_haar_integral_exp_form_eq c hκ
+  have : IsFiniteMeasure (L.toAddSubgroup.quotMeasure μ) :=
+    isFiniteMeasure_addOrbitMeasure μ isCocompact_of_isFullRankLattice
+  -- `h.quadExp κ c` is the Gaussian, and `h.quadExp κ α` below gives the terms of the Gauss sum.
+  have h_gauss_ne : ∫ x, h.quadExp κ c x ∂μ ≠ 0 := by simp [h_gauss, h_det_M, h_det_c]
+  have h_intg (z : V) (c' : ℂ) : Integrable (fun x ↦ c' * h.quadExp κ c (x + z)) μ :=
     ((Integrable.of_integral_ne_zero h_gauss_ne).comp_add_right z).const_mul c'
   let α : R := star β * κ - c
-  have h_sum (x : V) : HasSum (fun l : L ↦ ∑ z : h.MulKernel κ, g α z.out * g c (l + x + z.out))
-      (B.poincareSeries h.multiplier (F (star c) x) (F c x)) :=
+  have h_sum (x : V) :
+      HasSum (fun l : L ↦ ∑ z : h.MulKernel κ, h.quadExp κ α z.out * h.quadExp κ c (l + x + z.out))
+        (B.poincareSeries h.multiplier (F (star c) x) (F c x)) :=
     h.hasSum_poincareSeries_mulKernel hκ x
   -- Unfold: the mean of a sum over `L` is the integral over `V` divided by the covolume.
   rw [quotMean_tsum_eq_integral _ μ (integrable_finsetSum _ fun _ _ ↦ h_intg ..)
     (by simpa using h.isContPeriodic_poincareSeries c 0) h_sum]
   have h_sum_real :
-      (∑ z : h.MulKernel κ, conj (g α z.out)) ^ 4 = (∑ z : h.MulKernel κ, g α z.out) ^ 4 :=
-    -- on `κ⁻¹ L` the factor `g α` depends only on the class modulo `L`
-    h.sum_conj_pow_four_eq_sum_pow_four (fun z ↦ g α z.out) fun x ↦
+      (∑ z : h.MulKernel κ, conj (h.quadExp κ α z.out)) ^ 4 =
+        (∑ z : h.MulKernel κ, h.quadExp κ α z.out) ^ 4 :=
+    -- on `κ⁻¹ L` the factor `h.quadExp κ α` depends only on the class modulo `L`
+    h.sum_conj_pow_four_eq_sum_pow_four (fun z ↦ h.quadExp κ α z.out) fun x ↦
       h.exp_mul_sub_eq_of_sub_mem hκ _ x (eq_iff_sub_mem.mp (out_eq' (x : h.MulKernel κ)))
   -- Each translated Gaussian has the integral `h_gauss`, so the integral of the sum is the Gauss
   -- sum times that integral.
-  have h_int_sum : ∫ x, ∑ z : h.MulKernel κ, g α z.out * g c (x + z.out) ∂μ =
-      (∑ z : h.MulKernel κ, g α z.out) * ∫ x, g c x ∂μ := by
-    rw [integral_finsetSum _ fun z _ ↦ h_intg z.out (g α z.out), Finset.sum_mul]
-    simp [integral_const_mul, integral_add_right_eq_self (g c)]
-  -- `conj (det c̄)` cancels; the covolume is real, and the Gauss sum and `det (M κ)` have real
-  -- fourth powers.
+  have h_int_sum : ∫ x, ∑ z : h.MulKernel κ, h.quadExp κ α z.out * h.quadExp κ c (x + z.out) ∂μ =
+      (∑ z : h.MulKernel κ, h.quadExp κ α z.out) * ∫ x, h.quadExp κ c x ∂μ := by
+    rw [integral_finsetSum _ fun z _ ↦ h_intg z.out (h.quadExp κ α z.out), Finset.sum_mul]
+    simp [integral_const_mul, integral_add_right_eq_self (h.quadExp κ c)]
+  -- `conj (det c̄)` cancels; the covolume is real, and the Gauss sum and `D` have real fourth
+  -- powers.
   rw [h_int_sum, h_gauss, smul_mul_assoc, mul_assoc, inv_mul_cancel_right₀ (by simpa using h_det_c)]
   simp [IsSelfAdjoint, mul_pow, h_sum_real, h_real]
 

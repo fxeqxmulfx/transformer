@@ -1,5 +1,6 @@
 module
 
+import TauCeti.LinearAlgebra.Charpoly.Trace
 import TauCeti.LinearAlgebra.Matrix.Charpoly.Newton
 import Mathlib.Data.Rat.Cast.OfScientific
 import Mathlib.LinearAlgebra.PID
@@ -8,9 +9,10 @@ import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 public import New.Determinant.Norms.AdjointThetaLift
 import Lib.Adelic.TraceFormula.CuspidalComparison
 import Lib.Adelic.TraceFormula.CuspidalType
-import Lib.Adelic.TraceFormula.LineDeterminant
 import Lib.PadicComparison.Descent.TestCategory
 import New.Reduction.Data.Sizes
+import TauCeti.Analysis.InnerProductSpace.WeakOperatorTopology.Realization
+import TauCeti.RepresentationTheory.HeckeAlgebra.Spherical
 
 /-!
 # Equality of multiplicities
@@ -71,10 +73,10 @@ lemma exists_isPrimitivePolynomial
     (hc : c ∈ D.goodTupleFamilies) :
     ∃ x : (i : Fin 2) × D.ChosenPlace i, IsPrimitivePolynomial (Fintype.card D.RowIndex) (c x) := by
   classical
-  rw [goodTupleFamilies, Finset.mem_map_equiv, Fintype.mem_piFinset] at hc
-  obtain ⟨-, -, w, h_prim⟩ := Finset.mem_filter.1 (hc 0)
+  obtain ⟨-, w, h_prim⟩ := mem_goodTuples.1 (D.mem_goodTupleFamilies.1 hc 0)
   exact ⟨⟨0, w⟩, h_prim⟩
 
+open scoped Pointwise in
 /-- Let `γ` be a finite point of the unitary group whose component is `1` at each place
 `D.chosenPlace x`. There is a spherical Hecke operator `p` away from these places with
 `⟪z, p y⟫ = ⟪z, γ y⟫` for every space `W` and all forms `z`, `y` on `W` of principal level. -/
@@ -83,11 +85,10 @@ lemma exists_heckeAlgebra_inner_eq_inner_translate {γ : Gf D.E D.RowIndex}
     ∃ p : D.heckeAlgebra, ∀ {s : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex s)
       (z y : D.principalForms W),
       inner ℂ z (p.val W y) = inner ℂ z.val (W.formRep (typeKernel D.paramW s) γ y) := by
-  -- The operator is the mean of the translations by `k γ` over the cosets `k H` in
-  -- `K = K₀ ∩ G^M`. The group `H = K ∩ γ K γ⁻¹` is open in the compact group `K`.
+  -- Use `Subgroup.exists_spherical_lift_of_translate` on `K = K₀ ∩ G^M`: `K` is compact and
+  -- `g K g⁻¹` is open, so the relative index of `g K g⁻¹` in `K` is finite.
   let g : D.offLevelGroup := ⟨γ, hγ⟩
   let K : Subgroup D.offLevelGroup := (stdLevel D.E D.RowIndex).subgroupOf D.offLevelGroup
-  let H : Subgroup K := (K.comap (MulAut.conj g⁻¹).toMonoidHom).subgroupOf K
   have h_closed : IsClosed (D.offLevelGroup : Set (Gf D.E D.RowIndex)) := by
     have h_eq : (D.offLevelGroup : Set (Gf D.E D.RowIndex)) =
         ⋂ w ∈ Set.range D.chosenPlace, {k | k.atPlace w = 1} := Set.ext fun k ↦ by
@@ -96,39 +97,36 @@ lemma exists_heckeAlgebra_inner_eq_inner_translate {γ : Gf D.E D.RowIndex}
     exact isClosed_biInter fun w _ ↦ isClosed_eq (continuous_atPlace w) continuous_const
   have h_compact : IsCompact (K : Set D.offLevelGroup) :=
     h_closed.isClosedEmbedding_subtypeVal.isCompact_preimage isCompact_stdLevel
-  have h_open : IsOpen (K.comap (MulAut.conj g⁻¹).toMonoidHom : Set D.offLevelGroup) :=
-    (IsTopologicalGroup.continuous_conj g⁻¹).isOpen_preimage _
+  have h_conj : ConjAct.toConjAct g • K = K.comap (MulAut.conj g⁻¹).toMonoidHom := by
+    ext x
+    simp [Subgroup.mem_pointwise_smul_iff_inv_smul_mem, ConjAct.smul_def, mul_assoc]
+  have h_open :
+      IsOpen ((ConjAct.toConjAct g • K : Subgroup D.offLevelGroup) : Set D.offLevelGroup) :=
+    h_conj ▸ (IsTopologicalGroup.continuous_conj g⁻¹).isOpen_preimage _
       (isOpen_stdLevel.preimage continuous_subtypeVal)
-  let h_fin := H.fintypeOfIndexNeZero (h_compact.relIndex_ne_zero h_open)
-  let a : ℂ[D.offLevelGroup] := ∑ q : K ⧸ H, .single (q.out * g) 1
-  have h_act {M : Type} [AddCommGroup M] [Module ℂ M] (ρ : Representation ℂ D.offLevelGroup M)
-      (y : M) : ρ.asAlgebraHom a y = ∑ q : K ⧸ H, ρ (q.out * g) y := by
-    simp [a]
-  -- As `k γ y` depends only on the coset `k H`, left translation by `K` permutes the terms.
-  have ha : a ∈ D.sphericalAlgebra := by
-    refine D.mem_sphericalAlgebra_of_mem_universalLevelAlgebra (mem_universalLevelAlgebra.2
-      fun M _ _ ρ ↦ mem_levelAlgebra.2 fun y hy ↦ ?_)
-    have h_inv (k h : K) (hh : h ∈ H) : ρ ((k * h).val * g) y = ρ (k.val * g) y := by
-      have h_mem : g⁻¹ * h * g ∈ K := by simpa [H, Subgroup.mem_subgroupOf] using hh
-      have h_fix : ρ (g⁻¹ * h * g) y = y := by simpa using mem_levelSpace.1 hy ⟨g⁻¹ * h * g, h_mem⟩
-      have h_mul : (k * h).val * g = k.val * g * (g⁻¹ * h * g) := by simp [mul_assoc]
-      rw [h_mul, map_mul, mul_apply_eq_comp, h_fix]
-    rw [h_act]
-    simpa using sum_mul_out H (fun k : K ↦ ρ (k * g) y) h_inv
+  have h_unit : IsUnit (((ConjAct.toConjAct g • K).relIndex K : ℕ) : ℂ) :=
+    IsUnit.mk0 _ (Nat.cast_ne_zero.mpr (h_compact.relIndex_ne_zero h_open))
+  obtain ⟨a, -, ha_lift⟩ := K.exists_spherical_lift_of_translate (R := ℂ) g h_unit
+  have ha : a ∈ D.sphericalAlgebra :=
+    D.mem_sphericalAlgebra_of_mem_universalLevelAlgebra (mem_universalLevelAlgebra.2
+      fun M _ _ ρ ↦ mem_levelAlgebra.2 fun y hy ↦
+        mem_levelSpace_iff_forall_apply_eq.2 fun k hk ↦
+          (ha_lift ρ fun k' ↦
+            mem_levelSpace_iff_forall_apply_eq.1 hy k'.val k'.prop).1 ⟨k, hk⟩)
   -- The operator `p` acts as `a` on the forms of every space.
   obtain ⟨p, hp⟩ := D.exists_heckeAlgebra_eq_asAlgebraHom ha
-  refine ⟨(h_fin.card : ℂ)⁻¹ • p, fun {s} W z y ↦ ?_⟩
-  -- All terms have the same inner product with `z`, as `K` acts unitarily and fixes `z`.
-  set π := W.formRep (typeKernel D.paramW s)
-  have h_term (k : K) (u : W.Form (typeKernel D.paramW s)) :
-      inner ℂ z.val (π k.val u) = inner ℂ z.val u := by
-    have h_fix : π k.val z.val = z.val := mem_levelSpace_iff_forall_apply_eq.1 z.prop _
+  refine ⟨p, fun {s} W z y ↦ ?_⟩
+  -- `K` acts unitarily and fixes `z` and `y`, so `⟪z, ·⟫` is a `K`-invariant linear map.
+  let π : Representation ℂ D.offLevelGroup (W.Form (typeKernel D.paramW s)) :=
+    (W.formRep (typeKernel D.paramW s)).comp D.offLevelGroup.subtype
+  have h_fix (u : D.principalForms W) (k : K) : π k u.val = u.val :=
+    mem_levelSpace_iff_forall_apply_eq.1 u.prop _
       (inf_trivialOn_le_levelOf ⟨k.prop, k.val.prop⟩)
-    rw [← W.inner_formRep k.val z.val u, h_fix]
-  have h_sum : inner ℂ z (p.val W y) = h_fin.card * inner ℂ z.val (π γ y) := by
-    rw [coe_inner, hp, asAlgebraHom_mapDomain, h_act, inner_sum]
-    simp [π, g, h_term]
-  exact (inner_smul_right z (p.val W y) _).trans <| by simp [h_sum, Fintype.card_ne_zero]
+  have h_inv (k : K) (u : W.Form (typeKernel D.paramW s)) :
+      (innerSL ℂ z.val).toLinearMap (π k u) = (innerSL ℂ z.val).toLinearMap u :=
+    (congrArg (inner ℂ · (π k u)) (h_fix z k).symm).trans (W.inner_formRep k.val z.val u)
+  rw [coe_inner, hp, asAlgebraHom_mapDomain]
+  exact (ha_lift π (h_fix y)).2 (innerSL ℂ z.val).toLinearMap h_inv
 
 /-- A term `D.rallisTerm ϑ j W z y i` of Rallis' inner product formula is a vacuum coefficient of
 the Weil representation times `⟪z, γ y⟫`, for a representative `γ` of `i`, over the number of
@@ -146,7 +144,7 @@ lemma exists_rallisTerm_eq_inner (ϑ : D.TameChar) (j : ℕ)
     simp [γ, mem_supportedOn.1 (SiegelWeil.cosetRep i).prop, hw]
   obtain ⟨p, hp⟩ := D.exists_heckeAlgebra_inner_eq_inner_translate h_off
   let coeff : ℂ := SiegelWeil.vacuumCoeff (Fintype.card (D.Y 1)) (D.descentPair ϑ j).charV γ /
-    Fintype.card (D.Y 1 × D.RowIndex → (D.twistModulus ϑ 1).ResidueRing)
+    D.matrixCount ϑ
   refine ⟨coeff • p, fun {s} W z y ↦ ?_⟩
   calc D.rallisTerm ϑ j W z y i
       = coeff * inner ℂ z.val (W.formRep (typeKernel D.paramW s) γ y) := by
@@ -154,6 +152,8 @@ lemma exists_rallisTerm_eq_inner (ϑ : D.TameChar) (j : ℕ)
     _ = inner ℂ z (coeff • p.val W y) := by rw [← hp, inner_smul_right]
 
 variable (V : Space D.E D.RowIndex s) (V' : Space D.E D.RowIndex s')
+  [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
+  [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap]
 
 /-- Let the doubled parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`: at each
 infinite place its entries are distinct and have the parity of `card D.RowIndex - 1`, and entries
@@ -163,8 +163,6 @@ that for all forms `z`, `y` of principal level the series of these terms times `
 on `V`, and times `a'` sums to `B' z y` on `V'`. Then one spherical Hecke operator `p` gives
 `B z y = a ⟪z, p y⟫` on `V` and `B' z y = a' ⟪z, p y⟫` on `V'`. -/
 lemma exists_heckeAlgebra_eq_mul_inner_of_hasSum_rallisTerm
-    [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap]
     (ϑ : D.TameChar) (j : ℕ) {a a' : ℂ}
     {B : D.principalForms V → D.principalForms V → ℂ}
     {B' : D.principalForms V' → D.principalForms V' → ℂ}
@@ -177,51 +175,51 @@ lemma exists_heckeAlgebra_eq_mul_inner_of_hasSum_rallisTerm
     ∃ p : D.heckeAlgebra,
       (∀ z y : D.principalForms V, B z y = a * inner ℂ z (p.val V y)) ∧
       ∀ z y : D.principalForms V', B' z y = a' * inner ℂ z (p.val V' y) := by
-  -- The pairs `(a ⟪z, p y⟫, a' ⟪z, p y⟫)` of functions of `z`, `y` with one `p` in `D.heckeAlgebra`
-  -- make a finite-dimensional, hence closed, subspace `N`; it contains every pair of terms of the
-  -- two series, so it contains the pair of sums.
-  -- `matrixCoeff W` sends an operator `T` to its matrix coefficients `(z, y) ↦ ⟪z, T y⟫`.
-  let matrixCoeff {s : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex s) :
-      End ℂ (D.principalForms W) →ₗ[ℂ] D.principalForms W → D.principalForms W → ℂ :=
-    .pi fun z ↦ .pi fun y ↦ innerₛₗ ℂ z ∘ₗ applyₗ y
-  let ev {s : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex s) :
-      D.heckeAlgebra →ₗ[ℂ] End ℂ (D.principalForms W) :=
-    { toFun p := p.val W, map_add' _ _ := rfl, map_smul' _ _ := rfl }
-  let pairs := range ((ev V).prod (ev V'))
-  let N := pairs.map ((a • matrixCoeff V).prodMap (a' • matrixCoeff V'))
-  -- Finiteness is given explicitly, as instance search for it is too slow on these types.
-  have : Module.Finite ℂ (End ℂ (D.principalForms V)) := Module.Finite.linearMap ℂ ℂ _ _
-  have : Module.Finite ℂ (End ℂ (D.principalForms V')) := Module.Finite.linearMap ℂ ℂ _ _
-  have : Module.Finite ℂ pairs := FiniteDimensional.finiteDimensional_submodule pairs
-  have : Module.Finite ℂ N := Module.Finite.map pairs _
-  have h_term (i : Gf D.E D.RowIndex ⧸ localLevel D.RowIndex
-    (D.twistModulus ϑ 1).places.conjClosureᶜ) :
-      (fun z y ↦ a * D.rallisTerm ϑ j V z y i, fun z y ↦ a' * D.rallisTerm ϑ j V' z y i) ∈ N := by
-    obtain ⟨p, hp⟩ := D.exists_rallisTerm_eq_inner ϑ j i
-    refine mem_map.2 ⟨(p.val V, p.val V'), mem_range.2 ⟨p, by simp [ev]⟩, ?_⟩
-    ext <;> simp [matrixCoeff, hp]
-  have h_sum : HasSum (fun i ↦ (fun z y ↦ a * D.rallisTerm ϑ j V z y i,
-      fun z y ↦ a' * D.rallisTerm ϑ j V' z y i)) (B, B') :=
-    (Pi.hasSum.2 fun z ↦ Pi.hasSum.2 (hB z)).prodMk (Pi.hasSum.2 fun z ↦ Pi.hasSum.2 (hB' z))
-  have h_mem : (B, B') ∈ N := N.isClosed_of_finiteDimensional.mem_of_tendsto h_sum
-    (.of_forall fun t ↦ sum_mem fun i _ ↦ h_term i)
-  obtain ⟨T, h_hecke, h_image⟩ := h_mem
-  obtain ⟨p, hp⟩ : ∃ p : D.heckeAlgebra, (ev V).prod (ev V') p = T := mem_range.1 h_hecke
-  obtain ⟨hB_eq, hB'_eq⟩ :
-      a • matrixCoeff V (p.val V) = B ∧ a' • matrixCoeff V' (p.val V') = B' := by
-    rw [← hp] at h_image
-    simpa [ev] using h_image
-  refine ⟨p, fun z y ↦ ?_, fun z y ↦ ?_⟩
-  · simp [← hB_eq, matrixCoeff]
-  · simp [← hB'_eq, matrixCoeff]
+  -- Apply `LinearMap.exists_of_hasSum_inner_apply` to the two-element family of spaces on `V` and
+  -- `V'`, with scalar factors `a` and `a'`.
+  choose q hq using D.exists_rallisTerm_eq_inner ϑ j
+  let W : Bool → Type := fun
+    | false => D.principalForms V'
+    | true => D.principalForms V
+  let : ∀ b, NormedAddCommGroup (W b) := fun
+    | false => inferInstanceAs (NormedAddCommGroup (D.principalForms V'))
+    | true => inferInstanceAs (NormedAddCommGroup (D.principalForms V))
+  let : ∀ b, InnerProductSpace ℂ (W b) := fun
+    | false => inferInstanceAs (InnerProductSpace ℂ (D.principalForms V'))
+    | true => inferInstanceAs (InnerProductSpace ℂ (D.principalForms V))
+  let : ∀ b, FiniteDimensional ℂ (W b) := fun
+    | false => inferInstanceAs (FiniteDimensional ℂ (D.principalForms V'))
+    | true => inferInstanceAs (FiniteDimensional ℂ (D.principalForms V))
+  let ev {s : D.RowIndex → ℤˣ} (U : Space D.E D.RowIndex s) :
+      D.heckeAlgebra →ₗ[ℂ] End ℂ (D.principalForms U) :=
+    { toFun p := p.val U, map_add' _ _ := rfl, map_smul' _ _ := rfl }
+  let ρ : D.heckeAlgebra →ₗ[ℂ] ∀ b, W b →ₗ[ℂ] W b :=
+    LinearMap.pi fun b ↦ match b with
+      | false => a' • ev V'
+      | true => a • ev V
+  let pairB : ∀ b, W b → W b → ℂ := fun b ↦ match b with
+    | false => fun x y ↦ B' y x
+    | true => fun x y ↦ B y x
+  have h_true (p : D.heckeAlgebra) (x y : D.principalForms V) :
+      inner ℂ y (ρ p true x) = a * inner ℂ y (p.val V x) := inner_smul_right _ _ _
+  have h_false (p : D.heckeAlgebra) (x y : D.principalForms V') :
+      inner ℂ y (ρ p false x) = a' * inner ℂ y (p.val V' x) := inner_smul_right _ _ _
+  obtain ⟨p, hp⟩ := LinearMap.exists_of_hasSum_inner_apply ρ (p := q) (B := pairB) fun b x y ↦ by
+    cases b
+    · simpa only [h_false, hq] using hB' y x
+    · simpa only [h_true, hq] using hB y x
+  exact ⟨p, fun z y ↦ by rw [← h_true, hp true y z], fun z y ↦ by rw [← h_false, hp false y z]⟩
+
+section HeckeOnGood
+
+variable (T : D.heckeAlgebra)
 
 open scoped Classical in
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V`. As `e₀` projects onto the
 good forms and is the sum of the idempotents `e_c = tupleIdem D.RowIndex c` of the good families `c`
 of labels, the trace of a spherical Hecke operator `T` on good forms is the sum of the traces of
 `T e_c` on all forms of principal level. -/
-lemma trace_heckeOnGood_eq_sum [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    (T : D.heckeAlgebra) :
+lemma trace_heckeOnGood_eq_sum :
     trace ℂ (D.goodForms V) (D.heckeOnGood V T) = ∑ c ∈ D.goodTupleFamilies,
       trace ℂ (D.principalForms V)
         (T.val V * (D.principalRep V).asAlgebraHom (tupleIdem D.RowIndex c)) := by
@@ -246,8 +244,7 @@ of the `c x` is an idempotent `e_c = tupleIdem D.RowIndex c` in the group algebr
 the finite groups `GL_r`. For a spherical Hecke operator `T`, the operator `T e_c` has the same
 trace on the forms of principal level of `V` and of `V'`: its test function is cuspidal at a place
 `x` where the polynomial `c x` is primitive. -/
-lemma trace_mul_tupleIdem_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (T : D.heckeAlgebra)
+lemma trace_mul_tupleIdem_eq
     {c : ∀ x : (i : Fin 2) × D.ChosenPlace i, Polynomial (ResField (D.chosenPlace x))}
     (hc : c ∈ D.goodTupleFamilies) :
     trace ℂ (D.principalForms V)
@@ -258,7 +255,7 @@ lemma trace_mul_tupleIdem_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasG
       ∀ {s : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex s) (y : D.principalForms W),
         (T.val W y).val = (W.formRep (typeKernel D.paramW s)).asAlgebraHom
           (mapDomain D.offLevelGroup.subtype a) y := T.prop
-  obtain ⟨x, h_label, h_irr, -⟩ := D.exists_isPrimitivePolynomial hc
+  obtain ⟨x, h_label, h_prim⟩ := D.exists_isPrimitivePolynomial hc
   -- The element `f` of the group algebra of the finite points acts as `T e_c` on every space.
   let f : ℂ[Gf D.E D.RowIndex] :=
     mapDomain D.offLevelGroup.subtype a * D.liftGroupAlgebra (tupleIdem D.RowIndex c)
@@ -273,14 +270,13 @@ lemma trace_mul_tupleIdem_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasG
     D.nat_le_of_hasLogBound
   have h_cusp : IsCuspidalAt (D.isConjApart_chosenPlace.star_ne x x)
       (convIndicator isOpen_levelOf (IsLevel.isCompact (K := D.chosenLevel)) f) :=
-    isCuspidalAt_convIndicator_tupleIdem h_label h_irr _
+    isCuspidalAt_convIndicator_tupleIdem h_label h_prim.irreducible _
   exact trace_eq_of_isCuspidalAt D.f_even h_rank V V' (fun v ↦ (hs v).mono h_gap)
     (fun v ↦ (hs' v).mono h_gap) hf_mem _ h_cusp (hf_acts V) (hf_acts V')
 
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`. Then a spherical
 Hecke operator away from `M` has the same trace on the good forms of `V` and of `V'`. -/
-theorem trace_heckeOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (T : D.heckeAlgebra) :
+theorem trace_heckeOnGood_eq :
     trace ℂ (D.goodForms V) (D.heckeOnGood V T) =
       trace ℂ (D.goodForms V') (D.heckeOnGood V' T) := by
   simp only [trace_heckeOnGood_eq_sum]
@@ -289,8 +285,7 @@ theorem trace_heckeOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasG
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`. Then a spherical
 Hecke operator away from `M` has the same characteristic polynomial on the good forms of `V` and of
 `V'`, as the traces of all its powers agree. -/
-theorem charpoly_heckeOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (T : D.heckeAlgebra) :
+theorem charpoly_heckeOnGood_eq :
     (D.heckeOnGood V T).charpoly = (D.heckeOnGood V' T).charpoly := by
   refine LinearMap.charpoly_eq_of_trace_pow_eq (Nat.cast_injective (R := ℂ) ?_) fun l _ _ ↦ by
     rw [← map_pow, ← map_pow, D.trace_heckeOnGood_eq V V']
@@ -299,10 +294,15 @@ theorem charpoly_heckeOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).H
 
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`. Then a spherical
 Hecke operator away from `M` has the same determinant on the good forms of `V` and of `V'`. -/
-theorem det_heckeOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (T : D.heckeAlgebra) :
+theorem det_heckeOnGood_eq :
     (D.heckeOnGood V T).det = (D.heckeOnGood V' T).det :=
-  det_eq_of_charpoly_eq (D.charpoly_heckeOnGood_eq V V' T)
+  LinearMap.det_eq_of_charpoly_eq (D.charpoly_heckeOnGood_eq V V' T)
+
+end HeckeOnGood
+
+section RallisOnGood
+
+variable (ϑ : D.TameChar) (j : ℕ)
 
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`. One spherical
 Hecke operator acts on the forms of principal level of both spaces as `D.rallisOperator ϑ j`, the
@@ -310,11 +310,10 @@ operator whose matrix coefficient `⟪z, R y⟫` is the series of Rallis' formul
 character `ϑ` and the descent pair `D.descentPair ϑ j` without its normalisation: the sum over the
 cosets `i` of `N` times `D.rallisTerm ϑ j V z y i`, where `N` is the number of matrices over the
 residue ring of `D.twistModulus ϑ 1` with rows `D.Y 1` and columns `D.RowIndex`. -/
-theorem exists_hecke_eq_rallisOperator [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (ϑ : D.TameChar) (j : ℕ) :
+theorem exists_hecke_eq_rallisOperator :
     ∃ p : D.heckeAlgebra,
       p.val V = D.rallisOperator ϑ j V ∧ p.val V' = D.rallisOperator ϑ j V' := by
-  let N : ℂ := Fintype.card (D.Y 1 × D.RowIndex → (D.twistModulus ϑ 1).ResidueRing)
+  let N : ℂ := D.matrixCount ϑ
   -- The terms `rallisTerm` are those of the series divided by `N`.
   have h_sum {s : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex s) (z y : D.principalForms W) :
       HasSum (fun i ↦ N * D.rallisTerm ϑ j W z y i) (inner ℂ z (D.rallisOperator ϑ j W y)) :=
@@ -329,15 +328,14 @@ theorem exists_hecke_eq_rallisOperator [hs : ∀ v : D.Φ, (toHCParam s (D.param
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V`. The series of Rallis'
 formula (`New.Data.rallisOperator`) preserves the good forms of `V`, as it acts as a spherical Hecke
 operator. This is its restriction to the good forms. -/
-noncomputable def rallisOnGood [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    (ϑ : D.TameChar) (j : ℕ) : End ℂ (D.goodForms V) :=
+noncomputable def rallisOnGood : End ℂ (D.goodForms V) :=
   (D.rallisOperator ϑ j V).restrict fun y hy ↦ by
     obtain ⟨p, hp, -⟩ := D.exists_hecke_eq_rallisOperator V V ϑ j
     rw [← hp]
     exact (D.heckeOnGood V p ⟨y, hy⟩).prop
 
-lemma coe_rallisOnGood_apply [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    (ϑ : D.TameChar) (j : ℕ) (y : D.goodForms V) :
+/-- The operator `D.rallisOnGood V ϑ j` acts on a good form `y` as `D.rallisOperator ϑ j V y`. -/
+lemma coe_rallisOnGood_apply (y : D.goodForms V) :
     (D.rallisOnGood V ϑ j y : D.principalForms V) = D.rallisOperator ϑ j V y :=
   rfl
 
@@ -345,8 +343,7 @@ lemma coe_rallisOnGood_apply [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasG
 gap `D.gap` for both. Let `D.rallisOnGood V ϑ j` be the series of Rallis' formula for the tame
 character `ϑ` and the descent pair `D.descentPair ϑ j`, restricted to the good forms of `V`. It has
 the same determinant as the corresponding operator on the good forms of `V'`. -/
-theorem det_rallisOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (ϑ : D.TameChar) (j : ℕ) :
+theorem det_rallisOnGood_eq :
     (D.rallisOnGood V ϑ j).det = (D.rallisOnGood V' ϑ j).det := by
   obtain ⟨p, hp, hp'⟩ := D.exists_hecke_eq_rallisOperator V V' ϑ j
   have h_good {t : D.RowIndex → ℤˣ} (W : Space D.E D.RowIndex t)
@@ -356,13 +353,14 @@ theorem det_rallisOnGood_eq [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGa
     rw [coe_rallisOnGood_apply, coe_heckeOnGood_apply, hW]
   rw [h_good V hp, h_good V' hp', D.det_heckeOnGood_eq V V']
 
+end RallisOnGood
+
 open scoped Classical in
 /-- Let `V` be a hermitian space with signs `s`, such that for each `v : D.Φ` the doubled parameter
 `toHCParam s (D.paramW v)` has gap `D.gap` (`HasGap`). If `T` in `D.heckeAlgebra`, a spherical Hecke
 operator away from the level, is `1` on `D.eigenPart V q` and `0` on `D.eigenPart V d` for `d ≠ q`,
 then its trace on the good forms is the dimension of the good forms in `D.eigenPart V q`. -/
-lemma trace_heckeOnGood_eq_finrank [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    {T : D.heckeAlgebra} {q : FinPlace D.E × ℕ → ℂ}
+lemma trace_heckeOnGood_eq_finrank {T : D.heckeAlgebra} {q : FinPlace D.E × ℕ → ℂ}
     (hT : ∀ d : FinPlace D.E × ℕ → ℂ, ∀ y ∈ D.eigenPart V d, T.val V y = if d = q then y else 0) :
     trace ℂ (D.goodForms V) (D.heckeOnGood V T) =
       finrank ℂ (D.goodForms V ⊓ D.eigenPart V q : Submodule ℂ (D.principalForms V)) := by
@@ -382,9 +380,7 @@ lemma trace_heckeOnGood_eq_finrank [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)
 /-- Let `V`, `V'` be hermitian spaces with signs `s`, `s'`, which may differ, and let the parameter
 `D.paramW` have gap `D.gap` for both. For each eigensystem `q`, the good forms with eigensystem `q`
 on `V` and on `V'` make up spaces of the same dimension. -/
-theorem finrank_goodForms_inf_eigenPart_eq
-    [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] (q : FinPlace D.E × ℕ → ℂ) :
+theorem finrank_goodForms_inf_eigenPart_eq (q : FinPlace D.E × ℕ → ℂ) :
     finrank ℂ (D.goodForms V ⊓ D.eigenPart V q : Submodule ℂ (D.principalForms V)) =
       finrank ℂ (D.goodForms V' ⊓ D.eigenPart V' q : Submodule ℂ (D.principalForms V')) := by
   classical
@@ -408,9 +404,7 @@ theorem finrank_goodForms_inf_eigenPart_eq
 
 /-- Let the parameter `D.paramW` have gap `D.gap` for the signs of `V` and of `V'`. An eigensystem
 `q` that does not occur in the good forms of `V'` does not occur in those of `V`. -/
-lemma goodForms_inf_eigenPart_eq_bot_of_eq_bot
-    [hs : ∀ v : D.Φ, (toHCParam s (D.paramW v)).HasGap D.gap]
-    [hs' : ∀ v : D.Φ, (toHCParam s' (D.paramW v)).HasGap D.gap] {q : FinPlace D.E × ℕ → ℂ}
+lemma goodForms_inf_eigenPart_eq_bot_of_eq_bot {q : FinPlace D.E × ℕ → ℂ}
     (h_bot : D.goodForms V' ⊓ D.eigenPart V' q = ⊥) : D.goodForms V ⊓ D.eigenPart V q = ⊥ := by
   rw [← finrank_eq_zero, D.finrank_goodForms_inf_eigenPart_eq V V', h_bot, finrank_bot]
 

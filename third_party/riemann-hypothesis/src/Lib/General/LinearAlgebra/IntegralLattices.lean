@@ -1,12 +1,14 @@
 module
 
 import Mathlib.Algebra.Module.StablyFree.Basic
+import Mathlib.LinearAlgebra.Matrix.Dual
 import Mathlib.LinearAlgebra.Matrix.Swap
 import Mathlib.RingTheory.PiTensorProduct
 import TauCeti.LinearAlgebra.Matrix.Range
 import TauCeti.LinearAlgebra.Matrix.SmithNormalForm.ValuationPair
 import TauCeti.LinearAlgebra.Matrix.Defs
 import TauCeti.LinearAlgebra.Matrix.Nonsingular.Inverse
+import TauCeti.RepresentationTheory.HeckeAlgebra.GelfandTrick
 public import Lib.Adelic.Hecke.Basic
 public import Lib.General.Groups.BesselGroups
 public import TauCeti.RingTheory.Valuation.Pair
@@ -53,7 +55,9 @@ Notions from other files:
 Known result: Commutativity of the spherical Hecke algebra of GL_n. This file proves the case that
 is used, by Gelfand's trick: over a valuation subring of a field the Hecke operators commute on
 fixed vectors of a representation. Source: J. Tits, Reductive groups over local fields, Corvallis
-1979, 3.3.3; T. Tamagawa, On the zeta functions of a division algebra, Ann. Math. 77 (1963).
+1979, 3.3.3; T. Tamagawa, On the zeta functions of a division algebra, Ann. Math. 77 (1963)
+387–405, §1, Lemma 10 and Thm 2 (pp. 392–393), commutativity stated at the start of §2 (p. 395);
+there over a p-adic field or division algebra, and by induction on n rather than Gelfand's trick.
 
 Part of a known result: the valuation pairs and integral matrices of this file are groundwork for
 Witt's extension theorem for unimodular hermitian lattices and for the Iwasawa decomposition (see
@@ -211,6 +215,10 @@ lemma transposeGL_mem_intGL_iff (k : GL n R) : transposeGL k ∈ intGL n O ↔ k
 /-- The inverse-transpose automorphism `invTransposeGL` evaluates to `(g⁻¹)ᵀ`. -/
 lemma invTransposeGL_apply (g : GL n R) : invTransposeGL g = transposeGL g⁻¹ := rfl
 
+/-- Inverse transpose inverts the determinant, viewed as a unit over any commutative ring. -/
+lemma det_invTransposeGL (g : GL n R) : (invTransposeGL g).val.det = g.det⁻¹.val :=
+  det_transpose _
+
 /-- The inverse-transpose of `k` lies in `intGL n O` exactly when `k` does. -/
 @[simp]
 lemma invTransposeGL_mem_intGL (k : GL n R) : invTransposeGL k ∈ intGL n O ↔ k ∈ intGL n O := by
@@ -235,6 +243,30 @@ variable {A W W' F : Type*} [CommSemiring A] [AddCommMonoid W] [Module A W] [Add
 
 /-! ### Gelfand's trick -/
 
+/-- `IsHeckeFunction K f` implies Tau Ceti's `K.IsHeckeFunction f`. -/
+private lemma IsHeckeFunction.toTauCeti {K : Subgroup (GL n F)} (hf : IsHeckeFunction K f) :
+    K.IsHeckeFunction f :=
+  Subgroup.isHeckeFunction_iff.2 ⟨hf.1, fun g k hk ↦ (hf.2 g k hk).symm⟩
+
+/-- `heckeFun π K f v` agrees with Tau Ceti's `π.heckeOp K f v`. -/
+private lemma heckeFun_eq_heckeOp {K : Subgroup (GL n F)} (hf : HasFiniteCosets K f) :
+    heckeFun π K f v = π.heckeOp K f v := by
+  rw [heckeFun_eq_sum_toFinset hf, Representation.heckeOp_def]
+  exact (finsum_eq_sum_of_support_subset _ (s := hf.toFinset) fun q hq ↦
+    hf.mem_toFinset.2 fun h0 ↦ hq (by simp [h0])).symm
+
+/-- `invTransposeGL g⁻¹` lies in the double coset `K g K` for `K = GL n O`. -/
+private lemma exists_invTransposeGL_inv_mem_doubleCoset (g : GL n F) :
+    ∃ a ∈ intGL n O.toSubring, ∃ b ∈ intGL n O.toSubring, invTransposeGL g⁻¹ = a * g * b :=
+  let ⟨k, hk, h⟩ := exists_invTransposeGL_inv_eq (isValuationPair_valuationSubring O) g
+  ⟨invTransposeGL k, (invTransposeGL_mem_intGL k).2 hk, k, hk, h⟩
+
+/-- Inversion followed by a scalar homomorphism preserves spherical Hecke functions. -/
+lemma IsHeckeFunction.dual (hf : IsHeckeFunction (intGL n O.toSubring) f) (σ : A →+* A) :
+    IsHeckeFunction (intGL n O.toSubring) (fun g ↦ σ (f g⁻¹)) := by
+  have h := hf.toTauCeti.dual σ invTransposeGL exists_invTransposeGL_inv_mem_doubleCoset
+  exact ⟨h.finite_support, fun g k hk ↦ ⟨h.mul_right g hk, h.mul_left g hk⟩⟩
+
 /-- The adjoint of `f` is `g ↦ σ (f g⁻¹)`. Let `O` be a valuation subring of a field `F` and
 `K = GL n O` in `GL n F`. Let `π`, `π'` be representations of `GL n F` over a commutative semiring
 `A` on `W`, `W'`. For `f : GL n F → A`, `heckeFun π K f` is the operator `∑ f g • π g` over
@@ -251,57 +283,11 @@ lemma IsHeckeFunction.heckeFun_adjoint (hf : IsHeckeFunction (intGL n O.toSubrin
     letI K : Subgroup (GL n F) := intGL n O.toSubring
     IsHeckeFunction K (fun g : GL n F ↦ σ (f g⁻¹)) ∧
       B (heckeFun π K f v) v' = B v (heckeFun π' K (fun g : GL n F ↦ σ (f g⁻¹)) v') := by
-  -- `invTransposeGL` permutes the cosets `g K` and sends `g` into `K g⁻¹ K`, so the
-  -- `invTransposeGL g` serve as representatives in the sum for the adjoint.
-  obtain ⟨hf_fin, hf_inv⟩ := hf
-  set K : Subgroup (GL n F) := intGL n O.toSubring
-  have transpose_term_eq (g : GL n F) :
-      f (invTransposeGL g)⁻¹ = f g ∧ B v (π' (invTransposeGL g) v') = B (π g v) v' := by
-    obtain ⟨k, hk, hg⟩ : ∃ k ∈ K, invTransposeGL g = invTransposeGL k * g⁻¹ * k := by
-      simpa using exists_invTransposeGL_inv_eq (isValuationPair_valuationSubring O) g⁻¹
-    have hk' : invTransposeGL k ∈ K := (invTransposeGL_mem_intGL k).2 hk
-    -- Move `invTransposeGL k` and `g⁻¹` to the left side of `B`; `k` fixes `v'` and
-    -- `(invTransposeGL k)⁻¹` fixes `v`.
-    have move (g : GL n F) (x : W) (y : W') : B x (π' g y) = B (π g⁻¹ x) y := by simp [← hB g⁻¹ x]
-    have fix_v : π (invTransposeGL k)⁻¹ v = v := by
-      simpa using mem_levelSpace.1 hv ⟨_, inv_mem hk'⟩
-    have fix_v' : π' k v' = v' := by simpa using mem_levelSpace.1 hv' ⟨k, hk⟩
-    exact ⟨by simp [hg, hf_inv, hk, hk'],
-      by simp only [hg, map_mul, mul_apply_eq_comp, fix_v', move, fix_v, inv_inv]⟩
-  obtain ⟨adjoint_finite, sum_eq⟩ : HasFiniteCosets K (fun g : GL n F ↦ σ (f g⁻¹)) ∧
-      heckeFun π' K (fun g : GL n F ↦ σ (f g⁻¹)) v' = ∑ q ∈ hf_fin.toFinset,
-        σ (f (invTransposeGL q.out)⁻¹) • π' (invTransposeGL q.out) v' :=
-    heckeFun_eq_sum_pullback (by simp [hf_inv]) hv' hf_fin.toFinset invTransposeGL
-      (fun g _ ↦ ⟨invTransposeGL.symm g, by simp⟩)
-      (fun a b ↦ by rw [← map_inv, ← map_mul, invTransposeGL_mem_intGL])
-      (by simp +contextual [transpose_term_eq])
-  refine ⟨⟨adjoint_finite, fun g k hk ↦ by simp [hf_inv, hk]⟩, ?_⟩
-  simp [sum_eq, heckeFun_eq_sum_toFinset hf_fin, transpose_term_eq]
-
-/-- Let `O` be a valuation subring of a field `F`. A function `f` on `GL n F` that is left and right
-invariant under `K = GL n O` and supported on finitely many cosets `g K` takes the same value at `g`
-and at its transpose `invTransposeGL g⁻¹`. -/
-lemma IsHeckeFunction.apply_invTransposeGL_inv (hf : IsHeckeFunction (intGL n O.toSubring) f)
-    (g : GL n F) : f (invTransposeGL g⁻¹) = f g := by
-  obtain ⟨k, hk, hg⟩ := exists_invTransposeGL_inv_eq (isValuationPair_valuationSubring O) g
-  obtain ⟨-, hf_inv⟩ := hf
-  simp [hg, hf_inv, hk, -map_inv]
-
-/-- Let `K` be a subgroup of `GL n F`, let `f`, `f'` be left and right `K`-invariant and supported
-on finitely many cosets `g K`, and let `v` be fixed by `K` in the representation `π`. The operator
-of `f'` applied after the operator of `f` acts on `v` as the operator of the convolution
-`x ↦ ∑ f' q * f (q⁻¹ * x)`, here written as a sum over representatives `q` of all cosets. -/
-lemma IsHeckeFunction.heckeFun_heckeFun_eq_finsum {K : Subgroup (GL n F)} (hf : IsHeckeFunction K f)
-    (hf' : IsHeckeFunction K f') (hv : v ∈ levelSpace π K) :
-    heckeFun π K f' (heckeFun π K f v) =
-      heckeFun π K (fun x : GL n F ↦ ∑ᶠ q : GL n F ⧸ K, f' q.out * f (q.out⁻¹ * x)) v := by
-  obtain ⟨hf'_fin, -⟩ := hf'
-  obtain ⟨hf_fin, hf_inv⟩ := hf
-  have sum_eq (x : GL n F) : ∑ᶠ q : GL n F ⧸ K, f' q.out * f (q.out⁻¹ * x) =
-      ∑ q ∈ hf'_fin.toFinset, f' q.out * f (q.out⁻¹ * x) :=
-    finsum_eq_sum_of_support_subset _ fun q hq ↦ by simpa using left_ne_zero_of_mul hq
-  simp only [sum_eq]
-  exact heckeFun_heckeFun hf_fin (fun g k ↦ by simp [hf_inv]) hv hf'_fin
+  have hdual := hf.dual σ
+  refine ⟨hdual, ?_⟩
+  rw [heckeFun_eq_heckeOp hf.1, heckeFun_eq_heckeOp hdual.1]
+  exact hf.toTauCeti.heckeOp_adjoint invTransposeGL exists_invTransposeGL_inv_mem_doubleCoset B
+    (fun k hk ↦ by simpa using hv ⟨k, hk⟩) (fun k hk ↦ by simpa using hv' ⟨k, hk⟩) hB
 
 /-- Gelfand's trick. Let `O` be a valuation subring of a field `F`, `K = GL n O` in `GL n F`, and
 `π` a representation of `GL n F` over a commutative semiring `A` on `W`. For `f : GL n F → A`,
@@ -316,31 +302,9 @@ lemma IsHeckeFunction.heckeFun_comm (hf : IsHeckeFunction (intGL n O.toSubring) 
     (hv : v ∈ levelSpace (A := A) π (intGL n O.toSubring)) :
     letI T : (GL n F → A) → Module.End A W := heckeFun π (intGL n O.toSubring)
     T f (T f' v) = T f' (T f v) := by
-  set K : Subgroup (GL n F) := intGL n O.toSubring
-  -- Both composites are operators of convolutions; compare these at each `x`.
-  rw [hf'.heckeFun_heckeFun_eq_finsum hf hv, hf.heckeFun_heckeFun_eq_finsum hf' hv]
-  congr with x
-  obtain ⟨b, hb_mem, hb_eq⟩ : ∃ b ∈ K, invTransposeGL x⁻¹ = invTransposeGL b * x * b :=
-    exists_invTransposeGL_inv_eq (isValuationPair_valuationSubring O) x
-  have hb_mem' : invTransposeGL b ∈ K := (invTransposeGL_mem_intGL b).2 hb_mem
-  -- The bijection `e : q ↦ x * b * invTransposeGL q` of the coset space exchanges the two
-  -- convolutions term by term.
-  let e : GL n F ⧸ K ≃ GL n F ⧸ K :=
-    Quotient.congr (invTransposeGL.toEquiv.trans (.mulLeft (x * b))) fun g g' ↦ by
-      simp [leftRel_apply, K, ← invTransposeGL_mem_intGL (g⁻¹ * g'), mul_assoc]
-  have e_mk (g : GL n F) : e ↑g = ↑(x * b * invTransposeGL g) := rfl
-  refine .trans (finsum_congr fun q ↦ ?_) (finsum_comp_equiv e)
-  obtain ⟨k, hk⟩ : ∃ k : K, (e q).out = x * b * invTransposeGL q.out * k := by
-    simpa [← e_mk] using mk_out_eq_mul K (x * b * invTransposeGL q.out)
-  -- By invariance under the transpose the right sides are
-  -- `f' (invTransposeGL x⁻¹ * invTransposeGL q.out)` and `f (invTransposeGL q.out)⁻¹`.
-  have hf'_eq : f' (x * b * invTransposeGL q.out * k) = f' (q.out⁻¹ * x) := by
-    rw [← hf'.apply_invTransposeGL_inv (q.out⁻¹ * x), _root_.mul_inv_rev, map_mul, hb_eq]
-    simp [hf'.right, mul_assoc (invTransposeGL b), hb_mem']
-  have hf_eq : f ((x * b * invTransposeGL q.out * k)⁻¹ * x) = f q.out := by
-    rw [← hf.apply_invTransposeGL_inv q.out]
-    simp [mul_assoc, hf.right, hb_mem]
-  rw [hk, hf'_eq, hf_eq, mul_comm]
+  simp only [heckeFun_eq_heckeOp hf.1, heckeFun_eq_heckeOp hf'.1]
+  exact hf.toTauCeti.heckeOp_comm hf'.toTauCeti (fun k hk ↦ by simpa using hv ⟨k, hk⟩)
+    invTransposeGL exists_invTransposeGL_inv_mem_doubleCoset
 
 end New
 
@@ -375,25 +339,35 @@ variable {R M N}
 /-- The index of M ∩ M' in M', as additive groups (0 if infinite). -/
 abbrev submoduleIndex (M M' : Submodule R (m → A)) : ℕ := M.toAddSubgroup.relIndex M'.toAddSubgroup
 
+namespace IsIntMatrix
+
+/-- If the entries of a matrix over `A` lie in the subring `R`, it is the image of a matrix over
+`R` under the inclusion of coefficients. -/
+lemma exists_integral_lift (hM : IsIntMatrix R M) :
+    ∃ M₀ : Matrix m n R, M₀.map Subtype.val = M :=
+  ⟨of fun i j ↦ ⟨M i j, hM i j⟩, rfl⟩
+
 /-- The sum of two matrices with integral entries has integral entries. -/
-lemma IsIntMatrix.add (hM : IsIntMatrix R M) (hN : IsIntMatrix R N) : IsIntMatrix R (M + N) :=
+lemma add (hM : IsIntMatrix R M) (hN : IsIntMatrix R N) : IsIntMatrix R (M + N) :=
   fun i j ↦ R.add_mem (hM i j) (hN i j)
 
 /-- The difference of two matrices with integral entries has integral entries. -/
-lemma IsIntMatrix.sub (hM : IsIntMatrix R M) (hN : IsIntMatrix R N) : IsIntMatrix R (M - N) :=
+lemma sub (hM : IsIntMatrix R M) (hN : IsIntMatrix R N) : IsIntMatrix R (M - N) :=
   fun i j ↦ R.sub_mem (hM i j) (hN i j)
 
 /-- A matrix with integral entries, multiplied by an element of `R`, has integral entries. -/
-lemma IsIntMatrix.smul {a : A} (ha : a ∈ R) (hM : IsIntMatrix R M) : IsIntMatrix R (a • M) :=
+lemma smul {a : A} (ha : a ∈ R) (hM : IsIntMatrix R M) : IsIntMatrix R (a • M) :=
   fun i j ↦ R.mul_mem ha (hM i j)
 
 /-- The transpose of a matrix with integral entries has integral entries. -/
-lemma IsIntMatrix.transpose (hM : IsIntMatrix R M) : IsIntMatrix R Mᵀ :=
+lemma transpose (hM : IsIntMatrix R M) : IsIntMatrix R Mᵀ :=
   fun i j ↦ hM j i
 
 /-- The identity matrix has integral entries. -/
-lemma IsIntMatrix.one [DecidableEq n] : IsIntMatrix R (1 : Matrix n n A) :=
+lemma one [DecidableEq n] : IsIntMatrix R (1 : Matrix n n A) :=
   fun i j ↦ by by_cases hij : i = j <;> simp [Matrix.one_apply, hij]
+
+end IsIntMatrix
 
 /-- Let `R` be a subring of the commutative ring `A` and `g` a unit of `A`. An element `x` of `A` is
 an `R`-multiple of `g` if and only if `g⁻¹ * x` lies in `R`. -/
@@ -408,10 +382,23 @@ lemma IsIntMatrix.mulVec {v : n → A} (hM : IsIntMatrix R M) (hv : v ∈ intVec
     M *ᵥ v ∈ intVectors R m :=
   fun i ↦ R.sum_mem fun j _ ↦ R.mul_mem (hM i j) (hv j)
 
+/-- An integral row multiplied on the right by a matrix with entries in `R` has entries in `R`. -/
+lemma IsIntMatrix.vecMul {M : Matrix n m A} {v : n → A} (hM : IsIntMatrix R M)
+    (hv : v ∈ intVectors R n) : v ᵥ* M ∈ intVectors R m := by
+  simpa only [mulVec_transpose] using hM.transpose.mulVec hv
+
 /-- The product of two matrices with integral entries has integral entries. -/
 lemma IsIntMatrix.mul {N : Matrix n l A} (hM : IsIntMatrix R M) (hN : IsIntMatrix R N) :
     IsIntMatrix R (M * N) :=
-  fun i j ↦ R.sum_mem fun k _ ↦ R.mul_mem (hM i k) (hN k j)
+  fun i j ↦ hM.mulVec (v := N.col j) (fun k ↦ hN k j) i
+
+/-- Right multiplication by an integral matrix with an integral right inverse preserves and
+reflects integrality. -/
+lemma IsIntMatrix.mul_right_iff [Fintype l] [DecidableEq n] {P : Matrix n l A} {Q : Matrix l n A}
+    (hP : IsIntMatrix R P) (hQ : IsIntMatrix R Q) (hPQ : P * Q = 1) (M : Matrix m n A) :
+    IsIntMatrix R (M * P) ↔ IsIntMatrix R M := by
+  refine ⟨fun h ↦ ?_, fun h ↦ h.mul hP⟩
+  simpa only [Matrix.mul_assoc, hPQ, Matrix.mul_one] using h.mul hQ
 
 variable [DecidableEq n] (R M) (g : Aˣ) [StarRing A] [TopologicalSpace A]
 
@@ -521,6 +508,12 @@ lemma hasLeftInv_map_iff_of_surjective {S : Type*} [CommRing S] [Fintype k]
 /-- The submodule of R^n spanned by the columns of the matrix X. -/
 abbrev colSpan [Fintype k] : Submodule R (n → R) := X.mulVecLin.range
 
+/-- If `v` has a left inverse, the number of its columns is the dimension of their span. -/
+lemma HasLeftInv.card_eq_finrank_colSpan {E : Type} [Field E] {σ τ : Type} [Fintype τ]
+    [DecidableEq τ] [Fintype σ] {v : Matrix σ τ E} (h : HasLeftInv v) :
+    Fintype.card τ = Module.finrank E (colSpan v) := by
+  simp [v.mulVecLin.finrank_range_of_inj h.injective_mulVec]
+
 /-- The product of two rectangular matrices with left inverses has a left inverse. -/
 lemma HasLeftInv.mul {m : Type*} [Fintype k] [DecidableEq m] {X : Matrix n k R}
     {Y : Matrix k m R} (hX : HasLeftInv X) (hY : HasLeftInv Y) : HasLeftInv (X * Y) := by
@@ -529,8 +522,26 @@ lemma HasLeftInv.mul {m : Type*} [Fintype k] [DecidableEq m] {X : Matrix n k R}
   refine ⟨M * L, ?_⟩
   rw [Matrix.mul_assoc, ← Matrix.mul_assoc L, hL, Matrix.one_mul, hM]
 
+/-- If `Y * X` has a left inverse `L`, then `L * Y` is a left inverse of `X`. -/
+lemma HasLeftInv.of_mul {l : Type*} [Fintype l] {Y : Matrix l n R} {X : Matrix n k R}
+    (h : HasLeftInv (Y * X)) : HasLeftInv X := by
+  obtain ⟨L, hL⟩ := h
+  exact ⟨L * Y, (Matrix.mul_assoc L Y X).trans hL⟩
+
 /-- The matrix X has entries in the subring O and a left inverse with entries in O. -/
 def IsPrimitiveMatrix : Prop := IsIntMatrix O X ∧ ∃ L : Matrix k n R, IsIntMatrix O L ∧ L * X = 1
+
+/-- If `L` is an integral left inverse of `Y * X`, then `L * Y` is one of `X`. -/
+lemma IsPrimitiveMatrix.of_mul {l : Type*} [Fintype l] {O : Subring R} {Y : Matrix l n R}
+    {X : Matrix n k R} (h : IsPrimitiveMatrix O (Y * X)) (hY : IsIntMatrix O Y)
+    (hX : IsIntMatrix O X) : IsPrimitiveMatrix O X := by
+  obtain ⟨-, L, hL, hLX⟩ := h
+  exact ⟨hX, L * Y, hL.mul hY, (Matrix.mul_assoc L Y X).trans hLX⟩
+
+/-- A primitive matrix has a left inverse over the ambient ring. -/
+lemma IsPrimitiveMatrix.hasLeftInv {O : Subring R} {X : Matrix n k R}
+    (hX : IsPrimitiveMatrix O X) : HasLeftInv X :=
+  hX.2.imp fun _ hL ↦ hL.2
 
 /-- Selecting distinct columns preserves primitivity. The matching rows of an integral left
 inverse give an integral left inverse of the selected columns. -/
@@ -578,6 +589,12 @@ lemma _root_.Membership.mem.isIntMatrix_inv (hk : k ∈ intGL n R) : IsIntMatrix
 lemma mulVec_mem_intVectors_iff (hk : k ∈ intGL n R) {w : n → A} :
     k *ᵥ w ∈ intVectors R n ↔ w ∈ intVectors R n :=
   ⟨fun hw ↦ by simpa using hk.isIntMatrix_inv.mulVec hw, hk.isIntMatrix.mulVec⟩
+
+/-- If `k` and its inverse have entries in `R`, the row `w k` is integral if and only if `w` is. -/
+lemma vecMul_mem_intVectors_iff (hk : k ∈ intGL n R) {w : n → A} :
+    w ᵥ* k.val ∈ intVectors R n ↔ w ∈ intVectors R n := by
+  rw [← mulVec_transpose k.val w]
+  exact mulVec_mem_intVectors_iff ((transposeGL_mem_intGL_iff k).2 hk)
 
 variable {u : Aˣ} [StarRing A] {J : Matrix n n A} {T : 𝔰.Form A} {x : U J}
 
@@ -627,9 +644,7 @@ lemma IsIntMatrix.neg (hM : IsIntMatrix R M) : IsIntMatrix R (-M) :=
 `T'.splitGram` is a right inverse of `T.splitGram`. -/
 lemma splitGram_mul_splitGram_eq_one {T' : 𝔰.Form A} (h_inv : T * T' = 1) :
     T.splitGram * T'.splitGram = 1 := by
-  -- Multiply block by block: the hyperbolic blocks swap twice, the middle block is `T * T'`.
-  aesop (add simp [splitGram, fromBlocks_multiply, fromCols_mul_fromRows, fromCols_mul_fromBlocks,
-    fromBlocks_mul_fromRows, Matrix.one_apply])
+  simp [splitGram, Floors.hyperbolicGram_mul, h_inv]
 
 /-- If the Gram matrix `T` of the middle space has entries in `R`, then so has the Gram matrix
 `T.splitGram` with `ϱ` hyperbolic planes added: its entries are `0`, `1` or entries of `T`. -/
@@ -668,12 +683,10 @@ lemma mem_unitaryLevel [IsStarStable R] (hJ : IsUnimodular R J) (hu : u.val ∈ 
   obtain ⟨hJ_det, hJ_inv⟩ := hJ.isUnit_det_and_isIntMatrix_inv
   have hx_int : IsIntMatrix R (x.val : Matrix n n A) := by
     simpa [← Units.smul_def] using (h_cong.smul hu).add .one
-  -- Since `x` is an isometry, its inverse is a product of integral matrices.
-  have hx_inv_eq : (x.val⁻¹).val = J⁻¹ * ((x.val : Matrix n n A)ᴴ * J) := by
-    simp [← U.form_mul_inv_eq, hJ_det]
   refine mem_unitaryLevel_def.2 ⟨mem_intGL.2 ⟨hx_int, ?_⟩, h_cong⟩
-  rw [hx_inv_eq]
-  exact hJ_inv.mul (hx_int.conjTranspose.mul hJ.isIntMatrix)
+  -- Since `x` is an isometry, its inverse is a product of integral matrices.
+  rw [val_inv_of_mem_unitaryGroupOf ((isUnit_iff_isUnit_det J).2 hJ_det) x.property]
+  exact (hJ_inv.mul hx_int.conjTranspose).mul hJ.isIntMatrix
 
 /-- If the Gram matrix T of the middle space is unimodular (hermitian and invertible over the
 subring R), then so is the Gram matrix `T.splitGram` of the space obtained by adding ϱ hyperbolic
@@ -748,6 +761,26 @@ lemma colLattice_le {L : Submodule R (m → A)} (h_col : ∀ j : n, M.col j ∈ 
 
 variable [DecidableEq n]
 
+/-- If `M * a` is primitive, the vectors sent to integral vectors by `M` are exactly the
+`R`-linear combinations of the columns of the square matrix `a`. -/
+lemma IsPrimitiveMatrix.preimageLattice_eq_colLattice [Fintype m] {a : Matrix n n A}
+    (h : IsPrimitiveMatrix R (M * a)) : preimageLattice R M = colLattice R a := by
+  obtain ⟨h_int, l, hl_int, hl⟩ := h
+  refine le_antisymm ?_ (colLattice_le h_int.transpose)
+  -- Conversely, if `M v` is integral then `v = a (l M v)`, as `l * M` is inverse to `a`.
+  intro v (hv : M *ᵥ v ∈ intVectors R m)
+  have hv_int : l *ᵥ M *ᵥ v ∈ intVectors R n := hl_int.mulVec hv
+  have h_inv : a * (l * M) = 1 := mul_eq_one_comm.1 (by rw [Matrix.mul_assoc, hl])
+  exact ⟨l *ᵥ M *ᵥ v, hv_int, by simp [h_inv]⟩
+
+/-- A primitive matrix has precisely the integral vectors as its preimage lattice. -/
+lemma IsPrimitiveMatrix.preimageLattice_eq_intVectors [Fintype m] (h : IsPrimitiveMatrix R M) :
+    preimageLattice R M = intVectors R n := by
+  have h_one : IsPrimitiveMatrix R (M * (1 : Matrix n n A)) := by simpa using h
+  rw [h_one.preimageLattice_eq_colLattice]
+  ext v
+  simp [colLattice]
+
 /-- If `b M a` has entries in `R` for some `a` in GL_n(R) and `b` in GL_m(R), then so has
 `M = b⁻¹ (b M a) a⁻¹`. -/
 lemma IsIntMatrix.of_intGL_mul_mul [Fintype m] [DecidableEq m] {a : GL n A} {b : GL m A}
@@ -765,8 +798,7 @@ lemma liftIntegralFn_mul {B : Type*} [CommRing B] (π : R →+* B) [Fintype m] [
       liftIntegralFn π (fun S : Matrix m n B ↦ f ((b.map π).val * S * (a.map π).val)) M := by
   by_cases hM : IsIntMatrix R M
   · -- An integral `M` comes from a matrix over `R`, and both `R.subtype` and `π` respect products.
-    obtain ⟨M₀, rfl⟩ : ∃ M₀ : Matrix m n R, M = M₀.map R.subtype :=
-      ⟨of fun i j ↦ ⟨M i j, hM i j⟩, rfl⟩
+    obtain ⟨M₀, rfl⟩ : ∃ M₀ : Matrix m n R, M₀.map R.subtype = M := hM.exists_integral_lift
     simp only [GeneralLinearGroup.val_map_apply, ← Matrix.map_mul, liftIntegralFn_map_subtype]
   · -- If `M` is not integral, neither is `b M a`, so both sides are `0`.
     rw [liftIntegralFn_of_not_isIntMatrix π _ hM, liftIntegralFn_of_not_isIntMatrix π _]
@@ -777,16 +809,20 @@ omit [Fintype n] in
 lemma single_mem_intVectors (j : n) : Pi.single j 1 ∈ intVectors R n :=
   fun i ↦ by by_cases hij : i = j <;> simp [hij]
 
+omit [DecidableEq n] in
 /-- Each column of `M` lies in the column lattice of `M`. -/
-lemma col_mem_colLattice (j : n) : M.col j ∈ colLattice R M :=
-  ⟨Pi.single j 1, single_mem_intVectors j, by simp⟩
+lemma col_mem_colLattice (j : n) : M.col j ∈ colLattice R M := by
+  classical
+  exact ⟨Pi.single j 1, single_mem_intVectors j, by simp⟩
 
+omit [DecidableEq n] in
 /-- The column lattice is the span of the columns over the subring. -/
 lemma colLattice_eq_span : colLattice R M = Submodule.span R (Set.range M.col) := by
   classical
   exact le_antisymm (colLattice_le fun j ↦ Submodule.subset_span ⟨j, rfl⟩)
     (Submodule.span_le.2 (Set.range_subset_iff.2 col_mem_colLattice))
 
+omit [DecidableEq n] in
 /-- If the lattice of the columns of `C` lies in that of the columns of `B`, then `C = B U` for
 some matrix `U` with entries in `R`. -/
 lemma exists_isIntMatrix_mul_eq {l : Type*} [Fintype l] {B : Matrix m n A} {C : Matrix m l A}
@@ -796,6 +832,51 @@ lemma exists_isIntMatrix_mul_eq {l : Type*} [Fintype l] {B : Matrix m n A} {C : 
   rw [colLattice_eq_span, colLattice_eq_span] at h_le
   obtain ⟨U, hU⟩ := Matrix.exists_mul_map_eq_of_span_le h_le
   exact ⟨U.map R.subtype, fun i j ↦ (U i j).property, hU⟩
+
+omit [DecidableEq n] in
+/-- If `B` is block upper triangular for a linear order `wt`, `i` is the only index of its weight,
+and `v` vanishes at every index of strictly higher weight, then `(B *ᵥ v) i = B i i * v i`. -/
+private lemma mulVec_apply_of_blockTriangular {α : Type*} [LinearOrder α] {wt : n → α}
+    {B : Matrix n n A} (hB : B.BlockTriangular wt) {i : n} (hi : ∀ j, wt j = wt i → j = i)
+    {v : n → A} (hv : ∀ j, wt i < wt j → v j = 0) :
+    (B *ᵥ v) i = B i i * v i := by
+  refine Finset.sum_eq_single i (fun j _ hj ↦ ?_) (by simp)
+  obtain h_lt | h_gt := lt_or_gt_of_ne (mt (hi j) hj)
+  · exact mul_eq_zero_of_left (hB h_lt) _
+  · exact mul_eq_zero_of_right _ (hv j h_gt)
+
+/-- If `i` is the only index of its weight in a block upper triangular basis `b`, its diagonal
+entry `c = b i i` is a unit. The `i`-th coordinates of column lattice vectors which vanish in
+higher weights are exactly the multiples of `c` by elements of the subring `R`. -/
+lemma exists_unit_leadingCoord_colLattice {α : Type*} [LinearOrder α] {wt : n → α}
+    {b : GL n A} (hb : b.val.BlockTriangular wt) (i : n) (hi : ∀ j, wt j = wt i → j = i) :
+    ∃ c : Aˣ, c.val = b.val i i ∧ ∀ t : A,
+      (∃ v ∈ colLattice R b.val, (∀ j, wt i < wt j → v j = 0) ∧ v i = t) ↔
+        c⁻¹.val * t ∈ R := by
+  have h_col (j : n) (hj : wt i < wt j) : b.val j i = 0 := hb hj
+  have h_inv : b⁻¹.val.BlockTriangular wt := by
+    simpa using blockTriangular_inv_of_blockTriangular hb
+  -- On the filtered lattice the inverse basis reads this coordinate from its diagonal.
+  have h_row (v : n → A) (hv : ∀ j, wt i < wt j → v j = 0) :
+      (b⁻¹.val *ᵥ v) i = b⁻¹.val i i * v i :=
+    mulVec_apply_of_blockTriangular h_inv hi hv
+  have h_unit : b.val i i * b⁻¹.val i i = 1 := by
+    have h_one : (b⁻¹.val * b.val) i i = b⁻¹.val i i * b.val i i := h_row (b.val.col i) h_col
+    rw [mul_comm, ← h_one, Units.inv_mul, one_apply_eq]
+  let c : Aˣ := .mkOfMulEqOne (b.val i i) (b⁻¹.val i i) h_unit
+  refine ⟨c, rfl, fun t ↦ ⟨?_, ?_⟩⟩
+  · rintro ⟨v, ⟨w, hw, heq⟩, hv, rfl⟩
+    change b.val *ᵥ w = v at heq
+    have h_coeff : b⁻¹.val *ᵥ v = w := by simp [← heq, mulVec_mulVec]
+    change b⁻¹.val i i * v i ∈ R
+    rw [← h_row v hv, h_coeff]
+    exact hw i
+  · intro ht
+    -- A multiple of the i-th basis column realizes every allowed coordinate.
+    refine ⟨(c⁻¹.val * t) • b.val.col i, ?_, fun j hj ↦ by simp [h_col j hj], ?_⟩
+    · exact (colLattice R b.val).smul_mem (⟨c⁻¹.val * t, ht⟩ : R) (col_mem_colLattice i)
+    · change c⁻¹.val * t * c.val = t
+      rw [mul_right_comm, Units.inv_mul, one_mul]
 
 end ColumnLattices
 

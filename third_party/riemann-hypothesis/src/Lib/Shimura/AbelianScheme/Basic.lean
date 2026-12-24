@@ -114,6 +114,8 @@ class IsLinear extends IsAddMonHom f where
 
 variable {f}
 
+/-- Postcomposition with an `R`-linear morphism `f : A ⟶ B` commutes with scalar multiplication
+by `c : R` on `T`-points. -/
 @[simp]
 lemma IsLinear.smul_comp [hf : IsLinear f] (t : T ⟶ A) : (c • t : T ⟶ A) ≫ f = c • t ≫ f := by
   -- `c • t` is `t` followed by multiplication by `c` on `A`
@@ -236,11 +238,14 @@ end Pic
 
 namespace Variety
 
+/-- The product over `S` of two proper schemes over `S` is proper over `S`. -/
+instance [IsProper A.hom] [IsProper B.hom] : IsProper (A ⊗ B).hom := by
+  simpa using (inferInstance : IsProper (Limits.pullback.fst A.hom B.hom ≫ A.hom))
+
 open Pic
 
-variable {R : CommRingCat} {A : Over (Spec R)} [IsLocalRing R] [AddObj A] {c : Pic A.left}
+variable {R : CommRingCat} {A : Over (Spec R)} [IsLocalRing R] {c : Pic A.left}
 
-omit [AddObj A] in
 /-- Over a local ring, a class pulls back to zero along a point that comes from a section. -/
 @[simp]
 lemma atPoint_toUnit_comp_eq_zero {T : Over (Spec R)} (z : 𝟙_ (Over (Spec R)) ⟶ A) :
@@ -248,6 +253,9 @@ lemma atPoint_toUnit_comp_eq_zero {T : Over (Spec R)} (z : 𝟙_ (Over (Spec R))
   rw [Pic.atPoint, Over.comp_left, Pic.pull_comp, eq_zero_of_isLocalRing (c.pull z.left)]
   exact (Pic.pull (toUnit T).left).map_zero
 
+variable [AddObj A]
+
+/-- Over a local ring, a Picard class pulls back to zero along the zero `T`-point. -/
 @[simp]
 lemma atPoint_zero {T : Over (Spec R)} : c.atPoint (T := T) 0 = 0 := atPoint_toUnit_comp_eq_zero _
 
@@ -298,12 +306,25 @@ def pullSection : (𝟙_ (Over S) ⟶ A) →ₗ[O] 𝟙_ (Over S') ⟶ A' :=
         comp_add (toUnit ((Over.map b).obj (𝟙_ (Over S'))))⟩,
       fun c z ↦ ModuleObj.comp_smul _ c z⟩
 
+/-- Applying `pointEquiv` to a pulled-back section `h.pullSection z` recovers the constant point
+through `z`. -/
+lemma pointEquiv_pullSection (z : 𝟙_ (Over S) ⟶ A) :
+    h.pointEquiv (h.pullSection z) = toUnit ((Over.map b).obj (𝟙_ (Over S'))) ≫ z :=
+  h.pointEquiv.apply_symm_apply _
+
+/-- The underlying scheme morphism of a pulled-back section `h.pullSection z` satisfies
+`(h.pullSection z).left ≫ p.left = b ≫ z.left`. -/
 @[reassoc]
 lemma pullSection_comp (z : 𝟙_ (Over S) ⟶ A) : (h.pullSection z).left ≫ p.left = b ≫ z.left := by
   refine (h.isPullback.lift_fst _ _ _).trans ?_
   dsimp only [LinearMap.coe_mk, AddHom.coe_mk]
   rw [Over.comp_left, Over.toUnit_left, Over.map_obj_hom, Over.tensorUnit_hom]
   exact congrArg (fun g : S' ⟶ S ↦ g ≫ z.left) (Category.id_comp b)
+
+/-- The equivalence of points under base change commutes with precomposition. -/
+lemma pointEquiv_precomp {T U : Over S'} (t : T ⟶ U) (u : U ⟶ A') :
+    h.pointEquiv (t ≫ u) = (Over.map b).map t ≫ h.pointEquiv u := by
+  rw [h.pointEquiv_apply, h.pointEquiv_apply, CategoryTheory.Functor.map_comp, Category.assoc]
 
 /-- For a base change p : A' → A, a line bundle N on A and a T-point x of A', the pull-back of
 the class of p*N along x equals the pull-back of the class of N along the point p∘x of A. -/
@@ -313,8 +334,10 @@ lemma atPoint_picClass_pull {T : Over S'} {ι : Type} {N : LineBundle A.left ι}
   rw [Pic.atPoint, Pic.atPoint, h.pointEquiv_apply, ← Pic.pull_picClass, ← Pic.pull_comp]
   rfl
 
+include h
+
 /-- `p` commutes with multiplication by `m` in `O` on `A'` and on `A`. -/
-lemma smul_id_comp (h : IsGroupBaseChange (A := A) (B := A') b p) (m : O) :
+lemma smul_id_comp (m : O) :
     (m • 𝟙 A').left ≫ p.left = p.left ≫ (m • 𝟙 A).left := by
   -- the map `u ↦ (map b).map u ≫ p` is linear; apply this to `m • 𝟙 A'`
   have h_comm : (map b).map (m • 𝟙 A') ≫ p = p ≫ (m • 𝟙 A) := by
@@ -323,22 +346,19 @@ lemma smul_id_comp (h : IsGroupBaseChange (A := A) (B := A') b p) (m : O) :
   exact Over.left_comp_left_eq_of_map_comp_eq h_comm
 
 /-- `p` commutes with multiplication by a natural number `m` on `A'` and on `A`. -/
-lemma nsmul_id_comp (h : IsGroupBaseChange (A := A) (B := A') b p) (m : ℕ) :
+lemma nsmul_id_comp (m : ℕ) :
     (m • 𝟙 A').left ≫ p.left = p.left ≫ (m • 𝟙 A).left :=
   mod_cast h.smul_id_comp m
 
 /-- `p` carries translation by the pulled-back section `New.IsGroupBaseChange.pullSection` of `z` to
 translation by `z`. -/
-lemma translation_comp (h : IsGroupBaseChange (A := A) (B := A') b p) (z : 𝟙_ (Over S) ⟶ A) :
+lemma translation_comp (z : 𝟙_ (Over S) ⟶ A) :
     (translation (h.pullSection z)).left ≫ p.left = p.left ≫ (translation z).left := by
   -- `translation` adds a constant section to `𝟙`, and the map `u ↦ (map b).map u ≫ p` is additive
-  have h_sec : h.pointEquiv (h.pullSection z) =
-      toUnit ((Over.map b).obj (𝟙_ (Over S'))) ≫ z :=
-    h.pointEquiv.apply_symm_apply _
   have h_comm : (map b).map (New.translation (h.pullSection z)) ≫ p = p ≫ New.translation z := by
-    rw [New.translation, New.translation, comp_add, Category.comp_id, h.linear.map_add,
-      CategoryTheory.Functor.map_id, Category.id_comp, CategoryTheory.Functor.map_comp,
-      Category.assoc, ← h.pointEquiv_apply, h_sec, ← Category.assoc,
+    rw [← h.pointEquiv_apply, New.translation, New.translation, comp_add, Category.comp_id,
+      h.pointEquiv.map_add, h.pointEquiv_precomp, h.pointEquiv_pullSection, h.pointEquiv_apply,
+      CategoryTheory.Functor.map_id, Category.id_comp, ← Category.assoc,
       toUnit_unique ((map b).map (toUnit A') ≫ toUnit _) (p ≫ toUnit A), Category.assoc]
   exact Over.left_comp_left_eq_of_map_comp_eq h_comm
 
@@ -347,9 +367,8 @@ and let `F : map c ⟶ map b` be a natural map. An `O`-linear homomorphism `χ :
 `ψ : A' ⟶ B'` such that (a) read through `pointEquiv`, the `T`-point `u ≫ ψ` is `F`, then `u`,
 then `χ`; (b) `ψ` is additive and `O`-linear; (c) `ψ` sends the pull-back of a section `z` to the
 pull-back of `z ≫ χ`. -/
-lemma exists_hom_baseChange (h : IsGroupBaseChange (A := A) (B := A') b p) {c : S' ⟶ S}
-    {B' : Over S'} {B : Over S} [AddObj B'] [AddObj B] [ModuleObj O B'] [ModuleObj O B]
-    {q : (Over.map c).obj B' ⟶ B} (hB : IsGroupBaseChange c q)
+lemma exists_hom_baseChange {c : S' ⟶ S} {B' : Over S'} {B : Over S} [AddObj B'] [AddObj B]
+    [ModuleObj O B'] [ModuleObj O B] {q : (Over.map c).obj B' ⟶ B} (hB : IsGroupBaseChange c q)
     (F : Over.map c ⟶ Over.map b) (χ : A ⟶ B) [IsLinear χ] :
     ∃ ψ : A' ⟶ B',
       (∀ {T : Over S'} (u : T ⟶ A'), hB.pointEquiv (u ≫ ψ) = F.app T ≫ h.pointEquiv u ≫ χ) ∧
@@ -361,8 +380,7 @@ lemma exists_hom_baseChange (h : IsGroupBaseChange (A := A) (B := A') b p) {c : 
   -- (a), by naturality of `F`
   have hψ {T : Over S'} (u : T ⟶ A') :
       hB.pointEquiv (u ≫ ψ) = F.app T ≫ h.pointEquiv u ≫ χ := by
-    rw [hB.pointEquiv_apply, CategoryTheory.Functor.map_comp, Category.assoc,
-      ← hB.pointEquiv_apply, h_def, NatTrans.naturality_assoc, h.pointEquiv_apply, Category.assoc]
+    rw [hB.pointEquiv_precomp, h_def, NatTrans.naturality_assoc, h.pointEquiv_apply, Category.assoc]
   have h_universal : (fst A' A' + snd A' A') ≫ ψ = fst A' A' ≫ ψ + snd A' A' ≫ ψ := by
     apply hB.pointEquiv.injective
     rw [LinearEquiv.map_add, hψ, hψ, hψ, LinearEquiv.map_add, add_comp, comp_add]
@@ -374,13 +392,7 @@ lemma exists_hom_baseChange (h : IsGroupBaseChange (A := A) (B := A') b p) {c : 
       Category.id_comp, LinearEquiv.map_smul]
   · -- (c): after `hB.pointEquiv`, both sides are the constant point `z ≫ χ`
     apply hB.pointEquiv.injective
-    have h_secA : h.pointEquiv (h.pullSection z) =
-        toUnit ((Over.map b).obj (𝟙_ (Over S'))) ≫ z :=
-      h.pointEquiv.apply_symm_apply _
-    have h_secB : hB.pointEquiv (hB.pullSection (z ≫ χ)) =
-        toUnit ((Over.map c).obj (𝟙_ (Over S'))) ≫ z ≫ χ :=
-      hB.pointEquiv.apply_symm_apply _
-    rw [hψ, h_secA, h_secB, ← Category.assoc, ← Category.assoc,
+    rw [hψ, h.pointEquiv_pullSection, hB.pointEquiv_pullSection, ← Category.assoc, ← Category.assoc,
       toUnit_unique (F.app (𝟙_ (Over S')) ≫ toUnit _) (toUnit _), Category.assoc]
 
 end New.IsGroupBaseChange

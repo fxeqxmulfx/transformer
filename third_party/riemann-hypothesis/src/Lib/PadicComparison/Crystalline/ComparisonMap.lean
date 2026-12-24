@@ -79,6 +79,10 @@ Hodge theory, 2018, Publ. IHÉS 128, Thm 1.1(i) (first proved in Faltings, Cryst
 p-adic Galois representations, 1989); for the site, Bhatt, Prismatic F-gauges, 2022, Rem. 2.5.12;
 for the line lemma, Andreatta–Brinon, Acyclicité géométrique de B_cris, 2013, Comment. Math. Helv.
 88.
+
+## References
+
+* [Bhatt, *Prismatic F-gauges* (Remark 2.5.12)][bhatt2022]
 -/
 
 @[expose] public section
@@ -185,7 +189,7 @@ lemma exists_crysPeriodAlgebra {N : ℕ} {y : OC} (hy : ↑p ∣ y ^ N) :
     have hσt : σ • (teichmuller p t : Ainf) ∈ span {↑p, xi} := by
       -- Compare constant coefficients, then their untilts; that of `ξ` divides `p`.
       have h_xi : (constantCoeff xi).untilt ∣ (p : OC) :=
-        (associated_untilt_coeff_zero ker_theta_eq_span_xi).dvd
+        pFlat_untilt_dvd_p
       grw [Witt.mem_span_pair_iff, ← PreTilt.untilt_dvd_untilt_iff, h_xi, hy]
       simp [σ, untilt_frobGal_smul, smul_teichmuller, pow_dvd_pow,
         (Nat.lt_pow_self Fact.out).le.trans']
@@ -259,19 +263,12 @@ lemma testToPdReduction_theta (c : PadicTest) (x : WittVector p (PreTilt c.ProdR
   have h_cancel : thetaIso.inv c (fontaineTheta c.ProdRing p x) = 1 ⊗ₜ x :=
     (congrArg (thetaIso.inv c) (thetaIso_hom_one_tmul c x).symm).trans
       ((thetaIso.app c).hom_inv_id_apply _)
-  let toAm :=
-    baseChangeTranspose wittFunctor (periodAlg Amax)
-      (wittFunctor.whiskerLeft ((algBaseChange Amax).whiskerLeft (algCompletion.of Amax p)))
-  let β : tilt ⋙ wittFunctor ⋙ algBaseChange OC ⟶
-      crysThickening ⋙ pdReduction integersToPdQuotient :=
-    (baseChangeTranspose ..).invFun
-      (tilt.whiskerLeft toAm ≫ by exact crysThickening.whiskerLeft toPdReduction)
-  have h_comp : testToPdReduction = thetaIso.inv ≫ β := by
-    unfold testToPdReduction
-    rfl
-  rw [h_comp]
-  change β c (thetaIso.inv c (fontaineTheta c.ProdRing p x)) = _
-  exact (congrArg (β c) h_cancel).trans rfl
+  have h_comp (β : tilt ⋙ wittFunctor ⋙ algBaseChange OC ⟶
+      crysThickening ⋙ pdReduction integersToPdQuotient) :
+      (thetaIso.inv ≫ β) c (fontaineTheta c.ProdRing p x) = β c (1 ⊗ₜ x) :=
+    congrArg (β c) h_cancel
+  unfold testToPdReduction
+  exact (h_comp _).trans rfl
 
 /-- For a functor P from O_C-algebras to types, `HasCrysComparison P` says that restriction along
 `New.Variety.crysThickening` and `New.Variety.testToPdReduction` is bijective in every degree. It
@@ -315,7 +312,47 @@ lemma bijective_comp_toPdReduction_app (E : CrysTest Amax) (b : CommAlg OFlat) [
   have hg_eq_w : g.hom.toRingHom = w := w_unique _ (ConcreteCategory.congr_hom hg)
   exact ext_apply (RingHom.congr_fun hg_eq_w)
 
+private abbrev periodAlgCrysTest (b : FullSubcategory IsPerfectTorsionFree) : CrysTest Amax :=
+  ⟨(periodAlg Amax).obj b.obj,
+    isCompleteTorsionFree_completion (isSMulRegular_tensor_witt h.regular b.property)⟩
+
+private abbrev tiltToPeriodAlg (b : FullSubcategory IsPerfectTorsionFree) :
+    tilt ⋙ reprBy b.obj ⟶ crysThickening ⋙ reprBy (periodAlgCrysTest b) :=
+  tilt.whiskerLeft (pointMap (Y := periodAlg .. ⋙ reprBy _) ⟨𝟙 _⟩) ≫
+    .mk fun _ ↦ by exact ↾fun f ↦ ⟨⟨f.down⟩⟩
+
 open scoped TensorProduct in
+/-- For a perfect π-torsion-free `O^♭`-algebra `b`, the crystalline comparison along
+`tiltToPeriodAlg b : Hom(b, S^♭) ⟶ Hom(periodAlg b, D_S)` is bijective in every degree. Almost
+descent (`isAcyclicOnPerfect_almostCoeff`) gives bijectivity for the almost coefficients
+`O^♭ ⊗_{A_inf} A_max`, and `CoeffCompBijective.periodAlg_of_almostCoeff` lifts this to the period
+coefficients `B_max ⊗ periodAlg b`. -/
+private lemma isBijective_crysComparison_periodAlg (b : FullSubcategory IsPerfectTorsionFree) :
+    (Comparison.restrict crysThickening crysPeriodCoeff).IsBijective
+      (freeAbMap (tiltToPeriodAlg b)) := by
+  have : PerfectRing b.obj p := b.property.1
+  -- Almost descent (`isAcyclicOnPerfect_almostCoeff`) gives the comparison for the coefficients
+  -- `b ⊗ (OFlat ⊗ Amax) ⊗ 𝔪`; `CoeffCompBijective.periodAlg_of_almostCoeff` lifts it to the
+  -- coefficients `Bmax ⊗ periodAlg b`. In both uses of `transfer` the maps of coefficients are
+  -- identities and the points correspond by definition.
+  let tiltTorsionFree : PadicTest ⥤ FullSubcategory IsPerfectTorsionFree :=
+    lift _ tilt isPerfectTorsionFree_tilt
+  let u : tilt ⋙ reprBy b.obj ⟶ tiltTorsionFree ⋙ reprBy b := .mk fun _ ↦ ↾fun f ↦ ⟨⟨f.down⟩⟩
+  have h_almost : CoeffCompBijective (𝟙 (tiltTorsionFree ⋙ ι _)) (freeAbMap u)
+      (almostCoeff (OFlat ⊗[Ainf] Amax)) := by
+    refine (isAcyclicOnPerfect_almostCoeff h.pFlat_smul_eq_zero b.obj).transfer bijective_id
+      fun c f x ↦ ?_
+    rw [Functor.whiskerRight_id']
+    rfl
+  have h_period : CoeffCompBijective (𝟙 (tiltTorsionFree ⋙ ι _)) (freeAbMap u)
+      (asModules (periodAlg Amax) ⋙ tensorWith Bmax Bmax) :=
+    h_almost.periodAlg_of_almostCoeff (hasFlatBaseChange_freeAb_reprBy _) h.toIsPeriodRingPair
+      (fun _ _ ↦ hasFlatBaseChange_of_iso_reprBy homTiltIso.symm ..) (fun b ↦ b.property)
+      isPerfectTorsionFree_tilt
+  refine .transfer h_period bijective_id fun c f x ↦ ?_
+  rw [Functor.whiskerRight_id']
+  rfl
+
 /-- Let b be a perfect π-torsion-free O^♭-algebra (π = ξ mod p, `New.Variety.pFlat`), and let
 k : T → W(b) be an A_inf-algebra map that induces a bijection of p-adic completions. Then the
 crystalline comparison `New.Variety.HasCrysComparison` is bijective for S ↦ Hom_{A_inf}(T, S) on
@@ -325,26 +362,23 @@ lemma hasCrysComparison_of_witt (b : FullSubcategory IsPerfectTorsionFree)
     (hk : IsCompletionBijective p k.hom.toLinearMap) :
     HasCrysComparison (restrictAlg Ainf OC ⋙ reprBy T) := by
   -- Both `Hom(T, E / 𝔡)` on `CrysTest Amax` and `Hom(T, S)` on tests are represented through `b`:
-  -- the first by `A = periodAlg b`, the second is `Hom(b, S^♭)`. So the claim is the comparison for
-  -- these functors (`Comparison.isBijective_congr`), where both cohomologies are read off at `b`.
-  obtain ⟨h_perf, h_reg⟩ : PerfectRing b.obj p ∧ IsSMulRegular b.obj pFlat := b.property
-  let A : CrysTest Amax := ⟨(periodAlg Amax).obj b.obj,
-    isCompleteTorsionFree_completion (isSMulRegular_tensor_witt h.regular ⟨h_perf, h_reg⟩)⟩
-  let toAm : tilt ⋙ reprBy b.obj ⟶ crysThickening ⋙ reprBy A :=
-    tilt.whiskerLeft (pointMap (Y := periodAlg .. ⋙ reprBy _) ⟨𝟙 _⟩) ≫
-      .mk fun _ ↦ by exact ↾fun f ↦ ⟨⟨f.down⟩⟩
-  refine Iff.mpr (Comparison.isBijective_congr (v := toAm)
+  -- the first by `periodAlgCrysTest b`, the second is `Hom(b, S^♭)`. So the claim is the
+  -- comparison for these functors (`Comparison.isBijective_congr`), where both cohomologies are
+  -- read off at `b`.
+  have : PerfectRing b.obj p := b.property.1
+  refine Iff.mpr (Comparison.isBijective_congr (v := tiltToPeriodAlg b)
     (p := pointMap ⟨k ≫ algBaseChangeAdj.homEquiv _ _ ((algCompletion.of ..).app _) ≫
-      toPdReduction.app A⟩)
+      toPdReduction.app (periodAlgCrysTest b)⟩)
     (p' := homTiltIso.hom ≫ algFunctor.whiskerLeft (pointMap ⟨k ≫ algBaseChangeAdj.unit.app _⟩)) ?_
-    (.of_bijective fun E ↦ ?_) (.of_bijective fun c ↦ ?_)) ?_
+    (.of_bijective fun E ↦ ?_) (.of_bijective fun c ↦ ?_))
+    (isBijective_crysComparison_periodAlg b)
   · -- The square commutes: both ways send `x` in `W b` to the class of `1 ⊗ₜ x`
     -- (`testToPdReduction_theta`).
     ext
     refine up_inj.mpr (ext_apply fun _ ↦ (congrArg _ (thetaIso_hom_one_tmul ..)).trans ?_)
     exact (testToPdReduction_theta ..).trans (congrArg _ (.symm (adicMap_algebraMap ..)))
-  · -- `Hom(A, E) = Hom(Amax ⊗ W b, E) = Hom(W b, E) = Hom(W b, E / 𝔡) = Hom(T, E / 𝔡)`; the ring
-    -- `E / 𝔡` is complete because `p = 0` there.
+  · -- `Hom(periodAlg b, E) = Hom(Amax ⊗ W b, E) = Hom(W b, E) = Hom(W b, E / 𝔡) = Hom(T, E / 𝔡)`;
+    -- the ring `E / 𝔡` is complete because `p = 0` there.
     let X : CommAlg Amax := (algBaseChange Amax).obj (wittFunctor.obj b.obj)
     have bij_cpl : Bijective fun g : (algCompletion Amax p).obj X ⟶ E.obj ↦
         (algCompletion.of Amax p).app X ≫ g :=
@@ -359,30 +393,58 @@ lemma hasCrysComparison_of_witt (b : FullSubcategory IsPerfectTorsionFree)
     rw [E.p_eq_zero_mod_pdIdeal, span_singleton_zero]
     infer_instance
   · -- `Hom(b, S^♭) = Hom(OC ⊗ W b, S) = Hom(W b, S) = Hom(T, S)`.
-    exact ((map_bijective.mpr (hk.comp_bijective _ c.isAdicComplete_prodRing)).comp
+    exact ((map_bijective.mpr (hk.comp_bijective _ (IsAdicComplete.pi_span_natCast p))).comp
       (pointMap_algBaseChange_unit_bijective ..)).comp
       (homTiltIso.app _).toEquiv.bijective
-  · -- Almost descent (`isAcyclicOnPerfect_almostCoeff`) gives the comparison for the coefficients
-    -- `b ⊗ (OFlat ⊗ Amax) ⊗ 𝔪`; `CoeffCompBijective.periodAlg_of_almostCoeff` lifts it to the
-    -- coefficients `Bmax ⊗ periodAlg b`. In both uses of `transfer` the maps of coefficients are
-    -- identities and the points correspond by definition.
-    let tiltTorsionFree : PadicTest ⥤ FullSubcategory IsPerfectTorsionFree :=
-      lift _ tilt isPerfectTorsionFree_tilt
-    let u : tilt ⋙ reprBy b.obj ⟶ tiltTorsionFree ⋙ reprBy b := .mk fun _ ↦ ↾fun f ↦ ⟨⟨f.down⟩⟩
-    have h_almost : CoeffCompBijective (𝟙 (tiltTorsionFree ⋙ ι _)) (freeAbMap u)
-        (almostCoeff (OFlat ⊗[Ainf] Amax)) := by
-      refine (isAcyclicOnPerfect_almostCoeff h.pFlat_smul_eq_zero b.obj).transfer bijective_id
-        fun c f x ↦ ?_
-      rw [Functor.whiskerRight_id']
-      rfl
-    have h_period : CoeffCompBijective (𝟙 (tiltTorsionFree ⋙ ι _)) (freeAbMap u)
-        (asModules (periodAlg Amax) ⋙ tensorWith Bmax Bmax) :=
-      h_almost.periodAlg_of_almostCoeff (hasFlatBaseChange_freeAb_reprBy _) h.toIsPeriodRingPair
-        (fun _ _ ↦ hasFlatBaseChange_of_iso_reprBy homTiltIso.symm ..) (fun b ↦ b.property)
-        isPerfectTorsionFree_tilt
-    refine .transfer h_period bijective_id fun c f x ↦ ?_
-    rw [Functor.whiskerRight_id']
-    rfl
+
+omit h in
+open AddMonoidAlgebra Algebra TensorProduct AlgebraMonoidAlgebra in
+/-- Let `p` be a prime, `G` a commutative additive monoid, `T` a commutative `Ainf[G]`-algebra (and
+an `Ainf`-algebra through `Ainf[G]`), and `b = OFlat[G] ⊗[Ainf[G]] T`. Suppose `WittVector p b` is
+`p`-torsion-free and `p`-complete (`IsCompleteTorsionFree`), the kernel of
+`constantCoeff : WittVector p b →+* b` is the ideal generated by `p`, and
+`k : CommAlgCat.of Ainf T ⟶ wittFunctor.obj (CommAlgCat.of OFlat b)` is an `Ainf`-algebra map with
+`constantCoeff (k.hom t) = 1 ⊗ₜ[Ainf[G]] t` for every `t : T`. Then `k` induces a bijection of
+`p`-adic completions (`IsCompletionBijective p k.hom.toLinearMap`). -/
+private lemma isCompletionBijective_witt_tensor (G : Type) [AddCommMonoid.{0} G]
+    (T : CommAlg Ainf[G]) [Algebra Ainf T] [IsScalarTower Ainf Ainf[G] T]
+    (h_ct : IsCompleteTorsionFree (WittVector p (CommAlgCat.of OFlat (OFlat[G] ⊗[Ainf[G]] T))))
+    (h_ker : RingHom.ker (constantCoeff :
+        WittVector p (CommAlgCat.of OFlat (OFlat[G] ⊗[Ainf[G]] T)) →+* _) =
+      span {(p : WittVector p (CommAlgCat.of OFlat (OFlat[G] ⊗[Ainf[G]] T)))})
+    (k : CommAlgCat.of Ainf T ⟶ wittFunctor.obj (CommAlgCat.of OFlat (OFlat[G] ⊗[Ainf[G]] T)))
+    (hk : ∀ t : T, constantCoeff (k.hom t) = (1 ⊗ₜ[Ainf[G]] t : OFlat[G] ⊗[Ainf[G]] T)) :
+    IsCompletionBijective p k.hom.toLinearMap := by
+  let W : Type := Ainf[G]
+  let b : CommAlg OFlat := CommAlgCat.of OFlat (OFlat[G] ⊗[W] T)
+  let κ : T → WittVector p b := k.hom
+  -- `T → b` is onto with kernel `p T`, being a base change of `Ainf → OFlat`. Hence `κ` is
+  -- bijective modulo `p`.
+  have h_surj (y : WittVector p b) : ∃ t : T, ↑p ∣ y - κ t := by
+    obtain ⟨t, ht⟩ : ∃ t : T, (1 ⊗ₜ[W] t : b) = y.coeff 0 :=
+      mk_surjective W T OFlat[G] (map_surjective _ (constantCoeff_surjective p)) (y.coeff 0)
+    refine ⟨t, mem_span_singleton.mp (h_ker.le ?_)⟩
+    exact (sub_mem_ker_iff _).2 ((hk t).trans ht).symm
+  have h_dvd (t : T) (ht : ↑p ∣ κ t) : ↑p ∣ t := by
+    have h_κ_mem : constantCoeff (κ t) = 0 := h_ker.ge (mem_span_singleton.mpr ht)
+    have h_one_tmul : (1 ⊗ₜ[W] t : b) = 0 := (hk t).symm.trans h_κ_mem
+    -- Cancel `W`: `b = O^♭ ⊗_{Ainf} T`, and `T → O^♭ ⊗_{Ainf} T` is reduction modulo `p`.
+    have h_zero : algebraMap Ainf OFlat 1 ⊗ₜ[Ainf] t = 0 := by
+      let cancelBaseChange : OFlat[G] ⊗[W] T ≃ₐ[OFlat] OFlat ⊗[Ainf] T :=
+        IsPushout.cancelBaseChangeAlg Ainf OFlat W OFlat[G] T
+      apply cancelBaseChange.symm.injective
+      simpa [cancelBaseChange, ← AddMonoidAlgebra.one_def] using h_one_tmul
+    obtain ⟨-, h_exact⟩ : IsReductionMod p ((Algebra.linearMap Ainf OFlat).lTensor T) :=
+      (isReductionMod_constantCoeff OFlat _).lTensor _
+    obtain ⟨y, hy⟩ : ∃ y : T ⊗[Ainf] Ainf, p • y = t ⊗ₜ 1 :=
+      (h_exact (t ⊗ₜ 1)).mp ((TensorProduct.comm ..).injective h_zero)
+    exact ⟨TensorProduct.rid Ainf T y,
+      by simpa [← nsmul_eq_mul] using congrArg (TensorProduct.rid Ainf T) hy.symm⟩
+  -- As `W(b)` is `p`-torsion-free, injectivity modulo `p` passes to all powers of `p`.
+  have h_map_mul (t : T) : k.hom ((p : T) * t) = (p : wittFunctor.obj b) * k.hom t := by simp
+  have h_p_mem : (p : WittVector p b) ∈ nonZeroDivisors (WittVector p b) :=
+    isRegular_iff_mem_nonZeroDivisors.mp (isRegular_natCast.mpr h_ct.regular)
+  exact .of_dvd_sub_of_pow_dvd _ h_surj fun n t ↦ pow_dvd_of_map h_map_mul h_p_mem h_dvd
 
 omit h in
 open AddMonoidAlgebra Algebra TensorProduct AlgebraMonoidAlgebra in
@@ -396,8 +458,7 @@ private lemma exists_isCompletionBijective_witt_tensor (G : Type) [AddCommMonoid
     ∃ k : CommAlgCat.of Ainf T ⟶ wittFunctor.obj (CommAlgCat.of OFlat (OFlat[G] ⊗[Ainf[G]] T)),
       IsCompletionBijective p k.hom.toLinearMap := by
   -- `T` is formally smooth over `W = Ainf[G]` and `W(b)` is `p`-complete, so `t ↦ 1 ⊗ t` lifts to
-  -- `κ : T → W(b)`; as `T → b` is reduction modulo `p` and `W(b)` is `p`-torsion-free, `κ` is
-  -- bijective modulo every power of `p`.
+  -- `κ : T → W(b)`; `isCompletionBijective_witt_tensor` then gives bijectivity of completions.
   let W : Type := Ainf[G]
   let b : CommAlg OFlat := CommAlgCat.of OFlat (OFlat[G] ⊗[W] T)
   -- `W(b)` is `p`-torsion-free and `p`-complete (`h_ct`), and `W(b) → b` is onto with kernel `(p)`.
@@ -419,14 +480,15 @@ private lemma exists_isCompletionBijective_witt_tensor (G : Type) [AddCommMonoid
     ext <;> simp [b, W, wittMap, wittCoeff, wittTeich, algebraMap_toAlgebra,
       ← AddMonoidAlgebra.one_def, ← Algebra.TensorProduct.one_def]
   let coeff₀ : WittVector p b →ₐ[W] b :=
-    ⟨constantCoeff, fun a ↦ RingHom.congr_fun h_constantCoeff_comp a⟩
+    { toRingHom := constantCoeff, commutes' := fun a ↦ RingHom.congr_fun h_constantCoeff_comp a }
   obtain ⟨h_constantCoeff_surj, -⟩ := h_mod
-  let e : (WittVector p b ⧸ ker coeff₀) ≃ₐ[W] b :=
+  let e : (WittVector p b ⧸ ker (coeff₀ : WittVector p b →+* b)) ≃ₐ[W] b :=
     quotientKerAlgEquivOfSurjective h_constantCoeff_surj
-  have h_complete : IsAdicComplete (ker coeff₀) (WittVector p b) :=
+  have h_complete : IsAdicComplete (ker (coeff₀ : WittVector p b →+* b)) (WittVector p b) :=
     h_ker.symm ▸ h_ct.complete
   obtain ⟨κ, hκ⟩ : ∃ κ : T →ₐ[W] WittVector p b,
-      (Ideal.Quotient.mkₐ W (ker coeff₀)).comp κ = e.symm.toAlgHom.comp includeRight :=
+      (Ideal.Quotient.mkₐ W (ker (coeff₀ : WittVector p b →+* b))).comp κ =
+        e.symm.toAlgHom.comp includeRight :=
     FormallySmooth.exists_mkₐ_comp_eq_of_isAdicComplete (e.symm.toAlgHom.comp includeRight)
   have hκ_coeff (t : T) : constantCoeff (κ t) = (1 ⊗ₜ t : b) :=
     e.eq_symm_apply.mp (AlgHom.congr_fun hκ t)
@@ -440,38 +502,7 @@ private lemma exists_isCompletionBijective_witt_tensor (G : Type) [AddCommMonoid
     exact (congrArg wittMap h_single).trans (h_eval.trans
       ((congrArg (wittCoeff a * ·) (map_one wittTeich)).trans (mul_one _)))
   let k : .of Ainf T ⟶ wittFunctor.obj b := CommAlg.homOfRingHom κ.toRingHom hκ_algebraMap
-  refine ⟨k, ?_⟩
-  -- `T → b` is onto with kernel `p T`, being a base change of `Ainf → OFlat`. Hence `κ` is
-  -- bijective modulo `p`.
-  have h_surj (y : WittVector p b) : ∃ t : T, ↑p ∣ y - κ t := by
-    obtain ⟨t, ht⟩ : ∃ t : T, (1 ⊗ₜ[W] t : b) = y.coeff 0 :=
-      mk_surjective W T OFlat[G] (map_surjective _ (constantCoeff_surjective p)) (y.coeff 0)
-    refine ⟨t, mem_span_singleton.mp (h_ker.le ?_)⟩
-    exact (sub_mem_ker_iff _).2 ((hκ_coeff t).trans ht).symm
-  have h_dvd (t : T) (ht : ↑p ∣ κ t) : ↑p ∣ t := by
-    have h_κ_mem : constantCoeff (κ t) = 0 := h_ker.ge (mem_span_singleton.mpr ht)
-    have h_one_tmul : (1 ⊗ₜ[W] t : b) = 0 := (hκ_coeff t).symm.trans h_κ_mem
-    -- Cancel `W`: `b = O^♭ ⊗_{Ainf} T`, and `T → O^♭ ⊗_{Ainf} T` is reduction modulo `p`.
-    have h_zero : algebraMap Ainf OFlat 1 ⊗ₜ[Ainf] t = 0 := by
-      let cancelBaseChange : OFlat[G] ⊗[W] T ≃ₐ[OFlat] OFlat ⊗[Ainf] T :=
-        IsPushout.cancelBaseChangeAlg Ainf OFlat W OFlat[G] T
-      apply cancelBaseChange.symm.injective
-      simpa [cancelBaseChange, ← AddMonoidAlgebra.one_def] using h_one_tmul
-    -- The first clause of `isReductionMod_constantCoeff_and_isCompleteTorsionFree`, with `S` left
-    -- to unification: naming `S` and the clause makes the unification of the two linear maps time
-    -- out.
-    obtain ⟨-, h_exact⟩ : IsReductionMod p ((Algebra.linearMap Ainf OFlat).lTensor T) :=
-      (isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat _).1.lTensor _
-    obtain ⟨y, hy⟩ : ∃ y : T ⊗[Ainf] Ainf, p • y = t ⊗ₜ 1 :=
-      (h_exact (t ⊗ₜ 1)).mp ((TensorProduct.comm ..).injective h_zero)
-    exact ⟨TensorProduct.rid Ainf T y,
-      by simpa [← nsmul_eq_mul] using congrArg (TensorProduct.rid Ainf T) hy.symm⟩
-  -- As `W(b)` is `p`-torsion-free, injectivity modulo `p` passes to all powers of `p`.
-  have h_map_mul (t : T) : k.hom ((p : T) * t) = (p : wittFunctor.obj b) * k.hom t := by simp
-  have h_p_mem : (p : WittVector p b) ∈ nonZeroDivisors (WittVector p b) :=
-    mem_nonZeroDivisors_iff_left.mpr fun x hx ↦
-      h_ct.regular.right_eq_zero_of_smul (by rwa [nsmul_eq_mul])
-  exact .of_dvd_sub_of_pow_dvd _ h_surj fun n t ↦ pow_dvd_of_map h_map_mul h_p_mem h_dvd
+  exact ⟨k, isCompletionBijective_witt_tensor G T h_ct h_ker k hκ_coeff⟩
 
 open AddMonoidAlgebra Algebra TensorProduct AlgebraMonoidAlgebra in
 /-- Let G be a commutative (additive) monoid that is a module over ℚ≥0, and B an O_C-algebra étale
@@ -527,11 +558,12 @@ section CrystallineLines
 open Nat AddMonoidAlgebra CategoryTheory Function Period SModEq WittVector NNRat Envelope
 
 variable {p : ℕ} [ThePrime p]
+
 /-- Let a ∈ ℚ≥0 have denominator greater than 1, so that a is not an integer. Then
 p · ([ε^a] − 1) divides μ = [ε] − 1 in A_max, where [ε^a] is the Teichmüller lift of ε^a
 (`New.Variety.epsPowNNRat`) mapped from A_inf to A_max by the algebra structure that
 `CrysPeriodAlgebra` fixes. -/
-lemma CrysPeriodAlgebra.p_mul_teichmuller_sub_one_dvd {p : ℕ} [ThePrime p] [h : CrysPeriodAlgebra]
+lemma CrysPeriodAlgebra.p_mul_teichmuller_sub_one_dvd [h : CrysPeriodAlgebra]
     {a : ℚ≥0} (ha : 1 < a.den) :
     ↑p * (algebraMap Ainf Amax (teichmuller p (epsPowNNRat (Multiplicative.ofAdd a))) - 1) ∣
       algebraMap Ainf Amax mu := by
@@ -568,26 +600,27 @@ private def _root_.NNRat.equivIcoProdNat : ℚ≥0 ≃ Set.Ico (0 : ℚ≥0) 1 �
   left_inv := by aesop_cat (add simp floor_le)
   right_inv := by aesop_cat (add simp [floor_add_natCast, floor_le])
 
+variable {A : CrysTest Amax} (t : A.obj)
+
 /-- For t in a p-torsion-free p-complete A_max-algebra A, the element t − v of A[ℚ≥0], where
 `single a 1` stands for v^a. -/
-private abbrev lineGen {A : CrysTest Amax} (t : A.obj) : A.obj[ℚ≥0] := single 0 t - single 1 1
+private abbrev lineGen : A.obj[ℚ≥0] := single 0 t - single 1 1
 
 /-- The divided power envelope of A[ℚ≥0] along t − v (`lineGen`). -/
-private abbrev lineEnvelope {A : CrysTest Amax} (t : A.obj) : CrysTest Amax :=
+private abbrev lineEnvelope : CrysTest Amax :=
   Envelope _ {lineGen t}
 
 /-- The map from A to the envelope `lineEnvelope t`. -/
-private abbrev lineEnvelope.incl {A : CrysTest Amax} (t : A.obj) : A ⟶ lineEnvelope t :=
+private abbrev lineEnvelope.incl : A ⟶ lineEnvelope t :=
   ⟨CommAlgCat.ofHom (Algebra.algHom ..)⟩
 
 /-- The character a ↦ v^a of ℚ≥0 in the envelope `lineEnvelope t`. -/
-private abbrev lineEnvelope.var {A : CrysTest Amax} (t : A.obj) :
-    Multiplicative ℚ≥0 →* (lineEnvelope t).obj :=
+private abbrev lineEnvelope.var : Multiplicative ℚ≥0 →* (lineEnvelope t).obj :=
   (algebraMap A.obj[ℚ≥0] (lineEnvelope t).obj).toMonoidHom.comp (of A.obj ℚ≥0)
 
 /-- In the envelope `lineEnvelope t`, the variable v and t agree modulo 𝔡, because t − v has
 divided powers there. -/
-private lemma pdQuotientMk_lineEnvelope_var_ofAdd_one {A : CrysTest Amax} (t : A.obj) :
+private lemma pdQuotientMk_lineEnvelope_var_ofAdd_one :
     pdQuotientMk (lineEnvelope t).obj (lineEnvelope.var t (.ofAdd 1)) =
       pdQuotientMk (lineEnvelope t).obj (algebraMap A.obj (lineEnvelope t).obj t) := by
   have h_sub_mem : algebraMap A.obj (lineEnvelope t).obj t - lineEnvelope.var t (.ofAdd 1) ∈
@@ -597,7 +630,7 @@ private lemma pdQuotientMk_lineEnvelope_var_ofAdd_one {A : CrysTest Amax} (t : A
 
 /-- The point of the root systems of t modulo 𝔡 at the envelope `lineEnvelope t`: the variable v
 modulo 𝔡, and the map from A. -/
-private abbrev lineEnvelope.point [CrysPeriodAlgebra] {A : CrysTest Amax} (t : A.obj) :
+private abbrev lineEnvelope.point [CrysPeriodAlgebra] :
     (TimesBNat.incl _ ⋙ compatibleRootsAt (pdReduction integersToPdQuotient) ⟨⟦t⟧⟩)
       (lineEnvelope t) :=
   ⟨(⟨(pdQuotientMk _).toMonoidHom.comp (lineEnvelope.var t)⟩, ⟨lineEnvelope.incl t⟩),
@@ -607,8 +640,7 @@ private abbrev lineEnvelope.point [CrysPeriodAlgebra] {A : CrysTest Amax} (t : A
 of t modulo 𝔡: for every p-torsion-free p-complete A_max-algebra B, a map f : A → B with a
 character of ℚ≥0 in B/𝔡(B) whose value at 1 is f(t) modulo 𝔡 comes from exactly one map from the
 envelope to B. -/
-private lemma bijective_pointMap_lineEnvelope_point [CrysPeriodAlgebra]
-    {A : CrysTest Amax} (t : A.obj) (B : CrysTest Amax) :
+private lemma bijective_pointMap_lineEnvelope_point [CrysPeriodAlgebra] (B : CrysTest Amax) :
     Bijective (pointMap (lineEnvelope.point t) B) := by
   let z : A[ℚ≥0] := lineGen t
   let i : A ⟶ lineEnvelope t := lineEnvelope.incl t
@@ -645,7 +677,7 @@ let Y(D) be the pairs of a map f : A → D and a character s : ℚ≥0 → D/�
 twist multiplying s by the image of a ↦ (ε^a)^♯. Then forgetting s induces a bijection, in every
 degree, from the cohomology of Hom(A, −) to that of Y on the product with Bℕ (the homotopy quotient
 by the twist), with coefficients D ↦ B_max ⊗_{A_max} D (`crysPeriodCoeff`). -/
-lemma compatibleRootsAreLines_crysTest {p : ℕ} [ThePrime p] [h : CrysPeriodAlgebra] :
+lemma compatibleRootsAreLines_crysTest [h : CrysPeriodAlgebra] :
     CompatibleRootsAreLines crysPeriodCoeff (pdReduction integersToPdQuotient) := by
   -- Write `𝔡` for the divided power ideal `pdIdeal`. The root systems of `t` modulo `𝔡` are
   -- represented by the divided power envelope `E` of `A[v ^ ℚ≥0]` along `z = t - v`. It has the
@@ -678,7 +710,9 @@ lemma compatibleRootsAreLines_crysTest {p : ℕ} [ThePrime p] [h : CrysPeriodAlg
   -- `γ` fixes the image of `A`
   have hγ_i : i ≫ γ = i := congrArg ULift.down hγ_maps
   have hγ_fix : (i ≫ γ).hom.hom = i.hom.hom := by rw [hγ_i]
-  let γ' : E →ₐ[A] E := ⟨γ.hom.hom, fun c ↦ DFunLike.congr_fun hγ_fix c⟩
+  let γ' : E →ₐ[A] E := { toRingHom := γ.hom.hom, commutes' := fun c ↦ DFunLike.congr_fun hγ_fix c }
+  have hγ_pow (a : ℚ≥0) : γ' (v (.ofAdd a)) =
+      algebraMap Amax E (e (.ofAdd a)) * v (.ofAdd a) := DFunLike.congr_fun hγ_v _
   -- the basis `v ^ a * y n` of the uncompleted envelope, with `z ^ n = n ! * y n`
   obtain ⟨y, b, hb, hz⟩ : ∃ (y : ℕ → preEnvelope {z})
       (b : Module.Basis (Set.Ico (0 : ℚ≥0) 1 × ℕ) A (preEnvelope {z})),
@@ -702,14 +736,9 @@ lemma compatibleRootsAreLines_crysTest {p : ℕ} [ThePrime p] [h : CrysPeriodAlg
     have hz_E : algebraMap A[ℚ≥0] E z = algebraMap A E t - v (.ofAdd 1) := map_sub ..
     simpa [← hz_E] using! congrArg (algebraMap (preEnvelope {z}) E) (hz n)
   · -- `hγv`: `γ v = (μ + 1) • v`, as `[ε] = μ + 1`
-    have h_one : γ' (v (.ofAdd 1)) = algebraMap Amax E (e (.ofAdd 1)) * v (.ofAdd 1) :=
-      DFunLike.congr_fun hγ_v _
-    simpa [e, ← epsPow_one, mu_eq, Algebra.smul_def] using h_one
+    simpa [e, ← epsPow_one, mu_eq, Algebra.smul_def] using hγ_pow 1
   · -- `hγu`: `γ (v ^ a) = (η + 1) • v ^ a` with `η = [ε ^ a] - 1`
-    have h_a : γ' (v (.ofAdd (a : ℚ≥0))) =
-        algebraMap Amax E (e (.ofAdd (a : ℚ≥0))) * v (.ofAdd (a : ℚ≥0)) :=
-      DFunLike.congr_fun hγ_v _
-    simpa [Algebra.smul_def] using h_a
+    simpa [Algebra.smul_def] using hγ_pow a
   · -- `hγu`: `p * η` divides `μ`, as `a` lies strictly between `0` and `1` and is not an
     -- integer
     obtain ⟨-, h_lt_one⟩ : 0 ≤ (a : ℚ≥0) ∧ (a : ℚ≥0) < 1 := a.property
@@ -796,15 +825,10 @@ lemma Comparison.IsBijective.isBijectiveOn_of_compatibleRoots {n : ℕ} {U : Com
       rintro A ⟨⟨⟨s₀⟩, y⟩, hs₀⟩ s hs
       -- A root system `s₀` of `t 0` and root systems `s` of the others are one tuple `cons s₀ s`.
       refine (existsUnique_congr fun f ↦ ?_).1 (h_rep A y (cons s₀ s) (cases hs₀ hs))
-      constructor
-      · rintro ⟨hy, h_roots⟩
-        have h_first : MonoidHom.comp f.down.hom (r 0) = s₀ := h_roots 0
-        refine ⟨Subtype.ext (Prod.ext (congrArg ULift.up h_first) hy), ?_⟩
-        exact fun i ↦ h_roots i.succ
-      · rintro ⟨h_point, h_tail⟩
-        have h_pair := congrArg Subtype.val h_point
-        refine ⟨congrArg Prod.snd h_pair, Fin.cases ?_ h_tail⟩
-        exact congrArg (fun z ↦ z.1.down) h_pair
+      rw [Fin.forall_fin_succ, and_left_comm, ← and_assoc]
+      refine and_congr (Iff.symm ?_) .rfl
+      refine Subtype.ext_iff.trans (Prod.ext_iff.trans ?_)
+      exact ULift.up_inj.and .rfl
     let c' : Comparison (TimesBNat.fst C ⋙ F) (TimesBNat.fst C' ⋙ F') :=
       ⟨c.functor.prod (𝟭 _), (TimesBNat.fst C').whiskerLeft c.coeffHom⟩
     -- The comparison `c'` over `C × Bℕ` is bijective on `Y × ℕ`, which on both sides has the
@@ -922,29 +946,29 @@ variable {p : ℕ} [ThePrime p]
   {S R : Type} [CommRing S] [CommRing R]
   {r : R →+* S ⧸ pdIdeal S} {X : CommAlg R ⥤ Type 1} (V : Subfunctor X)
 
-/-- Flat base change for the maps from an S/𝔡(S)-algebra to reductions modulo divided powers. Here
-𝔡 is the ideal `New.Variety.pdIdeal` of the x with n! ∣ x^n for all n, and G is a commutative
-S/𝔡(S)-algebra. The free abelian group on the functor B ↦ Hom(G, B/𝔡(B)), on p-torsion-free
-p-complete S-algebras B, has flat base change (`New.Variety.HasFlatBaseChange`): its cohomology
-commutes with tensoring by flat modules. -/
-lemma HasFlatBaseChange.pdReduction_reprBy (G : CommAlg (S ⧸ pdIdeal S)) :
-    HasFlatBaseChange (freeAb.obj (pdReduction (RingHom.id (S ⧸ pdIdeal S)) ⋙ reprBy G)) := by
-  -- Čech descent along the cover `q : L ⟶ Hom (G, – / 𝔡)`, where a point of `L B` is a map
-  -- `G ⟶ B / 𝔡` together with a lift to `B` of the image of each element of `G`.
+/-- The functor sending a `p`-torsion-free `p`-complete `S`-algebra `B` to maps `G ⟶ B / 𝔡 B`
+together with a chosen lift to `B` of the image of every element of `G`. -/
+private def pdReductionLift (G : CommAlg (S ⧸ pdIdeal S)) : CrysTest S ⥤ Type 1 :=
+  .mk (fun B ↦ {x : ULift (G ⟶ (pdReduction (.id (S ⧸ pdIdeal S))).obj B) × (G → B) //
+      ∀ g, (x.2 g : B ⧸ pdIdeal B) = x.1.down g})
+    fun f ↦ ↾fun x ↦
+      ⟨(⟨x.1.1.1 ≫ (pdReduction (.id (S ⧸ pdIdeal S))).map f⟩, f.1 ∘ x.1.2),
+        fun g ↦ congr((pdReduction (.id (S ⧸ pdIdeal S))).map f $(x.2 g))⟩
+
+/-- The projection forgetting the chosen lifts in `pdReductionLift G`. -/
+private def pdReductionLiftHom (G : CommAlg (S ⧸ pdIdeal S)) :
+    pdReductionLift G ⟶ pdReduction (.id (S ⧸ pdIdeal S)) ⋙ reprBy G :=
+  .mk fun _ ↦ ↾fun x ↦ x.val.1
+
+/-- The `(m + 1)`-fold Čech fibre power of `pdReductionLiftHom G` is representable by a
+divided-power envelope `E` of a polynomial ring over `S`. -/
+private lemma exists_bijective_pointMap_cech_pdReductionLift
+    (G : CommAlg (S ⧸ pdIdeal S)) (m : ℕ) :
+    ∃ (E : CrysTest S) (z : (cech (pdReductionLiftHom G) m).obj E),
+      ∀ B, Bijective ((pointMap z).app B) := by
   let ρ : CrysTest S ⥤ CommAlg (S ⧸ pdIdeal S) := pdReduction (.id (S ⧸ pdIdeal S))
-  let L : CrysTest S ⥤ Type 1 := .mk
-    (fun B ↦ {x : ULift (G ⟶ ρ.obj B) × (G → B) // ∀ g, (x.2 g : B ⧸ pdIdeal B) = x.1.down g})
-    fun f ↦ ↾fun x ↦ ⟨(⟨x.1.1.1 ≫ ρ.map f⟩, f.1 ∘ x.1.2), fun g ↦ congr(ρ.map f $(x.2 g))⟩
-  let q : L ⟶ ρ ⋙ reprBy G := .mk fun B ↦ ↾fun x ↦ x.val.1
-  -- Lifts can always be chosen, so the image of `q` is everything.
-  have h_onto (B : CrysTest S) : Bijective ((Subfunctor.range q).ι.app B) := by
-    refine (Equiv.subtypeUnivEquiv fun y ↦ ?_).bijective
-    let lifts : G → B := fun g ↦ Quot.out (y.down.hom g)
-    exact ⟨⟨(y, lifts), fun g ↦ Quot.out_eq (y.down.hom g)⟩, rfl⟩
-  refine isClosedClass.freeAb_of_bijective _ h_onto fun S' T M ↦
-    fun Φ ↦ HasBaseChange.devissage.allBijective_freeAb_range_of_cech q fun m ↦ ?_
-  -- The `(m + 1)`-fold fibre power of `q` is represented by the envelope `E` of the polynomial
-  -- ring on `m + 1` copies of `G` along the kernel of `π : X (i, g) ↦ g`.
+  -- The `(m + 1)`-fold fibre power is represented by the envelope `E` of the polynomial ring on
+  -- `m + 1` copies of `G` along the kernel of `π : X (i, g) ↦ g`.
   let π : MvPolynomial (Fin (m + 1) × G) S →+* G :=
     eval₂Hom ((algebraMap (S ⧸ pdIdeal S) G).comp (pdQuotientMk S)) Prod.snd
   have hπ : Surjective π := fun g ↦ ⟨X (0, g), by simp [π]⟩
@@ -970,12 +994,9 @@ lemma HasFlatBaseChange.pdReduction_reprBy (G : CommAlg (S ⧸ pdIdeal S)) :
         y g := by
     simp [← hy, π]
   -- The universal point: `y` with the lifts `g ↦ X (i, g)`.
-  let z : (cech q m).obj E :=
+  let z : (cech (pdReductionLiftHom G) m).obj E :=
     ⟨fun i ↦ ⟨(⟨y'⟩, fun g ↦ algebraMap (MvPolynomial _ S) E (X (i, g))), hy_X i⟩, fun _ _ ↦ rfl⟩
-  -- Representable functors have base change, so it remains to see that `z` is universal.
-  refine HasBaseChange.devissage.isClosedClass.freeAb_of_bijective (pointMap z)
-    (fun B ↦ (bijective_iff_existsUnique _).2 fun e ↦ ?_)
-        (HasBaseChange.baseChangeMap_bijective_freeAb_reprBy E)
+  refine ⟨E, z, fun B ↦ (bijective_iff_existsUnique _).2 fun e ↦ ?_⟩
   -- A point `e` over `B` gives `k : X (i, g) ↦` (the `i`-th lift of `g`). It sends the kernel
   -- of `π` into `𝔡 B`, because modulo `𝔡 B` it is the common map `G ⟶ B / 𝔡` composed with `π`.
   let k : MvPolynomial (Fin (m + 1) × G) S →ₐ[S] B := aeval fun (i, g) ↦ (e.val i).val.2 g
@@ -986,21 +1007,18 @@ lemma HasFlatBaseChange.pdReduction_reprBy (G : CommAlg (S ⧸ pdIdeal S)) :
     rw [(e.val i).property g, show (e.val i).val.1 = (e.val 0).val.1 from e.property i 0]
     rfl
   have h_k_mod (f) : Ideal.Quotient.mk (pdIdeal B) (k f) = φ (π f) := by
-    induction f using MvPolynomial.induction_on with
-    | C s =>
-      have h_commutes : φ (algebraMap (S ⧸ pdIdeal S) G (pdQuotientMk S s)) =
-          algebraMap S (B ⧸ pdIdeal B) s :=
-        (e.val 0).val.1.down.hom.commutes _
-      simp [k, π, h_commutes]
-    | add a b ha hb => simp [ha, hb]
-    | mul_X a v ha => simp [k, π, ha, h_lift]
+    have h_coeff : φ.comp ((algebraMap (S ⧸ pdIdeal S) G).comp (pdQuotientMk S)) =
+        (Ideal.Quotient.mk (pdIdeal B)).comp (algebraMap S B) :=
+      RingHom.ext fun s ↦ (e.val 0).val.1.down.hom.commutes (pdQuotientMk S s)
+    simp only [k, π, map_aeval, map_eval₂Hom, h_coeff, h_lift]
   have hk (f : MvPolynomial (Fin (m + 1) × G) S) (hf : π f = 0) : k f ∈ pdIdeal B := by
     rw [← eq_zero_iff_mem, h_k_mod, hf, map_zero]
   -- A map out of `E` is the same as a map out of the polynomial ring sending the kernel into `𝔡 B`.
   refine (Equiv.ulift.existsUnique_congr fun g ↦ ?_).2 (existsUnique_lift _ _ k hk)
-  -- A map `g : E ⟶ B` sends `z` to `e` exactly when it extends `k`, since a point of `L B` is
-  -- determined by its lifts: its map to `B / 𝔡` sends each element to the class of its lift.
-  have h_inj : Injective fun a : L.obj B ↦ a.val.2 := by
+  -- A map `g : E ⟶ B` sends `z` to `e` exactly when it extends `k`, since a point of
+  -- `pdReductionLift G` is determined by its lifts: its map to `B / 𝔡` sends each element to the
+  -- class of its lift.
+  have h_inj : Injective fun a : (pdReductionLift G).obj B ↦ a.val.2 := by
     rintro ⟨⟨⟨φa⟩, la⟩, ha⟩ ⟨⟨⟨φb⟩, lb⟩, hb⟩ (rfl : la = lb)
     obtain rfl : φa = φb := CommAlgCat.hom_ext (AlgHom.ext fun g ↦ (ha g).symm.trans (hb g))
     rfl
@@ -1014,6 +1032,25 @@ lemma HasFlatBaseChange.pdReduction_reprBy (G : CommAlg (S ⧸ pdIdeal S)) :
   -- `i`-th point of `e`.
   refine Subtype.ext_iff.trans ?_
   simp [← h_inj.eq_iff, _root_.funext_iff, MvPolynomial.algHom_ext_iff, k, h_lift_pointMap]
+
+/-- Flat base change for the maps from an S/𝔡(S)-algebra to reductions modulo divided powers. Here
+𝔡 is the ideal `New.Variety.pdIdeal` of the x with n! ∣ x^n for all n, and G is a commutative
+S/𝔡(S)-algebra. The free abelian group on the functor B ↦ Hom(G, B/𝔡(B)), on p-torsion-free
+p-complete S-algebras B, has flat base change (`New.Variety.HasFlatBaseChange`): its cohomology
+commutes with tensoring by flat modules. -/
+lemma HasFlatBaseChange.pdReduction_reprBy (G : CommAlg (S ⧸ pdIdeal S)) :
+    HasFlatBaseChange (freeAb.obj (pdReduction (RingHom.id (S ⧸ pdIdeal S)) ⋙ reprBy G)) := by
+  -- Čech descent along `pdReductionLiftHom G`; lifts can always be chosen, so its image is full.
+  have h_onto (B : CrysTest S) : Bijective ((Subfunctor.range (pdReductionLiftHom G)).ι.app B) := by
+    refine (Equiv.subtypeUnivEquiv fun y ↦ ?_).bijective
+    let lifts : G → B := fun g ↦ Quot.out (y.down.hom g)
+    exact ⟨⟨(y, lifts), fun g ↦ Quot.out_eq (y.down.hom g)⟩, rfl⟩
+  refine isClosedClass.freeAb_of_bijective _ h_onto fun S' T M ↦
+    fun Φ ↦ HasBaseChange.devissage.allBijective_freeAb_range_of_cech
+      (pdReductionLiftHom G) fun m ↦ ?_
+  obtain ⟨E, z, hz⟩ := exists_bijective_pointMap_cech_pdReductionLift G m
+  exact HasBaseChange.devissage.isClosedClass.freeAb_of_bijective (pointMap z) hz
+    (HasBaseChange.baseChangeMap_bijective_freeAb_reprBy E)
 
 /-- Flat base change for the points of V modulo divided powers. Suppose that V satisfies
 `New.Variety.IsCharting` (V covers X and is built from charts étale over tori). Then the free
@@ -1119,6 +1156,43 @@ private def crysBaseChangeAdj [Module.Flat S Amax] :
   ext
   exact congrArg _ (toCrysBaseChange.naturality_apply f (1 ⊗ₜ _))
 
+omit h in
+/-- Let `S` be a `p`-torsion-free `p`-complete discrete valuation ring with uniformiser `p`,
+let `M` be a derived `p`-complete `S`-module, and let `φ : A_max ⊗_S M → Q`
+be an `A_max`-linear map whose kernel is `p`-divisible. Then `z ↦ φ (1 ⊗ z)` carries every
+`S`-linearly independent subset of `M` to an `A_max`-linearly independent family in `Q`. -/
+private lemma linearIndependent_comp_one_tmul_of_divisible_ker [IsDomain S]
+    [IsDiscreteValuationRing S] (hS : IsCompleteTorsionFree S)
+    (hp : Irreducible (p : S)) {M Q : Type*} [AddCommGroup M] [Module S M]
+    (hM : IsDerivedComplete (p : S) M) [AddCommGroup Q] [Module Amax Q]
+    (φ : Amax ⊗[S] M →ₗ[Amax] Q) (h_div : ∀ x : φ.ker, ∃ y : φ.ker, (p : Amax) • y = x)
+    {s : Set M} (hs : LinearIndepOn S id s) :
+    LinearIndependent Amax fun z : s ↦ φ (1 ⊗ₜ z.val) := by
+  -- A topological basis of `Amax` over `S`, given by its coordinate functionals. `h_max` and
+  -- `h_complete` are the instances that `Amax.nonempty_adicBasis` needs.
+  have h_max : (Ideal.span {(p : S)}).IsMaximal := hp.prime.isMaximal_span_singleton
+  have h_complete : IsAdicComplete (Ideal.span {(p : S)}) S := hS.complete
+  obtain ⟨coord⟩ := Amax.nonempty_adicBasis S (rfl : Ideal.span {(p : S)} = _)
+  -- A coefficient `a d` vanishes if all its coordinates `coord.coord i (a d)` do, and these are
+  -- the coefficients of a relation over `S`.
+  rw [linearIndependent_iff']
+  intro w a h_sum d hd
+  refine coord.eq_zero_of_coord fun i ↦ linearIndependent_iff'.1 hs w (coord.coord i ∘ a) ?_ d hd
+  -- The coordinate `ω = coord.coord i ⊗ 1` maps the kernel to a `p`-divisible subset of a
+  -- derived `p`-complete module, and such a subset is zero.
+  let ω (x : φ.ker) : M := lift (.lsmul S _ ∘ₗ coord.coord i) x.val
+  have h_approx (x : φ.ker) : ∃ (c : S) (y : φ.ker),
+      ω x = (0 : S →ₗ[S] M) c + (p : S) • ω y := by
+    obtain ⟨y, hy⟩ := h_div x
+    exact ⟨0, y, by simp [ω, ← hy, Nat.cast_smul_eq_nsmul]⟩
+  have hω (x : φ.ker) : ω x = 0 := by
+    obtain ⟨c, hc⟩ := hM.exists_apply_eq_of_approx hS.isDerivedComplete 0 ω h_approx x
+    rw [← hc, LinearMap.zero_apply]
+  have h_sum_ker : ∑ d ∈ w, a d • (1 ⊗ₜ[S] d.val : Amax ⊗[S] M) ∈ φ.ker := by
+    simpa [LinearMap.mem_ker, _root_.map_sum, _root_.map_smul] using h_sum
+  -- Applying `ω` to the relation gives the relation between the coordinates.
+  simpa [ω, smul_tmul'] using hω ⟨_, h_sum_ker⟩
+
 /-- Completing the coefficients is bijective on cohomology, under a finiteness condition. Let S be a
 p-torsion-free p-complete discrete valuation ring with uniformiser p, over which A_max is a flat
 algebra. Let N be a functor to abelian groups on p-torsion-free p-complete S-algebras D that has
@@ -1137,11 +1211,6 @@ private lemma bijective_pullₗ_toCrysBaseChange [IsDomain S] [IsDiscreteValuati
   -- By flat base change and reduction mod `p`, it suffices that `H^m(N, D)` have finite rank
   -- over `S` whenever the kernel of the map is `p`-divisible. We show that independent families
   -- stay independent in `Bmax ⊗ H^m(N, L D)`, which is finite.
-  -- A topological basis of `Amax` over `S`, given by its coordinate functionals. `h_max` and
-  -- `h_complete` are the instances that `Amax.nonempty_adicBasis` needs.
-  have h_max : (Ideal.span {(p : S)}).IsMaximal := hp.prime.isMaximal_span_singleton
-  have h_complete : IsAdicComplete (Ideal.span {(p : S)}) S := hS.complete
-  obtain ⟨coord⟩ := Amax.nonempty_adicBasis S (rfl : Ideal.span {(p : S)} = _)
   -- `flatEquiv m` is flat base change, and `complMap m` passes from the coefficients `Amax ⊗ D` to
   -- their completion.
   let flatEquiv (m : ℕ) : Amax ⊗[S] H N (moduleCoeff (asModules (ι _))) m ≃ₗ[Amax]
@@ -1155,46 +1224,44 @@ private lemma bijective_pullₗ_toCrysBaseChange [IsDomain S] [IsDiscreteValuati
   let complMap (m : ℕ) : H N (moduleCoeff (asModules (ι _) ⋙ tensorWith Amax Amax)) m →ₗ[Amax]
       H N (moduleCoeff (asModules (crysBaseChange ⋙ ι _))) m :=
     pullₗ toCompl (𝟙 N) m
-  -- If the kernel of `complMap m` is `p`-divisible, `z ↦ complMap m (flatEquiv m (1 ⊗ z))` keeps
-  -- independence.
-  have h_indep (m : ℕ)
-      (h_div : ∀ x : (complMap m).ker, ∃ y : (complMap m).ker, (p : Amax) • y = x)
-      (s : Set (H N (moduleCoeff (asModules (ι _))) m)) (hs : LinearIndepOn S id s) :
-      LinearIndependent Amax fun z : s ↦ complMap m (flatEquiv m (1 ⊗ₜ z.val)) := by
-    -- A coefficient `a d` vanishes if all its coordinates `coord.coord i (a d)` do, and these are
-    -- the coefficients of a relation over `S`.
-    rw [linearIndependent_iff']
-    intro w a h_sum d hd
-    refine coord.eq_zero_of_coord fun i ↦ linearIndependent_iff'.1 hs w (coord.coord i ∘ a) ?_ d hd
-    -- The coordinate `ω = coord.coord i ⊗ 1` maps the kernel to a `p`-divisible subset of a
-    -- derived `p`-complete module, and such a subset is zero.
-    let ω (x : (complMap m).ker) : H N (moduleCoeff (asModules (ι _))) m :=
-      lift (.lsmul S _ ∘ₗ coord.coord i) ((flatEquiv m).symm x)
-    have h_approx (x : (complMap m).ker) : ∃ (c : S) (y : (complMap m).ker),
-        ω x = (0 : S →ₗ[S] H N (moduleCoeff (asModules (ι _))) m) c + (p : S) • ω y := by
-      obtain ⟨y, hy⟩ := h_div x
-      exact ⟨0, y, by simp [ω, ← hy, Nat.cast_smul_eq_nsmul]⟩
-    have hω (x : (complMap m).ker) : ω x = 0 := by
-      obtain ⟨c, hc⟩ :=
-        (IsDerivedComplete.cohomology (fun D ↦ D.property.isDerivedComplete)
-          ..).exists_apply_eq_of_approx
-          hS.isDerivedComplete 0 ω h_approx x
-      rw [← hc, LinearMap.zero_apply]
-    have h_sum_ker : ∑ d ∈ w, a d • flatEquiv m (1 ⊗ₜ d.val) ∈ (complMap m).ker := by
-      simpa using h_sum
-    -- Applying `ω` to the relation gives the relation between the coordinates.
-    simpa [ω, smul_tmul'] using hω ⟨_, h_sum_ker⟩
-  refine hN.isBijective_of_isReductionMod hS h.isCompleteTorsionFree (fun D ↦ D.property) hp toCompl
+  refine hN.isBijective_of_isReductionMod hS h.isCompleteTorsionFree (fun D ↦ D.property) toCompl
     (fun m h_div ↦ ?_) (fun D ↦ (crysBaseChange.obj D).property)
     (fun _ _ _ _ ↦ .comp_algebraMap) n
   -- An independent family of `H^m(N, D)` of the size of its rank stays independent in the finite
   -- module `Bmax ⊗ H^m(N, L D)`, so the rank is finite.
   obtain ⟨s, hs_rank, hs⟩ := exists_set_linearIndependent S (H N (moduleCoeff (asModules (ι _))) m)
+  -- If the kernel of `complMap m` is `p`-divisible, `z ↦ complMap m (flatEquiv m (1 ⊗ z))` keeps
+  -- independence.
+  let φ := (complMap m).comp (flatEquiv m).toLinearMap
+  have hφ_div (x : φ.ker) : ∃ y : φ.ker, (p : Amax) • y = x := by
+    obtain ⟨⟨y, hy⟩, hxy⟩ := h_div ⟨flatEquiv m x.val, x.prop⟩
+    refine ⟨⟨(flatEquiv m).symm y, ?_⟩, Subtype.ext ?_⟩
+    · simpa [φ] using hy
+    · exact (flatEquiv m).injective (by simpa using congrArg Subtype.val hxy)
+  have h_indep : LinearIndependent Amax fun z : s ↦ φ (1 ⊗ₜ z.val) :=
+    linearIndependent_comp_one_tmul_of_divisible_ker hS hp
+      (IsDerivedComplete.cohomology (fun D ↦ D.property.isDerivedComplete) ..) φ hφ_div hs
   -- The instance that `lt_aleph0_of_finite` needs.
   have h_fin_m : Module.Finite Bmax
       (Bmax ⊗[Amax] H N (moduleCoeff (asModules (crysBaseChange ⋙ ι _))) m) := h_fin m
-  exact hs_rank.ge.trans_lt
-    (linearIndependent_one_tmul (S := Bmax) (h_indep m h_div s hs)).lt_aleph0_of_finite
+  exact hs_rank.ge.trans_lt (linearIndependent_one_tmul (S := Bmax) h_indep).lt_aleph0_of_finite
+
+/-- For a charting subfunctor `V` and an isomorphism `i` identifying the two divided-power
+reductions, the comparison map induced by the counit of `crysBaseChangeAdj` is bijective on
+cohomology with `B_max`-coefficients. -/
+private lemma coeffCompBijective_counitCoeff_toCrysPoints [Module.Flat S Amax]
+    (hi_iso : IsIso i) (hV : IsCharting V) :
+    CoeffCompBijective (counitCoeff crysBaseChangeAdj crysThickening (ι _))
+      (freeAbMap (toCrysPoints V i)) (tensorWith Bmax Bmax) := by
+  have h_toCrysPoints : 𝟙 _ ≫ toCrysPoints V i =
+      whiskerRight testToPdReduction _ ≫ crysThickening.whiskerLeft (whiskerRight i _) := by
+    rw [Category.id_comp, toCrysPoints, whiskerRight_comp]
+    rfl
+  refine coeffCompBijective_counitCoeff crysBaseChangeAdj crysThickening (ι _)
+    (tensorWith Bmax Bmax) _
+    (((Comparison.restrict ..).isBijective_congr h_toCrysPoints (.of_isIso _) (.of_isIso _)).2 ?_)
+  exact hV.2 _ ((isClosedClass (.restrict ..) testToPdReduction).comap (restrictAlong _))
+    fun b ↦ hasCrysComparison_chart _ b.etale
 
 /-- Let S be a p-torsion-free p-complete discrete valuation ring with uniformiser p, and 𝔡(D) the
 ideal of x with n! ∣ xⁿ for all n. On p-torsion-free p-complete A_max-algebras D, let `i` be an
@@ -1229,20 +1296,12 @@ lemma span_range_crysComparison_pull_eq_top (hi_iso : IsIso i) [IsDomain S]
   let adj : L ⊣ CrysTest.restrictScalars S := crysBaseChangeAdj
   -- Flat base change and the crystalline comparison hold on charts, hence on `V`.
   have hN : HasFlatBaseChange N := hasFlatBaseChange_freeAb_pdReduction_of_isCharting V hV
-  obtain ⟨-, h_charts⟩ := hV
   -- The comparison: `H^n(N, Bmax ⊗ L D)` is the period cohomology of `V` on `p`-adic tests.
   -- By `adj` one may pass from `S`-algebras to `Amax`-algebras, where it holds on charts.
   have h_cmp :
       CoeffCompBijective (counitCoeff adj crysThickening (ι _)) (freeAbMap (toCrysPoints V i))
-        (tensorWith Bmax Bmax) := by
-    have h_toCrysPoints : 𝟙 _ ≫ toCrysPoints V i =
-        whiskerRight testToPdReduction _ ≫ crysThickening.whiskerLeft (whiskerRight i _) := by
-      rw [Category.id_comp, toCrysPoints, whiskerRight_comp]
-      rfl
-    refine coeffCompBijective_counitCoeff adj crysThickening (ι _) (tensorWith Bmax Bmax) _
-      (((Comparison.restrict ..).isBijective_congr h_toCrysPoints (.of_isIso _) (.of_isIso _)).2 ?_)
-    exact h_charts _ ((isClosedClass (.restrict ..) testToPdReduction).comap (restrictAlong _))
-      fun b ↦ hasCrysComparison_chart _ b.etale
+        (tensorWith Bmax Bmax) :=
+    coeffCompBijective_counitCoeff_toCrysPoints V i hi_iso hV
   -- `θ n` goes from `Bmax ⊗ H'`, where `H'` has the completed coefficients `L D`, to the period
   -- cohomology: flat base change, then the comparison.
   let θ (n : ℕ) :

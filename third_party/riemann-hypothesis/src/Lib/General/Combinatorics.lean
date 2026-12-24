@@ -214,6 +214,32 @@ lemma sum_aeval_lagrange_basis_mul_C_pow (r : Fin a ↪ K) (t : K[X]) (j : Fin a
     simpa [mul_comm] using eq_interpolate (f := X ^ j.val) (s := univ) r.injective.injOn (by simp)
   simpa using congrArg (aeval t) h_pow.symm
 
+/-- Multiplying the `i`-th Lagrange-weighted Schur evaluation by the Vandermonde determinant of `r`
+yields the determinant of the generalised Vandermonde matrix `k, j ↦ C (r k) ^ l j` with its
+`i`-th row scaled by `X ^ l j`. -/
+private lemma aeval_lagrange_basis_smul_rootCoeffEval_mul_det (l : Fin a → ℕ) (r : Fin a ↪ K)
+    (i : Fin a) :
+    aeval (X * C (r i)) (Lagrange.basis univ r i) •
+        rootCoeffEval (univ.val.map fun k : Fin a ↦ (if k = i then X else 1) * C (r k))
+          (genericSchur l) * (vandermonde (C ∘ r)).det =
+      ((of fun k j : Fin a ↦ C (r k) ^ l j).updateRow i fun j ↦ X ^ l j * C (r i) ^ l j).det := by
+  -- By Lagrange interpolation, the row of `X * r i` is the combination of the rows of the `r k`
+  -- with coefficients `basis k (X * r i)`; only `k = i` counts in the determinant.
+  have replace_row :
+      aeval (X * C (r i)) (Lagrange.basis univ r i) • (vandermonde (C ∘ r)).det =
+        (vandermonde fun k ↦ (if k = i then X else 1) * C (r k)).det := by
+    rw [← det_updateRow_sum _ i fun k ↦ aeval (X * C (r i)) (Lagrange.basis univ r k)]
+    congr 1
+    ext k j : 1
+    by_cases hk : k = i <;> simp [hk, sum_aeval_lagrange_basis_mul_C_pow, Finset.sum_apply]
+  rw [smul_mul_assoc, ← mul_smul_comm, replace_row, rootCoeffEval_genericSchur_mul_det]
+  congr 1
+  ext k j : 1
+  by_cases hk : k = i
+  · subst k
+    simpa [Matrix.updateRow_apply, mul_pow] using (mul_comm (C (r i) ^ l j) ((X : K[X]) ^ l j))
+  · simp [Matrix.updateRow_apply, hk]
+
 /-- For distinct `r₁, …, r_a` in a field `K` and exponents `l : Fin a → ℕ`, the identity `∑ᵢ
 ∏_{k ≠ i} (X rᵢ - r_k) / (rᵢ - r_k) · s_l(r₁, …, X rᵢ, …, r_a) = s_l(r) · ∑ⱼ X ^ l j` holds in
 `K[X]`. Here `s_l(r)` is `genericSchur l` evaluated by `rootCoeffEval` at the coefficients of
@@ -233,31 +259,11 @@ lemma sum_lagrange_smul_rootCoeffEval (l : Fin a → ℕ) (r : Fin a ↪ K) :
       (of fun k j : Fin a ↦ C (r k) ^ l j).det := by
     simpa [← rootCoeffEval_map, Function.comp_def] using
       rootCoeffEval_genericSchur_mul_det l (C ∘ r)
-  -- By Lagrange interpolation, the row of `X * r i` is the combination of the rows of the `r k`
-  -- with coefficients `basis k (X * r i)`; only `k = i` counts in the determinant.
-  have replace_row (i : Fin a) :
-      aeval (X * C (r i)) (Lagrange.basis univ r i) • (vandermonde (C ∘ r)).det =
-        (vandermonde fun k ↦ (if k = i then X else 1) * C (r k)).det := by
-    rw [← det_updateRow_sum _ i fun k ↦ aeval (X * C (r i)) (Lagrange.basis univ r k)]
-    congr 1
-    ext k j : 1
-    by_cases hk : k = i <;> simp [hk, sum_aeval_lagrange_basis_mul_C_pow, Finset.sum_apply]
-  -- So each term on the left becomes a generalised Vandermonde determinant with one row changed.
-  let A := of fun k j : Fin a ↦ C (r k) ^ l j
-  have h_left (i : Fin a) : aeval (X * C (r i)) (Lagrange.basis univ r i) •
-      rootCoeffEval (univ.val.map fun k : Fin a ↦ (if k = i then X else 1) * C (r k))
-        (genericSchur l) * (vandermonde (C ∘ r)).det =
-      (A.updateRow i fun j ↦ X ^ l j * A i j).det := by
-    rw [smul_mul_assoc, ← mul_smul_comm, replace_row, rootCoeffEval_genericSchur_mul_det]
-    congr 1
-    ext k j : 1
-    by_cases hk : k = i
-    · subst k
-      simpa [A, Matrix.updateRow_apply, mul_pow] using
-        (mul_comm (C (r i) ^ l j) ((X : K[X]) ^ l j))
-    · simp [A, Matrix.updateRow_apply, hk]
-  rw [sum_mul, mul_right_comm, h_schur, Finset.sum_congr rfl fun i _ ↦ h_left i,
-    Matrix.sum_det_updateRow_mul_row, mul_comm]
+  -- Each term on the left becomes a generalised Vandermonde determinant with one row changed.
+  rw [sum_mul, mul_right_comm, h_schur,
+    Finset.sum_congr rfl fun i _ ↦ aeval_lagrange_basis_smul_rootCoeffEval_mul_det l r i]
+  exact (Matrix.sum_det_updateRow_mul_row (of fun k j : Fin a ↦ C (r k) ^ l j) _).trans
+    (mul_comm _ _)
 
 open MvPolynomial RingOfIntegers Finsupp
 
@@ -297,6 +303,22 @@ lemma algebraicIndependent_embedding_two_mul {E : Type*} [Field E] [NumberField 
     simp [coord, two_mul, h_repr]
   simpa [comp_aeval_apply, h_coord] using congrArg (MvPolynomial.aeval y) h_zero
 
+/-- If `c : α → A → K` is algebraically independent over `K`, then the monomials
+`pt ↦ ∏ p, c p pt ^ (y p)` indexed by `y : α → Fin (a + 1)` are `K`-linearly independent. -/
+private lemma linearIndependent_prod_pow_of_algebraicIndependent {α A : Type*} [Fintype α]
+    {c : α → A → K} (hc : AlgebraicIndependent K c) (a : ℕ) :
+    LinearIndependent K fun (y : α → Fin a.succ) (pt : A) ↦ ∏ p : α, c p pt ^ (y p).val := by
+  let expo (y : α → Fin a.succ) : α →₀ ℕ := equivFunOnFinite.symm (Fin.val ∘ y)
+  have h_indep : LinearIndependent K fun y : α → Fin a.succ ↦
+      MvPolynomial.aeval c (monomial (expo y) (1 : K)) :=
+    ((basisMonomials α K).linearIndependent.map_injOn (MvPolynomial.aeval c).toLinearMap
+      hc.injOn).comp expo (equivFunOnFinite.symm.injective.comp Fin.val_injective.comp_left)
+  have h_eq : (fun y : α → Fin a.succ ↦ MvPolynomial.aeval c (monomial (expo y) (1 : K))) =
+      fun y pt ↦ ∏ p : α, c p pt ^ (y p).val := by
+    ext y pt
+    simp [expo, MvPolynomial.aeval_monomial]
+  exact h_eq ▸ h_indep
+
 /-- If a linear form kills the products of `1 - c (i, σ) α * t` for every `α`, algebraic
 independence of the functions `c (i, σ)` forces it to kill each product of signed elementary
 symmetric functions. These products are the coefficients of the expanded family. -/
@@ -321,14 +343,11 @@ lemma map_prod_esymm_eq_zero [Fintype ι] {A : Type*} {c : ι × S → A → K}
     simp_rw [← Algebra.smul_def, vieta, ← prod_prod_type']
     simp [prod_univ_sum, prod_smul]
   -- The expanded relation is a linear combination of distinct monomials in the `c (i, σ)`.
-  let expo (y : ι × S → Fin a.succ) : ι × S →₀ ℕ := equivFunOnFinite.symm (Fin.val ∘ y)
-  have indep : LinearIndependent K fun y : ι × S → Fin a.succ ↦
-      MvPolynomial.aeval c (monomial (expo y) (1 : K)) :=
-    ((basisMonomials (ι × S) K).linearIndependent.map_injOn (MvPolynomial.aeval c).toLinearMap
-      hc.injOn).comp expo (equivFunOnFinite.symm.injective.comp Fin.val_injective.comp_left)
-  refine Fintype.linearIndependent_iff.1 indep (fun y ↦ L (∏ p, e p.2 (y p))) ?_ y
+  refine Fintype.linearIndependent_iff.1
+    (linearIndependent_prod_pow_of_algebraicIndependent hc a)
+    (fun y ↦ L (∏ p : ι × S, e p.2 (y p))) ?_ y
   ext α
-  simpa [expo, MvPolynomial.aeval_monomial, mul_comm] using expand α
+  simpa [mul_comm] using expand α
 
 /-- Evaluating a polynomial of total degree at most `n` at the root coefficients gives an
 element of the `n`th power of the span of the signed elementary symmetric functions. The

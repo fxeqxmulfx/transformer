@@ -2,12 +2,14 @@ module
 
 import Mathlib.Algebra.AffineMonoid.UniqueSums
 import Mathlib.Data.Finset.CastCard
-import Mathlib.LinearAlgebra.Matrix.Swap
 import Mathlib.RingTheory.Etale.Weakly
 import Mathlib.RingTheory.Henselian
 import Mathlib.RingTheory.RegularLocalRing.Defs
 import Mathlib.RingTheory.SimpleRing.Principal
 import Mathlib.RingTheory.TotallySplit
+import TauCeti.LinearAlgebra.Matrix.Block
+import TauCeti.LinearAlgebra.Matrix.Charpoly.SimpleZero
+import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.NonzeroVectors
 public import Lib.General.Groups.BesselGroups
 
 /-!
@@ -58,18 +60,14 @@ lemma mem_parabolic_iff_blockTriangular {α : Type} [LinearOrder α] {lev : n �
 `e_i`. -/
 lemma mem_parabolic_ne : g ∈ parabolic (· ≠ i) ↔ ∀ j ≠ i, g j i = 0 := by
   rw [mem_parabolic_iff_blockTriangular]
-  refine ⟨fun hg j hj ↦ hg (prop_lt_iff_not_and.2 ⟨not_not.2 rfl, hj⟩), fun hg a b h_lt ↦ ?_⟩
-  obtain ⟨rfl, ha⟩ : b = i ∧ a ≠ i := by simpa [prop_lt_iff_not_and] using h_lt
-  exact hg a ha
+  simpa using blockTriangular_notMem_iff g.val ({i} : Set n)
 
 /-- An element `g` lies in `parabolic (· = i)`, the block triangular matrices for the levels
 `(· = i)`, exactly when `g i j = 0` for all `j ≠ i`: the group is the stabiliser of the hyperplane
 spanned by the `e_j`, `j ≠ i`. -/
 lemma mem_parabolic_eq : g ∈ parabolic (· = i) ↔ ∀ j ≠ i, g i j = 0 := by
   rw [mem_parabolic_iff_blockTriangular]
-  refine ⟨fun hg j hj ↦ hg (prop_lt_iff_not_and.2 ⟨hj, rfl⟩), fun hg a b h_lt ↦ ?_⟩
-  obtain ⟨hb, rfl⟩ : b ≠ i ∧ a = i := prop_lt_iff_not_and.1 h_lt
-  exact hg b hb
+  simpa using blockTriangular_notMem_iff g.val ({i}ᶜ : Set n)
 
 omit [Fintype n] in
 /-- A vector is a multiple of `e_i` exactly when its other coordinates vanish. -/
@@ -85,12 +83,10 @@ lemma inv_mul_mem_parabolic_ne :
     g⁻¹ * h ∈ parabolic (· ≠ i) ↔
       ∃ c : F, (h : Matrix n n F).col i = c • (g : Matrix n n F).col i := by
   rw [mem_parabolic_ne, ← exists_eq_smul_single_iff]
-  change (∃ c : F, ((g⁻¹ * h : GL n F) : Matrix n n F).col i = c • Pi.single i 1) ↔ _
-  rw [Units.val_mul, col_mul_eq_mulVec_col]
+  -- Transport the line condition by `g`.
+  change (∃ c : F, g⁻¹ • h.val.col i = c • Pi.single i 1) ↔ _
   refine exists_congr fun c ↦ ?_
-  rw [← mulVec_single_one (g : Matrix n n F), ← mulVec_smul]
-  exact ⟨fun h_eq ↦ by simp [← h_eq, mulVec_mulVec],
-    fun h_eq ↦ by simp [h_eq, mulVec_mulVec]⟩
+  rw [inv_smul_eq_iff, Units.smul_def, smul_eq_mulVec, mulVec_smul, mulVec_single_one]
 
 /-- The elements `g` and `h` have the same right coset of `parabolic (· = i)`, the stabiliser of
 the hyperplane `z i = 0`, exactly when the `i`-th row of `h` is a multiple of that of `g`. -/
@@ -102,7 +98,7 @@ lemma mul_inv_mem_parabolic_eq :
 
 /-- If the `i`-th column of an invertible `g` vanishes off the diagonal, then `g i i ≠ 0`. -/
 lemma diag_ne_zero_of_col (hg : ∀ j ≠ i, g j i = 0) : g i i ≠ 0 :=
-  fun h_zero ↦ g.det_ne_zero (det_eq_zero_of_column_eq_zero i fun j ↦ by grind)
+  fun _ ↦ g.det_ne_zero (det_eq_zero_of_column_eq_zero i fun j ↦ by grind)
 
 /-- If the `i`-th row of an invertible `g` vanishes off the diagonal, then `g i i ≠ 0`. -/
 lemma diag_ne_zero_of_row (hg : ∀ j ≠ i, g i j = 0) : g i i ≠ 0 :=
@@ -115,10 +111,8 @@ lemma det_updateCol_one (j : n) (z : n → F) : (updateCol 1 j z).det = z j := b
 /-- Every non-zero vector is the `i`-th column of an invertible matrix. -/
 lemma exists_col_eq (i : n) {z : n → F} (hz : z ≠ 0) :
     ∃ g : GL n F, (g : Matrix n n F).col i = z := by
-  -- Put `z` into a column `j` with `z j ≠ 0` of the identity, and exchange the columns `i`, `j`.
-  obtain ⟨j, hj⟩ : ∃ j : n, z j ≠ 0 := Function.ne_iff.1 hz
-  refine ⟨GeneralLinearGroup.mkOfDetNeZero (updateCol 1 j z) (by rwa [det_updateCol_one]) *
-    GeneralLinearGroup.swap F j i, by ext; simp⟩
+  simpa [Units.smul_def, smul_eq_mulVec, mulVec_single_one] using
+    TauCeti.exists_smul_eq_of_ne_zero (v := Pi.single i 1) (Function.ne_iff.2 ⟨i, by simp⟩) hz
 
 /-- A fibre of a surjective additive homomorphism has size `#A / #B`, viewed in `ℂ`. -/
 private lemma cast_card_fiber_of_surjective {A B : Type} [AddGroup A] [Fintype A] [AddGroup B]
@@ -158,14 +152,14 @@ private lemma card_normalized_forms_through {z : n → F} {j : n} (hj : j ≠ i)
 /-- For a vector `z` let `N z` be the number of forms `ξ` with `ξ e_i = 1` and `ξ z = 1`. The sum
 of `f z` over the pairs `(ξ, z)` with `ξ e_i = 1` and `ξ z = 1` is the sum of `N z • f z` over all
 vectors `z`. -/
-lemma sum_forms_sum_eq_sum_card_smul {W : Type} [AddCommMonoid W] (i : n) (f : (n → F) → W) :
+lemma sum_forms_sum_eq_sum_card_smul {W : Type*} [AddCommMonoid W] (i : n) (f : (n → F) → W) :
     ∑ ξ : n → F with ξ i = 1, ∑ z : n → F with ξ ⬝ᵥ z = 1, f z =
       ∑ z : n → F, #{ξ : n → F | ξ i = 1 ∧ ξ ⬝ᵥ z = 1} • f z := by
   simp [sum_comm' (t' := univ) (s' := fun z ↦ {ξ : n → F | ξ i = 1 ∧ ξ ⬝ᵥ z = 1})]
 
 /-- If a weight vanishes on the nonzero multiples of `eᵢ`, the incidence sum counts each
 remaining nonzero vector with the same multiplicity `qⁿ / q²`. -/
-private lemma sum_incidence_of_vanishing_on_line {W : Type} [AddCommGroup W] [Module ℂ W]
+private lemma sum_incidence_of_vanishing_on_line {W : Type*} [AddCommMonoid W] [Module ℂ W]
     (g : (n → F) → W) (hg : ∀ z, z ≠ 0 → (∀ j ≠ i, z j = 0) → g z = 0) :
     ∑ ξ : n → F with ξ i = 1, ∑ z : n → F with ξ ⬝ᵥ z = 1, g z =
       ((Fintype.card F : ℂ) ^ Fintype.card n / (Fintype.card F : ℂ) ^ 2) •
@@ -218,7 +212,7 @@ structure KeepsLine (i : n) (M : Matrix n n F) : Prop where
   /-- The `i`-th column vanishes off the diagonal. -/
   col_eq_zero : ∀ j ≠ i, M j i = 0
   /-- The block on the other indices is invertible. -/
-  block_det_ne_zero : (M.toSquareBlockProp (· ≠ i)).det ≠ 0
+  block_det_ne_zero : (M.toBlock (· ≠ i) (· ≠ i)).det ≠ 0
 
 /-- When `N` preserves the line of `e_i`, the `i`-th column of `M * N` is the `i`-th
 column of `M` multiplied by `N i i`. -/
@@ -232,23 +226,18 @@ block on the other indices is invertible), then so does `M * N`. -/
 lemma KeepsLine.mul (hM : KeepsLine i M) (hN : KeepsLine i N) : KeepsLine i (M * N) where
   col_eq_zero j hj := by rw [hN.mul_apply_col, hM.col_eq_zero j hj, zero_mul]
   block_det_ne_zero := by
-    have h_cross : M.toBlock (· ≠ i) (· = i) = 0 := by
-      ext a b
-      change M a b = 0
-      simpa only [b.property] using hM.col_eq_zero a a.property
-    have h_block : (M * N).toSquareBlockProp (· ≠ i) =
-        M.toSquareBlockProp (· ≠ i) * N.toSquareBlockProp (· ≠ i) := by
-      simpa only [toSquareBlockProp, h_cross, Matrix.zero_mul, zero_add] using
-        toBlock_mul_eq_add (· ≠ i) (· = i) (· ≠ i) M N
-    rw [h_block, det_mul]
+    have hM_tri : M.BlockTriangular (OrderDual.toDual ∘ (· = i)) := fun a b hab ↦ by
+      obtain ⟨ha, rfl⟩ := prop_lt_iff_not_and.1 (OrderDual.toDual_lt_toDual.1 hab)
+      exact hM.col_eq_zero a ha
+    rw [hM_tri.toSquareBlockProp_mul_of_toDual (fun _ _ h ha hb ↦ ha (h hb)) N, det_mul]
     exact mul_ne_zero hM.block_det_ne_zero hN.block_det_ne_zero
 
 /-- If the column `i` of `M` vanishes off the diagonal, then `det M` is the product of `M i i` and
 the determinant of the block on the other indices. -/
 lemma det_eq_mul_det_block {R : Type} [CommRing R] {M : Matrix n n R} (hM : ∀ j ≠ i, M j i = 0) :
-    M.det = M i i * (M.toSquareBlockProp (· ≠ i)).det := by
-  have h_corner : (M.toSquareBlockProp (· = i)).det = M i i := by
-    rw [det_eq_elem_of_subsingleton _ ⟨i, rfl⟩, toSquareBlockProp_def, of_apply]
+    M.det = M i i * (M.toBlock (· ≠ i) (· ≠ i)).det := by
+  have h_corner : (M.toBlock (· = i) (· = i)).det = M i i := by
+    rw [det_eq_elem_of_subsingleton _ ⟨i, rfl⟩, toBlock_apply]
   rw [← h_corner]
   -- `convert` matches the two `Fintype` instances on the indices equal to `i`.
   convert twoBlockTriangular_det M (· = i) fun a ha b hb ↦ by simpa [hb] using hM a ha
@@ -262,30 +251,12 @@ lemma keepsLine_of_mem_parabolic {g : GL n F} (hg : g ∈ parabolic (· ≠ i)) 
   block_det_ne_zero := right_ne_zero_of_mul
     ((det_eq_mul_det_block (mem_parabolic_ne.1 hg)).symm.trans_ne g.det_ne_zero)
 
-/-- If `M` preserves the coordinate line at `i`, its characteristic polynomial is the product
-of the linear factor for that line and the characteristic polynomial of the complementary block. -/
-lemma charpoly_eq_X_sub_C_mul_charpoly_block {R : Type} [CommRing R] {M : Matrix n n R}
-    (hM : ∀ j ≠ i, M j i = 0) :
-    M.charpoly = (X - C (M i i)) * (M.toSquareBlockProp (· ≠ i)).charpoly := by
-  have h_block : M.charmatrix.toSquareBlockProp (· ≠ i) =
-      (M.toSquareBlockProp (· ≠ i)).charmatrix := by
-    ext1 a b
-    simp [toSquareBlockProp_def, charmatrix_apply, diagonal_apply, Subtype.ext_iff]
-  rw [Matrix.charpoly, det_eq_mul_det_block (i := i) fun j hj ↦ by simp [hj, hM j hj],
-    h_block, charmatrix_apply_eq, Matrix.charpoly]
-
 /-- If the column `i` of `M` is zero, also at the diagonal, and the block on the other indices is
 invertible, then `0` is a simple root of the characteristic polynomial of `M`. -/
 lemma KeepsLine.rootMultiplicity_charpoly (hM : KeepsLine i M) (h_zero : M i i = 0) :
-    M.charpoly.rootMultiplicity 0 = 1 := by
-  set M' : Matrix {j : n // j ≠ i} {j : n // j ≠ i} F := M.toSquareBlockProp (· ≠ i)
-  have h_factor : M.charpoly = X * M'.charpoly := by
-    simpa [h_zero] using charpoly_eq_X_sub_C_mul_charpoly_block hM.col_eq_zero
-  have h_root : ¬ M'.charpoly.IsRoot 0 := fun h_root ↦ hM.block_det_ne_zero <| by
-    rw [det_eq_sign_charpoly_coeff, coeff_zero_eq_eval_zero, h_root.eq_zero, mul_zero]
-  rw [h_factor, rootMultiplicity_mul (mul_ne_zero X_ne_zero M'.charpoly_monic.ne_zero),
-    rootMultiplicity_eq_zero h_root, add_zero]
-  simpa only [C_0, sub_zero] using rootMultiplicity_X_sub_C_self (x := (0 : F))
+    M.charpoly.rootMultiplicity 0 = 1 :=
+  (Matrix.rootMultiplicity_zero_charpoly_eq_one_iff_det_toSquareBlockProp_ne_zero
+    fun j ↦ (eq_or_ne j i).elim (· ▸ h_zero) (hM.col_eq_zero j)).2 hM.block_det_ne_zero
 
 end Shape
 

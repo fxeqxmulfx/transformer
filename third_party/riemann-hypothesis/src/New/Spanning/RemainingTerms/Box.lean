@@ -1,6 +1,6 @@
 module
 
-import Mathlib.MeasureTheory.Constructions.Polish.EmbeddingReal
+import TauCeti.MeasureTheory.Group.FundamentalDomain.StandardBorel
 import Mathlib.Tactic.Linter.Style
 import TauCeti.NumberTheory.NumberField.Countable
 import TauCeti.NumberTheory.NumberField.RingOfIntegers.BoundedConjugates
@@ -43,64 +43,30 @@ open NumberField Matrix Set ENNReal
 
 namespace New.Filling
 
-/-- Let `V` be an abelian group and a standard Borel space with measurable translations. Let `L` be
-a countable subgroup and `B` a measurable set that meets every coset of `L` in a finite nonempty
-set. Then `B` contains a measurable set of representatives of the cosets. -/
-lemma _root_.New.exists_measurableSet_existsUnique_add_mem {V : Type*} [AddCommGroup V]
-    [MeasurableSpace V] [StandardBorelSpace V] [MeasurableAdd V] (L : AddSubgroup V) [Countable L]
-    {B : Set V} (hB : MeasurableSet B) (h_nonempty : ∀ w : V, ∃ l : L, l.val + w ∈ B)
-    (h_finite : ∀ w : V, {l : L | l.val + w ∈ B}.Finite) :
-    ∃ D ⊆ B, MeasurableSet D ∧ ∀ w : V, ∃! l : L, l.val + w ∈ D := by
-  -- In each coset take the point of `B` at which a measurable injection `f` to `ℝ` is least.
-  let f : V → ℝ := MeasureTheory.embeddingReal V
-  have hf : MeasurableEmbedding f := MeasureTheory.measurableEmbedding_embeddingReal V
-  let least (l : L) : Set V := {w : V | l.val + w ∈ B → f w ≤ f (l.val + w)}
-  have h_meas (l : L) : MeasurableSet (least l) :=
-    .imp (measurable_const_add _ hB)
-      (measurableSet_le hf.measurable (hf.measurable.comp (measurable_const_add _)))
-  refine ⟨B ∩ ⋂ l : L, least l, inter_subset_left, hB.inter (.iInter h_meas), fun w ↦ ?_⟩
-  obtain ⟨l₀, hl₀, h_least⟩ :=
-    exists_min_image _ (fun l : L ↦ f (l.val + w)) (h_finite w) (h_nonempty w)
-  refine ⟨l₀, ⟨hl₀, mem_iInter.2 fun l hl ↦ ?_⟩, ?_⟩
-  · -- `l₀ + w` is least in its coset.
-    rw [← add_assoc, ← AddSubgroup.coe_add] at hl ⊢
-    exact h_least (l + l₀) hl
-  · -- Any least point of the coset has the same value of `f`.
-    rintro l ⟨hl, hl_least⟩
-    have h_least_l := mem_iInter.1 hl_least (l₀ - l)
-    simp only [least, mem_ofPred_eq, AddSubgroup.coe_sub, ← add_assoc, sub_add_cancel] at h_least_l
-    have h_eq : l.val + w = l₀.val + w :=
-      hf.injective ((h_least_l hl₀).antisymm (h_least l hl))
-    exact Subtype.ext (add_right_cancel h_eq)
-
 /-- Few integral vectors have bounded conjugates. If `f` maps `A` injectively to vectors in `E^ι`
 whose entries are algebraic integers of absolute value at most `r` under the embedding `Φ v` of
 every infinite place `v` (chosen by the instance `PlaceEmbedding E`), then `A` has at most
 `(1 + 2 r) ^ (2 |ι| m)` elements, where `m = Core.numInfPlaces E` is the number of infinite
 places. -/
 lemma encard_le_of_isIntegral_norm_le {α ι E : Type*} [Fintype ι] {A : Set α} [Field E]
-    [NumberField E] [PlaceEmbedding E] {r : ℝ} (f : α → ι → E) (_hr : 0 ≤ r)
+    [NumberField E] [PlaceEmbedding E] {r : ℝ} (f : α → ι → E)
     (hf : ∀ a ∈ A, ∀ i : ι, IsIntegral ℤ (f a i) ∧ ∀ v : InfinitePlace E, ‖Φ v (f a i)‖ ≤ r)
     (h_inj : InjOn f A) :
     A.encard ≤ ENNReal.ofReal ((1 + 2 * r) ^ (Fintype.card ι * Core.numInfPlaces E * 2)) := by
-  classical
-  let S : Set (ι → 𝓞 E) := {v | ∀ i (w : InfinitePlace E), w (v i) ≤ r}
-  have hS : ∀ v ∈ S, ∀ i (w : InfinitePlace E), w (v i) ≤ r := fun _ hv ↦ hv
-  let g : α → ι → 𝓞 E := fun a i ↦ if ha : a ∈ A then ⟨f a i, (hf a ha i).1⟩ else 0
-  have h_maps : MapsTo g A S := fun a ha i w ↦ by
-    simp only [g, ha, ↓reduceDIte]
+  let g : A → ι → 𝓞 E := fun a i ↦ ⟨f a i, (hf a a.property i).1⟩
+  have hg : Function.Injective g := fun a b h ↦ Subtype.ext <| h_inj a.property b.property
+    (congrArg (fun v : ι → 𝓞 E ↦ fun i ↦ (v i : E)) h)
+  have h_bound : ∀ v ∈ range g, ∀ i (w : InfinitePlace E), w (v i) ≤ r := by
+    rintro _ ⟨a, rfl⟩ i w
     rw [← PlaceEmbedding.norm_apply]
-    exact (hf a ha i).2 w
-  have h_inj_g : InjOn g A := fun a ha b hb h_eq ↦ h_inj ha hb <| funext fun i ↦ by
-    simpa [g, ha, hb] using congrArg Subtype.val (congrFun h_eq i)
-  have hfin : S.Finite := NumberField.RingOfIntegers.finite_of_forall_infinitePlace_le hS
-  have h_enc : A.encard ≤ S.ncard :=
-    (Set.encard_le_encard_of_injOn h_maps h_inj_g).trans_eq hfin.cast_ncard_eq.symm
-  have h_real : (S.ncard : ℝ) ≤ (1 + 2 * r) ^ (Fintype.card ι * Core.numInfPlaces E * 2) := by
+    exact (hf a a.property i).2 w
+  have h_real : ((range g).ncard : ℝ) ≤
+      (1 + 2 * r) ^ (Fintype.card ι * Core.numInfPlaces E * 2) := by
     simpa only [Nat.card_eq_fintype_card, Core.numInfPlaces, mul_comm, mul_left_comm, mul_assoc]
-      using NumberField.RingOfIntegers.ncard_le_one_add_two_mul_pow hS
-  exact (ENat.toENNReal_le.mpr h_enc).trans <| by
-    simpa [ENat.toENNReal_coe, ENNReal.ofReal_natCast] using ENNReal.ofReal_le_ofReal h_real
+      using NumberField.RingOfIntegers.ncard_le_one_add_two_mul_pow h_bound
+  rw [encard_congr (Equiv.ofInjective g hg),
+    ← (NumberField.RingOfIntegers.finite_of_forall_infinitePlace_le h_bound).cast_ncard_eq]
+  simpa [ENat.toENNReal_coe, ENNReal.ofReal_natCast] using ENNReal.ofReal_le_ofReal h_real
 
 variable {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
   {D : Set (InfinitePlace E → ℂ)}
@@ -127,6 +93,30 @@ lemma finite_setOf_levelMultiples_add_le {r : ℝ} (w : InfinitePlace E → ℂ)
     congrFun hx (InfinitePlace.mk φ), ← add_sub_cancel_right (l.val _) (w _)]
   exact norm_sub_le_of_le (hl _) (norm_le_pi_norm w _)
 
+/-- For an admissible filling datum `S` of shape `𝔰` over a CM field `E` and any tuple `w` of
+complex numbers over the infinite places of `E`, some `l` in `S.levelMultiples` makes every
+coordinate of `l + w` have modulus at most `S.b ^ 26`. -/
+private lemma exists_levelMultiples_add_norm_le [S.IsAdmissible] (w : InfinitePlace E → ℂ) :
+    ∃ l : S.levelMultiples, ∀ v : InfinitePlace E, ‖(l.val + w) v‖ ≤ S.b ^ 26 := by
+  -- Every tuple is within `M (2 f) ^ 2 |ϖ| ≤ b ^ 26` of a tuple in `S.levelMultiples`, where
+  -- `M = S.M` is the level, `ϖ = S.deltaE` and `f = numInfPlaces E`.
+  have hb : 1000 ≤ S.b := S.thousand_le_b
+  have h_ne : S.deltaE ≠ 0 := mod_cast S.deltaE_ne_zero
+  have h_different : S.deltaE ∈ differentIdeal ℤ (𝓞 E) := by simp [S.span_deltaE]
+  obtain ⟨a, ha_int, ha_near⟩ :=
+    exists_principal_near_of_mem_differentIdeal h_ne h_different (fun v ↦ -w v / S.M) 0
+  rw [zero_sub, neg_mem_iff, algebraMap_mem_Ô] at ha_int
+  refine ⟨⟨fun v ↦ Φ v (S.M * a), mem_levelMultiples.2 ⟨⟨a, ha_int⟩, rfl⟩⟩, fun v ↦ ?_⟩
+  have hM_ne : (S.M : ℂ) ≠ 0 := by simp [Nat.Prime.ne_zero]
+  have h_places : 2 * (numInfPlaces E : ℝ) ≤ S.b := by linarith [S.numInfPlaces_le_div]
+  calc ‖Φ v (S.M * a) + w v‖ = ‖(S.M : ℂ)‖ * ‖-w v / S.M - Φ v a‖ := by
+        rw [← norm_mul, ← norm_neg, map_mul, map_natCast]
+        congr 1
+        field
+    _ ≤ S.b ^ 23 * (S.b ^ 2 * S.b) := by
+        grw [ha_near, RCLike.norm_natCast, M_le_b_pow, IsAdmissible.norm_deltaE_le, h_places]
+    _ = S.b ^ 26 := by ring
+
 variable (S) in
 /-- Let `S : Filling E 𝔰`, the data of the filling theorem over `E`, satisfy the standing hypotheses
 `S.IsAdmissible`, which bound the data by powers of `b = S.b`. Then there is a set `D` with
@@ -134,35 +124,19 @@ variable (S) in
 for each infinite place, modulo `M 𝓞_E`. -/
 lemma exists_isResidueDomain [S.IsAdmissible] :
     ∃ D : Set (InfinitePlace E → ℂ), S.IsResidueDomain D := by
-  have hb : 1000 ≤ S.b := S.thousand_le_b
   have : Countable (𝓞 E) := RingOfIntegers.coe_injective.countable
   have : Countable S.levelMultiples := (countable_range _).to_subtype
   let B : Set (InfinitePlace E → ℂ) := {w | ∀ v, ‖w v‖ ≤ S.b ^ 26}
-  -- Every tuple is within `M (2 f) ^ 2 |ϖ| ≤ b ^ 26` of a tuple in `S.levelMultiples`, where
-  -- `M = S.M` is the level, `ϖ = S.deltaE` and `f = numInfPlaces E`.
-  have h_nonempty (w : InfinitePlace E → ℂ) : ∃ l : S.levelMultiples, l.val + w ∈ B := by
-    have h_ne : S.deltaE ≠ 0 := mod_cast S.deltaE_ne_zero
-    have h_different : S.deltaE ∈ differentIdeal ℤ (𝓞 E) := by simp [S.span_deltaE]
-    obtain ⟨a, ha_int, ha_near⟩ :=
-      exists_principal_near_of_mem_differentIdeal h_ne h_different (fun v ↦ -w v / S.M) 0
-    rw [zero_sub, neg_mem_iff, algebraMap_mem_Ô] at ha_int
-    refine ⟨⟨fun v ↦ Φ v (S.M * a), mem_levelMultiples.2 ⟨⟨a, ha_int⟩, rfl⟩⟩, fun v ↦ ?_⟩
-    have hM_ne : (S.M : ℂ) ≠ 0 := by simp [Nat.Prime.ne_zero]
-    have h_places : 2 * (numInfPlaces E : ℝ) ≤ S.b := by linarith [S.numInfPlaces_le_div]
-    calc ‖Φ v (S.M * a) + w v‖ = ‖(S.M : ℂ)‖ * ‖-w v / S.M - Φ v a‖ := by
-          rw [← norm_mul, ← norm_neg, map_mul, map_natCast]
-          congr 1
-          field
-      _ ≤ S.b ^ 23 * (S.b ^ 2 * S.b) := by
-          grw [ha_near, RCLike.norm_natCast, M_le_b_pow, IsAdmissible.norm_deltaE_le, h_places]
-      _ = S.b ^ 26 := by ring
+  -- Every tuple lies within `S.b ^ 26` of some element of `S.levelMultiples`.
+  have h_nonempty (w : InfinitePlace E → ℂ) : ∃ l : S.levelMultiples, l.val + w ∈ B :=
+    exists_levelMultiples_add_norm_le w
   -- Only finitely many integers have bounded conjugates.
   have h_finite (w : InfinitePlace E → ℂ) : {l : S.levelMultiples | l.val + w ∈ B}.Finite :=
     finite_setOf_levelMultiples_add_le w
   have hB : MeasurableSet B := by measurability
   obtain ⟨D, hDB, hD_meas, hD⟩ :=
-    exists_measurableSet_existsUnique_add_mem S.levelMultiples hB h_nonempty h_finite
-  exact ⟨D, { measurableSet := hD_meas, norm_le := fun w v hw ↦ hDB hw v,
+    S.levelMultiples.exists_measurableSet_subset_existsUnique_add_mem hB h_nonempty h_finite
+  exact ⟨D, { measurableSet := hD_meas, norm_le := fun _ v hw ↦ hDB hw v,
               existsUnique_add_mem := hD }⟩
 
 /-- For any set `D` of tuples over the infinite places, let `S.reducedPoints D` be the set of points

@@ -57,40 +57,45 @@ open Space
 
 variable {E n m : Type} [Field E] [CMType E] [WeilData E] [Fintype n] [DecidableEq n] [Fintype m]
 
+omit [WeilData E] [Fintype m] in
+/-- The subgroup of `G E 1` consisting of points whose finite part is integral at every place. -/
+private abbrev integralFinSubgroup : Subgroup (G E (1 : n → ℤˣ)) :=
+  (localLevel n Set.univ).comap (MonoidHom.snd (GInf E (1 : n → ℤˣ)) (Gf E n))
+
+omit [WeilData E] [Fintype m] in
+/-- The subgroup `integralFinSubgroup` of points with everywhere-integral finite part is open. -/
+private lemma isOpen_integralFinSubgroup :
+    IsOpen (integralFinSubgroup (E := E) (n := n) : Set (G E (1 : n → ℤˣ))) :=
+  (isOpen_coe_localLevel (E := E) (n := n) Set.univ).preimage continuous_snd
+
+variable (E n m) in
+/-- The vacuum matrix coefficient `g ↦ weilMatrixCoeff 1 f f g` on `G E 1`, where `f` is the vacuum
+of `(stdSpace E n).hom (stdSpace E m)`. -/
+private abbrev vacMatrixCoeff [DecidableEq m] (g : G E (1 : n → ℤˣ)) : ℂ :=
+  weilMatrixCoeff 1 ((stdSpace E n).hom (stdSpace E m)).vacElem
+    ((stdSpace E n).hom (stdSpace E m)).vacElem g
+
 /-- The integral of the norm of the vacuum matrix coefficient of `(stdSpace E n).hom (stdSpace E m)`
-over the points of `G E 1` that are integral at every finite place is positive, as the
+over `integralFinSubgroup` (points of `G E 1` integral at every finite place) is positive, as the
 coefficient is continuous and equals `1` at the identity. -/
 private lemma integral_norm_weilMatrixCoeff_localLevel_pos [DecidableEq m]
-    (h_coeff : Integrable fun g : G E (1 : n → ℤˣ) ↦
-      weilMatrixCoeff 1 ((stdSpace E n).hom (stdSpace E m)).vacElem
-        ((stdSpace E n).hom (stdSpace E m)).vacElem g) :
-    0 < ∫ g in (((localLevel n Set.univ).comap
-        (MonoidHom.snd (GInf E (1 : n → ℤˣ)) (Gf E n))) : Set (G E (1 : n → ℤˣ))),
-      ‖weilMatrixCoeff 1 ((stdSpace E n).hom (stdSpace E m)).vacElem
-        ((stdSpace E n).hom (stdSpace E m)).vacElem g‖ := by
-  let S : Space E n 1 := stdSpace E n
-  let T : Space E m 1 := stdSpace E m
-  let f : 𝒮 (S.hom T) := (S.hom T).vacElem
-  let L : Subgroup (G E (1 : n → ℤˣ)) :=
-    (localLevel n Set.univ).comap (MonoidHom.snd (GInf E (1 : n → ℤˣ)) (Gf E n))
-  have hL_open : IsOpen (L : Set (G E (1 : n → ℤˣ))) :=
-    (isOpen_coe_localLevel (E := E) (n := n) Set.univ).preimage continuous_snd
-  have h_cont : Continuous fun g : G E (1 : n → ℤˣ) ↦ weilMatrixCoeff 1 f f g := by
-    unfold weilMatrixCoeff
+    (h_coeff : Integrable (vacMatrixCoeff E n m)) :
+    0 < ∫ g in (integralFinSubgroup (E := E) (n := n) : Set (G E (1 : n → ℤˣ))),
+      ‖vacMatrixCoeff E n m g‖ := by
+  have h_cont : Continuous (vacMatrixCoeff E n m) := by
+    unfold vacMatrixCoeff weilMatrixCoeff
     fun_prop
   rw [setIntegral_pos_iff_support_of_nonneg_ae (.of_forall fun _ ↦ norm_nonneg _)
     h_coeff.norm.integrableOn]
-  exact (h_cont.norm.isOpen_support.inter hL_open).measure_pos volume
-    ⟨1, by simp [Function.mem_support, weilMatrixCoeff, f, Prod.mk_one_one,
-      dataInner_vacElem_vacElem], L.one_mem⟩
+  exact (h_cont.norm.isOpen_support.inter isOpen_integralFinSubgroup).measure_pos volume
+    ⟨1, by simp [Function.mem_support, vacMatrixCoeff, weilMatrixCoeff, Prod.mk_one_one,
+      dataInner_vacElem_vacElem], integralFinSubgroup.one_mem⟩
 
-/-- For `2 * card n < card m`, the vacuum coefficients `vacuumCoeff (card m) 1` are absolutely
-summable over the cosets of the points integral at every place. -/
-lemma summable_norm_vacuumCoeff_univ (h_rank : 2 * card n < card m) :
-    Summable fun q : Gf E n ⧸ localLevel n Set.univ ↦
-      ‖vacuumCoeff (card m) 1 (cosetRep q).val‖ := by
-  classical
-  -- The vacuum datum on `Hom(S, T)` for the definite spaces, paired with the constant `1`.
+/-- For `2 * card n < card m`, the vacuum matrix coefficient `g ↦ weilMatrixCoeff 1 f f g` of
+`(stdSpace E n).hom (stdSpace E m)` is integrable on `G E 1`, by Rallis' inner product formula
+paired with the constant function `1`. -/
+private lemma integrable_weilMatrixCoeff_vacElem [DecidableEq m] (h_rank : 2 * card n < card m) :
+    Integrable (vacMatrixCoeff E n m) := by
   let S : Space E n 1 := stdSpace E n
   let T : Space E m 1 := stdSpace E m
   let f : 𝒮 (S.hom T) := (S.hom T).vacElem
@@ -102,34 +107,59 @@ lemma summable_norm_vacuumCoeff_univ (h_rank : 2 * card n < card m) :
   -- The coefficient itself is integrable: the Petersson factor is the volume of `[U(S)]`.
   have h_const : S.petersson (fun _ ↦ (1 : ℂ)) (fun _ ↦ (1 : ℂ)) ≠ 0 := by
     simp [Space.petersson, measureReal_univ_ne_zero]
-  have h_coeff : Integrable fun g : G E (1 : n → ℤˣ) ↦ weilMatrixCoeff 1 f f g := by
-    refine (integrable_mul_const_iff (isUnit_iff_ne_zero.2 h_const) _).1 ?_
-    convert h_int using 3
-    rfl
-  -- Cut the group into the cosets of `L`, the points whose finite part is integral everywhere.
-  let L : Subgroup (G E (1 : n → ℤˣ)) :=
-    (localLevel n Set.univ).comap (MonoidHom.snd (GInf E (1 : n → ℤˣ)) (Gf E n))
+  refine (integrable_mul_const_iff (isUnit_iff_ne_zero.2 h_const) _).1 ?_
+  convert h_int using 3
+  rfl
+
+omit [WeilData E] [Fintype m] in
+/-- Decomposing `G E 1` into the left cosets of `integralFinSubgroup`, the integrals of an
+integrable function `Φ` over the translated cosets `((cosetRep q).val : G E 1) * L` sum to
+`∫ g, Φ g`. -/
+private lemma hasSum_setIntegral_cosetRep_mul {Φ : G E (1 : n → ℤˣ) → ℝ} (hΦ : Integrable Φ) :
+    HasSum (fun q : Gf E n ⧸ localLevel n Set.univ ↦
+      ∫ g in (integralFinSubgroup (E := E) (n := n) : Set (G E (1 : n → ℤˣ))),
+        Φ (((cosetRep q).val : G E 1) * g)) (∫ g, Φ g) := by
+  classical
+  -- Cut the group into the cosets of `integralFinSubgroup`.
   let r (q : Gf E n ⧸ localLevel n Set.univ) : G E (1 : n → ℤˣ) := ((cosetRep q).val : G E 1)
-  have hL_open : IsOpen (L : Set (G E (1 : n → ℤˣ))) :=
-    (isOpen_coe_localLevel (E := E) (n := n) Set.univ).preimage continuous_snd
   have mem_L (q : Gf E n ⧸ localLevel n Set.univ) (g : G E (1 : n → ℤˣ)) :
-      (r q)⁻¹ * g ∈ L ↔ q = (g.2 : Gf E n ⧸ localLevel n Set.univ) := by
-    have h_snd : (r q)⁻¹ * g ∈ L ↔ ((cosetRep q).val)⁻¹ * g.2 ∈ localLevel n Set.univ := by
-      simp [L, r]
+      (r q)⁻¹ * g ∈ integralFinSubgroup ↔ q = (g.2 : Gf E n ⧸ localLevel n Set.univ) := by
+    have h_snd : (r q)⁻¹ * g ∈ integralFinSubgroup ↔
+        ((cosetRep q).val)⁻¹ * g.2 ∈ localLevel n Set.univ := by
+      simp [integralFinSubgroup, r]
     rw [h_snd, ← QuotientGroup.eq, mk_cosetRep]
-  have hr (g : G E (1 : n → ℤˣ)) : ∃! q, (r q)⁻¹ * g ∈ L :=
+  have hr (g : G E (1 : n → ℤˣ)) : ∃! q, (r q)⁻¹ * g ∈ integralFinSubgroup :=
     ⟨g.2, (mem_L _ g).2 rfl, fun q hq ↦ (mem_L q g).1 hq⟩
   have := countable_quotient_localLevel (E := E) (n := n) Set.univ
-  have h_sum := hasSum_setIntegral_mul_of_existsUnique hL_open.measurableSet hr h_coeff.norm
-  -- On `L` the vacuum coefficient comes out of the modulus.
-  have hf_vac : projOn (S.hom T) Set.univ f = f := projOn_vacElem _
-  set I : ℝ := ∫ g in (L : Set (G E (1 : n → ℤˣ))), ‖weilMatrixCoeff 1 f f g‖
+  exact hasSum_setIntegral_mul_of_existsUnique isOpen_integralFinSubgroup.measurableSet hr hΦ
+
+section Summability
+
+variable (h_rank : 2 * card n < card m)
+include h_rank
+
+/-- For `2 * card n < card m`, the vacuum coefficients `vacuumCoeff (card m) 1` are absolutely
+summable over the cosets of the points integral at every place. -/
+lemma summable_norm_vacuumCoeff_univ :
+    Summable fun q : Gf E n ⧸ localLevel n Set.univ ↦
+      ‖vacuumCoeff (card m) 1 (cosetRep q).val‖ := by
+  classical
+  -- The vacuum matrix coefficient for the definite spaces, paired with the constant `1`.
+  have h_coeff : Integrable (vacMatrixCoeff E n m) := integrable_weilMatrixCoeff_vacElem h_rank
+  have h_sum := hasSum_setIntegral_cosetRep_mul h_coeff.norm
+  -- On `integralFinSubgroup` the vacuum coefficient comes out of the modulus.
+  set I : ℝ :=
+    ∫ g in (integralFinSubgroup (E := E) (n := n) : Set (G E (1 : n → ℤˣ))),
+      ‖vacMatrixCoeff E n m g‖
   have h_terms (q : Gf E n ⧸ localLevel n Set.univ) :
-      ∫ g in (L : Set (G E (1 : n → ℤˣ))), ‖weilMatrixCoeff 1 f f (r q * g)‖ =
+      ∫ g in (integralFinSubgroup (E := E) (n := n) : Set (G E (1 : n → ℤˣ))),
+          ‖vacMatrixCoeff E n m (((cosetRep q).val : G E 1) * g)‖ =
         ‖vacuumCoeff (card m) 1 (cosetRep q).val‖ * I := by
     rw [← integral_const_mul]
-    refine setIntegral_congr_fun hL_open.measurableSet fun g (hg : g.2 ∈ localLevel n Set.univ) ↦ ?_
-    simp only [r, weilMatrixCoeff_mul 1 hf_vac (by simp [Gf.mem_supportedOn]) hg, norm_mul]
+    refine setIntegral_congr_fun isOpen_integralFinSubgroup.measurableSet
+      fun g (hg : g.2 ∈ localLevel n Set.univ) ↦ ?_
+    simp only [vacMatrixCoeff,
+      weilMatrixCoeff_mul 1 (projOn_vacElem _) (by simp [Gf.mem_supportedOn]) hg, norm_mul]
   have h_pos : 0 < I := integral_norm_weilMatrixCoeff_localLevel_pos h_coeff
   exact (summable_mul_right_iff h_pos.ne').1 (h_sum.congr_fun fun q ↦ (h_terms q).symm).summable
 
@@ -137,10 +167,8 @@ lemma summable_norm_vacuumCoeff_univ (h_rank : 2 * card n < card m) :
 finMultiplier g ^ card m)⁻¹`. This is the factor by which `g` changes the vacuum matrix coefficient
 when the second space has rank `m`. These numbers are absolutely summable over the representatives
 `cosetRep q` of the cosets `q` of `Gf E n` modulo `localLevel n A`, the points integral at `A`. -/
-theorem summable_norm_vacuumCoeff (h_rank : 2 * card n < card m) (b : AutChar E)
-    (A : Set (FinPlace E)) :
+theorem summable_norm_vacuumCoeff (b : AutChar E) (A : Set (FinPlace E)) :
     Summable fun q : Gf E n ⧸ localLevel n A ↦ ‖vacuumCoeff (card m) b (cosetRep q).val‖ := by
-  classical
   -- The norms do not see `b`, and the cosets at `A` inject into the cosets at all places.
   let ι (q : Gf E n ⧸ localLevel n A) : Gf E n ⧸ localLevel n Set.univ := ((cosetRep q).val : _)
   have hι : Function.Injective ι := cosetRep_injective_of_subset (Set.subset_univ A)
@@ -148,6 +176,8 @@ theorem summable_norm_vacuumCoeff (h_rank : 2 * card n < card m) (b : AutChar E)
   have h_supp : (cosetRep q).val ∈ Gf.supportedOn n Set.univ := by simp
   simp only [Function.comp_apply, ι, norm_vacuumCoeff]
   rw [finMultiplier_cosetRep_mk h_supp]
+
+end Summability
 
 end SiegelWeil
 

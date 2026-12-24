@@ -8,7 +8,7 @@ public import Lib.Weil.Fock.OscillatorPair
 public import Lib.Weil.Periods.Grading
 import Lib.Adelic.Unitary.RationalPoints
 import Lib.Adelic.Unitary.WeakApproximation
-import Lib.DiscreteSeries.FlenstedJensen.SquareIntegrability
+import Lib.DiscreteSeries.FlenstedJensen.CoefficientDecay
 import Lib.DiscreteSeries.Haar.TotalMass
 import Lib.DiscreteSeries.Holomorphic.MaximalCompactMinors
 import Lib.Weil.MixedModel.ThetaInvariance
@@ -142,6 +142,7 @@ section
 variable {E : Type*} [Field E] [NumberField E] [NumberField.IsCMField E] (p : G E s × G E s')
   (g : G E s)
 
+/-- The matrix of the pair action `onHom p` on `Hom(V, V')` in the Kronecker basis. -/
 @[simp]
 lemma G.adeleMatrix_onHom : (onHom p).adeleMatrix = p.2.adeleMatrix ⊗ₖ p.1⁻¹.adeleMatrixᵀ := rfl
 
@@ -239,6 +240,11 @@ variable [WeilData E]
 lemma pairWeil_apply (f : 𝒮 (S.hom T)) :
     pairWeil S T a b p f = pairChar a b p • ω (S.hom T) (G.onHom p) f := rfl
 
+/-- For trivial characters the pair acts trivially when the source space has rank zero. -/
+lemma pairWeil_empty_left (h : G E s') (φ : 𝒮 ((stdSpace E Empty).hom T)) :
+    pairWeil (stdSpace E Empty) T 1 1 (1, h) φ = φ := by
+  simp [pairWeil_apply, Subsingleton.eq_one (G.onHom (1, h))]
+
 @[fun_prop]
 lemma continuous_pairWeil :
     Continuous fun q : (G E s × G E s') × 𝒮 (S.hom T) ↦ pairWeil S T a b q.1 q.2 := by
@@ -263,13 +269,14 @@ of indices, on which `x ↦ h⁻¹ x g` is multiplication by the Kronecker produ
 lemma pairWeil_of_mem_Gamma {g : G E s} {h : G E s'} (hg : g ∈ S.Γ) (hh : h ∈ T.Γ)
     (f : 𝒮 (S.hom T)) (x : n' × n → 𝔸 E) :
     pairWeil S T a b (g, h) f x = f (h⁻¹.adeleMatrix ⊗ₖ g.adeleMatrixᵀ *ᵥ x) := by
-  -- The point `onHom (g, h)` is rational, so it acts by substitution.
-  obtain ⟨u, rfl⟩ := hg
-  obtain ⟨v, rfl⟩ := hh
-  obtain ⟨γ, hγ⟩ : G.onHom (S.ratEmbed u, T.ratEmbed v) ∈ (S.hom T).Γ :=
-    onHom_mem_Gamma S T ⟨u, rfl⟩ ⟨v, rfl⟩
-  rw [pairWeil_apply, Space.smul_apply, ← hγ, omega_ratEmbed_apply, hγ, ← map_inv]
-  -- the character `pairChar` is trivial at rational points
+  -- The character is trivial on rational pairs.
+  have h_char : pairChar a b (g, h) = 1 := by
+    obtain ⟨u, rfl⟩ := hg
+    obtain ⟨v, rfl⟩ := hh
+    simp
+  -- The rational point `onHom (g, h)` acts by substitution.
+  obtain ⟨γ, hγ⟩ : G.onHom (g, h) ∈ (S.hom T).Γ := onHom_mem_Gamma S T hg hh
+  rw [pairWeil_apply, h_char, one_smul, ← hγ, omega_ratEmbed_apply, hγ, ← map_inv]
   simp
 
 /-- The translation law of the theta kernel: translating the point by `q` on the right is acting
@@ -364,26 +371,32 @@ lemma det_eq_prod_principalMinor {u : USign s}
     fun i j h_lt ↦ mem_blockDiagAlg.mp hu i j h_lt.ne'
   exact h_tri.det_fintype
 
+/-- A right factor preserving the sign blocks multiplies the principal minor on each block. -/
+private lemma principalMinor_mul_blockDiag {ι : Type} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ}
+    {B : Matrix ι ι ℂ} (hB : B ∈ blockDiagAlg ε) (M : Matrix ι ι ℂ) (σ : ℤˣ) :
+    principalMinor (M * B) (ε · = σ) = principalMinor M (ε · = σ) * principalMinor B (ε · = σ) :=
+  principalMinor_mul fun _ j k _ hj hk ↦
+    .inr (mem_blockDiagAlg.1 hB j k fun h ↦ hj (h.trans hk))
+
+namespace Fock
+
+variable {ι : Type} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ} {u : USign ε}
+  (hu : (u : Matrix ι ι ℂ) ∈ blockDiagAlg ε)
+include hu
+
 /-- For a block diagonal isometry `u = diag(γ, z)` of the form with signs `ε` (`z` is the block on
 the negative coordinates), the multiplier of the real Weil representation is `det z⁻¹`. -/
-lemma Fock.realMultiplier_of_mem_blockDiagAlg {ι : Type} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ}
-    {u : USign ε} (hu : (u : Matrix ι ι ℂ) ∈ blockDiagAlg ε) :
+lemma realMultiplier_of_mem_blockDiagAlg :
     realMultiplier u = (principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ε i = -1)⁻¹ := by
   -- The multiplier is the negative minor of `u⁻¹`, and minors of block diagonal matrices multiply.
-  have h_mul : principalMinor ((↑u⁻¹ : Matrix ι ι ℂ) * (u : Matrix ι ι ℂ)) (fun i : ι ↦ ε i = -1) =
-      principalMinor (↑u⁻¹ : Matrix ι ι ℂ) (fun i : ι ↦ ε i = -1) *
-        principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ε i = -1 :=
-    principalMinor_mul fun i j k _ hj hk ↦
-      .inr (mem_blockDiagAlg.1 hu j k fun h_sign ↦ hj (h_sign.trans hk))
-  rw [show (↑u⁻¹ : Matrix ι ι ℂ) * (u : Matrix ι ι ℂ) = 1 from u.val.inv_mul,
-    principalMinor_one] at h_mul
   rw [realMultiplier, ← U.principalMinor_coe_inv]
-  exact eq_inv_of_mul_eq_one_left h_mul.symm
+  apply eq_inv_of_mul_eq_one_left
+  rw [← principalMinor_mul_blockDiag hu, show (↑u⁻¹ : Matrix ι ι ℂ) * ↑u = 1 from u.val.inv_mul,
+    principalMinor_one]
 
 /-- A block diagonal isometry is a unitary matrix, so it preserves the Gaussian `realVac`, which
 depends on `y` only through `star y ⬝ᵥ y`. -/
-lemma Fock.realVac_mulVec_of_mem_blockDiagAlg {ι : Type} [Fintype ι] [DecidableEq ι] {ε : ι → ℤˣ}
-    {u : USign ε} (hu : (u : Matrix ι ι ℂ) ∈ blockDiagAlg ε) (y : ι → ℂ) :
+lemma realVac_mulVec_of_mem_blockDiagAlg (y : ι → ℂ) :
     realVac ((u : Matrix ι ι ℂ) *ᵥ y) = realVac y := by
   have h_unitary : (u : Matrix ι ι ℂ)ᴴ * 1 * (u : Matrix ι ι ℂ) = 1 :=
     mem_unitaryGroupOf_iff.1 (Subgroup.mem_subgroupOf.1 (mem_maxCompactU.2 hu))
@@ -395,9 +408,11 @@ positive and `z` on the negative coordinates. The real Weil representation of `u
 vector `polyVector ε P` of a polynomial `P` by `det z⁻¹` times the substitution
 `X i ↦ ∑ j, γ j i • X j` on the positive and `X i ↦ ∑ j, z⁻¹ i j • X j` on the negative variables.
 This is the standard action of the maximal compact subgroup of `U(p, q)` in the Fock model (Folland,
-*Harmonic Analysis in Phase Space*). -/
-lemma Fock.realWeil_polyVector_of_mem_blockDiagAlg {ι : Type} [Fintype ι] [DecidableEq ι]
-    {ε : ι → ℤˣ} {u : USign ε} (hu : (u : Matrix ι ι ℂ) ∈ blockDiagAlg ε) (P : MvPolynomial ι ℂ) :
+*Harmonic Analysis in Phase Space*).
+
+This is a special case of [Davidson, *The harmonic representation of U(p,q) and its connection
+with the generalized unit disk* ((1.9b), p. 39)][davidson1987]. -/
+lemma realWeil_polyVector_of_mem_blockDiagAlg (P : MvPolynomial ι ℂ) :
     realWeil u (polyVector ε P) =
       (principalMinor (u : Matrix ι ι ℂ) fun i : ι ↦ ε i = -1)⁻¹ •
         polyVector ε (aeval (fun i : ι ↦ ∑ j : ι,
@@ -432,6 +447,8 @@ lemma Fock.realWeil_polyVector_of_mem_blockDiagAlg {ι : Type} [Fintype ι] [Dec
   rw [weilRep_apply_of_vacuum_smul _ _ _ h_gauss, h_delta, Heisenberg.IsVacuum.smul_apply,
     ← realMultiplier_of_mem_blockDiagAlg hu, h_value]
 
+end Fock
+
 /-- The Kronecker product of matrices that are block diagonal for the signs `s'` and `s` is block
 diagonal for the product signs `New.homSigns s s'`. -/
 private lemma kronecker_mem_blockDiagAlg {A : Matrix n' n' ℂ} {B : Matrix n n ℂ}
@@ -442,6 +459,33 @@ private lemma kronecker_mem_blockDiagAlg {A : Matrix n' n' ℂ} {B : Matrix n n 
   · have h_col : s b ≠ s j := fun h_col ↦ h_sign (by simp [pairSign, h_row, h_col])
     simp [mem_blockDiagAlg.1 hB b j h_col]
   · simp [mem_blockDiagAlg.1 hA a i h_row]
+
+/-- For finite index types `n` and `n'` with signs `s` and `s'`, an element `x` of
+`U (signMatrix s)`, and an element `y` of `U (signMatrix s')` that is block diagonal for `s'`, the
+real multiplier of `pairHom s' s (x, y)` is
+`(det x⁻) ^ p' * (det x⁺) ^ q' / ((det y⁻) ^ p * (det y⁺) ^ q)`, where `det x⁺`, `det x⁻` are the
+principal minors of `x` on the `+1` and `-1` signs of `s` (and similarly for `y` and `s'`), and
+`(p, q)`, `(p', q')` are the counts of `+1` and `-1` signs of `s` and `s'`. -/
+private lemma realMultiplier_pairHom (x : U (signMatrix s)) (y : U (signMatrix s'))
+    (hy : (y : Matrix n' n' ℂ) ∈ blockDiagAlg s') :
+    realMultiplier (pairHom s' s (x, y)) =
+      principalMinor x (s · = -1) ^ card {i : n' // s' i = 1} *
+        principalMinor x (s · = 1) ^ card {i : n' // s' i = -1} /
+        (principalMinor y (s' · = -1) ^ card {i : n // s i = 1} *
+          principalMinor y (s' · = 1) ^ card {i : n // s i = -1}) := by
+  -- `realMultiplier` is the negative minor of `(y ⊗ₖ x⁻¹ᵀ)⁻¹`, that of `1 ⊗ₖ xᵀ` divided by that of
+  -- `y ⊗ₖ 1`.
+  have hy_mem : (y : Matrix n' n' ℂ) ⊗ₖ 1 ∈ blockDiagAlg (homSigns s s') :=
+    kronecker_mem_blockDiagAlg hy (one_mem _)
+  have hy_ne : principalMinor ((y : Matrix n' n' ℂ) ⊗ₖ 1) (homSigns s s' · = -1) ≠ 0 := by
+    simpa [pairHom] using U.principalMinor_sign_ne_zero (-1) (pairHom s' s (1, y))
+  rw [realMultiplier, ← U.principalMinor_coe_inv,
+    eq_div_of_mul_eq hy_ne (principalMinor_mul_blockDiag hy_mem _ (-1)).symm]
+  -- Group the rows and the columns by their sign.
+  simp [← map_inv, ← mul_kronecker_mul, principalMinor_kronecker_one, one_kronecker,
+    principalMinor_blockDiagonal, pairHom, pairSign,
+    ← prod_fiberwise' s fun c ↦ principalMinor y (s' · * c = -1),
+    ← prod_fiberwise' s' fun c ↦ principalMinor x (c * s · = -1)]
 
 /-- The maximal compact subgroups act by a substitution and the character of the vacuum. Let `x`,
 `y` be block diagonal for the signs `s`, `s'` of signatures `(p, q)`, `(p', q')`. The scalar
@@ -477,37 +521,17 @@ lemma realPairWeil_polyVector {x : GInf E s} {y : GInf E s'}
     have h_zero : ((y w : Matrix n' n' ℂ) ⊗ₖ (x w : Matrix n n ℂ)⁻¹ᵀ) c c' = 0 :=
       mem_blockDiagAlg.1 (h_place w) c c' h_sign
     simpa [pairHomInf, pairHom, blockDiagonal_apply] using fun _ ↦ mul_eq_zero.1 h_zero
-  -- `realMultiplier` is the negative minor of `(y ⊗ₖ x⁻¹ᵀ)⁻¹`, that of `1 ⊗ₖ xᵀ` divided by that of
-  -- `y ⊗ₖ 1`.
   have hΔ (w : NumberField.InfinitePlace E) : realMultiplier (pairHom s' s (x w, y w)) =
       principalMinor (x w) (s · = -1) ^ card {i : n' // s' i = 1} *
         principalMinor (x w) (s · = 1) ^ card {i : n' // s' i = -1} /
         (principalMinor (y w) (s' · = -1) ^ card {i : n // s i = 1} *
-          principalMinor (y w) (s' · = 1) ^ card {i : n // s i = -1}) := by
-    have hy_mem : (y w : Matrix n' n' ℂ) ⊗ₖ 1 ∈ blockDiagAlg (homSigns s s') :=
-      kronecker_mem_blockDiagAlg (hy w) (one_mem _)
-    have hy_ne : principalMinor ((y w : Matrix n' n' ℂ) ⊗ₖ 1) (homSigns s s' · = -1) ≠ 0 := by
-      simpa [pairHom] using U.principalMinor_sign_ne_zero (-1) (pairHom s' s (1, y w))
-    have h_split (M : Matrix (n' × n) (n' × n) ℂ) :
-        principalMinor (M * (y w : Matrix n' n' ℂ) ⊗ₖ 1) (homSigns s s' · = -1) =
-          principalMinor M (homSigns s s' · = -1) *
-            principalMinor ((y w : Matrix n' n' ℂ) ⊗ₖ 1) (homSigns s s' · = -1) :=
-      principalMinor_mul fun _ j k _ hj hk ↦
-        .inr (mem_blockDiagAlg.1 hy_mem j k fun h_sign ↦ hj (h_sign.trans hk))
-    rw [realMultiplier, ← U.principalMinor_coe_inv, eq_div_of_mul_eq hy_ne (h_split _).symm]
-    -- Group the rows and the columns by their sign.
-    simp [← map_inv, ← mul_kronecker_mul, principalMinor_kronecker_one, one_kronecker,
-      principalMinor_blockDiagonal, pairHom, pairSign,
-      ← prod_fiberwise' s fun c ↦ principalMinor (y w) (s' · * c = -1),
-      ← prod_fiberwise' s' fun c ↦ principalMinor (x w) (c * s · = -1)]
+          principalMinor (y w) (s' · = 1) ^ card {i : n // s i = -1}) :=
+    realMultiplier_pairHom (x w) (y w) (hy w)
   -- The multiplier of `pairHomInf (x, y)` is the product of those at the places.
   have h_multiplier : realMultiplier (pairHomInf (x, y)) =
       ∏ w : NumberField.InfinitePlace E, realMultiplier (pairHom s' s (x w, y w)) :=
     realMultiplier_blockU _
-  have h_twist (v : PairFock E s s') : realPairWeil γ γ' (x, y) v =
-      (∏ w : NumberField.InfinitePlace E, (y w : Matrix n' n' ℂ).det ^ γ w *
-        (x w : Matrix n n ℂ).det ^ (-γ' w)) • realWeil (pairHomInf (x, y)) v := rfl
-  rw [h_twist, realWeil_polyVector_of_mem_blockDiagAlg h_mem,
+  rw [realPairWeil_apply_apply, realWeil_polyVector_of_mem_blockDiagAlg h_mem,
     ← realMultiplier_of_mem_blockDiagAlg h_mem, h_multiplier, smul_smul, ← prod_mul_distrib]
   congrm (∏ w, ?_) • polyVector _ (aeval (fun c ↦ ?_) P)
   · -- The determinants of `x w` and `y w` are products of their two principal minors.

@@ -5,7 +5,8 @@ import Mathlib.Algebra.Polynomial.Degree.IsMonicOfDegree
 import TauCeti.RingTheory.Valuation.AbsolutelyIntegrallyClosed
 import Mathlib.Topology.Algebra.Valued.LocallyCompact
 import TauCeti.Algebra.Ring.GeomSum
-import TauCeti.Topology.Algebra.Valued.ResidueField
+import TauCeti.RingTheory.RootsOfUnity.Ultrametric
+import TauCeti.RingTheory.LocalRing.ResidueField.Polynomial
 public import Lib.GaloisRep.Main.SelmerModules
 import Lib.General.NumberTheory.PadicLimitsValuation
 
@@ -14,9 +15,9 @@ import Lib.General.NumberTheory.PadicLimitsValuation
 
 The function `New.ellVal` agrees with the valuation `v` only on integral elements of `ℚ̄_ℓ`, so
 almost everything is stated over their ring `ℤ̄_ℓ`. The first sections collect the rules of `v`
-there and show that monic polynomials split, that every nonnegative rational number is the valuation
-of some element, and that the residue field is algebraically closed. For a rational number `ρ ≥ 0`,
-called the radius, and `g = ∑ y_i Y ^ i` put `v_ρ(g) = min_i (v(y_i) + ρ i)`.
+there and show that monic polynomials split and that every nonnegative rational number is the
+valuation of some element. For a rational number `ρ ≥ 0`, called the radius, and
+`g = ∑ y_i Y ^ i` put `v_ρ(g) = min_i (v(y_i) + ρ i)`.
 
 * `New.Selmer.gaussVal`, `New.Selmer.gaussVal_le_eval`: `v(g(y)) ≥ v_ρ(g)` if `v(y) ≥ ρ`.
 * `New.Selmer.exists_forall_ellVal_eval_eq_gaussVal`: for finitely many polynomials equality holds
@@ -103,18 +104,6 @@ lemma min_ellVal_le_ellVal_sub (x y : intQpBar ℓ) :
     min (ellVal x.val) (ellVal y.val) ≤ ellVal (x - y).val := by
   simpa only [ellAddVal_apply] using ellAddVal.map_sub x y
 
-/-- If two integral elements `x`, `y` of `ℚ̄_ℓ` have different valuations, then `v(x + y)` is the
-smaller of these. -/
-lemma ellVal_add_eq_min_of_ne {x y : intQpBar ℓ} (h_ne : ellVal x.val ≠ ellVal y.val) :
-    ellVal (x + y).val = min (ellVal x.val) (ellVal y.val) := by
-  simpa only [ellAddVal_apply] using ellAddVal.map_add_of_distinct_val h_ne
-
-/-- If two integral elements `x`, `y` of `ℚ̄_ℓ` have different valuations, then `v(x - y)` is the
-smaller of these. -/
-lemma ellVal_sub_eq_min_of_ne {x y : intQpBar ℓ} (h_ne : ellVal x.val ≠ ellVal y.val) :
-    ellVal (x - y).val = min (ellVal x.val) (ellVal y.val) := by
-  rw [sub_eq_add_neg, ellVal_add_eq_min_of_ne (by rwa [ellVal_neg]), ellVal_neg]
-
 /-- A sum of integral elements of `ℚ̄_ℓ` with valuations at least `c` has valuation at least `c`. -/
 lemma le_ellVal_sum {s : Finset ι} {f : ι → intQpBar ℓ} {c : ℝ≥0∞}
     (h_le : ∀ i ∈ s, c ≤ ellVal (f i).val) : c ≤ ellVal (∑ i ∈ s, f i).val := by
@@ -131,12 +120,6 @@ valuations. -/
 lemma ellVal_multiset_prod (s : Multiset (intQpBar ℓ)) :
     ellVal s.prod.val = (s.map fun x : intQpBar ℓ ↦ ellVal x.val).sum :=
   map_multiset_prod (AddValuation.toValuation (ellAddVal (ℓ := ℓ))) s
-
-/-- The valuation `v = ellVal` of a finite product of elements of `ℤ̄_ℓ = intQpBar ℓ` is the sum of
-their valuations. -/
-lemma ellVal_prod (s : Finset ι) (f : ι → intQpBar ℓ) :
-    ellVal (∏ i ∈ s, f i).val = ∑ i ∈ s, ellVal (f i).val := by
-  simpa using ellVal_multiset_prod (s.val.map f)
 
 /-! ### Roots of monic polynomials -/
 
@@ -160,11 +143,6 @@ lemma exists_ellVal_eq (ρ : ℚ≥0) : ∃ π : intQpBar ℓ, ellVal π.val = (
     mod_cast congrArg (NNRat.cast : ℚ≥0 → ℝ≥0) ρ.den_mul_eq_num
   exact ⟨π, (ENNReal.mul_right_inj (by simp) (by simp)).1 (h_val.trans h_den.symm)⟩
 
-/-- The residue field of `ℤ̄_ℓ = intQpBar ℓ`, the ring of integral elements of `ℚ̄_ℓ`, is
-algebraically closed. -/
-instance isAlgClosed_residueField : IsAlgClosed (ResidueField (intQpBar ℓ)) :=
-  Valued.instIsAlgClosedResidueField (K := PadicAlgCl ℓ)
-
 /-! ### The Gauss valuation -/
 
 /-- The Gauss valuation `v_ρ(g)` of radius `ρ` of a polynomial `g = ∑ y_i Y ^ i` over
@@ -176,11 +154,6 @@ def gaussVal (ρ : ℚ≥0) (g : (intQpBar ℓ)[X]) : ℝ≥0∞ :=
 lemma gaussVal_le_coeff (g : (intQpBar ℓ)[X]) (i : ℕ) :
     gaussVal ρ g ≤ ellVal (g.coeff i).val + (ρ : ℝ≥0) * (i : ℝ≥0∞) :=
   iInf_le _ i
-
-/-- The Gauss valuation `v_ρ(g)` of a polynomial `g` over `ℤ̄_ℓ = intQpBar ℓ` is monotone in the
-radius `ρ`. -/
-lemma gaussVal_mono (h_le : ρ ≤ ρ') (g : (intQpBar ℓ)[X]) : gaussVal ρ g ≤ gaussVal ρ' g :=
-  iInf_mono fun i ↦ by gcongr
 
 /-- At the points `y` with `v(y) ≥ ρ` we have `v(g(y)) ≥ v_ρ(g)`: here `v = ellVal`, and
 `v_ρ = gaussVal ρ` is the Gauss valuation of radius `ρ`. -/
@@ -239,12 +212,9 @@ hence infinite. -/
 lemma exists_forall_isUnit_eval [Finite ι] {q : ι → (intQpBar ℓ)[X]}
     (hq : ∀ i : ι, (q i).map (residue (intQpBar ℓ)) ≠ 0) :
     ∃ y : intQpBar ℓ, ∀ i : ι, IsUnit ((q i).eval y) := by
-  have h_finite : (⋃ i, {z | ((q i).map (residue (intQpBar ℓ))).IsRoot z}).Finite :=
-    Set.finite_iUnion fun i ↦ finite_setOfPred_isRoot (hq i)
-  obtain ⟨y, hy⟩ := residue_surjective.exists.1 h_finite.exists_notMem
-  refine ⟨y, fun i ↦ ?_⟩
-  rw [← residue_ne_zero_iff_isUnit, ← eval_map_apply]
-  exact fun h_root ↦ hy (Set.mem_iUnion.2 ⟨i, h_root⟩)
+  let := Fintype.ofFinite ι
+  obtain ⟨y, hy⟩ := Polynomial.exists_forall_isUnit_eval Finset.univ q (fun i _ ↦ hq i)
+  exact ⟨y, fun i ↦ hy i (Finset.mem_univ i)⟩
 
 /-- Generic points: for finitely many polynomials over `ℤ̄_ℓ = intQpBar ℓ` there is one point `y`
 with `v(y) ≥ ρ` at which `v(g(y)) = v_ρ(g)` for all of them; here `v = ellVal`, and
@@ -350,10 +320,14 @@ lemma ellVal_eval_eq_of_roots_eq_zero {q : (intQpBar ℓ)[X]} (hq : q.roots = 0)
       _ = ‖Q.leadingCoeff‖ * (Q.roots.map norm).prod := by rw [Multiset.map_congr rfl (h_sub z)]
   exact ellVal_congr_norm ((h_norm y).trans (h_norm y').symm)
 
+section IntegralRoots
+
+variable (g : (intQpBar ℓ)[X])
+
 /-- An integral polynomial `g` is `q ∏ (Y - α)` over its integral roots `α` with multiplicity,
 where `v(q(y)) = v₀(g)` at all integral points `y`. Here `v` is the valuation `ellVal` and `v₀`
 the Gauss valuation of radius `0`. -/
-lemma exists_eq_mul_prod_roots (g : (intQpBar ℓ)[X]) :
+lemma exists_eq_mul_prod_roots :
     ∃ q : (intQpBar ℓ)[X],
       g = q * (g.roots.map fun α : intQpBar ℓ ↦ X - C α).prod ∧
       ∀ y : intQpBar ℓ, ellVal (q.eval y).val = gaussVal 0 g := by
@@ -367,7 +341,7 @@ lemma exists_eq_mul_prod_roots (g : (intQpBar ℓ)[X]) :
 /-- The Gauss valuation `v_ρ(g)` of radius `ρ`, the least of the `v(y_i) + ρ i` for the coefficients
 `y_i` of `g`, is `v₀(g) + ∑ min(v(α), ρ)`: the sum is over the integral roots `α` of `g` with
 multiplicity, `v` is the valuation `ellVal` and `v₀` the Gauss valuation of radius `0`. -/
-theorem gaussVal_eq_add_sum_roots (g : (intQpBar ℓ)[X]) :
+theorem gaussVal_eq_add_sum_roots :
     gaussVal ρ g =
       gaussVal 0 g + (g.roots.map fun α : intQpBar ℓ ↦ min (ellVal α.val) (ρ : ℝ≥0)).sum := by
   obtain ⟨q, h_eq, hq⟩ := exists_eq_mul_prod_roots g
@@ -375,16 +349,7 @@ theorem gaussVal_eq_add_sum_roots (g : (intQpBar ℓ)[X]) :
   have h_const : gaussVal ρ q = gaussVal 0 g := hy.symm.trans (hq y)
   conv_lhs => rw [h_eq, gaussVal_mul, gaussVal_prod_X_sub_C, h_const]
 
-/-- At an integral point `y` an integral polynomial `g` has `v(g(y)) = v₀(g) + ∑ v(y - α)`, the sum
-over the integral roots `α` of `g` with multiplicity; `v` is the valuation `ellVal` and `v₀` the
-Gauss valuation of radius `0`. -/
-theorem ellVal_eval_eq_add_sum_roots (g : (intQpBar ℓ)[X]) (y : intQpBar ℓ) :
-    ellVal (g.eval y).val =
-      gaussVal 0 g + (g.roots.map fun α : intQpBar ℓ ↦ ellVal (y - α).val).sum := by
-  obtain ⟨q, h_eq, hq⟩ := exists_eq_mul_prod_roots g
-  have h_eval : g.eval y = q.eval y * (g.roots.map fun α : intQpBar ℓ ↦ y - α).prod := by
-    simpa [eval_multiset_prod] using congrArg (eval y) h_eq
-  rw [h_eval, ellVal_val_mul, hq, ellVal_multiset_prod, Multiset.map_map, Function.comp_def]
+end IntegralRoots
 
 /-! ### Powers of elements near `1`, geometric sums and roots of unity -/
 
@@ -441,7 +406,8 @@ lemma ellVal_sub_one_of_isPrimitiveRoot {h : ℕ} {ζ : intQpBar ℓ}
     (hζ : IsPrimitiveRoot ζ (ℓ ^ (h + 1))) :
     ellVal (ζ - 1).val = (Nat.totient (ℓ ^ (h + 1)) : ℝ≥0∞)⁻¹ := by
   have h_norm : ‖(ζ.val - 1) ^ Nat.totient (ℓ ^ (h + 1))‖ = ‖(ℓ : PadicAlgCl ℓ)‖ := by
-    rw [norm_pow, Period.norm_zeta_sub_one_pow (IsPrimitiveRoot.coe_submonoidClass_iff.2 hζ)]
+    rw [norm_pow,
+      (IsPrimitiveRoot.coe_submonoidClass_iff.2 hζ).norm'_sub_one_pow_totient_prime_pow]
   refine ENNReal.eq_inv_of_mul_eq_one_left ?_
   simpa [ellVal_pow, ellVal_ell, mul_comm] using ellVal_congr_norm h_norm
 

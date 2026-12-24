@@ -66,7 +66,7 @@ variable {p : ℕ} [ThePrime p]
 
 /-- The ideal W(𝔪^♭) of A_inf: the kernel of the map from A_inf to the Witt vectors of the
 residue field of O^♭. -/
-noncomputable def wittOfMaxIdeal : Ideal Ainf := ker toWittResidue
+noncomputable def wittOfMaxIdeal : Ideal Ainf := ker toWittResidue.toRingHom
 
 /-- An element of `A_inf` lies in `W(𝔪^♭)` exactly when none of its Witt coordinates is a unit. -/
 lemma mem_wittOfMaxIdeal {a : Ainf} : a ∈ wittOfMaxIdeal ↔ ∀ n : ℕ, ¬IsUnit (a.coeff n) := by
@@ -100,92 +100,110 @@ lemma eventually_coeff_smul_eq (x : OFlat) (g : Gp p) (n : ℕ) :
   rw [OFlat.coeff_smul_eq, OFlat.coeff_smul_eq, Ideal.Quotient.eq]
   simpa [mem_span_singleton, valRingCp.dvd_iff_norm_le, dist_eq_norm] using h_dist.le
 
+section
+
+local instance : Valued CFlat (ValuationRing.ValueGroup OFlat CFlat) :=
+  Valued.mk' (ValuationRing.valuation OFlat CFlat)
+
+/-- For a prime `p` and the valuation topology on `C^♭`, the orbit map `g ↦ g • (x : CFlat)` of an
+integral element `x : OFlat` is continuous for the action of `Gp p`. -/
+private lemma continuous_smul_cFlat_of_oFlat (x : OFlat) :
+    Continuous fun g : Gp p ↦ g • (x : CFlat) := by
+  refine continuous_iff_continuousAt.mpr fun g s hs ↦ ?_
+  -- The type of this ball is left to Lean: written out, it is too slow to elaborate.
+  obtain ⟨γ, h_ball⟩ := mem_nhds.mp hs
+  -- The radius `γ` is the valuation of a fraction `c / e`; some coordinate of `c` is not zero.
+  obtain ⟨⟨c, e⟩, hγ⟩ : ∃ z : OFlat × OFlat⁰,
+      restrict₀ (MonoidWithZeroHom.ofClass
+        (Valued.v : Valuation CFlat (ValuationRing.ValueGroup OFlat CFlat)))
+        (IsLocalization.mk' CFlat z.1 z.2) = γ.val :=
+    ((restrict₀_surjective _).comp (mk'_surjective OFlat⁰)) γ.val
+  obtain ⟨n, hn⟩ :
+      ∃ n : ℕ, Perfection.coeff (ModP OC p) p n c ≠ Perfection.coeff (ModP OC p) p n 0 :=
+    not_forall.mp fun h_all ↦ γ.ne_zero <|
+      hγ.symm.trans (restrict₀_eq_zero_iff.2 (by simp [show c = 0 from ext h_all]))
+  refine (eventually_coeff_smul_eq x g n).mono fun h h_coeff ↦ ?_
+  -- Were `h • x` outside the ball, `c / e` would be an integral multiple of `h • x - g • x`,
+  -- whose `n`-th coordinate is zero; so that of `c` would be zero too.
+  refine h_ball ?_
+  rw [← hγ]
+  refine v.restrict_lt_iff.mpr (not_le.mp fun ⟨t, ht⟩ ↦ hn ?_)
+  have c_eq : t * (h • x - g • x) * e = c := by
+    simpa [eq_div_iff, Algebra.smul_def, ← map_mul, ← map_sub] using ht
+  rw [← c_eq, coeff_oFlat_mul, coeff_oFlat_mul]
+  have h_diff : Perfection.coeff (ModP OC p) p n (h • x - g • x) = 0 :=
+    (map_sub (Perfection.coeff (ModP OC p) p n) _ _).trans (sub_eq_zero.mpr h_coeff)
+  rw [h_diff, mul_zero, zero_mul, map_zero]
+
 /-- For the valuation topology on `C^♭`, the orbit map `g ↦ g • y` of each `y` is continuous. -/
 private lemma continuous_smul_cFlat (y : CFlat) :
-    letI : Valued CFlat (ValuationRing.ValueGroup OFlat CFlat) :=
-      mk' (ValuationRing.valuation OFlat CFlat)
     Continuous fun g : Gp p ↦ g • y := by
-  let h_valued : Valued CFlat (ValuationRing.ValueGroup OFlat CFlat) :=
-    mk' (ValuationRing.valuation OFlat CFlat)
   -- It is enough to treat an integral `x`, since every element is a quotient of two such.
-  have cont_int (x : OFlat) : Continuous fun g : Gp p ↦ g • (x : CFlat) := by
-    refine continuous_iff_continuousAt.mpr fun g s hs ↦ ?_
-    -- The type of this ball is left to Lean: written out, it is too slow to elaborate.
-    obtain ⟨γ, h_ball⟩ := mem_nhds.mp hs
-    -- The radius `γ` is the valuation of a fraction `c / e`; some coordinate of `c` is not zero.
-    obtain ⟨⟨c, e⟩, hγ⟩ : ∃ z : OFlat × OFlat⁰,
-        restrict₀ (MonoidWithZeroHom.ofClass
-          (Valued.v : Valuation CFlat (ValuationRing.ValueGroup OFlat CFlat)))
-          (IsLocalization.mk' CFlat z.1 z.2) = γ.val :=
-      ((restrict₀_surjective _).comp (mk'_surjective OFlat⁰)) γ.val
-    obtain ⟨n, hn⟩ :
-        ∃ n : ℕ, Perfection.coeff (ModP OC p) p n c ≠ Perfection.coeff (ModP OC p) p n 0 :=
-      not_forall.mp fun h_all ↦ γ.ne_zero <|
-        hγ.symm.trans (restrict₀_eq_zero_iff.2 (by simp [show c = 0 from ext h_all]))
-    refine (eventually_coeff_smul_eq x g n).mono fun h h_coeff ↦ ?_
-    -- Were `h • x` outside the ball, `c / e` would be an integral multiple of `h • x - g • x`,
-    -- whose `n`-th coordinate is zero; so that of `c` would be zero too.
-    refine h_ball ?_
-    rw [← hγ]
-    refine v.restrict_lt_iff.mpr (not_le.mp fun ⟨t, ht⟩ ↦ hn ?_)
-    have c_eq : t * (h • x - g • x) * e = c := by
-      simpa [eq_div_iff, Algebra.smul_def, ← map_mul, ← map_sub] using ht
-    rw [← c_eq, coeff_oFlat_mul, coeff_oFlat_mul]
-    have h_diff : Perfection.coeff (ModP OC p) p n (h • x - g • x) = 0 :=
-      (map_sub (Perfection.coeff (ModP OC p) p n) _ _).trans (sub_eq_zero.mpr h_coeff)
-    rw [h_diff, mul_zero, zero_mul, map_zero]
+  have cont_int (x : OFlat) : Continuous fun g : Gp p ↦ g • (x : CFlat) :=
+    continuous_smul_cFlat_of_oFlat x
   obtain ⟨⟨c, e⟩, rfl⟩ := mk'_surjective OFlat⁰ y
   have h_div :
       Continuous ((fun g : Gp p ↦ g • (c : CFlat)) / fun g ↦ g • ((e : OFlat) : CFlat)) :=
     (cont_int c).div (cont_int e) fun g ↦ by simp [smul_eq_zero_iff_eq]
   simpa [smul_div₀', Pi.div_def] using h_div
 
+/-- An element of `C^♭` with valuation strictly less than `1` is the image of an element of the
+maximal ideal of `O^♭`. -/
+private lemma exists_maximalIdeal_smul_one_of_valuation_lt_one {y : CFlat}
+    (hy : (ValuationRing.valuation OFlat CFlat).restrict y < 1) :
+    ∃ c : maximalIdeal OFlat, c.val • (1 : CFlat) = y := by
+  -- An element of valuation less than `1` is the image of some `c` in `O^♭`, and `1` is no
+  -- multiple of it in `O^♭`; so `c` is not a unit.
+  obtain ⟨⟨c, hc⟩, h_lt⟩ := (ValuationRing.valuation OFlat CFlat).restrict_lt_one_iff.mp hy
+  refine ⟨⟨c, fun hu ↦ ?_⟩, hc⟩
+  have h_inv : hu.unit⁻¹ • c • (1 : CFlat) = 1 := inv_smul_smul hu.unit 1
+  rw [hc] at h_inv
+  exact h_lt ⟨hu.unit.inv, h_inv⟩
+
+/-- For the valuation topology on `C^♭`, each Witt coefficient of `(g • a - a) * d` depends
+continuously on `g : Gp p`. -/
+private lemma WittCFlat.continuous_coeff_smul_sub_mul (a d : WittCFlat) (i : ℕ) :
+    Continuous fun g : Gp p ↦ ((g • a - a) * d).coeff i := by
+  -- Unfold `WittCFlat` to the Witt vectors of `CFlat`.
+  unfold WittCFlat at *
+  -- `Z` is `(g • a - a) * d` as a Witt vector of continuous functions of `g`.
+  let Z : WittVector p C(Gp p, CFlat) :=
+    (WittVector.mk p
+        (fun j ↦ (⟨fun g ↦ g • a.coeff j, continuous_smul_cFlat _⟩ : C(Gp p, CFlat))) - a) * d
+  have eval_Z (g : Gp p) :
+      Z.map (ContinuousMap.evalAlgHom ℤ _ g).toRingHom = (g • a - a) * d := by aesop
+  have h_coeff (g : Gp p) : ((g • a - a) * d).coeff i = Z.coeff i g :=
+    congrArg (·.coeff i) (eval_Z g).symm
+  simpa only [funext h_coeff] using (Z.coeff i).continuous
+
 /-- Continuity of the Galois action on `W(C^♭)`: for `a`, `d` in `W(C^♭)` and `m ≥ 0`, for all `g`
 near `1` in `Gp p` the element `(g • a - a) * d` lies in `W(𝔪^♭) + p ^ m W(C^♭)`. -/
 lemma WittCFlat.eventually_smul_sub_mem (a d : WittCFlat) (m : ℕ) :
     ∀ᶠ g : Gp p in nhds 1, ∃ b ∈ wittOfMaxIdeal, (p : WittCFlat) ^ m ∣ (g • a - a) * d - b := by
-  -- The coefficients of `(g • a - a) * d` are continuous in `g` (`continuous_smul_cFlat`) and
-  -- vanish at `g = 1`; the first `m` of them lie in the maximal ideal for `g` near `1`, and `b`
-  -- is built from these.
+  -- The coefficients of `(g • a - a) * d` are continuous in `g` (`continuous_coeff_smul_sub_mul`)
+  -- and vanish at `g = 1`; the first `m` of them lie in the maximal ideal for `g` near `1`, and
+  -- `b` is built from these.
   -- Unfold `WittCFlat` to the Witt vectors of `CFlat`, which the rest of the proof uses.
   unfold WittCFlat at *
-  let h_valued : Valued CFlat (ValuationRing.ValueGroup OFlat CFlat) :=
-    mk' (ValuationRing.valuation OFlat CFlat)
-  -- `Z` is `(g • a - a) * d` as a Witt vector of continuous functions of `g`.
-  let Z : WittVector p C(Gp p, CFlat) :=
-    (mk p (fun i ↦ (⟨fun g ↦ g • a.coeff i, continuous_smul_cFlat _⟩ : C(Gp p, CFlat))) - a) * d
-  have eval_Z (g : Gp p) :
-      Z.map (ContinuousMap.evalAlgHom ℤ _ g).toRingHom = (g • a - a) * d := by aesop
-  have h_coeff (g : Gp p) (i : ℕ) : ((g • a - a) * d).coeff i = Z.coeff i g :=
-    congrArg (·.coeff i) (eval_Z g).symm
   -- The maximal ideal is the open unit ball, a neighbourhood of `0`.
   have near_one (i : ℕ) : ∀ᶠ g : Gp p in nhds 1, ∃ c : maximalIdeal OFlat,
-      c.val • (1 : CFlat) = Z.coeff i g - Z.coeff i 1 := by
-    refine ((Z.coeff i).continuous.tendsto 1).eventually
-      (p := fun y ↦ ∃ c : maximalIdeal OFlat, c.val • 1 = y - Z.coeff i 1)
-      (mem_nhds.mpr ⟨1, fun y hy ↦ ?_⟩)
-    -- An element of valuation less than `1` is the image of some `c` in `O^♭`, and `1` is no
-    -- multiple of it in `O^♭`; so `c` is not a unit.
-    obtain ⟨⟨c, hc⟩, h_lt⟩ := v.restrict_lt_one_iff.mp hy
-    have hc_max : c ∈ maximalIdeal OFlat := by
-      intro hu
-      have h_inv : hu.unit⁻¹ • c • (1 : CFlat) = 1 := inv_smul_smul hu.unit 1
-      rw [hc] at h_inv
-      exact h_lt ⟨hu.unit.inv, h_inv⟩
-    exact ⟨⟨c, hc_max⟩, hc⟩
+      c.val • (1 : CFlat) = ((g • a - a) * d).coeff i := by
+    have h_zero : ((1 • a - a) * d).coeff i = 0 := by simp
+    simpa [h_zero] using ((continuous_coeff_smul_sub_mul a d i).tendsto 1).eventually
+      (p := fun y ↦ ∃ c : maximalIdeal OFlat, c.val • 1 = y - ((1 • a - a) * d).coeff i)
+      (mem_nhds.mpr ⟨1, fun _ hy ↦ exists_maximalIdeal_smul_one_of_valuation_lt_one hy⟩)
   filter_upwards [(Finset.range m).eventually_all.mpr fun i _ ↦ near_one i] with g hg
   choose! c hc using hg
-  refine ⟨mk p fun i ↦ c i, mem_wittOfMaxIdeal.mpr fun i ↦ (c i).prop, ?_⟩
-  -- Compare the first `m` coefficients: the `i`-th one of `(g • a - a) * d` is `Z.coeff i g`, and
-  -- that of the Witt vector of the `c i` is `Z.coeff i g - Z.coeff i 1` (`hc`), with
-  -- `Z.coeff i 1 = 0`.
+  refine ⟨WittVector.mk p fun i ↦ c i, mem_wittOfMaxIdeal.mpr fun i ↦ (c i).prop, ?_⟩
+  -- Compare the first `m` coefficients: the `i`-th one of `(g • a - a) * d` equals `(c i).val • 1`.
   rw [Witt.pow_dvd_sub_iff_coeff_eq]
   intro i hi
-  have h_coeff_one : Z.coeff i 1 = 0 := by simpa using (h_coeff 1 i).symm
-  have h_eq : ((g • a - a) * d).coeff i = (c i).val • (1 : CFlat) := by
-    rw [h_coeff, hc i (Finset.mem_range.mpr hi), h_coeff_one, sub_zero]
+  have h_eq : ((g • a - a) * d).coeff i = (c i).val • (1 : CFlat) :=
+    (hc i (Finset.mem_range.mpr hi)).symm
   -- Both sides are now the image of `c i` in `C^♭`.
   simpa [algebraMap_toAlgebra, Algebra.cast, Algebra.smul_def] using h_eq
+
+end
 
 end New.Lift
 
@@ -297,7 +315,27 @@ namespace New.Lift
 
 open Period Algebra TensorProduct Ideal Ideal.Quotient FrobGroup algebraMap WittVector Witt
 
-variable {p : ℕ} [ThePrime p] [Γ : GroupOverGp p]
+variable {p : ℕ} [ThePrime p]
+
+/-- A constant of `ℤ_[p]` that lies in `W(𝔪)` modulo `p ^ m` is divisible by `p ^ m`. -/
+lemma pow_dvd_of_pow_dvd_algebraMap_sub {m : ℕ} (c : ℤ_[p]) {a : Ainf} (ha : a ∈ wittOfMaxIdeal)
+    (h_dvd : (p : WittCFlat) ^ m ∣ algebraMap ℤ_[p] WittCFlat c - algebraMap Ainf WittCFlat a) :
+    (p : ℤ_[p]) ^ m ∣ c := by
+  -- Compare the first `m` Witt coordinates: those of `c` lie in `𝔽_p`, those of `a` are not units.
+  change (p : WittVector p CFlat) ^ m ∣
+    algebraMap ℤ_[p] (WittVector p CFlat) c - algebraMap Ainf (WittVector p CFlat) a at h_dvd
+  rw [← wittVector_map_algebraMap (algebraMap OFlat CFlat), Witt.pow_dvd_sub_iff_coeff_eq] at h_dvd
+  rw [← map_dvd_iff (equiv p).symm, map_pow, map_natCast, ← sub_zero ((equiv p).symm _),
+    Witt.pow_dvd_sub_iff_coeff_eq]
+  -- Now `h_dvd` says that `c` and `a` have the same first `m` coordinates in `CFlat`, and the
+  -- goal is that the first `m` coordinates of `c` in `W(𝔽_p)` vanish.
+  intro i hi
+  have h_coeff : (algebraMap ℤ_[p] Ainf c).coeff i = a.coeff i := (coe_inj ..).mp (h_dvd i hi)
+  -- A nonzero element of `𝔽_p` is a unit, so it would make `a.coeff i` a unit.
+  suffices h_not_unit : ¬IsUnit (((equiv p).symm c).coeff i) by simpa using h_not_unit
+  exact fun hu ↦ mem_wittOfMaxIdeal.mp ha i (h_coeff.subst (hu.map _))
+
+variable [Γ : GroupOverGp p]
 
 /-- The `A_inf`-submodule `W(𝔪^♭) • (1 ⊗ 1)` of `W(C^♭) ⊗ ℤ_p/p^m(1)`: the image of the ideal
 `New.Lift.wittOfMaxIdeal` under `a ↦ a • (1 ⊗ 1)`. -/
@@ -308,9 +346,11 @@ noncomputable def smallPart (m : ℕ) :
       (DiagTensor.mk 1 1))
     wittOfMaxIdeal
 
+/-- The second projection of `FrobGroup.inr g` in `ℤ × Γ` is `g`. -/
 @[simp]
 lemma FrobGroup.snd_inr (g : GroupOverGp.G) : snd (FrobGroup.inr g) = g := rfl
 
+/-- The second projection of the Frobenius element `φ` in `ℤ × Γ` is `1`. -/
 @[simp]
 lemma FrobGroup.snd_phi : snd φ = 1 := rfl
 
@@ -360,113 +400,101 @@ lemma exists_const_of_frobenius_sub {m : ℕ} (x : WittCFlat) {a : Ainf} (ha : a
     simp [wittOfMaxIdeal, ← hc]
   · simp [hc']
 
-omit Γ in
-/-- A constant of `ℤ_[p]` that lies in `W(𝔪)` modulo `p ^ m` is divisible by `p ^ m`. -/
-lemma pow_dvd_of_pow_dvd_algebraMap_sub {m : ℕ} (c : ℤ_[p]) {a : Ainf} (ha : a ∈ wittOfMaxIdeal)
-    (h_dvd : (p : WittCFlat) ^ m ∣ algebraMap ℤ_[p] WittCFlat c - algebraMap Ainf WittCFlat a) :
-    (p : ℤ_[p]) ^ m ∣ c := by
-  -- Compare the first `m` Witt coordinates: those of `c` lie in `𝔽_p`, those of `a` are not units.
-  change (p : WittVector p CFlat) ^ m ∣
-    algebraMap ℤ_[p] (WittVector p CFlat) c - algebraMap Ainf (WittVector p CFlat) a at h_dvd
-  rw [← wittVector_map_algebraMap (algebraMap OFlat CFlat), Witt.pow_dvd_sub_iff_coeff_eq] at h_dvd
-  rw [← map_dvd_iff (equiv p).symm, map_pow, map_natCast, ← sub_zero ((equiv p).symm _),
-    Witt.pow_dvd_sub_iff_coeff_eq]
-  -- Now `h_dvd` says that `c` and `a` have the same first `m` coordinates in `CFlat`, and the
-  -- goal is that the first `m` coordinates of `c` in `W(𝔽_p)` vanish.
-  intro i hi
-  have h_coeff : (algebraMap ℤ_[p] Ainf c).coeff i = a.coeff i := (coe_inj ..).mp (h_dvd i hi)
-  -- A nonzero element of `𝔽_p` is a unit, so it would make `a.coeff i` a unit.
-  suffices h_not_unit : ¬IsUnit (((equiv p).symm c).coeff i) by simpa using h_not_unit
-  exact fun hu ↦ mem_wittOfMaxIdeal.mp ha i (h_coeff.subst (hu.map _))
+namespace TateTwist
 
 /-- `p ^ m` kills `W(C^♭) ⊗ ℤ_p/p^m(1)`. -/
-lemma TateTwist.pow_smul_eq_zero {m : ℕ}
+lemma pow_smul_eq_zero {m : ℕ}
     (d : DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ))) : p ^ m • d = 0 := by
   induction d using DiagTensor.induction with
   | h_mk x c => rw [← map_nsmul, Selmer.nsmul_quot_eq_zero dvd_rfl, map_zero]
   | h_add d e hd he => rw [nsmul_add, hd, he, add_zero]
 
 /-- The map `x ↦ x ⊗ 1` from `W(C^♭)` onto `W(C^♭) ⊗ ℤ_p/p^m(1)`. -/
-private def TateTwist.oneTmul (m : ℕ) (x : WittCFlat) :
+private def oneTmul (m : ℕ) (x : WittCFlat) :
     DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ)) :=
   .mk x 1
 
 /-- Every element of `W(C^♭) ⊗ ℤ_p/p^m(1)` is of the form `x ⊗ 1`. -/
-private lemma TateTwist.oneTmul_surjective (m : ℕ) :
-    Function.Surjective (TateTwist.oneTmul (Γ := Γ) m) :=
+private lemma oneTmul_surjective (m : ℕ) :
+    Function.Surjective (oneTmul (Γ := Γ) m) :=
   flip_mk_surjective _ mk_surjective
 
+variable {m : ℕ}
+
 /-- The difference of `x ⊗ 1` and `y ⊗ 1` is `(x - y) ⊗ 1`. -/
-private lemma TateTwist.oneTmul_sub_oneTmul {m : ℕ} (x y : WittCFlat) :
-    TateTwist.oneTmul (Γ := Γ) m x - TateTwist.oneTmul m y = TateTwist.oneTmul m (x - y) :=
+private lemma oneTmul_sub_oneTmul (x y : WittCFlat) :
+    oneTmul (Γ := Γ) m x - oneTmul m y = oneTmul m (x - y) :=
   (LinearMap.map_sub₂ ..).symm
 
 /-- The Frobenius `φ` acts on `x ⊗ 1` through its first factor. -/
-private lemma TateTwist.phi_smul_oneTmul {m : ℕ} (x : WittCFlat) :
-    φ • TateTwist.oneTmul (Γ := Γ) m x = TateTwist.oneTmul m (frobenius x) :=
-  (DiagTensor.smul_mk ..).trans (by simp [TateTwist.oneTmul, phi_smul_wittCFlat])
+private lemma phi_smul_oneTmul (x : WittCFlat) :
+    φ • oneTmul (Γ := Γ) m x = oneTmul m (frobenius x) :=
+  (DiagTensor.smul_mk ..).trans (by simp [oneTmul, phi_smul_wittCFlat])
+
+/-- The Artin–Schreier difference on `x ⊗ 1` comes from the Witt-vector factor. -/
+private lemma phi_smul_oneTmul_sub (x : WittCFlat) :
+    φ • oneTmul (Γ := Γ) m x - oneTmul m x = oneTmul m (frobenius x - x) := by
+  rw [phi_smul_oneTmul, oneTmul_sub_oneTmul]
 
 /-- A constant `1 ⊗ c`, for `c` in `ℤ_p`, is `c ⊗ 1`. -/
-private lemma TateTwist.mk_one_mk_eq_oneTmul {m : ℕ} (c : ℤ_[p]) :
+private lemma mk_one_mk_eq_oneTmul (c : ℤ_[p]) :
     .mk 1 (mk (span {(p : ℤ_[p]) ^ m}) c) =
-      TateTwist.oneTmul (Γ := Γ) m (algebraMap ℤ_[p] WittCFlat c) :=
+      oneTmul (Γ := Γ) m (algebraMap ℤ_[p] WittCFlat c) :=
   includeRight.commutes c
 
 /-- `x ⊗ 1` lies in `W(𝔪^♭) • (1 ⊗ 1)` exactly when `x` is congruent modulo `p ^ m` to an element
 of `W(𝔪^♭)`. -/
-private lemma TateTwist.oneTmul_mem_smallPart_iff {m : ℕ} (x : WittCFlat) :
-    TateTwist.oneTmul (Γ := Γ) m x ∈ smallPart m ↔
+private lemma oneTmul_mem_smallPart_iff (x : WittCFlat) :
+    oneTmul (Γ := Γ) m x ∈ smallPart m ↔
       ∃ a ∈ wittOfMaxIdeal, (p : WittCFlat) ^ m ∣ x - algebraMap Ainf WittCFlat a := by
   -- `y ⊗ 1 = x ⊗ 1` means `x ≡ y` modulo `p ^ m`
-  have h_eq (y : WittCFlat) : TateTwist.oneTmul (Γ := Γ) m y = TateTwist.oneTmul m x ↔
+  have h_eq (y : WittCFlat) : oneTmul (Γ := Γ) m y = oneTmul m x ↔
       x - y ∈ span {(p : ℤ_[p]) ^ m} • (⊤ : Submodule ℤ_[p] WittCFlat) := by
-    have h_quot (z : WittCFlat) : tensorQuotEquivQuotSMul WittCFlat _
-        (TateTwist.oneTmul (Γ := Γ) m z) = Submodule.Quotient.mk z :=
-      (tensorQuotEquivQuotSMul_tmul_mk ..).trans (by simp)
-    rw [← Submodule.Quotient.eq, ← h_quot, ← h_quot, eq_comm]
-    exact (LinearEquiv.injective _).eq_iff.symm
+    let e := (tensorQuotEquivQuotSMul WittCFlat (span {(p : ℤ_[p]) ^ m})).symm
+    have h_quot (z : WittCFlat) : e (Submodule.Quotient.mk z) = oneTmul m z := rfl
+    rw [← Submodule.Quotient.eq, eq_comm, ← e.injective.eq_iff, h_quot, h_quot]
+    exact Iff.rfl
   refine exists_congr fun a ↦ and_congr_right' ((h_eq (a • 1)).trans ?_)
   simp [map_span, mem_span_singleton, ← algebraMap_eq_smul_one]
 
 /-- `φ - 1` is onto `W(C^♭) ⊗ ℤ_p/p^m(1)`, as it is onto `W(C^♭)`. -/
-lemma TateTwist.exists_eq_phi_smul_sub {m : ℕ}
+lemma exists_eq_phi_smul_sub
     (d : DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ))) :
     ∃ e : DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ)), d = φ • e - e := by
-  obtain ⟨x, rfl⟩ := TateTwist.oneTmul_surjective m d
+  obtain ⟨x, rfl⟩ := oneTmul_surjective m d
   obtain ⟨y, rfl⟩ := artin_schreier_witt 1 x
-  exact ⟨TateTwist.oneTmul m y, by rw [TateTwist.phi_smul_oneTmul, TateTwist.oneTmul_sub_oneTmul,
-    one_mul]⟩
+  exact ⟨oneTmul m y, by rw [phi_smul_oneTmul_sub, one_mul]⟩
 
 /-- If `φ d - d` lies in `W(𝔪^♭) • (1 ⊗ 1)` (`New.Lift.smallPart`), then `d` is a constant `1 ⊗ k`
 modulo that submodule. -/
-lemma TateTwist.exists_sub_mk_one_mem_smallPart_of_phi_smul_sub_mem {m : ℕ}
+lemma exists_sub_mk_one_mem_smallPart_of_phi_smul_sub_mem
     {d : DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ))}
     (hd : φ • d - d ∈ smallPart m) :
     ∃ k : (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ) : Type),
       d - DiagTensor.mk 1 k ∈ smallPart m := by
-  obtain ⟨x, rfl⟩ := TateTwist.oneTmul_surjective m d
-  rw [TateTwist.phi_smul_oneTmul, oneTmul_sub_oneTmul, oneTmul_mem_smallPart_iff] at hd
+  obtain ⟨x, rfl⟩ := oneTmul_surjective m d
+  rw [phi_smul_oneTmul_sub, oneTmul_mem_smallPart_iff] at hd
   obtain ⟨a, ha, h_dvd⟩ := hd
   -- `x` is a constant `c` modulo `W(𝔪)` and `p ^ m`
-  obtain ⟨c, hc⟩ := exists_const_of_frobenius_sub x ha h_dvd
+  obtain ⟨c, _⟩ := exists_const_of_frobenius_sub x ha h_dvd
   refine ⟨mk _ c, ?_⟩
   rwa [mk_one_mk_eq_oneTmul, oneTmul_sub_oneTmul, oneTmul_mem_smallPart_iff]
 
 /-- A constant `1 ⊗ k` of `W(C^♭) ⊗ ℤ_p/p^m(1)` lies in `W(𝔪^♭) • (1 ⊗ 1)` (`New.Lift.smallPart`)
 only for `k = 0`. -/
-lemma TateTwist.eq_zero_of_mk_one_mem_smallPart {m : ℕ}
+lemma eq_zero_of_mk_one_mem_smallPart
     {k : (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ) : Type)}
     (hk : DiagTensor.mk 1 k ∈ smallPart m) : k = 0 := by
   -- `k` is the class of some `c : ℤ_[p]`
   obtain ⟨c, rfl⟩ := mk_surjective k
-  rw [TateTwist.mk_one_mk_eq_oneTmul, TateTwist.oneTmul_mem_smallPart_iff] at hk
+  rw [mk_one_mk_eq_oneTmul, oneTmul_mem_smallPart_iff] at hk
   obtain ⟨a, ha, h_dvd⟩ := hk
   exact (eq_zero_iff_dvd ..).2 (pow_dvd_of_pow_dvd_algebraMap_sub c ha h_dvd)
 
 /-- Let `ρ` be a representation of `Γ` with `g y - y` divisible by `p ^ m` for `g` near `1`, for
 each `y`, and `L` a `W(C^♭)`-linear map from `W(C^♭) ⊗ ρ` to `W(C^♭) ⊗ ℤ_p/p^m(1)`. Then for each
 `v`, `L (g v - v)` lies in `W(𝔪^♭) • (1 ⊗ 1)` (`New.Lift.smallPart`) for `g` near `1`. -/
-lemma TateTwist.eventually_map_smul_sub_mem_smallPart {m : ℕ} {ρ : Rep ℤ_[p] Γ}
+lemma eventually_map_smul_sub_mem_smallPart {ρ : Rep ℤ_[p] Γ}
     (h_near : ∀ y : ρ, ∀ᶠ g : GroupOverGp.G in nearOne Γ, ∃ w : ρ, ρ.ρ g y - y = p ^ m • w)
     (L : DiagTensor ρ →ₗ[WittCFlat] DiagTensor (Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ m)) χ)))
     (v : DiagTensor ρ) :
@@ -475,19 +503,20 @@ lemma TateTwist.eventually_map_smul_sub_mem_smallPart {m : ℕ} {ρ : Rep ℤ_[p
   | h_mk x y =>
     -- Write `L (1 ⊗ y) = d ⊗ 1`. Near `1`, `g` fixes `y` modulo `p ^ m`, and `(g x - x) * d` lies
     -- in `W(𝔪)` modulo `p ^ m` (`WittCFlat.eventually_smul_sub_mem`).
-    obtain ⟨d, hd⟩ := TateTwist.oneTmul_surjective m (L (.mk 1 y))
-    have h_map (a : WittCFlat) : L (.mk a y) = TateTwist.oneTmul m (a * d) := by
+    obtain ⟨d, hd⟩ := oneTmul_surjective m (L (.mk 1 y))
+    have h_map (a : WittCFlat) : L (.mk a y) = oneTmul m (a * d) := by
       trans a • L (.mk 1 y)
       · simp [← map_smul, ← DiagTensor.mk.map_smul₂]
-      · simp [← hd, TateTwist.oneTmul, ← DiagTensor.mk.map_smul₂]
+      · simp [← hd, oneTmul, ← DiagTensor.mk.map_smul₂]
     filter_upwards [(WittCFlat.eventually_smul_sub_mem x d m).comap _, h_near y] with g hg ⟨w, hw⟩
-    have h_map_sub : L (inr g • .mk x y - .mk x y) = TateTwist.oneTmul m ((inr g • x - x) * d) := by
-      simp [eq_add_of_sub_eq hw, TateTwist.pow_smul_eq_zero, h_map, TateTwist.oneTmul_sub_oneTmul,
-        sub_mul]
-    rwa [h_map_sub, TateTwist.oneTmul_mem_smallPart_iff]
+    have h_map_sub : L (inr g • .mk x y - .mk x y) = oneTmul m ((inr g • x - x) * d) := by
+      simp [eq_add_of_sub_eq hw, pow_smul_eq_zero, h_map, oneTmul_sub_oneTmul, sub_mul]
+    rwa [h_map_sub, oneTmul_mem_smallPart_iff]
   | h_add v w hv hw =>
     filter_upwards [hv, hw] with g hv_mem hw_mem
     simpa [add_sub_add_comm] using add_mem hv_mem hw_mem
+
+end TateTwist
 
 end New.Lift
 

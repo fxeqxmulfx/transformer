@@ -3,6 +3,7 @@ module
 import Mathlib.Dynamics.Ergodic.Action.Regular
 import Mathlib.Topology.Algebra.ProperAction.Torsor
 import Mathlib.Topology.Separation.CompletelyRegular
+import TauCeti.Algebra.Group.Subgroup.SubgroupOf
 import TauCeti.MeasureTheory.Group.OrbitCutoff.OrbitSum
 public import Lib.Adelic.QuotientMeasure.Basic
 
@@ -19,9 +20,9 @@ under a closed subgroup `N` are then written in Iwasawa coordinates `G = N · i(
 
 ## Main definitions and results
 
-* `New.integral_tsum_eq_integral_tsum_block`: the integral over `Γ \ G` of the sum over all
-  translates of a block `C` is the integral over `S \ G` of the sum over `C`, where `S` is the
-  group that keeps `C`. `New.integral_tsum_block` adds integrability and termwise integration.
+* `New.integral_tsum_block`: the integral over `Γ \ G` of the sum over all translates of a block
+  `C` is the integral over `S \ G` of the sum over `C`, where `S` is the group that keeps `C`.
+  It also gives integrability and termwise integration.
 * `New.integral_tsum_orbit_eq_integral_stabilizer`: the case of one orbit, with `S` the image of the
   stabiliser of a point.
 * `New.lintegral_iwasawa`: `dn dm dk` in the coordinates `i m * n * k` is a multiple of Haar
@@ -98,23 +99,18 @@ omit [Countable Y] in
 /-- The sum over a stable subset has the same distribution for either choice of cutoff. -/
 private lemma New.identDistrib_tsum_cutoff {Γ S : Subgroup G} [DiscreteTopology S]
     [MulAction Γ Y] {μ : Measure G} [IsHaarMeasure μ] {T : Set Y} {E : Type*}
-    [AddCommMonoid E] [TopologicalSpace E] [T2Space E] [MeasurableSpace E]
+    [AddCommMonoid E] [TopologicalSpace E] [MeasurableSpace E]
     (hS : S ≤ Γ) (hT : ∀ (s : S) (y : Y), (Subgroup.inclusion hS s) • y ∈ T ↔ y ∈ T)
     {k : Y → G → E} (hm : Measurable fun x ↦ ∑' y : T, k y x)
     (hk : ∀ (γ : Γ) (y : Y) (x : G), k (γ • y) ((γ : G) * x) = k y x) :
     IdentDistrib (fun x ↦ ∑' y : T, k y x) (fun x ↦ ∑' y : T, k y x)
       (S.cutoffMeasure μ) (S.quotMeasure μ) := by
-  classical
-  have : Countable S := countable_of_Lindelof_of_discrete
-  have hβ := isCutoff_chosenCutoff (count : Measure S) (X := G)
-  refine IsOrbitCutoff.identDistrib_cutoffMeasure ⟨hβ.1, hβ.2⟩ hm fun s x ↦ ?_
-  let γ := Subgroup.inclusion hS s
-  change ∑' y : T, k y ((γ : G) * x) = ∑' y : T, k y x
-  rw [tsum_subtype T fun y ↦ k y ((γ : G) * x), ← (MulAction.toPerm γ).tsum_eq,
-    tsum_subtype T fun y ↦ k y x]
-  refine tsum_congr fun y ↦ ?_
-  have h_mem : γ • y ∈ T ↔ y ∈ T := hT s y
-  simp only [toPerm_apply, indicator, h_mem, hk γ y x]
+  refine identDistrib_cutoffMeasure_quotMeasure hm fun s hs x ↦ ?_
+  let γ := Subgroup.inclusion hS ⟨s, hs⟩
+  -- Each element of the subgroup permutes the stable index set.
+  let e : Equiv.Perm T := (MulAction.toPerm γ).subtypePerm (hT ⟨s, hs⟩)
+  rw [← e.tsum_eq (fun y : T ↦ k y (s * x))]
+  exact tsum_congr fun y ↦ hk γ y x
 
 omit [Countable Y] in
 /-- The block sum is invariant under its stabilizer, and the sum over all its translates is
@@ -123,7 +119,7 @@ private lemma New.identDistrib_tsum_block {Γ S : Subgroup G} [DiscreteTopology 
     [MulAction Γ Y] {μ : Measure G} [IsHaarMeasure μ] {C D : Set Y}
     (hS : S ≤ Γ) (hC : ∀ γ : Γ, ∀ y ∈ C, γ • y ∈ C ↔ (γ : G) ∈ S)
     (hD : ∀ y : Y, y ∈ D ↔ ∃ γ : Γ, γ • y ∈ C) {E : Type*} [AddCommMonoid E]
-    [TopologicalSpace E] [T2Space E] [MeasurableSpace E] {k : Y → G → E}
+    [TopologicalSpace E] [MeasurableSpace E] {k : Y → G → E}
     (hm : ∀ T : Set Y, Measurable fun x ↦ ∑' y : T, k y x)
     (hk : ∀ (γ : Γ) (y : Y) (x : G), k (γ • y) ((γ : G) * x) = k y x) :
     IdentDistrib (fun x ↦ ∑' y : D, k y x) (fun x ↦ ∑' y : D, k y x)
@@ -142,6 +138,17 @@ private lemma New.identDistrib_tsum_block {Γ S : Subgroup G} [DiscreteTopology 
     refine ⟨fun hy ↦ ?_, fun hy ↦ (hC γ y hy).2 s.property⟩
     simpa [γ] using (hC γ⁻¹ _ hy).2 (S.inv_mem s.property)
 
+namespace New
+
+section BlockUnfolding
+
+variable (hi : Function.Injective i) {Γ S : Subgroup G}
+  [DiscreteTopology Γ] (hΓ : i.range = Γ) {μ : Measure G} [IsHaarMeasure μ] {C D : Set Y}
+  (hS : S ≤ Γ) (hC : ∀ γ : Λ, ∀ y ∈ C, γ • y ∈ C ↔ i γ ∈ S)
+  (hD : ∀ y : Y, y ∈ D ↔ ∃ γ : Λ, γ • y ∈ C) {k : Y → G → ℂ} (hk_meas : ∀ y : Y, Measurable (k y))
+  (hk : ∀ (γ : Λ) (y : Y) (x : G), k (γ • y) (i γ * x) = k y x)
+include hi hΓ hS hC hD hk_meas hk
+
 /-- Unfolding of a sum over the translates of a block. The group `Λ` acts on `Y` and `i` maps it
 isomorphically onto the discrete subgroup `Γ` of `G`; the terms are measurable and satisfy
 `k (γ • y) (i γ * x) = k y x`. The block `C ⊆ Y` is such that `γ` carries a point of `C` into `C`
@@ -150,11 +157,7 @@ exactly when `i γ` lies in `S ≤ Γ`, and `D` is the union of the translates o
 Then `∑_C k y` is integrable over `S \ G`. Its integral equals the integral of `∑_D k y` over
 `Γ \ G`. It also equals the sum over `D` of the integrals of `k y` against the measure of `Γ \ G`.
 -/
-lemma New.integral_tsum_block (hi : Function.Injective i) {Γ S : Subgroup G}
-    [DiscreteTopology Γ] (hΓ : i.range = Γ) {μ : Measure G} [IsHaarMeasure μ] {C D : Set Y}
-    (hS : S ≤ Γ) (hC : ∀ γ : Λ, ∀ y ∈ C, γ • y ∈ C ↔ i γ ∈ S)
-    (hD : ∀ y : Y, y ∈ D ↔ ∃ γ : Λ, γ • y ∈ C) {k : Y → G → ℂ} (hk_meas : ∀ y : Y, Measurable (k y))
-    (hk : ∀ (γ : Λ) (y : Y) (x : G), k (γ • y) (i γ * x) = k y x)
+lemma integral_tsum_block
     (h_fin : ∫⁻ x : G, ∑' y : D, ‖k y x‖ₑ ∂Γ.quotMeasure μ < ∞ ∨
       ∫⁻ x : G, ∑' y : C, ‖k y x‖ₑ ∂S.quotMeasure μ < ∞) :
     Integrable (fun x : G ↦ ∑' y : C, k y x) (S.quotMeasure μ) ∧
@@ -176,34 +179,9 @@ lemma New.integral_tsum_block (hi : Function.Injective i) {Γ S : Subgroup G}
     (hasSum_integral_of_lintegral_tsum_lt_top hD_fin
       (fun y : D ↦ (hk_meas y).aestronglyMeasurable)).tsum_eq.trans h_integral⟩
 
-/-- Unfolding of the integral of a sum over the translates of a block. Let `i` map `Λ`
-isomorphically onto the discrete subgroup `Γ`, let `γ` carry a point of `C` into `C` exactly when
-`i γ` lies in `S ≤ Γ`, and let `D` be the union of the translates of `C`. Let the `k y` be
-measurable with `k (γ • y) (i γ * x) = k y x`. If `∑_C ‖k y‖` has finite integral over `S \ G`,
-then the integral of `∑_D k y` over `Γ \ G` is the integral of `∑_C k y` over `S \ G`. -/
-lemma New.integral_tsum_eq_integral_tsum_block (hi : Function.Injective i) {Γ S : Subgroup G}
-    [DiscreteTopology Γ] (hΓ : i.range = Γ) {μ : Measure G} [IsHaarMeasure μ] {C D : Set Y}
-    (hS : S ≤ Γ) (hC : ∀ γ : Λ, ∀ y ∈ C, γ • y ∈ C ↔ i γ ∈ S)
-    (hD : ∀ y : Y, y ∈ D ↔ ∃ γ : Λ, γ • y ∈ C) {k : Y → G → ℂ} (hk_meas : ∀ y : Y, Measurable (k y))
-    (hk : ∀ (γ : Λ) (y : Y) (x : G), k (γ • y) (i γ * x) = k y x)
-    (h_fin : ∫⁻ x : G, ∑' y : C, ‖k y x‖ₑ ∂S.quotMeasure μ < ∞) :
-    ∫ x : G, ∑' y : D, k y x ∂Γ.quotMeasure μ = ∫ x : G, ∑' y : C, k y x ∂S.quotMeasure μ :=
-  (integral_tsum_block hi hΓ hS hC hD hk_meas hk (Or.inr h_fin)).2.1
+end BlockUnfolding
 
-/-- Unfolding of a sum of integrals over the translates of a block. Let `i` map `Λ` isomorphically
-onto the discrete subgroup `Γ`, let `γ` carry a point of `C` into `C` exactly when `i γ` lies in
-`S ≤ Γ`, and let `D` be the union of the translates of `C`. Let the `k y` be measurable with
-`k (γ • y) (i γ * x) = k y x`. If `∑_C ‖k y‖` has finite integral over `S \ G`, then the sum over
-`D` of the integrals of `k y` against the measure of `Γ \ G` is the integral of `∑_C k y` over
-`S \ G`. -/
-lemma New.tsum_integral_eq_integral_tsum_block (hi : Function.Injective i) {Γ S : Subgroup G}
-    [DiscreteTopology Γ] (hΓ : i.range = Γ) {μ : Measure G} [IsHaarMeasure μ] {C D : Set Y}
-    (hS : S ≤ Γ) (hC : ∀ γ : Λ, ∀ y ∈ C, γ • y ∈ C ↔ i γ ∈ S)
-    (hD : ∀ y : Y, y ∈ D ↔ ∃ γ : Λ, γ • y ∈ C) {k : Y → G → ℂ} (hk_meas : ∀ y : Y, Measurable (k y))
-    (hk : ∀ (γ : Λ) (y : Y) (x : G), k (γ • y) (i γ * x) = k y x)
-    (h_fin : ∫⁻ x : G, ∑' y : C, ‖k y x‖ₑ ∂S.quotMeasure μ < ∞) :
-    ∑' y : D, ∫ x : G, k y x ∂Γ.quotMeasure μ = ∫ x : G, ∑' y : C, k y x ∂S.quotMeasure μ :=
-  (integral_tsum_block hi hΓ hS hC hD hk_meas hk (Or.inr h_fin)).2.2
+end New
 
 omit [TopologicalSpace G] [IsTopologicalGroup G] [LocallyCompactSpace G] [SecondCountableTopology G]
   [T2Space G] [MeasurableSpace G] [BorelSpace G] [Countable Y] in
@@ -340,22 +318,22 @@ lemma New.ae_eq_zero_of_integrable_top_smul {X : Type*} [MeasurableSpace X] {q :
   filter_upwards [(lintegral_eq_zero_iff' hF.eNorm).1 h_norm] with x hx using by simpa using hx
 
 /-- Division of an integral formula by a factor `c ∈ (0, ∞]` of the measure. For finite nonzero `V`
-there is `a ≠ 0` such that, if `F` is measurable and integrable for `c • q` with integral `V * I`,
+there is `a ≠ 0` such that, if `F` is integrable for `c • q` with integral `V * I`,
 then `F` is integrable for `q` with integral `a * I`. -/
 lemma New.exists_integral_eq_mul_of_smul_measure {X : Type*} [MeasurableSpace X] (q : Measure X)
     {c V : ℝ≥0∞} (hc : c ≠ 0) (hV_zero : V ≠ 0) (hV_top : V ≠ ∞) :
-    ∃ a ≠ (0 : ℝ), ∀ (F : X → ℂ) (I : ℂ), Measurable F → Integrable F (c • q) →
+    ∃ a ≠ (0 : ℝ), ∀ (F : X → ℂ) (I : ℂ), Integrable F (c • q) →
       ∫ x : X, F x ∂(c • q) = V.toReal * I → Integrable F q ∧ ∫ x : X, F x ∂q = a * I := by
   have hV : V.toReal ≠ 0 := toReal_ne_zero.2 ⟨hV_zero, hV_top⟩
   rcases eq_or_ne c ∞ with rfl | hc_top
   · -- For `c = ∞`, integrability forces `F = 0` almost everywhere, and both sides vanish.
-    refine ⟨1, one_ne_zero, fun F I _ h_int h_eq ↦ ?_⟩
+    refine ⟨1, one_ne_zero, fun F I h_int h_eq ↦ ?_⟩
     have hF_zero : F =ᵐ[q] 0 := ae_eq_zero_of_integrable_top_smul h_int
     obtain rfl : I = 0 := by simpa [hV] using h_eq
     exact ⟨(integrable_zero X ℂ q).congr hF_zero.symm, by simp [integral_eq_zero_of_ae hF_zero]⟩
   · have hc_real : c.toReal ≠ 0 := toReal_ne_zero.2 ⟨hc, hc_top⟩
     refine ⟨V.toReal / c.toReal, div_ne_zero hV hc_real,
-      fun F I _ h_int h_eq ↦ ⟨(integrable_smul_measure hc hc_top).1 h_int, ?_⟩⟩
+      fun F I h_int h_eq ↦ ⟨(integrable_smul_measure hc hc_top).1 h_int, ?_⟩⟩
     rw [integral_smul_measure, Complex.real_smul] at h_eq
     simp [div_mul_eq_mul_div, ← h_eq, hc_real]
 
@@ -366,20 +344,8 @@ lemma New.exists_equiv_prod_subgroupOf {G M D : Type*} [Group G] [Group M] {N Γ
     {i : M →* G} (h_triv : ∀ a : M, i a ∈ N → a = 1) {δ : D → M} (hδ : δ.Injective)
     (hδ_mem : ∀ d : D, i (δ d) ∈ Γ) (hΓ : ∀ g ∈ Γ, ∃ d : D, g * i (δ d) ∈ N) :
     ∃ e : D × Γ.subgroupOf N ≃ Γ,
-      ∀ (d : D) (γ : Γ.subgroupOf N), (e (d, γ) : G) = i (δ d) * (γ : N) := by
-  let φ (p : D × Γ.subgroupOf N) : Γ :=
-    ⟨i (δ p.1) * (p.2 : N), mul_mem (hδ_mem p.1) (Subgroup.mem_subgroupOf.1 p.2.property)⟩
-  refine ⟨.ofBijective φ ⟨?_, fun g ↦ ?_⟩, fun d γ ↦ rfl⟩
-  · rintro ⟨d, γ⟩ ⟨d', γ'⟩ h
-    have h_eq : i (δ d) * (γ : N) = i (δ d') * (γ' : N) := congrArg Subtype.val h
-    have h_mem : i ((δ d)⁻¹ * δ d') ∈ N := by
-      simpa [QuotientGroup.eq] using congrArg (QuotientGroup.mk : G → G ⧸ N) h_eq
-    obtain rfl : d = d' := hδ (inv_mul_eq_one.1 (h_triv _ h_mem))
-    simpa using h_eq
-  · obtain ⟨d, h_mem⟩ : ∃ d : D, (g : G)⁻¹ * i (δ d) ∈ N := hΓ _ (inv_mem g.property)
-    let γ : Γ.subgroupOf N :=
-      ⟨⟨(g : G)⁻¹ * i (δ d), h_mem⟩, mul_mem (inv_mem g.property) (hδ_mem d)⟩
-    exact ⟨(d, γ⁻¹), by simp [φ, γ]⟩
+      ∀ (d : D) (γ : Γ.subgroupOf N), (e (d, γ) : G) = i (δ d) * (γ : N) :=
+  Subgroup.exists_equiv_prod_subgroupOf h_triv hδ hδ_mem hΓ
 
 variable {G M : Type*} [Group G] [Group M] [TopologicalSpace G] [IsTopologicalGroup G]
   [PolishSpace G] (w : M → ℝ) [MeasurableSpace G] [BorelSpace G] [TopologicalSpace M]
@@ -390,7 +356,7 @@ variable {G M : Type*} [Group G] [Group M] [TopologicalSpace G] [IsTopologicalGr
   (κ : Measure K) [IsHaarMeasure κ]
   {lam : Measure N} [IsHaarMeasure lam] (i : M →* G)
 
-omit [IsHaarMeasure ν] [IsHaarMeasure lam] in
+omit [PolishSpace G] [IsHaarMeasure ν] [IsHaarMeasure lam] in
 /-- Let `N` be unimodular, and let conjugation by `i m` multiply integrals over `N` by `w m`. The
 integral of `f (i a * u * (n * i m * k) * l⁻¹)` over `K × M × N`, times `w m`, is the integral of
 `f (i a * u * l⁻¹)`. -/
@@ -608,7 +574,7 @@ lemma New.integral_quotMeasure_iwasawa [PolishSpace M] [LocallyCompactSpace M]
   have h_int : Integrable (fun p : M × K ↦ F (σ p)) ρ := by
     simpa [ρ, integrable_withDensity_iff_integrable_smul' hw_meas, hw_pos, le_of_lt]
       using h_weighted
-  refine h_div F _ hF (h_law.integrable_iff.2 (h_int.smul_measure (measure_ne_top lam' .univ))) ?_
+  refine h_div F _ (h_law.integrable_iff.2 (h_int.smul_measure (measure_ne_top lam' .univ))) ?_
   rw [h_law.integral_eq, integral_smul_measure,
     integral_withDensity_eq_integral_toReal_smul hw_meas (by simp)]
   simp [σ, hw_pos, le_of_lt]

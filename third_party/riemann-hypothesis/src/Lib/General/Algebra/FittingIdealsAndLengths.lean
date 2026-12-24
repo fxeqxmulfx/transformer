@@ -3,7 +3,12 @@ module
 public import Mathlib.LinearAlgebra.Matrix.Module
 public import Mathlib.NumberTheory.Padics.PadicIntegers
 import TauCeti.LinearAlgebra.Determinant.Basic
+import TauCeti.RingTheory.DiscreteValuationRing.KernelLength
+import TauCeti.RingTheory.FittingIdeal.Determinant
+import TauCeti.RingTheory.FittingIdeal.Span
 import TauCeti.RingTheory.Length
+import TauCeti.RingTheory.Length.RelationBound
+import TauCeti.RingTheory.Valuation.AddValuation
 public import Aesop.BuiltinRules
 import Mathlib.Algebra.Module.StablyFree.Basic
 import Mathlib.Order.CompletePartialOrder
@@ -16,7 +21,6 @@ import Mathlib.RingTheory.RegularLocalRing.Defs
 import Mathlib.RingTheory.SimpleRing.Principal
 import Mathlib.RingTheory.TotallySplit
 public import Lib.Speed
-import Lib.General.LinearAlgebra.HermiteForm
 
 /-!
 # Relations, relative lengths and Fitting ideals for Selmer group estimates
@@ -39,17 +43,11 @@ controlled as relations are added.
 * `New.Lift.relLength_le_of_relations`: if `p ^ t L ≤ L'` and any `m + 1` elements of `L` killed by
   `p` modulo `L'` have a combination in `L'` with some coefficient `1`, the length of `L` modulo
   `L'` is at most `t m`.
-* `New.Selmer.fittingIdeal.exists_addVal_le_relLength`: if `p ≠ 0`, `R` is Noetherian and
-  `Φ (p • v) ∈ N` for all `v`, then for a condition `V` on the linear forms modulo `p`, some `c` of
-  valuation at most the length modulo `V` of the forms that vanish on `Φ⁻¹ N` multiplies the Fitting
-  ideal of an enlargement `K` of `N` into that of `N`; here `K` contains `Φ v` for every `v` killed
-  by all the forms that satisfy `V`.
 
 ## Relation to the literature
 
-Three standard properties of Fitting ideals are proved in the cases that are used, for fixed
-generators: base change (Stacks Project, Tag 07ZA), the product rule for an exact sequence, and the
-bound by a length.
+For fixed generators, the file proves one inclusion of base change for Fitting ideals
+(Stacks Project, Tag 07ZA).
 -/
 
 @[expose] public section
@@ -130,8 +128,8 @@ lemma relLength_ker : relLength S f.ker = length A (S.map f) := by
   exact (f.domRestrict S).quotKerEquivRange.length_eq
 
 /-- The relative length of a submodule quotient equals the length of its quotient image. -/
-lemma relLength_eq_length_map_mkQ : relLength S T = length A (S.map T.mkQ) := by
-  simp [← relLength_ker]
+lemma relLength_eq_length_map_mkQ : relLength S T = length A (S.map T.mkQ) :=
+  (TauCeti.length_map_mkQ S T).symm
 
 /-- The length of `S` modulo `T'.comap f` equals the length of `S.map f` modulo `T'`. -/
 lemma relLength_comap : relLength S (Submodule.comap f T') = relLength (S.map f) T' := by
@@ -178,6 +176,7 @@ lemma relLength_bot : relLength S ⊥ = length A S := by rw [← ker_id, relLeng
 
 variable {R B S T Z}
 
+/-- Any multiple `p` of `a` annihilates `QuotSpan a` (`p • b = 0`). -/
 lemma smul_quot_eq_zero_of_dvd (h_dvd : a ∣ p) (b : QuotSpan a) : p • b = 0 := by
   simp [Algebra.smul_def, (Ideal.Quotient.eq_zero_iff_dvd a p).2 h_dvd]
 
@@ -238,7 +237,7 @@ lemma relLength_le_of_mapsTo (h_maps : ∀ x ∈ S, f x ∈ S') (h_back : ∀ x 
   -- `S ⧸ f⁻¹ T'` surjects onto `S ⧸ T` and injects into `S' ⧸ T'`.
   let K : Submodule A S := (T'.submoduleOf S').comap (f.restrict h_maps)
   have hK : K ≤ T.submoduleOf S := fun x ↦ h_back x x.property
-  calc relLength S T ≤ length A (S ⧸ K) := length_le_of_surjective _ (factor_surjective hK)
+  calc relLength S T ≤ length A (S ⧸ K) := TauCeti.length_quotient_anti hK
     _ ≤ relLength S' T' :=
       length_le_of_injective (mapQ K (T'.submoduleOf S') (f.restrict h_maps) le_rfl)
         (by simp [K, ← ker_eq_bot, ker_mapQ])
@@ -268,22 +267,25 @@ variable [DVR O]
 
 /-! ### Length bounds over a discrete valuation ring -/
 
-/-- Let `O` be a discrete valuation ring, `n` a nonempty finite type, `B` an `O`-module and `Z` a
+/-- Let `O` be a discrete valuation ring, `n` a finite type, `B` an `O`-module and `Z` a
 finitely generated `O`-module of functions `Γ → Oⁿ`. A relation on `Z` is a finitely supported
 family `f` of `n × n` matrices over `O` with `∑ γ, f γ * z γ = 0` for all `z ∈ Z`. The functions
 `c : Γ → Bⁿ` with `∑ γ, f γ • c γ = 0` for every such relation form a submodule of length at most
 `finrank O Z * length O B`. -/
-lemma length_obeying_relationsOn_le [Nonempty n] [Module.Finite O Z] :
+lemma length_obeying_relationsOn_le [Module.Finite O Z] :
     length O (obeying (relationsOn Z) B) ≤ finrank O Z * length O B := by
+  obtain h_empty | h_nonempty := isEmpty_or_nonempty n
+  · have : Subsingleton (Γ → n → B) := inferInstance
+    simp [Module.length_eq_zero]
   -- Fix an index `i`, and let `φ f` be the linear form `z ↦ relEval O f z i` on `Z`. A function
   -- `c` killed by the relations of `Z` gives the map `f ↦ relEval B f c i`, which factors through
   -- the quotient by `φ.ker` and determines `c`. That quotient embeds in the dual of `Z`, so it is
   -- free of rank at most that of `Z`.
-  obtain ⟨i⟩ : Nonempty n := inferInstance
+  obtain ⟨i⟩ := h_nonempty
   let φ : (Γ →₀ Matrix n n O) →ₗ[O] Z →ₗ[O] O :=
     (((relEval (Γ := Γ) (O := O) (n := n) O).restrictScalars O).compr₂ (proj i)).compl₂ Z.subtype
   let ev : (((Γ →₀ Matrix n n O) ⧸ φ.ker) →ₗ[O] B) →ₗ[O] Γ → n → B :=
-    pi fun g ↦ pi fun j ↦ applyₗ (φ.ker.mkQ (.single g (.single i j 1)))
+    LinearMap.pi fun g ↦ LinearMap.pi fun j ↦ applyₗ (φ.ker.mkQ (.single g (.single i j 1)))
   have h_image : obeying (relationsOn Z) B ≤ .map ev ⊤ := fun c hc ↦ by
     let ψ : (Γ →₀ Matrix n n O) →ₗ[O] B :=
       proj i ∘ₗ ((relEval (Γ := Γ) (O := O) (n := n) B).flip c).restrictScalars O
@@ -305,40 +307,38 @@ lemma length_obeying_relationsOn_le [Nonempty n] [Module.Finite O Z] :
 @[simp]
 lemma length_quot_span_eq_addVal : length O (QuotSpan a) = addVal O a := Ring.ord_eq_addVal a
 
-lemma addVal_prod (f : m → O) : addVal O (∏ i : m, f i) = ∑ i : m, addVal O (f i) := by
-  induction (Finset.univ : Finset m) using Finset.cons_induction with
-  | empty => simp
-  | cons i s hi ih => simp [ih]
+lemma addVal_prod (f : m → O) : addVal O (∏ i : m, f i) = ∑ i : m, addVal O (f i) :=
+  AddValuation.map_prod _ _ f
 
 /-- For a square matrix M over a discrete valuation ring O and p in O, the kernel of M acting on
 (O/p)^n (the endomorphism `M • 1`) has O-length at most the valuation of det M, normalised so that a
-uniformiser has valuation 1. It is a consequence of the theorem on elementary divisors. -/
+uniformiser has valuation 1. -/
 lemma length_ker_le_addVal_det (M : Matrix n n O) (p : O) :
     length O (ker (M • 1 : End O (n → QuotSpan p))) ≤ addVal O M.det := by
-  -- In Smith normal form `M = Q * diagonal a * P`, with `P` and `Q` invertible, the kernel lies in
-  -- the image under `P⁻¹` of the product of the `a i`-torsion submodules of `O ⧸ p`, each of which
-  -- is cyclic, so a quotient of `O ⧸ a i`.
-  obtain ⟨Q, -, P, -, a, rfl⟩ := isValuationPair_top.smith_normal_form M
-  have h_cyclic : ∀ i : n, ∃ g : QuotSpan p, torsionBy O (QuotSpan p) (a i) = O ∙ g := fun i ↦
-    (IsPrincipal.of_comap _ (span {p}).mkQ_surjective _).principal
-  choose g hg using h_cyclic
-  let ψ : (∀ i : n, QuotSpan (a i)) →ₗ[O] n → QuotSpan p :=
-    P⁻¹ • piMap fun i ↦ liftQSpanSingleton _ (toSpanSingleton O _ (g i))
-      (show g i ∈ torsionBy O (QuotSpan p) (a i) by simp [hg i])
-  have h_ker : ker ((Q.val * diagonal a * P.val) • 1 : End O (n → QuotSpan p)) ≤ .map ψ ⊤ :=
-    fun w hw ↦ by
-      -- Cancelling `Q` shows that `a i` kills the coordinate `i` of `P • w`.
-      have h_coord : ∀ i : n, ∃ t : O, t • g i = (P.val • w) i := by
-        simpa [mul_smul, funext_iff, diagonal, ← mem_torsionBy_iff, Submodule.mem_span_singleton,
-          hg] using hw
-      choose t ht using h_coord
-      exact ⟨fun i ↦ mkQ _ (t i), mem_top, ((smul_eq_iff_eq_inv_smul P).1 (funext ht).symm).symm⟩
-  calc length O (ker ((Q.val * diagonal a * P.val) • 1 : End O (n → QuotSpan p)))
-    _ ≤ length O (⊤ : Submodule O (∀ i : n, QuotSpan (a i))) := length_le_of_le_map _ ⊤ h_ker
-    _ = addVal O (∏ i : n, a i) := by simp [addVal_prod]
-    -- `det M = det Q * (∏ i, a i) * det P`, so its valuation is no smaller than that of the
-    -- product.
-    _ ≤ addVal O (Q.val * diagonal a * P.val).det := by simp [le_add_right]
+  have h_ker : ker (M • 1 : End O (n → QuotSpan p)) = M.ker (QuotSpan p) := by
+    ext w
+    simp [Matrix.mem_ker, funext_iff]
+  rw [h_ker]
+  exact M.length_ker_le_addVal_det p
+
+/-- Over a discrete valuation ring `O`, let the combined linear readings `f` of `V` in `O/p`
+be injective. If `n i` kills reading `i`, the length of `V` is at most the valuation of
+`∏ i, n i`. -/
+lemma OddPart.length_le_of_detecting_maps {V : Type*} [AddCommGroup V] [Module O V] {n : m → ℕ}
+    (f : V →ₗ[O] (m → QuotSpan p)) (detect : Function.Injective f)
+    (ann : ∀ x i, n i • f x i = 0) : length O V ≤ addVal O (∏ i, n i : ℕ) := by
+  classical
+  let D : Matrix m m O := diagonal fun i ↦ n i
+  let W := ker (D • 1 : End O (m → QuotSpan p))
+  -- The readings embed `V` in the kernel `W` of the diagonal matrix of the `n i`.
+  have h_mem (x : V) : f x ∈ W := by
+    simpa [D, W, funext_iff, diagonal, Nat.cast_smul_eq_nsmul] using ann x
+  calc
+    length O V ≤ length O W :=
+      length_le_of_injective (f.codRestrict W h_mem)
+        (fun _ _ h_eq ↦ detect (congrArg Subtype.val h_eq))
+    _ ≤ addVal O D.det := length_ker_le_addVal_det D p
+    _ = _ := by simp [D]
 
 /-- Let `O` be a discrete valuation ring, `B ≅ O/p` a cyclic `O`-module and `Z` an `O`-module of
 functions from `Γ` to `B`. If `n i • z (q i) = 0` for all `z ∈ Z`, and only `0` vanishes at all
@@ -347,18 +347,15 @@ lemma OddPart.length_le_of_detecting_points {n : m → ℕ} {q : m → Γ} {Z : 
     (e : B ≃ₗ[O] QuotSpan p) (h_kill : ∀ z ∈ Z, ∀ i : m, n i • z (q i) = 0)
     (h_detect : ∀ z ∈ Z, (∀ i : m, z (q i) = 0) → z = 0) :
     length O Z ≤ addVal O (∏ i : m, n i : ℕ) := by
-  classical
-  -- Evaluation at the points embeds `Z` in the kernel of the diagonal matrix of the `n i`.
-  let ev : (Γ → B) →ₗ[O] m → QuotSpan p := pi fun i ↦ e.toLinearMap ∘ₗ proj (q i)
-  let D : Matrix m m O := diagonal fun i ↦ n i
-  let W : Submodule O (m → QuotSpan p) := ker (D • 1 : End O (m → QuotSpan p))
-  have h_mem (z : Γ → B) (hz : z ∈ Z) : ev z ∈ W := by
-    simpa [ev, D, W, funext_iff, diagonal, Nat.cast_smul_eq_nsmul] using
-      fun i ↦ congrArg e (h_kill z hz i)
-  calc length O Z ≤ length O W := length_le_of_injective (ev.restrict h_mem)
-        (by simpa [ev, funext_iff, disjoint_def] using h_detect)
-    _ ≤ addVal O D.det := length_ker_le_addVal_det D p
-    _ = addVal O (∏ i, n i : ℕ) := by simp [D]
+  let f : Z →ₗ[O] (m → QuotSpan p) :=
+    (LinearMap.pi (fun i ↦ e.toLinearMap ∘ₗ LinearMap.proj (R := O) (q i))).comp Z.subtype
+  apply length_le_of_detecting_maps f
+  · apply (injective_iff_map_eq_zero f).2
+    intro z hz
+    apply Subtype.ext
+    exact h_detect z z.property fun i ↦ e.injective (by simpa [f] using congrFun hz i)
+  · intro z i
+    simpa [f] using congrArg e (h_kill z z.property i)
 
 /-- Let O be a discrete valuation ring and aO^n ⊆ L ⊆ O^n, a ≠ 0. There are a square matrix M with
 rows in L and a submodule S of (O/a)^n whose annihilator in O^n is exactly L, with the valuation of
@@ -432,47 +429,11 @@ Lemmas on `New.relLength L L'`, the length of `L / (L ⊓ L')` ("the length of `
 
 section RelativeLength
 
-open Module Submodule Cardinal
-
 namespace New.Lift
 
 variable {p : ℕ}
   {V : Type*} [Fact p.Prime] [AddCommGroup V] [Module ℤ_[p] V]
-  {L L' L'' : Submodule ℤ_[p] V} {m n : ℕ}
-
-/-- Let `T` be a submodule with `p T ≤ L'`. If any `m + 1` elements `x j` of `T` have a combination
-`∑ a j • x j` in `L'` with some coefficient `a j = 1`, then `T / (T ⊓ L')` has length at
-most `m`. -/
-lemma relLength_le_of_prime_smul_mem {T : Submodule ℤ_[p] V}
-    (h_kill : ∀ x ∈ T, (p : ℤ_[p]) • x ∈ L')
-    (h_rel : ∀ x : Fin (m + 1) → T, ∃ (a : Fin (m + 1) → ℤ_[p]) (j : Fin (m + 1)),
-      a j = 1 ∧ ∑ i : Fin (m + 1), a i • (x i : V) ∈ L') :
-    relLength T L' ≤ m := by
-  -- The quotient is a vector space over `ℤ_[p] / p`, so its length is its dimension, and any
-  -- `m + 1` classes in it are linearly dependent.
-  let P : Ideal ℤ_[p] := Ideal.span {(p : ℤ_[p])}
-  have h_torsion : IsTorsionBy ℤ_[p] (T ⧸ L'.submoduleOf T) p :=
-    (isTorsionBy_quotient_iff _ _).2 fun x ↦ h_kill x x.property
-  let : Module (ℤ_[p] ⧸ P) (T ⧸ L'.submoduleOf T) := h_torsion.module
-  have : P.IsMaximal := PadicInt.prime_p.isMaximal_span_singleton
-  let := Ideal.Quotient.field P
-  have h_dim : relLength T L' = toENat (Module.rank (ℤ_[p] ⧸ P) (T ⧸ L'.submoduleOf T)) := by
-    rw [relLength, length_eq_of_surjective (R := ℤ_[p] ⧸ P) Ideal.Quotient.mk_surjective,
-      length_eq_rank]
-  rw [h_dim, ← not_lt, ← ENat.natCast_add_one_le_iff, ← Nat.cast_add_one, natCast_le_toENat,
-    le_rank_iff]
-  rintro ⟨x, h_indep⟩
-  obtain ⟨y, rfl⟩ : ∃ y : Fin (m + 1) → T, (L'.submoduleOf T).mkQ ∘ y = x :=
-    (mkQ_surjective _).comp_left x
-  obtain ⟨a, j, haj, h_sum⟩ := h_rel y
-  have h_relation : ∑ i, Ideal.Quotient.mk P (a i) • (L'.submoduleOf T).mkQ (y i) = 0 := by
-    change ∑ i, (L'.submoduleOf T).mkQ (a i • y i) = 0
-    rw [← map_sum, mkQ_apply, Quotient.mk_eq_zero]
-    exact_mod_cast h_sum
-  -- independence would force `a j = 1` to vanish modulo `p`
-  have h_coeff : Ideal.Quotient.mk P (a j) = 0 :=
-    Fintype.linearIndependent_iff.1 h_indep (fun i ↦ Ideal.Quotient.mk P (a i)) h_relation j
-  simp [haj] at h_coeff
+  {L L' : Submodule ℤ_[p] V} {m : ℕ}
 
 /-- Suppose `p ^ t L ≤ L'`, and that any `m + 1` elements `x j` of `L` with `p x j ∈ L'` have a
 combination `∑ a j • x j` in `L'` with some coefficient `a j = 1`. Then `L / (L ⊓ L')` has length
@@ -482,29 +443,56 @@ lemma relLength_le_of_relations (t : ℕ) (h_kill : ∀ x ∈ L, p ^ t • x ∈
       (∀ j : Fin (m + 1), x j ∈ L ∧ (p : ℤ_[p]) • x j ∈ L') →
       ∃ (a : Fin (m + 1) → ℤ_[p]) (j : Fin (m + 1)), a j = 1 ∧ ∑ i : Fin (m + 1), a i • x i ∈ L') :
     relLength L L' ≤ ↑(t * m) := by
-  induction t generalizing L' with
-  | zero => simpa [IsConcreteLE.le_iff] using h_kill
-  | succ t ih =>
-    -- Filter by `T = {x ∈ L | p • x ∈ L'}`. The hypotheses hold for `T` in place of `L'` with the
-    -- exponent `t`: for the relation among the `x j` apply `h_rel` to the `p • x j`.
-    let T : Submodule ℤ_[p] V := L ⊓ L'.comap (LinearMap.lsmul ℤ_[p] V p)
-    have h_mem (x : V) : x ∈ T ↔ x ∈ L ∧ (p : ℤ_[p]) • x ∈ L' := Iff.rfl
-    have h_top : relLength L T ≤ ↑(t * m) := by
-      refine ih (fun x hx ↦ (h_mem _).2 ⟨nsmul_mem hx _, ?_⟩) fun x hx ↦ ?_
-      · simpa [pow_succ', mul_smul, Nat.cast_smul_eq_nsmul] using h_kill x hx
-      · obtain ⟨a, j, haj, h_sum⟩ := h_rel _ fun j ↦ (h_mem _).1 (hx j).2
-        refine ⟨a, j, haj, (h_mem _).2 ⟨sum_smul_mem L a fun i _ ↦ (hx i).1, ?_⟩⟩
-        simpa [Finset.smul_sum, ← mul_smul, mul_comm] using h_sum
-    have h_bottom : relLength T L' ≤ m :=
-      relLength_le_of_prime_smul_mem (fun x hx ↦ ((h_mem x).1 hx).2) fun x ↦
-        h_rel (fun i ↦ x i) fun i ↦ (h_mem _).1 (x i).property
-    simpa [add_one_mul] using relLength_trans h_top h_bottom
+  have : (Ideal.span {(p : ℤ_[p])}).IsMaximal := PadicInt.prime_p.isMaximal_span_singleton
+  refine TauCeti.length_quotient_comap_subtype_le_mul_of_pow_smul_mem (ϖ := (p : ℤ_[p]))
+    (fun x hx ↦ ?_) fun x hx ↦ ?_
+  · rw [← Nat.cast_pow, Nat.cast_smul_eq_nsmul]
+    exact h_kill x hx
+  · obtain ⟨a, j, haj, h_sum⟩ := h_rel x hx
+    exact ⟨a, j, haj ▸ Ideal.IsPrime.one_notMem inferInstance, h_sum⟩
 
 end New.Lift
 
 end RelativeLength
 
 namespace New.Selmer
+
+/-! ## Ribet cocycles satisfying matrix relations -/
+
+section RibetCocycles
+
+open Matrix LinearMap Module Submodule Finsupp Ideal
+
+open scoped Pointwise
+
+variable {O X G σ d : Type*} [CommRing O] [Monoid G] [Fintype σ] [DecidableEq σ] [Fintype d]
+  [DecidableEq d] (u : X → G →* Matrix σ σ O) (ρ : G →* Matrix d d O)
+
+/-- The cocycles `c : G → B ^ d` for `ρ`, with values in any `O`-module `B`, that obey the linear
+relations among the families `(u x g - 1)_x`: for finitely supported `θ : G → O`, if
+`∑ θ g • (u x g - 1) = 0` for all `x`, then `∑ θ g • c g = 0`. -/
+def ribetCocyclesIn (B : Type*) [AddCommGroup B] [Module O B] : Submodule O (G → d → B) :=
+  let relations := LinearMap.ker (linearCombination O (fun (g : G) (x : X) ↦ u x g - 1))
+  let Z := obeying (cocycleRelations ρ) B ⊓
+    ⨅ θ ∈ relations, LinearMap.ker ((bilinearCombination O O).flip θ)
+  -- Keep membership definitionally equal to the cocycle and relation conditions.
+  Z.copy {c | c ∈ obeying (cocycleRelations ρ) B ∧
+    ∀ θ ∈ relations, linearCombination O c θ = 0} (by ext c; simp [Z, LinearMap.mem_ker])
+
+/-- The cocycles `c : G → (O / a) ^ d` for `ρ` that obey the linear relations among the families
+`(u x g - 1)_x`: the case `B = O / a` of `ribetCocyclesIn`. -/
+abbrev ribetCocycles (a : O) : Submodule O (G → d → QuotSpan a) :=
+  ribetCocyclesIn u ρ (QuotSpan a)
+
+variable {u ρ} in
+lemma mem_ribetCocycles {a : O} {c : G → d → QuotSpan a} :
+    c ∈ ribetCocycles u ρ a ↔
+      (∀ g h : G, c (g * h) = c g + ρ g • c h) ∧
+      ∀ θ : G →₀ O,
+        linearCombination O (fun (g : G) (x : X) ↦ u x g - 1) θ = 0 → linearCombination O c θ = 0 :=
+  and_congr_left' mem_obeying_cocycleRelations
+
+end RibetCocycles
 
 /-!
 ## The Fitting ideal of a quotient under added relations
@@ -530,86 +518,17 @@ ideal `I`, the Fitting ideal of `N ⊔ I • ⊤` is contained in `fittingIdeal 
 
 This is one inclusion of the base change property of Fitting ideals along `R → R ⧸ I`, stated
 inside `R`. -/
+@[stacks 07ZA "(3), a special case"]
 lemma fittingIdeal.sup_smul_top_le {I : Ideal R} :
-    fittingIdeal (N ⊔ I • ⊤) ≤ fittingIdeal N ⊔ I := by
-  -- Write each row of `B` as `n i + m i` with `n i ∈ N` and `m i ≡ 0` modulo `I`; then
-  -- `det B ≡ det n` modulo `I`.
-  refine span_le.2 (Set.forall_mem_image.2 fun B hB ↦ ?_)
-  choose n hn m hm h_row using fun (i : ι) ↦ mem_sup.1 (hB i)
-  have h_zero (i j : ι) : Ideal.Quotient.mk I (m i j) = 0 :=
-    Ideal.Quotient.eq_zero_iff_mem.2 (by simpa using smul_top_le_comap_smul_top I (.proj j) (hm i))
-  have h_det : det B - det (of n) ∈ I := Ideal.Quotient.eq.1 (by simp [det_apply', ← h_row, h_zero])
-  exact mem_sup.2 ⟨det (of n), subset_span ⟨of n, hn, rfl⟩, _, h_det, add_sub_cancel _ _⟩
-
-/-- If `r • v ∈ N` and each row of the square matrix `s` lies in `N` or is equal to `v`, then
-`r * det s` lies in the Fitting ideal of `N`. -/
-lemma mul_det_mem_fittingIdeal {r : R} {v : ι → R} (h_smul : r • v ∈ N) {s : Matrix ι ι R}
-    (hs : ∀ i : ι, s i ∈ N ∨ s i = v) :
-    r * det s ∈ fittingIdeal N := by
-  by_cases! h_all : ∀ a : ι, s a ∈ N
-  · exact Ideal.mul_mem_left _ r (subset_span ⟨s, h_all, rfl⟩)
-  obtain ⟨i, hi⟩ := h_all
-  have hiv : s i = v := (hs i).resolve_left hi
-  by_cases h_two : ∃ j : ι, j ≠ i ∧ s j = v
-  · -- Two rows are equal.
-    obtain ⟨j, hj, hjv⟩ := h_two
-    simp [det_zero_of_row_eq hj (hjv.trans hiv.symm)]
-  · -- Multiplying row `i` by `r` puts all rows in `N`.
-    refine subset_span ⟨s.updateRow i (r • s i), fun j ↦ ?_, by simp [det_updateRow_smul]⟩
-    obtain rfl | hji := eq_or_ne j i
-    · simpa [hiv]
-    · simpa [hji] using (hs j).resolve_right fun hjv ↦ h_two ⟨j, hji, hjv⟩
-
-/-- If `r • v ∈ N`, then `r * d` lies in `fittingIdeal N` for every `d` in the Fitting ideal of
-`N ⊔ R ∙ v`. In other words, adding the vector `v` to the relations costs at most the factor `r`.
-
-This is a case of the inclusion `Fitt(M') * Fitt(M'') ≤ Fitt(M)` for an exact sequence
-`M' → M → M'' → 0`: here `M' = R / (r)` maps to `M = R^ι / N` by `1 ↦ v`. -/
-lemma fittingIdeal.mul_mem_of_smul_mem {r : R} {v : ι → R} (h_smul : r • v ∈ N) :
-    ∀ d ∈ fittingIdeal (N ⊔ R ∙ v), r * d ∈ fittingIdeal N :=
-  (span_le (p := comap (.mulLeft R r) (fittingIdeal N))).2 <|
-    Set.forall_mem_image.2 fun B hB ↦
-      TauCeti.det_mem_of_mem_span (I := comap (.mulLeft R r) (fittingIdeal N))
-        (s := (N : Set (ι → R)) ∪ {v}) LinearMap.proj
-        (fun i ↦ by simpa only [← N.sup_span] using hB i)
-        fun _ hs ↦ mul_det_mem_fittingIdeal h_smul hs
-
-/-- Let `I` be a finite ordered set of indices. Suppose that for each `j ∈ I`, every submodule
-`K ≥ N` that contains the `v i` with `i ∈ I`, `i < j` also contains `r j • v j`. Then there is
-`K ≥ N` containing all `v j`, `j ∈ I`, such that `∏ j ∈ I, r j` multiplies `fittingIdeal K` into
-`fittingIdeal N`.
-
-This is the submultiplicativity of Fitting ideals along exact sequences, in the form
-`fittingIdeal.mul_mem_of_smul_mem`, iterated along the filtration by the `v j`, whose steps are
-cyclic modules killed by the `r j`. -/
-lemma fittingIdeal.exists_ge_mul_prod_mem {J : Type*} [LinearOrder J] {I : Finset J} {v : J → ι → R}
-    (r : J → R)
-    (h_step : ∀ j ∈ I, ∀ K : Submodule R (ι → R), N ≤ K → ↑I ∩ Set.Iio j ⊆ v ⁻¹' K →
-      r j • v j ∈ K) :
-    ∃ K : Submodule R (ι → R), N ≤ K ∧ ↑I ⊆ v ⁻¹' K ∧
-      ∀ d ∈ fittingIdeal K, d * ∏ j ∈ I, r j ∈ fittingIdeal N := by
-  -- Induction on `I`, adding a largest index `e`: pass from `K` to `K ⊔ R ∙ v e` by
-  -- `fittingIdeal.mul_mem_of_smul_mem`.
-  induction I using Finset.induction_on_max with
-  | empty => exact ⟨N, le_rfl, by simp, by simp⟩
-  | insert e s h_max ih =>
-    obtain ⟨K, hNK, hsK, hK⟩ := ih fun j hj K hNK h_below ↦ by
-      refine h_step j (Finset.mem_insert_of_mem hj) K hNK fun i hi ↦ h_below ?_
-      -- The new index `e` is larger than `j`, so `i ≠ e`.
-      have hje : j < e := h_max j hj
-      grind
-    have he : r e • v e ∈ K := h_step e (Finset.mem_insert_self e s) K hNK fun i ⟨hi, hie⟩ ↦
-      hsK ((Finset.mem_insert.1 hi).resolve_left (ne_of_lt hie))
-    refine ⟨K ⊔ R ∙ v e, le_sup_of_le_left hNK, ?_, fun d hd ↦ ?_⟩
-    · rw [Finset.coe_insert, Set.insert_subset_iff]
-      exact ⟨mem_sup_right (mem_span_singleton_self (v e)), fun i hi ↦ mem_sup_left (hsK hi)⟩
-    · rw [Finset.prod_insert fun he_mem ↦ (h_max e he_mem).false, ← mul_assoc, mul_comm d]
-      exact hK (r e * d) (mul_mem_of_smul_mem he d hd)
+    fittingIdeal (N ⊔ I • ⊤) ≤ fittingIdeal N ⊔ I :=
+  (Submodule.minorsIdeal_card_eq_span_det _).symm.trans_le <|
+    (Submodule.minorsIdeal_sup_smul_top_le N I (Fintype.card ι)).trans_eq
+      (congrArg (· ⊔ I) (Submodule.minorsIdeal_card_eq_span_det N))
 
 end FittingIdeal
 
 /-!
-## Linear forms modulo p and the cost of a length in the Fitting ideal
+## Linear forms modulo p
 
 Let `O` be a discrete valuation ring, `Φ : O^n → R^ι` an `O`-linear map and `N ≤ R^ι` a submodule
 with `Φ (p • O^n) ⊆ N`, `p ≠ 0`. The quotient `O^n / Φ⁻¹ N` is studied through its linear forms with
@@ -640,117 +559,23 @@ lemma mem_formsMod {f : G → Unit → QuotSpan p} :
         (∀ ⦃v : n → O⦄, Φ v ∈ N → Ψ v = 0) ∧ Ψ ∘ z = f :=
   Iff.rfl
 
-omit [DVR O] in
-variable {Φ p} in
-/-- Enlarging `N` imposes more conditions on the forms `Ψ`, so `formsMod Φ z N p` shrinks. -/
-lemma formsMod_anti {N N' : Submodule R (ι → R)} (h_le : N ≤ N') :
-    formsMod Φ z N' p ≤ formsMod Φ z N p := by
-  rintro f ⟨Ψ, hΨ, rfl⟩
-  exact mem_formsMod.2 ⟨Ψ, fun v hv ↦ hΨ (h_le hv), rfl⟩
-
 variable {Φ N p}
 
 /-- Duality. Let `p ≠ 0` with `Φ (p • O^n) ⊆ N`. If every `O`-linear map `Ψ : O^n → O / p` (with
 values written in `Unit → O / p`) vanishing on `Φ⁻¹ N` vanishes at `v`, then `Φ v ∈ N`. -/
-lemma mem_of_forall_form_eq_zero [Finite n] (hp : p ≠ 0) (hN : ∀ v : n → O, Φ (p • v) ∈ N)
+lemma mem_of_forall_form_eq_zero (hp : p ≠ 0) (hN : ∀ v : n → O, Φ (p • v) ∈ N)
     {v : n → O}
     (h_kill : ∀ Ψ : (n → O) →ₗ[O] Unit → QuotSpan p, (∀ ⦃u : n → O⦄, Φ u ∈ N → Ψ u = 0) → Ψ v = 0) :
     Φ v ∈ N := by
-  classical
-  let := Fintype.ofFinite n
-  -- `Φ⁻¹ N` is the annihilator of a module `S` of vectors modulo `p`, and each `w ∈ S` gives a
-  -- linear form that vanishes on `Φ⁻¹ N`.
-  obtain ⟨-, S, -, (hS : ∀ u : n → O, Φ u ∈ N ↔ ∀ w ∈ S, ∑ j : n, u j • w j = 0), -⟩ :=
-    exists_matrix_addVal_det_le_length ((N.restrictScalars O).comap Φ) hp hN
-  refine (hS v).2 fun w hw ↦ ?_
-  let Ψ : (n → O) →ₗ[O] Unit → QuotSpan p := .pi fun _ ↦ Fintype.linearCombination O w
-  have hΨ : ∀ ⦃u : n → O⦄, Φ u ∈ N → Ψ u = 0 := fun u hu ↦ by
-    simpa [Ψ, funext_iff, Fintype.linearCombination_apply] using (hS u).1 hu w hw
-  exact congrFun (h_kill Ψ hΨ) ()
-
-omit [DVR O] in
-/-- If `Φ (p • O^n) ⊆ N`, `p` is associated to `ϖ ^ m` and `Φ v ∉ N`, then for some `k` the vector
-`Φ (ϖ ^ k • v)` is outside `N` and `Φ (ϖ ^ (k + 1) • v)` is inside. -/
-lemma exists_pow_smul_notMem_and_succ_mem {ϖ : O} {m : ℕ} {v : n → O}
-    (hp_pow : Associated p (ϖ ^ m)) (hN : ∀ v : n → O, Φ (p • v) ∈ N) (hvN : Φ v ∉ N) :
-    ∃ k : ℕ, Φ (ϖ ^ k • v) ∉ N ∧ Φ (ϖ ^ (k + 1) • v) ∈ N := by
-  obtain ⟨u, hu⟩ := hp_pow
-  have h_pow : Φ (ϖ ^ m • v) ∈ N := by simpa [← hu, mul_smul] using hN ((u : O) • v)
-  exact Nat.exists_not_and_succ_of_not_zero_of_exists (by simpa using hvN) ⟨m, h_pow⟩
-
-/-- Let `O` be a discrete valuation ring, `R` an `O`-algebra, `Φ : O^n → R^ι` an `O`-linear map
-with `n` finite, and `z` a family of vectors of `O^n` indexed by `G`. For `p : O` and a submodule
-`N` of `R^ι`, `formsMod Φ z N p` is the module of the functions `Ψ ∘ z` on `G`, where `Ψ` runs over
-the `O`-linear forms `O^n → O / p` that vanish on `Φ⁻¹ N`; values in `O / p` are written as vectors
-of length one, in `Unit → QuotSpan p`.
-
-Assume `p ≠ 0` and `Φ (p • O^n) ⊆ N ≤ N'`. Let `V` be an `O`-module of functions `G → O / p` and
-`v` a vector killed by every form `Ψ` with `Ψ ∘ z ∈ V`. If `Φ (a • v)` lies in `N'` but not in `N`
-for some `a : O`, then the image of `formsMod Φ z N' p` in the quotient by `V` is strictly smaller
-than the image of `formsMod Φ z N p`. -/
-lemma map_mkQ_formsMod_lt {O R G n ι : Type} [CommRing O] [DVR O] [CommRing R] [Algebra O R]
-    {Φ : (n → O) →ₗ[O] ι → R} (z : G → n → O) {N : Submodule R (ι → R)} {p : O} [Finite n]
-    (hp : p ≠ 0) (hN : ∀ u : n → O, Φ (p • u) ∈ N)
-    {N' : Submodule R (ι → R)} (h_le : N ≤ N') {V : Submodule O (G → Unit → QuotSpan p)}
-    {v : n → O} (h_kill : ∀ Ψ : (n → O) →ₗ[O] Unit → QuotSpan p, Ψ ∘ z ∈ V → Ψ v = 0) {a : O}
-    (h_notMem : Φ (a • v) ∉ N) (h_mem : Φ (a • v) ∈ N') :
-    (formsMod Φ z N' p).map V.mkQ < (formsMod Φ z N p).map V.mkQ := by
-  -- If the images agree, each `Ψ` killing `Φ⁻¹ N` agrees modulo `V` with some `Ψ'` killing
-  -- `Φ⁻¹ N'`. Then `Ψ' v = Ψ v`, so `Ψ` kills `a • v`, and duality gives `Φ (a • v) ∈ N`.
-  refine lt_of_le_not_ge (map_mono (formsMod_anti z h_le)) fun h_ge ↦ h_notMem ?_
-  refine mem_of_forall_form_eq_zero hp hN fun Ψ hΨ ↦ ?_
-  have h_form : Ψ ∘ z ∈ formsMod Φ z N p := mem_formsMod.2 ⟨Ψ, hΨ, rfl⟩
-  obtain ⟨_, ⟨Ψ', hΨ', rfl⟩, h_mod⟩ : ∃ f ∈ formsMod Φ z N' p, V.mkQ f = V.mkQ (Ψ ∘ z) :=
-    mem_map.1 (h_ge (mem_map_of_mem h_form))
-  have h_sub : Ψ' ∘ z - Ψ ∘ z ∈ V := (Submodule.Quotient.eq V).1 h_mod
-  have h_eq : Ψ' v = Ψ v := sub_eq_zero.1 (h_kill (Ψ' - Ψ) h_sub)
-  calc Ψ (a • v) = Ψ' (a • v) := by rw [map_smul, map_smul, h_eq]
-    _ = 0 := hΨ' h_mem
-
-/-- Let `p ≠ 0`, `Φ (p • O^n) ⊆ N`, and let `V` be an `O`-module of functions on `G` with values in
-`O / p`. There are `c : O` and `K ≥ N` such that (a) the valuation of `c` is at most the length
-modulo `V` of `formsMod Φ z N p`, the functions `g ↦ Ψ (z g)` for the linear `Ψ : O^n → O / p`
-that vanish on `Φ⁻¹ N`; (b) `K` contains `Φ v` whenever every linear `Ψ` with `Ψ ∘ z ∈ V` kills
-`v`; (c) `c` multiplies `fittingIdeal K`, the zeroth Fitting ideal of `R^ι / K`, into
-`fittingIdeal N`.
-
-This is a relative, dual form of the bound of a Fitting ideal by length over a discrete valuation
-ring, for Noetherian `R`. -/
-lemma fittingIdeal.exists_addVal_le_relLength [Finite n] (hp : p ≠ 0)
-    (hN : ∀ v : n → O, Φ (p • v) ∈ N) [IsNoetherianRing R] [Fintype ι] [DecidableEq ι]
-    (V : Submodule O (G → Unit → QuotSpan p)) :
-    ∃ (c : O) (K : Submodule R (ι → R)), N ≤ K ∧
-      -- (a)
-      addVal O c ≤ relLength (formsMod Φ z N p) V ∧
-      -- (b)
-      (∀ ⦃v : n → O⦄, (∀ Ψ : (n → O) →ₗ[O] Unit → QuotSpan p, Ψ ∘ z ∈ V → Ψ v = 0) → Φ v ∈ K) ∧
-      -- (c)
-      ∀ d ∈ fittingIdeal K, c • d ∈ fittingIdeal N := by
-  -- Noetherian induction on `N`. If `K = N` fails (b), enlarge `N` by one vector `x` with
-  -- `ϖ • x ∈ N`, `ϖ` a uniformiser: `ϖ` takes the new Fitting ideal into the old one, and the
-  -- length of `formsMod` modulo `V` drops.
-  induction N using IsNoetherian.induction with | _ N ih => ?_
-  by_cases! h_base : ∀ v : n → O,
-    (∀ Ψ : (n → O) →ₗ[O] Unit → QuotSpan p, Ψ ∘ z ∈ V → Ψ v = 0) → Φ v ∈ N
-  · exact ⟨1, N, le_rfl, by simp, h_base, by simp⟩
-  obtain ⟨v, hv, hvN⟩ := h_base
-  obtain ⟨ϖ, hϖ⟩ := exists_irreducible O
-  -- `p` is a power of `ϖ` up to a unit and `Φ (p • O^n) ⊆ N`, so some `Φ (ϖ ^ k • v)` is outside
-  -- `N` with `Φ (ϖ ^ (k + 1) • v)` in `N`.
-  obtain ⟨m, hm⟩ := associated_pow_irreducible hp hϖ
-  obtain ⟨k, hk, hk_succ⟩ := exists_pow_smul_notMem_and_succ_mem hm hN hvN
-  let N' : Submodule R (ι → R) := N ⊔ R ∙ Φ (ϖ ^ k • v)
-  obtain ⟨c, K, hK, h_len, h_mem, h_fitting⟩ :=
-    ih N' (lt_sup_iff_notMem.2 hk) fun w ↦ mem_sup_left (hN w)
-  refine ⟨c * ϖ, K, le_sup_left.trans hK, ?_, h_mem, fun d hd ↦ ?_⟩
-  · -- The image of `formsMod` modulo `V` is strictly smaller for `N'` than for `N`, so the length
-    -- for `N` exceeds that for `N'` by at least 1, the valuation of `ϖ`.
-    have h_drop : map V.mkQ (formsMod Φ z N' p) < map V.mkQ (formsMod Φ z N p) :=
-      map_mkQ_formsMod_lt z hp hN le_sup_left hv hk (mem_sup_right (mem_span_singleton_self _))
-    grw [addVal_mul, addVal_uniformizer hϖ, h_len]
-    simpa only [relLength_eq_length_map_mkQ, length_submodule] using Order.height_add_one_le h_drop
-  · have h_smul : (ϖ • 1 : R) • Φ (ϖ ^ k • v) ∈ N := by simpa [pow_succ', mul_smul] using hk_succ
-    simpa [mul_smul] using mul_mem_of_smul_mem h_smul _ (h_fitting d hd)
+  let L := (N.restrictScalars O).comap Φ
+  have hL : IsTorsionBy O ((n → O) ⧸ L) p := (isTorsionBy_quotient_iff _ _).2 hN
+  -- A nonzero class in the quotient is detected by a form with values in O/(p).
+  by_contra hv
+  have hne : L.mkQ v ≠ 0 := by rwa [ne_eq, mkQ_apply, Quotient.mk_eq_zero]
+  obtain ⟨ψ, hψ⟩ := TauCeti.exists_linearMap_quotient_span_singleton_apply_ne_zero hp hL hne
+  have hψL : ∀ ⦃u⦄, Φ u ∈ N → (ψ.comp L.mkQ) u = 0 := fun u hu ↦ by
+    rw [LinearMap.comp_apply, mkQ_apply, (Quotient.mk_eq_zero L).2 hu, map_zero]
+  exact hψ (congrFun (h_kill (.pi fun _ ↦ ψ.comp L.mkQ) fun _ hu ↦ funext fun _ ↦ hψL hu) ())
 
 end FittingDuality
 

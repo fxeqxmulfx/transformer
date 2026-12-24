@@ -6,6 +6,7 @@ import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Basic
 import Mathlib.Data.Finset.Functor
 import Mathlib.Topology.Algebra.ProperConstSMul
 import TauCeti.Algebra.Group.AddChar.Basic
+import TauCeti.Analysis.Complex.Circle.BigOperators
 import TauCeti.NumberTheory.NumberField.Countable
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
@@ -18,6 +19,7 @@ import Lib.Adelic.Unitary.GramMatrix
 import Lib.Adelic.Unitary.RationalPoints
 import Lib.Base
 public import Lib.Weil.Construction.FiniteCocycle -- shake: keep (needed public by an exposed definition)
+public import Mathlib.Topology.Baire.CompleteMetrizable
 
 /-!
 # The adelic Weil representation on 𝒮(V) and its theta functional
@@ -51,6 +53,8 @@ model that is invariant under the rational vectors `New.Space.ratVectors` and no
   exists, and every invariant functional is a multiple of it.
 * `New.Space.dataInner_eq_quotMean`, `New.Space.hasSum_dataInner`: the inner product as a mean of
   theta functions, and the product of two theta values as a sum of inner products.
+* `New.Space.IsIntegralValued ι f`: the values of `f` at the finite points `New.finVec x` are
+  integral at a place `ι` of `ℂ`.
 
 Notions from other files:
 * `New.adelicHeisenberg`: the Heisenberg datum on adelic n-space with bicharacter β(x,y)=ψ(½ȷ
@@ -335,6 +339,12 @@ for a finite adelic vector x. -/
 def finVec (x : n → 𝔸f E) (i : n) : (InfinitePlace E → ℂ) × 𝔸f E := ((0, α.val * x i) : 𝔸 E)
 
 omit [Fintype n] [DecidableEq n] in
+/-- Reconstructing an adelic vector from its finite coordinates keeps exactly its finite part. -/
+lemma finVec_finCoord (z : n → 𝔸 E) : finVec (finCoord z) = fun i ↦ (0, (z i).2) := by
+  funext i
+  simp [finVec, finCoord]
+
+omit [Fintype n] [DecidableEq n] in
 @[simp]
 lemma finVec_zero : finVec (0 : n → 𝔸f E) = 0 := by simp [funext_iff, finVec]
 
@@ -351,12 +361,6 @@ lemma realVec_realCoord_add : realVec (realCoord y) + (fun i : n ↦ (0, (y i).2
 lemma adelicSum_real_eq_realVec (s : n → ℤˣ) (y : InfinitePlace E × n → ℂ) :
     (adelicSum E (n := n) s).equiv (y, 0) = realVec y := by
   ext i <;> simp [adelicSum, realVec]
-
-/-- The coercion to `ℂ` of a finite product of elements of the circle is the product of their
-coercions. -/
-lemma _root_.Circle.coe_prod {ι : Type*} (t : Finset ι) (f : ι → Circle) :
-    ((∏ i ∈ t, f i : Circle) : ℂ) = ∏ i ∈ t, (f i : ℂ) :=
-  map_prod Circle.coeHom f t
 
 /-- The bicharacter `β` of the adelic Heisenberg datum of signs `s` is the product, over the
 coordinates `i`, of the bicharacters of the lines of sign `s i`. -/
@@ -389,18 +393,6 @@ variable {E : Type _} [Field E] [CMType E] [WeilData E]
   {n : Type _} [Fintype n] [DecidableEq n]
   {s : n → ℤˣ} (V : Space E n s) (g : G E s) (x y : n → 𝔸 E) (f f' : 𝒮 V)
 
-/-- Superposition: a bounded linear map `T` from `𝒮 V` to a complex Banach space is determined by
-its values on the translates ϱ(y) vac of the vacuum `vacElem`. Specifically, `T f` = ∫ ⟨ϱ(y) vac, f⟩
-T(ϱ(y) vac) dy, where ⟨·,·⟩ is `dataInner` and the integral over y ∈ 𝔸^n is taken against
-`vacuumMeasure`. That measure is the Haar measure on 𝔸^n given by the product of the normalized
-volume on the real coordinates and the lattice measure on the finite coordinates. -/
-lemma map_eq_integral_dataInner {Y : Type*} [NormedAddCommGroup Y] [NormedSpace ℂ Y]
-    [CompleteSpace Y] (T : 𝒮 V →L[ℂ] Y) :
-    T f = ∫ y : n → 𝔸 E, V.dataInner (V.ϱ y V.vacElem) f • T (V.ϱ y V.vacElem) ∂vacuumMeasure := by
-  refine (map_eq_integral f T).trans ?_
-  congr with y : 1
-  exact congrArg (· • T (V.ϱ y V.vacElem)) (modelInner_heisenbergOp_vacElem y f).symm
-
 /-- The Weil representation `(g, f) ↦ ω(g) f` is jointly continuous. -/
 @[fun_prop]
 lemma continuous_omega : Continuous fun p : G E s × 𝒮 V ↦ V.ω p.1 p.2 := continuous_weilRep ..
@@ -426,6 +418,10 @@ lemma dataInner_vacElem_vacElem : V.dataInner V.vacElem V.vacElem = 1 := by
   have h_eval : V.dataInner V.vacElem V.vacElem =
       (Heisenberg.IsVacuum.vacElem : Model (adelicHeisenberg E s)) 0 := modelInner_vacElem ..
   simp [h_eval, vacuumFn]
+
+/-- The vacuum is nonzero because its inner square is one. -/
+lemma vacElem_ne_zero : V.vacElem ≠ 0 := fun h ↦ by
+  simpa [h] using V.dataInner_vacElem_vacElem
 
 /-- The Heisenberg matrix coefficient of `vacElem` at `y` is the vacuum function `New.vacuumFn` at
 `y`. -/
@@ -478,12 +474,8 @@ lemma ext_of_vacElem {Y : Type*} [NormedAddCommGroup Y] [NormedSpace ℂ Y] [Com
     {T T' : 𝒮 V →L[ℂ] Y}
     (h_eq : ∀ y : n → 𝔸 E, T (V.ω g (V.ϱ y V.vacElem)) = T' (V.ω g (V.ϱ y V.vacElem))) :
     T = T' := by
-  -- After composing with `ω g` the two maps agree on the translates of the vacuum, hence
-  -- everywhere by superposition.
-  have h_comp : T ∘L V.ω g = T' ∘L V.ω g := by
-    ext f
-    simp only [V.map_eq_integral_dataInner f (T ∘L V.ω g),
-      V.map_eq_integral_dataInner f (T' ∘L V.ω g), ContinuousLinearMap.comp_apply, h_eq]
+  -- After composing with ω(g), equality on the vacuum translates determines the two maps.
+  have h_comp : T ∘L V.ω g = T' ∘L V.ω g := hom_ext h_eq
   ext f
   have h_inverse : V.ω g (V.ω g⁻¹ f) = f := by
     simp [← mul_apply_eq_comp, ← map_mul]
@@ -590,7 +582,7 @@ lemma isDualFamily_beta_sq :
         stdForm E s *ᵥ x = toAdele a * (V.x *ᵥ x) i := by
       -- `-mulVec_single` keeps `V.J⁻¹ *ᵥ Pi.single i _` whole, so that `map_J_inv` applies.
       simp [vecAtPoint, comp_def, ← map_mul, ← mul_assoc (toAdele j), j_ne_zero, mul_assoc,
-        map_J_inv, star_mulVec_dotProduct, RingHom.map_mulVec, -mulVec_single,
+        map_J_inv, Matrix.star_mulVec_dotProduct, RingHom.map_mulVec, -mulVec_single,
         Pi.apply_single fun _ ↦ toAdele (E := E)]
     have h_test := hx (V.J⁻¹ *ᵥ Pi.single i (star (j⁻¹ * a)))
     rw [β_sq, h_arg] at h_test
@@ -726,6 +718,31 @@ private lemma isRatInvariant_ratSum (V : Space E n s) (u : Model (adelicHeisenbe
   simpa [ratSum_apply, beta_vecAtPoint_eq_one, Rep.mul] using
     (Equiv.addRight γ).tsum_eq fun δ ↦ modelInner u (heisenbergOp (V.vecAtPoint δ) f)
 
+/-- A nonzero rationally invariant bounded linear functional `ℓ` on `Model (adelicHeisenberg E s)`
+can be rescaled to a theta functional for `V`. Indeed, the mean of `|ℓ (ρ(x) vac)|²` over
+`V.ratVectors` is nonnegative, hence equals `r * star r`; if `r = 0`, the summation formula forces
+`ℓ u = 0`, and otherwise `r⁻¹ • ℓ` has mean `1`. -/
+private lemma exists_isThetaFunctional_of_isRatInvariant_ne_zero
+    {ℓ : Model (adelicHeisenberg E s) →L[ℂ] ℂ} (hℓ : V.IsRatInvariant ℓ)
+    {u : Model (adelicHeisenberg E s)} (hu : ℓ u ≠ 0) :
+    ∃ θ : Model (adelicHeisenberg E s) →L[ℂ] ℂ, V.IsThetaFunctional θ := by
+  -- The mean that normalises `ℓ` is nonnegative, so it is `r * star r` for some `r`.
+  have h_mean_nonneg : 0 ≤ quotMean V.ratVectors
+      (fun x : n → 𝔸 E ↦ ℓ (heisenbergOp x IsVacuum.vacElem) * conj
+        (ℓ (heisenbergOp x IsVacuum.vacElem))) :=
+    integral_nonneg fun q ↦ mul_star_self_nonneg (ℓ (heisenbergOp q.out IsVacuum.vacElem))
+  obtain ⟨r, hr⟩ := CStarAlgebra.nonneg_iff_eq_mul_star_self.mp h_mean_nonneg
+  by_cases hr0 : r = 0
+  · -- By the summation formula with constant `0`, `ℓ u * conj (ℓ u) = 0`.
+    exact absurd (by simpa [hr0] using ((hℓ.hasSum_modelInner hℓ hr u u).tsum_eq).symm) hu
+  · -- Otherwise `r⁻¹ • ℓ` is a theta functional.
+    have h_mean_scaled :
+        quotMean V.ratVectors (fun x : n → 𝔸 E ↦
+          (r⁻¹ • ℓ) (heisenbergOp x IsVacuum.vacElem) *
+            conj ((r⁻¹ • ℓ) (heisenbergOp x IsVacuum.vacElem))) = 1 := by
+      simpa [mul_mul_mul_comm r⁻¹, hr, field] using hr0
+    exact ⟨r⁻¹ • ℓ, fun γ hγ f ↦ by simp [hℓ γ hγ f], h_mean_scaled⟩
+
 /-- Every space V has a theta functional: a bounded functional θ on `Model (adelicHeisenberg E s)`,
 invariant under the rational Heisenberg operators, with |θ(ρ(x)vac)|² of mean 1 over 𝔸^n modulo the
 rational points. -/
@@ -737,22 +754,9 @@ lemma exists_isThetaFunctional : ∃ θ : Model (adelicHeisenberg E s) →L[ℂ]
   by_contra! h_none
   have h_zero (ℓ : Model (adelicHeisenberg E s) →L[ℂ] ℂ) (hℓ : V.IsRatInvariant ℓ)
       (u : Model (adelicHeisenberg E s)) : ℓ u = 0 := by
-    -- The mean that normalises `ℓ` is nonnegative, so it is `r * star r` for some `r`.
-    have h_mean_nonneg : 0 ≤ quotMean V.ratVectors
-        (fun x : n → 𝔸 E ↦ ℓ (heisenbergOp x IsVacuum.vacElem) * conj
-          (ℓ (heisenbergOp x IsVacuum.vacElem))) :=
-      integral_nonneg fun q ↦ mul_star_self_nonneg (ℓ (heisenbergOp q.out IsVacuum.vacElem))
-    obtain ⟨r, hr⟩ := CStarAlgebra.nonneg_iff_eq_mul_star_self.mp h_mean_nonneg
-    by_cases hr0 : r = 0
-    · -- By the summation formula with constant `0`, `ℓ u * conj (ℓ u) = 0`.
-      simpa [hr0] using ((hℓ.hasSum_modelInner hℓ hr u u).tsum_eq).symm
-    · -- Otherwise `r⁻¹ • ℓ` is a theta functional.
-      have h_mean_scaled :
-          quotMean V.ratVectors (fun x : n → 𝔸 E ↦
-            (r⁻¹ • ℓ) (heisenbergOp x IsVacuum.vacElem) *
-              conj ((r⁻¹ • ℓ) (heisenbergOp x IsVacuum.vacElem))) = 1 := by
-        simpa [mul_mul_mul_comm r⁻¹, hr, field] using hr0
-      exact (h_none (r⁻¹ • ℓ) ⟨fun γ hγ f ↦ by simp [hℓ γ hγ f], h_mean_scaled⟩).elim
+    by_contra hu
+    obtain ⟨θ, hθ⟩ := exists_isThetaFunctional_of_isRatInvariant_ne_zero (V := V) hℓ hu
+    exact h_none θ hθ
   -- `c γ` is the coefficient of the vacuum on its translate by the rational point `γ`.
   let c (γ : n → E) : ℂ :=
     modelInner (H := adelicHeisenberg E s) IsVacuum.vacElem
@@ -858,21 +862,19 @@ def lineTheta (c : ℤˣ) (a : 𝔸 E) : ℂ :=
   (signedSpace E fun _ ↦ c).exists_isThetaFunctional.choose
     (heisenbergOp (fun () ↦ a) IsVacuum.vacElem)
 
-/-- The standard space `signedSpace E s` has a theta functional θ with θ(ϱ(x)vac) = ∏_i
-θ_i(ϱ(x_i)vac) for all x in 𝔸^n. Here θ is a bounded functional on the Heisenberg model
-`Model (adelicHeisenberg E s)`, invariant under the rational Heisenberg operators and with mean of
-|θ(ϱ(x)vac)|² equal to 1. Also, ϱ(x) = `heisenbergOp x`, vac is the vacuum vector, and
-θ_i(ϱ(x_i)vac) = `lineTheta (s i) (x i)` for a chosen theta functional θ_i of the line of sign
-s_i. -/
-lemma exists_isThetaFunctional_signedSpace :
-    ∃ θ : Model (adelicHeisenberg E s) →L[ℂ] ℂ,
-      (signedSpace E s).IsThetaFunctional θ ∧
-      ∀ x : n → 𝔸 E, θ (heisenbergOp x IsVacuum.vacElem) = ∏ i : n, lineTheta (s i) (x i) := by
+/-- Let `E` be a CM field with Weil data, `n` a finite index type with signs `s : n → ℤˣ`, and `θ`
+a theta functional (`New.Space.IsThetaFunctional`) of the standard space `signedSpace E s`. Then
+for all `x` and `y` in `n → 𝔸 E`, the product over `i : n` of the rank-one theta values
+`lineTheta (s i) (x i)` times the conjugate product at `y` equals
+`θ (heisenbergOp x IsVacuum.vacElem) * star (θ (heisenbergOp y IsVacuum.vacElem))`. -/
+private lemma prod_lineTheta_mul_star_eq {θ : Model (adelicHeisenberg E s) →L[ℂ] ℂ}
+    (hθ : (signedSpace E s).IsThetaFunctional θ) :
+    ∀ x y : n → 𝔸 E, (∏ i, lineTheta (s i) (x i)) * star (∏ i, lineTheta (s i) (y i)) =
+      θ (heisenbergOp x IsVacuum.vacElem) * star (θ (heisenbergOp y IsVacuum.vacElem)) := by
   classical
-  -- Take any theta functional θ. The identity θ(f) conj θ(f') = ∑_γ ⟨f', ϱ(γ) f⟩
-  -- (`hasSum_modelInner`) factors over the coordinates, so θ(ϱ(x) vac) is proportional to the
-  -- product; rescale θ by a factor of modulus 1.
-  obtain ⟨θ, h_inv, h_mean⟩ := (signedSpace E s).exists_isThetaFunctional
+  -- The identity θ(f) conj θ(f') = ∑_γ ⟨f', ϱ(γ) f⟩ (`hasSum_modelInner`) factors over the
+  -- coordinates; compare the two sums along the boxes `Fⁿ`, `F` a finite subset of `E`.
+  obtain ⟨h_inv, h_mean⟩ := hθ
   let a (x : n → 𝔸 E) : ℂ := θ (heisenbergOp x IsVacuum.vacElem)
   -- On the line of sign `s i`: `v i x = ϱ(x) vacElem`, and `t i x y γ = 1 * ⟨v i y, ϱ(γ) (v i x)⟩`
   -- is the term of the series, the factor `1` being the mean that normalises a theta functional.
@@ -901,19 +903,36 @@ lemma exists_isThetaFunctional_signedSpace :
     (h_inv.hasSum_modelInner h_inv h_mean (heisenbergOp y IsVacuum.vacElem)
       (heisenbergOp x IsVacuum.vacElem)).congr_fun (h_term x y)
   let P (x : n → 𝔸 E) : ℂ := ∏ i, lineTheta (s i) (x i)
-  -- Compare the two sums along the boxes Fⁿ, F a finite subset of E.
-  have h_prod_eq (x y : n → 𝔸 E) : P x * star (P y) = a x * star (a y) := by
-    have h_box : Tendsto (fun F : Finset E ↦ Fintype.piFinset fun _ : n ↦ F) atTop atTop :=
-      tendsto_atTop_finset_of_monotone
-        (fun F G h_le ↦ Fintype.piFinset_subset _ _ fun _ ↦ h_le) fun γ ↦ ⟨univ.image γ, by simp⟩
-    -- Along the boxes, the partial sums of the series of `θ` are products of those of the lines.
-    have h_lim_lines : Tendsto (fun F : Finset E ↦ ∏ i, ∑ γ ∈ F, t i (x i) (y i) γ) atTop
-        (nhds (∏ i, lineTheta (s i) (x i) * star (lineTheta (s i) (y i)))) :=
-      tendsto_finsetProd _ fun i _ ↦ h_line i (x i) (y i)
-    have h_lim_boxes : Tendsto (fun F : Finset E ↦ ∏ i, ∑ γ ∈ F, t i (x i) (y i) γ) atTop
-        (nhds (a x * star (a y))) :=
-      .congr (fun F ↦ sum_prod_piFinset F _) ((h_all x y).comp h_box)
-    simpa [P, prod_mul_distrib] using tendsto_nhds_unique h_lim_lines h_lim_boxes
+  intro x y
+  have h_box : Tendsto (fun F : Finset E ↦ Fintype.piFinset fun _ : n ↦ F) atTop atTop :=
+    tendsto_atTop_finset_of_monotone
+      (fun F G h_le ↦ Fintype.piFinset_subset _ _ fun _ ↦ h_le) fun γ ↦ ⟨univ.image γ, by simp⟩
+  -- Along the boxes, the partial sums of the series of `θ` are products of those of the lines.
+  have h_lim_lines : Tendsto (fun F : Finset E ↦ ∏ i, ∑ γ ∈ F, t i (x i) (y i) γ) atTop
+      (nhds (∏ i, lineTheta (s i) (x i) * star (lineTheta (s i) (y i)))) :=
+    tendsto_finsetProd _ fun i _ ↦ h_line i (x i) (y i)
+  have h_lim_boxes : Tendsto (fun F : Finset E ↦ ∏ i, ∑ γ ∈ F, t i (x i) (y i) γ) atTop
+      (nhds (a x * star (a y))) :=
+    .congr (fun F ↦ sum_prod_piFinset F _) ((h_all x y).comp h_box)
+  simpa [P, prod_mul_distrib] using tendsto_nhds_unique h_lim_lines h_lim_boxes
+
+/-- The standard space `signedSpace E s` has a theta functional θ with θ(ϱ(x)vac) = ∏_i
+θ_i(ϱ(x_i)vac) for all x in 𝔸^n. Here θ is a bounded functional on the Heisenberg model
+`Model (adelicHeisenberg E s)`, invariant under the rational Heisenberg operators and with mean of
+|θ(ϱ(x)vac)|² equal to 1. Also, ϱ(x) = `heisenbergOp x`, vac is the vacuum vector, and
+θ_i(ϱ(x_i)vac) = `lineTheta (s i) (x i)` for a chosen theta functional θ_i of the line of sign
+s_i. -/
+lemma exists_isThetaFunctional_signedSpace :
+    ∃ θ : Model (adelicHeisenberg E s) →L[ℂ] ℂ,
+      (signedSpace E s).IsThetaFunctional θ ∧
+      ∀ x : n → 𝔸 E, θ (heisenbergOp x IsVacuum.vacElem) = ∏ i : n, lineTheta (s i) (x i) := by
+  -- Take any theta functional θ. By `prod_lineTheta_mul_star_eq`, θ(ϱ(x) vac) is proportional to
+  -- the product; rescale θ by a factor of modulus 1.
+  obtain ⟨θ, h_inv, h_mean⟩ := (signedSpace E s).exists_isThetaFunctional
+  let a (x : n → 𝔸 E) : ℂ := θ (heisenbergOp x IsVacuum.vacElem)
+  let P (x : n → 𝔸 E) : ℂ := ∏ i, lineTheta (s i) (x i)
+  have h_prod_eq (x y : n → 𝔸 E) : P x * star (P y) = a x * star (a y) :=
+    prod_lineTheta_mul_star_eq ⟨h_inv, h_mean⟩ x y
   -- As |a|² has mean 1, a does not vanish identically.
   obtain ⟨y, hy⟩ : ∃ y : n → 𝔸 E, a y ≠ 0 := by
     by_contra! h_zero
@@ -981,6 +1000,7 @@ since `ϱ 0` is the identity. The factor `ϱ 0` makes `V.θ f = f 0` hold by def
 `f x = V.rawTheta (ϱ x f)` is the theta function of `f`. -/
 def θ : 𝒮 V →L[ℂ] ℂ := V.rawTheta ∘L V.ϱ 0
 
+/-- The normalised theta functional `V.θ` equals `V.rawTheta`. -/
 lemma theta_eq_rawTheta : V.θ = V.rawTheta := by
   ext
   simp [θ]
@@ -1018,6 +1038,12 @@ def integrated : Model (realHeisenberg (realSigns E s)) →L[ℂ] 𝒮 V →L[�
 idele of the Weil data, where c₀ = `traceOneAdele` is integral with c₀ + c̄₀ = 1. The scalar is
 `semichar x`; with it these operators represent the lattice Ô^n. -/
 def finHeisenbergOp (x : n → 𝔸f E) : 𝒮 V →L[ℂ] 𝒮 V := stdLattice.semichar x • V.ϱ (finVec x)
+
+variable {V} in
+/-- The values of `f` at the points `finVec x`, the adelic vectors with finite part `α x` and zero
+archimedean part, are integral at a place `ι : ℂ →+* R`: they have norm at most `1` under `ι`. -/
+def IsIntegralValued {R : Type*} [NormedRing R] (ι : ℂ →+* R) (f : 𝒮 V) : Prop :=
+  ∀ x : n → 𝔸f E, ‖ι (f (finVec x))‖ ≤ 1
 
 /-- For a set S of finite places, the operator P^S on 𝒮(V): the mean over y in Ô^n of
 `New.Space.finHeisenbergOp` at the part of y above S ∪ S̄. -/

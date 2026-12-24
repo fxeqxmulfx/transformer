@@ -1,6 +1,6 @@
 module
 
-public import TauCeti.NumberTheory.LSeries.CompensatedSummatoryMellin
+public import TauCeti.NumberTheory.LSeries.Summatory.CompensatedMellin
 public import Mathlib.Analysis.MellinTransform
 import TauCeti.Analysis.MellinTransform.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics

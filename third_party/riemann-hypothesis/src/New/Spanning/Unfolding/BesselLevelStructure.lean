@@ -56,6 +56,8 @@ See `Lib.DiscreteSeries.Bruhat.FloorGroups` for sources.
 
 noncomputable section
 
+open Matrix New.Floors
+
 /-!
 ## Bessel groups at rational, finite adelic and archimedean points
 
@@ -67,7 +69,7 @@ noncomputable section
 
 namespace New.Filling
 
-open NumberField Matrix Complex Circle Finset Real Prod Floors.FloorGroups
+open NumberField Complex Circle Finset Real Prod FloorGroups
 
 variable {E : Type} [Field E] [CMType E]
   {𝔰 : Shape} {S : Filling E 𝔰} {R R' : Type} [CommRing R] [CommRing R']
@@ -81,9 +83,9 @@ attribute [local aesop simp] selfDualChar ideleM splitGram middleGram latticeMid
 `R'`: `S.latticeMiddle R` is the middle block of this matrix and `splitGram` the whole matrix. -/
 lemma map_splitGram_latticeMiddle (f : R →+* R') :
     (S.latticeMiddle R).splitGram.map f = (S.latticeMiddle R').splitGram := by
-  ext i j
-  aesop (add simp [fromBlocks_map, fromCols_map, fromRows_map, Function.swap, diagonal_apply,
-    Matrix.one_apply, apply_ite])
+  ext (i | (i | ⟨⟩) | i) (j | (j | ⟨⟩) | j) <;>
+    simp [latticeMiddle, splitGram, latticeMiddleGram, scaleAt, Matrix.one_apply, diagonal_apply,
+      apply_ite f]
 
 /-- If `γ` agrees with the identity matrix at the entries `(i, j)` with `r i j`, then so does its
 image under a ring homomorphism `f`; `agreeWithOneOn` is the group of such invertible matrices. -/
@@ -92,11 +94,10 @@ lemma _root_.Membership.mem.map_mem_agreeWithOneOn (f : R →+* R')
     {hr : ∀ i k j : 𝔰.BesselIndex, r i j → r i k ∨ r k j} {H : Subgroup (GL 𝔰.BesselIndex R)}
     {γ : H} (hγ : γ ∈ (agreeWithOneOn r R hr).subgroupOf H) :
     GeneralLinearGroup.map f γ.val ∈ agreeWithOneOn r R' hr := by
-  aesop (add simp [Subgroup.mem_subgroupOf, Matrix.one_apply])
-
-variable (S) in
-/-- The level integer `S.N` is invertible in the field `E` since `N` is prime and nonzero. -/
-lemma isUnit_natCast_N : IsUnit (S.N : E) := (Nat.cast_ne_zero.2 S.N_prime.ne_zero).isUnit
+  intro i j hij
+  have h : (γ.val : Matrix 𝔰.BesselIndex 𝔰.BesselIndex R) i j =
+      (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex R) i j := hγ i j hij
+  simp [GeneralLinearGroup.map, h, Matrix.one_apply, apply_ite f]
 
 /-- The rational Gram matrix `S.ratMiddle E` of the middle space is hermitian and invertible. -/
 instance : Floors.IsHermitianUnit (S.ratMiddle E) where
@@ -198,7 +199,10 @@ lemma termsOver.mul {c : S.Classes} {s : S.ResidueGL} {c' : S.Classes} {t : S.Re
     γ * δ ∈ S.termsOver c (s * t) c'' := by
   obtain ⟨(k : S.latticeStabilizer), rfl, hk⟩ := hγ
   obtain ⟨(k' : S.latticeStabilizer), rfl, hk'⟩ := hδ
-  exact ⟨k * k', map_mul .., by simp [hk, hk', translateByClassReps, mul_assoc]⟩
+  refine ⟨k * k', S.reduction.map_mul k k', ?_⟩
+  rw [Subgroup.coe_mul, hk, hk', translateByClassReps, translateByClassReps,
+    translateByClassReps, S.ratToFin.map_mul]
+  group
 
 /-- The inverse of a term over `(c, s, c')` is a term over `(c', s⁻¹, c)`. -/
 lemma termsOver.inv {c : S.Classes} {s : S.ResidueGL} {c' : S.Classes} {γ : S.G E}
@@ -242,7 +246,10 @@ lemma _root_.Membership.mem.ratToInf_mem_agreeWithOneOn {γ : S.G E}
     {hr : ∀ i k j : 𝔰.BesselIndex, r i j → r i k ∨ r k j}
     (hγ : γ ∈ (agreeWithOneOn r E hr).subgroupOf (S.G E)) (v : InfinitePlace E) :
     S.ratToInf γ v ∈ (agreeWithOneOn r ℂ hr).subgroupOf 𝔰.G₁ := by
-  aesop (add simp [Subgroup.mem_subgroupOf, Matrix.one_apply])
+  intro i j hij
+  have h : (γ.val : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) i j =
+      (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) i j := hγ i j hij
+  rcases eq_or_ne i j with rfl | hne <;> simp [*]
 
 variable (S) in
 /-- For adelic `x` and an infinite place `v`, `simpleRootSum (S.adelicToInf x v)` is the sum of the
@@ -255,7 +262,9 @@ lemma simpleRootSum_adelicToInf (x : S.G (𝔸 E)) (v : InfinitePlace E) :
   have h_entry (a : Fin 𝔰.ϱ) :
       (S.adelicToInf x v).val (𝔰.besselFrame a.castSucc) (𝔰.besselFrame a.succ) =
         (x.val (𝔰.besselFrame a.castSucc) (𝔰.besselFrame a.succ)).1 v * (S.realM v : ℂ)⁻¹ := by
-    have h_exp : 𝔰.ϱ - (a.castSucc : ℕ) = 𝔰.ϱ - (a.succ : ℕ) + 1 := by grind
+    have h_exp : 𝔰.ϱ - (a.castSucc : ℕ) = 𝔰.ϱ - (a.succ : ℕ) + 1 := by
+      simp only [Fin.val_castSucc, Fin.val_succ]
+      omega
     simp only [adelicToInf_apply, basisScale_besselFrame, h_exp]
     have hN : (√S.N : ℂ) ≠ 0 := by simp [S.N_prime.ne_zero]
     simp [field, pow_succ']
@@ -367,7 +376,7 @@ noncomputable def finHeadWeight {A : Type*} [SemilocalField A] (K i : ℕ) (p : 
     let D : A := ∏ a ∈ Finset.range (l + 1), (p a).val
     if D ∈ SemilocalField.O then √(genIndex D) ^ K else 0
 
-open Matrix Fin Sum Floors Finset
+open Fin Sum Finset
 
 -- `Type _`: the universe is `0` in the statements about `simpleRootSum`, arbitrary in the others.
 variable {A : Type _} [CommRing A]
@@ -382,15 +391,28 @@ lemma isUnimodular_latticeMiddleGram [StarRing A] (𝔰 : Shape) {N : A} (hN : N
   let inv : Matrix 𝔰.MiddleIndex 𝔰.MiddleIndex A :=
     latticeMiddleGram 𝔰 0 + diagonal (Pi.single (inl 𝔰.k₀) N)
   have h_inv : latticeMiddleGram 𝔰 N * inv = 1 := by
-    ext i j
-    aesop (add simp [inv, latticeMiddleGram, Matrix.mul_apply, diagonal, Matrix.one_apply,
-      Function.swap])
+    ext (i | ⟨⟩) (j | ⟨⟩) <;>
+      simp [inv, latticeMiddleGram, Filling.scaleAt, Matrix.mul_apply, Fintype.sum_sum_type,
+        diagonal, Matrix.one_apply, Pi.single_apply, ite_mul, mul_ite, Function.swap] <;>
+      grind
   -- hermitian, as `N` is fixed by `star`; the entries of both matrices are `0`, `±1`, `±N`
   have h_herm : (latticeMiddleGram 𝔰 N)ᴴ = latticeMiddleGram 𝔰 N := by
-    ext i j
-    aesop (add simp [latticeMiddleGram, diagonal, Function.swap])
+    ext (i | ⟨⟩) (j | ⟨⟩)
+    · rcases eq_or_ne i j with rfl | hij
+      · simp [latticeMiddleGram, Filling.scaleAt, apply_ite star]
+      · simp [latticeMiddleGram, Filling.scaleAt, hij, hij.symm]
+    · simp [latticeMiddleGram, apply_ite star]
+    · simp [latticeMiddleGram, apply_ite star]
+    · simp [latticeMiddleGram, hN.2]
   have h_mem (a b : 𝔰.MiddleIndex) : latticeMiddleGram 𝔰 N a b ∈ R ∧ inv a b ∈ R := by
-    aesop (add simp [latticeMiddleGram, diagonal, Function.swap])
+    rcases a with i | ⟨⟩ <;> rcases b with j | ⟨⟩
+    · rcases eq_or_ne i j with rfl | hij
+      · simp [inv, latticeMiddleGram, Filling.scaleAt, Pi.single_apply, apply_ite (· ∈ R),
+          zero_mem, one_mem, add_mem, hN.1]
+      · simp [inv, latticeMiddleGram, Filling.scaleAt, hij, zero_mem]
+    · simp [inv, latticeMiddleGram, apply_ite (· ∈ R), zero_mem, one_mem, neg_mem_iff]
+    · simp [inv, latticeMiddleGram, apply_ite (· ∈ R), zero_mem, one_mem, neg_mem_iff]
+    · simp [inv, latticeMiddleGram, zero_mem, neg_mem_iff, hN.1]
   let u : GL 𝔰.MiddleIndex A := ⟨latticeMiddleGram 𝔰 N, inv, h_inv, mul_eq_one_comm.1 h_inv⟩
   exact ⟨h_herm, u, mem_intGL.2 ⟨fun a b ↦ (h_mem a b).1, fun a b ↦ (h_mem a b).2⟩, rfl⟩
 
@@ -410,9 +432,42 @@ variable [StarRing A]
 /-- For an invertible hermitian matrix `J`, every row vector is `vᴴ J` for some `v`. -/
 lemma exists_star_vecMul_eq (J : Matrix 𝔰.BesselIndex 𝔰.BesselIndex A) [hJ : IsHermitianUnit J]
     (l : 𝔰.BesselIndex → A) : ∃ v : 𝔰.BesselIndex → A, star v ᵥ* J = l := by
-  refine ⟨star (l ᵥ* ↑hJ.isUnit.unit⁻¹), ?_⟩
-  -- `-coe_units_inv` keeps the inverse as a unit, so that it cancels `J`.
-  simp [-coe_units_inv]
+  obtain ⟨u, hu⟩ := J.vecMul_surjective_iff_isUnit.mpr hJ.isUnit l
+  exact ⟨star u, by simpa using hu⟩
+
+/-- An Eichler map `eichlerMap T.splitGram (c ⊕ᵥ 0) v ς` whose `e`-coefficients `c` and `e*`-entries
+of `v` never both survive with `d ≤ b` lies in the unipotent group `T.besselU`. -/
+private lemma eichlerMap_inl_zero_mem_besselU {c : Fin 𝔰.ϱ → A} {v : 𝔰.BesselIndex → A} {ς : A}
+    {u : T.G} (hu : u.val.val = eichlerMap T.splitGram (c ⊕ᵥ 0) v ς)
+    (h_low : ∀ b d : Fin 𝔰.ϱ, d ≤ b → c b = 0 ∨ v (inr (inr d)) = 0) :
+    u ∈ T.besselU := by
+  -- block by block, the entries on and below the diagonal are those of `1`, by `h_low`
+  suffices h_below : ∀ p q : 𝔰.BesselIndex, BesselIndex.level q ≤ BesselIndex.level p →
+      eichlerMap T.splitGram (c ⊕ᵥ 0) v ς p q =
+        (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex A) p q by
+    simpa [mem_besselU, hu] using h_below
+  simp [eichlerMap, vecMulVec, BesselIndex.level, splitGram, vecMul, dotProduct,
+    Matrix.one_apply, sub_eq_zero]
+  -- each product left contains `c b` and `v (e*_d)` with `d ≤ b`, so one factor is zero
+  grind [star_zero]
+
+/-- For an Eichler map `eichlerMap T.splitGram (c ⊕ᵥ 0) v ς` with `star v ᵥ* T.splitGram = m`, the
+sum `simpleRootSum u` of the entries immediately above the diagonal on the frame is
+`∑ b, m (𝔰.besselFrame b.succ) * c b`. -/
+private lemma simpleRootSum_eq_of_eq_eichlerMap_inl_zero {c : Fin 𝔰.ϱ → A}
+    {v m : 𝔰.BesselIndex → A} {ς : A} {u : T.G}
+    (hu : u.val.val = eichlerMap T.splitGram (c ⊕ᵥ 0) v ς) (hm : star v ᵥ* T.splitGram = m) :
+    simpleRootSum u = ∑ b : Fin 𝔰.ϱ, m (𝔰.besselFrame b.succ) * c b := by
+  have hx_form : star (c ⊕ᵥ 0 : 𝔰.BesselIndex → A) ᵥ* T.splitGram =
+      (0 ⊕ᵥ (0 ⊕ᵥ fun b ↦ star (c b)) : 𝔰.BesselIndex → A) := by
+    simp [funext_iff, splitGram, vecMul, dotProduct, Matrix.one_apply]
+  have h_entry (b : Fin 𝔰.ϱ) :
+      u.val (𝔰.besselFrame b.castSucc) (𝔰.besselFrame b.succ) =
+        m (𝔰.besselFrame b.succ) * c b := by
+    rw [hu, eichlerMap, hx_form, hm]
+    -- `b.succ` is the index of `z` or of some `e_d`.
+    cases hb : b.succ using lastCases <;> simp [vecMulVec, Matrix.one_apply] <;> grind
+  simp only [simpleRootSum, h_entry]
 
 /-- Let `J = T.splitGram` be hermitian and invertible, and `h(y, y') = yᴴ J y'`, conjugate-linear in
 `y`. Let `f j = frameImage 1 *ᵥ j` be the combination of the frame vectors e₁, …, e_ϱ, z with
@@ -438,39 +493,23 @@ lemma exists_mem_besselU_eq_eichlerMap {v : 𝔰.BesselIndex → A} [hJ : IsHerm
   set ς : A := TraceOne.element * star v ⬝ᵥ T.splitGram *ᵥ v
   have hx : x = (fun b ↦ r * j b.castSucc) ⊕ᵥ 0 := by
     simp [x, frameImage_one_mulVec, funext_iff, init, hj _ (le_last a)]
-  have hx_form : star x ᵥ* T.splitGram =
-      (0 ⊕ᵥ (0 ⊕ᵥ fun b ↦ star (r * j b.castSucc)) : 𝔰.BesselIndex → A) := by
-    simp [hx, funext_iff, splitGram, vecMul, dotProduct, Matrix.one_apply]
   -- `m (besselFrame c)` is the conjugate of the `e*_c`-coordinate of `v`. For `c ≤ b` either
   -- `a ≤ b`, and `j b = 0`, or `c < a`, and that coordinate is `0`.
-  have h_low (b c : Fin 𝔰.ϱ) (hcb : c ≤ b) : j b.castSucc = 0 ∨ v (inr (inr c)) = 0 := by
-    refine (le_or_gt a b.castSucc).imp (hj _) fun hb ↦ ?_
-    simpa [← hm, splitGram, vecMul, dotProduct, Matrix.one_apply] using hm_low c.castSucc (by grind)
+  have h_low (b c : Fin 𝔰.ϱ) (hcb : c ≤ b) : r * j b.castSucc = 0 ∨ v (inr (inr c)) = 0 := by
+    refine (le_or_gt a b.castSucc).imp (fun hb ↦ by simp [hj _ hb]) fun hb ↦ ?_
+    simpa [← hm] using hm_low c.castSucc ((Fin.castSucc_le_castSucc_iff.2 hcb).trans_lt hb)
   have hxx : star x ⬝ᵥ T.splitGram *ᵥ x = 0 := by
-    simp [hx, splitGram, mulVec, dotProduct]
+    simp [hx, ↓dotProduct_mulVec, dotProduct]
   have hvx : star v ⬝ᵥ T.splitGram *ᵥ x = 0 := by
     have h_term (b : Fin 𝔰.ϱ) : star (v (inr (inr b))) * (r * j b.castSucc) = 0 := by
       obtain h | h := h_low b b le_rfl <;> simp [h]
-    simp [hx, splitGram, mulVec, dotProduct, Matrix.one_apply, h_term]
+    simp [hx, ↓dotProduct_mulVec, dotProduct, h_term]
   have hς : ς + star ς = star v ⬝ᵥ T.splitGram *ᵥ v := by
     simp [ς, IsHermitian.star_dotProduct_mulVec_comm hJ.conjTranspose_eq, ← add_mul]
   obtain ⟨u, hu⟩ := exists_unitary_eq_eichlerMap hJ.conjTranspose_eq hxx hvx hς
-  refine ⟨u, ?_, ?_, hu⟩
-  · -- block by block, the entries on and below the diagonal are those of `1`, by `h_low`
-    suffices h_below : ∀ p q : 𝔰.BesselIndex, BesselIndex.level q ≤ BesselIndex.level p →
-        eichlerMap T.splitGram x v ς p q = (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex A) p q by
-      simpa [mem_besselU, hu] using h_below
-    simp [eichlerMap, hx, vecMulVec, BesselIndex.level, splitGram, vecMul, dotProduct,
-      Matrix.one_apply, sub_eq_zero]
-    -- each product left contains `j b` and `v (e*_c)` with `c ≤ b`, so one factor is zero
-    grind [star_zero]
-  · have h_entry (b : Fin 𝔰.ϱ) : u.val (𝔰.besselFrame b.castSucc) (𝔰.besselFrame b.succ) =
-        r * m (𝔰.besselFrame b.succ) * j b.castSucc := by
-      rw [hu, eichlerMap, hx_form, hx, hm]
-      -- `b.succ` is the index of `z` or of some `e_c`.
-      cases hb : b.succ using lastCases <;> simp [vecMulVec, Matrix.one_apply] <;> grind
-    simp only [simpleRootSum, h_entry]
-    simp [dotProduct, sum_univ_succ, mul_sum, init, mul_assoc]
+  refine ⟨u, eichlerMap_inl_zero_mem_besselU (hx ▸ hu) h_low, ?_, hu⟩
+  rw [simpleRootSum_eq_of_eq_eichlerMap_inl_zero (hx ▸ hu) hm]
+  simp [dotProduct, sum_univ_succ, mul_sum, init, mul_left_comm]
 
 end New
 
@@ -483,7 +522,7 @@ The global data `S` are translated into the terms of the abstract local theory o
 
 namespace New.Filling
 
-open Matrix Circle intGL Floors IsHermitianUnit
+open Circle intGL IsHermitianUnit
 
 variable {E : Type} [Field E] [CMType E] {𝔰 : Shape} (S : Filling E 𝔰) {F : Type} [CommRing F]
 
@@ -594,6 +633,7 @@ lemma forall_selfDualChar_mul_eq_one_iff (a : 𝔸f E) :
   simp [← IsScalarTower.algebraMap_apply]
   exact ⟨fun h ↦ by simpa using h 1, fun ha r ↦ mul_mem (coe_mem_Ô r) ha⟩
 
+/-- The self-dual character `S.selfDualChar` is trivial on `Ô E`. -/
 lemma selfDualChar_eq_one_of_mem (x : 𝔸f E) (hx : x ∈ Ô E) : S.selfDualChar x = 1 := by
   simpa using (S.forall_selfDualChar_mul_eq_one_iff x).2 hx 1
 
@@ -631,7 +671,7 @@ lemma reduction_eq_one_iff (k : S.latticeStabilizer) :
       simp only [intGL.map_eq_one, forall_comm (α := (Σ i : Fin 2, S.chosenPlaces i) × Bool)]
     _ ↔ _ := forall₂_congr fun a b ↦ by
       rw [← inv_ideleM_smul_mem_iff]
-      by_cases hab : a = b <;> simp [k', toMatrix, Units.smul_def]
+      by_cases a = b <;> simp [k', toMatrix, Units.smul_def]
 
 /-- The image `S.principalLevel` of the kernel of the reduction at the chosen places equals
 `unitaryLevel`: the isometries of the Gram matrix `(S.latticeMiddle (𝔸f E)).splitGram` that are
@@ -655,8 +695,7 @@ end New.Filling
 
 section UnipotentApproximation
 
-open NumberField Matrix Subgroup Fintype Set New Floors TraceOne Fact IsHermitianUnit FloorGroups
-  Function RingHom
+open NumberField Subgroup Fintype Set New TraceOne Fact IsHermitianUnit FloorGroups Function RingHom
 
 section Density
 
@@ -811,12 +850,14 @@ lemma eq_and_mem_classUnipotent_of_besselS [hS : S.IsAdmissible] {c d : S.Classe
     c = d ∧ γ ∈ S.classUnipotent c := by
   obtain ⟨u, hu, η, rfl⟩ : ∃ u ∈ besselU, ∃ η : U (1 : Matrix 𝔰.κ 𝔰.κ E),
       γ = u * toBesselH 𝔰 (S.N : E) η :=
-    exists_besselU_mul_toBesselH hγ_bes S.isUnit_natCast_N
+    exists_besselU_mul_toBesselH hγ_bes
   -- `h_c⁻¹ γ h_d` splits into a part in `besselU` and a part in `besselH`. The second part lies in
   -- `K(M)` too, and relates the representatives of `c` and `d` modulo `S.sourceLevel`.
   have h_split : S.translateByClassReps c d (u * toBesselH 𝔰 (S.N : E) η) =
       S.translateByClassReps c c u * S.inclHFin (c.out⁻¹ * stdEmbFin η * d.out) := by
-    simp [translateByClassReps, ratToFin_toBesselH, mul_assoc]
+    rw [translateByClassReps, translateByClassReps, classRep, classRep, S.ratToFin.map_mul,
+      ratToFin_toBesselH, S.inclHFin.map_mul, S.inclHFin.map_mul, S.inclHFin.map_inv]
+    group
   have h_level : c.out⁻¹ * stdEmbFin η * d.out ∈ S.sourceLevel := by
     rw [h_split, principalLevel_eq_unitaryLevel] at hγ_level
     exact hS.sourceLevel_eq.ge (S.principalLevel_eq_unitaryLevel.ge (mem_unitaryLevel_of_besselU_mul
@@ -844,7 +885,11 @@ lemma exists_rat_approx_unipotentChar_eq (c : S.Classes) {u : S.GFin}
     (besselS_le_normalizer_besselU (classRep_mem_besselS c) u).1 hu
   obtain ⟨u₀, hu₀, h_approx⟩ := exists_besselU_approx h_conj (S.classRep c)
   have h_level : u⁻¹ * S.translateByClassReps c c u₀ ∈ S.principalLevel := by
-    simpa [translateByClassReps, mul_assoc] using h_approx
+    have h_eq : (S.classRep c)⁻¹ * ((S.classRep c * u * (S.classRep c)⁻¹)⁻¹ * S.ratToFin u₀) *
+        S.classRep c = u⁻¹ * S.translateByClassReps c c u₀ := by
+      rw [translateByClassReps]
+      group
+    exact h_eq ▸ h_approx
   exact ⟨u₀, hu₀, h_level,
     unipotentChar_eq_of_mem_principalLevel hu (ratToFin_mem_besselU_iff.2 hu₀) c.out h_level⟩
 
@@ -872,8 +917,11 @@ lemma exists_besselS_mem_termsOver [hS : S.IsAdmissible] (c : S.Classes) {s : S.
   -- `h_c⁻¹ γ h_d` is `k` times an element of `S.principalLevel`, which reduces to `1`.
   have h_quotient : (k : S.GFin)⁻¹ * S.translateByClassReps c d γ =
       (S.inclHFin g)⁻¹ * (u⁻¹ * S.ratToFin x) * S.inclHFin g * (S.inclHFin a)⁻¹ := by
-    simp [eq_mul_inv_of_mul_eq h_split.symm, hg, γ, translateByClassReps, ratToFin_toBesselH η,
-      mul_assoc]
+    have hk_eq : (k : S.GFin) = (S.classRep c)⁻¹ * (u * S.inclHFin g) :=
+      eq_inv_mul_of_mul_eq h_split
+    rw [hk_eq, translateByClassReps, S.ratToFin.map_mul, ratToFin_toBesselH η, hg,
+      S.inclHFin.map_mul, S.inclHFin.map_mul, show S.inclHFin d.out = S.classRep d from rfl]
+    group
   refine ⟨d, γ, mem_besselS.2 ⟨x, hx, _, toBesselH_mem η, rfl⟩, ?_⟩
   rw [mem_termsOver_reduction_iff, h_quotient]
   exact mul_mem h_approx (inv_mem (hS.sourceLevel_eq.le a.property))

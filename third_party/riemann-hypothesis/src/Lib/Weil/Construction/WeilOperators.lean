@@ -2,6 +2,7 @@ module
 
 import Mathlib.Topology.Compactness.Paracompact
 import Mathlib.Topology.Sheaves.Presheaf
+import TauCeti.Algebra.Group.Pointwise.Set.Card
 public import Lib.Weil.Construction.HeisenbergModel
 import Lib.General.Analysis.HolomorphicIntegrals
 import Lib.General.Measure.HaarNormalisation
@@ -64,7 +65,8 @@ Below, `B` is an action of `G` on `W` with multiplier `Δ` and cocycle `c`
 
 * `New.Heisenberg.IsVacuum.weilOp`: the operator v ↦ Δ(g) ∫ v(y) ρ(gy) vac dμ(y).
 * `New.Heisenberg.IsVacuum.integrated_moveBy_vacElem_eq_smul`: a nonzero overlap with the vacuum
-  determines a unitary intertwining operator.
+  determines an intertwining operator that has the vacuum in its image and preserves its pairings
+  with the vacuum.
 * `New.Heisenberg.IsVacuum.cocycleRadical`: the elements s with c(g, s) = 1 for all g, a subgroup.
 -/
 
@@ -120,16 +122,16 @@ lemma modelInner_vacElem : he.modelInner vacElem v = v 0 := by
 
 /-- Let `B` be a multiplier action of `G` on the vacuum datum (`H`, `μ`, `e`), let `g : G`, and on
 the model space of `e` let ρ(y) = `heisenbergOp y` and vac = `vacElem`. If `T` is a bounded
-surjective operator on the model that preserves `modelInner` and satisfies T ρ(y) = ρ(g • y) T, then
-for every model vector `v`, ∫ v(y) ρ(g • y) vac dμ(y) = conj((T vac)(0)) · T v. So the overlap ⟨vac,
-T vac⟩ = (T vac)(0) determines `T` when it is not zero. -/
+operator that intertwines the Heisenberg actions, has a preimage of `vac`, and preserves
+`modelInner vac w` for every `w`, then ∫ v(y) ρ(g • y) vac dμ(y) = conj((T vac)(0)) · T v.
+The overlap ⟨vac, T vac⟩ = (T vac)(0) determines `T` when it is not zero. -/
 lemma integrated_moveBy_vacElem_eq_smul (T : Model H →L[ℂ] Model H)
-    (hT_surj : Function.Surjective T)
-    (hT_inner : ∀ v w : Model H, modelInner (T v) (T w) = modelInner v w)
+    (hT_vac : ∃ u : Model H, T u = vacElem)
+    (hT_inner : ∀ w : Model H, modelInner (T vacElem) (T w) = modelInner vacElem w)
     (hT_heis : ∀ (y : W) (w : Model H), T (heisenbergOp y w) = heisenbergOp (g • y) (T w)) :
     (heisenbergRep.moveBy B g).integrated v vacElem = starRingEnd ℂ (T vacElem 0) • T v := by
   -- Apply `T` to `integrated_eq_smul` for the vector `u` with `T u = vac`.
-  obtain ⟨u, hu⟩ : ∃ u : Model H, T u = vacElem := hT_surj vacElem
+  obtain ⟨u, hu⟩ := hT_vac
   have h_overlap : u 0 = starRingEnd ℂ (T vacElem 0) := by
     calc u 0 = modelInner vacElem u := (modelInner_vacElem u).symm
       _ = modelInner (T vacElem) vacElem := by rw [← hT_inner, hu]
@@ -139,21 +141,10 @@ lemma integrated_moveBy_vacElem_eq_smul (T : Model H →L[ℂ] Model H)
     _ = T (heisenbergRep.integrated v u) := (map_integrated heisenbergRep T v u hT_heis).symm
     _ = starRingEnd ℂ (T vacElem 0) • T v := by rw [integrated_eq_smul, map_smul, h_overlap]
 
-/-- The cocycle relation: the product of the Weil operators of (gh)⁻¹, g and h, in this order, is
-the scalar c(g, h). -/
-lemma weilOp_inv_mul_weilOp_mul_weilOp : weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h = c g h •
-  1 := by
-  have h_move (k : G) (y : W) :
-      weilOp B k * heisenbergOp y = heisenbergOp (k • y) * weilOp B k := by
-    ext1 v
-    simp [weilOp]
-  -- The product moves `ρ(y)` to `ρ((g * h)⁻¹ • g • h • y) = ρ(y)`, so by Schur's lemma it is a
-  -- scalar: the value at `0` of the image of the vacuum.
-  have h_commute (y : W) :
-      Commute (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) (heisenbergOp y) := by
-    rw [commute_iff_eq, mul_assoc, h_move, ← mul_assoc, mul_assoc _ (weilOp B g), h_move,
-      ← mul_assoc, h_move, ← mul_smul g h, inv_smul_smul]
-    simp only [mul_assoc]
+/-- The value at `0` of `(weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem` is the cocycle
+scalar `c g h`. -/
+private lemma weilOp_inv_mul_weilOp_mul_weilOp_vacElem_zero :
+    (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem 0 = c g h := by
   -- Write `P k w` for the operator `∫ w y • ρ (k • y)`. By `integrated_moveBy_integrated` the three
   -- integrals rearrange into the double integral that defines the cocycle `c g h`.
   let P (k : G) : Model H →L[ℂ] Model H →L[ℂ] Model H := (heisenbergRep.moveBy B k).integrated
@@ -172,20 +163,36 @@ lemma weilOp_inv_mul_weilOp_mul_weilOp : weilOp B (g * h)⁻¹ * weilOp B g * we
       ∫ x : W, ∫ y : W, e (h • x) * e ((g * h) • y) * H.β x y * e (x + y) ∂μ ∂μ := by
     rw [hP_apply]
     simp only [inv_inv, vacElem_apply, heisenbergOp_apply, beta_zero_right, one_mul, zero_sub,
-      h_inner,
-      mul_assoc, integral_const_mul]
-  have h_scalar : (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem 0 = c g h := by
-    calc (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem 0
-      _ = B.Δ g * B.Δ h * B.Δ (g * h)⁻¹ *
-            P (g * h)⁻¹ (P g (P h vacElem vacElem) vacElem) vacElem 0 := by
-        simp only [weilOp, P, mul_def, comp_apply, _root_.smul_apply, flip_apply,
-          map_smul, smul_apply]
-        ring
-      _ = B.Δ g * B.Δ h * B.Δ (g * h)⁻¹ *
-            P 1 vacElem (P h⁻¹ vacElem (P (g * h)⁻¹ vacElem vacElem)) 0 := by
-        rw [hP_comp g h, hP_comp, hP_comp, inv_mul_cancel, mul_inv_rev, inv_mul_cancel_right]
-      _ = c g h := by
-        rw [hP_one, smul_apply, vacElem_apply, he.apply_zero, mul_one, h_value, B.cocycle]
+      h_inner, mul_assoc, integral_const_mul]
+  calc (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem 0
+    _ = B.Δ g * B.Δ h * B.Δ (g * h)⁻¹ *
+          P (g * h)⁻¹ (P g (P h vacElem vacElem) vacElem) vacElem 0 := by
+      simp only [weilOp, P, mul_def, comp_apply, _root_.smul_apply, flip_apply,
+        map_smul, smul_apply]
+      ring
+    _ = B.Δ g * B.Δ h * B.Δ (g * h)⁻¹ *
+          P 1 vacElem (P h⁻¹ vacElem (P (g * h)⁻¹ vacElem vacElem)) 0 := by
+      rw [hP_comp g h, hP_comp, hP_comp, inv_mul_cancel, mul_inv_rev, inv_mul_cancel_right]
+    _ = c g h := by
+      rw [hP_one, smul_apply, vacElem_apply, he.apply_zero, mul_one, h_value, B.cocycle]
+
+/-- The cocycle relation: the product of the Weil operators of (gh)⁻¹, g and h, in this order, is
+the scalar c(g, h). -/
+lemma weilOp_inv_mul_weilOp_mul_weilOp : weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h = c g h •
+  1 := by
+  have h_move (k : G) (y : W) :
+      weilOp B k * heisenbergOp y = heisenbergOp (k • y) * weilOp B k := by
+    ext1 v
+    simp [weilOp]
+  -- The product moves `ρ(y)` to `ρ((g * h)⁻¹ • g • h • y) = ρ(y)`, so by Schur's lemma it is a
+  -- scalar: the value at `0` of the image of the vacuum.
+  have h_commute (y : W) :
+      Commute (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) (heisenbergOp y) := by
+    rw [commute_iff_eq, mul_assoc, h_move, ← mul_assoc, mul_assoc _ (weilOp B g), h_move,
+      ← mul_assoc, h_move, ← mul_smul g h, inv_smul_smul]
+    simp only [mul_assoc]
+  have h_scalar : (weilOp B (g * h)⁻¹ * weilOp B g * weilOp B h) vacElem 0 = c g h :=
+    weilOp_inv_mul_weilOp_mul_weilOp_vacElem_zero B g h
   rw [eq_smul_one_of_commute _ h_commute, h_scalar]
 
 omit [μ.IsAddHaarMeasure] in
@@ -197,6 +204,7 @@ lemma norm_integrated_flip_le (R : H.Rep (Model H)) : ‖R.integrated.flip v‖ 
   · rw [one_mul]
   · exact zero_le_one
 
+/-- The Weil representation operator associated to the identity element is the identity. -/
 lemma weilOp_one : weilOp B 1 = 1 := by
   refine hom_ext fun y ↦ ?_
   simp [weilOp, he.apply_zero, MultiplierAction.Δ_one]
@@ -313,9 +321,8 @@ lemma conj_delta_mul_weilRep_vacElem : starRingEnd ℂ (A.Δ g) * weilRep A g va
   have h_eq : weilRep A g vacElem =
       A.Δ g • (starRingEnd ℂ (weilRep A g vacElem 0) • weilRep A g vacElem) :=
     congrArg (A.Δ g • ·) <| integrated_moveBy_vacElem_eq_smul A g vacElem (weilRep A g)
-      (fun v ↦ ⟨weilRep A g⁻¹ v, by
-        rw [rep_apply_apply, mul_inv_cancel, map_one, one_apply_eq_self]⟩)
-      (modelInner_weilRep A g) (weilRep_heisenbergOp A g)
+      ⟨weilRep A g⁻¹ vacElem, by rw [rep_apply_apply, mul_inv_cancel, map_one, one_apply_eq_self]⟩
+      (modelInner_weilRep A g vacElem) (weilRep_heisenbergOp A g)
   simpa [modelInner_weilRep, modelInner_vacElem, vacElem_apply, he.apply_zero] using
     congrArg (fun v ↦ starRingEnd ℂ (modelInner (weilRep A g vacElem) v)) h_eq.symm
 
@@ -399,6 +406,95 @@ variable (R : Rep H X) [IsVacuum H₁ μ₁ e₁] [IsVacuum H₂ μ₂ e₂]
 
 /-! ### Wiener's bound -/
 
+/-- For a bounded linear map `T : Model H →L[ℂ] X`, vectors `u, v₀ : Model H`, and `x, y : W`,
+`‖u (-x)‖ₑ * ‖T (heisenbergOp y v₀)‖ₑ ≤ ∫⁻ z, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + (y + x)) u)‖ₑ ∂μ`. -/
+private lemma IsVacuum.enorm_mul_enorm_heisenbergOp_le (T : Model H →L[ℂ] X) (u v₀ : Model H)
+    (x y : W) :
+    ‖u (-x)‖ₑ * ‖T (heisenbergOp y v₀)‖ₑ ≤
+      ∫⁻ z : W, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + (y + x)) u)‖ₑ ∂μ := by
+  -- By `integrated_eq_smul`, `∫ v₀ z • heisenbergOp(z) heisenbergOp(x) u dz` is `v₀` times the
+  -- value of `heisenbergOp(x) u` at `0`, which has norm `‖u (-x)‖`; apply `T ∘ heisenbergOp(y)`.
+  have h_bound :
+      ‖(T ∘L heisenbergOp y) (heisenbergRep.integrated v₀ (heisenbergOp x u))‖ₑ ≤
+        ∫⁻ z : W,
+          ‖v₀ z • (T ∘L heisenbergOp y) (heisenbergOp z (heisenbergOp x u))‖ₑ ∂μ := by
+    rw [heisenbergRep.map_integrated_eq_integral (T ∘L heisenbergOp y)]
+    exact eNorm_integral_le_lintegral_eNorm _
+  simpa [norm_smul, ← ofReal_norm, add_left_comm, mul, norm_eq_one] using h_bound
+
+omit [CompleteSpace X] in
+/-- If `‖T (heisenbergOp (z + κ s) u)‖ₑ = ‖g (t z + s)‖ₑ` with `∫⁻ s, ‖g s‖ₑ ∂μ₁ = M`, then
+`∫⁻ s, ∫⁻ z, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ ∂μ₁ = M * ‖v₀‖ₑ`. -/
+private lemma IsVacuum.lintegral_lintegral_enorm_heisenbergOp [LocallyCompactSpace W]
+    [LocallyCompactSpace W₁] (T : Model H →L[ℂ] X) {u : Model H} (κ : W₁ →ₜ+ W) {g : W₁ → X}
+    (t : W → W₁)
+    (h_enorm_eq : ∀ (z : W) (s : W₁), ‖T (heisenbergOp (z + κ s) u)‖ₑ = ‖g (t z + s)‖ₑ)
+    {M : NNReal} (hM : ∫⁻ s : W₁, ‖g s‖ₑ ∂μ₁ = M) (v₀ : Model H) :
+    ∫⁻ s : W₁, ∫⁻ z : W, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ ∂μ₁ = M * ‖v₀‖ₑ := by
+  -- The norm of a model vector is its `L¹` norm.
+  have h_norm_toL1 : ‖Integrable.toL1 (v₀ : W → ℂ) v₀.integrable‖ₑ = ‖v₀‖ₑ := rfl
+  -- For fixed `z` the integral over `s` is that of a translate of `g`.
+  have h_inner (z : W) :
+      ∫⁻ s : W₁, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ₁ = M * ‖v₀ z‖ₑ := by
+    simp_rw [h_enorm_eq]
+    rw [lintegral_const_mul' _ _ eNorm_ne_top, lintegral_add_left_eq_self (‖g ·‖ₑ), hM, mul_comm]
+  calc ∫⁻ s : W₁, ∫⁻ z : W, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ ∂μ₁
+    _ = ∫⁻ z : W, ∫⁻ s : W₁, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ₁ ∂μ :=
+      (lintegral_lintegral_swap (by fun_prop)).symm
+    _ = M * ∫⁻ z : W, ‖v₀ z‖ₑ ∂μ := by
+      simp_rw [h_inner]
+      exact lintegral_const_mul' _ _ coe_ne_top
+    _ = M * ‖v₀‖ₑ := by rw [← h_norm_toL1, Integrable.eNorm_toL1]
+
+open scoped Pointwise in
+/-- For a Heisenberg group `H` on `W` (with Haar measure `μ`) with vacuum `e`, a complex Banach
+space `X`, a bounded linear map `T : Model H →L[ℂ] X` on its model space, a locally compact
+Hausdorff topological group `W₁` (with Haar measure `μ₁`), and a continuous homomorphism
+`κ : W₁ →ₜ+ W`, suppose `u : Model H`, `g : W₁ → X` with `∫⁻ s, ‖g s‖ₑ ∂μ₁ = M`, and
+`t : W → W₁` satisfy `‖T (heisenbergOp (z + κ s) u)‖ₑ = ‖g (t z + s)‖ₑ` for all `z : W` and
+`s : W₁`. Let `K ⊆ W₁` be compact, `B ⊆ W₁` contain `-a + b` for all `a, b ∈ K`, and `r : ℕ`
+satisfy `1 < r * ∫⁻ s in K, ‖u (-κ s)‖ₑ ∂μ₁`. If an additive group homomorphism `φ : I →+ W₁`
+satisfies `(φ ⁻¹' B).encard = N` for some `N : ℕ`, then for every `v₀ : Model H`,
+`∑' i : I, ‖T (heisenbergOp (κ (φ i)) v₀)‖ₑ ≤ N * (r * M) * ‖v₀‖ₑ`. -/
+private lemma IsVacuum.tsum_enorm_heisenbergOp_le [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+    [T2Space W₁] (T : Model H →L[ℂ] X) {u : Model H} (κ : W₁ →ₜ+ W) {g : W₁ → X} (t : W → W₁)
+    (h_enorm_eq : ∀ (z : W) (s : W₁), ‖T (heisenbergOp (z + κ s) u)‖ₑ = ‖g (t z + s)‖ₑ)
+    {K B : Set W₁} (hK : IsCompact K) (mem_B : ∀ a ∈ K, ∀ b ∈ K, -a + b ∈ B)
+    {r : ℕ} (hr : 1 < r * ∫⁻ s in K, ‖u (-κ s)‖ₑ ∂μ₁)
+    {M : NNReal} (hM : ∫⁻ s : W₁, ‖g s‖ₑ ∂μ₁ = M)
+    {I : Type*} [AddGroup I] (φ : I →+ W₁) (v₀ : Model H) {N : ℕ}
+    (hN : (φ ⁻¹' B).encard = N) :
+    ∑' i : I, ‖T (heisenbergOp (κ (φ i)) v₀)‖ₑ ≤ N * (r * M) * ‖v₀‖ₑ := by
+  -- Put `G s = ∫ ‖v₀ z‖ ‖T heisenbergOp(z + κ s) u‖ dz`, so that `∫ G = M ‖v₀‖`. The value at `y`
+  -- is bounded by a multiple of the integral of `G` over `y + K`, and a point lies in at most
+  -- `N = #φ⁻¹(B)` of the translates `φ i + K`.
+  have h_sub : -K + K ⊆ B :=
+    Set.add_subset_iff.2 fun a ha b hb ↦ neg_neg a ▸ mem_B (-a) (Set.mem_neg.1 ha) b hb
+  have h_encard_le (y : W₁) : {i : I | y ∈ (· - φ i) ⁻¹' K}.encard ≤ N :=
+    (Set.encard_setOf_sub_mem_le φ K y).trans
+      (hN ▸ Set.encard_le_encard (Set.preimage_mono h_sub))
+  let G (s : W₁) : ℝ≥0∞ := ∫⁻ z : W, ‖v₀ z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ
+  have G_int : ∫⁻ s : W₁, G s ∂μ₁ = M * ‖v₀‖ₑ :=
+    lintegral_lintegral_enorm_heisenbergOp T κ t h_enorm_eq hM v₀
+  -- Multiply `enorm_mul_enorm_heisenbergOp_le` by `r`, integrate over `s ∈ K` and use `hr`.
+  have h_enorm_le_setLIntegral (i : I) :
+      ‖T (heisenbergOp (κ (φ i)) v₀)‖ₑ ≤ r * ∫⁻ s in (· - φ i) ⁻¹' K, G s ∂μ₁ := by
+    grw [← (measurePreserving_add_left μ₁ (φ i)).setLIntegral_comp_preimage_emb
+      (measurableEmbedding_addLeft (φ i)), ← one_mul ‖T (heisenbergOp (κ (φ i)) v₀)‖ₑ, hr,
+      mul_assoc, lintegral_mul_const_le]
+    gcongr
+    · simp [preimage]
+    · simpa only [G, map_add] using enorm_mul_enorm_heisenbergOp_le T u v₀ (κ _) (κ (φ i))
+  calc ∑' i : I, ‖T (heisenbergOp (κ (φ i)) v₀)‖ₑ
+    _ ≤ ∑' i : I, r * ∫⁻ s in (· - φ i) ⁻¹' K, G s ∂μ₁ :=
+        tsum_le_tsum h_enorm_le_setLIntegral
+    _ = r * ∫⁻ s : W₁, G s ∂.sum fun i : I ↦ μ₁.restrict ((· - φ i) ⁻¹' K) := by
+      rw [lintegral_sum_measure, ENNReal.tsum_mul_left]
+    _ ≤ r * ∫⁻ s : W₁, G s ∂N • μ₁ := by
+      grw [sum_restrict_le (fun i ↦ measurable_sub_const (φ i) hK.measurableSet) h_encard_le,
+        μ₁.restrict_le_self]
+    _ = N * (r * M) * ‖v₀‖ₑ := by simp [G_int, mul_assoc, mul_left_comm]
+
 /-- Wiener's bound. Let `T` be a bounded map from the model space of the vacuum `e` to a space `X`,
 and let `W` act on the model space by `ρ = heisenbergOp`. Assume that a vector `u` has `u 0 ≠ 0`,
 that `W₁` is Hausdorff, that `κ : W₁ → W` is a continuous homomorphism, and that
@@ -415,9 +511,8 @@ lemma IsVacuum.wiener_bound [LocallyCompactSpace W] [LocallyCompactSpace W₁]
       IsCompact B ∧
       ∃ M : NNReal, ∀ {I : Type*} [AddGroup I] (φ : I →+ W₁) (v : Model H),
         ∑' i : I, ‖T (heisenbergOp (κ (φ i)) v)‖ₑ ≤ (φ ⁻¹' B).encard * M * ‖v‖ₑ := by
-  -- Put `G s = ∫ ‖v z‖ ‖T heisenbergOp(z + κ s) u‖ dz`, so that `∫ G = ‖g‖ ‖v‖`. The value at `x`
-  -- is bounded by a multiple of the integral of `G` over `x + K`, `K` a compact neighbourhood of
-  -- `0`, and a point lies in at most `#φ⁻¹(B)` of the translates `φ i + K`, where `B = -K + K`.
+  -- Choose a compact neighbourhood `K` of `0`, put `B = -K + K`, choose `r` and `M`, and apply
+  -- `tsum_enorm_heisenbergOp_le` when `φ ⁻¹' B` is finite.
   obtain ⟨K, hK, hK₀⟩ : ∃ K : Set W₁, IsCompact K ∧ K ∈ nhds 0 := exists_compact_mem_nhds 0
   obtain ⟨B, hB, mem_B⟩ : ∃ B : Set W₁, IsCompact B ∧ ∀ a ∈ K, ∀ b ∈ K, -a + b ∈ B :=
     ⟨_, hK.neg.add hK, fun a ha b hb ↦ add_mem_add (neg_mem_neg.mpr ha) hb⟩
@@ -435,60 +530,9 @@ lemma IsVacuum.wiener_bound [LocallyCompactSpace W] [LocallyCompactSpace W₁]
   obtain hN | ⟨N, hN⟩ : (φ ⁻¹' B).encard = ⊤ ∨ ∃ N : ℕ, (φ ⁻¹' B).encard = N := by
     cases (φ ⁻¹' B).encard <;> simp
   · by_cases hv : v = 0 <;> simp [hN, hv]
-  -- If `y` lies in the translates of `K` by `φ i` and `φ i₀`, then `φ (i - i₀)` lies in `B`.
-  have h_encard_le (y : W₁) : {i : I | y ∈ (· - φ i) ⁻¹' K}.encard ≤ N := by
-    obtain h_empty | ⟨i₀, hi₀⟩ := {i : I | y ∈ (· - φ i) ⁻¹' K}.eq_empty_or_nonempty
-    · rw [h_empty, encard_empty]
-      exact zero_le
-    · have h_mem (i : I) (hi : y - φ i ∈ K) : φ (i - i₀) ∈ B := by
-        simpa using mem_B (y - φ i) hi (y - φ i₀) hi₀
-      rw [← hN]
-      exact encard_le_encard_of_injOn (f := (· - i₀)) h_mem sub_left_injective.injOn
-  let G (s : W₁) : ℝ≥0∞ := ∫⁻ z : W, ‖v z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ
-  have G_int : ∫⁻ s : W₁, G s ∂μ₁ = M * ‖v‖ₑ := by
-    -- The norm of a model vector is its `L¹` norm.
-    have h_norm_toL1 : ‖Integrable.toL1 (v : W → ℂ) v.integrable‖ₑ = ‖v‖ₑ := rfl
-    -- For fixed `z` the integral over `s` is that of a translate of `g`.
-    have h_inner (z : W) :
-        ∫⁻ s : W₁, ‖v z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ₁ = M * ‖v z‖ₑ := by
-      simp_rw [h_enorm_eq]
-      rw [lintegral_const_mul' _ _ eNorm_ne_top, lintegral_add_left_eq_self (‖g ·‖ₑ), hM, mul_comm]
-    calc ∫⁻ s : W₁, G s ∂μ₁
-      _ = ∫⁻ z : W, ∫⁻ s : W₁, ‖v z‖ₑ * ‖T (heisenbergOp (z + κ s) u)‖ₑ ∂μ₁ ∂μ :=
-        (lintegral_lintegral_swap (by fun_prop)).symm
-      _ = M * ∫⁻ z : W, ‖v z‖ₑ ∂μ := by
-        simp_rw [h_inner]
-        exact lintegral_const_mul' _ _ coe_ne_top
-      _ = M * ‖v‖ₑ := by rw [← h_norm_toL1, Integrable.eNorm_toL1]
-  -- By `integrated_eq_smul`, `∫ v z • heisenbergOp(z) heisenbergOp(κ s) u dz` is `v` times the
-  -- value of `heisenbergOp(κ s) u` at `0`, which has norm `‖u (-κ s)‖`; apply
-  -- `T ∘ heisenbergOp(κ x)`.
-  have G_ge (x s : W₁) : ‖u (-κ s)‖ₑ * ‖T (heisenbergOp (κ x) v)‖ₑ ≤ G (x + s) := by
-    have h_bound :
-        ‖(T ∘L heisenbergOp (κ x)) (heisenbergRep.integrated v (heisenbergOp (κ s) u))‖ₑ ≤
-          ∫⁻ z : W,
-            ‖v z • (T ∘L heisenbergOp (κ x)) (heisenbergOp z (heisenbergOp (κ s) u))‖ₑ ∂μ := by
-      rw [heisenbergRep.map_integrated_eq_integral (T ∘L heisenbergOp (κ x))]
-      exact eNorm_integral_le_lintegral_eNorm _
-    simpa [G, norm_smul, ← ofReal_norm, add_left_comm, mul, norm_eq_one] using h_bound
-  -- Multiply `G_ge` by `r`, integrate over `s ∈ K` and use `hr`.
-  have h_enorm_le_setLIntegral (i : I) :
-      ‖T (heisenbergOp (κ (φ i)) v)‖ₑ ≤ r * ∫⁻ s in (· - φ i) ⁻¹' K, G s ∂μ₁ := by
-    grw [← (measurePreserving_add_left μ₁ (φ i)).setLIntegral_comp_preimage_emb
-      (measurableEmbedding_addLeft (φ i)), ← one_mul ‖T (heisenbergOp (κ (φ i)) v)‖ₑ, hr, mul_assoc,
-      lintegral_mul_const_le]
-    gcongr
-    · simp [preimage]
-    · exact G_ge (φ i) _
   calc ∑' i : I, ‖T (heisenbergOp (κ (φ i)) v)‖ₑ
-    _ ≤ ∑' i : I, r * ∫⁻ s in (· - φ i) ⁻¹' K, G s ∂μ₁ :=
-        tsum_le_tsum h_enorm_le_setLIntegral
-    _ = r * ∫⁻ s : W₁, G s ∂.sum fun i : I ↦ μ₁.restrict ((· - φ i) ⁻¹' K) := by
-      rw [lintegral_sum_measure, ENNReal.tsum_mul_left]
-    _ ≤ r * ∫⁻ s : W₁, G s ∂N • μ₁ := by
-      grw [sum_restrict_le (fun i ↦ measurable_sub_const (φ i) hK.measurableSet) h_encard_le,
-        μ₁.restrict_le_self]
-    _ = N * (r * M) * ‖v‖ₑ := by simp [G_int, mul_assoc, mul_left_comm]
+    _ ≤ N * (r * M) * ‖v‖ₑ :=
+      he.tsum_enorm_heisenbergOp_le T κ t h_enorm_eq hK mem_B hr hM φ v hN
     _ ≤ (φ ⁻¹' B).encard * (r * M + 1 : NNReal) * ‖v‖ₑ := by
       simp [hN, mul_le_mul_left, mul_le_mul_right]
 
@@ -512,18 +556,20 @@ def Rep.right : H₂.Rep X where
   norm_map := by simp [norm_map]
   cont := by fun_prop
 
+namespace OrthogonalSum
+
 /-- The tensor product of model vectors, a bounded bilinear map
 `Model H₁ →L[ℂ] Model H₂ →L[ℂ] Model H`. With `φ = S.equiv`, it sends `v`, `w` to the iterated
 integral `∫ v(y₁) ρ(φ(y₁, 0)) (∫ w(y₂) ρ(φ(0, y₂)) e dμ₂) dμ₁`, where `ρ` acts on the model space of
 `e`. As a function it is `φ(x₁, x₂) ↦ v x₁ * w x₂`, see
 `New.Heisenberg.OrthogonalSum.tmul_apply`. -/
-noncomputable def OrthogonalSum.tmul : Model H₁ →L[ℂ] Model H₂ →L[ℂ] Model H :=
+noncomputable def tmul : Model H₁ →L[ℂ] Model H₂ →L[ℂ] Model H :=
   ((heisenbergRep.left S).integrated.flip ∘L (heisenbergRep.right S).integrated.flip vacElem).flip
 
 /-- Let `S` split `H` along `S.equiv : W₁ × W₂ ≃ W`, with `e` the product of the vacua `e₁` (for
 `μ₁`) and `e₂` (for `μ₂`). Then `e` is a vacuum for `H` and the image of `μ₁ × μ₂` under
 `S.equiv`. -/
-lemma OrthogonalSum.isVacuum [LocallyCompactSpace W₁] [LocallyCompactSpace W₂] :
+lemma isVacuum [LocallyCompactSpace W₁] [LocallyCompactSpace W₂] :
     H.IsVacuum ((μ₁.prod μ₂).map S.equiv) e := by
   -- Read through `S.equiv`, `e` is the product of the two vacua, and each property holds
   -- factorwise.
@@ -543,21 +589,21 @@ lemma OrthogonalSum.isVacuum [LocallyCompactSpace W₁] [LocallyCompactSpace W�
     simpa [Function.comp_def, vac_equiv] using h₁.integrable.mul_prod h₂.integrable
 
 /-- A vacuum fixes the normalisation of the Haar measure, so `S.equiv` carries `μ₁ × μ₂` to `μ`. -/
-lemma OrthogonalSum.measurePreserving_equiv [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+lemma measurePreserving_equiv [LocallyCompactSpace W] [LocallyCompactSpace W₁]
     [LocallyCompactSpace W₂] : MeasurePreserving S.equiv (μ₁.prod μ₂) μ where
   measurable := by fun_prop
   map_eq :=
     addHaar_eq_of_integral_eq_one he.integral_norm_sq_eq_one S.isVacuum.integral_norm_sq_eq_one
 
 omit [CompleteSpace X] in
-lemma OrthogonalSum.integral_eq_integral_prod [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+lemma integral_eq_integral_prod [LocallyCompactSpace W] [LocallyCompactSpace W₁]
     [LocallyCompactSpace W₂] (f : W → X) :
     ∫ x : W, f x ∂μ = ∫ x : W₁ × W₂, f (S.equiv x) ∂μ₁.prod μ₂ := by
   rw [← S.measurePreserving_equiv.map_eq]
   exact S.equiv.isClosedEmbedding.integral_map f
 
 /-- Integrate a product of functions on the two factors of an orthogonal sum. -/
-private lemma OrthogonalSum.integral_eq_mul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+private lemma integral_eq_mul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
     [LocallyCompactSpace W₂] (F : W → ℂ) (f₁ : W₁ → ℂ) (f₂ : W₂ → ℂ)
     (h : ∀ x : W₁ × W₂, F (S.equiv x) = f₁ x.1 * f₂ x.2) :
     ∫ x, F x ∂μ = (∫ a, f₁ a ∂μ₁) * ∫ b, f₂ b ∂μ₂ := by
@@ -572,7 +618,7 @@ and e₂, the integrable functions reproduced by e₁ and e₂. Read through φ,
 `S.tmul v w` is the function (x₁, x₂) ↦ v x₁ * w x₂, so its value at x is
 v((φ⁻¹x).1) · w((φ⁻¹x).2). -/
 @[local simp]
-lemma OrthogonalSum.tmul_apply : S.tmul v w x = v (S.equiv.symm x).1 * w (S.equiv.symm x).2 := by
+lemma tmul_apply : S.tmul v w x = v (S.equiv.symm x).1 * w (S.equiv.symm x).2 := by
   obtain ⟨⟨a, b⟩, rfl⟩ := S.equiv.surjective x
   -- The translate of the vacuum by `S.equiv (y₁, y₂)` is the product of the two reproducing
   -- kernels, so the double integral that defines `S.tmul` reproduces `v` at `a` and `w` at `b`.
@@ -601,7 +647,7 @@ open scoped ComplexConjugate in
 which β and e are the products β₁β₂ and e₁e₂. The tensor product `S.tmul` of model vectors (elements
 of the reproducing spaces of e₁ and e₂) is multiplicative for the inner products ⟨v, w⟩ = ∫ conj(v)
 w dμ: `⟨v ⊗ w, v' ⊗ w'⟩ = ⟨v, v'⟩ ⟨w, w'⟩`. -/
-lemma OrthogonalSum.modelInner_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+lemma modelInner_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
     [LocallyCompactSpace W₂] (v v' : Model H₁) (w w' : Model H₂) :
     modelInner (S.tmul v w) (S.tmul v' w') = modelInner v v' * modelInner w w' := by
   -- Read through `S.equiv`, the integrand on `W₁ × W₂` is a function of the first coordinate
@@ -616,7 +662,7 @@ lemma OrthogonalSum.modelInner_tmul [LocallyCompactSpace W] [LocallyCompactSpace
 `W₁ × W₂` by `S.equiv`, and let `A`, `A₁`, `A₂` be actions with cocycle 1 of groups `G`, `G₁`,
 `G₂` on `W`, `W₁`, `W₂`. If `g` acts as `(g₁, g₂)` and its multiplier is the product of theirs,
 then the Weil operator of `g` is the tensor product of those of `g₁` and `g₂`. -/
-lemma OrthogonalSum.weilRep_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
+lemma weilRep_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
     [LocallyCompactSpace W₂] {G G₁ G₂ : Type*} [Group G] [TopologicalSpace G]
     [DistribMulAction G W] [ContinuousSMul G W] [Group G₁] [TopologicalSpace G₁]
     [DistribMulAction G₁ W₁] [ContinuousSMul G₁ W₁] [Group G₂] [TopologicalSpace G₂]
@@ -639,6 +685,8 @@ lemma OrthogonalSum.weilRep_tmul [LocallyCompactSpace W] [LocallyCompactSpace W�
     S.equiv.symm_apply_apply, Prod.mk_sub_mk]
   ring
 
+end OrthogonalSum
+
 /-- Integrating `v ⊗ w` against `R` is integrating `w` against the restriction `R.right S` of `R` to
 `W₂`, then `v` against its restriction `R.left S` to `W₁`. -/
 lemma Rep.integrated_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
@@ -652,26 +700,28 @@ lemma Rep.integrated_tmul [LocallyCompactSpace W] [LocallyCompactSpace W₁]
   simp_rw [map_integrated_eq_integral, ← integral_smul, smul_smul]
   simp [mul, OrthogonalSum.beta_equiv, ← map_add]
 
+namespace OrthogonalSum
+
 omit [μ₁.IsAddHaarMeasure] [μ₂.IsAddHaarMeasure] in
 /-- Let `S` be an orthogonal sum: an isomorphism φ : W₁ × W₂ ≃ W of topological groups under which
 β = β₁β₂ and e = e₁e₂. Then the tensor product `S.tmul`, which sends `v`, `w` to the function φ(x₁,
 x₂) ↦ v(x₁) w(x₂) in `Model H`, takes the pair of vacua `vacElem` (e₁ and e₂) to the vacuum
 `vacElem` (e). -/
-lemma OrthogonalSum.tmul_vacElem : S.tmul vacElem vacElem = vacElem := by
-  simp [← S.vac_equiv, IsVacuum.ext_iff]
+lemma tmul_vacElem : S.tmul vacElem vacElem = vacElem := by
+  simp [tmul_apply, ← S.vac_equiv, IsVacuum.ext_iff]
 
 /-- Let `S` be an orthogonal sum φ : W₁ × W₂ ≃ W, under which β = β₁β₂ and e = e₁e₂, and let
 v ⊗ w = `S.tmul v w` be the model vector φ(x₁, x₂) ↦ v(x₁) w(x₂). Then ρ(x) of `v ⊗ w` is ρ₁(x₁)
 v ⊗ ρ₂(x₂) w, where (x₁, x₂) = `S.equiv.symm x` and ρ(x) is `heisenbergOp x`, v ↦ (z ↦ β(x,z)
 v(z − x)). -/
-lemma OrthogonalSum.heisenbergOp_tmul :
+lemma heisenbergOp_tmul :
     IsVacuum.heisenbergOp x (S.tmul v w) =
       S.tmul (IsVacuum.heisenbergOp (S.equiv.symm x).1 v)
         (IsVacuum.heisenbergOp (S.equiv.symm x).2 w) := by
-  simp [map_sub, mul_mul_mul_comm, ← S.beta_equiv, IsVacuum.ext_iff]
+  simp [tmul_apply, map_sub, mul_mul_mul_comm, ← S.beta_equiv, IsVacuum.ext_iff]
 
 /-- A translate of the vacuum is the product of translates of the two vacua. -/
-lemma OrthogonalSum.heisenbergOp_equiv_vacElem (a : W₁) (b : W₂) :
+lemma heisenbergOp_equiv_vacElem (a : W₁) (b : W₂) :
     IsVacuum.heisenbergOp (S.equiv (a, b)) vacElem =
       S.tmul (IsVacuum.heisenbergOp a vacElem) (IsVacuum.heisenbergOp b vacElem) := by
   rw [← S.tmul_vacElem, S.heisenbergOp_tmul, S.equiv.symm_apply_apply]
@@ -679,7 +729,7 @@ lemma OrthogonalSum.heisenbergOp_equiv_vacElem (a : W₁) (b : W₂) :
 /-- Restriction of functions to `W₂` along `φ = S.equiv` is a bounded map `r` from the model of `e`
 to the model of `e₂`, and ∫ v(y) ρ(φ(y, 0)) u dμ₁(y) = v ⊗ r u for `v` in the model of `e₁` and
 `u` in the model of `e`. -/
-lemma OrthogonalSum.exists_restriction :
+lemma exists_restriction :
     ∃ r : Model H →L[ℂ] Model H₂,
       (∀ (u : Model H) (b : W₂), r u b = u (S.equiv (0, b))) ∧
       ∀ (v : Model H₁) (u : Model H), (heisenbergRep.left S).integrated v u = S.tmul v (r u) := by
@@ -719,6 +769,8 @@ lemma OrthogonalSum.exists_restriction :
   rintro ⟨a, b⟩
   rw [S.heisenbergOp_equiv_vacElem]
   exact h_tmul v (heisenbergOp a vacElem) (heisenbergOp b vacElem)
+
+end OrthogonalSum
 
 end New.Heisenberg
 
@@ -818,6 +870,7 @@ noncomputable def transport (hβ : ∀ x y : W', σ (H.β (φ x) (φ y)) = H'.β
         ← h_pres.integral_comp φ.measurableEmbedding]
       exact integral_congr_ae (.of_forall fun _ ↦ RingHomIsometric.norm_map)
 
+/-- The transport of `v` along `φ` takes the value `σ (v (φ x))` at `x`. -/
 @[simp]
 lemma transport_apply (hβ : ∀ x y : W', σ (H.β (φ x) (φ y)) = H'.β x y)
     (hφ : ∀ x : W', e (φ x) = e' x) (v : Model H) (x : W') :

@@ -30,6 +30,8 @@ separates the characters.
 Notions from other files:
 * `New.CoeffRing`: rings of integers of finite Galois extensions of `ℚ_ℓ` inside `ℚ̄_ℓ`; their
   `normLength` is length over `O`, scaled so that `O/ℓ` has length 1.
+* `New.Selmer.HasLiftTrace ψ R t u`: on traces, `u` is the sum of the twist `ψ R` and the characters
+  `O(-e)`, `e < t`.
 * `New.Selmer.IsLiftSetting`: a descent pair `V` (`New.DescentPair`) has the places of the data and
   of the twist `ϑ`, an odd rank `card r ≤ D.r` and an odd difference of ranks `V.rankDiff ≤ D.t`.
   Its type polynomials `c i` are monic squarefree polynomials of degree `card r` over the residue
@@ -105,7 +107,12 @@ lemma IsTameGeneratorFamily.dvd_eval_cyclotomicInv_sub_one {ν : ℕ} {w : K →
     (hw.cyclotomicInv_withConjInv_eq_one_and_dvd O k).2 e
   simpa [hH] using h_dvd.trans (sub_dvd_eval_sub _ 1 H)
 
-lemma normLength_addVal_pow {O : CoeffRing ℓ} (m : ℕ) :
+section CoeffRingValuation
+
+variable {O : CoeffRing ℓ}
+
+/-- The normalised length `O.normLength` of the additive valuation of `ℓ ^ m` in `O` is `m`. -/
+lemma normLength_addVal_pow (m : ℕ) :
     O.normLength (addVal O (ℓ ^ m)) = m := by
   simp [normLength_addVal]
 
@@ -120,7 +127,7 @@ valuation of `ℓ ^ sep`. Let each `odd e` be at most the valuation in `O` of th
 `oddClassBound D`. After scaling by `normLength`, which gives `O/ℓ` length 1, let the losses add up
 to at most `loc`, `selT ≤ sel` and `tame ≤ 2 ram + 8 D.f v`. Then `ellVal d + 2 v ≤ sel + 2 t'
 ram + loc + denominatorError D ℓ`. -/
-lemma ellVal_add_le_of_addVal_le {O : CoeffRing ℓ} {t' h k nTest nDetect : ℕ} (ht' : t' ≤ D.t)
+lemma ellVal_add_le_of_addVal_le {t' h k nTest nDetect : ℕ} (ht' : t' ≤ D.t)
     (h_le : h ≤ padicValNat ℓ D.chosenGroupOrder)
     (h_points : (k + nTest) * (D.halfGap * h) ≤ D.halfGap ^ 22 * h)
     (h_detect : nDetect ≤ 2 * (k + nTest))
@@ -150,6 +157,8 @@ lemma ellVal_add_le_of_addVal_le {O : CoeffRing ℓ} {t' h k nTest nDetect : ℕ
         mul_padicValNat_add_le_add_denominatorError ht' h_le h_points h_detect h_tame]
     _ = sel + 2 * t' * ram + loc + denominatorError D ℓ := by ring
 
+end CoeffRingValuation
+
 /-- Models over a large coefficient ring. Fix an isomorphism `ℂ ≃ ℚ̄_ℓ` (`PadicIso ℓ`); `intQpBar ℓ`
 is the ring of integers of `ℚ̄_ℓ`. Let the `u x` be conjugate self-dual, and for `x ∈ 𝓧` let `u x`
 have the trace of the twisted main summand `ψ (R x)` plus the characters `O(-e)`, `e < t`. Let each
@@ -164,8 +173,7 @@ lemma eventually_exists_twistedLattice_and_block_lattices [PadicIso ℓ] {t : �
     {ψ : AbsGal D →* PadicAlgCl ℓ} {𝓧 : Set Y}
     {J : 𝓧 → (D.E →+* ℂ) → Multiset ℤ} {R : 𝓧 → GalRep ℓ D.E r}
     (h_summand : ∀ x : 𝓧, IsMainSummandLike D t (J x) (R x))
-    (h_trace : ∀ (x : 𝓧) (g : AbsGal D), (u x g).val.trace =
-      ψ g * (R x g).val.trace + ∑ e ∈ range t, cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ e)
+    (h_trace : ∀ x : 𝓧, HasLiftTrace ψ (R x) t (u x))
     {γ : 𝓧 → AbsGal D}
     {Good : 𝓧 → ∀ O : CoeffRing ℓ, (AbsGal D →* Matrix r r O) → (AbsGal D →* O) → Prop}
     (h_model : ∀ x : 𝓧, ∀ᶠ O : CoeffRing ℓ in atTop,
@@ -233,9 +241,9 @@ lemma exists_length_le_loss_add_crystallineSelmerLength {ν : ℕ} {w : K → Fi
       (Lift.dualDefect (InClass (F v) (C v) (U v)) (localLattice (summandRep T i) v).tateDual) ≤
       card r * localDefectBound D ℓ)
     (hu_cont : ∀ x : Y, Continuous (u x))
-    (hu_unr : ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪
+    (hu_unr : ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪
       (.conjClosure Q ∪ (Set.range w).conjClosure))ᶜ, ∀ x : Y, u x g = 1)
-    (hT_unr : ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪ .conjClosure Q)ᶜ, T g = 1)
+    (hT_unr : ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪ .conjClosure Q)ᶜ, T g = 1)
     (γ : AbsGal D) {sel : ℝ≥0∞} (h_selT : O.normLength (crystallineSelmerLength T Q γ) ≤ sel)
     (h_fin : sel ≠ ⊤) :
     ∃ (b₀ : ℕ) (lossT : ℕ∞),
@@ -257,22 +265,26 @@ lemma exists_length_le_loss_add_crystallineSelmerLength {ν : ℕ} {w : K → Fi
       (crystallineColength_le_sum_dualDefect hu_cl (fun v ↦ hT_cl v (some e)) ν)
   -- The local defect and the Selmer length are both finite; choose the truncation after fixing
   -- their sum.
-  have h_ne {a : ℕ∞} {b : ℝ≥0∞} (hb : b ≠ ⊤) (hab : O.normLength a ≤ b) : a ≠ ⊤ :=
-    fun ha ↦ hb (by simpa [ha, normLength_top] using hab)
   obtain ⟨b₀, hb₀⟩ : ∃ b₀ : ℕ, b₀ = lossT + crystallineSelmerLength T Q γ :=
     ENat.ne_top_iff_exists.1 <| WithTop.add_ne_top.2
-      ⟨h_ne (by finiteness) (le_self_add.trans h_loc), h_ne h_fin h_selT⟩
-  have hℓ_ne : (ℓ : ↑O) ≠ 0 := ne_zero_pow one_ne_zero (NeZero.ne _)
-  have hℓ_unit : ¬IsUnit (ℓ : ↑O) := fun h ↦ by
-    simpa [IsDiscreteValuationRing.addVal_eq_zero_iff.2 h] using normLength_addVal_pow (O := O) 1
-  -- Only the level `ℓ ^ (b₀ + 1)` is needed to control all the divisible coefficients.
-  have h_main : length O (ribetCocyclesVanishingOn u T (QuotSpan (ℓ ^ (b₀ + 1) : ↑O))
+      ⟨O.ne_top_of_normLength_le (le_self_add.trans h_loc) (by finiteness),
+        O.ne_top_of_normLength_le h_selT h_fin⟩
+  -- If O is ramified, each factor of ℓ accounts for several uniformizer steps. Normalising b₀
+  -- first gives the least power of ℓ whose valuation exceeds the length bound.
+  let m := ⌊(O.normLength b₀).toReal⌋₊ + 1
+  have h_prec : (b₀ : ℕ∞) < addVal O (ℓ ^ m : ↑O) := by
+    apply O.normLength_mono.reflect_lt
+    rw [normLength_addVal_pow]
+    apply (ENNReal.toReal_lt_toReal (O.normLength_ne_top_iff.2 (ENat.natCast_ne_top _)) (by simp)).1
+    simpa only [ENNReal.toReal_natCast] using Nat.lt_succ_floor (O.normLength b₀).toReal
+  have h_main : length O (ribetCocyclesVanishingOn u T (QuotSpan (ℓ ^ m : ↑O))
       (.range (withConjInv τ)) γ) ≤ b₀ :=
-    ((length_ribetCocyclesVanishingOn_le hw hu_cont hu_unr hT_unr (b₀ + 1) γ).trans
-      (add_le_add (crystallineColength_le_sum_dualDefect hu_cl (fun v ↦ hT_cl v none) (b₀ + 1))
-        (length_selmerCocycles_le_crystallineSelmerLength _ Q (b₀ + 1) γ))).trans_eq hb₀.symm
-  exact ⟨b₀, lossT, length_ribetCocyclesVanishingOn_divisibleQuot_le u T _ γ hℓ_ne hℓ_unit
-    h_main, hb₀, h_loc⟩
+    ((length_ribetCocyclesVanishingOn_le hw hu_cont hu_unr hT_unr m γ).trans
+      (add_le_add (crystallineColength_le_sum_dualDefect hu_cl (fun v ↦ hT_cl v none) m)
+        (length_selmerCocycles_le_crystallineSelmerLength _ Q m γ))).trans_eq hb₀.symm
+  have h_eq := length_ribetCocyclesVanishingOn_divisibleQuot_eq_of_lt u T _ γ
+    (a := (ℓ ^ m : ↑O)) (NeZero.ne _) (h_main.trans_lt h_prec)
+  exact ⟨b₀, lossT, h_eq.trans_le h_main, hb₀, h_loc⟩
 
 /-- Ribet's element for conjugate self-dual representations, with `t' = V.rankDiff`, the difference
 `card n - card r` of the ranks of the descent pair `V`, and `r' = card r`. Let `V` with type
@@ -315,8 +327,7 @@ lemma ribet_columns {ν : ℕ} {w : K → FinPlace D.E} {τ φ : K → AbsGal D}
     -- the lifts and their main summands
     {𝓧 : Set Y} {J : 𝓧 → (D.E →+* ℂ) → Multiset ℤ} {R : 𝓧 → GalRep ℓ D.E r}
     (h_summand : ∀ x : 𝓧, IsMainSummandLike D V.rankDiff (J x) (R x))
-    (h_trace : ∀ (x : 𝓧) (g : AbsGal D), (u x g).val.trace =
-      ψ g * (R x g).val.trace + ∑ e ∈ range V.rankDiff, cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ e)
+    (h_trace : ∀ x : 𝓧, HasLiftTrace ψ (R x) V.rankDiff (u x))
     {γ : 𝓧 → AbsGal D}
     (h_lat : ∀ x : 𝓧, HasTwistedLattice ψ (R x) (γ x))
     -- the tied relations
@@ -356,7 +367,7 @@ lemma ribet_columns {ν : ℕ} {w : K → FinPlace D.E} {τ φ : K → AbsGal D}
   -- the main summands `T x` of the lattices `u' x`, `x ∈ 𝓧`
   let T (x : 𝓧) : AbsGal D →* Matrix r r O := twistRep (.id O) (ψ' x) (R₀ x)
   have hu'_cont (x : Y) : Continuous (u' x) := (hu' x).continuous (h_type x).continuous
-  have hu'_unr (g : AbsGal D) (hg : g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪
+  have hu'_unr (g : AbsGal D) (hg : g ∈ inertiaAbove (placesAboveEllM D ℓ ∪
       (.conjClosure Q ∪ (Set.range w).conjClosure))ᶜ) (x : Y) : u' x g = 1 :=
     (hu' x).eq_one ((h_type x).eq_one_of_mem_inertiaAbove g hg)
   -- the classes of local lattices above `ℓ`, and the losses and the Selmer group at the lift
@@ -375,8 +386,8 @@ lemma ribet_columns {ν : ℕ} {w : K → FinPlace D.E} {τ φ : K → AbsGal D}
     exists_tame_relations hc h_twist h_type h_quad hu' (h_tw π).twist_eq
   obtain ⟨s, -, hs_card : (card K + (#s + 1)) * (D.halfGap * h) ≤ D.halfGap ^ 22 * h, hs, -⟩ :=
     h_tri.exists_test_points
-  have h_detect (e : ℕ) : IsDetectedBy (selmerModule (tateTwist ℓ D.E O e) (placesDividing D.E ℓ) ∅
-      (QuotSpan (ℓ ^ ν : ↑O))) (insert g₀ s) :=
+  have h_detect (e : ℕ) :
+      IsDetectedBy (tateSelmer ℓ D.E O e ν (placesDividing D.E ℓ)) (insert g₀ s) :=
     fun z hz h_zero ↦ hs O e z hz (h_zero g₀ (by simp)) fun g hg ↦ h_zero g (by simp [hg])
   let s' : Finset (AbsGal D) := insert g₀ s ∪ image (withConjInv τ) univ
   have hs'_card : #s' ≤ 2 * (card K + (#s + 1)) := by

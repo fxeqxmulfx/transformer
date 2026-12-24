@@ -2,9 +2,11 @@ module
 
 import Mathlib.Algebra.Order.Star.Rat
 import Mathlib.Algebra.Order.Star.Real
+import TauCeti.NumberTheory.ModularForms.ThetaLift.Level
+import TauCeti.NumberTheory.NumberField.Discriminant.Tower
+import TauCeti.NumberTheory.NumberField.Ideal.IntegersRat
 public import New.Derivatives.Vacuum.IntegralVacuum
 public import New.Reduction.Zeros.PrimeError
-public import Lib.Shimura.Uniformisation.HolomorphicFamilies
 
 /-!
 # Admissible data
@@ -36,8 +38,9 @@ Letters used in comments, and the names in the code:
 Notions from other files:
 * `New.Parameters`: a multiple `q₀` of `18480 = 16 · 3 · 5 · 7 · 11` and a prime `d` with
   `d ≡ q₀/2 - 1 mod q₀`; they determine the field `P.K = ℚ(√-d)`.
-* `New.towerDeg s`: the number `3 l₀ 2 ^ s`, where `l₀ = New.l₀ s` is, for `s ≥ 1`, the least power
-  of `3` above `27 s`. The modulus `P.q₁ s` is `q₀ * towerDeg s`.
+* `TauCeti.OneSidedBound.towerDeg s`: the number `3 l₀ 2 ^ s`, where
+  `l₀ = TauCeti.OneSidedBound.l₀ s` is, for `s ≥ 1`, the least power of `3` above `27 s`. The
+  modulus `P.q₁ s` is `q₀ * towerDeg s`.
 * `P.E s`, `P.Φ s`: the field `E = K(ζ)`, with `ζ` a primitive `q₁`-th root of unity, and its
   infinite places, which form a group isomorphic to `(ℤ/q₁)ˣ`.
 * `P.q₂ s`: the number `(q₀ d) ^ (s + 6)`.
@@ -49,6 +52,7 @@ noncomputable section
 
 open NumberField Set
 open Real (exp log)
+open TauCeti.OneSidedBound (l₀ towerDeg)
 
 /-- A bound for the constants that depend on `q₀` and `d` only. It is the sum of the constant
 `P.vacuumBoundConst` in the bound for the conjugates of the integral vacuum, `2 d + 6`, `q₀`, the
@@ -104,15 +108,15 @@ structure New.Data (P : Parameters) where
   exp_logX₁ : exp logX₁ = natX₁
   /-- `logB = log b`. -/
   exp_logB : exp logB = natB
-  /-- `log log b ≥ 10¹² c`, where `c = P.constantBound` bounds the constants that depend on `P`
+  /-- `log log b ≥ 100 c`, where `c = P.constantBound` bounds the constants that depend on `P`
   only. -/
-  constantBound_le : 1e12 * P.constantBound ≤ log logB
+  constantBound_le : 100 * P.constantBound ≤ log logB
   /-- `(log b) ^ 100 ≤ x`. -/
   mul_log_logB_le_logX : 100 * log logB ≤ logX
-  /-- `x ^ 10⁶ ≤ x₁`. -/
-  logX_le_logX₁ : 1e6 * logX ≤ logX₁
-  /-- `x₁ ^ 10⁶ ≤ b`. -/
-  logX₁_le_logB : 1e6 * logX₁ ≤ logB
+  /-- `x ^ 1000 ≤ x₁`. -/
+  logX_le_logX₁ : 1000 * logX ≤ logX₁
+  /-- `x₁ ^ 100 ≤ b`. -/
+  logX₁_le_logB : 100 * logX₁ ≤ logB
   /-- `(log x₁) ^ 6 ≤ log b`. -/
   log_logX₁_le_log_logB : 6 * log logX₁ ≤ log logB
   /-- The number `m` of lifts in the chain. -/
@@ -202,7 +206,7 @@ abbrev b : ℝ := exp D.logB
 protected abbrev Φ : Type := InfinitePlace D.E
 
 /-- The order `q₁ = 3 l₀ m ^ 22 q₀` of the root of unity that generates `E` over `K`; here
-`l₀ = New.l₀ D.towerExp` and `m ^ 22 = 2 ^ D.towerExp`. -/
+`l₀ = TauCeti.OneSidedBound.l₀ D.towerExp` and `m ^ 22 = 2 ^ D.towerExp`. -/
 abbrev q₁ : ℕ := P.q₁ D.towerExp
 
 /-- The number `f` of infinite places of `E`. -/
@@ -295,17 +299,9 @@ open Real Module
 discriminant of `K` lies between `1` and `c`. -/
 lemma rootDiscr_mem_Icc {K : Type*} [Field K] [NumberField K] {c : ℕ} (hc : c ≠ 0)
     (h_mem : (c : 𝓞 K) ∈ differentIdeal ℤ (𝓞 K)) : rootDiscr K ∈ Icc (1 : ℝ) c := by
-  refine ⟨one_le_rootDiscr K, ?_⟩
-  -- the norm of the different is `|discr K|`, and it divides the norm `c ^ [K : ℚ]` of `c`
-  have h_dvd : (discr K).natAbs ∣ c ^ finrank ℚ K := by
-    rw [← absNorm_differentIdeal K (𝓞 K), ← RingOfIntegers.rank, ← Ideal.absNorm_span_natCast]
-    exact Ideal.absNorm_dvd_absNorm_of_le ((Ideal.span_singleton_le_iff_mem _).2 h_mem)
-  have h_le : |(discr K : ℝ)| ≤ (c : ℝ) ^ (finrank ℚ K : ℝ) := by
-    rw [rpow_natCast, ← Int.cast_abs, ← Nat.cast_natAbs]
-    exact_mod_cast Nat.le_of_dvd (by positivity) h_dvd
-  rw [rootDiscr_def, Int.cast_abs, rpow_inv_le_iff_of_pos (by positivity) c.cast_nonneg
-    (mod_cast finrank_pos)]
-  exact h_le
+  have h := TauCeti.NumberField.rootDiscr_mem_Icc_of_natCast_mem_differentIdeal ℚ K
+    (Nat.pos_of_ne_zero hc) (by rwa [TauCeti.differentIdeal_ringOfIntegers_rat_eq_int])
+  rwa [rootDiscr_rat, one_mul] at h
 
 /-- If real numbers `κ i`, indexed by a nonempty finite type, lie in `[1, exp L]`, then the mean of
 their logarithms lies in `[0, L]`. -/
@@ -323,8 +319,8 @@ lemma sum_log_div_card_mem_Icc {ι : Type*} [Fintype ι] [Nonempty ι] {κ : ι 
 `M R / 2π` lies in `[b ^ 19, b ^ 23]`; the bounds are stated for the logarithm. -/
 lemma log_mul_div_two_pi_mem_Icc {M R L : ℝ} (hL : 7 ≤ L) (hM : M ∈ Icc (exp L ^ 20) (exp L ^ 22))
     (hR : R ∈ Icc 1 (exp L)) : log (M * R / (2 * π)) ∈ Icc (19 * L) (23 * L) := by
-  obtain ⟨hM_lower, hM_upper⟩ := hM
-  obtain ⟨hR_lower, hR_upper⟩ := hR
+  obtain ⟨hM_lower, _⟩ := hM
+  obtain ⟨_, _⟩ := hR
   have hM_pos : 0 < M := hM_lower.trans_lt' (by positivity)
   have h_pi_upper : 2 * π ≤ exp L := by linarith [pi_le_four, add_one_le_exp L]
   constructor
@@ -351,22 +347,15 @@ lemma Parameters.logLevelMin_mem_Icc (P : Parameters) {s m M : ℕ} {κ : P.Φ s
     (hM : (M : ℝ) ∈ Icc (exp L ^ 20) (exp L ^ 22))
     (h_conductor_le : (P.q₁ s * P.d : ℕ) ≤ exp L) :
     P.logLevelMin s m κ M L ∈ Icc (m * L) (24 * m * L) := by
-  have hm_real : (2 : ℝ) ≤ m := mod_cast hm
-  have hm_sub : (0 : ℝ) ≤ m - 1 := by linarith
-  have h_rootDiscr : rootDiscr (P.E s) ∈ Icc (1 : ℝ) (P.q₁ s * P.d : ℕ) :=
-    rootDiscr_mem_Icc (mul_ne_zero (NeZero.ne _) P.d_prime.ne_zero) P.conductor_mem_differentIdeal
-  set logMean : ℝ := (∑ τ : P.Φ s, log (κ τ)) / Fintype.card (P.Φ s)
-  set logScaled : ℝ := log (M * rootDiscr (P.E s) / (2 * π))
-  obtain ⟨h_mean_lower, h_mean_upper⟩ : logMean ∈ Icc 0 L := sum_log_div_card_mem_Icc hκ
-  obtain ⟨h_scaled_lower, h_scaled_upper⟩ : logScaled ∈ Icc (19 * L) (23 * L) :=
-    log_mul_div_two_pi_mem_Icc hL hM (Icc_subset_Icc_right h_conductor_le h_rootDiscr)
-  change m * logMean + (m - 1) * logScaled - 15 / 2 * L ∈ Icc (m * L) (24 * m * L)
-  constructor
-  · calc m * L ≤ m * 0 + (m - 1) * (19 * L) - 15 / 2 * L := by nlinarith
-      _ ≤ m * logMean + (m - 1) * logScaled - 15 / 2 * L := by gcongr
-  · calc m * logMean + (m - 1) * logScaled - 15 / 2 * L
-      _ ≤ m * L + (m - 1) * (23 * L) - 15 / 2 * L := by gcongr
-      _ ≤ 24 * m * L := by linarith
+  have h_rootDiscr : rootDiscr (P.E s) ∈ Icc (1 : ℝ) (exp L) :=
+    Icc_subset_Icc_right h_conductor_le <| rootDiscr_mem_Icc
+      (mul_ne_zero (NeZero.ne _) P.d_prime.ne_zero) P.conductor_mem_differentIdeal
+  have hM' : (M : ℝ) ∈ Icc (exp (20 * L)) (exp (22 * L)) := by
+    simpa only [← exp_natCast_mul, Nat.cast_ofNat] using hM
+  have h := TauCeti.ThetaLift.logLevelMin_mem_Icc hm
+    ((log_le_sub_one_of_pos (by positivity)).trans (by linarith [pi_le_four]))
+    (sum_log_div_card_mem_Icc hκ) hM' h_rootDiscr
+  rwa [TauCeti.ThetaLift.logLevelMin_def] at h
 
 end New
 

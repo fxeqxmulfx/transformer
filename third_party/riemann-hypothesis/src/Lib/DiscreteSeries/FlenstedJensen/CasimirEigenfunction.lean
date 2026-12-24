@@ -11,6 +11,7 @@ import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
 import Mathlib.RingTheory.TotallySplit
 import Mathlib.Topology.Compactness.CompactlyGeneratedSpace
 import Mathlib.Topology.Germ
+import TauCeti.RepresentationTheory.DiscreteSeries.LowestKType.Order
 import TauCeti.Topology.Instances.Matrix
 public import Lib.DiscreteSeries.FlenstedJensen.RightDerivatives
 public import Lib.General.Analysis.GaussianIntegral
@@ -90,10 +91,10 @@ open Matrix MeasureTheory Finset ComplexConjugate ComplexOrder DiscreteSeries No
 variable {n : Type} [Fintype n] [DecidableEq n] {ε : n → ℤˣ} {l : HCParam ε}
 
 @[fun_prop]
-theorem DiscreteSeries.analyticAt_matrix_inv {s : Matrix n n ℂ} (hs : s.det ≠ 0) :
-    AnalyticAt ℂ (·⁻¹) s := by
+theorem DiscreteSeries.analyticAt_matrix_inv {𝕜 : Type*} [RCLike 𝕜] {s : Matrix n n 𝕜}
+    (hs : s.det ≠ 0) : AnalyticAt 𝕜 (·⁻¹) s := by
   obtain ⟨u, rfl⟩ : IsUnit s := (isUnit_iff_isUnit_det s).2 hs.isUnit
-  simpa only [funext nonsing_inv_eq_ringInverse] using analyticAt_inverse (𝕜 := ℂ) u
+  simpa only [funext nonsing_inv_eq_ringInverse] using analyticAt_inverse (𝕜 := 𝕜) u
 
 /-- The derivative of an equivariant function in an elementary direction. Let `f` have derivative
 `D` at `s`. Suppose that `f (c b) = diagChar w b * f s`, with `diagChar w b = ∏ a, b a a ^ w a`,
@@ -177,42 +178,33 @@ section
 
 omit [DecidableEq n]
 
+variable {h : ℕ} (hl : l.HasGap h)
+
+include hl
+
 /-- For a parameter `l = 2λ` of gap `h`, the entries of `λ + ρ = paramAddRho l`, with ρ the half sum
 of the roots positive for `l`, are ordered as those of `l`. -/
-theorem HCParam.HasGap.paramAddRho_lt_iff {h : ℕ} (hl : l.HasGap h) {i j : n} :
+theorem HCParam.HasGap.paramAddRho_lt_iff {i j : n} :
     paramAddRho l i < paramAddRho l j ↔ l i < l j := by
   grind [paramAddRho, HasGap]
 
 /-- For a parameter `l = 2λ` of gap `h`, the weight `-(λ + ρ)` is dominant for the order `l` with
 all signs equal: its entries decrease as those of `l` increase. -/
-theorem HCParam.HasGap.isKDominant_neg_paramAddRho {h : ℕ} (hl : l.HasGap h) :
+theorem HCParam.HasGap.isKDominant_neg_paramAddRho :
     IsKDominant 1 l (-paramAddRho l) := by
   simp_all [IsKDominant, hl.paramAddRho_lt_iff, le_of_lt]
 
 /-- For a parameter l = 2λ of gap h, the weight Λ = λ+ρ−2ρ_c, with 2ρ_c the sum of the roots
 e_i − e_j with ε_i = ε_j that are positive for l, is K-dominant for the order −l: Λ_j ≤ Λ_i whenever
 ε_i = ε_j and l_j < l_i. -/
-theorem HCParam.HasGap.isKDominant_lowestKType {h : ℕ} (hl : l.HasGap h) :
+theorem HCParam.HasGap.isKDominant_lowestKType :
     IsKDominant ε (-l) l.lowestKType := by
-  intro i j h_sign (h_lt : -l i < -l j)
-  -- The entries of `l` are distinct and of one parity, so the numbers `l a` and `l a - 1` are all
-  -- distinct, and at most `l i - l j` of them lie in `Ico (l j) (l i)`.
-  let s : Finset (n × Fin 2) := {x | l x.1 - x.2 ∈ Ico (l j) (l i)}
-  have h_card : #s ≤ #(Ico (l j) (l i)) :=
-    card_le_card_of_injOn (fun x ↦ l x.1 - x.2) (by grind [Set.MapsTo]) fun _ ↦ by grind [HasGap]
-  have h_count : (#s : ℤ) = ∑ a : n,
-      ((if l j ≤ l a ∧ l a < l i then 1 else 0) + (if l j < l a ∧ l a ≤ l i then 1 else 0)) := by
-    simp [s, ← sum_boole, Fintype.sum_prod_type]
-  have h_value (m : n) : 2 * l.lowestKType m - l m =
-      twoRho l (fun a b ↦ ε a ≠ ε b) m - twoRho l (fun a b ↦ ε a = ε b) m := by
-    linarith [two_mul_lowestKType hl m]
-  -- `2 * l.lowestKType - l` is a difference of `twoRho` terms. To its value at `j` less its value
-  -- at `i`, each index `a` contributes at most the number of `l a`, `l a - 1` in that interval.
-  have h_diff : 2 * l.lowestKType j - l j - (2 * l.lowestKType i - l i) ≤ #s := by
-    simp only [h_value, twoRho, h_count, ← sum_boole, h_sign, ← sum_sub_distrib]
-    refine sum_le_sum fun a _ ↦ ?_
-    lia
-  grind [Int.card_Ico]
+  have h_parity (i j : n) : Even (l i - l j) := by
+    convert (hl.parity i).sub (hl.parity j) using 1
+    ring
+  simpa only [IsKDominant, TauCeti.isKDominant_iff, lowestKType, TauCeti.lowestKType_def,
+    paramAddRho, TauCeti.paramAddRho_def, twoRho, TauCeti.twoRhoOn_def, Pi.top_apply,
+    Prop.top_eq_true] using TauCeti.isKDominant_lowestKType ε hl.injective h_parity
 
 end
 
@@ -271,12 +263,10 @@ theorem splittingIntegrand_mul_borel {h : ℕ} (hl : l.HasGap h) {g p r y b : Ma
   -- Each of the three products of minors in `F` is multiplied by a character of `b` (or `bᴴ`).
   have h_inj : (-l).Injective := hl.neg.injective
   have h_low : IsKDominant ε (-l) l.lowestKType := hl.isKDominant_lowestKType
-  have h_rho : IsKDominant ε (-l) (paramAddRho l) :=
+  have h_rho : IsKDominant 1 (-l) (paramAddRho l) :=
     fun i j _ hij ↦ (hl.paramAddRho_lt_iff.2 (neg_lt_neg_iff.1 hij)).le
   obtain ⟨⟨hr, -⟩, hp⟩ : (r.det ≠ 0 ∧ g.det ≠ 0) ∧ p.det ≠ 0 := by simpa using h_acc.det_ne_zero
   have hz : (yᴴ * (r * g⁻¹ * p) * y).det ≠ 0 := (h_acc.conjTranspose_mul_mul hy).det_ne_zero
-  have hzb : (yᴴ * (r * g⁻¹ * p) * y * b).det ≠ 0 :=
-    (det_mul _ b).trans_ne (mul_ne_zero hz hb.right)
   have hb'_mem : bᴴ ∈ blockDiagAlg ε := conjTranspose_mem_blockDiagAlg hb_mem
   have hb_adj : IsBorelMatrix (- -l) bᴴ := isBorelMatrix_conjTranspose (by rwa [neg_neg])
   have h_adj (w : n → ℤ) : diagChar w bᴴ = conj (diagChar w b) := by simp [diagChar]
@@ -292,9 +282,9 @@ theorem splittingIntegrand_mul_borel {h : ℕ} (hl : l.HasGap h) {g p r y b : Ma
   have h_denom : weightMinors (paramAddRho l) ((y * b)ᴴ * (r * g⁻¹ * p) * (y * b)) =
       conj (diagChar (paramAddRho l) b) * (weightMinors (paramAddRho l) (yᴴ * (r * g⁻¹ * p) * y) *
         diagChar (paramAddRho l) b) := by
-    rw [← h_rho.weightMinors_mul_borel h_inj hz hb_mem hb, ← h_adj,
-      ← h_rho.weightMinors_oppBorel_mul h_inj hzb hb'_mem hb_adj]
-    simp only [conjTranspose_mul, mul_assoc]
+    simpa only [conjTranspose_mul, Matrix.mul_assoc, h_adj, mul_assoc,
+      mul_comm (diagChar _ b) (weightMinors _ _)]
+      using h_rho.weightMinors_mul_mul_of_isBorelMatrix h_inj hb_adj hz hb
   -- The characters combine because `Λ = (λ + ρ) - 2 ρ_c` with `λ + ρ = paramAddRho l`.
   have h_char : diagChar l.lowestKType b =
       diagChar (paramAddRho l) b * diagChar (-twoRho l fun i j ↦ ε i = ε j) b := by
@@ -314,15 +304,14 @@ theorem splittingIntegral_mul_conjTranspose_mul {h : ℕ} (hl : l.HasGap h) {g p
     l.splittingIntegral g (p * x, xᴴ * r) = l.splittingIntegral g (p, r) := by
   obtain ⟨⟨hr, -⟩, hp⟩ : (r.det ≠ 0 ∧ g.det ≠ 0) ∧ p.det ≠ 0 := by simpa using h_acc.det_ne_zero
   have h_cont : ContinuousOn (l.splittingIntegrand g p r) {y | y ∈ blockDiagAlg ε ∧ y.det ≠ 0} := by
-    rintro y ⟨-, hy⟩
-    have hz : (yᴴ * (r * g⁻¹ * p) * y).IsAccretive := h_acc.conjTranspose_mul_mul hy
-    have h_minors (w : n → ℤ) {u : Matrix n n ℂ → Matrix n n ℂ} (hu : Continuous u)
-        (hu_det : (u y).det ≠ 0) : ContinuousAt (fun y ↦ weightMinors w (u y)) y :=
-      (analyticAt_weightMinors hu_det).continuousAt.comp hu.continuousAt
-    exact ContinuousAt.continuousWithinAt (.div
-      (.mul (h_minors _ (u := (p * ·)) (by fun_prop) (by simp [hp, hy]))
-        (h_minors _ (u := (·ᴴ * r)) (by fun_prop) (by simp [hr, hy])))
-      (h_minors _ (by fun_prop) hz.det_ne_zero) (hz.weightMinors_ne_zero _))
+    rw [continuousOn_iff_continuous_domRestrict]
+    have hz (y : {y : Matrix n n ℂ // y ∈ blockDiagAlg ε ∧ y.det ≠ 0}) :
+        (y.valᴴ * (r * g⁻¹ * p) * y.val).IsAccretive := h_acc.conjTranspose_mul_mul y.property.2
+    unfold Set.domRestrict HCParam.splittingIntegrand
+    refine Continuous.div (.mul ?_ ?_) ?_ fun y ↦ (hz y).weightMinors_ne_zero _
+    · exact continuous_weightMinors (by fun_prop) fun y ↦ by simp [hp, y.property.2]
+    · exact continuous_weightMinors (by fun_prop) fun y ↦ by simp [hr, y.property.2]
+    · exact continuous_weightMinors (by fun_prop) fun y ↦ (hz y).det_ne_zero
   -- Replacing `(p, r)` by `(p x, xᴴ r)` replaces `F(y)` by `F(x y)`.
   have h_shift (y : Matrix n n ℂ) :
       l.splittingIntegrand g (p * x) (xᴴ * r) y = l.splittingIntegrand g p r (x * y) := by
@@ -351,6 +340,7 @@ theorem analyticAt_splittingIntegral {l : HCParam ε} {g p r : Matrix n n ℂ}
   fun_prop (disch := simp [hp, hr, hz, hz.det_ne_zero, -det_mul, det_mul p, det_mul _ r,
     GeneralLinearGroup.det_ne_zero])
 
+omit [DecidableEq n] in
 /-- Polarization: a complex linear form on pairs that vanishes at `(p Y, Yᴴ)` for all `Y` in a
 complex subspace vanishes at `(p X, 0)` for each `X` in it, since `Y ↦ Yᴴ` is antilinear. -/
 theorem apply_mul_zero_eq_zero_of_polarization {D : Matrix n n ℂ × Matrix n n ℂ →L[ℂ] ℂ}
@@ -725,6 +715,28 @@ theorem fderiv_flenstedJensen_integrand_single [DecidableEq n] {l : HCParam (n :
     ((evalCLM ℂ k).hasFDerivAt.comp _ hF_diff.hasFDerivAt) (neg_le_neg hij) rfl c h_equivariant
     h_direction
 
+/-- The linear map sending a smooth function `u` on `U(diag ε)` to the germ of `L ∘ u` at `g`. -/
+private noncomputable abbrev germLinearMap [DecidableEq n] {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℂ E] (L : E →L[ℂ] ℂ) (g : USign ε) : SmoothU ε E →ₗ[ℂ] Germ (nhds g) ℂ where
+  toFun u := Germ.ofFun (L ∘ u.val)
+  map_add' u v := congrArg Germ.ofFun (funext fun y ↦ L.map_add (u.val y) (v.val y))
+  map_smul' c u := congrArg Germ.ofFun (funext fun y ↦ L.map_smul c (u.val y))
+
+/-- Because right derivatives are local, `rightDeriv ε E` descends to a `gl_n`-module structure
+on the range of `germLinearMap L g`, the germs at `g` of the functions `L ∘ u`. -/
+private lemma exists_germ_glModule [DecidableEq n] {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℂ E] (L : E →L[ℂ] ℂ) (g : USign ε) :
+    ∃ σ : GlModule n (germLinearMap (ε := ε) L g).range, ∀ (X : Matrix n n ℂ) (u : SmoothU ε E),
+      σ X ((germLinearMap L g).rangeRestrict u) =
+        (germLinearMap L g).rangeRestrict (rightDeriv ε E X u) := by
+  have h_ker (X : Matrix n n ℂ) (u : SmoothU ε E) (hu : germLinearMap L g u = 0) :
+      germLinearMap L g (rightDeriv ε E X u) = 0 :=
+    have h_zero : (0 : SmoothU ε ℂ).val =ᶠ[nhds g] L ∘ u.val := Germ.coe_eq.1 hu.symm
+    have h_deriv : (rightDeriv ε ℂ X 0).val =ᶠ[nhds g] L ∘ (rightDeriv ε E X u).val :=
+      rightDeriv_comp_clm L h_zero
+    h_deriv.germ_eq.symm.trans (by simp)
+  exact (rightDeriv ε E).exists_action_on_range (germLinearMap L g) h_ker
+
 /-- Let `l = 2λ` have gap `h` (distinct entries congruent to `card n - 1` mod 2, with
 |λ_i − λ_j| ≥ h whenever ε_i ≠ ε_j), let `f` be a smooth function on U(diag ε) with values in `E`,
 let `L` be a continuous linear form on `E` and `k` an invertible matrix. Suppose that near `g` the
@@ -739,19 +751,10 @@ theorem apply_casimirK_rightDeriv_of_lowest_weight [DecidableEq n] {l : HCParam 
         (if a = b then (paramAddRho l a : ℂ) else 0) * L (f.val y)) :
     L (((rightDeriv ε E).casimirK 1 f).val g) = l.casimirValue * L (f.val g) := by
   -- The germs at `g` of the functions `L ∘ u` form a module `σ`, as right derivatives are local.
-  let germ : SmoothU ε E →ₗ[ℂ] Germ (nhds g) ℂ :=
-    { toFun u := Germ.ofFun (L ∘ u.val)
-      map_add' u v := congrArg Germ.ofFun (funext fun y ↦ L.map_add (u.val y) (v.val y))
-      map_smul' c u := congrArg Germ.ofFun (funext fun y ↦ L.map_smul c (u.val y)) }
-  have h_ker (X : Matrix n n ℂ) (u : SmoothU ε E) (hu : germ u = 0) :
-      germ (rightDeriv ε E X u) = 0 :=
-    have h_zero : (0 : SmoothU ε ℂ).val =ᶠ[nhds g] L ∘ u.val := Germ.coe_eq.1 hu.symm
-    have h_deriv : (rightDeriv ε ℂ X 0).val =ᶠ[nhds g] L ∘ (rightDeriv ε E X u).val :=
-      rightDeriv_comp_clm L h_zero
-    h_deriv.germ_eq.symm.trans (by simp)
+  let germ : SmoothU ε E →ₗ[ℂ] Germ (nhds g) ℂ := germLinearMap L g
   obtain ⟨σ, hσ⟩ : ∃ σ : GlModule n germ.range, ∀ (X : Matrix n n ℂ) (u : SmoothU ε E),
       σ X (germ.rangeRestrict u) = germ.rangeRestrict (rightDeriv ε E X u) :=
-    (rightDeriv ε E).exists_action_on_range germ h_ker
+    exists_germ_glModule L g
   -- In the basis `k E_ab k⁻¹`, given by `σ.adTwist k`, the germ of `L ∘ f` is a highest vector.
   have highest : (-l).compactForm.IsKHighest (σ.adTwist k) (paramAddRho l)
       (germ.rangeRestrict f) := by
@@ -766,6 +769,60 @@ theorem apply_casimirK_rightDeriv_of_lowest_weight [DecidableEq n] {l : HCParam 
     simp [GlModule.casimir, hσ]
   exact congrArg (fun v : germ.range ↦ v.val.value) h_germ
 
+/-- The integrand of Flensted-Jensen's integral with its block diagonal factor frozen at
+`blockDiagPart ε g`, as a function of `x : Matrix n n ℂ` and `k : maxCompactU ε`. -/
+private noncomputable def flenstedJensenIntegrandAt [DecidableEq n] (l : HCParam (n := n) ε)
+    (g : USign ε) (x : Matrix n n ℂ) (k : maxCompactU ε) : ℂ :=
+  weightMinors l.lowestKType (blockDiagPart ε g * k) *
+    starRingEnd ℂ (weightMinors l.lowestKType k) /
+    weightMinors (-paramAddRho l) ((k : Matrix n n ℂ)ᴴ * ((blockDiagPart ε g)⁻¹ * x) * k)
+
+/-- Near `g`, `flenstedJensenIntegrandAt l g` agrees with a globally smooth map
+`F : Matrix n n ℂ → C(maxCompactU ε, ℂ)` that is complex analytic at every `y` near `g` in
+`USign ε`, while `(blockDiagPart ε g)⁻¹ * y` remains accretive. -/
+private lemma exists_smooth_flenstedJensenIntegrandAt [DecidableEq n] (l : HCParam (n := n) ε)
+    (g : USign ε) :
+    ∃ F : Matrix n n ℂ → C(maxCompactU ε, ℂ), ContDiff ℝ (⊤ : ℕ∞) F ∧
+      ∀ᶠ y : USign ε in nhds g,
+        (∀ᶠ x in nhds (y : Matrix n n ℂ), F x = flenstedJensenIntegrandAt l g x) ∧
+        AnalyticAt ℂ F y ∧ ((blockDiagPart ε g)⁻¹ * y).IsAccretive := by
+  obtain ⟨F₀, F₀_an, F₀_eq⟩ :
+      DiscreteSeries.IsAnalyticFamily (flenstedJensenIntegrandAt l g) g :=
+    isAnalyticFamily_flenstedJensen l analyticAt_const (isAccretive_blockDiagPart_inv_mul g).2
+  obtain ⟨F, F_smooth, F_eq⟩ := exists_contDiff_eventuallyEq F₀_an.restrictScalars.contDiffAt
+  have F_Φ : ∀ᶠ x : Matrix n n ℂ in nhds (g : Matrix n n ℂ),
+      F x = flenstedJensenIntegrandAt l g x := by
+    filter_upwards [F₀_eq, F_eq] with x hx₀ hx using by rw [hx, hx₀]
+  exact ⟨F, F_smooth, continuous_mat.tendsto g <| F_Φ.eventually_nhds.and <|
+    (F₀_an.congr F_eq.symm).eventually_analyticAt.and <|
+      eventually_isAccretive_inv_mul (isAccretive_blockDiagPart_inv_mul g).2⟩
+
+/-- The restriction of a globally smooth map `F : Matrix n n ℂ → E` to `USign ε`. -/
+private def restrictToUSign [DecidableEq n] {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
+    (F : Matrix n n ℂ → E) (F_smooth : ContDiff ℝ (⊤ : ℕ∞) F) : SmoothU ε E :=
+  ⟨fun y : USign ε ↦ F y, ⟨F, F_smooth⟩, rfl⟩
+
+/-- If a smooth map `F : Matrix n n ℂ → C(maxCompactU ε, ℂ)` agrees locally with
+`flenstedJensenIntegrandAt l g` and is complex analytic at points `y` near `g` in `USign ε` where
+`(blockDiagPart ε g)⁻¹ * y` is accretive, then its restriction `restrictToUSign F F_smooth`
+satisfies the Casimir eigenvalue equation at `g`. -/
+private lemma casimirK_smooth_flenstedJensenIntegrandAt [DecidableEq n] {l : HCParam (n := n) ε}
+    (hl : l.HasGap h) (g : USign ε) {F : Matrix n n ℂ → C(maxCompactU ε, ℂ)}
+    (F_smooth : ContDiff ℝ (⊤ : ℕ∞) F)
+    (near : ∀ᶠ y : USign ε in nhds g,
+      (∀ᶠ x in nhds (y : Matrix n n ℂ), F x = flenstedJensenIntegrandAt l g x) ∧
+      AnalyticAt ℂ F y ∧ ((blockDiagPart ε g)⁻¹ * y).IsAccretive) :
+    ((rightDeriv ε C(_, ℂ)).casimirK 1 (restrictToUSign F F_smooth)).val g =
+      (l.casimirValue : ℂ) • (restrictToUSign F F_smooth).val g := by
+  ext k
+  refine apply_casimirK_rightDeriv_of_lowest_weight hl (restrictToUSign F F_smooth) (evalCLM ℂ k)
+    k g fun i j hij ↦ ?_
+  filter_upwards [near] with y ⟨hy, y_an, y_acc⟩
+  rw [rightDeriv_apply_eq_of_hasFDerivAt (f := restrictToUSign F F_smooth)
+    y_an.differentiableAt.hasFDerivAt fun _ ↦ rfl]
+  exact fderiv_flenstedJensen_integrand_single hl k (hy.mono fun x hx ↦ congrFun hx k)
+    y_an.differentiableAt y_acc hij
+
 /-- Let `l = 2λ` be a parameter of gap `h`: its entries are distinct and congruent to `card n - 1`
 mod 2, and `|λ i - λ j| ≥ h` whenever `ε i ≠ ε j`. Then the Casimir operator Ω = Σ_{a,b} E_ab E_ba
 of gl_n, acting on smooth functions on U(diag ε) by complexified right derivatives, satisfies
@@ -778,41 +835,22 @@ This proves the Casimir eigenvalue formula of Harish-Chandra's discrete series i
 explicit function c_λ on U(p,q) (Flensted-Jensen's function), for any gap. -/
 theorem casimir_dsCoeffSmooth [DecidableEq n] {l : HCParam (n := n) ε} [hl : l.HasGap h] :
     (rightDeriv ε ℂ).casimirK 1 l.dsCoeffSmooth = (l.casimirValue : ℂ) • l.dsCoeffSmooth := by
-  -- Near `g`, `l.dsCoeffSmooth` is the average over `k` of the integrand `Φ · k` of
-  -- `flenstedJensen`, with the block diagonal factor frozen at `blockDiagPart ε g`. For fixed
-  -- `k` the germ of `Φ · k` is a lowest weight vector in the basis `k E_ij k⁻¹`.
+  -- Near `g`, `l.dsCoeffSmooth` is the average over `k` of the integrand of `flenstedJensen`,
+  -- with the block diagonal factor frozen at `blockDiagPart ε g`. For fixed `k` its germ is a
+  -- lowest weight vector in the basis `k E_ij k⁻¹`.
   ext g
-  let Φ (x : Matrix n n ℂ) (k : maxCompactU ε) : ℂ :=
-    weightMinors l.lowestKType (blockDiagPart ε g * k) *
-      starRingEnd ℂ (weightMinors l.lowestKType k) /
-      weightMinors (-paramAddRho l) ((k : Matrix n n ℂ)ᴴ * ((blockDiagPart ε g)⁻¹ * x) * k)
-  -- Near `g`, `Φ` is given by an analytic map `F₀` into `C(K, ℂ)`, so by a globally smooth `F`.
-  obtain ⟨F₀, F₀_an, F₀_eq⟩ : DiscreteSeries.IsAnalyticFamily Φ g :=
-    isAnalyticFamily_flenstedJensen l analyticAt_const (isAccretive_blockDiagPart_inv_mul g).2
-  obtain ⟨F, F_smooth, F_eq⟩ := exists_contDiff_eventuallyEq F₀_an.restrictScalars.contDiffAt
-  have F_Φ : ∀ᶠ x : Matrix n n ℂ in nhds (g : Matrix n n ℂ), F x = Φ x := by
-    filter_upwards [F₀_eq, F_eq] with x hx₀ hx using by rw [hx, hx₀]
-  have near : ∀ᶠ y : USign ε in nhds g, (∀ᶠ x in nhds (y : Matrix n n ℂ), F x = Φ x) ∧
-      AnalyticAt ℂ F y ∧ ((blockDiagPart ε g)⁻¹ * y).IsAccretive :=
-    continuous_mat.tendsto g <| F_Φ.eventually_nhds.and <|
-      (F₀_an.congr F_eq.symm).eventually_analyticAt.and <|
-        eventually_isAccretive_inv_mul (isAccretive_blockDiagPart_inv_mul g).2
+  obtain ⟨F, F_smooth, near⟩ := exists_smooth_flenstedJensenIntegrandAt l g
   -- `f` is the restriction of `F` to the group.
-  let f : SmoothU ε C(maxCompactU ε, ℂ) := ⟨fun y : USign ε ↦ F y, ⟨F, F_smooth⟩, rfl⟩
+  let f : SmoothU ε C(maxCompactU ε, ℂ) := restrictToUSign F F_smooth
   have f_eigen :
-      ((rightDeriv ε C(_, ℂ)).casimirK 1 f).val g = (l.casimirValue : ℂ) • f.val g := by
-    ext k
-    refine apply_casimirK_rightDeriv_of_lowest_weight hl f (evalCLM ℂ k) k g fun i j hij ↦ ?_
-    filter_upwards [near] with y ⟨hy, y_an, y_acc⟩
-    rw [rightDeriv_apply_eq_of_hasFDerivAt (f := f) y_an.differentiableAt.hasFDerivAt fun _ ↦ rfl]
-    exact fderiv_flenstedJensen_integrand_single hl k (hy.mono fun x hx ↦ congrFun hx k)
-      y_an.differentiableAt y_acc hij
+      ((rightDeriv ε C(_, ℂ)).casimirK 1 f).val g = (l.casimirValue : ℂ) • f.val g :=
+    casimirK_smooth_flenstedJensenIntegrandAt hl g F_smooth near
   -- `L` is the normalised integral over `K`; it commutes with right derivatives.
   obtain ⟨L, psi_eq⟩ : ∃ L : C(maxCompactU ε, ℂ) →L[ℂ] ℂ,
       l.dsCoeffSmooth.val =ᶠ[nhds g] L ∘ f.val := by
     refine ⟨l.lowestKType.kTypeNormSq⁻¹ • strongIntegral (haarK ε) (evalCLM ℂ), ?_⟩
     filter_upwards [near] with y ⟨hy, _, y_acc⟩
-    simp [f, Φ, strongIntegral_eval, hy.self_of_nhds,
+    simp [f, restrictToUSign, flenstedJensenIntegrandAt, strongIntegral_eval, hy.self_of_nhds,
       dsCoeff_eq_flenstedJensen hl (blockDiagPart_mem g), y_acc, flenstedJensen, field]
   -- Right derivatives are local and commute with `L`.
   have h_casimir : ((rightDeriv ε ℂ).casimirK 1 l.dsCoeffSmooth).val g =

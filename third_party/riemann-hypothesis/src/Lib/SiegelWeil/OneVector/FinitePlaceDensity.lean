@@ -29,9 +29,9 @@ elements) with a compact open ring of integers `R` of volume `1`.
   `(modulus β)⁻¹`.
 * `New.Floors.IntegralPlace.topEichler`, `New.Floors.IntegralPlace.orbitPoint_topEichler`: an
   explicit isometry `g` of `T.splitGram` with `FloorGroups.orbitPoint 𝔰.top g` (that is `g⁻¹ z` for
-  the last frame vector `z`) equal to `e`. With `l` the index of `z`, it is built from a vector `u`
-  such that h(u, y) = `y l` for all `y` and `u l = 0`. The equation holds if h(e, e) = h(z, z) and
-  `e l` is a unit.
+  the last frame vector `z`) equal to `e`. It is built from a vector `u` dual to `z`
+  (`New.Shape.Form.IsDualToTop`): h(u, y) is the coordinate of `y` at `z`, and this coordinate of
+  `u` is zero. The equation holds if h(e, e) = h(z, z) and the coordinate of `e` at `z` is a unit.
 * `New.Floors.IntegralPlace.ascConv_mconv_unfolding`: the mass of a coset of the congruence subgroup
   `New.unitaryLevel`.
 * `New.Floors.IntegralPlace.setIntegral_eq_slab`,
@@ -158,9 +158,8 @@ lemma skewMeasure_setOf_mul_mem (u : Aˣ) (h : star u.val = u) :
   simpa only [preimage, mem_ofPred_eq, SetLike.mem_coe, h_part, smul_apply,
     skewMeasure_setOf_mem, smul_eq_mul, mul_one] using h_scale
 
-variable {ι κ : Type} [Fintype ι] [DecidableEq ι] [Fintype κ]
+variable {ι κ : Type} [Fintype ι] [Fintype κ]
 
-omit [DecidableEq ι] in
 /-- The lattice of integral vectors is open and compact, of volume `1`. -/
 theorem isOpen_isCompact_volume_intVectors :
     let L : Set (ι → A) := intVectors P.integers ι
@@ -181,6 +180,8 @@ theorem modulus_le_volume {u : Aˣ} {S : Set A} (h_mul_mem : ∀ r ∈ P.integer
 theorem modulus_le_one (u : Aˣ) (hu_mem : u.val ∈ integers) : P.modulus u ≤ 1 := by
   simp [modulus_eq_inv_genIndex, one_le_genIndex hu_mem]
 
+variable [DecidableEq ι]
+
 /-- The principal congruence subgroups `unitaryLevel integers g J` (the `k` with `k`, `k⁻¹` and
 `g⁻¹ (k - 1)` integral) of the unitary group `U J` of the matrix `J` are open for every unit `g`,
 and the one of level `1` is compact. -/
@@ -200,12 +201,14 @@ theorem modulus_det_eq_one {V : GL ι A} (hV : V ∈ intGL ι P.integers) : modu
 
 /-! ### The content of a vector -/
 
+omit [DecidableEq ι] in
 /-- Content: if some entry of `p` is a unit of `A`, there are a unit `t` of `A` and a row `r` over
 `integers` with `r ⬝ᵥ p = t` such that `c • p` is integral exactly when `t * c ∈ integers`. -/
 theorem exists_content {p : ι → A} {i : ι} (h_unit : IsUnit (p i)) :
     ∃ t : Aˣ, ∃ r ∈ intVectors integers ι,
       r ⬝ᵥ p = t ∧
       ∀ c : A, (∀ j : ι, c * p j ∈ integers) ↔ t * c ∈ integers := by
+  classical
   -- Hermite form of the column `p`: there is `V` in `GL(O)` such that `p` is a scalar times column
   -- `i` of `V`, the scalar being the product of row `i` of `V⁻¹` with `p`.
   obtain ⟨V, (hV : V ∈ intGL ι P.integers), _, -,
@@ -245,6 +248,22 @@ theorem measurable_contentIndex {i : ι} : Measurable (P.contentIndex i) := by
     measurable_smul isOpen_isCompact_volume_intVectors.1.measurableSet
   exact .ite h_units (measurable_measure_prodMk_right h_integral) measurable_const
 
+/-- The box of vectors `y : ι → A` whose `n`-coordinates satisfy `β y ∈ O` and whose
+`κ`-coordinates satisfy `β y ∈ I`, split along `σ : n ⊕ κ ≃ ι`. -/
+private abbrev scaledIdealBox {n : Type*} (σ : n ⊕ κ ≃ ι) (β : Aˣ) (I : Ideal P.integers) :
+    Set (ι → A) :=
+  univ.pi fun i ↦ (β.val * ·) ⁻¹' ite (σ.symm i).isLeft ↑P.integers (integers.subtype '' I)
+
+omit [DecidableEq ι] in
+/-- When `I` corresponds to the principal ideal `(t * β) O`, the box `scaledIdealBox σ β I` has
+volume `(P.modulus β)⁻¹ ^ card n * P.modulus t ^ card κ`. -/
+private lemma volume_scaledIdealBox_eq {n : Type*} [Fintype n] (σ : n ⊕ κ ≃ ι) (β t : Aˣ)
+    {I : Ideal P.integers}
+    (hI_eq : integers.subtype '' (I : Set P.integers) = {x : A | (t * β)⁻¹.val * x ∈ integers}) :
+    volume (scaledIdealBox σ β I) = (P.modulus β)⁻¹ ^ card n * P.modulus t ^ card κ := by
+  simp only [scaledIdealBox, hI_eq]
+  simp [volume_pi_pi, ← σ.prod_comp, preimage, mul_mul_mul_comm, modulus_inv]
+
 /-- Let ζ_O(μ) ≤ 2, V ∈ GL_ι(O), β a unit, and single out the coordinates indexed by κ of Vᴴw,
 through σ. Suppose |κ| = s + k with k ≥ μ, and put d = |n| + k, so that d = |ι| − s. The integral of
 the s-th power of the content index (`New.Floors.IntegralPlace.contentIndex`) of these coordinates
@@ -263,10 +282,9 @@ theorem lintegral_contentIndex_pow_le {s μ : ℕ} (hμ : idealZeta P.integers �
   -- volume of the box of `I`.
   obtain ⟨rfl, (hκ_card : card κ = s + k), (hμ_le : μ ≤ k)⟩ := hd
   have h_vol : MeasurePreserving V.valᴴ.mulVec :=
-    ⟨by fun_prop, by simp [P.map_mulVec_volume, modulus_det_eq_one, hV]⟩
-  let box (I : Ideal P.integers) : Set (ι → A) :=
-    univ.pi fun i ↦ (β.val * ·) ⁻¹' ite (σ.symm i).isLeft ↑P.integers (integers.subtype '' I)
-  refine lintegral_le_idealZeta_mul hμ (fun I ↦ V.valᴴ.mulVec ⁻¹' box I) ?_
+    P.measurePreserving_mulVec_of_modulus_det_one _ (by simp) (by simpa using modulus_det_eq_one hV)
+  refine lintegral_le_idealZeta_mul (hμ.trans_lt ENNReal.ofNat_lt_top).ne
+    (fun I ↦ V.valᴴ.mulVec ⁻¹' scaledIdealBox σ β I) ?_
   filter_upwards [h_vol.quasiMeasurePreserving.ae (tendsto_eval_ae_ae.eventually ae_isUnit)]
     with w (hw_unit : IsUnit ((V.valᴴ *ᵥ w) (σ (inr i)))) hw_int
   obtain ⟨t, -, -, -, (ht : ∀ c : A, (∀ j : κ, c * (V.valᴴ *ᵥ w) (σ (inr j)) ∈ integers) ↔ t * c ∈
@@ -275,14 +293,14 @@ theorem lintegral_contentIndex_pow_le {s μ : ℕ} (hμ : idealZeta P.integers �
   have hy_int (j : ι) : β.val * (V.valᴴ *ᵥ w) j ∈ P.integers := by
     simpa [mulVec_smul] using hV.isIntMatrix.conjTranspose.mulVec (v := β.val • w) hw_int j
   obtain ⟨I, hI_ne, hI_eq, hI_card⟩ := exists_ideal_cardQuot_eq (t * β) (by simp [← ht, hy_int])
-  have h_box_eq : box I = univ.pi fun j : ι ↦
+  have h_box_eq : scaledIdealBox σ β I = univ.pi fun j : ι ↦
       (β.val * ·) ⁻¹' ite (σ.symm j).isLeft ↑P.integers {x : A | (t * β)⁻¹.val * x ∈ integers} := by
-    simp only [box, hI_eq]
+    simp only [scaledIdealBox, hI_eq]
   refine ⟨I, hI_ne, by simp [h_box_eq, reindex_equiv σ, mul_mul_mul_comm, hy_int, ht], ?_⟩
   have h_index : contentIndex i (fun j ↦ (V.valᴴ *ᵥ w) (σ (inr j))) = (P.modulus t)⁻¹ := by
     simp only [contentIndex, iInf_pos hw_unit, ht, volume_setOf_mul_mem]
-  have h_box : volume (box I) = (P.modulus β)⁻¹ ^ card n * P.modulus t ^ (s + k) := by
-    simp [h_box_eq, volume_pi_pi, ← σ.prod_comp, preimage, mul_mul_mul_comm, modulus_inv, hκ_card]
+  have h_box : volume (scaledIdealBox σ β I) = (P.modulus β)⁻¹ ^ card n * P.modulus t ^ (s + k) :=
+    hκ_card ▸ volume_scaledIdealBox_eq σ β t hI_eq
   -- In the product of the indices of `I` and of the content with the volume of the box, the powers
   -- of `modulus t` cancel.
   grw [hμ_le, hI_card, h_vol.measure_preimage_le, h_box, h_index]
@@ -303,6 +321,18 @@ namespace IntegralPlace
 variable {A : Type} [SemilocalField A] [StarRing A] [P : IntegralPlace A] {𝔰 : Shape}
 
 /-! ### Eichler maps to the last frame vector -/
+
+/-- The vector `u` is dual to the last frame vector `z` for the form `h` with Gram matrix
+`T.splitGram`: `h(u, y)` is the coordinate of `y` at `z`, for every `y`, and this coordinate of `u`
+itself is zero. So `u` is isotropic with `h(u, z) = 1`, and it is orthogonal to all other basis
+vectors. An Eichler map along such a `u` can move `z` and still fix the basis vectors of lower
+floors. -/
+structure _root_.New.Shape.Form.IsDualToTop (T : 𝔰.Form A) (u : 𝔰.BesselIndex → A) : Prop where
+  /-- Pairing with `u` reads the coordinate at `z`. -/
+  star_vecMul : star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1
+  /-- The coordinate of `u` at `z` is zero, so `h(u, u) = 0`. -/
+  apply_top : u (𝔰.besselFrame 𝔰.top) = 0
+
 /-- Let `z` be the last frame vector, `l` its index, `h` the form and `v = e - z`. This is the
 matrix of the scaled Eichler map `1 + u h(v, ·) - (e l)⁻¹ (v + s u) h(u, ·)` along `u`, where
 `s = h(v, e) - τ (h(e, e) - h(z, z))` and `τ = P.element`. It is the identity if `e l` is not a
@@ -315,19 +345,36 @@ noncomputable def topEichlerMatrix (T : 𝔰.Form A) (u e : 𝔰.BesselIndex →
   1 + inverse (e l) • (vecMulVec (e l • u) (star (e - z) ᵥ* T.splitGram) -
     vecMulVec (e - z + (h (e - z) e - P.element * (h e e - h z z)) • u) (star u ᵥ* T.splitGram))
 
-variable {T : 𝔰.Form A} {e : 𝔰.BesselIndex → A} [IsHermitianUnit T.splitGram]
+variable {T : 𝔰.Form A} {e : 𝔰.BesselIndex → A} [H : IsHermitianUnit T.splitGram]
 
-/-- If pairing with `u` under the Gram matrix `T.splitGram` reads the coordinate at the last frame
-vector `z` and this coordinate of `u` is zero, the scaled Eichler map attached to `e` along `u` is
-an isometry of `T.splitGram`. -/
-lemma gram_topEichlerMatrix {u : 𝔰.BesselIndex → A}
+omit [IsHermitianUnit T.splitGram] in
+/-- If the form pairs `u` with a vector by reading its last frame coordinate, the scaled Eichler
+map acts by two corrections: a multiple of `u` from pairing with `e - z`, and a multiple of the
+corrected displacement `e - z` from reading the last frame coordinate. -/
+private lemma topEichlerMatrix_mulVec {u : 𝔰.BesselIndex → A}
     (hu_dual : star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1)
-    (hu_last : u (𝔰.besselFrame 𝔰.top) = 0) (e : 𝔰.BesselIndex → A) :
+    (x : 𝔰.BesselIndex → A) :
+    let l := 𝔰.besselFrame 𝔰.top
+    let z : 𝔰.BesselIndex → A := Pi.single l 1
+    let h (v w : 𝔰.BesselIndex → A) := star v ⬝ᵥ T.splitGram *ᵥ w
+    topEichlerMatrix T u e *ᵥ x =
+      x + inverse (e l) • (e l • h (e - z) x • u -
+        x l • (e - z + (h (e - z) e - P.element * (h e e - h z z)) • u)) := by
+  have h_dual : star u ⬝ᵥ T.splitGram *ᵥ x = x (𝔰.besselFrame 𝔰.top) := by
+    simp [dotProduct_mulVec, hu_dual]
+  simp [topEichlerMatrix, vecMulVec_mulVec, ← dotProduct_mulVec, ↓op_smul_eq_smul,
+    h_dual, -mulVec_single, -Pi.star_single, add_mulVec, smul_mulVec, sub_mulVec]
+
+/-- The scaled Eichler map attached to `e` along a vector `u` dual to the last frame vector `z` is
+an isometry of `T.splitGram`. -/
+lemma gram_topEichlerMatrix {u : 𝔰.BesselIndex → A} (hu_dual : T.IsDualToTop u)
+    (e : 𝔰.BesselIndex → A) :
     (topEichlerMatrix T u e)ᴴ * T.splitGram * topEichlerMatrix T u e = T.splitGram := by
   have hJ : T.splitGram.IsHermitian := IsHermitianUnit.conjTranspose_eq
+  have hu_last : u (𝔰.besselFrame 𝔰.top) = 0 := hu_dual.apply_top
   have pair_left (y : 𝔰.BesselIndex → A) :
       star u ⬝ᵥ T.splitGram *ᵥ y = y (𝔰.besselFrame 𝔰.top) := by
-    simp [dotProduct_mulVec, hu_dual]
+    simp [dotProduct_mulVec, hu_dual.star_vecMul]
   have pair_right (y : 𝔰.BesselIndex → A) :
       star y ⬝ᵥ T.splitGram *ᵥ u = star (y (𝔰.besselFrame 𝔰.top)) := by
     rw [← hJ.star_dotProduct_mulVec_comm, pair_left]
@@ -337,9 +384,8 @@ lemma gram_topEichlerMatrix {u : 𝔰.BesselIndex → A}
       star (topEichlerMatrix T u e *ᵥ x) ⬝ᵥ T.splitGram *ᵥ (topEichlerMatrix T u e *ᵥ y) =
         star x ⬝ᵥ T.splitGram *ᵥ y := by
     -- The rules that would evaluate `T.splitGram *ᵥ z` and `star z` are switched off.
-    simp [topEichlerMatrix, vecMulVec_mulVec, ← dotProduct_mulVec, ↓op_smul_eq_smul, pair_left,
-      pair_right, -mulVec_single, -Pi.star_single, add_mulVec, smul_mulVec, sub_mulVec, mulVec_add,
-      mulVec_sub, mulVec_smul]
+    simp [topEichlerMatrix_mulVec hu_dual.star_vecMul, pair_left, pair_right,
+      -mulVec_single, -Pi.star_single, mulVec_add, mulVec_sub, mulVec_smul]
     grind [IsHermitian.star_dotProduct_mulVec_comm, IsHermitian, IsHermitianUnit.conjTranspose_eq,
       inverse_non_unit, besselFrame_top]
   ext i j
@@ -349,33 +395,31 @@ lemma gram_topEichlerMatrix {u : 𝔰.BesselIndex → A}
 
 section Eichler
 
-variable {u : 𝔰.BesselIndex → A}
-  (hu_dual : star u ᵥ* T.splitGram = Pi.single (𝔰.besselFrame 𝔰.top) 1)
-  (hu_last : u (𝔰.besselFrame 𝔰.top) = 0)
+variable {u : 𝔰.BesselIndex → A} (hu_dual : T.IsDualToTop u)
 
-include hu_dual hu_last
+include hu_dual
 
-/-- The scaled Eichler map along `u` attached to `e`, as an element of the unitary group. -/
+/-- The scaled Eichler map attached to `e` along a vector `u` dual to the last frame vector, as an
+element of the unitary group. -/
 noncomputable def topEichler (e : 𝔰.BesselIndex → A) : T.G :=
-  U.of IsHermitianUnit.isUnit (topEichlerMatrix T u e) (gram_topEichlerMatrix hu_dual hu_last e)
+  U.of IsHermitianUnit.isUnit (topEichlerMatrix T u e) (gram_topEichlerMatrix hu_dual e)
 
 /-- The matrix of `topEichler` is `topEichlerMatrix`. -/
-lemma coe_topEichler : (topEichler hu_dual hu_last e).val.val = topEichlerMatrix T u e := rfl
+lemma coe_topEichler : (topEichler hu_dual e).val.val = topEichlerMatrix T u e := rfl
 
 /-- If the entries of `e` of floor below `𝔰.ϱ` vanish, the scaled Eichler map along `u` attached to
 `e` fixes every basis vector of floor below `𝔰.ϱ`. -/
 lemma topEichler_mem_floorGroup (he : ∀ i : 𝔰.BesselIndex, floorOf i < 𝔰.ϱ → e i = 0) :
-    topEichler hu_dual hu_last e ∈ T.floorGroup 𝔰.ϱ := by
+    topEichler hu_dual e ∈ T.floorGroup 𝔰.ϱ := by
   -- The basis vectors of floor below `𝔰.ϱ` are orthogonal to `e - z` and to `u`, so they are fixed.
-  simp +contextual [mem_floorGroup, coe_topEichler, topEichlerMatrix, hu_dual, vecMulVec_apply, he]
+  simp +contextual [mem_floorGroup, coe_topEichler, topEichlerMatrix, hu_dual.star_vecMul,
+    vecMulVec_apply, he]
 
 /-- The scaled Eichler map takes `e` to `z` if `e` has the norm of `z` and its coordinate at `z` is
 a unit. -/
 lemma orbitPoint_topEichler (h_norm : star e ⬝ᵥ T.splitGram *ᵥ e = T.splitGram 𝔰.z 𝔰.z)
     (h_unit : IsUnit (e (𝔰.besselFrame 𝔰.top))) :
-    orbitPoint 𝔰.top (topEichler hu_dual hu_last e) = e := by
-  have pair_left (y : 𝔰.BesselIndex → A) :
-      star u ⬝ᵥ T.splitGram *ᵥ y = y (𝔰.besselFrame 𝔰.top) := by simp [dotProduct_mulVec, hu_dual]
+    orbitPoint 𝔰.top (topEichler hu_dual e) = e := by
   -- Put `v = e - z`. As `h(e, e) = h(z, z)`, the coefficient of `u` in the image of `e` cancels,
   -- and `e` goes to `e - v = z`.
   refine orbitPoint_eq_iff.2 ?_
@@ -384,18 +428,18 @@ lemma orbitPoint_topEichler (h_norm : star e ⬝ᵥ T.splitGram *ᵥ e = T.split
   -- The rules that would evaluate `h(·, z)` (`mulVec_single`, `Pi.star_single`) are switched off.
   have h_image : topEichlerMatrix T u e *ᵥ e =
       e + inverse (e 𝔰.z) • e 𝔰.z • (Pi.single 𝔰.z 1 - e) := by
-    simp [topEichlerMatrix, vecMulVec_mulVec, ← dotProduct_mulVec, ↓op_smul_eq_smul, pair_left,
-      -mulVec_single, -Pi.star_single, add_mulVec, smul_mulVec, sub_mulVec, h_norm, norm_z]
+    simp [topEichlerMatrix_mulVec hu_dual.star_vecMul, -mulVec_single, -Pi.star_single, h_norm,
+      norm_z]
     module
   simp [coe_topEichler, h_image, smul_smul, inverse_mul_cancel _ (by simpa using h_unit)]
 
 /-- The scaled Eichler map attached to the last frame vector `z` itself is the identity. -/
-lemma topEichler_single : topEichler hu_dual hu_last (Pi.single (𝔰.besselFrame 𝔰.top) 1) = 1 := by
+lemma topEichler_single : topEichler hu_dual (Pi.single (𝔰.besselFrame 𝔰.top) 1) = 1 := by
   ext
   simp [coe_topEichler, topEichlerMatrix]
 
 /-- The scaled Eichler map depends measurably on `e`. -/
-lemma measurable_topEichler : Measurable (topEichler hu_dual hu_last) := by
+lemma measurable_topEichler : Measurable (topEichler hu_dual) := by
   refine measurable_unitary_of_coe ?_
   simp only [coe_topEichler, topEichlerMatrix]
   fun_prop
@@ -403,8 +447,8 @@ lemma measurable_topEichler : Measurable (topEichler hu_dual hu_last) := by
 /-- The scaled Eichler map along `u` depends continuously on `e` at every point `e` such that
 inversion is continuous at its entry at the last frame vector `z`. -/
 lemma continuousAt_topEichler (h_inv : ContinuousAt inverse (e (𝔰.besselFrame 𝔰.top))) :
-    ContinuousAt (topEichler hu_dual hu_last) e := by
-  rw [isClosedEmbedding_unitary_coe.continuousAt_iff]
+    ContinuousAt (topEichler hu_dual) e := by
+  rw [(Matrix.unitaryGroupOf.isClosedEmbedding_val H.isUnit).continuousAt_iff]
   simp only [comp_def, coe_topEichler, topEichlerMatrix]
   exact continuousAt_const.add
     ((h_inv.comp_of_eq (continuousAt_apply _ e) rfl).smul (Continuous.continuousAt (by fun_prop)))
@@ -417,6 +461,7 @@ end Eichler
 def intUnits : Set A := {u ∈ P.integers | ∃ v : Aˣ, v⁻¹.val ∈ integers ∧ v = u}
 
 omit [IsHermitianUnit T.splitGram] in
+/-- The congruence subgroup `unitaryLevel integers g T.splitGram` is measurable. -/
 lemma measurableSet_unitaryLevel {g : Aˣ} :
     MeasurableSet (unitaryLevel integers g T.splitGram : Set T.G) :=
   unitaryLevel_open_compact.1.measurableSet
@@ -503,6 +548,31 @@ lemma IntegralPlace.psi_skew_eq_one_iff {u : Aˣ} (hu : star u.val = u) {y : A} 
     rw [h_split]
     exact (P.self_dual v).2 hv_int _ (mul_mem (mul_mem P.element_mem P.skewUnit_inv_mem) hb)
 
+open scoped Classical in
+/-- Orthogonality of characters on skew elements. For a hermitian unit `u`, hermitian `y`, and `ψ`
+trivial on traces, the integral of `ψ (e b y)` over the skew `b` with `u b` integral is the
+`P.skewMeasure`-measure of that set if `u⁻¹ δ y` is integral, and `0` otherwise. -/
+private lemma IntegralPlace.setIntegral_psi_skew {u : Aˣ} (hu : star u.val = u) {y : A}
+    (hy : star y = y) (hψ : ∀ x : A, P.ψ (x + star x) = 1) :
+    ∫ b : skewAdjoint A in {b : skewAdjoint A | u * b.val ∈ O},
+        P.ψ (P.element * b.val * y) ∂P.skewMeasure =
+      if u⁻¹.val * (P.skewUnit * y) ∈ O then
+        (P.skewMeasure.real {b : skewAdjoint A | u * b.val ∈ O} : ℂ)
+      else 0 := by
+  let M : AddSubgroup (skewAdjoint A) :=
+    P.integers.toAddSubgroup.comap ((AddMonoidHom.mulLeft u.val).comp (skewAdjoint A).subtype)
+  have M_open : IsOpen (M : Set (skewAdjoint A)) :=
+    isOpen_O.preimage (continuous_subtypeVal.const_mul _)
+  have h_char (b b' : skewAdjoint A) :
+      P.ψ (P.element * ↑(b + b') * y) =
+        P.ψ (P.element * b.val * y) * P.ψ (P.element * b'.val * y) := by
+    rw [AddSubgroup.coe_add, mul_add, add_mul, P.ψ.map_add_eq_mul]
+  rw [show {b : skewAdjoint A | u * b.val ∈ O} = (M : Set (skewAdjoint A)) from rfl,
+    setIntegral_char M_open h_char]
+  have h_triv : (∀ b ∈ M, P.ψ (P.element * b.val * y) = 1) ↔ u⁻¹.val * (P.skewUnit * y) ∈ O :=
+    psi_skew_eq_one_iff hu hy hψ
+  simp only [h_triv]
+
 /-- Orthogonality of characters. Integrate `∫ f(x) ψ(e b (x* J x − α)) dx` over the skew elements
 `b` with `u b` integral, with respect to `P.skewMeasure`. The result is the `P.skewMeasure`-measure
 of these `b` times the mass of `f` on the slab where `u⁻¹ δ (x* J x − α)` is integral. Here `f ≥ 0`
@@ -518,12 +588,8 @@ lemma IntegralPlace.setIntegral_eq_slab (hJ : Jᴴ = J) (hψ : ∀ x : A, P.ψ (
         ∫⁻ x : κ → A in {x : κ → A | u⁻¹.val * (P.skewUnit * (star x ⬝ᵥ J *ᵥ x - α)) ∈ O},
           f x).toReal := by
   classical
-  let M : AddSubgroup (skewAdjoint A) :=
-    P.integers.toAddSubgroup.comap ((AddMonoidHom.mulLeft u.val).comp (skewAdjoint A).subtype)
-  have M_open : IsOpen (M : Set (skewAdjoint A)) :=
-    isOpen_O.preimage (continuous_subtypeVal.const_mul _)
-  have coe_M : (M : Set (skewAdjoint A)) = {b : skewAdjoint A | u.val * b.val ∈ O} := rfl
-  have M_fin : P.skewMeasure M ≠ ∞ := by simp [coe_M, P.skewMeasure_setOf_mul_mem u hu]
+  let M : Set (skewAdjoint A) := {b : skewAdjoint A | u.val * b.val ∈ O}
+  have M_fin : P.skewMeasure M ≠ ∞ := by simp [M, P.skewMeasure_setOf_mul_mem u hu]
   have : IsFiniteMeasure (P.skewMeasure.restrict M) := isFiniteMeasure_restrict.2 M_fin
   let slab : Set (κ → A) := {x | u⁻¹.val * (P.skewUnit * (star x ⬝ᵥ J *ᵥ x - α)) ∈ O}
   have slab_meas : MeasurableSet slab := isOpen_O.measurableSet.preimage (by fun_prop)
@@ -533,21 +599,14 @@ lemma IntegralPlace.setIntegral_eq_slab (hJ : Jᴴ = J) (hψ : ∀ x : A, P.ψ (
       f x * P.ψ (P.element * b.val * (star x ⬝ᵥ J *ᵥ x - α)))
         ((P.skewMeasure.restrict M).prod volume) :=
     (f_int.comp_snd _).mono' (by fun_prop) (by simp [uncurry])
-  -- For fixed `x` the character of `M` is trivial exactly on the slab.
+  -- For fixed `x` the character integral over `M` selects the slab.
   have inner (x : κ → A) :
       ∫ b in M, f x * P.ψ (P.element * b.val * (star x ⬝ᵥ J *ᵥ x - α)) ∂P.skewMeasure =
       (P.skewMeasure.real M * slab.indicator (fun x ↦ (f x : ℝ)) x : ℝ) := by
     have hy : star (star x ⬝ᵥ J *ᵥ x - α) = star x ⬝ᵥ J *ᵥ x - α := by
       simp [IsHermitian.star_dotProduct_mulVec_comm hJ, hα]
-    have h_char (b b' : skewAdjoint A) :
-        P.ψ (P.element * ↑(b + b') * (star x ⬝ᵥ J *ᵥ x - α)) =
-          P.ψ (P.element * b.val * (star x ⬝ᵥ J *ᵥ x - α)) *
-            P.ψ (P.element * b'.val * (star x ⬝ᵥ J *ᵥ x - α)) := by
-      rw [AddSubgroup.coe_add, mul_add, add_mul, P.ψ.map_add_eq_mul]
-    rw [integral_const_mul, setIntegral_char M_open h_char]
-    have h_triv : (∀ b ∈ M, P.ψ (P.element * b.val * (star x ⬝ᵥ J *ᵥ x - α)) = 1) ↔ x ∈ slab :=
-      psi_skew_eq_one_iff hu hy hψ
-    simp only [h_triv]
+    rw [integral_const_mul, setIntegral_psi_skew hu hy hψ]
+    change (f x : ℂ) * (if x ∈ slab then (P.skewMeasure.real M : ℂ) else 0) = _
     by_cases hx : x ∈ slab <;> simp [hx, mul_comm (f x : ℂ)]
   calc
     _ = ∫ x, ∫ b in M, f x * P.ψ (P.element * b.val * (star x ⬝ᵥ J *ᵥ x - α)) ∂P.skewMeasure :=
@@ -667,9 +726,8 @@ theorem IntegralPlace.integral_skewMeasure_eq_toReal_lintegral (h : P.IsDisinteg
   obtain ⟨(mass_cont : Continuous fun b : skewAdjoint A ↦ ∫⁻ x, f x ∂l b),
       (mass_fin : ∀ b : skewAdjoint A, ∫⁻ x, f x ∂l b < ∞)⟩ := h.continuous_and_lt_top hf h_supp
   -- Units are dense, so they can tend to zero.
-  have units_neBot : (comap Units.val (𝓝 (0 : A))).NeBot := comap_neBot fun s hs ↦ by
-    simpa [Set.Nonempty, IsUnit, and_comm] using
-      (dense_of_ae P.ae_isUnit).inter_nhds_nonempty hs
+  have units_neBot : (comap Units.val (𝓝 (0 : A))).NeBot :=
+    comap_neBot_iff_frequently.2 (mem_closure_iff_frequently.1 (dense_of_ae P.ae_isUnit 0))
   let cut (y : Aˣ) : Set (skewAdjoint A) := {b | (y * star y).val * b.val ∈ O}
   have cover : AECover P.skewMeasure (comap Units.val (𝓝 0)) cut := by
     refine ⟨.of_forall fun b ↦ ?_, fun _ ↦ isOpen_O.measurableSet.preimage (by fun_prop)⟩
@@ -713,6 +771,33 @@ lemma IntegralPlace.enorm_localDensity_le (h : P.IsDisintegration volume J l) (h
 
 end Inversion
 
+/-- Let `μ` on `X` and `ν` on `Y` be s-finite translation-invariant measures on additive groups,
+with `ν` also invariant under negation, and let `ι : Y → X` and `p : X → Y` be measurable maps
+with `p (ι y + x) = y + p x` for all `x : X` and `y : Y`. Then the map
+`(x, y) ↦ (ι (y - p x) + x, p x)` preserves `μ.prod ν`. -/
+private lemma measurePreserving_section_shear {X Y : Type*} [AddCommGroup X] [AddCommGroup Y]
+    [MeasurableSpace X] [MeasurableSpace Y] [MeasurableAdd₂ X] [MeasurableAdd₂ Y]
+    [MeasurableNeg Y] {μ : Measure X} {ν : Measure Y} [SFinite μ] [SFinite ν]
+    [μ.IsAddLeftInvariant] [ν.IsAddLeftInvariant] [ν.IsNegInvariant] {ι : Y → X} {p : X → Y}
+    (hι : Measurable ι) (hp : Measurable p) (h_sec : ∀ (y : Y) (x : X), p (ι y + x) = y + p x) :
+    MeasurePreserving (fun q : X × Y ↦ (ι (q.2 - p q.1) + q.1, p q.1))
+      (μ.prod ν) (μ.prod ν) := by
+  -- The map is a composite of three shears and two swaps of the factors.
+  have shear₁ : MeasurePreserving (fun q : X × Y ↦ (q.1, q.2 - p q.1)) (μ.prod ν) (μ.prod ν) := by
+    simpa [sub_eq_add_neg] using TauCeti.measurePreserving_skew_add_right μ ν (0 : X) hp.neg
+  have shear₂ : MeasurePreserving (fun q : Y × X ↦ (q.1, ι q.1 + q.2)) (ν.prod μ) (ν.prod μ) := by
+    simpa [add_comm] using TauCeti.measurePreserving_skew_add_right ν μ (0 : Y) hι
+  have shear₃ : MeasurePreserving (fun q : X × Y ↦ (q.1, p q.1 - q.2)) (μ.prod ν) (μ.prod ν) :=
+    (MeasurePreserving.id μ).skew_product (g := fun x y ↦ p x - y) (by fun_prop)
+      (.of_forall fun x ↦ ν.map_sub_left_eq_self (p x))
+  have h_eq : (fun q : X × Y ↦ (ι (q.2 - p q.1) + q.1, p q.1)) =
+      (fun q ↦ (q.1, p q.1 - q.2)) ∘ Prod.swap ∘ (fun q ↦ (q.1, ι q.1 + q.2)) ∘
+        Prod.swap ∘ fun q ↦ (q.1, q.2 - p q.1) := by
+    ext q <;> simp [h_sec]
+  rw [h_eq]
+  exact shear₃.comp (measurePreserving_swap.comp
+    (shear₂.comp (measurePreserving_swap.comp shear₁)))
+
 /-- For s-finite, translation-invariant measures `μ` on `X` and `ν` on `Y` (additive groups, with
 `ν` also invariant under negation), let measurable maps `ι : Y → X` and `p : X → Y` satisfy
 `p (ι y + x) = y + p x`, and let `K` be a measurable set with `ν K = 1`. If
@@ -737,20 +822,8 @@ lemma integral_eq_mul_of_section {X Y : Type*} [AddCommGroup X] [AddCommGroup Y]
       right_inv _ := by simp [h_sub]
       measurable_toFun := by dsimp; fun_prop
       measurable_invFun := by dsimp; fun_prop }
-  have shear₁ : MeasurePreserving (fun q : X × Y ↦ (q.1, q.2 - p q.1)) (μ.prod ν) (μ.prod ν) := by
-    simpa [sub_eq_add_neg] using TauCeti.measurePreserving_skew_add_right μ ν (0 : X) hp.neg
-  have shear₂ : MeasurePreserving (fun q : Y × X ↦ (q.1, ι q.1 + q.2)) (ν.prod μ) (ν.prod μ) := by
-    simpa [add_comm] using TauCeti.measurePreserving_skew_add_right ν μ (0 : Y) hι
-  have shear₃ : MeasurePreserving (fun q : X × Y ↦ (q.1, p q.1 - q.2)) (μ.prod ν) (μ.prod ν) :=
-    (MeasurePreserving.id μ).skew_product (g := fun x y ↦ p x - y) (by fun_prop)
-      (.of_forall fun x ↦ ν.map_sub_left_eq_self (p x))
-  have he : MeasurePreserving e (μ.prod ν) (μ.prod ν) := by
-    have e_eq : ⇑e = (fun q ↦ (q.1, p q.1 - q.2)) ∘ Prod.swap ∘ (fun q ↦ (q.1, ι q.1 + q.2)) ∘
-        Prod.swap ∘ fun q ↦ (q.1, q.2 - p q.1) := by
-      ext q <;> simp [e, h_sec]
-    rw [e_eq]
-    exact shear₃.comp (measurePreserving_swap.comp
-      (shear₂.comp (measurePreserving_swap.comp shear₁)))
+  have he : MeasurePreserving e (μ.prod ν) (μ.prod ν) :=
+    measurePreserving_section_shear hι hp h_sec
   calc
     _ = ∫ q : X × Y, f q.1 * K.indicator 1 q.2 ∂μ.prod ν := by
       simp [integral_prod_mul f, integral_indicator hK, K_one, Measure.real, Set.univ_inter]

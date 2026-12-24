@@ -47,6 +47,9 @@ Notions from other files:
   standard exponents of level `0`.
 * `New.Lift.FitsWindows`: `FitsWindows η ε b W U` says that `U` lies in the union of the low window
   `[-η, η]` and the far window `ε • [b, b + W]`.
+* `New.Lift.IsGenericWindow`: `IsGenericWindow p a η W b` says that `[b, b + W]` ends at least `η`
+  below `(p - 3) a`, starts above `2 (a + η + W)`, and that `p` divides no nonzero integer within
+  `2 (a + η + W)` of `0` or `± b`.
 * `New.Lift.Pairing.IsScaledCupCoboundary`: the cup conditions with exponent `H` for `c` and `c'`:
   the cup product of the cocycles `S.cocycleMap c` and `p ^ H • S'.cocycleMap c'` is a continuous
   coboundary.
@@ -113,6 +116,7 @@ lemma mem_deepElements_iff_mem_range_and_invariantsMod {x : S.extensionLattice.k
       (x : S.extensionLattice.Ambient) ∈ invariantsMod (S.extensionLattice.withOrders i c) :=
   Iff.rfl
 
+set_option synthInstance.maxHeartbeats 40000 in
 /-- On an unramified chart, where `E = z + p`, the element `φ ^ a E` is congruent to `E ^ p ^ a`
 modulo `p`. -/
 lemma natCast_dvd_frobE_zero_pow_sub_frobE (hk : k.IsUnramified) (a : ℕ) :
@@ -149,6 +153,54 @@ lemma exists_isOperatorOfCost_zero_mem_deepElements (hk : k.IsUnramified) {N : �
       omega
   exact mem_sigma.2 ⟨mem_singleton_self 0, mem_biUnion.2 ⟨v, hv, hn⟩⟩
 
+/-- Dividing an element `y` of `S.extensionLattice.kisinLoc` by `k.frobE 0 ^ p ^ a`, via the
+action of `k.frobEUnit 0 ^ (-p ^ a)`. -/
+private noncomputable abbrev divFrobEZeroPow (a : ℕ) (y : S.extensionLattice.kisinLoc) :
+    S.extensionLattice.kisinLoc :=
+  ⟨k.frobEUnit 0 ^ (-p ^ a : ℤ) • (y : S.extensionLattice.Ambient),
+    frobEUnit_zpow_smul_mem_kisinLoc_iff.mpr y.prop⟩
+
+/-- If `y` has orders `c` raised by `1` at level `0` and lies in `invariantsMod` for `c` raised by
+`p ^ a` at level `0`, and no multiple of `p` lies strictly between `c 0 v` and `c 0 v + p ^ a`,
+then `divFrobEZeroPow a y` has orders `c`. -/
+private lemma divFrobEZeroPow_mem_withOrders {a : ℕ} {y : S.extensionLattice.kisinLoc}
+    (h_free : ∀ v : ℤ, ∀ n ∈ Ioo (c 0 v) (c 0 v + p ^ a), ¬(p : ℤ) ∣ n)
+    (hy_exp : (y : S.extensionLattice.Ambient) ∈
+      S.extensionLattice.withOrders i (raiseOrdersAt c 0))
+    (hy_inv : (y : S.extensionLattice.Ambient) ∈
+      invariantsMod (S.extensionLattice.withOrders i fun l v ↦
+        c l v + if 0 = l then (p ^ a : ℤ) else 0)) :
+    (divFrobEZeroPow a y : S.extensionLattice.Ambient) ∈ S.extensionLattice.withOrders i c := by
+  refine frobEUnit_zpow_smul_mem_withOrders 0 (-p ^ a)
+    (mem_withOrders_improvedOrders hy_exp hy_inv) fun l v _ ↦ ?_
+  -- `0` is not among the steps, so the depth of `y` gives it the same exponents.
+  have h_zero : 0 ∉ Ioo (c 0 v) (c 0 v + p ^ a) := fun h ↦ h_free v 0 h (dvd_zero _)
+  simp only [improvedOrders, raiseOrdersAt, mem_Ioo] at h_zero ⊢
+  obtain rfl | hl := eq_or_ne 0 l <;> omega
+
+/-- Writing `k.frobE 0 ^ p ^ a - k.frobE a = p * r`, the element `y - p • r • divFrobEZeroPow a y`
+equals `k.frobEUnit a ^ (1 : ℤ) • divFrobEZeroPow a y` in the ambient module. -/
+private lemma sub_nsmul_divFrobEZeroPow {a : ℕ} (y : S.extensionLattice.kisinLoc) {r : k.S}
+    (hr : k.frobE 0 ^ p ^ a - k.frobE a = p * r) :
+    (↑(y - p • r • divFrobEZeroPow a y) : S.extensionLattice.Ambient) =
+      k.frobEUnit a ^ (1 : ℤ) • (divFrobEZeroPow a y : S.extensionLattice.Ambient) := by
+  have hy_eq : (y : S.extensionLattice.Ambient) =
+      k.frobE 0 ^ p ^ a • (divFrobEZeroPow a y : S.extensionLattice.Ambient) := by
+    simp [smul_eq_val_smul, ← frobEUnit_pow_smul, ← zpow_natCast (k.frobEUnit 0)]
+  calc _ = (k.frobE a + p * r) • (divFrobEZeroPow a y : S.extensionLattice.Ambient) -
+        ((p : k.S) * r) • (divFrobEZeroPow a y : S.extensionLattice.Ambient) := by
+        rw [← eq_add_of_sub_eq' hr, ← hy_eq]
+        simp [smul_eq_val_smul, mul_smul, Nat.cast_smul_eq_nsmul, -map_smul]
+    _ = k.frobEUnit a ^ (1 : ℤ) • (divFrobEZeroPow a y : S.extensionLattice.Ambient) := by
+        simp [smul_eq_val_smul, add_smul, -map_smul]
+
+/-- Raising a single entry `(a, u)` of an order function `c` by `1` is bounded at every `(l, v)` by
+raising the entire level `a` by `1`. -/
+private lemma raiseOrder_le_raiseOrdersAt (c : ℕ → ℤ → ℤ) (a : ℕ) (u : ℤ) (l : ℕ) (v : ℤ) :
+    raiseOrder c a u l v ≤ raiseOrdersAt c a l v := by
+  refine Int.add_le_add_left ?_ _
+  split_ifs <;> simp_all
+
 /-- Division by `p`. Suppose the chart is unramified, and no multiple of `p` lies strictly between
 `c 0 v` and `c 0 v + p ^ a` for any `v`. Let `x` have depth `c`, and let `w` lie over `0` with
 orders `c` raised by `1` at the level `0`. If `p • x - w` has the depth `raiseOrder c a u` (`c` with
@@ -172,34 +224,19 @@ lemma exists_sub_mem_deepElements_of_smul_sub_mem (hk : k.IsUnramified) {a : ℕ
   obtain ⟨hAw_exp, hAw_ker⟩ := mem_locKisinPart_kerWithOrders_iff.1 hAw
   obtain ⟨-, hAw_inv⟩ :
       A w ∈ S.deepElements i fun l v ↦ c l v + if 0 = l then (p ^ a : ℤ) else 0 := h_raise w hw_deep
-  let w' : S.extensionLattice.kisinLoc :=
-    ⟨k.frobEUnit 0 ^ (-p ^ a : ℤ) • (A w : S.extensionLattice.Ambient),
-      frobEUnit_zpow_smul_mem_kisinLoc_iff.mpr (A w).prop⟩
-  have hw'_exp : (w' : S.extensionLattice.Ambient) ∈ S.extensionLattice.withOrders i c := by
-    refine frobEUnit_zpow_smul_mem_withOrders 0 (-p ^ a)
-      (mem_withOrders_improvedOrders hAw_exp hAw_inv) fun l v _ ↦ ?_
-    -- `0` is not among the steps, so the depth of `A w` gives it the same exponents.
-    have h_zero : 0 ∉ Ioo (c 0 v) (c 0 v + p ^ a) := fun h ↦ h_free v 0 h (dvd_zero _)
-    simp only [improvedOrders, raiseOrdersAt, mem_Ioo] at h_zero ⊢
-    obtain rfl | hl := eq_or_ne 0 l <;> omega
+  let w' : S.extensionLattice.kisinLoc := divFrobEZeroPow a (A w)
+  have hw'_exp : (w' : S.extensionLattice.Ambient) ∈ S.extensionLattice.withOrders i c :=
+    divFrobEZeroPow_mem_withOrders h_free hAw_exp hAw_inv
   obtain ⟨r, hr⟩ : ∃ r : k.S, k.frobE 0 ^ p ^ a - k.frobE a = p * r :=
     natCast_dvd_frobE_zero_pow_sub_frobE hk a
   let m : S.extensionLattice.kisinLoc := r • w' - (A x - p ^ 0 • x)
   have hm : m ∈ locKisinPart (S.kerWithOrders i c) :=
-    sub_mem ⟨smul_mem _ r.val hw'_exp, by simp [w', hAw_ker]⟩ (h_reach hx)
+    sub_mem ⟨smul_mem _ r.val hw'_exp, by simp [w', divFrobEZeroPow, hAw_ker]⟩ (h_reach hx)
   obtain ⟨h_const, h_inv⟩ : x - m ∈ S.deepElements i c :=
     sub_mem hx (locKisinPart_kerWithOrders_le_deepElements hm)
-  have hAw_eq : (A w : S.extensionLattice.Ambient) =
-      k.frobE 0 ^ p ^ a • (w' : S.extensionLattice.Ambient) := by
-    simp [w', smul_eq_val_smul, ← frobEUnit_pow_smul, ← zpow_natCast (k.frobEUnit 0)]
   have hAw_sub : (↑(A w - p • r • w') : S.extensionLattice.Ambient) =
       k.frobEUnit a ^ (1 : ℤ) • (w' : S.extensionLattice.Ambient) :=
-    calc _ = (k.frobE a + p * r) • (w' : S.extensionLattice.Ambient) -
-          ((p : k.S) * r) • (w' : S.extensionLattice.Ambient) := by
-          rw [← eq_add_of_sub_eq' hr, ← hAw_eq]
-          simp [smul_eq_val_smul, mul_smul, Nat.cast_smul_eq_nsmul, -map_smul]
-      _ = k.frobEUnit a ^ (1 : ℤ) • (w' : S.extensionLattice.Ambient) := by
-          simp [smul_eq_val_smul, add_smul, -map_smul]
+    sub_nsmul_divFrobEZeroPow (A w) hr
   have h_smul_eq : p • (x - m) = A ((p : ℤ_[p]) • x - w) + (A w - p • r • w') := by
     simp only [m, Nat.cast_smul_eq_nsmul, map_sub, map_nsmul, pow_zero, one_smul, smul_sub]
     abel
@@ -207,16 +244,10 @@ lemma exists_sub_mem_deepElements_of_smul_sub_mem (hk : k.IsUnramified) {a : ℕ
       invariantsMod (S.extensionLattice.withOrders i (raiseOrder c a u)) := by
     obtain ⟨-, h_deep_inv⟩ := h_reach.apply_mem_of_kerWithOrders_le
       locKisinPart_kerWithOrders_le_deepElements h_deep h_deep
-    have h_le (l : ℕ) (v : ℤ) : raiseOrder c a u l v ≤ c l v + if a = l then 1 else 0 := by
-      refine Int.add_le_add_left ?_ _
-      split_ifs with h₁ h₂ h₂'
-      · exact le_rfl
-      · exact absurd h₁.1.symm h₂
-      · exact zero_le_one
-      · exact le_rfl
     rw [h_smul_eq, Submodule.coe_add, hAw_sub]
     exact add_mem h_deep_inv (smul_sub_mem_withOrders
-      (frobEUnit_zpow_smul_mem_withOrders a 1 hw'_exp fun l v _ ↦ h_le l v))
+      (frobEUnit_zpow_smul_mem_withOrders a 1 hw'_exp fun l v _ ↦ by
+        simpa only [raiseOrdersAt, eq_comm] using raiseOrder_le_raiseOrdersAt c a u l v))
   -- No `φ ^ l E` divides `p`, so the factor `p` can be cancelled.
   refine ⟨m, hm, mem_deepElements_iff_mem_range_and_invariantsMod.2 ⟨h_const, fun g ↦ ?_⟩⟩
   refine mem_withOrders_of_smul not_frobE_dvd_p (withOrders_le_kisinLocAinf (h_inv g)) ?_
@@ -233,7 +264,7 @@ lemma exists_isOperatorOfCost_mem_deepElements_raiseOrder (a : ℕ) (u : ℤ) :
       S.IsOperatorOfCost (k.cost a (c a u)) A ∧
       ∀ x ∈ S.deepElements i c, A x ∈ S.deepElements i (raiseOrder c a u) := by
   obtain ⟨A, h_reach, h_raise⟩ := S.exists_isOperatorOfCost_and_mem_deepElements {⟨a, c a u⟩}
-  refine ⟨A, by simpa using h_reach, fun x hx ↦ h_raise hx _ fun l v _ n hn_ge hn_lt ↦ ?_⟩
+  refine ⟨A, h_reach, fun x hx ↦ h_raise hx _ fun l v _ n hn_ge hn_lt ↦ ?_⟩
   obtain ⟨rfl, rfl, rfl⟩ : l = a ∧ v = u ∧ n = c l v := by
     simp only [raiseOrder] at hn_lt
     split_ifs at hn_lt with h
@@ -320,7 +351,7 @@ lemma relLength_deepConstants_raiseOrder_le (hk : k.IsUnramified) {a : ℕ} {u :
     obtain ⟨A, h_reach, h_raise⟩ := exists_isOperatorOfCost_mem_deepElements_raiseOrder (S := S) a u
     have hAx : A x ∈ X c_raised := ⟨h_reach.apply_mem_of_kerWithOrders_le hM_no_pole hx hx_deep,
       h_raise x hx_deep⟩
-    exact mem_sup.mpr ⟨A x, hAx, _, neg_mem (h_reach hx_deep), by simp⟩
+    exact mem_sup.mpr ⟨A x, hAx, _, neg_mem (h_reach hx_deep), by abel⟩
   · have h_split : ∀ j, ∃ x' ∈ S.deepElements i c_raised, ∃ m ∈ M, x' + m = (p : ℤ_[p]) • x j :=
       fun j ↦ (mem_sup.mp (hx j).right).imp fun x' ⟨hx', h_rest⟩ ↦ ⟨hx'.right, h_rest⟩
     choose hx_no_pole hx_deep using fun j ↦ mem_inf.1 (hx j).left
@@ -336,16 +367,12 @@ lemma sigma_Ico_raiseOrder (U : Finset ℤ) (a : ℕ) (u : ℤ) (d : ℤ → ℤ
     (U.sigma fun v : ℤ ↦ Ico (raiseOrder c a u a v) (d v)) =
       (U.sigma fun v : ℤ ↦ Ico (c a v) (d v)).erase ⟨u, c a u⟩ := by
   ext ⟨v, n⟩
-  simp only [mem_sigma, mem_Ico, mem_erase, ne_eq, Sigma.mk.inj_iff, heq_eq_eq, raiseOrder,
-    true_and]
-  split_ifs with h
-  · subst h
-    constructor
-    · rintro ⟨hv, h1, h2⟩; exact ⟨fun h' ↦ by omega, hv, by omega, h2⟩
-    · rintro ⟨hne, hv, h1, h2⟩; exact ⟨hv, by omega, h2⟩
-  · constructor
-    · rintro ⟨hv, h1, h2⟩; exact ⟨fun h' ↦ h h'.1, hv, by omega, h2⟩
-    · rintro ⟨-, hv, h1, h2⟩; exact ⟨hv, by omega, h2⟩
+  simp only [mem_sigma, mem_erase, ne_eq, Sigma.mk.inj_iff, heq_eq_eq, raiseOrder, true_and]
+  by_cases h : v = u
+  · subst v
+    simp only [↓reduceIte, true_and, ← Order.succ_eq_add_one, Ico_succ_left_eq_Ioo,
+      ← Ico_erase_left, mem_erase, ne_eq, and_left_comm]
+  · simp [h]
 
 /-- All steps at one level. Let `S` be a side on an unramified chart `k`, `i` a letter, and
 `S.deepConstants i 0 c` the constants at `i` below elements of the extension without pole and of
@@ -461,10 +488,10 @@ lemma pointsOver_raisedOrdersAtZero_nonempty {k : KummerChart Γ} {O : k.Coeffs}
   · exact ⟨rfl, h_near u hu y hy_ge hy_lt⟩
   · exact absurd hy_lt (not_lt.2 hy_ge)
 
-/-- Let `S` be a side on an unramified chart `k` and `p ≥ 5`; at every letter `j` let
-`b j + W + η ≤ (p - 3) a`, let `p` divide no nonzero integer within `2 (a + η + W)` of `0` or
-`± b j`, and let the jumps lie in `[-η, η]` or in `ε j • [b j, b j + W]`. Then there is an element
-of the extension over `p ^ s • d` at the letter `i` of depth `raisedOrdersAtZero (2a + η)`: its
+/-- Let `S` be a side on an unramified chart `k` and `p ≥ 5`. At each letter `j` let
+`b j + W + η ≤ (p - 3) a` and let the jumps lie in `[-η, η]` or `ε j • [b j, b j + W]`.
+At `i` let `p` divide no nonzero integer within `2 (a + η + W)` of `0` or `± b i`. Then there is an
+element of the extension over `p ^ s • d` at `i` of depth `raisedOrdersAtZero (2a + η)`: its
 differences with its translates by the group of the chart have order `2a + η - u` at the level `0`
 and `-u` above on the line of the jump `u`. With `a - s` taken in `ℕ`, its own orders are
 `2a + η - u` at the level `0` if `u < -(a - s)`, else `min (2a + η - u) 0`, and `-u` above. -/
@@ -472,32 +499,32 @@ lemma pointsOver_raisedOrdersAtZero_nonempty_of_fitsWindows {k : KummerChart Γ}
     {S : k.PairingSide O} {i : Letter} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
     {b : Letter → ℕ} {ε : Letter → ℤˣ}
     (hb_le : ∀ j : Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gap : ∀ j : Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
+    (hb_gap : NoMultipleNear p (2 * (a + η + W)) (b i))
     (h_window : ∀ j : Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j)) (s : ℕ)
     (d : S.paramLattice) :
     (S.pointsOver d i s (improvedOrders (raisedOrdersAtZero (-(a - s : ℕ)))
       (raisedOrdersAtZero (2 * a + η)))
       (raisedOrdersAtZero (2 * a + η))).Nonempty := by
-  refine pointsOver_raisedOrdersAtZero_nonempty hk hp (hb_gap i) d i s (a - s) _ (fun j u hu ↦ ?_)
+  refine pointsOver_raisedOrdersAtZero_nonempty hk hp hb_gap d i s (a - s) _ (fun j u hu ↦ ?_)
     fun u hu y hy_ge hy_lt ↦ ?_
   · grw [← le_add_tsub]
     grind [low_or_far_of_fitsWindows (h_window j) hu]
   · grind [low_or_far_of_fitsWindows (h_window i) hu, mem_twoWindows_union_iff]
 
 /-- Let `S` be a side on an unramified chart `k` and `p ≥ 5`; at every letter `j` let
-`b j + W + η ≤ (p - 3) a`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b j`, and let the jumps of `S` lie in `[-η, η]` or in
-`ε j • [b j, b j + W]`. Write `raisedOrdersAtZero t` for the orders that on the line of a jump `u`
-are `t - u` at the level `0` and `-u` above. With `a - s` taken in `ℕ`, a point with orders
-`raisedOrdersAtZero (-(a - s))` and depth `raisedOrdersAtZero (2a + η)` has the improved orders:
-`2a + η - u` at the level `0` if `u < -(a - s)`, else `min (2a + η - u) 0`, and `-u` above. If
-`raisedOrdersAtZero t` is at most these on the jumps, then `p ^ s` times the letter-`i` part
-`S.constantAt i d` of `1 ⊗ d` lies in `S.deepConstants i t`: below an element of the extension with
-orders `raisedOrdersAtZero t` and depth `raisedOrdersAtZero (2a + η)`. -/
+`b j + W + η ≤ (p - 3) a` and let the jumps of `S` lie in `[-η, η]` or in `ε j • [b j, b j + W]`;
+at the letter `i` let `p` divide no nonzero integer within `2 (a + η + W)` of `0` or `± b i`. Write
+`raisedOrdersAtZero t` for the orders that on the line of a jump `u` are `t - u` at the level `0`
+and `-u` above. With `a - s` taken in `ℕ`, a point with orders `raisedOrdersAtZero (-(a - s))` and
+depth `raisedOrdersAtZero (2a + η)` has the improved orders: `2a + η - u` at the level `0` if
+`u < -(a - s)`, else `min (2a + η - u) 0`, and `-u` above. If `raisedOrdersAtZero t` is at most
+these on the jumps, then `p ^ s` times the letter-`i` part `S.constantAt i d` of `1 ⊗ d` lies in
+`S.deepConstants i t`: below an element of the extension with orders `raisedOrdersAtZero t` and
+depth `raisedOrdersAtZero (2a + η)`. -/
 lemma pow_smul_constantAt_mem_deepConstants {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} {i : k.Letter} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
     {b : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb_le : ∀ j : k.Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gap : ∀ j : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
+    (hb_gap : NoMultipleNear p (2 * (a + η + W)) (b i))
     (h_window : ∀ j : k.Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j)) (s : ℕ)
     (d : S.paramLattice) {t : ℤ}
     (ht : ∀ l : ℕ, ∀ u ∈ S.jumpSet (i.stepBack l), raisedOrdersAtZero t l u ≤
@@ -540,9 +567,8 @@ lemma relLength_deepConstants_add_one_le {k : KummerChart Γ} {O : k.Coeffs}
     i h_jumps
     (by simp [raisedOrdersAtZero]) x hx_exp
   have h_raise_le (l : ℕ) (v : ℤ) :
-      raiseOrder (raisedOrdersAtZero t) 0 t l v ≤ raiseOrdersAt (raisedOrdersAtZero t) 0 l v := by
-    simp only [raiseOrder, raiseOrdersAt]
-    omega
+      raiseOrder (raisedOrdersAtZero t) 0 t l v ≤ raiseOrdersAt (raisedOrdersAtZero t) 0 l v :=
+    raiseOrder_le_raiseOrdersAt (raisedOrdersAtZero t) 0 t l v
   have h_raised : ∑ j, β j • x j ∈
       locKisinPart (S.extensionLattice.withOrders i (raiseOrder (raisedOrdersAtZero t) 0 t)) := by
     rwa [sup_of_le_right fun _ hy ↦ mem_withOrders_of_le hy fun l v _ ↦ h_raise_le l v] at h_comb
@@ -560,39 +586,36 @@ lemma relLength_deepConstants_add_one_le {k : KummerChart Γ} {O : k.Coeffs}
   exact ⟨β, j, hβ_one, mem_map_of_mem ⟨h_exp, h_deep⟩⟩
 
 /-- Removing the pole. Let `S` be a side on an unramified chart `k` and `p ≥ 5`; at every letter `j`
-let `b j + W + η ≤ (p - 3) a` and `2 (a + η + W) < b j`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b j`, let the jumps of `S` lie in `[-η, η]` or in
-`ε j • [b j, b j + W]`, and let `n j` bound the residue degree `k.f` times the number of jumps in
-`[-η, η]`, counted with multiplicity. The constants at the letter `i` are the letter-`i` parts
+let `[b j, b j + W]` be a generic window (`IsGenericWindow`), let the jumps of `S` lie in `[-η, η]`
+or in `ε j • [b j, b j + W]`, and let `n j` bound the residue degree `k.f` times the number of jumps
+in `[-η, η]`, counted with multiplicity. The constants at the letter `i` are the letter-`i` parts
 `S.constantAt i d` of `1 ⊗ d`. Their quotient by those that lie below elements of the extension
 without pole (orders `-u` on each jump line `u`) and of depth `raisedOrdersAtZero (2a + η)` has
 length at most `a * n i`. -/
 lemma relLength_constantAt_range_deepConstants_le {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
-    {b n : Letter → ℕ} {ε : Letter → ℤˣ} (hb_le : ∀ j : Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ j : Letter, 2 * (a + η + W) < b j)
-    (hb_gap : ∀ j : Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
+    {b n : Letter → ℕ} {ε : Letter → ℤˣ} (hb : ∀ j : Letter, IsGenericWindow p a η W (b j))
     (h_window : ∀ j : Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j))
     (hn : ∀ j : Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity j u ≤ n j) (i : Letter) :
     relLength (S.constantAt i).range (S.deepConstants i 0 (raisedOrdersAtZero (2 * a + η))) ≤
       (a * n i : ℕ) := by
   -- Every constant has a deep point with a pole of order at most `η`. Lower the order stepwise:
   -- the step from `t` to `t + 1` loses at most `a * k.f` times the number of jumps `t`.
+  have h_deep := pow_smul_constantAt_mem_deepConstants hk hp (fun j ↦ (hb j).le) (hb i).gap h_window
   have h_start :
       relLength (S.constantAt i).range (S.deepConstants i (-η) (raisedOrdersAtZero (2 * a + η))) =
         0 := by
     rw [relLength_eq_zero]
     rintro _ ⟨d, rfl⟩
     rw [← one_smul ℕ (S.constantAt i d), ← pow_zero p]
-    refine pow_smul_constantAt_mem_deepConstants hk hp hb_le hb_gap h_window 0 d
-      fun l u hu ↦ ?_
+    refine h_deep 0 d fun l u hu ↦ ?_
     -- No jump lies in `[-a, -η)`.
-    have h_far : 2 * (a + η + W) < b (i.stepBack l) := hb_gt _
+    have h_far : 2 * (a + η + W) < b (i.stepBack l) := (hb _).far
     simp only [raisedOrdersAtZero, improvedOrders]
     obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows (h_window _) hu <;> omega
   have h_kill (t : ℤ) (ht : t ≤ 0) (d : S.paramLattice) :
       p ^ a • S.constantAt i d ∈ S.deepConstants i t (raisedOrdersAtZero (2 * a + η)) :=
-    pow_smul_constantAt_mem_deepConstants hk hp hb_le hb_gap h_window a d fun l u _ ↦ by
+    h_deep a d fun l u _ ↦ by
       simp only [raisedOrdersAtZero, improvedOrders]
       omega
   have h_pole : ∀ t : ℤ, -η ≤ t → t ≤ 0 →
@@ -600,9 +623,9 @@ lemma relLength_constantAt_range_deepConstants_le {k : KummerChart Γ} {O : k.Co
         (a * ∑ u ∈ Ico (-η : ℤ) t, k.f * S.jumpMultiplicity i u : ℕ) := by
     refine Int.leInduction (fun _ ↦ h_start.trans_le bot_le) fun t ht ih ht_le ↦ ?_
     rw [← sum_Ico_add_eq_sum_Ico_add_one ht, mul_add]
-    exact relLength_trans (ih (by lia))
-      (relLength_deepConstants_add_one_le hk (by lia) (by lia) (h_kill (t + 1) ht_le))
-  grw [h_pole 0 (by lia) le_rfl, Ico_subset_Icc_self, η.cast_nonneg, hn]
+    exact relLength_trans (ih (by omega))
+      (relLength_deepConstants_add_one_le hk (by omega) (by omega) (h_kill (t + 1) ht_le))
+  grw [h_pole 0 (by omega) le_rfl, Ico_subset_Icc_self, η.cast_nonneg, hn]
 
 /-- In the unramified chart the steps `0, …, N` at the level `0` together cost `v_p(N!)`. Here the
 cost of a step `n` at the level `0` is `v_p(n) + k.differentBound`. -/
@@ -617,7 +640,10 @@ lemma sum_cost_zero_eq_padicValNat_factorial {k : KummerChart Γ} (hk : k.IsUnra
       ← Nat.cast_succ, padicValInt.of_nat, ← Nat.padicValNat_def, padicValNat_factorial_succ]
 
 /-- In the unramified chart the steps `0, …, N` at the level `0` together cost at most `m` if
-`N ≤ (p - 1) m`, by Legendre's formula. -/
+`N ≤ (p - 1) m`, by Legendre's formula.
+
+The proof uses [Legendre, *Essai sur la théorie des nombres*
+(Introduction, §XVII)][legendre1808]. -/
 lemma sum_cost_zero_le {k : KummerChart Γ} (hk : k.IsUnramified) {N m : ℕ} (hN : N ≤ (p - 1) * m) :
     ∑ y ∈ Ico (0 : ℤ) (N + 1), k.cost 0 y ≤ m := by
   rw [sum_cost_zero_eq_padicValNat_factorial hk]
@@ -674,22 +700,61 @@ lemma sum_cost_one_Ico_negativeWindowDepth_le {k : KummerChart Γ} (hk : k.IsUnr
   simp only [mem_Icc]
   split_ifs <;> omega
 
+/-- Level-`1` step of `relLength_deepConstants_negativeWindowDepth_le`: from the depth that is a
+multiple `q * p` of `p` at level `0` (at least `B + W + a + η` and at least `-u` on `S.jumpSet i`)
+and `-u` at higher levels, raising to `negativeWindowDepth a η W B` has relative length at most
+`3 * (W + 1) * r m + 6 * a * n m`, where `m = i.stepBack 1`. -/
+private lemma relLength_deepConstants_levelOne_negativeWindowDepth_le {k : KummerChart Γ}
+    {O : k.Coeffs} {S : k.PairingSide O} (hk : k.IsUnramified) {a η W B bm : ℕ}
+    {n r : k.Letter → ℕ} {εm : ℤˣ} (hb_gt : 2 * (a + η + W) < bm)
+    (hb_gap : NoMultipleNear p (2 * (a + η + W)) bm)
+    (hn : ∀ j : k.Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity j u ≤ n j)
+    (hr : ∀ j : k.Letter, ∑ u ∈ S.jumpSet j, k.f * S.jumpMultiplicity j u ≤ r j)
+    (i : k.Letter) (h_window_m : FitsWindows η εm bm W (S.jumpSet (i.stepBack 1)))
+    {q : ℤ} (hq_ge : (B + W + a + η : ℤ) ≤ q * p)
+    (h_le_qp : ∀ u ∈ S.jumpSet i, -u ≤ q * p) :
+    relLength (S.deepConstants i 0 fun l u ↦ if l = 0 then q * p else -u)
+        (S.deepConstants i 0 (negativeWindowDepth a η W B)) ≤
+      ↑(3 * (W + 1) * r (i.stepBack 1) + 6 * a * n (i.stepBack 1)) := by
+  have hp_pos : (0 : ℤ) < p := natCast_pos.2 p.pos_of_neZero
+  let d (l : ℕ) (u : ℤ) : ℤ := if l = 0 then q * p else -u
+  -- Level `1`: a line has `W + 1` steps, `2 * a` more if it is low; each costs at most `3`.
+  set m : Letter := i.stepBack 1
+  have h_cost_one : ∀ u ∈ S.jumpSet m, ∑ y ∈ Ico (d 1 u) (negativeWindowDepth a η W B 1 u),
+    k.cost 1 y ≤
+      3 * (W + 1) + if u ∈ Icc (-η : ℤ) η then 6 * a else 0 := fun u hu ↦ by
+    simpa [d] using
+      sum_cost_one_Ico_negativeWindowDepth_le hk B hb_gap h_window_m hu
+  have h_anti : AntitoneOn (negativeWindowDepth a η W B 1) (S.jumpSet m) := fun u hu v hv h_le ↦ by
+    have hu_win := low_or_far_of_fitsWindows h_window_m hu
+    simp only [negativeWindowDepth, one_ne_zero, ite_false, ite_true, abs_le]
+    split_ifs <;> omega
+  refine relLength_deepConstants_le _ hk hn hr 1 _ _ (fun _ y hy ↦ ?_) ?_ ?_ h_anti h_cost_one
+  · -- no multiple of `p` lies strictly between `q * p` and `q * p + p`
+    exact (not_dvd_iff_lt_mul_succ y hp_pos).2 ⟨q, by simpa [d, mul_comm, mul_add] using hy⟩
+  · -- the jumps `u` at `i` have `-u ≤ q * p`
+    rintro (_ | l) u hu
+    · exact h_le_qp u hu
+    · simp
+  · -- at the level `0` the depth only falls, from `q * p` to `B + W + a + η`
+    rintro (_ | _ | l) hl u -
+    · simpa only [d, negativeWindowDepth, ite_true] using hq_ge
+    · exact absurd rfl hl
+    · simp [negativeWindowDepth]
+
 /-- Let `S` be a side on an unramified Kummer chart `k` and `p ≥ 5`. At every letter `j` let
-`b j + W + η ≤ (p - 3) a` and `2 (a + η + W) < b j`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b j`, let the jumps of `S` lie in `[-η, η]` or in
-`ε j • [b j, b j + W]`, and let `n j` and `r j` bound the residue degree `k.f` times the numbers of
-low jumps and of all jumps, counted with multiplicity. Let `ε i = -1` and let `m = i.stepBack 1` be
-the previous letter. `S.deepConstants i 0 o` consists of the constants at `i` below elements of the
-extension without pole (orders `-u` on the line of each jump `u`) and of depth `o`. The depth
+`[b j, b j + W]` be a generic window (`IsGenericWindow`), let the jumps of `S` lie in `[-η, η]` or
+in `ε j • [b j, b j + W]`, and let `n j` and `r j` bound the residue degree `k.f` times the numbers
+of low jumps and of all jumps, counted with multiplicity. Let `ε i = -1` and let `m = i.stepBack 1`
+be the previous letter. `S.deepConstants i 0 o` consists of the constants at `i` below elements of
+the extension without pole (orders `-u` on the line of each jump `u`) and of depth `o`. The depth
 `raisedOrdersAtZero (2a + η)` is `2a + η - u` at the level `0` and `-u` above; the depth
 `negativeWindowDepth a η W (b i)` is `b i + W + a + η` at the level `0`, `W + 1 - u` (plus `2a` if
 `|u| ≤ η`) at the level `1`, and `-u` above. The quotient of the constants for the first depth by
 those for the second has length at most `(a + 1) n i + 3 (W + 1) r m + 6a n m`. -/
 lemma relLength_deepConstants_negativeWindowDepth_le {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
-    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb_le : ∀ j : k.Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ j : k.Letter, 2 * (a + η + W) < b j)
-    (hb_gap : ∀ j : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
+    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb : ∀ j : k.Letter, IsGenericWindow p a η W (b j))
     (h_window : ∀ j : k.Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j))
     (hn : ∀ j : k.Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity j u ≤ n j)
     (hr : ∀ j : k.Letter, ∑ u ∈ S.jumpSet j, k.f * S.jumpMultiplicity j u ≤ r j)
@@ -710,7 +775,7 @@ lemma relLength_deepConstants_negativeWindowDepth_le {k : KummerChart Γ} {O : k
   have h_cost_zero : ∀ u ∈ S.jumpSet i, ∑ y ∈ Ico (raisedOrdersAtZero (2 * a + η) 0 u) (d 0 u),
     k.cost 0 y ≤
       0 + if u ∈ Icc (-η : ℤ) η then a + 1 else 0 := fun u hu ↦ by
-    simpa [d, raisedOrdersAtZero] using sum_cost_zero_Ico_multiple_le hk hp (hb_le i) (hb_gap i)
+    simpa [d, raisedOrdersAtZero] using sum_cost_zero_Ico_multiple_le hk hp (hb i).le (hb i).gap
       (h_win u hu)
       (dvd_mul_left _ q) hq_lt
   have h_level_zero : relLength (S.deepConstants i 0 (raisedOrdersAtZero (2 * a + η)))
@@ -723,52 +788,26 @@ lemma relLength_deepConstants_negativeWindowDepth_le {k : KummerChart Γ} {O : k
       omega
     · simp only [d, raisedOrdersAtZero]
       omega
-  -- Level `1`: a line has `W + 1` steps, `2 * a` more if it is low; each costs at most `3`.
-  set m : Letter := i.stepBack 1
-  have h_cost_one : ∀ u ∈ S.jumpSet m, ∑ y ∈ Ico (d 1 u) (negativeWindowDepth a η W (b i) 1 u),
-    k.cost 1 y ≤
-      3 * (W + 1) + if u ∈ Icc (-η : ℤ) η then 6 * a else 0 := fun u hu ↦ by
-    simpa [d] using
-      sum_cost_one_Ico_negativeWindowDepth_le hk (b i) (hb_gap m) (h_window m) hu
-  have h_anti : AntitoneOn (negativeWindowDepth a η W (b i) 1) (S.jumpSet m) := fun u hu v hv h_le ↦
-    by
-    have := hb_gt m
-    have hu_win := low_or_far_of_fitsWindows (h_window m) hu
-    simp only [negativeWindowDepth, one_ne_zero, ite_false, ite_true, abs_le]
-    lia
   have h_level_one : relLength (S.deepConstants i 0 d)
       (S.deepConstants i 0 (negativeWindowDepth a η W (b i))) ≤
-        ↑(3 * (W + 1) * r m + 6 * a * n m) := by
-    refine relLength_deepConstants_le _ hk hn hr 1 _ _ (fun _ y hy ↦ ?_) ?_ ?_ h_anti h_cost_one
-    · -- no multiple of `p` lies strictly between `q * p` and `q * p + p`
-      exact (not_dvd_iff_lt_mul_succ y hp_pos).2 ⟨q, by simpa [d, mul_comm, mul_add] using hy⟩
-    · -- the jumps `u` at `i` have `-u ≤ b i + W + η ≤ q * p`
-      rintro (_ | l) u hu
-      · have hu_win : (-η ≤ u ∧ u ≤ η) ∨ (b i ≤ -u ∧ -u ≤ b i + W) := h_win u hu
-        simp only [d, ite_true]
+        ↑(3 * (W + 1) * r (i.stepBack 1) + 6 * a * n (i.stepBack 1)) :=
+    relLength_deepConstants_levelOne_negativeWindowDepth_le hk (hb _).far (hb _).gap hn hr i
+      (h_window _) hq_ge fun u hu ↦ by
+        have hu_win : (-η ≤ u ∧ u ≤ η) ∨ (b i ≤ -u ∧ -u ≤ b i + W) := h_win u hu
         omega
-      · simp [d]
-    · -- at the level `0` the depth only falls, from `q * p` to `b i + W + a + η`
-      rintro (_ | _ | l) hl u -
-      · simpa only [d, negativeWindowDepth, ite_true] using hq_ge
-      · exact absurd rfl hl
-      · simp [d, negativeWindowDepth]
   simpa using relLength_trans h_level_zero h_level_one
 
 /-- Let `S` be a side on an unramified Kummer chart `k` and `p ≥ 5`. At every letter `j` let
-`b j + W + η ≤ (p - 3) a` and `2 (a + η + W) < b j`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b j`, let the jumps of `S` lie in `[-η, η]` or in
-`ε j • [b j, b j + W]`, and let `n j` and `r j` bound the residue degree `k.f` times the numbers of
-low jumps and of all jumps, counted with multiplicity. The constants at the letter `i` are the
+`[b j, b j + W]` be a generic window (`IsGenericWindow`), let the jumps of `S` lie in `[-η, η]` or
+in `ε j • [b j, b j + W]`, and let `n j` and `r j` bound the residue degree `k.f` times the numbers
+of low jumps and of all jumps, counted with multiplicity. The constants at the letter `i` are the
 letter-`i` parts `S.constantAt i d` of `1 ⊗ d` for `d` in `S.paramLattice`. Their quotient by those
 that lie below an element of the extension without pole whose differences with its translates by the
 group of the chart have orders `fewLowJumpsDepth a η W (b i) (ε i)` has length at most
 `(2a + 1) n i + 3 (W + 1) r m + 6a n m`, where `m = i.stepBack 1` is the previous letter. -/
 lemma relLength_constantAt_deepConstants_le {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
-    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb_le : ∀ j : k.Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ j : k.Letter, 2 * (a + η + W) < b j)
-    (hb_gap : ∀ j : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
+    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb : ∀ j : k.Letter, IsGenericWindow p a η W (b j))
     (h_window : ∀ j : k.Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j))
     (hn : ∀ j : k.Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity j u ≤ n j)
     (hr : ∀ j : k.Letter, ∑ u ∈ S.jumpSet j, k.f * S.jumpMultiplicity j u ≤ r j) (i : k.Letter) :
@@ -777,13 +816,13 @@ lemma relLength_constantAt_deepConstants_le {k : KummerChart Γ} {O : k.Coeffs}
   have h_pole : relLength (S.constantAt i).range
     (S.deepConstants i 0 (raisedOrdersAtZero (2 * a + η))) ≤
       ↑(a * n i) :=
-    relLength_constantAt_range_deepConstants_le hk hp hb_le hb_gt hb_gap h_window hn i
+    relLength_constantAt_range_deepConstants_le hk hp hb h_window hn i
   rw [fewLowJumpsDepth]
   split_ifs with hε
-  · exact h_pole.trans (mod_cast by lia)
-  · exact (relLength_trans h_pole (relLength_deepConstants_negativeWindowDepth_le hk hp hb_le hb_gt
-    hb_gap
-      h_window hn hr i ((units_eq_one_or _).resolve_left hε))).trans (mod_cast by lia)
+  · exact h_pole.trans (mod_cast by simp only [add_mul, one_mul, two_mul]; omega)
+  · exact (relLength_trans h_pole (relLength_deepConstants_negativeWindowDepth_le hk hp hb
+      h_window hn hr i ((units_eq_one_or _).resolve_left hε))).trans
+      (mod_cast by simp only [add_mul, one_mul, two_mul]; omega)
 
 /-- Let `b j + W + η ≤ (p - 3) a` and `2 (a + η + W) < b j` at every letter `j`. If the jumps of the
 paired sides `T` and `S` lie in `[-η, η]` or in far windows `∓ε j [b j, b j + W]` of opposite signs,
@@ -791,11 +830,10 @@ then the jumps of the Tate dual side are at most `(p - 3) a`. -/
 lemma tateDualSide_jump_le {k : KummerChart Γ} {O : k.Coeffs} {S : k.PairingSide O} {a η W : ℕ}
     {b : Letter → ℕ} {ε : Letter → ℤˣ}
     (hb_le : ∀ i : Letter, b i + W + η ≤ (p - 3) * a) (hb_gt : ∀ i : Letter, 2 * (a + η + W) < b i)
-    (hS_window : ∀ i : Letter, FitsWindows η (ε i) (b i) W (S.jumpSet i))
     {T : PairingSide O} (P : SidePairing T S)
-    (hT_window : ∀ j : Letter, FitsWindows η (-ε j) (b j) W (T.jumpSet j)) (j : Letter) (u : ℤ)
-    (hu : u ∈ P.tateDualSide.jumpSet j) : u ≤ ((p - 3) * a : ℕ) := by
-  have h := tateDualSide_jump_near P (hT_window j) (hS_window j) hu
+    (h_window : ∀ j : Letter, FitsOppositeWindows η (ε j) (b j) W (T.jumpSet j) (S.jumpSet j))
+    (j : Letter) (u : ℤ) (hu : u ∈ P.tateDualSide.jumpSet j) : u ≤ ((p - 3) * a : ℕ) := by
+  have h := tateDualSide_jump_near P (h_window j) hu
   simp only [abs_eq_max_neg] at h
   grind [hb_le j, hb_gt j]
 
@@ -808,8 +846,8 @@ of the dual point and `min (-u) (e (2a + η) u)` of the move and of the depth
 `negativeWindowDepth a η W β' 1 v` of the resting point is positive. -/
 lemma improvedOrders_add_negativeWindowDepth_one_pos {a η W : ℕ} {σ : ℤˣ} {β β' : ℕ}
     {U V : Finset ℤ}
-    {u v : ℤ} (h_far : 2 * (a + η + W) < β) (hU_window : FitsWindows η (-σ) β W U) (hu : u ∈ U)
-    (hV_window : FitsWindows η σ β W V) (hv : v ∈ V) :
+    {u v : ℤ} (h_far : 2 * (a + η + W) < β) (h_window : FitsOppositeWindows η σ β W U V)
+    (hu : u ∈ U) (hv : v ∈ V) :
     0 < improvedOrders (raisedOrdersAtZero (-a)) (raisedOrdersAtZero a) 0 (-u - v - 1) +
       min (-u) (improvedOrders (raisedOrdersAtZero (-a)) (raisedOrdersAtZero (2 * a + η)) 0 u) +
       negativeWindowDepth a η W β' 1 v := by
@@ -824,7 +862,7 @@ lemma improvedOrders_add_negativeWindowDepth_one_pos {a η W : ℕ} {σ : ℤˣ}
   obtain hv_low | ⟨hv_far, hu_low⟩ | ⟨hv_far, hu_far, h_close⟩ :
       (-η ≤ v ∧ v ≤ η) ∨ ((β ≤ v ∨ β ≤ -v) ∧ -η ≤ u ∧ u ≤ η) ∨
         (β ≤ v ∨ β ≤ -v) ∧ (β ≤ u ∨ β ≤ -u) ∧ -W ≤ u + v ∧ u + v ≤ W := by
-    grind [hU_window u hu, hV_window v hv, Units.val_neg]
+    grind [h_window.1 u hu, h_window.2 v hv, Units.val_neg]
   · have h_depth : negativeWindowDepth a η W β' 1 v = W + 1 - v + 2 * a := by
       simp [negativeWindowDepth, abs_le, hv_low]
     have h_dual_ge : -a - (-u - v - 1) ≤ dualExp := by omega
@@ -835,9 +873,8 @@ lemma improvedOrders_add_negativeWindowDepth_one_pos {a η W : ℕ} {σ : ℤˣ}
     have h_moved_far : -u ≤ movedExp := by omega
     omega
 
-/-- Let the chart `k` be unramified, `p ≥ 5` and `η ≥ 1`; at every letter `j` let
-`b j + W + η ≤ (p - 3) a` and `2 (a + η + W) < b j`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b j`, and let the jumps of the paired sides `S` and `T` lie in
+/-- Let the chart `k` be unramified, `p ≥ 5` and `η ≥ 1`; at every letter `j` let `[b j, b j + W]`
+be a generic window (`IsGenericWindow`), and let the jumps of the paired sides `S` and `T` lie in
 `[-η, η]` or in the opposite far windows `± ε j • [b j, b j + W]`. Let `x₀` and `x` be points of `T`
 over `c` at the letter before `i` and at `i`, of depth `raisedOrdersAtZero (2a + η)`. At the level
 `0` their own orders are `2a + η - u` if `u < -a`, else `min (2a + η - u) 0`, and `-u` above. Let
@@ -849,12 +886,10 @@ components in the lattices of `T` and `S` of `φ x₀ - x` and `g • x' - x'` i
 `W(𝔪^♭)`, the Witt vectors of the maximal ideal of the tilt. -/
 lemma isSafeMoveFst_of_negativeWindowDepth {k : KummerChart Γ} {O : k.Coeffs} {S : k.PairingSide O}
     (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ} {b : k.Letter → ℕ} {ε : k.Letter → ℤˣ}
-    (hb_le : ∀ j : k.Letter, b j + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ j : k.Letter, 2 * (a + η + W) < b j)
-    (hb_gap : ∀ j : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b j))
-    (hS_window : ∀ j : k.Letter, FitsWindows η (ε j) (b j) W (S.jumpSet j))
-    (hη : 1 ≤ η) {T : k.PairingSide O} (P : T.SidePairing S)
-    (hT_window : ∀ j : k.Letter, FitsWindows η (-ε j) (b j) W (T.jumpSet j)) {c : T.paramLattice}
+    (hb : ∀ j : k.Letter, IsGenericWindow p a η W (b j)) (hη : 1 ≤ η) {T : k.PairingSide O}
+    (P : T.SidePairing S)
+    (h_window : ∀ j : k.Letter,
+      FitsOppositeWindows η (ε j) (b j) W (T.jumpSet j) (S.jumpSet j)) {c : T.paramLattice}
     {d : S.paramLattice} {i : k.Letter} {o' : ℕ → ℤ → ℤ} {x₀ x : T.extensionLattice.Ambient}
     {x' : S.extensionLattice.Ambient}
     (hx : x ∈ T.pointsOver c i 0
@@ -871,12 +906,14 @@ lemma isSafeMoveFst_of_negativeWindowDepth {k : KummerChart Γ} {O : k.Coeffs} {
   let o : ℕ → ℤ → ℤ := improvedOrders (raisedOrdersAtZero (-a)) (raisedOrdersAtZero (2 * a + η))
   obtain ⟨x'', hx''⟩ : (P.tateDualSide.pointsOver 1 (i.stepBack 1) 0 z
     (raisedOrdersAtZero a)).Nonempty := by
-    refine pointsOver_raisedOrdersAtZero_nonempty hk hp (hb_gap (i.stepBack 1))
+    refine pointsOver_raisedOrdersAtZero_nonempty hk hp (hb (i.stepBack 1)).gap
       1 (i.stepBack 1) 0 a a
-      (by simpa only [zero_add] using tateDualSide_jump_le hb_le hb_gt hS_window P hT_window)
+      (by
+        simpa only [zero_add] using
+          tateDualSide_jump_le (fun j ↦ (hb j).le) (fun j ↦ (hb j).far) P h_window)
       fun u hu y hy_ge hy_lt ↦ ?_
     rw [mem_twoWindows_union_iff]
-    have h := tateDualSide_jump_near P (hT_window _) (hS_window _) hu
+    have h := tateDualSide_jump_near P (h_window _) hu
     simp only [abs_eq_max_neg] at h
     omega
   have h_anti (l : ℕ) : Antitone (z l) := fun u v h_le ↦ by
@@ -892,31 +929,28 @@ lemma isSafeMoveFst_of_negativeWindowDepth {k : KummerChart Γ} {O : k.Coeffs} {
   rcases l with _ | _ | m
   · -- At the level `0` the depth `b i + W + a + η` exceeds the pole of `x`.
     change 0 < 0 + min (o 0 u) 0 + (b i + W + a + η)
-    have h_far : 2 * (a + η + W) < b i := hb_gt i
+    have h_far : 2 * (a + η + W) < b i := (hb i).far
     simp only [o, improvedOrders, raisedOrdersAtZero, ite_true]
-    obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows (hT_window i) hu <;> omega
+    obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows (h_window i).1 hu <;> omega
   · change 0 < z 0 (-u - v - 1) + min (o (0 + 1) u) (o 0 u) + negativeWindowDepth a η W (b i) 1 v
     rw [show o (0 + 1) u = -u from h_standard _ _ 0 u]
-    exact improvedOrders_add_negativeWindowDepth_one_pos (hb_gt _) (hT_window _) hu (hS_window _) hv
+    exact improvedOrders_add_negativeWindowDepth_one_pos (hb _).far (h_window _) hu hv
   · -- At the higher levels the three orders are the standard ones.
     change 0 < z (m + 1) (-u - v - 1) + min (o (m + 2) u) (o (m + 1) u) + -v
     simp only [z, o, h_standard]
     omega
 
 /-- Let `S` be a side on an unramified chart `k` and `p ≥ 5`. At every letter `i` let
-`b i + W + η ≤ (p - 3) a` and `2 (a + η + W) < b i`, let `p` divide no nonzero integer within
-`2 (a + η + W)` of `0` or `± b i`, let the jumps lie in `[-η, η]` or in `ε i • [b i, b i + W]`, and
-let `n i` and `r i` bound the residue degree `k.f` times the numbers of low jumps and of all jumps,
-counted with multiplicity. Take the `d` in `S.paramLattice` such that at every letter `i` the
-letter-`i` part `S.constantAt i d` of `1 ⊗ d` lies below an element of the extension without pole
-whose differences with its translates by the group of the chart have the orders
-`fewLowJumpsDepth a η W (b i) (ε i)`. They form a `ℤ_[p]`-submodule of `S.paramLattice` with
+`[b i, b i + W]` be a generic window (`IsGenericWindow`), let the jumps lie in `[-η, η]` or in
+`ε i • [b i, b i + W]`, and let `n i` and `r i` bound the residue degree `k.f` times the numbers of
+low jumps and of all jumps, counted with multiplicity. Take the `d` in `S.paramLattice` such that at
+every letter `i` the letter-`i` part `S.constantAt i d` of `1 ⊗ d` lies below an element of the
+extension without pole whose differences with its translates by the group of the chart have the
+orders `fewLowJumpsDepth a η W (b i) (ε i)`. They form a `ℤ_[p]`-submodule of `S.paramLattice` with
 quotient of length at most `∑ i, (n i (8a + 1) + 3 r i (W + 1))`. -/
 lemma relLength_iInf_comap_deepConstants_le {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
-    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb_le : ∀ i : k.Letter, b i + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ i : k.Letter, 2 * (a + η + W) < b i)
-    (hb_gap : ∀ i : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b i))
+    {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ} (hb : ∀ i : k.Letter, IsGenericWindow p a η W (b i))
     (h_window : ∀ i : k.Letter, FitsWindows η (ε i) (b i) W (S.jumpSet i))
     (hn : ∀ i : k.Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity i u ≤ n i)
     (hr : ∀ i : k.Letter, ∑ u ∈ S.jumpSet i, k.f * S.jumpMultiplicity i u ≤ r i) :
@@ -930,18 +964,103 @@ lemma relLength_iInf_comap_deepConstants_le {k : KummerChart Γ} {O : k.Coeffs}
   grw [relLength_iInf_le]
   simp_rw [relLength_comap, Submodule.map_top]
   grw [sum_le_sum fun i _ ↦
-      relLength_constantAt_deepConstants_le hk hp hb_le hb_gt hb_gap h_window hn hr i]
+      relLength_constantAt_deepConstants_le hk hp hb h_window hn hr i]
   norm_cast
   simp only [sum_add_distrib, ← mul_sum, ← sum_mul, h_perm]
   exact le_of_eq (by ring)
+
+/-- A point over `d` at letter `i` with orders `raisedOrdersAtZero 0` and depth
+`fewLowJumpsDepth a η W b ε` is a standard point for `(a, η, 1)` whenever `2 (a + η + W) < b` and
+`S.jumpSet i` fits the windows `(η, ε, b, W)`. -/
+private lemma mem_standardPoints_of_fewLowJumpsDepth {k : KummerChart Γ} {O : k.Coeffs}
+    {S : k.PairingSide O} {a η W b : ℕ} {ε : ℤˣ} {i : k.Letter} {d : S.paramLattice}
+    {x' : S.extensionLattice.Ambient} (hb_gt : 2 * (a + η + W) < b)
+    (h_window : FitsWindows η ε b W (S.jumpSet i))
+    (hx' : x' ∈ S.pointsOver d i 0 (raisedOrdersAtZero 0) (fewLowJumpsDepth a η W b ε)) :
+    x' ∈ S.standardPoints d i 0 a η 1 := by
+  refine mem_pointsOver_of_le hx' (fun l u _ ↦ raisedOrdersAtZero_mono (by omega) l u)
+    fun l u hu ↦ ?_
+  have hu_ge : l = 0 → -u ≤ b + W := by
+    rintro rfl
+    obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows h_window hu <;> omega
+  simp only [fewLowJumpsDepth, ite_apply, standardDepth, raisedOrdersAtZero, negativeWindowDepth]
+  split_ifs <;> omega
+
+/-- Let `k` be an unramified Kummer chart with `p ≥ 5`, let `a, η, W : ℕ` with `η ≥ 1`, let
+`b : k.Letter → ℕ` and `ε : k.Letter → ℤˣ`, and let `S` be a pairing side over `O`. Suppose that at
+every letter `i`, `[b i, b i + W]` is a generic window (`IsGenericWindow`), and `S.jumpSet i` lies
+in `[-η, η] ∪ ε i • [b i, b i + W]`. Let `T` be a second side over `O` with each `T.jumpSet i` in
+`[-η, η] ∪ -ε i • [b i, b i + W]`, and let `P` be a pairing of `T` and `S`. Then for every `c` in
+`T.paramLattice` and every `d` in `S.paramLattice` whose constant term at each letter `i` lies in
+the module of `relLength_constantAt_deepConstants_le`, the cup product under `P` of `T.cocycleMap c`
+and `S.cocycleMap d` is a continuous coboundary (`P.IsScaledCupCoboundary 0 c d`). -/
+private lemma isScaledCupCoboundary_of_mem_deepConstants {k : KummerChart Γ} {O : k.Coeffs}
+    {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
+    {b : k.Letter → ℕ} {ε : k.Letter → ℤˣ}
+    (hb : ∀ i : k.Letter, IsGenericWindow p a η W (b i)) (hη : 1 ≤ η) {T : k.PairingSide O}
+    (P : T.SidePairing S) (c : T.paramLattice)
+    (h_window : ∀ i : k.Letter,
+      FitsOppositeWindows η (ε i) (b i) W (T.jumpSet i) (S.jumpSet i)) {d : S.paramLattice}
+    (hd : d ∈ ⨅ i : k.Letter,
+      (S.deepConstants i 0 (fewLowJumpsDepth a η W (b i) (ε i))).comap (S.constantAt i)) :
+    P.IsScaledCupCoboundary 0 c d := by
+  -- For `d ∈ V` both sides have standard points at every letter, and the walk applies: the stop is
+  -- the point of `T` where `ε i = 1`, else that of `S`.
+  let δ (i : Letter) : ℕ → ℤ → ℤ := fewLowJumpsDepth a η W (b i) (ε i)
+  let o : ℕ → ℤ → ℤ := improvedOrders (raisedOrdersAtZero (-a)) (raisedOrdersAtZero (2 * a + η))
+  have h_right (i : Letter) :
+      ∃ x' : S.extensionLattice.Ambient, x' ∈ S.pointsOver d i 0 (raisedOrdersAtZero 0) (δ i) := by
+    obtain ⟨x, ⟨hx_exp, -, hx_deep⟩, hx_const⟩ : S.constantAt i d ∈ S.deepConstants i 0 (δ i) :=
+      (mem_iInf _).1 hd i
+    exact ⟨x, x.prop, by simpa using hx_const, hx_exp, hx_deep⟩
+  -- `T` has deep points at every letter, and `E ^ a` kills the cokernels of the Tate dual side.
+  have h_left (i : Letter) :
+      ∃ x : T.extensionLattice.Ambient, x ∈ T.pointsOver c i 0 o
+        (raisedOrdersAtZero (2 * a + η)) := by
+    simpa only [Set.Nonempty, Nat.sub_zero] using
+      pointsOver_raisedOrdersAtZero_nonempty_of_fitsWindows hk hp (fun j ↦ (hb j).le)
+        (hb i).gap (fun j ↦ (h_window j).1) 0 c
+  have h_kill (i : Letter) : P.tateDualSide.KillsCokernel i 0 a :=
+    killsCokernel_of_isUnramified 0 a
+      (by
+        simpa only [zero_add] using
+          tateDualSide_jump_le (fun j ↦ (hb j).le) (fun j ↦ (hb j).far) P h_window) hk hp
+  choose x hx using h_left
+  choose x' hx' using h_right
+  -- No jump of `T` lies in `[-a, -η)`, so its points have a pole of order at most `η`.
+  have hx_plain (i : Letter) : x i ∈ T.pointsOver c i 0 (raisedOrdersAtZero (-η))
+    (plainDepth a η 1 0) := by
+    refine mem_pointsOver_plainDepth_of_fitsWindows (h_window i).1
+      (.inr (by have := (hb i).far; omega)) (hx i) fun l u ↦ ?_
+    grind [plainDepth, standardDepth, raisedOrdersAtZero]
+  have hx'_standard (i : Letter) : x' i ∈ S.standardPoints d i 0 a η 1 :=
+    mem_standardPoints_of_fewLowJumpsDepth (hb i).far (h_window i).2 (hx' i)
+  refine P.isScaledCupCoboundary_of_stops_at_all_letters x x' h_kill
+    (fun i ↦ mem_standardPoints_of_plainDepth (hx_plain i)) hx'_standard (fun i ↦ ?_) le_rfl
+  obtain hε | hε := units_eq_one_or (ε i)
+  · have h_down : ∀ u ∈ T.jumpSet i, u ≤ η :=
+      jump_le_of_fitsWindows (h_window i).1 (.inl (neg_inj.2 hε))
+    have h_up : ∀ u ∈ S.jumpSet i, -η ≤ u := neg_le_jump_of_fitsWindows (h_window i).2 (.inl hε)
+    exact .inl (P.exists_mem_stopPoints_isSafeMoveSnd one_pos (h_kill i)
+      (forall_mem_U_stepBack_of_lt_one h_down)
+      (forall_mem_U_stepBack_of_lt_one h_up) (hx_plain i) (hx'_standard i) (hx' (i.stepBack 1)))
+  · have h_down : ∀ u ∈ S.jumpSet i, u ≤ η := jump_le_of_fitsWindows (h_window i).2 (.inl hε)
+    have hx'_deep : x' i ∈ S.pointsOver d i 0 (raisedOrdersAtZero 0)
+      (negativeWindowDepth a η W (b i)) := by
+      simpa [δ, fewLowJumpsDepth, hε] using hx' i
+    have h_safe : P.IsSafeMoveFst 0 (FrobGroup.φ ^ 1 • x (i.stepBack 1) - x i) (x' i) :=
+      isSafeMoveFst_of_negativeWindowDepth hk hp hb hη P h_window (hx i)
+        (hx (i.stepBack 1)) hx'_deep
+    exact .inr ⟨x' i, mem_stopPoints_of_down one_pos (forall_mem_U_stepBack_of_lt_one h_down)
+      (hx'_standard i), h_safe⟩
 
 /-- Scaled cup coboundaries for few low jumps. Let `k` be an unramified Kummer chart with constants
 `W(𝔽_{p ^ k.f})`, whose letters are the units of `𝔽_{p ^ k.f}`, and let `p ≥ 5` and `η ≥ 1`. Let
 `S` be a side over the coefficients `O`: a Galois lattice `Y`, a linear map `S.cocycleMap` from a
 lattice `S.paramLattice` to the crystalline cocycles of `Y`, and sets `S.jumpSet i` that contain the
 Hodge–Tate jumps of `Y` at the letters `i`. Suppose that at every letter `i`
-* `b i + W + η ≤ (p - 3) a` and `2 (a + η + W) < b i`;
-* `p` divides no nonzero integer within `2 (a + η + W)` of `0`, `b i` or `-b i`;
+* `[b i, b i + W]` is a generic window (`IsGenericWindow`): it ends at least `η` below `(p - 3) a`,
+  it starts above `2 (a + η + W)`, and no nonzero multiple of `p` is near it or the low window;
 * `S.jumpSet i` lies in the union of the low window `[-η, η]` and the far window
 `ε i • [b i, b i + W]`;
 * `n i` and `r i` bound `k.f` times the number of jumps of `Y` at `i` in `[-η, η]` and in
@@ -958,9 +1077,7 @@ saying that `S.cocycleMap d` need not be multiplied by a power of `p`. -/
 lemma exists_relLength_le_and_isScaledCupCoboundary {k : KummerChart Γ} {O : k.Coeffs}
     {S : k.PairingSide O} (hk : k.IsUnramified) (hp : 5 ≤ p) {a η W : ℕ}
     {b n r : k.Letter → ℕ} {ε : k.Letter → ℤˣ}
-    (hb_le : ∀ i : k.Letter, b i + W + η ≤ (p - 3) * a)
-    (hb_gt : ∀ i : k.Letter, 2 * (a + η + W) < b i)
-    (hb_gap : ∀ i : k.Letter, NoMultipleNear p (2 * (a + η + W)) (b i))
+    (hb : ∀ i : k.Letter, IsGenericWindow p a η W (b i))
     (h_window : ∀ i : k.Letter, FitsWindows η (ε i) (b i) W (S.jumpSet i))
     (hn_low : ∀ i : k.Letter, ∑ u ∈ Icc (-η : ℤ) η, k.f * S.jumpMultiplicity i u ≤ n i)
     (hr_all : ∀ i : k.Letter, ∑ u ∈ S.jumpSet i, k.f * S.jumpMultiplicity i u ≤ r i) (hη : 1 ≤ η) :
@@ -969,74 +1086,14 @@ lemma exists_relLength_le_and_isScaledCupCoboundary {k : KummerChart Γ} {O : k.
         (∑ i : k.Letter, (n i * (8 * a + 1) + r i * (3 * (W + 1))) : ℕ) ∧
       ∀ (T : k.PairingSide O) (P : T.SidePairing S) (c : T.paramLattice),
         (∀ i : k.Letter, FitsWindows η (-ε i) (b i) W (T.jumpSet i)) →
-        ∀ d ∈ V, P.IsScaledCupCoboundary 0 c d := by
+        ∀ d ∈ V, P.IsScaledCupCoboundary 0 c d :=
   -- `V` is the set of `d` whose part at each letter `i` lies in the module of
-  -- `relLength_constantAt_deepConstants_le`. For `d ∈ V` both sides have standard points at every
-  -- letter, and the walk applies: the stop is the point of `T` where `ε i = 1`, else that of `S`.
-  let δ (i : Letter) : ℕ → ℤ → ℤ := fewLowJumpsDepth a η W (b i) (ε i)
-  refine ⟨⨅ i : Letter, (S.deepConstants i 0 (δ i)).comap (S.constantAt i),
-    relLength_iInf_comap_deepConstants_le hk hp hb_le hb_gt hb_gap h_window hn_low hr_all,
-    fun T P c hT_window d hd ↦ ?_⟩
-  let o : ℕ → ℤ → ℤ := improvedOrders (raisedOrdersAtZero (-a)) (raisedOrdersAtZero (2 * a + η))
-  have h_right (i : Letter) :
-      ∃ x' : S.extensionLattice.Ambient, x' ∈ S.pointsOver d i 0 (raisedOrdersAtZero 0) (δ i) := by
-    obtain ⟨x, ⟨hx_exp, -, hx_deep⟩, hx_const⟩ : S.constantAt i d ∈ S.deepConstants i 0 (δ i) :=
-      (mem_iInf _).1 hd i
-    exact ⟨x, x.prop, by simpa using hx_const, hx_exp, hx_deep⟩
-  -- `T` has deep points at every letter, and `E ^ a` kills the cokernels of the Tate dual side.
-  have h_left (i : Letter) :
-      ∃ x : T.extensionLattice.Ambient, x ∈ T.pointsOver c i 0 o
-        (raisedOrdersAtZero (2 * a + η)) := by
-    simpa only [Set.Nonempty, Nat.sub_zero] using
-      pointsOver_raisedOrdersAtZero_nonempty_of_fitsWindows hk hp hb_le hb_gap hT_window 0 c
-  have h_kill (i : Letter) : P.tateDualSide.KillsCokernel i 0 a :=
-    killsCokernel_of_isUnramified 0 a
-      (by simpa only [zero_add] using tateDualSide_jump_le hb_le hb_gt h_window P hT_window) hk hp
-  choose x hx using h_left
-  choose x' hx' using h_right
-  -- No jump of `T` lies in `[-a, -η)`, so its points have a pole of order at most `η`.
-  have hx_plain (i : Letter) : x i ∈ T.pointsOver c i 0 (raisedOrdersAtZero (-η))
-    (plainDepth a η 1 0) := by
-    have h_gap : ∀ u ∈ T.jumpSet i, -(a : ℤ) ≤ u → -(η : ℤ) ≤ u := by
-      intro u hu hu_ge
-      have h_far : 2 * (a + η + W) < b i := hb_gt i
-      obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows (hT_window i) hu <;> omega
-    have h_pole : x i ∈ T.pointsOver c i 0 (raisedOrdersAtZero (-η))
-      (raisedOrdersAtZero (2 * a + η)) :=
-      mem_pointsOver_raisedOrdersAtZero_of_gap (hx i) (natCast_nonneg η) h_gap
-        (fun l u _ ↦ by grind [raisedOrdersAtZero]) fun l u _ ↦
-          raisedOrdersAtZero_mono (by omega) l u
-    refine mem_pointsOver_of_le h_pole (fun l u _ ↦ le_rfl) fun l u _ ↦ ?_
-    simp only [plainDepth, standardDepth, raisedOrdersAtZero]
-    omega
-  have hx'_standard (i : Letter) : x' i ∈ S.standardPoints d i 0 a η 1 := by
-    refine mem_pointsOver_of_le (hx' i) (fun l u _ ↦ raisedOrdersAtZero_mono (by omega) l u)
-      fun l u hu ↦ ?_
-    have hu_ge : l = 0 → -u ≤ b i + W := by
-      rintro rfl
-      have h_far : 2 * (a + η + W) < b i := hb_gt i
-      obtain h_low | h_pos | h_neg := low_or_far_of_fitsWindows (h_window i) hu <;> omega
-    simp only [δ, fewLowJumpsDepth, ite_apply, standardDepth, raisedOrdersAtZero,
-      negativeWindowDepth]
-    lia
-  refine P.isScaledCupCoboundary_of_stops_at_all_letters x x' h_kill
-    (fun i ↦ mem_standardPoints_of_plainDepth (hx_plain i)) hx'_standard (fun i ↦ ?_) le_rfl
-  obtain hε | hε := units_eq_one_or (ε i)
-  · have h_down : ∀ u ∈ T.jumpSet i, u ≤ η :=
-      jump_le_of_fitsWindows (hT_window i) (.inl (neg_inj.2 hε))
-    have h_up : ∀ u ∈ S.jumpSet i, -η ≤ u := neg_le_jump_of_fitsWindows (h_window i) (.inl hε)
-    exact .inl (P.exists_mem_stopPoints_isSafeMoveSnd one_pos (h_kill i)
-      (forall_mem_U_stepBack_of_lt_one h_down)
-      (forall_mem_U_stepBack_of_lt_one h_up) (hx_plain i) (hx'_standard i) (hx' (i.stepBack 1)))
-  · have h_down : ∀ u ∈ S.jumpSet i, u ≤ η := jump_le_of_fitsWindows (h_window i) (.inl hε)
-    have hx'_deep : x' i ∈ S.pointsOver d i 0 (raisedOrdersAtZero 0)
-      (negativeWindowDepth a η W (b i)) := by
-      simpa [δ, fewLowJumpsDepth, hε] using hx' i
-    have h_safe : P.IsSafeMoveFst 0 (FrobGroup.φ ^ 1 • x (i.stepBack 1) - x i) (x' i) :=
-      isSafeMoveFst_of_negativeWindowDepth hk hp hb_le hb_gt hb_gap h_window hη P hT_window (hx i)
-        (hx (i.stepBack 1)) hx'_deep
-    exact .inr ⟨x' i, mem_stopPoints_of_down one_pos (forall_mem_U_stepBack_of_lt_one h_down)
-      (hx'_standard i), h_safe⟩
+  -- `relLength_constantAt_deepConstants_le`.
+  ⟨⨅ i : Letter, (S.deepConstants i 0 (fewLowJumpsDepth a η W (b i) (ε i))).comap (S.constantAt i),
+    relLength_iInf_comap_deepConstants_le hk hp hb h_window hn_low hr_all,
+    fun _ P c hT_window _ hd ↦
+      isScaledCupCoboundary_of_mem_deepConstants hk hp hb hη P c
+        (fun i ↦ ⟨hT_window i, h_window i⟩) hd⟩
 
 end New.Lift.KummerChart.PairingSide
 

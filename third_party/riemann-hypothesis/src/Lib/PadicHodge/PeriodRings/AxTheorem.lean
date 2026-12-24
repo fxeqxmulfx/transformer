@@ -3,23 +3,15 @@ module
 public import Lib.General.Algebra.AbsIntegrallyClosed
 public import Lib.General.Algebra.AdicCompletion
 public import TauCeti.Analysis.Normed.Ring.Ultra
-
-import TauCeti.RingTheory.RootsOfUnity.Ultrametric
 public import Lib.ClassField.Places.GaloisDefs
 public import Mathlib.RingTheory.Perfectoid.FontaineTheta
 public import TauCeti.NumberTheory.Padics.AlgebraicClosure.Basic
 public import TauCeti.RingTheory.Perfectoid.PreTilt.ValuationRing
 public import TauCeti.Topology.Algebra.UniformMulAction
 public import TauCeti.Topology.MetricSpace.IsometricSMul
-import Mathlib.Algebra.GroupWithZero.Submonoid.CancelMulZero
-import Mathlib.Algebra.Order.Star.Real
-import Mathlib.RingTheory.Henselian
-import Mathlib.RingTheory.RegularLocalRing.Defs
-import Mathlib.Topology.Algebra.Nonarchimedean.Completion
-import Mathlib.Topology.Connected.Separation
-import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 import TauCeti.NumberTheory.Padics.Complex.Basic
 import TauCeti.NumberTheory.Padics.Complex.FixedPoints
+import TauCeti.RingTheory.Perfectoid.Untilt
 
 /-!
 # Tilting, Fontaine's θ, the ring O_C and Ax's theorem on Galois invariants in ℂ_p
@@ -82,14 +74,8 @@ The tilt is functorial through Tau Ceti's `PreTilt.map`, and the untilt and `θ`
 closed (every monic polynomial of positive degree over R has a root in R), then every element of R
 is the untilt x^♯ of an element x of the tilt. -/
 lemma untilt_surjective_of_isAbsIntegrallyClosed [h : IsAbsIntegrallyClosed R] :
-    (PreTilt.untilt : PreTilt R p → R).Surjective := by
-  -- choose successive `p`-th roots of `r`; the untilt of this sequence is its first term `r`
-  intro r
-  let pthRoot : R → R := Function.surjInv (h.exists_pow_eq p)
-  have h_roots (n : ℕ) : pthRoot^[n + 1] r ^ p = pthRoot^[n] r := by
-    rw [Function.iterate_succ_apply', Function.surjInv_eq (h.exists_pow_eq p)]
-  let seq : Perfection R p := ⟨fun n ↦ pthRoot^[n] r, h_roots⟩
-  exact ⟨quotientMulEquiv p (span {(p : R)}) seq, teichmuller₀_mapMonoidHom_idealQuotientMk⟩
+    (PreTilt.untilt : PreTilt R p → R).Surjective :=
+  PreTilt.untilt_surjective (h.exists_pow_eq p)
 
 /-- Let R be a p-adically complete ring in which p is not a unit. If R is absolutely integrally
 closed, then Fontaine's `θ : W(tilt R) → R` is onto. -/
@@ -115,9 +101,10 @@ abbrev OC {p : ℕ} [ThePrime p] : Type := ↥(valRingCp p)
 abbrev intQpBar (p : ℕ) [Fact p.Prime] : ValuationSubring (PadicAlgCl p) :=
   (PadicAlgCl.valued p).v.valuationSubring
 
-/-- On an ultrametric normed field, the condition that `f x` is congruent to `x ^ q` modulo the
-open unit ball whenever `x` is integral defines a closed set. -/
-lemma isClosed_frobenius_congruence {F : Type*} [NormedField F] [IsUltrametricDist F]
+/-- On an ultrametric seminormed ring, for a continuous map `f : F → F` and `q : ℕ`, the set of
+`x` such that `f x - x ^ q` lies in the open unit ball whenever `x` lies in the closed unit ball is
+closed. -/
+lemma isClosed_frobenius_congruence {F : Type*} [SeminormedRing F] [IsUltrametricDist F]
     {f : F → F} (hf : Continuous f) (q : ℕ) :
     IsClosed {x : F | x ∈ Metric.closedBall 0 1 → f x - x ^ q ∈ Metric.ball 0 1} :=
   isClosed_imp (IsUltrametricDist.isOpen_closedBall _ one_ne_zero)
@@ -132,6 +119,8 @@ lemma Selmer.valuation_intQpBar_le_iff (x y : PadicAlgCl p) :
     intQpBar p x ≤ intQpBar p y ↔ ‖x‖ ≤ ‖y‖ :=
   v.isEquiv_valuation_valuationSubring.symm x y
 
+/-- An element of `ℚ̄_p` lies in the maximal ideal of `intQpBar p` (`intQpBar p z < 1`) if and only
+if its norm is less than `1`. -/
 @[simp]
 lemma Selmer.valuation_intQpBar_lt_one_iff {z : PadicAlgCl p} : intQpBar p z < 1 ↔ ‖z‖ < 1 := by
   simpa using (valuation_intQpBar_le_iff 1 z).not
@@ -143,8 +132,12 @@ instance : UniformContinuousConstSMul ℤ_[p] (PadicAlgCl p) :=
   ⟨fun a ↦ uniformContinuous_const_smul a.val⟩
 
 /-- The absolute Galois group of `ℚ_p` stabilises the valuation ring of `ℚ̄_p`. -/
-lemma mem_decompGroup_intQpBar (g : Gp p) : g ∈ decompGroup (Gp p) (intQpBar p) :=
-  mem_decompGroup_iff.mpr fun x ↦ by simp [← nndist_zero_right, ← nndist_smul g x]
+lemma mem_decompGroup_intQpBar : g ∈ decompGroup (Gp p) (intQpBar p) :=
+  mem_decompGroup_iff.mpr fun x ↦ by
+    have h : ‖g x‖₊ = ‖x‖₊ := by
+      rw [← AlgEquiv.smul_def, ← nnDist_zero_right, ← nnDist_zero_right, ← nnDist_smul g x 0,
+        smul_zero]
+    simp [h]
 
 /-- On `ℚ̄_p`, the Frobenius congruence for `q` is the norm bound `‖g • x - x ^ q‖ < 1` on
 the closed unit ball. -/
@@ -167,14 +160,13 @@ abbrev cyclotomicGp : Gp p →* ℤ_[p]ˣ := cyclotomicChar (Γ := Gp p) (PadicA
 
 /-- `p` is not a unit in `O_C`, as `‖p‖ < 1`. -/
 instance : Fact ¬IsUnit (p : OC) :=
-  ⟨by simpa [isUnit_iff_dvd_one, valRingCp.dvd_iff_norm_le] using PadicComplex.norm_p_lt_one p⟩
+  ⟨not_isUnit_integer_iff_norm_lt_one.2 (by simpa using PadicComplex.norm_p_lt_one p)⟩
 
 /-- In `O_C`, a nonzero element `t` divides some power of any non-unit `s`. -/
 lemma OC.exists_dvd_pow {s t : OC} (hs_nonunit : ¬IsUnit s) (ht_ne_zero : t ≠ 0) :
     ∃ n : ℕ, t ∣ s ^ n := by
   -- `‖s‖ < 1` and `0 < ‖t‖`, so `‖s‖ ^ n < ‖t‖` for some `n`
-  have hs_lt : ‖s.val‖ < 1 := by
-    simpa [isUnit_iff_dvd_one, valRingCp.dvd_iff_norm_le] using hs_nonunit
+  have hs_lt : ‖s.val‖ < 1 := not_isUnit_integer_iff_norm_lt_one.1 hs_nonunit
   obtain ⟨n, hn⟩ : ∃ n : ℕ, ‖s.val‖ ^ n < ‖t.val‖ :=
     exists_pow_lt_of_lt_one (by simpa using ht_ne_zero) hs_lt
   exact ⟨n, by simpa [valRingCp.dvd_iff_norm_le] using hn.le⟩
@@ -212,13 +204,6 @@ open Polynomial Finset IsAlgClosed IsPrimitiveRoot IsUltrametricDist Multiset Na
 namespace New.Period
 
 variable {p : ℕ} [Fact p.Prime]
-  {F : Type*} [NormedField F] [IsUltrametricDist F] {ζ : F}
-
-/-- If `ζ` is a primitive `p ^ (m + 1)`-th root of unity in an ultrametric normed field `F`, then
-`‖ζ - 1‖ ^ φ (p ^ (m + 1)) = ‖p‖`, where `φ (p ^ (m + 1)) = p ^ m (p - 1)`. -/
-lemma norm_zeta_sub_one_pow {m : ℕ} (hζ : IsPrimitiveRoot ζ (p ^ (m + 1))) :
-    ‖ζ - 1‖ ^ φ (p ^ (m + 1)) = ‖(p : F)‖ :=
-  hζ.norm'_sub_one_pow_totient_prime_pow
 
 /-- The norm of the value of a split polynomial is the norm of its leading coefficient times
 the product of the distances from the evaluation point to its roots, counted with multiplicity. -/
@@ -243,7 +228,10 @@ lemma pow_le_norm_aeval {K L : Type*} [Field K] [IsAlgClosed K] [NormedField L] 
 
 /-- Ax's theorem (a known result), the nontrivial inclusion of the Ax–Sen–Tate theorem: let `J` be
 a subgroup of `G_p`. Every `x ∈ ℂ_p` fixed by `J` lies in the closure of the image, under the
-inclusion `coe'` of `ℚ̄_p` into its completion `ℂ_p`, of the fixed field of `J` in `ℚ̄_p`. -/
+inclusion `coe'` of `ℚ̄_p` into its completion `ℂ_p`, of the fixed field of `J` in `ℚ̄_p`.
+
+This is a special case of [Fontaine and Ouyang, *Theory of p-adic Galois representations*
+(Proposition 3.8, p. 43)][fontaine-ouyang]. -/
 lemma ax_mem_closure_fixedField (J : Subgroup (Gp p)) {x : ℂ_[p]} (hx : ∀ g ∈ J, g • x = x) :
     x ∈ closure (coe' '' fixedField J) := by
   -- this is Tau Ceti's `PadicComplex.fixedPoints_eq_closure_fixedField`
@@ -254,18 +242,8 @@ lemma ax_mem_closure_fixedField (J : Subgroup (Gp p)) {x : ℂ_[p]} (hx : ∀ g 
 /-- If `x ∈ ℂ_p` is fixed by every `g` in some neighbourhood of the identity of `G_p`, then `x` is
 the image `coe' y` of an element `y` of `ℚ̄_p` under the inclusion of `ℚ̄_p` into `ℂ_p`. -/
 lemma exists_algebraic_of_fixed_near_one {x : ℂ_[p]} (hx : ∀ᶠ g : Gp p in nhds 1, g • x = x) :
-    ∃ y : PadicAlgCl p, x = coe' y := by
-  -- `x` is fixed by the subgroup of a finite extension `E`, so it lies in the closure of `E`, and
-  -- the finite-dimensional space `E` is closed.
-  obtain ⟨E, h_findim, hE⟩ : ∃ E : IntermediateField ℚ_[p] (PadicAlgCl p),
-      FiniteDimensional ℚ_[p] E ∧ (E.fixingSubgroup : Set (Gp p)) ⊆ {g : Gp p | g • x = x} :=
-    (krullTopology_mem_nhds_one_iff ℚ_[p] (PadicAlgCl p) {g : Gp p | g • x = x}).mp hx
-  have h_closure : x ∈ closure (coe' '' (E : Set (PadicAlgCl p))) := by
-    simpa only [InfiniteGalois.fixedField_fixingSubgroup] using
-      ax_mem_closure_fixedField E.fixingSubgroup hE
-  obtain ⟨y, -, hy⟩ : ∃ y ∈ E.toSubmodule, (toComplL y : ℂ_[p]) = x :=
-    (E.toSubmodule.map toComplL.toLinearMap).isClosed_of_finiteDimensional.closure_subset h_closure
-  exact ⟨y, hy.symm⟩
+    ∃ y : PadicAlgCl p, x = coe' y :=
+  (PadicComplex.mem_range_coe_iff_eventually_smul_eq.2 hx).imp fun _ ↦ Eq.symm
 
 end New.Period
 

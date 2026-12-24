@@ -1,9 +1,10 @@
 module
 
-public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle
-public import New.UpperBound.Objects.RowChain
+public import TauCeti.Analysis.InnerProductSpace.ArrowTriangle.Basic
+public import Lib.General.Groups.BesselGroups
+public import Lib.General.LinearAlgebra.TensorChains
 
-import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.UpperTriangular.Block
+import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.UpperTriangular.Block.Basic
 
 /-!
 # Orders of block triangular groups and commutation along chains
@@ -45,7 +46,7 @@ Notions from other files:
 
 namespace New
 
-open Matrix Fintype
+open Matrix
 
 variable {N T : Type}
 
@@ -71,6 +72,27 @@ private def blockFiberLast (j : ℕ) :
 
 variable (N T) [Fintype N] [Fintype T] [DecidableEq T] [DecidableEq N]
 
+/-- The product of the orders of the diagonal `GL` blocks of `blockNumber j` over a commutative
+ring `R` is `#GL N R * (#GL T R) ^ j`. -/
+private lemma prod_card_gl_blockNumber.{u} (R : Type u) [CommRing R] (j : ℕ) :
+    (∏ a : Fin (j + 1), Nat.card (GL {i : BlockIndex N T j // blockNumber j i = a} R)) =
+      Nat.card (GL N R) * Nat.card (GL T R) ^ j := by
+  have card_reindex {α β : Type} [Fintype α] [DecidableEq α] [Fintype β] [DecidableEq β]
+      (e : α ≃ β) : Nat.card (GL α R) = Nat.card (GL β R) :=
+    Nat.card_congr (GeneralLinearGroup.reindex (R := R) e).toEquiv
+  induction j with
+  | zero =>
+    rw [Fin.prod_univ_one, pow_zero, mul_one]
+    exact card_reindex (Equiv.subtypeUnivEquiv fun _ ↦ rfl)
+  | succ j ih =>
+    let G {m : ℕ} (k : Fin (m + 1)) := GL {a : BlockIndex N T m // blockNumber m a = k} R
+    have h_prev (k : Fin (j + 1)) : Nat.card (G k.castSucc) = Nat.card (G k) :=
+      card_reindex (blockFiberCastSucc k)
+    have h_last : Nat.card (G (Fin.last (j + 1))) = Nat.card (GL T R) :=
+      card_reindex (blockFiberLast j)
+    dsimp [G] at h_prev h_last
+    simp only [Fin.prod_univ_castSucc, h_prev, h_last, ih, pow_succ, mul_assoc]
+
 /-- The group `parabolic (blockNumber j)` of invertible block upper triangular matrices with one
 diagonal block indexed by `N` and `j` diagonal blocks indexed by `T` has order
 `#GL N R * (#GL T R) ^ j * #R ^ k`, with `k` independent of the commutative ring `R`. -/
@@ -78,32 +100,12 @@ lemma exists_card_parabolic_blockNumber_eq.{u} (j : ℕ) :
     ∃ k : ℕ, ∀ (R : Type u) [CommRing R],
       Nat.card (parabolic (R := R) (blockNumber (R := N) (T := T) j)) =
         Nat.card (GL N R) * Nat.card (GL T R) ^ j * Nat.card R ^ k := by
-  suffices h_blocks : ∀ (R : Type u) [CommRing R],
-      (∏ a : Fin (j + 1), Nat.card (GL {i : BlockIndex N T j // blockNumber j i = a} R)) =
-        Nat.card (GL N R) * Nat.card (GL T R) ^ j by
-    let b := blockNumber (R := N) (T := T) j
-    refine ⟨Nat.card {p : BlockIndex N T j × BlockIndex N T j // b p.1 < b p.2}, fun R _ ↦ ?_⟩
-    have h_group : parabolic (R := R) b = TauCeti.blockTriangularGroup R b := by
-      ext g
-      exact TauCeti.mem_blockTriangularGroup_iff.symm
-    rw [h_group, TauCeti.natCard_blockTriangularGroup, h_blocks R]
-  intro R _
-  induction j with
-  | zero =>
-    rw [Fin.prod_univ_one, pow_zero, mul_one]
-    exact Nat.card_congr
-      (GeneralLinearGroup.reindex (R := R) (Equiv.subtypeUnivEquiv fun _ ↦ rfl)).toEquiv
-  | succ j ih =>
-    rw [Fin.prod_univ_castSucc]
-    have h_prev (k : Fin (j + 1)) :
-        Nat.card (GL {a : BlockIndex N T (j + 1) // blockNumber (j + 1) a = k.castSucc} R) =
-          Nat.card (GL {a : BlockIndex N T j // blockNumber j a = k} R) :=
-      Nat.card_congr (GeneralLinearGroup.reindex (R := R) (blockFiberCastSucc k)).toEquiv
-    have h_last :
-        Nat.card (GL {a : BlockIndex N T (j + 1) // blockNumber (j + 1) a = Fin.last (j + 1)} R) =
-          Nat.card (GL T R) :=
-      Nat.card_congr (GeneralLinearGroup.reindex (R := R) (blockFiberLast (N := N) j)).toEquiv
-    simp only [h_prev, h_last, ih, pow_succ, mul_assoc]
+  let b := blockNumber (R := N) (T := T) j
+  refine ⟨Nat.card {p : BlockIndex N T j × BlockIndex N T j // b p.1 < b p.2}, fun R _ ↦ ?_⟩
+  have h_group : parabolic (R := R) b = TauCeti.blockTriangularGroup R b := by
+    ext g
+    exact TauCeti.mem_blockTriangularGroup_iff.symm
+  rw [h_group, TauCeti.natCard_blockTriangularGroup, prod_card_gl_blockNumber]
 
 end New
 
@@ -111,14 +113,11 @@ end New
 
 namespace New.Exchange
 
-open Finset TauCeti.ArrowTriangle
+open TauCeti.ArrowTriangle
 
 variable {I : Type} {F : ℕ → ℕ → Type} [∀ i n, NormedAddCommGroup (F i n)]
   [∀ i n, InnerProductSpace ℂ (F i n)]
-  {m : ℕ} {w : I → ℕ → ℝ} {M : (I → ℂ) → (I → ℝ) → Prop}
-  {L : ℕ → ℕ → I → ℝ}
-  {a : I → ∀ i n, F i n →ₗ[ℂ] F i (n + 1)}
-  {d : I → ∀ i n, F i (n + 1) →ₗ[ℂ] F (i + 1) n}
+  {w : I → ℕ → ℝ} {a : I → ∀ i n, F i n →ₗ[ℂ] F i (n + 1)}
 
 /-- The weighted chain is the composite of the weighted arrows. -/
 lemma weightedChain_eq_compUpTo (t : I) (i n : ℕ) :

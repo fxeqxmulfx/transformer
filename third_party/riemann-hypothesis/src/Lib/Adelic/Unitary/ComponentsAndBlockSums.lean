@@ -5,8 +5,8 @@ import Mathlib.Topology.Algebra.Group.Matrix
 import Mathlib.Topology.Connected.Separation
 import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 public import Lib.Adelic.Unitary.Defs
+public import Lib.GaloisRep.Hilbert90.UnitaryGroups
 public import Lib.General.LinearAlgebra.IntegralLattices
-public import Lib.Adelic.Witt.WittTheorem -- shake: keep (needed public by an exposed definition)
 
 /-!
 # Components of unitary adelic points at places; sums and moves of hermitian spaces
@@ -89,6 +89,12 @@ variable [IsCMField E] (S : Set (FinPlace E)) {g k : Gf E n} {u : FinPlace E} (w
 /-- The set S ∪ S̄ of the finite places in S and their complex conjugates. -/
 abbrev _root_.Set.conjClosure : Set (FinPlace E) := S ∪ star ⁻¹' S
 
+/-- A place and its conjugate already form a set closed under conjugation. -/
+lemma _root_.Set.conjClosure_pair_star :
+    ({w, star w} : Set (FinPlace E)).conjClosure = {w, star w} := by
+  ext u
+  simp [star_involutive.eq_iff, or_comm]
+
 /-- If `S` is finite, then `S ∪ S̄` is finite. -/
 lemma _root_.Set.Finite.conjClosure (hS : S.Finite) : S.conjClosure.Finite := hS.union hS.star
 
@@ -170,7 +176,7 @@ lemma Gf.atPlace_star_eq_one_iff : g.atPlace (star w) = 1 ↔ g.atPlace w = 1 :=
 /-- If `S ⊆ T`, then every element supported on `S ∪ S̄` is supported on `T ∪ T̄`. -/
 lemma Gf.supportedOn_mono {T : Set (FinPlace E)} (hST : S ⊆ T) :
     supportedOn n S ≤ supportedOn n T := by
-  grind [mem_supportedOn, IsConcreteLE.le_iff]
+  grind [mem_supportedOn, IsMemLE.le_iff_mem_imp_mem]
 
 /-- If `g` is supported on `S ∪ S̄` and `k` is trivial on `S`, one of them is `1` at each place. -/
 lemma Gf.atPlace_eq_one_or (hg : g ∈ supportedOn n S) (hk : k ∈ trivialOn n S) :
@@ -182,6 +188,11 @@ are `1`. -/
 lemma Gf.supportedOn_compl : supportedOn n S.conjClosureᶜ = trivialOn n S := by
   ext g
   grind [mem_supportedOn, mem_trivialOn, atPlace_star_eq_one_iff, star_star]
+
+/-- An adelic element supported at `w` and its conjugate is trivial on any set avoiding both. -/
+lemma Gf.supportedOn_singleton_le_trivialOn (hw : w ∉ S.conjClosure) :
+    supportedOn n {w} ≤ trivialOn n S :=
+  (supportedOn_mono (Set.singleton_subset_iff.2 hw)).trans_eq supportedOn_compl
 
 /-- Elements supported on `S` and its conjugates are trivial at `T` when the two conjugation
 closures are disjoint. -/
@@ -225,34 +236,46 @@ lemma Gf.mem_stdLevel_iff_of_supportedOn (hg : g ∈ supportedOn n S) :
 /-! ### The part supported on `S ∪ S̄`, and generation by local elements -/
 
 open scoped Pointwise in
+/-- The idempotent of the conjugation closure `S.conjClosure` is fixed by `star`. -/
 @[simp]
 lemma star_idem_conjClosure : star (idem S.conjClosure) = idem S.conjClosure := by
   simp [star_idem, S.union_comm]
 
+/-- Projecting to the conjugation closure `S.conjClosure` fixes everything supported on `S`, since
+`S ⊆ S.conjClosure`. -/
+lemma idem_conjClosure_mul_idem : idem S.conjClosure * idem S = idem S := by
+  rw [idem_mul_idem, Set.inter_eq_right.2 Set.subset_union_left]
+
+namespace Gf
+
 variable (n S) in
 /-- The endomorphism of the finite adelic unitary group that keeps the components at the places
 of S ∪ S̄ and replaces the others by 1. -/
-def Gf.componentOn : Gf E n →* Gf E n := U.cutAt (idem_mul_self S.conjClosure) star_idem_conjClosure
+def componentOn : Gf E n →* Gf E n := U.cutAt (idem_mul_self S.conjClosure) star_idem_conjClosure
 
 open scoped Classical in
+/-- At a finite place `w`, `componentOn n S g` agrees with `g` if `w ∈ S.conjClosure` and is
+`1` otherwise. -/
 @[simp]
-lemma Gf.atPlace_componentOn :
+lemma atPlace_componentOn :
     (componentOn n S g).atPlace w = if w ∈ S.conjClosure then g.atPlace w else 1 :=
   map_evalAt_cutGL w S.conjClosure g.val
 
-lemma Gf.componentOn_mem_supportedOn : componentOn n S g ∈ supportedOn n S := by simp_all
+/-- The projection `componentOn n S g` is supported on `S ∪ S̄`. -/
+lemma componentOn_mem_supportedOn : componentOn n S g ∈ supportedOn n S := by simp_all
 
 /-- Projecting onto a set of places fixes every element supported there and at their conjugates. -/
-lemma Gf.componentOn_eq_self (hg : g ∈ supportedOn n S) : componentOn n S g = g :=
+lemma componentOn_eq_self (hg : g ∈ supportedOn n S) : componentOn n S g = g :=
   eq_of_supportedOn componentOn_mem_supportedOn hg (by simp +contextual)
 
-lemma Gf.componentOn_mem_stdLevel (hg : g ∈ stdLevel E n) : componentOn n S g ∈ stdLevel E n := by
+/-- The projection `componentOn n S` preserves the integral subgroup `stdLevel E n`. -/
+lemma componentOn_mem_stdLevel (hg : g ∈ stdLevel E n) : componentOn n S g ∈ stdLevel E n := by
   grind [atPlace_componentOn, mem_stdLevel_iff, one_mem]
 
 /-- Every `g` in the finite adelic unitary group is a product `a * b` with `a` supported on `S ∪ S̄`
 and `b` trivial at the places of `S`, such that `a` and `b` lie in the integral subgroup `stdLevel`
 whenever `g` does. -/
-lemma Gf.exists_supportedOn_mul_trivialOn (S : Set (FinPlace E)) (g : Gf E n) :
+lemma exists_supportedOn_mul_trivialOn (S : Set (FinPlace E)) (g : Gf E n) :
     ∃ a ∈ supportedOn n S, ∃ b ∈ trivialOn n S,
       g = a * b ∧ (g ∈ stdLevel E n → a ∈ stdLevel E n ∧ b ∈ stdLevel E n) := by
   -- at a place of `S` the component of the second factor is `g⁻¹ * g = 1`
@@ -263,7 +286,7 @@ lemma Gf.exists_supportedOn_mul_trivialOn (S : Set (FinPlace E)) (g : Gf E n) :
 /-- A subgroup `H` of the finite adelic unitary group that contains the integral subgroup `stdLevel`
 and, for every finite place `w`, all elements supported on `{w, w̄}` contains every element of the
 group. -/
-lemma Gf.mem_of_stdLevel_le_of_supportedOn_le {H : Subgroup (Gf E n)} (h_std : stdLevel E n ≤ H)
+lemma mem_of_stdLevel_le_of_supportedOn_le {H : Subgroup (Gf E n)} (h_std : stdLevel E n ≤ H)
     (h_local : ∀ w : FinPlace E, supportedOn n ({w} : Set (FinPlace E)) ≤ H) (g : Gf E n) :
     g ∈ H := by
   -- `g` is integral outside a finite set `S` of places; induct on `S`.
@@ -281,6 +304,8 @@ lemma Gf.mem_of_stdLevel_le_of_supportedOn_le {H : Subgroup (Gf E n)} (h_std : s
     · have ha1 : a.atPlace w = 1 := (atPlace_eq_one_or ha hb w).resolve_right hb1
       have hwv : w ≠ v := fun h ↦ hb1 (mem_trivialOn.1 hb w h)
       simpa [ha1] using hg w (by simp [hwv, hwS])
+
+end Gf
 
 end ComponentsAtPlaces
 
@@ -308,7 +333,7 @@ lemma ofSplitPlace_mem_supportedOn :
 element with component `g` at `w` and `1` off `w, w̄`, is the subgroup `supportedOn n {w}` of
 elements with component `1` at every place other than `w` and `w̄`. -/
 lemma range_ofSplitPlace : (ofSplitPlace hw).range = supportedOn n ({w} : Set (FinPlace E)) := by
-  refine le_antisymm (by aesop (add simp IsConcreteLE.le_iff)) fun k hk ↦ ⟨k.atPlace w, ?_⟩
+  refine le_antisymm (by aesop (add simp IsMemLE.le_iff_mem_imp_mem)) fun k hk ↦ ⟨k.atPlace w, ?_⟩
   -- an element supported on `w` and its conjugate is determined by its component at `w`
   exact eq_of_supportedOn (ofSplitPlace_mem_supportedOn hw (k.atPlace w)) hk (by simp)
 
@@ -354,7 +379,7 @@ lemma atPlace_ofSplitPlaces (g : (i : S) → GL n (LocField (i : FinPlace E))) (
   have h_split : ∀ v : S, star (v : FinPlace E) ≠ v := by grind
   have h_other : ∀ v ∈ (Finset.univ : Finset S).erase w,
       (ofSplitPlace (n := n) (h_split v) (g v)).atPlace w = 1 :=
-    fun v hv ↦ atPlace_ofSplitPlace_of_ne (h_split v) (g v) (by grind) (by grind)
+    fun v _ ↦ atPlace_ofSplitPlace_of_ne (h_split v) (g v) (by grind) (by grind)
   rw [ofSplitPlaces, noncommPiCoprod_apply,
     ← Finset.mul_noncommProd_erase (a := w) (h := Finset.mem_univ w)]
   simp only [map_mul, atPlace_ofSplitPlace, mul_eq_left]
@@ -385,8 +410,8 @@ end New
 ## Constructions on hermitian spaces with a point
 
 Negation of spaces and the standard spaces need an element of norm `-1` in the integral finite
-adeles (`New.Weil.normNegOne`), which exists under the hypothesis `New.HasPrimitiveRoot5040`: the
-field contains a primitive root of unity of order `5040`.
+adeles (`New.Weil.normNegOne`), which exists under the hypothesis `HasEnoughRootsOfUnity E 5040`:
+the field contains a primitive root of unity of order `5040`.
 -/
 
 section SpaceOperations
@@ -419,6 +444,7 @@ lemma signMatrix_sum (s : m → ℤˣ) (t : n → ℤˣ) :
     fromBlocks (signMatrix s) 0 0 (signMatrix t) = signMatrix (n := m ⊕ n) (s ⊕ᵥ t) := by
   simp [signMatrix]
 
+/-- Negating the sign vector negates the diagonal sign matrix `signMatrix s`. -/
 @[simp]
 lemma signMatrix_neg (s : n → ℤˣ) : signMatrix (-s) = -signMatrix (n := n) s := by simp [signMatrix]
 
@@ -440,8 +466,7 @@ def U.sum {J' : Matrix n n R} {J'' : Matrix (m ⊕ n) (m ⊕ n) R} (h : fromBloc
 /-- The block embedding a ↦ diag(a, 1) of U(diag ε) into the unitary group of the concatenated
 signs (ε, η). -/
 @[simps! apply_coe_val]
-noncomputable def U.inl {n m : Type*} [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m]
-    (ε : n → ℤˣ) (η : m → ℤˣ) :
+noncomputable def U.inl (ε : n → ℤˣ) (η : m → ℤˣ) :
     U (signMatrix ε) →* U (signMatrix (Sum.elim ε η)) :=
   (sum (signMatrix_sum ε η)).comp (MonoidHom.inl (U (signMatrix ε)) (U (signMatrix η)))
 
@@ -532,6 +557,7 @@ section
 variable {E : Type*} [Field E] [NumberField E] [IsCMField E] (e : n ≃ m) (h : s ∘ e.symm = t)
   (g : G E s)
 
+/-- The negated-form isomorphism `G.neg` preserves the underlying adelic matrix. -/
 @[simp]
 lemma G.adeleMatrix_neg : (neg g).adeleMatrix = g.adeleMatrix := by ext <;> rfl
 
@@ -540,41 +566,25 @@ corresponding adelic unitary groups relabelling rows and columns in every compon
 def G.reindex : G E s ≃* G E t :=
   toUnitary.trans ((U.reindex e (by simp [← h, stdForm])).trans toUnitary.symm)
 
+/-- Reindexing an adelic unitary element along `e` reindexes its adelic matrix by `e.symm`. -/
 @[simp]
 lemma G.adeleMatrix_reindex :
     (reindex e h g).adeleMatrix = g.adeleMatrix.submatrix e.symm e.symm := rfl
 
 end
 
-variable [HasPrimitiveRoot5040 E]
+variable [HasEnoughRootsOfUnity E 5040]
 
-/-! ### A unit of norm `-1` and the standard spaces -/
-
-/-- For a field `E` with a primitive root of unity of order 5040, a chosen element ε of Ô with
-ε̄ε = −1, as a unit with inverse −ε̄. It exists by `New.exists_unit_star_mul_self_eq`. -/
-def Weil.normNegOne {E : Type*} [Field E] [NumberField E] [IsCMField E] [HasPrimitiveRoot5040 E] :
-    (Ô E)ˣ :=
-  have h_norm := exists_unit_star_mul_self_eq (u := -1) (by simp) (by simp)
-  Units.mkOfMulEqOne h_norm.choose (-star h_norm.choose.val) (by
-    ext1
-    rw [mul_neg]
-    change -(h_norm.choose.val.val * star h_norm.choose.val.val) = (1 : 𝔸f E)
-    grind)
+/-! ### The standard spaces -/
 
 open Weil
-
-/-- The element `normNegOne` satisfies `ε̄ε = -1`. -/
-@[simp]
-lemma star_normNegOne_mul_self {E : Type*} [Field E] [NumberField E] [IsCMField E]
-    [HasPrimitiveRoot5040 E] : star normNegOne.val.val * normNegOne.val.val = (-1 : 𝔸f E) := by
-  simpa [normNegOne] using (exists_unit_star_mul_self_eq (E := E) (u := -1) (by simp)
-    (by simp)).choose_spec
 
 variable (E)
 
 /-- The idele that is 1 at the infinite places and whose finite part is the unit
 ε = `New.Weil.normNegOne` of Ô, with ε̄ε = −1. -/
-def normNegOneIdele (E : Type*) [Field E] [NumberField E] [IsCMField E] [HasPrimitiveRoot5040 E] :
+def normNegOneIdele (E : Type*) [Field E] [NumberField E] [IsCMField E]
+    [HasEnoughRootsOfUnity E 5040] :
     (𝔸 E)ˣ := normNegOne.map (MonoidHom.prod 1 (Ô E).subtype.toMonoidHom)
 
 /-- If `E` contains a primitive root of unity of order 5040, the standard space with matrix

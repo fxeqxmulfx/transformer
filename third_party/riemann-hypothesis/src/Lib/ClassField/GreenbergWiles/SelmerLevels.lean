@@ -96,7 +96,7 @@ lemma exists_isTameGeneratorFor (h : IsPlaceOver B v) : ∃ γ : G, IsTameGenera
     mod_cast by simp [ζ, mul_pow, (isPrimitiveRoot_rootPowHom_one ..).pow_eq_one]
   have h_galois := h.isLocalGalois_decompGroup G
   -- so some `γ` in inertia carries `y` to `ζ * y`
-  obtain ⟨γ, hγ, hγy⟩ := h_galois.exists_inertia_smul_eq_of_pow_eq hπ_local (pos m) hy_pow same_pow
+  obtain ⟨γ, hγ, hγy⟩ := h_galois.exists_inertia_smul_eq_of_pow_eq hπ_local hy_pow same_pow
   have h_act : unitsRep (γ : G) y = ζ + y := Additive.toMul.injective (Units.ext hγy)
   exact ⟨γ, hγ, π, y, h.isUniformizer_iff.2 hπ, hy, by rw [h_act, add_sub_cancel_right]⟩
 
@@ -128,8 +128,7 @@ instance (Q : Subgroup G) [Q.Normal] : MulAction (G ⧸ Q) (MulAction.orbitRel.Q
 /-- A continuous 1-cocycle that vanishes on the inertia group and at a Frobenius element of a
 place `B` above the prime `v`, whose residue field has `v.q` elements, vanishes on the
 decomposition group of `B`. -/
-lemma DiscreteModule.Z1.eq_zero_on_decompGroup {M : DiscreteModule R G} (x : Z1 M.ρ)
-    {v : FinPlace K} {B : ClosurePlace} {φ : G} (h : IsPlaceOver B v) (hφ : IsFrob B v.q φ)
+lemma DiscreteModule.Z1.eq_zero_on_decompGroup {φ : G} (h : IsPlaceOver B v) (hφ : IsFrob B v.q φ)
     (h_ine : ∀ g ∈ inertiaGroup G B, x.val g = 0) (h_frob : x.val φ = 0) :
     ∀ g ∈ decompGroup G B, x.val g = 0 := by
   obtain ⟨hx_cont, hx_mul⟩ := x.property
@@ -139,15 +138,18 @@ lemma DiscreteModule.Z1.eq_zero_on_decompGroup {M : DiscreteModule R G} (x : Z1 
 
 /-! ### Selmer cocycles, `N`-units and split places -/
 
+section SelmerZ1
+
+variable (S : Set (FinPlace K)) (A : FinPlace K → ClosurePlace)
+  (L : ∀ v : FinPlace K, Submodule R (decompGroup Gal(Ω/K) (A v) → V))
+
 /-- The Selmer cocycles: the submodule of continuous 1-cocycles `x : Gal(Ω/K) → V` that satisfy
 three conditions. (a) `x g = 0` for every `g` in the inertia group of a place over a prime outside
 `S ∪ P`. (b) For every prime `v ∈ S`, the restriction of `x` to the decomposition group of the
 chosen valuation subring `A v` lies in the given submodule `L v` of functions on that group.
 (c) `x c = 0` for every complex conjugation `c`. The conditions are put on cocycles, not on
 cohomology classes. -/
-def selmerZ1 (S : Set (FinPlace K)) (A : FinPlace K → ClosurePlace)
-    (L : ∀ v : FinPlace K, Submodule R (decompGroup Gal(Ω/K) (A v) → V)) (P : Set (FinPlace K)) :
-    Submodule R (Gal(Ω/K) → V) :=
+def selmerZ1 (P : Set (FinPlace K)) : Submodule R (Gal(Ω/K) → V) :=
   Z1 V.ρ ⊓
     -- (a) the values on the inertia groups above the primes outside `S ∪ P` are zero
     Submodule.pi (inertiaAbove (S ∪ P)ᶜ) ⊥ ⊓
@@ -157,6 +159,54 @@ def selmerZ1 (S : Set (FinPlace K)) (A : FinPlace K → ClosurePlace)
         (Submodule.pi S L) ⊓
       -- (c) the values at complex conjugations are zero
       Submodule.pi {c : Gal(Ω/K) | IsComplexConj c} ⊥)
+
+/-- Selmer cocycles remain Selmer cocycles when additional primes are allowed to ramify. -/
+lemma selmerZ1.mono : Monotone (selmerZ1 V S A L) := by
+  rintro P Q hPQ x ⟨⟨hz, hunr⟩, hlocal⟩
+  refine ⟨⟨hz, ?_⟩, hlocal⟩
+  rintro g ⟨v, hv, hg⟩
+  have hv' : v ∉ S ∪ P := Set.notMem_subset (Set.union_subset_union_right S hPQ) hv
+  exact hunr g ⟨v, hv', hg⟩
+
+end SelmerZ1
+
+/-- Let `U ≤ G` be an open subgroup acting trivially on the discrete `G`-module `V` and
+fixing the cube roots of unity, and let `T` be a set of primes of `fixedFieldOf U` above `S` whose
+unit ideles together with principal ideles generate all finite ideles. A continuous 1-cocycle `z`
+unramified outside `S` that vanishes on coset representatives modulo `U` and on the decomposition
+groups of `U` at `T` is zero. -/
+private lemma eq_zero_of_unramified_outside (V : DiscreteModule R G)
+    {S : Set (FinPlace K)} (U : OpenSubgroup G)
+    (h_act : ∀ (u : U.toSubgroup) (y : V), V.ρ u y = y)
+    (h_cyc : ∀ u : U.toSubgroup, cyclotomicCharMod Ω 3 (u : G) = 1)
+    {T : Set (FinPlace (fixedFieldOf U.toSubgroup))}
+    (hST : FinPlace.below K ⁻¹' S ⊆ T)
+    (hT_gen : principalIdele.range ⊔ idelesUnitOff T = ⊤)
+    {z : G → V} (hz : z ∈ Z1 V.ρ)
+    (h_unr : ∀ v ∉ S, ∀ A : ClosurePlace, IsPlaceOver A v → ∀ g ∈ inertiaGroup G A, z g = 0)
+    (h_coset : ∀ q : G ⧸ U.toSubgroup, z q.out⁻¹ = 0)
+    (h_dec : ∀ w : T, ∀ u : decompGroup U.toSubgroup (placeOver w.val), z u = 0) :
+    z = 0 := by
+  obtain ⟨hz_cont, hz_mul⟩ := hz
+  have h_hom : (fun u : U.toSubgroup ↦ z u) ∈ Z1 (.trivial ℤ U.toSubgroup V) :=
+    ⟨hz_cont.comp continuous_subtypeVal, fun u u' ↦ by simp [hz_mul, h_act]⟩
+  -- A continuous homomorphism on `U` that kills complex conjugations, the decomposition groups at
+  -- `T` and the inertia groups outside `T` is zero.
+  have h_zero : ∀ u : U.toSubgroup, z u = 0 := by
+    refine QZChar.eq_zero_of_unramified_off T hT_gen ⟨_, h_hom⟩ (fun c hc ↦ ?_)
+      (fun w hw u hu ↦ h_dec ⟨w, hw⟩ ⟨u, hu⟩) fun w hw u hu ↦ ?_
+    · -- A complex conjugation inverts the cube roots of unity, which `U` fixes.
+      have h_sign : (1 : (ZMod 3)ˣ) = -1 := (h_cyc c).symm.trans hc.cyclotomicCharMod_eq_neg_one
+      exact absurd h_sign (by decide)
+    · -- A place outside `T` lies over a place outside `S`, where `z` is unramified.
+      have h_below : w.below K ∉ S := fun h_mem ↦ hw (hST h_mem)
+      exact h_unr _ h_below _ w.isPlaceOver_placeOver.isPlaceOver_below u hu
+  -- `z` vanishes at `r⁻¹`, for `r` the representative of `g`, and at `r⁻¹ * g ∈ U`; its zeros
+  -- form a subgroup.
+  refine funext fun g ↦ ?_
+  have h_prod : z ((g : G ⧸ U.toSubgroup).out⁻¹ * g) = 0 :=
+    h_zero ⟨_, by simp [← QuotientGroup.eq]⟩
+  exact ((cocycleKer V.ρ hz_mul).mul_mem_cancel_left (h_coset g)).1 h_prod
 
 /-- Let `G` be a Galois group of `Ω` over a number field `K`, for instance an open subgroup of
 another such group, and `S` a finite set of primes of `K`. For a finite discrete `G`-module, only
@@ -174,57 +224,40 @@ theorem finite_cocycles_unramified_outside (V : DiscreteModule R G) [Finite V]
   obtain ⟨N, hN⟩ : ∃ N : OpenNormalSubgroup G, ∀ u ∈ N, ∀ y : V, V.ρ u y = V.ρ 1 y :=
     exists_openNormalSubgroup_apply_eq V.continuous
   -- `U`: the elements of `N` that fix the cube roots of unity.
-  let U : Subgroup G :=
-    (N.toOpenSubgroup ⊓ ⟨(cyclotomicCharMod Ω 3).ker, isOpen_ker_cyclotomicCharMod.out⟩).toSubgroup
-  have h_act (u : U) (y : V) : V.ρ u y = y := by simpa using hN u u.property.left y
-  have h_cyc (u : U) : cyclotomicCharMod Ω 3 (u : G) = 1 := u.property.right
-  have h_fin_above : (FinPlace.below K ⁻¹' S : Set (FinPlace (fixedFieldOf U))).Finite := by
-    simpa [preimage_compl] using
-      tendsto_place_comap_cofinite (algebraMap K (fixedFieldOf U)) hS.compl_mem_cofinite
+  let U : OpenSubgroup G :=
+    N.toOpenSubgroup ⊓ ⟨(cyclotomicCharMod Ω 3).ker, isOpen_ker_cyclotomicCharMod.out⟩
+  have h_act (u : U.toSubgroup) (y : V) : V.ρ u y = y := by simpa using hN u u.property.left y
+  have h_cyc (u : U.toSubgroup) : cyclotomicCharMod Ω 3 (u : G) = 1 := u.property.right
+  have h_fin_above : (FinPlace.below K ⁻¹' S : Set (FinPlace (fixedFieldOf U.toSubgroup))).Finite :=
+    by
+      simpa [preimage_compl] using
+        tendsto_place_comap_cofinite (algebraMap K (fixedFieldOf U.toSubgroup))
+          hS.compl_mem_cofinite
   -- `T`: a finite set of primes of the fixed field of `U` that contains those above `S`, such that
   -- principal ideles and ideles that are units outside `T` generate all finite ideles.
-  obtain ⟨T, hT_fin : Finite T, hST : FinPlace.below K ⁻¹' S ⊆ T,
+  obtain ⟨T, _ : Finite T, hST : FinPlace.below K ⁻¹' S ⊆ T,
     hT_gen : principalIdele.range ⊔ idelesUnitOff T = ⊤⟩ :=
       exists_superset_sup_idelesUnitOff_eq_top h_fin_above
   -- `res z`: the values of `z` at representatives modulo `U` and on the decomposition groups at
   -- the places in `T`.
-  let res : (G → V) →+ (G ⧸ U → V) × ∀ w : T, decompGroup U (placeOver w.val) → V :=
+  let res : (G → V) →+
+      (G ⧸ U.toSubgroup → V) × ∀ w : T, decompGroup U.toSubgroup (placeOver w.val) → V :=
     .mk' (fun z ↦ (fun q ↦ z q.out⁻¹, fun _ g ↦ z g)) fun _ _ ↦ rfl
   -- The decomposition group at each `w ∈ T` has finitely many continuous cocycles.
   have h_local (w : T) :
-      Finite (Z1 ((V.restrictTo U).restrictTo (decompGroup U (placeOver w.val))).ρ) :=
-    (w.val.isPlaceOver_placeOver.isLocalGalois_decompGroup U).finite_Z1 _
+      Finite (Z1 ((V.restrictTo U.toSubgroup).restrictTo
+        (decompGroup U.toSubgroup (placeOver w.val))).ρ) :=
+    (w.val.isPlaceOver_placeOver.isLocalGalois_decompGroup U.toSubgroup).finite_Z1 _
   -- `res` maps the unramified cocycles into a finite set, and is injective on them.
   refine (finite_univ.prod (.pi' h_local)).of_injOn (f := res) ?_ ?_
   · exact fun z ⟨⟨hz_cont, hz_mul⟩, _⟩ ↦
       ⟨mem_univ _, fun w ↦ ⟨hz_cont.comp (by fun_prop), fun g h ↦ hz_mul g h⟩⟩
   intro z₁ ⟨hz₁, h_unr₁⟩ z₂ ⟨hz₂, h_unr₂⟩ h_eq
-  let z : G → V := z₁ - z₂
-  obtain ⟨hz_cont, hz_mul⟩ : z ∈ Z1 V.ρ := sub_mem hz₁ hz₂
-  have h_res : res z = 0 := by rw [map_sub, h_eq, sub_self]
-  have h_coset (q : G ⧸ U) : z q.out⁻¹ = 0 := congrFun (congrArg Prod.fst h_res) q
-  have h_dec (w : T) (u : decompGroup U (placeOver w.val)) : z u = 0 :=
-    congrFun (congrFun (congrArg Prod.snd h_res) w) u
-  have h_hom : (fun u : U ↦ z u) ∈ Z1 (.trivial ℤ U V) :=
-    ⟨hz_cont.comp continuous_subtypeVal, fun u u' ↦ by simp [hz_mul, h_act]⟩
-  -- A continuous homomorphism on `U` that kills complex conjugations, the decomposition groups at
-  -- `T` and the inertia groups outside `T` is zero.
-  have h_zero : ∀ u : U, z u = 0 := by
-    refine QZChar.eq_zero_of_unramified_off T hT_gen ⟨_, h_hom⟩ (fun c hc ↦ ?_)
-      (fun w hw u hu ↦ h_dec ⟨w, hw⟩ ⟨u, hu⟩) fun w hw u hu ↦ ?_
-    · -- A complex conjugation inverts the cube roots of unity, which `U` fixes.
-      have h_sign : (1 : (ZMod 3)ˣ) = -1 := (h_cyc c).symm.trans hc.cyclotomicCharMod_eq_neg_one
-      exact absurd h_sign (by decide)
-    · -- A place outside `T` lies over a place outside `S`, where `z₁` and `z₂` are unramified.
-      have h_below : w.below K ∉ S := fun h_mem ↦ hw (hST h_mem)
-      have h_over : IsPlaceOver (placeOver w) (w.below K) :=
-        w.isPlaceOver_placeOver.isPlaceOver_below
-      simp [z, h_unr₁ _ h_below _ h_over u hu, h_unr₂ _ h_below _ h_over u hu]
-  -- `z` vanishes at `r⁻¹`, for `r` the representative of `g`, and at `r⁻¹ * g ∈ U`; its zeros
-  -- form a subgroup.
-  refine sub_eq_zero.1 (funext fun g ↦ ?_)
-  have h_prod : z ((g : G ⧸ U).out⁻¹ * g) = 0 := h_zero ⟨_, by simp [← QuotientGroup.eq]⟩
-  exact ((cocycleKer V.ρ hz_mul).mul_mem_cancel_left (h_coset g)).1 h_prod
+  have h_res : res (z₁ - z₂) = 0 := by rw [map_sub, h_eq, sub_self]
+  refine sub_eq_zero.1 (eq_zero_of_unramified_outside V U h_act h_cyc hST hT_gen
+    (sub_mem hz₁ hz₂) (fun v hv A hA g hg ↦ by simp [h_unr₁ v hv A hA g hg, h_unr₂ v hv A hA g hg])
+    (fun q ↦ congrFun (congrArg Prod.fst h_res) q)
+    (fun w u ↦ congrFun (congrFun (congrArg Prod.snd h_res) w) u))
 
 /-- For a finite discrete module `V` of `Gal(Ω/K)` and a finite set `S` of primes of `K`, only
 finitely many continuous 1-cocycles with values in `V` vanish on all inertia groups above the primes
@@ -233,7 +266,7 @@ outside `S`. This is the case `G = Gal(Ω/K)` of `finite_cocycles_unramified_out
 Compare the finiteness of Galois cohomology with restricted ramification in Milne's Arithmetic
 Duality Theorems. Here only degree one is treated, for cocycles rather than classes, and `V` itself
 need not be unramified outside `S`. -/
-lemma selmerZ1.finite_unramified_cocycles (V : DiscreteModule R Gal(Ω/K)) [Finite V]
+lemma selmerZ1.finite_unramified_cocycles [Finite V]
     {S : Set (FinPlace K)} (hS : S.Finite) :
     (Z1 V.ρ ⊓ Submodule.pi (inertiaAbove Sᶜ) ⊥).carrier.Finite :=
   (finite_cocycles_unramified_outside V hS).subset fun _ ⟨hz, h_ine⟩ ↦
@@ -249,6 +282,8 @@ def sUnits : Submodule ℤ (DiscreteUnits Ω) :=
     (Submodule.pi {B : ClosurePlace | B N = 1} fun B ↦ B.unitGroup.toAddSubgroup.toIntSubmodule)
 
 variable {N} in
+/-- An element `x : DiscreteUnits Ω` belongs to `sUnits N` if and only if it has valuation `1` at
+every place `B : ClosurePlace` where `B N = 1`. -/
 lemma mem_sUnits_iff {x : DiscreteUnits Ω} :
     x ∈ sUnits N ↔ ∀ B : ClosurePlace, B N = 1 → B (x.toMul : Ω) = 1 :=
   Iff.rfl
@@ -339,10 +374,14 @@ lemma mem_sUnits_of_nsmul_mem {r : DiscreteUnits Ω} {y : fixedSUnits N U} (hr :
     r ∈ sUnits N :=
   fun B hB ↦ by simpa [← hr, ne] using y.property.left B hB
 
+namespace SplitPlaces
+
+include s
+
 /-- Let `s : SplitPlaces m N I U ι` be split places for the open normal subgroup `U`, with chosen
 primes `s.v i` indexed by a type `ι`. If the valuation subring `B` lies over a chosen prime `s.v i`,
 then its decomposition group lies in `U`. -/
-lemma SplitPlaces.decompGroup_le (s : SplitPlaces m N I U ι) {i : ι}
+lemma decompGroup_le {i : ι}
     (h : IsPlaceOver B (s.v i)) : decompGroup G B ≤ U := by
   -- `U` is open and normal, and contains inertia and a conjugate of `s.φ i`, a Frobenius at `B`
   obtain ⟨g, rfl⟩ : ∃ g : G, g • s.valuationSubring i = B := (s.isPlaceOver i).exists_smul G h
@@ -356,7 +395,7 @@ to an open subgroup `B` that contains `U`. Let `Q` be an open normal subgroup of
 the places `(σ x)⁻¹ • s.valuationSubring i`, the primes below them in the fixed field of `B`, and
 the conjugated Frobenius elements. They form split places for `Q`, indexed by `ι × G ⧸ B`. Their
 inertia set is the preimage of `I` in `B`. -/
-def SplitPlaces.liftToSubgroup (B : OpenSubgroup G) (Q : OpenNormalSubgroup B.1) (hUB : U.1.1 ≤ B)
+def liftToSubgroup (B : OpenSubgroup G) (Q : OpenNormalSubgroup B.1) (hUB : U.1.1 ≤ B)
     (hUQ : U.1.1.subgroupOf B ≤ Q) (h_fix : ∀ g ∈ Q, cyclotomicCharMod Ω m g = 1) (σ : G ⧸ B.1 → G)
     (hσ : ∀ x : G ⧸ (B : Subgroup G), σ x = x) :
     SplitPlaces m N ((↑) ⁻¹' I) Q (ι × G ⧸ B.toSubgroup) := by
@@ -387,7 +426,7 @@ def SplitPlaces.liftToSubgroup (B : OpenSubgroup G) (Q : OpenNormalSubgroup B.1)
     -- decomposition groups over `s.v i` are in `U ≤ B`, so the two cosets agree.
     obtain rfl : i = j :=
       s.v_injective (by simpa [h_below] using congrArg (FinPlace.below K) h_eq)
-    obtain ⟨t, ht⟩ := (h_eq ▸ hw (i, x) : IsPlaceOver _ (w (i, y))).exists_smul B.1 (hw (i, y))
+    obtain ⟨t, _⟩ := (h_eq ▸ hw (i, x) : IsPlaceOver _ (w (i, y))).exists_smul B.1 (hw (i, y))
     have h_dec : t * ((σ x)⁻¹ * σ y) ∈ decompGroup G ((σ y)⁻¹ • s.valuationSubring i) := by
       simpa [mul_smul]
     rw [← hσ x, ← hσ y, QuotientGroup.eq.2
@@ -412,7 +451,7 @@ def SplitPlaces.liftToSubgroup (B : OpenSubgroup G) (Q : OpenNormalSubgroup B.1)
 /-- For split places `s : SplitPlaces m N I U ι`, with chosen primes indexed by a type `ι`, the set
 `I` (the union of the inertia groups above the primes that are not chosen and do not divide `N`)
 lies in `U` and is stable under conjugation. -/
-lemma SplitPlaces.mem_and_conj_mem (s : SplitPlaces m N I U ι) (g : G) (hg : g ∈ I) :
+lemma mem_and_conj_mem (g : G) (hg : g ∈ I) :
     g ∈ U ∧ ∀ t : G, t⁻¹ * g * t ∈ I := by
   obtain ⟨w, hN, hw, B, hB, hgB⟩ := (s.mem_inertia_iff g).1 hg
   -- The prime `w` is outside `N`, so its inertia lies in `U`; a conjugate of `g` is in the
@@ -421,6 +460,8 @@ lemma SplitPlaces.mem_and_conj_mem (s : SplitPlaces m N I U ι) (g : G) (hg : g 
   have h_conj : t⁻¹ * g * t⁻¹⁻¹ ∈ inertiaGroup G (t⁻¹ • B) := hgB.conj t⁻¹
   rw [inv_inv] at h_conj
   exact (s.mem_inertia_iff _).2 ⟨w, hN, hw, t⁻¹ • B, hB.smul _, h_conj⟩
+
+end SplitPlaces
 
 end IsLargeLevel
 
@@ -515,9 +556,7 @@ place of `Ω` over it. The lifts lie in `PlaceAboveLevel N`: the valuation subri
 `N` has valuation below one, together with the infinite places of `Ω`. Then sending a place of `K`
 above `N` or infinity to the orbit of its lift is a bijection onto the `G`-orbits of
 `PlaceAboveLevel N`. -/
-lemma PlaceAboveLevel.bijective_orbits (G : Type) {K : Type} [Group G] [TopologicalSpace G]
-    [Field K] [NumberField K] (N : ℕ) [NeZero N] [Algebra K Ω] [MulSemiringAction G Ω]
-    [IsProGalois G K Ω] {A : FinPlace K → ClosurePlace}
+lemma PlaceAboveLevel.bijective_orbits {A : FinPlace K → ClosurePlace}
     (hA : ∀ v : FinPlace K, IsPlaceOver (A v) v) :
     let liftFinite (v : {v : FinPlace K | (N : 𝓞 K) ∈ v.asIdeal}) :
         {B : ClosurePlace // B.valuation N < 1} :=
@@ -590,6 +629,30 @@ lemma ordRat_inv_smul {B : ValuationSubring Ω} (hB : B.valuation N < 1) (g : G)
   obtain ⟨v, hv⟩ := exists_isPlaceOver_of_val_ne_one K out hB.ne
   simp [← hv.ordRat_smul g]
 
+/-- For a discrete unit `y` of `Ω` and `n : ℤ`, assign to each place of `PlaceAboveLevel N` the
+normalised order `ordRat K B y` at a finite place `B` above `N`, and `log |y|_w + n` at an infinite
+place `w`. -/
+private noncomputable def placeLog (y : DiscreteUnits Ω) (n : ℤ) : PlaceAboveLevel N → ℝ :=
+  Sum.elim (fun B ↦ ordRat K B.val y) fun w ↦ (w y.toMul.val).log + n
+
+/-- Shifting `y` by `g⁻¹` moves `placeLog` to the `g`-translated place. -/
+private lemma placeLog_inv_smul (g : G) (y : DiscreteUnits Ω) (n : ℤ) :
+    ∀ z : PlaceAboveLevel N,
+      placeLog (K := K) N (unitsRep g⁻¹ y) n z = placeLog (K := K) N y n (g • z)
+  | .inl B => congrArg Rat.cast (ordRat_inv_smul G N B.property g y)
+  | .inr _ => rfl
+
+/-- The `Q`-orbit-descended logarithmic map from `fixedSUnits N Q × ℤ` to `ℝ`, for a `Q`-orbit `x`
+of `PlaceAboveLevel N`. -/
+private noncomputable def orbitLogHom (Q : OpenNormalSubgroup G)
+    (x : orbitRel.Quotient Q.toOpenSubgroup.toSubgroup (PlaceAboveLevel N)) :
+    IsLargeLevel.fixedSUnits N Q × ℤ →+ ℝ :=
+  .mk' (fun y ↦ x.liftOn (placeLog (K := K) N y.1 y.2) fun _ z' h ↦ by
+    rcases h with ⟨g, rfl⟩
+    have h_fix : unitsRep (g : G)⁻¹ (y.1 : DiscreteUnits Ω) = y.1 := y.1.property.2 g⁻¹
+    exact (placeLog_inv_smul G (K := K) N g y.1 y.2 z').symm.trans (by rw [h_fix])) <| by
+    obtain ⟨_ | _⟩ := x <;> simp [placeLog, Real.log_mul, add_add_add_comm]
+
 /-- Dirichlet's theorem for the group `E = fixedSUnits N Q` of `N`-units of the fixed field of `Q`,
 with the action of `G ⧸ Q` (`fixedSUnitsRep`). Let `X` be the set of `Q`-orbits of
 `PlaceAboveLevel N`, the places of `Ω` above `N` and infinity. Then `E` is finitely generated, and
@@ -618,27 +681,10 @@ lemma IsLargeLevel.dirichlet_fixedSUnits (Q : OpenNormalSubgroup G) :
   let e : S ⊕ InfinitePlace F ≃ X :=
     .ofBijective _ (PlaceAboveLevel.bijective_orbits _ N FinPlace.isPlaceOver_placeOver)
   -- `fixedSUnits N Q` is the image of the `S`-units of `F`, to which Dirichlet's theorem applies.
-  obtain ⟨S_units_finite, rank_eq⟩ : Module.Finite ℤ (Additive (S.unit F)) ∧
-      finrank ℤ (Additive (S.unit F)) + 1 = S.ncard + Fintype.card (InfinitePlace F) :=
-    SUnit.dirichlet_unit_theorem S.toFinite
+  obtain ⟨S_units_finite, rank_eq⟩ := SUnit.dirichlet_unit_theorem S.toFinite
   obtain ⟨ε, ε_onto, hε⟩ := exists_surjective_sUnit_to_fixedSUnits G (K := K) N Q
   let ε' : S.unit F × ℤ → fixedSUnits N Q × ℤ := fun u ↦ (ε (.ofMul u.1), u.2)
-  -- The order of `y` at a finite place, `log |y|_w + n` at an infinite one; both are equivariant.
-  let lg (y : DiscreteUnits Ω) (n : ℤ) : PlaceAboveLevel N → ℝ :=
-    Sum.elim (fun B ↦ ordRat K B.val y) fun w ↦ (w y.toMul.val).log + n
-  have lg_smul (g : G) (y : DiscreteUnits Ω) (n : ℤ) :
-      ∀ z : PlaceAboveLevel N, lg (unitsRep g⁻¹ y) n z = lg y n (g • z)
-    | .inl B => congrArg Rat.cast (ordRat_inv_smul G N B.property g y)
-    | .inr _ => rfl
-  have lg_orbit (y : fixedSUnits N Q) (n : ℤ) (z z' : PlaceAboveLevel N) :
-      orbitRel Q.toOpenSubgroup.toSubgroup _ z z' → lg y n z = lg y n z' := by
-    rintro ⟨g, rfl⟩
-    have h_fix : unitsRep (g : G)⁻¹ (y : DiscreteUnits Ω) = y := y.property.2 g⁻¹
-    exact (lg_smul g y n z').symm.trans (by rw [h_fix])
-  let Λ (x : X) : fixedSUnits N Q × ℤ →+ ℝ :=
-    -- Both branches of `lg` are additive in `(y, n)`.
-    .mk' (fun y ↦ x.liftOn (lg y.1 y.2) (lg_orbit y.1 y.2)) <| by
-      obtain ⟨_ | _⟩ := x <;> simp [lg, Real.log_mul, add_add_add_comm]
+  let Λ (x : X) : fixedSUnits N Q × ℤ →+ ℝ := orbitLogHom G (K := K) N Q x
   -- Read through `e` and `ε'`, the `Λ x` are as in `linearIndependent_sUnit_log`.
   have Λ_fin (v : S) (u : S.unit F × ℤ) :
       Λ (e (.inl v)) (ε' u) = 0 ↔ v.val.valuation F u.1.val = 1 := by
@@ -655,7 +701,7 @@ lemma IsLargeLevel.dirichlet_fixedSUnits (Q : OpenNormalSubgroup G) :
     linearIndependent_sUnit_log Λ_fin Λ_inf
   refine ⟨.of_surjective ε.toIntLinearMap ε_onto, fun x ↦ (Λ x).toIntLinearMap, ?_, ?_, ?_⟩
   · rintro ⟨g⟩ ⟨z⟩ y
-    exact lg_smul g y.1 y.2 z
+    exact placeLog_inv_smul G (K := K) N g y.1 y.2 z
   · exact (linearIndependent_equiv e).1 (.of_comp (pi fun u ↦ applyₗ' ℝ (ε' u)) h_indep)
   · -- The summand `ℤ` makes up for the `- 1` in Dirichlet's rank.
     rw [← Nat.card_congr e]

@@ -37,7 +37,7 @@ Notions from other files:
   `a` is not a unit.
 * `Φ w`: the chosen complex embedding of `E` at the infinite place `w`, given by
   `New.PlaceEmbedding E`, which is part of `New.CMType E`.
-* `New.HasPrimitiveRoot5040 E`: the CM field `E` contains a primitive `5040`-th root of unity.
+* `HasEnoughRootsOfUnity E 5040`: the CM field `E` contains a primitive `5040`-th root of unity.
 
 ## Relation to the literature
 
@@ -170,7 +170,7 @@ end LocalComponents
 Here `O` is the subring `New.SemilocalField.O` of `New.LocProd S`, the product of the rings of
 integers; it is compact, open and of volume one. The units of `New.LocProd S` embed openly into
 `New.LocProd S` (`IsOpenUnits`). For `S` stable under conjugation, `New.LocProd S` has a continuous
-involution, and `O` satisfies `New.IsAdelic` under `New.HasPrimitiveRoot5040 E`: it is open,
+involution, and `O` satisfies `New.IsAdelic` under `HasEnoughRootsOfUnity E 5040`: it is open,
 compact, stable under `star` and a valuation pair, and it contains a skew unit and an element of
 norm `-1`.
 -/
@@ -183,7 +183,8 @@ open Filling NumberField FinitePlace MeasureTheory Valued Pi Pointwise Semilocal
 variable {E : Type} [Field E] [NumberField E] (S : Finset (FinPlace E))
 
 /-- The ring of finite adeles of `E` that are integral at every place outside `S`. -/
-def integralOff : Subring (𝔸f E) := ⨅ w ∉ S, (LocInt w).toSubring.comap (evalAt w)
+def integralOff : Subring (𝔸f E) :=
+  (IsDedekindDomain.FiniteAdeleRing.sIntegralAdeles (𝓞 E) E S).toSubring
 
 /-- The diagonal ring homomorphism from `E` to the product of the completions `E_w`, `w ∈ S`. -/
 abbrev ratToPlaces : E →+* LocProd S := (evalPlaces S).comp (algebraMap E (𝔸f E))
@@ -195,12 +196,20 @@ abbrev Filling.ratIntegralOff : Subring E := (integralOff S).comap (algebraMap E
 have valuation at most `1`. -/
 lemma mem_integralOff {x : 𝔸f E} :
     x ∈ integralOff S ↔ ∀ w : FinPlace E, w ∉ S → v (x w) ≤ 1 := by
-  simp [integralOff, IsDedekindDomain.HeightOneSpectrum.mem_adicCompletionIntegers]
+  simp [integralOff, IsDedekindDomain.FiniteAdeleRing.mem_sIntegralAdeles,
+    IsDedekindDomain.HeightOneSpectrum.mem_adicCompletionIntegers]
+
+/-- The `S`-units of `E` are the units of the ring of `S`-integers: having valuation `1` at every
+place outside `S` (Mathlib's `Set.unit`) means that the element and its inverse are both integral
+there. -/
+lemma mem_unit_iff_ratIntegralOff {S : Finset (FinPlace E)} {x : Eˣ} :
+    x ∈ (S : Set (FinPlace E)).unit E ↔ x.val ∈ ratIntegralOff S ∧ x⁻¹.val ∈ ratIntegralOff S := by
+  change (∀ w ∉ S, w.valuation E x.val = 1) ↔ _
+  simp [mem_integralOff, ← forall₂_and, ← le_antisymm_iff, inv_le_one₀, _root_.pos_iff_ne_zero]
 
 /-- The subgroup `integralOff S` of finite adeles integral outside `S` is open. -/
 lemma isOpen_integralOff : IsOpen (integralOff S : Set (𝔸f E)) :=
-  AddSubgroup.isOpen_mono (H₁ := (Ô E).toAddSubgroup) (H₂ := (integralOff S).toAddSubgroup)
-    (fun _ hx ↦ (mem_integralOff S).2 fun w _ ↦ mem_Ô.1 hx w) isOpen_Ô
+  IsDedekindDomain.FiniteAdeleRing.isOpen_sIntegralAdeles (𝓞 E) E S
 
 /-- Extending `x : LocProd S` by zero lies in `integralOff S`. -/
 @[simp]
@@ -259,12 +268,9 @@ lemma idealZeta_locProd_le (μ : ℕ) : idealZeta (O : Subring (LocProd S)) μ �
     I.toAddSubgroup.index_comap_of_surjective (f := f.toAddMonoidHom) hf
   let pull : {I : Ideal R // I.cardQuot ≠ 0} → {I : Ideal (Ô E) // I.cardQuot ≠ 0} :=
     Subtype.map (.comap f) fun I hI ↦ (index_comap I).trans_ne hI
-  calc idealZeta R μ
-    _ = ∑' I : {I : Ideal R // I.cardQuot ≠ 0}, ((pull I).val.cardQuot : ℝ≥0∞)⁻¹ ^ μ :=
-      tsum_congr fun I ↦ by simp [pull, index_comap]
-    _ ≤ idealZeta (Ô E) μ := tsum_comp_le_tsum_of_injective
-      (Subtype.map_injective _ (Ideal.comap_injective_of_surjective f hf))
-      fun I ↦ (I.val.cardQuot : ℝ≥0∞)⁻¹ ^ μ
+  have hinj : Injective pull := Subtype.map_injective _ (Ideal.comap_injective_of_surjective f hf)
+  simpa only [idealZeta, Module.submoduleZeta_def, pull, Subtype.map, index_comap] using
+    tsum_comp_le_tsum_of_injective hinj fun I ↦ (I.val.cardQuot : ℝ≥0∞)⁻¹ ^ μ
 
 /-- The projection carries Haar measure on the adeles that are integral off `S` to `New.volÔ E`, the
 mass of `New.Ô E`, times the Haar measure of `New.LocProd S` that gives `O` mass one. -/
@@ -394,6 +400,12 @@ lemma star_mem_of_starStable [IsCMField E] [hS : S.StarStable] {w : FinPlace E} 
     star w ∈ S :=
   hS.out w hw
 
+variable {S} in
+/-- Conjugation preserves and reflects membership in a conjugation-stable set of places. -/
+lemma star_mem_iff_of_starStable [IsCMField E] [S.StarStable] {w : FinPlace E} :
+    star w ∈ S ↔ w ∈ S :=
+  ⟨fun hw ↦ by simpa using star_mem_of_starStable hw, star_mem_of_starStable⟩
+
 variable [IsCMField E] [S.StarStable]
 
 /-- The involution of `LocProd S`: the component of `star x` at `w` is the conjugate of the
@@ -415,7 +427,7 @@ lemma adeleOfLocal_star (x : LocProd S) : adeleOfLocal S (star x) = star (adeleO
   -- Write `x = evalPlaces S y`. The map `adeleOfLocal S ∘ evalPlaces S` multiplies by `idem S`,
   -- which `star` fixes because `S` is stable under `star`.
   have hS : star ⁻¹' (S : Set (FinPlace E)) = S :=
-    Set.ext fun w ↦ ⟨fun hw ↦ by simpa using star_mem_of_starStable hw, star_mem_of_starStable⟩
+    Set.ext fun _ ↦ star_mem_iff_of_starStable
   obtain ⟨y, rfl⟩ : ∃ y : 𝔸f E, evalPlaces S y = x := ⟨_, evalPlaces_adeleOfLocal S x⟩
   rw [star_evalPlaces, adeleOfLocal_evalPlaces, adeleOfLocal_evalPlaces, star_mul', star_idem, hS]
 
@@ -425,7 +437,7 @@ instance : ContinuousStar (LocProd S) where
 
 -- `O` is the image of `Ô E` under `evalPlaces S`, which commutes with `star`; the witnesses for
 -- `Ô E` project to witnesses for `O`.
-instance [HasPrimitiveRoot5040 E] : IsAdelic (O : Subring (LocProd S)) where
+instance [HasEnoughRootsOfUnity E 5040] : IsAdelic (O : Subring (LocProd S)) where
   isOpen_isCompact := ⟨isOpen_O, isCompact_O⟩
   isValuationPair := SemilocalField.isValuationPair
   star_mem := by

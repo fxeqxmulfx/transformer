@@ -229,8 +229,6 @@ lemma re_coeff_one_sub_goodIdempotentAbove_le (i : Fin 2) :
   -- The share of the bad types is at most `f ε + b⁻⁹`, with `ε = (1 + q₂ + 2 r) / p_i`.
   have h_small : D.f * ((1 + P.q₂ D.towerExp + 2 * card D.RowIndex) / D.levelPrime i) +
       Real.exp (-(9 * D.logB)) ≤ (D.b ^ 8)⁻¹ / 2 := D.le_of_hasLogBound
-  have h_one_lt_card : 1 < card D.RowIndex := D.nat_lt_of_hasLogBound
-  have h_card_lt_prime : card D.RowIndex < D.levelPrime i := D.nat_lt_of_hasLogBound
   have h_ratio_le_one : (1 + P.q₂ D.towerExp + 2 * card D.RowIndex : ℝ) / D.levelPrime i ≤ 1 :=
     D.le_of_hasLogBound
   have h_le_f : 2 * card D.RowIndex *
@@ -238,7 +236,7 @@ lemma re_coeff_one_sub_goodIdempotentAbove_le (i : Fin 2) :
     D.le_of_hasLogBound
   exact (re_coeff_one_sub_sum_tupleIdem_le (q := D.levelPrime i) _ (9 * D.logB)
     (card_resField_eq_levelPrime _ i) rfl
-    (card_chosenPlaces _ i) h_one_lt_card h_card_lt_prime h_ratio_le_one le_rfl h_le_f).trans
+    (card_chosenPlaces _ i) Fintype.card_pos h_ratio_le_one le_rfl h_le_f).trans
     h_small
 
 /-- **Bad types are rare.** The two elements `e_{p_i} = D.goodIdempotentAbove i` of the group

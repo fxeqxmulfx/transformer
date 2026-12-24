@@ -103,6 +103,77 @@ end BaseChange
 variable {C : Type _} [Category C] {ℓ : ℕ} {R : CommRingCat} {A : Type} [CommRing A]
   [Algebra R A] [InvertsPrime A ℓ] {g : C ⥤ TestOver A} (D : ComparedTheory g)
 
+/-- If `B[1/a]` is standard étale over `MvPolynomial (Fin d) A`, then for every `f : B`, the unit
+locus `testUnitLocus (a * f)` lies in `P`. -/
+private lemma ComparedTheory.mem_testUnitLocus_mul_of_isStandardEtale [PreValuationRing A]
+    {P : TestOver A ⥤ Ab → Prop} (hP : IsClosedClass P)
+    (h_iff : ∀ {X : TestOver A ⥤ Type 1},
+      P (freeAb X) ↔ D.IsFiniteLerayHirsch (relFreeAb (offClosedFiber X)))
+    (h_pt : P (freeAb (reprBy (TestOver.ofSelf A))))
+    {B : CommAlgCat A} {a : B} {d : ℕ}
+    [Algebra (MvPolynomial (Fin d) A) (Away a)]
+    [IsScalarTower A (MvPolynomial (Fin d) A) (Away a)]
+    (h_etale : IsStandardEtale (MvPolynomial (Fin d) A) (Away a)) (f : B) :
+    P (freeAb (testUnitLocus (a * f)).toFunctor) := by
+  -- `B[1/(a * f)]` is again standard étale over `S = MvPolynomial (Fin d) A`, so it is
+  -- `(S[X]/E.f)[1/E.g]` for a standard étale pair `E`, and `S[X]` is again a polynomial ring.
+  obtain ⟨⟨E⟩⟩ :
+      IsStandardEtale (MvPolynomial (Fin d) A) (Away (algebraMap B (Away a) f)) :=
+    .of_isLocalizationAway (algebraMap B (Away a) f)
+  have h_std : P (freeAb (testUnitLocus (AdjoinRoot.mk E.f E.g)).toFunctor) :=
+    h_iff.2 (D.isFiniteLerayHirsch_standard_etale
+      (h_iff.1 (hP.freeAb_of_bijective _ pointMap_ofSelf_bijective h_pt)) _
+      (MvPolynomial.finSuccEquiv A d))
+  -- Both unit loci are represented by localisations, and these are isomorphic over `A`.
+  let iso := CommAlgCat.isoMk ((E.equivRing.trans E.equivAwayAdjoinRoot).restrictScalars A)
+  let e : (testUnitLocus (AdjoinRoot.mk E.f E.g)).toFunctor ⟶
+      (testUnitLocus (a * f)).toFunctor :=
+    (testUnitLocus.nonempty_iso_away _).some.inv ≫ (ι _).whiskerLeft (reprMap iso.hom) ≫
+      (testUnitLocus.nonempty_iso_away _ _).some.hom
+  exact (hP.iff_of_isIso (freeAb.map e)).1 h_std
+
+/-- Let `A` be a valuation ring (`PreValuationRing`) in which `ℓ` is a unit, `D` a compared theory
+along a functor `g` from a category `C` to tests over `A`, and `P` a closed class of functors on
+tests over `A` that contains `ℤ[Hom(A, -)]`, holds at `ℤ[Y]` whenever it holds at `ℤ[U]` for a
+subfunctor `U` that is Zariski locally all of `Y`, and holds at `ℤ[Y]` for each functor `Y` on
+tests over `A` exactly when `D.IsFiniteLerayHirsch` holds for `ℤ[Y] / ℤ[offClosedFiber Y]`. Then
+`P` holds at `ℤ[testSpec A B]` for every smooth `A`-algebra `B`. -/
+private lemma ComparedTheory.mem_testSpec_of_smooth [PreValuationRing A]
+    {P : TestOver A ⥤ Ab → Prop} (hP : IsClosedClass P)
+    (h_iff : ∀ {X : TestOver A ⥤ Type 1},
+      P (freeAb X) ↔ D.IsFiniteLerayHirsch (relFreeAb (offClosedFiber X)))
+    (h_pt : P (freeAb (reprBy (TestOver.ofSelf A))))
+    (of_cover : ∀ {Y : TestOver A ⥤ Type 1} (U : Subfunctor Y),
+      IsZariskiLocallyTop (ringOf (𝟭 _)) U → P (freeAb U.toFunctor) → P (freeAb Y))
+    (B : CommAlgCat A) [Algebra.Smooth A B] :
+    P (freeAb (testSpec A B)) := by
+  -- Reduce from a chart to a finite cover by standard étale pieces; for these
+  -- `ComparedTheory.isFiniteLerayHirsch_standard_etale` applies.
+  -- For each prime `x` there is `a x ∉ x` with `B[1/(a x)]` standard étale over the polynomial ring
+  -- `S = MvPolynomial (Fin (d x)) A`; finitely many of the unit loci of the `a x` cover `Spec B`.
+  -- `ha x : a x ∉ x`; `algebra_x`, `tower_x` make `Away (a x)` an algebra over the polynomial ring
+  -- `MvPolynomial (Fin (d x)) A`, standard étale by `h_etale x`.
+  choose a ha d algebra_x tower_x h_etale using fun x : PrimeSpectrum B ↦
+    exists_isStandardEtale_mvPolynomial (R := A) (p := x.asIdeal)
+  obtain ⟨s, hs⟩ :
+      ∃ s : Finset (PrimeSpectrum B), ⋃ x ∈ s, (basicOpen (a x) : Set (PrimeSpectrum B)) = ⊤ :=
+    CompactSpace.elim_nhds_subcover _ fun x ↦ isOpen_basicOpen.mem_nhds (ha x)
+  have h_piece (x : PrimeSpectrum B) (f : B) : P (freeAb (testUnitLocus (a x * f)).toFunctor) := by
+    exact D.mem_testUnitLocus_mul_of_isStandardEtale hP h_iff h_pt (h_etale x) f
+  refine of_cover (⨆ x : s, testUnitLocus (a x)) (fun t φ m hm ↦ ?_) ?_
+  · -- The prime of `B` below `m` misses `a x` for some `x ∈ s`.
+    obtain ⟨x, hx, h_unit⟩ := iUnion₂_eq_univ_iff.1 hs (comap φ.down.hom'.toRingHom ⟨m, hm.isPrime⟩)
+    refine ⟨_, h_unit, fun B' f hf ↦ ?_⟩
+    -- After `f` the point lies in the unit locus of `a x`, one of the pieces of the union.
+    aesop
+  · -- Mayer–Vietoris (`IsClosedClass.freeAb_iSup`): the unit loci of the `a x * f` form a family
+    -- that is closed under intersection, so `P` passes to finite unions.
+    refine hP.freeAb_iSup (range fun y : PrimeSpectrum B × B ↦ testUnitLocus (a y.1 * y.2)) ?_ ?_
+      fun x ↦ ⟨(x, 1), by simp⟩
+    · exact Set.forall_mem_range.2 fun y ↦ h_piece y.1 y.2
+    · rintro _ ⟨⟨x, f⟩, rfl⟩ _ ⟨⟨y, f'⟩, rfl⟩
+      exact ⟨(x, f * a y * f'), by simp only [← testUnitLocus_mul, mul_assoc]⟩
+
 /-- Let `A` be a valuation ring (`PreValuationRing`) and a `k`-algebra in which `ℓ` is a unit, `D` a
 compared theory along `g`, and `P` a closed class of functors on tests over `A` that contains
 `ℤ[Hom(A, -)]` and holds at `ℤ[Y]`, for each functor `Y` on tests over `A`, exactly when
@@ -118,10 +189,9 @@ lemma ComparedTheory.mem_of_isClosedClass_of_isCharting [PreValuationRing A]
     (hV : ∃ V : Subfunctor X, IsCharting (k := k) V)
     (h_pt : P (freeAb (reprBy (TestOver.ofSelf A)))) :
     P (freeAb ((ι _ ⋙ restrictAlg k A) ⋙ X)) := by
-  -- Reduce from `X` to `V`, from `V` to affine charts, from a chart to a finite cover by standard
-  -- étale pieces; for these `ComparedTheory.isFiniteLerayHirsch_standard_etale` applies. `P` is
-  -- local: by excision (`ComparedTheory.isFiniteLerayHirsch_iff_of_locally_bijective`) it passes
-  -- from `U` to `Y` if `U` is locally all of `Y`.
+  -- Reduce from `X` to `V`, from `V` to affine charts (`mem_testSpec_of_smooth`). `P` is local: by
+  -- excision (`ComparedTheory.isFiniteLerayHirsch_iff_of_locally_bijective`) it passes from `U` to
+  -- `Y` if `U` is locally all of `Y`.
   have of_cover {Y : TestOver A ⥤ Type 1} (U : Subfunctor Y)
       (hU : IsZariskiLocallyTop (ringOf (𝟭 _)) U)
       (h_mem : P (freeAb U.toFunctor)) : P (freeAb Y) := by
@@ -143,46 +213,7 @@ lemma ComparedTheory.mem_of_isClosedClass_of_isCharting [PreValuationRing A]
     (hP.comap (restrictAlong (ι _))).freeAb_of_bijective
       (Y := restrictAlg k A ⋙ reprBy chart.coordRing) _
       (pointMap_algBaseChange_unit_bijective _) hB
-  -- For each prime `x` there is `a x ∉ x` with `B[1/(a x)]` standard étale over the polynomial ring
-  -- `S = MvPolynomial (Fin (d x)) A`; finitely many of the unit loci of the `a x` cover `Spec B`.
-  -- `ha x : a x ∉ x`; `algebra_x`, `tower_x` make `Away (a x)` an algebra over the polynomial ring
-  -- `MvPolynomial (Fin (d x)) A`, standard étale by `h_etale x`.
-  choose a ha d algebra_x tower_x h_etale using fun x : PrimeSpectrum B ↦
-    exists_isStandardEtale_mvPolynomial (R := A) (p := x.asIdeal)
-  obtain ⟨s, hs⟩ :
-      ∃ s : Finset (PrimeSpectrum B), ⋃ x ∈ s, (basicOpen (a x) : Set (PrimeSpectrum B)) = ⊤ :=
-    CompactSpace.elim_nhds_subcover _ fun x ↦ isOpen_basicOpen.mem_nhds (ha x)
-  -- Every `B[1/(a x * f)]` is again standard étale over `S`, so it is `(S[X]/E.f)[1/E.g]` for a
-  -- standard étale pair `E`, and `S[X]` is again a polynomial ring over `A`.
-  have h_piece (x : PrimeSpectrum B) (f : B) : P (freeAb (testUnitLocus (a x * f)).toFunctor) := by
-    have h_etale_x : IsStandardEtale (MvPolynomial (Fin (d x)) A) (Away (a x)) := h_etale x
-    obtain ⟨⟨E⟩⟩ :
-        IsStandardEtale (MvPolynomial (Fin (d x)) A) (Away (algebraMap B (Away (a x)) f)) :=
-      .of_isLocalizationAway (algebraMap B (Away (a x)) f)
-    have h_std : P (freeAb (testUnitLocus (AdjoinRoot.mk E.f E.g)).toFunctor) :=
-      h_iff.2 (D.isFiniteLerayHirsch_standard_etale
-        (h_iff.1 (hP.freeAb_of_bijective _ pointMap_ofSelf_bijective h_pt)) _
-        (MvPolynomial.finSuccEquiv A (d x)))
-    -- Both unit loci are represented by localisations, and these are isomorphic over `A`.
-    let iso := CommAlgCat.isoMk ((E.equivRing.trans E.equivAwayAdjoinRoot).restrictScalars A)
-    let e : (testUnitLocus (AdjoinRoot.mk E.f E.g)).toFunctor ⟶
-        (testUnitLocus (a x * f)).toFunctor :=
-      (testUnitLocus.nonempty_iso_away _).some.inv ≫ (ι _).whiskerLeft (reprMap iso.hom) ≫
-        (testUnitLocus.nonempty_iso_away _ _).some.hom
-    exact (hP.iff_of_isIso (freeAb.map e)).1 h_std
-  refine of_cover (⨆ x : s, testUnitLocus (a x)) (fun t φ m hm ↦ ?_) ?_
-  · -- The prime of `B` below `m` misses `a x` for some `x ∈ s`.
-    obtain ⟨x, hx, h_unit⟩ := iUnion₂_eq_univ_iff.1 hs (comap φ.down.hom'.toRingHom ⟨m, hm.isPrime⟩)
-    refine ⟨_, h_unit, fun B' f hf ↦ ?_⟩
-    -- After `f` the point lies in the unit locus of `a x`, one of the pieces of the union.
-    aesop
-  · -- Mayer–Vietoris (`IsClosedClass.freeAb_iSup`): the unit loci of the `a x * f` form a family
-    -- that is closed under intersection, so `P` passes to finite unions.
-    refine hP.freeAb_iSup (range fun y : PrimeSpectrum B × B ↦ testUnitLocus (a y.1 * y.2)) ?_ ?_
-      fun x ↦ ⟨(x, 1), by simp⟩
-    · exact Set.forall_mem_range.2 fun y ↦ h_piece y.1 y.2
-    · rintro _ ⟨⟨x, f⟩, rfl⟩ _ ⟨⟨y, f'⟩, rfl⟩
-      exact ⟨(x, f * a y * f'), by simp only [← testUnitLocus_mul, mul_assoc]⟩
+  exact D.mem_testSpec_of_smooth hP h_iff h_pt of_cover B
 
 /-- Let `A` be a valuation ring of `Ω` (a `ClosurePlace`) with the prime `p` in its maximal ideal.
 Then `A` has rank one: for every nonzero `a ∈ A`, the maximal ideal lies in the radical of `(a)`. -/
@@ -247,6 +278,79 @@ private lemma isBijective_restrict_restrictScalars_iff {A : ClosurePlace} {p : �
     _ ↔ ∀ n, Subsingleton (H (relFreeAb (offClosedFiber X)) (locConstAlong (𝟭 _)) n) :=
       relFreeAb.isCohomEquiv_iff_subsingleton_rel _
 
+/-- The restriction comparison from locally constant `ZMod ℓ`-cohomology on test rings over `A`
+to test rings over `Ω`. -/
+private noncomputable abbrev restrictScalarsComparison (A : ClosurePlace) [InvertsPrime A ℓ] :=
+  Comparison.restrict (TestOver.restrictScalars A Ω) (locConstAlong (A := A) (ℓ := ℓ) (𝟭 _))
+
+/-- The compared theory on test rings over `A` with locally constant `ZMod ℓ`-coefficients and no
+comparison maps; the line formula holds because `A ⊆ Ω` embeds in `ℂ_[ℓ]`. -/
+private noncomputable abbrev emptyComparedTheory (A : ClosurePlace) [InvertsPrime A ℓ] :
+    ComparedTheory (𝟭 (TestOver A)) :=
+  -- The algebra `Ω → ℂ_[ℓ]` and `FaithfulSMul A ℂ_[ℓ]` serve as instances for the line formula.
+  let _ : Algebra Ω ℂ_[ℓ] :=
+    ((algebraMap (PadicAlgCl ℓ) ℂ_[ℓ]).comp Classical.ofNonempty).toAlgebra
+  have _ : FaithfulSMul A ℂ_[ℓ] := A.faithfulSMul
+  have h_line : (Theory.locallyConstant (A := A)).HasLineFormula := hasLineFormula_locallyConstant A
+  ⟨Theory.locallyConstant, Empty, nofun, h_line, h_line⟩
+
+/-- With no comparison maps, `(emptyComparedTheory A).IsFiniteLerayHirsch N` holds if and only if
+`N` has trivial locally constant `ZMod ℓ`-cohomology in every degree. -/
+private lemma isFiniteLerayHirsch_emptyComparedTheory_iff {A : ClosurePlace} [InvertsPrime A ℓ]
+    (N : AbFunctor (TestOver A)) :
+    (∀ n, Subsingleton (H N (locConstAlong (A := A) (ℓ := ℓ) (𝟭 _)) n)) ↔
+      (emptyComparedTheory (ℓ := ℓ) A).IsFiniteLerayHirsch N := by
+  constructor
+  · -- The total cohomology is then trivial, so the empty direct sum maps bijectively onto it.
+    intro _
+    exact ⟨Unique.bijective (B := TotalH N (locConstAlong _)), .of_subsingleton⟩
+  · -- The empty direct sum maps onto the total cohomology, so it and each degree are trivial.
+    rintro ⟨h_bij, -⟩ n
+    have h_total : Subsingleton (TotalH N (locConstAlong (𝟭 _))) := h_bij.surjective.subsingleton
+    exact (DirectSum.of_injective n).subsingleton
+
+/-- On the point `TestOver.ofSelf A`, restricting locally constant `ZMod ℓ`-cohomology from test
+rings over `A` to test rings over `Ω` is bijective: both `A` and `Ω` are domains, so both sides
+are the constants `ZMod ℓ`. -/
+private lemma isBijective_restrict_restrictScalars_ofSelf {A : ClosurePlace} [InvertsPrime A ℓ] :
+    (restrictScalarsComparison (ℓ := ℓ) A).IsBijective
+      (freeAbMap (𝟙 ((restrictScalarsComparison (ℓ := ℓ) A).functor ⋙
+        reprBy (TestOver.ofSelf A)))) := by
+  refine (restrictScalarsComparison (ℓ := ℓ) A).isBijective_of_repr ⟨⟨structureMap⟩⟩
+    (fun c ↦ ((pointMap_ofSelf_bijective _).of_comp_iff' _).1 (pointMap_ofSelf_bijective c)) ?_
+  exact ((bijective_const_of_isDomain (B := .of A)).of_comp_iff _).1
+    (bijective_const_of_isDomain (B := .of Ω))
+
+/-- Let `A` be a `ClosurePlace` over `R` with `A.valuation p < 1` and `ℓ` a unit in `A`. If a
+functor `X : CommAlg R ⥤ Type 1` admits a charting subfunctor (`IsCharting`), then restricting `X`
+from test rings over `A` to test rings over `Ω` induces an isomorphism in locally constant
+`ZMod ℓ`-cohomology. -/
+private lemma isBijective_restrict_restrictScalars_of_isCharting
+    {A : ClosurePlace} [InvertsPrime A ℓ] {p : ℕ} [Fact p.Prime] (hp : A.valuation p < 1)
+    [Algebra R A] {X : CommAlg R ⥤ Type 1}
+    (hX : ∃ V : Subfunctor X, IsCharting V) :
+    (restrictScalarsComparison (ℓ := ℓ) A).IsBijective
+      (𝟙 ((TestOver.restrictScalars A Ω) ⋙ freeAb ((ι _ ⋙ restrictAlg R A) ⋙ X))) := by
+  -- Compare the cohomology of tests over `A` with that of tests over `Ω`. The functors on which
+  -- `restrictScalarsComparison A` is bijective form a class to which
+  -- `ComparedTheory.mem_of_isClosedClass_of_isCharting` applies; it contains the point, hence `X`.
+  have h_iff {F : TestOver A ⥤ Type 1} :
+      (restrictScalarsComparison (ℓ := ℓ) A).IsBijective
+          (𝟙 ((restrictScalarsComparison (ℓ := ℓ) A).functor ⋙ freeAb F)) ↔
+        (emptyComparedTheory (ℓ := ℓ) A).IsFiniteLerayHirsch (relFreeAb (offClosedFiber F)) :=
+    (isBijective_restrict_restrictScalars_iff hp).trans
+      (isFiniteLerayHirsch_emptyComparedTheory_iff _)
+  have h_pt : (restrictScalarsComparison (ℓ := ℓ) A).IsBijective
+      (freeAbMap (𝟙 ((restrictScalarsComparison (ℓ := ℓ) A).functor ⋙
+        reprBy (TestOver.ofSelf A)))) :=
+    isBijective_restrict_restrictScalars_ofSelf
+  have h_cl : IsClosedClass fun N ↦ (restrictScalarsComparison (ℓ := ℓ) A).IsBijective
+      (𝟙 ((restrictScalarsComparison (ℓ := ℓ) A).functor ⋙ N)) :=
+    ((restrictScalarsComparison (ℓ := ℓ) A).devissage (𝟭 _) (𝟙 _)).isClosedClass
+  refine (emptyComparedTheory (ℓ := ℓ) A).mem_of_isClosedClass_of_isCharting h_cl h_iff hX ?_
+  -- `freeAb` maps the identity to the identity.
+  rwa [freeAbMap, freeAb.map_id] at h_pt
+
 /-- Let `ℓ` be prime and `A` a valuation ring of the algebraic closure `Ω` of `ℚ` (a `ClosurePlace`)
 and an `R`-algebra, with a prime `p` in its maximal ideal and `ℓ` a unit. Suppose `Y` is charted
 over `R` (`IsCharted`: its functor of points on `R`-algebras has a subfunctor `V` with
@@ -257,49 +361,11 @@ lemma isTestCohomEquiv_baseChangeTransition [ThePrime ℓ]
     (hℓ : IsUnit (ℓ : A)) [Algebra R A] (Y : Over (Spec R)) [IsCharted Y R] :
     IsTestCohomEquiv ⟨ZMod ℓ⟩ (Y := geomPoints R A Y)
       (baseChangeTransition (pointsToBase Y.hom) (ofHom A.subtype) rfl) := by
-  -- Compare the cohomology of tests over `A` with that of tests over `Ω` (the comparison `κ`). The
-  -- functors on which `κ` is bijective form a class to which
-  -- `ComparedTheory.mem_of_isClosedClass_of_isCharting` applies; it contains the point, hence `Y`.
-  -- Then `isBijective_algToBaseChange` translates back to the base changes of `Y`.
-  -- `h_inverts`, `algebra_Ω` and `h_faithful` serve as instances (for the theory of locally
-  -- constant functions and for the line formula).
+  -- Comparing tests over `A` and over `Ω` on `Y` gives `h_Y`; then `isBijective_algToBaseChange`
+  -- translates back to the base changes of `Y`.
   have h_inverts : InvertsPrime A ℓ := .mk hℓ
-  -- The line formula holds because `A ⊆ Ω` embeds in `ℂ_[ℓ]`.
-  let algebra_Ω : Algebra Ω ℂ_[ℓ] :=
-    ((algebraMap (PadicAlgCl ℓ) ℂ_[ℓ]).comp Classical.ofNonempty).toAlgebra
-  have h_faithful : FaithfulSMul A ℂ_[ℓ] := A.faithfulSMul
-  have h_line : (Theory.locallyConstant (A := A)).HasLineFormula := hasLineFormula_locallyConstant A
-  -- With no comparison maps, `D.IsFiniteLerayHirsch N` says that `N` has no cohomology: the map
-  -- from the empty direct sum to the cohomology is bijective.
-  let D : ComparedTheory (𝟭 (TestOver A)) := ⟨Theory.locallyConstant, Empty, nofun, h_line, h_line⟩
-  have h_acyclic (N : AbFunctor (TestOver A)) :
-      (∀ n, Subsingleton (H N (locConstAlong (𝟭 _)) n)) ↔ D.IsFiniteLerayHirsch N := by
-    constructor
-    · -- The total cohomology is then trivial, so the empty direct sum maps bijectively onto it.
-      intro h_sub
-      exact ⟨Unique.bijective (B := TotalH N (locConstAlong _)), .of_subsingleton⟩
-    · -- The empty direct sum maps onto the total cohomology, so it and each degree are trivial.
-      rintro ⟨h_bij, -⟩ n
-      have h_total : Subsingleton (TotalH N (locConstAlong (𝟭 _))) := h_bij.surjective.subsingleton
-      exact (DirectSum.of_injective n).subsingleton
-  let κ := Comparison.restrict (TestOver.restrictScalars A Ω) (locConstAlong (𝟭 _))
-  have h_iff {X : TestOver A ⥤ Type 1} :
-      κ.IsBijective (𝟙 (κ.functor ⋙ freeAb X)) ↔ D.IsFiniteLerayHirsch
-        (relFreeAb (offClosedFiber X)) :=
-    (isBijective_restrict_restrictScalars_iff hp).trans (h_acyclic _)
-  -- The point: both `A` and `Ω` are domains, so both sides are the constants `ZMod ℓ`.
-  have h_pt : κ.IsBijective (freeAbMap (𝟙 (κ.functor ⋙ reprBy (TestOver.ofSelf A)))) := by
-    refine κ.isBijective_of_repr ⟨⟨structureMap⟩⟩
-      (fun c ↦ ((pointMap_ofSelf_bijective _).of_comp_iff' _).1 (pointMap_ofSelf_bijective c)) ?_
-    exact ((bijective_const_of_isDomain (B := .of A)).of_comp_iff _).1
-      (bijective_const_of_isDomain (B := .of Ω))
-  have h_cl : IsClosedClass fun N ↦ κ.IsBijective (𝟙 (κ.functor ⋙ N)) :=
-    (κ.devissage (𝟭 _) (𝟙 _)).isClosedClass
-  have h_Y : κ.IsBijective (𝟙 (κ.functor ⋙ freeAb
-    ((ι _ ⋙ restrictAlg R A) ⋙ algPointsOf R R Y))) := by
-    refine D.mem_of_isClosedClass_of_isCharting h_cl h_iff IsCharted.exists_isCharting ?_
-    -- `freeAb` maps the identity to the identity.
-    rwa [freeAbMap, freeAb.map_id] at h_pt
+  have h_Y := isBijective_restrict_restrictScalars_of_isCharting (ℓ := ℓ) (X := algPointsOf R R Y)
+    hp IsCharted.exists_isCharting
   -- Both `H(Y_A) → H(Y on tests over A) → H(Y on tests over Ω)` and `H(Y_Ω) → H(Y on tests over Ω)`
   -- are bijective, hence so is `H(Y_A) → H(Y_Ω)`.
   have h_A := isBijective_algToBaseChange A Y (locConstCoeff ⟨ZMod ℓ⟩)

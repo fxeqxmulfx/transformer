@@ -38,7 +38,7 @@ These are auxiliary facts about the data `New.Data`; no external source is cited
 
 namespace New.Data
 
-open Rows Ideal WeilData Valued Parameters Gf stdLevel
+open Rows Ideal Valued Parameters Gf stdLevel
 open scoped NumberField
 
 variable {P : Parameters} (D : Data P)
@@ -48,9 +48,13 @@ variable {P : Parameters} (D : Data P)
 lemma absNorm_piM : absNorm (span {D.piM}) = D.M ^ D.f := by
   simp [span_piM, prod_q_chosenPlace]
 
+section IdeleValuations
+
+variable (w : FinPlace D.E)
+
 /-- At each finite place `w` of `E`, the finite idele `D.chosenIdele` has the same valuation `v` as
 `D.piM`, an integer of `K` of norm `p₀ p₁` viewed in `E`, whose ideal the idele generates. -/
-lemma v_chosenIdele (w : FinPlace D.E) :
+lemma v_chosenIdele :
     v (D.chosenIdele.val w) = v ((algebraMap (𝓞 D.E) (Ô D.E) D.piM).val w) :=
   calc v (D.chosenIdele.val w) = .exp (-multiplicity w.asIdeal (span {D.piM})) :=
         D.valued_chosenIdele w
@@ -63,7 +67,7 @@ At each finite place `w` of `E`, with `v` the valuation of the completion of `E`
 `α ᾱ` of the finite idele `α = WeilData.α` in the Weil data of `E` has the valuation of `a ā M`.
 Here `a = D.ideleA = α / star D.chosenIdele`, and `D.chosenIdele` generates an ideal whose product
 with its conjugate is `(M)`. -/
-lemma v_alpha_mul_star_eq_ideleA_norm_mul_M (w : FinPlace D.E) :
+lemma v_alpha_mul_star_eq_ideleA_norm_mul_M :
     v (((WeilData.α (E := D.E)).val * star (WeilData.α (E := D.E)).val) w) =
       v ((D.ideleA.val * star D.ideleA.val) w) * w.valuation D.E (D.M : D.E) := by
   have h_α : D.ideleA.val * (star D.chosenIdele).val = (WeilData.α (E := D.E)).val := by
@@ -77,6 +81,29 @@ lemma v_alpha_mul_star_eq_ideleA_norm_mul_M (w : FinPlace D.E) :
     simp [← h_piM_mul_star, v_chosenIdele]
   rw [← h_α, ← h_norm]
   simp [mul_assoc, mul_comm, mul_left_comm]
+
+/-- At each finite place `w` of `E = D.E`, the product of the valuations of `j`, `α ᾱ` (from the
+Weil data of `E`), and the generator `δ_E = P.deltaE D.towerExp` of the different of `E` is `1`. -/
+private lemma v_weilData_j_mul_alpha_mul_star_mul_deltaE :
+    w.valuation D.E WeilData.j *
+        v (((WeilData.α (E := D.E)).val * star (WeilData.α (E := D.E)).val) w) *
+        w.valuation D.E (P.deltaE D.towerExp) = 1 := by
+  have h_deltaE : w.valuation D.E (P.deltaE D.towerExp) =
+      .exp (-multiplicity w.asIdeal (differentIdeal ℤ (𝓞 D.E))) := by
+    rw [w.valuation_of_algebraMap, differentIdeal_eq_span_deltaE,
+      w.intValuation_eq_exp_neg_multiplicity
+        (ne_zero_of_differentIdeal_eq_span differentIdeal_eq_span_deltaE)]
+  have h_unit : v ((algebraMap D.E (𝔸f D.E) WeilData.j * (WeilData.α (E := D.E)).val *
+      star (WeilData.α (E := D.E)).val : 𝔸f D.E) w) *
+      w.valuation D.E (P.deltaE D.towerExp) = 1 := by
+    refine (congrArg₂ HMul.hMul (v_weilData_j_mul_alpha_mul_star w) h_deltaE).trans ?_
+    rw [← WithZero.exp_add, add_neg_cancel, WithZero.exp_zero]
+  rw [mul_assoc (algebraMap D.E (𝔸f D.E) WeilData.j)] at h_unit
+  change v (algebraMap D.E (LocField w) WeilData.j *
+      ((WeilData.α (E := D.E)).val * star (WeilData.α (E := D.E)).val) w) * _ = 1 at h_unit
+  rwa [map_mul, v_algebraMap_eq_valuation] at h_unit
+
+end IdeleValuations
 
 /-- Let `D` be admissible data, with field `E = P.E D.towerExp`, level `M = D.M = p₀ p₁` and
 `D.m = 2 ϱ + 2` lifts (`ϱ = D.ϱ`), and let `k ≤ 2 ϱ + 1`, that is `k < D.m`. The grading
@@ -92,17 +119,8 @@ lemma v_gradingY_genericConst_eq_ideleA_mul_star {k : ℕ} {hk : k ≤ 2 * D.ϱ 
       v ((D.ideleA.val * star D.ideleA.val) w) := by
   let j : D.E := WeilData.j
   let α : (𝔸f D.E)ˣ := WeilData.α
-  -- The order of `j α ᾱ` is minus the order of the different, which `δ_E` generates, so
-  -- `j α ᾱ δ_E` is a unit at `w`. As `α ᾱ` has the valuation of `a ā M`, so is `j M δ_E a ā`.
-  have h_deltaE : w.valuation D.E (P.deltaE D.towerExp) =
-      .exp (-multiplicity w.asIdeal (differentIdeal ℤ (𝓞 D.E))) := by
-    rw [w.valuation_of_algebraMap, differentIdeal_eq_span_deltaE,
-      w.intValuation_eq_exp_neg_multiplicity
-        (ne_zero_of_differentIdeal_eq_span differentIdeal_eq_span_deltaE)]
-  have h_unit : v ((algebraMap D.E (𝔸f D.E) j * α.val * star α.val : 𝔸f D.E) w) *
-      w.valuation D.E (P.deltaE D.towerExp) = 1 := by
-    refine (congrArg₂ HMul.hMul (v_weilData_j_mul_alpha_mul_star w) h_deltaE).trans ?_
-    rw [← WithZero.exp_add, add_neg_cancel, WithZero.exp_zero]
+  -- `j α ᾱ δ_E` is a unit at `w`, and `α ᾱ` has the valuation of `a ā M`, so `j M δ_E a ā` is a
+  -- unit at `w`.
   have h_genericConst : v (((D.gradingY k hk).genericConst.val : 𝔸f D.E) w) =
       (w.valuation D.E j * (w.valuation D.E (D.M : D.E) * w.valuation D.E
         (P.deltaE D.towerExp)))⁻¹ := by
@@ -115,7 +133,7 @@ lemma v_gradingY_genericConst_eq_ideleA_mul_star {k : ℕ} {hk : k ≤ 2 * D.ϱ 
         w.valuation D.E (P.deltaE D.towerExp) := by
         rw [D.v_alpha_mul_star_eq_ideleA_norm_mul_M]
         ac_rfl
-    _ = 1 := by simpa [v_algebraMap_eq_valuation, mul_assoc] using h_unit
+    _ = 1 := D.v_weilData_j_mul_alpha_mul_star_mul_deltaE w
 
 /-- Let `k ≤ 2 ϱ + 1`, where `ϱ = D.ϱ`. The grading `D.gradingY k` presents the hermitian space
 `Y_k = D.spaceY k` over `E` as an orthonormal part, with last vector `y`, plus a string of

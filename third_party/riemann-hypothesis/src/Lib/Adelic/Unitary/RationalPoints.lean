@@ -1,5 +1,6 @@
 module
 
+import TauCeti.LinearAlgebra.Matrix.UnitaryGroup.OrthogonalSum
 public import Lib.Adelic.Unitary.ComponentsAndBlockSums
 import Lib.Adelic.Adeles.StrongApproximation
 import Lib.Adelic.Unitary.WeakApproximation
@@ -29,7 +30,7 @@ Notions from other files:
 * `New.Space.sum`, `New.Space.reindex`, `New.Space.move`: the block diagonal sum of two spaces, the
   relabelling of the indices, and the space `(J, x a)` for `a` in G.
 * `New.signedSpace`: the standard space with matrix diag(s), defined when E has a primitive 5040th
-  root of unity (`New.HasPrimitiveRoot5040`).
+  root of unity (`HasEnoughRootsOfUnity E 5040`).
 
 ## Relation to the literature
 
@@ -58,22 +59,10 @@ lemma U.mem_range_sum_left {R : Type*} [CommRing R] [StarRing R] {J : Matrix n n
     (∃ a : U J, sum h (a, 1) = g) ↔
       (g : Matrix (n ⊕ m) (n ⊕ m) R).toCols₂ = fromRows 0 1 := by
   subst h
-  refine ⟨?_, fun h_cols ↦ ?_⟩
-  · rintro ⟨a, rfl⟩
-    simp [sum, ← fromCols_fromRows_eq_fromBlocks]
-  -- For `g = (A 0; C 1)`, an off-diagonal block of `gᴴ J'' g = J''` says `J' C = 0`, so `C = 0`.
-  obtain ⟨A, B, C, D, hg⟩ : ∃ A B C D, g.val.val = fromBlocks A B C D :=
-    ⟨_, _, _, _, (fromBlocks_toBlocks _).symm⟩
-  obtain ⟨rfl, rfl⟩ : B = 0 ∧ D = 1 := by
-    simpa [hg, ← fromCols_fromRows_eq_fromBlocks, fromRows_ext_iff] using h_cols
-  obtain ⟨hA, -, hC⟩ : Aᴴ * J * A + Cᴴ * J' * C = J ∧ Cᴴ * J' = 0 ∧ J' * C = 0 := by
-    simpa [hg, fromBlocks_conjTranspose, fromBlocks_multiply, star_eq_conjTranspose] using
-      mem_unitaryGroupOf_iff.1 g.property
-  obtain rfl : C = 0 := by
-    rw [← nonsing_inv_mul_cancel_left J' C ((isUnit_iff_isUnit_det _).1 hJ'), hC, Matrix.mul_zero]
-  lift A to GL n R using by simpa [hg] using g.val.isUnit
-  exact ⟨⟨A, mem_unitaryGroupOf_iff.2 (by simpa [star_eq_conjTranspose] using hA)⟩,
-      Subtype.ext (Units.ext (by simp [sum, hg]))⟩
+  have h_eq (a : U J) : sum rfl (a, 1) = Matrix.unitaryGroupOf.fromBlocksInl J J' a :=
+    Subtype.ext (Units.ext (by simp [sum]))
+  simpa only [h_eq, MonoidHom.mem_range] using
+    Matrix.unitaryGroupOf.mem_range_fromBlocksInl_iff hJ'.isRegular.left
 
 /-- Let `J''` be the block diagonal sum of `J` and `J'` with `J` invertible. An element `g` of the
 unitary group `U J''` is `diag(1, a)` with `a` in `U J'` if and only if its first block of columns
@@ -84,19 +73,10 @@ lemma U.mem_range_sum_right {R : Type*} [CommRing R] [StarRing R] {J : Matrix n 
     (∃ a : U J', sum h (1, a) = g) ↔
       (g : Matrix (n ⊕ m) (n ⊕ m) R).toCols₁ = fromRows 1 0 := by
   subst h
-  refine ⟨?_, fun h_cols ↦ ?_⟩
-  · rintro ⟨a, rfl⟩
-    simp [sum, ← fromCols_fromRows_eq_fromBlocks]
-  -- Exchange the summands and apply the left-block characterization.
-  let swap := reindex (Equiv.sumComm n m) (fromBlocks_submatrix_sum_swap_sum_swap J 0 0 J')
-  have hc : ((swap g).val.val).toCols₂ = fromRows 0 1 := by
-    ext i j
-    cases i with
-    | inl i => exact congrFun (congrFun h_cols (.inr i)) j
-    | inr i => exact congrFun (congrFun h_cols (.inl i)) j
-  obtain ⟨a, ha⟩ := (mem_range_sum_left (g := swap g) rfl hJ).2 hc
-  refine ⟨a, swap.injective (Eq.trans ?_ ha)⟩
-  exact Subtype.ext (Units.ext (fromBlocks_submatrix_sum_swap_sum_swap _ _ _ _))
+  have h_eq (a : U J') : sum rfl (1, a) = Matrix.unitaryGroupOf.fromBlocksInr J J' a :=
+    Subtype.ext (Units.ext (by simp [sum]))
+  simpa only [h_eq, MonoidHom.mem_range] using
+    Matrix.unitaryGroupOf.mem_range_fromBlocksInr_iff hJ.isRegular.left
 
 /-- The block diagonal embedding of the product of the adelic unitary groups for signs `s` and `t`
 into the one for the concatenated signs is a closed embedding. -/
@@ -146,20 +126,9 @@ embedding `toAdele` of `E` in its adeles. -/
 @[local simp]
 lemma mem_Gamma_iff_range {g : G E s} :
     g ∈ V.Γ ↔ ∀ i j : n, (V.x * g.adeleMatrix * V.x⁻¹) i j ∈ toAdele.range := by
-  refine ⟨?_, fun h_rat ↦ ?_⟩
-  · rintro ⟨γ, rfl⟩ i j
-    have h_conj : V.x * (V.ratEmbed γ).adeleMatrix * V.x⁻¹ = γ.val.val.map toAdele := by
-      simp [adeleMatrix_ratEmbed, mul_assoc]
-    exact ⟨γ.val.val i j, by rw [h_conj, map_apply]⟩
-  -- The entries give a rational matrix, which is unitary for `V.J` because `toAdele` is
-  -- injective (`U.mem_range_map`).
-  choose M hM using show ∀ i j : n, ∃ a : E,
-    toAdele a = (V.x * g.adeleMatrix * V.x⁻¹) i j from h_rat
-  have h_coords : (V.toRatCoords g).val.val = V.x * g.adeleMatrix * V.x⁻¹ := rfl
-  have hM_map : (of M).map toAdele = (V.toRatCoords g).val.val := by
-    rwa [h_coords, ← Matrix.ext_iff]
-  obtain ⟨γ, -, hγ⟩ :=
-    U.mem_range_map (by simp) (toAdele (E := E)).injective V.isUnit_J rfl hM_map
+  refine ⟨fun hg ↦ mem_ratMatrices.1 (ratCoordMatrix_mem_ratMatrices hg), fun h_rat ↦ ?_⟩
+  obtain ⟨γ, hγ⟩ := U.exists_map_eq_of_entries (by simp) (toAdele (E := E)).injective
+    V.isUnit_J rfl (V.toRatCoords g) h_rat
   exact ⟨γ, V.toRatCoords.symm_apply_eq.2 hγ⟩
 
 /-- Witt's theorem. Let `J` be the matrix of `V`, and let `X` and `Y` be left invertible `n × m`
@@ -183,7 +152,7 @@ lemma stdForm_vecAtPoint (y z : n → E) :
       toAdele (star y ⬝ᵥ V.J *ᵥ z) := by
   have h_star : star (toAdele ∘ y) = toAdele ∘ star y := funext fun i ↦ by simp
   calc _ = star (toAdele ∘ y) ⬝ᵥ V.J.map toAdele *ᵥ (toAdele ∘ z) := by
-        simp [star_mulVec_dotProduct, vecAtPoint, map_J, mul_assoc]
+        simp [Matrix.star_mulVec_dotProduct, vecAtPoint, map_J, mul_assoc]
     _ = _ := by rw [h_star]; simp [RingHom.map_dotProduct, RingHom.map_mulVec, Function.comp_def]
 
 /-- A rational vector is determined by its coordinates at the point of the space. -/
@@ -219,7 +188,7 @@ lemma sum_mem_Gamma {g : G E s × G E t} : G.sum g ∈ (V.sum W).Γ ↔ g.1 ∈ 
 carries the signs `s` to `t`. If the space `V` has the same point as the standard space
 `New.signedSpace E s` of matrix `diag(s)`, then relabelling `V` along `e` gives the standard space
 `New.signedSpace E t`. -/
-lemma signedSpace_eq_reindex [HasPrimitiveRoot5040 E] {e : n ≃ m} {h : s ∘ e.symm = t}
+lemma signedSpace_eq_reindex [HasEnoughRootsOfUnity E 5040] {e : n ≃ m} {h : s ∘ e.symm = t}
     (hV : V.x = (signedSpace E s).x) : signedSpace E t = V.reindex e h := by
   -- A space is determined by its point (`ext`), and the two points have the same entries.
   subst h

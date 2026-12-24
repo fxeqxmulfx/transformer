@@ -1,12 +1,7 @@
 module
 
-import Mathlib.Algebra.Azumaya.Basic
+import Mathlib.Data.Set.Card.Arithmetic
 import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
-import Mathlib.RingTheory.PicardGroup
-import Mathlib.Topology.Connected.Separation
-import Mathlib.Topology.MetricSpace.Ultra.TotallySeparated
 public import New.Congruences.GaloisRepresentations.SelmerHypotheses
 public import Lib.ClassField.Global.CMSplittingCharacters
 public import New.Determinant.Twist.FitTwists
@@ -108,7 +103,7 @@ theorem isLiftSetting_descentPair (j : D.LiftIndex)
   have h_good (i : Fin 2) :
       (∀ w : D.ChosenPlace i, IsAllowedPolynomial (P.q₂ D.towerExp) (card D.RowIndex) (c ⟨i, w⟩)) ∧
       ∃ w : D.ChosenPlace i, IsPrimitivePolynomial (card D.RowIndex) (c ⟨i, w⟩) :=
-    mem_goodTuples.1 (mem_piFinset.1 (mem_map_equiv.1 hc) i)
+    mem_goodTuples.1 (D.mem_goodTupleFamilies.1 hc i)
   refine
     { toLevelPlaces_eq := rfl
       exists_tamePart_eq_chiMLocal_zpow_mul := ⟨j, j.property, rfl⟩
@@ -246,44 +241,44 @@ primes `p₀`, `p₁` of `D`) has at most `4 * D.f` elements, where `D.f` is the
 places of `E`. -/
 lemma card_le_of_subset_placesAboveM {T : Finset (FinPlace D.E)} (hT : ↑T ⊆ placesAboveM D) :
     #T ≤ 4 * D.f := by
-  -- A place above `p_i` is chosen or the conjugate of a chosen one, and `f` places above each
-  -- `p_i` are chosen. The `Fin 2` part of `x` says whether to conjugate.
-  let place (x : Fin 2 × Sigma D.ChosenPlace) : FinPlace D.E := star^[x.1] x.2.snd.val
-  have surj : Set.SurjOn place (SetLike.coe univ) T := fun v hv ↦ by
-    obtain ⟨i, hi⟩ : ∃ i : Fin 2, (D.levelPrime i : NumberField.RingOfIntegers D.E) ∈ v.asIdeal :=
-      hT hv
-    by_cases hG : D.IsChosen v
-    · exact ⟨⟨0, i, v, hG, hi⟩, by simp [place]⟩
-    · exact ⟨⟨1, i, star v, (D.isChosen_star_iff hi).2 hG, by simpa⟩, by simp [place]⟩
-  have card_chosen (i : Fin 2) : Fintype.card (D.ChosenPlace i) = D.f := by
-    simpa using D.card_chosenPlace i
-  have h_le : #T ≤ #(univ : Finset (Fin 2 × Sigma D.ChosenPlace)) :=
-    card_le_card_of_surjOn place surj
-  simpa [card_chosen, ← mul_assoc, ← two_mul] using h_le
+  -- Each of the two primes has at most [E : ℚ] places above it.
+  have hsub : ↑T ⊆ ⋃ i, placesDividing D.E (D.levelPrime i) :=
+    fun v hv ↦ Set.mem_iUnion.mpr (hT hv)
+  rw [← Set.ncard_coe_finset]
+  refine (Set.ncard_le_ncard hsub).trans ((Set.ncard_iUnion_le_of_fintype _).trans ?_)
+  have h (i : Fin 2) : (placesDividing D.E (D.levelPrime i)).ncard ≤ Module.finrank ℚ D.E := by
+    have : ThePrime (D.levelPrime i) := ⟨⟩
+    exact ncard_placesDividing_le_finrank _ _
+  simpa [finrank_eq_two_mul_card_infinitePlace, ← mul_assoc] using
+    Finset.sum_le_sum (s := univ) (fun i _ ↦ h i)
 
 /-- Let `p₀ = D.levelPrime 0` and `p₁ = D.levelPrime 1` be the two primes of the data `D`, and `ℓ`
 a prime. Some finite place `w` of `D.E` is chosen (`New.Data.IsChosen`: it divides the integer
 `D.piM`), lies above `p₀` or `p₁` (`placesAboveM D`) but not above `ℓ`, and has a residue field of
 order `w.q` equal to `p₀` or `p₁`. -/
-lemma exists_chosen_notMem_placesDividing {P : Parameters} (D : Data P) (ℓ : ℕ) [ThePrime ℓ] :
+lemma exists_chosen_notMem_placesDividing :
     ∃ (w : FinPlace D.E) (i : Fin 2),
       D.IsChosen w ∧ w ∈ placesAboveM D \ placesDividing D.E ℓ ∧ w.q = D.levelPrime i := by
   -- Take a chosen place above a prime `D.levelPrime i` other than `ℓ`.
   obtain ⟨i, hi⟩ : ∃ i : Fin 2, D.levelPrime i ≠ ℓ := D.levelPrime_injective.exists_ne ℓ
   obtain ⟨w, hw, hwi⟩ : D.ChosenPlace i := D.chosenEquiv i 1
   -- A place above both primes would have a residue field of two characteristics.
-  have h_off : w ∉ placesDividing D.E ℓ :=
-    fun hℓ ↦ hi ((w.natCast_prime_mem_iff_eq hwi).mp hℓ)
+  have h_off : w ∉ placesDividing D.E ℓ := w.natCast_prime_notMem_of_ne hwi hi
   exact ⟨w, i, hw, ⟨⟨i, hwi⟩, h_off⟩, D.q_eq_levelPrime hwi⟩
 
 variable {D ℓ} {R : AbsGal D →* GL n (PadicAlgCl ℓ)} {u : AbsGal D →* Matrix n n O}
 
 /-! ### Lattices in a representation -/
 
+namespace IsLatticeIn
+
+variable (h : IsLatticeIn R u)
+include h
+
 /-- If u is a lattice in R over O (`New.Selmer.IsLatticeIn`: R is conjugate to the image of u over
 ℚ̄_ℓ), some injective O-algebra map F from matrices over O to matrices over ℚ̄_ℓ sends u(g) to R(g)
 and preserves determinants and traces. -/
-lemma IsLatticeIn.exists_algHom (h : IsLatticeIn R u) :
+lemma exists_algHom :
     ∃ F : Matrix n n O →ₐ[O] Matrix n n (PadicAlgCl ℓ),
       -- (a) `F` is injective and carries `u` to `R`
       Function.Injective F ∧
@@ -296,27 +291,28 @@ lemma IsLatticeIn.exists_algHom (h : IsLatticeIn R u) :
     (MulAction.injective Q).comp (map_injective Subtype.coe_injective),
     fun g ↦ (eq_inv_smul_iff (g := Q)).1 (hQ g).symm, fun A ↦ ?_⟩
   let q : GL n (PadicAlgCl ℓ) := ConjAct.ofConjAct Q
-  change (q.val * A.map O.val.val * q⁻¹.val).det = _ ∧ (q.val * A.map O.val.val * q⁻¹.val).trace = _
-  rw [det_units_conj, trace_units_conj]
-  simp [trace, det_apply]
+  exact ⟨(det_units_conj q _).trans (O.val.val.map_det A).symm,
+    (trace_units_conj q _).trans (AddMonoidHom.map_trace O.val.val A).symm⟩
 
 /-- A lattice in a continuous representation is continuous. -/
-lemma IsLatticeIn.continuous (h : IsLatticeIn R u) (hR : Continuous R) : Continuous u := by
+lemma continuous (hR : Continuous R) : Continuous u := by
   -- After the embedding of the entries, `u` is a fixed conjugate of `R`.
   obtain ⟨Q, hQ⟩ := h
   exact IsInducing.subtypeVal.matrix_map.continuous_iff.2 (.congr (by fun_prop) hQ)
 
 /-- A lattice in `R` is trivial wherever `R` is trivial. -/
-lemma IsLatticeIn.eq_one (h : IsLatticeIn R u) {g : AbsGal D} (hg : R g = 1) : u g = 1 := by
+lemma eq_one {g : AbsGal D} (hg : R g = 1) : u g = 1 := by
   obtain ⟨F, hF_inj, hF_u, -⟩ := h.exists_algHom
   exact hF_inj (by simp [hF_u, hg])
 
 /-- If `u` is a lattice in `R` (`IsLatticeIn R u`), then for every `g` in `AbsGal D` the trace of
 `u g`, read in `ℚ̄_ℓ`, equals the trace of `R g`. -/
-lemma IsLatticeIn.trace_eq (h : IsLatticeIn R u) (g : AbsGal D) :
+lemma trace_eq (g : AbsGal D) :
     (u g).trace.val = (R g).val.trace := by
   obtain ⟨F, -, hF_u, hF_inv⟩ := h.exists_algHom
   rw [← hF_u, (hF_inv _).2]
+
+end IsLatticeIn
 
 end CrudeBounds
 
@@ -328,11 +324,13 @@ section ConjugateSelfDual
 
 open Matrix Polynomial Filter Fintype New.GaloisRep
 
+namespace New.Selmer
+
 /-- Let a nonzero `f` in rank `k + 1` be spherical at the split place `w` with Hecke polynomial
 `Q w` and at `star w` with Hecke polynomial `Q (star w)` (`New.HasHeckePolyAt`). Then the constant
 coefficient of `Q w` times the `k`-th coefficient of `Q (star w)` is `q ^ k` times the linear
 coefficient of `Q w`, where `q` is the order of the residue field at `w`. -/
-lemma New.Selmer.coeff_zero_mul_coeff_star {P : Parameters} {D : Data P} {n M : Type} [Fintype n]
+lemma coeff_zero_mul_coeff_star {P : Parameters} {D : Data P} {n M : Type} [Fintype n]
     [DecidableEq n] {f : Gf D.E n → M → ℂ} (hf : f ≠ 0) {Q : FinPlace D.E → ℂ[X]} {k : ℕ}
     (h_card : card n = k + 1) {w : FinPlace D.E}
     (hQw : ∃ hw : star w ≠ w, HasHeckePolyAt f w hw (Q w))
@@ -361,12 +359,55 @@ lemma New.Selmer.coeff_zero_mul_coeff_star {P : Parameters} {D : Data P} {n M : 
   rw [h_zero, h_first, h_star, ← h_one]
   ring
 
+/-- If `r` is attached to the system `Q` of Hecke polynomials, then `r`, read in the Galois group
+through `conjGal`, is attached to the system `w ↦ Q (star w)`. -/
+private lemma attached_comp_conjGal {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {P : Parameters}
+    {D : Data P} {n : Type} [Fintype n] [DecidableEq n] {Q : FinPlace D.E → ℂ[X]}
+    {r : GalRep ℓ D.E n} (hr : Attached Q r) :
+    Attached (fun w : FinPlace D.E ↦ Q (star w)) r conjGal := by
+  -- `conjGal` is a homeomorphism that carries Frobenius elements at `w` to Frobenius elements at
+  -- `star w`.
+  have h_open : Topology.IsOpenEmbedding (conjGal (E := D.E)) :=
+    (Homeomorph.mk ⟨_, _, conjGal_conjGal, conjGal_conjGal⟩).isOpenEmbedding
+  refine ⟨hr.continuous, hr.isTraceNondeg, h_open.isOpenMap, fun η hη ↦ ?_⟩
+  refine (eventually_mostFrobenii_of_isOpenEmbedding h_open star
+    (hr.eventually_norm_coeff_le hη)).mono fun y hy x hx ↦ ?_
+  -- If `conjGal x` is Frobenius at `y.place`, then `x` is Frobenius at `star y.place`.
+  let y' : FrobeniusDatum D.E :=
+    ⟨star y.place, conjPlace y.valuationSubring, x, by simp [y.prime_q],
+      y.isPlaceOver.conjPlace_star, by simpa [← hx] using y.isFrob_inv.conjPlace_conjGal⟩
+  exact hy y' (by simp [y']) hx x rfl
+
+/-- For invertible matrices `A, B : GL n K` over a field `K` of rank `card n = k + 1` and a
+scalar `c : K`, the characteristic-polynomial coefficient identity
+`A.charpoly.coeff 0 * B.charpoly.coeff k = c * A.charpoly.coeff 1` implies
+`B.trace = c * A⁻¹.trace`. -/
+private lemma trace_eq_mul_trace_inv_of_charpoly_coeff {K n : Type*} [Field K] [Fintype n]
+    [DecidableEq n] {k : ℕ} (h_card : card n = k + 1) {A B : GL n K} {c : K}
+    (h : A.val.charpoly.coeff 0 * B.val.charpoly.coeff k = c * A.val.charpoly.coeff 1) :
+    B.val.trace = c * A⁻¹.val.trace := by
+  -- Up to sign these coefficients are `det A`, the trace of `B`, and `det A` times the trace of
+  -- `A⁻¹`; the determinant cancels.
+  have h_inv : A.val.charpoly = (-1) ^ card n * C A.val.det * A.val⁻¹.charpolyRev := by
+    simpa using A⁻¹.val.charpoly_inv
+  have h_zero : A.val.charpoly.coeff 0 = (-1) ^ (k + 1) * A.val.det := by
+    simp [h_inv, h_card, coeff_zero_eq_eval_zero]
+  have h_star : B.val.charpoly.coeff k = -B.val.trace := by
+    simp [trace_eq_neg_charpoly_nextCoeff, nextCoeff, h_card]
+  have h_first : A.val.charpoly.coeff 1 = (-1) ^ (k + 1) * A.val.det * -A⁻¹.val.trace := by
+    rw [h_inv, h_card, ← C_1, ← C_neg, ← C_pow, ← C_mul, coeff_C_mul]
+    simp
+  rw [h_zero, h_star, h_first] at h
+  refine mul_left_cancel₀ (a := (-1) ^ (k + 1) * A.val.det)
+    (by simp [GeneralLinearGroup.det_ne_zero]) ?_
+  linear_combination -h
+
 /-- Let f be an eigenform in rank n for the system Q of Hecke polynomials (`New.IsEigenform`), and
 let r be an ℓ-adic Galois representation attached to Q. Then r satisfies
 `New.Selmer.IsConjSelfDual`: it is continuous, has non-degenerate trace form, and is conjugate
 self-dual on traces, tr r(cgc) = cyc(g)^{1−n} tr r(g⁻¹) for all g, with c complex conjugation and
 cyc the cyclotomic character. -/
-lemma New.Selmer.isConjSelfDual_of_attached {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {P : Parameters}
+lemma isConjSelfDual_of_attached {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {P : Parameters}
     {D : Data P} {n M : Type} [Fintype n] [DecidableEq n] {f : Gf D.E n → M → ℂ}
     {Q : FinPlace D.E → ℂ[X]} {r : GalRep ℓ D.E n} (h_eigen : IsEigenform f Q)
     (hr : Attached Q r) : IsConjSelfDual (card n) r := by
@@ -376,19 +417,6 @@ lemma New.Selmer.isConjSelfDual_of_attached {ℓ : ℕ} [ThePrime ℓ] [PadicIso
   rcases h_card : card n with _ | k
   · -- In rank `0` both traces vanish.
     simp_all [card_eq_zero_iff]
-  -- `conjGal` is a homeomorphism that carries Frobenius elements at `w` to Frobenius elements at
-  -- `star w`, so `r`, read through `conjGal`, is attached to the system `w ↦ Q (star w)`.
-  have h_open : Topology.IsOpenEmbedding (conjGal (E := D.E)) :=
-    (Homeomorph.mk ⟨_, _, conjGal_conjGal, conjGal_conjGal⟩).isOpenEmbedding
-  have h_conj : Attached (fun w : FinPlace D.E ↦ Q (star w)) r conjGal := by
-    refine ⟨hr.continuous, hr.isTraceNondeg, h_open.isOpenMap, fun η hη ↦ ?_⟩
-    refine (eventually_mostFrobenii_of_isOpenEmbedding h_open star
-      (hr.eventually_norm_coeff_le hη)).mono fun y hy x hx ↦ ?_
-    -- If `conjGal x` is Frobenius at `y.place`, then `x` is Frobenius at `star y.place`.
-    let y' : FrobeniusDatum D.E :=
-      ⟨star y.place, conjPlace y.valuationSubring, x, by simp [y.prime_q],
-        y.isPlaceOver.conjPlace_star, by simpa [← hx] using y.isFrob_inv.conjPlace_conjGal⟩
-    exact hy y' (by simp [y']) hx x rfl
   -- For most Frobenius elements `w` is prime to `ℓ`, so `cyclotomicInv` takes the value `w.q`, and
   -- `coeff_zero_mul_coeff_star` applies.
   have h_ev : ∀ᶠ y in mostFrobenii D.E, ιℓ ((Q y.place).coeff 0) * ιℓ ((Q (star y.place)).coeff k) =
@@ -404,30 +432,16 @@ lemma New.Selmer.isConjSelfDual_of_attached {ℓ : ℕ} [ThePrime ℓ] [PadicIso
   -- polynomials.
   have h_lim : (r g).val.charpoly.coeff 0 * (r (conjGal g)).val.charpoly.coeff k =
       cyclotomicInv ℓ D.E (PadicAlgCl ℓ) g ^ k * (r g).val.charpoly.coeff 1 := by
-    have h_left := h_conj.tendsto_charpoly_coeff (conjGal g) k
+    have h_left := (attached_comp_conjGal hr).tendsto_charpoly_coeff (conjGal g) k
     rw [conjGal_conjGal] at h_left
     exact tendsto_nhds_unique_of_eventuallyEq ((hr.tendsto_charpoly_coeff g 0).mul h_left)
       ((tendsto_mostFrobeniiAt fun x : Gal(Ω/D.E) ↦ cyclotomicInv ℓ D.E (PadicAlgCl ℓ) x ^ k).mul
         (hr.tendsto_charpoly_coeff g 1))
       (h_ev.filter_mono inf_le_left)
-  -- Up to sign these coefficients are `det (r g)`, the trace of `r (conjGal g)`, and `det (r g)`
-  -- times the trace of `r g⁻¹`; the determinant cancels.
-  have h_inv : (r g).val.charpoly =
-      (-1) ^ card n * C (r g).val.det * (r g).val⁻¹.charpolyRev := by
-    simpa using (r g⁻¹).val.charpoly_inv
-  have h_zero : (r g).val.charpoly.coeff 0 = (-1) ^ (k + 1) * (r g).val.det := by
-    simp [h_inv, h_card, coeff_zero_eq_eval_zero]
-  have h_star : (r (conjGal g)).val.charpoly.coeff k = -(r (conjGal g)).val.trace := by
-    simp [trace_eq_neg_charpoly_nextCoeff, nextCoeff, h_card]
-  have h_first : (r g).val.charpoly.coeff 1 =
-      (-1) ^ (k + 1) * (r g).val.det * -(r g⁻¹).val.trace := by
-    rw [h_inv, h_card, ← C_1, ← C_neg, ← C_pow, ← C_mul, coeff_C_mul]
-    simp
-  rw [h_zero, h_star, h_first] at h_lim
-  refine mul_left_cancel₀ (a := (-1) ^ (k + 1) * (r g).val.det)
-    (by simp [GeneralLinearGroup.det_ne_zero]) ?_
   rw [add_tsub_cancel_right]
-  linear_combination -h_lim
+  simpa only [map_inv] using trace_eq_mul_trace_inv_of_charpoly_coeff h_card h_lim
+
+end New.Selmer
 
 end ConjugateSelfDual
 
@@ -446,10 +460,9 @@ namespace New.Selmer
 
 open NumberField IsCMField InfinitePlace Matrix Submodule Polynomial Fintype GaloisRep Period
 
-variable {ℓ : ℕ} [ThePrime ℓ] [PadicIso ℓ] {P : Parameters} {D : Data P}
+variable {ℓ : ℕ} [ThePrime ℓ] {P : Parameters} {D : Data P}
   {r n m : Type} [Fintype r] [DecidableEq r] [Fintype n] [Fintype m] [DecidableEq m]
 
-omit [PadicIso ℓ] in
 /-- If the trace form on the image of `R` is non-degenerate, so is that on the image of its dual
 `R'`, `g ↦ (R g⁻¹)ᵀ`. -/
 lemma isTraceNondeg_transpose_inv {R R' : GalRep ℓ D.E m} (h_nondeg : IsTraceNondeg R)
@@ -473,6 +486,72 @@ lemma count_jumps_comp_star (κ : Weight D.E) (k : ℕ) (σ : D.E →+* ℂ) (u 
   congr! 2
   grind [Φ_mk_eq_or_star_eq, mk_conjugate_eq, Multiset.mem_range]
 
+/-- The dual of `R`, `g ↦ (R g⁻¹)ᵀ`, twisted by the inverse `(k - 1)`-st power of the cyclotomic
+character. -/
+private def twistedDual (R : GalRep ℓ D.E m) (k : ℕ) : GalRep ℓ D.E m :=
+  twistByChar (cyclotomicCharIn _ Ω ℓ ^ k.pred)⁻¹
+    (.mk' (fun g ↦ transposeGL (R g⁻¹)) (by simp [Units.ext_iff]))
+
+private lemma twistedDual_apply (R : GalRep ℓ D.E m) (k : ℕ) (g : AbsGal D) :
+    twistedDual R k g =
+      (cyclotomicCharIn (PadicAlgCl ℓ) Ω ℓ g ^ k.pred)⁻¹ • transposeGL (R g⁻¹) := rfl
+
+/-- For a conjugate self-dual representation `R` with twist `1 - k`, the twisted dual
+`twistedDual R k` and the conjugate `R ∘ conjGal` both have non-degenerate trace forms and equal
+traces, so they are conjugate by an invertible matrix. -/
+private lemma exists_conj_twistedDual {R : GalRep ℓ D.E m} {k : ℕ}
+    (h_dual : IsConjSelfDual k R) :
+    ∃ Pm : GL m (PadicAlgCl ℓ), ∀ g : AbsGal D,
+      (twistedDual R k g).val * Pm = Pm * (R (conjGal g)).val := by
+  have h_nondeg : IsTraceNondeg (twistedDual R k) :=
+    (isTraceNondeg_transpose_inv h_dual.nondeg fun _ ↦ rfl).twist _
+  have h_normal : IsTraceNondeg (R.comp conjGal) :=
+    h_dual.nondeg.comp conjGal ⟨fun _ _ _ ↦ ⟨_, conjGal_conjGal _⟩⟩
+  exact h_nondeg.exists_conj_of_trace_eq _ (AlgHom.id (PadicAlgCl ℓ) (Matrix m m (PadicAlgCl ℓ)))
+    h_normal.hasSemiprimeSpan
+    (by simp [twistedDual_apply, h_dual.trace_conj, Units.smul_def, cyclotomicInv])
+
+/-- Above `ℓ`, the dot product pairs `twistedDual R k` and `R` on the decomposition group into
+the `(-k.pred)`-th power of the cyclotomic character. -/
+private lemma dotProduct_twistedDual {R : GalRep ℓ D.E m} {k : ℕ} {B : ClosurePlace}
+    [H : PadicPlaceEmbedding D.E B ℓ] (g : decompGroup Gal(Ω/D.E) B)
+    (x y : m → PadicAlgCl ℓ) :
+    dotProductEquiv (PadicAlgCl ℓ) m (decompRep (twistedDual R k) B g x) (decompRep R B g y) =
+      (χ g ^ (-k.pred : ℤ)).val • dotProductEquiv (PadicAlgCl ℓ) m x y := by
+  simp [twistedDual_apply, H.cyclotomicGp_eq_cyclotomicChar, mulVec_transpose,
+    ← dotProduct_mulVec, @Algebra.smul_def ℤ_[ℓ], Units.smul_def]
+
+/-- If `R` is of finite type at a place `B`, then its twisted dual `twistedDual R k` is also of
+finite type at `B`, and any polynomial killing an inertial `s` in `R` at `B` kills `s⁻¹` in
+`twistedDual R k`. Above `ℓ` this follows from `dotProduct_twistedDual`; away from `ℓ` the
+cyclotomic character is trivial on inertia. -/
+private lemma isFiniteTypeAt_and_polyKillsAt_twistedDual {R : GalRep ℓ D.E m} {k : ℕ}
+    {B : ClosurePlace} (h_fin : IsFiniteTypeAt R B) :
+    IsFiniteTypeAt (twistedDual R k) B ∧
+    ∀ s ∈ inertiaGroup Gal(Ω/D.E) B, ∀ Q : (PadicAlgCl ℓ)[X],
+      PolyKillsAt R B s Q → PolyKillsAt (twistedDual R k) B s⁻¹ Q := by
+  have h_adm (H : PadicPlaceEmbedding D.E B ℓ) :
+      IsPotentiallyCrystalline (decompRep (twistedDual R k) B) ∧
+        ∀ {s Q}, IsWeilPair (H.toGp s) 0 → IsKilledBy (decompRep R B) s 0 Q →
+          IsKilledBy (decompRep (twistedDual R k) B) s⁻¹ 0 Q :=
+    h_fin.2.of_pairing le_rfl _ (dotProductEquiv (PadicAlgCl ℓ) m) dotProduct_twistedDual
+  refine ⟨⟨fun hℓ ↦ ?_, @fun H ↦ (h_adm H).1⟩,
+    fun s hs Q h ↦ ⟨fun hℓ ↦ ?_, @fun H _ n hn ↦ ?_⟩⟩
+  · -- Away from `ℓ` the cyclotomic character is trivial on inertia.
+    filter_upwards [h_fin.1 hℓ] with s h_triv hs
+    simp [twistedDual_apply, h_triv hs, cyclotomicChar_eq_one_of_mem_inertiaGroup ℓ hs hℓ,
+      Units.ext_iff]
+  · -- Away from `ℓ`, `twistedDual R k s⁻¹` is the transpose of `R s` for `s` in inertia.
+    have h_transpose := congrArg transpose (h.1 hℓ)
+    simpa [twistedDual_apply, cyclotomicChar_eq_one_of_mem_inertiaGroup ℓ hs hℓ, aeval_eq_sum_range,
+      transpose_sum, Units.smul_def] using h_transpose
+  · -- An inertial element has Weil degree `0`, so `n = 0`.
+    cases (ℓ.pow_right_inj Fact.out).1
+      (hn.eq_pow_of_isFrob (H.isWeilPair_zero_iff.2 (inv_mem hs)))
+    apply (h_adm H).2 hn.inv (@h.2 H _ _ hn.inv)
+
+variable [PadicIso ℓ]
+
 /-- Let `R` be conjugate dual with twist `1 - k` and of finite type at the conjugate `conjPlace A`
 of the place `A`. Then (a) `R` is of finite type at `A`; (b) if `R` has the jumps of a weight `κ` in
 rank `k` at the conjugate place, it has them at `A`; (c) a polynomial that kills an inertial `s` at
@@ -489,66 +568,34 @@ theorem isFiniteTypeAt_and_hasJumpsAt_of_conjPlace {R : GalRep ℓ D.E m} {k : �
     -- (c)
     ∀ s ∈ inertiaGroup Gal(Ω/D.E) (conjPlace A), ∀ Q : (PadicAlgCl ℓ)[X],
       PolyKillsAt R (conjPlace A) s Q → PolyKillsAt R A (conjGal s⁻¹) Q := by
-  -- `R ∘ conjGal` is conjugate to the twisted dual `r'` of `R`, as both have a nondegenerate trace
-  -- form and their traces agree. So it suffices to pass each local clause at the conjugate place
-  -- from `R` to `r'`; above `ℓ` this uses the dot product, which pairs `r'` and `R` into a power
-  -- of the cyclotomic character.
-  let Rdual : GalRep ℓ D.E m := .mk' (fun g ↦ transposeGL (R g⁻¹)) (by simp [Units.ext_iff])
-  let r' := twistByChar (cyclotomicCharIn _ Ω ℓ ^ k.pred)⁻¹ Rdual
-  have h_nondeg : IsTraceNondeg r' :=
-    (isTraceNondeg_transpose_inv (R' := Rdual) h_dual.nondeg fun g : AbsGal D ↦ rfl).twist _
-  have h_normal : IsTraceNondeg (R.comp conjGal) :=
-    h_dual.nondeg.comp conjGal ⟨fun _ _ _ ↦ ⟨_, conjGal_conjGal _⟩⟩
-  obtain ⟨Pm, hPm⟩ : ∃ Pm : GL m (PadicAlgCl ℓ), ∀ g, (r' g).val * Pm = Pm * (R (conjGal g)).val :=
-    h_nondeg.exists_conj_of_trace_eq _ (AlgHom.id (PadicAlgCl ℓ) (Matrix m m (PadicAlgCl ℓ)))
-      h_normal.hasSemiprimeSpan
-      (by simp [r', Rdual, h_dual.trace_conj, Units.smul_def, cyclotomicInv])
-  -- The local clauses pass from `r'` at the conjugate place to `R` at `A`.
+  -- Pass the local clauses at `conjPlace A` from `R` to `twistedDual R k`, then transport them
+  -- along the conjugation `twistedDual R k ≃ R ∘ conjGal` to `R` at `A`.
+  obtain ⟨Pm, hPm⟩ := exists_conj_twistedDual h_dual
   obtain ⟨fin_of, jump_of, poly_of⟩ :
-      (IsFiniteTypeAt r' (conjPlace A) → IsFiniteTypeAt R A) ∧
+      (IsFiniteTypeAt (twistedDual R k) (conjPlace A) → IsFiniteTypeAt R A) ∧
       (Pm.val * Pm.inv = 1 → ∀ {rel : ℕ → ℕ → Prop} {J : (D.E →+* ℂ) → Multiset ℤ},
-        JumpsRelAt r' (conjPlace A) rel (fun σ : D.E →+* ℂ ↦ J (σ.comp starRingAut.toRingHom)) →
+        JumpsRelAt (twistedDual R k) (conjPlace A) rel
+          (fun σ : D.E →+* ℂ ↦ J (σ.comp starRingAut.toRingHom)) →
           JumpsRelAt R A rel J) ∧
       ∀ s ∈ Set.univ, ∀ {Q : (PadicAlgCl ℓ)[X]},
-        PolyKillsAt r' (conjPlace A) s Q → PolyKillsAt R A (conjGal s) Q :=
-    local_clauses_of_retract (A := A) cmConj starRingAut.toRingHom (by simp) (by simp [conjGal])
+        PolyKillsAt (twistedDual R k) (conjPlace A) s Q → PolyKillsAt R A (conjGal s) Q :=
+    local_clauses_of_retract (A := A) cmConj starRingAut.toRingHom (by simp [starRingEnd_apply])
+      (by simp [conjGal])
       (Homeomorph.mk ⟨_, _, conjGal_conjGal, conjGal_conjGal⟩).isOpenEmbedding Filter.univ_mem
       (fun g _ ↦ hPm g) Pm.inv_val
-  -- Above `ℓ`, compare `r'` and `R` on the decomposition group through the pairing.
-  let dot := dotProductEquiv (PadicAlgCl ℓ) m
-  have h_pair [H : PadicPlaceEmbedding D.E (conjPlace A) ℓ]
-      (g : decompGroup Gal(Ω/D.E) (conjPlace A)) (x y : m → PadicAlgCl ℓ) :
-      dot (decompRep r' (conjPlace A) g x) (decompRep R (conjPlace A) g y) =
-        (χ g ^ (-k.pred : ℤ)).val • dot x y := by
-    simp [dot, r', Rdual, H.cyclotomicGp_eq_cyclotomicChar, mulVec_transpose, ← dotProduct_mulVec,
-      @Algebra.smul_def ℤ_[ℓ], Units.smul_def]
+  obtain ⟨h_fin', h_poly⟩ := isFiniteTypeAt_and_polyKillsAt_twistedDual (k := k) h_fin
+  -- Above `ℓ`, the pairing `dotProduct_twistedDual` matches the jump of `twistedDual R k` at `u`
+  -- with the jump of `R` at `k.pred - u`.
   have h_jump (H : PadicPlaceEmbedding D.E (conjPlace A) ℓ) (γ : PadicAlgCl ℓ →ₐ[ℤ_[ℓ]] ℂ_[ℓ])
       (u : ℤ) :
-      jump (decompRep r' (conjPlace A)) γ u = jump (decompRep R (conjPlace A)) γ (-u - -k.pred) :=
-    jump_eq_of_pairing h_fin.2 dot _ h_pair
-  have h_adm (H : PadicPlaceEmbedding D.E (conjPlace A) ℓ) :
-      IsPotentiallyCrystalline (decompRep r' (conjPlace A)) ∧ ∀ {s Q}, IsWeilPair (H.toGp s) 0 →
-        IsKilledBy (decompRep R (conjPlace A)) s 0 Q →
-        IsKilledBy (decompRep r' (conjPlace A)) s⁻¹ 0 Q :=
-    h_fin.2.of_pairing le_rfl _ dot h_pair
-  refine ⟨fin_of ⟨fun hℓ ↦ ?_, @fun H ↦ (h_adm H).1⟩, fun κ h ↦ ?_, fun s hs Q h ↦ ?_⟩
-  · -- Away from `ℓ` the cyclotomic character is trivial on inertia.
-    filter_upwards [h_fin.1 hℓ] with s h_triv hs
-    simp [r', Rdual, h_triv hs, cyclotomicChar_eq_one_of_mem_inertiaGroup ℓ hs hℓ, Units.ext_iff]
-  · refine jump_of Pm.val_inv fun H γ τ hτ u ↦ ?_
-    rw [h_jump H, ← h hτ]
-    -- Conjugating the embedding replaces each jump `u` of the weight by `k - 1 - u`.
-    exact count_jumps_comp_star κ k _ u
-  · refine poly_of _ trivial ⟨fun hℓ ↦ ?_, @fun H _ n hn ↦ ?_⟩
-    · -- Away from `ℓ`, `r' s⁻¹` is the transpose of `R s` for `s` in inertia.
-      have h_transpose := congrArg transpose (h.1 hℓ)
-      simpa [r', Rdual, cyclotomicChar_eq_one_of_mem_inertiaGroup ℓ hs hℓ, aeval_eq_sum_range,
-        transpose_sum]
-        using h_transpose
-    · -- An inertial element has Weil degree `0`, so `n = 0`.
-      cases (ℓ.pow_right_inj Fact.out).1
-        (hn.eq_pow_of_isFrob (H.isWeilPair_zero_iff.2 (inv_mem hs)))
-      apply (h_adm H).2 hn.inv (@h.2 H _ _ hn.inv)
+      jump (decompRep (twistedDual R k) (conjPlace A)) γ u =
+        jump (decompRep R (conjPlace A)) γ (-u - -k.pred) :=
+    jump_eq_of_pairing h_fin.2 (dotProductEquiv (PadicAlgCl ℓ) m) _ dotProduct_twistedDual
+  refine ⟨fin_of h_fin', fun κ h ↦ jump_of Pm.val_inv fun H γ τ hτ u ↦ ?_,
+    fun s hs Q h ↦ poly_of _ trivial (h_poly s hs Q h)⟩
+  rw [h_jump H, ← h hτ]
+  -- Conjugating the embedding replaces each jump `u` of the weight by `k - 1 - u`.
+  exact count_jumps_comp_star κ k _ u
 
 /-- Let `φ : K →* L` be multiplicative and `u` a unit of `F`. The product of `X - φ x` over the
 roots `x` of `p` in `K` divides `Q (φ u * X)`, where `Q` is the same product for the polynomial
@@ -663,6 +710,55 @@ theorem IsRepOfType.twist_avatar {O : DescentPair D.E r n} {ϑ : D.Twist}
     exact (hR_kill.of_dvd (prod_aroots_dvd_prod_aroots_scaleRoots_comp φ (c i) u)).twist h_twist
       hμ_kill
 
+/-- For parameters `P`, data `D : Data P`, a prime `ℓ`, a nonempty finite type `m`, a descent pair
+`O` with polynomials `d` forming a lift setting for a twist `ϑ`, an eigenform `f` of weight `κ` on
+the definite unitary group of rank `card m` with Hecke polynomials `H`, and a conjugate self-dual
+Galois representation `R` attached to `H`, suppose that `f` is spherical at every place that is off
+`S`, above `ℓ` or above `p₀ p₁`, except the chosen places of `O` and their conjugates, and that `R`
+has finite type and the jumps of `κ` at every place above a chosen place of `O`. Then for every
+place `v` that is off `S`, above `ℓ` or above `p₀ p₁`, and every place `A` above `v`, `R` has
+finite type, has the jumps of `κ`, and is good whenever `v` does not lie above `p₀ p₁`. -/
+private lemma local_conditions_of_attached {O : DescentPair D.E r n} {ϑ : D.Twist}
+    {R : GalRep ℓ D.E m} {S : Set (FinPlace D.E)}
+    {d : (i : O.ChosenIndex) → (ResField (O.chosenPlace i))[X]} (h_setting : IsLiftSetting O d ϑ)
+    {κ : Weight D.E} {f : Gf D.E m → WeylIndex m κ.1 → ℂ} {H : FinPlace D.E → ℂ[X]}
+    (hf : f ∈ (stdSpace D.E m).forms κ) (h_eigen : IsEigenform f H) (hR : Attached H R)
+    (h_dual : IsConjSelfDual (card m) R)
+    (h_spherical : ∀ v ∉ S \ placesAboveEllM D ℓ,
+      v ∉ (Set.range O.chosenPlace).conjClosure →
+        f ∈ sphericalAt (rightRegular ℂ (Gf D.E m) (WeylIndex m κ.1 → ℂ)) v)
+    (h_chosen : ∀ i : O.ChosenIndex, ∀ {A : ClosurePlace}, IsPlaceOver A (O.chosenPlace i) →
+      IsFiniteTypeAt R A ∧ HasJumpsAt R A (jumps κ (card m)))
+    [Nonempty m] :
+    ∀ v ∉ S \ placesAboveEllM D ℓ, ∀ {A : ClosurePlace}, IsPlaceOver A v →
+      IsFiniteTypeAt R A ∧ HasJumpsAt R A (jumps κ (card m)) ∧
+        (v ∉ placesAboveM D → IsGoodAt R A) := by
+  intro v hv A hA
+  obtain ⟨i, rfl⟩ | ⟨i, hi⟩ | hv' :
+      v ∈ Set.range O.chosenPlace ∨
+      star v ∈ Set.range O.chosenPlace ∨
+      v ∉ (Set.range O.chosenPlace).conjClosure := by grind
+  · -- At a chosen place, which lies above `p₀` or `p₁`, the label gives the local clauses.
+    obtain ⟨h_fin, h_jump⟩ := h_chosen i hA
+    have h_above : O.chosenPlace i ∈ placesAboveM D :=
+      (h_setting.isChosen_chosenPlace i).mem_placesAboveM
+    exact ⟨h_fin, h_jump, fun hg ↦ (hg h_above).elim⟩
+  · -- At the conjugate of a chosen place, `isFiniteTypeAt_and_hasJumpsAt_of_conjPlace` carries
+    -- them over.
+    have hA' : IsPlaceOver (conjPlace A) (O.chosenPlace i) := by
+      simpa [hi] using hA.conjPlace_star
+    obtain ⟨h_fin, h_jump⟩ := h_chosen i hA'
+    obtain ⟨h_fin', h_jump', -⟩ :=
+      isFiniteTypeAt_and_hasJumpsAt_of_conjPlace h_dual h_fin
+    have h_above : v ∈ placesAboveM D := by
+      simpa [hi] using (h_setting.isChosen_chosenPlace i).mem_placesAboveM
+    exact ⟨h_fin', h_jump' κ h_jump, fun hg ↦ (hg h_above).elim⟩
+  · -- Elsewhere the form is spherical. Only goodness and jumps are needed from
+    -- `sphericalCompat_std`; the Frobenius annihilator is not used in this branch.
+    obtain ⟨h_unr, h_jump, -⟩ :=
+      (sphericalCompat_std v hf h_eigen).2 hR (h_spherical v hv hv') A hA
+    exact ⟨(isGoodAt_iff.1 h_unr).1, h_jump, fun _ ↦ h_unr⟩
+
 /-- Let the descent pair `O` with some polynomials `d` form a lift setting for `ϑ`, so that the
 places `O.chosenPlace i` are chosen. Let `f` be an eigenform of weight `κ` on the definite unitary
 group of rank `card m`, and `R` attached to its Hecke polynomials `H`. Suppose that `f` is spherical
@@ -678,7 +774,7 @@ theorem isRepOfType_of_hasProductLabel {O : DescentPair D.E r n} {ϑ : D.Twist}
     (h_setting : IsLiftSetting O d ϑ) {κ : Weight D.E}
     {f : Gf D.E m → WeylIndex m κ.1 → ℂ} {s : ℕ} {H : FinPlace D.E → ℂ[X]}
     (hf : f ∈ (stdSpace D.E m).forms κ) (h_eigen : IsEigenform f H) (hR : Attached H R)
-    (h_spherical : ∀ v ∉ S \ (placesDividing D.E ℓ ∪ placesAboveM D),
+    (h_spherical : ∀ v ∉ S \ placesAboveEllM D ℓ,
       v ∉ (Set.range O.chosenPlace).conjClosure →
         f ∈ sphericalAt (rightRegular ℂ (Gf D.E m) (WeylIndex m κ.1 → ℂ)) v)
     {t : Fin s → ℕ}
@@ -697,31 +793,10 @@ theorem isRepOfType_of_hasProductLabel {O : DescentPair D.E r n} {ϑ : D.Twist}
           (c i * ∏ l : Fin s, (X - C (charName (faithfulChar (ResField (O.chosenPlace i)))
             (1 : MulChar (ResField (O.chosenPlace i)) ℂ)).val) ^ t l) :=
     hR.isLabelledAt hf h_eigen (h_prod i) hA
-  refine ⟨⟨isConjSelfDual_of_attached h_eigen hR, fun v hv A hA ↦ ?_⟩, fun i A s a hs ↦ ?_⟩
-  · obtain ⟨i, rfl⟩ | ⟨i, hi⟩ | hv' :
-        v ∈ Set.range O.chosenPlace ∨
-        star v ∈ Set.range O.chosenPlace ∨
-        v ∉ (Set.range O.chosenPlace).conjClosure := by grind
-    · -- At a chosen place, which lies above `p₀` or `p₁`, the label gives the local clauses.
-      obtain ⟨h_fin, h_jump, -⟩ := h_lab i hA
-      have h_above : O.chosenPlace i ∈ placesAboveM D :=
-        (h_setting.isChosen_chosenPlace i).mem_placesAboveM
-      exact ⟨h_fin, h_jump, fun hg ↦ (hg h_above).elim⟩
-    · -- At the conjugate of a chosen place, `isFiniteTypeAt_and_hasJumpsAt_of_conjPlace` carries
-      -- them over.
-      have hA' : IsPlaceOver (conjPlace A) (O.chosenPlace i) := by
-        simpa [hi] using hA.conjPlace_star
-      obtain ⟨h_fin, h_jump, -⟩ := h_lab i hA'
-      obtain ⟨h_fin', h_jump', -⟩ :=
-        isFiniteTypeAt_and_hasJumpsAt_of_conjPlace (isConjSelfDual_of_attached h_eigen hR) h_fin
-      have h_above : v ∈ placesAboveM D := by
-        simpa [hi] using (h_setting.isChosen_chosenPlace i).mem_placesAboveM
-      exact ⟨h_fin', h_jump' κ h_jump, fun hg ↦ (hg h_above).elim⟩
-    · -- Elsewhere the form is spherical. Only goodness and jumps are needed from
-      -- `sphericalCompat_std`; the Frobenius annihilator is not used in this branch.
-      obtain ⟨h_unr, h_jump, -⟩ :=
-        (sphericalCompat_std v hf h_eigen).2 hR (h_spherical v hv hv') A hA
-      exact ⟨(isGoodAt_iff.1 h_unr).1, h_jump, fun _ ↦ h_unr⟩
+  have h_dual : IsConjSelfDual (card m) R := isConjSelfDual_of_attached h_eigen hR
+  refine ⟨⟨h_dual, local_conditions_of_attached h_setting hf h_eigen hR h_dual h_spherical
+    fun i _ hA ↦ let ⟨h_fin, h_jump, _⟩ := h_lab i hA; ⟨h_fin, h_jump⟩⟩,
+    fun i A s a hs ↦ ?_⟩
   · -- The completing characters are trivial, and their exponents add up to `card m - card r`.
     obtain ⟨-, -, h_kill⟩ := h_lab i hs.isPlaceOver
     obtain ⟨-, -, h_sum, -⟩ := h_prod i

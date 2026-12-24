@@ -1,6 +1,7 @@
 module
 
 import Mathlib.RingTheory.Coalgebra.CoassocSimps
+import TauCeti.NumberTheory.Padics.PadicInt.Basic
 public import Lib.Cohomology.Etale.EllAdicCohomology
 public import Lib.PadicComparison.Primitive.PeriodCoefficients
 import Lib.PadicComparison.Descent.TestCovers
@@ -53,7 +54,7 @@ open CategoryTheory TensorProduct Functor Period PadicTest AlgebraTensorModule W
 
 variable {p : ℕ} [ThePrime p] {S : Type} [CommRing S] [Algebra Ainf S] [Algebra ℤ_[p] S]
   [IsScalarTower ℤ_[p] Ainf S] (b : Type*) [CommRing b] [Algebra (ZMod p) b]
-  (K : Type) [CommRing K] [Algebra S K] [Module.Flat S K] [Algebra ℤ_[p] K]
+  (K : Type) [CommRing K] [Algebra S K] [Algebra ℤ_[p] K]
   [IsScalarTower ℤ_[p] S K] {Ψ : PadicTest ⥤ ModuleCat K}
   (θ : asModules (tilt ⋙ periodAlg S) ⋙ tensorWith K K ≅ Ψ)
 
@@ -64,8 +65,8 @@ local instance : IsScalarTower ℤ_[p] (ZMod p) b := .of_compHom ..
 
 /-- Let `q` and `π` be additive maps on `X` with kernel the multiples of `m`, and `q` onto. If
 `π ∘ j` is a reduction modulo `m` (onto, with kernel the multiples of `m`), then so is `q ∘ j`. -/
-lemma IsReductionMod.comp_of_exact_of_comp {W X Y Z : Type*} [SMul ℕ W] [AddCommGroup X]
-    [AddCommGroup Y] [AddCommGroup Z] {m : ℕ} {q : X →+ Y} {π : X →+ Z} {j : W → X}
+lemma IsReductionMod.comp_of_exact_of_comp {W X Y Z : Type*} [SMul ℕ W] [AddGroup X]
+    [AddGroup Y] [AddGroup Z] {m : ℕ} {q : X →+ Y} {π : X →+ Z} {j : W → X}
     (hq : IsReductionMod m q) (hπ : Function.Exact (fun x : X ↦ m • x) π)
     (hj : IsReductionMod m (π ∘ j)) :
     IsReductionMod m (q ∘ j) := by
@@ -93,7 +94,8 @@ noncomputable def wittIncludeRight (A : TestRing) :
     (wittLocConst p).obj A →ₐ[ℤ_[p]]
       (oFlatLocConst ⋙ wittFunctor ⋙ algBaseChange S ⋙ restrictAlg ℤ_[p] S).obj A := by
   open Algebra.TensorProduct in
-    refine ⟨includeRight.toRingHom.comp (map includeRight.toRingHom), fun z ↦ ?_⟩
+    refine { toRingHom := includeRight.toRingHom.comp (map includeRight.toRingHom)
+             commutes' := fun z ↦ ?_ }
     -- Compare Witt coordinates, which come from `ZMod p`.
     have h_coord :
         WittVector.map includeRight.toRingHom (algebraMap ℤ_[p] ((wittLocConst p).obj A) z) =
@@ -150,7 +152,6 @@ noncomputable def primitivePeriodMap :
         whiskerRight (wittLocConstToPeriodAlg S) (tensorWith K K)) ≫
     whiskerRight primitiveMap (asModules (periodAlg S) ⋙ tensorWith K K) ≫ θ.hom
 
-omit [Module.Flat S K] in
 /-- `primitivePeriodMap K θ` sends `a ⊗ x` to `θ (a ⊗ 1 ⊗ x')`, where `x'` is the image of `x`
 under the map of Witt vectors induced by `locConstToTilt`, and `1 ⊗ x'` is taken in the completion
 (`wittToPeriodAlg`). -/
@@ -172,57 +173,70 @@ lemma isPerfectTorsionFree_oFlatLocConst (A : TestRing) :
   -- `O♭ ⊗ LC(A)` is torsion-free over the domain `O♭`, and `pFlat ≠ 0`.
   exact .of_ne_zero (M := _ ⊗ _) pFlat_ne_zero
 
+variable (S) in
+/-- For an `𝔽_p`-algebra `B`, the `S`-linear isomorphism
+`S ⊗_{ℤ_p} B ≃ₗ[S] S ⊗_{A_inf} (O♭ ⊗_{𝔽_p} B)` induced by the reduction `A_inf → O♭` modulo `p`
+and cancellation of base change `ℤ_p → A_inf → S`. -/
+private noncomputable def tensorModPEquiv (B : CommAlg (ZMod p)) :
+    S ⊗[ℤ_[p]] B ≃ₗ[S] S ⊗[Ainf] (OFlat ⊗[ZMod p] B) :=
+  let f : Ainf →ₗ[Ainf] OFlat := Algebra.linearMap Ainf OFlat
+  have : IsScalarTower ℤ_[p] Ainf OFlat := .of_compHom ..
+  have : CompatibleSMul ℤ_[p] (ZMod p) OFlat B :=
+    .of_algebraMap_surjective _ _ (ringHom_surjective _)
+  -- `A_inf ⊗ B = O♭ ⊗ B` over `ℤ_[p]`, because `p` kills `B` and `f` is reduction modulo `p`.
+  have hf_bij : Function.Bijective (rTensor ℤ_[p] B f) :=
+    (isReductionMod_constantCoeff OFlat _).bijective_rTensor
+      (f.restrictScalars ℤ_[p]) (ZModModule.char_nsmul_eq_zero p)
+  (cancelBaseChange ℤ_[p] Ainf S S B).symm ≪≫ₗ congr (.refl S S)
+    (.ofBijective (rTensor ℤ_[p] B f) hf_bij ≪≫ₗ
+      equivOfCompatibleSMul (ZMod p) ℤ_[p] Ainf OFlat B)
+
+/-- `tensorModPEquiv` sends `s ⊗ x` to `s ⊗ (1 ⊗ x)`. -/
+private lemma tensorModPEquiv_tmul (B : CommAlg (ZMod p)) (s : S) (x : B) :
+    tensorModPEquiv S B (s ⊗ₜ x) = s ⊗ₜ (1 ⊗ₜ x) := by
+  change s ⊗ₜ (Algebra.linearMap Ainf OFlat 1 ⊗ₜ x) = s ⊗ₜ (1 ⊗ₜ x)
+  simp
+
+/-- The zeroth Witt coordinate `W(LC(A)) → LC(A)` as a `ℤ_[p]`-algebra map. -/
+private noncomputable abbrev wittLocConstZeroCoord (A : TestRing) :
+    (wittLocConst p).obj A →ₐ[ℤ_[p]] locConstAlg.obj A.obj :=
+  { toRingHom := constantCoeff, commutes' := fun _ ↦ congrArg (algebraMap _ _) (cast_id p _) }
+
+/-- The base-change map `wittLocConstBaseChange S` intertwines the zeroth Witt coordinates on
+`S ⊗ W(LC(A))` and `S ⊗ W(O♭ ⊗ LC(A))` through `tensorModPEquiv S (locConstAlg.obj A.obj)`. -/
+private lemma wittConstCoeff_comp_wittLocConstBaseChange (A : TestRing) :
+    (wittConstCoeff (oFlatLocConst.obj A)).baseChange S ∘ₗ
+        ((wittLocConstBaseChange S).app A).hom.toLinearMap =
+      (tensorModPEquiv S (locConstAlg.obj A.obj)).toLinearMap ∘ₗ
+        (wittLocConstZeroCoord A).toLinearMap.baseChange S := by
+  refine ext fun a x ↦ ?_
+  change _ ⊗ₜ (_ ⊗ₜ _) = tensorModPEquiv S (locConstAlg.obj A.obj) (a ⊗ₜ wittLocConstZeroCoord A x)
+  rw [tensorModPEquiv_tmul]
+  congr 1
+  simp
+
 /-- Let `S` be an `A_inf`-algebra, `A` a test ring and `L` the ring of locally constant functions
 `Spec A → 𝔽_p`. The map `S ⊗ W(L) → S ⊗ W(O♭ ⊗ L)` (`wittLocConstBaseChange`) is bijective
 modulo `p`: followed by a reduction `q` modulo `p` of the target (`IsReductionMod p q`: `q` onto,
 with kernel the multiples of `p`), it is a reduction modulo `p` of the source. -/
-lemma IsReductionMod.comp_wittLocConstBaseChange {p : ℕ} [ThePrime p] {S : Type} [CommRing S]
-    [Algebra Ainf S] [Algebra ℤ_[p] S] [IsScalarTower ℤ_[p] Ainf S] (A : TestRing)
-    {Y : Type} [AddCommGroup Y]
+lemma IsReductionMod.comp_wittLocConstBaseChange (A : TestRing) {Y : Type} [AddCommGroup Y]
     {q : (oFlatLocConst ⋙ wittFunctor ⋙ algBaseChange S).obj A →+ Y} (hq : IsReductionMod p q) :
     IsReductionMod p (q ∘ (wittLocConstBaseChange S).app A) := by
   -- The zeroth Witt coordinates reduce the source to `S ⊗ B` and the target to `S ⊗ (O♭ ⊗ B)`,
-  -- where `B` is the ring of locally constant functions; the isomorphism `E` identifies the two.
+  -- where `B` is the ring of locally constant functions; `tensorModPEquiv` identifies the two.
   have h_perfect : PerfectRing (oFlatLocConst.obj A) p :=
     (isPerfectTorsionFree_oFlatLocConst A).1
   let B : CommAlg (ZMod p) := locConstAlg.obj A.obj
-  -- `g` takes the zeroth Witt coordinate.
-  let g : (wittLocConst p).obj A →ₐ[ℤ_[p]] B :=
-    ⟨constantCoeff, fun _ ↦ congrArg (algebraMap _ _) (cast_id p _)⟩
-  let f : Ainf →ₗ[Ainf] OFlat := Algebra.linearMap Ainf OFlat
-  have h_tower : IsScalarTower ℤ_[p] Ainf OFlat := .of_compHom ..
-  have h_compatible : CompatibleSMul ℤ_[p] (ZMod p) OFlat B :=
-    .of_algebraMap_surjective _ _ (ringHom_surjective _)
-  have h_source : IsReductionMod p (g.toLinearMap.lTensor S) :=
-    (isReductionMod_constantCoeff_and_isCompleteTorsionFree (ZMod p) _).left.lTensor
+  have h_source : IsReductionMod p ((wittLocConstZeroCoord A).toLinearMap.lTensor S) :=
+    (isReductionMod_constantCoeff (ZMod p) _).lTensor
   have h_target : IsReductionMod p ((wittConstCoeff (oFlatLocConst.obj A)).lTensor S) :=
-    (isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat _).left.lTensor
-  -- `A_inf ⊗ B = O♭ ⊗ B` over `ℤ_[p]`, because `p` kills `B` and `f` is reduction modulo `p`.
-  have hf_bij : Function.Bijective (rTensor ℤ_[p] B f) :=
-    (isReductionMod_constantCoeff_and_isCompleteTorsionFree OFlat _).left.bijective_rTensor
-      (f.restrictScalars ℤ_[p])
-      (ZModModule.char_nsmul_eq_zero p)
-  let E : S ⊗[ℤ_[p]] B ≃ₗ[S] S ⊗[Ainf] (OFlat ⊗[ZMod p] B) :=
-    (cancelBaseChange ℤ_[p] Ainf S S B).symm ≪≫ₗ congr (.refl S S)
-      (.ofBijective (rTensor ℤ_[p] B f) hf_bij ≪≫ₗ
-        equivOfCompatibleSMul (ZMod p) ℤ_[p] Ainf OFlat B)
-  -- The map followed by the reduction of the target is the reduction of the source followed by `E`.
-  have h_square :
-      (wittConstCoeff (oFlatLocConst.obj A)).baseChange S ∘ₗ
-          ((wittLocConstBaseChange S).app A).hom.toLinearMap =
-        E.toLinearMap ∘ₗ g.toLinearMap.baseChange S := by
-    refine ext fun a x ↦ ?_
-    -- On `a ⊗ x` both sides are pure tensors `s ⊗ (t ⊗ u)`; compare the factors.
-    change _ ⊗ₜ (_ ⊗ₜ _) = _ ⊗ₜ (_ ⊗ₜ _)
-    congr 1
-    · simp
-    · congr 1
-      simp [f]
+    (isReductionMod_constantCoeff OFlat _).lTensor
+  let E : S ⊗[ℤ_[p]] B ≃ₗ[S] S ⊗[Ainf] (OFlat ⊗[ZMod p] B) := tensorModPEquiv S B
   -- `baseChange S` and `lTensor S` are the same function.
   have h_comp :
       (wittConstCoeff (oFlatLocConst.obj A)).lTensor S ∘ (wittLocConstBaseChange S).app A =
-        E ∘ g.toLinearMap.lTensor S :=
-    congrArg DFunLike.coe h_square
+        E ∘ (wittLocConstZeroCoord A).toLinearMap.lTensor S :=
+    congrArg DFunLike.coe (wittConstCoeff_comp_wittLocConstBaseChange (S := S) A)
   exact hq.comp_of_exact_of_comp
     (π := ((wittConstCoeff (oFlatLocConst.obj A)).lTensor S).toAddMonoidHom) h_target.right
     (by
@@ -232,9 +246,7 @@ lemma IsReductionMod.comp_wittLocConstBaseChange {p : ℕ} [ThePrime p] {S : Typ
 /-- `ℤ_[p]` is `p`-torsion-free and `p`-adically complete. -/
 private lemma isCompleteTorsionFree_padicInt : IsCompleteTorsionFree ℤ_[p] where
   regular := .of_ne_zero NeZero.out
-  complete := by
-    rw [← maximalIdeal_eq_span_p]
-    infer_instance
+  complete := isAdicComplete_span_p
 
 omit [Algebra Ainf S] [IsScalarTower ℤ_[p] Ainf S] in
 /-- A `p`-torsion-free `ℤ_[p]`-algebra is torsion-free over `ℤ_[p]`, since every nonzero element
@@ -267,8 +279,14 @@ private lemma wittLocConstToPeriodAlg_isBijective (hS : IsCompleteTorsionFree S)
     have : Module.Finite ℤ_[p] (H N ellAdicCoeff n) := h_finite n
     Module.rank_lt_aleph0 ℤ_[p] (H N ellAdicCoeff n)
   exact hN.isBijective_of_isReductionMod (Θ := wittLocConst p) isCompleteTorsionFree_padicInt hS
-    h_witt irreducible_p (X := oFlatLocConst ⋙ periodAlg S) (wittLocConstToPeriodAlg S)
+    h_witt (X := oFlatLocConst ⋙ periodAlg S) (wittLocConstToPeriodAlg S)
     (fun n _ ↦ h_rank n) h_period h_mod
+
+section PeriodComparison
+
+variable [Module.Flat S K] (hS : IsPeriodRingPair p S K)
+
+include hS
 
 /-- The primitive comparison with period coefficients. Let `p` be a prime, `(S, K)` a period ring
 pair (`S` an `A_inf`-algebra, `K` a flat `S`-algebra), `θ` an isomorphism from
@@ -279,12 +297,8 @@ coefficients `ℤ_p`) is finite over `ℤ_[p]`, and that `primitiveMap` is bijec
 `α` for the coefficients `almostCoeff (O♭ ⊗ S)` (`CoeffCompBijective`). Then
 `primitivePeriodMap K θ`, viewed by `ofModuleHom genericTest` as a map of coefficients, is bijective
 on cohomology along `α`, in every degree. -/
-lemma primitivePeriodMap_isBijective {p : ℕ} [ThePrime p] {S : Type} [CommRing S] [Algebra Ainf S]
-    [Algebra ℤ_[p] S] [IsScalarTower ℤ_[p] Ainf S] (K : Type) [CommRing K] [Algebra S K]
-    [Module.Flat S K] [Algebra ℤ_[p] K] [IsScalarTower ℤ_[p] S K] {Ψ : PadicTest ⥤ ModuleCat K}
-    (θ : asModules (tilt ⋙ periodAlg S) ⋙ tensorWith K K ≅ Ψ) (hS : IsPeriodRingPair p S K)
-    {N : AbFunctor TestRing} {N' : AbFunctor PadicTest} {α : N' ⟶ genericTest ⋙ N}
-    (hN : HasFlatBaseChange N) (hN' : HasFlatBaseChange N')
+lemma primitivePeriodMap_isBijective {N : AbFunctor TestRing} {N' : AbFunctor PadicTest}
+    {α : N' ⟶ genericTest ⋙ N} (hN : HasFlatBaseChange N) (hN' : HasFlatBaseChange N')
     (h_finite : ∀ n : ℕ, Module.Finite ℤ_[p] (H N ellAdicCoeff n))
     (h_primitive : CoeffCompBijective primitiveMap α (almostCoeff (OFlat ⊗[Ainf] S))) :
     (ofModuleHom genericTest (primitivePeriodMap K θ)).IsBijective α := by
@@ -320,11 +334,7 @@ lemma primitivePeriodMap_isBijective {p : ℕ} [ThePrime p] {S : Type} [CommRing
 there is a natural map `γ : K ⊗ W(L) → Ψ` (`L`: locally constant `Spec R[1/p] → 𝔽_p`) with
 `γ (a ⊗ x) = θ (a ⊗ (1 ⊗ x'))`, `x'` the image of `x` under the Witt vector map of `locConstToTilt`;
 `γ` is bijective on cohomology under the conditions of `primitivePeriodMap_isBijective`. -/
-lemma exists_primitive_period_comparison {p : ℕ} [ThePrime p] {S : Type} [CommRing S]
-    [Algebra Ainf S] [Algebra ℤ_[p] S] [IsScalarTower ℤ_[p] Ainf S] (K : Type) [CommRing K]
-    [Algebra S K] [Module.Flat S K] [Algebra ℤ_[p] K] [IsScalarTower ℤ_[p] S K]
-    {Ψ : PadicTest ⥤ ModuleCat K} (θ : asModules (tilt ⋙ periodAlg S) ⋙ tensorWith K K ≅ Ψ)
-    (hS : IsPeriodRingPair p S K) :
+lemma exists_primitive_period_comparison :
     ∃ γ : genericTest ⋙ asModules (wittLocConst p) ⋙ tensorWith K K ⟶ Ψ,
       (∀ (c : PadicTest) (a : K) (x : (wittLocConst p).obj (genericTest.obj c)),
         γ.app c (a ⊗ₜ x) =
@@ -336,5 +346,7 @@ lemma exists_primitive_period_comparison {p : ℕ} [ThePrime p] {S : Type} [Comm
         CoeffCompBijective primitiveMap α (almostCoeff (OFlat ⊗[Ainf] S)) →
         (ofModuleHom genericTest γ).IsBijective α :=
   ⟨primitivePeriodMap K θ, primitivePeriodMap_app_tmul K θ, primitivePeriodMap_isBijective K θ hS⟩
+
+end PeriodComparison
 
 end New.Variety

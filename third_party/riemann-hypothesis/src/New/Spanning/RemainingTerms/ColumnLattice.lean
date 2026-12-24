@@ -5,7 +5,7 @@ import TauCeti.NumberTheory.NumberField.Countable
 public import New.Spanning.Unfolding.Terms
 import Lib.Adelic.Adeles.StrongApproximation
 import Lib.General.NumberTheory.LatticeCovolumes
-import New.Spanning.RemainingTerms.FrameCount
+public import New.Spanning.RemainingTerms.FrameCount
 
 /-!
 # The covolume of the lattice of columns
@@ -26,6 +26,7 @@ Notions from other files:
 * `c : S.Classes`: a class of the definite unitary group of `X₀`, with lattice `Λ`.
 * `S.classCoordX₀ c`: the matrix that writes vectors of `X₀` in a basis of `Λ`; thus a vector lies
   in `Λ ∩ X₀` if its image under this matrix is integral.
+* `S.integralColumns ι c`: the matrices over `E` whose columns, indexed by `ι`, lie in `Λ ∩ X₀`.
 * `Φ v`: the chosen complex embedding of `E` at the infinite place `v`.
 * `Ô E`, `finAdeleMatrix q`: the integral finite adeles, and the matrix `q` over the finite adeles.
 
@@ -81,15 +82,6 @@ lemma denseRange_conjColumnsAtInfinity : DenseRange (conjColumnsAtInfinity E �
   exact h_surjective.denseRange.comp h_dense (by fun_prop)
 
 variable (ι) in
-/-- The tuples of vectors of `Λ ∩ X₀`, for the lattice `Λ` of the class `c`, as the columns of a
-matrix. -/
-def integralColumns (S : Filling E 𝔰) (c : S.Classes) : AddSubgroup (Matrix 𝔰.κ ι E) where
-  carrier := {q : Matrix 𝔰.κ ι E | IsIntMatrix (Ô E) (S.classCoordX₀ c * finAdeleMatrix q)}
-  zero_mem' := by simp [IsIntMatrix]
-  add_mem' hq hq' := by simpa [Matrix.map_add, Matrix.mul_add] using hq.add hq'
-  neg_mem' hq := by simpa [Matrix.map_neg] using hq.neg
-
-variable (ι) in
 /-- The image of the tuples of vectors of `Λ ∩ X₀` in the product of the complex places. -/
 def columnLattice (S : Filling E 𝔰) (c : S.Classes) :
     AddSubgroup (InfinitePlace E → ι → 𝔰.κ → ℂ) :=
@@ -98,25 +90,15 @@ def columnLattice (S : Filling E 𝔰) (c : S.Classes) :
 /-- A point is in the lattice of columns if and only if it is the image under
 `conjColumnsAtInfinity` of a matrix over `E` whose columns lie in the lattice of the class `c`. -/
 lemma mem_columnLattice {S : Filling E 𝔰} {c : S.Classes} {x : InfinitePlace E → ι → 𝔰.κ → ℂ} :
-    x ∈ S.columnLattice ι c ↔ ∃ q : Matrix 𝔰.κ ι E,
-      IsIntMatrix (Ô E) (S.classCoordX₀ c * finAdeleMatrix q) ∧ conjColumnsAtInfinity E 𝔰 ι q = x :=
+    x ∈ S.columnLattice ι c ↔ ∃ q ∈ S.integralColumns ι c, conjColumnsAtInfinity E 𝔰 ι q = x :=
   .rfl
 
 variable [Fintype ι]
 
+/-- For a finite index type `ι`, the lattice of columns `S.columnLattice ι c` is countable, as it
+is the image of a subset of matrices over the countable number field `E`. -/
 instance {S : Filling E 𝔰} {c : S.Classes} : Countable (S.columnLattice ι c) := by
   exact ((Set.to_countable _).image _).to_subtype
-
-omit [Fintype ι] in
-/-- If `q` and `q'` are matrices whose columns lie in `Λ ∩ X₀`, for the lattice `Λ` of the class
-`c`, then the hermitian products of their columns, the entries of `qᴴ * q'`, are algebraic
-integers. -/
-lemma isIntegral_conjTranspose_mul {S : Filling E 𝔰} {c : S.Classes}
-    {q q' : Matrix 𝔰.κ ι E} (hq : IsIntMatrix (Ô E) (S.classCoordX₀ c * finAdeleMatrix q))
-    (hq' : IsIntMatrix (Ô E) (S.classCoordX₀ c * finAdeleMatrix q')) (l l' : ι) :
-    IsIntegral ℤ ((qᴴ * q') l l') := by
-  simpa [← algebraMap_mem_Ô, Matrix.mul_apply] using
-    isIntMatrix_conjTranspose_mul_of_classCoordX₀ hq hq' l l'
 
 /-- A nonzero vector of `Λ ∩ X₀`, for the lattice `Λ` of the class `c`, has length at least `1` at
 some place, so the lattice of columns is discrete. -/
@@ -145,23 +127,27 @@ instance {S : Filling E 𝔰} {c : S.Classes} :
 
 end Columns
 
+variable {E : Type} [Field E] [CMType E]
+
+section LatticeSpan
+
+variable {𝔰 : Shape} {ι : Type} [Fintype ι] {S : Filling E 𝔰} {c : S.Classes}
+
 /-- Let `S` be filling data of shape `𝔰` over the CM field `E`, let `c` be a class, and let `ι` be a
 finite set. The image under `conjColumnsAtInfinity` of every `ι`-tuple of vectors of `X₀` lies in
 the `ℝ`-span of `S.columnLattice ι c`, as a nonzero integer multiple of the tuple has integral
 coordinates. -/
-private lemma range_conjColumnsAtInfinity_subset_span {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {ι : Type} [Fintype ι] {S : Filling E 𝔰} {c : S.Classes} :
+private lemma range_conjColumnsAtInfinity_subset_span :
     Set.range (conjColumnsAtInfinity E 𝔰 ι) ⊆
       Submodule.span ℝ (S.columnLattice ι c : Set (InfinitePlace E → ι → 𝔰.κ → ℂ)) := by
   rintro _ ⟨q, rfl⟩
   -- A common denominator of the finitely many coordinates makes them all integral.
-  obtain ⟨N, hN, h_mem⟩ : ∃ N : ℕ, N ≠ 0 ∧
-      ∀ x ∈ Set.range (S.classCoordX₀ c * finAdeleMatrix q).uncurry, (N : 𝔸f E) • x ∈ Ô E :=
-    exists_natCast_smul_mem_of_isCompact E (Set.finite_range _).isCompact
-      (isOpen_Ô.mem_nhds (zero_mem _))
-  have h_int : IsIntMatrix (Ô E) (S.classCoordX₀ c * finAdeleMatrix (N • q)) := fun a l ↦ by
-    simpa [Function.uncurry, Matrix.mul_apply, Finset.mul_sum, mul_left_comm] using
-      h_mem _ ⟨(a, l), rfl⟩
+  obtain ⟨N, hN, h_mem⟩ := exists_forall_mul_mem_Ô
+    (S.classCoordX₀ c * finAdeleMatrix q).uncurry
+  have h_int : N • q ∈ S.integralColumns ι c := by
+    rw [mem_integralColumns, ← Nat.cast_smul_eq_nsmul E N q, finAdeleMatrix_smul, Matrix.mul_smul,
+      map_natCast]
+    exact fun a l ↦ h_mem (a, l)
   have h_point : conjColumnsAtInfinity E 𝔰 ι (N • q) ∈ S.columnLattice ι c :=
     mem_columnLattice.2 ⟨N • q, h_int, rfl⟩
   rw [SetLike.mem_coe, ← Submodule.smul_mem_iff _ (Nat.cast_ne_zero.2 hN : (N : ℝ) ≠ 0),
@@ -173,8 +159,7 @@ unitary group of `X₀ = E ^ 𝔰.κ`, with lattice `Λ`, and let `ι` be a fini
 `S.columnLattice ι c` is the image of the `ι`-tuples of vectors of `Λ ∩ X₀`, under the conjugates
 of the chosen complex embeddings of `E`, in the product over the infinite places of `E` of the
 spaces of `ι`-tuples of vectors of `ℂ ^ 𝔰.κ`. It spans this product over `ℝ`. -/
-lemma span_columnLattice {E : Type} [Field E] [CMType E] {𝔰 : Shape} {ι : Type} [Fintype ι]
-    {S : Filling E 𝔰} {c : S.Classes} :
+lemma span_columnLattice :
     Submodule.span ℝ (S.columnLattice ι c : Set (InfinitePlace E → ι → 𝔰.κ → ℂ)) = ⊤ := by
   -- The span is closed and contains the dense image of the rational columns.
   refine Submodule.eq_top_iff'.2 fun x ↦ denseRange_conjColumnsAtInfinity.induction_on x
@@ -182,31 +167,28 @@ lemma span_columnLattice {E : Type} [Field E] [CMType E] {𝔰 : Shape} {ι : Ty
   -- Every tuple of vectors of `X₀` has a nonzero integer multiple in `Λ ∩ X₀`.
   exact fun q ↦ range_conjColumnsAtInfinity_subset_span ⟨q, rfl⟩
 
+end LatticeSpan
+
 /-- For an algebraic integer `y` of the CM field `E`, the sum over the infinite places `v` of twice
 the real parts of the images `Φ v y` under the chosen embeddings is the trace of `y`, so it is an
 integer. -/
-lemma exists_int_eq_sum_two_mul_re {E : Type} [Field E] [CMType E] {y : E} (hy : IsIntegral ℤ y) :
+lemma exists_int_eq_sum_two_mul_re {y : E} (hy : IsIntegral ℤ y) :
     ∃ n : ℤ, ∑ v : InfinitePlace E, 2 * (Φ v y).re = n := by
   obtain ⟨n, hn⟩ : ∃ n : ℤ, algebraMap ℤ ℚ n = Algebra.trace ℚ E y :=
     IsIntegrallyClosed.isIntegral_iff.1 (Algebra.isIntegral_trace hy)
   exact ⟨n, by rw [← trace_eq_sum_Φ, ← hn, eq_intCast, Rat.cast_intCast]⟩
 
-/-- Let the CM field `E` contain a primitive root of unity of order `5040`, hence a square root of
-`-1`. For an algebraic integer `x` of `E`, the sum over the infinite places `v` of the real parts of
-the images `Φ v x` under the chosen embeddings, which is half the trace of `x`, is an integer. -/
-lemma exists_int_eq_sum_re {E : Type} [Field E] [CMType E] [HasPrimitiveRoot5040 E] {x : E}
-    (hx : IsIntegral ℤ x) :
-    ∃ n : ℤ, ∑ v : InfinitePlace E, (Φ v x).re = n := by
-  -- Let `i² = -1` in `E`, and let `t v` be the image of `x` under the embedding at `v` that sends
-  -- `i` to `I`. The sum of the `t v` is an algebraic integer equal to `(p - q I) / 2`, for the
-  -- traces `p` of `x` and `q` of `i x`. So its squared absolute value `(p² + q²) / 4` is an
-  -- integer, and `p` is even.
-  obtain ⟨i, hi, -⟩ : ∃ i : 𝓞 E, i * i = -1 ∧ star i = -i :=
-    HasPrimitiveRoot5040.exists_mul_self_eq_neg_one
-  obtain ⟨p, hp⟩ : ∃ p : ℤ, ∑ v : InfinitePlace E, 2 * (Φ v x).re = p :=
-    exists_int_eq_sum_two_mul_re hx
-  obtain ⟨q, hq⟩ : ∃ q : ℤ, ∑ v : InfinitePlace E, 2 * (Φ v (i * x)).re = q :=
-    exists_int_eq_sum_two_mul_re (i.property.mul hx)
+/-- In a CM field `E` with chosen complex embeddings `Φ v` at the infinite places `v`, given an
+algebraic integer `x : E`, an element `i : 𝓞 E` with `i * i = -1`, and integers `p` and `q` equal
+to `∑ v, 2 * (Φ v x).re` and `∑ v, 2 * (Φ v (i * x)).re`, the complex number
+`((p : ℂ) - q * Complex.I) / 2` is integral over `ℤ`. -/
+private lemma isIntegral_sub_mul_I_div_two_of_sum_re {x : E} (hx : IsIntegral ℤ x) {i : 𝓞 E}
+    (hi : i * i = -1) {p q : ℤ}
+    (hp : ∑ v : InfinitePlace E, 2 * (Φ v x).re = p)
+    (hq : ∑ v : InfinitePlace E, 2 * (Φ v (i * x)).re = q) :
+    IsIntegral ℤ (((p : ℂ) - q * Complex.I) / 2) := by
+  -- Let `t v` be the image of `x` under the embedding at `v` that sends `i` to `I`.
+  -- The sum of the `t v` is an algebraic integer equal to `(p - q I) / 2`.
   let t (v : InfinitePlace E) : ℂ := if Φ v i = Complex.I then Φ v x else star (Φ v x)
   have h_term (v : InfinitePlace E) : t v = (Φ v x).re - (Φ v (i * x)).re * Complex.I := by
     have h_sq : Φ v i ^ 2 = Complex.I ^ 2 := by
@@ -219,27 +201,53 @@ lemma exists_int_eq_sum_re {E : Type} [Field E] [CMType E] [HasPrimitiveRoot5040
     unfold t
     split_ifs
     exacts [map_isIntegral_int _ hx, map_isIntegral_int (starRingEnd ℂ) (map_isIntegral_int _ hx)]
-  have h_sum : ∑ v : InfinitePlace E, t v = ((p : ℝ) - (q : ℝ) * Complex.I) / 2 := by
-    simp only [h_term, ← hp, ← hq, Finset.sum_sub_distrib, ← Finset.sum_mul, ← Finset.mul_sum]
+  have h_sum : ∑ v : InfinitePlace E, t v = ((p : ℂ) - q * Complex.I) / 2 := by
+    simp only [h_term, ← Complex.ofReal_intCast, ← hp, ← hq, Finset.sum_sub_distrib,
+      ← Finset.sum_mul, ← Finset.mul_sum]
     push_cast
     ring
+  rw [← h_sum]
+  exact h_int
+
+/-- For integers `p` and `q`, if the complex number `((p : ℂ) - q * Complex.I) / 2` is integral
+over `ℤ`, then `p` is even. -/
+private lemma even_of_isIntegral_sub_mul_I_div_two {p q : ℤ}
+    (h : IsIntegral ℤ (((p : ℂ) - q * Complex.I) / 2)) :
+    Even p := by
+  -- The squared absolute value `(p² + q²) / 4` of `(p - q I) / 2` is an integer, so `p` is even.
+  let z : ℂ := ((p : ℂ) - q * Complex.I) / 2
   have h_norm : IsIntegral ℤ (algebraMap ℚ ℂ ((p ^ 2 + q ^ 2) / 4)) := by
-    have h_eq : algebraMap ℚ ℂ ((p ^ 2 + q ^ 2) / 4) =
-        (∑ v : InfinitePlace E, t v) * starRingEnd ℂ (∑ v : InfinitePlace E, t v) := by
-      rw [h_sum, Complex.mul_conj, Complex.normSq_div]
-      simp [Complex.normSq_apply, sq]
-      norm_num
+    have h_eq : algebraMap ℚ ℂ ((p ^ 2 + q ^ 2) / 4) = z * starRingEnd ℂ z := by
+      rw [Complex.mul_conj]
+      simp [z, Complex.normSq_apply]
+      ring
     rw [h_eq]
-    exact h_int.mul (map_isIntegral_int (starRingEnd ℂ) h_int)
+    exact h.mul (map_isIntegral_int (starRingEnd ℂ) h)
   obtain ⟨m, hm⟩ : ∃ m : ℤ, algebraMap ℤ ℚ m = (p ^ 2 + q ^ 2) / 4 :=
     IsIntegrallyClosed.isIntegral_iff.1 h_norm.tower_bot_of_field
   have h_four : 4 * m = p ^ 2 + q ^ 2 := by
     rw [eq_intCast, eq_div_iff four_ne_zero, mul_comm] at hm
     exact_mod_cast hm
-  obtain ⟨n, rfl⟩ : Even p := by
-    obtain ⟨a, rfl | rfl⟩ := Int.even_or_odd' p
-    · exact even_two_mul a
-    · obtain ⟨b, rfl | rfl⟩ := Int.even_or_odd' q <;> lia
+  obtain ⟨a, rfl | rfl⟩ := Int.even_or_odd' p
+  · exact even_two_mul a
+  · obtain ⟨b, rfl | rfl⟩ := Int.even_or_odd' q <;> lia
+
+/-- Let the CM field `E` contain a primitive root of unity of order `5040`, hence a square root of
+`-1`. For an algebraic integer `x` of `E`, the sum over the infinite places `v` of the real parts of
+the images `Φ v x` under the chosen embeddings, which is half the trace of `x`, is an integer. -/
+lemma exists_int_eq_sum_re [HasEnoughRootsOfUnity E 5040] {x : E} (hx : IsIntegral ℤ x) :
+    ∃ n : ℤ, ∑ v : InfinitePlace E, (Φ v x).re = n := by
+  -- Let `i² = -1` in `E`. For the traces `p` of `x` and `q` of `i x`, the number `(p - q I) / 2`
+  -- is an algebraic integer, so `p` is even.
+  obtain ⟨i, hi, -⟩ : ∃ i : 𝓞 E, i * i = -1 ∧ star i = -i :=
+    HasEnoughRootsOfUnity.exists_mul_self_eq_neg_one
+  obtain ⟨p, hp⟩ : ∃ p : ℤ, ∑ v : InfinitePlace E, 2 * (Φ v x).re = p :=
+    exists_int_eq_sum_two_mul_re hx
+  obtain ⟨q, hq⟩ : ∃ q : ℤ, ∑ v : InfinitePlace E, 2 * (Φ v (i * x)).re = q :=
+    exists_int_eq_sum_two_mul_re (i.property.mul hx)
+  have h_int : IsIntegral ℤ (((p : ℂ) - q * Complex.I) / 2) :=
+    isIntegral_sub_mul_I_div_two_of_sum_re hx hi hp hq
+  obtain ⟨n, rfl⟩ : Even p := even_of_isIntegral_sub_mul_I_div_two h_int
   rw [← Finset.mul_sum] at hp
   push_cast at hp
   exact ⟨n, by linarith⟩
@@ -248,9 +256,8 @@ lemma exists_int_eq_sum_re {E : Type} [Field E] [CMType E] [HasPrimitiveRoot5040
 be filling data over `E`. The subgroup `S.columnLattice ι c` is the image of the `ι`-tuples of
 vectors of `Λ ∩ X₀` under the conjugates of the chosen complex embeddings, one for each infinite
 place. It has a measurable fundamental domain whose Lebesgue measure is finite and at least `1`. -/
-theorem exists_isAddFundamentalDomain_columnLattice {E : Type} [Field E] [CMType E] {𝔰 : Shape}
-    (ι : Type) [Fintype ι] (S : Filling E 𝔰) (c : S.Classes)
-    [HasPrimitiveRoot5040 E] :
+theorem exists_isAddFundamentalDomain_columnLattice {𝔰 : Shape} (ι : Type) [Fintype ι]
+    (S : Filling E 𝔰) (c : S.Classes) [HasEnoughRootsOfUnity E 5040] :
     ∃ D : Set (InfinitePlace E → ι → 𝔰.κ → ℂ),
       MeasurableSet D ∧
       IsAddFundamentalDomain (S.columnLattice ι c) D volume ∧

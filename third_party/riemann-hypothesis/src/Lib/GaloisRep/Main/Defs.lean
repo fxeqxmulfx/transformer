@@ -9,6 +9,7 @@ public import Lib.Adelic.Unitary.CongruenceLevels
 public import Lib.ClassField.Places.DecompositionCompletion
 import Lib.ClassField.Global.Chebotarev
 import Lib.Weil.Unramified.HeckeGL
+import TauCeti.NumberTheory.NumberField.AbsoluteGaloisGroup.MostFrobenii.Basic
 
 /-!
 # Weights, Hecke polynomials, eigenforms and the filter of most Frobenii
@@ -79,9 +80,9 @@ variable (E) in
 of height `h` of a Young diagram, and `κ.2 v` is an integer exponent of the determinant. -/
 abbrev Weight : Type := (InfinitePlace E → ℕ → ℕ) × (InfinitePlace E → ℤ)
 
-/-- For natural numbers q, N and a sequence t in a commutative ring, the polynomial Σ_{j=0}^{N}
+/-- For natural numbers q, N and a sequence t in a ring, the polynomial Σ_{j=0}^{N}
 (−1)^j q^{j(j−1)/2} t_j X^{N−j}. -/
-def heckePoly {R : Type} [CommRing R] (q N : ℕ) (t : ℕ → R) : R[X] :=
+def heckePoly {R : Type*} [Ring R] (q N : ℕ) (t : ℕ → R) : R[X] :=
   ∑ j ∈ Finset.range (N + 1), C ((-1) ^ j * q ^ j.choose 2 * t j) * X ^ (N - j)
 
 /-- `f` is spherical at the split place `w` with Hecke polynomial `P`: the maximal compact subgroup
@@ -152,7 +153,7 @@ variable {E n : Type} {M : Type} [Field E] [New.CMType E] [Fintype n]
 /-- The coefficient of `X ^ j` in `heckePoly q N t` is
 `(-1) ^ (N - j) q ^ (N - j choose 2) t (N - j)` for `j ≤ N`, and `0` otherwise. -/
 @[simp]
-lemma New.coeff_heckePoly {R : Type} [CommRing R] (q N : ℕ) (t : ℕ → R) (j : ℕ) :
+lemma New.coeff_heckePoly {R : Type*} [Ring R] (q N : ℕ) (t : ℕ → R) (j : ℕ) :
     (heckePoly q N t).coeff j =
       (if j ≤ N then (-1) ^ (N - j) * q ^ (N - j).choose 2 else 0 : ℤ) * t (N - j) := by
   rw [heckePoly, finsetSum_coeff]
@@ -286,14 +287,20 @@ lemma tendsto_mostFrobeniiAt {X : Type*} {g : Gal(Ω/E)} [TopologicalSpace X] (f
     Tendsto (fun x : FrobeniusDatum E ↦ f x.frob) (mostFrobeniiAt E g) (𝓝 (f g)) :=
   (hf.tendsto g).comp (tendsto_comap.mono_left inf_le_right)
 
+private lemma mostFrobenii_eq :
+    mostFrobenii E = TauCeti.GaloisRep.mostFrobeniiOf FrobeniusDatum.place FrobeniusDatum.frob := by
+  ext X
+  simp only [mostFrobenii, TauCeti.GaloisRep.mem_mostFrobeniiOf, Filter.mem_mk, Set.mem_ofPred_eq]
+  refine forall₃_congr fun V _ _ ↦ exists_congr fun O ↦ and_congr_right fun _ ↦
+    and_congr_right fun _ ↦ and_congr_right fun _ ↦ Filter.eventually_congr (.of_forall fun w ↦ ?_)
+  exact ⟨by rintro h ⟨_, A, s, hp, hA, hs⟩ rfl; exact h A s hp hA hs,
+    fun h A s hp hA hs ↦ h ⟨w, A, s, hp, hA, hs⟩ rfl⟩
+
 /-- Along most Frobenius data the place leaves every finite set: a property of all but finitely
 many places holds at the place of most Frobenius data. -/
 lemma tendsto_place_mostFrobenii :
-    Tendsto (fun x : FrobeniusDatum E ↦ x.place) (mostFrobenii E) cofinite := by
-  -- any nonempty open set serves as its own small open set
-  intro S hS V hV hV_ne
-  refine ⟨V, subset_rfl, hV, hV_ne, ?_⟩
-  filter_upwards [hS] with w hw A s hp hA hs _ using hw
+    Tendsto (fun x : FrobeniusDatum E ↦ x.place) (mostFrobenii E) cofinite :=
+  mostFrobenii_eq (E := E) ▸ TauCeti.GaloisRep.tendsto_place_mostFrobeniiOf
 
 /-- If `p` holds at all but finitely many places, and `p` at the place of a Frobenius datum
 implies `q` of the datum, then `q` holds for most Frobenius data. When `q x` is `p x.place`, pass
@@ -313,48 +320,19 @@ lemma eventually_mostFrobenii_of_isOpenEmbedding {F : Type} [Field F] [EmbeddedN
     (hX : X ∈ mostFrobenii E) :
     ∀ᶠ y : FrobeniusDatum F in mostFrobenii F,
       ∀ x : FrobeniusDatum E, π x.place = y.place → φ x.frob = y.frob → x ∈ X := by
-  intro V hV hV_ne
-  by_cases h_meet : (φ ⁻¹' V).Nonempty
-  · -- Push forward the open set `O` that `hX` gives in `φ ⁻¹' V`; the exceptional places of `F`
-    -- lie in the image under `π` of the finitely many exceptional places of `E`.
-    obtain ⟨O, hO_sub, hO_open, hO_ne, h_cofinite⟩ :
-        ∃ O ⊆ φ ⁻¹' V, IsOpen O ∧ O.Nonempty ∧
-          ∀ᶠ w : FinPlace E in cofinite,
-            ∀ (A : ClosurePlace) (s : Gal(Ω/E)) (hp : w.q.Prime) (hA : IsPlaceOver A w)
-              (hs : IsFrob A w.q s⁻¹), s ∈ O → (⟨w, A, s, hp, hA, hs⟩ : FrobeniusDatum E) ∈ X :=
-      hX (φ ⁻¹' V) (hV.preimage hφ.continuous) h_meet
-    refine ⟨φ '' O, Set.image_subset_iff.2 hO_sub, hφ.isOpenMap O hO_open, hO_ne.image φ, ?_⟩
-    filter_upwards [(h_cofinite.image π).compl_mem_cofinite] with v hv A s hp hA hs hs_mem x hw hφx
-    have h_frob_mem : x.frob ∈ O := hφ.injective.mem_set_image.1 (by rwa [hφx])
-    -- were `x` outside `X`, its place would be exceptional and `v = π x.place` in the image
-    by_contra hx_not_mem
-    refine hv ⟨x.place, fun h_good ↦ hx_not_mem ?_, hw⟩
-    exact h_good x.valuationSubring x.frob x.prime_q x.isPlaceOver x.isFrob_inv h_frob_mem
-  · -- If `V` misses the range of `φ`, the condition is vacuous on `V` itself.
-    refine ⟨V, subset_rfl, hV, hV_ne, .of_forall fun v A s hp hA hs hs_mem x hw hφx ↦ ?_⟩
-    exact absurd ⟨x.frob, show φ x.frob ∈ V by rwa [hφx]⟩ h_meet
+  rw [mostFrobenii_eq] at hX ⊢
+  exact TauCeti.GaloisRep.eventually_mostFrobeniiOf_of_isOpenEmbedding hφ π hX
 
 /-- If most Frobenius data `(w, A, s)` satisfy `p s`, then `p` holds on a dense subset of
 `Gal(Ω/E)`. -/
 lemma dense_of_mostFrobenii {p : Gal(Ω/E) → Prop}
     (h : ∀ᶠ x : FrobeniusDatum E in mostFrobenii E, p x.frob) :
     Dense {s : Gal(Ω/E) | p s} := by
-  -- A nonempty open `V` contains an open set `O` as in the definition of `mostFrobenii`. By
-  -- Chebotarev `O⁻¹` contains an arithmetic Frobenius `σ` at a place of prime norm that is not
-  -- exceptional, so `p σ⁻¹` holds.
-  refine dense_iff_inter_open.2 fun V hV hV_ne ↦ ?_
-  obtain ⟨O, hOV, hO, hO_ne, h_cofinite⟩ :
-      ∃ O ⊆ V, IsOpen O ∧ O.Nonempty ∧
-        ∀ᶠ w : FinPlace E in cofinite,
-          ∀ (A : ClosurePlace) (s : Gal(Ω/E)) (hp : w.q.Prime) (hA : IsPlaceOver A w)
-            (hs : IsFrob A w.q s⁻¹), s ∈ O → p s :=
-    h V hV hV_ne
-  -- Chebotarev: a place `w` of prime norm outside the exceptional set of `h_cofinite`, a place
-  -- `A` of `Ω` above it, and an arithmetic Frobenius `σ ∈ O⁻¹` at `A`.
-  obtain ⟨w, hw_good, h_prime, A, hA, σ, hσ_inv, h_frob, -⟩ :=
-    chebotarev hO.inv hO_ne.inv h_cofinite
-  have h_frob_inv : IsFrob A w.q σ⁻¹⁻¹ := by rwa [inv_inv]
-  exact ⟨σ⁻¹, hOV hσ_inv, not_not.mp hw_good A σ⁻¹ h_prime hA h_frob_inv hσ_inv⟩
+  rw [mostFrobenii_eq] at h
+  refine h.dense_of_mostFrobeniiOf fun hO hO_ne hR ↦ ?_
+  -- By Chebotarev, a place of prime norm outside `R` has an arithmetic Frobenius in `O⁻¹`.
+  obtain ⟨w, hw, hp, A, hA, σ, hσ, h_frob, -⟩ := chebotarev hO.inv hO_ne.inv hR
+  exact ⟨⟨w, A, σ⁻¹, hp, hA, by rwa [inv_inv]⟩, not_not.mp hw, hσ⟩
 
 instance {g : Gal(Ω/E)} : NeBot (mostFrobeniiAt E g) :=
   -- Chebotarev gives density for each set in the Frobenius filter, hence compatibility

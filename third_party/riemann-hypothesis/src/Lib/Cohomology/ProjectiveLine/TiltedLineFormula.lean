@@ -1,5 +1,6 @@
 module
 
+import TauCeti.Algebra.Exact.Triangle
 import Mathlib.Algebra.Category.Grp.Zero
 import Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Kernels
 import Mathlib.RingTheory.Coalgebra.CoassocSimps
@@ -46,7 +47,7 @@ Notions from other files:
   `New.Variety.IsLerayHirschBasis` says that it is bijective.
 * `New.Variety.H`: The group Ext^n(N,F) in the category of functors from C to abelian groups.
 * `New.Variety.projLine`: The projective line as a functor on rings: B goes to the set of points
-  (1 + uv : v) with u, v in B, that is, pairs (u, v) modulo `New.Variety.projLineSetoid`.
+  (1 + uv : v) with u, v in B, that is, pairs (u, v) modulo `TauCeti.projLineSetoid`.
 * `New.Variety.freeAb`: The functor sending a set-valued functor Y to ℤ[Y], whose value at A is the
   free abelian group on Y(A).
 
@@ -63,11 +64,13 @@ See also `Lib.Cohomology.ProjectiveLine.ConstantLineFormula`.
 
 @[expose] public section
 
+open CategoryTheory Finsupp New.Variety.TotalH
+
 /-! ## Leray–Hirsch bases over the special fibre and at points of tests -/
 
 namespace New.Variety
 
-open CategoryTheory IsLocalRing TotalH ObjectProperty Finsupp CommAlgCat Ideal NatIso
+open IsLocalRing ObjectProperty CommAlgCat Ideal NatIso
 open Function hiding comp
 
 variable {D : Type 1} [Category D] {ℓ : ℕ} {A : Type} [CommRing A] {g : D ⥤ TestOver A}
@@ -208,8 +211,60 @@ lemma isLerayHirschBasis_of_forall_isField [InvertsPrime A ℓ] {F : AbFunctor D
     have h_coef : coef P = ev P m' := (coef_iff m' P).mpr fun n ↦ by simp [← hm']
     exact (DFunLike.congr_fun h_coef i).symm
 
--- Keeps definitional checks from unfolding the group structure of the Ext groups.
-seal addCommGroupH in
+/-- Let `F` be a coefficient functor on `D` whose point cohomology carries a `ZMod ℓ`-module
+structure, `k` a domain test over `A` whose map `ℤ[h_k ∘ g] → ℤ[pt]` is a cohomology equivalence
+for `F`, and `θ` a family of homogeneous classes in `Ext(L ∘ g, F)`. If their pull-backs along
+`oneLocConst` form a `ZMod ℓ`-basis of the cohomology of the point, then `θ` is a Leray–Hirsch
+basis at `k`. -/
+private lemma isLerayHirschBasis_of_isDomain_of_isCohomEquiv [InvertsPrime A ℓ] {F : AbFunctor D}
+    [Module (ZMod ℓ) (TotalH (freeAb (onePointFunctor D)) F)] {I : Type*} {d : I → ℕ}
+    {θ : (i : I) → H ((restrictAlong g).obj (locConstAlong (𝟭 (TestOver A)))) F (d i)}
+    {k : TestOver A} (hk : IsDomain k.obj)
+    (hpt : IsCohomEquiv F (freeAb.map (toUnit (g ⋙ reprBy k))))
+    (h_basis : Bijective (linearCombination (ZMod ℓ)
+      fun i : I ↦ pullbackAlong oneLocConst (θ i).toTotalH)) :
+    IsLerayHirschBasis θ (freeAb (reprBy k)) := by
+  let α : freeAb (g ⋙ reprBy k) ⟶ freeAb (onePointFunctor D) :=
+    freeAb.map (toUnit (g ⋙ reprBy k))
+  -- The locally constant functions on a point are the constants.
+  have h_domain : IsDomain (testIncl.obj ((TestOver.toTest A).obj ((𝟭 (TestOver A)).obj k))) :=
+    hk
+  let e : ZMod ℓ ≃+ TotalH (freeAb (reprBy k)) (locConstAlong (𝟭 (TestOver A))) :=
+    .trans ⟨.ofBijective _ bijective_const_of_isDomain, fun _ _ ↦ rfl⟩
+      (sectionEquiv (locConstAlong (𝟭 (TestOver A))) k)
+  -- `e 1`, restricted along `g`, is the class of the map `ℤ[h_k ∘ g] → L ∘ g` that sends every
+  -- generator to the constant function `1`.
+  have h_one : TotalH.map (restrictAlong g) (e 1) = homClass (α ≫ oneLocConst) :=
+    -- the two maps out of `ℤ[h_k ∘ g]` agree on generators
+    map_homClass.trans (congrArg homClass (freeAb.hom_ext (Y := g ⋙ reprBy k)))
+  have h_one_apply
+      (x : TotalH ((restrictAlong g).obj (locConstAlong (𝟭 (TestOver A)))) F) :
+      comp (TotalH.map (restrictAlong g) (e 1)) x = pullbackAlong (α ≫ oneLocConst) x := by
+    rw [h_one]
+    rfl
+  -- Both sides of the square are sums over `i : I`; the summands agree, since both are additive
+  -- in the coefficient `a`, which leaves `a = 1`, where `h_one` applies.
+  have h_summand (i : I) (a : ZMod ℓ) :
+      comp (TotalH.map (restrictAlong g) (e a)) (θ i).toTotalH =
+        pullbackAlong α (a • pullbackAlong oneLocConst (θ i).toTotalH) := by
+    rw [← a.natCast_zmod_val, ← nsmul_one, map_nsmul, map_nsmul, map_nsmul,
+      AddMonoidHom.smul_apply, h_one_apply, smul_assoc, one_smul, map_nsmul,
+      pullbackAlong_pullbackAlong]
+    -- the two sides now differ only in the instance of scalar multiplication by `ℕ`
+    rfl
+  -- Under these two bijections the Leray–Hirsch map is the linear combination of the pull-backs.
+  refine (Comparison.bijective_iff_of_comm_sq (fun w ↦ ?_) (mapRange.addEquiv e).bijective
+      hpt.bijective_pullbackAlong).1 h_basis
+  -- Both sides are sums over the support of `w`, with the summands of `h_summand`.
+  have h_sum : (w.sum fun (i : I) (a : ZMod ℓ) ↦
+        comp (TotalH.map (restrictAlong g) (e a)) (θ i).toTotalH) =
+      w.sum fun (i : I) (a : ZMod ℓ) ↦
+        pullbackAlong α (a • pullbackAlong oneLocConst (θ i).toTotalH) :=
+    sum_congr fun i _ ↦ h_summand i (w i)
+  -- `using!`: the restriction of `ℤ[h_k]` along `g` is `ℤ[h_k ∘ g]` by definition.
+  simpa [lerayHirsch, sum_mapRange_index, linearCombination, map_finsuppSum]
+    using! h_sum
+
 /-- A Leray–Hirsch basis over the special fibre. Here `A` is an absolutely integrally closed local
 domain in which `ℓ` is invertible (the instance `New.Variety.InvertsPrime A ℓ`), and `g` is a
 functor from `D` to tests over `A`. Let `M` be an `ℓ`-torsion coefficient along `g`
@@ -279,48 +334,13 @@ lemma exists_isLerayHirschBasis_of_isCohomDense [InvertsPrime A ℓ] (M : Torsio
   refine ⟨b, fun h_ne ↦ h_jb ⟨Set.mem_singleton j, h_ne⟩,
     fun c hc ↦ isLerayHirschBasis_of_forall_isField h_detect fun k φ hk ↦ ?_⟩
   let ψ : k₀ ⟶ k := f (IdealFamily.ofMaximalIdeal.botLocus.map φ hc)
-  -- `α` is the map `ℤ[h_k ∘ g] → ℤ[h_k₀ ∘ g] → ℤ[pt]`
-  let α : freeAb (g ⋙ reprBy k) ⟶ freeAb (onePointFunctor D) :=
-    freeAb.map (g.whiskerLeft (reprMap ψ)) ≫ freeAb.map (toUnit (g ⋙ reprBy k₀))
-  have hpt : IsCohomEquiv M.functor α :=
-    (h_detect.isCohomEquiv_map_of_isField k₀ k ψ (Field.toIsField _) hk).comp_iff.2 hk₀
-  -- The locally constant functions on a point are the constants.
-  have h_domain : IsDomain (testIncl.obj ((TestOver.toTest A).obj ((𝟭 (TestOver A)).obj k))) :=
-    hk.isDomain
-  let e : ZMod ℓ ≃+ TotalH (freeAb (reprBy k)) (locConstAlong (𝟭 (TestOver A))) :=
-    .trans ⟨.ofBijective _ bijective_const_of_isDomain, fun _ _ ↦ rfl⟩
-      (sectionEquiv (locConstAlong (𝟭 (TestOver A))) k)
-  -- `e 1`, restricted along `g`, is the class of the map `ℤ[h_k ∘ g] → L ∘ g` that sends every
-  -- generator to the constant function `1`.
-  have h_one : TotalH.map (restrictAlong g) (e 1) = homClass (α ≫ oneLocConst) :=
-    -- the two maps out of `ℤ[h_k ∘ g]` agree on generators
-    map_homClass.trans (congrArg homClass (freeAb.hom_ext (Y := g ⋙ reprBy k)))
-  have h_one_apply
-      (x : TotalH ((restrictAlong g).obj (locConstAlong (𝟭 (TestOver A)))) M.functor) :
-      comp (TotalH.map (restrictAlong g) (e 1)) x = pullbackAlong (α ≫ oneLocConst) x := by
-    rw [h_one]
-    rfl
-  -- Both sides of the square are sums over `i ∈ b`; the summands agree, since both are additive
-  -- in the coefficient `a`, which leaves `a = 1`, where `h_one` applies.
-  have h_summand (i : b) (a : ZMod ℓ) :
-      comp (TotalH.map (restrictAlong g) (e a)) i.val.snd.toTotalH =
-        pullbackAlong α (a • u i.val) := by
-    rw [← a.natCast_zmod_val]
-    simp only [← nsmul_one, map_nsmul, AddMonoidHom.smul_apply, h_one_apply, smul_assoc, one_smul,
-      pullbackAlong_pullbackAlong, u]
-    -- the two sides now differ only in the instance of scalar multiplication by `ℕ`
-    rfl
-  -- Under these two bijections the Leray–Hirsch map is the linear combination of the `u i`.
-  refine (Comparison.bijective_iff_of_comm_sq (fun w ↦ ?_) (mapRange.addEquiv e).bijective
-      hpt.bijective_pullbackAlong).1 h_basis
-  -- Both sides are sums over the support of `w`, with the summands of `h_summand`.
-  have h_sum : (w.sum fun (i : b) (a : ZMod ℓ) ↦
-        comp (TotalH.map (restrictAlong g) (e a)) i.val.snd.toTotalH) =
-      w.sum fun (i : b) (a : ZMod ℓ) ↦ pullbackAlong α (a • u i.val) :=
-    sum_congr fun i _ ↦ h_summand i (w i)
-  -- `using!`: the restriction of `ℤ[h_k]` along `g` is `ℤ[h_k ∘ g]` by definition.
-  simpa [lerayHirsch, sum_mapRange_index, linearCombination, map_finsuppSum]
-    using! h_sum
+  -- The map `ℤ[h_k ∘ g] → ℤ[h_k₀ ∘ g] → ℤ[pt]` equals `freeAb.map (toUnit (g ⋙ reprBy k))`.
+  have hα : freeAb.map (g.whiskerLeft (reprMap ψ)) ≫ freeAb.map (toUnit (g ⋙ reprBy k₀)) =
+      freeAb.map (toUnit (g ⋙ reprBy k)) :=
+    freeAb.hom_ext
+  have hpt : IsCohomEquiv M.functor (freeAb.map (toUnit (g ⋙ reprBy k))) :=
+    hα ▸ (h_detect.isCohomEquiv_map_of_isField k₀ k ψ (Field.toIsField _) hk).comp_iff.2 hk₀
+  exact isLerayHirschBasis_of_isDomain_of_isCohomEquiv hk.isDomain hpt h_basis
 
 /-! ## Tests over A: covering points and the projective line -/
 
@@ -334,12 +354,12 @@ instance TestOver.hasCoveringPoints : HasCoveringPoints (ι _ : TestOver A ⥤ C
     ![(forget₂ _ CommRingCat) B]
   let := ((η (.of B)).hom.comp (algebraMap A B)).toAlgebra
   let c : TestOver A := ⟨of A (E (.of B)), hE _⟩
-  let y : B ⟶ c.obj := ofHom ⟨(η (.of B)).hom, fun _ ↦ rfl⟩
+  let y : B ⟶ c.obj := ofHom { toRingHom := (η (.of B)).hom, commutes' := fun _ ↦ rfl }
   refine ⟨c, ⟨y⟩, fun c' φ ↦ ?_⟩
   -- A point `φ` of `B` in a test factors as `η ≫ ψ`, and `ψ` is a map of `A`-algebras.
   obtain ⟨ψ, hψ⟩ := hfac 0 ⟨_, c'.property⟩ ((forget₂ ..).map φ.down)
   exact ⟨⟨⟨CommAlg.homOfRingHom ψ.hom fun a ↦ congr($hψ _).trans (φ.down.hom'.commutes' a)⟩⟩,
-    congr(⟨ofHom ⟨$(hψ).hom', _⟩⟩)⟩
+    congr(⟨ofHom { toRingHom := $(hψ).hom', commutes' := _ }⟩)⟩
 
 /-- A power ℙ¹^J of the projective line, as a functor on A-algebras, is affinely covered along the
 inclusion `ι` of tests over A (`New.Variety.IsAffinelyCovered`): it is separated, and the affine
@@ -356,7 +376,8 @@ lemma isAffinelyCovered_projLinePow {J : Type} :
   · -- send the variables to the entries of pairs `(u, v)` chosen to represent the points `x i`
     let ψ : MvPolynomial (J ⊕ J) A →ₐ[A] c.obj :=
       MvPolynomial.aeval (Sum.elim (fun i ↦ (x i).down.out.1) fun i ↦ (x i).down.out.2)
-    have hψ (i : J) : ⟦(ψ (.X (.inl i)), ψ (.X (.inr i)))⟧ = (x i).down := by simp [ψ]
+    have hψ (i : J) : ⟦(ψ (.X (.inl i)), ψ (.X (.inr i)))⟧ = (x i).down := by
+      simpa [ψ] using! (x i).down.out_eq
     exact ⟨⟨ofHom ψ⟩, funext fun i ↦ ULift.down_injective (hψ i)⟩
 
 /-- If `A` is an absolutely integrally closed local ring in which the prime `ℓ` is invertible
@@ -395,10 +416,9 @@ and `New.Variety.sliceEquiv` passes from S ⊗ ℤ[X] to S over the category of 
 
 section TiltedLineFormula
 
-
 namespace New.Variety
 
-open CategoryTheory Limits Abelian TotalH PerfectLine projLine Finsupp
+open Limits Abelian PerfectLine projLine
 open ShortComplex (exact_cokernel ShortExact)
 open Function hiding comp comp_id comp_assoc
 
@@ -415,26 +435,7 @@ lemma TotalH.bijective_of_two_triangles {K P I W B : Type*} [AddGroup K] [AddGro
     Bijective (c.comp f) := by
   obtain ⟨hab, hbc, hca⟩ := h_first
   obtain ⟨hde, hef, hfd⟩ := h_second
-  obtain ⟨h_inj, h_surj⟩ := h_bij
-  -- As `d ∘ b` is onto, `d` is onto, so `e = 0` and `f` is injective; as `d ∘ b` is injective,
-  -- `a = 0` and `c` is onto.
-  have h_e_zero : ∀ p, e p = 0 :=
-    h_surj.forall.2 fun w ↦ hde.apply_apply_eq_zero (b w)
-  have h_zero_of_db (w : W) (hw : d (b w) = 0) : w = 0 := (injective_iff_map_eq_zero _).1 h_inj w hw
-  constructor
-  · -- If `c (f x) = 0` then `f x = b w` with `d (b w) = d (f x) = 0`; so `w = 0` and `f x = 0`.
-    refine (injective_iff_map_eq_zero (c.comp f)).2 fun x hx ↦ ?_
-    obtain ⟨w, hw⟩ : ∃ w : W, b w = f x := (hbc (f x)).1 hx
-    obtain rfl : w = 0 := h_zero_of_db w (by rw [hw, hfd.apply_apply_eq_zero x])
-    obtain ⟨p, rfl⟩ := (hef x).1 (by rw [← hw, map_zero])
-    exact h_e_zero p
-  · -- Write `y = c r` and correct `r` by some `b w` so that it lies in the kernel of `d`.
-    intro y
-    obtain ⟨r, rfl⟩ : ∃ r : I, c r = y :=
-      (hca y).1 (h_zero_of_db (a y) (by rw [hab.apply_apply_eq_zero y, map_zero]))
-    obtain ⟨w, hw⟩ : ∃ w : W, d (b w) = d r := h_surj (d r)
-    obtain ⟨x, hx⟩ : ∃ x : K, f x = r - b w := (hfd (r - b w)).1 (by simp [hw])
-    exact ⟨x, by simp [hx, hbc.apply_apply_eq_zero]⟩
+  exact Function.Exact.bijective_of_two_triangles hab hbc hca hde hef hfd h_bij
 
 /-- Fix `i : W' ⟶ W`, `δ : W ⟶ W`, `q : W ⟶ X`, a class `η ∈ Ext²(X, Y)` and `ε : Z₀ ⟶ Y`.
 The maps `j : B ⟶ X`, `y : Z₀ ⟶ K` and the class `ω ∈ Ext(B, K)` cancel `η` if `j` has a lifting
@@ -493,9 +494,74 @@ lemma isCohomEquiv_pushout_desc {i : W' ⟶ W} [Mono i] {δ' : W' ⟶ W'} {δ : 
   rw [← Φ.map_comp, pushout.inl_desc]
   exact h_eqv i h_acyclic
 
+/-- Let `Φ` be an exact functor after which `σ : P ⟶ W` is an equivalence for `F`. Then the
+product with the image under `Φ` of the class of `0 → ker σ → P → W → coker σ → 0`, the product of
+the classes `c₁`, `c₂` of its two halves, is bijective. -/
+private lemma bijective_comp_map_extClass_comp {P : AbFunctor C} (σ : P ⟶ W)
+    (c₁ : (ShortComplex.mk (Abelian.factorThruCoimage σ)
+      (cokernel.π (Abelian.factorThruCoimage σ)) (cokernel.condition _)).ShortExact)
+    (c₂ : (ShortComplex.mk (kernel.ι σ) (cokernel.π (kernel.ι σ))
+      (cokernel.condition (kernel.ι σ))).ShortExact)
+    {E : Type 1} [Category.{0} E] (Φ : AbFunctor C ⥤ AbFunctor E) [IsExactFunctor Φ]
+    {F : AbFunctor E} (hσ : IsCohomEquiv F (Φ.map σ)) :
+    Bijective (comp (F := F) (TotalH.map Φ (comp c₁.extClass.toTotalH c₂.extClass.toTotalH))) := by
+  have hσ' : Bijective (pullbackAlong (G := F)
+      (Φ.map (cokernel.π (kernel.ι σ)) ≫ Φ.map (Abelian.factorThruCoimage σ))) := by
+    rw [← Φ.map_comp, Abelian.coimage.fac]
+    exact hσ.bijective_pullbackAlong
+  have hσ_comp : Bijective ((pullbackAlong (G := F) (Φ.map (cokernel.π (kernel.ι σ)))).comp
+      (pullbackAlong (Φ.map (Abelian.factorThruCoimage σ)))) := by
+    simpa only [AddMonoidHom.coe_comp, Function.comp_def, pullbackAlong_pullbackAlong] using hσ'
+  -- The connecting maps of the two image sequences compose to a bijection.
+  have h_tri := bijective_of_two_triangles (exact_triangle (c₁.map_of_exact Φ) F)
+    (exact_triangle (c₂.map_of_exact Φ) F) hσ_comp
+  -- `using!`: the image of an extension class under `Φ` is the class of the image sequence only
+  -- up to unfolding `ShortComplex.map` (`Ext.mapExactFunctor_extClass`).
+  simpa [funext (map_comp_assoc _), Ext.mapExactFunctor_extClass] using! h_tri
 
--- Keeps definitional checks from unfolding the group structure of the Ext groups.
-seal addCommGroupH in
+/-- Given `i : W' ⟶ W` mono with `δ' ≫ i = i ≫ δ`, let `σ = pushout.desc i δ h_comm`, let
+`ι = Abelian.factorThruCoimage σ`, and let `ω` be the product of the extension classes of the two
+halves of `0 → ker σ → P → W → coker ι → 0`. Any factorisations `cokernel.π ι ≫ j = q` and
+`y ≫ u = ε` with `ω ∘ u^* = j^* ∘ η` form a Toda cancellation (`IsTodaCancellation`). -/
+private lemma isTodaCancellation_of_pushout_desc {X Y : AbFunctor C}
+    {i : W' ⟶ W} [Mono i] {δ' : W' ⟶ W'} {δ : W ⟶ W} (h_comm : δ' ≫ i = i ≫ δ)
+    {q : W ⟶ X} {η : H X Y 2} {ε : Z₀ ⟶ Y} :
+    let σ : pushout δ' i ⟶ W := pushout.desc i δ h_comm
+    let ι : Abelian.coimage σ ⟶ W := Abelian.factorThruCoimage σ
+    let c₁ : (ShortComplex.mk ι (cokernel.π ι) (cokernel.condition ι)).ShortExact :=
+      ShortExact.mk (exact_cokernel ι)
+    let c₂ : (ShortComplex.mk (kernel.ι σ) (cokernel.π (kernel.ι σ))
+        (cokernel.condition (kernel.ι σ))).ShortExact :=
+      ShortExact.mk (exact_cokernel (kernel.ι σ))
+    let ω : TotalH (cokernel ι) (kernel σ) := comp c₁.extClass.toTotalH c₂.extClass.toTotalH
+    ∀ {j : cokernel ι ⟶ X} {y : Z₀ ⟶ kernel σ} {u : kernel σ ⟶ Y},
+      cokernel.π ι ≫ j = q → y ≫ u = ε →
+      comp ω (homClass u) = comp (homClass j) η.toTotalH →
+      IsTodaCancellation i δ q η ε j y ω := by
+  intro σ ι c₁ c₂ ω j y u hj hyu h_class
+  -- The product with `ω` is bijective because `σ` is an equivalence for `F`.
+  have h_bij {E : Type 1} [Category.{0} E] (Φ : AbFunctor C ⥤ AbFunctor E) [IsExactFunctor Φ]
+      {F : AbFunctor E} (h_acyclic : ∀ k : ℕ, Subsingleton (H (Φ (cokernel i)) F k)) :
+      Bijective (comp (F := F) (TotalH.map Φ ω)) :=
+    bijective_comp_map_extClass_comp σ c₁ c₂ Φ (isCohomEquiv_pushout_desc h_comm Φ h_acyclic)
+  refine ⟨?_, ?_, ?_⟩
+  · -- `e` kills the image of `σ`, so it factors through the cokernel.
+    intro Q R e r s hi hδ hr
+    have h_ι_e : ι ≫ e = 0 := by
+      refine coequalizer.hom_ext ?_
+      ext1 <;> simp [ι, σ, hi, hδ]
+    exact ⟨cokernel.desc ι e h_ι_e,
+      coequalizer.hom_ext (by rw [cokernel.π_desc_assoc, hr, ← reassoc_of% hj])⟩
+  · -- Cancel `ω` in `j^* (η m) = ω s` to get `s = u^* m`, then `ε = y ≫ u`.
+    intro E _ Φ _ F h_acyclic m s hs
+    have h_nat : comp (TotalH.map Φ ω) (homClass (Φ.map u)) =
+        pullbackAlong (Φ.map j) (TotalH.map Φ η.toTotalH) := by
+      simpa only [TotalH.map_comp, map_homClass] using congr(TotalH.map Φ $h_class)
+    have hs_eq : pullbackAlong (Φ.map u) m = s :=
+      (h_bij Φ h_acyclic).1 ((comp_assoc_of_sq h_nat m).trans hs)
+    rw [← hs_eq, pullbackAlong_pullbackAlong, ← Φ.map_comp, hyu]
+  · exact fun Φ _ _ h_acyclic ↦ (h_bij Φ h_acyclic).2
+
 /-- Lemma on squares, for short exact `S`, `T`: let `i` be mono with `δ' ≫ i = i ≫ δ`, `z ≫ δ = 0`,
 `f : W ⟶ S.X₂` with `δ ≫ f = 0` and `i ≫ f = α₁ ≫ S.f`, and `α` with `α ≫ T.g = α₁ ≫ n` and
 `δ' ≫ α = i ≫ κ ≫ T.f`. Let `η` be the extension class of `S` times that of `T` pulled back along
@@ -547,53 +613,26 @@ lemma exists_isTodaCancellation {i : W' ⟶ W} [Mono i] {δ' : W' ⟶ W'} {δ : 
   have h_nat₂ : c₂.extClass.comp (Ext.mk₀ u) (add_zero 1) =
       (Ext.mk₀ (β ≫ n)).comp hT.extClass (zero_add 1) :=
     c₂.extClass_naturality hT ⟨u, τ, β ≫ n, hu, hτ⟩
-  -- The product with `ω` is bijective because `σ` is an equivalence for `F`.
-  have h_bij {E : Type 1} [Category.{0} E] (Φ : AbFunctor C ⥤ AbFunctor E) [IsExactFunctor Φ]
-      {F : AbFunctor E} (h_acyclic : ∀ k : ℕ, Subsingleton (H (Φ (cokernel i)) F k)) :
-      Bijective (comp (F := F) (TotalH.map Φ ω)) := by
-    have hσ : Bijective (pullbackAlong (G := F) (Φ.map (cokernel.π (kernel.ι σ)) ≫ Φ.map ι)) := by
-      rw [← Φ.map_comp, Abelian.coimage.fac]
-      exact (isCohomEquiv_pushout_desc h_comm Φ h_acyclic).bijective_pullbackAlong
-    have hσ_comp : Bijective ((pullbackAlong (G := F) (Φ.map (cokernel.π (kernel.ι σ)))).comp
-        (pullbackAlong (Φ.map ι))) := by
-      simpa only [AddMonoidHom.coe_comp, Function.comp_def, pullbackAlong_pullbackAlong] using hσ
-    -- The connecting maps of the two image sequences compose to a bijection.
-    have h_tri := bijective_of_two_triangles (exact_triangle (c₁.map_of_exact Φ) F)
-      (exact_triangle (c₂.map_of_exact Φ) F) hσ_comp
-    -- `using!`: the image of an extension class under `Φ` is the class of the image sequence only
-    -- up to unfolding `ShortComplex.map` (`Ext.mapExactFunctor_extClass`).
-    simpa [ω, funext (map_comp_assoc _), Ext.mapExactFunctor_extClass] using! h_tri
   have h_class : comp ω (homClass u) =
       comp (homClass j) (hS.extClass.comp (H.map T.X₁ n 1 hT.extClass) rfl).toTotalH := by
     simp [ω, j, H.map, h_nat₂, ← Ext.comp_assoc (h₁₂ := zero_add 1), comp_of, ← h_nat₁]
-  refine ⟨_, _, j, y, ω, ⟨?_, ?_, ?_⟩⟩
-  · -- `e` kills the image of `σ`, so it factors through the cokernel.
-    intro Q R e r s hi hδ hr
-    have h_ι_e : ι ≫ e = 0 := by
-      refine coequalizer.hom_ext ?_
-      ext1 <;> simp [ι, σ, hi, hδ]
-    exact ⟨cokernel.desc ι e h_ι_e, coequalizer.hom_ext (by simp [j, hr])⟩
-  · -- Cancel `ω` in `j^* (η m) = ω s` to get `s = u^* m`, then `ε = y ≫ u`.
-    intro E _ Φ _ F h_acyclic m s hs
-    have h_nat : comp (TotalH.map Φ ω) (homClass (Φ.map u)) = pullbackAlong (Φ.map j)
-        (TotalH.map Φ (hS.extClass.comp (H.map T.X₁ n 1 hT.extClass) rfl).toTotalH) := by
-      simpa only [TotalH.map_comp, map_homClass] using congr(TotalH.map Φ $h_class)
-    have hs_eq : pullbackAlong (Φ.map u) m = s :=
-      (h_bij Φ h_acyclic).1 ((comp_assoc_of_sq h_nat m).trans hs)
-    rw [← hs_eq, pullbackAlong_pullbackAlong, ← Φ.map_comp, hyu]
-  · exact fun Φ _ _ h_acyclic ↦ (h_bij Φ h_acyclic).2
+  exact ⟨_, _, j, y, ω, isTodaCancellation_of_pushout_desc h_comm (cokernel.π_desc ..) hyu h_class⟩
 
 section
 
 variable {p : ℕ} [ThePrime p]
 
 open Period in
+/-- On the tilted point summand (`false`), `gluing` evaluates at `0` (`evalZero`) to
+embed `OFlat`-points into the first disc (`false`) of `twoDiscs`. -/
 lemma gluing_apply_point (c : PadicTest)
     (t : (PadicTest.tilt ⋙ reprBy (CommAlgCat.of OFlat OFlat)).obj c) :
     (gluing.app c).hom (.of (⟨⟨false⟩, t⟩ : (tiltPointsSum pointOrTorus).obj c)) =
       .of (⟨⟨false⟩, ⟨evalZero _ ≫ t.down⟩⟩ : twoDiscs.obj c) := freeAb.desc_of ..
 
 open Period in
+/-- On the torus summand (`true`), `gluing` takes the difference of embeddings into the
+two discs (`-NNRat.coeHom` vs `NNRat.coeHom`), gluing them along `𝔾_m`. -/
 lemma gluing_apply_torus (c : PadicTest) (t : (PadicTest.tilt ⋙ reprBy (monoidAlg ℚ)).obj c) :
     (gluing.app c).hom (.of (⟨⟨true⟩, t⟩ : (tiltPointsSum pointOrTorus).obj c)) =
       .of (⟨⟨false⟩, ⟨discToTorus (-NNRat.coeHom) ≫ t.down⟩⟩ : twoDiscs.obj c) -
@@ -679,6 +718,50 @@ lemma etaAt_swap (x : TotalH (abTensor S (freeAb (projLineAlong g))) Θ.functor)
     simpa [h_eta_base, h_x_base] using h_sum q (basePt g)
   simpa [h_diag] using h_sum q r
 
+/-- Let `Θ` be a theory along `g` with coefficient `F`, and let `η` be `etaClass` of the line.
+Let `x` be a class in total Ext(S ⊗ ℤ[ℙ¹], F) whose pull-back to the base point of the line is
+zero. Then the slice `sliceEquiv x` times `η`, on the category of points of the line, equals the
+restriction of `x` composed with `η` at the tautological point (`Θ.cupClass`). -/
+private lemma mulClass_sliceEquiv_of_pullbackAlong_basePt_eq_zero
+    (x : TotalH (abTensor S (freeAb (projLineAlong g))) Θ.functor)
+    (h_inf : pullbackAlong (tensorPoint (freeAbSectionMap (basePt g)) S) x = 0) :
+    Θ.onElements.mulClass (S := elementsProj (projLineAlong g) ⋙ S)
+        (etaClass (elementsProj (projLineAlong g) ⋙ g)).toTotalH (sliceEquiv x) =
+      comp (TotalH.map (restrictAlong (elementsProj (projLineAlong g))) x) Θ.cupClass.toTotalH := by
+  refine sliceEquiv.injective ?_
+  -- `etaAt_swap` over pairs of points of the line exchanges the two tautological points `a`, `b`.
+  let π₁ : (projLineAlong g).Elements ⥤ C := elementsProj (projLineAlong g)
+  let π₂ : (projLineAlong (π₁ ⋙ g)).Elements ⥤ (projLineAlong g).Elements :=
+    elementsProj (projLineAlong (π₁ ⋙ g))
+  let a : (projLineAlong (π₂ ⋙ π₁ ⋙ g)).sections :=
+    ⟨fun X ↦ (π₂.obj X).val, fun f ↦ (π₂.map f).map_val⟩
+  let b : (projLineAlong (π₂ ⋙ π₁ ⋙ g)).sections := ⟨fun X ↦ X.val, fun f ↦ f.map_val⟩
+  let x' : TotalH (abTensor (π₂ ⋙ π₁ ⋙ S) (freeAb (projLineAlong (π₂ ⋙ π₁ ⋙ g))))
+      Θ.onElements.onElements.functor :=
+    TotalH.map (restrictAlong π₂) (TotalH.map (restrictAlong π₁) x)
+  -- Evaluation at the base point commutes with the two restrictions, and it kills `x`.
+  have h_inf' : pullbackAlong
+      (tensorPoint (freeAbSectionMap (basePt (π₂ ⋙ π₁ ⋙ g))) (π₂ ⋙ π₁ ⋙ S)) x' = 0 := by
+    have h_restrict : TotalH.map (restrictAlong π₂) (TotalH.map (restrictAlong π₁)
+        (pullbackAlong (tensorPoint (freeAbSectionMap (basePt g)) S) x)) = 0 := by
+      rw [h_inf, map_zero, map_zero]
+    -- `using!`: the restricted base point and evaluation there agree with those of the
+    -- restricted line only up to unfolding definitions.
+    simpa -dsimp [map_pullbackAlong] using! h_restrict
+  -- Restriction respects products, and it takes `η` at a point to `η` at that point.
+  have h_cup : TotalH.map (restrictAlong π₂)
+        (comp (TotalH.map (restrictAlong π₁) x) Θ.cupClass.toTotalH) =
+      comp x' (Θ.onElements.onElements.etaAt (freeAbSectionMap a)).toTotalH :=
+    (map_comp _).trans (congrArg (comp x') (Θ.onElements.map_etaAt_onElements _ _))
+  refine (Θ.onElements.sliceEquiv_mulClass (S := π₁ ⋙ S) (sliceEquiv x)).trans ?_
+  have h_first :
+      comp (TotalH.map (restrictAlong π₂) (sliceEquiv x)) Θ.onElements.cupClass.toTotalH =
+        comp (pullbackAlong (tensorPoint (freeAbSectionMap a) (π₂ ⋙ π₁ ⋙ S)) x')
+          (Θ.onElements.onElements.etaAt (freeAbSectionMap b)).toTotalH :=
+    congrArg (fun ξ ↦ comp ξ Θ.onElements.cupClass.toTotalH) map_pullbackAlong
+  exact h_first.trans ((etaAt_swap Θ.onElements.onElements x' h_inf' a b).trans
+    ((comp_assoc ..).trans (congrArg (pullbackAlong _) h_cup.symm)))
+
 /-- For a theory `Θ` along `g` and `S` with flat values, the projective line formula
 (`New.Variety.IsLerayHirschBasis` of `Θ.lineBasis`, the two classes η and 1 indexed by `Bool`) holds
 at `S` under two conditions. First, `h_inj`: the product y ↦ y · η is injective, where `η`
@@ -707,40 +790,8 @@ lemma isLerayHirschBasis_lineBasis_of_injective
     -- One inclusion holds as `η` vanishes at the base point.
     have h_comp (v : TotalH S Θ.functor) : at_inf (Θ.mulClass (etaClass g).toTotalH v) = 0 :=
       (Θ.mulClass_eq_comp_etaAt _ _ rfl v).trans (Θ.comp_etaAt_basePt v)
-    refine .of_comp_of_mem_range (funext h_comp) fun x h_inf ↦ h_image x (sliceEquiv.injective ?_)
-    -- If `x` vanishes at the base point, `etaAt_swap` over pairs of points of the line exchanges
-    -- the two tautological points `a`, `b`; this is the criterion `h_image`.
-    let π₁ : (projLineAlong g).Elements ⥤ C := elementsProj (projLineAlong g)
-    let π₂ : (projLineAlong (π₁ ⋙ g)).Elements ⥤ (projLineAlong g).Elements :=
-      elementsProj (projLineAlong (π₁ ⋙ g))
-    let a : (projLineAlong (π₂ ⋙ π₁ ⋙ g)).sections :=
-      ⟨fun X ↦ (π₂.obj X).val, fun f ↦ (π₂.map f).map_val⟩
-    let b : (projLineAlong (π₂ ⋙ π₁ ⋙ g)).sections := ⟨fun X ↦ X.val, fun f ↦ f.map_val⟩
-    let x' : TotalH (abTensor (π₂ ⋙ π₁ ⋙ S) (freeAb (projLineAlong (π₂ ⋙ π₁ ⋙ g))))
-        Θ.onElements.onElements.functor :=
-      TotalH.map (restrictAlong π₂) (TotalH.map (restrictAlong π₁) x)
-    -- Evaluation at the base point commutes with the two restrictions, and it kills `x`.
-    have h_inf' : pullbackAlong
-        (tensorPoint (freeAbSectionMap (basePt (π₂ ⋙ π₁ ⋙ g))) (π₂ ⋙ π₁ ⋙ S)) x' = 0 := by
-      have h_restrict :
-          TotalH.map (restrictAlong π₂) (TotalH.map (restrictAlong π₁) (at_inf x)) = 0 := by
-        rw [show at_inf x = 0 from h_inf, map_zero, map_zero]
-      -- `using!`: the restricted base point and evaluation there agree with those of the
-      -- restricted line only up to unfolding definitions.
-      simpa -dsimp [at_inf, map_pullbackAlong] using! h_restrict
-    -- Restriction respects products, and it takes `η` at a point to `η` at that point.
-    have h_cup : TotalH.map (restrictAlong π₂)
-          (comp (TotalH.map (restrictAlong π₁) x) Θ.cupClass.toTotalH) =
-        comp x' (Θ.onElements.onElements.etaAt (freeAbSectionMap a)).toTotalH :=
-      (map_comp _).trans (congrArg (comp x') (Θ.onElements.map_etaAt_onElements _ _))
-    refine (Θ.onElements.sliceEquiv_mulClass (S := π₁ ⋙ S) (sliceEquiv x)).trans ?_
-    have h_first :
-        comp (TotalH.map (restrictAlong π₂) (sliceEquiv x)) Θ.onElements.cupClass.toTotalH =
-          comp (pullbackAlong (tensorPoint (freeAbSectionMap a) (π₂ ⋙ π₁ ⋙ S)) x')
-            (Θ.onElements.onElements.etaAt (freeAbSectionMap b)).toTotalH :=
-      congrArg (fun ξ ↦ comp ξ Θ.onElements.cupClass.toTotalH) map_pullbackAlong
-    exact h_first.trans ((etaAt_swap Θ.onElements.onElements x' h_inf' a b).trans
-      ((comp_assoc ..).trans (congrArg (pullbackAlong _) h_cup.symm)))
+    exact .of_comp_of_mem_range (funext h_comp) fun x h_inf ↦
+      h_image x (mulClass_sliceEquiv_of_pullbackAlong_basePt_eq_zero Θ x h_inf)
   -- Restriction `r` from the points of the line to the base point undoes the pull-back, and it
   -- corresponds to `at_inf` under `sliceEquiv`.
   let r {N : AbFunctor C} : TotalH (elementsProj (projLineAlong g) ⋙ N)
@@ -775,9 +826,6 @@ lemma isLerayHirschBasis_lineBasis_of_injective
   exact ((map_add sliceEquiv _ _).trans
     (congrArg₂ (· + ·) (Θ.sliceEquiv_mulClass ..) (sliceEquiv.apply_symm_apply _))).symm
 
-
--- Keeps definitional checks from unfolding the group structure of the Ext groups.
-seal addCommGroupH in
 open TensorProduct in
 /-- The projective line formula holds for a theory `Θ` along `g` if the class `η` is cancelled
 (`New.Variety.IsTodaCancellation`) along a map `i`, with `ε` the generator `tateGen` of the Tate
@@ -904,22 +952,8 @@ private lemma exists_isTodaCancellation_etaClass_of_squares [Algebra A ℂ_[ℓ]
       (y : freeAb (onePointFunctor PadicTest) ⟶ K) (ω : TotalH B K),
       IsTodaCancellation gluing δ q (etaClass (genericTestOver A)) (tateGen (genericTestOver A))
         j y ω := by
-  -- The twist of either disc fixes the origin.
-  have h_origin : origin ⟨true⟩ ≫ oneSub (discTwist χ) = 0 := by
-    refine freeAb.hom_ext fun c x ↦ ?_
-    let z : twoDiscs.obj c := ⟨⟨true⟩, ⟨evalZero _⟩⟩
-    have h_origin_app : (origin ⟨true⟩).app c (FreeAddCommGroup.of x) = FreeAddCommGroup.of z :=
-      freeAb.desc_of ..
-    let z' : twoDiscs.obj c :=
-      ⟨⟨true⟩, ⟨discTwist χ ⟨true⟩ ≫ evalZero (PadicTest.tilt.obj c)⟩⟩
-    have h_twist : (oneSub (discTwist χ)).app c (.of z) = .of z - .of z' :=
-      freeAb.desc_of ..
-    have h_fixed : z' = z :=
-      congrArg (fun t ↦ (⟨⟨true⟩, ⟨t⟩⟩ : twoDiscs.obj c)) (discTwist_comp_evalZero ..)
-    exact (congrArg ((oneSub (discTwist χ)).app c) h_origin_app).trans
-      (h_twist.trans (sub_eq_zero.mpr (congrArg FreeAddCommGroup.of h_fixed.symm)))
   obtain ⟨B, K, j, y, ω, h_toda⟩ := exists_isTodaCancellation (oneSub_comp_gluing χ) (origin ⟨true⟩)
-    h_origin
+    (origin_comp_oneSub_discTwist_eq_zero χ ⟨true⟩)
     (cocycle _).shortExact_extension (shortExact_kummerSeq (genericTestOver A)) f α κ (𝟙 _) _
     h_torus h_disc h_kummer (Category.comp_id _)
   -- The 2-extension along the identity is `η`.
@@ -1027,12 +1061,8 @@ lemma exists_isTodaCancellation_etaClass [Algebra A ℂ_[ℓ]] :
           (ρ c (y.snd.down.hom (single 1 1)))) := freeAb.desc_of ..
   have h_alpha (c : PadicTest) (q : (PadicTest.tilt ⋙ reprBy (monoidAlg ℚ)).obj c) :
       (α.app c).hom (FreeAddCommGroup.of (⟨⟨true⟩, q⟩ : (tiltPointsSum pointOrTorus).obj c)) =
-        pow c q := by
-    let r : (tiltPointsSum pointOrTorus).obj c := ⟨⟨true⟩, q⟩
-    change FreeAddCommGroup.lift (pow c)
-      (((projFirst (B := pointOrTorus)).app c).hom (FreeAddCommGroup.of r)) = _
-    exact (congrArg (FreeAddCommGroup.lift (pow c))
-      (projFirst_true (B := pointOrTorus) c q)).trans (FreeAddCommGroup.lift_apply_of ..)
+        pow c q :=
+    (projFirst_comp_true (B := pointOrTorus) _ c q).trans (freeAb.desc_of pow _ c q)
   have h_torus : (α ≫ (kummerSeq (genericTestOver A)).g) ≫
       (cocycle (genericTestOver A)).extension.f = gluing ≫ f := by
     -- On the torus the frames `(X, 1)` and `(1, X⁻¹)` differ by the unit `X`.
@@ -1042,11 +1072,7 @@ lemma exists_isTodaCancellation_etaClass [Algebra A ℂ_[ℓ]] :
       let z : twoDiscs.obj c := ⟨⟨false⟩, ⟨evalZero (PadicTest.tilt.obj c)⟩⟩
       have h_glue : (gluing.app c).hom (FreeAddCommGroup.of y₀) = FreeAddCommGroup.of z := by
         simpa only [y₀, z, evalZero_comp] using gluing_apply_point c y
-      have h_a : (α.app c).hom (FreeAddCommGroup.of y₀) = 0 := by
-        change FreeAddCommGroup.lift (pow c)
-          (((projFirst (B := pointOrTorus)).app c).hom (FreeAddCommGroup.of y₀)) = 0
-        exact (congrArg (FreeAddCommGroup.lift (pow c))
-          (projFirst_false (B := pointOrTorus) c y)).trans (map_zero _)
+      have h_a : (α.app c).hom (FreeAddCommGroup.of y₀) = 0 := projFirst_comp_false _ c y
       change ((cocycle _).extension.f.app c).hom
           (((kummerSeq (genericTestOver A)).g.app c).hom ((α.app c).hom (FreeAddCommGroup.of y₀))) =
         (f.app c).hom ((gluing.app c).hom (FreeAddCommGroup.of y₀))
@@ -1123,11 +1149,7 @@ lemma exists_isTodaCancellation_etaClass [Algebra A ℂ_[ℓ]] :
       change (α.app c).hom (((oneSub (pointOrTorusTwist χ)).app c).hom (FreeAddCommGroup.of y₀)) =
         ((kummerSeq (genericTestOver A)).f.app c).hom
           ((κ.app c).hom ((gluing.app c).hom (FreeAddCommGroup.of y₀)))
-      rw [h_twist, h_glue]
-      change _ = ((kummerSeq (genericTestOver A)).f.app c).hom
-        (((tateGen (genericTestOver A)).app c).hom ((freeAb.map (toUnit _)).app c
-          (((projFirst (B := fun _ ↦ monoidAlg ℚ≥0)).app c).hom (FreeAddCommGroup.of z))))
-      rw [projFirst_false (B := fun _ ↦ monoidAlg ℚ≥0) c z.snd]
+      rw [h_twist, h_glue, projFirst_comp_false (B := fun _ ↦ monoidAlg ℚ≥0) _ c z.snd]
       simp only [map_zero]
     · let y' : (PadicTest.tilt ⋙ reprBy (monoidAlg ℚ)).obj c := y
       let y₁ : (tiltPointsSum pointOrTorus).obj c := ⟨⟨true⟩, y'⟩
@@ -1136,21 +1158,12 @@ lemma exists_isTodaCancellation_etaClass [Algebra A ℂ_[ℓ]] :
       let t₁ : (tiltPointsSum pointOrTorus).obj c := ⟨⟨true⟩, t⟩
       let z₀ : twoDiscs.obj c := ⟨⟨false⟩, ⟨discToTorus (-NNRat.coeHom) ≫ y'.down⟩⟩
       let z₁ : twoDiscs.obj c := ⟨⟨true⟩, ⟨discToTorus NNRat.coeHom ≫ y'.down⟩⟩
-      let π := (freeAb.map (toUnit (PadicTest.tilt ⋙ reprBy (monoidAlg ℚ≥0)))).app c
       let τ := ((tateGen (genericTestOver A)).app c).hom
-      have h_zero : (κ.app c).hom (FreeAddCommGroup.of z₀) = 0 := by
-        change τ (π (((projFirst (B := fun _ ↦ monoidAlg ℚ≥0)).app c).hom
-          (FreeAddCommGroup.of z₀))) = 0
-        rw [projFirst_false (B := fun _ ↦ monoidAlg ℚ≥0) c z₀.snd]
-        simp only [map_zero]
-      have h_one : (κ.app c).hom (FreeAddCommGroup.of z₁) = τ (FreeAddCommGroup.of PUnit.unit) := by
-        change τ (π (((projFirst (B := fun _ ↦ monoidAlg ℚ≥0)).app c).hom
-          (FreeAddCommGroup.of z₁))) = _
-        rw [projFirst_true (B := fun _ ↦ monoidAlg ℚ≥0) c z₁.snd]
-        change τ ((freeAb.map (toUnit (PadicTest.tilt ⋙ reprBy (monoidAlg ℚ≥0)))).app c
-          (FreeAddCommGroup.of z₁.snd)) = _
-        rw [freeAb.map_of]
-        rfl
+      have h_zero : (κ.app c).hom (FreeAddCommGroup.of z₀) = 0 :=
+        projFirst_comp_false (B := fun _ ↦ monoidAlg ℚ≥0) _ c z₀.snd
+      have h_one : (κ.app c).hom (FreeAddCommGroup.of z₁) = τ (FreeAddCommGroup.of PUnit.unit) :=
+        (projFirst_comp_true (B := fun _ ↦ monoidAlg ℚ≥0) _ c z₁.snd).trans
+          (congrArg τ (freeAb.map_of ..))
       have h_lhs : (α.app c).hom (((oneSub (pointOrTorusTwist χ)).app c).hom
           (FreeAddCommGroup.of y₁)) = pow c y' - pow c t := by
         have h_sub : ((oneSub (pointOrTorusTwist χ)).app c).hom (FreeAddCommGroup.of y₁) =

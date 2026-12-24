@@ -5,6 +5,8 @@ import Mathlib.RingTheory.Valuation.Algebraic
 import Mathlib.NumberTheory.Multiplicity
 import Mathlib.RingTheory.Polynomial.Cyclotomic.Roots
 import TauCeti.NumberTheory.Cyclotomic.Surjectivity
+import TauCeti.NumberTheory.Cyclotomic.ValuationFrobenius
+import TauCeti.RingTheory.RootsOfUnity.Basic
 public import Lib.General.Topology
 public import Lib.ClassField.GaloisCohomology.ContinuousCocycles
 public import Lib.ClassField.Places.ProfiniteGalois -- shake: keep (needed public by an exposed definition)
@@ -69,13 +71,20 @@ instance isClosed_decompGroup : IsClosed (decompGroup Γ A : Set Γ) := by
   rw [h_eq]
   exact isClosed_iInter fun x ↦ isClosed_setOf_smul x fun y ↦ y ∈ A ↔ x ∈ A
 
+omit K [Field K] [Algebra K Ω] [TopologicalSpace Γ] [IsProGalois Γ K Ω] in
+/-- For any `σ` in the decomposition group of `A`, pulling `A.valuation` back along the action of
+`σ` yields an equivalent valuation. -/
+private lemma decompGroup.isEquiv_val_comap (hσ : σ ∈ decompGroup Γ A) :
+    (A.valuation.comap (toRingHom Γ Ω σ)).IsEquiv A.valuation :=
+  Valuation.isEquiv_of_val_le_one fun {z} ↦ by
+    simpa [ValuationSubring.valuation_le_one_iff] using mem_decompGroup_iff.mp hσ z
+
 /-- For `Γ` the Galois group of `Ω / K`, an element `σ` of the decomposition group of `A` preserves
 the valuation of `A`: `σ • x` and `x` have the same valuation for every `x` in `Ω`. -/
 lemma decompGroup.val_smul (hσ : σ ∈ decompGroup Γ A) (x : Ω) :
     A.valuation (σ • x) = A.valuation x := by
   have h_equiv : (A.valuation.comap (toRingHom Γ Ω σ)).IsEquiv A.valuation :=
-    Valuation.isEquiv_of_val_le_one fun {z} ↦ by
-      simpa [ValuationSubring.valuation_le_one_iff] using mem_decompGroup_iff.mp hσ z
+    decompGroup.isEquiv_val_comap hσ
   -- A positive power of the valuation of `x` is the valuation of an element of `K`.
   obtain ⟨n, r, hn, -, h_pow⟩ :=
     A.valuation.exists_map_pow_eq_map_algebraMap_of_isAlgebraic
@@ -117,11 +126,23 @@ section
 
 /-! ### Roots of unity modulo a valuation -/
 
+/-- A ring homomorphism from an integral domain preserves primitivity of an `N`-th root of unity
+when `N` is nonzero in the target ring. -/
+lemma _root_.IsPrimitiveRoot.map_of_neZero_natCast {R S : Type*} [CommRing R] [IsDomain R]
+    [CommRing S] [NeZero (N : S)] {x : R} (hx : IsPrimitiveRoot x N) (f : R →+* S) :
+    IsPrimitiveRoot (f x) N := by
+  refine ⟨by rw [← map_pow, hx.pow_eq_one, map_one], fun l hl ↦ ?_⟩
+  have h_not_mem : (N : R) ∉ RingHom.ker f := by simpa using NeZero.ne (N : S)
+  have h_pow : x ^ l = 1 := TauCeti.eq_one_of_pow_eq_one_of_sub_one_mem h_not_mem
+    (by rw [pow_right_comm, hx.pow_eq_one, one_pow]) (by simpa [sub_eq_zero] using hl)
+  exact hx.dvd_of_pow_eq_one l h_pow
+
+/-- An `N`-th root of unity `x` in `Ω` with `A.valuation (x - 1) < A.valuation N` is `1`. -/
 private lemma root_eq_one_of_val_sub_lt {x : Ω} (hx : x ^ N = 1)
     (h_val_lt : A.valuation (x - 1) < A.valuation N) : x = 1 := by
   -- The binomial expansion of x ^ (N + 1) gives N * (x - 1) = -(x - 1)^2 * b.
-  obtain ⟨a, ha⟩ := (A.valuation_le_iff _ _).mp h_val_lt.le
-  obtain ⟨b, hb⟩ := sq_dvd_add_pow_sub_sub (a * N) (1 : A) (N + 1)
+  obtain ⟨a, _⟩ := (A.valuation_le_iff _ _).mp h_val_lt.le
+  obtain ⟨b, _⟩ := sq_dvd_add_pow_sub_sub (a * N) (1 : A) (N + 1)
   contrapose! h_val_lt
   refine (A.valuation_le_iff _ _).mpr ⟨-b, ?_⟩
   simp_all [Subtype.ext_iff]
@@ -217,12 +238,10 @@ include h_frob hN
 /-- Let `σ` be a Frobenius for `q` at `A` (`h_frob : IsFrob A q σ`) and let `N` be a unit of `A`
 (`hN : A N = 1`). Then the character modulo `N` takes the value `q` at `σ`. -/
 lemma IsFrob.cyclotomicCharMod_eq : (cyclotomicCharMod Ω N σ).val = q := by
-  -- `σ • ζ` and `ζ ^ q` are `N`-th roots of unity that are congruent modulo the maximal ideal.
-  obtain ⟨-, h_cong⟩ := h_frob
-  refine cyclotomicCharMod_eq_iff.mpr fun ζ hζ ↦ eq_of_val_sub_lt_one hN ?_ ?_ (h_cong ζ ?_)
-  · simp [← smul_pow', hζ]
-  · simp [pow_right_comm, hζ]
-  · simp [← pow_le_one_iff (ne N), ← map_pow, hζ]
+  exact TauCeti.coe_modularCyclotomicCharacter_eq_of_valuation_sub_pow_lt_one
+    (σ := MulSemiringAction.toRingEquiv Γ Ω σ)
+    (HasEnoughRootsOfUnity.natCard_rootsOfUnity Ω N) hN
+    (fun _ hx ↦ h_frob.valuation_sub_pow_lt_one hx)
 
 /-- Let `Ω` be algebraically closed of characteristic zero, `N ≠ 0` a unit of `A` (`hN`), and `σ`
 stabilise `A` with `σ x ≡ x ^ q` on `A` (`h_frob`). Then `σ` fixes the `N`-th roots of unity if
@@ -263,11 +282,24 @@ lemma pow_dvd_cyclotomicChar_sub_iff (r : ℕ) :
     l.cast ^ r ∣ (cyclotomicChar Ω l σ).val - q ↔ (cyclotomicCharMod Ω (l ^ r) σ).val = q := by
   simp [← Ideal.mem_span_singleton, ← ker_toZModPow, cyclotomicCharMod_prime_pow_eq, sub_eq_zero]
 
+/-- If the cyclotomic character modulo `N` takes the value `a` at `g`, then every divisor `m`
+of `N` divides `χ_l(g) - a` in `ℤ_[l]`. -/
+lemma dvd_cyclotomicChar_sub_of_mod_eq {m : ℕ} (hm : m ∣ N)
+    (h_mod : (cyclotomicCharMod Ω N g).val = a) :
+    (m : ℤ_[l]) ∣ (cyclotomicChar Ω l g).val - a := by
+  -- Up to a unit, `m` is a power of `l` in `ℤ_[l]`, and modulo that power the `l`-adic cyclotomic
+  -- character of `g` is `a`.
+  have hm_ne : (m : ℤ_[l]) ≠ 0 := Nat.cast_ne_zero.mpr (ne_zero_of_dvd_ne_zero (NeZero.ne N) hm)
+  have h_pow_dvd : (l : ℤ_[l]) ^ multiplicity l m ∣ (cyclotomicChar Ω l g).val - a :=
+    (pow_dvd_cyclotomicChar_sub_iff _).mpr
+      (cyclotomicCharMod_eq_of_dvd ((pow_multiplicity_dvd l m).trans hm) h_mod)
+  exact (PadicInt.unitCoeff_spec hm_ne).dvd.trans (by simpa [PadicInt.valuation] using h_pow_dvd)
+
 /-- Let `Ω` be algebraically closed of characteristic `0`, let `A` be a `ℤ_l`-module (here not the
 valuation subring) and `f : A → B` additive with image killed by `l ^ r` (`h_kill`). Then
 `f (χ_l(σ) • x) = χ_{l^r}(σ) • f x`, where `χ_l` is the `l`-adic and `χ_{l^r}` the mod `l ^ r`
 cyclotomic character. -/
-lemma map_cyclotomicChar_smul {A B : Type*} [AddCommGroup A] [Module ℤ_[l] A] [AddCommGroup B]
+lemma map_cyclotomicChar_smul {A B : Type*} [AddCommMonoid A] [Module ℤ_[l] A] [AddMonoid B]
     (f : A →+ B) (r : ℕ) (h_kill : ∀ x : A, l ^ r • f x = 0) (x : A) :
     f ((cyclotomicChar Ω l σ).val • x) =
       (cyclotomicCharMod Ω (l ^ r) σ : ZMod (l ^ r)).val • f x := by
@@ -286,11 +318,9 @@ Frobenius for the natural number `q` at the valuation subring `A` of `Ω`, and l
 a unit of `A`. Then the `l`-adic cyclotomic character takes the value `q` at `σ`. -/
 lemma IsFrob.cyclotomicChar_eq (h_frob : IsFrob A q σ) (hl : A l = 1) :
     (cyclotomicChar Ω l σ).val = q := by
-  -- an `l`-adic integer is determined by its residues modulo the powers of `l`, and each residue is
-  -- the value at `σ` of the character modulo `l ^ r`
-  have h_res (r : ℕ) : (cyclotomicCharMod Ω (l ^ r) σ).val = q :=
-    h_frob.cyclotomicCharMod_eq (by simp [hl])
-  simpa [← ext_of_toZModPow, cyclotomicCharMod_prime_pow_eq] using h_res
+  exact TauCeti.coe_cyclotomicCharacter_eq_of_valuation_sub_pow_lt_one
+    (σ := MulSemiringAction.toRingEquiv Γ Ω σ) hl
+    (fun _ hx ↦ h_frob.valuation_sub_pow_lt_one hx)
 
 /-- An element of the inertia group of `A` lies in the kernel of the `l`-adic cyclotomic character
 when the prime `l` is a unit of `A`. -/
@@ -306,14 +336,11 @@ variable {Γ' Ω' : Type*} [Group Γ'] [Field Ω'] [MulSemiringAction Γ' Ω'] [
 intertwines `g` and `g'` (`h_comm`), the characters modulo `N` agree at `g` and `g'`. -/
 lemma cyclotomicCharMod_eq_of_equivariant (h_comm : ∀ x : Ω, j (g • x) = g' • j x) :
     cyclotomicCharMod Ω N g = cyclotomicCharMod Ω' N g' := by
-  -- If `ζ` is an `N`-th root of unity then so is `j ζ`, and `j (g • ζ) = g' • j ζ` is `j ζ` raised
-  -- to the exponent given by `g'`.
-  have h_val_eq : (cyclotomicCharMod Ω N g : ZMod N) =
-      (cyclotomicCharMod Ω' N g' : ZMod N).val := by
-    refine cyclotomicCharMod_eq_iff.mpr fun ζ hζ ↦ j.injective ?_
-    have hζ' : j ζ ^ N = 1 := by rw [← map_pow, hζ, map_one]
-    rw [h_comm, smul_eq_pow_cyclotomicCharMod (N := N) g' hζ', map_pow]
-  exact ext (h_val_eq.trans (ZMod.natCast_zmod_val _))
+  -- A single primitive root determines the character, and its image under `j` is still primitive.
+  obtain ⟨ζ, hζ⟩ : ∃ ζ : Ω, IsPrimitiveRoot ζ N := prim
+  refine Units.ext ((cyclotomicCharMod_eq_of_isPrimitiveRoot (g := g')
+    (hζ.map_of_injective j.injective) ?_).trans (ZMod.natCast_zmod_val _)).symm
+  rw [← h_comm, smul_eq_pow_cyclotomicCharMod g hζ.pow_eq_one, map_pow]
 
 /-- Let `Γ`, `Γ'` act on algebraically closed fields `Ω`, `Ω'` of characteristic `0`, and let
 `j : Ω → Ω'` be a ring homomorphism with `j (g • x) = g' • j x` for all `x` (`h_comm`). Then the
@@ -331,8 +358,10 @@ omit [IsAlgClosed Ω] [CharZero Ω] in
 /-- For the Galois group `Γ` of `Ω / K`, with `l` a prime natural number, the `l`-adic cyclotomic
 character is continuous. -/
 lemma continuous_cyclotomicChar : Continuous (cyclotomicChar (Γ := Γ) Ω l) :=
-  (cyclotomicCharacter.continuous l K Ω).comp
-    (continuous_of_equivariant_emb (φ := MulSemiringAction.toAlgAut Γ K Ω) 1 fun _ _ ↦ rfl)
+  -- `(… :)`: elaborated first without the expected type, which `Continuous.comp` would otherwise
+  -- try to unify by unfolding `cyclotomicCharacter`.
+  ((cyclotomicCharacter.continuous l K Ω).comp
+    (continuous_of_equivariant_emb (φ := MulSemiringAction.toAlgAut Γ K Ω) 1 fun _ _ ↦ rfl) :)
 
 open IntermediateField Subgroup MonoidHom IsCyclotomicExtension
 
@@ -360,6 +389,7 @@ def rootPowHom :
     -- the powers of a primitive root are all the `N`-th roots of unity
     by simpa [intCast_surjective.exists, SetLike.ext_iff] using! hζ.zpowers_eq⟩
 
+/-- The value of `rootPowHom Ω N` at `1` is a primitive `N`-th root of unity. -/
 lemma isPrimitiveRoot_rootPowHom_one : IsPrimitiveRoot ((rootPowHom Ω N).val 1).toMul N := by
   obtain ⟨h_inj, -⟩ := (rootPowHom Ω N).property
   exact IsPrimitiveRoot.iff_orderOf.mpr ((addOrderOf_injective _ h_inj 1).trans (by simp))

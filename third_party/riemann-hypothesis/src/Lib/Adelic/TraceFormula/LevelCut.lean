@@ -64,14 +64,18 @@ lemma commute_offPlace_ofSplitPlace (hw : w.IsSplit) (g : Gf E n) (x : GL n (Loc
 
 section Algebraic
 
-variable (hw : w.IsSplit) {K : Subgroup (Gf E n)} {J : Subgroup (GL n (LocField w))}
-  {M : Type} [AddCommGroup M] [Module ℂ M] (ρ : Representation ℂ (Gf E n) M) [IsLevel K]
+variable (hw : w.IsSplit) {K : Subgroup (Gf E n)} {J : Subgroup (GL n (LocField w))} [IsLevel K]
+
+section
+
+variable {R M : Type*} [CommSemiring R] [AddCommMonoid M] [Module R M]
+  (ρ : Representation R (Gf E n) M)
 
 /-- The action of an element through its part off `w`. -/
-abbrev offRep : Representation ℂ (Gf E n) M := ρ.comp (offPlace hw)
+abbrev offRep : Representation R (Gf E n) M := ρ.comp (offPlace hw)
 
 /-- The action of the group at `w`. -/
-abbrev localRep : Representation ℂ (GL n (LocField w)) M := ρ.comp (ofSplitPlace hw)
+abbrev localRep : Representation R (GL n (LocField w)) M := ρ.comp (ofSplitPlace hw)
 
 /-- An element acts as its component at `w` followed by its part off `w`. -/
 lemma apply_eq_offRep_localRep (g : Gf E n) (y : M) :
@@ -79,23 +83,29 @@ lemma apply_eq_offRep_localRep (g : Gf E n) (y : M) :
   simp [← mul_apply_eq_comp, ← map_mul, offPlace_apply]
 
 /-- The action of an element off `w` commutes with the action of the group algebra at `w`. -/
-lemma commute_offRep_localRep (g : Gf E n) (u : ℂ[GL n (LocField w)]) :
+lemma commute_offRep_localRep (g : Gf E n) (u : R[GL n (LocField w)]) :
     Commute (offRep hw ρ g) ((localRep hw ρ).asAlgebraHom u) :=
   Representation.commute_asAlgebraHom_of_forall_commute _
       (fun x ↦ (commute_offPlace_ofSplitPlace hw g x).map ρ) u
 
 /-- The action of an element at `w` commutes with the action of the group algebra through the parts
 off `w`. -/
-lemma commute_localRep_offRep (x : GL n (LocField w)) (a : ℂ[Gf E n]) :
+lemma commute_localRep_offRep (x : GL n (LocField w)) (a : R[Gf E n]) :
     Commute (localRep hw ρ x) ((offRep hw ρ).asAlgebraHom a) :=
   Representation.commute_asAlgebraHom_of_forall_commute _
       (fun g ↦ (commute_offPlace_ofSplitPlace hw g x).symm.map ρ) a
 
+end
+
+section
+
+variable {R M : Type} [CommRing R] [AddCommGroup M] [Module R M] (ρ : Representation R (Gf E n) M)
+
 /-- Let `a` be a combination of group elements whose components at the split place `w` lie in
 `GL_n(𝒪_w)`. On vectors that are spherical at `w` (fixed by the maximal compact subgroup there),
 `a` acts through its part off `w`. -/
-lemma asAlgebraHom_offRep_apply {a : ℂ[Gf E n]}
-    (ha : a ∈ spanOn ℂ {g : Gf E n | g.atPlace w ∈ localIntGL n w}) {y : M}
+lemma asAlgebraHom_offRep_apply {a : R[Gf E n]}
+    (ha : a ∈ spanOn R {g : Gf E n | g.atPlace w ∈ localIntGL n w}) {y : M}
       (hy : y ∈ sphericalAt ρ w) :
     (offRep hw ρ).asAlgebraHom a y = ρ.asAlgebraHom a y := by
   refine eqOn_span (f := (applyₗ y).comp (offRep hw ρ).asAlgebraHom.toLinearMap)
@@ -107,9 +117,9 @@ lemma asAlgebraHom_offRep_apply {a : ℂ[Gf E n]}
 
 /-- The inclusion of the vectors of level `K` in those of the level that is cut down to the
 stabiliser of the `i`-th coordinate line at `w`. -/
-def cutInclusion (w : FinPlace E) (K : Subgroup (Gf E n)) {M : Type} [AddCommGroup M] [Module ℂ M]
-    (ρ : Representation ℂ (Gf E n) M) (i : n) :
-    levelSpace ρ K →ₗ[ℂ] levelSpace ρ (cutLevel K w (lineStabilizer w i)) :=
+def cutInclusion (w : FinPlace E) (K : Subgroup (Gf E n)) {R M : Type*} [CommSemiring R]
+    [AddCommMonoid M] [Module R M] (ρ : Representation R (Gf E n) M) (i : n) :
+    levelSpace ρ K →ₗ[R] levelSpace ρ (cutLevel K w (lineStabilizer w i)) :=
   Submodule.inclusion (levelSpace_anti inf_le_left)
 
 /-- If `K` contains the maximal compact subgroup at the split place `w` and `J ≤ GL_n(𝒪_w)`, a
@@ -139,50 +149,55 @@ lemma mem_levelSpace_iff_offRep_localRep (hK : maxCompactAt n w ≤ K) {y : M} :
     inf_eq_left.2 fun k hk ↦ mem_stdLevel_iff.1 (IsLevel.le hk) w
   rw [← mem_levelSpace_cutLevel_iff hw ρ hK le_rfl, h_cut]
 
+section CutAction
+
+variable (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w)
+include hK hJ
+
 /-- The elements of the group algebra that map the space of vectors fixed by the part of `K` off
 `w` to itself act on the vectors of the cut level through their parts off `w`. -/
-def offAction (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w) :
-    levelAlgebra (offRep hw ρ) K →ₐ[ℂ] End ℂ (levelSpace ρ (cutLevel K w J)) :=
+def offAction :
+    levelAlgebra (offRep hw ρ) K →ₐ[R] End R (levelSpace ρ (cutLevel K w J)) :=
   (levelAction ρ (cutLevel K w J)).comp <|
-    ((mapDomainAlgHom ℂ ℂ (offPlace hw)).comp (levelAlgebra (offRep hw ρ) K).val).codRestrict _
+    ((mapDomainAlgHom R R (offPlace hw)).comp (levelAlgebra (offRep hw ρ) K).val).codRestrict _
       fun a y hy ↦ by
         obtain ⟨h_off, h_local⟩ := (mem_levelSpace_cutLevel_iff hw ρ hK hJ).1 hy
         change ρ.asAlgebraHom (mapDomain (offPlace hw) a) y ∈ levelSpace ρ (cutLevel K w J)
-        rw [asAlgebraHom_mapDomain, mem_levelSpace_cutLevel_iff hw ρ hK hJ]
+        rw [Representation.asAlgebraHom_mapDomain, mem_levelSpace_cutLevel_iff hw ρ hK hJ]
         exact ⟨a.property y h_off, map_mem_levelSpace_of_commute h_local
           fun x ↦ commute_localRep_offRep hw ρ x a⟩
 
 /-- The elements of the group algebra at `w` that map the space of vectors fixed by `J` to itself
 act on the vectors of the cut level. -/
-def localAction (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w) :
-    levelAlgebra (localRep hw ρ) J →ₐ[ℂ] End ℂ (levelSpace ρ (cutLevel K w J)) :=
+def localAction :
+    levelAlgebra (localRep hw ρ) J →ₐ[R] End R (levelSpace ρ (cutLevel K w J)) :=
   (levelAction ρ (cutLevel K w J)).comp <|
-    ((mapDomainAlgHom ℂ ℂ (ofSplitPlace hw)).comp (levelAlgebra (localRep hw ρ) J).val).codRestrict
+    ((mapDomainAlgHom R R (ofSplitPlace hw)).comp (levelAlgebra (localRep hw ρ) J).val).codRestrict
       _ fun u y hy ↦ by
         obtain ⟨h_off, h_local⟩ := (mem_levelSpace_cutLevel_iff hw ρ hK hJ).1 hy
         change ρ.asAlgebraHom (mapDomain (ofSplitPlace hw) u) y ∈ levelSpace ρ (cutLevel K w J)
-        rw [asAlgebraHom_mapDomain, mem_levelSpace_cutLevel_iff hw ρ hK hJ]
+        rw [Representation.asAlgebraHom_mapDomain, mem_levelSpace_cutLevel_iff hw ρ hK hJ]
         exact ⟨map_mem_levelSpace_of_commute h_off fun k ↦ commute_offRep_localRep hw ρ k u,
           u.property y h_local⟩
 
 /-- On the vectors of the cut level, `offAction` of `a` is the action of `a` through the parts off
 `w`. -/
-lemma coe_offAction_apply (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w)
+lemma coe_offAction_apply
     (a : levelAlgebra (offRep hw ρ) K) (y : levelSpace ρ (cutLevel K w J)) :
     (offAction hw ρ hK hJ a y : M) = (offRep hw ρ).asAlgebraHom a y := by
-  change ρ.asAlgebraHom (mapDomain (offPlace hw) (a : ℂ[Gf E n])) y = _
-  rw [asAlgebraHom_mapDomain]
+  rw [offAction, AlgHom.comp_apply, coe_levelAction_apply]
+  exact LinearMap.congr_fun (Representation.asAlgebraHom_mapDomain ρ (offPlace hw) a) y
 
 /-- On the vectors of the cut level, `localAction` of `u` is the action of `u` at `w`. -/
-lemma coe_localAction_apply (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w)
+lemma coe_localAction_apply
     (u : levelAlgebra (localRep hw ρ) J) (y : levelSpace ρ (cutLevel K w J)) :
     (localAction hw ρ hK hJ u y : M) = (localRep hw ρ).asAlgebraHom u y := by
-  change ρ.asAlgebraHom (mapDomain (ofSplitPlace hw) (u : ℂ[GL n (LocField w)])) y = _
-  rw [asAlgebraHom_mapDomain]
+  rw [localAction, AlgHom.comp_apply, coe_levelAction_apply]
+  exact LinearMap.congr_fun (Representation.asAlgebraHom_mapDomain ρ (ofSplitPlace hw) u) y
 
 /-- On the vectors of the cut level, the operators from the parts off `w` commute with those from
 the component at `w`. -/
-lemma commute_offAction_localAction (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w)
+lemma commute_offAction_localAction
     (a : levelAlgebra (offRep hw ρ) K) (u : levelAlgebra (localRep hw ρ) J) :
     Commute (offAction hw ρ hK hJ a) (localAction hw ρ hK hJ u) := by
   have h_comm : Commute ((offRep hw ρ).asAlgebraHom a) ((localRep hw ρ).asAlgebraHom u) :=
@@ -194,7 +209,7 @@ lemma commute_offAction_localAction (hK : maxCompactAt n w ≤ K) (hJ : J ≤ lo
 /-- Let `a` map the vectors fixed by the part of `K` off `w` to themselves, and `u` those fixed by
 `J` at `w`. On the cut level, the operator of `a` times that of `u` is the action of the product of
 the images of `u` under `ofSplitPlace` and of `a` under `offPlace`. -/
-lemma coe_offAction_mul_localAction_apply (hK : maxCompactAt n w ≤ K) (hJ : J ≤ localIntGL n w)
+lemma coe_offAction_mul_localAction_apply
     (a : levelAlgebra (offRep hw ρ) K) (u : levelAlgebra (localRep hw ρ) J)
     (y : levelSpace ρ (cutLevel K w J)) :
     ((offAction hw ρ hK hJ a * localAction hw ρ hK hJ u) y : M) =
@@ -203,25 +218,35 @@ lemma coe_offAction_mul_localAction_apply (hK : maxCompactAt n w ≤ K) (hJ : J 
     _ = (localRep hw ρ).asAlgebraHom u ((offRep hw ρ).asAlgebraHom a y) := by
       rw [(commute_offAction_localAction hw ρ hK hJ a u).eq, mul_apply_eq_comp,
         coe_localAction_apply, coe_offAction_apply]
-    _ = _ := by rw [map_mul, mul_apply_eq_comp, asAlgebraHom_mapDomain, asAlgebraHom_mapDomain]
+    _ = _ := by
+      rw [map_mul, mul_apply_eq_comp, Representation.asAlgebraHom_mapDomain,
+        Representation.asAlgebraHom_mapDomain]
+
+end CutAction
+
+end
+
+end Algebraic
+
+section LocalOperators
+
+variable (hw : w.IsSplit) {K : Subgroup (Gf E n)} {M : Type} [AddCommGroup M] [Module ℂ M]
+  (ρ : Representation ℂ (Gf E n) M) [IsLevel K] (hK : maxCompactAt n w ≤ K) (i : n)
 
 /-- The operator `T⁺` at `w` on the vectors whose level is the stabiliser of the `i`-th coordinate
 line at `w` and `K` elsewhere. -/
-def raiseAt (hK : maxCompactAt n w ≤ K) (i : n) :
-    End ℂ (levelSpace ρ (cutLevel K w (lineStabilizer w i))) :=
+def raiseAt : End ℂ (levelSpace ρ (cutLevel K w (lineStabilizer w i))) :=
   localAction hw ρ hK (lineStabilizer_le_localIntGL w i) ⟨lineHecke w i, fun y hy ↦ by
     simpa only [asAlgebraHom_lineHecke] using lineRaise_mem hy⟩
 
 /-- The operator `T⁻` at `w` on the vectors whose level is the stabiliser of the `i`-th coordinate
 line at `w` and `K` elsewhere. -/
-def lowerAt (hK : maxCompactAt n w ≤ K) (i : n) :
-    End ℂ (levelSpace ρ (cutLevel K w (lineStabilizer w i))) :=
+def lowerAt : End ℂ (levelSpace ρ (cutLevel K w (lineStabilizer w i))) :=
   localAction hw ρ hK (lineStabilizer_le_localIntGL w i) ⟨lineHeckeLower w i, fun y hy ↦ by
     simpa only [asAlgebraHom_lineHeckeLower] using lineLower_mem hy⟩
 
 /-- The mean over `GL_n(𝒪_w)`, from the level that is cut at `w` to the level `K`. -/
-def meanAt (hK : maxCompactAt n w ≤ K) (i : n) :
-    levelSpace ρ (cutLevel K w (lineStabilizer w i)) →ₗ[ℂ] levelSpace ρ K :=
+def meanAt : levelSpace ρ (cutLevel K w (lineStabilizer w i)) →ₗ[ℂ] levelSpace ρ K :=
   (sphericalMean (localRep hw ρ)).restrict fun y hy ↦ by
     obtain ⟨h_off, h_local⟩ := (mem_levelSpace_cutLevel_iff hw ρ hK
       (lineStabilizer_le_localIntGL w i)).1 hy
@@ -231,31 +256,27 @@ def meanAt (hK : maxCompactAt n w ≤ K) (i : n) :
       (sphericalMeanElement n w)
 
 /-- `raiseAt` is the restriction of the operator `T⁺ = lineRaise` of the representation at `w`. -/
-lemma coe_raiseAt_apply (hK : maxCompactAt n w ≤ K) (i : n)
-    (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
+lemma coe_raiseAt_apply (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
     (raiseAt hw ρ hK i y : M) = lineRaise i (localRep hw ρ) y := by
   rw [raiseAt, coe_localAction_apply, asAlgebraHom_lineHecke]
 
 /-- `lowerAt` is the restriction of the operator `T⁻ = lineLower` of the representation at `w`. -/
-lemma coe_lowerAt_apply (hK : maxCompactAt n w ≤ K) (i : n)
-    (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
+lemma coe_lowerAt_apply (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
     (lowerAt hw ρ hK i y : M) = lineLower i (localRep hw ρ) y := by
   rw [lowerAt, coe_localAction_apply, asAlgebraHom_lineHeckeLower]
 
 omit [IsLevel K] in
-lemma coe_cutInclusion_apply (i : n) (y : levelSpace ρ K) : (cutInclusion w K ρ i y : M) = y := rfl
+lemma coe_cutInclusion_apply (y : levelSpace ρ K) : (cutInclusion w K ρ i y : M) = y := rfl
 
 /-- `meanAt`, followed by the inclusion of the vectors of level `K`, is `sphericalMean`, the mean
 over `GL_n(𝒪_w)`. -/
-lemma coe_cutInclusion_meanAt_apply (hK : maxCompactAt n w ≤ K) (i : n)
-    (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
+lemma coe_cutInclusion_meanAt_apply (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
     ((cutInclusion w K ρ i ∘ₗ meanAt hw ρ hK i) y : M) = sphericalMean (localRep hw ρ) y := rfl
 
 /-- If `K` contains the maximal compact subgroup at the split place `w`, the mean over `GL_n(𝒪_w)`
 fixes the vectors of level `K`: `meanAt` is a left inverse of the inclusion `cutInclusion` of these
 vectors in those of the level cut by the stabiliser of the `i`-th coordinate line at `w`. -/
-lemma meanAt_comp_cutInclusion (hK : maxCompactAt n w ≤ K) (i : n) :
-    meanAt hw ρ hK i ∘ₗ cutInclusion w K ρ i = .id := by
+lemma meanAt_comp_cutInclusion : meanAt hw ρ hK i ∘ₗ cutInclusion w K ρ i = .id := by
   ext ⟨y, hy⟩
   exact sphericalMean_eq_self ((mem_levelSpace_iff_offRep_localRep hw ρ hK).1 hy).right
 
@@ -264,7 +285,7 @@ level cut by the stabiliser of a line at `w` form a finite-dimensional space. Le
 of vectors fixed by the part of `K` off `w` to itself, let `A` and `T` be its actions through the
 parts off `w` at the cut level and at level `K`, and let `e` be the mean over `GL_n(𝒪_w)`
 (`meanAt` followed by the inclusion `cutInclusion`). Then `A * e` and `T` have the same trace. -/
-lemma trace_offAction_mul_mean (hK : maxCompactAt n w ≤ K) (i : n)
+lemma trace_offAction_mul_mean
     [Module.Finite ℂ (levelSpace ρ (cutLevel K w (lineStabilizer w i)))]
     (a : levelAlgebra (offRep hw ρ) K) {T : End ℂ (levelSpace ρ K)}
     (hT : ∀ y : levelSpace ρ K, (T y : M) = (offRep hw ρ).asAlgebraHom a y) :
@@ -286,15 +307,14 @@ vectors fixed by the part of `K` off `w` to itself. On the level cut by the stab
 coordinate line at `w`, the `l`-th power of the operator of `a` times `(T⁺) ^ m` (`T⁺ = raiseAt`)
 is the action of the group algebra element obtained from `lineHecke w i ^ m` by `ofSplitPlace`
 (placing it at `w`), times the one obtained from `a ^ l` by `offPlace` (taking the part off `w`). -/
-lemma coe_offAction_pow_mul_raiseAt_pow_apply (hK : maxCompactAt n w ≤ K) (i : n)
-    (a : levelAlgebra (offRep hw ρ) K) (l m : ℕ)
+lemma coe_offAction_pow_mul_raiseAt_pow_apply (a : levelAlgebra (offRep hw ρ) K) (l m : ℕ)
     (y : levelSpace ρ (cutLevel K w (lineStabilizer w i))) :
     ((offAction hw ρ hK (lineStabilizer_le_localIntGL w i) a ^ l * raiseAt hw ρ hK i ^ m) y : M) =
       ρ.asAlgebraHom (mapDomain (ofSplitPlace hw) (lineHecke w i ^ m) *
         mapDomain (offPlace hw) ((a : ℂ[Gf E n]) ^ l)) y := by
   simp only [raiseAt, ← map_pow, coe_offAction_mul_localAction_apply, SubmonoidClass.coe_pow]
 
-end Algebraic
+end LocalOperators
 
 variable {K : Subgroup (Gf E n)} {M M' : Type}
   [NormedAddCommGroup M] [InnerProductSpace ℂ M] [NormedAddCommGroup M'] [InnerProductSpace ℂ M']

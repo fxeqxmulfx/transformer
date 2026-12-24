@@ -1,21 +1,12 @@
 module
 
 public import Lib.Speed
+public import TauCeti.LinearAlgebra.Matrix.DotProduct
 
 /-!
-# The adjoint of a matrix for the Hermitian dot product
+# Base imports
 
 The other files of `Lib` and `New`, except `Lib.Speed`, import this file, directly or not, and
-with it the speed settings of `Lib.Speed`.
+with it the speed settings of `Lib.Speed`. It also provides Tau Ceti's
+`Matrix.star_mulVec_dotProduct`: `Bᴴ` is the adjoint of `B` for the standard Hermitian form.
 -/
-
-@[expose] public section
-
-variable {A : Type*} [Semiring A]
-
-open Matrix in
-/-- `Bᴴ` is the adjoint of `B` for the standard Hermitian form. -/
-lemma star_mulVec_dotProduct {m n : Type*} [Fintype m] [Fintype n] [StarRing A] (B : Matrix m n A)
-    (x : n → A) (y : m → A) :
-    star (B *ᵥ x) ⬝ᵥ y = star x ⬝ᵥ Bᴴ *ᵥ y := by
-  rw [star_mulVec, dotProduct_mulVec]

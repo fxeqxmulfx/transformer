@@ -6,6 +6,7 @@ import Mathlib.RingTheory.PiTensorProduct
 import Mathlib.RingTheory.SimpleRing.Principal
 public import Lib.Speed
 import Lib.Adelic.Hecke.Basic
+import TauCeti.MeasureTheory.Group.OpenSubgroup.Basic
 
 /-!
 # Uniqueness of Haar measure, integrals over subgroups and Gaussian normalisation of volumes
@@ -52,8 +53,7 @@ end HaarUnique
 /-!
 ## Integrals over subgroups
 
-Integrals over a subgroup `M` of a topological abelian group `V`, for a translation-invariant Borel
-measure `ν`.
+Integrals over a subgroup `M` of a topological group `V`, for a left-invariant Borel measure `ν`.
 -/
 
 section SubgroupIntegral
@@ -62,18 +62,15 @@ open MeasureTheory AddSubgroup Set
 
 namespace New
 
-variable {V X : Type*} [AddCommGroup V] [MeasurableSpace V] {ν : Measure V} [ν.IsAddLeftInvariant]
+variable {V X : Type*} [AddGroup V] [MeasurableSpace V] {ν : Measure V} [ν.IsAddLeftInvariant]
   {M L : AddSubgroup V} [NormedAddCommGroup X] [NormedSpace ℝ X]
   [TopologicalSpace V] [IsTopologicalAddGroup V] [BorelSpace V]
 
 /-- For a left-invariant measure `ν` and a subgroup `M`, the integral over `M` is unchanged by
 translating the integrand by an element of `M`. -/
 lemma setIntegral_add_left_eq_self_of_mem (F : V → X) {m : V} (hm : m ∈ M) :
-    ∫ x : V in M, F (m + x) ∂ν = ∫ x : V in M, F x ∂ν := by
-  -- Change variables by the translation `x ↦ m + x`, which preserves `ν` and maps `M` onto `M`.
-  have h_preimage : (m + ·) ⁻¹' (M : Set V) = M := Set.ext fun x ↦ M.add_mem_cancel_left hm
-  simpa [h_preimage] using (measurePreserving_add_left ν m).setIntegral_preimage_emb
-    (measurableEmbedding_addLeft m) F M
+    ∫ x : V in M, F (m + x) ∂ν = ∫ x : V in M, F x ∂ν :=
+  MeasureTheory.setIntegral_add_left_eq_self_of_mem F hm
 
 open scoped Classical in
 /-- Orthogonality: let `ν` be a left-invariant measure on `V` and `χ : V → ℂ` satisfy

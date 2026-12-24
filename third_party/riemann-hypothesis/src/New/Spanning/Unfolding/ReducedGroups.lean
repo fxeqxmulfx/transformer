@@ -1,6 +1,7 @@
 module
 
 import Mathlib.Algebra.Order.Star.Int
+import TauCeti.LinearAlgebra.Matrix.IndefiniteUnitaryGroup.Bessel.ReductionCard
 public import New.Spanning.Unfolding.Setup
 import New.Spanning.Unfolding.Climbing
 
@@ -34,7 +35,7 @@ namespace New
 
 /-- A ring homomorphism maps the entries of the identity matrix to those of the identity matrix:
 the entrywise form of `Matrix.map_one`. -/
-lemma map_matrix_one_apply {n R R' : Type*} [DecidableEq n] [CommRing R] [CommRing R']
+lemma map_matrix_one_apply {n R R' : Type*} [DecidableEq n] [Semiring R] [Semiring R']
     (f : R →+* R') (i j : n) : f ((1 : Matrix n n R) i j) = (1 : Matrix n n R') i j :=
   congrFun₂ (Matrix.map_one f f.map_zero f.map_one) i j
 
@@ -42,37 +43,11 @@ section Unitriangular
 
 variable {n α R : Type*} [Fintype n] [DecidableEq n] [LinearOrder α] [CommRing R] (lev : n → α)
 
-/-- The free entries of a block unitriangular matrix: the pairs `(i, j)` with `lev i < lev j`. -/
-abbrev FreeEntry (lev : n → α) : Type _ := {p : n × n // lev p.1 < lev p.2}
-
-/-- A matrix that is block unitriangular for the level function `lev` (equal to `1` at the entries
-`(i, j)` with `lev j ≤ lev i`) is the same as a choice of its free entries. -/
-def unitriangularEquiv (R : Type*) [CommRing R] : unitriangular lev R ≃ (FreeEntry lev → R) where
-  toFun u p := (u : GL n R) p.val.1 p.val.2
-  invFun a :=
-    let Z : Matrix n n R :=
-      of fun i j ↦ if h : lev i < lev j then a ⟨(i, j), h⟩ else (1 : Matrix n n R) i j
-    have hZ : ∀ i j : n, lev j ≤ lev i → Z i j = (1 : Matrix n n R) i j :=
-      fun _ _ hij ↦ dite_eq_right hij.not_gt
-    have h_det : IsUnit Z.det := by simp [det_eq_one_of_unitriangular hZ]
-    ⟨GeneralLinearGroup.mk'' Z h_det, hZ⟩
-  left_inv u := by
-    ext i j
-    change (if lev i < lev j then (u : GL n R) i j else (1 : Matrix n n R) i j) = (u : GL n R) i j
-    exact ite_eq_left_iff.2 fun hij ↦ (u.property i j (not_lt.1 hij)).symm
-  right_inv a := funext fun p ↦ dite_eq_left p.property
-
 /-- The block unitriangular matrix with the free entries `a` has the entry `a (i, j)` at a pair
 `(i, j)` with `lev i < lev j`. -/
 lemma unitriangularEquiv_symm_apply_of_lt (a : FreeEntry lev → R) {i j : n} (hij : lev i < lev j) :
     ((unitriangularEquiv lev R).symm a : GL n R) i j = a ⟨(i, j), hij⟩ :=
   dite_eq_left hij
-
-/-- The number of matrices over a ring with `q` elements that are block unitriangular for the level
-function `lev` is `q` to the power of the number of free entries. -/
-lemma card_unitriangular (R : Type*) [CommRing R] :
-    Nat.card (unitriangular lev R) = Nat.card R ^ Nat.card (FreeEntry lev) :=
-  (Nat.card_congr (unitriangularEquiv lev R)).trans Nat.card_fun
 
 /-- Let `n` be the index type and `lev : n → α` a level function. Suppose every family `t` has a
 common preimage `y` under the maps `f p : R → F p`. Then a family `s p` in `unitriangular lev (F p)`
@@ -89,36 +64,6 @@ lemma exists_unitriangular_map_eq {ι : Type*} {F : ι → Type*} [∀ p : ι, C
   obtain h_free | h_fixed := lt_or_ge (lev i) (lev j)
   · rw [unitriangularEquiv_symm_apply_of_lt lev lift h_free, h_lift]
   · rw [u.property i j h_fixed, hs p i j h_fixed, map_matrix_one_apply]
-
-/-- The level function `BesselIndex.level` has the block sizes `1, …, 1, m, 1, …, 1`, with `ϱ` ones
-on each side and `m` the cardinality of `μ`. It has `(2ϱ choose 2) + 2ϱ m` free entries. -/
-lemma card_freeEntry_level (ϱ : ℕ) (μ : Type) [Fintype μ] :
-    Nat.card (FreeEntry (BesselIndex.level (ϱ := ϱ) (μ := μ))) =
-      (2 * ϱ).choose 2 + 2 * ϱ * Fintype.card μ := by
-  -- The row `i` has its free entries at the indices of higher level. Count them for `i` in each
-  -- of the three blocks of indices, of level `< ϱ`, `= ϱ` and `> ϱ`.
-  let row (i : SplitIndex ϱ μ) : ℕ :=
-    ∑ j : SplitIndex ϱ μ, if BesselIndex.level i < BesselIndex.level j then 1 else 0
-  have h_lt_high (b : Fin ϱ) {c : ℕ} (hc : c ≤ ϱ) : c < 2 * ϱ - b := by omega
-  have h_low (a : Fin ϱ) :
-      row (.inl a) = ∑ b : Fin ϱ, (if a < b then 1 else 0) + (Fintype.card μ + ϱ) := by
-    simp [row, BesselIndex.level, h_lt_high, -sum_boole]
-  have h_mid (x : μ) : row (.inr (.inl x)) = ϱ := by
-    simp [row, BesselIndex.level, fun b : Fin ϱ ↦ b.isLt.le.not_gt, h_lt_high, -sum_boole]
-  have h_high (a : Fin ϱ) : row (.inr (.inr a)) = ∑ b : Fin ϱ, if b < a then 1 else 0 := by
-    have h_high_iff (b : Fin ϱ) : 2 * ϱ - a < 2 * ϱ - b ↔ b < a := by omega
-    simp [row, BesselIndex.level, h_lt_high, lt_asymm, h_high_iff, -sum_boole]
-  have h_pairs_lt : ∑ a : Fin ϱ, ∑ b : Fin ϱ, (if a < b then 1 else 0) = ϱ.choose 2 := by
-    rw [← Fintype.sum_prod_type', ← card_filter, Fintype.card_product_filter_lt, Fintype.card_fin]
-  have h_pairs_gt : ∑ a : Fin ϱ, ∑ b : Fin ϱ, (if b < a then 1 else 0) = ϱ.choose 2 :=
-    sum_comm.trans h_pairs_lt
-  have h_choose : (2 * ϱ).choose 2 = ϱ.choose 2 + ϱ * ϱ + ϱ.choose 2 := by
-    simp [two_mul, Nat.add_choose_eq, Finset.Nat.antidiagonal_succ, add_assoc]
-  calc _ = ∑ i : SplitIndex ϱ μ, row i := by
-        rw [Nat.card_eq_fintype_card, Fintype.card_subtype, card_filter, Fintype.sum_prod_type]
-    _ = ϱ.choose 2 + ϱ * (Fintype.card μ + ϱ) + Fintype.card μ * ϱ + ϱ.choose 2 := by
-        simp [h_low, h_mid, h_high, sum_add_distrib, h_pairs_lt, h_pairs_gt, add_assoc, -sum_boole]
-    _ = (2 * ϱ).choose 2 + 2 * ϱ * Fintype.card μ := by linarith [h_choose]
 
 end Unitriangular
 
@@ -203,32 +148,9 @@ namespace Filling
 
 variable {E : Type} [Field E] [CMType E] {𝔰 : Shape} (S : Filling E 𝔰)
 
-open scoped Classical in
-/-- Let `P` be a set of chosen places of the filling data `S`. There is an idempotent `e` of the
-ring `Ô E` of integral finite adeles with `e * star e = 0`, where `star` is complex conjugation.
-Modulo the places of `P`, `e` reduces (`reduceAt`) to `1`, and modulo the other chosen places it
-reduces to `0`. `star e` reduces to `0` modulo all the chosen places. -/
-lemma exists_idempotent_reduceAt_eq_ite (P : Set (Σ i : Fin 2, S.chosenPlaces i)) :
-    ∃ e : Ô E, e * e = e ∧ e * star e = 0 ∧
-      ∀ p : Σ i : Fin 2, S.chosenPlaces i,
-        reduceAt (p.2 : FinPlace E) e = (if p ∈ P then 1 else 0) ∧
-        reduceAt (p.2 : FinPlace E) (star e) = 0 := by
-  let places : Set (FinPlace E) := (fun p ↦ (p.2 : FinPlace E)) '' P
-  let e : Ô E := ⟨idem places, idem_mem_Ô places⟩
-  have h_star_notMem : ∀ p : Σ i : Fin 2, S.chosenPlaces i,
-      (p.2 : FinPlace E) ∉ star ⁻¹' places := by
-    rintro ⟨i, w, hw⟩ ⟨⟨j, v, hv⟩, -, rfl : v = star w⟩
-    exact S.star_notMem_chosenPlaces hw hv
-  refine ⟨e, Subtype.ext (idem_mul_self places), ?_, fun p ↦ ⟨?_, ?_⟩⟩
-  · refine Subtype.ext (IsDedekindDomain.FiniteAdeleRing.ext _ fun w ↦ ?_)
-    change idem places w * star (idem places) w = 0
-    by_cases hw : w ∈ places
-    · obtain ⟨p, -, rfl⟩ := hw
-      rw [star_idem, idem_of_notMem (h_star_notMem p), mul_zero]
-    · rw [idem_of_notMem hw, zero_mul]
-  · simp only [e, places, reduceAt_idem, S.chosenPlaces_injective.mem_set_image]
-  · rw [show star e = ⟨idem (star ⁻¹' places), idem_mem_Ô _⟩ from Subtype.ext (star_idem places),
-      reduceAt_idem, ite_eq_right (h_star_notMem p)]
+section ChosenPlaceGlue
+
+variable (P : Set (Σ i : Fin 2, S.chosenPlaces i))
 
 open scoped Classical in
 /-- Let `J = (S.latticeMiddle (Ô E)).splitGram` be the Gram matrix in the lattice basis of the
@@ -236,8 +158,7 @@ filling data `S`, let `u` and `u'` be matrices over the integral finite adeles w
 and let `P` be a set of chosen places. Some `k` in the stabiliser of the lattice agrees with `1` at
 every entry where `u` and `u'` do, and its reduction is that of `u` modulo the places of `P` and `1`
 modulo the other chosen places. -/
-lemma exists_reduction_eq_of_invAdjoint (P : Set (Σ i : Fin 2, S.chosenPlaces i))
-    {u u' : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (Ô E)}
+lemma exists_reduction_eq_of_invAdjoint {u u' : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (Ô E)}
     (h_adj : uᴴ * (S.latticeMiddle (Ô E)).splitGram * u' = (S.latticeMiddle (Ô E)).splitGram) :
     ∃ k : S.latticeStabilizer,
       (∀ a b : 𝔰.BesselIndex, u a b = (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex (Ô E)) a b →
@@ -259,6 +180,8 @@ lemma exists_reduction_eq_of_invAdjoint (P : Set (Σ i : Fin 2, S.chosenPlaces i
   · change M.map (reduceAt (p.2 : FinPlace E)) = _
     ext a b
     split_ifs with hp <;> simp [M, h_red p, hp, map_matrix_one_apply]
+
+end ChosenPlaceGlue
 
 /-- Let `k` lie in the stabiliser of the lattice (the integral points of the finite adelic unitary
 group of the filling `S`). If `k` agrees with `1` at the entry `(a, b)`, so does its reduction at
@@ -290,31 +213,41 @@ theorem mem_reducedImage_besselU {s : S.ResidueGL} :
   refine ⟨k, fun a b hab ↦ hk_one a b (hu a b hab) (hu' a b hab), funext₂ fun i w ↦ Units.ext ?_⟩
   simpa [hk_red ⟨i, w⟩] using congrArg Units.val (hu_red ⟨i, w⟩)
 
-/-- Let the shape `𝔰` have `ϱ = 𝔰.ϱ` hyperbolic planes and a summand `X₀` of rank `k = 𝔰.k`. The
-function `BesselIndex.level` cuts the basis indices `𝔰.BesselIndex` into blocks of sizes
-`1, …, 1, k + 1, 1, …, 1`, with `ϱ` ones on each side. There are `ϱ (2k + 2ϱ + 1)` free entries, the
-positions `(i, j)` above the block diagonal. -/
-lemma card_freeEntry_besselIndex (𝔰 : Shape) :
-    Nat.card (FreeEntry (BesselIndex.level : 𝔰.BesselIndex → ℕ)) =
-      𝔰.ϱ * (2 * 𝔰.k + 2 * 𝔰.ϱ + 1) := by
-  have h_choose : (2 * 𝔰.ϱ).choose 2 + 2 * 𝔰.ϱ = 𝔰.ϱ * (2 * 𝔰.ϱ + 1) := by
-    have h := Nat.add_one_mul_choose_eq (2 * 𝔰.ϱ) 1
-    rw [Nat.choose_succ_succ', Nat.choose_one_right, mul_comm (2 * 𝔰.ϱ + 1), mul_assoc] at h
-    linarith
-  calc Nat.card (FreeEntry (BesselIndex.level : 𝔰.BesselIndex → ℕ))
-      = (2 * 𝔰.ϱ).choose 2 + 2 * 𝔰.ϱ * (𝔰.k + 1) := by
-        rw [card_freeEntry_level, show Fintype.card 𝔰.MiddleIndex = 𝔰.k + 1 by simp]
-    _ = (2 * 𝔰.ϱ).choose 2 + 2 * 𝔰.ϱ + 2 * 𝔰.ϱ * 𝔰.k := by ring
-    _ = 𝔰.ϱ * (2 * 𝔰.k + 2 * 𝔰.ϱ + 1) := by
-      rw [h_choose]
-      ring
+variable (𝔰) in
+/-- The exponent `𝔰.ϱ * (2 * 𝔰.k + 2 * 𝔰.ϱ + 1)` giving the number of free entries in
+`unitriangular BesselIndex.level` for a shape `𝔰`, where `𝔰.ϱ` is the number of hyperbolic planes
+and `𝔰.k` is the cardinality of `𝔰.κ`. -/
+private abbrev besselUnitriangularExp : ℕ := 𝔰.ϱ * (2 * 𝔰.k + 2 * 𝔰.ϱ + 1)
+
+/-- For a shape `𝔰` and a commutative ring `R`, the subgroup `unitriangular BesselIndex.level R` of
+block upper unitriangular matrices over `R` indexed by `𝔰.BesselIndex` has cardinality
+`Nat.card R ^ besselUnitriangularExp 𝔰`. -/
+private lemma card_unitriangular_besselIndex (R : Type*) [CommRing R] :
+    Nat.card (unitriangular (BesselIndex.level : 𝔰.BesselIndex → ℕ) R) =
+      Nat.card R ^ besselUnitriangularExp 𝔰 := by
+  have h_level : (BesselIndex.level : 𝔰.BesselIndex → ℕ) = TauCeti.splitLevel := by
+    funext i
+    rcases i with a | x | a <;> simp [BesselIndex.level]
+  rw [h_level]
+  have h_group : unitriangular (TauCeti.splitLevel : 𝔰.BesselIndex → ℕ) R =
+      TauCeti.unitriangularSubgroup TauCeti.splitLevel R := by
+    ext g
+    rw [TauCeti.mem_unitriangularSubgroup]
+    refine ⟨fun h ↦ blockUnitriangular_of_apply_eq_one_apply_of_not_lt
+      fun i j hij ↦ h i j (not_lt.mp hij), ?_⟩
+    intro h i j hij
+    rcases lt_or_eq_of_le hij with hlt | heq
+    · have hij_ne : i ≠ j := fun h_eq ↦ hlt.ne (congrArg TauCeti.splitLevel h_eq.symm)
+      rw [h.blockTriangular hlt, Matrix.one_apply_ne hij_ne]
+    · exact h.apply_of_eq heq.symm
+  rw [h_group]
+  exact TauCeti.natCard_unitriangularSubgroup_bessel 𝔰.ϱ 𝔰.κ R
 
 /-- The order of `Ū = S.reducedImage besselU`, the reduction of the integral points of the Bessel
 unipotent group, is `S.unipotentOrder = M ^ (f ϱ (2k + 2ϱ + 1))`. Here `M` is the product of the two
 level primes, `f` the number of infinite places of `E`, `k` the dimension of `X₀` and `ϱ` the number
 of hyperbolic planes. -/
 theorem card_reducedImage_besselU : Nat.card (S.reducedImage besselU) = S.unipotentOrder := by
-  let d : ℕ := 𝔰.ϱ * (2 * 𝔰.k + 2 * 𝔰.ϱ + 1)
   let equivPi : S.reducedImage besselU ≃ ∀ (i : Fin 2) (w : S.chosenPlaces i),
       unitriangular (BesselIndex.level : 𝔰.BesselIndex → ℕ) (ResField (w : FinPlace E)) :=
     { toFun s i w := ⟨(s : S.ResidueGL) i w, S.mem_reducedImage_besselU.1 s.property i w⟩
@@ -323,18 +256,11 @@ theorem card_reducedImage_besselU : Nat.card (S.reducedImage besselU) = S.unipot
       = ∏ i : Fin 2, ∏ w : S.chosenPlaces i, Nat.card
           (unitriangular (BesselIndex.level : 𝔰.BesselIndex → ℕ) (ResField (w : FinPlace E))) := by
         simp only [Nat.card_congr equivPi, Nat.card_pi]
-    _ = ∏ i : Fin 2, ∏ _w : S.chosenPlaces i, S.levelPrime i ^ d := by
-        simp only [card_unitriangular, card_freeEntry_besselIndex, card_resField_eq_levelPrime, d]
-    _ = (S.levelPrime 0 * S.levelPrime 1) ^ (numInfPlaces E * d) := by
-        simp [S.card_chosenPlaces, mul_pow, ← pow_mul, mul_comm d]
+    _ = ∏ i : Fin 2, ∏ _w : S.chosenPlaces i, S.levelPrime i ^ besselUnitriangularExp 𝔰 := by
+        simp only [card_unitriangular_besselIndex, card_resField_eq_levelPrime]
+    _ = (S.levelPrime 0 * S.levelPrime 1) ^ (numInfPlaces E * besselUnitriangularExp 𝔰) := by
+        simp [S.card_chosenPlaces, mul_pow, ← pow_mul, mul_comm (besselUnitriangularExp 𝔰)]
     _ = S.unipotentOrder := rfl
-
-/-- If the image `S.inclHFin k` of an element `k` of the unitary group of `X₀` preserves the
-lattice, then its reduction lies in `H̄ = S.reducedImage besselH`. -/
-lemma reduction_inclHFin_mem_reducedImage_besselH {k : Gf E 𝔰.κ}
-    (hk : S.inclHFin k ∈ S.latticeStabilizer) :
-    S.reduction ⟨S.inclHFin k, hk⟩ ∈ S.reducedImage besselH :=
-  ⟨⟨S.inclHFin k, hk⟩, inclHFin_mem_besselH k, rfl⟩
 
 /-- An element of the stabiliser of the lattice lies in the principal congruence subgroup
 `S.principalLevel` if and only if it reduces to `1` at all chosen places. -/
@@ -348,16 +274,12 @@ lemma coe_mem_principalLevel_iff_reduction_eq_one {k : S.latticeStabilizer} :
 theorem relIndex_comap_principalLevel :
     (S.principalLevel.comap S.inclHFin).relIndex (S.latticeStabilizer.comap S.inclHFin) =
       Nat.card (S.reducedImage besselH) := by
-  -- The subgroup is the kernel of the reduction, whose image is `H̄`.
-  let reduce := S.reduction.comp (S.inclHFin.subgroupComap S.latticeStabilizer)
-  refine (congrArg Subgroup.index (a₂ := reduce.ker) (Subgroup.ext fun k ↦
-    S.coe_mem_principalLevel_iff_reduction_eq_one (k := ⟨S.inclHFin k, k.property⟩))).trans ?_
-  suffices reduce.range = S.reducedImage besselH by rw [Subgroup.index_ker, this]
-  ext s
-  refine ⟨fun ⟨k, hk⟩ ↦ hk ▸ S.reduction_inclHFin_mem_reducedImage_besselH k.property, ?_⟩
-  rintro ⟨⟨x, hx⟩, hx_mem, rfl⟩
-  obtain ⟨k, rfl⟩ : x ∈ S.inclHFin.range := range_inclHFin.ge hx_mem
-  exact ⟨⟨k, hx⟩, rfl⟩
+  -- Intersect the lattice stabilizer with the image of `inclHFin`, then take its reduction.
+  rw [Subgroup.relIndex_comap, Subgroup.map_comap_eq, range_inclHFin,
+    ← Subgroup.subgroupOf_map_subtype, principalLevel,
+    Subgroup.relIndex_map_map_of_injective _ _ S.latticeStabilizer.subtype_injective,
+    Subgroup.relIndex_ker]
+  rfl
 
 /-- The reductions `Ū` and `H̄` of the integral points of `besselU` and `besselH` at the chosen
 places meet in the identity only. -/

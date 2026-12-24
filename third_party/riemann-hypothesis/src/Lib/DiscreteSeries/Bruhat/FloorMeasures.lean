@@ -1,12 +1,15 @@
 module
 
 import TauCeti.Algebra.Group.AddChar.Basic
+import TauCeti.MeasureTheory.Measure.Haar.DistribChar
+import TauCeti.MeasureTheory.Measure.HermitianPlace.Plancherel
 import Mathlib.Algebra.GroupWithZero.Torsion
 import Mathlib.CategoryTheory.Countable
 import Mathlib.MeasureTheory.Function.FactorsThrough
 import Mathlib.MeasureTheory.Group.IntegralConvolution
 import Mathlib.Topology.Separation.CompletelyRegular
 import TauCeti.Analysis.Matrix.IndefiniteUnitaryGroup
+import TauCeti.MeasureTheory.Group.Convolution.LIntegral
 import TauCeti.MeasureTheory.Integral.Pi
 import TauCeti.Topology.Algebra.Group.Units
 public import Lib.DiscreteSeries.Bruhat.FloorGroups
@@ -64,6 +67,15 @@ namespace New.Floors
 open Matrix MeasureTheory Measure Sum Function ENNReal Fintype FloorGroups Filter TraceOne Place U
   Subgroup
 
+/-- For the matrix `inclMatrix R f` of the map that sends the basis vector at `a` to the one at
+`f a`, the image of a vector `(t, v)` under the matrix of `f ⊕ g` is the sum of the images of
+`t` and `v`. -/
+lemma inclMatrix_sumElim_mulVec {R α β ι : Type} [Semiring R]
+    [Fintype α] [Fintype β] [DecidableEq ι]
+    (f : α → ι) (g : β → ι) (t : α → R) (v : β → R) :
+    inclMatrix R (Sum.elim f g) *ᵥ Sum.elim t v = inclMatrix R f *ᵥ t + inclMatrix R g *ᵥ v :=
+  funext fun _ ↦ Fintype.sum_sum_type _
+
 variable {A : Type} [CommRing A] [StarRing A] {𝔰 : Shape} {l : ℕ}
 
 namespace FloorGroups
@@ -105,14 +117,23 @@ lemma heisenbergElem_mulVec (w : SplitIndex 𝔰.ϱ 𝔰.MiddleIndex → A) :
       w + w (eStar a) • v +
         ((p.2 - element * star v ⬝ᵥ T.splitGram *ᵥ v) * w (eStar a) - star v ⬝ᵥ T.splitGram *ᵥ w) •
           Pi.single (inl a) 1 := by
-  have h_coe : (heisenbergElem (T := T) a p).val.val =
-      eichlerMap T.splitGram (Pi.single (inl a) 1) (-(inclMatrix A (↑) *ᵥ p.1))
-        (element * star (inclMatrix A (↑) *ᵥ p.1) ⬝ᵥ T.splitGram *ᵥ inclMatrix A (↑) *ᵥ p.1 -
-          p.2) := rfl
   have h_pair : star (Pi.single (inl a) (1 : A)) ⬝ᵥ T.splitGram *ᵥ w = w (eStar a) := by simp
-  rw [h_coe, eichlerMap_mulVec, h_pair]
+  change eichlerMap _ _ _ _ *ᵥ w = _
+  rw [eichlerMap_mulVec, h_pair]
   simp only [star_neg, neg_dotProduct]
   module
+
+/-- The Heisenberg element of floor `a` with vector `v` (on the floors above `a`) and skew parameter
+`β` sends `e*_a` to `e*_a + v + (β - τ h(v, v)) e_a`, where `v` is extended by zero. -/
+lemma _root_.New.Floors.heisenbergElem_mulVec_single_eStar (a : Fin 𝔰.ϱ)
+    (v : {i : 𝔰.BesselIndex // a + 1 ≤ floorOf i} → A) (β : skewAdjoint A) :
+    (heisenbergElem (T := T) a (v, β)).val.val *ᵥ
+        Pi.single (eStar a) 1 =
+      Pi.single (eStar a) 1 + inclMatrix A Subtype.val *ᵥ v +
+        (β - TraceOne.element * star (inclMatrix A Subtype.val *ᵥ v) ⬝ᵥ
+          T.splitGram *ᵥ inclMatrix A Subtype.val *ᵥ v) • Pi.single (Sum.inl a) 1 := by
+  rw [heisenbergElem_mulVec]
+  simp [splitGram_col, inclMatrix_val_mulVec]
 
 /-- Let `A` have a trace-one element τ (τ + τ̄ = 1) and let `T.splitGram` be hermitian and
 invertible. For a < ϱ, a vector v on the basis indices of floor at least a + 1 and a skew-adjoint β,
@@ -122,13 +143,52 @@ basis vector of floor below a. -/
 lemma heisenbergElem_mem_floorUnipotent : heisenbergElem (T := T) a p ∈ floorUnipotent a := by
   -- The matrix differs from `1` only in row `e_a` and in column `e*_a`, and the entries of `v`
   -- vanish on the floors at most `a`: compare the entries with those of `1`.
-  refine Subgroup.mem_inf.2 ⟨?_, ?_⟩
-  · simp [mem_floorGroup, heisenbergElem, eichlerMap, vecMulVec, Pi.single_apply,
-      inclMatrix_val_mulVec, sub_eq_zero, -mulVec_mulVec]
-    grind [star_zero]
-  · simp [mem_unipotentBelow, heisenbergElem, eichlerMap, vecMulVec, Pi.single_apply,
-      inclMatrix_val_mulVec, BesselIndex.level, sub_eq_zero, -mulVec_mulVec]
-    grind [star_zero]
+  set v : 𝔰.BesselIndex → A := inclMatrix A (↑) *ᵥ p.1 with hv
+  have hv_zero {k : 𝔰.BesselIndex} (hk : floorOf k ≤ a) : v k = 0 := by
+    rw [hv, inclMatrix_val_mulVec, dite_eq_right (by lia)]
+  have h_orth {j : 𝔰.BesselIndex} (hj : floorOf j ≤ a) :
+      star v ⬝ᵥ T.splitGram *ᵥ Pi.single j 1 = 0 := by
+    rw [mulVec_single_one, splitGram_col j (lt_of_le_of_lt hj a.isLt), dotProduct_single, mul_one,
+      Pi.star_apply, hv_zero (by rw [floorOf_oppositeIndex]; exact hj), star_zero]
+  have h_entry (i j : 𝔰.BesselIndex) :
+      (heisenbergElem (T := T) a p).val.val i j = (1 : Matrix _ _ A) i j +
+        (if j = eStar a then v i else 0) +
+        (if i = inl a then
+          (if j = eStar a then p.2 - element * star v ⬝ᵥ T.splitGram *ᵥ v else 0) -
+          star v ⬝ᵥ T.splitGram *ᵥ Pi.single j 1 else 0) := by
+    have h := congrFun (heisenbergElem_mulVec (T := T) (a := a) (p := p) (Pi.single j 1)) i
+    rw [mulVec_single_one, col_apply] at h
+    rw [h]
+    simp only [Pi.add_apply, Pi.smul_apply, Pi.single_apply, smul_eq_mul,
+      Matrix.one_apply, eq_comm (a := i), eq_comm (a := eStar a)]
+    split_ifs <;> ring
+  refine Subgroup.mem_inf.2 ⟨mem_floorGroup.2 fun i j hj ↦ ?_,
+    mem_unipotentBelow.2 fun i j hij ↦ ?_⟩
+  · have hne : j ≠ eStar a := fun h ↦ by simp [h] at hj
+    rw [h_entry, ite_eq_right hne, ite_eq_right hne, h_orth hj.le]
+    simp
+  · rw [h_entry]
+    by_cases hje : j = eStar a
+    · subst hje
+      have hi_ne : i ≠ inl a := by
+        rintro rfl
+        simp only [floorOf, BesselIndex.level, elim_inl, elim_inr, Nat.lt_add_one,
+          ↓reduceIte] at hij
+        lia
+      have hi_fl : floorOf i ≤ a := le_of_not_gt fun hlt ↦ by
+        rw [ite_eq_right (Nat.not_lt.2 hlt)] at hij
+        simp only [floorOf, BesselIndex.level, elim_inr, Nat.lt_add_one, ↓reduceIte] at hij
+        lia
+      rw [ite_eq_left rfl, ite_eq_right hi_ne, hv_zero hi_fl, add_zero, add_zero]
+    · rw [ite_eq_right hje, ite_eq_right hje, add_zero]
+      split_ifs with hia
+      · subst hia
+        have hj_fl : floorOf j ≤ a := le_of_not_gt fun hlt ↦ by
+          rw [ite_eq_right (Nat.not_lt.2 hlt)] at hij
+          simp only [floorOf, BesselIndex.level, elim_inl, Nat.lt_add_one, ↓reduceIte] at hij
+          lia
+        rw [h_orth hj_fl, sub_self, add_zero]
+      · rw [add_zero]
 
 variable {a p q}
 
@@ -145,10 +205,9 @@ lemma mul_heisenbergElem (h : s ∈ floorGroup (a + 1)) :
       inclMatrix A (↑) *ᵥ s.val.val.toSquareBlockProp (a + 1 ≤ floorOf ·) *ᵥ p.1 = s.val.val *ᵥ v :=
     inclMatrix_mulVec_floor_block a.isLt h p.1
   have h_fix : s.val.val *ᵥ Pi.single (inl a) (1 : A) = Pi.single (inl a) 1 := by
-    have h_point : orbitPoint a.castSucc s = Pi.single (𝔰.besselFrame a.castSucc) 1 :=
-      (mem_partialUnitriangularGroup_succ_iff (by grind)).1
-        (mem_partialUnitriangularGroup_of_mem_floorGroup h)
-    simpa using orbitPoint_eq_iff.1 h_point
+    ext i
+    simpa [Pi.single_apply, Matrix.one_apply] using
+      mem_floorGroup.1 h i (inl a) (Nat.lt_succ_self _)
   have h_coord (w : 𝔰.BesselIndex → A) : (s.val.val *ᵥ w) (eStar a) = w (eStar a) := by
     simpa [h_fix, -mulVec_mulVec] using form_mulVec_mulVec s (Pi.single (inl a) 1) w
   refine Subtype.ext (Units.ext ?_)
@@ -204,7 +263,8 @@ lemma exists_heisenbergElem_mulVec_eq {w : 𝔰.BesselIndex → A}
     T.splitGram *ᵥ
       inclMatrix A (↑) *ᵥ v = d := by
     grind
-  simp [inclMatrix_val_mulVec, h_coef, -mulVec_mulVec]
+  rw [heisenbergElem_mulVec_single_eStar]
+  simp [h_coef, -mulVec_mulVec]
 
 /-- Let g lie in G_a and let i be the index of e_a or e*_a. If c times column i of g has coordinate
 1 at e*_a, then it equals ν(v, β)e*_a for some Heisenberg element ν(v, β) of floor a. -/
@@ -234,30 +294,34 @@ lemma inv_mul_mem_floorGroup_succ (h : g⁻¹ * s ∈ partialUnitriangularGroup 
     rw [Subgroup.coe_mul, Units.val_mul, ← mulVec_mulVec, ← h_eq]
     simp [mulVec_mulVec, -mulVec_single]
   refine mem_floorGroup.2 fun i j hj ↦ ?_
-  by_cases h_star : j = eStar a
-  · rw [h_star]
-    simpa [Pi.single_apply, Matrix.one_apply] using congrFun h_fix i
-  · -- the other columns of floor at most `a` are those of the identity matrix by `h`
-    grind [level_le_or_exists_eq_eStar, mem_inf, Fin.ext_iff]
+  obtain hlt | hfloor := Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj)
+  · exact mem_floorGroup.1 h.2 i j hlt
+  -- On floor `a` the two columns are `e_a` and `e*_a`.
+  have hcols : j = inl a ∨ j = eStar a := by
+    obtain b | (b | b) | b := j <;> simp [floorOf, eStar, Fin.ext_iff] at hfloor ⊢ <;> lia
+  rcases hcols with rfl | rfl
+  · by_cases hi : floorOf i < a
+    · exact floorGroup_apply_row h.2 i _ hi (hi.trans a.isLt)
+    · simpa [hi] using floorGroup_apply_besselFrame (b := a.castSucc) h.2 (inv_mem h.1) i
+  · simpa [Pi.single_apply, Matrix.one_apply] using congrFun h_fix i
 
 /-- For a < ϱ and g in Q_{a+1} ∩ G_a, there is a Heisenberg element ν(v, β) of floor a such that
-g⁻¹ν(v, β) lies in G_{a+1}. -/
+ν(v, β) agrees with g on e*_a and g⁻¹ν(v, β) lies in G_{a+1}. -/
 lemma exists_heisenbergElem_mem_floorGroup
     (h : g ∈ partialUnitriangularGroup (a + 1) ⊓ floorGroup a) :
     ∃ p : ({ i // a + 1 ≤ floorOf i } → A) × skewAdjoint A,
+      g.val.val *ᵥ Pi.single (eStar a) 1 =
+        (heisenbergElem (T := T) a p).val.val *ᵥ Pi.single (eStar a) 1 ∧
       g⁻¹ * heisenbergElem a p ∈ floorGroup (a + 1) := by
   -- `g e*_a` has the entry `1` at `e*_a`, so it is the image of `e*_a` under some
   -- `heisenbergElem a p`
   have entry : g.val (eStar a) (eStar a) * 1 = 1 := by
     grind [partialUnitriangularGroup_apply_eStar h.1, one_apply_eq]
-  obtain ⟨p, hp⟩ : ∃ p : ({ i // a + 1 ≤ floorOf i } → A) × skewAdjoint A,
-      g.val.val *ᵥ Pi.single (eStar a) 1 =
-        (heisenbergElem (T := T) a p).val.val *ᵥ Pi.single (eStar a) 1 :=
-    exists_col_eq_heisenbergElem (eStar a) 1 h.2 rfl entry
+  obtain ⟨p, hp⟩ := exists_col_eq_heisenbergElem (eStar a) 1 h.2 rfl entry
   obtain ⟨h_floor, h_unip⟩ := heisenbergElem_mem_floorUnipotent (T := T) a p
   have h_mem : g⁻¹ * heisenbergElem a p ∈ partialUnitriangularGroup (a + 1) ⊓ floorGroup a :=
     mul_mem (inv_mem h) ⟨unipotentBelow_le_partialUnitriangularGroup h_unip, h_floor⟩
-  exact ⟨p, inv_mul_mem_floorGroup_succ h_mem hp⟩
+  exact ⟨p, hp, inv_mul_mem_floorGroup_succ h_mem hp⟩
 
 /-- An element of `Q_(l+1) ∩ G_l` is a product of an element of `G_(l+1)` and one of `N_l`. -/
 lemma exists_floorGroup_mul_floorUnipotent
@@ -265,7 +329,7 @@ lemma exists_floorGroup_mul_floorUnipotent
     ∃ g ∈ floorGroup (l + 1), ∃ ν ∈ floorUnipotent l, s = g * ν := by
   by_cases hl : l < 𝔰.ϱ
   · obtain ⟨p, hp⟩ := exists_heisenbergElem_mem_floorGroup (a := ⟨l, hl⟩) (inv_mem h)
-    refine ⟨s⁻¹⁻¹ * heisenbergElem ⟨l, hl⟩ p, hp, (heisenbergElem ⟨l, hl⟩ p)⁻¹, ?_, by simp⟩
+    refine ⟨s⁻¹⁻¹ * heisenbergElem ⟨l, hl⟩ p, hp.2, (heisenbergElem ⟨l, hl⟩ p)⁻¹, ?_, by simp⟩
     exact inv_mem (heisenbergElem_mem_floorUnipotent ⟨l, hl⟩ p)
   · -- floor `l` has no hyperbolic pair, and `s` itself lies in `floorGroup (l + 1)`
     exact ⟨s, by grind [mem_inf], 1, one_mem _, by simp⟩
@@ -348,7 +412,8 @@ lemma exists_eq_heisenbergElem_of_mem (h : g ∈ floorUnipotent a) :
     ∃ p : ({ i // a + 1 ≤ floorOf i } → A) × skewAdjoint A, g = heisenbergElem a p := by
   obtain ⟨p, hp⟩ : ∃ p : ({ i // a + 1 ≤ floorOf i } → A) × skewAdjoint A,
       g⁻¹ * heisenbergElem a p ∈ floorGroup (a + 1) :=
-    exists_heisenbergElem_mem_floorGroup ⟨unipotentBelow_le_partialUnitriangularGroup h.2, h.1⟩
+    (exists_heisenbergElem_mem_floorGroup
+      ⟨unipotentBelow_le_partialUnitriangularGroup h.2, h.1⟩).imp fun _ ↦ And.right
   -- `g⁻¹ * heisenbergElem a p` lies in both `floorGroup (a + 1)` and `unipotentBelow (a + 1)`, so
   -- it is `1`
   have h_nilp : g⁻¹ * heisenbergElem a p ∈ unipotentBelow (a + 1) :=
@@ -533,10 +598,11 @@ lemma Place.measurePreserving_mulVec_of_gram_sq [DecidableEq n] {B : Matrix n k 
   have h_md : P.modulus M.det = 1 := by
     have h_det : P.modulus ((Mᴴ * T * M) ^ 2).det = 1 := by simp [gram_sq]
     simpa [hT, ← sq, toNNReal_eq_one_iff] using congrArg ENNReal.toNNReal h_det
-  have h_vol : volume.map (M *ᵥ ·) = volume := by simp [P.map_mulVec_volume _ M h_unit, h_md]
-  refine ⟨by fun_prop, ?_⟩
-  simpa (disch :=
-    fun_prop) [← (measurePreserving_inclMatrix e).map_eq, Measure.map_map, ↓ comp_def] using h_vol
+  have he : MeasurePreserving (inclMatrix A e *ᵥ ·) := measurePreserving_inclMatrix e
+  rw [← he.map_eq]
+  refine .map_of_comp ?_ (by fun_prop) he.measurable
+  simpa only [comp_def, mulVec_mulVec] using
+    P.measurePreserving_mulVec_of_modulus_det_one M h_unit h_md
 
 /-- Multiplication by `F.basisMatrix`, the matrix of the hyperbolic basis `F` of `V_ϱ`, preserves
 the volume of coordinate vectors. -/
@@ -554,9 +620,43 @@ lemma HyperbolicBasis.map_floorBasis_volume :
   let order : Fin 2 ⊕ FloorPairs b m ⊕ ι ⊕ FloorPairs b m → (Fin 2 ⊕ SplitIndex m ι) ⊕ S ⊕ S :=
     inl ∘ inl ⊕ᵥ
       (Sum.map (inr ∘ inl) inl ⊕ᵥ (inl ∘ inr ∘ inr ∘ inl ⊕ᵥ Sum.map (inr ∘ inr ∘ inr) inr))
+  have h_incl_inj : Injective incl := by
+    rintro (x | x | x) (y | y | y) h <;>
+      simp only [incl, elim_inl, elim_inr, Sum.map_inl, Sum.map_inr, Function.comp_apply,
+        inl.injEq, inr.injEq, reduceCtorEq] at h ⊢
+    · exact h
+    · exact Subtype.ext h
+    · exact Subtype.ext h
+  have h_incl_range (i : 𝔰.BesselIndex) : i ∈ Set.range incl ↔ b.val ≤ floorOf i := by
+    rcases i with a | m | a
+    · refine ⟨?_, fun h ↦ ⟨inr (inl ⟨a, h⟩), rfl⟩⟩
+      rintro ⟨x | x | x, hx⟩
+      · cases hx
+      · simp only [incl, elim_inr, Sum.map_inl, inl.injEq] at hx
+        exact hx ▸ x.2
+      · cases hx
+    · exact iff_of_true ⟨inl m, rfl⟩
+        (by rcases m with m | m <;> simp only [floorOf]; exact b.isLt.le; exact b.is_le)
+    · refine ⟨?_, fun h ↦ ⟨inr (inr ⟨a, h⟩), rfl⟩⟩
+      rintro ⟨x | x | x, hx⟩
+      · cases hx
+      · cases hx
+      · simp only [incl, elim_inr, Sum.map_inr, Function.comp_apply, inr.injEq] at hx
+        exact hx ▸ x.2
   have h_incl : volume.map (inclMatrix A incl *ᵥ ·) = FloorGroups.floorVolume b :=
-    map_inclMatrix_eq_floorVolume incl (by simp [incl, S, Injective]) (by simp [incl, S, b.is_le])
-  have h_order : Bijective order := by simp [order, S, Bijective, Injective, Surjective]
+    map_inclMatrix_eq_floorVolume incl h_incl_inj h_incl_range
+  let orderInv : (Fin 2 ⊕ SplitIndex m ι) ⊕ S ⊕ S → Fin 2 ⊕ FloorPairs b m ⊕ ι ⊕ FloorPairs b m
+    | inl (inl i) => inl i
+    | inl (inr (inl i)) => inr (inl (inl i))
+    | inl (inr (inr (inl i))) => inr (inr (inl i))
+    | inl (inr (inr (inr i))) => inr (inr (inr (inl i)))
+    | inr (inl i) => inr (inl (inr i))
+    | inr (inr i) => inr (inr (inr (inr i)))
+  have h_order : Bijective order :=
+    ⟨Function.LeftInverse.injective (f := order) (g := orderInv) (by
+        rintro (x | (x | x) | x | (x | x)) <;> rfl),
+      Function.RightInverse.surjective (f := order) (g := orderInv) (by
+        rintro ((x | (x | (x | x))) | (x | x)) <;> rfl)⟩
   simp only [floorBasis, diagonal_one', ← mulVec_mulVec, fromBlocks_mulVec, zero_mulVec, add_zero,
     one_mulVec, zero_add]
   -- The map permutes the coordinates, splits off those of the pairs `e_a`, `e*_a` with `b ≤ a`,
@@ -571,6 +671,16 @@ lemma HyperbolicBasis.map_floorBasis_volume :
 variable {μ ν : Measure T.G} [SFinite μ] [SFinite ν]
   (σ : ℕ → Measure T.G) [∀ l, SFinite (σ l)]
   {i j : ℕ} {s : T.G} {S : Subgroup T.G} {f : T.G → ℝ≥0∞}
+
+/-- Inversion sends the Heisenberg parameters to `(-v, c - β)` with `c` independent of `β`,
+so it preserves the iterated integral even without measurability of `f`. -/
+lemma lintegral_heisenbergElem_inv [IsHermitianUnit T.splitGram] (a : Fin 𝔰.ϱ) (f : T.G → ℝ≥0∞) :
+    ∫⁻ v, ∫⁻ β, f (heisenbergElem a (v, β))⁻¹ ∂P.skewMeasure =
+      ∫⁻ v, ∫⁻ β, f (heisenbergElem a (v, β)) ∂P.skewMeasure := by
+  rw [← lintegral_neg_eq_self]
+  refine lintegral_congr fun v ↦ ?_
+  simp only [heisenbergElem_inv, neg_neg]
+  exact lintegral_sub_left_eq_self (fun β ↦ f (heisenbergElem a (v, β))) _
 
 /-- The measure `η_l` on the unitary group. For `l < ϱ` it is the image of the Haar measure of
 `V_(l+1)` times the skew measure of the place, under the Heisenberg parametrisation
@@ -595,21 +705,18 @@ variable [H : IsHermitianUnit T.splitGram] in
 instance : SFinite (heisenbergMeasure l : Measure T.G) := by
   fun_cases heisenbergMeasure <;> infer_instance
 
-/-- The unitary group is closed in the space of matrices, with the subspace topology. -/
-lemma isClosedEmbedding_unitary_coe [H : IsHermitianUnit T.splitGram] :
-    Topology.IsClosedEmbedding fun g : T.G ↦ (g : GL 𝔰.BesselIndex A).val :=
-  Matrix.unitaryGroupOf.isClosedEmbedding_val H.isUnit
-
 /-- A function with values in the unitary group is measurable if it is measurable as a function
 with values in matrices. -/
 lemma measurable_unitary_of_coe [H : IsHermitianUnit T.splitGram] {f : Z → T.G}
     (hf : Measurable fun z : Z ↦ (f z : GL 𝔰.BesselIndex A).val) : Measurable f :=
-  isClosedEmbedding_unitary_coe.measurableEmbedding.measurable_comp_iff.1 hf
+  (Matrix.unitaryGroupOf.isClosedEmbedding_val H.isUnit)
+    |>.measurableEmbedding.measurable_comp_iff.1 hf
 
 @[fun_prop]
 lemma continuous_weylElem [H : IsHermitianUnit T.splitGram] :
     Continuous (weylElem 𝔰.ϱ : (ℕ → Aˣ) → T.G) := by
-  refine isClosedEmbedding_unitary_coe.continuous_iff.2 (continuous_matrix fun i j ↦ ?_)
+  refine (Matrix.unitaryGroupOf.isClosedEmbedding_val H.isUnit).continuous_iff.2
+    (continuous_matrix fun i j ↦ ?_)
   simp only [Function.comp_apply, weylElem, weylOn, Units.isUnit, and_true, and_self,
     ↓inverse_star_unit, Pi.star_apply, isUnit_star, star_star, Ring.inverse_invertible, invOf_units,
     of_apply]
@@ -637,13 +744,14 @@ lemma measurePreserving_floor_block_mulVec [H : IsHermitianUnit T.splitGram]
       (s : GL 𝔰.BesselIndex A).val.toSquareBlockProp (l ≤ floorOf ·) *ᵥ v := by
   -- `s` is block triangular with the identity on the indices of floor below `l`, so the block has
   -- the determinant of `s`, which has norm one
-  have outside : s.val.val.toSquareBlockProp (¬l ≤ floorOf ·) = 1 := by
+  have outside : s.val.val.toBlock (¬l ≤ floorOf ·) (¬l ≤ floorOf ·) = 1 := by
     ext i j
     have h_entry : s.val.val i j = (1 : Matrix 𝔰.BesselIndex 𝔰.BesselIndex A) i j :=
       h i j (by grind)
-    simpa [toSquareBlockProp_def, Matrix.one_apply, Subtype.ext_iff] using h_entry
+    simpa [toBlock_apply, Matrix.one_apply, Subtype.ext_iff] using h_entry
   have h_det : s.val.val.det = (s.val.val.toSquareBlockProp (l ≤ floorOf ·)).det := by
-    simp [twoBlockTriangular_det' s.val.val (l ≤ floorOf ·) (by grind [one_apply_ne]), outside]
+    rw [twoBlockTriangular_det' s.val.val (l ≤ floorOf ·) (by grind [one_apply_ne]), outside,
+      det_one, mul_one]
   have h_unitary : s.val.val.det ∈ unitary A := (U.det (H.isUnit.map detMonoidHom) s).property
   refine measurePreserving_mulVec _ ?_
   rw [← h_det]
@@ -720,12 +828,20 @@ def ascConv : ℕ → Measure T.G
   | 0 => dirac 1
   | j + 1 => ascConv j ∗ₘ σ j
 
-instance (a i : ℕ) : SFinite (descConv σ a i) := by fun_induction descConv <;> infer_instance
+instance (a i : ℕ) : SFinite (descConv σ a i) := by
+  induction i generalizing a with
+  | zero =>
+    have h1 : IsFiniteMeasure (dirac (1 : T.G)) := ⟨by simp⟩
+    exact @instSFiniteOfSigmaFinite _ _ _ h1.toSigmaFinite
+  | succ i ih =>
+    have : SFinite (descConv σ (a + 1) i) := ih (a + 1)
+    exact Measure.sfinite_mconv_of_sfinite (descConv σ (a + 1) i) (σ a)
 
 instance : SFinite (ascConv σ j) := by fun_induction ascConv <;> infer_instance
 
 variable {σ}
 
+/-- Integration against `μ ∗ₘ dirac s` evaluates to `∫⁻ x, f (x * s) ∂μ`. -/
 lemma lintegral_mconv_dirac (f : T.G → ℝ≥0∞) :
     lintegral (μ ∗ₘ dirac s) f = ∫⁻ x : T.G, f (x * s) ∂μ := by
   simpa [↓ mconv_dirac] using lintegral_map_equiv f (.mulRight s)
@@ -770,12 +886,7 @@ lemma ae_mem_mconv (hμ : ∀ᵐ x : T.G ∂μ, x ∈ S) (hν : ∀ᵐ x : T.G �
 /-- If `dirac s` commutes with `ν` for `μ`-almost every `s`, then `μ` commutes with `ν` under
 convolution. -/
 lemma mconv_comm_of_ae (h : ∀ᵐ s : T.G ∂μ, dirac s ∗ₘ ν = ν ∗ₘ dirac s) : μ ∗ₘ ν = ν ∗ₘ μ := by
-  refine ext_of_lintegral _ fun f hf ↦ ?_
-  calc lintegral (μ ∗ₘ ν) f = ∫⁻ s, ∫⁻ y, f (s * y) ∂ν ∂μ := lintegral_mconv hf
-    _ = ∫⁻ s, ∫⁻ y, f (y * s) ∂ν ∂μ :=
-      lintegral_congr_of_ae_imp h fun s hs ↦ by
-        rw [← lintegral_dirac_mconv, hs, lintegral_mconv_dirac]
-    _ = lintegral (ν ∗ₘ μ) f := (lintegral_mconv_symm hf).symm
+  exact Measure.mconv_comm_of_ae_dirac_comm h
 
 /-- A descending convolution of `i + j` terms splits after the first `i` indices. -/
 lemma descConv_add (i j a : ℕ) :
@@ -783,8 +894,7 @@ lemma descConv_add (i j a : ℕ) :
   fun_induction descConv σ a i with
   | case1 a => simp
   | case2 a i ih =>
-    rw [show i + 1 + j = i + j + 1 by ring, descConv, ih, mconv_assoc,
-      show a + 1 + i = a + (i + 1) by ring]
+    rw [Nat.succ_add, descConv, ih, mconv_assoc, Nat.succ_add, Nat.add_succ a i]
 
 /-- A descending convolution starting at `0` gains its next term `σ i` on the left. -/
 lemma descConv_succ (i : ℕ) : descConv σ 0 (i + 1) = σ i ∗ₘ descConv σ 0 i := by
@@ -821,26 +931,25 @@ lemma HyperbolicBasis.isDisintegration_floorVolume [H : IsHermitianUnit T.splitG
       (F.floorBasis b)ᴴ * T.splitGram * F.floorBasis b * ((F.floorBasis b)ᴴ * T.splitGram) *
         F.floorBasis b = 1 := by
     rw [Matrix.mul_assoc _ _ (F.floorBasis b), gram]
-    simp [fromBlocks_multiply, fromCols_mul_fromRows, fromCols_mul_fromBlocks,
-      fromBlocks_mul_fromRows, ← ext_iff, Matrix.one_apply]
+    rw [fromBlocks_multiply]
+    simp [hyperbolicGram_mul, ← one_fin_two]
   rw [hμ, ← F.map_floorBasis_volume b]
-  exact (isDisintegration_quadricMeasure (by simp [fromBlocks_conjTranspose,
-    conjTranspose_fromRows_eq_fromCols_conjTranspose,
-    conjTranspose_fromCols_eq_fromRows_conjTranspose])).map gram left_inv
+  exact (isDisintegration_quadricMeasure (by simp [conjTranspose_hyperbolicGram])).map gram left_inv
 
-/-- Let `b ≤ ϱ` and let `Z` be a nonempty standard Borel space. Let `Φ : T.G → Z` be a measurable
+/-- Let `b ≤ ϱ` and let `Z` be a standard Borel space. Let `Φ : T.G → Z` be a measurable
 function that is left invariant under `Q_(b+1) ∩ G_b`, where `Q_(b+1)` is the partially
 unitriangular group `partialUnitriangularGroup (b + 1)` and `G_b = floorGroup b` is the group of
 isometries fixing every basis vector of floor below `b`. Then there is a measurable `Ψ` on vectors
 with `Φ σ = Ψ (orbitPoint b σ)` for every `σ ∈ G_b`, where `orbitPoint b σ = σ⁻¹ f_b` and `f_b` is
 the vector of index `b` in the frame `(e_0, …, e_{ϱ-1}, z)`. -/
-lemma exists_factor_orbitPoint [StandardBorelSpace Z] [Nonempty Z] {Φ : T.G → Z} (hΦ : Measurable Φ)
+lemma exists_factor_orbitPoint [StandardBorelSpace Z] {Φ : T.G → Z} (hΦ : Measurable Φ)
     (h_inv : (partialUnitriangularGroup (b + 1) ⊓ floorGroup b).FixesLeft Φ) :
     ∃ Ψ : (𝔰.BesselIndex → A) → Z, Measurable Ψ ∧ ∀ σ ∈ floorGroup b, Φ σ = Ψ (orbitPoint b σ) := by
   -- On `floorGroup b` the invariant function `Φ` factors through `orbitPoint b`, as
   -- `Ψ ∘ orbitPoint b`. The source is standard Borel and the range of `orbitPoint b` is countably
   -- separated, so `Ψ` is measurable on that range; it extends measurably to all vectors because `Z`
-  -- is standard Borel and nonempty.
+  -- is standard Borel and contains the value `Φ 1`.
+  have : Nonempty Z := ⟨Φ 1⟩
   have : StandardBorelSpace (T.floorGroup b) := measurableSet_floorGroup.standardBorel
   have h_factors : FactorsThrough (Φ ∘ (↑)) fun σ : T.floorGroup b ↦ orbitPoint b σ.val :=
     fun σ τ h ↦ by simpa using h_inv _ (inv_mul_mem_of_orbitPoint_eq σ⁻¹.property τ⁻¹.property h) τ
@@ -922,8 +1031,42 @@ lemma ae_ascConv_mem_unipotentBelow :
   induction j with
   | zero => simp [ascConv]
   | succ j ih =>
-    exact ae_mem_mconv (ih.mono (by grind)) (ae_mem_floorUnipotent.mono fun _ hx ↦ hx.2)
+    exact ae_mem_mconv (ih.mono fun _ hx ↦ unipotentBelow_le_succ hx)
+      (ae_mem_floorUnipotent.mono fun _ hx ↦ hx.2)
       (isClosed_of_entries_eq_one mem_unipotentBelow).measurableSet
+
+omit [DecidableEq ι] in
+/-- The `eNorm` of the Fourier transform of the product damping factor `∏ i, G (v i)` equals the
+product of the one-dimensional transforms of `G`. -/
+private lemma Place.enorm_integral_psi_mul_prod_eq (ξ : A) (G : A → ℝ) (z : ι → A) :
+    ‖∫ v : ι → A, P.ψ (ξ * star v ⬝ᵥ z) * ∏ i : ι, (G (v i) : ℂ)‖ₑ =
+      ∏ i : ι, ‖∫ v : A, G v * P.ψ (star v * ξ * z i)‖ₑ := by
+  simp [eNorm, ← ofNNReal_finsetProd, ← nnNorm_prod, ← integral_fintype_prod_volume_eq_prod,
+    dotProduct, Finset.mul_sum, Finset.prod_mul_distrib, mul_comm, mul_left_comm,
+    AddChar.map_sum_eq_prod]
+
+private lemma Place.modulus_eq (u : Aˣ) : P.modulus u = (distribHaarChar A u : ℝ≥0∞) := by
+  obtain ⟨K⟩ : Nonempty (TopologicalSpace.PositiveCompacts A) := inferInstance
+  have h := congrArg (· (K : Set A)) <|
+    (P.map_mul_volume u).symm.trans (Measure.map_smul_eq_inv_distribHaarChar_smul volume u)
+  rw [smul_apply, smul_apply, smul_eq_mul, ENNReal.smul_def, smul_eq_mul,
+    ENNReal.mul_left_inj (measure_pos_of_nonempty_interior _ K.interior_nonempty).ne'
+      K.isCompact.measure_ne_top, ENNReal.coe_inv distribHaarChar_pos.ne'] at h
+  exact inv_involutive.injective h
+
+private def Place.hermitianPlace : TauCeti.HermitianPlace A :=
+  { τ := element, τ_add_star := element_add_star, δ := P.skewUnit, star_δ := P.star_skewUnit
+    ν := P.skewMeasure, map_prod_ν := P.measurePreserving_split.map_eq
+    plancherelConst := P.kernelBound, exists_damping_kernel := P.exists_plancherel_kernel
+    ae_isUnit := P.ae_isUnit, continuous_ψ := P.continuous_psi.subtype_mk _
+    ψ := ⟨fun x ↦ ⟨P.ψ x, mem_sphere_zero_iff_norm.2 (P.norm_psi x)⟩,
+      Subtype.ext P.ψ.map_zero_eq_one, fun x y ↦ Subtype.ext (P.ψ.map_add_eq_mul x y)⟩
+    map_mulVec_fin n M u hM := by
+      rw [P.map_mulVec_volume (Fin n) M (hM ▸ u.isUnit), hM, P.modulus_eq u,
+        ← ENNReal.coe_inv distribHaarChar_pos.ne']; rfl
+    exists_locallyIntegrable := P.exists_locallyIntegrable_bound.imp fun g ⟨hg, hb⟩ ↦
+      ⟨hg, fun u ↦ ENNReal.coe_le_coe.1 <| by
+        rw [ENNReal.coe_inv distribHaarChar_pos.ne', ← P.modulus_eq u]; exact hb u⟩ }
 
 omit [DecidableEq ι] in
 /-- Plancherel's inequality with a damping factor `∏ i, G (v i)`, for `G ≥ 0` continuous and
@@ -934,57 +1077,24 @@ lemma Place.lintegral_damped_fourier_le (ξ : A) {G : A → ℝ} (hG : Continuou
     (hf_meas : Measurable f) :
     ∫⁻ v : ι → A, ‖(‖∫ w : ι → A, P.ψ (ξ * star v ⬝ᵥ w) * f w‖ ^ 2 * ∏ i : ι, G (v i) : ℂ)‖ₑ ≤
       (∫⁻ a : A, ‖∫ v : A, G v * P.ψ (star v * ξ * a)‖ₑ) ^ card ι * ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
-  -- Expand the square as a double integral over `x = (w, w')` and integrate over `v` first.
-  let g (v : ι → A) (x : (ι → A) × (ι → A)) : ℂ :=
-    P.ψ (ξ * star v ⬝ᵥ (x.2 - x.1)) * ((∏ i, G (v i)) * (star (f x.1) * f x.2))
-  have hg : Integrable g.uncurry :=
-    .mono ((Integrable.fintype_prod fun _ ↦ hG_int).smul_prod (hf.mul_prod hf))
-      (Measurable.aestronglyMeasurable (by fun_prop)) (by simp [g, uncurry])
-  have h_expand (v : ι → A) :
-      ‖∫ w : ι → A, P.ψ (ξ * star v ⬝ᵥ w) * f w‖ ^ 2 * ∏ i : ι, (G (v i) : ℂ) =
-        ∫ x : (ι → A) × (ι → A), g v x := by
-    rw [← Complex.conj_mul', ← integral_conj, ← integral_prod_mul, ← integral_mul_const]
-    refine integral_congr_ae (.of_forall fun x ↦ ?_)
-    simp [g, mul_sub, P.ψ.map_sub_eq_div, division_def, Complex.inv_eq_conj]
-    ring
-  -- The transform of the damping factor is a product of transforms of `G`.
-  have h_factor (z : ι → A) : ‖∫ v : ι → A, P.ψ (ξ * star v ⬝ᵥ z) * ∏ i : ι, (G (v i) : ℂ)‖ₑ ≤
-      ∏ i : ι, ‖∫ v : A, G v * P.ψ (star v * ξ * z i)‖ₑ := by
-    simp [eNorm, ← ofNNReal_finsetProd, ← nnNorm_prod, ← integral_fintype_prod_volume_eq_prod,
-      dotProduct, Finset.mul_sum, Finset.prod_mul_distrib, mul_comm, mul_left_comm,
-      AddChar.map_sum_eq_prod]
-  -- For a fixed difference `z = w' - w`, Cauchy–Schwarz bounds `∫ |f w| |f (w + z)|`.
-  have h_cauchy (z : ι → A) :
-      ∫⁻ w : ι → A, ‖f w‖ₑ * ‖f (w + z)‖ₑ ≤ ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
-    simpa [← rpow_add_of_nonneg, ← two_mul, lintegral_add_right_eq_self (‖f ·‖ₑ ^ 2)] using
-      lintegral_mul_le_Lp_mul_Lq _ .two_two hf.1.eNorm (hf.comp_add_right z).1.eNorm
-  have h_diff (z : ι → A) : ∫⁻ w : ι → A, ‖∫ v : ι → A, g v (w, w + z)‖ₑ ≤
-      (∏ i : ι, ‖∫ v : A, G v * P.ψ (star v * ξ * z i)‖ₑ) * ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
-    simpa [g, ← mul_assoc (ψ _), integral_mul_const, lintegral_const_mul'] using
-      mul_le_mul' (h_factor z) (h_cauchy z)
-  have h_nonneg (v : ι → A) :
-      (‖∫ x : (ι → A) × (ι → A), g v x‖ : ℂ) = ∫ x : (ι → A) × (ι → A), g v x := by
-    simp [← h_expand, abs_of_nonneg (hG_pos _)]
-  simp only [Complex.ofReal_prod, h_expand]
-  calc ∫⁻ v, ‖∫ x, g v x‖ₑ
-    _ ≤ ‖∫ v, ∫ x, g v x‖ₑ := by
-      -- The inner integrals are non-negative reals.
-      grw [← ofReal_integral_norm_eq_lintegral_eNorm (by exact hg.integral_prod_left),
-        Real.ofReal_le_eNorm]
-      rw [← integral_congr_ae (.of_forall h_nonneg), integral_complex_ofReal]
-      simp [eNorm]
-    _ ≤ ∫⁻ x : (ι → A) × (ι → A), ‖∫ v, g v x‖ₑ := by
-      grw [integral_integral_swap hg, eNorm_integral_le_lintegral_eNorm]
-    _ ≤ ∫⁻ z : ι → A, ∫⁻ w, ‖∫ v, g v (w, w + z)‖ₑ := by
-      grw [volume_eq_prod, ← (measurePreserving_prod_add_swap ..).map_eq, lintegral_map_le,
-        lintegral_prod_le]
-      fun_prop
-    _ ≤ ∫⁻ z : ι → A, (∏ i, ‖∫ v, G v * P.ψ (star v * ξ * z i)‖ₑ) * ∫⁻ w, ‖f w‖ₑ ^ 2 :=
-      lintegral_mono h_diff
+  calc ∫⁻ v, ‖(‖∫ w, P.ψ (ξ * star v ⬝ᵥ w) * f w‖ ^ 2 * ∏ i, G (v i) : ℂ)‖ₑ
+    _ ≤ ∫⁻ z : ι → A, (∏ i, ‖∫ v, G v * P.ψ (star v * ξ * z i)‖ₑ) * ∫⁻ w, ‖f w‖ₑ ^ 2 := by
+      rw [lintegral_mul_const _ (by fun_prop)]
+      convert (fun _ ↦ P.hermitianPlace.lintegral_ofReal_mul_enorm_integral_sq_le ξ
+        (fun v ↦ Finset.prod_nonneg fun i _ ↦ hG_pos (v i))
+        (Integrable.fintype_prod fun _ ↦ hG_int) hf) hf_meas using 1
+      · refine lintegral_congr fun v ↦ ?_
+        simp [show ∀ x, (P.hermitianPlace.ψ x : ℂ) = P.ψ x from fun _ ↦ rfl, eNorm, mul_comm,
+          ← Real.eNorm_eq_ofReal (hG_pos _), ENNReal.ofReal_prod_of_nonneg fun _ _ ↦ hG_pos _]
+      · refine congrArg (· * _) (lintegral_congr fun z ↦ ?_)
+        rw [← Place.enorm_integral_psi_mul_prod_eq ξ G z]
+        simp only [Complex.ofReal_prod, mul_comm]; rfl
     _ = (∫⁻ a : A, ‖∫ v : A, G v * P.ψ (star v * ξ * a)‖ₑ) ^ card ι *
           ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
       rw [lintegral_mul_const _ (by fun_prop), card, ← Finset.prod_const (lintegral ..),
         ← TauCeti.lintegral_fintype_prod_eq_prod _ (by fun_prop), volume_pi]
+
+omit [DecidableEq ι] in
 /-- Plancherel's inequality at a place A: for a unit η and f measurable and integrable on A^ι,
 ∫ |∫ ψ(η v*w) f(w) dw|² dv ≤ (c/md η)^{|ι|} ∫ |f|². Here v*w is `star v ⬝ᵥ w`, ψ is the additive
 character of the place, and md is its `modulus`. The constant c = `kernelBound` is part of the data
@@ -994,35 +1104,8 @@ lemma Place.plancherel_inequality (η : Aˣ) {f : (ι → A) → ℂ} (hf : Inte
     (hf_meas : Measurable f) :
     ∫⁻ v : ι → A, ‖∫ w : ι → A, P.ψ (η * star v ⬝ᵥ w) * f w‖ₑ ^ 2 ≤
       (P.kernelBound / P.modulus η) ^ card ι * ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
-  -- Damp the integrand by `∏ i, G (star x * v i)`, which tends to `1` as `x → 0`. By Fatou's lemma
-  -- it suffices to bound the damped integral for units `x`, which accumulate at `0`.
-  obtain ⟨G, hG, hG_int, hG_pos, hG_zero, hG_mass⟩ := P.exists_plancherel_kernel
-  let damped (x : A) (v : ι → A) : ℝ≥0∞ :=
-    ‖(‖∫ w, P.ψ (η * star v ⬝ᵥ w) * f w‖ ^ 2 * ∏ i, G (star x * v i) : ℂ)‖ₑ
-  have h_limit (v : ι → A) :
-      Tendsto (damped · v) (nhds 0) (nhds (‖∫ w, P.ψ (η * star v ⬝ᵥ w) * f w‖ₑ ^ 2)) :=
-    Continuous.tendsto' (by fun_prop) 0 _ (by simp [damped, eNorm, hG_zero])
-  have h_unit (u : Aˣ) : ∫⁻ v : ι → A, damped u v ≤
-      (P.kernelBound / P.modulus η) ^ card ι * ∫⁻ w : ι → A, ‖f w‖ₑ ^ 2 := by
-    -- Substitute `v ↦ (star u)⁻¹ • v` on the left and `z ↦ η * u⁻¹ * z` in the mass of the kernel;
-    -- both sides acquire the factor `(modulus u)⁻¹ ^ card ι`.
-    grw [lintegral_eq_mul_lintegral_map (map_mulVec_volume _ (star u⁻¹.1 • 1) _), lintegral_map_le,
-        ← hG_mass,
-        lintegral_eq_mul_lintegral_map (map_mul_volume (η * u⁻¹)) (modulus_ne_zero _)
-          (modulus_ne_top _),
-        lintegral_map]
-    · have h_cancel (a : A) : star u.val * (star u⁻¹.val * a) = a := by simp [← mul_assoc,
-      ← star_mul]
-      simpa [damped, smul_mulVec, mul_pow, ENNReal.mul_div_right_comm, ENNReal.div_self,
-        mul_assoc, h_cancel] using
-        mul_le_mul_right (lintegral_damped_fourier_le (η.val * u⁻¹.val) hG hG_int hG_pos hf hf_meas)
-          ((P.modulus u)⁻¹ ^ card ι)
-    -- the side goals: measurability, and the determinant is a unit
-    any_goals fun_prop
-    all_goals simp [IsUnit.pow]
-  grw [lintegral_mono fun v ↦ (h_limit v).liminf_eq.ge, lintegral_liminf_le (by fun_prop)]
-  exact liminf_le_of_frequently_le'
-    ((mem_closure_iff_frequently.1 (dense_of_ae ae_isUnit 0)).mono (Set.forall_mem_range.2 h_unit))
+  have h := (fun _ ↦ P.hermitianPlace.lintegral_enorm_integral_sq_le η hf) hf_meas
+  rwa [← P.modulus_eq η] at h
 
 end New.Floors
 

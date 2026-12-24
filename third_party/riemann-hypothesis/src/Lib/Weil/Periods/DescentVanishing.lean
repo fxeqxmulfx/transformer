@@ -23,6 +23,8 @@ import Lib.Adelic.Unitary.RationalPoints
 import Lib.Adelic.Unitary.WeakApproximation
 import Lib.Adelic.Witt.WittTheorem
 import Lib.DiscreteSeries.Haar.TotalMass
+import Lib.General.LinearAlgebra.BlockEmbeddings
+import Lib.General.Measure.IntegralOperators
 import Lib.Weil.Construction.CanonicalTheta
 import Lib.Weil.DualPair.FiniteAction
 
@@ -41,13 +43,13 @@ matrix, Witt's theorem writes them as integrals modulo a stabiliser.
   places of `S`.
 * `New.Space.Splitting.centreCoeff_integral_eq_tsum`: the coefficient at `j β` keeps the frames `x`
   with Gram matrix `β`.
-* `New.SiegelWeil.integral_blockEmb_eq_zero_of_descentsVanish`: split `V = V″ ⊕ V°` into blocks of
-  ranks `n₁` and `n₂`. Let `o₁` be the frame of `V″` and `I(h)` the period over `[U(V°)]` of the
-  right translate by `h`. The vanishing of a Fourier coefficient of the descents makes `I`, times a
-  weight, orthogonal to every additive character of the frame `h⁻¹ o₁` that ignores its components
-  at the places of `T` and their conjugates, hence, by Stone–Weierstrass, to every continuous
-  function of these characters. On the support of the weight `I` is such a function, so it vanishes
-  there.
+* `New.SiegelWeil.integral_definiteBlockEmb_eq_zero_of_descentsVanish`: split `V = V″ ⊕ V°` into
+  blocks of ranks `n₁` and `n₂`. Let `o₁` be the frame of `V″` and `I(h)` the period over `[U(V°)]`
+  of the right translate by `h`. The vanishing of a Fourier coefficient of the descents makes `I`,
+  times a weight, orthogonal to every additive character of the frame `h⁻¹ o₁` that ignores
+  its components at the places of `T` and their conjugates, hence, by Stone–Weierstrass, to every
+  continuous function of these characters. On the support of the weight `I` is such a function,
+  so it vanishes there.
 
 Notions from other files:
 * `New.𝒮`: the Banach space of data on which the Weil representation of a hermitian space acts;
@@ -259,10 +261,16 @@ lemma thetaTerm_mul_ratEmbed_mul (hΓ : V.Γ.FixesLeft y) (γ : U V.J) (x : Matr
 /-- For `y` left invariant under the rational points `V.Γ`, the term of the frame `x` in the theta
 kernel, times `y`, is left invariant under the rational stabiliser of `x`. -/
 lemma fixesLeft_thetaTerm_mul (hΓ : V.Γ.FixesLeft y) (x : Matrix m p E) :
-    (V.ratStabilizer x).FixesLeft fun h : G E t ↦ D.thetaTerm V a b f g x h * y h := by
-  intro k hk h
-  obtain ⟨γ, hγ, rfl⟩ := mem_ratStabilizer.mp hk
-  simpa only [hγ] using D.thetaTerm_mul_ratEmbed_mul hΓ γ x h
+    (V.ratStabilizer x).FixesLeft fun h : G E t ↦ D.thetaTerm V a b f g x h * y h :=
+  fixesLeft_map_stabilizer (k := fun z h ↦ D.thetaTerm V a b f g z h * y h)
+    (D.thetaTerm_mul_ratEmbed_mul hΓ) rfl
+
+/-- The term `D.thetaTerm V a b f g x h` of the theta kernel varies continuously with `h`. -/
+@[fun_prop]
+lemma continuous_thetaTerm (x : Matrix m p E) :
+    Continuous fun h : G E t ↦ D.thetaTerm V a b f g x h := by
+  unfold thetaTerm
+  fun_prop
 
 /-- Let `y` be continuous on `U(V)(𝔸)`, and let the terms of the theta kernel at `g` be absolutely
 integrable against `y`. Then the theta lift of `y` at `radicalCenter z * g` is the sum over all
@@ -284,7 +292,7 @@ lemma integral_pairTheta_radicalCentre_mul (h_int : D.HasIntegrableTerms V a b f
       ∫ h, ∑' x : Matrix m p E, χ x * (D.thetaTerm V a b f g x h * y h) ∂V.quotMeasure :=
     (hasSum_integral_of_lintegral_tsum_lt_top
       (by simpa [← ofReal_norm, χ, Circle.norm_coe] using h_int) -- since `|χ x| = 1`
-      fun x ↦ .const_mul (by fun_prop [thetaTerm]) (χ x)).tsum_eq
+      fun x ↦ .const_mul (by fun_prop) (χ x)).tsum_eq
   simp_rw [h_expand, ← h_swap, integral_const_mul, χ]
 
 /-- Let `D` split `W`, and take the theta kernel of the datum `f` twisted by the characters `a`,
@@ -301,7 +309,7 @@ lemma centreCoeff_integral_eq_tsum (h_int : D.HasIntegrableTerms V a b f g y)
         ∫ h : G E t, D.thetaTerm V a b f g (x : Matrix m p E) h * y h ∂V.quotMeasure := by
   have h_summable :
       Summable fun x : Matrix m p E ↦ ∫ h, D.thetaTerm V a b f g x h * y h ∂V.quotMeasure :=
-    (hasSum_integral_of_lintegral_tsum_lt_top h_int (by fun_prop [thetaTerm])).summable
+    (hasSum_integral_of_lintegral_tsum_lt_top h_int (by fun_prop)).summable
   -- With the character of `j • β` from `centerCoeff`, the frequency of `x` is zero exactly when
   -- `x` has Gram matrix `β`. So the right side is the mean over `z` of a sum over all `x`.
   have h_freq (x : Matrix m p E) : -H.j • (xᴴ * V.J * x) + H.j • β = 0 ↔
@@ -311,13 +319,18 @@ lemma centreCoeff_integral_eq_tsum (h_int : D.HasIntegrableTerms V a b f g y)
   congr with z
   -- The means over `z` have the same integrand: the characters of `j β` and of `x` multiply.
   simp_rw [D.integral_pairTheta_radicalCentre_mul h_int hy, ← tsum_mul_left,
-    isDualFamily_ratMatrices.add_left, mul_assoc, mul_left_comm]
+    isDualFamily_ratMatrices.add_left]
+  exact tsum_congr fun x ↦ by ring
 
 /-- Unfolding. Let `y` be continuous on `U(V)(𝔸)` and left invariant under the rational points, and
 let the terms of the theta kernel at `g` be absolutely integrable against `y`. Let `x` be a rational
 frame with invertible Gram matrix `β`. Then the term of `x` times `y` is integrable modulo the
 rational stabiliser of `x`, and its integral is the Fourier coefficient along the centre of the
-unipotent radical, at `j β` and `g`, of the theta lift of `y`. -/
+unipotent radical, at `j β` and `g`, of the theta lift of `y`.
+
+The proof follows [Walls, *The theta correspondence, periods of automorphic forms and special
+values of standard automorphic L-functions*
+(§2.1, the calculation before Lemma 2.1.1, p. 5)][walls2015]. -/
 lemma centreCoeff_eq_integral_ratStabilizer (h_int : D.HasIntegrableTerms V a b f g y)
     (hy : Continuous y) (hΓ : V.Γ.FixesLeft y) {x : Matrix m p E}
     (h_gram : IsUnit (xᴴ * V.J * x)) :
@@ -331,7 +344,7 @@ lemma centreCoeff_eq_integral_ratStabilizer (h_int : D.HasIntegrableTerms V a b 
   obtain ⟨h_integrable, -, h_sum⟩ := integral_tsum_orbit_of_lt_top_or_integrable (Γ := V.Γ)
     (μ := volume)
     (S := V.ratStabilizer x) (D := {z : Matrix m p E | zᴴ * V.J * z = xᴴ * V.J * x})
-    V.ratEmbed_injective rfl (fun z ↦ by fun_prop [thetaTerm]) (D.thetaTerm_mul_ratEmbed_mul hΓ)
+    V.ratEmbed_injective rfl (fun z ↦ by fun_prop) (D.thetaTerm_mul_ratEmbed_mul hΓ)
     rfl (gram_eq_iff_mem_orbit h_gram) (.inl h_int)
   exact ⟨h_integrable, h_sum⟩
 
@@ -360,9 +373,9 @@ end New.Space.Splitting
 ## Vanishing of periods over a block subgroup
 
 `stdSpace E n` is the definite space with Gram matrix `1`, and `(stdSpace E n).Γ` is its group of
-rational points. `(stdSpace ..).quotMeasure` is the measure on the quotient by it. `New.G.blockEmb`
-is the block-diagonal embedding of `U(n₁) × U(n₂)` in `U(n)`. The three groups are those of `V″`,
-`V°` and `V = V″ ⊕ V°`.
+rational points. `(stdSpace ..).quotMeasure` is the measure on the quotient by it.
+`definiteBlockEmb` is the block-diagonal embedding of `U(n₁) × U(n₂)` in `U(n)`. The three groups
+are those of `V″`, `V°` and `V = V″ ⊕ V°`.
 
 The Fourier coefficient at the unit matrix is unfolded and integrated over `[U(n₂)]`
 (`DescentsVanish.integral_frameChar_mul_blockPeriod_eq_zero`). Then the datum is varied, and the
@@ -396,9 +409,13 @@ lemma exists_continuousMap_comp_eq {K : Type*} {X : Type uX} {Y : Type uY}
   calc χ (p a) = χ.restrict (Set.range p) (q a) := rfl
     _ = f a := by rw [hχ, ← ContinuousMap.comp_apply, hq.lift_comp]
 
+/-- The constant signs on a definite space restrict to constant signs on both blocks. -/
+lemma one_comp_eq_one_sumElim_one {i j k : Type} (e : i ⊕ j ≃ k) :
+    (1 : k → ℤˣ) ∘ e = (1 : i → ℤˣ) ⊕ᵥ (1 : j → ℤˣ) := by
+  simp
+
 variable {E n n₁ n₂ : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n]
   [Fintype n₁] [DecidableEq n₁] [Fintype n₂] [DecidableEq n₂] (o : n₁ ⊕ n₂ ≃ n)
-  (hs : (1 : n → ℤˣ) ∘ o = (1 : n₁ → ℤˣ) ⊕ᵥ (1 : n₂ → ℤˣ))
 
 variable (E) in
 /-- The matrix whose columns are the basis vectors of the first block of the splitting
@@ -409,16 +426,21 @@ noncomputable def firstFrame : Matrix n n₁ (𝔸 E) := (inclMatrix E (o ∘ .i
 noncomputable def movedFrame (h : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) :=
   h⁻¹.adeleMatrix * firstFrame E o
 
+/-- The diagonal embedding of the two definite unitary groups for the splitting `o`. -/
+noncomputable abbrev definiteBlockEmb :
+    G E (1 : n₁ → ℤˣ) × G E (1 : n₂ → ℤˣ) →* G E (1 : n → ℤˣ) :=
+  blockEmb (one_comp_eq_one_sumElim_one o)
+
 /-- The embedding `h₂ ↦ diag(1, h₂)` of the unitary group of the second block of the splitting
 `n₁ ⊕ n₂ ≃ n` in that of the whole space. -/
 noncomputable def secondBlock : G E (1 : n₂ → ℤˣ) →* G E (1 : n → ℤˣ) :=
-  (blockEmb hs).comp (.inr (G E (1 : n₁ → ℤˣ)) (G E (1 : n₂ → ℤˣ)))
+  (definiteBlockEmb o).comp (.inr (G E (1 : n₁ → ℤˣ)) (G E (1 : n₂ → ℤˣ)))
 
 /-- The period `I(h) = ∫ Y(diag(h₁, h₂) h) dh₂` over the adelic quotient `[U(n₂)]`, for a fixed
 `h₁`. -/
 noncomputable def blockPeriod (Y : G E (1 : n → ℤˣ) → ℂ) (h₁ : G E (1 : n₁ → ℤˣ))
     (h : G E (1 : n → ℤˣ)) : ℂ :=
-  ∫ h₂ : G E (1 : n₂ → ℤˣ), Y (blockEmb hs (h₁, h₂) * h) ∂(stdSpace E n₂).quotMeasure
+  ∫ h₂ : G E (1 : n₂ → ℤˣ), Y (definiteBlockEmb o (h₁, h₂) * h) ∂(stdSpace E n₂).quotMeasure
 
 /-- The value `ψ_u(x) = ψ(δ ∑ u_{ij} x_{ij})` at a frame `x`, with `ψ` the standard additive
 character, `δ = invDifferentIdele E` an idele whose finite part generates the inverse different, and
@@ -436,24 +458,25 @@ noncomputable def frameWeight [WeilData E] (x : Matrix n n₁ (𝔸 E)) : ℝ :=
 
 /-- The block-diagonal element `diag(g₁, g₂)` acts on the frame `o₁` of the first block through
 `g₁`. -/
-lemma blockEmb_mul_firstFrame (g : G E (1 : n₁ → ℤˣ) × G E (1 : n₂ → ℤˣ)) :
-    (blockEmb hs g).adeleMatrix * firstFrame E o = firstFrame E o * g.1.adeleMatrix := by
-  simp [reindex_equiv o, blockEmb, firstFrame, inclMatrix, Matrix.mul_apply, ← ext_iff,
-    Matrix.one_apply]
+lemma definiteBlockEmb_mul_firstFrame (g : G E (1 : n₁ → ℤˣ) × G E (1 : n₂ → ℤˣ)) :
+    (definiteBlockEmb o g).adeleMatrix * firstFrame E o = firstFrame E o * g.1.adeleMatrix := by
+  simp [reindex_equiv o, definiteBlockEmb, blockEmb, firstFrame, inclMatrix, Matrix.mul_apply,
+    ← ext_iff, Matrix.one_apply]
 
 /-- The stabiliser of the frame `o₁` is the second block: `g` fixes the first `n₁` basis vectors if
 and only if it is `diag(1, v)` for some `v` in `U(n₂)(𝔸)`. -/
 lemma mem_range_secondBlock {g : G E (1 : n → ℤˣ)} :
-    g ∈ (secondBlock o hs).range ↔ g.adeleMatrix * firstFrame E o = firstFrame E o := by
+    g ∈ (secondBlock o).range ↔ g.adeleMatrix * firstFrame E o = firstFrame E o := by
   constructor
   · rintro ⟨v, rfl⟩
-    simp [secondBlock, blockEmb_mul_firstFrame]
+    simp [secondBlock, definiteBlockEmb_mul_firstFrame]
   · intro hg
     -- In the basis indexed by `n₁ ⊕ n₂` the first block of columns of `g` is that of `1`.
+    have hs := one_comp_eq_one_sumElim_one o
     let g' : G E ((1 : n₁ → ℤˣ) ⊕ᵥ (1 : n₂ → ℤˣ)) := reindex o.symm hs g
     have h_entry (i : n) (j : n₁) :
         g.adeleMatrix i (o (.inl j)) = (1 : Matrix n n (𝔸 E)) i (o (.inl j)) := by
-      simpa [firstFrame, inclMatrix, Matrix.mul_apply, Matrix.one_apply] using congrFun₂ hg i j
+      simpa only [firstFrame, map_inclMatrix, mul_inclMatrix] using! congrFun₂ hg i j
     have h_cols : g'.adeleMatrix.toCols₁ = fromRows 1 0 := by
       ext i j : 1
       change g.adeleMatrix (o i) (o (.inl j)) = _
@@ -473,26 +496,26 @@ lemma mem_range_secondBlock {g : G E (1 : n → ℤˣ)} :
 
 /-- The frame `h⁻¹ o₁` does not change when `h` is multiplied on the left by the second block. -/
 lemma movedFrame_secondBlock_mul (v : G E (1 : n₂ → ℤˣ)) (h : G E (1 : n → ℤˣ)) :
-    movedFrame o (secondBlock o hs v * h) = movedFrame o h := by
-  have h_fix : (secondBlock o hs v⁻¹).adeleMatrix * firstFrame E o = firstFrame E o :=
-    (mem_range_secondBlock o hs).1 ⟨v⁻¹, rfl⟩
+    movedFrame o (secondBlock o v * h) = movedFrame o h := by
+  have h_fix : (secondBlock o v⁻¹).adeleMatrix * firstFrame E o = firstFrame E o :=
+    (mem_range_secondBlock o).1 ⟨v⁻¹, rfl⟩
   rw [movedFrame, _root_.mul_inv_rev, adeleMatrix_mul, Matrix.mul_assoc, ← map_inv, h_fix,
     movedFrame]
 
 /-- An element of `U(n₂)(𝔸)` is rational if and only if its image in `U(n)(𝔸)` is rational. -/
-lemma comap_Gamma_secondBlock : (stdSpace E n).Γ.comap (secondBlock o hs) = (stdSpace E n₂).Γ :=
+lemma comap_Gamma_secondBlock : (stdSpace E n).Γ.comap (secondBlock o) = (stdSpace E n₂).Γ :=
   ext (by simp [secondBlock])
 
 /-- `diag(h₁, h₂) = diag(1, h₂) diag(h₁, 1)`. -/
-lemma blockEmb_eq_secondBlock_mul (h₁ : G E (1 : n₁ → ℤˣ)) (h₂ : G E (1 : n₂ → ℤˣ)) :
-    blockEmb hs (h₁, h₂) = secondBlock o hs h₂ * blockEmb hs (h₁, 1) := by
+lemma definiteBlockEmb_eq_secondBlock_mul (h₁ : G E (1 : n₁ → ℤˣ)) (h₂ : G E (1 : n₂ → ℤˣ)) :
+    definiteBlockEmb o (h₁, h₂) = secondBlock o h₂ * definiteBlockEmb o (h₁, 1) := by
   simp [secondBlock, ← map_mul]
 
 /-- The second block commutes with `diag(h₁, 1)⁻¹`. -/
-lemma inv_blockEmb_mul_secondBlock_mul (h₁ : G E (1 : n₁ → ℤˣ)) (v : G E (1 : n₂ → ℤˣ))
+lemma inv_definiteBlockEmb_mul_secondBlock_mul (h₁ : G E (1 : n₁ → ℤˣ)) (v : G E (1 : n₂ → ℤˣ))
     (g : G E (1 : n → ℤˣ)) :
-    (blockEmb hs (h₁, 1))⁻¹ * (secondBlock o hs v * g) =
-      secondBlock o hs v * ((blockEmb hs (h₁, 1))⁻¹ * g) := by
+    (definiteBlockEmb o (h₁, 1))⁻¹ * (secondBlock o v * g) =
+      secondBlock o v * ((definiteBlockEmb o (h₁, 1))⁻¹ * g) := by
   simp [secondBlock, ← mul_assoc, ← map_inv, ← map_mul]
 
 omit [Fintype n₁] [DecidableEq n₁] [Fintype n₂] [DecidableEq n₂] in
@@ -506,9 +529,11 @@ omit [DecidableEq n] [DecidableEq n₁] in
   unfold frameChar
   fun_prop [matrixToVec]
 
+omit [DecidableEq n] [DecidableEq n₁] in
 @[fun_prop] lemma continuous_frameWeight [WeilData E] :
-    Continuous (frameWeight (E := E) (n := n) (n₁ := n₁)) :=
-  (isVacuum_vacuumFn (s := 1).cont.comp (by fun_prop [matrixToVec])).norm.pow 2
+    Continuous (frameWeight (E := E) (n := n) (n₁ := n₁)) := by
+  classical
+  exact (isVacuum_vacuumFn (s := 1).cont.comp (by fun_prop [matrixToVec])).norm.pow 2
 
 omit [DecidableEq n] [DecidableEq n₁] in
 /-- The slice `frameWeight x = vac[α₀ x]` of the vacuum is not zero exactly when all entries of `x`
@@ -518,36 +543,25 @@ lemma frameWeight_ne_zero_iff [WeilData E] {x : Matrix n n₁ (𝔸 E)} :
   classical
   simp [frameWeight, vacuumFn, matrixToVec, val_scaleIdele_snd]
 
-omit [Fintype n₂] [DecidableEq n₂] in
+omit [DecidableEq n₁] [Fintype n₂] [DecidableEq n₂] in
 /-- If the slice `frameWeight` of the vacuum is not zero at the frame `h⁻¹ o₁`, then this frame is
 `γ⁻¹ o₁` for some `γ` whose finite part lies in `stdLevel E n`, the group of integral points. -/
 lemma exists_movedFrame_eq [WeilData E] {h : G E (1 : n → ℤˣ)}
     (h_weight : frameWeight (movedFrame o h) ≠ 0) :
     ∃ γ : G E (1 : n → ℤˣ), γ.2 ∈ stdLevel E n ∧ movedFrame o γ = movedFrame o h := by
-  -- The finite parts `X` of `o₁` and `X'` of `h⁻¹ o₁` are integral orthonormal frames, so Witt's
-  -- theorem over `Ô` gives an integral `d` with `d X = X'`.
-  let X : Matrix n n₁ (𝔸f E) := inclMatrix (𝔸f E) (o ∘ .inl)
-  let X' : Matrix n n₁ (𝔸f E) := h⁻¹.2.val.val * X
-  have hX_gram : Xᴴ * (1 : Matrix n n (𝔸f E)) * X = 1 := by
-    simp [X, inclMatrix, Matrix.mul_apply, ← ext_iff, Matrix.one_apply]
-  have hX'_gram : X'ᴴ * (1 : Matrix n n (𝔸f E)) * X' = 1 :=
-    (U.gram_invariant h⁻¹.2 X X).trans hX_gram
-  have hX_int : IsIntMatrix (Ô E) X := by
-    simp [X, IsIntMatrix, inclMatrix, ite_mem, Matrix.one_apply]
-  have hX'_int : IsIntMatrix (Ô E) X' := by
-    simpa [movedFrame, firstFrame, X, X', IsIntMatrix, inclMatrix, Matrix.mul_apply,
-      Matrix.one_apply] using frameWeight_ne_zero_iff.1 h_weight
-  obtain ⟨d, hd_mem, hdX⟩ := witt_Ô_of_orthonormal hX_gram hX'_gram hX_int hX'_int
+  classical
+  obtain ⟨d, hd_mem, hdX⟩ := exists_stdLevel_eq_columns h⁻¹.2
+    (Function.Embedding.inl.trans o.toEmbedding) (by
+      simpa [movedFrame, firstFrame, IsIntMatrix, map_inclMatrix, mul_inclMatrix]
+        using frameWeight_ne_zero_iff.1 h_weight)
   -- Take `γ⁻¹` with the infinite part of `h⁻¹` and the finite part `d`.
   let γInv : G E (1 : n → ℤˣ) := (h⁻¹.1, d)
   have h_frame : γInv.adeleMatrix * firstFrame E o = h⁻¹.adeleMatrix * firstFrame E o := by
-    ext i j : 1
-    suffices γInv.adeleMatrix i (o (.inl j)) = h⁻¹.adeleMatrix i (o (.inl j)) by
-      simpa [firstFrame, inclMatrix, Matrix.mul_apply, Matrix.one_apply]
-    refine Prod.ext rfl ?_
-    simpa [γInv, X, X', inclMatrix, Matrix.mul_apply, Matrix.one_apply] using congrFun₂ hdX i j
+    rw [firstFrame, map_inclMatrix, mul_inclMatrix, mul_inclMatrix]
+    exact Matrix.ext fun i j ↦ Prod.ext rfl (hdX i j)
   exact ⟨γInv⁻¹, inv_mem hd_mem, by rw [movedFrame, inv_inv, h_frame, movedFrame]⟩
 
+omit [DecidableEq n] [DecidableEq n₁] in
 /-- The characters `ψ_u` separate frames away from `T` and its conjugates: two frames with the same
 values `frameChar T` agree once their components at these places are removed, that is, after
 multiplying by `1 - idemAdele T.conjClosure`, where `idemAdele T.conjClosure` is `1` at these places
@@ -555,6 +569,7 @@ and `0` elsewhere. -/
 lemma smul_eq_of_frameChar_eq [WeilData E] {T : Set (FinPlace E)} {x x' : Matrix n n₁ (𝔸 E)}
     (h_char_eq : frameChar T x = frameChar T x') :
     (1 - idemAdele T.conjClosure) • x = (1 - idemAdele T.conjClosure) • x' := by
+  classical
   ext p q : 1
   set e : 𝔸 E := 1 - idemAdele T.conjClosure with he
   -- Test with the `u` supported at the entry `(p, q)`, and use that `ψ` is non-degenerate.
@@ -570,20 +585,25 @@ lemma smul_eq_of_frameChar_eq [WeilData E] {T : Set (FinPlace E)} {x x' : Matrix
 
 /-- The invariant measure on `U(n₂)(𝔸) \ U(n)(𝔸)`, carried by `U(n)(𝔸)`. -/
 noncomputable abbrev blockQuotMeasure : Measure (G E (1 : n → ℤˣ)) :=
-  cosetMeasure volume volume (secondBlock (E := E) o hs)
+  cosetMeasure volume volume (secondBlock (E := E) o)
+
+/-- The block-diagonal embedding `definiteBlockEmb o` is continuous. -/
+@[fun_prop]
+lemma continuous_definiteBlockEmb : Continuous (definiteBlockEmb (E := E) o) :=
+  (isClosedEmbedding_blockEmb (one_comp_eq_one_sumElim_one o)).continuous
 
 /-- The embedding of the second block is a closed embedding of `U(n₂)(𝔸)` in `U(n)(𝔸)`. -/
-lemma isClosedEmbedding_secondBlock : Topology.IsClosedEmbedding (secondBlock (E := E) o hs) :=
-  (isClosedEmbedding_blockEmb hs).comp
+lemma isClosedEmbedding_secondBlock : Topology.IsClosedEmbedding (secondBlock (E := E) o) :=
+  (isClosedEmbedding_blockEmb (one_comp_eq_one_sumElim_one o)).comp
     ⟨isEmbedding_prodMkRight 1, (isClosedMap_prodMk_left 1).isClosed_range⟩
 
 /-- The period `I(h) = ∫ Y(diag(h₁, h₂) h) dh₂` of a continuous function `Y` on `[U(n)]` is
 continuous in `h`. -/
 lemma continuous_blockPeriod {Y : G E (1 : n → ℤˣ) → ℂ} (hY_cont : Continuous Y)
     (hY_inv : (stdSpace E n).Γ.FixesLeft Y) (h₁ : G E (1 : n₁ → ℤˣ)) :
-    Continuous (blockPeriod o hs Y h₁) := by
+    Continuous (blockPeriod o Y h₁) := by
   obtain ⟨C, hC⟩ :=
-    (isRapid_of_isCocompact hY_cont hY_inv (stdSpace E n).isCocompact_Gamma).bounded
+    exists_norm_le_of_isCocompact (stdSpace E n).isCocompact_Gamma hY_cont hY_inv
   exact continuous_of_dominated (by fun_prop) (fun h ↦ .of_forall fun h₂ ↦ hC _)
     (integrable_const C) (.of_forall (by fun_prop))
 
@@ -592,43 +612,43 @@ invariant under the second block, so it depends only on the frame `h⁻¹ o₁`.
 lemma blockPeriod_eq_of_movedFrame_eq {Y : G E (1 : n → ℤˣ) → ℂ} (hY_cont : Continuous Y)
     (hY_inv : (stdSpace E n).Γ.FixesLeft Y) (h₁ : G E (1 : n₁ → ℤˣ)) {a b : G E (1 : n → ℤˣ)}
     (hab : movedFrame o a = movedFrame o b) :
-    blockPeriod o hs Y h₁ a = blockPeriod o hs Y h₁ b := by
+    blockPeriod o Y h₁ a = blockPeriod o Y h₁ b := by
   have h_fix : (a * b⁻¹).adeleMatrix * firstFrame E o = firstFrame E o := by
     calc (a * b⁻¹).adeleMatrix * firstFrame E o = a.adeleMatrix * movedFrame o b := by
           rw [adeleMatrix_mul, Matrix.mul_assoc, movedFrame]
       _ = (a * a⁻¹).adeleMatrix * firstFrame E o := by
           rw [← hab, adeleMatrix_mul, Matrix.mul_assoc, movedFrame]
       _ = firstFrame E o := by simp
-  obtain ⟨v, hv⟩ : ∃ v : G E (1 : n₂ → ℤˣ), secondBlock o hs v = a * b⁻¹ :=
-    (mem_range_secondBlock o hs).2 h_fix
-  have h_inv : (stdSpace E n₂).Γ.FixesLeft fun h₂ ↦ Y (blockEmb hs (h₁, h₂) * b) := by
+  obtain ⟨v, hv⟩ : ∃ v : G E (1 : n₂ → ℤˣ), secondBlock o v = a * b⁻¹ :=
+    (mem_range_secondBlock o).2 h_fix
+  have h_inv : (stdSpace E n₂).Γ.FixesLeft fun h₂ ↦ Y (definiteBlockEmb o (h₁, h₂) * b) := by
     intro γ hγ h₂
-    simp only [blockEmb_eq_secondBlock_mul o hs h₁ (γ * h₂), blockEmb_eq_secondBlock_mul o hs h₁ h₂,
-      map_mul, mul_assoc]
-    exact hY_inv _ ((comap_Gamma_secondBlock o hs).ge hγ) _
+    simp only [definiteBlockEmb_eq_secondBlock_mul o h₁ (γ * h₂),
+      definiteBlockEmb_eq_secondBlock_mul o h₁ h₂, map_mul, mul_assoc]
+    exact hY_inv _ ((comap_Gamma_secondBlock o).ge hγ) _
   have h_shift (h₂ : G E (1 : n₂ → ℤˣ)) :
-      blockEmb hs (h₁, h₂) * a = blockEmb hs (h₁, h₂ * v) * b := by
+      definiteBlockEmb o (h₁, h₂) * a = definiteBlockEmb o (h₁, h₂ * v) * b := by
     rw [← mul_inv_eq_iff_eq_mul, mul_assoc, ← hv]
     simp [secondBlock, ← map_mul]
   -- The measure on `[U(n₂)]` is invariant under right translation by `v`.
-  have h_translate : ∫ h₂, Y (blockEmb hs (h₁, h₂ * v) * b) ∂(stdSpace E n₂).quotMeasure =
-      ∫ h₂, Y (blockEmb hs (h₁, h₂) * b) ∂(stdSpace E n₂).quotMeasure :=
+  have h_translate : ∫ h₂, Y (definiteBlockEmb o (h₁, h₂ * v) * b) ∂(stdSpace E n₂).quotMeasure =
+      ∫ h₂, Y (definiteBlockEmb o (h₁, h₂) * b) ∂(stdSpace E n₂).quotMeasure :=
     ((stdSpace E n₂).integral_comp_mul_right v h_inv (by fun_prop)).1
   simpa only [blockPeriod, h_shift] using h_translate
 
 /-- The rational points of the second block are the rational points of `U(n)` that fix the
 frame `o₁`. -/
 lemma mem_map_Gamma_secondBlock (k : G E (1 : n → ℤˣ)) :
-    k ∈ (stdSpace E n₂).Γ.map (secondBlock o hs) ↔
+    k ∈ (stdSpace E n₂).Γ.map (secondBlock o) ↔
       ∃ γ : U (stdSpace E n).J,
         (γ : Matrix n n E) * inclMatrix E (o ∘ .inl) = inclMatrix E (o ∘ .inl) ∧
           (stdSpace E n).ratEmbed γ = k := by
-  have h_fix (γ : U (stdSpace E n).J) : (stdSpace E n).ratEmbed γ ∈ (secondBlock o hs).range ↔
+  have h_fix (γ : U (stdSpace E n).J) : (stdSpace E n).ratEmbed γ ∈ (secondBlock o).range ↔
       (γ : Matrix n n E) * inclMatrix E (o ∘ .inl) = inclMatrix E (o ∘ .inl) := by
     rw [mem_range_secondBlock]
-    simp [adeleMatrix_ratEmbed, firstFrame, inclMatrix, Matrix.mul_apply, ← ext_iff,
-      ← (toAdele (E := E)).injective.eq_iff]
-  rw [← comap_Gamma_secondBlock o hs, map_comap_eq, mem_inf]
+    simp [adeleMatrix_ratEmbed, firstFrame, ← Matrix.map_mul,
+      (Matrix.map_injective (toAdele (E := E)).injective).eq_iff]
+  rw [← comap_Gamma_secondBlock o, map_comap_eq, mem_inf]
   constructor
   · rintro ⟨hk, γ, rfl⟩
     exact ⟨γ, (h_fix γ).1 hk, rfl⟩
@@ -636,11 +656,11 @@ lemma mem_map_Gamma_secondBlock (k : G E (1 : n → ℤˣ)) :
     exact ⟨(h_fix γ).2 hγ, γ, rfl⟩
 
 /-- The frame attached to `diag(h₁, 1)⁻¹ g` is `g⁻¹ o₁ h₁`. -/
-lemma movedFrame_inv_blockEmb_mul (h₁ : G E (1 : n₁ → ℤˣ)) (g : G E (1 : n → ℤˣ)) :
-    movedFrame o ((blockEmb hs (h₁, 1))⁻¹ * g) = g⁻¹.adeleMatrix *
+lemma movedFrame_inv_definiteBlockEmb_mul (h₁ : G E (1 : n₁ → ℤˣ)) (g : G E (1 : n → ℤˣ)) :
+    movedFrame o ((definiteBlockEmb o (h₁, 1))⁻¹ * g) = g⁻¹.adeleMatrix *
       (firstFrame E o * h₁.adeleMatrix) := by
   rw [movedFrame, _root_.mul_inv_rev, inv_inv, adeleMatrix_mul, Matrix.mul_assoc,
-    blockEmb_mul_firstFrame]
+    definiteBlockEmb_mul_firstFrame]
 
 variable [WeilData E]
 
@@ -704,9 +724,7 @@ lemma exists_theta_homSlice_eq_mul_frameChar (T : Set (FinPlace E)) (u : n × n�
       A.homSlice V ((scaleIdele E).val • x) ((hyperbolicSpace E n₁).hom V).vacElem := by
     simp [homSlice_eq_adapted_slice, f, V, adelicHeisenberg, star_mulVec, dotProduct_mulVec,
       ← conjTranspose_mul, ← add_mul, h_half, frameChar, invDifferentIdele, mul_assoc]
-  have h_one : ((stdSpace E Empty).hom V).θ ((stdSpace E Empty).hom V).vacElem = 1 := by
-    simp [vacElem_apply_eq_prod_lineTheta, Finset.univ_eq_empty, funext_iff]
-  simp [h_shift, h_slice, h_one, mul_left_comm]
+  simp [h_shift, h_slice, vacElem_apply_of_isEmpty, mul_left_comm]
 
 /-- Let `Y` be a continuous function on `[U(n)]` whose descents to the split space
 `hyperbolicSpace E n₁` vanish for all data that are vacuum at `T`. Then `ψ_u(x) · vac[α₀ x] · Y(g)`,
@@ -721,21 +739,18 @@ lemma DescentsVanish.integral_frameChar_eq_zero {T : Set (FinPlace E)} {Y : G E 
     (hkill : DescentsVanish (hyperbolicSpace E n₁) (stdSpace E n) (1 * upsilonU1 ^ Fintype.card n₁)
       T Y)
     (u : n × n₁ → 𝔸 E) :
-    let x (g : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) := movedFrame o ((blockEmb hs (h₁, 1))⁻¹ * g)
+    let x (g : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) :=
+      movedFrame o ((definiteBlockEmb o (h₁, 1))⁻¹ * g)
     let ν : Measure (G E (1 : n → ℤˣ)) :=
-      ((stdSpace E n₂).Γ.map (secondBlock o hs)).quotMeasure
+      ((stdSpace E n₂).Γ.map (secondBlock o)).quotMeasure
     Integrable (fun g : G E (1 : n → ℤˣ) ↦ frameChar T (x g) u * frameWeight (x g) • Y g) ν ∧
       ∫ g : G E (1 : n → ℤˣ), frameChar T (x g) u * frameWeight (x g) • Y g ∂ν = 0 := by
   -- The integral is, up to a nonzero factor, a Fourier coefficient of the descent by a Heisenberg
   -- translate `f` of the vacuum; `f` is vacuum at `T`, so this descent is zero.
   intro x ν
-  let V : Space E n 1 := stdSpace E n
-  let A : (hyperbolicSpace E n₁).Splitting (stdSpace E Empty) n₁ := hyperbolicSplitting E n₁
+  have h_slice := exists_theta_homSlice_eq_mul_frameChar T u
+  extract_lets V A f at h_slice
   let υ : AutChar E := 1 * upsilonU1 ^ Fintype.card n₁
-  let f : 𝒮 ((hyperbolicSpace E n₁).hom V) := ((hyperbolicSpace E n₁).hom V).ϱ
-    (((A.homSource V).kAdelic * (adaptedHomBasis n₁ V).val) *ᵥ
-      (scaleIdele E).val • star ((1 - idemAdele T.conjClosure) • u))
-    ((hyperbolicSpace E n₁).hom V).vacElem
   have hf_vac : projOn ((hyperbolicSpace E n₁).hom V) T f = f := by
     simp +contextual [f, mulVec_smul]
   have h_killed : (fun g : G E (hyperbolicSigns n₁) ↦
@@ -749,10 +764,10 @@ lemma DescentsVanish.integral_frameChar_eq_zero {T : Set (FinPlace E)} {Y : G E 
     hasIntegrableTerms_hyperbolicSplitting_of_isRapid
       (isRapid_of_isCocompact hY_cont hY_inv V.isCocompact_Gamma) υ f g₀
   have h_gram : IsUnit (x₀ᴴ * V.J * x₀) :=
-    ⟨1, by simp [x₀, V, inclMatrix, Matrix.mul_apply, ← ext_iff, Matrix.one_apply]⟩
+    ⟨1, by simpa [V] using (inclMatrix_gram_eq_one (o.injective.comp Sum.inl_injective)).symm⟩
   obtain ⟨h_int, h_coeff⟩ :=
     (A.centreCoeff_eq_integral_stabilizer h_terms hY_cont hY_inv h_gram
-      (mem_map_Gamma_secondBlock o hs)).right
+      (mem_map_Gamma_secondBlock o)).right
   have h_zero : ∫ g, A.thetaTerm V υ 1 f g₀ x₀ g * Y g ∂ν = 0 := by
     rw [← h_coeff, h_killed]
     simp [centerCoeff]
@@ -761,21 +776,18 @@ lemma DescentsVanish.integral_frameChar_eq_zero {T : Set (FinPlace E)} {Y : G E 
   obtain ⟨c₂, hc₂_ne, h_theta⟩ : ∃ c₂ ≠ (0 : ℂ), ∀ y : Matrix n n₁ (𝔸 E),
       ((stdSpace E Empty).hom V).θ (A.homSlice V ((scaleIdele E).val • y) f) =
         c₂ * (frameChar T y u * frameWeight y) :=
-    exists_theta_homSlice_eq_mul_frameChar T u
+    h_slice
   -- `c₁` is the scalar by which the Levi element acts in the mixed model.
   let c₁ : ℂ := ((AutChar.spaceChar (1 : AutChar E) (Fintype.card n)).val m.det : ℂ)⁻¹ *
     (√(ideleAbs m.det) : ℝ) ^ Fintype.card n
   have hc_ne : c₁ * c₂ ≠ 0 := by simp [c₁, hc₂_ne]
   have h_frame (g : G E (1 : n → ℤˣ)) :
       g⁻¹.adeleMatrix * (V.x⁻¹.val * x₀.map toAdele) * m.val = (scaleIdele E).val • x g := by
-    simp [x, movedFrame_inv_blockEmb_mul, V, m, x₀, firstFrame, Matrix.mul_assoc, Units.smul_def,
-      adeleMatrix]
-  have h_trivial (g : G E (1 : n → ℤˣ)) (φ : 𝒮 ((stdSpace E Empty).hom V)) :
-      pairWeil (stdSpace E Empty) V 1 1 (1, g) φ = φ := by
-    simp [pairWeil_apply, Subsingleton.eq_one (G.onHom (1, g))]
+    simp [x, movedFrame_inv_definiteBlockEmb_mul, V, m, x₀, firstFrame, Matrix.mul_assoc,
+      Units.smul_def, adeleMatrix]
   have h_term (g : G E (1 : n → ℤˣ)) : A.thetaTerm V υ 1 f g₀ x₀ g * Y g =
       c₁ * c₂ * (frameChar T (x g) u * frameWeight (x g) • Y g) := by
-    rw [Splitting.thetaTerm, homSlice_levi, h_frame, h_trivial, map_smul, h_theta]
+    rw [Splitting.thetaTerm, homSlice_levi, h_frame, pairWeil_empty_left, map_smul, h_theta]
     simp only [c₁, smul_eq_mul, Complex.real_smul, mul_assoc]
   simp only [h_term, integral_const_mul, mul_eq_zero_iff_left hc_ne] at h_int h_zero
   exact ⟨(integrable_const_mul_iff hc_ne.isUnit _).1 h_int, h_zero⟩
@@ -793,39 +805,41 @@ lemma DescentsVanish.integral_frameChar_mul_blockPeriod_eq_zero {T : Set (FinPla
     (hkill : DescentsVanish (hyperbolicSpace E n₁) (stdSpace E n) (1 * upsilonU1 ^ Fintype.card n₁)
       T Y)
     (u : n × n₁ → 𝔸 E) :
-    let x (g : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) := movedFrame o ((blockEmb hs (h₁, 1))⁻¹ * g)
-    let I (g : G E (1 : n → ℤˣ)) : ℂ := blockPeriod o hs Y h₁ ((blockEmb hs (h₁, 1))⁻¹ * g)
+    let x (g : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) :=
+      movedFrame o ((definiteBlockEmb o (h₁, 1))⁻¹ * g)
+    let I (g : G E (1 : n → ℤˣ)) : ℂ :=
+      blockPeriod o Y h₁ ((definiteBlockEmb o (h₁, 1))⁻¹ * g)
     Integrable (fun g : G E (1 : n → ℤˣ) ↦ frameChar T (x g) u * frameWeight (x g) • I g)
-        (blockQuotMeasure o hs) ∧
+        (blockQuotMeasure o) ∧
       ∫ g : G E (1 : n → ℤˣ), frameChar T (x g) u * frameWeight (x g) • I g
-        ∂blockQuotMeasure o hs = 0 := by
+        ∂blockQuotMeasure o = 0 := by
   intro x I
   let F (g : G E (1 : n → ℤˣ)) : ℂ := frameChar T (x g) u * frameWeight (x g) • Y g
   have x_inv (v : G E (1 : n₂ → ℤˣ)) (g : G E (1 : n → ℤˣ)) :
-      x (secondBlock o hs v * g) = x g := by
-    simp only [x, inv_blockEmb_mul_secondBlock_mul, movedFrame_secondBlock_mul]
+      x (secondBlock o v * g) = x g := by
+    simp only [x, inv_definiteBlockEmb_mul_secondBlock_mul, movedFrame_secondBlock_mul]
   have inner (g : G E (1 : n → ℤˣ)) :
-      ∫ h₂, F (secondBlock o hs h₂ * g) ∂(stdSpace E n₂).quotMeasure =
+      ∫ h₂, F (secondBlock o h₂ * g) ∂(stdSpace E n₂).quotMeasure =
         frameChar T (x g) u * frameWeight (x g) • I g := by
-    have I_eq : I g = ∫ h₂, Y (secondBlock o hs h₂ * g) ∂(stdSpace E n₂).quotMeasure := by
+    have I_eq : I g = ∫ h₂, Y (secondBlock o h₂ * g) ∂(stdSpace E n₂).quotMeasure := by
       refine integral_congr_ae (.of_forall fun h₂ ↦ ?_)
-      simp only [blockEmb_eq_secondBlock_mul o hs h₁ h₂, mul_assoc, mul_inv_cancel_left]
+      simp only [definiteBlockEmb_eq_secondBlock_mul o h₁ h₂, mul_assoc, mul_inv_cancel_left]
     simp only [F, x_inv, integral_const_mul, integral_smul, I_eq]
-  let ν : Measure (G E (1 : n → ℤˣ)) := ((stdSpace E n₂).Γ.map (secondBlock o hs)).quotMeasure
+  let ν : Measure (G E (1 : n → ℤˣ)) := ((stdSpace E n₂).Γ.map (secondBlock o)).quotMeasure
   obtain ⟨F_int, F_zero⟩ : Integrable F ν ∧ ∫ g, F g ∂ν = 0 :=
-    hkill.integral_frameChar_eq_zero o hs hY_cont hY_inv h₁ u
+    hkill.integral_frameChar_eq_zero o hY_cont hY_inv h₁ u
   have F_cont : Continuous F :=
     (continuous_subtypeVal.comp <| (continuous_apply u).comp <|
       (continuous_frameChar T).comp (by fun_prop)).mul (by fun_prop)
-  have F_inv : ((stdSpace E n₂).Γ.map (secondBlock o hs)).FixesLeft F := by
+  have F_inv : ((stdSpace E n₂).Γ.map (secondBlock o)).FixesLeft F := by
     rintro _ ⟨v, hv, rfl⟩ g
-    simp only [F, x_inv, hY_inv _ ((comap_Gamma_secondBlock o hs).ge hv)]
-  have stages : Integrable (fun g ↦ ∫ h₂, F (secondBlock o hs h₂ * g) ∂(stdSpace E n₂).quotMeasure)
-        (blockQuotMeasure o hs) ∧
-      ∫ g, F g ∂ν = ∫ g, ∫ h₂, F (secondBlock o hs h₂ * g) ∂(stdSpace E n₂).quotMeasure
-        ∂blockQuotMeasure o hs :=
+    simp only [F, x_inv, hY_inv _ ((comap_Gamma_secondBlock o).ge hv)]
+  have stages : Integrable (fun g ↦ ∫ h₂, F (secondBlock o h₂ * g) ∂(stdSpace E n₂).quotMeasure)
+        (blockQuotMeasure o) ∧
+      ∫ g, F g ∂ν = ∫ g, ∫ h₂, F (secondBlock o h₂ * g) ∂(stdSpace E n₂).quotMeasure
+        ∂blockQuotMeasure o :=
     integral_quotMeasure_eq_integral_cosetMeasure (stdSpace E n₂).Γ volume volume
-      (isClosedEmbedding_secondBlock o hs) F_cont.measurable F_inv F_int
+      (isClosedEmbedding_secondBlock o) F_cont.measurable F_inv F_int
   simp only [inner, F_zero] at stages
   exact ⟨stages.left, stages.right.symm⟩
 
@@ -837,7 +851,7 @@ lemma blockPeriod_eq_of_frameChar_eq {T : Set (FinPlace E)} {Y : G E (1 : n → 
     (hY_level : HasLevel Y (stdLevel E n ⊓ supportedOn n T)) {a b : G E (1 : n → ℤˣ)}
     (ha : a.2 ∈ stdLevel E n) (hb : b.2 ∈ stdLevel E n)
     (hab : frameChar T (movedFrame o a) = frameChar T (movedFrame o b)) :
-    blockPeriod o hs Y h₁ a = blockPeriod o hs Y h₁ b := by
+    blockPeriod o Y h₁ a = blockPeriod o Y h₁ b := by
   -- The part `k` of `a⁻¹ b` at `T.conjClosure` fixes `Y`, and `a k` has the frame of `b`.
   let k : G E (1 : n → ℤˣ) := closurePart T (a⁻¹ * b)
   have hk_fix (g : G E (1 : n → ℤˣ)) : Y (g * k) = Y g :=
@@ -853,7 +867,7 @@ lemma blockPeriod_eq_of_frameChar_eq {T : Set (FinPlace E)} {Y : G E (1 : n → 
           rw [← map_inv, adeleMatrix_closurePart, Matrix.add_mul, Matrix.smul_mul, Matrix.smul_mul,
             Matrix.one_mul]
       _ = movedFrame o b := by rw [h_moved, h_away, ← add_smul, add_sub_cancel, one_smul]
-  rw [← blockPeriod_eq_of_movedFrame_eq o hs hY_cont hY_inv h₁ h_frame]
+  rw [← blockPeriod_eq_of_movedFrame_eq o hY_cont hY_inv h₁ h_frame]
   simp only [blockPeriod, ← mul_assoc, hk_fix]
 
 /-- Split the basis of the definite space of rank `n` by `o : n₁ ⊕ n₂ ≃ n`, and let `o₁` be the
@@ -867,26 +881,24 @@ continuous `χ` on the product of circles indexed by the adelic `n × n₁` fram
 `α₀ = scaleIdele E`. Here `ψ_u(x) = ψ(δ ∑ u_{ij} x_{ij})`, with `ψ` the standard additive character,
 `δ = invDifferentIdele E`, and the components at the places of `T` and their conjugates set to
 zero. -/
-lemma exists_continuousMap_eq_conj_blockPeriod (o : n₁ ⊕ n₂ ≃ n)
-    (hs : (1 : n → ℤˣ) ∘ o = (1 : n₁ → ℤˣ) ⊕ᵥ (1 : n₂ → ℤˣ))
-    {T : Set (FinPlace E)} {Y : G E (1 : n → ℤˣ) → ℂ}
+lemma exists_continuousMap_eq_conj_blockPeriod {T : Set (FinPlace E)} {Y : G E (1 : n → ℤˣ) → ℂ}
     (hY_cont : Continuous Y) (hY_inv : (stdSpace E n).Γ.FixesLeft Y) (h₁ : G E (1 : n₁ → ℤˣ))
     (hY_level : HasLevel Y (stdLevel E n ⊓ supportedOn n T)) :
     ∃ χ : C((n × n₁ → 𝔸 E) → Circle, ℂ), ∀ h : G E (1 : n → ℤˣ),
       frameWeight (movedFrame o h) ≠ 0 →
-        χ (frameChar T (movedFrame o h)) = star (blockPeriod o hs Y h₁ h) := by
+        χ (frameChar T (movedFrame o h)) = star (blockPeriod o Y h₁ h) := by
   -- On the compact set `K` of points with integral finite part the period depends only on the
   -- values of the characters, and every frame of nonzero weight comes from a point of `K`.
   let K : Set (G E (1 : n → ℤˣ)) := Prod.snd ⁻¹' (stdLevel E n : Set (Gf E n))
   have K_compact : CompactSpace K :=
     isCompact_iff_compactSpace.1 (Set.univ_prod ▸ isCompact_univ.prod isCompact_stdLevel :
       IsCompact (Prod.snd ⁻¹' (stdLevel E n : Set (Gf E n))))
-  have I_cont : Continuous (blockPeriod o hs Y h₁) := continuous_blockPeriod o hs hY_cont hY_inv h₁
+  have I_cont : Continuous (blockPeriod o Y h₁) := continuous_blockPeriod o hY_cont hY_inv h₁
   let chars : C(K, (n × n₁ → 𝔸 E) → Circle) :=
     ⟨fun a ↦ frameChar T (movedFrame o (a : G E (1 : n → ℤˣ))), by fun_prop⟩
-  let conjPeriod : C(K, ℂ) := ⟨fun a ↦ star (blockPeriod o hs Y h₁ a), by fun_prop⟩
+  let conjPeriod : C(K, ℂ) := ⟨fun a ↦ star (blockPeriod o Y h₁ a), by fun_prop⟩
   have h_fibre (a b : K) (hab : chars a = chars b) : conjPeriod a = conjPeriod b :=
-    congrArg star (blockPeriod_eq_of_frameChar_eq o hs hY_cont hY_inv h₁ hY_level a.2 b.2 hab)
+    congrArg star (blockPeriod_eq_of_frameChar_eq o hY_cont hY_inv h₁ hY_level a.2 b.2 hab)
   obtain ⟨χ, hχ⟩ : ∃ χ : C((n × n₁ → 𝔸 E) → Circle, ℂ), ∀ a : K, χ (chars a) = conjPeriod a :=
     exists_continuousMap_comp_eq chars conjPeriod h_fibre
   refine ⟨χ, fun h h_weight ↦ ?_⟩
@@ -894,9 +906,9 @@ lemma exists_continuousMap_eq_conj_blockPeriod (o : n₁ ⊕ n₂ ≃ n)
       ∃ γ : G E (1 : n → ℤˣ), γ.2 ∈ stdLevel E n ∧ movedFrame o γ = movedFrame o h :=
     exists_movedFrame_eq o h_weight
   calc χ (frameChar T (movedFrame o h)) = χ (frameChar T (movedFrame o γ)) := by rw [h_frame]
-    _ = star (blockPeriod o hs Y h₁ γ) := hχ ⟨γ, hγ⟩
-    _ = star (blockPeriod o hs Y h₁ h) := by
-        rw [blockPeriod_eq_of_movedFrame_eq o hs hY_cont hY_inv h₁ h_frame]
+    _ = star (blockPeriod o Y h₁ γ) := hχ ⟨γ, hγ⟩
+    _ = star (blockPeriod o Y h₁ h) := by
+        rw [blockPeriod_eq_of_movedFrame_eq o hY_cont hY_inv h₁ h_frame]
 
 omit [DecidableEq n] [DecidableEq n₁] in
 /-- Stone–Weierstrass: let `x` be a continuous family of frames. Let `ψ_u = frameChar T · u` be
@@ -940,40 +952,71 @@ lemma integral_continuousMap_frameChar_eq_zero {T : Set (FinPlace E)} {Z : Type}
   have Λ_zero : Λ = 0 := Λ.ext_on dense fun χ ⟨u, hu⟩ ↦ by simpa [Λ_apply, hu] using hw_zero u
   exact ⟨integrable χ, by simp [← Λ_apply, Λ_zero]⟩
 
+/-- If `x` and `I` are continuous and `secondBlock o`-left-invariant, `x g₀ = movedFrame o 1`, and
+`ρ g = frameWeight (x g) * ‖I g‖ ^ 2` is integrable with integral `0` over `blockQuotMeasure o`,
+then `I g₀ = 0`. -/
+private lemma apply_eq_zero_of_integral_frameWeight_mul_sq_eq_zero
+    (o : n₁ ⊕ n₂ ≃ n) {g₀ : G E (1 : n → ℤˣ)}
+    {x : G E (1 : n → ℤˣ) → Matrix n n₁ (𝔸 E)} {I : G E (1 : n → ℤˣ) → ℂ}
+    {ρ : G E (1 : n → ℤˣ) → ℝ} (hρ : ρ = fun g ↦ frameWeight (x g) * ‖I g‖ ^ 2)
+    (hx_cont : Continuous x) (hI_cont : Continuous I)
+    (hx_inv : ∀ (v : G E (1 : n₂ → ℤˣ)) (g : G E (1 : n → ℤˣ)), x (secondBlock o v * g) = x g)
+    (hI_frame : ∀ g₁ g₂, x g₁ = x g₂ → I g₁ = I g₂)
+    (hx₀ : x g₀ = movedFrame o 1)
+    (h_int : Integrable ρ (blockQuotMeasure o))
+    (h_zero : ∫ g, ρ g ∂blockQuotMeasure o = 0) :
+    I g₀ = 0 := by
+  subst hρ
+  have ρ_inv (v : G E (1 : n₂ → ℤˣ)) (g : G E (1 : n → ℤˣ)) :
+      frameWeight (x (secondBlock o v * g)) * ‖I (secondBlock o v * g)‖ ^ 2 =
+        frameWeight (x g) * ‖I g‖ ^ 2 := by
+    simp only [hx_inv v g, hI_frame _ _ (hx_inv v g)]
+  have ρ_zero : (fun g ↦ frameWeight (x g) * ‖I g‖ ^ 2) = 0 :=
+    eq_zero_of_integral_cosetMeasure_eq_zero volume volume
+      (isClosedEmbedding_secondBlock o) (by fun_prop)
+      (fun g ↦ mul_nonneg (sq_nonneg _) (sq_nonneg _)) ρ_inv h_int h_zero
+  -- At `g₀` the frame is `o₁`, which is integral.
+  have weight_ne : frameWeight (x g₀) ≠ 0 := by
+    rw [hx₀]
+    exact frameWeight_ne_zero_iff.2
+      (by simp [movedFrame, firstFrame, inclMatrix, Matrix.one_apply, apply_ite])
+  simpa [weight_ne] using congrFun ρ_zero g₀
+
 /-- From descents to periods. Let `Y` be a continuous function on `[U(n)]` that is right invariant
 (`HasLevel`) under the elements of `stdLevel E n` with component 1 at every place outside `T` and
 its conjugate places, and split the basis as `n₁ ⊕ n₂`. Suppose the integrals over `[U(n)]` of `Y`
 against the theta kernels of the hyperbolic space of rank `2 n₁`, twisted by `upsilonU1 ^ card n₁`
 of the determinant, vanish for all data on `Hom` that are vacua at the places of `T` and their
 conjugates. Then `∫ Y(diag(h₁, h₂)) dh₂ = 0` over `[U(n₂)]`, for all `h₁`. -/
-lemma integral_blockEmb_eq_zero_of_descentsVanish {T : Set (FinPlace E)} {Y : G E (1 : n → ℤˣ) → ℂ}
+lemma integral_definiteBlockEmb_eq_zero_of_descentsVanish {T : Set (FinPlace E)}
+    {Y : G E (1 : n → ℤˣ) → ℂ}
     (hY_cont : Continuous Y)
     (hY_inv : (stdSpace E n).Γ.FixesLeft Y) (hY_level : HasLevel Y (stdLevel E n ⊓ supportedOn n T))
-    (o : n₁ ⊕ n₂ ≃ n) (hs : (1 : n → ℤˣ) ∘ o = (1 : n₁ → ℤˣ) ⊕ᵥ (1 : n₂ → ℤˣ))
+    (o : n₁ ⊕ n₂ ≃ n)
     (hkill : DescentsVanish (hyperbolicSpace E n₁) (stdSpace E n) (1 * upsilonU1 ^ Fintype.card n₁)
       T Y)
     (h₁ : G E (1 : n₁ → ℤˣ)) :
-    ∫ h₂ : G E (1 : n₂ → ℤˣ), Y (blockEmb hs (h₁, h₂)) ∂(stdSpace E n₂).quotMeasure = 0 := by
+    ∫ h₂ : G E (1 : n₂ → ℤˣ), Y (definiteBlockEmb o (h₁, h₂)) ∂(stdSpace E n₂).quotMeasure = 0 := by
   -- A Fourier coefficient of the descents, integrated first over `[U(n₂)]`, makes `vac[α₀ x] · I`
   -- orthogonal to every character `ψ_u` of the frame `x`, hence to every continuous function of
   -- these characters. Where `vac[α₀ x] ≠ 0` the conjugate of `I` is such a function, so
   -- `vac[α₀ x] · |I|²` has integral zero. Below `I` is shifted by `g₀⁻¹`, and `I g₀` is the period.
-  let g₀ : G E (1 : n → ℤˣ) := blockEmb hs (h₁, 1)
+  let g₀ : G E (1 : n → ℤˣ) := definiteBlockEmb o (h₁, 1)
   let x (g : G E (1 : n → ℤˣ)) : Matrix n n₁ (𝔸 E) := movedFrame o (g₀⁻¹ * g)
-  let I (g : G E (1 : n → ℤˣ)) : ℂ := blockPeriod o hs Y h₁ (g₀⁻¹ * g)
+  let I (g : G E (1 : n → ℤˣ)) : ℂ := blockPeriod o Y h₁ (g₀⁻¹ * g)
   have I_cont : Continuous I :=
-    (continuous_blockPeriod o hs hY_cont hY_inv h₁).comp (continuous_const_mul g₀⁻¹)
+    (continuous_blockPeriod o hY_cont hY_inv h₁).comp (continuous_const_mul g₀⁻¹)
   obtain ⟨χ, hχ⟩ : ∃ χ : C((n × n₁ → 𝔸 E) → Circle, ℂ), ∀ h : G E (1 : n → ℤˣ),
       frameWeight (movedFrame o h) ≠ 0 →
-        χ (frameChar T (movedFrame o h)) = star (blockPeriod o hs Y h₁ h) :=
-    exists_continuousMap_eq_conj_blockPeriod o hs hY_cont hY_inv h₁ hY_level
+        χ (frameChar T (movedFrame o h)) = star (blockPeriod o Y h₁ h) :=
+    exists_continuousMap_eq_conj_blockPeriod o hY_cont hY_inv h₁ hY_level
   have h_orth (u : n × n₁ → 𝔸 E) :
-      Integrable (fun g ↦ frameChar T (x g) u * frameWeight (x g) • I g) (blockQuotMeasure o hs) ∧
-        ∫ g, frameChar T (x g) u * frameWeight (x g) • I g ∂blockQuotMeasure o hs = 0 :=
-    hkill.integral_frameChar_mul_blockPeriod_eq_zero o hs hY_cont hY_inv h₁ u
+      Integrable (fun g ↦ frameChar T (x g) u * frameWeight (x g) • I g) (blockQuotMeasure o) ∧
+        ∫ g, frameChar T (x g) u * frameWeight (x g) • I g ∂blockQuotMeasure o = 0 :=
+    hkill.integral_frameChar_mul_blockPeriod_eq_zero o hY_cont hY_inv h₁ u
   let F (g : G E (1 : n → ℤˣ)) : ℂ := χ (frameChar T (x g)) * frameWeight (x g) • I g
   obtain ⟨F_int, F_zero⟩ :
-      Integrable F (blockQuotMeasure o hs) ∧ ∫ g, F g ∂blockQuotMeasure o hs = 0 :=
+      Integrable F (blockQuotMeasure o) ∧ ∫ g, F g ∂blockQuotMeasure o = 0 :=
     integral_continuousMap_frameChar_eq_zero (by fun_prop) (fun u ↦ (h_orth u).left)
       (fun u ↦ (h_orth u).right) χ
   let ρ (g : G E (1 : n → ℤˣ)) : ℝ := frameWeight (x g) * ‖I g‖ ^ 2
@@ -984,23 +1027,14 @@ lemma integral_blockEmb_eq_zero_of_descentsVanish {T : Set (FinPlace E)} {Y : G 
     · have hχg : χ (frameChar T (x g)) = star (I g) := hχ (g₀⁻¹ * g) hg
       calc F g = frameWeight (x g) • (star (I g) * I g) := by simp only [F, hχg, mul_smul_comm]
         _ = ρ g := by simp [ρ, Complex.conj_mul']
-  have ρ_inv (v : G E (1 : n₂ → ℤˣ)) (g : G E (1 : n → ℤˣ)) :
-      ρ (secondBlock o hs v * g) = ρ g := by
-    have x_inv : x (secondBlock o hs v * g) = x g := by
-      simp only [x, g₀, inv_blockEmb_mul_secondBlock_mul, movedFrame_secondBlock_mul]
-    simp only [ρ, x_inv, I, blockPeriod_eq_of_movedFrame_eq o hs hY_cont hY_inv h₁ x_inv]
-  have ρ_int : Integrable ρ (blockQuotMeasure o hs) := by simpa [F_eq] using F_int.re
-  have ρ_integral : ∫ g, ρ g ∂blockQuotMeasure o hs = 0 := by
-    simpa [F_eq, integral_complex_ofReal] using F_zero
-  have ρ_zero : ρ = 0 := eq_zero_of_integral_cosetMeasure_eq_zero volume volume
-    (isClosedEmbedding_secondBlock o hs) (by fun_prop)
-    (fun g ↦ mul_nonneg (sq_nonneg _) (sq_nonneg _)) ρ_inv ρ_int ρ_integral
-  -- At `g₀` the frame is `o₁`, which is integral.
-  have weight_ne : frameWeight (x g₀) ≠ 0 := by
-    simp only [x, inv_mul_cancel]
-    exact frameWeight_ne_zero_iff.2
-      (by simp [movedFrame, firstFrame, inclMatrix, Matrix.one_apply, apply_ite])
-  have I_zero : I g₀ = 0 := by simpa [ρ, weight_ne] using congrFun ρ_zero g₀
+  have I_zero : I g₀ = 0 :=
+    apply_eq_zero_of_integral_frameWeight_mul_sq_eq_zero o rfl (by fun_prop) I_cont
+      (fun v g ↦ by
+        simp only [g₀, inv_definiteBlockEmb_mul_secondBlock_mul, movedFrame_secondBlock_mul])
+      (fun _ _ ↦ blockPeriod_eq_of_movedFrame_eq o hY_cont hY_inv h₁)
+      (by simp only [inv_mul_cancel])
+      (by simpa [F_eq] using F_int.re)
+      (by simpa [F_eq, integral_complex_ofReal] using F_zero)
   simpa [I, blockPeriod] using I_zero
 
 end New.SiegelWeil

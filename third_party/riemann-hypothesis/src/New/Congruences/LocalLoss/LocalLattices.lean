@@ -2,7 +2,9 @@ module
 
 import Mathlib.Algebra.Module.StablyFree.Basic
 import TauCeti.LinearAlgebra.Pi
-public import New.Congruences.GaloisRepresentations.SelmerHypotheses
+import TauCeti.NumberTheory.Padics.CupOrthogonality.Roots
+public import Lib.GaloisRep.Pseudocharacter.SemisimpleRepresentations
+public import New.Congruences.GaloisRepresentations.LocalData
 public import New.Congruences.LocalLoss.CrystallineCocycles
 import Lib.PadicHodge.Crystalline.HodgeTateForms
 import Lib.PadicHodge.Crystalline.Regularity
@@ -48,27 +50,10 @@ See `New.Congruences.FirstOrder.RibetElement` for related work.
 
 namespace New.Selmer
 
-open Period Lift Polynomial GaloisRep Multiset minpoly Pi Filter Function
+open Period Lift Polynomial GaloisRep Multiset Pi Filter Function
 
 variable {P : Parameters} {D : Data P} {ℓ : ℕ} [ThePrime ℓ] {O : CoeffRing ℓ}
   {n : Type} [Fintype n] [DecidableEq n]
-
-/-- Let y in ℚ̄_ℓ be a root of X^(ℓ^a − 1) − 1 for some 1 ≤ a ≤ r. Then the minimal polynomial of y
-over ℤ_ℓ is monic of degree at most r, as y is a Teichmüller lift in the unramified ring of
-degree a. -/
-private lemma minpoly_monic_and_natDegree_le_of_pow_eq_one {r : ℕ} {y : PadicAlgCl ℓ}
-    (h_root : ∃ a ∈ Set.Icc 1 r, y ^ (ℓ ^ a - 1) = 1) :
-    (minpoly ℤ_[ℓ] y).Monic ∧ (minpoly ℤ_[ℓ] y).natDegree ≤ r := by
-  obtain ⟨a, ⟨ha_pos, ha_le⟩, hya⟩ := h_root
-  obtain ⟨x, rfl⟩ : ∃ x : flatFq (a.toPNat ha_pos),
-      wittToQpBar (WittVector.teichmuller ℓ x) = y :=
-    exists_flatFq_teichmuller_eq (f := a.toPNat ha_pos) wittToQpBar.toRingHom y fun _ ↦ hya
-  rw [minpoly.algHom_eq _ wittToQpBar_injective]
-  refine ⟨minpoly.monic (.of_finite ℤ_[ℓ] _), ?_⟩
-  calc
-    _ ≤ Module.finrank ℤ_[ℓ] (WittFq (a.toPNat ha_pos)) := minpoly.natDegree_le _
-    _ ≤ a := KummerChart.JumpLattice.finrank_wittFq.le
-    _ ≤ r := ha_le
 
 /-- Let M be a multiset of at most N elements of ℚ̄_ℓ, each a root of X^(ℓ^a − 1) − 1 for some
 1 ≤ a ≤ r, and K a property of polynomials over O that holds for all those vanishing on M. Then
@@ -79,23 +64,10 @@ lemma isTameType_of_roots {N r : ℕ} {K : O[X] → Prop} {M : Multiset (PadicAl
     (h_card : card M ≤ N) (h_root : ∀ y ∈ M, ∃ a ∈ Set.Icc 1 r, y ^ (ℓ ^ a - 1) = 1)
     (hK : ∀ Q : O[X], (∀ y ∈ M, Q.aeval y = 0) → K Q) :
     Lift.IsTameType ℓ r (N * r) K := by
-  -- A root of `y ^ (ℓ ^ a - 1) = 1` is a Teichmüller lift in the unramified ring of degree `a ≤ r`,
-  -- so its minimal polynomial over `ℤ_[ℓ]` is monic of degree at most `r`; take their product.
-  have h_minpoly (y : PadicAlgCl ℓ) (hy : y ∈ M) :
-      (minpoly ℤ_[ℓ] y).Monic ∧ (minpoly ℤ_[ℓ] y).natDegree ≤ r :=
-    minpoly_monic_and_natDegree_le_of_pow_eq_one (h_root y hy)
-  let q : ℤ_[ℓ][X] := (M.map (minpoly ℤ_[ℓ])).prod
-  have hq_monic : q.Monic := monic_multiset_prod_of_monic _ _ fun y hy ↦ (h_minpoly y hy).1
-  have hq_natDegree : q.natDegree ≤ N * r :=
-    (natDegree_multiset_prod_le _).trans <|
-      (sum_le_card_nsmul _ r (by simpa using fun y hy ↦ (h_minpoly y hy).2)).trans <| by
-        simpa using Nat.mul_le_mul_right r h_card
-  refine ⟨hK _ fun y hy ↦ ?_, q, hq_monic, hq_natDegree, hK _ fun y hy ↦ ?_⟩
-  · obtain ⟨a, ha, hya⟩ := h_root y hy
-    obtain ⟨c, hc⟩ : ℓ ^ a - 1 ∣ (Finset.Icc 1 r).lcm fun i : ℕ ↦ ℓ ^ i - 1 :=
-      Finset.dvd_lcm (by simpa)
-    simp [hc, pow_mul, hya]
-  · simpa [q, map_multiset_prod] using ⟨y, hy, minpoly.aeval ℤ_[ℓ] y⟩
+  classical
+  -- Vanishing only depends on the distinct roots, and discarding repetitions preserves the bound.
+  exact TauCeti.Padics.CupOrthogonality.isTameType_of_roots M.toFinset
+    (M.toFinset_card_le.trans h_card) (by simpa using h_root) (by simpa using hK)
 
 /-- The lattice of `ρ` restricted to the decomposition group at the place `v` above `ℓ`. -/
 noncomputable abbrev localLattice {m : Type} [Fintype m] [DecidableEq m]
@@ -103,11 +75,17 @@ noncomputable abbrev localLattice {m : Type} [Fintype m] [DecidableEq m]
     Lift.GalLattice O (decompGroup (AbsGal D) (placeOver v.val)) :=
   matrixLattice (ρ.comp (decompGroup (AbsGal D) (placeOver v.val)).subtype)
 
+variable {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n}
+
+namespace IsLatticeIn
+
+variable (hu : IsLatticeIn R u)
+include hu
+
 /-- Let u be a lattice in R, that is, conjugate to R over ℚ̄_ℓ. Then there is an injective map F
 from Oⁿ to ℚ̄_ℓⁿ that is semilinear for the inclusion `O.val.val` of O, sends the standard basis to
 a basis, and carries the action of u to that of R. -/
-lemma IsLatticeIn.exists_equivariant_embedding {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n}
-    (hu : IsLatticeIn R u) :
+lemma exists_equivariant_embedding :
     ∃ (F : (n → ↑O) →ₗ[ℤ_[ℓ]] (n → PadicAlgCl ℓ))
       (b : Module.Basis n (PadicAlgCl ℓ) (n → PadicAlgCl ℓ)),
       (∀ x : n → ↑O, F x = 0 → x = 0) ∧
@@ -134,8 +112,7 @@ group at w that is coarser than `nearOne`, the filter of neighbourhoods of 1 pul
 Gal(ℚ̄_ℓ/ℚ_ℓ). A representation on T is admissible along 𝓕 if the elements of B_max ⊗ T fixed by
 𝓕-almost all group elements span it over B_max. If R at w is admissible along 𝓕, then so is u at
 w. -/
-lemma IsLatticeIn.isAdmissible_localLattice {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n}
-    (hu : IsLatticeIn R u) {w : placesDividing D.E ℓ}
+lemma isAdmissible_localLattice {w : placesDividing D.E ℓ}
     {𝓕 : Filter (decompGroup (AbsGal D) (placeOver w.val))}
     (h_le : nearOne (decompGroup (AbsGal D) (placeOver w.val)) ≤ 𝓕)
     (h_adm : Period.IsAdmissible (decompRep R (placeOver w.val)) 𝓕) :
@@ -151,8 +128,7 @@ m) on a representation ρ on T (`IsKilledBy`) if ρ is potentially crystalline a
 vanishes at the B_max-linear operator on B_max ⊗ T that extends φ^m s ⊗ ρ(s), with φ the Frobenius,
 from the elements fixed by all g near 1. If the polynomial Q over O, read in ℚ̄_ℓ, kills (s, m) on R
 at w, then Q kills (s, m) on u at w. -/
-lemma IsLatticeIn.isKilledBy_localLattice {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n}
-    (hu : IsLatticeIn R u) {w : placesDividing D.E ℓ}
+lemma isKilledBy_localLattice {w : placesDividing D.E ℓ}
     {s : decompGroup (AbsGal D) (placeOver w.val)} {m : ℕ} {Q : O[X]}
     (hs : IsWeilPair (OverGp.toGp s : Gp ℓ) m)
     (h_kills : IsKilledBy (decompRep R (placeOver w.val)) s m (Q.map O.val.val)) :
@@ -162,7 +138,9 @@ lemma IsLatticeIn.isKilledBy_localLattice {u : AbsGal D →* Matrix n n O} {R : 
   exact .of_jointly_injective hs (fun _ ↦ F) (fun _ ↦ .of_forall fun g ↦ F_mulVec g)
     (fun x hx ↦ F_inj x (hx ())) le_top (fun _ : Unit ↦ h_kills) rfl fun _ ↦ F_smul
 
-variable [PadicIso ℓ]
+end IsLatticeIn
+
+variable [PadicIso ℓ] {τ : (D.E →+* ℂ) → Multiset ℤ} {t : ℕ} {S : Set (FinPlace D.E)}
 
 /-- Fix an isomorphism ℂ ≅ ℚ̄_ℓ (`PadicIso ℓ`), let p₀, p₁ be the primes of the data D and M = p₀p₁,
 so that `placesAboveM D` is the set of places of E above p₀ or p₁. Let R be a conjugate self-dual
@@ -170,12 +148,12 @@ representation of level S: R is conjugate self-dual up to a twist given by t, an
 hold at the places outside S or dividing ℓM, among them the jumps τ, read through this isomorphism.
 Then R is trivial on every inertia group above a place of E that is outside S and does not divide
 ℓM. -/
-lemma IsConjSelfDualOfLevel.eq_one_of_mem_inertiaAbove {τ : (D.E →+* ℂ) → Multiset ℤ} {t : ℕ}
-    {S : Set (FinPlace D.E)} {R : GalRep ℓ D.E n} (h_selfDual : IsConjSelfDualOfLevel D t τ S R) :
-    ∀ g ∈ inertiaAbove (placesDividing D.E ℓ ∪ placesAboveM D ∪ S)ᶜ, R g = 1 := by
+lemma IsConjSelfDualOfLevel.eq_one_of_mem_inertiaAbove
+    (h_selfDual : IsConjSelfDualOfLevel D t τ S R) :
+    ∀ g ∈ inertiaAbove (placesAboveEllM D ℓ ∪ S)ᶜ, R g = 1 := by
   -- at such a place `GaloisRep.IsGoodAt R A` holds and `ℓ` is a unit, so `R` is trivial on inertia
   rintro g ⟨v, hv, A, hA, hg⟩
-  simp only [Set.mem_compl_iff, Set.mem_union, not_or] at hv
+  simp only [Set.mem_compl_iff, Set.mem_union, mem_placesAboveEllM, not_or] at hv
   obtain ⟨⟨hvℓ, hvM⟩, hvS⟩ := hv
   obtain ⟨-, -, h_good⟩ := h_selfDual.local_conditions v (by simp [hvS]) hA
   have h_unit : A.valuation (ℓ : Ω) = 1 := by
@@ -203,10 +181,10 @@ def KillsAboveM (𝓡 : GalRep ℓ D.E n → Prop) (w : placesDividing D.E ℓ)
   w.val ∈ placesAboveM D ∧
     ∀ R : GalRep ℓ D.E n, 𝓡 R → IsKilledBy (decompRep R (placeOver w.val)) s 0 (Q.map O.val.val)
 
+variable (τ) in
 /-- The set of members of τ at `complexEmbeddingAt w g`, for a chosen g in Gal(ℚ̄_ℓ/ℚ_ℓ) that
 induces the embedding γ of O. -/
-noncomputable def jumpSetAt (τ : (D.E →+* ℂ) → Multiset ℤ) (w : placesDividing D.E ℓ)
-    (γ : O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) : Finset ℤ :=
+noncomputable def jumpSetAt (w : placesDividing D.E ℓ) (γ : O →ₐ[ℤ_[ℓ]] ℂ_[ℓ]) : Finset ℤ :=
   (τ (complexEmbeddingAt w (surjInv coefficientEmbedding_surjective γ))).toFinset
 
 /-- Fix an isomorphism ι : ℂ ≅ ℚ̄_ℓ (`PadicIso ℓ`). Let R be a conjugate self-dual representation of
@@ -214,10 +192,8 @@ given level with jumps τ, u a lattice in R over O, w a place of E above ℓ wit
 e : E → ℚ̄_ℓ, and g in Gal(ℚ̄_ℓ/ℚ_ℓ). Then the Hodge–Tate jumps of u at w, at the embedding x ↦ g(x)
 of O in ℂ_ℓ and with multiplicity, are the value of τ at the complex embedding ι⁻¹ ∘ g⁻¹ ∘ e of E
 (`complexEmbeddingAt w g`). -/
-lemma IsConjSelfDualOfLevel.hasJumps_localLattice {τ : (D.E →+* ℂ) → Multiset ℤ}
-    {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n} {t : ℕ} {S : Set (FinPlace D.E)}
-    (h_selfDual : IsConjSelfDualOfLevel D t τ S R) (hu : IsLatticeIn R u)
-    (w : placesDividing D.E ℓ) (g : Gp ℓ) :
+lemma IsConjSelfDualOfLevel.hasJumps_localLattice (h_selfDual : IsConjSelfDualOfLevel D t τ S R)
+    (hu : IsLatticeIn R u) (w : placesDividing D.E ℓ) (g : Gp ℓ) :
     HasJumps (localLattice u w).ρ (coefficientEmbedding O g) (τ (complexEmbeddingAt w g)) := by
   -- Use the actual local data supplied by `localChart ℓ D.E w` at the chosen place.
   -- Jumps are unchanged by extension of scalars from `O` to `ℚ̄_ℓ`.
@@ -245,12 +221,11 @@ three conditions of `New.Lift.InClass`.
   the B_max-linear map on B_max ⊗ T that extends the action of s on the elements fixed by some open
   subgroup of the Galois group (`KillsAboveM 𝓡 w s Q`; T is the space of the representation, B_max
   the period ring `Bmax`). Then Q vanishes at the operator of s for u. -/
-lemma IsConjSelfDualOfLevel.inClass_localLattice {τ : (D.E →+* ℂ) → Multiset ℤ}
-    {u : AbsGal D →* Matrix n n O} {R : GalRep ℓ D.E n} {t : ℕ} {S : Set (FinPlace D.E)}
-    {𝓡 : GalRep ℓ D.E n → Prop} (h_selfDual : IsConjSelfDualOfLevel D t τ S R) (hR : 𝓡 R)
-    (hu : IsLatticeIn R u) (w : placesDividing D.E ℓ) :
+lemma IsConjSelfDualOfLevel.inClass_localLattice {𝓡 : GalRep ℓ D.E n → Prop}
+    (h_selfDual : IsConjSelfDualOfLevel D t τ S R) (hR : 𝓡 R) (hu : IsLatticeIn R u)
+    (w : placesDividing D.E ℓ) :
     InClass (crystallinityFilter w) (KillsAboveM 𝓡 w) (jumpSetAt τ w) (localLattice u w) := by
-  refine ⟨?_, fun γ i hi ↦ ?_, fun s Q ⟨_, h_kills⟩ hs ↦ ?_⟩
+  refine ⟨?_, fun γ i _ ↦ ?_, fun s Q ⟨_, h_kills⟩ hs ↦ ?_⟩
   · -- Instantiate the local conditions using `localChart`. At `w`, `R` is potentially
     -- crystalline, and crystalline if `w` is not in `placesAboveM D`.
     obtain ⟨⟨-, h_potCrys⟩, -, h_good⟩ :=
@@ -273,11 +248,8 @@ Gal(ℚ̄_ℓ/ℚ_ℓ) the Hodge–Tate jumps of u at w, at the embedding x ↦ 
 and crystalline unless w lies above one of the primes p₀, p₁ of the data; its jumps lie in the sets
 `jumpSetAt τ w` of members of τ; and if w lies above p₀ or p₁, a polynomial over O that kills an
 inertia element on every member of 𝓡 kills it on u. -/
-lemma hasJumps_and_inClass_localLattice {τ : (D.E →+* ℂ) → Multiset ℤ}
-    {u : AbsGal D →* Matrix n n O}
-    {R : GalRep ℓ D.E n} {t : ℕ} {S : Set (FinPlace D.E)} (w : placesDividing D.E ℓ)
-    {𝓡 : GalRep ℓ D.E n → Prop} (h_selfDual : IsConjSelfDualOfLevel D t τ S R) (hR : 𝓡 R)
-    (hu : IsLatticeIn R u) :
+lemma hasJumps_and_inClass_localLattice (w : placesDividing D.E ℓ) {𝓡 : GalRep ℓ D.E n → Prop}
+    (h_selfDual : IsConjSelfDualOfLevel D t τ S R) (hR : 𝓡 R) (hu : IsLatticeIn R u) :
     (∀ g : Gp ℓ, HasJumps (localLattice u w).ρ (coefficientEmbedding O g)
       (τ (complexEmbeddingAt w g))) ∧
       InClass (crystallinityFilter w) (KillsAboveM 𝓡 w) (jumpSetAt τ w) (localLattice u w) :=

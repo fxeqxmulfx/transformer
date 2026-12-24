@@ -3,6 +3,8 @@ module
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Data.Rat.Cast.OfScientific
 public import New.OneLift.ComparisonOperator.DeterminantProducts
+public import Lib.Weil.DualPair.KernelLaws
+import New.Reduction.Data.LevelAndTwists
 public import New.UpperBound.Kernels.JetConjugatesAndBounds
 import Lib.DiscreteSeries.Holomorphic.MaximalCompactMinors
 import Lib.GLn.SchurModule.SchurNorm
@@ -47,12 +49,35 @@ noncomputable section
 
 namespace New.Rows
 
-open Matrix MvPolynomial Real Fintype Finset Space Parameters RingHom NeZero
+open MvPolynomial Real Fintype Finset Space Parameters RingHom NeZero
 open NumberField (InfinitePlace)
 
-variable {E L N : Type} [Field E] [CMType E] [WeilData E] [Fintype L] [DecidableEq L] [Fintype N]
-  [DecidableEq N]
+variable {E L N : Type} [Field E] [CMType E] [Fintype L] [DecidableEq L] [Fintype N] [DecidableEq N]
 
+/-- For definite standard spaces, the real Weil action of the infinite parts `x`, `y` of rational
+points `γ⁻¹`, `γ'⁻¹` on the Fock vector of `Q` substitutes `x_τ ↦ (Φ τ γ'⁻¹)ᵀ x_τ (Φ τ γ)ᵀ` in `Q`
+(`twoSidedSubst`) and multiplies by `∏ τ, Φ τ (det γ') ^ (-e τ) * Φ τ (det γ) ^ e' τ`. -/
+private lemma realPairWeil_stdSpace_ratEmbed_inv_polyVector (e e' : InfinitePlace E → ℤ)
+    (Q : MvPolynomial (InfinitePlace E × N × L) ℂ) (γ : U (stdSpace E L).J)
+    (γ' : U (stdSpace E N).J) {x : GInf E (1 : L → ℤˣ)} {y : GInf E (1 : N → ℤˣ)}
+    (hx : x = ((stdSpace E L).ratEmbed γ⁻¹).1) (hy : y = ((stdSpace E N).ratEmbed γ'⁻¹).1) :
+    realPairWeil e e' (x, y) (Fock.polyVector (realSigns E (homSigns 1 1)) Q) =
+      (∏ τ : InfinitePlace E,
+          Φ τ (γ' : Matrix N N E).det ^ (-e τ) * Φ τ (γ : Matrix L L E).det ^ e' τ) •
+        Fock.polyVector _ (twoSidedSubst
+          (fun τ : InfinitePlace E ↦ (↑γ'⁻¹ : Matrix N N E).map (Φ τ))
+          (fun τ : InfinitePlace E ↦ (γ : Matrix L L E).map (Φ τ)) Q) := by
+  -- All signs are `1`: every matrix is block diagonal, and the principal minors are `det` or `1`.
+  -- At the place `τ` the points `x`, `y` and `x⁻¹` are the images of `γ⁻¹`, `γ'⁻¹` and `γ`.
+  have hx_inv (τ : InfinitePlace E) : (↑(x τ)⁻¹ : GL L ℂ) = (Φ τ).mapMatrix (γ : Matrix L L E) := by
+    simp [← stdSpace_ratEmbed_apply γ τ, hx]
+  rw [realPairWeil_polyVector e e' (x := x) (y := y) (by simp) (by simp)]
+  simp only [hx_inv]
+  simp only [hx, hy, stdSpace_ratEmbed_apply]
+  simp [← map_det, ← mapMatrix_apply, principalMinor_of_forall,
+    DiscreteSeries.principalMinor_of_forall_not]
+
+variable [WeilData E] in
 /-- Let `a`, `b` be automorphic characters of `U(1)` (`AutChar`) with exponents `e`, `e'` at the
 infinite places and residue characters `ψ`, `ψ'`. Translating the finite adelic points `g`, `h` by
 the finite parts (`embFin`) of rational points `γ`, `γ'` substitutes
@@ -78,28 +103,16 @@ lemma modKernelStdSpace_embFin_mul {a b : AutChar E} {e e' : InfinitePlace E →
   let T : Space E N 1 := stdSpace E N
   let x : GInf E (1 : L → ℤˣ) := (S.ratEmbed γ⁻¹).1
   let y : GInf E (1 : N → ℤˣ) := (T.ratEmbed γ'⁻¹).1
-  have hx : S.ratEmbed γ⁻¹ * (1, S.embFin γ * g) = (x, g) := by ext1 <;> simp [x, embFin]
-  have hy : T.ratEmbed γ'⁻¹ * (1, T.embFin γ' * h) = (y, h) := by ext1 <;> simp [y, embFin]
+  have hx : S.ratEmbed γ⁻¹ * (1, S.embFin γ * g) = (x, g) := S.ratEmbed_inv_mul_embFin γ g
+  have hy : T.ratEmbed γ'⁻¹ * (1, T.embFin γ' * h) = (y, h) := T.ratEmbed_inv_mul_embFin γ' h
   have h_inv (f : 𝒮 (S.hom T)) : pairTheta S T a b f ((x, g), y, h) =
       pairTheta S T a b f ((1, S.embFin γ * g), 1, T.embFin γ' * h) := by
     rw [← hx, ← hy]
     exact (pairThetaKer S T a b).rat_mul ⟨γ⁻¹, rfl⟩ ⟨γ'⁻¹, rfl⟩ ..
-  -- All signs are `1`: every matrix is block diagonal, and the principal minors are `det` or `1`.
-  -- At the place `τ` the points `x`, `y` and `x⁻¹` are the images of `γ⁻¹`, `γ'⁻¹` and `γ`.
-  have hx_inv (τ : InfinitePlace E) : (↑(x τ)⁻¹ : GL L ℂ) = (Φ τ).mapMatrix (γ : Matrix L L E) := by
-    simp [← stdSpace_ratEmbed_apply γ τ, x, S]
-  have h_real : realPairWeil e e' (x, y) (Fock.polyVector (realSigns E (homSigns 1 1)) Q) =
-      (∏ τ, Φ τ (γ' : Matrix N N E).det ^ (-e τ) * Φ τ (γ : Matrix L L E).det ^ e' τ) •
-        Fock.polyVector _ (twoSidedSubst (fun τ ↦ (↑γ'⁻¹ : Matrix N N E).map (Φ τ))
-          (fun τ ↦ (γ : Matrix L L E).map (Φ τ)) Q) := by
-    rw [realPairWeil_polyVector e e' (x := x) (y := y) (by simp) (by simp)]
-    simp only [hx_inv, x, y, S, T, stdSpace_ratEmbed_apply]
-    simp [← map_det, ← mapMatrix_apply, principalMinor_of_forall,
-      DiscreteSeries.principalMinor_of_forall_not]
-  rw [modKernelStdSpace, modKernel, ← h_inv, pairTheta, modDatum, pairWeil_integrated_all, h_real]
+  rw [modKernelStdSpace, modKernel, ← h_inv, pairTheta, modDatum, pairWeil_integrated_all,
+    realPairWeil_stdSpace_ratEmbed_inv_polyVector e e' Q γ γ' rfl rfl]
   simp [modKernel, pairTheta, modDatum, pairWeil_integrated_fin, S, T]
 
-omit [WeilData E]
 /-- If the finite adelic points `g`, `g'` have integral invertible components at all primes above
 `p`, so does their block sum `diag(g, g')`. -/
 lemma blockSumOne_mem_integralAbove {p : ℕ} {g : Gf E L} {g' : Gf E N}
@@ -142,8 +155,8 @@ lemma modKernelScale_ne_zero {P : Parameters} (D : Data P) (d : ℕ) :
 /-- Let `Q` be homogeneous of degree `d`. Take `s` times the datum (`vacuumDatum`) that is `Ψ` at
 the places dividing `𝔪` and elsewhere the vacuum, and translate it (`pairWeil`) by the adelic points
 `(1, g)`, `(1, h)` with trivial real parts and finite parts `g`, `h`. The pairing `Q(∂) F (0)`
-(`jet`) of `Q` with the Taylor series `F` of its theta function at scale `t` is `s * t ^ d` times
-the theta kernel `modKernelStdSpace`. -/
+(`jetPairing`) of `Q` with the Taylor series `F` of its theta function at scale `t` is `s * t ^ d`
+times the theta kernel `modKernelStdSpace`. -/
 lemma jet_jetSeries_pairWeil_vacuumDatum {P : Parameters} {D : Data P} {d : ℕ} {a b : AutChar D.E}
     {𝔪 : Modulus D.E} {Ψ : Matrix N L 𝔪.ResidueRing → ℂ}
     {Q : MvPolynomial (InfinitePlace D.E × N × L) ℂ} (hQ : Q.IsHomogeneous d) (g : Gf D.E L)
@@ -161,6 +174,34 @@ lemma jet_jetSeries_pairWeil_vacuumDatum {P : Parameters} {D : Data P} {d : ℕ}
     rw [← pairWeil_integrated_fin, modKernelStdSpace, modKernel, pairTheta]
     rfl
   simp [ω, V, h_kernel, jet_jetSeries_of_isHomogeneous _ hQ, mul_assoc, mul_left_comm s]
+
+/-- The exponent `2 * numInfPlaces D.E * card (N × L)` of `D.M ^ 2` clearing the denominator of the
+vacuum datum on `Hom(I_L, I_N)`. -/
+private def denomExp (L N : Type) [Fintype L] [Fintype N] {P : Parameters} (D : Data P) : ℕ :=
+  2 * Core.numInfPlaces D.E * card (N × L)
+
+/-- The jet along `Q` of the Taylor series at scale `D.M ^ 2 * P.d * P.jetScale D.towerExp` of
+`pairWeil` applied to the scaled vacuum datum on `Hom(I_L, I_N)`. -/
+private def scaledVacuumJet {P : Parameters} (D : Data P) (a b : AutChar D.E) {𝔪 : Modulus D.E}
+    (Ψ : Matrix N L 𝔪.ResidueRing → ℂ) (Q : MvPolynomial (InfinitePlace D.E × N × L) ℂ)
+    (g : Gf D.E L) (h : Gf D.E N) : ℂ :=
+  jetPairing Q (((stdSpace D.E L).hom (stdSpace D.E N)).jetSeries
+    (D.M ^ 2 * P.d * P.jetScale D.towerExp)
+    (pairWeil (stdSpace D.E L) (stdSpace D.E N) a b ((1, g), 1, h)
+      (P.vacuumScale D.towerExp ^ card (N × L) •
+        (vacuumDatum (stdSpace D.E L) (stdSpace D.E N) 𝔪 Ψ).val)))
+
+/-- For homogeneous `Q` of degree `d`, the normalised kernel
+`modKernelScale L N D d * modKernelStdSpace ...` equals `(D.M ^ 2) ^ denomExp L N D` times
+`scaledVacuumJet D a b Ψ Q g h`. -/
+private lemma modKernelScale_mul_modKernelStdSpace_eq {P : Parameters} {D : Data P} {d : ℕ}
+    {a b : AutChar D.E} {𝔪 : Modulus D.E} {Ψ : Matrix N L 𝔪.ResidueRing → ℂ}
+    {Q : MvPolynomial (InfinitePlace D.E × N × L) ℂ} (hQ : Q.IsHomogeneous d) (g : Gf D.E L)
+    (h : Gf D.E N) :
+    modKernelScale L N D d * modKernelStdSpace (stdSpace D.E L) a b 𝔪 Ψ Q (1, g) h =
+      (D.M ^ 2 : ℂ) ^ denomExp L N D * scaledVacuumJet D a b Ψ Q g h := by
+  rw [scaledVacuumJet, jet_jetSeries_pairWeil_vacuumDatum hQ, modKernelScale, denomExp]
+  ring
 
 /-- Let the automorphic characters `a`, `b` of `U(1)` have exponents `ea`, `eb` at the infinite
 places and residue characters `ψ`, `ψ'`, let `𝔪` contain `q * D.M ^ 2`, let the values of `Ψ` be
@@ -183,43 +224,46 @@ lemma norm_modKernelScale_mul_modKernelStdSpace_le_one {P : Parameters} {D : Dat
   -- of `g`, `h` keeps it so. The normalised kernel is a jet of its Taylor series.
   obtain ⟨Q₀, hQ₀ : Q₀.map embValRing.subtype = Q⟩ := hQ_int
   let δ : ℕ := D.M ^ 2
-  let denomExp : ℕ := 2 * Core.numInfPlaces D.E * card (N × L)
   let V : Space D.E (N × L) (homSigns 1 1) := (stdSpace D.E L).hom (stdSpace D.E N)
-  let f : 𝒮 V := ((δ ^ denomExp : ℕ) : ℂ) • P.vacuumScale D.towerExp ^ card (N × L) •
+  let f : 𝒮 V := ((δ ^ denomExp L N D : ℕ) : ℂ) • P.vacuumScale D.towerExp ^ card (N × L) •
     (vacuumDatum (stdSpace D.E L) (stdSpace D.E N) 𝔪 Ψ).val
   let ω : 𝒮 V →L[ℂ] 𝒮 V := pairWeil (stdSpace D.E L) (stdSpace D.E N) a b ((1, g), 1, h)
   have h_std : f ∈ standardData V δ := smul_vacuumDatum_mem_standardData hq hΨ hp
   -- Since `f` is standard of level `δ`, the scale of its series is `star δ * P.d * jetScale`.
   have jet_eq : jetPairing Q (V.jetSeries (star (δ : ℂ) * P.d * P.jetScale D.towerExp) (ω f)) =
       modKernelScale L N D d * modKernelStdSpace (stdSpace D.E L) a b 𝔪 Ψ Q (1, g) h := by
-    simp only [f, ω, V, smul_smul, jet_jetSeries_pairWeil_vacuumDatum hQ]
-    simp [modKernelScale, δ, denomExp]
+    rw [modKernelScale_mul_modKernelStdSpace_eq hQ g h]
+    simp only [f, ω, V, δ, scaledVacuumJet, map_smul, smul_eq_mul, Nat.cast_pow, star_pow,
+      star_natCast]
   rw [← jet_eq, ← hQ₀]
   exact norm_jet_jetSeries_le_one (by simp [δ, ne]) (pairWeil_mem_standardData ha hb h_std hg hh) _
 
-/-- Growth of a homogeneous polynomial `Q` of degree `d` under an automorphism `σ` of `ℂ`: a bound
-`B` for `‖σ (Q z)‖` on the polydisc `‖σ (z i)‖ ≤ ρ` gives the bound `B * t ^ d` on the polydisc
-`‖σ (z i)‖ ≤ t * ρ`. -/
-lemma norm_map_eval_le_of_isHomogeneous {ι : Type*} {Q : MvPolynomial ι ℂ} {d : ℕ}
-    (hQ : Q.IsHomogeneous d) (σ : ℂ ≃+* ℂ) {ρ B : ℝ}
-    (hB : ∀ z : ι → ℂ, (∀ i : ι, ‖σ (z i)‖ ≤ ρ) → ‖σ (Q.eval z)‖ ≤ B) {t : ℝ} (ht : 0 < t)
-    {z : ι → ℂ} (hz : ∀ i : ι, ‖σ (z i)‖ ≤ t * ρ) :
+/-- Growth of a homogeneous polynomial `Q` of degree `d` under a ring equivalence `σ` from a
+commutative semiring `𝕜'` to `𝕜` (`ℝ` or `ℂ`): a bound `B` for `‖σ (Q z)‖` on the polydisc
+`‖σ (z i)‖ ≤ ρ` gives the bound `B * t ^ d` on the polydisc `‖σ (z i)‖ ≤ t * ρ`. -/
+lemma norm_map_eval_le_of_isHomogeneous {𝕜' 𝕜 ι : Type*} [CommSemiring 𝕜'] [RCLike 𝕜]
+    {Q : MvPolynomial ι 𝕜'} {d : ℕ} (hQ : Q.IsHomogeneous d) (σ : 𝕜' ≃+* 𝕜) {ρ B : ℝ}
+    (hB : ∀ z : ι → 𝕜', (∀ i : ι, ‖σ (z i)‖ ≤ ρ) → ‖σ (Q.eval z)‖ ≤ B) {t : ℝ} (ht : 0 < t)
+    {z : ι → 𝕜'} (hz : ∀ i : ι, ‖σ (z i)‖ ≤ t * ρ) :
     ‖σ (Q.eval z)‖ ≤ B * t ^ d := by
   -- Scale `z` by `u = σ⁻¹ (t⁻¹)`: this divides `σ z` by `t` and `σ (Q z)` by `t ^ d`.
-  let u : ℂ := σ.symm (t : ℂ)⁻¹
+  let u : 𝕜' := σ.symm (t : 𝕜)⁻¹
   have h_eval : Q.eval (fun i ↦ u * z i) = u ^ d * Q.eval z := hQ.eval_smul u z
   have h_scaled : ‖σ (Q.eval fun i ↦ u * z i)‖ ≤ B :=
     hB _ fun i ↦ by simpa [u, abs_of_pos ht, inv_mul_le_iff₀ ht] using hz i
   rw [h_eval] at h_scaled
   simpa [u, abs_of_pos ht, inv_mul_le_iff₀ (pow_pos ht d), mul_comm B] using h_scaled
 
+section ConjugateBounds
+
+variable {P : Parameters} {D : Data P} {d : ℕ}
+
 /-- Let `M = D.M` be the principal level of the data `D` and `d ≤ M`. For every automorphism `σ` of
 `ℂ`, the number `‖σ (M ^ 2 * P.d)‖ ^ 2 / Ω` times `2 * d + 2` is at most `(M ^ 4) ^ 2`. Here `P.d`
 is the prime with `K = ℚ(√-P.d)`, and `Ω = P.bigOmega D.towerExp` is
 `exp (γ - Re L'/L(1, χ_K)) * 2π` divided by the root discriminant of the field `D.E` (`γ` is Euler's
 constant). -/
-lemma norm_map_sq_div_bigOmega_mul_le {P : Parameters} {D : Data P} {d : ℕ} (hd : d ≤ D.M)
-    (σ : ℂ ≃+* ℂ) :
+lemma norm_map_sq_div_bigOmega_mul_le (hd : d ≤ D.M) (σ : ℂ ≃+* ℂ) :
     ‖σ (D.M ^ 2 * P.d)‖ ^ 2 / P.bigOmega D.towerExp * (2 * d + 2) ≤ (D.M ^ 4) ^ 2 := by
   have hΩ : 0 < P.bigOmega D.towerExp := bigOmega_pos
   -- `σ` fixes the natural numbers, and the claim follows from the sizes of the logarithms.
@@ -233,8 +277,8 @@ whenever all `‖σ (z i)‖ ≤ M ^ 4`. Put `T = ‖σ (M ^ 2 * P.d)‖ ^ 2 / �
 `Ω = P.bigOmega D.towerExp` is `exp (γ - Re L'/L(1, χ_K)) * 2π` divided by the root discriminant
 of `D.E` (`γ` is Euler's constant). Then `HasConjugateGrowth σ Q T d 0 B` holds: for all `z` and
 real `R` with `∑ ‖σ (z i)‖ ^ 2 ≤ T * (2 * d + 2) * R`, we have `‖σ (Q z)‖ ≤ B * exp (0 + d * R)`. -/
-lemma hasConjugateGrowth_of_isHomogeneous {P : Parameters} {D : Data P} {d : ℕ} {ι : Type*}
-    [Fintype ι] {Q : MvPolynomial ι ℂ} (hd : d ≤ D.M) (hQ : Q.IsHomogeneous d) (σ : ℂ ≃+* ℂ) {B : ℝ}
+lemma hasConjugateGrowth_of_isHomogeneous {ι : Type*} [Fintype ι] {Q : MvPolynomial ι ℂ}
+    (hd : d ≤ D.M) (hQ : Q.IsHomogeneous d) (σ : ℂ ≃+* ℂ) {B : ℝ}
     (hB : ∀ z : ι → ℂ, (∀ i : ι, ‖σ (z i)‖ ≤ D.M ^ 4) → ‖σ (Q.eval z)‖ ≤ B) :
     HasConjugateGrowth σ Q (‖σ (D.M ^ 2 * P.d)‖ ^ 2 / P.bigOmega D.towerExp) d 0 B := by
   -- The hypothesis on `z` puts `σ z` in the polydisc of radius `exp R * M ^ 4`.
@@ -260,8 +304,8 @@ data `D` for the parameters `P` fix a cut-off `D.x₁` (a large integer), a rank
 `D.gap = 2 * D.r ^ 8` elements, let `d ≤ D.M`, and let the ideal `𝔪` of `𝓞 D.E` contain `D.M ^ 2`.
 The three factors are the cleared denominator, the number of matrices over
 `𝔪.ResidueRing = 𝓞 D.E / 𝔪`, and the exponential in `Parameters.jetSizeBound`. -/
-lemma M_pow_mul_card_mul_exp_le {P : Parameters} {D : Data P} {d : ℕ} {𝔪 : Modulus D.E}
-    (hL : card L ≤ D.gap) (hN : card N ≤ D.gap) (hd : d ≤ D.M) (h𝔪 : ↑(D.M ^ 2) ∈ 𝔪.ideal) :
+lemma M_pow_mul_card_mul_exp_le {𝔪 : Modulus D.E} (hL : card L ≤ D.gap) (hN : card N ≤ D.gap)
+    (hd : d ≤ D.M) (h𝔪 : ↑(D.M ^ 2) ∈ 𝔪.ideal) :
     ((D.M : ℝ) ^ 2) ^ (2 * Core.numInfPlaces D.E * card (N × L)) * card (N × L → 𝔪.ResidueRing) *
         exp (P.constantBound * (P.q₁ D.towerExp * card (N × L) + 1) ^ 2 +
           card (P.Φ D.towerExp × N × L) * log (2 * d + 2)) ≤
@@ -280,14 +324,7 @@ lemma M_pow_mul_card_mul_exp_le {P : Parameters} {D : Data P} {d : ℕ} {𝔪 : 
     norm_cast
     grw [le_abs_self P.constantBound, hd, hL, hN]
     refine D.le_of_hasLogBound (h_exp := ?_)
-    -- `scale_arith D` splits the `max`es into too many cases; distribute them instead
-    obtain ⟨⟨_, _, _, _⟩, _, _, _, _, _⟩ := New.Data.scale_inequalities' D
-    simp only [Bool.false_eq_true, ↓reduceIte, Nat.cast_ofNat, ← max_add_add_right,
-      ← max_add_add_left, ← max_sub_sub_right, max_lt_iff]
-    constructorm* _ ∧ _
-    all_goals try simp only [max_def]
-    all_goals try split_ifs
-    all_goals linarith
+    scale_grind D
   grw [h_card, h_pow, ← exp_add, ← exp_add, h_log]
 
 /-- Let `L`, `N` have at most `D.gap = 2 * D.r ^ 8` elements and let `d ≤ D.M`. Let the automorphic
@@ -296,8 +333,8 @@ characters `ψ`, `ψ'` (`HasWeight`), and let `𝔪` contain `D.M ^ 2`. Let all 
 of `Ψ` have norm at most the integer `A`, and let `Q` be homogeneous of degree `d` with
 `‖σ (Q z)‖ ≤ B` whenever all `‖σ (z i)‖ ≤ D.M ^ 4`. Then the `σ`-conjugate of
 `modKernelScale L N D d` times the kernel has norm at most `exp D.x₁ * A * B`. -/
-lemma norm_modKernelScale_mul_modKernelStdSpace_le {P : Parameters} {D : Data P} {d : ℕ}
-    {a b : AutChar D.E} {ea eb : InfinitePlace D.E → ℤ}
+lemma norm_modKernelScale_mul_modKernelStdSpace_le {a b : AutChar D.E}
+    {ea eb : InfinitePlace D.E → ℤ}
     {ψ ψ' : (w : FinPlace D.E) → MulChar (ResField w) ℂ} {𝔪 : Modulus D.E}
     {Ψ : Matrix N L 𝔪.ResidueRing → ℂ} {Q : MvPolynomial (InfinitePlace D.E × N × L) ℂ}
     (hL : card L ≤ D.gap) (hN : card N ≤ D.gap) (hd : d ≤ D.M) (ha : a.HasWeight ea ψ)
@@ -308,32 +345,28 @@ lemma norm_modKernelScale_mul_modKernelStdSpace_le {P : Parameters} {D : Data P}
     (g : Gf D.E L) (h : Gf D.E N) :
     ‖σ (modKernelScale L N D d * modKernelStdSpace (stdSpace D.E L) a b 𝔪 Ψ Q (1, g) h)‖ ≤
       exp D.x₁ * A * B := by
-  -- The normalised kernel is `(D.M ^ 2) ^ denomExp` times the jet along `Q` of the Taylor series
-  -- of `ω f₀`, where `f₀` is a combination of translates of the vacuum with small coefficients. The
+  -- The normalised kernel is `(D.M ^ 2) ^ denomExp L N D` times `scaledVacuumJet`, where the scaled
+  -- vacuum datum is a combination of translates of the vacuum with small coefficients. The
   -- conjugates of the jet are bounded by `norm_jet_le_of_isVacuumCombination`, and `exp D.x₁`
   -- absorbs the constants.
-  let denomExp : ℕ := 2 * Core.numInfPlaces D.E * card (N × L)
-  let V : Space D.E (N × L) (homSigns 1 1) := (stdSpace D.E L).hom (stdSpace D.E N)
-  let f₀ : 𝒮 V := P.vacuumScale D.towerExp ^ card (N × L) • (vacuumDatum _ _ 𝔪 Ψ).val
-  let ω : 𝒮 V →L[ℂ] 𝒮 V := pairWeil (stdSpace D.E L) (stdSpace D.E N) a b ((1, g), 1, h)
-  let J : ℂ := jetPairing Q (V.jetSeries (D.M ^ 2 * P.d * P.jetScale D.towerExp) (ω f₀))
-  have jet_eq : modKernelScale L N D d * modKernelStdSpace (stdSpace D.E L) a b 𝔪 Ψ Q (1, g) h =
-      (D.M ^ 2) ^ denomExp * J := by
-    simp only [J, V, ω, f₀, jet_jetSeries_pairWeil_vacuumDatum hQ]
-    simp [modKernelScale, denomExp, mul_assoc]
   have hB₀ : 0 ≤ B := (norm_nonneg _).trans (hB 0 (by simp))
-  -- The coefficients of `f₀` have total size at most `card (N × L → 𝔪.ResidueRing) * A`; the free
-  -- exponent is taken to be `0`, and `ha`, `hb` enter as instance arguments.
+  -- The coefficients of the scaled vacuum datum have total size at most
+  -- `card (N × L → 𝔪.ResidueRing) * A`; the free exponent is taken to be `0`, and `ha`, `hb` enter
+  -- as instance arguments.
   let e : ℝ := P.constantBound * (P.q₁ D.towerExp * card (N × L) + 1) ^ 2 +
     card (P.Φ D.towerExp × N × L) * log (2 * d + 2)
-  have h_jet : ‖σ J‖ ≤ card (N × L → 𝔪.ResidueRing) * A * exp e * B := by
-    simpa only [jetSizeBound, add_zero] using P.norm_jet_le_of_isVacuumCombination
-      (isVacuumCombination_vacuumDatum A hA) g h hB₀ le_rfl
-      (hasConjugateGrowth_of_isHomogeneous hd hQ σ hB)
-  calc _ = (D.M ^ 2) ^ denomExp * ‖σ J‖ := by simp [jet_eq]
-    _ ≤ (D.M ^ 2) ^ denomExp * (card (N × L → 𝔪.ResidueRing) * A * exp e * B) := by gcongr
-    _ = (D.M ^ 2) ^ denomExp * card (N × L → 𝔪.ResidueRing) * exp e * A * B := by ring
-    _ ≤ exp D.x₁ * A * B := by grw [M_pow_mul_card_mul_exp_le hL hN hd h𝔪]
+  have h_jet : ‖σ (scaledVacuumJet D a b Ψ Q g h)‖ ≤
+      card (N × L → 𝔪.ResidueRing) * A * exp e * B := by
+    simpa only [scaledVacuumJet, jetSizeBound, add_zero] using
+      P.norm_jet_le_of_isVacuumCombination (isVacuumCombination_vacuumDatum A hA) g h hB₀ le_rfl
+        (hasConjugateGrowth_of_isHomogeneous hd hQ σ hB)
+  calc _ = (D.M ^ 2) ^ denomExp L N D * ‖σ (scaledVacuumJet D a b Ψ Q g h)‖ := by
+        simp [modKernelScale_mul_modKernelStdSpace_eq hQ g h]
+    _ ≤ (D.M ^ 2) ^ denomExp L N D * (card (N × L → 𝔪.ResidueRing) * A * exp e * B) := by gcongr
+    _ = (D.M ^ 2) ^ denomExp L N D * card (N × L → 𝔪.ResidueRing) * exp e * A * B := by ring
+    _ ≤ exp D.x₁ * A * B := by rw [denomExp]; grw [M_pow_mul_card_mul_exp_le hL hN hd h𝔪]
+
+end ConjugateBounds
 
 variable (L N) in
 /-- The constant `c` is a scale for the theta kernels `modKernelStdSpace` of the standard definite

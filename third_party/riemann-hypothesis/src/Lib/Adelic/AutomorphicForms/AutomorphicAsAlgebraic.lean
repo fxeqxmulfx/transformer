@@ -70,14 +70,16 @@ variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n]
   {κ : InfinitePlace E → ℕ → ℕ} {e : InfinitePlace E → ℤ} {l : InfinitePlace E → n → ℤ} {s : n → ℤˣ}
   {V : Space E n s} {φ : AlgForm n κ e}
 
-/-- Show `signedSpace E s` satisfies `IsStd` when `s = 1` and `HasPrimitiveRoot5040 E` holds. -/
-lemma isStd_signedSpace [HasPrimitiveRoot5040 E] (hs : s = 1) : (signedSpace E s).IsStd where
+/-- Show `signedSpace E s` satisfies `IsStd` when `s = 1` and `HasEnoughRootsOfUnity E 5040`
+holds. -/
+lemma isStd_signedSpace [HasEnoughRootsOfUnity E 5040] (hs : s = 1) : (signedSpace E s).IsStd where
   signs_eq_one := hs
   point_eq_one := by aesop
 
-/-- The matrix `conjWeylMatrix κ e x` depends continuously on the archimedean point `x`. -/
-lemma continuous_conjWeylMatrix (κ : InfinitePlace E → ℕ → ℕ) (e : InfinitePlace E → ℤ)
-    (s : n → ℤˣ) : Continuous fun x : GInf E s ↦ conjWeylMatrix κ e x :=
+/-- The matrix `conjWeylMatrix κ e x` depends continuously on the family of unitary matrices `x`. -/
+lemma continuous_conjWeylMatrix {Φ n : Type} [Fintype Φ] [DecidableEq Φ] [Fintype n]
+    [DecidableEq n] (κ : Φ → ℕ → ℕ) (e : Φ → ℤ) (s : n → ℤˣ) :
+    Continuous fun x : Φ → USign s ↦ conjWeylMatrix κ e x :=
   continuous_iff_continuousAt.2 fun _ ↦
     Matrix.tendsto_iff_forall_tendsto_mulVec.2 fun v ↦ (continuous_conjWeylRep v).continuousAt
 
@@ -127,7 +129,7 @@ def toAlgFormFun (y : G E (1 : n → ℤˣ) → ℂ) (g : Gf E n) : WeylIndex n 
 form: its stabiliser is open and it is equivariant under rational points. -/
 lemma toAlgFormFun_mem_algForm {y : G E (1 : n → ℤˣ) → ℂ}
     (hy : (stdSpace E n).IsAutomorphic y) : toAlgFormFun κ e l y ∈ AlgForm n κ e := by
-  obtain ⟨hy_cont, hy_rat, K, hK⟩ := hy
+  obtain ⟨_, hy_rat, K, hK⟩ := hy
   refine ⟨?_, fun γ g ↦ ?_⟩
   · -- An open subgroup `K` fixing `y` lies in the stabiliser of `y♭`, which is therefore open.
     exact isOpen_mono (H₁ := K.1) (fun k hk g ↦ by simp [toAlgFormFun, ← hK k hk ⟨_, g⟩]) K.2
@@ -246,8 +248,7 @@ lemma toAlgForm_formRep [V.IsStd] (h : IsHCParam (n := n) κ e l) (a : Gf E n)
     (y : V.Form (typeKernel l s)) :
     V.toAlgForm h (V.formRep (typeKernel l s) a y) = algFormRep κ e a (V.toAlgForm h y) := by
   -- Apply the inverse `ofAlgForm`, which commutes with right translation.
-  apply (V.toAlgForm h).symm.injective
-  refine (LinearEquiv.symm_apply_apply _ _).trans (Subtype.ext (funext fun g ↦ ?_))
+  refine (V.toAlgForm h).eq_symm_apply.mp (Subtype.ext (funext fun g ↦ ?_))
   calc y.val (g * (1, a)) = ofAlgForm l s (V.toAlgForm h y) (g * (1, a)) :=
       (congrFun (ofAlgForm_toAlgForm h y) _).symm
     _ = ofAlgForm l s (algFormRep κ e a (V.toAlgForm h y)) g :=

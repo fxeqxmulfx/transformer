@@ -3,6 +3,7 @@ module
 import Mathlib.Algebra.Azumaya.Basic
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Topology.Sheaves.Presheaf
+import TauCeti.Analysis.Real.FiniteMaximumPrinciple
 public import Lib.General.Combinatorics
 public import Lib.General.LinearAlgebra.BlockEmbeddings
 public import Lib.Weil.Lift
@@ -47,8 +48,9 @@ Notions from other files:
 
 Known result: the unramified theta correspondence for GL_n, stated for operators. Compare R. Howe,
 θ-series and invariant theory, Corvallis 1979; S. Rallis, Langlands' functoriality and the Weil
-representation, Amer. J. Math. 104 (1982); S. Kudla, On the local theta-correspondence, Invent.
-Math. 83 (1986).
+representation, Amer. J. Math. 104 (1982) 469–515, §6 I, pp. 500–501, there for the pair
+(GL_r, GL_n) and the whole Hecke algebras (normalisations not compared with those here);
+S. Kudla, On the local theta-correspondence, Invent. Math. 83 (1986).
 -/
 
 @[expose] public section
@@ -66,6 +68,11 @@ uniformiser at w. -/
 noncomputable def New.AutChar.frobValue {E : Type} [Field E] [CMType E] [WeilData E] (a : AutChar E)
     (n : Type*) [Fintype n] (w : FinPlace E) : ℂ :=
   (a.spaceChar (Fintype.card n)).atUniformizer w * √w.q ^ Fintype.card n
+
+/-- The Frobenius value is nonzero at every finite place. -/
+@[simp] lemma New.AutChar.frobValue_ne_zero {E : Type} [Field E] [CMType E] [WeilData E]
+    (a : AutChar E) (n : Type*) [Fintype n] (w : FinPlace E) : a.frobValue n w ≠ 0 := by
+  simp [frobValue, HeckeChar.atUniformizer, w.ne_bot]
 
 /-!
 ## Transfer of Hecke polynomials through the Weil representation
@@ -94,7 +101,8 @@ variable {E n m W Z : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] [Fi
 
 /-! ### Hecke polynomials as sums over subspaces of the residue space -/
 
-lemma FinPlace.coe_q_eq_sq_sqrt : (w.q : ℂ) = √w.q ^ 2 := mod_cast by simp
+lemma FinPlace.coe_q_eq_sq_sqrt {E : Type} [Field E] [NumberField E] {w : FinPlace E} :
+    (w.q : ℂ) = √w.q ^ 2 := mod_cast by simp
 
 /-- A Hecke character unramified at w takes at x ∈ E_w^× the value χ(ϖ_w)^(ord_w x). -/
 lemma CharUnramifiedAt.apply_locFullIdele {χ : HeckeChar E} (h : CharUnramifiedAt (finPart χ) w)
@@ -105,10 +113,11 @@ lemma CharUnramifiedAt.apply_locFullIdele {χ : HeckeChar E} (h : CharUnramified
   simpa [HeckeChar.atUniformizer, HeckeChar.finPart, locFullIdele, h_locIdele]
     using congrArg Units.val (h.apply_locIdele_eq_zpow x)
 
-omit [DecidableEq n] in
 /-- If the `i`-th term is the sum of `y U` over the subspaces `U` of 𝔽_w^n of dimension `i`, then
 the sum `New.heckePolyEval` is the sum of `heckePolyCoeff X U • y U` over all subspaces. -/
-lemma heckePolyEval_sum_finrank_eq (y : Submodule (ResField w) (n → ResField w) → W) (X : ℂ) :
+lemma heckePolyEval_sum_finrank_eq {E n W : Type} [Field E] [NumberField E] [Fintype n]
+    {w : FinPlace E} [AddCommGroup W] [Module ℂ W]
+    (y : Submodule (ResField w) (n → ResField w) → W) (X : ℂ) :
     heckePolyEval n w (fun i : ℕ ↦ ∑ U ∈ {U : Submodule (ResField w) (n → ResField w) |
         Module.finrank (ResField w) U = i}, y U) X =
       ∑ U : Submodule (ResField w) (n → ResField w), heckePolyCoeff X U • y U := by
@@ -142,11 +151,21 @@ lemma heckePolyOp_eq_sum (hw : w.IsSplit) {v : W} (hv : v ∈ sphericalAt π w) 
         π (ofSplitPlace hw (basicCosetRep U)⁻¹) v :=
     (heckeSplit_star hw i hv).trans (heckeFun_basicDoubleCoset_inv hv_level)
   simp only [← heckePolyEval_sum_finrank_eq]
-  simp [heckePolyOp, heckePolyEval, h_at, h_at_star]
+  simp [heckePolyOp_apply, heckePolyEval, h_at, h_at_star]
 
+/-- The value `χ.atUniformizer w` of a Hecke character at a uniformiser of `w` has norm `1`. -/
 @[simp]
 lemma HeckeChar.norm_atUniformizer (χ : HeckeChar E) (w : FinPlace E) : ‖χ.atUniformizer w‖ = 1 :=
   Circle.norm_coe _
+
+/-- If the base change of `a` is unramified at a split place `w` and `g` is supported there,
+its determinant character value is `a.baseChange.atUniformizer w` raised to
+`-(v (g.atPlace w).det.val).log`. -/
+lemma CharUnramifiedAt.detFin_of_supportedAt (ha : CharUnramifiedAt a.baseChange.finPart w)
+    (hw : w.IsSplit) {g : Gf E n} (hg : g ∈ Gf.supportedOn n {w}) (s : n → ℤˣ) :
+    (a.val (detFin s g) : ℂ) = a.baseChange.atUniformizer w ^ (-(v (g.atPlace w).det.val).log) := by
+  rw [detFin_of_mem_supportedOn (by simpa using hw) hg, detOn_singleton,
+    ← AutChar.baseChange_apply_coe_toFun, ha.apply_locFullIdele]
 
 /-- If the base change of a is unramified at the split place w, then a ∘ det is trivial on K_w. -/
 lemma CharUnramifiedAt.det_maxCompactAt_eq_one (ha : CharUnramifiedAt a.baseChange.finPart w)
@@ -154,13 +173,9 @@ lemma CharUnramifiedAt.det_maxCompactAt_eq_one (ha : CharUnramifiedAt a.baseChan
     a.val (detFin s g) = 1 := by
   obtain ⟨hg_Kf, hg_supp⟩ : g ∈ stdLevel E n ∧ g ∈ Gf.supportedOn n {w} := Subgroup.mem_inf.mp hg
   ext
-  rw [detFin_of_mem_supportedOn, detOn_eq_prod, prod_singleton,
-    ← AutChar.baseChange_apply_coe_toFun,
-    ha.apply_locFullIdele]
-  · -- The determinant of `g` at `w` is a unit, as `g` lies in `stdLevel`.
-    simp [mem_intGL_iff_det.mp (mem_stdLevel_iff.mp hg_Kf w)]
-  · simp [hw]
-  · simpa using hg_supp
+  rw [ha.detFin_of_supportedAt hw hg_supp]
+  -- The determinant of `g` at `w` is a unit, as `g` lies in `stdLevel`.
+  simp [mem_intGL_iff_det.mp (mem_stdLevel_iff.mp hg_Kf w)]
 
 private lemma heckePolyCoeff_mul_pow {ι K : Type*} [Field K] (X c : ℂ) (U : Submodule K (ι → K)) :
     heckePolyCoeff X U * c ^ Module.finrank K U = heckePolyCoeff (X * c) U := by
@@ -182,7 +197,8 @@ columns indexed by `ι₂`, `c : ℂ`, and `γ_U = basicCosetRep U`. The sum ove
 `𝔽_w^ι₂` of `heckePolyCoeff X U * c ^ dim U` times the indicator that `y γ_U⁻¹` is integral is
 `qPochhammer q (card ι₂ - r) (X * c)` times the indicator that `y` is integral, where `r` is the
 rank of `y` modulo `w`. -/
-private lemma sum_heckePolyCoeff_mul_ite_integral_eq {ι₁ ι₂ : Type} [Fintype ι₂] [DecidableEq ι₂]
+private lemma sum_heckePolyCoeff_mul_ite_integral_eq {E : Type} [Field E] [NumberField E]
+    {w : FinPlace E} {ι₁ ι₂ : Type} [Fintype ι₂] [DecidableEq ι₂]
     (X c : ℂ) (y : Matrix ι₁ ι₂ (LocField w)) :
     ∑ U : Submodule (ResField w) (ι₂ → ResField w),
         heckePolyCoeff X U * (c ^ Module.finrank (ResField w) U *
@@ -198,16 +214,14 @@ private lemma sum_heckePolyCoeff_mul_ite_integral_eq {ι₁ ι₂ : Type} [Finty
       heckePolyCoeff (X * c) U =
         qPochhammer w.q (card ι₂ - (y.map residueOrZero).rank) (X * c) := by
     rw [q_binomial_submodule, card_ResField, ← finrank_ker_mulVecLin]
-  conv_rhs => rw [← mul_boole]
+  rw [← h_binom, sum_filter, ite_sum_zero]
   simp only [h_integral, ← mul_assoc, heckePolyCoeff_mul_pow]
-  by_cases hy : ∀ (i : ι₁) (j : ι₂), v (y i j) ≤ 1
-  · simp only [← h_binom, sum_filter, ite_eq_left hy, and_iff_right hy, mul_one, mul_boole]
-  · simp [hy]
+  simp only [mul_boole, ← ite_and]
 
-omit [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m] in
 /-- An adelic matrix lies in the box of vectors integral at w if and only if its component at w has
 integral entries. -/
-lemma matrixToVec_mem_integralBox_singleton (y : Matrix m n (𝔸f E)) :
+lemma matrixToVec_mem_integralBox_singleton {E n m : Type} [Field E] [NumberField E]
+    {w : FinPlace E} (y : Matrix m n (𝔸f E)) :
     matrixToVec y ∈ integralBox (m × n) {w} ↔ ∀ (i : m) (j : n), v (y.map (evalAt w) i j) ≤ 1 := by
   simp [mem_integralBox, idem_mul_mem_Ô, matrixToVec, evalAt_apply]
 
@@ -262,7 +276,7 @@ lemma pairWeil_ofSplitPlace (a b : AutChar E) (hw : w.IsSplit) (hf : (S.hom T).p
   -- Write `f` as `schrodingerOp {w} Ψ f` with `Ψ` the indicator of the matrices integral at `w`;
   -- `pairWeil_schrodingerOp_of_mem_supportedOn` moves `Ψ` with local determinant scalars.
   nth_rw 1 [← hf]
-  simp (disch := simp [hw]) only [← schrodingerOp_boxIndicator, ← coe_singleton, detOn_eq_prod,
+  simp (disch := simp [hw]) only [← schrodingerOp_boxIndicator, detOn_singleton,
     pairWeil_schrodingerOp_of_mem_supportedOn, smul_schrodingerOp]
   congr 2 with x
   simp only [← h_integral]
@@ -378,13 +392,40 @@ noncomputable def pairWeilTarget (S : Space E n s) (T : Space E m t) (a b : AutC
   ContinuousLinearMap.toLinearMapRingHom.toMonoidHom.comp <| (pairWeil S T a b).comp <|
     (MonoidHom.inr (G E s) (G E t)).comp (MonoidHom.inr (GInf E t) (Gf E m))
 
+/-- The action `pairWeilSource S T a b g f` evaluates `pairWeil S T a b` at `((1, g), 1, 1)`. -/
 lemma pairWeilSource_apply (g : Gf E n) :
     pairWeilSource S T a b g f = pairWeil S T a b ((1, g), 1, 1) f :=
   rfl
 
+/-- The action `pairWeilTarget S T a b h f` evaluates `pairWeil S T a b` at `((1, 1), 1, h)`. -/
 lemma pairWeilTarget_apply (h : Gf E m) :
     pairWeilTarget S T a b h f = pairWeil S T a b ((1, 1), 1, h) f :=
   rfl
+
+omit [WeilData E] in
+/-- Evaluating the Hecke polynomial at `w̄` for `π.linHom 1` on a spherical linear map `L` at a
+`w`-spherical vector `v` moves the Hecke polynomial onto `v` at `w`. -/
+private lemma heckePolyOp_linHom_left_apply {n' : Type} [Fintype n'] [DecidableEq n']
+    {π : Representation ℂ (Gf E n') W} {L : W →ₗ[ℂ] Z} {v : W} (hw : w.IsSplit)
+    (hv : v ∈ sphericalAt π w) (hL : L ∈ sphericalAt (π.linHom 1) w) (X : ℂ) :
+    heckePolyOp (π.linHom 1) hw.star X L v = L (heckePolyOp π hw X v) :=
+  (heckePolyOp_adjoint hw .applyₗ hv hL (by simp) X).symm
+
+omit [WeilData E] in
+/-- Evaluating the Hecke polynomial at `w` for `Representation.linHom 1 ρ` on a linear map `L` at
+a vector `v` commutes with evaluation at `v`. -/
+private lemma heckePolyOp_linHom_right_apply {m' : Type} [Fintype m'] [DecidableEq m']
+    {ρ : Representation ℂ (Gf E m') Z} (L : W →ₗ[ℂ] Z) (v : W) (hw : w.IsSplit) (X : ℂ) :
+    heckePolyOp (Representation.linHom 1 ρ) hw X L v = heckePolyOp ρ hw X (L v) :=
+  map_heckePolyOp (.applyₗ v) X (by simp)
+
+section HeckeTransfer
+
+variable (hk : card m = card n + k) (ha : CharUnramifiedAt a.baseChange.finPart w)
+  (hb : CharUnramifiedAt b.baseChange.finPart w) (hw : w.IsSplit)
+  (hf : (S.hom T).projOn {w} f = f)
+
+include hk ha hb hw hf
 
 /-- Let S and T be hermitian spaces of ranks n and m = n + k, and let a, b be automorphic characters
 whose base changes are unramified at the split place w of norm q. Let f in 𝒮(Hom(S, T)) be fixed by
@@ -394,9 +435,7 @@ b(det g)⁻¹ ω(x ↦ hxg⁻¹), restricted to the finite unitary groups of T (
 Hecke polynomial `New.heckePolyOp`, ∑_i (−X)^i q^(i choose 2) T_i, at w (for T) and at w̄ (for S).
 Here α = `a.frobValue n w` and β = `b.frobValue m w`, where `c.frobValue N w` = χ(ϖ_w) q^{N/2} with
 χ(x) = c(x/x̄) υ(x)^{−N}. -/
-lemma heckePolyOp_pairWeilTarget (hk : card m = card n + k)
-    (ha : CharUnramifiedAt a.baseChange.finPart w) (hb : CharUnramifiedAt b.baseChange.finPart w)
-    (hw : w.IsSplit) (hf : (S.hom T).projOn {w} f = f) :
+lemma heckePolyOp_pairWeilTarget :
     f ∈ sphericalAt (pairWeilSource S T a b) w ∧
     f ∈ sphericalAt (pairWeilTarget S T a b) w ∧
     ∀ X : ℂ,
@@ -427,9 +466,8 @@ lemma heckePolyOp_pairWeilTarget (hk : card m = card n + k)
       qPochhammer w.q (card m - x.rank) X =
         qPochhammer w.q k X * qPochhammer w.q (card n - x.rank) (w.q ^ k * X) := by
     rw [hk, add_comm (card n), Nat.add_sub_assoc x.rank_le_card_width, qPochhammer_add]
-  have hα_ne : a.frobValue n w ≠ 0 := by simp [frobValue, atUniformizer, w.ne_bot]
-  have hβ_ne : b.frobValue m w ≠ 0 := by simp [frobValue, atUniformizer, w.ne_bot]
-  rw [hT, hS, div_mul_cancel₀ X hα_ne, div_mul_cancel₀ (w.q ^ k * X) hβ_ne, smul_schrodingerOp]
+  rw [hT, hS, div_mul_cancel₀ X (a.frobValue_ne_zero n w),
+    div_mul_cancel₀ (w.q ^ k * X) (b.frobValue_ne_zero m w), smul_schrodingerOp]
   congr! 2
   ext x
   simp only [residueDatum, h_split, Pi.smul_apply, smul_eq_mul, mul_ite, mul_zero]
@@ -441,9 +479,7 @@ m = n + k, let a and b be unramified at w, and let f be a vacuum at w. Let Λ be
 Λ(ω(g,h)f) = π(g)ρ(h)Λf for all finite adelic g, h. Then Λf is K_w-fixed for π and ρ, and
 P_w^ρ(X)Λf = ∏_{l<k}(1 − q^l αX)·P_{w̄}^π(q^k αβ⁻¹X)Λf, where P is the Hecke polynomial
 `New.heckePolyOp`, q the norm of w, α = `a.frobValue n w` and β = `b.frobValue m w`. -/
-lemma hecke_transfer_of_equivariant (hk : card m = card n + k)
-    (ha : CharUnramifiedAt a.baseChange.finPart w) (hb : CharUnramifiedAt b.baseChange.finPart w)
-    (hw : w.IsSplit) (hf : (S.hom T).projOn {w} f = f) (Λ : 𝒮 (S.hom T) →ₗ[ℂ] W)
+lemma hecke_transfer_of_equivariant (Λ : 𝒮 (S.hom T) →ₗ[ℂ] W)
     (π : Representation ℂ (Gf E n) W) (ρ : Representation ℂ (Gf E m) W)
     (hΛ : ∀ (g : Gf E n) (h : Gf E m), Λ (pairWeil S T a b ((1, g), 1, h) f) = π g (ρ h (Λ f))) :
     Λ f ∈ sphericalAt π w ∧
@@ -461,14 +497,10 @@ lemma hecke_transfer_of_equivariant (hk : card m = card n + k)
   have π_sph : Λ f ∈ sphericalAt π w := fun κ ↦ by rw [hπ, source_sph κ, map_smul]
   have ρ_sph : Λ f ∈ sphericalAt ρ w := fun κ ↦ by rw [hρ, target_sph κ, map_smul]
   refine ⟨π_sph, ρ_sph, fun X ↦ ?_⟩
-  have hT (Y : ℂ) :
-      heckePolyOp ρ hw Y (Λ f) = Λ (heckePolyOp (pairWeilTarget S T a b) hw Y f) := by
-    simp only [heckePolyOp_eq_sum hw ρ_sph, heckePolyOp_eq_sum hw target_sph, hρ, map_sum, map_smul]
-  have hS (Y : ℂ) :
-      heckePolyOp π hw.star Y (Λ f) = Λ (heckePolyOp (pairWeilSource S T a b) hw.star Y f) := by
-    simp only [heckePolyOp_eq_sum hw π_sph, heckePolyOp_eq_sum hw source_sph, hπ, map_sum, map_smul]
-  have hα_ne : a.frobValue n w ≠ 0 := by simp [frobValue, atUniformizer, w.ne_bot]
-  rw [hT, hS, ← map_smul, div_mul_eq_mul_div, mul_assoc, ← h_vacuum, mul_div_cancel_left₀ X hα_ne]
+  simpa only [map_smul, map_heckePolyOp Λ _ (fun g _ ↦ (hρ g).symm),
+    map_heckePolyOp Λ _ (fun g _ ↦ (hπ g).symm), RingHom.id_apply,
+    mul_div_cancel_left₀ _ (a.frobValue_ne_zero n w), div_mul_eq_mul_div, mul_assoc] using
+    congrArg Λ (h_vacuum (a.frobValue n w * X))
 
 /-- Hecke transfer through a pairing. Let w be split of norm q, S of rank n, T of rank m = n + k, a,
 b unramified at w, and f a vacuum at w. Let B be bilinear on M × W, where M is a space of data that
@@ -476,11 +508,8 @@ contains f, and suppose that for finite g, h the translate ω(g,h)f lies in M an
 ρ(h)B(f,v) = B(ω(g,h)f, π(g)v). If v is K_w-fixed, then B(f,v) is K_w-fixed and
 P_w^ρ(X) B(f,v) = ∏_{l<k}(1 − q^l αX) · B(f, P_w^π(q^k αβ⁻¹X) v), where P is the Hecke polynomial
 `New.heckePolyOp`, α = `a.frobValue n w` and β = `b.frobValue m w` (`New.AutChar.frobValue`). -/
-lemma hecke_transfer_of_pairing (hk : card m = card n + k)
-    (ha : CharUnramifiedAt a.baseChange.finPart w) (hb : CharUnramifiedAt b.baseChange.finPart w)
-    (hw : w.IsSplit) (hf : (S.hom T).projOn {w} f = f)
-    {ρ : Representation ℂ (Gf E m) Z} {M : Submodule ℂ (𝒮 (S.hom T))} (B : M →ₗ[ℂ] W →ₗ[ℂ] Z)
-    (hfM : f ∈ M)
+lemma hecke_transfer_of_pairing {ρ : Representation ℂ (Gf E m) Z}
+    {M : Submodule ℂ (𝒮 (S.hom T))} (B : M →ₗ[ℂ] W →ₗ[ℂ] Z) (hfM : f ∈ M)
     (hB : ∀ (g : Gf E n) (h : Gf E m) (v : W), ∃ Ψ : M,
       Ψ.val = pairWeil S T a b ((1, g), 1, h) f ∧ ρ h (B ⟨f, hfM⟩ v) = B Ψ (π g v))
     {v : W} (hv : v ∈ sphericalAt π w) :
@@ -510,17 +539,31 @@ lemma hecke_transfer_of_pairing (hk : card m = card n + k)
               (B f) :=
     hecke_transfer_of_equivariant hk ha hb hw hf B (π.linHom 1) (Representation.linHom 1 ρ) h_equiv
   refine ⟨fun g ↦ LinearMap.congr_fun (ρ_sph g) v, fun X ↦ ?_⟩
-  -- The adjoint of the Hecke polynomial of `π` at `w̄` is the one at `w`.
-  have h_adjoint (Y : ℂ) :
-      heckePolyOp (π.linHom 1) hw.star Y (B f) v = B f (heckePolyOp π hw Y v) :=
-    (heckePolyOp_adjoint hw .applyₗ hv π_sph (by simp) Y).symm
-  -- Evaluation at `v` commutes with the Hecke polynomial of `ρ`, which acts on the values only.
+  -- Evaluation at `v` commutes with the Hecke polynomial of `ρ`, and moves that of `π` from `w̄`
+  -- on `B f` to `w` on `v`.
   calc heckePolyOp ρ hw X (B f v)
       = heckePolyOp (Representation.linHom 1 ρ) hw X (B f) v :=
-        (map_heckePolyOp (LinearMap.applyₗ v) X (by simp)).symm
+        (heckePolyOp_linHom_right_apply (B f) v hw X).symm
     _ = qPochhammer w.q k (a.frobValue n w * X) •
           B f (heckePolyOp π hw (w.q ^ k * a.frobValue n w / b.frobValue m w * X) v) := by
-      rw [h_hecke, LinearMap.smul_apply, h_adjoint]
+      rw [h_hecke, LinearMap.smul_apply, heckePolyOp_linHom_left_apply hw hv π_sph]
+
+end HeckeTransfer
+
+/-- The bilinear lift operator `(pairThetaKer S T a b).swap.liftBilin` from data to maps on rapid
+functions of `T` is equivariant for `pairWeil S T a b` against the `linHom` actions of
+`finRightRep E s` on values and `T.rapidFunctions.toRepresentation` on arguments. -/
+private lemma liftBilin_swap_equivariant (f : 𝒮 (S.hom T)) (g : Gf E n) (h : Gf E m) :
+    (pairThetaKer S T a b).swap.liftBilin (pairWeil S T a b ((1, g), 1, h) f) =
+      Representation.linHom 1 (finRightRep E s) g
+        (T.rapidFunctions.toRepresentation.linHom 1 h
+          ((pairThetaKer S T a b).swap.liftBilin f)) := by
+  ext ⟨v, hv_aut, hv_rapid⟩ x
+  change lift (pairThetaKer S T a b).swap ((pairThetaKer S T a b).swap.ω ((1, h), (1, g)) f) v x =
+    lift (pairThetaKer S T a b).swap f (fun u : G E t ↦ v (u * (1, h⁻¹))) (x * (1, g))
+  rw [(pairThetaKer S T a b).swap.lift_equivariant (hv_aut.comp_mul_right (1, h⁻¹)) f (1, h) (1, g)
+    x]
+  simp [mul_assoc, Prod.mk_one_one]
 
 /-- Hecke transfer through the transposed theta lift, which sends functions on the group of T to
 functions on the group of S. Let w be split of norm q, S of rank n, T of rank m = n + k, and a, b
@@ -549,18 +592,9 @@ lemma lift_swap_heckePolyOp (hk : card m = card n + k) (hw : w.IsSplit)
   let ρ : Representation ℂ (Gf E m) T.rapidFunctions.toSubmodule :=
     T.rapidFunctions.toRepresentation
   lift y to T.rapidFunctions.toSubmodule using hy_rapid
-  -- The map `Θ.liftBilin` that sends a datum to the operator `y ↦ lift Θ f y` is equivariant.
-  have h_equiv (g : Gf E n) (h : Gf E m) :
-      Θ.liftBilin (pairWeil S T a b ((1, g), 1, h) f) =
-        Representation.linHom 1 (finRightRep E s) g (ρ.linHom 1 h (Θ.liftBilin f)) := by
-    ext ⟨v, hv_aut, hv_rapid⟩ x
-    change lift Θ (Θ.ω ((1, h), (1, g)) f) v x =
-      lift Θ f (fun u : G E t ↦ v (u * (1, h⁻¹))) (x * (1, g))
-    rw [Θ.lift_equivariant (hv_aut.comp_mul_right (1, h⁻¹)) f (1, h) (1, g) x]
-    simp [mul_assoc, Prod.mk_one_one]
   obtain ⟨h_source, h_target, h_transfer⟩ :=
     hecke_transfer_of_equivariant hk ha hb hw.star hf Θ.liftBilin
-      (Representation.linHom 1 (finRightRep E s)) (ρ.linHom 1) h_equiv
+      (Representation.linHom 1 (finRightRep E s)) (ρ.linHom 1) (liftBilin_swap_equivariant f)
   rw [sphericalAt, maxCompactAt, Gf.supportedOn_star] at h_source h_target
   have h_sph : Θ.liftBilin f y ∈ sphericalAt (finRightRep E s) w :=
     fun κ ↦ LinearMap.congr_fun (h_source κ) y
@@ -569,23 +603,16 @@ lemma lift_swap_heckePolyOp (hk : card m = card n + k) (hw : w.IsSplit)
   have hy_sph' : y ∈ sphericalAt ρ w := fun κ ↦ Subtype.ext (hy_sph κ)
   have h_coe : heckePolyOp (finRightRep E t) hw X y = ↑(heckePolyOp ρ hw X y) :=
     (map_heckePolyOp (Submodule.subtype _) X fun _ _ ↦ rfl).symm
-  -- Evaluation of an operator at a function is an invariant pairing.
-  have h_adjoint : Θ.liftBilin f (heckePolyOp ρ hw X y) =
-      heckePolyOp (ρ.linHom 1) hw.star X (Θ.liftBilin f) y :=
-    heckePolyOp_adjoint hw .applyₗ hy_sph' h_target (by simp) X
   have h_vacuum : heckePolyOp (ρ.linHom 1) hw.star X (Θ.liftBilin f) =
       qPochhammer w.q k (a.frobValue n (star w) * X) •
         heckePolyOp (Representation.linHom 1 (finRightRep E s)) hw X' (Θ.liftBilin f) := by
     simpa [X'] using h_transfer X
-  -- Evaluation at `y` commutes with the action of the group of `S` on the values.
-  have h_eval : heckePolyOp (Representation.linHom 1 (finRightRep E s)) hw X' (Θ.liftBilin f) y =
-      heckePolyOp (finRightRep E s) hw X' (Θ.liftBilin f y) :=
-    map_heckePolyOp (.applyₗ y) X' (by simp)
   rw [h_coe]
   change Θ.liftBilin f (heckePolyOp ρ hw X y) =
     qPochhammer w.q k (a.frobValue n (star w) * X) •
       heckePolyOp (finRightRep E s) hw X' (Θ.liftBilin f y)
-  rw [h_adjoint, h_vacuum, LinearMap.smul_apply, h_eval]
+  rw [← heckePolyOp_linHom_left_apply hw hy_sph' h_target X, h_vacuum, LinearMap.smul_apply,
+    heckePolyOp_linHom_right_apply]
 
 /-- Let S and T be hermitian spaces of ranks n and m = n + k, and let a, b be automorphic characters
 whose base changes are unramified at the split place w of norm q. Let f in 𝒮(Hom(S, T)) be fixed by
@@ -657,12 +684,8 @@ lemma SiegelWeil.hasHeckePolynomial_of_apply_eq_smul_det (hw : w.IsSplit) {s : n
         c ^ Module.finrank (ResField w) U := by
     -- The determinant of the representative has order `dim U` at `w`.
     obtain ⟨-, -, h_det⟩ := basicCosetRep_mem_basicDoubleCoset U
-    rw [detFin_of_mem_supportedOn, detOn_eq_prod, prod_singleton,
-      ← AutChar.baseChange_apply_coe_toFun,
-      hρ.apply_locFullIdele]
-    · simp [h_det, c]
-    · simp [hw]
-    · simp
+    rw [hρ.detFin_of_supportedAt hw (by simp)]
+    simp [h_det, c]
   refine ⟨h_sph, fun X ↦ ?_⟩
   have h_binom :
       ∑ U : Submodule (ResField w) (n → ResField w), heckePolyCoeff (c * X) U =
@@ -694,14 +717,8 @@ end Transfer
 lemma SiegelWeil.maximum_principle {G ι : Type*} [Fintype ι] {v : G → ℝ}
     (hv_bdd : BddAbove (Set.range v)) {l : ℝ} (a : ι → ℂ) (r : G → ι → G)
     (h_sum_lt : ∑ i : ι, ‖a i‖ < l) (h_le : ∀ g : G, l * v g ≤ ∑ i : ι, ‖a i‖ * v (r g i))
-    (g : G) : v g ≤ 0 := by
-  -- Taking the supremum over `g` gives `l * sup v ≤ (∑ i, ‖a i‖) * sup v`, so `sup v ≤ 0`.
-  have : Nonempty G := ⟨g⟩
-  have hl_nonneg : 0 ≤ l := le_trans (by positivity) h_sum_lt.le
-  have h_sup : l * ⨆ g, v g ≤ (∑ i, ‖a i‖) * ⨆ g, v g := by
-    rw [Real.mul_iSup_of_nonneg hl_nonneg]
-    refine ciSup_le fun g ↦ ?_
-    grw [h_le g, le_ciSup hv_bdd, ← sum_mul]
-  nlinarith [le_ciSup hv_bdd g]
+    (g : G) : v g ≤ 0 :=
+  TauCeti.nonpos_of_mul_le_sum (r := fun i g ↦ r g i) (fun i _ ↦ norm_nonneg (a i)) h_sum_lt
+    hv_bdd h_le g
 
 end New

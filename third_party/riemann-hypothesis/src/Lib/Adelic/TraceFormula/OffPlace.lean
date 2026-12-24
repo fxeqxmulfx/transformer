@@ -63,10 +63,17 @@ noncomputable def offPlace (hv : v.IsSplit) : Gf E n →* Gf E n :=
 lemma offPlace_apply (hv : v.IsSplit) (g : Gf E n) :
     offPlace hv g = g * (ofSplitPlace hv (g.atPlace v))⁻¹ := rfl
 
+/-- The component of `offPlace hv g` at the split place `v` is `1`. -/
 @[simp] lemma atPlace_offPlace (hv : v.IsSplit) (g : Gf E n) : (offPlace hv g).atPlace v = 1 := by
   simp [offPlace_apply]
 
 variable {K : Subgroup (Gf E n)} {J : Subgroup (GL n (LocField v))}
+
+section ConvIndicator
+
+variable {hK_open : IsOpen (K : Set (Gf E n))} {hK_compact : IsCompact (K : Set (Gf E n))}
+  {hK'_open : IsOpen (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
+  {hK'_compact : IsCompact (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
 
 open scoped Classical in
 /-- Let `v` be a split place, let `K` be a compact open subgroup of the adelic unitary group
@@ -77,12 +84,8 @@ the components of `a` at `v` and its conjugate and deepening the level to
 `K ⊓ J.comap (Gf.atPlace v)` gives the function of `a` of level `K`, cut off outside the points
 with component at `v` in `J`. Here `convIndicator` sends a group algebra element to its
 convolution with the characteristic function of the level. -/
-lemma convIndicator_mapDomain_offPlace {hK_open : IsOpen (K : Set (Gf E n))}
-    {hK_compact : IsCompact (K : Set (Gf E n))}
-    {hK'_open : IsOpen (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    {hK'_compact : IsCompact (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    (hv : v.IsSplit) (hK_max : maxCompactAt n v ≤ K) {a : ℂ[Gf E n]}
-    (ha : a ∈ spanOn ℂ {x : Gf E n | x.atPlace v ∈ localIntGL n v}) (g : Gf E n) :
+lemma convIndicator_mapDomain_offPlace (hv : v.IsSplit) (hK_max : maxCompactAt n v ≤ K)
+    {a : ℂ[Gf E n]} (ha : a ∈ spanOn ℂ {x : Gf E n | x.atPlace v ∈ localIntGL n v}) (g : Gf E n) :
     (convIndicator hK'_open hK'_compact (mapDomain (offPlace hv) a)).val g =
       if g.atPlace v ∈ J then (convIndicator hK_open hK_compact a).val g else 0 := by
   -- By linearity we may take `a` to be a single element `x` that is integral at `v`. Its part at
@@ -107,12 +110,8 @@ let `a` be a combination (`spanOn`) of elements that are integral at `v` (compon
 `a ⋆ 1_K` (`convIndicator`) is cuspidal at `w` (its sums of translates over the cosets of each
 unipotent radical at `w` vanish), then so is the function of level `K ⊓ J.comap (Gf.atPlace v)`
 of `a` with the components at `v` and its conjugate removed (`offPlace`). -/
-lemma IsCuspidalAt.convIndicator_offPlace {hK_open : IsOpen (K : Set (Gf E n))}
-    {hK_compact : IsCompact (K : Set (Gf E n))}
-    {hK'_open : IsOpen (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    {hK'_compact : IsCompact (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    {hw : w.IsSplit} (hv : v.IsSplit) (h_ne : v ≠ w) (h_star_ne : star v ≠ w)
-    (hK_max : maxCompactAt n v ≤ K) {a : ℂ[Gf E n]}
+lemma IsCuspidalAt.convIndicator_offPlace {hw : w.IsSplit} (hv : v.IsSplit) (h_ne : v ≠ w)
+    (h_star_ne : star v ≠ w) (hK_max : maxCompactAt n v ≤ K) {a : ℂ[Gf E n]}
     (ha : a ∈ spanOn ℂ {x : Gf E n | x.atPlace v ∈ localIntGL n v})
     (h_cusp : IsCuspidalAt hw (convIndicator hK_open hK_compact a)) :
     IsCuspidalAt hw (convIndicator hK'_open hK'_compact (mapDomain (offPlace hv) a)) := by
@@ -132,10 +131,7 @@ group `Gf E n`. Form the product of `u`, placed at `v` by `ofSplitPlace`, with `
 (`offPlace`) its components at `v` and its conjugate, and take the function (`convIndicator`) of
 level `K ⊓ J.comap (Gf.atPlace v)` of this product. Where it is not zero, the component at `v`
 lies in `S J`. -/
-lemma exists_atPlace_eq_of_convIndicator_ne_zero
-    {hK'_open : IsOpen (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    {hK'_compact : IsCompact (↑(K ⊓ J.comap (Gf.atPlace v)) : Set (Gf E n))}
-    (hv : v.IsSplit) {S : Set (GL n (LocField v))}
+lemma exists_atPlace_eq_of_convIndicator_ne_zero (hv : v.IsSplit) {S : Set (GL n (LocField v))}
     {u : ℂ[GL n (LocField v)]} (hu : u ∈ spanOn ℂ S) (b : ℂ[Gf E n]) {g : Gf E n}
     (hg : (convIndicator hK'_open hK'_compact
       (mapDomain (ofSplitPlace hv) u * mapDomain (offPlace hv) b)).val g ≠ 0) :
@@ -152,5 +148,7 @@ lemma exists_atPlace_eq_of_convIndicator_ne_zero
   | zero => simp
   | add u u' _ _ hu hu' => simp [mapDomain_add, add_mul, hu, hu']
   | smul c u _ hu => simp [mapDomain_smul, hu]
+
+end ConvIndicator
 
 end New

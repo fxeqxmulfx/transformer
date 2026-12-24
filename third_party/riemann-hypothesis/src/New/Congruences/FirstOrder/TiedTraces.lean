@@ -97,7 +97,7 @@ residue field, to the base the residue of that unit. -/
 lemma nonempty_localChoice (Q : TaylorWilesPlaces E J m) (j : J) : Nonempty (Q.LocalChoice j) := by
   obtain ⟨z, z_tame⟩ : ∃ z : (LocField (Q.place j))ˣ, (Q.frobData j).isPlaceOver.IsTameUnit z :=
     (Q.frobData j).isPlaceOver.exists_isTameUnit
-  obtain ⟨hz, art_z, gen_z, -⟩ := z_tame
+  obtain ⟨hz, art_z, gen_z⟩ := z_tame
   obtain ⟨ϖ, -, art_ϖ⟩ := (Q.frobData j).isPlaceOver.exists_localArtin_eq
     (Q.frobData j).isFrob_inv 1
   obtain ⟨ind, h_ind⟩ : ∃ ind : (ResField (Q.place j))ˣ →* Multiplicative (ZMod m),
@@ -137,6 +137,7 @@ noncomputable def diamond : GL (Fin N) (ResField (Q.place j)) :=
 lemma transfer_indLine : (P.indLine (N := N)).transfer = P.indDet :=
   transfer_comp_firstEntry P.ind
 
+/-- The character `P.indDet` sends `P.diamond` to `.ofAdd 1`. -/
 lemma indDet_diamond : P.indDet (P.diamond (N := N)) = .ofAdd 1 := by
   rw [MonoidHom.comp_apply, show Matrix.GeneralLinearGroup.det (P.diamond (N := N)) =
     residueUnit P.tameUnit.val from Units.ext (by simp [diamond, ← Units.coe_prod]), P.ind_tameUnit]
@@ -167,43 +168,45 @@ noncomputable def lineRep (j : J) :
     residueLineStabilizer (ResField (Q.place j)) (card n) →* D.integralEnd Q.place :=
   (D.placeRep Q j).comp (residueLineStabilizer (ResField (Q.place j)) (card n)).subtype
 
-omit [Nonempty n] in
+omit [Nonempty n] [DecidableEq J] in
 /-- If the auxiliary places `w j = Q.place j` are off the base level, the Hecke algebra commutes
 with `D.residueRep Q`, the action of `∏ GL_n(𝔽_{w j})` on the forms of principal level. -/
 lemma commute_heckeAction_residueRep (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (s : D.heckeAlgebra Q.place)
       (g : ∀ j : J, GL (Fin (card n)) (ResField (Q.place j))) :
     Commute (heckeAction s) (D.residueRep Q g) := by
+  let : DecidableEq J := Classical.decEq J
   -- The elements that commute with `s` form a submonoid that contains each factor.
   suffices g ∈ (Submonoid.centralizer {heckeAction s}).comap (D.residueRep Q) by
     simpa [Submonoid.mem_centralizer_iff, commute_iff_eq] using this
   refine Submonoid.pi_mem_of_mulSingle_mem g fun j ↦ ?_
   simpa [Submonoid.mem_centralizer_iff, commute_iff_eq] using
-    localOperators.commute_heckeAction (residueRep_mem_localOperators hQ (g j)) s
+    localOperators.commute_heckeAction (residueRep_mem_localOperators (hQ j) (g j)) s
 
 section Parahoric
 
 variable {Q}
 
 omit [Nonempty n] in
-/-- Let the auxiliary places be off the base level. An element `k` of the parahoric subgroup
-of the line in `GL_n(E_w)`, `w = Q.place j` (blocks of sizes `1` and `n - 1`), acts on forms of
+/-- Let `w = Q.place j` be off the base level. An element `k` of the parahoric subgroup
+of the line in `GL_n(E_w)` (blocks of sizes `1` and `n - 1`) acts on forms of
 principal level through its reduction, which stabilises the line. On the left, `localFormRep` is
 the action of `GL_n(E_w)` on all forms; on the right, `lineRep` is that of the stabiliser. -/
-lemma localFormRep_apply_eq_lineRep (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
-    {j : J} {k : GL (Fin (card n)) (LocField (Q.place j))}
+lemma localFormRep_apply_eq_lineRep
+    {j : J} (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+    {k : GL (Fin (card n)) (LocField (Q.place j))}
     (hk : k ∈ blockParahoric (min 1)) (y : D.formsOfLevel Q.place) :
     localFormRep V κ (Q.apart.star_ne j j) k y =
       (D.lineRep Q j ⟨reduceGL ⟨k, hk.1⟩, reduceGL_mem_residueLineStabilizer_iff.2 hk⟩).val y :=
   (residueRep_mulSingle hQ ⟨k, hk.1⟩ y).symm
 
-/-- Let the auxiliary places be off the base level. If the elements of the stabiliser
-of the line in `GL_n(𝔽_w)`, `w = Q.place j`, with first entry and determinant `1` fix a form `y` of
+/-- Let `w = Q.place j` be off the base level. If the elements of the stabiliser
+of the line in `GL_n(𝔽_w)` with first entry and determinant `1` fix a form `y` of
 weight `κ`, then the pro-unipotent Iwahori subgroup `proIwahori` of `GL_n(E_w)` fixes it: `y` lies
 in the space `levelSpace` of its fixed vectors for the action `localFormRep` of `GL_n(E_w)` on
 forms. -/
-lemma mem_levelSpace_proIwahori (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
-    {j : J} {y : D.formsOfLevel Q.place}
+lemma mem_levelSpace_proIwahori
+    {j : J} (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j)) {y : D.formsOfLevel Q.place}
     (hy : ∀ k : residueLineStabilizer (ResField (Q.place j)) (card n),
       firstEntry k = 1 → Matrix.GeneralLinearGroup.det k.val = 1 →
       (D.lineRep Q j k).val y = y) :
@@ -217,13 +220,14 @@ lemma mem_levelSpace_proIwahori (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (
       (congrArg Subtype.val (hy _ (entry_one _) det_one))
   simpa using fixed
 
-/-- Assume the auxiliary places are off the base
-level, and let `P` be a local choice at `w = Q.place j`: it has a
+/-- Assume `w = Q.place j` is off the base
+level, and let `P` be a local choice at `w`: it has a
 logarithm `P.ind` modulo `ℓ ^ ν` on `𝔽_wˣ`, and `P.indLine g = P.ind g₁₁`. A form `y` of weight `κ`
 on which the stabiliser of the line in `GL_n(𝔽_w)` acts by `ψ ∘ P.indLine` is fixed by `proIwahori`,
 and the parahoric subgroup of the line in `GL_n(E_w)` acts on it by `k ↦ ψ (P.ind k₁₁)`. -/
-lemma mem_parahoricEigenspace_line (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
-    {j : J} (P : Q.LocalChoice j) (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) {y : D.formsOfLevel Q.place}
+lemma mem_parahoricEigenspace_line
+    {j : J} (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j)) (P : Q.LocalChoice j)
+    (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) {y : D.formsOfLevel Q.place}
     (hy : ∀ k : residueLineStabilizer (ResField (Q.place j)) (card n),
       (D.lineRep Q j k).val y = ψ (P.indLine k).toAdd • y) :
     y.val ∈ parahoricEigenspace (localFormRep V κ (Q.apart.star_ne j j)) (min 1)
@@ -237,13 +241,14 @@ lemma mem_parahoricEigenspace_line (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![
   rw [localFormRep_apply_eq_lineRep hQ hk, hy, MonoidHom.comp_apply, entry]
   simp
 
-/-- Assume the auxiliary places are off the base
-level, and let `P` be a local choice at `w = Q.place j`: it has a
+/-- Assume `w = Q.place j` is off the base
+level, and let `P` be a local choice at `w`: it has a
 logarithm `P.ind` modulo `ℓ ^ ν` on `𝔽_wˣ`, and `P.indDet = P.ind ∘ det`. A form `y` of weight `κ`
 on which `GL_n(𝔽_w)` acts by `ψ ∘ P.indDet` is fixed by `proIwahori`, and the maximal compact
 subgroup of `GL_n(E_w)` (level function `0`) acts on it by `k ↦ ψ (P.ind (det k))`. -/
-lemma mem_parahoricEigenspace_det (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
-    {j : J} (P : Q.LocalChoice j) (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) {y : D.formsOfLevel Q.place}
+lemma mem_parahoricEigenspace_det
+    {j : J} (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j)) (P : Q.LocalChoice j)
+    (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) {y : D.formsOfLevel Q.place}
     (hy : ∀ k : GL (Fin (card n)) (ResField (Q.place j)),
       (D.placeRep Q j k).val y = ψ (P.indDet k).toAdd • y) :
     y.val ∈ parahoricEigenspace (localFormRep V κ (Q.apart.star_ne j j)) 0
@@ -324,18 +329,46 @@ lemma charpoly_coeff_mem_heckeAlgebra (hN : IsGalRepTwist N a) (g : Gal(Ω/E)) (
     isClosed_heckeAlgebra.mem_of_tendsto (tendsto_pi_nhds.2 h_lim)
       (Filter.mem_inf_of_left (eventually_mostFrobenii (D.eventually_isOffLevel (L := L)) h_good))
   intro w hw
-  let m : ℤ := if i ≤ card n then (-1) ^ (card n - i) * w.place.q ^ (card n - i).choose 2 else 0
-  have h_coeff (x : D.Eigensystem L) : ιℓ ((x.val.heckePolyAt w.place).coeff i) =
-      m * ιℓ (x.val.heckeEigenvalues w.place (card n - i)) := by
-    rw [coeff_heckePoly, map_mul, map_intCast]
+  obtain ⟨c, h_coeff⟩ : ∃ c : ℤ, ∀ x : D.Eigensystem L,
+      ιℓ ((x.val.heckePolyAt w.place).coeff i) =
+        c * ιℓ (x.val.heckeEigenvalues w.place (card n - i)) :=
+    ⟨_, fun x ↦ by simp only [Isotypic.heckePolyAt, coeff_heckePoly, map_mul, map_intCast]; rfl⟩
   simp only [h_coeff]
-  exact mul_mem (intCast_mem _ m) (heckeEigenvalues_mem_heckeAlgebra w hw (card n - i))
+  exact mul_mem (intCast_mem _ c) (heckeEigenvalues_mem_heckeAlgebra w hw (card n - i))
 
 variable (N) in
 /-- Two systems are congruent if the characteristic polynomials of their representations `N` agree
 modulo the maximal ideal at every element of the Galois group. -/
 def IsCongruent (x x' : Isotypic V κ) : Prop :=
   ∀ (g : Gal(Ω/E)) (i : ℕ), ‖(N x g).val.charpoly.coeff i - (N x' g).val.charpoly.coeff i‖ < 1
+
+omit [DecidableEq J] in
+/-- Let `N` send each system `x` to the twist of `x.galRep` by a character `a` with values in the
+ℓ-adic integers (`IsGalRepTwist N a`), and suppose that for every system `x` of level `L` of the
+base data `D` and every element `g` of the Galois group the coefficients of the characteristic
+polynomial of `N x g` have norm at most `1`. Let `π` be a system, and call a system `x`
+congruent to `π` (`IsCongruent N`) if the characteristic polynomials of `N x g` and `N π g` agree
+modulo the maximal ideal for every `g`. If `x'` is a system of level `L` that is not congruent to
+`π`, then there is an element `u` of the Hecke algebra `D.heckeAlgebra L` that vanishes at `x'`
+and has norm at least `1` at every system of level `L` congruent to `π`. -/
+private lemma exists_heckeAlgebra_eq_zero_and_one_le_norm (hN : IsGalRepTwist N a)
+    (h_int : ∀ (x : D.Eigensystem L) (g : Gal(Ω/E)) (i : ℕ), ‖(N x g).val.charpoly.coeff i‖ ≤ 1)
+    (π : Isotypic V κ) (x' : {x : D.Eigensystem L // ¬IsCongruent N x.val π}) :
+    ∃ u : D.heckeAlgebra L,
+      u.val x'.val = 0 ∧ ∀ x : D.Eigensystem L, IsCongruent N x.val π → 1 ≤ ‖u.val x‖ := by
+  obtain ⟨g, i, h_far⟩ : ∃ (g : Gal(Ω/E)) (i : ℕ),
+      1 ≤ ‖(N x'.val.val g).val.charpoly.coeff i - (N π g).val.charpoly.coeff i‖ := by
+    simpa [IsCongruent] using x'.property
+  let b : EllAdicIntegers := ⟨(N x'.val.val g).val.charpoly.coeff i, h_int x'.val g i⟩
+  let val : D.heckeAlgebra L :=
+    ⟨fun x ↦ (N x.val g).val.charpoly.coeff i, charpoly_coeff_mem_heckeAlgebra hN g i⟩
+  have h_apart (x : D.Eigensystem L) (hx : IsCongruent N x.val π) :
+      1 ≤ ‖(N x'.val.val g).val.charpoly.coeff i - (N x.val g).val.charpoly.coeff i‖ := by
+    by_contra! h_near
+    refine h_far.not_gt ?_
+    rw [← sub_add_sub_cancel _ ((N x.val g).val.charpoly.coeff i)]
+    exact (IsUltrametricDist.norm_add_le_max ..).trans_lt (max_lt h_near (hx g i))
+  exact ⟨algebraMap EllAdicIntegers (D.heckeAlgebra L) b - val, sub_self _, h_apart⟩
 
 open Finset in
 omit [DecidableEq J] in
@@ -355,20 +388,8 @@ lemma exists_indicator_isCongruent (hN : IsGalRepTwist N a)
   -- vanishes at all `x'` and has norm at least `1` at each congruent `x`. The indicator is
   -- `1 - ∏ (1 - sepProd / sepProd x)`.
   have separate (x' : {x : D.Eigensystem L // ¬IsCongruent N x.val π}) : ∃ u : D.heckeAlgebra L,
-      u.val x'.val = 0 ∧ ∀ x : D.Eigensystem L, IsCongruent N x.val π → 1 ≤ ‖u.val x‖ := by
-    obtain ⟨g, i, h_far⟩ : ∃ (g : Gal(Ω/E)) (i : ℕ),
-        1 ≤ ‖(N x'.val.val g).val.charpoly.coeff i - (N π g).val.charpoly.coeff i‖ := by
-      simpa [IsCongruent] using x'.property
-    let b : EllAdicIntegers := ⟨(N x'.val.val g).val.charpoly.coeff i, h_int x'.val g i⟩
-    let val : D.heckeAlgebra L :=
-      ⟨fun x ↦ (N x.val g).val.charpoly.coeff i, charpoly_coeff_mem_heckeAlgebra hN g i⟩
-    have h_apart (x : D.Eigensystem L) (hx : IsCongruent N x.val π) :
-        1 ≤ ‖(N x'.val.val g).val.charpoly.coeff i - (N x.val g).val.charpoly.coeff i‖ := by
-      by_contra! h_near
-      refine h_far.not_gt ?_
-      rw [← sub_add_sub_cancel _ ((N x.val g).val.charpoly.coeff i)]
-      exact (IsUltrametricDist.norm_add_le_max ..).trans_lt (max_lt h_near (hx g i))
-    exact ⟨algebraMap EllAdicIntegers (D.heckeAlgebra L) b - val, sub_self _, h_apart⟩
+      u.val x'.val = 0 ∧ ∀ x : D.Eigensystem L, IsCongruent N x.val π → 1 ≤ ‖u.val x‖ :=
+    exists_heckeAlgebra_eq_zero_and_one_le_norm hN h_int π x'
   choose u u_zero u_unit using separate
   let sepProd : D.heckeAlgebra L := ∏ x', u x'
   have h_zero (x : D.Eigensystem L) (hx : ¬IsCongruent N x.val π) : sepProd.val x = 0 := by
@@ -381,7 +402,7 @@ lemma exists_indicator_isCongruent (hN : IsGalRepTwist N a)
   let A : D.heckeAlgebra L := 1 - ∏ y : Cong, (1 - inv y • sepProd)
   have A_apply (x : D.Eigensystem L) :
       A.val x = 1 - ∏ y : Cong, (1 - (sepProd.val y.val)⁻¹ * sepProd.val x) := by
-    simp [A, inv]
+    simp [A]
     rfl
   refine ⟨A, fun x hx ↦ ?_, fun x hx ↦ by simp [A_apply, h_zero x hx]⟩
   rw [A_apply, prod_eq_zero (mem_univ (⟨x, hx⟩ : Cong))
@@ -430,6 +451,62 @@ noncomputable def tiedIdeal (hN : IsGalRepTwist N a) (H : J → EllAdicIntegers[
 
 /-! ### One place: the dictionary between Galois elements and operators on forms -/
 
+variable {Q} in
+omit [Nonempty n] [DecidableEq J] [V.IsStd] [WeilData E] in
+/-- For a finite group `Γ` acting via `ρ` and a character `χ : Γ → Multiplicative (ZMod (ℓ ^ ν))`,
+the linear map sending `F : ZMod (ℓ ^ ν) → ℂ` to
+`∑ γ, (F (χ γ - shift) - root * F (χ γ)) • ρ γ y`. -/
+private noncomputable def shiftedOrbitMap {Γ : Type*} [Group Γ] [Fintype Γ]
+    (ρ : Γ →* D.integralEnd Q.place) (χ : Γ →* Multiplicative (ZMod (ℓ ^ ν)))
+    (shift : ZMod (ℓ ^ ν)) (root : ℂ) (y : D.formsOfLevel Q.place) :
+    (ZMod (ℓ ^ ν) → ℂ) →ₗ[ℂ] D.formsOfLevel Q.place :=
+  ∑ γ : Γ, LinearMap.smulRight (.proj ((χ γ).toAdd - shift) - root • .proj (χ γ).toAdd :
+    (ZMod (ℓ ^ ν) → ℂ) →ₗ[ℂ] ℂ) ((ρ γ).val y)
+
+variable {Q} in
+omit [Nonempty n] [Fintype J] [DecidableEq J] [V.IsStd] [WeilData E] in
+/-- Pointwise evaluation of `shiftedOrbitMap`. -/
+private lemma shiftedOrbitMap_apply {Γ : Type*} [Group Γ] [Fintype Γ]
+    (ρ : Γ →* D.integralEnd Q.place) (χ : Γ →* Multiplicative (ZMod (ℓ ^ ν)))
+    (shift : ZMod (ℓ ^ ν)) (root : ℂ) (y : D.formsOfLevel Q.place) (F : ZMod (ℓ ^ ν) → ℂ) :
+    shiftedOrbitMap ρ χ shift root y F =
+      ∑ γ : Γ, (F ((χ γ).toAdd - shift) - root * F (χ γ).toAdd) • (ρ γ).val y := by
+  simp [shiftedOrbitMap]
+
+variable {Q} in
+omit [Nonempty n] [Fintype J] [DecidableEq J] [V.IsStd] [WeilData E] in
+/-- If `ρ γ` lies in `D.localOperators Q j` for every `γ` and `y` lies in the isotypic component
+`x`, then every value `shiftedOrbitMap ρ χ shift root y F` stays in `x`. -/
+private lemma shiftedOrbitMap_mem_isotypic {j : J} {Γ : Type*} [Group Γ] [Fintype Γ]
+    {ρ : Γ →* D.integralEnd Q.place} (χ : Γ →* Multiplicative (ZMod (ℓ ^ ν)))
+    (shift : ZMod (ℓ ^ ν)) (root : ℂ) {x : D.Eigensystem Q.place}
+    {y : D.formsOfLevel Q.place} (hρ : ∀ γ : Γ, ρ γ ∈ D.localOperators Q j)
+    (hy : (y : V.forms κ) ∈ (x : Isotypic V κ).val) (F : ZMod (ℓ ^ ν) → ℂ) :
+    (shiftedOrbitMap ρ χ shift root y F : V.forms κ) ∈ (x : Isotypic V κ).val := by
+  have hρ_mem (γ : Γ) : ((ρ γ).val y : V.forms κ) ∈ (x : Isotypic V κ).val := by
+    obtain ⟨⟨A, hA_local⟩, hA⟩ := hρ γ
+    simpa [hA] using Isotypic.map_mem hA_local hy
+  simp [shiftedOrbitMap_apply, sum_mem, smul_mem, hρ_mem]
+
+variable {Q} in
+omit [Nonempty n] [Fintype J] [DecidableEq J] [V.IsStd] [WeilData E] in
+/-- On an additive character `ψ` of `ZMod (ℓ ^ ν)`, `shiftedOrbitMap ρ χ shift root y ψ` is a
+`ψ⁻¹ ∘ χ`-eigenvector for `ρ`, and vanishes whenever `ψ⁻¹ shift = root`. -/
+private lemma shiftedOrbitMap_apply_addChar {Γ : Type*} [Group Γ] [Fintype Γ]
+    (ρ : Γ →* D.integralEnd Q.place) (χ : Γ →* Multiplicative (ZMod (ℓ ^ ν)))
+    (shift : ZMod (ℓ ^ ν)) (root : ℂ) (y : D.formsOfLevel Q.place)
+    (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) :
+    (∀ γ : Γ, (ρ γ).val (shiftedOrbitMap ρ χ shift root y ψ) =
+        ψ⁻¹ (χ γ).toAdd • shiftedOrbitMap ρ χ shift root y ψ) ∧
+      (ψ⁻¹ shift = root → shiftedOrbitMap ρ χ shift root y ψ = 0) := by
+  refine ⟨fun γ ↦ ?_, fun hψ ↦ ?_⟩
+  · -- Shifting the summation index by `γ`: `T ψ` is an eigenvector with character `ψ⁻¹ ∘ χ`.
+    rw [shiftedOrbitMap_apply, map_sum, Finset.smul_sum]
+    refine sum_equiv (.mulLeft γ) _ _ fun δ ↦ ?_
+    simp [← ψ.map_add_eq_mul, smul_smul, mul_left_comm, mul_sub, add_sub]
+  · -- The weights of `T ψ` carry the factor `ψ (-shift) - root`.
+    simp [← hψ, shiftedOrbitMap_apply, sub_eq_neg_add, ψ.map_add_eq_mul]
+
 omit [Nonempty n] [DecidableEq J] [V.IsStd] [WeilData E] in
 /-- Let a finite group `Γ` act through `ρ` by operators supported at the place `Q.place j`, let
 `W = ∑ γ, weight (χ γ) • ρ γ` and `BW = B ∘ W`, and let `r`, `s` lie in the Hecke algebra. Suppose
@@ -450,37 +527,22 @@ lemma weightedSum_mul_heckeAction_eq_of_eigen {j : J} {r s : D.heckeAlgebra Q.pl
       ιℓ.symm (r.val x) • (z : V.forms κ) = ιℓ.symm (s.val x) • B z)
     (h_weight : ∀ x : ZMod (ℓ ^ ν), f (x - shift) - root * f x = weight x) :
     weightedSum ρ χ weight * heckeAction r = BW * heckeAction s := by
-  -- Test on a form `y` of one system `x`. For F : Z/ℓ^ν → ℂ let T F be the sum of the terms
-  -- (F (χ γ - shift) - root F (χ γ)) • ρ γ y; T f is the weighted sum applied to `y`. The claim is
-  -- linear in F, so it may be checked on characters ψ, where T ψ is an eigenvector or zero.
+  -- Test on a form `y` of one system `x`. For `F : Z/ℓ^ν → ℂ` let `T F` be the sum of the terms
+  -- `(F (χ γ - shift) - root F (χ γ)) • ρ γ y`; `T f` is the weighted sum applied to `y`. The
+  -- claim is linear in `F`, so it may be checked on characters `ψ`, where `T ψ` is an eigenvector
+  -- or zero.
   refine Subtype.ext (formEnd_ext fun x y hy ↦ Subtype.ext ?_)
-  let T : (ZMod (ℓ ^ ν) → ℂ) →ₗ[ℂ] D.formsOfLevel Q.place :=
-    ∑ γ : Γ, LinearMap.smulRight (.proj ((χ γ).toAdd - shift) - root • .proj (χ γ).toAdd :
-      (ZMod (ℓ ^ ν) → ℂ) →ₗ[ℂ] ℂ) ((ρ γ).val y)
-  have hT (F : ZMod (ℓ ^ ν) → ℂ) :
-      T F = ∑ γ : Γ, (F ((χ γ).toAdd - shift) - root * F (χ γ).toAdd) • (ρ γ).val y := by simp [T]
-  have hT_mem (F : ZMod (ℓ ^ ν) → ℂ) : (T F : V.forms κ) ∈ (x : Isotypic V κ).val := by
-    have hρ_mem (γ : Γ) : ((ρ γ).val y : V.forms κ) ∈ (x : Isotypic V κ).val := by
-      obtain ⟨⟨A, hA_local⟩, hA⟩ := hρ γ
-      simpa [hA] using Isotypic.map_mem hA_local hy
-    simp [hT, sum_mem, smul_mem, hρ_mem]
-  -- Shifting the summation index by γ: T ψ is an eigenvector with character ψ⁻¹ ∘ χ.
-  have hT_eigen (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) (γ : Γ) :
-      (ρ γ).val (T ψ) = ψ⁻¹ (χ γ).toAdd • T ψ := by
-    rw [hT, map_sum, Finset.smul_sum]
-    refine sum_equiv (.mulLeft γ) _ _ fun δ ↦ ?_
-    simp [← ψ.map_add_eq_mul, smul_smul, mul_left_comm, mul_sub, add_sub]
-  -- The weights of T ψ carry the factor ψ (-shift) - root.
-  have hT_zero (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) (hψ : ψ⁻¹ shift = root) : T ψ = 0 := by
-    simp [← hψ, hT, sub_eq_neg_add, ψ.map_add_eq_mul]
-  -- The characters are a basis of the functions on Z/ℓ^ν.
+  let T := shiftedOrbitMap ρ χ shift root y
+  -- The characters are a basis of the functions on `Z/ℓ^ν`.
   have key : ιℓ.symm (r.1 x) • (formsOfLevel Q.place).subtype ∘ₗ T = ιℓ.symm (s.1 x) • B ∘ₗ T := by
     refine (AddChar.complexBasis _).ext fun ψ ↦ ?_
+    obtain ⟨hT_eigen, hT_zero⟩ := shiftedOrbitMap_apply_addChar ρ χ shift root y ψ
     by_cases h₀ : T ψ = 0
     · simp [h₀]
-    · simpa using h_eigen x ψ⁻¹ _ (hT_mem ψ) (hT_eigen ψ) (mt (hT_zero ψ) h₀)
+    · simpa using h_eigen x ψ⁻¹ _ (shiftedOrbitMap_mem_isotypic χ shift root hρ hy ψ)
+        hT_eigen (mt hT_zero h₀)
   have hT_f : T f = (weightedSum ρ χ weight).val y := by
-    simp [hT, weightedSum, h_weight, Int.cast_smul_eq_zsmul]
+    simp [T, shiftedOrbitMap_apply, weightedSum, h_weight, Int.cast_smul_eq_zsmul]
   -- Both Hecke operators act on `y` by scalars.
   have h_scalar (t : D.heckeAlgebra Q.place) : (heckeAction t).val y = ιℓ.symm (t.val x) • y :=
     Subtype.ext (diagOp_apply t.val x hy)
@@ -489,17 +551,17 @@ lemma weightedSum_mul_heckeAction_eq_of_eigen {j : J} {r s : D.heckeAlgebra Q.pl
 end Traces
 
 variable {Q} in
-/-- The tame generator `γ` at `w = Q.place j` acts as a diamond operator. Let the auxiliary places
-be off the base level, let `N x` be the twist of `x.galRep` by a character `a` trivial at the tame
+/-- The tame generator `γ` at `w = Q.place j` acts as a diamond operator. Let `w` be
+off the base level, let `N x` be the twist of `x.galRep` by a character `a` trivial at the tame
 generators, and let `P` be a local choice at `w`: a unit `P.tameUnit` of residue `z̄` and a
 logarithm `P.ind` modulo `ℓ ^ ν` on `𝔽_wˣ` with `P.ind z̄ = 1`; put `P.indDet = P.ind ∘ det` and
 `⟨γ⟩ = P.diamond = diag (z̄, 1, …, 1)`. On a form `y` of the system `x` on which `GL_n(𝔽_w)` acts by
 `ψ ∘ P.indDet`, we have `tr[(γ - 1) g p(φ)] = (⟨γ⟩ - 1) tr[g p(φ)]`, where `φ` is the Frobenius
 element and the traces are those of `N x`. -/
-lemma tameTrace_smul_eq_diamond_sub_one (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma tameTrace_smul_eq_diamond_sub_one {j : J} (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     {N : Isotypic V κ → GalRep ℓ E n} [V.IsStd] [WeilData E] {a : Gal(Ω/E) →* EllAdicIntegers}
     (hN : IsGalRepTwist N a) (ha : ∀ j : J, a (Q.frobData j).isPlaceOver.tameGenerator = 1)
-    {j : J} (P : Q.LocalChoice j) (p : EllAdicIntegers[X]) (g : Gal(Ω/E))
+    (P : Q.LocalChoice j) (p : EllAdicIntegers[X]) (g : Gal(Ω/E))
     {x : D.Eigensystem Q.place} (ψ : AddChar (ZMod (ℓ ^ ν)) ℂ) {y : D.formsOfLevel Q.place}
     (hx : (y : V.forms κ) ∈ (x : Isotypic V κ).val)
     (hy : ∀ k : GL (Fin (card n)) (ResField (Q.place j)),
@@ -511,7 +573,7 @@ lemma tameTrace_smul_eq_diamond_sub_one (hQ : ∀ j : J, D.IsOffLevel (ℓ := �
   · simp
   let θ : FrobeniusDatum E := Q.frobData j
   let γ : Gal(Ω/E) := θ.isPlaceOver.tameGenerator
-  obtain ⟨-, -, hℓ, -⟩ := hQ j
+  have hℓ : ↑ℓ ∉ (Q.place j).asIdeal := hQ.2.2.1
   -- The matrix of `γ` is semisimple with the only eigenvalue `ιℓ (ψ 1)`, so it is scalar.
   have eigen : y.val ∈ parahoricEigenspace (localFormRep V κ (Q.apart.star_ne j j)) 0
       fun k : GL (Fin (card n)) (LocField (Q.place j)) ↦
@@ -554,15 +616,15 @@ section OnePlace
 
 variable {Q} {j : J}
 
-/-- Dictionary for the Frobenius element `φ`. Let the auxiliary places be off the base level (`hQ`),
+/-- Dictionary for the Frobenius element `φ`. Let `w = Q.place j` be off the base level (`hQ`),
 let `N x` be the twist of `x.galRep` by `a` (`hN`), let `a` be `1` at the tame generators (`ha`),
-and let `P` be a local choice at `w = Q.place j`, with uniformiser `ϖ` and logarithm `P.ind` modulo
+and let `P` be a local choice at `w`, with uniformiser `ϖ` and logarithm `P.ind` modulo
 `ℓ ^ ν` on `𝔽_wˣ`; put `P.indLine g = P.ind g₁₁`. If the stabiliser of a line in `GL_n(𝔽_w)` acts on
 a form `y` of the system `x` through `ψ ∘ P.indLine`, where `ψ ((card n)!) ≠ 1`, then
 `tr[(γ - 1) g p(φ)] = p(Ũ) tr[(γ - 1) g]` on `y`. Here `γ` is the tame generator at `w`,
 `tr[(γ - 1) g p(φ)]` is `tameTrace`, and `p(Ũ)` is `aevalHecke`, for `Ũ = a(φ) U` with `U` the Hecke
 operator of `diag (ϖ, 1, …, 1)` for the pro-unipotent Iwahori subgroup. -/
-lemma tameTrace_smul_eq_aevalHecke (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma tameTrace_smul_eq_aevalHecke (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (hN : IsGalRepTwist N a) (ha : ∀ j : J, a (Q.frobData j).isPlaceOver.tameGenerator = 1)
     (P : Q.LocalChoice j) (p : EllAdicIntegers[X]) (g : Gal(Ω/E))
     {x : D.Eigensystem Q.place} {ψ : AddChar (ZMod (ℓ ^ ν)) ℂ} (hψ : ψ (card n)! ≠ 1)
@@ -572,7 +634,7 @@ lemma tameTrace_smul_eq_aevalHecke (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![
     ιℓ.symm ((tameTrace Q hN j p g).val x) • (y : V.forms κ) =
       ιℓ.symm ((tameTrace Q hN j 1 g).val x) • aevalHecke V κ P a p (y : V.forms κ) := by
   let θ : FrobeniusDatum E := Q.frobData j
-  obtain ⟨-, -, hℓ, -⟩ := hQ j
+  have hℓ : ↑ℓ ∉ (Q.place j).asIdeal := hQ.2.2.1
   have large_order : ψ (P.ind (residueUnit P.tameUnit)).toAdd ^ (card n)! ≠ 1 := by
     simp [P.ind_tameUnit, hψ, ← ψ.map_nsmul_eq_pow]
   let pTwist : EllAdicIntegers[X] := p.comp (C (a θ.frob) * X)
@@ -592,14 +654,14 @@ lemma tameTrace_smul_eq_aevalHecke (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![
   simpa [θ, pTwist, tameTrace, traceElement, hN_tame, hN.coe_apply x.val θ.frob, mul_add, add_mul,
     mul_assoc, aeval_comp, ← Algebra.smul_def] using frob.symm
 
-/-- The dictionary for the tame generator `γ` at `w = Q.place j` on weighted norms. Let the
-auxiliary places be off the base level (`hQ`), let `N x` be the twist of `x.galRep` by `a` (`hN`),
+/-- The dictionary for the tame generator `γ` at `w = Q.place j` on weighted norms. Let `w` be
+off the base level (`hQ`), let `N x` be the twist of `x.galRep` by `a` (`hN`),
 let `a` be `1` at the tame generators (`ha`), and let `P` be a local choice at `w`, whose
 logarithm `P.ind` on `𝔽_wˣ` gives `P.indDet = P.ind ∘ det` with values modulo `ℓ ^ ν`. If `L` is
 the norm over `GL_n(𝔽_w)` with weight `f ∘ P.indDet`, then
 `L tr[(γ - 1) g p(φ)] = (⟨γ⟩ - 1) L tr[g p(φ)]`, where `φ` is the Frobenius element at `w`,
 `⟨γ⟩ = P.diamond`, and the traces are `tameTrace` and `traceElement`. -/
-lemma weightedSum_indDet_mul_tameTrace (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma weightedSum_indDet_mul_tameTrace (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (hN : IsGalRepTwist N a) (ha : ∀ j : J, a (Q.frobData j).isPlaceOver.tameGenerator = 1)
     (P : Q.LocalChoice j) (p : EllAdicIntegers[X]) (g : Gal(Ω/E)) (f : ZMod (ℓ ^ ν) → ℤ) :
     weightedSum (D.placeRep Q j) P.indDet f * heckeAction (tameTrace Q hN j p g) =
@@ -622,14 +684,14 @@ lemma weightedSum_indDet_mul_tameTrace (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ
     (fun _ ↦ rfl) (f := fun s ↦ (f s : ℂ))
     (fun x ψ z hz hz_eigen _ ↦ dict x ψ z hz hz_eigen) (by simp)
 
-/-- Let the auxiliary places be off the base level (`hQ`), and let `N x` be the twist of `x.galRep`
-by `a`, which is `1` at the tame generators (`hN`, `ha`). The norm over `GL_n(𝔽_w)` at
-`w = Q.place i` kills `tr[(γ - 1) g]`, where `γ` is the tame generator at `w` and `traceElement` is
+/-- Let `w = Q.place i` be off the base level (`hQ`), and let `N x` be the twist of `x.galRep`
+by `a`, which is `1` at the tame generators (`hN`, `ha`). The norm over `GL_n(𝔽_w)` at `w`
+kills `tr[(γ - 1) g]`, where `γ` is the tame generator at `w` and `traceElement` is
 the trace of the `N x` as an element of the Hecke algebra. -/
-lemma norm_mul_traceElement_tameGenerator_eq_zero
-    (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma norm_mul_traceElement_tameGenerator_eq_zero (i : J)
+    (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place i))
     (hN : IsGalRepTwist N a) (ha : ∀ j : J, a (Q.frobData j).isPlaceOver.tameGenerator = 1)
-    (i : J) (g : Gal(Ω/E)) :
+    (g : Gal(Ω/E)) :
     (∑ k : GL (Fin (card n)) (ResField (Q.place i)), D.residueRep Q (mulSingle i k)) *
       heckeAction (traceElement hN (X - 1) (Q.frobData i).isPlaceOver.tameGenerator g) = 0 := by
   obtain ⟨P⟩ := Q.nonempty_localChoice i
@@ -638,10 +700,10 @@ lemma norm_mul_traceElement_tameGenerator_eq_zero
   rwa [weightedSum_one, sub_one_mul, mul_sum_monoidHom, sub_self, zero_mul, tameTrace_one] at dict
 
 omit [V.IsStd] [WeilData E] in
-/-- Let the auxiliary places be off the base level and `w = Q.place j`. The norm over the stabiliser
+/-- Let `w = Q.place j` be off the base level. The norm over the stabiliser
 of a line in `GL_n(𝔽_w)` (acting by `lineRep`) with weight `f ∘ P.indLine` has values fixed by the
 pro-unipotent Iwahori subgroup of `GL_n(E_w)`. -/
-lemma weightedSum_indLine_mem_levelSpace (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma weightedSum_indLine_mem_levelSpace (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (P : Q.LocalChoice j) (f : ZMod (ℓ ^ ν) → ℤ) (y : D.formsOfLevel Q.place) :
     ((weightedSum (D.lineRep Q j) P.indLine f).val y : V.forms κ) ∈
       levelSpace (localFormRep V κ (Q.apart.star_ne j j)).ρ proIwahori :=
@@ -651,14 +713,14 @@ lemma weightedSum_indLine_mem_levelSpace (hQ : ∀ j : J, D.IsOffLevel (ℓ := �
     simp [hk]
 
 omit [V.IsStd] [WeilData E] in
-/-- Let the auxiliary places be off the base level and let `P` be a local choice at
-`w = Q.place j`, with uniformiser `P.ϖ` and a logarithm modulo `ℓ ^ ν` on `𝔽_wˣ`, read on the first
+/-- Let `w = Q.place j` be off the base level and let `P` be a local choice at
+`w`, with uniformiser `P.ϖ` and a logarithm modulo `ℓ ^ ν` on `𝔽_wˣ`, read on the first
 entry as `P.indLine`. Let `L f` be the norm over the stabiliser of a line in `GL_n(𝔽_w)` with weight
 `f ∘ P.indLine`, and let `a` be a character of the Galois group with values in the ℓ-adic integers.
 There is an additive map `B` from weights to integral operators made of translates at `w`
 (`localOperators`) with `B f = p(Ũ) L f`. Here `p(Ũ)` is `aevalHecke`, with `Ũ = a(φ) U` for the
 Frobenius element `φ` and the Hecke operator `U` of `diag (P.ϖ, 1, …, 1)`. -/
-lemma exists_aevalHecke_weightedSum (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma exists_aevalHecke_weightedSum (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (P : Q.LocalChoice j) (p : EllAdicIntegers[X]) :
     ∃ B : (ZMod (ℓ ^ ν) → ℤ) →+ D.integralEnd Q.place,
       (∀ f : ZMod (ℓ ^ ν) → ℤ, B f ∈ D.localOperators Q j) ∧
@@ -679,8 +741,8 @@ lemma exists_aevalHecke_weightedSum (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) !
 variable {P : Q.LocalChoice j} {p : EllAdicIntegers[X]}
   {B : (ZMod (ℓ ^ ν) → ℤ) →+ D.integralEnd Q.place}
 
-/-- Let the auxiliary places be off the base level (`hQ`), and let `N x` be the twist of `x.galRep`
-by `a`, which is `1` at the tame generators (`hN`, `ha`). Fix an index `j` and a local choice `P`
+/-- Fix an index `j`, let `Q.place j` be off the base level (`hQ`), and let `N x` be the twist of
+`x.galRep` by `a`, which is `1` at the tame generators (`hN`, `ha`). Fix a local choice `P`
 at `Q.place j`, with tame generator `γ` and Frobenius element `φ`. Let `B f` be `p(Ũ)`
 (`aevalHecke V κ P a p`: forms on `V` of weight `κ`, `Ũ = a(φ) U`, `U` the Hecke operator of
 `diag (P.ϖ, 1, …, 1)`) after the norm over the stabiliser of the line with weight `f ∘ P.indLine`
@@ -688,7 +750,7 @@ at `Q.place j`, with tame generator `γ` and Frobenius element `φ`. Let `B f` b
 `σ` on `𝒜 = D.integralEnd Q.place` that kills each `T` with `2 (card n)! T ∈ ℓ ^ ν 𝒜` (`hσ`).
 The traces are `tameTrace`, and `L` is the norm whose weight is the logarithm `P.indLine` lifted to
 `ℤ` by `valMinAbs`. -/
-lemma map_aevalHecke_valMinAbs_mul_tameTrace (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma map_aevalHecke_valMinAbs_mul_tameTrace (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (hN : IsGalRepTwist N a) (ha : ∀ j : J, a (Q.frobData j).isPlaceOver.tameGenerator = 1)
     (hB : ∀ (f : ZMod (ℓ ^ ν) → ℤ) (y : D.formsOfLevel Q.place), ((B f).val y : V.forms κ) =
       aevalHecke V κ P a p ((weightedSum (D.lineRep Q j) P.indLine f).val y))
@@ -725,11 +787,11 @@ lemma map_aevalHecke_valMinAbs_mul_tameTrace (hQ : ∀ j : J, D.IsOffLevel (ℓ 
     (B := U) lineRep_mem (hB _) (f := fun s ↦ (f s : ℂ)) dict (by simp)
 
 omit [V.IsStd] [WeilData E] in
-/-- Let the auxiliary places be off the base level (`hQ`), let `P` be a local choice at
-`w = Q.place j` for an index `j`, `p` a polynomial and `a` a character. Let `B f` be
+/-- Let `w = Q.place j` be off the base level (`hQ`) for an index `j`, let `P` be a local choice at
+`w`, `p` a polynomial and `a` a character. Let `B f` be
 `p(Ũ) = aevalHecke V κ P a p` after the norm over the stabiliser of the line in `GL_n(𝔽_w)` with
 weight `f ∘ P.indLine` (`hB`). Then the stabiliser fixes the values of `B 1`. -/
-lemma lineRep_mul_eq_self (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+lemma lineRep_mul_eq_self (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
     (hB : ∀ (f : ZMod (ℓ ^ ν) → ℤ) (y : D.formsOfLevel Q.place), ((B f).val y : V.forms κ) =
       aevalHecke V κ P a p ((weightedSum (D.lineRep Q j) P.indLine f).val y))
     (k : residueLineStabilizer (ResField (Q.place j)) (card n)) : D.lineRep Q j k * B 1 = B 1 := by
@@ -754,6 +816,50 @@ lemma lineRep_mul_eq_self (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ) ![] (Q.plac
   simpa [← localFormRep_apply_eq_lineRep hQ hg₀] using B_fixed g₀ hg₀
 
 omit [V.IsStd] [WeilData E] in
+/-- For forms of weight `κ` on a space `V` of rank `n`, let `Q.place j` be
+off the base level `D` for an index `j`, let `P` be a local choice at `Q.place j`, with uniformiser
+`ϖ` and Frobenius element `φ`, let `q` be the order of the residue field at `Q.place j`, and let
+`a` be a character. Let `U' = B 1` be `p(Ũ)` after the norm over the stabiliser of the line, where
+`p = (X - q ^ t) H`, `Ũ = a(φ) U`, and `U` is the Hecke operator of `diag (ϖ, 1, …, 1)`. Let `F`
+be an invariant positive-definite scalar product for `V.formTranslation κ`, and let `x` be a base
+eigensystem whose Hecke polynomial at `Q.place j`, scaled by `1 / a(φ)`, is a chain of `t + 1`
+roots `1, q, …, q ^ t` times a divisor of `H`. Then every base-level form `w` in `x` is orthogonal
+under `F` to `(Nm U') y` for every form `y` of level `Q.place`, where `Nm` is the sum over
+`∏ GL_n(𝔽_{Q.place i})`. -/
+private lemma pairing_norm_mul_eq_zero_of_hasRootChain
+    (hQ : D.IsOffLevel (ℓ := ℓ) ![] (Q.place j))
+    (hB : ∀ (f : ZMod (ℓ ^ ν) → ℤ) (y : D.formsOfLevel Q.place), ((B f).val y : V.forms κ) =
+      aevalHecke V κ P a p ((weightedSum (D.lineRep Q j) P.indLine f).val y))
+    {H : EllAdicIntegers[X]} {t : ℕ}
+    (hp : p = (X - C ((Q.place j).q ^ t : EllAdicIntegers)) * H)
+    {F : V.forms κ →ₗ⋆[ℂ] V.forms κ →ₗ[ℂ] ℂ} (hF : IsUnitary (V.formTranslation κ) F)
+    {x : D.Eigensystem Q.place} (hx : x.val ∈ D.Eigensystem ![])
+    (h_chain : HasRootChain (x.val.heckePolyAt (Q.place j)) (H.map (algebraMap EllAdicIntegers ℂ))
+      (Q.place j).q (algebraMap EllAdicIntegers ℂ (a (Q.frobData j).frob))⁻¹ (t + 1))
+    {w : V.forms κ} (hw : w ∈ x.val.val ⊓ D.formsOfLevel ![]) (y : D.formsOfLevel Q.place) :
+    F w (((∑ g : (j : J) → GL (Fin (card n)) (ResField (Q.place j)), D.residueRep Q g) *
+      B 1).val y).val = 0 := by
+  have h_sys : ∀ x ∈ D.Eigensystem ![], x.val ⊓ D.formsOfLevel ![] ≤
+      eigenformsAt V κ (Q.place j) (x.heckeEigenvalues (Q.place j)) := hQ.2.2.2
+  obtain ⟨F_pos, F_inv⟩ := hF
+  have unitary : IsUnitary (localFormRep V κ (Q.apart.star_ne j j)).ρ F :=
+    ⟨F_pos, fun _ _ _ ↦ F_inv ..⟩
+  obtain ⟨w_sph, ev, poly_eq, w_eigen⟩ := hasHeckePolyAt_iff_localFormRep.1
+    (hasHeckePolyAt_of_mem_eigenformsAt (h_sys _ hx hw) (Q.apart.star_ne j j))
+  have orth_B : F w ((B 1).val y).val = 0 := by
+    rw [hB, aevalHecke, ← aeval_map_algebraMap ℂ]
+    simpa [hp, H.map_comp] using pairing_aeval_heckeCoset_eq_zero unitary w_sph poly_eq
+      w_eigen P.v_ϖ (((isUnit _).map a).map _).ne_zero h_chain
+      (weightedSum_indLine_mem_levelSpace hQ P 1 y)
+  have term (g : ∀ j, GL (Fin (card n)) (ResField (Q.place j))) :
+      F w ((D.residueRep Q g).val ((B 1).val y)).val = 0 := by
+    have w_fixed : ((D.residueRep Q g).val ⟨w, formsOfLevel_base_le _ hw.2⟩).val = w :=
+      congrArg Subtype.val (mem_formsOfLevel_empty_iff_residueRep_fixed.1 hw.2 g)
+    rw [← w_fixed]
+    exact (F_inv ..).trans orth_B
+  simp [term]
+
+omit [V.IsStd] [WeilData E] in
 /-- Let the auxiliary places `w i = Q.place i` be off the base level (`hQ`), and let `P` be a local
 choice at `w j` for an index `j`, with uniformiser `ϖ` and Frobenius element `φ`, and let `q` be the
 order of the residue field at `w j`. Let `U' = B 1` be `p(Ũ)` after the norm over the stabiliser of
@@ -772,10 +878,7 @@ lemma heckeAction_mul_norm_mul_eq_zero (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ
         (Q.place j).q (algebraMap EllAdicIntegers ℂ (a (Q.frobData j).frob))⁻¹ (t + 1)) :
     heckeAction δ * (∑ g : (j : J) → GL (Fin (card n)) (ResField (Q.place j)), D.residueRep Q g) *
       B 1 = 0 := by
-  obtain ⟨-, -, -, h_sys⟩ := hQ j
-  obtain ⟨F, F_pos, F_inv⟩ := V.exists_isUnitary_formTranslation κ
-  have unitary : IsUnitary (localFormRep V κ (Q.apart.star_ne j j)).ρ F :=
-    ⟨F_pos, fun _ _ _ ↦ F_inv ..⟩
+  obtain ⟨F, hF⟩ := V.exists_isUnitary_formTranslation κ
   -- The values of `S = Nm U'` have base level. We show that `δ S y` is orthogonal to all `δ w` with
   -- `w` of base level, hence to itself.
   let S : D.integralEnd Q.place := (∑ g, D.residueRep Q g) * B 1
@@ -786,23 +889,8 @@ lemma heckeAction_mul_norm_mul_eq_zero (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ
   -- `U'` by the chain lemma, and the finite groups fix it.
   have orth (x : D.Eigensystem Q.place) (hx : x.val ∈ D.Eigensystem ![]) (hδ : δ.val x ≠ 0)
       (w : V.forms κ) (hw : w ∈ x.val.val ⊓ D.formsOfLevel ![]) (y : D.formsOfLevel Q.place) :
-      F w (S.val y).val = 0 := by
-    rcases eq_or_ne w 0 with rfl | w_ne
-    · simp
-    obtain ⟨w_sph, ev, poly_eq, w_eigen⟩ := hasHeckePolyAt_iff_localFormRep.1
-      (hasHeckePolyAt_of_mem_eigenformsAt (h_sys _ hx hw) (Q.apart.star_ne j j))
-    have orth_B : F w ((B 1).val y).val = 0 := by
-      rw [hB, aevalHecke, ← aeval_map_algebraMap ℂ]
-      simpa [hp, H.map_comp] using pairing_aeval_heckeCoset_eq_zero unitary w_sph w_ne poly_eq
-        w_eigen P.v_ϖ (((isUnit _).map a).map _).ne_zero (h_chain x hx hδ)
-        (weightedSum_indLine_mem_levelSpace hQ P 1 y)
-    have term (g : ∀ j, GL (Fin (card n)) (ResField (Q.place j))) :
-        F w ((D.residueRep Q g).val ((B 1).val y)).val = 0 := by
-      have w_fixed : ((D.residueRep Q g).val ⟨w, formsOfLevel_base_le _ hw.2⟩).val = w :=
-        congrArg Subtype.val (mem_formsOfLevel_empty_iff_residueRep_fixed.1 hw.2 g)
-      rw [← w_fixed]
-      exact (F_inv ..).trans orth_B
-    simp [S, term]
+      F w (S.val y).val = 0 :=
+    pairing_norm_mul_eq_zero_of_hasRootChain (hQ j) hB hp hF hx (h_chain x hx hδ) hw y
   have comm : Commute (heckeAction δ) S :=
     .mul_right (.sum_right _ _ _ fun g _ ↦ commute_heckeAction_residueRep Q hQ δ g)
       (localOperators.commute_heckeAction hB_mem δ)
@@ -818,7 +906,7 @@ lemma heckeAction_mul_norm_mul_eq_zero (hQ : ∀ j : J, D.IsOffLevel (ℓ := ℓ
     · simp [diagOp_apply _ ξ hw.1, hδ]
     · simp [diagOp_apply _ ξ hw.1, comm.eq, orth ξ ⟨f, ⟨hf, hf_base⟩, hf_ne⟩ hδ w hw]
   by_contra δS_ne
-  exact (F_pos _ δS_ne).ne' (orth_base (S_base y))
+  exact (hF.1 _ δS_ne).ne' (orth_base (S_base y))
 
 end OnePlace
 

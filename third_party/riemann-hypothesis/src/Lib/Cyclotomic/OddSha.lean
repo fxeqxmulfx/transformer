@@ -4,9 +4,8 @@ import Mathlib.Algebra.Order.Star.Int
 import Mathlib.FieldTheory.Galois.Profinite
 import Mathlib.NumberTheory.DirichletCharacter.Orthogonality
 import Mathlib.NumberTheory.NumberField.Cyclotomic.Basic
-import Mathlib.RingTheory.Ideal.Int
+import TauCeti.NumberTheory.EffectiveBounds.ClassNumber.Basic
 import TauCeti.NumberTheory.MulChar.Orthogonality
-import TauCeti.NumberTheory.RamificationInertia.Tower
 import TauCeti.Topology.Algebra.Group.Units
 public import Lib.ClassField.Global.ExistenceTheorem
 public import Lib.Cyclotomic.Voronoi
@@ -14,7 +13,6 @@ public import Lib.GaloisRep.Main.SelmerModules
 import Lib.ClassField.GaloisCohomology.TameSelmerCocycles
 import Lib.ClassField.Global.AlbertBrauerHasseNoether
 import Lib.Cyclotomic.Kolyvagin.ReciprocityComponentBounds
-import Lib.General.NumberTheory.SUnitsAndClassNumber
 import Lib.PadicComparison.Descent.TestCategory
 
 /-!
@@ -77,6 +75,8 @@ Notions from other files:
   over `E`, the absolute Galois group of `E`.
 * `New.Selmer.tateTwist`: the rank-one representation O(−e), the character cyc^{−e} with values in
   O, as 1 × 1 matrices.
+* `New.Selmer.tateSelmer`: the locally constant cocycles for O(−e) with values in O/lⁿ, unramified
+  outside a set of places.
 * `New.conjGal`: the endomorphism g ↦ c g c of Gal(Ω / E), where c is `New.cmConj`, the complex
   conjugation fixed in Gal(Ω / ℚ); a cocycle z is odd if z (c g c) = -z g.
 
@@ -91,29 +91,21 @@ Q, Invent. Math. 76 (1984); C. Greither, Ann. Inst. Fourier 42 (1992), Thm 3.2.
 
 @[expose] public section
 
+open New NumberField Selmer NeZero Nat Function
+
 /-! ## Few Galois elements detecting unramified cocycles -/
 
 section DetectingPoints
 
-open New NumberField IsCyclotomicExtension.Rat Selmer Ideal NeZero Nat Function
-  IsDedekindDomain.HeightOneSpectrum
-
-/-- A number field `K` has at most `[K : ℚ]` places above a prime `l`. -/
-lemma New.ncard_placesDividing_le_finrank (K : Type) [Field K] [EmbeddedNumberField K] (l : ℕ)
-    [ThePrime l] : (placesDividing K l).ncard ≤ Module.finrank ℚ K := by
-  have hl : span {(l : ℤ)} ≠ ⊥ := by simp [NeZero.ne l]
-  grw [← RingOfIntegers.rank,
-    ← TauCeti.RamificationInertia.ncard_primesOver_le_finrank (span {(l : ℤ)})]
-  refine (Set.ncard_congr' (.trans (.subtypeEquivRight fun P ↦ ?_) (equivPrimesOver _ hl))).le
-  simp [placesDividing, map_span]
+open IsCyclotomicExtension.Rat
 
 /-- For `K = ℚ(μ_M)`, the class number times the index of the ideles that are `M`-th powers above
 the prime `l` is at most `2 ^ (M³ + 5 M² + M)`. -/
 lemma New.OddPart.classNumber_mul_index_idelesPowAt_le (M l : ℕ) [NeZero M] [ThePrime l] :
     classNumber (cycloField M) * (idelesPowAt (placesDividing (cycloField M) l) M).index ≤
       2 ^ (M ^ 3 + 5 * M ^ 2 + M) := by
-  -- With `d = [K : ℚ] ≤ M`, `|disc K| ≤ M ^ d` and `M ≤ 2 ^ M`, the bounds `classNumber_le` and
-  -- `index_idelesPowAt_ne_zero_and_le` become powers of `2`.
+  -- With `d = [K : ℚ] ≤ M`, `|disc K| ≤ M ^ d` and `M ≤ 2 ^ M`, Tau Ceti's class number
+  -- bound and `index_idelesPowAt_ne_zero_and_le` give powers of `2 ^ M`.
   set K : IntermediateField ℚ Ω := cycloField M
   have hM_le : M ≤ 2 ^ M := M.lt_two_pow_self.le
   have h_one : 1 ≤ 2 ^ M := Nat.one_le_two_pow
@@ -121,15 +113,23 @@ lemma New.OddPart.classNumber_mul_index_idelesPowAt_le (M l : ℕ) [NeZero M] [T
   have h_discr : (discr K).natAbs ≤ (2 ^ M) ^ M := by
     grw [natAbs_discr M, Nat.div_le_self, ← finrank M K]
     exact (Nat.pow_le_pow_left hM_le _).trans (Nat.pow_le_pow_right h_one h_deg)
-  have h_class : classNumber K ≤ (2 ^ M * (2 ^ M) ^ M) ^ (M + 1) := by
-    grw [classNumber_le K, h_discr, pow_le_pow_right₀ one_le_two h_deg]
-    exact Nat.pow_le_pow_right (by positivity) (Nat.succ_le_succ h_deg)
+  have h_class : classNumber K ≤ (2 ^ M) ^ (M + 2) := calc
+    classNumber K ≤ (2 ^ M) ^ M * 4 ^ M :=
+      classNumber_le_nat_of_abs_discr_le_of_finrank_le K
+        ((Int.abs_eq_natAbs _).le.trans (by exact_mod_cast h_discr)) h_deg
+    _ = (2 ^ M) ^ (M + 2) := by
+      rw [show (4 : ℕ) = 2 ^ 2 by decide, ← pow_mul 2 2 M]
+      ring
   have h_index : (idelesPowAt (placesDividing K l) M).index ≤ (2 ^ M) ^ (2 * M + M) := by
     refine (index_idelesPowAt_ne_zero_and_le M (placesDividing K l)).right.trans
       ((Nat.pow_le_pow_left hM_le _).trans (Nat.pow_le_pow_right h_one ?_))
     linarith only [ncard_placesDividing_le_finrank K l, h_deg]
   calc classNumber K * (idelesPowAt (placesDividing K l) M).index
-      ≤ (2 ^ M * (2 ^ M) ^ M) ^ (M + 1) * (2 ^ M) ^ (2 * M + M) := Nat.mul_le_mul h_class h_index
+      ≤ (2 ^ M) ^ (M + 2) * (2 ^ M) ^ (2 * M + M) := Nat.mul_le_mul h_class h_index
+    _ = (2 ^ M) ^ (M + 2 + (2 * M + M)) := (pow_add _ (M + 2) (2 * M + M)).symm
+    _ ≤ (2 ^ M) ^ (M ^ 2 + 5 * M + 1) := by
+      have hM : 1 ≤ M := Nat.pos_of_ne_zero (NeZero.ne M)
+      exact Nat.pow_le_pow_right h_one (by omega)
     _ = 2 ^ (M ^ 3 + 5 * M ^ 2 + M) := by ring
 
 /-- The count of detecting points: let `M = N l²` with `2 < M`, `N ≤ y` and `l ≤ y ^ 2`. If
@@ -145,26 +145,29 @@ private lemma totient_add_le_pow_twenty {N l y c : ℕ} (hNy : N ≤ y) (hly : l
     _ ≤ (y ^ 5) ^ 4 := Nat.pow_le_pow_left hMy 4
     _ = y ^ 20 := by ring
 
+namespace New.OddPart
+
+variable {N : ℕ} {E : Type} [NeZero N] [Field E] [EmbeddedNumberField E]
+  (h_sub : ∀ x : E, algebraMap E Ω x ∈ cycloField N) (l : ℕ) [ThePrime l]
+include h_sub
+
 open scoped Matrix.Module in
 /-- Few points detect unramified cocycles. Let `E` be a number field whose image in the algebraic
 closure `Ω` lies in `ℚ(μ_N)` (`h_sub`), and `l` a prime. There is a finite set `s` in `Gal(Ω/E)`
 with (a) `#s ≤ y ^ 20` whenever `N ≤ y` and `l ≤ y ^ 2`; (b) for all `O` (the integers of a finite
-extension of `ℚ_l`), `n`, `e`, a cocycle `z` in `selmerModule (tateTwist l E O e) (placesDividing E
-l) ∅ (O / lⁿ)` (locally constant, for the character `cyc⁻ᵉ`, unramified off `l`) that vanishes on
-`s` is zero.
+extension of `ℚ_l`), `n`, `e`, a cocycle `z` in `tateSelmer l E O e n (placesDividing E l)`
+(locally constant, for the character `cyc⁻ᵉ`, with values in `O / lⁿ`, unramified off `l`) that
+vanishes on `s` is zero.
 
 This is a cocycle analogue, with the crude bound `y ^ 20`, of the class field theory bound on the
 number of generators of the Galois group of the maximal pro-`l` extension unramified outside `l`. -/
-lemma New.OddPart.exists_detecting_points_cocycles {N : ℕ} {E : Type} [NeZero N] [Field E]
-    [EmbeddedNumberField E] (h_sub : ∀ x : E, algebraMap E Ω x ∈ cycloField N) (l : ℕ)
-    [ThePrime l] :
+lemma exists_detecting_points_cocycles :
     ∃ s : Finset Gal(Ω/E),
       -- (a)
       (∀ y : ℕ, N ≤ y → l ≤ y ^ 2 → s.card ≤ y ^ 20) ∧
       -- (b)
       ∀ {O : Type} [CommRing O] [PadicIntegerRing O l] {n e : ℕ},
-        ∀ z ∈ selmerModule (tateTwist l E O e) (placesDividing E l) ∅ (QuotSpan (l ^ n : O)),
-          (∀ g ∈ s, z g = 0) → z = 0 := by
+        ∀ z ∈ tateSelmer l E O e n (placesDividing E l), (∀ g ∈ s, z g = 0) → z = 0 := by
   classical
   -- Put `M = N l²`, `K = ℚ(μ_M)`. The points are representatives of the cosets of `G_K` in `G_E`
   -- and the points of `exists_detecting_points_hom` for `K`. If `M • z = 0`, then `G_K` acts
@@ -176,7 +179,7 @@ lemma New.OddPart.exists_detecting_points_cocycles {N : ℕ} {E : Type} [NeZero 
   have h_fix (g : cycloGalGroup M) : cyclotomicCharMod Ω N (g : Gal(Ω/ℚ)) = 1 :=
     cyclotomicCharMod_eq_one_of_dvd ⟨l ^ 2, hM⟩ g.prop
   let r (g : cycloGalGroup M) : Gal(Ω/E) :=
-    { (g : Gal(Ω/ℚ)) with commutes' := fun x ↦ h_sub x ⟨g, h_fix g⟩ }
+    .ofCommutes (g : Gal(Ω/ℚ)).toRingEquiv fun x ↦ h_sub x ⟨g, h_fix g⟩
   let K : IntermediateField ℚ Ω := cycloField M
   have hM_gt : 2 < M := by nlinarith [pos N, (Fact.out : 1 < l)]
   have hK_complex : IsTotallyComplex K := isTotallyComplex K hM_gt
@@ -251,19 +254,17 @@ field, `l` a prime, and let `g₀` generate the absolute Galois group of `E` mod
 kernel; (b) their number is at most `y ^ 20` whenever `N ≤ y` and `l ≤ y ^ 2`; (c) a locally
 constant cocycle with values in `O/l ^ n` twisted by `tateTwist l E O e`, unramified off `l`, that
 vanishes at `g₀` and on `s` is zero. The same points serve for all `O`, `n` and `e`. -/
-lemma New.OddPart.exists_detecting_points_mem_ker {N : ℕ} {E : Type} [NeZero N] [Field E]
-    [EmbeddedNumberField E] (hE : ∀ x : E, algebraMap E Ω x ∈ cycloField N) (l : ℕ) [ThePrime l]
-    {g₀ : Gal(Ω/E)} (hg₀ : (cyclotomicChar Ω l).IsGeneratorModKer g₀) :
+lemma exists_detecting_points_mem_ker {g₀ : Gal(Ω/E)}
+    (hg₀ : (cyclotomicChar Ω l).IsGeneratorModKer g₀) :
     ∃ s : Finset Gal(Ω/E),
       (∀ g ∈ s, cyclotomicChar Ω l g = 1) ∧
       (∀ y : ℕ, N ≤ y → l ≤ y ^ 2 → s.card ≤ y ^ 20) ∧
       ∀ {O : Type} [CommRing O] [PadicIntegerRing O l] {n e : ℕ},
-        ∀ z ∈ selmerModule (tateTwist l E O e) (placesDividing E l) ∅ (QuotSpan (l ^ n : O)),
-          z g₀ = 0 → (∀ g ∈ s, z g = 0) → z = 0 := by
+        ∀ z ∈ tateSelmer l E O e n (placesDividing E l), z g₀ = 0 → (∀ g ∈ s, z g = 0) → z = 0 := by
   classical
   -- Write each point `p` of `exists_detecting_points_cocycles` as `h p * q p`, with `h p` in the
   -- kernel and `q p` in the closure of the powers of `g₀`, and keep the `h p`.
-  obtain ⟨s, h_card, h_detect⟩ := exists_detecting_points_cocycles hE l
+  obtain ⟨s, h_card, h_detect⟩ := exists_detecting_points_cocycles h_sub l
   choose h hh q hq hp using hg₀.exists_mul_eq
     (isClosed_singleton.preimage (continuous_cyclotomicChar l))
   refine ⟨s.image h, by simpa using fun p _ ↦ hh p,
@@ -277,6 +278,8 @@ lemma New.OddPart.exists_detecting_points_mem_ker {N : ℕ} {E : Type} [NeZero N
   refine h_detect z hz fun p hp_mem ↦ ?_
   rw [← hp p]
   exact Z.mul_mem (h_zero _ (Finset.mem_image_of_mem h hp_mem)) (h_le (hq p))
+
+end New.OddPart
 
 end DetectingPoints
 
@@ -296,8 +299,7 @@ conditions.
 
 section OddShaBound
 
-open Module IsDiscreteValuationRing New OddPart Selmer Fintype Finset DirichletCharacter NeZero Nat
-  MulAut NumberField Pointwise Function
+open Module IsDiscreteValuationRing OddPart Fintype Finset DirichletCharacter MulAut Pointwise
 
 /-- The case `e = 0`. Let `E` be a CM number field, `l` a prime, `O` a ring with
 `PadicIntegerRing O l` (the integer ring of a finite extension of `ℚ_l`) and `n : ℕ`. The module
@@ -334,8 +336,8 @@ lemma New.length_shaOdd_zero_le_addVal_classNumber (E : Type) [Field E] [NumberF
 
 /-- The last step of splitting by characters. Let `x` be odd: `x (conjGal g) = -x g`, where
 `conjGal g = c g c` for the complex conjugation `c`. Let finitely many maps `z ψ` satisfy
-`∑ ψ, z ψ (ι h) = φ(N) x (conjGal h) - φ(N) x h` for all `h`, `z ψ (ι (conjGal g)) = z ψ (ι g)`, and
-`conjGal (conjGal g) = g`. Then `4 φ(N)` kills `x`. -/
+`∑ ψ, z ψ (ι h) = φ(N) x (conjGal h) - φ(N) x h` for all `h` and
+`z ψ (ι (conjGal g)) = z ψ (ι g)` for all `ψ` and `g`. Then `4 φ(N)` kills `x`. -/
 private lemma four_mul_totient_smul_eq_zero_of_sum_eq {E : Type} [Field E] [NumberField E]
     [IsCMField E] [Algebra E Ω] {N l n : ℕ} {O : Type} [CommRing O]
     {x : Gal(Ω/E) → Unit → QuotSpan (l ^ n : O)} (hx_odd : ∀ g : Gal(Ω/E), x (conjGal g) = -x g)
@@ -343,15 +345,14 @@ private lemma four_mul_totient_smul_eq_zero_of_sum_eq {E : Type} [Field E] [Numb
     (h_sum : ∀ h : Gal(Ω/E), ∑ ψ : Ψ, z ψ (ι h) =
       ((φ N : ℕ) : QuotSpan (l ^ n : O)) * x (conjGal h) () -
         ((φ N : ℕ) : QuotSpan (l ^ n : O)) * x h ())
-    (h_even : ∀ (ψ : Ψ) (g : Gal(Ω/E)), z ψ (ι (conjGal g)) = z ψ (ι g))
-    (h_conj_conj : ∀ g : Gal(Ω/E), conjGal (conjGal g) = g) :
+    (h_even : ∀ (ψ : Ψ) (g : Gal(Ω/E)), z ψ (ι (conjGal g)) = z ψ (ι g)) :
     (4 * φ N) • x = 0 := by
   ext g u
   -- Compare `g` with `c = conjGal g`: `φ(N) (x c - x g) = φ(N) (x g - x c)`, and `x c = -x g`.
   have hx_sum : x g () + x (conjGal g) () = 0 := by rw [hx_odd g, Pi.neg_apply, add_neg_cancel]
   have h_even_sum : ∑ ψ : Ψ, z ψ (ι (conjGal g)) = ∑ ψ : Ψ, z ψ (ι g) :=
     Fintype.sum_congr _ _ fun ψ ↦ h_even ψ g
-  rw [h_sum, h_sum, h_conj_conj] at h_even_sum
+  rw [h_sum, h_sum, conjGal_conjGal] at h_even_sum
   change (4 * φ N) • x g () = 0
   simp only [nsmul_eq_mul, Nat.cast_mul, Nat.cast_ofNat]
   linear_combination h_even_sum + 2 * ((φ N : ℕ) : QuotSpan (l ^ n : O)) * hx_sum
@@ -390,6 +391,55 @@ private lemma apply_eq_zero_of_toAlgAut_eq_conj {E : Type} [Field E] [NumberFiel
     rw [ite_eq_right he]
     exact ⟨h_mem, h_cyc_one⟩
 
+/-- A single summand `(cyclotomicPowDirichlet l e ψ u).val • x (b u g) ()` in `charComponent`. -/
+private noncomputable abbrev charComponentTerm {N n : ℕ} [NeZero N] {E O : Type} [Field E]
+    [Algebra E Ω] [CommRing O] (l : ℕ) [ThePrime l] [PadicIntegerRing O l] (e : ℕ)
+    (b : Gal(Ω/ℚ) → Gal(Ω/ℚ) → Gal(Ω/E)) (x : Gal(Ω/E) → Unit → QuotSpan (l ^ n : O))
+    (ψ : DirichletCharacter O N) (u g : Gal(Ω/ℚ)) : QuotSpan (l ^ n : O) :=
+  (cyclotomicPowDirichlet l e ψ u).val • x (b u g) ()
+
+/-- The `ψ`-component of a cocycle `x : Gal(Ω/E) → Unit → QuotSpan (l ^ n : O)`, built from
+coset representatives `σ : (ZMod N)ˣ → Gal(Ω/ℚ)` and commutator lifts
+`b : Gal(Ω/ℚ) → Gal(Ω/ℚ) → Gal(Ω/E)`. -/
+private noncomputable abbrev charComponent {N n : ℕ} [NeZero N] {E O : Type} [Field E]
+    [Algebra E Ω] [CommRing O] (l : ℕ) [ThePrime l] [PadicIntegerRing O l] (e : ℕ)
+    (σ : (ZMod N)ˣ → Gal(Ω/ℚ)) (b : Gal(Ω/ℚ) → Gal(Ω/ℚ) → Gal(Ω/E))
+    (x : Gal(Ω/E) → Unit → QuotSpan (l ^ n : O)) (ψ : DirichletCharacter O N) :
+    Gal(Ω/ℚ) → QuotSpan (l ^ n : O) :=
+  ∑ t : (ZMod N)ˣ, charComponentTerm l e b x ψ (σ t)
+
+open scoped Matrix.Module in
+/-- Coset invariance of the summands in `charComponent`: if `x` is a cocycle for
+`tateTwist l E O e`, `b u k : Gal(Ω/E)` lifts `conj u (conj cmConj k * k⁻¹)` and is additive for
+`x`, and `w / v ∈ cycloGalGroup N` lifts to `Gal(Ω/E)`, then
+`charComponentTerm l e b x ψ w k = charComponentTerm l e b x ψ v k`. -/
+private lemma charComponent_term_eq_of_div_mem_cycloGalGroup {N l e n : ℕ} [NeZero N] [ThePrime l]
+    {E O : Type} [Field E] [NumberField E] [Algebra E Ω] [CommRing O] [PadicIntegerRing O l]
+    {b : Gal(Ω/ℚ) → Gal(Ω/ℚ) → Gal(Ω/E)}
+    (hb : ∀ u g : Gal(Ω/ℚ),
+      MulSemiringAction.toAlgAut Gal(Ω/E) ℚ Ω (b u g) = conj u (conj cmConj g * g⁻¹))
+    {x : Gal(Ω/E) → Unit → QuotSpan (l ^ n : O)}
+    (h_cocycle : ∀ g h : Gal(Ω/E), x (g * h) = x g + tateTwist l E O e g • x h)
+    (h_add : ∀ (u g : Gal(Ω/ℚ)) (k w : Gal(Ω/E)),
+      MulSemiringAction.toAlgAut Gal(Ω/E) ℚ Ω (b u g * k) =
+        MulSemiringAction.toAlgAut Gal(Ω/E) ℚ Ω w → x (b u g) = x w - x k)
+    (h_lift : ∀ g ∈ cycloGalGroup N,
+      ∃ w : Gal(Ω/E), MulSemiringAction.toAlgAut Gal(Ω/E) ℚ Ω w = g)
+    (ψ : DirichletCharacter O N) {v w : Gal(Ω/ℚ)} (k : Gal(Ω/ℚ))
+    (hw : w / v ∈ cycloGalGroup N) :
+    charComponentTerm l e b x ψ w k = charComponentTerm l e b x ψ v k := by
+  let ι : Gal(Ω/E) →* Gal(Ω/ℚ) := MulSemiringAction.toAlgAut Gal(Ω/E) ℚ Ω
+  change ∀ u g, ι (b u g) = conj u (conj cmConj g * g⁻¹) at hb
+  obtain ⟨u, rfl⟩ : ∃ a : Gal(Ω/E), ι a * v = w := (h_lift _ hw).imp fun _ ↦ mul_eq_of_eq_div
+  have hu : cyclotomicCharMod Ω N (ι u) = 1 := by simpa using hw
+  -- With `charComponentTerm` unfolded; `h_add` relates `x (b (ι u * v) k)` to `x (b v k)`.
+  have h_eq : x (b v k) = x (u⁻¹ * b (ι u * v) k) - x u⁻¹ :=
+    h_add v k u⁻¹ (u⁻¹ * b (ι u * v) k)
+      (show ι (b v k * u⁻¹) = ι (u⁻¹ * b (ι u * v) k) by simp [hb, mul_assoc])
+  simp [charComponentTerm, cyclotomicPowDirichlet, h_eq, h_cocycle,
+    show cyclotomicChar Ω l = (cyclotomicChar Ω l).comp ι from rfl, hu, tateTwist, cyclotomicInv,
+    mul_assoc, smul_smul, mul_pow, mul_comm, mul_left_comm]
+
 attribute [local simp] mul_assoc tateTwist in
 /-- Splitting by characters. Let `E ⊆ ℚ(μ_N)` be a CM field, `l` a prime, `e ≠ 0`, and `O` with
 enough roots of unity for the characters mod `N`. `shaOdd l E O e n` is the module of odd locally
@@ -417,7 +467,7 @@ lemma New.exists_character_components {N : ℕ} [NeZero N] {E : Type} [Field E] 
   have hι : Topology.IsClosedEmbedding ι :=
     isClosedEmbedding_of_smul_eq_smul (K := ℚ) (L := E) ι fun _ _ ↦ rfl
   have h_lift : ∀ g ∈ cycloGalGroup N, ∃ w : Gal(Ω/E), ι w = g :=
-    fun g hg ↦ ⟨⟨g, g.map_mul', g.map_add', fun x ↦ h_sub x ⟨g, hg⟩⟩, rfl⟩
+    fun g hg ↦ ⟨.ofCommutes g.toRingEquiv fun x ↦ h_sub x ⟨g, hg⟩, rfl⟩
   have h_conj (g : Gal(Ω/E)) : ι (conjGal g) = cmConj * ι g * cmConj := rfl
   have h_cyc : cyclotomicChar Ω l = (cyclotomicChar Ω l).comp ι := rfl
   -- Lifts `σ t` of `t` with `σ 1 = 1`, and lifts `b u g` to `Gal(Ω/E)` of the commutator
@@ -439,9 +489,10 @@ lemma New.exists_character_components {N : ℕ} [NeZero N] {E : Type} [Field E] 
   have h_add (u g : Gal(Ω/ℚ)) (k w : Gal(Ω/E)) (hw : ι (b u g * k) = ι w := by simp [*]) :
       x (b u g) = x w - x k := by
     simp [h_cocycle, h_cyc, hb, ← hι.injective hw, tateTwist, cyclotomicInv]
-  let T (ψ : DirichletCharacter O N) (u g : Gal(Ω/ℚ)) : QuotSpan ((l : O) ^ n) :=
-    (cyclotomicPowDirichlet l e ψ u).val • x (b u g) ()
-  let z (ψ : DirichletCharacter O N) : Gal(Ω/ℚ) → QuotSpan (l ^ n : O) := ∑ t, T ψ (σ t)
+  let T (ψ : DirichletCharacter O N) (u g : Gal(Ω/ℚ)) : QuotSpan (l ^ n : O) :=
+    charComponentTerm l e b x ψ u g
+  let z (ψ : DirichletCharacter O N) : Gal(Ω/ℚ) → QuotSpan (l ^ n : O) :=
+    charComponent l e σ b x ψ
   have hz (ψ : DirichletCharacter O N) : z ψ ∈ component l e ψ n := by
     refine ⟨sum_mem fun _ _ ↦ .comp (h_loc.comp_continuous ?_) fun y ↦ _ • y (),
       fun g k ↦ ?_, ?_⟩
@@ -450,29 +501,25 @@ lemma New.exists_character_components {N : ℕ} [NeZero N] {E : Type} [Field E] 
     -- The cocycle rule: `T ψ u k` depends only on the coset of `u` modulo `cycloGalGroup N`, and
     -- right multiplication by `g` permutes the cosets.
     · have h_coset {v : Gal(Ω/ℚ)} (w : Gal(Ω/ℚ))
-          (hw : w / v ∈ cycloGalGroup N) : T ψ w k = T ψ v k := by
-        obtain ⟨u, rfl⟩ : ∃ a : Gal(Ω/E), ι a * v = w := (h_lift _ hw).imp fun _ ↦ mul_eq_of_eq_div
-        -- With `T` unfolded; `h_add` relates `x (b (ι u * v) k)` to `x (b v k)`.
-        change (cyclotomicPowDirichlet l e ψ (ι u * v)).val • x (b (ι u * v) k) () =
-          (cyclotomicPowDirichlet l e ψ v).val • x (b v k) ()
-        simp_all [cyclotomicPowDirichlet, h_add v k u⁻¹ (u⁻¹ * b (ι u * v) k), mul_assoc, tateTwist,
-          cyclotomicInv, smul_smul, mul_pow, mul_comm, mul_left_comm]
+          (hw : w / v ∈ cycloGalGroup N) : T ψ w k = T ψ v k :=
+        charComponent_term_eq_of_div_mem_cycloGalGroup hb h_cocycle
+          (fun u g k w h ↦ h_add u g k w h) h_lift ψ k hw
       -- Right multiplication by `g` permutes the cosets of the `σ t`.
       have h_shift : ∑ t, T ψ (σ t * g) k = ∑ t, T ψ (σ t) k := by
         refine sum_equiv (.mulRight (cyclotomicCharMod Ω N g)) _ _ fun t ↦ h_coset (σ t * g) ?_
         simp [σ, hS]
-      simp [z, T, mul_left_comm, ← h_shift, fun u ↦ h_add u g (b (u * g) k) (b u (g * k)),
-        smul_sub, smul_sum, smul_smul]
+      simp [z, charComponent, T, charComponentTerm, mul_left_comm, ← h_shift,
+        fun u ↦ h_add u g (b (u * g) k) (b u (g * k)), smul_sub, smul_sum, smul_smul]
     rintro g (rfl | ⟨hg, h_local⟩)
     -- For `g = cmConj` the commutator is trivial.
-    · simp [z, T, h_add _ cmConj 1 1]
+    · simp [z, charComponent, charComponentTerm, h_add _ cmConj 1 1]
     -- Otherwise `x` vanishes at the lift `w u` of every conjugate of `g`.
     have h_lift_conj (u : Gal(Ω/ℚ)) : ∃ w : Gal(Ω/E), ι w = conj u g := h_lift _ (by simpa)
     choose w hw using h_lift_conj
     have h_zero (u : Gal(Ω/ℚ)) : x (w u) = 0 :=
       apply_eq_zero_of_toAlgAut_eq_conj he h_above h_unram h_local u (hw u)
     -- `b u g * w u = w (u * cmConj)`, so `x (b u g) = 0` for all `u`.
-    simp [z, T, h_zero, fun t ↦ h_add t g (w t) (w (t * cmConj))]
+    simp [z, charComponent, charComponentTerm, h_zero, fun t ↦ h_add t g (w t) (w (t * cmConj))]
   refine ⟨hz, fun h_odd : ∀ ψ, cyclotomicPowDirichlet l e ψ cmConj = -1 → z ψ = 0 ↦ ?_⟩
   have hc_inv : cmConj⁻¹ = cmConj := inv_eq_of_mul_eq_one_left isComplexConj_cmConj.mul_self
   -- The odd components vanish and the even ones are invariant under conjugation by `cmConj`.
@@ -481,7 +528,7 @@ lemma New.exists_character_components {N : ℕ} [NeZero N] {E : Type} [Field E] 
     -- `cmConj` is an involution, so the value of the character there is a sign.
     have h_sign : cyclotomicPowDirichlet l e ψ cmConj = 1 ∨
         cyclotomicPowDirichlet l e ψ cmConj = -1 :=
-      (Units.inv_eq_self_iff _).mp (by grind)
+      (Units.inv_eq_self_iff _).mp (by rw [← map_inv, hc_inv])
     rcases h_sign with h_even_sign | h_odd_sign
     · simp [h_conj, h_mul, h_vanish, h_even_sign]
     · simp [h_odd ψ h_odd_sign]
@@ -489,10 +536,9 @@ lemma New.exists_character_components {N : ℕ} [NeZero N] {E : Type} [Field E] 
   have h_sum (h : Gal(Ω/E)) : ∑ ψ : DirichletCharacter O N, z ψ (ι h) =
       ((φ N : ℕ) : QuotSpan (l ^ n : O)) * x (conjGal h) () -
         ((φ N : ℕ) : QuotSpan (l ^ n : O)) * x h () := by
-    simp [cast_smul_eq_nsmul, z, T, σ, hS, cyclotomicPowDirichlet, ← sum_smul,
-      ← mul_sum, sum_comm, fun g ↦ h_add 1 (ι g) g (conjGal g), smul_sub]
-  have h_conj_conj (g : Gal(Ω/E)) : conjGal (conjGal g) = g := hι.injective (by simp)
-  exact four_mul_totient_smul_eq_zero_of_sum_eq (h_minus he) h_sum h_even h_conj_conj
+    simp [cast_smul_eq_nsmul, z, charComponent, charComponentTerm, σ, hS, cyclotomicPowDirichlet,
+      ← sum_smul, ← mul_sum, sum_comm, fun g ↦ h_add 1 (ι g) g (conjGal g), smul_sub]
+  exact four_mul_totient_smul_eq_zero_of_sum_eq (h_minus he) h_sum h_even
 
 /-- The size of the integer in `New.exists_length_shaOdd_le`. Let `y = N + t + 3` and let
 `X e ≤ 2 ^ (N + e + 3) ^ 6` for `e ≠ 0`. Then the product over `0 < e < t` of `4 φ(N) · 4 (X e)²`,
@@ -590,7 +636,7 @@ lemma New.OddPart.length_shaOdd_le_of_sq_lt {N : ℕ} [NeZero N] {E : Type} [Fie
   -- For each odd `ψ`, points `γ ψ i` with `i ≤ v_l(X)` detect the cocycles in
   -- `component l e ψ n`. The values of `z` at the points `b (σ u) (γ ψ i)` then detect `z`.
   have h_tot : φ N ≤ N := N.totient_le
-  have hl_big : N + e + 3 < l := by nlinarith
+  have hl_big : N + e + 3 < l := by nlinarith only [h_le_y, hl_gt]
   obtain ⟨σ, b, h_split⟩ := exists_character_components h_sub l O he n
   have h_detect_pts : ∀ ψ : DirichletCharacter O N, cyclotomicPowDirichlet l e ψ cmConj = -1 →
       ∃ γ : Fin (X.factorization l + 1) → Gal(Ω/ℚ),
@@ -616,7 +662,7 @@ lemma New.OddPart.length_shaOdd_le_of_sq_lt {N : ℕ} [NeZero N] {E : Type} [Fie
     have h_four : (4 * φ N) • z = 0 :=
       h_kill_of_odd fun ψ hψ ↦ hγ ψ hψ _ (hz_comp ψ) fun i ↦ by simp [h_van']
     have h_pow : l ^ n • z = 0 := funext₂ fun g i ↦ nsmul_quot_eq_zero dvd_rfl (z g i)
-    have h_lt : 4 * φ N < l := by nlinarith
+    have h_lt : 4 * φ N < l := by nlinarith only [h_tot, h_le_y, hl_gt, Nat.pos_of_ne_zero he]
     have h_coprime : (l ^ n).Coprime (4 * φ N) :=
       .pow_left n (coprime_of_lt_prime out h_lt hl_prime.out)
     exact (nsmul_eq_zero_iff_of_coprime h_coprime).mp ⟨h_pow, h_four⟩

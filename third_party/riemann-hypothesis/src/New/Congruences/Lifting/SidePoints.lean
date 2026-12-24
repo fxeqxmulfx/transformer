@@ -4,7 +4,7 @@ public import Mathlib.RingTheory.PicardGroup
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Order.Interval.Finset.Box
 import Mathlib.Topology.Sheaves.Presheaf
-public import New.Congruences.Lifting.CupProductBound
+public import New.Congruences.Lifting.KisinCokernelBound
 public import New.Congruences.Lifting.HodgeExpansion
 import Lib.PadicHodge.Kisin.FrameTheorem
 
@@ -13,13 +13,25 @@ import Lib.PadicHodge.Kisin.FrameTheorem
 
 This file defines windows of integers in which the jumps of lattices in a Kummer chart are required
 to lie. It defines the gap condition that `p` divides no non-zero integer near 0, `b` or `-b`, and
-it bounds sums of `p`-adic valuations over two windows. For one side it defines deep elements of
-the extension, operators of a given cost and points of the extension over constants, and moves
-points by Frobenius. It also defines pairings of sides and the standard points, stops and rule
-bound used by the walk.
+the notion of a generic far window; it bounds sums of `p`-adic valuations over two windows. For one
+side it defines deep elements of the extension, operators of a given cost and points of the
+extension over constants, and moves points by Frobenius. It also defines pairings of sides and the
+standard points, stops and rule bound used by the walk.
 
 ## Main definitions and results
 
+* `New.Lift.IsGenericWindow`: the far window `[b, b + W]` ends at least `η` below `(p - 3) a`,
+  starts above `2 (a + η + W)`, and satisfies the gap condition.
+* `New.Lift.FitsOppositeWindows.abs_add`,
+  `New.Lift.KummerChart.PairingSide.low_or_far_of_fitsWindows`,
+  `New.Lift.KummerChart.PairingSide.tateDualSide_jump_near`,
+  `New.Lift.KummerChart.PairingSide.jump_le_of_fitsWindows`,
+  `New.Lift.KummerChart.PairingSide.neg_le_jump_of_fitsWindows`: basic bounds on jumps lying in
+  the low and far windows and on the resulting jumps of the Tate dual side.
+* `New.Lift.KummerChart.IsSparse`: no three letters with `T` follow one another under Frobenius
+  with both gaps between `1` and `J`.
+* `New.Lift.KummerChart.Letter.HasSignBefore`: each of the `l` letters before `i` has the sign `ρ`
+  or a far window that ends inside the low window.
 * `New.Lift.KummerChart.PairingSide.pointsOver`: points of the extension over `p ^ e c`, with
   orders and a depth.
 * `New.Lift.KummerChart.PairingSide.pointsOver_nonempty_of_killsCokernel`,
@@ -61,6 +73,29 @@ abbrev FitsWindows (η : ℕ) (ε : ℤˣ) (b W : ℕ) (U : Finset ℤ) : Prop :
     ((ε : ℤ) = 1 ∧ b ≤ u ∧ u ≤ b + W) ∨
     ((ε : ℤ) = -1 ∧ b ≤ -u ∧ -u ≤ b + W)
 
+/-- The sets `V` and `V'` lie in the low window `[-η, η]` and in opposite far windows: `V` in
+`-ε [b, b + W]` and `V'` in `ε [b, b + W]`. This is the condition on the jumps of two paired sides
+at a letter: their far jumps lie in opposite far windows, so that the jumps `-(v + v') - 1` of the
+Tate dual side stay near `0`, `b` and `-b`. -/
+def FitsOppositeWindows (η : ℕ) (ε : ℤˣ) (b W : ℕ) (V V' : Finset ℤ) : Prop :=
+  FitsWindows η (-ε) b W V ∧ FitsWindows η ε b W V'
+
+/-- When the two sets exchange roles, the sign flips. -/
+lemma FitsOppositeWindows.swap {η b W : ℕ} {ε : ℤˣ} {V V' : Finset ℤ}
+    (h : FitsOppositeWindows η ε b W V V') : FitsOppositeWindows η (-ε) b W V' V :=
+  ⟨by rw [neg_neg]; exact h.2, h.1⟩
+
+/-- In opposite windows two low jumps sum to at most `2η` in absolute value, and two far
+jumps sum to at most `W`. If only one is far, the absolute value of their sum lies between
+`b - η` and `b + W + η`. -/
+lemma FitsOppositeWindows.abs_add {η b W : ℕ} {ε : ℤˣ} {V V' : Finset ℤ}
+    (h_window : FitsOppositeWindows η ε b W V V') {v v' : ℤ} (hv : v ∈ V) (hv' : v' ∈ V') :
+    |v + v'| ≤ max (2 * (η : ℤ)) W ∨ (b : ℤ) - η ≤ |v + v'| ∧ |v + v'| ≤ b + W + η := by
+  have h_sign : ((-ε : ℤˣ) : ℤ) = -(ε : ℤ) := Units.val_neg ε
+  rcases h_window.1 v hv with h | ⟨h, hv⟩ | ⟨h, hv⟩ <;>
+    rcases h_window.2 v' hv' with h' | ⟨h', hv'⟩ | ⟨h', hv'⟩ <;>
+    simp only [abs_eq_max_neg] <;> omega
+
 /-- The system of orders that is `-u` on the line `u` at every level `a`, raised by `t` at the
 level `0`. -/
 @[grind] def raisedOrdersAtZero (t : ℤ) (a : ℕ) (u : ℤ) : ℤ := (if a = 0 then t else 0) - u
@@ -80,6 +115,17 @@ lemma NoMultipleNear.eq_zero_of_dvd {p n : ℕ} {b y : ℤ} (h_gap : NoMultipleN
     (hy : y ∈ twoWindows n b ∪ twoWindows n (-b)) (h_dvd : (p : ℤ) ∣ y) : y = 0 := by
   by_contra hy_ne
   exact h_gap y hy_ne (by grind) h_dvd
+
+/-- The far window `[b, b + W]` is generic for the prime `p`, the exponent `a` and the low window
+`[-η, η]`: it ends below `(p - 3) a`, starts far above the low window, and neither it nor the low
+window is near a nonzero multiple of `p`. -/
+structure IsGenericWindow (p a η W b : ℕ) : Prop where
+  /-- The window ends at least `η` below `(p - 3) a`. -/
+  le : b + W + η ≤ (p - 3) * a
+  /-- The window starts above `2 (a + η + W)`. -/
+  far : 2 * (a + η + W) < b
+  /-- No nonzero multiple of `p` lies within `2 (a + η + W)` of `0` or `± b`. -/
+  gap : NoMultipleNear p (2 * (a + η + W)) b
 
 /-- Among the integers within `n` of `c` at most `2 n / q + 1` are multiples of `q`. -/
 lemma card_filter_dvd_Icc_le (c : ℤ) (n : ℕ) {q : ℕ} (hq : 0 < q) :
@@ -101,21 +147,27 @@ lemma card_filter_dvd_Icc_le (c : ℤ) (n : ℕ) {q : ℕ} (hq : 0 < q) :
     simp only [sub_eq_neg_add _ (c - n), add_mul_ediv_left _ _ hq_pos.ne', add_right_inj] at h_eq
     rw [h_eq]
 
+/-- For a prime `p` and an integer `k` with `|k| ≤ H`, the `p`-adic valuation `v_p(k)` is at most
+the number of exponents `i < ⌊log_p H⌋` such that `p ^ (i + 1) ∣ k`. -/
+private lemma padicValInt_le_card_filter_pow_dvd {p H : ℕ} {k : ℤ} (hp : p.Prime)
+    (hk_le : k.natAbs ≤ H) :
+    padicValInt p k ≤ #{i ∈ range (p.log H) | ((p ^ (i + 1) : ℕ) : ℤ) ∣ k} := by
+  have : Fact p.Prime := ⟨hp⟩
+  have h_log : padicValInt p k ≤ p.log H :=
+    (multiplicity_le_nat_log _).trans (Nat.log_mono_right hk_le)
+  refine (card_range _).ge.trans (card_le_card fun i hi ↦ mem_filter.2 ⟨?_, ?_⟩)
+  · exact mem_range.2 ((mem_range.1 hi).trans_le h_log)
+  · exact_mod_cast (padicValInt_dvd_iff _ _).2 (.inr (mem_range.1 hi))
+
 /-- Let `p` be prime, `n ≤ p m` and `|c| + n ≤ H`. The valuations `v_p(k)` of the integers `k`
 within `n` of `c` add up to at most `4 m + ⌊log_p H⌋`, with `v_p(0) = 0`. -/
 lemma sum_padicValInt_Icc_le {n p m H : ℕ} {c : ℤ} (hp : p.Prime) (hn : n ≤ p * m)
     (hH : |c| + n ≤ H) : ∑ k ∈ Icc (c - n) (c + n), padicValInt p k ≤ 4 * m + p.log H := by
   -- The valuation of `k` is at most the number of `i < log_p H` with `p ^ (i + 1) ∣ k`. For each
   -- `i`, count the multiples of `p ^ (i + 1)` in the interval.
-  have : Fact p.Prime := ⟨hp⟩
   have h_val (k : ℤ) (hk : k ∈ Icc (c - n) (c + n)) :
-      padicValInt p k ≤ #{i ∈ range (p.log H) | ((p ^ (i + 1) : ℕ) : ℤ) ∣ k} := by
-    have hk_le : k.natAbs ≤ H := by grind
-    have h_log : padicValInt p k ≤ p.log H :=
-      (multiplicity_le_nat_log _).trans (Nat.log_mono_right hk_le)
-    refine (card_range _).ge.trans (card_le_card fun i hi ↦ mem_filter.2 ⟨?_, ?_⟩)
-    · exact mem_range.2 ((mem_range.1 hi).trans_le h_log)
-    · exact_mod_cast (padicValInt_dvd_iff _ _).2 (.inr (mem_range.1 hi))
+      padicValInt p k ≤ #{i ∈ range (p.log H) | ((p ^ (i + 1) : ℕ) : ℤ) ∣ k} :=
+    padicValInt_le_card_filter_pow_dvd hp (by grind)
   have h_count (i : ℕ) :
       #{k ∈ Icc (c - n) (c + n) | ((p ^ (i + 1) : ℕ) : ℤ) ∣ k} ≤ 2 * m / p ^ i + 1 := by
     refine (card_filter_dvd_Icc_le c n (pow_pos hp.pos _)).trans (Nat.add_le_add_right ?_ 1)
@@ -175,6 +227,12 @@ open Period Submodule FrobGroup Module Finset JumpLattice Pairing Equiv Fintype 
 
 variable {p : ℕ} [ThePrime p] [Γ : GroupOverGp p] {k : KummerChart Γ} {O : k.Coeffs}
 
+/-- The letters with `T` are sparse: no three of them follow one another under Frobenius with both
+gaps between `1` and `J`. -/
+def IsSparse (k : KummerChart Γ) (T : k.Letter → Prop) (J : ℕ) : Prop :=
+  ∀ i : k.Letter, ∀ s ∈ Icc 1 J, ∀ t ∈ Icc 1 J,
+    T i → T ((k.letterFrob ^ s) i) → ¬T ((k.letterFrob ^ (s + t)) i)
+
 /-- The lattice datum O(1), on which Γ acts through the cyclotomic character, with jump set {−1}
 at every letter and at every embedding of O in ℂ_p (`embJumps`). The field `inClass` says that it is
 crystalline over the group Γ' of the chart with jumps in these sets. -/
@@ -206,11 +264,15 @@ lemma JumpLattice.mem_withOrders_raisedOrdersAtZero_of_gap {L : k.JumpLattice O}
   simp only [improvedOrders, raisedOrdersAtZero]
   omega
 
+/-- Each of the `l` letters `i.stepBack a` with `a < l` has the sign `ρ`, or its far window
+`[β, β + V]` ends at or below `η`. -/
+def Letter.HasSignBefore (i : k.Letter) (ε : k.Letter → ℤˣ) (β : k.Letter → ℕ) (η V l : ℕ)
+    (ρ : ℤˣ) : Prop :=
+  ∀ a < l, ε (i.stepBack a) = ρ ∨ β (i.stepBack a) + V ≤ η
+
 namespace PairingSide
 
 section Definitions
-
-lemma stepBack_zero (i : k.Letter) : i.stepBack 0 = i := rfl
 
 /-! ### The extension, its kernel, and deep elements -/
 
@@ -332,7 +394,7 @@ lemma wittPairing_wittFst_mulZeta (x : S.extensionLattice.Ambient)
     P.wittPairing (S.wittFst (S.extensionLattice.mulZeta.wittMap x)) (S'.wittFst y) =
       P.wittPairing (S.wittFst x) (S'.wittFst (S'.extensionLattice.mulZeta.wittMap y)) := by
   revert x y
-  exact diagTensor_induction fun _ _ ↦ diagTensor_induction (by simp [mulZeta, modPairing])
+  exact diagTensor_induction fun _ _ ↦ diagTensor_induction (by simp [modPairing])
 
 /-- The Teichmüller lifts `k.letterTeich` of two distinct letters differ by a unit of the ring `k.S`
 of the chart. -/
@@ -345,7 +407,6 @@ lemma isUnit_letterTeich_sub {i j : k.Letter} (h_ne : j ≠ i) :
 
 /-- Vectors of the two extensions that lie at distinct letters are orthogonal under `P`. -/
 lemma wittPairing_wittFst_eq_zero_of_ne {i j : k.Letter} (h_ne : j ≠ i)
-    {x : S.extensionLattice.Ambient} {y : S'.extensionLattice.Ambient}
     (hx : x ∈ S.extensionLattice.letterPart j) (hy : y ∈ S'.extensionLattice.letterPart i) :
       P.wittPairing (S.wittFst x) (S'.wittFst y) = 0 := by
   -- `ζ` acts at a letter by its Teichmüller lift, and the lifts of `j` and `i` differ by a unit.
@@ -377,14 +438,19 @@ lemma isSafe_sum {u : k.Letter → S.extensionLattice.Ambient}
   rw [IsSafe, h_sum, smul_sum]
   exact sum_mem fun i _ ↦ h_safe i
 
+section FormExtension
+
+variable (W : Submodule BdRPlus BdR) {μ : S.Functional} (hμ : μ ∈ S.forms)
+  (hW : ∀ t : S.Carrier, μ (DiagTensor.mk 1 t) ∈ W)
+include hμ hW
+
 /-- Let `S` be a side of the chart `k`: a lattice `Y` (`S.Carrier`) and a lattice `C`
 (`S.paramLattice`) that indexes crystalline cocycles `S.cocycleMap c` with values in `Y`. Let `μ` be
 an invariant form on `Y`: an `Ainf`-linear map from `W(C^♭) ⊗ Y` to `BdR` that is equivariant on
 `1 ⊗ Y` for the subgroup `k.subgroup` of the chart. If its values on `1 ⊗ Y` lie in the
 `BdRPlus`-submodule `W`, then `μ` sends the cocycle of `c`, restricted to `k.subgroup`, to the
 coboundary `g b - b` of an element `b` of `W`. -/
-lemma exists_mem_form_cocycle_eq_coboundary (W : Submodule BdRPlus BdR) {μ : S.Functional}
-    (hμ : μ ∈ S.forms) (hW : ∀ t : S.Carrier, μ (DiagTensor.mk 1 t) ∈ W) (c : S.paramLattice) :
+lemma exists_mem_form_cocycle_eq_coboundary (c : S.paramLattice) :
     ∃ b ∈ W, ∀ g : k.subgroup,
       μ (DiagTensor.mk 1 ((S.cocycleMap c).val g)) = toGp (g : Γ.G) • b - b := by
   -- Extend `μ` to an equivariant `Bmax`-linear form `Λ`. The cocycle is the coboundary of a period
@@ -415,8 +481,7 @@ lemma exists_mem_form_cocycle_eq_coboundary (W : Submodule BdRPlus BdR) {μ : S.
 by the lattice `C = S.paramLattice`, and let `μ : W(C^♭) ⊗ Y → BdR` be an invariant form with values
 in `W` on `1 ⊗ Y`. Then there is a linear map `f` from `C` to `W` such that `μ` sends the cocycle of
 `c`, restricted to `k.subgroup`, to the coboundary `g ↦ g (f c) - f c`. -/
-lemma exists_linearMap_form_cocycle_eq_coboundary (W : Submodule BdRPlus BdR) {μ : S.Functional}
-    (hμ : μ ∈ S.forms) (hW : ∀ t : S.Carrier, μ (DiagTensor.mk 1 t) ∈ W) :
+lemma exists_linearMap_form_cocycle_eq_coboundary :
     ∃ f : S.paramLattice →ₗ[ℤ_[p]] BdR, (∀ c : S.paramLattice, f c ∈ W) ∧
       ∀ (c : S.paramLattice) (g : k.subgroup),
         μ (DiagTensor.mk 1 ((S.cocycleMap c).val g)) = toGp (g : Γ.G) • f c - f c := by
@@ -439,8 +504,7 @@ lemma exists_linearMap_form_cocycle_eq_coboundary (W : Submodule BdRPlus BdR) {�
 Let `μ` be an invariant form on `Y` whose values on `1 ⊗ Y` lie in `W`. Then some invariant form `ν`
 on the extension restricts to `μ` along the inclusion `S.inclKer` of `Y` and has values in `W` on
 `ainfLattice`, the `Ainf`-span of `1 ⊗ (Y × C)`. -/
-lemma exists_extend_form (W : Submodule BdRPlus BdR) {μ : S.Functional} (hμ : μ ∈ S.forms)
-    (hW : ∀ t : S.Carrier, μ (DiagTensor.mk 1 t) ∈ W) :
+lemma exists_extend_form :
     ∃ ν ∈ S.extensionLattice.forms,
       S.extensionLattice.ainfLattice ≤ (W.restrictScalars Ainf).comap ν ∧ ν ∘ₗ S.inclKer.wittMap =
         μ := by
@@ -459,6 +523,8 @@ lemma exists_extend_form (W : Submodule BdRPlus BdR) {μ : S.Functional} (hμ : 
       sub_add_cancel]
   · rintro _ ⟨⟨t, c⟩, rfl⟩
     simpa [ν, hμ'] using add_mem (hW t) (f_mem c)
+
+end FormExtension
 
 /-- Let `x` lie over a constant at the letter `i` and be deep for `o`. An operator of cost `e` sends
 `x` into every submodule `M` that holds `x` and the points over `0` with orders `o`. -/
@@ -605,6 +671,8 @@ def depthOperator (S : PairingSide O) (g : k.galMonoid) (υ : Ainf) :
       (υ • ⟨k.zTauUnit⁻¹ • (g • x.1 - x.1), zTauUnit_inv_smul_sub_mem_kisinLocAinf g x.2⟩))
     (by simp [← map_add, add_sub_add_comm])
 
+/-- The depth operator `S.depthOperator g υ x` evaluates via the coordinate retraction of
+`υ • zTauUnit⁻¹ • (g • x - x)`. -/
 lemma depthOperator_apply (g : k.galMonoid) (υ : Ainf) (x : S.extensionLattice.kisinLoc) :
     S.depthOperator g υ x = S.extensionLattice.coordRetract
       (υ • ⟨k.zTauUnit⁻¹ • (g • x.1 - x.1), zTauUnit_inv_smul_sub_mem_kisinLocAinf g x.2⟩) :=
@@ -627,7 +695,7 @@ lemma projTrivial_depthOperator_eq_zero (g : k.galMonoid) (υ : Ainf)
     S.projTrivial.wittMap (S.depthOperator g υ x).val = 0 := by
   -- `g` fixes the constant below `x`, and the projection commutes with the retraction
   have h_quot : S.projTrivial.wittMap (υ • k.zTauUnit⁻¹ • (g • x.val - x.val)) = 0 := by
-    simp [hx_over, constantAt, gal_smul_letterProj, k.galMonoid.smul_def]
+    simp [hx_over, k.galMonoid.smul_def, gal_smul_constantAt]
   rw [depthOperator_apply, S.projTrivial.wittMap_coordRetract _ 0 h_quot]
   simp
 
@@ -679,6 +747,24 @@ lemma exists_isOperatorOfCost_mem_hodgeFil_succ (S : PairingSide O) (a : ℕ) (n
   have Bx_mem : (B x).val ∈ S.extensionLattice.kisinLocAinf := (B x).property.1
   exact valueAt_smul_sub_mem_hodgeFil_of_sub_const_mem Bx_mem hμ hB_const g
 
+/-- If `n` is maximal among the second coordinates in `I` and `insert ⟨a, n⟩ I` contains `⟨b, k⟩`
+for every `k` in `[lo, hi)`, then `I` already contains `⟨b, m⟩` for every `m` in `[lo, hi')`, where
+`hi'` lowers `hi` from `n + 1` to `n` when `b = a`. -/
+private lemma mem_of_insert_max_cover {I : Finset ((_ : ℕ) × ℤ)} {a b : ℕ} {n lo hi m : ℤ}
+    (h_max : ∀ q ∈ I, q.2 ≤ n)
+    (h_cover : ∀ k : ℤ, lo ≤ k → k < hi → (⟨b, k⟩ : Σ _ : ℕ, ℤ) ∈ insert ⟨a, n⟩ I)
+    (h_le : lo ≤ m) (h_lt : m < if b = a ∧ hi = n + 1 then n else hi) :
+    (⟨b, m⟩ : Σ _ : ℕ, ℤ) ∈ I := by
+  refine mem_of_mem_insert_of_ne (h_cover m h_le (h_lt.trans_le (by
+    split_ifs with h; exacts [h.2 ▸ (lt_add_one n).le, le_rfl]))) fun h_eq ↦ ?_
+  obtain ⟨rfl, rfl⟩ : b = a ∧ m = n := by simpa using h_eq
+  -- here `m + 1 < hi`, so the pair `(b, m + 1)` contradicts the choice of `m`
+  have succ_mem : (⟨b, m + 1⟩ : Σ _ : ℕ, ℤ) ∈ I :=
+    mem_of_mem_insert_of_ne (h_cover (m + 1) (h_le.trans (lt_add_one m).le) (by
+      simp only [true_and] at h_lt; split_ifs at h_lt with h
+      exacts [(lt_irrefl m h_lt).elim, (Int.add_one_le_of_lt h_lt).lt_of_ne' h])) (by simp)
+  exact (lt_add_one m).not_ge (h_max _ succ_mem)
+
 /-- Let `S` be a side of the chart `k` and `I` a finite set of steps `(a, n)`, of cost
 `cost a n = v_p(n) + k.differentBound + 3 a` each. Call `x` deep for orders `o` at the letter `i`
 (`deepElements`) if it lies over a constant at `i` and is fixed by `Γ'` modulo the vectors with
@@ -708,16 +794,8 @@ lemma exists_isOperatorOfCost_and_mem_deepElements (I : Finset ((_ : ℕ) × ℤ
     -- Lower `o' a u` from `n + 1` to `n`. Then `I` covers the rest.
     let low (b : ℕ) (u : ℤ) : ℤ := if b = a ∧ o' b u = n + 1 then n else o' b u
     have cover_low (b : ℕ) (u : ℤ) (hu : u ∈ S.jumpSet (i.stepBack b)) (m : ℤ) (h_le : o b u ≤ m)
-        (h_lt : m < low b u) : (⟨b, m⟩ : Σ _ : ℕ, ℤ) ∈ I := by
-      refine mem_of_mem_insert_of_ne (cover b u hu m h_le (h_lt.trans_le (by
-        simp only [low]; split_ifs with h; exacts [h.2 ▸ (lt_add_one n).le, le_rfl]))) fun h_eq ↦ ?_
-      obtain ⟨rfl, rfl⟩ : b = a ∧ m = n := by simpa using h_eq
-      -- here `m + 1 < o' b u`, so the pair `(b, m + 1)` contradicts the choice of `m`
-      have succ_mem : (⟨b, m + 1⟩ : Σ _ : ℕ, ℤ) ∈ I :=
-        mem_of_mem_insert_of_ne (cover b u hu (m + 1) (h_le.trans (lt_add_one m).le) (by
-          simp only [low, true_and] at h_lt; split_ifs at h_lt with h
-          exacts [(lt_irrefl m h_lt).elim, (Int.add_one_le_of_lt h_lt).lt_of_ne' h])) (by simp)
-      exact (lt_add_one m).not_ge (q_max _ succ_mem)
+        (h_lt : m < low b u) : (⟨b, m⟩ : Σ _ : ℕ, ℤ) ∈ I :=
+      mem_of_insert_max_cover q_max (cover b u hu) h_le h_lt
     have deep_low : A x ∈ S.deepElements i low := A_deep hx low cover_low
     -- `B` keeps the depth `low`; it remains to raise the lowered orders
     obtain ⟨B_const, B_deep⟩ : B (A x) ∈ S.deepElements i low := B_cost.mem_deepElements deep_low
@@ -735,9 +813,8 @@ fixed by `Γ'` modulo the vectors with orders `depth`. Let `x` be such a point. 
 steps `(a, n)` from `depth` to `depth'` at all jumps `u` at the letter `a` steps before `i`, and
 `e'` is at least `e` plus their costs `cost a n = v_p(n) + k.differentBound + 3 a`, then there is a
 point over `p ^ e' • c` with depth `depth'` and orders `improvedOrders orders depth'`. -/
-lemma pointsOver_nonempty_of_costs {e e' : ℕ} {depth depth' orders : ℕ → ℤ → ℤ}
-    {x : S.extensionLattice.Ambient} (hx : x ∈ S.pointsOver c i e orders depth)
-    (I : Finset ((_ : ℕ) × ℤ))
+lemma pointsOver_nonempty_of_costs {depth depth' orders : ℕ → ℤ → ℤ}
+    (hx : x ∈ S.pointsOver c i e orders depth) (I : Finset ((_ : ℕ) × ℤ))
     (cover : ∀ a : ℕ, ∀ u ∈ S.jumpSet (i.stepBack a), ∀ n : ℤ,
       depth a u ≤ n → n < depth' a u → ⟨a, n⟩ ∈ I)
     (h_cost : e + ∑ q ∈ I, cost q.1 q.2 ≤ e') :
@@ -764,14 +841,32 @@ lemma pointsOver_nonempty_of_costs {e e' : ℕ} {depth depth' orders : ℕ → �
     _ = p ^ (∑ q ∈ I, cost q.1 q.2) • p ^ s • p ^ e • S.constantAt i c := by simp [y, pr_x]
     _ = p ^ (e + ∑ q ∈ I, cost q.1 q.2 + s) • S.constantAt i c := by module
 
+/-- The submodule `S.kerWithOrders i o` of vectors over `0` with orders `o` at `i` is stable under
+`k.galMonoid`. -/
+lemma smul_mem_kerWithOrders (hx : x ∈ S.kerWithOrders i o) (g : k.galMonoid) :
+    g • x ∈ S.kerWithOrders i o := by
+  have ⟨hx_exp, (hx_zero : S.projTrivial.wittMap x = 0)⟩ := hx
+  have h_sub : g • x - x ∈ S.kerWithOrders i o :=
+    ⟨smul_sub_mem_withOrders hx_exp g, by simp [k.galMonoid.smul_def, hx_zero]⟩
+  exact (sub_mem_iff_left _ hx).1 h_sub
+
+/-- Let `x` lie in `S.pointsOver c i e o₁ o`: it lies over `p ^ e` times the constant of `c` at the
+letter `i`, with orders `o₁`, and is fixed by `Γ'` modulo orders `o`. Then for `g` in `k.galMonoid`
+the coboundary `g • x - x` lies in `S.kerWithOrders i o`. -/
+lemma smul_sub_mem_kerWithOrders (hx : x ∈ S.pointsOver c i e o₁ o) (g : k.galMonoid) :
+    g • x - x ∈ S.kerWithOrders i o := by
+  obtain ⟨-, pr_x, -, x_deep⟩ := hx
+  exact ⟨x_deep g, by simp [k.galMonoid.smul_def, pr_x, smul_comm, gal_smul_constantAt]⟩
+
 /-- Let `x` lie in `S.pointsOver c i e o₁ o`: it lies over `p ^ e` times the constant of `c` at the
 letter `i`, with orders `o₁`, and is fixed by `Γ'` modulo orders `o`. Then for `g` in `k.galMonoid`
 the element `(g • x - x) / (z τ)` (`k.zTauUnit⁻¹ • (g • x - x)`) lies in `S.kerWithOrders i o`. -/
 lemma zTauUnit_inv_smul_sub_mem_kerWithOrders (hx : x ∈ S.pointsOver c i e o₁ o) (g : k.galMonoid) :
     k.zTauUnit⁻¹ • (g • x - x) ∈ S.kerWithOrders i o := by
-  obtain ⟨x_mem, pr_x, -, x_deep⟩ := hx
-  refine ⟨JumpLattice.zTauUnit_inv_smul_sub_mem_withOrders x_mem (x_deep g), ?_⟩
-  simp [k.galMonoid.smul_def, pr_x, smul_comm, constantAt, gal_smul_letterProj]
+  have h_zero : S.projTrivial.wittMap (g • x - x) = 0 := (smul_sub_mem_kerWithOrders hx g).2
+  obtain ⟨x_mem, -, -, x_deep⟩ := hx
+  exact ⟨JumpLattice.zTauUnit_inv_smul_sub_mem_withOrders x_mem (x_deep g), by
+    simpa [LinearMap.mem_ker] using congrArg (k.zTauUnit⁻¹ • ·) h_zero⟩
 
 /-- Two points `x` and `w` over the same constant, with orders `o₁` and `o₂`, differ by a vector
 over `0` with orders `o₁ ⊓ o₂`. -/
@@ -796,7 +891,7 @@ lemma phi_pow_smul_mem_pointsOver (hw : w ∈ S.pointsOver c (i.stepBack l) e o 
   -- which raises the order there from `0` to `1`
   have quot := phi_pow_smul_mem_withOrders (zTauUnit_inv_smul_sub_mem_kerWithOrders hw g).1
   rw [show g • φ ^ l • w - φ ^ l • w = (φ ^ l • k.zTau) • φ ^ l • k.zTauUnit⁻¹ • (g • w - w) by
-    simp [← frobGroup_smul_smul, ← zTauUnit_smul, smul_sub, smul_phi_pow_comm]]
+    simp [← frobGroup_smul_smul, zTau_smul_zTauUnit_inv_smul, smul_sub, smul_phi_pow_comm]]
   refine mem_withOrders_of_mem_hodgeFil (smul_mem _ _ quot) fun a u hu h_lt μ hμ ↦ ?_
   -- the order to reach differs from the order of the quotient only at the levels below `l`
   have ha : a < l := by lia
@@ -811,30 +906,87 @@ lemma wittPairing_constantAt_one (i : k.Letter) (w : S.Ambient) :
   revert w
   exact diagTensor_induction (by simp [constantAt, wittPairing_letterProj_left])
 
+/-- The tensor product of vectors `w` in `W(C^♭) ⊗ Y` and `y` in `W(C^♭) ⊗ Y'` inside
+`W(C^♭) ⊗ (Y ⊗_O Y')`, obtained by extending `TensorProduct.mk` over `W(C^♭)`. It feeds pairs from
+two sides into the Tate dual extension form (`SidePairing.pairExtension`). -/
+abbrev wittTensor (S S' : PairingSide O) (w : S.Ambient) (y : S'.Ambient) :
+    (S.tensorLattice S').Ambient :=
+  JumpLattice.wittPairing (C := S.tensorLattice S') (TensorProduct.mk O S.Carrier S'.Carrier) w y
+
+/-- Pairing a vector `n` of the Tate dual extension `W(C^♭) ⊗ (Hom(Y ⊗ Y', O(1)) ⊕ O)` with a
+tensor `t` in `W(C^♭) ⊗ (Y ⊗_O Y')` through `P.extensionForm` (which sends `(λ, o)` to
+`p ^ m • λ + o • ψ`), producing an element of `W(C^♭) ⊗ O(1)`. -/
+abbrev SidePairing.pairExtension (P : S.SidePairing S')
+    (n : P.tateDualSide.extensionLattice.Ambient) (t : (S.tensorLattice S').Ambient) :
+    (tateLattice O).Ambient :=
+  JumpLattice.wittPairing (C := tateLattice O) P.extensionForm n t
+
 /-- Let `P` be a pairing of the lattices `Y`, `Y'` of two sides, given by a form `ψ : Y ⊗ Y' → O(1)`
 and a linear map `P.toZp : O → ℤ_p`, modulo `p ^ P.exponent`. Its Tate dual side is the lattice
 `Hom(Y ⊗ Y', O(1))`, extended by `O` through the cocycle of `P`. Pair a vector `n` of this
-extension, tensored with `W(C^♭)`, with `w ⊗ y` by `P.extensionForm`, which sends `(λ, o)` to the
-form `p ^ P.exponent • λ + o • ψ`. The value, reduced modulo `p ^ P.exponent` through `P.toZp`, is
-the pairing `P.wittPairing` of the product of the projection of `n` to `W(C^♭) ⊗ O` and `w` with
-`y`. -/
+extension, tensored with `W(C^♭)`, with `w ⊗ y` (`S.wittTensor S' w y`) by `P.extensionForm`
+(`P.pairExtension`), which sends `(λ, o)` to `p ^ P.exponent • λ + o • ψ`. The value, reduced modulo
+`p ^ P.exponent` through `P.toZp`, is the pairing `P.wittPairing` of the product of the projection
+of `n` to `W(C^♭) ⊗ O` and `w` with `y`. -/
 lemma map_wittPairing_extensionForm (n : P.tateDualSide.extensionLattice.Ambient) (w : S.Ambient)
     (y : S'.Ambient) :
     DiagTensor.map (mkQ (Ideal.span {(p : ℤ_[p]) ^ P.exponent}) ∘ₗ P.toZp)
-        (JumpLattice.wittPairing (C := tateLattice O) P.extensionForm n
-          (JumpLattice.wittPairing (C := S.tensorLattice S')
-            (TensorProduct.mk O S.Carrier S'.Carrier) w y)) =
+        (P.pairExtension n (S.wittTensor S' w y)) =
       P.wittPairing (JumpLattice.wittPairing (C := S.kerLattice) (.lsmul O S.Carrier)
         (P.tateDualSide.projTrivial.wittMap n) w) y := by
   -- Both sides are linear in each variable: compare them on pure tensors.
+  unfold SidePairing.pairExtension wittTensor
   revert n w y
   refine diagTensor_induction fun _ _ ↦ diagTensor_induction fun _ _ ↦ diagTensor_induction ?_
   -- `extensionForm (λ, o) = p ^ m • λ + o • ψ`: the terms in `ψ` agree, and `p ^ m • λ` is `0`
   -- modulo `p ^ m`
-  have h_kill (a : WittCFlat) (z : Rep.of (charRep (QuotSpan ((p : ℤ_[p]) ^ P.exponent)) χ)) :
-      p ^ P.exponent • DiagTensor.mk a z = 0 := by
-    rw [← map_nsmul, Selmer.nsmul_quot_eq_zero (by simp) z, map_zero]
-  simp [extensionForm, modPairing, mul_assoc, -nsmul_eq_mul, h_kill]
+  simp [extensionForm, modPairing, mul_assoc, -nsmul_eq_mul, TateTwist.pow_smul_eq_zero]
+
+/-! ### Jumps in the windows -/
+
+/-- A jump `u` of `U` in the windows (`FitsWindows η σ β V`: the low window `[-η, η]` or the far
+window `σ [β, β + V]`) is low, or `u` lies in `[β, β + V]`, or `-u` does. -/
+lemma low_or_far_of_fitsWindows {σ : ℤˣ} {η β V : ℕ} {U : Finset ℤ} {u : ℤ}
+    (hU : FitsWindows η σ β V U) (hu : u ∈ U) :
+    -η ≤ u ∧ u ≤ η ∨ β ≤ u ∧ u ≤ β + V ∨ β ≤ -u ∧ -u ≤ β + V :=
+  (hU u hu).imp_right (Or.imp And.right And.right)
+
+/-- Let the jumps of `T` and `S` at a letter `i` lie in `[-η, η]` or in far windows `∓σ [β, β + W]`
+of opposite signs. Then each jump `u` of the Tate dual side of a pairing of `T` and `S` lies near
+`0`, `β` or `-β`: such a jump is `0` or `-(v + w) - 1` for jumps `v` of `T` and `w` of `S`. -/
+lemma tateDualSide_jump_near {σ : ℤˣ} {η W : ℕ} {T : PairingSide O} (P : SidePairing T S) {β : ℕ}
+    (h_window : FitsOppositeWindows η σ β W (T.jumpSet i) (S.jumpSet i)) {u : ℤ}
+    (hu : u ∈ P.tateDualSide.jumpSet i) :
+    u = 0 ∨ |u + 1| ≤ max (2 * (η : ℤ)) W ∨
+      (β : ℤ) - η ≤ |u + 1| ∧ |u + 1| ≤ β + W + η := by
+  obtain rfl | ⟨v, hv, w, hw, rfl⟩ : u = 0 ∨ ∃ v ∈ T.jumpSet i, ∃ w ∈ S.jumpSet i,
+    -(v + w) - 1 = u := by simpa [mem_image₂] using hu
+  · exact .inl rfl
+  · exact .inr (by simpa only [sub_add_cancel, abs_neg] using h_window.abs_add hv hw)
+
+/-- A side is down, that is, its jumps are at most `η`, at a letter where they lie in the windows
+`[-η, η]` and `σ [β, β + V]` and the far window is negative or ends at or below `η`. -/
+lemma jump_le_of_fitsWindows {σ : ℤˣ} {η β V : ℕ} (hU : FitsWindows η σ β V (S.jumpSet i))
+    (h_sign : σ = -1 ∨ β + V ≤ η) : ∀ u ∈ S.jumpSet i, u ≤ η := by
+  intro u hu
+  obtain h_low | ⟨h_pos, h_far⟩ | ⟨-, h_far⟩ := hU u hu
+  · omega
+  · obtain rfl | h_small := h_sign
+    · exact absurd h_pos (by decide)
+    · omega
+  · omega
+
+/-- A side is up, that is, its jumps are at least `-η`, at a letter where they lie in the windows
+`[-η, η]` and `σ [β, β + V]` and the far window is positive or ends at or below `η` in modulus. -/
+lemma neg_le_jump_of_fitsWindows {σ : ℤˣ} {η β V : ℕ} (hU : FitsWindows η σ β V (S.jumpSet i))
+    (h_sign : σ = 1 ∨ β + V ≤ η) : ∀ u ∈ S.jumpSet i, -η ≤ u := by
+  intro u hu
+  obtain h_low | ⟨-, h_far⟩ | ⟨h_neg, h_far⟩ := hU u hu
+  · omega
+  · omega
+  · obtain rfl | h_small := h_sign
+    · exact absurd h_neg (by decide)
+    · omega
 
 end Points
 

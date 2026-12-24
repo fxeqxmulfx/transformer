@@ -2,6 +2,7 @@ module
 
 import Mathlib.Algebra.AffineMonoid.Basic
 import Mathlib.LinearAlgebra.Matrix.Bilinear
+import Mathlib.LinearAlgebra.Matrix.Dual
 import Mathlib.LinearAlgebra.Matrix.FiniteDimensional
 import Mathlib.RingTheory.Etale.Weakly
 import Mathlib.RingTheory.SimpleRing.Principal
@@ -82,6 +83,7 @@ def _root_.New.SpansBranchingMaps (e₀ e : Φ → ℤ)
         T * weylRep κ e x = weylRep κ₀ e₀ g * T) →
     ∃ a : ℂ, T = a • A
 
+omit [DecidableEq Φ] in
 /-- A polynomial `P` in the entries of the matrices `z τ` which vanishes on the image of
 `M ↦ (u + M - u * U M) * (1 + U M)` is zero everywhere: that map is a submersion at `0`, its
 derivative there being the identity. -/
@@ -99,6 +101,102 @@ private lemma eq_zero_of_forall_evalMatrix_eq_zero
   -- Product rule; as `U 0 = 0`, the derivative at `0` is `u * U M + (M - u * U M) = M`.
   simp [Module.End.one_eq_id]
 
+omit [DecidableEq Φ] in
+/-- The identity matrix on `N τ` with new row `ι τ (.inr ())` set to `(1, …, 1)`. -/
+private def unitLastRow (τ : Φ) : Matrix (N τ) (N τ) ℂ :=
+  of fun a c ↦ if a = ι τ (.inr ()) ∨ a = c then 1 else 0
+
+omit [DecidableEq Φ] in
+/-- The upper-triangular projection for `newRowOrder ι ⊤` that agrees with `M` above the diagonal
+and has column sums equal to the new row `ι τ (.inr ())` of `M`. -/
+private noncomputable def upperTriangularProj (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) (τ : Φ) :
+    Matrix (N τ) (N τ) ℂ :=
+  of fun a c ↦
+    (if newRowOrder ι ⊤ τ a < newRowOrder ι ⊤ τ c then M τ a c else 0) +
+      if a = c then
+        M τ (ι τ (.inr ())) c - ∑ d with newRowOrder ι ⊤ τ d < newRowOrder ι ⊤ τ c, M τ d c
+      else 0
+
+omit [DecidableEq Φ] [Fintype Φ] [∀ τ, DecidableEq (n τ)] in
+/-- `upperTriangularProj` is `ℂ`-linear in `M`. -/
+private lemma isLinearMap_upperTriangularProj :
+    IsLinearMap ℂ (upperTriangularProj (ι := ι)) := by
+  constructor
+  · simp only [Pi.add_apply, Matrix.add_apply, sum_add_distrib, funext_iff, of_add_of,
+      EmbeddingLike.apply_eq_iff_eq, upperTriangularProj]
+    intro x y τ a c
+    split_ifs <;> ring
+  · simp only [Pi.smul_apply, Matrix.smul_apply, smul_eq_mul, ← mul_sum, funext_iff, smul_of,
+      EmbeddingLike.apply_eq_iff_eq, upperTriangularProj]
+    intro c x τ a c'
+    split_ifs <;> ring
+
+omit [DecidableEq Φ] [Fintype Φ] in
+/-- The `ℂ`-linear projection `upperTriangularProj` yields the lower-triangular factorisation
+`u + (M - u * upperTriangularProj M) = blockScalar ι g 1 * u` where `u` is the identity matrix with
+new row `(1, …, 1)`. -/
+private lemma exists_lowerTriangular_mul_unitLastRow (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) :
+    ∃ g : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ,
+      (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) ∧
+        unitLastRow ι + (M - unitLastRow ι * upperTriangularProj (ι := ι) M) =
+          blockScalar ι g 1 * unitLastRow ι := by
+  -- The new row of `u * U M` is that of `M` and its other rows are those of `U M`; so the first
+  -- factor has new row `(1, …, 1)` and zeros above the diagonal in the other rows.
+  refine ⟨fun τ ↦ ((1 + M - upperTriangularProj (ι := ι) M) τ).submatrix (ι τ ∘ .inl)
+    (ι τ ∘ .inl), ?_⟩
+  simp only [BlockTriangular, newRowOrder_inl, newRowOrder_inr, Pi.top_apply, Fin.top_eq_last,
+    Fin.cast_lt_cast, sum_filter, reindex_equiv (ι _), Equiv.symm_apply_apply, sum_sum_type,
+    Fin.succAbove_last, univ_unique, PUnit.default_eq_unit, sum_singleton,
+    Pi.sub_apply, Pi.add_apply, Pi.one_apply, transpose_apply,
+    submatrix_apply, Function.comp_apply, Matrix.sub_apply, Matrix.add_apply, Matrix.one_apply,
+    EmbeddingLike.apply_eq_iff_eq, Sum.inl.injEq, of_apply, Fin.castSucc_lt_castSucc_iff,
+    sub_eq_zero, blockScalar.eq_unfold,
+    reindex_apply, diagonal_one, funext_iff, Pi.mul_apply, ← ext_iff, Matrix.mul_apply, ite_mul,
+    one_mul, zero_mul, or_self, sum_ite_irrel, sum_add_distrib, sum_const_zero, mul_ite, mul_one,
+    mul_zero, reduceCtorEq, false_or, true_or, ↓reduceIte, Sum.forall, add_zero,
+    Finset.sum_ite_eq', mem_univ, Fin.castSucc_lt_last, lt_self_iff_false, zero_add,
+    Finset.sum_ite_eq, fromBlocks_apply₁₁, fromBlocks_apply₁₂, Matrix.zero_apply, sub_self,
+    implies_true, and_true, or_false, fromBlocks_apply₂₁, fromBlocks_apply₂₂, add_eq_left,
+    add_sub_cancel, upperTriangularProj, unitLastRow]
+  refine ⟨fun τ i j hlt ↦ ?_, fun x ↦ ⟨fun a a₁ ↦ (add_sub_assoc _ _ _).symm,
+    fun b a ↦ ?_⟩⟩
+  · have hne : j ≠ i := fun h ↦ by subst h; exact lt_irrefl _ hlt
+    simp only [hne, ↓reduceIte, zero_add, hlt, add_zero]
+  · cases b
+    ring
+
+omit [DecidableEq Φ] in
+/-- There exist a family of matrices `u` and a continuous `ℂ`-linear map `U` on families of
+`N τ × N τ` matrices such that for every `M`:
+1. `u + (1 - u • U) M = blockScalar ι g 1 * u` for some lower triangular `g` (that is,
+   `(g τ)ᵀ.BlockTriangular (rowEquivFin n τ)`);
+2. `1 + U M τ` is upper triangular for `newRowOrder ι ⊤ τ` at every `τ`.
+
+Concretely, `u` is the identity matrix with new row `(1, …, 1)`, and `U M` is upper triangular for
+`newRowOrder ι ⊤`, agrees with `M` above the diagonal, and has column sums equal to the new row of
+`M`. -/
+private lemma exists_upperTriangular_decomp :
+    ∃ (u : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ)
+      (U : (∀ τ : Φ, Matrix (N τ) (N τ) ℂ) →L[ℂ] ∀ τ : Φ, Matrix (N τ) (N τ) ℂ),
+      (∀ M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ, ∃ g : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ,
+        (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) ∧
+          u + (1 - u • U) M = blockScalar ι g 1 * u) ∧
+      ∀ (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) (τ : Φ),
+        (1 + U M τ)ᵀᵀ.BlockTriangular (newRowOrder ι ⊤ τ) := by
+  let U : (∀ τ : Φ, Matrix (N τ) (N τ) ℂ) →L[ℂ] ∀ τ : Φ, Matrix (N τ) (N τ) ℂ :=
+    ((isLinearMap_upperTriangularProj (ι := ι)).mk' _).toContinuousLinearMap
+  refine ⟨unitLastRow ι, U, fun M ↦ ?_, fun M τ ↦ ?_⟩
+  · simpa only [U, LinearMap.coe_toContinuousLinearMap', IsLinearMap.mk'_apply, sub_apply,
+      one_apply_eq_self, smul_apply, smul_eq_mul] using
+      exists_lowerTriangular_mul_unitLastRow (ι := ι) M
+  · simp only [BlockTriangular, LinearMap.coe_toContinuousLinearMap', IsLinearMap.mk'_apply,
+      transpose_add, transpose_one, transpose_of, transpose_apply, Matrix.add_apply,
+      Matrix.one_apply, of_apply, U, upperTriangularProj]
+    intro i j hlt
+    have hne : j ≠ i := fun h ↦ by subst h; exact lt_irrefl _ hlt
+    have hnot : ¬ newRowOrder ι ⊤ τ i < newRowOrder ι ⊤ τ j := not_lt_of_gt hlt
+    simp only [Function.swap, hne, hne.symm, hnot, ↓reduceIte, add_zero]
+
 /-- There is a complex vector `v` whose images `schur κ (diag(g, 1)) *ᵥ v`, for `g` ranging over
 tuples of lower triangular matrices on the rows `n τ`, span the whole space: a row vector `r`
 killing all of them is zero. Here `schur κ` is the Schur matrix, acting on the vectors indexed by
@@ -112,75 +210,21 @@ lemma exists_cyclic_lower_triangular (κ : Φ → ℕ → ℕ) :
       (∀ g : (τ : Φ) → Matrix (n τ) (n τ) ℂ, (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) →
         r ⬝ᵥ schur κ (blockScalar ι g 1) *ᵥ v = 0) →
       r = 0 := by
-  -- Let `u` be the identity matrix with new row `(1, …, 1)` and `v` the evaluation vector at the
-  -- permutation array `permArray E` of the row order `E` (new row last); the cyclic vector is
+  -- Let `v` be the evaluation vector at the permutation array `permArray E` of the row order `E`
+  -- (new row last), and take `(u, U)` from `exists_upperTriangular_decomp`; the cyclic vector is
   -- `schur κ u *ᵥ v`.
   -- The map `M ↦ (u + M - u * U M) * (1 + U M)` is a submersion at `0`, and the polynomial
   -- function `z ↦ r ⬝ᵥ schur κ z *ᵥ v` vanishes on its image, hence everywhere.
   -- Below, `(1 - u • U) M` is `M - u * U M`.
   let E : ∀ τ : Φ, N τ ≃ Fin (rankAt N τ) := newRowOrder ι ⊤
-  let u (τ : Φ) : Matrix (N τ) (N τ) ℂ := of fun a c ↦ if a = ι τ (.inr ()) ∨ a = c then 1 else 0
   let v : WeylIndexFamily N κ → ℂ := weylEval N κ (permArray fun (τ : Φ) (a : N τ) ↦ (E τ a : ℕ))
-  -- `U M` is upper triangular for the order `E`, equals `M` above the diagonal, and its column
-  -- sums are the new row of `M`.
-  let U₀ (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) (τ : Φ) : Matrix (N τ) (N τ) ℂ := of fun a c ↦
-    (if E τ a < E τ c then M τ a c else 0) +
-      if a = c then M τ (ι τ (.inr ())) c - ∑ d with E τ d < E τ c, M τ d c else 0
-  have hU₀_linear : IsLinearMap ℂ U₀ := by
-    constructor
-    · simp only [Pi.add_apply, Matrix.add_apply, sum_add_distrib, funext_iff, of_add_of,
-      EmbeddingLike.apply_eq_iff_eq, U₀]
-      intro x y τ a c
-      split_ifs <;> ring
-    · simp only [Pi.smul_apply, Matrix.smul_apply, smul_eq_mul, ← mul_sum, funext_iff, smul_of,
-      EmbeddingLike.apply_eq_iff_eq, U₀]
-      intro c x τ a c'
-      split_ifs <;> ring
-  let U : (∀ τ : Φ, Matrix (N τ) (N τ) ℂ) →L[ℂ] ∀ τ : Φ, Matrix (N τ) (N τ) ℂ :=
-    (hU₀_linear.mk' U₀).toContinuousLinearMap
+  obtain ⟨u, U, h_factor, h_upper⟩ := exists_upperTriangular_decomp ι
   refine ⟨schur κ u *ᵥ v, fun r hr ↦ ?_⟩
-  -- The new row of `u * U M` is that of `M` and its other rows are those of `U M`; so the first
-  -- factor has new row `(1, …, 1)` and zeros above the diagonal in the other rows.
-  have h_factor (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) :
-      ∃ g : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ, (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) ∧
-        u + (1 - u • U) M = blockScalar ι g 1 * u := by
-    refine ⟨fun τ ↦ ((1 + M - U M) τ).submatrix (ι τ ∘ .inl) (ι τ ∘ .inl), ?_⟩
-    simp only [BlockTriangular, newRowOrder, Pi.top_apply, Fin.top_eq_last, Equiv.optionCongr_symm,
-      Equiv.symm_trans, Equiv.symm_symm, finCongr_symm, Equiv.trans_apply, Equiv.optionCongr_apply,
-      finCongr_apply, Fin.cast_lt_cast, sum_filter, reindex_equiv (ι _), Equiv.symm_apply_apply,
-      sum_sum_type, Equiv.optionEquivSumPUnit_symm_inl, Option.map_some, finSuccEquiv'_symm_some,
-      Fin.succAbove_last, univ_unique, PUnit.default_eq_unit, Equiv.optionEquivSumPUnit_symm_inr,
-      Option.map_none, finSuccEquiv'_symm_none, sum_singleton, LinearMap.coe_toContinuousLinearMap',
-      IsLinearMap.mk'_apply, Pi.sub_apply, Pi.add_apply, Pi.one_apply, transpose_apply,
-      submatrix_apply, Function.comp_apply, Matrix.sub_apply, Matrix.add_apply, Matrix.one_apply,
-      EmbeddingLike.apply_eq_iff_eq, Sum.inl.injEq, of_apply, Fin.castSucc_lt_castSucc_iff,
-      sub_eq_zero, sub_apply, one_apply_eq_self, smul_apply, smul_eq_mul, blockScalar.eq_unfold,
-      reindex_apply, diagonal_one, funext_iff, Pi.mul_apply, ← ext_iff, Matrix.mul_apply, ite_mul,
-      one_mul, zero_mul, or_self, sum_ite_irrel, sum_add_distrib, sum_const_zero, mul_ite, mul_one,
-      mul_zero, reduceCtorEq, false_or, true_or, ↓reduceIte, Sum.forall, add_zero,
-      Finset.sum_ite_eq', mem_univ, Fin.castSucc_lt_last, lt_self_iff_false, zero_add,
-      Finset.sum_ite_eq, fromBlocks_apply₁₁, fromBlocks_apply₁₂, Matrix.zero_apply, sub_self,
-      implies_true, and_true, or_false, fromBlocks_apply₂₁, fromBlocks_apply₂₂, add_eq_left,
-      add_sub_cancel, U, U₀, E, u]
-    refine ⟨fun τ i j hlt ↦ ?_, fun x ↦ ⟨fun a a₁ ↦ (add_sub_assoc _ _ _).symm,
-      fun b a ↦ ?_⟩⟩
-    · have hne : j ≠ i := fun h ↦ by subst h; exact lt_irrefl _ hlt
-      simp only [hne, ↓reduceIte, zero_add, hlt, add_zero]
-    · cases b
-      ring
-  -- The upper triangular second factor only scales `v`.
+  -- The upper triangular second factor only scales `v`: both sides are coordinates of the kernel at
+  -- `permArray E`, substituted by `1 + U M`.
   have h_eigen (M : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) : schur κ (fun τ : Φ ↦ 1 + U M τ) *ᵥ v =
-      (∏ τ : Φ, ∏ a : N τ, (1 + U M) τ a a ^ diagramWeight (rankAt N) κ (τ, E τ a)) • v := by
-    have h_upper (τ : Φ) : (1 + U M τ)ᵀᵀ.BlockTriangular (E τ) := by
-      simp only [BlockTriangular, LinearMap.coe_toContinuousLinearMap', IsLinearMap.mk'_apply,
-        transpose_add, transpose_one, transpose_of, transpose_apply, Matrix.add_apply,
-        Matrix.one_apply, of_apply, U, U₀]
-      intro i j hlt
-      have hne : j ≠ i := fun h ↦ by subst h; exact lt_irrefl _ hlt
-      have hnot : ¬ E τ i < E τ j := not_lt_of_gt hlt
-      simp only [Function.swap, hne, hne.symm, hnot, ↓reduceIte, add_zero]
-    -- Both sides are coordinates of the kernel at `permArray E`, substituted by `1 + U M`.
-    exact toPoly_injective (by simpa [v] using rowSubst_weylKernel_permArray E _ h_upper)
+      (∏ τ : Φ, ∏ a : N τ, (1 + U M) τ a a ^ diagramWeight (rankAt N) κ (τ, E τ a)) • v :=
+    toPoly_injective (by simpa [v] using rowSubst_weylKernel_permArray E _ (h_upper M))
   let P : MvPolynomial ((τ : Φ) × N τ × N τ) ℂ := C ∘ r ⬝ᵥ schur κ (genericMatrixAt ℂ N) *ᵥ C ∘ v
   have hP (z : ∀ τ : Φ, Matrix (N τ) (N τ) ℂ) : evalMatrix z P = r ⬝ᵥ schur κ z *ᵥ v := by
     simp [P, Function.comp_def, map_dotProduct, map_mulVec]
@@ -226,11 +270,15 @@ private lemma map_branchKernel {S T : Type} [CommRing S] [CommRing T] (φ : S �
     fromBlocks_apply₂₂, one_apply_eq, zero_add, apply_ite, map_eval, Function.comp_def, map_add,
     map_sum, map_zero, map_highestPoly]
 
+section CommRingScalar
+
+variable {S : Type} [CommRing S]
+
 omit [DecidableEq Φ] [∀ τ : Φ, DecidableEq (N τ)] [∀ τ : Φ, DecidableEq (n τ)] in
 /-- In `y`, `branchKernel` is a semi-invariant of the upper triangular group: replacing `y` by
 `borelMul Sigma.fst b y` multiplies it by the diagonal entries of `b` to the powers given by the
 weights of `γ` and `κ'`. -/
-private lemma branchKernel_borelMul {S : Type} [CommRing S] (b : Φ × ℕ × ℕ → S)
+private lemma branchKernel_borelMul (b : Φ × ℕ × ℕ → S)
     (x : Sigma n × ℕ → S) (y : Sigma N × ℕ → S) :
     branchKernel ι γ κ' x (borelMul Sigma.fst b y) =
       ((diagramWeight (rankAt N) γ + diagramWeight (rankAt N) κ').prod
@@ -245,7 +293,7 @@ omit [DecidableEq Φ] [∀ τ : Φ, DecidableEq (N τ)] in
 /-- Let `y'` be the array `diag(g, s) y` and `x'` the array `gᵀ x`. The kernel at `x` and `y'` is
 the kernel at `x'` and `y` times the product of the powers
 `s τ ^ diagramWeight (rankAt N) γ (τ, 0)`. -/
-private lemma branchKernel_blockScalar {S : Type} [CommRing S] (g : ∀ τ : Φ, Matrix (n τ) (n τ) S)
+private lemma branchKernel_blockScalar (g : ∀ τ : Φ, Matrix (n τ) (n τ) S)
     (s : Φ → S) (x : Sigma n × ℕ → S) (y : Sigma N × ℕ → S) :
     branchKernel ι γ κ' x (fun p : Sigma N × ℕ ↦
         ∑ a : N p.1.fst, blockScalar ι g s p.1.fst p.1.snd a * y (⟨p.1.fst, a⟩, p.2)) =
@@ -269,7 +317,7 @@ private lemma branchKernel_blockScalar {S : Type} [CommRing S] (g : ∀ τ : Φ,
 
 /-- Up to the factor `∏ τ, det (g τ) ^ κ' τ (rankAt n τ)`, the Schur matrix of `g` acts on
 `detPowToPoly n κ₀ κ' S θ` as the substitution `x ↦ gᵀ x`. -/
-private lemma detPowToPoly_smul_schur_mulVec {S : Type} [CommRing S] [IsDomain S] [CharZero S]
+private lemma detPowToPoly_smul_schur_mulVec [IsDomain S] [CharZero S]
     (g : ∀ τ : Φ, Matrix (n τ) (n τ) S) (θ : WeylIndexFamily n κ₀ → S) :
     detPowToPoly n κ₀ κ' S ((∏ τ : Φ, (g τ).det ^ κ' τ (rankAt n τ)) • schur κ₀ g *ᵥ θ) =
       rowSubst (fun τ : Φ ↦ (g τ)ᵀ) (detPowToPoly n κ₀ κ' S θ) := by
@@ -277,6 +325,8 @@ private lemma detPowToPoly_smul_schur_mulVec {S : Type} [CommRing S] [IsDomain S
   -- ranks agree), and by `rowSubst_detPow` the substitution scales `detPow` by
   -- `∏ τ, det (g τ) ^ κ' τ (rankAt n τ)`.
   simp [detPowToPoly, toPoly_schur, rowSubst_detPow, det_transpose]
+
+end CommRingScalar
 
 omit [∀ τ : Φ, DecidableEq (N τ)] in
 /-- Let `c` times the product of the two kernels in `hη` be `toPoly n κ₀ η`, and let `y` have new
@@ -307,14 +357,11 @@ private lemma exists_eval_detPowToPoly_eq_mul_branchKernel {c : ℤ} {η : WeylI
     Pi.one_apply, diagonal_one, branchVector, rankAt_eq_succ ι, prod_range_succ' (_ ^ γ _ ·),
     det_fin_zero, one_pow, mul_one, prod_range_succ, prod_mul_distrib, submatrix_apply, g]
   simp only [permArray, Int.cast_ite, Int.cast_one, Int.cast_zero, ite_mul, one_mul, zero_mul,
-    newRowOrder, Pi.zero_apply, Equiv.optionCongr_symm, Equiv.symm_trans, Equiv.symm_symm,
-    finCongr_symm, Equiv.trans_apply, Equiv.optionCongr_apply, finCongr_apply, Fin.val_cast,
-    reindex_equiv (ι _), Equiv.symm_apply_apply, sum_sum_type, univ_unique, PUnit.default_eq_unit,
-    sum_singleton, Equiv.optionEquivSumPUnit_symm_inl, Option.map_some, finSuccEquiv'_symm_some,
+    newRowOrder_inl, newRowOrder_inr, Pi.zero_apply, Fin.val_cast, reindex_equiv (ι _),
+    Equiv.symm_apply_apply, sum_sum_type, univ_unique, PUnit.default_eq_unit, sum_singleton,
     Fin.zero_succAbove, Fin.val_succ, fromBlocks_apply₁₁, of_apply, fromBlocks_apply₁₂,
-    Matrix.zero_apply, add_zero, Equiv.optionEquivSumPUnit_symm_inr, Option.map_none,
-    finSuccEquiv'_symm_none, Fin.coe_ofNat_eq_mod, Nat.zero_mod, fromBlocks_apply₂₁, sum_const_zero,
-    fromBlocks_apply₂₂, one_apply_eq, zero_add, sum_ite_irrel, det_succ_row_zero,
+    Matrix.zero_apply, add_zero, Fin.coe_ofNat_eq_mod, Nat.zero_mod, fromBlocks_apply₂₁,
+    sum_const_zero, fromBlocks_apply₂₂, one_apply_eq, zero_add, sum_ite_irrel, det_succ_row_zero,
     Nat.succ_eq_add_one, Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte, submatrix,
     Nat.add_right_cancel_iff, Nat.right_eq_add, mul_assoc, Fin.sum_univ_succ, pow_zero, hy,
     mul_zero, mul_pow, prod_mul_distrib, Pi.top_apply, Fin.top_eq_last, Fin.succAbove_last,
@@ -328,6 +375,59 @@ private lemma exists_eval_detPowToPoly_eq_mul_branchKernel {c : ℤ} {η : WeylI
   congr! <;> simp +instances (disch := grind) [ite_eq_right, ← Fin.eq_mk_iff_val_eq,
     Nat.mod_eq_of_lt, Fin.add_def, -finRotate_symm_apply, ← Equiv.eq_symm_apply,
     Function.swap]
+
+omit [∀ τ : Φ, DecidableEq (N τ)] in
+/-- Under the Weyl-kernel identity `hη`, clearing the new row beyond its first entry via column
+operations multiplies `branchKernel` by a monomial `y ^ μ` and places every `y`-coefficient of
+`c • branchKernel ι γ κ' (C ∘ X) X` in the range of `detPowToPoly n κ₀ κ' ℤ`. -/
+private lemma coeff_branchKernel_mem_range_detPowToPoly {c : ℤ} {η : WeylIndexFamily n κ₀ → ℤ}
+    (hη : c • (weylKernel n (fun (τ : Φ) (h : ℕ) ↦ γ τ (h + 1)) (permArray fun (τ : Φ) (a : n τ) ↦
+          ((finRotate (Fintype.card (n τ))).symm (rowEquivFin n τ a) : ℕ)) *
+        weylKernel n κ' (permArray fun (τ : Φ) (i : n τ) ↦ (rowEquivFin n τ i : ℕ))) =
+      toPoly n κ₀ η) :
+    ∀ δ : Sigma N × ℕ →₀ ℕ,
+      (c • branchKernel ι γ κ' (C ∘ (X : Sigma n × ℕ → MatrixPoly (Sigma n) ℤ)) X).coeff δ ∈
+        (detPowToPoly n κ₀ κ' ℤ).range.toAddSubgroup := by
+  -- Column operations on the generic point `X`, with `X₀ τ` and `X_j τ` its entries in the new row
+  -- and columns `0` and `j`: column `0` is multiplied by `X₀ τ`, and column `j > 0` becomes
+  -- `X₀ τ * column j - X_j τ * column 0`. They clear the new row beyond its first entry and
+  -- multiply the kernel by a monomial `y ^ μ`.
+  let β : Φ × ℕ × ℕ → MatrixPoly (Sigma N) ℤ := fun (τ, i, j) ↦
+    (if i = j then 1 else if i = 0 then -1 else 0) * X (⟨τ, ι τ (.inr ())⟩, j - i)
+  have h_new_row (τ : Φ) (j : ℕ) : borelMul Sigma.fst β X (⟨τ, ι τ (.inr ())⟩, j + 1) = 0 := by
+    simp only [borelMul, ite_mul, one_mul, neg_mul, zero_mul, mul_ite, mul_neg, mul_comm,
+      sum_range_succ', Nat.add_right_cancel_iff, Nat.reduceSubDiff, Nat.add_eq_zero_iff,
+      one_ne_zero, and_false, ↓reduceIte, Finset.sum_ite_eq', Finset.mem_range,
+      lt_add_iff_pos_right, Order.lt_one_iff, tsub_self, Nat.right_eq_add, tsub_zero,
+      add_neg_cancel, β]
+  obtain ⟨θ, μ, hθ⟩ : ∃ (θ : WeylIndexFamily n κ₀ → MatrixPoly (Sigma N) ℤ) (μ : Sigma N × ℕ →₀ ℕ),
+      ∀ x : Sigma n × ℕ → MatrixPoly (Sigma N) ℤ,
+        eval x (detPowToPoly n κ₀ κ' (MatrixPoly (Sigma N) ℤ) θ) =
+          monomial μ 1 * (branchKernel ι γ κ' x X * (c : MatrixPoly (Sigma N) ℤ)) := by
+    obtain ⟨θ, hθ⟩ := exists_eval_detPowToPoly_eq_mul_branchKernel ι hη _ h_new_row
+    -- `μ` is the exponent of the monomial that `branchKernel_borelMul` gives for `β`; it is found
+    -- by unification in the `simpa`, so it is left as a hole.
+    exact ⟨θ, _, by simpa only [ite_mul, one_mul, neg_mul, zero_mul, branchKernel_borelMul,
+      Finsupp.prod, ↓reduceIte, tsub_self, Finsupp.coe_add, Pi.add_apply, X_pow_eq_monomial,
+      Finsupp.single_add, ← monomial_sum_one, sum_add_distrib, Int.cast_comm, mul_assoc,
+      β] using hθ⟩
+  -- Compare the coefficients of `y ^ (μ + δ)` in `hθ`: the coefficient of `y ^ δ` in
+  -- `c • branchKernel` lies in the range of `detPowToPoly n κ₀ κ' ℤ`.
+  intro δ
+  refine ⟨fun i ↦ (θ i).coeff (μ + δ), MvPolynomial.funext fun x ↦ ?_⟩
+  have h_shift : (eval (C ∘ x) (detPowToPoly n κ₀ κ' (MatrixPoly (Sigma N) ℤ) θ)).coeff (μ + δ) =
+      (branchKernel ι γ κ' (fun p : Sigma n × ℕ ↦ (x p : MatrixPoly (Sigma N) ℤ)) X *
+        (c : MatrixPoly (Sigma N) ℤ)).coeff δ := by
+    rw [hθ, coeff_monomial_mul, one_mul]
+    -- On `ℤ` the map `C` is the cast by definition.
+    rfl
+  simpa only [detPowToPoly, LinearMap.coe_comp, Function.comp_apply, LinearMap.mulRight_apply,
+    map_mul, eval_toPoly, dotProduct, weylEval, mulVec, map_apply, Int.cast_eq,
+    mul_comm (eval x _), AddMonoidAlgebra.coeff_smul, Finsupp.coe_smul, Pi.smul_apply, smul_eval,
+    ← coeff_map, map_branchKernel, map_C, eval_X, eq_intCast, map_X, ← map_detPow C,
+    ← map_nablaBasis C, eval_map, ← eval₂_comp, ← zsmul_eq_mul, ← Int.cast_comm,
+    AddMonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply, Int.zsmul_eq_mul]
+    using h_shift
 
 /-- Let `c • (weylKernel n γ₁ P₁ * weylKernel n κ' P) = toPoly n κ₀ η` for an integer `c` and an
 integer vector `η`, where `γ₁ τ h = γ τ (h + 1)`, `P` is the permutation array of the row order
@@ -361,29 +461,6 @@ lemma exists_int_branching_of_weylKernel {c : ℤ} {η : WeylIndexFamily n κ₀
   -- values `m * branchKernel ι γ κ' x y`. We move `η` to the generic point, read off `B` from the
   -- coefficients of the kernel, and get both claims from one fact: `B ev_y` represents `c` times
   -- the kernel at `y`.
-  -- Column operations on the generic point `X`, with `X₀ τ` and `X_j τ` its entries in the new row
-  -- and columns `0` and `j`: column `0` is multiplied by `X₀ τ`, and column `j > 0` becomes
-  -- `X₀ τ * column j - X_j τ * column 0`. They clear the new row beyond its first entry and
-  -- multiply the kernel by a monomial `y ^ μ`.
-  let β : Φ × ℕ × ℕ → MatrixPoly (Sigma N) ℤ := fun (τ, i, j) ↦
-    (if i = j then 1 else if i = 0 then -1 else 0) * X (⟨τ, ι τ (.inr ())⟩, j - i)
-  have h_new_row (τ : Φ) (j : ℕ) : borelMul Sigma.fst β X (⟨τ, ι τ (.inr ())⟩, j + 1) = 0 := by
-    simp only [borelMul, ite_mul, one_mul, neg_mul, zero_mul, mul_ite, mul_neg, mul_comm,
-      sum_range_succ', Nat.add_right_cancel_iff, Nat.reduceSubDiff, Nat.add_eq_zero_iff,
-      one_ne_zero, and_false, ↓reduceIte, Finset.sum_ite_eq', Finset.mem_range,
-      lt_add_iff_pos_right, Order.lt_one_iff, tsub_self, Nat.right_eq_add, tsub_zero,
-      add_neg_cancel, β]
-  obtain ⟨θ, μ, hθ⟩ : ∃ (θ : WeylIndexFamily n κ₀ → MatrixPoly (Sigma N) ℤ) (μ : Sigma N × ℕ →₀ ℕ),
-      ∀ x : Sigma n × ℕ → MatrixPoly (Sigma N) ℤ,
-        eval x (detPowToPoly n κ₀ κ' (MatrixPoly (Sigma N) ℤ) θ) =
-          monomial μ 1 * (branchKernel ι γ κ' x X * (c : MatrixPoly (Sigma N) ℤ)) := by
-    obtain ⟨θ, hθ⟩ := exists_eval_detPowToPoly_eq_mul_branchKernel ι hη _ h_new_row
-    -- `μ` is the exponent of the monomial that `branchKernel_borelMul` gives for `β`; it is found
-    -- by unification in the `simpa`, so it is left as a hole.
-    exact ⟨θ, _, by simpa only [ite_mul, one_mul, neg_mul, zero_mul, branchKernel_borelMul,
-      Finsupp.prod, ↓reduceIte, tsub_self, Finsupp.coe_add, Pi.add_apply, X_pow_eq_monomial,
-      Finsupp.single_add, ← monomial_sum_one, sum_add_distrib, Int.cast_comm, mul_assoc,
-      β] using hθ⟩
   -- `c` times the kernel at generic `x` and `y` is a polynomial in `y` over `ℤ[x]`. As a
   -- semi-invariant it is a combination of the basis `nablaBasis`, with coordinates `f`. The weight
   -- is written with the zero sum that `nabla_le_span_nablaBasis_mul_detPow 0` expects.
@@ -395,26 +472,12 @@ lemma exists_int_branching_of_weylKernel {c : ℤ} {η : WeylIndexFamily n κ₀
       Function.comp_apply, eval₂Hom_C, eval₂Hom_X', branchKernel_borelMul, mul_left_comm,
       implies_true]
   obtain ⟨f, hf⟩ := LinearMap.mem_range.mp (nabla_le_span_nablaBasis_mul_detPow 0 h_semi)
-  -- Compare the coefficients of `y ^ (μ + δ)` in `hθ`: the coefficient of `y ^ δ` in that
-  -- polynomial lies in the range of `detPowToPoly n κ₀ κ' ℤ`. By `coord_mem_of_coeff_mem` so do the
-  -- coordinates `f j`; their preimages `B j` are the columns of the matrix.
+  -- Each `y`-coefficient lies in the range of `detPowToPoly n κ₀ κ' ℤ`; by `coord_mem_of_coeff_mem`
+  -- so do the coordinates `f j`, and their preimages `B j` are the columns of the matrix.
   have h_coeff (δ : Sigma N × ℕ →₀ ℕ) :
       (c • branchKernel ι γ κ' (C ∘ (X : Sigma n × ℕ → MatrixPoly (Sigma n) ℤ)) X).coeff δ ∈
-        (detPowToPoly n κ₀ κ' ℤ).range.toAddSubgroup := by
-    refine ⟨fun i ↦ (θ i).coeff (μ + δ), MvPolynomial.funext fun x ↦ ?_⟩
-    have h_shift : (eval (C ∘ x) (detPowToPoly n κ₀ κ' (MatrixPoly (Sigma N) ℤ) θ)).coeff (μ + δ) =
-        (branchKernel ι γ κ' (fun p : Sigma n × ℕ ↦ (x p : MatrixPoly (Sigma N) ℤ)) X *
-          (c : MatrixPoly (Sigma N) ℤ)).coeff δ := by
-      rw [hθ, coeff_monomial_mul, one_mul]
-      -- On `ℤ` the map `C` is the cast by definition.
-      rfl
-    simpa only [detPowToPoly, LinearMap.coe_comp, Function.comp_apply, LinearMap.mulRight_apply,
-      map_mul, eval_toPoly, dotProduct, weylEval, mulVec, map_apply, Int.cast_eq,
-      mul_comm (eval x _), AddMonoidAlgebra.coeff_smul, Finsupp.coe_smul, Pi.smul_apply, smul_eval,
-      ← coeff_map, map_branchKernel, map_C, eval_X, eq_intCast, map_X, ← map_detPow C,
-      ← map_nablaBasis C, eval_map, ← eval₂_comp, ← zsmul_eq_mul, ← Int.cast_comm,
-      AddMonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply, Int.zsmul_eq_mul]
-      using h_shift
+        (detPowToPoly n κ₀ κ' ℤ).range.toAddSubgroup :=
+    coeff_branchKernel_mem_range_detPowToPoly ι hη δ
   have h_coord : ∀ j : WeylIndexFamily N (γ + κ'), ∃ b : WeylIndexFamily n κ₀ → ℤ,
       detPowToPoly n κ₀ κ' ℤ b = f j :=
     coord_mem_of_coeff_mem _ _ hf h_coeff
@@ -467,6 +530,23 @@ private def branchingDefect {R : Type} [CommRing R] (κ₀ γ κ' : Φ → ℕ �
   mulRightLinearMap _ R (schur (γ + κ') (blockScalar (R := R) ι g 1)) -
     (∏ τ, (g τ).det ^ κ' τ (rankAt n τ)) • mulLeftLinearMap _ R (schur κ₀ g)
 
+/-- Evaluating the `(i, j)`-entry of `branchingDefect` at the generic matrix tuple
+`genericMatrixAt ℂ n` and `T.map C` at a complex matrix tuple `z` yields the `(i, j)`-entry of
+`branchingDefect` at `z` and `T`. -/
+private lemma evalMatrix_branchingDefect
+    (T : Matrix (WeylIndexFamily n κ₀) (WeylIndexFamily N (γ + κ')) ℂ)
+    (z : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ)
+    (i : WeylIndexFamily n κ₀) (j : WeylIndexFamily N (γ + κ')) :
+    evalMatrix z (branchingDefect ι κ₀ γ κ' (genericMatrixAt ℂ n) (T.map C) i j) =
+      branchingDefect ι κ₀ γ κ' z T i j := by
+  simp only [branchingDefect, Pi.add_apply, blockScalar.eq_unfold, reindex_apply, Pi.one_apply,
+    diagonal_one, LinearMap.sub_apply, mulRightLinearMap_apply, LinearMap.smul_apply,
+    mulLeftLinearMap_apply, Matrix.sub_apply, Matrix.smul_apply, smul_eq_mul, map_sub,
+    map_matrix_mul, Matrix.map_map, Function.comp_def, eval_C, map_id', FitsRanks.refl,
+    ← schur_map, ← submatrix_map, fromBlocks_map, genericMatrixAt_map_evalMatrix, map_zero,
+    Matrix.map_zero, map_one, Matrix.map_one, map_mul, map_prod, map_pow, map_det,
+    mapMatrix_apply]
+
 /-- By Zariski density of the unitary group, a complex matrix `T` that intertwines `weylRep` on
 unitary block matrices `diag(g, 1)` (with `e₀ τ = e τ + κ' τ (rankAt n τ)`) has zero
 `branchingDefect` at every tuple `g` of complex matrices. -/
@@ -479,19 +559,9 @@ private lemma branchingDefect_eq_zero_of_unitary {e e₀ : Φ → ℤ}
         T * weylRep (γ + κ') e x = weylRep κ₀ e₀ g * T)
     (g : (τ : Φ) → Matrix (n τ) (n τ) ℂ) :
     branchingDefect ι κ₀ γ κ' g T = 0 := by
-  -- An entry of the defect is a polynomial in `g` (`h_eval`), and at a unitary `g` the factor
-  -- `det ^ e` cancels from `hT` (`h_unitary`).
+  -- An entry of the defect is a polynomial in `g` (`evalMatrix_branchingDefect`), and at a unitary
+  -- `g` the factor `det ^ e` cancels from `hT` (`h_unitary`).
   ext i j
-  have h_eval (z : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ) :
-      evalMatrix z (branchingDefect ι κ₀ γ κ' (genericMatrixAt ℂ n) (T.map C) i j) =
-        branchingDefect ι κ₀ γ κ' z T i j := by
-    simp only [branchingDefect, Pi.add_apply, blockScalar.eq_unfold, reindex_apply, Pi.one_apply,
-      diagonal_one, LinearMap.sub_apply, mulRightLinearMap_apply, LinearMap.smul_apply,
-      mulLeftLinearMap_apply, Matrix.sub_apply, Matrix.smul_apply, smul_eq_mul, map_sub,
-      map_matrix_mul, Matrix.map_map, Function.comp_def, eval_C, map_id', FitsRanks.refl,
-      ← schur_map, ← submatrix_map, fromBlocks_map, genericMatrixAt_map_evalMatrix, map_zero,
-      Matrix.map_zero, map_one, Matrix.map_one, map_mul, map_prod, map_pow, map_det,
-      mapMatrix_apply]
   have h_unitary (z : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ) (hz : ∀ τ : Φ, (z τ)ᴴ * z τ = 1) :
       branchingDefect ι κ₀ γ κ' z T i j = 0 := by
     obtain ⟨y, hy, h_equiv⟩ := hT (fun τ ↦ ⟨z τ, (z τ)ᴴ, mul_eq_one_symm (hz τ), hz τ⟩) hz
@@ -506,8 +576,55 @@ private lemma branchingDefect_eq_zero_of_unitary {e e₀ : Φ → ℤ}
       mem_univ, ne_eq, det_ne_zero_of_left_inverse (hz _), not_false_eq_true, zpow_ne_zero,
       and_false, exists_false, or_false]
       using congrFun₂ h_equiv i j
-  rw [← h_eval]
-  exact zariski_dense_unitary g _ fun z hz ↦ (h_eval z).trans (h_unitary z hz)
+  rw [← evalMatrix_branchingDefect ι T g i j]
+  exact zariski_dense_unitary g _ fun z hz ↦
+    (evalMatrix_branchingDefect ι T z i j).trans (h_unitary z hz)
+
+omit [(τ : Φ) → DecidableEq (N τ)] in
+/-- Let `x` be the Gram matrix `weylGramOver` times the evaluation vector at the permutation array
+of `rowEquivFin`, and let `v` be cyclic for the lower triangular block group. A complex matrix `T'`
+whose equivariance defect `branchingDefect ι κ₀ γ κ' g T'` vanishes for all `g` and satisfies
+`x ᵥ* T' ⬝ᵥ v = 0` must be zero. -/
+private lemma eq_zero_of_branchingDefect_eq_zero {v : WeylIndexFamily N (γ + κ') → ℂ}
+    (v_cyclic : ∀ r : WeylIndexFamily N (γ + κ') → ℂ,
+      (∀ g : (τ : Φ) → Matrix (n τ) (n τ) ℂ, (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) →
+        r ⬝ᵥ schur (γ + κ') (blockScalar ι g 1) *ᵥ v = 0) →
+      r = 0)
+    (T' : Matrix (WeylIndexFamily n κ₀) (WeylIndexFamily N (γ + κ')) ℂ)
+    (hT' : ∀ g : (τ : Φ) → Matrix (n τ) (n τ) ℂ, branchingDefect ι κ₀ γ κ' g T' = 0)
+    (h_value_zero : (weylGramOver *ᵥ weylEval n κ₀
+      (permArray fun (τ : Φ) (i : n τ) ↦ (rowEquivFin n τ i : ℕ))) ᵥ* T' ⬝ᵥ v = 0) :
+    T' = 0 := by
+  set G₀ : Matrix (WeylIndexFamily n κ₀) (WeylIndexFamily n κ₀) ℂ := weylGramOver
+  set x : WeylIndexFamily n κ₀ → ℂ :=
+    G₀ *ᵥ weylEval n κ₀ (permArray fun (τ : Φ) (i : n τ) ↦ (rowEquivFin n τ i : ℕ))
+  let d (g : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ) : ℂ := ∏ τ, (g τ).det ^ κ' τ (rankAt n τ)
+  have h_row (g : (τ : Φ) → Matrix (n τ) (n τ) ℂ) :
+      x ᵥ* T' ᵥ* schur (γ + κ') (blockScalar ι g 1) = d g • x ᵥ* schur κ₀ g ᵥ* T' := by
+    simpa only [branchingDefect, d, vecMul_vecMul, Pi.add_apply, LinearMap.sub_apply,
+      mulRightLinearMap_apply, LinearMap.smul_apply, mulLeftLinearMap_apply, vecMul_sub,
+      vecMul_smul, vecMul_zero, sub_eq_zero] using congrArg (x ᵥ* ·) (hT' g)
+  -- `x` is an eigenvector of the lower triangular group, under which `v` is cyclic.
+  have x_mul_T : x ᵥ* T' = 0 := by
+    refine v_cyclic _ fun g hg ↦ ?_
+    -- The eigenvalue is the scalar of `rowSubst_weylKernel_permArray`; it is found by
+    -- unification, so it is left as a hole.
+    obtain ⟨a, ha⟩ : ∃ a : ℂ, x ᵥ* schur κ₀ g = a • x :=
+      ⟨_, by simpa [vecMul_schur_eq_iff, x, G₀, nablaCombination_weylGramOver_mulVec] using
+        rowSubst_weylKernel_permArray _ _ hg⟩
+    simp only [dotProduct_mulVec, h_row, ha, smul_vecMul, smul_dotProduct, h_value_zero,
+      smul_eq_mul, mul_zero]
+  -- By `h_row`, `T'` kills all `x ᵥ* schur κ₀ g` with `g` invertible, and these span.
+  have T_mul_gram : T'ᵀ * G₀ = 0 := by
+    refine toLin'.injective (ext_schur_weylEval (rowEquivFin n) fun g ↦ ?_)
+    have hd : IsUnit (d fun τ ↦ (g τ).valᵀ) :=
+      IsUnit.prod_univ_iff.mpr fun τ ↦ (isUnit_det_transpose (g τ).val (g τ).det.isUnit).pow _
+    simpa only [G₀, toLin'_mul, LinearMap.coe_comp, Function.comp_apply, toLin'_apply,
+      mulVec_mulVec _ weylGramOver, weylGramOver_mul_schur, ← mulVec_mulVec, mulVec_transpose,
+      vecMul_vecMul, map_zero, LinearMap.zero_apply, x_mul_T, zero_vecMul,
+      hd.smul_eq_zero] using (h_row fun τ ↦ (g τ).valᵀ).symm
+  let G₀_invertible : Invertible G₀ := weylGramOver_posDef.isUnit.invertible (a := G₀)
+  simpa using congrArg (fun M ↦ M * ⅟G₀) T_mul_gram
 
 /-- Let `v` be the Gram matrix `weylGramOver` times the evaluation vector at the permutation array
 of `rowEquivFin`. Let `B` be an integral matrix such that `nablaCombination` (ξ ↦ Σ ξ_i b_i over the
@@ -533,45 +650,14 @@ lemma spansBranchingMaps_of_equivariant {c : ℤ} (hc : c ≠ 0) {e e₀ : Φ �
   -- number `x ᵥ* T ⬝ᵥ v`, with `x` the coordinates of `weylKernel n κ₀ (permArray (rowEquivFin n))`
   -- in the basis `nablaBasis` and `v` the cyclic vector.
   intro T hT
-  set G₀ : Matrix (WeylIndexFamily n κ₀) (WeylIndexFamily n κ₀) ℂ := weylGramOver
   set x : WeylIndexFamily n κ₀ → ℂ :=
-    G₀ *ᵥ weylEval n κ₀ (permArray fun (τ : Φ) (i : n τ) ↦ (rowEquivFin n τ i : ℕ))
-  let d (g : ∀ τ : Φ, Matrix (n τ) (n τ) ℂ) : ℂ := ∏ τ, (g τ).det ^ κ' τ (rankAt n τ)
+    weylGramOver *ᵥ weylEval n κ₀ (permArray fun (τ : Φ) (i : n τ) ↦ (rowEquivFin n τ i : ℕ))
   obtain ⟨v, v_cyclic⟩ : ∃ v : WeylIndexFamily N (γ + κ') → ℂ, ∀ r : WeylIndexFamily N (γ + κ') → ℂ,
       (∀ g : (τ : Φ) → Matrix (n τ) (n τ) ℂ, (∀ τ : Φ, (g τ)ᵀ.BlockTriangular (rowEquivFin n τ)) →
         r ⬝ᵥ schur (γ + κ') (blockScalar ι g 1) *ᵥ v = 0) →
       r = 0 :=
     exists_cyclic_lower_triangular ι (γ + κ')
   let D := branchingDefect (R := ℂ) ι κ₀ γ κ'
-  have eq_zero (T' : Matrix (WeylIndexFamily n κ₀) (WeylIndexFamily N (γ + κ')) ℂ)
-      (hT' : ∀ g : (τ : Φ) → Matrix (n τ) (n τ) ℂ, D g T' = 0) (h_value_zero : x ᵥ* T' ⬝ᵥ v = 0) :
-      T' = 0 := by
-    have h_row (g : (τ : Φ) → Matrix (n τ) (n τ) ℂ) :
-        x ᵥ* T' ᵥ* schur (γ + κ') (blockScalar ι g 1) = d g • x ᵥ* schur κ₀ g ᵥ* T' := by
-      simpa only [D, branchingDefect, d, vecMul_vecMul, Pi.add_apply, LinearMap.sub_apply,
-        mulRightLinearMap_apply, LinearMap.smul_apply, mulLeftLinearMap_apply, vecMul_sub,
-        vecMul_smul, vecMul_zero, sub_eq_zero] using congrArg (x ᵥ* ·) (hT' g)
-    -- `x` is an eigenvector of the lower triangular group, under which `v` is cyclic.
-    have x_mul_T : x ᵥ* T' = 0 := by
-      refine v_cyclic _ fun g hg ↦ ?_
-      -- The eigenvalue is the scalar of `rowSubst_weylKernel_permArray`; it is found by
-      -- unification, so it is left as a hole.
-      obtain ⟨a, ha⟩ : ∃ a : ℂ, x ᵥ* schur κ₀ g = a • x :=
-        ⟨_, by simpa [vecMul_schur_eq_iff, x, G₀, nablaCombination_weylGramOver_mulVec] using
-          rowSubst_weylKernel_permArray _ _ hg⟩
-      simp only [dotProduct_mulVec, h_row, ha, smul_vecMul, smul_dotProduct, h_value_zero,
-        smul_eq_mul, mul_zero]
-    -- By `h_row`, `T'` kills all `x ᵥ* schur κ₀ g` with `g` invertible, and these span.
-    have T_mul_gram : T'ᵀ * G₀ = 0 := by
-      refine toLin'.injective (ext_schur_weylEval (rowEquivFin n) fun g ↦ ?_)
-      simpa only [d, G₀, toLin'_mul, LinearMap.coe_comp, Function.comp_apply, toLin'_apply,
-        mulVec_mulVec _ weylGramOver, weylGramOver_mul_schur, ← mulVec_mulVec, mulVec_transpose,
-        vecMul_vecMul, map_zero, LinearMap.zero_apply, det_transpose, x_mul_T, zero_vecMul,
-        isUnit_iff_ne_zero, ne_eq, prod_eq_zero_iff, mem_univ, pow_eq_zero_iff',
-        GeneralLinearGroup.det_ne_zero, false_and, and_false, exists_false, not_false_eq_true,
-        IsUnit.smul_eq_zero] using (h_row fun τ ↦ (g τ).valᵀ).symm
-    let G₀_invertible : Invertible G₀ := weylGramOver_posDef.isUnit.invertible (a := G₀)
-    simpa using congrArg (fun M ↦ M * ⅟G₀) T_mul_gram
   have T_equiv (g : (τ : Φ) → Matrix (n τ) (n τ) ℂ) : D g T = 0 :=
     branchingDefect_eq_zero_of_unitary ι he₀ hT g
   have B_defect (g : (τ : Φ) → Matrix (n τ) (n τ) ℂ) : D g (B.map (Int.cast : ℤ → ℂ)) = 0 :=
@@ -582,10 +668,11 @@ lemma spansBranchingMaps_of_equivariant {c : ℤ} (hc : c ≠ 0) {e e₀ : Φ �
     ne_zero_of_map (ne_zero_of_eq_one (eval_weylKernel_permArray e))
   have value_ne : x ᵥ* B.map (↑) ⬝ᵥ v ≠ 0 := by
     intro h
-    simpa [eq_zero _ B_defect h, branchVector, hc, h_kernel_ne] using B_top.symm
+    simpa [eq_zero_of_branchingDefect_eq_zero ι v_cyclic _ B_defect h, branchVector, hc,
+      h_kernel_ne] using B_top.symm
   -- `T - a • B` is equivariant and `x ᵥ* (T - a • B) ⬝ᵥ v = 0`, so it is zero.
   set a : ℂ := x ᵥ* T ⬝ᵥ v / x ᵥ* B.map (↑) ⬝ᵥ v with ha
-  refine ⟨a, sub_eq_zero.mp (eq_zero _ (fun g ↦ ?_) ?_)⟩
+  refine ⟨a, sub_eq_zero.mp (eq_zero_of_branchingDefect_eq_zero ι v_cyclic _ (fun g ↦ ?_) ?_)⟩
   · show D g (T - a • B.map Int.cast) = 0
     simp [T_equiv, B_defect]
   · show x ᵥ* (T - a • B.map Int.cast) ⬝ᵥ v = 0

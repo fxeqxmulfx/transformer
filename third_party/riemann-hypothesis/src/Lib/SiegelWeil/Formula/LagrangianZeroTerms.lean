@@ -1,11 +1,6 @@
 module
 
-import Mathlib.Algebra.Order.Star.Int
-import Mathlib.Algebra.Order.Star.Real
-import Mathlib.Algebra.Ring.IsFormallyReal
 import Mathlib.MeasureTheory.MeasurableSpace.NCard
-import Mathlib.Topology.Algebra.Group.Matrix
-import Mathlib.Topology.Sheaves.Presheaf
 import TauCeti.LinearAlgebra.Matrix.Range
 import TauCeti.NumberTheory.NumberField.Countable
 import TauCeti.Topology.Algebra.Group.Units
@@ -115,19 +110,21 @@ abbrev Lagrangian : Type :=
 
 variable {S p} (D₁ : S.Splitting S₁ r) {A : Matrix n r E}
 
+/-- The slice at `0` is the zero term: `D₁.homSlice T 0 = (D₁.homSource T).zeroTerm`. -/
 lemma homSlice_zero : D₁.homSlice T 0 = (D₁.homSource T).zeroTerm := by
   ext
   simp [homSlice]
 
 attribute [scoped simp] homSlice_zero
 
-omit [WeilData E] [DecidableEq n] in
+omit [WeilData E] [DecidableEq n] [DecidableEq r] in
 @[local simp↓]
 lemma forall_colSpan_dot_eq_zero_iff {y : n → E} :
     (∀ x ∈ colSpan A, star x ⬝ᵥ y = 0) ↔ Aᴴ *ᵥ y = 0 := by
+  classical
   refine ⟨fun h ↦ funext fun j ↦ h (A.col j) ⟨Pi.single j 1, A.mulVec_single_one j⟩, ?_⟩
   rintro h _ ⟨a, rfl⟩
-  simp [star_mulVec_dotProduct, h]
+  simp [Matrix.star_mulVec_dotProduct, h]
 
 omit [WeilData E] in
 /-- Let `D₁` be a splitting of `S` over `S₁`, with isotropic frame `k` and embedding `i` of `S₁`.
@@ -161,7 +158,7 @@ open Lagrangian CompleteSplitting
 
 /-- Every Lagrangian `L` of `S` is the span of the isotropic frame `k` of a splitting `P` of `S`
 into `r` hyperbolic planes, for some natural number `r`. -/
-lemma Lagrangian.exists_completeSplitting (L : Lagrangian S) :
+lemma Lagrangian.exists_completeSplitting :
     ∃ (r : ℕ) (P : CompleteSplitting S (Fin r)), P.lagrangian = L := by
   -- Extend a basis `k` of `L` to a splitting `S = ⟨k, l⟩ ⊥ V`. The space `V` is orthogonal to
   -- `L`, so lies in `L`; then its invertible Gram matrix is zero, and `V` has rank zero.
@@ -201,8 +198,7 @@ abbrev Lagrangian.numPlanes : ℕ := L.completeSplitting.val.fst
 abbrev Lagrangian.chosenSplitting : CompleteSplitting S (Fin L.numPlanes) :=
   L.completeSplitting.val.snd
 
-lemma Lagrangian.lagrangian_chosenSplitting (L : Lagrangian S) :
-    L.chosenSplitting.lagrangian = L :=
+lemma Lagrangian.lagrangian_chosenSplitting : L.chosenSplitting.lagrangian = L :=
   L.completeSplitting.property
 
 /-- The zero term along a Lagrangian `L`: the value at `0` in the Schrödinger model of the chosen
@@ -234,9 +230,13 @@ def isometrySplitting : S.Splitting S Empty := by
   use 0, 0, γ <;>
     simp [show γ.val.valᴴ * _ * _ = _ from mem_unitaryGroupOf_iff.1 γ.property, ← ext_iff]
 
+section IsometryZeroTerm
+
+variable (f : 𝒮 (S.hom T))
+
 /-- For a rational isometry `γ` of `S`, the zero term on `Hom(S, T)` of the splitting without planes
 given by `γ` is the Weil operator of `(γ⁻¹, 1)`, where `S.ratEmbed` embeds the rational points. -/
-lemma zeroTerm_isometrySplitting (f : 𝒮 (S.hom T)) :
+lemma zeroTerm_isometrySplitting :
     ((isometrySplitting γ).homSource T).zeroTerm f = splitWeil S T (S.ratEmbed γ⁻¹, 1) f := by
   -- A rational point acts by a change of variables, and the mean in `zeroTerm` is over a point.
   have h_iCoord : (isometrySplitting γ).iCoord = (S.ratEmbed γ⁻¹).adeleMatrix := by
@@ -250,11 +250,13 @@ lemma zeroTerm_isometrySplitting (f : 𝒮 (S.hom T)) :
 /-- Let `P` be a complete splitting of `S` with frame `k` and `γ` a rational isometry. The zero term
 along the Lagrangian spanned by `γ k`, that of the splitting `P` moved by `γ`, is the zero term
 along the Lagrangian of `P` taken after the Weil operator of `(γ⁻¹, 1)`. -/
-lemma zeroTerm_lagrangian_isometrySplitting_comp (f : 𝒮 (S.hom T)) :
+lemma zeroTerm_lagrangian_isometrySplitting_comp :
     (lagrangian ((isometrySplitting γ).comp P)).zeroTerm T f =
       P.lagrangian.zeroTerm T (splitWeil S T (S.ratEmbed γ⁻¹, 1) f) := by
   rw [zeroTerm_lagrangian_eq_theta, zeroTerm_homSource_comp, zeroTerm_lagrangian_eq_theta,
     ← zeroTerm_isometrySplitting]
+
+end IsometryZeroTerm
 
 /-- For a complete splitting `P` of `S` and an isotropic frame `A` with a left inverse, some
 rational isometry `γ` makes the columns of `γ P.k` orthogonal to those of `A`. -/
@@ -284,7 +286,7 @@ lemma mem_comap_iff_forall_dot_eq_zero {L : Lagrangian S} (hL : colSpan D₁.k �
       ∀ x ∈ L.val.comap D₁.i.mulVecLin, star x ⬝ᵥ S₁.J *ᵥ y = 0 := by
   have h_isometry (a : r → E) (w : n₁ → E) :
       star (D₁.k *ᵥ a + D₁.i *ᵥ w) ⬝ᵥ S.J *ᵥ D₁.i *ᵥ y = star w ⬝ᵥ S₁.J *ᵥ y := by
-    simp [star_mulVec_dotProduct, ← Matrix.mul_assoc]
+    simp [Matrix.star_mulVec_dotProduct, ← Matrix.mul_assoc]
   rw [Submodule.mem_comap, mulVecLin_apply, L.property]
   refine ⟨fun h w hw ↦ by simpa [← h_isometry 0 w] using h (D₁.i *ᵥ w) hw, fun h x hx ↦ ?_⟩
   -- A vector of `L` is orthogonal to `k`, so is `k a + i w`, and `i w` lies in `L`.
@@ -320,7 +322,7 @@ lemma exists_lagrangian_equiv_containing :
   have le_up (L : Lagrangian S₁) : colSpan D₁.k ≤ up L :=
     fun _ ⟨a, ha⟩ ↦ (mem_up L _).2 ⟨a, 0, zero_mem _, by simpa using ha⟩
   have down_up (L : Lagrangian S₁) : down ⟨up L, le_up L⟩ = L :=
-    (eq_of_le fun w hw ↦ (mem_up L (D₁.i *ᵥ w)).2 ⟨0, w, hw, by simp⟩).symm
+    (Lagrangian.eq_of_le fun w hw ↦ (mem_up L (D₁.i *ᵥ w)).2 ⟨0, w, hw, by simp⟩).symm
   have up_down (L : {L : Lagrangian S // colSpan D₁.k ≤ L}) : up (down L) = L :=
     eq_of_le fun y hy ↦ by
       obtain ⟨a, w, hw, rfl⟩ := (mem_up (down L) y).1 hy
@@ -342,11 +344,8 @@ lemma mixedValue_splitWeil_levi (a : GL p (𝔸 E)) (h : G E t) (x : Matrix m p 
       (((AutChar.spaceChar 1 (card m)).val a.det : ℂ)⁻¹ * √(ideleAbs a.det) ^ card m) *
         mixedValue T P (h⁻¹.adeleMatrix * x * a.val) f := by
   -- The complement of `P` has rank zero, so `h` acts trivially on its function space.
-  have h_trivial (φ : 𝒮 ((stdSpace E Empty).hom T)) :
-      pairWeil (stdSpace E Empty) T 1 1 (1, h) φ = φ := by
-    simp [pairWeil, eq_one (G.onHom _)]
-  simp only [mixedValue, splitWeil, ContinuousLinearMap.comp_apply, homSlice_levi, h_trivial,
-    show card n / 2 = card p by simp [P.card_eq], map_smul, smul_eq_mul]
+  simp only [mixedValue, splitWeil, ContinuousLinearMap.comp_apply, homSlice_levi,
+    pairWeil_empty_left, show card n / 2 = card p by simp [P.card_eq], map_smul, smul_eq_mul]
 
 /-- The group of `T` acts in the Schrödinger model by substitution:
 `(splitWeil S T (1, h) f)[x] = f[h⁻¹ x]`, where `f[x] = mixedValue T P x f`. -/
@@ -545,9 +544,7 @@ lemma norm_zeroTerm_vacElem_pos (g : G E s) :
   have h_zero : D.zeroTerm ((S.hom T).ω g (S.hom T).vacElem) =
       c • ((stdSpace E Empty).hom T).vacElem := by
     simpa [slice_zero, vacuumFn] using h_slice 0
-  have h_vac : ((stdSpace E Empty).hom T).vacElem 0 = 1 := by
-    simp [vacElem_apply_eq_prod_lineTheta (h := fun _ ↦ Subsingleton.elim _ _), Fintype.prod_empty]
-  simpa [h_zero, h_vac] using hc_ne
+  simpa [h_zero, vacElem_apply_of_isEmpty] using hc_ne
 
 /-- The idele norm is bounded on the ideles that lie in a compact set `C` of adeles. -/
 lemma exists_ideleAbs_le_of_isCompact {F : Type} [Field F] [CMType F] {C : Set (𝔸 F)}
@@ -691,14 +688,17 @@ def New.SiegelWeil.transferPoint (s : n → ℤˣ) (hw : w.IsSplit)
 
 /-- The Hecke transfer at `-1`. Let `S` have rank `2 * p` and `T` rank `2 * p + k`, let `f` be
 fixed by the projection on the vacua at the split place `w` of norm `q = w.q`, and let `Λ` be a
-functional invariant under the group of `T`. Then, in norm, `Λ (splitWeil S T (g, 1) f)` times
+functional invariant under the finite adelic group of `T` on the translates of `f` by the group
+of `S`. Then, in norm, `Λ (splitWeil S T (g, 1) f)` times
 `qPochhammer q (card m) (-1) = ∏ l < card m, (1 + q ^ l)` is the sum, over the subspaces `U` of
 `𝔽_w ^ n`, of the values of `Λ` at the translates by the points `transferPoint s hw U`, with the
 weights `transferWeight p k (card m) U`. -/
 lemma New.SiegelWeil.norm_qPochhammer_mul_norm_eq_norm_sum {p k : ℕ}
     (hn : Fintype.card n = 2 * p) (hk : Fintype.card m = 2 * p + k) (hw : w.IsSplit)
     {f : 𝒮 (S.hom T)} (hf : (S.hom T).projOn {w} f = f) {Λ : 𝒮 (S.hom T) →L[ℂ] ℂ}
-    (hΛ : ∀ (h : G E t) (f : 𝒮 (S.hom T)), Λ (splitWeil S T (1, h) f) = Λ f) (g : G E s) :
+    (hΛ : ∀ (h : Gf E m) (g' : G E s),
+      Λ (splitWeil S T (1, (1, h)) (splitWeil S T (g', 1) f)) =
+        Λ (splitWeil S T (g', 1) f)) (g : G E s) :
     ‖qPochhammer w.q (Fintype.card m) (-1)‖ * ‖Λ (splitWeil S T (g, 1) f)‖ =
       ‖∑ U : Submodule (ResField w) (n → ResField w), transferWeight p k (Fintype.card m) U *
         Λ (splitWeil S T (g * transferPoint s hw U, 1) f)‖ := by
@@ -708,7 +708,7 @@ lemma New.SiegelWeil.norm_qPochhammer_mul_norm_eq_norm_sum {p k : ℕ}
   have equivariant (x : Gf E n) (h : Gf E m) :
       coeff (pairWeil S T (upsilonU1 ^ p) 1 ((1, x), 1, h) f) = finRightRep E s x (coeff f) := by
     funext g
-    simpa [coeff, splitWeil, hn, rep_apply_apply] using hΛ (1, h) (splitWeil S T (g * (1, x), 1) f)
+    simpa [coeff, splitWeil, hn, rep_apply_apply] using hΛ h (g * (1, x))
   obtain ⟨h_sph, -, h_hecke⟩ :=
     hecke_transfer_of_equivariant (hk.trans (by rw [hn]))
       ((hasWeight_upsilonU1_pow p).charUnramifiedAt rfl rfl)
@@ -806,6 +806,38 @@ lemma New.SiegelWeil.exists_zeroTerm_omega_schrodingerOp_eq_smul {n₀ q : Type}
   rw [← rep_apply_apply, (V.omega_schrodingerOp hA h f).2, h_zero, h_slice, map_smul,
     _root_.smul_apply]
 
+/-- For a split place `w` and a subspace `U` of `𝔽_w ^ n`, the Weil action of
+`(transferPoint s hw U, 1)` on the vacuum vector `vacElem (S.hom T)`, scaled by
+`(υ.atUniformizer w ^ card m) ^ dim U`, is a nonnegative real multiple of the Schrödinger operator
+at `{w}` of a nonnegative Schwartz–Bruhat function applied to `vacElem (S.hom T)`. -/
+private lemma New.SiegelWeil.exists_nonneg_schrodingerOp_vacElem_eq (hw : w.IsSplit)
+    (h_disj : Set.IsConjDisjoint {w}) (U : Submodule (ResField w) (n → ResField w)) :
+    ∃ (c : ℝ) (Ψ : (m × n → 𝔸f E) → ℂ), 0 ≤ c ∧ IsSchwartzBruhat {w} Ψ ∧ 0 ≤ Ψ ∧
+      (υ.atUniformizer w ^ Fintype.card m) ^ Module.finrank (ResField w) U •
+        (S.hom T).ω (G.onHom (transferPoint s hw U, (1 : G E t))) (vacElem (S.hom T)) =
+      (c : ℂ) • (S.hom T).schrodingerOp {w} Ψ (vacElem (S.hom T)) := by
+  -- The image of the point of `U` in the group of `Hom(S, T)` is a finite element `κ` above `w`.
+  let κ : Gf E (m × n) := (G.onHom (transferPoint s hw U, (1 : G E t))).2
+  let δ : (𝔸 E)ˣ := detOn {w} κ.val
+  have hκ : G.onHom (transferPoint s hw U, (1 : G E t)) = (1, κ) := onHom_fin _ 1
+  have hκ_supp : κ ∈ Gf.supportedOn (m × n) {w} := by simp [κ, transferPoint]
+  let Ψ (x : m × n → 𝔸f E) : ℂ := boxIndicator (m × n) {w} (↑κ⁻¹ *ᵥ x)
+  have h_vac : (S.hom T).ω (1, κ) (vacElem (S.hom T)) =
+      starRingEnd ℂ (chiAdelic δ) • (S.hom T).schrodingerOp {w} Ψ (vacElem (S.hom T)) := by
+    rw [← (S.hom T).omega_schrodingerOp_of_mem_supportedOn h_disj hκ_supp,
+      schrodingerOp_boxIndicator h_disj, projOn_vacElem]
+  have cancel : (υ.val δ : ℂ) =
+      (υ.atUniformizer w ^ Fintype.card m) ^ Module.finrank (ResField w) U := by
+    -- `υ` is unramified at `w`, and the determinant of `basicCosetRep U` has order `dim U`.
+    obtain ⟨-, h_order⟩ := basicCosetRep_mem_basicDoubleCoset U
+    simp [δ, κ, transferPoint, detOn_singleton, det_kronecker, h_order,
+      (charUnramifiedAt_upsilon _).apply_locFullIdele, atUniformizer, finPart, _root_.zpow_mul]
+  have h_chi : (υ.val δ : ℂ) * starRingEnd ℂ (chiAdelic δ) = (√(ideleAbs δ))⁻¹ := by
+    simp [chiAdelic, ← Circle.coe_inv_eq_conj]
+  refine ⟨(√(ideleAbs δ))⁻¹, Ψ, by positivity, inferInstance,
+    fun x ↦ by simp [Ψ, boxIndicator, ite_nonneg], ?_⟩
+  rw [hκ, h_vac, smul_smul, ← cancel, h_chi, ofReal_inv]
+
 /-- Let `w` be a split place (one that differs from its conjugate), `L` a Lagrangian of `S`, and `g`
 in the group of `S`, which acts by the Weil representation `splitWeil S T (·, 1)`. For a subspace
 `U` of `𝔽_w ^ n`, `transferPoint s hw U` is the element of the group of `S`, supported above `w`, by
@@ -838,35 +870,18 @@ lemma New.SiegelWeil.exists_zeroTerm_transferPoint_eq (hw : w.IsSplit) (L : Lagr
           (splitWeil S T (g * transferPoint s hw U, 1) (vacElem (S.hom T))) = r * θ _ v from
     ⟨θ _ v, Classical.skolem.1 h_term⟩
   intro U
-  -- The image of the point of `U` in the group of `Hom(S, T)` is a finite element `κ` above `w`.
-  let κ : Gf E (m × n) := (G.onHom (transferPoint s hw U, (1 : G E t))).2
-  let δ : (𝔸 E)ˣ := detOn {w} κ.val
-  have hκ : G.onHom (transferPoint s hw U, (1 : G E t)) = (1, κ) := onHom_fin _ 1
-  have hκ_supp : κ ∈ Gf.supportedOn (m × n) {w} := by simp [κ, transferPoint]
-  let Ψ (x : m × n → 𝔸f E) : ℂ := boxIndicator (m × n) {w} (↑κ⁻¹ *ᵥ x)
-  have h_vac : (S.hom T).ω (1, κ) (vacElem (S.hom T)) =
-      starRingEnd ℂ (chiAdelic δ) • (S.hom T).schrodingerOp {w} Ψ (vacElem (S.hom T)) := by
-    rw [← (S.hom T).omega_schrodingerOp_of_mem_supportedOn h_disj hκ_supp,
-      schrodingerOp_boxIndicator h_disj, projOn_vacElem]
-  obtain ⟨ρ, hρ, h_term⟩ := hv Ψ fun x ↦ by simp [Ψ, boxIndicator, ite_nonneg]
+  obtain ⟨c, Ψ, hc, hΨ_sb, hΨ_nn, h_vac⟩ :=
+    exists_nonneg_schrodingerOp_vacElem_eq (S := S) (T := T) hw h_disj U
+  obtain ⟨ρ, _, h_term⟩ := hv Ψ hΨ_nn
   have h_char : pairChar (1 * upsilonU1 ^ (Fintype.card n / 2)) 1
       (g * transferPoint s hw U, (1 : G E t)) = 1 := by simp [pairChar]
-  have cancel : (υ.val δ : ℂ) =
-      (υ.atUniformizer w ^ Fintype.card m) ^ Module.finrank (ResField w) U := by
-    -- `υ` is unramified at `w`, and the determinant of `basicCosetRep U` has order `dim U`.
-    obtain ⟨-, h_order⟩ := basicCosetRep_mem_basicDoubleCoset U
-    simp [δ, κ, transferPoint, ← coe_singleton, detOn_eq_prod, det_kronecker, h_order,
-      (charUnramifiedAt_upsilon _).apply_locFullIdele, atUniformizer, finPart, _root_.zpow_mul]
-  have h_chi : (υ.val δ : ℂ) * starRingEnd ℂ (chiAdelic δ) = (√(ideleAbs δ))⁻¹ := by
-    simp [chiAdelic, ← Circle.coe_inv_eq_conj]
-  refine ⟨(√(ideleAbs δ))⁻¹ * ρ, by positivity, ?_⟩
   have h_translate : splitWeil S T (g * transferPoint s hw U, 1) (vacElem (S.hom T)) =
-      (S.hom T).ω (G.onHom (g, 1)) ((S.hom T).ω (1, κ) (vacElem (S.hom T))) := by
-    rw [pairWeil_apply, h_char, one_smul, ← Prod.mk_one_mul_mk_one, map_mul, ← rep_apply_apply, hκ]
-  calc _ = (υ.val δ : ℂ) * (starRingEnd ℂ (chiAdelic δ) * (ρ * θ _ v)) := by
-        simp only [cancel, zeroTerm_lagrangian_eq_theta, h_translate, h_vac, map_smul, h_term,
-          smul_eq_mul]
-    _ = _ := by rw [← mul_assoc, h_chi, ofReal_mul, ofReal_inv, mul_assoc]
+      (S.hom T).ω (G.onHom (g, 1))
+        ((S.hom T).ω (G.onHom (transferPoint s hw U, (1 : G E t))) (vacElem (S.hom T))) := by
+    rw [pairWeil_apply, h_char, one_smul, ← Prod.mk_one_mul_mk_one, map_mul, ← rep_apply_apply]
+  refine ⟨c * ρ, by positivity, ?_⟩
+  rw [zeroTerm_lagrangian_eq_theta, h_translate, ← smul_eq_mul, ← map_smul, ← map_smul,
+    ← map_smul, h_vac, map_smul, map_smul, h_term, smul_smul, map_smul, smul_eq_mul, ofReal_mul]
 
 /-- For the zero term along a Lagrangian `L` of `S` and the vacuum vector `vacElem` translated by
 `g`, all summands of the Hecke operator at a split place `w` (weights `transferWeight`, points
@@ -908,17 +923,18 @@ end SplitPlace
 
 /-- Let `S` have rank `2 * p > 0` and `T` rank greater than `2 * p`, and let `ℓ` be a continuous
 functional on the function space of `Hom(S, T)` that is invariant under the group of `T` acting by
-`ω(1, h)`, where `ω = splitWeil S T`. Suppose that for every `f` the zero terms along the
-Lagrangians `L` of `S` are summable over `L`; the zero term sends `f` to the mean of `θ (ϱ z f)`
-over the maps `z : S → T` vanishing on `L`, adelic modulo rational. Suppose also that for every `f`
-the function `g ↦ ‖ℓ (ω(g, 1) f)‖ - ∑ L, ‖zero term along L of ω(g, 1) vacElem‖` on the group of `S`
+`ω(1, h)`, where `ω = splitWeil S T`. For each `g`, suppose the norms of the zero terms of the
+translated vacuum `ω(g, 1) vacElem` are summable over the Lagrangians of `S`. Suppose also that
+for every `f` the function
+`g ↦ ‖ℓ (ω(g, 1) f)‖ - ∑ L, ‖zero term along L of ω(g, 1) vacElem‖` on the group of `S`
 is bounded above, with `vacElem` the vacuum vector; then `ℓ f = 0` for every `f`. -/
 lemma New.SiegelWeil.eq_zero_of_le_tsum_zeroTerm {E n m : Type} {p : ℕ} [Field E] [CMType E]
     {s : n → ℤˣ} {t : m → ℤˣ} [WeilData E] [Fintype n] [DecidableEq n] [Fintype m] [DecidableEq m]
     {S : Space E n s} {T : Space E m t} [Nonempty n]
     (hn : Fintype.card n = 2 * p) (hm : 2 * p < Fintype.card m) {ℓ : 𝒮 (S.hom T) →L[ℂ] ℂ}
     (hℓ : ∀ (h : G E t) (f : 𝒮 (S.hom T)), ℓ (splitWeil S T (1, h) f) = ℓ f)
-    (h_summable : ∀ f : 𝒮 (S.hom T), Summable fun L : Lagrangian S ↦ Lagrangian.zeroTerm T L f)
+    (h_summable : ∀ g : G E s, Summable fun L : Lagrangian S ↦
+      ‖L.zeroTerm T (splitWeil S T (g, 1) (vacElem (S.hom T)))‖)
     (h_bound : ∀ f : 𝒮 (S.hom T), BddAbove (Set.range fun g : G E s ↦
       ‖ℓ (splitWeil S T (g, 1) f)‖ -
         ∑' L : Lagrangian S, ‖Lagrangian.zeroTerm T L (splitWeil S T (g, 1) (vacElem (S.hom T)))‖))
@@ -952,23 +968,26 @@ lemma New.SiegelWeil.eq_zero_of_le_tsum_zeroTerm {E n m : Type} {p : ℕ} [Field
     ∑' L : Lagrangian S, ‖L.zeroTerm T (splitWeil S T (g, 1) (vacElem (S.hom T)))‖
   have super (g : G E s) :
       ∑ U, ‖c U‖ * σ (g * γ U) ≤ ‖qPochhammer w.q (card m) (-1)‖ * σ g := by
-    refine hasSum_le (fun L ↦ ?_) (hasSum_sum fun U _ ↦ (h_summable _).norm.hasSum.mul_left _)
-      ((h_summable _).norm.hasSum.mul_left _)
+    refine hasSum_le (fun L ↦ ?_)
+      (hasSum_sum fun U _ ↦ (h_summable (g * γ U)).hasSum.mul_left _)
+      ((h_summable g).hasSum.mul_left _)
     have invariant (h : G E t) (f : 𝒮 (S.hom T)) :
         L.zeroTerm T (splitWeil S T (1, h) f) = L.zeroTerm T f := by
       simp [Lagrangian.zeroTerm, mixedValue_splitWeil]
     exact (sum_norm_mul_norm_zeroTerm_le p k hw L g).trans_eq
-      (norm_qPochhammer_mul_norm_eq_norm_sum hn hk hw (projOn_vacElem _) invariant g).symm
+      (norm_qPochhammer_mul_norm_eq_norm_sum hn hk hw (projOn_vacElem _)
+        (fun h _ ↦ invariant (1, h) _) g).symm
   -- The maximum principle bounds `ℓ` by `σ` on the translates of each `f` that is vacuum at `w`.
   have h_le {f : 𝒮 (S.hom T)} (hf : (S.hom T).projOn {w} f = f) (g : G E s) :
       ‖ℓ (splitWeil S T (g, 1) f)‖ - σ g ≤ 0 := by
     refine maximum_principle (h_bound f) c (fun g U ↦ g * γ U)
       (sum_norm_transferWeight_lt hn hk hp hk_pos) (fun g ↦ ?_) g
-    have sub := (norm_qPochhammer_mul_norm_eq_norm_sum hn hk hw hf hℓ g).trans_le
+    have sub := (norm_qPochhammer_mul_norm_eq_norm_sum hn hk hw hf
+      (fun h _ ↦ hℓ (1, h) _) g).trans_le
       (norm_sum_le_of_le _ fun U _ ↦ norm_mul_le (c U) (ℓ (splitWeil S T (g * γ U, 1) f)))
     simpa only [mul_sub, sum_sub_distrib] using sub_le_sub sub (super g)
   -- If `ℓ φ ≠ 0`, a large multiple of `φ` violates this bound at `g = 1`.
-  obtain ⟨a, ha⟩ := NormedField.exists_lt_norm ℂ (σ 1)
+  obtain ⟨a, _⟩ := NormedField.exists_lt_norm ℂ (σ 1)
   have h_large : ‖ℓ (splitWeil S T (1, 1) ((a / ℓ φ) • φ))‖ - σ 1 ≤ 0 := h_le (by simp [hφ]) 1
   rw [hℓ 1, map_smul, smul_eq_mul, div_mul_cancel₀ _ h_ne] at h_large
   linarith

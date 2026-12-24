@@ -54,6 +54,11 @@ Segal–Shale–Weil representations and harmonic polynomials, Invent. Math. 44 
 unit disk, Pacific J. Math. 129 (1987) 33–55.
 
 See also `Lib.Weil.DualPair.ThetaLiftConvergence`.
+
+## References
+
+* [Kashiwara and Vergne, *On the Segal--Shale--Weil representations and harmonic polynomials*
+  (Chapter III, (7.2) Theorem, p. 45)][kashiwara-vergne1978]
 -/
 
 @[expose] public section
@@ -121,6 +126,53 @@ def rapidOfLevel : Submodule ℂ (G E s → ℂ) :=
 
 variable {s' o u V γ e a F}
 
+/-- For signs `s` on `n`, a finite type `n'`, a positive-first ordering `o : n → ℤ`
+(`IsPosFirstOrder`), integers `γ₀` and `e₀`, a Harish-Chandra parameter `l` on `n` that orders
+indices of equal sign as `o` does, a Harish-Chandra parameter `l'` on `n'`, and weights `ν` on `n'`
+and `μ` on `n`, if a polynomial `P` in `n' × n` variables is a joint highest vector
+(`IsJointHighest`) for the standard dual pair `std 1 s γ₀ e₀` with parameters `l'` and `-l` and
+weights `ν` and `μ`,
+then `P` is `K`-highest of weight `μ` for `toHCParam 1 (-o)` under the swapped oscillator action
+`(std 1 s γ₀ e₀).swap.oscRows`. -/
+private lemma isKHighest_swap_oscRows_of_isJointHighest {γ₀ e₀ : ℤ} (ho : IsPosFirstOrder s o)
+    {P : MvPolynomial (n' × n) ℂ} {l' : HCParam (1 : n' → ℤˣ)} {ν : n' → ℤ} {l : HCParam s}
+    {μ : n → ℤ} (hl_order : ∀ a b : n, s a = s b → o a < o b → l a < l b)
+    (hP : (std (R := n') 1 s γ₀ e₀).IsJointHighest l' (-l) P ν μ) :
+    (toHCParam 1 (-o)).IsKHighest (std 1 s γ₀ e₀).swap.oscRows μ P := by
+  obtain ⟨weight, killed⟩ := hP.isKHighest_cols
+  refine ⟨weight, fun a b _ (h_neg_lt : -o b < -o a) ↦ ?_⟩
+  have hab : o a < o b := neg_lt_neg_iff.mp h_neg_lt
+  by_cases hs : s a = s b
+  · exact killed a b hs (neg_lt_neg (hl_order a b hs hab))
+  -- As positive indices come first, `s a = 1` and `s b = -1`; then `E a b` is a sum of second
+  -- derivatives, which vanish by `IsTermwiseHarmonic`.
+  obtain ⟨ha, hb⟩ : s a = 1 ∧ s b = -1 := by
+    have h_first : s b = 1 → s a = -1 → o b < o a := ho.2 b a
+    grind [units_eq_one_or (s a), units_eq_one_or (s b)]
+  have h_second (c : n') : MvPolynomial.pderiv (c, a) (MvPolynomial.pderiv (c, b) P) = 0 :=
+    hP.isTermwiseHarmonic_swap a b c hs
+  simp [swap_oscRows_E, pairSign, raiseOp, lowerOp, ne_of_apply_ne s hs, ha, hb, h_second]
+
+/-- The factor representation of `USign s` on the Fock space at a single infinite place,
+twisted by `-e₀`. -/
+private noncomputable abbrev realPairWeilFactor (s : n → ℤˣ) (n' : Type) [Fintype n']
+    [DecidableEq n'] (e₀ : ℤ) :
+    USign s →* fockSpace (pairSign 1 (1 : n' → ℤˣ) s) →L[ℂ]
+      fockSpace (pairSign 1 (1 : n' → ℤˣ) s) :=
+  detTwist ((pairHom (1 : n' → ℤˣ) s).comp (MonoidHom.inl (USign s) (USign 1))) (-e₀)
+
+/-- The Fock vector of the product `Q` of polynomials `P w` in disjoint variable sets is the pure
+tensor of those of the `P w`, and `realPairWeil γ e (x, 1)` acts factorwise by
+`realPairWeilFactor s n' (e w) (x w)`. -/
+private lemma realPairWeil_polyVector_prod {P : InfinitePlace E → MvPolynomial (n' × n) ℂ}
+    {Q : MvPolynomial (InfinitePlace E × n' × n) ℂ}
+    (hQ : Q = ∏ w : InfinitePlace E, (P w).rename fun x : n' × n ↦ (w, x)) (x : GInf E s) :
+    realPairWeil γ e (x, 1) (polyVector (realSigns E (homSigns s 1)) Q) =
+      piTensor fun w : InfinitePlace E ↦
+        realPairWeilFactor s n' (e w) (x w) (polyVector (pairSign 1 1 s) (P w)) := by
+  simp [realPairWeilFactor, hQ, realPairWeil, pairHomInf, realWeil_piTensor,
+    ← piTensor.map_smul_univ, ← piTensor_polyVector, -prod_inv_distrib]
+
 /-- Let the second group be definite, let o put positive indices first, and let each parameter l w
 order indices of equal sign as o does. Suppose that at each infinite place w the polynomial P w is a
 joint highest vector (`IsJointHighest`) for the standard dual pair data `std 1 s (γ w) (-e w)`,
@@ -145,33 +197,20 @@ lemma prod_mem_holomorphicData (ho : IsPosFirstOrder s o)
     (std 1 s (γ w) (-e w)).swap
   -- `P w` is killed by all `E a b` with `o a < o b`, also when the signs of `a` and `b` differ.
   have highest (w : InfinitePlace E) :
-      (toHCParam 1 (-o)).IsKHighest (pair w).oscRows (u w) (P w) := by
-    obtain ⟨weight, killed⟩ := (hP w).isKHighest_cols
-    refine ⟨weight, fun a b _ (h_neg_lt : -o b < -o a) ↦ ?_⟩
-    have hab : o a < o b := neg_lt_neg_iff.mp h_neg_lt
-    by_cases hs : s a = s b
-    · exact killed a b hs (neg_lt_neg (hl_order w a b hs hab))
-    -- As positive indices come first, `s a = 1` and `s b = -1`; then `E a b` is a sum of second
-    -- derivatives, which vanish by `IsTermwiseHarmonic`.
-    obtain ⟨ha, hb⟩ : s a = 1 ∧ s b = -1 := by
-      have h_first : s b = 1 → s a = -1 → o b < o a := ho.2 b a
-      grind [units_eq_one_or (s a), units_eq_one_or (s b)]
-    have h_second (c : n') : MvPolynomial.pderiv (c, a) (MvPolynomial.pderiv (c, b) (P w)) = 0 :=
-      (hP w).isTermwiseHarmonic_swap a b c hs
-    simp [pair, swap_oscRows_E, pairSign, raiseOp, lowerOp, ne_of_apply_ne s hs, ha, hb, h_second]
+      (toHCParam 1 (-o)).IsKHighest (pair w).oscRows (u w) (P w) :=
+    isKHighest_swap_oscRows_of_isJointHighest ho (hl_order w) (hP w)
   -- At each place the first group acts on Fock space by a continuous representation `ρ w` whose
   -- derivative on polynomial vectors is this action of matrices.
   let ρ (w : InfinitePlace E) :
       USign s →* fockSpace (pairSign 1 1 s) →L[ℂ] fockSpace (pairSign 1 (1 : n' → ℤˣ) s) :=
-    detTwist ((pairHom (1 : n' → ℤˣ) s).comp (MonoidHom.inl (USign s) (USign 1))) (-e w)
+    realPairWeilFactor s n' (e w)
   have rep (w : InfinitePlace E) : OscillatorRep (pair w) (ρ w) :=
     oscillatorPair_detTwist.column_rep
   -- The Fock vector of `Q` is the pure tensor of those of the `P w`, and the group acts factorwise.
   have h_factor (x : GInf E s) :
       realPairWeil γ e (x, 1) (polyVector (realSigns E (homSigns s 1)) Q) =
-        piTensor fun w : InfinitePlace E ↦ ρ w (x w) (polyVector (pairSign 1 1 s) (P w)) := by
-    simp [ρ, hQ, realPairWeil, pairHomInf, realWeil_piTensor, ← piTensor.map_smul_univ,
-      ← piTensor_polyVector, -prod_inv_distrib]
+        piTensor fun w : InfinitePlace E ↦ ρ w (x w) (polyVector (pairSign 1 1 s) (P w)) :=
+    realPairWeil_polyVector_prod hQ x
   -- So its coefficient is a continuous multilinear form in the orbits of the highest vectors `P w`.
   simp only [h_factor]
   exact HCParam.IsKHighest.isHolOfWeight_coeffMap ho.1 highest
@@ -251,10 +290,16 @@ lemma star_mem_rapidOfLevel (hF : F ∈ rapidOfLevel V a) : star F ∈ rapidOfLe
   exact mem_rapidOfLevel_iff.mpr
     ⟨⟨aut.conj, by simpa [IsRapid] using rapid⟩, fun k hk g ↦ by simp [invariant k hk]⟩
 
+section LinearComb
+
+variable {ι : Type*} [Fintype ι] {f : ι → G E s → ℂ} {c : ι → ℂ}
+  (h_mul : ∀ i : ι, F * f i ∈ rapidOfLevel V a)
+
+include h_mul
+
 /-- If each F · fᵢ is a rapidly decreasing automorphic function of level a, then so is the product
 of F with the linear combination ∑ cᵢ fᵢ. -/
-lemma mul_sum_mem_rapidOfLevel {ι : Type*} [Fintype ι] {f : ι → G E s → ℂ} {c : ι → ℂ}
-    (h_mul : ∀ i : ι, F * f i ∈ rapidOfLevel V a) :
+lemma mul_sum_mem_rapidOfLevel :
     (F * fun x : G E s ↦ ∑ i : ι, c i * f i x) ∈ rapidOfLevel V a := by
   have h_eq : (F * fun x : G E s ↦ ∑ i : ι, c i * f i x) = ∑ i : ι, c i • (F * f i) :=
     funext fun x ↦ by simp [mul_sum, mul_left_comm]
@@ -262,8 +307,7 @@ lemma mul_sum_mem_rapidOfLevel {ι : Type*} [Fintype ι] {f : ι → G E s → �
 
 /-- If each F · fᵢ is a rapidly decreasing automorphic function of level a, then the integral of
 F · ∑ cᵢ fᵢ over the automorphic quotient is ∑ cᵢ ∫ F · fᵢ. -/
-lemma integral_mul_sum_const_mul {ι : Type*} [Fintype ι] {f : ι → G E s → ℂ} {c : ι → ℂ}
-    (h_mul : ∀ i : ι, F * f i ∈ rapidOfLevel V a) :
+lemma integral_mul_sum_const_mul :
     ∫ x : G E s, F x * ∑ i : ι, c i * f i x ∂V.quotMeasure =
       ∑ i : ι, c i * ∫ x : G E s, F x * f i x ∂V.quotMeasure := by
   have integrable (i : ι) : Integrable (fun x ↦ c i * (F * f i) x) V.quotMeasure :=
@@ -271,6 +315,8 @@ lemma integral_mul_sum_const_mul {ι : Type*} [Fintype ι] {f : ι → G E s →
     (rapid.integrable aut.continuous).const_mul _
   simpa [mul_sum, mul_left_comm, ← integral_const_mul] using
     integral_finsetSum univ fun i _ ↦ integrable i
+
+end LinearComb
 
 end New.Rows
 
@@ -287,13 +333,13 @@ open NumberField
 
 variable {E n n' : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] [Fintype n']
   [DecidableEq n'] [WeilData E] {s : n → ℤˣ} {s' : n' → ℤˣ} {S : Space E n s} {T : Space E n' s'}
-  {a b : AutChar E} {𝔪 : Modulus E}
+  {a b : AutChar E} {𝔪 : Modulus E} {e : InfinitePlace E → ℤ}
+  {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ}
 
 /-- Let the character `b` have weight `e` and tame part `ψ`, trivial at the places outside `𝔪`. Then
 the theta kernel `modKernel` does not change under right translation of the first variable by an
 integral finite point `k` that reduces to `1` modulo `𝔪`. -/
-lemma modKernel_mul_of_reductionGL_eq_one {e : InfinitePlace E → ℤ}
-    {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ} (hb : AutChar.HasWeight b e ψ)
+lemma modKernel_mul_of_reductionGL_eq_one (hb : AutChar.HasWeight b e ψ)
     (hψ : ∀ w : FinPlace E, w ∉ 𝔪.places → ψ w = 1) {k : stdLevel E n} (hk : 𝔪.reductionGL k = 1)
     (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ) (Q : MvPolynomial (InfinitePlace E × n' × n) ℂ)
     (g : G E s) (h : G E s') :
@@ -306,8 +352,7 @@ lemma modKernel_mul_of_reductionGL_eq_one {e : InfinitePlace E → ℤ}
 /-- Let the character `b` have weight `e` and tame part `ψ`, trivial at the places outside `𝔪`. If
 `F` is a rapidly decreasing automorphic function, then so is the product of `F` with the theta
 kernel `g ↦ modKernel S T a b 𝔪 Ψ Q g h`. -/
-lemma mul_modKernel_mem_rapidFunctions {F : G E s → ℂ} {e : InfinitePlace E → ℤ}
-    {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ} (hb : AutChar.HasWeight b e ψ)
+lemma mul_modKernel_mem_rapidFunctions {F : G E s → ℂ} (hb : AutChar.HasWeight b e ψ)
     (hψ : ∀ w : FinPlace E, w ∉ 𝔪.places → ψ w = 1) (hF : F ∈ S.rapidFunctions)
     (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ) (Q : MvPolynomial (InfinitePlace E × n' × n) ℂ)
     (h : G E s') :
@@ -328,7 +373,6 @@ lemma mul_modKernel_mem_rapidFunctions {F : G E s → ℂ} {e : InfinitePlace E 
 `ψ`, trivial at the places outside `𝔪`. If `F` is a rapidly decreasing automorphic function of
 level `N`, then so is the product of `F` with the theta kernel `g ↦ modKernel S T a b 𝔪 Ψ Q g h`. -/
 lemma mul_modKernel_mem_rapidOfLevel {N : 𝓞 E} {F : G E s → ℂ} (h𝔪 : 𝔪.ideal = Ideal.span {N})
-    {e : InfinitePlace E → ℤ} {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ}
     [hb : AutChar.HasWeight b e ψ] (hψ : ∀ w : FinPlace E, w ∉ 𝔪.places → ψ w = 1)
     (hF : F ∈ rapidOfLevel S N) (Ψ : Matrix n' n 𝔪.ResidueRing → ℂ)
     (Q : MvPolynomial (InfinitePlace E × n' × n) ℂ) (h : G E s') :

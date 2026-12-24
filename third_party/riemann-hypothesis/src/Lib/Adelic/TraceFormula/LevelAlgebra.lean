@@ -1,6 +1,6 @@
 module
 
-import TauCeti.Algebra.MonoidAlgebra.MapDomain
+public import TauCeti.LinearAlgebra.End.Restrict
 public import Lib.Adelic.Hecke.Basic
 
 /-!
@@ -31,12 +31,6 @@ open MonoidAlgebra
 variable {R G M : Type*} [CommRing R] [Group G] [AddCommGroup M] [Module R M]
   (ρ : Representation R G M) (K : Subgroup G)
 
-/-- Pushing an element of `H`'s group algebra forward along `f : H →* G` and letting it act by `ρ`
-is letting it act by the restricted representation `ρ ∘ f`. -/
-lemma asAlgebraHom_mapDomain {H : Type*} [Group H] (f : H →* G) (a : R[H]) :
-    ρ.asAlgebraHom (mapDomain f a) = Representation.asAlgebraHom (ρ.comp f) a :=
-  lift_mapDomain ρ f a
-
 /-- The elements of the group algebra that map `K`-fixed vectors of `ρ` to `K`-fixed vectors. -/
 def levelAlgebra : Subalgebra R R[G] where
   carrier := {a : R[G] | ∀ y ∈ levelSpace ρ K, ρ.asAlgebraHom a y ∈ levelSpace ρ K}
@@ -56,19 +50,14 @@ lemma mem_levelAlgebra {a : R[G]} :
   Iff.rfl
 
 /-- The action of `levelAlgebra ρ K` on the `K`-fixed vectors. -/
-def levelAction : levelAlgebra ρ K →ₐ[R] Module.End R (levelSpace ρ K) where
-  toFun a := (ρ.asAlgebraHom a).restrict a.property
-  map_one' := by simp [LinearMap.ext_iff, Subtype.ext_iff]
-  map_mul' a b := by
-    ext y
-    exact LinearMap.congr_fun (map_mul ρ.asAlgebraHom a.val b.val) y
-  map_zero' := by simp [LinearMap.ext_iff, Subtype.ext_iff]
-  map_add' a b := by
-    ext y
-    exact LinearMap.congr_fun (map_add ρ.asAlgebraHom a.val b.val) y
-  commutes' c := by
-    ext y
-    simp
+def levelAction : levelAlgebra ρ K →ₐ[R] Module.End R (levelSpace ρ K) :=
+  (ρ.asAlgebraHom.comp (levelAlgebra ρ K).val).restrictEnd (levelSpace ρ K)
+    fun a ↦ a.property
+
+/-- On a fixed vector, the level action agrees with the ambient group algebra action. -/
+lemma coe_levelAction_apply (a : levelAlgebra ρ K) (y : levelSpace ρ K) :
+    (levelAction ρ K a y : M) = ρ.asAlgebraHom a y :=
+  AlgHom.coe_restrictEnd_apply _ _ _ a y
 
 variable (R) in
 /-- The elements of the group algebra that keep the `K`-fixed vectors in every representation of

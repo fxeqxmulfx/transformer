@@ -1,10 +1,13 @@
 module
 
-import Mathlib.Analysis.Convex.Integral
+import Mathlib.Analysis.LocallyConvex.SeparatingDual
 import Mathlib.Analysis.Matrix.Order
 import Mathlib.RingTheory.PicardGroup
+import TauCeti.MeasureTheory.Group.ModularCharacter
+import TauCeti.RepresentationTheory.Compact.InvariantFunctional
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
+import TauCeti.LinearAlgebra.Matrix.OneSubVecMulVec
 public import Lib.Weil.Periods.DescentVanishing
 import Lib.Adelic.Witt.WittTheorem
 import Lib.Cohomology.Etale.Basic
@@ -17,8 +20,7 @@ import Lib.General.Analysis.MeanValueAndTaylor
 This file finds a unit vector, supported on the negative signs, that kills the columns of a
 frame. The rotations of its line lie in the maximal compact subgroup of `U (signMatrix s)`. It
 shows that a polynomial whose Fock vector is fixed by the compact stabiliser of the frame is zero.
-It proves that right translation by an element of a compact subgroup preserves the left Haar
-measure. Here `New.Exchange.negCount s` is the number of signs `-1`.
+Here `New.Exchange.negCount s` is the number of signs `-1`.
 
 ## Main definitions and results
 
@@ -28,9 +30,9 @@ measure. Here `New.Exchange.negCount s` is the number of signs `-1`.
   unfolding, the coefficient is an integral modulo the stabiliser of a frame, and the mean of the
   integrand over a compact subgroup is an invariant functional on Fock space, which is zero.
 * `New.Exchange.apply_eq_zero_of_forall_fixed_eq_zero`: let a compact group act by bounded operators
-  `ρ g` on a Banach space, and let `W` be a stable subspace of finite dimension in which only `0` is
-  fixed. Then an invariant bounded functional `l` vanishes at every vector of `W` with continuous
-  orbit: the mean of the orbit is a fixed vector of `W`.
+  `ρ g` on a normed space, and let `W` be a stable subspace of finite dimension in which only `0` is
+  fixed. Then an invariant continuous `ℂ`-linear map `l` vanishes at every vector of `W` with
+  continuous orbit: the mean of the orbit is a fixed vector of `W`.
 
 Notions from other files:
 * `thetaIntegral S T α β f`: the integral over `[U(T)]` of the theta kernel of the datum `f`.
@@ -52,7 +54,7 @@ section Rotation
 
 open MvPolynomial hiding funext_iff
 
-variable {E : Type} [Field E] [NumberField E] {a b n : Type} [Fintype a] [DecidableEq a]
+variable {E : Type} [Field E] {a b n : Type} [Fintype a] [DecidableEq a]
   [Fintype b] [DecidableEq b] [Fintype n] [DecidableEq n] {s : n → ℤˣ} {t : a → ℤˣ}
   {μ : NumberField.InfinitePlace E → ℤ}
 
@@ -105,11 +107,10 @@ lemma New.Exchange.exists_unit_dotProduct_col_eq_zero {a b n : Type} [Fintype a]
     have h_count : card b + card {j // t j = -1} = card {k // s k = -1} := h_negCount
     simp [h_count, Nat.add_sub_cancel' (card_subtype_le _)]
   obtain ⟨r, hr⟩ : ∃ r : n → ℂ, f r = (0, 1) := (f.linearEquivOfInjective f_inj h_rank).surjective _
-  obtain ⟨⟨r_x, -⟩, r_eq_one⟩ : (r ᵥ* x = 0 ∧ ∀ j : a, t j = -1 → (r ⬝ᵥ fun k ↦ y k j) = 0) ∧
-      ∀ k : n, s k ≠ -1 → r k = 1 := by
-    simpa [f, funext_iff, vecMul] using hr
+  have r_x : r ᵥ* x = 0 := congrArg (fun t ↦ t.1.1) hr
+  have r_eq_one : r i = 1 := congrFun (congrArg Prod.snd hr) ⟨i, by simp [hs_pos]⟩
   have h_coord : r i = r ᵥ* x ⬝ᵥ v := by simp [← dotProduct_mulVec, hv]
-  simp [r_x, r_eq_one i (by simp [hs_pos])] at h_coord
+  simp [r_x, r_eq_one] at h_coord
 
 /-- Let `s` be a vector of signs and `U (signMatrix s)` the unitary group of the diagonal Hermitian
 form with entries `s`; its maximal compact subgroup `maxCompactU s` consists of its elements that
@@ -138,12 +139,13 @@ lemma New.Exchange.exists_mem_maxCompactU_eq_rotation {r : n → ℂ}
 
 open NumberField (InfinitePlace)
 
-omit [NumberField E] in
 /-- An element of the maximal compact subgroup, placed at `τ`, is block diagonal at every place. -/
 lemma New.Exchange.mulSingle_mem_blockDiagAlg (τ : InfinitePlace E) {c : U (signMatrix s)}
     (c_mem : c ∈ maxCompactU s) (w : InfinitePlace E) :
     ((mulSingle τ c : GInf E s) w).val.val ∈ blockDiagAlg s := by
-  obtain rfl | hw := eq_or_ne w τ <;> simp [mem_maxCompactU.mp c_mem, *]
+  obtain rfl | _ := eq_or_ne w τ <;> simp [mem_maxCompactU.mp c_mem, *]
+
+variable [NumberField E]
 
 /-- Let `c` be the rotation by `conj η`, `|η| = 1`, of the line of `star r`, for a unit vector `r`
 supported on the negative signs of `s`. Placed at `τ`, it acts on the vector of `P` by a
@@ -169,13 +171,12 @@ lemma New.Exchange.realPairWeil_rotation_polyVector {τ : InfinitePlace E} {N : 
       simp +contextual [funext_iff, posProj, r_supp, mulVec]
     simp [hc, principalMinor_eq_det, ← posProj.eq_1, mul_vecMulVec, proj_r]
   have neg_det : principalMinor c.val.val (s · = -1) = η⁻¹ := by
-    have neg_r : (diagonal fun k : n ↦ if s k = -1 then (1 : ℂ) else 0) *ᵥ star r = star r :=
-      funext fun k ↦ by simpa [mulVec_diagonal, eq_comm (a := (0 : ℂ))] using r_supp k
-    -- a rank one update of the identity
-    have c_det : (1 + (conj η - 1) • vecMulVec (star r) r).det = η⁻¹ := by
-      rw [← smul_vecMulVec, vecMulVec_eq Unit, det_one_add_mul_comm]
+    -- The complementary minor is the full determinant since the positive minor is one.
+    have c_det : c.val.val.det = η⁻¹ := by
+      rw [hc, TauCeti.det_one_add_smul_vecMulVec]
       simp [r_unit, eq_inv_of_mul_eq_one_right hη]
-    simp [hc, principalMinor_eq_det, mul_vecMulVec, neg_r, c_det]
+    simpa [Int.units_ne_iff_eq_neg, pos_det, c_det] using
+      U.principalMinor_compl (p := (s · = 1)) c
   rw [realPairWeil_polyVector (hx := by simp) (hy := mulSingle_mem_blockDiagAlg τ c_mem),
     Fintype.prod_eq_single τ fun w hw ↦ by simp [hw]]
   congr 1
@@ -232,28 +233,27 @@ lemma New.Exchange.eval_eq_zero_of_rotation_fixed {τ : InfinitePlace E}
         simp [h_circle, Circle.norm_coe, RCLike.mul_conj, Measure.real]
     _ = 0 := by simp [integral_comp_toCircle_eq_apply_zero g_diff.differentiableOn, g]
 
-/-- Let a compact group act by bounded operators `ρ g` on a Banach space, and let `W` be a stable
-subspace of finite dimension in which only `0` is fixed. Then an invariant bounded functional `l`
-vanishes at every vector of `W` with continuous orbit: the mean of the orbit is a fixed vector of
-`W`. -/
-lemma New.Exchange.apply_eq_zero_of_forall_fixed_eq_zero {G V : Type*} [Group G]
+/-- Let a compact group act by bounded operators `ρ g` on a normed space `V`, and let `W` be a
+stable subspace of finite dimension in which only `0` is fixed. Then an invariant continuous
+`ℂ`-linear map `l` from `V` to a normed space `Y` vanishes at every vector of `W` with
+continuous orbit: the mean of the orbit is a fixed vector of `W`. -/
+lemma New.Exchange.apply_eq_zero_of_forall_fixed_eq_zero {G V Y : Type*} [Group G]
     [TopologicalSpace G] [IsTopologicalGroup G] [CompactSpace G] [NormedAddCommGroup V]
-    [NormedSpace ℂ V] [CompleteSpace V] (ρ : G →* V →L[ℂ] V) {W : Submodule ℂ V}
+    [NormedSpace ℂ V] [NormedAddCommGroup Y] [NormedSpace ℂ Y]
+    (ρ : G →* V →L[ℂ] V) {W : Submodule ℂ V}
     [FiniteDimensional ℂ W] (h_stable : ∀ g : G, ∀ w ∈ W, ρ g w ∈ W)
-    (h_fixed : ∀ w ∈ W, (∀ g : G, ρ g w = w) → w = 0) {l : V →L[ℂ] ℂ}
+    (h_fixed : ∀ w ∈ W, (∀ g : G, ρ g w = w) → w = 0) {l : V →L[ℂ] Y}
     (l_inv : ∀ (g : G) (v : V), l (ρ g v) = l v) {v : V} (hv : v ∈ W)
     (h_cont : Continuous fun g : G ↦ ρ g v) : l v = 0 := by
   borelize G
-  let κ : Measure G := haarMeasure ⊤
-  have : IsProbabilityMeasure κ := ⟨haarMeasure_self⟩
-  have h_int : Integrable (fun g : G ↦ ρ g v) κ := integrable_of_compactSpace h_cont
-  have mean_mem : ∫ g : G, ρ g v ∂κ ∈ W :=
-    (W.restrictScalars ℝ).convex.integral_mem W.isClosed_of_finiteDimensional
-      (.of_forall fun g ↦ h_stable g v hv) h_int
-  have mean_fixed (k : G) : ρ k (∫ g : G, ρ g v ∂κ) = ∫ g : G, ρ g v ∂κ := by
-    simpa [← (ρ k).integral_comp_comm h_int] using integral_mul_left_eq_self (ρ · v) k
-  calc l v = l (∫ g : G, ρ g v ∂κ) := by simp [← l.integral_comp_comm h_int, l_inv]
-    _ = 0 := by rw [h_fixed _ mean_mem mean_fixed, map_zero]
+  let π := ContRepresentation.ofMonoidHom ρ
+  have h_invariants : W ⊓ π.invariants = ⊥ := by
+    refine le_antisymm (fun w hw ↦ ?_) bot_le
+    simpa only [Submodule.mem_bot] using h_fixed w hw.1 hw.2
+  -- Scalar-valued continuous functionals separate points of the target normed space.
+  refine SeparatingDual.eq_zero_of_forall_dual_eq_zero (R := ℂ) fun f ↦ ?_
+  exact π.apply_eq_zero_of_forall_fixed_eq_zero h_stable h_invariants
+    (v := ⟨v, hv⟩) h_cont (f.comp l) (fun g ↦ congrArg f (l_inv g v))
 
 omit [DecidableEq b] in
 /-- Let the weight `μ τ` be less than the number `negCount (-t)` of positive signs of `t`. Let `s`
@@ -348,27 +348,30 @@ end Rotation
 
 open NumberField (InfinitePlace)
 
-/-- Right translation by an element of a compact subgroup preserves the left Haar measure of a
-locally compact group: the modular function is `1` on compact subgroups. -/
-lemma New.Exchange.haar_map_mul_right_of_isCompact {H : Type*} [Group H] [TopologicalSpace H]
-    [IsTopologicalGroup H] [LocallyCompactSpace H] [SecondCountableTopology H]
-    [MeasurableSpace H] [BorelSpace H] {C : Subgroup H} (hC : IsCompact (C : Set H)) (k : C) :
-    (haar : Measure H).map (· * (k : H)) = haar := by
-  -- both sides are Haar measures, and they agree on the compact neighbourhood `A * C`, which is
-  -- stable under right translation by `k`
-  obtain ⟨A, hA, hCA⟩ := exists_compact_superset hC
-  let K : TopologicalSpace.PositiveCompacts H := ⟨⟨A * C, hA.mul hC⟩,
-    (k : H) * k, subset_interior_mul_left (Set.mul_mem_mul (hCA k.prop) k.prop)⟩
-  have h_eq : (haar : Measure H).map (· * (k : H)) K = haar (K : Set H) := by
-    simp [K, Set.preimage, (measurableEmbedding_mulRight _).map_apply,
-      ← QuotientGroup.preimage_image_mk_eq_mul]
-  rw [haarMeasure_unique (map _ _) K, h_eq, ← haarMeasure_unique]
-
 variable {E : Type} [Field E] [CMType E] [H : WeilData E] {a b m n : Type} [Fintype a]
-  [DecidableEq a] [Fintype b] [DecidableEq b] [Fintype m] [DecidableEq m] [Fintype n]
+  [DecidableEq a] [Fintype b] [Fintype m] [DecidableEq m] [Fintype n]
   [DecidableEq n]
 
-omit [DecidableEq b] in
+omit H [Fintype b] in
+/-- If `c` fixes `u * x'_τ` at the real place `τ`, then conjugating `(mulSingle τ c, 1)` by
+`(mulSingle τ u⁻¹, 1)` lies in the adelic stabiliser of `x'` in `G E s`. -/
+private lemma conj_mulSingle_mem_stabilizer {s : n → ℤˣ} {x' : Matrix n b (𝔸 E)}
+    {τ : InfinitePlace E} {u c : U (signMatrix s)}
+    (hcx : c.val.val * (u.val.val * atRealPlace x' τ) = u.val.val * atRealPlace x' τ) :
+    ((mulSingle τ u⁻¹, 1) : G E s) * (mulSingle τ c, 1) * ((mulSingle τ u⁻¹, 1) : G E s)⁻¹ ∈
+      stabilizer (G E s) x' := by
+  refine matrix_ext_𝔸 (fun τ' ↦ Matrix.map_mul.trans ?_) (Matrix.map_mul.trans ?_)
+  · change ((((mulSingle τ u⁻¹, 1) : G E s) * (mulSingle τ c, 1) *
+        ((mulSingle τ u⁻¹, 1) : G E s)⁻¹).1 τ' : Matrix n n ℂ) * atRealPlace x' τ' =
+      atRealPlace x' τ'
+    obtain rfl | h_ne := eq_or_ne τ' τ
+    · simp [hcx, Matrix.mul_assoc]
+    · simp [h_ne]
+  · have hp_fin : (G.adeleMatrix (((mulSingle τ u⁻¹, 1) : G E s) * (mulSingle τ c, 1) *
+        ((mulSingle τ u⁻¹, 1) : G E s)⁻¹)).map Prod.snd = 1 := by
+      ext; simp [mul_assoc]
+    exact (congrArg (· * x'.map Prod.snd) hp_fin).trans (Matrix.one_mul _)
+
 /-- Let `C` be the elements of the stabiliser of an adelic frame `x'` that lie in the conjugate of
 `maxCompact E s` by `u⁻¹` at the real place `τ`, with an invariant probability measure `κ`. Suppose
 that only the zero functional on Fock space is invariant, for the weight `μ` of `ν`, under the
@@ -404,16 +407,9 @@ lemma New.Exchange.integral_theta_pairWeil_stabilizer_eq_zero {s : n → ℤˣ} 
     strongIntegral_apply κ A (fun f' ↦ integrable_of_compactSpace (hA f')) f
   -- the functional `v ↦ mean (v ⊗ f)` on Fock space is zero
   have h_fock_zero (f : 𝒮 (Z.hom Y)) : strongIntegral κ A ∘L (Z.hom Y).integrated.flip f = 0 := by
-    refine h_no_invariant_functional _ fun c hc hcx v ↦ ?_
+    refine h_no_invariant_functional _ fun c _ hcx v ↦ ?_
     let p : G E s := w * (mulSingle τ c, 1) * w⁻¹
-    have hpS : p ∈ S := by
-      refine matrix_ext_𝔸 (fun τ' ↦ Matrix.map_mul.trans ?_) (Matrix.map_mul.trans ?_)
-      · change (p.1 τ' : Matrix n n ℂ) * atRealPlace x' τ' = atRealPlace x' τ'
-        obtain rfl | h_ne := eq_or_ne τ' τ
-        · simp [p, w, hcx, Matrix.mul_assoc]
-        · simp [p, w, h_ne]
-      · have hp_fin : (G.adeleMatrix p).map Prod.snd = 1 := by ext; simp [p, w, mul_assoc]
-        exact (congrArg (· * x'.map Prod.snd) hp_fin).trans (Matrix.one_mul _)
+    have hpS : p ∈ S := conj_mulSingle_mem_stabilizer hcx
     have hpC : (⟨p, hpS⟩ : S) ∈ C := ⟨(mulSingle τ c, 1), ⟨by simpa, by simp⟩, rfl⟩
     -- the integral is unchanged when `c'` is replaced by `c' * p`
     have h_translate (f' : 𝒮 (Z.hom Y)) :
@@ -426,6 +422,8 @@ lemma New.Exchange.integral_theta_pairWeil_stabilizer_eq_zero {s : n → ℤˣ} 
       DFunLike.congr_fun (h_fock_zero ((Z.hom Y).finHeisenbergOp y (Z.hom Y).vacElem))
         (polyVector _ P)
   simpa [h_apply, A] using h_zero
+
+variable [DecidableEq b]
 
 /-- Let the splitting `D` write `X` as the sum of two dual isotropic subspaces of rank `#b` and of
 `Z`, orthogonal to both. The slice at `x'` (`D.homSlice`) is the map from data on `Hom(X, Y)` to
@@ -442,6 +440,62 @@ lemma New.Exchange.homSlice_pairWeil_stabilizer_mul {r : m → ℤˣ} {s : n →
   have hk : k.val⁻¹.adeleMatrix * x' = x' := k⁻¹.property
   simpa [← hδ, -coe_units_inv, hk, Prod.mk_one_one, rep_apply_apply] using
     D.homSlice_levi Y ν δ 1 1 k x' (pairWeil X Y δ δ (g, h) f)
+
+/-- Let `x` be a rational frame in `Y` whose Gram matrix `xᴴ * Y.J * x` is, at some infinite place,
+not of the form `-cᴴ c` (`RepresentedBy` fails). Under the weight and sign conditions (a) and (b)
+of the next lemma, the integral of `D.thetaTerm Y δ δ f g x` modulo the rational stabiliser of `x`
+vanishes: the mean of the term over a compact subgroup of the adelic stabiliser is an invariant
+functional on Fock space at that place, which is zero. -/
+private lemma integral_thetaTerm_ratStabilizer_eq_zero {r : m → ℤˣ} {ν : AutChar E}
+    {X : Space E m r} {s : n → ℤˣ} {Y : Space E n s} {t : a → ℤˣ} {Z : Space E a t}
+    {D : X.Splitting Z b} {μ : InfinitePlace E → ℤ} {ψ : (w : FinPlace E) → MulChar (ResField w) ℂ}
+    {δ : AutChar E} {f : 𝒮 (X.hom Y)} {g : G E r} (x : Matrix n b E) [AutChar.HasWeight ν μ ψ]
+    (i : n) (hμ : ∀ τ : InfinitePlace E, μ τ < negCount (-t)) (hs_pos : s i = 1)
+    (h_negCount : Fintype.card b + negCount t = negCount s)
+    (hδ : δ = ν * H.upsilonU1 ^ Fintype.card b)
+    (hx_not_neg : ¬RepresentedBy (-1) ((xᴴ * Y.J * x).map toAdele)) :
+    ∫ h, D.thetaTerm Y δ δ f g x h ∂(Y.ratStabilizer x).quotMeasure = 0 := by
+  -- The mean of the term over a compact subgroup `C` of the adelic stabiliser `S` gives an
+  -- invariant functional on Fock space at a place `τ`, which is zero; so the integral vanishes.
+  let x' : Matrix n b (𝔸 E) := Y.x⁻¹.val * x.map toAdele
+  let S : Subgroup (G E s) := stabilizer (G E s) x'
+  have hS : IsClosed (S : Set (G E s)) :=
+    isClosed_singleton.preimage (f := fun h : G E s ↦ G.adeleMatrix h * x') (by fun_prop)
+  have hΓS : Y.ratStabilizer x ≤ S := by
+    rintro _ ⟨γ, hγ : (γ : Matrix n n E) * x = x, rfl⟩
+    exact (Y.ratMap_mul_toAdele Y γ x).trans (by simp [x', hγ])
+  have h_fixesLeft : (Y.ratStabilizer x).FixesLeft (D.thetaTerm Y δ δ f g x) := by
+    simpa only [mul_one] using D.fixesLeft_thetaTerm_mul (by simp : Y.Γ.FixesLeft fun _ ↦ (1 : ℂ)) x
+  -- a real place `τ` at which the Gram matrix is not negative, and the isometry `u` there
+  obtain ⟨τ, hτ⟩ : ∃ τ : InfinitePlace E, ¬∃ c : Matrix b b ℂ,
+      cᴴ * signMatrix (-1 : b → ℤˣ) * c = atRealPlace ((xᴴ * Y.J * x).map toAdele) τ :=
+    not_forall.1 hx_not_neg
+  rw [← gram_at_point_eq_map, ← gram_atRealPlace] at hτ
+  obtain ⟨u, hu⟩ := exists_isometry_fock_functional_eq_zero τ (hμ τ) hs_pos h_negCount hτ
+  -- `C` is the intersection of `S` with a conjugate of the maximal compact subgroup
+  let w : G E s := (mulSingle τ u⁻¹, 1)
+  let C : Subgroup S := (ConjAct.toConjAct w • maxCompact E s).subgroupOf S
+  have hC : IsCompact (C : Set S) := (isCompact_maxCompact.smul _).preimage_val
+  have : CompactSpace C := isCompact_iff_compactSpace.1 hC
+  have : IsClosed (C : Set S) := hC.isClosed
+  let κ : Measure C := (haar (Set.univ : Set C))⁻¹ • haar
+  have : κ.IsMulRightInvariant := isMulRightInvariant_smul _
+  -- as right translation by `C` keeps the Haar measure of `S`, it suffices that the term has mean
+  -- zero over `C`
+  have h_mean (k : S) (h : G E s) : ∫ c : C, D.thetaTerm Y δ δ f g x (↑(k * c) * h) ∂κ = 0 := by
+    change ∫ c : C, θ _ (D.homSlice Y x' (pairWeil X Y δ δ (g, ↑(k * c) * h) f)) ∂κ = 0
+    simp only [homSlice_pairWeil_stabilizer_mul D hδ]
+    -- apply the vanishing of the mean over `k C w` to the datum transformed by `w⁻¹` and `h`
+    simpa [w, rep_apply_apply, mul_assoc, Prod.mk_one_one] using
+      integral_theta_pairWeil_stabilizer_eq_zero ν δ hu κ k
+        (pairWeil Z Y ν δ (1, w⁻¹) (D.homSlice Y x' (pairWeil X Y δ δ (g, h) f)))
+  have h_scale (k : C) : (haar : Measure S).map (· * (k : S)) = (1 : NNReal) • haar := by
+    rw [map_right_mul_eq_modularCharacter_smul_of_regular,
+      TauCeti.modularCharacter_eq_one_of_mem_of_isCompact hC k.prop]
+  -- translation by `C` scales the measure by `d = 1`, while the mean is `a = 0` times the term
+  exact integral_quotMeasure_eq_zero_of_mean volume h_fixesLeft (by fun_prop [Splitting.thetaTerm])
+    hΓS κ (translator := fun _ c ↦ (c : S)) (fun _ ↦ measurable_subtypeVal) (d := 1) (a := 0)
+    (h_scale := fun _ ↦ h_scale) zero_ne_one (h_mean := by simpa using h_mean)
 
 /-- The spaces `X`, `Y`, `Z` are Hermitian over `E` with Weil data `H`: a splitting Hecke character
 `υ`, whose restriction to the norm-one ideles is `H.upsilonU1`, and a scalar `H.j` of `E` with
@@ -465,58 +519,22 @@ lemma New.Exchange.centreCoeff_eq_zero_of_not_representedBy {r : m → ℤˣ} {�
     (hδ : δ = ν * H.upsilonU1 ^ Fintype.card b) (hT_unit : IsUnit T)
     (hT_not_neg : ¬RepresentedBy (-1) (T.map toAdele)) (h_int : D.HasIntegrableTerms Y δ δ f g) :
     D.centerCoeff (H.j • T) (thetaIntegral X Y δ δ f) g = 0 := by
-  -- If no rational frame has Gram matrix `T` the coefficient is an empty sum. Otherwise it is the
-  -- integral of the term of one frame `x` modulo the rational stabiliser of `x`. The mean of the
-  -- term over a compact subgroup `C` of the adelic stabiliser `S` gives an invariant functional
-  -- on Fock space at a place `τ`, which is zero; so the integral vanishes.
+  -- If no rational frame has Gram matrix `T` the coefficient is an empty sum. Otherwise it unfolds
+  -- to the integral of the term of one frame `x` modulo the rational stabiliser of `x`, which
+  -- vanishes by `integral_thetaTerm_ratStabilizer_eq_zero`.
   have h_integral : thetaIntegral X Y δ δ f =
       fun k ↦ ∫ h, pairTheta X Y δ δ f (k, h) * 1 ∂Y.quotMeasure := funext (by simp [thetaIntegral])
   rw [h_integral]
-  obtain h_empty | ⟨x, rfl⟩ := isEmpty_or_nonempty {x : Matrix n b E | xᴴ * Y.J * x = T}
+  obtain _ | ⟨x, rfl⟩ := isEmpty_or_nonempty {x : Matrix n b E | xᴴ * Y.J * x = T}
   · rw [D.centreCoeff_integral_eq_tsum h_int continuous_const T, tsum_empty]
-  let x' : Matrix n b (𝔸 E) := Y.x⁻¹.val * x.map toAdele
-  let S : Subgroup (G E s) := stabilizer (G E s) x'
-  have hS : IsClosed (S : Set (G E s)) :=
-    isClosed_singleton.preimage (f := fun h : G E s ↦ G.adeleMatrix h * x') (by fun_prop)
-  have hΓS : Y.ratStabilizer x ≤ S := by
-    rintro _ ⟨γ, hγ : (γ : Matrix n n E) * x = x, rfl⟩
-    exact (Y.ratMap_mul_toAdele Y γ x).trans (by simp [x', hγ])
   have h_fixesLeft_one : Y.Γ.FixesLeft fun _ ↦ (1 : ℂ) := by simp
-  -- a real place `τ` at which the Gram matrix is not negative, and the isometry `u` there
-  obtain ⟨τ, hτ⟩ : ∃ τ : InfinitePlace E, ¬∃ c : Matrix b b ℂ,
-      cᴴ * signMatrix (-1 : b → ℤˣ) * c = atRealPlace ((xᴴ * Y.J * x).map toAdele) τ :=
-    not_forall.1 hT_not_neg
-  rw [← gram_at_point_eq_map, ← gram_atRealPlace] at hτ
-  obtain ⟨u, hu⟩ := exists_isometry_fock_functional_eq_zero τ (hμ τ) hs_pos h_negCount hτ
-  -- `C` is the intersection of `S` with a conjugate of the maximal compact subgroup
-  let w : G E s := (mulSingle τ u⁻¹, 1)
-  let C : Subgroup S := (ConjAct.toConjAct w • maxCompact E s).subgroupOf S
-  have hC : IsCompact (C : Set S) := (isCompact_maxCompact.smul _).preimage_val
-  have : CompactSpace C := isCompact_iff_compactSpace.1 hC
-  have : IsClosed (C : Set S) := hC.isClosed
-  let κ : Measure C := (haar (Set.univ : Set C))⁻¹ • haar
-  have : κ.IsMulRightInvariant := isMulRightInvariant_smul _
-  -- as right translation by `C` keeps the Haar measure of `S`, it suffices that the term has mean
-  -- zero over `C`
-  have h_mean (k : S) (h : G E s) : ∫ c : C, D.thetaTerm Y δ δ f g x (↑(k * c) * h) ∂κ = 0 := by
-    change ∫ c : C, θ _ (D.homSlice Y x' (pairWeil X Y δ δ (g, ↑(k * c) * h) f)) ∂κ = 0
-    simp only [homSlice_pairWeil_stabilizer_mul D hδ]
-    -- apply the vanishing of the mean over `k C w` to the datum transformed by `w⁻¹` and `h`
-    simpa [w, rep_apply_apply, mul_assoc, Prod.mk_one_one] using
-      integral_theta_pairWeil_stabilizer_eq_zero ν δ hu κ k
-        (pairWeil Z Y ν δ (1, w⁻¹) (D.homSlice Y x' (pairWeil X Y δ δ (g, h) f)))
-  have h_scale (k : C) : (haar : Measure S).map (· * (k : S)) = (1 : NNReal) • haar := by
-    simp [haar_map_mul_right_of_isCompact hC]
   -- unfolding: the coefficient is the integral of the term modulo the rational stabiliser
   have h_unfold : D.centerCoeff (H.j • (xᴴ * Y.J * x))
         (fun k ↦ ∫ h, pairTheta X Y δ δ f (k, h) * 1 ∂Y.quotMeasure) g =
       ∫ h, D.thetaTerm Y δ δ f g x h * 1 ∂(Y.ratStabilizer x).quotMeasure :=
     (D.centreCoeff_eq_integral_ratStabilizer h_int continuous_const h_fixesLeft_one hT_unit).right
   rw [h_unfold]
-  -- translation by `C` scales the measure by `d = 1`, while the mean is `a = 0` times the term
-  exact integral_quotMeasure_eq_zero_of_mean volume
-    (D.fixesLeft_thetaTerm_mul h_fixesLeft_one x) (by fun_prop [Splitting.thetaTerm]) hΓS κ
-    (translator := fun _ c ↦ (c : S)) (fun _ ↦ measurable_subtypeVal) (d := 1) (a := 0)
-    (h_scale := fun _ ↦ h_scale) zero_ne_one (h_mean := by simpa using h_mean)
+  simpa only [mul_one] using
+    integral_thetaTerm_ratStabilizer_eq_zero x i hμ hs_pos h_negCount hδ hT_not_neg
 
 end NonnegativeVanishing

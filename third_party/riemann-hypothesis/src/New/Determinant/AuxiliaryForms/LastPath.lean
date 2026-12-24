@@ -1,39 +1,28 @@
 module
 
-import Mathlib.Algebra.Order.Star.Int
-import Mathlib.Algebra.Ring.IsFormallyReal
-import Mathlib.Data.Rat.Cast.OfScientific
-import Std.Tactic.BVDecide.Normalize.BitVec
-public import Lib.Adelic.AutomorphicForms.AutomorphicAsAlgebraic
-public import New.Determinant.AuxiliaryForms.PathData
-import Lib.Adelic.AutomorphicForms.BlockPeriods
+public import New.Determinant.AuxiliaryForms.InterlacingBranching
 import Lib.GLn.SchurModule.SchurNorm
 import Lib.Weil.CompactLift.DefiniteThetaLift
 import New.Determinant.AuxiliaryForms.GridFirstColumns
 import New.Determinant.AuxiliaryForms.RegularParameters
 import New.OneLift.ComparisonOperator.GluedLattices
-import New.UpperBound.Kernels.JetConjugatesAndBounds
 
 /-!
-# The branching pairing and the periods on the last path
+# The periods on the last path
 
 On the last path all spaces are positive definite. Forms are read as algebraic forms on the groups
-`New.stdSpace`, and theta lifts become algebraic. Branching from `GL (n + 1)` to `GL n` for
-interlacing parameters is an integral pairing with explicit bounds, so a period over the smaller
-definite group is a constant times an integral of this pairing over the finite points. This gives
-the finite sum `Ξ = New.Data.lastPathPeriod` to which all periods on the last path are proportional.
-This is part of the construction of spanning forms on `U(Y_0)` with integral twisted lifts and
-bounded conjugates; the denominators and the conjugates of `Ξ` are bounded in
+`New.stdSpace`, and theta lifts become algebraic. Using the bounded integral branching pairing from
+`GL (n + 1)` to `GL n` (`New.Exchange.IsBranchingPairing`, `New.Exchange.exists_isBranchingPairing`,
+which live in `New.Determinant.AuxiliaryForms.InterlacingBranching` and are re-exported here), a
+period over the smaller definite group becomes a constant times an integral over finite points. This
+gives the finite sum `Ξ = New.Data.lastPathPeriod` to which all periods on the last path are
+proportional. This is part of the construction of spanning forms on `U(Y_0)` with integral twisted
+lifts and bounded conjugates; the denominators and the conjugates of `Ξ` are bounded in
 `New.Determinant.AuxiliaryForms.SpanningForms`. The prefix `lastPath` of a name refers to the
 last path, which consists of the edges between the nodes `(z, j, m)`, `j ≤ m`.
 
 ## Main definitions and results
 
-* `New.Exchange.IsBranchingPairing`: an integer matrix whose pairing is equivariant for block
-  matrices, is bounded, and computes the period of two algebraic forms over the smaller definite
-  group as a constant times the integral of the pairing of their values at finite points.
-* `New.Exchange.exists_isBranchingPairing`: such a matrix exists. It is the branching matrix of
-  `New.exists_branching_matrix` followed by the duality of `New.exists_isDualPairing_of_isHCParam`.
 * `New.Data.exists_lastPathPeriod_mem_smul_norm_le`: for a path datum, `Ξ` is a sum of a controlled
   number of terms, each with the bound that holds for the pairings of the vectors reached by the
   lifts.
@@ -62,279 +51,6 @@ Notions from other files:
 @[expose] public section
 
 noncomputable section
-
-/-! ## Branching pairing of interlacing weights of GL(n+1) and GL(n) -/
-
-namespace New.Exchange
-
-open Matrix Finset Fintype «GL» Space Seesaw Real
-open NumberField (InfinitePlace)
-
-section Interlacing
-
-variable {Φ : Type} [Fintype Φ] {κ κ₀ : Φ → ℕ → ℕ} {e e₀ : Φ → ℤ}
-
-/-- Row `i` of the diagram in rank `N` exceeds row `i + 1` by the number `κ τ (i + 1)` of columns
-of height `i + 1`, if `i + 1 < N`. -/
-lemma diagramWeight_eq_add_succ {N i : ℕ} (τ : Φ) (hi : i + 1 < N) :
-    diagramWeight (fun _ : Φ ↦ N) κ (τ, i) =
-      κ τ (i + 1) + diagramWeight (fun _ : Φ ↦ N) κ (τ, i + 1) := by
-  have h_Ioo : Ioo i N = insert (i + 1) (Ioo (i + 1) N) := by grind
-  rw [diagramWeight_apply, diagramWeight_apply, h_Ioo, sum_insert (by simp)]
-
-/-- With the constant bound `N`, `diagramWeight` vanishes at `(τ, i)` whenever `N ≤ i + 1`. Only
-columns of height `h < N` count, and no such `h` has `i < h`. -/
-lemma diagramWeight_eq_zero_of_le_succ {N i : ℕ} (τ : Φ) (hi : N ≤ i + 1) :
-    diagramWeight (fun _ : Φ ↦ N) κ (τ, i) = 0 := by
-  simp [diagramWeight_apply, show Ioo i N = ∅ by grind]
-
-/-- Let `l'` list twice the Harish-Chandra parameter of the weight `(κ, e)` of `GL n'` and `l` that
-of the weight `(κ₀, e₀)` of `GL n`, where `#n' = #n + 1`. If `l` and `l'` interlace, then the
-highest weights interlace: entry `q` of the highest weight of `(κ₀, e₀)` lies between the entries
-`q + 1` and `q` of that of `(κ, e)`. An entry is the exponent of the determinant plus a row length
-`diagramWeight`. -/
-lemma add_diagramWeight_mem_Icc_of_interlace {n n' : Type} [Fintype n]
-    [Fintype n'] {l : Φ → n → ℤ} {l' : Φ → n' → ℤ}
-    (hn : card n' = card n + 1) (hl' : IsHCParam κ e l') (hl : IsHCParam κ₀ e₀ l)
-    (h_interlace : ∀ (w : Φ) (x : ℤ),
-      (#{j : n' | x < l' w j} - #{i : n | x < l w i} : ℤ) ∈ Icc 0 1)
-    (w : Φ) {q : ℕ} (hq : q < card n) :
-    (e₀ w + diagramWeight (fun _ : Φ ↦ card n) κ₀ (w, q) : ℤ) ∈
-      Icc (e w + diagramWeight (fun _ : Φ ↦ card n') κ (w, q + 1) : ℤ)
-        (e w + diagramWeight (fun _ : Φ ↦ card n') κ (w, q)) := by
-  -- Take the index `i` at position `q` of `l w` and `j`, `j'` at positions `q`, `q + 1` of `l' w`.
-  obtain ⟨i, hi_pos, hi_val, hi_count⟩ := hl.exists_decreasingPosition_eq w hq
-  obtain ⟨j, hj_pos, hj_val, -⟩ := hl'.exists_decreasingPosition_eq w (q := q) (by lia)
-  obtain ⟨j', -, hj'_val, hj'_count⟩ := hl'.exists_decreasingPosition_eq w (q := q + 1) (by lia)
-  rw [decreasingPosition] at hi_pos hj_pos
-  have h_upper : l w i ≤ l' w j := by
-    by_contra! h_lt
-    -- More than `q` entries of `l w`, but only `q` entries of `l' w`, would exceed `l' w j`.
-    have h_many : q < #{k : n | l' w j < l w k} := hi_count _ h_lt
-    linarith [(mem_Icc.1 (h_interlace w (l' w j))).1]
-  have h_lower : l' w j' ≤ l w i := by
-    by_contra! h_lt
-    -- More than `q + 1` entries of `l' w`, but only `q` entries of `l w`, would exceed `l w i`.
-    have h_many : q + 1 < #{k : n' | l w i < l' w k} := hj'_count _ h_lt
-    linarith [(mem_Icc.1 (h_interlace w (l w i))).2]
-  simp only [hi_val, hj_val, hj'_val, hcParameter] at h_upper h_lower
-  rw [mem_Icc]
-  lia
-
-/-- Suppose that at each place `w : Φ` the highest weight of `(κ₀, e₀)` for `GL n` interlaces that
-of `(κ, e)` for `GL n'`, where `#n' = #n + 1`. Here `boxes κ N` is the total over all places of the
-boxes in the columns of height less than `N`: the sum of `h * κ w h` over `w : Φ` and `h < N`. Then
-`κ₀` has, in this total, at most as many boxes in columns of height below `#n` as `κ` has in columns
-of height below `#n'`. -/
-lemma boxes_le_boxes_of_interlace {n n' : Type} [Fintype n] [Fintype n'] (hn : card n' = card n + 1)
-    (h_interlace : ∀ w : Φ, ∀ q < card n,
-      (e₀ w + diagramWeight (fun _ : Φ ↦ card n) κ₀ (w, q) : ℤ) ∈
-        Icc (e w + diagramWeight (fun _ : Φ ↦ card n') κ (w, q + 1) : ℤ)
-          (e w + diagramWeight (fun _ : Φ ↦ card n') κ (w, q))) :
-    boxes κ₀ (card n) ≤ boxes κ (card n') := by
-  -- No height lies strictly between `#n` and `#n + 1`.
-  have h_fits : FitsRanks (fun _ : Φ ↦ n) (fun _ : Φ ↦ n') κ := by grind
-  rw [← FitsRanks.refl.sum_diagramWeight_eq_boxes, ← h_fits.sum_diagramWeight_eq_boxes]
-  -- Each row of `κ₀` is at most the row of `κ` with the same number.
-  refine sum_le_sum fun ⟨w, q, hq⟩ _ ↦ ?_
-  have h_row : (e₀ w + diagramWeight (fun _ ↦ card n) κ₀ (w, q) : ℤ) ≤
-      e w + diagramWeight (fun _ ↦ card n') κ (w, q) := (mem_Icc.1 (h_interlace w q hq)).2
-  -- The last rows are empty, so the lower bound at the last entry compares the exponents.
-  have h_exp : e w ≤ e₀ w := by
-    simpa (disch := lia) [diagramWeight_eq_zero_of_le_succ] using
-      (mem_Icc.1 (h_interlace w (card n - 1) (by lia))).1
-  lia
-
-/-- If the highest weight of `(κ₀, e₀)` in rank `N > 0` interlaces that of `(κ, e)` in rank `N + 1`,
-then `κ₀` arises from `κ` by removing a horizontal strip: of the `κ τ q` columns of height `q`,
-`γ τ q` lose a box and `κ₁ τ q` keep theirs, and the columns of height `N` that keep their box are
-added to the exponent of the determinant. -/
-lemma exists_add_eq_of_interlace {N : ℕ} (hN : 0 < N)
-    (h_interlace : ∀ w : Φ, ∀ q < N,
-      (e₀ w + diagramWeight (fun _ : Φ ↦ N) κ₀ (w, q) : ℤ) ∈
-        Icc (e w + diagramWeight (fun _ : Φ ↦ N + 1) κ (w, q + 1) : ℤ)
-          (e w + diagramWeight (fun _ : Φ ↦ N + 1) κ (w, q))) :
-    ∃ γ κ₁ : Φ → ℕ → ℕ,
-      γ + κ₁ = κ ∧
-      (∀ τ : Φ, ∀ q ∈ Ioo 0 N, κ₀ τ q = κ₁ τ q + γ τ (q + 1)) ∧
-      ∀ τ : Φ, e₀ τ = e τ + κ₁ τ N := by
-  -- `d τ q` is entry `q` of the highest weight `(κ₀, e₀)` less entry `q + 1` of `(κ, e)`; that
-  -- many of the `κ τ (q + 1)` columns of height `q + 1` keep their box.
-  let d (τ : Φ) (q : ℕ) : ℤ :=
-    e₀ τ + diagramWeight (fun _ ↦ N) κ₀ (τ, q) - (e τ + diagramWeight (fun _ ↦ N + 1) κ (τ, q + 1))
-  have hd (τ : Φ) (q : ℕ) (hq : q < N) : 0 ≤ d τ q ∧ d τ q ≤ κ τ (q + 1) := by
-    simpa [d, diagramWeight_eq_add_succ τ (Nat.succ_lt_succ hq), sub_le_iff_le_add,
-      add_left_comm] using h_interlace τ q hq
-  let γ (τ : Φ) (q : ℕ) : ℕ := κ τ q - (d τ (q - 1)).toNat
-  let κ₁ (τ : Φ) (q : ℕ) : ℕ := min (κ τ q) (d τ (q - 1)).toNat
-  refine ⟨γ, κ₁, funext₂ fun τ q ↦ Nat.sub_add_min_cancel (κ τ q) _, fun τ q hq ↦ ?_, fun τ ↦ ?_⟩
-  · obtain _ | q := q
-    · simp at hq
-    have hq_lt : q + 1 < N := (mem_Ioo.1 hq).2
-    have h_diff : d τ q - d τ (q + 1) = κ₀ τ (q + 1) - κ τ (q + 2) := by
-      simp only [d, diagramWeight_eq_add_succ τ hq_lt,
-        diagramWeight_eq_add_succ τ (Nat.succ_lt_succ hq_lt)]
-      lia
-    simp only [γ, κ₁, add_tsub_cancel_right]
-    grind [hd τ q, hd τ (q + 1)]
-  · have h_diff : d τ (N - 1) = e₀ τ - e τ := by
-      simp (disch := lia) [d, diagramWeight_eq_zero_of_le_succ]
-    simp only [κ₁]
-    grind [hd τ (N - 1)]
-
-end Interlacing
-
-variable {E n n' : Type} [Field E] [CMType E] [Fintype n] [Fintype n']
-  {κ κ' : InfinitePlace E → ℕ → ℕ} {e e' : InfinitePlace E → ℤ}
-
-/-- Cauchy–Schwarz for a duality pairing. Let the integer matrix `A` be a duality (`IsDualPairing`)
-between the weights `(κ', e')` and `(κ, e)` of `GL n` for the doubled Harish-Chandra parameter `l`:
-its pairing `v' ⬝ᵥ A *ᵥ v` of coordinate vectors of the two Weyl modules is invariant under `GL n`,
-and pairing with `v` is the Hermitian product with a vector of the same Gram norm as `v`. Then the
-pairing is bounded by the product of the Gram norms, the square roots of `weylNormSq`. -/
-lemma norm_dotProduct_mulVec_le_of_isDualPairing [DecidableEq n] {l : InfinitePlace E → n → ℤ}
-    {A : Matrix (WeylIndex n κ') (WeylIndex n κ) ℤ} (hA : IsDualPairing κ κ' e e' l A)
-    (v' : WeylIndex n κ' → ℂ) (v : WeylIndex n κ → ℂ) :
-    ‖v' ⬝ᵥ A.map (↑) *ᵥ v‖ ≤ √(weylNormSq v' * weylNormSq v) := by
-  obtain ⟨x, hx_norm, hx_pairing⟩ := hA.exists_eq_gramForm v
-  rw [hx_pairing, gramForm_apply, ← hx_norm, weylNormSq, weylNormSq]
-  exact le_sqrt_of_sq_le (posDef_cauchy_schwarz weylGramOver_posDef x v')
-
-/-- The properties of a branching pairing over the CM field `E`. Here `(κ, e)` is a weight of
-`GL n'` (column multiplicities and exponents of the determinant at the infinite places of `E`) with
-doubled Harish-Chandra parameter `l'`, and `(κ', e')` is a weight of the smaller group `GL n` with
-doubled parameter `-l`. The bijection `σ` adds one index to `n`, compatibly with the signs `s`, `r`
-and `t` of the Hermitian forms. The integer matrix `B` pairs coordinate vectors `v'`, `v` of the two
-Weyl modules (indexed by `WeylIndex`, with the action `weylRep`) to `v' ⬝ᵥ B *ᵥ v`. The properties
-are that this pairing is equivariant for block matrices, is bounded in the Gram norms, and computes
-periods: an integral over the rank-`n` adelic group of a product of two algebraic forms, read as
-functions, is a constant times an integral over finite points of the pairing of their values. -/
-structure IsBranchingPairing [DecidableEq n'] [DecidableEq n]
-    {s : n → ℤˣ} {t : n' → ℤˣ} {r : Unit → ℤˣ} {σ : n ⊕ Unit ≃ n'} (hσ : (s ⊕ᵥ r) ∘ σ.symm = t)
-    (e e' : InfinitePlace E → ℤ) (l : InfinitePlace E → n → ℤ) (l' : InfinitePlace E → n' → ℤ)
-    (B : Matrix (WeylIndex n κ') (WeylIndex n' κ) ℤ) : Prop where
-  /-- The pairing is invariant under a unitary matrix `g` acting on the left and `diag (g, u)` on
-  the right, up to `∏ τ, det (f τ u) ^ N τ`, where the exponents `N τ` are bounded. -/
-  exists_equivariant : ∃ N : InfinitePlace E → ℤ,
-    (∀ (S R : Type) [CommRing S] [StarRing S] [Field R] [CharZero R]
-        (f : InfinitePlace E → S →+* R) (g : U (1 : Matrix n n S)) (u : U (1 : Matrix Unit Unit S))
-        (v' : WeylIndex n κ' → R) (v : WeylIndex n' κ → R),
-      weylRep κ' e' (fun τ : InfinitePlace E ↦ g.val.map (f τ)) *ᵥ v' ⬝ᵥ
-          B.map (↑) *ᵥ
-            weylRep κ e (fun τ : InfinitePlace E ↦ (U.block σ (g, u)).val.map (f τ)) *ᵥ v =
-        (∏ τ : InfinitePlace E, (u.val.map (f τ)).det ^ N τ : Rˣ) * v' ⬝ᵥ B.map (↑) *ᵥ v) ∧
-    ∀ τ : InfinitePlace E, (N τ).natAbs ≤ boxes κ (Fintype.card n') + (e τ).natAbs
-  /-- If `M` bounds the number of boxes of `κ`, the pairing is at most `(M ^ M) ^ 3` times the
-  product of the Gram norms. -/
-  norm_le : ∀ M : ℕ, boxes κ (Fintype.card n') ≤ M →
-    ∀ (v' : WeylIndex n κ' → ℂ) (v : WeylIndex n' κ → ℂ),
-      ‖v' ⬝ᵥ B.map (↑) *ᵥ v‖ ≤ ((M ^ M) ^ 3 : ℕ) * √(New.weylNormSq v') * √(New.weylNormSq v)
-  /-- The pairing gives the periods over the group of rank `n`. Read algebraic forms `η`, `φ` as
-  functions on the adelic groups by `ofAlgForm`. For each real point `g` there is a constant `c`
-  with this property. Let `V` be standard (`IsStd`: all signs are `1` and its point is the
-  identity). The integral of `η(x) φ(diag (x, u) g)` over the adelic quotient of `V` is `c` over
-  the index `stdLevelIndex K = [K₀ : K ∩ K₀]` of the level `K` in the integral points `K₀`, times
-  the integral (`classIntegral`) of the pairing of `η(h)` and `φ(diag (h, u))` over the finite
-  points `h` modulo the rational points. -/
-  exists_integral_eq : ∀ g : GInf E t, ∃ c : ℂ,
-    ∀ (V : Space E n s) [V.IsStd] (η : AlgForm n κ' e') (φ : AlgForm n' κ e) (u : Gf E Unit)
-      (K : Subgroup (Gf E n)) [IsLevel K],
-    ∫ x : G E s, ofAlgForm (-l) s η x *
-        ofAlgForm l' t φ (G.reindex σ hσ (G.sum (x, 1, u)) * (g, 1)) ∂V.quotMeasure =
-      c / stdLevelIndex K *
-        classIntegral stdRatPoints K fun h : Gf E n ↦
-          η.val h ⬝ᵥ B.map (↑) *ᵥ φ.val (U.block σ (h, u))
-
-/-- Let `(κ, e)` be a weight of `GL n'`, `#n' = #n + 1` by the bijection `σ`, with doubled
-Harish-Chandra parameter `l'`. Let `(κ', e')` be a weight of the smaller group `GL n` with doubled
-parameter `-l`, where `l` and `l'` interlace, and let all signs be `1`, so that the unitary groups
-are definite. Then there is an integer matrix `B` that is a branching pairing. -/
-lemma exists_isBranchingPairing [DecidableEq n'] [DecidableEq n] [Nonempty n]
-    {l : InfinitePlace E → n → ℤ} {l' : InfinitePlace E → n' → ℤ}
-    {s : n → ℤˣ} {t : n' → ℤˣ} {r : Unit → ℤˣ} {σ : n ⊕ Unit ≃ n'} (hσ : (s ⊕ᵥ r) ∘ σ.symm = t)
-    (ht : t = 1) (hl' : IsHCParam κ e l') (hl : IsHCParam κ' e' (-l))
-    (h_interlace : ∀ (w : InfinitePlace E) (x : ℤ),
-      (#{j : n' | x < l' w j} - #{i : n | x < l w i} : ℤ) ∈ Icc 0 1) :
-    ∃ B : Matrix (WeylIndex n κ') (WeylIndex n' κ) ℤ, IsBranchingPairing hσ e e' l l' B := by
-  -- Take the weight `(κ₀, e₀)` of parameter `l`. Interlacing makes `κ / κ₀` a horizontal strip
-  -- `γ`, so there is a branching matrix `b` from `κ` to `κ₀`; compose it with the duality
-  -- pairing `A` between `κ'` and `κ₀`.
-  subst ht
-  obtain rfl : s = 1 := funext fun i ↦ by simpa using congrFun hσ (σ (.inl i))
-  obtain rfl : r = 1 := funext fun i ↦ by simpa using congrFun hσ (σ (.inr i))
-  have hn : card n' = card n + 1 := by simpa using card_congr σ.symm
-  obtain ⟨κ₀, e₀, hl₀⟩ : ∃ κ₀ e₀, IsHCParam κ₀ e₀ l :=
-    exists_isHCParam_of_hasGap fun w ↦ by simpa using (hl.hasGap w 0).neg
-  have h_weights (w : InfinitePlace E) (q : ℕ) (hq : q < card n) :=
-    add_diagramWeight_mem_Icc_of_interlace hn hl' hl₀ h_interlace w hq
-  have h_boxes : boxes κ₀ (card n) ≤ boxes κ (card n') := boxes_le_boxes_of_interlace hn h_weights
-  obtain ⟨γ, κ₁, h_split, h_strip, h_last⟩ := exists_add_eq_of_interlace (e := e) (e₀ := e₀)
-    (κ := κ) (κ₀ := κ₀) card_pos (by simpa only [hn] using h_weights)
-  obtain ⟨A, hA⟩ := exists_isDualPairing_of_isHCParam hl₀ hl
-  -- `b` is equivariant for `diag (g, u)` up to a power of `u` (`hb_inv`), has bounded norm
-  -- (`hb_norm`) and satisfies multiplicity one (`hb_uniq`).
-  obtain ⟨b, hb_inv, hb_norm, hb_uniq⟩ :=
-    exists_branching_matrix (fun _ ↦ σ) κ₀ 0 e e₀ h_split h_strip nofun h_last
-  let N (τ : InfinitePlace E) : ℤ := diagramWeight (rankAt fun _ ↦ n') γ (τ, 0) + e τ
-  refine ⟨A * b, ⟨N, ?_, fun τ ↦ ?_⟩, fun M hM v' v ↦ ?_, fun g ↦ ?_⟩
-  · -- `b` turns `diag (g, u)` into `g` and a power of `u`; then `A` is invariant under `g`.
-    intro S R _ _ _ _ f g u v' v
-    have h_block : b.map (↑) *ᵥ weylRep κ e (fun τ ↦ (U.block σ (g, u)).val.map (f τ)) *ᵥ v =
-        (∏ τ, (u.val.map (f τ)).det ^ N τ : Rˣ) •
-          weylRep κ₀ e₀ (fun τ ↦ g.val.map (f τ)) *ᵥ b.map (↑) *ᵥ v := by
-      rw [mulVec_mulVec v, hb_inv R (fun τ ↦ g.val.map (f τ)) (fun τ ↦ (u.val.map (f τ)).det) _
-        (by simp [← ext_iff, GL.blockScalar, reindex_equiv σ]), smul_mulVec, ← mulVec_mulVec]
-    rw [map_intCast_mul_mulVec, map_intCast_mul_mulVec, h_block, mulVec_smul, dotProduct_smul,
-      hA.invariant, Units.smul_def, smul_eq_mul]
-  · -- The first row of `γ` is at most the first row of `κ`, which is one term of `boxes`.
-    have h_row : diagramWeight (rankAt fun _ ↦ n') γ (τ, 0) ≤
-        diagramWeight (rankAt fun _ ↦ n') κ (τ, 0) := by
-      simp only [diagramWeight_apply, ← h_split]
-      exact sum_le_sum fun q _ ↦ Nat.le_add_right (γ τ q) (κ₁ τ q)
-    have h_term : diagramWeight (rankAt fun _ ↦ n') κ (τ, 0) ≤ boxes κ (card n') := by
-      grw [← FitsRanks.refl.sum_diagramWeight_eq_boxes,
-        ← single_le_sum (by simp) (mem_univ (τ, ⟨0, by omega⟩))]
-    grw [Int.natAbs_add_le, Int.natAbs_natCast, h_row, h_term]
-  · calc ‖v' ⬝ᵥ (A * b).map (↑) *ᵥ v‖
-        ≤ √(weylNormSq v' * weylNormSq (b.map (↑) *ᵥ v)) := by
-          simpa only [map_intCast_mul_mulVec] using
-            norm_dotProduct_mulVec_le_of_isDualPairing hA v' (b.map (↑) *ᵥ v)
-      _ ≤ √(weylNormSq v' * (((M ^ M) ^ 3) ^ 2 * weylNormSq v)) := by
-          grw [hb_norm M (by simpa using h_boxes.trans hM) v]
-          simp
-      _ = _ := by simp [field, sqrt_sq_eq_abs]
-  · -- Right translation by `(g, 1)` only changes the linear form that is integrated. By
-    -- multiplicity one, the integral over the real points is a multiple of the pairing.
-    obtain ⟨c, hc⟩ := integral_algFormCoeff_blockEmb (stdSpace E n) (by simp) hb_uniq
-      (gramForm (highestVector κ l') ∘ₗ conjWeylRep κ e g⁻¹) (highestVector κ₀ l)
-    refine ⟨c, fun V _ η φ u K _ ↦ ?_⟩
-    obtain rfl : V = stdSpace E n := IsStd.eq_stdSpace V
-    -- By definition `G.blockEmb` is `G.sum` followed by `G.reindex`; its finite part is `U.block`.
-    simpa [algFormCoeff, map_intCast_mul_mulVec] using!
-      hc φ (ofAlgForm (-l) 1 η) u _ K (isAutomorphic_algFormCoeff η) (hA.ofAlgForm_eq_bilin 1 η)
-
-omit [CMType E] in
-/-- Let the doubled parameters `l` and `l'` of definite groups (all signs `1`) of ranks `#n < #n'`
-correspond under a theta lift with exponents `γ`, `γ'` (`ParamsCorrespond`). This includes that at
-each place `w` the shifted entries `l' w j - 2 γ w + #n` are the shifted entries
-`l w i - 2 γ' w + #n'` together with a block of `#n' - #n` numbers centred at `0`, and that the
-sign of a common entry is determined by the signs of the spaces. Then
-`γ' w ≤ l w i / 2 + #n / 2` for every entry of `l`, in integer division, since every shifted entry
-of `l` exceeds `#n' - #n`. -/
-lemma le_div_two_add_of_paramsCorrespond {γ γ' : InfinitePlace E → ℤ} {l : InfinitePlace E → n → ℤ}
-    {l' : InfinitePlace E → n' → ℤ}
-    (h_corr : ParamsCorrespond (n := n) (n' := n') γ γ' l l' 1 1)
-    (h_lt : card n < card n') (w : InfinitePlace E) (i : n) :
-    γ' w ≤ l w i / 2 + card n / 2 := by
-  obtain ⟨r, h_eq, h_outside⟩ :=
-    (isBlockRule_iff_isMatch.1 (h_corr w)).exists_row_of_le h_lt.le i
-  have h_large : |(card n' : ℤ) - card n| < l w i - 2 * γ' w + card n' := by
-    rw [h_eq] at h_outside
-    simpa [shiftedEntry, toHCParam] using h_outside
-  rw [abs_lt] at h_large
-  omega
-
-end New.Exchange
 
 namespace New.Data
 
@@ -411,8 +127,15 @@ theorem exists_isLiftWeight_isHCParam :
     simp only [e, h_columns]
     -- `D.liftWeight` grows by `D.gap` from `j + 1` to `j + 2`. The rank grows by `2 (D.t + z)`
     -- from `j` to `j + 2`, so its half grows by `D.t + z`, and `D.t + 1 ≤ D.gap`.
-    simp only [gridWeight, card_gridIndex, ι]
-    cases z <;> grind
+    have h_div : (card (ι (j + 2)) + (!z).toNat) / 2 =
+        (card (ι j) + (!z).toNat) / 2 + (D.t + z.toNat) := by
+      rw [show card (ι (j + 2)) + (!z).toNat =
+        card (ι j) + (!z).toNat + 2 * (D.t + z.toNat) by simp only [ι, card_gridIndex]; ring]
+      exact Nat.add_mul_div_left _ _ two_pos
+    have h_sizes : D.k + D.t + 1 ≤ D.halfGap := D.k_add_t_add_one_le_halfGap
+    have h_gap : D.gap = 2 * D.halfGap := rfl
+    rw [gridWeight, gridWeight, h_div, D.liftWeight_succ (j + 1) τ]
+    cases z <;> simp only [Bool.toNat_true, Bool.toNat_false] <;> omega
   refine ⟨κ, e, h_up, h_next, fun j hj ↦ ?_⟩
   induction j with
   | zero => exact h_param
@@ -588,7 +311,7 @@ lemma boxes_lastPathColumns_le_natB_mul (z : Bool) {j : ℕ} (hj : j ≤ D.m) :
         boxes_le_card_mul_of_isHCParam (D.isHCParam_lastPathColumns z hj) h_entry
     _ ≤ card D.Φ * (2 * D.n D.m) * ⌈20 * D.b⌉₊ := by grw [card_lastPathIndex_le z hj]
     -- This compares orders of magnitude of the constants of `D`.
-    _ ≤ D.natB * D.r ^ 4 := by simpa using D.nat_le_of_hasLogBound
+    _ ≤ D.natB * D.r ^ 4 := D.nat_le_of_hasLogBound
 
 section Twist
 
@@ -702,8 +425,8 @@ lemma edges_last : (TwoGridPath.last D.m).edges =
   have h_row (z : Bool) (a : ℕ) :
       (GridPath.row D.m a).edges z = (range a).image fun j ↦ rowEdge z j D.m := by
     induction a with
-    | zero => rfl
-    | succ a ih => rw [GridPath.row, GridPath.edges, ih, range_add_one, image_insert]
+    | zero => simp [GridPath.edges]
+    | succ a ih => rw [GridPath.row_succ, GridPath.edges, ih, range_add_one, image_insert]
   rw [← h_row, ← h_row]
   rfl
 
@@ -758,12 +481,10 @@ lemma IsPathDatum.sum_lastPathPairing_omega_invariant
           (lastPathEdgeDatum S true j)) D.m)) =
       ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, Ψ S * D.lastPathPairing
         (β (pure (lastPathEdgeDatum S false) D.m)) (β' (pure (lastPathEdgeDatum S true) D.m)) := by
-  -- The residues of `a` form an admissible family, and `Ψ` is fixed by such families up to the
-  -- characters of the edges.
-  have h_mem (z : Bool) (j : ℕ) : ∃ u : stdLevel D.E (D.LastPathIndex z j),
-      (gridModulus ϑ).reductionGL u ∈ nodeLevel ϑ (z, j, D.m) ∧ u.1 = (a z j).1 := (a z j).2
-  choose u hu h_val using h_mem
-  simp_rw [← h_val] at *
+  -- On the admissible residues of `a`, `Ψ` transforms by the edge characters.
+  let u (z : Bool) (j : ℕ) : stdLevel D.E (D.LastPathIndex z j) := inclusion IsLevel.le (a z j)
+  have hu (z : Bool) (j : ℕ) : (gridModulus ϑ).reductionGL (u z j) ∈ nodeLevel ϑ (z, j, D.m) :=
+    (mem_map_iff_mem (x := u z j) Subtype.val_injective).mp (a z j).prop
   -- The family on the grids: `u` modulo `𝔪` at the nodes of the last path, `1` elsewhere.
   let g : NodeFamily ϑ := fun ⟨z, j, b⟩ ↦
     Pi.mulSingle (M := fun b : ℕ ↦ GL (D.GridIndex z j b) _) D.m
@@ -781,7 +502,7 @@ lemma IsPathDatum.sum_lastPathPairing_omega_invariant
     · simp [g, hj, Prod.mk_one_one]
   -- Acting by `u` on the data of `tupleAction g S` gives those of `S`, times the characters.
   have h_pure (z : Bool) (S : EdgeTuple ϑ) :
-      pure (fun j : ℕ ↦ (lastPathKernel ϑ z j).ω (u z j, (u z (j + 1)).val)
+      pure (fun j : ℕ ↦ (lastPathKernel ϑ z j).ω ((a z j).val, (a z (j + 1)).val)
           (lastPathEdgeDatum (tupleAction g S) z j)) D.m =
         (∏ j ∈ range D.m, edgeCharProd g {rowEdge z j D.m}) • pure (lastPathEdgeDatum S z) D.m :=
     pure_smul (lastPathEdgeDatum S z) _ D.m fun j _ ↦
@@ -886,6 +607,147 @@ lemma IsPathDatum.sum_lastPathPairing_mul_level (hΨ : IsPathDatum N (TwoGridPat
   convert hΨ.sum_lastPathPairing_omega_invariant a ha β β' <;>
     simp [a, ← hβ, ← hβ', chain_equivariant, hy _, lastPathBlockPoint, ← map_mul]
 
+/-- The integrands of the sum `Ξ = lastPathPeriod Ψ y` are smooth and left invariant under the
+rational points, so `Ξ` is the class integral over the finite points of `Y^m_m` of the sum against
+`Ψ` of the pairings of the two chains of lifts. -/
+lemma lastPathPeriod_eq_classIntegral (Ψ : EdgeTuple ϑ → ℂ) (y : ∀ z : Bool, D.GridForm z 0 D.m) :
+    lastPathPeriod Ψ y = classIntegral stdRatPoints (lastPathLevel ϑ false D.m) fun g ↦
+      ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, Ψ S *
+        D.lastPathPairing ((lastPathChain S false D.m (y false)).val g)
+          ((lastPathChain S true D.m (y true)).val (lastPathBlockPoint ϑ g)) :=
+  (classIntegral_sum _ (fun S ↦ .mulLeft (Ψ S)) 1
+    (fun S ↦ lastPathPairing_lastPathChain_mem_smoothInvariants S y) (by simp)).symm
+
+/-- The levels `lastPathLevel ϑ z j`, `j ≤ m`, are small enough that the rational points fixing a
+class are trivial. -/
+lemma classAut_lastPathLevel_eq_bot (z : Bool) {j : ℕ} (hj : j ≤ D.m)
+    (g : Gf D.E (D.LastPathIndex z j)) : classAut stdRatPoints (lastPathLevel ϑ z j) g = ⊥ :=
+  D.classAut_eq_bot_of_le_chosenLevel ((lastPathLevel_le_principalLevel ϑ z j).trans
+    (D.principalLevel_le_chosenLevel piM_dvd_gridLevelGen)) (card_lastPathIndex_le z hj) g
+
+/-- Let `Ψ` be a path datum, whose values are sums of at most `N` roots of unity, and let `σ` be a
+homomorphism from `ℂ` to a normed field. If `‖σ (M * a S)‖ ≤ R` for every tuple `S` in `W`, then the
+sum over `W` of `Ψ S * a S` is a sum of `#W * N` numbers `b` with `‖σ (M * b)‖ ≤ R`. -/
+lemma IsPathDatum.sum_mul_mem_nsmul {w : Finset (GridNode × GridNode)} (hΨ : IsPathDatum N w Ψ)
+    {F : Type*} [NormedField F] (σ : ℂ →+* F) {M : ℂ} {R : ℝ} {W : Finset (EdgeTuple ϑ)}
+    {a : EdgeTuple ϑ → ℂ} (ha : ∀ S ∈ W, ‖σ (M * a S)‖ ≤ R) :
+    ∑ S ∈ W, Ψ S * a S ∈ #W • N • {b : ℂ | ‖σ (M * b)‖ ≤ R} := by
+  rw [← sum_const]
+  refine Set.finsetSum_mem_finsetSum _ _ _ fun S hS ↦ ?_
+  have h_pair : ‖σ (M * a S)‖ ≤ R := ha S hS
+  have h_zero : (0 : ℂ) ∈ {b : ℂ | ‖σ (M * b)‖ ≤ R} := by simpa using (norm_nonneg _).trans h_pair
+  refine (hΨ.isSumOfRootsOfUnity S).mul_mem_nsmul h_zero fun c hc ↦ ?_
+  have h_norm : ‖σ c‖ = 1 := (σ.isOfFinOrder hc).norm_eq_one
+  rwa [Set.mem_ofPred_eq, mul_left_comm, map_mul, norm_mul, h_norm, one_mul]
+
+/-- For a path datum `Ψ` and a linear map `β` on `false`-side tensor chains, the family of
+`Ψ S`-weighted last-path pairings against `β (pure (lastPathEdgeDatum S false) D.m)` is jointly
+invariant along the `true`-side chain of kernels `lastPathKernel ϑ true`. -/
+private lemma IsPathDatum.isJointlyInvariant_lastPathPairing_true
+    (hΨ : IsPathDatum N (TwoGridPath.last D.m).edges Ψ)
+    (β : TensorChain (D.LastPathFiniteDatum false) D.m →ₗ[ℂ] D.LastPathVector false D.m) :
+    IsJointlyInvariant (lastPathKernel ϑ true) D.m
+      (tuplesOn ϑ (TwoGridPath.last D.m).edges)
+      (fun S ↦ Ψ S • D.lastPathPairing (β (pure (lastPathEdgeDatum S false) D.m)))
+      fun S ↦ lastPathEdgeDatum S true := by
+  -- Use the family that is `a` in this grid and `1` in the other one.
+  intro a ha β'
+  have h_ends : (a D.m).val =
+      U.block (D.gridDiagEquiv D.m) ((1 : lastPathLevel ϑ false D.m).val, 1) := by
+    simp [ha, Prod.mk_one_one]
+  simpa [Prod.mk_one_one] using hΨ.sum_lastPathPairing_omega_invariant (Bool.rec 1 a)
+    h_ends β β'
+
+/-- The chain of lifts in the grid of the `Ỹ` is a sum over classes. Let `Ψ` be a path datum and let
+the form `y` on `Ỹ^m_0` have the level at the outer end of this grid. Let `IsReached j g v` be a
+property of a vector `v` at a finite point `g` of the node `(true, j, m)` that holds at `j = 0` for
+the values of `y` and is preserved by the kernels. Let `β` be a linear map, and let `B` contain the
+sum against `Ψ` of the pairings of the vectors `β (pure (lastPathEdgeDatum S false) D.m)` with any
+vectors `v S` that have this property at a point `p` of `Ỹ^m_m`. Then the sum against `Ψ` of their
+pairings with the values at `p` of the lifts of `y` is a sum of elements of `B`, one for each tuple
+of classes of the levels of this grid. -/
+lemma IsPathDatum.sum_lastPathPairing_lastPathChain_true_mem_nsmul
+    (hΨ : IsPathDatum N (TwoGridPath.last D.m).edges Ψ) {y : D.GridForm true 0 D.m}
+    (hy : D.lastPathToAlgForm true y ∈ levelSpace
+      (algFormRep (D.lastPathColumns true) (D.lastPathDetExp true 0)) (lastPathLevel ϑ true 0))
+    (IsReached : ∀ j : ℕ, Gf D.E (D.LastPathIndex true j) → D.LastPathVector true j → Prop)
+    (h_step : ∀ S : EdgeTuple ϑ, ∀ j < D.m, ∀ (g : Gf D.E (D.LastPathIndex true j))
+      (h : Gf D.E (D.LastPathIndex true (j + 1))) (v : D.LastPathVector true j), IsReached j g v →
+      IsReached (j + 1) h ((lastPathKernel ϑ true j).jetMap
+        ((lastPathKernel ϑ true j).ω (g, h) (lastPathEdgeDatum S true j)) v))
+    (h_start : ∀ g : Gf D.E (D.LastPathIndex true 0),
+      IsReached 0 g ((D.lastPathToAlgForm true y).val g))
+    (β : TensorChain (D.LastPathFiniteDatum false) D.m →ₗ[ℂ] D.LastPathVector false D.m)
+    {p : Gf D.E (D.LastPathIndex true D.m)} {B : Set ℂ}
+    (hB : ∀ v : EdgeTuple ϑ → D.LastPathVector true D.m,
+      (∀ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, IsReached D.m p (v S)) →
+      ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges,
+        Ψ S * D.lastPathPairing (β (pure (lastPathEdgeDatum S false) D.m)) (v S) ∈ B) :
+    ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, Ψ S *
+        D.lastPathPairing (β (pure (lastPathEdgeDatum S false) D.m))
+          ((lastPathChain S true D.m y).val p) ∈
+      (∏ j ∈ range D.m, Nat.card (StdClasses (lastPathLevel ϑ true j))) • B :=
+  (hΨ.isJointlyInvariant_lastPathPairing_true β).sum_chain_mem_nsmul (lastPathKernel ϑ true)
+    (fun _ hj ↦ classAut_lastPathLevel_eq_bot true hj.le) hy IsReached (fun S _ ↦ h_step S)
+    h_start fun _ hv ↦ hB _ hv
+
+/-- Both chains of lifts on the last path are sums over classes. Let `Ψ` be a path datum and let the
+forms `y` have the levels at the outer ends. Let `IsReached z j g v` be a property of a vector `v`
+at a finite point `g` of the node `(z, j, m)` that holds at `j = 0` for the values of the two forms
+and is preserved by the kernels. Let `B` contain the sum against `Ψ` of the pairings of any two
+families of vectors with this property at a point `g` of `Y^m_m` and at `lastPathBlockPoint ϑ g`.
+Then the sum against `Ψ` of the pairings of the values at these points of the two chains of lifts
+is a sum of elements of `B`, one for each tuple of classes of the levels `lastPathLevel ϑ z j`,
+`j < m`, in the two grids. -/
+lemma IsPathDatum.sum_lastPathPairing_lastPathChain_mem_nsmul
+    (hΨ : IsPathDatum N (TwoGridPath.last D.m).edges Ψ)
+    {y : ∀ z : Bool, D.GridForm z 0 D.m} (hy : FixedByOuterLevels ϑ y)
+    (IsReached : ∀ (z : Bool) (j : ℕ), Gf D.E (D.LastPathIndex z j) → D.LastPathVector z j → Prop)
+    (h_step : ∀ (S : EdgeTuple ϑ) (z : Bool), ∀ j < D.m, ∀ (g : Gf D.E (D.LastPathIndex z j))
+      (h : Gf D.E (D.LastPathIndex z (j + 1))) (v : D.LastPathVector z j), IsReached z j g v →
+      IsReached z (j + 1) h ((lastPathKernel ϑ z j).jetMap
+        ((lastPathKernel ϑ z j).ω (g, h) (lastPathEdgeDatum S z j)) v))
+    (h_start : ∀ (z : Bool) (g : Gf D.E (D.LastPathIndex z 0)),
+      IsReached z 0 g ((D.lastPathToAlgForm z (y z)).val g))
+    (g : Gf D.E (D.LastPathIndex false D.m)) {B : Set ℂ}
+    (hB : ∀ {v' : EdgeTuple ϑ → D.LastPathVector false D.m}
+      {v : EdgeTuple ϑ → D.LastPathVector true D.m},
+      (∀ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, IsReached false D.m g (v' S)) →
+      (∀ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges,
+        IsReached true D.m (lastPathBlockPoint ϑ g) (v S)) →
+      ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, Ψ S * D.lastPathPairing (v' S) (v S) ∈ B) :
+    ∑ S ∈ tuplesOn ϑ (TwoGridPath.last D.m).edges, Ψ S *
+        D.lastPathPairing ((lastPathChain S false D.m (y false)).val g)
+          ((lastPathChain S true D.m (y true)).val (lastPathBlockPoint ϑ g)) ∈
+      (∏ j ∈ range D.m, Nat.card (StdClasses (lastPathLevel ϑ false j))) •
+        (∏ j ∈ range D.m, Nat.card (StdClasses (lastPathLevel ϑ true j))) • B := by
+  obtain ⟨β', hβ'⟩ :
+      ∃ β' : TensorChain (D.LastPathFiniteDatum true) D.m →ₗ[ℂ] D.LastPathVector true D.m,
+        ∀ S : EdgeTuple ϑ, (lastPathChain S true D.m (y true)).val (lastPathBlockPoint ϑ g) =
+          β' (pure (lastPathEdgeDatum S true) D.m) :=
+    (exists_linearMap_chain_eq_apply_pure (lastPathKernel ϑ true) D.m
+      (D.lastPathToAlgForm true (y true)) (lastPathBlockPoint ϑ g)).imp
+      fun _ h_value S ↦ h_value (lastPathEdgeDatum S true)
+  have h_inv : IsJointlyInvariant (lastPathKernel ϑ false) D.m
+      (tuplesOn ϑ (TwoGridPath.last D.m).edges)
+      (fun S ↦ Ψ S • D.lastPathPairing.flip
+        ((lastPathChain S true D.m (y true)).val (lastPathBlockPoint ϑ g)))
+      fun S ↦ lastPathEdgeDatum S false := by
+    -- Use the family that is `a` in this grid and `1` in the other one.
+    intro a ha β
+    have h_ends : (1 : lastPathLevel ϑ true D.m).val =
+        U.block (D.gridDiagEquiv D.m) ((a D.m).val, 1) := by
+      simp [ha, Prod.mk_one_one]
+    simpa [hβ', Prod.mk_one_one] using hΨ.sum_lastPathPairing_omega_invariant (Bool.rec a 1)
+      h_ends β β'
+  -- The chain in the grid of the `Ỹ` is a sum over classes, for each linear image of the data of
+  -- the chain in the grid of the `Y`.
+  exact h_inv.sum_chain_mem_nsmul (lastPathKernel ϑ false)
+    (fun j hj ↦ classAut_lastPathLevel_eq_bot false hj.le) (hy false) (IsReached false)
+    (fun S _ ↦ h_step S false) (h_start false) fun β hβ ↦
+      hΨ.sum_lastPathPairing_lastPathChain_true_mem_nsmul (hy true) (IsReached true)
+        (fun S ↦ h_step S true) (h_start true) β fun _ hv ↦ hB hβ hv
+
 -- Keeps definitional checks from unfolding the finite sums.
 seal Finset.univ in
 /-- Let `Ψ` be a path datum whose values are sums of at most `N` roots of unity, and let the forms
@@ -921,83 +783,17 @@ theorem exists_lastPathPeriod_mem_smul_norm_le {ϑ : D.MFoldTwist} {N : ℕ} {Ψ
   -- lifts are plain sums over classes. Each term is a sum over the tuples `S` of pairings of
   -- reached vectors, with coefficients `Ψ S`.
   let W : Finset (EdgeTuple ϑ) := tuplesOn ϑ (TwoGridPath.last D.m).edges
-  let A : Set ℂ := {a : ℂ | ‖σ (M * a)‖ ≤ R}
   let classes (z : Bool) : ℕ := ∏ j ∈ range D.m, Nat.card (StdClasses (lastPathLevel ϑ z j))
-  -- For the half `z` and the tuple `S`: the tensor of the data of the lifts, and the lifted form.
-  let data (z : Bool) (S : EdgeTuple ϑ) : TensorChain (D.LastPathFiniteDatum z) D.m :=
-    pure (lastPathEdgeDatum S z) D.m
-  let value (z : Bool) (S : EdgeTuple ϑ) :
-      Gf D.E (D.LastPathIndex z D.m) → D.LastPathVector z D.m :=
-    (lastPathChain S z D.m (y z)).val
-  have h_free (z : Bool) (j : ℕ) (hj : j ≤ D.m) :
-      ∀ g : Gf D.E (D.LastPathIndex z j), classAut stdRatPoints (lastPathLevel ϑ z j) g = ⊥ :=
-    D.classAut_eq_bot_of_le_chosenLevel ((lastPathLevel_le_principalLevel ϑ z j).trans
-      (D.principalLevel_le_chosenLevel piM_dvd_gridLevelGen)) (card_lastPathIndex_le z hj)
-  -- As `Ψ S` is a sum of at most `N` roots of unity, each tuple gives `N` numbers in `A`.
-  have h_tuples {g : Gf D.E (D.LastPathIndex false D.m)}
-      {v' : EdgeTuple ϑ → D.LastPathVector false D.m} {v : EdgeTuple ϑ → D.LastPathVector true D.m}
-      (hv' : ∀ S ∈ W, IsReached false D.m g (v' S))
-      (hv : ∀ S ∈ W, IsReached true D.m (lastPathBlockPoint ϑ g) (v S)) :
-      ∑ S ∈ W, Ψ S * D.lastPathPairing (v' S) (v S) ∈ #W • N • A := by
-    rw [← sum_const]
-    refine Set.finsetSum_mem_finsetSum _ _ _ fun S hS ↦ ?_
-    have h_pair : ‖σ (M * D.lastPathPairing (v' S) (v S))‖ ≤ R := h_bound (hv' S hS) (hv S hS)
-    have h_zero : 0 ∈ A := by simpa [A] using (norm_nonneg _).trans h_pair
-    refine (hΨ.isSumOfRootsOfUnity S).mul_mem_nsmul h_zero fun c hc ↦ ?_
-    have h_norm : ‖σ c‖ = 1 := (σ.isOfFinOrder hc).norm_eq_one
-    rwa [Set.mem_ofPred_eq, mul_left_comm, map_mul, norm_mul, h_norm, one_mul]
-  -- The chain in the grid of the `Ỹ` is a sum over classes.
-  have h_sum_tilde_chain (g : Gf D.E (D.LastPathIndex false D.m))
-      (β : TensorChain (D.LastPathFiniteDatum false) D.m →ₗ[ℂ] D.LastPathVector false D.m)
-      (hβ : ∀ S ∈ W, IsReached false D.m g (β (data false S))) :
-      ∑ S ∈ W, Ψ S * D.lastPathPairing (β (data false S)) (value true S (lastPathBlockPoint ϑ g)) ∈
-        classes true • #W • N • A := by
-    have h_inv : IsJointlyInvariant (lastPathKernel ϑ true) D.m W
-        (fun S ↦ Ψ S • D.lastPathPairing (β (data false S)))
-        fun S ↦ lastPathEdgeDatum S true := by
-      -- Use the family that is `a` in this grid and `1` in the other one.
-      intro a ha β'
-      have h_ends : (a D.m).val =
-          U.block (D.gridDiagEquiv D.m) ((1 : lastPathLevel ϑ false D.m).val, 1) := by
-        simp [ha, Prod.mk_one_one]
-      simpa [data, Prod.mk_one_one] using hΨ.sum_lastPathPairing_omega_invariant (Bool.rec 1 a)
-        h_ends β β'
-    exact h_inv.sum_chain_mem_nsmul (lastPathKernel ϑ true) (fun j hj ↦ h_free true j hj.le)
-      (hy true) (IsReached true) (fun S _ ↦ h_step S true) (h_start true)
-      fun _ hβ' ↦ h_tuples hβ hβ'
-  -- So is the chain in the grid of the `Y`.
-  have h_sum_both_chains (g : Gf D.E (D.LastPathIndex false D.m)) :
-      ∑ S ∈ W, Ψ S * D.lastPathPairing (value false S g) (value true S (lastPathBlockPoint ϑ g)) ∈
-        classes false • classes true • #W • N • A := by
-    obtain ⟨β', hβ'⟩ :
-        ∃ β' : TensorChain (D.LastPathFiniteDatum true) D.m →ₗ[ℂ] D.LastPathVector true D.m,
-          ∀ S : EdgeTuple ϑ, value true S (lastPathBlockPoint ϑ g) = β' (data true S) :=
-      (exists_linearMap_chain_eq_apply_pure (lastPathKernel ϑ true) D.m
-        (D.lastPathToAlgForm true (y true)) (lastPathBlockPoint ϑ g)).imp
-        fun _ h_value S ↦ h_value (lastPathEdgeDatum S true)
-    have h_inv : IsJointlyInvariant (lastPathKernel ϑ false) D.m W
-        (fun S ↦ Ψ S • D.lastPathPairing.flip (value true S (lastPathBlockPoint ϑ g)))
-        fun S ↦ lastPathEdgeDatum S false := by
-      intro a ha β
-      have h_ends : (1 : lastPathLevel ϑ true D.m).val =
-          U.block (D.gridDiagEquiv D.m) ((a D.m).val, 1) := by
-        simp [ha, Prod.mk_one_one]
-      simpa [hβ', data, Prod.mk_one_one] using hΨ.sum_lastPathPairing_omega_invariant (Bool.rec a 1)
-        h_ends β β'
-    exact h_inv.sum_chain_mem_nsmul (lastPathKernel ϑ false) (fun j hj ↦ h_free false j hj.le)
-      (hy false) (IsReached false) (fun S _ ↦ h_step S false) (h_start false) (h_sum_tilde_chain g)
-  -- The integrands are smooth and left invariant, so the integral commutes with the sum.
-  have h_swap : lastPathPeriod Ψ y = classIntegral stdRatPoints (lastPathLevel ϑ false D.m) fun g ↦
-      ∑ S ∈ W, Ψ S * D.lastPathPairing (value false S g) (value true S (lastPathBlockPoint ϑ g)) :=
-    (classIntegral_sum W (fun S ↦ .mulLeft (Ψ S)) 1
-      (fun S ↦ lastPathPairing_lastPathChain_mem_smoothInvariants S y) (by simp [value])).symm
   have h_count : ∏ z : Bool, ∏ j ∈ range (D.m + (!z).toNat),
       Nat.card (StdClasses (lastPathLevel ϑ z j)) =
         classes true * classes false * Nat.card (StdClasses (lastPathLevel ϑ false D.m)) := by
     simp [classes, prod_range_succ, mul_assoc]
   refine ⟨N * #W, Nat.mul_le_mul_left N (card_tuplesOn_edges_le _), ?_⟩
-  rw [h_swap, h_count, mul_nsmul, mul_nsmul, mul_nsmul, mul_nsmul]
-  refine classIntegral_mem_nsmul (h_free false D.m le_rfl) ?_ h_sum_both_chains
+  rw [lastPathPeriod_eq_classIntegral, h_count, mul_nsmul, mul_nsmul, mul_nsmul, mul_nsmul]
+  -- As `Ψ S` is a sum of at most `N` roots of unity, each tuple gives `N` numbers with the bound.
+  refine classIntegral_mem_nsmul (classAut_lastPathLevel_eq_bot false le_rfl) ?_ fun g ↦
+    hΨ.sum_lastPathPairing_lastPathChain_mem_nsmul hy IsReached h_step h_start g
+      fun hv' hv ↦ hΨ.sum_mul_mem_nsmul σ fun S hS ↦ h_bound (hv' S hS) (hv S hS)
   -- The integrand is right invariant under the level of `Y^m_m`.
   rintro _ ⟨u, hu, rfl⟩ g
   exact hΨ.sum_lastPathPairing_mul_level hy hu g
@@ -1016,6 +812,53 @@ section LastPathPeriods
 open Space Fintype Modulus
 
 variable {P : Parameters} (D : Data P)
+
+/-- Along a single edge `(z, j, m) → (z, j + 1, m)` of the last path, the theta lift along the
+edge agrees with the algebraic lift by `lastPathEdgeDatum` up to a uniform constant
+`β / levelIndex ϑ z j D.m`: the edge is a theta lift between standard definite spaces, so
+`exists_lift_ofAlgForm_eq_smul` applies, and the vacuum factor of `lastPathEdgeDatum` is
+absorbed into `β`. -/
+private lemma exists_liftMove_eq_ofAlgForm_smul_lastPathKernel (D : Data P) (z : Bool) {j : ℕ}
+    (hj : j + 1 ≤ D.m) :
+    ∃ β : ℂ, ∀ (ϑ : D.MFoldTwist) (S : EdgeTuple ϑ) (y : D.GridForm z j D.m)
+      (φ : D.LastPathForm z j),
+      y.val = ofAlgForm (-D.gridParam z 0 j D.m) (D.gridSigns z 0 j D.m) φ →
+        (liftMove (S (rowEdge z j D.m)) y).val = (β / levelIndex ϑ z j D.m) •
+          ofAlgForm (-D.gridParam z 0 (j + 1) D.m) (D.gridSigns z 0 (j + 1) D.m)
+            ((lastPathKernel ϑ z j).lift (lastPathEdgeDatum S z j) φ) := by
+  have hj_le : j ≤ D.m := Nat.le_of_succ_le hj
+  obtain ⟨β, hβ⟩ := exists_lift_ofAlgForm_eq_smul
+    (D.isHCParam_lastPathColumns z hj_le) (D.isHCParam_lastPathColumns z hj)
+    (D.isLiftWeight_lastPathColumns z j) (c := 1 * P.jetScale D.towerExp) (by simp)
+  -- `s` is the factor of the vacuum in `lastPathEdgeDatum`.
+  let s : ℂ :=
+    P.vacuumScale D.towerExp ^ card (D.LastPathIndex z (j + 1) × D.LastPathIndex z j)
+  refine ⟨β / s, fun ϑ S y φ hy ↦ ?_⟩
+  -- `f` is the datum of the last edge without the factor `s`.
+  let f : D.LastPathFiniteDatum z j :=
+    vacuumDatum (stdSpace D.E (D.LastPathIndex z j)) (stdSpace D.E (D.LastPathIndex z (j + 1)))
+      (gridModulus ϑ) (Pi.single (S (rowEdge z j D.m)) 1)
+  -- The last edge is a theta lift between standard definite spaces. So it is `β` over the index
+  -- of the level, times the algebraic lift.
+  have h_edge : (liftMove (S (rowEdge z j D.m)) y).val =
+      (β / stdLevelIndex (lastPathLevel ϑ z j)) •
+        ofAlgForm (-D.gridParam z 0 (j + 1) D.m) (D.gridSigns z 0 (j + 1) D.m)
+          ((lastPathKernel ϑ z j).lift f φ) := by
+    refine ((isEdgeFamily_grid_succ_left id hj le_rfl).isArrow_modDatum.1.coe_formLift y).trans ?_
+    rw [hy, gridHarmonic, D.gridWeight_eq_lastPathDetExp z j]
+    -- Replace both spaces by `stdSpace`, where `hβ` applies.
+    refine isStd_gridSpace_last.std_induction ?_
+    refine isStd_gridSpace_last.std_induction ?_
+    exact hβ (gridChar_hasWeight_lastPathDetExp ϑ z j)
+      (gridChar_hasWeight ϑ z j (D.LastPathIndex z (j + 1))) (lastPathLevel ϑ z j) f φ
+  have h_datum : (lastPathKernel ϑ z j).lift (lastPathEdgeDatum S z j) φ =
+      s • (lastPathKernel ϑ z j).lift f φ := by
+    change (lastPathKernel ϑ z j).lift (s • f) φ = s • (lastPathKernel ϑ z j).lift f φ
+    rw [map_smul, LinearMap.smul_apply]
+  have h_lower : (stdLevelIndex (lastPathLevel ϑ z j) : ℂ) = levelIndex ϑ z j D.m :=
+    congrArg Nat.cast stdLevelIndex_levelOfSubgroup
+  have hs : s ≠ 0 := by simp [s]
+  rw [h_edge, h_datum, map_smul, smul_smul, h_lower, div_right_comm, div_mul_cancel₀ _ hs]
 
 /-- Let `D` be admissible data with `m = D.m` lifts, let `z` be a half of the last path, through
 the nodes `(z, i, m)`, and let `j ≤ m`. Here `GridPath.row m j` is the path along the first `j`
@@ -1040,63 +883,35 @@ theorem exists_gridPathMap_eq_ofAlgForm_smul_lastPathChain (D : Data P) (z : Boo
     suffices h_form :
         F.val = ofAlgForm (-D.gridParam z 0 0 D.m) (D.gridSigns z 0 0 D.m)
           (lastPathChain S z 0 F) by
-      simpa [GridPath.row, GridPath.formMap, Subgroup.index_ne_zero_of_finite] using h_form
+      simpa [GridPath.formMap, Subgroup.index_ne_zero_of_finite] using h_form
     -- By definition `lastPathChain S z 0 F` is the algebraic form of `F`.
     exact (ofAlgForm_toAlgForm (D.isHCParam_lastPathColumns z hj) F).symm
   | succ j ih =>
-    have hj_le : j ≤ D.m := Nat.le_of_succ_le hj
-    obtain ⟨c, hc⟩ := ih hj_le
-    obtain ⟨β, hβ⟩ := exists_lift_ofAlgForm_eq_smul
-      (D.isHCParam_lastPathColumns z hj_le) (D.isHCParam_lastPathColumns z hj)
-      (D.isLiftWeight_lastPathColumns z j) (c := 1 * P.jetScale D.towerExp) (by simp)
-    -- `s` is the factor of the vacuum in `lastPathEdgeDatum`.
-    let s : ℂ :=
-      P.vacuumScale D.towerExp ^ card (D.LastPathIndex z (j + 1) × D.LastPathIndex z j)
-    refine ⟨β * c / s / D.levelIndex 1 z (j + 1) D.m, fun ϑ S F ↦ ?_⟩
-    -- `f` is the datum of the last edge without the factor `s`, and `T` its algebraic lift.
-    let f : D.LastPathFiniteDatum z j :=
-      vacuumDatum (stdSpace D.E (D.LastPathIndex z j)) (stdSpace D.E (D.LastPathIndex z (j + 1)))
-        (gridModulus ϑ) (Pi.single (S (rowEdge z j D.m)) 1)
-    let T : D.LastPathForm z j →ₗ[ℂ] D.LastPathForm z (j + 1) := (lastPathKernel ϑ z j).lift f
-    have h_chain : lastPathChain S z (j + 1) F = s • T (lastPathChain S z j F) := by
-      change (lastPathKernel ϑ z j).lift (s • f) (lastPathChain S z j F) =
-        s • T (lastPathChain S z j F)
-      rw [map_smul, LinearMap.smul_apply]
-    -- The last edge is a theta lift between standard definite spaces. So it is `β` over the index
-    -- of the level, times the algebraic lift.
-    have h_edge (y : D.GridForm z j D.m) (φ : D.LastPathForm z j)
-        (hy : y.val = ofAlgForm (-D.gridParam z 0 j D.m) (D.gridSigns z 0 j D.m) φ) :
-        (liftMove (S (rowEdge z j D.m)) y).val = (β / stdLevelIndex (lastPathLevel ϑ z j)) •
-          ofAlgForm (-D.gridParam z 0 (j + 1) D.m) (D.gridSigns z 0 (j + 1) D.m) (T φ) := by
-      refine ((isEdgeFamily_grid_succ_left id hj le_rfl).isArrow_modDatum.1.coe_formLift y).trans ?_
-      rw [hy, gridHarmonic, D.gridWeight_eq_lastPathDetExp z j]
-      -- Replace both spaces by `stdSpace`, where `hβ` applies.
-      refine isStd_gridSpace_last.std_induction ?_
-      refine isStd_gridSpace_last.std_induction ?_
-      exact hβ (gridChar_hasWeight_lastPathDetExp ϑ z j)
-        (gridChar_hasWeight ϑ z j (D.LastPathIndex z (j + 1))) (lastPathLevel ϑ z j) f φ
+    obtain ⟨c, hc⟩ := ih (Nat.le_of_succ_le hj)
+    obtain ⟨β, hβ⟩ := D.exists_liftMove_eq_ofAlgForm_smul_lastPathKernel z hj
+    refine ⟨β * c / D.levelIndex 1 z (j + 1) D.m, fun ϑ S F ↦ ?_⟩
     -- Compare the constants.
-    have h_lower : (stdLevelIndex (lastPathLevel ϑ z j) : ℂ) = levelIndex ϑ z j D.m :=
-      congrArg Nat.cast stdLevelIndex_levelOfSubgroup
     have h_upper : levelIndex ϑ z (j + 1) D.m = D.levelIndex 1 z (j + 1) D.m := by
       rw [levelIndex_eq_card_GL_untwisted (.inr j.succ_ne_zero),
         levelIndex_eq_card_GL_untwisted (.inr j.succ_ne_zero)]
     have h_const : β / levelIndex ϑ z j D.m * (c * levelIndex ϑ z j D.m / levelIndex ϑ z 0 D.m) =
-        β * c / s / D.levelIndex 1 z (j + 1) D.m * levelIndex ϑ z (j + 1) D.m /
-          levelIndex ϑ z 0 D.m * s := by
-      have hs : s ≠ 0 := by simp [s]
+        β * c / D.levelIndex 1 z (j + 1) D.m * levelIndex ϑ z (j + 1) D.m /
+          levelIndex ϑ z 0 D.m := by
       have h_index (ϑ' : D.MFoldTwist) (i : ℕ) : levelIndex ϑ' z i D.m ≠ 0 :=
         Nat.cast_ne_zero.2 Subgroup.index_ne_zero_of_finite
       rw [h_upper]
       field_simp [h_index]
     calc ((GridPath.row D.m (j + 1)).formMap S z F).val
-        = (liftMove (S (rowEdge z j D.m)) ((GridPath.row D.m j).formMap S z F)).val := rfl
-      _ = (β / stdLevelIndex (lastPathLevel ϑ z j)) •
+        = (liftMove (S (rowEdge z j D.m)) ((GridPath.row D.m j).formMap S z F)).val := by
+            rw [GridPath.row_succ, GridPath.formMap]; rfl
+      _ = (β / levelIndex ϑ z j D.m) •
             ofAlgForm (-D.gridParam z 0 (j + 1) D.m) (D.gridSigns z 0 (j + 1) D.m)
-              (T ((c * levelIndex ϑ z j D.m / levelIndex ϑ z 0 D.m) • lastPathChain S z j F)) :=
-          h_edge _ _ (hc ϑ S F)
+              ((lastPathKernel ϑ z j).lift (lastPathEdgeDatum S z j)
+                ((c * levelIndex ϑ z j D.m / levelIndex ϑ z 0 D.m) • lastPathChain S z j F)) :=
+          hβ ϑ S _ _ (hc ϑ S F)
       _ = _ := by
-          rw [h_lower, h_chain, map_smul T, map_smul, smul_smul, h_const, smul_smul, map_smul]
+          rw [map_smul, map_smul, smul_smul, h_const, ← map_smul]
+          rfl
 
 /-- Let `Ψ` be a family of functions on edge tuples, one for each twist. At each real point `g`
 there is a number `β` such that, for every twist `ϑ`, conjugate form `y` on `Y_m` and form `φ` on
@@ -1108,17 +923,10 @@ theorem isProportional_lastPathPeriod (Ψ : ∀ ϑ : D.MFoldTwist, EdgeTuple ϑ 
     IsProportional (.last D.m) Ψ fun ((ϑ, y, φ) : D.PeriodTriple) ↦
       lastPathPeriod (Ψ ϑ) (fun z : Bool ↦ z.rec y φ) / triangleGLCard false ϑ D.m := by
   intro g
-  have h_chain (z : Bool) : ∃ c : ℂ,
-      ∀ (ϑ : D.MFoldTwist) (S : EdgeTuple ϑ) (F : D.GridForm z 0 D.m),
-        ((GridPath.row D.m D.m).formMap S z F).val =
-          ofAlgForm (-D.gridParam z 0 D.m D.m) (D.gridSigns z 0 D.m D.m)
-            ((c * levelIndex ϑ z D.m D.m / levelIndex ϑ z 0 D.m) • lastPathChain S z D.m F) :=
-    D.exists_gridPathMap_eq_ofAlgForm_smul_lastPathChain z le_rfl
-  choose c hc using h_chain
+  -- Choose the constant relating the full row of lifts to the algebraic chain on each side.
+  choose c hc using fun z ↦ D.exists_gridPathMap_eq_ofAlgForm_smul_lastPathChain z le_rfl
   obtain ⟨β, hβ⟩ := D.exists_integral_eq_lastPathPairing g
-  obtain ⟨κ, hκ⟩ : ∃ κ : ℂ, ∀ ϑ : D.MFoldTwist,
-      D.triangleGLCard false ϑ D.m = κ * levelIndex ϑ false 0 D.m :=
-    D.exists_triangleGLCard_eq_mul_levelIndex D.m
+  obtain ⟨κ, hκ⟩ := D.exists_triangleGLCard_eq_mul_levelIndex D.m
   let γ : ℂ := β * (∏ z : Bool, c z) * D.levelIndex 1 true D.m D.m / D.levelIndex 1 true 0 D.m
   refine ⟨γ * κ, fun ⟨ϑ, y, φ⟩ ↦ ?_⟩
   -- Compare the two sides for each tuple `S`; `I S` is its term of `Ξ` without the factor `Ψ S`.

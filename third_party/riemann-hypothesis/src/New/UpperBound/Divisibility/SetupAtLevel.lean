@@ -2,6 +2,7 @@ module
 
 import Mathlib.Algebra.Order.Star.Int
 public import New.UpperBound.Divisibility.MarkedPrimes
+public import New.UpperBound.Size.ShortColumns
 
 /-!
 # The places `Σ_N` above N and the set-up at p = N
@@ -39,9 +40,10 @@ open scoped Classical in
 def nonInducedPlaces : Finset (FinPlace D.E) :=
   univ.image fun τ : D.Φ ↦ star (D.inducedPlace τ)
 
+open scoped Classical in
 lemma star_inducedPlace_mem_nonInducedPlaces (τ : D.Φ) :
-    star (D.inducedPlace τ) ∈ D.nonInducedPlaces := by
-  classical exact mem_image_of_mem _ (mem_univ τ)
+    star (D.inducedPlace τ) ∈ D.nonInducedPlaces :=
+  mem_image_of_mem _ (mem_univ τ)
 
 /-- The places of `Σ_N = D.nonInducedPlaces` lie above `N`. -/
 lemma natCast_mem_of_mem_nonInducedPlaces {w : FinPlace D.E} (hw : w ∈ D.nonInducedPlaces) :
@@ -133,6 +135,43 @@ lemma directDatum_ne_zero_iff {j : ℕ} (M : Matrix (D.X j) (D.X j) (LocProd D.n
     div_le_one₀, ZMod.val_one, ← forall_and, forall_comm (β := D.nonInducedPlaces),
     -Subtype.forall, -ZMod.natCast_val]
 
+/-- Let `M` be a matrix on `α ⊕ Unit` over a field `K` equipped with a `WithZero (Multiplicative ℤ)`
+valuation `v`, and let `c : K` satisfy `v c = exp (-1)`. Conjugating `M` by `diag (1, …, 1, c)`
+produces an integral matrix whose last column is congruent to that of `1` modulo `exp (-1)` if and
+only if `M` is integral and its last row is congruent to that of `1` modulo `exp (-1)`. -/
+private lemma conj_diag_integrality_iff {α K : Type*} [DecidableEq α] [Field K]
+    [Valued K (WithZero (Multiplicative ℤ))]
+    (M : Matrix (α ⊕ Unit) (α ⊕ Unit) K) {c : K} (hc : v c = exp (-1)) :
+    ((∀ b d : α ⊕ Unit,
+        v ((if b.isLeft then 1 else c)⁻¹ * M b d * (if d.isLeft then 1 else c)) ≤ 1) ∧
+      ∀ b : α ⊕ Unit,
+        v ((if b.isLeft then 1 else c)⁻¹ * M b (.inr ()) * c - if b.isLeft then 0 else 1) ≤
+          exp (-1)) ↔
+      (∀ b d : α ⊕ Unit, v (M b d) ≤ 1) ∧
+      ∀ b : α ⊕ Unit, v ((M - 1) (.inr ()) b) ≤ exp (-1) := by
+  -- Integrality of the conjugate is the congruence on the last row off the corner entry; the
+  -- congruence on its last column covers the corner entry and otherwise says that the last
+  -- column of `M` is integral.
+  have hc_ne : c ≠ 0 := fun h ↦ by
+    rw [h, map_zero] at hc
+    exact WithZero.exp_ne_zero hc.symm
+  have h_exp : exp (-1 : ℤ) ≤ 1 := exp_le_exp.2 (by norm_num : (-1 : ℤ) ≤ 0)
+  -- Both sides entry by entry: upper block, last row, last column, corner, then the congruences.
+  suffices h_entries : (∀ a a', v (M (.inl a) (.inl a')) ≤ 1) ∧
+        (∀ a, v (M (.inr ()) (.inl a)) ≤ exp (-1)) ∧
+        (∀ a, exp (-1) * v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ())) ≤ 1 ∧
+        (∀ a, v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ()) - 1) ≤ exp (-1) ↔
+      (∀ a a', v (M (.inl a) (.inl a')) ≤ 1) ∧ (∀ a, v (M (.inr ()) (.inl a)) ≤ 1) ∧
+        (∀ a, v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ())) ≤ 1 ∧
+        (∀ a, v (M (.inr ()) (.inl a)) ≤ exp (-1)) ∧ v (M (.inr ()) (.inr ()) - 1) ≤ exp (-1) by
+    simpa [hc, inv_mul_le_one₀, mul_right_comm, Unique.forall_iff, inv_mul_cancel₀ hc_ne,
+      forall_and, and_assoc, -WithZero.inv_exp] using h_entries
+  constructor
+  · rintro ⟨h_block, h_row, -, h_corner, h_col, h_cong⟩
+    exact ⟨h_block, fun a ↦ (h_row a).trans h_exp, h_col, h_corner, h_row, h_cong⟩
+  · rintro ⟨h_block, -, h_col, h_corner, h_row, h_cong⟩
+    exact ⟨h_block, h_row, fun a ↦ mul_le_one h_exp (h_col a), h_corner, h_col, h_cong⟩
+
 /-- Let `Σ_N = D.nonInducedPlaces` be the conjugates of the places above `N` induced by the
 embedding of `[PadicPlace D.N]`, let `D.piNPlaces` be the primes dividing `π = D.piN` (where
 `π π̄ = N`), and let `δ_j = D.diagPointN j` be `diag (1, …, 1, N)` at the places of `Σ_N` that
@@ -166,29 +205,10 @@ lemma directDatum_conj_ne_zero_iff {j : ℕ} (k : Gf D.E (D.X j)) :
     cases b <;> simp [k⁻¹.atPlace_star rfl, ← map_inv]
   simp only [h_conj, h_star]
   by_cases hw : w.val ∈ D.piNPlaces
-  · -- Integrality of the conjugate is the congruence on the last row off the corner entry; the
-    -- congruence on its last column covers the corner entry and otherwise says that the last
-    -- column of `k` is integral.
-    have hN : v (D.N : LocField w.val) = exp (-1) :=
-      D.isSplitLevel_nonInducedPlaces.v_natCast w w.prop
-    have h_exp : exp (-1 : ℤ) ≤ 1 := exp_le_exp.2 (by norm_num : (-1 : ℤ) ≤ 0)
-    let M : Matrix (D.X j) (D.X j) (LocField w.val) := k.atPlace w
-    -- Both sides entry by entry: upper block, last row, last column, corner, then the congruences.
-    suffices h_entries : (∀ a a', v (M (.inl a) (.inl a')) ≤ 1) ∧
-          (∀ a, v (M (.inr ()) (.inl a)) ≤ exp (-1)) ∧
-          (∀ a, exp (-1) * v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ())) ≤ 1 ∧
-          (∀ a, v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ()) - 1) ≤ exp (-1) ↔
-        (∀ a a', v (M (.inl a) (.inl a')) ≤ 1) ∧ (∀ a, v (M (.inr ()) (.inl a)) ≤ 1) ∧
-          (∀ a, v (M (.inl a) (.inr ())) ≤ 1) ∧ v (M (.inr ()) (.inr ())) ≤ 1 ∧
-          (∀ a, v (M (.inr ()) (.inl a)) ≤ exp (-1)) ∧ v (M (.inr ()) (.inr ()) - 1) ≤ exp (-1) by
-      simpa [M, t, hw, hN, D.isSplitLevel_piNPlaces.star_notMem _ hw, inv_mul_le_one₀,
-        mul_right_comm, Unique.forall_iff, inv_mul_cancel_of_invertible, forall_and, and_assoc,
-        -WithZero.inv_exp] using h_entries
-    constructor
-    · rintro ⟨h_block, h_row, -, h_corner, h_col, h_cong⟩
-      exact ⟨h_block, fun a ↦ (h_row a).trans h_exp, h_col, h_corner, h_row, h_cong⟩
-    · rintro ⟨h_block, -, h_col, h_corner, h_row, h_cong⟩
-      exact ⟨h_block, h_row, fun a ↦ mul_le_one' h_exp (h_col a), h_corner, h_col, h_cong⟩
+  · simpa only [t, hw, ↓reduceIte, Sum.isLeft_inr, Bool.false_eq_true,
+      D.isSplitLevel_piNPlaces.star_notMem _ hw, IsEmpty.forall_iff, true_and, forall_const] using
+      conj_diag_integrality_iff (k.atPlace w).val
+        (D.isSplitLevel_nonInducedPlaces.v_natCast w w.prop)
   · -- Both sides ask for integrality and the congruence on the last column.
     have h_star_mem : star w.val ∈ D.piNPlaces :=
       ((D.isSplitLevel_piNPlaces.natCast_mem_iff _).1 (natCast_level_mem _ w.prop)).resolve_left hw
@@ -207,7 +227,7 @@ lemma atPlaces_conj_mem_mirabolic {j : ℕ} (k : D.levelX j) :
   have h_ne (k' : D.levelX j) : directDatum
       (atPlaces D.nonInducedPlaces ((D.diagPointN j)⁻¹ * k'.val * D.diagPointN j)).val ≠ 0 :=
     (D.directDatum_conj_ne_zero_iff _).2 fun w _ ↦
-      ⟨(mem_stdLevel_iff.1 (levelOf_le_stdLevel (D.mem_levelX.1 k'.prop).1) w).isIntMatrix,
+      ⟨(mem_stdLevel_iff.1 (D.isLevel_levelX.le k'.prop) w).isIntMatrix,
         (D.mem_levelX.1 k'⁻¹.prop).2 (star w), (D.mem_levelX.1 k'.prop).2 w⟩
   obtain ⟨a, h_col, ha⟩ := exists_inclGL_eq (h_ne k)
     (show directDatum _ ≠ 0 by simpa [mul_assoc] using h_ne k⁻¹)
@@ -254,19 +274,17 @@ lemma mem_ramified_of_mem_ramifiedSourceForms {φ : D.SourceForm} (hφ : φ ∈ 
     φ.val ∈ ramified (D.formRepAtN 0) := by
   intro w
   -- One of `w`, `w̄` is a place `u ∣ π`, and the scaling at `u` is an integral unit scalar at `w`.
-  obtain ⟨u, hu⟩ : ∃ u : D.piNPlaces, w.val = u ∨ star w.val = u := by
+  obtain ⟨u, _⟩ : ∃ u : D.piNPlaces, w.val = u ∨ star w.val = u := by
     simpa [and_or_left, exists_or] using
       (D.isSplitLevel_piNPlaces.natCast_mem_iff _).1 (natCast_level_mem _ w.prop)
-  obtain ⟨h_int, h_supp⟩ := D.isScalingAt_scalingGenerator u
+  obtain ⟨h_int, _⟩ := D.isScalingAt_scalingGenerator u
   have h_supp_w : ∀ u' ≠ w.val, star u' ≠ w → (D.scalingGenerator u).val u' = 1 := by aesop
   obtain ⟨x, hx_one, hx⟩ := exists_embedGL_scalar_eq_scalarFin (n := D.X 0) w h_int h_supp_w
   -- A scalar is not changed by the passage to a basis of `L_0`.
   have h_conj : D.conjEmbedGL 0 (inclGL (GeneralLinearGroup.scalar (D.X 0) x)) =
       scalarFin (D.X 0) (D.scalingGenerator u) := by
     simp [conjEmbedGL, hx, ← (Seesaw.commute_scalarFin _).eq]
-  obtain ⟨ψ, hψ⟩ : ∃ ψ : D.SourceForm, φ.val = ψ.val -
-      algFormRep D.columnCount (D.lastEntry 0) (scalarFin (D.X 0) (D.scalingGenerator u)) ψ :=
-    D.exists_eq_sub_scalingGenerator u hφ
+  obtain ⟨ψ, hψ⟩ := D.exists_eq_sub_scalingGenerator u hφ
   exact ⟨x, hx_one, ψ, by simp [h_conj, hψ]⟩
 
 /-- For a matrix `a` over the completions at `Σ_N = D.nonInducedPlaces`, the adelic point
@@ -285,6 +303,25 @@ lemma conjEmbedGL_mem_levelX {j : ℕ} {a : GL (D.X j) (LocProd D.nonInducedPlac
   D.mem_levelX_of_mem_mirabolic (D.conjEmbedGL_mem_supportedOn j a)
     (by simpa [conjEmbedGL, mul_assoc] using ha)
 
+/-- Every element `k` of `D.levelX j` factors as `D.conjEmbedGL j a * b`, where `a ∈ mirabolic`
+acts at `Σ_N = D.nonInducedPlaces` in a basis of `L_j` and `b` lies in both `D.levelX j` and
+`trivialOn (D.X j) D.nonInducedPlaces`. -/
+private lemma exists_conjEmbedGL_mul_trivialOn_of_mem_levelX {j : ℕ} (k : D.levelX j) :
+    ∃ (a : GL (D.X j) (LocProd D.nonInducedPlaces)) (b : Gf D.E (D.X j)),
+      a ∈ mirabolic ∧ b ∈ trivialOn (D.X j) D.nonInducedPlaces ∧ b ∈ D.levelX j ∧
+      k.val = D.conjEmbedGL j a * b := by
+  let a : GL (D.X j) (LocProd D.nonInducedPlaces) :=
+    atPlaces D.nonInducedPlaces ((D.diagPointN j)⁻¹ * k.val * D.diagPointN j)
+  have ha : a ∈ mirabolic := D.atPlaces_conj_mem_mirabolic k
+  let b : Gf D.E (D.X j) := (D.conjEmbedGL j a)⁻¹ * k.val
+  have hb_away : b ∈ trivialOn (D.X j) D.nonInducedPlaces := by
+    have h_one : atPlaces D.nonInducedPlaces b = 1 := by simp [a, b, conjEmbedGL, mul_assoc]
+    refine mem_trivialOn.2 fun w hw ↦ Units.ext (Matrix.ext fun i l ↦ ?_)
+    rw [show b.atPlace w i l = atPlaces D.nonInducedPlaces b i l ⟨w, hw⟩ from rfl, h_one]
+    by_cases hil : i = l <;> simp [hil]
+  exact ⟨a, b, ha, hb_away, mul_mem (inv_mem (D.conjEmbedGL_mem_levelX ha)) k.prop,
+    (mul_inv_cancel_left _ _).symm⟩
+
 /-- The operator `Up = upOperator (D.formRepAtN 0)` acts on `D.FormX 0`, the algebraic automorphic
 forms for the unitary group of the hermitian space `X_0`, and preserves `D.SourceForm`, the forms
 fixed by the level subgroup `D.levelX 0`. -/
@@ -294,15 +331,8 @@ lemma upOperator_mem_sourceForm {φ : D.FormX 0} (hφ : φ ∈ D.SourceForm) :
   -- times a part `b` away from `N`. Both parts lie in the level. `Up` commutes with `b`, which
   -- fixes `φ`, and preserves the forms fixed by the part of the level above `N`.
   intro k
-  let a : GL (D.X 0) (LocProd D.nonInducedPlaces) :=
-    atPlaces D.nonInducedPlaces ((D.diagPointN 0)⁻¹ * k.val * D.diagPointN 0)
-  have ha : a ∈ mirabolic := D.atPlaces_conj_mem_mirabolic k
-  let b : Gf D.E (D.X 0) := (D.conjEmbedGL 0 a)⁻¹ * k.val
-  have hb_away : b ∈ trivialOn (D.X 0) D.nonInducedPlaces := by
-    have h_one : atPlaces D.nonInducedPlaces b = 1 := by simp [a, b, conjEmbedGL, mul_assoc]
-    refine mem_trivialOn.2 fun w hw ↦ Units.ext (Matrix.ext fun i j ↦ ?_)
-    rw [show b.atPlace w i j = atPlaces D.nonInducedPlaces b i j ⟨w, hw⟩ from rfl, h_one]
-    by_cases hij : i = j <;> simp [hij]
+  obtain ⟨a, b, ha, hb_away, hb_level, hk_eq⟩ :=
+    D.exists_conjEmbedGL_mul_trivialOn_of_mem_levelX k
   have h_fix {g : Gf D.E (D.X 0)} (hg : g ∈ D.levelX 0) :
       algFormRep D.columnCount (D.lastEntry 0) g φ = φ := by simpa using hφ ⟨g, hg⟩
   have h_commute : Commute (algFormRep D.columnCount (D.lastEntry 0) b)
@@ -311,11 +341,9 @@ lemma upOperator_mem_sourceForm {φ : D.FormX 0} (hφ : φ ∈ D.SourceForm) :
       (commute_supportedOn_trivialOn (D.conjEmbedGL_mem_supportedOn 0 g) hb_away).symm.map _
   have hb_fix : algFormRep D.columnCount (D.lastEntry 0) b (upOperator (D.formRepAtN 0) φ) =
       upOperator (D.formRepAtN 0) φ := by
-    rw [← mul_apply_eq_comp, h_commute.eq, mul_apply_eq_comp,
-      h_fix (mul_mem (inv_mem (D.conjEmbedGL_mem_levelX ha)) k.prop)]
+    rw [← mul_apply_eq_comp, h_commute.eq, mul_apply_eq_comp, h_fix hb_level]
   -- The character of the level in the definition of `D.SourceForm` is trivial.
-  rw [show k.val = D.conjEmbedGL 0 a * b from (mul_inv_cancel_left _ _).symm, map_mul,
-    mul_apply_eq_comp, hb_fix, MonoidHom.one_apply, one_smul]
+  rw [hk_eq, map_mul, mul_apply_eq_comp, hb_fix, MonoidHom.one_apply, one_smul]
   exact mirabolic_fix_upOperator (π := D.formRepAtN 0)
     (fun _ hg ↦ h_fix (D.conjEmbedGL_mem_levelX hg)) ha
 

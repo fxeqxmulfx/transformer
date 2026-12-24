@@ -18,7 +18,7 @@ form, the translations `T_γ` of functions on `ℂ^(Φ × n)` and the theta func
 * `New.Space.range_apply_finVec_eq_range_ratShift_entireTheta`: for a standard space and `φ` in the
   finite part, the values of `φ` at the finite adelic vectors are the values
   `T_γ (entireTheta φ) 0`.
-* `New.Space.exists_smul_entireTheta_of_isThetaFunction`: for a standard space, the theta functions
+* `New.Space.isThetaFunction_iff_exists_smul_entireTheta`: for a standard space, the theta functions
   for `𝔞₀ⁿ` are the multiples of the theta function of the vacuum, because the Riemann form on `𝔞₀ⁿ`
   is unimodular.
 
@@ -132,11 +132,6 @@ lemma smul_mem_idealLattice {δ : E} (hδ : ↑δ ∈ Ô E) {γ : n → E} (hγ 
   rw [mem_idealLattice, map_smul, ← algebraMap_smul (𝔸f E)]
   exact smul_mem_stdLattice hδ hγ
 
-/-- For `δ ≠ 0`, a vector `y` lies in `δ⁻¹ 𝔞₀ⁿ` exactly when `δ • y` lies in `𝔞₀ⁿ`. -/
-lemma mem_inv_smul_idealLattice {δ : E} (hδ : δ ≠ 0) {y : n → E} :
-    y ∈ δ⁻¹ • idealLattice E n ↔ δ • y ∈ idealLattice E n := by
-  rw [AddSubgroup.mem_pointwise_smul_iff_inv_smul_mem₀ (inv_ne_zero hδ), inv_inv]
-
 variable [Fintype n]
 
 /-- The translation `T_γ` of functions on `ℂ^(Φ × n)`: the translation by the real image of `γ`,
@@ -175,26 +170,11 @@ lemma ratRiemannForm_swap (γ γ' : n → E) : ratRiemannForm γ' γ = -ratRiema
 /-- The commutator of `T_γ` and `T_γ'` is `exp (2 π i {γ, γ'})`. -/
 lemma ratShift_comm (γ γ' : n → E) :
     ratShift γ (ratShift γ' F) = ratPhase γ γ' • ratShift γ' (ratShift γ F) := by
-  rw [ratShift_ratShift, ratShift_ratShift, smul_smul, ratPhase, ← exp_add, add_comm γ',
-    ratRiemannForm_swap γ γ']
-  congr 2
-  push_cast
-  ring
+  simpa only [ratShift, ratPhase, ratRiemannForm, RealComplexForm.riemannPhase,
+    coe_fourierChar_eq_exp] using
+    isAppellHumbert_fockForm.thetaShift_comm (f := F) (realImage γ) (realImage γ')
 
 variable [DecidableEq n]
-
-/-- For rational vectors `γ, γ'` with finite images `x, x'`, the adelic Heisenberg cocycle, which is
-the product of the real cocycle `β` of `realHeisenberg` at the real images (which is
-`exp (-π i ratRiemannForm γ γ')`; see `exp_ratRiemannForm`) and of the finite character
-`ψ₀ (x'* x / 2)`, is `1`. -/
-lemma realHeisenberg_beta_mul_selfDualAddChar_eq_one (γ γ' : n → E) :
-    (Fock.realHeisenberg fun _ : InfinitePlace E × n ↦ 1).β (realImage γ) (realImage γ') *
-      selfDualAddChar E (half * star (finiteImage γ') ⬝ᵥ finiteImage γ) = 1 := by
-  have h_adelic : (adelicHeisenberg E (1 : n → ℤˣ)).β ((stdSpace E n).vecAtPoint γ)
-      ((stdSpace E n).vecAtPoint γ') = 1 :=
-    beta_vecAtPoint_eq_one (stdSpace E n) γ γ'
-  simp only [vecAtPoint_eq_adelicSum, Heisenberg.OrthogonalSum.beta_equiv] at h_adelic
-  exact h_adelic
 
 /-- The product formula for the Heisenberg cocycle: for rational vectors `γ, γ'` with finite
 images `x, x'`, the value `exp (π i {γ, γ'})`, which is inverse to the real cocycle, equals
@@ -260,7 +240,7 @@ lemma mem_star_smul_idealLattice_iff {δ : E} (hδ : δ ≠ 0) {γ : n → E} :
   -- Write γ = δ̄ • γ₀.
   obtain ⟨γ₀, rfl⟩ : ∃ γ₀ : n → E, star δ • γ₀ = γ := MulAction.surjective₀ h_star γ
   rw [AddSubgroup.smul_mem_pointwise_smul_iff₀ h_star, mem_idealLattice_iff_ratPhase]
-  simpa only [ratPhase_smul_left, mem_inv_smul_idealLattice hδ] using
+  simpa only [ratPhase_smul_left, AddSubgroup.mem_inv_pointwise_smul_iff₀ hδ] using
     -- the substitution y' = δ • y
     (MulAction.surjective₀ hδ).forall
 
@@ -281,8 +261,8 @@ which `Ô` is self-dual. For a rational vector `γ` in `Eⁿ` put
 If `γ` and `γ'` lie in the lattice `𝔞₀ⁿ = idealLattice E n`, that is, their finite images are
 integral, then `χ (γ + γ') = χ γ * χ γ' * exp (π i {γ, γ'})`. Here `{γ, γ'} = Im (u* u') / π` is
 the Riemann form `ratRiemannForm γ γ'`, with `u`, `u'` the real images of `γ`, `γ'`. -/
-lemma semichar_finiteImage_add {E n : Type} [Field E] [CMType E] [WeilData E] [Fintype n]
-    [DecidableEq n] {γ γ' : n → E} (hγ : γ ∈ idealLattice E n) (hγ' : γ' ∈ idealLattice E n) :
+lemma semichar_finiteImage_add {γ γ' : n → E}
+    (hγ : γ ∈ idealLattice E n) (hγ' : γ' ∈ idealLattice E n) :
     semichar (finiteImage (γ + γ')) =
       semichar (finiteImage γ) * semichar (finiteImage γ') *
         exp (Real.pi * I * ratRiemannForm γ γ') := by
@@ -321,27 +301,34 @@ omit [DecidableEq n] in
 lemma semichar_neg (x : n → 𝔸f E) : semichar (-x) = semichar x := by
   simp [semichar]
 
+section CanonicalMultiplier
+
+variable {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
+  (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
+    b u x = conj (Φ x.1 (traceOne : E)) * u x) (γ : n → E)
+
+include hb
+
+omit [DecidableEq n] in
 /-- If `b` multiplies the coordinates at the place `w` by `conj (Φ w traceOne)`, the canonical
 multiplier `exp (π i R (b u, u))`, with `R` the Riemann form, at the real image `u` of `γ` is the
 inverse of the semicharacter at the finite image; `traceOne` is `c₀ : E` with `c₀ + c̄₀ = 1`. -/
-lemma canonicalMultiplier_realImage
-    {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
-    (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
-      b u x = conj (Φ x.1 (traceOne : E)) * u x) (γ : n → E) :
+lemma canonicalMultiplier_realImage :
     canonicalMultiplier (fockForm (InfinitePlace E × n)) b (realImage γ) =
       (semichar (finiteImage γ))⁻¹ := by
+  classical
   rw [← neg_neg γ, map_neg, semichar_neg, realImage_neg,
     semichar_finiteImage (-γ) hb fockForm_apply, inv_inv]
 
+omit [DecidableEq n] in
 /-- If `b` multiplies the coordinates at the place `w` by `conj (Φ w traceOne)`, the normalized
 translation (the inverse of the canonical multiplier of `fockForm` times `thetaShift`) by the real
 image of `γ` is the signed translation. -/
-lemma normalizedShift_realImage
-    {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
-    (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
-      b u x = conj (Φ x.1 (traceOne : E)) * u x) (γ : n → E) :
+lemma normalizedShift_realImage :
     normalizedShift (fockForm (InfinitePlace E × n)) b (realImage γ) = signedShift γ := by
   rw [normalizedShift, canonicalMultiplier_realImage hb, inv_inv, signedShift, ratShift]
+
+end CanonicalMultiplier
 
 variable (E n) in
 /-- The image of `𝔞₀ⁿ` in `ℂ^(Φ × n)`. -/
@@ -399,9 +386,8 @@ lemma Space.injective_entireThetaHom : Function.Injective V.entireThetaHom := by
 `V.vacElem` (the Gaussian times the twisted lattice indicator, as a vector of `𝒮 V`) is not
 identically zero. Here the theta function `entireTheta φ` of a vector `φ` sends `y` to the value of
 `φ` at the real adelic vector `y` divided by the Gaussian `exp (-|y|² / 2)`. -/
-lemma Space.entireTheta_vacElem_ne_zero : entireTheta V.vacElem ≠ 0 := fun h_zero ↦ by
-  simpa [V.injective_entireThetaHom (h_zero.trans (map_zero _).symm)] using
-    V.dataInner_vacElem_vacElem
+lemma Space.entireTheta_vacElem_ne_zero : entireTheta V.vacElem ≠ 0 :=
+  (map_ne_zero_iff V.entireThetaHom V.injective_entireThetaHom).2 V.vacElem_ne_zero
 
 variable [V.IsStd]
 
@@ -461,6 +447,7 @@ lemma Space.isThetaFunction_vacElem :
   rw [← neg_neg γ, ← V.entireTheta_finHeisenbergOp,
     finHeisenbergOp_vacElem (mem_idealLattice.1 (neg_mem hγ))]
 
+omit [DecidableEq n] in
 /-- Suppose that the linear map `b` multiplies the coordinates at the place `w` by
 `conj (Φ w traceOne)`, where `traceOne` is `c₀ : E` with `c₀ + c̄₀ = 1`. A function `G` on
 `ℂ^(Φ × n)` is a theta function for the image `realLattice E n` of the lattice `𝔞₀ⁿ`, the standard
@@ -475,12 +462,12 @@ lemma mem_thetaSpace_iff_isThetaFunction
         (fockForm (InfinitePlace E × n)) ↔
       IsThetaFunction (idealLattice E n) G := by
   rw [mem_thetaSpace_iff_normalizedShift]
-  refine ⟨fun ⟨hG, h_fix⟩ ↦ ⟨hG, fun γ hγ ↦ ?_⟩, fun ⟨hG, h_fix⟩ ↦ ⟨hG, fun l hl ↦ ?_⟩⟩
-  · simpa only [normalizedShift_realImage hb] using
-      h_fix (realImage γ) (mem_realLattice.2 ⟨γ, hγ, rfl⟩)
-  · obtain ⟨γ, hγ, rfl⟩ := mem_realLattice.1 hl
-    simpa only [normalizedShift_realImage hb] using h_fix γ hγ
+  change _ ∧ (∀ l ∈ realImage '' (↑(idealLattice E n) : Set (n → E)),
+    normalizedShift (fockForm (InfinitePlace E × n)) b l G = G) ↔ _
+  simp only [Set.forall_mem_image, normalizedShift_realImage hb]
+  exact ⟨fun h ↦ ⟨h.1, h.2⟩, fun h ↦ ⟨h.differentiable, h.signedShift_eq⟩⟩
 
+omit [DecidableEq n] in
 /-- Suppose that the linear map `b` multiplies the coordinates at the place `w` by
 `conj (Φ w traceOne)`, where `traceOne` is `c₀ : E` with `c₀ + c̄₀ = 1`. The standard Hermitian
 form `fockForm` and the canonical multiplier `χ u = exp (π i R (b u, u))`, with `R` the Riemann
@@ -492,6 +479,7 @@ lemma isAppellHumbert_realLattice
       b u x = conj (Φ x.1 (traceOne : E)) * u x) :
     IsAppellHumbert (L := realLattice E n) (fockForm (InfinitePlace E × n))
       (canonicalMultiplier (fockForm (InfinitePlace E × n)) b) := by
+  classical
   refine ⟨re_fockForm_comm, fun l _ ↦ by simp [canonicalMultiplier, norm_exp], ?_⟩
   intro l hl m hm
   obtain ⟨γ, hγ, rfl⟩ := mem_realLattice.1 hl
@@ -502,6 +490,7 @@ lemma isAppellHumbert_realLattice
   simp only [← realImage_add, canonicalMultiplier_realImage hb, semichar_finiteImage_add hγ hγ',
     mul_inv, ratRiemannForm_swap γ γ', ofReal_neg, mul_neg, exp_neg]
 
+omit [DecidableEq n] in
 /-- The image `realLattice E n` of `𝔞₀ⁿ` in `ℂ^(Φ × n)` is unimodular: if some multiplier `χ`
 makes the standard Hermitian form `fockForm` an Appell–Humbert datum for it, it contains its dual
 lattice, that is, every vector whose Riemann form with each element of the image is an integer. -/
@@ -509,6 +498,7 @@ lemma dualLattice_fockForm_le_realLattice {χ : (InfinitePlace E × n → ℂ) �
     (h_AH : IsAppellHumbert (L := realLattice E n) (fockForm (InfinitePlace E × n)) χ) :
     RealComplexForm.dualLattice (L := realLattice E n) (fockForm (InfinitePlace E × n)) ≤
       realLattice E n := by
+  classical
   -- A point of the dual lattice has a multiple in the lattice, so it is rational.
   intro a ha
   -- The instance needed to find the multiple.
@@ -525,10 +515,14 @@ lemma dualLattice_fockForm_le_realLattice {χ : (InfinitePlace E × n → ℂ) �
   rw [ratPhase, ratRiemannForm, h_rat, hk, exp_eq_one_iff]
   exact ⟨k, by simp [mul_comm, mul_left_comm]⟩
 
+omit [DecidableEq n] in
 /-- Suppose that the linear map `b` multiplies the coordinates at the place `w` by
 `conj (Φ w traceOne)`, where `traceOne` is `c₀ : E` with `c₀ + c̄₀ = 1`. The theta functions for
 the image `realLattice E n` of `𝔞₀ⁿ` in `ℂ^(Φ × n)`, the standard Hermitian form and the canonical
-multiplier of `b` form a space of dimension `1`, as this lattice is unimodular. -/
+multiplier of `b` form a space of dimension `1`, as this lattice is unimodular.
+
+This is a special case of [Beauville, *Theta functions, old and new*
+(§3.4, Theorem 3.5, p. 112)][beauville2013]. -/
 lemma finrank_thetaSpace_realLattice
     {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
     (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
@@ -536,6 +530,7 @@ lemma finrank_thetaSpace_realLattice
     Module.finrank ℂ (RealComplexForm.thetaSpace (L := realLattice E n)
       (canonicalMultiplier (fockForm (InfinitePlace E × n)) b)
       (fockForm (InfinitePlace E × n))) = 1 := by
+  classical
   let B : LatticeForm (realLattice E n) := fockForm (InfinitePlace E × n)
   have h_AH : IsAppellHumbert B (canonicalMultiplier B b) := isAppellHumbert_realLattice hb
   -- The instance needed for Frobenius' dimension formula.
@@ -548,26 +543,26 @@ lemma finrank_thetaSpace_realLattice
 /-- Let `V` be a standard space over the CM field `E` (all signs `+1`, point the identity matrix).
 A function `F` on `ℂ^(Φ × n)` is a theta function for the lattice `𝔞₀ⁿ` of `Eⁿ`, that is, entire
 and fixed by its signed translations, exactly when it is a multiple of the theta function of the
-vacuum vector of `V`. -/
-theorem Space.exists_smul_entireTheta_of_isThetaFunction
-    (hF : IsThetaFunction (idealLattice E n) F) :
-    ∃ c : ℂ, c • entireTheta V.vacElem = F := by
-  -- The theta functions are those of the Hermitian form `B` on `ℂ^(Φ × n)` for the image of
-  -- `𝔞₀ⁿ`. As this lattice is unimodular, their space is spanned by that of the vacuum.
+vacuum vector of `V`.
+
+This is a special case of [Beauville, *Theta functions, old and new*
+(§3.5 (Comments), p. 114)][beauville2013]. The proof uses [Beauville, *Theta functions, old and
+new* (§3.4, Theorem 3.5, p. 112)][beauville2013]. -/
+theorem Space.isThetaFunction_iff_exists_smul_entireTheta :
+    IsThetaFunction (idealLattice E n) F ↔ ∃ c : ℂ, c • entireTheta V.vacElem = F := by
+  -- The theta functions are those of the Hermitian form `B` on `ℂ^(Φ × n)` for the image of `𝔞₀ⁿ`.
   let b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ :=
     .pi fun x ↦ conj (Φ x.1 (traceOne : E)) • .proj x
   have hb (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n) :
       b u x = conj (Φ x.1 (traceOne : E)) * u x := rfl
   let B : LatticeForm (realLattice E n) := fockForm (InfinitePlace E × n)
-  have h_dim : Module.finrank ℂ (B.thetaSpace (canonicalMultiplier B b)) = 1 :=
-    finrank_thetaSpace_realLattice hb
-  have h_vac : entireTheta V.vacElem ∈ B.thetaSpace (canonicalMultiplier B b) :=
+  let W := B.thetaSpace (canonicalMultiplier B b)
+  have h_vac : entireTheta V.vacElem ∈ W :=
     (mem_thetaSpace_iff_isThetaFunction hb).2 V.isThetaFunction_vacElem
-  let θ : B.thetaSpace (canonicalMultiplier B b) := ⟨entireTheta V.vacElem, h_vac⟩
-  have hθ : θ ≠ 0 := fun h ↦ V.entireTheta_vacElem_ne_zero (congrArg Subtype.val h)
-  obtain ⟨c, hc⟩ : ∃ c : ℂ, c • θ = ⟨F, (mem_thetaSpace_iff_isThetaFunction hb).2 hF⟩ :=
-    (finrank_eq_one_iff_of_ne_zero' θ hθ).1 h_dim _
-  exact ⟨c, congrArg Subtype.val hc⟩
+  -- The lattice is unimodular, so the nonzero vacuum theta function spans this space.
+  have h_span := eq_span_singleton_of_mem_of_finrank_eq_one
+    (finrank_thetaSpace_realLattice hb) h_vac V.entireTheta_vacElem_ne_zero
+  rw [← mem_thetaSpace_iff_isThetaFunction hb, h_span, Submodule.mem_span_singleton]
 
 end StandardSpace
 

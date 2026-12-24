@@ -42,14 +42,16 @@ namespace New
 
 open Module QZChar Set FinPlace IsGalois
 
-open scoped Pointwise in
+open scoped Pointwise
+
 /-- Pulling back a finite place applies the inverse pointwise action to its prime ideal. -/
 private lemma inverse_smul_asIdeal {K L : Type*} [Field K] [Field L] [Algebra K L]
     (u : FinPlace L) (σ : Gal(L/K)) :
     σ⁻¹ • u.asIdeal = (u.comap σ).asIdeal := by
   rw [Ideal.pointwise_smul_eq_comap]
   let ρ := MulSemiringAction.toRingAut Gal(L/K) (NumberField.RingOfIntegers L)
-  change u.asIdeal.comap (ρ σ⁻¹)⁻¹ = u.asIdeal.comap (ρ σ)
+  change u.asIdeal.comap (((ρ σ⁻¹)⁻¹ : RingAut _) : NumberField.RingOfIntegers L →+* _) =
+    u.asIdeal.comap (ρ σ : NumberField.RingOfIntegers L →+* _)
   rw [map_inv, inv_inv]
 
 variable {Γ K : Type} [Group Γ] [TopologicalSpace Γ] [Field K] [EmbeddedNumberField K]
@@ -87,7 +89,13 @@ lemma ncard_above_mul_relIndex_eq_finrank :
 
 variable {U}
 
-open scoped Pointwise in
+/-- A finite place whose decomposition group lies in `U = Gal(Ω/L)` has `[L : K]` places
+above it in `L`. -/
+lemma ncard_above_eq_finrank_of_decompGroup_le (h_dec : decompGroup Γ A ≤ U) :
+    {u : FinPlace L | u.below K = v}.ncard = finrank K L := by
+  simpa only [Subgroup.relIndex_eq_one.mpr h_dec, mul_one] using
+    h.ncard_above_mul_relIndex_eq_finrank (L := L) U
+
 /-- Let `L / K` be Galois with `U = Gal(Ω/L)`, and let `A` be a place of `Ω` over `v` whose
 decomposition group lies in `U`. Then `v` splits completely: a place `u` of `L` over `v` has the
 residue cardinality of `v`, and no nontrivial element of `Gal(L/K)` fixes `u`. -/
@@ -98,7 +106,7 @@ lemma q_eq_and_comap_ne_self_of_decompGroup_le (h_dec : decompGroup Γ A ≤ U) 
   have h_card :
       (v.asIdeal.primesOver (NumberField.RingOfIntegers L)).ncard = Nat.card Gal(L/K) := by
     rw [← FinPlace.ncard_above_eq_ncard_primesOver, IsGaloisGroup.card_eq_finrank Gal(L/K) K L]
-    simp [← h.ncard_above_mul_relIndex_eq_finrank (L := L) U, Subgroup.relIndex_eq_one.mpr h_dec]
+    exact h.ncard_above_eq_finrank_of_decompGroup_le (L := L) h_dec
   have : u.asIdeal.LiesOver v.asIdeal := by
     rw [← hu]
     infer_instance
@@ -141,11 +149,14 @@ lemma artinAt_trivial_iff_decompGroup_le :
     (∀ x : (LocField v)ˣ, abelianLift χ (New.artinAt Γ v x) = 1) ↔ decompGroup Γ A ≤ ker χ := by
   simp [← Subgroup.map_eq_bot_iff, ← h.range_abelianLift_comp_artinAt, Subgroup.eq_bot_iff_forall]
 
+set_option doc.verso true in
+set_option doc.verso.suggestions false in
 /-- Let `A` be a place of `Ω` over `v`. A character `χ` kills the local symbols of the units of
 `K_v` exactly when it is trivial on the inertia group of `A`.
 
-This is one side of the mutual annihilation of unramified classes (Milne, Arithmetic Duality
-Theorems, I.2.6), for global characters. -/
+This is one side of the mutual annihilation of unramified classes
+({cite "milne2006"}[Milne, _Arithmetic Duality Theorems_ (Chapter I, Theorem 2.6)]), for global
+characters. -/
 lemma artinAt_units_trivial_iff_inertiaGroup_le :
     (∀ x : (LocField v)ˣ, Valued.v x.val = 1 → abelianLift χ (New.artinAt Γ v x) = 1) ↔
       inertiaGroup Γ A ≤ ker χ := by
@@ -201,31 +212,34 @@ lemma QZChar.eventually_artinAt_eq_one :
       (hv _ v.isPlaceOver_placeOver) _ (mem_idelesUnitOff.1 hu v (notMem_empty v))
   · exact mem_iInter₂.1 hr v hv
 
+/-- For a finite idele `a`, the character `χ` kills its local Artin symbols outside a finite
+set of places. At almost all places, `χ` is unramified and the component of `a` is a unit. -/
+lemma QZChar.finite_mulSupport_artinAt (a : (𝔸f K)ˣ) :
+    (Function.mulSupport fun v : FinPlace K ↦
+      abelianLift χ (artinAt Γ v (ideleAt v a))).Finite := by
+  have h_unr : ∀ᶠ v : FinPlace K in .cofinite, inertiaGroup Γ (placeOver v) ≤ ker χ :=
+    (finite_ramified (isOpen_ker χ)).mono fun v hv ↦ hv _ (FinPlace.isPlaceOver_placeOver v)
+  exact (h_unr.and (finite_setOf_valued_val_ne_one a)).mono fun v ⟨hv, h_unit⟩ ↦
+    (v.isPlaceOver_placeOver.artinAt_units_trivial_iff_inertiaGroup_le χ).mpr hv _ h_unit
+
 /-- A character `χ` of `Γ` takes the global Artin symbol of a finite idele `a` to the product over
 the finite places `v` of its values on the local symbols of the components of `a`. -/
 @[local simp]
-lemma abelianLift_artinMap_eq_finprod (χ : QZChar Γ) (a : (𝔸f K)ˣ) :
+lemma abelianLift_artinMap_eq_finprod (a : (𝔸f K)ˣ) :
     abelianLift χ (artinMap Γ a) =
       ∏ᶠ v : FinPlace K, abelianLift χ (artinAt Γ v (ideleAt v a)) := by
-  -- Almost all factors are `1`: those where `χ` is unramified and `a` is a unit.
-  have h_fin (χ : QZChar Γ) (a : (𝔸f K)ˣ) :
-      ∀ᶠ v : FinPlace K in .cofinite, abelianLift χ (artinAt Γ v (ideleAt v a)) = 1 := by
-    filter_upwards [finite_ramified (Ω := Ω) (isOpen_ker χ),
-      (Filter.eventually_cofinite.2 (finite_setOf_valued_val_ne_one a) :
-        ∀ᶠ v : FinPlace K in .cofinite, Valued.v (a.val v) = 1)]
-      with v h_unr (hv : Valued.v (a.val v) = 1)
-    exact (v.isPlaceOver_placeOver.artinAt_units_trivial_iff_inertiaGroup_le χ).2
-      (h_unr _ v.isPlaceOver_placeOver) _ hv
   -- The product is multiplicative in `χ` and in `a`, so by Pontryagin duality
   -- (`exists_hom_abelianLift_eq`) it comes from a homomorphism.
   let F (a : (𝔸f K)ˣ) (χ : QZChar Γ) : Multiplicative QZ :=
     ∏ᶠ v : FinPlace K, abelianLift χ (artinAt Γ v (ideleAt v a))
   have h_add (a : (𝔸f K)ˣ) (χ ξ : QZChar Γ) : F a (χ + ξ) = F a χ * F a ξ := by
-    refine (finprod_congr fun v ↦ ?_).trans (finprod_mul_distrib (h_fin χ a) (h_fin ξ a))
+    refine (finprod_congr fun v ↦ ?_).trans
+      (finprod_mul_distrib (finite_mulSupport_artinAt χ a) (finite_mulSupport_artinAt ξ a))
     -- On the class of `g` both sides are `χ g + ξ g`, by definition.
     exact (artinAt Γ v _).inductionOn fun _ ↦ rfl
   have h_mul (a b : (𝔸f K)ˣ) (χ : QZChar Γ) : F (a * b) χ = F a χ * F b χ := by
-    simpa [F] using finprod_mul_distrib (h_fin χ a) (h_fin χ b)
+    simpa [F] using finprod_mul_distrib (finite_mulSupport_artinAt χ a)
+      (finite_mulSupport_artinAt χ b)
   have h_hom : ∃ f : (𝔸f K)ˣ →* TopologicalAbelianization Γ,
       ∀ (χ : QZChar Γ) (a : (𝔸f K)ˣ), abelianLift χ (f a) = F a χ :=
     exists_hom_abelianLift_eq
@@ -251,6 +265,28 @@ lemma artinMap_locIdele (v : FinPlace K) (x : (LocField v)ˣ) :
   -- In the product formula only the factor at `v` can differ from `1`.
   abelianization_ext fun χ ↦ by simp_all [finprod_eq_single _ v]
 
+/-- On an idele supported at one place, norm compatibility of the global Artin symbols follows
+from local reciprocity. -/
+private lemma abelianLift_artinMap_norm_locIdele {Γ' : Type} [Group Γ'] [TopologicalSpace Γ']
+    [MulSemiringAction Γ' Ω] [IsProGalois Γ' L Ω] (φ : Γ' →ₜ* Γ) (j : Ω →+* Ω)
+    (hφ : ∀ (s : Γ') (z : Ω), j (φ s • z) = s • j z)
+    (hj : ∀ x : K, j (algebraMap K Ω x) = algebraMap L Ω (algebraMap K L x))
+    (w : FinPlace L) (x : (LocField w)ˣ) :
+    abelianLift χ (artinMap Γ ((locIdele w x).map (adeleNorm K L))) =
+      abelianLift (comap φ χ) (artinMap Γ' (locIdele w x)) := by
+  have hw : IsPlaceOver (placeOver w) w := w.isPlaceOver_placeOver
+  obtain ⟨s, hs⟩ := QuotientGroup.mk_surjective (localArtin Γ' (placeOver w) w x)
+  have hv : IsPlaceOver ((placeOver w).comap j) (w.below K) := by
+    simp [IsPlaceOver, hj, comap_apply_lt_one_iff, ← hw _]
+  -- Local norm compatibility: the norm of `x` has symbol `φ s` if `x` has symbol `s`.
+  have h_norm : artinMap Γ ((locIdele w x).map (adeleNorm K L)) = φ s := by
+    rw [adeleNorm_locIdele, artinMap_locIdele]
+    exact hv.artinAt_eq_of_localArtin_eq
+      ((hw.isNormCompatible φ.toMonoidHom j hφ hj).localArtin_localNorm hs.symm)
+  -- So both homomorphisms take the value `χ (φ s)`.
+  refine (congrArg (abelianLift χ) h_norm).trans ?_
+  simp [hw.artinAt_eq_of_localArtin_eq hs.symm, abelianLift_mk, QZChar.comap]
+
 /-- Norm compatibility of the Artin map. Let `L / K` be an extension of number fields embedded in
 `Ω`, let `Γ` and `Γ'` be their absolute Galois groups (topological groups acting on `Ω`), let `j` be
 an endomorphism of `Ω` that extends `K → L`, and let `j` carry the action of `g ∈ Γ` to that of
@@ -275,19 +311,8 @@ lemma artinMap_map_adeleNorm {Γ' : Type} [Group Γ'] [TopologicalSpace Γ'] [Mu
   -- Both homomorphisms are continuous.
   have H_closed : IsClosed H.carrier := by
     refine isClosed_eq ?_ ?_ <;> simp only [MonoidHom.coe_comp] <;> fun_prop
-  have loc_mem (w : FinPlace L) (x : (LocField w)ˣ) : locIdele w x ∈ H := by
-    have hw : IsPlaceOver (placeOver w) w := w.isPlaceOver_placeOver
-    obtain ⟨s, hs⟩ := QuotientGroup.mk_surjective (localArtin Γ' (placeOver w) w x)
-    have hv : IsPlaceOver ((placeOver w).comap j) (w.below K) := by
-      simp [IsPlaceOver, hj, comap_apply_lt_one_iff, ← hw _]
-    -- Local norm compatibility: the norm of `x` has symbol `φ s` if `x` has symbol `s`.
-    have h_norm : artinMap Γ ((locIdele w x).map (adeleNorm K L)) = φ s := by
-      rw [adeleNorm_locIdele, artinMap_locIdele]
-      exact hv.artinAt_eq_of_localArtin_eq
-        ((hw.isNormCompatible φ.toMonoidHom j hφ hj).localArtin_localNorm hs.symm)
-    -- So both homomorphisms take the value `χ (φ s)`.
-    refine (congrArg (abelianLift χ) h_norm).trans ?_
-    simp [hw.artinAt_eq_of_localArtin_eq hs.symm, abelianLift_mk, QZChar.comap]
+  have loc_mem (w : FinPlace L) (x : (LocField w)ˣ) : locIdele w x ∈ H :=
+    abelianLift_artinMap_norm_locIdele χ φ j hφ hj w x
   have hy_mem : y ∈ H := mem_of_locIdele_mem H_closed fun w ↦ loc_mem w (ideleAt w y)
   calc abelianLift χ (artinMap Γ (y.map (adeleNorm K L)))
       = abelianLift (comap φ χ) (artinMap Γ' y) := hy_mem
@@ -305,10 +330,8 @@ lemma artinMap_map_equiv {Δ : Type} [Group Δ] [TopologicalSpace Δ]
     artinMap Γ (x.map (adeleMap e.toRingHom).toMonoidHom) = g := by
   let : Algebra K L := e.symm.toRingHom.toAlgebra
   -- The degree-one norm inverts the inclusion induced by the inverse isomorphism.
-  have back : finAdeleIncl K L (adeleMap e.toRingHom x.val) = x.val := by
-    change adeleMap e.symm.toRingHom (adeleMap e.toRingHom x.val) = x.val
-    rw [adeleMap_adeleMap, show e.symm.toRingHom.comp e.toRingHom = RingHom.id L by
-      ext a; exact e.symm_apply_apply a, adeleMap_id]
+  have back : finAdeleIncl K L (adeleMap e.toRingHom x.val) = x.val :=
+    adeleMap_ringEquiv_symm_apply_apply e x.val
   have norm : x.map (adeleNorm K L) = x.map (adeleMap e.toRingHom).toMonoidHom := by
     apply Units.ext
     change adeleNorm K L x.val = adeleMap e.toRingHom x.val

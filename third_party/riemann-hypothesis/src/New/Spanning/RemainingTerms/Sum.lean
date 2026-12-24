@@ -40,7 +40,8 @@ Notions from other files:
   their orbits, have a cell rank, and lie over one block `(c, s, c')` whose `s` agrees
   (`S.Agrees s`).
 * `S.pairDiscriminant c c' γ γ'`: the discriminant of the common lattice `L₁₂` of two terms, a
-  lattice in `commonLink γ γ'`; its corank is `k - finrank E (commonLink γ γ')`.
+  lattice in `commonLink γ γ'`.
+* `S.commonCorank γ γ'`: the corank of this lattice, the codimension of `commonLink γ γ'` in `X₀`.
 * `S.termSize c c' γ`: the bound `τ² (D_j / (n_p G ^ k)) ^ (1 / 2)` for the orbit of `γ`, with the
   second moment `D_j = S.cellRankSecondMoment j`, the gauge `G = S.levelGauge j c c' γ` and
   `n_p = S.pairCountScale`.
@@ -58,7 +59,7 @@ spectral equidistribution for Siegel modular forms, 2012; Blomer, Density theore
 
 @[expose] public section
 
-open ENNReal Fin Finset Module
+open ENNReal Fin Finset
 
 namespace New.Filling
 
@@ -73,7 +74,8 @@ lemma eq_of_mem_termsOver {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Fi
 /-- The common lattice of a near pair (two near representative terms over one block whose `s`
 agrees) has discriminant at least `1`. -/
 lemma IsNearPairOverAgreeingBlock.one_le_pairDiscriminant {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] {c c' : S.Classes} {q : S.G E × S.G E}
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] {c c' : S.Classes}
+    {q : S.G E × S.G E}
     (hq : S.IsNearPairOverAgreeingBlock c c' q) : 1 ≤ S.pairDiscriminant c c' q.1 q.2 := by
   obtain ⟨⟨-, h_cell⟩, ⟨-, h_cell'⟩, s, h_agrees, h_over, h_over'⟩ := hq
   exact Filling.one_le_pairDiscriminant h_agrees h_over h_over' h_cell h_cell'
@@ -83,7 +85,7 @@ lemma IsNearPairOverAgreeingBlock.one_le_pairDiscriminant {E : Type} [Field E] [
 (`New.link`) of the intersection of the links, `M = S.M` is the congruence level and `f` is the
 number of infinite places. -/
 lemma IsNearPairOverAgreeingBlock.pairDiscriminant_sq_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E]
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040]
     {c c' : S.Classes} {γ γ' : S.G E} (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) :
     S.pairDiscriminant c c' γ γ' ^ 2 ≤
       (2 / S.M) ^ (2 * S.linkCorank γ γ' * numInfPlaces E) *
@@ -92,9 +94,12 @@ lemma IsNearPairOverAgreeingBlock.pairDiscriminant_sq_le {E : Type} [Field E] [C
   simpa only [ite_self, Nat.cast_one, mul_one] using
     Filling.pairDiscriminant_sq_le h_agrees (one_le_meetNorm s) h_over h_over' h_cell h_cell'
 
--- Absorb the congruence gain into the discriminant before comparing the two gauges.
+/-- For a near pair `(γ, γ')`, absorbs the congruence gain
+`(M / 2) ^ (linkCorank γ γ' * numInfPlaces E)`, where `M = S.M` is the congruence level, into
+`pairDiscriminant`, so the squared scaled discriminant is bounded directly by the product of the
+two level gauges. -/
 private lemma IsNearPairOverAgreeingBlock.scaled_pairDiscriminant_sq_le
-    {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E]
+    {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040]
     {c c' : S.Classes} {γ γ' : S.G E}
     (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) :
     (S.pairDiscriminant c c' γ γ' * ((S.M : ℝ) / 2) ^ (S.linkCorank γ γ' * numInfPlaces E)) ^ 2 ≤
@@ -108,21 +113,19 @@ private lemma IsNearPairOverAgreeingBlock.scaled_pairDiscriminant_sq_le
 Let `(γ, γ')` be a near pair over the classes `c`, `c'`. Its common lattice has corank at most `n³`
 and discriminant at most `S.discriminantBound = b ^ (n³ f)`. -/
 lemma IsNearPairOverAgreeingBlock.corank_le_and_pairDiscriminant_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] [S.IsAdmissible]
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
     {c c' : S.Classes} {γ γ' : S.G E} (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) :
-    𝔰.k - finrank E (commonLink γ γ') ≤ 𝔰.n ^ 3 ∧
+    S.commonCorank γ γ' ≤ 𝔰.n ^ 3 ∧
     S.pairDiscriminant c c' γ γ' ≤ S.discriminantBound := by
   -- With `i` the corank of the links and `d` the discriminant, the gain and the bound for the
   -- gauges give `(M / 2) ^ (i f) * d ≤ b ^ (n³ f)`, where `d ≥ 1` and `M / 2 ≥ b ^ 18`.
   set j : Fin (𝔰.ϱ + 2) := S.cellRank γ
-  set j' : Fin (𝔰.ϱ + 2) := S.cellRank γ'
   set i : ℕ := S.linkCorank γ γ'
   set d : ℝ := S.pairDiscriminant c c' γ γ'
   have h_one_le_d : 1 ≤ d := hq.one_le_pairDiscriminant
   have h_gain := hq.scaled_pairDiscriminant_sq_le
   obtain ⟨⟨⟨h_near, -⟩, h_cell⟩, ⟨⟨h_near', -⟩, h_cell'⟩, s, -, h_over, h_over'⟩ := hq
-  have h_corank : 𝔰.k ≤ finrank E (commonLink γ γ') + i + (j - 𝔰.ϱ) :=
-    le_finrank_commonLink_add h_cell γ'
+  have h_corank : S.commonCorank γ γ' ≤ i + (j - 𝔰.ϱ) := commonCorank_le h_cell γ'
   have h_bound := (levelGauge_pos h_over' h_cell').le.trans (h_near'.levelGauge_le h_over' h_cell')
   have hb₂ : 2 ≤ S.b := two_le_b
   have h_ratio : S.b ^ 18 ≤ (S.M : ℝ) / 2 := by
@@ -149,12 +152,10 @@ lemma IsNearPairOverAgreeingBlock.corank_le_and_pairDiscriminant_le {E : Type} [
 `S.boundedDiscNearPairs l c c'`, the set of near pairs of corank `l` and bounded discriminant, for
 `l` the corank of its common lattice. -/
 lemma IsNearPairOverAgreeingBlock.mem_boundedDiscNearPairs {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] [S.IsAdmissible] {c c' : S.Classes}
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {c c' : S.Classes}
     {γ γ' : S.G E} (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) :
-    (γ, γ') ∈ S.boundedDiscNearPairs (𝔰.k - finrank E (commonLink γ γ')) c c' :=
-  have h_rank : finrank E (commonLink γ γ') ≤ 𝔰.k :=
-    (Submodule.finrank_le _).trans (by simp)
-  ⟨hq, Nat.add_sub_cancel' h_rank, hq.corank_le_and_pairDiscriminant_le.right⟩
+    (γ, γ') ∈ S.boundedDiscNearPairs (S.commonCorank γ γ') c c' :=
+  ⟨hq, rfl, hq.corank_le_and_pairDiscriminant_le.right⟩
 
 /-- Let `S` be data of the filling theorem and let `c`, `c'` be classes and `γ` a rational point of
 cell rank `j = S.cellRank γ` whose gauge `G = S.levelGauge j c c' γ` is positive. If the constant
@@ -179,7 +180,7 @@ lattice `S.pairLattice`. Let `η > 0`. If `(d η)²` is at most the product of t
 constants `S.cellRankSecondMoment` of both cell ranks are at most `D`, then the product of the sizes
 `S.termSize` is at most `τ⁴ D η ^ (-k) d ^ (-k) / n_p`. -/
 lemma IsNearPairOverAgreeingBlock.termSize_mul_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] {c c' : S.Classes}
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] {c c' : S.Classes}
     {γ γ' : S.G E} (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) {η D : ℝ} (hη : 0 < η)
     (h_gain : (S.pairDiscriminant c c' γ γ' * η) ^ 2 ≤
       S.levelGauge (S.cellRank γ) c c' γ * S.levelGauge (S.cellRank γ') c c' γ')
@@ -209,22 +210,22 @@ lemma IsNearPairOverAgreeingBlock.termSize_mul_le {E : Type} [Field E] [CMType E
 
 /-- Let `S` be data of the filling theorem.
 Let `(γ, γ')` be a near pair over the classes `c`, `c'`, whose common lattice `S.pairLattice` has
-corank `l = k - finrank E (commonLink γ γ')` and discriminant `d = S.pairDiscriminant c c' γ γ'`.
+corank `l = S.commonCorank γ γ'` and discriminant `d = S.pairDiscriminant c c' γ γ'`.
 Let `η > 0`. Suppose that `(d η)²` is at most the product of the two gauges, `D` bounds the
 constants `S.cellRankSecondMoment` of both cell ranks, and `τ ^ (l + 6) D η ^ (-k) ≤ B`. Then the
 product of the sizes `S.termSize` is at most `B d ^ (-k) / (τ ^ (l + 2) n_p)`. -/
 lemma IsNearPairOverAgreeingBlock.ofReal_termSize_mul_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] {c c' : S.Classes}
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] {c c' : S.Classes}
     {γ γ' : S.G E} (hq : S.IsNearPairOverAgreeingBlock c c' (γ, γ')) {η D B : ℝ} (hη : 0 < η)
     (h_gain : (S.pairDiscriminant c c' γ γ' * η) ^ 2 ≤
       S.levelGauge (S.cellRank γ) c c' γ * S.levelGauge (S.cellRank γ') c c' γ')
     (hD : S.cellRankSecondMoment (S.cellRank γ) ≤ D)
     (hD' : S.cellRankSecondMoment (S.cellRank γ') ≤ D)
-    (h_budget : S.tailScale ^ (𝔰.k - finrank E (commonLink γ γ') + 6) * D / η ^ 𝔰.k ≤ B) :
+    (h_budget : S.tailScale ^ (S.commonCorank γ γ' + 6) * D / η ^ 𝔰.k ≤ B) :
     ENNReal.ofReal (S.termSize c c' γ * S.termSize c c' γ') ≤
-      .ofReal (B / (S.tailScale ^ (𝔰.k - finrank E (commonLink γ γ') + 2) * S.pairCountScale)) *
+      .ofReal (B / (S.tailScale ^ (S.commonCorank γ γ' + 2) * S.pairCountScale)) *
         .ofReal (S.pairDiscriminant c c' γ γ' ^ 𝔰.k)⁻¹ := by
-  set l : ℕ := 𝔰.k - finrank E (commonLink γ γ')
+  set l : ℕ := S.commonCorank γ γ'
   have hτ : 0 < S.tailScale := zero_lt_one.trans_le one_le_tailScale
   have h_pairCountScale_pos : 0 < S.pairCountScale := pairCountScale_pos
   have h_one_le_disc : 1 ≤ S.pairDiscriminant c c' γ γ' := hq.one_le_pairDiscriminant
@@ -246,6 +247,56 @@ lemma cube_add_one_le_tailScale {E : Type} [Field E] [CMType E] {𝔰 : Shape} (
     _ ≤ S.b ^ 4 := by grw [← two_mul, hb, ← pow_succ']
     _ ≤ S.tailScale := pow_le_tailScale (le_mul_of_le_of_one_le (by lia) NeZero.one_le)
 
+/-- Weight assigned to a near pair `q` at corank `l` when bounding the sum of products of term
+sizes against budget `B`: `(B / (τ ^ (l + 2) * pairCountScale)) * pairDiscriminant(q) ^ (-k)`. -/
+private noncomputable abbrev corankPairWeight {E : Type} [Field E] [CMType E] {𝔰 : Shape}
+    (S : Filling E 𝔰) (B : ℝ) (l : ℕ) (c c' : S.Classes)
+    (q : S.G E × S.G E) : ℝ≥0∞ :=
+  .ofReal (B / (S.tailScale ^ (l + 2) * S.pairCountScale)) *
+    .ofReal (S.pairDiscriminant c c' q.1 q.2 ^ 𝔰.k)⁻¹
+
+/-- A single agreeing near pair `q` over `(c, c')` satisfying the gain hypothesis for `(η, D)` has
+term-size product bounded by the sum over coranks `l ≤ n³` of the indicator of
+`S.boundedDiscNearPairs l c c'` times `corankPairWeight S B l c c' q`. -/
+private lemma ofReal_termSize_mul_le_sum_corankPairWeight {E : Type} [Field E] [CMType E]
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
+    {c c' : S.Classes} {q : S.G E × S.G E}
+    (hq_near : S.IsNearPairOverAgreeingBlock c c' q) {B η D : ℝ} (hη : 0 < η)
+    (h_sq : (S.pairDiscriminant c c' q.1 q.2 * η) ^ 2 ≤
+      S.levelGauge (S.cellRank q.1) c c' q.1 * S.levelGauge (S.cellRank q.2) c c' q.2)
+    (hD : S.cellRankSecondMoment (S.cellRank q.1) ≤ D)
+    (hD' : S.cellRankSecondMoment (S.cellRank q.2) ≤ D)
+    (h_budget : S.tailScale ^ (S.commonCorank q.1 q.2 + 6) * D / η ^ 𝔰.k ≤ B) :
+    ENNReal.ofReal (S.termSize c c' q.1 * S.termSize c c' q.2) ≤
+      ∑ l ∈ range (𝔰.n ^ 3 + 1),
+        (S.boundedDiscNearPairs l c c').indicator (corankPairWeight S B l c c') q := by
+  set l : ℕ := S.commonCorank q.1 q.2
+  have hl : l ≤ 𝔰.n ^ 3 := hq_near.corank_le_and_pairDiscriminant_le.left
+  calc
+    _ ≤ corankPairWeight S B l c c' q := hq_near.ofReal_termSize_mul_le hη h_sq hD hD' h_budget
+    _ = (S.boundedDiscNearPairs l c c').indicator (corankPairWeight S B l c c') q :=
+      (Set.indicator_of_mem hq_near.mem_boundedDiscNearPairs _).symm
+    _ ≤ _ := single_le_sum (f := fun l ↦
+      (S.boundedDiscNearPairs l c c').indicator (corankPairWeight S B l c c') q)
+      (fun _ _ ↦ zero_le) (mem_range_succ_iff.2 hl)
+
+/-- For any corank `l ≤ n³` and `B ≥ 0`, summing `corankPairWeight S B l c c' q` over all classes
+`c, c'` and all bounded-discriminant near pairs at corank `l` yields at most `ENNReal.ofReal B`. -/
+private lemma sum_corankPairWeight_le {E : Type} [Field E] [CMType E] {𝔰 : Shape}
+    (S : Filling E 𝔰) [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {B : ℝ} (hB : 0 ≤ B)
+    {l : ℕ} (hl : l ≤ 𝔰.n ^ 3) :
+    ∑ c : S.Classes, ∑ c' : S.Classes,
+        ∑' q : S.boundedDiscNearPairs l c c', corankPairWeight S B l c c' q ≤
+      .ofReal B := by
+  have hτ : 0 < S.tailScale := zero_lt_one.trans_le one_le_tailScale
+  have h_pairCountScale_pos : 0 < S.pairCountScale := pairCountScale_pos
+  simp only [corankPairWeight, ENNReal.tsum_mul_left, ← mul_sum]
+  calc
+    _ ≤ ENNReal.ofReal (B / (S.tailScale ^ (l + 2) * S.pairCountScale)) *
+        .ofReal (S.tailScale ^ (l + 2) * S.pairCountScale) := by
+      grw [sum_pairDiscriminant_inv_le hl]
+    _ = .ofReal B := by rw [← ofReal_mul (by positivity), div_mul_cancel₀ _ (by positivity)]
+
 /-- Let `S` be data of the filling theorem that satisfy the standing hypotheses `S.IsAdmissible`.
 For all classes `c`, `c'` let `P c c'` be a set of near pairs over `c`, `c'`. Suppose that for each
 pair, with a common lattice of corank `l` and discriminant `d`, there are `η > 0` and `D` such that
@@ -253,7 +304,8 @@ pair, with a common lattice of corank `l` and discriminant `d`, there are `η > 
 of both cell ranks, and `τ ^ (l + 6) D η ^ (-k) ≤ B`, where `τ = S.tailScale`, `k = 𝔰.k` and
 `B ≥ 0`. Then the products of the sizes `S.termSize` of the two terms add up to at most `τ B`. -/
 lemma sum_termSize_mul_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
-    [HasPrimitiveRoot5040 E] [S.IsAdmissible] (P : S.Classes → S.Classes → Set (S.G E × S.G E))
+    [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
+    (P : S.Classes → S.Classes → Set (S.G E × S.G E))
     (h_nearPair : ∀ c c' : S.Classes, ∀ q ∈ P c c', S.IsNearPairOverAgreeingBlock c c' q)
     {B : ℝ} (hB : 0 ≤ B)
     (h_gain : ∀ (c c' : S.Classes) (γ γ' : S.G E), (γ, γ') ∈ P c c' → ∃ η D : ℝ, 0 < η ∧
@@ -261,50 +313,34 @@ lemma sum_termSize_mul_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Fi
         S.levelGauge (S.cellRank γ) c c' γ * S.levelGauge (S.cellRank γ') c c' γ' ∧
       S.cellRankSecondMoment (S.cellRank γ) ≤ D ∧
       S.cellRankSecondMoment (S.cellRank γ') ≤ D ∧
-      S.tailScale ^ (𝔰.k - finrank E (commonLink γ γ') + 6) * D / η ^ 𝔰.k ≤ B) :
+      S.tailScale ^ (S.commonCorank γ γ' + 6) * D / η ^ 𝔰.k ≤ B) :
     ∑ c : S.Classes, ∑ c' : S.Classes, ∑' q : P c c', ENNReal.ofReal
         (S.termSize c c' (q : S.G E × S.G E).1 * S.termSize c c' (q : S.G E × S.G E).2) ≤
       .ofReal (S.tailScale * B) := by
   -- Sort the pairs by the corank `l ≤ n³`. By the count each value of `l` contributes at most `B`.
-  have hτ : 0 < S.tailScale := zero_lt_one.trans_le one_le_tailScale
-  have h_pairCountScale_pos : 0 < S.pairCountScale := pairCountScale_pos
-  let weight (l : ℕ) (c c' : S.Classes) (q : S.G E × S.G E) : ℝ≥0∞ :=
-    .ofReal (B / (S.tailScale ^ (l + 2) * S.pairCountScale)) *
-      .ofReal (S.pairDiscriminant c c' q.1 q.2 ^ 𝔰.k)⁻¹
   have h_pair (c c' : S.Classes) (q : S.G E × S.G E) (hq : q ∈ P c c') :
       ENNReal.ofReal (S.termSize c c' q.1 * S.termSize c c' q.2) ≤
-        ∑ l ∈ range (𝔰.n ^ 3 + 1), (S.boundedDiscNearPairs l c c').indicator (weight l c c') q := by
+        ∑ l ∈ range (𝔰.n ^ 3 + 1),
+          (S.boundedDiscNearPairs l c c').indicator (corankPairWeight S B l c c') q := by
     obtain ⟨η, D, hη, h_sq, hD, hD', h_budget⟩ := h_gain c c' q.1 q.2 hq
-    have hq_near : S.IsNearPairOverAgreeingBlock c c' (q.1, q.2) := h_nearPair c c' q hq
-    set l : ℕ := 𝔰.k - finrank E (commonLink q.1 q.2)
-    have hl : l ≤ 𝔰.n ^ 3 := hq_near.corank_le_and_pairDiscriminant_le.left
-    calc
-      _ ≤ weight l c c' q := hq_near.ofReal_termSize_mul_le hη h_sq hD hD' h_budget
-      _ = (S.boundedDiscNearPairs l c c').indicator (weight l c c') q :=
-        (Set.indicator_of_mem hq_near.mem_boundedDiscNearPairs _).symm
-      _ ≤ _ := single_le_sum (f := fun l ↦
-        (S.boundedDiscNearPairs l c c').indicator (weight l c c') q)
-        (fun _ _ ↦ zero_le) (mem_range_succ_iff.2 hl)
+    exact ofReal_termSize_mul_le_sum_corankPairWeight (h_nearPair c c' q hq) hη h_sq hD hD' h_budget
   have h_corank (l : ℕ) (hl : l ∈ range (𝔰.n ^ 3 + 1)) :
-      ∑ c, ∑ c', ∑' q : S.boundedDiscNearPairs l c c', weight l c c' q ≤ .ofReal B := by
-    simp only [weight, ENNReal.tsum_mul_left, ← mul_sum]
-    calc
-      _ ≤ ENNReal.ofReal (B / (S.tailScale ^ (l + 2) * S.pairCountScale)) *
-          .ofReal (S.tailScale ^ (l + 2) * S.pairCountScale) := by
-        grw [sum_pairDiscriminant_inv_le (mem_range_succ_iff.1 hl)]
-      _ = .ofReal B := by rw [← ofReal_mul (by positivity), div_mul_cancel₀ _ (by positivity)]
+      ∑ c, ∑ c', ∑' q : S.boundedDiscNearPairs l c c', corankPairWeight S B l c c' q ≤
+        .ofReal B := by
+    exact sum_corankPairWeight_le S hB (mem_range_succ_iff.1 hl)
   calc
     _ ≤ ∑ c, ∑ c', ∑ l ∈ range (𝔰.n ^ 3 + 1),
-        ∑' q : S.boundedDiscNearPairs l c c', weight l c c' q := by
+        ∑' q : S.boundedDiscNearPairs l c c', corankPairWeight S B l c c' q := by
       gcongr with c _ c' _
       -- Bound each pair by its weights, then extend the sum from `P c c'` to all pairs.
       simp only [_root_.tsum_subtype]
       rw [← Summable.tsum_finsetSum fun _ _ ↦ CompleteLattice.summable]
       refine (tsum_le_tsum fun q : P c c' ↦ h_pair c c' q q.property).trans ?_
       exact tsum_comp_le_tsum_of_injective Subtype.val_injective fun q ↦
-        ∑ l ∈ range (𝔰.n ^ 3 + 1), (S.boundedDiscNearPairs l c c').indicator (weight l c c') q
+        ∑ l ∈ range (𝔰.n ^ 3 + 1),
+          (S.boundedDiscNearPairs l c c').indicator (corankPairWeight S B l c c') q
     _ = ∑ l ∈ range (𝔰.n ^ 3 + 1), ∑ c, ∑ c',
-        ∑' q : S.boundedDiscNearPairs l c c', weight l c c' q := by
+        ∑' q : S.boundedDiscNearPairs l c c', corankPairWeight S B l c c' q := by
           simp only [sum_comm (t := range _)]
     _ ≤ ∑ _l ∈ range (𝔰.n ^ 3 + 1), .ofReal B := sum_le_sum h_corank
     _ = .ofReal ((𝔰.n ^ 3 + 1 : ℕ) * B) := by
@@ -382,13 +418,61 @@ lemma pow_mul_mainSecondMoment_div_le {E : Type} [Field E] [CMType E] {𝔰 : Sh
     _ ≤ S.identitySecondMoment / S.tailScale ^ 10 := by
       grw [← pow_mul, pow_le_pow_right₀ hτ (by norm_num : 10 ≤ 4 * 3)]
 
+/-- Let `E` be a CM field with a primitive root of unity of order `5040`, `𝔰 : Shape`, and
+`S : Filling E 𝔰`. Let `c`, `c' : S.Classes` and `γ`, `γ' : S.G E`
+have cell ranks `j`, `j' : Fin (𝔰.ϱ + 2)` (`S.HasCellRank j γ` and `S.HasCellRank j' γ'`), not lie
+in the same link class (`¬S.InSameLinkClass γ γ'`), and have link corank `S.linkCorank γ γ' = 0`.
+Suppose `S.commonCorank γ γ' ≤ S.linkCorank γ γ' + (j - 𝔰.ϱ)`, and
+`(S.pairDiscriminant c c' γ γ' * (S.M / 2) ^ (S.linkCorank γ γ' * numInfPlaces E)) ^ 2 ≤
+S.levelGauge j c c' γ * S.levelGauge j' c c' γ'`. Then there exist `η`, `D : ℝ` with `0 < η`,
+`(S.pairDiscriminant c c' γ γ' * η) ^ 2 ≤ S.levelGauge j c c' γ * S.levelGauge j' c c' γ'`,
+`S.cellRankSecondMoment j ≤ D`, `S.cellRankSecondMoment j' ≤ D`, and
+`S.tailScale ^ (S.commonCorank γ γ' + 6) * D / η ^ 𝔰.k ≤
+S.identitySecondMoment / S.tailScale ^ 10`. -/
+private lemma exists_gain_and_secondMoment_of_linkCorank_eq_zero {E : Type} [Field E] [CMType E]
+    {𝔰 : Shape} {S : Filling E 𝔰}
+    {c c' : S.Classes} {γ γ' : S.G E} {j j' : Fin (𝔰.ϱ + 2)}
+    (h_class : ¬S.InSameLinkClass γ γ') (h_cell : S.HasCellRank j γ)
+    (h_cell' : S.HasCellRank j' γ')
+    (h_gain : (S.pairDiscriminant c c' γ γ' *
+        (S.M / 2) ^ (S.linkCorank γ γ' * numInfPlaces E)) ^ 2 ≤
+      S.levelGauge j c c' γ * S.levelGauge j' c c' γ')
+    (h_corank : S.commonCorank γ γ' ≤ S.linkCorank γ γ' + (j - 𝔰.ϱ))
+    (hi : S.linkCorank γ γ' = 0) :
+    ∃ (η D : ℝ), 0 < η ∧
+      (S.pairDiscriminant c c' γ γ' * η) ^ 2 ≤ S.levelGauge j c c' γ * S.levelGauge j' c c' γ' ∧
+      S.cellRankSecondMoment j ≤ D ∧ S.cellRankSecondMoment j' ≤ D ∧
+      S.tailScale ^ (S.commonCorank γ γ' + 6) * D / η ^ 𝔰.k ≤
+        S.identitySecondMoment / S.tailScale ^ 10 := by
+  -- Equal links: `𝗀` vanishes for both terms, so both lie below the top cell rank, corank `0`.
+  have h_link : link γ = link γ' := linkCorank_eq_zero_iff.1 hi
+  have h_both : S.termDisc γ = 0 ↔ S.termDisc γ' = 0 :=
+    termDisc_eq_zero_iff_of_link_eq h_cell h_cell' h_link
+  have h_disc : S.termDisc γ = 0 :=
+    by_contra fun h_ne ↦ h_class ⟨h_ne, mt h_both.2 h_ne, h_link⟩
+  have h_low : ¬𝔰.ϱ < j := fun h_top ↦ h_cell.lt_iff_termDisc_ne_zero.1 h_top h_disc
+  have h_low' : ¬𝔰.ϱ < j' := fun h_top ↦
+    h_cell'.lt_iff_termDisc_ne_zero.1 h_top (h_both.1 h_disc)
+  have h_full : S.commonCorank γ γ' = 0 := by lia
+  have h_one : (S.pairDiscriminant c c' γ γ' * 1) ^ 2 ≤
+      S.levelGauge j c c' γ * S.levelGauge j' c c' γ' := by
+    simpa [hi] using h_gain
+  have h_moment : S.cellRankSecondMoment j = S.identitySecondMoment / S.tailScale ^ 16 :=
+    ite_eq_right h_low
+  have h_moment' : S.cellRankSecondMoment j' = S.identitySecondMoment / S.tailScale ^ 16 :=
+    ite_eq_right h_low'
+  refine ⟨1, S.identitySecondMoment / S.tailScale ^ 16, one_pos, h_one, h_moment.le, h_moment'.le,
+    le_of_eq ?_⟩
+  rw [h_full, one_pow, zero_add]
+  field_simp
+
 /-- **Remaining terms, pairs that do not lie in the same link class.** Let `E` be a CM field with a
 primitive root of unity of order 5040, and let `S` be data of the filling theorem over `E` that
 satisfy the standing hypotheses `S.IsAdmissible`. Sum over all classes `c`, `c'` and all near pairs
 over them whose links (`New.link`) differ or for one of which `𝗀 = S.termDisc` vanishes. The
 products of the sizes of the two terms add up to at most `b ^ (-k f) 𝒟_id`. -/
 theorem sum_termSize_mul_not_inSameLinkClass_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] [S.IsAdmissible] :
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] :
     ∑ c : S.Classes, ∑ c' : S.Classes,
       ∑' q : {q : S.G E × S.G E |
         S.IsNearPairOverAgreeingBlock c c' q ∧ ¬S.InSameLinkClass q.1 q.2},
@@ -416,32 +500,12 @@ theorem sum_termSize_mul_not_inSameLinkClass_le {E : Type} [Field E] [CMType E]
   set i : ℕ := S.linkCorank γ γ'
   have h_gain := hq.scaled_pairDiscriminant_sq_le
   obtain ⟨⟨-, h_cell : S.HasCellRank j γ⟩, ⟨-, h_cell' : S.HasCellRank j' γ'⟩, -⟩ := hq
-  have h_corank : 𝔰.k ≤ finrank E (commonLink γ γ') + i + (j - 𝔰.ϱ) :=
-    le_finrank_commonLink_add h_cell γ'
+  have h_corank : S.commonCorank γ γ' ≤ i + (j - 𝔰.ϱ) := commonCorank_le h_cell γ'
   rcases eq_or_ne i 0 with hi | hi
-  · -- Equal links: `𝗀` vanishes for both terms, so both lie below the top cell rank, corank `0`.
-    have h_link : link γ = link γ' := linkCorank_eq_zero_iff.1 hi
-    have h_both : S.termDisc γ = 0 ↔ S.termDisc γ' = 0 :=
-      termDisc_eq_zero_iff_of_link_eq h_cell h_cell' h_link
-    have h_disc : S.termDisc γ = 0 :=
-      by_contra fun h_ne ↦ h_class ⟨h_ne, mt h_both.2 h_ne, h_link⟩
-    have h_low : ¬𝔰.ϱ < j := fun h_top ↦ h_cell.lt_iff_termDisc_ne_zero.1 h_top h_disc
-    have h_low' : ¬𝔰.ϱ < j' := fun h_top ↦
-      h_cell'.lt_iff_termDisc_ne_zero.1 h_top (h_both.1 h_disc)
-    have h_full : 𝔰.k - finrank E (commonLink γ γ') = 0 := by lia
-    have h_one : (S.pairDiscriminant c c' γ γ' * 1) ^ 2 ≤
-        S.levelGauge j c c' γ * S.levelGauge j' c c' γ' := by
-      simpa [show S.linkCorank γ γ' = 0 from hi] using h_gain
-    have h_moment : S.cellRankSecondMoment j = S.identitySecondMoment / S.tailScale ^ 16 :=
-      ite_eq_right h_low
-    have h_moment' : S.cellRankSecondMoment j' = S.identitySecondMoment / S.tailScale ^ 16 :=
-      ite_eq_right h_low'
-    refine ⟨1, S.identitySecondMoment / S.tailScale ^ 16, one_pos, h_one, h_moment.le, h_moment'.le,
-      le_of_eq ?_⟩
-    rw [h_full, one_pow, zero_add]
-    field_simp
+  · exact exists_gain_and_secondMoment_of_linkCorank_eq_zero h_class h_cell h_cell' h_gain
+      h_corank hi
   · -- Different links: the gain is `(M / 2) ^ (i f)`, and the corank is at most `i + 1`.
-    have h_corank_le : 𝔰.k - finrank E (commonLink γ γ') ≤ i + 1 := by lia
+    have h_corank_le : S.commonCorank γ γ' ≤ i + 1 := by lia
     exact ⟨(S.M / 2) ^ (i * numInfPlaces E), S.mainSecondMoment, by positivity, h_gain,
       cellRankSecondMoment_le_mainSecondMoment j, cellRankSecondMoment_le_mainSecondMoment j',
       pow_mul_mainSecondMoment_div_le hi h_corank_le⟩
@@ -453,7 +517,8 @@ over them with equal links (`New.link`), with `𝗀 = S.termDisc ≠ 0` for both
 reduction `s` has `z ≤ S.meetNorm s`. The products of the sizes `S.termSize` of the two terms add up
 to at most `(b ^ (2 f) / z) ^ k 𝒟_main`. -/
 theorem sum_termSize_mul_inSameLinkClass_le {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] [S.IsAdmissible] {z : ℕ} (hz : z ≠ 0) :
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {z : ℕ}
+    (hz : z ≠ 0) :
     ∑ c : S.Classes, ∑ c' : S.Classes,
       ∑' q : {q : S.G E × S.G E | S.IsNearPairOverAgreeingBlock c c' q ∧
         S.InSameLinkClass q.1 q.2 ∧ ∃ s : S.ResidueGL, z ≤ S.meetNorm s ∧ q.1 ∈ S.termsOver c s c'},
@@ -480,11 +545,11 @@ theorem sum_termSize_mul_inSameLinkClass_le {E : Type} [Field E] [CMType E]
       S.levelGauge (S.cellRank γ) c c' γ * S.levelGauge (S.cellRank γ') c c' γ' := by
     simpa [h_zero, h_top] using
       pairDiscriminant_sq_le h_agrees h_meet h_over h_over' h_cell h_cell'
-  have h_corank : 𝔰.k - finrank E (commonLink γ γ') ≤ 1 := by
-    have h_rank : 𝔰.k ≤ finrank E (commonLink γ γ') + S.linkCorank γ γ' +
-        (S.cellRank γ - 𝔰.ϱ) := le_finrank_commonLink_add h_cell γ'
+  have h_corank : S.commonCorank γ γ' ≤ 1 := by
+    have h_le : S.commonCorank γ γ' ≤ S.linkCorank γ γ' + (S.cellRank γ - 𝔰.ϱ) :=
+      commonCorank_le h_cell γ'
     lia
-  have h_pow : S.tailScale ^ (𝔰.k - finrank E (commonLink γ γ') + 6) * S.mainSecondMoment /
+  have h_pow : S.tailScale ^ (S.commonCorank γ γ' + 6) * S.mainSecondMoment /
       (z : ℝ) ^ 𝔰.k ≤ S.tailScale ^ 7 * S.mainSecondMoment / (z : ℝ) ^ 𝔰.k := by
     gcongr
     lia
@@ -567,7 +632,7 @@ are none unless `S.Agrees s`. The size `S.termSize c c' γ` is `τ² (D_j / (n_p
 where `j = S.cellRank γ` is the index of the cell of `γ`, `D_j = S.cellRankSecondMoment j`,
 `G = S.levelGauge j c c' γ` is its gauge, `n_p = S.pairCountScale` and `τ = S.tailScale`. -/
 lemma enorm_amplitudeSum_mul_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
-    [HasPrimitiveRoot5040 E] [S.IsAdmissible] {c c' : S.Classes} {T T' : Set (S.G E)}
+    [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {c c' : S.Classes} {T T' : Set (S.G E)}
     (hT : S.IsStable T) (hT' : S.IsStable T')
     (h_sub : T ⊆ S.remainingTerms) (h_sub' : T' ⊆ S.remainingTerms) {s : S.ResidueGL} :
     ‖S.amplitudeSum .cut T c s c'‖ₑ * ‖S.amplitudeSum .cut T' c s c'‖ₑ ≤
@@ -622,7 +687,7 @@ has a cell rank; there are none unless `S.Agrees s`. The size `S.termSize c c' �
 `D_j = S.cellRankSecondMoment j`, `G = S.levelGauge j c c' γ` is its gauge, `n_p = S.pairCountScale`
 and `τ = S.tailScale`. -/
 lemma enorm_amplitudeSum_sq_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
-    [HasPrimitiveRoot5040 E] [S.IsAdmissible] {c c' : S.Classes} {T : Set (S.G E)}
+    [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {c c' : S.Classes} {T : Set (S.G E)}
     (hT : S.IsStable T) (h_sub : T ⊆ S.remainingTerms) (s : S.ResidueGL) :
     ‖S.amplitudeSum .cut T c s c'‖ₑ ^ 2 ≤
       ∑' Λ : Submodule E (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E),
@@ -670,12 +735,93 @@ lemma enorm_amplitudeSum_sq_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S
     · exact fun p ↦ enorm_amplitudeSum_mul_le (hT.inter_piece p.val.1) (hT.inter_piece p.val.2)
         (Set.inter_subset_left.trans h_sub) (Set.inter_subset_left.trans h_sub)
   calc
-    _ ≤ (∑' κ, part κ) ^ 2 := by grw [enorm_amplitudeSum_le_tsum_fibre S.piece]
+    _ ≤ (∑' κ, part κ) ^ 2 := by grw [enorm_amplitudeSum_le_tsum_fiber S.piece]
     _ = ∑' p : Piece E 𝔰 × Piece E 𝔰, product p := by
       simp_rw [product, sq, ← ENNReal.tsum_mul_right, ← ENNReal.tsum_mul_left, ← tsum_prod]
     _ = ∑' p : diagonal, product p + ∑' p : ↥diagonalᶜ, product p :=
       (CompleteLattice.summable.tsum_add_tsum_compl (s := diagonal) CompleteLattice.summable).symm
     _ ≤ _ := add_le_add h_diagonal.le h_others
+
+/-- A rational point that is a near representative over both `(c, s, c')` and `(c, s', c')`
+determines its reduction: `s = s'`. -/
+private lemma eq_of_mem_nearRepresentativesOver {E : Type} [Field E] [CMType E]
+    {𝔰 : Shape} {S : Filling E 𝔰} {T T' : Set (S.G E)} {c c' : S.Classes} {s s' : S.ResidueGL}
+    {γ : S.G E} (hγ : γ ∈ S.nearRepresentativesOver T c s c')
+    (hγ' : γ ∈ S.nearRepresentativesOver T' c s' c') : s = s' :=
+  eq_of_mem_termsOver (mem_termsOver_of_mem_nearRepresentativesOver hγ)
+    (mem_termsOver_of_mem_nearRepresentativesOver hγ')
+
+/-- For fixed classes `c`, `c'` and reductions `Ω` with `z ≤ S.meetNorm s` on `Ω`, the sum over
+`s ∈ Ω` and links `Λ` of `‖S.amplitudeSum .cut (S.termsOfLink Λ) c s c'‖ₑ ^ 2` is at most
+`S.unipotentCovolume ^ 2` times the sum of `S.termSize c c' q.1 * S.termSize c c' q.2` over near
+pairs `q` in the same link class whose first entry lies over some `s` with `z ≤ S.meetNorm s`. -/
+private lemma tsum_enorm_amplitudeSum_termsOfLink_sq_le {E : Type} [Field E] [CMType E]
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
+    {Ω : Set S.ResidueGL} {z : ℕ} (h_meet : ∀ s ∈ Ω, z ≤ S.meetNorm s) (c c' : S.Classes) :
+    ∑' (s : Ω) (Λ : Submodule E (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E)),
+        ‖S.amplitudeSum .cut (S.termsOfLink Λ) c s c'‖ₑ ^ 2 ≤
+      ENNReal.ofReal (S.unipotentCovolume ^ 2) *
+        ∑' q : {q : S.G E × S.G E | S.IsNearPairOverAgreeingBlock c c' q ∧
+          S.InSameLinkClass q.1 q.2 ∧
+          ∃ s : S.ResidueGL, z ≤ S.meetNorm s ∧ q.1 ∈ S.termsOver c s c'},
+          ENNReal.ofReal (S.termSize c c' q.val.1 * S.termSize c c' q.val.2) := by
+  let Link : Type := Submodule E (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E)
+  have h_sub (Λ : Link) : S.termsOfLink Λ ⊆ S.remainingTerms := fun γ ⟨h_disc, _⟩ ↦ .inl h_disc
+  let nearRepsInLink (p : Ω × Link) : Set (S.G E) :=
+    S.nearRepresentativesOver (S.termsOfLink p.2) c p.1 c'
+  let sameLinkPairs : Set (S.G E × S.G E) :=
+    {q : S.G E × S.G E | S.IsNearPairOverAgreeingBlock c c' q ∧ S.InSameLinkClass q.1 q.2 ∧
+      ∃ s : S.ResidueGL, z ≤ S.meetNorm s ∧ q.1 ∈ S.termsOver c s c'}
+  let size (q : S.G E × S.G E) : ℝ≥0∞ := .ofReal (S.termSize c c' q.1 * S.termSize c c' q.2)
+  have h_mem (p : Ω × Link) (q q' : nearRepsInLink p) : (q.val, q'.val) ∈ sameLinkPairs := by
+    obtain ⟨⟨s, hs⟩, Λ⟩ := p
+    obtain ⟨γ, hγ⟩ := q
+    obtain ⟨γ', hγ'⟩ := q'
+    obtain ⟨h_disc : S.termDisc γ ≠ 0, h_link : link γ = Λ⟩ := mem_of_mem_nearRepresentativesOver hγ
+    obtain ⟨h_disc' : S.termDisc γ' ≠ 0, h_link' : link γ' = Λ⟩ :=
+      mem_of_mem_nearRepresentativesOver hγ'
+    have h_pair : S.IsNearPairOverAgreeingBlock c c' (γ, γ') :=
+      isNearPairOverAgreeingBlock_of_mem_nearRepresentativesOver hγ hγ'
+    have h_class : S.InSameLinkClass γ γ' := ⟨h_disc, h_disc', h_link.trans h_link'.symm⟩
+    exact ⟨h_pair, h_class, s, h_meet s hs, mem_termsOver_of_mem_nearRepresentativesOver hγ⟩
+  rw [← tsum_prod]
+  apply tsum_le_of_pair_blocks size h_mem
+  · rintro ⟨s, Λ⟩ ⟨s', Λ'⟩ q _ hq _ hq' _
+    refine Prod.ext (Subtype.ext (eq_of_mem_nearRepresentativesOver hq hq')) ?_
+    exact ((mem_of_mem_nearRepresentativesOver hq).2 : link q = Λ).symm.trans
+      (mem_of_mem_nearRepresentativesOver hq').2
+  · intro p
+    rw [sq]
+    have hs := isStable_termsOfLink (S := S) p.2
+    exact enorm_amplitudeSum_mul_le hs hs (h_sub p.2) (h_sub p.2)
+
+/-- Pairs of near representatives of `T` over `(c, s, c')` that do not lie in the same link
+class. -/
+private def apartPairsOver {E : Type} [Field E] [CMType E] {𝔰 : Shape} (S : Filling E 𝔰)
+    (T : Set (S.G E)) (c : S.Classes) (s : S.ResidueGL) (c' : S.Classes) : Set (S.G E × S.G E) :=
+  {q ∈ S.nearRepresentativesOver T c s c' ×ˢ S.nearRepresentativesOver T c s c' |
+    ¬S.InSameLinkClass q.1 q.2}
+
+/-- For fixed classes `c`, `c'`, a set `T` of rational points, a set `Ω` of reductions, and a
+weight `w` on pairs of rational points, summing `w` over pairs of near representatives of `T` over
+`(c, s, c')` not in the same link class and then over `s ∈ Ω` is at most the sum of `w` over all
+near pairs over agreeing blocks at `(c, c')` not in the same link class, because each pair
+determines its reduction `s`. -/
+private lemma tsum_apartPairsOver_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
+    (T : Set (S.G E)) (Ω : Set S.ResidueGL) (c c' : S.Classes) (w : S.G E × S.G E → ℝ≥0∞) :
+    ∑' s : Ω, ∑' q : apartPairsOver S T c s c', w q ≤
+      ∑' q : {q | S.IsNearPairOverAgreeingBlock c c' q ∧ ¬S.InSameLinkClass q.1 q.2}, w q := by
+  -- Each pair determines its reduction, so the blocks are disjoint.
+  let block := fun s : Ω ↦ apartPairsOver S T c s c'
+  have h_disj : Pairwise (fun i j ↦ Disjoint (block i) (block j)) :=
+    fun _ _ h ↦ Set.disjoint_left.2 fun _ hq hq' ↦
+      h (Subtype.ext (eq_of_mem_nearRepresentativesOver hq.1.1 hq'.1.1))
+  have h_mem (s : Ω) :
+      block s ⊆ {q | S.IsNearPairOverAgreeingBlock c c' q ∧ ¬S.InSameLinkClass q.1 q.2} :=
+    fun q ⟨⟨hq, hq'⟩, h_class⟩ ↦
+      ⟨isNearPairOverAgreeingBlock_of_mem_nearRepresentativesOver hq hq', h_class⟩
+  rw [← tsum_iUnion_eq_tsum w block h_disj]
+  exact tsum_mono_subtype w (Set.iUnion_subset h_mem)
 
 /-- **Remaining terms, reduction to one link.** Let `E` be a CM field with a primitive root of unity
 of order 5040, and let `S` be data of the filling theorem over `E` that satisfy the standing
@@ -684,7 +830,7 @@ Suppose that the terms with `𝗀 = S.termDisc ≠ 0`, taken link by link, have 
 amplitude sums (`linkSecondMoment`) at most `w ν²` over `Ω`. Then the second moment over `Ω` of
 `Γ* = S.remainingTerms`, for the cut Bessel function, is at most `w + b ^ (-k f) 𝒟_id`. -/
 theorem secondMoment_remainingTerms_le {E : Type} [Field E] [CMType E] {𝔰 : Shape} {S : Filling E 𝔰}
-    [HasPrimitiveRoot5040 E] [S.IsAdmissible] {w : ℝ} {Ω : Set S.ResidueGL} (hw : 0 ≤ w)
+    [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible] {w : ℝ} {Ω : Set S.ResidueGL} (hw : 0 ≤ w)
     (h_linkMoment : linkSecondMoment {γ : S.G E | S.termDisc γ ≠ 0} Ω ≤
       ENNReal.ofReal (w * S.unipotentCovolume ^ 2)) :
     secondMoment (S.amplitudeSum .cut S.remainingTerms) Ω ≤
@@ -701,28 +847,9 @@ theorem secondMoment_remainingTerms_le {E : Type} [Field E] [CMType E] {𝔰 : S
   have hb_pos : 0 < S.b := b_pos
   let size (c c' : S.Classes) (q : S.G E × S.G E) : ℝ≥0∞ :=
     .ofReal (S.termSize c c' q.1 * S.termSize c c' q.2)
-  let apartOver (c : S.Classes) (s : S.ResidueGL) (c' : S.Classes) : Set (S.G E × S.G E) :=
-    {q ∈ S.nearRepresentativesOver T c s c' ×ˢ S.nearRepresentativesOver T c s c' |
-      ¬S.InSameLinkClass q.1 q.2}
-  let apart (c c' : S.Classes) : Set (S.G E × S.G E) :=
-    {q | S.IsNearPairOverAgreeingBlock c c' q ∧ ¬S.InSameLinkClass q.1 q.2}
-  have h_mem {c c' : S.Classes} {s : S.ResidueGL} : apartOver c s c' ⊆ apart c c' :=
-    fun q ⟨⟨hq, hq'⟩, h_class⟩ ↦ ⟨isNearPairOverAgreeingBlock_of_mem_nearRepresentativesOver hq hq',
-      h_class⟩
-  -- A pair of terms determines its `s`.
-  have h_blocks (c c' : S.Classes) :
-      ∑' s : Ω, ∑' q : apartOver c s c', size c c' q ≤ ∑' q : apart c c', size c c' q := by
-    let pair (x : Σ s : Ω, apartOver c s c') : apart c c' := ⟨x.2, h_mem x.2.prop⟩
-    have h_injective : pair.Injective := by
-      rintro ⟨⟨s, _⟩, q, ⟨hq, _⟩, _⟩ ⟨⟨s', _⟩, q', ⟨hq', _⟩, _⟩ ⟨⟩
-      obtain rfl : s = s' := eq_of_mem_termsOver (mem_termsOver_of_mem_nearRepresentativesOver hq)
-        (mem_termsOver_of_mem_nearRepresentativesOver hq')
-      rfl
-    exact (tsum_sigma' fun x ↦ size c c' (pair x)).symm.trans_le
-      (tsum_comp_le_tsum_of_injective h_injective fun q ↦ size c c' q)
   have h_block (c c' : S.Classes) (s : Ω) : ‖S.amplitudeSum .cut T c s c'‖ₑ ^ 2 ≤
       ∑' Λ, ‖S.amplitudeSum .cut (T ∩ {γ | S.termDisc γ ≠ 0} ∩ link ⁻¹' {Λ}) c s c'‖ₑ ^ 2 +
-        .ofReal (S.unipotentCovolume ^ 2) * ∑' q : apartOver c s c', size c c' q :=
+        .ofReal (S.unipotentCovolume ^ 2) * ∑' q : apartPairsOver S T c s c', size c c' q :=
     enorm_amplitudeSum_sq_le isStable_remainingTerms hT.subset s
   suffices ENNReal.ofReal (∑ c, ∑ c', ∑ s with s ∈ Ω, ‖S.amplitudeSum .cut T c s c'‖ ^ 2) ≤
       .ofReal ((w + S.identitySecondMoment / S.b ^ (𝔰.k * numInfPlaces E)) * S.unipotentCovolume ^
@@ -733,11 +860,12 @@ theorem secondMoment_remainingTerms_le {E : Type} [Field E] [CMType E] {𝔰 : S
     _ = ∑ c, ∑ c', ∑' s : Ω, ‖S.amplitudeSum .cut T c s c'‖ₑ ^ 2 := by
       simp (disch := (intros; positivity)) [← sum_subtype_eq_sum_filter, ofReal_sum_of_nonneg]
     _ ≤ linkSecondMoment (T ∩ {γ | S.termDisc γ ≠ 0}) Ω + .ofReal (S.unipotentCovolume ^ 2) *
-        ∑ c, ∑ c', ∑' s : Ω, ∑' q : apartOver c s c', size c c' q := by
+        ∑ c, ∑ c', ∑' s : Ω, ∑' q : apartPairsOver S T c s c', size c c' q := by
       grw [h_block]
       simp [linkSecondMoment, sum_add_distrib, mul_sum]
     _ ≤ .ofReal (w * S.unipotentCovolume ^ 2) + .ofReal (S.unipotentCovolume ^ 2) *
         .ofReal (S.identitySecondMoment / S.b ^ (𝔰.k * numInfPlaces E)) := by
+      have h_blocks (c c' : S.Classes) := tsum_apartPairsOver_le T Ω c c' (size c c')
       grw [h_blocks, h_linkMoment]
       gcongr
       exact sum_termSize_mul_not_inSameLinkClass_le
@@ -761,7 +889,7 @@ Here `b = S.b` is the size parameter, `k = 𝔰.k` is the dimension of the defin
 number of infinite places of `E`, and `𝒟_main = S.mainSecondMoment` and the covolume
 `ν = S.unipotentCovolume` are real constants attached to `S`. -/
 theorem linkSecondMoment_le_of_le_meetNorm {E : Type} [Field E] [CMType E]
-    {𝔰 : Shape} {S : Filling E 𝔰} [HasPrimitiveRoot5040 E] [S.IsAdmissible]
+    {𝔰 : Shape} {S : Filling E 𝔰} [HasEnoughRootsOfUnity E 5040] [S.IsAdmissible]
     {Ω : Set S.ResidueGL} {z : ℕ} (hz : z ≠ 0)
     (h_meet : ∀ s ∈ Ω, z ≤ S.meetNorm s) :
     linkSecondMoment {γ : S.G E | S.termDisc γ ≠ 0} Ω ≤
@@ -769,49 +897,18 @@ theorem linkSecondMoment_le_of_le_meetNorm {E : Type} [Field E] [CMType E]
         S.unipotentCovolume ^ 2) := by
   -- The square of the block of one link is bounded by pairs of near representatives in the same
   -- link class.
-  let Link : Type := Submodule E (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E)
-  have h_sub (Λ : Link) : S.termsOfLink Λ ⊆ S.remainingTerms := fun γ ⟨h_disc, _⟩ ↦ .inl h_disc
-  let nearRepsInLink (c c' : S.Classes) (p : Ω × Link) : Set (S.G E) :=
-    S.nearRepresentativesOver (S.termsOfLink p.2) c p.1 c'
-  let sameLinkPairs (c c' : S.Classes) : Set (S.G E × S.G E) :=
-    {q : S.G E × S.G E | S.IsNearPairOverAgreeingBlock c c' q ∧ S.InSameLinkClass q.1 q.2 ∧
-      ∃ s : S.ResidueGL, z ≤ S.meetNorm s ∧ q.1 ∈ S.termsOver c s c'}
-  let size (c c' : S.Classes) (q : S.G E × S.G E) : ℝ≥0∞ :=
-    .ofReal (S.termSize c c' q.1 * S.termSize c c' q.2)
-  have h_mem {c c' : S.Classes} (p : Ω × Link) (q q' : nearRepsInLink c c' p) :
-      (q.val, q'.val) ∈ sameLinkPairs c c' := by
-    obtain ⟨⟨s, hs⟩, Λ⟩ := p
-    obtain ⟨γ, hγ⟩ := q
-    obtain ⟨γ', hγ'⟩ := q'
-    obtain ⟨h_disc : S.termDisc γ ≠ 0, h_link : link γ = Λ⟩ := mem_of_mem_nearRepresentativesOver hγ
-    obtain ⟨h_disc' : S.termDisc γ' ≠ 0, h_link' : link γ' = Λ⟩ :=
-      mem_of_mem_nearRepresentativesOver hγ'
-    have h_pair : S.IsNearPairOverAgreeingBlock c c' (γ, γ') :=
-      isNearPairOverAgreeingBlock_of_mem_nearRepresentativesOver hγ hγ'
-    have h_class : S.InSameLinkClass γ γ' := ⟨h_disc, h_disc', h_link.trans h_link'.symm⟩
-    exact ⟨h_pair, h_class, s, h_meet s hs, mem_termsOver_of_mem_nearRepresentativesOver hγ⟩
-  have h_blocks (c c' : S.Classes) :
-      ∑' (s : Ω) (Λ : Link), ‖S.amplitudeSum .cut (S.termsOfLink Λ) c s c'‖ₑ ^ 2 ≤
-        .ofReal (S.unipotentCovolume ^ 2) * ∑' q : sameLinkPairs c c', size c c' q := by
-    rw [← tsum_prod]
-    apply tsum_le_of_pair_blocks (size c c') (h_mem (c := c) (c' := c'))
-    · rintro ⟨s, Λ⟩ ⟨s', Λ'⟩ q _ hq _ hq' _
-      refine Prod.ext
-        (Subtype.ext (eq_of_mem_termsOver (mem_termsOver_of_mem_nearRepresentativesOver hq)
-        (mem_termsOver_of_mem_nearRepresentativesOver hq'))) ?_
-      exact ((mem_of_mem_nearRepresentativesOver hq).2 : link q = Λ).symm.trans
-        (mem_of_mem_nearRepresentativesOver hq').2
-    · intro p
-      rw [sq]
-      have hs := isStable_termsOfLink (S := S) p.2
-      exact enorm_amplitudeSum_mul_le hs hs (h_sub p.2) (h_sub p.2)
   calc
     _ = ∑ c : S.Classes, ∑ c' : S.Classes,
-        ∑' (s : Ω) (Λ : Link), ‖S.amplitudeSum .cut (S.termsOfLink Λ) c s c'‖ₑ ^ 2 := by
-      simp [linkSecondMoment, termsOfLink, Set.inter_def, Link]
+        ∑' (s : Ω) (Λ : Submodule E (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex → E)),
+          ‖S.amplitudeSum .cut (S.termsOfLink Λ) c s c'‖ₑ ^ 2 := by
+      simp [linkSecondMoment, termsOfLink, Set.inter_def]
     _ ≤ .ofReal (S.unipotentCovolume ^ 2) *
-        ∑ c : S.Classes, ∑ c' : S.Classes, ∑' q : sameLinkPairs c c', size c c' q := by
-      grw [h_blocks]
+        ∑ c : S.Classes, ∑ c' : S.Classes,
+          ∑' q : {q : S.G E × S.G E | S.IsNearPairOverAgreeingBlock c c' q ∧
+            S.InSameLinkClass q.1 q.2 ∧
+            ∃ s : S.ResidueGL, z ≤ S.meetNorm s ∧ q.1 ∈ S.termsOver c s c'},
+            .ofReal (S.termSize c c' q.val.1 * S.termSize c c' q.val.2) := by
+      grw [tsum_enorm_amplitudeSum_termsOfLink_sq_le h_meet]
       simp only [mul_sum, le_refl]
     _ ≤ .ofReal (S.unipotentCovolume ^ 2) *
         .ofReal ((S.b ^ (2 * numInfPlaces E) / z) ^ 𝔰.k * S.mainSecondMoment) := by

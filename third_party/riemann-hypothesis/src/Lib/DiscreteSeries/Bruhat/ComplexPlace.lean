@@ -1,5 +1,7 @@
 module
 
+public import TauCeti.Analysis.Matrix.IndefiniteUnitaryGroup.Bessel.TopFloor.Cartan
+import TauCeti.MeasureTheory.Integral.Dilation
 import TauCeti.MeasureTheory.Measure.Lebesgue.EqHaar
 import Mathlib.Algebra.Order.Archimedean.Real.Hom
 import Mathlib.Analysis.LocallyConvex.AbsConvexOpen
@@ -12,6 +14,7 @@ import Mathlib.Topology.Separation.CompletelyRegular
 import Mathlib.Topology.Sheaves.Presheaf
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
+import TauCeti.Analysis.Matrix.IndefiniteUnitaryGroup.Bessel.TopFloor.Hyperboloid
 public import Lib.DiscreteSeries.Bessel.Basic
 public import Lib.DiscreteSeries.Bruhat.FloorMeasures
 import Lib.Adelic.Adeles.AdditiveCharacter
@@ -35,7 +38,7 @@ is standard and `h(z, z) = -1`. `New.RealPlace.embedH` embeds `U(X₀)` (written
   `ℂ → G₁` (a boost at the top for `c ≠ 0`, a Weyl element otherwise), its density, and the law of
   its inverse.
 * `New.Floors.cartan_decomposition`: the Cartan decomposition `U(X₀) · boost · U(X₀)` of an element
-  of the top floor group whose corner entry `h(z, σ z)` has absolute value above 1.
+  of the top floor group, with the boost determined by the corner entry `h(z, σ z)`.
 * `New.Floors.map_orbitPoint_cellLaw_top`: polar coordinates for the measure of the hyperboloid
   `h(v, v) = -1`.
 
@@ -119,9 +122,12 @@ instance complexPlace : Place ℂ := by
       ← ofReal_norm, abs_of_pos pi_pos, neg_add_eq_sub, integral_const_mul, wave, norm_exp]
     grind
 
+section
+variable (𝔰 : Shape)
+
 /-- For the fixed index k₀ of κ (`𝔰.k₀`), the basis of V_ϱ = X₀ ⊕ ℂz made of the hyperbolic pair
 (1+i)/2·(x_{k₀} ± z) and the orthonormal vectors x_i, i ≠ k₀. -/
-def complexBasis (𝔰 : Shape) : HyperbolicBasis {i // i ≠ 𝔰.k₀} (𝔰.middleGram (1 : ℂ)) 0 :=
+def complexBasis : HyperbolicBasis {i // i ≠ 𝔰.k₀} (𝔰.middleGram (1 : ℂ)) 0 :=
   { basisMatrix :=
       of fun i ↦
         (fun a ↦
@@ -166,48 +172,69 @@ lemma lintegral_eq_polar (k : κ) {g : (κ → ℂ) → ENNReal} (hg : Measurabl
         (f := fun r : ℝ ↦ ∫⁻ h : U 1, g (h.val.val *ᵥ √r • Pi.single k 1)) (by fun_prop)).trans ?_
       exact lintegral_withDensity_eq_lintegral_mul _ (by fun_prop) (by fun_prop)
 
+/-- In the squared radius r = 2t + a, the Jacobian of the dilation cancels the half in
+the radial density. For k > 1 its positive-part extension vanishes off the positive half-line. -/
+lemma lintegral_sphereDensity_affine {k : ℕ} (hk : 1 < k) (a : ℝ) (F : ℝ → ENNReal) :
+    (∫⁻ r : ℝ in Ioi 0, ENNReal.ofReal (sphereDensity k r / 2) * F r) =
+      ∫⁻ t : ℝ, ENNReal.ofReal (sphereDensity k (2 * t + a)⁺) * F (2 * t + a) := by
+  let G (r : ℝ) := ENNReal.ofReal (sphereDensity k r⁺) * F r
+  have scale : ENNReal.ofReal |((2 : ℝ) ^ Module.finrank ℝ ℝ)⁻¹| = 2⁻¹ := by
+    simp [ENNReal.ofReal_inv_of_pos two_pos]
+  have h_affine : (∫⁻ t : ℝ, G (2 * t + a)) = 2⁻¹ * ∫⁻ r : ℝ, G r := by
+    simpa only [preimage_univ, Measure.restrict_univ, scale, smul_eq_mul, add_comm a] using
+      Measure.setLIntegral_comp_add_smul volume G a (r := 2) two_ne_zero (univ : Set ℝ)
+  change _ = ∫⁻ t : ℝ, G (2 * t + a)
+  rw [h_affine, ← lintegral_const_mul' _ _ (by simp), ← lintegral_indicator measurableSet_Ioi]
+  refine lintegral_congr fun r ↦ ?_
+  by_cases hr : 0 < r
+  · rw [indicator_of_mem (mem_Ioi.2 hr)]
+    dsimp only [G]
+    rw [posPart_eq_self.2 hr.le, ENNReal.ofReal_div_of_pos two_pos, ENNReal.ofReal_ofNat,
+      div_eq_mul_inv]
+    ac_rfl
+  · -- For k > 1 the density vanishes at the truncated radius zero.
+    simp [G, hr, posPart_eq_zero.2 (le_of_not_gt hr), sphereDensity,
+      show k - 1 ≠ 0 by omega]
+
 /-- The boost in the plane of k₀ and z with parameter a, for 1 ≤ |a|. With s = √(|a|² - 1) it acts
 on that plane by the matrix with rows (conj a, s) and (-s, -a), and it fixes the other basis
 vectors. -/
-def cellBoost (𝔰 : Shape) (a : ℂ) (ha : 1 ≤ ‖a‖) : 𝔰.G₁ :=
+def cellBoost (a : ℂ) (ha : 1 ≤ ‖a‖) : 𝔰.G₁ :=
   let s : 𝔰.κ → ℂ := √(‖a‖ ^ 2 - 1) • Pi.single 𝔰.k₀ 1
   let boost : Matrix (𝔰.κ ⊕ Unit) (𝔰.κ ⊕ Unit) ℂ :=
     fromBlocks (diagonal (update 1 𝔰.k₀ (conj a))) (replicateCol Unit s) (-replicateRow Unit s)
       (of fun _ _ ↦ -a)
   U.of IsHermitianUnit.isUnit (fromBlocks 1 0 0 (fromBlocks boost 0 0 1)) <| by
-    simp [boost, s, splitGram, middleGram, ← ext_iff, diagonal_apply, update_apply, apply_ite conj,
-      ← ofReal_mul, RCLike.star_def, ha, fromBlocks_conjTranspose, fromBlocks_multiply,
-      Matrix.one_apply, Matrix.mul_apply, Pi.single_apply, conj_mul']
+    simp [boost, s, splitGram, middleGram, ← ext_iff, diagonal_apply, update_apply, ← ofReal_mul,
+      RCLike.star_def, ha, fromBlocks_conjTranspose, fromBlocks_multiply, Matrix.one_apply,
+      Matrix.mul_apply, Pi.single_apply, conj_mul']
     grind [conj_mul']
 
 /-- The boost depends continuously on its parameter. -/
 @[fun_prop]
-lemma continuous_cellBoost (𝔰 : Shape) {X : Type*} [TopologicalSpace X] {a : X → ℂ}
+lemma continuous_cellBoost {X : Type*} [TopologicalSpace X] {a : X → ℂ}
     (ha : Continuous a) (ha_norm : ∀ x : X, 1 ≤ ‖a x‖) :
     Continuous fun x : X ↦ cellBoost 𝔰 (a x) (ha_norm x) := by
   refine continuous_U_iff_matrix.2 ?_
   simp only [cellBoost, U.of, IsUnit.unit_spec]
   fun_prop
 
-/-- For a ≠ 0 the point a / min(1, |a|) lies outside the open unit disc. -/
-lemma one_le_norm_div_min {a : ℂ} (ha : a ≠ 0) : 1 ≤ ‖a / (min 1 ‖a‖ : ℝ)‖ := by
-  have h_pos : 0 < min 1 ‖a‖ := lt_min one_pos (norm_pos_iff.2 ha)
-  simp [abs_of_pos h_pos, one_le_div h_pos]
-
 /-- The chart of the big cell of floor l. On the top floor and for c ≠ 0 it is the boost at
 c / min(1, |c|), which is c if 1 ≤ |c| and c / |c| otherwise. In all other cases it is
 `floorWeyl l c`. -/
-def cellChart (𝔰 : Shape) (l : ℕ) (c : ℂ) : 𝔰.G₁ :=
-  if h : l = 𝔰.ϱ ∧ c ≠ 0 then cellBoost 𝔰 (c / (min 1 ‖c‖ : ℝ)) (one_le_norm_div_min h.2)
+def cellChart (l : ℕ) (c : ℂ) : 𝔰.G₁ :=
+  if h : l = 𝔰.ϱ ∧ c ≠ 0 then
+    cellBoost 𝔰 (c / (min 1 ‖c‖ : ℝ)) (TauCeti.one_le_norm_div_min h.2)
   else floorWeyl l c
 
 /-- The density of floor l at c: |c|^{2(k−1)+4(ϱ−l)} for l < ϱ; otherwise
 2π^k((|c|²−1)⁺)^{k−1}/(k−1)!; k = |κ|. For l ≥ ϱ and |c| ≤ 1 this is 0 if and only if k > 1. -/
-def cellDensity (𝔰 : Shape) (l : ℕ) (c : ℂ) : ENNReal :=
+def cellDensity (l : ℕ) (c : ℂ) : ENNReal :=
   if l < 𝔰.ϱ then
     ‖c‖ₑ ^ (2 * (𝔰.k - 1) + 4 * (𝔰.ϱ - l))
   else
     ENNReal.ofReal (sphereDensity 𝔰.k (‖c‖ ^ 2 - 1)⁺)
+end
 
 variable {𝔰 : Shape}
 
@@ -216,15 +243,21 @@ on ℂ under c ↦ w_l(c)⁻¹ (`New.Floors.cellChart`). -/
 abbrev cellLaw (l : ℕ) : Measure 𝔰.G₁ :=
   (volume.withDensity (cellDensity 𝔰 l)).map fun c ↦ (cellChart 𝔰 l c)⁻¹
 
+section CellBoost
+
+variable {c : ℂ} (hc : 1 ≤ ‖c‖)
+
 /-- On the top floor and for 1 ≤ |c|, the chart is the boost at c. -/
-lemma cellChart_top_of_one_le {c : ℂ} (hc : 1 ≤ ‖c‖) :
+lemma cellChart_top_of_one_le :
     cellChart 𝔰 𝔰.ϱ c = cellBoost 𝔰 c hc := by
   simp [cellChart, norm_pos_iff.1 (one_pos.trans_le hc), min_eq_left hc]
 
 /-- For 1 ≤ |c| the boost at c fixes the basis vectors of the floors below the top, that is, it
 lies in `floorGroup ϱ`. -/
-lemma cellBoost_mem_floorGroup {c : ℂ} (hc : 1 ≤ ‖c‖) : cellBoost 𝔰 c hc ∈ floorGroup 𝔰.ϱ := by
+lemma cellBoost_mem_floorGroup : cellBoost 𝔰 c hc ∈ floorGroup 𝔰.ϱ := by
   simp +contextual [cellBoost, mem_floorGroup, Matrix.one_apply]
+
+end CellBoost
 
 /-- The chart of floor l takes its values in the group of floor l, which fixes the basis vectors
 of the floors below l. -/
@@ -232,7 +265,7 @@ lemma cellChart_mem_floorGroup {l : ℕ} {c : ℂ} : cellChart 𝔰 l c ∈ floo
   unfold cellChart
   split_ifs with h
   · obtain ⟨rfl, hc⟩ := h
-    exact cellBoost_mem_floorGroup (one_le_norm_div_min hc)
+    exact cellBoost_mem_floorGroup (TauCeti.one_le_norm_div_min hc)
   · exact floorWeyl_mem_floorGroup
 
 /-- The embedding of U(X₀) in G₁ takes its values in the group of the top floor, which fixes the
@@ -265,11 +298,14 @@ lemma realFrameGram_cellChart {c : ℂ} (hc : 1 ≤ ‖c‖) :
 
 /-- Cartan decomposition of `U(V_ϱ)`, the isometry group of the form `middleGram 1` (diagonal: 1 on
 X₀, indexed by κ, and −1 at z). Let `σ` fix the basis vectors of the floors below the top
-(`σ ∈ floorGroup ϱ`) and let `c = h(z, σ z)`, the last diagonal entry of `realFrameGram σ`, have
-`|c| > 1`. Then `σ = k w_ϱ(c) k'` for some `k`, `k'` in `U(X₀)`, embedded by `embedH` (identity off
-X₀), where `w_ϱ(c)` is the boost `cellChart 𝔰 ϱ c`. -/
+(`σ ∈ floorGroup ϱ`) and let `c = h(z, σ z)` be the last diagonal entry of `realFrameGram σ`.
+Then `σ = k w_ϱ(c) k'` for some `k`, `k'` in `U(X₀)`, embedded by `embedH` (identity off
+X₀), where `w_ϱ(c)` is the boost `cellChart 𝔰 ϱ c`.
+
+This is a special case of [Knapp, *Lie Groups Beyond an Introduction*
+(Chapter VII, Theorem 7.39 (KAK decomposition), p. 459)][knapp2002]. -/
 lemma cartan_decomposition {c : ℂ} {σ : (𝔰.middleGram (1 : ℂ)).G} (hσ : σ ∈ floorGroup 𝔰.ϱ)
-    (hZ : realFrameGram σ 𝔰.top 𝔰.top = c) (hc : 1 < ‖c‖) :
+    (hZ : realFrameGram σ 𝔰.top 𝔰.top = c) :
     ∃ k k' : U 1, σ = embedH k * cellChart 𝔰 𝔰.ϱ c * embedH k' := by
   -- The column of `σ` at `z` has `h(·,·) = -1` and entry `-c` at `z`, so its part `v` in `X₀` has
   -- `‖v‖² = ‖c‖² - 1`.
@@ -277,23 +313,24 @@ lemma cartan_decomposition {c : ℂ} {σ : (𝔰.middleGram (1 : ℂ)).G} (hσ :
   have h_entry : σ.val.val 𝔰.z 𝔰.z = -c := by
     simp [apply_eq_one_apply_of_mem_floorGroup hσ, ← hZ, middleGram, frameGram, splitGram,
       Matrix.mul_apply]
-  have h_gram : (σ.val.valᴴ * (𝔰.middleGram (1 : ℂ)).splitGram * σ.val.val) 𝔰.z 𝔰.z =
-      (𝔰.middleGram (1 : ℂ)).splitGram 𝔰.z 𝔰.z := congr_fun₂ (mem_unitaryGroupOf_iff.1 σ.2) 𝔰.z 𝔰.z
   have h_col : ∑ i : 𝔰.κ, (‖v i‖ : ℂ) ^ 2 = ‖c‖ ^ 2 - 1 := by
-    simpa [apply_eq_one_apply_of_mem_floorGroup hσ, h_entry, add_neg_eq_iff_eq_add, middleGram,
-      splitGram,
-      Matrix.mul_apply, Matrix.one_apply, conj_mul', neg_add_eq_sub] using h_gram
+    simpa [v, h_entry, dotProduct, conj_mul', sub_eq_iff_eq_add, neg_add_eq_sub] using
+      lastColumn_norm_of_mem_floorGroup hσ
+  have h_col_real : ∑ i : 𝔰.κ, ‖v i‖ ^ 2 = ‖c‖ ^ 2 - 1 := by
+    exact_mod_cast h_col
+  have h_sq : 0 ≤ ‖c‖ ^ 2 - 1 := h_col_real ▸ Finset.sum_nonneg fun _ _ ↦ sq_nonneg _
+  have hc : 1 ≤ ‖c‖ := by nlinarith [norm_nonneg c]
   obtain ⟨u, hu⟩ : ∃ u : U 1, u.val.val *ᵥ (√(‖c‖ ^ 2 - 1) • Pi.single 𝔰.k₀ 1) = v :=
     exists_unitary_mulVec_eq _
-      (by simp [← ofReal_mul, hc, h_col, dotProduct, Pi.single_apply, le_of_lt, conj_mul'])
+      (by simp [← ofReal_mul, h_sq, h_col, dotProduct, Pi.single_apply, conj_mul'])
   -- `embedH u * cellChart 𝔰 ϱ c` and `σ` take `z` to the same vector
   have h_eq : orbitPoint 𝔰.top (embedH u * cellChart 𝔰 𝔰.ϱ c)⁻¹ = orbitPoint 𝔰.top σ⁻¹ := by
-    simpa [cellChart_top_of_one_le hc.le, cellBoost, h_entry,
+    simpa [cellChart_top_of_one_le hc, cellBoost, h_entry,
       apply_eq_one_apply_of_mem_floorGroup hσ, orbitPoint, val_toBesselH_apply_coe,
         fromBlocks_multiply, funext_iff,
       Matrix.mul_apply, Pi.single_apply, mulVec_smul] using hu
   -- both lie in `floorGroup ϱ` and their quotient fixes `z`, so it comes from `U(X₀)`
-  have h_mem := inv_mul_mem_of_orbitPoint_eq
+  have h_mem := inv_mul_mem_of_orbitPoint_eq (b := 𝔰.top)
     (mul_mem (embedH_mem_floorGroup u) cellChart_mem_floorGroup) hσ h_eq
   obtain ⟨k', hk' : (embedH u * cellChart 𝔰 𝔰.ϱ c)⁻¹ * σ = embedH k'⟩ :=
     exists_eq_toBesselH (partialUnitriangularGroup_inf_floorGroup_last.le h_mem) isUnit_one
@@ -323,27 +360,30 @@ lemma lintegral_hyperboloidMeasure (Γ : ℝ) {g : (𝔰.BesselIndex → ℂ) �
     lintegral_const_mul, lintegral_withDensity_eq_lintegral_mul, Pi.mul_apply]
 
 /-- For Γ + |c|² ≥ 0 the point `hyperboloidPoint Γ (c, u)` has h(v, v) = Γ. -/
-lemma star_dotProduct_hyperboloidPoint {Γ : ℝ} {c : ℂ} (hΓ : 0 ≤ Γ + ‖c‖ ^ 2)
-    (u : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :
+lemma star_dotProduct_hyperboloidPoint {Γ : ℝ} {c : ℂ} (hΓ : 0 ≤ Γ + ‖c‖ ^ 2) (u : U 1) :
     star (hyperboloidPoint Γ (c, u)) ⬝ᵥ
       (𝔰.middleGram (1 : ℂ)).splitGram *ᵥ hyperboloidPoint Γ (c, u) = Γ := by
-  -- the column of `u` at `k₀` has norm one
-  have h_col : ∑ i, (‖u.val.val i 𝔰.k₀‖ : ℂ) ^ 2 = 1 := by
-    simpa [Matrix.mul_apply,
-      conj_mul'] using congr_fun₂ (mem_unitaryGroupOf_iff.1 u.property) 𝔰.k₀ 𝔰.k₀
-  -- the part in X₀ has squared norm `Γ + ‖c‖²` and the entry at z contributes `-‖c‖²`
-  suffices ((√(Γ + ‖c‖ ^ 2) ^ 2 : ℝ) : ℂ) + -(‖c‖ : ℂ) ^ 2 = Γ by
-    simpa [apply_ite conj, -map_mul, ← Finset.sum_mul, ← Finset.mul_sum, h_col,
-      abs_of_nonneg (sqrt_nonneg _), dotProduct, mulVec, splitGram, middleGram,
-      Matrix.one_apply, Pi.single_apply, conj_mul', mul_pow, inclMatrix] using this
-  simp [sq_sqrt hΓ]
+  let h : unitaryGroup 𝔰.κ ℂ := ⟨u.val.val, by
+    simpa [mem_unitaryGroup_iff'] using mem_unitaryGroupOf_iff.1 u.property⟩
+  have h_point : TauCeti.hyperboloidPoint 𝔰.ϱ 𝔰.k₀ Γ (c, h) = hyperboloidPoint Γ (c, u) := by
+    funext x; rcases x with a | ((i | j) | a) <;> (try cases j) <;>
+      simp [hyperboloidPoint, inclMatrix, Matrix.one_apply, mulVec, dotProduct, h]
+  simpa [h_point, TauCeti.splitGram_eq_fromBlocks, splitGram, hyperbolicGram, show
+    TauCeti.middleGram 1 = 𝔰.middleGram (1 : ℂ) by ext (i | i) (j | j) <;> simp [middleGram]]
+    using TauCeti.star_hyperboloidPoint_dotProduct_splitGram_mulVec_hyperboloidPoint (ϱ := 𝔰.ϱ)
+      𝔰.k₀ hΓ h
+
+section HyperboloidPolar
+
+variable (hk : 1 < 𝔰.k)
+include hk
 
 /-- Polar coordinates on the slice of X₀ ⊕ ℂz with coordinate c at z, for |κ| > 1: with r the
 squared norm of the part in X₀ and r = 2t + |c|², the integral over x ∈ X₀ of f(h(v, v), v) is,
 where v is (x, c) in the indices `MiddleIndex` of X₀ ⊕ ℂz, put by `inclMatrix` into the coordinates
 `BesselIndex` of the whole space, ∫ S((2t + |c|²)⁺) ∫ f(2t, `hyperboloidPoint (2t) (c, u)`) du dt, S
 being `sphereDensity k`. -/
-lemma lintegral_slice_eq_hyperboloid (hk : 1 < 𝔰.k) (c : ℂ)
+lemma lintegral_slice_eq_hyperboloid (c : ℂ)
     {f : ℂ × (𝔰.BesselIndex → ℂ) → ENNReal} (hf : Measurable f) :
     (∫⁻ x : 𝔰.κ → ℂ,
         let v : 𝔰.BesselIndex → ℂ :=
@@ -364,27 +404,16 @@ lemma lintegral_slice_eq_hyperboloid (hk : 1 < 𝔰.k) (c : ℂ)
         rw [lintegral_eq_polar 𝔰.k₀ (by fun_prop)]
         refine setLIntegral_congr_fun measurableSet_Ioi fun r (hr : 0 < r) ↦ ?_
         simp [F, h_point, star_dotProduct_hyperboloidPoint, hr.le]
-    _ = ∫⁻ r, .ofReal (sphereDensity 𝔰.k r⁺ / 2) * F r := by
-        -- for `k > 1` the density vanishes at `r⁺ = 0`
-        rw [← lintegral_indicator measurableSet_Ioi]
-        refine lintegral_congr fun r ↦ ?_
-        by_cases hr : 0 < r <;> simp [hr, le_of_not_gt, le_of_lt, show 𝔰.k - 1 ≠ 0 by omega]
-    _ = ∫⁻ t, 2 * (.ofReal (sphereDensity 𝔰.k (2 * t + ‖c‖ ^ 2)⁺ / 2) *
-          F (2 * t + ‖c‖ ^ 2)) := by
-        conv_lhs =>
-          rw [← lintegral_add_right_eq_self _ (‖c‖ ^ 2), ← smul_map_volume_mul_left two_ne_zero]
-        rw [lintegral_smul_measure, lintegral_map (by fun_prop) (by fun_prop), smul_eq_mul,
-          ← lintegral_const_mul' _ _ (by simp)]
-        norm_num
-    _ = _ := lintegral_congr fun t ↦ by
-        simp [F, ← mul_assoc, ← ENNReal.ofReal_ofNat, ← ENNReal.ofReal_mul, mul_div_cancel₀]
+    _ = ∫⁻ t : ℝ, .ofReal (sphereDensity 𝔰.k (2 * t + ‖c‖ ^ 2)⁺) * F (2 * t + ‖c‖ ^ 2) :=
+      lintegral_sphereDensity_affine hk _ F
+    _ = _ := by simp [F]
 
 /-- For k = |κ| > 1, let h be standard on X₀ = ℂ^κ with h(z, z) = −1. The measures
 `hyperboloidMeasure (2 Im β)` on the level sets h(v, v) = 2 Im β, β skew, disintegrate the volume of
 V_ϱ = X₀ ⊕ ℂz along h(v, v). The volume is extended by zero to the whole space, and integrating
 f(δ⁻¹β, v) against them and then over β = ri (Lebesgue in r) gives the integral of f(h(v, v), v);
 here δ = i/2, so δ⁻¹β = 2 Im β. -/
-lemma isDisintegration_hyperboloidMeasure (hk : 1 < 𝔰.k) :
+lemma isDisintegration_hyperboloidMeasure :
     complexPlace.IsDisintegration
       (volume.map (inclMatrix ℂ (inr ∘ inl : 𝔰.MiddleIndex → 𝔰.BesselIndex) *ᵥ ·))
       (𝔰.middleGram (1 : ℂ)).splitGram
@@ -413,7 +442,8 @@ lemma isDisintegration_hyperboloidMeasure (hk : 1 < 𝔰.k) :
   -- the skew elements are `t * I`, and `δ⁻¹ (t * I) = 2 t`
   rw [lintegral_slice_eq_hyperboloid hk c hf, complexPlace_skewMeasure,
     lintegral_map (by fun_prop) (by fun_prop)]
-  simp [mul_comm, mul_left_comm, ← mul_assoc I, I_mul_I]
+  simp [show ∀ a : ℝ, -(2 * I * ((a : ℂ) * I)) = 2 * a by
+    intro a; linear_combination -2 * (a : ℂ) * I_sq]
 
 /-- Polar coordinates on the hyperboloid h(v, v) = −1 of V_ϱ = X₀ ⊕ ℂz, where X₀ has an orthonormal
 basis indexed by κ and h(z, z) = −1, assuming `1 < 𝔰.k` (i.e. |κ| > 1). Let c have the law
@@ -421,7 +451,7 @@ basis indexed by κ and h(z, z) = −1, assuming `1 < 𝔰.k` (i.e. |κ| > 1). L
 `embedH`, have the Haar probability law. Then the map σ ↦ σ⁻¹z (`orbitPoint` at the top position)
 carries the law of w_ϱ(c)⁻¹h to `floorQuadricMeasure`, the image of `quadricMeasure` of that
 hyperboloid under the basis `complexBasis 𝔰`. -/
-lemma map_orbitPoint_cellLaw_top (hk : 1 < 𝔰.k) :
+lemma map_orbitPoint_cellLaw_top :
     (cellLaw 𝔰.ϱ ∗ₘ volume.map embedH).map (orbitPoint 𝔰.top) =
     (complexBasis 𝔰).floorQuadricMeasure 𝔰.top := by
   -- By uniqueness of disintegrations the right side is `hyperboloidMeasure (-1)`; the left side
@@ -448,7 +478,7 @@ lemma map_orbitPoint_cellLaw_top (hk : 1 < 𝔰.k) :
     -- `h` times the boost at `-c` takes `z` to `√(‖c‖² - 1) h x + c z`
     have h_point (h : U 1) : orbitPoint 𝔰.top ((cellBoost 𝔰 (-c) hc_neg)⁻¹ * embedH h⁻¹) =
         hyperboloidPoint (-1) (c, h) := by
-      simp [cellBoost, hyperboloidPoint, mul_comm, orbitPoint,
+      simp [cellBoost, hyperboloidPoint, mul_comm _ (√(‖c‖ ^ 2 - 1) : ℂ), orbitPoint,
         val_toBesselH_apply_coe, inclMatrix, neg_add_eq_sub, funext_iff, mulVec, dotProduct,
         Matrix.mul_apply, Pi.single_apply, Matrix.one_apply]
     simp only [cellChart_top_of_one_le hc_neg, h_point]
@@ -457,6 +487,8 @@ lemma map_orbitPoint_cellLaw_top (hk : 1 < 𝔰.k) :
     have h_pos : (‖c‖ ^ 2 - 1)⁺ = 0 :=
       posPart_eq_zero.2 (sub_nonpos.2 (pow_le_one₀ (norm_nonneg c) (not_lt.1 hc)))
     simp [cellDensity, neg_add_eq_sub, h_pos, show 𝔰.k - 1 ≠ 0 by omega]
+
+end HyperboloidPolar
 
 instance : IsProbabilityMeasure (volume.map (embedH (𝔰 := 𝔰))) :=
   (isProbabilityMeasure_map_iff (by fun_prop)).2 inferInstance

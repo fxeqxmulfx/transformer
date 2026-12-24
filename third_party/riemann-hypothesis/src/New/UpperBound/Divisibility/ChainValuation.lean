@@ -50,6 +50,8 @@ Notions from other files:
 
 noncomputable section
 
+open Finset
+
 namespace New.Data
 
 /-!
@@ -62,7 +64,7 @@ that the combination is jointly invariant under the levels.
 
 section StandardData
 
-open Finset Parameters Space
+open Parameters Space
 
 variable {P : Parameters} (D : Data P) {p : ℕ} [Fact p.Prime]
 
@@ -73,7 +75,7 @@ lemma natCast_notMem_and_star_notMem_piNPlaces_of_ne (hp : p ≠ D.N) {w : FinPl
   -- A place of `piNPlaces` contains `N`, and `N` is fixed by conjugation.
   suffices hN : ↑D.N ∉ w.asIdeal from
     ⟨hN, fun h ↦ hN (by simpa using D.isSplitLevel_piNPlaces.natCast_level_mem _ h)⟩
-  exact fun hN ↦ hp ((w.natCast_prime_mem_iff_eq hw).mp hN)
+  exact w.natCast_prime_notMem_of_ne hw hp
 
 /-- Let x be an admissible tuple of translations for q (the `x_j` become integral at the places
 prime to q after multiplication by the image of `New.Data.piMBar`), and S a set of places such that
@@ -138,12 +140,12 @@ lemma exists_supported_translateDatum_eq {q : ℕ} {x : D.Translations}
   -- The set `S` is stable under conjugation, so the two parts compose with no phase.
   have h_orth : star (idem Sᶜ : 𝔸f D.E) * idem S = 0 := by
     ext w
-    by_cases h_mem : w ∈ S <;> simp_all [S, star_idem]
+    by_cases w ∈ S <;> simp_all [S, star_idem]
   -- The two parts of `x j` add up to `x j`, and the integral part fixes the vacuum.
   have h_comp := (D.homX j).finHeisenbergOp_finHeisenbergOp (x := idem S • x j) (y := idem Sᶜ • x j)
     (f := (D.homX j).vacElem)
   rw [finHeisenbergOp_vacElem h_int, star_smul, smul_dotProduct, dotProduct_smul, smul_smul, h_orth,
-    ← add_smul, idem_compl, add_sub_cancel, one_smul] at h_comp
+    idem_smul_add_compl_smul] at h_comp
   have h_datum : (D.homX j).finHeisenbergOp (x j) (D.homX j).vacElem =
       (D.homX j).finHeisenbergOp (idem S • x j) (D.homX j).vacElem := by simpa using h_comp.symm
   ext1
@@ -189,7 +191,7 @@ lemma IsWeakChainDatum.translateDatum_mem_standardData (h_weak : IsWeakChainDatu
     ⟨?_, ?_⟩
   · -- `w` lies above `p`, which is prime to `ϑ.normQ` and to `N`
     rw [Nat.cast_mul, w.isPrime.mul_mem_iff_mem_or_mem, not_or]
-    exact ⟨w.isPrime.notMem_of_isCoprime_of_mem hQ.cast hw,
+    exact ⟨natCast_notMem_of_coprime hQ hw,
       (D.natCast_notMem_and_star_notMem_piNPlaces_of_ne hp hw).1⟩
   -- as `M = piM * star piM`, a chosen `star w` above `p` forces `p ∣ M`
   refine hδ.imp_right fun h ↦ ?_
@@ -205,7 +207,7 @@ end StandardData
 
 section ChainValuation
 
-open Finset Real
+open Real
 
 variable {P : Parameters} {D : Data P}
   {p : ℕ} [Fact p.Prime] [PadicPlace p]
@@ -273,6 +275,8 @@ lemma IsWeakChainDatum.gaugeLe_chain (h_weak : IsWeakChainDatum ϑ Ψ) (hQ : p.C
   exact gaugeLe_chainCombination h_inv (fun x _ ↦ by simpa using h_weak.integral x p hQ ιₚ) d
     h_raise hφ
 
+/-- The image under `ιₚ` of the conjugate `star D.piMBar` has norm at most one:
+`‖ιₚ (star D.piMBar)‖ ≤ 1`. -/
 lemma norm_star_piMBar_le_one : ‖ιₚ (star D.piMBar)‖ ≤ 1 :=
   norm_le_one_of_isIntegral (ιₚ.comp (starRingEnd _)) D.piMBar.prop.algebraMap
 
@@ -284,11 +288,54 @@ end New.Data
 
 section RestrictionGauge
 
-open Matrix Finset Valued WithZero New IsSplitLevel Gf NeZero Fintype
+open Matrix Valued WithZero New IsSplitLevel Gf NeZero Fintype
 
 namespace New.Data
 
 variable {P : Parameters} (D : Data P) {p : ℕ} [Fact p.Prime] [PadicPlace p]
+
+/-- The normalising scalar `∏ τ, Φ τ (star D.piN) ^ (-D.branchExponent τ)` appearing in
+`Data.restrictToY`. -/
+private def restrictToYScalar : ℂ :=
+  ∏ τ : D.Φ, Φ τ (star (D.piN : D.E)) ^ (-D.branchExponent τ)
+
+open scoped Classical in
+/-- For each infinite place `τ` of `E`, the `p`-adic valuation of `D.piN` along
+`weightEmbedding ιₚ τ` equals that of `D.N` if `star (inducedPlace τ) ∈ D.piNPlaces` and that of
+`1` otherwise. -/
+private lemma valuation_comap_piN_eq (τ : D.Φ) :
+    NormedField.valuation.comap (weightEmbedding ιₚ τ) D.piN =
+      NormedField.valuation.comap (weightEmbedding ιₚ τ)
+        (if star (inducedPlace τ) ∈ D.piNPlaces then D.N else 1) := by
+  rw [(isEquiv_placeOfEmb (weightEmbedding ιₚ τ)).eq_iff]
+  split <;> simp_all [inducedPlace, placeOfEmb_comp_star, ← v_algebraMap_eq_valuation,
+    v_algebraMap_eq_intValuation, intValuation_piN, D.isSplitLevel_piNPlaces.v_natCast, piNPlaces]
+
+/-- For every embedding `σ : ℂ →+* ℂ` and infinite place `τ` of `E`,
+`2 * Real.log ‖weightEmbedding σ τ D.piN‖ = Real.log D.N`. -/
+private lemma two_mul_log_norm_weightEmbedding_piN (σ : ℂ →+* ℂ) (τ : D.Φ) :
+    2 * Real.log ‖weightEmbedding σ τ D.piN‖ = Real.log D.N := by
+  have h_pi : (D.piN : D.E) * star (D.piN : D.E) = D.N := by exact_mod_cast D.piN_mul_star
+  have h_mul : ‖weightEmbedding σ τ ((D.piN : D.E) * star (D.piN : D.E))‖ = (D.N : ℝ) := by
+    rw [h_pi, map_natCast, Complex.norm_natCast]
+  -- the embeddings commute with conjugation, so the left side is `‖π‖ ^ 2`
+  have h_sq : ‖weightEmbedding σ τ D.piN‖ ^ 2 = (D.N : ℝ) := by
+    simpa [← sq, -RingHom.coe_comp] using h_mul
+  simpa [Real.log_pow] using congrArg Real.log h_sq
+
+/-- For every embedding `σ : ℂ →+* ℂ`, the logarithm of `‖σ D.restrictToYScalar‖ ^ 2` equals
+`-(∑ τ, D.branchExponent τ) * Real.log D.N`. -/
+private lemma log_norm_sq_restrictToYScalar (σ : ℂ →+* ℂ) :
+    Real.log (‖σ D.restrictToYScalar‖ ^ 2) = -((∑ τ, D.branchExponent τ : ℝ) * Real.log D.N) := by
+  have h_norm_c :
+      ‖σ D.restrictToYScalar‖ = ∏ τ : D.Φ, ‖weightEmbedding σ τ D.piN‖ ^ (-D.branchExponent τ) := by
+    simp [restrictToYScalar, starRingEnd_apply (R := D.E)]
+  rw [h_norm_c, Real.log_pow, Real.log_prod fun τ _ ↦ zpow_ne_zero _ (by simp), mul_sum,
+    sum_mul, ← sum_neg_distrib]
+  refine sum_congr rfl fun τ _ ↦ ?_
+  rw [Real.log_zpow, mul_left_comm, Nat.cast_ofNat, D.two_mul_log_norm_weightEmbedding_piN σ τ,
+    Int.cast_neg, neg_mul]
+
 -- Keeps definitional checks from unfolding the finite sums.
 seal Finset.sum in
 open scoped Classical in
@@ -322,8 +369,8 @@ lemma GaugeLe.restrictToY_of_diag {d : Gf D.E (D.X D.m)}
       GL.blockScalar (fun _ ↦ D.lastIndexEquiv.sumCongr (.refl _))
         (fun τ ↦ ((g * 1)⁻¹.1.map (adeleExtension (weightEmbedding ιₚ τ))).1) (fun τ ↦ s τ) τ := by
     simp [s, ← map_inv, ← ext_iff, borderU, GL.blockScalar, map_inv _ d.val, hd]
-  let a : ℂ := ∏ τ : D.Φ, Φ τ (star (D.piN : D.E)) ^ (-D.branchExponent τ)
-  have h_restrict : (D.restrictToY φ).val g = a • D.branching.map (↑) *ᵥ φ.val (D.borderU g) := rfl
+  have h_restrict : (D.restrictToY φ).val g =
+      D.restrictToYScalar • D.branching.map (↑) *ᵥ φ.val (D.borderU g) := rfl
   have h_intertwine : D.branching.map (↑) *ᵥ weylRep D.columnCount (D.lastEntry D.m) (fun τ ↦
         GeneralLinearGroup.map (adeleExtension (weightEmbedding ιₚ τ)) (D.borderU g * d)⁻¹.val) *ᵥ
         (ιₚ ∘ φ.val (D.borderU g)) =
@@ -334,18 +381,14 @@ lemma GaugeLe.restrictToY_of_diag {d : Gf D.E (D.X D.m)}
       ← mulVec_mulVec]
   -- The scalars: `weightEmbedding ιₚ τ π = ιₚ (Φ τ π̄)` has the absolute value of `N` if
   -- `star (inducedPlace τ)` divides `π`, and is a unit if not.
-  have h_norm (τ : D.Φ) : NormedField.valuation.comap (weightEmbedding ιₚ τ) D.piN =
-      NormedField.valuation.comap (weightEmbedding ιₚ τ)
-        (if star (inducedPlace τ) ∈ D.piNPlaces then D.N else 1) := by
-    rw [(isEquiv_placeOfEmb (weightEmbedding ιₚ τ)).eq_iff]
-    split <;> simp_all [inducedPlace, placeOfEmb_comp_star, ← v_algebraMap_eq_valuation,
-      v_algebraMap_eq_intValuation, intValuation_piN, D.isSplitLevel_piNPlaces.v_natCast, piNPlaces]
-  have h_scalar : ‖ιₚ a‖ = ‖((∏ τ, s τ ^ D.branchExponent τ : ℂ_[p]ˣ) : ℂ_[p])‖ := by
+  have h_scalar : ‖ιₚ D.restrictToYScalar‖ =
+      ‖((∏ τ, s τ ^ D.branchExponent τ : ℂ_[p]ˣ) : ℂ_[p])‖ := by
     have h_prod : ∏ τ, ‖weightEmbedding ιₚ τ (D.piN : D.E)‖ ^ D.branchExponent τ =
         ∏ τ, ‖weightEmbedding ιₚ τ (if star (inducedPlace τ) ∈ D.piNPlaces then (D.N : D.E) else 1)‖
           ^ D.branchExponent τ :=
-      prod_congr rfl fun τ _ ↦ congrArg (· ^ D.branchExponent τ) (congrArg NNReal.toReal (h_norm τ))
-    simpa [a, s, hd, apply_ite, starRingEnd_apply (R := D.E)] using h_prod
+      prod_congr rfl fun τ _ ↦ congrArg (· ^ D.branchExponent τ)
+        (congrArg NNReal.toReal (D.valuation_comap_piN_eq τ))
+    simpa [restrictToYScalar, s, hd, apply_ite, starRingEnd_apply (R := D.E)] using h_prod
   have h_comp : ιₚ ∘ (D.branching.map (↑) *ᵥ φ.val (D.borderU g)) =
       D.branching.map (↑) *ᵥ (ιₚ ∘ φ.val (D.borderU g)) := funext (by simp [mulVec_eq_sum])
   rw [h_restrict, weylGauge_smul, h_intertwine, Units.smul_def, norm_smul, h_scalar, weylGauge,
@@ -369,34 +412,21 @@ lemma weylNormSq_restrictToY_le (σ : ℂ →+* ℂ) (φ : D.FormX D.m) (h : Gf 
     weylNormSq (σ ∘ (D.restrictToY φ).val h) ≤
       Real.exp (D.x ^ 70 - (∑ τ : D.Φ, D.branchExponent τ : ℝ) * Real.log D.N) *
         weylNormSq (σ ∘ φ.val (D.borderU h)) := by
-  -- As `|σ τ π̄|² = N`, the scalar `c` in `restrictToY` has squared modulus `N ^ (-∑ τ, n_τ)`.
+  -- As `|σ τ π̄|² = N`, the scalar in `restrictToY` has squared modulus `N ^ (-∑ τ, n_τ)`.
   -- The matrix `branching` has integer entries, so it commutes with `σ`, and it multiplies
   -- `weylNormSq` by at most `exp (x ^ 70)`.
-  let c : ℂ := ∏ τ : D.Φ, Φ τ (star (D.piN : D.E)) ^ (-D.branchExponent τ)
-  have log_π (τ : D.Φ) : 2 * Real.log ‖weightEmbedding σ τ D.piN‖ = Real.log D.N := by
-    have h_pi : (D.piN : D.E) * star (D.piN : D.E) = D.N := by exact_mod_cast D.piN_mul_star
-    have h_mul : ‖weightEmbedding σ τ ((D.piN : D.E) * star (D.piN : D.E))‖ = (D.N : ℝ) := by
-      rw [h_pi, map_natCast, Complex.norm_natCast]
-    -- the embeddings commute with conjugation, so the left side is `‖π‖ ^ 2`
-    have h_sq : ‖weightEmbedding σ τ D.piN‖ ^ 2 = (D.N : ℝ) := by
-      simpa [← sq, -RingHom.coe_comp] using h_mul
-    simpa [Real.log_pow] using congrArg Real.log h_sq
   have res_eq : weylNormSq (σ ∘ (D.restrictToY φ).val h) =
-      ‖σ c‖ ^ 2 * weylNormSq (D.branching.map (↑) *ᵥ σ ∘ φ.val (D.borderU h)) :=
-    (weylNormSq_comp_smul _ σ c).trans (by simp [Function.comp_def, σ.map_mulVec])
-  have log_c : Real.log (‖σ c‖ ^ 2) = -((∑ τ, D.branchExponent τ : ℝ) * Real.log D.N) := by
-    have h_norm_c : ‖σ c‖ = ∏ τ : D.Φ, ‖weightEmbedding σ τ D.piN‖ ^ (-D.branchExponent τ) := by
-      simp [c, starRingEnd_apply (R := D.E)]
-    rw [h_norm_c, Real.log_pow, Real.log_prod fun τ _ ↦ zpow_ne_zero _ (by simp), mul_sum,
-      sum_mul, ← sum_neg_distrib]
-    refine sum_congr rfl fun τ _ ↦ ?_
-    rw [Real.log_zpow, mul_left_comm, Nat.cast_ofNat, log_π τ, Int.cast_neg, neg_mul]
+      ‖σ D.restrictToYScalar‖ ^ 2 * weylNormSq (D.branching.map (↑) *ᵥ σ ∘ φ.val (D.borderU h)) :=
+    (weylNormSq_comp_smul _ σ D.restrictToYScalar).trans (by simp [Function.comp_def, σ.map_mulVec])
   calc
-    _ = ‖σ c‖ ^ 2 * weylNormSq (D.branching.map (↑) *ᵥ σ ∘ φ.val (D.borderU h)) := res_eq
-    _ ≤ ‖σ c‖ ^ 2 * (Real.exp (D.x ^ 70) * weylNormSq (σ ∘ φ.val (D.borderU h))) := by
+    _ = ‖σ D.restrictToYScalar‖ ^ 2 *
+        weylNormSq (D.branching.map (↑) *ᵥ σ ∘ φ.val (D.borderU h)) := res_eq
+    _ ≤ ‖σ D.restrictToYScalar‖ ^ 2 *
+        (Real.exp (D.x ^ 70) * weylNormSq (σ ∘ φ.val (D.borderU h))) := by
       grw [D.isBranchingMap_branching.weylNormSq_le]
     _ ≤ _ := by
-      grw [← mul_assoc, Real.le_exp_of_log_le log_c.le, ← Real.exp_add, neg_add_eq_sub]
+      grw [← mul_assoc, Real.le_exp_of_log_le (D.log_norm_sq_restrictToYScalar σ).le,
+        ← Real.exp_add, neg_add_eq_sub]
       exact weylNormSq_nonneg _
 
 end New.Data

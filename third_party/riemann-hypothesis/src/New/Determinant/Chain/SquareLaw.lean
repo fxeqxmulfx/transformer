@@ -4,7 +4,6 @@ import Mathlib.Algebra.Ring.IsFormallyReal
 public import Lib.Adelic.Unitary.ComponentsAndBlockSums
 public import Lib.General.Analysis.FiniteFourier
 public import Lib.General.LinearAlgebra.PartnerAlgebra
-import Lib.Cohomology.Etale.Basic
 import New.Determinant.Exchange.MatchingPartners
 
 /-!
@@ -93,21 +92,21 @@ def swapFirstTwo : a ⊕ n ⊕ b ≃ n ⊕ a ⊕ b :=
   (sumAssoc a n b).symm.trans (((sumComm a n).sumCongr (Equiv.refl b)).trans (sumAssoc n a b))
 
 /-- A sum over matrices with rows `N ⊕ n` is a double sum over the two blocks of rows. -/
-lemma sum_eq_sum_fromRows (f : Matrix (N ⊕ n) a R → ℂ) :
+lemma sum_eq_sum_fromRows {M : Type*} [AddCommMonoid M] (f : Matrix (N ⊕ n) a R → M) :
     ∑ w : Matrix (N ⊕ n) a R, f w = ∑ y : Matrix N a R, ∑ z : Matrix n a R, f (fromRows y z) := by
   have h_bij : Bijective fun w : Matrix N a R × Matrix n a R ↦ fromRows w.1 w.2 :=
     ⟨fromRows_inj.uncurry, fun w ↦ ⟨(w.toRows₁, w.toRows₂), w.fromRows_toRows⟩⟩
   exact (h_bij.sum_comp f).symm.trans (sum_prod_type _)
 
 /-- A sum over matrices with columns `N ⊕ n` is a double sum over the two blocks of columns. -/
-lemma sum_eq_sum_fromCols (f : Matrix a (N ⊕ n) R → ℂ) :
+lemma sum_eq_sum_fromCols {M : Type*} [AddCommMonoid M] (f : Matrix a (N ⊕ n) R → M) :
     ∑ w : Matrix a (N ⊕ n) R, f w = ∑ z : Matrix a n R, ∑ y : Matrix a N R, f (fromCols y z) := by
   have h_bij : Bijective fun w : Matrix a N R × Matrix a n R ↦ fromCols w.1 w.2 :=
     ⟨fromCols_inj.uncurry, fun w ↦ ⟨(w.toCols₁, w.toCols₂), w.fromCols_toCols⟩⟩
   exact (h_bij.sum_comp f).symm.trans (sum_prod_type_right _)
 
 /-- A sum over `(N ⊕ n) × (a ⊕ b)` matrices is a fourfold sum over the blocks. -/
-lemma sum_eq_sum_fromBlocks (f : Matrix (N ⊕ n) (a ⊕ b) R → ℂ) :
+lemma sum_eq_sum_fromBlocks {M : Type*} [AddCommMonoid M] (f : Matrix (N ⊕ n) (a ⊕ b) R → M) :
     ∑ w : Matrix (N ⊕ n) (a ⊕ b) R, f w =
       ∑ B : Matrix N b R, ∑ A : Matrix N a R, ∑ D : Matrix n b R, ∑ C : Matrix n a R,
         f (fromBlocks A B C D) := by
@@ -140,8 +139,8 @@ lemma star_nextDatum [DecidableEq R] (p : Matrix n a R → ℂ) :
 
 /-- If `f g = χ (det g) v` for all invertible `g`, the sum of `χ⁻¹ (det u) f u` over all square
 matrices `u` is `v` times the order of the general linear group. -/
-lemma sum_inv_det_mul_eq_card_mul [DecidableEq R] (χ : MulChar R ℂ) {f : Matrix a a R → ℂ} {v : ℂ}
-    (hf : ∀ g : GL a R, f g.val = χ g.val.det * v) :
+lemma sum_inv_det_mul_eq_card_mul [DecidableEq R] {K : Type*} [Field K] (χ : MulChar R K)
+    {f : Matrix a a R → K} {v : K} (hf : ∀ g : GL a R, f g.val = χ g.val.det * v) :
     ∑ u : Matrix a a R, χ⁻¹ u.det * f u = Fintype.card (GL a R) * v := by
   have h_ne (g : GL a R) : χ g.val.det ≠ 0 := ((isUnits_det_units g).map χ).ne_zero
   calc _ = ∑ g : GL a R, χ⁻¹ g.val.det * f g.val := by
@@ -152,14 +151,18 @@ lemma sum_inv_det_mul_eq_card_mul [DecidableEq R] (χ : MulChar R ℂ) {f : Matr
 
 /-! ### Consequences of the square law -/
 
+namespace SquareLaw
+
+variable [DecidableEq R] {χ : MulChar R ℂ} {c : ℂ}
+
 /-- The square law at a point. The hypothesis `hL` says that `L (k x) = χ (det k) L x` and
 `L' (y k) = χ (det k) L' y` for invertible `k`, and that `∑ Ψ L' = c ∑ Φ L` for all matched `Φ`,
 `Ψ`: they vanish off the rows `a` of `γ⁻¹`, resp. the columns `b` of `γ`, for invertible `γ`, and
 there `Φ` is `χ (det γ)` times `Ψ`. Then for an `a × b` matrix `w`, the value of `L'` at `(1; -w)`
 times `#GL b R` is `c` times the value of `L` at `(w 1)` times `#GL a R`; the index set `b ⊕ a` of
 these two block matrices is identified with `n` by `σ`. -/
-lemma SquareLaw.card_mul_apply_fromRows_eq [DecidableEq R] {χ : MulChar R ℂ} {σ : b ⊕ a ≃ n} {c : ℂ}
-    {L : Matrix a n R → ℂ} {L' : Matrix n b R → ℂ} (hL : SquareLaw χ σ c L L') (w : Matrix a b R) :
+lemma card_mul_apply_fromRows_eq {σ : b ⊕ a ≃ n} {L : Matrix a n R → ℂ} {L' : Matrix n b R → ℂ}
+    (hL : SquareLaw χ σ c L L') (w : Matrix a b R) :
     Fintype.card (GL b R) * L' ((fromRows 1 (-w)).submatrix σ.symm id) =
       c * (Fintype.card (GL a R) * L ((fromCols w 1).submatrix id σ.symm)) := by
   -- Apply the law to the matched functions `χ⁻¹(det x₂) δ(x₂⁻¹ x₁)` and `χ⁻¹(det y₁) δ(-y₂ y₁⁻¹)`,
@@ -184,6 +187,26 @@ lemma SquareLaw.card_mul_apply_fromRows_eq [DecidableEq R] {χ : MulChar R ℂ} 
       _ = _ := hL.left_mul g _
   rwa [sum_inv_det_mul_eq_card_mul χ h_rows, sum_inv_det_mul_eq_card_mul χ h_cols] at h_sums
 
+/-- For the split `n ⊕ a ⊕ b` via `swapFirstTwo`: evaluate `L'` on `(-η; 1)`, and evaluate `L` on
+`(1; 0)` and `(η s; 0 1)`. -/
+private lemma card_mul_apply_fromRows_neg_eq
+    {L : Matrix (n ⊕ b) (n ⊕ a ⊕ b) R → ℂ}
+    {L' : Matrix (n ⊕ a ⊕ b) a R → ℂ}
+    (hL : SquareLaw χ (swapFirstTwo : a ⊕ n ⊕ b ≃ n ⊕ a ⊕ b) c L L')
+    (η : Matrix n a R) (s : Matrix n b R) :
+    card (GL a R) * L' (fromRows (-η) (inclMatrix R .inl)) =
+      c * (card (GL (n ⊕ b) R) * L (fromCols (inclMatrix R .inl) (fromBlocks η s 0 1))) := by
+  let w : Matrix (n ⊕ b) a R := fromRows η 0
+  let u : GL (n ⊕ b) R := .mk'' (fromBlocks 1 s 0 1) (by simp)
+  have h_rows : fromRows (-η) (inclMatrix R .inl) =
+      (fromRows 1 (-w)).submatrix (swapFirstTwo (b := b)).symm id := by
+    simp [← ext_iff, w, swapFirstTwo, inclMatrix, Matrix.one_apply]
+  have h_cols : fromCols (inclMatrix R .inl) (fromBlocks η s 0 1) =
+      u.val * (fromCols w 1).submatrix id swapFirstTwo.symm := by
+    simp [← ext_iff, u, w, swapFirstTwo, inclMatrix, Matrix.mul_apply, Matrix.one_apply]
+  have h_det : u.val.det = 1 := by simp [u]
+  rw [h_rows, h_cols, hL.left_mul u, h_det, map_one, one_mul, hL.card_mul_apply_fromRows_eq w]
+
 /-- Split `n ⊕ a ⊕ b` into `a` and `n ⊕ b` (`swapFirstTwo`). Let `L`, `L'` satisfy the square law
 with constant `c`: they transform by `χ ∘ det` on the left, resp. right, and `∑ Ψ L' = c ∑ Φ L`
 whenever `Φ`, `Ψ` vanish off the rows `n ⊕ b` of `γ⁻¹`, resp. the columns `a` of `γ`, for invertible
@@ -191,8 +214,7 @@ whenever `Φ`, `Ψ` vanish off the rows `n ⊕ b` of `γ⁻¹`, resp. the column
 `(1; 0)` of `a` in `a ⊕ b`, and `L` at the inclusion matrix of `n` in `n ⊕ b` placed left of `x`.
 Then `#GL a R` times the sum of `L'` weighted by `p y` is `c` times `#GL (n ⊕ b) R` times the sum of
 `L` weighted by `nextDatum p x`. -/
-lemma SquareLaw.sum_eq_nextDatum [DecidableEq R] {χ : MulChar R ℂ} {c : ℂ}
-    {L : Matrix (n ⊕ b) (n ⊕ a ⊕ b) R → ℂ} {L' : Matrix (n ⊕ a ⊕ b) a R → ℂ}
+lemma sum_eq_nextDatum {L : Matrix (n ⊕ b) (n ⊕ a ⊕ b) R → ℂ} {L' : Matrix (n ⊕ a ⊕ b) a R → ℂ}
     (hL : SquareLaw χ (swapFirstTwo : a ⊕ n ⊕ b ≃ n ⊕ a ⊕ b) c L L') (p : Matrix n a R → ℂ) :
     Fintype.card (GL a R) * ∑ y : Matrix n a R, p y * L' (fromRows y (inclMatrix R Sum.inl)) =
       c * Fintype.card (GL (n ⊕ b) R) *
@@ -201,17 +223,8 @@ lemma SquareLaw.sum_eq_nextDatum [DecidableEq R] {χ : MulChar R ℂ} {c : ℂ}
   -- `(1 s; 0 1)`, and sum over `η` with the weights `p (-η)` and average over `s`.
   have h_shear (η : Matrix n a R) (s : Matrix n b R) :
       card (GL a R) * L' (fromRows (-η) (inclMatrix R .inl)) =
-        c * (card (GL (n ⊕ b) R) * L (fromCols (inclMatrix R .inl) (fromBlocks η s 0 1))) := by
-    let w : Matrix (n ⊕ b) a R := fromRows η 0
-    let u : GL (n ⊕ b) R := .mk'' (fromBlocks 1 s 0 1) (by simp)
-    have h_rows : fromRows (-η) (inclMatrix R .inl) =
-        (fromRows 1 (-w)).submatrix (swapFirstTwo (b := b)).symm id := by
-      simp [← ext_iff, w, swapFirstTwo, inclMatrix, Matrix.one_apply]
-    have h_cols : fromCols (inclMatrix R .inl) (fromBlocks η s 0 1) =
-        u.val * (fromCols w 1).submatrix id swapFirstTwo.symm := by
-      simp [← ext_iff, u, w, swapFirstTwo, inclMatrix, Matrix.mul_apply, Matrix.one_apply]
-    have h_det : u.val.det = 1 := by simp [u]
-    rw [h_rows, h_cols, hL.left_mul u, h_det, map_one, one_mul, hL.card_mul_apply_fromRows_eq w]
+        c * (card (GL (n ⊕ b) R) * L (fromCols (inclMatrix R .inl) (fromBlocks η s 0 1))) :=
+    hL.card_mul_apply_fromRows_neg_eq η s
   rw [← neg_bijective.sum_comp, sum_nextDatum_mul, sum_comm, mul_sum, mul_sum]
   refine sum_congr rfl fun η _ ↦ ?_
   calc _ = ∑ _s : Matrix n b R, p (-η) / card (Matrix n b R) *
@@ -222,6 +235,8 @@ lemma SquareLaw.sum_eq_nextDatum [DecidableEq R] {χ : MulChar R ℂ} {c : ℂ}
         rw [mul_sum]
         exact sum_congr rfl fun s _ ↦ by
           linear_combination p (-η) / card (Matrix n b R) * h_shear η s
+
+end SquareLaw
 
 /-! ### The matched function of a function, and blocks of invertible matrices -/
 
@@ -241,7 +256,7 @@ def matchOf (χ : MulChar R ℂ) (e : b ⊕ a ≃ n) (Ψ : Matrix n b R → ℂ)
 
 variable {χ : MulChar R ℂ} {e : b ⊕ a ≃ n} {Φ Φ' : Matrix a n R → ℂ} {Ψ : Matrix n b R → ℂ}
 
-omit [DecidableEq a] [Fintype R] in
+omit [Fintype a] [DecidableEq a] [Fintype R] in
 /-- If `Ψ` vanishes off the matrices `firstCols e γ` (the columns `b` of an invertible `γ`) and
 satisfies `χ (det h) Ψ (y h) = Ψ y` for invertible `b × b` matrices `h`, then `Φ = matchOf χ e Ψ` is
 matched with `Ψ`: it vanishes off the matrices `invLastRows e γ` (the rows `a` of `γ⁻¹`) and has
@@ -265,7 +280,7 @@ omit [DecidableEq a] [Fintype b] [DecidableEq b] in
 /-- If `Φ` and `Φ'` are both matched with `Ψ` (`AreMatched ⊤ e χ`), then `Φ = Φ'`. Both vanish off
 the matrices `invLastRows e γ` (the rows `a` of `γ⁻¹`), for invertible `γ`. There both take the
 value `χ (det γ) * Ψ (firstCols e γ)`. -/
-lemma _root_.New.AreMatched.unique [DecidableEq R]
+lemma _root_.New.AreMatched.unique
     (hΦ : AreMatched ⊤ e χ Φ Ψ) (hΦ' : AreMatched ⊤ e χ Φ' Ψ) :
     Φ = Φ' := by
   funext x
@@ -294,7 +309,7 @@ lemma _root_.New.AreMatched.translate
     rw [invLastRows_mul, mul_firstCols, h_matched.apply_eq _ (h_mem_top _), h_det, map_mul]
     ring
 
-omit [Fintype N] [DecidableEq a] in
+omit [Fintype R] [Fintype N] [DecidableEq a] in
 /-- Let `k` be invertible. If `firstCols e k` has a left inverse `s` whose columns indexed by an
 injection `f` vanish, then the columns indexed by `f` of `invLastRows e k` form a matrix with a left
 inverse. -/
@@ -311,7 +326,13 @@ lemma hasLeftInv_submatrix_invLastRows (k : GL n R) {s : Matrix b n R}
   simpa [P, Matrix.mul_apply, ← e.sum_comp, h_entry, Matrix.one_apply, hf.eq_iff]
     using ext_iff.2 h_inv (f i) (f j)
 
-omit [DecidableEq a] in
+omit [Fintype R] [Fintype b] [DecidableEq b] [DecidableEq N] [DecidableEq n] in
+/-- Multiply a block row by the two row blocks of `y`. -/
+private lemma fromCols_mul (L : Matrix b N R) (M : Matrix b n R) (y : Matrix (N ⊕ n) b R) :
+    fromCols L M * y = L * y.toRows₁ + M * y.toRows₂ := by
+  simpa using fromCols_mul_fromRows L M y.toRows₁ y.toRows₂
+
+omit [Fintype R] [DecidableEq a] in
 /-- Let `e` split the index set `N ⊕ n` into `b` and `a` and let `k` be invertible. Consider the
 columns `b` of `k` (`firstCols e k`) and the rows `a` of `k⁻¹` (`invLastRows e k`). If the rows `N`
 of the former have a left inverse, so have the columns `n` of the latter, and likewise with `N` and
@@ -319,21 +340,15 @@ of the former have a left inverse, so have the columns `n` of the latter, and li
 lemma hasLeftInv_toCols_of_hasLeftInv_toRows (e : b ⊕ a ≃ N ⊕ n) (k : GL (N ⊕ n) R) :
     (HasLeftInv (firstCols e k).toRows₁ → HasLeftInv (invLastRows e k).toCols₂) ∧
     (HasLeftInv (firstCols e k).toRows₂ → HasLeftInv (invLastRows e k).toCols₁) := by
-  -- Extend the given left inverse `L` by zero to a left inverse `s` of `firstCols e k`. Stacking
-  -- `s` on `invLastRows e k` gives an invertible matrix with a zero block in the rows `s`, so the
-  -- columns of `invLastRows e k` under this block have a left inverse
-  -- (`hasLeftInv_submatrix_invLastRows`).
+  -- Extend the left inverse by zero. Then `hasLeftInv_submatrix_invLastRows` gives a left
+  -- inverse for the columns of `invLastRows e k` indexed by the zero block.
   refine ⟨fun ⟨L, hL⟩ ↦ ?_, fun ⟨L, hL⟩ ↦ ?_⟩
-  · have h_ext : fromCols L (0 : Matrix b n R) * firstCols e k = 1 := by
-      rw [← fromRows_toRows (firstCols e k), fromCols_mul_fromRows, Matrix.zero_mul, add_zero, hL]
-    have h_zero : (fromCols L (0 : Matrix b n R)).submatrix id Sum.inr = 0 := toCols₂_fromCols L 0
-    exact hasLeftInv_submatrix_invLastRows k h_ext Sum.inr_injective h_zero
-  · have h_ext : fromCols (0 : Matrix b N R) L * firstCols e k = 1 := by
-      rw [← fromRows_toRows (firstCols e k), fromCols_mul_fromRows, Matrix.zero_mul, zero_add, hL]
-    have h_zero : (fromCols (0 : Matrix b N R) L).submatrix id Sum.inl = 0 := toCols₁_fromCols 0 L
-    exact hasLeftInv_submatrix_invLastRows k h_ext Sum.inl_injective h_zero
+  · refine hasLeftInv_submatrix_invLastRows k ?_ Sum.inr_injective (toCols₂_fromCols L 0)
+    simp [fromCols_mul, hL]
+  · refine hasLeftInv_submatrix_invLastRows k ?_ Sum.inl_injective (toCols₁_fromCols 0 L)
+    simp [fromCols_mul, hL]
 
-omit [Fintype R] [DecidableEq a] in
+omit [Fintype R] [Fintype a] [Fintype b] [DecidableEq a] in
 /-- Let any two elements `r`, `s` of `R` be multiples of `(1 - ε) r + ε s` for some idempotent `ε`
 (the hypothesis `hR`), and let `e` split the index set `N ⊕ n` into `b` and `a`. If the rows `N` or
 the rows `n` of an `(N ⊕ n) × b` matrix `y` have a left inverse, then `y` is the block
@@ -343,8 +358,8 @@ lemma exists_eq_firstCols (hR : IsValuationPair (⊤ : Subring R)) (e : b ⊕ a 
     ∃ γ : GL (N ⊕ n) R, y = firstCols e γ := by
   obtain ⟨M, hM⟩ : HasLeftInv y := by
     obtain ⟨M, hM⟩ | ⟨M, hM⟩ := h_leftInv
-    · exact ⟨fromCols M 0, by simpa [← ext_iff, Matrix.mul_apply] using hM⟩
-    · exact ⟨fromCols 0 M, by simpa [← ext_iff, Matrix.mul_apply] using hM⟩
+    · exact ⟨fromCols M 0, by simp [fromCols_mul, hM]⟩
+    · exact ⟨fromCols 0 M, by simp [fromCols_mul, hM]⟩
   have h_prim : IsPrimitiveMatrix ⊤ y := ⟨fun _ _ ↦ trivial, M, fun _ _ ↦ trivial, hM⟩
   simpa [mem_intGL] using (hR.exists_firstCols_iff e).2 h_prim
 
@@ -396,6 +411,48 @@ lemma matrixFourier_nextDatum_fromBlocks {R a b n : Type} [CommRing R] [Fintype 
         exact sum_congr rfl fun s _ ↦ sum_congr rfl fun η _ ↦ by ring
     _ = _ := by simp [h_neg, sum_addChar_trace_mul hψ, ite_div]
 
+/-- The value of `L` at the block matrix `(ι | (η, s; 0, d))` with corner block `d : Matrix T T R`.
+-/
+private abbrev cornerBlockVal {R N M T : Type} [CommRing R] [DecidableEq N] [DecidableEq T]
+    (L : Matrix (N ⊕ T) (N ⊕ M ⊕ T) R → ℂ) (η : Matrix N M R) (s : Matrix N T R)
+    (d : Matrix T T R) : ℂ :=
+  L (fromCols (inclMatrix R .inl) (fromBlocks η s 0 d))
+
+/-- If `L` transforms by `χ ∘ det` on the left, then left-multiplying the corner block `d` by
+`g : GL T R` multiplies `cornerBlockVal L η s d` by `χ (det g)`. -/
+private lemma cornerBlockVal_mul_left {R N M T : Type} [CommRing R]
+    [Fintype N] [DecidableEq N] [Fintype T] [DecidableEq T] {χ : MulChar R ℂ}
+    {L : Matrix (N ⊕ T) (N ⊕ M ⊕ T) R → ℂ}
+    (h_left : ∀ (k : GL (N ⊕ T) R) (x : Matrix (N ⊕ T) (N ⊕ M ⊕ T) R),
+      L (k.val * x) = χ k.val.det * L x)
+    (η : Matrix N M R) (s : Matrix N T R) (g : GL T R) (d : Matrix T T R) :
+    cornerBlockVal L η s (g.val * d) = χ g.val.det * cornerBlockVal L η s d := by
+  let u : GL (N ⊕ T) R := blockGL (1, g)
+  have h_mul : fromCols (inclMatrix R .inl) (fromBlocks η s 0 (g.val * d)) =
+      u.val * fromCols (inclMatrix R .inl) (fromBlocks η s 0 d) := by
+    simp [u, inclMatrix_inl, fromBlocks_mul_fromRows, fromBlocks_multiply]
+  have h_det : u.val.det = g.val.det := by simp [u]
+  simp only [cornerBlockVal, h_mul, h_left u, h_det]
+
+/-- If `L` transforms by `χ ∘ det` on the left and `G` is the Gauss-sum factor of `matrixFourier ψ`
+on `χ ∘ det`-equivariant functions on `Matrix T T R`, then summing
+`cornerBlockVal L η s d * ψ (tr d)` over `d` yields `G * cornerBlockVal L η s 1`. -/
+private lemma sum_cornerBlockVal_mul_trace {R N M T : Type} [CommRing R] [Fintype R]
+    [Fintype N] [DecidableEq N] [Fintype T] [DecidableEq T]
+    {χ : MulChar R ℂ} {ψ : AddChar R ℂ} {G : ℂ}
+    (h_fourier : ∀ S : Matrix T T R → ℂ,
+      (∀ (g : GL T R) (d : Matrix T T R), S (g.val * d) = χ g.val.det * S d) →
+      ∀ y : Matrix T T R, matrixFourier ψ S y = G * χ⁻¹ y.det * S 1)
+    {L : Matrix (N ⊕ T) (N ⊕ M ⊕ T) R → ℂ}
+    (h_left : ∀ (k : GL (N ⊕ T) R) (x : Matrix (N ⊕ T) (N ⊕ M ⊕ T) R),
+      L (k.val * x) = χ k.val.det * L x)
+    (η : Matrix N M R) (s : Matrix N T R) :
+    ∑ d : Matrix T T R, cornerBlockVal L η s d * ψ d.trace = G * cornerBlockVal L η s 1 := by
+  -- The corner-block function transforms by `χ ∘ det` on the left, so its Fourier transform at `1`
+  -- is `G` times its value at `d = 1`.
+  simpa [matrixFourier] using
+    h_fourier (cornerBlockVal L η s) (cornerBlockVal_mul_left h_left η s) 1
+
 /-- Let the additive character `ψ` and the multiplicative character `χ` of the finite ring `R` be
 primitive. There is `γ`, with `‖γ‖² = #R ^ (#T (#T + 2 #N))`, such that the following holds for all
 `p` and all `L` that transform by `χ ∘ det` on the left. Let `ι = inclMatrix R Sum.inl`, the
@@ -427,24 +484,14 @@ lemma exists_sum_matrixFourier_nextDatum_eq {R : Type} [CommRing R] [Fintype R] 
     rw [norm_mul, mul_pow, h_norm, h_card, Complex.norm_natCast, Nat.cast_pow]
     ring
   set q : Matrix N M R → ℂ := matrixFourier ψ (star p) with hq
-  let K (η : Matrix N M R) (s : Matrix N T R) (d : Matrix T T R) : ℂ :=
-    L (fromCols (inclMatrix R .inl) (fromBlocks η s 0 d))
-  -- Replacing the corner block `d` by `g d` multiplies `K η s d` by `χ (det g)`, so the Fourier
-  -- transform of `K η s`, taken at `1`, is `G` times the value at `d = 1`.
-  have h_corner (η : Matrix N M R) (s : Matrix N T R) : ∑ d, K η s d * ψ d.trace = G * K η s 1 := by
-    have hK (g : GL T R) (d : Matrix T T R) : K η s (g.val * d) = χ g.val.det * K η s d := by
-      let u : GL (N ⊕ T) R := blockGL (1, g)
-      have h_mul : fromCols (inclMatrix R .inl) (fromBlocks η s 0 (g.val * d)) =
-          u.val * fromCols (inclMatrix R .inl) (fromBlocks η s 0 d) := by
-        simp [u, inclMatrix_inl, fromBlocks_mul_fromRows, fromBlocks_multiply]
-      have h_det : u.val.det = g.val.det := by simp [u]
-      simp only [K, h_mul, h_left u, h_det]
-    simpa [matrixFourier] using h_fourier (K η s) hK 1
-  calc _ = ∑ s : Matrix N T R, ∑ η : Matrix N M R, q (-η) * ∑ d, K η s d * ψ d.trace := by
+  calc _ = ∑ s : Matrix N T R, ∑ η : Matrix N M R,
+            q (-η) * ∑ d, cornerBlockVal L η s d * ψ d.trace := by
         rw [star_nextDatum, sum_eq_sum_fromBlocks]
-        simp [matrixFourier_nextDatum_fromBlocks hψ, ← hq, K, mul_sum, mul_assoc, mul_comm (L _)]
-    _ = G * card (Matrix N T R) * ∑ s, ∑ η, q (-η) / card (Matrix N T R) * K η s 1 := by
-        simp only [h_corner, mul_sum]
+        simp [matrixFourier_nextDatum_fromBlocks hψ, ← hq, cornerBlockVal, mul_sum, mul_assoc,
+          mul_comm (L _)]
+    _ = G * card (Matrix N T R) *
+          ∑ s, ∑ η, q (-η) / card (Matrix N T R) * cornerBlockVal L η s 1 := by
+        simp only [sum_cornerBlockVal_mul_trace h_fourier h_left, mul_sum]
         exact sum_congr rfl fun s _ ↦ sum_congr rfl fun η _ ↦ by field [Fintype.card_ne_zero]
     _ = _ := by rw [sum_nextDatum_mul]
 

@@ -1,10 +1,6 @@
 module
 
-import Mathlib.Algebra.Order.Star.Int
-import Mathlib.Analysis.Matrix.Order
-import Mathlib.Data.Rat.Cast.OfScientific
 import Mathlib.MeasureTheory.SpecificCodomains.WithLp
-import Mathlib.Tactic.Monotonicity.Lemmas
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
 public import New.UpperBound.Objects.Rows
@@ -73,28 +69,74 @@ The Bessel function at each real place is built at a stationary point given by
 section BesselSystemExists
 
 open MeasureTheory Matrix Finset Fintype Filling RealPlace DiscreteSeries Norms.L2Operator CStarRing
-  MatrixOrder ConjAct
+  MatrixOrder ConjAct ComplexOrder
 
 variable {P : Parameters} (D : Data P)
 
-lemma card_X₀ : Fintype.card (D.X 0) = D.k := by grind [card_X, n]
+/-- Existence of an orthonormal frame with the signs of `Y₀`. -/
+lemma nonempty_unitarySignFrameY : Nonempty (UnitarySignFrame D.shape (D.signsY 0 ·)) := by
+  -- For a string of length `2 ϱ + 1`, `exists_conjTranspose_mul_gradedGram_mul_eq_signMatrix` asks
+  -- for `ϱ + 1` minus signs.
+  obtain ⟨p, hp_form, hp_unitary⟩ := Seesaw.exists_conjTranspose_mul_gradedGram_mul_eq_signMatrix
+    D.shape.besselIndexEquiv (.id ℂ)
+    one_pos ((D.negCount_gridSigns false 0 0).trans (by grind))
+  exact ⟨{ matrix := (.mkOfMulEqOne _ _ (hp_unitary rfl))⁻¹
+           gram_eq := by
+             -- The two Gram matrices agree entry by entry.
+             convert! hp_form
+             simp [← ext_iff, gradedGram, Shape.besselIndexEquiv, splitGram, middleGram,
+               Fin.rev, Matrix.one_apply]
+             lia
+           mem_unitary := ⟨hp_unitary rfl, Units.inv_mul _⟩ }⟩
 
 /-- An orthonormal frame with the signs of `Y₀`. -/
 noncomputable instance unitarySignFrameY : UnitarySignFrame D.shape (D.signsY 0 ·) :=
-  Nonempty.some <|
-  -- For a string of length `2 ϱ + 1`, `exists_conjTranspose_mul_gradedGram_mul_eq_signMatrix` asks
-  -- for `ϱ + 1` minus signs.
-  have ⟨p, hp_form, hp_unitary⟩ := Seesaw.exists_conjTranspose_mul_gradedGram_mul_eq_signMatrix
-    D.shape.besselIndexEquiv (.id ℂ)
-    one_pos ((D.negCount_gridSigns false 0 0).trans (by grind))
-  ⟨{ matrix := (.mkOfMulEqOne _ _ (hp_unitary rfl))⁻¹
-     gram_eq := by
-       -- The two Gram matrices agree entry by entry.
-       convert! hp_form
-       simp [← ext_iff, gradedGram, Shape.besselIndexEquiv, splitGram, middleGram, Fin.rev,
-         Matrix.one_apply]
-       lia
-     mem_unitary := ⟨hp_unitary rfl, Units.inv_mul _⟩ }⟩
+  D.nonempty_unitarySignFrameY.some
+
+/-- Conjugating the Schur matrices of weight `w` by a unit `B` with `weylGramOver = star B * B`
+yields a unitary representation of `U(1)` on `WeylIndex 𝔰.κ w`. -/
+private noncomputable def unitarySchurRep {𝔰 : Shape} {w : Unit → ℕ → ℕ}
+    (B : (Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ)ˣ)
+    (h_gram : weylGramOver = star B.val * B.val) :
+    U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup (WeylIndex 𝔰.κ w) ℂ :=
+  .mk' (fun g ↦ ⟨B.val * schur w (fun _ : Unit ↦ g.val.val) * B.val⁻¹, by
+    -- The Schur matrix of a unitary `g` keeps the Gram form.
+    have h_form : (schur w fun _ : Unit ↦ g.val.val)ᴴ *
+        (weylGramOver * schur w fun _ : Unit ↦ g.val.val) = weylGramOver (R := ℂ) := by
+      simpa [← U.inv_val_eq_conjTranspose] using GL.schur_conjTranspose_weylGram_schur .refl
+        (κ := w) (fun _ : Unit ↦ g.val.val) (fun _ : Unit ↦ g.val.val)
+    rw [mem_unitaryGroup_iff']
+    simpa [h_gram, star_eq_conjTranspose, conjTranspose_nonsing_inv, mul_assoc] using
+      congrArg (fun A ↦ B.valᴴ⁻¹ * A * B.val⁻¹) h_form⟩)
+    (fun g₁ g₂ ↦ by
+      ext
+      simp [schur_mul_left, mul_assoc])
+
+/-- For a Harish-Chandra parameter `u` of weight `w` and `B` with `weylGramOver = star B * B`, the
+diagonal matrix coefficient of `unitarySchurRep B h_gram` at `B *ᵥ highestVector w u` equals
+`(u ()).dsCoeff`. -/
+private lemma inner_besselValueRep_unitarySchurRep_eq_dsCoeff {𝔰 : Shape} {w : Unit → ℕ → ℕ}
+    {u : Unit → HCParam (n := 𝔰.κ) 1} (hu : IsHCParam w 0 u)
+    {B : (Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ)ˣ}
+    (h_gram : weylGramOver = star B.val * B.val) (k : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :
+    inner ℂ (.toLp 2 (B.val *ᵥ highestVector w u))
+        ((besselValueRep (unitarySchurRep B h_gram) k).val (.toLp 2 (B.val *ᵥ highestVector w u))) =
+      (u ()).dsCoeff k := by
+  -- The coefficient at `B x`, with `x` the highest vector, is that of `x` for the Gram form: a
+  -- product of principal minors of `k` in the decreasing order `p` of `u ()`, as is `dsCoeff` on
+  -- this group.
+  obtain ⟨p, hp⟩ := exists_equiv_decreasingPosition (hu ()).1
+  set x : WeylIndex 𝔰.κ w → ℂ := highestVector w u with hx
+  calc _ = star (B.val *ᵥ x) ⬝ᵥ
+        (B.val * schur w (fun _ : Unit ↦ k.val.val) * B.val⁻¹) *ᵥ B.val *ᵥ x :=
+        dotProduct_comm _ _
+    _ = x ⬝ᵥ weylGramOver *ᵥ (schur w fun _ : Unit ↦ k.val.val) *ᵥ x := by
+        simp [hx, h_gram, star_mulVec, star_highestVector, dotProduct_mulVec, mul_assoc,
+          star_eq_conjTranspose]
+    _ = (u ()).dsCoeff k := by
+        simpa [hx, weylRep, hp, highestVector, funext (hu.lowestKType_eq _),
+          dsCoeff_of_mem_maxCompactU (hu.hasGap () 0) (k := ⟨k, _⟩) k.prop] using!
+          weylRep_coeff_eq_prod_weightMinors (κ := w) (e := 0) (fun _ : Unit ↦ p) _
 
 /-- The Schur matrices of weight `w`, written in an orthonormal basis for their Gram form, give a
 continuous unitary representation of U(n), with n = `𝔰.κ`, which is conjugate to the transposed
@@ -120,51 +162,23 @@ lemma exists_unitary_schur_rep {𝔰 : Shape} {w : Unit → ℕ → ℕ} {u : Un
   obtain ⟨_, ⟨B, rfl⟩, h_gram⟩ : ∃ b : Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ,
       IsUnit b ∧ weylGramOver = star b * b :=
     CStarAlgebra.isStrictlyPositive_iff_eq_star_mul_self.mp weylGramOver_posDef.isStrictlyPositive
-  let φ :=
-    MulSemiringAction.toAlgEquiv ℂ (Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ) (toConjAct B)
-  have hφ (A : Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ) : φ A = B.val * A * B.val⁻¹ := by
-    simp [φ, units_smul_def]
-  have h_unitary (g : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :
-      φ (schur w fun _ : Unit ↦ g.val.val) ∈ unitaryGroup (WeylIndex 𝔰.κ w) ℂ := by
-    -- The Schur matrix of a unitary `g` keeps the Gram form.
-    have h_form : (schur w fun _ : Unit ↦ g.val.val)ᴴ *
-        (weylGramOver * schur w fun _ : Unit ↦ g.val.val) = weylGramOver (R := ℂ) := by
-      simpa [← U.inv_val_eq_conjTranspose] using GL.schur_conjTranspose_weylGram_schur .refl
-        (κ := w) (fun _ : Unit ↦ g.val.val) (fun _ : Unit ↦ g.val.val)
-    rw [mem_unitaryGroup_iff', hφ]
-    simpa [h_gram, star_eq_conjTranspose, conjTranspose_nonsing_inv, mul_assoc] using
-      congrArg (fun A ↦ B.valᴴ⁻¹ * A * B.val⁻¹) h_form
-  let rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup (WeylIndex 𝔰.κ w) ℂ :=
-    .mk' (fun g ↦ ⟨φ (schur w fun _ : Unit ↦ g.val.val), h_unitary g⟩) (by simp [schur_mul_left])
-  refine ⟨rep, ⟨star B, fun g ↦ ?_⟩, fun M hM ↦ ?_, ?_,
-    .toLp 2 (B.val *ᵥ highestVector w u), fun k ↦ ?_⟩
+  refine ⟨unitarySchurRep B h_gram, ⟨star B, fun g ↦ ?_⟩, fun M hM ↦ ?_, ?_,
+    .toLp 2 (B.val *ᵥ highestVector w u), inner_besselValueRep_unitarySchurRep_eq_dsCoeff hu h_gram⟩
   · -- `star B = weylGramOver * B⁻¹`, so this is adjointness for the Gram form.
     have h_adjoint : (weylGramOver * schur w fun _ : Unit ↦ g.val.val) =
         (schur w fun _ : Unit ↦ g.val.valᵀ)ᵀ * weylGramOver := weylGramOver_mul_schur (R := ℂ) _
     rw [h_gram] at h_adjoint
-    simp [rep, hφ, ← mul_assoc, h_adjoint]
+    simp [unitarySchurRep, ← mul_assoc, h_adjoint]
   · -- Schur's lemma for `φ.symm M`.
+    let φ :=
+      MulSemiringAction.toAlgEquiv ℂ (Matrix (WeylIndex 𝔰.κ w) (WeylIndex 𝔰.κ w) ℂ) (toConjAct B)
     obtain ⟨c, hc⟩ : φ.symm M ∈ Set.range (scalar (WeylIndex 𝔰.κ w)) :=
       mem_range_scalar_of_commute_schur fun g hg ↦ by
-        simpa [rep] using! (hM (U.of isUnit_one (g ()) (by simp [hg]))).map φ.symm
+        simpa [φ, unitarySchurRep, units_smul_def, mul_assoc] using!
+          (hM (U.of isUnit_one (g ()) (by simp [hg]))).map φ.symm
     exact ⟨c, (φ.commutes c).symm.trans (φ.eq_symm_apply.mp hc)⟩
-  · refine Continuous.subtype_mk ?_ h_unitary
-    simp only [hφ]
+  · refine Continuous.subtype_mk ?_ _
     fun_prop
-  · -- The coefficient at `B x`, with `x` the highest vector, is that of `x` for the Gram form: a
-    -- product of principal minors of `k` in the decreasing order `p` of `u ()`, as is `dsCoeff` on
-    -- this group.
-    obtain ⟨p, hp⟩ := exists_equiv_decreasingPosition (hu ()).1
-    set x : WeylIndex 𝔰.κ w → ℂ := highestVector w u with hx
-    calc _ = star (B.val *ᵥ x) ⬝ᵥ φ (schur w fun _ : Unit ↦ k.val.val) *ᵥ B.val *ᵥ x :=
-          dotProduct_comm _ _
-      _ = x ⬝ᵥ weylGramOver *ᵥ (schur w fun _ : Unit ↦ k.val.val) *ᵥ x := by
-          simp [hx, hφ, h_gram, star_mulVec, star_highestVector, dotProduct_mulVec, mul_assoc,
-            star_eq_conjTranspose]
-      _ = (u ()).dsCoeff k := by
-          simpa [hx, weylRep, hp, highestVector, funext (hu.lowestKType_eq _),
-            dsCoeff_of_mem_maxCompactU (hu.hasGap () 0) (k := ⟨k, _⟩) k.prop] using!
-            weylRep_coeff_eq_prod_weightMinors (κ := w) (e := 0) (fun _ : Unit ↦ p) _
 
 /-- If the parameter `D.paramW v` of the discrete series at the place `v` has entries of size at
 most `3 a`, then Weyl's dimension polynomial at it is at most `b ^ (2 r ^ 2)`, where `a` and `b` are
@@ -253,7 +267,7 @@ lemma exists_lowestKType_eq_ite (v : D.Φ) {u : Unit → D.shape.κ → ℤ}
       ∀ j : D.shape.κ, |u () j| ≤ ↑(3 * D.a) := by
   have h_card : card D.shape.κ = D.k := D.card_X₀
   -- The index `i` is the one at which `u` is largest.
-  obtain ⟨i, hi⟩ := hu.exists_decreasingPosition_eq () card_pos
+  obtain ⟨i, _⟩ := hu.exists_decreasingPosition_eq () card_pos
   have hk : D.k ≤ D.a := D.nat_le_of_hasLogBound
   -- Of the heights above `p` and below `k`, only height 1 has columns; so the sum vanishes
   -- unless `p = 0`.
@@ -323,7 +337,7 @@ lemma rank_sq_mul_log_le :
 Bessel function `F` is fixed by convolution with `deg * c_l`, then each coordinate of `F` is fixed
 by right convolution with the kernel `l.dsKernel`, carried over from `USign ε` by the frame. -/
 lemma _root_.New.IsBesselFunction.integral_dsKernel_mul_eq_of_convolve_eq {𝔰 : Shape}
-    {ε : 𝔰.BesselIndex → ℤˣ} [SignFrame 𝔰.J₁ ε] [IsHermitianInvolution 𝔰.J₁] {I : Type}
+    {ε : 𝔰.BesselIndex → ℤˣ} [SignFrame 𝔰.J₁ ε] {I : Type}
     [Fintype I] [DecidableEq I] {rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ}
     {F : 𝔰.G₁ → EuclideanSpace ℂ I} (hF : IsBesselFunction rep F) {l : HCParam ε} {A : ℕ}
     (h_gap : l.HasLargeGap A)
@@ -342,6 +356,81 @@ lemma _root_.New.IsBesselFunction.integral_dsKernel_mul_eq_of_convolve_eq {𝔰 
         (eval_integral_piLp (hF.integrable_smul h_ker.integrable.comp_inv y).eval_piLp j).symm
     _ = F y j := by rw [hF_fix]
 
+private local instance : IsHermitianInvolution D.shape.J₁ := isHermitianInvolution_J₁
+private noncomputable local instance : SignFrame D.shape.J₁ (D.signsY 0 ·) :=
+  D.unitarySignFrameY.toSignFrame
+
+/-- Stationary point on `D.shape.G₁` for the Bessel average at an infinite place `v`. Given the
+parameter `l = toHCParam (D.signsY 0 ·) (D.paramW v)` with large gap, a Harish-Chandra parameter
+`u` for the column count at `v`, and a continuous unitary representation `rep` of `U(X₀)` with a
+vector `e` whose diagonal matrix coefficient is `(u ()).dsCoeff`, there is a point `x` of length at
+most `b ^ (5 n)` whose unit-ball volume is bounded by `b ^ (3 * 20 (r + k) ^ 2)` times the formal
+degree of `l` and the squared `L²` norm of `besselAverage l rep x e`. -/
+private lemma exists_stationary_besselBallVolume_le (v : D.Φ) {l : HCParam (D.signsY 0 ·)}
+    (hl : l = toHCParam _ (D.paramW v)) (h_gap : l.HasLargeGap (D.r ^ 7)) {I : Type} [Fintype I]
+    [DecidableEq I] {u : Unit → HCParam (n := D.shape.κ) 1}
+    (hu : IsHCParam (fun _ : Unit ↦ D.columnCount v) 0 u)
+    {rep : U (1 : Matrix D.shape.κ D.shape.κ ℂ) →* unitaryGroup I ℂ} (h_cont : Continuous rep)
+    {e : EuclideanSpace ℂ I}
+    (h_coef : ∀ k : U 1, inner ℂ e ((besselValueRep rep k).val e) = (u ()).dsCoeff k) :
+    ∃ x : D.shape.G₁, besselLength x ≤ D.b ^ (5 * D.shape.n) ∧
+      besselBallVolume (ε := (D.signsY 0 ·)) x ≤
+        .ofReal (D.b ^ (3 * (20 * (D.shape.r + D.shape.k) ^ 2))) * (.ofReal l.formalDegree *
+          ∫⁻ y : D.shape.G₁, ‖besselAverage l rep x e y‖ₑ ^ 2 ∂besselQuotMeasure) := by
+  subst hl
+  obtain ⟨i, h_weight, h_abs_u⟩ := D.exists_lowestKType_eq_ite v hu
+  obtain ⟨numbering, h_steep⟩ := D.exists_isSteep false
+  have hu_gap : (toHCParam 1 (u ())).HasLargeGap (D.r ^ 7) := hu.hasGap () _
+  -- At the stationary point the period is large.
+  obtain ⟨x, hx, h_period⟩ := (h_steep v).exists_stationary_point (.swap (.inr ()) i)
+    (ha := by simpa using h_weight) (hB := D.le_of_hasLogBound)
+    (hb := D.liftWeight_add_columnCount_le v) (hb_rank := D.le_of_hasLogBound) (hl := h_gap)
+    (hu := hu_gap) (hL := D.abs_paramW_le v) (hK := h_abs_u) (hβ := D.le_of_hasLogBound)
+    (h_rank := D.rank_add_le_cube) (h_excess := D.rank_sq_mul_log_le)
+  refine ⟨x, hx, ?_⟩
+  rw [pow_mul]
+  exact besselBallVolume_le_of_period x h_cont h_gap h_coef h_period
+
+/-- A cut pair `(F, besselCut D.b F)` for an irreducible representation `rep`, fixed by convolution
+with the discrete-series kernel of `l = toHCParam (D.signsY 0 ·) (D.paramW v)`, satisfies the Schur
+bound for all `P ≥ D.b ^ 5` and admits local bounds (`New.HasLocalBounds`). -/
+private lemma hasSchurBound_and_exists_hasLocalBounds (v : D.Φ)
+    {l : HCParam (fun i : D.shape.BesselIndex ↦ D.signsY 0 i)}
+    (hl : l = toHCParam _ (D.paramW v))
+    (h_abs : ∀ i : D.RowIndex, |D.paramW v i| ≤ ↑(3 * D.a))
+    (h_gap : l.HasLargeGap (D.r ^ 7)) (h_deg_pos : 0 < l.formalDegree)
+    (h_deg : l.formalDegree = weylDimensionPoly (D.paramW v))
+    {I : Type} [Fintype I] [DecidableEq I] [Nonempty I]
+    {rep : U (1 : Matrix D.shape.κ D.shape.κ ℂ) →* unitaryGroup I ℂ}
+    (h_irred : ∀ M : Matrix I I ℂ, (∀ h : U 1, Commute M (rep h).val) → M ∈ Set.range (scalar I))
+    {F : C(D.shape.G₁, EuclideanSpace ℂ I)} (hF : IsBesselFunction rep F)
+    (hF_fix : convolve F (fun g : D.shape.G₁ ↦ l.formalDegree * l.dsCoeffInFrame g) = F)
+    (h_tail : IsCutPair D.b D.f rep (FullOrCut.select F (besselCut D.b F))) :
+    (∀ (P : ℝ), D.b ^ 5 ≤ P → HasSchurBound F rep P (.ofReal l.formalDegree⁻¹ * card I)) ∧
+      ∃ J : ℕ → (ℕ → ℂˣ) → (ℕ → ℂˣ) → ℂ,
+        HasLocalBounds D.b (besselCut D.b F) l.formalDegree J := by
+  have hF_int : Integrable F besselQuotMeasure := h_tail.integrable .full
+  have hF_norm : ∫⁻ y : D.shape.G₁, ‖F y‖ₑ ^ 2 ∂besselQuotMeasure = card I :=
+    h_tail.lintegral_sq_full_eq
+  have h_abs' : ∀ i : D.shape.BesselIndex, |l i| ≤ ↑(3 * D.a) := by simpa [hl] using h_abs
+  have h_schur (P : ℝ) (hP : D.b ^ 5 ≤ P) :
+      HasSchurBound F rep P (.ofReal l.formalDegree⁻¹ * card I) := by
+    rw [← hF_norm]
+    exact hF.hasSchurBound_of_convolve_eq h_gap h_abs' hF_int P hF_fix
+      ((D.le_of_hasLogBound (by scale_split D)).trans hP)
+  have h_const : l.formalDegree * D.shape.scaledVolumeRatio ≤ D.b ^ (4 * D.shape.r ^ 2) := by
+    grw [h_deg, D.weylDimensionPoly_mul_scaledVolumeRatio_le v h_abs]
+  -- The local bounds use the norm of the matrix coefficient of `F` and the volume of balls.
+  refine ⟨h_schur, ?_⟩
+  have h_coeff : ∫⁻ g : D.shape.G₁, ‖Floors.quotientPairing F F g‖ₑ ^ 2 =
+      .ofReal l.formalDegree⁻¹ * card I ^ 2 := by
+    rw [← hF_norm]
+    exact hF.lintegral_enorm_sq_integral_inner_translate h_gap hF_int hF_fix
+  exact Floors.exists_hasLocalBounds_of_isCutBessel ⟨h_tail, D.realPlaceSizes, h_irred⟩ h_deg_pos
+    h_coeff.le h_const (fun _ ↦ formalDegree_mul_volume_ball_le h_gap h_abs'
+      (D.le_of_hasLogBound (by scale_split D)) (D.le_of_hasLogBound (by scale_split D)))
+    (D.nat_le_of_hasLogBound (by scale_split D))
+
 /-- **Bessel functions at a real place**: for each infinite place `v : D.Φ` of the field of `D`
 there is a Bessel system `B : BesselSystem D.shape D.b D.f`. Such a system is a full Bessel function
 on the group G₁, the unitary group of the hermitian form of the shape `D.shape`, together with a cut
@@ -357,10 +446,8 @@ lemma exists_besselSystem (v : D.Φ) :
   -- `F` is the normalised Bessel average `besselAverage` at a stationary point `x`; it is fixed by
   -- the kernel of the parameter `l`, and the second function of the system is its cut. The L² norm
   -- of `F` and the volume of balls give the local bounds of the cut.
-  have : IsHermitianInvolution D.shape.J₁ := isHermitianInvolution_J₁
   -- The parameter `l` on `G₁`, in the frame of signs `ε`: size, gap and formal degree.
   let ε : D.shape.BesselIndex → ℤˣ := (D.signsY 0 ·)
-  let frame : SignFrame D.shape.J₁ ε := D.unitarySignFrameY.toSignFrame
   let l : HCParam ε := toHCParam ε (D.paramW v)
   have h_abs : ∀ i : D.RowIndex, |D.paramW v i| ≤ ↑(3 * D.a) := D.abs_paramW_le v
   have h_gap : l.HasLargeGap (D.r ^ 7) := (D.hasGap_signsY_paramW v).mono D.nat_le_of_hasLogBound
@@ -371,27 +458,11 @@ lemma exists_besselSystem (v : D.Φ) :
   obtain ⟨u, hu⟩ : ∃ u : Unit → D.shape.κ → ℤ, IsHCParam (fun _ : Unit ↦ D.columnCount v) 0 u :=
     ⟨_, isHCParam_hcParameter D.shape.κ _ 0⟩
   obtain ⟨rep, ⟨C, hC⟩, h_irred, h_cont, e, h_coef⟩ := exists_unitary_schur_rep hu
-  have he : ‖e‖ = 1 := by
-    have h_sq : ‖e‖ ^ 2 = 1 := by simpa using congrArg norm (h_coef 1)
-    exact (pow_eq_one_iff_of_nonneg (norm_nonneg e) two_ne_zero).1 h_sq
+  have he : ‖e‖ = 1 := norm_eq_one_of_inner_eq_dsCoeff h_coef
   -- A point `x` of length at most `b ^ (5 n)` where the volume of the unit ball is bounded by the
   -- L² norm of the average.
-  obtain ⟨x, hx, h_volume⟩ : ∃ x : D.shape.G₁, besselLength x ≤ D.b ^ (5 * D.shape.n) ∧
-      besselBallVolume (ε := ε) x ≤
-        .ofReal (D.b ^ (3 * (20 * (D.shape.r + D.shape.k) ^ 2))) * (.ofReal l.formalDegree *
-          ∫⁻ y : D.shape.G₁, ‖besselAverage l rep x e y‖ₑ ^ 2 ∂besselQuotMeasure) := by
-    obtain ⟨i, h_weight, h_abs_u⟩ := D.exists_lowestKType_eq_ite v hu
-    obtain ⟨numbering, h_steep⟩ := D.exists_isSteep false
-    have hu_gap : (toHCParam 1 (u ())).HasLargeGap (D.r ^ 7) := hu.hasGap () _
-    -- At the stationary point the period is large.
-    obtain ⟨x, hx, h_period⟩ := (h_steep v).exists_stationary_point (.swap (.inr ()) i)
-      (ha := by simpa using h_weight) (hB := D.le_of_hasLogBound)
-      (hb := D.liftWeight_add_columnCount_le v) (hb_rank := D.le_of_hasLogBound) (hl := h_gap)
-      (hu := hu_gap) (hL := h_abs) (hK := h_abs_u) (hβ := D.le_of_hasLogBound)
-      (h_rank := D.rank_add_le_cube) (h_excess := D.rank_sq_mul_log_le)
-    refine ⟨x, hx, ?_⟩
-    rw [pow_mul]
-    exact besselBallVolume_le_of_period x h_cont h_gap (by positivity) h_coef h_period
+  obtain ⟨x, hx, h_volume⟩ :=
+    D.exists_stationary_besselBallVolume_le v rfl h_gap hu h_cont h_coef
   -- The normalised average `F` is fixed by the kernel and forms a cut pair with its cut.
   let I : Type := WeylIndex D.shape.κ fun _ : Unit ↦ D.columnCount v
   obtain ⟨c, F, hF_eq, hF_fix, h_tail⟩ : ∃ (c : ℝ) (F : C(D.shape.G₁, EuclideanSpace ℂ I)),
@@ -403,25 +474,9 @@ lemma exists_besselSystem (v : D.Φ) :
       (hm := D.exponent_add_le_mul_sq_r) (hL_le := D.le_of_hasLogBound)
       (hf := D.nat_le_of_hasLogBound)
   have hF : IsBesselFunction rep F := h_tail.isBesselFunction .full
-  have hF_norm : ∫⁻ y : D.shape.G₁, ‖F y‖ₑ ^ 2 ∂besselQuotMeasure = card I :=
-    h_tail.lintegral_sq_full_eq
-  have h_schur (P : ℝ) (hP : D.b ^ 5 ≤ P) :
-      HasSchurBound F rep P (.ofReal l.formalDegree⁻¹ * card I) := by
-    rw [← hF_norm]
-    exact hF.hasSchurBound_of_convolve_eq h_gap h_abs h_tail.integrable P hF_fix
-      (D.le_of_hasLogBound.trans hP)
-  have h_const : l.formalDegree * D.shape.scaledVolumeRatio ≤ D.b ^ (4 * D.shape.r ^ 2) := by
-    grw [h_deg, D.weylDimensionPoly_mul_scaledVolumeRatio_le v h_abs]
-  -- The local bounds use the norm of the matrix coefficient of `F` and the volume of balls.
-  obtain ⟨J, h_band⟩ : ∃ J : ℕ → (ℕ → ℂˣ) → (ℕ → ℂˣ) → ℂ,
-      HasLocalBounds D.b (besselCut D.b F) l.formalDegree J := by
-    have h_coeff : ∫⁻ g : D.shape.G₁, ‖Floors.quotientPairing F F g‖ₑ ^ 2 =
-        .ofReal l.formalDegree⁻¹ * card I ^ 2 := by
-      rw [← hF_norm]
-      exact hF.lintegral_enorm_sq_integral_inner_translate h_gap h_tail.integrable hF_fix
-    exact Floors.exists_hasLocalBounds_of_isCutBessel ⟨h_tail, D.realPlaceSizes, h_irred⟩ h_deg_pos
-      h_coeff.le h_const (fun _ ↦ formalDegree_mul_volume_ball_le h_gap h_abs D.le_of_hasLogBound
-        D.le_of_hasLogBound) D.nat_le_of_hasLogBound
+  obtain ⟨h_schur, J, h_band⟩ :=
+    D.hasSchurBound_and_exists_hasLocalBounds v rfl h_abs h_gap h_deg_pos h_deg h_irred hF hF_fix
+      h_tail
   refine ⟨{
       Index := I, besselFn := FullOrCut.select F (besselCut D.b F),
       deg := l.formalDegree, deg_pos := h_deg_pos, rep := rep, isCutPair := h_tail,
@@ -465,9 +520,29 @@ instance : D.HasLogLower (ofNat(2) ^ D.ϱ) (10 * D.logB) where
     -- Take logarithms and replace log 2 by a rational lower bound, which `D.le_of_hasLogBound` can
     -- compare.
     suffices h : 10 * D.logB ≤ D.ϱ * Real.log 2 by simpa [← le_log_iff_exp_le] using h
-    grw [← log_two_gt_d9]
+    -- A bound with small numerals: the exponent of a numeral `A` is `A` itself.
+    have h_log_two : (1 / 2 : ℝ) < Real.log 2 := by linarith [log_two_gt_d9]
+    grw [← h_log_two]
     norm_num
     exact D.le_of_hasLogBound
+
+/-- The product `D.levelPrime 0 * D.levelPrime 1` divides an integral finite adele `r` iff `r`
+has valuation less than 1 at every chosen place and its conjugate above both primes. -/
+lemma natCast_mul_levelPrime_dvd_iff (r : Ô D.E) :
+    ↑(D.levelPrime 0 * D.levelPrime 1) ∣ r ↔
+      ∀ p : Σ i : Fin 2, {w | D.piM ∈ w.asIdeal ∧ ↑(D.levelPrime i) ∈ w.asIdeal},
+        reduceAt p.2.val r = 0 ∧ reduceAt p.2.val (star r) = 0 := by
+  -- The primes `D.levelPrime 0` and `D.levelPrime 1` are distinct, so their product divides `r`
+  -- iff both do.
+  have h_prod : ↑(D.levelPrime 0 * D.levelPrime 1) ∣ r ↔ ∀ i : Fin 2, ↑(D.levelPrime i) ∣ r := by
+    have h_cop : (D.levelPrime 0).Coprime (D.levelPrime 1) :=
+      (coprime_primes (D.levelPrime_prime 0) (D.levelPrime_prime 1)).2
+        (D.levelPrime_injective.ne (by decide))
+    simpa using ⟨fun h ↦ ⟨dvd_of_mul_right_dvd h, dvd_of_mul_left_dvd h⟩,
+      fun ⟨h₀, h₁⟩ ↦ h_cop.cast.mul_dvd h₀ h₁⟩
+  rw [h_prod, Sigma.forall]
+  exact forall_congr' fun i ↦ (D.natCast_levelPrime_dvd_iff i r).trans
+    (forall_congr' fun w ↦ by simp)
 
 /-- The filling data `New.Filling` attached to the admissible data D. They record the prime N, the
 idele of π (in the field `piN`), the primes p₀, p₁ with chosen places, `deltaE`, and Bessel systems
@@ -484,7 +559,7 @@ noncomputable def filling : Filling D.E D.shape where
   sourceLevel := D.levelX 0
   classAut_eq_bot := D.classAut_levelX_zero_eq_bot
   besselSystem v := (D.exists_besselSystem v).choose
-  piN_mul_star := mod_cast D.isSplitSquarefree_piNIdele.algebraMap_eq_mul_star.symm
+  piN_mul_star := D.isSplitSquarefree_piNIdele.algebraMap_eq_mul_star.symm.trans (map_natCast _ _)
   N_prime := D.N_prime
   N_split w := by
     by_cases hw : w ∈ D.piNPlaces
@@ -499,16 +574,7 @@ noncomputable def filling : Filling D.E D.shape where
   chosenPlaces_q i w hw := D.q_eq_levelPrime hw.2
   chosenPlaces_injective := D.isConjApart_chosenPlace.injective
   star_notMem_chosenPlaces hw hw' := IsChosen.not_star hw.1 hw'.1
-  M_dvd_iff r := by
-    -- The primes `D.levelPrime 0` and `D.levelPrime 1` are distinct, so their product divides `r`
-    -- iff both do.
-    have h_prod : ↑(D.levelPrime 0 * D.levelPrime 1) ∣ r ↔ ∀ i : Fin 2, ↑(D.levelPrime i) ∣ r := by
-      have h_cop : (D.levelPrime 0).Coprime (D.levelPrime 1) := by grind [coprime_primes, Data]
-      simpa using ⟨fun h ↦ ⟨dvd_of_mul_right_dvd h, dvd_of_mul_left_dvd h⟩,
-        fun ⟨h₀, h₁⟩ ↦ h_cop.cast.mul_dvd h₀ h₁⟩
-    rw [h_prod, Sigma.forall]
-    exact forall_congr' fun i ↦ (D.natCast_levelPrime_dvd_iff i r).trans
-      (forall_congr' fun w ↦ by simp)
+  M_dvd_iff := D.natCast_mul_levelPrime_dvd_iff
   card_chosenPlaces := D.card_chosenPlace
   star_deltaE := P.star_deltaE
   span_deltaE := P.differentIdeal_eq_span_deltaE

@@ -76,11 +76,11 @@ class SplittingChar where
   /-- Complex conjugation inverts υ: υ(x̄) = υ(x)⁻¹. -/
   υ_star (x : (𝔸 E)ˣ) : υ.val (star x) = (υ.val x)⁻¹
 
-/-- Weil data on E, which contains a primitive 5040th root of unity (`New.HasPrimitiveRoot5040`;
+/-- Weil data on E, which contains a primitive 5040th root of unity (`HasEnoughRootsOfUnity E 5040`;
 then E/E⁺ is unramified at the finite places): ȷ = −ȷ̄ in E with Im τȷ > 0 and (1 − ȷ⁻¹)/2 integral,
 a finite idele α making Ô self-dual for the pairing (z, u) ↦ ψ_f(ȷαᾱzu) of finite adeles z, u, and a
 splitting character υ equal to −1 at uniformisers of places w = w̄. -/
-class WeilData extends HasPrimitiveRoot5040 E, SplittingChar E where
+class WeilData extends HasEnoughRootsOfUnity E 5040, SplittingChar E where
   /-- The element ȷ of E. -/
   j : E
   /-- ȷ is purely imaginary: its conjugate is −ȷ. -/
@@ -168,7 +168,7 @@ def adelicHeisenberg : Heisenberg (n → 𝔸 E) where
     -- by `stdAddChar_inv_two_mul_add_star`, `stdAddChar` sees only `a + star a` of its argument
     -- `a`, and this vanishes here since `star j = -j` and the form is Hermitian
     rw [← stdAddChar_inv_two_mul_add_star]
-    simp [neg_div, ← star_dotProduct, star_mulVec_dotProduct]
+    simp [neg_div, ← star_dotProduct, Matrix.star_mulVec_dotProduct]
   norm_eq_one := by simp [Circle.norm_coe]
   cont := Continuous.subtypeVal (by fun_prop)
 

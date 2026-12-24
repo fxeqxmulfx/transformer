@@ -4,13 +4,13 @@ public import Aesop.BuiltinRules
 import Mathlib.Algebra.Order.Star.Int
 import Mathlib.Algebra.Order.Star.Rat
 import Mathlib.Analysis.LocallyConvex.AbsConvexOpen
+import Mathlib.LinearAlgebra.Quotient.Pi
 import Mathlib.RingTheory.Coalgebra.CoassocSimps
+import TauCeti.RingTheory.DedekindDomain.FiniteAdeleRing.TorsionClass
 public import Lib.Shimura.ComplexTheta.AppellHumbertData
 public import Lib.Adelic.Adeles.Basic
 import Lib.Adelic.Adeles.StrongApproximation
-import Lib.Cohomology.Etale.Basic
 import Lib.General.Measure.HaarModulus
-import Lib.General.Topology
 
 /-!
 # Adelic frames over a CM field, torsion classes, period lattices and period maps
@@ -217,7 +217,7 @@ lemma IsSignedFrame.mul {x : GL n (𝔸f E)} {J : Matrix n n ℂ} (h : IsSignedF
   -- at `v₀` the `z⁻¹` of the form cancels `z` in `z J z⁻¹`.
   have h_eq : ((c : E) • ((z⁻¹).valᴴ * β * (z⁻¹).val)).map (Φ w) * ite (w = v₀) (ratConj z J) 1 =
       star (z⁻¹.map (Φ w)).val * c • (β.map (Φ w) * ite (w = v₀) J 1) * (z⁻¹.map (Φ w)).val := by
-    obtain rfl | hw := eq_or_ne w v₀ <;>
+    obtain rfl | _ := eq_or_ne w v₀ <;>
       simp [*, ratConj, units_smul_def, mul_assoc, ↓map_smul', ↓map_conjTranspose_mul_mul,
         ↓← val_map_apply, Rat.cast_smul_eq_qsmul, star_eq_conjTranspose]
   rw [h_eq]
@@ -256,6 +256,8 @@ lemma torsionClass_induction {p : AdelicTorsion E n → Prop} :
 
 variable [Fintype n]
 
+/-- Used in the `IsZLattice ℝ (classLattice g S Q)` instance to clear denominators so
+`classLattice g S Q` spans the ambient space over `ℝ`. -/
 lemma exists_nsmul_adelicTorsion_eq_zero (s : AdelicTorsion E n) : ∃ m : ℕ, m ≠ 0 ∧ m • s = 0 := by
   -- Take a common denominator of the entries of a representative (`exists_forall_mul_mem_Ô`).
   induction s using torsionClass_induction
@@ -445,20 +447,20 @@ lemma frameTorsionClass_surjective : Surjective (frameTorsionClass g) := fun t �
 
 end
 
-variable {E n : Type} [Field E] [CMType E] [Fintype n] [DecidableEq n] {g g' : GL n (𝔸f E)}
-  {V : Type} {S : AddSubgroup (AdelicTorsion E n)} {A : Matrix n n E} {y : n → E}
-  [FinComplexSpace V] {Q : RealVectors E n ≃L[ℝ] V}
+variable {E n : Type} [Field E] [CMType E] {y : n → E}
 
 /-! ### The embedding by the CM type and the lattices -/
 
-omit [Fintype n] [DecidableEq n] in
 lemma toRealVectors_injective : Injective (toRealVectors (E := E) (n := n)) :=
   (cmEmbedding (E := E)).injective.comp_left
 
-omit [Fintype n] [DecidableEq n] in
 @[simp]
 lemma toRealVectors_smul (c : 𝓞 E) : toRealVectors (c • y) = cmEmbedding c.val • toRealVectors y :=
   funext fun i ↦ cmEmbedding.map_mul _ (y i)
+
+variable [Fintype n] [DecidableEq n] {g g' : GL n (𝔸f E)} {V : Type}
+  {S : AddSubgroup (AdelicTorsion E n)} {A : Matrix n n E} [FinComplexSpace V]
+  {Q : RealVectors E n ≃L[ℝ] V}
 
 /-- `x` lies in `classLattice g S Q` if and only if it is `Q` of the CM embedding of a rational
 vector `y` whose class lies in `S`. -/
@@ -576,14 +578,15 @@ abbrev BallBase : Type := Fin (card n - 1) → ℂ
 `v` of `E` other than `v₀`. -/
 abbrev BallFibre : Type _ := (ℂ × BallBase n) × ({v : InfinitePlace E // v ≠ v₀} → n → ℂ)
 
-variable {E n} [DecidableEq n] {V V' : Type} [FinComplexSpace V] [FinComplexSpace V']
+variable {E n} {V V' : Type} [FinComplexSpace V] [FinComplexSpace V']
   {ℓ : Matrix n n ℂ} {Q : RealVectors E n ≃L[ℝ] V}
 
+/-- Scaling by a complex number is scaling by its real part plus scaling by its imaginary part
+times `Complex.I`. -/
 lemma smul_eq_re_smul_add_im_smul (a : ℂ) (z : V) : a • z = a.re • z + a.im • Complex.I • z := by
   match_scalars
   simp
 
-omit [DecidableEq n] in
 /-- If `(E ⊗ ℝ)ⁿ` is isomorphic over `ℝ` to the complex vector space `V`, the complex dimension of
 `V` is `abelianDim E n`, the number of indices times the number of infinite places of `E`. -/
 lemma finrank_eq_abelianDim (Q : RealVectors E n ≃L[ℝ] V) : finrank ℂ V = abelianDim E n := by
@@ -592,6 +595,8 @@ lemma finrank_eq_abelianDim (Q : RealVectors E n ≃L[ℝ] V) : finrank ℂ V = 
     simpa [finrank_real_of_complex, finrank_pi_fintype] using Q.symm.finrank_eq
   rw [abelianDim]
   linarith
+
+variable [DecidableEq n]
 
 /-- Let `Q` and `R` be period maps for the matrices `ℓ` and `J` (hypotheses `hQ`, `hR`). If a
 complex linear map `F` corresponds under them to a matrix `z ∈ GL n E` (hypothesis `hF`), then
@@ -634,7 +639,7 @@ end PeriodMultiplication
 
 section TorsionMatrix
 
-open Set Matrix New NumberField Pointwise
+open Matrix New NumberField
 
 variable {E n : Type} [Field E] [NumberField E] [Fintype n] (φ : (n → E) →ₗ[𝓞 E] AdelicTorsion E n)
 
@@ -643,50 +648,25 @@ variable {E n : Type} [Field E] [NumberField E] [Fintype n] (φ : (n → E) →�
 vector. -/
 lemma New.Variety.exists_matrix_torsionClass_eq [DecidableEq n] :
     ∃ h : Matrix n n (𝔸f E), ∀ y : n → E, torsionClass (h *ᵥ frameCoords 1 y) = φ y := by
-  -- Column `j` of the matrix is an adelic vector `a` with
-  -- `torsionClass (x • a) = φ (Pi.single j x)` for all `x`. It is found by compactness: these are
-  -- closed conditions on a compact set, and any finitely many of them can be met by clearing
-  -- denominators.
-  have h_lift (j : n) (x : E) : ∃ a : n → 𝔸f E, torsionClass a = φ (Pi.single j x) :=
-    Quot.exists_rep _
-  choose r hr using h_lift
-  -- `x ↦ torsionClass (r j x)` is `𝓞 E`-linear
-  have h_smul (j : n) (c : 𝓞 E) (y : E) :
-      torsionClass (c • r j y) = torsionClass (r j (c • y)) := by
-    rw [map_smul, hr, hr, ← map_smul, ← Pi.single_smul]
-  have h_column (j : n) :
-      ∃ a : n → 𝔸f E, ∀ x : E, torsionClass (x • a) = torsionClass (r j x) := by
-    -- the condition on `a` for one `x`
-    let T (x : E) : Set (n → 𝔸f E) := {a | torsionClass (x • a) = torsionClass (r j x)}
-    -- The compact set `C` is the coset of `r j 1` modulo the integral vectors.
-    let C : Set (n → 𝔸f E) := r j 1 +ᵥ {x : n → 𝔸f E | ∀ i : n, x i ∈ Ô E}
-    have h_compact : IsCompact C :=
-      (isCompact_pi_infinite fun _ : n ↦ isCompact_Ô (E := E)).vadd (r j 1)
-    -- the complement of `T x` is the preimage under `a ↦ x • a` of the other classes, an open set
-    have h_closed (x : E) : IsClosed (T x) := isOpen_compl_iff.mp <|
-      (isOpen_preimage_torsionClass {torsionClass (r j x)}ᶜ).preimage (by fun_prop)
-    have h_finite (u : Finset E) : (C ∩ ⋂ x ∈ u, T x).Nonempty := by
-      -- For a common denominator `m` of the finite set `u`, take `m • r j m⁻¹`.
-      obtain ⟨m, hm⟩ :=
-        IsLocalization.exist_integer_multiples (nonZeroDivisors (𝓞 E)) u fun x : E ↦ x
-      let v : n → 𝔸f E := (m : 𝓞 E) • r j ((m : 𝓞 E) : E)⁻¹
-      have h_coset : torsionClass v = torsionClass (r j 1) := by simp [v, h_smul, Algebra.smul_def]
-      have h_cond (x : E) (hx : x ∈ u) : torsionClass (x • v) = torsionClass (r j x) := by
-        obtain ⟨b, hb⟩ : ∃ b : 𝓞 E, algebraMap (𝓞 E) E b = (m : 𝓞 E) • x := hm x hx
-        -- `x • m = b` is integral, so the left side is the class of `r j (b • m⁻¹) = r j x`
-        rw [smul_comm, ← smul_assoc, ← hb, algebraMap_smul, h_smul]
-        simp [hb, Algebra.smul_def, ← division_def]
-      exact ⟨v, ⟨v - r j 1, fun i ↦ torsionClass_eq_iff.mp h_coset i, add_sub_cancel (r j 1) v⟩,
-        mem_biInter h_cond⟩
-    obtain ⟨a, -, ha⟩ := h_compact.inter_iInter_nonempty T h_closed h_finite
-    exact ⟨a, mem_iInter.mp ha⟩
-  choose a ha using h_column
-  refine ⟨aᵀ, fun y ↦ ?_⟩
-  -- `aᵀ` applied to `y` is `∑ j, y j • a j`; expand `y` in the standard basis.
-  calc torsionClass (aᵀ *ᵥ frameCoords 1 y) = ∑ j : n, torsionClass (y j • a j) := by
-        simp [← map_sum, mulVec_eq_sum, frameCoords, transpose_transpose a]
-    _ = ∑ j : n, φ (Pi.single j (y j)) := by simp only [ha, hr]
-    _ = φ y := by rw [← map_sum φ, Finset.univ_sum_single]
+  let p : Submodule (𝓞 E) (𝔸f E) :=
+    Subalgebra.toSubmodule (R := 𝓞 E) ⟨(Ô E).toSubsemiring, (algebraMap_mem_Ô.2 ·.property)⟩
+  have hpq : Submodule.pi Set.univ (fun _ : n ↦ p) = Submodule.pi Set.univ (fun _ : n ↦
+      Subalgebra.toSubmodule (IsDedekindDomain.FiniteAdeleRing.integralAdeles (𝓞 E) E)) :=
+    Submodule.ext fun _ ↦ Iff.rfl
+  let e : AdelicTorsion E n ≃ₗ[𝓞 E]
+      (n → IsDedekindDomain.FiniteAdeleRing.AdeleQuotient (𝓞 E) E) :=
+    (Submodule.quotEquivOfEq _ _ hpq).trans <|
+      Submodule.quotientPi fun _ : n ↦
+        Subalgebra.toSubmodule (IsDedekindDomain.FiniteAdeleRing.integralAdeles (𝓞 E) E)
+  have he (v : n → 𝔸f E) (i : n) : e (torsionClass v) i = Submodule.Quotient.mk (v i) := rfl
+  obtain ⟨h, hh⟩ := LinearMap.exists_eq_mulVecQuotient (e.toLinearMap.comp φ)
+  refine ⟨h, fun y ↦ e.injective <| funext fun i ↦ ?_⟩
+  have h1 : frameCoords 1 y = fun j ↦ algebraMap E (𝔸f E) (y j) := by
+    simp only [frameCoords, inv_one, Units.val_one, LinearMap.comp_apply,
+      LinearMap.coe_restrictScalars, Matrix.mulVecLin_apply, Matrix.one_mulVec]
+    rfl
+  rw [he, h1, ← Matrix.mulVecQuotient_apply h y i, ← hh]
+  rfl
 
 end TorsionMatrix
 

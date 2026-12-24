@@ -168,6 +168,9 @@ attribute [scoped simp] N_prime levelPrime_prime_and_ne
 lemma thousand_mul_le_k (S : Filling E 𝔰) : 1000 * (2 * 𝔰.ϱ + 2) ≤ 𝔰.k :=
   Nat.le_trans (Nat.mul_le_mul_left 1000 (Nat.le_self_pow (by decide : 9 ≠ 0) _)) S.pow_le_k
 
+/-- 0 < k. -/
+lemma k_pos (S : Filling E 𝔰) : 0 < 𝔰.k := by grind [S.thousand_mul_le_k]
+
 /-- With n = ϱ + 1: 10¹⁰ n⁴ ≤ n⁶, 3 n⁶ + 12 ≤ n⁷ and n⁷ ≤ k. -/
 lemma pow_chain (S : Filling E 𝔰) :
     10 ^ 10 * 𝔰.n ^ 4 ≤ 𝔰.n ^ 6 ∧ 3 * 𝔰.n ^ 6 + 12 ≤ 𝔰.n ^ 7 ∧ 𝔰.n ^ 7 ≤ 𝔰.k := by
@@ -234,6 +237,33 @@ entries modulo each chosen place above p₀ and p₁. -/
 protected def reduction : S.latticeStabilizer →* S.ResidueGL :=
   MonoidHom.pi fun _ ↦ MonoidHom.pi fun v ↦
     (intGL.map (reduceAt v.val)).comp (S.GFin.subtype.subgroupComap (intGL 𝔰.BesselIndex (Ô E)))
+
+open scoped Classical in
+/-- Let `P` be a set of chosen places of the filling data `S`. There is an idempotent `e` of the
+ring `Ô E` of integral finite adeles with `e * star e = 0`, where `star` is complex conjugation.
+Modulo the places of `P`, `e` reduces (`reduceAt`) to `1`, and modulo the other chosen places it
+reduces to `0`. `star e` reduces to `0` modulo all the chosen places. -/
+lemma exists_idempotent_reduceAt_eq_ite (P : Set (Σ i : Fin 2, S.chosenPlaces i)) :
+    ∃ e : Ô E, e * e = e ∧ e * star e = 0 ∧
+      ∀ p : Σ i : Fin 2, S.chosenPlaces i,
+        reduceAt (p.2 : FinPlace E) e = (if p ∈ P then 1 else 0) ∧
+        reduceAt (p.2 : FinPlace E) (star e) = 0 := by
+  let places : Set (FinPlace E) := (fun p ↦ (p.2 : FinPlace E)) '' P
+  let e : Ô E := ⟨idem places, idem_mem_Ô places⟩
+  have h_star_notMem : ∀ p : Σ i : Fin 2, S.chosenPlaces i,
+      (p.2 : FinPlace E) ∉ star ⁻¹' places := by
+    rintro ⟨i, w, hw⟩ ⟨⟨j, v, hv⟩, -, rfl : v = star w⟩
+    exact S.star_notMem_chosenPlaces hw hv
+  refine ⟨e, Subtype.ext (idem_mul_self places), ?_, fun p ↦ ⟨?_, ?_⟩⟩
+  · refine Subtype.ext (IsDedekindDomain.FiniteAdeleRing.ext _ fun w ↦ ?_)
+    change idem places w * star (idem places) w = 0
+    by_cases hw : w ∈ places
+    · obtain ⟨p, -, rfl⟩ := hw
+      rw [star_idem, idem_of_notMem (h_star_notMem p), mul_zero]
+    · rw [idem_of_notMem hw, zero_mul]
+  · simp only [e, places, reduceAt_idem, S.chosenPlaces_injective.mem_set_image]
+  · rw [show star e = ⟨idem (star ⁻¹' places), idem_mem_Ô _⟩ from Subtype.ext (star_idem places),
+      reduceAt_idem, ite_eq_right (h_star_notMem p)]
 
 /-- The principal congruence subgroup K(M): the kernel of the reduction from K to `ResidueGL`, as a
 subgroup of the finite adelic unitary group. -/
@@ -586,6 +616,11 @@ lemma ratToInf_apply (γ : S.G E) (v : InfinitePlace E) (i j : 𝔰.BesselIndex)
   -- The adelic image of γ has the components `Φ v γ` at infinity, by definition.
   S.adelicToInf_apply (S.ratToAdelic γ) v i j
 
+/-- The images of a rational matrix at the infinite places determine it. -/
+lemma ratToInf_injective : Function.Injective S.ratToInf := fun u ↦ by
+  simp [funext_iff, ← SetLike.coe_eq_coe, GeneralLinearGroup.ext_iff,
+    (RingHom.injective _).eq_iff]
+
 /-- The finite adelic image of a rational γ is its matrix conjugated by `latticeBasis` into the
 lattice basis. -/
 lemma coe_ratToFin (γ : S.G E) :
@@ -621,7 +656,7 @@ lemma finite_classUnipotent_inter_compact (c : S.Classes) {m : Type*} [Finite m]
   -- Hence every entry of a point of the intersection takes one of finitely many values.
   refine (Finite.pi' fun v ↦ Finite.pi' fun i ↦ Finite.pi' fun j ↦
     (h_fin i j).image fun x : E ↦ Φ v x * (S.basisScale v (f j) / S.basisScale v (f i))).subset ?_
-  rintro _ ⟨hu, ⟨u, hu_unip, k, hk_ker, hk⟩, rfl⟩ v i j
+  rintro _ ⟨hu, ⟨u, _, k, _, hk⟩, rfl⟩ v i j
   let z : InfinitePlace E → Matrix m m ℂ := fun w ↦ (S.ratToInf u w).val.val.submatrix f f
   -- The element `k` of K(M) is `h_c⁻¹ u h_c`, so `(z, k)` gives the adele of the entry.
   have hk_eq : k.val = (S.classRep c)⁻¹ * S.ratToFin u * S.classRep c := hk
@@ -629,9 +664,13 @@ lemma finite_classUnipotent_inter_compact (c : S.Classes) {m : Type*} [Finite m]
     simp [entry, z, hk_eq, coe_ratToFin, mul_assoc, Prod.ext_iff, funext_iff]
   exact ⟨u.val (f i) (f j), ⟨(z, k.val.val), ⟨hu, k.property⟩, h_entry⟩, by simp⟩
 
+section ClassUnipotentSubgroup
+
+variable {c : S.Classes} (K : Subgroup (S.classUnipotent c))
+
 /-- Let 𝖴_c(M) = `classUnipotent c` be the group of rational unipotent elements of level M at the
 class c. The image of any subgroup `K` of 𝖴_c(M) at the infinite places (`ratToInf`) is discrete. -/
-lemma discreteTopology_map_ratToInf {c : S.Classes} (K : Subgroup (S.classUnipotent c)) :
+lemma discreteTopology_map_ratToInf :
     DiscreteTopology (Subgroup.map (S.ratToInf.domRestrict (S.classUnipotent c)) K) := by
   -- A compact set of matrices meets the image in a finite set.
   let Γ : Subgroup (InfinitePlace E → 𝔰.G₁) :=
@@ -646,7 +685,7 @@ lemma discreteTopology_map_ratToInf {c : S.Classes} (K : Subgroup (S.classUnipot
     (tendsto_cofinite_cocompact_iff.2 fun C hC ↦ ?_)
   -- The matrices of `Γ` are among those of 𝖴_c(M), of which only finitely many lie in `C`.
   refine (S.finite_classUnipotent_inter_compact c id hC).of_injOn (f := toMatrices) ?_ h_inj.injOn
-  rintro ⟨_, u, hu, rfl⟩ hγ
+  rintro ⟨_, u, _, rfl⟩ hγ
   exact ⟨hγ, u, rfl⟩
 
 /-- Take a class `c` in `S.Classes` and a subgroup `K` of 𝖴_c(M) = `S.classUnipotent c`: the
@@ -655,7 +694,7 @@ rational unipotent u with h_c⁻¹ u h_c in the principal level K(M). Let Γ be 
 unitary groups `𝔰.G₁` and is discrete. There is a measurable β with values in [0, ∞] such that
 ∑_{u∈K} β(`S.ratToInf u` · y) = 1 for all y. Also β is a cutoff (`New.IsCutoff`) for Γ with counting
 measure: its sum over Γ-translates is 1. -/
-lemma exists_cutoff_classUnipotent {c : S.Classes} (K : Subgroup (S.classUnipotent c)) :
+lemma exists_cutoff_classUnipotent :
     let Γ := Subgroup.map (S.ratToInf.domRestrict (S.classUnipotent c)) K
     ∃ β : (InfinitePlace E → 𝔰.G₁) → ENNReal,
       Measurable β ∧
@@ -665,9 +704,8 @@ lemma exists_cutoff_classUnipotent {c : S.Classes} (K : Subgroup (S.classUnipote
   intro Γ
   have h_disc : DiscreteTopology Γ := S.discreteTopology_map_ratToInf K
   -- An entry of `u` is determined by its image under an embedding, so `K` maps injectively.
-  have h_inj : Function.Injective (S.ratToInf.domRestrict (S.classUnipotent c)) := fun u ↦ by
-    simp [funext_iff, ← SetLike.coe_eq_coe, GeneralLinearGroup.ext_iff,
-      (RingHom.injective _).eq_iff]
+  have h_inj : Function.Injective (S.ratToInf.domRestrict (S.classUnipotent c)) :=
+    S.ratToInf_injective.comp Subtype.val_injective
   -- Take a cutoff `β` of `Γ` for the counting measure; `K` maps bijectively onto `Γ`.
   obtain ⟨β, hβ_meas, hβ_int⟩ := (hasCutoff_count (Γ := Γ)).out
   refine ⟨β, hβ_meas, fun y ↦ ?_, h_disc, hβ_meas, hβ_int⟩
@@ -676,6 +714,8 @@ lemma exists_cutoff_classUnipotent {c : S.Classes} (K : Subgroup (S.classUnipote
       (K.equivMapOfInjective _ h_inj).tsum_eq fun γ ↦ β (γ • y)
     _ = ∫⁻ γ : Γ, β (γ • y) ∂Measure.count := (lintegral_count _).symm
     _ = 1 := hβ_int y
+
+end ClassUnipotentSubgroup
 
 /-- The function β_c at the infinite places: a chosen cutoff for 𝖴⁰_c(M) times the indicator
 `New.Filling.reducedIndicator` of the reduced points. The properties of the first factor are

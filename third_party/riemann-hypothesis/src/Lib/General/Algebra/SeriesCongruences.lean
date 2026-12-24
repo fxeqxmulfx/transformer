@@ -6,22 +6,23 @@ public import Lib.General.Algebra.AdicCompletion
 import TauCeti.Analysis.Normed.Ring.Ultra
 import TauCeti.RingTheory.MvPowerSeries.Dvd
 import TauCeti.RingTheory.MvPowerSeries.Order
+import Mathlib.Data.Nat.Log
 import Mathlib.RingTheory.PowerSeries.Expand
 
 /-!
 # Power series with prime power exponents, congruences and convergent sums
 
-This file studies power series of the form `∑_{i ∈ I} z ^ p ^ i` and congruences between power
+This file studies power series supported in degrees `p ^ i` and congruences between power
 series modulo a constant `π`, with the facts on continuity and convergent sums that are needed to
 work with such congruences.
 
 ## Main definitions and results
 
-* `New.primePowerSeries`: the series `∑_{i ∈ I} z ^ p ^ i`.
+* `New.primePowerSeries`: the coefficient is `1` at degrees `p ^ i` for `i ∈ I` and `0` elsewhere.
 * `New.primePowerSeries_even_pow`: in characteristic `p` the `p`-th power of `∑_{i even} z ^ p ^ i`
   is `∑_{i odd} z ^ p ^ i`.
-* `New.exists_eq_pow_add_pow_of_coeff_mul_ne_zero`: a product of two series `∑_{i ∈ I} z ^ p ^ i`
-  has only terms of the degrees `p ^ i + p ^ j`.
+* `New.exists_eq_pow_add_pow_of_coeff_mul_ne_zero`: a product of two such series has terms only in
+  degrees `p ^ i + p ^ j`.
 * `New.dvd_sum_pow_sub_sum`: for a prime `p` the `p ^ j`-th powers are additive modulo a divisor of
   `p`.
 * `New.continuous_subst_of_constantCoeff_eq_zero`: substitution of finitely many series without
@@ -48,16 +49,17 @@ section PrimePowerSeries
 open PowerSeries Finset
 
 namespace New
-variable {R : Type*} [CommRing R] {p : ℕ} [Fact p.Prime] {I J : Set ℕ}
+variable {R : Type*} [CommRing R] {p : ℕ} {I J : Set ℕ}
 
 variable (R p I) in
 open Classical in
-/-- The series `∑_{i ∈ I} z ^ p ^ i` over `R`: its coefficient of degree `n` is `1` if `n = p ^ i`
-for some `i ∈ I`, and `0` otherwise. -/
+/-- The series over `R` with coefficient `1` in each distinct degree `p ^ i` for `i ∈ I` and `0`
+elsewhere. For `2 ≤ p` this is `∑_{i ∈ I} z ^ p ^ i`. -/
 noncomputable def primePowerSeries : R⟦X⟧ :=
   mk fun n : ℕ ↦ if ∃ i ∈ I, n = p ^ i then 1 else 0
 
-omit [Fact p.Prime] in
+/-- Mapping coefficients along a ring homomorphism `f : R →+* S` sends `primePowerSeries R p I`
+to `primePowerSeries S p I`. -/
 lemma map_primePowerSeries {S : Type*} [CommRing S] (f : R →+* S) :
     (primePowerSeries R p I).map f = primePowerSeries S p I := by
   ext n
@@ -65,7 +67,7 @@ lemma map_primePowerSeries {S : Type*} [CommRing S] (f : R →+* S) :
 
 /-- In characteristic `p` the `p`-th power of `∑_{i even} z ^ p ^ i` is `∑_{i odd} z ^ p ^ i`. Here
 `primePowerSeries R p I` is the series `∑_{i ∈ I} z ^ p ^ i`. -/
-lemma primePowerSeries_even_pow [CharP R p] :
+lemma primePowerSeries_even_pow [Fact p.Prime] [CharP R p] :
     primePowerSeries R p {i : ℕ | Even i} ^ p = primePowerSeries R p {i : ℕ | Odd i} := by
   classical
   have hp : p ≠ 0 := (Fact.out : p.Prime).ne_zero
@@ -83,10 +85,8 @@ lemma primePowerSeries_even_pow [CharP R p] :
   simp only [primePowerSeries, coeff_mk, Set.mem_ofPred_eq, ← h_exp, ← ite_and,
     apply_ite (frobenius R p), map_one, map_zero]
 
-omit [Fact p.Prime] in
-/-- The product of `primePowerSeries R p I = ∑_{i ∈ I} z ^ p ^ i` and
-`primePowerSeries R p J = ∑_{j ∈ J} z ^ p ^ j` has only terms of the degrees `p ^ i + p ^ j` with
-`i ∈ I` and `j ∈ J`. -/
+/-- Every nonzero coefficient of `primePowerSeries R p I * primePowerSeries R p J` has degree
+`p ^ i + p ^ j` for some `i ∈ I` and `j ∈ J`. -/
 lemma exists_eq_pow_add_pow_of_coeff_mul_ne_zero {n : ℕ}
     (h_coeff : coeff n (primePowerSeries R p I * primePowerSeries R p J) ≠ 0) :
     ∃ i ∈ I, ∃ j ∈ J, n = p ^ i + p ^ j := by
@@ -107,25 +107,45 @@ lemma exists_pow_add_pow_eq (p i i' : ℕ) :
   obtain ⟨e, rfl⟩ := Nat.exists_eq_add_of_le h
   exact ⟨e, i', by grind, by ring⟩
 
-/-- For an odd prime `p` the numbers `e` and `j` are determined by `(p ^ e + 1) p ^ j`. -/
-lemma injective_pow_add_one_mul_pow (hp : p ≠ 2) :
-    Function.Injective fun x : ℕ × ℕ ↦ (p ^ x.1 + 1) * p ^ x.2 := by
-  have h_prime : p.Prime := Fact.out
-  have h_not_dvd (e : ℕ) : ¬p ∣ p ^ e + 1 := by
-    rcases e.eq_zero_or_pos with rfl | he
-    · simpa [Nat.prime_dvd_prime_iff_eq h_prime Nat.prime_two] using hp
-    · simpa [Nat.dvd_add_right (dvd_pow_self p he.ne')] using h_prime.ne_one
-  have h_val (e j : ℕ) : padicValNat p ((p ^ e + 1) * p ^ j) = j := by
-    simp [Nat.padicValNat_def, Nat.multiplicity_mul, multiplicity_eq_zero_of_not_dvd (h_not_dvd e),
-      h_prime.ne_zero]
-  rintro ⟨e, j⟩ ⟨e', j'⟩ (h : (p ^ e + 1) * p ^ j = (p ^ e' + 1) * p ^ j')
-  obtain rfl : j = j' := by rw [← h_val e j, h, h_val]
-  have h_pow : p ^ e = p ^ e' := by simpa [h_prime.ne_zero] using h
-  rw [Nat.pow_right_injective h_prime.two_le h_pow]
+/-- The degree `(p ^ e + 1) * p ^ j` attached to a pair `(e, j) ∈ S × ℕ`. -/
+private abbrev restrictedDeg (p : ℕ) {S : Set ℕ} (x : S × ℕ) : ℕ :=
+  (p ^ (x.1 : ℕ) + 1) * p ^ x.2
 
-/-- For an odd prime `p` one has `p ^ i + p ^ i' = (p ^ e + 1) p ^ j` exactly if `j` is the smaller
+variable (hp : 2 ≤ p)
+
+include hp
+
+/-- For `2 ≤ p` the numbers `e` and `j` are determined by `(p ^ e + 1) p ^ j`. -/
+lemma injective_pow_add_one_mul_pow :
+    Function.Injective fun x : ℕ × ℕ ↦ (p ^ x.1 + 1) * p ^ x.2 := by
+  -- The sum lies in (p^(e+j), p^(e+j+1)]. Two equal powers of 2 attain the upper endpoint.
+  have larger (e j : ℕ) : Nat.clog p (p ^ (e + j) + p ^ j) = e + j + 1 := by
+    apply le_antisymm
+    · apply Nat.clog_le_of_le_pow
+      calc
+        p ^ (e + j) + p ^ j ≤ p ^ (e + j) * 2 := by
+          rw [Nat.mul_two]
+          exact Nat.add_le_add_left (Nat.pow_le_pow_right (by omega) (Nat.le_add_left j e)) _
+        _ ≤ p ^ (e + j + 1) := by rw [pow_succ]; exact Nat.mul_le_mul_left _ hp
+    · exact (Nat.lt_clog_iff_pow_lt hp).2 (Nat.lt_add_of_pos_right (pow_pos (by omega) _))
+  rintro ⟨e, j⟩ ⟨e', j'⟩ h
+  change (p ^ e + 1) * p ^ j = (p ^ e' + 1) * p ^ j' at h
+  simp only [add_mul, one_mul, ← pow_add] at h
+  have hmax : e + j = e' + j' :=
+    Nat.succ.inj (by simpa only [larger] using congrArg (Nat.clog p) h)
+  rw [hmax, Nat.add_left_cancel_iff] at h
+  have hj : j = j' := Nat.pow_right_injective hp h
+  exact Prod.ext (by omega) hj
+
+/-- For `2 ≤ p` and a subset `S ⊆ ℕ`, the restricted degree map `restrictedDeg p` on `S × ℕ` is
+injective. -/
+private lemma injective_restrictedDeg (S : Set ℕ) :
+    Function.Injective (restrictedDeg p (S := S)) :=
+  (injective_pow_add_one_mul_pow hp).comp (Subtype.val_injective.prodMap Function.injective_id)
+
+/-- For `2 ≤ p` one has `p ^ i + p ^ i' = (p ^ e + 1) p ^ j` exactly if `j` is the smaller
 and `e + j` the larger of the numbers `i` and `i'`. -/
-lemma pow_add_pow_eq_iff (hp : p ≠ 2) {i i' e j : ℕ} :
+lemma pow_add_pow_eq_iff {i i' e j : ℕ} :
     p ^ i + p ^ i' = (p ^ e + 1) * p ^ j ↔ (i, i') = (e + j, j) ∨ (i, i') = (j, e + j) := by
   refine ⟨fun h ↦ ?_, by rintro (⟨⟨⟩⟩ | ⟨⟨⟩⟩) <;> ring⟩
   wlog h_le : i' ≤ i generalizing i i' with h_symm
@@ -136,14 +156,14 @@ lemma pow_add_pow_eq_iff (hp : p ≠ 2) {i i' e j : ℕ} :
   exact .inl rfl
 
 open scoped Classical in
-/-- For an odd prime `p` the coefficient of degree `(p ^ e + 1) p ^ j` in the product of
+/-- For `2 ≤ p` the coefficient of degree `(p ^ e + 1) p ^ j` in the product of
 `primePowerSeries R p I = ∑_{i ∈ I} z ^ p ^ i` and `primePowerSeries R p J = ∑_{i' ∈ J} z ^ p ^ i'`
 counts the pairs `(i, i') ∈ I × J` among `(e + j, j)` and `(j, e + j)`. -/
-lemma coeff_primePowerSeries_mul (hp : p ≠ 2) (e j : ℕ) :
+lemma coeff_primePowerSeries_mul (e j : ℕ) :
     coeff ((p ^ e + 1) * p ^ j) (primePowerSeries R p I * primePowerSeries R p J) =
       ∑ x ∈ ({(e + j, j), (j, e + j)} : Finset (ℕ × ℕ)), if x.1 ∈ I ∧ x.2 ∈ J then 1 else 0 := by
   have h_inj : Function.Injective fun i : ℕ ↦ p ^ i :=
-    Nat.pow_right_injective (Fact.out : p.Prime).two_le
+    Nat.pow_right_injective hp
   have h_mem {i i' : ℕ} : (p ^ i, p ^ i') ∈ antidiagonal ((p ^ e + 1) * p ^ j) ↔
       (i, i') ∈ ({(e + j, j), (j, e + j)} : Finset (ℕ × ℕ)) := by
     simp [pow_add_pow_eq_iff hp]
@@ -157,9 +177,9 @@ lemma coeff_primePowerSeries_mul (hp : p ≠ 2) (e j : ℕ) :
   · simp only [primePowerSeries, coeff_mk, h_inj.eq_iff, exists_eq_right', ite_zero_mul_ite_zero,
       mul_one]
 
-/-- For an odd prime `p` and odd `e` the product of `∑_{i odd} z ^ p ^ i` and `∑_{i even} z ^ p ^ i`
+/-- For `2 ≤ p` and odd `e` the product of `∑_{i odd} z ^ p ^ i` and `∑_{i even} z ^ p ^ i`
 has coefficient `1` in degree `(p ^ e + 1) p ^ j`. -/
-lemma coeff_primePowerSeries_odd_mul_even (hp : p ≠ 2) {e : ℕ} (he : Odd e) (j : ℕ) :
+lemma coeff_primePowerSeries_odd_mul_even {e : ℕ} (he : Odd e) (j : ℕ) :
     coeff ((p ^ e + 1) * p ^ j)
       (primePowerSeries R p {i : ℕ | Odd i} * primePowerSeries R p {i : ℕ | Even i}) = 1 := by
   have h_ne : (e + j, j) ≠ (j, e + j) := by simpa using he.pos.ne'
@@ -168,9 +188,9 @@ lemma coeff_primePowerSeries_odd_mul_even (hp : p ≠ 2) {e : ℕ} (he : Odd e) 
   · simp [hj, he.add_even hj, Nat.not_odd_iff_even.2 hj]
   · simp [hj, he.add_odd hj, Nat.not_even_iff_odd.2 hj]
 
-/-- For an odd prime `p` the square of `primePowerSeries R p Set.univ = ∑_i z ^ p ^ i` has in degree
+/-- For `2 ≤ p` the square of `primePowerSeries R p Set.univ = ∑_i z ^ p ^ i` has in degree
 `(p ^ e + 1) p ^ j` the coefficient `1` if `e = 0`, and `2` otherwise. -/
-lemma coeff_primePowerSeries_univ_sq (hp : p ≠ 2) (e j : ℕ) :
+lemma coeff_primePowerSeries_univ_sq (e j : ℕ) :
     coeff ((p ^ e + 1) * p ^ j) (primePowerSeries R p Set.univ ^ 2) = if e = 0 then 1 else 2 := by
   rw [sq, coeff_primePowerSeries_mul hp]
   split_ifs with he <;> simp [he]
@@ -179,29 +199,27 @@ section Sums
 open WithPiTopology
 variable [TopologicalSpace R]
 
-/-- Let `p` be an odd prime. A series `f` that has terms only in the degrees `(p ^ e + 1) p ^ j`
+/-- Let `2 ≤ p`. A series `f` that has terms only in the degrees `(p ^ e + 1) p ^ j`
 with `e ∈ S`, with coefficients `l e j`, is the sum of the `l e j • (z ^ p ^ e z) ^ p ^ j` in the
 topology of coefficientwise convergence. -/
-lemma hasSum_smul_X_pow_mul_X_pow (hp : p ≠ 2) {S : Set ℕ} {l : ℕ → ℕ → R} {f : R⟦X⟧}
+lemma hasSum_smul_X_pow_mul_X_pow {S : Set ℕ} {l : ℕ → ℕ → R} {f : R⟦X⟧}
     (h_coeff : ∀ e ∈ S, ∀ j : ℕ, coeff ((p ^ e + 1) * p ^ j) f = l e j)
     (h_support : ∀ n : ℕ, coeff n f ≠ 0 → ∃ e ∈ S, ∃ j : ℕ, n = (p ^ e + 1) * p ^ j) :
     HasSum (fun x : S × ℕ ↦ l x.1 x.2 • (X ^ p ^ (x.1 : ℕ) * X : R⟦X⟧) ^ p ^ x.2) f := by
-  let deg (x : S × ℕ) : ℕ := (p ^ (x.1 : ℕ) + 1) * p ^ x.2
-  have h_inj : Function.Injective deg :=
-    (injective_pow_add_one_mul_pow hp).comp (Subtype.val_injective.prodMap Function.injective_id)
-  have h_zero (n : ℕ) (hn : n ∉ Set.range deg) : monomial n (coeff n f) = 0 := by
+  have h_zero (n : ℕ) (hn : n ∉ Set.range (restrictedDeg p (S := S))) :
+      monomial n (coeff n f) = 0 := by
     by_contra h_ne
     obtain ⟨e, he, j, rfl⟩ := h_support n fun h ↦ h_ne (by simp [h])
     exact hn ⟨(⟨e, he⟩, j), rfl⟩
   have h_term (x : S × ℕ) : l x.1 x.2 • (X ^ p ^ (x.1 : ℕ) * X : R⟦X⟧) ^ p ^ x.2 =
-      monomial (deg x) (coeff (deg x) f) := by
+      monomial (restrictedDeg p x) (coeff (restrictedDeg p x) f) := by
     rw [h_coeff _ x.1.property, ← pow_succ, ← pow_mul, X_pow_eq, ← map_smul, smul_eq_mul, mul_one]
   simpa only [h_term, Function.comp_def] using
-    (h_inj.hasSum_iff h_zero).2 (hasSum_of_monomials_self f)
+    ((injective_restrictedDeg hp S).hasSum_iff h_zero).2 (hasSum_of_monomials_self f)
 
-/-- For an odd prime `p` and `l ∈ R` the series `l (∑_{i odd} z ^ p ^ i) (∑_{i even} z ^ p ^ i)` is
+/-- For `2 ≤ p` and `l ∈ R` the series `l (∑_{i odd} z ^ p ^ i) (∑_{i even} z ^ p ^ i)` is
 the sum of the `l (z ^ p ^ e z) ^ p ^ j` over the odd `e` and all `j`. -/
-lemma hasSum_primePowerSeries_odd_mul_even (hp : p ≠ 2) (l : R) :
+lemma hasSum_primePowerSeries_odd_mul_even (l : R) :
     HasSum (fun x : {e : ℕ | Odd e} × ℕ ↦ l • (X ^ p ^ (x.1 : ℕ) * X : R⟦X⟧) ^ p ^ x.2)
       (l • (primePowerSeries R p {i : ℕ | Odd i} * primePowerSeries R p {i : ℕ | Even i})) := by
   refine hasSum_smul_X_pow_mul_X_pow hp (l := fun _ _ ↦ l) (fun e he j ↦ ?_) fun n hn ↦ ?_
@@ -212,11 +230,11 @@ lemma hasSum_primePowerSeries_odd_mul_even (hp : p ≠ 2) (l : R) :
     obtain ⟨e, j, he, h_eq⟩ := exists_pow_add_pow_eq p i i'
     exact ⟨e, he.2 (Odd.add_even hi hi'), j, h_eq⟩
 
-/-- Let `p` be an odd prime, let `half` be an inverse of `2` in `R`, let `l ∈ R` and
+/-- Let `2 ≤ p`, let `half` be an inverse of `2` in `R`, let `l ∈ R` and
 `P = primePowerSeries R p Set.univ = ∑_i z ^ p ^ i`. Then `l (P ^ 2 - z ^ 2 / 2)` is the sum of the
 `l_{e j} (z ^ p ^ e z) ^ p ^ j` over all `e` and `j`, where `l_{0 0} = l / 2`, `l_{0 j} = l` for
 `j ≥ 1`, and `l_{e j} = 2 l` for `e ≥ 1`. -/
-lemma hasSum_primePowerSeries_univ_sq_sub (hp : p ≠ 2) {half : R} (h_half : 2 * half = 1) (l : R) :
+lemma hasSum_primePowerSeries_univ_sq_sub {half : R} (h_half : 2 * half = 1) (l : R) :
     HasSum (fun x : ↥(Set.univ : Set ℕ) × ℕ ↦
         (if (x.1 : ℕ) = 0 then if x.2 = 0 then l * half else l else 2 * l) •
           (X ^ p ^ (x.1 : ℕ) * X : R⟦X⟧) ^ p ^ x.2)
@@ -267,7 +285,8 @@ lemma dvd_sum_pow_sub_sum {p : ℕ} [Fact p.Prime] {π : R} (hπ : π ∣ (p : R
 /-- Substitution of series `Z x` without constant term for finitely many variables `x` is continuous
 in the topology of coefficientwise convergence. -/
 lemma continuous_subst_of_constantCoeff_eq_zero [Finite σ] [TopologicalSpace R]
-    [IsTopologicalRing R] {Z : σ → MvPowerSeries τ R} (hZ : ∀ x : σ, constantCoeff (Z x) = 0) :
+    [IsTopologicalSemiring R] {Z : σ → MvPowerSeries τ R}
+    (hZ : ∀ x : σ, constantCoeff (Z x) = 0) :
     Continuous fun F : MvPowerSeries σ R ↦ F.subst Z := by
   -- Each coefficient of `F.subst Z` is a linear form in finitely many coefficients of `F`.
   have h_fin (n : ℕ) : {d : σ →₀ ℕ | d.degree ≤ n}.Finite := Finsupp.finite_of_degree_le n
@@ -295,19 +314,15 @@ each `G e` has order at least `p ^ e + 1`. -/
 lemma summable_smul_pow_pow [TopologicalSpace R] {p : ℕ} (hp : 1 < p) {G : ℕ → MvPowerSeries σ R}
     (hG : ∀ e : ℕ, ((p ^ e + 1 : ℕ) : ℕ∞) ≤ (G e).order) (S : Set ℕ) (l : ℕ → ℕ → R) :
     Summable fun x : S × ℕ ↦ l x.1 x.2 • G x.1 ^ p ^ x.2 := by
-  have h_fin (n : ℕ) : {x : S × ℕ | (x.1 : ℕ) ≤ n ∧ x.2 ≤ n}.Finite :=
-    ((Set.finite_Iic n).preimage Subtype.val_injective.injOn).prod (Set.finite_Iic n)
-  refine summable_of_finite_order_le fun n ↦ (h_fin n).subset ?_
-  rintro ⟨⟨e, he⟩, j⟩ (hx : (l e j • G e ^ p ^ j).order ≤ n)
-  have h_order : ((p ^ j * (p ^ e + 1) : ℕ) : ℕ∞) ≤ n :=
-    calc ((p ^ j * (p ^ e + 1) : ℕ) : ℕ∞) = p ^ j • ((p ^ e + 1 : ℕ) : ℕ∞) := by simp [mul_add]
-      _ ≤ p ^ j • (G e).order := by grw [hG e]
-      _ ≤ (G e ^ p ^ j).order := by grw [← le_order_pow]
-      _ ≤ n := le_order_smul.trans hx
-  have h_degree : p ^ j * (p ^ e + 1) ≤ n := Nat.cast_le.1 h_order
-  have he_lt : e < p ^ e := Nat.lt_pow_self hp
-  have hj_lt : j < p ^ j := Nat.lt_pow_self hp
-  exact ⟨show e ≤ n by nlinarith, show j ≤ n by nlinarith⟩
+  -- The degree bound of each low-order term belongs to the finite interval [0, n].
+  refine summable_of_finite_order_le fun n ↦
+    ((Set.finite_Iic n).preimage (injective_restrictedDeg hp S).injOn).subset ?_
+  rintro ⟨⟨e, _⟩, j⟩ (hx : (l e j • G e ^ p ^ j).order ≤ n)
+  have bound : p ^ j • ((p ^ e + 1 : ℕ) : ℕ∞) ≤ n :=
+    (nsmul_le_nsmul_right (hG e) _).trans ((le_order_pow _).trans (le_order_smul.trans hx))
+  change (p ^ e + 1) * p ^ j ≤ n
+  rw [mul_comm]
+  exact ENat.natCast_le_natCast.mp (by simpa [mul_add] using bound)
 
 variable {p : ℕ} [Fact p.Prime]
 
@@ -340,11 +355,11 @@ open PowerSeries
 
 namespace New
 
-/-- If `F ≡ l G` and `G ≡ H` modulo `D`, then `F ≡ l H` modulo `D`. -/
-lemma dvd_sub_smul_of_dvd_sub {R : Type*} [CommRing R] {l : R} {D F G H : R⟦X⟧}
-    (hF : D ∣ F - l • G) (hG : D ∣ G - H) : D ∣ F - l • H := by
+/-- If `F ≡ l G` and `G ≡ H` modulo `D` in an `R`-algebra, then `F ≡ l H` modulo `D`. -/
+lemma dvd_sub_smul_of_dvd_sub {R A : Type*} [CommRing R] [CommRing A] [Algebra R A]
+    {l : R} {D F G H : A} (hF : D ∣ F - l • G) (hG : D ∣ G - H) : D ∣ F - l • H := by
   have h_eq : F - l • H = (F - l • G) + l • (G - H) := by module
-  rw [h_eq, smul_eq_C_mul (G - H)]
+  rw [h_eq, Algebra.smul_def l (G - H)]
   exact hF.add (hG.mul_left _)
 
 /-- In `ℂ_[p]` let `‖t‖ ≤ ‖π‖ < 1` and `‖a‖ ≤ 1`. If `(1 - t) x ≡ a` modulo `π`, then `x ≡ a` modulo

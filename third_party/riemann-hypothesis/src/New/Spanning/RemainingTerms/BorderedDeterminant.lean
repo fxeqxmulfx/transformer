@@ -4,6 +4,7 @@ import Mathlib.Algebra.Ring.IsFormallyReal
 public import New.Spanning.Unfolding.Link
 import Lib.Adelic.Adeles.StrongApproximation
 import TauCeti.Analysis.Matrix.PosSemidef.Determinant
+import TauCeti.LinearAlgebra.Matrix.Range
 
 /-!
 # Links, lifts and gauges of a term
@@ -26,6 +27,8 @@ says that `γ` has cell rank `j`. `New.Filling.minorNorm j γ` is the absolute n
   determinant is the leading minor of order `j` (`New.Filling.det_paddedLeading`). For the matrix
   `S.frameProducts γ` its inverse gives the vectors that `f` and `γ f` share
   (`New.Filling.HasCellRank.exists_shared_frame_vector`).
+* `New.Filling.isotropicProducts`: the lattice of the products of the vectors of `Λ ∩ A` with the
+  image of the frame under an adelic element.
 * `New.Filling.latticeDisc`, `New.Filling.isotropicRowsIndex`, `New.Filling.torsionIndex`: a
   discriminant and two lattice indices. `New.submoduleIndex M M'` is the index of `M ⊓ M'` in `M'`,
   `New.colLattice` a column span.
@@ -81,7 +84,7 @@ index `genIndex δ` of a finite adele `δ`. This is the inverse of the factor by
 by `δ` scales Haar measure if `δ` is a unit, and `0` otherwise. If `0 ≤ x ≤ [det(vᴴ aᴴ Q b v')]`,
 then `x² ≤ [det v]² · |Nm det(aᴴ Q a)| · |Nm det(bᴴ Q b)| · [det v']²`. -/
 lemma liouville_gram [Fintype σ] [Fintype τ]
-    [DecidableEq σ] [HasPrimitiveRoot5040 E] {Q : Matrix τ τ E}
+    [DecidableEq σ] [HasEnoughRootsOfUnity E 5040] {Q : Matrix τ τ E}
     (hQ : ∀ w : NumberField.InfinitePlace E, (Q.map (Φ w)).PosDef) (a b : Matrix τ σ E)
     (v v' : GL σ (𝔸f E)) (h_det : (aᴴ * Q * b).det ≠ 0) {x : ℝ} (hx : 0 ≤ x)
     (h_index :
@@ -124,10 +127,10 @@ lemma gram_linkMatrix_mul {S : Filling E 𝔰} {γ γ' : S.G E} {t : Matrix 𝔰
   let y : 𝔰.BesselIndex → E := t'.col j
   obtain ⟨hx, hγx⟩ :
       (∀ l : Fin 𝔰.ϱ, x (eStar l) = 0) ∧ ∀ l : Fin 𝔰.ϱ, (γ⁻¹.val.val *ᵥ x) (eStar l) = 0 :=
-    orthogonal_isotropicFramePair_iff.1 (congrFun (congrArg transpose ht) i)
+    orthogonal_isotropicFramePair_iff.1 (congrArg (Matrix.col · i) ht)
   obtain ⟨hy, hγy⟩ :
       (∀ l : Fin 𝔰.ϱ, y (eStar l) = 0) ∧ ∀ l : Fin 𝔰.ϱ, (γ'⁻¹.val.val *ᵥ y) (eStar l) = 0 :=
-    orthogonal_isotropicFramePair_iff.1 (congrFun (congrArg transpose ht') j)
+    orthogonal_isotropicFramePair_iff.1 (congrArg (Matrix.col · j) ht')
   change star (linkMatrix γ *ᵥ x) ᵥ* (a • S.ratMiddle E).fromBlocks 0 0 (-b • S.ratMiddle E) ⬝ᵥ
       linkMatrix γ' *ᵥ y =
     a * star x ᵥ* S.ratGram ⬝ᵥ y - b * star x ᵥ* S.ratGram ⬝ᵥ (γ * γ'⁻¹).val.val *ᵥ y
@@ -140,20 +143,25 @@ lemma gram_linkMatrix_mul {S : Filling E 𝔰} {γ γ' : S.G E} {t : Matrix 𝔰
   simp [linkMatrix_mulVec, fromBlocks_mulVec, smul_mulVec, neg_mulVec, dotProduct, mul_sum,
     sub_eq_add_neg, mul_add, mul_left_comm]
 
+omit [CMType E] in
+/-- If the column span of a matrix `y` is contained in a submodule `V`, then every column of `y`
+lies in `V`. -/
+lemma col_mem_of_colSpan_le {m σ : Type} [Fintype σ] {y : Matrix m σ E} {V : Submodule E (m → E)}
+    (hy : colSpan y ≤ V) (a : σ) : y.col a ∈ V := hy (y.col_mem_range_mulVecLin a)
+
 /-- Let `A` be the isotropic span of the basis vectors `e₁, …, e_ϱ`. The link of `γ` is the space of
 the pairs of middle coordinates (those in `X₀ ⊕ E z`) of `t` and `γ⁻¹ t`, for `t` orthogonal to `A`
 and `γ A`. Two matrices `v`, `u` with columns in the link are orthogonal for the form
 `S.linkForm = diag(T, -T)`, where `T = S.ratMiddle E` is the Gram matrix of `X₀ ⊕ E z`. -/
-lemma gram_linkForm_eq_zero_of_le_link [Fintype τ] [DecidableEq τ] {S : Filling E 𝔰} {γ : S.G E}
+lemma gram_linkForm_eq_zero_of_le_link [Fintype τ] {S : Filling E 𝔰} {γ : S.G E}
     {v : Matrix (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex) τ E} [Fintype σ]
     {u : Matrix (𝔰.MiddleIndex ⊕ 𝔰.MiddleIndex) σ E}
     (hv : colSpan v ≤ link γ) (hu : colSpan u ≤ link γ) : vᴴ * S.linkForm * u = 0 := by
-  classical
   -- each entry pairs a column of `v` with a column of `u`, and both lie in the link
   rw [Matrix.mul_assoc]
   ext i j
-  have huj : u.col j ∈ link γ := hu ⟨Pi.single j 1, u.mulVec_single_one j⟩
-  have hvi : v.col i ∈ link γ := hv ⟨Pi.single i 1, v.mulVec_single_one i⟩
+  have huj : u.col j ∈ link γ := col_mem_of_colSpan_le hu j
+  have hvi : v.col i ∈ link γ := col_mem_of_colSpan_le hv i
   change star (v.col i) ⬝ᵥ S.linkForm *ᵥ u.col j = 0
   exact mem_link_iff_orthogonal.1 huj _ hvi
 
@@ -317,12 +325,6 @@ lemma det_gram_linkMetric_ne_zero (h : HasLeftInv v) : (vᴴ * S.linkMetric * v)
   simpa [map_det, map_conjTranspose] using
     ((linkMetric_posDef w).conjTranspose_mul_mul_same (h.map (Φ w)).injective_mulVec).det_pos.ne'
 
-omit [CMType E] in
-/-- If `v` has a left inverse, the number of its columns is the dimension of their span. -/
-lemma card_eq_finrank_colSpan {v : Matrix σ τ E} (h : HasLeftInv v) :
-    Fintype.card τ = Module.finrank E (colSpan v) := by
-  simp [v.mulVecLin.finrank_range_of_inj h.injective_mulVec]
-
 /-- In the lattice coordinates `S.classCoord c`, the frame pair `framePair γ` (entries embedded in
 the finite adeles) is `framePair` of `S.translateByClassReps c c' γ`, namely h_c⁻¹ γ h_c'. -/
 lemma classCoord_mul_framePair :
@@ -355,7 +357,6 @@ lemma framePair_translateByClassReps_mul_classCoord {S : Filling E 𝔰} {ι ρ 
       (S.latticeMiddle (𝔸f E)).splitGram *
         (S.classCoord c * finAdeleMatrix t) =
       finAdeleMatrix (((framePair γ).submatrix id g)ᴴ * S.ratGram * t) := by
-  classical
   -- selecting columns commutes with the change of coordinates
   have h_select : (framePair (S.translateByClassReps c c' γ)).submatrix id g =
       S.classCoord c * finAdeleMatrix ((framePair γ).submatrix id g) :=
@@ -384,12 +385,12 @@ open NumberField Matrix Fin Pointwise
 
 namespace New.Filling
 
-variable {E : Type} [Field E] [CMType E] [HasPrimitiveRoot5040 E] {𝔰 : Shape}
+variable {E : Type} [Field E] [CMType E] {𝔰 : Shape}
 
 section
 
-variable (S : Filling E 𝔰) {R : Type*} (j : Fin (𝔰.ϱ + 2)) (c : S.Classes)
-  (Z : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R) (k : S.GFin)
+variable [HasEnoughRootsOfUnity E 5040] (S : Filling E 𝔰) {R : Type*} (j : Fin (𝔰.ϱ + 2))
+  (c : S.Classes) (Z : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R) (k : S.GFin)
 
 /-! ### Rows of the matrix of products -/
 
@@ -399,8 +400,16 @@ abbrev IndexBelow : Type := {a : Fin 𝔰.ϱ // a.val < j}
 /-- The rows of `Z` that belong to the isotropic vectors of the frame. -/
 abbrev isotropicRows : Matrix (Fin 𝔰.ϱ) (Fin (𝔰.ϱ + 1)) R := Z.submatrix (castSucc (n := 𝔰.ϱ)) id
 
+/-- A right inverse of the full matrix gives a left inverse of the adjoint of its first rows. -/
+lemma hasLeftInv_isotropicRows_conjTranspose [CommRing R] [StarRing R]
+    {Y X : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R} (h : Y * X = 1) :
+    HasLeftInv (isotropicRows Y)ᴴ := by
+  refine ⟨Xᴴ.submatrix castSucc id, ?_⟩
+  change (Xᴴ * Yᴴ).submatrix castSucc castSucc = 1
+  rw [← conjTranspose_mul, h, conjTranspose_one, submatrix_one _ (castSucc_injective _)]
+
 /-- The first `j` rows of `Z`, completed by rows of the identity matrix. -/
-def paddedLeading [CommRing R] : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R :=
+def paddedLeading [Zero R] [One R] : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R :=
   of fun a b ↦ if a.val < ↑j then Z a b else if a = b then 1 else 0
 
 /-- The matrix `paddedLeading j Z` keeps the first `j` rows of `Z` and completes them by the
@@ -417,6 +426,25 @@ lemma det_paddedLeading [CommRing R] {j : Fin (𝔰.ϱ + 2)}
   -- What is left is to match the piecewise rows and the decidability instances.
   convert! Z.det_piecewise_one_eq_submatrix_det {a : Fin (𝔰.ϱ + 1) | a.val < j} <;> aesop
 
+/-- If `Z *ᵥ x` is supported on the last coordinate `𝔰.top` and `x` agrees with column `b` of `1`
+from index `j ≤ b` onward, then `paddedLeading j Z *ᵥ x = Pi.single b 1`. -/
+private lemma paddedLeading_mulVec_eq_single [NonAssocSemiring R] {j : Fin (𝔰.ϱ + 2)}
+    {Z : Matrix (Fin (𝔰.ϱ + 1)) (Fin (𝔰.ϱ + 1)) R} {b : Fin (𝔰.ϱ + 1)} (hjb : j.val ≤ b.val)
+    {x : Fin (𝔰.ϱ + 1) → R} {c : R} (hZ : Z *ᵥ x = Pi.single 𝔰.top c)
+    (hx : ∀ a : Fin (𝔰.ϱ + 1), j.val ≤ a.val → x a = col 1 b a) :
+    paddedLeading j Z *ᵥ x = Pi.single b 1 := by
+  ext a
+  by_cases ha : a.val < j.val
+  · -- A row of index `< j ≤ b` is a row of `Z`, and it is not the last one.
+    have ha_top : a ≠ 𝔰.top := Fin.ne_of_val_ne (by simp; lia)
+    have hab : a ≠ b := Fin.ne_of_val_ne (by lia)
+    calc (paddedLeading j Z *ᵥ x) a = (Z *ᵥ x) a := by
+          simp [paddedLeading, mulVec, dotProduct, ha]
+      _ = (Pi.single b 1 : Fin (𝔰.ϱ + 1) → R) a := by simp [hZ, ha_top, hab]
+  · -- The rows from `j` on are rows of `1`.
+    simp [paddedLeading, mulVec, dotProduct, ha, hx a (not_lt.1 ha), Matrix.one_apply,
+      Pi.single_apply]
+
 /-! ### Discriminants and indices -/
 
 /-- The middle coordinates of the image of the frame under `γ`: those in `X₀` and along `z`. -/
@@ -428,13 +456,29 @@ abbrev frameMiddle (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex R) :
 class `c` and a subspace `V` of `X₀`. -/
 def latticeDisc : Submodule E (𝔰.κ → E) → ℝ := sublatticeDiscriminant (S.gram_classCoordX₀ c)
 
+/-- The lattice of the products of the vectors of `Λ ∩ A` with the frame `k e₁, …, k e_ϱ, k z`, for
+the standard lattice `Λ` and the isotropic space `A` spanned by `e₁, …, e_ϱ`. A vector can be moved
+by a vector of `Λ ∩ A` to one orthogonal to this frame exactly if its own products with the frame
+lie in this lattice. -/
+def isotropicProducts : Submodule (Ô E) (Fin (𝔰.ϱ + 1) → 𝔸f E) :=
+  colLattice (Ô E) (isotropicRows ((S.latticeMiddle (𝔸f E)).frameGram k))ᴴ
+
+omit [HasEnoughRootsOfUnity E 5040] in
+/-- For `k = h_c⁻¹ γ h_c'` the lattice is spanned by rational vectors: the products of the frame
+with its image under `k` are those with its image under `γ`, as the bases of the lattices of the
+classes contain the frame. -/
+lemma isotropicProducts_translateByClassReps (c c' : S.Classes) (γ : S.G E) :
+    S.isotropicProducts (S.translateByClassReps c c' γ) =
+      colLattice (Ô E) (isotropicRows (finAdeleMatrix (S.frameProducts γ)))ᴴ := by
+  rw [isotropicProducts, frameGram_translateByClassReps]
+
 /-- Among the products of `Λ ∩ A` with the frame of `k`, the index of those that
 come from the vectors `e_a` with `a < j`. -/
 def isotropicRowsIndex : ℕ :=
   submoduleIndex
     (colLattice (Ô E)
       (submatrix ((S.latticeMiddle (𝔸f E)).frameGram k) (fun a : IndexBelow j ↦ a.1.castSucc) id)ᴴ)
-    (colLattice (Ô E) (isotropicRows ((S.latticeMiddle (𝔸f E)).frameGram k))ᴴ)
+    (S.isotropicProducts k)
 
 /-- The index of `Λ ∩ A + k (Λ ∩ A)` in `Λ ∩ (A + k A)`, for the standard lattice `Λ` and the
 isotropic space `A`. -/
@@ -493,7 +537,7 @@ def IsNearTermAt (c : S.Classes) (t : S.reducedImage besselS) (p : S.Classes × 
   (S.IsNearRepresentative c p.1 p.2 ∧ ∃ j : Fin (𝔰.ϱ + 2), S.HasCellRank j p.2) ∧
     ∃ s : S.ResidueGL, p.2 ∈ S.termsOver c s p.1 ∧ (Subgroup.groupEquivQuotientProdSubgroup s).2 = t
 
-omit [HasPrimitiveRoot5040 E] in
+omit [HasEnoughRootsOfUnity E 5040] in
 /-- At the top rank `j = ϱ + 1` all isotropic vectors of the frame are counted, so the index
 `isotropicRowsIndex` is `1`. -/
 lemma isotropicRowsIndex_top : S.isotropicRowsIndex ⊤ k = 1 :=
@@ -504,22 +548,21 @@ end
 
 /-! ### Terms of cell rank `j` -/
 
-section
+namespace HasCellRank
 
-omit [HasPrimitiveRoot5040 E]
+variable {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E} (h : S.HasCellRank j γ)
+include h
 
 /-- If `γ` has cell rank `j` (`S.HasCellRank j γ`), then `S.minorNorm j γ`, the absolute norm of the
 leading minor of order `j` of `S.frameProducts γ` (divided by a power of `N` when `j = ϱ + 1`), is
 positive. -/
-lemma HasCellRank.minorNorm_pos {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
-    (h : S.HasCellRank j γ) : 0 < S.minorNorm j γ := by
+lemma minorNorm_pos : 0 < S.minorNorm j γ := by
   simp [minorNorm, h.leadingMinor_ne_zero, _root_.pos_iff_ne_zero, Nat.Prime.ne_zero]
 
 /-- If `γ` has cell rank `j` for `S`, then so does `γ⁻¹`. That is, `New.NormOnePairOccursFrom j`
 holds, the leading minor `D_j` of `S.frameProducts` is nonzero, and `S.termDisc` is nonzero exactly
 when `j = ϱ+1`, for `γ⁻¹` as for `γ`. -/
-lemma HasCellRank.inv {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
-    (h : S.HasCellRank j γ) : S.HasCellRank j γ⁻¹ := by
+lemma inv : S.HasCellRank j γ⁻¹ := by
   -- `S.frameProducts γ⁻¹` is the conjugate transpose of `S.frameProducts γ`, so its leading minors
   -- are the conjugates, and `frameDisc`, made of the products of minors with their conjugates, does
   -- not change.
@@ -531,8 +574,7 @@ lemma HasCellRank.inv {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
 /-- If `γ` has cell rank `j` (`S.HasCellRank j γ`), then `paddedLeading j (S.frameProducts γ)`, the
 first `j` rows of `S.frameProducts γ` completed by identity rows, is invertible: its product with
 its inverse is `1`. -/
-lemma HasCellRank.paddedLeading_mul_inv {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
-    (h : S.HasCellRank j γ) :
+lemma paddedLeading_mul_inv :
     paddedLeading j (S.frameProducts γ) * (paddedLeading j (S.frameProducts γ))⁻¹ = 1 := by
   simp [h.leadingMinor_ne_zero]
 
@@ -542,8 +584,7 @@ with `γ f` is nonzero. The matrix `paddedLeading j Z` keeps the rows `a < j` of
 the identity elsewhere; its determinant is `D_j`, so it is invertible. For `b ≥ j`, the combination
 of the columns `frameImage γ` of `γ f` whose coefficients form column `b` of its inverse is
 `frameImage 1 *ᵥ w` for some `w`, so it lies in the span of `f`. -/
-lemma HasCellRank.exists_shared_frame_vector {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
-    (h : S.HasCellRank j γ) {b : Fin (𝔰.ϱ + 1)} (hjb : j.val ≤ b.val) :
+lemma exists_shared_frame_vector {b : Fin (𝔰.ϱ + 1)} (hjb : j.val ≤ b.val) :
     ∃ w : Fin (𝔰.ϱ + 1) → E, frameImage 1 *ᵥ w =
       frameImage γ.val.val *ᵥ col (paddedLeading j (S.frameProducts γ))⁻¹ b := by
   -- The norm-one pairs occurring from `j` on give `x` equal to the `b`-th basis vector from index
@@ -555,29 +596,19 @@ lemma HasCellRank.exists_shared_frame_vector {S : Filling E 𝔰} {j : Fin (𝔰
     exists_frameImage_eq_of_normOnePairOccursFrom h.normOnePairOccursFrom (col 1 b)
   have hZ : S.frameProducts γ *ᵥ x = Pi.single 𝔰.top (-↑S.N * w 𝔰.top) :=
     frameProducts_mulVec_of_frameImage_eq hwx
-  have h_col : paddedLeading j (S.frameProducts γ) *ᵥ x = Pi.single b 1 := by
-    ext a
-    by_cases ha : a.val < j.val
-    · -- A row of index `< j ≤ b` is a row of the products, and it is not the last one.
-      have ha_top : a ≠ 𝔰.top := Fin.ne_of_val_ne (by simp; lia)
-      have hab : a ≠ b := Fin.ne_of_val_ne (by lia)
-      calc (paddedLeading j (S.frameProducts γ) *ᵥ x) a = (S.frameProducts γ *ᵥ x) a := by
-            simp [paddedLeading, mulVec, dotProduct, ha]
-        _ = (Pi.single b 1 : Fin (𝔰.ϱ + 1) → E) a := by simp [hZ, ha_top, hab]
-    · -- The rows from `j` on are rows of `1`.
-      simp [paddedLeading, mulVec, dotProduct, ha, hx a (not_lt.1 ha), Matrix.one_apply,
-        Pi.single_apply]
+  have h_col : paddedLeading j (S.frameProducts γ) *ᵥ x = Pi.single b 1 :=
+    paddedLeading_mulVec_eq_single hjb hZ hx
   -- The padded matrix is invertible, its determinant being a nonzero leading minor.
   have hx_col : col (paddedLeading j (S.frameProducts γ))⁻¹ b = x := by
     simp [← mulVec_single_one, ← h_col, h.leadingMinor_ne_zero]
   exact ⟨w, by rw [hx_col, hwx]⟩
 
-variable {S : Filling E 𝔰} {γ : S.G E} in
 /-- If `γ` has cell rank `j` (`S.HasCellRank j γ`), which includes that `j = ϱ + 1` exactly when
 `gr(γ) = S.termDisc γ ≠ 0`, and `S.termDisc γ = 0`, then `j ≤ ϱ`. -/
-lemma HasCellRank.le_of_termDisc_eq_zero {j : Fin (𝔰.ϱ + 2)} (h_rank : S.HasCellRank j γ)
-    (h_disc : S.termDisc γ = 0) : j.val ≤ 𝔰.ϱ :=
-  not_lt.1 fun h_lt ↦ h_rank.lt_iff_termDisc_ne_zero.1 h_lt h_disc
+lemma le_of_termDisc_eq_zero (h_disc : S.termDisc γ = 0) : j.val ≤ 𝔰.ϱ :=
+  not_lt.1 fun h_lt ↦ h.lt_iff_termDisc_ne_zero.1 h_lt h_disc
+
+end HasCellRank
 
 omit [CMType E] in
 /-- If a square matrix `Z` kills a nonzero vector `x` whose coefficients vanish from the index `j`
@@ -589,7 +620,7 @@ lemma leadingMinor_eq_zero_of_mulVec_eq_zero {j : Fin (𝔰.ϱ + 2)}
   have h_padded : paddedLeading j Z *ᵥ x = 0 := by
     funext b
     have hb_row : (Z *ᵥ x) b = 0 := congrFun hZx b
-    by_cases hb : b.val < j.val <;> simp_all [paddedLeading, mulVec, dotProduct]
+    by_cases b.val < j.val <;> simp_all [paddedLeading, mulVec, dotProduct]
   rw [← det_paddedLeading]
   exact exists_mulVec_eq_zero_iff.1 ⟨x, hx_ne, h_padded⟩
 
@@ -633,8 +664,6 @@ lemma HasCellRank.unique {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G 
   · have hj := h.lt_iff_termDisc_ne_zero.2 h_disc
     have hj' := h'.lt_iff_termDisc_ne_zero.2 h_disc
     omega
-
-end
 
 end New.Filling
 
@@ -699,20 +728,20 @@ determinant by `r ⬝ᵥ y`. -/
 lemma New.det_updateRow_of_mulVec_eq_single {R n : Type*} [CommRing R] [Fintype n] [DecidableEq n]
     {B : Matrix n n R} {i : n} {y : n → R} (hy : B *ᵥ y = Pi.single i 1) (r : n → R) :
     (B.updateRow i r).det = r ⬝ᵥ y * B.det := by
-  have h_col : B.adjugate *ᵥ Pi.single i 1 = B.det • y := by
-    rw [← hy, mulVec_mulVec, adjugate_mul, smul_mulVec, one_mulVec]
-  calc (B.updateRow i r).det = (r ᵥ* B.adjugate) ⬝ᵥ Pi.single i 1 := by
-        rw [← cramer_transpose_apply, cramer_eq_adjugate_mulVec, ← adjugate_transpose,
-          mulVec_transpose, dotProduct_single, mul_one]
+  calc (B.updateRow i r).det = Bᵀ.cramer r ⬝ᵥ (B *ᵥ y) := by
+        rw [hy, dotProduct_single, mul_one, cramer_transpose_apply]
+    _ = (Bᵀ *ᵥ Bᵀ.cramer r) ⬝ᵥ y := by rw [dotProduct_mulVec, mulVec_transpose]
     _ = r ⬝ᵥ y * B.det := by
-        rw [← dotProduct_mulVec, h_col, dotProduct_smul, smul_eq_mul, mul_comm]
+      rw [mulVec_cramer, det_transpose, smul_dotProduct, smul_eq_mul, mul_comm]
 
 namespace New.Filling
 
 variable {E : Type} [Field E] [CMType E] {𝔰 : Shape}
+variable {S : Filling E 𝔰}
+variable {j : Fin (𝔰.ϱ + 2)}
 
 /-- The leading minors for `γ⁻¹` are the conjugates of those for `γ`, so their norms agree. -/
-lemma minorNorm_inv {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E} :
+lemma minorNorm_inv {γ : S.G E} :
     S.minorNorm j γ⁻¹ = S.minorNorm j γ := by
   simp [minorNorm, leadingMinor, ← conjTranspose_submatrix, abs_norm_eq_prod_norm_sq]
 
@@ -723,8 +752,7 @@ root of unity. Let `N = S.N` be the prime of the data `S`. Let `γ` have cell ra
 `γ f`. Keep the rows `a < j` and the last row (index `𝔰.top`) of `Z`, and put rows of the identity
 matrix for the others. The absolute value of the norm to `ℚ` of the determinant is
 `N ^ (2 r) * S.minorNorm j γ`. -/
-lemma HasCellRank.abs_norm_det_updateRow_paddedLeading {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)}
-    {γ : S.G E} (h : S.HasCellRank j γ) :
+lemma HasCellRank.abs_norm_det_updateRow_paddedLeading {γ : S.G E} (h : S.HasCellRank j γ) :
     |(Algebra.norm ℚ ((paddedLeading j (S.frameProducts γ)).updateRow 𝔰.top
         (S.frameProducts γ 𝔰.top)).det : ℝ)| =
       S.N ^ (2 * numInfPlaces E) * S.minorNorm j γ := by
@@ -760,7 +788,7 @@ minor `D_j` of order `j` of `Z` is nonzero, and `j = ϱ + 1` exactly when `S.ter
 the absolute norm of `S.subframeMinor j γ`, the minor of `Z` on the first `j` rows and columns and
 the last one, is `N ^ (2 r) * S.minorNorm j γ`. Here `N = S.N` is the prime of the data `S`, and
 `S.minorNorm j γ` is the absolute norm of `D_j`, divided by `N ^ (2 r)` when `j = ϱ + 1`. -/
-lemma HasCellRank.abs_norm_subframeMinor {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
+lemma HasCellRank.abs_norm_subframeMinor {γ : S.G E}
     (hγ : S.HasCellRank j γ) :
     |(Algebra.norm ℚ (S.subframeMinor j γ) : ℝ)| = S.N ^ (2 * numInfPlaces E) * S.minorNorm j
       γ := by
@@ -781,7 +809,7 @@ products of the frame `f = (e₁, …, e_ϱ, z)` with `k f`; `S.isotropicRowsInd
 the lattice that they span, of the lattice spanned by the first `j` of them. Then the gauge
 `𝗀♯ = S.minorGauge j c c' γ` is `N ^ r * S.minorNorm j γ` divided by the product of these indices at
 `k` and at `k⁻¹`. -/
-lemma HasCellRank.minorGauge_eq {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
+lemma HasCellRank.minorGauge_eq {γ : S.G E}
     (hγ : S.HasCellRank j γ) (c c' : S.Classes) :
     S.minorGauge j c c' γ = S.N ^ numInfPlaces E * S.minorNorm j γ /
       (S.isotropicRowsIndex j (S.translateByClassReps c c' γ) *
@@ -802,7 +830,7 @@ larger of `N ^ r * S.minorNorm j γ` and `S.termDiscNorm γ`, the product of the
 products of the frame `f = (e₁, …, e_ϱ, z)` with `k f`; `S.isotropicRowsIndex j k` is the index, in
 the lattice that they span, of the lattice spanned by the first `j` of them. Then
 `S.maxGauge j c c' γ` is `m` divided by the product of these indices at `k` and at `k⁻¹`. -/
-lemma HasCellRank.maxGauge_eq {S : Filling E 𝔰} {j : Fin (𝔰.ϱ + 2)} {γ : S.G E}
+lemma HasCellRank.maxGauge_eq {γ : S.G E}
     (hγ : S.HasCellRank j γ) (c c' : S.Classes) :
     S.maxGauge j c c' γ = (S.termDiscNorm γ ⊔ S.N ^ numInfPlaces E * S.minorNorm j γ) /
       (S.isotropicRowsIndex j (S.translateByClassReps c c' γ) *

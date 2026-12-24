@@ -10,7 +10,9 @@ import Lib.Adelic.Reduction.DefiniteClassSums
 import Lib.GLn.SchurModule.SchurNorm
 import Lib.GaloisRep.BaseChange.GlobalRoot
 import Lib.General.LinearAlgebra.MatrixPolynomials
-import Lib.General.LinearAlgebra.PartnerAlgebra
+import TauCeti.Combinatorics.Enumerative.WeightedSampleTotal
+import TauCeti.LinearAlgebra.Matrix.Kronecker.CyclicTrace
+import TauCeti.LinearAlgebra.Matrix.Nonsingular.Inverse
 import Lib.Shimura.TraceFormula.DefiniteTrace
 
 /-!
@@ -65,6 +67,17 @@ def New.IsSampleTotal {P A : Type*} (M : P → P → Set A) (F : P → ℂ) (c a
     a = lift ℂ ℂ P F w ∧
     ∀ y : P, (∀ x : P, ∀ g ∈ M x y, F x ≠ 0) → lift ℂ ℂ P (fun x ↦ (M x y).ncard) w = c
 
+open Classical in
+/-- View `IsSampleTotal` as a weighted sample total, marking nonempty moves from zeros with `1`. -/
+private lemma New.IsSampleTotal.toWeighted {P A : Type*} {M : P → P → Set A} {F : P → ℂ} {c a : ℂ}
+    (h : IsSampleTotal M F c a) : TauCeti.IsWeightedSampleTotal
+      (fun x y ↦ if F x = 0 ∧ (M x y).Nonempty then 1 else ((M x y).ncard : ℂ)) F c a := by
+  obtain ⟨w, rfl, hw⟩ := h
+  refine .intro w (by simp [lift_apply, linearCombination_apply]) fun y hy ↦ ?_
+  have hne x g (hg : g ∈ M x y) (h0 : F x = 0) := hy x (by simp [h0, nonempty_of_mem hg]) h0
+  rw [← hw y hne, lift_apply, linearCombination_apply]
+  exact Finsupp.sum_congr fun x _ ↦ by rw [ite_eq_right fun ⟨h0, g, hg⟩ ↦ hne x g hg h0]
+
 /-- Double counting of moves. `IsSampleTotal M F c a` says that, for finitely many points `p i` with
 complex weights `w i`, `a = ∑ w i * F (p i)` and `∑ w i * #(M (p i) y) = c` for every `y` such that
 `F x ≠ 0` whenever `M x y` (the set of moves from `x` to `y`, with `#` equal to `0` if infinite) is
@@ -80,46 +93,16 @@ lemma New.IsSampleTotal.mul_eq_mul_of_bijOn {P Q A B : Type*} {c d a b : ℂ} {M
     (h_bij : ∀ y : Q, F' y ≠ 0 →
       ∃ (z : P) (J : A → B), ∀ x : P, BijOn J (M x z) {g ∈ N y (m x) | x ∈ S}) :
     b * c = d * a := by
-  -- Count twice the moves from the points `y` of the second sample to the images `m x` of the
-  -- first: summing over `x` first gives `b * c`, summing over `y` first gives `d * a`.
-  obtain ⟨w, rfl, hw⟩ := h_tot
-  obtain ⟨u, rfl, hu⟩ := h_tot'
-  simp only [lift_apply, Finsupp.sum, smul_eq_mul] at hw hu ⊢
-  -- If `F' y ≠ 0`, the moves from `y` are counted by the moves to the point `z` of `h_bij`.
-  have sum_from (y : Q) :
-      F' y * c = F' y * ∑ x ∈ w.support, w x * {g ∈ N y (m x) | x ∈ S}.ncard := by
-    by_cases hy : F' y = 0
-    · simp [hy]
-    obtain ⟨z, J, hJ⟩ := h_bij y hy
-    -- a move from `x` to `z` gives one from `y` to `m x` with `x ∈ S`, so `F x = F' y ≠ 0`
-    have hF_ne_zero : ∀ x : P, ∀ g ∈ M x z, F x ≠ 0 := fun x g hg ↦ by
-      obtain ⟨hg_move, hx_mem⟩ := (hJ x).mapsTo hg
-      rwa [← hF'_eq x hx_mem y (J g) hg_move]
-    simp only [← hw z hF_ne_zero, (hJ _).ncard_eq]
-  -- If `F x ≠ 0`, then `F'` is nonzero at every point with a move to `m x`.
-  have sum_to (x : P) : d * F x = F x * ∑ y ∈ u.support, u y * (N y (m x)).ncard := by
-    by_cases hx : F x = 0
-    · simp [hx]
-    rw [← hu (m x) fun y g hg ↦ by rwa [hF'_eq x (hF_supp x hx) y g hg], mul_comm]
-  -- The terms agree: a move from `y` to `m x`, `x ∈ S`, gives `F' y = F x`, and `F x = 0` off `S`.
-  have term_eq (x : P) (y : Q) :
-      F' y * {g ∈ N y (m x) | x ∈ S}.ncard = F x * (N y (m x)).ncard := by
-    by_cases hx : x ∈ S
-    · obtain h_empty | ⟨g, hg⟩ := (N y (m x)).eq_empty_or_nonempty
-      · simp [h_empty]
-      · simp [hx, hF'_eq x hx y g hg]
-    · simp [hx, not_imp_comm.mp (hF_supp x) hx]
-  calc
-    _ = ∑ y ∈ u.support, u y * (F' y * c) := by simp only [Finset.sum_mul, mul_assoc]
-    _ = ∑ y ∈ u.support, ∑ x ∈ w.support,
-          w x * u y * (F' y * {g ∈ N y (m x) | x ∈ S}.ncard) := by
-      simp only [sum_from, Finset.mul_sum, mul_assoc, mul_left_comm]
-    _ = ∑ x ∈ w.support, ∑ y ∈ u.support, w x * u y * (F x * (N y (m x)).ncard) := by
-      simp only [term_eq]
-      exact Finset.sum_comm
-    _ = ∑ x ∈ w.support, w x * (d * F x) := by
-      simp only [sum_to, Finset.mul_sum, mul_assoc, mul_left_comm]
-    _ = _ := by simp only [Finset.mul_sum, mul_left_comm]
+  refine h_tot.toWeighted.mul_eq_mul h_tot'.toWeighted m (fun x hx y hK' ↦ ?_) fun y hy ↦ ?_
+  · obtain ⟨g, hg⟩ : (N y (m x)).Nonempty :=
+      by_contra fun h ↦ hK' (by simp [Set.not_nonempty_iff_eq_empty.mp h])
+    exact hF'_eq x (hF_supp x hx) y g hg
+  · obtain ⟨z, J, hJ⟩ := h_bij y hy
+    have hne (x : P) (g : A) (hg : g ∈ M x z) : F x ≠ 0 :=
+      let ⟨hg', hx⟩ := (hJ x).mapsTo hg; hF'_eq x hx y (J g) hg' ▸ hy
+    refine ⟨z, fun x hx ↦ ?_, fun x hx ↦ by simp [Set.eq_empty_of_forall_notMem (hne x · · hx)]⟩
+    rw [ite_eq_right fun h ↦ hx h.1, ite_eq_right fun h ↦ hy h.1]
+    exact congrArg Nat.cast ((hJ x).ncard_eq.trans (by simp [hF_supp x hx]))
 
 end MoveCounting
 
@@ -148,7 +131,7 @@ private lemma New.Space.compLeft_comp_funLeft_mem_forms (σ : Gf E n ≃* Gf E n
     (hs : ∀ γ : U V.J, s * V.weightRep κ.fst κ.snd γ = V.weightRep κ.fst κ.snd (τ γ) * s)
     {ψ : Gf E n → WeylIndex n κ.fst → ℂ} (hψ : ψ ∈ V.forms κ) :
     (s.compLeft (Gf E n) ∘ₗ funLeft ℂ (WeylIndex n κ.fst → ℂ) σ.symm) ψ ∈ V.forms κ := by
-  obtain ⟨hψ_smooth, hψ_equivariant⟩ := hψ
+  obtain ⟨hψ_smooth, _⟩ := hψ
   refine ⟨?_, ?_⟩
   · -- the twist is fixed by the preimage under `σ⁻¹` of the right stabiliser of `ψ`, which is open
     have h_stab : (rightStabilizer ψ).comap σ.symm.toMonoidHom ≤
@@ -218,7 +201,7 @@ private lemma New.Space.range_domRestrict_levelSpace_eq_coindV_inf {L : Subgroup
       (V.weightRep κ.fst κ.snd).coindV V.embFin ⊓ Submodule.pi (∅ : Set (Gf E n)) ⊥ ⊓
         levelSpace (rightRegular ℂ (Gf E n) (WeylIndex n κ.fst → ℂ)) L := by
   refine le_antisymm ?_ fun F hF ↦ ?_
-  · rintro _ ⟨⟨⟨ψ, hψ_smooth, hψ_equivariant⟩, hψ_fixed⟩, rfl⟩
+  · rintro _ ⟨⟨⟨ψ, _, hψ_equivariant⟩, hψ_fixed⟩, rfl⟩
     exact ⟨⟨hψ_equivariant, by simp⟩, fun k ↦ congrArg Subtype.val (hψ_fixed k)⟩
   · obtain ⟨⟨hF_equivariant, _⟩, hF_fixed⟩ := hF
     exact ⟨⟨⟨F, mem_smoothFunctions_of_eigen _ hL_open hF_fixed, hF_equivariant⟩,
@@ -269,32 +252,28 @@ lemma New.Space.isSampleTotal_twisted_trace {K L : Subgroup (Gf E n)} (σ : Gf E
     fun ψ hψ ↦ V.compLeft_comp_funLeft_mem_forms κ σ hσ_cont τ hτ s hs hψ,
     fun ψ hψ ↦ V.restrict_compLeft_comp_funLeft_mem_levelSpace κ σ hσ s _ hψ, ?_⟩
   rintro φ T ⟨a, rfl, hT⟩
-  -- the transporter `S J g h` is the finite set of rational `γ` with `g⁻¹ * j γ * h ∈ J` (`hS`);
-  -- it has `#(classAut V.Γf J g)` elements if `Γ g J = Γ h J` and is empty otherwise (`h_card`)
-  choose S hS h_card using fun (J : Subgroup (Gf E n)) [HasFiniteType V.Γf J] ↦
-    exists_transporter (u := V.embFin) V.Γf Fact.out .rfl J
+  -- The transporter at level `J` consists of the rational `γ` with `g⁻¹ * j γ * h ∈ J`.
   let wt (i : DoubleCoset.Quotient V.Γf L) : ℂ := ((Nat.card (classAut V.Γf L i.out) : ℚ)⁻¹ : ℚ)
   -- `cosetFn L a` lives on finitely many cosets `q`, and each is met by finitely many `γ`
   have h_fin (x : Gf E n) :
       (fun γ : U V.J ↦ cosetFn L a (x⁻¹ * j γ * σ x) *
         (ρ γ * s).trace ℂ (WeylIndex n κ.fst → ℂ)).HasFiniteSupport := by
     refine .mul_left ((cosetFn L a).hasFiniteSupport.preimage' fun q _ ↦
-      .ofFinset (S L (x * q.out) (σ x)) fun γ ↦ ?_) _
-    rw [hS, mul_inv_rev, mul_assoc, mul_assoc, ← mul_assoc x⁻¹, ← QuotientGroup.eq]
-    exact ⟨fun ⟨_, h⟩ ↦ h.symm.trans (Quotient.out_eq q),
-      fun h ↦ ⟨⟨γ, rfl⟩, (Quotient.out_eq q).trans h.symm⟩⟩
+      .ofFinset (transporter L j (x * q.out) (σ x)) fun γ ↦ ?_) _
+    rw [mem_transporter, mul_inv_rev, mul_assoc, mul_assoc, ← mul_assoc x⁻¹, ← QuotientGroup.eq]
+    exact ⟨fun h ↦ h.symm.trans (Quotient.out_eq q), fun h ↦ (Quotient.out_eq q).trans h.symm⟩
   refine ⟨∑ i, ∑ γ ∈ (h_fin i.out).toFinset, .single (i.out, γ) (wt i), ?_, ?_⟩
   · -- apply `trace_eq_weighted_sum` to the forms of level `L`, seen as functions on the group
     refine (trace_eq_weighted_sum (e := j) (ρ := ρ) (s := s) (D := ∅) (a := a)
       (domRestrict (Submodule.subtype _) _) (Subtype.val_injective.comp Subtype.val_injective)
       (V.range_domRestrict_levelSpace_eq_coindV_inf κ hL_open) (fun i ↦ i.out) wt
-      (fun i g ↦ S L g i.out)
+      (fun i g ↦ transporter L j g i.out)
       -- the side condition stays inline, since it elaborates only against the expected type that
       -- `trace_eq_weighted_sum` supplies
-      (by simp [j, hS, mul_assoc]) (by simp) (fun g _ ↦ ?_) σ hσ fun ψ ↦ ?_).2.trans ?_
+      (by simp [j, mem_transporter, mul_assoc]) (by simp) (fun g _ ↦ ?_) σ hσ fun ψ ↦ ?_).2.trans ?_
     · -- at level `L` the weighted number of transporters is `1`
       simpa only [wt, Rat.cast_inv, Rat.cast_natCast, relIndex_self, Nat.cast_one] using
-        V.sum_inv_card_classAut_mul_card_eq_relIndex le_rfl (S L) (h_card L) g
+        V.sum_inv_card_classAut_mul_card_eq_relIndex le_rfl (transporter L j) (card_transporter j) g
     · -- `T` acts on the `L`-fixed forms through the group ring element `a`
       have h_T_val (v : levelSpace (V.formTranslation κ) L) :
           ((T v : V.forms κ) : Gf E n → WeylIndex n κ.fst → ℂ) =
@@ -316,16 +295,17 @@ lemma New.Space.isSampleTotal_twisted_trace {K L : Subgroup (Gf E n)} (σ : Gf E
         smul_eq_mul, zero_mul, Finsupp.sum_single_index, j, ρ]
   · -- sort the transporter from `x` to `y` by the second coordinate `g⁻¹ * δ * τ g`
     rintro ⟨y, δ⟩ hy
-    have h_fibre (x : Gf E n) : #(S K y x) =
-        ∑ γ ∈ (h_fin x).toFinset, #{g ∈ S K y x | g⁻¹ * δ * τ g = γ} := by
+    have h_fibre (x : Gf E n) : #(transporter K j y x) =
+        ∑ γ ∈ (h_fin x).toFinset, #{g ∈ transporter K j y x | g⁻¹ * δ * τ g = γ} := by
       exact card_eq_sum_card_fiberwise fun g hg ↦ (h_fin x).mem_toFinset.2
-        (hy (x, g⁻¹ * δ * τ g) g ⟨((hS K y x g).mp hg).right, rfl⟩)
+        (hy (x, g⁻¹ * δ * τ g) g ⟨mem_transporter.mp hg, rfl⟩)
     -- `↓`: `h_fibre` must rewrite the card before `← Set.ncard_coe_finset` turns it into an ncard
-    calc _ = ∑ i, wt i * (#(S K y i.out) : ℂ) := by
+    calc _ = ∑ i, wt i * (#(transporter K j y i.out) : ℂ) := by
           simp only [Function.support_mul, map_sum, Finsupp.lift_apply, smul_eq_mul, zero_mul,
-            Finsupp.sum_single_index, ↓h_fibre, ← Set.ncard_coe_finset, coe_filter, hS,
-            MonoidHom.mem_range, exists_apply_eq_apply, true_and, Nat.cast_sum, mul_sum, j]
-      _ = L.relIndex K := V.sum_inv_card_classAut_mul_card_eq_relIndex hL (S K) (h_card K) y
+            Finsupp.sum_single_index, ↓h_fibre, ← Set.ncard_coe_finset, coe_filter, mem_transporter,
+            Nat.cast_sum, mul_sum, j]
+      _ = L.relIndex K :=
+        V.sum_inv_card_classAut_mul_card_eq_relIndex hL (transporter K j) (card_transporter j) y
 
 end TwistedTraceSum
 
@@ -348,6 +328,57 @@ variable {E E' n : Type} [Field E] [Field E'] [Algebra E E'] [IsGalois E E'] [Fi
 determinant that `κ` has at the place of `E` below it. -/
 noncomputable def New.Weight.baseChange (κ : Weight E) : Weight E' :=
   (fun u ↦ κ.1 (u.comap (algebraMap E E')), fun u ↦ κ.2 (u.comap (algebraMap E E')))
+
+/-- Let `E'/E` be Galois of prime degree `k + 1` with compatible CM types, let `σ ≠ 1` be in its
+Galois group, and let `φ v` extend `(Φ v).comp conj` from `E` to `E'`. Two embeddings that agree on
+`E` differ by a power of `σ`: for each infinite place `u` of `E'`, `(Φ u).comp conj = φ v ∘ σ ^ l`
+for the place `v` below `u` and some `l ≤ k`. -/
+private lemma New.exists_comp_pow_eq_comp_conj (hσ : σ ≠ 1) [Fact (finrank E E').Prime]
+    [CMType E] [hCM : CMTypeOver E E'] {k : ℕ} (hE : finrank E E' = k + 1)
+    {φ : InfinitePlace E → E' →+* ℂ} (hφ : ∀ v, (φ v).comp (algebraMap E E') = (Φ v).comp conj) :
+    ∃ i : InfinitePlace E' → Fin (k + 1), ∀ u : InfinitePlace E',
+      (φ (u.comap (algebraMap E E'))).comp ((σ ^ (i u : ℕ) : Gal(E'/E)) : E' →+* E') =
+        (Φ u).comp conj := by
+  have h_agree (u : InfinitePlace E') : (φ (u.comap (algebraMap E E'))).comp (algebraMap E E') =
+      ((Φ u).comp conj).comp (algebraMap E E') := by
+    have hΦ : ∀ x : E, Φ u (algebraMap E E' x) = Φ (u.comap (algebraMap E E')) x := by
+      simpa [RingHom.ext_iff] using hCM.eq_chosen_iff (Φ u)
+    rw [hφ]
+    ext x
+    simp [hΦ, starRingEnd_apply (R := E), starRingEnd_apply (R := E')]
+  have h_pow_bij : Bijective fun l : Fin (k + 1) ↦ σ ^ (l : ℕ) := by
+    simpa [← hE] using bijective_pow_of_ne_one_of_prime_finrank hσ
+  have h_exists (u : InfinitePlace E') : ∃ l : Fin (k + 1),
+      (φ (u.comap (algebraMap E E'))).comp ((σ ^ (l : ℕ) : Gal(E'/E)) : E' →+* E') =
+        (Φ u).comp conj :=
+    (AlgEquiv.symm_bijective.comp h_pow_bij).surjective.exists.mp
+      (exists_comp_symm_eq_of_comp_eq _ _ (h_agree u))
+  choose i hi using h_exists
+  exact ⟨i, hi⟩
+
+/-- In the setting of `New.exists_comp_pow_eq_comp_conj`, the map sending an infinite place `u` of
+`E'` to the exponent `i u` and the place below `u` is a bijection: it is injective, and the infinite
+places are unramified. -/
+private lemma New.bijective_sigma_mk_of_comp_pow_eq [CMType E] [CMTypeOver E E'] {k : ℕ}
+    (hE : finrank E E' = k + 1) {φ : InfinitePlace E → E' →+* ℂ}
+    {i : InfinitePlace E' → Fin (k + 1)}
+    (hi : ∀ u : InfinitePlace E',
+      (φ (u.comap (algebraMap E E'))).comp ((σ ^ (i u : ℕ) : Gal(E'/E)) : E' →+* E') =
+        (Φ u).comp conj) :
+    Bijective fun u ↦
+      (⟨i u, u.comap (algebraMap E E')⟩ : Σ _ : Fin (k + 1), InfinitePlace E) := by
+  have h_unram : IsUnramifiedAtInfinitePlaces E E' := ⟨by simp [InfinitePlace.IsUnramified]⟩
+  refine (Nat.bijective_iff_injective_and_card _).2 ⟨?_, ?_⟩
+  · -- equal pairs give `(Φ u).comp conj = (Φ u').comp conj` by `hi`; cancel `conj`, then `mk_Φ`
+    intro u u' h_pair
+    have h1 : i u = i u' := congrArg Sigma.fst h_pair
+    have h2 : u.comap (algebraMap E E') = u'.comap (algebraMap E E') := congrArg Sigma.snd h_pair
+    have hΦ : (Φ u).comp conj = (Φ u').comp conj := by rw [← hi u, ← hi u', h1, h2]
+    rw [← mk_Φ u, ← mk_Φ u']
+    exact congrArg InfinitePlace.mk (RingHom.ext fun x ↦ by
+      have h := DFunLike.congr_fun hΦ (conj x)
+      simpa only [RingHom.comp_apply, starRingEnd_self_apply] using h)
+  · simp [mul_comm, hE, h_unram.card_infinitePlace]
 
 /-- Twisted characters of a base changed weight. For `E'/E` Galois of prime degree `p` with
 compatible CM types and `σ ≠ 1` in its Galois group, let `ω` apply `σ` to entries and `ρ` be the
@@ -374,38 +405,14 @@ lemma New.exists_trace_mul_weightRep_eq_of_twistedNorm_eq [DecidableEq n] (hσ :
   -- of `s * ρ δ` is a sum over cycles, the trace of the product of the `G l δ`.
   obtain ⟨k, hE⟩ : ∃ k : ℕ, finrank E E' = k + 1 := Nat.exists_eq_add_one.2 hp.out.pos
   intro j ω ρ
-  -- `φ v` extends `(Φ v).comp conj` to `E'`; so does `(Φ u).comp conj` for `u` above `v`.
+  -- `φ v` extends `(Φ v).comp conj` to `E'`. Two embeddings that agree on `E` differ by a power of
+  -- `σ`: `(Φ u).comp conj = φ v ∘ σ ^ i u`.
   let φ (v : InfinitePlace E) : E' →+* ℂ := lift E' ((Φ v).comp conj)
-  have h_agree (u : InfinitePlace E') : (φ (u.comap (algebraMap E E'))).comp (algebraMap E E') =
-      ((Φ u).comp conj).comp (algebraMap E E') := by
-    have hΦ : ∀ x : E, Φ u (algebraMap E E' x) = Φ (u.comap (algebraMap E E')) x := by
-      simpa [RingHom.ext_iff] using hCM.eq_chosen_iff (Φ u)
+  obtain ⟨i, hi⟩ := exists_comp_pow_eq_comp_conj hσ hE (φ := φ) fun v ↦ by
     ext x
-    simp [φ, hΦ, starRingEnd_apply (R := E), starRingEnd_apply (R := E')]
-  -- Two embeddings that agree on `E` differ by a power of `σ`: `(Φ u).comp conj = φ v ∘ σ ^ i u`.
-  have h_pow_bij : Bijective fun l : Fin (k + 1) ↦ σ ^ (l : ℕ) := by
-    simpa [← hE] using bijective_pow_of_ne_one_of_prime_finrank hσ
-  have h_exists (u : InfinitePlace E') : ∃ l : Fin (k + 1),
-      (φ (u.comap (algebraMap E E'))).comp ((σ ^ (l : ℕ) : Gal(E'/E)) : E' →+* E') =
-        (Φ u).comp conj :=
-    (AlgEquiv.symm_bijective.comp h_pow_bij).surjective.exists.mp
-      (exists_comp_symm_eq_of_comp_eq _ _ (h_agree u))
-  choose i hi using h_exists
+    simp [φ]
   -- `u ↦ (i u, v)` is injective, so bijective by counting: the infinite places are unramified.
-  have h_unram : IsUnramifiedAtInfinitePlaces E E' := ⟨by simp [InfinitePlace.IsUnramified]⟩
-  have h_bij : Bijective fun u ↦
-      (⟨i u, u.comap (algebraMap E E')⟩ : Σ _ : Fin (k + 1), InfinitePlace E) := by
-    refine (Nat.bijective_iff_injective_and_card _).2 ⟨?_, ?_⟩
-    · -- equal pairs give `(Φ u).comp conj = (Φ u').comp conj` by `hi`; cancel `conj`, then `mk_Φ`
-      intro u u' h_pair
-      have h1 : i u = i u' := congrArg Sigma.fst h_pair
-      have h2 : u.comap (algebraMap E E') = u'.comap (algebraMap E E') := congrArg Sigma.snd h_pair
-      have hΦ : (Φ u).comp conj = (Φ u').comp conj := by rw [← hi u, ← hi u', h1, h2]
-      rw [← mk_Φ u, ← mk_Φ u']
-      exact congrArg InfinitePlace.mk (RingHom.ext fun x ↦ by
-        have h := DFunLike.congr_fun hΦ (conj x)
-        simpa only [RingHom.comp_apply, starRingEnd_self_apply] using h)
-    · simp [mul_comm, hE, h_unram.card_infinitePlace]
+  have h_bij := bijective_sigma_mk_of_comp_pow_eq hE hi
   let e : InfinitePlace E' ≃ Σ _ : Fin (k + 1), InfinitePlace E := ofBijective _ h_bij
   -- A basis index of `ρ` is a family of `k + 1` basis indices of the weight `κ`.
   let A : WeylIndex n (κ.baseChange : Weight E').fst ≃ (Fin (k + 1) → WeylIndex n κ.fst) :=
@@ -415,8 +422,8 @@ lemma New.exists_trace_mul_weightRep_eq_of_twistedNorm_eq [DecidableEq n] (hσ :
     (weylRep κ.fst κ.snd).comp (.pi fun v ↦ GeneralLinearGroup.map ((φ v).comp (σ ^ l).toRingHom))
   have h_G_succ (l : ℕ) (δ : U (1 : Matrix n n E')) : G l (ω δ) = G (l + 1) δ := rfl
   have h_tensor (δ : U (1 : Matrix n n E')) :
-      ρ δ = toLin' (of fun a b ↦ ∏ l : Fin (k + 1), G l δ (A a l) (A b l)) := by
-    refine (LinearMap.ext (stdSpace_weightRep_apply δ)).trans (congrArg _ (ext ?_))
+      ρ δ = ((kroneckerPi fun l : Fin (k + 1) ↦ G l δ).submatrix A A).mulVecLin := by
+    refine (LinearMap.ext (stdSpace_weightRep_apply δ)).trans (congrArg _ (Matrix.ext ?_))
     -- Schur matrices and determinants are products over the places, reindexed by `e`; the two
     -- sides then agree entrywise by the definitions of `e`, `A` and `κ.baseChange`.
     simp only [weylRep, ← hi, GeneralLinearGroup.map_comp, GeneralLinearGroup.map_comp_apply,
@@ -424,34 +431,18 @@ lemma New.exists_trace_mul_weightRep_eq_of_twistedNorm_eq [DecidableEq n] (hσ :
       Matrix.map_map, Matrix.smul_apply, FitsRanks.refl, schur_apply_eq_prod (Φ := InfinitePlace _),
       RingEquiv.toRingHom_eq_coe, AlgEquiv.toRingEquiv_toRingHom, MonoidHom.coe_comp,
       Function.comp_apply, MonoidHom.pi_apply, prod_smul, ← Fintype.prod_sigma', ← e.prod_comp,
-      of_apply, A.forall_congr_left, apply_symm_apply, G]
+      submatrix_apply, kroneckerPi_apply, A.forall_congr_left, apply_symm_apply, G]
     exact fun _ _ ↦ rfl
-  have h_norm (m : ℕ) (δ : U (1 : Matrix n n E')) :
-      twistedNorm ω (m + 1) δ = δ * twistedNorm ω m (ω δ) := by simp [twistedNorm]
-  -- Summing over the inner vertices of a cycle multiplies the matrices.
-  have h_cycle (m : ℕ) (δ : U (1 : Matrix n n E'))
-      (M : Matrix (WeylIndex n κ.fst) (WeylIndex n κ.fst) ℂ) :
-      trace (M * G 0 ((twistedNorm ω m (ω δ) : U (1 : Matrix n n E')) : GL n E')) =
-        ∑ x : Fin (m + 1) → WeylIndex n κ.fst,
-          M (x (last m)) (x 0) * ∏ l : Fin m, G (l + 1) δ (x l.castSucc) (x l.succ) := by
-    induction m generalizing δ M with
-    | zero =>
-      simp [twistedNorm, trace, reindex_equiv (consEquiv _), Fintype.sum_prod_type_right,
-        univ_eq_empty]
-    | succ m ih =>
-      -- Use `ih` for `ω δ` and `M * G 0 (ω δ)`; by definition `G l (ω δ) = G (l + 1) δ`.
-      simp [h_norm, ← (consEquiv fun _ : Fin (m + 2) ↦ _).sum_comp, ← mul_assoc, Matrix.mul_apply,
-        sum_mul, Fintype.sum_prod_type_right, prod_univ_succ, ih]
-      rfl
   -- `s` permutes the basis by rotating the index `Fin (k + 1)`.
-  refine ⟨(submatrix 1 (A.trans ((finRotate _).piCongrLeft' _)) A).toLin',
+  let P := permMatrixHom (R := ℂ) (piCongrLeft' (fun _ ↦ WeylIndex n κ.1) (finRotate (k + 1)).symm)
+  refine ⟨(P.submatrix A A).mulVecLin,
     fun (δ : U (1 : Matrix n n E')) ↦ ?_, fun δ γ h_norm_eq ↦ ?_⟩
   · -- Rotate the product; the last factor returns to the first because `σ ^ (k + 1) = 1`.
-    simp_rw [h_tensor, End.mul_eq_comp, ← toLin'_mul, mul_submatrix_one, one_submatrix_mul]
-    refine congrArg _ (ext fun a b ↦ (Equiv.prod_comp (finRotate _) _).symm.trans ?_)
-    simp only [h_G_succ]
+    simp_rw [h_tensor, End.mul_eq_comp, ← mulVecLin_mul, submatrix_mul_equiv]
+    rw [permMatrixHom_piCongrLeft'_mul_kroneckerPi (R := ℂ) (finRotate _)]
+    congr 4; funext l; rw [Function.comp_apply, h_G_succ]
     simp [G, val_add, ← hE, ← IsGalois.card_aut_eq_finrank]
-  · -- Both traces are the sum of `h_cycle` for `M = G 0 δ`.
+  · -- Both traces equal `trace (G 0 (j γ))` via the cyclic-shift Kronecker trace identity.
     have h_char : ((stdSpace E n).weightRep κ.fst κ.snd γ).trace ℂ (WeylIndex n κ.fst → ℂ) =
         trace (G 0 (j γ)) := by
       rw [LinearMap.ext (g := toLin' _) (stdSpace_weightRep_apply γ), trace_toLin'_eq]
@@ -460,11 +451,14 @@ lemma New.exists_trace_mul_weightRep_eq_of_twistedNorm_eq [DecidableEq n] (hσ :
       change ((Φ v).comp conj) ((γ : Matrix n n E) a b) =
         (φ v) ((σ ^ 0 : Gal(E'/E)) (algebraMap E E' ((γ : Matrix n n E) a b)))
       rw [pow_zero, AlgEquiv.one_apply, lift_algebraMap_apply]
-    -- by `h_norm_eq`, `j γ = δ * twistedNorm ω k (ω δ)`
-    rw [h_char, ← h_norm_eq, hE, h_norm, Subgroup.coe_mul, (G 0).map_mul, h_cycle k δ (G 0 δ)]
-    -- the trace of `s * ρ δ` unfolds to the same cycle sum
-    simp_rw [h_tensor, End.mul_eq_comp, ← toLin'_mul, trace_toLin'_eq, one_submatrix_mul]
-    simp [trace, ← A.symm.sum_comp, prod_univ_succ, ← cycleRange_last]
+    have h_iter (l : ℕ) (x : U 1) : ((G 0).comp (U 1).subtype) (ω^[l] x) = G l x :=
+      Nat.rec (fun _ ↦ rfl) (fun l ih x ↦ (ih _).trans (h_G_succ l x)) l x
+    simp_rw [h_tensor, End.mul_eq_comp, ← mulVecLin_mul, submatrix_mul_equiv, trace_mulVecLin_eq]
+    refine (A.sum_comp (diag (P * _))).trans ?_
+    rw [← trace, show (fun l : Fin (k + 1) ↦ G l δ) = _ from funext fun l ↦ (h_iter l δ).symm,
+      trace_permMatrixHom_finRotate_mul_kroneckerPi_iterate, MonoidHom.comp_apply,
+      Subgroup.coe_subtype, MonoidHom.twistedNorm_eq_list_prod_iterate, h_char,
+      show ((List.range (k + 1)).map fun i ↦ ω^[i] δ).prod = j γ from hE ▸ h_norm_eq]
 
 end BaseChangeWeight
 
@@ -501,6 +495,15 @@ lemma New.twistedNorm_inv_mul_mul_galoisGf {E E' n : Type*} [Field E] [CMType E]
   rw [h_iter, adeleMap_pow_finrank_eq_one]
   rfl
 
+/-- The embedding of the rational unitary points of the standard space over `E'` in the finite
+adelic unitary group is entrywise, through `algebraMap E' (𝔸f E')`. -/
+private lemma New.stdSpace_embFin_eq {E' n : Type} [Field E'] [CMType E']
+    [Fintype n] [DecidableEq n] :
+    (stdSpace E' n).embFin =
+      U.map (algebraMap E' (𝔸f E')) (fun x : E' ↦ (star_algebraMap_finAdele x).symm)
+        (map_one (algebraMap E' (𝔸f E')).mapMatrix) :=
+  MonoidHom.ext fun γ ↦ Subtype.ext (stdSpace_embFin γ)
+
 /-- A global completion of a norm root `z` of the characteristic polynomial `P` of a rational
 unitary `δ` over `E'`, when `σ` fixes `P`: for some rational `z₀` and adelic `b`,
 `x = z₀ * σ b * z` is invertible at `e ν` for every rational `ν` of characteristic polynomial `P`,
@@ -512,14 +515,13 @@ private lemma New.exists_isUnit_aeval_and_isRootQuotient_le {E E' n : Type} [Fie
     (h_fixed : σ • (δ : Matrix n n E').charpoly = (δ : Matrix n n E').charpoly)
     {z : (𝔸f E')[X]} (hz : IsNormRoot n (adeleMap σ) (finrank E E') 1 (kerCompNorm E' μ)
       ((δ : Matrix n n E').charpoly.map (algebraMap E' (𝔸f E'))) z) :
-    let e : U (1 : Matrix n n E') →* Gf E' n :=
-      U.map (algebraMap E' (𝔸f E')) (fun x : E' ↦ (star_algebraMap_finAdele x).symm)
-        (map_one (algebraMap E' (𝔸f E')).mapMatrix)
+    let e := (stdSpace E' n).embFin
     ∃ (z₀ : E'[X]) (b : (𝔸f E')[X]), ∀ ν : U (1 : Matrix n n E'),
       (ν : Matrix n n E').charpoly = (δ : Matrix n n E').charpoly →
         let x : (𝔸f E')[X] := z₀.map (algebraMap E' (𝔸f E')) * (b.map (adeleMap ↑σ) * z)
         IsUnit (aeval (e ν : Matrix n n (𝔸f E')) x) ∧
           IsRootQuotient (e ν) x ≤ IsRootQuotient (e ν) b := by
+  rw [stdSpace_embFin_eq]
   intro e
   have hσ_pow : σ ^ finrank E E' = 1 := by simp [← IsGalois.card_aut_eq_finrank]
   obtain ⟨z₀, b, hb⟩ := exists_global_root Fact.out hσ_pow hσ ⟨δ, rfl⟩ h_fixed hz
@@ -566,7 +568,7 @@ lemma New.exists_isRootQuotient_of_isNormRoot {E E' n : Type} [Field E] [CMType 
     have h_eq : (hP.choose : Matrix n n E').charpoly = P := hP.choose_spec.1
     have h_eval := New.exists_isUnit_aeval_and_isRootQuotient_le hσ
       (hC _ hP.choose_spec.2) (hz _ hP.choose_spec.2)
-    rwa [h_eq] at h_eval
+    rwa [stdSpace_embFin_eq, h_eq] at h_eval
   choose! z₀ b hb using h_global
   replace hb {ν : U 1} (hν_C : C (q ν)) := hb (q ν) ⟨ν, rfl, hν_C⟩ ν rfl
   -- `x(e ν)` is a product of commuting matrices, so each factor is invertible.
@@ -577,8 +579,8 @@ lemma New.exists_isRootQuotient_of_isNormRoot {E E' n : Type} [Field E] [CMType 
     simpa using (hb hν_C).left
   have h_unit_rat {ν : U 1} (hν_C : C (q ν)) : IsUnit (aeval (ν : Matrix n n E') (z₀ (q ν))) := by
     -- `e ν` is `ν` with `algebraMap E' (𝔸f E')` applied to the entries.
-    refine isUnit_of_mapMatrix (algebraMap E' (𝔸f E')) ?_
-    rw [RingHom.mapMatrix_apply, map_aeval_matrix]
+    refine (Matrix.isUnit_map_iff (algebraMap E' (𝔸f E')) _).1 ?_
+    rw [map_aeval_matrix]
     simpa [e, U.map] using (h_unit hν_C).left
   -- `A ν` and `B ν` are the unique roots for `z₀` at `ν` and for `x` at `e ν`.
   choose! A hA hA_uniq using fun ν (hν_C : C (q ν)) ↦ existsUnique_isRootQuotient (h_unit_rat hν_C)
@@ -622,8 +624,8 @@ private structure New.IsBaseChangeMaps (σ : Gal(E'/E))
     (j : U (1 : Matrix n n E) →* U (1 : Matrix n n E'))
     (ω : U (1 : Matrix n n E') →* U (1 : Matrix n n E')) (e : U (1 : Matrix n n E') →* Gf E' n) :
     Prop where
-  j_injective : Injective j
-  e_injective : Injective e
+  j_injective : Function.Injective j
+  e_injective : Function.Injective e
   map_apply_eq_galoisGf (δ : U (1 : Matrix n n E')) : e (ω δ) = galoisGf σ (e δ)
   map_apply_eq_baseChangeGf (γ : U (1 : Matrix n n E)) :
     e (j γ) = baseChangeGf ((stdSpace E n).embFin γ)
@@ -693,33 +695,24 @@ private lemma New.isBaseChangeMaps (μ : (𝔸f E)ˣ →* ℂˣ) [IsStep (E := E
     let j : U (1 : Matrix n n E) →* U (1 : Matrix n n E') :=
       U.map (algebraMap E E') (map_star_CM (algebraMap E E')) (map_one (algebraMap E E').mapMatrix)
     let ω : U (1 : Matrix n n E') →* U (1 : Matrix n n E') := U.mapEnd (map_star_CM σ)
-    let e : U (1 : Matrix n n E') →* Gf E' n :=
-      U.map (algebraMap E' (𝔸f E')) (fun x : E' ↦ (star_algebraMap_finAdele x).symm)
-        (map_one (algebraMap E' (𝔸f E')).mapMatrix)
+    let e := (stdSpace E' n).embFin
     New.IsBaseChangeMaps σ j ω e := by
+  have he := (stdSpace E' n).fact_embFin_injective.out
+  rw [stdSpace_embFin_eq] at he ⊢
   intro j ω e
   have hσ_alg : (σ : E' →+* E').comp (algebraMap E E') = algebraMap E E' :=
     RingHom.ext σ.commutes
-  refine ⟨fun γ₁ γ₂ h ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
+  refine ⟨fun _ _ h ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
       (algebraMap E E').injective
         (congr_fun₂ (congrArg (fun u : U (1 : Matrix n n E') ↦ (u : Matrix n n E')) h) a b))),
-    fun δ₁ δ₂ h ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
-      (algebraMap E' (𝔸f E')).injective
-        (congr_fun₂ (congrArg (fun u : Gf E' n ↦ (u : Matrix n n (𝔸f E'))) h) a b))),
+    he,
     fun δ ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
       (adeleMap_algebraMap (σ : E' →+* E') ((δ : Matrix n n E') a b)).symm)),
     fun γ ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦ by
-      have h_std : (((stdSpace E n).embFin γ : Gf E n) : Matrix n n (𝔸f E)) =
-          (γ : Matrix n n E).map (algebraMap E (𝔸f E)) := by
-        change (((stdSpace E n).ratEmbed γ).2 : Matrix n n (𝔸f E)) = _
-        dsimp only [Space.ratEmbed, Space.toRatCoords, stdSpace, G.toUnitary,
-          MonoidHom.comp_apply, MulEquiv.symm_trans_apply, MulEquiv.coe_toMonoidHom,
-          MulEquiv.coe_mk, Equiv.coe_fn_symm_mk]
-        simp only [U.map, U.conj, inv_one, one_mul, mul_one]
-        rfl
-      change algebraMap E' (𝔸f E') (algebraMap E E' ((γ : Matrix n n E) a b)) =
-        adeleMap (algebraMap E E') ((((stdSpace E n).embFin γ : Gf E n) : Matrix n n (𝔸f E)) a b)
-      rw [h_std, Matrix.map_apply, adeleMap_algebraMap])),
+      change algebraMap E' (𝔸f E') (algebraMap E E' _) =
+        adeleMap (algebraMap E E') (((stdSpace E n).embFin γ).val.val a b)
+      rw [stdSpace_embFin]
+      exact (adeleMap_algebraMap (algebraMap E E') _).symm)),
     fun γ ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦ σ.commutes ((γ : Matrix n n E) a b))),
     fun g ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
       (adeleMap_adeleMap _ _ _).trans (congrArg (fun f ↦ adeleMap f _) hσ_alg))),
@@ -729,21 +722,13 @@ private lemma New.isBaseChangeMaps (μ : (𝔸f E)ˣ →* ℂˣ) [IsStep (E := E
     have h_entry (a b : n) : adeleMap (σ : E' →+* E') ((g : Matrix n n (𝔸f E')) a b) =
         (g : Matrix n n (𝔸f E')) a b :=
       congr_fun₂ (congrArg (fun h : Gf E' n ↦ (h : Matrix n n (𝔸f E'))) hg) a b
-    have h_desc (a b : n) : (g : Matrix n n (𝔸f E')) a b ∈ (finAdeleIncl E E').range :=
-      mem_range_finAdeleIncl_of_adeleMap_eq hσ (h_entry a b)
-    choose M hM using h_desc
-    obtain ⟨k, -, hk⟩ := mem_range_map (adeleMap_star (algebraMap E E')) (adeleMap_injective _)
-      isUnit_one _ (M := M) (ext hM)
-    exact ⟨k, hk⟩
+    exact exists_map_eq_of_entries (adeleMap_star (algebraMap E E')) (adeleMap_injective _)
+      isUnit_one _ g fun a b ↦ mem_range_finAdeleIncl_of_adeleMap_eq hσ (h_entry a b)
   · -- Galois descent for rational points, entry by entry.
     have h_entry (a b : n) : σ ((δ : Matrix n n E') a b) = (δ : Matrix n n E') a b :=
       congr_fun₂ (congrArg (fun h : U (1 : Matrix n n E') ↦ (h : Matrix n n E')) hδ) a b
-    have h_desc (a b : n) : (δ : Matrix n n E') a b ∈ (algebraMap E E').range :=
-      mem_range_algebraMap_of_fixed_of_prime hσ (h_entry a b)
-    choose M hM using h_desc
-    obtain ⟨γ, -, hγ⟩ :=
-      mem_range_map _ (algebraMap E E').injective isUnit_one _ (M := M) (ext hM)
-    exact ⟨γ, hγ⟩
+    exact exists_map_eq_of_entries _ (algebraMap E E').injective isUnit_one _ δ
+      fun a b ↦ mem_range_algebraMap_of_fixed_of_prime hσ (h_entry a b)
 
 /-- The twisted norm for `galoisGf σ` of a twisted conjugate `x⁻¹ * e δ * σ x` of a rational point
 `δ` over `E'` is the conjugate by `x` of `e` applied to the twisted norm of `δ` for `ω`. -/
@@ -822,13 +807,12 @@ root quotients `A`, `B` with the properties of `IsMatchingRoots`. -/
 private lemma New.exists_isMatchingRoots (hσ : σ ≠ 1) {μ : (𝔸f E)ˣ →* ℂˣ} [IsStep (E := E) E' μ]
     (h_pair : IsMatchingPair (adeleMap_star σ) (finrank E E') 1 (kerCompNorm E' μ) baseChangeGf K f
       φ) :
-    let e : U (1 : Matrix n n E') →* Gf E' n :=
-      U.map (algebraMap E' (𝔸f E')) (fun x : E' ↦ (star_algebraMap_finAdele x).symm)
-        (map_one (algebraMap E' (𝔸f E')).mapMatrix)
+    let e := (stdSpace E' n).embFin
     let ω : U (1 : Matrix n n E') →* U (1 : Matrix n n E') := U.mapEnd (map_star_CM σ)
     ∀ _h_maps : New.IsBaseChangeMaps σ j ω e,
       ∃ (Good : U (1 : Matrix n n E') → Prop) (A : U (1 : Matrix n n E') → U (1 : Matrix n n E'))
         (B : U (1 : Matrix n n E') → Gf E' n), New.IsMatchingRoots σ K f φ j ω e Good A B := by
+  rw [stdSpace_embFin_eq]
   intro e ω H
   obtain ⟨h_inv, h_pair⟩ := h_pair
   -- `C P`: the rational polynomial `P` is `σ`-fixed and is one of those that `IsMatchingPair`
@@ -902,33 +886,21 @@ private lemma New.exists_isMatchingRoots (hσ : σ ≠ 1) {μ : (𝔸f E)ˣ →*
         isRootQuotient_conj (mul_inv_cancel_right (y⁻¹ * e ν) y) hr
     exact hz_match _ hν_C _ _ (charpoly_conj y ν) hr_conj
 
-/-- The bijection of moves in `New.twisted_trace_identity`. Let `m` send a pair `(y, γ)` over `E`
-to the pair `((B (j γ))⁻¹ * y, (A (j γ))⁻¹)` over `E'`. For a pair `(x, δ)` over `E'` with
-`φ (x⁻¹ * e δ * σ x) ≠ 0` there are a pair `z` over `E` and a map `J` on rational points such that,
-for every pair `p` over `E`, `J` takes the moves from `p` to `z` bijectively onto the moves from
-`(x, δ)` to `m p` (onto `∅` if `j p.2` is not good). A move over `E'` from `(x₀, γ)` to `(x₁, γ₁)`
-is a rational `a` with `x₁⁻¹ * a * x₀ ∈ K` and `a⁻¹ * γ₁ * τ a = γ`; `hK_split` says that every
-`s ∈ K` of twisted norm one splits in `K`. -/
-private lemma New.IsMatchingRoots.exists_bijOn_of_ne_zero [IsGalois E E']
+/-- For a pair `(x, δ)` over `E'` with `φ (x⁻¹ * e δ * σ x) ≠ 0`, the twisted norm `ν` of `δ` is
+good, and splitting the cocycle `A ν * δ` first in `K` via `hK_split` and then rationally via the
+Hasse principle produces `k ∈ K`, `g` over `E'`, and a descended pair `(y, γ)` over `E` with
+`ω g = (A ν * δ)⁻¹ * g`, `baseChangeGf y = e g⁻¹ * B ν * x * k`, and `j γ = g⁻¹ * ν * g`. -/
+private lemma New.IsMatchingRoots.exists_descent_of_ne_zero [IsGalois E E']
     (hK_split : ∀ s ∈ K,
       twistedNorm (galoisGf σ) (finrank E E') s = 1 → ∃ t ∈ K, galoisGf σ t = s⁻¹ * t)
     (H : New.IsBaseChangeMaps σ j ω e) (R : New.IsMatchingRoots σ K f φ j ω e Good A B)
-    (τ : U (1 : Matrix n n E') ≃* U (1 : Matrix n n E'))
-    (hτ : ∀ g : U (1 : Matrix n n E'), τ g = ω g)
-    (m : Gf E n × U (1 : Matrix n n E) → Gf E' n × U (1 : Matrix n n E'))
-    (hm : ∀ p : Gf E n × U (1 : Matrix n n E),
-      m p = ((B (j p.snd))⁻¹ * baseChangeGf p.fst, (A (j p.snd))⁻¹))
     {x : Gf E' n} {δ : U (1 : Matrix n n E')} (hφ : φ (x⁻¹ * e δ * galoisGf σ x) ≠ 0) :
-    ∃ (z : Gf E n × U (1 : Matrix n n E)) (J : U (1 : Matrix n n E) → U (1 : Matrix n n E')),
-      ∀ p : Gf E n × U (1 : Matrix n n E),
-        Set.BijOn J
-          {a : U (1 : Matrix n n E) |
-            z.fst⁻¹ * (stdSpace E n).embFin a * p.fst ∈ K.comap baseChangeGf ∧
-              a⁻¹ * z.snd * a = p.snd}
-          {g ∈ {g : U (1 : Matrix n n E') |
-            (m p).fst⁻¹ * e g * x ∈ K ∧ g⁻¹ * (m p).snd * τ g = δ} | Good (j p.snd)} := by
+    let ν : U (1 : Matrix n n E') := twistedNorm ω (finrank E E') δ
+    ∃ (k : Gf E' n) (g : U (1 : Matrix n n E')) (y : Gf E n) (γ : U (1 : Matrix n n E)),
+      Good ν ∧ k ∈ K ∧ ω g = (A ν * δ)⁻¹ * g ∧ baseChangeGf y = e g⁻¹ * B ν * x * k ∧
+        j γ = g⁻¹ * ν * g := by
   -- The twisted norm `ν` of `δ` is good, and the cocycle `A ν * δ` has twisted norm one.
-  set ν : U (1 : Matrix n n E') := twistedNorm ω (finrank E E') δ with hν_def
+  intro ν
   have hν : SemiconjBy δ (ω ν) ν := H.semiconjBy_twistedNorm δ
   have hν_good : Good ν := R.good_twistedNorm x δ hφ
   have norm_one : twistedNorm ω (finrank E E') (A ν * δ) = 1 := H.e_injective <| by
@@ -960,6 +932,35 @@ private lemma New.IsMatchingRoots.exists_bijOn_of_ne_zero [IsGalois E E']
     rw [map_mul, map_mul, map_inv, hg, eq_inv_mul_of_mul_eq hν]
     calc _ = g⁻¹ * A ν * (ν * (A ν)⁻¹) * g := by group
       _ = g⁻¹ * ν * g := by rw [← (R.commute_inv hν_good).eq]; group
+  exact ⟨k, g, y, γ, hν_good, hk, hg, hy, hγ⟩
+
+/-- The bijection of moves in `New.twisted_trace_identity`. Let `m` send a pair `(y, γ)` over `E`
+to the pair `((B (j γ))⁻¹ * y, (A (j γ))⁻¹)` over `E'`. For a pair `(x, δ)` over `E'` with
+`φ (x⁻¹ * e δ * σ x) ≠ 0` there are a pair `z` over `E` and a map `J` on rational points such that,
+for every pair `p` over `E`, `J` takes the moves from `p` to `z` bijectively onto the moves from
+`(x, δ)` to `m p` (onto `∅` if `j p.2` is not good). A move over `E'` from `(x₀, γ)` to `(x₁, γ₁)`
+is a rational `a` with `x₁⁻¹ * a * x₀ ∈ K` and `a⁻¹ * γ₁ * τ a = γ`; `hK_split` says that every
+`s ∈ K` of twisted norm one splits in `K`. -/
+private lemma New.IsMatchingRoots.exists_bijOn_of_ne_zero [IsGalois E E']
+    (hK_split : ∀ s ∈ K,
+      twistedNorm (galoisGf σ) (finrank E E') s = 1 → ∃ t ∈ K, galoisGf σ t = s⁻¹ * t)
+    (H : New.IsBaseChangeMaps σ j ω e) (R : New.IsMatchingRoots σ K f φ j ω e Good A B)
+    (τ : U (1 : Matrix n n E') ≃* U (1 : Matrix n n E'))
+    (hτ : ∀ g : U (1 : Matrix n n E'), τ g = ω g)
+    (m : Gf E n × U (1 : Matrix n n E) → Gf E' n × U (1 : Matrix n n E'))
+    (hm : ∀ p : Gf E n × U (1 : Matrix n n E),
+      m p = ((B (j p.snd))⁻¹ * baseChangeGf p.fst, (A (j p.snd))⁻¹))
+    {x : Gf E' n} {δ : U (1 : Matrix n n E')} (hφ : φ (x⁻¹ * e δ * galoisGf σ x) ≠ 0) :
+    ∃ (z : Gf E n × U (1 : Matrix n n E)) (J : U (1 : Matrix n n E) → U (1 : Matrix n n E')),
+      ∀ p : Gf E n × U (1 : Matrix n n E),
+        Set.BijOn J
+          {a : U (1 : Matrix n n E) |
+            z.fst⁻¹ * (stdSpace E n).embFin a * p.fst ∈ K.comap baseChangeGf ∧
+              a⁻¹ * z.snd * a = p.snd}
+          {g ∈ {g : U (1 : Matrix n n E') |
+            (m p).fst⁻¹ * e g * x ∈ K ∧ g⁻¹ * (m p).snd * τ g = δ} | Good (j p.snd)} := by
+  obtain ⟨k, g, y, γ, hν_good, hk, hg, hy, hγ⟩ := R.exists_descent_of_ne_zero hK_split H hφ
+  set ν : U (1 : Matrix n n E') := twistedNorm ω (finrank E E') δ with hν_def
   -- `a ↦ (g * j a)⁻¹` matches the moves from `p` to `(y, γ)` with those from `(x, δ)` to `m p`.
   refine ⟨(y, γ), fun a ↦ (g * j a)⁻¹, fun p ↦
     ⟨fun a ⟨ha_mem, ha_conj⟩ ↦ ?_, ?_, fun a ⟨⟨ha_mem, ha_conj⟩, hp_good⟩ ↦ ?_⟩⟩
@@ -990,6 +991,72 @@ private lemma New.IsMatchingRoots.exists_bijOn_of_ne_zero [IsGalois E E']
     · simp [ha'_j, hγ, ← h_semi, mul_assoc]
 
 end MatchingRoots
+
+/-- The comparison of the trace sums in `New.twisted_trace_identity`. Let `(f, φ)` have matching
+roots (`New.IsMatchingRoots`) for base change maps `j`, `ω`, `e` (`New.IsBaseChangeMaps`), let `s`
+intertwine `ρ` with its twist by `ω` (`hs`) with `tr (s * ρ δ)` the character of `κ` at `γ` when `δ`
+has twisted norm `j γ` (`h_wt`), and let `τ` act as `ω`. Let `a` be the sample total of the terms of
+`f` over `E` for the moves into `K` pulled back to `E`, with constant `c`, and `b` that of the
+twisted terms of `φ` over `E'` for the moves into `K`, with constant `c'`. Then `b * c = c' * a`: a
+pair `(y, γ)` over `E` and its image `(B⁻¹ y, A⁻¹)` over `E'` have the same term, and every non-zero
+term over `E'` is reached up to a move. -/
+private lemma New.IsMatchingRoots.mul_eq_mul_of_isSampleTotal {E E' n : Type} [Field E] [CMType E]
+    [Field E'] [Algebra E E'] [Fintype n] [DecidableEq n] [CMTypeOver E E'] [IsGalois E E']
+    {σ : Gal(E'/E)} {κ : Weight E} {K : Subgroup (Gf E' n)} {f : Gf E n → ℂ}
+    {φ : U (1 : Matrix n n (𝔸f E')) → ℂ} {j : U (1 : Matrix n n E) →* U (1 : Matrix n n E')}
+    {ω : U (1 : Matrix n n E') →* U (1 : Matrix n n E')} {e : U (1 : Matrix n n E') →* Gf E' n}
+    {Good : U (1 : Matrix n n E') → Prop} {A : U (1 : Matrix n n E') → U (1 : Matrix n n E')}
+    {B : U (1 : Matrix n n E') → Gf E' n} (h_roots : IsMatchingRoots σ K f φ j ω e Good A B)
+    (h_maps : IsBaseChangeMaps σ j ω e)
+    (hK_split : ∀ s ∈ K,
+      twistedNorm (galoisGf σ) (finrank E E') s = 1 → ∃ t ∈ K, galoisGf σ t = s⁻¹ * t)
+    {τ : U (1 : Matrix n n E') ≃* U (1 : Matrix n n E')} (hτ : ∀ γ, τ γ = ω γ)
+    {s : (WeylIndex n κ.baseChange.fst → ℂ) →ₗ[ℂ] WeylIndex n κ.baseChange.fst → ℂ}
+    (hs : ∀ δ : U (1 : Matrix n n E'), s * (stdSpace E' n).weightRep κ.baseChange.fst
+      κ.baseChange.snd δ = (stdSpace E' n).weightRep κ.baseChange.fst κ.baseChange.snd (ω δ) * s)
+    (h_wt : ∀ (δ : U (1 : Matrix n n E')) (γ : U (1 : Matrix n n E)),
+      twistedNorm ω (finrank E E') δ = j γ →
+        (s * (stdSpace E' n).weightRep κ.baseChange.fst κ.baseChange.snd δ).trace ℂ
+            (WeylIndex n κ.baseChange.fst → ℂ) =
+          ((stdSpace E n).weightRep κ.fst κ.snd γ).trace ℂ (WeylIndex n κ.fst → ℂ))
+    {c c' a b : ℂ}
+    (h_tot : IsSampleTotal
+      (fun p q : Gf E n × U (1 : Matrix n n E) ↦ {g : U (1 : Matrix n n E) |
+        q.fst⁻¹ * (stdSpace E n).embFin g * p.fst ∈ K.comap baseChangeGf ∧
+          g⁻¹ * q.snd * g = p.snd})
+      (fun p : Gf E n × U (1 : Matrix n n E) ↦ f (p.fst⁻¹ * (stdSpace E n).embFin p.snd * p.fst) *
+        ((stdSpace E n).weightRep κ.1 κ.2 p.snd).trace ℂ (WeylIndex n κ.fst → ℂ)) c a)
+    (h_tot' : IsSampleTotal
+      (fun p q : Gf E' n × U (1 : Matrix n n E') ↦ {g : U (1 : Matrix n n E') |
+        q.fst⁻¹ * e g * p.fst ∈ K ∧ g⁻¹ * q.snd * τ g = p.snd})
+      (fun p : Gf E' n × U (1 : Matrix n n E') ↦ φ (p.fst⁻¹ * e p.snd * galoisGf σ p.fst) *
+        ((stdSpace E' n).weightRep κ.baseChange.fst κ.baseChange.snd p.snd * s).trace ℂ
+          (WeylIndex n κ.baseChange.fst → ℂ)) c' b) :
+    b * c = c' * a := by
+  set ρ : Representation ℂ (U (stdSpace E' n).J) (WeylIndex n κ.baseChange.fst → ℂ) :=
+    (stdSpace E' n).weightRep κ.baseChange.fst κ.baseChange.snd
+  -- `m` sends a pair over `E` to the pair over `E'` with the same term.
+  let m (p : Gf E n × U (1 : Matrix n n E)) : Gf E' n × U (1 : Matrix n n E') :=
+    ((B (j p.snd))⁻¹ * baseChangeGf p.fst, (A (j p.snd))⁻¹)
+  refine IsSampleTotal.mul_eq_mul_of_bijOn (B := U 1) _ h_tot h_tot' m {p | Good (j p.snd)}
+    (fun p hp ↦ ?_) (fun p hp y g ⟨hk, hg⟩ ↦ ?_) fun (x, δ) hx ↦ ?_
+  · -- A non-zero term over `E` has a good `j γ`.
+    exact h_roots.good_of_apply_ne_zero p.fst p.snd (left_ne_zero_of_mul hp)
+  · -- A move from `y` to `m p` keeps the value of `φ`, by twisted `K`-invariance, and the trace.
+    have h_val : φ (y.fst⁻¹ * e y.snd * galoisGf σ y.fst) =
+        f (p.fst⁻¹ * (stdSpace E n).embFin p.snd * p.fst) := by
+      rw [h_roots.apply_inv_mul_embFin_mul_eq h_maps p.fst p.snd hp,
+        ← h_roots.apply_inv_mul_mul_galoisGf _ hk ((m p).fst⁻¹ * _ * _)]
+      simp only [← hg, hτ, mul_assoc, map_mul, map_inv, h_maps.map_apply_eq_galoisGf,
+        _root_.mul_inv_rev, inv_inv, mul_inv_cancel_left, inv_mul_cancel_left, m]
+    have h_trace :
+        (ρ y.snd * s).trace ℂ _ = ((stdSpace E n).weightRep κ.1 κ.2 p.snd).trace ℂ _ := by
+      simp [m, hτ, ← hg, ← h_wt _ _ (h_roots.twistedNorm_inv h_maps hp), ← hs,
+        (ρ g⁻¹).trace_mul_comm, s.trace_mul_comm, ← ρ.map_mul g, mul_assoc]
+    simp only [h_val, h_trace]
+  -- A non-zero term `(x, δ)` over `E'` is reached from a pair over `E`.
+  exact h_roots.exists_bijOn_of_ne_zero hK_split h_maps τ hτ m (fun _ ↦ rfl)
+    (left_ne_zero_of_mul hx)
 
 /-- Twisted trace identity for a step `E'/E` (`IsStep`) and `σ ≠ 1` in its Galois group. Let
 `L ≤ K ≤ stdLevel E' n` with `L` open and `σ`-stable, and let every `s ∈ K` of twisted norm one be
@@ -1031,39 +1098,24 @@ lemma New.twisted_trace_identity {E E' n : Type} [Field E] [CMType E] [Field E']
   obtain ⟨s, hs, h_wt⟩ := h_wt
   -- `s` intertwines `ρ δ` with `ρ (ω δ)` (`hs`), and `tr (s * ρ δ)` is the character of weight `κ`
   -- at `γ` when `δ` has twisted norm `j γ` (`h_wt`).
-  let e : U (1 : Matrix n n E') →* Gf E' n :=
-    U.map (algebraMap E' (𝔸f E')) (fun x : E' ↦ (star_algebraMap_finAdele x).symm)
-      (map_one (algebraMap E' (𝔸f E')).mapMatrix)
-  have h_emb : (stdSpace E' n).embFin = e :=
-    MonoidHom.ext fun γ ↦ Subtype.ext (Units.ext (by
-      change (((stdSpace E' n).ratEmbed γ).2 : Matrix n n (𝔸f E')) = _
-      dsimp only [Space.ratEmbed, Space.toRatCoords, stdSpace, G.toUnitary,
-        MonoidHom.comp_apply, MulEquiv.symm_trans_apply, MulEquiv.coe_toMonoidHom,
-        MulEquiv.coe_mk, Equiv.coe_fn_symm_mk]
-      simp only [U.map, U.conj, inv_one, one_mul, mul_one]
-      rfl))
+  let e := (stdSpace E' n).embFin
   have h_maps : New.IsBaseChangeMaps σ j ω e := New.isBaseChangeMaps μ hσ
   -- The trace formula over `E` (untwisted) and over `E'` (twisted by `σ`, as an automorphism).
   let τ : U 1 ≃* U 1 := by
     apply ω.toMulEquiv (mapEnd (map_star_CM ↑σ⁻¹)) <;> ext <;> simp [ω, U.map]
-  have hσ_l : ((σ⁻¹ : Gal(E'/E)) : E' →+* E').comp (σ : E' →+* E') = RingHom.id E' :=
-    RingHom.ext fun x ↦ AlgEquiv.symm_apply_apply σ x
-  have hσ_r : (σ : E' →+* E').comp ((σ⁻¹ : Gal(E'/E)) : E' →+* E') = RingHom.id E' :=
-    RingHom.ext fun x ↦ AlgEquiv.apply_symm_apply σ x
+  have cancel (s : Gal(E'/E)) : (galoisGf (n := n) s⁻¹).comp (galoisGf s) = MonoidHom.id _ :=
+    MonoidHom.ext fun x ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
+      DFunLike.congr_fun (map_mul_eq_one galAdeleHom (inv_mul_cancel s))
+        ((x : Matrix n n (𝔸f E')) a b)))
   let θ : Gf E' n ≃* Gf E' n :=
-    (galoisGf σ).toMulEquiv (galoisGf σ⁻¹)
-      (MonoidHom.ext fun x ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
-        (adeleMap_adeleMap _ _ _).trans (by rw [hσ_l, adeleMap_id]; rfl))))
-      (MonoidHom.ext fun x ↦ Subtype.ext (Units.ext (Matrix.ext fun a b ↦
-        (adeleMap_adeleMap _ _ _).trans (by rw [hσ_r, adeleMap_id]; rfl))))
+    (galoisGf σ).toMulEquiv (galoisGf σ⁻¹) (cancel σ) (by simpa using cancel σ⁻¹)
   have hK_E : K.comap baseChangeGf ≤ stdLevel E n := fun _ h ↦ baseChangeGf_mem_stdLevel.1 (hK h)
-  obtain ⟨c, hc, h_forms, h_level, h_tr⟩ :=
+  obtain ⟨c, hc, _, _, h_tr⟩ :=
     (stdSpace E n).isSampleTotal_twisted_trace κ 1 continuous_id hK_E (L.comap_mono hL)
       (hL_open.preimage continuous_baseChangeGf) rfl 1 (fun _ ↦ rfl) 1
       (fun _ ↦ (one_mul _).trans (mul_one _).symm)
   have h_tr'_of := (stdSpace E' n).isSampleTotal_twisted_trace κ.baseChange θ
     (continuous_map : Continuous (galoisGf σ⁻¹)) hK hL hL_open hL_σ τ
-  rw [h_emb] at h_tr'_of
   obtain ⟨c', hc', ht, ht', h_tr'⟩ := h_tr'_of h_maps.map_apply_eq_galoisGf s hs
   refine ⟨c' / c, div_ne_zero hc' hc,
     (s.compLeft (Gf E' n) ∘ₗ LinearMap.funLeft ℂ (WeylIndex n κ.baseChange.1 → ℂ) θ.symm).restrict
@@ -1076,32 +1128,7 @@ lemma New.twisted_trace_identity {E E' n : Type} [Field E] [CMType E] [Field E']
   rw [div_mul_eq_mul_div, eq_div_iff hc]
   obtain ⟨Good, A, B, h_roots : New.IsMatchingRoots σ K f φ j ω e Good A B⟩ :=
     New.exists_isMatchingRoots hσ h_pair h_maps
-  -- `m` sends a pair over `E` to the pair over `E'` with the same term.
-  let m (p : Gf E n × U (1 : Matrix n n E)) : Gf E' n × U (1 : Matrix n n E') :=
-    ((B (j p.snd))⁻¹ * baseChangeGf p.fst, (A (j p.snd))⁻¹)
-  let F (p : Gf E n × U 1) : ℂ := f (p.fst⁻¹ * (stdSpace E n).embFin p.snd * p.fst) *
-    ((stdSpace E n).weightRep κ.1 κ.2 p.snd).trace ℂ _
-  let F' (p : Gf E' n × U 1) : ℂ :=
-    φ (p.fst⁻¹ * e p.snd * galoisGf σ p.fst) * (ρ p.snd * s).trace ℂ _
-  refine IsSampleTotal.mul_eq_mul_of_bijOn (B := U 1) (F := F) F' (h_tr hT) (h_tr' hT') m
-    {p | Good (j p.snd)} (fun p hp ↦ ?_) (fun p hp y g ⟨hk, hg⟩ ↦ ?_) fun (x, δ) hx ↦ ?_
-  · -- A non-zero term over `E` has a good `j γ`.
-    exact h_roots.good_of_apply_ne_zero p.fst p.snd (left_ne_zero_of_mul hp)
-  · -- A move from `y` to `m p` keeps the value of `φ`, by twisted `K`-invariance, and the trace.
-    have h_val : φ (y.fst⁻¹ * e y.snd * galoisGf σ y.fst) =
-        f (p.fst⁻¹ * (stdSpace E n).embFin p.snd * p.fst) := by
-      rw [h_roots.apply_inv_mul_embFin_mul_eq h_maps p.fst p.snd hp,
-        ← h_roots.apply_inv_mul_mul_galoisGf _ hk ((m p).fst⁻¹ * _ * _)]
-      simp only [← hg, MonoidHom.toMulEquiv_apply, mul_assoc, map_mul, map_inv,
-        h_maps.map_apply_eq_galoisGf, _root_.mul_inv_rev, inv_inv, mul_inv_cancel_left,
-        inv_mul_cancel_left, τ, m]
-    have h_trace :
-        (ρ y.snd * s).trace ℂ _ = ((stdSpace E n).weightRep κ.1 κ.2 p.snd).trace ℂ _ := by
-      simp [m, τ, ← hg, ← h_wt _ _ (h_roots.twistedNorm_inv h_maps hp), ← hs,
-        (ρ g⁻¹).trace_mul_comm, s.trace_mul_comm, ← ρ.map_mul g, mul_assoc]
-    simp only [F, F', h_val, h_trace]
-  -- A non-zero term `(x, δ)` over `E'` is reached from a pair over `E`.
-  exact h_roots.exists_bijOn_of_ne_zero hK_split h_maps τ (fun _ ↦ rfl) m (fun _ ↦ rfl)
-    (left_ne_zero_of_mul hx)
+  exact h_roots.mul_eq_mul_of_isSampleTotal h_maps hK_split (fun _ ↦ rfl) hs h_wt (h_tr hT)
+    (h_tr' hT')
 
 end TwistedTraceIdentity

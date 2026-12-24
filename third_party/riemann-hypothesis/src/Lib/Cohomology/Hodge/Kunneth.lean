@@ -102,6 +102,67 @@ private lemma pullbackAlong_cross_sectionEquiv {k : Type} [Field k] {c c' p : Ho
   rw [hf, hg]
   rfl
 
+/-- The coproduct test `(A' ⊗ A, I' ⊕ I)` of two Hodge tests `c'` and `c`. -/
+private abbrev coprodTest {k : Type} [Field k] (c' c : HodgeTest k) : HodgeTest k :=
+  ⟨c'.baseAlg ⊗ c.baseAlg, c'.Index ⊕ₗ c.Index⟩
+
+/-- The inclusion from the left test into the coproduct. -/
+private abbrev coprodInl {k : Type} [Field k] (c' c : HodgeTest k) : c' ⟶ coprodTest c' c :=
+  ⟨ofHom includeLeft, semilinearOfBasis _ fun i ↦ Pi.single (.inl i) 1⟩
+
+/-- The inclusion from the right test into the coproduct. -/
+private abbrev coprodInr {k : Type} [Field k] (c' c : HodgeTest k) : c ⟶ coprodTest c' c :=
+  ⟨ofHom includeRight, semilinearOfBasis _ fun i ↦ Pi.single (.inr i) 1⟩
+
+/-- Each pair of maps into `B` extends uniquely to a map from the coproduct test. -/
+private lemma bijective_pointMap_coprod {k : Type} [Field k] (c' c B : HodgeTest k) :
+    Bijective (pointMap (Y := reprBy c' ⊗ reprBy c) (⟨coprodInl c' c⟩, ⟨coprodInr c' c⟩) B) := by
+  let p := coprodTest c' c
+  let l := coprodInl c' c
+  let q := coprodInr c' c
+  refine (bijective_iff_existsUnique _).2 fun ⟨⟨f⟩, ⟨g⟩⟩ ↦ ?_
+  -- `χ` is the ring map out of `A' ⊗ A` with the two given restrictions.
+  obtain ⟨χ, ⟨hχ_left, hχ_right⟩, hχ_unique⟩ := existsUnique_tensor_desc f.fst g.fst
+  let v : p.Index → B.Index → B.baseAlg :=
+    Sum.elim (fun i ↦ f.snd (Pi.single i 1)) fun i ↦ g.snd (Pi.single i 1)
+  let φ : p ⟶ B := ⟨χ, semilinearOfBasis _ v⟩
+  have hφ (j : p.Index) : φ.snd (Pi.single j 1) = v j := semilinearOfBasis_single ..
+  have hφ_left : l ≫ φ = f :=
+    HodgeTest.hom_ext hχ_left fun i ↦ (congrArg φ.snd (semilinearOfBasis_single _ _ i)).trans (hφ _)
+  have hφ_right : q ≫ φ = g :=
+    HodgeTest.hom_ext hχ_right fun i ↦
+      (congrArg φ.snd (semilinearOfBasis_single _ _ i)).trans (hφ _)
+  refine ⟨⟨φ⟩, Prod.ext (congrArg ULift.up hφ_left) (congrArg ULift.up hφ_right), ?_⟩
+  rintro ⟨ψ⟩ ⟨⟩
+  refine congrArg ULift.up (HodgeTest.hom_ext (hχ_unique _ ⟨rfl, rfl⟩) ?_)
+  rintro (i | i)
+  · exact ((hφ (.inl i)).trans (congrArg ψ.snd (semilinearOfBasis_single _ _ i))).symm
+  · exact ((hφ (.inr i)).trans (congrArg ψ.snd (semilinearOfBasis_single _ _ i))).symm
+
+/-- Up to a sign `η : ℤˣ`, the product in the exterior algebra on `coprodTest c' c` of basis forms
+carried along `coprodInl c' c` and `coprodInr c' c` is the basis form indexed by `S.disjSum T`. -/
+private lemma exists_exteriorMap_coprodInl_mul_coprodInr {k : Type} [Field k]
+    (c' c : HodgeTest k) (S : Finset c'.Index) (T : Finset c.Index) :
+    ∃ η : ℤˣ,
+      exteriorMap (coprodInl c' c).snd (c'.formBasis S) *
+          exteriorMap (coprodInr c' c).snd (c.formBasis T) =
+        η • (coprodTest c' c).formBasis (S.disjSum T) := by
+  have hl (i : c'.Index) : (coprodInl c' c).snd (Pi.single i 1) = Pi.single (Sum.inl i) 1 :=
+    semilinearOfBasis_single ..
+  have hq (i : c.Index) : (coprodInr c' c).snd (Pi.single i 1) = Pi.single (Sum.inr i) 1 :=
+    semilinearOfBasis_single ..
+  have h_left : exteriorMap (coprodInl c' c).snd (c'.formBasis S) =
+      (coprodTest c' c).formBasis (S.map .inl) :=
+    exteriorMap_formBasis (coprodInl c' c) (.sumLexInl ..) hl S
+  have h_right : exteriorMap (coprodInr c' c).snd (c.formBasis T) =
+      (coprodTest c' c).formBasis (T.map .inr) :=
+    exteriorMap_formBasis (coprodInr c' c) (.sumLexInr ..) hq T
+  have h_disjoint : Disjoint (S.map .inl) (T.map .inr) := disjoint_map_inl_map_inr S T
+  have h_union : (S.map .inl).disjUnion (T.map .inr) h_disjoint = S.disjSum T := by tauto
+  rw [h_left, h_right, ← h_union]
+  exact ⟨_, ExteriorAlgebra.basis_mul_of_disjoint (I := (coprodTest c' c).Index) _ ⟨_, rfl⟩
+    ⟨_, rfl⟩ h_disjoint⟩
+
 /-- Some basis `b` over `k` of the forms on a test `c = (A, I)` (the exterior algebra `⋀_A A^I`) has
 the Leray–Hirsch property: for every test `c'`, the Leray–Hirsch map for `Φ = – ⊗ ℤ[h_c]` and the
 classes `θ j` (the product with the form `b j`, read as a class of degree `0` on `h_c`) is bijective
@@ -125,52 +186,19 @@ lemma exists_basis_forms_lerayHirsch {k : Type} [Field k] (c : HodgeTest k) :
       (_root_.ExteriorAlgebra c.baseAlg (c.Index → c.baseAlg)) :=
     (ofVectorSpace k c.baseAlg).smulTower c.formBasis
   refine ⟨ofVectorSpaceIndex k c.baseAlg × Finset c.Index, b, fun c' ↦ ?_⟩
-  let p : HodgeTest k := ⟨c'.baseAlg ⊗ c.baseAlg, c'.Index ⊕ₗ c.Index⟩
-  let l : c' ⟶ p := ⟨ofHom includeLeft, semilinearOfBasis _ fun i ↦ Pi.single (.inl i) 1⟩
-  let q : c ⟶ p := ⟨ofHom includeRight, semilinearOfBasis _ fun i ↦ Pi.single (.inr i) 1⟩
-  have hl (i : c'.Index) : l.snd (Pi.single i 1) = Pi.single (Sum.inl i) 1 :=
-    semilinearOfBasis_single ..
-  have hq (i : c.Index) : q.snd (Pi.single i 1) = Pi.single (Sum.inr i) 1 :=
-    semilinearOfBasis_single ..
-  -- `p` is the coproduct of `c'` and `c`: a map from `p` is a ring map from the tensor product and
-  -- the images of the basis vectors.
+  let p : HodgeTest k := coprodTest c' c
+  let l := coprodInl c' c
+  let q := coprodInr c' c
+  -- `p` is the coproduct of `c'` and `c` (`bijective_pointMap_coprod`).
   let z : (reprBy c' ⊗ reprBy c) p := (⟨l⟩, ⟨q⟩)
-  have h_coprod (B : HodgeTest k) : Bijective (pointMap z B) := by
-    refine (bijective_iff_existsUnique _).2 fun ⟨⟨f⟩, ⟨g⟩⟩ ↦ ?_
-    -- `χ` is the ring map out of `A' ⊗ A` with the two given restrictions.
-    obtain ⟨χ, ⟨hχ_left, hχ_right⟩, hχ_unique⟩ := existsUnique_tensor_desc f.fst g.fst
-    let v : p.Index → B.Index → B.baseAlg :=
-      Sum.elim (fun i ↦ f.snd (Pi.single i 1)) fun i ↦ g.snd (Pi.single i 1)
-    let φ : p ⟶ B := ⟨χ, semilinearOfBasis _ v⟩
-    have hφ (j : p.Index) : φ.snd (Pi.single j 1) = v j := semilinearOfBasis_single ..
-    have hφ_left : l ≫ φ = f :=
-      HodgeTest.hom_ext hχ_left fun i ↦ (congrArg φ.snd (hl i)).trans (hφ _)
-    have hφ_right : q ≫ φ = g :=
-      HodgeTest.hom_ext hχ_right fun i ↦ (congrArg φ.snd (hq i)).trans (hφ _)
-    refine ⟨⟨φ⟩, Prod.ext (congrArg ULift.up hφ_left) (congrArg ULift.up hφ_right), ?_⟩
-    rintro ⟨ψ⟩ ⟨⟩
-    refine congrArg ULift.up (HodgeTest.hom_ext (hχ_unique _ ⟨rfl, rfl⟩) ?_)
-    rintro (i | i)
-    · exact ((hφ (.inl i)).trans (congrArg ψ.snd (hl i))).symm
-    · exact ((hφ (.inr i)).trans (congrArg ψ.snd (hq i))).symm
+  have h_coprod (B : HodgeTest k) : Bijective (pointMap z B) :=
+    bijective_pointMap_coprod c' c B
   -- So pulling back along `ℤ[h_p] → ℤ[h_c' × h_c] → ℤ[h_c'] ⊗ ℤ[h_c]` is bijective on classes.
   let π :
       freeAb.obj (reprBy p) ⟶ (abTensor.obj (freeAb.obj (reprBy c'))).obj (freeAb.obj (reprBy c)) :=
     freeAb.map (isoOfAppBijective (pointMap z) h_coprod).hom ≫ freeAb.prod ..
   -- Up to a sign `ε`, the basis of the forms on `p` consists of the products of basis forms.
-  have h_wedge (S : Finset c'.Index) (T : Finset c.Index) :
-      ∃ η : ℤˣ,
-        exteriorMap l.snd (c'.formBasis S) * exteriorMap q.snd (c.formBasis T) =
-          η • p.formBasis (S.disjSum T) := by
-    have h_left : exteriorMap l.snd (c'.formBasis S) = p.formBasis (S.map .inl) :=
-      exteriorMap_formBasis l (.sumLexInl ..) hl S
-    have h_right : exteriorMap q.snd (c.formBasis T) = p.formBasis (T.map .inr) :=
-      exteriorMap_formBasis q (.sumLexInr ..) hq T
-    have h_disjoint : Disjoint (S.map .inl) (T.map .inr) := disjoint_map_inl_map_inr S T
-    have h_union : (S.map .inl).disjUnion (T.map .inr) h_disjoint = S.disjSum T := by tauto
-    rw [h_left, h_right, ← h_union]
-    exact ⟨_, ExteriorAlgebra.basis_mul_of_disjoint (I := p.Index) _ ⟨_, rfl⟩ ⟨_, rfl⟩ h_disjoint⟩
-  choose ε hε using h_wedge
+  choose ε hε using exists_exteriorMap_coprodInl_mul_coprodInr c' c
   -- In the coordinates `formCoord` for classes on represented functors, the map becomes the
   -- isomorphism `formTensor c c' b`.
   refine ((of_isIso π).bijective_pullbackAlong.of_comp_iff' _).mp
@@ -246,7 +274,6 @@ private lemma bijective_lerayHirsch_reprBy {k : Type} [Field k] [CharZero k]
         H.push _ exteriorAlg.mulPairing i.fst
           ((i.snd : H N hodgeCoeff i.fst).mapExactFunctor (abTensor.flip _)))
       (freeAb (reprBy c))) := by
-  classical
   -- By dévissage in the first factor, the products with a basis `b` of the forms on `c` give a
   -- bijection. Both maps are the cross product on `H(N) ⊗ forms(c)`: the coordinates for the
   -- basis of `H(N)` are exchanged for those for `b`.
@@ -255,7 +282,7 @@ private lemma bijective_lerayHirsch_reprBy {k : Type} [Field k] [CharZero k]
   let forms : (I × J →₀ k) ≃+ (I →₀ TotalH (freeAb (reprBy c)) hodgeCoeff) :=
     curryAddEquiv (α := I).trans (mapRange.addEquiv
       (b.repr.symm.toAddEquiv.trans (.trans (.symm .ulift) (sectionEquiv hodgeCoeff c))))
-  let classes : (I × J →₀ k) ≃ₗ[k] (J →₀ Π₀ a, H N hodgeCoeff a) :=
+  let classes : (I × J →₀ k) ≃ₗ[k] (J →₀ TotalH N hodgeCoeff) :=
     Finsupp.domLCongr (.prodComm _ J) ≪≫ₗ curryLinearEquiv k ≪≫ₗ
       mapRange.linearEquiv (DFinsupp.basis fun a ↦ ofVectorSpace k (H N hodgeCoeff a)).repr.symm
   refine (bijective_iff_of_comm_sq ?_ forms.bijective
@@ -263,21 +290,20 @@ private lemma bijective_lerayHirsch_reprBy {k : Type} [Field k] [CharZero k]
   -- Both sides are additive: compare them on `r • x ⊗ b j`.
   refine fun w ↦ w.induction_linear (by simp [map_zero])
     (fun u v hu hv ↦ by simp only [map_add, hu, hv]) fun ⟨⟨a, x⟩, j⟩ r ↦ ?_
+  let ρ : hodgeCoeff (k := k) ⟶ hodgeCoeff := (CoeffAction.act r).asHom
   have h_forms : forms (single (⟨a, x⟩, j) r) =
-      single ⟨a, x⟩ (sectionEquiv hodgeCoeff c ⟨r • b j⟩) := by
-    simp [I, forms]
+      single ⟨a, x⟩ (homClass ((homReprEquiv c hodgeCoeff).symm (ρ.app c ⟨b j⟩))) := by
+    simp [I, forms, ρ, sectionEquiv]
     rfl
   have h_classes : classes (single (⟨a, x⟩, j) r) = single j (r • x.val.toTotalH) := by
     simp [I, classes, DFinsupp.basis]
     rfl
   -- The scalar `r` acts on the coefficients by `ρ`; move it out of the class of `r • b j` ...
-  let ρ : hodgeCoeff (k := k) ⟶ hodgeCoeff := (CoeffAction.act r).asHom
   have h_scalar :
       (homReprEquiv c hodgeCoeff).symm (ρ.app c ⟨b j⟩) =
-        (homReprEquiv c hodgeCoeff).symm ⟨b j⟩ ≫ ρ := by
-    apply (mk₀_bijective ..).injective
-    rw [← mk₀_comp_mk₀]
-    exact (push_homReprEquiv_symm ρ c ⟨b j⟩).symm
+        (homReprEquiv c hodgeCoeff).symm ⟨b j⟩ ≫ ρ :=
+    (AddEquiv.symm_apply_eq _).2 (by
+      rw [homReprEquiv_comp, (homReprEquiv c hodgeCoeff).apply_symm_apply ⟨b j⟩])
   -- ... and across the product of forms, which is bilinear.
   have h_balanced :
       (abTensor hodgeCoeff).map ρ ≫ exteriorAlg.mulPairing =
@@ -300,7 +326,6 @@ lemma kunneth {k : Type} [Field k] [CharZero k] {X : CommAlg k ⥤ Type 1} {d n 
       {w : HodgeH (freeAb.obj (X ⊗ X)) n |
         ∃ (a b : ℕ) (e : b + a = n), ∃ (x : HodgeH (freeAb.obj X) a) (y : HodgeH (freeAb.obj X) b),
           w = HodgeH.map (freeAb.prod X X) (cup (exteriorAlg (k := k)).mulPairing x y e :)} := by
-  classical
   -- Replace `X` by a dense subfunctor `U` built from charts. Leray–Hirsch, applied in one factor
   -- and then in the other, writes every class on `U × U` as a sum of products of classes on `U`.
   obtain ⟨V, hV_cover, hV_built⟩ : ∃ V : Subfunctor X, IsCharting V := hX.exists_isCharting

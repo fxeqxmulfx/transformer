@@ -153,7 +153,7 @@ noncomputable def _root_.New.Space.Splitting.IsAdapted.mixedModel (h : D.IsAdapt
     rw [two_nsmul a, add_assoc a a a', ← h_β]
     simpa [← hT, ↓ conjTranspose_nonsing_inv, ↓ integrated_realHeisenbergOp,
       ↓ realVec_realMatrix_mulVec, mulVec_add, ↓ Splitting.slice, ↓ adelicHeisenberg,
-      ↓ star_mulVec_dotProduct] using
+      ↓ Matrix.star_mulVec_dotProduct] using
       D.isMixedLaw_slice (t⁻¹.valᴴ *ᵥ _)
         (D.lAdelic *ᵥ t⁻¹.valᴴ *ᵥ _ + D.iAdelic *ᵥ _ + D.kAdelic *ᵥ t.val *ᵥ _) _
   · -- The vacuum becomes the Gaussian.
@@ -189,7 +189,7 @@ lemma slice_integrated (hD : D.IsAdapted 1 t) (x : p → 𝔸 E) (v : fockSpace 
       V.integrated (realHeisenbergOp a v) (V.ϱ y f) := by
     rw [integrated_realHeisenbergOp, ← V.rho_integrated v f hy_real]
     simp [a, y, xfin, ↓ realVec_realMatrix_mulVec, ← mulVec_add, realVec_realCoord_add, Rep.mul,
-      ↓ star_mulVec_dotProduct, Matrix.mul_assoc, adelicHeisenberg]
+      ↓ Matrix.star_mulVec_dotProduct, Matrix.mul_assoc, adelicHeisenberg]
   have h_proj : V.projReal (V.ϱ y f) = V.ϱ y (V.projReal f) :=
     (V.rho_integrated IsVacuum.vacElem f hy_real).symm
   calc D.slice (t⁻¹.valᴴ *ᵥ x) (V.integrated v f)
@@ -273,9 +273,9 @@ section NamedSlices
 
 open Matrix MeasureTheory SemilocalField Space Splitting WeilData stdLattice
 
-variable {E : Type} [Field E] [CMType E] [WeilData E] {n n' r r' : Type} {p : Type _} [Fintype n]
+variable {E : Type} [Field E] [CMType E] {n n' r r' : Type} {p : Type _} [Fintype n]
   [DecidableEq n] [Fintype n'] [DecidableEq n'] [Fintype r] [DecidableEq r] [Fintype r']
-  [DecidableEq r'] [Fintype p] [DecidableEq p] {s : n → ℤˣ} {s' : n' → ℤˣ} {t : r → ℤˣ}
+  [DecidableEq r'] [Fintype p] {s : n → ℤˣ} {s' : n' → ℤˣ} {t : r → ℤˣ}
   {t' : r' → ℤˣ} {W : Space E n s} {W' : Space E n' s'} {T : Space E r t} {T' : Space E r' t'}
   {F : Type} [V : SemilocalField F] {S : Set (FinPlace E)} {π : 𝔸f E →+* F}
 
@@ -284,24 +284,27 @@ the idempotent of `𝔸f E` that is 1 at the places of `S` and 0 elsewhere
 (`ReadsAt.continuous_lift_and_apply_lift`). -/
 def ReadsAt.lift (h : ReadsAt S π) : F →+ 𝔸f E := h.exists_section.2.choose
 
-omit [WeilData E] in
+/-- The chosen section `h.lift` is continuous, satisfies `π (h.lift y) = y` for all `y`, and
+`h.lift (π x) = idem S * x` for all `x`. -/
 lemma ReadsAt.continuous_lift_and_apply_lift (h : ReadsAt S π) :
     Continuous h.lift ∧ (∀ y : F, π (h.lift y) = y) ∧ ∀ x : 𝔸f E, h.lift (π x) = idem S * x :=
   h.exists_section.2.choose_spec
 
-omit [WeilData E] in
 lemma ReadsAt.continuous_lift (h : ReadsAt S π) : Continuous h.lift :=
   h.continuous_lift_and_apply_lift.1
 
-omit [WeilData E] in
 lemma ReadsAt.apply_lift (h : ReadsAt S π) (y : F) : π (h.lift y) = y := by
   obtain ⟨-, h_section, -⟩ := h.continuous_lift_and_apply_lift
   exact h_section y
 
-omit [WeilData E] in
+/-- The lift of `π x` equals the multiplication `idem S * x`. -/
 lemma ReadsAt.lift_apply (h : ReadsAt S π) (x : 𝔸f E) : h.lift (π x) = idem S * x := by
   obtain ⟨-, -, h_idem⟩ := h.continuous_lift_and_apply_lift
   exact h_idem x
+
+section
+
+variable [WeilData E]
 
 /-- The additive character `y ↦ selfDualAddChar E (σ y)` of `F` (`selfDualAddChar E` is the
 character of `𝔸f E` for which `Ô E` is self-dual), where `σ = h.lift` is a chosen section of `π`
@@ -324,7 +327,8 @@ lemma ReadsAt.hasIntegralConductor_psi (h : ReadsAt S π) : HasIntegralConductor
     rw [← map_mul, h.psi_apply, ← idem_mul_self S, mul_mul_mul_comm]
     exact h_triv (idem S * h.lift s) ((h.mem_iff _).1 hs)
 
-omit [WeilData E] [DecidableEq p] in
+end
+
 /-- If `π : 𝔸f E →+* F` reads the components at `S`, then applying it coordinatewise carries the
 Haar measure of finite adelic vectors (mass one on the integral vectors), restricted to the
 vectors integral at the places outside `S`, to the volume on `p → F`. -/
@@ -351,6 +355,8 @@ lemma ReadsAt.measurePreserving_comp (h : ReadsAt S π) :
     exact measure_smul_map_restrict_eq_smul_neg (latticeMeasure E p) volume h_meas
       isOpen_integralBox.measurableSet h_lift (.univ_pi fun _ ↦ isCompact_O.measurableSet)
   simpa [volume_O, volume_pi, latticeMeasure_stdLattice] using h_proportional
+
+variable [WeilData E] [DecidableEq p]
 
 open scoped Classical in
 /-- Suppose that at the points with coordinates `(π x, z, y)` in the frame `D.frameAt 1 u` a
@@ -499,16 +505,8 @@ do. -/
 lemma IntegralFrame.isIntMatrix_iff_blocks (A : IntegralFrame F m n b) (z : Matrix a m F) :
     IsIntMatrix O z ↔
       IsIntMatrix O (z * A.K) ∧ IsIntMatrix O (z * A.I) ∧ IsIntMatrix O (z * A.L) := by
-  have h_blocks : A.BlockRelations := A.blockRelations
-  refine ⟨fun hz ↦ ⟨hz.mul h_blocks.isIntMatrix_K, hz.mul h_blocks.isIntMatrix_I,
-    hz.mul h_blocks.isIntMatrix_L⟩, fun ⟨hK, hI, hL⟩ ↦ ?_⟩
-  obtain ⟨-, -, h_inverse, -⟩ := A.isIntMatrix_and_mul_eq_one
-  have h_one : A.K * A.dualK + (A.I * A.dualI + A.L * A.dualL) = 1 := by
-    rwa [fromCols_mul_fromRows, fromCols_mul_fromRows] at h_inverse
-  rw [show z = z * A.K * A.dualK + (z * A.I * A.dualI + z * A.L * A.dualL) by
-    simp only [Matrix.mul_assoc, ← Matrix.mul_add, h_one, Matrix.mul_one]]
-  exact (hK.mul h_blocks.isIntMatrix_dualK).add
-    ((hI.mul h_blocks.isIntMatrix_dualI).add (hL.mul h_blocks.isIntMatrix_dualL))
+  obtain ⟨hP, hQ, hPQ, -⟩ := A.isIntMatrix_and_mul_eq_one
+  simpa [mul_fromCols, IsIntMatrix, forall_and] using (hP.mul_right_iff hQ hPQ z).symm
 
 /-- The matrix with blocks of coordinates `k`, `w`, `l` in the frame `A` has first block `k`. -/
 lemma IntegralFrame.blocks_mul_K (A : IntegralFrame F m n b) (k l : Matrix a b F)
@@ -559,6 +557,71 @@ lemma ReadsAt.mem_Ô_iff (h : ReadsAt S π) (c : 𝔸f E) :
   · exact h_off w hw
 
 open scoped Classical in
+/-- Multiplying the indicator of integrality off `S.conjClosure` by the product of Fourier
+integrals of `h.ψ (π (star (y i)) * t)` over `O` (cut off to `π (y i) ∈ O`) collapses to the
+indicator of integrality of `y` everywhere. -/
+private lemma ReadsAt.ite_integral_psi_mul_eq_ite {ι : Type*} [Fintype ι] (h : ReadsAt S π)
+    (y : ι → 𝔸f E) (c : ℂ) :
+    (if ∀ i : ι, idem S.conjClosureᶜ * y i ∈ Ô E then c else 0) *
+        ∏ i : ι, ∫ t : F in (O : Subring F),
+          h.ψ (π (Star.star (y i)) * t) * (if π (y i) ∈ O then 1 else 0) =
+      if ∀ i : ι, y i ∈ Ô E then c else 0 := by
+  -- integrality off `S` and its conjugate, on the conjugate and on `S` is integrality everywhere
+  have h_int : (∀ i : ι, y i ∈ Ô E) ↔
+      (∀ i : ι, idem S.conjClosureᶜ * y i ∈ Ô E) ∧
+        ∀ i : ι, π (Star.star (y i)) ∈ O ∧ π (y i) ∈ O := by
+    simp [h.mem_Ô_iff (y _), forall_and]
+  have h_integral (i : ι) :
+      ∫ t : F in (O : Subring F),
+          h.ψ (π (Star.star (y i)) * t) * (if π (y i) ∈ O then 1 else 0) =
+        if π (Star.star (y i)) ∈ O ∧ π (y i) ∈ O then 1 else 0 := by
+    rw [integral_mul_const, h.setIntegral_psi_mul, ite_zero_mul_ite_zero, mul_one]
+  simp only [h_integral, h_int, Fintype.prod_boole, ite_zero_mul_ite_zero, mul_one]
+
+omit [WeilData E] in
+/-- In the adapted basis of `D.homSource V`, applying the frame matrix (read at `S` via `π`) to
+`(y, z, w)` produces `y * A.dualK + vecToMatrix z * A.dualL + w * A.dualI`, where
+`A = adaptedFrame h D`. -/
+private lemma ReadsAt.vecToMatrix_frameAt_homSource_mulVec [Fintype a] [DecidableEq a]
+    (D : X.Splitting W₁ b) (V : Space E a t) (h : ReadsAt S π) [IsBaseAdapted D]
+    (y : Matrix a b F) (z : a × b → F) (w : Matrix a n F) :
+    vecToMatrix
+        (((D.homSource V).frameAt 1 (adaptedHomBasis b V)).map (fun c : 𝔸 E ↦ π c.2) *ᵥ
+          (matrixToVec y ⊕ᵥ z ⊕ᵥ matrixToVec w)) =
+      y * (adaptedFrame h D).dualK + vecToMatrix z * (adaptedFrame h D).dualL +
+        w * (adaptedFrame h D).dualI := by
+  ext i j
+  -- both sides are sums over the same blocks, up to the order of the terms
+  simp [frameAt_homSource, adaptedFrame, stdForm, dotProduct, mulVec, Matrix.mul_apply,
+    vecToMatrix, sum_prod_type, diagonal, apply_ite, Matrix.one_apply, matrixToVec]
+  ac_rfl
+
+open scoped Classical in
+/-- Constant indicator on `a × b` checking whether each entry of `y₀` lies in `O`. -/
+private noncomputable abbrev entryIntIndicator {a b : Type} (O : Subring F) (y₀ : Matrix a b F) :
+    a × b → F → ℂ :=
+  fun i _ ↦ if matrixToVec y₀ i ∈ O then 1 else 0
+
+open scoped Classical in
+/-- If `Φ` agrees with `A.stdDatum G` on matrices whose first block `w' * A.K` equals `y₀`, then on
+the dual-frame point `y₀ * A.dualK + vecToMatrix z * A.dualL + w * A.dualI` it factors into the
+entrywise integrality indicators of `y₀` and `z` times `G (fromCols y₀ w)` on integral `w`. -/
+private lemma IntegralFrame.eval_blocks_of_stdDatum [Fintype a]
+    (A : IntegralFrame F m n b) {G : Matrix a (b ⊕ n) F → ℂ} {Φ : Matrix a m F → ℂ}
+    {y₀ : Matrix a b F} (h_std : ∀ w' : Matrix a m F, w' * A.K = y₀ → Φ w' = A.stdDatum G w')
+    (w : Matrix a n F) (z : a × b → F) :
+    Φ (y₀ * A.dualK + vecToMatrix z * A.dualL + w * A.dualI) =
+      (∏ i : a × b, if z i ∈ O then entryIntIndicator O y₀ i (z i) else 0) *
+        (if IsIntMatrix O w then G (fromCols y₀ w) else 0) := by
+  have h_prod : (∏ i : a × b, if z i ∈ O then entryIntIndicator O y₀ i (z i) else 0) =
+      if IsIntMatrix O y₀ ∧ IsIntMatrix O (vecToMatrix z) then 1 else 0 := by
+    simp only [entryIntIndicator, ← ite_and, Fintype.prod_boole]
+    exact if_congr (by simp [IsIntMatrix, forall_and, matrixToVec, vecToMatrix, and_comm]) rfl rfl
+  rw [h_std _ (A.blocks_mul_K y₀ (vecToMatrix z) w), A.stdDatum_blocks, h_prod]
+  simp only [ite_mul, one_mul, zero_mul, ← ite_and]
+  exact if_congr (by tauto) rfl rfl
+
+open scoped Classical in
 /-- Let `Φ` be a Schwartz–Bruhat function, and write `y` for the finite part of `x`. Suppose that
 on the matrices `w` whose first block in the frame of `D` is `π y`, the function `Φ` is `G` of the
 first two blocks if `w` is integral and `0` otherwise (`stdDatum`). Then `D.homSlice` (translate
@@ -585,46 +648,31 @@ lemma ReadsAt.homSlice_localDatum [Fintype a] [DecidableEq a]
   -- Fourier integrals.
   set y : Matrix a b (𝔸f E) := x.map (RingHom.snd (NumberField.InfinitePlace E → ℂ) (𝔸f E))
   set A : IntegralFrame F m n b := adaptedFrame h D
-  let f : a × b → F → ℂ := fun i _ ↦ if π (matrixToVec y i) ∈ O then 1 else 0
+  let f : a × b → F → ℂ := entryIntIndicator O (y.map π)
   let Ψ : Matrix a n F → ℂ := fun z ↦ if IsIntMatrix O z then G (fromCols (y.map π) z) else 0
   -- the point at which `slice_localDatum` reads `Φ`, in the dual basis of the frame
   have h_point (w : Matrix a n F) (z : a × b → F) :
       vecToMatrix
           (((D.homSource V).frameAt 1 (adaptedHomBasis b V)).map (fun c : 𝔸 E ↦ π c.2) *ᵥ
             ((fun c : 𝔸 E ↦ π c.2) ∘ matrixToVec x ⊕ᵥ z ⊕ᵥ matrixToVec w)) =
-        y.map π * A.dualK + vecToMatrix z * A.dualL + w * A.dualI := by
-    ext i j
-    -- both sides are sums over the same blocks, up to the order of the terms
-    simp [frameAt_homSource, stdForm, dotProduct, mulVec, vecToMatrix, sum_prod_type, diagonal,
-      apply_ite, Matrix.one_apply]
-    ac_rfl
+        y.map π * A.dualK + vecToMatrix z * A.dualL + w * A.dualI :=
+    h.vecToMatrix_frameAt_homSource_mulVec D V (y.map π) z w
   -- that point has blocks `π y`, `w`, `vecToMatrix z`, so `h_std` and `stdDatum_blocks` evaluate
   -- `Φ`
   have h_factor (w : Matrix a n F) (z : a × b → F) :
       Φ (y.map π * A.dualK + vecToMatrix z * A.dualL + w * A.dualI) =
-        (∏ i : a × b, if z i ∈ O then f i (z i) else 0) * Ψ w := by
-    have h_prod : (∏ i : a × b, if z i ∈ O then f i (z i) else 0) =
-        if IsIntMatrix O (y.map π) ∧ IsIntMatrix O (vecToMatrix z) then 1 else 0 := by
-      simp only [f, ← ite_and, Fintype.prod_boole]
-      simp [IsIntMatrix, forall_and, matrixToVec, vecToMatrix, and_comm]
-    rw [h_std _ (A.blocks_mul_K (y.map π) (vecToMatrix z) w), A.stdDatum_blocks, h_prod]
-    simp [Ψ, ← ite_and, and_assoc, and_comm]
-  -- integrality off `S` and its conjugate, on the conjugate and on `S` is integrality everywhere
+        (∏ i : a × b, if z i ∈ O then f i (z i) else 0) * Ψ w :=
+    A.eval_blocks_of_stdDatum h_std w z
   have h_scalar (c : ℂ) :
       (if ∀ i : a × b, idem S.conjClosureᶜ * (matrixToVec x i).2 ∈ Ô E then c else 0) *
           ∏ i : a × b,
             ∫ t : F in (O : Subring F), h.ψ (π (Star.star (matrixToVec x i).2) * t) * f i t =
         if IsIntMatrix (Ô E) y then c else 0 := by
     have h_coord (i : a × b) : (matrixToVec x i).2 = matrixToVec y i := rfl
-    have h_int : IsIntMatrix (Ô E) y ↔
-        (∀ i : a × b, idem S.conjClosureᶜ * matrixToVec y i ∈ Ô E) ∧
-          ∀ i : a × b, π (Star.star (matrixToVec y i)) ∈ O ∧ π (matrixToVec y i) ∈ O := by
-      simp [IsIntMatrix, h.mem_Ô_iff (y _ _), forall_and, matrixToVec]
-    have h_integral (i : a × b) :
-        ∫ t : F in (O : Subring F), h.ψ (π (Star.star (matrixToVec y i)) * t) * f i t =
-          if π (Star.star (matrixToVec y i)) ∈ O ∧ π (matrixToVec y i) ∈ O then 1 else 0 := by
-      rw [integral_mul_const, h.setIntegral_psi_mul, ite_zero_mul_ite_zero, mul_one]
-    simp only [h_coord, h_integral, h_int, Fintype.prod_boole, ite_zero_mul_ite_zero, mul_one]
+    have h_mat : (∀ i : a × b, matrixToVec y i ∈ Ô E) ↔ IsIntMatrix (Ô E) y := by
+      simp [IsIntMatrix, matrixToVec]
+    have h_f (i : a × b) (t : F) : f i t = if π (matrixToVec y i) ∈ O then 1 else 0 := rfl
+    simpa only [h_coord, h_f, h_mat] using h.ite_integral_psi_mul_eq_ite (matrixToVec y) c
   have h_scale : matrixToVec (scaleIdele E • x) = scaleIdele E • matrixToVec x := rfl
   have h_real : (isAdapted_homSource D V).mixedModel.slice
       (fun q : NumberField.InfinitePlace E × (a × b) ↦ (matrixToVec x q.2).1 q.1) v =

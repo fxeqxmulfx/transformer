@@ -1,9 +1,9 @@
 module
 
 import Mathlib.Algebra.Order.Star.Real
-import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.RingTheory.PiTensorProduct
 import Mathlib.RingTheory.SimpleRing.Principal
+import TauCeti.Analysis.Matrix.UnitaryGroup.PrincipalMinor
 import TauCeti.LinearAlgebra.Matrix.Triangular
 public import Lib.General.LinearAlgebra.MatricesNearIdentity
 import Lib.DiscreteSeries.FlenstedJensen.CasimirEigenfunction
@@ -31,7 +31,9 @@ noncomputable section
 
 section SizeOfOneMinor
 
-open Matrix Finset Norms.Frobenius Complex
+open Matrix hiding principalMinor
+open Finset Norms.Frobenius
+open scoped ComplexOrder
 
 namespace New.DiscreteSeries
 
@@ -40,98 +42,27 @@ variable {n : Type} [Fintype n] [DecidableEq n] {P k : Matrix n n ℂ} {p : n �
 
 /-! ### The size of one minor -/
 
-/-- The square of `|det Y|` is at most `exp (tr (Yᴴ Y - 1))`; this trace is real. -/
-lemma norm_det_sq_le_exp (Y : Matrix n n ℂ) :
-    ‖Y.det‖ ^ 2 ≤ Real.exp (Yᴴ * Y - 1).trace.re := by
-  -- Use `x ≤ exp (x - 1)` on the eigenvalues `x ≥ 0` of `Yᴴ Y`.
-  have hY : (Yᴴ * Y).IsHermitian := isHermitian_conjTranspose_mul_self Y
-  have nonneg : ∀ i, 0 ≤ hY.eigenvalues i := eigenvalues_conjTranspose_mul_self_nonneg Y
-  have trace_eq : (Yᴴ * Y - 1).trace.re = ∑ i, (hY.eigenvalues i - 1) := by
-    rw [trace_sub, hY.trace_eq_sum_eigenvalues]
-    simp
-  calc ‖Y.det‖ ^ 2 = ‖(Yᴴ * Y).det‖ := by
-        rw [det_mul, det_conjTranspose, norm_mul, norm_star, sq]
-    _ = ∏ i, hY.eigenvalues i := by
-        simp [hY.det_eq_prod_eigenvalues, abs_of_nonneg (nonneg _)]
-    _ ≤ ∏ i, Real.exp (hY.eigenvalues i - 1) :=
-        prod_le_prod₀ (fun i _ ↦ nonneg i) fun i _ ↦ by
-          linarith only [Real.add_one_le_exp (hY.eigenvalues i - 1)]
-    _ = Real.exp (Yᴴ * Y - 1).trace.re := by rw [trace_eq, Real.exp_sum]
-
-/-- The principal minor of `X` on the indices satisfying `p` is `det (1 + P (X - 1))`, where `P` is
-the diagonal projection to these indices. -/
-lemma principalMinor_eq_det_coordProj (X : Matrix n n ℂ) (p : n → Prop) [DecidablePred p] :
-    principalMinor X p = (1 + coordProj p * (X - 1)).det := by
-  rw [principalMinor_eq_det, coordProj, sub_eq_add_neg, ← mul_neg, neg_sub]
-
-/-- For a unitary matrix `k` and an orthogonal projection `P`, the crossing block
-`M = (1 - P) k P` satisfies `Mᴴ M = P - P kᴴ P k P`. -/
-lemma conjTranspose_mul_self_one_sub_mul_mul (hP : IsStarProjection P) (hk : kᴴ * k = 1) :
-    ((1 - P) * k * P)ᴴ * ((1 - P) * k * P) = P - P * kᴴ * P * k * P := by
-  have hPP : P * P = P := hP.isIdempotentElem
-  have hP_adj : Pᴴ = P := hP.isSelfAdjoint
-  simp only [conjTranspose_mul, conjTranspose_sub, conjTranspose_one, hP_adj]
-  linear_combination (norm := noncomm_ring) P * kᴴ * hPP * k * P + P * hk * P + hPP
-
-/-- For a unitary matrix `k` and an orthogonal projection `P`, the Frobenius norms of the
-commutator and of the block `(1 - P) k P` satisfy `‖[P, k]‖² = 2 ‖(1 - P) k P‖²`. -/
-lemma norm_lie_sq_of_unitary (hP : IsStarProjection P) (hk : kᴴ * k = 1) :
-    ‖⁅P, k⁆‖ ^ 2 = 2 * ‖(1 - P) * k * P‖ ^ 2 := by
-  have hk' : k * kᴴ = 1 := mul_eq_one_symm hk
-  have hPP : P * P = P := hP.isIdempotentElem
-  have hP_adj : Pᴴ = P := hP.isSelfAdjoint
-  -- Both sides are `2 (tr P - tr (P kᴴ P k))`.
-  have lie_eq : ⁅P, k⁆ᴴ * ⁅P, k⁆ = kᴴ * (P * k) - kᴴ * (P * k * P) - P * kᴴ * P * k + P := by
-    rw [Ring.lie_def, conjTranspose_sub, conjTranspose_mul, conjTranspose_mul, hP_adj]
-    linear_combination (norm := noncomm_ring) kᴴ * hPP * k + P * hk * P + hPP
-  have trace_conj : (kᴴ * (P * k)).trace = P.trace := by
-    rw [trace_mul_comm, mul_assoc, hk', mul_one]
-  have trace_left : (kᴴ * (P * k * P)).trace = (P * kᴴ * P * k).trace := by
-    simp only [← mul_assoc, trace_mul_comm _ P]
-  have trace_right : (P * kᴴ * P * k * P).trace = (P * kᴴ * P * k).trace := by
-    simp only [trace_mul_comm _ P, ← mul_assoc, hPP]
-  have block_eq : ((1 - P) * k * P)ᴴ * ((1 - P) * k * P) = P - P * kᴴ * P * k * P :=
-    conjTranspose_mul_self_one_sub_mul_mul hP hk
-  rw [← ofReal_inj, ofReal_mul, ← trace_star_mul_self_eq_norm_sq,
-    ← trace_star_mul_self_eq_norm_sq, lie_eq, block_eq]
-  simp only [trace_add, trace_sub, trace_conj, trace_left, trace_right, ofReal_ofNat]
-  ring
-
-/-- Size of one minor: let `k` be a unitary matrix, `S` the set of indices satisfying `p`, and
-`P = coordProj p` the diagonal projection to `S`. Then the principal minor of `k` on `S` satisfies
-`|det_S k|² ≤ exp (-‖[P, k]‖² / 2)`. -/
-theorem norm_principalMinor_sq_le_exp (p : n → Prop) [DecidablePred p] (hk : kᴴ * k = 1) :
-    ‖principalMinor k p‖ ^ 2 ≤ Real.exp (-(‖⁅coordProj p, k⁆‖ ^ 2 / 2)) := by
-  -- With `M = (1 - P) k P` and `Y = (1 - P) + P k P` we have `det_S k = det Y` and
-  -- `Yᴴ Y = (1 - P) + P kᴴ P k P = 1 - Mᴴ M`, while `‖[P, k]‖² = 2 ‖M‖²`.
-  have hP : IsStarProjection (coordProj p) := isStarProjection_coordProj p
-  set P : Matrix n n ℂ := coordProj p
-  have hPP : P * P = P := hP.isIdempotentElem
-  let M : Matrix n n ℂ := (1 - P) * k * P
-  let Y : Matrix n n ℂ := 1 - P + P * k * P
-  have minor_eq : principalMinor k p = Y.det := by
-    have Y_eq : Y = 1 + P * (k - 1) * P := by
-      simp [Y, mul_sub, sub_mul, hPP, sub_add_eq_add_sub, add_sub_assoc]
-    rw [principalMinor_eq_det_coordProj, Y_eq, det_one_add_mul_comm (P * (k - 1)), ← mul_assoc, hPP]
-  have Y_sq : Yᴴ * Y = 1 - P + P * kᴴ * P * k * P := by
-    simp [Y, hP.isSelfAdjoint.star_eq, ← star_eq_conjTranspose, add_mul, mul_add, mul_sub, sub_mul,
-      ← mul_assoc, mul_assoc _ P P, hPP]
-  have gram_eq : Yᴴ * Y - 1 = -(Mᴴ * M) := by
-    rw [Y_sq, conjTranspose_mul_self_one_sub_mul_mul hP hk]
-    abel
-  calc ‖principalMinor k p‖ ^ 2 ≤ Real.exp (Yᴴ * Y - 1).trace.re := by
-        rw [minor_eq]
-        exact norm_det_sq_le_exp Y
-    _ = Real.exp (-‖M‖ ^ 2) := by
-        rw [gram_eq, trace_neg, trace_star_mul_self_eq_norm_sq, neg_re, ofReal_re]
-    _ = Real.exp (-(‖⁅P, k⁆‖ ^ 2 / 2)) := by
-        rw [norm_lie_sq_of_unitary hP hk, mul_div_cancel_left₀ _ two_ne_zero]
-
 /-- The entry `(i, j)` of the commutator of `X` with the diagonal projection to the indices
 satisfying `p` has the norm of `X i j` if exactly one of `p i`, `p j` holds, else it is `0`. -/
 lemma norm_lie_coordProj_apply (X : Matrix n n ℂ) (i j : n) :
     ‖⁅coordProj p, X⁆ i j‖ = if p i ↔ p j then 0 else ‖X i j‖ := by
   by_cases hi : p i <;> by_cases hj : p j <;> simp [coordProj, Ring.lie_def, hi, hj]
+
+variable (p)
+
+/-- Size of one minor: let `k` be a unitary matrix, `S` the set of indices satisfying `p`, and
+`P = coordProj p` the diagonal projection to `S`. Then the principal minor of `k` on `S` satisfies
+`|det_S k|² ≤ exp (-‖[P, k]‖² / 2)`. -/
+theorem norm_principalMinor_sq_le_exp (hk : kᴴ * k = 1) :
+    ‖principalMinor k p‖ ^ 2 ≤ Real.exp (-(‖⁅coordProj p, k⁆‖ ^ 2 / 2)) := by
+  let s : Finset n := univ.filter p
+  have h_eq : principalMinor k p = k.principalMinor s :=
+    principalMinor_eq_matrix_principalMinor k p
+  have h_proj : coordProj p = diagonal fun i ↦ if i ∈ s then (1 : ℂ) else 0 := by
+    simp [coordProj, s]
+  have hk_mem : k ∈ unitaryGroup n ℂ := mem_unitaryGroup_iff'.mpr hk
+  simpa [h_eq, h_proj, neg_div] using
+    k.norm_principalMinor_sq_le_exp_neg_frobenius_norm_lie_sq_div_two_of_mem_unitaryGroup hk_mem s
 
 end New.DiscreteSeries
 
@@ -148,86 +79,84 @@ variable {n : Type*} [Fintype n] [DecidableEq n] {P Q X Y : Matrix n n ℂ} {δ 
 attribute [local simp] mul_add add_mul mul_assoc lie_def IsIdempotentElem.eq
   IsIdempotentElem.mul_self_mul IsStarProjection.isIdempotentElem
 
-/-- Let `P` and `Q` be orthogonal projections, and let `‖X‖ ≤ δ ≤ 1 / 2`, `tr ([P, Q] Y) = 0`,
-`‖[P, X] - Y‖ ≤ δ c`, `‖Y‖ ≤ c` and `‖Q - P‖ ≤ c`. Then
-`det (1 + P X) = exp (tr (Q logOneAdd X) - tr (Y ^ 2) / 4 + r)` with `|r| ≤ 100 δ c ^ 2`. -/
-lemma exists_det_compress_eq_exp_logOneAdd (hP : IsStarProjection P) (hQ : IsStarProjection Q)
-    (hδ : δ ≤ 2⁻¹) (hX : ‖X‖ ≤ δ) (h_comm : (⁅P, Q⁆ * Y).trace = 0)
-    (h_near : ‖⁅P, X⁆ - Y‖ ≤ δ * c) (hY : ‖Y‖ ≤ c) (hPQ : ‖Q - P‖ ≤ c) :
-    ∃ r : ℂ, (1 + P * X).det = cexp ((Q * logOneAdd X).trace - 4⁻¹ * (Y * Y).trace + r) ∧
-      ‖r‖ ≤ 100 * δ * c ^ 2 := by
-  have hδ_nonneg : 0 ≤ δ := (norm_nonneg X).trans hX
-  have hc_nonneg : 0 ≤ c := (norm_nonneg Y).trans hY
-  have hPX : ‖P * X‖ ≤ δ := norm_proj_mul_le hP hX
-  have h_lie : ‖⁅P, X⁆‖ ≤ c + 2⁻¹ * c := (norm_le_insert' _ Y).trans (by grw [hY, h_near, hδ])
-  -- `log det (1 + P X)` is the integral over `[0, 1]` of `tr ((1 + s P X)⁻¹ P X)`, by
-  -- `det_one_add_eq_exp_trace_logOneAdd`, and `tr (Q logOneAdd X)` is that of
-  -- `tr (Q (1 + s X)⁻¹ X)`. So the remainder `r` is the integral of the difference, corrected by
-  -- `s tr (Y ^ 2) / 2`.
-  have h_int_P := intervalIntegrable_trace_mul_inv_one_add_smul_mul (hPX.trans hδ) 1
-  have h_int_Q := intervalIntegrable_trace_mul_inv_one_add_smul_mul (hX.trans hδ) Q
+/-- If `‖P X‖ ≤ 1 / 2` and `‖X‖ ≤ 1 / 2`, the integral over `[0, 1]` of
+`tr ((1 + s P X)⁻¹ P X) - tr (Q (1 + s X)⁻¹ X) + s tr (Y ^ 2) / 2` is
+`tr (logOneAdd (P X)) - tr (Q logOneAdd X) + tr (Y ^ 2) / 4`. -/
+private lemma integral_trace_inv_one_add_smul_mul_sub_eq (hPX : ‖P * X‖ ≤ 2⁻¹)
+    (hX : ‖X‖ ≤ 2⁻¹) :
+    ∫ s : ℝ in 0..1, ((1 * ((1 + s • (P * X))⁻¹ * (P * X))).trace -
+        (Q * ((1 + s • X)⁻¹ * X)).trace + s * (2⁻¹ * (Y * Y).trace)) =
+      (logOneAdd (P * X)).trace - (Q * logOneAdd X).trace + 4⁻¹ * (Y * Y).trace := by
+  have h_int_P := intervalIntegrable_trace_mul_inv_one_add_smul_mul hPX 1
+  have h_int_Q := intervalIntegrable_trace_mul_inv_one_add_smul_mul hX Q
   have h_int_Y : IntervalIntegrable (fun s : ℝ ↦ (s : ℂ) * (2⁻¹ * (Y * Y).trace))
       MeasureTheory.volume 0 1 :=
     (continuous_ofReal.intervalIntegrable ..).mul_const _
-  have h_integral : ∫ s : ℝ in 0..1, ((1 * ((1 + s • (P * X))⁻¹ * (P * X))).trace -
-        (Q * ((1 + s • X)⁻¹ * X)).trace + s * (2⁻¹ * (Y * Y).trace)) =
-      (logOneAdd (P * X)).trace - (Q * logOneAdd X).trace + 4⁻¹ * (Y * Y).trace := by
-    rw [integral_add (h_int_P.sub h_int_Q) h_int_Y, integral_sub h_int_P h_int_Q,
-      integral_trace_mul_inv_one_add_smul_mul (hPX.trans hδ) 1,
-      integral_trace_mul_inv_one_add_smul_mul (hX.trans hδ) Q, integral_mul_const,
-      integral_ofReal, integral_id]
-    norm_num
-    ring
-  refine ⟨(logOneAdd (P * X)).trace - (Q * logOneAdd X).trace + 4⁻¹ * (Y * Y).trace, ?_, ?_⟩
-  · rw [det_one_add_eq_exp_trace_logOneAdd (hPX.trans hδ)]
-    congr 1
-    ring
-  -- It remains to bound the integrand at each `s ∈ (0, 1]`.
-  rw [← h_integral]
-  refine (norm_integral_le_of_norm_le_const (C := 100 * δ * c ^ 2) fun s hs ↦ ?_).trans_eq
-    (by simp)
-  have hs_mem : s ∈ Set.Icc (0 : ℝ) 1 := by grind
-  have hs_half : s / 2 ∈ Set.Icc (0 : ℝ) 1 := by grind
-  -- The resolvents `W = (1 + s X)⁻¹` and `V = (1 + s P X)⁻¹` are within `2 δ` of `1`.
-  have hsX : ‖s • X‖ ≤ δ := norm_smul_le_of_le_one s hX hs_mem
-  have hsPX : ‖s • (P * X)‖ ≤ δ := norm_smul_le_of_le_one s hPX hs_mem
-  have hW_mul : (1 + s • X) * (1 + s • X)⁻¹ = 1 :=
-    one_add_mul_inv_one_add (hsX.trans_lt (by linarith))
-  have hW_mul' : (1 + s • X)⁻¹ * (1 + s • X) = 1 :=
-    inv_one_add_mul_one_add (hsX.trans_lt (by linarith))
-  have hW : ‖(1 + s • X)⁻¹ - 1‖ ≤ 2 * δ :=
-    (norm_inv_one_add_sub_one_le (hsX.trans hδ)).trans (by linarith)
-  have hV_mul : (1 + s • (P * X)) * (1 + s • (P * X))⁻¹ = 1 :=
-    one_add_mul_inv_one_add (hsPX.trans_lt (by linarith))
-  have hV_mul' : (1 + s • (P * X))⁻¹ * (1 + s • (P * X)) = 1 :=
-    inv_one_add_mul_one_add (hsPX.trans_lt (by linarith))
-  have hV : ‖(1 + s • (P * X))⁻¹ - 1‖ ≤ 2 * δ :=
-    (norm_inv_one_add_sub_one_le (hsPX.trans hδ)).trans (by linarith)
-  set W : Matrix n n ℂ := (1 + s • X)⁻¹
-  set V : Matrix n n ℂ := (1 + s • (P * X))⁻¹
-  set A : Matrix n n ℂ := ⁅P, X⁆
-  set D : Matrix n n ℂ := Q - P
-  let Z : Matrix n n ℂ := W - 1
-  let N : Matrix n n ℂ := Z * (A * Z + A) + A * Z
-  -- Rewrite the integrand as four traces, each of a product with one factor of size `δ` and two
-  -- of size `c`. The identity uses `W (1 + s X) = 1`, `V (1 + s P X) = 1`, `P ^ 2 = P`,
-  -- `Q ^ 2 = Q`, `tr ([P, Q] Y) = 0` and `tr (M M') = tr (M' M)`.
-  have h_split : (1 * (V * (P * X))).trace - (Q * (W * X)).trace + s * (2⁻¹ * (Y * Y).trace) =
+  rw [integral_add (h_int_P.sub h_int_Q) h_int_Y, integral_sub h_int_P h_int_Q,
+    integral_trace_mul_inv_one_add_smul_mul hPX 1, integral_trace_mul_inv_one_add_smul_mul hX Q,
+    integral_mul_const, integral_ofReal, integral_id]
+  norm_num
+  ring
+
+/-- Algebraic decomposition of the trace integrand in `norm_trace_inv_one_add_smul_mul_sub_le`:
+for orthogonal projections `P`, `Q` with `tr ([P, Q] Y) = 0` and inverses `W` of `1 + s X` and `V`
+of `1 + s P X`, rewrites `tr (V P X) - tr (Q W X) + s tr (Y ^ 2) / 2` as four traces in terms of
+`A = [P, X]`, `D = Q - P`, `Z = W - 1`, and `N = Z (A Z + A) + A Z`. -/
+private lemma trace_resolvent_sub_eq (hP : IsStarProjection P) (hQ : IsStarProjection Q)
+    (h_comm : (⁅P, Q⁆ * Y).trace = 0) {s : ℝ} {W V : Matrix n n ℂ}
+    (hW_mul : (1 + s • X) * W = 1) (hW_mul' : W * (1 + s • X) = 1)
+    (hV_mul : (1 + s • (P * X)) * V = 1) (hV_mul' : V * (1 + s • (P * X)) = 1) :
+    let A : Matrix n n ℂ := ⁅P, X⁆
+    let D : Matrix n n ℂ := Q - P
+    let Z : Matrix n n ℂ := W - 1
+    let N : Matrix n n ℂ := Z * (A * Z + A) + A * Z
+    (V * (P * X)).trace - (Q * (W * X)).trace + s * (2⁻¹ * (Y * Y).trace) =
       trace ((P * D + Q * D - D) * (A - Y + Z * A - s • (N + A) * X)) -
         trace (s • (P * A) * ((N + A) * (V - 1) + N)) -
         trace ((D - P * D - P * D) * D * (X + Z * X)) -
         trace ((s / 2) • (A - Y) * (A + Y)) := by
-    linear_combination (norm := (
-      simp +zetaDelta only [hP, hQ, trace_mul_comm P, trace_mul_comm V, trace_mul_comm Y (_ * _),
-        trace_mul_comm X (P * X), mul_sub, sub_mul, mul_add, add_mul, mul_assoc, one_mul, mul_one,
-        lie_def, IsStarProjection.isIdempotentElem, IsIdempotentElem.eq,
-        IsIdempotentElem.mul_self_mul, trace_sub, trace_add, trace_smul, smul_add,
-        Algebra.smul_mul_assoc, Algebra.mul_smul_comm, real_smul, ofReal_div, ofReal_ofNat]
-      ring_nf))
-      h_comm + congr(($hV_mul' * P * W * X * P +
-        V * P * (A * ($hW_mul' * P * (1 - W) + W * P * $hW_mul) - $hW_mul * X * P) +
-        (1 - P) * $hV_mul * P * X - ⁅P, D⁆ * ($hW_mul' * P * W - W * P * $hW_mul) * X).trace)
-  rw [h_split]
+  intro A D Z N
+  -- The identity uses `W (1 + s X) = 1`, `V (1 + s P X) = 1`, `P ^ 2 = P`, `Q ^ 2 = Q`,
+  -- `tr ([P, Q] Y) = 0` and `tr (M M') = tr (M' M)`.
+  linear_combination (norm := (
+    simp +zetaDelta only [hP, hQ, trace_mul_comm P, trace_mul_comm V, trace_mul_comm Y (_ * _),
+      trace_mul_comm X (P * X), mul_sub, sub_mul, mul_add, add_mul, mul_assoc, one_mul, mul_one,
+      lie_def, IsStarProjection.isIdempotentElem, IsIdempotentElem.eq,
+      IsIdempotentElem.mul_self_mul, trace_sub, trace_add, trace_smul, smul_add,
+      Algebra.smul_mul_assoc, Algebra.mul_smul_comm, real_smul, ofReal_div, ofReal_ofNat]
+    ring_nf))
+    h_comm + congr(($hV_mul' * P * W * X * P +
+      V * P * (A * ($hW_mul' * P * (1 - W) + W * P * $hW_mul) - $hW_mul * X * P) +
+      (1 - P) * $hV_mul * P * X - ⁅P, D⁆ * ($hW_mul' * P * W - W * P * $hW_mul) * X).trace)
+
+/-- Pointwise bound on the trace integrand in `exists_det_compress_eq_exp_logOneAdd`: for orthogonal
+projections `P`, `Q`, `‖X‖ ≤ δ ≤ 1 / 2`, `tr ([P, Q] Y) = 0`, `‖[P, X] - Y‖ ≤ δ c`, `‖Y‖ ≤ c`,
+`‖Q - P‖ ≤ c`, and `s ∈ [0, 1]`, we have
+`‖tr ((1 + s P X)⁻¹ P X) - tr (Q (1 + s X)⁻¹ X) + s tr (Y ^ 2) / 2‖ ≤ 100 δ c ^ 2`. -/
+private lemma norm_trace_inv_one_add_smul_mul_sub_le (hP : IsStarProjection P)
+    (hQ : IsStarProjection Q) (hδ : δ ≤ 2⁻¹) (hX : ‖X‖ ≤ δ) (h_comm : (⁅P, Q⁆ * Y).trace = 0)
+    (h_near : ‖⁅P, X⁆ - Y‖ ≤ δ * c) (hY : ‖Y‖ ≤ c) (hPQ : ‖Q - P‖ ≤ c) {s : ℝ}
+    (hs_mem : s ∈ Set.Icc (0 : ℝ) 1) :
+    ‖((1 + s • (P * X))⁻¹ * (P * X)).trace - (Q * ((1 + s • X)⁻¹ * X)).trace +
+        s * (2⁻¹ * (Y * Y).trace)‖ ≤ 100 * δ * c ^ 2 := by
+  have hδ_nonneg : 0 ≤ δ := (norm_nonneg X).trans hX
+  have hc_nonneg : 0 ≤ c := (norm_nonneg Y).trans hY
+  have hPX : ‖P * X‖ ≤ δ := norm_proj_mul_le hP hX
+  have h_lie : ‖⁅P, X⁆‖ ≤ c + 2⁻¹ * c := (norm_le_insert' _ Y).trans (by grw [hY, h_near, hδ])
+  have hs_half : s / 2 ∈ Set.Icc (0 : ℝ) 1 := by grind
+  -- The resolvents `W = (1 + s X)⁻¹` and `V = (1 + s P X)⁻¹` are within `2 δ` of `1`.
+  have hsX : ‖s • X‖ ≤ δ := norm_smul_le_of_le_one s hX hs_mem
+  have hsPX : ‖s • (P * X)‖ ≤ δ := norm_smul_le_of_le_one s hPX hs_mem
+  have resolvent {A : Matrix n n ℂ} (hA : ‖A‖ ≤ δ) :
+      (1 + A) * (1 + A)⁻¹ = 1 ∧ (1 + A)⁻¹ * (1 + A) = 1 ∧ ‖(1 + A)⁻¹ - 1‖ ≤ 2 * δ := by
+    have hlt : ‖A‖ < 1 := hA.trans_lt (by linarith)
+    exact ⟨one_add_mul_inv_one_add hlt, inv_one_add_mul_one_add hlt,
+      (norm_inv_one_add_sub_one_le (hA.trans hδ)).trans (by linarith)⟩
+  obtain ⟨hW_mul, hW_mul', hW⟩ := resolvent hsX
+  obtain ⟨hV_mul, hV_mul', hV⟩ := resolvent hsPX
+  -- Rewrite the integrand as four traces, each of a product with one factor of size `δ` and two
+  -- of size `c`, then bound each trace.
+  rw [trace_resolvent_sub_eq hP hQ h_comm hW_mul hW_mul' hV_mul hV_mul']
   apply le_trans
   · apply_rules (transparency := .reducible) (maxDepth := 99)
       [norm_smul_le_of_le_one s (hρ := hs_mem), norm_smul_le_of_le_one (s / 2) (hρ := hs_half),
@@ -237,13 +166,39 @@ lemma exists_det_compress_eq_exp_logOneAdd (hP : IsStarProjection P) (hQ : IsSta
     linarith [mul_le_mul_of_nonneg_right hδ hδc,
       mul_le_mul_of_nonneg_right hδ (mul_nonneg hδ_nonneg hδc)]
 
+/-- Let `P` and `Q` be orthogonal projections, and let `‖X‖ ≤ δ ≤ 1 / 2`, `tr ([P, Q] Y) = 0`,
+`‖[P, X] - Y‖ ≤ δ c`, `‖Y‖ ≤ c` and `‖Q - P‖ ≤ c`. Then
+`det (1 + P X) = exp (tr (Q logOneAdd X) - tr (Y ^ 2) / 4 + r)` with `|r| ≤ 100 δ c ^ 2`. -/
+lemma exists_det_compress_eq_exp_logOneAdd (hP : IsStarProjection P) (hQ : IsStarProjection Q)
+    (hδ : δ ≤ 2⁻¹) (hX : ‖X‖ ≤ δ) (h_comm : (⁅P, Q⁆ * Y).trace = 0)
+    (h_near : ‖⁅P, X⁆ - Y‖ ≤ δ * c) (hY : ‖Y‖ ≤ c) (hPQ : ‖Q - P‖ ≤ c) :
+    ∃ r : ℂ, (1 + P * X).det = cexp ((Q * logOneAdd X).trace - 4⁻¹ * (Y * Y).trace + r) ∧
+      ‖r‖ ≤ 100 * δ * c ^ 2 := by
+  have hPX : ‖P * X‖ ≤ δ := norm_proj_mul_le hP hX
+  -- `log det (1 + P X)` is the integral over `[0, 1]` of `tr ((1 + s P X)⁻¹ P X)`, by
+  -- `det_one_add_eq_exp_trace_logOneAdd`, and `tr (Q logOneAdd X)` is that of
+  -- `tr (Q (1 + s X)⁻¹ X)`. So the remainder `r` is the integral of the difference, corrected by
+  -- `s tr (Y ^ 2) / 2`.
+  refine ⟨(logOneAdd (P * X)).trace - (Q * logOneAdd X).trace + 4⁻¹ * (Y * Y).trace, ?_, ?_⟩
+  · rw [det_one_add_eq_exp_trace_logOneAdd (hPX.trans hδ)]
+    congr 1
+    ring
+  -- It remains to bound the integrand at each `s ∈ (0, 1]`.
+  rw [← integral_trace_inv_one_add_smul_mul_sub_eq (Q := Q) (Y := Y) (hPX.trans hδ)
+    (hX.trans hδ)]
+  refine (norm_integral_le_of_norm_le_const (C := 100 * δ * c ^ 2) fun s hs ↦ ?_).trans_eq
+    (by simp)
+  simpa only [one_mul] using
+    norm_trace_inv_one_add_smul_mul_sub_le hP hQ hδ hX h_comm h_near hY hPQ (by grind)
+
 end New.DiscreteSeries
 
 end DeterminantOfCompression
 
 section MinorExpansion
 
-open Ring Matrix Norms.Frobenius Complex ComplexConjugate
+open Matrix hiding principalMinor
+open Ring Norms.Frobenius Complex ComplexConjugate
 
 namespace New.DiscreteSeries
 
@@ -297,7 +252,7 @@ private lemma norm_one_sub_mul_mul_one_sub_sub_one_le {g u v : Matrix n n ℂ}
     noncomm_ring
   rw [h_eq]
   have := norm_sub_le_of_le (norm_sub_le_of_le hm hv) (norm_mul_le_of_le hm hv)
-  nlinarith [mul_le_mul_of_nonneg_right hg hX_nonneg,
+  linarith [mul_le_mul_of_nonneg_right hg hX_nonneg,
     mul_le_mul_of_nonneg_right hg (mul_nonneg hX_nonneg hX_nonneg)]
 
 /-- To first order, the commutator `[P, (1 - u) * g * (1 - v) - 1]` is
@@ -319,7 +274,7 @@ private lemma norm_lie_one_sub_mul_mul_one_sub_sub_le {P g u v : Matrix n n ℂ}
   have hA_nonneg : 0 ≤ ‖A‖ := norm_nonneg A
   have hm : ‖m‖ ≤ 3 * ‖X‖ := by
     have : ‖m‖ ≤ ‖X‖ + ‖X‖ + ‖X‖ * ‖X‖ := norm_sub_sub_mul_le hu
-    nlinarith [mul_le_mul_of_nonneg_right hg hX_nonneg]
+    linarith [mul_le_mul_of_nonneg_right hg hX_nonneg]
   have hG : ‖G‖ ≤ ‖A‖ * ‖X‖ + ‖X‖ * ‖A‖ :=
     norm_add_le_of_le (norm_mul_le_of_le hPu le_rfl) (norm_mul_le_of_le hu le_rfl)
   have h_eq : ⁅P, (1 - u) * g * (1 - v) - 1⁆ - (A - B - C) = -(G + m * C - (G + B - A) * v) := by
@@ -376,15 +331,11 @@ private lemma principalMinor_one_sub_lowerMask_mul_mul (hl : l.HasGap h) (Z g : 
 `A - blockDiagPart ε A` of any matrix vanishes. -/
 private lemma trace_mul_sub_blockDiagPart_eq_zero {Z A : Matrix n n ℂ} (hZ : Z ∈ blockDiagAlg ε) :
     (Z * (A - blockDiagPart ε A)).trace = 0 := by
-  have hcomm : Z * signMatrix ε = signMatrix ε * Z := (mem_blockDiagAlg_iff_commute.1 hZ).eq.symm
-  have h_tr : (Z * (signMatrix ε * (A * signMatrix ε))).trace = (Z * A).trace := by
-    calc (Z * (signMatrix ε * (A * signMatrix ε))).trace
-        = (signMatrix ε * (Z * A * signMatrix ε)).trace := by simp [← mul_assoc, hcomm]
-      _ = (Z * A * (signMatrix ε * signMatrix ε)).trace := by
-          rw [trace_mul_comm (signMatrix ε), mul_assoc]
-      _ = (Z * A).trace := by rw [signMatrix_mul_self, mul_one]
-  simp [blockDiagPart_eq, mul_sub, h_tr]
-  ring
+  have h_tr : (Z * blockDiagPart ε A).trace = (Z * A).trace := by
+    calc (Z * blockDiagPart ε A).trace
+        = (blockDiagPart ε (Z * A)).trace := by rw [blockDiagPart_mul_left hZ]
+      _ = (Z * A).trace := by simp [trace, blockDiagPart]
+  rw [mul_sub, trace_sub, h_tr, sub_self]
 
 /-- For `g ∈ USign ε` with `‖g - 1‖ ≤ 1 / 2` and `A = [coordProj p, g - 1]`, the quadratic trace
 combination `(tr (A ^ 2) - 2 tr ((A - blockDiagPart ε A) ^ 2)) / 4` equals `‖A‖ ^ 2 / 4` up to
@@ -404,16 +355,11 @@ private lemma exists_trace_lie_sq_sub_two_mul_offDiag (g : USign ε)
   have hP : IsStarProjection P := isStarProjection_coordProj p
   have hP_star : Pᴴ = P := hP.isSelfAdjoint
   have hsP : Commute s P := commute_diagonal ..
-  have hs_unit : sᴴ * s = 1 := by rw [conjTranspose_signMatrix, signMatrix_mul_self]
   have hV : ‖V‖ ≤ 2 * ‖X‖ := norm_inv_one_add_sub_one_le hg
-  have hg_inv : (g : Matrix n n ℂ)⁻¹ = s * (g : Matrix n n ℂ)ᴴ * s := by
-    simp [s, ← U.coe_inv (signMatrix_mul_self ε)]
   have hg_star : (g : Matrix n n ℂ)ᴴ = s * (g : Matrix n n ℂ)⁻¹ * s := by
-    grind [signMatrix_mul_self]
-  have hsAs : ‖s * A * s‖ = ‖A‖ := by
-    rw [mul_assoc, frobenius_norm_mul_of_unitary hs_unit, ← norm_star, star_eq_conjTranspose,
-      conjTranspose_mul, conjTranspose_signMatrix, frobenius_norm_mul_of_unitary hs_unit,
-      ← star_eq_conjTranspose, norm_star]
+    simpa [s, conjTranspose_signMatrix, Matrix.mul_assoc] using
+      congrArg Matrix.conjTranspose (U.coe_inv (signMatrix_mul_self ε) g⁻¹)
+  have hsAs : ‖s * A * s‖ = ‖A‖ := norm_signMatrix_conj ε A
   refine ⟨-((4⁻¹ : ℝ) • (V * (A * V + A) + A * V) * (s * A * s)).trace, ?_, ?_⟩
   · simp [V, s, hg_star, hP_star, blockDiagPart_eq, hsP.eq, trace_mul_comm P,
       ← ofReal_pow, A, X, trace_mul_comm s, signMatrix_mul_self, ← mul_assoc s s,
@@ -426,9 +372,152 @@ private lemma exists_trace_lie_sq_sub_two_mul_offDiag (g : USign ε)
       norm_trace_mul_le (norm_add_le_of_le (norm_mul_le_of_le hV
         (norm_add_le_of_le (norm_mul_le_of_le le_rfl hV') le_rfl))
         (norm_mul_le_of_le le_rfl hV)) hsAs.le
-    have h_rhs : (2 * ‖X‖ * (‖A‖ * 1 + ‖A‖) + ‖A‖ * (2 * ‖X‖)) * ‖A‖ = 6 * ‖X‖ * ‖A‖ ^ 2 := by
-      ring
     linarith [mul_nonneg (norm_nonneg X) (sq_nonneg ‖A‖)]
+
+/-- Keeping only the off-block-diagonal entries does not increase the Frobenius norm. -/
+private lemma norm_sub_blockDiagPart_le (A : Matrix n n ℂ) :
+    ‖A - blockDiagPart ε A‖ ≤ ‖A‖ := by
+  have h_mask : A - blockDiagPart ε A = entryMask (fun i j ↦ ε i ≠ ε j) A := by
+    ext i j
+    by_cases h : ε i = ε j <;> simp [blockDiagPart, h]
+  rw [h_mask]
+  exact norm_entryMask_le
+
+/-- For `X = g - 1` with `‖X‖ ≤ 1 / 2` and `A = [coordProj p, X]`, the off-block-diagonal part
+`A - blockDiagPart ε A` agrees with the commutator of
+`coordProj p` with `(1 - lowerMask ε (-l) X) * g * (1 - lowerMask ε l X) - 1` up to an error of
+norm at most `8 * ‖X‖ * ‖A‖`. -/
+private lemma norm_lie_sub_offDiag_le (g : Matrix n n ℂ) (hg : ‖g - 1‖ ≤ 2⁻¹)
+    (p : n → Prop) [DecidablePred p] (hp : ∀ i j, p i → ¬p j → l i < l j) :
+    let A : Matrix n n ℂ := ⁅coordProj p, g - 1⁆
+    ‖⁅coordProj p, (1 - lowerMask ε (-l) (g - 1)) * g * (1 - lowerMask ε l (g - 1)) - 1⁆ -
+      (A - blockDiagPart ε A)‖ ≤ 8 * ‖g - 1‖ * ‖A‖ := by
+  dsimp only
+  set X : Matrix n n ℂ := g - 1
+  set P : Matrix n n ℂ := coordProj p
+  set A : Matrix n n ℂ := ⁅P, X⁆
+  set A_off : Matrix n n ℂ := A - blockDiagPart ε A
+  let u : Matrix n n ℂ := lowerMask ε (-l) X
+  let v : Matrix n n ℂ := lowerMask ε l X
+  have ⟨hB_mask, hC_mask, h_off⟩ :
+      ⁅P, u⁆ = lowerMask ε (-l) A ∧ ⁅P, v⁆ = lowerMask ε l A ∧ A - ⁅P, u⁆ - ⁅P, v⁆ = A_off := by
+    simp +zetaDelta [← ext_iff, blockDiagPart]
+    grind
+  have hB_le : ‖⁅P, u⁆‖ ≤ ‖A‖ := hB_mask ▸ norm_entryMask_le
+  have hC_le : ‖⁅P, v⁆‖ ≤ ‖A‖ := hC_mask ▸ norm_entryMask_le
+  exact h_off ▸ norm_lie_one_sub_mul_mul_one_sub_sub_le hg norm_entryMask_le
+    norm_entryMask_le hB_le hC_le
+
+/-- Let `P = coordProj p` and `A_off = A - blockDiagPart ε A`. If `‖y - 1‖ ≤ δ ≤ 1 / 2`
+and `‖[P, y - 1] - A_off‖ ≤ 2 δ ‖A‖`, then for every `κ ∈ maxCompactU ε`, the
+principal minor of `κᴴ y κ` on `p` is `exp (tr (P logOneAdd (y - 1)) - tr (A_off ^ 2) / 4 + t)`
+with `‖t‖ ≤ 100 δ (4 (‖A‖ + ‖[P, κ]‖)) ^ 2`. -/
+private lemma exists_principalMinor_conj_eq_exp {A y : Matrix n n ℂ} {δ : ℝ} (hδ : δ ≤ 2⁻¹)
+    (hy : ‖y - 1‖ ≤ δ) (p : n → Prop) [DecidablePred p]
+    (hP : IsStarProjection (coordProj p)) (hA_nonneg : 0 ≤ ‖A‖)
+    (h_lie : ‖⁅coordProj p, y - 1⁆ - (A - blockDiagPart ε A)‖ ≤ 2 * δ * ‖A‖)
+    (κ : maxCompactU ε) :
+    ∃ t : ℂ, principalMinor ((κ : Matrix n n ℂ)ᴴ * y * (κ : Matrix n n ℂ)) p =
+      cexp ((coordProj p * logOneAdd (y - 1)).trace -
+        4⁻¹ * ((A - blockDiagPart ε A) * (A - blockDiagPart ε A)).trace + t) ∧
+      ‖t‖ ≤ 100 * δ * (4 * (‖A‖ + ‖⁅coordProj p, (κ : Matrix n n ℂ)⁆‖)) ^ 2 := by
+  -- The minor of `kᴴ y k` on `p`, as `det (1 + Q (y - 1))` for `Q = k P kᴴ`.
+  set k : Matrix n n ℂ := (κ : Matrix n n ℂ)
+  set P : Matrix n n ℂ := coordProj p
+  set A_off : Matrix n n ℂ := A - blockDiagPart ε A
+  have hA_off : ‖A_off‖ ≤ ‖A‖ := norm_sub_blockDiagPart_le A
+  let Q : Matrix n n ℂ := k * P * kᴴ
+  have hk : kᴴ * k = 1 := maxCompactU.conjTranspose_mul_self κ
+  have hk' : k * kᴴ = 1 := mul_eq_one_symm hk
+  have hk_mem : k ∈ blockDiagAlg ε := mem_maxCompactU.1 κ.property
+  have hδ_nonneg : 0 ≤ δ := (norm_nonneg _).trans hy
+  have hPk_nonneg : 0 ≤ ‖⁅P, k⁆‖ := norm_nonneg _
+  have hPQ : ‖P - Q‖ ≤ ‖⁅P, k⁆‖ := by
+    have hP_star : Pᴴ = P := hP.isSelfAdjoint
+    have hkPk : k * ⁅P, k⁆ᴴ = P - Q := by simp [Q, mul_sub, ← mul_assoc, hk', hP_star]
+    exact (hkPk ▸ frobenius_norm_mul_of_unitary hk _).trans_le (norm_star _).le
+  have h_comm : (⁅Q, P⁆ * A_off).trace = 0 := by
+    have hP_mem : P ∈ blockDiagAlg ε := mem_blockDiagAlg_iff_commute.2 (commute_diagonal ..).symm
+    have hk_star_mem : kᴴ ∈ blockDiagAlg ε := inv_eq_left_inv hk ▸ blockDiagAlg.inv_mem hk_mem
+    have hQ_mem : Q ∈ blockDiagAlg ε := mul_mem (mul_mem hk_mem hP_mem) hk_star_mem
+    exact trace_mul_sub_blockDiagPart_eq_zero
+      (sub_mem (mul_mem hQ_mem hP_mem) (mul_mem hP_mem hQ_mem))
+  have h_near : ‖⁅Q, y - 1⁆ - A_off‖ ≤ δ * (4 * (‖A‖ + ‖⁅P, k⁆‖)) := by
+    rw [show ⁅Q, y - 1⁆ - A_off =
+        (y - 1) * (P - Q) - (P - Q) * (y - 1) + (⁅P, y - 1⁆ - A_off) by
+      simp only [lie_def]; noncomm_ring]
+    have := norm_add_le_of_le (norm_sub_le_of_le (norm_mul_le_of_le hy hPQ)
+      (norm_mul_le_of_le hPQ hy)) h_lie
+    linarith [mul_nonneg hδ_nonneg hA_nonneg, mul_nonneg hδ_nonneg hPk_nonneg]
+  obtain ⟨t, ht_eq, ht⟩ := exists_det_compress_eq_exp_logOneAdd (P := Q) (Y := A_off)
+    (hP.map (Unitary.conjStarAlgAut ℂ _ ⟨k, hk, hk'⟩)) hP hδ hy h_comm h_near
+    (by linarith) (by linarith)
+  have h_conj : principalMinor (kᴴ * y * k) p = (1 + Q * (y - 1)).det := by
+    simp only [mul_assoc, principalMinor_eq_det, coordProj, det_one_add_mul_comm k, Q, P]
+    noncomm_ring [hk]
+  exact ⟨t, h_conj.trans ht_eq, ht⟩
+
+/-- If `y` satisfies `‖y - 1‖ ≤ 4 ‖X‖` (where `X = g - 1` and `4 ‖X‖ ≤ 2⁻¹`), has the same
+`exp (tr (logOneAdd (· - 1)))` and complementary minor on `¬p` as `g`, and satisfies the
+off-block-diagonal commutator bound for `P = coordProj p`, then the principal minor of `κᴴ y κ` on
+`p` equals `exp (tr (P logOneAdd X) + ‖[P, X]‖² / 4 + r)` with
+`‖r‖ ≤ 200000 ‖X‖ (‖[P, X]‖² + ‖[P, κ]‖²)`. -/
+private lemma exists_principalMinor_conj_eq_exp_of_compl (g : USign ε) {y : Matrix n n ℂ}
+    (hX_four : 4 * ‖(g : Matrix n n ℂ) - 1‖ ≤ 2⁻¹)
+    (hy_near : ‖y - 1‖ ≤ 4 * ‖(g : Matrix n n ℂ) - 1‖)
+    (h_det : cexp (logOneAdd (y - 1)).trace = cexp (logOneAdd ((g : Matrix n n ℂ) - 1)).trace)
+    (p : n → Prop) [DecidablePred p]
+    (h_compl : principalMinor y (¬p ·) = principalMinor (g : Matrix n n ℂ) (¬p ·))
+    (h_lie : ‖⁅coordProj p, y - 1⁆ - (⁅coordProj p, (g : Matrix n n ℂ) - 1⁆ -
+        blockDiagPart ε ⁅coordProj p, (g : Matrix n n ℂ) - 1⁆)‖ ≤
+      8 * ‖(g : Matrix n n ℂ) - 1‖ * ‖⁅coordProj p, (g : Matrix n n ℂ) - 1⁆‖)
+    (κ : maxCompactU ε) :
+    ∃ r : ℂ,
+      principalMinor ((κ : Matrix n n ℂ)ᴴ * y * (κ : Matrix n n ℂ)) p =
+        cexp ((coordProj p * logOneAdd ((g : Matrix n n ℂ) - 1)).trace +
+          ‖⁅coordProj p, (g : Matrix n n ℂ) - 1⁆‖ ^ 2 / 4 + r) ∧
+      ‖r‖ ≤ 200000 * ‖(g : Matrix n n ℂ) - 1‖ *
+        (‖⁅coordProj p, (g : Matrix n n ℂ) - 1⁆‖ ^ 2 +
+          ‖⁅coordProj p, (κ : Matrix n n ℂ)⁆‖ ^ 2) := by
+  -- Notation: `P` projects to `p`, `A = [P, X]`, and `A_off` is the off-block-diagonal part of `A`.
+  set X : Matrix n n ℂ := (g : Matrix n n ℂ) - 1
+  set P : Matrix n n ℂ := coordProj p
+  set A : Matrix n n ℂ := ⁅P, X⁆
+  set A_off : Matrix n n ℂ := A - blockDiagPart ε A
+  have hA_off_le : ‖A_off‖ ≤ ‖A‖ := norm_sub_blockDiagPart_le A
+  have hX_nonneg : 0 ≤ ‖X‖ := norm_nonneg X
+  have hP : IsStarProjection P := isStarProjection_coordProj p
+  have hP_compl : IsStarProjection (1 - P) := hP.one_sub
+  have hA_nonneg : 0 ≤ ‖A‖ := norm_nonneg A
+  have h_det_compl (x : Matrix n n ℂ) :
+      (1 + (1 - P) * (x - 1)).det = principalMinor x (¬p ·) := by
+    simp [P, det_apply, sub_mul]
+    grind
+  have hX_half : ‖X‖ ≤ 2⁻¹ := by linarith
+  -- The complementary minor of `g`.
+  obtain ⟨x, hx_eq, hx⟩ := exists_det_compress_eq_exp_logOneAdd (Y := -A) hP_compl hP_compl
+    hX_half le_rfl (by simp) (by simp [A, mul_sub, sub_mul, mul_nonneg]) (norm_neg A).le (by simp)
+  -- The complementary minor of `y`, which equals that of `g`.
+  have h_near_compl : ‖⁅1 - P, y - 1⁆ - -A_off‖ ≤ 4 * ‖X‖ * (4 * ‖A‖) := by
+    rw [show ⁅1 - P, y - 1⁆ - -A_off = -(⁅P, y - 1⁆ - A_off) by simp only [lie_def]; noncomm_ring,
+      norm_neg]
+    linarith [mul_nonneg hX_nonneg hA_nonneg]
+  obtain ⟨z, hz_eq, hz⟩ := exists_det_compress_eq_exp_logOneAdd (Y := -A_off) hP_compl hP_compl
+    hX_four hy_near (by simp) h_near_compl (by rw [norm_neg]; linarith) (by simp)
+  obtain ⟨t, ht_eq, ht⟩ := exists_principalMinor_conj_eq_exp hX_four hy_near p hP hA_nonneg
+    (by linarith) κ
+  rw [h_det_compl, h_compl, ← h_det_compl, hx_eq] at hz_eq
+  obtain ⟨e, he_eq, he⟩ := exists_trace_lie_sq_sub_two_mul_offDiag g hX_half p
+  refine ⟨t + z - x + e, ?_, ?_⟩
+  · -- Multiply by the complementary minor and by `det y = det g`, and compare exponents.
+    refine ht_eq.trans (mul_right_cancel₀ (by simp) (congr(_ * ($hz_eq * $h_det)).trans ?_))
+    simp only [← exp_add, one_sub_mul, trace_sub, neg_mul, mul_neg, neg_neg]
+    congr 1
+    linear_combination he_eq
+  · have := norm_add_le_of_le (norm_sub_le_of_le (norm_add_le_of_le ht hz) hx) he
+    linarith [mul_nonneg hX_nonneg (sq_nonneg ‖A‖),
+      mul_nonneg hX_nonneg (sq_nonneg ‖⁅P, (κ : Matrix n n ℂ)⁆‖),
+      mul_nonneg hX_nonneg (sq_nonneg (‖A‖ - ‖⁅P, (κ : Matrix n n ℂ)⁆‖))]
 
 /-- Let `l` have gap `h` and let `X = g - 1` have norm less than `1 / 1000`. There is a matrix `y`
 with `l.dsCoeff g = l.flenstedJensen 1 y` such that, for `k ∈ K = maxCompactU ε` and the diagonal
@@ -450,78 +539,10 @@ lemma exists_principalMinor_eq_exp (hl : l.HasGap h) (g : USign ε)
   let u : Matrix n n ℂ := lowerMask ε (-l) X
   let v : Matrix n n ℂ := lowerMask ε l X
   let y : Matrix n n ℂ := (1 - u) * g * (1 - v)
-  have hX_nonneg : 0 ≤ ‖X‖ := norm_nonneg X
   have hX_half : ‖X‖ ≤ 2⁻¹ := by linarith
   have hX_four : 4 * ‖X‖ ≤ 2⁻¹ := by linarith
   have hy_near : ‖y - 1‖ ≤ 4 * ‖X‖ :=
     norm_one_sub_mul_mul_one_sub_sub_one_le (by linarith) norm_entryMask_le norm_entryMask_le
-  refine ⟨y, dsCoeff_eq_flenstedJensen_shift hl g (hg.trans (by norm_num)), fun p _ hp κ ↦ ?_⟩
-  -- Notation: `P` projects to `p`, `Q = k P kᴴ`, `A = [P, X]`, and `A_off` is the
-  -- off-block-diagonal part of `A`.
-  set k : Matrix n n ℂ := (κ : Matrix n n ℂ)
-  set P : Matrix n n ℂ := coordProj p
-  set A : Matrix n n ℂ := ⁅P, X⁆
-  set A_off : Matrix n n ℂ := A - blockDiagPart ε A
-  let Q : Matrix n n ℂ := k * P * kᴴ
-  have hk : kᴴ * k = 1 := (U_one_mem_unitaryGroup ⟨_, κ.property⟩).1
-  have hk' : k * kᴴ = 1 := mul_eq_one_symm hk
-  have hk_mem : k ∈ blockDiagAlg ε := mem_maxCompactU.1 κ.property
-  have hP : IsStarProjection P := isStarProjection_coordProj p
-  have hP_compl : IsStarProjection (1 - P) := hP.one_sub
-  have hA_nonneg : 0 ≤ ‖A‖ := norm_nonneg A
-  have hPk_nonneg : 0 ≤ ‖⁅P, k⁆‖ := norm_nonneg _
-  have ⟨hB_mask, hC_mask, h_off⟩ :
-      ⁅P, u⁆ = lowerMask ε (-l) A ∧ ⁅P, v⁆ = lowerMask ε l A ∧ A - ⁅P, u⁆ - ⁅P, v⁆ = A_off := by
-    simp +zetaDelta [← ext_iff, blockDiagPart]
-    grind
-  have hB_le : ‖⁅P, u⁆‖ ≤ ‖A‖ := hB_mask ▸ norm_entryMask_le
-  have hC_le : ‖⁅P, v⁆‖ ≤ ‖A‖ := hC_mask ▸ norm_entryMask_le
-  have hA_off_le : ‖A_off‖ ≤ 3 * ‖A‖ := by
-    rw [← h_off]
-    linarith [norm_sub_le_of_le (norm_sub_le_of_le (le_refl ‖A‖) hB_le) hC_le]
-  have h_lie : ‖⁅P, y - 1⁆ - A_off‖ ≤ 8 * ‖X‖ * ‖A‖ :=
-    h_off ▸ norm_lie_one_sub_mul_mul_one_sub_sub_le hX_half norm_entryMask_le norm_entryMask_le
-      hB_le hC_le
-  have hPQ : ‖P - Q‖ ≤ ‖⁅P, k⁆‖ := by
-    have hP_star : Pᴴ = P := hP.isSelfAdjoint
-    have hkPk : k * ⁅P, k⁆ᴴ = P - Q := by simp [Q, mul_sub, ← mul_assoc, hk', hP_star]
-    exact (hkPk ▸ frobenius_norm_mul_of_unitary hk _).trans_le (norm_star _).le
-  have h_det_compl (x : Matrix n n ℂ) :
-      (1 + (1 - P) * (x - 1)).det = principalMinor x (¬p ·) := by
-    simp [P, det_apply, sub_mul]
-    grind
-  -- The complementary minor of `g`.
-  obtain ⟨x, hx_eq, hx⟩ := exists_det_compress_eq_exp_logOneAdd (Y := -A) hP_compl hP_compl
-    hX_half le_rfl (by simp) (by simp [A, mul_sub, sub_mul, mul_nonneg]) (norm_neg A).le (by simp)
-  -- The complementary minor of `y`, which equals that of `g`.
-  have h_near_compl : ‖⁅1 - P, y - 1⁆ - -A_off‖ ≤ 4 * ‖X‖ * (4 * ‖A‖) := by
-    rw [show ⁅1 - P, y - 1⁆ - -A_off = -(⁅P, y - 1⁆ - A_off) by simp only [lie_def]; noncomm_ring,
-      norm_neg]
-    linarith [mul_nonneg hX_nonneg hA_nonneg]
-  obtain ⟨z, hz_eq, hz⟩ := exists_det_compress_eq_exp_logOneAdd (Y := -A_off) hP_compl hP_compl
-    hX_four hy_near (by simp) h_near_compl (by rw [norm_neg]; linarith) (by simp)
-  -- The minor of `kᴴ y k` on `p`, as `det (1 + Q (y - 1))`.
-  have h_comm : (⁅Q, P⁆ * A_off).trace = 0 := by
-    have hP_mem : P ∈ blockDiagAlg ε := mem_blockDiagAlg_iff_commute.2 (commute_diagonal ..).symm
-    have hk_star_mem : kᴴ ∈ blockDiagAlg ε := inv_eq_left_inv hk ▸ blockDiagAlg.inv_mem hk_mem
-    have hQ_mem : Q ∈ blockDiagAlg ε := mul_mem (mul_mem hk_mem hP_mem) hk_star_mem
-    exact trace_mul_sub_blockDiagPart_eq_zero
-      (sub_mem (mul_mem hQ_mem hP_mem) (mul_mem hP_mem hQ_mem))
-  have h_near : ‖⁅Q, y - 1⁆ - A_off‖ ≤ 4 * ‖X‖ * (4 * (‖A‖ + ‖⁅P, k⁆‖)) := by
-    rw [show ⁅Q, y - 1⁆ - A_off =
-        (y - 1) * (P - Q) - (P - Q) * (y - 1) + (⁅P, y - 1⁆ - A_off) by
-      simp only [lie_def]; noncomm_ring]
-    have := norm_add_le_of_le (norm_sub_le_of_le (norm_mul_le_of_le hy_near hPQ)
-      (norm_mul_le_of_le hPQ hy_near)) h_lie
-    linarith [mul_nonneg hX_nonneg hA_nonneg, mul_nonneg hX_nonneg hPk_nonneg]
-  obtain ⟨t, ht_eq, ht⟩ := exists_det_compress_eq_exp_logOneAdd (P := Q) (Y := A_off)
-    (hP.map (Unitary.conjStarAlgAut ℂ _ ⟨k, hk, hk'⟩)) hP hX_four hy_near h_comm h_near
-    (by linarith) (by linarith)
-  rw [h_det_compl, principalMinor_one_sub_lowerMask_mul_mul hl X g _ (by tauto), ← h_det_compl,
-    hx_eq] at hz_eq
-  have h_conj : principalMinor (kᴴ * y * k) p = (1 + Q * (y - 1)).det := by
-    simp only [mul_assoc, principalMinor_eq_det, coordProj, det_one_add_mul_comm k, Q, P]
-    noncomm_ring [hk]
   have h_det : cexp (logOneAdd (y - 1)).trace = cexp (logOneAdd X).trace := by
     have h_det_y : (1 + (y - 1)).det = (1 + X).det := by
       have h : principalMinor y ⊤ = principalMinor (g : Matrix n n ℂ) ⊤ :=
@@ -529,17 +550,10 @@ lemma exists_principalMinor_eq_exp (hl : l.HasGap h) (g : USign ε)
       simpa [principalMinor_of_forall, X] using h
     rw [← det_one_add_eq_exp_trace_logOneAdd (hy_near.trans hX_four), h_det_y,
       det_one_add_eq_exp_trace_logOneAdd hX_half]
-  obtain ⟨e, he_eq, he⟩ := exists_trace_lie_sq_sub_two_mul_offDiag g hX_half p
-  refine ⟨t + z - x + e, ?_, ?_⟩
-  · -- Multiply by the complementary minor and by `det y = det g`, and compare exponents.
-    refine h_conj.trans (ht_eq.trans (mul_right_cancel₀ (by simp)
-      (congr(_ * ($hz_eq * $h_det)).trans ?_)))
-    simp only [← exp_add, sub_mul, one_mul, trace_sub, neg_mul, mul_neg, neg_neg]
-    congr 1
-    linear_combination he_eq
-  · have := norm_add_le_of_le (norm_sub_le_of_le (norm_add_le_of_le ht hz) hx) he
-    linarith [mul_nonneg hX_nonneg (sq_nonneg ‖A‖), mul_nonneg hX_nonneg (sq_nonneg ‖⁅P, k⁆‖),
-      mul_nonneg hX_nonneg (sq_nonneg (‖A‖ - ‖⁅P, k⁆‖))]
+  refine ⟨y, dsCoeff_eq_flenstedJensen_shift hl g (hg.trans (by norm_num)), fun p _ hp κ ↦ ?_⟩
+  have h_lie := norm_lie_sub_offDiag_le (g : Matrix n n ℂ) hX_half p hp
+  exact exists_principalMinor_conj_eq_exp_of_compl g hX_four hy_near h_det p
+    (principalMinor_one_sub_lowerMask_mul_mul hl X g _ (by tauto)) h_lie κ
 
 end New.DiscreteSeries
 

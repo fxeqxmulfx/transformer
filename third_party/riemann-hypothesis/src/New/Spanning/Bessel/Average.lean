@@ -1,13 +1,12 @@
 module
 
-import TauCeti.Topology.Algebra.Group.Units
-import TauCeti.Topology.Instances.Matrix
+public import TauCeti.GroupTheory.SemidirectProduct.Graph
+import TauCeti.Topology.Algebra.Group.SemidirectGraph
+import TauCeti.MeasureTheory.Measure.Haar.SemidirectGraph
 public import Lib.Weil.Periods.Grading
 public import Lib.DiscreteSeries.Bessel.Basic
 import Lib.DiscreteSeries.Bessel.UnipotentHaarMeasure
 import Lib.DiscreteSeries.Bruhat.FloorMeasures
-import Lib.DiscreteSeries.FlenstedJensen.PsiKTypes
-import Lib.DiscreteSeries.Haar.GramPolar
 
 /-!
 # The group of the Bessel period at a real place
@@ -37,38 +36,42 @@ open RealPlace Filling
 
 variable (𝔰 : Shape)
 
-/-- For `h` in `U(κ)`, the image `embedH h` lies in `besselS`. -/
-lemma Shape.embedH_mem_besselS (h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) : embedH h ∈ besselS :=
-  mem_partialUnitriangularGroup_of_mem_floorGroup (toBesselH_mem h)
+namespace Shape
 
-/-- For `h` in `U(κ)` and `g` in `G₁`, conjugation by `embedH h`, the image of `h` in `G₁`,
-preserves the unipotent group `besselU`: `embedH h * g * (embedH h)⁻¹ ∈ besselU` if and only if
-`g ∈ besselU`. -/
-lemma Shape.embedH_conj_mem_besselU_iff (h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) (g : 𝔰.G₁) :
-    embedH h * g * (embedH h)⁻¹ ∈ besselU ↔ g ∈ besselU :=
-  (mem_normalizer_iff.1 (besselS_le_normalizer_besselU (𝔰.embedH_mem_besselS h)) g).symm
+/-- The image of `U(κ)` under `toBesselH 𝔰 1` normalizes the unipotent group `besselU`. -/
+lemma toBesselH_mem_normalizer_besselU (h : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :
+    toBesselH 𝔰 1 h ∈ Subgroup.normalizer ((𝔰.middleGram (1 : ℂ)).besselU : Set 𝔰.G₁) :=
+  besselS_le_normalizer_besselU (𝔰.embedH_mem_besselS h)
 
 /-- The group `R = U ⋊ H`, as the subgroup of `G₁ × U(κ)` of pairs `(g, h)` with
 `(embedH h)⁻¹ g` in the unipotent group `besselU`. -/
-def Shape.besselGraph : Subgroup (𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :=
-  .ofDiv {s : 𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) | (embedH s.2)⁻¹ * s.1 ∈ besselU} ⟨1, by simp⟩
-    fun s hs t ht ↦ by
-    -- For `s = h u` and `t = h' u'`, the unipotent part of `s t⁻¹` is `h' u u'⁻¹ h'⁻¹`.
-    simpa [mul_assoc] using (𝔰.embedH_conj_mem_besselU_iff t.2 _).2 (mul_mem hs (inv_mem ht))
+def besselGraph : Subgroup (𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) :=
+  (𝔰.middleGram (1 : ℂ)).besselU.semidirectGraph (toBesselH 𝔰 1)
+    𝔰.toBesselH_mem_normalizer_besselU
 
-lemma Shape.mem_besselGraph {𝔰 : Shape} {s : 𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)} :
-    s ∈ 𝔰.besselGraph ↔ (embedH s.2)⁻¹ * s.1 ∈ besselU := Iff.rfl
+variable {𝔰} in
+/-- A pair `s = (g, h)` lies in `R = besselGraph` if and only if `(embedH h)⁻¹ g` lies in the
+unipotent group `besselU`. -/
+lemma mem_besselGraph {s : 𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)} :
+    s ∈ 𝔰.besselGraph ↔ (embedH s.2)⁻¹ * s.1 ∈ besselU :=
+  Subgroup.mem_semidirectGraph
 
+variable {𝔰} in
 /-- A pair `s = (g, h)` lies in `R = besselGraph` if and only if `g (embedH h)⁻¹` lies in the
 unipotent group `besselU`: as the image `H` of `U(κ)` under `embedH` normalizes this group, the
 factor in `H` may be taken on either side. -/
-lemma Shape.mem_besselGraph_iff_mul_inv_mem {𝔰 : Shape} {s : 𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)} :
-    s ∈ 𝔰.besselGraph ↔ s.1 * (embedH s.2)⁻¹ ∈ besselU := by
-  rw [Shape.mem_besselGraph, ← 𝔰.embedH_conj_mem_besselU_iff s.2, mul_inv_cancel_left]
+lemma mem_besselGraph_iff_mul_inv_mem {s : 𝔰.G₁ × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)} :
+    s ∈ 𝔰.besselGraph ↔ s.1 * (embedH s.2)⁻¹ ∈ besselU :=
+  Subgroup.mem_semidirectGraph_iff_mul_inv_mem
 
+end Shape
+
+/-- The group `R = besselGraph` is a closed subset of `G₁ × U(κ)`. -/
 instance : IsClosed (SetLike.coe 𝔰.besselGraph) :=
-  (isClosed_of_entries_eq_one mem_besselU).preimage (by fun_prop)
+  Subgroup.isClosed_semidirectGraph 𝔰.toBesselH_mem_normalizer_besselU
+    (isClosed_of_entries_eq_one mem_besselU) (by fun_prop)
 
+/-- The group `R = besselGraph` is second countable. -/
 instance : SecondCountableTopology 𝔰.besselGraph :=
   TopologicalSpace.Subtype.secondCountableTopology (SetLike.coe 𝔰.besselGraph)
 
@@ -76,66 +79,61 @@ instance : SecondCountableTopology 𝔰.besselGraph :=
 @[simps!]
 def Shape.besselGraphChart :
     (𝔰.middleGram (1 : ℂ)).besselU × U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) ≃ₜ 𝔰.besselGraph where
-  toFun q := ⟨(embedH q.2 * q.1.val, q.2), by simp [Shape.mem_besselGraph]⟩
-  invFun s := (⟨(embedH s.val.2)⁻¹ * s.val.1, s.property⟩, s.val.2)
+  toFun q := ⟨(embedH q.2 * q.1.val, q.2), Shape.mem_besselGraph.2 (by simp)⟩
+  invFun s := (⟨(embedH s.val.2)⁻¹ * s.val.1, Shape.mem_besselGraph.1 s.property⟩, s.val.2)
   left_inv q := by simp
   right_inv s := by simp
+
+/-- The coordinate map `𝔰.besselGraphChart` agrees with the semidirect-product graph homeomorphism
+attached to `toBesselH 𝔰 1`. -/
+private lemma Shape.besselGraphChart_eq_semidirectGraphHomeomorph :
+    (𝔰.besselGraphChart : _ → _) =
+      ⇑((𝔰.middleGram (1 : ℂ)).besselU.semidirectGraphHomeomorph (toBesselH 𝔰 1)
+        𝔰.toBesselH_mem_normalizer_besselU (by fun_prop)) :=
+  funext fun q ↦ Subtype.ext (Subgroup.semidirectGraphHomeomorph_apply_val q).symm
 
 /-- The measure `du dh` on `R`. -/
 def Shape.besselGraphMeasure : Measure 𝔰.besselGraph :=
   (𝔰.besselHaar.prod volume).map 𝔰.besselGraphChart
 
-instance : 𝔰.besselGraphMeasure.IsOpenPosMeasure :=
-  𝔰.besselGraphChart.continuous.isOpenPosMeasure_map 𝔰.besselGraphChart.surjective
-
-/-- The measure `du dh` on `R` is finite on compact sets. -/
-instance Shape.besselGraphMeasure_finiteOnCompacts :
-    IsFiniteMeasureOnCompacts 𝔰.besselGraphMeasure :=
-  Measure.IsFiniteMeasureOnCompacts.map _ 𝔰.besselGraphChart
-
-/-- The measure `du dh` on `R` (`besselGraphMeasure`) is s-finite. -/
-instance Shape.besselGraphMeasure_sFinite : SFinite 𝔰.besselGraphMeasure := by
-  unfold Shape.besselGraphMeasure
-  infer_instance
-
 /-- The measure `du dh` on `R` (`besselGraphMeasure`) is invariant under right multiplication. -/
 instance Shape.besselGraphMeasure_isMulRightInvariant :
     𝔰.besselGraphMeasure.IsMulRightInvariant := by
-  -- Right multiplication by `h' u'` sends `(u, h)` to `(h'⁻¹ u h' u', h h')`, and conjugation by
-  -- `h'⁻¹` preserves `du`.
-  refine ⟨𝔰.besselGraphChart.surjective.forall.2 fun (u', h') ↦ ?_⟩
-  let conj (u : (𝔰.middleGram (1 : ℂ)).besselU) : (𝔰.middleGram (1 : ℂ)).besselU :=
-    ⟨embedH h'⁻¹ * u * (embedH h'⁻¹)⁻¹, (𝔰.embedH_conj_mem_besselU_iff h'⁻¹ _).2 u.property⟩
-  have h_conj : MeasurePreserving conj 𝔰.besselHaar 𝔰.besselHaar :=
-    measurePreserving_conj_bessel mem_besselU besselS_le_normalizer_besselU
-      (𝔰.embedH_mem_besselS h'⁻¹)
-  have h_semiconj : Function.Semiconj 𝔰.besselGraphChart (Prod.map (conj · * u') (· * h'))
-      (· * 𝔰.besselGraphChart (u', h')) :=
-    fun q ↦ Subtype.ext (by simp [conj, mul_assoc])
-  exact ((𝔰.besselGraphChart.measurable.measurePreserving _).of_semiconj
-    ((h_conj.mul_right _ u').prod (measurePreserving_mul_right volume h')) h_semiconj
-    (by fun_prop)).map_eq
+  rw [Shape.besselGraphMeasure, Shape.besselGraphChart_eq_semidirectGraphHomeomorph]
+  refine TauCeti.isMulRightInvariant_map_semidirectGraphHomeomorph
+    𝔰.toBesselH_mem_normalizer_besselU (by fun_prop) 𝔰.besselHaar volume fun h ↦ ?_
+  have h_eq : ((𝔰.middleGram (1 : ℂ)).besselU.semidirectGraphAction (toBesselH 𝔰 1)
+      𝔰.toBesselH_mem_normalizer_besselU h : _ → _) =
+      fun u ↦ ⟨embedH h * u * (embedH h)⁻¹,
+        (mem_normalizer_iff.1 (𝔰.toBesselH_mem_normalizer_besselU h) u.val).1 u.property⟩ :=
+    funext fun u ↦ Subtype.ext (Subgroup.semidirectGraphAction_apply_val h u)
+  rw [h_eq]
+  exact measurePreserving_conj_bessel mem_besselU besselS_le_normalizer_besselU
+    (𝔰.embedH_mem_besselS h)
+
+/-- The measure `du dh` on `R` (`besselGraphMeasure`) is a Haar measure. -/
+instance : 𝔰.besselGraphMeasure.IsHaarMeasure := by
+  rw [Shape.besselGraphMeasure, Shape.besselGraphChart_eq_semidirectGraphHomeomorph]
+  exact TauCeti.isHaarMeasure_map_semidirectGraphHomeomorph 𝔰.toBesselH_mem_normalizer_besselU
+    (by fun_prop) 𝔰.besselHaar volume
+
+namespace Shape
+
+/-- The measure `du dh` on `R` is finite on compact sets. -/
+instance besselGraphMeasure_finiteOnCompacts :
+    IsFiniteMeasureOnCompacts 𝔰.besselGraphMeasure :=
+  inferInstance
+
+/-- The measure `du dh` on `R` (`besselGraphMeasure`) is s-finite. -/
+instance besselGraphMeasure_sFinite : SFinite 𝔰.besselGraphMeasure :=
+  instSFiniteOfSigmaFinite
 
 /-- The measure `du dh` on `R` (`besselGraphMeasure`) is invariant under left multiplication. -/
-instance Shape.besselGraphMeasure_isMulLeftInvariant :
-    𝔰.besselGraphMeasure.IsMulLeftInvariant := by
-  -- Left multiplication by `h' u'` sends `(u, h)` to `(c h * u, h' h)` with `c h = h⁻¹ u' h`: over
-  -- each `h` this is a left translation of `U`.
-  refine ⟨𝔰.besselGraphChart.surjective.forall.2 fun (u', h') ↦ ?_⟩
-  let c (k : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ)) : (𝔰.middleGram (1 : ℂ)).besselU :=
-    ⟨embedH k⁻¹ * u' * (embedH k⁻¹)⁻¹, (𝔰.embedH_conj_mem_besselU_iff k⁻¹ _).2 u'.property⟩
-  have h_skew : MeasurePreserving (fun q ↦ (h' * q.1, c q.1 * q.2))
-      (volume.prod 𝔰.besselHaar) (volume.prod 𝔰.besselHaar) :=
-    (measurePreserving_mul_left volume h').skew_product (by fun_prop)
-      (.of_forall fun k ↦ map_mul_left_eq_self _ (c k))
-  have h_semiconj : Function.Semiconj 𝔰.besselGraphChart (fun q ↦ (c q.2 * q.1, h' * q.2))
-      (𝔰.besselGraphChart (u', h') * ·) :=
-    fun q ↦ Subtype.ext (by simp [c, mul_assoc])
-  exact ((𝔰.besselGraphChart.measurable.measurePreserving _).of_semiconj
-    (Measure.measurePreserving_swap.comp (h_skew.comp Measure.measurePreserving_swap)) h_semiconj
-    (by fun_prop)).map_eq
+instance besselGraphMeasure_isMulLeftInvariant :
+    𝔰.besselGraphMeasure.IsMulLeftInvariant :=
+  inferInstance
 
-instance : 𝔰.besselGraphMeasure.IsHaarMeasure where
+end Shape
 
 namespace DiscreteSeries
 
@@ -154,20 +152,20 @@ lemma besselGraph_fst_mem_besselS (s : 𝔰.besselGraph) :
 
 variable {ε : 𝔰.BesselIndex → ℤˣ} [SignFrame 𝔰.J₁ ε] {I : Type*} [Fintype I] [DecidableEq I]
   (l : HCParam ε) (rep : U (1 : Matrix 𝔰.κ 𝔰.κ ℂ) →* unitaryGroup I ℂ) (x : 𝔰.G₁)
-  (v : EuclideanSpace ℂ I)
+  (v : EuclideanSpace ℂ I) (y : 𝔰.G₁)
 
 /-- For a Harish-Chandra parameter `l`, with `c_λ = l.dsCoeffInFrame` its discrete-series
 coefficient read in the frame of `SignFrame`, a unitary representation `rep` of `U(κ)` and a vector
 `v`, the integrand `c_λ(x⁻¹ s y) π(s)⁻¹ v` at `s` in `R`. For `s = (g, h)` the operator `π(s)⁻¹` is
 the scalar `wave (-simpleRootSum g)` times `rep h⁻¹` (through `besselValueRep`), where
 `wave c = exp (c - conj c)` and `simpleRootSum` is the sum of the superdiagonal frame entries. -/
-def besselIntegrand (y : 𝔰.G₁) (s : 𝔰.besselGraph) : EuclideanSpace ℂ I :=
+def besselIntegrand (s : 𝔰.besselGraph) : EuclideanSpace ℂ I :=
   l.dsCoeffInFrame (x⁻¹ * (s.val.1 * y)) • wave (-simpleRootSum s.val.1) •
     (besselValueRep rep s.val.2⁻¹).val v
 
 /-- The integral `∫_R c_λ(x⁻¹ s y) π(s)⁻¹ v ds` over `R` with the measure `du dh`, which defines
 the Bessel function. -/
-def besselAverage (y : 𝔰.G₁) : EuclideanSpace ℂ I :=
+def besselAverage : EuclideanSpace ℂ I :=
   ∫ s : 𝔰.besselGraph, besselIntegrand l rep x v y s ∂𝔰.besselGraphMeasure
 
 end DiscreteSeries

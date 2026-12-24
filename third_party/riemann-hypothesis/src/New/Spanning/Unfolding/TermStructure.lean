@@ -5,6 +5,7 @@ import TauCeti.LinearAlgebra.Matrix.Rank
 public import New.Spanning.Unfolding.Link
 import Lib.Cohomology.Etale.Basic
 import New.Spanning.RemainingTerms.BorderedDeterminant
+import TauCeti.LinearAlgebra.Matrix.ColumnRowPartitioned
 import New.Spanning.Unfolding.Climbing
 
 /-!
@@ -25,8 +26,8 @@ frame. The space has rank `r` and `A^⊥ / A = X₀ ⊥ E z_N` with `X₀` of ra
 to `A` and `γ A` the classes of `y` and `γ⁻¹ y` are `y₀ + λ' z_N` and `y₀' + λ z_N`. A pair
 `(μ, μ')` occurs at an index `a` if the two frames share a vector with coefficients `μ`, `μ'` at `a`
 and `0` above `a`. In names, `_one` and `_coe` after a word for a span, as in `isotropicSpan_one`
-and `flagSpan_coe`, refer to the frames `e_•` and `γ e_•`. The hypothesis `HasPrimitiveRoot5040 E`
-says that `E` contains a primitive root of unity of order `5040`.
+and `flagSpan_coe`, refer to the frames `e_•` and `γ e_•`. The hypothesis
+`HasEnoughRootsOfUnity E 5040` says that `E` contains a primitive root of unity of order `5040`.
 
 Notions from other files:
 * `linkIsometry γ` is the link isometry `Υ_γ` of `X₀ ⊥ E z⁺` with `y₀ + λ z⁺ ↦ y₀' + λ' z⁺`.
@@ -53,7 +54,7 @@ namespace New
 /-- For an injection `e`, a vector `v` is a combination of the columns of `P` with indices in the
 range of `e` if and only if it is a combination of all columns of `P` whose coefficients vanish
 outside that range. -/
-lemma mem_colSpan_submatrix {F m n n' : Type} [Field F] [Fintype n] [Fintype n']
+lemma mem_colSpan_submatrix {F m n n' : Type} [CommRing F] [Fintype n] [Fintype n']
     {P : Matrix m n F} {e : n' → n} (he : Injective e) {v : m → F} :
     v ∈ colSpan (P.submatrix id e) ↔
       ∃ x : n → F, (∀ a : n, a ∉ Set.range e → x a = 0) ∧ P *ᵥ x = v := by
@@ -61,13 +62,8 @@ lemma mem_colSpan_submatrix {F m n n' : Type} [Field F] [Fintype n] [Fintype n']
   · rintro ⟨c, rfl⟩
     exact ⟨extend e c 0, fun a ha ↦ extend_apply' c _ a ha, mulVec_extend_zero he P c⟩
   · rintro ⟨x, hx, rfl⟩
-    have h_ext : extend e (x ∘ e) 0 = x := by
-      funext a
-      by_cases ha : a ∈ Set.range e
-      · obtain ⟨i, rfl⟩ := ha
-        simp [he]
-      · simp only [extend_apply' _ _ _ ha, hx a ha, Pi.zero_apply]
-    exact ⟨x ∘ e, (mulVec_extend_zero he P (x ∘ e)).symm.trans (congrArg (P *ᵥ ·) h_ext)⟩
+    refine ⟨x ∘ e, funext fun i ↦ ?_⟩
+    exact Fintype.sum_of_injective e he _ _ (fun a ha ↦ by simp [hx a ha]) fun _ ↦ rfl
 
 namespace Filling
 
@@ -85,11 +81,9 @@ def framePerp (γ : S.G E) : Submodule E (𝔰.BesselIndex → E) :=
   ((framePair γ)ᴴ * S.ratGram).mulVecLin.ker
 
 variable (E 𝔰) in
-/-- The inclusion of `X₀` in `X₀ ⊥ E z⁺`. -/
-def inclPositive : (𝔰.κ → E) →ₗ[E] (𝔰.MiddleIndex → E) where
-  toFun v := v ⊕ᵥ 0
-  map_add' v w := by rw [← elim_add_add, add_zero]
-  map_smul' c v := by ext (i | i) <;> simp
+/-- The inclusion of `X₀` in `X₀ ⊥ E z⁺` sends `v` to `(v, 0)` in product coordinates. -/
+def inclPositive : (𝔰.κ → E) →ₗ[E] (𝔰.MiddleIndex → E) :=
+  (LinearEquiv.sumArrowLequivProdArrow 𝔰.κ Unit E E).symm.toLinearMap ∘ₗ LinearMap.inl E _ _
 
 /-- The space `X₀^γ = X₀ ∩ Υ_γ⁻¹ X₀` of the vectors of `X₀` that the link maps into `X₀`. -/
 def linkedX₀ (γ : S.G E) : Submodule E (𝔰.κ → E) :=
@@ -99,28 +93,16 @@ def linkedX₀ (γ : S.G E) : Submodule E (𝔰.κ → E) :=
 def framePerpToX₀ (γ : S.G E) : framePerp γ →ₗ[E] (𝔰.κ → E) :=
   (LinearMap.funLeft E E 𝔰.indexX₀).domRestrict (framePerp γ)
 
+/-- Applying `framePerpToX₀ γ` reads the `X₀`-coordinates of `y`. -/
 lemma framePerpToX₀_apply (y : framePerp γ) : framePerpToX₀ γ y = y.val ∘ 𝔰.indexX₀ := rfl
-
-lemma mem_commonIsotropic_iff :
-    y ∈ commonIsotropic γ ↔ y ∈ isotropicSpan 1 ∧ y ∈ isotropicSpan γ.val.val :=
-  Submodule.mem_inf
-
-lemma commonIsotropic_le_isotropicSpan_one (γ : S.G E) : commonIsotropic γ ≤ isotropicSpan 1 :=
-  inf_le_left
-
-lemma commonIsotropic_le_isotropicSpan_coe (γ : S.G E) :
-    commonIsotropic γ ≤ isotropicSpan γ.val.val :=
-  inf_le_right
 
 omit [CMType E] in
 /-- A vector of `X₀ ⊥ E z⁺` lies in `X₀` if and only if its coefficient at `z⁺` vanishes. -/
 lemma mem_range_inclPositive {a : 𝔰.MiddleIndex → E} :
     a ∈ (inclPositive E 𝔰).range ↔ a (inr ()) = 0 := by
-  refine ⟨?_, fun ha ↦ ⟨a ∘ inl, ?_⟩⟩
-  · rintro ⟨w, rfl⟩
-    rfl
-  · ext (i | i)
-    exacts [rfl, ha.symm]
+  rw [inclPositive, LinearMap.range_comp, LinearMap.range_inl, Submodule.mem_map_equiv,
+    LinearMap.mem_ker]
+  exact ⟨fun h ↦ congrFun h (), fun h ↦ funext fun ⟨⟩ ↦ h⟩
 
 /-- A vector `v` of `X₀` lies in `X₀^γ` if and only if its image `Υ_γ v` under the link isometry has
 the coefficient `0` at `z⁺`. -/
@@ -131,22 +113,30 @@ lemma mem_linkedX₀ : v ∈ linkedX₀ γ ↔ linkIsometry γ (v ⊕ᵥ 0) (inr
 /-- The columns of `framePair γ`, namely the frame `e_1, …, e_ϱ, z_N` and its image under `γ`, span
 `A⁺_γ = A⁺ + γ A⁺` (`frameSum γ`). -/
 lemma colSpan_framePair (γ : S.G E) : colSpan (framePair γ) = frameSum γ := by
-  rw [frameSum, framePair, colSpan_fromCols]
+  rw [frameSum, framePair]
+  exact Matrix.range_mulVecLin_fromCols _ _
+
+/-- A vector pairs to zero with the columns of `B` exactly when it pairs to zero with every
+linear combination of them. -/
+lemma conjTranspose_mul_ratGram_mulVec_eq_zero_iff {ι : Type} [Fintype ι]
+    (B : Matrix 𝔰.BesselIndex ι E) :
+    (Bᴴ * S.ratGram) *ᵥ y = 0 ↔ ∀ x, star (B *ᵥ x) ⬝ᵥ S.ratGram *ᵥ y = 0 := by
+  have h_form (x : ι → E) :
+      star (B *ᵥ x) ⬝ᵥ S.ratGram *ᵥ y = star x ⬝ᵥ (Bᴴ * S.ratGram) *ᵥ y := by
+    rw [star_mulVec, ← dotProduct_mulVec, mulVec_mulVec]
+  refine ⟨fun h x ↦ by rw [h_form, h, dotProduct_zero], fun h ↦ dotProduct_eq_zero _ fun x ↦ ?_⟩
+  rw [dotProduct_comm, ← star_star x, ← h_form]
+  exact h _
 
 /-- A vector `y` lies in `framePerp γ` if and only if its product, for the form `S.ratGram`, with
 each vector of `frameSum γ = A⁺ + γ A⁺` vanishes. Here `A⁺ = ⟨e_1, …, e_ϱ, z_N⟩`. -/
 lemma mem_framePerp_iff_orthogonal :
     y ∈ framePerp γ ↔ ∀ w ∈ frameSum γ, star w ⬝ᵥ S.ratGram *ᵥ y = 0 := by
-  have h_form (c : Fin (𝔰.ϱ + 1) ⊕ Fin (𝔰.ϱ + 1) → E) :
-      star (framePair γ *ᵥ c) ⬝ᵥ S.ratGram *ᵥ y =
-        star c ⬝ᵥ ((framePair γ)ᴴ * S.ratGram) *ᵥ y := by
-    rw [star_mulVec, ← dotProduct_mulVec, mulVec_mulVec]
-  rw [← colSpan_framePair, framePerp, LinearMap.mem_ker, mulVecLin_apply]
-  refine ⟨?_, fun hy ↦ dotProduct_eq_zero _ fun c ↦ ?_⟩
-  · rintro hy _ ⟨c, rfl⟩
-    rw [mulVecLin_apply, h_form, hy, dotProduct_zero]
-  · rw [dotProduct_comm, ← star_star c, ← h_form]
-    exact hy _ ⟨star c, rfl⟩
+  rw [← colSpan_framePair, framePerp, LinearMap.mem_ker, mulVecLin_apply,
+    conjTranspose_mul_ratGram_mulVec_eq_zero_iff]
+  refine ⟨?_, fun h c ↦ h _ ⟨c, rfl⟩⟩
+  rintro h _ ⟨c, rfl⟩
+  exact h c
 
 /-- For the form `S.ratGram`, the product of a combination with coefficients `x` of the frame
 `frameImage γ` with `y` equals the product of the same combination of the frame `frameImage 1` with
@@ -163,13 +153,21 @@ vectors `e*_a` and at `z_N` vanish. -/
 lemma orthogonal_frame_iff :
     (∀ x : Fin (𝔰.ϱ + 1) → E, star (frameImage 1 *ᵥ x) ⬝ᵥ S.ratGram *ᵥ y = 0) ↔
       (∀ a : Fin 𝔰.ϱ, y (eStar a) = 0) ∧ y 𝔰.z = 0 := by
-  simp only [form_frameImage_one]
-  refine ⟨fun h ↦ ⟨fun a ↦ ?_, ?_⟩, fun ⟨h_dual, h_z⟩ x ↦ by simp [h_dual, h_z]⟩
-  · -- The vector `e_a` reads off the coordinate at `e*_a`.
-    simpa [Pi.single_apply, castSucc_inj, (castSucc_ne_last a).symm, apply_ite star]
-      using h (Pi.single a.castSucc 1)
-  · -- The vector `z_N` has the norm `-N ≠ 0`.
-    simpa [Pi.single_apply, castSucc_ne_last, S.N_prime.ne_zero] using h (Pi.single 𝔰.top 1)
+  -- The pairing gives the coordinates at `e*_a` followed by `-N` times the coordinate at `z_N`.
+  -- Since `N ≠ 0`, the last entry vanishes exactly when that coordinate does.
+  rw [← conjTranspose_mul_ratGram_mulVec_eq_zero_iff, ← mulVec_mulVec,
+    S.frameImage_one_conjTranspose_mulVec_ratGram]
+  simp [funext_iff, Fin.forall_fin_succ', S.N_prime.ne_zero]
+
+/-- A vector `y` is orthogonal to the frame `(γ e₁, …, γ e_ϱ, γ z)` if and only if the coordinates
+of `γ⁻¹ y` at the dual basis vectors `e*_a` and at `z` vanish. -/
+lemma frameImage_conjTranspose_mulVec_eq_zero_iff (γ : S.G E) (y : 𝔰.BesselIndex → E) :
+    ((frameImage (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E))ᴴ * S.ratGram) *ᵥ y = 0 ↔
+      (∀ a : Fin 𝔰.ϱ,
+        ((↑(γ⁻¹ : S.G E) : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) *ᵥ y) (eStar a) = 0) ∧
+      ((↑(γ⁻¹ : S.G E) : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) *ᵥ y) 𝔰.z = 0 := by
+  rw [conjTranspose_mul_ratGram_mulVec_eq_zero_iff, ← orthogonal_frame_iff (S := S)]
+  simp only [form_frameImage_coe]
 
 /-- Let `A⁺_γ = A⁺ + γ A⁺`, where `A⁺ = ⟨e_1, …, e_ϱ, z_N⟩`, and take orthogonal complements for the
 hermitian form `S.ratGram`. A vector `y` lies in `(A⁺_γ)^⊥` if and only if it is orthogonal to
@@ -179,11 +177,11 @@ lemma mem_framePerp :
   have h_split : y ∈ framePerp γ ↔
       (∀ x : Fin (𝔰.ϱ + 1) → E, star (frameImage 1 *ᵥ x) ⬝ᵥ S.ratGram *ᵥ y = 0) ∧
       ∀ x : Fin (𝔰.ϱ + 1) → E, star (frameImage γ.val.val *ᵥ x) ⬝ᵥ S.ratGram *ᵥ y = 0 := by
-    rw [mem_framePerp_iff_orthogonal, frameSum]
-    refine ⟨fun h ↦ ⟨fun x ↦ h _ (Submodule.mem_sup_left ⟨x, rfl⟩),
-      fun x ↦ h _ (Submodule.mem_sup_right ⟨x, rfl⟩)⟩, fun ⟨h_one, h_coe⟩ w hw ↦ ?_⟩
-    obtain ⟨_, ⟨a, rfl⟩, _, ⟨b, rfl⟩, rfl⟩ := Submodule.mem_sup.1 hw
-    simp [add_dotProduct, h_one, h_coe]
+    let φ := ((dotProductBilin E E).flip (S.ratGram *ᵥ y)).comp (starLinearEquiv E).toLinearMap
+    rw [mem_framePerp_iff_orthogonal]
+    change frameSum γ ≤ φ.ker ↔ _
+    simp only [frameSum, sup_le_iff, colSpan, LinearMap.range_le_ker_iff, LinearMap.ext_iff]
+    rfl
   simp only [h_split, form_frameImage_coe, orthogonal_frame_iff, mem_isotropicPerp]
   exact and_and_and_comm
 
@@ -192,10 +190,8 @@ lemma mem_framePerp :
 lemma linkIsometry_comp_indexX₀ (hy : y ∈ framePerp γ) :
     linkIsometry γ ((y ∘ 𝔰.indexX₀) ⊕ᵥ 0) = ((γ⁻¹.val.val *ᵥ y) ∘ 𝔰.indexX₀) ⊕ᵥ 0 := by
   obtain ⟨hy_perp, hy_z, hγy_z⟩ := mem_framePerp.1 hy
-  have h_image : linkIsometry γ (linkSource E 𝔰 (linkMatrix γ *ᵥ y)) =
-      linkTarget E 𝔰 (linkMatrix γ *ᵥ y) :=
-    linkIsometry_linkSource (linkMatrix_mulVec_mem_link hy_perp)
-  rwa [linkSource_linkMatrix_mulVec, linkTarget_linkMatrix_mulVec, hy_z, hγy_z] at h_image
+  have h_image := linkIsometry_of_mem_isotropicPerp hy_perp
+  rwa [hy_z, hγy_z] at h_image
 
 /-- Let `Υ_γ` be the link isometry of `X₀ ⊥ E z⁺`, where `z⁺` is a vector of norm `N`: for `y`
 orthogonal to `A` and `γ A` it sends `y₀ + λ z⁺` to `y₀' + λ' z⁺`, where `y₀`, `y₀'` are the
@@ -205,13 +201,10 @@ lemma exists_mem_isotropicPerp_comp_eq (γ : S.G E) (v : 𝔰.κ → E) :
     ∃ y ∈ isotropicPerp γ, y ∘ 𝔰.indexX₀ = v ∧ (γ⁻¹.val.val *ᵥ y) 𝔰.z = 0 ∧
       linkIsometry γ (v ⊕ᵥ 0) (inr ()) = y 𝔰.z := by
   obtain ⟨⟨y, hy⟩, h_source⟩ : ∃ y : isotropicPerp γ, perpToPositive γ y = v ⊕ᵥ 0 :=
-    (ker_perpToPositive_and_surjective γ).2.2 _
-  rw [perpToPositive_apply] at h_source
-  have h_link : linkIsometry γ (v ⊕ᵥ 0) = linkTarget E 𝔰 (linkMatrix γ *ᵥ y) := by
-    rw [← h_source, linkIsometry_linkSource (linkMatrix_mulVec_mem_link hy)]
-  rw [linkSource_linkMatrix_mulVec] at h_source
+    perpToPositive_surjective γ _
+  rw [perpToPositive_apply, linkSource_linkMatrix_mulVec] at h_source
   refine ⟨y, hy, funext fun i ↦ congrFun h_source (inl i), congrFun h_source (inr ()), ?_⟩
-  rw [h_link, linkTarget_linkMatrix_mulVec, elim_inr]
+  rw [← h_source, linkIsometry_of_mem_isotropicPerp hy, elim_inr]
 
 /-- The image of the map `framePerpToX₀ γ` (`y ↦ y₀`, taking the coordinates in `X₀`) is
 `linkedX₀ γ`. The map is defined on `(A⁺_γ)^⊥`, the vectors orthogonal for `S.ratGram` to the frame
@@ -239,7 +232,6 @@ theorem ker_framePerpToX₀ (γ : S.G E) :
     (framePerpToX₀ γ).ker = (commonIsotropic γ).submoduleOf (framePerp γ) := by
   ext ⟨y, hy⟩
   obtain ⟨hy_perp, -, hγy_z⟩ := mem_framePerp.1 hy
-  obtain ⟨-, h_ker, -⟩ := ker_perpToPositive_and_surjective γ
   -- As `λ = 0`, the image `y₀ + λ z⁺` of `y` vanishes if and only if `y₀` does.
   calc (⟨y, hy⟩ : framePerp γ) ∈ (framePerpToX₀ γ).ker
     _ ↔ (⟨y, hy_perp⟩ : isotropicPerp γ) ∈ (perpToPositive γ).ker := by
@@ -247,7 +239,7 @@ theorem ker_framePerpToX₀ (γ : S.G E) :
         linkSource_linkMatrix_mulVec, hγy_z]
       simp [funext_iff]
     _ ↔ (⟨y, hy⟩ : framePerp γ) ∈ (commonIsotropic γ).submoduleOf (framePerp γ) := by
-      simp [h_ker, Submodule.submoduleOf]
+      simp [ker_perpToPositive, Submodule.submoduleOf]
 
 omit [CMType E] in
 /-- The space `M A`, spanned by `M e_1, …, M e_ϱ`, lies in `M A⁺`, the span of the columns of
@@ -257,10 +249,13 @@ lemma isotropicSpan_le_colSpan_frameImage (M : Matrix 𝔰.BesselIndex 𝔰.Bess
   intro w hw
   exact ((mem_colSpan_submatrix (castSucc_injective 𝔰.ϱ)).1 hw).imp fun x hx ↦ hx.2
 
+/-- The common isotropic subspace `commonIsotropic γ` is contained in `colSpan (frameImage 1)`. -/
 lemma commonIsotropic_le_colSpan_frameImage_one (γ : S.G E) :
     commonIsotropic γ ≤ colSpan (frameImage 1) :=
   (commonIsotropic_le_isotropicSpan_one γ).trans (isotropicSpan_le_colSpan_frameImage 1)
 
+/-- The common isotropic subspace `commonIsotropic γ` is contained in
+`colSpan (frameImage γ.val.val)`. -/
 lemma commonIsotropic_le_colSpan_frameImage_coe (γ : S.G E) :
     commonIsotropic γ ≤ colSpan (frameImage γ.val.val) :=
   (commonIsotropic_le_isotropicSpan_coe γ).trans (isotropicSpan_le_colSpan_frameImage γ.val.val)
@@ -374,7 +369,7 @@ the span `γ A⁺` of its image have the intersection `0`. -/
 theorem disjoint_colSpan_frameImage (h_disc : S.termDisc γ ≠ 0) :
     Disjoint (colSpan (frameImage 1))
       (colSpan (frameImage (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E))) :=
-  disjoint_iff.2 <| by_contra fun h_ne ↦ h_disc (termDisc_eq_zero_of_inf_ne_bot h_ne)
+  disjoint_iff.2 (not_ne_iff.1 (termDisc_eq_zero_iff_inf_ne_bot.not.1 h_disc))
 
 /-- If `gr(γ) = S.termDisc γ` is not zero, then `I_γ = A ∩ γ A` is zero, where
 `A = ⟨e_1, …, e_ϱ⟩`. -/
@@ -385,20 +380,15 @@ lemma commonIsotropic_eq_bot (h_disc : S.termDisc γ ≠ 0) : commonIsotropic γ
 /-- The span `γ A⁺` of the image under `γ` of the frame `e_1, …, e_ϱ, z_N` has the rank
 `n = ϱ + 1`. -/
 lemma finrank_colSpan_frameImage (γ : S.G E) :
-    finrank E (colSpan (frameImage (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E))) = 𝔰.n := by
-  rw [colSpan, range_mulVecLin, finrank_span_eq_card (linearIndependent_col_frameImage γ),
-    Fintype.card_fin]
+    finrank E (colSpan (frameImage (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E))) = 𝔰.n :=
+  finrank_colSpan_frameImage_submatrix γ.val.isUnit injective_id
 
 /-- The ranks of `frameSum γ` = `A⁺_γ = A⁺ + γ A⁺` (the span of the frame and of its image under
 `γ`) and of its orthogonal complement `framePerp γ` add up to `𝔰.r`, the rank of the whole space. -/
 lemma finrank_frameSum_add_finrank_framePerp (γ : S.G E) :
     finrank E (frameSum γ) + finrank E (framePerp γ) = 𝔰.r := by
-  have h_unit : IsUnit S.ratGram.det := (isUnit_iff_isUnit_det _).1 Floors.IsHermitianUnit.isUnit
-  have h_rank : ((framePair γ)ᴴ * S.ratGram).rank = finrank E (frameSum γ) := by
-    rw [rank_mul_eq_left_of_isUnit_det _ _ h_unit, rank_conjTranspose_of_field, ← colSpan_framePair,
-      ← finrank_range_mulVecLin]
-  rw [← h_rank, Shape.r, ← finrank_fintype_fun_eq_card E, framePerp, ← finrank_range_mulVecLin]
-  exact ((framePair γ)ᴴ * S.ratGram).mulVecLin.finrank_range_add_finrank_ker
+  rw [← colSpan_framePair, colSpan, finrank_range_mulVecLin]
+  exact S.rank_add_finrank_ker_perp (framePair γ)
 
 /-- The space `X₀^γ` of the vectors of `X₀` that the link of `γ` maps into `X₀` has the rank of
 `(A⁺_γ)^⊥ / I_γ`, where `A⁺_γ = A⁺ + γ A⁺` and `I_γ = A ∩ γ A`. -/
@@ -407,15 +397,16 @@ lemma finrank_linkedX₀_add_finrank_commonIsotropic (γ : S.G E) :
   rw [← (framePerpToX₀ γ).finrank_range_add_finrank_ker, range_framePerpToX₀, ker_framePerpToX₀,
     (Submodule.submoduleOfEquivOfLe (commonIsotropic_le_framePerp γ)).finrank_eq]
 
+private lemma finrank_sup_of_disjoint {P Q : Submodule E (𝔰.BesselIndex → E)} (h : Disjoint P Q) :
+    finrank E ↥(P ⊔ Q) = finrank E P + finrank E Q := by
+  rw [← Submodule.finrank_sup_add_finrank_inf_eq, h.eq_bot, finrank_bot, add_zero]
+
 /-- If `gr(γ) = S.termDisc γ` is not zero, then `A⁺_γ = A⁺ + γ A⁺`, the span of the frame and of its
 image under `γ`, has the rank `𝔰.n + 𝔰.n`. -/
 lemma finrank_frameSum_of_termDisc_ne_zero (h_disc : S.termDisc γ ≠ 0) :
     finrank E (frameSum γ) = 𝔰.n + 𝔰.n := by
-  have h_one : finrank E (colSpan (frameImage (𝔰 := 𝔰) (R := E) 1)) = 𝔰.n :=
-    finrank_colSpan_frameImage (1 : S.G E)
-  rw [frameSum, ← add_zero (finrank E _), ← finrank_bot E (𝔰.BesselIndex → E),
-    ← (disjoint_colSpan_frameImage h_disc).eq_bot, Submodule.finrank_sup_add_finrank_inf_eq, h_one,
-    finrank_colSpan_frameImage]
+  rw [frameSum, finrank_sup_of_disjoint (disjoint_colSpan_frameImage h_disc)]
+  exact congrArg₂ (· + ·) (finrank_colSpan_frameImage (1 : S.G E)) (finrank_colSpan_frameImage γ)
 
 /-- If `gr(γ) = S.termDisc γ` is not zero, then the space `X₀^γ` of the vectors of
 `X₀ = 𝔰.κ → E` that the link `linkIsometry γ` (an isometry of `X₀ ⊥ E z⁺`) maps into `X₀` is a
@@ -427,7 +418,7 @@ theorem finrank_linkedX₀_add_one (h_disc : S.termDisc γ ≠ 0) :
       add_zero]
   have h_perp : 𝔰.n + 𝔰.n + finrank E (framePerp γ) = 𝔰.r := by
     rw [← finrank_frameSum_of_termDisc_ne_zero h_disc, finrank_frameSum_add_finrank_framePerp]
-  have h_r : 𝔰.r = 𝔰.ϱ + (𝔰.k + 1 + 𝔰.ϱ) := by simp [Shape.r]
+  have h_r := 𝔰.r_eq
   lia
 
 /-- If `γ` has the cell rank `j`, then `finrank E (linkedX₀ γ) + (j - ϱ) = 𝔰.k`, the dimension of
@@ -470,9 +461,8 @@ lemma mem_isotropicSpan {M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E} :
 /-- The span `flagSpan γ j` of the images under `γ` of the first `j` vectors of the frame
 `e_1, …, e_ϱ, z_N` has rank `j`. -/
 lemma finrank_flagSpan_coe (γ : S.G E) (j : Fin (𝔰.ϱ + 2)) :
-    finrank E (flagSpan (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) j) = j := by
-  rw [flagSpan, colSpan, range_mulVecLin, finrank_span_eq_card, Fintype.card_fin]
-  exact (linearIndependent_col_frameImage γ).comp _ (castLE_injective j.is_le)
+    finrank E (flagSpan (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) j) = j :=
+  finrank_colSpan_frameImage_submatrix γ.val.isUnit (castLE_injective j.is_le)
 
 /-- A vector with the coefficients `x` in the frame `e_1, …, e_ϱ, z_N` and `x'` in its image under
 `γ` lies in `I_γ = A ∩ γ A` if one of its coefficients at `z_N` and `γ z_N` vanishes, because the
@@ -564,11 +554,15 @@ theorem HasCellRank.flagSpan_coe_sup_commonIsotropic {j : Fin (𝔰.ϱ + 2)}
   h_rank.normOnePairOccursFrom.flagSpan_coe_sup_commonIsotropic
     (h_rank.le_of_termDisc_eq_zero h_disc)
 
+namespace CharsAgree
+
+variable {j : Fin (𝔰.ϱ + 2)} (h_agree : S.CharsAgree γ) (h_disc : S.termDisc γ = 0)
+include h_agree h_disc
+
 /-- Let `γ` agree, let `gr(γ) = S.termDisc γ` vanish and let `γ` have the cell rank `j`. Then
 `γ A_{≤j} = ⟨γ e_1, …, γ e_j⟩` meets `I_γ = A ∩ γ A` only in `0`. -/
-theorem CharsAgree.disjoint_flagSpan_coe_commonIsotropic {j : Fin (𝔰.ϱ + 2)}
-    (h_agree : S.CharsAgree γ) (h_disc : S.termDisc γ = 0)
-    (h_rank : S.HasCellRank j γ) : Disjoint (flagSpan γ j) (commonIsotropic γ) :=
+theorem disjoint_flagSpan_coe_commonIsotropic (h_rank : S.HasCellRank j γ) :
+    Disjoint (flagSpan γ j) (commonIsotropic γ) :=
   (h_agree.disjoint_flagSpan_coe (h_rank.isLeast_normOnePairOccursFrom h_disc)).mono_right
     (commonIsotropic_le_colSpan_frameImage_one γ)
 
@@ -577,32 +571,34 @@ theorem CharsAgree.disjoint_flagSpan_coe_commonIsotropic {j : Fin (𝔰.ϱ + 2)}
 Let `S.termDisc γ = |δ_{ϱ+1}|² - N² |δ_ϱ|²` vanish. Let `γ` have the cell rank `j`:
 `NormOnePairOccursFrom j γ` holds, `δ_j ≠ 0`, and `j = ϱ + 1` exactly when `S.termDisc γ ≠ 0`. Then
 `j + finrank E (commonIsotropic γ) = ϱ`. -/
-theorem CharsAgree.add_finrank_commonIsotropic_eq {j : Fin (𝔰.ϱ + 2)}
-    (h_agree : S.CharsAgree γ) (h_disc : S.termDisc γ = 0) (h_rank : S.HasCellRank j γ) :
+theorem add_finrank_commonIsotropic_eq (h_rank : S.HasCellRank j γ) :
     j.val + finrank E (commonIsotropic γ) = 𝔰.ϱ := by
-  have h_sup : flagSpan γ j ⊔ commonIsotropic γ = isotropicSpan γ :=
-    h_rank.flagSpan_coe_sup_commonIsotropic h_disc
-  have h_inf : flagSpan γ j ⊓ commonIsotropic γ = ⊥ :=
-    (h_agree.disjoint_flagSpan_coe_commonIsotropic h_disc h_rank).eq_bot
-  rw [← finrank_flagSpan_coe γ j, ← Submodule.finrank_sup_add_finrank_inf_eq, h_sup, h_inf,
-    finrank_bot, add_zero, finrank_isotropicSpan_coe]
+  rw [← finrank_flagSpan_coe γ j, ← finrank_sup_of_disjoint
+    (h_agree.disjoint_flagSpan_coe_commonIsotropic h_disc h_rank),
+    h_rank.flagSpan_coe_sup_commonIsotropic h_disc, finrank_isotropicSpan_coe]
 
 /-- Let `E` contain a primitive root of unity of order `5040`, let `γ` agree, let
 `gr(γ) = S.termDisc γ` vanish, and let `j + rk I_γ = ϱ` for `I_γ = A ∩ γ A` and `A = ⟨e_1, …, e_ϱ⟩`.
 Then `γ` has the cell rank `j`: a norm-one pair occurs for it from the index `j` on, and the leading
 minor `δ_j` of the products of the frame with its image is not zero. -/
-theorem CharsAgree.hasCellRank_of_add_finrank_eq {j : Fin (𝔰.ϱ + 2)}
-    (h_agree : S.CharsAgree γ) (h_disc : S.termDisc γ = 0)
-    (hj : j.val + finrank E (commonIsotropic γ) = 𝔰.ϱ) : S.HasCellRank j γ := by
+theorem hasCellRank_of_add_finrank_eq (hj : j.val + finrank E (commonIsotropic γ) = 𝔰.ϱ) :
+    S.HasCellRank j γ := by
   obtain ⟨i, h_rank⟩ := h_agree.exists_hasCellRank h_disc
   have hi : i.val + finrank E (commonIsotropic γ) = 𝔰.ϱ :=
     h_agree.add_finrank_commonIsotropic_eq h_disc h_rank
   rwa [show j = i by omega]
 
+end CharsAgree
+
 /-! ### The action of the unipotent group -/
 
+section UnipotentAction
+
+variable {u u' : S.G E} (hu : u ∈ besselU)
+include hu
+
 /-- An element `u` of the unipotent group `U₀` maps `A = ⟨e_1, …, e_ϱ⟩` into itself. -/
-lemma mulVec_mem_isotropicSpan_one {u : S.G E} (hu : u ∈ besselU) (hy : y ∈ isotropicSpan 1) :
+lemma mulVec_mem_isotropicSpan_one (hy : y ∈ isotropicSpan 1) :
     (u : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) *ᵥ y ∈ isotropicSpan 1 := by
   rw [mem_isotropicSpan_one] at hy ⊢
   refine fun i ↦ Finset.sum_eq_zero ?_
@@ -610,14 +606,17 @@ lemma mulVec_mem_isotropicSpan_one {u : S.G E} (hu : u ∈ besselU) (hy : y ∈ 
 
 /-- An element `u` of the unipotent group `U₀` preserves `A = ⟨e_1, …, e_ϱ⟩`: the vector `u y` lies
 in `A` if and only if `y` does. -/
-lemma mulVec_mem_isotropicSpan_one_iff {u : S.G E} (hu : u ∈ besselU) :
+lemma mulVec_mem_isotropicSpan_one_iff :
     (u : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) *ᵥ y ∈ isotropicSpan 1 ↔ y ∈ isotropicSpan 1 :=
   ⟨fun h ↦ by simpa using mulVec_mem_isotropicSpan_one (inv_mem hu) h,
     mulVec_mem_isotropicSpan_one hu⟩
 
+variable (hu' : u' ∈ besselU)
+include hu'
+
 /-- For `u`, `u'` in the Bessel unipotent group `besselU` we have `I_{u γ u'} = u I_γ`, where
 `I_γ = commonIsotropic γ = A ∩ γ A` and `A = ⟨e_1, …, e_ϱ⟩`. -/
-theorem commonIsotropic_besselU_mul {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' ∈ besselU) :
+theorem commonIsotropic_besselU_mul :
     commonIsotropic (u * γ * u') =
       (commonIsotropic γ).map (u : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E).mulVecLin := by
   let mat (g : S.G E) : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E := g
@@ -628,21 +627,18 @@ theorem commonIsotropic_besselU_mul {u u' : S.G E} (hu : u ∈ besselU) (hu' : u
     rw [mem_commonIsotropic_iff, mem_commonIsotropic_iff, mem_isotropicSpan_coe,
       mem_isotropicSpan_coe, h_inv, mulVec_mem_isotropicSpan_one_iff (inv_mem hu),
       mulVec_mem_isotropicSpan_one_iff (inv_mem hu')]
-  refine h_mem.trans ⟨fun h ↦ ⟨_, h, by simp [mat]⟩, ?_⟩
-  rintro ⟨t, ht, rfl⟩
-  simpa [mat] using ht
+  exact h_mem.trans (Submodule.mem_map_equiv _ (e := u.val.toLin.toLinearEquiv)).symm
 
 /-- The rank of `I_γ = A ∩ γ A`, where `A = ⟨e_1, …, e_ϱ⟩`, does not change when `γ` is multiplied
 on either side by elements of the unipotent group `U₀`. -/
-theorem finrank_commonIsotropic_besselU_mul {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' ∈ besselU) :
+theorem finrank_commonIsotropic_besselU_mul :
     finrank E (commonIsotropic (u * γ * u')) = finrank E (commonIsotropic γ) := by
   rw [commonIsotropic_besselU_mul hu hu']
-  exact (Submodule.equivMapOfInjective _
-    (mulVec_injective_of_isUnit (u : GL 𝔰.BesselIndex E).isUnit) _).finrank_eq.symm
+  exact u.val.toLin.toLinearEquiv.finrank_map_eq _
 
 /-- The function `ψ_U = S.unipotentChar` on the finite adelic group is multiplicative on the images
 under `S.ratToFin` of the rational points of the unipotent group `U₀ = besselU`. -/
-lemma unipotentChar_ratToFin_mul {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' ∈ besselU) :
+lemma unipotentChar_ratToFin_mul :
     S.unipotentChar (S.ratToFin (u * u')) =
       S.unipotentChar (S.ratToFin u) * S.unipotentChar (S.ratToFin u') := by
   have h_sum : simpleRootSum (S.ratToFin u * S.ratToFin u') =
@@ -654,7 +650,7 @@ lemma unipotentChar_ratToFin_mul {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' �
 
 /-- The function `ψ_U = S.unipotentChar` is invariant under conjugation in the rational points of
 the unipotent group `U₀`. -/
-lemma unipotentChar_ratToFin_conj {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' ∈ besselU) :
+lemma unipotentChar_ratToFin_conj :
     S.unipotentChar (S.ratToFin (u⁻¹ * u' * u)) = S.unipotentChar (S.ratToFin u') := by
   have h_ne : S.unipotentChar (S.ratToFin u) ≠ 0 := (S.selfDualChar.val_isUnit _).ne_zero
   apply mul_left_cancel₀ h_ne
@@ -662,8 +658,7 @@ lemma unipotentChar_ratToFin_conj {u u' : S.G E} (hu : u ∈ besselU) (hu' : u' 
     mul_inv_cancel_left, unipotentChar_ratToFin_mul hu' hu, mul_comm]
 
 /-- For `u`, `u'` in `besselU`, the element `u γ u'` agrees if and only if `γ` does. -/
-theorem charsAgree_mul_mul_iff_of_mem_besselU {u u' : S.G E} (hu : u ∈ besselU)
-    (hu' : u' ∈ besselU) :
+theorem charsAgree_mul_mul_iff_of_mem_besselU :
     S.CharsAgree (u * γ * u') ↔ S.CharsAgree γ := by
   have h_map {a a' δ : S.G E} (ha : a ∈ besselU) (ha' : a' ∈ besselU) (hδ : S.CharsAgree δ) :
       S.CharsAgree (a * δ * a'⁻¹) := by
@@ -678,17 +673,18 @@ theorem charsAgree_mul_mul_iff_of_mem_besselU {u u' : S.G E} (hu : u ∈ besselU
   exact ⟨fun h ↦ by simpa [mul_assoc] using h_map (inv_mem hu) hu' h,
     fun h ↦ by simpa using h_map hu (inv_mem hu') h⟩
 
+end UnipotentAction
+
 /-! ### The terms that remain -/
 
 /-- For `A = ⟨e_1, …, e_ϱ⟩` we have `A = γ A` if and only if `I_γ = A ∩ γ A` has the rank `ϱ`. -/
 lemma isotropicSpan_eq_iff_finrank :
     isotropicSpan 1 = isotropicSpan (γ : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) ↔
       finrank E (commonIsotropic γ) = 𝔰.ϱ := by
-  have h_one : finrank E (isotropicSpan (𝔰 := 𝔰) (E := E) 1) = 𝔰.ϱ :=
-    finrank_isotropicSpan_coe (1 : S.G E)
-  refine ⟨fun h ↦ by rw [commonIsotropic, ← h, inf_idem, h_one], fun h ↦ ?_⟩
+  refine ⟨fun h ↦ by rw [commonIsotropic, ← h, inf_idem, finrank_isotropicSpan_one], fun h ↦ ?_⟩
   have h_eq_one : commonIsotropic γ = isotropicSpan 1 :=
-    Submodule.eq_of_le_of_finrank_eq (commonIsotropic_le_isotropicSpan_one γ) (h.trans h_one.symm)
+    Submodule.eq_of_le_of_finrank_eq (commonIsotropic_le_isotropicSpan_one γ)
+      (h.trans finrank_isotropicSpan_one.symm)
   have h_eq_coe : commonIsotropic γ = isotropicSpan γ :=
     Submodule.eq_of_le_of_finrank_eq (commonIsotropic_le_isotropicSpan_coe γ)
       (h.trans (finrank_isotropicSpan_coe γ).symm)
@@ -718,6 +714,7 @@ lemma isStable_remainingTerms : S.IsStable S.remainingTerms := by
     finrank_commonIsotropic_besselU_mul (inv_mem hu) hu']
 
 omit [CMType E] in
+/-- The zeroth subspace `flagSpan M 0` of the flag of `M` is `⊥`. -/
 lemma flagSpan_zero (M : Matrix 𝔰.BesselIndex 𝔰.BesselIndex E) : flagSpan M 0 = ⊥ := by
   refine (Submodule.eq_bot_iff _).2 fun y hy ↦ ?_
   obtain ⟨x, hx, rfl⟩ := mem_flagSpan.1 hy

@@ -1,13 +1,6 @@
 module
 
-import Mathlib.AlgebraicGeometry.Morphisms.WeaklyEtale
-import Mathlib.Analysis.LocallyConvex.AbsConvexOpen
-import Mathlib.CategoryTheory.EffectiveEpi.Comp
-import Mathlib.RingTheory.Coalgebra.CoassocSimps
-import Mathlib.RingTheory.Etale.Weakly
-import Mathlib.RingTheory.Finiteness.ModuleFinitePresentation
-import Mathlib.RingTheory.PiTensorProduct
-import Mathlib.RingTheory.TotallySplit
+import TauCeti.Analysis.SpecialFunctions.Complex.Circle.Basic
 import TauCeti.LinearAlgebra.Pi
 public import Lib.Shimura.Uniformisation.TorusModel
 import Lib.Adelic.Adeles.StrongApproximation
@@ -84,8 +77,8 @@ lemma exists_fourierChar_riemannForm_eq_ψf_xiForm {V : Type} [FinComplexSpace V
   -- the classes of `m y'` and `m z'`.
   obtain ⟨N, hN, h_int⟩ := exists_forall_mul_mem_Ô (m *ᵥ frameCoords 1 y ⊕ᵥ m *ᵥ frameCoords 1 z)
   have hN_int : (N : ℤ) ≠ 0 := Nat.cast_ne_zero.mpr hN
-  obtain ⟨y', rfl⟩ := DivisibleBy.surjective_smul (D.Index → E) ℤ hN_int y
-  obtain ⟨z', rfl⟩ := DivisibleBy.surjective_smul (D.Index → E) ℤ hN_int z
+  obtain ⟨y', rfl⟩ := IsDivisibleBy.surjective_smul (D.Index → E) ℤ hN_int y
+  obtain ⟨z', rfl⟩ := IsDivisibleBy.surjective_smul (D.Index → E) ℤ hN_int z
   obtain ⟨hy', hz'⟩ :
       (N * N) • torsionClass (m *ᵥ frameCoords 1 y') = 0 ∧
       (N * N) • torsionClass (m *ᵥ frameCoords 1 z') = 0 := by
@@ -111,7 +104,7 @@ lemma exists_fourierChar_riemannForm_eq_ψf_xiForm {V : Type} [FinComplexSpace V
     _ = ψf E (finAdeleIncl ℚ E ε * ((N * N : ℕ) *
           xiForm D.ξ (m *ᵥ frameCoords 1 y') (m *ᵥ frameCoords 1 z'))) := Circle.ext h_phase.symm
     _ = _ := by
-        simp [star_trivial, xiForm, star_mulVec_dotProduct, ← nsmul_eq_mul, mul_left_comm,
+        simp [star_trivial, xiForm, Matrix.star_mulVec_dotProduct, ← nsmul_eq_mul, mul_left_comm,
           mulVec_smul, smul_mulVec]
 
 /-- Let `R` be a real bilinear form on `(E ⊗ ℝ)ⁿ` and `M` an `n × n` matrix of finite adeles such
@@ -129,8 +122,10 @@ lemma exists_map_eq_and_eq_polarisationForm_of_fourierChar_eq
   -- rational value of `R y z`.
   have h_rat (z y : D.Index → E) : ∃ q : ℚ, q = R (toRealVectors y) (toRealVectors z) := by
     obtain ⟨a, j, hj⟩ : ∃ (a : ℚ) (j : ℤ), R (toRealVectors y) (toRealVectors z) - a = j := by
-      simp only [← fourierChar_eq_one_iff, AddChar.map_sub_eq_div, div_eq_one]
-      exact ⟨_, h_weil y z⟩
+      simp only [← Real.fourierChar_eq_one_iff, AddChar.map_sub_eq_div, div_eq_one]
+      obtain ⟨q, hq⟩ := exists_ψf_eq_fourierChar (xiForm D.ξ (M *ᵥ frameCoords 1 y)
+        (frameCoords 1 z))
+      exact ⟨q, (h_weil y z).trans hq⟩
     exact ⟨j + a, mod_cast (eq_add_of_sub_eq hj).symm⟩
   choose r hr using h_rat
   -- Trace duality: the `ℚ`-linear form `t ↦ R (ξ⁻¹ t e_j, e_i)` is `t ↦ tr (β i j * t)`.
@@ -157,11 +152,44 @@ lemma exists_map_eq_and_eq_polarisationForm_of_fourierChar_eq
   -- `R y - polarisationForm D β y` is `1` on the dense set `Eⁿ`, hence everywhere, so the form
   -- is `0`.
   have hR : R = polarisationForm D (of β) := by
-    refine ext (isClosed_property denseRange_toRealVectors
+    refine LinearMap.ext (isClosed_property denseRange_toRealVectors
       (R.eqLocus _).isClosed_of_finiteDimensional fun y ↦ ?_)
     refine sub_eq_zero.mp (eq_zero_of_forall_fourierChar_eq_one _ (denseRange_toRealVectors.eq ?_))
     simp [h_weil, ← hβ, 𝐞.map_sub_eq_div, ← ψf_coe, xiForm, frameCoords, dotProduct, mulVec]
   exact ⟨β, hβ, hR⟩
+
+/-- From the Weil-pairing identity `𝐞 (B.riemannForm (Q y) (Q z)) = ψf (ξ · zᴴ (ε mᴴ m) y)` for
+a positive Riemann form `B`, obtain a rational form matrix `β` whose polarisation form is
+`B.riemannForm` transported along `Q`, together with the invertibility of `m` and the Gram identity
+showing `m⁻¹` is a frame for `β`. -/
+private lemma exists_formMatrix_and_isUnit_of_fourierChar_eq {V : Type} [FinComplexSpace V]
+    {L : Submodule ℤ V} {B : ThetaTori.LatticeForm L} (h_pos : IsPosRiemann B)
+    (Q : RealVectors E D.Index ≃L[ℝ] V) {m : Matrix D.Index D.Index (𝔸f E)} {ε : (Ô ℚ)ˣ}
+    (h_weil : ∀ y z : D.Index → E,
+      𝐞 (LinearMap.BilinForm.congr Q.toLinearEquiv.symm B.riemannForm (toRealVectors y)
+          (toRealVectors z)) =
+        ψf E (xiForm D.ξ ((finAdeleIncl ℚ E ε • mᴴ * m) *ᵥ frameCoords 1 y) (frameCoords 1 z))) :
+    ∃ (β : Matrix D.Index D.Index E) (m' : GL D.Index (𝔸f E)),
+      m'.val = m ∧
+      m'.valᴴ * (finAdeleIncl ℚ E ε • 1) * m'.val = β.map (algebraMap E (𝔸f E)) ∧
+      LinearMap.BilinForm.congr Q.toLinearEquiv.symm B.riemannForm = polarisationForm D β := by
+  let R : LinearMap.BilinForm ℝ (RealVectors E D.Index) :=
+    LinearMap.BilinForm.congr Q.toLinearEquiv.symm B.riemannForm
+  let M : Matrix D.Index D.Index (𝔸f E) := finAdeleIncl ℚ E ε • mᴴ * m
+  obtain ⟨β, hβ, hR⟩ := exists_map_eq_and_eq_polarisationForm_of_fourierChar_eq R M h_weil
+  -- The Riemann form is nondegenerate, so `β`, then `M` and its right factor `m`, are invertible.
+  have hβ_inj : Function.Injective (of β).mulVec := by
+    intro y z h_mulVec
+    have h_eq : R (toRealVectors y) = R (toRealVectors z) :=
+      ext (denseRange_toRealVectors.eq (by simp [hR, h_mulVec]))
+    exact toRealVectors_injective
+      (R.ker_eq_bot.mp (h_pos.nondegenerate.congr Q.toLinearEquiv.symm).ker_eq_bot h_eq)
+  have hM : IsUnit M := by
+    rw [← hβ]
+    exact (mulVec_injective_iff_isUnit.mp hβ_inj).map (RingHom.mapMatrix _)
+  obtain ⟨m, rfl⟩ : IsUnit m := isUnit_of_mul_isUnit_right hM
+  -- `m⁻¹` is a frame for `β`, as `mᴴ (ε • 1) m = β`
+  exact ⟨of β, m, rfl, by simp [hβ, M], hR⟩
 
 /-- Let `x` over `ℂ` have structure map `Φ v₀` on `𝓞 E` and full structure `e`, let `u` uniformise
 `x.groupScheme` by `V`, and let `Q : (E ⊗ ℝ)ⁿ ≃ V` be a period map for `ℓ` (`i` acts as `i ℓ` at
@@ -188,28 +216,13 @@ lemma exists_torusModel_of_isPeriodMap
   obtain ⟨h_par, -⟩ := x.hasClassLaws
   obtain ⟨B, χ, θ, h_theta, h_pos⟩ := u.appell_humbert x.isProjEmbedding h_par
   obtain ⟨ε, h_weil⟩ := exists_fourierChar_riemannForm_eq_ψf_xiForm e u Q h_ev h_theta
-  let R : LinearMap.BilinForm ℝ (RealVectors E D.Index) := congr Q.toLinearEquiv.symm B.riemannForm
-  let M : Matrix D.Index D.Index (𝔸f E) := finAdeleIncl ℚ E ε • mᴴ * m
-  obtain ⟨β, hβ, hR⟩ := exists_map_eq_and_eq_polarisationForm_of_fourierChar_eq R M h_weil
-  -- The Riemann form is nondegenerate, so `β`, then `M` and its right factor `m`, are invertible.
-  have hβ_inj : Function.Injective (of β).mulVec := by
-    intro y z h_mulVec
-    have h_eq : R (toRealVectors y) = R (toRealVectors z) :=
-      ext (denseRange_toRealVectors.eq (by simp [hR, h_mulVec]))
-    exact toRealVectors_injective
-      (R.ker_eq_bot.mp (h_pos.nondegenerate.congr Q.toLinearEquiv.symm).ker_eq_bot h_eq)
-  have hM : IsUnit M := by
-    rw [← hβ]
-    exact (mulVec_injective_iff_isUnit.mp hβ_inj).map (RingHom.mapMatrix _)
-  obtain ⟨m, rfl⟩ : IsUnit m := isUnit_of_mul_isUnit_right hM
-  -- `m⁻¹` is a frame for `β`, as `mᴴ (ε • 1) m = β`
-  have h_gram : m.valᴴ * (finAdeleIncl ℚ E ε • 1) * m.val = (of β).map (algebraMap E (𝔸f E)) := by
-    simp [hβ, M]
+  obtain ⟨β, m, rfl, h_gram, hR⟩ :=
+    exists_formMatrix_and_isUnit_of_fourierChar_eq h_pos Q h_weil
   replace h_ev (y : D.Index → E) :
       e.torsionPoint (frameTorsionClass m⁻¹ y) = u.expMap (Q (toRealVectors y)) := by
     simpa [frameCoords, frameTorsionClass] using h_ev y
   refine ⟨m⁻¹,
-    { formMatrix := of β, realEquiv := Q, automorphyForm := B, isFrameFor := ⟨ε,
+    { formMatrix := β, realEquiv := Q, automorphyForm := B, isFrameFor := ⟨ε,
       gram_inv_of_gram_eq h_gram⟩
       isPeriodMap := h_per, re_symm := h_theta.isAppellHumbert.re_symm
       riemannForm_eq := congr_fun₂ hR, isPosRiemann := h_pos },
@@ -222,7 +235,7 @@ lemma exists_torusModel_of_isPeriodMap
     suffices h_iff : u.expMap w = 0 ↔
         ∃ y : D.Index → E, u.expMap (Q (toRealVectors y)) = 0 ∧ Q (toRealVectors y) = w by
       simpa [mem_classLattice, ← e.injective.eq_iff, h_ev] using h_iff
-    refine ⟨fun hw ↦ ?_, fun ⟨y, hy, hyw⟩ ↦ by rwa [← hyw]⟩
+    refine ⟨fun hw ↦ ?_, fun ⟨y, _, hyw⟩ ↦ by rwa [← hyw]⟩
     obtain ⟨y, rfl⟩ := h_lat w ((u.eq_zero_iff w).mpr hw)
     exact ⟨y, hw, rfl⟩
   · ext
@@ -244,7 +257,7 @@ lemma lattice_subset_range_of_expMap_eq_torsionPoint {V : Type} [FinComplexSpace
   -- `N` is stable under `½`: half of a lattice vector maps to a `2`-torsion point
   -- `e.torsionPoint (frameTorsionClass 1 y)`
   have h_half : ∀ w ∈ N, (2⁻¹ : ℚ) • w ∈ N := by
-    rintro _ ⟨z, hz, rfl⟩
+    rintro _ ⟨z, _, rfl⟩
     obtain ⟨a, rfl⟩ : ∃ a : V, (2 : ℚ) • a = z := MulAction.surjective₀ (two_ne_zero' ℚ) z
     have h_tors : 2 • u.expMap a = 0 := by
       rwa [two_smul, ← map_add, ← two_smul ℚ a, ← u.eq_zero_iff]
@@ -458,6 +471,35 @@ private lemma sub_smul_eq_dotProduct_smul {V : Type} [FinComplexSpace V]
   simpa [hGY, ← hQ, smul_comm (w _), ← map_sum, ← smul_sum, smul_smul (ξ _),
     ← dotProduct.eq_1, ← pi_eq_sum_univ', ← sum_smul] using h_sum
 
+/-- From the signature condition `X.signature` on a Lie chart of `x.groupScheme`, extract a vector
+`Y` with `Q Y ≠ 0` that is a `G`-eigenvector with eigenvalue `c v₀`, together with a `ℂ`-linear
+form `ξ` such that `G (cmEmbedding (star D.β)) v - x.baseHom D.β • v = ξ v • Q Y`. -/
+private lemma exists_signature_vec_and_form
+    (hρ : ∀ c : 𝓞 E, x.baseHom c = Φ v₀ c.val)
+    (u : Uniformisation x.groupScheme (Fin (abelianDim E D.Index) → ℂ))
+    (d : Module.Basis (Module.Free.ChooseBasisIndex ℤ (𝓞 E)) ℝ (InfinitePlace E → ℂ))
+    (hd : ∀ i : Module.Free.ChooseBasisIndex ℤ (𝓞 E), d i = cmEmbedding (basis E i).val)
+    (G : (InfinitePlace E → ℂ) →ₗ[ℝ]
+      (Fin (abelianDim E D.Index) → ℂ) →L[ℂ] Fin (abelianDim E D.Index) → ℂ)
+    (hG : ∀ (c : 𝓞 E) (z : Fin (abelianDim E D.Index) → ℂ),
+      u.expMap (G (cmEmbedding c) z) = c • u.expMap z)
+    (Q : RealVectors E D.Index ≃L[ℝ] Fin (abelianDim E D.Index) → ℂ) :
+    ∃ (Y : RealVectors E D.Index) (ξ : (Fin (abelianDim E D.Index) → ℂ) →ₗ[ℂ] ℂ),
+      Q Y ≠ 0 ∧
+      (∀ c : InfinitePlace E → ℂ, G c (Q Y) = c v₀ • Q Y) ∧
+      ∀ v : Fin (abelianDim E D.Index) → ℂ,
+        G (cmEmbedding (star D.β)) v - x.baseHom D.β • v = ξ v • Q Y := by
+  -- a Lie chart of `x.groupScheme` in which the signature condition `h_rk` holds
+  obtain ⟨U, z_chart, m_chart, h_jac, h_rk⟩ := X.signature 0 x
+  -- the signature condition: `Q Y ≠ 0` is an eigenvector of `G` on `𝓞 E` (`hY_eigen`), and
+  -- `G (star β) w - Φ(β) • w = ξ w • Q Y` for a linear form `ξ` on `V` (`hξ`); here `β = D.β`
+  obtain ⟨Y, hY, hY_eigen, ξ, hξ⟩ := Q.surjective.exists.mp
+    ((u.hasSignature_iff hG h_jac x.isGroupBaseChange (by simp) (ρ := x.baseHom)).mp h_rk)
+  have hGY (c : InfinitePlace E → ℂ) : G c (Q Y) = c v₀ • Q Y := by
+    rw [← d.sum_repr c]
+    simp [sum_smul, mul_smul, hd, hY_eigen, hρ]
+  exact ⟨Y, ξ, hY, hGY, fun v ↦ by simpa using hξ v⟩
+
 /-- Using the signature condition `X.signature` on a Lie chart of `x.groupScheme`, any
 `G`-equivariant real-linear equivalence `Q : (E ⊗ ℝ)ⁿ ≃L[ℝ] ℂ^d` is a period map for some complex
 reflection matrix `ℓ`. -/
@@ -474,19 +516,11 @@ private lemma exists_isPeriodMap_and_isReflection
     (hQ : ∀ (c : InfinitePlace E → ℂ) (w : RealVectors E D.Index), Q (c • w) = G c (Q w)) :
     ∃ ℓ : Matrix D.Index D.Index ℂ, IsPeriodMap ℓ Q ∧ IsReflection ℓ := by
   have hβ : (Φ v₀ D.β.val).im ≠ 0 := by simpa [conj_eq_iff_im] using D.emb_star_beta_ne
-  -- a Lie chart of `x.groupScheme` in which the signature condition `h_rk` holds
-  obtain ⟨U, z_chart, m_chart, h_jac, h_rk⟩ := X.signature 0 x
-  -- the signature condition: `Q Y ≠ 0` is an eigenvector of `G` on `𝓞 E` (`hY_eigen`), and
-  -- `G (star β) w - Φ(β) • w = ξ w • Q Y` for a linear form `ξ` on `V` (`hξ`); here `β = D.β`
-  obtain ⟨Y, hY, hY_eigen, ξ, hξ⟩ := Q.surjective.exists.mp
-    ((u.hasSignature_iff hG h_jac x.isGroupBaseChange (by simp) (ρ := x.baseHom)).mp h_rk)
-  have hGY (c : InfinitePlace E → ℂ) : G c (Q Y) = c v₀ • Q Y := by
-    rw [← d.sum_repr c]
-    simp [sum_smul, mul_smul, hd, hY_eigen, hρ]
+  obtain ⟨Y, ξ, hY, hGY, hξ⟩ := exists_signature_vec_and_form hρ u d hd G hG Q
   let η (j : D.Index) : ℂ := ξ (Q (Pi.single j 1))
   have h_rank (w : RealVectors E D.Index) :
       G (cmEmbedding (star D.β)) (Q w) - x.baseHom D.β • Q w = (η ⬝ᵥ (w · v₀)) • Q Y :=
-    sub_smul_eq_dotProduct_smul G Q hQ Y hGY ξ (fun v ↦ by simpa using hξ v) w
+    sub_smul_eq_dotProduct_smul G Q hQ Y hGY ξ hξ w
   -- the reflection fixes the line of `Y · v₀`; its linear form is a multiple of `η`
   let η' : D.Index → ℂ := (Complex.I / (Φ v₀ D.β.val).im : ℂ) • η
   have h_two : η' ⬝ᵥ (Y · v₀) = 2 := by
@@ -517,8 +551,8 @@ lemma exists_torusModel
   -- an integral basis of `E` is a real basis of `E ⊗ ℝ`
   obtain ⟨d, hd⟩ :
       ∃ d : Module.Basis (Module.Free.ChooseBasisIndex ℤ (𝓞 E)) ℝ (InfinitePlace E → ℂ),
-        ∀ i : Module.Free.ChooseBasisIndex ℤ (𝓞 E), d i = cmEmbedding (basis E i).val :=
-    exists_mixedEquiv.imp' (mixedEmbedding.latticeBasis E).map (by aesop)
+        ∀ i, d i = cmEmbedding (basis E i).val :=
+    exists_basis_Φ
   obtain ⟨G, hG⟩ := exists_expMap_apply_cmEmbedding_eq_smul u d hd
   obtain ⟨Q, hQ, hP, h_lat⟩ := exists_realEquiv_of_cmAction e u d hd G hG
   have h_smul (c : 𝓞 E) (w : RealVectors E D.Index) :

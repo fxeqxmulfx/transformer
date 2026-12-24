@@ -5,7 +5,6 @@ import Mathlib.Algebra.Order.Star.Int
 public import Lib.DiscreteSeries.Rigidity.RepresentationsAndCasimirs
 public import Lib.GLn.SchurModule.Basic
 public import Lib.Weil.Fock.Basic
-import Lib.Cohomology.Etale.Basic
 
 /-!
 # Fock space oscillator actions, joint harmonics and Fischer decomposition
@@ -64,7 +63,7 @@ section OscillatorDefs
 
 open Matrix Fintype Fock MvPolynomial Finset GlModule
 
-variable {R C ι : Type} [Fintype C] [DecidableEq C] [Fintype ι]
+variable {R C ι : Type}
 
 private theorem oscRaise_eq (η : R → ℤˣ) (a : R) :
     TauCeti.oscRaise ℂ (fun i ↦ η i = 1) a = raiseOp η a := by
@@ -90,11 +89,9 @@ theorem Fock.lowerOp_comm (η : R → ℤˣ) (a b : R) (P : MvPolynomial R ℂ) 
   simpa only [oscLower_eq, mul_apply_eq_comp] using
     DFunLike.congr_fun (TauCeti.commute_oscLower (K := ℂ) (p := fun i ↦ η i = 1) a b).eq P
 
-variable [DecidableEq R]
-
 /-- The commutator of the lowering operator `lowerOp η a` (`∂ a` or `X a`, by the sign `η a`) with
 the raising operator `raiseOp η b` (`X b` or `-∂ b`) is the identity if `a = b`, and zero if not. -/
-theorem Fock.lowerOp_raiseOp (η : R → ℤˣ) (a b : R) (P : MvPolynomial R ℂ) :
+theorem Fock.lowerOp_raiseOp [DecidableEq R] (η : R → ℤˣ) (a b : R) (P : MvPolynomial R ℂ) :
     lowerOp η a (raiseOp η b P) = raiseOp η b (lowerOp η a P) + if a = b then P else 0 := by
   simpa only [oscRaise_eq, oscLower_eq, mul_apply_eq_comp, LinearMap.add_apply,
     DFunLike.ite_apply, one_apply_eq_self, LinearMap.zero_apply] using DFunLike.congr_fun
@@ -103,7 +100,7 @@ theorem Fock.lowerOp_raiseOp (η : R → ℤˣ) (a b : R) (P : MvPolynomial R �
 /-- The canonical commutation relations of the Fock model for the signs `η`: raising operators
 commute, lowering operators commute, and the commutator of `lowerOp η a` with `raiseOp η b` is
 `δ_ab`. -/
-theorem Fock.canonical_commutation (η : R → ℤˣ) (a b : R) (P : MvPolynomial R ℂ) :
+theorem Fock.canonical_commutation [DecidableEq R] (η : R → ℤˣ) (a b : R) (P : MvPolynomial R ℂ) :
     raiseOp η a (raiseOp η b P) = raiseOp η b (raiseOp η a P) ∧
       lowerOp η a (lowerOp η b P) = lowerOp η b (lowerOp η a P) ∧
       lowerOp η a (raiseOp η b P) = raiseOp η b (lowerOp η a P) + if a = b then P else 0 :=
@@ -134,12 +131,11 @@ abbrev FockDualPair.std [Fintype R]
   columnShift := γ' + Fintype.card R
   varEquiv := Equiv.refl (R × C)
 
-variable [Fintype R]
-
-variable {ε : R → ℤˣ} {ε' : C → ℤˣ} (T : FockDualPair ε ε' ι) (l : HCParam ε) (l' : HCParam ε')
-  (Φ : MvPolynomial ι ℂ)
+variable {ε : R → ℤˣ} {ε' : C → ℤˣ}
 
 namespace FockDualPair
+
+variable (T : FockDualPair ε ε' ι)
 
 /-- The data with rows and columns exchanged: the sign `-σ`, the integers `γ'` and `γ` in this
 order, and the variable of `(c, r)` named as that of `(r, c)`. -/
@@ -149,7 +145,7 @@ abbrev swap : FockDualPair ε' ε ι where
   columnShift := T.rowShift
   varEquiv := (Equiv.prodComm C R).trans T.varEquiv
 
-omit [Fintype R] [DecidableEq R] [Fintype C] [DecidableEq C] [Fintype ι] in
+/-- Swapping rows and columns twice recovers the original dual pair. -/
 theorem swap_swap : T.swap.swap = T := by
   simp only [swap, neg_neg]
   rfl
@@ -161,6 +157,21 @@ abbrev varSign : R × C → ℤˣ := pairSign T.globalSign ε ε'
 `σ * ε r * ε' c`. -/
 @[simp]
 abbrev indexSign : ι → ℤˣ := T.varSign ∘ T.varEquiv.symm
+
+/-- Swapping rows and columns negates the variable sign at every index because `globalSign`
+flips sign. -/
+theorem swap_indexSign : T.swap.indexSign = -T.indexSign := by
+  ext i
+  simp [pairSign, mul_right_comm T.globalSign]
+
+end FockDualPair
+
+section
+
+variable [Fintype C] [DecidableEq C] [DecidableEq R] [Fintype R] (T : FockDualPair ε ε' ι)
+  (l : HCParam ε) (l' : HCParam ε') (Φ : MvPolynomial ι ℂ)
+
+namespace FockDualPair
 
 /-! ### Vacuum weight, the row action, Laplacians and polarisation -/
 
@@ -177,10 +188,6 @@ abbrev relWeight (r : R) : ℤ := l.lowestKType r - T.vacuumWeight (ε r)
 `λ r - γ + card C / 2`. -/
 @[simp]
 abbrev centeredParam (r : R) : ℤ := l r - 2 * T.rowShift + Fintype.card C
-
-section
-
-omit [Fintype ι]
 
 /-- The operators `glOp η i j = raiseOp η i * lowerOp η j` satisfy the commutation rule
 `[E i j, E k m] = δ_jk E i m - δ_im E k j` of the matrix units. Here `raiseOp η i` and `lowerOp η i`
@@ -210,7 +217,7 @@ def oscRowsUnit (a b : R) : Module.End ℂ (MvPolynomial ι ℂ) :=
       ∑ c : C, glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c)) +
     if a = b then ↑T.rowShift else 0
 
-omit [Fintype R] in
+omit [DecidableEq C] [Fintype R] in
 /-- The sums over the columns `x` of the operators `glOp` between the variables `(a, x)` and
 `(b, x)` satisfy the commutation rule of the matrix units `E a b` of `gl R`. Here `T.varEquiv` names
 the variables, `T.indexSign` gives their signs, and `glOp η i j` raises in `i` after lowering in
@@ -228,19 +235,17 @@ theorem sum_glOp_commutator (a b c d : R) :
   -- Only the pairs of equal columns contribute.
   simp [ite_and]
 
-end
-
 /-- For a sign `σ`, the factor that is `1` if `s = t` and `σ` if not is multiplicative along three
 signs `s`, `t`, `u`. -/
-theorem _root_.New.ite_units_eq_mul_ite_units_eq (σ s t u : ℤˣ) :
-    (if s = t then 1 else σ : ℂ) * (if t = u then 1 else σ : ℂ) =
-      (if s = u then 1 else σ : ℂ) := by
+theorem _root_.New.ite_units_eq_mul_ite_units_eq {A : Type*} [Ring A] (σ s t u : ℤˣ) :
+    (if s = t then 1 else σ : A) * (if t = u then 1 else σ : A) =
+      (if s = u then 1 else σ : A) := by
   -- There are only two signs, so this is a check of cases.
   rcases Int.units_eq_one_or σ with rfl | rfl <;> rcases Int.units_eq_one_or s with rfl | rfl <;>
     rcases Int.units_eq_one_or t with rfl | rfl <;> rcases Int.units_eq_one_or u with rfl | rfl <;>
     simp
 
-omit [Fintype R] [Fintype ι] in
+omit [DecidableEq C] [Fintype R] in
 /-- The operators `oscRowsUnit a b`, by which the matrix units of `gl R` act on the rows, satisfy
 the commutation rule `[E a b, E c d] = δ_bc E a d - δ_ad E c b`. -/
 theorem oscRowsUnit_commutator (a b c d : R) :
@@ -274,10 +279,17 @@ theorem _root_.New.single_mul_single_sub_single_mul_single (a b c d : R) (x y : 
   by_cases hbc : b = c <;> by_cases had : a = d <;>
     simp [hbc, had, Ne.symm, mul_comm y x]
 
+end FockDualPair
+
+end
+
+namespace FockDualPair
+
 /-- The oscillator action of `gl R` on the rows of the variables `varEquiv (r, c)`: the linear
 map that sends the matrix unit `E a b` to `oscRowsUnit a b`. For `σ = -1` its noncompact part
 changes sign. -/
-def oscRows : GlModule R (MvPolynomial ι ℂ) where
+def oscRows [Fintype C] [DecidableEq C] [DecidableEq R] [Fintype R] (T : FockDualPair ε ε' ι) :
+    GlModule R (MvPolynomial ι ℂ) where
   ρ := liftLinear ℂ fun a b : R ↦ LinearMap.id.smulRight (T.oscRowsUnit a b)
   map_bracket X Y := by
     -- Both sides are additive in `X` and in `Y`, so it suffices to treat multiples of matrix units.
@@ -300,10 +312,11 @@ def oscRows : GlModule R (MvPolynomial ι ℂ) where
           apply_ite (liftLinear ℂ _)]
         simpa using h_commutator.symm
 
-section
+variable [Fintype C] [DecidableEq C] [DecidableEq R] [Fintype R] (T : FockDualPair ε ε' ι)
+  (l : HCParam ε) (l' : HCParam ε') (Φ : MvPolynomial ι ℂ)
 
-omit [Fintype ι]
-
+/-- Under the row oscillator action `T.oscRows`, the matrix unit `E a b` acts as
+`T.oscRowsUnit a b`. -/
 theorem oscRows_E (a b : R) : T.oscRows.E a b = T.oscRowsUnit a b := by
   simp [oscRows, E]
 
@@ -312,6 +325,41 @@ theorem oscRows_E (a b : R) : T.oscRows.E a b = T.oscRowsUnit a b := by
 matrix unit `E a b` of `New.FockDualPair.oscRows` that lowers the degree. -/
 def fockLaplacian (a b : R) : Module.End ℂ (MvPolynomial ι ℂ) :=
   ∑ c : C with T.varSign (a, c) = -1, glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c))
+
+omit [Fintype R] [DecidableEq R] [DecidableEq C] in
+/-- For rows `a` and `b` of opposite signs, the Laplacian is the negative sum of their mixed
+partial derivatives over the columns where `(a, c)` has negative sign. -/
+theorem fockLaplacian_apply_eq_neg_sum_pderiv {a b : R} (hab : ε a ≠ ε b)
+    (P : MvPolynomial ι ℂ) :
+    T.fockLaplacian a b P = -∑ c with T.varSign (a, c) = -1,
+      pderiv (T.varEquiv (a, c)) (pderiv (T.varEquiv (b, c)) P) := by
+  rw [fockLaplacian, LinearMap.sum_apply, ← sum_neg_distrib]
+  refine sum_congr rfl fun c hc ↦ ?_
+  have ha : T.varSign (a, c) = -1 := (mem_filter.1 hc).2
+  have hb : T.varSign (b, c) = 1 := by
+    simpa [pairSign, Int.units_ne_iff_eq_neg.1 hab] using ha
+  simp [glOp, raiseOp, lowerOp, ha, hb]
+
+omit [DecidableEq C] [Fintype R] in
+/-- For rows `x` and `z` of the same sign, the matrix unit `E x z` of the row action and the
+Laplacian `fockLaplacian a b` satisfy the commutation rule of the matrix units:
+`[E x z, fockLaplacian a b] = δ_za fockLaplacian x b - δ_bx fockLaplacian a z`. -/
+theorem oscRowsUnit_fockLaplacian_commutator {x z : R} (h : ε x = ε z) (a b : R) :
+    T.oscRowsUnit x z * T.fockLaplacian a b - T.fockLaplacian a b * T.oscRowsUnit x z =
+      (if z = a then T.fockLaplacian x b else 0) - if b = x then T.fockLaplacian a z else 0 := by
+  classical
+  -- The scalar part of `E x z` is central.
+  have h_central :
+      T.oscRowsUnit x z * T.fockLaplacian a b - T.fockLaplacian a b * T.oscRowsUnit x z =
+        (∑ c, glOp T.indexSign (T.varEquiv (x, c)) (T.varEquiv (z, c))) * T.fockLaplacian a b -
+          T.fockLaplacian a b * ∑ c, glOp T.indexSign (T.varEquiv (x, c)) (T.varEquiv (z, c)) := by
+    by_cases hxz : x = z <;> simp [oscRowsUnit, h, hxz, add_mul, mul_add, Int.cast_comm]
+  -- The terms satisfy the rule of the matrix units, and only pairs of equal columns contribute.
+  -- For `z = a` the variables `(x, c)` and `(a, c)` have the same sign.
+  rw [h_central, fockLaplacian, Finset.sum_mul_sum, Finset.sum_mul_sum, Finset.sum_comm]
+  simp only [← sum_sub_distrib, glOp_commutator]
+  obtain rfl | _ := eq_or_ne z a <;>
+    simp [ite_and, pairSign, fockLaplacian, eq_comm (a := x), *]
 
 /-- The polarisation `∑ c, X_{a c} * ∂Φ/∂X_{b c}` of the polynomial `Φ`, summed over the columns `c`
 where the variable `(b, c)` has sign `s`. -/
@@ -365,11 +413,6 @@ structure IsJointHighest (ν : R → ℤ) (ν' : C → ℤ) : Prop where
   /-- No monomial of `Φ` contains two variables of one row from columns of opposite signs. -/
   isTermwiseHarmonic_swap : T.swap.IsTermwiseHarmonic Φ
 
-omit [Fintype R] [DecidableEq R] [Fintype C] [DecidableEq C] in
-theorem swap_indexSign : T.swap.indexSign = -T.indexSign := by
-  ext i
-  simp [pairSign, mul_right_comm T.globalSign]
-
 /-- For a dual pair `T` in Fock space, with sign `σ`, integers `γ` and `γ'`, and variables
 `varEquiv (r, c)` indexed by rows `r : R` and columns `c : C`, the matrix unit `E a b` of `gl C`
 acts on the columns by `s • (-∑ r, lowerOp η (varEquiv (r, a)) * raiseOp η (varEquiv (r, b))) + γ'
@@ -397,9 +440,10 @@ theorem swap_oscRows_E (a b : C) :
   rw [oscRows_E, oscRowsUnit, h_sum]
   by_cases hab : ε' a = ε' b <;> simp [hab]
 
-end
-
 end FockDualPair
+
+variable [Fintype C] [DecidableEq C] [DecidableEq R] [Fintype R] (T : FockDualPair ε ε' ι)
+  (l : HCParam ε) (l' : HCParam ε') (Φ : MvPolynomial ι ℂ)
 
 export FockDualPair (vacuumWeight oscRowsUnit oscRows oscRows_E fockLaplacian polarization
   IsMatchedPair IsTermwiseHarmonic swap_oscRows_E)
@@ -457,7 +501,7 @@ variable {R C : Type} {ι : Type _} [Fintype R] [Fintype C]
 data with rows and columns exchanged and the sign `σ` negated. -/
 theorem FockDualPair.IsMatchedPair.swap {l' : HCParam ε'} {l : HCParam ε} {r : R} {c : C}
     (hrc : T.IsMatchedPair l l' r c) : T.swap.IsMatchedPair l' l c r := by
-  obtain ⟨h_param, h_large⟩ := hrc
+  obtain ⟨h_param, _⟩ := hrc
   -- Both the sign of the variable and the centred parameter change sign.
   have h_sign : (T.swap.varSign (c, r) : ℤ) = -T.varSign (r, c) := by
     simp [pairSign, mul_right_comm]
@@ -514,7 +558,7 @@ theorem oscRows_E_eq_polarization_sub {a b : R} {P : MvPolynomial ι ℂ} (hab :
   have h_term (c : C) : glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c)) P =
       if T.varSign (b, c) = 1 then X (T.varEquiv (a, c)) * pderiv (T.varEquiv (b, c)) P
       else -(X (T.varEquiv (b, c)) * pderiv (T.varEquiv (a, c)) P) - if a = b then P else 0 := by
-    split_ifs with h h_eq <;>
+    split_ifs <;>
       simp [glOp, raiseOp, lowerOp, *]; ring
   simp [oscRows_E, oscRowsUnit, hab, h_term, h_sign, sum_ite, polarization, vacuumWeight,
     pairSign, units_ne_iff_eq_neg, sum_sub_distrib, DFunLike.ite_apply]
@@ -525,7 +569,7 @@ makes them a normed group. -/
 scoped instance : NormedAddCommGroup (MvPolynomial ι ℂ) :=
   Core.toNormedAddCommGroup
     (cd :=
-      ⟨⟨⟨(fockPairing ℂ <| map (starRingEnd ℂ) ·)⟩,
+      ⟨⟨⟨(fockPairing ℂ <| MvPolynomial.map (starRingEnd ℂ) ·)⟩,
           -- conjugate symmetry
           by simp [map_fockPairing, fockPairing_comm, map_leftInverse conj_conj _],
           -- `0 ≤ re ⟪P, P⟫`
@@ -597,6 +641,44 @@ theorem eq_zero_of_mem_perpInDegree {N : Submodule ℂ (MvPolynomial ι ℂ)} {j
     {P : MvPolynomial ι ℂ} (hP : P ∈ perpInDegree j N) (hN : P ∈ N) : P = 0 := by
   exact inner_self_eq_zero.1 (hP.1 P ⟨hP.2, hN⟩)
 
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+/-- For rows `a` and `b` of opposite sign (`ε a ≠ ε b`), the pair `(b, c)` has opposite variable
+sign to `(a, c)` for every column `c`. -/
+private lemma varSign_eq_neg_of_sign_ne {a b : R} (hab : ε a ≠ ε b) (c : C) :
+    T.varSign (b, c) = -T.varSign (a, c) := by
+  simp [pairSign, units_ne_iff_eq_neg.1 hab.symm]
+
+omit [Fintype R] [DecidableEq R] [DecidableEq C] in
+/-- For rows `a` and `b` of opposite sign (`ε a ≠ ε b`), `T.fockLaplacian a b` lowers polynomial
+degree by `2`: if `P ∈ polyDegreeLE j`, then `T.fockLaplacian a b P ∈ polyDegreeLE (j - 2)`. -/
+private lemma fockLaplacian_mem_polyDegreeLE {a b : R} {j : ℤ} {P : MvPolynomial ι ℂ}
+    (hP : P ∈ polyDegreeLE j) (hab : ε a ≠ ε b) :
+    T.fockLaplacian a b P ∈ polyDegreeLE (j - 2) := by
+  rw [fockLaplacian, LinearMap.sum_apply]
+  refine sum_mem fun c hc ↦ glOp_mem_polyDegreeLE hP ?_
+  have := varSign_eq_neg_of_sign_ne (T := T) hab c
+  grind [Units.val_neg, Units.val_one]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+/-- For rows `a` and `b` of opposite sign (`ε a ≠ ε b`) and a column `c` with
+`T.varSign (a, c) = -1`, `glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c))` is the negative
+adjoint of `glOp T.indexSign (T.varEquiv (b, c)) (T.varEquiv (a, c))`. -/
+private lemma inner_glOp_eq_neg_inner_glOp_swap {a b : R} {c : C} (hab : ε a ≠ ε b)
+    (hc : T.varSign (a, c) = -1) (P Q : MvPolynomial ι ℂ) :
+    ⟪Q, glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c)) P⟫_ℂ =
+      -⟪glOp T.indexSign (T.varEquiv (b, c)) (T.varEquiv (a, c)) Q, P⟫_ℂ := by
+  -- Here the two operators are `-∂ ∂` and `X * X`, and `X` is adjoint to `∂`.
+  simp [glOp, varSign_eq_neg_of_sign_ne (T := T) hab c, hc, raiseOp, lowerOp]
+
+/-- For rows `a` and `b` of opposite sign (`ε a ≠ ε b`), if `T.oscRows.E b a Q ∈ G`, then
+`∑ c : C, glOp T.indexSign (T.varEquiv (b, c)) (T.varEquiv (a, c)) Q ∈ G`. -/
+private lemma sum_glOp_mem_of_oscRows_E_mem {a b : R} {G : Submodule ℂ (MvPolynomial ι ℂ)}
+    {Q : MvPolynomial ι ℂ} (hab : ε a ≠ ε b) (hQ : T.oscRows.E b a Q ∈ G) :
+    ∑ c : C, glOp T.indexSign (T.varEquiv (b, c)) (T.varEquiv (a, c)) Q ∈ G := by
+  rw [← smul_mem_iff G (s := (T.globalSign : ℂ)) (by simp)]
+  simpa [oscRows_E, oscRowsUnit, Ne.symm hab, ne_of_apply_ne ε hab.symm,
+    -FockDualPair.indexSign] using hQ
+
 /-- The inductive step in Fischer's argument. Let `G` contain all polynomials of degree
 less than `j`, let `P` have degree at most `j` and be orthogonal to the part of `G` of degree at
 most `j`, and let `ε a ≠ ε b`. Let `Q = fockLaplacian a b P`, the sum of the `-∂_ac ∂_bc P` over
@@ -614,27 +696,21 @@ theorem fockLaplacian_eq_zero {a : R} {G : Submodule ℂ (MvPolynomial ι ℂ)} 
       Q = ∑ c with T.varSign (a, c) = -1,
         glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c)) P :=
     hQ.trans (LinearMap.sum_apply ..)
-  have h_sign (c : C) : T.varSign (b, c) = -T.varSign (a, c) := by
-    simp [pairSign, (units_ne_iff_eq_neg.1 hab.symm)]
-  have hQ_deg : Q ∈ polyDegreeLE (j - 2) := by
-    rw [hQ_sum]
-    exact sum_mem fun c hc ↦ glOp_mem_polyDegreeLE hP_deg (by grind [Units.val_neg, Units.val_one])
+  have hQ_deg : Q ∈ polyDegreeLE (j - 2) :=
+    hQ ▸ fockLaplacian_mem_polyDegreeLE (T := T) hP_deg hab
   have hA_deg (c : C) : A c ∈ polyDegreeLE j :=
     glOp_mem_polyDegreeLE hQ_deg (by grind [units_natAbs])
   -- The sum lies in `G`, since `Q ∈ G` by its degree and `E b a Q = σ • ∑ c, A c`.
-  have hA_sum : ∑ c, A c ∈ G := by
-    rw [← smul_mem_iff G (s := (T.globalSign : ℂ)) (by simp)]
-    simpa [A, oscRows_E, oscRowsUnit, Ne.symm hab, ne_of_apply_ne ε hab.symm,
-      -FockDualPair.indexSign]
-      using hG (ih (j - 2) (by lia) hQ_deg)
+  have hA_sum : ∑ c, A c ∈ G :=
+    sum_glOp_mem_of_oscRows_E_mem (T := T) hab (hG (ih (j - 2) (by lia) hQ_deg))
   have h_term (c : C) :
       (if T.varSign (a, c) = -1 then ⟪Q, glOp T.indexSign (T.varEquiv (a, c)) (T.varEquiv (b, c))
         P⟫_ℂ
         else 0) = -⟪A c, P⟫_ℂ := by
     split_ifs with hc
-    · -- Here the two operators are `-∂ ∂` and `X * X`, and `X` is adjoint to `∂`.
-      simp [A, glOp, h_sign, hc, raiseOp, lowerOp]
+    · exact inner_glOp_eq_neg_inner_glOp_swap (T := T) hab hc P Q
     · -- Here `A c` is `-∂ ∂ Q`, of degree at most `j - 4`, so it lies in `G`.
+      have h_sign := varSign_eq_neg_of_sign_ne (T := T) hab c
       have hA_low : A c ∈ polyDegreeLE (j - 4) := glOp_mem_polyDegreeLE hQ_deg
         (by grind [Units.val_neg, Units.val_one, units_eq_one_or (T.varSign (a, c))])
       rw [hP_perp _ ⟨hA_deg c, ih _ (by lia) hA_low⟩, neg_zero]
@@ -658,16 +734,17 @@ theorem isLaplaceHarmonic_of_isKHighest {ν : R → ℤ} {l : HCParam ε} {P : M
       T.fockLaplacian a b P = 0) :
     T.IsLaplaceHarmonic P := by
   classical
-  -- The compact `E x z` act on the family `T.fockLaplacian a b` as on matrix units, by the
-  -- canonical commutation relations.
+  -- The compact `E x z` act on the family `T.fockLaplacian a b` as on matrix units
+  -- (`oscRowsUnit_fockLaplacian_commutator`).
   have h_comm (x z a b : R) (h : ε x = ε z) :
       T.oscRows.E x z (T.fockLaplacian a b P) = T.fockLaplacian a b (T.oscRows.E x z P) +
         (if z = a then T.fockLaplacian x b P else 0) -
           if b = x then T.fockLaplacian a z P else 0 := by
-    simp +contextual [oscRows_E, oscRowsUnit, fockLaplacian, pairSign, h, glOp, raiseOp_comm,
-      lowerOp_comm, lowerOp_raiseOp, -zsmul_eq_mul, apply_ite (raiseOp ..),
-      apply_ite (lowerOp ..), sum_comm (t := univ), ite_and, sum_add_distrib, DFunLike.ite_apply]
-    abel
+    have h_op := LinearMap.congr_fun (T.oscRowsUnit_fockLaplacian_commutator h a b) P
+    simp only [LinearMap.sub_apply, mul_apply_eq_comp, DFunLike.ite_apply,
+      LinearMap.zero_apply] at h_op
+    rw [oscRows_E]
+    linear_combination h_op
   -- Induction on `l b - l a`.
   suffices h_all : ∀ p : R × R, ε p.1 ≠ ε p.2 → T.fockLaplacian p.1 p.2 P = 0 from
     fun a b ↦ h_all (a, b)
@@ -682,7 +759,7 @@ theorem isLaplaceHarmonic_of_isKHighest {ν : R → ℤ} {l : HCParam ε} {P : M
   refine h_zero a b hab ⟨fun x ↦ ?_, fun x z hxz h_lt ↦ ?_⟩
   · rw [h_comm x x a b rfl, h_weight]
     simp only [map_smul, Pi.add_apply, Pi.sub_apply, single_apply, eq_comm (a := b)]
-    split_ifs <;> simp_all [add_smul, sub_smul]
+    split_ifs <;> subst_vars <;> simp [add_smul, sub_smul] at hab ⊢
   · rw [h_comm x z a b hxz, h_raise x z hxz h_lt, map_zero, zero_add]
     split_ifs <;> grind
 
@@ -701,8 +778,10 @@ theorem mapsTo_perpInDegree {a : R} {N G : Submodule ℂ (MvPolynomial ι ℂ)} 
       -FockDualPair.indexSign]
     grind [smul_mem, add_mem]
   have h_adj (y z : MvPolynomial ι ℂ) : ⟪z, T.oscRows.E a b y⟫_ℂ = ⟪T.oscRows.E b a z, y⟫_ℂ := by
-    obtain rfl | h_ne := eq_or_ne a b <;>
-      simp [oscRows_E_eq_polarization_sub, polarization, *, Ne.symm, mul_comm, pairSign]
+    obtain rfl | _ := eq_or_ne a b <;>
+      simp [oscRows_E_eq_polarization_sub, polarization, *, Ne.symm, mul_comm, pairSign,
+        inner_sub_left, inner_sub_right, inner_add_left, inner_add_right, inner_sum, sum_inner,
+        inner_smul_left, inner_smul_right]
   intro y ⟨hy_perp, hy_deg⟩
   refine ⟨fun z ⟨hz_deg, hz_mem⟩ ↦ ?_, h_deg hab hy_deg⟩
   rw [h_adj, hy_perp _ ⟨h_deg hab.symm hz_deg, hN hz_mem⟩]

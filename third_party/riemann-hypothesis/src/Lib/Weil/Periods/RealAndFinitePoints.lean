@@ -1,7 +1,6 @@
 module
 
-public import TauCeti.Topology.Algebra.Group.Units
-public import TauCeti.Topology.Instances.Matrix
+import TauCeti.MeasureTheory.Group.Measure
 public import Lib.Weil.Periods.Equivariant
 import Lib.Weil.Periods.BesselIntegral
 
@@ -26,32 +25,6 @@ Notions used in the statements:
 open MeasureTheory Measure
 
 noncomputable section
-
-/-- If the product `μ × η` of two nonzero σ-finite measures on groups `A` and `B` is right
-invariant, then both factors are right invariant. -/
-lemma New.isMulRightInvariant_of_prod {A B : Type*} [Group A] [MeasurableSpace A] [MeasurableMul A]
-    [Group B] [MeasurableSpace B] [MeasurableMul B] {μ : Measure A} {η : Measure B}
-    [SigmaFinite μ] [SigmaFinite η] [NeZero μ] [NeZero η]
-    (h_prod : (μ.prod η).IsMulRightInvariant) :
-    μ.IsMulRightInvariant ∧ η.IsMulRightInvariant := by
-  have h_map (a : A) (b : B) :
-      (μ.map (· * a)).prod (η.map (· * b)) = μ.prod η :=
-    (map_prod_map μ η (measurable_mul_const a) (measurable_mul_const b)).trans
-      (h_prod.map_mul_right_eq_self (a, b))
-  -- Test rectangles whose other factor has finite positive measure, and cancel that factor.
-  obtain ⟨U, -, -, hU_pos, hU_fin⟩ := μ.exists_subset_measure_lt_top MeasurableSet.univ
-    (measure_univ_pos.2 (NeZero.ne μ))
-  obtain ⟨V, -, -, hV_pos, hV_fin⟩ := η.exists_subset_measure_lt_top MeasurableSet.univ
-    (measure_univ_pos.2 (NeZero.ne η))
-  constructor
-  · refine ⟨fun a ↦ Measure.ext fun S _ ↦ ?_⟩
-    refine (ENNReal.mul_left_inj hV_pos.ne' hV_fin.ne).1 ?_
-    simpa only [mul_one, map_id', prod_prod] using
-      congrArg (fun ρ : Measure (A × B) ↦ ρ (S ×ˢ V)) (h_map a 1)
-  · refine ⟨fun b ↦ Measure.ext fun T _ ↦ ?_⟩
-    refine (ENNReal.mul_right_inj hU_pos.ne' hU_fin.ne).1 ?_
-    simpa only [mul_one, map_id', prod_prod] using
-      congrArg (fun ρ : Measure (A × B) ↦ ρ (U ×ˢ T)) (h_map 1 b)
 
 namespace New.Grading
 
@@ -104,20 +77,81 @@ lemma exists_measurePreserving_besselProdEquiv :
   ⟨haarScalarFactor ν haar, haarScalarFactor_pos_of_isHaarMeasure ν haar,
     Y.besselProdEquiv.continuous.measurable, isMulLeftInvariant_eq_smul ν haar⟩
 
-/-- The group `R(F_∞)` of real points of the Bessel subgroup `R` is unimodular: its left Haar
-measure is right invariant. -/
-theorem isMulRightInvariant_haar_besselReal [Fintype X] :
-    (haar : Measure Y.besselReal).IsMulRightInvariant := by
+/-- The product Haar measure on `Y.besselReal × Y.besselFin` is right invariant, by pulling back
+the right-invariant Haar measure on `Y.besselGroup` along `Y.besselProdEquiv`. -/
+private lemma isMulRightInvariant_haar_prod_bessel [Fintype X] :
+    (haar.prod haar : Measure (Y.besselReal × Y.besselFin)).IsMulRightInvariant := by
   -- `R(𝔸)` is unimodular and `Y.besselProdEquiv` identifies `haar.prod haar` with `c • haar`.
   obtain ⟨c, -, h_mp⟩ := Y.exists_measurePreserving_besselProdEquiv
   -- Pulling `c • haar` back along the isomorphism gives the product measure.
   have h_emb : MeasurableEmbedding Y.besselProdEquiv :=
     Y.besselProdEquiv.toHomeomorph.measurableEmbedding
-  have h_prod : (haar.prod haar : Measure (Y.besselReal × Y.besselFin)).IsMulRightInvariant := by
-    rw [← h_emb.comap_map (haar.prod haar), h_mp.map_eq]
-    exact IsMulRightInvariant.comap (c • haar)
-      (f := Y.besselProdEquiv.toMulEquiv.toMonoidHom) h_emb
-  exact (isMulRightInvariant_of_prod h_prod).1
+  rw [← h_emb.comap_map (haar.prod haar), h_mp.map_eq]
+  exact IsMulRightInvariant.comap (c • haar)
+    (f := Y.besselProdEquiv.toMulEquiv.toMonoidHom) h_emb
+
+/-- The group `R(F_∞)` of real points of the Bessel subgroup `R` is unimodular: its left Haar
+measure is right invariant. -/
+theorem isMulRightInvariant_haar_besselReal [Fintype X] :
+    (haar : Measure Y.besselReal).IsMulRightInvariant := by
+  have h_prod : (haar.prod haar : Measure (Y.besselReal × Y.besselFin)).IsMulRightInvariant :=
+    isMulRightInvariant_haar_prod_bessel Y
+  have h_set {α : Type} [MeasurableSpace α] (μ : Measure α) [SigmaFinite μ] [NeZero μ] :
+      ∃ U, μ U ≠ 0 ∧ μ U ≠ ⊤ := by
+    obtain ⟨U, -, -, hU, hU'⟩ := μ.exists_subset_measure_lt_top MeasurableSet.univ
+      (measure_univ_pos.2 (NeZero.ne _))
+    exact ⟨U, hU.ne', hU'.ne⟩
+  exact ((isMulRightInvariant_prod_iff (by fun_prop) (by fun_prop) (h_set _) (h_set _)).mp h_prod).1
+
+/-- Given `c > 0` such that `Y.besselProdEquiv` sends `haar × haar` to `c • haar` and an open
+subset `J ⊆ Y.besselFin`, if `f (τ * Y.besselProdEquiv p) = a p.1 * J.indicator 1 p.2` for all `p`,
+then `∫ r, f r ∂haar = (c⁻¹ * haar.real J) * ∫ s, a s ∂haar`. -/
+private lemma integral_eq_of_besselProdEquiv {c : NNReal} (hc_pos : 0 < c)
+    (h_mp : MeasurePreserving Y.besselProdEquiv (haar.prod haar) (c • haar))
+    {J : Set Y.besselFin} (hJ_open : IsOpen J) (τ : Y.besselGroup)
+    {f : Y.besselGroup → ℂ} {a : Y.besselReal → ℂ}
+    (h_prod : ∀ p : Y.besselReal × Y.besselFin,
+      f (τ * Y.besselProdEquiv p) = a p.1 * J.indicator 1 p.2) :
+    ∫ r : Y.besselGroup, f r ∂haar =
+      ((c⁻¹ : NNReal) * haar.real J : ℝ) * ∫ s : Y.besselReal, a s ∂haar := by
+  calc ∫ r, f r ∂haar = ∫ r, f (τ * r) ∂haar := (integral_mul_left_eq_self f τ).symm
+    _ = (c⁻¹ : NNReal) * ∫ p : Y.besselReal × Y.besselFin,
+          a p.1 * J.indicator 1 p.2 ∂haar.prod haar := by
+        rw [← inv_smul_smul₀ hc_pos.ne' (haar : Measure _), integral_smul_nnreal_measure,
+          ← h_mp.integral_comp Y.besselProdEquiv.toHomeomorph.measurableEmbedding]
+        simp [h_prod, NNReal.smul_def, Complex.real_smul]
+    _ = ((c⁻¹ : NNReal) * haar.real J : ℝ) * ∫ s : Y.besselReal, a s ∂haar := by
+        simp [integral_prod_mul, integral_indicator hJ_open.measurableSet, Set.univ_inter,
+          mul_assoc, mul_comm]
+
+/-- Given `c > 0` such that `Y.besselProdEquiv` sends `haar × haar` to `c • haar` and an open
+subset `J ⊆ Y.besselFin` of nonzero Haar measure, any integrable function `f` on `Y.besselGroup`
+with `f (Y.besselProdEquiv (s, t₀ * t)) = a s * J.indicator 1 t` has `a` integrable on
+`Y.besselReal` and `∫ r, f r ∂haar = (c⁻¹ * haar.real J) * ∫ s, a s ∂haar`. -/
+private lemma integrable_and_integral_eq_of_besselProdEquiv {c : NNReal}
+    (hc_pos : 0 < c) (h_mp : MeasurePreserving Y.besselProdEquiv (haar.prod haar) (c • haar))
+    {J : Set Y.besselFin} (hJ_open : IsOpen J) (hJ_pos : haar J ≠ 0) (t₀ : Y.besselFin)
+    {f : Y.besselGroup → ℂ} {a : Y.besselReal → ℂ}
+    (h_eq : ∀ (s : Y.besselReal) (t : Y.besselFin),
+      f (Y.besselProdEquiv (s, t₀ * t)) = a s * J.indicator 1 t)
+    (hf : Integrable f haar) :
+    Integrable a haar ∧
+      ∫ r : Y.besselGroup, f r ∂haar = ((c⁻¹ : NNReal) * haar.real J : ℝ) *
+        ∫ s : Y.besselReal, a s ∂haar := by
+  -- Translate by `t₀`; in the coordinates `(s, t)` the function is a product.
+  let τ : Y.besselGroup := Y.besselProdEquiv (1, t₀)
+  have h_prod (p : Y.besselReal × Y.besselFin) :
+      f (τ * Y.besselProdEquiv p) = a p.1 * J.indicator 1 p.2 := by
+    rw [← map_mul, Prod.mk_mul_mk, one_mul, h_eq]
+  have h_int : Integrable (fun p : Y.besselReal × Y.besselFin ↦ a p.1 * J.indicator 1 p.2)
+      (haar.prod haar) := by
+    simpa only [Function.comp_def, h_prod] using
+      (h_mp.integrable_comp_emb Y.besselProdEquiv.toHomeomorph.measurableEmbedding).2
+        (hf.comp_mul_left τ).smul_measure_nnreal
+  obtain ⟨t, ht, h_slice⟩ :=
+    exists_mem_of_measure_ne_zero_of_ae hJ_pos (ae_restrict_of_ae h_int.prod_left_ae)
+  exact ⟨by simpa [ht] using h_slice,
+    Y.integral_eq_of_besselProdEquiv hc_pos h_mp hJ_open τ h_prod⟩
 
 /-- Let `K` be a level and `J = R(𝔸_fin) ∩ K`. There is a constant `c ≠ 0`, the volume of `J`
 for compatible Haar measures, with this property. Let `t₀` be a point of `R(𝔸_fin)`, and let `f`
@@ -132,37 +166,14 @@ lemma exists_integral_eq_mul_integral_besselReal (K : Subgroup (Gf E ι)) [hK : 
         ∫ r : Y.besselGroup, f r ∂haar = c * ∫ s : Y.besselReal, a s ∂haar := by
   -- `besselProdEquiv` carries the product Haar measure to `c • haar`.
   obtain ⟨c, hc_pos, h_mp⟩ := Y.exists_measurePreserving_besselProdEquiv
-  have h_emb : MeasurableEmbedding Y.besselProdEquiv :=
-    Y.besselProdEquiv.toHomeomorph.measurableEmbedding
   let J : Set Y.besselFin := Subtype.val ⁻¹' K
   have hJ_open : IsOpen J := hK.isOpen.preimage continuous_subtypeVal
   have hJ_compact : IsCompact J :=
     (IsClosed.isClosedEmbedding_subtypeVal inferInstance).isCompact_preimage hK.isCompact
   have hJ_pos : haar J ≠ 0 := hJ_open.measure_ne_zero haar ⟨1, one_mem K⟩
-  refine ⟨c⁻¹ * haar.real J, ?_, fun t₀ f a h_eq hf ↦ ?_⟩
-  · simp [hc_pos.ne', Measure.real, ENNReal.toReal_eq_zero_iff, hJ_pos, hJ_compact.measure_ne_top]
-  -- Translate by `t₀`; in the coordinates `(s, t)` the function is a product.
-  let τ : Y.besselGroup := Y.besselProdEquiv (1, t₀)
-  have h_prod (p : Y.besselReal × Y.besselFin) :
-      f (τ * Y.besselProdEquiv p) = a p.1 * J.indicator 1 p.2 := by
-    rw [← map_mul, Prod.mk_mul_mk, one_mul, h_eq]
-    rfl
-  have h_int : Integrable (fun p : Y.besselReal × Y.besselFin ↦ a p.1 * J.indicator 1 p.2)
-      (haar.prod haar) := by
-    simpa only [Function.comp_def, h_prod] using
-      (h_mp.integrable_comp_emb h_emb).2 (hf.comp_mul_left τ).smul_measure_nnreal
-  obtain ⟨t, ht, h_slice⟩ :=
-    exists_mem_of_measure_ne_zero_of_ae hJ_pos (ae_restrict_of_ae h_int.prod_left_ae)
-  refine ⟨by simpa [ht] using h_slice, ?_⟩
-  calc ∫ r, f r ∂haar = ∫ r, f (τ * r) ∂haar := (integral_mul_left_eq_self f τ).symm
-    _ = (c⁻¹ : NNReal) * ∫ p : Y.besselReal × Y.besselFin,
-          a p.1 * J.indicator 1 p.2 ∂haar.prod haar := by
-        rw [← inv_smul_smul₀ hc_pos.ne' (haar : Measure _), integral_smul_nnreal_measure,
-          ← h_mp.integral_comp h_emb]
-        simp [h_prod, NNReal.smul_def, Complex.real_smul]
-    _ = ((c⁻¹ : NNReal) * haar.real J : ℝ) * ∫ s : Y.besselReal, a s ∂haar := by
-        simp [integral_prod_mul, integral_indicator hJ_open.measurableSet, Set.univ_inter,
-          mul_assoc, mul_comm]
+  refine ⟨c⁻¹ * haar.real J, ?_, fun t₀ f a h_eq hf ↦
+    Y.integrable_and_integral_eq_of_besselProdEquiv hc_pos h_mp hJ_open hJ_pos t₀ h_eq hf⟩
+  simp [hc_pos.ne', Measure.real, ENNReal.toReal_eq_zero_iff, hJ_pos, hJ_compact.measure_ne_top]
 
 end New.Grading
 

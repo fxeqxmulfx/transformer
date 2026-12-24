@@ -1,7 +1,5 @@
 module
 
-import Mathlib.Data.Rat.Cast.OfScientific
-import Mathlib.RingTheory.Coalgebra.CoassocSimps
 public import New.Reduction.IntegralTargetForms
 public import New.Determinant.AuxiliaryForms.Turns
 public import New.Reduction.PrimeSums
@@ -62,6 +60,31 @@ structure IsAuxiliaryForm (γ : D.MFoldTwist → ℂ) (y : D.targetForms) : Prop
   `exp (2 x₁² b²)`. -/
   normSqAt_lift_le (σ : ℂ ≃+* ℂ) : (D.Θ 1 y).normSqAt σ ≤ exp (2 * D.x₁ ^ 2 * D.b ^ 2)
 
+/-- If a family of nonzero complex scalars `scalar ϑ` has modulus agreeing with the double product
+of `D.turnRatio i j` up to a half-integer power of `ϑ.normQ`, then the normalised scalars
+`scalar ϑ / scalar 1` have norm `(ϑ.normQ : ℝ) ^ (e / 2 : ℝ)` times that double product for some
+integer `e`. -/
+private lemma exists_norm_div_eq_prod_turnRatio {scalar : D.MFoldTwist → ℂˣ}
+    (h_modulus : D.HasAbsUpToNormPower (fun ϑ : D.MFoldTwist ↦ scalar ϑ)
+      (∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j)) :
+    ∃ e : ℤ, ∀ ϑ : D.MFoldTwist,
+      ‖(scalar ϑ / scalar 1 : ℂ)‖ = (ϑ.normQ : ℝ) ^ (e / 2 : ℝ) *
+        ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j ϑ := by
+  set F : D.MFoldTwist → ℝ := ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j
+  have hF (ϑ : D.MFoldTwist) :
+      F ϑ = ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j ϑ := by
+    simp only [F, Finset.prod_apply]
+  have hF_one : F 1 = 1 := by
+    rw [hF]
+    exact prod_eq_one fun i hi ↦ prod_eq_one fun j hj ↦
+      (isRamifiedRatio_turnRatio (mem_range.1 hi) (mem_range.1 hj)).apply_one
+  have hF_nonneg (ϑ : D.MFoldTwist) : 0 ≤ F ϑ := by
+    rw [hF]
+    exact prod_nonneg fun i hi ↦ prod_nonneg fun j hj ↦
+      (isRamifiedRatio_turnRatio (mem_range.1 hi) (mem_range.1 hj)).nonneg ϑ
+  obtain ⟨e, he⟩ := h_modulus.exists_norm_div_eq hF_one hF_nonneg (scalar 1).ne_zero
+  exact ⟨e, fun ϑ ↦ (he ϑ).trans (by rw [hF])⟩
+
 variable (D) in
 /-- **Auxiliary forms.** There are an integer `e` and numbers `γ ϑ ≠ 0`, for the `m`-fold twists
 `ϑ`, such that `γ 1 = 1`, the absolute value of `γ ϑ` is the norm `ϑ.normQ` of the modulus of `ϑ` to
@@ -80,24 +103,7 @@ theorem exists_span_isAuxiliaryForm_eq_top :
   -- forms on `Y₀` with short lifts. The lifts stay integral, and the logarithms of their squared
   -- norms are at most `x ^ 99 + x ^ 202 b²`.
   obtain ⟨scalar, h_modulus, h_span⟩ := D.exists_span_short_lifts_eq_top
-  set F : D.MFoldTwist → ℝ := ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j
-  have hF (ϑ : D.MFoldTwist) :
-      F ϑ = ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j ϑ := by
-    simp only [F, Finset.prod_apply]
-  have hF_one : F 1 = 1 := by
-    rw [hF]
-    exact prod_eq_one fun i hi ↦ prod_eq_one fun j hj ↦
-      (isRamifiedRatio_turnRatio (mem_range.1 hi) (mem_range.1 hj)).apply_one
-  have hF_nonneg (ϑ : D.MFoldTwist) : 0 ≤ F ϑ := by
-    rw [hF]
-    exact prod_nonneg fun i hi ↦ prod_nonneg fun j hj ↦
-      (isRamifiedRatio_turnRatio (mem_range.1 hi) (mem_range.1 hj)).nonneg ϑ
-  obtain ⟨e, he⟩ : ∃ e : ℤ, ∀ ϑ : D.MFoldTwist,
-      ‖(scalar ϑ / scalar 1 : ℂ)‖ = (ϑ.normQ : ℝ) ^ (e / 2 : ℝ) * F ϑ :=
-    h_modulus.exists_norm_div_eq hF_one hF_nonneg (scalar 1).ne_zero
-  have hγ_norm (ϑ : D.MFoldTwist) : ‖(scalar ϑ / scalar 1 : ℂ)‖ = (ϑ.normQ : ℝ) ^ (e / 2 : ℝ) *
-      ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j ϑ := by
-    rw [he, hF]
+  obtain ⟨e, hγ_norm⟩ := exists_norm_div_eq_prod_turnRatio h_modulus
   refine ⟨e, fun ϑ ↦ scalar ϑ / scalar 1,
     fun ϑ ↦ div_ne_zero (scalar ϑ).ne_zero (scalar 1).ne_zero, div_self (scalar 1).ne_zero,
     hγ_norm, ?_⟩
@@ -128,17 +134,16 @@ lemma HasSmallRatios.heightLe_inv_rpow_mul_prod_turnRatio {θ : PrimePadicIso �
     (le_of_eq (by simp)) fun ι ↦ le_of_eq ?_
   rw [prod_product]
 
-/-- The cost of completing a family to a basis: if `n ≥ (1 - 4 / b²) d` and `d = n + n'`, where
-`d = D.targetDim`, then `n' (2 x₁² b² + b) ≤ d b`. That is, `n'` forms, each costing `2 x₁² b² + b`,
-cost at most `d b` in total. -/
-lemma mul_completion_cost_le {n n' : ℕ} (hn : (1 - 4 / D.b ^ 2) * D.targetDim ≤ n)
-    (h_card : D.targetDim = n + n') :
-    n' * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) ≤ D.targetDim * D.b := by
-  -- There are at most `4 d / b²` forms, and the factor `b⁻²` cancels the `b²` in their cost.
-  have h_dim : (D.targetDim : ℝ) = n + n' := mod_cast h_card
-  have h_few : (n' : ℝ) ≤ 4 / D.b ^ 2 * D.targetDim := by linarith
+/-- If a family has size `n ≥ (1 - 4 / b²) d`, where `d = D.targetDim`, the cost of completing
+it to a basis is at most `d b`: the missing dimension `d - n` is at most `4 d / b²`, and each
+additional form costs at most `2 x₁² b² + b`. -/
+lemma mul_completion_cost_le {n : ℝ} (hn : (1 - 4 / D.b ^ 2) * D.targetDim ≤ n) :
+    (D.targetDim - n) * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) ≤ D.targetDim * D.b := by
+  -- There are at most `4 d / b²` missing forms, and the factor `b⁻²` cancels
+  -- the `b²` in their cost.
+  have h_few : D.targetDim - n ≤ 4 / D.b ^ 2 * D.targetDim := by linarith
   have h_cost : 4 * (2 * D.x₁ ^ 2 + D.b⁻¹) ≤ D.b := D.le_of_hasLogBound
-  calc n' * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b)
+  calc (D.targetDim - n) * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b)
       ≤ 4 / D.b ^ 2 * D.targetDim * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) := by gcongr
     _ = D.targetDim * (4 * (2 * D.x₁ ^ 2 + D.b⁻¹)) := by field
     _ ≤ D.targetDim * D.b := by gcongr
@@ -184,6 +189,22 @@ lemma exists_chainDeterminant_one_div_eq :
   rw [← inv_div, h_ratio, mul_inv, inv_pow, ← prod_inv_distrib]
   simp only [inv_div]
 
+/-- Multiplying the `m` single-lift Gram determinant ratios
+`D.liftDeterminant 1 j / D.liftDeterminant (θ ι) j` over `1 ≤ j ≤ m` adds their height bounds,
+giving height at most `D.targetDim * (D.f * D.a * D.logB ^ 4 - D.mainAmount)` since
+`m k D.directionAmount = D.mainAmount`. -/
+private lemma heightLe_prod_liftDeterminant_one_div {θ : PrimePadicIso → D.MFoldTwist}
+    (h_single : ∀ j ∈ Icc 1 D.m,
+      HeightLe (fun ι : PrimePadicIso ↦ D.liftDeterminant 1 j / D.liftDeterminant (θ ι) j)
+        (D.targetDim * (D.f * D.a * D.logB ^ 4 / D.m - D.k * D.directionAmount))) :
+    HeightLe
+      (∏ j ∈ Icc 1 D.m, fun ι : PrimePadicIso ↦ D.liftDeterminant 1 j / D.liftDeterminant (θ ι) j)
+      (D.targetDim * (D.f * D.a * D.logB ^ 4 - D.mainAmount)) := by
+  have hm : (D.m : ℝ) ≠ 0 := (HasLogBound.pos D).ne'
+  refine (TauCeti.PrimePadicIso.HeightLe.prod h_single).mono (le_of_eq ?_) fun _ ↦ le_rfl
+  rw [sum_const, Nat.card_Icc, add_tsub_cancel_right, nsmul_eq_mul, mainAmount]
+  field_simp
+
 /-- **The inverse ratio.** Let the family of `m`-fold twists `ξ_ι = θ ι`, one for each
 `ι : ℂ ≃ ℚ̄_l`, have small ratios, and suppose that for `1 ≤ j ≤ m` the family
 `D.liftDeterminant 1 j / D.liftDeterminant ξ_ι j` of quotients of Gram determinants of the `j`-th
@@ -206,24 +227,69 @@ lemma heightLe_chainDeterminant_one_div {θ : PrimePadicIso → D.MFoldTwist} (h
   have h_scalar : HeightLe (fun ι : PrimePadicIso ↦ (scalar (θ ι) : ℂ)⁻¹) D.b := by
     have h_cost : D.m * D.m * (D.t * D.x₁) ≤ D.b := D.le_of_hasLogBound
     exact (hθ.heightLe_inv_rpow_mul_prod_quotientRatio e).mono h_cost fun _ ↦ le_rfl
-  -- The `m` bounds for the single lifts add up, as `m k D.directionAmount = D.mainAmount`.
-  have h_lifts : HeightLe
-      (∏ j ∈ Icc 1 D.m, fun ι : PrimePadicIso ↦ D.liftDeterminant 1 j / D.liftDeterminant (θ ι) j)
-      (D.targetDim * (D.f * D.a * D.logB ^ 4 - D.mainAmount)) := by
-    have hm : (D.m : ℝ) ≠ 0 := (HasLogBound.pos D).ne'
-    refine (TauCeti.PrimePadicIso.HeightLe.prod h_single).mono (le_of_eq ?_) fun _ ↦ le_rfl
-    rw [sum_const, Nat.card_Icc, add_tsub_cancel_right, nsmul_eq_mul, mainAmount]
-    field_simp
-  refine ((h_scalar.pow D.targetDim).mul h_lifts).mono (le_of_eq (by ring)) fun ι ↦ le_of_eq ?_
+  refine ((h_scalar.pow D.targetDim).mul (heightLe_prod_liftDeterminant_one_div h_single)).mono
+    (le_of_eq (by ring)) fun ι ↦ le_of_eq ?_
   rw [h_factor, Pi.mul_apply, Pi.pow_apply, Finset.prod_apply]
 
 /-! ### The lower bound -/
 
+section LowerBound
+
+variable {n : ℕ} {y : Fin n → D.targetForms} {δ c : ℝ} (hy : LinearIndependent ℂ y)
+include hy
+
+omit hy in
+/-- Product-formula lower bound for a family `y` completed to a basis of `D.targetForms` by
+auxiliary forms `z : Fin n' → D.targetForms` for `γ`: if `θ` has small ratios, the inverse
+squared norms of `γ ∘ θ` have height at most `D.b`, and the twisted volume ratio
+`volume 1 / volume (θ ι)` has height at most `H`, then
+`0 ≤ c + 2 * δ + n' * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) + H`. -/
+private lemma covolume_add_index_nonneg_of_auxiliary_extension
+    (hδ : D.targetLattice.IndexLe y δ) (hc : D.targetLattice.CovolumeLe y c)
+    {θ : PrimePadicIso → D.MFoldTwist} (h_small_ratios : D.HasSmallRatios θ)
+    {γ : D.MFoldTwist → ℂ} (hγ_ne : ∀ ϑ, γ ϑ ≠ 0)
+    (h_auxiliary_scalar_height : HeightLe (fun ι : PrimePadicIso ↦ ((‖γ (θ ι)‖ : ℂ) ^ 2)⁻¹) D.b)
+    {H : ℝ}
+    (h_chain_ratio_height : HeightLe
+      (fun ι : PrimePadicIso ↦ D.targetLattice.volume 1 / D.targetLattice.volume (θ ι)) H)
+    {n' : ℕ} {z : Fin n' → D.targetForms} (hz : ∀ i : Fin n', D.IsAuxiliaryForm γ (z i))
+    (h_completed_indep : LinearIndependent ℂ (Sum.elim y z))
+    (h_completed_card : D.targetDim = n + n') :
+    0 ≤ c + 2 * δ + n' * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) + H := by
+  have hz_int (i : Fin n') (ι : PrimePadicIso) (ϑ : D.MFoldTwist)
+      (hϑ : Nat.Coprime ι.prime ϑ.normQ) : γ ϑ • D.Θ ϑ (z i) ∈ integralForms ι.place :=
+    (hz i).smul_lift_mem_integralForms ι ϑ hϑ
+  have hz_short (i : Fin n') (σ : ℂ ≃+* ℂ) :
+      D.targetLattice.normSqAt (z i) σ ≤ exp (2 * D.x₁ ^ 2 * D.b ^ 2) :=
+    (normSqAt_targetLattice (z i) σ).trans_le ((hz i).normSqAt_lift_le σ)
+  -- Compare the Gram determinants for the local twists with the untwisted determinant.
+  -- The product formula gives one inequality, including the cost of the completion.
+  exact TwistedLattice.covolume_add_index_nonneg (injective_lift_targetLattice 1) h_completed_indep
+    h_completed_card h_small_ratios.coprime
+    (fun ι ↦ TwistedLattice.volume_ne_zero (injective_lift_targetLattice (θ ι)))
+    hc hδ (γ := fun ι ↦ γ (θ ι)) (fun ι ↦ hγ_ne (θ ι))
+    (fun ι i ↦ hz_int i ι (θ ι) (h_small_ratios.coprime ι))
+    (fun ι i ↦ hz_int i ι.bar (θ ι) (h_small_ratios.coprime ι))
+    hz_short h_auxiliary_scalar_height h_chain_ratio_height
+
+omit hy in
+/-- If `θ` has small ratios and `‖γ ϑ‖` is `(ϑ.normQ) ^ (e / 2)` times the product of the turn
+ratios `D.turnRatio i j ϑ` over `i, j < D.m`, then the family `ι ↦ (‖γ (θ ι)‖ ^ 2)⁻¹` has height
+at most `D.b`. -/
+private lemma heightLe_inv_norm_sq_of_hasSmallRatios {θ : PrimePadicIso → D.MFoldTwist}
+    (h_small_ratios : D.HasSmallRatios θ) {e : ℤ} {γ : D.MFoldTwist → ℂ}
+    (hγ_norm : ∀ ϑ : D.MFoldTwist, ‖γ ϑ‖ = (ϑ.normQ : ℝ) ^ (e / 2 : ℝ) *
+      ∏ i ∈ Finset.range D.m, ∏ j ∈ Finset.range D.m, D.turnRatio i j ϑ) :
+    HeightLe (fun ι : PrimePadicIso ↦ ((‖γ (θ ι)‖ : ℂ) ^ 2)⁻¹) D.b := by
+  have h_cost : 2 * (D.m * D.m * (D.t * D.x₁)) ≤ D.b := D.le_of_hasLogBound
+  refine ((h_small_ratios.heightLe_inv_rpow_mul_prod_turnRatio e).pow 2).mono (mod_cast h_cost)
+    fun ι ↦ le_of_eq ?_
+  rw [hγ_norm, Pi.pow_apply, inv_pow]
+
 /-- The covolume bound with the cost of each of the `d - n` auxiliary forms made explicit.
 Here `d = D.targetDim`, and every independent family with index at most `δ` and covolume at most
 `c` can be completed using forms of cost at most `2 x₁² b² + b` each. -/
-theorem integral_forms_long_with_completion_cost {n : ℕ} {y : Fin n → D.targetForms} {δ c : ℝ}
-    (hy : LinearIndependent ℂ y)
+theorem integral_forms_long_with_completion_cost
     (hδ : D.targetLattice.IndexLe y δ) (hc : D.targetLattice.CovolumeLe y c) :
     D.targetDim * (D.mainAmount - D.f * D.a * D.logB ^ 4 - D.b) ≤
       c + 2 * δ + ((D.targetDim : ℝ) - n) * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) := by
@@ -234,35 +300,16 @@ theorem integral_forms_long_with_completion_cost {n : ℕ} {y : Fin n → D.targ
   obtain ⟨e, γ, hγ_ne, -, hγ_norm, h_auxiliary_span⟩ := D.exists_span_isAuxiliaryForm_eq_top
   obtain ⟨n', z, hz, h_completed_indep, h_completed_card⟩ :=
     exists_extend_basis_of_span_eq_top hy h_auxiliary_span
-  have hz_aux (i : Fin n') : D.IsAuxiliaryForm γ (z i) := hz i
-  have hz_int (i : Fin n') (ι : PrimePadicIso) (ϑ : D.MFoldTwist)
-      (hϑ : Nat.Coprime ι.prime ϑ.normQ) : γ ϑ • D.Θ ϑ (z i) ∈ integralForms ι.place :=
-    (hz_aux i).smul_lift_mem_integralForms ι ϑ hϑ
-  have hz_short (i : Fin n') (σ : ℂ ≃+* ℂ) :
-      D.targetLattice.normSqAt (z i) σ ≤ exp (2 * D.x₁ ^ 2 * D.b ^ 2) :=
-    (normSqAt_targetLattice (z i) σ).trans_le ((hz_aux i).normSqAt_lift_le σ)
   -- `|γ| ^ (-2)` is a power of `Nm Q` times `2 m² t` inverse ratios of Hecke values.
   have h_auxiliary_scalar_height :
-      HeightLe (fun ι : PrimePadicIso ↦ ((‖γ (θ ι)‖ : ℂ) ^ 2)⁻¹) D.b := by
-    have h_cost : 2 * (D.m * D.m * (D.t * D.x₁)) ≤ D.b := D.le_of_hasLogBound
-    refine ((h_small_ratios.heightLe_inv_rpow_mul_prod_turnRatio e).pow 2).mono (mod_cast h_cost)
-      fun ι ↦ le_of_eq ?_
-    rw [hγ_norm, Pi.pow_apply, inv_pow]
+      HeightLe (fun ι : PrimePadicIso ↦ ((‖γ (θ ι)‖ : ℂ) ^ 2)⁻¹) D.b :=
+    heightLe_inv_norm_sq_of_hasSmallRatios h_small_ratios hγ_norm
   have h_chain_ratio_height : HeightLe
       (fun ι : PrimePadicIso ↦ D.targetLattice.volume 1 / D.targetLattice.volume (θ ι))
       (D.targetDim * (D.b + D.f * D.a * D.logB ^ 4 - D.mainAmount)) :=
     heightLe_chainDeterminant_one_div h_small_ratios h_single_lift_heights
-  -- Compare the Gram determinants for the local twists with the untwisted determinant.
-  -- The product formula gives one inequality, including the cost of the completion.
-  have h_product_formula : 0 ≤ c + 2 * δ + n' * (2 * D.x₁ ^ 2 * D.b ^ 2 + D.b) +
-      D.targetDim * (D.b + D.f * D.a * D.logB ^ 4 - D.mainAmount) :=
-    TwistedLattice.covolume_add_index_nonneg (injective_lift_targetLattice 1) h_completed_indep
-      h_completed_card h_small_ratios.coprime
-      (fun ι ↦ TwistedLattice.volume_ne_zero (injective_lift_targetLattice (θ ι)))
-      hc hδ (γ := fun ι ↦ γ (θ ι)) (fun ι ↦ hγ_ne (θ ι))
-      (fun ι i ↦ hz_int i ι (θ ι) (h_small_ratios.coprime ι))
-      (fun ι i ↦ hz_int i ι.conj (θ ι) (h_small_ratios.coprime ι))
-      hz_short h_auxiliary_scalar_height h_chain_ratio_height
+  have h_product_formula := covolume_add_index_nonneg_of_auxiliary_extension hδ hc h_small_ratios
+    hγ_ne h_auxiliary_scalar_height h_chain_ratio_height hz h_completed_indep h_completed_card
   have h_dim : (D.targetDim : ℝ) = n + n' := mod_cast h_completed_card
   have h_missing_dimension : (n' : ℝ) = D.targetDim - n := by linarith
   rw [h_missing_dimension] at h_product_formula
@@ -274,18 +321,16 @@ theorem integral_forms_long_with_completion_cost {n : ℕ} {y : Fin n → D.targ
 most `δ_l`, takes `y` to forms integral at `ι`. Suppose that `y` has covolume at most `c`: the Gram
 determinant of every conjugate of the untwisted lift `D.Θ 1 y` is at most `exp c` in absolute value.
 Then `c + 2 δ ≥ d (D.mainAmount - 3 f a log⁴ b)`. -/
-theorem integral_forms_long {n : ℕ} {y : Fin n → D.targetForms} {δ c : ℝ}
-    (hy : LinearIndependent ℂ y) (hn : (1 - 4 / D.b ^ 2) * D.targetDim ≤ n)
+theorem integral_forms_long (hn : (1 - 4 / D.b ^ 2) * D.targetDim ≤ n)
     (hδ : D.targetLattice.IndexLe y δ) (hc : D.targetLattice.CovolumeLe y c) :
     D.targetDim * (D.mainAmount - 3 * (D.f * D.a * D.logB ^ 4)) ≤ c + 2 * δ := by
   have h_long := integral_forms_long_with_completion_cost hy hδ hc
-  have h_rank : n ≤ D.targetDim := by simpa using hy.fintype_card_le_finrank
-  have h_card : D.targetDim = n + (D.targetDim - n) := by omega
-  have h_completion := mul_completion_cost_le hn h_card
-  rw [Nat.cast_sub h_rank] at h_completion
+  have h_completion := mul_completion_cost_le hn
   -- The two terms `d b` are absorbed in the error.
   have h_b_le_error : D.targetDim * D.b ≤ D.targetDim * (D.f * D.a * D.logB ^ 4) :=
     mul_le_mul_of_nonneg_left D.le_of_hasLogBound D.targetDim.cast_nonneg
   linarith
+
+end LowerBound
 
 end New.Data

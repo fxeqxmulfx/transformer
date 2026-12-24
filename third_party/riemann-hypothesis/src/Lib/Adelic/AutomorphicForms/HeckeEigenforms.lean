@@ -112,11 +112,7 @@ instance : Fact ((1 : K →* ℂ) =ᶠ[nhds 1] 1) := ⟨.rfl⟩
 
 variable (e ρ χ)
   [o : Fact (χ =ᶠ[nhds 1] 1)] -- `χ` is trivial near `1`
-  [H : HasFiniteType e.range K] -- `K` is compact open, with finitely many classes and finite
-                                -- stabilisers
-  [i : Fact (Injective e)] -- `e` is injective
 
-omit H i in
 /-- Let `K` be an open subgroup of `G` and `χ` a character of `K` that is trivial near `1` (given as
 a `Fact`). A function `f : G → W` on which each `k ∈ K` acts by right translation (`rightRegular`)
 as multiplication by `χ k` is smooth, that is, has an open right stabiliser. -/
@@ -130,6 +126,10 @@ lemma mem_smoothFunctions_of_eigen [IsTopologicalGroup G] (hK : IsOpen (K : Set 
   exact (rightStabilizer f).isOpen_of_mem_nhds (hK.isOpenMap_subtypeVal.nhds_le 1 h_fix)
 
 /-! ### Forms supported on one class -/
+
+variable [H : HasFiniteType e.range K] -- `K` is compact open, with finitely many classes and finite
+                                       -- stabilisers
+  [i : Fact (Injective e)] -- `e` is injective
 
 variable (K) in
 /-- For injective `e` and `K` of finite type for `e(Γ)`, the finite set of the `γ : Γ` with
@@ -183,17 +183,14 @@ omit o in
 lemma rightRegular_deltaFun (x : G) (v : W) (k : K) :
     rightRegular ℂ G W k (deltaFun e ρ χ x v) = χ k • deltaFun e ρ χ x v := by
   ext y
-  have h_mem (γ : Γ) : x⁻¹ * e γ * (y * k) ∈ K ↔ x⁻¹ * e γ * y ∈ K := by
-    rw [← mul_assoc, K.mul_mem_cancel_right k.property]
   have h_set : transporter K e x (y * k) = transporter K e x y := by
-    simp [Finset.ext_iff, mem_transporter, h_mem]
+    simp [Finset.ext_iff, mem_transporter, ← mul_assoc, K.mul_mem_cancel_right k.property]
   rw [rightRegular_apply_apply, Pi.smul_apply, deltaFun_apply, deltaFun_apply, h_set, smul_sum]
   refine sum_congr rfl fun γ hγ ↦ ?_
-  have h_char : χ ⟨x⁻¹ * e γ * (y * k), (h_mem γ).2 (mem_transporter.1 hγ)⟩ =
-      χ k * χ ⟨x⁻¹ * e γ * y, mem_transporter.1 hγ⟩ := by
-    rw [mul_comm, ← map_mul]
-    exact congrArg χ (Subtype.ext (mul_assoc _ y k.val).symm)
-  simp [mem_transporter.1 hγ, (h_mem γ).2 (mem_transporter.1 hγ), h_char, mul_smul]
+  have h := mem_transporter.mp hγ
+  have h_char : χ ⟨x⁻¹ * e γ * y * k, K.mul_mem h k.property⟩ = χ k * χ ⟨x⁻¹ * e γ * y, h⟩ :=
+    (map_mul χ ⟨_, h⟩ k).trans (mul_comm _ _)
+  rw [← mul_assoc, dite_eq_left (K.mul_mem h k.property), dite_eq_left h, h_char, mul_smul]
 
 omit o in
 /-- The function `deltaFun e ρ χ x v` is left equivariant under `Γ`. -/
@@ -201,7 +198,7 @@ lemma deltaFun_map_mul (x : G) (v : W) (γ : Γ) (y : G) :
     deltaFun e ρ χ x v (e γ * y) = ρ γ (deltaFun e ρ χ x v y) := by
   -- Right multiplication by `γ` matches the terms at `e γ * y` with those at `y`.
   rw [deltaFun_apply, deltaFun_apply, _root_.map_sum]
-  refine sum_equiv (.mulRight γ) (fun δ ↦ by simp [mem_transporter, mul_assoc]) fun δ hδ ↦ ?_
+  refine sum_equiv (.mulRight γ) (fun δ ↦ by simp [mem_transporter, mul_assoc]) fun δ _ ↦ ?_
   simp_all [mem_transporter, mul_assoc]
 
 variable [IsTopologicalGroup G]
@@ -226,13 +223,14 @@ lemma deltaForm_apply (x : G) (v : W) (y : G) :
       if h : x⁻¹ * e γ * y ∈ K then χ ⟨x⁻¹ * e γ * y, h⟩ • ρ γ⁻¹ v else 0 :=
   deltaFun_apply e ρ χ x v y
 
-/-- If every stabiliser `classAut e.range K g = e(Γ) ∩ g K g⁻¹` is trivial (a free level) and `r` is
-a system of representatives of `e(Γ) \ G / K`, the sum over the classes `c` of the forms
-`deltaForm e ρ χ (r c) (f c)` supported on `c` takes the value `f d` at `r d`. -/
-lemma sum_deltaForm_apply_rep (h_free : ∀ g : G, classAut e.range K g = ⊥)
-    {r : DoubleCosets e.range K → G}
+/-- Let `r` be a system of representatives of the double cosets `e(Γ) \ G / K`. If the
+stabiliser `classAut e.range K (r d) = e(Γ) ∩ r d K (r d)⁻¹` of `r d` is trivial, the sum
+over the classes `c` of the forms `deltaForm e ρ χ (r c) (f c)` supported on `c` takes the
+value `f d` at `r d`. -/
+lemma sum_deltaForm_apply_rep {r : DoubleCosets e.range K → G}
     (hr : ∀ c : DoubleCosets e.range K, DoubleCoset.mk e.range K (r c) = c)
-    (f : DoubleCosets e.range K → W) (d : DoubleCosets e.range K) :
+    (f : DoubleCosets e.range K → W) (d : DoubleCosets e.range K)
+    (h_free : classAut e.range K (r d) = ⊥) :
     (∑ c : DoubleCosets e.range K, deltaForm e ρ χ (r c) (f c)).val.val (r d) = f d := by
   -- The value is a sum over the classes `c` and the `γ` with `(r c)⁻¹ * e γ * r d ∈ K`. Only the
   -- term `c = d`, `γ = 1` is there.
@@ -247,7 +245,10 @@ lemma sum_deltaForm_apply_rep (h_free : ∀ g : G, classAut e.range K g = ⊥)
 /-- If every stabiliser `classAut e.range K g` is trivial, evaluation at representatives `r c` of
 the double cosets `c` in `e(Γ) \ G / K` is a linear isomorphism from the forms of level `(K, χ)` to
 the `W`-valued functions on the double cosets. The inverse sends `f` to the sum of the forms
-`deltaForm e ρ χ (r c) (f c)`. -/
+`deltaForm e ρ χ (r c) (f c)`.
+
+This is a special case of [Greenberg and Voight, *Lattice methods for algebraic modular forms on
+classical groups* (Lemma 2.3)][greenberg-voight2014]. -/
 noncomputable def freeLevelEquiv (h_free : ∀ g : G, classAut e.range K g = ⊥)
     {r : DoubleCosets e.range K → G}
     (hr : ∀ c : DoubleCosets e.range K, DoubleCoset.mk e.range K (r c) = c) :
@@ -255,9 +256,9 @@ noncomputable def freeLevelEquiv (h_free : ∀ g : G, classAut e.range K g = ⊥
   toLinearMap := evalClassReps e ρ χ r
   invFun f := ∑ c : DoubleCosets e.range K, deltaForm e ρ χ (r c) (f c)
   left_inv φ :=
-    levelSpace_ext_doubleCosets hr (sum_deltaForm_apply_rep e ρ χ h_free hr
-      (evalClassReps e ρ χ r φ))
-  right_inv f := funext (sum_deltaForm_apply_rep e ρ χ h_free hr f)
+    levelSpace_ext_doubleCosets hr fun d ↦
+      sum_deltaForm_apply_rep e ρ χ hr (evalClassReps e ρ χ r φ) d (h_free (r d))
+  right_inv f := funext fun d ↦ sum_deltaForm_apply_rep e ρ χ hr f d (h_free (r d))
 
 variable {e ρ χ}
 
@@ -283,13 +284,16 @@ lemma classSum_deltaForm (L : G → W →+ ℂ) {x : G} {v : W}
   rw [classSum, finsum_eq_single _ (mk e.range K x)]
   · rw [h_value, card_transporter, ite_eq_left (h_class _).symm, ← card_classAut_out x,
       ← Nat.cast_smul_eq_nsmul ℚ, inv_smul_smul₀ (Nat.cast_ne_zero.2 Nat.card_pos.ne')]
-  · exact fun c hc ↦ by
+  · exact fun c _ ↦ by
       rw [h_value, card_transporter, ite_eq_right (by rwa [h_class, eq_comm]), zero_smul, smul_zero]
 
 /-! ### Dimension -/
 
 /-- Forms embed in the `W`-valued functions on the finite set of classes, by their values at
-representatives, so they span a finite-dimensional space. -/
+representatives, so they span a finite-dimensional space.
+
+This generalizes [Greenberg and Voight, *Lattice methods for algebraic modular forms on classical
+groups* (Lemma 2.3 and the remark after it)][greenberg-voight2014]. -/
 instance finite_levelSpace_smoothFormRep [Module.Finite ℂ W] :
     Module.Finite ℂ (levelSpace (smoothFormRep e ρ) K χ) :=
   .of_injective (evalClassReps e ρ χ Quot.out) (evalClassReps_injective Quot.out_eq)
@@ -405,7 +409,7 @@ noncomputable def offPartComap (hw : star w ≠ w) (H : OpenSubgroup (Gf E n)) :
     (MonoidHom.mk' (fun g ↦ g * (ofSplitPlace hw (g.atPlace w))⁻¹) (by
       simp [(commute_supportedOn_trivialOn (ofSplitPlace_mem_supportedOn _ _) _).inv_left.eq,
         mul_assoc]))
-    (by simp; fun_prop)
+    (by simp only [MonoidHom.mk', MonoidHom.coe_mk, OneHom.coe_mk]; fun_prop)
 
 /-- Let `V` be a definite hermitian space, `κ` a weight, `S` a finite set of finite places and `M` a
 finite-dimensional space of forms of weight `κ` on `V`. Suppose that the integral points trivial at
@@ -425,11 +429,11 @@ lemma le_span_isSphericalOff (M : Submodule ℂ (V.forms κ))
   let T : Set (FinPlace E) := {w | w.IsSplit ∧ w ∉ S ∧ star w ∉ S}
   have h_star : ∀ w ∈ T, star w ∈ T :=
     fun w ⟨hw, hS, hS_star⟩ ↦ ⟨hw.star, hS_star, by rwa [star_star]⟩
-  have h_span : M ≤ span ℂ {f ∈ M | ∃ t : FinPlace E → ℕ → ℂ, ∀ w ∈ T, ∀ (hw : w.IsSplit) (j : ℕ),
-      heckeSplit (V.formTranslation κ) hw j f = t w j • f} :=
+  have h_span : M ≤ span ℂ {f ∈ M | ∃ t : FinPlace E → ℕ → ℂ,
+      ∀ w (hw : w ∈ T) (j : ℕ), heckeSplit (V.formTranslation κ) hw.left j f = t w j • f} :=
     hB.le_span_joint_eigenvectors (fun w (hw : w ∈ T) ↦ hw.left) h_star
       (fun w ⟨_, hS, hS_star⟩ ↦ h_level.trans (levelSpace_le_sphericalAt hS hS_star))
-      fun w ⟨_, hS, hS_star⟩ hw ↦ h_hecke w hw hS hS_star
+      fun w ⟨hw, hS, hS_star⟩ ↦ h_hecke w hw hS hS_star
   refine h_span.trans (span_le.2 ?_)
   -- A nonzero joint eigenvector has at `w` the Hecke polynomial formed from its eigenvalues.
   rintro f ⟨hf, t, h_eigen⟩
@@ -440,7 +444,7 @@ lemma le_span_isSphericalOff (M : Submodule ℂ (V.forms κ))
   have h_poly (w : FinPlace E) (hw : star w ≠ w) (hS : w ∉ S) (hS_star : star w ∉ S) :
       HasHeckePolyAt f.val w hw (heckePoly w.q (Fintype.card n) (t w)) :=
     (hasHeckePolyAt_iff hw).2 ⟨levelSpace_le_sphericalAt hS hS_star (h_level hf), t w, rfl,
-      h_eigen w ⟨hw, hS, hS_star⟩ hw⟩
+      h_eigen w ⟨hw, hS, hS_star⟩⟩
   exact subset_span ⟨hf, _, by simpa using hf_ne, h_fixed, h_poly⟩
 
 end New

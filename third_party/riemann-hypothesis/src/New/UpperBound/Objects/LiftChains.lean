@@ -1,6 +1,8 @@
 module
 
 import Mathlib.Data.Rat.Cast.OfScientific
+import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.Card
+import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.LogCard
 public import Lib.Adelic.Reduction.DefiniteClassSums
 public import Lib.Weil.CompactLift.ThetaKernelDefs
 public import New.UpperBound.Objects.LabelsAndIndexTypes
@@ -157,7 +159,7 @@ def doubleLiftChain (Φ : (j : ℕ) → S (2 * j) ⊗[ℂ] S (2 * j + 1)) :
 S_{2i} ⊗ S_{2i+1}. -/
 def twoKernelAction (a : ∀ j : ℕ, Gf E (n j)) (i : ℕ) :
     S (2 * i) ⊗[ℂ] S (2 * i + 1) →ₗ[ℂ] S (2 * i) ⊗[ℂ] S (2 * i + 1) :=
-  map ((k (2 * i)).ω (a (2 * i), a (2 * i + 1)))
+  TensorProduct.map ((k (2 * i)).ω (a (2 * i), a (2 * i + 1)))
     ((k (2 * i + 1)).ω (a (2 * i + 1), a (2 * i + 1 + 1)))
 
 /-- Fix `φ` and `g`. The value at `g` of the chain applied to `φ` is a linear function
@@ -185,6 +187,7 @@ def classPoints {m : ℕ} (c : ∀ j : Fin m, StdClasses (K j)) (g : ∀ j : ℕ
   if h : j < m then (c ⟨j, h⟩).out else g j
 
 omit [∀ j, IsLevel (K j)] in
+/-- Beyond the first `m` indices, `classPoints c g` agrees with `g`. -/
 lemma classPoints_of_le {m j : ℕ} (c : ∀ j : Fin m, StdClasses (K j)) (g : ∀ j : ℕ, Gf E (n j))
     (h_le : m ≤ j) : classPoints c g j = g j := dite_eq_right h_le.not_gt
 
@@ -214,6 +217,54 @@ lemma sum_classPoints_succ (m : ℕ) (F : (∀ j : ℕ, Gf E (n j)) → M) (g : 
   · simp [classPoints, Fin.last]
   · simp [classPoints, h_gt.not_gt, Nat.not_lt.2 h_gt, h_gt.ne']
 
+/-- Lift a linear map `β` on `TensorChain S j` to `TensorChain S (j + 1)` by acting on the last
+factor through the `j`-th theta kernel at `(a, b)`. -/
+private abbrev liftLastKernel (j : ℕ) (a : Gf E (n j)) (b : Gf E (n (j + 1)))
+    (β : TensorChain S j →ₗ[ℂ] WeylIndex (n j) κ → ℂ) :
+    TensorChain S (j + 1) →ₗ[ℂ] WeylIndex (n (j + 1)) κ → ℂ :=
+  TensorProduct.lift ((k j).jetMap.compl₁₂ ((k j).ω (a, b)) β)
+
+omit [∀ j, IsLevel (K j)] in
+/-- Evaluation of `liftLastKernel` on a pure tensor splits off the last factor. -/
+private lemma liftLastKernel_pure (j : ℕ) (a : Gf E (n j)) (b : Gf E (n (j + 1)))
+    (β : TensorChain S j →ₗ[ℂ] WeylIndex (n j) κ → ℂ) (f : ∀ i : ℕ, S i) :
+    liftLastKernel k j a b β (pure f (j + 1)) =
+      (k j).jetMap ((k j).ω (a, b) (f j)) (β (pure f j)) :=
+  TensorProduct.lift.tmul _ (pure f j)
+
+/-- The integrand of the `(j + 1)`-st lift in a chain with data `Φ` applied to `φ`, evaluated at
+`(a, b)`. -/
+private abbrev lastIntegrand (j : ℕ) (Φ : ∀ i : ℕ, S i) (φ : AlgForm (n 0) κ (e 0))
+    (b : Gf E (n (j + 1))) (a : Gf E (n j)) : WeylIndex (n (j + 1)) κ → ℂ :=
+  (k j).jetMap ((k j).ω (a, b) (Φ j)) ((chain k Φ j φ).val a)
+
+omit [∀ j, IsLevel (K j)] [Module ℚ M] in
+/-- Absorbing the last kernel `(k j).jetMap ((k j).ω (a, b) (Φ x j))` into the linear coefficients
+`L x` turns a jointly invariant family of length `j + 1` into one of length `j`. -/
+private lemma IsJointlyInvariant.comp_last {X : Type*} {j : ℕ} {s : Finset X}
+    {L : X → (WeylIndex (n (j + 1)) κ → ℂ) →ₗ[ℂ] M} {Φ : X → ∀ i : ℕ, S i}
+    (h_inv : IsJointlyInvariant k (j + 1) s L Φ) (a : Gf E (n j)) (b : Gf E (n (j + 1))) :
+    IsJointlyInvariant k j s
+      (fun x ↦ L x ∘ₗ (k j).jetMap ((k j).ω (a, b) (Φ x j))) Φ := fun c hc β ↦ by
+  simpa [liftLastKernel_pure, hc, Prod.mk_one_one] using
+    h_inv c (fun i hi ↦ hc i (by omega)) (liftLastKernel k j a b β)
+
+omit [Module ℚ M] in
+/-- For a jointly invariant family of length `j + 1` and a `K 0`-invariant form `φ`, the summed
+integrand of the last lift at `b` is right `K j`-invariant. -/
+private lemma IsJointlyInvariant.le_rightStabilizer_sum_lastIntegrand {X : Type*} {j : ℕ}
+    {s : Finset X} {L : X → (WeylIndex (n (j + 1)) κ → ℂ) →ₗ[ℂ] M} {Φ : X → ∀ i : ℕ, S i}
+    (h_inv : IsJointlyInvariant k (j + 1) s L Φ) {φ : AlgForm (n 0) κ (e 0)}
+    (hφ : φ ∈ levelSpace (algFormRep κ (e 0)) (K 0)) (b : Gf E (n (j + 1))) :
+    K j ≤ rightStabilizer fun a ↦ ∑ x ∈ s, L x (lastIntegrand k j (Φ x) φ b a) := by
+  intro c hc a
+  -- `β` is the linear map that gives the value at `a` of the chain of length `j`.
+  obtain ⟨β, hβ⟩ := exists_linearMap_chain_eq_apply_pure k j φ a
+  have h_eq := h_inv (Pi.mulSingle j ⟨c, hc⟩) (by simp +contextual [ne_of_gt])
+    (liftLastKernel k j a b β)
+  simp only [liftLastKernel_pure, ← hβ, chain_equivariant k hφ] at h_eq
+  simpa [lastIntegrand, omega_omega] using h_eq
+
 /-- **A chain of lifts is a plain sum.** Let `k j` be theta kernels from stage `j` to stage `j + 1`,
 and let `φ : AlgForm (n 0) κ (e 0)` be an algebraic form of stage `0` fixed by the level `K 0`. Let
 `∑ x ∈ s, L x ⊗ Φ x` be jointly invariant: it is unchanged when elements `a j ∈ K j`, `j < m`, move
@@ -237,43 +288,24 @@ theorem IsJointlyInvariant.sum_chain_eq_sum_kernelProduct
   induction m generalizing g with
   | zero => simp [kernelProduct, classPoints, chain, compUpTo]
   | succ j ih =>
-    -- `T a β` applies `β` to the first `j` factors, then the kernel at `(a, g (j + 1))` with the
-    -- last one.
-    let T (a : Gf E (n j)) (β : TensorChain S j →ₗ[ℂ] WeylIndex (n j) κ → ℂ) :
-        TensorChain S (j + 1) →ₗ[ℂ] WeylIndex (n (j + 1)) κ → ℂ :=
-      lift ((k j).jetMap.compl₁₂ ((k j).ω (a, g (j + 1))) β)
-    have hT (a : Gf E (n j)) (β : TensorChain S j →ₗ[ℂ] WeylIndex (n j) κ → ℂ)
-        (f : ∀ i : ℕ, S i) :
-        T a β (pure f (j + 1)) = (k j).jetMap ((k j).ω (a, g (j + 1)) (f j)) (β (pure f j)) :=
-      lift.tmul _ (pure f j)
     -- `F` is the integrand of the last lift, summed over `x`.
-    let integrand (x : X) (a : Gf E (n j)) : WeylIndex (n (j + 1)) κ → ℂ :=
-      (k j).jetMap ((k j).ω (a, g (j + 1)) (Φ x j)) ((chain k (Φ x) j φ).val a)
-    let F (a : Gf E (n j)) : M := ∑ x ∈ s, L x (integrand x a)
+    let F (a : Gf E (n j)) : M := ∑ x ∈ s, L x (lastIntegrand k j (Φ x) φ (g (j + 1)) a)
     have h_integral : classIntegral stdRatPoints (K j) F =
         ∑ x ∈ s, L x ((chain k (Φ x) (j + 1) φ).val (g (j + 1))) :=
-      classIntegral_sum (f := integrand) s (fun x : X ↦ (L x).toAddMonoidHom) (fun _ ↦ 1)
+      classIntegral_sum (f := fun x ↦ lastIntegrand k j (Φ x) φ (g (j + 1))) s
+        (fun x : X ↦ (L x).toAddMonoidHom) (fun _ ↦ 1)
         (fun x ↦ (k j).integrand_mem_smoothInvariants ..) (by simp [F])
-    -- The integrand is right `K j`-invariant: joint invariance for `b` in the slot `j` alone.
-    have h_const : K j ≤ rightStabilizer F := fun b hb a ↦ by
-      -- `β` is the linear map that gives the value at `a` of the chain of length `j`.
-      obtain ⟨β, hβ⟩ := exists_linearMap_chain_eq_apply_pure k j φ a
-      have h_eq := h_inv (Pi.mulSingle j ⟨b, hb⟩) (by simp +contextual [ne_of_gt]) (T a β)
-      simp only [hT, ← hβ, chain_equivariant k hφ] at h_eq
-      simpa [integrand, omega_omega] using h_eq
+    have h_const : K j ≤ rightStabilizer F :=
+      h_inv.le_rightStabilizer_sum_lastIntegrand k hφ (g (j + 1))
     have h_classes : classIntegral stdRatPoints (K j) F = ∑ r : StdClasses (K j), F r.out := by
-      rw [classIntegral_eq_classSum h_const, classSum, finsum_eq_sum_of_fintype]
-      exact sum_congr rfl fun r _ ↦ by simp [h_free j]
+      rw [classIntegral_eq_classSum h_const, classSum_eq_sum_of_free (h_free j (by omega))]
     rw [← h_integral, h_classes,
       sum_classPoints_succ j fun p ↦ ∑ x ∈ s, L x (kernelProduct k (Φ x) φ p (j + 1))]
     refine sum_congr rfl fun r _ ↦ ?_
     -- The value at `r` is a chain of length `j`, with the kernel absorbed in the coefficients.
-    let L' (x : X) : (WeylIndex (n j) κ → ℂ) →ₗ[ℂ] M :=
-      L x ∘ₗ (k j).jetMap ((k j).ω (r.out, g (j + 1)) (Φ x j))
-    have h_inv' : IsJointlyInvariant k j s L' Φ := fun a ha β ↦ by
-      simpa [L', hT, ha, Prod.mk_one_one] using h_inv a (fun i hi ↦ ha i (by omega)) (T r.out β)
-    simpa [F, integrand, L', kernelProduct, classPoints, compUpTo] using
-      ih h_inv' (fun i hi ↦ h_free i (by omega)) (Function.update g j r.out)
+    simpa [F, lastIntegrand, kernelProduct, classPoints, compUpTo] using
+      ih (h_inv.comp_last k r.out (g (j + 1))) (fun i hi ↦ h_free i (by omega))
+        (Function.update g j r.out)
 
 omit [∀ j, IsLevel (K j)] in
 /-- Let `P j g v` be a property of a point `g` of the group of stage `j` and a vector `v` of the
@@ -289,7 +321,7 @@ lemma kernelProduct_induction (P : ∀ j : ℕ, Gf E (n j) → (WeylIndex (n j) 
     P m (g m) (kernelProduct k Φ φ g m) := by
   induction m with
   | zero => exact h_base (g 0)
-  | succ j ih => exact h_step j j.lt_succ_self _ _ _ (ih fun i hi ↦ h_step i (by omega))
+  | succ j ih => exact h_step j j.lt_succ_self _ _ _ (ih fun i _ ↦ h_step i (by omega))
 
 omit [∀ j, IsLevel (K j)] in
 /-- Let `size j g v` be a size of a vector `v` of the Weyl module of stage `j` at a point `g`, and
@@ -309,6 +341,29 @@ lemma apply_kernelProduct_le_prod_mul (size : ∀ j : ℕ, Gf E (n j) → (WeylI
       ≤ r j * size j g v := h_step j hj g g' v
     _ ≤ r j * ((∏ i ∈ range j, r i) * B) := mul_le_mul_of_nonneg_left hv (hr j)
     _ = (∏ i ∈ range (j + 1), r i) * B := by rw [prod_range_succ_comm, mul_assoc]
+
+omit [Module ℚ M] [∀ j, IsLevel (K j)] in
+/-- If `P` holds for the values of `φ`, each kernel `k j` preserves `P`, and `∑ x ∈ s, L x (v x)`
+lies in `A` whenever `v x` has `P` at `q m` and is the image of the pure tensor `pure (Φ x) m`
+under one linear map, then `∑ x ∈ s, L x (kernelProduct k (Φ x) φ q m)` lies in `A`. -/
+private lemma sum_kernelProduct_mem_of_induction {X : Type*} {m : ℕ} {s : Finset X}
+    {L : X → (WeylIndex (n m) κ → ℂ) →ₗ[ℂ] M} {Φ : X → ∀ j : ℕ, S j}
+    {φ : AlgForm (n 0) κ (e 0)}
+    (P : ∀ j : ℕ, Gf E (n j) → (WeylIndex (n j) κ → ℂ) → Prop)
+    (h_step : ∀ x ∈ s, ∀ j < m, ∀ (g : Gf E (n j)) (g' : Gf E (n (j + 1)))
+      (v : WeylIndex (n j) κ → ℂ),
+      P j g v → P (j + 1) g' ((k j).jetMap ((k j).ω (g, g') (Φ x j)) v))
+    (h_base : ∀ g : Gf E (n 0), P 0 g (φ.val g)) {q : ∀ j : ℕ, Gf E (n j)} {A : Set M}
+    (hA : ∀ β : TensorChain S m →ₗ[ℂ] WeylIndex (n m) κ → ℂ,
+      let v (x : X) : WeylIndex (n m) κ → ℂ := β (pure (Φ x) m)
+      (∀ x ∈ s, P m (q m) (v x)) → ∑ x ∈ s, L x (v x) ∈ A) :
+    ∑ x ∈ s, L x (kernelProduct k (Φ x) φ q m) ∈ A := by
+  -- The product of the kernels is linear in the tensor of the data.
+  let β : TensorChain S m →ₗ[ℂ] WeylIndex (n m) κ → ℂ :=
+    lift (fun j : ℕ ↦ (k j).jetMap ∘ₗ (k j).ω (q j, q (j + 1))) (φ.val (q 0)) m
+  have hβ (x : X) : β (pure (Φ x) m) = kernelProduct k (Φ x) φ q m := by simp [β, kernelProduct]
+  simpa only [hβ] using hA β fun x hx ↦ by
+    simpa [hβ] using kernelProduct_induction k P (h_step x hx) h_base q
 
 /-- Let `φ : AlgForm (n 0) κ (e 0)` be an algebraic form of stage `0` fixed by the level `K 0`. Let
 `∑ x ∈ s, L x ⊗ Φ x` be jointly invariant for the theta kernels `k j`: it is unchanged when
@@ -336,14 +391,8 @@ lemma IsJointlyInvariant.sum_chain_mem_nsmul {X : Type*} {m : ℕ} {s : Finset X
       (∏ j ∈ range m, Nat.card (StdClasses (K j))) • A := by
   obtain ⟨g, rfl⟩ : ∃ g : ∀ j : ℕ, Gf E (n j), g m = p := ⟨Pi.mulSingle m p, by simp⟩
   have h_term (c : ∀ j : Fin m, StdClasses (K j)) :
-      ∑ x ∈ s, L x (kernelProduct k (Φ x) φ (classPoints c g) m) ∈ A := by
-    let q : ∀ j : ℕ, Gf E (n j) := classPoints c g
-    -- The product of the kernels is linear in the tensor of the data.
-    let β : TensorChain S m →ₗ[ℂ] WeylIndex (n m) κ → ℂ :=
-      lift (fun j : ℕ ↦ (k j).jetMap ∘ₗ (k j).ω (q j, q (j + 1))) (φ.val (q 0)) m
-    have hβ (x : X) : β (pure (Φ x) m) = kernelProduct k (Φ x) φ q m := by simp [β, kernelProduct]
-    simpa only [hβ] using hA β fun x hx ↦ by
-      simpa [hβ, q, classPoints_of_le] using kernelProduct_induction k P (h_step x hx) h_base q
+      ∑ x ∈ s, L x (kernelProduct k (Φ x) φ (classPoints c g) m) ∈ A :=
+    sum_kernelProduct_mem_of_induction k P h_step h_base (by simpa [classPoints_of_le] using hA)
   rw [h_inv.sum_chain_eq_sum_kernelProduct k h_free hφ g]
   simpa [prod_range] using Set.finsetSum_mem_finsetSum univ _ _ fun c _ ↦ h_term c
 
@@ -373,7 +422,7 @@ variable {P : Parameters} {D : Data P} (i : Fin 2) {w : FinPlace D.E} {n : Type}
 
 /-- The infinite places `D.Φ` of E are in bijection with the chosen places above the prime
 p_i = `D.levelPrime i`. -/
-lemma nonempty_infinitePlace_equiv_chosenPlace (i : Fin 2) : Nonempty (D.Φ ≃ D.ChosenPlace i) := by
+lemma nonempty_infinitePlace_equiv_chosenPlace : Nonempty (D.Φ ≃ D.ChosenPlace i) := by
   obtain ⟨c, h_norm, h_coprime⟩ := D.exists_piM_mul_star_eq_levelPrime_mul_coprime (i := i)
   exact nonempty_infinitePlace_equiv_finPlace (levelPrime_modEq_one D i) h_norm h_coprime
 
@@ -435,14 +484,9 @@ lemma prod_q_chosenPlace : ∏ x : (i : Fin 2) × D.ChosenPlace i,
 field at `w` has the same order as GL_l over the field with p_i elements. -/
 lemma card_GL_resField_eq_card_GL_zmod (w : D.ChosenPlace i) (l : ℕ) :
     Nat.card (GL (Fin l) (ResField w.val)) = Nat.card (GL (Fin l) (ZMod (D.levelPrime i))) := by
-  -- The residue field has p_i elements, and p_i is prime, so it is isomorphic to
-  -- `ZMod (D.levelPrime i)`.
-  let : Fintype (ResField w.val) := Fintype.ofFinite _
-  have h_card : Fintype.card (ResField w.val) = D.levelPrime i := by
-    rw [Fintype.card_eq_nat_card, card_ResField, D.q_eq_levelPrime w.property.right]
-  let e : ZMod (D.levelPrime i) ≃+* ResField w.val :=
-    ZMod.ringEquivOfPrime _ (D.levelPrime_prime i) h_card
-  exact Nat.card_congr (Units.mapEquiv e.symm.mapMatrix.toMulEquiv).toEquiv
+  -- The order of `GL_l` over a finite field depends only on the order of the field, here p_i.
+  rw [TauCeti.natCard_GL, TauCeti.natCard_GL, card_ResField,
+    D.q_eq_levelPrime w.property.right, Nat.card_zmod]
 
 variable (D) in
 /-- The product of the groups GL_l(𝔽_w) over the chosen places w above p₀ and p₁ has order
@@ -466,7 +510,7 @@ abbrev chosenLevel : Subgroup (Gf D.E n) := levelOf (n := n) D.chosenPlace ⊥
 variable {K : Subgroup (Gf D.E n)}
 
 /-- Of a place `w` above the prime `D.levelPrime i` and its conjugate, exactly one is chosen. -/
-lemma isChosen_star_iff {i : Fin 2} {w : FinPlace D.E} (hw : ↑(D.levelPrime i) ∈ w.asIdeal) :
+lemma isChosen_star_iff {i : Fin 2} (hw : ↑(D.levelPrime i) ∈ w.asIdeal) :
     D.IsChosen (star w) ↔ ¬D.IsChosen w := by
   obtain ⟨c, h_norm, h_coprime⟩ := D.exists_piM_mul_star_eq_levelPrime_mul_coprime (i := i)
   exact star_mem_iff_notMem (levelPrime_modEq_one D i) hw h_norm h_coprime
@@ -603,20 +647,11 @@ variable (D) in
 /-- The logarithm of `D.chosenGroupOrder` is at most `D.x ^ 32`, where `D.x = exp D.logX` is a scale
 of the data `D`. -/
 lemma log_chosenGroupOrder_le : log D.chosenGroupOrder ≤ D.x ^ 32 := by
-  -- `GL n` over a field with `q` elements has at most `q ^ n²` elements.
-  have h_order : D.chosenGroupOrder ≤ D.M ^ ((D.r * D.t) ^ 2 * D.f) :=
-    calc _ = ∏ i : Fin 2, Nat.card (GL (Fin (D.r * D.t)) (ZMod (D.levelPrime i))) ^ D.f :=
-          D.card_pi_GL_chosenPlace (D.r * D.t)
-      _ ≤ ∏ i : Fin 2, (D.levelPrime i ^ (D.r * D.t) ^ 2) ^ D.f := by
-          gcongr with i
-          simpa using card_GL_le (n := Fin (D.r * D.t)) (ZMod (D.levelPrime i))
-      _ = D.M ^ ((D.r * D.t) ^ 2 * D.f) := by
-          simp only [← pow_mul, Fin.prod_univ_two, Data.M, mul_pow (D.levelPrime 0)]
-  calc log D.chosenGroupOrder ≤ log (D.M ^ ((D.r * D.t) ^ 2 * D.f) : ℕ) :=
-        log_le_log (Nat.cast_pos.2 (NeZero.pos _)) (Nat.cast_le.2 h_order)
-    _ = (D.r * D.t) ^ 2 * D.f * log D.M := by simp
-    _ ≤ exp (32 * D.logX) := D.le_of_hasLogBound
-    _ = D.x ^ 32 := exp_natCast_mul 32 D.logX
+  rw [show D.chosenGroupOrder = _ from D.card_pi_GL_chosenPlace (D.r * D.t), Finset.prod_pow,
+    ← Nat.card_pi, Nat.cast_pow, log_pow]
+  grw [TauCeti.log_natCard_pi_GL_le (fun i : Fin 2 ↦ ZMod (D.levelPrime i))]
+  simpa only [Nat.card_fin, Nat.card_zmod, Fin.prod_univ_two, ← Nat.cast_mul, Data.M] using
+    (D.le_of_hasLogBound : D.f * (((D.r * D.t : ℕ) : ℝ) ^ 2 * log D.M) ≤ D.x ^ 32)
 
 /-- The bound `log chosenGroupOrder ≤ D.x ^ 32 = exp (32 * D.logX)`, as a logarithmic upper
 bound. -/

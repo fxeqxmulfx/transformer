@@ -1,7 +1,7 @@
 module
 
 import Mathlib.Dynamics.Ergodic.Action.Regular
-import Mathlib.Topology.Algebra.ProperConstSMul
+import TauCeti.Topology.Algebra.Group.FiniteType
 import TauCeti.Topology.Algebra.Group.Units
 import TauCeti.Topology.Instances.Matrix
 public import Lib.Adelic.Reduction.FiniteVolume
@@ -66,7 +66,7 @@ standard form. `V.ratEmbed γ = x⁻¹ γ x` embeds `U(J)(E)` in it with image `
 
 section MahlerSpace
 
-open Matrix NumberField QuotientGroup PiLp ConjAct
+open Matrix NumberField QuotientGroup PiLp
 open scoped Pointwise
 
 namespace New.Space
@@ -131,7 +131,10 @@ space: for each real `R` there is a compact subset `C` of the adelic unitary gro
 every `g` with `V.height g ≤ R` has `γ * g ∈ C` for some `γ` in the group `V.Γ` of rational points
 (the elements `x⁻¹γx`, with `x` the point of `V` and `γ` in the rational unitary group of `V.J`).
 Here `V.height g = 1/λ`, where `λ` is the first minimum of the moved space `V.move g` cut off at `1`
-(`firstMinimum`). -/
+(`firstMinimum`).
+
+This is a special case of [Godement, *Domaines fondamentaux des groupes arithmétiques*
+(Théorème 1 (2.2), p. 204)][godement1964]. -/
 lemma mahler_criterion (R : ℝ) :
     ∃ C : Set (G E s), IsCompact C ∧ ∀ g : G E s, V.height g ≤ R → ∃ γ ∈ V.Γ, γ * g ∈ C := by
   -- At a point `g` of height at most `R` the lattice holds a basis `Y` of length at most `c * R`.
@@ -161,7 +164,8 @@ compact modulo the group `V.Γ` of rational points: there is a compact `C` such 
 as for constant `s`.
 
 A special case of the compactness theorem for anisotropic groups (Borel–Harish-Chandra,
-Mostow–Tamagawa), part of the reduction theory. -/
+Mostow–Tamagawa), part of the reduction theory: [Borel, *Some finiteness properties of adele groups
+over number fields* (Theorem 5.6 (ii), p. 21)][borel1963]. -/
 lemma isCocompact_of_definite (h_definite : ∀ i j : n, s i = s j := by simp) :
     V.Γ.IsCocompact := by
   obtain ⟨C, hC, h_cover⟩ := V.mahler_criterion 1
@@ -188,25 +192,23 @@ lemma isCocompact_finitePart : V.Γf.IsCocompact := by
 `(Γf, K)` has finite type (`HasFiniteType`): there are finitely many double cosets `Γf \ Gf / K`,
 the stabilisers `Γf ∩ g K g⁻¹` are finite, and `K` is open and compact.
 
-A special case of Borel's finiteness of class numbers. Only forms with an adelic orthonormal frame
-are covered, at open subgroups of the standard level. -/
+This is a special case of Borel's finiteness of class numbers, [Borel, *Some finiteness properties
+of adele groups over number fields* (Theorem 5.1, p. 19)][borel1963]. Only forms with an adelic
+orthonormal frame are covered, at open subgroups of the standard level. -/
 instance hasFiniteType_of_isLevel {K : Subgroup (Gf E n)} [hK : IsLevel K] :
     HasFiniteType V.Γf K := by
-  refine ⟨?_, fun g ↦ ?_, hK.isOpen, hK.isCompact⟩
-  · -- A compact set `C` with `Γf C = Gf` meets finitely many cosets of the open group `K`.
-    obtain ⟨C, hC, hcover⟩ := V.isCocompact_finitePart
-    refine (finite_quotient_image_of_isCompact hK.isOpen hC).of_surjective
-      (fun c ↦ ⟦c.val.out⟧) (Quot.ind fun g ↦ ?_)
-    -- the class of `g` comes from the coset of `γ * g ∈ C`
-    obtain ⟨γ, hγ, (hγg : γ * g ∈ C)⟩ := hcover g
-    obtain ⟨k, hk⟩ := mk_out_eq_mul K (γ * g)
-    have h_class : DoubleCoset.mk V.Γf K g = DoubleCoset.mk V.Γf K (⟦γ * g⟧ : Gf E n ⧸ K).out :=
-      (DoubleCoset.eq ..).mpr ⟨γ, hγ, k, k.prop, hk⟩
-    exact ⟨⟨γ * g, γ * g, hγg, rfl⟩, h_class.symm⟩
-  · -- The discrete closed group `Γf` meets the compact set `g K g⁻¹` in a finite set.
-    exact ((hK.isCompact.preimage_smul (toConjAct g⁻¹)).inter_left
-      V.Γf.isClosed_of_discreteTopology).finite (IsDiscrete.mono ⟨mod_cast inferInstance⟩
-        inf_le_left)
+  -- A compact set `C` with `Γf C = Gf` has inverses `C⁻¹` covering `Gf ⧸ Γf`, giving compactness.
+  obtain ⟨C, hC, hcover⟩ := V.isCocompact_finitePart
+  have : CompactSpace (Gf E n ⧸ V.Γf) := ⟨by
+    have hsurj : ((↑) '' C⁻¹ : Set (Gf E n ⧸ V.Γf)) = Set.univ :=
+      Set.eq_univ_of_forall <| mk_surjective.forall.2 fun g ↦ by
+        obtain ⟨γ, hγ, hγg⟩ := hcover g⁻¹
+        exact ⟨g * γ⁻¹, by simpa using hγg, QuotientGroup.eq.2 (by simpa [mul_assoc] using hγ)⟩
+    exact hsurj ▸ hC.inv.image continuous_mk⟩
+  -- Apply Tau Ceti's finiteness theorem and identify its Mackey subgroup with `classAut`.
+  have h := V.Γf.hasFiniteType_of_compactSpace_quotient K hK.isOpen hK.isCompact
+  exact ⟨h.finite_doubleCoset, fun g ↦
+    (classAut_eq_mackeySubgroup V.Γf K g).symm ▸ h.finite_mackeySubgroup g, hK.isOpen, hK.isCompact⟩
 
 end New.Space
 
@@ -252,6 +254,7 @@ lemma measureReal_eq_inv_stdLevelIndex (K : Subgroup (Gf E n)) [hK : IsLevel K] 
     measure_inter_eq_inv_relIndex isCompact_stdLevel hK.isOpen volume volume_stdLevel,
     ENNReal.toReal_inv, ENNReal.toReal_natCast]
 
+/-- Every level subgroup `K` has positive finite volume `0 < volume.real (K : Set (Gf E n))`. -/
 lemma measureReal_pos_of_isLevel (K : Subgroup (Gf E n)) [hK : IsLevel K] :
     0 < volume.real (K : Set (Gf E n)) :=
   ENNReal.toReal_pos (hK.isOpen.measure_ne_zero _ ⟨1, K.one_mem⟩) hK.isCompact.measure_ne_top
@@ -294,7 +297,6 @@ lemma integral_indicator_univ_prod_coset {F : G E (1 : n → ℤˣ) → W} {f : 
     (h_int : Integrable ((univ ×ˢ ((u * ·) '' (K : Set (Gf E n)))).indicator F)) :
     ∫ g : GInf E (1 : n → ℤˣ) × Gf E n, (univ ×ˢ ((u * ·) '' (K : Set (Gf E n)))).indicator F g =
       (stdLevelIndex K : W)⁻¹ * f u := by
-  classical
   let Φ : G E (1 : n → ℤˣ) → W := (univ ×ˢ ((u * ·) '' K)).indicator F
   -- As `f` is constant on `u K`, the integral is `vol K * f u`.
   have h_slice (k : Gf E n) :
@@ -307,6 +309,43 @@ lemma integral_indicator_univ_prod_coset {F : G E (1 : n → ℤˣ) → W} {f : 
     _ = (stdLevelIndex K : W)⁻¹ * f u := by
       simp [h_slice, integral_indicator_const _ hK.isOpen.measurableSet,
         measureReal_eq_inv_stdLevelIndex, RCLike.real_smul_eq_coe_mul]
+
+/-- A left `V.Γ`-invariant function `F` on `G E 1` decomposes as the weighted sum over double
+cosets `c : DoubleCosets V.Γf K` of the `V.Γ`-orbit sums of the coset pieces
+`(univ ×ˢ ((c.out * ·) '' K)).indicator F`, weighted by `#(classAut V.Γf K c.out)⁻¹`. -/
+private lemma eq_sum_orbit_indicator_coset {V : Space E n 1} {F : G E (1 : n → ℤˣ) → W}
+    (hF_left : V.Γ.FixesLeft F) (K : Subgroup (Gf E n)) [hK : IsLevel K]
+    (g : G E (1 : n → ℤˣ)) :
+    F g = ∑ c : DoubleCosets V.Γf K, (Nat.card (classAut V.Γf K c.out) : ℝ)⁻¹ •
+      ∫ γ : V.Γ, (univ ×ˢ ((c.out * ·) '' (K : Set (Gf E n)))).indicator F (γ • g) ∂count := by
+  classical
+  -- The projection to `Gf E n` maps `V.Γ` bijectively onto `V.Γf`.
+  let finPart (γ : V.Γ) : Gf E n := (γ : G E (1 : n → ℤˣ)).2
+  have h_inj : Function.Injective finPart :=
+    (V.fact_embFin_injective.out.injOn_range (g := Prod.snd)).injective
+  have h_surj : ∀ a ∈ V.Γf, ∃ γ : V.Γ, finPart γ = a :=
+    forall_mem_range.2 fun γ ↦ ⟨⟨V.ratEmbed γ, γ, rfl⟩, rfl⟩
+  -- `T g h : Finset V.Γ` is the set of `γ` with `g⁻¹ * finPart γ * h ∈ K`; it has
+  -- `#(classAut V.Γf K g)` elements if `g` and `h` lie in one class, and none otherwise.
+  choose T hT card_T using fun g h ↦ exists_transporter V.Γf h_inj h_surj K g h
+  let Φ (u : Gf E n) : G E (1 : n → ℤˣ) → W := (univ ×ˢ ((u * ·) '' K)).indicator F
+  -- The `γ` that move `g` into `G_∞ × u K` form the finite set `T u g.2`, and `F (γ * g) = F g`.
+  have h_orbit (u : Gf E n) :
+      ∫ γ : V.Γ, Φ u (γ • g) ∂count = ((T u g.2).card : ℝ) • F g := by
+    have h_ind : (fun γ : V.Γ ↦ Φ u (γ • g)) = (T u g.2 : Set V.Γ).indicator fun _ ↦ F g := by
+      ext ⟨_, δ, rfl⟩
+      have hγ : (V.ratEmbed δ).2 ∈ V.Γf := ⟨δ, rfl⟩
+      simp [Φ, finPart, indicator, hT, hγ, Subgroup.smul_def, hF_left _ ⟨δ, rfl⟩, mul_assoc]
+    rw [h_ind, integral_indicator_const _ (T u g.2).measurableSet, measureReal_def,
+      count_apply_finset, ENNReal.toReal_natCast]
+  -- Only the class `c` of `g.2` contributes, with as many terms as `c.out` has automorphisms.
+  let weight (c : DoubleCosets V.Γf K) : ℝ := (Nat.card (classAut V.Γf K c.out) : ℝ)⁻¹
+  -- The transporter cardinalities have total weight one.
+  have h_mass : ∑ c : DoubleCosets V.Γf K, weight c * ((T c.out g.2).card : ℝ) = 1 := by
+    simpa only [classSum, finsum_eq_sum_of_fintype, Rat.smul_def, Rat.cast_inv, Rat.cast_natCast,
+      weight, card_T] using (classSum_ite_card_classAut (Γ := V.Γf) (K := K) g.2)
+  change F g = ∑ c, weight c • ∫ γ : V.Γ, Φ c.out (γ • g) ∂count
+  simp only [h_orbit, smul_smul, ← Finset.sum_smul, h_mass, one_smul]
 
 /-- Let `V` be a space with all signs `1`: a hermitian matrix `J` over `E` and a point `x`. Write
 `V.Γ` for its rational points `x⁻¹γx` (`γ ∈ U(J)(E)`) in `G = G_∞ × G_f`, and `V.Γf` for their
@@ -324,45 +363,17 @@ lemma integral_quotMeasure_eq_classSum {V : Space E n 1} {F : G E (1 : n → ℤ
     ∫ g : G E (1 : n → ℤˣ), F g ∂V.quotMeasure = (stdLevelIndex K : W)⁻¹ * classSum V.Γf K f := by
   classical
   -- Cut `F` into the pieces `Φ u` on the cosets `G_∞ × u K`, `u` a class representative, and unfold
-  -- each piece. The projection to `Gf E n` maps `V.Γ` bijectively onto `V.Γf`.
-  let finPart (γ : V.Γ) : Gf E n := (γ : G E (1 : n → ℤˣ)).2
-  have h_inj : Function.Injective finPart :=
-    (V.fact_embFin_injective.out.injOn_range (g := Prod.snd)).injective
-  have h_surj : ∀ a ∈ V.Γf, ∃ γ : V.Γ, finPart γ = a :=
-    forall_mem_range.2 fun γ ↦ ⟨⟨V.ratEmbed γ, γ, rfl⟩, rfl⟩
-  -- `T g h : Finset V.Γ` is the set of `γ` with `g⁻¹ * finPart γ * h ∈ K`; it has
-  -- `#(classAut V.Γf K g)` elements if `g` and `h` lie in one class, and none otherwise.
-  choose T hT card_T using exists_transporter V.Γf h_inj h_surj K
+  -- each piece.
   let Φ (u : Gf E n) : G E (1 : n → ℤˣ) → W := (univ ×ˢ ((u * ·) '' K)).indicator F
+  let weight (c : DoubleCosets V.Γf K) : ℝ := (Nat.card (classAut V.Γf K c.out) : ℝ)⁻¹
   have h_int (u : Gf E n) : Integrable (Φ u) := by
     have h_compact :
         IsCompact (univ ×ˢ ((u * ·) '' (K : Set (Gf E n))) : Set (G E (1 : n → ℤˣ))) :=
       isCompact_univ.prod (hK.isCompact.image (continuous_const_mul u))
     exact (hF_cont.continuousOn.integrableOn_compact h_compact).integrable_indicator
       h_compact.measurableSet
-  -- The `γ` that move `g` into `G_∞ × u K` form the finite set `T u g.2`, and `F (γ * g) = F g`.
-  have h_orbit (u : Gf E n) (g : G E (1 : n → ℤˣ)) :
-      ∫ γ : V.Γ, Φ u (γ • g) ∂count = ((T u g.2).card : ℝ) • F g := by
-    have h_ind : (fun γ : V.Γ ↦ Φ u (γ • g)) = (T u g.2 : Set V.Γ).indicator fun _ ↦ F g := by
-      ext ⟨_, δ, rfl⟩
-      have hγ : (V.ratEmbed δ).2 ∈ V.Γf := ⟨δ, rfl⟩
-      simp [Φ, finPart, indicator, hT, hγ, Subgroup.smul_def, hF_left _ ⟨δ, rfl⟩, mul_assoc]
-    rw [h_ind, integral_indicator_const _ (T u g.2).measurableSet, measureReal_def,
-      count_apply_finset, ENNReal.toReal_natCast]
-  -- Only the class `c` of `g.2` contributes, with as many terms as `c.out` has automorphisms.
-  let weight (c : DoubleCosets V.Γf K) : ℝ := (Nat.card (classAut V.Γf K c.out) : ℝ)⁻¹
-  have h_weight (c : DoubleCosets V.Γf K) : weight c * Nat.card (classAut V.Γf K c.out) = 1 :=
-    have h_finite : Finite (classAut V.Γf K c.out) := finite_aut c.out
-    inv_mul_cancel₀ (Nat.cast_ne_zero.2 Nat.card_pos.ne')
-  have h_term (g : G E (1 : n → ℤˣ)) (c : DoubleCosets V.Γf K) :
-      weight c • ∫ γ : V.Γ, Φ c.out (γ • g) ∂count =
-        if c = DoubleCoset.mk V.Γf K g.2 then F g else 0 := by
-    rw [h_orbit, card_T, out_eq', smul_smul]
-    split_ifs
-    · rw [h_weight, one_smul]
-    · rw [Nat.cast_zero, mul_zero, zero_smul]
-  have h_sum (g : G E (1 : n → ℤˣ)) : F g = ∑ c, weight c • ∫ γ : V.Γ, Φ c.out (γ • g) ∂count := by
-    simp only [h_term, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+  have h_sum (g : G E (1 : n → ℤˣ)) : F g = ∑ c, weight c • ∫ γ : V.Γ, Φ c.out (γ • g) ∂count :=
+    eq_sum_orbit_indicator_coset hF_left K g
   have h_unfold (c : DoubleCosets V.Γf K) :
       Integrable (fun g : G E (1 : n → ℤˣ) ↦ ∫ γ : V.Γ, Φ c.out (γ • g) ∂count) V.quotMeasure ∧
         ∫ g, ∫ γ : V.Γ, Φ c.out (γ • g) ∂count ∂V.quotMeasure = ∫ g, Φ c.out g :=

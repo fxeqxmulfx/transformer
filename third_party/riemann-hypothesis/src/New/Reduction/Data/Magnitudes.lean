@@ -23,7 +23,8 @@ to the data `D`. A table of the sizes is in `New.Reduction.Data.Sizes`.
   `scale_arith` decides from `New.Data.scale_inequalities'`. So `D.le_of_hasLogBound` or
   `D.nat_le_of_hasLogBound` alone proves such an inequality; where `scale_arith` does not apply,
   `D.le_of_hasLogBound (by scale_grind D)`. (`grind` with the numerals of
-  `New.Data.scale_inequalities` gives proofs the kernel cannot check outside a `module`.)
+  `New.Data.scale_inequalities` gives proofs the kernel cannot check outside a `module`.) Where the
+  exponents nest many `max` and `scale_arith` is slow, `D.le_of_hasLogBound (by scale_split D)`.
 * `New.Data.k_add_t_add_one_le_halfGap`: at the end, inequalities and parities of the ranks `m`,
   `k`, `r`, `t`, `n j` and of `halfGap`.
 
@@ -43,6 +44,8 @@ Notions from other files:
 noncomputable section
 
 open Real Set Finset Nat NeZero
+
+open TauCeti.OneSidedBound (towerDeg)
 
 namespace New.Data
 
@@ -77,13 +80,13 @@ lemma le_constantBound :
   exact ⟨by linarith, by linarith, by linarith, by linarith⟩
 
 /-- The five inequalities between the scales of the data, as one statement. They say that
-`10¹² P.constantBound ≤ log log b`, `(log b) ^ 100 ≤ x`, `x ^ 10⁶ ≤ x₁`, `x₁ ^ 10⁶ ≤ b` and
+`100 P.constantBound ≤ log log b`, `(log b) ^ 100 ≤ x`, `x ^ 1000 ≤ x₁`, `x₁ ^ 100 ≤ b` and
 `(log x₁) ^ 6 ≤ log b`. -/
 lemma scale_inequalities :
-    1e12 * P.constantBound ≤ log D.logB ∧
+    100 * P.constantBound ≤ log D.logB ∧
     100 * log D.logB ≤ D.logX ∧
-    1e6 * D.logX ≤ D.logX₁ ∧
-    1e6 * D.logX₁ ≤ D.logB ∧
+    1000 * D.logX ≤ D.logX₁ ∧
+    100 * D.logX₁ ≤ D.logB ∧
     6 * log D.logX₁ ≤ log D.logB :=
   ⟨D.constantBound_le, D.mul_log_logB_le_logX, D.logX_le_logX₁, D.logX₁_le_logB,
     D.log_logX₁_le_log_logB⟩
@@ -173,10 +176,10 @@ attribute [grind! .] le_constantBound r_odd m_even
 lemma scale_inequalities' :
     (64 ≤ P.constantBound ∧ P.q₀ ≤ P.constantBound ∧ P.d ≤ P.constantBound ∧
       φ P.q₀ ≤ P.constantBound) ∧
-    1e12 * P.constantBound ≤ log D.logB ∧
+    100 * P.constantBound ≤ log D.logB ∧
     100 * log D.logB ≤ D.logX ∧
-    1e6 * D.logX ≤ D.logX₁ ∧
-    1e6 * D.logX₁ ≤ D.logB ∧
+    1000 * D.logX ≤ D.logX₁ ∧
+    100 * D.logX₁ ≤ D.logB ∧
     6 * log D.logX₁ ≤ log D.logB :=
   ⟨le_constantBound, D.scale_inequalities⟩
 
@@ -195,12 +198,34 @@ macro_rules
       try split_ifs
       all_goals linarith))
 
+/-- `scale_split D` proves the comparison of exponents in `New.Data.le_of_hasLogBound` and its
+variants, like their default argument `scale_arith D`, for exponents with many nested `max` and
+`min`. `scale_arith` splits each of them into two cases, so the number of cases grows exponentially.
+`scale_split` first moves sums inside `max` and `min`, so that a `max` on the smaller side or a
+`min` on the larger side splits the goal into several goals, and only splits what is left into
+cases. -/
+syntax "scale_split " ident : tactic
+
+macro_rules
+  | `(tactic| scale_split $D) => `(tactic| (
+      clear_aux_decl
+      clear * - $D
+      repeat clear ‹_›
+      obtain ⟨⟨_, _, _, _⟩, _, _, _, _, _⟩ := New.Data.scale_inequalities' $D
+      try simp only [Bool.false_eq_true, ↓reduceIte, Nat.cast_zero, Nat.cast_one, Nat.cast_ofNat]
+      try simp only [← max_add_add_right, ← max_add_add_left, ← min_add_add_right,
+        ← min_add_add_left, max_lt_iff, max_le_iff, lt_min_iff, le_min_iff]
+      repeat' apply And.intro
+      all_goals try simp only [max_def, min_def]
+      all_goals try split_ifs
+      all_goals linarith))
+
 /-- The inequalities of `New.Data.scale_inequalities'` that `scale_grind` uses, with numerals of
 at most `1000`. -/
 lemma scale_inequalities_small :
-    64 ≤ P.constantBound ∧ 1000 * P.constantBound ≤ log D.logB ∧ 100 * log D.logB ≤ D.logX ∧
-      1000 * D.logX ≤ D.logX₁ ∧ 1000 * D.logX₁ ≤ D.logB := by
-  obtain ⟨⟨h64, -, -, -⟩, hc, hL, hX, hX₁, -⟩ := D.scale_inequalities'
+    64 ≤ P.constantBound ∧ 100 * P.constantBound ≤ log D.logB ∧ 100 * log D.logB ≤ D.logX ∧
+      1000 * D.logX ≤ D.logX₁ ∧ 100 * D.logX₁ ≤ D.logB := by
+  obtain ⟨⟨h64, -, -, -⟩, _, hL, _, _, -⟩ := D.scale_inequalities'
   exact ⟨h64, by linarith, hL, by linarith, by linarith⟩
 
 /-- `scale_grind D` proves an inequality between exponents of the data `D` that `scale_arith` does
@@ -235,6 +260,10 @@ lemma hasLogLower_iff : D.HasLogLower F l ↔ exp l ≤ F :=
 lemma HasLogBound.pos [D.HasLogLower F l] : 0 < F :=
   (exp_pos l).trans_le (D.hasLogLower_iff.1 inferInstance)
 
+/-- An upper exponent bounds `F` itself without a sign assumption. -/
+lemma HasLogBound.le_exp [h : D.HasLogUpper F l] : F ≤ exp l :=
+  le_of_abs_le (D.hasLogUpper_iff.1 h)
+
 section
 
 variable {D}
@@ -248,8 +277,7 @@ lemma HasLogBound.of_mem_Icc {F l l' c : ℝ} {u : Bool} (G H : ℝ)
     HasLogBound D u F c := by
   obtain ⟨hG, hH⟩ : G ≤ F ∧ F ≤ H := h_mem
   have h_lower : exp l ≤ F := (D.hasLogLower_iff.1 inferInstance).trans hG
-  have h_upper : F ≤ exp l' :=
-    hH.trans ((le_abs_self H).trans (D.hasLogUpper_iff.1 inferInstance))
+  have h_upper : F ≤ exp l' := hH.trans (HasLogBound.le_exp D)
   cases u
   · exact D.hasLogLower_iff.2 ((exp_le_exp.2 h_exp).trans h_lower)
   · have h_abs : |F| = F := abs_of_pos ((exp_pos l).trans_le h_lower)
@@ -284,6 +312,10 @@ instance : HasLogBound D u 1 0 := ⟨by cases u <;> simp⟩
 /-- The exponent of `exp c` is `c`, in both directions. -/
 instance : HasLogBound D u (Real.exp c) c := ⟨by cases u <;> simp⟩
 
+/-- A positive `F` has the exponent `log F`, in both directions. -/
+lemma hasLogBound_log (hF : 0 < F) : HasLogBound D u F (Real.log F) := by
+  simpa only [exp_log hF] using (inferInstance : HasLogBound D u (exp (Real.log F)) (Real.log F))
+
 variable [HasLogBound D u F l]
 
 /-- Exponents are multiplied by `A` under taking `A`-th powers. -/
@@ -304,7 +336,7 @@ instance : HasLogBound D u √F (l / 2) := by
     exact sqrt_le_sqrt (D.hasLogLower_iff.1 inferInstance)
   · refine D.hasLogUpper_iff.2 ?_
     rw [exp_half, abs_of_nonneg (sqrt_nonneg F)]
-    exact sqrt_le_sqrt ((le_abs_self F).trans (D.hasLogUpper_iff.1 inferInstance))
+    exact sqrt_le_sqrt (HasLogBound.le_exp D)
 
 variable [HasLogBound D u G l']
 
@@ -356,7 +388,7 @@ instance [D.HasLogLower F l] : D.HasLogUpper F⁻¹ (-l) := by
 instance [D.HasLogUpper F l] [D.HasLogLower F l'] : D.HasLogLower F⁻¹ (-l) := by
   refine D.hasLogLower_iff.2 ?_
   rw [exp_neg]
-  exact inv_anti₀ (HasLogBound.pos D) ((le_abs_self F).trans (D.hasLogUpper_iff.1 inferInstance))
+  exact inv_anti₀ (HasLogBound.pos D) (HasLogBound.le_exp D)
 
 /-- An exponent of `F` plus one of `G⁻¹` is one of `F / G`. -/
 instance [HasLogBound D u G⁻¹ l'] : HasLogBound D u (F / G) (l + l') := by
@@ -379,21 +411,15 @@ instance [D.HasLogUpper (|F| + 1) c] : HasLogBound D u ⌈F⌉₊ (if u then c e
   grind [HasLogBound, one_le_cast, ceil_lt_add_one, le_ceil, ceil_eq_zero]
 
 /-- `log b` has the exponent `log log b`, in both directions. -/
-instance : HasLogBound D u D.logB (Real.log D.logB) := by
-  have h_pos : 0 < D.logB := by scale_arith D
-  refine ⟨?_⟩
-  rw [exp_log h_pos, abs_of_pos h_pos]
-  split <;> exact le_rfl
+instance : HasLogBound D u D.logB (Real.log D.logB) :=
+  D.hasLogBound_log (by scale_arith D)
 
 /-- `log x₁` has the exponent `log log x₁`, in both directions. -/
-instance : HasLogBound D u D.logX₁ (Real.log D.logX₁) := by
-  have h_pos : 0 < D.logX₁ := by scale_arith D
-  refine ⟨?_⟩
-  rw [exp_log h_pos, abs_of_pos h_pos]
-  split <;> exact le_rfl
+instance : HasLogBound D u D.logX₁ (Real.log D.logX₁) :=
+  D.hasLogBound_log (by scale_arith D)
 
 /-- The exponent `s = D.towerExp`, which satisfies `2 ^ s = m ^ 22`, is at most `log x₁`, since
-`s ≤ 32 log x` and `10⁶ log x ≤ log x₁`. -/
+`s ≤ 32 log x` and `1000 log x ≤ log x₁`. -/
 instance : D.HasLogUpper D.towerExp (Real.log D.logX₁) := by
   have h_pos : 0 < D.logX₁ := by scale_arith D
   refine D.hasLogUpper_iff.2 ?_
@@ -403,7 +429,7 @@ instance : D.HasLogUpper D.towerExp (Real.log D.logX₁) := by
 
 /-- If `|F| ≤ exp l` and `|G| ≤ F`, then `|G| ≤ exp l`: an upper exponent of `F` is one of `G`. -/
 lemma hasLogUpper_of_abs_le [D.HasLogUpper F l] (hGF : |G| ≤ F) : D.HasLogUpper G l :=
-  D.hasLogUpper_iff.2 (hGF.trans ((le_abs_self F).trans (D.hasLogUpper_iff.1 inferInstance)))
+  D.hasLogUpper_iff.2 (hGF.trans (HasLogBound.le_exp D))
 
 /-- If `|F| ≤ exp l` and `0 ≤ G ≤ F`, then `|G| ≤ exp l`: an upper exponent of `F` is one of
 `G`. -/
@@ -425,8 +451,7 @@ instance (priority := low) [D.HasLogUpper F l] [D.HasLogLower F l'] :
   have h_pos : 0 < F := HasLogBound.pos D
   have h_lower : l' ≤ Real.log F :=
     (le_log_iff_exp_le h_pos).2 (D.hasLogLower_iff.1 inferInstance)
-  have h_upper : Real.log F ≤ l :=
-    (log_le_iff_le_exp h_pos).2 ((le_abs_self F).trans (D.hasLogUpper_iff.1 inferInstance))
+  have h_upper : Real.log F ≤ l := (log_le_iff_le_exp h_pos).2 (HasLogBound.le_exp D)
   have h_abs : |Real.log F| ≤ max l (-l') :=
     abs_le.2 ⟨by linarith [le_max_right l (-l')], h_upper.trans (le_max_left l (-l'))⟩
   -- `y ≤ exp y` for `y = max l (-l') - 99 * logB`
@@ -461,8 +486,7 @@ protected lemma lt_of_hasLogBound
       repeat clear ‹_›
       scale_arith D) :
     F < G :=
-  calc F ≤ |F| := le_abs_self F
-    _ ≤ exp l := D.hasLogUpper_iff.1 inferInstance
+  calc F ≤ exp l := HasLogBound.le_exp D
     _ < exp l' := exp_lt_exp.2 h_exp
     _ ≤ G := D.hasLogLower_iff.1 inferInstance
 
@@ -509,7 +533,7 @@ instance : HasLogBound D u D.r (5 * D.logX + (if u then 3 else 0)) :=
   .of_mem_Icc (exp (5 * D.logX)) (3 * exp (5 * D.logX)) D.r_mem
     (by cases u <;> grind [D.scale_inequalities])
 
-/-- The constant `P.constantBound` is at most `log b`, since `10¹² P.constantBound ≤ log log b`. -/
+/-- The constant `P.constantBound` is at most `log b`, since `100 P.constantBound ≤ log log b`. -/
 instance : D.HasLogUpper P.constantBound (Real.log D.logB) := by
   have h_pos : 0 < D.logB := by scale_arith D
   refine D.hasLogUpper_iff.2 ?_
@@ -565,7 +589,7 @@ instance :
   have h_pow : D.HasLogUpper (3 ^ Nat.log 3 D.towerExp : ℕ) (max (Real.log D.logX₁) 1 + 1) :=
     D.hasLogUpper_of_le (pow_log_le_add_one 3 D.towerExp)
   -- so instance search has an exponent for each factor of `3 ^ (Nat.log 3 s + 5) * 2 ^ s`
-  rw [towerDeg, pow_add]
+  rw [TauCeti.OneSidedBound.towerDeg_eq, pow_add]
   exact .of_lower_of_upper (by cases u <;> scale_arith D)
 
 /-- `x¹¹ ≤ f ≤ exp P.constantBound * x¹¹ (log b)^{1/5}` for the number `f` of infinite places of
@@ -664,7 +688,7 @@ lemma k_pos : 0 < D.k := by
   exact h_one
 
 /-- The ranks `n j = k + j (t + 1)` increase with `j`. -/
-lemma n_mono : Monotone D.n := fun i j hij ↦ by
+lemma n_mono : Monotone D.n := fun i j _ ↦ by
   simp only [n]
   gcongr
 

@@ -3,6 +3,7 @@ module
 public import Mathlib.RingTheory.MvPowerSeries.Rename
 import Mathlib.RingTheory.Coalgebra.CoassocSimps
 public import Lib.GLn.SchurModule.Basic
+import Lib.GLn.SchurModule.SchurMatrix
 public import Lib.General.LinearAlgebra.PolarDecomposition
 public import Lib.Shimura.ComplexTheta.DimensionFormula
 public import Lib.Weil.Construction.VacuumProjections
@@ -54,6 +55,8 @@ See also `Lib.Weil.CompactLift.DefiniteThetaLift` and `Lib.Weil.DualPair.KernelL
 
 noncomputable section
 
+open NumberField Finset New.Fock
+
 /-!
 ## Standard spaces, Taylor series of theta functions and Schur jets
 
@@ -64,7 +67,7 @@ A weight `κ` gives the number `κ τ h` of columns of height `h` at the place `
 
 namespace New
 
-open NumberField MvPolynomial Nat Finsupp Finset Fock
+open MvPolynomial Nat Finsupp
 
 variable {E : Type} [Field E] [CMType E] [WeilData E]
   {n n' : Type} [Fintype n] [DecidableEq n] [Fintype n'] [DecidableEq n']
@@ -115,6 +118,18 @@ def schurJet {Φ R : Type} [Fintype Φ] [DecidableEq Φ] [CommRing R] (κ : Φ �
   (LinearMap.mapMatrixLinear R ∘ₗ jetPairing.flip).flip
     (schur κ fun τ : Φ ↦ Matrix.of fun (b : n') (c : n) ↦ X (τ, b, c))
 
+/-- When the diagram fits both ranks, applying a ring homomorphism to an entry of `schurJet`
+equals taking the Schur jet of the coefficient-wise mapped power series, because both
+`jetPairing` and the Schur polynomial entries commute with ring homomorphisms. -/
+lemma map_schurJet {Φ n n' : Type} [Fintype Φ] [DecidableEq Φ] [Fintype n] [Fintype n']
+    {κ : Φ → ℕ → ℕ} (hκ : FitsRanks (fun _ ↦ n) (fun _ ↦ n') κ) {R S : Type}
+    [CommRing R] [CommRing S] (i' : WeylIndexFamily (fun _ : Φ ↦ n') κ)
+    (i : WeylIndexFamily (fun _ : Φ ↦ n) κ) (f : R →+* S)
+    (F : MvPowerSeries (Φ × n' × n) R) :
+    f (schurJet κ F i' i) = schurJet κ (F.map f) i' i := by
+  classical
+  simp [schurJet, map_jetPairing, map_schur hκ]
+
 end New
 
 /-! ## Conjugate jets and the constant term -/
@@ -150,8 +165,7 @@ cocycles under rational points.
 
 namespace New
 
-open NumberField Complex Finset WeilData Space ComplexConjugate stdLattice Heisenberg ThetaTori
-  Fock
+open Complex WeilData Space ComplexConjugate stdLattice Heisenberg ThetaTori
 
 variable {E n : Type} [Field E] [CMType E] [WeilData E] (γ : n → E)
 
@@ -161,6 +175,7 @@ variable {E n : Type} [Field E] [CMType E] [WeilData E] (γ : n → E)
 Im τ(ȷ))·τ(γ_i) at (τ, i), where τ(c) is written `Φ τ c`. -/
 noncomputable def realImage (p : InfinitePlace E × n) : ℂ := realCoord (toAdele ∘ γ) p
 
+/-- `finiteImage : (n → E) → (n → 𝔸f E)` has dense range. -/
 lemma denseRange_finiteImage : DenseRange (α := n → E) finiteImage :=
   -- In each coordinate: `E` is dense in the finite adeles, and multiplication by `α⁻¹` is onto.
   DenseRange.piMap fun _ ↦
@@ -228,57 +243,89 @@ lemma entireTheta_translate_finiteImage (V : Space E n ε)
 /-! ### The product formula -/
 
 omit [Fintype n] [DecidableEq n] in
+/-- Scalar multiplication by `c : E` acts on the archimedean embedding `realImage` coordinatewise
+via the complex embedding `Φ p.1 c`. -/
 lemma realImage_smul_apply (c : E) (p : InfinitePlace E × n) :
     realImage (c • γ) p = Φ p.1 c * realImage γ p := by
   simp [realImage, realCoord, fieldEq]
 
 omit [Fintype n] [DecidableEq n] in
+/-- Scalar multiplication by `c : E` acts on the finite adelic embedding `finiteImage`
+coordinatewise via `algebraMap E (𝔸f E) c`. -/
 lemma finiteImage_smul_apply (c : E) (j : n) :
     finiteImage (c • γ) j = algebraMap E (𝔸f E) c * finiteImage γ j := by
   simp [finiteImage, mul_left_comm]
 
+/-- For rational vectors `γ, γ'` with finite images `x, x'`, the adelic Heisenberg cocycle, which is
+the product of the real cocycle `β` of `realHeisenberg` at the real images (which is
+`exp (-π i ratRiemannForm γ γ')`; see `exp_ratRiemannForm`) and of the finite character
+`ψ₀ (x'* x / 2)`, is `1`. -/
+lemma realHeisenberg_beta_mul_selfDualAddChar_eq_one (γ γ' : n → E) :
+    (Fock.realHeisenberg fun _ : InfinitePlace E × n ↦ 1).β (realImage γ) (realImage γ') *
+      selfDualAddChar E (half * star (finiteImage γ') ⬝ᵥ finiteImage γ) = 1 := by
+  have h_adelic : (adelicHeisenberg E (1 : n → ℤˣ)).β ((stdSpace E n).vecAtPoint γ)
+      ((stdSpace E n).vecAtPoint γ') = 1 :=
+    beta_vecAtPoint_eq_one (stdSpace E n) γ γ'
+  simp only [vecAtPoint_eq_adelicSum, OrthogonalSum.beta_equiv] at h_adelic
+  exact h_adelic
+
+section ProductFormula
+
+variable {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
+  (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
+    b u x = conj (Φ x.1 (WeilData.traceOne : E)) * u x)
+  {B : RealComplexForm (InfinitePlace E × n → ℂ)}
+  (hB : ∀ l z : InfinitePlace E × n → ℂ, B l z = star l ⬝ᵥ z)
+include hb hB
+
+/-- For a CM field `E` with `WeilData E`, a finite index type `n`, a rational vector `γ` in `Eⁿ`,
+a real-complex form `B` with `B l z = star l ⬝ᵥ z`, and a continuous linear map `b` multiplying
+each coordinate at an infinite place `τ` by `conj (Φ τ t)`, where `Φ τ` is the embedding of `E` at
+`τ` and `t = WeilData.traceOne`, the canonical multiplier of `B` and `b` at `-realImage γ` equals
+the real Heisenberg cocycle `(realHeisenberg fun _ ↦ 1).β (realImage (t • γ)) (realImage γ)`. -/
+private lemma canonicalMultiplier_neg_realImage_eq_realHeisenberg_beta :
+    canonicalMultiplier B b (-realImage γ) =
+      (realHeisenberg fun _ ↦ 1).β (realImage ((traceOne : E) • γ)) (realImage γ) := by
+  set S : ℂ := ∑ p : InfinitePlace E × n,
+    Φ p.1 (traceOne : E) * (conj (realImage γ p) * realImage γ p) with hS
+  -- With `u = -realImage γ`, one has `B (b u) u = S` and `B u (b u) = conj S`.
+  have h_left : B (b (-realImage γ)) (-realImage γ) = S := by
+    simp [hS, hb, hB, dotProduct, mul_assoc]
+  have h_right : B (-realImage γ) (b (-realImage γ)) = conj S := by
+    simp [hS, hb, hB, dotProduct, mul_comm, mul_left_comm]
+  have h_form : (Real.pi : ℂ) * I * B.riemannForm (b (-realImage γ)) (-realImage γ) =
+      (S - conj S) / 2 := by
+    rw [riemannForm_def, h_left, h_right, sub_im, conj_im, sub_conj]
+    push_cast
+    field
+  rw [canonicalMultiplier, h_form]
+  simp [hS, realHeisenberg, dotProduct, signMatrix, realImage_smul_apply, mul_assoc, mul_comm,
+    mul_left_comm]
+
+omit [DecidableEq n] in
 /-- Let `B l z = l* z` and let `b` multiply the coordinates at each place `τ` (embedding `Φ τ`) by
 the conjugate of `τ(t)`, with `t = traceOne`. The semicharacter `ψ₀(t x* x / 2)`, with
 `ψ₀ = selfDualAddChar E`, at the finite image `x` of `γ` is the inverse of the canonical multiplier
 `y ↦ exp(π i B.riemannForm (b y) y)` of `B` and `b` at minus the real image, by the product formula
 for the cocycle `β(t γ, γ)`. -/
-lemma semichar_finiteImage {b : (InfinitePlace E × n → ℂ) →L[ℂ] InfinitePlace E × n → ℂ}
-    (hb : ∀ (u : InfinitePlace E × n → ℂ) (x : InfinitePlace E × n),
-      b u x = conj (Φ x.1 (WeilData.traceOne : E)) * u x)
-    {B : RealComplexForm (InfinitePlace E × n → ℂ)}
-    (hB : ∀ l z : InfinitePlace E × n → ℂ, B l z = star l ⬝ᵥ z) :
+lemma semichar_finiteImage :
     semichar (finiteImage γ) = (canonicalMultiplier B b (-realImage γ))⁻¹ := by
+  classical
   -- The adelic cocycle is trivial on the rational vectors `t • γ` and `γ`, and it is the product
   -- of the real and the finite cocycle; these two are the factors of the statement.
   have real_part : canonicalMultiplier B b (-realImage γ) =
-      (realHeisenberg fun _ ↦ 1).β (realImage ((traceOne : E) • γ)) (realImage γ) := by
-    set S : ℂ := ∑ p : InfinitePlace E × n,
-      Φ p.1 (traceOne : E) * (conj (realImage γ p) * realImage γ p) with hS
-    -- With `u = -realImage γ`, one has `B (b u) u = S` and `B u (b u) = conj S`.
-    have h_left : B (b (-realImage γ)) (-realImage γ) = S := by
-      simp [hS, hb, hB, dotProduct, mul_assoc]
-    have h_right : B (-realImage γ) (b (-realImage γ)) = conj S := by
-      simp [hS, hb, hB, dotProduct, mul_comm, mul_left_comm]
-    have h_form : (Real.pi : ℂ) * I * B.riemannForm (b (-realImage γ)) (-realImage γ) =
-        (S - conj S) / 2 := by
-      rw [riemannForm_def, h_left, h_right, sub_im, conj_im, sub_conj]
-      push_cast
-      field
-    rw [canonicalMultiplier, h_form]
-    simp [hS, realHeisenberg, dotProduct, signMatrix, realImage_smul_apply, mul_assoc, mul_comm,
-      mul_left_comm]
+      (realHeisenberg fun _ ↦ 1).β (realImage ((traceOne : E) • γ)) (realImage γ) :=
+    canonicalMultiplier_neg_realImage_eq_realHeisenberg_beta γ hb hB
   have finite_part : semichar (finiteImage γ) = (stdLattice.finHeisenberg E n).β
       (finiteImage ((traceOne : E) • γ)) (finiteImage γ) := by
     refine congrArg (selfDualAddChar E) ?_
     simp [stdLattice.traceOneAdele, dotProduct, mul_sum, finiteImage_smul_apply, mul_assoc,
       mul_comm]
-  have h_product : (realHeisenberg (realSigns E (1 : n → ℤˣ))).β (realImage ((traceOne : E) • γ))
-      (realImage γ) * (stdLattice.finHeisenberg E n).β (finiteImage ((traceOne : E) • γ))
-      (finiteImage γ) = 1 := by
-    simpa only [vecAtPoint_eq_adelicSum, OrthogonalSum.beta_equiv] using
-      beta_vecAtPoint_eq_one (stdSpace E n) ((traceOne : E) • γ) γ
   rw [real_part, finite_part]
-  exact eq_inv_of_mul_eq_one_right h_product
+  exact eq_inv_of_mul_eq_one_right
+    (realHeisenberg_beta_mul_selfDualAddChar_eq_one ((traceOne : E) • γ) γ)
+
+end ProductFormula
 
 end New
 

@@ -17,17 +17,22 @@ import New.Congruences.Selmer.StickelbergerLine
 
 For Selmer data and Stickelberger systems there is an integer `s₀` such that, for each radius `r`
 with `0 < r` and `s₀ r < 1` and each large `N`, we find auxiliary primes `𝔮` and, for each datum and
-each system, a polynomial `P` in variables `X_𝔮`. At a point `x = (ζ_𝔮 - 1)_𝔮` given by `ℓ ^ N`-th
-roots of unity, `v(P(x))` bounds the length of the twisted Selmer group of a datum `T` if it is less
-than `β_T + 1`, and `P(x)` is the twisted value of a system. At some point with coordinates of
-valuation at least `r`, the valuation of `P` is at most `β + s₀ r`, where `β` is the number of the
-datum or system. For a datum this point is taken on the line `X_{𝔮₀} = Y`, `X_𝔮 = s_𝔮 Y`, where `𝔮₀`
-is the first prime and the `s_𝔮` are the slopes of the datum at the other primes.
+each system, a polynomial `P` in variables `X_𝔮`. Write `β_T = T.β` for the number of a datum `T`
+with coefficient ring `O`, and `β` for the number of a system.
+
+At a point `x = (ζ_𝔮 - 1)_𝔮` given by `ℓ ^ N`-th roots of unity, `v(P(x))` bounds the normalised
+length of the twisted Selmer group of `T` over sufficiently large coefficient rings `O' ⊇ O`
+if `v(P(x)) < O.normLength β_T + 1`. For a system, `P(x)` is its twisted value. Here `v(ℓ) = 1`,
+and `O.normLength` scales lengths over `O` to this valuation. There is a point whose
+coordinates have valuation at least `r` and where `v(P) ≤ O.normLength β_T + s₀ r` for a datum or
+`v(P) ≤ β + s₀ r` for a system. For a datum this point is taken on the line
+`X_{𝔮₀} = Y`, `X_𝔮 = s_𝔮 Y`, where `𝔮₀` is the first prime and the `s_𝔮` are the slopes of the
+datum at the other primes.
 
 For a datum, `v(P(x))` is bounded by `v(P⁰(y)) + v(P¹(y))` at the point `x` of the line with
 `Y = y`. Here `P⁰` is the restriction to the line of a minor for the tied module that is sharp at
-`0`, so that `v(P⁰(0)) ≤ β_T`, the polynomial `P¹` bounds the failure to be tied, and `y` is generic
-for both.
+`0`, so that `v(P⁰(0)) ≤ O.normLength β_T`. The polynomial `P¹` bounds the failure to be tied, and
+`y` is generic for both.
 
 * `New.Selmer.SelmerDatum.TwistedLengthLe`: a bound for the length of the twisted Selmer group.
 * `New.Selmer.SelmerDatum.exists_boundsSelmer_and_eval_dvd`,
@@ -77,17 +82,10 @@ lemma exists_smul_eq_zero_of_mem_selmerModule (ρ : Gal(Ω/E) → Matrix n n O) 
     (L : Set (Gal(Ω/E) →₀ Matrix n n O)) (z : selmerModule ρ S L (DivisibleQuot O)) :
     ∃ a : O, a ≠ 0 ∧ a • z = 0 := by
   obtain ⟨z, hz⟩ := z
-  choose d hd_ne hd using exists_smul_eq_zero_divisibleQuot (O := O)
   obtain ⟨-, -, -, h_const⟩ := mem_selmerModule_iff.1 hz
-  -- The product of the denominators `d y` of all coordinates `y` of all values of `z`.
-  let a : O := ∏ u ∈ h_const.range_finite.toFinset, ∏ i : n, d (u i)
-  have ha : a ≠ 0 := by simp [a, Finset.prod_ne_zero_iff, hd_ne]
-  have h_smul (g : Gal(Ω/E)) (i : n) : a • z g i = 0 := by
-    obtain ⟨c, hc⟩ : d (z g i) ∣ a :=
-      calc d (z g i) ∣ ∏ j : n, d (z g j) := Finset.dvd_prod_of_mem _ (Finset.mem_univ i)
-        _ ∣ a := Finset.dvd_prod_of_mem (fun u : n → DivisibleQuot O ↦ ∏ j : n, d (u j)) (by simp)
-    rw [hc, mul_comm, mul_smul, hd, smul_zero]
-  exact ⟨a, ha, Subtype.ext (funext₂ h_smul)⟩
+  have := h_const.range_finite.to_subtype
+  obtain ⟨a, ha, h⟩ := exists_common_denominator (fun p : Set.range z × n ↦ p.1.val p.2)
+  exact ⟨a, ha, Subtype.ext (funext₂ fun g i ↦ h (⟨z g, g, rfl⟩, i))⟩
 
 /-- Let `O` be a discrete valuation ring with valuation `v = addVal O` and let `a ∈ O` be nonzero.
 Consider the Selmer groups of locally constant cocycles for `ρ` that are unramified outside `S` and
@@ -100,8 +98,7 @@ lemma length_selmerModule_divisibleQuot_eq_of_lt (ρ : Gal(Ω/E) → Matrix n n 
     length O (selmerModule ρ S L (DivisibleQuot O)) =
       length O (selmerModule ρ S L (QuotSpan a)) := by
   rw [← length_torsionBy_selmerModule_divisibleQuot ρ S L ha] at h_lt ⊢
-  rw [torsionBy_eq_top_of_length_lt_addVal (exists_smul_eq_zero_of_mem_selmerModule ρ S L) h_lt,
-    length_top]
+  exact length_eq_length_torsionBy_of_lt_addVal (exists_smul_eq_zero_of_mem_selmerModule ρ S L) h_lt
 
 end Levels
 
@@ -116,14 +113,18 @@ variable {ℓ : ℕ} [ThePrime ℓ] {E : Type} [Field E] [EmbeddedNumberField E]
 
 namespace SelmerDatum
 
+section TwistedSelmer
+
+variable {O O' n : Type} [CommRing O] [PadicIntegerRing O ℓ] [CommRing O'] [Fintype n]
+  [DecidableEq n] (T : SelmerDatum ℓ S₀ g₀ O n) (Q : Finset (FinPlace E)) (e : O →+* O')
+  (ψ : Gal(Ω/E) →* O')
+
 /-- The Selmer group `Sel_Q(T ψ)` modulo `a` of a Selmer datum `T`, for a character `ψ` with values
 in a ring `O'` over `O` (by the map `e`): the cocycles in `T ψ ⊗ O' / a` that vanish at the element
 `γ_* = T.γ`, are unramified outside `S ∪ Q ∪ Q̄`, where `S = T.places`, and satisfy the
 local conditions of `T`. If `ψ(γ_*) = 1`, each class has exactly one cocycle that vanishes at
 `γ_*`. -/
-def twistedSelmer {O O' n : Type} [CommRing O] [PadicIntegerRing O ℓ] [CommRing O'] [Fintype n]
-    [DecidableEq n] (T : SelmerDatum ℓ S₀ g₀ O n) (Q : Finset (FinPlace E)) (e : O →+* O')
-    (ψ : Gal(Ω/E) →* O') (a : O') : Submodule O' (Gal(Ω/E) → n → QuotSpan a) :=
+def twistedSelmer (a : O') : Submodule O' (Gal(Ω/E) → n → QuotSpan a) :=
   selmerModule (twistRep e ψ T.ρ) (unionWithConj T.places Q) (mapRel e '' T.classRelations)
     (QuotSpan a)
 
@@ -131,17 +132,15 @@ def twistedSelmer {O O' n : Type} [CommRing O] [PadicIntegerRing O ℓ] [CommRin
 `ψ` with values in a discrete valuation ring `O'` over `O` (by the map `e`): the cocycles in
 `T ψ ⊗ Frac(O') / O'` that vanish at `γ_* = T.γ`, are unramified outside `S ∪ Q ∪ Q̄`,
 where `S = T.places`, and satisfy the local conditions of `T`. -/
-def divisibleSelmer {O O' n : Type} [CommRing O] [PadicIntegerRing O ℓ] [CommRing O']
-    [Fintype n] [DecidableEq n] (T : SelmerDatum ℓ S₀ g₀ O n) (Q : Finset (FinPlace E))
-    (e : O →+* O') (ψ : Gal(Ω/E) →* O') : Submodule O' (Gal(Ω/E) → n → DivisibleQuot O') :=
+def divisibleSelmer : Submodule O' (Gal(Ω/E) → n → DivisibleQuot O') :=
   selmerModule (twistRep e ψ T.ρ) (unionWithConj T.places Q) (mapRel e '' T.classRelations)
     (DivisibleQuot O')
 
 /-- The length over `O'` of the Selmer group `Sel_Q(T ψ)` with coefficients in `Frac(O') / O'`. -/
-def divisibleLength {O O' n : Type} [CommRing O] [PadicIntegerRing O ℓ] [CommRing O']
-    [Fintype n] [DecidableEq n] (T : SelmerDatum ℓ S₀ g₀ O n) (Q : Finset (FinPlace E))
-    (e : O →+* O') (ψ : Gal(Ω/E) →* O') : ℕ∞ :=
+def divisibleLength : ℕ∞ :=
   length O' (T.divisibleSelmer Q e ψ)
+
+end TwistedSelmer
 
 /-- For all large coefficient rings `O' ⊇ O`, the character `ψ` has values in `O'` and the group
 `Sel_Q(T ψ)` with coefficients in `Frac(O') / O'` has length at most `b`, normalised by
@@ -187,12 +186,12 @@ def BoundsSelmer (ℓ : ℕ) {E : Type} [Field E] [EmbeddedNumberField E]
     length O' (selmerAtPoint ℓ M h ρ S L e x) ≤ addVal O' (P.eval₂ e x)
 
 /-- The restriction of a polynomial to the line `X_j = a_j Y`. -/
-def restrictToLine {O σ : Type} [CommRing O] (a : σ → O) (P : MvPolynomial σ O) : O[X] :=
+def restrictToLine {O σ : Type*} [CommSemiring O] (a : σ → O) (P : MvPolynomial σ O) : O[X] :=
   MvPolynomial.aeval (fun j : σ ↦ Polynomial.C (a j) * Polynomial.X) P
 
 /-- The value at `y` of the restriction of `P` to the line `X_j = a_j Y` is the value of `P` at the
 point `(a_j y)_j`, with coefficients mapped by `e`. -/
-lemma eval₂_restrictToLine {O O' σ : Type} [CommRing O] [CommRing O'] (a : σ → O)
+lemma eval₂_restrictToLine {O O' σ : Type*} [CommSemiring O] [CommSemiring O'] (a : σ → O)
     (P : MvPolynomial σ O) (e : O →+* O') (y : O') :
     (restrictToLine a P).eval₂ e y = P.eval₂ e fun j : σ ↦ e (a j) * y := by
   induction P using MvPolynomial.induction_on <;> simp_all [restrictToLine]
@@ -245,10 +244,13 @@ namespace SelmerDatum
 variable {ι n : Type} [Fintype n] [DecidableEq n] {V : ι → Gal(Ω/E) → Prop} {W : Set Gal(Ω/E)}
   {J : Finset (FinPlace E)} {M N s₀ : ℕ} {P₀ : FinPlace E} {r : ℚ≥0}
 
+section GeneralRing
+
+variable {O : Type} [CommRing O] [PadicIntegerRing O ℓ] (T : SelmerDatum ℓ S₀ g₀ O n)
+
 /-- The action on the lattice of a Selmer datum `T`, reduced modulo `ℓ ^ M`, is trivial on the
 inertia groups above the places outside `S₀`. -/
-lemma reduceModPow_eq_one {O : Type} [CommRing O] [PadicIntegerRing O ℓ]
-    (T : SelmerDatum ℓ S₀ g₀ O n) {g : Gal(Ω/E)} (hg : g ∈ inertiaAbove S₀ᶜ) :
+lemma reduceModPow_eq_one {g : Gal(Ω/E)} (hg : g ∈ inertiaAbove S₀ᶜ) :
     reduceModPow ℓ M T.ρ g = 1 := by
   obtain ⟨v, hv, hg_v⟩ := hg
   simp [reduceModPow, T.unramified g ⟨v, fun h_mem ↦ hv (T.subset h_mem), hg_v⟩]
@@ -261,8 +263,7 @@ generators `γ_w` and slopes given by `d`. Let `M < N`. Suppose that the element
 inverse act modulo `ℓ ^ M` as `g₀` and `g₀^{-c}` (`idOrConjInv`). If the Selmer group modulo `ℓ ^ M`
 tied at all primes of `J` has length at most `globalTerm + placesTerm`, then the group tied only at
 the primes other than `P₀` has length at most `β_T = globalTerm + placesTerm + firstPrimeTerm`. -/
-lemma length_tiedSelmer_erase_le {O : Type} [CommRing O] [PadicIntegerRing O ℓ]
-    (T : SelmerDatum ℓ S₀ g₀ O n) {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O)}
+lemma length_tiedSelmer_erase_le {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O)}
     (h_primes : IsTiedPrimes ℓ S₀ V W N P₀ J d) (hMN : M < N) (i : ι)
     (hV : ∀ g : Gal(Ω/E), V i g → reduceModPow ℓ M T.ρ g = 1)
     (h_first : ∀ b : Bool, reduceModPow ℓ M T.ρ (idOrConjInv b (d P₀).1.frob) =
@@ -285,6 +286,50 @@ lemma length_tiedSelmer_erase_le {O : Type} [CommRing O] [PadicIntegerRing O ℓ
     _ = T.β := by rw [β, localTerms, add_comm, add_assoc]
 
 open scoped Classical in
+/-- For a point `y ∈ O'` with `ellVal (f y) ≥ r` along a divisibility-reflecting map
+`f : O' → ℤ̄_ℓ`, releasing the tie relations at `J.erase P₀` at the line point
+`x v = e (lineDirection P₀ J d i v) * y` increases the length of `selmerAtPoint` by at most
+`addVal O' ((tiePolynomial T.ρ (J.erase P₀) d).eval₂ e y)`. -/
+private lemma relLength_selmerAtPoint_tied_le
+    {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O)}
+    (h_primes : IsTiedPrimes ℓ S₀ V W N P₀ J d) (hN₀ : N ≠ 0) (i : ι)
+    (hV : ∀ g : Gal(Ω/E), V i g → reduceModPow ℓ M T.ρ g = 1) (hr : r ≤ 1) (hN : M ≤ N * r)
+    {O' : Type} [CommRing O'] [DVR O'] (e : O →+* O') (f : O' →+* intQpBar ℓ)
+    (y : O') (hf_reflects : ∀ z z' : O', f z ∣ f z' → z ∣ z')
+    (hy_val : (r : ℝ≥0) ≤ ellVal (f y).val) (S : Set (FinPlace E))
+    (L : Set (Gal(Ω/E) →₀ Matrix n n O)) :
+    relLength
+      (selmerAtPoint ℓ M (fun v : J ↦ (d v).1.character) T.ρ S L e
+        fun v : J ↦ e (lineDirection P₀ J d i v) * y)
+      (selmerAtPoint ℓ M (fun v : J ↦ (d v).1.character) T.ρ S
+        (L ∪ tieRelations (J.erase P₀) d i) e fun v : J ↦ e (lineDirection P₀ J d i v) * y) ≤
+      addVal O' ((tiePolynomial T.ρ (J.erase P₀) d).eval₂ e y) := by
+  have h_norm (α : O') (hα : y ∣ α - 1) : (ℓ ^ M : O') ∣ ∑ j ∈ range (ℓ ^ N), α ^ j :=
+    pow_dvd_geom_sum f hf_reflects hr hN (hy_val.trans (dvd_iff_ellVal_le.1 (map_dvd f hα)))
+  exact h_primes.relLength_tied_le hN₀ i (fun _ ↦ T.reduceModPow_eq_one) hV e h_norm S L
+
+/-- Given a polynomial `G` bounding the `L₀`-Selmer module at all points and a relative-length
+bound `addVal O' c` between the `L`- and `L₀`-Selmer modules at a point `x`, there is a polynomial
+`P` bounding the `L`-Selmer module whose value at `x` divides `G.eval₂ e x * c` in `O'`. -/
+private lemma exists_sharp_polynomial_and_eval₂_dvd
+    {lam : J → Gal(Ω/E) →* Multiplicative (ZMod (ℓ ^ N))}
+    (h_lam : ∀ v : J, IsLocallyConstant (lam v)) {S : Set (FinPlace E)} (hS : S.Finite)
+    {L L₀ : Set (Gal(Ω/E) →₀ Matrix n n O)} {G : MvPolynomial J O}
+    (hG_bound : BoundsSelmer ℓ M lam T.ρ S L₀ G) {O' : Type} [CommRing O'] [DVR O'] [CharZero O']
+    (e : O →+* O') (x : J → O') (c : O')
+    (h_untie : relLength (selmerAtPoint ℓ M lam T.ρ S L e x)
+      (selmerAtPoint ℓ M lam T.ρ S L₀ e x) ≤ addVal O' c) :
+    ∃ P : MvPolynomial J O,
+      BoundsSelmer ℓ M lam T.ρ S L P ∧ P.eval₂ e x ∣ G.eval₂ e x * c := by
+  obtain ⟨P, hP_sharp, hP_bound⟩ : ∃ P : MvPolynomial J O,
+      addVal O' (P.eval₂ e x) = length O' (selmerAtPoint ℓ M lam T.ρ S L e x) ∧
+      BoundsSelmer ℓ M lam T.ρ S L P :=
+    exists_sharp_polynomial h_lam (T.isLocallyConstant M) hS L e x
+  refine ⟨P, hP_bound, ?_⟩
+  rw [← addVal_le_iff_dvd, addVal_mul, hP_sharp, add_comm]
+  exact length_le_of_relLength_le h_untie (hG_bound O' e x)
+
+open scoped Classical in
 /-- Let `O` be the ring of integers of a finite extension of `ℚ_ℓ` and `T` a Selmer datum: a lattice
 `O ^ n` with an action `ρ` of `Gal(Ω/E)`, unramified outside `T.places ⊆ S₀`, with the relations
 `T.classRelations`. Its number `β_T = T.β` is the sum of a global term, local terms at `T.places`
@@ -294,17 +339,17 @@ character to `ℤ / ℓ ^ N` and the slope `s_v = (d v).2 i` for the index `i` o
 tied at `v` if `z(γ_v) = s_v • z(φ_v)`, and likewise at the conjugate prime. Let `T` modulo `ℓ ^ M`
 be trivial at the elements with the property `V i`, and let `N ≠ 0`, `r ≤ 1` and `M ≤ N r`. Suppose
 that the Selmer group of `T` modulo `ℓ ^ M` that is tied at the primes of `J` other than `P₀` has
-length at most `β_T`. Then there is a polynomial `P⁰ = lineBound` with `v(P⁰(0)) ≤ β_T` and the
-following property. Let `e : O → O'` be a discrete valuation ring of characteristic zero over `O`
-with a map `f` to `ℤ̄_ℓ = intQpBar ℓ` that reflects divisibility, let `y ∈ O'` with
-`ellVal (f y) ≥ r`, and let `x = (a_v y)_{v ∈ J}`, where `a = lineDirection P₀ J d i` has
-`a_{P₀} = 1` and `a_v = s_v` otherwise. Then some polynomial `P` bounds the length of the Selmer
+length at most `β_T`. Then there is a polynomial `P⁰ = lineBound` with `addVal O (P⁰(0)) ≤ β_T`,
+where `addVal O` counts powers of a uniformiser. Let `e : O → O'` be a ring map to a discrete
+valuation ring of characteristic zero, and let `f : O' → ℤ̄_ℓ` be a ring map that reflects
+divisibility, where `ℤ̄_ℓ = intQpBar ℓ`. For `y ∈ O'` with `ellVal (f y) ≥ r`, put
+`x = (a_v y)_{v ∈ J}`, where `a = lineDirection P₀ J d i` has `a_{P₀} = 1` and `a_v = s_v`
+otherwise. Then some polynomial `P` bounds the length of the Selmer
 module of the characters `(d v).1.character` at all points (`BoundsSelmer`), and `P(x)` divides
 `P⁰(y) P¹(y)` in `ℤ̄_ℓ`. Here `P¹ = tiePolynomial` is the product of the `det ((1 + Y) ρ(g) - 1)`
 over the Frobenius elements `g = φ_v` of the primes `v` of `J` other than `P₀` and their conjugate
 inverses. -/
-lemma exists_boundsSelmer_and_eval_dvd {O : Type} [CommRing O] [PadicIntegerRing O ℓ]
-    (T : SelmerDatum ℓ S₀ g₀ O n) {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O)}
+lemma exists_boundsSelmer_and_eval_dvd {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O)}
     (h_primes : IsTiedPrimes ℓ S₀ V W N P₀ J d) (hN₀ : N ≠ 0) (i : ι)
     (hV : ∀ g : Gal(Ω/E), V i g → reduceModPow ℓ M T.ρ g = 1)
     (h_tied : length O (T.tiedSelmer J (J.erase P₀) d i (ℓ ^ M)) ≤ T.β) (hr : r ≤ 1)
@@ -340,21 +385,15 @@ lemma exists_boundsSelmer_and_eval_dvd {O : Type} [CommRing O] [PadicIntegerRing
   let x (v : J) : O' := e (a v) * y
   let Sel (L : Set (Gal(Ω/E) →₀ Matrix n n O)) :
       Submodule O' (Gal(Ω/E) → n → QuotSpan (ℓ ^ M : O')) := selmerAtPoint ℓ M lam T.ρ S L e x
-  obtain ⟨P, hP_sharp, hP_bound⟩ : ∃ P : MvPolynomial J O,
-      addVal O' (P.eval₂ e x) = length O' (Sel T.classRelations) ∧
-      BoundsSelmer ℓ M lam T.ρ S T.classRelations P :=
-    exists_sharp_polynomial h_lam (T.isLocallyConstant M) (finite_toSet _) T.classRelations e x
-  have h_norm (α : O') (hα : y ∣ α - 1) : (ℓ ^ M : O') ∣ ∑ j ∈ range (ℓ ^ N), α ^ j :=
-    pow_dvd_geom_sum f hf_reflects hr hN (hy_val.trans (dvd_iff_ellVal_le.1 (map_dvd f hα)))
   have h_untie : relLength (Sel T.classRelations) (Sel L₀) ≤
       addVal O' ((tiePolynomial T.ρ (J.erase P₀) d).eval₂ e y) :=
-    h_primes.relLength_tied_le hN₀ i (fun _ ↦ T.reduceModPow_eq_one) hV e h_norm S T.classRelations
-  have h_dvd : P.eval₂ e x ∣
-      (restrictToLine a G).eval₂ e y * (tiePolynomial T.ρ (J.erase P₀) d).eval₂ e y := by
-    rw [← addVal_le_iff_dvd, addVal_mul, eval₂_restrictToLine, hP_sharp, add_comm]
-    exact length_le_of_relLength_le h_untie (hG_bound O' e x)
+    T.relLength_selmerAtPoint_tied_le h_primes hN₀ i hV hr hN e f y hf_reflects hy_val S
+      T.classRelations
+  obtain ⟨P, hP_bound, h_dvd⟩ :=
+    T.exists_sharp_polynomial_and_eval₂_dvd h_lam (finite_toSet _) hG_bound e x _ h_untie
   -- The claim is the image of `h_dvd` under `f`.
   refine ⟨P, hP_bound, ?_⟩
+  rw [← eval₂_restrictToLine a G e y] at h_dvd
   simpa only [map_mul, Polynomial.hom_eval₂, MvPolynomial.eval₂_comp_left, Polynomial.eval_map,
     MvPolynomial.eval_map, Function.comp_def, RingHom.comp_apply, x, a] using map_dvd f h_dvd
 
@@ -366,8 +405,7 @@ discrete valuation ring `O'` of characteristic zero, with valuation `v = addVal 
 `Sel_J(T ψ)` modulo `ℓ ^ M` for `ψ = ∏ ζ_v ^ λ_v` (`pointChar`). So if `v(P(x)) < v(ℓ ^ M)`, where
 `P(x)` is `P` evaluated through `e`, then `v(P(x))` bounds the length of `Sel_J(T ψ)` with
 coefficients in `Frac(O') / O'` (`divisibleLength`). -/
-lemma divisibleLength_pointChar_le {O : Type} [CommRing O] [PadicIntegerRing O ℓ]
-    (T : SelmerDatum ℓ S₀ g₀ O n) {σ O' : Type} [Fintype σ] [CommRing O'] [DVR O'] [CharZero O']
+lemma divisibleLength_pointChar_le {σ O' : Type} [Fintype σ] [CommRing O'] [DVR O'] [CharZero O']
     {q : ℕ} [NeZero q] {lam : σ → Gal(Ω/E) →* Multiplicative (ZMod q)} {P : MvPolynomial σ O}
     (hP : BoundsSelmer ℓ M lam T.ρ (unionWithConj T.places J) T.classRelations P) (e : O →+* O')
     {ζ : σ → O'} (hζ : ∀ v : σ, ζ v ^ q = 1)
@@ -382,6 +420,21 @@ lemma divisibleLength_pointChar_le {O : Type} [CommRing O] [PadicIntegerRing O �
   exact (length_selmerModule_divisibleQuot_eq_of_lt _ _ _ (NeZero.ne _)
     (h_level.trans_lt h_lt)).trans_le h_level
 
+end GeneralRing
+
+omit [EmbeddedNumberField E] [NumberField.IsCMField E] [Fintype n] [DecidableEq n] in
+/-- For any coefficient ring `O` and two polynomials `p₀, p₁` over `ℤ̄_ℓ`, there exist a larger
+coefficient ring `O' ≥ O` and an element `y' ∈ O'` whose image in `ℤ̄_ℓ` has valuation at least `r`
+and attains the Gauss valuations of radius `r` of both `p₀` and `p₁`. -/
+private lemma exists_coeffRing_eval_eq_gaussVal (O : CoeffRing ℓ) (p₀ p₁ : (intQpBar ℓ)[X]) :
+    ∃ (O' : CoeffRing ℓ) (_ : O ≤ O') (y' : O'.val),
+      (r : ℝ≥0) ≤ ellVal (O'.toIntQpBar y').val ∧
+      ellVal (p₀.eval (O'.toIntQpBar y')).val = gaussVal r p₀ ∧
+      ellVal (p₁.eval (O'.toIntQpBar y')).val = gaussVal r p₁ := by
+  obtain ⟨y, hy, h_generic⟩ := exists_forall_ellVal_eval_eq_gaussVal r ![p₀, p₁]
+  obtain ⟨O', hO, hy_mem⟩ := ((eventually_ge_atTop O).and (CoeffRing.eventually_mem y.2)).exists
+  exact ⟨O', hO, ⟨y, hy_mem⟩, hy, h_generic 0, h_generic 1⟩
+
 open scoped Classical in
 /-- The choice of the polynomial `P` of a Selmer datum `T` over a coefficient ring `O`, the ring of
 integers of a finite Galois extension of `ℚ_ℓ`, included in `ℤ̄_ℓ` by `O.toIntQpBar`. The datum is
@@ -395,9 +448,9 @@ the conjugate prime. Let `T` modulo `ℓ ^ M` be trivial at the elements with th
 let `N ≠ 0`, `2 rank(T) #J ≤ s₀`, `r ≤ 1` and `M ≤ N r`. If the Selmer group modulo `ℓ ^ M` that is
 tied at the primes of `J` other than `P₀` has length at most `β_T`, then some `P` bounds the length
 of the Selmer module of these characters at all points (`BoundsSelmer`), and
-`v(P(x₀)) ≤ β_T + s₀ r` at a point `x₀` over `ℤ̄_ℓ` whose coordinates have valuation at least `r`.
-Here `v = ellVal` has `v(ℓ) = 1`, and `normLength` multiplies the length `β_T` by the valuation of a
-uniformiser of `O`. -/
+`v(P(x₀)) ≤ O.normLength β_T + s₀ r` at a point `x₀` over `ℤ̄_ℓ` whose coordinates have valuation at
+least `r`. Here `v = ellVal` has `v(ℓ) = 1`, and `O.normLength` multiplies the length `β_T` by the
+valuation of a uniformiser of `O`. -/
 theorem exists_boundsSelmer_ellVal_eval_le {O : CoeffRing ℓ} (T : SelmerDatum ℓ S₀ g₀ O.val n)
     {d : FinPlace E → AuxPrimeData E (ℓ ^ N) × (ι → O.val)}
     (h_primes : IsTiedPrimes ℓ S₀ V W N P₀ J d) (hN₀ : N ≠ 0) (i : ι)
@@ -414,35 +467,31 @@ theorem exists_boundsSelmer_ellVal_eval_le {O : CoeffRing ℓ} (T : SelmerDatum 
   -- attain their Gauss valuations of radius `r` at `y`. Then `v(P(x₀)) ≤ v_r(P⁰) + v_r(P¹)`.
   obtain ⟨lineBound, h_coeff_zero, h_bound_dvd⟩ :=
     T.exists_boundsSelmer_and_eval_dvd h_primes hN₀ i hV h_tied hr hN
-  set p₀ : (intQpBar ℓ)[X] := lineBound.map O.toIntQpBar with hp₀
-  set p₁ : (intQpBar ℓ)[X] := (tiePolynomial T.ρ (J.erase P₀) d).map O.toIntQpBar with hp₁
-  have h_zero : ellVal (p₀.eval 0).val ≤ O.normLength T.β := by
-    rw [← Polynomial.coeff_zero_eq_eval_zero, hp₀, Polynomial.coeff_map, CoeffRing.coe_toIntQpBar,
+  set p₀ : (intQpBar ℓ)[X] := lineBound.map O.toIntQpBar
+  set p₁ : (intQpBar ℓ)[X] := (tiePolynomial T.ρ (J.erase P₀) d).map O.toIntQpBar
+  have h_zero : gaussVal r p₀ ≤ O.normLength T.β := by
+    refine (gaussVal_le_eval_zero p₀).trans ?_
+    rw [← Polynomial.coeff_zero_eq_eval_zero, Polynomial.coeff_map, CoeffRing.coe_toIntQpBar,
       ← CoeffRing.normLength_addVal]
     exact CoeffRing.normLength_mono h_coeff_zero
   have h_tie : gaussVal r p₁ ≤ s₀ * (r : ℝ≥0) :=
     gaussVal_tiePolynomial_le T.ρ _ d O.toIntQpBar r
       ((Nat.mul_le_mul_left _ card_erase_le).trans hs₀)
-  obtain ⟨y, hy, h_generic⟩ := exists_forall_ellVal_eval_eq_gaussVal r ![p₀, p₁]
-  have hy₀ : ellVal (p₀.eval y).val = gaussVal r p₀ := h_generic 0
-  have hy₁ : ellVal (p₁.eval y).val = gaussVal r p₁ := h_generic 1
-  obtain ⟨O', hO, hy_mem⟩ := ((eventually_ge_atTop O).and (CoeffRing.eventually_mem y.2)).exists
-  let y' : O'.val := ⟨y, hy_mem⟩
-  have hy' : O'.toIntQpBar y' = y := rfl
+  obtain ⟨O', hO, y', hy, hy₀, hy₁⟩ := exists_coeffRing_eval_eq_gaussVal (r := r) O p₀ p₁
+  let y : intQpBar ℓ := O'.toIntQpBar y'
   let x₀ (v : J) : intQpBar ℓ := O.toIntQpBar (lineDirection P₀ J d i v) * y
-  obtain ⟨P, hP, h_dvd⟩ : ∃ P : MvPolynomial J O.val,
+  obtain ⟨P, hP, h_eval_dvd⟩ : ∃ P : MvPolynomial J O.val,
       BoundsSelmer ℓ M (fun v : J ↦ (d v).1.character) T.ρ (unionWithConj T.places J)
         T.classRelations P ∧
       MvPolynomial.eval x₀ (P.map O.toIntQpBar) ∣ p₀.eval y * p₁.eval y := by
-    simpa only [CoeffRing.toIntQpBar_comp_inclusion, hy', ← hp₀, ← hp₁] using h_bound_dvd O'.val
-      (inclusion hO).toRingHom O'.toIntQpBar y' O'.dvd_of_toIntQpBar_dvd (by rwa [hy'])
+    simpa only [CoeffRing.toIntQpBar_comp_inclusion] using h_bound_dvd O'.val
+      (inclusion hO).toRingHom O'.toIntQpBar y' O'.dvd_of_toIntQpBar_dvd hy
   refine ⟨P, x₀, fun v ↦ hy.trans (dvd_iff_ellVal_le.1 (dvd_mul_left y _)), ?_, hP⟩
   calc
     _ ≤ ellVal (p₀.eval y).val + ellVal (p₁.eval y).val := by
-      simpa only [ellVal_val_mul] using dvd_iff_ellVal_le.1 h_dvd
+      simpa only [ellVal_val_mul] using dvd_iff_ellVal_le.1 h_eval_dvd
     _ = gaussVal r p₀ + gaussVal r p₁ := by rw [hy₀, hy₁]
-    _ ≤ O.normLength T.β + s₀ * (r : ℝ≥0) :=
-      add_le_add ((gaussVal_le_eval_zero p₀).trans h_zero) h_tie
+    _ ≤ O.normLength T.β + s₀ * (r : ℝ≥0) := add_le_add h_zero h_tie
 
 /-- Let `T` be a Selmer datum over a coefficient ring `O`, for the set `S₀` of places and the
 element `g₀`: a lattice with Galois action, unramified outside `S = T.places ⊆ S₀`. Let `P` bound,
@@ -543,7 +592,7 @@ structure TwistPolynomials (T : ∀ i : ι, SelmerDatum ℓ S₀ g₀ O.val (n i
   le_ellVal_datumPoint (i : ι) (v : auxPrimes) : (r : ℝ≥0) ≤ ellVal (datumPoint i v).val
   /-- The coordinates of the point of a system have valuation at least `r`. -/
   le_ellVal_systemPoint (k : κ) (v : auxPrimes) : (r : ℝ≥0) ≤ ellVal (systemPoint k v).val
-  /-- At the point of a datum, `v(P) ≤ β_T + s₀ r`. -/
+  /-- At the point of a datum, `v(P) ≤ O.normLength β_T + s₀ r`. -/
   ellVal_datumPoly_le (i : ι) :
     ellVal (eval (datumPoint i) (datumPoly i)).val ≤ O.normLength (T i).β + s₀ * (r : ℝ≥0)
   /-- At the point of a system, `v(P) ≤ β + s₀ r`. -/
@@ -556,8 +605,8 @@ structure TwistPolynomials (T : ∀ i : ι, SelmerDatum ℓ S₀ g₀ O.val (n i
     groupRingEval (pointChar primeChar (fun v : auxPrimes ↦ (ζ v : PadicAlgCl ℓ)) hζ)
       ((Y k).element auxPrimes) =
       (eval (fun v : auxPrimes ↦ ζ v - 1) (systemPoly k) : intQpBar ℓ)
-  /-- For the same `ψ` and `x`, the group `Sel_Q(T ψ)` has length at most `v(P(x))` if
-  `v(P(x)) < β_T + 1`. -/
+  /-- For the same `ψ` and `x`, the normalised length of `Sel_Q(T ψ)` is at most `v(P(x))` if
+  `v(P(x)) < O.normLength β_T + 1`. -/
   length_le (ζ : auxPrimes → intQpBar ℓ) (hζ : ∀ v : auxPrimes, (ζ v : PadicAlgCl ℓ) ^ ℓ ^ N = 1)
     (i : ι)
     (h_lt : ellVal (eval (fun v : auxPrimes ↦ ζ v - 1) (datumPoly i)).val <
@@ -613,8 +662,9 @@ lemma nonempty_twistPolynomials_of_isTiedPrimes (T : ∀ i : ι, SelmerDatum ℓ
   have h_system (k : κ) : ∃ x : J → intQpBar ℓ, (∀ v : J, (r : ℝ≥0) ≤ ellVal (x v).val) ∧
       ellVal (eval x (groupRingEval (universalChar lam) ((Y k).element J))).val ≤
         (Y k).β + s₀ * (r : ℝ≥0) :=
-    (Y k).exists_point_ellVal_universalChar_le h_primes (hM' k) (h_frob_system k) hs₀
-      (h_card (h_exps k)) hr hN'
+    (Y k).exists_point_ellVal_universalChar_le h_primes
+      ((add_le_add le_rfl (mod_cast hr.le)).trans_lt (hM' k)) (h_frob_system k) hr_one
+      (h_card (h_exps k)) hN'
   have h_inertia (v : J) : ∃ g ∈ inertiaAbove {v.val}, lam v g = Multiplicative.ofAdd 1 := by
     obtain ⟨hγ_inertia, hγ_one, -⟩ := (h_primes.isAuxPrimeDataAt v v.property).tame_gen
     exact ⟨(d v).1.tameGenerator,
@@ -690,7 +740,7 @@ theorem exists_twistPolynomials (T : ∀ i : ι, SelmerDatum ℓ S₀ g₀ O.val
   have h_large (K : ℕ) : ∀ᶠ N : ℕ in atTop, K ≤ N * r :=
     (tendsto_natCast_atTop_atTop.atTop_mul_const hr₀).eventually_ge_atTop _
   filter_upwards [eventually_gt_atTop M, h_large M, h_large M'] with N hMN hN hN'
-  obtain ⟨P₀, J, d, h_primes, h_card, h_tied⟩ := h_descent N hMN
+  obtain ⟨P₀, J, d, h_primes, _, h_tied⟩ := h_descent N hMN
   obtain ⟨h_frob_datum, h_frob_system⟩ := h_frob _ h_primes.first_frob_mem
   exact nonempty_twistPolynomials_of_isTiedPrimes T Y h_primes h_tied h_frob_datum h_frob_system
     hM.β_lt hM' hc h_rank h_exps hs₀ (Nat.mul_le_mul_left _ (by omega)) hr hMN hN hN'

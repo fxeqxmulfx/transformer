@@ -1,6 +1,5 @@
 module
 
-import TauCeti.LinearAlgebra.Matrix.GeneralLinearGroup.NonzeroVectors
 import TauCeti.LinearAlgebra.TensorProduct.Separation
 import Mathlib.Algebra.Module.StablyFree.Basic
 import Mathlib.LinearAlgebra.Matrix.Swap
@@ -15,8 +14,6 @@ steps from pure data to arbitrary tensors of the data.
 
 ## Main definitions and results
 
-* `New.index_stabilizer_GL_vector`: over a field `F`, the stabiliser in `GL n F` of a nonzero
-  vector has index `|F| ^ |n| - 1`, by orbit-stabiliser.
 * `New.TensorChain`: the tensor product `S (j-1) ⊗ (⋯ ⊗ (S 0 ⊗ ℂ))`, which is `ℂ` for `j = 0`.
 * `New.TensorChain.lift`, `New.TensorChain.lift_pure`: for `x` in `M 0`, the linear map to `M j`
   that sends a pure tensor to the composite (`New.compUpTo`) of the maps `b i (f i)`, `i < j`,
@@ -40,29 +37,32 @@ noncomputable section
 
 section CompositionChain
 
-variable {R n : Type _} [CommRing R] [Fintype n] [DecidableEq n]
+section
+
+variable {R : Type*} [Semiring R] {M : ℕ → Type*} [∀ j : ℕ, AddCommMonoid (M j)]
+  [∀ j : ℕ, Module R (M j)]
 
 /-- For linear maps `L i : M i → M (i + 1)`, the composite `L (j-1) ∘ ⋯ ∘ L 0 : M 0 → M j`; the
 identity for `j = 0`. -/
-def New.compUpTo {M : ℕ → Type _} [∀ j : ℕ, AddCommGroup (M j)] [∀ j : ℕ, Module R (M j)]
-    (L : ∀ j : ℕ, M j →ₗ[R] M (j + 1)) : ∀ j : ℕ, M 0 →ₗ[R] M j
+def New.compUpTo (L : ∀ j : ℕ, M j →ₗ[R] M (j + 1)) : ∀ j : ℕ, M 0 →ₗ[R] M j
   | 0 => LinearMap.id
   | j + 1 => L j ∘ₗ compUpTo L j
 
-section
+variable (L : ∀ j : ℕ, M j →ₗ[R] M (j + 1))
 
-variable {M : ℕ → Type*} [∀ j : ℕ, AddCommGroup (M j)] [∀ j : ℕ, Module R (M j)]
-  (L : ∀ j : ℕ, M j →ₗ[R] M (j + 1))
-
+/-- Composing zero linear maps in a chain is the identity. -/
 lemma New.compUpTo_zero_apply (x : M 0) : compUpTo L 0 x = x :=
   rfl
 
+/-- Composing `j + 1` linear maps in a chain applies `L j` after the first `j` maps. -/
 lemma New.compUpTo_succ_apply (j : ℕ) (x : M 0) : compUpTo L (j + 1) x = L j (compUpTo L j x) :=
   rfl
 
 end
 
 open Matrix MulAction
+
+variable {R n : Type*} [CommRing R] [Fintype n] [DecidableEq n]
 
 /-- Over a commutative ring, a vector with a unit entry is, for any `i`, the `i`-th column
 `g • Pi.single i 1` of an invertible matrix `g`. -/
@@ -73,15 +73,6 @@ lemma New.exists_GL_smul_single {v : n → R} (hv : ∃ j : n, IsUnit (v j)) (i 
   obtain ⟨j, hj⟩ := hv
   have h_det : IsUnit (updateCol 1 j v).det := by simpa [← cramer_apply] using hj
   exact ⟨.mk'' _ h_det * .swap R j i, funext fun _ ↦ by simp [Units.smul_def]⟩
-
-/-- Over a field `F`, the stabiliser in `GL n F` of a nonzero vector has index
-`Nat.card F ^ Fintype.card n - 1`. For finite `F`, this counts the nonzero vectors. -/
-lemma New.index_stabilizer_GL_vector {F : Type*} [Field F] {u : n → F} (hu : u ≠ 0) :
-    (stabilizer (GL n F) u).index = Nat.card F ^ Fintype.card n - 1 := by
-  rw [← SubMulAction.stabilizer_of_subMul
-      (⟨u, TauCeti.mem_nonzeroVectors.2 hu⟩ : TauCeti.nonzeroVectors n F),
-    index_stabilizer_of_transitive, TauCeti.natCard_nonzeroVectors,
-    Nat.card_eq_fintype_card (α := n)]
 
 end CompositionChain
 
@@ -98,9 +89,9 @@ open TensorProduct LinearMap
 
 namespace New.TensorChain
 
-variable {R : Type*} [CommRing R] {S M : ℕ → Type*}
-  [∀ j : ℕ, AddCommGroup (S j)] [∀ j : ℕ, Module R (S j)]
-  [∀ j : ℕ, AddCommGroup (M j)] [∀ j : ℕ, Module R (M j)]
+variable {R : Type*} [CommSemiring R] {S M : ℕ → Type*}
+  [∀ j : ℕ, AddCommMonoid (S j)] [∀ j : ℕ, Module R (S j)]
+  [∀ j : ℕ, AddCommMonoid (M j)] [∀ j : ℕ, Module R (M j)]
   (b : ∀ j : ℕ, S j →ₗ[R] M j →ₗ[R] M (j + 1))
 
 /-- Two steps at once: the linear map from `S (2 * i) ⊗ S (2 * i + 1)` to
@@ -159,9 +150,11 @@ def pure (j : ℕ) : TensorChain S j :=
   compUpTo (M := fun i : ℕ ↦ TensorChain S i)
     (fun i : ℕ ↦ TensorProduct.mk ℂ (S i) (TensorChain S i) (f i)) j (1 : ℂ)
 
+/-- The pure tensor of length `0` in `TensorChain S 0` is `1 : ℂ`. -/
 lemma pure_zero : pure f 0 = (1 : ℂ) :=
   rfl
 
+/-- The pure tensor of length `j + 1` is `f j ⊗ₜ pure f j`. -/
 lemma pure_succ (j : ℕ) : pure f (j + 1) = f j ⊗ₜ[ℂ] pure f j :=
   rfl
 
@@ -172,6 +165,7 @@ def lift (x : M 0) : ∀ j : ℕ, TensorChain S j →ₗ[ℂ] M j
   | 0 => toSpanSingleton ℂ (M 0) x
   | j + 1 => TensorProduct.lift ((b j).compl₂ (lift x j))
 
+/-- On `TensorChain S 0 = ℂ`, `lift b x 0` acts by scalar multiplication on `x`. -/
 lemma lift_zero_apply (x : M 0) (c : ℂ) : lift b x 0 c = c • x :=
   rfl
 
@@ -251,34 +245,41 @@ lemma pure_sum {Y : ℕ → Type*} [∀ j : ℕ, Fintype (Y j)] (g : ∀ j : ℕ
     rw [h_init a, tmul_sum]
     exact sum_congr rfl fun z _ ↦ by rw [pure_succ, h_last]
 
+variable (τ : ∀ i : ℕ, S (2 * i) ⊗[ℂ] S (2 * i + 1)) (p : ℕ)
+
 /-- For data `τ i` in `S (2 * i) ⊗ S (2 * i + 1)` of `p` double steps, the tensor
 `τ (p-1) ⊗ ⋯ ⊗ τ 0` regrouped into `2 * p` single factors. -/
-def ofPairs (τ : ∀ i : ℕ, S (2 * i) ⊗[ℂ] S (2 * i + 1)) (p : ℕ) : TensorChain S (2 * p) :=
+def ofPairs : TensorChain S (2 * p) :=
   compUpTo (M := fun i : ℕ ↦ TensorChain S (2 * i))
     (fun i : ℕ ↦ liftInPairs (M := fun j : ℕ ↦ TensorChain S j)
       (fun j : ℕ ↦ TensorProduct.mk ℂ (S j) (TensorChain S j)) i (τ i)) p (1 : ℂ)
 
+/-- Lifting `2 * (p + 1)` steps after prepending a pair `s : S (2 * p) ⊗[ℂ] S (2 * p + 1)` to a
+tensor chain `r` of length `2 * p` applies the double step `liftInPairs b p s` to the lift of `r`.
+-/
+private lemma lift_liftInPairs_ofPairs_step (x : M 0) (s : S (2 * p) ⊗[ℂ] S (2 * p + 1))
+    (r : TensorChain S (2 * p)) :
+    lift b x (2 * (p + 1)) (liftInPairs (M := fun j : ℕ ↦ TensorChain S j)
+        (fun j : ℕ ↦ TensorProduct.mk ℂ (S j) (TensorChain S j)) p s r) =
+      liftInPairs b p s (lift b x (2 * p) r) := by
+  induction s with
+  | tmul s s' => rfl
+  | add s s' hs hs' => simp [hs, hs']
+
 /-- The chain of `2 * p` steps with the regrouped tensor `ofPairs τ p` as data is the composite of
 the `p` double steps with data `τ i`. -/
-lemma lift_ofPairs (τ : ∀ i : ℕ, S (2 * i) ⊗[ℂ] S (2 * i + 1)) (p : ℕ) (x : M 0) :
+lemma lift_ofPairs (x : M 0) :
     lift b x (2 * p) (ofPairs τ p) =
       compUpTo (M := fun i : ℕ ↦ M (2 * i)) (fun i : ℕ ↦ liftInPairs b i (τ i)) p x := by
   induction p with
   | zero => exact one_smul ℂ x
   | succ p ih =>
-    have h_step (s : S (2 * p) ⊗[ℂ] S (2 * p + 1)) (r : TensorChain S (2 * p)) :
-        lift b x (2 * (p + 1)) (liftInPairs (M := fun j : ℕ ↦ TensorChain S j)
-            (fun j : ℕ ↦ TensorProduct.mk ℂ (S j) (TensorChain S j)) p s r) =
-          liftInPairs b p s (lift b x (2 * p) r) := by
-      induction s with
-      | tmul s s' => rfl
-      | add s s' hs hs' => simp [hs, hs']
     rw [compUpTo_succ_apply, ← ih]
-    exact h_step (τ p) (ofPairs τ p)
+    exact lift_liftInPairs_ofPairs_step b p x (τ p) (ofPairs τ p)
 
 /-- Acting by `t j` on each factor of the regrouped tensor `ofPairs τ p` is acting by
 `t (2 * i) ⊗ t (2 * i + 1)` on each `τ i`. -/
-lemma map_ofPairs (τ : ∀ i : ℕ, S (2 * i) ⊗[ℂ] S (2 * i + 1)) (p : ℕ) :
+lemma map_ofPairs :
     map t (2 * p) (ofPairs τ p) =
       ofPairs (fun i : ℕ ↦ TensorProduct.map (t (2 * i)) (t (2 * i + 1)) (τ i)) p := by
   let mkChain (j : ℕ) : S j →ₗ[ℂ] TensorChain S j →ₗ[ℂ] TensorChain S (j + 1) :=
@@ -288,6 +289,19 @@ lemma map_ofPairs (τ : ∀ i : ℕ, S (2 * i) ⊗[ℂ] S (2 * i + 1)) (p : ℕ)
     TensorProduct.ext' fun s s' ↦ rfl
   refine (lift_ofPairs (fun j : ℕ ↦ mkChain j ∘ₗ t j) τ p (1 : ℂ)).trans ?_
   simp only [h_pair, comp_apply, ofPairs, mkChain]
+
+/-- Acting on the regrouped tensor `ofPairs τ p` by `t l` at the odd index `2 * i + 1` and by the
+identity at every other index leaves `ofPairs τ p` unchanged whenever `id ⊗ t (2 * i + 1)` fixes
+`τ i`. -/
+lemma map_ite_ofPairs_eq_self {i : ℕ}
+    (h_fix : TensorProduct.map LinearMap.id (t (2 * i + 1)) (τ i) = τ i) :
+    map (fun l ↦ if l = 2 * i + 1 then t l else 1) (2 * p) (ofPairs τ p) = ofPairs τ p := by
+  rw [map_ofPairs]
+  congr! with l
+  rw [ite_eq_right (by omega)]
+  obtain rfl | _ := eq_or_ne l i
+  · rwa [ite_eq_left rfl]
+  · rw [ite_eq_right (by omega), TensorProduct.map_one, one_apply_eq_self]
 
 end New.TensorChain
 

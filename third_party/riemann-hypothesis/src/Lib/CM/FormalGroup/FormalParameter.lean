@@ -71,11 +71,17 @@ lemma norm_eq_rpow_neg_varpiValuation_of_pow_eq {ϖ : ℂ_[p]} {u : valRingCp p}
 namespace CMLattice
 variable (C : CMLattice d)
 
+section RootOfUnity
+
+variable {ζ : ℂ_[p]} (hζ : ζ ^ (primeNorm d p - 1) = 1)
+
+include hζ
+
 /-- For a prime `d ≡ 7 (mod 8)` and `q = primeNorm d p` (`p²` if `(p/d) = −1`, else `p`), if
 `ζ ^ (q - 1) = 1` then `y(ζ z)` lies in the ring `𝒪[[y]] = C.integralSeriesRing` of integral series
 in `y`. Here `y = taylorVia ιₚ C.translatedY` is the `p`-adic Taylor series at `0` of
 `C.translatedY`, i.e. of `½(℘′(z + t) − a₁(℘(z + t) − ℘(t)))`. -/
-lemma rescale_translatedY_mem_of_pow_eq_one {ζ : ℂ_[p]} (hζ : ζ ^ (primeNorm d p - 1) = 1) :
+lemma rescale_translatedY_mem_of_pow_eq_one :
     rescale ζ (taylorVia ιₚ C.translatedY) ∈ C.integralSeriesRing :=
   C.rescale_translatedY_mem_of_mem_normPairClosure (mem_normPairClosure_of_pow_eq_one hζ)
 
@@ -84,7 +90,7 @@ lemma rescale_translatedY_mem_of_pow_eq_one {ζ : ℂ_[p]} (hζ : ζ ^ (primeNor
 Taylor series at `0` of the theta function `C.θ` of the lattice `C`, read in `ℂ_[p]`. If
 `ζ ^ (q - 1) = 1`, then `exp (ζ⁻¹ ^ (p + 1) g(ζ X) - g(X))` lies in `C.integralSeriesRing`. That
 ring is `𝒪[[y]]`, the integral power series in the `p`-adic Taylor series `y` of `C.translatedY`. -/
-lemma expSubst_rescale_sub_mem_of_pow_eq_one {ζ : ℂ_[p]} (hζ : ζ ^ (primeNorm d p - 1) = 1) :
+lemma expSubst_rescale_sub_mem_of_pow_eq_one :
     expSubst (ζ⁻¹ ^ (p + 1) • rescale ζ C.negLogTheta - C.negLogTheta) ∈ C.integralSeriesRing := by
   -- Take the pair `(ζ⁻¹, ζ ^ (-p - 1))`, then replace `z` by `ζ z`.
   have hζ₀ : ζ ≠ 0 := ne_zero_pow (NeZero.ne _) (hζ.trans_ne one_ne_zero)
@@ -98,6 +104,8 @@ lemma expSubst_rescale_sub_mem_of_pow_eq_one {ζ : ℂ_[p]} (hζ : ζ ^ (primeNo
     simp [hf, rescale_smul, rescale_rescale, inv_mul_cancel₀ hζ₀, rescale_one]
   rwa [rescale_subst (by simp [hf, constantCoeff_rescale, constantCoeff_negLogTheta]), h_eq]
     at h_rescale
+
+end RootOfUnity
 
 /-- The formal parameter `T`: the part in degrees `≡ 1` mod `q - 1` of `y`, the `p`-adic Taylor
 series of `C.translatedY`, where `q = primeNorm d p`. -/
@@ -117,16 +125,18 @@ lemma isSeriesGenerator_formalParam :
   have h_mem : C.formalParam ∈ C.integralSeriesRing := by
     rw [formalParam, congruencePart_eq_sum hζ]
     refine hy.smul_mem (by simp [(coprime_primeNorm_sub_one d p).norm_natCast_eq_one])
-      (sum_mem fun i _ ↦ hy.smul_mem (by simp [(hζ.isOfFinOrder (NeZero.ne _)).norm_eq_one]) ?_)
+      (sum_mem fun _ _ ↦ hy.smul_mem (by simp [(hζ.isOfFinOrder (NeZero.ne _)).norm_eq_one]) ?_)
     exact C.rescale_translatedY_mem_of_pow_eq_one
       (by rw [pow_right_comm, hζ.pow_eq_one, one_pow])
   refine hy.of_mem h_mem ?_ ?_
   · simp [formalParam, ← coeff_zero_eq_constantCoeff_apply, coeff_congruencePart]
   · simp [formalParam, coeff_congruencePart, hy.coeff_one, Nat.ModEq.refl]
 
+/-- The degree-zero coefficient of the canonical formal parameter `C.formalParam` vanishes. -/
 lemma constantCoeff_formalParam : constantCoeff (C.formalParam : ℂ_[p]⟦X⟧) = 0 :=
   C.isSeriesGenerator_formalParam.constantCoeff_eq_zero
 
+/-- The linear coefficient of the canonical formal parameter `C.formalParam` equals `1`. -/
 lemma coeff_one_formalParam : coeff 1 (C.formalParam : ℂ_[p]⟦X⟧) = 1 :=
   C.isSeriesGenerator_formalParam.coeff_one
 
@@ -143,7 +153,8 @@ with the substitution of the formal parameter. -/
 lemma congruencePart_subst_formalParam (r : ℕ) (f : ℂ_[p]⟦X⟧) :
     congruencePart (primeNorm d p - 1) r (f.subst C.formalParam) =
       (congruencePart (primeNorm d p - 1) r f).subst C.formalParam :=
-  congruencePart_subst C.constantCoeff_formalParam (congruencePart_congruencePart _) r f
+  congruencePart_subst (.of_constantCoeff_zero' C.constantCoeff_formalParam)
+    (congruencePart_congruencePart_self _) f
 
 /-- Let `d` be a prime `≡ 7 mod 8`, `p` a prime with fixed `p`-adic place `ιₚ`, `q = primeNorm d p`
 (`p²` if `(p/d) = -1`, else `p`), `π = piPrime d p` (`√-d` if `p = d`, else `p`; `piPrimeInt d` is
@@ -176,6 +187,21 @@ lemma isUnit_coeff_primeNorm_of_rescale_formalParam_eq {g : (valRingCp p)⟦X⟧
   · rw [add_mul, add_mul] at hn
     omega
 
+omit [PadicPlace p] in
+/-- If an integral power series `g` has zero constant term and equals its congruence part
+`congruencePart m 1 (seriesToCp g)` modulo `m`, then every nonzero coefficient of `g` lies in a
+degree of the form `1 + i * m`. -/
+private lemma exists_eq_one_add_mul_of_congruencePart_eq {g : (valRingCp p)⟦X⟧} {m : ℕ}
+    (hg₀ : coeff 0 g = 0) (h_part : congruencePart m 1 (seriesToCp g) = seriesToCp g)
+    {n : ℕ} (hn : coeff n g ≠ 0) : ∃ i : ℕ, n = 1 + i * m := by
+  have h_mod : n ≡ 1 [MOD m] := by
+    by_contra h_mod
+    refine hn ?_
+    rw [← ZeroMemClass.coe_eq_zero, ← coeff_seriesToCp, ← h_part, coeff_congruencePart,
+      ite_eq_right h_mod]
+  have h_pos : 1 ≤ n := Nat.pos_of_ne_zero fun hn₀ ↦ hn (by rw [hn₀, hg₀])
+  exact ((Nat.modEq_iff_exists_eq_add h_pos).1 h_mod.symm).imp fun i hi ↦ by simp [hi, mul_comm]
+
 /-- Let `d` be a prime `≡ 7 mod 8`, `p` a prime with fixed `p`-adic place `ιₚ`, `q = primeNorm d p`
 (`p²` if `(p/d) = -1`, else `p`), `π = piPrime d p` (`√-d` if `p = d`, else `p`; `piPrimeInt d` is
 `ιₚ π` in the valuation ring of `ℂ_[p]`), and `T = C.formalParam` the part in degrees `≡ 1` mod
@@ -195,7 +221,7 @@ lemma exists_rescale_piPrime_formalParam_eq : ∃ g : (valRingCp p)⟦X⟧,
   have h_part : congruencePart (primeNorm d p - 1) 1 (seriesToCp g) = seriesToCp g := by
     apply hT.subst_injective
     rw [← congruencePart_subst_formalParam, ← hg, congruencePart_rescale, formalParam,
-      congruencePart_congruencePart]
+      congruencePart_congruencePart_self]
   have hg₀ : coeff 0 g = 0 := by
     simpa [constantCoeff_rescale,
       constantCoeff_subst_of_constantCoeff_zero' C.constantCoeff_formalParam,
@@ -204,15 +230,42 @@ lemma exists_rescale_piPrime_formalParam_eq : ∃ g : (valRingCp p)⟦X⟧,
     simpa [← Subtype.coe_inj, coe_piPrimeInt, coeff_seriesToCp, coeff_rescale,
       coeff_one_subst C.constantCoeff_formalParam, coeff_one_formalParam]
       using (congrArg (coeff 1) hg).symm
-  have h_degree (n : ℕ) (hn : coeff n g ≠ 0) : ∃ i : ℕ, n = 1 + i * (primeNorm d p - 1) := by
-    have h_mod : n ≡ 1 [MOD primeNorm d p - 1] := by
-      by_contra h_mod
-      refine hn ?_
-      rw [← ZeroMemClass.coe_eq_zero, ← coeff_seriesToCp, ← h_part, coeff_congruencePart,
-        ite_eq_right h_mod]
-    have h_pos : 1 ≤ n := Nat.pos_of_ne_zero fun hn₀ ↦ hn (by rw [hn₀, hg₀])
-    exact ((Nat.modEq_iff_exists_eq_add h_pos).1 h_mod.symm).imp fun i hi ↦ by simp [hi, mul_comm]
+  have h_degree (n : ℕ) (hn : coeff n g ≠ 0) : ∃ i : ℕ, n = 1 + i * (primeNorm d p - 1) :=
+    exists_eq_one_add_mul_of_congruencePart_eq hg₀ h_part hn
   exact ⟨g, hg, h_degree, hg₁, C.isUnit_coeff_primeNorm_of_rescale_formalParam_eq hg h_degree hg₁⟩
+
+omit [PadicPlace p] in
+/-- Let `T : ℂ_[p]⟦X⟧` have `constantCoeff T = 0` and `coeff 1 T = 1`, let `1 < q`, and let
+`π : valRingCp p` (`π ≠ 0`, `‖π‖ < 1`) and `ϖ : ℂ_[p]` (`ϖ ≠ 0`). Suppose
+`rescale π T = subst T (seriesToCp g)` and
+`rescale ϖ (seriesToCp g) = (ϖ * π) • seriesToCp (X - X ^ q + .C π * E)` with `X ^ 2 ∣ E`.
+Then `Y' = ϖ⁻¹ • rescale ϖ T` is the image of an integral power series `Y : (valRingCp p)⟦X⟧`
+with `rescale ϖ T = ϖ • seriesToCp Y`, `constantCoeff Y = 0`, and `.C π ∣ Y - Y ^ q - X`. -/
+private lemma exists_integral_rescaled_of_rescale_eq {T : ℂ_[p]⟦X⟧} (hT₀ : constantCoeff T = 0)
+    (hT₁ : coeff 1 T = 1) {q : ℕ} (hq : 1 < q) {π : valRingCp p} (hπ₀ : π ≠ 0)
+    (hπ_norm : ‖(π : ℂ_[p])‖ < 1) {ϖ : ℂ_[p]} (hϖ₀ : ϖ ≠ 0) {g E : (valRingCp p)⟦X⟧}
+    (hE : X ^ 2 ∣ E) (hg : rescale (π : ℂ_[p]) T = subst T (seriesToCp g))
+    (h_scaled : rescale ϖ (seriesToCp g) = (ϖ * π) • seriesToCp (X - X ^ q + .C π * E)) :
+    ∃ Y : (valRingCp p)⟦X⟧, rescale ϖ T = ϖ • seriesToCp Y ∧ constantCoeff Y = 0 ∧
+      .C π ∣ Y - Y ^ q - X := by
+  -- The series `Y' = T(ϖ z) / ϖ` satisfies `Y'(π z) / π = Y' - Y' ^ q + π E(Y')`.
+  set Y' : ℂ_[p]⟦X⟧ := ϖ⁻¹ • rescale ϖ T with hY'
+  have hY'₀ : constantCoeff Y' = 0 := by simp [hY', constantCoeff_rescale, hT₀]
+  have hY'₁ : coeff 1 Y' = 1 := by simp [hY', coeff_rescale, hT₁, hϖ₀]
+  have hTY : rescale ϖ T = ϖ • Y' := (smul_inv_smul₀ hϖ₀ _).symm
+  have h_eq : rescale (π : ℂ_[p]) Y' =
+      (π : ℂ_[p]) • subst Y' (seriesToCp (X - X ^ q + .C π * E)) := by
+    have hY'_subst : HasSubst Y' := .of_constantCoeff_zero' hY'₀
+    calc rescale (π : ℂ_[p]) Y' = ϖ⁻¹ • rescale ϖ (rescale (π : ℂ_[p]) T) := by
+          rw [hY', rescale_smul, rescale_rescale, rescale_rescale, mul_comm]
+      _ = ϖ⁻¹ • subst Y' (rescale ϖ (seriesToCp g)) := by
+          rw [subst_rescale_eq_subst_smul Y' hY'_subst, ← hTY, ← rescale_subst hT₀, ← hg]
+      _ = _ := by rw [h_scaled, subst_smul hY'_subst, mul_smul, inv_smul_smul₀ hϖ₀]
+  obtain ⟨Y, hY, h_dvd⟩ : ∃ Y : (valRingCp p)⟦X⟧,
+      seriesToCp Y = Y' ∧ .C π ∣ Y - Y ^ q - X :=
+    exists_seriesToCp_eq_of_rescale_eq hπ₀ hπ_norm hq hE hY'₀ hY'₁ h_eq
+  have hY₀ : constantCoeff Y = 0 := by simpa [← hY, constantCoeff_seriesToCp] using hY'₀
+  exact ⟨Y, by rw [hTY, hY], hY₀, h_dvd⟩
 
 open scoped Classical in
 /-- Let `d` be a prime `≡ 7 mod 8`, `p` a prime, and `ιₚ : ℂ → ℂ_p` the fixed `p`-adic place. Let
@@ -227,11 +280,10 @@ lemma exists_scaled_formalParam : ∃ (ϖ : ℂ_[p]) (Y : (valRingCp p)⟦X⟧),
     rescale ϖ C.formalParam = ϖ • seriesToCp Y ∧
     PowerSeries.C (piPrimeInt d) ∣ Y - Y ^ primeNorm d p - X ∧
     ∀ n : ℕ, piPrimeInt d ∣ coeff n Y - if ∃ j : ℕ, n = primeNorm d p ^ j then 1 else 0 := by
-  have hT₀ := C.constantCoeff_formalParam (p := p)
   have hq : 1 + (primeNorm d p - 1) = primeNorm d p :=
     Nat.add_sub_cancel' (one_lt_primeNorm d p).le
   -- Write `T(π z) = g(T)` with `g = π z + b₁ z ^ q + ⋯` and take `ϖ ^ (q - 1) = -π / b₁`.
-  obtain ⟨g, hg, h_degree, hg₁, b₁, hb₁⟩ := C.exists_rescale_piPrime_formalParam_eq (p := p)
+  obtain ⟨g, _, h_degree, hg₁, b₁, hb₁⟩ := C.exists_rescale_piPrime_formalParam_eq (p := p)
   set π : valRingCp p := piPrimeInt d
   have hπ : (π : ℂ_[p]) = ιₚ (piPrime d p) := coe_piPrimeInt d
   have hπ₀ : π ≠ 0 := by simp [← ZeroMemClass.coe_eq_zero, hπ, piPrime_ne_zero]
@@ -246,28 +298,12 @@ lemma exists_scaled_formalParam : ∃ (ϖ : ℂ_[p]) (Y : (valRingCp p)⟦X⟧),
       (ϖ * π) • seriesToCp (X - X ^ (1 + (primeNorm d p - 1)) + .C π * E) :=
     exists_rescale_eq_smul_X_sub_X_pow (NeZero.ne _) hπ₀ h_degree hg₁ (by rw [hq, hb₁]) hϖ
   rw [hq] at h_scaled
-  -- The series `Y' = T(ϖ z) / ϖ` satisfies `Y'(π z) / π = Y' - Y' ^ q + π E(Y')`.
-  set Y' : ℂ_[p]⟦X⟧ := ϖ⁻¹ • rescale ϖ C.formalParam with hY'
-  have hY'₀ : constantCoeff Y' = 0 := by simp [hY', constantCoeff_rescale, hT₀]
-  have hY'₁ : coeff 1 Y' = 1 := by simp [hY', coeff_rescale, coeff_one_formalParam, hϖ₀]
-  have hTY : rescale ϖ C.formalParam = ϖ • Y' := (smul_inv_smul₀ hϖ₀ _).symm
-  have h_eq : rescale (π : ℂ_[p]) Y' =
-      (π : ℂ_[p]) • subst Y' (seriesToCp (X - X ^ primeNorm d p + .C π * E)) := by
-    have hY'_subst : HasSubst Y' := .of_constantCoeff_zero' hY'₀
-    calc rescale (π : ℂ_[p]) Y' = ϖ⁻¹ • rescale ϖ (rescale (π : ℂ_[p]) C.formalParam) := by
-          rw [hY', rescale_smul, rescale_rescale, rescale_rescale, mul_comm]
-      _ = ϖ⁻¹ • subst Y' (rescale ϖ (seriesToCp g)) := by
-          rw [subst_rescale_eq_subst_smul Y' hY'_subst, ← hTY, ← rescale_subst hT₀, ← hg, hπ]
-      _ = _ := by rw [h_scaled, subst_smul hY'_subst, mul_smul, inv_smul_smul₀ hϖ₀]
-  obtain ⟨Y, hY, h_dvd⟩ : ∃ Y : (valRingCp p)⟦X⟧,
-      seriesToCp Y = Y' ∧ .C π ∣ Y - Y ^ primeNorm d p - X :=
-    exists_seriesToCp_eq_of_rescale_eq hπ₀ hπ_norm (one_lt_primeNorm d p) hE hY'₀ hY'₁ h_eq
-  have hY₀ : constantCoeff Y = 0 := by simpa [← hY, constantCoeff_seriesToCp] using hY'₀
-  refine ⟨ϖ, Y, hϖ_norm, by rw [hTY, hY], h_dvd, ?_⟩
+  obtain ⟨Y, hTY, hY₀, h_dvd⟩ := exists_integral_rescaled_of_rescale_eq C.constantCoeff_formalParam
+    C.coeff_one_formalParam (one_lt_primeNorm d p) hπ₀ hπ_norm hϖ₀ hE (by rwa [hπ]) h_scaled
+  refine ⟨ϖ, Y, hϖ_norm, hTY, h_dvd, ?_⟩
   obtain ⟨e, he, hqe⟩ := exists_primeNorm_eq_pow d p
   rw [hqe] at h_dvd ⊢
-  exact dvd_coeff_sub_of_C_dvd_sub_pow_sub_X not_isUnit_piPrimeInt (piPrimeInt_dvd_natCast d) he hY₀
-    h_dvd
+  exact dvd_coeff_sub_of_C_dvd_sub_pow_sub_X (piPrimeInt_dvd_natCast d) he hY₀ h_dvd
 
 /-- Let `d` be a prime `≡ 7 mod 8` and `p` a prime with fixed `p`-adic place `ιₚ : ℂ → ℂ_p`. Suppose
 `g` is an integral power series in `y`, the `p`-adic Taylor series of `C.translatedY` (that is,
@@ -299,7 +335,7 @@ lemma norm_coeff_le_one_of_lt {g : ℂ_[p]⟦X⟧} (hg : g ∈ C.integralSeriesR
   -- `g` is an integral series in the formal parameter `T = z + O(z ^ q)`.
   obtain ⟨f, rfl⟩ := C.mem_integralSeriesRing_iff_exists_subst_formalParam.1 hg
   have h_mem : C.formalParam ∈ integralBelow p (primeNorm d p) := by
-    refine mem_integralBelow.2 fun k hk ↦ ?_
+    refine mem_integralBelow.2 fun k _ ↦ ?_
     rcases k with _ | _ | k
     · simp [constantCoeff_formalParam]
     · simp [coeff_one_formalParam]

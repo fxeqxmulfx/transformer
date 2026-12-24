@@ -111,6 +111,8 @@ lemma evalAt_singleGL_of_ne {u w : FinPlace E} (h : u ≠ w) (g : GL n (LocField
   -- `evalAt_apply` is left out so that `evalAt u` is pushed through sums as a ring homomorphism.
   simp [singleGL, -evalAt_apply, Matrix.one_apply, h_zero]
 
+/-- Two elements of `GL n (𝔸f E)` are equal if their images under `evalAt u` agree at every finite
+place `u`. -/
 lemma GL_ext_evalAt {a b : GL n (𝔸f E)}
     (h : ∀ u : FinPlace E, a.map (evalAt u) = b.map (evalAt u)) : a = b :=
   Units.ext (matrix_ext_evalAt fun u ↦ congrArg Units.val (h u))
@@ -210,9 +212,11 @@ lemma Gf.coe_mul (g k : Gf E n) : (g * k).val = g.val * k.val := rfl
 @[simp]
 lemma Gf.coe_inv (g : Gf E n) : g⁻¹.val = g.val⁻¹ := rfl
 
+/-- The inclusion of `Gf E n` in `GL n (𝔸f E)` sends `1` to `1`. -/
 @[simp]
 lemma Gf.coe_one : (1 : Gf E n).val = 1 := rfl
 
+/-- The inclusion `(U 1).subtype` of `Gf E n` in `GL n (𝔸f E)` sends `g` to `g.val`. -/
 @[simp]
 lemma Gf.subtype_eq_val (g : Gf E n) :
     DFunLike.coe (F := Gf E n →* GL n (𝔸f E)) (U (1 : Matrix n n (𝔸f E))).subtype g = g.val :=
@@ -228,6 +232,7 @@ lemma Gf.codRestrict_eq_mk {M : Type*} [Monoid M] (f : M →* GL n (𝔸f E))
       ⟨f x, h x⟩ :=
   rfl
 
+/-- Two elements of `Gf E n` are equal if their images in `GL n (𝔸f E)` are equal. -/
 @[ext]
 lemma Gf.val_ext {g k : Gf E n} (h : g.val = k.val) : g = k := Subtype.ext h
 
@@ -253,6 +258,16 @@ finite places. -/
 def stdForm : Matrix n n (𝔸 E) := diagonal (α := 𝔸 E) fun i ↦ (fun _ ↦ s i, 1)
 
 end Groups
+
+/-- The standard hermitian form `xᴴ x` over the CM field `E` is anisotropic. -/
+lemma eq_zero_of_star_dotProduct_self {E p : Type*} [Field E] [CMType E] [Fintype p] {x : p → E}
+    (hx : star x ⬝ᵥ x = 0) : x = 0 := by
+  -- Any complex embedding `φ` turns the conjugation of `E` into complex conjugation.
+  obtain ⟨φ⟩ : Nonempty (E →+* ℂ) := inferInstance
+  have h_image : star (φ ∘ x) ⬝ᵥ (φ ∘ x) = 0 := by
+    simpa [dotProduct, map_star_complex] using congrArg φ hx
+  open ComplexOrder in
+  exact φ.injective.comp_left (by simpa using dotProduct_star_self_eq_zero.1 h_image)
 
 section SplitPlaces
 
@@ -307,8 +322,7 @@ def Gf.atPlace (w : FinPlace E) : Gf E n →* GL n (LocField w) :=
 /-- At a split place `w` (one moved by complex conjugation), the finite adelic matrix with
 component `g` at `w`, the inverse of the conjugate transpose of `g` at `star w` and `1` elsewhere
 is unitary. -/
-lemma singleGL_mul_star_singleGL_inv_mem_U {w : FinPlace E} (hw : w.IsSplit)
-    (g : GL n (LocField w)) :
+lemma singleGL_mul_star_singleGL_inv_mem_U (hw : w.IsSplit) (g : GL n (LocField w)) :
     singleGL w g * star (singleGL w g⁻¹) ∈ U (1 : Matrix n n (𝔸f E)) := by
   set a : GL n (𝔸f E) := singleGL w g * star (singleGL w g⁻¹) with ha
   suffices h_eq : star a * 1 * a = 1 from mem_unitaryGroupOf_iff.2 (congrArg Units.val h_eq)
@@ -326,13 +340,12 @@ def ofSplitPlace : GL n (LocField w) →* Gf E n :=
   MonoidHom.mk' (fun g ↦ ⟨singleGL w g * star (singleGL w g⁻¹),
     singleGL_mul_star_singleGL_inv_mem_U hw g⟩) fun _ _ ↦
     Subtype.ext <| GL_ext_evalAt fun u ↦ by
-      by_cases hu : u = w <;> aesop
+      by_cases u = w <;> aesop
 
 /-- For a finite place `w` of `E` that is split over the maximal real subfield and for `g` in
 `GL_n(E_w)`, the component at `w` of the element `ofSplitPlace hw g` of `G_f` is `g`. -/
 @[simp]
-lemma atPlace_ofSplitPlace {w : FinPlace E} (hw : w.IsSplit) (g : GL n (LocField w)) :
-    (ofSplitPlace hw g).atPlace w = g := by
+lemma atPlace_ofSplitPlace (g : GL n (LocField w)) : (ofSplitPlace hw g).atPlace w = g := by
   -- The factor placed at `star w` has component `1` at `w`, as `star w ≠ w`.
   simp [Gf.atPlace, ofSplitPlace, hw]
 
@@ -383,6 +396,13 @@ lemma mem_localLevel {S : Set (FinPlace E)} {K : (w : FinPlace E) → Subgroup (
     {g : Gf E n} : g ∈ localLevel n S K ↔ ∀ w ∈ S, g.atPlace w ∈ K w :=
   .rfl
 
+/-- Imposing local conditions on a union of places intersects the two local levels. -/
+lemma localLevel_union {S T : Set (FinPlace E)}
+    {K : (w : FinPlace E) → Subgroup (GL n (LocField w))} :
+    localLevel n (S ∪ T) K = localLevel n S K ⊓ localLevel n T K := by
+  ext g
+  simp only [Subgroup.mem_inf, mem_localLevel, Set.mem_union, or_imp, forall_and]
+
 /-- An element of the finite adelic unitary group G_f lies in its integral subgroup K_0 =
 `New.stdLevel` iff its entries lie in the integral finite adeles `Ô E`. -/
 lemma mem_stdLevel {g : Gf E n} : g ∈ stdLevel E n ↔ ∀ i j : n, g.val i j ∈ Ô E := by
@@ -391,8 +411,10 @@ lemma mem_stdLevel {g : Gf E n} : g ∈ stdLevel E n ↔ ∀ i j : n, g.val i j 
   refine mem_intGL.trans (and_iff_left_of_imp fun h i j ↦ ?_)
   simpa [← U.inv_val_eq_conjTranspose, ← conjTranspose_apply] using star_mem_Ô (h j i)
 
+/-- The subgroup K_0 = `New.stdLevel` of the finite adelic unitary group is open. -/
 lemma isOpen_stdLevel : (stdLevel E n).IsOpen := (isOpen_intGL isOpen_Ô).preimage_val
 
+/-- The subgroup K_0 = `New.stdLevel` of the finite adelic unitary group is compact. -/
 lemma isCompact_stdLevel : IsCompact (stdLevel E n : Set (Gf E n)) :=
   (isCompact_intGL isCompact_Ô).preimage_val (isClosed_unitaryGroupOf _)
 
@@ -448,14 +470,14 @@ def G.adeleMatrix : Matrix n n (𝔸 E) := g.toUnitary.val.val
 /-- At an infinite place, the entries of the adelic matrix `g.adeleMatrix` of an element `g` of
 G = G_∞ × G_f are those of the component of `g` there. -/
 @[simp]
-lemma G.adeleMatrix_fst (g : G E s) (i j : n) (w : InfinitePlace E) :
+lemma G.adeleMatrix_fst (i j : n) (w : InfinitePlace E) :
     (g.adeleMatrix i j).1 w = (g.1 w).val i j :=
   rfl
 
 /-- The finite parts of the entries of the adelic matrix `g.adeleMatrix` of an element `g` of
 G = G_∞ × G_f are the entries of the finite component of `g`. -/
 @[simp]
-lemma G.adeleMatrix_snd (g : G E s) (i j : n) : (g.adeleMatrix i j).2 = g.2.val i j := rfl
+lemma G.adeleMatrix_snd (i j : n) : (g.adeleMatrix i j).2 = g.2.val i j := rfl
 
 @[simp]
 lemma G.adeleMatrix_one : adeleMatrix (1 : G E s) = 1 := by simp
@@ -477,7 +499,7 @@ instance : PolishSpace (GL n (𝔸f E)) where
 deriving instance LocallyCompactSpace, BorelSpace, IsTopologicalGroup for Gf E n, G E s
 
 /-- A level is compact: it is an open, hence closed, subgroup contained in the compact group K_0. -/
-lemma IsLevel.isCompact {K : Subgroup (Gf E n)} [h : IsLevel K] : IsCompact (K : Set (Gf E n)) :=
+lemma IsLevel.isCompact [h : IsLevel K] : IsCompact (K : Set (Gf E n)) :=
   isCompact_stdLevel.of_isClosed_subset (K.isClosed_of_isOpen h.isOpen) h.le
 
 instance [h : IsLevel K] : CompactSpace K := isCompact_iff_compactSpace.1 h.isCompact

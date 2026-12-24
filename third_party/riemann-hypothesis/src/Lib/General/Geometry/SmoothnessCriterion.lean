@@ -5,7 +5,7 @@ public import Mathlib.RingTheory.SimpleRing.Principal
 import Mathlib.Analysis.Analytic.Polynomial
 import Mathlib.RingTheory.Unramified.LocalStructure
 import TauCeti.RingTheory.Derivation.TrivSqZeroExt
-import TauCeti.RingTheory.Finiteness.Nakayama
+import TauCeti.RingTheory.Finiteness.Nakayama.Basic
 import TauCeti.RingTheory.MvPolynomial.IntegrallyClosed
 public import Lib.Shimura.Uniformisation.HolomorphicFamilies
 public import Lib.Cohomology.Etale.Basic
@@ -39,6 +39,26 @@ open CategoryTheory AlgebraicGeometry Spec Set IsLocalRing CommRingCat TrivSqZer
   TensorProduct MvPolynomial KaehlerDifferential IsLocalization.Away Localization LinearMap RingHom
   Cardinal New.PointFn HasRingHomProperty IsStandardSmoothOfRelativeDimension
 
+/-- For a standard étale presentation `P` of `R` over `A`, an `A`-algebra map `π : R →ₐ[A] S`,
+and a factorization `P.f = minpoly A y * q` at `y = algHom A S V (π P.x)` where every polynomial
+vanishing at `y` is divisible by `minpoly A y`, the element `q.aeval P.x` kills `ker π`. -/
+private lemma New.Variety.aeval_mul_eq_zero_of_map_eq_zero {A R S V : Type*} [CommRing A]
+    [CommRing R] [CommRing S] [CommRing V] [Algebra A R] [Algebra A S] [Algebra A V] [Algebra S V]
+    [IsScalarTower A S V] (P : StandardEtalePresentation A R) (π : R →ₐ[A] S)
+    {q : Polynomial A}
+    (root_iff : ∀ a : Polynomial A,
+      a.aeval (algHom A S V (π P.x)) = 0 ↔ minpoly A (algHom A S V (π P.x)) ∣ a)
+    (hq : P.f = minpoly A (algHom A S V (π P.x)) * q) {c : R} (hc : π c = 0) :
+    q.aeval P.x * c = 0 := by
+  -- up to a unit, `c` is a polynomial `a(P.x)`; here `a(y) = 0`, so `P.f` divides `q * a`
+  obtain ⟨a, n, ha⟩ := P.exists_mul_aeval_x_g_pow_eq_aeval_x c
+  obtain ⟨b, rfl⟩ : minpoly A (algHom A S V (π P.x)) ∣ a := by
+    simp [← root_iff, a.aeval_algHom_apply, ← ha, hc]
+  rw [← (P.hasMap.2.pow n).mul_left_eq_zero]
+  calc
+    _ = (P.f * b).aeval P.x := by rw [mul_assoc, ha, hq, ← map_mul, mul_left_comm, mul_assoc]
+    _ = 0 := by simp [P.hasMap.1]
+
 /-- Let `S` be a quotient of a standard étale algebra over a normal domain `A`, with a map to a
 domain `V` in which `A` embeds. Then `S` is étale over `A` after inverting some `g` whose image in
 `V` is a unit. -/
@@ -57,14 +77,8 @@ lemma New.Variety.exists_etale_away_of_faithful {A S V : Type*} [CommRing A] [Is
   obtain ⟨q, hq⟩ : minpoly A y ∣ P.f := (root_iff P.f).mp hy.1
   obtain ⟨-, q_unit⟩ : IsUnit ((minpoly A y).derivative.aeval y) ∧ IsUnit (q.aeval y) := by
     simpa [hq] using hy.isUnit_derivative_f
-  have ker_killed (c : C.Ring) (hc : π c = 0) : q.aeval P.x * c = 0 := by
-    -- up to a unit, `c` is a polynomial `a(P.x)`; here `a(y) = 0`, so `P.f` divides `q * a`
-    obtain ⟨a, n, ha⟩ := P.exists_mul_aeval_x_g_pow_eq_aeval_x c
-    obtain ⟨b, rfl⟩ : minpoly A y ∣ a := by simp [← root_iff, y, a.aeval_algHom_apply, ← ha, hc]
-    rw [← (P.hasMap.2.pow n).mul_left_eq_zero]
-    calc
-      _ = (P.f * b).aeval P.x := by rw [mul_assoc, ha, hq, ← map_mul, mul_left_comm, mul_assoc]
-      _ = 0 := by simp [P.hasMap.1]
+  have ker_killed (c : C.Ring) (hc : π c = 0) : q.aeval P.x * c = 0 :=
+    aeval_mul_eq_zero_of_map_eq_zero P π root_iff hq hc
   have bij : Function.Bijective (awayMapₐ π (q.aeval P.x)) :=
     ⟨awayMap_injective_iff.mpr fun c hc ↦ ⟨1, by simpa using ker_killed c hc⟩,
       mapₐ_surjective_of_surjective _ hπ⟩
@@ -73,9 +87,10 @@ lemma New.Variety.exists_etale_away_of_faithful {A S V : Type*} [CommRing A] [Is
   change IsUnit (algHom A S V (π (q.aeval P.x)))
   simpa [y, Polynomial.aeval_algHom_apply] using q_unit
 
-/-- The differentials of elements of `B` span the relative cotangent space at a `k`-point. -/
+/-- The differentials of elements of `B` span the relative cotangent space over a `B`-algebra
+`k`. -/
 lemma New.Variety.span_tmul_differential {R B : Type*} (k : Type*) [CommRing R] [CommRing B]
-    [Field k] [Algebra R B] [Algebra B k] :
+    [CommRing k] [Algebra R B] [Algebra B k] :
     Submodule.span k (Set.range (TensorProduct.mk B k Ω[B⁄R] 1 ∘ D R B)) = ⊤ := by
   simp [Set.range_comp, ← Submodule.baseChange_span, span_range_derivation]
 
@@ -121,7 +136,7 @@ lemma New.Variety.isUnramifiedAt_of_span_differentials {R A B k : Type*} {ι : S
 /-- An algebra that is standard smooth of relative dimension `0` over the polynomial ring in `d`
 variables over `R` is standard smooth of relative dimension `d` over `R`. -/
 lemma New.Variety.isStandardSmoothOfRelativeDimension_of_mvPolynomial {R S : Type*} {d : ℕ}
-    [CommRing R] [Nontrivial R] [CommRing S] [Algebra R S] [Algebra (MvPolynomial (Fin d) R) S]
+    [CommRing R] [CommRing S] [Algebra R S] [Algebra (MvPolynomial (Fin d) R) S]
     [IsScalarTower R (MvPolynomial (Fin d) R) S]
     [Algebra.IsStandardSmoothOfRelativeDimension 0 (MvPolynomial (Fin d) R) S] :
     Algebra.IsStandardSmoothOfRelativeDimension d R S := by
@@ -198,11 +213,33 @@ lemma New.Variety.eq_inl_comp_fst_of_formallyUnramified {A B K M : Type*} [CommR
     (hθ : ∀ a : A, (θ (algebraMap A B a)).snd = 0) :
     θ = (TrivSqZeroExt.inlHom K M).comp ((TrivSqZeroExt.fstHom K K M).toRingHom.comp θ) := by
   algebraize [θ.comp (algebraMap A B)]
-  let θ₀ : B →ₐ[A] TrivSqZeroExt K M := ⟨(inlHom K M).comp ((fstHom K K M).toRingHom.comp θ),
-    fun a ↦ TrivSqZeroExt.ext rfl (hθ a).symm⟩
-  have θ_eq : θ₀ = ⟨θ, fun _ ↦ rfl⟩ :=
+  let θ₀ : B →ₐ[A] TrivSqZeroExt K M :=
+    { toRingHom := (inlHom K M).comp ((fstHom K K M).toRingHom.comp θ)
+      commutes' a := TrivSqZeroExt.ext rfl (hθ a).symm }
+  have θ_eq : θ₀ = { toRingHom := θ, commutes' := fun _ ↦ rfl } :=
     FormallyUnramified.ext' _ ⟨2, kerIdeal_sq K M⟩ _ _ (fun y ↦ by simp [θ₀])
   exact congrArg AlgHom.toRingHom θ_eq.symm
+
+/-- On an affine open `W` where `f` is invertible at `φ b`, if `θ : Γ(X, W)[1/f] ⟶ ℂ[ε]`
+represents a jet of `φ` at `b` in direction `v` and the derivative of `a : A` along `φ` vanishes
+at `b` in direction `v`, then the `ε`-component of `θ` vanishes on `a`. -/
+private lemma New.Variety.snd_of_isJet_away_eq_zero {A : Type*} [CommRing A] {d : ℕ} {X : Scheme}
+    {W : X.Opens} [Algebra A Γ(X, W)] {f : Γ(X, W)}
+    {φ : (Fin d → ℂ) → (Spec (of ℂ) ⟶ X)} {b v : Fin d → ℂ} (hW : IsAffineOpen W)
+    (hb : LandsIn (φ b) W) {θ : of (Away f) ⟶ of (TrivSqZeroExt ℂ ℂ)}
+    (hτ : IsJet φ b (applyₗ v)
+      (Spec.map θ ≫ specMap (algebraMap Γ(X, W) (Away f)) ≫ hW.fromSpec))
+    {a : A}
+    (ha : fderiv ℂ
+      (fun w : Fin d → ℂ ↦ PointFn.ofSection (algebraMap A Γ(X, W) a) (of ℂ) (φ w)) b v = 0) :
+    (θ (algebraMap A (Away f) a)).snd = 0 := by
+  have jet : θ (algebraMap Γ(X, W) (Away f) (algebraMap A Γ(X, W) a)) =
+      .inl (PointFn.ofSection (algebraMap A Γ(X, W) a) (of ℂ) (φ b)) + .inr (fderiv ℂ
+        (fun w ↦ PointFn.ofSection (algebraMap A Γ(X, W) a) (of ℂ) (φ w)) b v) := by
+    refine .trans ?_ (hτ.ofSection_eq hb (algebraMap A Γ(X, W) a))
+    rw [← map_comp_assoc, ofSection_map_fromSpec]
+    simp
+  simp [IsScalarTower.algebraMap_apply A Γ(X, W) (Away f), jet, ha]
 
 /-- Let `φ` be a holomorphic immersion at `b`, let `W` be an affine open and `f` a function on it
 such that `Γ(X, W)[1/f]` is formally unramified over `A`, and let `φ b` land in the locus where `f`
@@ -225,29 +262,23 @@ lemma New.Variety.eq_zero_of_fderiv_ofSection_eq_zero {A : Type*} [CommRing A] {
   obtain ⟨θ, rfl⟩ : ∃ θ : of (Away f) ⟶ of (TrivSqZeroExt ℂ ℂ),
       Spec.map θ ≫ specMap (algebraMap Γ(X, W) (Away f)) ≫ hW.fromSpec = τ :=
     landsIn_opensRange.1 (hτ.landsIn hb_f)
-  have θ_snd (a : A) : (θ (algebraMap A (Away f) a)).snd = 0 := by
-    have jet : θ (algebraMap Γ(X, W) (Away f) (algebraMap A Γ(X, W) a)) =
-        .inl (PointFn.ofSection (algebraMap A Γ(X, W) a) (of ℂ) (φ b)) + .inr (fderiv ℂ
-          (fun w ↦ PointFn.ofSection (algebraMap A Γ(X, W) a) (of ℂ) (φ w)) b v) := by
-      refine .trans ?_ (hτ.ofSection_eq hb (algebraMap A Γ(X, W) a))
-      rw [← map_comp_assoc, ofSection_map_fromSpec]
-      simp
-    simp [IsScalarTower.algebraMap_apply A Γ(X, W) (Away f), jet, hA]
+  have θ_snd (a : A) : (θ (algebraMap A (Away f) a)).snd = 0 :=
+    snd_of_isJet_away_eq_zero hW hb hτ (hA a)
   have θ_eq : θ = ofHom ((inlHom ℂ ℂ).comp ((fstHom ℂ ℂ ℂ).toRingHom.comp θ.hom)) :=
     hom_ext (eq_inl_comp_fst_of_formallyUnramified θ.hom θ_snd)
   rw [← hτ.fst_comp]
   conv_lhs => rw [θ_eq]
   simp [specMap, Spec.map_comp]
 
-/-- Let `Q` be a polynomial over a ring embedded in `ℂ` by `u`, and `Z` a map that is strictly
-differentiable with surjective derivative at `b`. If `Q(Z w) = 0` for `w` near `b`, then
-`Q = 0`. -/
-lemma New.Variety.eq_zero_of_eventually_eval_eq_zero {R : Type*} [CommRing R] {d : ℕ}
-    {Z : (Fin d → ℂ) → Fin d → ℂ} {Z' : (Fin d → ℂ) →L[ℂ] Fin d → ℂ} {b : Fin d → ℂ} {u : R →+* ℂ}
-    (hu : Function.Injective u) (hZ : HasStrictFDerivAt Z Z' b) (hZ' : Z'.range = ⊤)
-    {Q : MvPolynomial (Fin d) R}
-    (hQ : ∀ᶠ w : Fin d → ℂ in nhds b, MvPolynomial.eval (Z w) (Q.map u) = 0) : Q = 0 := by
-  have poly_zero : ∀ y : Fin d → ℂ, MvPolynomial.eval y (Q.map u) = 0 :=
+/-- Let `Q` be a polynomial over a commutative semiring `R` embedded in `ℂ` by `u`, and `Z` a map
+from a complex Banach space `E` to `σ → ℂ` that is strictly differentiable with surjective
+derivative `Z'` at `b`. If `Q(Z w) = 0` for `w` near `b`, then `Q = 0`. -/
+lemma New.Variety.eq_zero_of_eventually_eval_eq_zero {R σ E : Type*} [CommSemiring R] [Fintype σ]
+    [NormedAddCommGroup E] [NormedSpace ℂ E] [CompleteSpace E] {Z : E → σ → ℂ}
+    {Z' : E →L[ℂ] σ → ℂ} {b : E} {u : R →+* ℂ} (hu : Function.Injective u)
+    (hZ : HasStrictFDerivAt Z Z' b) (hZ' : Z'.range = ⊤) {Q : MvPolynomial σ R}
+    (hQ : ∀ᶠ w : E in nhds b, MvPolynomial.eval (Z w) (Q.map u) = 0) : Q = 0 := by
+  have poly_zero : ∀ y : σ → ℂ, MvPolynomial.eval y (Q.map u) = 0 :=
     eq_zero_of_submersion (.eval_mvPolynomial _) hZ hZ' hQ
   exact MvPolynomial.map_injective _ hu (MvPolynomial.funext (by simpa using poly_zero))
 
@@ -283,22 +314,26 @@ lemma New.Variety.eq_zero_of_eventually_ofSection_eq_zero {R : Type*} [CommRing 
     (ker_eq_bot_iff_range_eq_top.1 (bot_unique Z_imm)) ?_
   filter_upwards [h_eval Q, hQ] with w hev hw using hev.symm.trans hw
 
-/-- If a section over `U` vanishes at a complex point `x` in `U`, it vanishes at every complex
-point in `U` to which `x` specialises. -/
+/-- If a section over `U` vanishes at a complex point `x`, its value is zero at every
+specialisation of `x`. Outside `U`, the section's value is defined to be zero. -/
 lemma New.Variety.ofSection_eq_zero_of_specializes {X : Scheme} {U : X.Opens} {q : Γ(X, U)}
-    {x y : Spec (of ℂ) ⟶ X} (hx : LandsIn x U) (hy : LandsIn y U)
-    (hxy : x (closedPoint ℂ) ⤳ y (closedPoint ℂ))
+    {x y : Spec (of ℂ) ⟶ X} (hxy : x (closedPoint ℂ) ⤳ y (closedPoint ℂ))
     (hq : PointFn.ofSection q (of ℂ) x = 0) : PointFn.ofSection q (of ℂ) y = 0 := by
   have generise : LandsIn y (X.basicOpen q) → LandsIn x (X.basicOpen q) := by
     simpa [landsIn_iff_mem] using hxy.mem_open (X.basicOpen q).is_open'
-  simpa [landsIn_basicOpen, hx, hy, hq] using generise
+  simpa [landsIn_basicOpen, hq] using generise
+
+namespace New.Variety
+
+section ChartEval
+
+variable {d : ℕ} {X : Scheme} {R : CommRingCat} {W : X.Opens}
 
 /-- Let `Spec ρ` be the structure map of an affine chart `W` of `X` over `Spec R`, and let the
 points `φ w` lie in `W` near `b`, all over `u : R → ℂ`. Then a polynomial in functions `z i` on
 `W` restricts on the family to the polynomial, with coefficients moved by `u`, in the values of
 the `z i`. -/
-lemma New.Variety.ofSection_eval₂Hom_eventuallyEq {d : ℕ} {X : Scheme} {R : CommRingCat}
-    {W : X.Opens} {s : X ⟶ Spec R} {ρ : R ⟶ Γ(X, W)} {u : R ⟶ of ℂ}
+lemma ofSection_eval₂Hom_eventuallyEq {s : X ⟶ Spec R} {ρ : R ⟶ Γ(X, W)} {u : R ⟶ of ℂ}
     {φ : (Fin d → ℂ) → (Spec (of ℂ) ⟶ X)} {b : Fin d → ℂ} (hW : IsAffineOpen W)
     (hρ : Spec.map ρ = hW.fromSpec ≫ s) (hs : ∀ w : Fin d → ℂ, φ w ≫ s = Spec.map u)
     (h_near : ∀ᶠ w : Fin d → ℂ in nhds b, LandsIn (φ w) W) (z : Fin d → Γ(X, W))
@@ -317,20 +352,23 @@ let `Γ(X, W)[1/f]` be formally unramified over `A`. Let all `φ w` lie over an 
 `u : R → ℂ`, let `φ` be a holomorphic immersion at `b`, let `φ b` land in the locus where `f`
 is invertible, and let `φ b` specialise to `φ w` for `w` near `b`. If `Q(z)` vanishes at `φ b`,
 then `Q = 0`: it vanishes at the specialisations, so on the image of a submersion. -/
-lemma New.Variety.eq_zero_of_ofSection_eq_zero {d : ℕ} {X : Scheme} {R : CommRingCat}
-    {W : X.Opens} [Algebra (MvPolynomial (Fin d) R) Γ(X, W)] {f : Γ(X, W)}
+lemma eq_zero_of_ofSection_eq_zero [Algebra (MvPolynomial (Fin d) R) Γ(X, W)] {f : Γ(X, W)}
     [FormallyUnramified (MvPolynomial (Fin d) R) (Away f)] {s : X ⟶ Spec R} {ρ : R ⟶ Γ(X, W)}
     {u : R ⟶ of ℂ} {φ : (Fin d → ℂ) → (Spec (of ℂ) ⟶ X)} {b : Fin d → ℂ}
     {z : Fin d → Γ(X, W)} (hW : IsAffineOpen W)
     (hz : ∀ Q : MvPolynomial (Fin d) R,
       algebraMap (MvPolynomial (Fin d) R) Γ(X, W) Q = eval₂Hom ρ.hom z Q)
     (hρ : Spec.map ρ = hW.fromSpec ≫ s) (hs : ∀ w : Fin d → ℂ, φ w ≫ s = Spec.map u)
-    (hu : Function.Injective u) (h_imm : IsHolomorphicImmersionAt φ b) (hb : LandsIn (φ b) W)
+    (hu : Function.Injective u) (h_imm : IsHolomorphicImmersionAt φ b)
     (hb_f : LandsIn (φ b) (specMap (algebraMap Γ(X, W) (Away f)) ≫ hW.fromSpec).opensRange)
     (h_spec : ∀ᶠ w : Fin d → ℂ in nhds b, φ b (closedPoint ℂ) ⤳ φ w (closedPoint ℂ))
     {Q : MvPolynomial (Fin d) R}
     (hQ : PointFn.ofSection (algebraMap (MvPolynomial (Fin d) R) Γ(X, W) Q) (of ℂ) (φ b) = 0) :
     Q = 0 := by
+  have hb : LandsIn (φ b) W := by
+    obtain ⟨lift, hlift⟩ := landsIn_opensRange.1 hb_f
+    rw [← hlift, ← Category.assoc]
+    exact landsIn_fromSpec hW _
   have φ_hol : HolomorphicAt φ b := h_imm.1
   have h_near : ∀ᶠ w : Fin d → ℂ in nhds b, LandsIn (φ w) W :=
     (φ_hol (isRegularOn_ofSection 0) hb).1
@@ -338,8 +376,11 @@ lemma New.Variety.eq_zero_of_ofSection_eq_zero {d : ℕ} {X : Scheme} {R : CommR
     .pi fun i ↦ (φ_hol (isRegularOn_ofSection (z i)) hb).2
   refine eq_zero_of_eventually_ofSection_eq_zero hW h_imm hb hb_f hu Z_an
     (fun P ↦ by simpa only [hz] using ofSection_eval₂Hom_eventuallyEq hW hρ hs h_near z P) ?_
-  filter_upwards [h_near, h_spec] with w hw hspec
-  exact ofSection_eq_zero_of_specializes hb hw hspec hQ
+  filter_upwards [h_spec] with w hspec using ofSection_eq_zero_of_specializes hspec hQ
+
+end ChartEval
+
+end New.Variety
 
 /-- Let `j : Spec B ⟶ X` be an open immersion over `Spec R` and `g : B` such that `B[1/g]` is
 standard smooth of relative dimension `d` over `R`. If `β : B → V` maps `g` to a unit, then the
@@ -382,8 +423,37 @@ private lemma New.Variety.exists_standardEtale_away_of_finrank_cotangent_le {d :
   have unram : IsUnramifiedAt A (PrimeSpectrum.comap (algebraMap B k) ⊥).asIdeal :=
     isUnramifiedAt_of_span_differentials (R := R) MvPolynomial.X
       (by simpa [A, q, algebraMap_toAlgebra] using z_span)
-  obtain ⟨f, hf, C, π, hπ⟩ := unram.exists_hasStandardEtaleSurjectionOn
-  exact ⟨z, f, hf, C, π, hπ⟩
+  exact ⟨z, unram.exists_hasStandardEtaleSurjectionOn⟩
+
+/-- In an affine chart `W` of `X` over `Spec R`, let `A = R[X₁, …, X_d]` act on `Γ(X, W)` by
+`X i ↦ z i` with `Γ(X, W)[1/f]` formally unramified over `A`, and let `β : Γ(X, W)[1/f] ⟶ V` be a
+map to a valuation subring `V` of `ℂ` whose arc extends `φ w₀`. If `φ` is a holomorphic immersion at
+`w₀` over an injective `emb : R ⟶ ℂ` with `φ w₀` specialising to `φ w` near `w₀`, then
+`β ∘ algebraMap A Γ(X, W)[1/f]` is injective. -/
+private lemma New.Variety.injective_algebraMap_mvPolynomial_of_isHolomorphicImmersionAt {d : ℕ}
+    {X : Scheme} {R : CommRingCat} {W : X.Opens} {s : X ⟶ Spec R} {ρ : R ⟶ Γ(X, W)}
+    {emb : R ⟶ of ℂ} {w₀ : Fin d → ℂ} {φ : (Fin d → ℂ) → (Spec (of ℂ) ⟶ X)}
+    {V : ValuationSubring ℂ} {z : Fin d → Γ(X, W)}
+    [Algebra (MvPolynomial (Fin d) R) Γ(X, W)] {f : Γ(X, W)}
+    [FormallyUnramified (MvPolynomial (Fin d) R) (Away f)] (hW : IsAffineOpen W)
+    (hz : ∀ Q : MvPolynomial (Fin d) R,
+      algebraMap (MvPolynomial (Fin d) R) Γ(X, W) Q = eval₂Hom ρ.hom z Q)
+    (hρ : Spec.map ρ = hW.fromSpec ≫ s) (h_over : ∀ w : Fin d → ℂ, φ w ≫ s = Spec.map emb)
+    (h_emb_inj : Function.Injective emb) (h_imm : IsHolomorphicImmersionAt φ w₀)
+    (h_spec : ∀ᶠ w : Fin d → ℂ in nhds w₀, φ w₀ (closedPoint ℂ) ⤳ φ w (closedPoint ℂ))
+    {β : of (Away f) ⟶ of V}
+    (h_arc_extends :
+      specMap V.subtype ≫ Spec.map (ofHom (algebraMap Γ(X, W) (Away f)) ≫ β) ≫ hW.fromSpec =
+        φ w₀) :
+    Function.Injective (β.hom.comp (algebraMap (MvPolynomial (Fin d) R) (Away f))) := by
+  have w₀_f : LandsIn (φ w₀) (specMap (algebraMap Γ(X, W) (Away f)) ≫ hW.fromSpec).opensRange :=
+    landsIn_opensRange.2 ⟨β ≫ ofHom V.subtype, by simpa using h_arc_extends⟩
+  refine (injective_iff_map_eq_zero _).2 fun Q hQ ↦ ?_
+  have Q_w₀ : PointFn.ofSection (algebraMap (MvPolynomial (Fin d) R) Γ(X, W) Q) (of ℂ) (φ w₀) =
+      0 := by
+    rw [← h_arc_extends, ← map_comp_assoc, ofSection_map_fromSpec]
+    simpa [IsScalarTower.algebraMap_apply (MvPolynomial (Fin d) R) Γ(X, W) (Away f)] using hQ
+  exact eq_zero_of_ofSection_eq_zero hW hz hρ h_over h_emb_inj h_imm w₀_f h_spec Q_w₀
 
 /-- Let `s : X ⟶ Spec R` be locally of finite type, `R` a normal domain, `φ` a family of complex
 points of `X` and `arc` a point with values in a valuation subring `V` of `ℂ`. Assume:
@@ -419,7 +489,7 @@ lemma New.Variety.exists_landsIn_smoothOfRelativeDimension {d : ℕ} {X : Scheme
   -- In an affine chart `Spec B`, `d` functions `z` give a map to affine `d`-space over `R` that is
   -- unramified at the closed point of the arc. On the family `φ` it is a submersion at `w₀`, hence
   -- it is dominant, hence étale near the arc because `R` is normal.
-  obtain ⟨W, hW, arc_W⟩ := exists_isAffineOpen_landsIn arc
+  obtain ⟨W, hW, _⟩ := exists_isAffineOpen_landsIn arc
   let B : CommRingCat := Γ(X, W)
   -- On the chart, `s` and the arc are given by ring maps `ρ : R ⟶ B` and `α : B ⟶ V`.
   obtain ⟨ρ, hρ⟩ : ∃ ρ : R ⟶ B, Spec.map ρ = hW.fromSpec ≫ s := map_surjective _
@@ -448,20 +518,11 @@ lemma New.Variety.exists_landsIn_smoothOfRelativeDimension {d : ℕ} {X : Scheme
     exact ⟨ofHom (IsLocalization.Away.lift f αf_unit), hom_ext (lift_comp f αf_unit)⟩
   algebraize [β.hom, β.hom.comp (algebraMap A (Away f))]
   have : FormallyUnramified A (Away f) := .of_surjective π π_surj
-  have w₀_W : LandsIn (φ w₀) W := by
-    simpa only [h_arc_extends] using arc_W.comp (specMap V.subtype)
-  have w₀_f : LandsIn (φ w₀) (specMap (algebraMap B (Away f)) ≫ hW.fromSpec).opensRange :=
-    landsIn_opensRange.2 ⟨β ≫ ofHom V.subtype, by simpa using h_arc_extends⟩
   -- `A` embeds in `V`: a `Q` that vanishes at `φ w₀` vanishes at its specialisations `φ w`, so
   -- on the image of the submersion given by the values of the `z i`, so `Q = 0`.
-  have A_inj : Function.Injective (algebraMap A V) := by
-    refine (injective_iff_map_eq_zero _).2 fun (Q : A) hQ ↦ ?_
-    have Q_arc : β.hom (algebraMap B (Away f) (q Q)) = 0 := hQ
-    have Q_w₀ : PointFn.ofSection (q Q) (of ℂ) (φ w₀) = 0 := by
-      rw [← h_arc_extends, ← map_comp_assoc, ofSection_map_fromSpec]
-      simp [Q_arc]
-    exact eq_zero_of_ofSection_eq_zero hW (fun _ ↦ rfl) hρ h_over h_emb_inj h_imm w₀_W w₀_f
-      h_spec Q_w₀
+  have A_inj : Function.Injective (algebraMap A V) :=
+    injective_algebraMap_mvPolynomial_of_isHolomorphicImmersionAt hW (fun _ ↦ rfl) hρ h_over
+      h_emb_inj h_imm h_spec h_arc_extends
   -- By normality some `B[1/f][1/g]` is étale over `A`, so smooth of dimension `d` over `R`.
   obtain ⟨g, g_unit, g_smooth⟩ : ∃ g : Away f, IsUnit (algebraMap (Away f) V g) ∧
       Algebra.IsStandardSmoothOfRelativeDimension d R (Away g) :=

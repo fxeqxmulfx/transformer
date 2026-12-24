@@ -7,7 +7,7 @@ public import Lib.ClassField.GreenbergWiles.SplitPrimeReciprocity
 import Lib.Adelic.Adeles.StrongApproximation
 import Lib.ClassField.Global.Chebotarev
 import Lib.ClassField.GreenbergWiles.CocycleCounts
-import Lib.ClassField.GreenbergWiles.SelmerRelations
+public import Lib.ClassField.GreenbergWiles.SelmerRelations
 
 /-!
 # Relations modulo ℓ
@@ -84,6 +84,55 @@ lemma apply_eq_of_mkQ_eq {ℓ : ℕ} {χ χ' : CharacterModule M}
   have h_val : η ((ℓ : R) • a) = χ a - χ' a := DFunLike.congr_fun hη a
   rwa [Nat.cast_smul_eq_nsmul, ha, map_zero, eq_comm, sub_eq_zero] at h_val
 
+/-- Let `B` be a subgroup of `M ^ ι` that contains the families `i ↦ z (γ i)` for the cocycles `z`
+in `D.cocycles P`, and suppose that every family of characters of `M` killing these families is the
+family of values at the `φ i` of a relation off `T`. Then every character `χ` of a subgroup `X` of
+`M ^ ι` that kills `X ∩ B` is `x ↦ ∑ i, y (φ i) (x i)` for a relation `y` off `T`. -/
+private lemma exists_relation_sum_eq_of_ker {ι : Type} [Fintype ι] {φ γ : ι → Gal(Ω/K)}
+    {P : Set (FinPlace K)} {T : Finset (FinPlace K)}
+    (h_forms : ∀ ν : ι → CharacterModule M, (∀ z ∈ D.cocycles P, ∑ i : ι, ν i (z (γ i)) = 0) →
+      ∃ y ∈ D.relations T, ∀ i : ι, y (φ i) = ν i)
+    {B : AddSubgroup (ι → M)} (hB : ∀ z ∈ D.cocycles P, (fun i ↦ z (γ i)) ∈ B)
+    {X : AddSubgroup (ι → M)} (χ : X →+ QZ) (hχ : ∀ x : X, (x : ι → M) ∈ B → χ x = 0) :
+    ∃ y ∈ D.relations T, ∀ x : X, ∑ i, y (φ i) (x.1 i) = χ x := by
+  classical
+  obtain ⟨η, hη⟩ : ∃ η : (ι → M) ⧸ B →+ QZ,
+      ∀ x : X, η ((QuotientAddGroup.mk' B).comp X.subtype x) = χ x :=
+    QZ.exists_extend ((QuotientAddGroup.mk' B).comp X.subtype) χ fun x hx ↦
+      hχ x ((QuotientAddGroup.eq_zero_iff _).1 hx)
+  let ν (i : ι) : M →+ QZ := η.comp ((QuotientAddGroup.mk' _).comp (.single (fun _ ↦ M) i))
+  have ν_sum (x : ι → M) : ∑ i, ν i (x i) = η x := by
+    conv_rhs => rw [← univ_sum_single x]
+    simp [ν]
+  have ν_kills (z : Gal(Ω/K) → M) (hz : z ∈ D.cocycles P) : ∑ i, ν i (z (γ i)) = 0 := by
+    rw [ν_sum, (QuotientAddGroup.eq_zero_iff _).2 (hB z hz)]
+    exact map_zero η
+  obtain ⟨y, hy, y_val⟩ := h_forms ν ν_kills
+  refine ⟨y, hy, fun x ↦ ?_⟩
+  simp only [y_val]
+  exact (ν_sum x).trans (hη x)
+
+/-- If `X` is a subgroup of `M ^ ι` killed by `ℓ`, `N` is a subgroup of `X`, and every character
+`χ` of `X / N` is given by `x ↦ ∑ i, y (φ i) (x i)` for some relation `y ∈ D.relations T`, then
+`#(X / N →+ ℚ / ℤ)` is at most `#(D.reductions ℓ T)`. -/
+private lemma card_hom_le_card_reductions [Finite M] (ℓ : ℕ) {ι : Type} [Fintype ι]
+    {φ : ι → Gal(Ω/K)} {T : Finset (FinPlace K)} {X : AddSubgroup (ι → M)}
+    (hX : ∀ x : X, ℓ • (x : ι → M) = 0) {N : AddSubgroup X}
+    (h_rel : ∀ χ : X ⧸ N →+ QZ, ∃ y ∈ D.relations T, ∀ x : X, ∑ i, y (φ i) (x.1 i) = χ x) :
+    Nat.card (X ⧸ N →+ QZ) ≤ Nat.card (D.reductions ℓ T) := by
+  classical
+  -- The map from `χ` to the reduction of a representing relation `y χ` is injective.
+  choose y hy y_sum using h_rel
+  refine Nat.card_le_card_of_injective
+    (fun χ ↦ ⟨_, Submodule.mem_map_of_mem (hy χ)⟩) fun χ χ' h ↦ ?_
+  ext x
+  have h_mk (g : Gal(Ω/K)) : (Submodule.Quotient.mk (y χ g) :
+      QuotSMulTop (ℓ : R) (CharacterModule M)) = Submodule.Quotient.mk (y χ' g) :=
+    congrFun (Subtype.ext_iff.1 h) g
+  have h_sum : ∑ i, y χ (φ i) (x.val i) = ∑ i, y χ' (φ i) (x.val i) :=
+    sum_congr rfl fun i _ ↦ apply_eq_of_mkQ_eq (h_mk (φ i)) (congrFun (hX x) i)
+  exact (y_sum χ x).symm.trans (h_sum.trans (y_sum χ' x))
+
 /-- In the relation setting `D` with `M` finite, let `P` be a finite set of finite places, and let
 `γ` and `φ` be families of Galois elements indexed by `ι`. Let `D.cocycles P` be the cocycles
 allowed at `S`, vanishing at complex conjugations and unramified outside `S ∪ P`. Suppose every
@@ -107,34 +156,13 @@ lemma pow_le_card_reductions_mul [Finite M] (ℓ : ℕ) {ι : Type} [Fintype ι]
   -- `X = M[ℓ] ^ ι` maps by `f` to `M ^ ι / B`, with kernel `B[ℓ]`.
   let X : AddSubgroup (ι → M) := (ℓ • AddMonoidHom.id (ι → M)).ker
   let f : X →+ (ι → M) ⧸ values.range := (QuotientAddGroup.mk' _).comp X.subtype
-  have h_rel (χ : X ⧸ f.ker →+ QZ) : ∃ y ∈ D.relations T, ∀ x : X, ∑ i, y (φ i) (x.1 i) = χ x := by
-    obtain ⟨η, hη⟩ : ∃ η : (ι → M) ⧸ values.range →+ QZ, ∀ x : X, η (f x) = χ x :=
-      QZ.exists_extend f (χ.comp (QuotientAddGroup.mk' _)) fun x hx ↦ by
-        simp [(QuotientAddGroup.eq_zero_iff x).2 hx]
-    let ν (i : ι) : M →+ QZ := η.comp ((QuotientAddGroup.mk' _).comp (.single (fun _ ↦ M) i))
-    have ν_sum (x : ι → M) : ∑ i, ν i (x i) = η x := by
-      conv_rhs => rw [← univ_sum_single x]
-      simp [ν]
-    have ν_kills (z : Gal(Ω/K) → M) (hz : z ∈ D.cocycles P) : ∑ i, ν i (z (γ i)) = 0 := by
-      have h_mem : (fun i ↦ z (γ i)) ∈ values.range := ⟨⟨z, hz⟩, rfl⟩
-      rw [ν_sum, (QuotientAddGroup.eq_zero_iff _).2 h_mem]
-      exact map_zero η
-    obtain ⟨y, hy, y_val⟩ := h_forms ν ν_kills
-    refine ⟨y, hy, fun x ↦ ?_⟩
-    simp only [y_val]
-    exact (ν_sum x).trans (hη x)
-  choose y hy y_sum using h_rel
-  have h_chars : Nat.card (X ⧸ f.ker →+ QZ) ≤ Nat.card (D.reductions ℓ T) := by
-    -- The map from `χ` to the reduction of `y χ` is injective.
-    refine Nat.card_le_card_of_injective
-      (fun χ ↦ ⟨_, Submodule.mem_map_of_mem (hy χ)⟩) fun χ χ' h ↦ ?_
-    ext x
-    have h_mk (g : Gal(Ω/K)) : (Submodule.Quotient.mk (y χ g) :
-        QuotSMulTop (ℓ : R) (CharacterModule M)) = Submodule.Quotient.mk (y χ' g) :=
-      congrFun (Subtype.ext_iff.1 h) g
-    have h_sum : ∑ i, y χ (φ i) (x.val i) = ∑ i, y χ' (φ i) (x.val i) :=
-      sum_congr rfl fun i _ ↦ apply_eq_of_mkQ_eq (h_mk (φ i)) (congrFun x.property i)
-    exact (y_sum χ x).symm.trans (h_sum.trans (y_sum χ' x))
+  have h_rel (χ : X ⧸ f.ker →+ QZ) : ∃ y ∈ D.relations T, ∀ x : X, ∑ i, y (φ i) (x.1 i) = χ x :=
+    D.exists_relation_sum_eq_of_ker h_forms (B := values.range) (fun z hz ↦ ⟨⟨z, hz⟩, rfl⟩)
+      (χ.comp (QuotientAddGroup.mk' _)) fun x hx ↦ by
+        have hx_ker : x ∈ f.ker := AddMonoidHom.mem_ker.2 ((QuotientAddGroup.eq_zero_iff _).2 hx)
+        simp [(QuotientAddGroup.eq_zero_iff x).2 hx_ker]
+  have h_chars : Nat.card (X ⧸ f.ker →+ QZ) ≤ Nat.card (D.reductions ℓ T) :=
+    D.card_hom_le_card_reductions ℓ (fun x ↦ x.property) h_rel
   have h_ker : Nat.card f.ker ≤ Nat.card (Submodule.torsionBy ℕ values.range ℓ) := by
     have h_range (x : f.ker) : (x : X).1 ∈ values.range := (QuotientAddGroup.eq_zero_iff _).1 x.2
     have h_torsion (x : f.ker) : ℓ • (x : X).val = 0 := (x : X).property
@@ -214,7 +242,11 @@ namespace RelationSetting
 
 variable {K R : Type} [Field K] [EmbeddedNumberField K] [CommRing R]
   {M : DiscreteModule R Gal(Ω/K)} {m : ℕ} [NeZero m] (D : RelationSetting M m)
-  {ℓ : ℕ} [Fact ℓ.Prime]
+  {ℓ : ℕ}
+
+section TorsionAction
+
+variable [NeZero ℓ]
 
 variable (M ℓ) in
 /-- The action of the Galois group on `M[ℓ]` and on the `ℓ`-th roots of unity. -/
@@ -228,19 +260,23 @@ lemma cyclotomicCharMod_eq_one_of_mem_ker_torsionAction {g : Gal(Ω/K)}
   congrArg Prod.snd (MonoidHom.mem_ker.1 hg)
 
 /-- The kernel of the action on `M[ℓ]` and `μ_ℓ` acts trivially on `M[ℓ]`. -/
-lemma trivialOn_ker_torsionAction : (M.torsion ℓ).TrivialOn (torsionAction M ℓ).ker := fun _ hg a ↦
+lemma trivialOn_ker_torsionAction :
+    (M.torsion ℓ).TrivialOn (torsionAction M ℓ).ker := fun _ hg a ↦
   DFunLike.congr_fun (congrArg (fun p ↦ Multiplicative.toAdd p.1) (MonoidHom.mem_ker.1 hg)) a
 
 /-- If `ℓ ∣ m`, the subgroup `U` of the setting acts trivially on `M[ℓ]` and on the `ℓ`-th roots of
 unity. -/
-lemma le_ker_torsionAction (hm : ℓ ∣ m) : D.subgroup.toSubgroup ≤ (torsionAction M ℓ).ker :=
-  fun g hg ↦
+lemma le_ker_torsionAction (hm : ℓ ∣ m) :
+    D.subgroup.toSubgroup ≤ (torsionAction M ℓ).ker := fun g hg ↦
   MonoidHom.mem_ker.2 <| Prod.ext (AddEquiv.ext fun a ↦ Subtype.ext (D.apply_eq_of_mem g hg a.val))
     (cyclotomicCharMod_eq_one_of_dvd hm (D.cyclotomicCharMod_eq_one g hg))
 
+end TorsionAction
+
 /-- If `M[ℓ]` has order `ℓ`, the kernel of the action on `M[ℓ]` and `μ_ℓ` has index prime to `ℓ`:
 the index divides `(ℓ - 1) ^ 2`. -/
-lemma coprime_index_ker_torsionAction [Finite M] (h_card : Nat.card (M.torsion ℓ) = ℓ) :
+lemma coprime_index_ker_torsionAction [Fact ℓ.Prime] [Finite M]
+    (h_card : Nat.card (M.torsion ℓ) = ℓ) :
     ℓ.Coprime (torsionAction M ℓ).ker.index := by
   have hℓ : ℓ.Prime := Fact.out
   have h_mul : Nat.card (Multiplicative (M.torsion ℓ)) = ℓ := h_card
@@ -259,7 +295,6 @@ def allowedTorsion (v : FinPlace K) :
     Submodule R (decompGroup Gal(Ω/K) (D.place v) → M.torsion ℓ) :=
   (D.allowed v).comap ((Submodule.subtype _).compLeft _)
 
-omit [Fact ℓ.Prime] in
 /-- Let `P ⊆ P'` with `P'` finite. A cocycle in `D.cocycles P` killed by `ℓ` takes its values in
 `M[ℓ]`, so there are at most as many of them as Selmer cocycles (`selmerZ1`) of `M[ℓ]` for `P'`:
 cocycles in the local conditions at `S`, zero at complex conjugations and unramified outside
@@ -281,14 +316,18 @@ lemma card_torsionBy_cocycles_le [Finite M] {P P' : Set (FinPlace K)} (hP : P �
   exact Nat.card_le_card_of_injective (fun z ↦ ⟨lift z, lift_mem z⟩) fun z w h ↦ by
     simpa only [lift, Subtype.ext_iff, funext_iff] using h
 
+variable [Fact ℓ.Prime]
+
 section Procyclic
 
-variable {κ : Gal(Ω/K) →* ℤ_[ℓ]ˣ}
+variable {κ : Gal(Ω/K) →* ℤ_[ℓ]ˣ} (hκ : Continuous κ)
+  (hκ_four : ∀ g : Gal(Ω/K), 4 ∣ (κ g).val - 1) [Finite M]
+include hκ hκ_four
 
 /-- Let `κ` be continuous with values in `1 + 4 ℤ_ℓ`, so that the image of a closed subgroup `H` is
 procyclic. Some `γ ∈ H` and `H ⊓ ker κ` generate `H` topologically: every open subgroup of `H` that
 contains both is all of `H`. -/
-lemma exists_generator_mod_ker (hκ : Continuous κ) (hκ_four : ∀ g : Gal(Ω/K), 4 ∣ (κ g).val - 1)
+lemma exists_generator_mod_ker
     (H : Subgroup Gal(Ω/K)) (hH : IsClosed (H : Set Gal(Ω/K))) :
     ∃ γ : H, ∀ F ≥ (κ.domRestrict H).ker, F.IsOpen → γ ∈ F → ∀ g : H, g ∈ F :=
   Selmer.exists_procyclic_generator (κ.domRestrict H) hκ.continuousOn.domRestrict
@@ -300,12 +339,10 @@ consists of the functions that vanish on the whole decomposition group if `v` is
 on its intersection with `ker κ` if `v` is above `ℓ`. Then there is at most one allowed local
 cocycle with values in `M[ℓ]` if `v` is not above `ℓ`, and at most `#M[ℓ]` if it is, as a cocycle
 that vanishes on the kernel of `κ` is determined by one value. -/
-lemma card_allowedTorsion_le (hκ : Continuous κ) (hκ_four : ∀ g : Gal(Ω/K), 4 ∣ (κ g).val - 1)
-    [Finite M] (h_allowed : ∀ v : FinPlace K,
+lemma card_allowedTorsion_le (h_allowed : ∀ v : FinPlace K,
       D.allowed v = .pi {g : decompGroup Gal(Ω/K) (D.place v) | ↑ℓ ∈ v.asIdeal → κ g = 1} ⊥)
     (v : FinPlace K) :
-    Nat.card ↥(D.allowedTorsion ℓ v ⊓
-      Z1 ((M.torsion ℓ).restrictTo (decompGroup Gal(Ω/K) (D.place v))).ρ) ≤
+    Nat.card (selmerZ1.localZ1 (D.allowedTorsion ℓ) v) ≤
       if ↑ℓ ∉ v.asIdeal then 1 else Nat.card (M.torsion ℓ) := by
   let G : Subgroup Gal(Ω/K) := decompGroup Gal(Ω/K) (D.place v)
   have h_zero {z : G → M.torsion ℓ} (hz : z ∈ D.allowedTorsion ℓ v) (g : G)
@@ -322,6 +359,38 @@ lemma card_allowedTorsion_le (hκ : Continuous κ) (hκ_four : ∀ g : Gal(Ω/K)
   · exact (Nat.card_eq_one_iff_exists.2 ⟨0, fun ⟨z, hz, _⟩ ↦
       Subtype.ext (funext fun g ↦ h_zero hz g fun h ↦ absurd h hv)⟩).le
 
+omit hκ hκ_four [Finite M] in
+/-- Let `U ≤ O` be open normal subgroups of `Gal(Ω/K)` with `ker κ ⊆ U ∪ U c⁻¹`, and let `γ ∈ O`
+generate `O` topologically modulo `O ⊓ ker κ`. If `s` detects `m`-th roots of `q`-units for `U`
+(`ℓ ∣ m`) and `s'` extends `s` over `O` by two primes whose Frobenius elements match `γ` and
+`c` (when `c ∈ O`) modulo `U`, then `s'` detects `ℓ`-th roots of `q`-units for `O`. -/
+private lemma frobeniiDetectRoots_of_add_two_primes {U O : OpenNormalSubgroup Gal(Ω/K)}
+    (hm : ℓ ∣ m) (hUO : U.1.1 ≤ O.1.1) {c : Gal(Ω/K)}
+    (hU : ∀ g : Gal(Ω/K), κ g = 1 → g ∈ U ∨ g * c ∈ U)
+    {γ : O} (hγ : ∀ F ≥ (κ.domRestrict O.1.1).ker, F.IsOpen → γ ∈ F → ∀ g : O, g ∈ F)
+    {q : ℕ} {ι : Type} {I I' : Set Gal(Ω/K)}
+    {s : SplitPlaces (K := K) m q I U ι} (h_detect : s.FrobeniiDetectRoots)
+    {s' : SplitPlaces (K := K) ℓ q I' O (ι ⊕ Bool)}
+    (φ_eq : ∀ i : ι, s'.φ (.inl i) = s.φ i)
+    {x : Bool → O} (hx_true : x true = γ) (hx_false : c ∈ O → (x false).val = c)
+    (φ_mem : ∀ j : Bool, (x j).val * s'.φ (.inr j) ∈ U) :
+    s'.FrobeniiDetectRoots := by
+  -- An `ℓ`-th root `y` of a `q`-unit that the Frobenius elements of `s'` fix is fixed by `O`: its
+  -- stabiliser `F` is open and contains `U`, `γ` and `O ⊓ ker κ`.
+  intro y hy h_frob g hg
+  let F := MulAction.stabilizer Gal(Ω/K) y.toMul
+  have hUF : U.1.1 ≤ F := s.le_stabilizer h_detect hm hUO hy fun i ↦ by
+    rw [← φ_eq i, h_frob]
+  have hxF (j : Bool) : (x j).val ∈ F :=
+    (F.mul_mem_cancel_right (h_frob (.inr j))).1 (hUF (φ_mem j))
+  have h_ker : (κ.domRestrict O.1.1).ker ≤ F.subgroupOf O.1.1 := by
+    refine fun g hg ↦ (hU g hg).elim (fun hgU ↦ hUF hgU) fun hgc ↦ ?_
+    -- `g c ∈ U` forces `c ∈ O`, so `c = x false ∈ F`.
+    have hcO : c ∈ O := (mul_mem_cancel_left g.property).1 (hUO hgc)
+    exact (F.mul_mem_cancel_right (by simpa [hx_false hcO] using hxF false)).1 (hUF hgc)
+  exact hγ _ h_ker (isOpen_mono hUF U.toOpenSubgroup.isOpen').preimage_val
+    (hx_true ▸ hxF true) ⟨g, hg⟩
+
 /-- Let `κ` be continuous with values in `1 + 4 ℤ_ℓ`, let `ℓ ∣ m`, let `M[ℓ]` have order `ℓ`, and
 let `ker κ` lie in `U ∪ U c⁻¹`. Adding two split primes to a family `s` whose Frobenius elements
 detect roots gives a family `s'` of split primes for some open normal subgroup `O`. The primes of
@@ -329,8 +398,7 @@ detect roots gives a family `s'` of split primes for some open normal subgroup `
 cocycles trivialised above the level and infinity and on the inertia groups of the other primes.
 That the Frobenius elements detect roots means that `U` fixes every `m`-th root of a `q`-unit of
 its field that they all fix. -/
-lemma exists_hasFewCocycles_torsion (hκ : Continuous κ)
-    (hκ_four : ∀ g : Gal(Ω/K), 4 ∣ (κ g).val - 1) [Finite M] (hm : ℓ ∣ m) {c : Gal(Ω/K)}
+lemma exists_hasFewCocycles_torsion (hm : ℓ ∣ m) {c : Gal(Ω/K)}
     (hU : ∀ g : Gal(Ω/K), κ g = 1 → g ∈ D.subgroup ∨ g * c ∈ D.subgroup)
       (h_card : Nat.card (M.torsion ℓ) = ℓ)
     {q : ℕ} [NeZero q] {ι : Type} [Fintype ι] {I : Set Gal(Ω/K)}
@@ -349,21 +417,9 @@ lemma exists_hasFewCocycles_torsion (hκ : Continuous κ)
   obtain ⟨I', s', v_eq, φ_eq, φ_mem⟩ := s.exists_add_two_primes (O := O) hm hUO
     (fun _ ↦ cyclotomicCharMod_eq_one_of_mem_ker_torsionAction) x
   refine ⟨O, I', s', Set.range_subset_iff.2 fun i ↦ ⟨.inl i, v_eq i⟩, ?_⟩
-  -- An `ℓ`-th root `y` of a `q`-unit that the Frobenius elements of `s'` fix is fixed by `O`: its
-  -- stabiliser `F` is open and contains `U`, `γ` and `O ⊓ ker κ`.
-  have fixed (y : DiscreteUnits Ω) (hy : ℓ • y ∈ fixedSUnits q O)
-      (h_frob : ∀ i, unitsRep (s'.φ i) y = y) (g : O) : unitsRep g.val y = y := by
-    let F := MulAction.stabilizer Gal(Ω/K) y.toMul
-    have hUF : D.subgroup.1.1 ≤ F := s.le_stabilizer h_detect hm hUO hy fun i ↦ by
-      rw [← φ_eq i, h_frob]
-    have hxF (j : Bool) : (x j).val ∈ F :=
-      (F.mul_mem_cancel_right (h_frob (.inr j))).1 (hUF (φ_mem j))
-    have h_ker : (κ.domRestrict O.1.1).ker ≤ F.subgroupOf O.1.1 := by
-      refine fun g hg ↦ (hU g hg).elim (fun hgU ↦ hUF hgU) fun hgc ↦ ?_
-      -- `g c ∈ U` forces `c ∈ O`, so `c = x false ∈ F`.
-      have hcO : c ∈ O := (mul_mem_cancel_left g.property).1 (hUO hgc)
-      exact (F.mul_mem_cancel_right (by simpa [x, hcO] using hxF false)).1 (hUF hgc)
-    exact hγ _ h_ker (isOpen_mono hUF D.subgroup.toOpenSubgroup.isOpen').preimage_val (hxF true) g
+  have h_detect' : s'.FrobeniiDetectRoots :=
+    frobeniiDetectRoots_of_add_two_primes hm hUO hU hγ h_detect φ_eq rfl
+      (fun hc ↦ by simp [x, hc]) φ_mem
   -- `M[ℓ]` is finite, killed by `ℓ`, fixed by `O`, and `ρ 1 - 0` is injective on it.
   have hV : (M.torsion ℓ).FiniteKilledFixedInj ℓ O 1 0 :=
     ⟨inferInstance, fun a ↦ Subtype.ext a.2, trivialOn_ker_torsionAction, by simp [Injective]⟩
@@ -372,7 +428,7 @@ lemma exists_hasFewCocycles_torsion (hκ : Continuous κ)
     (hV.isHigmanProjective_of_coprime (coprime_index_ker_torsionAction h_card))
     fun y hy h_frob g ↦ by
       simp only [map_one, one_apply_eq_self, zero_smul, sub_zero]
-      exact fixed y hy h_frob g
+      exact h_detect' y hy h_frob g.val g.property
   -- The family `s'` has `#ι + 2` primes and the bound has one further factor `#M[ℓ]`.
   simpa using h_few
 
@@ -385,8 +441,7 @@ the Frobenius elements of the split primes detect the roots of `q`-units: the nu
 points times `ℓ ^ (k + 1)` is at most `ℓ ^ #ι`, where `k` counts the primes of `S` that are not
 above `ℓ`. Indeed the bound `ℓ ^ (#ι + 3)` of `exists_hasFewCocycles_torsion` loses one factor `ℓ`
 for each of four infinite places and for each of these `k` primes. -/
-lemma card_torsionBy_cocycles_mul_pow_le (hκ : Continuous κ)
-    (hκ_four : ∀ g : Gal(Ω/K), 4 ∣ (κ g).val - 1) [Finite M] (hm : ℓ ∣ m)
+lemma card_torsionBy_cocycles_mul_pow_le (hm : ℓ ∣ m)
     (h_places : 4 ≤ card (InfinitePlace K)) {c : Gal(Ω/K)}
     (hU : ∀ g : Gal(Ω/K), κ g = 1 → g ∈ D.subgroup ∨ g * c ∈ D.subgroup)
       (h_card : Nat.card (M.torsion ℓ) = ℓ)
@@ -403,8 +458,7 @@ lemma card_torsionBy_cocycles_mul_pow_le (hκ : Continuous κ)
     LinearMap.ext fun a ↦ Subtype.ext (LinearMap.congr_fun hg (a : M))
   -- The numbers of Selmer cocycles of `M[ℓ]` and of its allowed local cocycles at `v`.
   let sel : ℕ := Nat.card (selmerZ1 _ D.localPrimes D.place (D.allowedTorsion ℓ) (Set.range s'.v))
-  let loc (v : FinPlace K) : ℕ := Nat.card ↥(D.allowedTorsion ℓ v ⊓
-    Z1 ((M.torsion ℓ).restrictTo (decompGroup Gal(Ω/K) (D.place v))).ρ)
+  let loc (v : FinPlace K) : ℕ := Nat.card (selmerZ1.localZ1 (D.allowedTorsion ℓ) v)
   have h_selmer : sel * ℓ ^ (#D.localPrimes + card (InfinitePlace K)) ≤
       ℓ ^ (card ι + 3) * ∏ v ∈ D.localPrimes, loc v := by
     simpa only [h_card] using selmerZ1.card_mul_pow_le (fun g hg ↦ triv (D.unramified g hg))
@@ -429,6 +483,7 @@ lemma card_torsionBy_cocycles_mul_pow_le (hκ : Continuous κ)
 
 end Procyclic
 
+open Classical in
 /-- Relations modulo `ℓ`. Let `ℓ ∣ m`, and let `M[ℓ]` have order `ℓ`. Let `κ` be a continuous
 character with values in `1 + 4 ℤ_ℓ` (so its image is procyclic) whose kernel lies in `U ∪ U c⁻¹`.
 Let the local condition be zero at the primes not above `ℓ` and vanishing on `ker κ` above `ℓ`. If
@@ -445,10 +500,8 @@ theorem exists_pow_le_card_reductions [Finite M] (hm : ℓ ∣ m)
     (h_card : Nat.card {a : M // ℓ • a = 0} = ℓ)
     (h_allowed : ∀ v : FinPlace K,
       D.allowed v = .pi {g : decompGroup Gal(Ω/K) (D.place v) | ↑ℓ ∈ v.asIdeal → κ g = 1} ⊥) :
-    open Classical in
     ∃ T : Finset (FinPlace K), D.localPrimes ⊆ T ∧
       ℓ ^ (#{v ∈ D.localPrimes | ↑ℓ ∉ v.asIdeal} + 1) ≤ Nat.card (D.reductions ℓ T) := by
-  classical
   -- A family of split primes whose Frobenius elements detect roots, such that every family of
   -- characters that kills the values of the cocycles at the `γ i` comes from a relation off `T`.
   obtain ⟨q, _, ι, _, I, s, γ, T, hS, hST, -, h_detect, -, h_forms⟩ :=

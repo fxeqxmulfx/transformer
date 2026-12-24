@@ -13,17 +13,17 @@ autoImplicit = false
 relaxedAutoImplicit = false
 maxSynthPendingDepth = 3
 pp.unicode.fun = true
-maxHeartbeats = 4000000
+maxHeartbeats = 200000
 
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
-rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"
+rev = "58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf"
 
 [[require]]
 name = "TauCeti"
 git = "https://github.com/TauCetiProject/TauCeti"
-rev = "2a9233e5be32675476ae438bef6f6dd4ba93eb64"
+rev = "8da081f38942c3b2b4930ac863f772106d6ef9d8"
 
 [[lean_lib]]
 name = "Lib"
