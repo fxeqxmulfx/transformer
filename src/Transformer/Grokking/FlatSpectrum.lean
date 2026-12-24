@@ -192,6 +192,9 @@ public import Transformer.Grokking.FlatSpectrum.CertificateClasses
 public import Transformer.Grokking.FlatSpectrum.CertificateGram
 public import Transformer.Grokking.FlatSpectrum.CertificateLines
 public import Transformer.Grokking.FlatSpectrum.TablePart
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.Main
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.TwoBasis
+public import Transformer.Grokking.FlatSpectrum.DivisionSum.ExplicitDecayUniform
 
 /-! The flat-spectrum note on `x³ + x y mod p`, `review/flat_spectrum.md`, with the complex
 readout `ψ x = exp (2πi x / p)`. Lemma 1: the nuclear norm is the least balanced

@@ -87,6 +87,8 @@ public import Transformer.Grokking.Protocol.HistoryFiltration
 public import Transformer.Grokking.Protocol.StayRight
 public import Transformer.Grokking.Protocol.EventualStay
 public import Transformer.Grokking.Protocol.DivisionStay
+public import Transformer.Grokking.Protocol.AdamConvergence
+public import Transformer.Grokking.Protocol.AdamConvergence.Factors
 
 /-! The protocol behind the division curves of Power et al., *Grokking: generalization beyond
 overfitting on small algorithmic datasets*, and what "held-out accuracy tends to 1" means for

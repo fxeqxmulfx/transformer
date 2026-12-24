@@ -12,6 +12,7 @@ public import Transformer.TwoBases.Pace
 public import Transformer.TwoBases.Roads
 public import Transformer.TwoBases.SelfFed
 public import Transformer.TwoBases.SelfFedRun
+public import Transformer.TwoBases.SelfFound
 public import Transformer.TwoBases.Takeover
 public import Transformer.TwoBases.TakeoverLaw
 public import Transformer.TwoBases.TakeoverLogistic
@@ -66,6 +67,9 @@ distance `d` from the answer, and the rest that it leaves:
 * `ConditionPairs`, `ConditionHidden`, `ConditionHiddenQuestions`: a table of the pairs answers the
   pairs that have a seen question, however large the rest, and what it gives them it takes from the
   hidden pairs.
+
+That a network of product units finds the characters and the waves itself, from plain labels, is in
+`SelfFound`.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.

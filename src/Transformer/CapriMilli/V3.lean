@@ -36,6 +36,8 @@ is in real arithmetic.
   undecayed number reaches a bound, while the rate stays away from `0`.
 * `V3.Convergence`: this for the network, for the run of T7 and for the program's warmup, and what
   it does not cover. `V3.ConvergenceDecayed`: convergence when AdamW decays every number.
+  These files are checked by Lean, but no second reader has compared their statements with the
+  program yet.
 * `V3.Clock`: at any weights either every question is right, or the clock of the scores has a gap of
   at most the spread of what it leaves, and the seen loss and that spread are not both small.
 * `V3.Spread`, `V3.Spread*`: a right answer passes from a seen triple to another one with the same
