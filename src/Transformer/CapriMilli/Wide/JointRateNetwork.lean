@@ -2,6 +2,7 @@ module
 
 public import Transformer.CapriMilli.Wide.JointPaceStage
 public import Transformer.CapriMilli.Wide.JointPoint
+public import Transformer.CapriMilli.Wide.JointRateNear
 public import Transformer.CapriMilli.Wide.JointRateSlope
 public import Transformer.CapriMilli.V3.ExistsNearby
 public import Transformer.CapriMilli.V3.SpreadLoss
@@ -12,7 +13,8 @@ public import Transformer.CapriMilli.V3.SpreadLoss
 Capri-Milli v3 with one pass. If the rows of the table are nearly orthogonal, the stream before the
 last write pairs little with them (`EvenNetwork`) and the features have a gap, then the gradient of
 the loss of all weights is not small, as long as the mean loss is neither very small nor very large
-(`norm_gradient_jointLoss_ge`). The last matrix alone gives this slope.
+(`norm_gradient_lastStageLoss_ge`). The last matrix alone gives this slope, whatever the paces of
+the other weights are (`sq_norm_gradient_lastStageLoss_le`).
 
 The bound is the gap over the root of `eps + c² m ‖Down‖² / C`, for `m` units and `C` channels, up
 to a factor without `m`. With a gap of the order `√m` and a matrix of the size `1 / √m` it grows
@@ -50,23 +52,31 @@ theorem norm_lastDown_sub_le (first second : EuclideanSpace ℝ (Coordinate shap
         (Finset.sum_image fun _ _ _ _ same => lastEntry_injective shape same).symm
     _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun _ _ _ => sq_nonneg _
 
-/-- The gradient of all weights is at least as long as that of the last matrix in its stage. -/
-theorem norm_gradient_lastStageLoss_le (one_pass : shape.passes = 1) (activationBound decay : ℝ)
+/-- The paced squares of the gradient of all weights are at least those of the last matrix in its
+stage, if this matrix has the pace `1`. -/
+theorem sq_norm_gradient_lastStageLoss_le (one_pass : shape.passes = 1)
+    (activationBound decay : ℝ) {pace : Coordinate (divisionShape shape) → ℝ}
+    (own : ∀ entry, pace (lastEntry _ entry) = 1) (pace_nonneg : ∀ coordinate, 0 ≤ pace coordinate)
     (parameters : EuclideanSpace ℝ (Coordinate (divisionShape shape))) :
     ‖gradient (lastStageLoss (shape := shape) activationBound decay parameters)
-        (lastDown (WithLp.ofLp parameters))‖ ≤
-      ‖gradient (jointLoss (shape := shape) activationBound decay) parameters‖ := by
+        (lastDown (WithLp.ofLp parameters))‖ ^ 2 ≤
+      pacedSquares pace
+        (gradient (jointLoss (shape := shape) activationBound decay) parameters) := by
   classical
-  refine le_of_sq_le_sq ?_ (norm_nonneg _)
-  rw [EuclideanSpace.real_norm_sq_eq, EuclideanSpace.real_norm_sq_eq]
+  rw [EuclideanSpace.real_norm_sq_eq]
   have entries := gradient_jointLoss_lastEntry one_pass activationBound decay parameters
     (lastDown (WithLp.ofLp parameters))
   rw [embedLast_lastDown] at entries
   simp only [← entries]
-  calc _ = ∑ place ∈ Finset.univ.image (lastEntry (divisionShape shape)),
-        gradient (jointLoss (shape := shape) activationBound decay) parameters place ^ 2 :=
-        (Finset.sum_image fun _ _ _ _ same => lastEntry_injective _ same).symm
-    _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun _ _ _ => sq_nonneg _
+  calc _ = ∑ entry, pace (lastEntry _ entry) * gradient (jointLoss (shape := shape) activationBound
+          decay) parameters (lastEntry _ entry) ^ 2 := by simp only [own, one_mul]
+    _ = ∑ place ∈ Finset.univ.image (lastEntry (divisionShape shape)), pace place *
+          gradient (jointLoss (shape := shape) activationBound decay) parameters place ^ 2 :=
+        (Finset.sum_image (f := fun place => pace place * gradient (jointLoss (shape := shape)
+          activationBound decay) parameters place ^ 2)
+            fun _ _ _ _ same => lastEntry_injective _ same).symm
+    _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun place _ _ =>
+        mul_nonneg (pace_nonneg place) (sq_nonneg _)
 
 /-- The divisor of the last write, bounded by the size of the matrix. -/
 theorem rootSize_last_le {activationBound : ℝ} (bound_pos : 0 < activationBound)
@@ -82,8 +92,8 @@ theorem rootSize_last_le {activationBound : ℝ} (bound_pos : 0 < activationBoun
   rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _)]
   ring
 
-/-- **The slope of the loss of all weights**, for a mean loss of middle size. -/
-theorem norm_gradient_jointLoss_ge (one_pass : shape.passes = 1) {activationBound : ℝ}
+/-- **The slope of the loss of all weights in the last matrix**, for a mean loss of middle size. -/
+theorem norm_gradient_lastStageLoss_ge (one_pass : shape.passes = 1) {activationBound : ℝ}
     (bound_pos : 0 < activationBound) {decay : ℝ} (decay_nonneg : 0 ≤ decay)
     {parameters : EuclideanSpace ℝ (Coordinate (divisionShape shape))} {size : ℝ}
     (size_pos : 0 < size) (even : EvenNetwork size activationBound (WithLp.ofLp parameters))
@@ -97,8 +107,8 @@ theorem norm_gradient_jointLoss_ge (one_pass : shape.passes = 1) {activationBoun
     gap * pullOf (writeScale (divisionShape shape)) size loss / (903264 *
         √(rowEps + activationBound ^ 2 * ((divisionShape shape).projectedWidth *
           ‖lastDown (WithLp.ofLp parameters)‖ ^ 2) / (divisionShape shape).width)) ≤
-      ‖gradient (jointLoss (shape := shape) activationBound decay) parameters‖ +
-        decay * ‖lastDown (WithLp.ofLp parameters)‖ := by
+      ‖gradient (lastStageLoss (shape := shape) activationBound decay parameters)
+          (lastDown (WithLp.ofLp parameters))‖ + decay * ‖lastDown (WithLp.ofLp parameters)‖ := by
   have channels : Nonempty (Channel (divisionShape shape).toShape) :=
     Fintype.card_pos_iff.1 (by
       rw [card_channel]
@@ -129,8 +139,7 @@ theorem norm_gradient_jointLoss_ge (one_pass : shape.passes = 1) {activationBoun
   have pull_pos := pullOf_pos (writeScale_pos (divisionShape shape)) size_pos loss_pos
   have root_pos := rootSize_pos (product (lastFeatures activationBound (WithLp.ofLp parameters))
     (lastDown (WithLp.ofLp parameters)) question) rowEps_pos
-  refine le_trans ?_ (slope.trans (add_le_add_left
-    (norm_gradient_lastStageLoss_le one_pass activationBound decay parameters) _))
+  refine le_trans ?_ slope
   push_cast
   have := rootSize_last_le bound_pos (WithLp.ofLp parameters) question
   gcongr

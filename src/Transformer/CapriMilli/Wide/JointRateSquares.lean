@@ -8,8 +8,8 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 # A much wider Capri-Milli at one learning rate: the squares of the decayed weights
 
 The weight decay of `jointLoss` is `decay / 2` times `decayedSquares`: the sum of the squares of the
-table and of all matrices. Near a point with small squares they stay small (`decayedSquares_le`). The
-other weights, the offsets and the gains, start at `0` and `1` (`abs_undecayedStart_le_one`).
+table and of all matrices. Near a point with small squares they stay small (`decayedSquares_le`).
+The other weights, the offsets and the gains, start at `0` and `1` (`abs_undecayedStart_le_one`).
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, which decays the table and the matrices and
 not the offsets and the gains.

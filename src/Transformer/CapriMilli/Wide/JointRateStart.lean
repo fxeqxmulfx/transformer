@@ -15,8 +15,8 @@ bands and feed-forward units, for `q = (a / b + c) mod 97`.
 gap of at least `√(share · m)`; the squares of the last matrix add up to at most `spread / m`; and
 the offsets and gains are at most `1`. The four numbers do not depend on `m`.
 
-`slope_of_near`: at every such point with a loss of middle size, the squared length of the gradient
-of the loss of all weights is at least `m` times a number without `m`, over
+`slope_of_near`: at every such point with a loss of middle size, the paced squares of the gradient
+of the loss of all weights are at least `m` times a number without `m`, over
 `offset + growth · time`, where `time` counts steps times the rate times `m`.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
@@ -80,8 +80,9 @@ noncomputable def slopeGrowth (activationBound level channels : ℝ) : ℝ :=
 noncomputable def slopeSpeed (size share loss : ℝ) : ℝ :=
   share * pullOf oneScale size loss ^ 2 / (8 * 903264 ^ 2)
 
-/-- **The slope of the loss of all weights grows with the units.** The point is reached from a start
-in the time `time` and is close to it, and the decay is small. -/
+/-- **The slope of the loss of all weights grows with the units**, whatever the paces of the weights
+are, if that of `Down` is `1`. The point is reached from a start in the time `time` and is close to
+it, and the decay is small. -/
 theorem slope_of_near {activationBound size share radius spread level loss decay time : ℝ}
     (bound_pos : 0 < activationBound) (size_pos : 0 < size) (share_pos : 0 < share)
     (level_nonneg : 0 ≤ level) (spread_nonneg : 0 ≤ spread) (loss_pos : 0 < loss)
@@ -96,12 +97,15 @@ theorem slope_of_near {activationBound size share radius spread level loss decay
       level)
     (light : 2 * decay * √(2 * spread + 4 * level * time) ≤ √share * pullOf oneScale size loss /
       (903264 * √(slopeOffset activationBound spread (channelsOf heads bands) +
-        slopeGrowth activationBound level (channelsOf heads bands) * time))) :
+        slopeGrowth activationBound level (channelsOf heads bands) * time)))
+    {pace : Coordinate (divisionShape (widened heads bands units)) → ℝ}
+    (own : ∀ entry, pace (lastEntry _ entry) = 1)
+    (pace_nonneg : ∀ coordinate, 0 ≤ pace coordinate) :
     (units : ℕ) * slopeSpeed size share loss /
         (slopeOffset activationBound spread (channelsOf heads bands) +
           slopeGrowth activationBound level (channelsOf heads bands) * time) ≤
-      ‖gradient (jointLoss (shape := widened heads bands units) activationBound decay) point‖ ^ 2 /
-        2 := by
+      pacedSquares pace (gradient (jointLoss (shape := widened heads bands units) activationBound
+        decay) point) / 2 := by
   have channels := channelsOf_pos heads bands
   have eps_pos := rowEps_pos
   have count : (1 : ℝ) ≤ (units : ℕ) := by exact_mod_cast units.pos
@@ -131,15 +135,16 @@ theorem slope_of_near {activationBound size share radius spread level loss decay
       nlinarith [sq_nonneg (‖lastDown (WithLp.ofLp start)‖ - ‖point - start‖)]
     have scaled := mul_le_mul_of_nonneg_left square (zero_le_one.trans count)
     linarith [good.small]
-  have slope := norm_gradient_jointLoss_ge (shape := widened heads bands units) rfl bound_pos
+  have slope := norm_gradient_lastStageLoss_ge (shape := widened heads bands units) rfl bound_pos
     decay_nonneg size_pos even (Real.sqrt_pos.2 (mul_pos share_pos (one_pos.trans_le count))) has
     loss_pos large above (lt_of_le_of_lt (by gcongr) below)
   change √(share * (units : ℕ)) * pullOf oneScale size loss / (903264 * √(rowEps +
     activationBound ^ 2 * (((units : ℕ) : ℝ) * down ^ 2) / channelsOf heads bands)) ≤
       _ + decay * down at slope
-  set slopeSize :=
-    ‖gradient (jointLoss (shape := widened heads bands units) activationBound decay) point‖
-    with slopeSize_eq
+  set slopeSize := ‖gradient (lastStageLoss (shape := widened heads bands units) activationBound
+    decay point) (lastDown (WithLp.ofLp point))‖ with slopeSize_eq
+  have whole : slopeSize ^ 2 ≤ _ := sq_norm_gradient_lastStageLoss_le
+    (shape := widened heads bands units) rfl activationBound decay own pace_nonneg point
   set single := √share * pullOf oneScale size loss / (903264 * √width) with single_eq
   have single_pos : 0 < single := by
     have := Real.sqrt_pos.2 width_pos

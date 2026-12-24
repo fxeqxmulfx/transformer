@@ -4,13 +4,13 @@ public import Transformer.CapriMilli.Wide.JointRateSquares
 public import Transformer.CapriMilli.Wide.JointRateStart
 
 /-!
-# A much wider Capri-Milli at one learning rate: the loss falls while the other weights stand still
+# A much wider Capri-Milli at one learning rate: the loss falls
 
 `exists_unitBound_low_loss`: gradient descent on all weights of Capri-Milli v3 with one block and
-one pass, at one rate for all of them and on the full table. From every good start (`RateStart`)
-the loss of all weights is below `2 loss` after a number of steps that is the same for all these
-starts, if there are enough units and the decay and the rate are small. How many units are enough
-does not depend on the decay, on the rate or on the start.
+one pass, on the full table. The matrix `Down` moves at the rate, every other weight at any pace
+between `0` and `1` times the rate. From every good start (`RateStart`) the loss of all weights is
+below `2 loss` after the same number of steps for all these starts and paces, if there are enough
+units and the decay and the rate are small. How many units are enough does not depend on them.
 
 The proof counts time in steps times the rate times the number `m` of units.
 * The loss of all weights at the start is at most `level`, so in the time `t` no weight moves
@@ -30,12 +30,11 @@ of `CapriMilli.V3`; plain gradient descent on the full table is chosen here.
 
 open Transformer.Capri (rowEps)
 open Transformer.CapriMilli.V3
-open Transformer.Landscape.SaddleAvoidance (gradientStep)
 
 namespace Transformer.CapriMilli.Wide
 
-/-- **The loss falls below `2 loss` from every good start**, with enough units, at one rate for all
-weights. -/
+/-- **The loss falls below `2 loss` from every good start**, with enough units, for every schedule
+in which `Down` moves at the full rate. -/
 theorem exists_unitBound_low_loss {heads bands : ℕ+}
     {activationBound size share radius spread level loss : ℝ}
     (bound_pos : 0 < activationBound) (size_pos : 0 < size) (share_pos : 0 < share)
@@ -50,23 +49,20 @@ theorem exists_unitBound_low_loss {heads bands : ℕ+}
       RateStart activationBound size share radius spread (WithLp.ofLp start) →
       decayedSquares (WithLp.ofLp start) ≤ total →
       meanLoss (shape := widened heads bands units) activationBound Finset.univ start + 1 ≤ level →
-      jointLoss (shape := widened heads bands units) activationBound decay
-          ((gradientStep (jointLoss (shape := widened heads bands units) activationBound decay)
-            rate)^[last] start) < 2 * loss := by
+      ∀ pace : ℕ → Coordinate (divisionShape (widened heads bands units)) → ℝ,
+      (∀ step < last, ∀ entry, pace step (lastEntry _ entry) = 1) →
+      (∀ step coordinate, 0 ≤ pace step coordinate ∧ pace step coordinate ≤ 1) →
+      jointLoss (shape := widened heads bands units) activationBound decay (pacedRun (jointLoss
+        (shape := widened heads bands units) activationBound decay) rate pace start last) <
+          2 * loss := by
   have channels := channelsOf_pos heads bands
   have eps_pos := rowEps_pos
   have pull_pos := pullOf_pos oneScale_pos size_pos loss_pos
   set offset := slopeOffset activationBound spread (channelsOf heads bands) with offset_eq
   set growth := slopeGrowth activationBound level (channelsOf heads bands) with growth_eq
-  have offset_pos : 0 < offset := by
-    rw [offset_eq, slopeOffset]
-    positivity
-  have growth_pos : 0 < growth := by
-    rw [growth_eq, slopeGrowth]
-    positivity
-  have speed_pos : 0 < slopeSpeed size share loss := by
-    unfold slopeSpeed
-    positivity
+  have offset_pos : 0 < offset := by simp only [offset_eq, slopeOffset]; positivity
+  have growth_pos : 0 < growth := by simp only [growth_eq, slopeGrowth]; positivity
+  have speed_pos : 0 < slopeSpeed size share loss := by unfold slopeSpeed; positivity
   obtain ⟨time, time_pos, falls⟩ := exists_time_of_descent (level := level) offset_pos growth_pos
     speed_pos
   set long := time + 1 with long_eq
@@ -117,7 +113,7 @@ theorem exists_unitBound_low_loss {heads bands : ℕ+}
     have := mul_le_mul_of_nonneg_right this stride_pos.le
     rw [← last_eq, add_mul, div_mul_cancel₀ _ stride_pos.ne', one_mul] at this
     linarith
-  refine ⟨last, fun start good bounded low => ?_⟩
+  refine ⟨last, fun start good bounded low pace own pace_mem => ?_⟩
   have split (point : EuclideanSpace ℝ (Coordinate (divisionShape (widened heads bands units)))) :
       jointLoss (shape := widened heads bands units) activationBound decay point =
         meanLoss (shape := widened heads bands units) activationBound Finset.univ point +
@@ -134,18 +130,19 @@ theorem exists_unitBound_low_loss {heads bands : ℕ+}
     linarith
   obtain ⟨near, descends⟩ := near_of_lowers (decayed := decays)
     (jointLoss_nonneg activationBound decay_pos.le) rate_pos.le
-    (lowers rate rate_pos.le (rate_lt.trans_le (min_le_left _ _))) start_le good.undecayed
+    (lowers rate rate_pos.le (rate_lt.trans_le (min_le_left _ _))) pace_mem start_le good.undecayed
     (brief.trans (min_le_left _ _))
-  set run : ℕ → EuclideanSpace ℝ (Coordinate (divisionShape (widened heads bands units))) :=
-    fun step => (gradientStep (jointLoss (shape := widened heads bands units) activationBound decay)
-      rate)^[step] start with run_eq
+  set run := pacedRun (jointLoss (shape := widened heads bands units) activationBound decay) rate
+    pace start with run_eq
   by_contra stays
   have later (step : ℕ) (before : step ≤ last) :
       2 * loss ≤
         jointLoss (shape := widened heads bands units) activationBound decay (run step) := by
     exact (not_lt.1 stays).trans (energy_le_of_descends (energy := fun step =>
       jointLoss (shape := widened heads bands units) activationBound decay (run step))
-      (fun other inside => (le_add_of_nonneg_right (by positivity)).trans (descends other inside))
+      (fun other inside => (le_add_of_nonneg_right (mul_nonneg (by positivity)
+        (pacedSquares_nonneg (fun place => (pace_mem other place).1) _))).trans
+          (descends other inside))
       before le_rfl)
   refine (jointLoss_nonneg activationBound decay_pos.le (run last)).not_gt
     (falls stride stride_pos (fun step => jointLoss (shape := widened heads bands units)
@@ -180,7 +177,7 @@ theorem exists_unitBound_low_loss {heads bands : ℕ+}
       · rw [spent_eq]
         gcongr
       · rw [single_eq, ← offset_eq, ← growth_eq]
-        gcongr)
+        gcongr) (own step before) fun place => (pace_mem step place).1
   have scaled := mul_le_mul_of_nonneg_left slope rate_pos.le
   refine le_trans (add_le_add_right ?_ _) (descends step before)
   refine le_trans (le_of_eq ?_) (scaled.trans_eq (by ring))
