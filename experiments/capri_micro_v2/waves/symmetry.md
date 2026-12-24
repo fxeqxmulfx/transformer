@@ -86,3 +86,30 @@ power in the pushed plane. Chance: 2/97. Eight seeds.
 - Ten updates of AdamW: 0.25 to 0.5 for characters on the full table, less than one gradient's.
 - The label tensor `T` alone (derived, checked in a test): diagonal share 1 on the full table and `ρ` on a
   part in characters; under 0.05 in the other two bases, whatever the matching of patterns.
+
+## Second round, written after the count by orbit was read and before any run of `orbit`, `push` or `climb`
+
+The count of the main frequencies at epoch 300 over the 120 networks of `runs/race/seeds` then present
+(no number was foretold for it, only the law of point 2): no orbit of the power maps is uneven, but 48,
+the one real character among the 48, is main in 53% of the networks and every other frequency in 7 to 19%.
+The symmetry permits it, 48 being alone in its orbit. What the table says about it:
+
+8. **Summits.** One unit with patterns `u, v, w` of length 1 and without constant part gains from the table
+   `T(u, v, w) = Σ_{a,b} u(a) v(b) w(a/b) ≤ Σ_k c_k |u_k| |v_k| |w_k|`, `c_k = √(n/2) = 6.93` for
+   `k < 48` and `c_48 = √n = 9.80`, a sign wave having all its power in one pattern instead of two. At
+   a pure wave the loss of moving `ε` into another is of order `ε²` and the gain of order `ε³`, so each of the
+   48 is a local maximum; a critical point on several frequencies has `|u_k| = |v_k| = |w_k| ∝ 1/c_k`,
+   where moving power towards one of them gains, so it is a saddle. So the local maxima are the single
+   waves with `φ_u − φ_v − φ_w = 0` and nothing else. For comparison: one memorized cell has `T = 1`,
+   three random patterns `T ≈ ±0.10`.
+
+`climb`: 2000 units from Gaussian `u, v, w`, normalized steps up the gradient of `T`, on the full table, on
+the halves of seeds 1001.., and on tables `q = π(a / b)` spoiled by drawing every row's answers in a random
+order (a table of no group). Expected:
+
+- full table: at least 99% of the units end with 0.99 of the power of each role in one frequency, and at
+  least 80% of them in the frequency where `c_k |u_k| |v_k| |w_k|` was largest at the start;
+- half table: at least 90% end with 0.9 in one frequency;
+- each `k < 48` takes 2% of the units within noise, 48 fewer than that: its larger `c` does not make up
+  for its power at the start being half. So a unit alone does not explain why 48 is favoured;
+- rows in random order: fewer than 5% of the units above 0.5 in one frequency.
