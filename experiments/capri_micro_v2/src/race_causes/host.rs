@@ -8,7 +8,7 @@ use crate::engine::{AdamW, State};
 use crate::model::{RMS_EPS, Shape};
 
 /// `out += left · right`, `left` of `rows × inner`, `right` of `inner × columns`.
-fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
+pub(crate) fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
     for (factors, out) in left.chunks_exact(inner).zip(out.chunks_exact_mut(columns)) {
         for (factors, block) in factors.chunks(4).zip(right.chunks(4 * columns)) {
             if let [first, second, third, fourth] = *factors {
@@ -27,13 +27,13 @@ fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns:
     }
 }
 
-fn product(left: &[f32], right: &[f32], inner: usize, columns: usize) -> Vec<f32> {
+pub(crate) fn product(left: &[f32], right: &[f32], inner: usize, columns: usize) -> Vec<f32> {
     let mut out = vec![0.0; left.len() / inner * columns];
     multiply(left, right, &mut out, inner, columns);
     out
 }
 
-fn transposed(matrix: &[f32], columns: usize) -> Vec<f32> {
+pub(crate) fn transposed(matrix: &[f32], columns: usize) -> Vec<f32> {
     let rows = matrix.len() / columns;
     let mut out = vec![0.0; matrix.len()];
     for (place, row) in matrix.chunks_exact(columns).enumerate() {
@@ -43,7 +43,7 @@ fn transposed(matrix: &[f32], columns: usize) -> Vec<f32> {
 }
 
 /// Each row over its root mean square, and those roots.
-fn normalized(matrix: &[f32], columns: usize) -> (Vec<f32>, Vec<f32>) {
+pub(crate) fn normalized(matrix: &[f32], columns: usize) -> (Vec<f32>, Vec<f32>) {
     let root =
         |row: &[f32]| (row.iter().map(|value| value * value).sum::<f32>() / columns as f32 + RMS_EPS as f32).sqrt();
     let scales: Vec<f32> = matrix.chunks_exact(columns).map(root).collect();
@@ -53,17 +53,17 @@ fn normalized(matrix: &[f32], columns: usize) -> (Vec<f32>, Vec<f32>) {
 }
 
 /// The gradient in `x` from the gradient `slope` in `RMSNorm(x)`, `row = RMSNorm(x)` and `scale` its root.
-fn through_norm(row: &[f32], scale: f32, slope: &mut [f32]) {
+pub(crate) fn through_norm(row: &[f32], scale: f32, slope: &mut [f32]) {
     let along = row.iter().zip(&*slope).map(|(row, slope)| row * slope).sum::<f32>() / row.len() as f32;
     slope.iter_mut().zip(row).for_each(|(slope, row)| *slope = (*slope - along * row) / scale);
 }
 
 /// `J r` for every row, `(u, v) ↦ (−v, u)` on each pair of channels.
-fn turned(rows: &[f32]) -> Vec<f32> {
+pub(crate) fn turned(rows: &[f32]) -> Vec<f32> {
     rows.chunks_exact(2).flat_map(|pair| [-pair[1], pair[0]]).collect()
 }
 
-fn add(sum: &mut [f32], row: &[f32]) {
+pub(crate) fn add(sum: &mut [f32], row: &[f32]) {
     sum.iter_mut().zip(row).for_each(|(sum, value)| *sum += value);
 }
 

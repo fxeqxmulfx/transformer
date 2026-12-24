@@ -1,0 +1,43 @@
+# How a wave's strength depends on the first weights: the training in reverse
+
+Track `fit-sensitivity` of S16. Code: `src/race_sensitivity.rs`, command `sensitivity`.
+
+## Question
+
+The powers of the 48 waves in the first number table order the winners above the losers in 85% of the pairs, but hold only 40 to 45% of what the
+start decides. With all powers made equal about half of the winners stay, and no known score of the first weights tells which (0.66 of the pairs
+at best). The outcome is a smooth function of the start for some 1500 updates. So what is its derivative, and of which formula is it
+the derivative?
+
+## Measures
+
+- *Strength* of frequency `k`: `F_k = ln Σ_i |û_ik v̂_ik ŵ_ik|`, the logarithm of `size` of `waves.rs`. `û`, `v̂`, `ŵ`: the waves of a unit over the
+  numerator, the divisor and the candidate. Over the frequencies 1 to 47 of one network, `F_k` after 450 / 700 / 1000 updates correlates with that after
+  3000 by 0.79 / 0.85 / 0.90 (200 shared networks, read before anything else here; at the first weights 0.50, the table's power 0.54).
+- 48 is left out of all numbers: it wins in half of the networks whatever the start.
+- *Slopes*: `∂F_k(T)/∂(first weights)`, 45,184 numbers for each `k`, less their mean over `k`, because only what sets a wave apart from the others chooses.
+
+## Method
+
+- `reverse.rs` goes back through all updates of AdamW, with the exact Hessian of each minibatch times a vector.
+- `graph.rs` gives the slopes of a formula of the first weights; `forms.rs` fits the slopes of formulas to the true ones: about 45,184 × 47 equations a
+  network for a handful of weights, common to all networks and frequencies. The formula found this way has not seen any outcome.
+- `sensitivity train` trains changed starts. A Gaussian start turned by an angle, `cos · start + sin · another start`, is again a Gaussian start; if `F`
+  is a sum of forms of degree `d` in the turned part, the correlation of the outcomes is `Σ W_d cos^d`, `W_d` the share of degree `d`. A sign
+  flip of a part leaves the even degrees and turns the odd ones: the correlation is `W_even − W_odd`.
+
+## Expectations, written before any slope was computed and any network of this track was trained
+
+1. The slopes agree with differences of real runs of 450 updates: along the slope of one frequency within 10%; along random directions
+   correlation over the frequencies above 0.95. Where a step is a sign (the first updates) a small part is missed: under 5%.
+2. Shares of the square of the slopes at 450 updates, plain starts: the table's own wave along itself 25%, the rest of its own wave 15%, the other waves of the
+   table 15%, `Up` 25%, `Down` 20%. In `Up` and `Down` at least half lies in the planes of the own wave (chance 3% and 2%).
+3. With equal powers the own planes of the units hold most of what is left, and the formula is `ln|û|² + ln|v̂|² + ln|ŵ|² − c · Re Σ û conj ŵ`: together these
+   catch 60% of the square of the slopes.
+4. As a score on networks not used, this formula orders winners above losers in 0.72 of the pairs with equal powers (known best 0.66), 0.90 with
+   plain starts.
+5. Sign flips with equal powers, strengths at 1000 updates against those of the unflipped start on the same cells: `Up` 0.35, `Down` 0.35, both 0.7. (The amplitudes are even in
+   `Up` and in `Down`; the copy `û conj ŵ` is odd in each, even in both.)
+6. Turned starts with equal powers: at cosine 0.9 of the table 0.7, of `Up` 0.8, of `Down` 0.8; at 0.5 the table 0.2, `Up` 0.35, `Down` 0.4.
+7. The linear reach: along a turn towards another start the first-order formula foretells the change of the outcome with a correlation of 0.9 up to an angle of
+   0.1, and 0.5 at 0.5.

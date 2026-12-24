@@ -1,0 +1,484 @@
+//! What the slopes of the strengths in the first weights are made of: their shares by plane, and formulas of
+//! the first weights whose slopes add up to them.
+
+use super::reading::{self, correlation, mean_error, ordered};
+use super::{FREQUENCIES, Fourier, Start, THREADS, Units, Weights, file_name, load, seeds, shape, wide};
+use crate::Result;
+use crate::race_sensitivity::graph::{Matrix, Place};
+use std::path::Path;
+
+/// Every row less the mean of the rows: only what sets a frequency apart from the others chooses.
+fn centered(mut rows: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    let count = rows.len() as f32;
+    let mut mean = vec![0.0f32; rows[0].len()];
+    rows.iter().for_each(|row| mean.iter_mut().zip(row).for_each(|(mean, value)| *mean += value / count));
+    rows.iter_mut().for_each(|row| row.iter_mut().zip(&mean).for_each(|(value, mean)| *value -= mean));
+    rows
+}
+
+fn power(values: &[f64]) -> f64 {
+    values.iter().map(|value| value * value).sum()
+}
+
+/// Orthonormal rows that span the given ones.
+fn basis(rows: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    let mut all: Vec<Vec<f64>> = Vec::new();
+    for mut row in rows {
+        for _ in 0..2 {
+            for own in &all {
+                let along: f64 = own.iter().zip(&row).map(|(own, value)| own * value).sum();
+                row.iter_mut().zip(own).for_each(|(value, own)| *value -= along * own);
+            }
+        }
+        let size = power(&row).sqrt();
+        if size > 1e-6 {
+            all.push(row.into_iter().map(|value| value / size).collect());
+        }
+    }
+    all
+}
+
+fn within(rows: &[Vec<f64>], vector: &[f64]) -> f64 {
+    rows.iter().map(|row| row.iter().zip(vector).map(|(row, value)| row * value).sum::<f64>().powi(2)).sum()
+}
+
+const SHARES: [&str; 10] = [
+    "table: own wave, along itself",
+    "table: own wave, the rest",
+    "table: other waves",
+    "table: constant",
+    "table: row of 0",
+    "Up: planes of the own wave (chance 0.031 of Up)",
+    "Up: the rest",
+    "Down: plane of the own wave (chance 0.016 of Down)",
+    "Down: the rest",
+    "root of the whole square",
+];
+
+/// `sensitivity shares DIR UPDATES SEEDS RECIPE`: how the square of the slopes, less their mean over the frequencies, is
+/// shared out between the planes of the weights. Frequencies 1 to 47.
+pub fn shares(directory: &Path, updates: usize, starts: &str, recipe: &str) -> Result<()> {
+    let (shape, fourier) = (shape(), Fourier::new());
+    let width = shape.width;
+    let mut columns = vec![Vec::new(); SHARES.len()];
+    for seed in seeds(starts)? {
+        let start = Start::new(seed, recipe, shape, &fourier)?;
+        let weights = Weights::new(&start.params, shape);
+        let (_, slopes) = load(&file_name(directory, recipe, updates, seed))?;
+        let mut sums = vec![0.0; SHARES.len()];
+        for (place, slope) in centered(slopes).iter().enumerate().take(FREQUENCIES - 1) {
+            let slope = wide(slope);
+            let (table, matrices) = slope.split_at(shape.up(0));
+            let (up, down) = matrices.split_at(width * shape.hidden);
+            let own = fourier.wave(&weights.rows, place + 1);
+            let turned: Vec<f64> = own.values.chunks_exact(2).flat_map(|pair| [-pair[1], pair[0]]).collect();
+            let halves = |values: &[f64]| values.chunks_exact(width).map(<[f64]>::to_vec).collect::<Vec<_>>();
+            let mut found = vec![0.0; SHARES.len()];
+            for frequency in 0..=FREQUENCIES {
+                let wave = fourier.wave(table, frequency);
+                let square = power(&wave.values);
+                if frequency == place + 1 {
+                    let along = own.values.iter().zip(&wave.values).map(|(own, slope)| own * slope).sum::<f64>();
+                    found[0] = along * along / power(&own.values);
+                    found[1] = square - found[0];
+                } else {
+                    found[if frequency == 0 { 3 } else { 2 }] += square;
+                }
+            }
+            found[4] = power(&table[..width]);
+            let (single, double) =
+                (basis(halves(&own.values)), basis([halves(&own.values), halves(&turned)].concat()));
+            let by_unit = |unit: usize| (0..width).map(|row| up[row * shape.hidden + unit]).collect::<Vec<f64>>();
+            found[5] = (0..shape.hidden).map(|unit| within(&double, &by_unit(unit))).sum();
+            found[6] = power(up) - found[5];
+            found[7] = down.chunks_exact(width).map(|row| within(&single, row)).sum();
+            found[8] = power(down) - found[7];
+            found[9] = found[..9].iter().sum();
+            sums.iter_mut().zip(&found).for_each(|(sum, value)| *sum += value);
+        }
+        let whole = sums[9];
+        for (place, column) in columns.iter_mut().enumerate() {
+            column.push(if place == 9 { (whole / (FREQUENCIES - 1) as f64).sqrt() } else { sums[place] / whole });
+        }
+    }
+    for (name, column) in SHARES.iter().zip(&columns) {
+        println!("{name}: {}", mean_error(column));
+    }
+    Ok(())
+}
+
+/// The formulas, each of one frequency's wave in the table and the units.
+pub const FORMS: [&str; 24] = [
+    "power",
+    "numerator",
+    "divisor",
+    "candidate",
+    "self-copy",
+    "divisor-copy",
+    "meeting",
+    "drive",
+    "size",
+    "pace",
+    "numerator-back",
+    "divisor-back",
+    "candidate-back",
+    "numerator-through",
+    "divisor-through",
+    "candidate-up",
+    "self-copy-twice",
+    "copy-loop",
+    "divisor-loop",
+    "circular",
+    "bare-self-copy",
+    "bare-divisor-copy",
+    "bare-meeting",
+    "bare-numerator",
+];
+
+/// The place of a formula on the tape. Logarithms of squares, and signed sums over the size that chance gives them.
+fn form(units: &mut Units, name: &str) -> Result<Place> {
+    let Units { numerator, divisor, candidate, turned, leaves: [wave, up, down], ref mut graph } = *units;
+    // What one unit's product of two waves is worth: 256 is the power of a wave of the rows, about.
+    let scaled = |graph: &mut super::Graph, place: Place, scale: f64| graph.sum(place, 1.0 / scale, place, 0.0);
+    let logarithm = |graph: &mut super::Graph, place: Place| {
+        let square = graph.dot(place, place);
+        graph.logarithm(square)
+    };
+    let real = |graph: &mut super::Graph, first: Place, second: Place, conjugate: bool| {
+        let product = graph.complex(first, second, conjugate);
+        let columns = 128;
+        let mut ones = vec![1.0; columns];
+        ones.extend(vec![0.0; columns]);
+        let ones = graph.leaf(Matrix::new(2, columns, ones));
+        let sum = graph.dot(product, ones);
+        scaled(graph, sum, 32.0)
+    };
+    Ok(match name {
+        "power" => logarithm(graph, wave),
+        "numerator" => logarithm(graph, numerator),
+        "divisor" => logarithm(graph, divisor),
+        "candidate" => logarithm(graph, candidate),
+        "self-copy" => real(graph, numerator, candidate, true),
+        "divisor-copy" => real(graph, divisor, candidate, true),
+        "meeting" => real(graph, numerator, divisor, true),
+        "drive" => {
+            let inner = graph.complex(divisor, candidate, false);
+            let drive = graph.dot(numerator, inner);
+            scaled(graph, drive, 32.0)
+        }
+        "size" => return Ok(units.strength()),
+        "pace" => {
+            let [first, second, third] = [numerator, divisor, candidate].map(|wave| graph.square(wave));
+            let (one, two, three) = (graph.dot(first, second), graph.dot(second, third), graph.dot(first, third));
+            let pair = graph.sum(one, 1.0, two, 1.0);
+            let all = graph.sum(pair, 1.0, three, 1.0);
+            graph.logarithm(all)
+        }
+        // Back to the channels by the matrix that read the wave.
+        "numerator-back" => {
+            let back = graph.product_back(numerator, up);
+            logarithm(graph, back)
+        }
+        "divisor-back" => {
+            let back = graph.product_back(divisor, up);
+            logarithm(graph, back)
+        }
+        "candidate-back" => {
+            let back = graph.product(candidate, down);
+            logarithm(graph, back)
+        }
+        // What the block writes of the wave, and what the candidate's wave asks of `Up`.
+        "numerator-through" => {
+            let through = graph.product(numerator, down);
+            logarithm(graph, through)
+        }
+        "divisor-through" => {
+            let through = graph.product(divisor, down);
+            logarithm(graph, through)
+        }
+        "candidate-up" => {
+            let back = graph.product_back(candidate, up);
+            logarithm(graph, back)
+        }
+        // ⟨e, M M e⟩, ⟨Me, Mᵀe⟩ … of the copying matrix M = Up · Down.
+        "self-copy-twice" => {
+            let through = graph.product(numerator, down);
+            let again = graph.product(through, up);
+            real(graph, again, candidate, true)
+        }
+        "copy-loop" => {
+            let through = graph.product(numerator, down);
+            let again = graph.product(through, up);
+            real(graph, again, numerator, true)
+        }
+        "divisor-loop" => {
+            let through = graph.product(divisor, down);
+            let again = graph.product(through, up);
+            real(graph, again, divisor, true)
+        }
+        "circular" => {
+            let product = graph.complex(wave, wave, false);
+            let columns = 128;
+            let mut ones = vec![1.0; columns];
+            ones.extend(vec![0.0; columns]);
+            let ones = graph.leaf(Matrix::new(2, columns, ones));
+            let _ = turned;
+            let sum = graph.dot(product, ones);
+            scaled(graph, sum, 32.0)
+        }
+        "bare-self-copy" => real(graph, numerator, candidate, false),
+        "bare-divisor-copy" => real(graph, divisor, candidate, false),
+        "bare-meeting" => real(graph, numerator, divisor, false),
+        "bare-numerator" => real(graph, numerator, numerator, false),
+        _ => return Err(format!("no formula is called {name}").into()),
+    })
+}
+
+/// The slopes of a formula for every frequency, less their mean.
+fn form_slopes(weights: &Weights, fourier: &Fourier, name: &str) -> Result<Vec<Vec<f32>>> {
+    let mut rows = Vec::new();
+    for frequency in 1..=FREQUENCIES {
+        let mut units = Units::new(weights, fourier, frequency);
+        let place = form(&mut units, name)?;
+        rows.push(weights.slopes(fourier, frequency, &units.slopes(place)));
+    }
+    Ok(centered(rows))
+}
+
+/// The solution of `matrix · x = right` for a positive matrix, by elimination.
+fn solve(mut matrix: Vec<Vec<f64>>, mut right: Vec<f64>) -> Vec<f64> {
+    let count = right.len();
+    for pivot in 0..count {
+        let own = matrix[pivot].clone();
+        for row in pivot + 1..count {
+            let factor = matrix[row][pivot] / own[pivot];
+            matrix[row].iter_mut().zip(&own).for_each(|(value, own)| *value -= factor * own);
+            right[row] -= factor * right[pivot];
+        }
+    }
+    for pivot in (0..count).rev() {
+        let known: f64 = (pivot + 1..count).map(|at| matrix[pivot][at] * right[at]).sum();
+        right[pivot] = (right[pivot] - known) / matrix[pivot][pivot];
+    }
+    right
+}
+
+/// What the least squares of one network need: the products of the formulas' slopes with each other and with the true ones.
+struct Products {
+    matrix: Vec<Vec<f64>>,
+    right: Vec<f64>,
+    whole: f64,
+}
+
+fn products(slopes: &[Vec<f32>], forms: &[Vec<Vec<f32>>]) -> Products {
+    let dot = |left: &[Vec<f32>], right: &[Vec<f32>]| -> f64 {
+        (0..FREQUENCIES - 1).map(|at| left[at].iter().zip(&right[at]).map(|(l, r)| l * r).sum::<f32>()).map(f64::from).sum()
+    };
+    Products {
+        matrix: forms.iter().map(|left| forms.iter().map(|right| dot(left, right)).collect()).collect(),
+        right: forms.iter().map(|form| dot(form, slopes)).collect(),
+        whole: dot(slopes, slopes),
+    }
+}
+
+fn fitted<'a>(all: impl Iterator<Item = &'a Products>, chosen: &[usize]) -> Vec<f64> {
+    let count = chosen.len();
+    let (mut matrix, mut right) = (vec![vec![0.0; count]; count], vec![0.0; count]);
+    for one in all {
+        for (row, &from) in chosen.iter().enumerate() {
+            right[row] += one.right[from];
+            chosen.iter().enumerate().for_each(|(column, &to)| matrix[row][column] += one.matrix[from][to]);
+        }
+    }
+    solve(matrix, right)
+}
+
+/// The share of the square of a network's slopes that the formulas with these weights give.
+fn caught(one: &Products, chosen: &[usize], weights: &[f64]) -> f64 {
+    let mut left = one.whole;
+    for (row, &from) in chosen.iter().enumerate() {
+        left -= 2.0 * weights[row] * one.right[from];
+        for (column, &to) in chosen.iter().enumerate() {
+            left += weights[row] * weights[column] * one.matrix[from][to];
+        }
+    }
+    1.0 - left / one.whole
+}
+
+/// `sensitivity forms DIR UPDATES SEEDS RECIPE all|NAME,...`: the weights with which the slopes of the formulas add up best to
+/// the true ones, one set for all networks and frequencies, and the share of the square of the slopes that they give in a
+/// network left out of the fit; first each formula by itself.
+pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: &str) -> Result<()> {
+    let names: Vec<&str> = if names == "all" { FORMS.to_vec() } else { names.split(',').collect() };
+    let (shape, fourier, starts) = (shape(), Fourier::new(), seeds(starts)?);
+    let one = |seed: u32| -> Result<Products> {
+        let start = Start::new(seed, recipe, shape, &fourier)?;
+        let weights = Weights::new(&start.params, shape);
+        let slopes = centered(load(&file_name(directory, recipe, updates, seed))?.1);
+        let forms: Vec<Vec<Vec<f32>>> =
+            names.iter().map(|name| form_slopes(&weights, &fourier, name)).collect::<Result<_>>()?;
+        Ok(products(&slopes, &forms))
+    };
+    let mut all = Vec::new();
+    for starts in starts.chunks(THREADS - 1) {
+        let found: Vec<Result<Products>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = starts.iter().map(|&seed| scope.spawn(move || one(seed))).collect();
+            workers.into_iter().map(|worker| worker.join().expect("a worker reads a network")).collect()
+        });
+        all.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
+    }
+    let left_out = |chosen: &[usize]| -> Vec<f64> {
+        (0..all.len())
+            .map(|out| {
+                let rest = all.iter().enumerate().filter(|(place, _)| *place != out).map(|(_, one)| one);
+                caught(&all[out], chosen, &fitted(rest, chosen))
+            })
+            .collect()
+    };
+    println!("formula,weight alone,caught alone,weight together");
+    let every: Vec<usize> = (0..names.len()).collect();
+    let together = fitted(all.iter(), &every);
+    for (place, name) in names.iter().enumerate() {
+        let alone = fitted(all.iter(), &[place])[0];
+        println!("{name},{alone:.4},{},{:.4}", mean_error(&left_out(&[place])), together[place]);
+    }
+    println!("together,,{},", mean_error(&left_out(&every)));
+    // The formulas one after another, the one that adds most first.
+    let mut chosen: Vec<usize> = Vec::new();
+    while chosen.len() < names.len().min(8) {
+        let gain = |&place: &usize| -> f64 {
+            let trial = [&chosen[..], &[place]].concat();
+            let weights = fitted(all.iter(), &trial);
+            all.iter().map(|one| caught(one, &trial, &weights)).sum::<f64>()
+        };
+        let best = every.iter().filter(|place| !chosen.contains(place)).max_by(|x, y| gain(x).total_cmp(&gain(y)));
+        chosen.push(*best.expect("a formula is left"));
+        let weights: Vec<String> = fitted(all.iter(), &chosen).iter().map(|weight| format!("{weight:.4}")).collect();
+        let named: Vec<&str> = chosen.iter().map(|&place| names[place]).collect();
+        println!("{} [{}] caught {}", named.join(" + "), weights.join(" "), mean_error(&left_out(&chosen)));
+    }
+    Ok(())
+}
+
+/// `sensitivity score OUT.csv SEEDS RECIPE`: every formula of the first weights for every frequency.
+pub fn score(out: &Path, starts: &str, recipe: &str) -> Result<()> {
+    let (shape, fourier, starts) = (shape(), Fourier::new(), seeds(starts)?);
+    let one = |seed: u32| -> Result<String> {
+        let start = Start::new(seed, recipe, shape, &fourier)?;
+        let weights = Weights::new(&start.params, shape);
+        let mut lines = String::new();
+        for frequency in 1..=FREQUENCIES {
+            let mut units = Units::new(&weights, &fourier, frequency);
+            lines += &format!("{recipe}/{seed},{frequency}");
+            for name in FORMS {
+                let place = form(&mut units, name)?;
+                lines += &format!(",{:.6e}", units.graph.value(place));
+            }
+            lines += "\n";
+        }
+        Ok(lines)
+    };
+    let mut text = format!("run,frequency,{}\n", FORMS.join(","));
+    for starts in starts.chunks(THREADS) {
+        let found: Vec<Result<String>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = starts.iter().map(|&seed| scope.spawn(move || one(seed))).collect();
+            workers.into_iter().map(|worker| worker.join().expect("a worker scores a network")).collect()
+        });
+        for lines in found {
+            text += &lines?;
+        }
+    }
+    std::fs::write(out, text)?;
+    Ok(())
+}
+
+/// The scores of `score`: by run, a row of formulas for each of the frequencies 1 to 47.
+fn scores(file: &Path) -> Result<std::collections::BTreeMap<String, Vec<Vec<f64>>>> {
+    let mut all = std::collections::BTreeMap::<String, Vec<Vec<f64>>>::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        if fields[1].parse::<usize>()? < FREQUENCIES {
+            let row = fields[2..].iter().map(|field| field.parse()).collect::<std::result::Result<_, _>>()?;
+            all.entry(fields[0].into()).or_default().push(row);
+        }
+    }
+    Ok(all)
+}
+
+/// `sensitivity judge SCORES.csv OUTCOMES.csv [NAME=WEIGHT,...]`: at each update, the correlation of every formula, and of the weighted
+/// sum, with the strengths of the same run, and the chance that it puts a winner above a loser.
+pub fn judge(file: &Path, outcomes: &Path, sums: &[&str]) -> Result<()> {
+    let (scores, outcomes) = (scores(file)?, reading::outcomes(outcomes)?);
+    let mut columns: Vec<(String, Vec<f64>)> = FORMS
+        .iter()
+        .enumerate()
+        .map(|(place, name)| ((*name).to_string(), (0..FORMS.len()).map(|at| f64::from(at == place)).collect()))
+        .collect();
+    for sum in sums {
+        let mut weights = vec![0.0; FORMS.len()];
+        for term in sum.split(',') {
+            let (name, weight) = term.split_once('=').ok_or("a term is NAME=WEIGHT")?;
+            weights[FORMS.iter().position(|form| *form == name).ok_or("no such formula")?] = weight.parse()?;
+        }
+        columns.push(((*sum).to_string(), weights));
+    }
+    let updates: std::collections::BTreeSet<usize> = outcomes.values().flat_map(|run| run.keys().copied()).collect();
+    println!("formula,update,networks,strength,table,winner above loser");
+    for (name, weights) in &columns {
+        for update in &updates {
+            let mut found = [const { Vec::new() }; 3];
+            for (run, rows) in &scores {
+                let Some(outcome) = outcomes.get(run).and_then(|run| run.get(update)) else { continue };
+                let score: Vec<f64> =
+                    rows.iter().map(|row| row.iter().zip(weights).map(|(value, weight)| value * weight).sum()).collect();
+                found[0].push(correlation(&score, &outcome.strength));
+                found[1].push(correlation(&score, &outcome.table));
+                if outcome.wins.contains(&1.0) {
+                    found[2].push(ordered(&score, &outcome.wins));
+                }
+            }
+            let [strength, table, wins] = found.each_ref().map(|column| mean_error(column));
+            println!("{name},{update},{},{strength},{table},{wins}", found[0].len());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{self, P};
+    use crate::model::Shape;
+
+    /// The slopes of every formula in the first weights are its differences, and the row of 0 has none.
+    #[test]
+    fn slopes_of_the_formulas_are_differences() -> Result<()> {
+        let (shape, fourier) = (Shape::new(128, 1, 128), Fourier::new());
+        let params = data::initial(11, 128, 1, 128);
+        let direction = data::Random(5).normals(params.len(), 0.1);
+        for name in FORMS {
+            let value = |step: f32| -> Result<f64> {
+                let params: Vec<f32> = params.iter().zip(&direction).map(|(own, change)| own + step * change).collect();
+                let weights = Weights::new(&params, shape);
+                let mut units = Units::new(&weights, &fourier, 7);
+                let place = form(&mut units, name)?;
+                Ok(units.graph.value(place))
+            };
+            let weights = Weights::new(&params, shape);
+            let mut units = Units::new(&weights, &fourier, 7);
+            let place = form(&mut units, name)?;
+            let slopes = weights.slopes(&fourier, 7, &units.slopes(place));
+            assert!(slopes[..128].iter().all(|&slope| slope == 0.0) && slopes.len() == P * 128 + 2 * 128 * 128);
+            let analytic: f64 = slopes.iter().zip(&direction).map(|(slope, change)| f64::from(slope * change)).sum();
+            let numerical = (value(1e-3)? - value(-1e-3)?) / 2e-3;
+            assert!((analytic - numerical).abs() < 1e-2 * numerical.abs().max(0.05), "{name} {analytic} {numerical}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_system_is_solved() {
+        let found = solve(vec![vec![4.0, 1.0], vec![1.0, 3.0]], vec![6.0, 7.0]);
+        assert!((found[0] - 1.0).abs() < 1e-12 && (found[1] - 2.0).abs() < 1e-12);
+    }
+}
