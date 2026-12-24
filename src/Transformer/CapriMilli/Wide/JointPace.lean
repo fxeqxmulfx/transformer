@@ -39,21 +39,24 @@ theorem pacedStep_one (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) :
   ext coordinate
   simp [pacedStep, gradientStep]
 
-/-- **No step below the bound of the rate raises the loss**, for all paces between `0` and `1` at
-once, from a compact set below a level. -/
-theorem exists_rate_pacedStep_le (smooth : ContDiff ℝ 2 loss) {level : ℝ}
+/-- **Every step below the bound of the rate lowers the loss** by half the rate times the squares of
+the slope, each times the pace of its weight: for all paces between `0` and `1` at once, from a
+compact set below a level. -/
+theorem exists_rate_pacedStep_add_le (smooth : ContDiff ℝ 2 loss) {level : ℝ}
     (compact : IsCompact {point | loss point ≤ level}) :
     ∃ rateBound > 0, ∀ rate, 0 ≤ rate → rate < rateBound → ∀ pace : index → ℝ,
       (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) → ∀ point, loss point ≤ level →
-        loss (pacedStep loss rate pace point) ≤ loss point := by
+        loss (pacedStep loss rate pace point) +
+          rate / 2 * ∑ coordinate, pace coordinate * gradient loss point coordinate ^ 2 ≤
+            loss point := by
   obtain ⟨cut, cut_smooth, ⟨slope, lipschitz⟩, region, region_open, covers, agrees⟩ :=
     exists_lipschitzWith_gradient_eqOn smooth compact
   obtain ⟨room, room_pos, inside⟩ := compact.exists_cthickening_subset_open region_open covers
   obtain ⟨size, size_le⟩ := compact.exists_bound_of_continuousOn
     (contDiff_gradient smooth).continuous.continuousOn
-  refine ⟨min (1 / (slope + 1)) (room / (|size| + 1)), lt_min (by positivity) (by positivity),
+  refine ⟨min (1 / (2 * (slope + 1))) (room / (|size| + 1)), lt_min (by positivity) (by positivity),
     fun rate rate_nonneg rate_lt pace pace_mem point below => ?_⟩
-  have small_slope : rate * slope ≤ 1 := by
+  have small_slope : rate * slope ≤ 1 / 2 := by
     have := rate_lt.trans_le (min_le_left _ _)
     rw [lt_div_iff₀ (by positivity)] at this
     nlinarith
@@ -107,13 +110,30 @@ theorem exists_rate_pacedStep_le (smooth : ContDiff ℝ 2 loss) {level : ℝ}
   have spare := mul_nonneg (mul_nonneg rate_nonneg (sub_nonneg.2 small_slope)) sum_nonneg
   linarith
 
+/-- **No step below the bound of the rate raises the loss**, for all paces between `0` and `1` at
+once, from a compact set below a level. -/
+theorem exists_rate_pacedStep_le (smooth : ContDiff ℝ 2 loss) {level : ℝ}
+    (compact : IsCompact {point | loss point ≤ level}) :
+    ∃ rateBound > 0, ∀ rate, 0 ≤ rate → rate < rateBound → ∀ pace : index → ℝ,
+      (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) → ∀ point, loss point ≤ level →
+        loss (pacedStep loss rate pace point) ≤ loss point := by
+  obtain ⟨rateBound, rateBound_pos, lowers⟩ := exists_rate_pacedStep_add_le smooth compact
+  refine ⟨rateBound, rateBound_pos, fun rate rate_nonneg rate_lt pace pace_mem point below =>
+    le_trans (le_add_of_nonneg_right (mul_nonneg (by positivity) (Finset.sum_nonneg
+      fun coordinate _ => mul_nonneg (pace_mem coordinate).1 (sq_nonneg _))))
+        (lowers rate rate_nonneg rate_lt pace pace_mem point below)⟩
+
 /-! The witness: two weights and the loss `‖x‖²`. -/
 
-example := exists_rate_pacedStep_le (loss := fun point : EuclideanSpace ℝ (Fin 2) => ‖point‖ ^ 2)
-  (contDiff_norm_sq ℝ) (level := 1) (by
-    refine (isCompact_closedBall (0 : EuclideanSpace ℝ (Fin 2)) 1).of_isClosed_subset
-      (isClosed_le (by fun_prop) continuous_const) fun point below => ?_
-    rw [mem_closedBall_zero_iff]
-    exact (sq_le_one_iff₀ (norm_nonneg _)).1 below)
+private theorem compact_square :
+    IsCompact {point : EuclideanSpace ℝ (Fin 2) | ‖point‖ ^ 2 ≤ 1} := by
+  refine (isCompact_closedBall (0 : EuclideanSpace ℝ (Fin 2)) 1).of_isClosed_subset
+    (isClosed_le (by fun_prop) continuous_const) fun point below => ?_
+  rw [mem_closedBall_zero_iff]
+  exact (sq_le_one_iff₀ (norm_nonneg _)).1 below
+
+example := exists_rate_pacedStep_add_le (contDiff_norm_sq ℝ) compact_square
+
+example := exists_rate_pacedStep_le (contDiff_norm_sq ℝ) compact_square
 
 end Transformer.CapriMilli.Wide
