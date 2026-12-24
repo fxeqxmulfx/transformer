@@ -219,6 +219,33 @@ are its `n` largest `D / κ`, `n` the network's own count. The control is the sa
 
 `$B census flow $R/census/waves.csv $R/census/pull.csv 100 300`
 
+## Planted sums (written after a review, before the runs)
+
+A reviewer trained 11 pairs of networks with six waves of the starting table doubled: 5, 17, 29, 22, 34, 46, which hold three sums (and one doubling), or 5, 17, 29, 2, 14, 26, which hold
+none. The exchange of 22, 34, 46 with 2, 14, 26 (all of gcd 2) leaves the law of the start as it is, so only the arithmetic differs. Planted waves that still win at 300: 5.27 against 5.73
+(p 0.06). I read two more things off his files, which he did not report: with the sums fewer held-out cells are right at 300 in 11 of 11 pairs (median −183 of 4656) and 90% is reached later in 11 of 11 (median +38
+epochs). That speaks against my "a small gap does not delay learning". But these two sets also differ in their least gap, 0.200 against 0.317. So three arms, 20 fresh networks each (seeds 3012 to 3031 of
+`data::initial`), the same six random coefficients doubled in each:
+
+| arm | planted | sums | doublings | least gap | loss of six equal waves of height 1, of height 2 |
+|---|---|---|---|---|---|
+| `sums-narrow` | 5 17 29 22 34 46 | 3 | 1 | 0.200 | 0.886, 0.224 |
+| `sums-wide` | 5 17 19 22 2 14 | 3 | 0 | 0.317 | 0.705, 0.072 |
+| `free` | 5 17 29 26 2 14 | 0 | 0 | 0.317 | 0.578, 0.051 |
+
+In both arms with sums each wave of gcd 1 sits in two sums and each of gcd 2 in one. All frequencies of a class are alike by the power maps, so a difference between the arms is caused by the arithmetic of the set. Predicted:
+
+20. Planted winners at 300, `sums-narrow` less `free`: −0.2 to −0.7 on average, sign-flip p < 0.01.
+21. `sums-wide` less `free`: −0.1 to −0.5. If only the least gap counted it would be 0, if only the cubic term did, nearly the number of 20.
+22. At epoch 100 the arms hold the same number of planted winners within 0.15.
+23. At least 70% of the planted waves that are lost in the arms with sums are of gcd 1, those with two sums each.
+24. `sums-narrow` reaches 90% held out later than `free` in at least 17 of 20 networks, by a median of 20 to 50 epochs; `sums-wide` later than `free` by a median of 5 to 25.
+25. Held-out cells right at 300: `sums-narrow` below `free` in at least 17 of 20, by a median of 80 to 220; `sums-wide` below `free` by 20 to 120.
+
+The review also found that part of a wave's height at epoch 100, read on the training cells, is fitted to the training half. Heights on held-out cells are read now as well. Predicted: the median winner is 1.5 to 3 times
+as high on the training cells at epoch 100; (26) the flow from the held-out heights loses the sums as well (0.55 to 0.8 of the null) and (27) names at least 0.02 more of the winners than the flow from the
+heights on training cells.
+
 ## After epoch 300
 
 14 holds. The 6 smallest and 6 largest gaps of the first 120 networks, continued to epoch 1200:
