@@ -20,9 +20,9 @@ the characters in the three functions (`amounts`) and shows that they rebuild th
 What is built in, chosen by hand and not found by the training:
 
 * The task. `a / b + c` is split into two operations, and the unit is given the labels of one of
-  them. A network that learns `a / b + c` sees only the final answer. The labels of `a / b` are not
-  in its data, and nothing tells it to compute `a / b` first. Training one layer through another is
-  not treated.
+  them. A network that learns `a / b + c` sees only the final answer. The labels of `a / b` are
+  the answers of its questions with `c = 0`, but nothing tells it to learn these first. Training one
+  layer through another is not treated.
 * The model. There is one unit, its weights are complex, and it multiplies its two inputs.
 * The training. The error is squared, the training set is the whole table of questions with nothing
   held out, every step uses the full gradient, and plain weight decay is the only other term. The

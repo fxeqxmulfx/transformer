@@ -67,7 +67,7 @@ lemma gatheredRules_seen [DecidableEq A] {features : D → A → ℂ} {mass scal
 example := gatheredRules_seen (features := fun (_ : Fin 8) (_ : Fin 1) => 1) isOrthogonal_shared
   two_ne_zero (by norm_num) 1 (fun _ (_ _ : Fin 1) => 1) (1, 1, 1)
 
-/-- What `ae_layer_of_small_rates` asks of the rules themselves. -/
+/-- The rules are measurable, as `ae_exists_rates` asks. -/
 theorem measurable_gatheredRules (scale : ℝ) (count round : ℕ) :
     Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
       gatheredRules scale count input.1 input.2 round :=

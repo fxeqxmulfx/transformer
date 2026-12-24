@@ -101,8 +101,9 @@ These are measurements and not theorems.
 * At the position of `b` the quotient stands in Dirichlet characters in all five: the largest
   character is above chance in 382 of 392 readings. It is not one character but several. At the end
   of the three long runs 23, 15 and 7 of the 48 hold 90% after block 3. Nor is the quotient always
-  much of the stream at `b`: in the last file of `v3` it is at most 4.6%. The characters say nothing
-  of the value at quotient `0`, which is over half of the function in 60 of the readings.
+  much of the stream at `b`: at the end of one of the three, of Capri-Milli v3, it is at most 4.6%.
+  The characters say nothing of the value at quotient `0`, which is over half of the function in 60
+  of the readings.
 * At the position of `c`, where the answer is read, the three long runs, with 500 pairs `(a / b, c)`
   hidden, end in waves: 9, 11 and 13 waves hold 90% of all that depends on the quotient. The basis
   changes in block 4 in two of these runs, and over blocks 3 and 4 in the third.
