@@ -77,6 +77,35 @@ cargo build --release
 On the RTX 5070 Ti an update of 256 digits takes 0.043 s, 6,000 digits a second, at about 290 W and 2.7 GB: an epoch
 in 8.3 s. Evaluating 10,000 digits takes 1.9 s, and drawing 100 digits 2.5 s.
 
+## The PyTorch port and the paper
+
+At the user's request, an exception to the repository's rule against Python, `python/` holds a PyTorch port for the
+paper's appendix: `capri_milli_mnist.py` trains, evaluates and draws, and reads and writes the Rust program's
+checkpoints; `web.py` serves a page that reads a digit drawn with the mouse and draws eight of the digit asked;
+`paper_figures.py` writes the paper's data and pictures from the runs. It runs under uv with Python 3.15 and torch
+2.16.0 (CUDA 13.2), from `python/` only.
+
+The port computes the products in FP16 under autocast, with a gradient scaler held at the Rust program's loss scale of
+1, attends with FlexAttention on blocks of 64 rows inside `torch.compile`, and draws with a cache of keys and values,
+replaying one pixel of every drawing as one CUDA graph. On the Rust checkpoint of `w128-d3-f128-u30000-wd0.1-lr0.003`
+it gives the Rust program's accuracies, 99.12% of validation and 99.09% of test, and its digit losses within 2e-5; in
+bfloat16 it misreads 2 more test digits. Its one-row step agrees with its full forward pass within 1.3e-4 in float32.
+An update takes 0.030 s against Rust's 0.027 s; 1,000 guided drawings take 3.3 s against Rust's 34.3 s.
+
+```sh
+cd python
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 --depth 3 \
+    --feed-forward 128 --updates 30000 --evaluate-every 500
+uv run capri_milli_mnist.py eval --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+uv run capri_milli_mnist.py draw --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 --samples 100 --guidance 2
+uv run web.py --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003     # http://127.0.0.1:8000
+```
+
+`paper/` holds the paper in LuaLaTeX, `paper.tex` and `references.bib`. `paper/build.sh` runs `paper_figures.py`,
+which needs the runs `w128-d3-f128-u30000-wd0.1-lr0.003` and `python-depth3-feedforward128-updates30000` with the
+latter's `rust-eval.log` and `draw-guided.log` (the commands are in the paper's appendix C), then `latexmk -lualatex`;
+`--pdf-only` skips the figures and `--clean` removes what the build wrote. The figures and the PDF are not committed.
+
 ## Runs
 
 | run | blocks | FFN | parameters | updates | epochs | peak rate | weight decay | validation | test | image, nats | given the digit | drawings read as asked |
@@ -89,8 +118,10 @@ in 8.3 s. Evaluating 10,000 digits takes 1.9 s, and drawing 100 digits 2.5 s.
 | `w128-d3-f128-wd0.1-lr0.003` | 3 | 128 | 297,120 | 20,000 | 102.4 | 0.003 | 0.1 | 98.95% | 98.90% | 55.3 | 52.5 | 95 of 100 |
 | `w128-d3-f128-u30000-wd0.1-lr0.003` | 3 | 128 | 297,120 | 30,000 | 153.6 | 0.003 | 0.1 | 99.12% | 99.09% | 55.4 | 52.7 | 91 of 100 |
 | `w128-d2-f128-u40000-wd0.1-lr0.003` | 2 | 128 | 198,808 | 40,000 | 204.8 | 0.003 | 0.1 | 98.66% | 98.64% | 55.8 | 52.8 | 91 of 100 |
+| `python-depth3-feedforward128-updates30000` (PyTorch) | 3 | 128 | 297,120 | 30,000 | 153.6 | 0.003 | 0.1 | 98.97% | 99.05% | 55.2 | 52.6 | 91 of 100 |
 
-All runs are of width 128 and 8 heads, batch 256, 2% of warmup and seed 17. The width is the smallest the products
+All runs are of width 128 and 8 heads, batch 256, 2% of warmup and seed 17, the PyTorch run with PyTorch's generator
+and its own shuffles. The width is the smallest the products
 take: they run on tiles of 128 by 128, as do the feed-forward widths of 128 to 512, 1 to 4 times the width.
 
 Checkpoints of `w128-u20000-lr0.003` copied during the run:
@@ -106,7 +137,8 @@ recognition order, and in the drawing order after the digit. The last column is 
 sampled from the model's own distribution and read by the model that drew them.
 
 Drawings of 100 of each digit, 1,000 at seed 17, each read by the model that drew them and by another: by
-`w128-d4-f128-wd0.1-lr0.003` for those of `w128-u20000-lr0.003`, and by `w128-u20000-lr0.003` for every other model's.
+`w128-d4-f128-wd0.1-lr0.003` for those of `w128-u20000-lr0.003`, by `w128-d3-f128-u30000-wd0.1-lr0.003` for those of the
+PyTorch run, and by `w128-u20000-lr0.003` for every other model's.
 
 | drawer | parameters | temperature | guidance | read by itself | read by the other | mean log-probability, nats |
 |---|---|---|---|---|---|---|
@@ -120,6 +152,7 @@ Drawings of 100 of each digit, 1,000 at seed 17, each read by the model that dre
 | `w128-d3-f128-wd0.1-lr0.003` | 297,120 | 1 | 2 | 995 | 996 | −51.01 |
 | `w128-d3-f128-u30000-wd0.1-lr0.003` | 297,120 | 1 | 2 | 994 | 996 | −49.01 |
 | `w128-d2-f128-u40000-wd0.1-lr0.003` | 198,808 | 1 | 2 | 998 | 998 | −51.27 |
+| `python-depth3-feedforward128-updates30000` | 297,120 | 1 | 2 | 998 | 997 | −49.50 |
 
 The log-probability is that of the drawing under the drawing model after its digit, whatever the sampling.
 
@@ -179,3 +212,10 @@ not drawing, sets the smallest model.
 
 The margins are thin. 99.12% of the 10,000 validation digits is 12 digits above the line, about 1.3 standard errors
 of 0.09 points, and 996 of 1,000 drawings has a Wilson interval from 98.98% to 99.84%. Each size ran once, at seed 17.
+
+The PyTorch port trained the same recipe from another random start, with PyTorch's generator and its own shuffles, for
+30,000 updates in 15.1 minutes: 98.97% of validation and 99.05% of test, three validation digits short of the line and
+five test digits past it. The Rust program reads its checkpoint as 98.97% and 99.06%, one test digit apart from FP16
+rounding. Its 1,000 drawings at guidance 2 are read as asked 998 times by itself and 997 times by the Rust-trained
+model. The second sample lands on the 99% line from both sides, as the first one's margin of 12 validation digits had
+suggested it might: 3 blocks of FFN 128 are at the boundary of 99%, not safely past it.
