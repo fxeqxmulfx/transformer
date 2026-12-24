@@ -62,11 +62,11 @@ of a Latin square with the same share of shuffled cells (5 splits). `K + S`: `K`
 | 4656 | 1.77 | 4 | 1,925 (1,875–2,025) |
 | 3725 | 1.55 | 4, and 2 on the GPU | 2,288 (2,175–2,400); 2,688 and 2,176 |
 | 2794 | 1.28 | 4 | 8,575 (5,525–11,500) |
-| 3725 + 931 | 1.28 (1.21–1.33) | 3 of the reviewer, 2 on the GPU | not in 12,000: 1,638 to 1,830 and rising; 1,653 and 1,683 |
+| 3725 + 931 | 1.28 (1.21–1.33) | 3 of the reviewer, 2 on the GPU, 3 on the CPU | not in 12,000: 1,638 to 1,830 and rising; 1,653 and 1,683; not in 8,000: 1,132 to 1,686 and rising |
 | 2328 | 1.12 | 3 of the reviewer | 34,000; 42,000; not in 60,000 (687 and rising) |
 | 3259 + 1397 | 1.09 (1.03–1.10) | 3 of the reviewer | not in 12,000: 375, 498, 540 and rising |
 | 1862 | 0.94 | 3, and 1 on the GPU | not in 60,000: 109, 102, 103; not in 47,500: 105 |
-| 2794 + 1862 | 0.88 (0.84–0.90) | 3 of the reviewer | not in 12,000: 130, 135, 134 |
+| 2794 + 1862 | 0.88 (0.84–0.90) | 3 of the reviewer, 3 on the CPU | not in 12,000: 130, 135, 134; not in 8,000: 126, 127, 107 |
 | 2328 + 2328 | 0.72 (0.71–0.74) | 4 of the reviewer, 2 on the GPU | not in 12,000: 96 to 115; 112 and 130 |
 | 1862 + 2794 | 0.58 | 3 of the reviewer | not in 12,000: 95, 95, 91 |
 
@@ -76,7 +76,7 @@ of a Latin square with the same share of shuffled cells (5 splits). `K + S`: `K`
   rows from 3725 down, so that the change comes between 1.12 and 1.23 there and not at 1; true cells less wrong ones gives nearly the order too, with 3259 + 1397 and 1862 tied. That the change is *at* `R = 1` is therefore not shown.
 - The mixtures without the temperature were known when `R` was computed; its values (prediction 23) and the runs with the temperature below (24) were not.
 
-## The push: a loss that does not let go (predictions 19 to 21, 24 to 26)
+## The push: a loss that does not let go (predictions 19 to 21, 24 to 27)
 
 After update 500 the loss is that of the logits over 4: an answered cell goes on pushing. Everything else is as in the run beside it, seed by seed (11, 17, 23), on the same trainer.
 
@@ -84,9 +84,9 @@ After update 500 the loss is that of the logits over 4: an answered cell goes on
 |---|---|---|---|---|
 | 3259 | – | 3,525, 3,625, 3,400 | 1,475, 1,375, 1,575 | 0.42, 0.38, 0.46 |
 | 2794 | 1.28 | 11,500, 7,650, 9,500 | 2,950, 1,725, 2,375 | 0.26, 0.23, 0.25 |
-| 3725 + 931 | 1.28 | none in 12,000 | 7,400, 4,100, 5,800 | under 0.6 |
+| 3725 + 931 | 1.28 | none in 8,000 (1,240, 1,599, 1,132 cells there) | 7,400, 4,100, 5,800 (2,365, 2,748, 2,559 cells at 8,000) | – |
 | 2328 | 1.12 | none in 12,000 (125, 168, 99 cells there) | none in 12,000 (at most 165, 546, 156) | – |
-| 2794 + 1862 | 0.88 | none in 12,000 | none in 8,000 (at most 156, 152, 128) | – |
+| 2794 + 1862 | 0.88 | none in 8,000 (at most 126, 127, 107) | none in 8,000 (at most 156, 152, 128) | – |
 | 1862 | 0.94 | none in 60,000 | none in 12,000 (at most 100, 102, 94) | – |
 | 1397, 931 | 0.74, 0.52 | none in 12,000 (1397) | none in 12,000 (at most 95, 93) | – |
 
@@ -174,9 +174,10 @@ Updates to 99% of the trained cells, then to half of the held-out ones; seeds 11
 | 24 | the temperature on 3725 + 931: half within 8,000 on all three; on 2794 + 1862 under 300 | held: 7,400, 4,100, 5,800; at most 156, 152, 128 |
 | 25 | the same at 2794, where the waves came: Adam's step 3 times larger at update 2,000 and 5 times at 4,000, on seeds 11, 17, 23 | failed on seed 23: 14, 15 and 0.8 times; 6.6, 6.2 and 0.3. Its two states without the temperature lie beside bursts of the loss |
 | 26 | the same over 42 states: the median step at least 5 times larger on each seed; without the temperature at most a quarter of the states have a loss over 0.01 | held: 6.9, 8.1, 6.2 times; 1, 3 and 3 of 42 |
+| 27 | the runs of 24 with the plain loss, the same tables: none of 3725 + 931 gets to half, each has fewer cells at update 8,000 than with the temperature, at most 1,400 to 1,900; 2794 + 1862 at most 150 | held but for the range: none; 1,240 < 2,365, 1,599 < 2,748, 1,132 < 2,559; at most 1,242, 1,686, 1,132 (two under the range); 126, 127, 107 |
 
 Order of writing and running (commit time against the first output): 16 to 19, 14:38 and 14:40; 20 and 21, 14:46 and 14:53; 22, 14:51 and 14:55; 23 and 24, 15:06 and 21:36 (the machine was off between); 25, 21:46:31 and 21:46:37;
-26, 21:52 and 21:58. When 21 was written seed 11 of 19 had been read; when 23 and 24 were written, three of the six runs of 21, and the reviewer's mixtures without the temperature.
+26, 21:52 and 21:58; 27, 22:02 (its move to the CPU 22:16) and 22:17. When 21 was written seed 11 of 19 had been read; when 23 and 24 were written, three of the six runs of 21, and the reviewer's mixtures without the temperature.
 
 ## What is derived, measured and guessed
 
@@ -187,7 +188,7 @@ Order of writing and running (commit time against the first output): 16 to 19, 1
   no more; prediction 22, made from the same price, failed.
 - The added wrong cells do more than raise the price of a list: a true cell is then in fewer places of each minibatch (0.8 of them at 3725 + 931) and the wrong ones take up room. The price was not moved alone.
 - The price is that of free signals `u, v, w` and of the product `u v w` alone. The network has one table for all three, 128 units and a bounded activation.
-- One rate, one decay, one task. "None" always means within the updates named. Two to four networks a row. The runs called the reviewer's were read from its files, not repeated, but for 3725 + 931, 2328 + 2328 (new seeds, GPU).
+- One rate, one decay, one task. "None" always means within the updates named. Two to four networks a row. The runs called the reviewer's were read from its files, not repeated, but for 3725 + 931, 2328 + 2328 and 2794 + 1862.
 - Which waves win in a network is not explained here.
 
 ## Commands
@@ -204,7 +205,7 @@ memory train 64 1 64 small 12000 300,450,600,800,1000,1250,1500,2000,2500 11,17 
 memory train 128 1 256 large 8000 (the same) 11,17 3259,4190 division --bound 6
 memory train 128 1 128 long 60000 60000 11,17,23 1862 division --bound 6 --every 500
 memory train 128 1 128 heat 12000 12000 11,17,23 2328,1862,1397,931 division --bound 6 --every 100 --temperature 4 --after 500     # warm: 2794,3259 --every 25
-memory train 128 1 128 mixed-warm-3725 8000 1000 11,17,23 4656 mixed-3725 --bound 6 --every 50 --temperature 4 --after 500         # and mixed-2794
+memory train 128 1 128 mixed-warm-3725 8000 1000 11,17,23 4656 mixed-3725 --bound 6 --every 50 --temperature 4 --after 500         # and mixed-2794; mixed-plain-...: without the temperature
 train 128 1 128 cold 11,17,23 2400 0.001:0.01:1e-8 --bound 6 --cells 2328 --save-at 100,200,400,800,2400                           # GPU
 train 128 1 128 many-cold 11,17,23 660 0.001:0.01:1e-8 --bound 6 --cells 2794 --save-at 250,260,...,660                            # GPU
 memory train 128 1 128 many-warm 3960 1500,1560,...,3960 11,17,23 2794 division --bound 6 --every 60 --temperature 4 --after 500
