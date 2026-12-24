@@ -97,3 +97,8 @@ The score that has no fitted weight: `size` (the strength itself) read at the pu
 18. With equal powers `size` at the pushed start correlates with the strengths after 450 updates by 0.55 at `τ` = 1 (0.28 at `τ` = 0), more than any quantity of the first weights alone (0.48), with a flat top between 0.7 and 1.5; and the drive, worthless
     at the start (0.05), gives 0.25 at the pushed start. Two waves of a network differ in the pushed drive because the drives have the classes odd in `Up` alone and odd in `Down` alone.
 19. On the 40 new networks (1008 to 1047) the formula fitted to slopes gives 0.62 at 450 updates, 0.50 at 1000, and 0.70 of the pairs at 3000.
+
+Written after the pushed scores of 7 networks were read (best at `τ` = 0.25, not 1), before the way of real networks was:
+
+20. Real networks stop early: along the push `Up` and `Down` have gone 0.2 to 0.35 of a deviation by update 30 and no further than 0.4 by update 120, because by then the answer `a` has been taken back and the gradient turns to
+    the task. (An unbroken push would be 0.34 at update 30 and 1.4 at update 120.)

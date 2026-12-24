@@ -323,28 +323,31 @@ fn train(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Result<
                 continue;
             }
             let start = Start::new(seed, recipe, shape, &fourier)?;
-            let zeros = vec![0.0; start.params.len()];
-            let state = State {
-                params: start.params.clone(),
-                moments: zeros.clone(),
-                variances: zeros,
-                maxima: Vec::new(),
-                step: 0,
-            };
-            engine.restore(&state)?;
-            let mut rows = Vec::new();
-            for (place, batch) in start.batches(*reads.last().ok_or("no updates")?).iter().enumerate() {
-                engine.forward(batch)?;
-                engine.backward(batch.len())?;
-                engine.update(PLAIN)?;
-                if reads.contains(&(place + 1)) {
-                    rows.extend(waves::rows(&run, place + 1, &engine.weights()?, shape));
-                }
-            }
-            file.write_all((rows.join("\n") + "\n").as_bytes())?;
+            let batches = start.batches(*reads.last().ok_or("no updates")?);
+            let found = on_card(&mut engine, &start.params, &batches, &reads)?;
+            let row =
+                |(params, &update): (&Vec<f32>, &usize)| waves::rows(&run, update, params, shape).join("\n") + "\n";
+            file.write_all(found.iter().zip(&reads).map(row).collect::<String>().as_bytes())?;
         }
     }
     Ok(())
+}
+
+/// The weights after each of the updates `reads`, trained on the graphics card.
+fn on_card(engine: &mut Engine, first: &[f32], batches: &[Vec<Row>], reads: &[usize]) -> Result<Vec<Vec<f32>>> {
+    let zeros = vec![0.0; first.len()];
+    let state = State { params: first.to_vec(), moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 };
+    engine.restore(&state)?;
+    let mut found = Vec::new();
+    for (place, batch) in batches.iter().enumerate() {
+        engine.forward(batch)?;
+        engine.backward(batch.len())?;
+        engine.update(PLAIN)?;
+        if reads.contains(&(place + 1)) {
+            found.push(engine.weights()?);
+        }
+    }
+    Ok(found)
 }
 
 /// `sensitivity host OUT.csv UPDATES SEEDS RECIPE...`: the same on three threads of the processor.
@@ -546,6 +549,7 @@ pub fn command(args: &[String]) -> Result<()> {
             count.parse()?,
             formula,
         ),
+        ["pushes", starts, ..] => push::pushes(starts, &words[2..]),
         ["steered", base, recipe, file] => push::steered(Path::new(base), recipe, Path::new(file)),
         ["judge", scores, outcomes, ..] => forms::judge(Path::new(scores), Path::new(outcomes), &words[3..]),
         _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge|degree|classes|relations|steer|steered ...".into()),

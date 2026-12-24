@@ -3,10 +3,12 @@
 use super::forms::{FORMS, centered, form_slopes, weighted};
 use super::graph::Matrix;
 use super::reading::{self, correlation, mean_error};
-use super::{FREQUENCIES, Fourier, PLAIN, Start, THREADS, Trajectory, Weights, file_name, load, log, seeds, shape};
+use super::{FREQUENCIES, Fourier, Start, Weights, file_name, load, log, on_card, seeds, shape};
 use crate::Result;
 use crate::data;
+use crate::engine::{Engine, State};
 use crate::waves;
+use kernite_cuda::Cuda;
 use std::path::Path;
 
 /// Every weight moves by as much as Adam moves it when its gradient keeps its sign, in units of the deviation of a first weight.
@@ -76,6 +78,8 @@ pub fn steer(
 ) -> Result<()> {
     let (shape, fourier, weights) = (shape(), Fourier::new(), weighted(formula)?);
     let (mut file, done) = log(out)?;
+    let cuda = Cuda::new()?;
+    let mut engine = Engine::new(&cuda, shape, &data::initial(1, shape.width, shape.depth, shape.hidden))?;
     for seed in seeds(starts)? {
         let start = Start::new(seed, recipe, shape, &fourier)?;
         let batches = start.batches(3000);
@@ -95,23 +99,46 @@ pub fn steer(
             jobs.push((format!("random-{frequency}/{seed}"), unit(chance)));
         }
         jobs.retain(|(run, _)| !done.contains(run));
-        for jobs in jobs.chunks(THREADS) {
-            let one = |(run, direction): &(String, Vec<f32>)| {
-                let first: Vec<f32> = start.params.iter().zip(direction).map(|(own, way)| own + step * way).collect();
-                let ends = Trajectory::passed(shape, &first, &batches, PLAIN, &[updates, 3000]);
-                let row =
-                    |(update, params): (usize, &Vec<f32>)| waves::rows(run, update, params, shape).join("\n") + "\n";
-                [updates, 3000].into_iter().zip(&ends).map(row).collect::<String>()
-            };
-            let found: Vec<String> = std::thread::scope(|scope| {
-                let one = &one;
-                let workers: Vec<_> = jobs.iter().map(|job| scope.spawn(move || one(job))).collect();
-                workers.into_iter().map(|worker| worker.join().expect("a worker trains")).collect()
-            });
-            for rows in found {
-                std::io::Write::write_all(&mut file, rows.as_bytes())?;
+        for (run, direction) in &jobs {
+            let first: Vec<f32> = start.params.iter().zip(direction).map(|(own, way)| own + step * way).collect();
+            let ends = on_card(&mut engine, &first, &batches, &[updates, 3000])?;
+            let row = |(update, params): (usize, &Vec<f32>)| waves::rows(run, update, params, shape).join("\n") + "\n";
+            let rows: String = [updates, 3000].into_iter().zip(&ends).map(row).collect();
+            std::io::Write::write_all(&mut file, rows.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+/// `sensitivity pushes SEEDS FILE-WITH-{S}...`: how far the networks of these checkpoints have gone from their first weights
+/// along the first stride of the push, in first deviations (`τ`), for `Up`, `Down` and the rows, and the cosine
+/// between the way they went and the push.
+pub fn pushes(starts: &str, files: &[&str]) -> Result<()> {
+    let (shape, starts) = (shape(), seeds(starts)?);
+    println!("file,way in Up,cosine,way in Down,cosine,way in the rows,cosine");
+    for file in files {
+        let mut columns = [const { Vec::new() }; 6];
+        for &seed in &starts {
+            let first = Weights::new(&data::initial(seed, shape.width, shape.depth, shape.hidden), shape);
+            let last = State::load(Path::new(&file.replace("{S}", &seed.to_string())))?;
+            let last = Weights::new(&last.params, shape);
+            let push = pushed(&first, STRIDE);
+            let pairs = [
+                (&first.up.values, &last.up.values, &push.up.values),
+                (&first.down.values, &last.down.values, &push.down.values),
+                (&first.rows, &last.rows, &push.rows),
+            ];
+            for (place, (first, last, push)) in pairs.into_iter().enumerate() {
+                let way: Vec<f64> = last.iter().zip(first).map(|(last, first)| last - first).collect();
+                let along: Vec<f64> = push.iter().zip(first).map(|(push, first)| push - first).collect();
+                let dot = |left: &[f64], right: &[f64]| left.iter().zip(right).map(|(l, r)| l * r).sum::<f64>();
+                let square = dot(&along, &along);
+                columns[2 * place].push(STRIDE * dot(&way, &along) / square);
+                columns[2 * place + 1].push(dot(&way, &along) / (square * dot(&way, &way)).sqrt());
             }
         }
+        let name = file.rsplit('/').next().unwrap_or(file);
+        println!("{name},{}", columns.each_ref().map(|column| mean_error(column)).join(","));
     }
     Ok(())
 }
