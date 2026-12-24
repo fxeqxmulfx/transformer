@@ -17,8 +17,8 @@ probability below `chance`, then for almost all of these every small weight deca
 stage will do (`ae_next_stage`), so one weight decay and one length do for so many of them that the
 probability of the others is still below `chance`.
 
-Everything but one matrix `Down` is frozen here. `JointBlocksNear.lean` goes from this training to
-trainings that freeze nothing.
+Everything but one matrix `Down` is frozen here. `MainOneDraw.lean` draws the conclusion for this
+training. `JointBlocksNear.lean` goes from it to trainings in which the other weights are slow.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
 of `CapriMilli.V3`; the training is chosen here. The numbers exist and are not computed.

@@ -33,7 +33,9 @@ public import Transformer.CapriMilli.Wide.GrowthTable
 public import Transformer.CapriMilli.Wide.GrowthTilt
 public import Transformer.CapriMilli.Wide.GrowthWidth
 public import Transformer.CapriMilli.Wide.GrowthWidthBlocks
+public import Transformer.CapriMilli.Wide.Joint
 public import Transformer.CapriMilli.Wide.Main
+public import Transformer.CapriMilli.Wide.MainOneDraw
 public import Transformer.CapriMilli.Wide.Stage
 public import Transformer.CapriMilli.Wide.StageBall
 public import Transformer.CapriMilli.Wide.StageBest
@@ -64,11 +66,12 @@ Target T9: an end-to-end theorem about learning for the architecture of Capri-Mi
 feed-forward unit for each of the `903264` questions, more than `97` channels and enough blocks.
 From a random start and trained block by block on the full table, it answers every question, with
 probability as close to `1` as one likes if there are enough blocks for that probability
-(`training_answers_every_question` in `Main`). The probability is that of the
-table, the attention and all `Up`; the starts of the matrices `Down` are treated stage by stage,
-almost every one at each. With `128`
-channels and `27` blocks the probability is at least `899 / 900`
-(`twenty_seven_blocks_training_answers`).
+(`training_answers_every_question` in `Main`). The probability is that of the table, the attention
+and all `Up`; the starts of the matrices `Down` are treated stage by stage, almost every one at
+each. With `128` channels and `27` blocks the probability is at least `899 / 900`
+(`twenty_seven_blocks_training_answers`). `one_draw_training_answers` in `MainOneDraw` has one
+probability for everything that is drawn, the starts of all `Down` with it, and a weight decay and
+a number of steps for each stage that are chosen before the draw.
 
 The training is chosen by hand: `Out` is zero after the first block, `Down` is zero until the stage
 of its block, a stage is full-batch gradient descent with a small weight decay on `Down` of one
@@ -111,5 +114,13 @@ with nearly its best write (`target_stage`, `stage_nearly_best`).
 * `Training`: the training block by block as a recursion over the blocks (`StagesAnswer`).
 * `TrainingStage`: one stage in the network. `TrainingAnswers`: all stages, by induction.
 * `TrainingLaw`, `TrainingStart`, `TrainingWidths`: the law of the start and the number of blocks.
-* `Main`: the two theorems.
+* `Main`: the theorem and its case with numbers, stage by stage. `MainOneDraw`: the same for one
+  draw of all numbers.
+
+**All weights together.** `Joint` imports the part in which every weight may move and says what it
+proves and what stays open. In short: the frozen weights may move slowly instead; one rate for all
+weights from the first step on is enough only for a start and a width that are far from the
+program's; at every width such a training ends without any right answer with positive probability;
+and that it succeeds from the program's start with probability near `1`, at any width, is not
+proved.
 -/

@@ -44,6 +44,16 @@ any late enough step, and then this `Down` is frozen (`StagesAnswer`).
   minibatches of a part of the questions and trains all numbers at once.
 * The bounds of the rate and of the weight decay and the step from which a stage may stop exist and
   are not computed.
+
+**All weights together** (`Joint.lean`). What is proved: the other weights need not be frozen, they
+may move slowly in every stage, by an uncomputed factor (`all_weights_training_answers`); one common
+rate for all weights from the first step on, which falls with time, is enough for one block, a very
+small start and more than `10¹⁶` channels (`falling_rate_training_answers`); and at every width
+training of all weights at one rate ends without any right answer with positive probability, for
+gradient descent and for AdamW on the full table (`joint_training_fails_with_positive_probability`,
+`program_fails_with_positive_probability`), so no width makes it succeed for almost every start.
+What is open: whether training of all weights at one rate from the program's start succeeds with
+probability near `1` at any width, and anything of this kind for AdamW or for minibatches.
 -/
 
 @[expose] public section
@@ -79,7 +89,9 @@ class the strictly largest logit (`LargestLogit`) at all `903264` questions.
 The table, the attention of the first block and all `Up` keep their random start. The bound of the
 weight decay of a stage may depend on everything drawn and trained before it, and the late enough
 step also on the start of this `Down`. The quantifiers are nested stage by stage; nothing is said
-about the product law of the starts of all stages.
+here about the product law of the starts of all stages. `one_draw_training_answers`
+(`MainOneDraw.lean`) has one probability for everything that is drawn, with the weight decays and
+the numbers of steps chosen before the draw.
 
 Every question is trained on, and each may get a unit of its own, so this is learning of the full
 table and says nothing about unseen questions. The width is far from the recorded `128` units, and

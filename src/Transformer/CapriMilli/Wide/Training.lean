@@ -28,7 +28,8 @@ a recursion over the blocks, and the order of its quantifiers is the order of th
 4. then any late enough step is chosen for the stop, and the next stage begins.
 
 The statement is nested. It is not a statement about the product law of the starts of all stages,
-because nothing here says that the choices of 2 and 4 can be made measurably. It is not empty: from
+because nothing here says that the choices of 2 and 4 can be made measurably; `MainOneDraw.lean`
+makes them before the draw and has one probability for all starts. It is not empty: from
 laws that are not zero it gives a network that differs from the first one only in the matrices
 `Down` and answers every question right (`StagesAnswer.exists_weights`).
 
