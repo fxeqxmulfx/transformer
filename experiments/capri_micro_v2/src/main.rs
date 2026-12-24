@@ -113,7 +113,11 @@ impl std::str::FromStr for Seeds {
 impl std::fmt::Display for Seeds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self { weights, split, batches } = self;
-        if weights == split && split == batches { write!(f, "{weights}") } else { write!(f, "{weights}-{split}-{batches}") }
+        if weights == split && split == batches {
+            write!(f, "{weights}")
+        } else {
+            write!(f, "{weights}-{split}-{batches}")
+        }
     }
 }
 
@@ -992,9 +996,7 @@ fn main() -> Result<()> {
     let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
     let when = match (take_count(&mut args, "--save")?, take_text(&mut args, "--save-at")?) {
         (Some(count), None) => Some(When::Every(count)),
-        (None, Some(list)) => {
-            Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?))
-        }
+        (None, Some(list)) => Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)),
         (None, None) => None,
         _ => return Err("--save and --save-at exclude each other".into()),
     };
@@ -1104,7 +1106,12 @@ mod tests {
     #[ignore = "requires NVIDIA CUDA"]
     fn gpu_matches_the_binary64_reference() -> Result<()> {
         let masks = |shape: Shape| {
-            [shape, Shape { input_norm: true, ..shape }, Shape { bound: Some(6.0), ..shape }, Shape { bound: Some(0.5), ..shape }]
+            [
+                shape,
+                Shape { input_norm: true, ..shape },
+                Shape { bound: Some(6.0), ..shape },
+                Shape { bound: Some(0.5), ..shape },
+            ]
         };
         for shape in [Shape::new(16, 4, 16), Shape::new(24, 2, 32)].into_iter().flat_map(masks) {
             let weights = data::initial(11, shape.width, shape.depth, shape.hidden);

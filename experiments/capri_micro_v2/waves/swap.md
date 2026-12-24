@@ -80,3 +80,26 @@ starts and two batch orders, the 0.25 from one batch order. The square is a lowe
     B causes train swap runs/race/swap/runs          # 96 networks, 11 minutes beside other work
     B causes read runs/race/swap/all.csv runs/race/swap/runs
     B causes swap runs/race/swap/all.csv
+
+## After the review: the second design, and what I expect of it
+
+A reviewer found that the 48 row powers are nearly all that a table hands on (on halves, 28 networks: powers alone 0.24 ± 0.04, the whole table
+0.29 ± 0.04, the directions alone 0.03 ± 0.03), and that "0.6 in the fit" sets 8 starts against 24. Both can be settled on the whole table, where the start decides most.
+
+Take the first weights apart into three independent parts: the *powers* p of the waves in the table, their *directions* d, and the *matrices* M.
+What two networks have in common that share a set of parts is the part of the choice that this set decides (its closed variance), so the seven sets give a full account that adds up
+to the start: p, d, M, p×d, p×M, d×M, p×d×M. `swap-powers` trains what is missing, all on the whole table in the second batch order (202), 24 starts:
+`all-order` the plain start (16 new, 8 from `causes`); `all-powers` the powers of S, the directions of S + 100, the matrices of the next start; `all-fit` the
+directions and the matrices of S, the powers of S + 100. 64 networks. Every comparison below shares no batch order.
+
+Measures: winners; winners without 48 (48 wins in half of all networks whatever the start); the units' strength at 1 to 47 without a threshold. Written before training,
+"without 48":
+
+1. The start alone over 24 starts: 0.80 ± 0.05 (0.85 on the first 8, which I expect to be lucky); strengths 0.90.
+2. The powers alone: 0.21, between 0.13 and 0.29, and within two standard errors of the table alone (0.23). Below 0.10 the reviewer's result does not carry over.
+3. The directions alone, and the matrices alone: 0 ± 0.06.
+4. Directions and matrices together, with foreign powers: 0.45 to 0.65, that is the start less the powers. Above 0.65 the powers would hardly matter where they
+   were changed; below 0.35 the choice would need all three at once.
+5. Powers and matrices without the directions: no more than the powers alone, within 0.08.
+6. So one interaction holds the rest: d×M is 0.45 to 0.65 and the three others are each below 0.12 in size.
+7. A rule from a wave's power to its winning, fitted on 148 other networks, leaves less than 0.08 of what the table hands on over 52 tables.

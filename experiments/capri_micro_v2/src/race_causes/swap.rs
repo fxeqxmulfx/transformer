@@ -1,13 +1,26 @@
-//! S16 of `task.md`: how much of the choice of the winners a number table carries into another network
-//! (`waves/swap.md`). `causes train swap OUT` trains the networks, `causes swap FILE.csv` compares them.
+//! S16 of `task.md`: how much of the choice of the winners a number table carries into another network, and
+//! what of the table carries it (`waves/swap.md`). `causes train swap OUT` and `causes train swap-powers OUT`
+//! train the networks, `causes swap FOLDER` compares them.
 
 use super::*;
+use crate::explain::Spectrum;
+use crate::model;
 
 /// The starts of the design, in a ring: each table also meets the matrices of the start after it.
 const RING: std::ops::RangeInclusive<u32> = 1001..=1024;
+/// A start and the one so many places on give each other's waves their powers.
+const STRANGER: u32 = 100;
+/// The starts on which the rule from a wave's power to its winning is fitted; none of them is in a comparison.
+const FITTED: std::ops::RangeInclusive<u32> = 1053..=1200;
+/// The starts of the comparisons.
+const COMPARED: std::ops::RangeInclusive<u32> = 1001..=1052;
 
 fn after(start: u32) -> u32 {
     if start == *RING.end() { *RING.start() } else { start + 1 }
+}
+
+fn matrices(job: &mut Job, start: u32) {
+    (job.parts[1], job.parts[2]) = (start, start);
 }
 
 /// Every start whole, and every table with the matrices of the next start; on a half and on the whole table.
@@ -18,7 +31,7 @@ pub fn jobs() -> Vec<Job> {
             for mixed in [false, true] {
                 let label = format!("{cells}-{}", if mixed { "mixed" } else { "plain" });
                 let mut job = Job::plain(&label, start, *HALVES.start(), ORDERS[0]);
-                (job.parts[1], job.parts[2]) = if mixed { (after(start), after(start)) } else { (start, start) };
+                matrices(&mut job, if mixed { after(start) } else { start });
                 job.sample = sample;
                 jobs.push(job);
             }
@@ -27,23 +40,67 @@ pub fn jobs() -> Vec<Job> {
     jobs
 }
 
-/// The power of each frequency in the random table of a start, 48 counted twice, since it has one pattern
-/// where the others have two.
-fn lengths(start: u32) -> Vec<f64> {
-    let shape = Shape { bound: Some(BOUND), ..Shape::new(128, 1, 128) };
-    let mut lengths: Vec<f64> = waves::strengths(&data::initial(start, 128, 1, 128), shape)
-        .iter()
-        .map(|strength| strength.table)
-        .collect();
-    lengths[FREQUENCIES - 1] *= 2.0;
-    lengths
+/// The whole table in a second batch order. `all-order`: the starts that `causes` did not train so.
+/// `all-powers`: of a table only the powers of its waves, on the directions of a stranger, with the matrices of
+/// the next start. `all-fit`: the directions of a start's waves with its own matrices, the powers a stranger's.
+pub fn power_jobs() -> Vec<Job> {
+    let job = |label: &str, start: u32| {
+        let mut job = Job::plain(label, start, *HALVES.start(), ORDERS[1]);
+        job.sample = Sample::Table;
+        job
+    };
+    let orders = (*STARTS.end() + 1..=*RING.end()).map(|start| job("all-order", start));
+    let powers = RING.map(|start| {
+        let mut job = job("all-powers", start + STRANGER);
+        matrices(&mut job, after(start));
+        job.powers = Some(start);
+        job
+    });
+    let fit = RING.map(|start| Job { powers: Some(start + STRANGER), ..job("all-fit", start) });
+    orders.chain(powers).chain(fit).collect()
 }
 
-/// The correlation with the winners of as many frequencies of the greatest length as there are winners.
+fn rows(params: &[f32], normalized: bool) -> Vec<Vec<f64>> {
+    let row = |number: usize| -> Vec<f64> {
+        let row: Vec<f64> = params[number * 128..][..128].iter().copied().map(f64::from).collect();
+        if normalized { model::rms_norm(&row) } else { row }
+    };
+    (0..P).map(row).collect()
+}
+
+/// The share of the constant and of each frequency in the power of the normalized rows.
+pub fn row_powers(params: &[f32]) -> Vec<f64> {
+    Spectrum::of(&rows(params, true)).shares()
+}
+
+/// The weights with the powers of the waves of the number table changed to `target`, their directions kept.
+/// The rows are normalized after a wave is scaled, which moves the powers again, so the gains are found by
+/// repetition.
+pub fn with_powers(mut params: Vec<f32>, target: &[f64]) -> Vec<f32> {
+    let spectrum = Spectrum::of(&rows(&params, false));
+    let mut gains = vec![1.0; target.len()];
+    for _ in 0..12 {
+        let table = spectrum.table(|frequency| (gains[frequency], 0));
+        params.iter_mut().zip(table.iter().flatten()).for_each(|(weight, &value)| *weight = value as f32);
+        for ((gain, target), power) in gains.iter_mut().zip(target).zip(row_powers(&params)) {
+            *gain *= (target / power).sqrt();
+        }
+    }
+    params
+}
+
+/// The power of each frequency in the random table of a start.
+fn lengths(start: u32) -> Vec<f64> {
+    row_powers(&data::initial(start, 128, 1, 128))[1..].to_vec()
+}
+
+/// The correlation with the winners of as many frequencies of the greatest power as there are winners, 48
+/// counted twice, since it has one pattern where the others have two.
 fn foretold(lengths: &[f64], outcome: &Outcome) -> f64 {
     let winners = outcome.wins.iter().filter(|&&win| win > 0.0).count();
+    let length = |place: usize| lengths[place] * if place + 1 == FREQUENCIES { 2.0 } else { 1.0 };
     let mut order: Vec<usize> = (0..lengths.len()).collect();
-    order.sort_by(|&first, &second| lengths[second].total_cmp(&lengths[first]));
+    order.sort_by(|&first, &second| length(second).total_cmp(&length(first)));
     let mut picks = vec![0.0; lengths.len()];
     order[..winners].iter().for_each(|&place| picks[place] = 1.0);
     correlation(&picks, &outcome.wins)
@@ -56,44 +113,287 @@ fn estimate(values: &[f64]) -> (f64, f64) {
     (center, (variance / count).sqrt())
 }
 
-/// `causes swap FILE.csv`: the tables of `waves/swap.md`.
-pub fn compare(file: &Path) -> Result<()> {
-    let all = outcomes(&std::fs::read_to_string(file)?)?;
-    let lengths: BTreeMap<u32, Vec<f64>> = RING.map(|start| (start, lengths(start))).collect();
-    println!("cells,compared,networks,value,standard error,least,most,other starts,chance");
-    for cells in ["half", "all"] {
-        // Sorted by the seed of the table.
-        let runs = |kind: &str| -> Result<Vec<&Outcome>> {
-            let runs = all.get(&(format!("{cells}-{kind}"), 3)).ok_or("a label is missing")?;
-            if runs.keys().map(|causes| causes[0]).ne(RING) {
-                return Err("the ring of starts is not complete".into());
+fn shown(values: &[f64]) -> String {
+    let (value, error) = estimate(values);
+    format!("{value:.3} ± {error:.3}")
+}
+
+/// Values of mean 0 and mean square 1.
+fn standard(values: &[f64]) -> Vec<f64> {
+    let center = mean(values);
+    let spread = mean(&values.iter().map(|value| (value - center).powi(2)).collect::<Vec<f64>>()).sqrt();
+    values.iter().map(|value| (value - center) / spread).collect()
+}
+
+/// What of an outcome is compared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Measure {
+    /// The winners.
+    Winners,
+    /// The winners among 1 to 47: 48 wins in half of all networks, whatever their start.
+    WithoutTaste,
+    /// The strength of the units at 1 to 47, without a threshold.
+    Strengths,
+}
+
+const MEASURES: [Measure; 3] = [Measure::Winners, Measure::WithoutTaste, Measure::Strengths];
+
+impl Measure {
+    fn of(self, outcome: &Outcome) -> &[f64] {
+        match self {
+            Self::Winners => &outcome.wins,
+            Self::WithoutTaste => &outcome.wins[..FREQUENCIES - 1],
+            Self::Strengths => &outcome.sizes[..FREQUENCIES - 1],
+        }
+    }
+
+    fn overlap(self, first: &Outcome, second: &Outcome) -> f64 {
+        correlation(self.of(first), self.of(second))
+    }
+}
+
+/// Outcomes by the start that names them.
+type Set = BTreeMap<u32, Outcome>;
+
+/// The overlap of `first[s]` with `second[partner(s)]` by `s`, and the mean over all other pairs.
+fn pairs(first: &Set, second: &Set, partner: fn(u32) -> u32, measure: Measure) -> (BTreeMap<u32, f64>, f64) {
+    let (mut own, mut others) = (BTreeMap::new(), Vec::new());
+    for (&start, run) in first {
+        for (&other, against) in second {
+            let value = measure.overlap(run, against);
+            if other == partner(start) {
+                own.insert(start, value);
+            } else {
+                others.push(value);
             }
-            Ok(runs.values().collect())
+        }
+    }
+    (own, mean(&others))
+}
+
+/// How an outcome depends on the power of a wave: its mean in each bin of half a standard deviation of the
+/// power within a network, from -2 to 3.
+struct Rule([f64; 12]);
+
+impl Rule {
+    fn bin(deviation: f64) -> usize {
+        ((deviation + 2.0) * 2.0 + 1.0).clamp(0.0, 11.0) as usize
+    }
+
+    fn fit(lengths: &BTreeMap<u32, Vec<f64>>, census: &Set, measure: Measure) -> Self {
+        let mut bins = [(0.0, 0.0); 12];
+        for start in FITTED {
+            let deviations = standard(&lengths[&start][..FREQUENCIES - 1]);
+            for (deviation, value) in deviations.iter().zip(standard(measure.of(&census[&start]))) {
+                let bin = &mut bins[Self::bin(*deviation)];
+                *bin = (bin.0 + value, bin.1 + 1.0);
+            }
+        }
+        Self(bins.map(|(sum, count): (f64, f64)| sum / count.max(1.0)))
+    }
+
+    /// The outcome of 1 to 47 foretold from the powers in the first table.
+    fn guess(&self, lengths: &[f64]) -> Vec<f64> {
+        let guess: Vec<f64> =
+            standard(&lengths[..FREQUENCIES - 1]).iter().map(|&deviation| self.0[Self::bin(deviation)]).collect();
+        let center = mean(&guess);
+        guess.iter().map(|value| value - center).collect()
+    }
+}
+
+/// The mean product of two series.
+fn product(first: &[f64], second: &[f64]) -> f64 {
+    first.iter().zip(second).map(|(first, second)| first * second).sum::<f64>() / first.len() as f64
+}
+
+/// The part of the variance of an outcome that the guess takes away; the guess was fitted on other networks.
+fn explained(guess: &[f64], outcome: &[f64]) -> f64 {
+    2.0 * product(guess, &standard(outcome)) - product(guess, guess)
+}
+
+/// What two outcomes have in common beside the guess.
+fn remainder(guess: &[f64], first: &[f64], second: &[f64]) -> f64 {
+    let less = |values: &[f64]| -> Vec<f64> {
+        standard(values).iter().zip(guess).map(|(value, guess)| value - guess).collect()
+    };
+    product(&less(first), &less(second))
+}
+
+/// The outcomes of `waves` for networks of `train`, by the seed of their start.
+fn by_seed(file: &Path) -> Result<Set> {
+    let mut set = Set::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        let seed = fields[0].split('-').find_map(|part| part.strip_prefix('s')).ok_or("a run names its seed")?;
+        set.entry(seed.parse()?).or_insert_with(Outcome::empty).read(&fields)?;
+    }
+    Ok(set)
+}
+
+/// `causes swap FOLDER`: the tables of `waves/swap.md`, from `all.csv` and `powers.csv` (`causes read`),
+/// `whole-table-order.csv` (the rows of that label in the track `causes`), and from `waves` for the networks of
+/// `runs/race/seeds` (`census.csv`) and of the review (`review-table.csv`, `review-power.csv`).
+pub fn compare(folder: &Path) -> Result<()> {
+    let mut all = BTreeMap::new();
+    for file in ["all.csv", "powers.csv", "whole-table-order.csv"] {
+        all.extend(outcomes(&std::fs::read_to_string(folder.join(file))?)?);
+    }
+    // By the seed of the table, `less` a constant; of each run its last checkpoint.
+    let runs = |label: &str, less: u32| -> Set {
+        let last = all.iter().filter(|((name, _), _)| name == label).next_back();
+        last.into_iter().flat_map(|(_, runs)| runs).map(|(causes, run)| (causes[0] - less, run.clone())).collect()
+    };
+    let (half, half_mixed) = (runs("half-plain", 0), runs("half-mixed", 0));
+    let (plain, mixed) = (runs("all-plain", 0), runs("all-mixed", 0));
+    let (powers, fit) = (runs("all-powers", STRANGER), runs("all-fit", 0));
+    let mut order = runs("whole-table-order", 0);
+    order.extend(runs("all-order", 0));
+    for (name, set) in [
+        ("half", &half),
+        ("half mixed", &half_mixed),
+        ("all", &plain),
+        ("all mixed", &mixed),
+        ("order", &order),
+        ("powers", &powers),
+        ("fit", &fit),
+    ] {
+        if !set.keys().copied().eq(RING) {
+            return Err(format!("the ring of starts is not complete: {name}").into());
+        }
+        let winners: Vec<f64> = set.values().map(|run| run.wins.iter().sum()).collect();
+        println!("{name}: {} winners a network", shown(&winners));
+    }
+    let census = by_seed(&folder.join("census.csv"))?;
+    let (table, transplanted) =
+        (by_seed(&folder.join("review-table.csv"))?, by_seed(&folder.join("review-power.csv"))?);
+    let lengths: BTreeMap<u32, Vec<f64>> = census.keys().map(|&start| (start, lengths(start))).collect();
+
+    let whole = |start: u32| start;
+    let next = |start: u32| start + 1;
+    let far = |start: u32| start + STRANGER;
+    let joined = |first: &Set, second: &Set| -> Set { first.clone().into_iter().chain(second.clone()).collect() };
+    let last_out = |set: &Set| -> Set { set.clone().into_iter().filter(|(start, _)| start != RING.end()).collect() };
+    let rows: [(&str, &Set, &Set, fn(u32) -> u32); 16] = [
+        ("half: the start", &half, &census, whole),
+        ("half: the table, batches and half too", &half_mixed, &half, whole),
+        ("half: the table, 52 tables", &joined(&half_mixed, &table), &census, whole),
+        ("half: the matrices, 51 starts", &joined(&last_out(&half_mixed), &table), &census, next),
+        ("half: the powers, 28 tables of the review", &transplanted, &census, whole),
+        ("half: the whole table, the same 28", &table, &census, whole),
+        ("half: the directions, the same 28", &transplanted, &census, far),
+        ("whole: the start", &plain, &order, whole),
+        ("whole: the table", &mixed, &order, whole),
+        ("whole: the table, batches too", &mixed, &plain, whole),
+        ("whole: the matrices", &mixed, &order, after),
+        ("whole: the powers", &powers, &plain, whole),
+        ("whole: the directions", &fit, &mixed, whole),
+        ("whole: powers and matrices", &powers, &mixed, whole),
+        ("whole: directions and matrices", &fit, &plain, whole),
+        ("whole, half: the powers of the stranger", &fit, &census, far),
+    ];
+    println!("\nshared | pairs | winners (others) | winners without 48 (others) | strengths without 48 (others)");
+    for (name, first, second, partner) in rows {
+        let cells = MEASURES.map(|measure| {
+            let (own, others) = pairs(first, second, partner, measure);
+            (own.len(), format!("{} ({others:.3})", shown(&own.into_values().collect::<Vec<f64>>())))
+        });
+        println!("{name} | {} | {} | {} | {}", cells[0].0, cells[0].1, cells[1].1, cells[2].1);
+    }
+
+    println!("\nthe parts of the start on the whole table, each start's own differences");
+    for measure in MEASURES {
+        let list = |first: &Set, second: &Set, partner: fn(u32) -> u32| -> Vec<f64> {
+            pairs(first, second, partner, measure).0.into_values().collect()
         };
-        let (plain, mixed) = (runs("plain")?, runs("mixed")?);
-        let mut next = plain.clone();
-        next.rotate_left(1);
-        for (name, side) in [("the table alone", &plain), ("the matrices alone", &next)] {
-            let own: Vec<f64> = mixed.iter().zip(side).map(|(run, other)| overlap(run, other)).collect();
-            let [value, low, high, others, chance] = matched(&mixed, side, overlap);
-            let error = estimate(&own).1;
-            println!("{cells},{name},{},{value:.3},{error:.3},{low:.3},{high:.3},{others:.3},{chance:.4}", own.len());
-        }
-        for (name, side, shift) in [
-            ("lengths, plain", &plain, 0),
-            ("lengths, mixed, its table's", &mixed, 0),
-            ("lengths, mixed, its matrices' start's", &mixed, 1),
-        ] {
-            let values: Vec<f64> = RING
-                .zip(side)
-                .map(|(start, run)| foretold(&lengths[&if shift == 1 { after(start) } else { start }], run))
+        let [start, table, power, direction, matrix, power_matrix, direction_matrix] = [
+            list(&plain, &order, whole),
+            list(&mixed, &order, whole),
+            list(&powers, &plain, whole),
+            list(&fit, &mixed, whole),
+            list(&mixed, &order, after),
+            list(&powers, &mixed, whole),
+            list(&fit, &plain, whole),
+        ];
+        let part = |value: &dyn Fn(usize) -> f64| shown(&(0..start.len()).map(value).collect::<Vec<f64>>());
+        println!("{measure:?}");
+        println!("  powers alone {}", shown(&power));
+        println!("  directions alone {}", shown(&direction));
+        println!("  matrices alone {}", shown(&matrix));
+        println!("  powers with directions {}", part(&|i| table[i] - power[i] - direction[i]));
+        println!("  powers with matrices {}", part(&|i| power_matrix[i] - power[i] - matrix[i]));
+        println!("  directions with matrices {}", part(&|i| direction_matrix[i] - direction[i] - matrix[i]));
+        let three = |i: usize| {
+            start[i] - table[i] - power_matrix[i] - direction_matrix[i] + power[i] + direction[i] + matrix[i]
+        };
+        println!("  all three {}", part(&three));
+        println!("  the start {}", shown(&start));
+        println!("  start less table {}", part(&|i| start[i] - table[i]));
+        println!("  table less powers {}", part(&|i| table[i] - power[i]));
+    }
+
+    println!("\nthe rule from the powers to the outcome, fitted on {} networks", FITTED.count());
+    for measure in [Measure::WithoutTaste, Measure::Strengths] {
+        let rule = Rule::fit(&lengths, &census, measure);
+        println!("{measure:?}: mean outcome by bins {:.2?}", rule.0);
+        let sets: [(&str, &Set, u32); 7] = [
+            ("census 1001 to 1052", &COMPARED.map(|start| (start, census[&start].clone())).collect(), 0),
+            ("whole table, plain", &plain, 0),
+            ("whole table, mixed", &mixed, 0),
+            ("whole table, the powers' network", &powers, 0),
+            ("whole table, the fit's network, by the stranger's powers", &fit, STRANGER),
+            ("whole table, the fit's network, by its directions' first powers", &fit, 0),
+            ("half, the review's transplants", &transplanted, 0),
+        ];
+        for (name, set, shift) in sets {
+            let values: Vec<f64> = set
+                .iter()
+                .map(|(start, run)| explained(&rule.guess(&lengths[&(start + shift)]), measure.of(run)))
                 .collect();
-            let ((value, error), (low, high)) = (estimate(&values), range(&values));
-            let squared = value * value;
-            println!("{cells},{name},{},{value:.3},{error:.3},{low:.3},{high:.3},squared {squared:.3},", values.len());
+            println!("  explained in {name}: {} of {} networks", shown(&values), values.len());
         }
-        let winners = |runs: &[&Outcome]| mean(&runs.iter().map(|run| run.wins.iter().sum()).collect::<Vec<f64>>());
-        println!("{cells},winners a network,,{:.2} plain,{:.2} mixed,,,,", winners(&plain), winners(&mixed));
+        let shares: [(&str, &Set, &Set); 5] = [
+            ("the table, half, 52 tables", &joined(&half_mixed, &table), &census),
+            ("the table, whole table", &mixed, &order),
+            (
+                "the table, both",
+                &joined(&mixed, &table),
+                &joined(
+                    &order,
+                    &census
+                        .iter()
+                        .filter(|(start, _)| !RING.contains(start))
+                        .map(|(start, run)| (*start, run.clone()))
+                        .collect(),
+                ),
+            ),
+            ("the start, half", &half, &census),
+            ("the start, whole table", &plain, &order),
+        ];
+        for (name, first, second) in shares {
+            let values: Vec<f64> = first
+                .iter()
+                .map(|(start, run)| {
+                    remainder(&rule.guess(&lengths[start]), measure.of(run), measure.of(&second[start]))
+                })
+                .collect();
+            println!("  left beside the rule in {name}: {} of {}", shown(&values), values.len());
+        }
+    }
+
+    println!("\nas many waves of the greatest power as there are winners");
+    let pick = |set: &Set| -> Vec<f64> { set.iter().map(|(start, run)| foretold(&lengths[start], run)).collect() };
+    println!("  census: {} of {}", shown(&pick(&census)), census.len());
+    for (name, first, second) in [("half", &half, &half_mixed), ("whole table", &plain, &mixed)] {
+        let (plain, mixed) = (pick(first), pick(second));
+        let both: Vec<f64> = plain.iter().zip(&mixed).map(|(first, second)| (first + second) / 2.0).collect();
+        let difference: Vec<f64> = plain.iter().zip(&mixed).map(|(first, second)| first - second).collect();
+        println!(
+            "  {name}: plain {}, mixed {}, both {}, plain less mixed {}",
+            shown(&plain),
+            shown(&mixed),
+            shown(&both),
+            shown(&difference)
+        );
     }
     Ok(())
 }
@@ -114,13 +414,68 @@ mod tests {
         }
     }
 
+    #[test]
+    fn powers_and_directions_come_from_two_starts() {
+        let jobs = power_jobs();
+        let folders: BTreeSet<PathBuf> = jobs.iter().map(|job| job.folder(Path::new("out"))).collect();
+        assert_eq!((jobs.len(), folders.len()), (64, 64));
+        for job in jobs {
+            let [table, up, down] = job.parts;
+            assert_eq!(up, down);
+            match job.label.as_str() {
+                "all-order" => assert!(job.powers.is_none() && table == up && !STARTS.contains(&table)),
+                "all-powers" => assert!(job.powers == Some(table - STRANGER) && up == after(table - STRANGER)),
+                _ => assert!(job.powers == Some(table + STRANGER) && table == up),
+            }
+        }
+    }
+
+    /// The table gets the powers of another one, every wave keeps its direction, and the matrices and the row
+    /// of 0 stay as they were.
+    #[test]
+    fn powers_move_and_directions_stay() {
+        let (giver, taker) = (data::initial(1001, 128, 1, 128), data::initial(1002, 128, 1, 128));
+        let target = row_powers(&giver);
+        let made = with_powers(taker.clone(), &target);
+        for (power, target) in row_powers(&made).iter().zip(&target) {
+            assert!((power / target - 1.0).abs() < 1e-5, "{power} {target}");
+        }
+        assert_eq!(made[P * 128..], taker[P * 128..]);
+        assert_eq!(made[..128], taker[..128]);
+        let wave = |params: &[f32], frequency: usize| -> Vec<f64> {
+            Spectrum::of(&rows(params, false)).table(|other| (f64::from(u8::from(other == frequency)), 0))[1..].concat()
+        };
+        for frequency in [1, 20, 48] {
+            let (made, taken) = (wave(&made, frequency), wave(&taker, frequency));
+            assert!((correlation(&made, &taken) - 1.0).abs() < 1e-6, "{frequency}");
+        }
+    }
+
+    /// A rule fitted on outcomes that the powers decide foretells them, and leaves nothing in common.
+    #[test]
+    fn the_rule_finds_what_the_powers_decide() {
+        let mut random = Random(5);
+        let (mut lengths, mut census) = (BTreeMap::new(), Set::new());
+        for start in FITTED {
+            let power: Vec<f64> = (0..FREQUENCIES).map(|_| random.unit()).collect();
+            let wins: Vec<f64> = power.iter().map(|&power| f64::from(u8::from(power > 0.8))).collect();
+            census.insert(start, Outcome { shares: wins.clone(), sizes: wins.clone(), wins });
+            lengths.insert(start, power);
+        }
+        let rule = Rule::fit(&lengths, &census, Measure::WithoutTaste);
+        let start = *FITTED.start();
+        let (guess, outcome) = (rule.guess(&lengths[&start]), Measure::WithoutTaste.of(&census[&start]));
+        assert!(explained(&guess, outcome) > 0.8, "{}", explained(&guess, outcome));
+        assert!(remainder(&guess, outcome, outcome) < 0.2);
+    }
+
     /// Lengths that rank the winners first foretell them fully, those that rank them last not at all.
     #[test]
     fn the_longest_waves_are_picked() {
         let wins: Vec<f64> = (0..FREQUENCIES).map(|place| f64::from(u8::from(place < 6))).collect();
-        let outcome = Outcome { shares: wins.clone(), wins };
-        let falling: Vec<f64> = (0..FREQUENCIES).map(|place| -(place as f64)).collect();
-        let rising: Vec<f64> = (0..FREQUENCIES).map(|place| place as f64).collect();
+        let outcome = Outcome { shares: wins.clone(), sizes: wins.clone(), wins };
+        let falling: Vec<f64> = (0..FREQUENCIES).map(|place| 100.0 - place as f64).collect();
+        let rising: Vec<f64> = (0..FREQUENCIES).map(|place| 100.0 + place as f64).collect();
         assert!((foretold(&falling, &outcome) - 1.0).abs() < 1e-12);
         assert!((foretold(&rising, &outcome) + 1.0 / 7.0).abs() < 1e-12);
     }

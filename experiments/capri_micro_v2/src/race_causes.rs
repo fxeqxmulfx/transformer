@@ -58,6 +58,8 @@ struct Job {
     updates: usize,
     /// After how many updates another half takes over, and which.
     switch: Option<(usize, u32)>,
+    /// The start whose table gives the powers of the waves, where it is not the one that gives their directions.
+    powers: Option<u32>,
 }
 
 impl Job {
@@ -72,6 +74,16 @@ impl Job {
             sample: Sample::Half,
             updates: UPDATES,
             switch: None,
+            powers: None,
+        }
+    }
+
+    /// Its first weights.
+    fn initial(&self) -> Vec<f32> {
+        let params = initial(self.parts, shape(self));
+        match self.powers {
+            Some(giver) => swap::with_powers(params, &swap::row_powers(&initial([giver; 3], shape(self)))),
+            None => params,
         }
     }
 
@@ -138,6 +150,7 @@ fn design(name: &str) -> Result<Vec<Job>> {
             }
         }
         "swap" => jobs = swap::jobs(),
+        "swap-powers" => jobs = swap::power_jobs(),
         "switch" => {
             for update in [450, 900, 1500] {
                 for start in STARTS {
@@ -235,14 +248,14 @@ impl Trainer for Host {
 
 /// Train one network, saving it after 15%, 30%, 50% and all of its updates; its scores at the end on the
 /// training half and on the other one, as counts and mean losses.
-fn train(trainer: &mut impl Trainer, shape: Shape, job: &Job, folder: &Path) -> Result<[(usize, f64); 2]> {
+fn train(trainer: &mut impl Trainer, job: &Job, folder: &Path) -> Result<[(usize, f64); 2]> {
     let mut split = Split::new(job.half);
     let mut cells: Vec<Row> = match job.sample {
         Sample::Table => split.train.iter().chain(&split.heldout).copied().collect(),
         Sample::First(count) => split.train.iter().chain(&split.heldout).copied().take(count).collect(),
         _ => split.train.clone(),
     };
-    trainer.begin(initial(job.parts, shape))?;
+    trainer.begin(job.initial())?;
     let mut sampler = Sampler::new(job.order, cells.len());
     std::fs::create_dir_all(folder)?;
     let saved = [3, 6, 10, 20].map(|twentieths| job.updates * twentieths / 20);
@@ -292,7 +305,7 @@ fn shape(job: &Job) -> Shape {
 /// Train a job, and add its scores to `runs`.
 fn finish(trainer: &mut impl Trainer, job: &Job, out: &Path, mut runs: &std::fs::File) -> Result<()> {
     let (folder, clock) = (job.folder(out), std::time::Instant::now());
-    let [(train, train_loss), (heldout, heldout_loss)] = train(trainer, shape(job), job, &folder)?;
+    let [(train, train_loss), (heldout, heldout_loss)] = train(trainer, job, &folder)?;
     let run = folder.file_name().and_then(|name| name.to_str()).unwrap_or("");
     let seconds = clock.elapsed().as_secs_f64();
     let row = format!(
@@ -310,7 +323,7 @@ fn train_design(name: &str, out: &Path, places: (usize, usize)) -> Result<()> {
     let mut engine: Option<(Shape, Engine)> = None;
     for job in missing(name, out, places)? {
         if engine.as_ref().is_none_or(|(built, _)| *built != shape(&job)) {
-            engine = Some((shape(&job), Engine::new(&cuda, shape(&job), &initial(job.parts, shape(&job)))?));
+            engine = Some((shape(&job), Engine::new(&cuda, shape(&job), &job.initial())?));
         }
         finish(&mut engine.as_mut().expect("the engine was built above").1, &job, out, &runs)?;
     }
@@ -324,7 +337,7 @@ fn host_design(name: &str, out: &Path, places: (usize, usize)) -> Result<()> {
     std::thread::scope(|scope| {
         let work = || -> Result<()> {
             while let Some(job) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                finish(&mut Host::new(shape(job), initial(job.parts, shape(job))), job, out, &runs)?;
+                finish(&mut Host::new(shape(job), job.initial()), job, out, &runs)?;
             }
             Ok(())
         };
@@ -377,6 +390,24 @@ struct Outcome {
     wins: Vec<f64>,
     /// The share of each frequency in the power of the rows.
     shares: Vec<f64>,
+    /// The strength of the units at each frequency, the sum of `A B C / 8`.
+    sizes: Vec<f64>,
+}
+
+impl Outcome {
+    fn empty() -> Self {
+        let zeros = vec![0.0; FREQUENCIES];
+        Self { wins: zeros.clone(), shares: zeros.clone(), sizes: zeros }
+    }
+
+    /// Take in one row of `waves`: one frequency.
+    fn read(&mut self, fields: &[&str]) -> Result<()> {
+        let place = fields[2].parse::<usize>()? - 1;
+        self.wins[place] = fields[9].parse()?;
+        self.shares[place] = fields[3].parse()?;
+        self.sizes[place] = fields[5].parse()?;
+        Ok(())
+    }
 }
 
 /// Its causes: the seeds of the table, `Up`, `Down`, the half and the batch order.
@@ -390,14 +421,9 @@ fn outcomes(text: &str) -> Result<BTreeMap<(String, usize), BTreeMap<Causes, Out
         let (label, run) = fields[0].split_once('/').ok_or("a run is LABEL/SEEDS")?;
         let seeds: Vec<u32> = run.split('-').map(str::parse).collect::<std::result::Result<_, _>>()?;
         let causes: Causes = seeds.try_into().map_err(|_| "a run has five seeds")?;
-        let frequency: usize = fields[2].parse()?;
-        let outcome = by_run
-            .entry((label.into(), causes))
-            .or_default()
-            .entry(fields[1].parse()?)
-            .or_insert_with(|| Outcome { wins: vec![0.0; FREQUENCIES], shares: vec![0.0; FREQUENCIES] });
-        outcome.wins[frequency - 1] = fields[9].parse()?;
-        outcome.shares[frequency - 1] = fields[3].parse()?;
+        let outcome =
+            by_run.entry((label.into(), causes)).or_default().entry(fields[1].parse()?).or_insert_with(Outcome::empty);
+        outcome.read(&fields)?;
     }
     let mut all: BTreeMap<(String, usize), BTreeMap<Causes, Outcome>> = BTreeMap::new();
     for ((label, causes), times) in by_run {
@@ -685,7 +711,7 @@ pub fn command(args: &[String]) -> Result<()> {
         ["host", name, out, from, count] => host_design(name, Path::new(out), (from.parse()?, count.parse()?)),
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
-        ["swap", file] => swap::compare(Path::new(file)),
+        ["swap", folder] => swap::compare(Path::new(folder)),
         _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
     }
 }
@@ -731,7 +757,7 @@ mod tests {
                 let level = [cell / 6, cell / 2 % 3, cell % 2][which];
                 let mut wins = vec![0.0; FREQUENCIES];
                 (0..5).for_each(|place| wins[5 * level + place] = 1.0);
-                Outcome { shares: wins.clone(), wins }
+                Outcome { shares: wins.clone(), sizes: wins.clone(), wins }
             })
             .collect();
         Crossed { sizes, cells }
