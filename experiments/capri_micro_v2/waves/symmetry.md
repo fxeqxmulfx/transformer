@@ -199,6 +199,20 @@ The fifth round came out for the phase (results, section 5). Two things are miss
 - `compare` on seeds 1001 to 1018 is made again: the pairs of different seeds for its chance level had some
   originals twice (its largest value was 1.000).
 
+## Seventh round, written after the readings of the sixth, and before the runs of `half`
+
+The control of the sixth round is open in one place: under another half (`power-start`, 12 networks) the strengths agree
+better over the even frequencies than over the odd ones by 0.14, standard error 0.09, though no phase of the start is
+turned. If that is real, the 0.22 of `negative` is not the phase's alone. So: `half`, 40 networks, seeds 1043 to 1082, the
+start of `negative` and of the originals on the half of the seed 7000 higher, the table `a / b` as it is. This is the
+last training of this track.
+
+- Even less odd in `half`: 0 ± 0.08. At 0.12 or more the difference in `negative` is no measure of the phase, and only
+  the reversal of the drive's sign (sixth round) speaks for it.
+- The drive with the strength lost: 0 ± 0.06, over the odd and over the even frequencies.
+- Correlation of the strengths 0.55 to 0.70. On the same 40 seeds the even frequencies of `negative` (0.65) agree as
+  well as those of `half`, within 0.1, and the odd ones (0.43) worse than those of `half` by at least 0.1.
+
 # Results
 
 Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of

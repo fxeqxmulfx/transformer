@@ -51,10 +51,12 @@ pub enum Arm {
     Negative,
     /// The same start and cells in another order of the minibatches.
     Batches,
+    /// The same start on another half of the table, its cells in the same order of the list.
+    Half,
 }
 
 impl Arm {
-    pub const ALL: [Arm; 8] = [
+    pub const ALL: [Arm; 9] = [
         Arm::Original,
         Arm::Power,
         Arm::PowerStart,
@@ -63,6 +65,7 @@ impl Arm {
         Arm::Shift,
         Arm::Negative,
         Arm::Batches,
+        Arm::Half,
     ];
 
     pub fn name(self) -> &'static str {
@@ -75,6 +78,7 @@ impl Arm {
             Arm::Shift => "shift",
             Arm::Negative => "negative",
             Arm::Batches => "batches",
+            Arm::Half => "half",
         }
     }
 
@@ -542,25 +546,29 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             mean_and_error(&differences)
         ));
     }
-    let apart: Vec<[f64; 2]> = pairs
-        .iter()
-        .filter(|pair| pair.arm == Arm::Negative)
-        .map(|pair| [0, 1].map(|rest| pair.agreement(|frequency| frequency % 2 == rest)))
-        .collect();
-    if apart.len() > 1 {
-        let over = |measure: fn(&[f64; 2]) -> f64| apart.iter().map(measure).collect::<Vec<f64>>();
+    // The odd frequencies, whose phases `negative` turns over, beside the even ones, and the same in `half`,
+    // where no phase is turned.
+    let parity = [("even", 0), ("odd", 1)];
+    let by_parity = |pair: &Pair| parity.map(|(_, rest)| pair.agreement(|frequency| frequency % 2 == rest));
+    for arm in [Arm::Negative, Arm::Half] {
+        let own: Vec<&Pair> = pairs.iter().filter(|pair| pair.arm == arm).collect();
+        if own.len() < 2 {
+            continue;
+        }
+        let over = |measure: fn([f64; 2]) -> f64| own.iter().map(|pair| measure(by_parity(pair))).collect::<Vec<_>>();
         lines.push(format!(
-            "negative: correlation of the strengths over the even frequencies {}, over the odd ones {}, difference {}",
-            spread(&over(|pair| pair[0])),
-            spread(&over(|pair| pair[1])),
-            mean_and_error(&over(|pair| pair[0] - pair[1]))
+            "{}: correlation of the strengths over the even frequencies {}, over the odd ones {}, difference {}",
+            arm.name(),
+            spread(&over(|[even, _]| even)),
+            spread(&over(|[_, odd]| odd)),
+            mean_and_error(&over(|[even, odd]| even - odd))
         ));
-        for (name, rest) in [("even", 0), ("odd", 1)] {
-            let own = || pairs.iter().filter(|pair| pair.arm == Arm::Negative);
-            let by_drive: Vec<[f64; 3]> = own().map(|pair| pair.by_drive(|frequency| frequency % 2 == rest)).collect();
+        for (name, rest) in parity {
+            let by_drive: Vec<[f64; 3]> =
+                own.iter().map(|pair| pair.by_drive(|frequency| frequency % 2 == rest)).collect();
             let of = |place: usize| mean_and_error(&by_drive.iter().map(|values| values[place]).collect::<Vec<_>>());
             let counts = [true, false].map(|with| {
-                own().fold((0, 0), |sum, pair| {
+                own.iter().fold((0, 0), |sum, pair| {
                     let there = without_sign(&pair.original)
                         .into_iter()
                         .filter(|&frequency| frequency % 2 == rest && (pair.drive[frequency - 1] > 0.0) == with);
@@ -568,10 +576,27 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
                 })
             });
             lines.push(format!(
-                "negative, {name} frequencies: correlation of the start's drive with the strength in the original {}, in the arm {}, lost {}; winners kept, {} of {} with a positive drive at the start and {} of {} with a negative one",
-                of(0), of(1), of(2), counts[0].0, counts[0].1, counts[1].0, counts[1].1
+                "{}, {name} frequencies: correlation of the start's drive with the strength in the original {}, in the arm {}, lost {}; winners kept, {} of {} with a positive drive at the start and {} of {} with a negative one",
+                arm.name(), of(0), of(1), of(2), counts[0].0, counts[0].1, counts[1].0, counts[1].1
             ));
         }
+    }
+    let beside: Vec<[f64; 2]> = pairs
+        .iter()
+        .filter(|pair| pair.arm == Arm::Half)
+        .filter_map(|pair| {
+            let turned = pairs.iter().find(|other| other.arm == Arm::Negative && other.seed == pair.seed)?;
+            let (half, negative) = (by_parity(pair), by_parity(turned));
+            Some([half[0] - negative[0], half[1] - negative[1]])
+        })
+        .collect();
+    if beside.len() > 1 {
+        lines.push(format!(
+            "correlation of the strengths, half less negative on the same seeds: even frequencies {}, odd ones {}, odd less even {}",
+            mean_and_error(&beside.iter().map(|pair| pair[0]).collect::<Vec<_>>()),
+            mean_and_error(&beside.iter().map(|pair| pair[1]).collect::<Vec<_>>()),
+            mean_and_error(&beside.iter().map(|pair| pair[1] - pair[0]).collect::<Vec<_>>())
+        ));
     }
     let mut strangers = Vec::new();
     for (place, first) in originals.iter().enumerate() {
@@ -1406,7 +1431,7 @@ pub fn orbit_plain(shape: Shape, directory: &Path, seeds: &[(usize, u32)], arms:
 /// The start of an arm, the cells it trains on and those held out.
 fn changed(shape: Shape, place: usize, seed: u32, arm: Arm) -> (Vec<f32>, Vec<Row>, Vec<Row>) {
     let start = data::initial(seed, shape.width, shape.depth, shape.hidden);
-    let split = Split::new(seed);
+    let split = Split::new(if arm == Arm::Half { seed + 7000 } else { seed });
     let map = match arm {
         Arm::Power | Arm::PowerStart => power_map(power_of(place)),
         Arm::Shift | Arm::Negative => shift_map(arm.turn(place)),
