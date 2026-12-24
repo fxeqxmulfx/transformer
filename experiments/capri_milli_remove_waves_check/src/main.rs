@@ -5,9 +5,13 @@
 //! capri-milli-remove-waves-check accuracies OPTIONS WEIGHTS...
 //! capri-milli-remove-waves-check drawn      OPTIONS WEIGHTS
 //! capri-milli-remove-waves-check untouched  OPTIONS WEIGHTS
-//! capri-milli-remove-waves-check change     OPTIONS --place b2|b3|c3|c4 [--only main|doses|random] WEIGHTS
-//! capri-milli-remove-waves-check reads      OPTIONS WEIGHTS
+//! capri-milli-remove-waves-check change     OPTIONS --place b2|b3|c3|c4 [--only main|doses|random]
+//!                                           [--count K --basis characters|waves] [--shift 37] WEIGHTS
+//! capri-milli-remove-waves-check reads      OPTIONS [--shared] WEIGHTS
 //! ```
+//!
+//! `--count` and `--basis` name the chosen components, otherwise the basis that holds 90 % in fewer of them and that
+//! number. `--shared` changes the rows of `b` and `c` in the same characters, chosen by their shares in both together.
 //!
 //! `OPTIONS`: `--program v2|v3`, `--seed S`, `--hide-pairs K`, `--threads N` (3). `WEIGHTS` is a file, or
 //! `initial-S` for the weights that seed `S` of the v3 program draws.
@@ -40,6 +44,13 @@ struct Options {
     place: Place,
     /// Which rows of `change` to print, or all of them.
     only: Option<String>,
+    /// The number and the basis of the chosen components, if they are not to be found.
+    count: Option<usize>,
+    basis: Option<Basis>,
+    /// The shift of the turns in the main rows and the doses.
+    shift: usize,
+    /// Whether `reads` changes both rows in the same components.
+    shared: bool,
     weights: Vec<String>,
 }
 
@@ -56,6 +67,10 @@ fn options(arguments: impl Iterator<Item = String>) -> Options {
         threads: 3,
         place: Place::Summand { blocks: BLOCKS },
         only: None,
+        count: None,
+        basis: None,
+        shift: SHIFT,
+        shared: false,
         weights: Vec::new(),
     };
     let mut arguments = arguments;
@@ -74,6 +89,16 @@ fn options(arguments: impl Iterator<Item = String>) -> Options {
             "--hide-pairs" => options.hide_pairs = number(value()) as usize,
             "--threads" => options.threads = number(value()) as usize,
             "--only" => options.only = Some(value()),
+            "--count" => options.count = Some(number(value()) as usize),
+            "--shift" => options.shift = number(value()) as usize,
+            "--shared" => options.shared = true,
+            "--basis" => {
+                options.basis = Some(match value().as_str() {
+                    "characters" => Basis::Characters,
+                    "waves" => Basis::Waves,
+                    other => fail(&format!("no basis {other}")),
+                })
+            }
             "--place" => {
                 let place = value();
                 let blocks = place.get(1..).and_then(|blocks| blocks.parse().ok()).unwrap_or(0);
@@ -121,6 +146,8 @@ struct Reading {
     /// Of the triples with `x ≠ 0`, the largest share answered with one and the same multiple of `x`, but for `x`
     /// itself, and that multiple.
     ratio: (f64, usize),
+    /// The share of them answered with `c` itself, as if `x` were 0.
+    summand: f64,
     /// The share that lands on the answer the turn asks for; after random phases and rotations, which ask for none,
     /// on one that was named by lot before.
     landed: f64,
@@ -156,6 +183,7 @@ fn read(task: &Task, tallies: &Tallies, sizes: &[f64; 3], turn: Turn) -> Reading
             let (share, logarithm) = largest(UNITS, &ratios);
             (share, task.power[logarithm])
         },
+        summand: mean(&|tally| tally.summands as f64 / tally.nonzero.max(1) as f64),
         landed: match turn {
             Some((Basis::Waves, shift)) => sums(shift),
             Some((Basis::Characters, shift)) => ratios(shift),
@@ -166,11 +194,11 @@ fn read(task: &Task, tallies: &Tallies, sizes: &[f64; 3], turn: Turn) -> Reading
 }
 
 const HEAD_LINE: &str = "change                                    size left   seen  held-out hidden     all      loss      \
-                         lead    margin    same  landed  largest one sum  largest one multiple";
+                         lead    margin    same  landed  largest one sum  largest one multiple   c itself";
 
 fn print_reading(label: &str, left: f64, reading: &Reading) {
     println!(
-        "{label:<40} {:>9} {:>7} {:>8} {:>7} {:>7} {:>9.4} {:>9.3} {:>9.3} {:>7} {:>7}  {:>7} by {:>2}    {:>7} by {:>2}",
+        "{label:<40} {:>9} {:>7} {:>8} {:>7} {:>7} {:>9.4} {:>9.3} {:>9.3} {:>7} {:>7}  {:>7} by {:>2}    {:>7} by {:>2}    {:>7}",
         percent(left),
         percent(reading.right[SEEN]),
         percent(reading.right[HELD]),
@@ -185,6 +213,7 @@ fn print_reading(label: &str, left: f64, reading: &Reading) {
         reading.sum.1,
         percent(reading.ratio.0),
         reading.ratio.1,
+        percent(reading.summand),
     );
 }
 
@@ -221,13 +250,14 @@ fn print_draws(label: &str, lefts: &[f64], readings: &[Reading]) {
         shares(&|reading| reading.right[HIDDEN])
     );
     println!(
-        "    loss {}  lead {}  margin {}  landed {}  largest one sum {}  largest one multiple {}",
+        "    loss {}  lead {}  margin {}  landed {}  largest one sum {}  largest one multiple {}  c itself {}",
         plain(&|reading| reading.loss),
         plain(&|reading| reading.lead),
         plain(&|reading| reading.margin),
         shares(&|reading| reading.landed),
         shares(&|reading| reading.sum.0),
-        shares(&|reading| reading.ratio.0)
+        shares(&|reading| reading.ratio.0),
+        shares(&|reading| reading.summand)
     );
 }
 
@@ -374,8 +404,11 @@ fn change(options: &Options, task: &Task) {
     let wanted = |rows: &str| options.only.as_deref().is_none_or(|only| only == rows);
     let bases = [Basis::Characters, Basis::Waves];
     let counts = bases.map(|basis| needed(&experiment.function.spectrum(task, basis), 0.9));
-    let (best, count) = if counts[0] <= counts[1] { (0, counts[0]) } else { (1, counts[1]) };
-    println!("fewest components for 90 %: {count} {}", bases[best].name());
+    let fewest = usize::from(counts[1] < counts[0]);
+    println!("fewest components for 90 %: {} {}", counts[fewest], bases[fewest].name());
+    let best = options.basis.map_or(fewest, |basis| usize::from(basis == Basis::Waves));
+    let count = options.count.unwrap_or(counts[best]);
+    let moved = options.shift;
 
     let run = |triples: &[u32], label: &str, change: &Change, rescale: bool, again: bool, turn: Turn| {
         let reading = read(task, &experiment.answers(triples, change, rescale, again), &sizes, turn);
@@ -393,7 +426,7 @@ fn change(options: &Options, task: &Task) {
             let whole = vec![1.0; span.len()];
             let name = format!("{count} {}", basis.name());
             let (remove, keep) = (Change::remove(&span, &whole), Change::keep(&span, &whole));
-            let shift = Change::shift(task, basis, chosen, SHIFT);
+            let shift = Change::shift(task, basis, chosen, moved);
             run(&every, &format!("remove {name}"), &remove, false, false, None);
             run(&every, &format!("remove {name}, rescaled"), &remove, true, false, None);
             if again {
@@ -404,8 +437,8 @@ fn change(options: &Options, task: &Task) {
             if again {
                 run(&every, &format!("keep {name}, again"), &keep, false, true, None);
             }
-            run(&every, &format!("turn {name}"), &shift, false, false, Some((basis, SHIFT)));
-            run(&every, &format!("turn {name}, rescaled"), &shift, true, false, Some((basis, SHIFT)));
+            run(&every, &format!("turn {name}"), &shift, false, false, Some((basis, moved)));
+            run(&every, &format!("turn {name}, rescaled"), &shift, true, false, Some((basis, moved)));
         }
     }
     if wanted("doses") {
@@ -426,8 +459,8 @@ fn change(options: &Options, task: &Task) {
                     match kind {
                         "keep" => run(&sample, &label, &Change::keep(&span, &whole), false, false, None),
                         "turn" => {
-                            let shift = Change::shift(task, basis, &order[..dose], SHIFT);
-                            run(&sample, &label, &shift, false, false, Some((basis, SHIFT)));
+                            let shift = Change::shift(task, basis, &order[..dose], moved);
+                            run(&sample, &label, &shift, false, false, Some((basis, moved)));
                         }
                         _ => run(&sample, &label, &Change::remove(&span, &whole), false, kind == "remove again", None),
                     }
@@ -519,30 +552,44 @@ fn reads(options: &Options, task: &Task) {
     let network = network(options.program, &options.weights[0]);
     println!("{}", options.weights[0]);
     let sample = sample(task);
-    let experiment = Experiment::new(&network, task, options.threads, Place::Divisor { blocks: 1 });
-    println!("\nevery read of b by c from block 2 on; sample of {} triples", sample.len());
-    for share in [0.9, 0.99] {
-        several(task, share, &|make| experiment.answers_to_changed_reads(&sample, make));
+    if !options.shared {
+        let experiment = Experiment::new(&network, task, options.threads, Place::Divisor { blocks: 1 });
+        println!("\nevery read of b by c from block 2 on; sample of {} triples", sample.len());
+        for share in [0.9, 0.99] {
+            let own = |function: &Function, basis: Basis| function.spectrum(task, basis);
+            several(task, share, &own, &|make| experiment.answers_to_changed_reads(&sample, make));
+        }
     }
-    drop(experiment);
     let experiment = Experiment::new(&network, task, options.threads, Place::Summand { blocks: BLOCKS - 1 });
     println!("\nafter block {} at b and at c together; sample of {} triples", BLOCKS - 1, sample.len());
     for share in [0.9, 0.99] {
-        several(task, share, &|make| experiment.answers_to_both(&sample, make));
+        let functions = [&experiment.function_at_divisor(), &experiment.function];
+        // The shares in the two rows added, each row's of its own function, or those of the row itself.
+        let spectrum = |function: &Function, basis: Basis| {
+            if !options.shared {
+                return function.spectrum(task, basis);
+            }
+            let parts = functions.map(|function| (function.spectrum(task, basis), function.size()));
+            (0..FREQUENCIES).map(|index| parts.iter().map(|(spectrum, size)| spectrum[index] / size).sum()).collect()
+        };
+        several(task, share, &spectrum, &|make| experiment.answers_to_both(&sample, make));
     }
 }
 
 /// What change to make to a function of `x`.
 type Make<'a> = dyn Fn(&Function) -> Change + 'a;
+/// The sizes by frequency that a place chooses its components by.
+type Spectrum<'a> = dyn Fn(&Function, Basis) -> Vec<f64> + 'a;
 
-/// The changes that `reads` makes in several places, given how to run them: each place chooses its own components.
+/// The changes that `reads` makes in several places, given how to run them: each place chooses its components by the
+/// spectrum it is given.
 /// The *chosen* characters hold `share` of the characters' part of the function there.
-fn several(task: &Task, share: f64, run: &dyn Fn(&Make) -> Tallies) {
+fn several(task: &Task, share: f64, spectrum: &Spectrum, run: &dyn Fn(&Make) -> Tallies) {
     println!("\nchosen: the largest characters that hold {} % in each place, or as many waves", percent(share));
     let sizes = part_sizes(task);
     let chosen = |function: &Function, basis: Basis| {
-        let count = needed(&function.spectrum(task, Basis::Characters), share);
-        let mut order = ranked(&function.spectrum(task, basis));
+        let count = needed(&spectrum(function, Basis::Characters), share);
+        let mut order = ranked(&spectrum(function, basis));
         order.truncate(count);
         order
     };

@@ -3,7 +3,7 @@
 //!
 //! `capri-milli-remove-waves --program capri_milli_mixed|capri_milli_v3 [--seed S] [--hide-pairs N] [--threads T]
 //! [--places b6c,c8,s6w,...] [--count K] [--draws 20] [--sample 8]
-//! [--factors 5,23,60] WEIGHTS`
+//! [--factors 5,23,60] [--steps 1,17,40] [--contrast-goes] [--sweeps-alone] WEIGHTS`
 //!
 //! Without places it reads the untouched network and what its additive clock foretells. A place is a letter and the
 //! number of writes before it, two a block: `b6` is the quotient `x = a / b` at the position of `b` after block 3, `c8`
@@ -12,6 +12,8 @@
 //! `c` or a `w` behind it asks for the characters or the waves alone. The columns are separated by tabs. A change has a line
 //! for all triples and one for those of the sample of values of `c`, or the latter alone; with several draws a cell is the
 //! median and in brackets the least and the most.
+//! `--contrast-goes` takes the contrast at 0 away too when only some characters are kept. `--sweeps-alone` runs the
+//! sweeps over the number of components and nothing else, on all triples.
 
 mod basis;
 mod clock;
@@ -32,7 +34,7 @@ mod tests;
 
 use basis::{Basis, Operator};
 use model::{Program, WIDTH};
-use plan::{FACTORS, Function, Line, Settings, Variable, choose, plan, shifts};
+use plan::{FACTORS, Function, Line, STEPS, Settings, Variable, choose, plan, shifts};
 use run::{Job, Network, PAIRS, Position, Reading, Tallies};
 use spectrum::{Gram, Random};
 use split::{MODULUS, Split};
@@ -83,10 +85,15 @@ struct Options {
 fn options() -> Options {
     let (mut program, mut file) = (None, None);
     let (mut seed, mut pairs, mut threads, mut places, mut count, mut draws) = (0, 0, 3, vec![], None, 20);
-    let (mut sample, mut factors) = (8, FACTORS);
+    let (mut sample, mut factors, mut steps) = (8, FACTORS, STEPS);
+    let (mut contrast_stays, mut sweeps_alone) = (true, false);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().unwrap_or_else(|| panic!("{argument} needs a value"));
+        let three = |given: String| -> [usize; 3] {
+            let given = given.split(',').map(|shift| shift.parse().expect("a number")).collect::<Vec<_>>();
+            given.try_into().expect("three shifts")
+        };
         match argument.as_str() {
             "--program" => {
                 program = Some(match value().as_str() {
@@ -102,15 +109,15 @@ fn options() -> Options {
             "--sample" => sample = value().parse().expect("a number of summands"),
             "--count" => count = Some(value().parse().expect("a number of components")),
             "--draws" => draws = value().parse().expect("a number of draws"),
-            "--factors" => {
-                let given = value().split(',').map(|factor| factor.parse().expect("a factor")).collect::<Vec<_>>();
-                factors = given.try_into().expect("three factors");
-            }
+            "--factors" => factors = three(value()),
+            "--steps" => steps = three(value()),
+            "--contrast-goes" => contrast_stays = false,
+            "--sweeps-alone" => sweeps_alone = true,
             _ => file = Some(argument),
         }
     }
     let program = program.expect("--program capri_milli_mixed or capri_milli_v3");
-    let settings = Settings { count, draws, factors };
+    let settings = Settings { count, draws, factors, steps, contrast_stays, sweeps_alone };
     Options { program, seed, pairs, threads, places, sample, settings, file: file.expect("a file of weights") }
 }
 
@@ -173,7 +180,7 @@ fn foretell(reading: &Reading) {
             });
             println!("  {count:2} | {removed} | {kept}");
         }
-        let turned = shifts(basis, FACTORS).map(|shift| {
+        let turned = shifts(basis, FACTORS, STEPS).map(|shift| {
             let operator = Operator::turn(&basis.components(&chosen.order[..chosen.count]), shift);
             let leads = clock::leads(clock, &operator, |value| shift.apply(value));
             let ahead = leads.iter().filter(|&&lead| lead > 0.0).count() as f64 / MODULUS as f64;

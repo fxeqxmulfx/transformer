@@ -13,7 +13,7 @@ use crate::{
 
 /// The factors `u` of `x → u x` and the steps `d` of `x → x + d`, fixed before any run.
 pub const FACTORS: [usize; 3] = [5, 23, 60];
-const STEPS: [usize; 3] = [1, 17, 40];
+pub const STEPS: [usize; 3] = [1, 17, 40];
 /// The numbers of components of the sweeps.
 const SWEEP: [usize; 9] = [1, 2, 4, 8, 16, 24, 32, 40, 48];
 /// The last state at `b` that is still read, and the last one at `c` before the last block.
@@ -97,8 +97,8 @@ impl Function {
     }
 }
 
-pub fn shifts(basis: Basis, factors: [usize; 3]) -> [Shift; 3] {
-    if basis == Basis::Characters { factors } else { STEPS }.map(|by| basis.shift(by))
+pub fn shifts(basis: Basis, factors: [usize; 3], steps: [usize; 3]) -> [Shift; 3] {
+    if basis == Basis::Characters { factors } else { steps }.map(|by| basis.shift(by))
 }
 
 /// What a line of the report is about.
@@ -180,8 +180,13 @@ pub struct Settings {
     /// The number of components, if not as many as hold 90%.
     pub count: Option<usize>,
     pub draws: usize,
-    /// The factors of the turns of characters.
+    /// The factors of the turns of characters, and the steps of those of waves.
     pub factors: [usize; 3],
+    pub steps: [usize; 3],
+    /// Whether the contrast at 0 stays when only some characters are kept.
+    pub contrast_stays: bool,
+    /// The sweeps alone, on all triples.
+    pub sweeps_alone: bool,
 }
 
 /// All changes of a function in the components of `basis`.
@@ -198,6 +203,26 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
     let principal = principal_directions(&gram);
     let mut random = Random(seed);
     let mut planner = Planner { function, reading, total, chosen: chosen.clone(), lines: vec![], gram: gram.clone() };
+
+    // When only some characters are kept, the contrast at 0 stays too; it counts as a direction for the controls.
+    let kept = |basis: Basis, components: &[Direction]| {
+        let always = if settings.contrast_stays { basis.always_kept() } else { vec![] };
+        [components.to_vec(), always].concat()
+    };
+    let sweeps = |planner: &mut Planner| {
+        for count in SWEEP {
+            let directions = basis.components(&first(&own_choice, count));
+            let removal = Operator::remove(&directions);
+            planner.add("remove, sweep", count, settings.sweeps_alone, vec![(directions.clone(), removal, None)]);
+            let directions = kept(basis, &directions);
+            let keep = Operator::keep(&directions);
+            planner.add("keep, sweep", count, settings.sweeps_alone, vec![(directions, keep, None)]);
+        }
+    };
+    if settings.sweeps_alone {
+        sweeps(&mut planner);
+        return planner.lines;
+    }
 
     let removal = Operator::remove(&chosen);
     planner.add("remove", count, true, vec![(chosen.clone(), removal.clone(), None)]);
@@ -220,8 +245,6 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
     }
     planner.add("remove other basis", count, true, vec![(rivals.clone(), Operator::remove(&rivals), None)]);
 
-    // When only some characters are kept, the contrast at 0 stays too; it counts as a direction for the controls.
-    let kept = |basis: Basis, components: &[Direction]| [components.to_vec(), basis.always_kept()].concat();
     let own_kept = kept(basis, &chosen);
     let others_kept = kept(other, &rivals);
     planner.add("keep", count, true, vec![(own_kept.clone(), Operator::keep(&own_kept), None)]);
@@ -233,7 +256,7 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
         ("turn all", basis, every_frequency(), false),
     ] {
         let directions = basis.components(&frequencies);
-        let shifts = shifts(basis, settings.factors);
+        let shifts = shifts(basis, settings.factors, settings.steps);
         let turns = shifts.map(|shift| (directions.clone(), Operator::turn(&directions, shift), Some(shift)));
         planner.add(name, frequencies.len(), on_all, turns.into());
     }
@@ -262,7 +285,7 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
     }
     if draws > 0 {
         // A random turn has no target. It is asked for the same ones, so that the shares there can be compared.
-        let targets = shifts(basis, settings.factors);
+        let targets = shifts(basis, settings.factors, settings.steps);
         let turned = |(draw, operator)| (chosen.clone(), operator, Some(targets[draw % targets.len()]));
         let phases = (0..draws).map(|_| Operator::turn_by_random_phases(&mut random, basis, &own));
         let phases = Vec::from_iter(phases.enumerate().map(turned));
@@ -270,12 +293,7 @@ pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Setti
         let rotations = (0..draws).map(|_| Operator::rotate(&mut random, &chosen));
         let rotations = Vec::from_iter(rotations.enumerate().map(turned));
         planner.add("turn by a random rotation", count, false, rotations);
-        for count in SWEEP {
-            let directions = basis.components(&first(&own_choice, count));
-            planner.add("remove, sweep", count, false, vec![(directions.clone(), Operator::remove(&directions), None)]);
-            let directions = kept(basis, &directions);
-            planner.add("keep, sweep", count, false, vec![(directions.clone(), Operator::keep(&directions), None)]);
-        }
+        sweeps(&mut planner);
     }
     planner.lines
 }

@@ -398,6 +398,21 @@ characters 28 and 42 come nearest to those of `u`, as if `log x` modulo 6 were r
     *Outcome.* **The waves held, the characters did not.** 16 waves kept leave 89% and 88% right, 16 characters 53%
     and 55%, random directions at most 39%: the characters too beat every draw.
 
+### Predictions made when the two programs were compared
+
+Written after both programs had finished and committed before their own runs. They are not blind: each says that this
+program will find what the check's outputs already show, and one of them contradicts an explanation given here.
+
+17. **`v3` at `b2`: is it `log x` modulo 6, or only whether `log x` is even, that reaches the answer by another way?**
+    The explanation given with prediction 14 says modulo 6. The check, which turned the same four characters at every
+    read of `b`, lands 87% to 98% for ten even logarithms, seven of them no multiples of 6, and under 1% for all odd
+    ones. If the check is right, factors with the logarithms 2, 4 and 10 (`u = 25, 43, 53`) put at least 80% of the
+    answers on `u x + c` here too; if the explanation is right, at most 20%.
+
+18. **Both copies after block 3 (`d6`), all five runs**, now with as many characters as hold 99% of the two functions
+    together: turning them puts at least 99% on `u x + c`. As many waves turned put at most 75% on `q + d` in `s3`,
+    `path0` and `path1`, and more than 90% in `s4` and `v3`.
+
 ## Checks
 
 - On synthetic rows: all components of both bases, with the contrast at 0 for the characters, take out the same;

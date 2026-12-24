@@ -35,12 +35,14 @@ pub struct Tally {
     /// The triples with `x ≠ 0`, and of them those by the logarithm of `(answer − c) / x`.
     pub nonzero: u64,
     pub ratios: [u64; UNITS],
+    /// The triples with `x ≠ 0` answered with `c` itself, as if `x` were 0.
+    pub summands: u64,
 }
 
 impl Tally {
     fn new() -> Self {
         let (sums, ratios) = ([0; MODULUS], [0; UNITS]);
-        Self { count: 0, right: 0, same: 0, loss: 0.0, lead: 0.0, margin: 0.0, sums, nonzero: 0, ratios }
+        Self { count: 0, right: 0, same: 0, loss: 0.0, lead: 0.0, margin: 0.0, sums, nonzero: 0, ratios, summands: 0 }
     }
 
     fn add(&mut self, other: &Self) {
@@ -51,6 +53,7 @@ impl Tally {
         self.lead += other.lead;
         self.margin += other.margin;
         self.nonzero += other.nonzero;
+        self.summands += other.summands;
         self.sums.iter_mut().zip(other.sums).for_each(|(sum, other)| *sum += other);
         self.ratios.iter_mut().zip(other.ratios).for_each(|(sum, other)| *sum += other);
     }
@@ -327,11 +330,16 @@ impl<'a> Experiment<'a> {
         together(&counts)
     }
 
+    /// The function of `x` in the rows at `b` after the place's blocks.
+    pub fn function_at_divisor(&self) -> Function {
+        Function::new(sum_by_quotient(&self.divisor_rows, self.task), UNITS)
+    }
+
     /// The answers when after the place's blocks the row at `c` and the row at `b` are both changed, each by the change
     /// that `make` gives for its own function of `x`.
     pub fn answers_to_both(&self, triples: &[u32], make: &dyn Fn(&Function) -> Change) -> Tallies {
         let Place::Summand { blocks } = self.place else { panic!("the place is one at c") };
-        let at_divisor = make(&Function::new(sum_by_quotient(&self.divisor_rows, self.task), UNITS));
+        let at_divisor = make(&self.function_at_divisor());
         let memories = self.changed_memories(blocks, &at_divisor, false, false);
         let at_summand = self.function.changed(&make(&self.function));
         together(&self.count(triples, Some((&at_summand, false)), &memories, false))
@@ -469,7 +477,9 @@ impl<'a> Experiment<'a> {
         if quotient != 0 {
             tally.nonzero += 1;
             let read = (answer + MODULUS - summand) % MODULUS;
-            if read != 0 {
+            if read == 0 {
+                tally.summands += 1;
+            } else {
                 let ratio = self.task.logarithm[read] + UNITS - self.task.logarithm[quotient];
                 tally.ratios[ratio % UNITS] += 1;
             }
