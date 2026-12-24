@@ -85,6 +85,10 @@ in 8.3 s. Evaluating 10,000 digits takes 1.9 s, and drawing 100 digits 2.5 s.
 | `w128-u20000-lr0.003` | 4 | 512 | 788,648 | 20,000 | 102.4 | 0.003 | 0.1 | 99.13% | 99.07% | 55.9 | 53.3 | 91 of 100 |
 | `w128-d4-f512-wd1-lr0.003` | 4 | 512 | 788,648 | 4,300 of 20,000 | 22.0 | 0.003 | 1.0 | stopped | | | | |
 | `w128-d4-f128-wd0.1-lr0.003` | 4 | 128 | 395,432 | 20,000 | 102.4 | 0.003 | 0.1 | 99.05% | 99.09% | 55.1 | 52.4 | 91 of 100 |
+| `w128-d2-f512-wd0.1-lr0.003` | 2 | 512 | 395,416 | 20,000 | 102.4 | 0.003 | 0.1 | 98.42% | 98.44% | 55.9 | 52.9 | 93 of 100 |
+| `w128-d3-f128-wd0.1-lr0.003` | 3 | 128 | 297,120 | 20,000 | 102.4 | 0.003 | 0.1 | 98.95% | 98.90% | 55.3 | 52.5 | 95 of 100 |
+| `w128-d3-f128-u30000-wd0.1-lr0.003` | 3 | 128 | 297,120 | 30,000 | 153.6 | 0.003 | 0.1 | 99.12% | 99.09% | 55.4 | 52.7 | 91 of 100 |
+| `w128-d2-f128-u40000-wd0.1-lr0.003` | 2 | 128 | 198,808 | 40,000 | 204.8 | 0.003 | 0.1 | 98.66% | 98.64% | 55.8 | 52.8 | 91 of 100 |
 
 All runs are of width 128 and 8 heads, batch 256, 2% of warmup and seed 17. The width is the smallest the products
 take: they run on tiles of 128 by 128, as do the feed-forward widths of 128 to 512, 1 to 4 times the width.
@@ -101,7 +105,8 @@ The image columns are the validation split's cross-entropy of the 788 targets af
 recognition order, and in the drawing order after the digit. The last column is the 100 drawings at the end of a run,
 sampled from the model's own distribution and read by the model that drew them.
 
-Drawings of 100 of each digit, 1,000 at seed 17, of the two models that finished, each read by itself and by the other:
+Drawings of 100 of each digit, 1,000 at seed 17, each read by the model that drew them and by another: by
+`w128-d4-f128-wd0.1-lr0.003` for those of `w128-u20000-lr0.003`, and by `w128-u20000-lr0.003` for every other model's.
 
 | drawer | parameters | temperature | guidance | read by itself | read by the other | mean log-probability, nats |
 |---|---|---|---|---|---|---|
@@ -111,6 +116,10 @@ Drawings of 100 of each digit, 1,000 at seed 17, of the two models that finished
 | `w128-u20000-lr0.003` | 788,648 | 1 | 3 | 995 | | −51.00 |
 | `w128-d4-f128-wd0.1-lr0.003` | 395,432 | 1 | 1 | 948 | 945 | −51.03 |
 | `w128-d4-f128-wd0.1-lr0.003` | 395,432 | 1 | 2 | 998 | 998 | −49.30 |
+| `w128-d2-f512-wd0.1-lr0.003` | 395,416 | 1 | 2 | 999 | 998 | −51.24 |
+| `w128-d3-f128-wd0.1-lr0.003` | 297,120 | 1 | 2 | 995 | 996 | −51.01 |
+| `w128-d3-f128-u30000-wd0.1-lr0.003` | 297,120 | 1 | 2 | 994 | 996 | −49.01 |
+| `w128-d2-f128-u40000-wd0.1-lr0.003` | 198,808 | 1 | 2 | 998 | 998 | −51.27 |
 
 The log-probability is that of the drawing under the drawing model after its digit, whatever the sampling.
 
@@ -157,3 +166,16 @@ Guidance leans each pixel toward what tells the digit asked apart, which is what
 the second reader is the check: the two readers differ by at most 4 drawings of 1,000 at every setting. Both are
 models of this experiment, though, trained on the same 50,000 digits; a reader of another kind could disagree with
 both.
+
+The smallest model found that recognizes 99% has 3 blocks of feed-forward width 128, 297,120 parameters, trained for
+30,000 updates: 99.12% of validation and 99.09% of test. In 20,000 updates the same model reached 98.95% and 98.90%.
+Two blocks fell short: 98.42% of validation with FFN 512 in 20,000 updates, and 98.66% with FFN 128 in 40,000. At the
+same 395,000 parameters, 4 blocks of FFN 128 recognize 99.05% and 2 blocks of FFN 512 98.42%: depth counts for more
+than feed-forward width. The image loss hardly moves with the size, 55.1 to 55.9 nats for every model.
+
+Drawing does not need that depth. With guidance 2, every model's 1,000 drawings are read as asked at least 994 times
+by itself and 996 times by the other reader; the 2-block model of 198,808 parameters, 998 times by both. Recognition,
+not drawing, sets the smallest model.
+
+The margins are thin. 99.12% of the 10,000 validation digits is 12 digits above the line, about 1.3 standard errors
+of 0.09 points, and 996 of 1,000 drawings has a Wilson interval from 98.98% to 99.84%. Each size ran once, at seed 17.
