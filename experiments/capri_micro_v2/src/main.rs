@@ -17,6 +17,7 @@ mod lazy;
 mod model;
 mod neurons;
 mod probe;
+mod race_timeline;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -818,6 +819,67 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `timeline read WIDTH 1 HIDDEN OUT FOLDER...`: every frequency of every checkpoint of each run folder `...-sSEED-...`;
+/// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS`: of runs trained here, after every update
+/// of the first `FINE` epochs and after every epoch then. Both write `OUT-tones.csv` and `OUT-steps.csv`.
+/// `timeline report OUT` prints the tables of `waves/timeline.md`.
+fn timeline(args: &[String], variant: Variant) -> Result<()> {
+    let [mode, rest @ ..] = args else {
+        return Err("usage: timeline read|watch|report ...".into());
+    };
+    if let ("report", [out]) = (mode.as_str(), rest) {
+        let races = race_timeline::load(Path::new(&format!("{out}-tones.csv")), Path::new(&format!("{out}-steps.csv")))?;
+        race_timeline::report::print(&races);
+        return Ok(());
+    }
+    let [width, depth, hidden, out, rest @ ..] = rest else {
+        return Err("usage: timeline read|watch WIDTH 1 HIDDEN OUT ...".into());
+    };
+    let shape = Shape::parse(width, depth, hidden, variant)?;
+    if shape.depth != 1 || variant.input_norm {
+        return Err("timeline reads one block under mask 643".into());
+    }
+    let open = |name: &str, header: &str| -> Result<std::io::BufWriter<std::fs::File>> {
+        let mut file = std::io::BufWriter::new(std::fs::File::create(format!("{out}-{name}.csv"))?);
+        writeln!(file, "{header}")?;
+        Ok(file)
+    };
+    let (mut tones, mut steps) = (open("tones", race_timeline::TONES)?, open("steps", race_timeline::STEPS)?);
+    match (mode.as_str(), rest) {
+        ("read", folders) => {
+            for folders in folders.chunks(3) {
+                let races: Vec<Result<race_timeline::Race>> = std::thread::scope(|scope| {
+                    let workers: Vec<_> = folders
+                        .iter()
+                        .map(|folder| {
+                            scope.spawn(move || {
+                                let seed = folder.rsplit("-s").next().and_then(|text| text.split('-').next());
+                                race_timeline::checkpoints(Path::new(folder), seed.ok_or("...-sSEED-...")?.parse()?, shape)
+                            })
+                        })
+                        .collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker reads its run")).collect()
+                });
+                for race in races {
+                    race_timeline::write(&race?, &mut tones, &mut steps)?;
+                }
+            }
+        }
+        ("watch", [seeds, fine, epochs, trial]) => {
+            let (adamw, cuda) = (adamw(trial)?, Cuda::new()?);
+            for seed in seeds.split(',') {
+                let seed = seed.parse()?;
+                let weights = data::initial(seed, shape.width, 1, shape.hidden);
+                let mut engine = Engine::new(&cuda, shape, &weights)?;
+                let times = (fine.parse()?, epochs.parse()?);
+                race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
+            }
+        }
+        _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS".into()),
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -970,6 +1032,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "timeline") {
+        return timeline(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);

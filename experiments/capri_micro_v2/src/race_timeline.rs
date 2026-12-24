@@ -1,0 +1,461 @@
+//! S16 of `task.md`, track `timeline` (`waves/timeline.md`): every multiplicative frequency of a one-block
+//! network, checkpoint after checkpoint or update after update.
+//!
+//! `read` takes one set of weights and the two halves of the table and gives, for each frequency, its
+//! amplitude in the table before and after the rows are normalized, the gains of `Up` and `Down` on it, the
+//! drive and size of `waves.rs`, and the *pull*: minus the derivative of the training loss by the clock's
+//! amplitude, `mean Σ_q (label_q − p_q) cos(2πk(log a − log b − log q)/96)`.
+
+pub mod report;
+
+use crate::Result;
+use crate::data::{self, P, Row, Split};
+use crate::engine::{AdamW, Engine, State};
+use crate::model::{RMS_EPS, Shape};
+use crate::spectrum::discrete_log;
+use std::f64::consts::TAU;
+use std::io::Write;
+use std::path::Path;
+
+const ORDER: usize = P - 1;
+/// The threads that read a network while it trains.
+const READERS: usize = 4;
+pub const FREQUENCIES: usize = ORDER / 2;
+
+/// One frequency at one moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tone {
+    /// The root mean square of its part of the table before the rows are normalized.
+    pub raw: f64,
+    /// Its share of the power of the normalized rows of the 96 units, the constant included.
+    pub share: f64,
+    /// What `Up` makes of it for `a` and for `b`, and `Down` for the candidate, each over its amplitude in
+    /// the normalized rows, scaled so that Gaussian initial weights give 1 on average.
+    pub gains: [f64; 3],
+    pub size: f64,
+    pub drive: f64,
+    pub pull: f64,
+}
+
+/// A network at one moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    pub update: usize,
+    pub tones: Vec<Tone>,
+    /// The root mean square of the entries of the table.
+    pub row_norm: f64,
+    /// The constant's share of the power of the normalized rows.
+    pub constant: f64,
+    /// The mean loss and the count of right answers on the training half and on the held-out half.
+    pub loss: [f64; 2],
+    pub right: [usize; 2],
+}
+
+/// The coefficients `Σ_t rows[5^t] e^{−2πi k t/96}`, weighted so that a column is their real part times the
+/// wave, real parts and then imaginary parts.
+fn coefficients(rows: &[f32], width: usize, log: &[usize], frequency: usize) -> [Vec<f64>; 2] {
+    let mut parts = [vec![0.0; width], vec![0.0; width]];
+    let weight = if frequency == 0 || frequency == FREQUENCIES { 1.0 } else { 2.0 } / ORDER as f64;
+    for number in 1..P {
+        let angle = TAU * ((frequency * log[number]) % ORDER) as f64 / ORDER as f64;
+        let factors = [weight * angle.cos(), -weight * angle.sin()];
+        let row = &rows[number * width..(number + 1) * width];
+        for (part, factor) in parts.iter_mut().zip(factors) {
+            part.iter_mut().zip(row).for_each(|(sum, &value)| *sum += factor * f64::from(value));
+        }
+    }
+    parts
+}
+
+fn power(parts: &[Vec<f64>; 2]) -> f64 {
+    parts.iter().flatten().map(|value| value * value).sum()
+}
+
+fn normalized(table: &[f32], width: usize) -> Vec<f32> {
+    table
+        .chunks(width)
+        .flat_map(|row| {
+            let mean = row.iter().map(|value| value * value).sum::<f32>() / width as f32;
+            let scale = (mean + RMS_EPS as f32).sqrt();
+            row.iter().map(move |value| value / scale)
+        })
+        .collect()
+}
+
+/// `J` of a row: each pair of channels a quarter turn.
+fn turned<T: Copy + std::ops::Neg<Output = T>>(row: &[T]) -> Vec<T> {
+    (0..row.len()).map(|channel| if channel % 2 == 0 { -row[channel + 1] } else { row[channel - 1] }).collect()
+}
+
+/// `values · matrix` for a matrix stored row after row.
+fn times(values: &[f32], matrix: &[f32], columns: usize) -> Vec<f32> {
+    let mut sums = vec![0.0; columns];
+    for (value, row) in values.iter().zip(matrix.chunks(columns)) {
+        sums.iter_mut().zip(row).for_each(|(sum, entry)| *sum += value * entry);
+    }
+    sums
+}
+
+/// The logits of `cells`, 97 for each, on the processor in FP32.
+pub fn logits(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<f32> {
+    let Shape { width, hidden, .. } = shape;
+    let rows = normalized(&params[..P * width], width);
+    let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
+    let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
+    let read: Vec<[Vec<f32>; 4]> = rows
+        .chunks(width)
+        .map(|row| {
+            let quarter = turned(row);
+            [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
+        })
+        .collect();
+    let gain = shape.gain() as f32;
+    let mut all = Vec::with_capacity(cells.len() * P);
+    for cell in cells {
+        let (numerator, divisor) = (&read[cell[0] as usize], &read[cell[1] as usize]);
+        let raised: Vec<f32> = numerator[1]
+            .iter()
+            .zip(&divisor[2])
+            .map(|(first, second)| {
+                let value = first + second;
+                let odd = shape.bound.map_or(value, |bound| bound as f32 * (value / bound as f32).tanh());
+                odd / (1.0 + (-value).exp())
+            })
+            .collect();
+        let write = times(&raised, down, width);
+        let mean = write.iter().map(|value| value * value).sum::<f32>() / width as f32;
+        let scale = gain / (mean + RMS_EPS as f32).sqrt();
+        let state: Vec<f32> =
+            (0..width).map(|channel| numerator[0][channel] + divisor[3][channel] + scale * write[channel]).collect();
+        all.extend(times(&state, &by_candidate, P));
+    }
+    all
+}
+
+/// The mean loss, the right answers, and the pull before its cosines: the mean over the cells with `a ≠ 0` of
+/// `label − p` at each place `log a − log b − log q`.
+fn answers(logits: &[f32], cells: &[Row], log: &[usize]) -> (f64, usize, Vec<f64>) {
+    let (mut loss, mut right, mut counted) = (0.0, 0, 0);
+    let mut places = vec![0.0; ORDER];
+    let mut chances = vec![0.0f32; P];
+    for (&[numerator, divisor, label], logits) in cells.iter().zip(logits.chunks(P)) {
+        let label = label as usize;
+        let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        chances.iter_mut().zip(logits).for_each(|(chance, value)| *chance = (value - top).exp());
+        let sum: f32 = chances.iter().sum();
+        loss += f64::from(top - logits[label]) + f64::from(sum).ln();
+        right += usize::from(logits.iter().position(|&value| value == top) == Some(label));
+        if numerator != 0 {
+            counted += 1;
+            let place = ORDER + log[numerator as usize] - log[divisor as usize];
+            for candidate in 1..P {
+                places[(place + ORDER - log[candidate]) % ORDER] -= f64::from(chances[candidate] / sum);
+            }
+            places[(place + ORDER - log[label]) % ORDER] += 1.0;
+        }
+    }
+    places.iter_mut().for_each(|value| *value /= f64::from(counted.max(1)));
+    (loss / cells.len() as f64, right, places)
+}
+
+/// Reads the weights after `update` updates, with the logits of the training and of the held-out half.
+pub fn read(update: usize, params: &[f32], shape: Shape, split: &Split, logits: [&[f32]; 2]) -> Reading {
+    let Shape { width, hidden, .. } = shape;
+    let (_, log) = discrete_log();
+    let table = &params[..P * width];
+    let rows = normalized(table, width);
+    let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
+    let (train_loss, train_right, places) = answers(logits[0], &split.train, &log);
+    let (held_loss, held_right, _) = answers(logits[1], &split.heldout, &log);
+    // The mean square of a unit wave is a half, but for the constant and for frequency 48.
+    let weight = |frequency: usize| if frequency == 0 || frequency == FREQUENCIES { 1.0 } else { 0.5 };
+    let total: f64 = rows[width..].iter().map(|&value| f64::from(value).powi(2)).sum::<f64>() / ORDER as f64;
+    let tones = (1..=FREQUENCIES)
+        .map(|frequency| {
+            let parts = coefficients(&rows, width, &log, frequency);
+            let amplitude = power(&parts);
+            let quarter = [turned(&parts[0]), turned(&parts[1])];
+            // `parts · matrix` over the units, through `Up` by its rows and through `Down` by its columns.
+            let mut heard = vec![[[0.0f64; 2]; 3]; hidden];
+            for channel in 0..width {
+                for (unit, heard) in heard.iter_mut().enumerate() {
+                    let read = f64::from(up[channel * hidden + unit]);
+                    let write = f64::from(down[unit * width + channel]);
+                    for side in 0..2 {
+                        heard[0][side] += parts[side][channel] * read;
+                        heard[1][side] += quarter[side][channel] * read;
+                        heard[2][side] += parts[side][channel] * write;
+                    }
+                }
+            }
+            let mut tone = Tone {
+                raw: (weight(frequency) * power(&coefficients(table, width, &log, frequency)) / width as f64).sqrt(),
+                share: weight(frequency) * amplitude / total,
+                ..Tone::default()
+            };
+            for [u, v, w] in heard {
+                let squares = [u, v, w].map(|[real, imaginary]| real * real + imaginary * imaginary);
+                tone.gains.iter_mut().zip(squares).for_each(|(sum, square)| *sum += square);
+                tone.size += (squares[0] * squares[1] * squares[2]).sqrt() / 8.0;
+                let product = [v[0] * w[0] - v[1] * w[1], v[0] * w[1] + v[1] * w[0]];
+                tone.drive += (u[0] * product[0] + u[1] * product[1]) / 8.0;
+            }
+            let expected = [hidden as f64 / width as f64, hidden as f64 / width as f64, 1.0];
+            for (gain, expected) in tone.gains.iter_mut().zip(expected) {
+                *gain = (*gain / (expected * amplitude)).sqrt();
+            }
+            let cosine = |place: usize| (TAU * ((frequency * place) % ORDER) as f64 / ORDER as f64).cos();
+            tone.pull = places.iter().enumerate().map(|(place, value)| value * cosine(place)).sum();
+            tone
+        })
+        .collect();
+    Reading {
+        update,
+        tones,
+        row_norm: (table[width..].iter().map(|&value| f64::from(value).powi(2)).sum::<f64>()
+            / (ORDER * width) as f64)
+            .sqrt(),
+        constant: power(&coefficients(&rows, width, &log, 0)) / total,
+        loss: [train_loss, held_loss],
+        right: [train_right, held_right],
+    }
+}
+
+/// A network through time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Race {
+    pub run: String,
+    pub readings: Vec<Reading>,
+    /// Whether each frequency is a main one at the last reading.
+    pub winners: Vec<bool>,
+}
+
+pub fn winners(params: &[f32], shape: Shape) -> Vec<bool> {
+    let main = crate::explain::main_frequencies(params, shape);
+    (1..=FREQUENCIES).map(|frequency| main.contains(&frequency)).collect()
+}
+
+/// Reads the checkpoints `DIR/e*.bin` of a run of `seed`, in the order of their epochs.
+pub fn checkpoints(folder: &Path, seed: u32, shape: Shape) -> Result<Race> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.path())).collect::<std::result::Result<_, _>>()?;
+    files.retain(|path| path.extension().is_some_and(|extension| extension == "bin"));
+    files.sort();
+    let split = Split::new(seed);
+    let mut race = Race { run: seed.to_string(), ..Race::default() };
+    for file in &files {
+        let state = State::load(file)?;
+        let halves = [logits(&state.params, shape, &split.train), logits(&state.params, shape, &split.heldout)];
+        race.readings.push(read(state.step as usize, &state.params, shape, &split, [&halves[0], &halves[1]]));
+        race.winners = winners(&state.params, shape);
+    }
+    Ok(race)
+}
+
+/// Trains `seed` as `train` does and reads the network after every update of the first `fine` epochs, after
+/// every epoch until `epochs`.
+pub fn watch(
+    engine: &mut Engine,
+    shape: Shape,
+    seed: u32,
+    adamw: AdamW,
+    (fine, epochs): (usize, usize),
+) -> Result<Race> {
+    let split = Split::new(seed);
+    let mut sampler = data::Sampler::new(seed, split.train.len());
+    let updates = split.train.len().div_ceil(data::BATCH);
+    // The graphics card trains while a few workers read what it has passed them.
+    type Moment = (usize, Vec<f32>, [Vec<f32>; 2]);
+    let readings = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| -> Result<()> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Moment>(READERS);
+        let receiver = std::sync::Arc::new(std::sync::Mutex::new(receiver));
+        for _ in 0..READERS {
+            let (receiver, readings, split) = (receiver.clone(), &readings, &split);
+            scope.spawn(move || {
+                loop {
+                    let moment = receiver.lock().expect("no reader panics").recv();
+                    let Ok((update, params, halves)) = moment else { break };
+                    let reading = read(update, &params, shape, split, [&halves[0], &halves[1]]);
+                    readings.lock().expect("no reader panics").push(reading);
+                }
+            });
+        }
+        for update in 0..=epochs * updates {
+            if update > 0 {
+                let batch: Vec<Row> = sampler.next().iter().map(|&place| split.train[place]).collect();
+                engine.forward(&batch)?;
+                engine.backward(batch.len())?;
+                engine.update(adamw)?;
+            }
+            if update <= fine * updates || update % updates == 0 {
+                engine.forward(&split.train)?;
+                let train = engine.read_logits(split.train.len())?;
+                engine.forward(&split.heldout)?;
+                let held = engine.read_logits(split.heldout.len())?;
+                sender.send((update, engine.weights()?, [train, held]))?;
+            }
+        }
+        Ok(())
+    })?;
+    let mut readings = readings.into_inner().expect("no reader panics");
+    readings.sort_by_key(|reading: &Reading| reading.update);
+    Ok(Race { run: seed.to_string(), readings, winners: winners(&engine.weights()?, shape) })
+}
+
+pub const TONES: &str = "run,update,frequency,raw,share,gain_numerator,gain_divisor,gain_candidate,size,drive,pull,winner";
+pub const STEPS: &str = "run,update,row_norm,constant,train_loss,held_loss,train_right,held_right";
+
+/// Appends a race to the two files of `write_header`.
+pub fn write(race: &Race, tones: &mut impl Write, steps: &mut impl Write) -> Result<()> {
+    let run = &race.run;
+    for reading in &race.readings {
+        let Reading { update, row_norm, constant, loss, right, .. } = reading;
+        writeln!(steps, "{run},{update},{row_norm:.6e},{constant:.6e},{:.6e},{:.6e},{},{}", loss[0], loss[1], right[0], right[1])?;
+        for (place, (tone, &winner)) in reading.tones.iter().zip(&race.winners).enumerate() {
+            let Tone { raw, share, gains, size, drive, pull } = tone;
+            writeln!(
+                tones,
+                "{run},{update},{},{raw:.5e},{share:.5e},{:.5e},{:.5e},{:.5e},{size:.5e},{drive:.5e},{pull:.5e},{}",
+                place + 1,
+                gains[0],
+                gains[1],
+                gains[2],
+                u8::from(winner)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads back what `write` wrote.
+pub fn load(tones: &Path, steps: &Path) -> Result<Vec<Race>> {
+    let mut races: Vec<Race> = Vec::new();
+    let steps = std::fs::read_to_string(steps)?;
+    for line in steps.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        if races.last().is_none_or(|race| race.run != fields[0]) {
+            races.push(Race { run: fields[0].into(), ..Race::default() });
+        }
+        races.last_mut().expect("a race was pushed").readings.push(Reading {
+            update: fields[1].parse()?,
+            tones: Vec::with_capacity(FREQUENCIES),
+            row_norm: fields[2].parse()?,
+            constant: fields[3].parse()?,
+            loss: [fields[4].parse()?, fields[5].parse()?],
+            right: [fields[6].parse()?, fields[7].parse()?],
+        });
+    }
+    let text = std::fs::read_to_string(tones)?;
+    let mut lines = text.lines().skip(1);
+    for race in &mut races {
+        for reading in &mut race.readings {
+            race.winners.clear();
+            for _ in 0..FREQUENCIES {
+                let line = lines.next().ok_or("the tones end early")?;
+                let fields: Vec<&str> = line.split(',').collect();
+                if fields[0] != race.run || fields[1].parse::<usize>()? != reading.update {
+                    return Err(format!("{line}: expected {} {}", race.run, reading.update).into());
+                }
+                let number = |place: usize| fields[place].parse::<f64>();
+                reading.tones.push(Tone {
+                    raw: number(3)?,
+                    share: number(4)?,
+                    gains: [number(5)?, number(6)?, number(7)?],
+                    size: number(8)?,
+                    drive: number(9)?,
+                    pull: number(10)?,
+                });
+                race.winners.push(fields[11] == "1");
+            }
+        }
+    }
+    Ok(races)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model;
+    use crate::waves;
+
+    fn small() -> (Vec<f32>, Shape, Split) {
+        let shape = Shape { bound: Some(6.0), ..Shape::new(12, 1, 16) };
+        (data::initial(11, 12, 1, 16), shape, Split::new(11))
+    }
+
+    fn reading(params: &[f32], shape: Shape, split: &Split) -> Reading {
+        let halves = [logits(params, shape, &split.train), logits(params, shape, &split.heldout)];
+        read(0, params, shape, split, [&halves[0], &halves[1]])
+    }
+
+    #[test]
+    fn logits_are_the_model() {
+        let (params, shape, split) = small();
+        let weights: Vec<f64> = params.iter().map(|&value| f64::from(value)).collect();
+        let cells = &split.train[..20];
+        for (&[numerator, divisor, _], fast) in cells.iter().zip(logits(&params, shape, cells).chunks(P)) {
+            let exact = model::logits(&weights, shape, numerator, divisor);
+            assert!(exact.iter().zip(fast).all(|(x, &y)| (x - f64::from(y)).abs() < 2e-4));
+        }
+    }
+
+    /// The share, the drive and the size are those of `waves.rs`, and the gains are its amplitudes over the
+    /// amplitude in the rows.
+    #[test]
+    fn tones_are_the_strengths() {
+        let (params, shape, split) = small();
+        let reading = reading(&params, shape, &split);
+        let near = |x: f64, y: f64| (x - y).abs() < 1e-5 * (x.abs() + y.abs() + 1e-3);
+        for (tone, strength) in reading.tones.iter().zip(waves::strengths(&params, shape)) {
+            assert!(near(tone.share, strength.table), "{tone:?} {strength:?}");
+            assert!(near(tone.drive, strength.drive) && near(tone.size, strength.size), "{tone:?} {strength:?}");
+            let ratio = strength.roles[0] / strength.roles[2];
+            assert!(near(tone.gains[0] / tone.gains[2] * (16.0f64 / 12.0).sqrt(), ratio), "{tone:?} {strength:?}");
+        }
+        assert!((reading.tones.iter().map(|tone| tone.share).sum::<f64>() + reading.constant - 1.0).abs() < 1e-5);
+    }
+
+    /// The pull is minus the derivative of the training loss by the amplitude of a clock added to the logits.
+    #[test]
+    fn the_pull_is_a_derivative() {
+        let (params, shape, split) = small();
+        let (_, log) = discrete_log();
+        let plain = logits(&params, shape, &split.train);
+        let frequency = 7;
+        let shifted = |amplitude: f32| {
+            let mut logits = plain.clone();
+            for (&[numerator, divisor, _], logits) in split.train.iter().zip(logits.chunks_mut(P)) {
+                for candidate in (1..P).filter(|_| numerator != 0) {
+                    let place = 2 * ORDER + log[numerator as usize] - log[divisor as usize] - log[candidate];
+                    let angle = TAU * ((frequency * place) % ORDER) as f64 / ORDER as f64;
+                    logits[candidate] += amplitude * angle.cos() as f32;
+                }
+            }
+            answers(&logits, &split.train, &log).0
+        };
+        let slope = (shifted(-0.05) - shifted(0.05)) / 0.1;
+        let counted = split.train.iter().filter(|cell| cell[0] != 0).count() as f64 / split.train.len() as f64;
+        let pull = reading(&params, shape, &split).tones[frequency - 1].pull * counted;
+        assert!((slope - pull).abs() < 2e-3 * (1.0 + pull.abs()), "{slope} {pull}");
+    }
+
+    #[test]
+    fn a_race_reads_back() -> Result<()> {
+        let (params, shape, split) = small();
+        let race = Race { run: "11".into(), readings: vec![reading(&params, shape, &split)], winners: winners(&params, shape) };
+        let folder = std::env::temp_dir().join(format!("race-timeline-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let (tones, steps) = (folder.join("tones.csv"), folder.join("steps.csv"));
+        let (mut first, mut second) = (std::fs::File::create(&tones)?, std::fs::File::create(&steps)?);
+        writeln!(first, "{TONES}")?;
+        writeln!(second, "{STEPS}")?;
+        write(&race, &mut first, &mut second)?;
+        let back = load(&tones, &steps)?;
+        std::fs::remove_dir_all(&folder)?;
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].winners, race.winners);
+        let close = |x: f64, y: f64| (x - y).abs() <= 1e-4 * (x.abs() + y.abs());
+        assert!(back[0].readings[0].tones.iter().zip(&race.readings[0].tones).all(|(x, y)| close(x.drive, y.drive)));
+        Ok(())
+    }
+}
