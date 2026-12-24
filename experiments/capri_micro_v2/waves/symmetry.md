@@ -213,119 +213,82 @@ last training of this track.
 - Correlation of the strengths 0.55 to 0.70. On the same 40 seeds the even frequencies of `negative` (0.65) agree as
   well as those of `half`, within 0.1, and the odd ones (0.43) worse than those of `half` by at least 0.1.
 
-# Results
 
-Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of
-`runs/race/seeds`, and `--bound 6` everywhere:
+## Results of the twins
 
-```
-B symmetry orbit 128 1 128 DIR 1001 5 T                          # GPU, 6 arms, 7 s a run
-B symmetry orbit-plain 128 1 128 DIR 1006 7 T power-start channels shift   # processor, 34 s a run
-B symmetry orbit-plain 128 1 128 DIR 1006 3 T power
-B symmetry compare 128 1 128 DIR 1001 12 compare.csv
-B waves 128 1 128 seeds-300.csv C/*/e00300.bin ; B symmetry census 128 1 128 seeds-300.csv
-B symmetry climb 128 1 128 2000 1001 4
-B symmetry pull 128 1 128 pull.csv 12 C/{1001..1004}/e{0,5,30,70}
-B symmetry push 128 1 128 push.csv T C/{1001..1008}/e{0,5,30,70,150} ; B symmetry shares 128 1 128 push.csv
-cargo test --release race_symmetry
-```
+Commands at the end; the tables are printed by `count-arms`. Median (10% to 90%) over networks. The plain twins repeat the shared checkpoints: seed 1099 at epochs 45, 70 and 150 has
+the same `N`, `Σ S` and waves as in its own run.
 
-The originals of seeds 1006 to 1012 are those of `runs/race/seeds`; the original of seed 1001 made by `orbit`
-equals the one there bit for bit. The processor's arms are built with `RUSTFLAGS="-C target-cpu=native"`.
+**A, a head start.** Tilt 1.1 against 1/1.1, 24 networks at each epoch.
 
-## 1. The symmetry is exact, and it moves the winners
-
-Epoch 300, mean (least to largest) over the seeds. Chance, from the 66 pairs of different seeds: 0.15
-(0.02 to 0.33).
-
-| arm | seeds | main frequencies kept | distance of the weights / distance travelled, epoch 100; 200; 300 |
-|---|---|---|---|
-| `power`, against `mK` | 8 | 0.99 (0.92 to 1.00) | 1e-6; 3e-5; 0.10 |
-| `power`, against `K` | 8 | 0.30 (0.15 to 0.50) | |
-| `rounding` | 5 | 0.97 (0.92 to 1.00) | 1e-6; 1e-5; 0.10 |
-| `channels` | 12 | 0.76 (0.50 to 0.91) | |
-| `shift` | 12 | 0.66 (0.43 to 0.83) | |
-| `power-start`, against `mK` | 12 | 0.63 (0.43 to 0.86) | 0.58; 0.78; 0.83 |
-
-- Renaming the numbers by `x → x^m` moves the main frequencies from `K` to `mK`, as well as a flip of the
-  last bits leaves them. The two runs are one trajectory to a part in a million for 100 epochs and part, as
-  the rounding control does, after the table is learned. `K` itself is kept more than by chance because 48
-  is its own image under every map.
-- Another half (the start renamed, the cells not) keeps 0.63: the half breaks the symmetry, but the start
-  says more than half of the answer.
-- Turning the channels leaves the network the same function and AdamW another frame. It keeps 0.76: the
-  frame, a thing with no meaning for the task, already changes a quarter of the winners.
-- `shift` changes every phase of the start and no amplitude. It keeps as much as another half does
-  (difference 0.03, standard error 0.04) and somewhat less than another frame (0.11, standard error 0.06).
-  The prediction, less than `power-start`, is wrong: the phases at the start are not what decides.
-
-## 2. The law of the winners is kept by the power maps
-
-200 networks at epoch 300, 6.1 (4 to 11) main frequencies each. Carrying each network's set by a random power
-map leaves the law unchanged if point 2 holds, which gives the control.
-
-- Unevenness within the orbits 27.4, control 36.8 (22.2 to 56.0 in 95% of 10,000 draws): no sign of a
-  frequency favoured within an orbit.
-- 198 of the 200 sets are kept by no power map but `±1`: the task has the symmetry, its solutions do not.
-- Between orbits the symmetry says nothing. Ten of the eleven are alike: a frequency is main in 0.09 to
-  0.13 of the networks. Frequency 48 is main in 0.52.
-
-## 3. The table's summits are the single waves
-
-2001 units from Gaussian patterns, `climb`:
-
-| table | least power of a role in the winning frequency ≥ 0.99 | ≥ 0.9 | ≥ 0.5 | at 48 | at each other |
+| tilted at, read at | lead in `ln S` | grew in | growth of the plain twin, mean `ln` | exponent as fixed before | winners from the raised half |
 |---|---|---|---|---|---|
-| full | 1.000 | 1.000 | 1.000 | 0.034 | 0.021 (0.015 to 0.028) |
-| half, 4 seeds | 0 to 0.035 | 1.000 | 1.000 | 0.031 to 0.040 | 0.020 |
-| rows in random order | 0 | 0 | 0 | | |
+| 45, at once | 0.49 (0.48 to 0.50) | | | | 0.87 |
+| 45, 70 | 0.60 (0.58 to 0.61) | 24 of 24 | 0.55 | 0.37 (0.33 to 0.39) | 0.85 |
+| 45, 100 | 0.82 (0.78 to 0.85) | 24 of 24 | 1.05 | 0.50 (0.46 to 0.52) | 0.82 |
+| 45, 150 | 1.33 (1.19 to 1.48) | 24 of 24 | 1.37 | 0.74 (0.66 to 0.79) | 0.83 |
+| 70, at once | 0.49 (0.49 to 0.50) | | | | 0.79 |
+| 70, 100 | 0.57 (0.56 to 0.59) | 24 of 24 | 0.50 | **0.30 (0.25 to 0.34)**, foretold 0.4 to 1.0 | 0.69 |
+| 70, 150 | 0.94 (0.83 to 1.04) | 24 of 24 | 0.82 | 0.78 (0.65 to 0.86) | 0.74 |
 
-Nothing here is told about waves: the table's own coupling has no other summit. Two predictions fail: the
-frequency with the largest pull at the start wins in 0.41 of the units, not 0.8; and 48 takes 1.65 times
-the share of another frequency, not less. That is far from the factor 4.3 between networks, so a unit alone
-does not explain it.
+With the halves of another seed the lead is 0.00 to −0.06. The lead at once is 0.49 and not 0.57. The forecast for 70 to 100 fails: the lead grows, but slower than the
+2/3 law. Where it is lost (chosen after seeing this): a table's share of a wave has the lead `4 ln 1.1`, and three tables stand in `S`, which makes 0.57; 25 epochs later
+the tables hold 0.46 (tilt at 45) or, 30 epochs later, 0.44 (tilt at 70), while the units have gone from −0.08 to 0.14. A change put into the table alone partly wears off there and is
+taken over by the units; the law for a lead shared by all six factors does not describe that passage. Read wave by wave from one epoch to the next (the lead of
+each wave grown by its own plain growth, `settled_table`), the exponent is 0.36 and then 0.54, 0.62 for the tilt at 45, and 0.29 and then 0.66 for the tilt at 70.
+@AGAINTABLE@
 
-## 4. The table's part of the force is diagonal in characters; the whole force is not
+Across the 48 waves of one plain network, with no intervention, the same law gives 0.40, 0.60 and 0.55 for the three intervals (10% to 90%: 0.30 to 0.50, 0.40 to 0.75, 0.35 to 0.65).
 
-Own share of the answer to the same push, `pull`, four seeds, mean (the range is within ±0.03; chance 0.021):
+**B, another loss from epoch 150 on.** 16 networks.
 
-| pull of | cells | epoch | characters | additive | random | size of the answer |
+| loss | N at 150 | 200 | 300 | 500 | Σ S at 500 | N above the plain twin's at 500 |
 |---|---|---|---|---|---|---|
-| table | full | 0 | 0.54 | 0.02 | 0.03 | 0.10 |
-| table | full | 5 | 0.42 | 0.03 | 0.04 | 0.11 |
-| table | full | 30 | 0.42 | 0.07 | 0.09 | 0.10 |
-| table | full | 70 | 0.57 | 0.21 | 0.22 | 0.13 |
-| table | half | 0 | 0.074 | 0.020 | 0.025 | 0.33 |
-| table | half | 5 | 0.10 | 0.05 | 0.05 | 0.31 |
-| table | half | 30 | 0.13 | 0.07 | 0.08 | 0.27 |
-| table | half | 70 | 0.26 | 0.19 | 0.19 | 0.30 |
-| loss | full | 0 | 0.62 | 0.61 | 0.61 | 0.91 |
-| loss | full | 30 | 0.49 | 0.50 | 0.43 | 7.1 to 8.2 |
-| loss | half | 0 | 0.52 | 0.51 | 0.52 | 1.0 |
-| loss | half | 30 | 0.48 | 0.49 | 0.43 | 7.5 to 8.8 |
+| T = 1, plain | 5.5 | 5.9 | 6.8 (5.3 to 7.5) | 7.5 (7.0 to 8.2) | 34 | |
+| T = 0 | 5.5 | 2.3 | 2.6 (1.3 to 3.4) | 3.3 (2.1 to 4.4) | 87 | 0 of 16 |
+| T = 0.3 | 5.5 | 7.2 | 10.1 (9.1 to 10.9) | 12.1 (11.5 to 12.9) | 47 | 16 of 16 |
+| T = 3 | 5.5 | 5.5 | 5.3 (4.3 to 5.7) | 5.4 (4.6 to 6.1) | 19 | 1 of 16 |
 
-- Only the table tells the bases apart, and it does so as derived: characters 0.42 to 0.57 (0.6 was expected),
-  the others near chance until the waves form.
-- On the half the share falls to 0.07 to 0.13, not to half of itself. The answer is three times larger and
-  its own part about the same: ten times the power is noise. The derivation counted the noise of the product
-  `u v w` alone. The odd part `h/2` of the activation cancels when all 96 divisors are summed, and does
-  not over half of them (derived in outline, not measured apart). The noise has no direction: at epoch 0 a
-  character's own plane gets 3.8 times the power of any other, 55 times on the full table.
-- The whole force hardly knows of waves: on the full table its answer is 9 times larger than
-  the table's at epoch 0 and 70 to 80 times at epoch 30 (3 and 28 on the half), and stays in the pushed
-  pattern about equally in every basis. So "each frequency grows on its own" holds for the table's
-  part of the force and not for the loss as a whole, where half of the answer to a push goes elsewhere.
-- `push`, the first design, eight seeds: at epoch 0 the slope keeps 0.57, 0.56 and 0.53 on the full table
-  (characters, additive, random), at epoch 30 0.14, 0.34 and 0.26. Ten updates of AdamW keep 0.11 in all bases at
-  epoch 0, and 0.17, 0.35 and 0.27 at epoch 30 on the half. Its bases are pushed along different directions, so
-  they are not to be compared with each other.
+All three forecasts of the number hold (3 or fewer; 8 or more; fewer than the plain twin). The forecast of which losers come fails: with the plain loss the rank correlation of
+the amplitude at 500 with the amplitude at 150 is 0.83 (foretold 0.4), with the push at 150 −0.14 (foretold 0.4), with `amplitude^(2/3) · push` 0.80 (foretold 0.6, but no better than the amplitude alone).
+Newcomers above 5% at epoch 500: 3 (1 to 4), 7 (6 to 8) with T = 0.3. @RANK@
 
+**C, dear wrong answers.** 24 networks, 6 added in the loss to the logits `±D` steps off, `D` drawn twice for each network.
+
+| | epoch 200 | epoch 300 | foretold at 300 |
+|---|---|---|---|
+| rank correlation, over the losers, of the difference of the amplitudes with that of `1 − cos(2πkD/96)` | 0.67 (0.36 to 0.80) | 0.50 (0.19 to 0.62) | 0.3 |
+| above 0 | 24 of 24 | 24 of 24 | 20 of 24 |
+| with the `D` of other networks | −0.01 (−0.20 to 0.17) | 0.00 (−0.19 to 0.18) | 0 |
+| mean `1 − cos` of the newcomers at their own `D`, at the twin's | 1.44, 0.98 (43 newcomers) | 1.26, 1.11 (75) | 1.3 or more, 1.0 |
+
+So the push of the loss acts on the losers as the arithmetic says when it is large and one-sided. In an undisturbed network it is there but does not order the losers, whose amplitudes differ by far more.
+The number of waves did not change (6.4 and 6.1 at epoch 300).
+
+**D, the spread of the head starts, set at epoch 45.** 16 networks.
+
+@DTABLE@
+
+**E, another epsilon from epoch 150 on.** 12 networks, against the plain twins of B.
+
+| epsilon | N at 300 | N at 500 | above the plain twin's at 500 | Σ S at 500 |
+|---|---|---|---|---|
+| 1e-8, plain | 6.7 | 7.5 | | 35 |
+| 1e-12 | 6.7 | **7.4**, foretold 9 | 2 of 12, foretold 10 | 33, foretold above 35 |
+| 1e-6 | 6.7, foretold 6.0 | 7.0, foretold 6.3 | 1 of 12 | 32 |
+
+Refuted: a smaller `epsilon` does not feed the late stage. A larger one slows it by half a wave.
+
+A pattern seen afterwards and tested by nothing: over the plain, softer, sharper and `epsilon` twins the number goes with the total amplitude `Σ S`, whatever the arm (5.3 to 5.5 waves at 12 to 19; 5.9 at 20;
+6.8 at 29; 7.0 to 7.5 at 32 to 35; 7.8 to 8.0 at 37; 7.2 at 38; 10 at 45; 12 at 47). The linear loss breaks it (2 to 3 at 87).
 ## Predictions
+
+Rounds one to three were committed before their runs, except the counts by orbit, of which nothing was foretold.
 
 | prediction | held |
 |---|---|
 | `power` keeps ≥ 0.95 against `mK` | yes, 0.99 |
-| `power` keeps ≤ 0.25 against `K` | no, 0.30: 48 is a fixed point |
+| `power` keeps ≤ 0.25 against `K` | no, 0.30: the maps leave 0.23 of `K` in place |
 | `rounding` within 0.05 of `power` | yes |
 | `power-start` 0.45 to 0.75 | yes, 0.63 |
 | `channels` 0.5 to 0.8, more than `power-start` | yes, 0.76; by 0.13, standard error 0.05 |
@@ -333,21 +296,53 @@ Own share of the answer to the same push, `pull`, four seeds, mean (the range is
 | push at epoch 0: all bases 0.4 to 0.7, within 0.15 | yes |
 | push at epochs 30 to 100: characters ≥ 0.6, others ≤ 0.15 | no: 0.14 and 0.26 to 0.34 |
 | ten updates of AdamW: characters 0.25 to 0.5 on the full table | only at epoch 5; 0.11 at 0, 0.17 at 30 |
-| label tensor: 1, `ρ`, < 0.05 | yes, tests: 1.000, 0.501, 0.011 |
+| label tensor: 1, `ρ`, < 0.05 | yes, tests: 1.000, 0.501, 0.012 |
 | `climb`, full: ≥ 99% pure | yes, all |
 | `climb`, full: largest pull at the start wins ≥ 80% | no, 41% |
 | `climb`, half: ≥ 90% at 0.9 | yes, all |
 | `climb`: 48 less than another | no, 1.65 times more |
-| `climb`, rows in random order: < 5% above 0.5 | yes, none |
+| `climb`, rows in random order: < 5% above 0.5 | yes, none; nearly by definition |
 | table's pull, full: characters ≥ 0.6, others ≤ 0.06 | partly: 0.42 to 0.57; others 0.02 to 0.04 at epochs 0 and 5, 0.07 to 0.09 at 30, 0.2 at 70 |
 | table's pull, half: characters 0.3 to 0.5 | no, 0.07 to 0.26 |
 
+Rounds four to seven, after the review. The commits: 86cceb999 at 14:46, the 24 runs of `negative` from 14:50; 11e962b7c
+at 21:13 for the graded measures of those runs, of which only the scores on the held-out half had been read; 301990d76 at
+21:20, the 40 runs from 21:21; d325c2461 at 21:54, the readings after it; e334b1953 at 21:59, the runs of `half` after it.
+The numbers of `batches`, `thresholds`, `order` in pairs, `climb` with the constant and `pull` with the probabilities
+held were known from the review: they are repetitions.
+
+| prediction | held |
+|---|---|
+| `negative`, 24 networks: kept 0.55 to 0.70 | no, 0.535 |
+| … even winners kept more than odd ones by 0 to 0.15 | no, 0.30, standard error 0.09: more |
+| … strengths 0.55 to 0.75; even less odd 0 to 0.15 | yes, 0.58; no, 0.26, standard error 0.09: more |
+| strengths of `batches` 0.80 to 0.95; two seeds 0 ± 0.05 | yes, 0.90; yes, 0.00 |
+| derived: noise past the block 0.269, odd part 0.11 | yes, 0.268 and 0.113 |
+| 40 networks: even winners less odd ones 0.10 to 0.25 | yes, 0.14, standard error 0.08 |
+| … strengths, even less odd 0.05 to 0.25 | yes, 0.22, standard error 0.06 |
+| … drive with the strength lost, odd +0.05 to +0.25 | yes, 0.183, standard error 0.038 |
+| … the same, even 0 ± 0.06 | no, 0.107, standard error 0.038; in all 82 networks 0.044, standard error 0.026 |
+| 200 networks: drive with the last strengths 0.08 to 0.13, odd and even alike | partly: 0.092; odd 0.065, even 0.111, standard errors 0.017 |
+| 82 networks, odd: `r` turns to `−r` within 0.05 | yes, +0.074 to −0.122; even: +0.140 and +0.099 |
+| no phase turned: even less odd 0 ± 0.1 | `channels` 0.03, `batches` 0.03; no in `power-start`, 0.14, standard error 0.09 |
+| … drive with the strength lost 0 ± 0.06 | `power-start` 0.00, `batches` 0.02; no in `channels`, 0.10, standard error 0.055 |
+| `half`, 40 networks (seventh round) | not run yet |
+
 ## Limits
 
-- 300 epochs, one size, one rate; winners by the threshold of 5% of `explain`, not tuned here.
+- 300 epochs, one size, one rate; winners by the threshold of 5% of `explain`, not tuned here, with the correlation of
+  the strengths beside it.
 - 12 seeds where 16 were planned; `rounding` on 5, `power` on 8. Seven seeds of three arms ran on the
   processor against originals from the GPU, a difference of the size of `rounding`.
 - The exact statement covers the renaming of numbers. Schur's needs a state that the shifts keep, which no
-  random start is: it describes the table's part of the force, and `pull` measures how far it carries.
-- Why 48 is favoured is open here. Its coupling is `√2` that of any other frequency per unit of power (point
-  8), which one unit alone turns into 1.65 and the network into 4.3.
+  random start is: it describes the table's part of the force, and `pull` measures how far it carries: 0.07 to 0.26 of
+  the answer on the half. The step from there to the waves of a trained network is a conjecture.
+- `shift` and `negative` also change which answer each trained cell has, hence the leaks that the half lets through.
+  `negative` changes their sign where the wave of the answer is odd and nowhere else, so the odd frequencies lose the
+  drive's sign and more of the leaks at once. The reversal of the correlation with the start's drive is the drive's; how much of
+  the difference of 0.20 is, these runs do not say.
+- A standard error is over networks. The 47 frequencies of one network compete and are not independent, which the errors
+  over networks allow for and the counts of winners (52 of 133 and so on) do not.
+- Why 48 is present so often is open. Its coupling is `√2` that of any other frequency per unit of power (point 8), which
+  one unit alone turns into 1.65 times the wins; the networks give it twice the mean strength.
+- Nothing here says why about six waves are left.
