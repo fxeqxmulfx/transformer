@@ -27,7 +27,7 @@ pub struct Data {
     tables: BTreeMap<(String, usize), BTreeMap<u32, Table>>,
 }
 
-fn standardized(values: &[f64]) -> Vec<f64> {
+pub fn standardized(values: &[f64]) -> Vec<f64> {
     let count = values.len() as f64;
     let mean = values.iter().sum::<f64>() / count;
     let deviation = (values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / count).sqrt();
@@ -35,12 +35,12 @@ fn standardized(values: &[f64]) -> Vec<f64> {
 }
 
 /// The correlation of two standardized columns.
-fn product(first: &[f64], second: &[f64]) -> f64 {
+pub fn product(first: &[f64], second: &[f64]) -> f64 {
     first.iter().zip(second).map(|(first, second)| first * second).sum::<f64>() / first.len() as f64
 }
 
 /// The chance that one of the `WINNERS` largest of `outcome` has a larger `score` than one of the others.
-fn area(score: &[f64], outcome: &[f64]) -> f64 {
+pub fn area(score: &[f64], outcome: &[f64]) -> f64 {
     let mut order: Vec<usize> = (0..outcome.len()).collect();
     order.sort_by(|&first, &second| outcome[second].total_cmp(&outcome[first]));
     let (winners, losers) = order.split_at(WINNERS);
@@ -49,7 +49,7 @@ fn area(score: &[f64], outcome: &[f64]) -> f64 {
 }
 
 /// The mean and its standard error over networks.
-fn estimate(values: &[f64]) -> (f64, f64) {
+pub fn estimate(values: &[f64]) -> (f64, f64) {
     let count = values.len() as f64;
     let mean = values.iter().sum::<f64>() / count;
     let variance = values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (count - 1.0).max(1.0);
@@ -183,7 +183,7 @@ fn single(data: &Data, arm: &str, target: &str, epochs: &[usize]) -> Result<()> 
 }
 
 /// The solution of `(matrix + ridge · I) x = side` for a symmetric positive matrix, by Cholesky.
-fn solve(matrix: &[Vec<f64>], side: &[f64], ridge: f64) -> Vec<f64> {
+pub fn solve(matrix: &[Vec<f64>], side: &[f64], ridge: f64) -> Vec<f64> {
     let count = side.len();
     let mut lower = vec![vec![0.0; count]; count];
     for row in 0..count {

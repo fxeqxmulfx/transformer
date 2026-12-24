@@ -5,7 +5,7 @@ use super::*;
 use std::io::Write;
 
 /// The columns of `read` after the arm, the start, the epoch and the frequency.
-pub const NAMES: [&str; 62] = [
+pub const NAMES: [&str; 78] = [
     // What the network holds of the wave: its share of the rows' power, `Σ A B C / 8` and the drive.
     "row_power", "size", "drive",
     // Of the rows alone: `e·e` (more cosine than sine), its square (circle or line), `e* J e` squared, how few channels
@@ -31,6 +31,15 @@ pub const NAMES: [&str; 62] = [
     "crowd_wv", "crowd_ww",
     // `Σ |u|²` over the units, weighted by the power of all that they read as `a`, as `b` and write, and so on.
     "u_in_u", "u_in_v", "u_in_w", "v_in_u", "v_in_v", "v_in_w", "w_in_u", "w_in_v", "w_in_w",
+    // The real parts, which mean something because one table serves `a`, `b` and `q`: `Re Σ u²` over `Σ |u|²`, and so on;
+    // and the three sums that become the drive once a unit writes against what it reads, `w = −κ u`: then
+    // `Re u v̄ w̄ = −κ |u|² Re v`.
+    "real_u", "real_v", "real_w", "real_drive_u", "real_drive_w", "real_drive_uw",
+    // The square of the activation mixes three waves of the numerator: `Σ_i mean_a u_k u w` and `Σ_i mean_a u² w_k`.
+    "triple_u", "triple_w",
+    // At the start alone (0 later): the pull of the loss of the whole table on the wave, `−Re ⟨e_k, ∂L⟩` through the rows,
+    // through `Up` as `a`, as `b`, and through `Down`; then the same for the first update of AdamW, `−sign ∂L`.
+    "pull_rows", "pull_u", "pull_v", "pull_w", "step_rows", "step_u", "step_v", "step_w",
 ];
 
 fn times(first: Complex, second: Complex) -> Complex {
@@ -58,6 +67,10 @@ pub struct Waves {
     zero: Vec<f64>,
     /// `u`, `v` and `w` at `k = 0..=48`, of 128 units.
     roles: [Vec<Vec<Complex>>; 3],
+    /// `Σ_i u_i(t)² w_i`'s two factors on the wave: the waves of `u_i u_i` and of `u_i w_i` over the logarithms.
+    squares: [Vec<Vec<Complex>>; 2],
+    /// The last eight columns, by frequency.
+    pulls: Option<Vec<[f64; 8]>>,
 }
 
 /// `(J r)_c`: the pairs `(x, y)` of channels become `(−y, x)`.
@@ -100,7 +113,106 @@ impl Waves {
             rows.iter().map(|wave| read(&turned(wave))).collect(),
             rows.iter().map(|wave| write(wave)).collect(),
         ];
-        Self { rows, zero: row(0), roles }
+        let signals = |waves: &[Vec<Complex>]| -> Vec<f64> {
+            let circle = circle();
+            (0..ORDER)
+                .flat_map(|time| {
+                    let mut sums = vec![0.0; HIDDEN];
+                    for (frequency, wave) in waves.iter().enumerate() {
+                        let (cosine, sine) = circle[frequency * time % ORDER];
+                        for (sum, value) in sums.iter_mut().zip(wave) {
+                            *sum += value.0 * cosine - value.1 * sine;
+                        }
+                    }
+                    sums
+                })
+                .collect()
+        };
+        let roles: [Vec<Vec<Complex>>; 3] = roles;
+        let (reads, writes) = (signals(&roles[0]), signals(&roles[2]));
+        let mixed = |other: &[f64]| {
+            amplitudes(&reads.iter().zip(other).map(|(first, second)| first * second).collect::<Vec<_>>(), HIDDEN)
+        };
+        let squares = [mixed(&reads), mixed(&writes)];
+        Self { rows, zero: row(0), roles, squares, pulls: None }
+    }
+
+    /// `e_k`, and `u` at `k` over the units.
+    pub fn row(&self, frequency: usize) -> &[Complex] {
+        &self.rows[frequency]
+    }
+
+    pub fn read_as_first(&self, frequency: usize) -> &[Complex] {
+        &self.roles[0][frequency]
+    }
+
+    fn triples(&self, frequency: usize) -> [f64; 2] {
+        let along = |own: &[Complex], other: &[Complex]| {
+            total(own.iter().zip(other).map(|(&own, &other)| against(own, other))).0
+        };
+        [
+            along(&self.roles[0][frequency], &self.squares[1][frequency]),
+            along(&self.roles[2][frequency], &self.squares[0][frequency]),
+        ]
+    }
+
+    /// Adds the pull of the loss of the whole table on every wave.
+    pub fn with_pulls(mut self, weights: &[f32]) -> Self {
+        let shape = shape();
+        let split = Split::new(1);
+        let cells: Vec<Row> = split.train.into_iter().chain(split.heldout).collect();
+        let slope = Host::new(shape, weights.to_vec()).gradient(&cells);
+        let sign: Vec<f32> = slope.iter().map(|value| value.signum()).collect();
+        let numbers = numbers_by_logarithm();
+        let by_change = |change: &[f32]| -> Vec<[f64; 4]> {
+            // The change of the normalized rows; what is along a row is lost to its norm, and the pull on the raw row is
+            // already across it for the gradient but not for its signs.
+            let rows: Vec<f64> = numbers
+                .iter()
+                .flat_map(|&number| {
+                    let raw: Vec<f64> =
+                        weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect();
+                    let scale = (raw.iter().map(|value| value * value).sum::<f64>() / WIDTH as f64).sqrt();
+                    let turn: Vec<f64> =
+                        change[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value) / scale).collect();
+                    let along = raw.iter().zip(&turn).map(|(raw, turn)| raw * turn).sum::<f64>()
+                        / (WIDTH as f64 * scale * scale);
+                    raw.iter().zip(turn).map(|(raw, turn)| turn - along * raw).collect::<Vec<_>>()
+                })
+                .collect();
+            let moved = amplitudes(&rows, WIDTH);
+            let (up, down) = (&change[shape.up(0)..shape.down(0)], &change[shape.down(0)..]);
+            let through = |wave: &[Complex], own: &[Complex], writes: bool| {
+                (0..HIDDEN)
+                    .map(|unit| {
+                        let moved = total(wave.iter().enumerate().map(|(channel, value)| {
+                            let place = if writes { unit * WIDTH + channel } else { channel * HIDDEN + unit };
+                            let weight = f64::from(if writes { down[place] } else { up[place] });
+                            (value.0 * weight, value.1 * weight)
+                        }));
+                        against(moved, own[unit]).0
+                    })
+                    .sum::<f64>()
+            };
+            (0..=FREQUENCIES)
+                .map(|frequency| {
+                    let wave = &self.rows[frequency];
+                    let own = total(moved[frequency].iter().zip(wave).map(|(&moved, &wave)| against(moved, wave))).0;
+                    let turned = turned(wave);
+                    [
+                        -own,
+                        -through(wave, &self.roles[0][frequency], false),
+                        -through(&turned, &self.roles[1][frequency], false),
+                        -through(wave, &self.roles[2][frequency], true),
+                    ]
+                })
+                .collect()
+        };
+        let pulls = by_change(&slope).into_iter().zip(by_change(&sign)).map(|(pull, step)| {
+            std::array::from_fn(|place| if place < 4 { pull[place] } else { step[place - 4] })
+        });
+        self.pulls = Some(pulls.collect());
+        self
     }
 
     /// The wave `frequency` of `waves`, folded back into `0..=48` by conjugation.
@@ -214,6 +326,15 @@ impl Waves {
             let own = &self.roles[own][frequency];
             values.extend((0..3).map(|other| sum(&|unit| square(own[unit]) * content(other, unit))));
         }
+        let real = |waves: &[Complex]| twist(waves, waves).0 / power(waves);
+        values.extend([real(u), real(v), real(w)]);
+        values.extend([
+            sum(&|unit| square(u[unit]) * v[unit].0),
+            sum(&|unit| square(w[unit]) * v[unit].0),
+            sum(&|unit| against(u[unit], w[unit]).0 * v[unit].0),
+        ]);
+        values.extend(self.triples(frequency));
+        values.extend(self.pulls.as_ref().map_or([0.0; 8], |pulls| pulls[frequency]));
         assert_eq!(values.len(), NAMES.len());
         values
     }
@@ -231,7 +352,9 @@ pub fn read(directory: &Path, out: &Path, seeds: std::ops::Range<u32>) -> Result
         }
     }
     let one = |&(seed, arm, epoch): &(u32, Arm, usize)| -> Result<String> {
-        let waves = Waves::of(&weights_at(directory, arm, seed, epoch)?);
+        let weights = weights_at(directory, arm, seed, epoch)?;
+        let waves = Waves::of(&weights);
+        let waves = if epoch == 0 { waves.with_pulls(&weights) } else { waves };
         let mut text = String::new();
         for frequency in 1..=FREQUENCIES {
             let values: Vec<String> = waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
@@ -270,6 +393,38 @@ mod tests {
             let (values, expected) = (waves.quantities(frequency), expected[frequency - 1]);
             assert!(close(values[1], expected.size) && close(values[2], expected.drive), "{frequency}");
             assert!(close(values[14], expected.roles[0].powi(2)) && close(values[16], expected.roles[2].powi(2)));
+        }
+    }
+
+    /// The pulls are half the rates at which the powers grow down the gradient, one matrix moved at a time.
+    #[test]
+    fn the_pulls_are_the_first_growth_of_the_powers() {
+        let weights = data::initial(6, WIDTH, 1, HIDDEN);
+        let split = Split::new(1);
+        let cells: Vec<Row> = split.train.into_iter().chain(split.heldout).collect();
+        let slope = Host::new(shape(), weights.clone()).gradient(&cells);
+        let before = Waves::of(&weights).with_pulls(&weights);
+        let place = |name: &str| NAMES.iter().position(|known| *known == name).expect("a column");
+        let shape = shape();
+        for (part, power, pull) in [
+            (0..shape.up(0), "row_power", "pull_rows"),
+            (shape.up(0)..shape.down(0), "u_square", "pull_u"),
+            (shape.up(0)..shape.down(0), "v_square", "pull_v"),
+            (shape.down(0)..shape.parameters(), "w_square", "pull_w"),
+        ] {
+            let rate = 1e-4;
+            let moved = |sign: f32| {
+                let mut moved = weights.clone();
+                part.clone().for_each(|place| moved[place] -= sign * rate * slope[place]);
+                Waves::of(&moved)
+            };
+            let (plus, minus) = (moved(1.0), moved(-1.0));
+            for frequency in [2, 31] {
+                let [plus, minus] = [&plus, &minus].map(|waves| waves.quantities(frequency)[place(power)]);
+                let (growth, expected) =
+                    ((plus - minus) / (4.0 * f64::from(rate)), before.quantities(frequency)[place(pull)]);
+                assert!((growth - expected).abs() < 0.02 * expected.abs().max(1.0), "{pull} {frequency}: {growth} {expected}");
+            }
         }
     }
 

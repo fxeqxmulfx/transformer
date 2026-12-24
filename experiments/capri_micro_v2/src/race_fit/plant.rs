@@ -1,0 +1,221 @@
+//! Interventions on the first weights: even starts whose self copies are shuffled among the waves, whose waves are
+//! turned to cosines or to sines, or in which six waves are given both advantages.
+
+use super::learn::{area, estimate, product, solve, standardized};
+use super::quantities::{NAMES, Waves};
+use super::*;
+
+/// The waves compared: all but 48.
+const COUNT: usize = FREQUENCIES - 1;
+/// How many waves are given both advantages.
+const CHOSEN: usize = 6;
+
+/// The waves in a random order that depends on the start.
+fn order(seed: u32) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..COUNT).collect();
+    data::Random(u64::from(seed) ^ 0x706c616e74000001).shuffle(&mut order);
+    order
+}
+
+fn column(weights: &[f32], name: &str) -> Vec<f64> {
+    let place = NAMES.iter().position(|known| *known == name).expect("a known quantity");
+    let waves = Waves::of(weights);
+    (1..=COUNT).map(|frequency| waves.quantities(frequency)[place]).collect()
+}
+
+/// Gives the waves `k` the self copies `Re Σ_i u_i w̄_i = wanted[k - 1]` by the least change of `Down`.
+fn set_copies(weights: &mut [f32], wanted: &[f64]) {
+    let (waves, now) = (Waves::of(weights), column(weights, "copy_uw"));
+    // The copy of a wave is linear in `Down`; its slope there is `Re(u_i ē)`.
+    let slopes: Vec<Vec<f64>> = (1..=COUNT)
+        .map(|frequency| {
+            let (read, wave) = (waves.read_as_first(frequency), waves.row(frequency));
+            read.iter().flat_map(|unit| wave.iter().map(move |row| unit.0 * row.0 + unit.1 * row.1)).collect()
+        })
+        .collect();
+    let dot = |first: &[f64], second: &[f64]| first.iter().zip(second).map(|(first, second)| first * second).sum();
+    let matrix: Vec<Vec<f64>> =
+        slopes.iter().map(|first| slopes.iter().map(|second| dot(first, second)).collect()).collect();
+    let side: Vec<f64> = wanted.iter().zip(&now).map(|(wanted, now)| wanted - now).collect();
+    let factors = solve(&matrix, &side, 0.0);
+    let down = &mut weights[shape().down(0)..];
+    for (factor, slope) in factors.iter().zip(&slopes) {
+        down.iter_mut().zip(slope).for_each(|(weight, slope)| *weight += (factor * slope) as f32);
+    }
+}
+
+/// Turns each wave whose `wanted` is given by the least angle that makes `e·e` real, positive for `true`, so that the wave
+/// is as much of a cosine as it can be, and a sine for `false`. Its power and its copies stay.
+fn turn(weights: &mut [f32], wanted: &[Option<bool>]) {
+    let table = &mut weights[..P * WIDTH];
+    let (numbers, circle) = (numbers_by_logarithm(), circle());
+    let mut rows: Vec<Vec<f64>> = table
+        .chunks_exact(WIDTH)
+        .map(|row| crate::model::rms_norm(&row.iter().map(|&value| f64::from(value)).collect::<Vec<_>>()))
+        .collect();
+    let ordered: Vec<f64> = numbers.iter().flat_map(|&number| rows[number].iter().copied()).collect();
+    for ((wave, wanted), frequency) in amplitudes(&ordered, WIDTH)[1..].iter().zip(wanted).zip(1..) {
+        let Some(cosine) = wanted else { continue };
+        let own = wave.iter().fold((0.0, 0.0), |sum, value| {
+            (sum.0 + value.0 * value.0 - value.1 * value.1, sum.1 + 2.0 * value.0 * value.1)
+        });
+        let aim = if *cosine { 0.0 } else { std::f64::consts::PI };
+        let mut angle = (aim - own.1.atan2(own.0)) / 2.0;
+        angle -= std::f64::consts::PI * (angle / std::f64::consts::PI).round();
+        for (time, &number) in numbers.iter().enumerate() {
+            let (cosine, sine) = circle[frequency * time % ORDER];
+            // Re(e (e^{iθ} − 1) ω^{kt}).
+            let factor = ((angle.cos() - 1.0) * cosine - angle.sin() * sine, (angle.cos() - 1.0) * sine + angle.sin() * cosine);
+            rows[number].iter_mut().zip(wave).for_each(|(value, wave)| *value += wave.0 * factor.0 - wave.1 * factor.1);
+        }
+    }
+    for (raw, row) in table.chunks_exact_mut(WIDTH).zip(&rows) {
+        let length = |sum: f64| (sum / WIDTH as f64).sqrt();
+        let scale = length(raw.iter().map(|&value| f64::from(value).powi(2)).sum())
+            / length(row.iter().map(|value| value * value).sum());
+        raw.iter_mut().zip(row).for_each(|(raw, row)| *raw = (row * scale) as f32);
+    }
+    equalize(table);
+}
+
+/// `turn`, repeated: the rows are normalized after each turn, which disturbs the waves a little.
+fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
+    (0..5).for_each(|_| turn(weights, wanted));
+}
+
+/// The start of an arm.
+pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
+    let (mut weights, order) = (even_start(seed), order(seed));
+    match arm {
+        Arm::First | Arm::Second | Arm::Whole => {}
+        Arm::Copies => {
+            let copies = column(&weights, "copy_uw");
+            let wanted: Vec<f64> = order.iter().map(|&place| copies[place]).collect();
+            set_copies(&mut weights, &wanted);
+        }
+        Arm::Turned => {
+            let mut wanted = vec![None; COUNT];
+            order.iter().enumerate().for_each(|(rank, &place)| wanted[place] = Some(rank % 2 == 0));
+            // Normalizing the turned rows shifts the copies a little; `Down` puts them back.
+            let copies = column(&weights, "copy_uw");
+            settle(&mut weights, &wanted);
+            set_copies(&mut weights, &copies);
+        }
+        Arm::Planted => {
+            let mut wanted = vec![None; COUNT];
+            order[..CHOSEN].iter().for_each(|&place| wanted[place] = Some(true));
+            settle(&mut weights, &wanted);
+            // The chosen exchange their copies with the six lowest.
+            let mut copies = column(&weights, "copy_uw");
+            let mut ranked: Vec<usize> = (0..COUNT).collect();
+            ranked.sort_by(|&first, &second| copies[first].total_cmp(&copies[second]));
+            let lowest = &ranked[..CHOSEN];
+            let givers = lowest.iter().filter(|place| !order[..CHOSEN].contains(place));
+            let takers = order[..CHOSEN].iter().filter(|place| !lowest.contains(place));
+            givers.zip(takers).for_each(|(&giver, &taker)| copies.swap(giver, taker));
+            set_copies(&mut weights, &copies);
+        }
+    }
+    weights
+}
+
+/// `fit effects DIR FROM COUNT`: what the interventions did to the outcome at epoch 100.
+pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
+    let outcome = |arm: Arm, seed: u32| -> Option<Vec<f64>> {
+        let weights = load(&arm.file(directory, seed, 100)).ok()?;
+        Some(standardized(&column(&weights, "size").iter().map(|size| size.ln()).collect::<Vec<_>>()))
+    };
+    let mut lines: Vec<(&str, Vec<f64>)> = Vec::new();
+    let mut note = |name: &'static str, value: f64| match lines.iter_mut().find(|line| line.0 == name) {
+        Some(line) => line.1.push(value),
+        None => lines.push((name, vec![value])),
+    };
+    for seed in seeds {
+        let order = order(seed);
+        let old = standardized(&column(&even_start(seed), "copy_uw"));
+        let plain = outcome(Arm::First, seed);
+        if let Some(plain) = &plain {
+            note("untouched: correlation with its copies", product(plain, &old));
+        }
+        if let Some(result) = outcome(Arm::Copies, seed) {
+            let new = standardized(&column(&start(Arm::Copies, seed), "copy_uw"));
+            note("copies shuffled: correlation with the new copies", product(&result, &new));
+            note("copies shuffled: correlation with the old copies", product(&result, &old));
+            if let Some(plain) = &plain {
+                note("copies shuffled: agreement with the untouched network", product(&result, plain));
+            }
+        }
+        if let Some(result) = outcome(Arm::Turned, seed) {
+            let cosine: Vec<f64> =
+                (0..COUNT).map(|place| f64::from(u8::from(order.iter().position(|&own| own == place).unwrap() % 2 == 0))).collect();
+            let group = standardized(&cosine);
+            note("turned: correlation with being a cosine", product(&result, &group));
+            note("turned: AUC of being a cosine", area(&group, &result) + ties(&group, &result) / 2.0);
+            if let Some(plain) = &plain {
+                note("turned: the same groups in the untouched network", product(plain, &group));
+                note("turned: agreement with the untouched network", product(&result, plain));
+            }
+        }
+        if let Some(result) = outcome(Arm::Planted, seed) {
+            let top = |result: &[f64]| {
+                let mut ranked: Vec<usize> = (0..COUNT).collect();
+                ranked.sort_by(|&first, &second| result[second].total_cmp(&result[first]));
+                ranked[..CHOSEN].iter().filter(|place| order[..CHOSEN].contains(place)).count() as f64 / CHOSEN as f64
+            };
+            note("planted: share of the chosen six among the six largest", top(&result));
+            if let Some(plain) = &plain {
+                note("planted: the same six in the untouched network", top(plain));
+            }
+        }
+    }
+    println!("measure,networks,mean,standard error");
+    for (name, values) in lines {
+        let (value, error) = estimate(&values);
+        println!("{name},{},{value:.3},{error:.3}", values.len());
+    }
+    Ok(())
+}
+
+/// The share of the pairs of `area` in which the score is the same.
+fn ties(score: &[f64], outcome: &[f64]) -> f64 {
+    1.0 - area(score, outcome) - area(&score.iter().map(|value| -value).collect::<Vec<_>>(), outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn largest(first: &[f64], second: &[f64]) -> f64 {
+        first.iter().zip(second).map(|(first, second)| (first - second).abs()).fold(0.0, f64::max)
+    }
+
+    /// Shuffled copies are the old ones in the order asked for; the table and `Up` stay, `Down` moves little.
+    #[test]
+    fn copies_are_shuffled_by_a_small_change() {
+        let (plain, shuffled) = (even_start(7), start(Arm::Copies, 7));
+        let (old, new) = (column(&plain, "copy_uw"), column(&shuffled, "copy_uw"));
+        let wanted: Vec<f64> = order(7).iter().map(|&place| old[place]).collect();
+        assert!(largest(&new, &wanted) < 1e-3, "{}", largest(&new, &wanted));
+        let down = shape().down(0);
+        assert_eq!(plain[..down], shuffled[..down]);
+        let square = |values: &mut dyn Iterator<Item = f32>| values.map(|value| value * value).sum::<f32>();
+        let moved = square(&mut plain[down..].iter().zip(&shuffled[down..]).map(|(first, second)| first - second));
+        assert!(moved < 0.03 * square(&mut plain[down..].iter().copied()), "{moved}");
+    }
+
+    /// Turned waves are cosines and sines, with the powers equal and the copies as before.
+    #[test]
+    fn turned_waves_keep_their_copies() {
+        let (plain, turned) = (even_start(8), start(Arm::Turned, 8));
+        let (excess, round) = (column(&turned, "cosine_excess"), column(&turned, "ellipticity"));
+        for (rank, &place) in order(8).iter().enumerate() {
+            assert_eq!(excess[place] > 0.0, rank % 2 == 0);
+            assert!((excess[place].powi(2) / round[place] - 1.0).abs() < 0.1, "{} {}", excess[place], round[place]);
+        }
+        let deviation = |values: &[f64]| estimate(values).1 * (COUNT as f64).sqrt();
+        let old = column(&plain, "copy_uw");
+        assert!(largest(&old, &column(&turned, "copy_uw")) < 0.01 * deviation(&old));
+        let powers = column(&turned, "row_power");
+        assert!(deviation(&powers) < 1e-3 * powers[0]);
+    }
+}

@@ -15,6 +15,7 @@ use kernite_cuda::Cuda;
 use std::path::{Path, PathBuf};
 
 mod learn;
+mod plant;
 mod quantities;
 
 const WIDTH: usize = 128;
@@ -131,9 +132,15 @@ enum Arm {
     Second,
     /// The whole table, as many updates.
     Whole,
+    /// As `First`, from a start whose self copies are shuffled among the waves (`plant.rs`).
+    Copies,
+    /// As `First`, from a start whose waves are turned, half to cosines and half to sines.
+    Turned,
+    /// As `First`, from a start in which six waves get the lowest copies and are turned to cosines.
+    Planted,
 }
 
-const ARMS: [Arm; 3] = [Arm::First, Arm::Second, Arm::Whole];
+const ARMS: [Arm; 6] = [Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted];
 
 impl Arm {
     fn name(self) -> &'static str {
@@ -141,15 +148,18 @@ impl Arm {
             Arm::First => "first",
             Arm::Second => "second",
             Arm::Whole => "whole",
+            Arm::Copies => "copies",
+            Arm::Turned => "turned",
+            Arm::Planted => "planted",
         }
     }
 
     fn saved(self) -> &'static [usize] {
-        if self == Arm::Second { &SAVED[SAVED.len() - 1..] } else { &SAVED }
+        if matches!(self, Arm::First | Arm::Whole) { &SAVED } else { &SAVED[SAVED.len() - 1..] }
     }
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
-        let own = if self == Arm::First { seed } else { seed + OTHER };
+        let own = if matches!(self, Arm::Second | Arm::Whole) { seed + OTHER } else { seed };
         let split = Split::new(own);
         let mut cells = split.train;
         if self == Arm::Whole {
@@ -227,7 +237,7 @@ fn train(trainer: &mut impl Trainer, directory: &Path, seed: u32, arm: Arm, last
     if arm.file(directory, seed, end).exists() {
         return Ok(());
     }
-    trainer.begin(even_start(seed))?;
+    trainer.begin(plant::start(arm, seed))?;
     let (cells, mut sampler) = arm.cells(seed);
     for epoch in 1..=end {
         for _ in 0..UPDATES {
@@ -275,13 +285,14 @@ pub fn command(args: &[String]) -> Result<()> {
     };
     match words[..] {
         [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
-            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second or whole")?;
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned or planted")?;
             let last = last.first().map(|last| last.parse()).transpose()?;
             train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
         ["read", directory, out, from, count] => {
             quantities::read(Path::new(directory), Path::new(out), seeds(from, count)?)
         }
+        ["effects", directory, from, count] => plant::effects(Path::new(directory), seeds(from, count)?),
         ["learn", ref rest @ ..] => learn::command(rest),
         _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | learn ...".into()),
     }

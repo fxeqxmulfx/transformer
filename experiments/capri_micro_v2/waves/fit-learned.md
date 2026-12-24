@@ -43,3 +43,30 @@ overlaps of `e_k`, of `J e_k`, and of what the units make of them, with the 46 o
 whole content.
 
 8. Crowding of the rows at epoch 0: −0.10 (both columns); of the units, up to −0.10. If they are 0, the second push is common to all waves.
+
+### What was seen, and the second round of expectations
+
+Read first: 60 starts of the choosing part (3001 to 3060), arms `first` and `whole`. Two things came out larger than foretold. The networks of one even
+start agree far better (first and second 0.66 on 6 starts, first and whole 0.77), and the quantities at epoch 0 foretell far more: 0.56 (five folds) with the
+network on the whole table. The self copy alone gives −0.41, and next to it stands a quantity that I had called unusual: the *cosine excess* `Re(e·e)`, +0.16.
+
+*Why the self copy (derived).* In the first updates the loss is `mean(z_a − z_{a/b})`, and the odd half of the activation puts
+`(g/4s) C_k`, `C_k = Re Σ_i u_i w̄_i = Re e_k* Upᵀ… Down e_k`, on the logit of `a`. The rows' own gradient of that is along `e_k` itself: the wave
+shrinks where it copies itself and grows where the random matrices happen to write it with the wrong sign.
+
+*Why the cosine excess (derived, a mechanism to be tested).* Every wave is pushed to `w = −κ u` in every unit, to cancel the answer `a`. Then
+`Re u v̄ w̄ = −κ |u|² Re v`: the drive no longer asks for matched phases of three waves but for a *real* `v = U_i · J e_k`, negative. The real part of `v`
+reads the cosine part of the wave alone, so a wave with more cosine than sine gets the larger drive. The absolute phase counts because one table serves
+`a`, `b` and `q`, and `x = 1` is the origin of the logarithm.
+
+Expected, written before the runs (starts 3001 to 3060, half and batches of `first`):
+
+9. The first update pulls the rows by the copies: `pull_rows` against `copy_uw` below −0.9 at epoch 0, and `pull_rows` or `step_rows` foretells the winners
+   better than the copy, by 0.02 to 0.05.
+10. `copies` (the 47 self copies shuffled among the waves by the least change of `Down`): the outcome follows the new copies at −0.38 ± 0.05 and
+    the old ones at 0 ± 0.04.
+11. `turned` (each wave turned as a whole, 23 to sines and 24 to cosines; no length, copy or overlap changes): correlation of the outcome
+    with being a cosine +0.20 (0.12 to 0.28); by chance 0 ± 0.02.
+12. `planted` (six random waves get the six lowest copies and are turned to cosines): 0.45 of them end among the six largest, against 0.13.
+13. In the networks at epoch 20 to 45 `v` is real: `Re Σ v² / Σ |v|²` is well above 0 in the winners. In the first round nobody looked, because
+    the drive depends only on the three phases together.
