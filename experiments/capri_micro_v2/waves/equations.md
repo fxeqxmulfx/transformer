@@ -107,6 +107,32 @@ with two numbers `β, Λ` for each interval between checkpoints, fitted to seeds
    at 300 is at least 20% larger; with `q̄ = 1` the strongest are too strong: the summed drive is too large by a
    factor of 1.5 or more.
 
+## After the review, written before the runs and readings below
+
+A reviewer rebuilt the readings and the trainer and changed starts by hand (starts 1161–1184). Its main objections: the twins do
+not show that the row powers hold nearly all that the start decides (a twin is itself one noisy outcome); a drive's growth does not follow its size alone;
+a straight line in `ln S` does as well as the scalar law; the first pace has a table part that goes as the square. I repeat its
+interventions with this track's code on starts that neither of us has used for this, 1121–1140, with the frequency 48 left out of
+every number (it wins in half of all networks, whatever the start), and add one that it did not make.
+
+Arms, all with half and batches `s + 4000`, 300 epochs: `untouched`; `equal` (the 47 row powers made equal in the table);
+`shuffled` (the 47 powers shuffled among the frequencies); `copies` (equal powers, and the 47 *copies*
+`C_k = Re Σ_i û_ik conj ŵ_ik` shuffled by the least change of `Down`). Why the copies: with random phases the even part of `f`
+pushes each drive by `|∇S_k|²`, but the odd part `f ≈ h/2` adds `(g/4s) C_k` to the logit of `a`, which is the wrong answer that every
+cell starts with (`⟨r_a, r_a⟩ = 128`), so the first gradient moves the wave `k` by `−C_k` times itself (derived in `prediction.md` of the track
+"prediction", where `−C_k` is the third column of its score). These equations left it out. It is a candidate for the part of the start that is not in the powers.
+
+17. `untouched` agrees with the original at rank 0.65 ± 0.07, `equal` at 0.35 (0.25 to 0.45); `shuffled` follows its new powers at
+   0.5 and the old ones at 0 ± 0.07. The row powers hold 0.35 to 0.5 of what the start decides (`r²/r₁₂`: `r` the correlation of the powers with one
+   network, `r₁₂` that of two networks of one start).
+18. In the `equal` networks the order at 300 correlates with `−C_k` at 0.15 to 0.35 and with the first pace `|∇S_k|²` at 0.15 to 0.35; the drive at 0
+   below 0.15.
+19. In `copies` the order follows the new copies at 0.15 or more and the old ones at 0 ± 0.07.
+20. The exchange of the sizes of the drives in places 3 (A) and 14 (B) at epoch 100, starts 1121–1144: over 25 epochs A grows faster than B though smaller
+   in at least 75%; after 100 epochs B is above A in at least 70%; the part of the gap that follows size is 1.5 to 2.5 times the first gap.
+21. The weights know it: the true pull on the exchanged start, `Σ_layer root ⟨pull, ∇S⟩ / S` with no fit, puts A's growth above B's in at least 75%. And
+   over 100→150 this pull explains more of the growth of `ln S` within a network than the size does. If not, the gradient of the moment is not the state either.
+
 # Results
 
 ## In short
