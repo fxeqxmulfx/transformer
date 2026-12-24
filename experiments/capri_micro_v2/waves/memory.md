@@ -150,3 +150,7 @@ Two seeds (11, 17), 12,000 updates at most (8,000 for the larger one).
     later: above 5,000 updates at 3259, and more than 1.1 times the updates of `H 128` at 4190.
 14. In at least 6 of these 8 runs the updates to half of the held-out cells are those the rule above gives for the
     waves at the 99% mark, to within a factor 1.5.
+
+15. (Written after the four runs of the small network were read, before these.) The small network answers half of the held-out
+    cells at `N = 2328` within 8,000 updates on both seeds, where the larger one does not in 20,000; at 1862, where 99% of the ascents
+    end in a wave but a wave is paid no more than a list, it does not in 12,000.
