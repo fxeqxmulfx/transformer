@@ -535,6 +535,114 @@ fn run_of(path: &Path) -> Result<(u32, usize)> {
     Ok((seed, epoch.ok_or("e*.bin")?.parse()?))
 }
 
+/// Reads the file of `push`. For each checkpoint's epoch, cells, answer and basis, over the seeds: the
+/// power that stayed in the pushed planes over the whole, summed over the planes; its median over the
+/// planes; and for the characters the parts at two and three times the frequency.
+pub fn summarize_pushes(text: &str) -> Vec<String> {
+    use std::collections::BTreeMap;
+    let mut runs: BTreeMap<(String, String, usize, String), BTreeMap<u32, Vec<[f64; 4]>>> = BTreeMap::new();
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        let number = |place: usize| fields[place].parse::<f64>().expect("a number");
+        let key = (fields[3].into(), fields[2].into(), number(1) as usize, fields[4].into());
+        let run = runs.entry(key).or_default().entry(number(0) as u32).or_default();
+        run.push([number(7), number(8), number(9), number(10)]);
+    }
+    let mut lines = vec!["answer,cells,epoch,basis: own share of the summed power | of the median plane | at twice | at thrice".into()];
+    for ((kind, cells, epoch, basis), seeds) in runs {
+        let mut columns = [const { Vec::new() }; 4];
+        for planes in seeds.values() {
+            let sum = |place: usize| planes.iter().map(|plane| plane[place]).sum::<f64>();
+            let mut own: Vec<f64> = planes.iter().map(|plane| plane[0] / plane[1]).collect();
+            own.sort_by(f64::total_cmp);
+            let values = [sum(0) / sum(1), own[own.len() / 2], sum(2) / sum(1), sum(3) / sum(1)];
+            columns.iter_mut().zip(values).for_each(|(column, value)| column.push(value));
+        }
+        let texts = columns.each_ref().map(|column| spread(column));
+        lines.push(format!("{kind},{cells},{epoch},{basis}: {}", texts.join(" | ")));
+    }
+    lines
+}
+
+/// How uneven the counts of the frequencies are within the orbits of the power maps: over all of them,
+/// `Σ (count − mean of the orbit)² / (mean (1 − mean / networks))`.
+fn unevenness(sets: &[Vec<usize>]) -> f64 {
+    let mut counts = [0.0; ORDER / 2 + 1];
+    sets.iter().flatten().for_each(|&frequency| counts[frequency] += 1.0);
+    let mut sum = 0.0;
+    for divisor in 1..=ORDER / 2 {
+        let orbit: Vec<f64> = (1..=ORDER / 2).filter(|&k| common_divisor(k) == divisor).map(|k| counts[k]).collect();
+        let mean = orbit.iter().sum::<f64>() / orbit.len().max(1) as f64;
+        if mean > 0.0 {
+            sum += orbit.iter().map(|count| (count - mean).powi(2)).sum::<f64>() / (mean * (1.0 - mean / sets.len() as f64));
+        }
+    }
+    sum
+}
+
+/// `gcd(frequency, 96)`.
+fn common_divisor(frequency: usize) -> usize {
+    (1..=frequency).rev().find(|divisor| frequency.is_multiple_of(*divisor) && ORDER.is_multiple_of(*divisor)).unwrap()
+}
+
+/// Reads the file of `waves` at one epoch: how often each frequency is main, by orbit, and whether the
+/// law of the main frequencies is kept by the power maps. If it is, the sets may each be carried by a
+/// random map without changing the law of `unevenness`, so its rank among such draws is uniform.
+pub fn census(text: &str) -> Vec<String> {
+    use std::collections::BTreeMap;
+    let mut runs: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        let run = runs.entry(fields[0]).or_default();
+        if fields[9] == "1" {
+            run.push(fields[2].parse().expect("a frequency"));
+        }
+    }
+    let sets: Vec<Vec<usize>> = runs.into_values().collect();
+    let mut lines = vec![format!(
+        "{} networks, main frequencies each: {}",
+        sets.len(),
+        spread(&sets.iter().map(|set| set.len() as f64).collect::<Vec<_>>())
+    )];
+    let count = |frequency: usize| sets.iter().filter(|set| set.contains(&frequency)).count();
+    for divisor in (1..=ORDER / 2).filter(|&divisor| ORDER.is_multiple_of(divisor)) {
+        let orbit: Vec<usize> = (1..=ORDER / 2).filter(|&frequency| common_divisor(frequency) == divisor).collect();
+        let counts: Vec<String> = orbit.iter().map(|&frequency| format!("{frequency}:{}", count(frequency))).collect();
+        let share = orbit.iter().map(|&frequency| count(frequency)).sum::<usize>() as f64 / (orbit.len() * sets.len()) as f64;
+        lines.push(format!("gcd {divisor}: main in {share:.3} of the networks each; {}", counts.join(" ")));
+    }
+    let found = unevenness(&sets);
+    let (mut random, draws) = (Random(0x6f72626974), 10_000);
+    let mut drawn: Vec<f64> = (0..draws)
+        .map(|_| {
+            let moved: Vec<Vec<usize>> = sets
+                .iter()
+                .map(|set| {
+                    let place = (random.next() % 16) as usize;
+                    let power = if place == 15 { 1 } else { POWERS[place] };
+                    set.iter().map(|&frequency| image(frequency, power)).collect()
+                })
+                .collect();
+            unevenness(&moved)
+        })
+        .collect();
+    drawn.sort_by(f64::total_cmp);
+    let above = drawn.iter().filter(|&&value| value >= found).count() as f64 / draws as f64;
+    lines.push(format!(
+        "unevenness within the orbits {found:.1}; with every set carried by a random power map {:.1} ({:.1} to {:.1}, 95%); share at least as uneven {above:.3}",
+        drawn[draws / 2],
+        drawn[draws / 40],
+        drawn[draws - draws / 40]
+    ));
+    let mut apart = [0usize; 2];
+    for set in &sets {
+        let fixed = POWERS.iter().filter(|&&power| kept(&set.iter().map(|&k| image(k, power)).collect::<Vec<_>>(), set) == 1.0).count();
+        apart[usize::from(fixed > 0)] += 1;
+    }
+    lines.push(format!("sets that no power map but ±1 keeps: {}, kept by some: {}", apart[0], apart[1]));
+    lines
+}
+
 /// The coupling of the table `q = a / b` on some cells, `Σ first(a) second(b) third(q)`, between all
 /// planes of a basis: the share of its power on couplings of a pattern to itself, and the most that any
 /// matching of the patterns of the three roles could put on its diagonal.
@@ -569,9 +677,10 @@ pub fn diagonal_share(cells: &[Row], groups: &[Vec<Vec<f64>>]) -> (f64, f64) {
 
 /// `symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS`, `symmetry compare WIDTH 1 HIDDEN DIR
 /// FIRST COUNT OUT.csv` on the seeds `FIRST..FIRST + COUNT` counted from 1001, and `symmetry push WIDTH 1
-/// HIDDEN OUT.csv LR:WD:EPS FILE.bin...`.
+/// HIDDEN OUT.csv LR:WD:EPS FILE.bin...`, read by `symmetry shares WIDTH 1
+/// HIDDEN OUT.csv`. `symmetry census WIDTH 1 HIDDEN WAVES.csv` counts the main frequencies by orbit.
 pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
-    let usage = "usage: symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS | symmetry compare WIDTH 1 HIDDEN DIR FIRST COUNT OUT.csv | symmetry push WIDTH 1 HIDDEN OUT.csv LR:WD:EPS FILE.bin...";
+    let usage = "usage: symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS | symmetry compare WIDTH 1 HIDDEN DIR FIRST COUNT OUT.csv | symmetry push WIDTH 1 HIDDEN OUT.csv LR:WD:EPS FILE.bin... | symmetry shares WIDTH 1 HIDDEN FILE.csv | symmetry census WIDTH 1 HIDDEN WAVES.csv";
     let [mode, width, depth, hidden, rest @ ..] = args else {
         return Err(usage.into());
     };
@@ -591,6 +700,14 @@ pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
             for line in compare(shape, Path::new(directory), &seeds(first, count)?, Path::new(out))? {
                 println!("{line}");
             }
+            Ok(())
+        }
+        ("shares", [file]) => {
+            summarize_pushes(&std::fs::read_to_string(file)?).iter().for_each(|line| println!("{line}"));
+            Ok(())
+        }
+        ("census", [file]) => {
+            census(&std::fs::read_to_string(file)?).iter().for_each(|line| println!("{line}"));
             Ok(())
         }
         ("push", [out, trial, files @ ..]) if !files.is_empty() => {
