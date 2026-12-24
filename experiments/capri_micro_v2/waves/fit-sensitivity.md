@@ -41,3 +41,11 @@ the derivative?
 6. Turned starts with equal powers: at cosine 0.9 of the table 0.7, of `Up` 0.8, of `Down` 0.8; at 0.5 the table 0.2, `Up` 0.35, `Down` 0.4.
 7. The linear reach: along a turn towards another start the first-order formula foretells the change of the outcome with a correlation of 0.9 up to an angle of
    0.1, and 0.5 at 0.5.
+
+Written after one network's slopes had been read (start 1001 with equal powers, 450 updates: own wave of the table 0.37 of the square, other waves 0.27, `Up` and `Down` in the
+planes of the own wave 0.14, outside them 0.22), before the slopes of any other:
+
+8. Half of the square of the slopes is outside the wave's own planes. The candidate: the Gram matrix `G = Σ_t r_t r_tᵀ` of the rows. The first pushes on `Up` and `Down` are `−G Downᵀ` and
+   `−Upᵀ G` (they lower the wrong answer `q = a`), and `G e_k` is not along `e_k`: 96 random rows in 128 channels mix the waves by `|e_j·e_k|`, 95 terms of 1/11 each, about as much as the own
+   term. So the formulas with `G` in them (`⟨Upᵀ G e, Down e⟩` and the like) should raise what is caught by at least 0.05 beyond all formulas without.
+9. The rest is what the half of the cells leaks between the waves. On the whole table (`equal+whole`) the share outside the own planes falls from 0.49 to 0.30.

@@ -68,6 +68,17 @@ impl Fourier {
         Matrix::new(2, width, values)
     }
 
+    /// The matrix that takes the rows of the 97 numbers to the wave at `frequency`.
+    fn projector(&self, frequency: usize) -> Matrix {
+        let mut values = vec![0.0; 2 * P];
+        for (place, &number) in self.number.iter().enumerate() {
+            let step = frequency * place % ORDER;
+            values[number] = Self::scale(frequency) * self.cosine[step];
+            values[P + number] = -Self::scale(frequency) * self.sine[step];
+        }
+        Matrix::new(2, P, values)
+    }
+
     /// `rows += ` the rows whose wave at `frequency` is `wave`: also the slope in the rows of a slope in the wave.
     fn add_rows(&self, rows: &mut [f64], wave: &Matrix, frequency: usize) {
         let (width, scale) = (wave.columns, Self::scale(frequency));
@@ -106,12 +117,10 @@ impl Weights {
         }
     }
 
-    /// The slopes in all weights of a number whose slopes in the wave of `frequency`, `Up` and `Down` are given.
-    fn slopes(&self, fourier: &Fourier, frequency: usize, [wave, up, down]: &[Matrix; 3]) -> Vec<f32> {
-        let mut rows = vec![0.0; self.rows.len()];
-        fourier.add_rows(&mut rows, wave, frequency);
-        let mut table: Vec<f32> = rows.iter().map(|&value| value as f32).collect();
-        let width = wave.columns;
+    /// The slopes in all weights of a number whose slopes in the rows, `Up` and `Down` are given.
+    fn slopes(&self, [rows, up, down]: &[Matrix; 3]) -> Vec<f32> {
+        let mut table: Vec<f32> = rows.values.iter().map(|&value| value as f32).collect();
+        let width = rows.columns;
         for ((slope, row), &scale) in table.chunks_exact_mut(width).zip(self.rows.chunks_exact(width)).zip(&self.scales) {
             let row: Vec<f32> = row.iter().map(|&value| value as f32).collect();
             through_norm(&row, scale, slope);
@@ -124,8 +133,10 @@ impl Weights {
 /// The waves `û`, `v̂`, `ŵ` of the units at one frequency, on a tape.
 struct Units {
     graph: Graph,
-    /// The wave of the table, `Up` and `Down`.
+    /// The normalized rows, `Up` and `Down`.
     leaves: [Place; 3],
+    /// The wave of the rows, and `J` of it.
+    wave: Place,
     turned: Place,
     numerator: Place,
     divisor: Place,
@@ -135,12 +146,14 @@ struct Units {
 impl Units {
     fn new(weights: &Weights, fourier: &Fourier, frequency: usize) -> Self {
         let mut graph = Graph::default();
-        let wave = graph.leaf(fourier.wave(&weights.rows, frequency));
+        let rows = graph.leaf(Matrix::new(P, weights.up.rows, weights.rows.clone()));
+        let projector = graph.leaf(fourier.projector(frequency));
+        let wave = graph.product(projector, rows);
         let (up, down) = (graph.leaf(weights.up.clone()), graph.leaf(weights.down.clone()));
         let turned = graph.turn(wave, 1.0);
         let (numerator, divisor) = (graph.product(wave, up), graph.product(turned, up));
         let candidate = graph.product_back(wave, down);
-        Self { graph, leaves: [wave, up, down], turned, numerator, divisor, candidate }
+        Self { graph, leaves: [rows, up, down], wave, turned, numerator, divisor, candidate }
     }
 
     /// The logarithm of the sum over the units of `|û v̂ ŵ|`: the strength of the frequency.
@@ -269,18 +282,13 @@ fn train(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Result<
     let (shape, fourier) = (shape(), Fourier::new());
     let mut reads: Vec<usize> = updates.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
     reads.sort_unstable();
-    let known = std::fs::read_to_string(out).unwrap_or_default();
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
-    if known.is_empty() {
-        writeln!(file, "{}", waves::HEADER)?;
-    }
-    let done: std::collections::BTreeSet<&str> = known.lines().filter_map(|line| line.split(',').next()).collect();
+    let (mut file, done) = log(out)?;
     let cuda = Cuda::new()?;
     let mut engine = Engine::new(&cuda, shape, &data::initial(1, shape.width, shape.depth, shape.hidden))?;
     for seed in seeds(starts)? {
         for recipe in recipes {
             let run = format!("{recipe}/{seed}");
-            if done.contains(run.as_str()) {
+            if done.contains(&run) {
                 continue;
             }
             let start = Start::new(seed, recipe, shape, &fourier)?;
@@ -303,6 +311,53 @@ fn train(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Result<
     Ok(())
 }
 
+/// `sensitivity host OUT.csv UPDATES SEEDS RECIPE...`: the same on three threads of the processor.
+fn train_host(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Result<()> {
+    let (shape, fourier) = (shape(), Fourier::new());
+    let mut reads: Vec<usize> = updates.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+    reads.sort_unstable();
+    let last = *reads.last().ok_or("no updates")?;
+    let (mut file, done) = log(out)?;
+    let mut runs = Vec::new();
+    for seed in seeds(starts)? {
+        runs.extend(recipes.iter().map(|recipe| (seed, recipe)).filter(|(seed, recipe)| !done.contains(&format!("{recipe}/{seed}"))));
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| -> Result<()> {
+        for _ in 0..THREADS {
+            let (sender, next, runs, reads, fourier) = (sender.clone(), &next, &runs, &reads, &fourier);
+            scope.spawn(move || {
+                while let Some(&(seed, recipe)) = runs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let rows = Start::new(seed, recipe, shape, fourier).map(|start| {
+                        let found = Trajectory::passed(shape, &start.params, &start.batches(last), PLAIN, reads);
+                        let row = |(params, &update): (&Vec<f32>, &usize)| {
+                            waves::rows(&format!("{recipe}/{seed}"), update, params, shape).join("\n") + "\n"
+                        };
+                        found.iter().zip(reads).map(row).collect::<String>()
+                    });
+                    let _ = sender.send(rows.map_err(|error| error.to_string()));
+                }
+            });
+        }
+        drop(sender);
+        for rows in receiver {
+            file.write_all(rows?.as_bytes())?;
+        }
+        Ok(())
+    })
+}
+
+/// A file of `waves` open at its end, and the runs that it has.
+fn log(out: &Path) -> Result<(std::fs::File, std::collections::BTreeSet<String>)> {
+    let known = std::fs::read_to_string(out).unwrap_or_default();
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out)?;
+    if known.is_empty() {
+        writeln!(file, "{}", waves::HEADER)?;
+    }
+    Ok((file, known.lines().filter_map(|line| Some(line.split(',').next()?.to_string())).collect()))
+}
+
 /// The slopes of the 48 strengths after `updates` in the first weights, and the strengths.
 fn gradient(start: &Start, shape: Shape, updates: usize, fourier: &Fourier) -> (Vec<f64>, Vec<Vec<f32>>) {
     let run = Trajectory::run(shape, &start.params, start.batches(updates), PLAIN);
@@ -310,7 +365,7 @@ fn gradient(start: &Start, shape: Shape, updates: usize, fourier: &Fourier) -> (
     let read = |frequency: usize| {
         let mut units = Units::new(&weights, fourier, frequency);
         let strength = units.strength();
-        (units.graph.value(strength), weights.slopes(fourier, frequency, &units.slopes(strength)))
+        (units.graph.value(strength), weights.slopes(&units.slopes(strength)))
     };
     let (values, slopes): (Vec<f64>, Vec<Vec<f32>>) = (1..=FREQUENCIES).map(read).unzip();
     let parts: Vec<Vec<Vec<f32>>> = std::thread::scope(|scope| {
@@ -404,6 +459,7 @@ pub fn command(args: &[String]) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["train", out, updates, starts, ..] => train(Path::new(out), updates, starts, &args[4..]),
+        ["host", out, updates, starts, ..] => train_host(Path::new(out), updates, starts, &args[4..]),
         ["gradient", directory, updates, starts, recipe] => gradients(Path::new(directory), updates.parse()?, starts, recipe),
         ["check", directory, updates, seed, recipe, steps] => {
             check(Path::new(directory), updates.parse()?, seed.parse()?, recipe, steps)
@@ -470,7 +526,7 @@ mod tests {
         for frequency in [3, 48] {
             let mut units = Units::new(&weights, &fourier, frequency);
             let strength = units.strength();
-            let slopes = weights.slopes(&fourier, frequency, &units.slopes(strength));
+            let slopes = weights.slopes(&units.slopes(strength));
             for at in [12 * 5 + 3, shape.up(0) + 40, shape.down(0) + 77] {
                 let moved = |step: f32| {
                     let mut params = params.clone();

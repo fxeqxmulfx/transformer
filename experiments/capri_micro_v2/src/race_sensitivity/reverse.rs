@@ -17,7 +17,58 @@
 use crate::data::{P, Row};
 use crate::engine::AdamW;
 use crate::model::Shape;
-use crate::race_causes::host::{Host, add, multiply, normalized, product, through_norm, transposed, turned};
+use crate::race_causes::host::{Host, add, normalized, through_norm, transposed, turned};
+
+/// Columns that a block of the product holds in registers, and its rows.
+const BLOCK: usize = 16;
+const LINES: usize = 6;
+
+/// `COUNT` rows of `left` times a panel of `right`, added to the block of `out` that starts at column `from`.
+#[inline(always)]
+fn block<const COUNT: usize>(left: &[f32], panel: &[[f32; BLOCK]], out: &mut [f32], columns: usize, from: usize) {
+    let inner = panel.len();
+    let rows: [&[f32]; COUNT] = std::array::from_fn(|line| &left[line * inner..][..inner]);
+    let mut sums = [[0.0f32; BLOCK]; COUNT];
+    for (at, packed) in panel.iter().enumerate() {
+        for line in 0..COUNT {
+            let factor = rows[line][at];
+            for column in 0..BLOCK {
+                sums[line][column] = factor.mul_add(packed[column], sums[line][column]);
+            }
+        }
+    }
+    let width = BLOCK.min(columns - from);
+    for (line, sum) in sums.iter().enumerate() {
+        add(&mut out[line * columns + from..][..width], &sum[..width]);
+    }
+}
+
+/// `out += left · right`, as in `host.rs`, twice as fast: blocks of 6 rows and 16 columns stay in registers.
+fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
+    let mut panel = vec![[0.0f32; BLOCK]; inner];
+    for from in (0..columns).step_by(BLOCK) {
+        let width = BLOCK.min(columns - from);
+        for (packed, row) in panel.iter_mut().zip(right.chunks_exact(columns)) {
+            packed[width..].fill(0.0);
+            packed[..width].copy_from_slice(&row[from..from + width]);
+        }
+        for (left, out) in left.chunks(LINES * inner).zip(out.chunks_mut(LINES * columns)) {
+            if left.len() == LINES * inner {
+                block::<LINES>(left, &panel, out, columns, from);
+            } else {
+                for (left, out) in left.chunks_exact(inner).zip(out.chunks_exact_mut(columns)) {
+                    block::<1>(left, &panel, out, columns, from);
+                }
+            }
+        }
+    }
+}
+
+fn product(left: &[f32], right: &[f32], inner: usize, columns: usize) -> Vec<f32> {
+    let mut out = vec![0.0; left.len() / inner * columns];
+    multiply(left, right, &mut out, inner, columns);
+    out
+}
 
 /// The change of `RMSNorm(x)` and of its root along a change of `x`.
 fn along_norm(rows: &[f32], scales: &[f32], change: &mut [f32], columns: usize) -> Vec<f32> {
@@ -314,12 +365,27 @@ impl Trajectory {
             .iter()
             .map(|batch| {
                 let weights = host.state().params.clone();
-                host.update(batch, adamw);
+                let gradient = Pass::new(&weights, shape, batch).gradient;
+                host.follow(&gradient, adamw);
                 let state = host.state();
                 Update { weights, moments: state.moments.clone(), variances: state.variances.clone() }
             })
             .collect();
         Self { shape, adamw, batches, updates, last: host.state().params.clone() }
+    }
+
+    /// The weights after each of `reads` updates, the greatest of them the last, without the rest of the run.
+    pub fn passed(shape: Shape, first: &[f32], batches: &[Vec<Row>], adamw: AdamW, reads: &[usize]) -> Vec<Vec<f32>> {
+        let mut host = Host::new(shape, first.to_vec());
+        let mut found = Vec::new();
+        for (place, batch) in batches.iter().enumerate() {
+            let gradient = Pass::new(&host.state().params, shape, batch).gradient;
+            host.follow(&gradient, adamw);
+            if reads.contains(&(place + 1)) {
+                found.push(host.state().params.clone());
+            }
+        }
+        found
     }
 
     /// The slopes in the first weights of numbers whose slopes in the last ones are `slopes`.

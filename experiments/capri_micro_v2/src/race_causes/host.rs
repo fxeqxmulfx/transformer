@@ -8,7 +8,7 @@ use crate::engine::{AdamW, State};
 use crate::model::{RMS_EPS, Shape};
 
 /// `out += left · right`, `left` of `rows × inner`, `right` of `inner × columns`.
-pub(crate) fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
+fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
     for (factors, out) in left.chunks_exact(inner).zip(out.chunks_exact_mut(columns)) {
         for (factors, block) in factors.chunks(4).zip(right.chunks(4 * columns)) {
             if let [first, second, third, fourth] = *factors {
@@ -27,7 +27,7 @@ pub(crate) fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usiz
     }
 }
 
-pub(crate) fn product(left: &[f32], right: &[f32], inner: usize, columns: usize) -> Vec<f32> {
+fn product(left: &[f32], right: &[f32], inner: usize, columns: usize) -> Vec<f32> {
     let mut out = vec![0.0; left.len() / inner * columns];
     multiply(left, right, &mut out, inner, columns);
     out
@@ -194,7 +194,11 @@ impl Host {
 
     /// One update of AdamW on `batch`.
     pub fn update(&mut self, batch: &[Row], adamw: AdamW) {
-        let gradient = self.gradient(batch);
+        self.follow(&self.gradient(batch), adamw);
+    }
+
+    /// One update of AdamW with this gradient.
+    pub fn follow(&mut self, gradient: &[f32], adamw: AdamW) {
         let State { params, moments, variances, step, .. } = &mut self.state;
         *step += 1;
         let (first, second) = (adamw.beta1 as f32, adamw.beta2 as f32);

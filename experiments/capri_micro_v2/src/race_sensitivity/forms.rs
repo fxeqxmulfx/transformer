@@ -108,7 +108,7 @@ pub fn shares(directory: &Path, updates: usize, starts: &str, recipe: &str) -> R
 }
 
 /// The formulas, each of one frequency's wave in the table and the units.
-pub const FORMS: [&str; 24] = [
+pub const FORMS: [&str; 34] = [
     "power",
     "numerator",
     "divisor",
@@ -133,11 +133,21 @@ pub const FORMS: [&str; 24] = [
     "bare-divisor-copy",
     "bare-meeting",
     "bare-numerator",
+    "gram",
+    "gram-turned",
+    "gram-numerator",
+    "gram-divisor",
+    "gram-candidate",
+    "gram-self-copy",
+    "gram-copy-back",
+    "gram-turned-self-copy",
+    "gram-divisor-copy",
+    "gram-gram",
 ];
 
 /// The place of a formula on the tape. Logarithms of squares, and signed sums over the size that chance gives them.
 fn form(units: &mut Units, name: &str) -> Result<Place> {
-    let Units { numerator, divisor, candidate, turned, leaves: [wave, up, down], ref mut graph } = *units;
+    let Units { numerator, divisor, candidate, turned, wave, leaves: [rows, up, down], ref mut graph } = *units;
     // What one unit's product of two waves is worth: 256 is the power of a wave of the rows, about.
     let scaled = |graph: &mut super::Graph, place: Place, scale: f64| graph.sum(place, 1.0 / scale, place, 0.0);
     let logarithm = |graph: &mut super::Graph, place: Place| {
@@ -226,6 +236,42 @@ fn form(units: &mut Units, name: &str) -> Result<Place> {
             let sum = graph.dot(product, ones);
             scaled(graph, sum, 32.0)
         }
+        // With the Gram matrix G = Σ_t r_t r_tᵀ of the rows, which mixes the waves: ⟨Ge, X e⟩ over 128, what G does to a wave by itself.
+        name if name.starts_with("gram") => {
+            let mixed = |graph: &mut super::Graph, wave: Place| {
+                let on_rows = graph.product_back(wave, rows);
+                let mixed = graph.product(on_rows, rows);
+                scaled(graph, mixed, 128.0)
+            };
+            let own = mixed(graph, wave);
+            let (first, second) = match name {
+                "gram" => (own, wave),
+                "gram-gram" => (own, own),
+                "gram-turned" => (mixed(graph, turned), turned),
+                "gram-numerator" => (graph.product(own, up), numerator),
+                "gram-candidate" => (graph.product_back(own, down), candidate),
+                "gram-self-copy" => (graph.product(own, up), candidate),
+                "gram-copy-back" => (graph.product_back(own, down), numerator),
+                "gram-divisor" => {
+                    let turned = graph.turn(own, 1.0);
+                    (graph.product(turned, up), divisor)
+                }
+                "gram-divisor-copy" => {
+                    let turned = graph.turn(own, 1.0);
+                    (graph.product(turned, up), candidate)
+                }
+                // The rows of the divisor have the Gram matrix J G Jᵀ.
+                "gram-turned-self-copy" => {
+                    let back = graph.turn(wave, -1.0);
+                    let mixed = mixed(graph, back);
+                    let again = graph.turn(mixed, 1.0);
+                    (graph.product(again, up), candidate)
+                }
+                _ => return Err(format!("no formula is called {name}").into()),
+            };
+            let sum = graph.dot(first, second);
+            scaled(graph, sum, 32.0)
+        }
         "bare-self-copy" => real(graph, numerator, candidate, false),
         "bare-divisor-copy" => real(graph, divisor, candidate, false),
         "bare-meeting" => real(graph, numerator, divisor, false),
@@ -240,7 +286,7 @@ fn form_slopes(weights: &Weights, fourier: &Fourier, name: &str) -> Result<Vec<V
     for frequency in 1..=FREQUENCIES {
         let mut units = Units::new(weights, fourier, frequency);
         let place = form(&mut units, name)?;
-        rows.push(weights.slopes(fourier, frequency, &units.slopes(place)));
+        rows.push(weights.slopes(&units.slopes(place)));
     }
     Ok(centered(rows))
 }
@@ -328,6 +374,9 @@ pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: 
         all.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
     }
     let left_out = |chosen: &[usize]| -> Vec<f64> {
+        if all.len() == 1 {
+            return vec![caught(&all[0], chosen, &fitted(all.iter(), chosen))];
+        }
         (0..all.len())
             .map(|out| {
                 let rest = all.iter().enumerate().filter(|(place, _)| *place != out).map(|(_, one)| one);
@@ -345,7 +394,7 @@ pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: 
     println!("together,,{},", mean_error(&left_out(&every)));
     // The formulas one after another, the one that adds most first.
     let mut chosen: Vec<usize> = Vec::new();
-    while chosen.len() < names.len().min(8) {
+    while chosen.len() < names.len().min(12) {
         let gain = |&place: &usize| -> f64 {
             let trial = [&chosen[..], &[place]].concat();
             let weights = fitted(all.iter(), &trial);
@@ -467,7 +516,7 @@ mod tests {
             let weights = Weights::new(&params, shape);
             let mut units = Units::new(&weights, &fourier, 7);
             let place = form(&mut units, name)?;
-            let slopes = weights.slopes(&fourier, 7, &units.slopes(place));
+            let slopes = weights.slopes(&units.slopes(place));
             assert!(slopes[..128].iter().all(|&slope| slope == 0.0) && slopes.len() == P * 128 + 2 * 128 * 128);
             let analytic: f64 = slopes.iter().zip(&direction).map(|(slope, change)| f64::from(slope * change)).sum();
             let numerical = (value(1e-3)? - value(-1e-3)?) / 2e-3;
