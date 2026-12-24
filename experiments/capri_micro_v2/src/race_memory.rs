@@ -7,10 +7,14 @@
 //!
 //! Units are numbers `1..=96`, indexed by the discrete log, so that `a / b` is `i − j` modulo 96.
 
-use crate::data::{P, Random, Row, Split};
+use crate::Result;
+use crate::data::{self, P, Random, Row, Sampler, Split};
+use crate::decompose::Parts;
+use crate::engine::{AdamW, State};
 use crate::explain::Wave;
 use crate::model::{RMS_EPS, Shape, rms_norm};
 use crate::spectrum::discrete_log;
+use std::path::Path;
 
 /// The order of the group of units.
 const ORDER: usize = P - 1;
@@ -260,54 +264,47 @@ fn residual(logits: &[f64], answer: usize) -> (f64, Vec<f64>) {
 }
 
 /// What `follow` reads at a checkpoint. The cells are those with `a ≠ 0`.
+///
+/// The parts are the clock, the pairs and the list: of the push `y − p` and of the logits over the 96 units (`decompose.rs`): a function of
+/// `a / (b q)`, the same for every cell; functions of `(a, q)`, of `(b, q)` and of `q`; and what is left,
+/// which differs from cell to cell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
-    /// Of the trained and of the held-out cells: the share answered, the mean loss, and the mean over
-    /// them of the answer's logit less the mean logit of the 96 units.
+    /// Of the trained and of the held-out cells: the share answered and the mean loss.
     pub right: [f64; 2],
     pub loss: [f64; 2],
-    pub lift: [f64; 2],
-    /// `f(0) − max f(d)` of the clock `f(d)`, the mean logit over the held-out cells at `a / (b q) = 5^d`,
-    /// and the deviation of a held-out cell's logits from it.
+    /// For each part of the logits, the mean lift it gives the answer above the mean of the 96 units, on
+    /// the trained and on the held-out cells.
+    pub lift: [[f64; 2]; 3],
+    /// `f(0) − max f(d)` of the clock, and the deviation of the list's part of the logits.
     pub clock_margin: f64,
     pub spread: f64,
-    /// The share of the push `y − p` (0 on the held-out cells) that is the same for all cells, in the
-    /// logits and in the weights: of the squared norm, `|shared|² / (|shared|² + |own|²)`.
-    pub push_share: f64,
-    pub gradient_share: f64,
-    pub cosine: f64,
-    /// The first-order loss that a step of length 1 along the shared part and along the rest takes off
-    /// the trained cells, then off the held-out cells.
-    pub gain: [[f64; 2]; 2],
+    /// The share of each part in the power of the push.
+    pub push: [f64; 3],
+    /// `|gradient of the part|² / |part|²` in the weights: the loss that a unit of push takes off per step.
+    pub gain: [f64; 3],
+    /// The first-order loss that a step of length 1 along the part's gradient takes off the trained and the
+    /// held-out cells.
+    pub drop: [[f64; 2]; 3],
 }
 
-pub const HEADER: &str = "run,epoch,cells,train_right,heldout_right,train_loss,heldout_loss,train_lift,heldout_lift,\
-memory,clock_margin,spread,push_share,gradient_share,cosine,shared_gain_train,shared_gain_heldout,own_gain_train,\
-own_gain_heldout";
+pub const HEADER: &str = "run,epoch,cells,train_right,heldout_right,train_loss,heldout_loss,clock_lift_train,\
+clock_lift_heldout,pairs_lift_train,pairs_lift_heldout,list_lift_train,list_lift_heldout,clock_margin,spread,\
+clock_push,pairs_push,list_push,clock_yield,pairs_yield,list_yield,clock_drop_train,clock_drop_heldout,\
+pairs_drop_train,pairs_drop_heldout,list_drop_train,list_drop_heldout";
 
 impl Reading {
-    /// The lift that only trained cells have.
-    pub fn memory(&self) -> f64 {
-        self.lift[0] - self.lift[1]
-    }
-
     pub fn row(&self, run: &str, epoch: usize, cells: usize) -> String {
-        let Self { right, loss, lift, clock_margin, spread, push_share, gradient_share, cosine, gain } = self;
-        format!(
-            "{run},{epoch},{cells},{:.5},{:.5},{:.5e},{:.5e},{:.4},{:.4},{:.4},{clock_margin:.4},{spread:.4},\
-             {push_share:.4},{gradient_share:.4},{cosine:.4},{:.4e},{:.4e},{:.4e},{:.4e}",
-            right[0],
-            right[1],
-            loss[0],
-            loss[1],
-            lift[0],
-            lift[1],
-            self.memory(),
-            gain[0][0],
-            gain[0][1],
-            gain[1][0],
-            gain[1][1]
-        )
+        let mut values = Vec::new();
+        values.extend(self.right);
+        values.extend(self.loss);
+        values.extend(self.lift.iter().flatten());
+        values.extend([self.clock_margin, self.spread]);
+        values.extend(self.push);
+        values.extend(self.gain);
+        values.extend(self.drop.iter().flatten());
+        let values: Vec<String> = values.iter().map(|value| format!("{value:.5e}")).collect();
+        format!("{run},{epoch},{cells},{}", values.join(","))
     }
 }
 
@@ -320,6 +317,15 @@ fn spread_out<Item: Sync, Made: Send>(items: &[Item], work: impl Fn(&[Item]) -> 
     })
 }
 
+/// The mean over the units `q` of each cell taken off.
+fn centered(mut values: Vec<f64>) -> Vec<f64> {
+    for cell in values.chunks_mut(ORDER) {
+        let mean = cell.iter().sum::<f64>() / ORDER as f64;
+        cell.iter_mut().for_each(|value| *value -= mean);
+    }
+    values
+}
+
 /// Reads the network of `params` trained on `trained`; `heldout` are the cells it never saw.
 pub fn follow(params: &[f32], shape: Shape, trained: &[Row], heldout: &[Row]) -> Reading {
     let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
@@ -327,129 +333,340 @@ pub fn follow(params: &[f32], shape: Shape, trained: &[Row], heldout: &[Row]) ->
     let (_, log) = discrete_log();
     let mut number = vec![0; ORDER];
     (1..P).for_each(|value| number[log[value]] = value);
-    let offset = |row: &Row, l: usize| (log[row[0] as usize] + 2 * ORDER - log[row[1] as usize] - l) % ORDER;
-    // The cells, the trained ones first.
-    let units = |rows: &[Row]| rows.iter().filter(|row| row[0] != 0).copied().collect::<Vec<Row>>();
-    let (trained, heldout) = (units(trained), units(heldout));
-    let count = [trained.len(), heldout.len()];
-    let all: Vec<(usize, Row)> =
-        trained.iter().map(|&row| (0, row)).chain(heldout.iter().map(|&row| (1, row))).collect();
-
-    // First pass: the scores, the clock of the held-out cells and the part of the push all cells share.
-    struct Sums {
-        right: [f64; 2],
-        loss: [f64; 2],
-        lift: [f64; 2],
-        clock: Vec<f64>,
-        squares: f64,
-        shared: Vec<f64>,
-        push: f64,
-    }
-    let parts = spread_out(&all, |part| {
-        let mut sums = Sums {
-            right: [0.0; 2],
-            loss: [0.0; 2],
-            lift: [0.0; 2],
-            clock: vec![0.0; ORDER],
-            squares: 0.0,
-            shared: vec![0.0; ORDER],
-            push: 0.0,
-        };
-        for (half, row) in part {
-            let answer = row[2] as usize;
-            let logits = network.pass(row[0] as usize, row[1] as usize).logits;
-            let (loss, push) = residual(&logits, answer);
-            let mean = logits[1..].iter().sum::<f64>() / ORDER as f64;
-            let best = (0..P).max_by(|&x, &y| logits[x].total_cmp(&logits[y])).expect("there are classes");
-            sums.right[*half] += f64::from(u8::from(best == answer));
-            sums.loss[*half] += loss;
-            sums.lift[*half] += logits[answer] - mean;
-            for l in 0..ORDER {
-                if *half == 0 {
-                    sums.shared[offset(row, l)] += push[number[l]];
-                } else {
-                    let value = logits[number[l]] - mean;
-                    sums.clock[offset(row, l)] += value;
-                    sums.squares += value * value;
-                }
-            }
-            if *half == 0 {
-                sums.push += dot(&push, &push);
-            }
+    // Of each cell, by the logs of `a` and `b`: trained 0, held out 1 or neither 2, and its answer.
+    let mut table = vec![(2, 0); ORDER * ORDER];
+    let mut count = [0.0; 2];
+    for (half, rows) in [trained, heldout].into_iter().enumerate() {
+        for row in rows.iter().filter(|row| row[0] != 0) {
+            table[log[row[0] as usize] * ORDER + log[row[1] as usize]] = (half, row[2] as usize);
+            count[half] += 1.0;
         }
-        sums
-    });
+    }
+    let places: Vec<usize> = (0..ORDER * ORDER).collect();
+    let cell = |place: usize| (number[place / ORDER], number[place % ORDER]);
+
+    let all: Vec<Vec<f64>> = spread_out(&places, |part| {
+        part.iter().map(|&place| network.pass(cell(place).0, cell(place).1).logits).collect::<Vec<_>>()
+    })
+    .concat();
     let mut reading = Reading::default();
-    let (mut clock, mut shared, mut squares, mut push_power) = (vec![0.0; ORDER], vec![0.0; ORDER], 0.0, 0.0);
-    for part in parts {
-        for half in 0..2 {
-            reading.right[half] += part.right[half] / count[half] as f64;
-            reading.loss[half] += part.loss[half] / count[half] as f64;
-            reading.lift[half] += part.lift[half] / count[half] as f64;
+    let mut push = vec![0.0; ORDER * ORDER * ORDER];
+    for (place, logits) in all.iter().enumerate() {
+        let (half, answer) = table[place];
+        if half < 2 {
+            let (loss, slope) = residual(logits, answer);
+            let best = (0..P).max_by(|&x, &y| logits[x].total_cmp(&logits[y])).expect("there are classes");
+            reading.right[half] += f64::from(u8::from(best == answer)) / count[half];
+            reading.loss[half] += loss / count[half];
+            if half == 0 {
+                (0..ORDER).for_each(|l| push[place * ORDER + l] = slope[number[l]]);
+            }
         }
-        add(&mut clock, 1.0 / count[1] as f64, &part.clock);
-        // The mean over all 96² cells of the push of the trained ones.
-        add(&mut shared, 1.0 / (ORDER * ORDER) as f64, &part.shared);
-        squares += part.squares / count[1] as f64;
-        push_power += part.push;
     }
-    reading.clock_margin = clock[0] - clock[1..].iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    reading.spread = ((squares - dot(&clock, &clock)) / ORDER as f64).max(0.0).sqrt();
-    reading.push_share = dot(&shared, &shared) * (ORDER * ORDER) as f64 / push_power;
-
-    // Second pass: the gradient of the trained loss, of its shared part, and of the held-out loss.
-    let full: Vec<(usize, Row)> = if trained.len() + heldout.len() == ORDER * ORDER {
-        all
-    } else {
-        let seen: std::collections::HashSet<[u32; 2]> = trained.iter().map(|row| [row[0], row[1]]).collect();
-        let held: std::collections::HashSet<[u32; 2]> = heldout.iter().map(|row| [row[0], row[1]]).collect();
-        let answers: std::collections::HashMap<[u32; 2], u32> =
-            trained.iter().chain(&heldout).map(|row| ([row[0], row[1]], row[2])).collect();
-        (1..P as u32)
-            .flat_map(|a| (1..P as u32).map(move |b| [a, b]))
-            .map(|cell| {
-                let half = if seen.contains(&cell) { 0 } else if held.contains(&cell) { 1 } else { 2 };
-                (half, [cell[0], cell[1], answers.get(&cell).copied().unwrap_or(0)])
-            })
-            .collect()
+    let logits = centered(all.iter().flat_map(|logits| number.iter().map(|&q| logits[q])).collect());
+    let push = centered(push);
+    let (logit_parts, push_parts) = (Parts::of(&logits), Parts::of(&push));
+    // The clock and the pairs of a tensor at a place.
+    let split = |parts: &Parts, place: usize, l: usize| {
+        let [clock, bias, first, second] = parts.at(place / ORDER, place % ORDER, l);
+        [clock, bias + first + second]
     };
-    let pieces = spread_out(&full, |part| {
-        let mut gradients = [0, 1, 2].map(|_| vec![0.0; shape.parameters()]);
-        let mut common = vec![0.0; P];
-        for (half, row) in part {
-            let cell = (row[0] as usize, row[1] as usize);
-            let pass = network.pass(cell.0, cell.1);
-            (0..ORDER).for_each(|l| common[number[l]] = shared[offset(row, l)] / count[0] as f64);
-            network.backward(cell, &pass, &common, &mut gradients[1]);
-            if *half < 2 {
-                let (_, mut push) = residual(&pass.logits, row[2] as usize);
-                push.iter_mut().for_each(|value| *value /= count[*half] as f64);
-                network.backward(cell, &pass, &push, &mut gradients[2 * half]);
+    for (place, &(half, answer)) in table.iter().enumerate() {
+        if half < 2 {
+            let l = log[answer];
+            let [clock, pairs] = split(&logit_parts, place, l);
+            let lifts = [clock, pairs, logits[place * ORDER + l] - clock - pairs];
+            reading.lift.iter_mut().zip(lifts).for_each(|(sum, lift)| sum[half] += lift / count[half]);
+        }
+    }
+    reading.clock_margin = logit_parts.task_margin().0;
+    let powers = |parts: &Parts, values: &[f64]| {
+        let ([clock, bias, first, second, rest], whole) = parts.powers(values);
+        ([clock, bias + first + second, rest], whole)
+    };
+    reading.spread = powers(&logit_parts, &logits).0[2].sqrt();
+    let (push_powers, whole) = powers(&push_parts, &push);
+    reading.push = push_powers.map(|power| power / whole);
+
+    // The gradients of the trained loss cut to the clock and to the pairs, of the whole trained loss and of
+    // the held-out loss.
+    let pieces = spread_out(&places, |part| {
+        let mut gradients = [0, 1, 2, 3].map(|_| vec![0.0; shape.parameters()]);
+        for &place in part {
+            let (half, answer) = table[place];
+            let pass = network.pass(cell(place).0, cell(place).1);
+            let mut cuts = [vec![0.0; P], vec![0.0; P]];
+            for l in 0..ORDER {
+                let values = split(&push_parts, place, l);
+                cuts.iter_mut().zip(values).for_each(|(cut, value)| cut[number[l]] = value / count[0]);
+            }
+            for (cut, gradient) in cuts.iter().zip(&mut gradients) {
+                network.backward(cell(place), &pass, cut, gradient);
+            }
+            if half < 2 {
+                let slope: Vec<f64> = residual(&pass.logits, answer).1.iter().map(|x| x / count[half]).collect();
+                network.backward(cell(place), &pass, &slope, &mut gradients[2 + half]);
             }
         }
         gradients
     });
-    let mut gradients = [0, 1, 2].map(|_| vec![0.0; shape.parameters()]);
+    let mut gradients = [0, 1, 2, 3].map(|_| vec![0.0; shape.parameters()]);
     for piece in &pieces {
         gradients.iter_mut().zip(piece).for_each(|(sum, part)| add(sum, 1.0, part));
     }
     gradients.iter_mut().for_each(|gradient| network.through_rows(gradient));
-    let [whole, common, held] = gradients;
-    let own: Vec<f64> = whole.iter().zip(&common).map(|(x, y)| x - y).collect();
-    let norms = [dot(&common, &common).sqrt(), dot(&own, &own).sqrt()];
-    reading.gradient_share = norms[0].powi(2) / (norms[0].powi(2) + norms[1].powi(2));
-    reading.cosine = dot(&common, &own) / (norms[0] * norms[1]);
-    reading.gain = [
-        [dot(&whole, &common) / norms[0], dot(&held, &common) / norms[0]],
-        [dot(&whole, &own) / norms[1], dot(&held, &own) / norms[1]],
-    ];
+    let [clock, pairs, whole, held] = gradients;
+    let list: Vec<f64> = whole.iter().zip(clock.iter().zip(&pairs)).map(|(all, (x, y))| all - x - y).collect();
+    for (part, gradient) in [clock, pairs, list].iter().enumerate() {
+        let square = dot(gradient, gradient);
+        // The sum of the squares of the part of the push that made this gradient.
+        let power = push_powers[part] * push.len() as f64 / count[0].powi(2);
+        reading.gain[part] = square / power;
+        reading.drop[part] = [dot(&whole, gradient) / square.sqrt(), dot(&held, gradient) / square.sqrt()];
+    }
     reading
+}
+
+/// The trainer of `train` on the CPU, in FP32: the same first weights, minibatches and AdamW. The GPU was
+/// shared by many programs, and a run on part of the cells is short enough for one thread.
+pub struct Trainer {
+    shape: Shape,
+    state: State,
+    /// The normalized rows by channel, then by number, and the scales of the rows.
+    rows: Vec<Vec<f32>>,
+    channels: Vec<Vec<f32>>,
+    scales: Vec<f32>,
+    /// `Up` by unit, then by channel, and `Down` by channel, then by unit.
+    up_by_unit: Vec<f32>,
+    down_by_channel: Vec<f32>,
+}
+
+fn add_scaled(sum: &mut [f32], factor: f32, values: &[f32]) {
+    sum.iter_mut().zip(values).for_each(|(sum, value)| *sum += factor * value);
+}
+
+fn transposed(values: &[f32], columns: usize) -> Vec<f32> {
+    let lines = values.len() / columns;
+    (0..columns).flat_map(|column| (0..lines).map(move |line| values[line * columns + column])).collect()
+}
+
+/// What a cell's forward pass leaves for its backward pass.
+struct Activity {
+    input: Vec<f32>,
+    active: Vec<f32>,
+    slope: Vec<f32>,
+    write: Vec<f32>,
+    scale: f32,
+    output: Vec<f32>,
+    logits: Vec<f32>,
+}
+
+impl Trainer {
+    pub fn new(shape: Shape, params: Vec<f32>) -> Self {
+        let count = params.len();
+        assert!(shape.depth == 1 && !shape.input_norm && count == shape.parameters());
+        let state =
+            State { params, moments: vec![0.0; count], variances: vec![0.0; count], maxima: Vec::new(), step: 0 };
+        let mut trainer = Self {
+            shape,
+            state,
+            rows: Vec::new(),
+            channels: Vec::new(),
+            scales: Vec::new(),
+            up_by_unit: Vec::new(),
+            down_by_channel: Vec::new(),
+        };
+        trainer.prepare();
+        trainer
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// The copies of the weights that the passes read.
+    fn prepare(&mut self) {
+        let Shape { width, hidden, .. } = self.shape;
+        let weights = &self.state.params;
+        let table = weights[..P * width].chunks(width);
+        self.scales = table
+            .clone()
+            .map(|row| (row.iter().map(|value| value * value).sum::<f32>() / width as f32 + RMS_EPS as f32).sqrt())
+            .collect();
+        self.rows = table
+            .zip(&self.scales)
+            .map(|(row, scale)| row.iter().map(|value| value / scale).collect())
+            .collect();
+        self.channels =
+            (0..width).map(|channel| self.rows.iter().map(|row| row[channel]).collect()).collect();
+        self.up_by_unit = transposed(&weights[self.shape.up(0)..self.shape.down(0)], hidden);
+        self.down_by_channel = transposed(&weights[self.shape.down(0)..], width);
+    }
+
+    fn forward(&self, row: &Row) -> Activity {
+        let Shape { width, hidden: units, .. } = self.shape;
+        let (up, down) = (&self.state.params[self.shape.up(0)..], &self.state.params[self.shape.down(0)..]);
+        let mut input = self.rows[row[0] as usize].clone();
+        for (pair, turned) in input.chunks_mut(2).zip(self.rows[row[1] as usize].chunks(2)) {
+            pair[0] -= turned[1];
+            pair[1] += turned[0];
+        }
+        let mut active = vec![0.0; units];
+        for (value, up) in input.iter().zip(up.chunks(units)) {
+            add_scaled(&mut active, *value, up);
+        }
+        let bound = self.shape.bound.map(|bound| bound as f32);
+        let mut slope = vec![0.0; units];
+        for (value, slope) in active.iter_mut().zip(&mut slope) {
+            let gate = 1.0 / (1.0 + (-*value).exp());
+            let (odd, odd_slope) = match bound {
+                Some(bound) => {
+                    let turn = (*value / bound).tanh();
+                    (bound * turn, 1.0 - turn * turn)
+                }
+                None => (*value, 1.0),
+            };
+            *slope = odd_slope * gate + odd * gate * (1.0 - gate);
+            *value = odd * gate;
+        }
+        let mut write = vec![0.0; width];
+        for (value, down) in active.iter().zip(down.chunks(width)) {
+            add_scaled(&mut write, *value, down);
+        }
+        let square: f32 = write.iter().map(|value| value * value).sum();
+        let scale = (square / width as f32 + RMS_EPS as f32).sqrt();
+        write.iter_mut().for_each(|value| *value /= scale);
+        let mut output = input.clone();
+        add_scaled(&mut output, self.shape.gain() as f32, &write);
+        let mut logits = vec![0.0; P];
+        for (value, channel) in output.iter().zip(&self.channels) {
+            add_scaled(&mut logits, *value, channel);
+        }
+        Activity { input, active, slope, write, scale, output, logits }
+    }
+
+    /// The mean gradient of the cross-entropy of `batch`.
+    pub fn gradient(&self, batch: &[Row]) -> Vec<f32> {
+        let shape = self.shape;
+        let Shape { width, hidden: units, .. } = shape;
+        let mut gradient = vec![0.0; shape.parameters()];
+        let part = 1.0 / batch.len() as f32;
+        for row in batch {
+            let pass = self.forward(row);
+            let top = pass.logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let mut push: Vec<f32> = pass.logits.iter().map(|value| (value - top).exp()).collect();
+            let sum: f32 = push.iter().sum();
+            push.iter_mut().for_each(|value| *value *= part / sum);
+            push[row[2] as usize] -= part;
+            let mut back = vec![0.0; width];
+            for (number, &value) in push.iter().enumerate() {
+                add_scaled(&mut back, value, &self.rows[number]);
+                add_scaled(&mut gradient[number * width..][..width], value, &pass.output);
+            }
+            let along: f32 = back.iter().zip(&pass.write).map(|(x, y)| x * y).sum::<f32>() / width as f32;
+            let factor = shape.gain() as f32 / pass.scale;
+            let write: Vec<f32> = back.iter().zip(&pass.write).map(|(x, y)| factor * (x - along * y)).collect();
+            let mut hidden = vec![0.0; units];
+            for (value, down) in write.iter().zip(self.down_by_channel.chunks(units)) {
+                add_scaled(&mut hidden, *value, down);
+            }
+            hidden.iter_mut().zip(&pass.slope).for_each(|(value, slope)| *value *= slope);
+            for (value, down) in pass.active.iter().zip(gradient[shape.down(0)..].chunks_mut(width)) {
+                add_scaled(down, *value, &write);
+            }
+            for (value, up) in hidden.iter().zip(self.up_by_unit.chunks(width)) {
+                add_scaled(&mut back, *value, up);
+            }
+            for (value, up) in pass.input.iter().zip(gradient[shape.up(0)..shape.down(0)].chunks_mut(units)) {
+                add_scaled(up, *value, &hidden);
+            }
+            add_scaled(&mut gradient[row[0] as usize * width..][..width], 1.0, &back);
+            for (pair, back) in gradient[row[1] as usize * width..][..width].chunks_mut(2).zip(back.chunks(2)) {
+                pair[0] += back[1];
+                pair[1] -= back[0];
+            }
+        }
+        for (number, row) in self.rows.iter().enumerate() {
+            let line = &mut gradient[number * width..][..width];
+            let along: f32 = line.iter().zip(row).map(|(x, y)| x * y).sum::<f32>() / width as f32;
+            line.iter_mut().zip(row).for_each(|(x, y)| *x = (*x - along * y) / self.scales[number]);
+        }
+        gradient
+    }
+
+    /// One AdamW update as the kernel `adamw` of `gpu.rs` makes it.
+    pub fn update(&mut self, batch: &[Row], adamw: AdamW) {
+        let gradient = self.gradient(batch);
+        let state = &mut self.state;
+        state.step += 1;
+        let step = state.step as i32;
+        let speed = (adamw.rate / (1.0 - adamw.beta1.powi(step))) as f32;
+        let shrink = (1.0 - adamw.rate * adamw.decay) as f32;
+        let root = (1.0 - adamw.beta2.powi(step)).sqrt() as f32;
+        let (first, second) = ((1.0 - adamw.beta1) as f32, (1.0 - adamw.beta2) as f32);
+        let moments = state.moments.iter_mut().zip(&mut state.variances);
+        for ((weight, (moment, variance)), slope) in state.params.iter_mut().zip(moments).zip(&gradient) {
+            *moment += first * (slope - *moment);
+            *variance = *variance * adamw.beta2 as f32 + second * (slope * slope);
+            *weight = *weight * shrink - *moment * speed / (variance.sqrt() / root + adamw.epsilon as f32);
+        }
+        self.prepare();
+    }
+
+    /// How many of `rows` are answered, and their mean cross-entropy.
+    pub fn score(&self, rows: &[Row]) -> (usize, f64) {
+        let (mut right, mut loss) = (0, 0.0);
+        for row in rows {
+            let logits = self.forward(row).logits;
+            let answer = logits[row[2] as usize];
+            let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            right += usize::from(answer == top);
+            let sum: f64 = logits.iter().map(|value| f64::from((value - top).exp())).sum();
+            loss += f64::from(top - answer) + sum.ln();
+        }
+        (right, loss / rows.len() as f64)
+    }
+}
+
+pub const CURVE_HEADER: &str = "table,seed,cells,updates,train_right,train_loss,heldout_right,heldout_loss";
+
+/// Trains `seed` on `split` until 99% of the held-out cells are right, or for `updates` updates, scoring every
+/// `BETWEEN` updates; saves the state at the updates in `kept` to `folder/e*.bin`.
+pub fn train(
+    (name, seed, shape): (&str, u32, Shape),
+    (split, adamw, updates): (&Split, AdamW, usize),
+    (folder, kept): (&Path, &[usize]),
+) -> Result<Vec<String>> {
+    const BETWEEN: usize = 25;
+    let mut trainer = Trainer::new(shape, data::initial(seed, shape.width, shape.depth, shape.hidden));
+    let mut sampler = Sampler::new(seed, split.train.len());
+    let mut lines = Vec::new();
+    std::fs::create_dir_all(folder)?;
+    for update in 1..=updates {
+        let batch: Vec<Row> = sampler.next().iter().map(|&place| split.train[place]).collect();
+        trainer.update(&batch, adamw);
+        if kept.contains(&update) {
+            trainer.state().save(&folder.join(format!("e{update:05}.bin")))?;
+        }
+        if update % BETWEEN == 0 {
+            let ((train, train_loss), (heldout, heldout_loss)) =
+                (trainer.score(&split.train), trainer.score(&split.heldout));
+            let cells = split.train.len();
+            lines.push(format!(
+                "{name},{seed},{cells},{update},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}"
+            ));
+            if 100 * heldout >= 99 * split.heldout.len() && kept.iter().all(|&kept| kept <= update) {
+                break;
+            }
+        }
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{self, HALF};
+    use crate::data::HALF;
     use crate::model;
 
     fn wave(frequency: usize, phase: f64) -> Vec<f64> {
@@ -511,6 +728,34 @@ mod tests {
         assert!((analytic - numerical).abs() < 1e-5 * numerical.abs(), "{analytic} {numerical}");
     }
 
+    /// The trainer's gradient is the one checked above, and its first update moves each weight by the rate.
+    #[test]
+    fn the_trainer_has_the_same_gradient() {
+        let shape = Shape { bound: Some(6.0), ..Shape::new(8, 1, 12) };
+        let params = data::initial(11, 8, 1, 12);
+        let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
+        let network = Network::new(&weights, shape);
+        let batch = [[92, 1, 92], [7, 7, 1], [0, 9, 0], [96, 95, 50], [5, 1, 5]];
+        let mut expected = vec![0.0; shape.parameters()];
+        for [a, b, q] in batch {
+            let pass = network.pass(a as usize, b as usize);
+            let (_, mut push) = residual(&pass.logits, q as usize);
+            push.iter_mut().for_each(|value| *value /= batch.len() as f64);
+            network.backward((a as usize, b as usize), &pass, &push, &mut expected);
+        }
+        network.through_rows(&mut expected);
+        let mut trainer = Trainer::new(shape, params.clone());
+        let gradient = trainer.gradient(&batch);
+        let largest = expected.iter().fold(0.0, |top: f64, value| top.max(value.abs()));
+        for (value, expected) in gradient.iter().zip(&expected) {
+            assert!((f64::from(*value) - expected).abs() < 1e-4 * largest, "{value} {expected}");
+        }
+        trainer.update(&batch, AdamW { rate: 1e-3, decay: 0.0, beta1: 0.9, beta2: 0.98, epsilon: 1e-8 });
+        for ((new, old), slope) in trainer.state().params.iter().zip(&params).zip(&gradient) {
+            assert!(slope.abs() < 1e-4 || (new - old + 1e-3 * slope.signum()).abs() < 1e-5);
+        }
+    }
+
     /// At equal residuals the shared part of the push has the share `cells / 96²` of its power.
     #[test]
     fn the_shared_part_of_the_first_push_is_the_share_of_the_cells() {
@@ -527,6 +772,6 @@ mod tests {
         let cells = split.train.iter().filter(|row| row[0] != 0).count();
         let expected = cells as f64 / (ORDER * ORDER) as f64;
         assert_eq!(split.train.len(), HALF);
-        assert!((reading.push_share - expected).abs() < 0.01, "{} {expected}", reading.push_share);
+        assert!((reading.push[0] - expected).abs() < 0.01, "{} {expected}", reading.push[0]);
     }
 }

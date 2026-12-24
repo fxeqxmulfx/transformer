@@ -99,3 +99,34 @@ the *pairs*, functions of `(a, q)`, `(b, q)` and `q`; the *list*, what is left. 
 9. The yield of the list changes by less than a factor 3 from epoch 30 to 150.
 10. On the shuffled table at `N = 4656` the trained cells pass 40% at about the same update as on `a / b` (within
     20%) but take at least twice as long to 99%, if they get there within 5,000 updates. (This makes prediction 6 sharper.)
+
+### What the split in three gave (`memory follow`, 8 seeds 1001 to 1008, `N = 4656`, medians)
+
+A list that lifts only trained answers by `x` shows in this split as a clock lift of `x / 2` and a list lift of `x / 2`
+(half of the cells are trained). So the *waves* are the clock lift less the list lift, and the *list* is twice the list
+lift.
+
+| epoch | 0 | 1 | 3 | 8 | 20 | 30 | 45 | 70 | 100 | 150 | 200 | 300 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| trained right | 1% | 1% | 1% | 1% | 2% | 8% | 13% | 24% | 42% | 99.6% | 100% | 100% |
+| held-out right | 1% | 1% | 1% | 1% | 1% | 1% | 1% | 1% | 1% | 6% | 35% | 90% |
+| clock lift | 0.02 | 0.08 | 0.20 | 0.38 | 0.45 | 0.41 | 0.61 | 1.12 | 2.27 | 10.1 | 19.4 | 27.8 |
+| list lift, trained | 0.00 | 0.06 | 0.15 | 0.31 | 0.39 | 0.35 | 0.51 | 0.89 | 1.46 | 2.12 | 2.06 | 1.21 |
+| waves: the first less the second | 0.01 | 0.02 | 0.05 | 0.07 | 0.05 | 0.06 | 0.10 | 0.23 | 0.81 | 8.0 | 17.3 | 26.6 |
+| pairs lift, trained | 0.07 | 0.62 | 1.32 | 2.11 | 2.25 | 1.25 | 1.27 | 1.52 | 1.80 | 1.95 | 1.75 | 1.31 |
+| push: clock, pairs, list, % | 25, 26, 49 | 25, 26, 49 | 25, 26, 49 | 25, 26, 49 | 29, 15, 56 | 46, 2, 53 | 47, 1, 52 | 45, 1, 54 | 41, 1, 58 | 24, 2, 75 | 22, 2, 77 | 13, 2, 85 |
+| yield of the clock over that of the list | 1.01 | 1.00 | 0.95 | 0.87 | 0.84 | 1.45 | 1.60 | 1.78 | 2.33 | 6.5 | 11.6 | 26 |
+
+- Prediction 8: at epochs 0 to 3 the two yields are equal to 5%: at the start the network has no taste for waves at all
+  (held). The pairs yield 266 times more (held). But the ratio is 2.3 at epoch 100 and 6.5 at 150, not 5 and 20 (failed).
+- Prediction 9 failed: the list's yield grows too, 10 times from epoch 30 to 150; the clock's grows 45 times.
+
+## Predictions, set 4 (before any run on fewer cells was read)
+
+Second moments of Adam are set by the noise of the minibatch, which does not depend on `N`; the clock's part of the mean gradient does not
+depend on `N` either, and a cell's own part is `1 / N` of it.
+
+11. Per update, the waves (clock lift less list lift, corrected for `N`: see below) grow between updates 450 and 1000 at the same
+    rate at every `N ≥ 2328` as at 4656, to within 25%. The list's lift at update 450 goes like `1 / N`: twice as large at 2328 as at 4656.
+    For a share `s = N / 96²` of trained cells a pure list of size `x` has clock lift `s x` and list lift `(1 − s) x` on the trained
+    cells, so the waves are the clock lift less `s / (1 − s)` of the list lift.

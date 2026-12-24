@@ -820,9 +820,11 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// `memory` (`waves/memory.md`, `race_memory.rs`):
-/// - `shuffled SEED OUT` writes the table with its answers shuffled, for `train --table`;
+/// - `shuffled | prices | follow | train, see main.rsSEED OUT` writes the table with its answers shuffled, for `train --table`;
 /// - `prices OUT.csv STARTS SEED,... CELLS,...` what a unit pays on the trained cells, of `a / b` and of
 ///   the shuffled table;
+/// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... division|shuffled` trains on the CPU, three
+///   runs at a time, and saves the states at the updates KEPT;
 /// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
 ///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
 ///   and `--table SEED` takes the answers of `shuffled SEED`.
@@ -877,6 +879,33 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
                 let reading = race_memory::follow(&State::load(path)?.params, shape, &split.train, &split.heldout);
                 writeln!(out, "{}", reading.row(run, epoch, cells))?;
             }
+        }
+        [command, width, depth, hidden, out, updates, kept, seeds, counts, name] if command == "train" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let (out, kept, updates) = (Path::new(out), list(kept)?, updates.parse()?);
+            std::fs::create_dir_all(out)?;
+            let mut jobs = Vec::new();
+            for seed in list(seeds)? {
+                list(counts)?.into_iter().for_each(|cells| jobs.push((seed as u32, cells)));
+            }
+            let queue = std::sync::Mutex::new(jobs.into_iter());
+            let file = std::sync::Mutex::new(std::fs::File::create(out.join("curves.csv"))?);
+            writeln!(file.lock().expect("the file"), "{}", race_memory::CURVE_HEADER)?;
+            let work = || -> Result<()> {
+                while let Some((seed, cells)) = { queue.lock().expect("the queue").next() } {
+                    let table = (name == "shuffled").then(|| race_memory::shuffled(seed));
+                    let split = split_of(seed, cells, table.as_ref());
+                    let folder = out.join(format!("{name}-{cells}-s{seed}-"));
+                    let job = (&split, adamw("0.001:0.01:1e-8")?, updates);
+                    let lines = race_memory::train((name, seed, shape), job, (&folder, &kept))?;
+                    writeln!(file.lock().expect("the file"), "{}", lines.join("\n"))?;
+                }
+                Ok(())
+            };
+            std::thread::scope(|scope| -> Result<()> {
+                let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+                workers.into_iter().try_for_each(|worker| worker.join().expect("a worker ends"))
+            })?;
         }
         _ => return Err("usage: memory shuffled | prices | follow, see main.rs".into()),
     }
