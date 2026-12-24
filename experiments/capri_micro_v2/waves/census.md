@@ -256,6 +256,10 @@ pull and the mean heights by arm in one table, so on the planted networks it is 
 36. The pull of a winner in its own set, all winners taken equally high (height 1), goes with its measured height among the winners of that network (48 left out, networks with at least four others): mean rank correlation within a network +0.2 to +0.5; for the pull in
     a random set of the same count, −0.05 to +0.05.
 
+(35 and 36 came back as 0.84, z −2.6, and +0.38 against +0.02. Then one control more, written before it was run, since a random set also changes *which* wave is read:)
+
+37. The pull on the same winner, but among random companions in place of its own: 0 to +0.10. If it were as large as 36, the heights would go with the frequency and not with its company.
+
 The review also found that part of a wave's height at epoch 100, read on the training cells, is fitted to the training half. Heights on held-out cells are read now as well. Predicted: the median winner is 1.5 to 3 times
 as high on the training cells at epoch 100; (26) the flow from the held-out heights loses the sums as well (0.55 to 0.8 of the null) and (27) names at least 0.02 more of the winners than the flow from the
 heights on training cells.
