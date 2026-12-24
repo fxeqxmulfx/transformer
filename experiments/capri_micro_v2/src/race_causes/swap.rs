@@ -2,6 +2,7 @@
 //! what of the table carries it (`waves/swap.md`). `causes train swap OUT` and `causes train swap-powers OUT`
 //! train the networks, `causes swap FOLDER` compares them.
 
+use super::score::{self, Scale};
 use super::*;
 use crate::explain::Spectrum;
 use crate::model;
@@ -58,6 +59,15 @@ pub fn power_jobs() -> Vec<Job> {
     });
     let fit = RING.map(|start| Job { powers: Some(start + STRANGER), ..job("all-fit", start) });
     orders.chain(powers).chain(fit).collect()
+}
+
+/// The directions of a start's waves with its own matrices and the powers of a stranger, on the half.
+pub fn half_jobs() -> Vec<Job> {
+    RING.map(|start| Job {
+        powers: Some(start + STRANGER),
+        ..Job::plain("half-fit", start, *HALVES.start(), ORDERS[1])
+    })
+    .collect()
 }
 
 fn rows(params: &[f32], normalized: bool) -> Vec<Vec<f64>> {
@@ -230,6 +240,135 @@ fn by_seed(file: &Path) -> Result<Set> {
     Ok(set)
 }
 
+/// The networks that the hidden score is read from.
+struct Compared<'a> {
+    lengths: &'a BTreeMap<u32, Vec<f64>>,
+    census: &'a Set,
+    half: &'a Set,
+    half_table: &'a Set,
+    transplanted: &'a Set,
+    plain: &'a Set,
+    mixed: &'a Set,
+    order: &'a Set,
+    powers: &'a Set,
+    fit: &'a Set,
+}
+
+const RESAMPLES: usize = 2000;
+
+/// A value of several lists of overlaps, and its standard error over lists drawn anew from the same starts.
+/// Lists of one length are of the same starts and are drawn together.
+fn resampled(lists: &[&[f64]], value: impl Fn(&[f64]) -> f64) -> String {
+    let whole: Vec<f64> = lists.iter().map(|list| mean(list)).collect();
+    let mut random = Random(0x7363_6f72_6531);
+    let drawn: Vec<f64> = (0..RESAMPLES)
+        .map(|_| {
+            let mut places: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            let means: Vec<f64> = lists
+                .iter()
+                .map(|list| {
+                    let count = list.len();
+                    let places = places
+                        .entry(count)
+                        .or_insert_with(|| (0..count).map(|_| (random.next() % count as u64) as usize).collect());
+                    places.iter().map(|&place| list[place]).sum::<f64>() / count as f64
+                })
+                .collect();
+            value(&means)
+        })
+        .collect();
+    let center = mean(&drawn);
+    let error = (drawn.iter().map(|value| (value - center).powi(2)).sum::<f64>() / RESAMPLES as f64).sqrt();
+    format!("{:.3} ± {error:.3}", value(&whole))
+}
+
+/// The winners as the top of a sum of two hidden parts, the powers and the fit (`score.rs`).
+fn hidden_score(sets: &Compared, half_fit: &Set) {
+    let winning =
+        sets.census.values().map(|run| mean(Measure::WithoutTaste.of(run))).sum::<f64>() / sets.census.len() as f64;
+    let scale = Scale::new(winning);
+    println!("\nthe hidden score: {:.4} of the waves 1 to 47 win", winning);
+    let points: Vec<(f64, bool)> = FITTED
+        .flat_map(|start| {
+            let wins = Measure::WithoutTaste.of(&sets.census[&start]);
+            standard(&sets.lengths[&start][..FREQUENCIES - 1]).into_iter().zip(wins.iter().map(|&win| win > 0.0))
+        })
+        .collect();
+    let [constant, slope] = score::line(&points);
+    let by_line = slope * slope / (1.0 + slope * slope);
+    println!(
+        "  P(win) = Phi({constant:.3} + {slope:.3} z), z the power in standard deviations: the powers are {by_line:.3} of the score"
+    );
+    for bin in 0..12 {
+        let inside: Vec<&(f64, bool)> = points.iter().filter(|(place, _)| Rule::bin(*place) == bin).collect();
+        let count = inside.len() as f64;
+        let place = inside.iter().map(|(place, _)| place).sum::<f64>() / count;
+        let seen = inside.iter().filter(|(_, wins)| *wins).count() as f64 / count;
+        let foretold =
+            inside.iter().map(|(place, _)| 1.0 - score::above(constant + slope * place)).sum::<f64>() / count;
+        println!("  z {place:+.2}: {count} waves, {:.1}% win, {:.1}% by the line", 100.0 * seen, 100.0 * foretold);
+    }
+    let same = |start: u32| start;
+    let list = |first: &Set, second: &Set, partner: fn(u32) -> u32| -> Vec<f64> {
+        pairs(first, second, partner, Measure::WithoutTaste).0.into_values().collect()
+    };
+    let far = |start: u32| start + STRANGER;
+    let both = |first: Vec<f64>, second: Vec<f64>| -> Vec<f64> {
+        first.iter().zip(&second).map(|(first, second)| (first + second) / 2.0).collect()
+    };
+    let start = list(sets.plain, sets.order, same);
+    let powers = both(list(sets.powers, sets.plain, same), list(sets.mixed, sets.order, same));
+    let fit = list(sets.fit, sets.plain, same);
+    println!(
+        "  whole table: overlaps and shares of the score, the powers from both the powers' and the table's networks"
+    );
+    for (name, values) in [("the start", &start), ("the powers", &powers), ("the fit", &fit)] {
+        println!("    {name}: {}, share {}", shown(values), resampled(&[values], |means| scale.shared(means[0])));
+    }
+    let rest = |means: &[f64]| scale.shared(means[0]) - scale.shared(means[1]);
+    let forecast = |means: &[f64]| score::overlap(rest(means), winning);
+    println!(
+        "    start less powers: share {}, overlap {}",
+        resampled(&[&start, &powers], rest),
+        resampled(&[&start, &powers], forecast)
+    );
+    println!(
+        "    start less powers less fit: share {}",
+        resampled(&[&start, &powers, &fit], |means| rest(means) - scale.shared(means[2]))
+    );
+    let start = list(sets.half, sets.census, same);
+    let table = list(sets.half_table, sets.census, same);
+    let transplanted = list(sets.transplanted, sets.census, same);
+    println!("  half");
+    for (name, values) in [("the start", &start), ("the table", &table), ("the powers", &transplanted)] {
+        println!("    {name}: {}, share {}", shown(values), resampled(&[values], |means| scale.shared(means[0])));
+    }
+    println!(
+        "    start less table: share {}, overlap {}",
+        resampled(&[&start, &table], rest),
+        resampled(&[&start, &table], forecast)
+    );
+    println!(
+        "    start less the line's powers: overlap {:.3}",
+        score::overlap(scale.shared(mean(&start)) - by_line, winning)
+    );
+    println!(
+        "    all powers made equal, half and batches kept: overlap {:.3} with the untouched",
+        score::overlap((1.0 - by_line).sqrt(), winning)
+    );
+    if !half_fit.is_empty() {
+        let fit = list(half_fit, sets.census, same);
+        println!("    the fit: {}, share {}", shown(&fit), resampled(&[&fit], |means| scale.shared(means[0])));
+        println!("    the fit, other starts: {:.3}", pairs(half_fit, sets.census, same, Measure::WithoutTaste).1);
+        println!("    the stranger's powers: {}", shown(&list(half_fit, sets.census, far)));
+        println!(
+            "    start less table less fit: overlaps {}, shares {}",
+            resampled(&[&start, &table, &fit], |means| means[0] - means[1] - means[2]),
+            resampled(&[&start, &table, &fit], |means| rest(means) - scale.shared(means[2]))
+        );
+    }
+}
+
 /// `causes swap FOLDER`: the tables of `waves/swap.md`, from `all.csv` and `powers.csv` (`causes read`),
 /// `whole-table-order.csv` (the rows of that label in the track `causes`), and from `waves` for the networks of
 /// `runs/race/seeds` (`census.csv`) and of the review (`review-table.csv`, `review-power.csv`).
@@ -379,6 +518,22 @@ pub fn compare(folder: &Path) -> Result<()> {
             println!("  left beside the rule in {name}: {} of {}", shown(&values), values.len());
         }
     }
+
+    hidden_score(
+        &Compared {
+            lengths: &lengths,
+            census: &census,
+            half: &half,
+            half_table: &joined(&half_mixed, &table),
+            transplanted: &transplanted,
+            plain: &plain,
+            mixed: &mixed,
+            order: &order,
+            powers: &powers,
+            fit: &fit,
+        },
+        &runs("half-fit", 0),
+    );
 
     println!("\nas many waves of the greatest power as there are winners");
     let pick = |set: &Set| -> Vec<f64> { set.iter().map(|(start, run)| foretold(&lengths[start], run)).collect() };

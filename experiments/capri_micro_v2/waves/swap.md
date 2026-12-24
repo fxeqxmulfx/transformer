@@ -103,3 +103,18 @@ Measures: winners; winners without 48 (48 wins in half of all networks whatever 
 5. Powers and matrices without the directions: no more than the powers alone, within 0.08.
 6. So one interaction holds the rest: d×M is 0.45 to 0.65 and the three others are each below 0.12 in size.
 7. A rule from a wave's power to its winning, fitted on 148 other networks, leaves less than 0.08 of what the table hands on over 52 tables.
+
+## A third design, written after the second was read and before its own networks were trained
+
+Prediction 4 failed: directions and matrices under foreign powers keep 0.23, not 0.45 to 0.65. Made up after seeing this: the parts add not in the overlap but in a hidden score.
+Wave k wins when p_k + f_k + noise passes a cut (`src/race_causes/score.rs`). On the whole table the shares of the score's variance are then 0.49 (powers), 0.46 (fit) and 0.98 (start), which add up.
+A model made after the fact needs a test. `swap-half`: directions and matrices of S, powers of S + 100, half 101, batches 202, 24 networks,
+against the networks S of `runs/race/seeds`, which share neither half nor batches. Forecast for the overlap without 48:
+
+- hidden score: 0.18 ± 0.03 (start less table on the half; 0.20 with the powers' share taken from the line);
+- overlaps that add up: 0.545 - 0.225 = 0.32.
+
+The measured value will have an error of about 0.04. Below 0.25 is for the hidden score, above for adding overlaps; below 0.10 or above 0.40 is against both. The powers of the stranger
+should show as 0.21 ± 0.05.
+From the same model, for networks whose 48 powers were made equal, with half and batches kept: overlap 0.49 with the untouched network (`equations` has such networks; I know only that they
+"keep about half of their winners", which is this number, so it is a weak test).

@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod host;
+mod score;
 mod swap;
 
 use host::Host;
@@ -151,6 +152,7 @@ fn design(name: &str) -> Result<Vec<Job>> {
         }
         "swap" => jobs = swap::jobs(),
         "swap-powers" => jobs = swap::power_jobs(),
+        "swap-half" => jobs = swap::half_jobs(),
         "switch" => {
             for update in [450, 900, 1500] {
                 for start in STARTS {
