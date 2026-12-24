@@ -179,14 +179,17 @@ the other side). The newcomers are not chosen for the gap (percentile 0.519 amon
 | 5 no orbit of pairs, relations within 15% | **no** | the triples 0.58; one orbit at p 0.012 |
 | 6 gap percentile 45 to 60 | **no** at 300 | 0.664; it holds up to epoch 150 |
 | 7 small gap learns later | **no** | nothing at a fixed count |
-| 8 changes | partly | 1.7 clear changes a network, but newcomers at 0.519, not 0.60; the last part is 14 |
+| 8 changes | partly | 1.7 clear changes a network, but newcomers at 0.519, not 0.60; the last part: see 14 |
 | 9 48 on fresh networks | partly | 51.4%, 4.1 times; units 1.1 to 1.9, mean 1.5 |
 | 10 relations | mostly | triples 0.58, z −5.8; `2k` 0.86; `48 − k` 0.79; `3k` 0.98; `2 k3` 0.93 |
 | 11 32 at 0.3 to 0.9 | yes, but weak | 0.80 (fresh); not told from 1 |
 | 12 pressure | **no** at 100, yes at 150 | +0.01, +0.42 |
 | 13 gap percentile 0.6 to 0.75 | yes | 0.659 (fresh) |
+| 14 small gaps change more, learn later | yes | 3.7 against 1.2 changes; first full score 1.6 times or more as late (p 0.07) |
 | 16 the sums go late | yes | 1.00 and 0.97 at 45 and 70; 0.65 and 0.58 at 200 and 300; survival ratio 0.49 (fresh) |
 | 17 cross pressure | yes | +0.205 at 100, +0.022 at 45 |
+| 18 a shared softmax alone loses the sums | yes | 0.66 against 0.91; gap 0.623 against 0.540 |
+| 19 the flow names the winners better | **no** | +0.002 |
 
 One change after the first look: the drive-weighed gap counted 48 at a quarter of its clock amplitude; corrected, its percentile at 300 is 0.825 instead of 0.836 (fresh). I had also drawn the interim table of
 80 fresh networks before 14 to 17 were written; it held the pressures of 12 but not the time course of the triples or the cross pressure.
@@ -213,6 +216,24 @@ are its `n` largest `D / κ`, `n` the network's own count. The control is the sa
 (+0.002, standard error 0.006); four in five winners are plain in the heights at epoch 100, and which others come is not told by this. The flow also gives 48 too few wins (53 against 94): the late arrivals of 48 are not in it.
 
 `$B census flow $R/census/waves.csv $R/census/pull.csv 100 300`
+
+## After epoch 300
+
+14 holds. The 6 smallest and 6 largest gaps of the first 120 networks, continued to epoch 1200:
+
+| | winners at 300 | at 1200 | changes a network | first epoch with every held-out cell right |
+|---|---|---|---|---|
+| smallest gaps (1036, 1171, 1186, 1019, 1179, 1185) | 4 to 6 | 6 to 9 | 3 to 4, mean 3.7 | 625, 707, 855, and three not by 1200 |
+| largest gaps (1151, 1045, 1184, 1196, 1004, 1021) | 6 to 8 | 7 to 8 | 1 to 2, mean 1.2 | 445, 451, 507, 535, 709, and one not by 1200 |
+
+The numbers of changes do not overlap (exact two-sided p of the ranks 0.002); for the epochs p is about 0.07. The two groups also differ in their counts (4.8 against 7.0 at 300, 7.5 against 7.8 at
+1200), so this says that a small set fills up, not that the gap is what drives it: small sets have small gaps.
+
+What changes is one-sided. In these 12 networks and the ten long runs of `runs/bounded` (from epoch 250 to their ends, 1340 to 9569) no winner but 48 ever falls below the threshold again: 0 of 120. 48 does in 6 of
+13 networks that had it. It does not break off, it fades: its clock amplitude goes from 4 to 6 down to 2 to 3 while the others come in (0.2 in the longest run). So the race is over at about epoch 300 for those that
+are in; late waves are added; and the first wave of many networks, the sign, is the only one that is given back. (Seen, not foretold.)
+
+`resume 128 1 128 DIR SEED 0.001:0.01:1e-8 300 900 mini OUT --bound 6 --save 300`, then `waves`.
 ## Limits
 
 - Only this shape, rate and decay, and epoch 300: sets still grow after it (6.1 winners, the long runs end with 7 to 11).
