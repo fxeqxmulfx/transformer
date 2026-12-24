@@ -3,7 +3,6 @@ module
 public import Transformer.CapriMilli.Wide.JointLoss
 public import Transformer.CapriMilli.Wide.JointPace
 public import Transformer.CapriMilli.Wide.StageLoss
-public import Mathlib.Analysis.Calculus.LineDeriv.Basic
 
 /-!
 # A much wider Capri-Milli, all weights trained together: only the last matrix moves
@@ -80,17 +79,6 @@ theorem embedLast_add (parameters : EuclideanSpace ℝ (Coordinate shape))
     rw [embedLast_lastEntry, embedLast_lastEntry, embedLast_lastEntry, PiLp.add_apply]
   · rw [embedLast_apply_of_notMem _ _ inside, embedLast_apply_of_notMem _ _ inside,
       embedLast_apply_of_notMem _ _ inside, PiLp.zero_apply, add_zero]
-
-/-- A number of the gradient is the slope along its coordinate. -/
-theorem hasLineDerivAt_gradient_apply {index : Type*} [Fintype index] [DecidableEq index]
-    {loss : EuclideanSpace ℝ index → ℝ} {point : EuclideanSpace ℝ index}
-    (differentiable : DifferentiableAt ℝ loss point) (coordinate : index) :
-    HasLineDerivAt ℝ loss (gradient loss point coordinate) point
-      (EuclideanSpace.single coordinate 1) := by
-  have derivative := (hasGradientAt_iff_hasFDerivAt.1 differentiable.hasGradientAt).hasLineDerivAt
-    (EuclideanSpace.single coordinate 1)
-  rw [InnerProductSpace.toDual_apply_apply, EuclideanSpace.inner_single_right] at derivative
-  simpa only [conj_trivial, one_mul] using derivative
 
 /-- **In the last matrix the gradient of the loss of all weights is that of the stage.** -/
 theorem gradient_jointLoss_lastEntry (one_pass : shape.passes = 1) (activationBound decay : ℝ)

@@ -1,6 +1,7 @@
 module
 
 public import Transformer.CapriMilli.Wide.JointGuard
+public import Mathlib.Analysis.Calculus.LineDeriv.Basic
 
 /-!
 # A much wider Capri-Milli, all weights trained together: each weight at its own pace
@@ -38,6 +39,16 @@ theorem pacedStep_one (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) :
   funext point
   ext coordinate
   simp [pacedStep, gradientStep]
+
+/-- A number of the gradient is the slope along its coordinate. -/
+theorem hasLineDerivAt_gradient_apply [DecidableEq index] {point : EuclideanSpace ℝ index}
+    (differentiable : DifferentiableAt ℝ loss point) (coordinate : index) :
+    HasLineDerivAt ℝ loss (gradient loss point coordinate) point
+      (EuclideanSpace.single coordinate 1) := by
+  have derivative := (hasGradientAt_iff_hasFDerivAt.1 differentiable.hasGradientAt).hasLineDerivAt
+    (EuclideanSpace.single coordinate 1)
+  rw [InnerProductSpace.toDual_apply_apply, EuclideanSpace.inner_single_right] at derivative
+  simpa only [conj_trivial, one_mul] using derivative
 
 /-- **Every step below the bound of the rate lowers the loss** by half the rate times the squares of
 the slope, each times the pace of its weight: for all paces between `0` and `1` at once, from a

@@ -1,17 +1,19 @@
 module
 
 public import Transformer.CapriMilli.Wide.FeaturesLater
+public import Transformer.CapriMilli.Wide.JointBlocksStep
 public import Transformer.CapriMilli.Wide.JointPaceStage
 public import Transformer.Grokking.Protocol.AdamConvergence.RegionNetwork
 
 /-!
-# A much wider Capri-Milli, all weights trained together: the draw of the last matrix
+# A much wider Capri-Milli, all weights trained together: the draw of one matrix
 
-All numbers of the start are drawn independently, so the last matrix `Down` may be drawn a second
-time, after everything else, without changing the law of the start (`product_map_mix`,
-`initialLaw_map_withLast`). A set of starts is therefore null as soon as, whatever the other weights
-are, almost no last matrix leads into it (`initialLaw_eq_zero_of_last`). This carries what holds for
-almost every start of the last matrix over to almost every start of the network.
+All numbers of the start are drawn independently, so the matrix `Down` of a block may be drawn a
+second time, after everything else, without changing the law of the start (`product_map_mix`,
+`initialLaw_map_withDown`). A set of starts is therefore null as soon as, whatever the other weights
+are, almost no matrix `Down` of this block leads into it (`initialLaw_eq_zero_of_down`). This
+carries what holds for almost every start of the matrix over to almost every start of the network.
+`initialLaw_eq_zero_of_last` is the case of the last block.
 
 Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, which
 `experiments/capri_milli_v3` shares, for the law of the start.
@@ -20,7 +22,7 @@ Source: `experiments/capri_milli_v2/capri_milli_v2.cu`, `initial`, which
 @[expose] public section
 
 open MeasureTheory ProbabilityTheory
-open Transformer.Capri (Channel Inner)
+open Transformer.Capri (Channel Inner Layer)
 open Transformer.CapriMilli.V3
 open Transformer.Grokking.Protocol.AdamConvergence (initialLaw isProbabilityMeasure_initialLaw)
 
@@ -82,41 +84,42 @@ theorem product_map_mix {coordinate place : Type*} [Fintype coordinate] [Fintype
 
 variable {shape : Shape}
 
-/-- **The start with a second draw of the last matrix has the law of the start.** -/
-theorem initialLaw_map_withLast (variance : Coordinate shape → NNReal)
-    (fixed : Coordinate shape → ℝ) :
+/-- **The start with a second draw of the matrix `Down` of a block has the law of the start.** -/
+theorem initialLaw_map_withDown (variance : Coordinate shape → NNReal)
+    (fixed : Coordinate shape → ℝ) (block : Layer shape.toShape) :
     ((initialLaw decays variance fixed).prod (Measure.pi fun entry =>
-      gaussianReal 0 (variance (lastEntry shape entry)))).map
-        (fun pair => withLast pair.1 (WithLp.toLp 2 pair.2)) =
+      gaussianReal 0 (variance (downPlace block entry)))).map
+        (fun pair => withDown pair.1 block (WithLp.toLp 2 pair.2)) =
       initialLaw decays variance fixed := by
   have each (coordinate : Coordinate shape) : IsProbabilityMeasure (if decays coordinate then
       gaussianReal 0 (variance coordinate) else Measure.dirac (fixed coordinate)) := by
     split_ifs <;> infer_instance
-  exact product_map_mix (fun coordinate => if decays coordinate then
+  refine product_map_mix (fun coordinate => if decays coordinate then
     gaussianReal 0 (variance coordinate) else Measure.dirac (fixed coordinate))
-    (lastEntry_injective shape) (fun pair entry => ite_eq_left rfl) fun pair coordinate outside =>
-      embedLast_apply_of_notMem (WithLp.toLp 2 pair.1) (WithLp.toLp 2 pair.2) outside
+    (downPlace_injective block) (fun pair entry => ite_eq_left rfl)
+      fun pair coordinate outside => ?_
+  have := embedPart_of_notMem (WithLp.toLp 2 pair.1) (WithLp.toLp 2 pair.2) outside
+  rwa [embedPart_downPlace] at this
 
-/-- **A set of starts is null if almost no last matrix leads into it**, whatever the other weights
-are. -/
-theorem initialLaw_eq_zero_of_last {variance : Coordinate shape → NNReal}
-    (variance_pos : ∀ entry, 0 < variance (lastEntry shape entry)) (fixed : Coordinate shape → ℝ)
-    {bad : Set (Weights shape)} (measurable : MeasurableSet bad)
+/-- **A set of starts is null if almost no matrix `Down` of a block leads into it**, whatever the
+other weights are. -/
+theorem initialLaw_eq_zero_of_down {variance : Coordinate shape → NNReal}
+    {block : Layer shape.toShape} (variance_pos : ∀ entry, 0 < variance (downPlace block entry))
+    (fixed : Coordinate shape → ℝ) {bad : Set (Weights shape)} (measurable : MeasurableSet bad)
     (seldom : ∀ weights, ∀ᵐ down : EuclideanSpace ℝ (Inner shape.toShape × Channel shape.toShape),
-      withLast weights down ∉ bad) :
+      withDown weights block down ∉ bad) :
     initialLaw decays variance fixed bad = 0 := by
   have probability := isProbabilityMeasure_initialLaw decays variance fixed
   have joined : Measurable fun pair : Weights shape × (Inner shape.toShape × Channel shape.toShape →
-      ℝ) => withLast pair.1 (WithLp.toLp 2 pair.2) := by
+      ℝ) => withDown pair.1 block (WithLp.toLp 2 pair.2) := by
     refine measurable_pi_iff.2 fun coordinate => ?_
     cases coordinate with
-    | down block input output =>
+    | down other input output =>
       change Measurable fun pair : Weights shape × (Inner shape.toShape × Channel shape.toShape →
-        ℝ) => if block = lastBlock shape then pair.2 (input, output) else
-          pair.1 (.down block input output)
+        ℝ) => if other = block then pair.2 (input, output) else pair.1 (.down other input output)
       split_ifs <;> fun_prop
     | _ => exact (measurable_pi_apply _).comp measurable_fst
-  rw [← initialLaw_map_withLast variance fixed, Measure.map_apply joined measurable,
+  rw [← initialLaw_map_withDown variance fixed block, Measure.map_apply joined measurable,
     Measure.measure_prod_null (joined measurable)]
   refine .of_forall fun weights => ?_
   have moved := (gaussianStart_absolutelyContinuous (fun _ => 0) variance_pos).ae_le
@@ -126,11 +129,29 @@ theorem initialLaw_eq_zero_of_last {variance : Coordinate shape → NNReal}
   simp only [not_not] at back
   exact back
 
+/-- **A set of starts is null if almost no last matrix leads into it**, whatever the other weights
+are. -/
+theorem initialLaw_eq_zero_of_last {variance : Coordinate shape → NNReal}
+    (variance_pos : ∀ entry, 0 < variance (lastEntry shape entry)) (fixed : Coordinate shape → ℝ)
+    {bad : Set (Weights shape)} (measurable : MeasurableSet bad)
+    (seldom : ∀ weights, ∀ᵐ down : EuclideanSpace ℝ (Inner shape.toShape × Channel shape.toShape),
+      withLast weights down ∉ bad) :
+    initialLaw decays variance fixed bad = 0 := by
+  refine initialLaw_eq_zero_of_down (block := lastBlock shape) variance_pos fixed measurable
+    fun weights => (seldom weights).mono fun down outside => ?_
+  have same : withDown weights (lastBlock shape) down = withLast weights down := by
+    funext coordinate
+    cases coordinate <;> rfl
+  rwa [same]
+
 /-! The witnesses: two numbers of which the second is drawn again, and the trained shape. -/
 
 example := product_map_mix (fun _ : Fin 2 => gaussianReal 0 1) (entry := fun _ : Unit => 1)
   (fun _ _ _ => rfl) (mix := fun pair index => if index = 1 then pair.2 () else pair.1 index)
   (fun _ _ => rfl) fun _ _ outside => ite_eq_right fun last => outside ⟨(), last.symm⟩
+
+example := initialLaw_eq_zero_of_down (shape := trainedShape) (block := 2) (variance := 1)
+  (fun _ => one_pos) 0 MeasurableSet.empty fun _ => .of_forall fun _ => id
 
 example := initialLaw_eq_zero_of_last (shape := trainedShape) (variance := 1) (fun _ => one_pos) 0
   MeasurableSet.empty fun _ => .of_forall fun _ => id
