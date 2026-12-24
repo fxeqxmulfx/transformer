@@ -89,3 +89,9 @@ The GPU is shared, so only the first networks of each arm are trained (`planting
 for the sets drawn, 6 at gain 1.5, 4 at 1.25 and at 3, 6 for each set that cannot divide; 3 long runs.
 
 Check: 8 untouched networks trained here have, at epoch 300, the drives of the shared runs in every printed digit (384 rows).
+
+## The units' luck in the untouched networks (written before the fit)
+
+If the start decides through the trilinear size `Σ A B C`, a factor on it counts the same wherever it comes from. Then the
+probit slope on the units' part, `ln size - 3 · advantage` against its network's mean, is a third of the table's: 20.5 / 3 = 6.8.
+The phases' part, drive over size, has a small slope: a spread of it (0.09) moves the score by at most 0.2.
