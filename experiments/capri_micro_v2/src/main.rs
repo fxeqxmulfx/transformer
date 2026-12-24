@@ -972,7 +972,7 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
     }
-    if let Some(cmd @ ("planting" | "planting-odds" | "planting-sets")) = args.first().map(String::as_str) {
+    if let Some(cmd @ ("planting" | "planting-odds" | "planting-causes" | "planting-sets")) = args.first().map(String::as_str) {
         return race_planting::command(cmd, &args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {

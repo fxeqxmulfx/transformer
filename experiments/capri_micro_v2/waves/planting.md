@@ -224,3 +224,26 @@ The GPU is slower than foretold (8 s a network), so the rest is cut again: sham 
 `cut-blind`, no gain 1.05 or 1.15; 4 pairs a swap; even 5, threes 3; no gain 1.25 or 3; long runs of 1021 and 1023.
 Those two miss one of the chosen seven at epoch 300 (26 and 14, below the 5% mark). Foretold: by epoch 1500 both hold exactly the chosen seven,
 since the missing one is already far above every frequency that was not chosen.
+
+## After the review, before its runs were repeated and extended
+
+The reviewer moved the units by themselves (`read:FACTOR:K`: `Up` and `Down` read a wave more strongly, the rows stay) on 1101..1108: 8 of 32
+won with the reading × 1.20, 20 with × 1.50, 22 with the rows × 1.20 and the reading / 1.2 (`table-only`), 30 with the rows × 1.20, 5 untouched.
+Now 1109..1116, networks nobody has planted (`queue-review.sh`, `planting-causes`). Foretold from the start alone by the
+fit on untouched networks, Φ(-1.59 + 21.0 · advantage + 1.76 · units' luck + 1.75 · drive/size); the wins below are of 32, the command prints the exact ones:
+
+| arm | this fit | if the trilinear size decided | if the units did not count |
+|---|---|---|---|
+| read-1.20 | 9 to 10 | 30 | as untouched, 5 |
+| read-1.50 | 18 to 19 | 32 | 5 |
+| table-only | 24 to 25 | 5 | 30 |
+| gain-1.20 | 29 to 30 | 30 | 30 |
+
+- Each arm ends within 5 wins of this fit; if one errs by more it is `table-only`, downwards, since four strong waves compete.
+  In at least 7 of 8 networks `table-only` wins at least as many of the four as `read-1.20`.
+- Noise of the cut's size (0.15) on 1001..1006: the wave that was cut stays a winner in at least 5 of 6; the other winners number
+  29 to 35 (untouched 31, after the cut 32); newcomers have a median rank of at most 8. So the newcomers after the cut are no refilling.
+- Noise of the size of the chosen seven (0.292) on 1021..1024: the seven win 0 to 5 of 28 (untouched 2), and are the strongest seven in no network.
+- Flip against noise of its size on 1006..1012: the flipped winner stays in 1 to 3 of 7, what its amplitude alone foretells; under the noise in at least 5 of 7.
+- 1159 and 1162, planted with even frequencies and without an odd winner at epoch 300, both have one at epoch 600.
+- `read` written anew here gives on 1101 the reviewer's winners in all three arms.

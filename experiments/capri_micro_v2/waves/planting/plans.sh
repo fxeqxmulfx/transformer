@@ -52,3 +52,35 @@ draw() { shuf -i "$1" -n "$2" --random-source=<(stream "$3") | sort -n | paste -
     echo "# The chosen seven again, to 1500 epochs."
     for seed in 1021 1022 1023 1024; do echo "chosen-2.00 $seed $seed/$seed/$seed/$seed gain:2.00:3+5+9+14+15+26+35"; done
 } >long.plan
+{
+    echo "# After the review: the rows, or what the units read of them? Four frequencies raised in the rows (gain), in what Up and Down"
+    echo "# read of them (read), and in the rows with Up and Down reading 1/1.2 of them, so that u, v, w start as untouched (table-only)."
+    echo "# 1101..1108 are the networks of dose.plan; the reviewer trained the last three arms on them. 1109..1116 are new."
+    for seed in $(seq 1101 1116); do
+        list=$(draw 1-47 4 "dose$seed")
+        start="$seed $seed/$seed/$seed/$seed"
+        echo "gain-1.20 $start gain:1.20:$list"
+        echo "read-1.20 $start read:1.20:$list"
+        echo "table-only $start gain:1.20:$list read:0.8333:$list"
+        echo "read-1.50 $start read:1.50:$list"
+    done | sort -s -k1,1
+} >causes.plan
+{
+    echo "# After the review: noise of the size of the cut (0.15), of the flip (0.289) and of the chosen seven (0.292); gain:1.0 only names"
+    echo "# the frequencies that are read. The winners are those of remove.plan."
+    for seed in $(seq 1001 1012); do
+        won=$(awk -v seed="$seed" '$1 == seed && $2 < 48 { print $2 }' <<<"$winners" | shuf -n1 --random-source=<(stream "won$seed"))
+        start="$seed $seed/$seed/$seed/$seed"
+        echo "sham-cut $start noise:0.150:$seed gain:1.0:$won"
+        echo "sham-flip $start noise:0.289:$seed gain:1.0:$won"
+        echo "flip $start gain:-1:$won"
+    done | sort -s -k1,1
+    for seed in $(seq 1021 1028); do
+        echo "sham-chosen $seed $seed/$seed/$seed/$seed noise:0.292:$seed gain:1.0:3+5+9+14+15+26+35"
+    done
+} >shams.plan
+{
+    echo "# After the review: the two sets of its twelve that cannot divide and had no wave of the missing kind at epoch 300, trained on."
+    echo "even-2.00 1159 1159/1159/1159/1159 gain:2.00:2+12+20+24+28+30+38"
+    echo "even-2.00 1162 1162/1162/1162/1162 gain:2.00:2+4+8+14+28+32+34"
+} >late.plan

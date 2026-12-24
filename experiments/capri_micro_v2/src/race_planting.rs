@@ -15,7 +15,9 @@
 //! - `noise:SIZE:SEED` adds a Gaussian table of `SIZE` times the norm of the rows;
 //! - `turn:STEPS:K+K+...` moves the part of frequency `K` by `STEPS` along the discrete log;
 //! - `profile:SEED` gives every frequency the power it has in the rows of `SEED`;
-//! - `blind:K+K+...` takes out of `Up` and `Down` all they read of the part of frequency `K`.
+//! - `blind:K+K+...` takes out of `Up` and `Down` all they read of the part of frequency `K`;
+//! - `read:FACTOR:K+K+...` multiplies what `Up` and `Down` read of the part of frequency `K` by about
+//!   `FACTOR` and leaves the rows alone; the power of `Up` and of `Down` stays.
 
 use crate::data::{self, P, Sampler, Split};
 use crate::engine::{AdamW, Engine};
@@ -24,6 +26,7 @@ use crate::model::{Shape, Variant};
 use crate::recipe::Recipe;
 use crate::{Result, waves};
 use kernite_cuda::Cuda;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
@@ -42,6 +45,17 @@ enum Change {
     Turn(usize, Vec<usize>),
     Profile(u32),
     Blind(Vec<usize>),
+    Read(f64, Vec<usize>),
+}
+
+impl Change {
+    /// The frequencies a change is aimed at.
+    fn named(&self) -> &[usize] {
+        match self {
+            Self::Gain(_, list) | Self::Turn(_, list) | Self::Blind(list) | Self::Read(_, list) => list,
+            Self::Noise(..) | Self::Profile(_) => &[],
+        }
+    }
 }
 
 fn frequencies(text: &str) -> Result<Vec<usize>> {
@@ -63,6 +77,7 @@ impl std::str::FromStr for Change {
             ["turn", steps, list] => Ok(Change::Turn(steps.parse()?, frequencies(list)?)),
             ["profile", seed] => Ok(Change::Profile(seed.parse()?)),
             ["blind", list] => Ok(Change::Blind(frequencies(list)?)),
+            ["read", factor, list] => Ok(Change::Read(factor.parse()?, frequencies(list)?)),
             _ => Err(format!("{text}: no such change").into()),
         }
     }
@@ -106,8 +121,15 @@ fn rows_of(weights: &[f32], width: usize) -> Table {
     weights[..P * width].chunks(width).map(|row| row.iter().copied().map(f64::from).collect()).collect()
 }
 
-/// Takes out of each of the vectors `matrix[place(vector, channel)]` its part in the span of `directions`.
-fn project_out(matrix: &mut [f32], directions: &[Vec<f64>], vectors: usize, place: impl Fn(usize, usize) -> usize) {
+/// Multiplies by `factor` the part of each of the vectors `matrix[place(vector, channel)]` in the span of
+/// `directions`.
+fn scale_inside(
+    matrix: &mut [f32],
+    directions: &[Vec<f64>],
+    factor: f64,
+    vectors: usize,
+    place: impl Fn(usize, usize) -> usize,
+) {
     let mut basis: Vec<Vec<f64>> = Vec::new();
     for direction in directions {
         let mut rest = direction.clone();
@@ -129,7 +151,7 @@ fn project_out(matrix: &mut [f32], directions: &[Vec<f64>], vectors: usize, plac
                 .sum();
             for (channel, value) in direction.iter().enumerate() {
                 let weight = &mut matrix[place(vector, channel)];
-                *weight = (f64::from(*weight) - product * value) as f32;
+                *weight = (f64::from(*weight) + (factor - 1.0) * product * value) as f32;
             }
         }
     }
@@ -170,7 +192,8 @@ fn apply(weights: &mut [f32], shape: Shape, change: &Change) {
             noise[0].clone_from(&rows[0]);
             noise
         }
-        Change::Blind(list) => {
+        Change::Blind(list) | Change::Read(_, list) => {
+            let factor = if let Change::Read(factor, _) = change { *factor } else { 0.0 };
             let spectrum = Spectrum::of(&rows);
             let mut directions = Vec::new();
             for &frequency in list {
@@ -178,11 +201,24 @@ fn apply(weights: &mut [f32], shape: Shape, change: &Change) {
                 // The parts of the rows of 1 and of 5 span the plane of the frequency.
                 directions.extend([part[1].clone(), part[5].clone()]);
             }
+            let (up, down) = (shape.up(0)..shape.down(0), shape.down(0)..weights.len());
+            let square = |values: &[f32]| values.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>();
+            let before = [square(&weights[up.clone()]), square(&weights[down.clone()])];
+            scale_inside(&mut weights[down.clone()], &directions, factor, hidden, |unit, channel| {
+                unit * width + channel
+            });
+            // The divisor is read through the turned rows.
             let turned: Vec<Vec<f64>> = directions.iter().map(|direction| quarter(direction)).collect();
-            project_out(&mut weights[shape.down(0)..], &directions, hidden, |unit, channel| unit * width + channel);
             directions.extend(turned);
-            let up = shape.up(0)..shape.down(0);
-            project_out(&mut weights[up], &directions, hidden, |unit, channel| channel * hidden + unit);
+            scale_inside(&mut weights[up.clone()], &directions, factor, hidden, |unit, channel| {
+                channel * hidden + unit
+            });
+            if let Change::Read(..) = change {
+                for (part, before) in [up, down].into_iter().zip(before) {
+                    let keep = (before / square(&weights[part.clone()])).sqrt();
+                    weights[part].iter_mut().for_each(|weight| *weight = (keep * f64::from(*weight)) as f32);
+                }
+            }
             return;
         }
     };
@@ -247,11 +283,12 @@ fn grow(
     Ok(rows)
 }
 
-/// `planting`, `planting-odds` and `planting-sets`.
+/// `planting`, `planting-odds`, `planting-causes` and `planting-sets`.
 pub fn command(command: &str, args: &[String], variant: Variant) -> Result<()> {
     match command {
         "planting" => planting(args, variant),
         "planting-odds" => odds(args),
+        "planting-causes" => causes(args),
         _ => sets(args),
     }
 }
@@ -291,15 +328,120 @@ fn planting(args: &[String], variant: Variant) -> Result<()> {
     })
 }
 
-/// One frequency of one network: the logarithm of its amplitude in the rows at the start over that of the
-/// mean of its network, the luck of its units (`lucks`), and whether it won.
+/// One frequency of one network: the causes at the start (`Course::causes`), and whether it won.
 #[derive(Clone, Copy, Debug)]
 struct Ticket {
     network: usize,
-    advantage: f64,
-    /// `ln size - 3 · advantage` over its network's mean, and the drive over the size.
-    units: [f64; 2],
+    causes: [f64; 4],
     won: bool,
+}
+
+/// What `waves` reads of one frequency: its share of the rows, the drive, the size, the amplitudes of `u`,
+/// `v` and `w`; and its mark.
+type Reading = ([f64; 6], bool);
+
+/// One network of a file of `waves` or of `planting`.
+#[derive(Clone, Debug, Default)]
+struct Course {
+    arm: String,
+    /// The seed; `A-B` for a network put together from two.
+    network: String,
+    changes: String,
+    /// The frequencies its changes are aimed at; none for an untouched network.
+    named: Vec<usize>,
+    /// For each epoch, the readings of the frequencies, the first of them empty.
+    epochs: BTreeMap<usize, Vec<Reading>>,
+    heldout: BTreeMap<usize, usize>,
+}
+
+impl Course {
+    /// The seed of the untouched network this one is compared with.
+    fn seed(&self) -> &str {
+        self.network.split('-').next().unwrap_or_default()
+    }
+
+    /// For each frequency below 48: 1, the logarithm of its amplitude in the rows at the start over that of
+    /// the mean of the network, the luck of its units (`ln size - 3 · advantage` over the mean of the
+    /// network), and the drive over the size.
+    fn causes(&self) -> Vec<[f64; 4]> {
+        let start = &self.epochs[&0];
+        let mean = |values: &[f64]| values[1..].iter().sum::<f64>() / (HIGHEST - 1) as f64;
+        let read =
+            |take: &dyn Fn(&[f64; 6]) -> f64| start[..HIGHEST].iter().map(|(all, _)| take(all)).collect::<Vec<_>>();
+        let shares = read(&|all| all[0]);
+        let scale = mean(&shares);
+        let advantages: Vec<f64> = shares.iter().map(|share| (share / scale).ln() / 2.0).collect();
+        let lucks: Vec<f64> =
+            read(&|all| all[2]).iter().zip(&advantages).map(|(size, advantage)| size.ln() - 3.0 * advantage).collect();
+        let level = mean(&lucks);
+        let phases = read(&|all| all[1] / all[2]);
+        (0..HIGHEST).map(|place| [1.0, advantages[place], lucks[place] - level, phases[place]]).collect()
+    }
+
+    fn won(&self, epoch: usize, frequency: usize) -> bool {
+        self.epochs[&epoch][frequency].1
+    }
+}
+
+/// The networks of the comma-separated `files` of `waves`, or of `planting` if `planted`.
+fn courses(files: &str, planted: bool) -> Result<Vec<Course>> {
+    let shift = if planted { HEADER.split(',').count() } else { 0 };
+    let mut all: Vec<Course> = Vec::new();
+    for file in files.split(',') {
+        for line in std::fs::read_to_string(file)?.lines().skip(1) {
+            let fields: Vec<&str> = line.split(',').collect();
+            let [arm, network, changes] = if planted {
+                [fields[0], fields[1], fields[2]]
+            } else {
+                // A run is named `...-sSEED-RATE_DECAY_EPSILON`.
+                ["", fields[0].split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("a run's name")?, ""]
+            };
+            let same =
+                |course: &Course| (course.arm.as_str(), &*course.network, &*course.changes) == (arm, network, changes);
+            let place = match all.iter().rposition(same) {
+                Some(place) => place,
+                None => {
+                    let mut named = Vec::new();
+                    for change in changes.split_whitespace() {
+                        named.extend_from_slice(change.parse::<Change>()?.named());
+                    }
+                    named.sort_unstable();
+                    named.dedup();
+                    let [arm, network, changes] = [arm, network, changes].map(str::to_string);
+                    all.push(Course { arm, network, changes, named, ..Course::default() });
+                    all.len() - 1
+                }
+            };
+            let (epoch, frequency) = (fields[shift + 1].parse()?, fields[shift + 2].parse::<usize>()?);
+            let mut reading = [0.0; 6];
+            for (value, field) in reading.iter_mut().zip(&fields[shift + 3..]) {
+                *value = field.parse()?;
+            }
+            let readings = all[place].epochs.entry(epoch).or_insert_with(|| vec![([0.0; 6], false); HIGHEST + 1]);
+            readings[frequency] = (reading, fields[shift + 9] == "1");
+            if planted {
+                all[place].heldout.insert(epoch, fields[5].parse()?);
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The tickets of all frequencies below 48 of untouched networks, or of the named ones of planted networks.
+/// Networks grown from one seed count as one: their arms share all that was not changed.
+fn tickets(courses: &[Course], epoch: usize) -> Vec<Ticket> {
+    let mut seeds: Vec<&str> = courses.iter().map(Course::seed).collect();
+    seeds.sort_unstable();
+    seeds.dedup();
+    let mut tickets = Vec::new();
+    for course in courses.iter().filter(|course| course.epochs.contains_key(&epoch)) {
+        let network = seeds.binary_search(&course.seed()).expect("a seed of the list");
+        let causes = course.causes();
+        for frequency in (1..HIGHEST).filter(|frequency| course.arm.is_empty() || course.named.contains(frequency)) {
+            tickets.push(Ticket { network, causes: causes[frequency], won: course.won(epoch, frequency) });
+        }
+    }
+    tickets
 }
 
 /// The distribution function of a standard Gaussian, to 1e-7 (Abramowitz and Stegun 26.2.17).
@@ -350,130 +492,90 @@ fn fit<const COUNT: usize>(trials: &[([f64; COUNT], bool)]) -> [f64; COUNT] {
 }
 
 /// The largest-likelihood `(level, slope)` of `P(won) = Φ(level + slope · advantage)`.
-fn probit(tickets: &[Ticket]) -> (f64, f64) {
-    let trials: Vec<_> = tickets.iter().map(|ticket| ([1.0, ticket.advantage], ticket.won)).collect();
-    let [level, slope] = fit(&trials);
-    (level, slope)
+fn probit(tickets: &[Ticket]) -> [f64; 2] {
+    fit(&tickets.iter().map(|ticket| ([ticket.causes[0], ticket.causes[1]], ticket.won)).collect::<Vec<_>>())
 }
 
-/// `planting-odds FILE.csv EPOCH KIND [ARM...]`: the chance to win against the amplitude in the rows at the
-/// start, from a file of `waves` (`KIND` is `natural`) or of `planting` (`planted`: only the frequencies
-/// named by a gain, of the arms named). Prints the probit fit with its 95% interval over networks drawn
-/// again, and the wins in bins. Frequency 48, a single sign, is left out.
+/// The slopes of all the causes together.
+fn together(tickets: &[Ticket]) -> [f64; 4] {
+    fit(&tickets.iter().map(|ticket| (ticket.causes, ticket.won)).collect::<Vec<_>>())
+}
+
+/// `planting-odds FILE.csv[,FILE.csv...] EPOCH KIND [ARM...]`: the chance to win against the amplitude in the
+/// rows at the start, from files of `waves` (`KIND` is `natural`) or of `planting` (`planted`: only the
+/// frequencies its changes are aimed at, of the arms named). Prints the probit fits with their 95% intervals
+/// over seeds drawn again, and the wins in bins. Frequency 48, a single sign, is left out.
 fn odds(args: &[String]) -> Result<()> {
-    let [file, epoch, kind, arms @ ..] = args else {
-        return Err("usage: planting-odds FILE.csv EPOCH natural|planted [ARM...]".into());
+    let [files, epoch, kind, arms @ ..] = args else {
+        return Err("usage: planting-odds FILE.csv[,FILE.csv...] EPOCH natural|planted [ARM...]".into());
     };
-    let planted = kind == "planted";
-    let shift = if planted { HEADER.split(',').count() } else { 0 };
-    let text = std::fs::read_to_string(file)?;
-    // For each network, the share, the drive and the size at the start and the marks at `epoch`, by frequency.
-    let mut networks: Vec<(String, [[f64; 3]; HIGHEST + 1], [Option<bool>; HIGHEST + 1], Vec<usize>)> = Vec::new();
-    for line in text.lines().skip(1) {
-        let fields: Vec<&str> = line.split(',').collect();
-        if planted && !arms.is_empty() && !arms.iter().any(|arm| arm == fields[0]) {
-            continue;
-        }
-        let key = if planted { fields[..3].join(",") } else { fields[0].to_string() };
-        let place = networks.iter().position(|(name, ..)| *name == key).unwrap_or_else(|| {
-            let mut chosen = Vec::new();
-            if planted {
-                for change in fields[2].split_whitespace() {
-                    if let Ok(Change::Gain(_, list)) = change.parse() {
-                        chosen.extend(list);
-                    }
-                }
-            } else {
-                chosen.extend(1..HIGHEST);
-            }
-            networks.push((key, [[0.0; 3]; HIGHEST + 1], [None; HIGHEST + 1], chosen));
-            networks.len() - 1
-        });
-        let frequency: usize = fields[shift + 2].parse()?;
-        if fields[shift + 1] == "0" {
-            for (value, field) in networks[place].1[frequency].iter_mut().zip(&fields[shift + 3..]) {
-                *value = field.parse()?;
-            }
-        }
-        if fields[shift + 1] == *epoch {
-            networks[place].2[frequency] = Some(fields[shift + 9] == "1");
-        }
-    }
-    let mut tickets = Vec::new();
-    for (network, (_, shares, marks, chosen)) in networks.iter().enumerate() {
-        let mean = shares[1..HIGHEST].iter().map(|start| start[0]).sum::<f64>() / (HIGHEST - 1) as f64;
-        let advantage = |frequency: usize| (shares[frequency][0] / mean).ln() / 2.0;
-        let luck = |frequency: usize| shares[frequency][2].ln() - 3.0 * advantage(frequency);
-        let mean_luck = (1..HIGHEST).map(luck).sum::<f64>() / (HIGHEST - 1) as f64;
-        for &frequency in chosen.iter().filter(|&&frequency| frequency < HIGHEST) {
-            if let Some(won) = marks[frequency] {
-                let units = [luck(frequency) - mean_luck, shares[frequency][1] / shares[frequency][2]];
-                tickets.push(Ticket { network, advantage: advantage(frequency), units, won });
-            }
-        }
-    }
-    report(&tickets, networks.len());
+    let mut courses = courses(files, kind == "planted")?;
+    courses.retain(|course| arms.is_empty() || arms.contains(&course.arm));
+    println!("{} networks", courses.len());
+    report(&tickets(&courses, epoch.parse()?));
     Ok(())
 }
 
-fn report(tickets: &[Ticket], networks: usize) {
-    let (level, slope) = probit(tickets);
+fn report(tickets: &[Ticket]) {
+    let [level, slope] = probit(tickets);
+    let slopes = together(tickets);
+    // A wave raised by a factor in the rows, and in what the units read of it: the size takes the factor
+    // three times, for `u`, `v` and `w`.
+    let read = |fit: &[f64; 4]| [fit[1], fit[2], fit[3], 3.0 * fit[2], fit[1] - 3.0 * fit[2], fit[1] / (3.0 * fit[2])];
+    let seeds = tickets.iter().map(|ticket| ticket.network + 1).max().unwrap_or(0);
+    let mut by_seed: Vec<Vec<Ticket>> = vec![Vec::new(); seeds];
+    tickets.iter().for_each(|ticket| by_seed[ticket.network].push(*ticket));
     let mut random = data::Random(0x6f64647300000001);
-    let mut drawn: Vec<(f64, f64)> = (0..400)
-        .map(|_| {
-            let mut again = Vec::with_capacity(tickets.len());
-            for _ in 0..networks {
-                let chosen = (random.next() % networks as u64) as usize;
-                again.extend(tickets.iter().filter(|ticket| ticket.network == chosen));
-            }
-            probit(&again)
-        })
-        .filter(|(level, slope)| level.is_finite() && slope.is_finite())
+    let draws: Vec<Vec<Ticket>> = (0..400)
+        .map(|_| (0..seeds).flat_map(|_| by_seed[(random.next() % seeds as u64) as usize].clone()).collect())
         .collect();
-    let bounds = |drawn: &mut Vec<(f64, f64)>, read: fn(&(f64, f64)) -> f64| {
-        drawn.sort_by(|first, second| read(first).total_cmp(&read(second)));
-        (read(&drawn[drawn.len() / 40]), read(&drawn[drawn.len() - 1 - drawn.len() / 40]))
+    let bounds = |values: Vec<f64>| {
+        let mut values: Vec<f64> = values.into_iter().filter(|value| value.is_finite()).collect();
+        values.sort_by(f64::total_cmp);
+        (values[values.len() / 40], values[values.len() - 1 - values.len() / 40])
     };
-    let (slopes, levels) = (bounds(&mut drawn, |fit| fit.1), bounds(&mut drawn, |fit| fit.0));
+    let alone: Vec<[f64; 2]> = draws.iter().map(|draw| probit(draw)).collect();
+    let joint: Vec<[f64; 6]> = draws.iter().map(|draw| read(&together(draw))).collect();
+    let (levels, single) =
+        (bounds(alone.iter().map(|fit| fit[0]).collect()), bounds(alone.iter().map(|fit| fit[1]).collect()));
     println!(
-        "{networks} networks, {} frequencies, {} won: level {level:.3} [{:.3}, {:.3}], slope {slope:.2} [{:.2}, {:.2}]",
+        "{seeds} seeds, {} frequencies, {} won: level {level:.3} [{:.3}, {:.3}], slope {slope:.2} [{:.2}, {:.2}]",
         tickets.len(),
         tickets.iter().filter(|ticket| ticket.won).count(),
         levels.0,
         levels.1,
-        slopes.0,
-        slopes.1
+        single.0,
+        single.1
     );
-    let spread = |read: &dyn Fn(&Ticket) -> f64| {
-        let mean = tickets.iter().map(read).sum::<f64>() / tickets.len() as f64;
-        (tickets.iter().map(|ticket| (read(ticket) - mean).powi(2)).sum::<f64>() / tickets.len() as f64).sqrt()
+    println!("together: level {:.3}", slopes[0]);
+    let spread = |cause: usize| {
+        let mean = tickets.iter().map(|ticket| ticket.causes[cause]).sum::<f64>() / tickets.len() as f64;
+        (tickets.iter().map(|ticket| (ticket.causes[cause] - mean).powi(2)).sum::<f64>() / tickets.len() as f64).sqrt()
     };
-    let spreads =
-        [spread(&|ticket| ticket.advantage), spread(&|ticket| ticket.units[0]), spread(&|ticket| ticket.units[1])];
-    let together = |tickets: &[&Ticket]| -> [f64; 4] {
-        let row = |ticket: &&Ticket| ([1.0, ticket.advantage, ticket.units[0], ticket.units[1]], ticket.won);
-        fit(&tickets.iter().map(row).collect::<Vec<_>>())
-    };
-    let slopes = together(&tickets.iter().collect::<Vec<_>>());
-    let halves =
-        [0, 1].map(|half| together(&tickets.iter().filter(|ticket| ticket.network % 2 == half).collect::<Vec<_>>()));
-    for (place, name) in [(1, "the table's amplitude"), (2, "the units' size"), (3, "the units' phases")] {
-        println!(
-            "together: {name}: slope {:.2} (halves of the networks {:.2}, {:.2}), spread {:.4}, moves the score by {:.2}",
-            slopes[place],
-            halves[0][place],
-            halves[1][place],
-            spreads[place - 1],
-            slopes[place] * spreads[place - 1]
-        );
+    let names = [
+        "ln of the amplitude in the rows",
+        "ln of the units' own part of the size",
+        "drive over size",
+        "a factor on all the units read of a wave, per ln",
+        "a factor on the rows with the size held, per ln",
+        "a factor on the rows against one on what the units read",
+    ];
+    for (place, (name, value)) in names.iter().zip(read(&slopes)).enumerate() {
+        let (low, high) = bounds(joint.iter().map(|fit| fit[place]).collect());
+        let moves = if place < 3 {
+            format!(", spread {:.4}, moves the score by {:.2}", spread(place + 1), value * spread(place + 1))
+        } else {
+            String::new()
+        };
+        println!("together: {name}: {value:.2} [{low:.2}, {high:.2}]{moves}");
     }
     let edges = [-9.0, -0.5, -0.15, -0.1, -0.06, -0.03, 0.0, 0.03, 0.06, 0.1, 0.15, 0.25, 0.4, 0.6, 9.0];
     for edge in edges.windows(2) {
         let bin: Vec<&Ticket> =
-            tickets.iter().filter(|ticket| (edge[0]..edge[1]).contains(&ticket.advantage)).collect();
+            tickets.iter().filter(|ticket| (edge[0]..edge[1]).contains(&ticket.causes[1])).collect();
         if !bin.is_empty() {
             let count = bin.len() as f64;
-            let mean = bin.iter().map(|ticket| ticket.advantage).sum::<f64>() / count;
+            let mean = bin.iter().map(|ticket| ticket.causes[1]).sum::<f64>() / count;
             let won = bin.iter().filter(|ticket| ticket.won).count();
             println!(
                 "advantage {mean:+.3} (gain {:.2}): {won} of {} won, {:.3}; the fit says {:.3}",
@@ -484,6 +586,151 @@ fn report(tickets: &[Ticket], networks: usize) {
             );
         }
     }
+}
+
+/// The held-out cells answered right at each epoch by the untouched networks, from a file of curves of `train`.
+fn heldout_curves(file: &str) -> Result<BTreeMap<(String, usize), usize>> {
+    let mut all = BTreeMap::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        all.insert((fields[3].to_string(), fields[7].parse()?), fields[10].parse()?);
+    }
+    Ok(all)
+}
+
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
+}
+
+/// `planting-causes WAVES.csv CURVES.csv FILE.csv[,FILE.csv...]`: each arm of `planting` against the same networks
+/// untouched (`waves` at epochs 0, 100 and 300, and the curves of `train`): what its start changed of the
+/// rows and of the units' readings, how much of a head start the named frequencies had, the wins at epoch
+/// 300 beside those the odds of the untouched networks foretell, from the rows alone and from all causes
+/// together, and the other frequencies, by the mark and by the drive.
+fn causes(args: &[String]) -> Result<()> {
+    let [waves, curves, files] = args else {
+        return Err("usage: planting-causes WAVES.csv CURVES.csv FILE.csv[,FILE.csv...]".into());
+    };
+    let (natural, curves, planted) = (courses(waves, false)?, heldout_curves(curves)?, courses(files, true)?);
+    let untouched = tickets(&natural, 300);
+    let (alone, joint) = (probit(&untouched), together(&untouched));
+    let mut arms: Vec<&str> = Vec::new();
+    for course in &planted {
+        if !arms.contains(&&*course.arm) {
+            arms.push(&course.arm);
+        }
+    }
+    for arm in arms {
+        let pairs: Vec<(&Course, &Course)> = planted
+            .iter()
+            .filter(|course| course.arm == arm)
+            .filter_map(|course| Some((course, natural.iter().find(|twin| twin.network == course.seed())?)))
+            .collect();
+        println!("{arm}: {} networks", pairs.len());
+        for wanted in [true, false] {
+            let chosen = |course: &Course| -> Vec<usize> {
+                (1..HIGHEST).filter(|frequency| course.named.contains(frequency) == wanted).collect()
+            };
+            let count = |read: &dyn Fn(&Course, &Course, usize) -> bool| -> usize {
+                pairs
+                    .iter()
+                    .map(|(course, twin)| chosen(course).iter().filter(|&&k| read(course, twin, k)).count())
+                    .sum()
+            };
+            let all = count(&|_, _, _| true);
+            if all == 0 {
+                continue;
+            }
+            // The rows' share is a power, the others are amplitudes.
+            let factors = [(0, 0.5), (3, 1.0), (4, 1.0), (5, 1.0), (2, 1.0)].map(|(place, exponent)| {
+                let sum: f64 = pairs
+                    .iter()
+                    .flat_map(|(course, twin)| chosen(course).into_iter().map(move |k| (course, twin, k)))
+                    .map(|(course, twin, k)| (course.epochs[&0][k].0[place] / twin.epochs[&0][k].0[place]).ln())
+                    .sum();
+                format!("{:.3}", (exponent * sum / all as f64).exp())
+            });
+            let foretold = |odds: &dyn Fn(&[f64; 4]) -> f64| -> f64 {
+                pairs
+                    .iter()
+                    .map(|(course, _)| {
+                        let causes = course.causes();
+                        chosen(course).iter().map(|&k| gaussian(odds(&causes[k]).clamp(-30.0, 30.0))).sum::<f64>()
+                    })
+                    .sum()
+            };
+            let rows_alone = foretold(&|causes| alone[0] + alone[1] * causes[1]);
+            let by_all = foretold(&|causes| causes.iter().zip(joint).map(|(cause, slope)| cause * slope).sum());
+            let drives = |twins: bool| -> f64 {
+                let one = |(course, twin): &(&Course, &Course)| -> f64 {
+                    let read = if twins { twin } else { course };
+                    chosen(course).iter().map(|&k| read.epochs[&300][k].0[1]).sum()
+                };
+                pairs.iter().map(one).sum::<f64>() / pairs.len() as f64
+            };
+            println!(
+                "  {}: start x rows {}, u {}, v {}, w {}, size {}; won {} of {all}, untouched {}; foretold by the rows {rows_alone:.1}, by all causes {by_all:.1}; drive over 1: {}, untouched {}; drive a network {:.2}, untouched {:.2}",
+                if wanted { "named" } else { "others" },
+                factors[0],
+                factors[1],
+                factors[2],
+                factors[3],
+                factors[4],
+                count(&|course, _, k| course.won(300, k)),
+                count(&|_, twin, k| twin.won(300, k)),
+                count(&|course, _, k| course.epochs[&300][k].0[1] > 1.0),
+                count(&|_, twin, k| twin.epochs[&300][k].0[1] > 1.0),
+                drives(false),
+                drives(true),
+            );
+            if wanted {
+                // Among the strongest as many frequencies, 48 left out, as the network has named ones.
+                let strongest = |epoch: usize, place: usize| {
+                    count(&|course, _, k| {
+                        let read = &course.epochs[&epoch];
+                        let above = (1..HIGHEST).filter(|&other| read[other].0[place] > read[k].0[place]).count();
+                        above < chosen(course).len()
+                    })
+                };
+                let by_network: Vec<String> = pairs
+                    .iter()
+                    .map(|(course, twin)| {
+                        let won = |read: &Course| chosen(course).iter().filter(|&&k| read.won(300, k)).count();
+                        format!("{}/{}", won(course), won(twin))
+                    })
+                    .collect();
+                println!(
+                    "  head start of the named: marked at epoch 0 {}, at 100 {}; among the strongest by size at 0 {}, by drive at 0 {}, at 100 {}, at 300 {}; won/untouched by network {}",
+                    count(&|course, _, k| course.won(0, k)),
+                    count(&|course, _, k| course.won(100, k)),
+                    strongest(0, 2),
+                    strongest(0, 1),
+                    strongest(100, 1),
+                    strongest(300, 1),
+                    by_network.join(" ")
+                );
+            }
+        }
+        for epoch in [100, 300] {
+            let mut leads: Vec<f64> = pairs
+                .iter()
+                .filter_map(|(course, _)| {
+                    let own = *curves.get(&(course.seed().to_string(), epoch))?;
+                    Some(course.heldout[&epoch] as f64 - own as f64)
+                })
+                .collect();
+            let middle = median(&mut leads);
+            println!(
+                "  held out right at epoch {epoch}, more than untouched: median {middle:+.0}, {:+.0} to {:+.0}, more in {} of {}",
+                leads.first().unwrap_or(&f64::NAN),
+                leads.last().unwrap_or(&f64::NAN),
+                leads.iter().filter(|&&lead| lead > 0.0).count(),
+                leads.len()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The winners of a network at one epoch with the drive of every frequency there and at an earlier one.
@@ -558,9 +805,7 @@ fn sets(args: &[String]) -> Result<()> {
     for ([arm, network, changes], outcome) in &planted {
         let mut named = Vec::new();
         for change in changes.split_whitespace() {
-            if let Change::Gain(_, list) | Change::Blind(list) | Change::Turn(_, list) = change.parse()? {
-                named.extend(list);
-            }
+            named.extend(change.parse::<Change>()?.named());
         }
         named.sort_unstable();
         named.dedup();
@@ -748,6 +993,33 @@ mod tests {
         );
     }
 
+    /// A gain on what the units read leaves the rows and the power of `Up` and `Down`, and raises `u`, `v`
+    /// and `w` of its frequencies against the others; undone by the inverse gain on the rows, it leaves the
+    /// size as it was.
+    #[test]
+    fn a_reading_is_raised_without_the_rows() {
+        let shape = Shape::new(64, 1, 32);
+        let begin = |changes: &str| start(&planted(changes), shape).0;
+        let (before, after) = (begin(""), begin("read:1.5:3+14"));
+        let (up, down) = (shape.up(0), shape.down(0));
+        assert_eq!(before[..up], after[..up]);
+        let square = |values: &[f32]| values.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>();
+        for part in [up..down, down..before.len()] {
+            assert!((square(&after[part.clone()]) / square(&before[part]) - 1.0).abs() < 1e-5);
+        }
+        let (old, new) = (waves::strengths(&before, shape), waves::strengths(&after, shape));
+        let raised = |place: usize, role: usize| new[place].roles[role] / old[place].roles[role];
+        for role in 0..3 {
+            let others = (0..47).filter(|place| ![2, 13].contains(place));
+            let mean = others.map(|place| raised(place, role).ln()).sum::<f64>() / 45.0;
+            for place in [2, 13] {
+                assert!((raised(place, role) / mean.exp() / 1.5 - 1.0).abs() < 0.1, "{role} {}", raised(place, role));
+            }
+        }
+        let held = waves::strengths(&begin("gain:1.2:3 read:0.83333:3"), shape)[2];
+        assert!((held.size / old[2].size - 1.0).abs() < 0.1 && held.table > 1.3 * old[2].table);
+    }
+
     /// The probit fit finds the chance the tickets were drawn with.
     #[test]
     fn the_fit_finds_the_odds() {
@@ -757,13 +1029,12 @@ mod tests {
                 let advantage = random.unit() - 0.5;
                 Ticket {
                     network: place / 40,
-                    advantage,
-                    units: [0.0; 2],
+                    causes: [1.0, advantage, 0.0, 0.0],
                     won: random.unit() < gaussian(-1.0 + 3.0 * advantage),
                 }
             })
             .collect();
-        let (level, slope) = probit(&tickets);
+        let [level, slope] = probit(&tickets);
         assert!((level + 1.0).abs() < 0.03 && (slope - 3.0).abs() < 0.12, "{level} {slope}");
         assert!((gaussian(1.0) - 0.841_344_7).abs() < 1e-6 && (gaussian(-2.0) - 0.022_750_1).abs() < 1e-6);
     }
