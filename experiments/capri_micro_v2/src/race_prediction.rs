@@ -782,6 +782,99 @@ fn fit(file: &str, seeds: &str, epoch: &str, lists: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// A score with its weights: the names of its columns, and what each counts once `standardized`.
+type Frozen = (&'static str, &'static [(&'static str, f64)]);
+
+/// The scores that were chosen and fitted on seeds 1001–1060 at epoch 0, and frozen before a network of
+/// seeds 1101–1200 was read. The first has nothing fitted. The second knows the weights alone, the third,
+/// the main one, the gradient of the whole table there. The last two bring in the split: by the gradient on
+/// the trained half in place of the whole table, and by the character sums of the trained cells.
+const FROZEN: [Frozen; 5] = [
+    ("length of the wave", &[("wave_share", 1.0)]),
+    (
+        "weights alone",
+        &[("wave_share", 1.037), ("unit_gain", 0.876), ("sign_wave", 1.294), ("self_copy", -0.773)],
+    ),
+    (
+        "main",
+        &[("wave_share", 1.083), ("unit_gain", 0.889), ("sign_wave", 1.235), ("flow_share_whole", 0.835)],
+    ),
+    (
+        "gradient on the half",
+        &[("wave_share", 1.080), ("unit_gain", 0.906), ("sign_wave", 1.218), ("flow_share_half", 0.874)],
+    ),
+    (
+        "main and the split's sums",
+        &[
+            ("wave_share", 1.120),
+            ("unit_gain", 0.850),
+            ("sign_wave", 0.595),
+            ("flow_share_whole", 0.838),
+            ("split_numerator", -0.039),
+            ("split_divisor", -0.030),
+            ("split_answer", 0.016),
+            ("split_total", 0.169),
+        ],
+    ),
+];
+/// The place of the main score in `FROZEN`.
+const MAIN: usize = 2;
+
+fn frozen_score(names: &[String], network: &Network, frozen: Frozen) -> Vec<f64> {
+    let place = |wanted: &str| names.iter().position(|name| name == wanted).expect("a column of `features`");
+    let (columns, weights): (Vec<usize>, Vec<f64>) =
+        frozen.1.iter().map(|&(name, weight)| (place(name), weight)).unzip();
+    combined(network, &columns, &weights)
+}
+
+/// `test FILE.csv FIRST-LAST EPOCH,...`: the frozen scores at each epoch; at the first of them also
+/// without frequency 48, what the split adds, and how often each rank of the main score wins.
+fn test_frozen(file: &str, seeds: &str, epochs: &str) -> Result<()> {
+    let epochs: Vec<usize> = epochs.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+    for (turn, &epoch) in epochs.iter().enumerate() {
+        let (names, mut all) = networks(file, &range(seeds)?, epoch)?;
+        println!("epoch {epoch}, {} networks", all.len());
+        let scores: Vec<Vec<Vec<f64>>> =
+            FROZEN.iter().map(|&frozen| all.iter().map(|own| frozen_score(&names, own, frozen)).collect()).collect();
+        for (&(name, _), scores) in FROZEN.iter().zip(&scores) {
+            let first = all[0].seed;
+            report(name, &all, |network| scores[(network.seed - first) as usize].clone());
+        }
+        if turn > 0 {
+            continue;
+        }
+        let areas = |place: usize| -> Vec<f64> {
+            scores[place].iter().zip(&all).filter_map(|(scores, network)| area(scores, &network.won)).collect()
+        };
+        for place in MAIN + 1..FROZEN.len() {
+            let gain = areas(place).iter().zip(areas(MAIN)).map(|(with, without)| with - without).collect();
+            println!("{} less main, network by network: {}", FROZEN[place].0, Spread::of(gain));
+        }
+        let mut wins = [0.0; FREQUENCIES];
+        let mut own_count = Vec::new();
+        for (scores, network) in scores[MAIN].iter().zip(&all) {
+            let mut order: Vec<usize> = (0..FREQUENCIES).collect();
+            order.sort_by(|&x, &y| scores[y].total_cmp(&scores[x]));
+            order.iter().enumerate().for_each(|(rank, &k)| wins[rank] += f64::from(u8::from(network.won[k])));
+            let count = network.won.iter().filter(|&&won| won).count();
+            own_count.push(order[..count].iter().filter(|&&k| network.won[k]).count() as f64 / count as f64);
+        }
+        println!("of as many picks as there are winners, right: {}", Spread::of(own_count));
+        let shares: Vec<String> = wins.iter().map(|wins| format!("{:.2}", wins / all.len() as f64)).collect();
+        println!("share of networks in which the frequency ranked 1, 2, ... by the main score wins: {}", shares.join(" "));
+        for network in &mut all {
+            network.won.truncate(FREQUENCIES - 1);
+        }
+        for (&(name, _), scores) in FROZEN.iter().zip(&scores) {
+            let first = all[0].seed;
+            report(&format!("{name}, 48 left out"), &all, |network| {
+                scores[(network.seed - first) as usize][..FREQUENCIES - 1].to_vec()
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The ranks of `values`, 0 for the least.
 fn ranks(values: &[f64]) -> Vec<f64> {
     let mut order: Vec<usize> = (0..values.len()).collect();
@@ -822,7 +915,7 @@ fn correlate(file: &str, seeds: &str, [epoch, later]: [&str; 2], pairs: &[String
 }
 
 pub const USAGE: &str = "usage: race-prediction features WIDTH DEPTH HIDDEN OUT.csv ROOT FIRST-LAST EPOCH,... FINAL [--plain] \
-| judge FILE.csv FIRST-LAST EPOCH | fit FILE.csv FIRST-LAST EPOCH COLUMN,...... \
+| judge FILE.csv FIRST-LAST EPOCH | test FILE.csv FIRST-LAST EPOCH,... | fit FILE.csv FIRST-LAST EPOCH COLUMN,...... \
 | correlate FILE.csv FIRST-LAST EPOCH LATER COLUMN,OTHER... \
 | twins WIDTH DEPTH HIDDEN ROOT TWINS FIRST-LAST EPOCH SUFFIX";
 
@@ -832,6 +925,7 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             let shape = Shape::parse(width, depth, hidden, variant)?;
             write_features(shape, [out, root, seeds, epochs, last], plain.iter().any(|flag| flag == "--plain"))
         }
+        [command, file, seeds, epochs] if command == "test" => test_frozen(file, seeds, epochs),
         [command, file, seeds, epoch, later, pairs @ ..] if command == "correlate" => {
             correlate(file, seeds, [epoch, later], pairs)
         }

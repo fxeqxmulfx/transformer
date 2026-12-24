@@ -57,3 +57,22 @@ Expected, for the new column `self_copy = C_k`:
 
 7. The correlation of `self_copy` with `flow_share_whole` over the 48 frequencies: median below −0.8.
 8. Put in place of `flow_share_whole` it does as well: AUC on left-out networks within 0.01 of it.
+
+Both held (seeds 1001–1060): 7, correlation −0.94 (−0.96 to −0.92); 8, mean AUC 0.888 against 0.895.
+
+## The frozen scores, and what is expected of the test
+
+Chosen and fitted at epoch 0 on seeds 1001–1060: the seeds 1061–1100 were not trained yet when the test seeds
+were, so fewer networks were used than planned. The scores and weights are `FROZEN` in the source. Each column
+is a logarithm (or the value itself where it changes sign), standardized over the 48 frequencies of its network.
+`main` = 1.083 `wave_share` + 0.889 `unit_gain` + 1.235 [k = 48] + 0.835 `flow_share_whole`.
+
+Written before any network of seeds 1101–1200 was read, medians over the networks:
+
+9. `main` at epoch 0: AUC 0.90 (0.88 to 0.92), 0.50 (0.46 to 0.54) of the top 8 against a chance of 0.13,
+   above 0.5 on at least 97 of 100 networks. The weights alone 0.89, the length of the wave 0.85, the drive 0.56.
+   Without frequency 48 `main` loses at most 0.02.
+10. The split adds nothing: each of the two scores with it differs from `main` by less than 0.005 on average.
+11. The frequency ranked first wins in about 70% of the networks, those ranked 25 to 48 in 1.5% each.
+12. The score of the weights alone, read later: 0.93 at epoch 5, 0.95 by epoch 20, 0.97 at 45, 0.99 at 100.
+    `main` dips at epochs 20 and 30, where the first step of the share changes its meaning.
