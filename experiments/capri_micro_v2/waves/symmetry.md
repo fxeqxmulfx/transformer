@@ -131,3 +131,142 @@ the other two at most 0.06 on both. For the loss: no expectation but that the ba
 
 `orbit` goes on with seeds 1006 to 1012 for the arms `power-start`, `channels` and `shift` on the
 processor (`orbit-plain`), 12 seeds and not 16, because the GPU is shared.
+
+# Results
+
+Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of
+`runs/race/seeds`, and `--bound 6` everywhere:
+
+```
+B symmetry orbit 128 1 128 DIR 1001 5 T                          # GPU, 6 arms, 7 s a run
+B symmetry orbit-plain 128 1 128 DIR 1006 7 T power-start channels shift   # processor, 34 s a run
+B symmetry orbit-plain 128 1 128 DIR 1006 3 T power
+B symmetry compare 128 1 128 DIR 1001 12 compare.csv
+B waves 128 1 128 seeds-300.csv C/*/e00300.bin ; B symmetry census 128 1 128 seeds-300.csv
+B symmetry climb 128 1 128 2000 1001 4
+B symmetry pull 128 1 128 pull.csv 12 C/{1001..1004}/e{0,5,30,70}
+B symmetry push 128 1 128 push.csv T C/{1001..1008}/e{0,5,30,70,150} ; B symmetry shares 128 1 128 push.csv
+cargo test --release race_symmetry
+```
+
+The originals of seeds 1006 to 1012 are those of `runs/race/seeds`; the original of seed 1001 made by `orbit`
+equals the one there bit for bit. The processor's arms are built with `RUSTFLAGS="-C target-cpu=native"`.
+
+## 1. The symmetry is exact, and it moves the winners
+
+Epoch 300, mean (least to largest) over the seeds. Chance, from the 66 pairs of different seeds: 0.15
+(0.02 to 0.33).
+
+| arm | seeds | main frequencies kept | distance of the weights / distance travelled, epoch 100; 200; 300 |
+|---|---|---|---|
+| `power`, against `mK` | 8 | 0.99 (0.92 to 1.00) | 1e-6; 3e-5; 0.10 |
+| `power`, against `K` | 8 | 0.30 (0.15 to 0.50) | |
+| `rounding` | 5 | 0.97 (0.92 to 1.00) | 1e-6; 1e-5; 0.10 |
+| `channels` | 12 | 0.76 (0.50 to 0.91) | |
+| `shift` | 12 | 0.66 (0.43 to 0.83) | |
+| `power-start`, against `mK` | 12 | 0.63 (0.43 to 0.86) | 0.58; 0.78; 0.83 |
+
+- Renaming the numbers by `x → x^m` moves the main frequencies from `K` to `mK`, as well as a flip of the
+  last bits leaves them. The two runs are one trajectory to a part in a million for 100 epochs and part, as
+  the rounding control does, after the table is learned. `K` itself is kept more than by chance because 48
+  is its own image under every map.
+- Another half (the start renamed, the cells not) keeps 0.63: the half breaks the symmetry, but the start
+  says more than half of the answer.
+- Turning the channels leaves the network the same function and AdamW another frame. It keeps 0.76: the
+  frame, a thing with no meaning for the task, already changes a quarter of the winners.
+- `shift` changes every phase of the start and no amplitude. It keeps as much as another half does
+  (difference 0.03, standard error 0.04) and somewhat less than another frame (0.11, standard error 0.06).
+  The prediction, less than `power-start`, is wrong: the phases at the start are not what decides.
+
+## 2. The law of the winners is kept by the power maps
+
+200 networks at epoch 300, 6.1 (4 to 11) main frequencies each. Carrying each network's set by a random power
+map leaves the law unchanged if point 2 holds, which gives the control.
+
+- Unevenness within the orbits 27.4, control 36.8 (22.2 to 56.0 in 95% of 10,000 draws): no sign of a
+  frequency favoured within an orbit.
+- 198 of the 200 sets are kept by no power map but `±1`: the task has the symmetry, its solutions do not.
+- Between orbits the symmetry says nothing. Ten of the eleven are alike: a frequency is main in 0.09 to
+  0.13 of the networks. Frequency 48 is main in 0.52.
+
+## 3. The table's summits are the single waves
+
+2001 units from Gaussian patterns, `climb`:
+
+| table | least power of a role in the winning frequency ≥ 0.99 | ≥ 0.9 | ≥ 0.5 | at 48 | at each other |
+|---|---|---|---|---|---|
+| full | 1.000 | 1.000 | 1.000 | 0.034 | 0.021 (0.015 to 0.028) |
+| half, 4 seeds | 0 to 0.035 | 1.000 | 1.000 | 0.031 to 0.040 | 0.020 |
+| rows in random order | 0 | 0 | 0 | | |
+
+Nothing here is told about waves: the table's own coupling has no other summit. Two predictions fail: the
+frequency with the largest pull at the start wins in 0.41 of the units, not 0.8; and 48 takes 1.65 times
+the share of another frequency, not less. That is far from the factor 4.3 between networks, so a unit alone
+does not explain it.
+
+## 4. The table's part of the force is diagonal in characters; the whole force is not
+
+Own share of the answer to the same push, `pull`, four seeds, mean (the range is within ±0.03; chance 0.021):
+
+| pull of | cells | epoch | characters | additive | random | size of the answer |
+|---|---|---|---|---|---|---|
+| table | full | 0 | 0.54 | 0.02 | 0.03 | 0.10 |
+| table | full | 5 | 0.42 | 0.03 | 0.04 | 0.11 |
+| table | full | 30 | 0.42 | 0.07 | 0.09 | 0.10 |
+| table | full | 70 | 0.57 | 0.21 | 0.22 | 0.13 |
+| table | half | 0 | 0.074 | 0.020 | 0.025 | 0.33 |
+| table | half | 5 | 0.10 | 0.05 | 0.05 | 0.31 |
+| table | half | 30 | 0.13 | 0.07 | 0.08 | 0.27 |
+| table | half | 70 | 0.26 | 0.19 | 0.19 | 0.30 |
+| loss | full | 0 | 0.62 | 0.61 | 0.61 | 0.91 |
+| loss | full | 30 | 0.49 | 0.50 | 0.43 | 7.1 to 8.2 |
+| loss | half | 0 | 0.52 | 0.51 | 0.52 | 1.0 |
+| loss | half | 30 | 0.48 | 0.49 | 0.43 | 7.5 to 8.8 |
+
+- Only the table tells the bases apart, and it does so as derived: characters 0.42 to 0.57 (0.6 was expected),
+  the others near chance until the waves form.
+- On the half the share falls to 0.07 to 0.13, not to half of itself. The answer is three times larger and
+  its own part about the same: ten times the power is noise. The derivation counted the noise of the product
+  `u v w` alone. The odd part `h/2` of the activation cancels when all 96 divisors are summed, and does
+  not over half of them (derived in outline, not measured apart). The noise has no direction: at epoch 0 a
+  character's own plane gets 3.8 times the power of any other, 55 times on the full table.
+- The whole force hardly knows of waves: on the full table its answer is 9 times larger than
+  the table's at epoch 0 and 70 to 80 times at epoch 30 (3 and 28 on the half), and stays in the pushed
+  pattern about equally in every basis. So "each frequency grows on its own" holds for the table's
+  part of the force and not for the loss as a whole, where half of the answer to a push goes elsewhere.
+- `push`, the first design, eight seeds: at epoch 0 the slope keeps 0.57, 0.56 and 0.53 on the full table
+  (characters, additive, random), at epoch 30 0.14, 0.34 and 0.26. Ten updates of AdamW keep 0.11 in all bases at
+  epoch 0, and 0.17, 0.35 and 0.27 at epoch 30 on the half. Its bases are pushed along different directions, so
+  they are not to be compared with each other.
+
+## Predictions
+
+| prediction | held |
+|---|---|
+| `power` keeps ≥ 0.95 against `mK` | yes, 0.99 |
+| `power` keeps ≤ 0.25 against `K` | no, 0.30: 48 is a fixed point |
+| `rounding` within 0.05 of `power` | yes |
+| `power-start` 0.45 to 0.75 | yes, 0.63 |
+| `channels` 0.5 to 0.8, more than `power-start` | yes, 0.76; by 0.13, standard error 0.05 |
+| `shift` 0.2 to 0.5, less than `power-start` | no, 0.66 |
+| push at epoch 0: all bases 0.4 to 0.7, within 0.15 | yes |
+| push at epochs 30 to 100: characters ≥ 0.6, others ≤ 0.15 | no: 0.14 and 0.26 to 0.34 |
+| ten updates of AdamW: characters 0.25 to 0.5 on the full table | only at epoch 5; 0.11 at 0, 0.17 at 30 |
+| label tensor: 1, `ρ`, < 0.05 | yes, tests: 1.000, 0.501, 0.011 |
+| `climb`, full: ≥ 99% pure | yes, all |
+| `climb`, full: largest pull at the start wins ≥ 80% | no, 41% |
+| `climb`, half: ≥ 90% at 0.9 | yes, all |
+| `climb`: 48 less than another | no, 1.65 times more |
+| `climb`, rows in random order: < 5% above 0.5 | yes, none |
+| table's pull, full: characters ≥ 0.6, others ≤ 0.06 | partly: 0.42 to 0.57; others 0.02 to 0.04 at epochs 0 and 5, 0.07 to 0.09 at 30, 0.2 at 70 |
+| table's pull, half: characters 0.3 to 0.5 | no, 0.07 to 0.26 |
+
+## Limits
+
+- 300 epochs, one size, one rate; winners by the threshold of 5% of `explain`, not tuned here.
+- 12 seeds where 16 were planned; `rounding` on 5, `power` on 8. Seven seeds of three arms ran on the
+  processor against originals from the GPU, a difference of the size of `rounding`.
+- The exact statement covers the renaming of numbers. Schur's needs a state that the shifts keep, which no
+  random start is: it describes the table's part of the force, and `pull` measures how far it carries.
+- Why 48 is favoured is open here. Its coupling is `√2` that of any other frequency per unit of power (point
+  8), which one unit alone turns into 1.65 and the network into 4.3.

@@ -7,6 +7,8 @@
 //! measures how much of the answer of training to a small change of one pattern of the table stays in that
 //! pattern, for characters, additive waves and random patterns.
 
+mod processor;
+
 use crate::Result;
 use crate::data::{self, BATCH, HALF, P, Random, Row, Sampler, Split};
 use crate::engine::{AdamW, Engine, State};
@@ -14,6 +16,7 @@ use crate::model::Shape;
 use crate::spectrum::discrete_log;
 use crate::{explain, waves};
 use kernite_cuda::Cuda;
+use processor::Residual;
 use std::f64::consts::TAU;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -46,8 +49,7 @@ pub enum Arm {
 }
 
 impl Arm {
-    pub const ALL: [Arm; 6] =
-        [Arm::Original, Arm::Power, Arm::PowerStart, Arm::Rounding, Arm::Channels, Arm::Shift];
+    pub const ALL: [Arm; 6] = [Arm::Original, Arm::Power, Arm::PowerStart, Arm::Rounding, Arm::Channels, Arm::Shift];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -125,8 +127,7 @@ fn unitary(count: usize, random: &mut Random) -> Vec<Vec<(f64, f64)>> {
     let mut rows: Vec<Vec<(f64, f64)>> = Vec::with_capacity(count);
     while rows.len() < count {
         let draws = random.normals(2 * count, 1.0);
-        let mut row: Vec<(f64, f64)> =
-            draws.chunks(2).map(|pair| (f64::from(pair[0]), f64::from(pair[1]))).collect();
+        let mut row: Vec<(f64, f64)> = draws.chunks(2).map(|pair| (f64::from(pair[0]), f64::from(pair[1]))).collect();
         for _ in 0..2 {
             for other in &rows {
                 let overlap = row.iter().zip(other).fold((0.0, 0.0), |sum, (value, unit)| {
@@ -183,22 +184,9 @@ fn checkpoint_path(directory: &Path, seed: u32, arm: Arm, epoch: usize) -> PathB
 pub fn orbit(shape: Shape, directory: &Path, seeds: &[(usize, u32)], arms: &[Arm], adamw: AdamW) -> Result<()> {
     let cuda = Cuda::new()?;
     for &(place, seed) in seeds {
-        let start = data::initial(seed, shape.width, shape.depth, shape.hidden);
-        let split = Split::new(seed);
         for &arm in arms {
             let clock = std::time::Instant::now();
-            let map = match arm {
-                Arm::Power | Arm::PowerStart => power_map(power_of(place)),
-                Arm::Shift => shift_map(turn_of(place)),
-                _ => (0..P).collect(),
-            };
-            let weights = match arm {
-                Arm::Rounding => start.iter().map(|value| f32::from_bits(value.to_bits() ^ 1)).collect(),
-                Arm::Channels => turned_channels(&start, shape, u64::from(seed)),
-                _ => carried_weights(&start, shape.width, &map),
-            };
-            let carry = |cells: &[Row]| if arm == Arm::PowerStart { cells.to_vec() } else { carried_cells(cells, &map) };
-            let (train, held) = (carry(&split.train), carry(&split.heldout));
+            let (weights, train, held) = changed(shape, place, seed, arm);
             let mut engine = Engine::new(&cuda, shape, &weights)?;
             let mut sampler = Sampler::new(seed, train.len());
             std::fs::create_dir_all(checkpoint_path(directory, seed, arm, 0).parent().ok_or("a directory")?)?;
@@ -268,6 +256,8 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
     let last = SAVED[SAVED.len() - 1];
     let mut file = std::fs::File::create(out)?;
     writeln!(file, "{COMPARE_HEADER}")?;
+    // A run of another arm or epoch than were made is passed over.
+    let made = |seed: u32, arm: Arm, epoch: usize| checkpoint_path(directory, seed, arm, epoch).exists();
     let load = |seed: u32, arm: Arm, epoch: usize| -> Result<Vec<f32>> {
         Ok(State::load(&checkpoint_path(directory, seed, arm, epoch))?.params)
     };
@@ -282,10 +272,14 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
     for &(place, seed) in seeds {
         let start = data::initial(seed, shape.width, shape.depth, shape.hidden);
         let original = explain::main_frequencies(&load(seed, Arm::Original, last)?, shape);
-        let before: Vec<Vec<f32>> =
-            SAVED.iter().map(|&epoch| load(seed, Arm::Original, epoch)).collect::<Result<_>>()?;
-        let known: Vec<Vec<f64>> = before.iter().map(|params| shares(params, shape)).collect();
+        let before: Vec<Option<Vec<f32>>> = SAVED
+            .iter()
+            .map(|&epoch| made(seed, Arm::Original, epoch).then(|| load(seed, Arm::Original, epoch)).transpose())
+            .collect::<Result<_>>()?;
         for (index, &arm) in arms.iter().enumerate() {
+            if !made(seed, arm, last) {
+                continue;
+            }
             let power = if matches!(arm, Arm::Power | Arm::PowerStart) { power_of(place) } else { 1 };
             let map = power_map(power);
             let main = explain::main_frequencies(&load(seed, arm, last)?, shape);
@@ -294,13 +288,14 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             images[index].push(as_image);
             owns[index].push(as_own);
             for (moment, &epoch) in SAVED.iter().enumerate() {
+                let (Some(before), true) = (&before[moment], made(seed, arm, epoch)) else { continue };
                 let params = load(seed, arm, epoch)?;
-                let found = shares(&params, shape);
+                let (known, found) = (shares(before, shape), shares(&params, shape));
                 let pulled: Vec<f64> = (1..=ORDER / 2).map(|frequency| found[image(frequency, power) - 1]).collect();
-                let agreement = correlation(&known[moment], &pulled);
+                let agreement = correlation(&known, &pulled);
                 correlations[index][moment].push(agreement);
                 let distance = matches!(arm, Arm::Power | Arm::PowerStart | Arm::Rounding).then(|| {
-                    let expected = carried_weights(&before[moment], shape.width, &map);
+                    let expected = carried_weights(before, shape.width, &map);
                     let begin = carried_weights(&start, shape.width, &map);
                     let apart = |first: &[f32], second: &[f32]| -> f64 {
                         first.iter().zip(second).map(|(x, y)| f64::from(x - y).powi(2)).sum::<f64>().sqrt()
@@ -328,14 +323,24 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
         spread(&mains.iter().map(|set| set.len() as f64).collect::<Vec<_>>())
     )];
     for (index, arm) in arms.iter().enumerate() {
-        lines.push(format!("{}: kept {}, unmapped {}", arm.name(), spread(&images[index]), spread(&owns[index])));
+        lines.push(format!(
+            "{}, {} seeds: kept {}, unmapped {}",
+            arm.name(),
+            images[index].len(),
+            spread(&images[index]),
+            spread(&owns[index])
+        ));
         for (moment, epoch) in SAVED.iter().enumerate() {
             let distance = &distances[index][moment];
-            let apart = if distance.is_empty() { String::new() } else { {
-                let median = median(distance.clone());
-                let largest = distance.iter().copied().fold(0.0, f64::max);
-                format!(", distance {median:.1e} (at most {largest:.1e})")
-            } };
+            let apart = if distance.is_empty() {
+                String::new()
+            } else {
+                {
+                    let median = median(distance.clone());
+                    let largest = distance.iter().copied().fold(0.0, f64::max);
+                    format!(", distance {median:.1e} (at most {largest:.1e})")
+                }
+            };
             lines.push(format!("  epoch {epoch}: correlation {}{apart}", spread(&correlations[index][moment])));
         }
     }
@@ -396,7 +401,7 @@ impl Basis {
                 (1..=P / 2).map(|frequency| [wave(frequency, 0.0), wave(frequency, TAU / 4.0)]).collect()
             }
             Basis::Random => {
-                let mut random = Random(seed ^ 0x706174746572_6e73);
+                let mut random = Random(seed ^ 0x7061747465726e73);
                 let mut patterns = vec![vec![1.0 / (P as f64).sqrt(); P]];
                 while patterns.len() < P {
                     let mut pattern: Vec<f64> = random.normals(P, 1.0).into_iter().map(f64::from).collect();
@@ -469,7 +474,12 @@ fn answer(
                 engine.backward(batch.len())?;
                 engine.update(adamw)?;
             }
-            Ok(engine.weights()?.iter().zip(begin).map(|(&after, before)| f64::from(after) - f64::from(before)).collect())
+            Ok(engine
+                .weights()?
+                .iter()
+                .zip(begin)
+                .map(|(&after, before)| f64::from(after) - f64::from(before))
+                .collect())
         }
     }
 }
@@ -502,7 +512,8 @@ pub fn push(shape: Shape, files: &[PathBuf], adamw: AdamW, out: &Path) -> Result
                         let mut params = state.params.clone();
                         for (number, row) in params[..P * width].chunks_mut(width).enumerate() {
                             for (channel, value) in row.iter_mut().enumerate() {
-                                let part = plane[0][number] * content[0][channel] + plane[1][number] * content[1][channel];
+                                let part =
+                                    plane[0][number] * content[0][channel] + plane[1][number] * content[1][channel];
                                 *value -= (PUSH * part) as f32;
                             }
                         }
@@ -557,7 +568,9 @@ pub fn summarize_pushes(text: &str) -> Vec<String> {
         let run = runs.entry(key).or_default().entry(number(0) as u32).or_default();
         run.push([number(7), number(8), number(9), number(10)]);
     }
-    let mut lines = vec!["answer,cells,epoch,basis: own share of the summed power | of the median plane | at twice | at thrice".into()];
+    let mut lines = vec![
+        "answer,cells,epoch,basis: own share of the summed power | of the median plane | at twice | at thrice".into(),
+    ];
     for ((kind, cells, epoch, basis), seeds) in runs {
         let mut columns = [const { Vec::new() }; 4];
         for planes in seeds.values() {
@@ -582,7 +595,8 @@ fn unevenness(sets: &[Vec<usize>]) -> f64 {
         let orbit: Vec<f64> = (1..=ORDER / 2).filter(|&k| common_divisor(k) == divisor).map(|k| counts[k]).collect();
         let mean = orbit.iter().sum::<f64>() / orbit.len().max(1) as f64;
         if mean > 0.0 {
-            sum += orbit.iter().map(|count| (count - mean).powi(2)).sum::<f64>() / (mean * (1.0 - mean / sets.len() as f64));
+            sum += orbit.iter().map(|count| (count - mean).powi(2)).sum::<f64>()
+                / (mean * (1.0 - mean / sets.len() as f64));
         }
     }
     sum
@@ -616,7 +630,8 @@ pub fn census(text: &str) -> Vec<String> {
     for divisor in (1..=ORDER / 2).filter(|&divisor| ORDER.is_multiple_of(divisor)) {
         let orbit: Vec<usize> = (1..=ORDER / 2).filter(|&frequency| common_divisor(frequency) == divisor).collect();
         let counts: Vec<String> = orbit.iter().map(|&frequency| format!("{frequency}:{}", count(frequency))).collect();
-        let share = orbit.iter().map(|&frequency| count(frequency)).sum::<usize>() as f64 / (orbit.len() * sets.len()) as f64;
+        let share =
+            orbit.iter().map(|&frequency| count(frequency)).sum::<usize>() as f64 / (orbit.len() * sets.len()) as f64;
         lines.push(format!("gcd {divisor}: main in {share:.3} of the networks each; {}", counts.join(" ")));
     }
     let found = unevenness(&sets);
@@ -644,7 +659,10 @@ pub fn census(text: &str) -> Vec<String> {
     ));
     let mut apart = [0usize; 2];
     for set in &sets {
-        let fixed = POWERS.iter().filter(|&&power| kept(&set.iter().map(|&k| image(k, power)).collect::<Vec<_>>(), set) == 1.0).count();
+        let fixed = POWERS
+            .iter()
+            .filter(|&&power| kept(&set.iter().map(|&k| image(k, power)).collect::<Vec<_>>(), set) == 1.0)
+            .count();
         apart[usize::from(fixed > 0)] += 1;
     }
     lines.push(format!("sets that no power map but ±1 keeps: {}, kept by some: {}", apart[0], apart[1]));
@@ -729,7 +747,9 @@ pub fn climbs(units: usize, seeds: &[(usize, u32)]) -> Vec<String> {
                                 let at = |patterns: &[Vec<f64>; 3]| patterns.each_ref().map(|pattern| powers(pattern));
                                 let (start, end) = (at(&start), at(&end));
                                 let best = |score: &dyn Fn(usize) -> f64| -> usize {
-                                    (0..ORDER / 2).max_by(|&x, &y| score(x).total_cmp(&score(y))).expect("48 frequencies")
+                                    (0..ORDER / 2)
+                                        .max_by(|&x, &y| score(x).total_cmp(&score(y)))
+                                        .expect("48 frequencies")
                                 };
                                 let pull = |place: usize| {
                                     let coupling = if place + 1 == ORDER / 2 { 2.0 } else { 1.0 };
@@ -745,7 +765,9 @@ pub fn climbs(units: usize, seeds: &[(usize, u32)]) -> Vec<String> {
                 .collect();
             threads.into_iter().flat_map(|thread| thread.join().expect("a climb")).collect()
         });
-        let share = |test: &dyn Fn(&(usize, f64, bool)) -> bool| ends.iter().filter(|end| test(end)).count() as f64 / ends.len() as f64;
+        let share = |test: &dyn Fn(&(usize, f64, bool)) -> bool| {
+            ends.iter().filter(|end| test(end)).count() as f64 / ends.len() as f64
+        };
         let mut counts = vec![0usize; ORDER / 2 + 1];
         ends.iter().for_each(|end| counts[end.0] += 1);
         let usual = &counts[1..ORDER / 2];
@@ -763,6 +785,194 @@ pub fn climbs(units: usize, seeds: &[(usize, u32)]) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// The planes of a basis on the 96 units alone, without constant part, so that a push of any of them
+/// leaves the row of 0 and the mean row where they are. The additive waves lose their mean there and
+/// stay orthogonal to within 2%.
+fn unit_planes(basis: Basis, seed: u64) -> Vec<[Vec<f64>; 2]> {
+    let mut planes = basis.planes(seed);
+    if basis == Basis::Characters {
+        return planes;
+    }
+    for plane in &mut planes {
+        for place in 0..2 {
+            let mut pattern = std::mem::take(&mut plane[place]);
+            pattern[0] = 0.0;
+            let mean = pattern.iter().sum::<f64>() / ORDER as f64;
+            pattern[1..].iter_mut().for_each(|value| *value -= mean);
+            if place == 1 {
+                let overlap: f64 = pattern.iter().zip(&plane[0]).map(|(x, y)| x * y).sum();
+                pattern.iter_mut().zip(&plane[0]).for_each(|(value, other)| *value -= overlap * other);
+            }
+            let length = power(pattern.iter().copied()).sqrt();
+            plane[place] = pattern.into_iter().map(|value| value / length).collect();
+        }
+    }
+    planes
+}
+
+pub const PULL_HEADER: &str = "seed,epoch,cells,residual,basis,own,total,push";
+
+/// How the slope of the table's 96 rows answers a push of one pattern, on the processor: `count` planes of
+/// each basis, each along one random direction of the channels, the same directions for the three bases, and
+/// of a tenth of the RMS of the rows. Under `Residual::Table` only the table `q = a / b` pulls.
+pub fn pull(shape: Shape, files: &[PathBuf], count: usize, out: &Path) -> Result<()> {
+    let width = shape.width;
+    let mut jobs = Vec::new();
+    for path in files {
+        for full in [true, false] {
+            for residual in [Residual::Table, Residual::Loss] {
+                jobs.push((path, full, residual));
+            }
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || -> Result<Vec<String>> {
+        let mut lines = Vec::new();
+        while let Some(&(path, full, residual)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let (seed, epoch) = run_of(path)?;
+            let weights = State::load(path)?.params;
+            let split = Split::new(seed);
+            let cells: Vec<Row> =
+                if full { split.train.iter().chain(&split.heldout).copied().collect() } else { split.train };
+            let slope = |weights: &[f32]| -> Vec<f64> {
+                processor::gradient(weights, shape, &cells, residual)[..P * width]
+                    .iter()
+                    .map(|&value| f64::from(value))
+                    .collect()
+            };
+            let still = slope(&weights);
+            let mut random = Random(u64::from(seed) ^ 0x64697265637469);
+            let planes = Basis::ALL.map(|basis| unit_planes(basis, u64::from(seed)));
+            for draw in 0..count {
+                let direction: Vec<f64> = random.normals(2 * width, 1.0).into_iter().map(f64::from).collect();
+                let place = draw * 47 / count;
+                for (basis, planes) in Basis::ALL.iter().zip(&planes) {
+                    let plane = &planes[place];
+                    let size = PUSH
+                        * (power(weights[..P * width].iter().map(|&value| f64::from(value))) / (P * width) as f64)
+                            .sqrt();
+                    let mut pushed = weights.clone();
+                    let mut push = 0.0;
+                    for (number, row) in pushed[..P * width].chunks_mut(width).enumerate() {
+                        for (channel, value) in row.iter_mut().enumerate() {
+                            // √48: a plane's pattern then has RMS 1 over the numbers.
+                            let part = 48f64.sqrt()
+                                * size
+                                * (plane[0][number] * direction[channel]
+                                    + plane[1][number] * direction[width + channel]);
+                            *value += part as f32;
+                            push += part * part;
+                        }
+                    }
+                    let mut change = slope(&pushed);
+                    change.iter_mut().zip(&still).for_each(|(value, base)| *value -= base);
+                    // The rows of the units without their mean.
+                    change[..width].fill(0.0);
+                    for channel in 0..width {
+                        let mean = (1..P).map(|number| change[number * width + channel]).sum::<f64>() / ORDER as f64;
+                        (1..P).for_each(|number| change[number * width + channel] -= mean);
+                    }
+                    let own = power(coefficients(&change, width, plane).into_iter().flatten());
+                    lines.push(format!(
+                        "{seed},{epoch},{},{},{},{own:.6e},{:.6e},{push:.6e}",
+                        if full { "full" } else { "half" },
+                        if residual == Residual::Table { "table" } else { "loss" },
+                        basis.name(),
+                        power(change.iter().copied())
+                    ));
+                }
+            }
+        }
+        Ok(lines)
+    };
+    let blocks: Vec<Result<Vec<String>>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().map(|thread| thread.join().expect("a worker")).collect()
+    });
+    let mut file = std::fs::File::create(out)?;
+    writeln!(file, "{PULL_HEADER}")?;
+    let mut groups: std::collections::BTreeMap<
+        (String, String, usize, String),
+        std::collections::BTreeMap<u32, [f64; 3]>,
+    > = std::collections::BTreeMap::new();
+    for block in blocks {
+        for line in block? {
+            writeln!(file, "{line}")?;
+            let fields: Vec<&str> = line.split(',').collect();
+            let key = (fields[3].into(), fields[2].into(), fields[1].parse()?, fields[4].into());
+            let sums = groups.entry(key).or_default().entry(fields[0].parse()?).or_default();
+            for (sum, field) in sums.iter_mut().zip(&fields[5..]) {
+                *sum += field.parse::<f64>()?;
+            }
+        }
+    }
+    println!("residual,cells,epoch,basis: own share | size of the answer per push");
+    for ((residual, cells, epoch, basis), seeds) in groups {
+        let shares: Vec<f64> = seeds.values().map(|sums| sums[0] / sums[1]).collect();
+        let sizes: Vec<f64> = seeds.values().map(|sums| (sums[1] / sums[2]).sqrt()).collect();
+        println!("{residual},{cells},{epoch},{basis}: {} | {:.2e}", spread(&shares), median(sizes));
+    }
+    Ok(())
+}
+
+/// `orbit` on the processor, for the arms that a GPU is not needed for: only the last epoch is saved.
+pub fn orbit_plain(shape: Shape, directory: &Path, seeds: &[(usize, u32)], arms: &[Arm], adamw: AdamW) -> Result<()> {
+    let jobs: Vec<((usize, u32), Arm)> =
+        seeds.iter().flat_map(|&seed| arms.iter().map(move |&arm| (seed, arm))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || -> Result<()> {
+        while let Some(&((place, seed), arm)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let clock = std::time::Instant::now();
+            let (weights, train, _) = changed(shape, place, seed, arm);
+            let mut trainer = processor::Trainer::new(weights);
+            let mut sampler = Sampler::new(seed, train.len());
+            std::fs::create_dir_all(checkpoint_path(directory, seed, arm, 0).parent().ok_or("a directory")?)?;
+            for epoch in 1..=SAVED[SAVED.len() - 1] {
+                for _ in 0..train.len().div_ceil(BATCH) {
+                    let batch: Vec<Row> = sampler.next().iter().map(|&cell| train[cell]).collect();
+                    trainer.update(shape, &batch, adamw);
+                }
+                if SAVED.contains(&epoch) {
+                    let count = trainer.weights.len();
+                    let state = State {
+                        params: trainer.weights.clone(),
+                        moments: vec![0.0; count],
+                        variances: vec![0.0; count],
+                        maxima: Vec::new(),
+                        step: 0,
+                    };
+                    state.save(&checkpoint_path(directory, seed, arm, epoch))?;
+                }
+            }
+            println!("seed {seed} {}: on the processor, {:.1}s", arm.name(), clock.elapsed().as_secs_f64());
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().try_for_each(|thread| thread.join().expect("a worker"))
+    })
+}
+
+/// The start of an arm, the cells it trains on and those held out.
+fn changed(shape: Shape, place: usize, seed: u32, arm: Arm) -> (Vec<f32>, Vec<Row>, Vec<Row>) {
+    let start = data::initial(seed, shape.width, shape.depth, shape.hidden);
+    let split = Split::new(seed);
+    let map = match arm {
+        Arm::Power | Arm::PowerStart => power_map(power_of(place)),
+        Arm::Shift => shift_map(turn_of(place)),
+        _ => (0..P).collect(),
+    };
+    let weights = match arm {
+        Arm::Rounding => start.iter().map(|value| f32::from_bits(value.to_bits() ^ 1)).collect(),
+        Arm::Channels => turned_channels(&start, shape, u64::from(seed)),
+        _ => carried_weights(&start, shape.width, &map),
+    };
+    let carry = |cells: &[Row]| if arm == Arm::PowerStart { cells.to_vec() } else { carried_cells(cells, &map) };
+    let (train, held) = (carry(&split.train), carry(&split.heldout));
+    (weights, train, held)
 }
 
 /// The coupling of the table `q = a / b` on some cells, `Σ first(a) second(b) third(q)`, between all
@@ -801,7 +1011,9 @@ pub fn diagonal_share(cells: &[Row], groups: &[Vec<Vec<f64>>]) -> (f64, f64) {
 /// FIRST COUNT OUT.csv` on the seeds `FIRST..FIRST + COUNT` counted from 1001, and `symmetry push WIDTH 1
 /// HIDDEN OUT.csv LR:WD:EPS FILE.bin...`, read by `symmetry shares WIDTH 1
 /// HIDDEN OUT.csv`. `symmetry census WIDTH 1 HIDDEN WAVES.csv` counts the main frequencies by orbit,
-/// and `symmetry climb WIDTH 1 HIDDEN UNITS FIRST COUNT` climbs with one unit at a time.
+/// and `symmetry climb WIDTH 1 HIDDEN UNITS FIRST COUNT` climbs with one unit at a
+/// time. `symmetry orbit-plain … LR:WD:EPS ARM...` is `orbit` for some arms on the processor, and
+/// `symmetry pull WIDTH 1 HIDDEN OUT.csv COUNT FILE.bin...` is the answer to `COUNT` pushes of each basis.
 pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
     let usage = "usage: symmetry orbit WIDTH 1 HIDDEN DIR FIRST COUNT LR:WD:EPS | symmetry compare WIDTH 1 HIDDEN DIR FIRST COUNT OUT.csv | symmetry push WIDTH 1 HIDDEN OUT.csv LR:WD:EPS FILE.bin... | symmetry shares WIDTH 1 HIDDEN FILE.csv | symmetry census WIDTH 1 HIDDEN WAVES.csv | symmetry climb WIDTH 1 HIDDEN UNITS FIRST COUNT";
     let [mode, width, depth, hidden, rest @ ..] = args else {
@@ -837,6 +1049,15 @@ pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
             climbs(units.parse()?, &seeds(first, count)?).iter().for_each(|line| println!("{line}"));
             Ok(())
         }
+        ("orbit-plain", [directory, first, count, trial, arms @ ..]) => {
+            let arms: Vec<Arm> =
+                Arm::ALL.into_iter().filter(|arm| arms.iter().any(|name| name == arm.name())).collect();
+            orbit_plain(shape, Path::new(directory), &seeds(first, count)?, &arms, crate::adamw(trial)?)
+        }
+        ("pull", [out, count, files @ ..]) if !files.is_empty() => {
+            let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+            pull(shape, &files, count.parse()?, Path::new(out))
+        }
         ("push", [out, trial, files @ ..]) if !files.is_empty() => {
             let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
             push(shape, &files, crate::adamw(trial)?, Path::new(out))
@@ -859,8 +1080,11 @@ mod tests {
             for turn in 0..ORDER {
                 let (map, factor) = (power_map(power), shift_map(turn));
                 let whole: Vec<usize> = map.iter().map(|&value| factor[value]).collect();
-                let keeps = (1..P).all(|a| (1..P).step_by(7).all(|b| whole[a] * 1 % P == whole[quotient_fast(a, b)] * whole[b] % P));
-                keeping += usize::from(keeps && (1..P).map(|x| whole[x]).collect::<std::collections::HashSet<_>>().len() == ORDER);
+                let keeps =
+                    (1..P).all(|a| (1..P).step_by(7).all(|b| whole[a] == whole[quotient_fast(a, b)] * whole[b] % P));
+                keeping += usize::from(
+                    keeps && (1..P).map(|x| whole[x]).collect::<std::collections::HashSet<_>>().len() == ORDER,
+                );
             }
         }
         assert_eq!(keeping, 32);
@@ -900,14 +1124,20 @@ mod tests {
         for (cell, before) in carried_cells(&split.train, &map).iter().zip(&split.train) {
             assert!((0..3).all(|role| map[cell[role] as usize] == before[role] as usize));
         }
-        let (before, after) = (waves::strengths(&weights, shape), waves::strengths(&carried_weights(&weights, 12, &map), shape));
+        let (before, after) =
+            (waves::strengths(&weights, shape), waves::strengths(&carried_weights(&weights, 12, &map), shape));
         for frequency in 1..=ORDER / 2 {
             let (old, new) = (before[frequency - 1], after[image(frequency, 5) - 1]);
             assert!((old.table - new.table).abs() < 1e-12 && (old.drive - new.drive).abs() < 1e-9);
         }
         // A shift moves the phases alone.
         let shifted = waves::strengths(&carried_weights(&weights, 12, &shift_map(11)), shape);
-        assert!(before.iter().zip(&shifted).all(|(old, new)| (old.table - new.table).abs() < 1e-12 && (old.size - new.size).abs() < 1e-9));
+        assert!(
+            before
+                .iter()
+                .zip(&shifted)
+                .all(|(old, new)| (old.table - new.table).abs() < 1e-12 && (old.size - new.size).abs() < 1e-9)
+        );
         assert!(before.iter().zip(&shifted).any(|(old, new)| (old.drive - new.drive).abs() > 1e-3));
     }
 
@@ -920,7 +1150,8 @@ mod tests {
         assert!(weights.iter().zip(&turned).take(P * 12).any(|(x, y)| (x - y).abs() > 0.1));
         let wide = |weights: &[f32]| weights.iter().map(|&value| f64::from(value)).collect::<Vec<f64>>();
         for (a, b) in [(3, 5), (96, 1), (0, 40)] {
-            let pairs = model::logits(&wide(&weights), shape, a, b).into_iter().zip(model::logits(&wide(&turned), shape, a, b));
+            let pairs =
+                model::logits(&wide(&weights), shape, a, b).into_iter().zip(model::logits(&wide(&turned), shape, a, b));
             assert!(pairs.into_iter().all(|(old, new)| (old - new).abs() < 1e-4));
         }
     }
@@ -937,7 +1168,8 @@ mod tests {
         let (_, log) = discrete_log();
         for basis in Basis::ALL {
             let planes = basis.planes(5);
-            let mut groups: Vec<Vec<Vec<f64>>> = planes.into_iter().map(|[first, second]| vec![first, second]).collect();
+            let mut groups: Vec<Vec<Vec<f64>>> =
+                planes.into_iter().map(|[first, second]| vec![first, second]).collect();
             if basis == Basis::Characters {
                 let size = 1.0 / (ORDER as f64).sqrt();
                 let sign = |x: usize| if log[x] % 2 == 0 { size } else { -size };
