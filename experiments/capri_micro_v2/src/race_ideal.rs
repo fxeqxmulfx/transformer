@@ -397,12 +397,7 @@ impl Network {
         product(&mut down_pull, (&active, 1, HIDDEN), &state_pull, (HIDDEN, count, WIDTH));
         add(&mut gradient[down_place..], &down_pull, 1.0);
         let mut pulled = vec![0.0; count * HIDDEN];
-        product(
-            &mut pulled,
-            (&state_pull, WIDTH, 1),
-            &transposed(down, HIDDEN, WIDTH, HIDDEN),
-            (count, WIDTH, HIDDEN),
-        );
+        product(&mut pulled, (&state_pull, WIDTH, 1), &transposed(down, HIDDEN, WIDTH, HIDDEN), (count, WIDTH, HIDDEN));
         let mut unit_pulls = vec![0.0; 2 * TABLE];
         scatter(&mut unit_pulls, cells, &pulled, (&slopes, &others), (0, TABLE));
         let (read_pull, divide_pull) = unit_pulls.split_at(TABLE);
@@ -529,6 +524,8 @@ pub struct Optimizer {
 
 const RATE: f64 = 0.001;
 const STRIDE: f64 = 0.01;
+/// Without a floor the falls of the stride can stall a flow for good (`waves/ideal.md`, the two rungs at 4.75).
+const LEAST_STRIDE: f64 = 0.001;
 
 impl Optimizer {
     pub fn new(count: usize, adam: bool, decay: f64) -> Self {
@@ -541,7 +538,7 @@ impl Optimizer {
         self.step += 1;
         self.average = if self.average.is_nan() { loss } else { 0.95 * self.average + 0.05 * loss };
         if self.average > 1.05 * self.least {
-            (self.stride, self.least) = (0.7 * self.stride, self.average);
+            (self.stride, self.least) = ((0.7 * self.stride).max(LEAST_STRIDE), self.average);
         } else {
             (self.stride, self.least) = ((1.005 * self.stride).min(STRIDE), self.least.min(self.average));
         }
@@ -668,7 +665,13 @@ pub fn ranking(scores: &[f64], winners: &[bool]) -> f64 {
     for (_, winner) in winners.iter().zip(scores).filter(|(wins, _)| **wins) {
         for (_, loser) in winners.iter().zip(scores).filter(|(wins, _)| !**wins) {
             pairs += 1.0;
-            sum += if winner > loser { 1.0 } else if winner == loser { 0.5 } else { 0.0 };
+            sum += if winner > loser {
+                1.0
+            } else if winner == loser {
+                0.5
+            } else {
+                0.0
+            };
         }
     }
     if pairs > 0.0 { sum / pairs } else { f64::NAN }
@@ -775,8 +778,7 @@ fn scores(seed: u32, start: Recipe) -> Scores {
     let network = Network::new(seed, start);
     let first = network.functions();
     let rows = rows_of(&network.weights[..TABLE], true).0;
-    let powers: Vec<f64> =
-        coefficients(&rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect();
+    let powers: Vec<f64> = coefficients(&rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect();
     let times = blow_ups(&first, 1.0);
     // With tied rows each wave runs at its own rate, its power in the rows.
     let corrected: Vec<Vec<f64>> =
@@ -784,8 +786,26 @@ fn scores(seed: u32, start: Recipe) -> Scores {
     let [chosen, chosen_tied] = [&times, &corrected].map(|times| counts(times));
     let race = |normalized: bool, adam: bool| small_race(&network.weights, normalized, adam, RACE_STEPS);
     Scores {
-        names: vec!["row power", "drive", "drive's speed", "units by T", "units by T, tied rate", "race", "race, rows normalized", "race, normalized, Adam"],
-        values: vec![powers.clone(), drives(&first), speeds(&first, &powers), chosen, chosen_tied, race(false, false), race(true, false), race(true, true)],
+        names: vec![
+            "row power",
+            "drive",
+            "drive's speed",
+            "units by T",
+            "units by T, tied rate",
+            "race",
+            "race, rows normalized",
+            "race, normalized, Adam",
+        ],
+        values: vec![
+            powers.clone(),
+            drives(&first),
+            speeds(&first, &powers),
+            chosen,
+            chosen_tied,
+            race(false, false),
+            race(true, false),
+            race(true, true),
+        ],
     }
 }
 
@@ -906,9 +926,8 @@ pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
         + &reports.join("\n")
 }
 
-/// The share of `cells` answered.
+/// The share of `cells` that a network of free functions answers.
 fn right(network: &Network, cells: &[Row]) -> f64 {
-    // The gradient of the cross-entropy in the free network is all that is needed here, so read it off a copy.
     let functions = network.functions();
     let (active, ..) = network.active(cells, &functions[0], &functions[1]);
     let across = transposed(&functions[2], P, HIDDEN, CLASSES);
@@ -1086,7 +1105,10 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
             let top = median(pairs.iter().map(|(scores, winners)| hits(scores, winners)));
             let mut wins = [0; 6];
             for (scores, winners) in &pairs {
-                order(scores).iter().enumerate().for_each(|(rank, &place)| wins[rank / 8] += usize::from(winners[place]));
+                order(scores)
+                    .iter()
+                    .enumerate()
+                    .for_each(|(rank, &place)| wins[rank / 8] += usize::from(winners[place]));
             }
             let rates = wins.map(|wins| format!("{:.2}", wins as f64 / (8 * pairs.len()) as f64)).join(" ");
             writeln!(out, "  {}: AUC {all}, winners at the top {top}, won by eights {rates}", known[0].names[score])
@@ -1160,9 +1182,6 @@ mod tests {
                 let second = slope(moved(waves, first, step / 2.0));
                 let third = slope(moved(waves, second, step / 2.0));
                 let fourth = slope(moved(waves, third, step));
-                for (waves, slope) in [(first, 1.0), (second, 2.0), (third, 2.0), (fourth, 1.0)] {
-                    let _ = (waves, slope);
-                }
                 waves = [0, 1, 2].map(|role| {
                     let sum = |part: fn(Complex) -> f64| {
                         part(first[role]) + 2.0 * part(second[role]) + 2.0 * part(third[role]) + part(fourth[role])
@@ -1215,14 +1234,8 @@ mod tests {
     /// small, up to one factor.
     #[test]
     fn the_small_race_is_the_flow_of_small_logits() {
-        let recipe = Recipe {
-            rows_normalized: false,
-            write_normalized: false,
-            past: false,
-            silu: false,
-            scale: 0.1,
-            ..REAL
-        };
+        let recipe =
+            Recipe { rows_normalized: false, write_normalized: false, past: false, silu: false, scale: 0.1, ..REAL };
         let network = Network::new(3, recipe);
         let whole = network.gradient(&units_table()).1;
         let small = small_gradient(&network.weights, false);
