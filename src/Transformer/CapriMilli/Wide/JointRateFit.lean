@@ -109,4 +109,6 @@ theorem isOpen_fit (level : ℝ) :
   unfold valueSquares outSquares
   fun_prop
 
+/-! `JointRateStartFit.lean` applies `Fit.evenNetwork` to weights taken from their law. -/
+
 end Transformer.CapriMilli.Wide

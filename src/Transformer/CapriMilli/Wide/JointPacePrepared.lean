@@ -139,4 +139,6 @@ theorem Prepared.othersAtMost {activationBound gap size : ℝ}
     · exact le_rfl
   · rw [embedLast_apply_of_notMem _ _ inside]
 
+/-! `JointPaceWitness.lean` applies these theorems to a random start. -/
+
 end Transformer.CapriMilli.Wide

@@ -11,18 +11,18 @@ public import Transformer.CapriMilli.V3.SpreadLoss
 feed-forward layer for each of the `903264` questions `q = (a / b + c) mod 97`, and enough channels.
 All weights train together, from one random start, in one run without stages: every step is a step
 of gradient descent on the mean cross-entropy over all questions plus weight decay on the table and
-the matrices. At the first `last` steps the last matrix `Down` moves at `rate` and every other weight at
-no more than `paceBound` times `rate`; after that all weights may move at `rate`. Then, with
-probability at least `1 - chance` over the start, every question is answered right with a loss below
-`tolerance` at every step from `first` on. The one way out: after `last`, an offset or a gain passes
-`bound`. If the offsets and the gains are held at their start there is no way out
+the matrices. At the first `last` steps the last matrix `Down` moves at `rate` and every other
+weight at no more than `paceBound` times `rate`; after that all weights may move at `rate`. Then,
+with probability at least `1 - chance` over the start, every question is answered right with a loss
+below `tolerance` at every step from `first` on. The one way out: after `last`, an offset or a gain
+passes `bound`. If the offsets and the gains are held at their start there is no way out
 (`joint_training_answers_held`).
 
 What is chosen by hand and is not the recorded training (`experiments/capri_milli_v3`):
 
 * **at first the other weights move more slowly than `Down`**, by a factor that is not computed. The
-  program has one rate for all weights. Whether one rate works from the first step on is not shown
-  here, and `JointTrap.lean` has starts of positive probability from which it fails;
+  program has one rate for all weights. `JointRateOne.lean` has one rate from the first step on, for
+  a much smaller table at the start and a much wider network;
 * the start: the table and the matrix `Out` start much smaller than in the program
   (`JointPaceStart.lean` has the variances). For a table of the usual size one block is not enough
   (`last_block_not_enough`);

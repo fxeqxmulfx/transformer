@@ -147,4 +147,9 @@ theorem exists_rateStart {chance : ℝ} (chance_pos : 0 < chance) :
     refine ENNReal.ofReal_le_ofReal ?_
     linarith
 
+/-! The witness, for the probability `1 / 2`. `exists_rateStart_weights` has variances with all the
+conditions. -/
+
+example := exists_rateStart (chance := 1 / 2) (by norm_num)
+
 end Transformer.CapriMilli.Wide

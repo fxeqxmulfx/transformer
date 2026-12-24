@@ -17,10 +17,13 @@ features have a gap. Whether the answers are right is then a matter of the strea
   is answered wrong, whatever the last block does. That includes last blocks whose features are
   independent over the questions and whose writes are the best ones.
 
-The second statement is about weights, not about points of rest: whether a point of rest of the loss
-of all weights with independent features and wrong answers exists is not decided here.
+The second statement is about weights, not about points of rest. `JointSilent.lean` has a point of
+rest with the best last writes and no right answer; its features are all `0`. Whether a point of
+rest of the loss of all weights with independent features and wrong answers exists is not decided
+here.
 `joint_excess_le` does not exclude one, because it says nothing about the stream before the last
-write.
+write. The answers of `JointRateOne.lean` do not come from points of rest: there the stream stays as
+it was at the start until the loss is small.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
 of `CapriMilli.V3`.

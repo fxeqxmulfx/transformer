@@ -27,9 +27,10 @@ the span of the features of the others. If the features are independent, a gap e
 
 What this does not give. Whether any point of the first kind exists is not decided here: the decay
 of `Up` also acts on the units and may cost the features their rank. It is not said that joint
-training reaches a point of the first kind: at a point of rest the features are those that the
-training has made, and `JointTrap.lean` has an open set of starts from which it ends at one of the
-second kind. And a nearly best last write need not answer: `JointEnough.lean`.
+training reaches a point of the first kind (`JointRateOne.lean` has right answers without the limit
+of the run): at a point of rest the features are those that the training has made, and
+`JointTrap.lean` has an open set of starts from which it ends at one of the second kind. And a
+nearly best last write need not answer: `JointEnough.lean`.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference` and `train_division`, in
 the real arithmetic of `CapriMilli.V3`; plain gradient descent on the full table is chosen here.

@@ -109,4 +109,9 @@ theorem exists_channels_fit {chance : ℝ} (chance_pos : 0 < chance) :
     ring
   all_goals positivity
 
+/-! The witness, for the probability `1 / 2`. `exists_groupWeights` has variances with all the
+conditions. -/
+
+example := exists_channels_fit (chance := 1 / 2) (by norm_num)
+
 end Transformer.CapriMilli.Wide

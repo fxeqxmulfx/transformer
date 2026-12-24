@@ -19,7 +19,8 @@ from almost every start does one of three things (`joint_training`):
 * the run converges and at the limit the features of some question are within `gap` of a combination
   of the features of the others.
 
-**This does not prove that joint training succeeds.** The third case is not excluded, and it does
+**This does not prove that joint training succeeds**; `JointRateOne.lean` does, for one law of the
+start and a much wider network, by another way. The third case is not excluded, and it does
 happen from an open set of starts (`JointTrap.lean`). In the second case nothing is said of
 the answers (`JointEnough.lean`). `joint_right_of_reach` says what is enough: for each question a
 write of mean square at most `1` after which its loss would be below `log 2` by `tolerance` or more.

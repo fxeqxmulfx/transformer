@@ -121,8 +121,34 @@ theorem norm_gradient_stageLoss_ge (even : EvenRows size rows) (size_pos : 0 < s
 /-! The witness: two questions with the features of `hasGap_one`, two unit rows of two channels and
 any matrix that gives the first question a loss of middle size. -/
 
-example {down : EuclideanSpace ℝ (Fin 2 × Fin 2)} := norm_gradient_stageLoss_ge (down := down)
-  (decay := 1) (loss := 1) (base := 0) (target := id) evenRows_unit one_pos one_pos one_pos
-  zero_le_one hasGap_one one_pos (item := 0) (by simp) one_pos
+theorem witness_cost : crossEntropy (scoresAfter 100 (fun row index : Fin 2 => if row = index then
+    (1 : ℝ) else 0) ((0 : Fin 2 → Fin 2 → ℝ) 0) (written 1 (fun item unit : Fin 2 => if item = unit
+      then (1 : ℝ) else 0) (0 : EuclideanSpace ℝ (Fin 2 × Fin 2)) 0)) (id 0) = Real.log 2 := by
+  have flat : scoresAfter 100 (fun row index : Fin 2 => if row = index then (1 : ℝ) else 0)
+      ((0 : Fin 2 → Fin 2 → ℝ) 0) (written 1 (fun item unit : Fin 2 => if item = unit then (1 : ℝ)
+        else 0) (0 : EuclideanSpace ℝ (Fin 2 × Fin 2)) 0) = 0 := by
+    funext row
+    simp [scoresAfter, written, Landscape.Neural.rmsNorm, Landscape.Neural.dense]
+  rw [flat, crossEntropy]
+  simp
+
+theorem witness_margin : 2 < restMargin 100 1 2 := by
+  have root : 1 ≤ √(2 : ℝ) := Real.le_sqrt_of_sq_le (by norm_num)
+  rw [restMargin, Real.sqrt_one]
+  linarith
+
+example := norm_gradient_stageLoss_ge (down := (0 : EuclideanSpace ℝ (Fin 2 × Fin 2)))
+  (scale := 100) (decay := 1) (loss := 1 / 2) (base := 0) (target := id) evenRows_unit one_pos
+  one_pos (by norm_num) zero_le_one hasGap_one one_pos (item := 0) (by simp) (by norm_num) (by
+    rw [witness_cost]
+    linarith [Real.log_two_gt_d9]) (by
+    rw [Fintype.card_fin]
+    have far := Real.add_one_le_exp (restMargin 100 1 (2 : ℕ))
+    rw [Real.exp_neg, mul_inv_lt_iff₀ (Real.exp_pos _)]
+    push_cast at far ⊢
+    linarith [witness_margin]) (by
+    rw [witness_cost, Fintype.card_fin]
+    push_cast
+    linarith [Real.log_two_lt_d9, witness_margin])
 
 end Transformer.CapriMilli.Wide

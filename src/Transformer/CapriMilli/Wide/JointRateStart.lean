@@ -189,4 +189,6 @@ theorem restMargin_witness :
   rw [restMargin, Real.sqrt_one, one_mul]
   nlinarith [mul_le_mul scale root (by norm_num) oneScale_pos.le]
 
+/-! `JointRateWitness.lean` applies `slope_of_near` to a random start. -/
+
 end Transformer.CapriMilli.Wide

@@ -82,4 +82,6 @@ theorem near_of_groups (enough : (groupSize : ℕ) ≤ units) {activationBound l
     rw [div_mul_eq_mul_div, div_le_iff₀ (by norm_num)]
     nlinarith [sq_nonneg gap]
 
+/-! `JointRateStartFit.lean` applies `near_of_groups` to weights taken from their law. -/
+
 end Transformer.CapriMilli.Wide

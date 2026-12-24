@@ -134,4 +134,6 @@ theorem wide_joint_training_answers {chance tolerance level : ℝ} (chance_pos :
   · rw [← pacedRun_add] at lower
     exact .inl (allRight_of_jointLoss_lt decay_pos.le (lower.trans_lt reached))
 
+/-! `JointRateOne.lean` has a network, a start, a decay and a rate that satisfy every condition. -/
+
 end Transformer.CapriMilli.Wide

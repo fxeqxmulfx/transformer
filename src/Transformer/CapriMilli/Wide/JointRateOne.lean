@@ -14,9 +14,9 @@ Two cases of `wide_joint_training_answers`, whose file says what is chosen by ha
   one rate, and the offsets of the bands and the gains of the heads stay at their start, `0` and
   `1`. Then nothing can escape, because the weight decay bounds all weights that move.
 
-Together with `JointTrap.lean` the start decides: from starts near the zero weights, which have a
-positive probability for every width, the same training ends at no answers at all. The probability
-of those starts is below `chance` here.
+The start decides. `JointTrap.lean`: from every start close enough to weights whose table and
+matrices are `0`, gradient descent at one rate ends at no answers at all, for every width. So no
+statement of this kind holds for all starts.
 -/
 
 @[expose] public section
@@ -116,5 +116,46 @@ theorem one_rate_training_answers_held {chance tolerance level : ℝ} (chance_po
   change 1 < |start coordinate| at far
   rw [same coordinate undecayed] at far
   exact far.not_ge (abs_undecayedStart_le_one coordinate)
+
+/-! The witness: a network, a law of the start with a positive variance for every matrix, a decay
+and a rate for which gradient descent at one rate answers all questions with a loss below `1 / 100`,
+except with a probability of at most `1 / 100`. -/
+
+example : ∃ heads bands units : ℕ+, ∃ table attention out up down : NNReal,
+    (0 < table ∧ 0 < attention ∧ 0 < out ∧ 0 < up ∧ 0 < down) ∧
+    ∃ decay > 0, ∃ rate > 0, ∃ first : ℕ,
+      initialLaw decays (startVariance table attention out up down)
+        (undecayedStart (divisionShape (widened heads bands units))) {start |
+          ∀ step ≥ first, AllRight (shape := widened heads bands units) 6 (1 / 100)
+            ((pacedStep (jointLoss (shape := widened heads bands units) 6 decay) rate
+              fun coordinate => if decays coordinate then 1 else 0)^[step]
+                (WithLp.toLp 2 start))}ᶜ ≤ ENNReal.ofReal (1 / 100) := by
+  have eps_pos := rowEps_pos
+  obtain ⟨channelBound, answers⟩ := one_rate_training_answers_held (chance := 1 / 100)
+    (tolerance := 1 / 100) (level := 1 / 10 ^ 16) (by norm_num) (by norm_num) (by norm_num) le_rfl
+  set heads : ℕ+ := ⟨channelBound + 1, Nat.succ_pos _⟩ with heads_eq
+  have wide : channelBound ≤ channelsOf heads 1 := by
+    change _ ≤ (channelBound + 1) * (2 * 1)
+    omega
+  have channels := channelsOf_pos heads 1
+  set limit : ℝ := 1 / 10 ^ 16 * rowEps * (1 / 100) ^ 2 / 5000 / (channelsOf heads 1 : ℝ) ^ 4
+  have limit_pos : 0 < limit := by positivity
+  have table_pos : 0 < 1 / 10 ^ 16 * rowEps := by positivity
+  obtain ⟨unitBound, downBound, downBound_pos, units_answer⟩ := answers heads 1 wide
+    (activationBound := 6) (by norm_num) ⟨_, table_pos.le⟩ 1 ⟨limit, limit_pos.le⟩ 1 rfl one_pos
+      limit_pos one_pos (le_of_eq (by
+        change (channelsOf heads 1 : ℝ) ^ 4 * (1 * limit) = _
+        rw [one_mul]
+        exact mul_div_cancel₀ _ (by positivity)))
+  set units : ℕ+ := ⟨unitBound + 1, Nat.succ_pos _⟩ with units_eq
+  have count_pos : (0 : ℝ) < (units : ℕ) := by exact_mod_cast units.pos
+  have down_pos : 0 < downBound / ((units : ℕ) : ℝ) ^ 2 := by positivity
+  obtain ⟨decayBound, decayBound_pos, rates⟩ := units_answer units (Nat.le_succ _)
+    ⟨_, down_pos.le⟩ (le_of_eq (mul_div_cancel₀ _ (by positivity)))
+  obtain ⟨rateBound, rateBound_pos, runs⟩ := rates _ (half_pos decayBound_pos)
+    (half_lt_self decayBound_pos)
+  obtain ⟨first, most⟩ := runs _ (half_pos rateBound_pos) (half_lt_self rateBound_pos)
+  exact ⟨heads, 1, units, _, _, _, _, _, ⟨table_pos, one_pos, limit_pos, one_pos, down_pos⟩, _,
+    half_pos decayBound_pos, _, half_pos rateBound_pos, first, most⟩
 
 end Transformer.CapriMilli.Wide
