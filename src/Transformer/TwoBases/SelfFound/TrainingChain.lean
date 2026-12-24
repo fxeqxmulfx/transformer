@@ -1,0 +1,184 @@
+module
+
+public import Transformer.TwoBases.SelfFound.TrainingTakeOut
+
+/-!
+# One unit after another: every character is found, and the labels are reproduced
+
+Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
+training of `TrainingDefs`. The labels are a table of `TrainingForm`: a sum over the characters `i`
+of the group of second inputs, each times an orthogonal projection `part i`. Suppose that every
+unit, trained on what the units before it left, ends with a single wave of that residual. This is
+the statement about one unit; `TrainingReady` proves it for almost every start of the rule
+`alternation`.
+
+`trained_units` draws the conclusions for the whole layer, when it has as many units as the
+dimensions of the parts add up to.
+
+* Every trained unit has a single character.
+* A character is found by exactly as many units as its part has dimensions. When these are all `1`,
+  every new unit takes a character that no unit has taken before.
+* Nothing is left of the labels, so the layer reproduces them exactly.
+-/
+
+@[expose] public section
+
+namespace Transformer.TwoBases.SelfFound
+
+open Finset Matrix
+open scoped ComplexConjugate ComplexOrder
+
+variable {A B D I : Type*} [Fintype A] [DecidableEq I] [Fintype B] [Fintype D] [Fintype I]
+  [DecidableEq A] {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {features : D → A → ℂ}
+  {mass featureMass : ℝ} {width : ℕ} {find : Fin width → (A → B → A → ℂ) → ProductUnit A B A}
+
+/-- Unit `j`, trained on what the units before it left, ends with a single wave of that residual, as
+long as the residual has the form of the labels and is not zero. -/
+def Settles (features : D → A → ℂ) (wave : I → B → ℂ) (labels : D → B → A → ℂ)
+    (find : Fin width → (A → B → A → ℂ) → ProductUnit A B A) (j : Fin width) : Prop :=
+  ∀ part, IsParts part → part ≠ 0 →
+    leftover features labels find j.castSucc = formData features wave part →
+      ∃ i, SingleWave wave part i (find j (seen features (formData features wave part)))
+
+/-- **The residual keeps its form all along.** Before unit `j`, when the units before it have
+settled, the residual is again a sum over the characters, with parts that have lost one dimension
+for each unit with their character. -/
+lemma exists_parts (waves : IsOrthogonal wave mass)
+    (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
+    (dimensions : ∑ i, (part i).trace = width) :
+    ∃ (rest : Fin (width + 1) → I → Matrix A A ℂ) (character : Fin width → I),
+      ∀ j, (∀ l : Fin width, l.castSucc < j →
+          Settles features wave (formData features wave part) find l) →
+        IsParts (rest j) ∧
+        leftover features (formData features wave part) find j = formData features wave (rest j) ∧
+        (∀ i, part i * rest j i = rest j i) ∧
+        (∀ i, (rest j i).trace + #{l : Fin width | l.castSucc < j ∧ character l = i} =
+          (part i).trace) ∧
+        ∑ i, (rest j i).trace = width - (j : ℕ) ∧
+        ∀ l : Fin width, l.castSucc < j → SingleWave wave (rest l.castSucc) (character l)
+          (find l (seen features (formData features wave (rest l.castSucc)))) := by
+  classical
+  by_cases none : width = 0
+  · subst none
+    refine ⟨fun _ => part, finZeroElim, fun j _ => ⟨parts, ?_, parts.mul_self, ?_, ?_, finZeroElim⟩⟩
+    · rw [show j = 0 from Fin.fin_one_eq_zero j]; rfl
+    · simp
+    · rw [dimensions, show j = 0 from Fin.fin_one_eq_zero j]; simp
+  have nonempty : Nonempty I := by
+    by_contra h
+    rw [not_nonempty_iff] at h
+    simp at dimensions
+    exact none (by exact_mod_cast dimensions.symm)
+  let unit (j : Fin width) (now : I → Matrix A A ℂ) :=
+    find j (seen features (formData features wave now))
+  let next (j : Fin width) (now : I → Matrix A A ℂ) : I :=
+    Classical.epsilon fun i => SingleWave wave now i (unit j now)
+  let rest : Fin (width + 1) → I → Matrix A A ℂ :=
+    Fin.induction part fun j now => takeOut now (next j now) (unit j now).1
+  have rest_succ (j : Fin width) : rest j.succ =
+    takeOut (rest j.castSucc) (next j (rest j.castSucc)) (unit j (rest j.castSucc)).1 := rfl
+  refine ⟨rest, fun j => next j (rest j.castSucc), fun j => ?_⟩
+  induction j using Fin.induction with
+  | zero => exact fun _ => ⟨parts, rfl, parts.mul_self, by simp [rest],
+      by simpa [rest] using dimensions, fun l h => absurd h (Fin.not_lt_zero _)⟩
+  | succ j ih =>
+    intro settles
+    have before (l : Fin width) : l.castSucc < j.succ ↔ l = j ∨ l.castSucc < j.castSucc := by
+      simp only [Fin.lt_def, Fin.ext_iff, Fin.val_succ, Fin.val_castSucc]
+      omega
+    obtain ⟨h, form, within, found, count, singles⟩ :=
+      ih fun l hl => settles l ((before l).mpr (.inr hl))
+    have settled : SingleWave wave (rest j.castSucc) (next j (rest j.castSucc))
+        (unit j (rest j.castSucc)) := by
+      refine Classical.epsilon_spec
+        (settles j ((before j).mpr (.inl rfl)) _ h (fun zero => ?_) form)
+      rw [zero, Fin.val_castSucc] at count
+      simp only [Pi.zero_apply, trace_zero, sum_const_zero] at count
+      have : (width : ℂ) = (j : ℕ) := by linear_combination -count
+      exact j.isLt.ne' (by exact_mod_cast this)
+    refine ⟨h.takeOut settled.within settled.nonzero, ?_, fun i => ?_, fun i => ?_, ?_,
+      fun l hl => ?_⟩
+    · rw [leftover_succ, trained, form]
+      exact formData_sub_contribution waves orthogonal settled
+    · rw [rest_succ, ← h.mul_takeOut settled.within, ← mul_assoc, within]
+    · rw [← found i, rest_succ, card_before_succ (fun l => next l (rest l.castSucc)),
+        trace_takeOut _ _ _ settled.nonzero]
+      push_cast
+      ring
+    · rw [rest_succ, sum_trace_takeOut _ _ settled.nonzero, count, Fin.val_succ, Fin.val_castSucc]
+      push_cast
+      ring
+    · rcases (before l).mp hl with rfl | hl
+      · exact settled
+      · exact singles l hl
+
+/-- The diagonal table with two places has two dimensions. -/
+example := exists_parts (width := 2) (find := fun _ _ => diagonalUnit 0)
+  (isOrthogonal_diagonal (J := Fin 2))
+  (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
+  (by simpa using sum_trace_diagonal (I := Fin 2))
+
+/-- **Units trained one after another find the characters and reproduce the labels.** Let the
+labels be a table whose parts have `width` dimensions in all, and let every one of `width` units,
+trained on what the units before it left, end with a single wave. Then every trained unit has a
+single character of the group, a character is found by as many units as its part has dimensions,
+and nothing is left of the labels. -/
+theorem trained_units (waves : IsOrthogonal wave mass)
+    (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (parts : IsParts part)
+    (dimensions : ∑ i, (part i).trace = width)
+    (settles : ∀ j, Settles features wave (formData features wave part) find j) :
+    ∃ character : Fin width → I,
+      (∀ j, SingleWave wave part (character j)
+        (trained features (formData features wave part) find j)) ∧
+      (∀ i, (#{j | character j = i} : ℂ) = (part i).trace) ∧
+      ∑ j, contribution features (trained features (formData features wave part) find j) =
+        formData features wave part := by
+  obtain ⟨rest, character, all'⟩ := exists_parts (find := find) waves orthogonal parts dimensions
+  have all (j : Fin (width + 1)) := all' j fun l _ => settles l
+  have single (j : Fin width) := (all (Fin.last width)).2.2.2.2.2 j (Fin.castSucc_lt_last j)
+  have empty : rest (Fin.last width) = 0 := by
+    refine (all _).1.eq_zero_of_sum_trace ?_
+    have total :
+        ∑ i, (#{l : Fin width | l.castSucc < Fin.last width ∧ character l = i} : ℂ) = width := by
+      have h := card_eq_sum_card_fiberwise (f := character) (s := univ) (t := univ) (by simp)
+      simp only [Fin.castSucc_lt_last, true_and]
+      rw [← Nat.cast_sum, ← h, card_univ, Fintype.card_fin]
+    have h := sum_congr rfl fun i (_ : i ∈ univ) => (all (Fin.last width)).2.2.2.1 i
+    rw [sum_add_distrib, total, dimensions] at h
+    simpa using h
+  refine ⟨character, fun j => ?_, fun i => ?_, ?_⟩
+  · have h := (single j).scaled waves orthogonal
+    rw [← (all j.castSucc).2.1] at h
+    refine ⟨?_, h.nonzero, h.right, h.out⟩
+    calc _ = part (character j) *ᵥ (rest j.castSucc (character j) *ᵥ _) := by rw [h.within]; rfl
+      _ = _ := by rw [mulVec_mulVec, (all j.castSucc).2.2.1, h.within]; rfl
+  · have h := (all (Fin.last width)).2.2.2.1 i
+    simpa [empty, Fin.castSucc_lt_last] using h
+  · have h := sum_contribution_add_leftover features (formData features wave part) find
+    have zero : formData features wave (0 : I → Matrix A A ℂ) = 0 := by
+      funext d b c
+      simp [formData, formTable]
+    rwa [(all (Fin.last width)).2.1, empty, zero, add_zero] at h
+
+/-- The only table with one place that is not zero is the diagonal one. -/
+lemma eq_diagonalPart {part : Fin 1 → Matrix (Fin 1) (Fin 1) ℂ} (parts : IsParts part)
+    (nonzero : part ≠ 0) : part = diagonalPart := by
+  have square := congrFun (congrFun (parts.product 0 0) 0) 0
+  simp only [Matrix.mul_apply, univ_unique, Fin.default_eq_zero, sum_singleton,
+    ite_true] at square
+  have entry : part 0 0 0 ≠ 0 := fun h => nonzero (by
+    funext i j k
+    simpa [Subsingleton.elim i 0, Subsingleton.elim j 0, Subsingleton.elim k 0] using h)
+  have one := mul_right_cancel₀ entry (square.trans (one_mul _).symm)
+  funext i j k
+  simp [Subsingleton.elim i 0, Subsingleton.elim j 0, Subsingleton.elim k 0, one,
+    diagonalPart]
+
+/-- On a table with one place, one trained unit reproduces the label. -/
+example :=
+  trained_units (width := 1) (find := fun _ _ => diagonalUnit 0) isOrthogonal_diagonal
+    (features := fun d i => diagonalWave i d) isOrthogonal_diagonal isParts_diagonal
+    (by simpa using sum_trace_diagonal (I := Fin 1))
+    fun _ _ parts nonzero _ => ⟨0, eq_diagonalPart parts nonzero ▸ singleWave_diagonal 0⟩
+
+end Transformer.TwoBases.SelfFound
