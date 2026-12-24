@@ -293,6 +293,31 @@ pub fn fields(texts: &[String]) -> Result<Fields> {
     Ok(all)
 }
 
+/// `mean ± standard error`, over networks.
+fn mean_error(values: &[f64]) -> String {
+    let count = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / count;
+    let square = values.iter().map(|value| (value - mean).powi(2)).sum::<f64>();
+    format!("{mean:.2} ± {:.2} [{count}]", (square / (count * (count - 1.0).max(1.0))).sqrt())
+}
+
+/// The pairs of tilted arms in the files: the table's and those of `Down`.
+fn tilted(all: &Fields) -> Vec<(String, String)> {
+    let arm = |prefix: &str| all.keys().map(|key| key.1.clone()).find(|name| name.starts_with(prefix));
+    [("raise=", "lower="), ("raise-down=", "lower-down=")]
+        .into_iter()
+        .filter_map(|(raise, lower)| Some((arm(raise)?, arm(lower)?)))
+        .collect()
+}
+
+/// Of the waves with 5% of the sum of `amplitude`, the part whose `sign · mark` is positive; none if there is no such wave.
+fn from_the_half(amplitude: &[f64], marks: &[f64], sign: f64) -> Option<f64> {
+    let total: f64 = amplitude.iter().filter(|&&value| value > 0.0).sum();
+    let main: Vec<usize> = (0..amplitude.len()).filter(|&place| amplitude[place] >= 0.05 * total).collect();
+    let raised = main.iter().filter(|&&place| sign * marks[place] > 0.0).count();
+    (!main.is_empty()).then(|| raised as f64 / main.len() as f64)
+}
+
 /// The mean of `mark · ln(raised / lowered)` over the waves of `chosen`: how far the raised half is ahead.
 fn lead(raised: &Field, lowered: &Field, chosen: &[usize], marks: &[f64]) -> f64 {
     let of = |&place: &usize| marks[place] * (raised.amplitude[place] / lowered.amplitude[place]).ln();
@@ -327,20 +352,18 @@ fn spread(values: Vec<f64>) -> String {
 }
 
 /// The head start: for each epoch the lead of the raised waves over the same waves lowered, how much the waves of
-/// the plain twin have grown, the exponent `ln(lead / first lead) / growth`, and the winners in the raised half.
+/// the plain twin have grown, the exponent `ln(lead / first lead) / growth`, and the winners in the raised half. The chance level of the
+/// last is not 1/2: beside it stand the winners that the plain twin's amplitudes would have had the first lead been kept as it was.
 pub fn lead_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["from epoch | lead | lead over the first | networks where it rose | growth of the plain twin, ln | exponent | lead with the halves of another seed | winners raised".into()];
-    let arm = |prefix: &str| all.keys().map(|key| key.1.clone()).find(|name| name.starts_with(prefix));
-    let (Some(raise), Some(lower)) = (arm("raise"), arm("lower")) else {
-        return lines;
-    };
+    let mut lines = vec!["arm from epoch | lead | lead over the first | networks where it rose | growth of the plain twin, ln | exponent | lead with the halves of another seed | winners raised | the same if the first lead only stayed".into()];
     let starts: std::collections::BTreeSet<usize> = all.keys().map(|key| key.0).collect();
-    for from in starts {
+    for (from, (raise, lower)) in starts.iter().flat_map(|&from| tilted(all).into_iter().map(move |pair| (from, pair)))
+    {
         let at = |name: &str, epoch: usize| all.get(&(from, name.to_string(), epoch));
         let epochs: Vec<usize> = all.keys().filter(|key| key.0 == from && key.1 == raise).map(|key| key.2).collect();
         for &epoch in &epochs {
-            let [mut leads, mut ratios, mut growths, mut exponents, mut strangers, mut winners] =
-                [const { Vec::new() }; 6];
+            let [mut leads, mut ratios, mut growths, mut exponents, mut strangers, mut winners, mut kept] =
+                [const { Vec::new() }; 7];
             let Some(seeds) = at(&raise, epoch) else { continue };
             for (seed, up) in seeds {
                 let field = |name: &str, epoch: usize| at(name, epoch).and_then(|seeds| seeds.get(seed));
@@ -366,31 +389,25 @@ pub fn lead_table(all: &Fields) -> Vec<String> {
                 }
                 strangers.push(lead(up, down, &chosen, &halves(seed + 1000)));
                 for (arm, sign) in [(up, 1.0), (down, -1.0)] {
-                    let main: Vec<usize> = arm
-                        .shares()
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, share)| **share >= 0.05)
-                        .map(|(place, _)| place)
-                        .collect();
-                    if !main.is_empty() {
-                        winners.push(
-                            main.iter().filter(|&&place| sign * up.mark[place] > 0.0).count() as f64
-                                / main.len() as f64,
-                        );
-                    }
+                    winners.extend(from_the_half(&arm.amplitude, &up.mark, sign));
+                    let half = sign * lead(first_up, first_down, &chosen, &up.mark) / 2.0;
+                    let moved: Vec<f64> =
+                        plain.amplitude.iter().zip(&up.mark).map(|(value, mark)| value * (half * mark).exp()).collect();
+                    kept.extend(from_the_half(&moved, &up.mark, sign));
                 }
             }
             let rose = ratios.iter().filter(|&&ratio| ratio > 1.0).count();
+            let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
             lines.push(format!(
-                "{from} {epoch} | {} | {} | {rose} of {} | {} | {} | {} | {:.3}",
+                "{raise} {from} {epoch} | {} | {} | {rose} of {} | {} | {} | {} | {:.3} | {:.3}",
                 spread(leads),
                 spread(ratios.clone()),
                 ratios.len(),
                 spread(growths),
                 spread(exponents),
                 spread(strangers),
-                winners.iter().sum::<f64>() / winners.len().max(1) as f64
+                mean(&winners),
+                mean(&kept)
             ));
         }
     }
@@ -439,13 +456,21 @@ pub fn exponent_across(first: &[f64], last: &[f64]) -> f64 {
 /// at which the leads of the first reading, each grown so, add up to those of the second. Beside it the part of the lead
 /// that the three tables in `S_k` hold, the rest, which the units hold, and the exponent across the waves of the plain twin.
 pub fn settled_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["from, first to second reading | exponent of the lead, wave by wave | exponent across the plain waves | lead held by the tables at the second | by the units".into()];
-    let arm = |prefix: &str| all.keys().map(|key| key.1.clone()).find(|name| name.starts_with(prefix));
-    let (Some(raise), Some(lower)) = (arm("raise"), arm("lower")) else {
-        return lines;
-    };
-    let ends: Vec<(usize, usize)> = all.keys().filter(|key| key.1 == raise).map(|key| (key.0, key.2)).collect();
-    for pair in ends.windows(2).filter(|pair| pair[0].0 == pair[1].0) {
+    let mut lines = vec!["arm from, first to second reading | exponent of the lead, wave by wave | exponent across the plain waves | lead held by the tables at the second | by the units".into()];
+    let mut pairs = Vec::new();
+    for (raise, lower) in tilted(all) {
+        let ends: Vec<(usize, usize)> = all.keys().filter(|key| key.1 == raise).map(|key| (key.0, key.2)).collect();
+        let next = ends.windows(2).map(|pair| [pair[0], pair[1]]).filter(|pair| pair[0].0 == pair[1].0);
+        // Beside the neighbouring readings, those of the runs of 24 December, for files that were read more often.
+        let known = [[45, 70], [70, 100], [100, 150]].into_iter().flat_map(|epochs| {
+            let starts: std::collections::BTreeSet<usize> = ends.iter().map(|end| end.0).collect();
+            starts.into_iter().map(move |from| epochs.map(|epoch| (from, epoch)))
+        });
+        let known = known.filter(|pair| pair.iter().all(|end| ends.contains(end)));
+        let every: std::collections::BTreeSet<[(usize, usize); 2]> = next.chain(known).collect();
+        pairs.extend(every.into_iter().map(|pair| (raise.clone(), lower.clone(), pair)));
+    }
+    for (raise, lower, pair) in pairs {
         let (from, first, second) = (pair[0].0, pair[0].1, pair[1].1);
         let [mut own, mut across, mut tables, mut units] = [const { Vec::new() }; 4];
         let get = |name: &str, epoch: usize, seed: u32| all.get(&(from, name.into(), epoch))?.get(&seed);
@@ -477,7 +502,7 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
             units.push(mean(&later_up.amplitude, &later_down.amplitude) - of_tables);
         }
         lines.push(format!(
-            "{from}, {first} to {second} | {} | {} | {} | {}",
+            "{raise} {from}, {first} to {second} | {} | {} | {} | {}",
             spread(own),
             spread(across),
             spread(tables),
@@ -487,14 +512,68 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
     lines
 }
 
+/// Where the lead stands: for each pair of tilted arms and epoch the lead of the amplitude, those of the table's wave, of `Up` and of `Down`
+/// (the table's part of `u`, `v` and `w` taken off), the exponent that the flow would give it there (`race_lead::flow_exponent`), the shares of the table and of `Down`
+/// in the speed of the plain twin's waves, and how much of each of the plain twin's waves still lies along the wave at the parting.
+pub fn place_table(all: &Fields) -> Vec<String> {
+    let mut lines = vec!["arm from epoch | lead of the amplitude | of the table | of Up | of Down | exponent of the flow | table's share of the speed | Down's | of the plain wave along the first one: table | u and v | w".into()];
+    for (raise, lower) in tilted(all) {
+        for ((from, _, epoch), seeds) in all.iter().filter(|(key, _)| key.1 == raise) {
+            let mut columns = [const { Vec::new() }; 10];
+            for (seed, up) in seeds {
+                let get = |name: &str| all.get(&(*from, name.into(), *epoch))?.get(seed);
+                let (Some(down), Some(plain)) = (get(&lower), get("plain")) else { continue };
+                if [up, down, plain].iter().any(|field| field.more.len() < FREQUENCIES) {
+                    continue;
+                }
+                let alive = |field: &Field, place: usize| field.amplitude[place] > 0.0;
+                let chosen: Vec<usize> =
+                    (0..FREQUENCIES).filter(|&p| [up, down, plain].iter().all(|field| alive(field, p))).collect();
+                let mean = |of: &dyn Fn(usize) -> f64| {
+                    chosen.iter().map(|&place| of(place)).sum::<f64>() / chosen.len() as f64
+                };
+                let ahead = |of: &dyn Fn(&Field, usize) -> f64| {
+                    mean(&|place| up.mark[place] * (of(up, place) / of(down, place)).ln())
+                };
+                let table = ahead(&|field, place| field.table[place].sqrt());
+                let read = ahead(&|field, place| field.more[place][0].hypot(field.more[place][1])) - table;
+                let write = ahead(&|field, place| field.more[place][2]) - table;
+                let share =
+                    |which: usize| mean(&|place| plain.more[place][which] / plain.more[place][6..].iter().sum::<f64>());
+                let shares = [6, 7, 8].map(share);
+                let row = [
+                    ahead(&|field, place| field.amplitude[place]),
+                    table,
+                    read,
+                    write,
+                    race_lead::flow_exponent([table, read, write], shares),
+                    shares[0],
+                    shares[2],
+                ];
+                let along = [3, 4, 5].map(|which| mean(&|place| plain.more[place][which]));
+                columns.iter_mut().zip(row.into_iter().chain(along)).for_each(|(column, value)| column.push(value));
+            }
+            if !columns[0].is_empty() {
+                let texts: Vec<String> = columns.iter().map(|column| mean_error(column)).collect();
+                lines.push(format!("{raise} {from} {epoch} | {}", texts.join(" | ")));
+            }
+        }
+    }
+    lines
+}
+
 /// The spread of the head starts: for each `spread` arm and the plain twin the effective number at the start, the number that
 /// the race (`race_count::Race`, exponent 2/3, nothing fitted) run on from the network's own first clock has when the loss of
 /// the clock falls to 0.1, and the numbers of the networks: at the first reading with a loss of 0.1 or less, with and
-/// without the wave 48, and at each epoch.
+/// without the wave 48, and at each epoch. Then both counts, the effective number and the waves above 5%, less those of the
+/// plain twin at its own fall and at the same epoch.
 pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
     let mut lines = vec![];
-    let arms: std::collections::BTreeSet<(usize, String)> =
-        all.keys().filter(|key| key.1.starts_with("spread")).map(|key| (key.0, key.1.clone())).collect();
+    let arms: std::collections::BTreeSet<(usize, String)> = all
+        .keys()
+        .filter(|key| key.1.starts_with("spread") || key.1 == "level")
+        .map(|key| (key.0, key.1.clone()))
+        .collect();
     let starts: std::collections::BTreeSet<usize> = arms.iter().map(|arm| arm.0).collect();
     let arms = starts.into_iter().map(|from| (from, "plain".to_string())).chain(arms);
     let (mut every_race, mut every_fall) = (Vec::new(), Vec::new());
@@ -546,6 +625,117 @@ pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
     if every_race.len() > 2 {
         lines.push(format!("all arms together: rank correlation {:.2}", rank_correlation(&every_race, &every_fall)));
     }
+    lines.extend(count_table(all));
+    lines
+}
+
+/// The two counts of each `spread` or `level` arm less those of the plain twin, over all waves and without the wave 48.
+fn count_table(all: &Fields) -> Vec<String> {
+    let mut lines = vec!["arm at | N, all waves: arm, less the plain twin's | above 5%, all waves: arm, less the plain twin's | more, fewer | N of the waves 1 to 47 | above 5% of the waves 1 to 47".into()];
+    let fall = |from: usize, arm: &str, seed: u32| {
+        all.iter()
+            .filter(|(key, _)| key.0 == from && key.1 == arm)
+            .filter_map(|(_, seeds)| seeds.get(&seed))
+            .find(|field| race_count::clock_loss(&field.amplitude).0 <= 0.1)
+    };
+    for ((from, arm, epoch), seeds) in all {
+        if !(arm.starts_with("spread") || arm == "level") {
+            continue;
+        }
+        let last = all.keys().filter(|key| key.0 == *from && key.1 == *arm).map(|key| key.2).max() == Some(*epoch);
+        for at_the_fall in [false, true].into_iter().filter(|&at_the_fall| last || !at_the_fall) {
+            let mut columns = [const { Vec::new() }; 8];
+            for (seed, field) in seeds {
+                let pair = if at_the_fall {
+                    (fall(*from, arm, *seed), fall(*from, "plain", *seed))
+                } else {
+                    (Some(field), all.get(&(*from, "plain".into(), *epoch)).and_then(|seeds| seeds.get(seed)))
+                };
+                let (Some(field), Some(plain)) = pair else { continue };
+                for (place, waves) in [FREQUENCIES, FREQUENCIES - 1].into_iter().enumerate() {
+                    let number = |field: &Field| race_count::effective(&field.amplitude[..waves]);
+                    let above = |field: &Field| race_count::above(&field.amplitude[..waves], 0.05) as f64;
+                    columns[4 * place].push(number(field));
+                    columns[4 * place + 1].push(number(field) - number(plain));
+                    columns[4 * place + 2].push(above(field));
+                    columns[4 * place + 3].push(above(field) - above(plain));
+                }
+            }
+            if !columns[0].is_empty() {
+                let [n, n_less, above, above_less, m, m_less, over, over_less] = &columns;
+                let [more, fewer] = [1.0, -1.0].map(|sign| above_less.iter().filter(|&&x| sign * x > 0.0).count());
+                let two = |x: &[f64], y: &[f64]| format!("{}, {}", mean_error(x), mean_error(y));
+                lines.push(format!(
+                    "{arm} {} | {} | {} | {more}, {fewer} | {} | {}",
+                    if at_the_fall { "the fall".into() } else { epoch.to_string() },
+                    two(n, n_less),
+                    two(above, above_less),
+                    two(m, m_less),
+                    two(over, over_less)
+                ));
+            }
+        }
+    }
+    lines
+}
+
+/// `values` less its mean and less what the lines through each of `held` say of it (least squares, one after the other,
+/// each made free of those before).
+fn less(values: &[f64], held: &[Vec<f64>]) -> Vec<f64> {
+    let centred = |values: &[f64]| -> Vec<f64> {
+        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        values.iter().map(|value| value - mean).collect()
+    };
+    let product = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(x, y)| x * y).sum::<f64>();
+    let without = |values: Vec<f64>, line: &Vec<f64>| -> Vec<f64> {
+        let slope = product(&values, line) / product(line, line);
+        values.iter().zip(line).map(|(value, other)| value - slope * other).collect()
+    };
+    let mut lines: Vec<Vec<f64>> = Vec::new();
+    for other in held {
+        let free = lines.iter().fold(centred(other), without);
+        lines.push(free);
+    }
+    lines.iter().fold(centred(values), without)
+}
+
+/// What the plain twin still foretells of a network made level at the parting: over the waves 1 to 47 the correlation of the
+/// logarithms of the amplitudes with the plain twin's at the same epoch, then with the plain twin's amplitude and table power at the parting
+/// held fixed, then that with another network's amplitudes in place of the twin's; and the spread of `ln S` before and after the holding.
+pub fn speed_table(all: &Fields) -> Vec<String> {
+    let mut lines = vec!["arm epoch | correlation with the plain twin | first amplitude and table held | the same with another network | with the plain twin's first amplitude | spread of ln S | what is left of it".into()];
+    for ((from, arm, epoch), seeds) in all.iter().filter(|(key, _)| key.1 == "level" || key.1 == "spread=0") {
+        let plain = |epoch: usize| all.get(&(*from, "plain".to_string(), epoch));
+        let (Some(first), Some(now)) = (plain(*from), plain(*epoch)) else { continue };
+        if epoch == from {
+            continue;
+        }
+        let mut columns = [const { Vec::new() }; 6];
+        for (seed, field) in seeds {
+            let (Some(begun), Some(twin)) = (first.get(seed), now.get(seed)) else { continue };
+            let Some((_, other)) = now.range(seed + 1..).next().or_else(|| now.iter().next()) else { continue };
+            let fields = [field, begun, twin, other];
+            let chosen: Vec<usize> =
+                (0..FREQUENCIES - 1).filter(|&place| fields.iter().all(|field| field.amplitude[place] > 0.0)).collect();
+            let logs = |values: &[f64]| chosen.iter().map(|&place| values[place].ln()).collect::<Vec<f64>>();
+            let [own, start, twin, other] = fields.map(|field| logs(&field.amplitude));
+            let held = [start.clone(), logs(&begun.table)];
+            let size = |values: &[f64]| (values.iter().map(|x| x * x).sum::<f64>() / values.len() as f64).sqrt();
+            let row = [
+                correlation(&own, &twin),
+                correlation(&less(&own, &held), &less(&twin, &held)),
+                correlation(&less(&own, &held), &less(&other, &held)),
+                correlation(&own, &start),
+                size(&less(&own, &[])),
+                size(&less(&own, &held)),
+            ];
+            columns.iter_mut().zip(row).for_each(|(column, value)| column.push(value));
+        }
+        if !columns[0].is_empty() {
+            let texts: Vec<String> = columns.iter().map(|column| mean_error(column)).collect();
+            lines.push(format!("{arm} {epoch} | {}", texts.join(" | ")));
+        }
+    }
     lines
 }
 
@@ -596,13 +786,14 @@ pub fn twin_table(all: &Fields) -> Vec<String> {
 
 /// The late waves: for each arm and epoch the number of waves, those above 5% that were below it at the start and the
 /// other way round, and the rank correlations, over the waves below 5% at the start, of the last amplitude with the first,
-/// with the first push, and with `amplitude^(2/3) · push`.
+/// with the first push, and with `amplitude^(2/3) · push`. A raw correlation with the push says little, since the amplitudes differ far
+/// more: the last column is the correlation of the growth of `ln S` with `ln push`, the first `ln S` held fixed.
 pub fn late_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["from arm epoch | effective number | above 5% | newcomers | gone | sum of amplitudes | rank correlation with the first amplitude | with the first push | with amplitude^(2/3) push | newcomers' rank by the last, of the losers".into()];
+    let mut lines = vec!["from arm epoch | effective number | above 5% | newcomers | gone | sum of amplitudes | rank correlation with the first amplitude | with the first push | with amplitude^(2/3) push | newcomers' rank by the last, of the losers | growth with the first push, first amplitude held".into()];
     for ((from, arm, epoch), seeds) in all {
         let Some(first) = all.get(&(*from, arm.clone(), *from)) else { continue };
         let [mut numbers, mut above, mut fresh, mut gone, mut sums] = [const { Vec::new() }; 5];
-        let [mut by_amplitude, mut by_push, mut by_both, mut places] = [const { Vec::new() }; 4];
+        let [mut by_amplitude, mut by_push, mut by_both, mut places, mut at_equal] = [const { Vec::new() }; 5];
         for (seed, field) in seeds {
             let Some(start) = first.get(seed) else { continue };
             let (before, now) = (start.shares(), field.shares());
@@ -621,6 +812,16 @@ pub fn late_table(all: &Fields) -> Vec<String> {
                 by_amplitude.push(rank_correlation(&last, &of(&|place| start.amplitude[place])));
                 by_push.push(rank_correlation(&last, &of(&|place| start.push[place])));
                 by_both.push(rank_correlation(&last, &of(&speed)));
+                let alive: Vec<usize> = losers
+                    .iter()
+                    .copied()
+                    .filter(|&place| start.amplitude[place] > 0.0 && field.amplitude[place] > 0.0)
+                    .collect();
+                let logs = |of: &dyn Fn(usize) -> f64| alive.iter().map(|&place| of(place).ln()).collect::<Vec<f64>>();
+                let held = [logs(&|place| start.amplitude[place])];
+                let growth = logs(&|place| field.amplitude[place] / start.amplitude[place]);
+                let value = correlation(&less(&growth, &held), &less(&logs(&|place| start.push[place]), &held));
+                at_equal.extend(value.is_finite().then_some(value));
                 places.extend(
                     newcomers
                         .iter()
@@ -629,7 +830,7 @@ pub fn late_table(all: &Fields) -> Vec<String> {
             }
         }
         lines.push(format!(
-            "{from} {arm} {epoch} | {} | {} | {} | {} | {} | {} | {} | {} | {}",
+            "{from} {arm} {epoch} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}, above 0 in {}",
             spread(numbers),
             spread(above),
             spread(fresh),
@@ -638,7 +839,9 @@ pub fn late_table(all: &Fields) -> Vec<String> {
             spread(by_amplitude),
             spread(by_push),
             spread(by_both),
-            spread(places)
+            spread(places),
+            mean_error(&at_equal),
+            at_equal.iter().filter(|&&value| value > 0.0).count()
         ));
     }
     lines
@@ -646,9 +849,10 @@ pub fn late_table(all: &Fields) -> Vec<String> {
 
 /// The chosen wrong answers: over the waves below 5% at the start, the rank correlation of the difference of the
 /// amplitudes between the two offset arms with the difference of their marks, and the same with the marks of other
-/// seeds' offsets; then the mean mark of the newcomers of an arm by its own offset and by the other arm's.
+/// seeds' offsets; then the mean mark of the newcomers of an arm by its own offset and by the other arm's, how many of them came in both
+/// arms, whatever the offset, and the marks of those that came in one arm alone.
 pub fn offset_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["from epoch | rank correlation, losers | networks above 0 | with other networks' offsets | all waves | newcomers' mean mark, own offset | by the other arm's | newcomers".into()];
+    let mut lines = vec!["from epoch | rank correlation, losers | networks above 0 | with other networks' offsets | all waves | newcomers' mean mark, own offset | by the other arm's | newcomers | of them in both arms | marks of the others, own offset and the other arm's".into()];
     let names: Vec<String> = {
         let names: std::collections::BTreeSet<String> =
             all.keys().map(|key| key.1.clone()).filter(|name| name.starts_with("offset")).collect();
@@ -664,7 +868,8 @@ pub fn offset_table(all: &Fields) -> Vec<String> {
         if arm != one || epoch == from {
             continue;
         }
-        let [mut own, mut strange, mut every, mut marks, mut crossed] = [const { Vec::new() }; 5];
+        let [mut own, mut strange, mut every, mut marks, mut crossed, mut alone, mut alone_crossed] =
+            [const { Vec::new() }; 7];
         for (seed, field) in seeds {
             let (Some(twin), Some(start)) = (other.get(seed), first.get(seed)) else { continue };
             let before = start.shares();
@@ -685,24 +890,31 @@ pub fn offset_table(all: &Fields) -> Vec<String> {
                 }
             }
             for (arm, by_other) in [(field, twin), (twin, field)] {
-                let now = arm.shares();
+                let (now, there) = (arm.shares(), by_other.shares());
                 for place in losers.iter().copied().filter(|&place| now[place] >= 0.05) {
                     marks.push(arm.mark[place]);
                     crossed.push(by_other.mark[place]);
+                    if there[place] < 0.05 {
+                        alone.push(arm.mark[place]);
+                        alone_crossed.push(by_other.mark[place]);
+                    }
                 }
             }
         }
         let positive = own.iter().filter(|&&value| value > 0.0).count();
         let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
         lines.push(format!(
-            "{from} {epoch} | {} | {positive} of {} | {} | {} | {:.2} | {:.2} | {}",
+            "{from} {epoch} | {} | {positive} of {} | {} | {} | {:.2} | {:.2} | {} | {} | {:.2} and {:.2}",
             spread(own.clone()),
             own.len(),
             spread(strange),
             spread(every),
             mean(&marks),
             mean(&crossed),
-            marks.len()
+            marks.len(),
+            marks.len() - alone.len(),
+            mean(&alone),
+            mean(&alone_crossed)
         ));
     }
     lines
@@ -784,6 +996,49 @@ mod tests {
         let lines = settled_table(&fields(&[text])?);
         assert!(lines[1].contains("10 to 20 | 0.60 (0.60 to 0.60) [1]"), "{}", lines[1]);
         Ok(())
+    }
+
+    /// Leads put into the three factors by hand are found where they stand, and the winners that a kept lead alone would bring are counted.
+    #[test]
+    fn a_lead_is_found_where_it_stands() -> Result<()> {
+        let (marks, mut text) = (halves(3), String::new());
+        for (arm, sign) in [("plain", 0.0), ("raise-down=1.1", 1.0), ("lower-down=1.1", -1.0)] {
+            for (place, mark) in marks.iter().enumerate() {
+                let [table, up, down] = [0.1, 0.02, 0.05].map(|lead: f64| (sign * mark * lead / 2.0).exp());
+                let amplitude = table.powi(3) * up * up * down;
+                let read = table * up;
+                text += &format!(
+                    "3,10,{arm},10,{},{mark},{amplitude},{},1,{read},{read},{},1,1,1,3,2,1\n",
+                    place + 1,
+                    table * table,
+                    table * down
+                );
+            }
+        }
+        let all = fields(&[text])?;
+        let lines = place_table(&all);
+        assert!(
+            lines[1].contains("| 0.39 ± 0.00 [1] | 0.10 ± 0.00 [1] | 0.02 ± 0.00 [1] | 0.05 ± 0.00 [1] | 0.67"),
+            "{}",
+            lines[1]
+        );
+        // Forty-eight waves of the same size have none above 5%, three of them do.
+        assert_eq!(from_the_half(&[1.0; FREQUENCIES], &marks, 1.0), None);
+        assert_eq!(from_the_half(&[1.0, 1.0, 1.0], &[1.0, -1.0, 1.0], 1.0), Some(2.0 / 3.0));
+        Ok(())
+    }
+
+    /// What is left of a sum of two lines and a third part is that part, made free of the lines.
+    #[test]
+    fn what_is_held_is_taken_out() {
+        let line: Vec<f64> = (0..20).map(f64::from).collect();
+        let square: Vec<f64> = line.iter().map(|x| x * x).collect();
+        let part: Vec<f64> = line.iter().map(|x| (x * 1.7).sin()).collect();
+        let held = [line.clone(), square.clone()];
+        let sum: Vec<f64> = (0..20).map(|place| 3.0 * line[place] - 0.2 * square[place] + part[place]).collect();
+        let (left, free) = (less(&sum, &held), less(&part, &held));
+        assert!(left.iter().zip(&free).all(|(x, y)| (x - y).abs() < 1e-9));
+        assert!(held.iter().all(|line| correlation(&left, line).abs() < 1e-9));
     }
 
     /// The gains bring the logarithms together or apart, three tables in each amplitude.

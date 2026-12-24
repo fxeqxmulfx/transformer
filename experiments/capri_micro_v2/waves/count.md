@@ -362,7 +362,7 @@ Refuted: a smaller `epsilon` does not feed the late stage. A larger one slows it
 A pattern seen afterwards and tested by nothing: over the plain, softer, sharper and `epsilon` twins the number goes with the total amplitude `Σ S`, whatever the arm (5.3 to 5.5 waves at 12 to 19;
 5.9 at 20; 6.8 at 29; 7.0 to 7.5 at 32 to 35; 7.8 to 8.0 at 37; 7.2 at 38; 10 at 45; 12 at 47). The linear loss breaks it (2 to 3 at 87).
 
-## Correction after the review: predictions (24 December, 23:15, before these arms were run)
+## Correction after the review: predictions (24 December, 23:05, before these arms were run)
 
 A reviewer recomputed the tables and ran 14 networks of his own (`runs/race/review-count`). His numbers are reproduced here; what they change is in "Withdrawn or
 corrected". Two tests he named as missing are made now. Seen before writing this: his tables, and the slopes of two waves of one network (1101).
@@ -385,6 +385,9 @@ amplitude, `s_T, s_U, s_D` for the shares of table, `Up` and `Down` in its speed
 nothing but head starts that the table hides in the units, `level` should no longer resemble its plain twin: rank correlation of the strengths, over the waves 1 to 47, at most 0.15 at epoch 100 (`spread=0`: 0.63). I expect a speed of the
 wave's own: 0.45 at epoch 100 and 0.40 at 300; with the plain twin's amplitudes at 45 held fixed 0.6 at epoch 100. N at the fall 8 to 9, 14 without the wave 48; the wave 48 largest at epoch 125 in at least 14 of 16;
 waves above 5% at epoch 300: 5.9, as in every other arm.
+
+Added at 23:18. The first run of `level` is void and was thrown away: the write is normalized, so gains common to all waves change no amplitude, and the search for the old level blew `w` up from 2.3 to 598 (AdamW's steps then no longer move `Down`).
+Its numbers were seen (4.3 waves at epoch 300, no likeness to the plain twin). The gains now have the geometric mean 1, a test holds the size of `w`, and the predictions above stand unchanged for the second run.
 
 ## Commands
 

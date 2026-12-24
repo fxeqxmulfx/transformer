@@ -135,11 +135,9 @@ pub fn scale_down(params: &[f32], shape: Shape, gains: &[f64]) -> Vec<f32> {
 }
 
 /// The weights with every wave of the table at the same power, and `Down` changed so that all waves that had a positive
-/// amplitude stand level in the answers too, at the geometric mean of the amplitudes that `params` has.
+/// amplitude stand level in the answers too. The write is normalized, so that gains common to all waves would change no
+/// amplitude and only blow `Down` up: the gains have the geometric mean 1.
 pub fn level(params: &[f32], shape: Shape) -> Vec<f32> {
-    let begun = race_count::read(params, shape);
-    let logs: Vec<f64> = begun.clock.iter().filter(|&&scale| scale > 0.0).map(|scale| scale.ln()).collect();
-    let target = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
     let mut changed = params.to_vec();
     // The rows are normalized after the change, so that the power is not level at the first go.
     for _ in 0..4 {
@@ -150,9 +148,10 @@ pub fn level(params: &[f32], shape: Shape) -> Vec<f32> {
     }
     for _ in 0..5 {
         let clock = race_count::read(&changed, shape).clock;
-        let gains: Vec<f64> =
-            clock.iter().map(|&scale| if scale > 0.0 { (target / scale).clamp(0.2, 5.0) } else { 1.0 }).collect();
-        changed = scale_down(&changed, shape, &gains);
+        let logs: Vec<f64> = clock.iter().filter(|&&scale| scale > 0.0).map(|scale| scale.ln()).collect();
+        let mean = logs.iter().sum::<f64>() / logs.len() as f64;
+        let gain = |&scale: &f64| if scale > 0.0 { (mean - scale.ln()).exp().clamp(0.2, 5.0) } else { 1.0 };
+        changed = scale_down(&changed, shape, &clock.iter().map(gain).collect::<Vec<f64>>());
     }
     changed
 }
@@ -287,7 +286,11 @@ mod tests {
             }
         }
         let before = race_count::read(&params, shape);
-        let after = race_count::read(&level(&params, shape), shape);
+        let changed = level(&params, shape);
+        let after = race_count::read(&changed, shape);
+        // `Down` is neither blown up nor shrunk, or AdamW's steps would weigh less or more in it than before.
+        let write = |params: &[f32]| factors(params, params, shape).iter().map(|of| of[2] * of[2]).sum::<f64>().sqrt();
+        assert!((write(&changed) / write(&params)).ln().abs() < 0.3, "{} {}", write(&params), write(&changed));
         let ratio = |scales: &[f64]| {
             scales.iter().copied().fold(0.0, f64::max) / scales.iter().copied().fold(f64::INFINITY, f64::min)
         };
@@ -313,7 +316,10 @@ mod tests {
                     kernel(&changed, &second, shape)[wave][0]
                 };
                 let slope = (moved(1e-2) - moved(-1e-2)) / f64::from((params[place] + 1e-2) - (params[place] - 1e-2));
-                assert!((slope * slope - foretold).abs() < 2e-3 * foretold + 1e-12, "{place} {wave}: {slope} {foretold}");
+                assert!(
+                    (slope * slope - foretold).abs() < 2e-3 * foretold + 1e-12,
+                    "{place} {wave}: {slope} {foretold}"
+                );
             }
         }
     }
