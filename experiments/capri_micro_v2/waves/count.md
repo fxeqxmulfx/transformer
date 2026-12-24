@@ -260,7 +260,7 @@ with the push at 150: 0.4; with `amplitude^(2/3) · push`: 0.6.
 correlation over the losers of the difference of the amplitudes with the difference of `1 − cos(2πkD/96)`: 0.3 at epoch 300, above 0 in 20 of 24;
 with the offsets of other networks 0. Newcomers have a mean `1 − cos(2πkD/96)` of 1.3 or more at their own `D`, 1.0 at the twin's.
 
-**D. Added at 22:03: is it the spread of the head starts that thins the field?** Written after A was read (its two runs, 24 networks each) and
+**D. Added at 21:59: is it the spread of the head starts that thins the field?** Written after A was read (its two runs, 24 networks each) and
 before any network of D was trained; B and C still unread. `spread=F` at epoch 45 multiplies, through the number table alone, the spread of the 48 `ln S_k` by
 `F`: 0 makes the waves level, 0.5 halves every head start, 2 doubles it. 16 networks (1101 to 1116). The race (exponent 2/3, nothing fitted) run on from
 each network's own clock just after the change gives the first column; it does not know that waves also differ in their own speeds, nor
@@ -270,7 +270,7 @@ that a change put into the table alone partly wears off there, which A has shown
 |---|---|---|---|
 | `spread=0` | 47.8 | 43 (41 to 44) | 15, at least twice the plain twin in 14 of 16 |
 | `spread=0.5` | 45.0 | 9.6 (5.3 to 14.5) | 8 |
-| plain | 39 | 4.9 | 5.5 |
+| plain | 39.9 | 5.2 (2.7 to 7.7) | 5.5 |
 | `spread=2` | 24.4 | 3.1 (2.2 to 5.0) | 3.5, fewer than the plain twin in 13 of 16 |
 
 Rank correlation of the race's number with the network's over all arms: 0.8. If head starts did not matter, the four arms would end alike.
@@ -278,3 +278,14 @@ Rank correlation of the race's number with the network's over all arms: 0.8. If 
 **A again.** The exponent of A was fixed as `ln(mean lead ratio) / mean growth`. After reading A I read it wave by wave instead (`settled_table`), which gave 0.36
 for 45 to 70, 0.54 for 70 to 100 and 0.62 for 100 to 150. That reading was chosen after the numbers were seen, so it is repeated on 16 networks not
 read before (1125 to 1140), tilted at 45. Expected medians: below 0.45 for 45 to 70, 0.45 to 0.65 for 70 to 100, 0.5 to 0.75 for 100 to 150.
+
+**E. Added at 22:07: what sets the pace of the late waves?** Written after B was read on 12 of its 16 networks (1101 to 1112); C and D unread. In B the softer loss brought
+many late waves and the sharper one next to none. Under every `T` the loss wants more waves (each raises the least gap, first table), but
+AdamW stops listening once the gradient is below its `epsilon` of 1e-8: the step is then the gradient over `epsilon`. The loss of the clock is
+1.5e-6 at epoch 300, 1e-8 at 500 and 4e-10 at 1000, so I expect the late stage to be starved by `epsilon`, and the "about eight" of long runs
+to be where that happens. `epsilon=E` from epoch 150 on, the loss as ever (T = 1), networks 1101 to 1112; the plain twin has N = 6.7 at epoch 300 and 7.5 at 500.
+
+| epsilon | N at epoch 300 | N at 500 | |
+|---|---|---|---|
+| 1e-12 | 7.2 | 9, more than the plain twin in 10 of 12 | Σ S above the twin's 35 |
+| 1e-6 | 6.0 | 6.3, fewer than the plain twin in 10 of 12 | Σ S below it |

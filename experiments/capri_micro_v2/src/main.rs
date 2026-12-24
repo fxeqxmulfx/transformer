@@ -985,7 +985,7 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
             };
             let epochs: Vec<usize> = list(epochs)?.into_iter().map(|epoch| epoch as usize).collect();
             let mut out = std::fs::File::create(out)?;
-            write!(out, "{}\n", race_continue::HEADER)?;
+            writeln!(out, "{}", race_continue::HEADER)?;
             let cuda = Cuda::new()?;
             let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
             // The card trains the next arm while three threads read the waves of the last ones.

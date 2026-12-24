@@ -8,6 +8,7 @@
 //! - `spread=F` multiplies the spread of the logarithms of the 48 amplitudes of the clock by about `F`, through the number
 //!   table alone: `0` makes the waves nearly level, `2` doubles every head start;
 //! - `sharpness=T` trains on the cross-entropy of `T` times the logits from here on;
+//! - `epsilon=E` gives AdamW another `epsilon` from here on: a gradient well below it moves the weights in proportion to itself;
 //! - `offset=N:B` adds `B` in the loss to the logits of the candidates `q` with `log a − log b − log q = ±D`, `D` the
 //!   `N`-th draw of the seed: the network is as it was, but these wrong answers now cost more.
 
@@ -32,6 +33,7 @@ pub enum Arm {
     Tilt { factor: f64, raised: bool },
     Spread(f64),
     Sharpness(f64),
+    Epsilon(f64),
     Offset { draw: usize, bonus: f64 },
 }
 
@@ -47,6 +49,7 @@ impl std::str::FromStr for Arm {
             "raise" | "lower" => Ok(Self::Tilt { factor: value.parse()?, raised: name == "raise" }),
             "spread" => Ok(Self::Spread(value.parse()?)),
             "sharpness" => Ok(Self::Sharpness(value.parse()?)),
+            "epsilon" => Ok(Self::Epsilon(value.parse()?)),
             "offset" => {
                 let (draw, bonus) = value.split_once(':').ok_or("offset=DRAW:BONUS")?;
                 Ok(Self::Offset { draw: draw.parse()?, bonus: bonus.parse()? })
@@ -180,6 +183,7 @@ pub fn run(
         Arm::Offset { draw, bonus } => (1.0, Some((offset(seed, draw), bonus))),
         _ => (1.0, None),
     };
+    let adamw = if let Arm::Epsilon(epsilon) = arm { AdamW { epsilon, ..adamw } } else { adamw };
     for epoch in from..=epochs.iter().copied().max().unwrap_or(from) {
         if epoch > from {
             for _ in 0..updates {
@@ -636,6 +640,7 @@ mod tests {
     #[test]
     fn arms_parse() -> Result<()> {
         assert_eq!("raise=1.1".parse::<Arm>()?, Arm::Tilt { factor: 1.1, raised: true });
+        assert_eq!("epsilon=1e-12".parse::<Arm>()?, Arm::Epsilon(1e-12));
         assert_eq!("offset=1:6".parse::<Arm>()?, Arm::Offset { draw: 1, bonus: 6.0 });
         assert!("tilt=2".parse::<Arm>().is_err());
         assert_eq!(halves(7).iter().sum::<f64>(), 0.0);
