@@ -182,9 +182,8 @@ impl Waves {
             .collect()
     }
 
-    /// The gradient of `Σ_k pull_k S_k` in the weights.
-    pub fn gradient(&self, weights: &Weights, pull: &[f64], clock: &Clock) -> Weights {
-        let width = weights.width;
+    /// The slopes of `Σ_k pull_k S_k` in `û`, `v̂` and `ŵ`.
+    fn slopes(&self, pull: &[f64]) -> [[Vec<f64>; 2]; 3] {
         let count = self.amplitudes[0][0].len();
         let mut slopes = [0, 1, 2].map(|_| [vec![0.0; count], vec![0.0; count]]);
         for place in 0..count {
@@ -203,6 +202,44 @@ impl Waves {
                 slope[1][place] = factor * imaginary;
             }
         }
+        slopes
+    }
+
+    /// `|∇S_k|²` for every `k`, but for the part of the table's gradient along its own rows, which the norm
+    /// takes away.
+    fn squares(&self, weights: &Weights) -> Vec<f64> {
+        let width = weights.width;
+        let slopes = self.slopes(&[1.0; WAVES]);
+        let units = [&weights.up, &self.turned, &weights.down];
+        let scale = self.scales[1..].iter().map(|scale| scale * scale).sum::<f64>() / ORDER as f64;
+        (0..WAVES)
+            .map(|place| {
+                let waves = [0, 1].map(|part| &self.waves[part][place * width..][..width]);
+                let turned = waves.map(|wave| -> Vec<f64> { wave.chunks(2).flat_map(|pair| [-pair[1], pair[0]]).collect() });
+                let mut back = [vec![0.0; width], vec![0.0; width]];
+                let mut square = 0.0;
+                for unit in 0..weights.up.len() / width {
+                    let at = unit * WAVES + place;
+                    let (mut reading, mut writing) = (vec![0.0; width], vec![0.0; width]);
+                    for part in 0..2 {
+                        add(&mut reading, slopes[0][part][at], waves[part]);
+                        add(&mut reading, slopes[1][part][at], &turned[part]);
+                        add(&mut writing, slopes[2][part][at], waves[part]);
+                        for role in 0..3 {
+                            add(&mut back[part], slopes[role][part][at], &units[role][unit * width..][..width]);
+                        }
+                    }
+                    square += product(&reading, &reading) + product(&writing, &writing);
+                }
+                square + weight(place) * (product(&back[0], &back[0]) + product(&back[1], &back[1])) / scale
+            })
+            .collect()
+    }
+
+    /// The gradient of `Σ_k pull_k S_k` in the weights.
+    pub fn gradient(&self, weights: &Weights, pull: &[f64], clock: &Clock) -> Weights {
+        let width = weights.width;
+        let slopes = self.slopes(pull);
         let units = [&weights.up, &self.turned, &weights.down];
         let mut unit_gradients = [0, 1, 2].map(|_| vec![0.0; weights.up.len()]);
         let mut wave_gradients = [vec![0.0; WAVES * width], vec![0.0; WAVES * width]];
@@ -436,24 +473,27 @@ pub struct Order {
     /// The mean of `q_k`, and the part of the diagonal pull that the even part of `f` gives.
     pub clock: f64,
     pub survival: f64,
-    /// The mean of `1 / √v̂` over the table, `Up` and `Down`.
+    /// The median of `1 / √v̂` over the rows of the units, `Up` and `Down`. (Not the mean: the row of 0 has
+    /// next to no gradient, and its inverse roots would be all of it.)
     pub roots: [f64; 3],
     /// The root mean square of the raw rows of the units, and the share of their constant.
     pub size: f64,
     pub constant: f64,
     /// `g / s`, the mean over the training half.
     pub gain: f64,
+    /// `Λ`: what all paths but the even part of `f` take from the drives, over the drives.
+    pub cost: f64,
 }
 
 impl Order {
-    fn values(&self) -> [f64; 9] {
+    fn values(&self) -> [f64; 10] {
         let [table, up, down] = self.roots;
-        [self.epoch, self.clock, self.survival, table, up, down, self.size, self.constant, self.gain]
+        [self.epoch, self.clock, self.survival, table, up, down, self.size, self.constant, self.gain, self.cost]
     }
 
-    fn of(values: [f64; 9]) -> Self {
-        let [epoch, clock, survival, table, up, down, size, constant, gain] = values;
-        Self { epoch, clock, survival, roots: [table, up, down], size, constant, gain }
+    fn of(values: [f64; 10]) -> Self {
+        let [epoch, clock, survival, table, up, down, size, constant, gain, cost] = values;
+        Self { epoch, clock, survival, roots: [table, up, down], size, constant, gain, cost }
     }
 
     /// Between two epochs of a list in the order of time; logarithms of all but the epoch.
@@ -462,15 +502,15 @@ impl Order {
         let (before, after) = (&list[next - 1], &list[next]);
         let part = ((epoch - before.epoch) / (after.epoch - before.epoch)).clamp(0.0, 1.0);
         let (before, after) = (before.values(), after.values());
-        let mut out = [epoch; 9];
-        for place in 1..9 {
+        let mut out = [epoch; 10];
+        for place in 1..10 {
             out[place] = (before[place].max(1e-12).ln() * (1.0 - part) + after[place].max(1e-12).ln() * part).exp();
         }
         Self::of(out)
     }
 }
 
-pub const ORDER_HEADER: &str = "seed,epoch,clock,survival,root_table,root_up,root_down,size,constant,gain,gaussian";
+pub const ORDER_HEADER: &str = "seed,epoch,clock,survival,root_table,root_up,root_down,size,constant,gain,cost,gaussian";
 
 /// One line of `Order` for a checkpoint; the last column is `2 E f''(h)` for a Gaussian `h` of the
 /// variance of the units' sums. The second value is the correlation, over the frequencies, of the measured
@@ -497,15 +537,19 @@ fn order_row(run: &str, epoch: usize, state: &State, shape: Shape) -> (String, [
     let variance: f64 = waves.amplitudes[..2].iter().flatten().flatten().map(|value| value * value / 2.0).sum::<f64>()
         / (weights.up.len() / shape.width) as f64;
     let gaussian = gaussian_survival(shape, variance);
+    let mut others = truth.gradient();
+    others.accumulate(-1.0, &truth.paths[3]);
+    let cost = -others.dot(&waves.gradient(&weights, &[1.0; WAVES], &clock)) / waves.drives.iter().sum::<f64>();
     let average = mean(&truth.clock[..WAVES - 1]);
     let order = Order {
         epoch: epoch as f64,
         clock: average,
         survival: truth.paths[3].dot(&diagonal) / diagonal.dot(&diagonal),
-        roots: inverse.parts().map(mean),
+        roots: [&inverse.table[shape.width..], &inverse.up, &inverse.down].map(median),
         size: (scales[1..].iter().map(|scale| scale * scale).sum::<f64>() / ORDER as f64).sqrt(),
         constant: 1.0 - shares,
         gain: truth.gain,
+        cost,
     };
     let foretold = shared_pull(&waves.drives, order.gain * order.survival.max(0.0), &clock);
     let values: Vec<String> = order.values()[1..].iter().map(|value| format!("{value:.6e}")).collect();
@@ -531,6 +575,12 @@ fn gaussian_survival(shape: Shape, variance: f64) -> f64 {
         sum += density * shape.activate(deviation * value) * (value * value - 1.0);
     }
     2.0 * sum / mass / variance
+}
+
+fn median(values: &[f64]) -> f64 {
+    let mut values = values.to_vec();
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
 }
 
 fn correlation(left: &[f64], right: &[f64]) -> f64 {
@@ -578,6 +628,8 @@ pub struct Without {
     pub budget: bool,
     /// The softmax: every frequency is pulled alike.
     pub softmax: bool,
+    /// The cost `Λ`.
+    pub cost: bool,
 }
 
 /// AdamW's rate, its updates in an epoch, and the updates that one step of a closed run stands for.
@@ -586,8 +638,8 @@ const UPDATES: f64 = 10.0;
 const STRIDE: f64 = 5.0;
 
 /// The closed equations from the weights of a checkpoint at `epoch`: the weights move along
-/// `Σ_k q_k ∇S_k` alone, at AdamW's rate over its mean root, and the rows keep their budget. No cell, half or batch
-/// enters. The drives at each of the epochs `marks`.
+/// `Σ_k (q_k − Λ S_k / |∇S_k|²) ∇S_k`, at AdamW's rate over the root of the pull's square and the noise's, and the
+/// rows keep their budget. No cell, half or batch enters. The drives at each of the epochs `marks`.
 pub fn closed_run(weights: &Weights, epoch: f64, marks: &[f64], orders: &[Order], without: Without) -> Vec<Vec<f64>> {
     let clock = Clock::new();
     let width = weights.width;
@@ -604,9 +656,18 @@ pub fn closed_run(weights: &Weights, epoch: f64, marks: &[f64], orders: &[Order]
             };
             let mut pull: Vec<f64> = shares.iter().map(|share| share * order.clock * order.survival).collect();
             pull[WAVES - 1] *= 4.0;
+            if !without.cost {
+                let squares = waves.squares(&weights);
+                for ((pull, drive), square) in pull.iter_mut().zip(&waves.drives).zip(squares) {
+                    *pull -= order.cost * drive / square;
+                }
+            }
             let gradient = waves.gradient(&weights, &pull, &clock);
             for ((part, slope), root) in weights.parts_mut().into_iter().zip(gradient.parts()).zip(order.roots) {
-                add(part, RATE * STRIDE * root, slope);
+                // AdamW's root holds the pull itself beside the noise: no weight moves by more than the rate.
+                part.iter_mut().zip(slope).for_each(|(value, slope)| {
+                    *value += RATE * STRIDE * slope / (slope * slope + 1.0 / (root * root)).sqrt();
+                });
             }
             now += STRIDE / UPDATES;
             if !without.budget {
@@ -642,12 +703,12 @@ fn keep_the_budget(table: &mut [f64], width: usize, order: &Order) {
 
 /// The means of the lines of `equations order` over the networks, by epoch.
 fn read_orders(file: &str) -> crate::Result<Vec<Order>> {
-    let mut sums: Vec<(usize, f64, [f64; 9])> = Vec::new();
+    let mut sums: Vec<(usize, f64, [f64; 10])> = Vec::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let values: Vec<f64> = line.split(',').map(str::parse).collect::<Result<_, _>>()?;
         let epoch = values[1] as usize;
         let place = sums.iter().position(|sum| sum.0 == epoch).unwrap_or_else(|| {
-            sums.push((epoch, 0.0, [0.0; 9]));
+            sums.push((epoch, 0.0, [0.0; 10]));
             sums.len() - 1
         });
         sums[place].1 += 1.0;
@@ -793,7 +854,7 @@ fn each<T: Send>(files: &[String], work: impl Fn(&str, usize, &State) -> T + Syn
 /// `equations pull WIDTH 1 HIDDEN OUT.csv FILE.bin...`: `pull_rows` of every checkpoint.
 pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
     let [what, width, depth, hidden, out, files @ ..] = args else {
-        return Err("usage: equations pull|order|run[:ORDERS.csv[:budget|:softmax]] WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
+        return Err("usage: equations pull|order|run[:ORDERS.csv[:budget|:softmax|:cost]] WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
     };
     let shape = Shape::parse(width, depth, hidden, variant)?;
     if shape.depth != 1 || variant.input_norm {
@@ -836,7 +897,7 @@ pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
             let mut words = what.split(':').skip(1);
             let orders = read_orders(words.next().ok_or("run:ORDERS.csv")?)?;
             let left = words.next().unwrap_or("");
-            let without = Without { budget: left == "budget", softmax: left == "softmax" };
+            let without = Without { budget: left == "budget", softmax: left == "softmax", cost: left == "cost" };
             lines.push("seed,start,epoch,frequency,drive".to_string());
             let marks = [45.0, 70.0, 100.0, 150.0, 200.0, 300.0];
             for rows in each(files, |run, epoch, state| {
@@ -890,6 +951,13 @@ mod tests {
         let force: Vec<f64> = (0..WAVES).map(|place| 1.0 + (place % 5) as f64).collect();
         let cells = &Split::new(3).train[..40];
         let of_drives = Waves::of(&weights, &clock).gradient(&weights, &force, &clock);
+        // `squares` leaves out a part of the table's: near, and never below.
+        let waves = Waves::of(&weights, &clock);
+        let mut alone = vec![0.0; WAVES];
+        alone[6] = 1.0;
+        let slope = waves.gradient(&weights, &alone, &clock);
+        let square = waves.squares(&weights)[6] / slope.dot(&slope);
+        assert!((0.99..1.3).contains(&square), "{square}");
         let of_loss = pull(&weights, shape, cells, &clock).gradient();
         for part in 0..3 {
             for place in [0, 5, 14, 31, 100, 191] {
@@ -905,6 +973,47 @@ mod tests {
                 assert!((slopes.1 - of_loss.parts()[part][place]).abs() < 1e-4 * (1.0 + slopes.1.abs()), "{part} {place}");
             }
         }
+    }
+
+    /// Without drives every frequency is pulled alike, and a frequency that already answers is pulled less
+    /// than the others; `2 E f''` is 1 for small sums, those of the parabola.
+    #[test]
+    fn the_softmax_shares_the_pull() {
+        let clock = Clock::new();
+        assert!(shared_pull(&[0.0; WAVES], 1.0, &clock).iter().all(|share| (share - 1.0).abs() < 0.03));
+        let mut drives = [0.0; WAVES];
+        drives[6] = 4.0;
+        let shares = shared_pull(&drives, 1.0, &clock);
+        assert!(shares.iter().enumerate().all(|(place, &share)| place == 6 || share > shares[6]));
+        let (_, shape) = small();
+        assert!((gaussian_survival(shape, 1e-4) - 1.0).abs() < 1e-3);
+        assert!(gaussian_survival(shape, 2.0) < 0.7);
+    }
+
+    /// A closed run raises the summed drive, and its rows keep the size and the constant they are given.
+    #[test]
+    fn the_closed_run_keeps_the_budget() {
+        let (params, shape) = small();
+        let weights = Weights::of(&params, shape);
+        let order = |epoch: f64| Order {
+            epoch,
+            clock: 1.0,
+            survival: 0.5,
+            roots: [30.0; 3],
+            size: 0.1,
+            constant: 0.4,
+            gain: 1.0,
+            cost: 0.0,
+        };
+        let orders = [order(0.0), order(20.0)];
+        let drives = closed_run(&weights, 0.0, &[0.0, 10.0, 20.0], &orders, Without::default());
+        let sums: Vec<f64> = drives.iter().map(|drives| drives.iter().sum()).collect();
+        assert!(sums[0] < sums[1] && sums[1] < sums[2], "{sums:?}");
+        let mut table = weights.table.clone();
+        (0..20).for_each(|_| keep_the_budget(&mut table, shape.width, &orders[0]));
+        let after = Weights { table, ..weights };
+        let shares: f64 = Waves::of(&after, &Clock::new()).shares(shape.width).iter().sum();
+        assert!((1.0 - shares - 0.4).abs() < 0.02, "{shares}");
     }
 
     /// The loss is that of the reference network.
