@@ -100,7 +100,7 @@ lemma sum_edgeChange_le_of_isPath {S : Set (m × n)} (potential : m ⊕ n → �
   have adjacent := walk.edges_subset_edgeSet (List.mem_toFinset.mp member)
   rw [mem_image]
   induction edge using Sym2.ind with
-  | h first second =>
+  | mk first second =>
     rw [SimpleGraph.mem_edgeSet] at adjacent
     rcases first with row | column <;> rcases second with otherRow | otherColumn
     · exact absurd adjacent not_patternGraph_adj_inl_inl
