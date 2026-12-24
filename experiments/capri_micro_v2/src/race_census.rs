@@ -176,7 +176,7 @@ impl Pairs {
 }
 
 /// The relations between winners that a coupling of waves could favour or forbid.
-const RELATIONS: [&str; 9] = [
+const RELATIONS: [&str; 10] = [
     "k and 2k",
     "k and 3k",
     "k and 48 - k",
@@ -186,6 +186,7 @@ const RELATIONS: [&str; 9] = [
     "k1 + k2 = 2 k3",
     "k1 + k2 + k3 + k4 = 0",
     "k1 + k2 = 48 + k3",
+    "k1 + k2 = 48, all three",
 ];
 
 /// How often each of `RELATIONS` holds among the winners of the networks, signs free, members different.
@@ -204,6 +205,7 @@ fn relations(sets: &[Set]) -> Vec<f64> {
                 }
                 for &third in &members[next + 1..] {
                     counts[5] += f64::from(u8::from(apart.contains(&third)));
+                    counts[9] += f64::from(u8::from(third == FREQUENCIES && apart.contains(&third)));
                     counts[8] += f64::from(u8::from(apart.map(|sum| 48 - sum).contains(&third)));
                     for (one, two, middle) in [(left, right, third), (left, third, right), (right, third, left)] {
                         counts[6] += f64::from(u8::from(near(one, two).contains(&fold(2 * middle))));
@@ -521,19 +523,25 @@ fn triples(set: Set) -> Vec<([usize; 3], bool)> {
 /// When the triples that add to zero go: their count at every epoch against exchanged sets, and how often
 /// a triple of winners at `from` is whole at `to`, against the other triples of the same networks.
 fn sums(runs: &BTreeMap<u32, Run>, epochs: &[usize], random: &mut Random, text: &mut String) -> Result<()> {
-    writeln!(text, "\n== k1 + k2 + k3 = 0 and k with 2k through training\nepoch  seen  expected  ratio  z  k and 2k: seen  expected  ratio  z")?;
+    writeln!(text, "\n== k1 + k2 + k3 = 0 and k with 2k through training\nepoch  seen  expected  ratio  z  with 48 among them: seen  expected  ratio  z  k and 2k: seen  expected  ratio  z  percentile of the least gap: mean  z  weighed by the drive: mean  z")?;
     for &epoch in epochs {
-        let sets: Vec<Set> = runs.values().filter_map(|run| run.get(&epoch)).map(|readings| winners(readings)).collect();
+        let checkpoints: Vec<&Vec<Reading>> = runs.values().filter_map(|run| run.get(&epoch)).collect();
+        let sets: Vec<Set> = checkpoints.iter().map(|readings| winners(readings)).collect();
         if sets.iter().map(|set| set.count()).sum::<usize>() < 3 * sets.len() {
             continue;
         }
         let seen = relations(&sets);
-        let null: Vec<Vec<f64>> = exchanged(&sets, random).iter().map(|sets| relations(sets)).collect();
+        let null_sets = exchanged(&sets, random);
+        let null: Vec<Vec<f64>> = null_sets.iter().map(|sets| relations(sets)).collect();
         write!(text, "{epoch:>5}")?;
-        for place in [5, 0] {
+        for place in [5, 9, 0] {
             let column: Vec<f64> = null.iter().map(|counts| counts[place]).collect();
             let (center, width) = (mean(&column), deviation(&column));
             write!(text, "  {}  {center:.1}  {:.2}  {:+.2}", seen[place], seen[place] / center, (seen[place] - center) / width)?;
+        }
+        let [_, even, weighed] = placed(&checkpoints, &null_sets, random);
+        for values in [even, weighed] {
+            write!(text, "  {:.3}  {:+.2}", mean(&values), (mean(&values) - 0.5) * (12.0 * values.len() as f64).sqrt())?;
         }
         writeln!(text)?;
     }
@@ -573,15 +581,21 @@ fn sums(runs: &BTreeMap<u32, Run>, epochs: &[usize], random: &mut Random, text: 
     Ok(())
 }
 
-/// The gaps of the networks' sets against the null's sets of the same network.
-fn gaps(name: &str, checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random, text: &mut String) -> Result<()> {
-    let (mut even, mut weighed, mut gaps) = (Vec::new(), Vec::new(), Vec::new());
+/// The least gap of every network's winners, and its percentile among the null's sets of the same network: with
+/// waves alike, and with the network's own drives, dealt at random to the members of the null's set.
+fn placed(checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random) -> [Vec<f64>; 3] {
+    let (mut gaps, mut even, mut weighed) = (Vec::new(), Vec::new(), Vec::new());
     for (network, checkpoint) in checkpoints.iter().enumerate() {
         let set = winners(checkpoint);
+        if set.count() == 0 {
+            continue;
+        }
         let null_sets = null.iter().step_by(4).map(|sets| sets[network]);
         gaps.push(even_gap(set));
         even.push(percentile(even_gap(set), &null_sets.clone().map(even_gap).collect::<Vec<_>>()));
-        let mut drives: Vec<f64> = set.members().iter().map(|&k| checkpoint[k - 1].drive).collect();
+        // The drive counts `A B C / 8`; at 48 the clock's amplitude is `A B C / 2` (`waves.rs`).
+        let clock = |k: usize| checkpoint[k - 1].drive.max(0.0) * if k == FREQUENCIES { 4.0 } else { 1.0 };
+        let mut drives: Vec<f64> = set.members().into_iter().map(clock).collect();
         let own: Vec<(usize, f64)> = set.members().into_iter().zip(drives.iter().copied()).collect();
         let other: Vec<f64> = null_sets
             .map(|set| {
@@ -591,6 +605,12 @@ fn gaps(name: &str, checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &m
             .collect();
         weighed.push(percentile(least_gap(&own), &other));
     }
+    [gaps, even, weighed]
+}
+
+/// The gaps of the networks' sets against the null's sets of the same network.
+fn gaps(name: &str, checkpoints: &[&Vec<Reading>], null: &[Vec<Set>], random: &mut Random, text: &mut String) -> Result<()> {
+    let [gaps, even, weighed] = placed(checkpoints, null, random);
     let width = 1.0 / (12.0 * checkpoints.len() as f64).sqrt();
     writeln!(text, "\n== {name}, least gap of the winners, waves alike: {}", spread(&gaps))?;
     for (title, values) in [("waves alike", &even), ("weighed by the drive", &weighed)] {
@@ -1120,6 +1140,8 @@ mod tests {
         assert_eq!(relations(&[Set::of([40, 30, 26])])[5], 1.0);
         assert_eq!(relations(&[Set::of([40, 28])])[0], 1.0);
         assert_eq!(relations(&[Set::of([20, 28])])[2], 1.0);
+        let sign = relations(&[Set::of([20, 28, 48])]);
+        assert_eq!((sign[5], sign[9]), (1.0, 1.0));
         // 1 + 10 = 4 + 7.
         assert_eq!(relations(&[Set::of([1, 4, 7, 10])])[7], 1.0);
     }
