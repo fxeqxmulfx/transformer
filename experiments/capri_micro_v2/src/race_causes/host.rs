@@ -7,6 +7,12 @@ use crate::data::{P, Row};
 use crate::engine::{AdamW, State};
 use crate::model::{RMS_EPS, Shape};
 
+/// `first · second + third`, in one rounding where the processor built for has that instruction. Elsewhere `mul_add` is a call
+/// of a library, some ten times slower, so the product is rounded too.
+fn fused(first: f32, second: f32, third: f32) -> f32 {
+    if cfg!(target_feature = "fma") { first.mul_add(second, third) } else { first * second + third }
+}
+
 /// `out += left · right`, `left` of `rows × inner`, `right` of `inner × columns`.
 fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns: usize) {
     for (factors, out) in left.chunks_exact(inner).zip(out.chunks_exact_mut(columns)) {
@@ -16,7 +22,7 @@ fn multiply(left: &[f32], right: &[f32], out: &mut [f32], inner: usize, columns:
                 let (two, rest) = rest.split_at(columns);
                 let (three, four) = rest.split_at(columns);
                 for ((((out, one), two), three), four) in out.iter_mut().zip(one).zip(two).zip(three).zip(four) {
-                    *out += first * one + second * two + third * three + fourth * four;
+                    *out = fused(first, *one, fused(second, *two, fused(third, *three, fused(fourth, *four, *out))));
                 }
             } else {
                 for (factor, row) in factors.iter().zip(block.chunks_exact(columns)) {
@@ -67,6 +73,31 @@ fn add(sum: &mut [f32], row: &[f32]) {
     sum.iter_mut().zip(row).for_each(|(sum, value)| *sum += value);
 }
 
+/// `eˣ` to about a rounding of FP32 (the polynomial of Cephes), without a branch, so that loops over it are vectorized.
+fn exponential(value: f32) -> f32 {
+    let value = value.clamp(-87.0, 88.0);
+    let whole = (value * std::f32::consts::LOG2_E + 0.5).floor();
+    let rest = fused(whole, 2.121_944_4e-4, fused(whole, -0.693_359_4, value));
+    let series = [1.398_199_9e-3, 8.333_452e-3, 4.166_579_6e-2, 0.166_666_66, 0.5]
+        .iter()
+        .fold(1.987_569_1e-4_f32, |series, &term| fused(series, rest, term));
+    let part = fused(series * rest, rest, rest + 1.0);
+    part * f32::from_bits(((whole as i32 + 127) << 23) as u32)
+}
+
+/// The activation and its slope.
+fn activation(value: f32, bound: Option<f32>) -> (f32, f32) {
+    let gate = 1.0 / (1.0 + exponential(-value));
+    let (odd, odd_slope) = match bound {
+        None => (value, 1.0),
+        Some(bound) => {
+            let tanh = 1.0 - 2.0 / (1.0 + exponential(2.0 * value / bound));
+            (bound * tanh, 1.0 - tanh * tanh)
+        }
+    };
+    (odd * gate, gate * (odd_slope + odd * (1.0 - gate)))
+}
+
 /// The weights and moments of one network of one block.
 pub struct Host {
     shape: Shape,
@@ -77,8 +108,9 @@ pub struct Host {
 struct Forward {
     rows: Vec<f32>,
     row_scales: Vec<f32>,
-    raised: Vec<f32>,
     active: Vec<f32>,
+    /// The slopes of the activation.
+    slopes: Vec<f32>,
     write: Vec<f32>,
     write_scales: Vec<f32>,
     state: Vec<f32>,
@@ -120,28 +152,33 @@ impl Host {
                 .collect()
         };
         let raised = pair(&numerators, &divisors, hidden);
-        let activate = |&value: &f32| {
-            let gate = 1.0 / (1.0 + (-value).exp());
-            bound.map_or(value, |bound| bound as f32 * (value / bound as f32).tanh()) * gate
+        let (mut active, mut slopes) = (vec![0.0; raised.len()], vec![0.0; raised.len()]);
+        let activate = |bound: Option<f32>, active: &mut [f32], slopes: &mut [f32]| {
+            for ((active, slope), &value) in active.iter_mut().zip(slopes).zip(&raised) {
+                (*active, *slope) = activation(value, bound);
+            }
         };
-        let active: Vec<f32> = raised.iter().map(activate).collect();
+        match bound {
+            None => activate(None, &mut active, &mut slopes),
+            Some(bound) => activate(Some(bound as f32), &mut active, &mut slopes),
+        }
         let (write, write_scales) = normalized(&product(&active, down, hidden, width), width);
         let mut state = pair(&rows, &turned_rows, width);
         let gain = self.shape.gain() as f32;
         state.iter_mut().zip(&write).for_each(|(state, write)| *state += gain * write);
         let logits = product(&state, &transposed(&rows, width), width, P);
-        Forward { rows, row_scales, raised, active, write, write_scales, state, logits }
+        Forward { rows, row_scales, active, slopes, write, write_scales, state, logits }
     }
 
     /// The gradient of the mean cross-entropy of `batch`.
     pub fn gradient(&self, batch: &[Row]) -> Vec<f32> {
-        let Shape { width, hidden, bound, .. } = self.shape;
+        let Shape { width, hidden, .. } = self.shape;
         let [_, up, down] = self.parts();
         let pass = self.forward(batch);
         let mut errors = pass.logits;
         for (row, &[_, _, label]) in errors.chunks_exact_mut(P).zip(batch) {
             let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            row.iter_mut().for_each(|value| *value = (*value - top).exp());
+            row.iter_mut().for_each(|value| *value = exponential(*value - top));
             let scale = 1.0 / (row.iter().sum::<f32>() * batch.len() as f32);
             row.iter_mut().for_each(|value| *value *= scale);
             row[label as usize] -= 1.0 / batch.len() as f32;
@@ -157,14 +194,7 @@ impl Host {
         }
         let down_slopes = product(&transposed(&pass.active, hidden), &write_slopes, batch.len(), width);
         let mut raised_slopes = product(&write_slopes, &transposed(down, width), width, hidden);
-        for (slope, &value) in raised_slopes.iter_mut().zip(&pass.raised) {
-            let gate = 1.0 / (1.0 + (-value).exp());
-            let (odd, odd_slope) = bound.map_or((value, 1.0), |bound| {
-                let tanh = (value / bound as f32).tanh();
-                (bound as f32 * tanh, 1.0 - tanh * tanh)
-            });
-            *slope *= gate * (odd_slope + odd * (1.0 - gate));
-        }
+        raised_slopes.iter_mut().zip(&pass.slopes).for_each(|(slope, own)| *slope *= own);
         // By number: what reaches `Up` and the rows through the numerator and through the divisor.
         let (mut by_numerator, mut by_divisor) = (vec![0.0; P * hidden], vec![0.0; P * hidden]);
         let mut turned_slopes = vec![0.0; P * width];
@@ -253,6 +283,15 @@ mod tests {
                 let numerical = (model::loss(&plus, shape, &batch) - model::loss(&minus, shape, &batch)) / 2e-6;
                 assert!((analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0), "{analytic} {numerical}");
             }
+        }
+    }
+
+    #[test]
+    fn the_exponential_is_right_to_a_rounding() {
+        for place in -8000..8000 {
+            let value = place as f32 * 0.01;
+            let (own, exact) = (f64::from(exponential(value)), f64::from(value).exp());
+            assert!((own / exact - 1.0).abs() < 3e-7, "{value}: {own} {exact}");
         }
     }
 

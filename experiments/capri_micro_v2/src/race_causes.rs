@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 mod host;
 mod origins;
 mod score;
+mod sufficient;
 mod swap;
 
 use host::Host;
@@ -223,6 +224,7 @@ trait Trainer {
     fn begin(&mut self, params: Vec<f32>) -> Result<()>;
     fn step(&mut self, batch: &[Row], adamw: AdamW) -> Result<()>;
     fn save(&self, path: &Path) -> Result<()>;
+    fn weights(&self) -> Result<Vec<f32>>;
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)>;
 }
 
@@ -240,6 +242,10 @@ impl Trainer for Engine {
 
     fn save(&self, path: &Path) -> Result<()> {
         self.state()?.save(path)
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Engine::weights(self)
     }
 
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
@@ -260,6 +266,10 @@ impl Trainer for Host {
 
     fn save(&self, path: &Path) -> Result<()> {
         self.state().save(path)
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Ok(self.state().params.clone())
     }
 
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
@@ -743,7 +753,8 @@ pub fn command(args: &[String]) -> Result<()> {
         ["seeds", file] => origins::seeds(file),
         ["push", file] => origins::push(file, None),
         ["push", file, folder, epochs] => origins::push(file, Some((folder, epochs))),
-        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv | origins FILE.csv... | push FILE.csv [CHECKPOINTS EPOCHS] | twins FIRST.csv SECOND.csv | seeds WAVES.csv | swap FOLDER".into()),
+        ["sufficient", ref words @ ..] => sufficient::command(words),
+        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv | origins FILE.csv... | push FILE.csv [CHECKPOINTS EPOCHS] | twins FIRST.csv SECOND.csv | seeds WAVES.csv | swap FOLDER | sufficient ...".into()),
     }
 }
 
