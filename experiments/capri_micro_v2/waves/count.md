@@ -132,9 +132,10 @@ Network by network the foretold count at 0.1 and the count at epoch 150 correlat
 gave less).
 
 The exponent, measured apart from any count: over the frequencies of one network, the growth of `ln(drive)` from
-epoch 70 to 100 fitted as `c · drive^θ`, forty other networks (1013 to 1052): median θ = 0.70, quartiles 0.70 and 0.85. With
-the growths dealt at random among the waves: 0.00 (10% −0.20, 90% 0.25). From epoch 45 to 70 it is 0.20 (−0.05, 0.40):
-the race proper begins at about epoch 70.
+epoch 70 to 100 fitted as `c · drive^θ`, `drive` at the middle of the two (geometric mean), forty other networks (1013 to 1052): median θ = 0.70,
+quartiles 0.70 and 0.85. With the growths dealt at random among the waves: 0.00 (10% −0.20, 90% 0.25). From epoch 45 to 70 it is 0.20 (−0.05, 0.35):
+the race proper begins at about epoch 70. The number leans on the reading: with the law integrated from one epoch to the other (`exponent_across`)
+it is 0.70 (0.65, 0.75) and 0.05 (−0.20, 0.10), with the first `drive` in place of the middle one 0.90 and 0.05.
 
 `count-standing`, the model's waves that can stand side by side for ever at a fixed `Σ S`, exponent 2/3, medians of 15
 draws: 1.0 at Σ S = 2, 2.0 at 4, 3.0 at 6, 3.7 at 8, 3.8 at 10, 4.0 at 14, 4.8 at 20, 5.5 at 30.
@@ -152,7 +153,7 @@ or less, was added after the end of W = 512 was seen, and the race's `N` at 0.1 
 | H = 32 | 2.8, 3.4 | 4.7 (3.1 to 9.6) | 2.5 | 5.2 (6 of 8 fell) | 5 |
 | H = 64 | 3.5, 4.3 | 5.6 (5.0 to 6.9) | 3.4 | 5.8 (5.0 to 6.9) | 5.5 |
 | H = 256 | 7.5, 9.1 | 6.1 (5.7 to 8.0) | 8.0 | 5.6 (5.3 to 7.7) | 6 |
-| H = 512 | 11.1, 13.5 | 8.2 (6.9 to 8.8) | 13.9 | 13.6 (10.1 to 20.3) | 5 |
+| H = 512 | 11.1, 13.5 | 8.2 (6.9 to 8.8) | 13.9 | 13.6 (10.1 to 20.3) | 5.5 |
 | W = 32, 450 epochs | 2.9, 3.5 | 4.2 (3.6 to 4.8) | 2.5 | 4.4 (2 of 6 fell) | 4.5 |
 | W = 64 | 3.3, 4.0 | 5.9 (4.8 to 7.1) | 3.0 | 5.1 (3.4 to 6.0) | 6 |
 | W = 256 | 8.9, 10.8 | 7.2 (6.0 to 8.8) | 10.1 | 7.5 (6.4 to 22.4) | 5 |
@@ -171,7 +172,7 @@ or less, was added after the end of W = 512 was seen, and the race's `N` at 0.1 
 | T = 0 | 1 to 2 | 2.6 (1.1 to 5.7) | 2.0, 1.8, 1.9 at epochs 100, 150, 200 (1.0 to 7.9) |
 | T = 0.3 | 3.1 | **11.3 (9.8 to 12.7)**, more than the base in 8 of 8 | 5.5 at epoch 100, 7.2 at 150 |
 | T = 1 | 4.9 | 6.2 (5.5 to 8.0) | |
-| T = 3 | 17 | **4.9 (3.9 to 6.2)**, fewer in 6 of 8 | 40.6 at epoch 45, 21.6 at 150 |
+| T = 3 | 17 | **4.9 (3.9 to 6.2)**, fewer in 5 of 8, level in one | 40.6 at epoch 45, 21.6 at 150 |
 | T = 10 | 36 | 10.3, three networks, total amplitude 0.8: not finished | 39 at epoch 100 |
 
 What held: T = 0 goes to one or two waves; the order of the sizes, as medians, for W and, less H = 256, for H; the rate; decay 1. What
@@ -187,10 +188,10 @@ small ones have twice as many as it says, H = 256 fewer (5.6 against 8.0). Large
 differ so little.
 
 The race run on from each network's own clock at the last saved epoch with a clock loss of 3.5 or more (this rule was fixed before the
-runs), against `N` at the fall, medians: W = 64 4.4 and 5.1, W = 256 10.7 and 7.5, H = 32 2.4 and 5.2, start × 0.25 2.7 and
-3.8, start × 0.5 5.0 and 5.5, decay 1 6.0 and 4.9, rate 7.0 and 6.1, 3500 cells 7.7 and 8.2. For the two sizes of 512 the only
-such epoch is 0, where half of the amplitudes are negative and the race means nothing (2.0 against 13.6 and 18.8). Network by network, the
-logarithms correlate at 0.50 (50 networks) without those, and at −0.05 (61) with them.
+runs), against `N` at the fall, medians: W = 64 4.4 and 5.1, W = 256 10.7 and 7.5, H = 32 2.9 and 5.2, H = 64 3.4 and 5.8,
+H = 256 6.4 and 5.6, start × 0.25 2.7 and 3.8, start × 0.5 5.0 and 5.5, decay 1 6.0 and 4.9, rate 7.0 and 6.1, 3500 cells 7.7 and 8.2. For the two
+sizes of 512 the only such epoch is 0, where half of the amplitudes are negative and the race means nothing (2.0 against 13.6, 2.1 against
+18.8). Network by network, the logarithms correlate at 0.49 (62 networks) without those, and at −0.05 (74) with them.
 
 A guess, not tested: with T = 0.3 the loss stays alive longer at the same total amplitude, so the slow second stage, in
 which the loss adds waves because it wants all 48, runs faster (7 to 11 waves between epochs 150 and 300, where T = 1 takes
@@ -279,7 +280,7 @@ Rank correlation of the race's number with the network's over all arms: 0.8. If 
 for 45 to 70, 0.54 for 70 to 100 and 0.62 for 100 to 150. That reading was chosen after the numbers were seen, so it is repeated on 16 networks not
 read before (1125 to 1140), tilted at 45. Expected medians: below 0.45 for 45 to 70, 0.45 to 0.65 for 70 to 100, 0.5 to 0.75 for 100 to 150.
 
-**E. Added at 22:07: what sets the pace of the late waves?** Written after B was read on 12 of its 16 networks (1101 to 1112); C and D unread. In B the softer loss brought
+**E. Added at 22:06: what sets the pace of the late waves?** Written after B was read on 12 of its 16 networks (1101 to 1112); C and D unread. In B the softer loss brought
 many late waves and the sharper one next to none. Under every `T` the loss wants more waves (each raises the least gap, first table), but
 AdamW stops listening once the gradient is below its `epsilon` of 1e-8: the step is then the gradient over `epsilon`. The loss of the clock is
 1.5e-6 at epoch 300, 1e-8 at 500 and 4e-10 at 1000, so I expect the late stage to be starved by `epsilon`, and the "about eight" of long runs

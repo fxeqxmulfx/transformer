@@ -519,6 +519,49 @@ pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
     lines
 }
 
+/// The correlation of `x` and `y`.
+fn correlation(x: &[f64], y: &[f64]) -> f64 {
+    let count = x.len() as f64;
+    let (mean_x, mean_y) = (x.iter().sum::<f64>() / count, y.iter().sum::<f64>() / count);
+    let product = |x: &[f64], mean_x: f64, y: &[f64], mean_y: f64| {
+        x.iter().zip(y).map(|(x, y)| (x - mean_x) * (y - mean_y)).sum::<f64>()
+    };
+    product(x, mean_x, y, mean_y) / (product(x, mean_x, x, mean_x) * product(y, mean_y, y, mean_y)).sqrt()
+}
+
+/// Every arm against the plain twins: in how many networks its effective number is above the twin's, and the
+/// correlation over the 48 waves of its positive amplitudes with those of its own twin and with those of other networks'.
+pub fn twin_table(all: &Fields) -> Vec<String> {
+    let mut lines =
+        vec!["from arm epoch | above the plain twin | mean difference | strengths with the own twin's | with other networks'".into()];
+    let positive = |field: &Field| -> Vec<f64> { field.amplitude.iter().map(|value| value.max(0.0)).collect() };
+    let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
+    for ((from, arm, epoch), seeds) in all.iter().filter(|(key, _)| key.1 != "plain") {
+        let Some(plain) = all.get(&(*from, "plain".into(), *epoch)) else { continue };
+        let [mut differences, mut own, mut strange] = [const { Vec::new() }; 3];
+        for (seed, field) in seeds {
+            for (other, twin) in plain {
+                let same = correlation(&positive(field), &positive(twin));
+                if other == seed {
+                    own.push(same);
+                    differences.push(race_count::effective(&field.amplitude) - race_count::effective(&twin.amplitude));
+                } else {
+                    strange.push(same);
+                }
+            }
+        }
+        lines.push(format!(
+            "{from} {arm} {epoch} | {} of {} | {:.2} | {:.2} | {:.2}",
+            differences.iter().filter(|&&difference| difference > 0.0).count(),
+            differences.len(),
+            mean(&differences),
+            mean(&own),
+            mean(&strange)
+        ));
+    }
+    lines
+}
+
 /// The late waves: for each arm and epoch the number of waves, those above 5% that were below it at the start and the
 /// other way round, and the rank correlations, over the waves below 5% at the start, of the last amplitude with the first,
 /// with the first push, and with `amplitude^(2/3) · push`.
@@ -718,6 +761,24 @@ mod tests {
         };
         assert!(after(0.0)[..3].iter().all(|scale| (scale - 0.2).abs() < 1e-12) && after(0.0)[3] == -0.1);
         assert!((after(2.0)[2] / after(2.0)[0] - 16.0).abs() < 1e-9);
+    }
+
+    /// An arm with the twin's waves at twice the strength keeps them all and has the same number.
+    #[test]
+    fn an_arm_is_read_against_its_own_twin() -> Result<()> {
+        let mut text = String::new();
+        for seed in 1..=2 {
+            for (arm, factor) in [("plain", 1.0), ("sharpness=3", 2.0)] {
+                for place in 0..FREQUENCIES {
+                    let amplitude = if place % (seed + 2) == 0 { factor } else { -0.1 };
+                    text += &format!("{seed},5,{arm},9,{},0,{amplitude},1,0\n", place + 1);
+                }
+            }
+        }
+        let lines = twin_table(&fields(&[text.clone()])?);
+        assert!(lines[1].starts_with("5 sharpness=3 9 | 0 of 2 | 0.00 | 1.00 | "), "{}", lines[1]);
+        assert!(fields(&[text.clone(), text]).is_err());
+        Ok(())
     }
 
     #[test]

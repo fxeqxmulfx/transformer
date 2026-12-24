@@ -1033,6 +1033,7 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
             for table in [
                 race_continue::lead_table(&all),
                 race_continue::settled_table(&all),
+                race_continue::twin_table(&all),
                 race_continue::spread_table(&all, Shape::parse("128", "1", "128", variant)?),
                 race_continue::late_table(&all),
                 race_continue::offset_table(&all),
