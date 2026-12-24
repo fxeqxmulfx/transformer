@@ -1,7 +1,7 @@
 //! S16 of `task.md`, track *causes*: what decides which frequencies win, the start, the half that is
 //! trained on or the batch order, and whether another recipe picks the same ones (`waves/causes.md`).
 //!
-//! `causes train DESIGN OUT` trains the networks of a design, `causes read OUT.csv DIR` reads the strength
+//! `causes train DESIGN OUT` trains the networks of a design (`causes host`, without the graphics card), `causes read OUT.csv DIR` reads the strength
 //! of every frequency in their checkpoints (`waves`), and `causes compare FILE.csv` compares the winners of
 //! runs that share some of their causes.
 
@@ -14,6 +14,10 @@ use kernite_cuda::Cuda;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+mod host;
+
+use host::Host;
 
 const FREQUENCIES: usize = (P - 1) / 2;
 const STARTS: std::ops::RangeInclusive<u32> = 1001..=1008;
@@ -145,17 +149,64 @@ fn initial(parts: [u32; 3], shape: Shape) -> Vec<f32> {
     [&table[..shape.up(0)], &up[shape.up(0)..shape.down(0)], &down[shape.down(0)..]].concat()
 }
 
+/// What trains a network: the graphics card or the processor.
+trait Trainer {
+    fn begin(&mut self, params: Vec<f32>) -> Result<()>;
+    fn step(&mut self, batch: &[Row], adamw: AdamW) -> Result<()>;
+    fn save(&self, path: &Path) -> Result<()>;
+    fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)>;
+}
+
+impl Trainer for Engine {
+    fn begin(&mut self, params: Vec<f32>) -> Result<()> {
+        let zeros = vec![0.0; params.len()];
+        self.restore(&State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 })
+    }
+
+    fn step(&mut self, batch: &[Row], adamw: AdamW) -> Result<()> {
+        self.forward(batch)?;
+        self.backward(batch.len())?;
+        self.update(adamw)
+    }
+
+    fn save(&self, path: &Path) -> Result<()> {
+        self.state()?.save(path)
+    }
+
+    fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
+        self.score(cells)
+    }
+}
+
+impl Trainer for Host {
+    fn begin(&mut self, params: Vec<f32>) -> Result<()> {
+        *self = Host::new(self.shape(), params);
+        Ok(())
+    }
+
+    fn step(&mut self, batch: &[Row], adamw: AdamW) -> Result<()> {
+        self.update(batch, adamw);
+        Ok(())
+    }
+
+    fn save(&self, path: &Path) -> Result<()> {
+        self.state().save(path)
+    }
+
+    fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
+        Ok(self.score(cells))
+    }
+}
+
 /// Train one network, saving it after 15%, 30%, 50% and all of its updates; its scores at the end on the
 /// training half and on the other one, as counts and mean losses.
-fn train(engine: &mut Engine, shape: Shape, job: &Job, folder: &Path) -> Result<[(usize, f64); 2]> {
+fn train(trainer: &mut impl Trainer, shape: Shape, job: &Job, folder: &Path) -> Result<[(usize, f64); 2]> {
     let split = Split::new(job.half);
     let cells: Vec<Row> = match job.sample {
         Sample::Table => split.train.iter().chain(&split.heldout).copied().collect(),
         _ => split.train.clone(),
     };
-    let params = initial(job.parts, shape);
-    let zeros = vec![0.0; params.len()];
-    engine.restore(&State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 })?;
+    trainer.begin(initial(job.parts, shape))?;
     let mut sampler = Sampler::new(job.order, cells.len());
     std::fs::create_dir_all(folder)?;
     let saved = [3, 6, 10, 20].map(|twentieths| job.updates * twentieths / 20);
@@ -164,53 +215,82 @@ fn train(engine: &mut Engine, shape: Shape, job: &Job, folder: &Path) -> Result<
             Sample::WholeHalf => cells.clone(),
             _ => sampler.next().iter().map(|&place| cells[place]).collect(),
         };
-        engine.forward(&batch)?;
-        engine.backward(batch.len())?;
-        engine.update(job.adamw)?;
+        trainer.step(&batch, job.adamw)?;
         if saved.contains(&update) {
-            engine.state()?.save(&folder.join(format!("e{update:05}.bin")))?;
+            trainer.save(&folder.join(format!("e{update:05}.bin")))?;
         }
     }
-    Ok([engine.score(&split.train)?, engine.score(&split.heldout)?])
+    Ok([trainer.answers(&split.train)?, trainer.answers(&split.heldout)?])
 }
 
 const RUNS: &str = "label,run,updates,train_correct,train_loss,heldout_correct,heldout_loss,seconds";
 
-/// `causes train DESIGN OUT [FROM COUNT]`: the design's networks, or `COUNT` of them from place `FROM`. A
-/// network whose last checkpoint is there is left out.
-fn train_design(name: &str, out: &Path, (from, count): (usize, usize)) -> Result<()> {
+/// The file of the runs' scores in `out`, open at its end.
+fn scores(out: &Path) -> Result<std::fs::File> {
     std::fs::create_dir_all(out)?;
     let path = out.join("runs.csv");
     let fresh = !path.exists();
-    let mut runs = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
     if fresh {
-        writeln!(runs, "{RUNS}")?;
+        writeln!(file, "{RUNS}")?;
     }
-    let cuda = Cuda::new()?;
+    Ok(file)
+}
+
+/// The networks of a design, or `count` of them from place `from`, but for those whose last checkpoint is there.
+fn missing(name: &str, out: &Path, (from, count): (usize, usize)) -> Result<Vec<Job>> {
+    let mut jobs: Vec<Job> = design(name)?.into_iter().skip(from).take(count).collect();
+    jobs.retain(|job| !job.folder(out).join(format!("e{:05}.bin", job.updates)).exists());
+    Ok(jobs)
+}
+
+/// The network of a job.
+fn shape(job: &Job) -> Shape {
+    Shape { bound: job.bound, ..Shape::new(128, 1, 128) }
+}
+
+/// Train a job, and add its scores to `runs`.
+fn finish(trainer: &mut impl Trainer, job: &Job, out: &Path, mut runs: &std::fs::File) -> Result<()> {
+    let (folder, clock) = (job.folder(out), std::time::Instant::now());
+    let [(train, train_loss), (heldout, heldout_loss)] = train(trainer, shape(job), job, &folder)?;
+    let run = folder.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let seconds = clock.elapsed().as_secs_f64();
+    let row = format!(
+        "{},{run},{},{train},{train_loss:.4e},{heldout},{heldout_loss:.4e},{seconds:.1}\n",
+        job.label, job.updates
+    );
+    runs.write_all(row.as_bytes())?;
+    print!("{row}");
+    Ok(())
+}
+
+/// `causes train DESIGN OUT [FROM COUNT]`: the networks of a design on the graphics card.
+fn train_design(name: &str, out: &Path, places: (usize, usize)) -> Result<()> {
+    let (runs, cuda) = (scores(out)?, Cuda::new()?);
     let mut engine: Option<(Shape, Engine)> = None;
-    for job in design(name)?.into_iter().skip(from).take(count) {
-        let folder = job.folder(out);
-        if folder.join(format!("e{:05}.bin", job.updates)).exists() {
-            continue;
+    for job in missing(name, out, places)? {
+        if engine.as_ref().is_none_or(|(built, _)| *built != shape(&job)) {
+            engine = Some((shape(&job), Engine::new(&cuda, shape(&job), &initial(job.parts, shape(&job)))?));
         }
-        let shape = Shape { bound: job.bound, ..Shape::new(128, 1, 128) };
-        if engine.as_ref().is_none_or(|(built, _)| *built != shape) {
-            engine = Some((shape, Engine::new(&cuda, shape, &initial(job.parts, shape))?));
-        }
-        let (_, engine) = engine.as_mut().expect("the engine was built above");
-        let clock = std::time::Instant::now();
-        let [(train, train_loss), (heldout, heldout_loss)] = train(engine, shape, &job, &folder)?;
-        let run = folder.file_name().and_then(|name| name.to_str()).unwrap_or("");
-        let row = format!(
-            "{},{run},{},{train},{train_loss:.4e},{heldout},{heldout_loss:.4e},{:.1}",
-            job.label,
-            job.updates,
-            clock.elapsed().as_secs_f64()
-        );
-        writeln!(runs, "{row}")?;
-        println!("{row}");
+        finish(&mut engine.as_mut().expect("the engine was built above").1, &job, out, &runs)?;
     }
     Ok(())
+}
+
+/// `causes host DESIGN OUT [FROM COUNT]`: the same on three threads of the processor.
+fn host_design(name: &str, out: &Path, places: (usize, usize)) -> Result<()> {
+    let (runs, jobs) = (scores(out)?, missing(name, out, places)?);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let work = || -> Result<()> {
+            while let Some(job) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                finish(&mut Host::new(shape(job), initial(job.parts, shape(job))), job, out, &runs)?;
+            }
+            Ok(())
+        };
+        let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+        workers.into_iter().try_for_each(|worker| worker.join().expect("a worker trains its networks"))
+    })
 }
 
 /// `causes read OUT.csv DIR`: `waves` for every checkpoint `DIR/LABEL/RUN/e*.bin`, the run named `LABEL/RUN`.
@@ -490,15 +570,17 @@ fn compare(file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `causes train DESIGN OUT [FROM COUNT]`, `causes read OUT.csv DIR` or `causes compare FILE.csv`.
+/// `causes train|host DESIGN OUT [FROM COUNT]`, `causes read OUT.csv DIR` or `causes compare FILE.csv`.
 pub fn command(args: &[String]) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["train", name, out] => train_design(name, Path::new(out), (0, usize::MAX)),
         ["train", name, out, from, count] => train_design(name, Path::new(out), (from.parse()?, count.parse()?)),
+        ["host", name, out] => host_design(name, Path::new(out), (0, usize::MAX)),
+        ["host", name, out, from, count] => host_design(name, Path::new(out), (from.parse()?, count.parse()?)),
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
-        _ => Err("usage: causes train DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
+        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
     }
 }
 
