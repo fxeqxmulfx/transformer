@@ -200,3 +200,10 @@ first tables had been seen (so this is a description of these networks, not a pr
 
 The interest stays between 0.0010 and 0.0020 while the loss falls from 48 to 2; the tax falls 6-fold when the vote for `a` is out. The break-even `D/S = tax/interest` then
 drops to about 3, and only the frequencies above it grow. It rises again to 4 and 9 as the winners set the pace, which leaves the late ones behind.
+
+## The third round: the path past the block taken away
+
+At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-out half, those with it 91% (below). Written before the longer runs:
+
+14. **A delay, not a wall.** Seeds 1001, 1002 and 1003 without the path past the block, to epoch 1500: they pass half of the
+    held-out half, but not before epoch 500 (with the path: about 205), and the losers' share of the table at that moment is under 0.5 (0.66 at epoch 300).

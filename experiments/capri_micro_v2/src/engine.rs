@@ -98,10 +98,6 @@ pub struct Engine {
     dtable: Buffer<f32>,
     losses: Buffer<f32>,
     hits: Buffer<u32>,
-    /// Nothing, for `without_the_path_past_the_blocks`.
-    nothing: Option<Buffer<f32>>,
-    /// The gain of the blocks' writes, `Shape::gain` unless `set_gain` changed it.
-    gain: f32,
     step: u32,
 }
 
@@ -152,23 +148,10 @@ impl Engine {
             dtable: alloc(P * w)?,
             losses: alloc(HALF)?,
             hits: cuda.alloc(HALF)?,
-            nothing: None,
-            gain: shape.gain() as f32,
             step: 0,
             k,
             shape,
         })
-    }
-
-    /// Takes the state that enters a block out of the state that leaves it: at depth 1 the logits are
-    /// `⟨g · RMSNorm(Down · f(Up · x₀)), r_q⟩`, without `⟨x₀, r_q⟩` (`waves/timeline.md`).
-    pub fn without_the_path_past_the_blocks(&mut self, cuda: &Cuda) -> Result<()> {
-        self.nothing = Some(cuda.alloc(HALF * self.shape.width)?);
-        Ok(())
-    }
-
-    pub fn set_gain(&mut self, gain: f32) {
-        self.gain = gain;
     }
 
     pub fn weights(&self) -> Result<Vec<f32>> {
@@ -258,12 +241,12 @@ impl Engine {
             )?;
             k.residual(
                 matrix(n, w),
-                &self.nothing.as_ref().unwrap_or(x).part(0..n * w)?,
+                &x.part(0..n * w)?,
                 &self.writes[l].part(0..n * w)?,
                 &mut y.part_mut(0..n * w)?,
                 n,
                 w,
-                self.gain,
+                self.shape.gain() as f32,
                 eps,
             )?;
         }
@@ -373,7 +356,7 @@ impl Engine {
                 &mut self.dw.part_mut(0..n * w)?,
                 n,
                 w,
-                self.gain,
+                self.shape.gain() as f32,
                 eps,
             )?;
             let dw = self.dw.part(0..n * w)?;
@@ -410,8 +393,7 @@ impl Engine {
             } else {
                 self.dtmp.part(0..n * w)?
             };
-            let past = self.nothing.as_ref().unwrap_or(&*upstream).part(0..n * w)?;
-            k.add(line(n * w), &past, &branch, &mut other.part_mut(0..n * w)?, n * w)?;
+            k.add(line(n * w), &upstream.part(0..n * w)?, &branch, &mut other.part_mut(0..n * w)?, n * w)?;
             std::mem::swap(&mut upstream, &mut other);
         }
         k.operand_grad(

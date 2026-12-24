@@ -820,16 +820,15 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// `timeline read WIDTH 1 HIDDEN OUT FOLDER...`: every frequency of every checkpoint of each run folder `...-sSEED-...`;
-/// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS [GAIN]`: of runs trained here, after every update
-/// of the first `FINE` epochs and after every epoch then; `timeline without` the same with `⟨x₀, r_q⟩` out of the logits, `GAIN` the gain
-/// of the block's write in place of `1/√2`.
-/// All three write `OUT-tones.csv` and `OUT-steps.csv`.
+/// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS`: of runs trained here, after every update
+/// of the first `FINE` epochs and after every epoch then.
 /// `timeline switches WIDTH 1 HIDDEN OUT SEEDS EPOCHS LR:WD:EPS PAST GAIN` trains on the processor with
 /// `PAST` of `⟨x₀, r_q⟩` in the logits and that gain.
+/// All three write `OUT-tones.csv` and `OUT-steps.csv`.
 /// `timeline report OUT` prints the tables of `waves/timeline.md`.
 fn timeline(args: &[String], variant: Variant) -> Result<()> {
     let [mode, rest @ ..] = args else {
-        return Err("usage: timeline read|watch|report ...".into());
+        return Err("usage: timeline read|watch|switches|report ...".into());
     };
     if let ("report", [out]) = (mode.as_str(), rest) {
         let races = race_timeline::load(Path::new(&format!("{out}-tones.csv")), Path::new(&format!("{out}-steps.csv")))?;
@@ -837,7 +836,7 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
         return Ok(());
     }
     let [width, depth, hidden, out, rest @ ..] = rest else {
-        return Err("usage: timeline read|watch WIDTH 1 HIDDEN OUT ...".into());
+        return Err("usage: timeline read|watch|switches WIDTH 1 HIDDEN OUT ...".into());
     };
     let shape = Shape::parse(width, depth, hidden, variant)?;
     if shape.depth != 1 || variant.input_norm {
@@ -869,18 +868,12 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 }
             }
         }
-        ("watch" | "without", [seeds, fine, epochs, trial, gain @ ..]) => {
+        ("watch", [seeds, fine, epochs, trial]) => {
             let (adamw, cuda) = (adamw(trial)?, Cuda::new()?);
             for seed in seeds.split(',') {
                 let seed = seed.parse()?;
                 let weights = data::initial(seed, shape.width, 1, shape.hidden);
                 let mut engine = Engine::new(&cuda, shape, &weights)?;
-                if mode == "without" {
-                    engine.without_the_path_past_the_blocks(&cuda)?;
-                }
-                if let [gain] = gain {
-                    engine.set_gain(gain.parse()?);
-                }
                 let times = (fine.parse()?, epochs.parse()?);
                 race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
             }
@@ -900,7 +893,7 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 }
             }
         }
-        _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS [GAIN]".into()),
+        _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS".into()),
     }
     Ok(())
 }

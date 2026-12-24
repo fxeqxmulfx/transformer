@@ -710,41 +710,6 @@ mod tests {
         (loss(1.0 - 1e-4) - loss(1.0 + 1e-4)) / 2e-4
     }
 
-    /// Without the path past the block the logits lose `⟨x₀, r_q⟩`, and a step along the gradient lowers the
-    /// loss by the gradient's square.
-    #[test]
-    fn the_path_past_the_block_is_taken_out() -> Result<()> {
-        let (params, shape, split) = small();
-        let cuda = kernite_cuda::Cuda::new()?;
-        let mut engine = Engine::new(&cuda, shape, &params)?;
-        engine.without_the_path_past_the_blocks(&cuda)?;
-        let cells = &split.train[..512];
-        engine.forward(cells)?;
-        let weights: Vec<f64> = params.iter().map(|&value| f64::from(value)).collect();
-        for (&[numerator, divisor, _], logits) in cells.iter().zip(engine.read_logits(8)?.chunks(P)) {
-            let (state, _) = model::blocks(&weights, shape, numerator, divisor);
-            let whole = model::logits(&weights, shape, numerator, divisor);
-            for candidate in 0..P {
-                let row = model::rms_norm(&weights[candidate * shape.width..][..shape.width]);
-                let past: f64 = row.iter().zip(&state).map(|(x, y)| x * y).sum();
-                assert!((whole[candidate] - past - f64::from(logits[candidate])).abs() < 1e-3);
-            }
-        }
-        engine.backward(cells.len())?;
-        let gradient = engine.gradient()?;
-        let square: f64 = gradient.iter().map(|&value| f64::from(value).powi(2)).sum();
-        let step = 0.02 / square.sqrt();
-        let mut loss = |sign: f64| -> Result<f64> {
-            let moved: Vec<f32> =
-                params.iter().zip(&gradient).map(|(&x, &y)| x + (sign * step * f64::from(y)) as f32).collect();
-            engine.set_weights(&moved)?;
-            Ok(engine.score(cells)?.1)
-        };
-        let slope = (loss(1.0)? - loss(-1.0)?) / (2.0 * step);
-        assert!((slope / square - 1.0).abs() < 0.03, "{slope} {square}");
-        Ok(())
-    }
-
     /// A step along `descent` changes the loss by its square, in the table, in `Up` and in `Down`, with both
     /// settings of the switches.
     #[test]
