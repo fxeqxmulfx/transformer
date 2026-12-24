@@ -23,6 +23,7 @@ mod row_zero;
 mod spectrum;
 mod sphere;
 mod velocity;
+mod waves;
 
 use data::{HALF, Sampler, Split};
 use engine::{AdamW, Engine, State};
@@ -87,6 +88,56 @@ const CURVE: &str = "width,depth,hidden,seed,lr,wd,eps,epoch,train_correct,train
 const SUMMARY: &str =
     "width,depth,hidden,seed,lr,wd,eps,epochs,first_full,lapses_after,last_miss,final_train,final_heldout,seconds";
 
+/// The seeds of the initial weights, of the split and of the minibatches: `S` for all three, or
+/// `WEIGHTS/SPLIT/BATCHES`.
+struct Seeds {
+    weights: u32,
+    split: u32,
+    batches: u32,
+}
+
+impl std::str::FromStr for Seeds {
+    type Err = Box<dyn std::error::Error + Send + Sync>;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let parts: Vec<u32> = text.split('/').map(str::parse).collect::<std::result::Result<_, _>>()?;
+        match parts[..] {
+            [seed] => Ok(Self { weights: seed, split: seed, batches: seed }),
+            [weights, split, batches] => Ok(Self { weights, split, batches }),
+            _ => Err(format!("{text}: a seed is S or WEIGHTS/SPLIT/BATCHES").into()),
+        }
+    }
+}
+
+impl std::fmt::Display for Seeds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { weights, split, batches } = self;
+        if weights == split && split == batches { write!(f, "{weights}") } else { write!(f, "{weights}-{split}-{batches}") }
+    }
+}
+
+/// What a run starts from in place of its seed's draws: the weights of a checkpoint (`--start FILE`),
+/// and the answers of another table (`--table FILE`, 97 rows `a` of 96 answers `b = 1..=96`).
+struct Start {
+    weights: Option<Vec<f32>>,
+    table: Option<Vec<u32>>,
+}
+
+/// The epochs after which a run saves its state: every `K`-th, or those of a list.
+enum When {
+    Every(usize),
+    At(Vec<usize>),
+}
+
+impl When {
+    fn saves(&self, epoch: usize) -> bool {
+        match self {
+            When::Every(count) => epoch % count == 0,
+            When::At(epochs) => epochs.contains(&epoch),
+        }
+    }
+}
+
 /// Train `seed` on the first `cells` cells of its training half (all of them make ten updates an
 /// epoch) for `epochs` epochs at a constant `adamw.rate`, scoring them and the held-out half after each
 /// epoch, and append each epoch's row to `curve`. With `save = Some((dir, k))`, write
@@ -96,23 +147,31 @@ const SUMMARY: &str =
 fn run(
     cuda: &Cuda,
     shape: Shape,
-    seed: u32,
+    (seed, start): (&Seeds, &Start),
     (adamw, recipe): (AdamW, recipe::Recipe),
     epochs: usize,
     curve: &mut impl Write,
-    (save, hold, cells): (Option<(&Path, usize)>, Option<usize>, usize),
+    (save, hold, cells): (Option<(&Path, &When)>, Option<usize>, usize),
 ) -> Result<Summary> {
-    let mut split = Split::new(seed);
+    let mut split = Split::new(seed.split);
+    if let Some(table) = &start.table {
+        let relabel = |row: &mut data::Row| row[2] = table[row[0] as usize * (data::P - 1) + row[1] as usize - 1];
+        split.train.iter_mut().chain(&mut split.heldout).for_each(relabel);
+    }
     split.train.truncate(cells);
-    let mut engine = Engine::new(cuda, shape, &data::initial(seed, shape.width, shape.depth, shape.hidden))?;
-    let mut sampler = Sampler::new(seed, split.train.len());
+    let weights = match &start.weights {
+        Some(weights) => weights.clone(),
+        None => data::initial(seed.weights, shape.width, shape.depth, shape.hidden),
+    };
+    let mut engine = Engine::new(cuda, shape, &weights)?;
+    let mut sampler = Sampler::new(seed.batches, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
     let mut summary = Summary::new(split.train.len());
     let Shape { width, depth, hidden, .. } = shape;
     let digits = epochs.to_string().len().max(5);
     let checkpoint = |engine: &Engine, epoch: usize, last: bool| -> Result<()> {
         match save {
-            Some((dir, every)) if last || epoch % every == 0 => {
+            Some((dir, when)) if last || when.saves(epoch) => {
                 engine.state()?.save(&dir.join(format!("e{epoch:0digits$}.bin")))
             }
             _ => Ok(()),
@@ -726,6 +785,39 @@ fn explain(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `waves WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the strength of every multiplicative frequency in each
+/// checkpoint (`waves::rows`, S16 of `task.md`). A run is named by the folder of its file.
+fn waves(args: &[String], variant: Variant) -> Result<()> {
+    let [width, depth, hidden, out, files @ ..] = args else {
+        return Err("usage: waves WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
+    };
+    let shape = Shape::parse(width, depth, hidden, variant)?;
+    if shape.depth != 1 || variant.input_norm {
+        return Err("waves reads one block under mask 643".into());
+    }
+    let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+    writeln!(out, "{}", waves::HEADER)?;
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    for files in files.chunks(threads) {
+        let read = |file: &String| -> Result<Vec<String>> {
+            let path = Path::new(file);
+            let epoch = path.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix('e'));
+            let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+            Ok(waves::rows(run, epoch.ok_or("e*.bin")?.parse()?, &State::load(path)?.params, shape))
+        };
+        let blocks: Vec<Result<Vec<String>>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = files.iter().map(|file| scope.spawn(move || read(file))).collect();
+            workers.into_iter().map(|worker| worker.join().expect("a worker reads its file")).collect()
+        });
+        for block in blocks {
+            for row in block? {
+                writeln!(out, "{row}")?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -816,6 +908,16 @@ fn take_bound(args: &mut Vec<String>) -> Result<Option<f64>> {
     if bound > 0.0 && bound.is_finite() { Ok(Some(bound)) } else { Err("--bound needs a positive number".into()) }
 }
 
+/// Strip `FLAG TEXT` from `args`: `Some(TEXT)`, or `None` without the flag.
+fn take_text(args: &mut Vec<String>, flag: &str) -> Result<Option<String>> {
+    let Some(place) = args.iter().position(|argument| argument == flag) else {
+        return Ok(None);
+    };
+    let text = args.get(place + 1).cloned().ok_or_else(|| format!("{flag} needs a value"))?;
+    args.drain(place..place + 2);
+    Ok(Some(text))
+}
+
 /// Strip `FLAG N` from `args`: `Some(N)`, or `None` without the flag.
 fn take_count(args: &mut Vec<String>, flag: &str) -> Result<Option<usize>> {
     let Some(i) = args.iter().position(|a| a == flag) else {
@@ -866,6 +968,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c == "explain") {
         return explain(&args[1..], variant);
     }
+    if args.first().is_some_and(|c| c == "waves") {
+        return waves(&args[1..], variant);
+    }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
     }
@@ -880,8 +985,28 @@ fn main() -> Result<()> {
     {
         return measure(cmd, &args[1..], variant);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--cells COUNT] [--mask 643|647] [--bound C]";
-    let every = take_count(&mut args, "--save")?;
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
+    let when = match (take_count(&mut args, "--save")?, take_text(&mut args, "--save-at")?) {
+        (Some(count), None) => Some(When::Every(count)),
+        (None, Some(list)) => {
+            Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?))
+        }
+        (None, None) => None,
+        _ => return Err("--save and --save-at exclude each other".into()),
+    };
+    let weights = take_text(&mut args, "--start")?.map(|file| State::load(Path::new(&file))).transpose()?;
+    let table = match take_text(&mut args, "--table")? {
+        Some(file) => {
+            let text = std::fs::read_to_string(file)?;
+            let answers: Vec<u32> = text.split_whitespace().map(str::parse).collect::<std::result::Result<_, _>>()?;
+            if answers.len() != data::P * (data::P - 1) || answers.iter().any(|&answer| answer as usize >= data::P) {
+                return Err("--table needs 97 rows of 96 answers below 97".into());
+            }
+            Some(answers)
+        }
+        None => None,
+    };
+    let start = Start { weights: weights.map(|state| state.params), table };
     let hold = take_count(&mut args, "--hold")?;
     let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
@@ -892,7 +1017,10 @@ fn main() -> Result<()> {
     }
     let shape = Shape::parse(width, depth, hidden, variant)?;
     let epochs: usize = epochs.parse()?;
-    let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+    let seeds: Vec<Seeds> = seeds.split(',').map(str::parse).collect::<Result<_>>()?;
+    if start.weights.as_ref().is_some_and(|weights| weights.len() != shape.parameters()) {
+        return Err("--start holds the weights of another shape".into());
+    }
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
     // Runs of mask 643 keep the names they had before mask 647.
@@ -915,23 +1043,23 @@ fn main() -> Result<()> {
     for trial in trials {
         let adamw = adamw(trial)?;
         let (rate, decay, epsilon) = (adamw.rate, adamw.decay, adamw.epsilon);
-        for &seed in &seeds {
-            let start = Instant::now();
+        for seed in &seeds {
+            let clock = Instant::now();
             let dir = out.join("ckpt").join(format!("{name}-s{seed}-{}", trial.replace(':', "_")));
-            if every.is_some() {
+            if when.is_some() {
                 std::fs::create_dir_all(&dir)?;
             }
             let s = run(
                 &cuda,
                 shape,
-                seed,
+                (seed, &start),
                 (adamw, recipe::Recipe::parse(trial)?),
                 epochs,
                 &mut curve,
-                (every.map(|k| (dir.as_path(), k)), hold, cells),
+                (when.as_ref().map(|when| (dir.as_path(), when)), hold, cells),
             )?;
             curve.flush()?;
-            let seconds = start.elapsed().as_secs_f64();
+            let seconds = clock.elapsed().as_secs_f64();
             let first = s.first_full.map_or("".into(), |e| e.to_string());
             writeln!(
                 summary,

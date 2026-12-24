@@ -1141,3 +1141,14 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
        clock's margin to within 15%.
     g. Decay makes the solution cleaner: at 0.01 the other frequencies hold a smaller share of the rows'
        power than at 0, and the least held-out margin over the clock's margin is higher.
+- S16: why does training find waves, and why other ones in each network? (The user, 2026-12-24: "it most
+  beautiful question", with as many agents as possible; computed, not in Lean.)
+  - The hypothesis to break, written before any run: the table's symmetry makes the trilinear coupling of
+    `u`, `v` and `w` diagonal in the characters, so each frequency grows by itself, faster the larger it
+    is. The frequencies that start slightly ahead win, the normalized rows bound how many fit, and the
+    start decides which. Then (a) the winners can be told from the first weights, (b) a frequency made
+    larger at the start wins and one taken out never does, (c) another split or batch order changes few of
+    them, (d) over many seeds no frequency is favoured but for what `gcd(k, 96)` changes, and (e) on a
+    table of another group the network finds that group's waves, and on a table of no group none.
+  - Tools: `--start`, `--table`, `--save-at`, seeds `WEIGHTS/SPLIT/BATCHES`, and `waves`
+    (`src/waves.rs`). Shared data: `runs/race/seeds`, 200 seeds.
