@@ -293,3 +293,15 @@ Against the best list unit of a random Latin square an ordinary wave is paid mor
 22. In the networks trained at `N = 1862` (three of 60,000 updates, three of 12,000 with the temperature) frequency 48 has the largest drive of all 48 frequencies in at
     least 5 of 6, and the median of the other frequencies is under a fifth of it. By chance one frequency named beforehand comes first in 1 network of 48. At
     `N = 931` (the temperature, three networks) it comes first in none.
+
+## Predictions, set 8 (written when five of the six runs of prediction 21 were not all read: seeds 11 and 17 at 2794 and seed 11 at 3259)
+
+Prediction 21 went against me: with the push kept on, half of the held-out cells came after 2,950 and 1,725 updates at 2794 (11,500 and 7,650 without) and 1,475 at 3259
+(3,525). At 2328 and below it changed nothing. So a new rule, to be tested: the *price* on the trained table decides whether the waves can win, and the *push* of the
+cells that pay them decides how soon. Let `R` be the pay of an ordinary wave, `K / 1330` for `K` true cells, over the best list unit on a table of the same kind without a group (a Latin square, with
+the same share of cells shuffled). On `a / b` alone `R` is 0.94 at 1862, 1.12 at 2328 and 1.29 at 2794.
+
+23. `R` of the mixtures: above 1.15 for 3725 + 931, 0.95 to 1.15 for 3259 + 1397, below 0.95 for 2794 + 1862, below 0.8 for 2328 + 2328. So one order of `R` holds `a / b` alone and the mixtures: those
+    above 1.2 get to half or are on their way at 12,000 updates, those below 1 stay under 200 held-out cells.
+24. The temperature 4 after update 500 on the mixtures, 8,000 updates, seeds 11, 17, 23: 3725 + 931 gets to half of the held-out cells on all three (at most 1,830 cells in 12,000 updates without it);
+    2794 + 1862 stays under 300 on all three. If added wrong cells were a brake of their own, the first would fail; if the push were all that counts, the second would.
