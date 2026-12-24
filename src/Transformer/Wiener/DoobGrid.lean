@@ -106,7 +106,8 @@ theorem submartingale_abs_dyadic (hM : Martingale M ℱ P) (T : ℝ≥0) (n : �
     funext t ω
     simp [abs_eq_max_neg]
   rw [habs] at h
-  exact ⟨fun k => h.1 _, fun i j hij => h.2.1 _ _ (dyadicTime_mono T n hij), fun k => h.2.2 _⟩
+  exact ⟨fun k => h.1 _, fun hij => h.condExp_ae_ge (dyadicTime_mono T n hij),
+    fun k => h.integrable _⟩
 
 /-- The hypothesis of `submartingale_abs_dyadic` holds for a constant process. -/
 example : Martingale (fun _ _ => (1 : ℝ))
@@ -175,7 +176,8 @@ and conditional expectation contracts `L²`. -/
 theorem lintegral_enorm_sq_le_of_le (hM : Martingale M ℱ P) {s t : ℝ≥0} (hst : s ≤ t) :
     ∫⁻ ω, ‖M s ω‖ₑ ^ 2 ∂P ≤ ∫⁻ ω, ‖M t ω‖ₑ ^ 2 ∂P := by
   have h : eLpNorm (M s) 2 P ≤ eLpNorm (M t) 2 P :=
-    (eLpNorm_congr_ae (hM.2 s t hst)).symm.le.trans (eLpNorm_condExp_le_eLpNorm _ one_le_two)
+    (eLpNorm_congr_ae (hM.condExp_ae_eq hst)).symm.le.trans
+      (eLpNorm_condExp_le_eLpNorm _ one_le_two)
   have hsq : ∀ u, ∫⁻ ω, ‖M u ω‖ₑ ^ 2 ∂P = eLpNorm (M u) 2 P ^ 2 := fun u => by
     rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal two_ne_zero ENNReal.ofNat_ne_top
       ((hM.1 u).mono (ℱ.le u)).aestronglyMeasurable, ← ENNReal.rpow_natCast,

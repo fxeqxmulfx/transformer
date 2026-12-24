@@ -30,7 +30,7 @@ theorem brownianIncrement_thirdMoment {d : ℕ} (k : Fin d) (s t : ℝ≥0) :
     (∫ ω, brownianIncrement k s t ω ^ 3 ∂brownianNoiseLaw d) = 0 := by
   have hf := (brownianIncrement_hasLaw k s t).integral_comp (continuous_pow 3).aestronglyMeasurable
   have hr := (brownianIncrement_hasLaw k t s).integral_comp (continuous_pow 3).aestronglyMeasurable
-  rw [nndist_comm (s : ℝ) (t : ℝ)] at hr
+  rw [nnDist_comm (s : ℝ) (t : ℝ)] at hr
   have heq (ω : BrownianSample d) : brownianIncrement k t s ω ^ 3 =
       -(brownianIncrement k s t ω ^ 3) := by
     dsimp [brownianIncrement]
@@ -58,7 +58,7 @@ theorem brownianIncrement_fourthMoment {d : ℕ} (k : Fin d) (s t : ℝ≥0) (hs
     (∫ ω, brownianIncrement k s t ω ^ 4 ∂brownianNoiseLaw d) = 3 * ((t : ℝ) - s) ^ 2 := by
   have h := (brownianIncrement_hasLaw k s t).integral_comp (continuous_pow 4).aestronglyMeasurable
   rw [gaussianReal_fourthMoment] at h
-  simpa only [Function.comp_def, coe_nndist, Real.dist_eq,
+  simpa only [Function.comp_def, coe_nnDist, Real.dist_eq,
     abs_of_nonneg (sub_nonneg.mpr (NNReal.coe_le_coe.mpr hst))] using h
 
 /-- The third moment kernel vanishes even for an arbitrary integrable

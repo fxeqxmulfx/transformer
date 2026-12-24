@@ -63,13 +63,13 @@ lemma MemHolder.mono {X Y : Type*} [PseudoMetricSpace X] [hX : BoundedSpace X]
   obtain rfl | hr := eq_zero_or_pos r
   · rw [nonpos_iff_eq_zero.1 hs]
     exact ⟨C, hf⟩
-  obtain ⟨C', hC'⟩ := Metric.boundedSpace_iff_nndist.1 hX
+  obtain ⟨C', hC'⟩ := Metric.boundedSpace_iff_nnDist.1 hX
   refine ⟨C * C' ^ (r - s : ℝ), fun x y ↦ ?_⟩
   obtain h | h := eq_or_ne (edist x y) 0
   · have := hf x y
     simp_all
   nth_grw 1 [hf x y, ← sub_add_cancel r.toReal s, ENNReal.rpow_add _ _ h (edist_ne_top _ _),
-    edist_nndist, edist_nndist, edist_nndist, hC', ENNReal.coe_mul, mul_assoc,
+    eDist_nnDist, eDist_nnDist, eDist_nnDist, hC', ENNReal.coe_mul, mul_assoc,
     ENNReal.coe_rpow_of_nonneg]
   all_goals simpa
 

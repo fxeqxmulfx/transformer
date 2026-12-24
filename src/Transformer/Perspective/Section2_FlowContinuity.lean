@@ -80,7 +80,7 @@ Source: the tuple norm used in arXiv:2312.10794v5, Appendix D,
 `eq: stability.4ortho`. -/
 theorem dist_sphereTuple_coe (X Y : SphereTuple d n) :
     dist (fun i => (X i : EucSpace d)) (fun i => (Y i : EucSpace d)) = dist X Y := by
-  simp only [dist_pi_def, Subtype.nndist_eq]
+  simp only [dist_pi_def, Subtype.nnDist_eq]
 
 /-- **Continuous dependence on initial tokens, with the source's
 Grönwall exponent.** The maximum distance at time `t ≥ 0` is bounded by

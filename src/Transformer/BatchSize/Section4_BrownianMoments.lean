@@ -38,7 +38,7 @@ def brownianIncrement {d : ℕ} (k : Fin d) (s t : ℝ≥0) (ω : BrownianSample
 
 /-- The increment has its actual Gaussian law, Section 4.3 (2)--(3). -/
 theorem brownianIncrement_hasLaw {d : ℕ} (k : Fin d) (s t : ℝ≥0) :
-    HasLaw (brownianIncrement k s t) (gaussianReal 0 (nndist (t : ℝ) (s : ℝ)))
+    HasLaw (brownianIncrement k s t) (gaussianReal 0 (nnDist (t : ℝ) (s : ℝ)))
       (brownianNoiseLaw d) :=
   (coordinateBrownian_isBrownian k).toIsPreBrownianReal.hasLaw_sub t s
 
@@ -58,13 +58,13 @@ theorem brownianIncrement_secondMoment {d : ℕ} (k : Fin d) (s t : ℝ≥0)
     (hst : s ≤ t) :
     (∫ ω, brownianIncrement k s t ω ^ 2 ∂brownianNoiseLaw d) = (t : ℝ) - s := by
   have hvar := variance_of_integral_eq_zero
-    (μ := gaussianReal 0 (nndist (t : ℝ) (s : ℝ))) aemeasurable_id (by simp)
+    (μ := gaussianReal 0 (nnDist (t : ℝ) (s : ℝ))) aemeasurable_id (by simp)
   rw [variance_id_gaussianReal] at hvar
   simp only [id_eq] at hvar
   have h := (brownianIncrement_hasLaw k s t).integral_comp
     (continuous_pow 2).aestronglyMeasurable
   rw [← hvar] at h
-  simpa only [Function.comp_def, coe_nndist, Real.dist_eq,
+  simpa only [Function.comp_def, coe_nnDist, Real.dist_eq,
     abs_of_nonneg (sub_nonneg.mpr (NNReal.coe_le_coe.mpr hst))] using h
 
 /-- A coefficient measurable in the joint past is independent of the

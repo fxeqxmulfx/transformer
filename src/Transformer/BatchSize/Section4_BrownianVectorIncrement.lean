@@ -42,14 +42,14 @@ theorem vectorBrownianIncrement_hasLaw (d : ℕ) (s t : ℝ≥0) (hst : s ≤ t)
     (fun ω k => brownian t (ω k) - brownian s (ω k)) = _
   rw [Measure.pi_map_pi (f := fun _ : Fin d => fun ω => brownian t ω - brownian s ω)
     (fun _ => ((measurable_brownian t).sub (measurable_brownian s)).aemeasurable)]
-  have hvar : nndist (t : ℝ) (s : ℝ) = t - s := by
+  have hvar : nnDist (t : ℝ) (s : ℝ) = t - s := by
     apply NNReal.coe_injective
-    simp only [coe_nndist, Real.dist_eq, NNReal.coe_sub hst,
+    simp only [coe_nnDist, Real.dist_eq, NNReal.coe_sub hst,
       abs_of_nonneg (sub_nonneg.mpr (NNReal.coe_le_coe.mpr hst))]
   congr 1
   funext k
   have h : gaussianLimit.map (fun ω => brownian t ω - brownian s ω) =
-      gaussianReal 0 (nndist (t : ℝ) (s : ℝ)) :=
+      gaussianReal 0 (nnDist (t : ℝ) (s : ℝ)) :=
     (isBrownianReal_brownian.toIsPreBrownianReal.hasLaw_sub t s).map_eq
   rw [h, hvar]
 
