@@ -39,6 +39,8 @@ enum Sample {
     WholeHalf,
     /// Minibatches of the whole table.
     Table,
+    /// Minibatches of the first cells of the table in the order of the half, so many of them.
+    First(usize),
 }
 
 /// One network to train.
@@ -125,6 +127,15 @@ fn design(name: &str) -> Result<Vec<Job>> {
                 jobs.push(job);
             }
         }
+        "three-quarters" => {
+            for half in HALVES.take(2) {
+                for start in STARTS {
+                    let mut job = Job::plain("three-quarters", start, half, ORDERS[0]);
+                    job.sample = Sample::First(data::HALF * 3 / 2);
+                    jobs.push(job);
+                }
+            }
+        }
         "switch" => {
             for update in [450, 900, 1500] {
                 for start in STARTS {
@@ -139,7 +150,7 @@ fn design(name: &str) -> Result<Vec<Job>> {
             let fields: Vec<&str> = name.split(':').collect();
             let ["descent", rate, updates, only @ ..] = &fields[..] else {
                 return Err(
-                    "a design is crossed, repeat, parts, recipes, orders, switch or descent:RATE:UPDATES[:START]"
+                    "a design is crossed, repeat, parts, recipes, orders, three-quarters, switch or descent:RATE:UPDATES[:START]"
                         .into(),
                 );
             };
@@ -226,6 +237,7 @@ fn train(trainer: &mut impl Trainer, shape: Shape, job: &Job, folder: &Path) -> 
     let mut split = Split::new(job.half);
     let mut cells: Vec<Row> = match job.sample {
         Sample::Table => split.train.iter().chain(&split.heldout).copied().collect(),
+        Sample::First(count) => split.train.iter().chain(&split.heldout).copied().take(count).collect(),
         _ => split.train.clone(),
     };
     trainer.begin(initial(job.parts, shape))?;
@@ -487,6 +499,18 @@ impl Crossed {
         placed
     }
 
+    /// How many pairs of a start and a frequency win in exactly `m` of the runs of that start, for `m` from 0.
+    fn repeats(&self, placed: &[usize]) -> Vec<usize> {
+        let runs = self.sizes[1] * self.sizes[2];
+        let mut counts = vec![0; runs + 1];
+        for places in placed.chunks(runs) {
+            for frequency in 0..FREQUENCIES {
+                counts[places.iter().filter(|&&place| self.cells[place].wins[frequency] > 0.0).count()] += 1;
+            }
+        }
+        counts
+    }
+
     /// The share of permutations of `factor` whose overlap in the class `shared` is at least the design's.
     fn chance(&self, pairs: &[Vec<f64>], shared: [bool; 3], factor: usize) -> f64 {
         let own: Vec<usize> = (0..self.cells.len()).collect();
@@ -570,12 +594,39 @@ fn compare(file: &Path) -> Result<()> {
             );
         }
     }
+    let crossed = Crossed::new(plain)?;
+    let own: Vec<usize> = (0..crossed.cells.len()).collect();
+    println!("wins of a frequency in the runs of one start, from 0 to all: {:?}", crossed.repeats(&own));
+    let mut random = Random(0x6361757365730003);
+    let mut by_chance = vec![0.0; crossed.sizes[1] * crossed.sizes[2] + 1];
+    for _ in 0..PERMUTATIONS {
+        let counts = crossed.repeats(&crossed.permuted(0, &mut random));
+        by_chance.iter_mut().zip(counts).for_each(|(sum, count)| *sum += count as f64 / PERMUTATIONS as f64);
+    }
+    println!("the same with the starts permuted: {by_chance:.2?}");
     println!("label,against,runs,winners,overlap,least,most,other starts,chance,agreement,other starts");
     let plain_on = |half: u32| -> Vec<&Outcome> {
         plain.iter().filter(|(causes, _)| causes[3..] == [half, ORDERS[0]]).map(|(_, run)| run).collect()
     };
     let base = plain_on(*HALVES.start());
     for ((label, time), runs) in &all {
+        if *time == last && label == "three-quarters" {
+            let crossed = Crossed::new(runs)?;
+            let own: Vec<usize> = (0..crossed.cells.len()).collect();
+            let (overlaps, agreements) = (crossed.pairs(overlap), crossed.pairs(agreement));
+            for (name, shared) in
+                [("nothing", [false, false, true]), ("half", [false, true, true]), ("start", [true, false, true])]
+            {
+                let (value, count) = crossed.class(&overlaps, shared, &own, None);
+                let by_start: Vec<f64> = (0..crossed.sizes[0])
+                    .map(|start| crossed.class(&overlaps, shared, &own, Some((0, start))).0)
+                    .collect();
+                let ((low, high), agreed) = (range(&by_start), crossed.class(&agreements, shared, &own, None).0);
+                println!(
+                    "{label}, {name} shared: {count} pairs, overlap {value:.3} ({low:.3} to {high:.3}), agreement {agreed:.3}"
+                );
+            }
+        }
         if *time != last || label == "plain" || runs.len() != base.len() {
             continue;
         }
@@ -640,9 +691,15 @@ mod tests {
 
     #[test]
     fn designs_have_their_sizes_and_distinct_folders() -> Result<()> {
-        for (name, count) in
-            [("crossed", 64), ("parts", 24), ("recipes", 56), ("orders", 8), ("switch", 24), ("descent:1:3000", 8)]
-        {
+        for (name, count) in [
+            ("crossed", 64),
+            ("parts", 24),
+            ("recipes", 56),
+            ("orders", 8),
+            ("three-quarters", 16),
+            ("switch", 24),
+            ("descent:1:3000", 8),
+        ] {
             let jobs = design(name)?;
             let folders: BTreeSet<PathBuf> = jobs.iter().map(|job| job.folder(Path::new("out"))).collect();
             assert_eq!((jobs.len(), folders.len()), (count, count), "{name}");
@@ -677,6 +734,10 @@ mod tests {
             assert!(crossed.class(&pairs, shared[1 - which], &own, None).0 < 0.0);
             assert!(crossed.chance(&pairs, shared[which], which) < 0.001);
             assert!(crossed.chance(&pairs, shared[1 - which], 1 - which) > 0.99);
+            // Decided by the start: 5 frequencies of each of the 4 starts win in all 6 runs, the others in none.
+            let repeats = crossed.repeats(&own);
+            assert_eq!(repeats.iter().sum::<usize>(), 4 * FREQUENCIES);
+            assert_eq!(repeats[6], if which == 0 { 20 } else { 0 });
         }
     }
 
