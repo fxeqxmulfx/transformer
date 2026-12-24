@@ -70,3 +70,22 @@ Expected, written before the runs (starts 3001 to 3060, half and batches of `fir
 12. `planted` (six random waves get the six lowest copies and are turned to cosines): 0.45 of them end among the six largest, against 0.13.
 13. In the networks at epoch 20 to 45 `v` is real: `Re Σ v² / Σ |v|²` is well above 0 in the winners. In the first round nobody looked, because
     the drive depends only on the three phases together.
+
+### Third round of expectations, after the work was taken up again
+
+Read before these were written: on the 60 starts the regressions with the pulls (all 78 quantities 0.62 against the mean of `first` and `whole`), and the arms `copies`
+(60 networks) and `turned` (60): the outcome follows the new copies at −0.38 and the old ones at 0.00; a wave turned to a cosine gains +0.14. But the turned networks agree
+with the untouched ones at only 0.52, though powers, copies and overlaps are the same, and the copies' shuffle leaves 0.79. So the absolute phases carry about half of the
+outcome, far more than "more cosine than sine" (0.14² = 0.02). Is a wave's phase its own affair, or one of all waves together (the square of the activation makes
+the wave `k` out of `j` and `k − j`)? Three things are added:
+
+- arm `partly`: 23 waves drawn at random are turned by random angles, the 24 others are left alone, the copies put back. Is the order among those left alone kept?
+- arm `again`: the whole table in another order: the agreement of `whole` and `again` is what the start decides if no half leaks.
+- 14 columns: the first pushes on `Up` and `Down` are `−G Downᵀ` and `−Upᵀ G` with `G` the Gram matrix of the rows (from the loss `z_a − z_{a/b}` and the odd half of the
+  activation), and `G e_k` is not along `e_k`. So the copies through `G`, the powers of these pushes and what they add to the drive; and sums over single units (`aligned` and so on).
+
+14. `partly`: agreement among the waves left alone 0.80 (0.70 to 0.90), among the turned 0.45 (0.35 to 0.55).
+15. `whole` against `again`: 0.93 (0.88 to 0.97).
+16. The columns through `G` raise the correlation over five folds at epoch 0 by 0.03 (0.01 to 0.05).
+17. All columns on 200 starts at epoch 0: 0.63 over five folds against the mean of `first` and `whole`; on the test starts 0.57 with `first`, 0.60 with `whole`.
+18. All products of two columns beside the columns add 0.02 or less: what is missing is not a low power of these quantities.

@@ -44,28 +44,31 @@ fn set_copies(weights: &mut [f32], wanted: &[f64]) {
     }
 }
 
-/// Turns each wave whose `wanted` is given by the least angle that makes `e·e` real, positive for `true`, so that the wave
-/// is as much of a cosine as it can be, and a sine for `false`. Its power and its copies stay.
-fn turn(weights: &mut [f32], wanted: &[Option<bool>]) {
+/// The waves `1..=48` of the normalized rows.
+fn row_waves(table: &[f32]) -> Vec<Vec<Complex>> {
+    let rows: Vec<Vec<f64>> = table
+        .chunks_exact(WIDTH)
+        .map(|row| crate::model::rms_norm(&row.iter().map(|&value| f64::from(value)).collect::<Vec<_>>()))
+        .collect();
+    let ordered: Vec<f64> = numbers_by_logarithm().iter().flat_map(|&number| rows[number].iter().copied()).collect();
+    amplitudes(&ordered, WIDTH).split_off(1)
+}
+
+/// Turns the wave `k` by the angle `angles[k - 1]`: `e_k → e^{iθ} e_k`. The raw lengths of the rows stay and the powers are
+/// made equal again.
+fn rotate(weights: &mut [f32], angles: &[f64]) {
     let table = &mut weights[..P * WIDTH];
-    let (numbers, circle) = (numbers_by_logarithm(), circle());
+    let (numbers, circle, waves) = (numbers_by_logarithm(), circle(), row_waves(table));
     let mut rows: Vec<Vec<f64>> = table
         .chunks_exact(WIDTH)
         .map(|row| crate::model::rms_norm(&row.iter().map(|&value| f64::from(value)).collect::<Vec<_>>()))
         .collect();
-    let ordered: Vec<f64> = numbers.iter().flat_map(|&number| rows[number].iter().copied()).collect();
-    for ((wave, wanted), frequency) in amplitudes(&ordered, WIDTH)[1..].iter().zip(wanted).zip(1..) {
-        let Some(cosine) = wanted else { continue };
-        let own = wave.iter().fold((0.0, 0.0), |sum, value| {
-            (sum.0 + value.0 * value.0 - value.1 * value.1, sum.1 + 2.0 * value.0 * value.1)
-        });
-        let aim = if *cosine { 0.0 } else { std::f64::consts::PI };
-        let mut angle = (aim - own.1.atan2(own.0)) / 2.0;
-        angle -= std::f64::consts::PI * (angle / std::f64::consts::PI).round();
+    for ((wave, angle), frequency) in waves.iter().zip(angles).zip(1..) {
         for (time, &number) in numbers.iter().enumerate() {
             let (cosine, sine) = circle[frequency * time % ORDER];
             // Re(e (e^{iθ} − 1) ω^{kt}).
-            let factor = ((angle.cos() - 1.0) * cosine - angle.sin() * sine, (angle.cos() - 1.0) * sine + angle.sin() * cosine);
+            let factor =
+                ((angle.cos() - 1.0) * cosine - angle.sin() * sine, (angle.cos() - 1.0) * sine + angle.sin() * cosine);
             rows[number].iter_mut().zip(wave).for_each(|(value, wave)| *value += wave.0 * factor.0 - wave.1 * factor.1);
         }
     }
@@ -78,6 +81,25 @@ fn turn(weights: &mut [f32], wanted: &[Option<bool>]) {
     equalize(table);
 }
 
+/// Turns each wave whose `wanted` is given by the least angle that makes `e·e` real, positive for `true`, so that the wave
+/// is as much of a cosine as it can be, and a sine for `false`. Its power and its copies stay.
+fn turn(weights: &mut [f32], wanted: &[Option<bool>]) {
+    let angles: Vec<f64> = row_waves(&weights[..P * WIDTH])
+        .iter()
+        .zip(wanted)
+        .map(|(wave, wanted)| {
+            let Some(cosine) = wanted else { return 0.0 };
+            let own = wave.iter().fold((0.0, 0.0), |sum, value| {
+                (sum.0 + value.0 * value.0 - value.1 * value.1, sum.1 + 2.0 * value.0 * value.1)
+            });
+            let aim = if *cosine { 0.0 } else { std::f64::consts::PI };
+            let angle = (aim - f64::atan2(own.1, own.0)) / 2.0;
+            angle - std::f64::consts::PI * (angle / std::f64::consts::PI).round()
+        })
+        .collect();
+    rotate(weights, &angles);
+}
+
 /// `turn`, repeated: the rows are normalized after each turn, which disturbs the waves a little.
 fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
     (0..5).for_each(|_| turn(weights, wanted));
@@ -87,7 +109,16 @@ fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
 pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
     let (mut weights, order) = (even_start(seed), order(seed));
     match arm {
-        Arm::First | Arm::Second | Arm::Whole | Arm::Natural => {}
+        Arm::First | Arm::Second | Arm::Whole | Arm::Again | Arm::Natural => {}
+        Arm::Partly => {
+            let mut random = data::Random(u64::from(seed) ^ 0x706172746c790001);
+            let mut angles = vec![0.0; COUNT];
+            let tau = std::f64::consts::TAU;
+            order[..COUNT / 2].iter().for_each(|&place| angles[place] = tau * random.unit());
+            let copies = column(&weights, "copy_uw");
+            rotate(&mut weights, &angles);
+            set_copies(&mut weights, &copies);
+        }
         Arm::Copies => {
             let copies = column(&weights, "copy_uw");
             let wanted: Vec<f64> = order.iter().map(|&place| copies[place]).collect();
@@ -156,6 +187,18 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
                 note("turned: agreement with the untouched network", product(&result, plain));
             }
         }
+        if let (Some(result), Some(plain)) = (outcome(Arm::Partly, seed), &plain) {
+            let among = |places: &[usize]| {
+                let part = |values: &[f64]| standardized(&places.iter().map(|&place| values[place]).collect::<Vec<_>>());
+                product(&part(&result), &part(plain))
+            };
+            note("partly turned: agreement with the untouched network", product(&result, plain));
+            note("partly turned: the same among the turned waves", among(&order[..COUNT / 2]));
+            note("partly turned: the same among the waves left alone", among(&order[COUNT / 2..]));
+        }
+        if let (Some(whole), Some(again)) = (outcome(Arm::Whole, seed), outcome(Arm::Again, seed)) {
+            note("whole table, two orders of the batches: agreement", product(&whole, &again));
+        }
         if let Some(result) = outcome(Arm::Planted, seed) {
             let top = |result: &[f64]| {
                 let mut ranked: Vec<usize> = (0..COUNT).collect();
@@ -201,6 +244,29 @@ mod tests {
         let square = |values: &mut dyn Iterator<Item = f32>| values.map(|value| value * value).sum::<f32>();
         let moved = square(&mut plain[down..].iter().zip(&shuffled[down..]).map(|(first, second)| first - second));
         assert!(moved < 0.03 * square(&mut plain[down..].iter().copied()), "{moved}");
+    }
+
+    /// Waves left alone stay as they are while the others turn; copies and powers stay.
+    #[test]
+    fn half_of_the_waves_are_turned() {
+        let (plain, partly) = (even_start(9), start(Arm::Partly, 9));
+        let along = |first: &[Complex], second: &[Complex]| {
+            first.iter().zip(second).fold((0.0, 0.0), |sum, (first, second)| {
+                (sum.0 + first.0 * second.0 + first.1 * second.1, sum.1 + first.1 * second.0 - first.0 * second.1)
+            })
+        };
+        let (old, new) = (row_waves(&plain[..P * WIDTH]), row_waves(&partly[..P * WIDTH]));
+        let angles: Vec<f64> = order(9)
+            .iter()
+            .map(|&place| {
+                let overlap = along(&new[place], &old[place]);
+                assert!(overlap.0.hypot(overlap.1) > 0.98 * power(&old[place]), "{overlap:?}");
+                overlap.1.atan2(overlap.0).abs()
+            })
+            .collect();
+        assert!(angles[..COUNT / 2].iter().sum::<f64>() > 20.0 && angles[COUNT / 2..].iter().all(|&angle| angle < 0.1));
+        let old = column(&plain, "copy_uw");
+        assert!(largest(&old, &column(&partly, "copy_uw")) < 0.02 * estimate(&old).1 * (COUNT as f64).sqrt());
     }
 
     /// Turned waves are cosines and sines, with the powers equal and the copies as before.

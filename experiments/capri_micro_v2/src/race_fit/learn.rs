@@ -15,9 +15,9 @@ fn tested(start: u32) -> bool {
     start >= 3201 || (1131..2000).contains(&start)
 }
 /// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
-const LOGARITHMIC: [&str; 14] = [
+const LOGARITHMIC: [&str; 19] = [
     "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
-    "uw_square", "vw_square", "pace", "uvw_square", "participation",
+    "uw_square", "vw_square", "pace", "uvw_square", "participation", "gram_u", "gram_v", "gram_w", "aligned", "aligned_square",
 ];
 
 /// One checkpoint: `columns[c][k - 1]`, standardized.

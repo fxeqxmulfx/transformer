@@ -5,7 +5,7 @@ use super::*;
 use std::io::Write;
 
 /// The columns of `read` after the arm, the start, the epoch and the frequency.
-pub const NAMES: [&str; 78] = [
+pub const NAMES: [&str; 92] = [
     // What the network holds of the wave: its share of the rows' power, `Σ A B C / 8` and the drive.
     "row_power", "size", "drive",
     // Of the rows alone: `e·e` (more cosine than sine), its square (circle or line), `e* J e` squared, how few channels
@@ -40,6 +40,14 @@ pub const NAMES: [&str; 78] = [
     // At the start alone (0 later): the pull of the loss of the whole table on the wave, `−Re ⟨e_k, ∂L⟩` through the rows,
     // through `Up` as `a`, as `b`, and through `Down`; then the same for the first update of AdamW, `−sign ∂L`.
     "pull_rows", "pull_u", "pull_v", "pull_w", "step_rows", "step_u", "step_v", "step_w",
+    // Through the Gram matrix `G` of the rows without their mean, by which the first pushes on `Up` and `Down` go,
+    // `−G Downᵀ` and `−Upᵀ G`: `Re ⟨u, Down G e⟩`, `Re ⟨w, Upᵀ G e⟩`, `Re ⟨v, Down G J e⟩`, the powers of these three
+    // changes of `u`, `w` and `v`, and what they add to the drive.
+    "gram_copy_uw", "gram_copy_wu", "gram_copy_vw", "gram_u", "gram_w", "gram_v", "gram_drive_u", "gram_drive_v",
+    "gram_drive_w",
+    // The units one by one: with `d_i = u v̄ w̄`, `|Σ d_i|²`, the sum of the positive `Re d_i`, that of their squares, of
+    // `Re d_i |Re d_i|`, and of `Re d_i` times the unit's own pace.
+    "drive_square", "aligned", "aligned_square", "drive_bent", "drive_pace",
 ];
 
 fn times(first: Complex, second: Complex) -> Complex {
@@ -69,7 +77,9 @@ pub struct Waves {
     roles: [Vec<Vec<Complex>>; 3],
     /// `Σ_i u_i(t)² w_i`'s two factors on the wave: the waves of `u_i u_i` and of `u_i w_i` over the logarithms.
     squares: [Vec<Vec<Complex>>; 2],
-    /// The last eight columns, by frequency.
+    /// The changes `Down G e`, `Down G J e` and `Upᵀ G e` of `u`, `v` and `w`, but for a common factor.
+    pushed: [Vec<Vec<Complex>>; 3],
+    /// The columns from `pull_rows` to `step_w`, by frequency.
     pulls: Option<Vec<[f64; 8]>>,
 }
 
@@ -134,7 +144,32 @@ impl Waves {
             amplitudes(&reads.iter().zip(other).map(|(first, second)| first * second).collect::<Vec<_>>(), HIDDEN)
         };
         let squares = [mixed(&reads), mixed(&writes)];
-        Self { rows, zero: row(0), roles, squares, pulls: None }
+        let centred = |values: &[f64], columns: usize| -> Vec<f64> {
+            let mut mean = vec![0.0; columns];
+            for line in values.chunks_exact(columns) {
+                mean.iter_mut().zip(line).for_each(|(mean, value)| *mean += value / ORDER as f64);
+            }
+            values.chunks_exact(columns).flat_map(|line| line.iter().zip(&mean).map(|(value, mean)| value - mean)).collect()
+        };
+        let flat = centred(&ordered, WIDTH);
+        let through_gram = |wave: &[Complex], signal: &[f64]| {
+            let mut out = vec![(0.0, 0.0); HIDDEN];
+            for (row, signal) in flat.chunks_exact(WIDTH).zip(signal.chunks_exact(HIDDEN)) {
+                let along = total(row.iter().zip(wave).map(|(row, value)| (row * value.0, row * value.1)));
+                for (sum, value) in out.iter_mut().zip(signal) {
+                    sum.0 += along.0 * value / ORDER as f64;
+                    sum.1 += along.1 * value / ORDER as f64;
+                }
+            }
+            out
+        };
+        let (flat_reads, flat_writes) = (centred(&reads, HIDDEN), centred(&writes, HIDDEN));
+        let pushed = [
+            rows.iter().map(|wave| through_gram(wave, &flat_writes)).collect(),
+            rows.iter().map(|wave| through_gram(&turned(wave), &flat_writes)).collect(),
+            rows.iter().map(|wave| through_gram(wave, &flat_reads)).collect(),
+        ];
+        Self { rows, zero: row(0), roles, squares, pushed, pulls: None }
     }
 
     /// `e_k`, and `u` at `k` over the units.
@@ -335,6 +370,26 @@ impl Waves {
         ]);
         values.extend(self.triples(frequency));
         values.extend(self.pulls.as_ref().map_or([0.0; 8], |pulls| pulls[frequency]));
+        let [u_push, v_push, w_push] = [0, 1, 2].map(|role| &self.pushed[role][frequency]);
+        values.extend([copy(u, u_push).0, copy(w, w_push).0, copy(v, v_push).0]);
+        values.extend([power(u_push), power(w_push), power(v_push)]);
+        let product = |unit: usize| against(u[unit], times(v[unit], w[unit]));
+        values.extend([
+            sum(&|unit| against(u_push[unit], times(v[unit], w[unit])).0),
+            sum(&|unit| against(u[unit], times(v_push[unit], w[unit])).0),
+            sum(&|unit| against(u[unit], times(v[unit], w_push[unit])).0),
+        ]);
+        let pace = |unit: usize| {
+            let [u, v, w] = [u, v, w].map(|role| square(role[unit]));
+            u * v + u * w + v * w
+        };
+        values.extend([
+            square(total(units.clone().map(product))),
+            sum(&|unit| product(unit).0.max(0.0)),
+            sum(&|unit| product(unit).0.max(0.0).powi(2)),
+            sum(&|unit| product(unit).0 * product(unit).0.abs()),
+            sum(&|unit| product(unit).0 * pace(unit)),
+        ]);
         assert_eq!(values.len(), NAMES.len());
         values
     }
@@ -429,6 +484,35 @@ mod tests {
                     ((plus - minus) / (4.0 * f64::from(rate)), before.quantities(frequency)[place(pull)]);
                 assert!((growth - expected).abs() < 0.02 * expected.abs().max(1.0), "{pull} {frequency}: {growth} {expected}");
             }
+        }
+    }
+
+    /// The pushes are those of the Gram matrix of the rows less their mean, written out.
+    #[test]
+    fn the_pushes_go_through_the_gram_matrix() {
+        let weights = data::initial(5, WIDTH, 1, HIDDEN);
+        let (waves, shape) = (Waves::of(&weights), shape());
+        let rows: Vec<Vec<f64>> = numbers_by_logarithm()
+            .iter()
+            .map(|&number| {
+                crate::model::rms_norm(&weights[number * WIDTH..][..WIDTH].iter().map(|&value| f64::from(value)).collect::<Vec<_>>())
+            })
+            .collect();
+        let mean: Vec<f64> = (0..WIDTH).map(|place| rows.iter().map(|row| row[place]).sum::<f64>() / ORDER as f64).collect();
+        let gram = |first: usize, second: usize| {
+            rows.iter().map(|row| (row[first] - mean[first]) * (row[second] - mean[second])).sum::<f64>() / ORDER as f64
+        };
+        let (wave, unit) = (&waves.rows[11], 3);
+        let image: Vec<Complex> = (0..WIDTH)
+            .map(|first| total((0..WIDTH).map(|second| (gram(first, second) * wave[second].0, gram(first, second) * wave[second].1))))
+            .collect();
+        let through = |weight: &dyn Fn(usize) -> f32| {
+            total((0..WIDTH).map(|place| (f64::from(weight(place)) * image[place].0, f64::from(weight(place)) * image[place].1)))
+        };
+        let write = through(&|place| weights[shape.down(0) + unit * WIDTH + place]);
+        let read = through(&|place| weights[shape.up(0) + place * HIDDEN + unit]);
+        for (found, expected) in [(waves.pushed[0][11][unit], write), (waves.pushed[2][11][unit], read)] {
+            assert!(close(found.0, expected.0) && close(found.1, expected.1), "{found:?} {expected:?}");
         }
     }
 

@@ -138,12 +138,17 @@ enum Arm {
     Turned,
     /// As `First`, from a start in which six waves get the lowest copies and are turned to cosines.
     Planted,
+    /// As `First`, from a start in which half of the waves, drawn at random, are turned by random angles.
+    Partly,
+    /// As `Whole`, in another order: what the batches alone change.
+    Again,
     /// The shared networks of the first round, with their natural powers; they are only read.
     Natural,
 }
 
-const ARMS: [Arm; 7] =
-    [Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Natural];
+const ARMS: [Arm; 9] = [
+    Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Again, Arm::Natural,
+];
 
 impl Arm {
     fn name(self) -> &'static str {
@@ -154,6 +159,8 @@ impl Arm {
             Arm::Copies => "copies",
             Arm::Turned => "turned",
             Arm::Planted => "planted",
+            Arm::Partly => "partly",
+            Arm::Again => "again",
             Arm::Natural => "natural",
         }
     }
@@ -163,10 +170,14 @@ impl Arm {
     }
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
-        let own = if matches!(self, Arm::Second | Arm::Whole) { seed + OTHER } else { seed };
+        let own = match self {
+            Arm::Second | Arm::Whole => seed + OTHER,
+            Arm::Again => seed + 2 * OTHER,
+            _ => seed,
+        };
         let split = Split::new(own);
         let mut cells = split.train;
-        if self == Arm::Whole {
+        if matches!(self, Arm::Whole | Arm::Again) {
             cells.extend(split.heldout);
         }
         let count = cells.len();
@@ -299,7 +310,7 @@ pub fn command(args: &[String]) -> Result<()> {
     };
     match words[..] {
         [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
-            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned or planted")?;
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly or again")?;
             let last = last.first().map(|last| last.parse()).transpose()?;
             train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
