@@ -90,3 +90,19 @@ of the row power.
    much more than the row power at epoch 0 alone foretells: at least two thirds of what the start decides is in
    the 48 row powers.
 14. The closed run from the weights of epoch 0 hits at least as many winners as the row powers at epoch 0.
+
+## Written before the scalar law was run
+
+The closed run of the whole network keeps the size of the drives from epoch 0 to 100 and from 70 to 100, then
+diverges: from 100 on the real pull is the small difference of the clock's and the cost. So the late race is tried
+in its scalar form, one number for each frequency,
+
+    S_k' = β q̄_k S_k^{5/3} − Λ S_k,   q̄_k = (1 − ⟨cos kγ⟩) / mean, the softmax of the network's own drives,    (5)
+
+with two numbers `β, Λ` for each interval between checkpoints, fitted to seeds 1001–1050, tested on the others.
+
+15. From epoch 70: the median summed drive within a factor 1.3 of the real one at every checkpoint to 300; rank
+   correlation and hits within 0.03 of those of the order at epoch 70 (the law keeps the order but for `q̄`).
+16. With the exponent 1 in place of 5/3 (each frequency at one exponential pace, no threshold) the error of `ln S`
+   at 300 is at least 20% larger; with `q̄ = 1` the strongest are too strong: the summed drive is too large by a
+   factor of 1.5 or more.
