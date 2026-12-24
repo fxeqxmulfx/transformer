@@ -83,7 +83,8 @@ fn read_firsts(file: &str) -> crate::Result<BTreeMap<u32, Vec<First>>> {
 fn solve(mut matrix: Vec<Vec<f64>>, mut right: Vec<f64>) -> Vec<f64> {
     let count = right.len();
     for column in 0..count {
-        let pivot = (column..count).max_by(|&one, &two| matrix[one][column].abs().total_cmp(&matrix[two][column].abs()));
+        let pivot =
+            (column..count).max_by(|&one, &two| matrix[one][column].abs().total_cmp(&matrix[two][column].abs()));
         let pivot = pivot.expect("a row is left");
         matrix.swap(column, pivot);
         right.swap(column, pivot);
@@ -116,7 +117,10 @@ pub(super) fn set_powers(weights: &mut Weights, wanted: &[f64], clock: &Clock) {
         }
         let waves = waves_of(&weights.table, width, clock);
         let mut constant = vec![0.0; width];
-        clock.numbers.iter().for_each(|&number| add(&mut constant, 1.0 / ORDER as f64, &weights.table[number * width..][..width]));
+        clock
+            .numbers
+            .iter()
+            .for_each(|&number| add(&mut constant, 1.0 / ORDER as f64, &weights.table[number * width..][..width]));
         let left = |powers: &[f64]| 1.0 - powers.iter().sum::<f64>();
         let growth = (left(wanted) / left(&shares)).sqrt() - 1.0;
         for (time, &number) in clock.numbers.iter().enumerate() {
@@ -326,9 +330,64 @@ fn places(values: &[f64]) -> Vec<f64> {
     places.into_iter().map(|place| (place - middle) / deviation).collect()
 }
 
+/// `read` of the means of the columns over the starts, one row a start, and its error by leaving out each start in turn.
+fn of_the_means(rows: &[Vec<f64>], read: &dyn Fn(&[f64]) -> f64) -> (f64, f64) {
+    let value = |left_out: Option<usize>| {
+        let kept = || rows.iter().enumerate().filter(|(place, _)| Some(*place) != left_out);
+        let column = |at: usize| mean(&kept().map(|(_, row)| row[at]).collect::<Vec<f64>>());
+        read(&(0..rows[0].len()).map(column).collect::<Vec<f64>>())
+    };
+    let values: Vec<f64> = (0..rows.len()).map(|place| value(Some(place))).collect();
+    let (middle, count) = (mean(&values), rows.len() as f64);
+    let error = (values.iter().map(|value| (value - middle).powi(2)).sum::<f64>() * (count - 1.0) / count).sqrt();
+    (value(None), error)
+}
+
+/// The place of a frequency at 300 read as a sum of three parts that know nothing of one another: the row powers, the rest of
+/// the start, and what the half and the batches add. `original` and `untouched`, two trainings of one start, give the parts:
+/// the powers hold `r r'` of the variance (`r`, `r'`: their correlations with the two), the start `r₁₂`. The sum then foretells
+/// how far the changed starts agree with the original, and says how much of the start's part each change takes away.
+fn sum_of_parts(arms: &[Arm], seeds: &[u32]) -> Vec<String> {
+    let find = |name: &str| arms.iter().find(|arm| arm.name == name);
+    let (Some(original), Some(untouched)) = (find("original"), find("untouched")) else {
+        return Vec::new();
+    };
+    let changed = ["equal", "shuffled", "copies"].map(find);
+    let rows: Vec<Vec<f64>> = seeds
+        .iter()
+        .map(|seed| {
+            let power: Vec<f64> = original.firsts[seed][..KNOWN].iter().map(|first| first.share).collect();
+            let (one, two) = (&original.outcomes[seed].0, &untouched.outcomes[seed].0);
+            let with = |drives: &Vec<f64>| {
+                changed.map(|arm| arm.map_or(f64::NAN, |arm| rank_correlation(drives, &arm.outcomes[seed].0)))
+            };
+            let known = [rank_correlation(&power, one), rank_correlation(&power, two), rank_correlation(one, two)];
+            [&known[..], &with(one), &with(two)].concat()
+        })
+        .collect();
+    let powers = |row: &[f64]| row[0] * row[1];
+    let left = |row: &[f64]| (1.0 - powers(row)).sqrt();
+    let readings: [(&str, &dyn Fn(&[f64]) -> f64); 9] = [
+        ("part of the start's say that the row powers hold", &|row| powers(row) / row[2]),
+        ("original and equal, foretold", &|row| (row[2] - powers(row)) / left(row)),
+        ("original and equal, measured less foretold", &|row| row[3] - (row[2] - powers(row)) / left(row)),
+        ("original and shuffled, foretold", &|row| row[2] - powers(row)),
+        ("original and shuffled, measured less foretold", &|row| row[4] - (row[2] - powers(row))),
+        ("untouched and shuffled (one half), foretold", &|row| 1.0 - powers(row)),
+        ("untouched and shuffled (one half), measured less foretold", &|row| row[7] - (1.0 - powers(row))),
+        ("part of the start's say taken away with the copies", &|row| (row[3] - row[5]) * left(row) / row[2]),
+        ("part of the start's say left with equal powers and shuffled copies", &|row| row[5] * left(row) / row[2]),
+    ];
+    let lines = readings.iter().map(|(name, read)| (name, of_the_means(&rows, *read)));
+    lines
+        .filter(|line| line.1.0.is_finite())
+        .map(|(name, (value, error))| format!("{name}: {value:.3} ± {error:.3}"))
+        .collect()
+}
+
 /// For each pair of arms, how well the strengths at 300 of the networks of one start agree (rank correlation over 47
 /// frequencies; hits: the share of the first's winners among as many strongest of the second), with the next start's network
-/// in place of the start's own as the control; and the same for the readings of the start against each arm.
+/// in place of the start's own as the control; and the same for the readings of the start against each arm. Then `sum_of_parts`.
 pub(super) fn agreement(arms: &[String], roots: [f64; 3]) -> crate::Result<Vec<String>> {
     let arms: Vec<Arm> = arms.iter().map(|text| Arm::read(text)).collect::<Result<_, _>>()?;
     let seeds: Vec<u32> = arms[0]
@@ -350,13 +409,16 @@ pub(super) fn agreement(arms: &[String], roots: [f64; 3]) -> crate::Result<Vec<S
             columns[3].push(shared(&other, drives, *count));
         }
         let rank = columns[0].clone();
-        let error = (rank.iter().map(|value| (value - mean(&rank)).powi(2)).sum::<f64>() / (rank.len() - 1) as f64
+        let error = (rank.iter().map(|value| (value - mean(&rank)).powi(2)).sum::<f64>()
+            / (rank.len() - 1) as f64
             / rank.len() as f64)
             .sqrt();
         [mean(&columns[0]), error, mean(&columns[1]), mean(&columns[2]), mean(&columns[3])]
     };
     let text = |[rank, error, hits, other_rank, other_hits]: [f64; 5]| {
-        format!("rank {rank:.3} ± {error:.3}, hits {hits:.3}; another start: rank {other_rank:.3}, hits {other_hits:.3}")
+        format!(
+            "rank {rank:.3} ± {error:.3}, hits {hits:.3}; another start: rank {other_rank:.3}, hits {other_hits:.3}"
+        )
     };
     for (index, arm) in arms.iter().enumerate() {
         for other in &arms[index + 1..] {
@@ -364,6 +426,7 @@ pub(super) fn agreement(arms: &[String], roots: [f64; 3]) -> crate::Result<Vec<S
             lines.push(format!("networks: {} and {}: {}", arm.name, other.name, text(values)));
         }
     }
+    lines.extend(sum_of_parts(&arms, &seeds));
     for arm in &arms {
         for (index, source) in arms.iter().enumerate() {
             if index != 0 && source.name != arm.name {
@@ -384,9 +447,8 @@ pub(super) fn agreement(arms: &[String], roots: [f64; 3]) -> crate::Result<Vec<S
         // All readings of the arm's own start together: the part of the variance of the places at 300.
         let mut columns: Vec<Vec<f64>> = Vec::new();
         for (_, read) in READINGS {
-            let column = |seed: &u32| -> Vec<f64> {
-                arm.firsts[seed][..KNOWN].iter().map(|first| read(first, roots)).collect()
-            };
+            let column =
+                |seed: &u32| -> Vec<f64> { arm.firsts[seed][..KNOWN].iter().map(|first| read(first, roots)).collect() };
             let sample = column(&seeds[0]);
             if !sample.iter().all(|value| (value / sample[0] - 1.0).abs() < 1e-3) {
                 columns.push(seeds.iter().flat_map(|seed| places(&column(seed))).collect());
@@ -453,6 +515,15 @@ mod tests {
             let ratio = whole / first.pace([1.0; 3]);
             assert!((0.99..1.3).contains(&ratio), "{ratio}");
         }
+    }
+
+    #[test]
+    fn a_reading_of_the_means_and_its_error() {
+        let read = |row: &[f64]| row[0] * row[1] / row[2];
+        let (part, error) = of_the_means(&[const { [0.5, 0.6, 0.7] }; 5].map(Vec::from), &read);
+        assert!((part - 0.3 / 0.7).abs() < 1e-12 && error < 1e-12);
+        let (part, error) = of_the_means(&[vec![0.4, 0.6, 0.6], vec![0.6, 0.6, 0.6]], &read);
+        assert!((part - 0.5).abs() < 1e-12 && (error - 0.1).abs() < 1e-12, "{part} {error}");
     }
 
     #[test]

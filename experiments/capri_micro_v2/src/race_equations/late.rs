@@ -54,9 +54,9 @@ pub(super) fn straight(start: usize, real: &Real) -> Vec<String> {
     lines
 }
 
-/// The late race in `real`: where growth changes sign (the running median of 301 neighbours in size), for all networks and for the
-/// thirds of them by summed drive; and the slopes of the growth of `ln S` on its size alone, then on size and the growth of
-/// the interval before.
+/// The late race in `real`: where growth changes sign (the running median of 301 neighbours in size), for all networks and for
+/// the thirds of them by summed drive; the plain slope of `ln S` on `ln S` among the drives above 5% of the sum; and the slopes
+/// of the growth of `ln S` on its size alone, then on size and the growth of the interval before.
 pub(super) fn persistence(real: &Real) -> Vec<String> {
     let mut seeds: Vec<u32> = real.keys().filter(|key| key.1 == 300).map(|key| key.0).collect();
     seeds.retain(|&seed| MARKS.iter().all(|&mark| real.contains_key(&(seed, mark))));
@@ -86,6 +86,24 @@ pub(super) fn persistence(real: &Real) -> Vec<String> {
             seeds.len(),
             crossing(&seeds),
             thirds.join(", ")
+        ));
+        let slopes: Vec<f64> = seeds
+            .iter()
+            .filter_map(|&seed| {
+                let (before, after) = (&real[&(seed, pair[0])].0[..KNOWN], &real[&(seed, pair[1])].0[..KNOWN]);
+                let least = before.iter().sum::<f64>() / 20.0;
+                let large = |drives: &[f64]| -> Vec<f64> {
+                    let kept = drives.iter().zip(before).filter(|(_, first)| **first > least);
+                    kept.map(|(drive, _)| drive.max(FLOOR).ln()).collect()
+                };
+                (large(before).len() >= 4).then(|| plane(&[large(before)], &large(after)).0[0])
+            })
+            .collect();
+        let below = slopes.iter().filter(|slope| **slope < 1.0).count();
+        lines.push(format!(
+            "  drives above 5% of the sum: plain slope of ln S below 1 in {below} of {}, {}",
+            slopes.len(),
+            summary(slopes)
         ));
     }
     for triple in MARKS.windows(3) {
