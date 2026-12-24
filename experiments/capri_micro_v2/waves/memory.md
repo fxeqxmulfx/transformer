@@ -130,3 +130,23 @@ depend on `N` either, and a cell's own part is `1 / N` of it.
     rate at every `N ≥ 2328` as at 4656, to within 25%. The list's lift at update 450 goes like `1 / N`: twice as large at 2328 as at 4656.
     For a share `s = N / 96²` of trained cells a pure list of size `x` has clock lift `s x` and list lift `(1 − s) x` on the trained
     cells, so the waves are the clock lift less `s / (1 − s)` of the list lift.
+
+### What seeds 11 and 17 showed on fewer cells, and the rule read off them (made after looking, so it needs its own test)
+
+The waves grow by the same clock at every `N` (waves lift 0.11 to 0.20 at update 450 for `N` from 1862 to 4656) as long as the
+trained cells are still wrong. The list finishes the sooner the fewer the cells, and with it the push ends. So it is a race
+against one clock: what matters is how large the waves are at the update where 99% of the trained cells are right:
+0.12 at 2328 (never generalizes), 0.5 at 2794 (11,500 updates to half of the held-out cells), 1.3 at 3259 (3,500), 3.7 at 3725 (2,275),
+6 at 4190 (2,050), 9.5 at 4656 (1,900).
+
+## Predictions, set 5: change the speed of the list and nothing else about the task (before any other shape was trained)
+
+Two seeds (11, 17), 12,000 updates at most (8,000 for the larger one).
+
+12. A network three times smaller (`W 64, H 64`) is slower to finish its list: 99% of the trained cells at least 1.5 times later
+    than `W 128, H 128` at `N = 2794` and 3259. So it needs *fewer* updates to half of the held-out cells: under 5,000
+    at 2794 (against 11,500) and under 2,800 at 3259 (against 3,600).
+13. A network with twice the units (`W 128, H 256`) finishes its list sooner (at most 0.85 of the time) and finds the waves
+    later: above 5,000 updates at 3259, and more than 1.1 times the updates of `H 128` at 4190.
+14. In at least 6 of these 8 runs the updates to half of the held-out cells are those the rule above gives for the
+    waves at the 99% mark, to within a factor 1.5.
