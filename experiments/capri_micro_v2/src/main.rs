@@ -819,20 +819,24 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
-/// `memory` (`waves/memory.md`, `race_memory.rs`):
-/// - `shuffled | prices | train | follow | race, see main.rsSEED OUT` writes the table with its answers shuffled, for `train --table`;
-/// - `prices OUT.csv STARTS SEED,... CELLS,...` what a unit pays on the trained cells, of `a / b` and of
-///   the shuffled table;
-/// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... division|shuffled` trains on the CPU, three
-///   runs at a time, and saves the states at the updates KEPT;
+/// `memory` (`waves/memory.md`, `race_memory.rs`). NAME is a table: `division` (`a / b`), `shuffled`, `latin` (a random
+/// Latin square), or `mixed-K` (the first K trained cells keep `a / b`, the answers of the others are shuffled).
+/// - `table NAME SEED OUT [--cells COUNT]` writes the table for `train --table`;
+/// - `prices OUT.csv STARTS SEED,... CELLS,... NAME...` what a unit pays on the trained cells of each table;
+/// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... NAME [--every N] [--temperature T --after UPDATE]`
+///   trains on the CPU, three runs at a time, scores after every N updates (25) and saves the states at the updates
+///   KEPT; after UPDATE the loss is that of the logits over T;
 /// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
 ///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
-///   and `--table SEED` takes the answers of `shuffled SEED`.
+///   and `--table SEED` takes the answers of `table shuffled SEED`.
 /// - `race CURVES.csv READINGS.csv...` the waves of each run of `train` when 99% of its trained cells are right.
 fn memory(args: &[String], variant: Variant) -> Result<()> {
     let mut args = args.to_vec();
     let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
     let table = take_count(&mut args, "--table")?.map(|seed| race_memory::shuffled(seed as u32));
+    let between = take_count(&mut args, "--every")?.unwrap_or(25);
+    let temperature = take_text(&mut args, "--temperature")?.map_or(Ok(1.0), |text| text.parse())?;
+    let heat = (temperature, take_count(&mut args, "--after")?.unwrap_or(0));
     let split_of = |seed: u32, cells: usize, table: Option<&Vec<u32>>| {
         let mut split = Split::new(seed);
         split.train.truncate(cells);
@@ -844,20 +848,21 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
     };
     let list = |text: &str| text.split(',').map(str::parse::<usize>).collect::<std::result::Result<Vec<_>, _>>();
     match &args[..] {
-        [command, seed, out] if command == "shuffled" => {
-            let answers = race_memory::shuffled(seed.parse()?);
+        [command, name, seed, out] if command == "table" => {
+            let answers = race_memory::table(name, seed.parse()?, cells)?.ok_or("a / b needs no file")?;
             let rows = answers.chunks(data::P - 1);
             let lines = rows.map(|row| row.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
             std::fs::write(out, lines.collect::<Vec<_>>().join("\n") + "\n")?;
         }
-        [command, out, starts, seeds, counts] if command == "prices" => {
+        [command, out, starts, seeds, counts, names @ ..] if command == "prices" => {
             let mut out = std::fs::File::create(out)?;
             writeln!(out, "{}", race_memory::PRICE_HEADER)?;
             for seed in list(seeds)? {
-                let table = race_memory::shuffled(seed as u32);
+                let tables: Vec<_> =
+                    names.iter().map(|name| race_memory::table(name, seed as u32, HALF)).collect::<Result<_>>()?;
                 for cells in list(counts)? {
-                    for (name, table) in [("division", None), ("shuffled", Some(&table))] {
-                        let mut split = split_of(seed as u32, HALF, table);
+                    for (name, table) in names.iter().zip(&tables) {
+                        let mut split = split_of(seed as u32, HALF, table.as_ref());
                         // Past the half, the first held-out cells too.
                         split.train.append(&mut split.heldout);
                         split.train.truncate(cells);
@@ -894,10 +899,11 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
             writeln!(file.lock().expect("the file"), "{}", race_memory::CURVE_HEADER)?;
             let work = || -> Result<()> {
                 while let Some((seed, cells)) = { queue.lock().expect("the queue").next() } {
-                    let table = (name == "shuffled").then(|| race_memory::shuffled(seed));
+                    let table = race_memory::table(name, seed, cells)?;
                     let split = split_of(seed, cells, table.as_ref());
                     let folder = out.join(format!("{name}-{cells}-s{seed}-"));
-                    let job = (&split, adamw("0.001:0.01:1e-8")?, updates);
+                    let adamw = adamw("0.001:0.01:1e-8")?;
+                    let job = (&split, race_memory::Course { adamw, updates, between, heat });
                     let lines = race_memory::train((name, seed, shape), job, (&folder, &kept))?;
                     writeln!(file.lock().expect("the file"), "{}", lines.join("\n"))?;
                 }
@@ -913,7 +919,7 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
             println!("{}", race_memory::RACE_HEADER);
             race_memory::race(&std::fs::read_to_string(curves)?, &readings).iter().for_each(|line| println!("{line}"));
         }
-        _ => return Err("usage: memory shuffled | prices | follow, see main.rs".into()),
+        _ => return Err("usage: memory table | prices | train | follow | race, see main.rs".into()),
     }
     Ok(())
 }

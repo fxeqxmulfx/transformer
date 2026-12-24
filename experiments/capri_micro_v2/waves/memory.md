@@ -257,3 +257,22 @@ Two seeds (11, 17), 12,000 updates at most (8,000 for the larger one).
 15. (Written after the four runs of the small network were read, before these.) The small network answers half of the held-out
     cells at `N = 2328` within 8,000 updates on both seeds, where the larger one does not in 20,000; at 1862, where 99% of the ascents
     end in a wave but a wave is paid no more than a list, it does not in 12,000.
+
+## Predictions, set 6 (after a review; written before any of these runs)
+
+The review showed three things in the runs above: `a / b` is learned by heart more slowly than shuffled answers, `N = 2328` generalizes after all
+(half of the held-out cells after 34,000 and 42,000 updates on two of three seeds of the reviewer's trainer), and cells with shuffled answers added to the true ones do not bring the
+waves sooner although they keep the list busy: none of 16 networks. So "price" was measured with the wrong list, and "time" was never tested alone.
+
+16. *The right list.* A shuffled table lets one row hold the same answer several times, `a / b` never. A random Latin square
+    has the same rule as `a / b` and no group. On it the best list unit is paid 1.5 to 1.9 at `N = 4656` (shuffled 2.5) and 1.45 to 1.6 at 1862 (`a / b` 1.50 to 1.55), no ascent ends as a wave, and
+    the network learns it as slowly as `a / b` at first: trained loss at update 450 within 0.15 of that on `a / b` for each of 4 seeds, so
+    above the shuffled one. To 99% of the trained cells it takes longer than the shuffled table (over 2,350 updates).
+17. *Added wrong cells, on the GPU, new seeds 37 and 41.* 3725 true cells alone: half of the held-out cells by 2,700 updates. With 931 shuffled cells more:
+    not within 12,000. 2328 true and 2328 shuffled: at most 200 held-out cells.
+18. *Fewer cells for longer.* `N = 1862`, 60,000 updates, seeds 11, 17, 23 (CPU) and 17 (GPU, 50,000): none reaches half of the held-out cells.
+19. *Does the end of the push stop the waves?* After update 500, when the list is done, the loss is that of the logits over 4, so that an
+    answered cell goes on pushing; the cells, the network, the batches and the first 500 updates are those of the runs above. If the end of the push is
+    what stops the waves, `N = 2328` reaches half of the held-out cells within 8,000 updates on all of seeds 11, 17, 23 (it had at most 192 cells at 12,000),
+    and 1862 on at least 2 of 3 within 12,000. If it is not, they stay under 1,000 cells. Where a list is paid more than a wave the push does not help:
+    `N = 931` stays under 200 cells. At 1397, where 14.5% of the ascents end as waves, I do not know.

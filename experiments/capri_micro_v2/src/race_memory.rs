@@ -31,6 +31,75 @@ pub fn shuffled(seed: u32) -> Vec<u32> {
     answers
 }
 
+/// The table of `a / b` in which the trained cells from the `kept`-th to the `cells`-th have their answers shuffled
+/// among themselves (`a = 0` stays): `kept` cells agree on the waves and the others can only be listed.
+pub fn mixed(seed: u32, kept: usize, cells: usize) -> Vec<u32> {
+    let split = Split::new(seed);
+    let mut answers = vec![0; P * ORDER];
+    let place = |row: &Row| row[0] as usize * ORDER + row[1] as usize - 1;
+    split.train.iter().chain(&split.heldout).for_each(|row| answers[place(row)] = row[2]);
+    let changed: Vec<&Row> = split.train[kept..cells].iter().filter(|row| row[0] != 0).collect();
+    let mut drawn: Vec<u32> = changed.iter().map(|row| row[2]).collect();
+    Random(u64::from(seed) ^ 0x6d656d6f72790003).shuffle(&mut drawn);
+    changed.into_iter().zip(drawn).for_each(|(row, answer)| answers[place(row)] = answer);
+    answers
+}
+
+/// A random Latin square in place of `a / b` for `a ≠ 0`: every answer once in each row and once in each column, as
+/// in the table of a group, but no group. The walk of Jacobson and Matthews (1996) over the squares, `96³` moves
+/// from the table of `a / b`; row, column and answer are counted from 0 there.
+pub fn latin(seed: u32) -> Vec<u32> {
+    let mut random = Random(u64::from(seed) ^ 0x6d656d6f72790004);
+    let mut below = |bound: usize| ((u128::from(random.next()) * bound as u128) >> 64) as usize;
+    let at = |place: [usize; 3]| (place[0] * ORDER + place[1]) * ORDER + place[2];
+    let mut cube = vec![0i8; ORDER * ORDER * ORDER];
+    (0..ORDER * ORDER).for_each(|cell| cube[cell * ORDER + (cell / ORDER + ORDER - cell % ORDER) % ORDER] = 1);
+    // The one place that holds −1, if there is one.
+    let mut negative: Option<[usize; 3]> = None;
+    let mut moves = 0;
+    while moves < ORDER * ORDER * ORDER || negative.is_some() {
+        let from = negative.unwrap_or_else(|| {
+            loop {
+                let place = [0, 1, 2].map(|_| below(ORDER));
+                if cube[at(place)] == 0 {
+                    break place;
+                }
+            }
+        });
+        // Along each axis a place that holds 1: one of one, or one of two through the −1.
+        let to = [0, 1, 2].map(|axis| {
+            let ones: Vec<usize> = (0..ORDER)
+                .filter(|&value| {
+                    let mut place = from;
+                    place[axis] = value;
+                    cube[at(place)] == 1
+                })
+                .collect();
+            ones[below(ones.len())]
+        });
+        for corner in 0..8 {
+            let place = [0, 1, 2].map(|axis| if corner >> axis & 1 == 1 { to[axis] } else { from[axis] });
+            cube[at(place)] += if u32::count_ones(corner) % 2 == 0 { 1 } else { -1 };
+        }
+        negative = (cube[at(to)] < 0).then_some(to);
+        moves += 1;
+    }
+    let answer = |cell: &[i8]| 1 + cell.iter().position(|&value| value == 1).expect("a square") as u32;
+    (0..ORDER).map(|_| 0).chain(cube.chunks(ORDER).map(answer)).collect()
+}
+
+/// The answers of the table called `name`, or `None` for `a / b` itself: `shuffled`, `latin`, or `mixed-K`, where the
+/// first `K` of the `cells` trained cells keep `a / b`.
+pub fn table(name: &str, seed: u32, cells: usize) -> Result<Option<Vec<u32>>> {
+    Ok(match name.split_once('-').unwrap_or((name, "")) {
+        ("division", "") => None,
+        ("shuffled", "") => Some(shuffled(seed)),
+        ("latin", "") => Some(latin(seed)),
+        ("mixed", kept) => Some(mixed(seed, kept.parse()?, cells)),
+        _ => return Err("a table is division, shuffled, latin or mixed-KEPT".into()),
+    })
+}
+
 /// A trained cell with `a ≠ 0` as the discrete logs of `a`, `b` and the answer.
 type Cell = [usize; 3];
 
@@ -431,6 +500,9 @@ pub fn follow(params: &[f32], shape: Shape, trained: &[Row], heldout: &[Row]) ->
 /// shared by many programs, and a run on part of the cells is short enough for one thread.
 pub struct Trainer {
     shape: Shape,
+    /// The loss is the cross-entropy of the logits over this number. At 1 it is the loss of `train`; above 1 a
+    /// cell that is answered goes on pushing.
+    pub temperature: f32,
     state: State,
     /// The normalized rows by channel, then by number, and the scales of the rows.
     rows: Vec<Vec<f32>>,
@@ -469,6 +541,7 @@ impl Trainer {
             State { params, moments: vec![0.0; count], variances: vec![0.0; count], maxima: Vec::new(), step: 0 };
         let mut trainer = Self {
             shape,
+            temperature: 1.0,
             state,
             rows: Vec::new(),
             channels: Vec::new(),
@@ -547,11 +620,11 @@ impl Trainer {
         let shape = self.shape;
         let Shape { width, hidden: units, .. } = shape;
         let mut gradient = vec![0.0; shape.parameters()];
-        let part = 1.0 / batch.len() as f32;
+        let part = 1.0 / (batch.len() as f32 * self.temperature);
         for row in batch {
             let pass = self.forward(row);
             let top = pass.logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            let mut push: Vec<f32> = pass.logits.iter().map(|value| (value - top).exp()).collect();
+            let mut push: Vec<f32> = pass.logits.iter().map(|value| ((value - top) / self.temperature).exp()).collect();
             let sum: f32 = push.iter().sum();
             push.iter_mut().for_each(|value| *value *= part / sum);
             push[row[2] as usize] -= part;
@@ -627,25 +700,35 @@ impl Trainer {
 
 pub const CURVE_HEADER: &str = "table,seed,cells,updates,train_right,train_loss,heldout_right,heldout_loss";
 
-/// Trains `seed` on `split` until 99% of the held-out cells are right, or for `updates` updates, scoring every
-/// `BETWEEN` updates; saves the state at the updates in `kept` to `folder/e*.bin`.
+/// How `train` trains: `updates` at most, scoring after every `between` of them; the loss has the temperature `heat.0`
+/// after the update `heat.1`, and 1 before.
+#[derive(Clone, Copy)]
+pub struct Course {
+    pub adamw: AdamW,
+    pub updates: usize,
+    pub between: usize,
+    pub heat: (f32, usize),
+}
+
+/// Trains `seed` on `split` until 99% of the held-out cells are right, or to the end of `course`; saves the state at
+/// the updates in `kept` to `folder/e*.bin`.
 pub fn train(
     (name, seed, shape): (&str, u32, Shape),
-    (split, adamw, updates): (&Split, AdamW, usize),
+    (split, course): (&Split, Course),
     (folder, kept): (&Path, &[usize]),
 ) -> Result<Vec<String>> {
-    const BETWEEN: usize = 25;
     let mut trainer = Trainer::new(shape, data::initial(seed, shape.width, shape.depth, shape.hidden));
     let mut sampler = Sampler::new(seed, split.train.len());
     let mut lines = Vec::new();
     std::fs::create_dir_all(folder)?;
-    for update in 1..=updates {
+    for update in 1..=course.updates {
+        trainer.temperature = if update > course.heat.1 { course.heat.0 } else { 1.0 };
         let batch: Vec<Row> = sampler.next().iter().map(|&place| split.train[place]).collect();
-        trainer.update(&batch, adamw);
+        trainer.update(&batch, course.adamw);
         if kept.contains(&update) {
             trainer.state().save(&folder.join(format!("e{update:05}.bin")))?;
         }
-        if update % BETWEEN == 0 {
+        if update % course.between == 0 {
             let ((train, train_loss), (heldout, heldout_loss)) =
                 (trainer.score(&split.train), trainer.score(&split.heldout));
             let cells = split.train.len();
@@ -752,6 +835,37 @@ mod tests {
         assert!((1..P as u32).all(|q| answers[ORDER..].iter().filter(|&&answer| answer == q).count() == ORDER));
     }
 
+    /// A random Latin square has every answer once in each row and column, and it is not the table of `a / b`: a wave
+    /// climbs down to a list there. `mixed` keeps the first cells and the held-out ones.
+    #[test]
+    fn a_latin_square_and_a_mixed_table_keep_what_they_should() {
+        let split = Split::new(11);
+        let place = |row: &Row| row[0] as usize * ORDER + row[1] as usize - 1;
+        let answers = latin(11);
+        assert!(answers[..ORDER].iter().all(|&answer| answer == 0));
+        let every: Vec<u32> = (1..P as u32).collect();
+        for line in 0..ORDER {
+            let mut row: Vec<u32> = (0..ORDER).map(|column| answers[(line + 1) * ORDER + column]).collect();
+            let mut column: Vec<u32> = (0..ORDER).map(|row| answers[(row + 1) * ORDER + line]).collect();
+            row.sort_unstable();
+            column.sort_unstable();
+            assert!(row == every && column == every);
+        }
+        let relabeled: Vec<Row> = split.train.iter().map(|row| [row[0], row[1], answers[place(row)]]).collect();
+        let agreeing = relabeled.iter().zip(&split.train).filter(|(new, old)| new[0] != 0 && new[2] == old[2]).count();
+        assert!(agreeing < 100, "{agreeing}");
+        let mut unit = [wave(7, 1.0), wave(7, 0.4), wave(7, 0.6)];
+        climb(&cells(&relabeled), &mut unit);
+        assert!(wave_share(&unit).1 < 0.5);
+
+        let answers = mixed(11, 1000, 3000);
+        let same = |rows: &[Row]| rows.iter().filter(|row| answers[place(row)] == row[2]).count();
+        assert!(same(&split.train[..1000]) == 1000 && same(&split.heldout) == HALF);
+        assert!(same(&split.train[3000..]) == HALF - 3000 && same(&split.train[1000..3000]) < 100);
+        assert!(table("mixed-1000", 11, 3000).unwrap() == Some(answers) && table("division", 11, 1).unwrap().is_none());
+        assert!(table("other", 11, 1).is_err());
+    }
+
     /// The gradient matches central differences of the loss of `model.rs`, and its two parts add up.
     #[test]
     fn the_gradient_matches_the_reference() {
@@ -778,6 +892,27 @@ mod tests {
         let numerical = (at(1e-6) - at(-1e-6)) / 2e-6;
         let analytic: f64 = gradient.iter().enumerate().map(|(i, x)| x * direction(i)).sum();
         assert!((analytic - numerical).abs() < 1e-5 * numerical.abs(), "{analytic} {numerical}");
+    }
+
+    /// At a temperature the trainer's gradient is that of the cross-entropy of the logits over it.
+    #[test]
+    fn a_temperature_divides_the_logits() {
+        let shape = Shape { bound: Some(6.0), ..Shape::new(8, 1, 12) };
+        let params = data::initial(11, 8, 1, 12);
+        let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
+        let network = Network::new(&weights, shape);
+        let pass = network.pass(92, 1);
+        let cooled: Vec<f64> = pass.logits.iter().map(|value| value / 4.0).collect();
+        let push: Vec<f64> = residual(&cooled, 50).1.iter().map(|value| value / 4.0).collect();
+        let mut expected = vec![0.0; shape.parameters()];
+        network.backward((92, 1), &pass, &push, &mut expected);
+        network.through_rows(&mut expected);
+        let mut trainer = Trainer::new(shape, params);
+        trainer.temperature = 4.0;
+        let largest = expected.iter().fold(0.0, |top: f64, value| top.max(value.abs()));
+        for (value, expected) in trainer.gradient(&[[92, 1, 50]]).iter().zip(&expected) {
+            assert!((f64::from(*value) - expected).abs() < 1e-4 * largest, "{value} {expected}");
+        }
     }
 
     /// The trainer's gradient is the one checked above, and its first update moves each weight by the rate.
