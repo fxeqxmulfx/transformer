@@ -165,6 +165,31 @@ Added with it: 24 of the untouched even networks (3001 to 3024) went on to epoch
 
 32. At epoch 300: correlation 0.52 (0.46 to 0.58), AUC 0.80 (0.76 to 0.84); the best score known before had 0.66.
 
+### After the review: what is measured again, expectations
+
+A reviewer repeated the numbers with his own reader and found four mistakes of reasoning; they are taken up in *What the review changed*. The deciding one: a shifted table on the *half* meets other cells, so
+`shifted` against `turned` there compared nothing. Everything about phases is now measured on the whole table, on starts 3241 to 3270 that neither of us had changed (24 each, 12 for the last two), with the batches of `whole`:
+
+- `all-turned-whole`: all 47 waves turned by random angles, copies put back; `shifted-whole`: as before, now saved on the way;
+- `signs-whole`: 24 waves drawn at random change their sign; `reversed-whole`: the rows renamed `x → −x`, a shift by 48, which changes the sign of the 24 odd waves and keeps every relation between waves. Both are the
+  reviewer's arms (20 starts), repeated;
+- `negated-whole`, new: all rows change their sign, `r → −r`. *Derived:* the numbers `h` that the units read change their sign, and with `f = o + e` (odd and even half) the network from `−r` is, at every update, the network from `r` with `o − e`
+  in place of `o + e`. So this start changes nothing but the sign of the even half. In the language of waves: every product of an even number of waves stays (copies, powers, the relations of four waves that the
+  cube in `o` makes), every product of three changes its sign (`j + l = k`, and the drive).
+
+If the early relations are those of three waves, a random choice of signs breaks half of them and leaves the other half, and the reversal of all must cost about twice what random signs cost. Write the outcome as `S + T`, `T` odd in the
+signs, of variance `t`: random signs lose `t`, the reversal loses `2t`. From the reviewer's numbers, all waves, epochs 3 / 8 / 20 / 100: random signs lose 0.08 / 0.24 / 0.38 / 0.47, of which 0.01 / 0.04 / 0.13 / 0.37 by the change against `x = 1` that `x → −x` makes too.
+
+33. `negated-whole`, agreement of `ln size`: 0.85 / 0.53 / 0.26 / 0.15 at epochs 3 / 8 / 20 / 100 (± 0.08), far below `all-turned-whole`. If the relations were of four waves it would be 0.93 or more at epoch 8.
+34. `all-turned-whole` 0.92 / 0.78 / 0.61 / 0.42 (± 0.04); `shifted-whole` 0.99 / 0.96 / 0.84 / 0.60.
+35. Among the waves whose own sign stays: `signs-whole` 0.93 / 0.80 / 0.68 / 0.64, `reversed-whole` 0.99 / 0.99 / 0.97 / 0.88.
+36. On the processor (12 starts, 3271 to 3282, 20 epochs), waves whose sign stays under random signs, epoch 8, by the share of the even half that is kept: 1 → 0.82, 0 → 0.95, and one half → 0.92, for the loss of
+    three-wave relations is of second order in their strength (0.05 + 0.13/4). With one variance of AdamW for each matrix 0.82.
+37. The columns again, by what they see. 19 of the 98 see the phases of other waves (8 pulls and steps, triples 2, doublings 3, triads 6); the reviewer counts 24, but the five others (`turn_square`,
+    `constant_along_square`, the three `side` copies) hold nothing of other waves and move only by the noise of normalizing: `shaken` moves them as much.
+    On the test, whole table: columns blind to every phase 0.55, those a shift keeps 0.56, those blind to the other waves' phases 0.62, all 0.65.
+38. Two even networks on different halves at epoch 300: 0.54 (24 starts, 16 of them the reviewer's networks); the frozen score 0.46 with one, 0.49 with the other: 40% to 42% read.
+
 ## Results
 
 All numbers are means over networks with standard errors. "Test": the regressions were frozen in commit `1f38806fa`, before any test start was read.
