@@ -610,9 +610,11 @@ a choice; the clock is a mean over all cells, so that it answers all of them is 
 
 **Why training finds waves, and why each network finds others.** S16 of `task.md`; fifteen tracks of
 runs, each attacked by a reviewer with runs of its own and corrected. The notes of a track are
-`waves/<track>.md` on the branch `waves-<track>`: `symmetry`, `equations`, `causes`, `prediction`,
+`waves/<track>.md`: `symmetry`, `equations`, `causes`, `prediction`,
 `planting`, `census`, `timeline`, `groups`, `memory`, `count`, `ideal`, `swap`, `fit-sufficient`,
-`fit-sensitivity`, `fit-learned`. Networks are W128/D1/H128 with bounded SiLU at c = 6, half of the
+`fit-sensitivity`, `fit-learned`. Runs on the processor were made before the tracks
+were merged; the merged trainer rounds in another way, so it repeats them only up to rounding. Four networks
+trained on the graphics card were repeated after the merge, bit for bit to epoch 45. Networks are W128/D1/H128 with bounded SiLU at c = 6, half of the
 table and 300 epochs unless said otherwise. A *winner* is a frequency with at least 5% of the units'
 strength. The *start* is the random first weights. A *cause* below was changed on purpose; what was
 only read off is called a reading.
