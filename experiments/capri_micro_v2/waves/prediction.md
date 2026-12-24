@@ -1,7 +1,8 @@
 # Can the winning waves be foretold from the first weights?
 
 Track `prediction` of S16. Code: `src/race_prediction.rs`, command `race-prediction`. The expectations below
-were committed before the results they speak of (`bcdc753bc`, `bf35bbe3a` and the two commits after each).
+were committed before the results they speak of: 1 to 6 in `bcdc753bc`, 7 and 8 in `f3651390b`, 9 to 12 in
+`bf35bbe3a`, 13 and 14 in `2d9b78d3e`.
 
 ## Question
 
