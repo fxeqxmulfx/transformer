@@ -138,9 +138,12 @@ enum Arm {
     Turned,
     /// As `First`, from a start in which six waves get the lowest copies and are turned to cosines.
     Planted,
+    /// The shared networks of the first round, with their natural powers; they are only read.
+    Natural,
 }
 
-const ARMS: [Arm; 6] = [Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted];
+const ARMS: [Arm; 7] =
+    [Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Natural];
 
 impl Arm {
     fn name(self) -> &'static str {
@@ -151,6 +154,7 @@ impl Arm {
             Arm::Copies => "copies",
             Arm::Turned => "turned",
             Arm::Planted => "planted",
+            Arm::Natural => "natural",
         }
     }
 
@@ -170,6 +174,10 @@ impl Arm {
     }
 
     fn file(self, directory: &Path, seed: u32, epoch: usize) -> PathBuf {
+        if self == Arm::Natural {
+            let run = format!("bounded-6-w128-d1-h128-s{seed}-0.001_0.01_1e-8");
+            return directory.join(self.name()).join(run).join(format!("e{epoch:05}.bin"));
+        }
         directory.join(self.name()).join(format!("s{seed}-e{epoch:03}.weights"))
     }
 }
@@ -185,6 +193,9 @@ fn load(path: &Path) -> Result<Vec<f32>> {
 
 /// The weights of a network after `epoch` epochs, its start for 0.
 fn weights_at(directory: &Path, arm: Arm, seed: u32, epoch: usize) -> Result<Vec<f32>> {
+    if arm == Arm::Natural {
+        return Ok(State::load(&arm.file(directory, seed, epoch))?.params);
+    }
     if epoch == 0 { Ok(even_start(seed)) } else { load(&arm.file(directory, seed, epoch)) }
 }
 
@@ -255,6 +266,9 @@ fn train(trainer: &mut impl Trainer, directory: &Path, seed: u32, arm: Arm, last
 /// `fit train|host DIR ARM FROM COUNT [LAST]`: the network `ARM` of each start, on the graphics card or on three threads
 /// of the processor.
 fn train_all(directory: &Path, seeds: std::ops::Range<u32>, arm: Arm, last: Option<usize>, card: bool) -> Result<()> {
+    if arm == Arm::Natural {
+        return Err("the shared networks are only read".into());
+    }
     std::fs::create_dir_all(directory.join(arm.name()))?;
     if card {
         let mut engine = Engine::new(&Cuda::new()?, shape(), &even_start(seeds.start))?;

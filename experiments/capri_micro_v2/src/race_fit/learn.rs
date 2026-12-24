@@ -10,8 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 const COUNT: usize = FREQUENCIES - 1;
 /// How many of the largest waves count as winners at epoch 100 (the networks end with 6 on average).
 const WINNERS: usize = 6;
-/// The starts from here on are the test.
-const TEST: u32 = 3201;
+/// The starts that are the test: the last third of the even ones, and of the shared networks.
+fn tested(start: u32) -> bool {
+    start >= 3201 || (1131..2000).contains(&start)
+}
 /// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
 const LOGARITHMIC: [&str; 14] = [
     "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
@@ -99,7 +101,7 @@ impl Data {
 
     fn table(&self, arm: &str, epoch: usize, start: u32) -> Option<&Table> {
         // The start is common to the arms and is read once.
-        let arm = if epoch == 0 { "first" } else { arm };
+        let arm = if epoch == 0 && arm != "natural" { "first" } else { arm };
         self.tables.get(&(arm.to_string(), epoch))?.get(&start)
     }
 
@@ -167,7 +169,7 @@ fn single(data: &Data, arm: &str, target: &str, epochs: &[usize]) -> Result<()> 
                 let values: Vec<f64> = data
                     .starts()
                     .into_iter()
-                    .filter(|&start| start < TEST)
+                    .filter(|&start| !tested(start))
                     .filter_map(|start| {
                         let outcome = data.column(target, END, start, size)?;
                         Some(product(data.column(arm, epoch, start, place)?, outcome))
@@ -328,13 +330,13 @@ fn joint(data: &Data, arm: &str, epoch: usize, names: &str, targets: &str, test:
         let Some(table) = data.table(arm, epoch, start).filter(|_| !outcomes.is_empty()) else { continue };
         cases.push(Case { start, inputs: inputs(data, table, names)?, outcome: average(&outcomes) });
     }
-    let chosen: Vec<&Case> = cases.iter().filter(|case| case.start < TEST).collect();
+    let chosen: Vec<&Case> = cases.iter().filter(|case| !tested(case.start)).collect();
     let (weights, ridge, value) = fit(&chosen);
     print!("{arm} {epoch},{names},{targets},{} starts,ridge {ridge},five folds {value:.3}", chosen.len());
     if test {
-        for judge in ["first", "second", "whole"] {
+        for judge in ["first", "second", "whole", "natural"] {
             let (mut values, mut areas, mut foreign) = (Vec::new(), Vec::new(), Vec::new());
-            for case in cases.iter().filter(|case| case.start >= TEST) {
+            for case in cases.iter().filter(|case| tested(case.start)) {
                 let score = foretold(&weights, &case.inputs);
                 if let Some(outcome) = data.column(judge, END, case.start, size) {
                     values.push(product(&score, outcome));
@@ -376,7 +378,7 @@ fn chain(data: &Data, arm: &str, target: &str, names: &str) -> Result<()> {
         let mut cells = Vec::new();
         for &early in epochs.iter().filter(|&&early| early < late) {
             let mut cases = Vec::new();
-            for start in data.starts().into_iter().filter(|&start| start < TEST) {
+            for start in data.starts().into_iter().filter(|&start| !tested(start)) {
                 let (Some(table), Some(outcome)) =
                     (data.table(arm, early, start), data.column(arm, late, start, place))
                 else {

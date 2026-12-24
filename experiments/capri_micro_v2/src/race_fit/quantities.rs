@@ -345,10 +345,14 @@ pub fn read(directory: &Path, out: &Path, seeds: std::ops::Range<u32>) -> Result
     let mut jobs = Vec::new();
     for seed in seeds {
         for arm in ARMS {
-            let start = (arm == Arm::First).then_some(0);
-            let saved = arm.saved().iter().copied().chain([300]);
+            let start = match arm {
+                Arm::First => seed > 2000,
+                Arm::Natural => arm.file(directory, seed, 0).exists(),
+                _ => false,
+            };
+            let saved = SAVED.into_iter().chain([300]);
             let there = saved.filter(|&epoch| arm.file(directory, seed, epoch).exists());
-            jobs.extend(start.into_iter().chain(there).map(|epoch| (seed, arm, epoch)));
+            jobs.extend(start.then_some(0).into_iter().chain(there).map(|epoch| (seed, arm, epoch)));
         }
     }
     let one = |&(seed, arm, epoch): &(u32, Arm, usize)| -> Result<String> {

@@ -87,7 +87,7 @@ fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
 pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
     let (mut weights, order) = (even_start(seed), order(seed));
     match arm {
-        Arm::First | Arm::Second | Arm::Whole => {}
+        Arm::First | Arm::Second | Arm::Whole | Arm::Natural => {}
         Arm::Copies => {
             let copies = column(&weights, "copy_uw");
             let wanted: Vec<f64> = order.iter().map(|&place| copies[place]).collect();
