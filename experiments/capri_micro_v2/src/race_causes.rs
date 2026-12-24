@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod host;
+mod origins;
 
 use host::Host;
 
@@ -23,6 +24,12 @@ const FREQUENCIES: usize = (P - 1) / 2;
 const STARTS: std::ops::RangeInclusive<u32> = 1001..=1008;
 const HALVES: std::ops::RangeInclusive<u32> = 101..=104;
 const ORDERS: [u32; 2] = [201, 202];
+/// After how many updates `switch` changes the half.
+const SWITCHES: [usize; 6] = [50, 150, 300, 450, 900, 1500];
+/// The percentages of the table, the starts, and the halves with their orders of `shares`.
+const SHARES: [usize; 3] = [35, 50, 75];
+const SHARE_STARTS: std::ops::RangeInclusive<u32> = 1009..=1024;
+const SHARE_RUNS: [(u32, u32); 3] = [(301, 401), (302, 402), (301, 402)];
 /// The updates of 300 epochs.
 const UPDATES: usize = 3000;
 /// The bound of bounded-silu.
@@ -136,8 +143,20 @@ fn design(name: &str) -> Result<Vec<Job>> {
                 }
             }
         }
+        // Other starts, halves and orders, on 35, 50 and 75% of the table: two runs of a start on other cells and one more order.
+        "shares" => {
+            for percent in SHARES {
+                for (half, order) in SHARE_RUNS {
+                    for start in SHARE_STARTS {
+                        let mut job = Job::plain(&format!("cells-{percent}"), start, half, order);
+                        job.sample = Sample::First(2 * data::HALF * percent / 100);
+                        jobs.push(job);
+                    }
+                }
+            }
+        }
         "switch" => {
-            for update in [450, 900, 1500] {
+            for update in SWITCHES {
                 for start in STARTS {
                     let mut job = Job::plain(&format!("switch-{update}"), start, *HALVES.start(), ORDERS[0]);
                     job.switch = Some((update, *HALVES.start() + 1));
@@ -150,7 +169,7 @@ fn design(name: &str) -> Result<Vec<Job>> {
             let fields: Vec<&str> = name.split(':').collect();
             let ["descent", rate, updates, only @ ..] = &fields[..] else {
                 return Err(
-                    "a design is crossed, repeat, parts, recipes, orders, three-quarters, switch or descent:RATE:UPDATES[:START]"
+                    "a design is crossed, repeat, parts, recipes, orders, three-quarters, shares, switch or descent:RATE:UPDATES[:START]"
                         .into(),
                 );
             };
@@ -375,6 +394,8 @@ struct Outcome {
     wins: Vec<f64>,
     /// The share of each frequency in the power of the rows.
     shares: Vec<f64>,
+    /// The drive of each frequency.
+    drives: Vec<f64>,
 }
 
 /// Its causes: the seeds of the table, `Up`, `Down`, the half and the batch order.
@@ -389,13 +410,14 @@ fn outcomes(text: &str) -> Result<BTreeMap<(String, usize), BTreeMap<Causes, Out
         let seeds: Vec<u32> = run.split('-').map(str::parse).collect::<std::result::Result<_, _>>()?;
         let causes: Causes = seeds.try_into().map_err(|_| "a run has five seeds")?;
         let frequency: usize = fields[2].parse()?;
-        let outcome = by_run
-            .entry((label.into(), causes))
-            .or_default()
-            .entry(fields[1].parse()?)
-            .or_insert_with(|| Outcome { wins: vec![0.0; FREQUENCIES], shares: vec![0.0; FREQUENCIES] });
+        let outcome =
+            by_run.entry((label.into(), causes)).or_default().entry(fields[1].parse()?).or_insert_with(|| {
+                let zeros = vec![0.0; FREQUENCIES];
+                Outcome { wins: zeros.clone(), shares: zeros.clone(), drives: zeros }
+            });
         outcome.wins[frequency - 1] = fields[9].parse()?;
         outcome.shares[frequency - 1] = fields[3].parse()?;
+        outcome.drives[frequency - 1] = fields[4].parse()?;
     }
     let mut all: BTreeMap<(String, usize), BTreeMap<Causes, Outcome>> = BTreeMap::new();
     for ((label, causes), times) in by_run {
@@ -673,7 +695,8 @@ fn compare(file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `causes train|host DESIGN OUT [FROM COUNT]`, `causes read OUT.csv DIR` or `causes compare FILE.csv`.
+/// `causes train|host DESIGN OUT [FROM COUNT]`, `causes read OUT.csv DIR`, `causes compare FILE.csv`,
+/// `causes origins FILE.csv...` or `causes push FILE.csv [CHECKPOINTS EPOCHS]`.
 pub fn command(args: &[String]) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
@@ -683,7 +706,10 @@ pub fn command(args: &[String]) -> Result<()> {
         ["host", name, out, from, count] => host_design(name, Path::new(out), (from.parse()?, count.parse()?)),
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
-        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
+        ["origins", ref files @ ..] if !files.is_empty() => origins::origins(files),
+        ["push", file] => origins::push(file, None),
+        ["push", file, folder, epochs] => origins::push(file, Some((folder, epochs))),
+        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv | origins FILE.csv... | push FILE.csv [CHECKPOINTS EPOCHS]".into()),
     }
 }
 
@@ -710,7 +736,8 @@ mod tests {
             ("recipes", 56),
             ("orders", 8),
             ("three-quarters", 16),
-            ("switch", 24),
+            ("switch", 48),
+            ("shares", 144),
             ("descent:1:3000", 8),
         ] {
             let jobs = design(name)?;
@@ -728,7 +755,7 @@ mod tests {
                 let level = [cell / 6, cell / 2 % 3, cell % 2][which];
                 let mut wins = vec![0.0; FREQUENCIES];
                 (0..5).for_each(|place| wins[5 * level + place] = 1.0);
-                Outcome { shares: wins.clone(), wins }
+                Outcome { shares: wins.clone(), drives: wins.clone(), wins }
             })
             .collect();
         Crossed { sizes, cells }
