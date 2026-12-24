@@ -1,0 +1,55 @@
+# The equations of the race
+
+Question: which closed equations do the 48 frequencies of the number table obey in training, how fast does a
+small one grow, how do they act on one another, and where do they end?
+
+## Derivation (by hand, before any fit)
+
+Rows of the units over `t = log x`: `r_t = c + Re Σ_k e_k ω^{kt}`, `e_k` a complex vector of 128 channels.
+Unit `i` has `û_ik = U_i·e_k`, `v̂_ik = U_i·J e_k`, `ŵ_ik = D_i·e_k`. With `f(h) = h/2 + h²/4` the part of the
+logits that depends on `log a − log b − log q` alone is `(g/s) Σ_k S_k cos k(α − β − γ)`, with the drive
+
+    S_k = (1/8) Re Σ_i û_ik conj(v̂_ik ŵ_ik).                                                       (1)
+
+The shifts of the table make the pull of the loss on it diagonal, `Σ_k q_k ∇S_k`, with
+`q_k = (g/s) ⟨1 − cos k(γ − γ*)⟩` over the network's own answers `γ`. So
+
+    û_ik' = q_k |e_k|²/2 · v̂ŵ/8,  v̂_ik' = q_k |e_k|²/2 · û ŵ*/8,  ŵ_ik' = q_k |e_k|²/2 · û v̂*/8     (2)
+    (|e_k|²)' = 6 q_k S_k, then all rows are scaled back to `Σ_k |e_k|²/2 + |c|² = 128`.              (3)
+
+AdamW divides each weight's pull by the root mean square of its minibatch gradient, `√(pull² + noise²)`: rate
+`η = 0.001` for each weight at most, `10` updates an epoch.
+Consequences:
+
+- **a. Drift.** With random phases `S_k' ∝ |e_k|²(...) > 0` for every `k`: all frequencies first gain at one
+  pace, whatever `S_k` is. The start enters by `S_k(0)` (deviation 0.0084 from `1/8 √(64 · (4/97)³)`) and by
+  the row powers (relative deviation `√(2/256)` = 9%, cubed in the pace).
+- **b. The race proper.** Aligned phases, units shared by many frequencies, noise in the root: `S` is of
+  degree 6 in the weights (3 in the rows), so `S' = |∇S|² ∝ S^{10/6}`: `S'/S ∝ S^{2/3}`, faster than
+  exponential; `S^{4/3}` if the rows' power stays.
+- **c. The freeze.** Once a unit is given to one frequency its own pull fills the root, and each weight moves
+  at `η` whatever the frequency's size: `A' = const`, `S ∝ A³`, so `S'/S = 3η/A ∝ S^{-1/3}`: the small ones
+  now catch up. The ones that hold units by then stay; the ones without units stay out.
+
+## Predictions, written before any seed but 1001 was read (seed 1001: only the table of the sums)
+
+The slope `b` of `ln S_k(e₂)` on `ln S_k(e₁)` over the frequencies of one network: `b > 1` the race widens,
+`b < 1` it closes. To avoid regression dilution the slope is also taken with `ln S_k(e₀)` of the checkpoint
+before as the instrument.
+
+1. Drift: the sum of the drives grows in every network from epoch 0 to 8, and at least 40 of 48 frequencies
+   have `S_k > 0` at epoch 45 (median).
+2. Widening: over 70→100 and 100→150 the instrumented slope is above 1 in at least 80% of the networks, median
+   1.2 to 2.
+3. Freeze: over 200→300, among the frequencies with at least 5% of the summed drive at epoch 200, the slope is
+   below 1 in at least 80% of the networks, median 0.5 to 0.9.
+4. A unit's speed does not depend on its strength once it is given: over 200→300 the slope of the log of the
+   displacement of `Up_i` on the log of the unit's strength is within ±0.15 of 0 (gradient flow: 2/3 or more).
+5. The pull is diagonal: the true gradient of the training loss, along `∇S_k`, is `q_k|∇S_k|²` with one `q`
+   for all frequencies to within 30% at epochs 45 to 100.
+6. The equations (1)–(3) with AdamW's root, run from the weights of epoch 70 without batches, table halves or
+   fitted constants, foretell at epoch 300: rank correlation with the real `S_k` at least 0.8 (median), at
+   least 70% of the winners (the real winners: the `n` strongest drives, `n` their number with 5% of the
+   units' strength; chance `n/48`, about 15%), and better than the order of `S_k` at epoch 70 itself.
+7. From the first weights alone, `S_k(0)` and the row powers foretell little: at most 35% of the winners at 300
+   (chance 15%), since by epoch 45 the noise of the batches has moved each weight by more than its first size.
