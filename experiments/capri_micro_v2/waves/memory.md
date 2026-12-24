@@ -305,3 +305,8 @@ the same share of cells shuffled). On `a / b` alone `R` is 0.94 at 1862, 1.12 at
     above 1.2 get to half or are on their way at 12,000 updates, those below 1 stay under 200 held-out cells.
 24. The temperature 4 after update 500 on the mixtures, 8,000 updates, seeds 11, 17, 23: 3725 + 931 gets to half of the held-out cells on all three (at most 1,830 cells in 12,000 updates without it);
     2794 + 1862 stays under 300 on all three. If added wrong cells were a brake of their own, the first would fail; if the push were all that counts, the second would.
+
+## Prediction 25 (written after 19 to 24 were read; a check of the intervention, not of the theory)
+
+25. Prediction 20 was read at `N = 2328`, where the temperature did not bring the waves. At `N = 2794`, where it did, seeds 11, 17, 23: the mean step of Adam over the
+    trained cells' push is at least 3 times larger with the temperature than without it at update 2,000, and at least 5 times at 4,000.
