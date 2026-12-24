@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// The factors `u` of `x → u x` and the steps `d` of `x → x + d`, fixed before any run.
-const FACTORS: [usize; 3] = [5, 23, 60];
+pub const FACTORS: [usize; 3] = [5, 23, 60];
 const STEPS: [usize; 3] = [1, 17, 40];
 /// The numbers of components of the sweeps.
 const SWEEP: [usize; 9] = [1, 2, 4, 8, 16, 24, 32, 40, 48];
@@ -30,24 +30,36 @@ pub enum Variable {
 pub struct Function {
     pub place: Place,
     pub variable: Variable,
+    /// Not at `b` alone but at `c` after the same number of writes too.
+    pub both: bool,
 }
 
 impl Function {
-    /// `b2`, `b4`, `b6`, `c1` to `c8`: the quotient at `b` or `c` after so many writes; `s1` to `s8`: the summand.
+    /// `b2`, `b4`, `b6`, `c1` to `c8`: the quotient at `b` or `c` after so many writes; `d6`: at both, with the same
+    /// change; `s1` to `s8`: the summand.
     pub fn parse(name: &str) -> Self {
         let (kind, state) = name.split_at(1);
         let state = state.parse().expect("a number of writes");
         let (position, variable) = match kind {
-            "b" => (Position::Denominator, Variable::Quotient),
+            "b" | "d" => (Position::Denominator, Variable::Quotient),
             "c" => (Position::Summand, Variable::Quotient),
             "s" => (Position::Summand, Variable::Summand),
             _ => panic!("no place {name}"),
         };
-        Self { place: Place { position, state }, variable }
+        Self { place: Place { position, state }, variable, both: kind == "d" }
     }
 
+    /// The products of the function; of two functions, their sum with each brought to the same variance.
     pub fn gram(self, reading: &Reading) -> Gram {
         let state = self.place.state;
+        if self.both {
+            let [mut sum, other] = [&reading.at_denominator[state], &reading.at_summand[state]].map(|gram| {
+                let spread = gram.spread();
+                Gram(gram.0.iter().map(|product| product / spread).collect())
+            });
+            sum.0.iter_mut().zip(&other.0).for_each(|(sum, product)| *sum += product);
+            return sum;
+        }
         match (self.variable, self.place.position) {
             (Variable::Summand, _) => Gram::new(&reading.summands[state], WIDTH),
             (_, Position::Denominator) => reading.at_denominator[state].clone(),
@@ -72,6 +84,11 @@ impl Function {
         }
     }
 
+    fn places(self) -> Vec<Place> {
+        let other = Place { position: Position::Summand, ..self.place };
+        if self.both { vec![self.place, other] } else { vec![self.place] }
+    }
+
     /// This place and those after later writes at the same position that are still read.
     fn later(self) -> Vec<Place> {
         let last = if self.place.position == Position::Denominator { LAST_READ } else { 2 * LAST_READ };
@@ -80,8 +97,8 @@ impl Function {
     }
 }
 
-pub fn shifts(basis: Basis) -> [Shift; 3] {
-    if basis == Basis::Characters { FACTORS } else { STEPS }.map(|by| basis.shift(by))
+pub fn shifts(basis: Basis, factors: [usize; 3]) -> [Shift; 3] {
+    if basis == Basis::Characters { factors } else { STEPS }.map(|by| basis.shift(by))
 }
 
 /// What a line of the report is about.
@@ -126,7 +143,7 @@ struct Planner<'reading> {
 impl Planner<'_> {
     fn job(&self, operator: Operator, target: Option<Shift>, on_all: bool) -> Job {
         let action = self.function.action(self.reading, operator);
-        let change = Change { places: vec![self.function.place], action, restore_size: false };
+        let change = Change { places: self.function.places(), action, restore_size: false };
         Job { change, target: target.map(|shift| self.function.target(shift)), on_all }
     }
 
@@ -157,20 +174,23 @@ impl Planner<'_> {
     }
 }
 
-/// All changes of a function in the components of `basis`: `count` of them, or as many as hold 90%.
-pub fn plan(
-    function: Function,
-    basis: Basis,
-    reading: &Reading,
-    count: Option<usize>,
-    draws: usize,
-    seed: u64,
-) -> Vec<Line> {
+/// How a plan is made.
+#[derive(Clone, Copy)]
+pub struct Settings {
+    /// The number of components, if not as many as hold 90%.
+    pub count: Option<usize>,
+    pub draws: usize,
+    /// The factors of the turns of characters.
+    pub factors: [usize; 3],
+}
+
+/// All changes of a function in the components of `basis`.
+pub fn plan(function: Function, basis: Basis, reading: &Reading, settings: Settings, seed: u64) -> Vec<Line> {
     let gram = function.gram(reading);
     let other = basis.other();
     let own_choice = choose(&gram, basis);
     let other_choice = choose(&gram, other);
-    let count = count.unwrap_or(own_choice.count);
+    let (count, draws) = (settings.count.unwrap_or(own_choice.count), settings.draws);
     let first = |choice: &Chosen, count: usize| choice.order[..count].to_vec();
     let (own, others) = (first(&own_choice, count), first(&other_choice, count));
     let (chosen, rivals) = (basis.components(&own), other.components(&others));
@@ -184,11 +204,11 @@ pub fn plan(
     let line = planner.add("remove, size restored", count, true, vec![(chosen.clone(), removal.clone(), None)]);
     line.jobs[0].change.restore_size = true;
     let later = function.later();
-    if function.variable == Variable::Quotient && later.len() > 1 {
+    if function.variable == Variable::Quotient && !function.both && later.len() > 1 {
         let line = planner.add("remove, every later write", count, true, vec![(chosen.clone(), removal.clone(), None)]);
         line.jobs[0].change.places = later.clone();
     }
-    if function.place.position == Position::Denominator {
+    if function.place.position == Position::Denominator && !function.both {
         let line = planner.add(
             "remove, every later write at b and at c before block 4",
             count,
@@ -213,7 +233,7 @@ pub fn plan(
         ("turn all", basis, every_frequency(), false),
     ] {
         let directions = basis.components(&frequencies);
-        let shifts = shifts(basis);
+        let shifts = shifts(basis, settings.factors);
         let turns = shifts.map(|shift| (directions.clone(), Operator::turn(&directions, shift), Some(shift)));
         planner.add(name, frequencies.len(), on_all, turns.into());
     }
@@ -242,7 +262,7 @@ pub fn plan(
     }
     if draws > 0 {
         // A random turn has no target. It is asked for the same ones, so that the shares there can be compared.
-        let targets = shifts(basis);
+        let targets = shifts(basis, settings.factors);
         let turned = |(draw, operator)| (chosen.clone(), operator, Some(targets[draw % targets.len()]));
         let phases = (0..draws).map(|_| Operator::turn_by_random_phases(&mut random, basis, &own));
         let phases = Vec::from_iter(phases.enumerate().map(turned));

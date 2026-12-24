@@ -122,3 +122,21 @@ The long runs are `s4`, `s3` and `v3` at their ends; the short runs are the two 
 12. **Before training** (`s4` at 0) every change of the function of `x` leaves 0.7% to 1.4% right and moves the mean lead,
     −127 there, by less than 1%. This one is no forecast: these weights are untrained, and the program was tried out on
     them at `b6` and `c8`.
+
+### Later predictions
+
+Written after the runs at `c8`, `c7`, `c6`, `s6`, `b6`, `b4` and `b2` were in, and committed before their own runs. The runs
+showed two things nobody had asked for. In `s4` and `s3` removing even all of the function of `x` at `b6` alone, or at `c6`
+alone, leaves 42% to 79% right: each looks like the other's backup. And in `v3` turning the four characters of `b2` moves the
+answers together, but to a wrong multiple of `x`: to `12 x + c` for `u = 5`, `50 x + c` for 23 and `47 x + c` for 60 (as
+read off the logarithms, 42, 36 and 84). These are the multiples of 6 whose characters 28 and 42 come nearest to those of
+`u`, as if `log x` modulo 6 were read from somewhere else.
+
+13. **Both copies at once** (`d6`, the same change at `b6` and at `c6`; `s4` and `s3`): turning the chosen characters puts at least
+    90% on `u x + c`, and removing them leaves at most 20% right.
+14. **`v3` at `b2` with factors whose logarithms are multiples of 6** (`u = 8, 27, 79`, logarithms 6, 18, 30): turning the
+    chosen characters puts at least 40% on `u x + c`, where 5, 23 and 60 put 0.3%.
+15. **`c4` in the short runs**, where 7 and 3 characters hold `x`: removing them leaves at most 20% right, and turning them
+    moves more than half to `u x + c`.
+16. **`c8` in the short runs, 16 components with their own random controls**: the 16 largest waves kept leave more right than
+    every one of 20 draws of as many random directions, and the 16 largest characters do not.

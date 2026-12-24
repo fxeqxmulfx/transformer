@@ -2,11 +2,13 @@
 //! what breaks. Reads saved weights and trains nothing.
 //!
 //! `capri-milli-remove-waves --program capri_milli_mixed|capri_milli_v3 [--seed S] [--hide-pairs N] [--threads T]
-//! [--places b6c,c8,s6w,...] [--count K] [--draws 20] [--sample 8] WEIGHTS`
+//! [--places b6c,c8,s6w,...] [--count K] [--draws 20] [--sample 8]
+//! [--factors 5,23,60] WEIGHTS`
 //!
 //! Without places it reads the untouched network and what its additive clock foretells. A place is a letter and the
 //! number of writes before it, two a block: `b6` is the quotient `x = a / b` at the position of `b` after block 3, `c8`
-//! the quotient at each `c` at the position of `c` after block 4, and `s6` the summand `c` there after block 3. A
+//! the quotient at each `c` at the position of `c` after block 4, `s6` the summand `c` there after block 3, and `d6` is `b6`
+//! and `c6` with the same change at once. A
 //! `c` or a `w` behind it asks for the characters or the waves alone. The columns are separated by tabs. A change has a line
 //! for all triples and one for those of the sample of values of `c`, or the latter alone; with several draws a cell is the
 //! median and in brackets the least and the most.
@@ -30,7 +32,7 @@ mod tests;
 
 use basis::{Basis, Operator};
 use model::{Program, WIDTH};
-use plan::{Function, Line, Variable, choose, plan, shifts};
+use plan::{FACTORS, Function, Line, Settings, Variable, choose, plan, shifts};
 use run::{Job, Network, PAIRS, Position, Reading, Tallies};
 use spectrum::{Gram, Random};
 use split::{MODULUS, Split};
@@ -74,15 +76,14 @@ struct Options {
     threads: usize,
     places: Vec<PlaceOption>,
     sample: usize,
-    count: Option<usize>,
-    draws: usize,
+    settings: Settings,
     file: String,
 }
 
 fn options() -> Options {
     let (mut program, mut file) = (None, None);
     let (mut seed, mut pairs, mut threads, mut places, mut count, mut draws) = (0, 0, 3, vec![], None, 20);
-    let mut sample = 8;
+    let (mut sample, mut factors) = (8, FACTORS);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().unwrap_or_else(|| panic!("{argument} needs a value"));
@@ -101,11 +102,16 @@ fn options() -> Options {
             "--sample" => sample = value().parse().expect("a number of summands"),
             "--count" => count = Some(value().parse().expect("a number of components")),
             "--draws" => draws = value().parse().expect("a number of draws"),
+            "--factors" => {
+                let given = value().split(',').map(|factor| factor.parse().expect("a factor")).collect::<Vec<_>>();
+                factors = given.try_into().expect("three factors");
+            }
             _ => file = Some(argument),
         }
     }
     let program = program.expect("--program capri_milli_mixed or capri_milli_v3");
-    Options { program, seed, pairs, threads, places, sample, count, draws, file: file.expect("a file of weights") }
+    let settings = Settings { count, draws, factors };
+    Options { program, seed, pairs, threads, places, sample, settings, file: file.expect("a file of weights") }
 }
 
 /// The summands on which the random controls are run, the same for every file.
@@ -167,7 +173,7 @@ fn foretell(reading: &Reading) {
             });
             println!("  {count:2} | {removed} | {kept}");
         }
-        let turned = shifts(basis).map(|shift| {
+        let turned = shifts(basis, FACTORS).map(|shift| {
             let operator = Operator::turn(&basis.components(&chosen.order[..chosen.count]), shift);
             let leads = clock::leads(clock, &operator, |value| shift.apply(value));
             let ahead = leads.iter().filter(|&&lead| lead > 0.0).count() as f64 / MODULUS as f64;
@@ -222,8 +228,7 @@ fn main() {
     let mut plans = Vec::new();
     for place in &options.places {
         for basis in place.bases() {
-            let mut lines =
-                plan(place.function, basis, &reading, options.count, options.draws, place.seed(&options.file, basis));
+            let mut lines = plan(place.function, basis, &reading, options.settings, place.seed(&options.file, basis));
             let jobs = Vec::from_iter(lines.iter_mut().flat_map(|line| line.jobs.drain(..)));
             plans.push(Plan { place, basis, lines, jobs });
         }
@@ -232,7 +237,7 @@ fn main() {
     let (at_summand, at_denominator): (Vec<Plan>, Vec<Plan>) =
         plans.into_iter().partition(|plan| plan.place.function.place.position == Position::Summand);
     let groups = at_denominator.into_iter().map(|plan| vec![plan]).chain([at_summand]);
-    for mut group in groups {
+    for mut group in groups.filter(|group| !group.is_empty()) {
         let jobs = Vec::from_iter(group.iter_mut().flat_map(|plan| plan.jobs.drain(..)));
         let mut tallies = network.run(&jobs, &sample, &parts, options.threads).into_iter();
         for plan in &group {
