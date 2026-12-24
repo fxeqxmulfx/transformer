@@ -1,5 +1,6 @@
 module
 
+public import Transformer.Grokking.Protocol.AdamConvergence.AnswersWitnessSaddle
 public import Transformer.Grokking.Protocol.AdamConvergence.Descent
 public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchBudget
 public import Transformer.Grokking.Protocol.AdamConvergence.MinibatchMilliRun
@@ -37,4 +38,10 @@ real arithmetic with a constant rate after the warmup, unless a file says otherw
 * `AdamConvergence.Minibatch*`: runs on changing batches. On independent draws at a constant rate,
   almost surely, all batches have one gradient at a limit of the run, and for Capri-Milli v3 such a
   limit has learned nothing.
+* `AdamConvergence.Answers*`: with every number decayed, on the full batch and at every small rate,
+  almost every run ends at a point where `loss + ε Σ h` bends down nowhere by more than a margin
+  chosen beforehand (`adamW_converges_to_second_order`, `AnswersSecondOrder`). For a product of two
+  matrices and a very small decay such a point answers every question of `a / b + c` modulo `97`
+  (`FlatSpectrum.DivisionSum.AdamAnswers`). These files are checked by Lean, but no second reader
+  has compared their statements with the source of the optimizer yet.
 -/
