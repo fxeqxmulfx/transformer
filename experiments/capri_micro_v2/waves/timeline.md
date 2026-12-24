@@ -139,24 +139,24 @@ runs of `runs/bounded` 8 to 10 do at the end; there the constant holds 0.63 of t
 1. **Law: failed.** The exponent `p` of `ΔD/Δt ∝ D^p` over the winners of one network is 0.93 [0.76, 1.18] (`fine`, above 1 in
    4 of 12), of the size 1.09 [0.83, 1.44]: exponential, not faster. In time: a winner's drive doubles in 25, 21, 18, 23 epochs
    from 1/64 of its largest value to 1/4, then slower, 33 and more: exponential and then nearly a straight line. (The shared
-   checkpoints lie too far apart for this and give 0.66 [0.14, 1.15].) The *table* is where the rich get richer: the growth rate of
-   a share rises with its logarithm in 12 of 12 and in 94 of 94 networks, by 0.008 to 0.011 per epoch and unit of `ln S`.
+   checkpoints lie too far apart for this and give 0.68 [0.16, 1.18].) The *table* is where the rich get richer: the growth rate of
+   a share rises with its logarithm in 12 of 12 and in 98% of the 120 networks, by 0.008 to 0.011 per epoch and unit of `ln S`.
 2. **Separation: the pace failed, earlier and slower.** By share 0.77 at epoch 0 (I said 0.60), 0.86 at 45 (0.90), 0.98 at 100 (1.00);
    every winner above every loser at epoch 100 in 18% of the networks (half), at 200 in 72%. The drive says little at the start,
    0.57 [0.33, 0.76]: the head start is in the table's amplitude, not in the phases.
-3. **Losers: they shrink, and the normalization has little part in it: failed as split.** From epoch 12 to 300 the median loser's share falls 6.5-fold
-   [5.8, 8.0] (at least 5: held). Its own amplitude in the table before the norm falls to 0.43 and the rows' norm grows
+3. **Losers: they shrink, and the normalization has little part in it: failed as split.** From epoch 12 to 300 the median loser's share falls 6.7-fold
+   [5.6, 8.1] (at least 5: held). Its own amplitude in the table before the norm falls to 0.42 and the rows' norm grows
    by 6% only, which makes 7% [5, 8] of the fall of the logarithm, not 25% to 60%. So the
-   winners do not squeeze the losers out by the norm; the losers are taken down. The power they lose (0.61 of the table's
-   first power) goes to the constant (0.60), the winners get 0.14.
-4. **Arrivals: held.** By the share halfway: last over first 2.1 [1.4, 3.2]; dealt from the pool of all networks 2.0 [1.4, 2.7]; the largest gap
-   as dealt too (0.33 and 0.32). By the drive passing 0.5 in `fine`: the first at epoch 68 to 115, then one by one to 164 to 294, no steps. Arrivals
-   look like independent draws; no order was found by the start (rank correlation of the time with the smallness of the first share −0.07 [−0.7, 0.6]).
+   winners do not squeeze the losers out by the norm; the losers are taken down. The power they lose (0.60 of the table's
+   first power) goes to the constant (0.59), the winners get 0.14.
+4. **Arrivals: held.** By the share halfway: last over first 2.1 [1.6, 3.2]; dealt from the pool of all networks 2.0 [1.3, 3.3]; the largest gap
+   as dealt too (0.34 and 0.34 in the logarithm). By the drive passing 0.5 in `fine`: the first at epoch 68 to 115, then one by one to 164 to 294, no steps. Arrivals
+   look like independent draws; no order was found by the start (rank correlation of the time with the smallness of the first share −0.04 [−0.6, 0.7]).
 5. **Order: failed.** `Up` for the numerator is at half its rise at epoch 5.5, before any phase: that rise is the first period's work and is the
-   same for losers. Alignment passes 0.5 at epoch 42 (I said 12 to 20) and 0.8 at 94; `Down` is halfway at 78, `Up` for the
-   divisor at 164, the table's share last, at 192 (that part held).
+   same for losers. Alignment passes 0.5 at epoch 42 (I said 12 to 20) and 0.8 at 94; `Down` is halfway at 82, `Up` for the
+   divisor at 169, the table's share last, at 190 (that part held).
 6. **Training: the order held, the times failed.** The loss passes `ln 97` at epoch 30 (I said 12), half of the training cells are right at 104 (45), half
-   of the held-out at 206 (120). Nine tenths of the pairs are in their final order before 10% of the held-out cells are right in 91 of 94 networks, and 12 of 12.
+   of the held-out at 205 (120). Nine tenths of the pairs are in their final order before 10% of the held-out cells are right in 116 of 120 networks, and 12 of 12.
 7. **Late winners: held.** Of the 6 winners, 1 [0, 2] is not among the 6 largest shares at epoch 100; 3 at epoch 12.
 8. **Pull: held.** The pull is the same for winners and losers within 3% until epoch 70 (0.88 and 0.90), a little *smaller* for winners later. The loss
    never prefers a winner: it asks for all frequencies alike and the winners are those that answer.
@@ -172,3 +172,10 @@ runs of `runs/bounded` 8 to 10 do at the end; there the constant holds 0.63 of t
     Above the mean are 80% of the winners and 10% of the losers at epoch 70, 86% and 7% at 100.
 11. **The force moves them: held after 70, just missed before.** Rank correlation of fitness with the next change of `ln S`: 0.63 [0.39, 0.77] for 45 → 70, 0.72 for 70 → 100,
     0.74 for 100 → 150; at the start it is 0.87 to 0.94 (epochs 0 to 12).
+
+**The size of the tax is derived, not fitted.** While all of the probability lies on `q = a`, the force past the block on wave `k` is
+`−2 · 128 · S_k · (share of the cells whose answer is not a)`. The vote `⟨r_a, r_q⟩` is quadratic in the wave, hence the 2. That is
+`P_k/S_k = −256 · 0.98 = −251` for every `k`. Measured at epoch 0, mean over the frequencies and 120 networks: −253; at epoch 12 −236,
+at 20 −185, at 30 −18, at 45 −6. The tax is highest exactly when the waves pay nothing back. By epoch 30 half of the table has
+moved into the constant, which votes for nobody and pays no tax (its own fitness is under 0.2 of the loss at every epoch), and the block
+has cancelled the rest of the vote.
