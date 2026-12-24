@@ -61,3 +61,29 @@ Written before the operator and the reach were read:
 11. *One operator for all waves.* If early training acts on a wave as a linear map `e_k → M e_k` that is the same for the 47 waves (they are small guests in a network that all others make),
     the slope of `F_k` in its own wave is `2 M e_k/⟨e_k, M e_k⟩`, and `M` learned from 46 waves foretells the slope at the 47th. With 92 examples in 128 channels at most 72% can be caught; expected 0.35 of
     the part at right angles to the wave, control 0 or below.
+
+### After the work was taken up again
+
+Read before these were written: the turned and flipped starts of 7 networks (seeds 1001 to 1007), the shares of the slopes of 1001 to 1003 with equal powers.
+
+*What a slope says about the degree (derived).* The first weights are independent Gaussian numbers of variance `1/128`. Write the outcome `F_k`, less its mean over `k`, as a sum of
+Hermite parts `F^(d)` of degree `d` in a part of the weights, with shares `W_d` of the variance. Then `E⟨∇F^(d), ∇F^(e)⟩ = 0` for `d ≠ e` and `E|∇F^(d)|² / 128 = d W_d Var F`, so
+
+    D := E|∇F|² / (128 Var F) = Σ_d d W_d :   the mean degree.
+
+A start turned by an angle keeps the correlation `ρ(c) = Σ W_d c^d` at cosine `c`, so `ρ(c) ≥ c^D` (Jensen), and `1 − ρ ≈ D (1 − c)` near 1. The slopes of one kind of run thus foretell another
+kind of run with nothing fitted. A formula of degree 2 catches at most `2 W_2 / D` of the square of the slopes. With equal powers this holds for `Up` and for `Down`; for the table only about.
+
+*What the sign flips say (derived).* Three flips and the whole split the variance into four classes: even in both `Up` and `Down` (with what depends on the table alone), odd in both, odd in one only.
+
+12. From the slopes read so far (`|∇F|²` = 69, 0.21 of it in `Up`, 0.15 in `Down`; variance of `F` 0.047): mean degree 2.4 in `Up`, 1.7 in `Down`, about 5 in the table at right angles to the powers. The turned
+    starts seen (0.71 and 0.73 at cosine 0.8) lie above the bound (0.58, 0.68), as they must, but nearer to degree 1.5: a small part of high degree must hold much of the slope.
+13. The mean degree grows with the time: over all weights 4 to 5 after 100 updates, 9 to 12 after 450, 20 or more after 1000 updates. (The race multiplies: what grows as a power of itself gains degree.)
+14. The whole start turned (`reach`): correlation of old and new outcome after 450 updates 0.95 at 0.1, 0.80 at 0.2, 0.40 at 0.4, 0 from 0.8 on. The slope foretells the *change* with a correlation of
+    0.95 at 0.03, 0.8 at 0.1, 0.5 at 0.2, 0.2 at 0.4.
+15. The formula whose weights were fitted to the slopes of 1001 and 1002 (`forms-two.txt`, 12 terms), as a score with equal powers: correlation with the strengths after 450 updates 0.6, after 1000 updates 0.45,
+    winner above loser at 3000 in 0.70 of the pairs.
+16. *Whose waves* (`relations`): the slope of `F_k` in the wave `j ≠ k` of the table points to the planes of the waves `k`, `j − k`, `j + k` more than to the others: 3 times the chance (0.031) for `k`,
+    1.5 times for the sums and differences, 1 for all others.
+17. *Steering* (`steer`): a wave drawn at random is pushed by moving the start along its slope by 0.3 (the start has length 19: 1.6% of it). It wins at 3000 updates in 0.8 of the networks (chance 0.13); along the
+    slope of the formula by the same length in 0.4; a random direction of the same length changes nothing (0.13), and all winners but one stay.
