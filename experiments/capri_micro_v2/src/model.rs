@@ -113,7 +113,6 @@ pub fn logits(w: &[f64], shape: Shape, a: u32, b: u32) -> Vec<f64> {
 }
 
 /// The mean cross-entropy of `rows`.
-#[cfg(test)]
 pub fn loss(w: &[f64], shape: Shape, rows: &[[u32; 3]]) -> f64 {
     let total: f64 = rows
         .iter()

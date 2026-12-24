@@ -22,6 +22,8 @@ use std::f64::consts::TAU;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+mod checks;
+
 /// The order of the unit group.
 const ORDER: usize = P - 1;
 const FREQUENCIES: usize = ORDER / 2;
@@ -251,6 +253,15 @@ impl Waves {
         all
     }
 
+    /// `Re(e·e) / |e|²`: how much more of the wave is cosine than sine, 1 for a pure cosine of `log x`.
+    fn even_parts(&self) -> Vec<f64> {
+        let part = |row: &Vec<C>| {
+            let (even, odd) = row.iter().fold((0.0, 0.0), |sum: C, &(x, y)| (sum.0 + x * x, sum.1 + y * y));
+            (even - odd) / (even + odd)
+        };
+        self.rows.iter().map(part).collect()
+    }
+
     /// The length of the gradient of `D(e_k)`: by the table (through `e_k`, times `√(width / 48)`, the
     /// length of the gradient by the weights of the table) and by the units' weights.
     fn gains(&self, weights: &[f64], shape: Shape) -> [Vec<f64>; 2] {
@@ -324,7 +335,7 @@ fn scores_of_weights(weights: &[f64], shape: Shape) -> Scores {
     let sign_wave = (1..=FREQUENCIES).map(|frequency| f64::from(u8::from(frequency == FREQUENCIES))).collect();
     // The block's copy of the numerator into its own logit, to first order.
     let self_copy = over_units(&|&[u, _, w]| times(u, conjugate(w)).0, |x, y| x + y);
-    let named: [(&str, Vec<f64>); 23] = [
+    let named: [(&str, Vec<f64>); 24] = [
         ("self_copy", self_copy),
         ("table_share", table_share),
         ("wave_share", waves.shares.clone()),
@@ -348,6 +359,7 @@ fn scores_of_weights(weights: &[f64], shape: Shape) -> Scores {
         ("turned_overlap", turned_overlap),
         ("crowding", crowding),
         ("channel_spread", spread),
+        ("even_part", waves.even_parts()),
     ];
     named.into_iter().map(|(name, values)| (name.to_owned(), values)).collect()
 }
@@ -682,10 +694,11 @@ fn judge_twins(shape: Shape, [root, twins, seeds, epoch, pattern]: [&String; 5])
         let own = State::load(&checkpoint(Path::new(root), &seed.to_string(), epoch)?)?.params;
         let twin = State::load(&checkpoint(Path::new(twins), &name, epoch)?)?.params;
         let weights: Vec<f64> = twin.iter().copied().map(f64::from).collect();
+        let own_strengths = unit_shares(&own, shape);
         let (own, other) = (explain::main_frequencies(&own, shape), explain::main_frequencies(&twin, shape));
         let member = |list: &[usize]| -> Vec<bool> { (1..=FREQUENCIES).map(|k| list.contains(&k)).collect() };
         let binary = member(&other).into_iter().map(|won| f64::from(u8::from(won))).collect();
-        let columns = vec![unit_shares(&twin, shape), waves(&weights, shape).shares, binary];
+        let columns = vec![unit_shares(&twin, shape), waves(&weights, shape).shares, binary, own_strengths];
         Ok(Network { seed, won: member(&own), columns })
     };
     let all: Vec<Network> = in_parallel(&seeds, read).into_iter().collect::<Result<_>>()?;
@@ -704,6 +717,8 @@ fn judge_twins(shape: Shape, [root, twins, seeds, epoch, pattern]: [&String; 5])
         all.iter().map(|network| network.won.iter().map(|&won| f64::from(u8::from(won))).collect()).collect();
     let twin: Vec<Vec<f64>> = all.iter().map(|network| network.columns[2].clone()).collect();
     println!("{pattern} correlation of the winners of the two {}", shared_variance(&own, &twin, false));
+    let strengths = |place: usize| -> Vec<Vec<f64>> { all.iter().map(|network| network.columns[place].clone()).collect() };
+    println!("{pattern} correlation of the units' strengths of the two {}", shared_variance(&strengths(3), &strengths(0), false));
     println!("{pattern} share of the winners that the twin has too {common} | by chance {:.3}", chance.mean);
     Ok(())
 }
@@ -728,7 +743,7 @@ fn standardized(network: &Network, places: &[usize]) -> Vec<Vec<f64>> {
 
 fn combined(network: &Network, places: &[usize], weights: &[f64]) -> Vec<f64> {
     let columns = standardized(network, places);
-    (0..FREQUENCIES).map(|k| columns.iter().zip(weights).map(|(column, weight)| weight * column[k]).sum()).collect()
+    (0..network.won.len()).map(|k| columns.iter().zip(weights).map(|(column, weight)| weight * column[k]).sum()).collect()
 }
 
 /// The solution of a small linear system, by elimination with the largest pivot.
@@ -761,7 +776,7 @@ fn logistic(all: &[&Network], places: &[usize]) -> Vec<f64> {
         .iter()
         .flat_map(|network| {
             let columns = standardized(network, places);
-            (0..FREQUENCIES).map(move |k| {
+            (0..network.won.len()).map(move |k| {
                 let values = columns.iter().map(|column| column[k]).chain([1.0]).collect();
                 (values, f64::from(u8::from(network.won[k])))
             })
@@ -962,7 +977,7 @@ fn correlate(file: &str, seeds: &str, [epoch, later]: [&str; 2], pairs: &[String
 pub const USAGE: &str = "usage: race-prediction features WIDTH DEPTH HIDDEN OUT.csv ROOT FIRST-LAST EPOCH,... FINAL [--plain] \
 | judge FILE.csv FIRST-LAST EPOCH | test FILE.csv FIRST-LAST EPOCH,... | fit FILE.csv FIRST-LAST EPOCH COLUMN,...... \
 | correlate FILE.csv FIRST-LAST EPOCH LATER COLUMN,OTHER... \
-| twins WIDTH DEPTH HIDDEN ROOT TWINS FIRST-LAST EPOCH SUFFIX";
+| twins WIDTH DEPTH HIDDEN ROOT TWINS FIRST-LAST EPOCH PATTERN";
 
 pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
     match args {
@@ -979,7 +994,7 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             judge_twins(Shape::parse(width, depth, hidden, variant)?, [root, twins, seeds, epoch, pattern])
         }
         [command, file, seeds, epoch] if command == "judge" => judge([file, seeds, epoch]),
-        _ => Err(USAGE.into()),
+        _ => checks::command(args, variant),
     }
 }
 
