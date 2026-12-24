@@ -101,7 +101,7 @@ Frequency 48 is paid `√2` more than any other. At `N = 4656` this shows, thoug
 never the strongest. In the clock its coefficient is 4 times the `drive` that `waves` prints (three signs, not three cosines; see the test in `src/waves.rs`); so counted, it is among the first six in 113 networks (the others 23.1 on average, at most 36), first in none, and below the twentieth place
 in 67.
 At `N = 1862`, between the two crossings, only 48 should pay, and prediction 22 said it would come first. It came first in seed 11 alone, in both of its runs, and was 12th, 41st, 47th and 48th in the four runs of seeds 17 and 23, where an ordinary
-frequency leads (26 and 35). So the price of a free pure wave does not choose the wave, and an ordinary wave can grow where that price is under the list's: after 60,000 updates the largest coefficient is 0.72, 0.37, 0.32, the
+frequency leads (26 and 35). So the price of a free pure wave does not choose the wave, and an ordinary wave can grow where that price is under the list's (bent to the trained cells it is paid 1.65 there, and the list 1.48): after 60,000 updates the largest coefficient is 0.72, 0.37, 0.32, the
 median of the others 0.02. It stays small: in the networks at 4656 the largest is 7.5 at epoch 300 (median of 200; 4.2 to 15.9). On the Latin square the largest is 0.011 to 0.024.
 
 ## No taste for waves at the start
@@ -169,7 +169,7 @@ Updates to 99% of the trained cells, then to half of the held-out ones; seeds 11
 | 19 | the temperature: if the end of the push stops the waves, half at 2328 within 8,000 on all three and at 1862 on two; if not, under 1,000 cells; 931 under 200 | the second: at most 165, 546, 156 at 2328 and 100, 102, 94 at 1862; 93, 92, 89 at 931 |
 | 20 | at 2328, update 12,000: loss at the temperature over 0.01, gradient 100 times longer than without | loss 0.014, 0.0089, 0.015 (missed on one of three); gradient 30,000, 10,000 and 770 times longer (held); Adam's mean step 11, 23 and 24 times larger |
 | 21 | the temperature where waves come: if the push is the brake, under 5,000 at 2794; but I expected no gain | the expectation failed: 0.23 to 0.46 of the time in all six |
-| 22 | at 1862 frequency 48 is the strongest in at least 5 of 6 networks and the median of the others under a fifth of it; at 931 in none | failed: 2 of 6, both of seed 11; 0 of 3 at 931 (held) |
+| 22 | at 1862 frequency 48 is the strongest in at least 5 of 6 networks and the median of the others under a fifth of it; at 931 in none | failed: by the coefficient in the clock 2 of 6, both of seed 11 (by the `drive` as printed, 4 times smaller for 48, 0 of 6); 0 of 3 at 931 (held) |
 | 23 | `R` over 1.15 for 3725 + 931, 0.95 to 1.15 for 3259 + 1397, under 0.95 for 2794 + 1862, under 0.8 for 2328 + 2328 | held: 1.28, 1.09, 0.88, 0.72 |
 | 24 | the temperature on 3725 + 931: half within 8,000 on all three; on 2794 + 1862 under 300 | held: 7,400, 4,100, 5,800; at most 156, 152, 128 |
 | 25 | the same at 2794, where the waves came: Adam's step 3 times larger at update 2,000 and 5 times at 4,000, on seeds 11, 17, 23 | failed on seed 23: 14, 15 and 0.8 times; 6.6, 6.2 and 0.3. Its two states without the temperature lie beside bursts of the loss |
