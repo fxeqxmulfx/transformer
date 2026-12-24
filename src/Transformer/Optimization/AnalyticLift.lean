@@ -29,9 +29,9 @@ structure AnalyticLiftSpace where
 attribute [instance] AnalyticLiftSpace.normedAdd AnalyticLiftSpace.normedSpace
   AnalyticLiftSpace.finiteDimensional
 
-noncomputable def AnalyticLiftSpace.real : AnalyticLiftSpace := ⟨ℝ⟩
+noncomputable abbrev AnalyticLiftSpace.real : AnalyticLiftSpace := ⟨ℝ⟩
 
-noncomputable def AnalyticLiftSpace.prod (U V : AnalyticLiftSpace) : AnalyticLiftSpace := ⟨U.carrier × V.carrier⟩
+noncomputable abbrev AnalyticLiftSpace.prod (U V : AnalyticLiftSpace) : AnalyticLiftSpace := ⟨U.carrier × V.carrier⟩
 
 variable {X Y Z : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X]
   [NormedAddCommGroup Y] [NormedSpace ℝ Y] [NormedAddCommGroup Z] [NormedSpace ℝ Z]

@@ -2,6 +2,7 @@ module
 
 public import Transformer.DASH.SectionA_ScalarChebyshev
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.Orthogonality
+public import Mathlib.Topology.Algebra.Polynomial
 
 /-!
 # DASH — continuous Chebyshev orthogonality and cosine coefficients

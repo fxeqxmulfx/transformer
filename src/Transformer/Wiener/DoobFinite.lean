@@ -83,7 +83,7 @@ theorem ofReal_mul_measure_le_setLIntegral [IsFiniteMeasure P] (hsub : Submartin
   · simp [ENNReal.ofReal_of_nonpos hε]
   have h := maximal_ineq hsub hnonneg (ε := ε.toNNReal) n
   rw [Real.coe_toNNReal _ hε.le, ofReal_integral_eq_lintegral_ofReal
-    (hsub.2.2 n).integrableOn (ae_of_all _ fun ω => hnonneg n ω)] at h
+    (hsub.integrable n).integrableOn (ae_of_all _ fun ω => hnonneg n ω)] at h
   exact h
 
 /-- **Doob's weak `L²` inequality on a finite grid**:

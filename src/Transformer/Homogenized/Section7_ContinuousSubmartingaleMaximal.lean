@@ -80,7 +80,7 @@ theorem nonnegative_submartingale_maximal_continuous
       fun i j hij => ℱ.mono (intervalGridTime_monotone T hT.le n hij), fun k => ℱ.le _⟩
   have hsamp (n : ℕ) : Submartingale (fun k => Z (intervalGridTime T n k)) (G n) P :=
     ⟨fun k => hadapt _ (intervalGridTime_mem T hT.le n k),
-      fun i j hij => hsub _ (intervalGridTime_mem T hT.le n i)
+      fun {i j} hij => hsub _ (intervalGridTime_mem T hT.le n i)
         _ (intervalGridTime_mem T hT.le n j) (intervalGridTime_monotone T hT.le n hij),
       fun k => hint _ (intervalGridTime_mem T hT.le n k)⟩
   let A : ℕ → Set Ω := fun n => {ω | ∃ k ≤ n + 1, (a : ℝ) ≤ Z (intervalGridTime T n k) ω}

@@ -84,7 +84,7 @@ theorem integral_mul (hB : IsBrownian ℱ P v B) (s t : ℝ≥0) :
 centred and independent of `ℱ s`. -/
 theorem martingale (hB : IsBrownian ℱ P v B) : Martingale B ℱ P := by
   have := hB.isProbabilityMeasure
-  refine ⟨hB.adapted, fun s t hst => ?_⟩
+  refine ⟨hB.adapted, fun {s t} hst => ?_⟩
   have hind : P[B t - B s | ℱ s] =ᵐ[P] fun _ => ∫ ω, (B t - B s) ω ∂P :=
     condExp_indep_eq ((hB.measurable t).sub (hB.measurable s)).comap_le (ℱ.le s)
       (comap_measurable (B t - B s)).stronglyMeasurable (hB.indep s t hst)

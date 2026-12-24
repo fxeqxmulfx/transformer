@@ -136,7 +136,7 @@ theorem card_add_card_le_ncard_add_one_of_connected [Finite m] [Finite n] {Ω : 
   refine (Set.ncard_le_ncard (t := (fun ij : m × n => s(Sum.inl ij.1, Sum.inr ij.2)) '' Ω)
     (fun e he => ?_) ((Set.toFinite Ω).image _)).trans (Set.ncard_image_le (Set.toFinite Ω))
   induction e using Sym2.ind with
-  | h x y =>
+  | mk x y =>
     rw [mem_edgeSet] at he
     rcases x with i | j <;> rcases y with i' | j'
     · exact absurd he not_patternGraph_adj_inl_inl

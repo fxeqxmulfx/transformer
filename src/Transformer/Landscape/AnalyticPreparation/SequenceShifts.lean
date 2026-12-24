@@ -102,7 +102,8 @@ lemma seqLowCut_add (d : ℕ) (f g : L1Coeff ℕ) :
     seqLowCut d (f + g) = seqLowCut d f + seqLowCut d g := by
   apply lp.ext
   funext n
-  simp only [seqLowCut, lp.coeFn_add, Pi.add_apply]
+  change (if n < d then (f + g) n else 0) =
+    (if n < d then f n else 0) + if n < d then g n else 0
   split_ifs <;> simp
 
 /-- Auxiliary for Appendix D.1, `lem: loj`, of arXiv:2510.22026v2. -/
@@ -110,7 +111,7 @@ lemma seqLowCut_smul (d : ℕ) (c : ℝ) (f : L1Coeff ℕ) :
     seqLowCut d (c • f) = c • seqLowCut d f := by
   apply lp.ext
   funext n
-  simp only [seqLowCut, lp.coeFn_smul, Pi.smul_apply]
+  change (if n < d then (c • f) n else 0) = c • if n < d then f n else 0
   split_ifs <;> simp
 
 def seqLowCutCLM (d : ℕ) : L1Coeff ℕ →L[ℝ] L1Coeff ℕ :=
