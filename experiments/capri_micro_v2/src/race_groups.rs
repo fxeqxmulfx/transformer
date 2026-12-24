@@ -217,6 +217,18 @@ impl Basis {
         Self { vectors: vectors.collect(), blocks }
     }
 
+    /// The normal subgroup on which every block of less than the largest degree is trivial: what those
+    /// blocks alone can tell of an element is its coset.
+    fn common_kernel(&self, group: &Group) -> Vec<bool> {
+        let top = self.blocks.iter().map(|block| block.degree).max().unwrap_or(0);
+        let still = |shift: usize| {
+            self.vectors.iter().filter(|(block, _)| self.blocks[*block].degree < top).all(|(_, vector)| {
+                (0..ORDER).all(|element| (vector[element] - vector[group.product[element][shift]]).abs() < 1e-6)
+            })
+        };
+        (0..ORDER).map(still).collect()
+    }
+
     /// The power of a function on each block, `naming` taking its places to elements.
     fn powers(&self, signal: &[f64], naming: &[usize]) -> Vec<f64> {
         let mut powers = vec![0.0; self.blocks.len()];
@@ -479,7 +491,7 @@ fn participation(rows: &[Vec<f64>]) -> f64 {
     trace * trace / squares
 }
 
-pub const HEADER: &str = "table,run,epoch,held_right,held_clean_right,participation,filled_own,filled_other_least,filled_other,\
+pub const HEADER: &str = "table,run,epoch,held_right,held_clean_right,held_quotient,quotient_chance,participation,filled_own,filled_other_least,filled_other,\
                           filled_multiplicative,share_own,share_other,share_other_most,share_multiplicative,agree,agree_chance,\
                           alignment,rank,gain,gain_trained,gain_hidden,main_blocks,main_dimension";
 pub const BLOCK_HEADER: &str = "table,run,epoch,block,dimension,degree,rows_share,strength_share";
@@ -542,11 +554,17 @@ pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &
     // The answers on the hidden cells with a nonzero numerator, all of them and those of the group's table.
     let mut right = [0usize; 2];
     let mut counted = [0usize; 2];
+    let below_top = task.waves.as_ref().zip(own.as_ref()).map(|((group, _), (basis, _))| basis.common_kernel(group));
+    let mut in_coset = 0;
     let clean = if name.starts_with("scrambled") { Some(Task::named("division")?) } else { None };
     for [numerator, divisor, _] in Split::new(split).heldout.into_iter().filter(|row| row[0] != 0) {
         let answer = task.answer(numerator as usize, divisor as usize);
         let said = largest(&model::logits(&weights, shape, numerator, divisor)).0;
         let kept = clean.as_ref().is_none_or(|clean| clean.answer(numerator as usize, divisor as usize) == answer);
+        if let (Some((group, namings)), Some(kernel)) = (&task.waves, &below_top) {
+            let said = if said == 0 { None } else { Some(namings[2][said - 1]) };
+            in_coset += usize::from(said.is_some_and(|said| kernel[group.product[group.inverse[namings[2][answer - 1]]][said]]));
+        }
         for (place, counts) in [true, kept].into_iter().enumerate() {
             counted[place] += usize::from(counts);
             right[place] += usize::from(counts && said == answer);
@@ -565,6 +583,8 @@ pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &
     let row = [
         held[0],
         held[1],
+        if below_top.is_some() { in_coset as f64 / counted[0] as f64 } else { f64::NAN },
+        below_top.as_ref().map_or(f64::NAN, |kernel| kernel.iter().filter(|&&inside| inside).count() as f64 / ORDER as f64),
         participation(&rows),
         read(&|fit| fit.filled),
         other(&|fit| fit.filled).into_iter().fold(f64::INFINITY, f64::min),
@@ -679,8 +699,108 @@ fn on_threads<Item: Sync, Output: Send>(items: &[Item], work: impl Fn(&Item) -> 
     out
 }
 
-/// The command `groups`: `tables DIR`, `blocks`, `gains OUT.csv SPLITS UNITS NAME...` and
-/// `read OUT.csv BLOCKS.csv FILE.bin...`, a file of the last being `.../NAME/ckpt/RUN/eEPOCH.bin`.
+/// `summary EPOCH READ.csv BLOCKS.csv`: for each table the median and the range over its networks of every
+/// column of `HEADER`, then the strength and the rows' power of each degree, and how much the main
+/// blocks of two networks overlap, against sets drawn anew among the blocks of one degree and dimension
+/// (*tied*) and among all blocks (*any*).
+fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
+    let text = std::fs::read_to_string(read)?;
+    let columns: Vec<&str> = HEADER.split(',').collect();
+    let rows: Vec<Vec<&str>> = text.lines().skip(1).map(|line| line.split(',').collect()).filter(|row: &Vec<&str>| row[2] == epoch).collect();
+    let block_text = std::fs::read_to_string(blocks)?;
+    let block_rows: Vec<Vec<&str>> =
+        block_text.lines().skip(1).map(|line| line.split(',').collect()).filter(|row: &Vec<&str>| row[2] == epoch).collect();
+    for name in NAMES {
+        let mine: Vec<&Vec<&str>> = rows.iter().filter(|row| row[0] == name).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        println!("{name}, {} networks", mine.len());
+        for (place, column) in columns.iter().enumerate().skip(3) {
+            let mut values: Vec<f64> = mine.iter().map(|row| row[place].parse()).collect::<std::result::Result<_, _>>()?;
+            values.sort_by(f64::total_cmp);
+            println!("  {column:<22} {:.3} [{:.3}, {:.3}]", median(values.clone()), values[0], values[values.len() - 1]);
+        }
+        // For each network its blocks: degree, dimension, the share of the rows and of the strength.
+        let networks: Vec<Vec<(usize, usize, f64, f64)>> = mine
+            .iter()
+            .map(|row| {
+                let own = block_rows.iter().filter(|block| block[0] == name && block[1] == row[1]);
+                own.map(|block| Ok((block[4].parse()?, block[5].parse()?, block[6].parse()?, block[7].parse()?))).collect::<Result<_>>()
+            })
+            .collect::<Result<_>>()?;
+        if networks[0].is_empty() {
+            continue;
+        }
+        let kinds: std::collections::BTreeSet<(usize, usize)> = networks[0].iter().map(|block| (block.1, block.0)).collect();
+        for (degree, dimension) in kinds {
+            let of_kind = |network: &Vec<(usize, usize, f64, f64)>| -> Vec<(f64, f64)> {
+                network.iter().filter(|block| (block.1, block.0) == (degree, dimension)).map(|block| (block.2, block.3)).collect()
+            };
+            let count = of_kind(&networks[0]).len();
+            let over = |read: &dyn Fn(&(f64, f64)) -> f64| networks.iter().map(|network| of_kind(network).iter().map(read).sum()).collect::<Vec<f64>>();
+            let (table, strength) = (over(&|block| block.0), over(&|block| block.1));
+            let main = over(&|block| f64::from(u8::from(block.1 >= MAIN_SHARE)));
+            println!(
+                "  degree {degree} dimension {dimension}: {count} blocks, {:.3} of the dimensions, rows {:.3}, strength {:.3} [{:.3}, {:.3}], \
+                 a block is main in {:.2} of the networks",
+                (count * dimension) as f64 / (ORDER - 1) as f64,
+                median(table),
+                median(strength.clone()),
+                strength.iter().copied().fold(f64::INFINITY, f64::min),
+                strength.iter().copied().fold(0.0, f64::max),
+                main.iter().sum::<f64>() / (count * networks.len()) as f64
+            );
+        }
+        let chosen: Vec<Vec<bool>> = networks.iter().map(|network| network.iter().map(|block| block.3 >= MAIN_SHARE).collect()).collect();
+        let overlap = |chosen: &[Vec<bool>]| {
+            let mut shares = Vec::new();
+            for (place, first) in chosen.iter().enumerate() {
+                for second in &chosen[..place] {
+                    let both = first.iter().zip(second).filter(|(x, y)| **x && **y).count() as f64;
+                    let either = first.iter().zip(second).filter(|(x, y)| **x || **y).count() as f64;
+                    shares.push(both / either.max(1.0));
+                }
+            }
+            shares.iter().sum::<f64>() / shares.len().max(1) as f64
+        };
+        let mut random = Random(0x7469656473);
+        let mut redrawn = |tied: bool| {
+            let mut values: Vec<f64> = (0..1000)
+                .map(|_| {
+                    let sets: Vec<Vec<bool>> = chosen
+                        .iter()
+                        .map(|set| {
+                            let mut set = set.clone();
+                            let mut places: Vec<Vec<usize>> = Vec::new();
+                            for place in 0..set.len() {
+                                let kind = |place: usize| (networks[0][place].0, networks[0][place].1);
+                                match places.iter_mut().find(|places| !tied || kind(places[0]) == kind(place)) {
+                                    Some(places) => places.push(place),
+                                    None => places.push(vec![place]),
+                                }
+                            }
+                            for places in places {
+                                let mut values: Vec<bool> = places.iter().map(|&place| set[place]).collect();
+                                random.shuffle(&mut values);
+                                places.iter().zip(values).for_each(|(&place, value)| set[place] = value);
+                            }
+                            set
+                        })
+                        .collect();
+                    overlap(&sets)
+                })
+                .collect();
+            values.sort_by(f64::total_cmp);
+            format!("{:.3} [{:.3}, {:.3}]", values[500], values[25], values[975])
+        };
+        println!("  main blocks shared by two networks {:.3}, redrawn among tied {}, among any {}", overlap(&chosen), redrawn(true), redrawn(false));
+    }
+    Ok(())
+}
+
+/// The command `groups`: `tables DIR`, `blocks`, `gains OUT.csv SPLITS UNITS NAME...`,
+/// `summary EPOCH READ.csv BLOCKS.csv` and `read OUT.csv BLOCKS.csv FILE.bin...`, a file of the last being `.../NAME/ckpt/RUN/eEPOCH.bin`.
 pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match &words[..] {
@@ -736,7 +856,8 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             std::fs::write(out, text)?;
             std::fs::write(blocks, block_text)?;
         }
-        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | read OUT.csv BLOCKS.csv FILE.bin...".into()),
+        ["summary", epoch, read, blocks] => summary(epoch, read, blocks)?,
+        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | read OUT.csv BLOCKS.csv FILE.bin... | summary EPOCH READ.csv BLOCKS.csv".into()),
     }
     Ok(())
 }
@@ -828,6 +949,17 @@ mod tests {
                 let part = basis.part(&signals[0], &namings[0], block);
                 assert!((effective_rank(group, &part, basis.blocks[block].degree as f64) - 1.0).abs() < 1e-2, "{name} {block}");
             }
+        }
+    }
+
+    /// The blocks below the largest degree see `triples` modulo 4 elements, `matrices` modulo 2, and
+    /// `elementary` modulo its three-cycle.
+    #[test]
+    fn the_blocks_of_small_degree_see_a_quotient() {
+        for (name, order) in [("triples", 4), ("matrices", 2), ("elementary", 3), ("division", 48)] {
+            let (group, _) = Task::named(name).unwrap().waves.unwrap();
+            let kernel = Basis::of(&group).common_kernel(&group);
+            assert_eq!(kernel.iter().filter(|&&inside| inside).count(), order, "{name}");
         }
     }
 

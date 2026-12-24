@@ -82,3 +82,11 @@ whose answer was not scrambled. *Filled* is the number of dimensions, of 95, ove
 - N6. Which waves: on triples each of the two blocks of degree 3 is main in ≥ 80% of the networks, whereas on renamed a frequency is main in
   about 8 of 48 = 17%, and two networks share no more than chance.
 - N7. The last column of the table above orders the tables by held-out accuracy: rank correlation ≥ 0.8 over the 12 (isotope is the likely exception).
+
+Added before any network was read (all N1–N7 stand as written). The blocks below the largest degree cannot tell all elements apart:
+on triples they are trivial on a normal subgroup of 4 elements, on matrices on one of 2, on elementary (the signs alone)
+on one of 3 (test `the_blocks_of_small_degree_see_a_quotient`). Those blocks have the larger gains, so:
+
+- N8. The coset of the answer comes before the answer. At the first saved epoch at which at least half of the hidden cells get the
+  right coset, the share of those that are also fully right is ≤ 0.6 on triples, ≤ 0.7 on matrices, ≤ 0.6 on elementary
+  (chance 0.25, 0.5, 0.33). On triples this makes N5's 30% for degree 6 a doubtful number: without degree 6 no answer is complete.
