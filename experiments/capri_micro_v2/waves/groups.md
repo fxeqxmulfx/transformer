@@ -90,3 +90,9 @@ on one of 3 (test `the_blocks_of_small_degree_see_a_quotient`). Those blocks hav
 - N8. The coset of the answer comes before the answer. At the first saved epoch at which at least half of the hidden cells get the
   right coset, the share of those that are also fully right is ≤ 0.6 on triples, ≤ 0.7 on matrices, ≤ 0.6 on elementary
   (chance 0.25, 0.5, 0.33). On triples this makes N5's 30% for degree 6 a doubtful number: without degree 6 no answer is complete.
+
+Written after the last lines of the training logs were seen (held-out counts at 500 epochs: triples 10–13%, isotope 13–24%, matrices
+31–61%), before any waves on those tables were read:
+
+- L1. Longer runs on new seeds: matrices reaches ≥ 95% by 1500 epochs, isotope ≥ 60% by 1500, and triples passes 50% by 2000 epochs,
+  because the wave of degree 6 still beats memory on half of the table (4.95 against 3.83 for one unit), if by less.
