@@ -108,7 +108,8 @@ impl Clock {
         let angles: Vec<f64> = (0..ORDER)
             .flat_map(|time| (1..=WAVES).map(move |wave| TAU * ((time * wave) % ORDER) as f64 / ORDER as f64))
             .collect();
-        let circle = [angles.iter().map(|angle| angle.cos()).collect(), angles.iter().map(|angle| angle.sin()).collect()];
+        let circle =
+            [angles.iter().map(|angle| angle.cos()).collect(), angles.iter().map(|angle| angle.sin()).collect()];
         let (_, log) = discrete_log();
         let mut numbers = vec![0; ORDER];
         (1..P).for_each(|number| numbers[log[number]] = number);
@@ -215,7 +216,8 @@ impl Waves {
         (0..WAVES)
             .map(|place| {
                 let waves = [0, 1].map(|part| &self.waves[part][place * width..][..width]);
-                let turned = waves.map(|wave| -> Vec<f64> { wave.chunks(2).flat_map(|pair| [-pair[1], pair[0]]).collect() });
+                let turned =
+                    waves.map(|wave| -> Vec<f64> { wave.chunks(2).flat_map(|pair| [-pair[1], pair[0]]).collect() });
                 let mut back = [vec![0.0; width], vec![0.0; width]];
                 let mut square = 0.0;
                 for unit in 0..weights.up.len() / width {
@@ -349,7 +351,8 @@ pub fn pull(weights: &Weights, shape: Shape, cells: &[Row], clock: &Clock) -> Pu
         let powers: Vec<f64> = logits.iter().map(|logit| (logit - top).exp()).collect();
         let total: f64 = powers.iter().sum();
         loss += top - logits[answer] + total.ln();
-        right += usize::from(logits.iter().enumerate().all(|(other, logit)| other == answer || *logit < logits[answer]));
+        right +=
+            usize::from(logits.iter().enumerate().all(|(other, logit)| other == answer || *logit < logits[answer]));
         let mut rest: Vec<f64> = powers.iter().map(|power| -power / total).collect();
         rest[answer] += 1.0;
         if numerator != 0 {
@@ -510,7 +513,8 @@ impl Order {
     }
 }
 
-pub const ORDER_HEADER: &str = "seed,epoch,clock,survival,root_table,root_up,root_down,size,constant,gain,cost,gaussian";
+pub const ORDER_HEADER: &str =
+    "seed,epoch,clock,survival,root_table,root_up,root_down,size,constant,gain,cost,gaussian";
 
 /// One line of `Order` for a checkpoint; the last column is `2 E f''(h)` for a Gaussian `h` of the
 /// variance of the units' sums. The second value is the correlation, over the frequencies, of the measured
@@ -604,8 +608,7 @@ fn rank_correlation(left: &[f64], right: &[f64]) -> f64 {
 /// `1 − ⟨cos kγ⟩` over the softmax of the clock `gain · Σ_k S_k cos kγ`, divided by its mean over `k`: how the
 /// pull is shared among the frequencies.
 fn shared_pull(drives: &[f64], gain: f64, clock: &Clock) -> Vec<f64> {
-    let face: Vec<f64> = clock
-        .circle[0]
+    let face: Vec<f64> = clock.circle[0]
         .chunks(WAVES)
         .map(|row| gain * (product(row, drives) + 3.0 * row[WAVES - 1] * drives[WAVES - 1]))
         .collect();
@@ -766,11 +769,17 @@ fn speed_row(before: &State, after: &State, shape: Shape) -> [f64; 3] {
     let (mut strengths, mut moves, mut pulls) = (Vec::new(), Vec::new(), Vec::new());
     for unit in 0..units {
         let square = |role: usize| -> f64 {
-            let part = |part: usize| product(&waves.amplitudes[role][part][unit * WAVES..][..WAVES], &waves.amplitudes[role][part][unit * WAVES..][..WAVES]);
+            let part = |part: usize| {
+                product(
+                    &waves.amplitudes[role][part][unit * WAVES..][..WAVES],
+                    &waves.amplitudes[role][part][unit * WAVES..][..WAVES],
+                )
+            };
             part(0) + part(1)
         };
         strengths.push((square(0) * square(1) * square(2)).sqrt().ln());
-        let (old, new) = (&first.up[unit * shape.width..][..shape.width], &second.up[unit * shape.width..][..shape.width]);
+        let (old, new) =
+            (&first.up[unit * shape.width..][..shape.width], &second.up[unit * shape.width..][..shape.width]);
         moves.push(old.iter().zip(new).map(|(old, new)| (old - new).powi(2)).sum::<f64>().sqrt().ln());
         let pull = &gradient.up[unit * shape.width..][..shape.width];
         pulls.push(product(pull, pull).sqrt().ln());
@@ -786,7 +795,8 @@ fn speed_row(before: &State, after: &State, shape: Shape) -> [f64; 3] {
     [slope(&moves), slope(&pulls), mean.sqrt() / RATE / f64::from(after.step - before.step)]
 }
 
-pub const JUDGE_HEADER: &str = "seed,start,epoch,winners,rank,rank_of_start,hits,hits_of_start,chance,sum_over_real,log_correlation";
+pub const JUDGE_HEADER: &str =
+    "seed,start,epoch,winners,rank,rank_of_start,hits,hits_of_start,chance,sum_over_real,log_correlation";
 
 /// Holds the drives of closed runs (`equations run`) against the real ones: for each network and epoch the
 /// rank correlation and the share of the real winners among the run's strongest, and the same for the order of
@@ -824,9 +834,259 @@ fn judge(run: &str, waves: &str) -> crate::Result<Vec<String>> {
         let column = |place: usize| summary(values.iter().map(|values| values[place]).collect());
         println!(
             "{start} -> {epoch}, {} networks: winners {}; rank {} (order at the start {}); hits {} (start {}, chance {}); sum over real {}; log correlation {}",
-            values.len(), column(0), column(1), column(2), column(3), column(4), column(5), column(6), column(7)
+            values.len(),
+            column(0),
+            column(1),
+            column(2),
+            column(3),
+            column(4),
+            column(5),
+            column(6),
+            column(7)
         );
     }
+    Ok(lines)
+}
+
+/// The scalar law of the race on one interval: `S' = pull · q̄ · S^exponent − cost · S`, `q̄` the share of the pull
+/// by the softmax of the drives themselves (`shared_pull`), or 1.
+#[derive(Clone, Copy, Debug)]
+struct Law {
+    exponent: f64,
+    shared: bool,
+    pull: f64,
+    cost: f64,
+}
+
+/// Below this a drive is noise about 0, and the law, which has no drift, takes it for this.
+const FLOOR: f64 = 1e-3;
+
+impl Law {
+    fn carry(self, drives: &[f64], from: &Order, to: &Order, clock: &Clock) -> Vec<f64> {
+        let steps = 20;
+        let step = (to.epoch - from.epoch) / f64::from(steps);
+        let mut drives: Vec<f64> = drives.iter().map(|drive| drive.max(FLOOR)).collect();
+        for index in 0..steps {
+            let order = Order::at(&[*from, *to], from.epoch + (f64::from(index) + 0.5) * step);
+            let shares = match self.shared {
+                true => shared_pull(&drives, order.gain * order.survival, clock),
+                false => vec![1.0; WAVES],
+            };
+            for (drive, share) in drives.iter_mut().zip(shares) {
+                let pace = self.pull * share * drive.powf(self.exponent - 1.0) - self.cost;
+                *drive = (*drive * (pace * step).clamp(-1.0, 1.0).exp()).max(FLOOR);
+            }
+        }
+        drives
+    }
+}
+
+fn error(foretold: &[f64], truth: &[f64]) -> f64 {
+    let square = |(foretold, truth): (&f64, &f64)| (foretold.max(FLOOR).ln() - truth.max(FLOOR).ln()).powi(2);
+    foretold.iter().zip(truth).map(square).sum::<f64>() / truth.len() as f64
+}
+
+/// Fits `pull` and `cost` on each interval to the seeds up to 1050 and carries the drives of every later seed
+/// from the epoch `start` to 300: the lines of a closed run, for `judge`.
+fn scalar(exponent: f64, shared: bool, start: usize, orders: &[Order], real: &Real) -> Vec<String> {
+    let clock = Clock::new();
+    let marks: Vec<usize> = [45, 70, 100, 150, 200, 300].into_iter().filter(|&mark| mark >= start).collect();
+    let order = |mark: usize| orders.iter().find(|order| order.epoch as usize == mark).expect("an order at each mark");
+    let mut seeds: Vec<u32> = real.keys().filter(|key| key.1 == 300).map(|key| key.0).collect();
+    seeds.sort_unstable();
+    let mut carried: Vec<(u32, Vec<f64>)> = seeds
+        .iter()
+        .filter(|&&seed| seed > 1050 && real.contains_key(&(seed, start)))
+        .map(|&seed| (seed, real[&(seed, start)].0.clone()))
+        .collect();
+    let mut lines = vec!["seed,start,epoch,frequency,drive".to_string()];
+    for pair in marks.windows(2) {
+        let known: Vec<(&[f64], &[f64])> = seeds
+            .iter()
+            .filter(|&&seed| seed <= 1050)
+            .map(|&seed| (&real[&(seed, pair[0])].0[..], &real[&(seed, pair[1])].0[..]))
+            .collect();
+        let (from, to) = (order(pair[0]), order(pair[1]));
+        let length = to.epoch - from.epoch;
+        let score = |law: Law| -> f64 {
+            known.iter().map(|(before, after)| error(&law.carry(before, from, to, &clock), after)).sum::<f64>()
+                / known.len() as f64
+        };
+        let mut best = (f64::INFINITY, Law { exponent, shared, pull: 0.0, cost: 0.0 });
+        let (mut middle, mut width) = ([4.0 / length, 2.0 / length], [4.0 / length, 2.0 / length]);
+        for _ in 0..6 {
+            for first in -3..=3 {
+                for second in -3..=3 {
+                    let pull = (middle[0] + width[0] * f64::from(first) / 3.0).max(0.0);
+                    let law = Law { exponent, shared, pull, cost: middle[1] + width[1] * f64::from(second) / 3.0 };
+                    let score = score(law);
+                    if score < best.0 {
+                        best = (score, law);
+                    }
+                }
+            }
+            middle = [best.1.pull, best.1.cost];
+            width = width.map(|width| width / 2.0);
+        }
+        let threshold =
+            if exponent > 1.0 { (best.1.cost.max(0.0) / best.1.pull).powf(1.0 / (exponent - 1.0)) } else { 0.0 };
+        let mut errors = Vec::new();
+        for (seed, drives) in &mut carried {
+            *drives = best.1.carry(drives, from, to, &clock);
+            errors.push(error(drives, &real[&(*seed, pair[1])].0).sqrt());
+            lines.extend(
+                drives
+                    .iter()
+                    .enumerate()
+                    .map(|(place, drive)| format!("{seed},{start},{},{},{drive:.6e}", pair[1], place + 1)),
+            );
+        }
+        println!(
+            "exponent {exponent:.3}, shared {shared}, {} -> {}: pull {:.4}, cost {:.4} an epoch, threshold {threshold:.4}; error of ln S on the {} known networks {:.3} (one interval), on the others, carried from {start}, {}",
+            pair[0],
+            pair[1],
+            best.1.pull,
+            best.1.cost,
+            known.len(),
+            best.0.sqrt(),
+            summary(errors)
+        );
+    }
+    lines
+}
+
+/// The slopes of the two-variable least squares of `target` on `first` and `second`, all taken from their means.
+fn two_slopes(first: &[f64], second: &[f64], target: &[f64]) -> [f64; 2] {
+    let centered = |values: &[f64]| -> Vec<f64> {
+        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        values.iter().map(|value| value - mean).collect()
+    };
+    let [first, second, target] = [first, second, target].map(centered);
+    let (one, both, two) = (product(&first, &first), product(&first, &second), product(&second, &second));
+    let (left, right) = (product(&first, &target), product(&second, &target));
+    let determinant = one * two - both * both;
+    [(left * two - right * both) / determinant, (right * one - left * both) / determinant]
+}
+
+/// What the lines of `waves` say of the race, printed: the elasticity of the drives to the row powers at epoch 0 and
+/// their memory of the drives at 0; how well each epoch foretells the winners at 300; the slopes of `ln S` on `ln S`
+/// one checkpoint before, with the one before that as the instrument; and the growth by size.
+fn early(file: &str) -> crate::Result<Vec<String>> {
+    let real = read_waves(file)?;
+    let mut shares: Real = Real::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let words: Vec<&str> = line.split(',').collect();
+        let entry = shares.entry((words[0].parse()?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
+        entry.0[words[2].parse::<usize>()? - 1] = words[3].parse()?;
+    }
+    let mut seeds: Vec<u32> =
+        real.keys().filter(|key| key.1 == 300 && real.contains_key(&(key.0, 0))).map(|key| key.0).collect();
+    seeds.sort_unstable();
+    let whole: Vec<u32> = seeds.iter().copied().filter(|&seed| real.contains_key(&(seed, 20))).collect();
+    let mut lines = vec!["reading".to_string()];
+    // The wave of 48 has half the degrees of freedom of the others and is left out of all fits.
+    let known = WAVES - 1;
+    for epoch in [3, 5, 8, 12, 20, 45, 70, 100] {
+        let slopes: Vec<[f64; 2]> = whole
+            .iter()
+            .map(|&seed| {
+                let relative = |values: &[f64]| -> Vec<f64> {
+                    let mean = values[..known].iter().sum::<f64>() / known as f64;
+                    values[..known].iter().map(|value| value / mean).collect()
+                };
+                let drives = &real[&(seed, epoch)].0;
+                let mean = drives[..known].iter().sum::<f64>() / known as f64;
+                let first: Vec<f64> = real[&(seed, 0)].0[..known].iter().map(|drive| drive / mean).collect();
+                two_slopes(&relative(&shares[&(seed, 0)].0), &first, &relative(drives))
+            })
+            .collect();
+        let column = |place: usize| summary(slopes.iter().map(|slope| slope[place]).collect());
+        lines.push(format!(
+            "epoch {epoch}, {} networks: elasticity to P(0) {}; memory of S(0) {}",
+            whole.len(),
+            column(0),
+            column(1)
+        ));
+    }
+    for (name, read) in [("drive", &real), ("row power", &shares)] {
+        for epoch in [0, 45, 70, 100, 150, 200] {
+            let held: Vec<[f64; 3]> = seeds
+                .iter()
+                .filter_map(|&seed| {
+                    let (truth, count) = &real[&(seed, 300)];
+                    let before = &read.get(&(seed, epoch))?.0;
+                    Some([rank_correlation(before, truth), shared(before, truth, *count), *count as f64 / WAVES as f64])
+                })
+                .collect();
+            let column = |place: usize| summary(held.iter().map(|values| values[place]).collect());
+            lines.push(format!(
+                "{name} at {epoch} for 300, {} networks: rank {}, hits {}, chance {}",
+                held.len(),
+                column(0),
+                column(1),
+                column(2)
+            ));
+        }
+    }
+    let marks = [20, 45, 70, 100, 150, 200, 300];
+    for (name, least) in [("all", 0.0), ("above 5% of the sum", 0.05)] {
+        for triple in marks.windows(3) {
+            let slopes: Vec<f64> = whole
+                .iter()
+                .filter_map(|&seed| {
+                    let [before, first, second] = [0, 1, 2].map(|place| &real[&(seed, triple[place])].0);
+                    let sum: f64 = first[..known].iter().sum();
+                    let kept: Vec<usize> = (0..known)
+                        .filter(|&place| {
+                            [before, first, second].iter().all(|drives| drives[place] > 1e-3)
+                                && first[place] > least * sum
+                        })
+                        .collect();
+                    let logs = |drives: &[f64]| kept.iter().map(|&place| drives[place].ln()).collect::<Vec<f64>>();
+                    let (instrument, first, second) = (logs(before), logs(first), logs(second));
+                    let mean = instrument.iter().sum::<f64>() / kept.len() as f64;
+                    let along = |values: &[f64]| {
+                        instrument.iter().zip(values).map(|(one, two)| (one - mean) * two).sum::<f64>()
+                    };
+                    (kept.len() >= 4).then(|| along(&second) / along(&first))
+                })
+                .collect();
+            if slopes.is_empty() {
+                continue;
+            }
+            let above = slopes.iter().filter(|&&slope| slope > 1.0).count() as f64 / slopes.len() as f64;
+            lines.push(format!(
+                "{} -> {}, {name}, {} networks: slope {}, above 1 in {:.0}%",
+                triple[1],
+                triple[2],
+                slopes.len(),
+                summary(slopes.clone()),
+                100.0 * above
+            ));
+        }
+    }
+    for pair in marks.windows(2) {
+        let mut growth: Vec<(f64, f64)> = whole
+            .iter()
+            .flat_map(|&seed| {
+                let (before, after) = (&real[&(seed, pair[0])].0, &real[&(seed, pair[1])].0);
+                before[..known].iter().copied().zip(after[..known].iter().copied()).collect::<Vec<_>>()
+            })
+            .collect();
+        growth.sort_by(|first, second| first.0.total_cmp(&second.0));
+        let edges = [0.0, 0.25, 0.5, 0.75, 0.9, 0.95, 0.98, 1.0].map(|edge| (edge * growth.len() as f64) as usize);
+        let bins: Vec<String> = edges
+            .windows(2)
+            .map(|edge| {
+                let part = &growth[edge[0]..edge[1]];
+                let sums = part.iter().fold((0.0, 0.0), |sums, values| (sums.0 + values.0, sums.1 + values.1));
+                format!("{:.4} x{:.2}", sums.0 / part.len() as f64, sums.1 / sums.0)
+            })
+            .collect();
+        lines.push(format!("growth {} -> {} by size: {}", pair[0], pair[1], bins.join(" | ")));
+    }
+    lines.iter().skip(1).for_each(|line| println!("{line}"));
+    // The file is text, one reading a line.
     Ok(lines)
 }
 
@@ -851,10 +1111,12 @@ fn each<T: Send>(files: &[String], work: impl Fn(&str, usize, &State) -> T + Syn
     Ok(out)
 }
 
-/// `equations pull WIDTH 1 HIDDEN OUT.csv FILE.bin...`: `pull_rows` of every checkpoint.
+/// `equations WHAT WIDTH 1 HIDDEN OUT.csv FILE...`: the pull on the drives by path (`pull`), what a closed run takes
+/// from other networks (`order`), the closed run (`run:ORDERS.csv`), the scalar law (`scalar:EXPONENT:shared:START`),
+/// their judgement (`judge`), the speed of the units (`speeds`) and the readings of the race (`early`).
 pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
     let [what, width, depth, hidden, out, files @ ..] = args else {
-        return Err("usage: equations pull|order|run[:ORDERS.csv[:budget|:softmax|:cost]] WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
+        return Err("usage: equations pull|order|early|judge|speeds|scalar:...|run:ORDERS.csv[:budget|:softmax|:cost] WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
     };
     let shape = Shape::parse(width, depth, hidden, variant)?;
     if shape.depth != 1 || variant.input_norm {
@@ -884,14 +1146,37 @@ pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
                 rows.push(speed_row(&before?, &after?, shape));
             }
             let column = |place: usize| summary(rows.iter().map(|row| row[place]).collect());
-            println!("{} networks: slope of the moves {}, of the pulls {}, move over rate {}", rows.len(), column(0), column(1), column(2));
+            println!(
+                "{} networks: slope of the moves {}, of the pulls {}, move over rate {}",
+                rows.len(),
+                column(0),
+                column(1),
+                column(2)
+            );
             lines.extend(rows.iter().map(|[moves, pulls, mean]| format!("{moves:.4},{pulls:.4},{mean:.4}")));
+        }
+        "early" => {
+            let [waves] = files else {
+                return Err("equations early WIDTH 1 HIDDEN OUT.txt WAVES.csv".into());
+            };
+            lines = early(waves)?;
         }
         "judge" => {
             let [run, waves] = files else {
                 return Err("equations judge WIDTH 1 HIDDEN OUT.csv RUN.csv WAVES.csv".into());
             };
             lines = judge(run, waves)?;
+        }
+        what if what.starts_with("scalar:") => {
+            let words: Vec<&str> = what.split(':').skip(1).collect();
+            let ([exponent, shared, start], [orders, waves]) = (&words[..], files) else {
+                return Err(
+                    "equations scalar:EXPONENT:shared|alike:START WIDTH 1 HIDDEN OUT.csv ORDERS.csv WAVES.csv".into()
+                );
+            };
+            let parts: Vec<f64> = exponent.split('/').map(str::parse).collect::<Result<_, _>>()?;
+            let exponent = parts[0] / parts.get(1).unwrap_or(&1.0);
+            lines = scalar(exponent, *shared == "shared", start.parse()?, &read_orders(orders)?, &read_waves(waves)?);
         }
         what if what.starts_with("run:") => {
             let mut words = what.split(':').skip(1);
@@ -905,7 +1190,8 @@ pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
                 let marks: Vec<f64> = marks.into_iter().filter(|&mark| mark >= start).collect();
                 let drives = closed_run(&Weights::of(&state.params, shape), start, &marks, &orders, without);
                 let rows = marks.iter().zip(drives).flat_map(|(mark, drives)| {
-                    let row = move |(place, drive): (usize, f64)| format!("{seed},{epoch},{mark},{},{drive:.6e}", place + 1);
+                    let row =
+                        move |(place, drive): (usize, f64)| format!("{seed},{epoch},{mark},{},{drive:.6e}", place + 1);
                     drives.into_iter().enumerate().map(row)
                 });
                 rows.collect::<Vec<String>>()
@@ -913,8 +1199,7 @@ pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
                 lines.extend(rows);
             }
         }
-        _ => return Err("equations: pull, order or run:ORDERS.csv".into()),
-
+        _ => return Err("equations: pull, order, early, judge, speeds, scalar:... or run:ORDERS.csv".into()),
     }
     std::fs::write(out, lines.join("\n") + "\n")?;
     Ok(())
@@ -969,8 +1254,14 @@ mod tests {
                 };
                 let (above, below) = (moved(1e-5), moved(-1e-5));
                 let slopes = ((above.0 - below.0) / 2e-5, (above.1 - below.1) / 2e-5);
-                assert!((slopes.0 - of_drives.parts()[part][place]).abs() < 1e-6 * (1.0 + slopes.0.abs()), "{part} {place}");
-                assert!((slopes.1 - of_loss.parts()[part][place]).abs() < 1e-4 * (1.0 + slopes.1.abs()), "{part} {place}");
+                assert!(
+                    (slopes.0 - of_drives.parts()[part][place]).abs() < 1e-6 * (1.0 + slopes.0.abs()),
+                    "{part} {place}"
+                );
+                assert!(
+                    (slopes.1 - of_loss.parts()[part][place]).abs() < 1e-4 * (1.0 + slopes.1.abs()),
+                    "{part} {place}"
+                );
             }
         }
     }
@@ -1014,6 +1305,18 @@ mod tests {
         let after = Weights { table, ..weights };
         let shares: f64 = Waves::of(&after, &Clock::new()).shares(shape.width).iter().sum();
         assert!((1.0 - shares - 0.4).abs() < 0.02, "{shares}");
+    }
+
+    /// The two slopes are those of a plane, the constant left aside.
+    #[test]
+    fn the_slopes_are_those_of_a_plane() {
+        let first = [1.0, 2.0, 4.0, 7.0];
+        let second = [3.0, -1.0, 0.5, 2.0];
+        let target: Vec<f64> = first.iter().zip(second).map(|(one, two)| 5.0 + 3.0 * one - 0.5 * two).collect();
+        let [one, two] = two_slopes(&first, &second, &target);
+        assert!((one - 3.0).abs() < 1e-9 && (two + 0.5).abs() < 1e-9);
+        assert_eq!(strongest(&[0.1, 3.0, 2.0], 2), [1, 2]);
+        assert!((rank_correlation(&[1.0, 2.0, 9.0], &[0.0, 5.0, 6.0]) - 1.0).abs() < 1e-9);
     }
 
     /// The loss is that of the reference network.
