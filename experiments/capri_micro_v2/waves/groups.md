@@ -118,7 +118,7 @@ Commands: `groups tables DIR`; `train 128 1 128 runs/race/groups/NAME SEEDS 500 
 | scrambled-60 | 0.013 [0.011, 0.013] | 93.1 [93.0, 93.8] | 93.9 | own | 0.10 | 0.09 | 0.06 (0.00) | 0.69 |
 | latin | 0.002 [0.002, 0.003] | no group | 93.9 | 94.1 | no group | 0.09 | | |
 
-Every network answers its training half (≥ 4638 of 4656). The random square is learned by heart: its units have gain 1.85 on the trained cells and
+Every network answers its training half (at least 4638 of 4656). The random square is learned by heart: its units have gain 1.85 on the trained cells and
 0.01 on the hidden ones, against 5.50 and 5.31 on renamed.
 
 **Which degrees win.** Share of the strength by degree, against the share of *free units* that end there (`groups gains … 100`, 300 starts a table, no network and
@@ -156,23 +156,36 @@ epochs 0.53 and 0.11 (4 networks: 0.50/0.09, 0.53/0.11, 0.63/0.12, 0.27/0.09; ch
 | N7 | yes | rank correlation 0.90 over 12 tables; isotope is the largest exception, as said |
 | N8 | on triples only | 0.18, 0.22, 0.14 at the first epoch with half of the cosets; matrices 0.78, 0.83; on elementary the saved epochs are too far apart (0.99, 0.49, 0.99) |
 
+### The longer runs (one new network each, seed 12, after the text above was written)
+
+| table | epochs 500 → 1000 → end | rows fill, own | unit share | one block in 3 roles | rank | alignment | gain, hidden cells |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| matrices | 0.703 → 0.985 → 0.999 (1500) | 37.1 | 0.90 | 0.98 | 1.07 | 0.91 | 4.65 |
+| isotope | 0.208 → 0.818 → 0.988 (1500) | 69.4 a naming | 0.70 | 0.84 | 1 | 0.94 | 4.01 |
+| triples | 0.119 → 0.269 → 0.466 (2000) | 61.6 | 0.82 | 0.96 | 1.19 | 0.83 | 2.92 |
+
+L1 holds for matrices (said ≥ 95%) and isotope (≥ 60%) and fails narrowly for triples (said > 50%), which was still rising. So the network does learn
+division in a group that does not commute, with matrices of rank one, and it learns a table whose rows, columns and answers are named
+by three unrelated permutations, by keeping three sets of waves in one table of numbers. This triples network gives the sign and the block of
+degree 2 no strength and puts 0.59 on degree 3 at 500 epochs (the four others 0.19–0.31): the shares by degree are averages, not laws for one network.
+
 ## What this says about the question
 
 *Why waves.* Not because of the numbers, nor of 97, nor of addition of logarithms: a wave is the one unit that a table with symmetry pays
-best, by the bound `√(96/D)`, and on each of the seven groups the network finds that group's functions, not the characters of 97. A table
-without symmetry offers a unit 2.7 at best, below the 3.9 that it gets by learning a random half by heart, and there the network learns by heart.
+best, by the bound `√(96/D)`, and on each of the six groups the network finds that group's functions, not the characters of 97. A table
+without symmetry offers a unit 2.7 at best among 96 starts, below the 3.9 that it gets by learning a random half by heart, and there the network learns by heart.
 Between the two the scrambled tables cross where `(1 − s) · 6.93 ≈ 3.8`: at `s = 0.4` waves are still there (gain on hidden cells 0.20 [0.18, 0.24], too weak to answer), at 0.6
 they are gone (0.01).
 
 *Why different ones.* The table fixes the gain of a block, and blocks of equal degree are tied exactly. `ℤ/96` has 47 tied waves and a network needs about 7, so the start must choose.
 Where the group has few blocks, or some with a larger gain, the choice narrows: the 3 signs of two-cyclic take 5 times their share of the
-dimensions, and on triples every network uses the sign and the block of dimension 36.
+dimensions, and on triples the sign alone, 1% of the dimensions, is main in 4 of 5 networks.
 
 ## Limits
 
-- 500 epochs. On matrices, triples and isotope the networks are still learning; nothing here says where they end.
+- The table of round two is at 500 epochs, where matrices, triples and isotope are still learning; where they end is seen on one network each, and on triples not at all.
 - 3 or 4 networks a table; with that few, the overlap of the main blocks cannot tell *tied* from *any* by itself. The strength by degree can.
 - The gain is second order and for one unit alone. It says nothing about how many waves are kept, and the free units ignore AdamW, the shared rows and the
   competition through the loss.
 - Blocks of 18 and 36 dimensions hold 38% of any function by chance; on triples read the rank and the alignment, not the share.
-- `scrambled-40` and `isotope` are small effects against tight controls, not learned tables.
+- `scrambled-40` is a small effect against a tight control, not a learned table.
