@@ -231,3 +231,5 @@ $B census pressure 128 1 128 $R/census/pull.csv $R/seeds/ckpt/*/e00{045,070,100,
 $B census interplay $R/census/waves.csv $R/census/pull.csv
 $B census units
 ```
+
+Change of design for 14 and 15, before any of their results: the GPU queue was long, so only the 6 smallest and 6 largest gaps among the first 120 networks are continued, not 12 and 12.
