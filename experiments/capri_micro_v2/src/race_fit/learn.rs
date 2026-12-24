@@ -59,6 +59,16 @@ pub fn estimate(values: &[f64]) -> (f64, f64) {
     (mean, (variance / count).sqrt())
 }
 
+/// Takes the logarithms of the positive columns and standardizes all over the waves.
+fn prepare(names: &[String], table: &mut Table) {
+    for (column, name) in table.iter_mut().zip(names) {
+        if LOGARITHMIC.contains(&name.as_str()) || name.starts_with("crowd_") || name.contains("_in_") {
+            column.iter_mut().for_each(|value| *value = value.max(1e-300).ln());
+        }
+        *column = standardized(column);
+    }
+}
+
 impl Data {
     pub fn load(files: &str) -> Result<Self> {
         let mut raw: BTreeMap<(String, usize), BTreeMap<u32, Table>> = BTreeMap::new();
@@ -84,14 +94,7 @@ impl Data {
             }
         }
         for tables in raw.values_mut() {
-            for table in tables.values_mut() {
-                for (column, name) in table.iter_mut().zip(&names) {
-                    if LOGARITHMIC.contains(&name.as_str()) || name.starts_with("crowd_") || name.contains("_in_") {
-                        column.iter_mut().for_each(|value| *value = value.max(1e-300).ln());
-                    }
-                    *column = standardized(column);
-                }
-            }
+            tables.values_mut().for_each(|table| prepare(&names, table));
         }
         Ok(Self { names, tables: raw })
     }
@@ -456,6 +459,56 @@ fn trace(data: &Data, arm: &str, target: &str) -> Result<()> {
     Ok(())
 }
 
+/// The first of the starts that the interventions leave out of the fit of `foretell`.
+const UNTOUCHED: u32 = 3061;
+
+/// `learn foretell FILES DIR FROM COUNT`: the regression on all quantities of the even starts 3061 to 3200, which had no intervention,
+/// read at the starts that an intervention changed: does it foretell the changed network, and what changed?
+fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
+    let mut cases = Vec::new();
+    for start in data.starts().into_iter().filter(|&start| start >= UNTOUCHED && !tested(start)) {
+        let outcomes: Vec<&Vec<f64>> = ["first", "whole"].iter().filter_map(|target| data.outcome(target, start)).collect();
+        if let Some(table) = data.table("first", 0, start).filter(|_| !outcomes.is_empty()) {
+            cases.push(Case { start, inputs: inputs(data, table, "all")?, outcome: average(&outcomes) });
+        }
+    }
+    let (weights, _, value) = fit(&cases.iter().collect::<Vec<_>>());
+    println!("fitted to {} starts, five folds {value:.3}", cases.len());
+    println!("arm,networks,score of its own start,score of the untouched start,change of the score with the change of the outcome");
+    let names: Vec<String> = NAMES.iter().map(|name| name.to_string()).collect();
+    let score = |weights_of_start: &[f32]| {
+        let waves = quantities::Waves::of(weights_of_start).with_pulls(weights_of_start);
+        let lines: Vec<Vec<f64>> = (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect();
+        let mut table: Table = (0..NAMES.len()).map(|place| lines.iter().map(|line| line[place]).collect()).collect();
+        prepare(&names, &mut table);
+        foretold(&weights, &table)
+    };
+    let size = NAMES.iter().position(|name| *name == "size").expect("a known quantity");
+    let outcome = |arm: Arm, seed: u32| -> Option<Vec<f64>> {
+        let waves = quantities::Waves::of(&load(&arm.file(directory, seed, END)).ok()?);
+        Some(standardized(&(1..=COUNT).map(|frequency| waves.quantities(frequency)[size].ln()).collect::<Vec<_>>()))
+    };
+    for arm in [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted] {
+        let mut found = [const { Vec::new() }; 3];
+        for seed in seeds.clone() {
+            let (Some(plain), Some(changed)) = (outcome(Arm::First, seed), outcome(arm, seed)) else { continue };
+            let (old, new) = (score(&even_start(seed)), score(&plant::start(arm, seed)));
+            let change = |first: &[f64], second: &[f64]| {
+                standardized(&first.iter().zip(second).map(|(first, second)| second - first).collect::<Vec<_>>())
+            };
+            found[0].push(product(&new, &changed));
+            found[1].push(product(&old, &changed));
+            found[2].push(product(&change(&old, &new), &change(&plain, &changed)));
+        }
+        let cells: Vec<String> = found.iter().map(|values| {
+            let (value, error) = estimate(values);
+            format!("{value:.3}±{error:.3}")
+        }).collect();
+        println!("{},{},{}", arm.name(), found[0].len(), cells.join(","));
+    }
+    Ok(())
+}
+
 pub fn command(words: &[&str]) -> Result<()> {
     let epochs = |list: &str| -> Result<Vec<usize>> { Ok(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?) };
     match *words {
@@ -469,6 +522,10 @@ pub fn command(words: &[&str]) -> Result<()> {
                 }
             }
             Ok(())
+        }
+        ["foretell", files, directory, from, count] => {
+            let from: u32 = from.parse()?;
+            foretell(&Data::load(files)?, Path::new(directory), from..from + count.parse::<u32>()?)
         }
         ["trace", files, arm, target] => trace(&Data::load(files)?, arm, target),
         ["chain", files, arm, targets, names] => {

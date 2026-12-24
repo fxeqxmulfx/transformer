@@ -135,3 +135,8 @@ again for 30 starts, saved on the way (`fit parting`).
 
 28. Among the waves left alone the sizes agree at 0.98 at epoch 3, 0.95 at 8, 0.85 at 20, 0.75 at 45, 0.55 at 100: a slow parting that the race then multiplies. Their drives part first: 0.9 at 3, 0.7 at 8.
 29. `shifted`: sizes 0.95 at 3, 0.85 at 8, 0.75 at 20, 0.65 at 45; the drives from about 0 at the start to 0.3 at 8 and 0.5 at 45: a drive grows anew in the units whose amplitudes are large, whatever the phases.
+
+A test of the regression by intervention: fitted anew to the starts 3061 to 3200, which nobody changed, and read at the *changed* starts 3001 to 3060 (`fit learn foretell`).
+
+30. It foretells the changed networks as well as untouched ones (0.55 to 0.60 on the half), the score of the old start foretells them worse (0.35 to 0.50), and the change of the score goes with the
+    change of the outcome: 0.55 for `copies` (whose cause it reads), 0.25 for `turned`, `partly` and `shifted` (whose cause it reads badly).
