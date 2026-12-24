@@ -4,7 +4,7 @@ use capri_centi_v5::model::{Config, rate};
 use capri_centi_v5::random::{MersenneTwister, shuffle};
 use capri_milli_mnist::data::{self, Digits};
 use capri_milli_mnist::layout::{PIXELS, SIDE, VOCABULARY};
-use capri_milli_mnist::network::Network;
+use capri_milli_mnist::network::{Network, Sampling};
 use kernite_cuda::Cuda;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ use std::time::Instant;
 
 type Failure = Box<dyn std::error::Error>;
 
+#[derive(Clone)]
 struct Options {
     data: PathBuf,
     run: PathBuf,
@@ -30,6 +31,12 @@ struct Options {
     seed: u32,
     /// Drawings of each digit.
     samples: usize,
+    /// The divisor of each pixel's log-odds in drawing.
+    temperature: f64,
+    /// Classifier-free guidance in drawing: 1 is the model's own distribution after the digit.
+    guidance: f64,
+    /// A run whose checkpoint reads the drawings too.
+    judge: Option<PathBuf>,
     resume: bool,
 }
 
@@ -57,6 +64,9 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
         weight_decay: 0.1,
         seed: 17,
         samples: 10,
+        temperature: 1.0,
+        guidance: 1.0,
+        judge: None,
         resume: false,
     };
     let mut index = 0;
@@ -87,6 +97,9 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
             "--warmup-percent" => options.warmup_percent = number()?,
             "--weight-decay" => options.weight_decay = value.parse()?,
             "--samples" => options.samples = number()? as usize,
+            "--temperature" => options.temperature = value.parse()?,
+            "--guidance" => options.guidance = value.parse()?,
+            "--judge" => options.judge = Some(PathBuf::from(value)),
             other => return Err(format!("unknown option {other}").into()),
         }
         index += 2;
@@ -240,34 +253,44 @@ fn evaluate(network: &mut Network, digits: &Digits, limit: usize, split: &str) -
     Ok(())
 }
 
-/// Draws `samples` of each digit at `seed`, writes them as a sheet, a column a digit from 0 to 9 and a row a sample,
-/// and reads each drawing back: how many the model takes for the digit it was asked.
-fn draw(network: &mut Network, options: &Options, path: &Path) -> Result<(), Failure> {
-    let start = Instant::now();
-    let samples = options.samples;
-    let digits: Vec<u32> = (0..samples).flat_map(|_| 0..10u32).collect();
-    let drawings = network.draw(&digits, &mut MersenneTwister::new(options.seed))?;
-    let images: Vec<&[u8]> = drawings.iter().map(|(image, _)| image.as_slice()).collect();
-    let read = network.recognize(&images)?;
-    let mut matches = [0usize; 10];
-    for ((digit, log_probabilities), _) in digits.iter().zip(&read).zip(&drawings) {
-        let best = (0..10).max_by(|&a, &b| log_probabilities[a].total_cmp(&log_probabilities[b])).unwrap_or(0);
-        matches[*digit as usize] += usize::from(best == *digit as usize);
+/// Whether the likeliest digit of each reading is the digit asked.
+fn read_as_asked(readings: &[[f64; 10]], digits: &[u32]) -> Vec<bool> {
+    readings
+        .iter()
+        .zip(digits)
+        .map(|(log_probabilities, &digit)| {
+            let best = (0..10).max_by(|&a, &b| log_probabilities[a].total_cmp(&log_probabilities[b])).unwrap_or(0);
+            best == digit as usize
+        })
+        .collect()
+}
+
+/// How many of each digit were read as asked.
+fn per_digit(verdicts: &[bool], digits: &[u32]) -> [usize; 10] {
+    let mut counts = [0; 10];
+    for (&verdict, &digit) in verdicts.iter().zip(digits) {
+        counts[digit as usize] += usize::from(verdict);
     }
-    let mean_log_probability = drawings.iter().map(|(_, value)| value).sum::<f64>() / drawings.len() as f64;
-    // Cells of 3 by 3 screen pixels a pixel, 4 apart, on gray.
+    counts
+}
+
+/// Writes a sheet of images, a column a digit from 0 to 9 with its images from the top: 3 by 3 screen pixels a pixel,
+/// 4 apart, on gray.
+fn write_sheet(path: &Path, columns: &[Vec<&[u8]>; 10]) -> Result<(), Failure> {
     let (scale, gap) = (3, 4);
     let cell = SIDE * scale + gap;
-    let (width, height) = (10 * cell + gap, samples * cell + gap);
+    let rows = columns.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    let (width, height) = (10 * cell + gap, rows * cell + gap);
     let mut sheet = vec![96u8; width * height];
-    for (index, (image, _)) in drawings.iter().enumerate() {
-        let (row, column) = (index / 10, index % 10);
-        for pixel in 0..PIXELS {
-            for down in 0..scale {
-                for across in 0..scale {
-                    let y = gap + row * cell + (pixel / SIDE) * scale + down;
-                    let x = gap + column * cell + (pixel % SIDE) * scale + across;
-                    sheet[y * width + x] = image[pixel];
+    for (column, images) in columns.iter().enumerate() {
+        for (row, image) in images.iter().enumerate() {
+            for pixel in 0..PIXELS {
+                for down in 0..scale {
+                    for across in 0..scale {
+                        let y = gap + row * cell + (pixel / SIDE) * scale + down;
+                        let x = gap + column * cell + (pixel % SIDE) * scale + across;
+                        sheet[y * width + x] = image[pixel];
+                    }
                 }
             }
         }
@@ -277,16 +300,77 @@ fn draw(network: &mut Network, options: &Options, path: &Path) -> Result<(), Fai
     encoder.set_color(png::ColorType::Grayscale);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(&sheet)?;
-    let read_as_asked: usize = matches.iter().sum();
+    Ok(())
+}
+
+/// Draws `samples` of each digit at `seed` as `options` samples, and reads each drawing back with the drawer and, if
+/// one is given, with a judge: how many each takes for the digit asked. Writes the first ten drawings of each digit as
+/// a sheet, and the drawings misread, by the judge if there is one, else by the drawer, as another.
+fn draw(network: &mut Network, judge: Option<(&mut Network, &Path)>, options: &Options) -> Result<(), Failure> {
+    let start = Instant::now();
+    let sampling = Sampling { temperature: options.temperature, guidance: options.guidance };
+    let digits: Vec<u32> = (0..options.samples).flat_map(|_| 0..10u32).collect();
+    let drawings = network.draw(&digits, &mut MersenneTwister::new(options.seed), sampling)?;
+    let images: Vec<&[u8]> = drawings.iter().map(|(image, _)| image.as_slice()).collect();
+    let own = read_as_asked(&network.recognize(&images)?, &digits);
+    let judged = match judge {
+        Some((judge, path)) => Some((path, read_as_asked(&judge.recognize(&images)?, &digits))),
+        None => None,
+    };
+    let verdicts = judged.as_ref().map_or(&own, |(_, verdicts)| verdicts);
+    let mut first = [(); 10].map(|_| Vec::new());
+    let mut misread = [(); 10].map(|_| Vec::new());
+    for (index, (&image, &digit)) in images.iter().zip(&digits).enumerate() {
+        if index / 10 < 10 {
+            first[digit as usize].push(image);
+        }
+        if !verdicts[index] {
+            misread[digit as usize].push(image);
+        }
+    }
+    let suffix = if sampling == Sampling::MODEL {
+        format!("seed{}", options.seed)
+    } else {
+        format!("seed{}-t{}-g{}", options.seed, sampling.temperature, sampling.guidance)
+    };
+    let sheet = options.run.join(format!("drawings-{suffix}.png"));
+    let misread_sheet = options.run.join(format!("misread-{suffix}.png"));
+    write_sheet(&sheet, &first)?;
+    write_sheet(&misread_sheet, &misread)?;
+    let mean_log_probability = drawings.iter().map(|(_, value)| value).sum::<f64>() / drawings.len() as f64;
+    let judgement = judged.as_ref().map_or(String::new(), |(path, verdicts)| {
+        format!(
+            " judge={} judge_read_as_asked={} judge_per_digit={:?}",
+            path.display(),
+            verdicts.iter().filter(|&&verdict| verdict).count(),
+            per_digit(verdicts, &digits)
+        )
+    });
     println!(
-        "drawings={} seed={} read_as_asked={read_as_asked} per_digit={matches:?} mean_log_probability={mean_log_probability:.2} \
-         sheet={} seconds={:.1}",
+        "drawings={} seed={} temperature={} guidance={} read_as_asked={} per_digit={:?}{judgement} \
+         mean_log_probability={mean_log_probability:.2} sheet={} misread={} seconds={:.1}",
         drawings.len(),
         options.seed,
-        path.display(),
+        sampling.temperature,
+        sampling.guidance,
+        own.iter().filter(|&&verdict| verdict).count(),
+        per_digit(&own, &digits),
+        sheet.display(),
+        misread_sheet.display(),
         start.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+/// The shape a checkpoint was written with, its width, heads, depth and feed-forward width, in `base`.
+fn checkpoint_shape(path: &Path, base: Config) -> Result<Config, Failure> {
+    let mut bytes = [0u8; 4 + 8 * 4];
+    std::fs::File::open(path)?.read_exact(&mut bytes)?;
+    if bytes[..4] != MAGIC[..] && bytes[..4] != MAGIC_WITHOUT_DECAY[..] {
+        return Err(format!("{} is no checkpoint of this program", path.display()).into());
+    }
+    let word = |index: usize| u64::from_le_bytes(bytes[4 + 8 * index..12 + 8 * index].try_into().unwrap()) as usize;
+    Ok(Config { width: word(0), heads: word(1), depth: word(2), inner: word(3), ..base })
 }
 
 fn run(mode: &str, options: &Options) -> Result<(), Failure> {
@@ -295,9 +379,12 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
     }
     std::fs::create_dir_all(&options.run)?;
     let checkpoint = options.run.join("model.bin");
+    // `eval` and `draw` take the shape the checkpoint was written with.
+    let config = if mode == "train" { options.config } else { checkpoint_shape(&checkpoint, options.config)? };
+    let options = &Options { config, ..options.clone() };
     let cuda = Cuda::new()?;
     println!("gpu={}", cuda.name());
-    let mut network = Network::new(cuda, options.config, options.seed)?;
+    let mut network = Network::new(cuda.clone(), options.config, options.seed)?;
     let splits = data::splits(&options.data)?;
     println!(
         "train={} validation={} test={} rows={} parameters={}",
@@ -307,7 +394,6 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
         network.orders[0].rows(),
         network.layout.total
     );
-    let sheet = options.run.join(format!("drawings-seed{}.png", options.seed));
     match mode {
         "eval" => {
             load(&mut network, &checkpoint, options, false)?;
@@ -316,7 +402,12 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
         }
         "draw" => {
             load(&mut network, &checkpoint, options, false)?;
-            return draw(&mut network, options, &sheet);
+            let Some(directory) = &options.judge else { return draw(&mut network, None, options) };
+            let path = directory.join("model.bin");
+            let judge_options = Options { config: checkpoint_shape(&path, options.config)?, ..options.clone() };
+            let mut judge = Network::new(cuda, judge_options.config, options.seed)?;
+            load(&mut judge, &path, &judge_options, false)?;
+            return draw(&mut network, Some((&mut judge, directory)), options);
         }
         _ => {}
     }
@@ -391,7 +482,7 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
     if done == total {
         evaluate(&mut network, &splits.validation, options.limit, "validation")?;
         evaluate(&mut network, &splits.test, options.limit, "test")?;
-        draw(&mut network, options, &sheet)?;
+        draw(&mut network, None, options)?;
     }
     Ok(())
 }

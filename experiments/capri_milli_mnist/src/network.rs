@@ -1085,44 +1085,90 @@ impl Network {
         Ok(out)
     }
 
+    /// The log-odds of WHITE against BLACK at the last of `length` rows of each of `sequences`, after `run`.
+    fn white_odds(&self, sequences: usize, length: usize) -> Result<Vec<f64>, Error> {
+        (0..sequences)
+            .map(|slot| {
+                let at = (slot * length + length - 1) * COLUMNS + BLACK as usize;
+                let pair = self.scratch.logits.part(at..at + 2)?.read()?;
+                Ok(f64::from(pair[1] - pair[0]))
+            })
+            .collect()
+    }
+
     /// Draws a digit of each of `digits` in the drawing order: each pixel in the snake's order, sampled by
-    /// `generator` from the softmax over BLACK and WHITE at the row before it. The images, 0 or 255 a pixel, and the
-    /// log-probability of each.
-    pub fn draw(&mut self, digits: &[u32], generator: &mut MersenneTwister) -> Result<Vec<(Vec<u8>, f64)>, Error> {
-        let order = &self.orders[1];
-        let first_pixel = order.image_row + 1;
+    /// `generator` as `sampling` says from the logits of BLACK and WHITE at the row before it. The images, 0 or 255 a
+    /// pixel, and the log-probability of each under the model after its digit, whatever the sampling.
+    pub fn draw(
+        &mut self,
+        digits: &[u32],
+        generator: &mut MersenneTwister,
+        sampling: Sampling,
+    ) -> Result<Vec<(Vec<u8>, f64)>, Error> {
+        // The row of each order's first pixel: the recognition order's, whose image comes first, and the drawing
+        // order's, after the digit.
+        let first_pixels = [self.orders[0].image_row + 1, self.orders[1].image_row + 1];
+        // The orders run: the recognition order only for guidance.
+        let orders = if sampling.guidance == 1.0 { 1..2 } else { 0..2 };
         self.prepare()?;
         let blank = vec![0u8; PIXELS];
         let mut out = Vec::with_capacity(digits.len());
         for chunk in digits.chunks(CHUNK) {
-            let mut rows: Vec<Vec<i32>> = chunk.iter().map(|&digit| order.tokens(digit, &blank).0).collect();
+            let mut rows: [Vec<Vec<i32>>; 2] =
+                [0, 1].map(|order| chunk.iter().map(|&digit| self.orders[order].tokens(digit, &blank).0).collect());
             let mut log_probability = vec![0.0f64; chunk.len()];
             for step in 0..PIXELS {
-                // The rows up to the one before the pixel, which predicts it.
-                let length = first_pixel + step;
-                let sources: Vec<i32> = rows.iter().flat_map(|row| row[..length].iter().copied()).collect();
-                self.scratch.sources.part_mut(0..sources.len())?.write(&sources)?;
-                self.run(1, chunk.len(), length)?;
-                for (slot, row) in rows.iter_mut().enumerate() {
-                    let at = (slot * length + length - 1) * COLUMNS + BLACK as usize;
-                    let pair = self.scratch.logits.part(at..at + 2)?.read()?;
-                    let white = 1.0 / (1.0 + f64::from(pair[0] - pair[1]).exp());
+                // Each order's log-odds of WHITE at the row before the pixel, which predicts it.
+                let mut odds = [vec![0.0; chunk.len()], vec![0.0; chunk.len()]];
+                for order in orders.clone() {
+                    let length = first_pixels[order] + step;
+                    let sources: Vec<i32> = rows[order].iter().flat_map(|row| row[..length].iter().copied()).collect();
+                    self.scratch.sources.part_mut(0..sources.len())?.write(&sources)?;
+                    self.run(order, chunk.len(), length)?;
+                    odds[order] = self.white_odds(chunk.len(), length)?;
+                }
+                for slot in 0..chunk.len() {
+                    let (alone, given) = (odds[0][slot], odds[1][slot]);
+                    let steered =
+                        if sampling.guidance == 1.0 { given } else { alone + sampling.guidance * (given - alone) };
+                    let white = 1.0 / (1.0 + (-steered / sampling.temperature).exp());
                     let token = if f64::from(generator.canonical()) < white { WHITE } else { BLACK };
-                    log_probability[slot] += if token == WHITE { white.ln() } else { (1.0 - white).ln() };
-                    row[first_pixel + step] = token as i32;
+                    // ln σ(±given), as −softplus(∓given), without overflow.
+                    let against = if token == WHITE { -given } else { given };
+                    log_probability[slot] -= against.max(0.0) + (-against.abs()).exp().ln_1p();
+                    for order in 0..2 {
+                        rows[order][slot][first_pixels[order] + step] = token as i32;
+                    }
                 }
             }
-            for (row, probability) in rows.iter().zip(log_probability) {
+            for (row, probability) in rows[1].iter().zip(log_probability) {
                 let mut image = vec![0u8; PIXELS];
                 for step in 0..PIXELS {
                     let (y, x) = snake(step);
-                    image[y * SIDE + x] = token_byte(row[first_pixel + step] as u32);
+                    image[y * SIDE + x] = token_byte(row[first_pixels[1] + step] as u32);
                 }
                 out.push((image, probability));
             }
         }
         Ok(out)
     }
+}
+
+/// How `Network::draw` samples each pixel from the log-odds of WHITE: `given` after the digit, in the drawing order,
+/// and `alone` after the image's pixels only, in the recognition order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sampling {
+    /// The log-odds are divided by it before the sigmoid: below 1, a pixel goes the likelier way more often.
+    pub temperature: f64,
+    /// Classifier-free guidance: the log-odds `alone + guidance (given − alone)`. Above 1 they move past `given`, away
+    /// from `alone`: further toward what sets the digit asked apart. At 1 they are `given`, and `alone` is not worked
+    /// out; at 0 they are `alone`, and the digit asked plays no part.
+    pub guidance: f64,
+}
+
+impl Sampling {
+    /// The model's own distribution after the digit.
+    pub const MODEL: Sampling = Sampling { temperature: 1.0, guidance: 1.0 };
 }
 
 #[cfg(test)]
@@ -1257,11 +1303,21 @@ mod tests {
         let losses = network.losses(&views, &labels)?;
         let cross_entropy: f64 = digits.iter().zip(&labels).map(|(row, &label)| -row[label as usize]).sum();
         assert!((cross_entropy - losses[0]).abs() < 1e-3 * losses[0], "{cross_entropy} against {losses:?}");
-        let drawings = network.draw(&[3, 8], &mut MersenneTwister::new(1))?;
+        let drawings = network.draw(&[3, 8], &mut MersenneTwister::new(1), Sampling::MODEL)?;
         for (image, log_probability) in &drawings {
             assert!(image.iter().all(|&byte| byte == 0 || byte == 255));
             assert!(log_probability.is_finite() && *log_probability < 0.0);
         }
+        // Near temperature 0 each pixel goes the likelier way, whatever the generator; at guidance 0 the digit asked
+        // plays no part.
+        let likeliest = Sampling { temperature: 1e-9, guidance: 0.0 };
+        let first = network.draw(&[3, 8], &mut MersenneTwister::new(1), likeliest)?;
+        let second = network.draw(&[3, 8], &mut MersenneTwister::new(2), likeliest)?;
+        assert_eq!(first, second);
+        assert_eq!(first[0].0, first[1].0);
+        let guided = Sampling { temperature: 0.5, guidance: 3.0 };
+        let drawings = network.draw(&[3, 8], &mut MersenneTwister::new(1), guided)?;
+        assert!(drawings.iter().all(|(image, log_probability)| image.len() == PIXELS && log_probability.is_finite()));
         Ok(())
     }
 }
