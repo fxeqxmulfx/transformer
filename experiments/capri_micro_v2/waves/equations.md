@@ -79,3 +79,14 @@ computed from the run's own drives by the softmax, `q_k ∝ 1 − ⟨cos kγ⟩`
 11. With the budget of the rows alone switched off (every row free to grow) the losers no longer shrink.
 12. Of the clock's exponents: over the frequencies with `S_k > 0.1` at epoch 100, `ln|∇S_k|²` has a slope of
    1.4 to 1.7 on `ln S_k`.
+
+## Written before the twins (same first weights, another half and batches; `runs/race/prediction/twin`) were read
+
+Found on the way, with 119 networks: the *power of the rows at epoch 0* foretells the winners at 300 (hits 43%,
+chance 12%), the drive at epoch 0 hardly (20%). It is what (a) says: the pace of the drift goes as the cube
+of the row power.
+
+13. So the twins, which share only the first weights, agree on 45% to 65% of their winners at 300 (chance 12–15%), not
+   much more than the row power at epoch 0 alone foretells: at least two thirds of what the start decides is in
+   the 48 row powers.
+14. The closed run from the weights of epoch 0 hits at least as many winners as the row powers at epoch 0.
