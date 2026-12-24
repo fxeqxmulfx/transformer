@@ -115,14 +115,14 @@ lemma convolution_add_left (f₁ f₂ g : L1Coeff A) :
     convolution (f₁ + f₂) g = convolution f₁ g + convolution f₂ g := by
   apply lp.ext
   funext n
-  simp only [convolution_apply, lp.coeFn_add, Pi.add_apply, add_mul, Finset.sum_add_distrib]
+  simp only [convolution_apply, FunLike.coe_add, Pi.add_apply, add_mul, Finset.sum_add_distrib]
 
 /-- Auxiliary for Appendix D.1, `lem: loj`, of arXiv:2510.22026v2. -/
 lemma convolution_smul_left (c : ℝ) (f g : L1Coeff A) :
     convolution (c • f) g = c • convolution f g := by
   apply lp.ext
   funext n
-  simp only [convolution_apply, lp.coeFn_smul, Pi.smul_apply, smul_eq_mul, mul_assoc,
+  simp only [convolution_apply, FunLike.coe_smul, Pi.smul_apply, smul_eq_mul, mul_assoc,
     Finset.mul_sum]
 
 /-- Right convolution as a linear map. -/

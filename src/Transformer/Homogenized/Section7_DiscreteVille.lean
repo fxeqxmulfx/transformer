@@ -52,11 +52,11 @@ theorem nonnegative_supermartingale_ville_finite {Ω : Type*} {m : MeasurableSpa
     ENNReal.ofReal a * P {ω | ∃ k ≤ N, a ≤ Z k ω} ≤ ENNReal.ofReal (∫ ω, Z 0 ω ∂P) := by
   classical
   let A : Set Ω := {ω | ∃ k ≤ N, a ≤ Z k ω}
-  let τ : Ω → WithTop ℕ := fun ω => (hittingBtwn Z (Ici a) 0 N ω : ℕ)
+  let τ : Ω → WithTop ℕ := fun ω => (Function.hittingBtwn (Z · ω) (Ici a) 0 N : ℕ)
   have hτ : IsStoppingTime ℱ τ := hZ.stronglyAdapted.adapted.isStoppingTime_hittingBtwn measurableSet_Ici
   have hbdd : ∀ ω, τ ω ≤ N := fun ω => by
-    change ((hittingBtwn Z (Ici a) 0 N ω : ℕ) : WithTop ℕ) ≤ (N : WithTop ℕ)
-    exact_mod_cast hittingBtwn_le (u := Z) (s := Ici a) (n := 0) (m := N) ω
+    change ((Function.hittingBtwn (Z · ω) (Ici a) 0 N : ℕ) : WithTop ℕ) ≤ (N : WithTop ℕ)
+    exact_mod_cast Function.hittingBtwn_le (Z · ω) (Ici a) 0 N
   have hInt : Integrable (stoppedValue Z τ) P := integrable_stoppedValue ℕ hτ hZ.integrable hbdd
   have hmean := supermartingale_stopped_expectation_le P ℱ Z hZ τ hτ N hbdd
   have hA : MeasurableSet A := by

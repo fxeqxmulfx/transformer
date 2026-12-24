@@ -52,8 +52,8 @@ Source: arXiv:2605.09213v1, `eq:init-conv`. -/
 def InitConv (P : Measure Ω) (N : ℕ) (ϑ : Ω → Idx N → ℝ)
     (f₀ : ℝ → ProbabilityMeasure Torus) (δ γ Cst : ℝ) : Prop :=
   ∀ σ ∈ Set.Ioc (0 : ℝ) 1, ∀ n : ℤ, ∀ j : Idx N, (j : ℕ) + 1 = ⌈(N : ℝ) * σ⌉₊ →
-    ‖(∫ ω, fourier (T := 2 * π) n ((ϑ ω j : ℝ) : Torus) ∂P) -
-        ∫ x, fourier (T := 2 * π) n x ∂(f₀ σ : Measure Torus)‖
+    ‖(∫ ω, AddCircle.fourier (T := 2 * π) n ((ϑ ω j : ℝ) : Torus) ∂P) -
+        ∫ x, AddCircle.fourier (T := 2 * π) n x ∂(f₀ σ : Measure Torus)‖
       ≤ Cst * (N : ℝ) ^ (-δ) * bracket n ^ γ
 
 /-- The third joint cumulant `κ_{1,1,1}(Y,Y',Y'') = E[(Y-EY)(Y'-EY')(Y''-EY'')]`.

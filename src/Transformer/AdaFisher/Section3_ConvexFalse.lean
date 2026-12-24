@@ -3,7 +3,7 @@ module
 public import Transformer.AdaFisher.Section3_Algorithm
 public import Mathlib.Analysis.Calculus.Deriv.Pow
 public import Mathlib.Analysis.Calculus.Deriv.Mul
-public import Mathlib.Analysis.Convex.Strong
+public import Mathlib.Analysis.Convex.Strong.InnerProductSpace
 public import Mathlib.Analysis.SpecificLimits.Basic
 
 /-!

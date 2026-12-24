@@ -170,7 +170,7 @@ theorem linearIndepOn_frameMatrix_iff {I T : Set E} (hTI : T ⊆ I) (hT : G.IsFo
         Finsupp.mem_support_iff.1 hg (hA g ⟨hsupp g hg, hgT⟩)
       exact sum_proj_frameMatrix_eq_zero (hφ g hgT) (tail_mem_reachFinset_iff ⟨hgT, hgf⟩)
     ext e
-    rw [Finsupp.coe_zero, Pi.zero_apply]
+    rw [FunLike.coe_zero, Pi.zero_apply]
     by_contra hle
     have he := hsupp e (Finsupp.mem_support_iff.2 hle)
     exact hle ((em (e ∈ T)).elim (hB e) fun heT => hA e ⟨he, heT⟩)

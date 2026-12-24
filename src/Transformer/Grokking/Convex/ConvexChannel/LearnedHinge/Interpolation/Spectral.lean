@@ -44,7 +44,7 @@ theorem wordOperator_gram :
     simp
     apply Complex.ext <;> norm_num
   · have ho : other ≠ word := fun he => h he.symm
-    simp [h, ho]
+    simp [h]
 
 /-- The actual operator preserves every complex input coordinate, up to
 the common nonzero gain, CM84. -/

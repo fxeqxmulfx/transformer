@@ -100,8 +100,7 @@ than an absent gradient direction (M9.4 weak-feature witness). -/
 theorem weakFeature_eigenvalue :
     kernel weakFeature 1 (1 : ℝ) = (1 / 100 : ℝ) • (1 : ℝ) := by
   have ha : weakFeature.adjoint 1 = 1 / 10 := by
-    have h := weakFeature.adjoint_inner_left (1 : ℝ) (1 : ℝ)
-    simpa [weakFeature, Real.inner_apply] using h
+    simp [weakFeature]
   change (1 : ℝ)⁻¹ • weakFeature (weakFeature.adjoint 1) = (1 / 100 : ℝ) • (1 : ℝ)
   rw [ha]
   norm_num [weakFeature]

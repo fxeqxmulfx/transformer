@@ -59,6 +59,7 @@ theorem invariant_inv {s : ι → ℝ} (hs : ∀ i, s i ≠ 0) {f : (ι → ℝ)
   funext j
   field_simp [hs j]
 
+omit [Fintype ι] in
 /-- The partial derivatives of a function that ignores the coordinate scale `s` are
 divided by `s` at the scaled point. -/
 theorem partialDeriv_scale {s : ι → ℝ} (hs : ∀ i, s i ≠ 0) {f : (ι → ℝ) → ℝ}
@@ -88,6 +89,7 @@ theorem partialDeriv_scale {s : ι → ℝ} (hs : ∀ i, s i ≠ 0) {f : (ι →
       fderiv_zero_of_not_differentiableAt hw]
     simp
 
+omit [Fintype ι] in
 /-- AdamW on losses that ignore the positive coordinate scale `s`: the run from
 `s * start` is `s` times the run from `start` whose coordinate `i` uses learning rate
 `rate / s i`, decay `s i * decay` and epsilon `s i * eps`. -/

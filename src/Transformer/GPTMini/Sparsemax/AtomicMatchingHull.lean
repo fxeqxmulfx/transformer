@@ -38,7 +38,7 @@ theorem matchingMixtureOfFamily_nonneg {ι : Type*} [Fintype ι] {V H D : ℕ}
     (heads : ι → MatchingHead V H D) (w : ι → ℝ) (hw : ∀ i, 0 ≤ w i) (h : MatchingHead V H D) :
     0 ≤ matchingMixtureOfFamily heads w h := by
   classical
-  rw [matchingMixtureOfFamily, Finsupp.finsetSum_apply]
+  rw [matchingMixtureOfFamily, sum_apply]
   apply Finset.sum_nonneg
   intro i hi
   simp only [Finsupp.single_apply]
@@ -63,7 +63,7 @@ theorem matchingMixtureOfFamily_support {ι : Type*} [Fintype ι] {V H D : ℕ}
     intro i he
     exact hn (Finset.mem_image.mpr ⟨i, Finset.mem_univ i, he⟩)
   have hz : matchingMixtureOfFamily heads w h = 0 := by
-    simp [matchingMixtureOfFamily, Finsupp.finsetSum_apply, hi]
+    simp [matchingMixtureOfFamily, hi]
   exact (Finsupp.mem_support_iff.mp hh) hz
 
 /-- Assembling a finite head family preserves its literal total coefficient mass.

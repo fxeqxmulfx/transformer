@@ -79,7 +79,7 @@ theorem eleven_learned_null {D X A : Type*} [MeasurableSpace D] (μ : Measure D)
     (null : μ {z | completed z ∧ learnedBy grid (score z) f} ≤ 3/4) :
     Measure.infinitePi (fun _ : ℕ => μ) (allPassWindow {z | completed z ∧ learnedBy grid (score z) f} 0 11) ≤
       (3/4 : ℝ≥0∞)^11 ∧ (3/4 : ℝ≥0∞)^11 < 1/20 := by
-  refine ⟨(iid_allPassWindow μ meas 0 11).le.trans (pow_le_pow_left' null _),?_⟩
+  refine ⟨(iid_allPassWindow μ meas 0 11).le.trans (pow_le_pow_left null _),?_⟩
   apply (ENNReal.toReal_lt_toReal (by finiteness) (by finiteness)).mp
   norm_num
 

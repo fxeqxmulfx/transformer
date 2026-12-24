@@ -866,7 +866,7 @@ lemma finite_set_bound_of_edist_le_of_le_diam (hJ : HasBoundedCoveringNumber J c
     _ = ε₀ * 4 * 2⁻¹ ^ ⌊Real.logb 2⁻¹ (δ / (ε₀ * 4))⌋₊ := by simp
     _ ≤ ε₀ * 4 * 2⁻¹ ^ m := by
       gcongr _ * ?_
-      exact pow_le_pow_right_of_le_one' (by simp) (min_le_right _ _)
+      exact pow_le_pow_right_of_le_one (by simp) (min_le_right _ _)
   -- change the scale: go to `C m`
   refine (scale_change_lintegral_iSup hX δ m k).trans ?_
   -- cut into two terms and apply previous lemmas

@@ -155,7 +155,7 @@ noncomputable def halfDiag : Matrix (Fin 2) (Fin 2) ℂ := (1 / 2 : ℝ) • Mat
 lemma halfDiag_mul : halfDiag * halfDiagᴴ * halfDiag = (1 - 3 / 4 : ℝ) • halfDiag := by
   ext i j
   fin_cases i <;> fin_cases j <;>
-    simp [halfDiag, Matrix.mul_apply, Matrix.diagonal, map_ofNat]
+    simp [halfDiag, Matrix.mul_apply, Matrix.diagonal]
   norm_num
 
 example := eq_add_of_stationary_identity

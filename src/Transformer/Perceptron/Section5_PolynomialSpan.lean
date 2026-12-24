@@ -82,8 +82,8 @@ theorem list_prod_mul_power_mem_spherePowerSpan {d k : ℕ}
     have hfun (r : ℝ) : sphereLinearFunction (b + r • v) = B + r • V := by
       apply ContinuousMap.ext
       intro x
-      simp only [sphereLinearFunction, ContinuousMap.coe_mk, ContinuousMap.add_apply,
-        ContinuousMap.smul_apply, inner_add_left, real_inner_smul_left, smul_eq_mul, B, V]
+      simp only [sphereLinearFunction, ContinuousMap.coe_mk, add_apply,
+        smul_apply, inner_add_left, real_inner_smul_left, smul_eq_mul, B, V]
     have hcurve (r : ℝ) : A * (B + r • V) ^ (n + 1) ∈ spherePowerSpan d k := by
       rw [← hfun r]
       exact ih (b + r • v) (n + 1) (by simp only [List.length_cons] at hn; omega)
@@ -96,8 +96,8 @@ theorem list_prod_mul_power_mem_spherePowerSpan {d k : ℕ}
       apply hprod.congr_deriv
       simp only [zero_smul, add_zero, Nat.add_sub_cancel]
       ext x
-      simp only [ContinuousMap.smul_apply, ContinuousMap.mul_apply, ContinuousMap.pow_apply,
-        ContinuousMap.natCast_apply, smul_eq_mul]
+      simp only [smul_apply, mul_apply, pow_apply,
+        natCast_apply_eq_const, smul_eq_mul]
       push_cast
       ring
     have hm := deriv_mem_spherePowerSpan _ _ hcurve hd

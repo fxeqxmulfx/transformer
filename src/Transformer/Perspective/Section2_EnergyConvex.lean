@@ -67,7 +67,7 @@ theorem continuous_interactionEnergy (β : ℝ) : Continuous (interactionEnergy 
   have h : Continuous fun μ : ProbSphere d => ∫ p : SSphere d × SSphere d,
       exp (β * inner (𝕜 := ℝ) (p.1 : EucSpace d) (p.2 : EucSpace d))
         ∂((μ : Measure (SSphere d)).prod μ) :=
-    (ProbabilityMeasure.continuous_integral_continuousMap
+    (ProbabilityMeasure.continuous_integral_of_compactSpace
       (⟨_, continuous_expInner_prod β⟩ : C(SSphere d × SSphere d, ℝ))).comp
       (ProbabilityMeasure.continuous_prod.comp (continuous_id.prodMk continuous_id))
   rw [show interactionEnergy d β = _ from funext (interactionEnergy_eq_integral_prod β)]
@@ -83,7 +83,7 @@ theorem exists_isMin_interactionEnergy_add (β : ℝ) (hd : 1 ≤ d) {V : SSpher
   have hF : Continuous fun μ : ProbSphere d =>
       interactionEnergy d β μ + ∫ x, V x ∂(μ : Measure (SSphere d)) :=
     (continuous_interactionEnergy β).add
-      (ProbabilityMeasure.continuous_integral_continuousMap (⟨V, hV⟩ : C(SSphere d, ℝ)))
+      (ProbabilityMeasure.continuous_integral_of_compactSpace (⟨V, hV⟩ : C(SSphere d, ℝ)))
   obtain ⟨μ₀, -, hμ₀⟩ := isCompact_univ.exists_isMinOn
     ⟨diracProb d ⟨EuclideanSpace.single ⟨0, hd⟩ 1, by simp⟩, Set.mem_univ _⟩ hF.continuousOn
   exact ⟨μ₀, fun μ => isMinOn_iff.1 hμ₀ μ (Set.mem_univ μ)⟩

@@ -118,7 +118,7 @@ theorem sphereLinearFunction_pow_mem {d n k : ℕ} (b : EucSpace d) (hn : n ≤ 
     (show n * 1 ≤ k by simpa using hn)
   obtain ⟨P, hP, hval⟩ := h
   refine ⟨P, hP, fun x => ?_⟩
-  rw [ContinuousMap.pow_apply]
+  rw [pow_apply]
   exact hval x
 
 /-- An actual uniform limit of original polynomials with one fixed

@@ -73,7 +73,7 @@ example : IsProbabilityMeasure stdGauss2 ∧ Integrable (characteristic2 stdGaus
   · simpa only [sub_self, zero_mul, sub_zero] using
       (contDiff_const : ContDiff ℝ 3 (fun _ : ℝ × ℝ => (0 : ℂ)))
   · intro k
-    simp only [sub_self, zero_mul, iteratedFDeriv_fun_zero, Pi.zero_apply, norm_zero]
+    simp only [sub_self, zero_mul, iteratedFDeriv_fun_zero, norm_zero]
     fun_prop
 
 /-- Every actual continuous normalized-sum density has cubic weighted corrected error bounded by a constant over n.

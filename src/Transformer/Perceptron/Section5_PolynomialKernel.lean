@@ -57,7 +57,7 @@ noncomputable def sphereKernelOperator {d : ℕ} (β : ℝ)
     (ν : Measure (SSphere d)) [IsFiniteMeasure ν] : C(SSphere d, ℝ) →ₗ[ℝ] C(SSphere d, ℝ) where
   toFun f := ∫ y, f y • sphereKernelSection β y ∂ν
   map_add' f g := by
-    simp only [ContinuousMap.add_apply, add_smul]
+    simp only [add_apply, add_smul]
     exact integral_add (integrable_sphereKernelSection_smul β ν f)
       (integrable_sphereKernelSection_smul β ν g)
   map_smul' r f := by

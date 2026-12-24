@@ -62,7 +62,7 @@ integrands". -/
 theorem continuous_energy (β : ℝ) {φ : ℝ → ℝ} (hφ : Continuous φ) (ω : Idx d → ℝ)
     (a : Idx d → EucSpace d) : Continuous (energy β φ ω a) :=
   (Perspective.continuous_interactionEnergy β).add (continuous_const.mul
-    (ProbabilityMeasure.continuous_integral_continuousMap
+    (ProbabilityMeasure.continuous_integral_of_compactSpace
       (⟨fun x : SSphere d => potential φ ω a (x : EucSpace d),
         (continuous_potential hφ ω a).comp continuous_subtypeVal⟩ : C(SSphere d, ℝ))))
 

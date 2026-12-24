@@ -59,7 +59,7 @@ theorem norm_iteratedFDeriv_mul_le_uniform_three (f g : ℝ × ℝ → ℂ)
 example : ContDiff ℝ 3 (fun _ : ℝ × ℝ => (0 : ℂ)) ∧ (0 : ℝ) ≤ 0 ∧
     (∀ j : ℕ, j ≤ 3 → ‖iteratedFDeriv ℝ j (fun _ : ℝ × ℝ => (0 : ℂ)) (0, 0)‖ ≤ 0) := by
   refine ⟨contDiff_const, le_rfl, fun j hj => ?_⟩
-  simp only [iteratedFDeriv_fun_zero, Pi.zero_apply, norm_zero, le_refl]
+  simp only [iteratedFDeriv_fun_zero, norm_zero, le_refl]
 
 /-- A mixed-power derivative retains the total degree minus six in the common modulus factor.
 Source: arXiv:2412.09080v3, §5.4 `eq:br-9.10`, the
@@ -88,7 +88,7 @@ example : ContDiff ℝ 3 (fun _ : ℝ × ℝ => (0 : ℂ)) ∧
       (fun _ : ℝ × ℝ => (0 : ℂ) ^ 4) (0, 0)‖ ≤ 0 * (1 : ℝ) ^ (4 - 3 : ℕ)) := by
   refine ⟨contDiff_const, zero_le_one, le_rfl, le_rfl, fun j hj => ?_⟩
   simp only [zero_pow (by omega : 4 ≠ 0), iteratedFDeriv_fun_zero,
-    Pi.zero_apply, norm_zero, zero_mul, le_refl]
+    norm_zero, zero_mul, le_refl]
 
 /-- Actual derivative bounds for both geometric factors control the corrected power error.
 Source: arXiv:2412.09080v3, §5.4 `eq:br-9.10`, including

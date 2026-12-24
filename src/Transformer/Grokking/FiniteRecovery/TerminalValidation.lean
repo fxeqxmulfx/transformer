@@ -45,7 +45,7 @@ theorem continued_all_pass_bound (μ : Measure D) [IsProbabilityMeasure μ]
   calc
     _ ≤ _ := measure_mono h
     _ = _ := iid_allPassWindow μ hU start n
-    _ ≤ _ := pow_le_pow_left' hq n
+    _ ≤ _ := pow_le_pow_left hq n
 
 /-- Eleven consecutive first-attempt hits at a single budget reject
 a single-draw hit probability of at most three quarters at 5%. -/
@@ -89,7 +89,7 @@ theorem selected_budget_all_pass_bound (μ : Measure D) [IsProbabilityMeasure μ
   apply selected_event_bound
   intro b hb hw
   rw [iid_allPassWindow μ (hU b hb)]
-  exact pow_le_pow_left' hw n
+  exact pow_le_pow_left hw n
 
 /-- Number of strictly successful terminal evaluations on the chosen trial indices. -/
 noncomputable def terminalPassCount (U : Set D) (I : Finset ℕ) (z : ℕ → D) : ℕ := by
@@ -130,7 +130,7 @@ theorem selected_budget_count_bound (μ : Measure D) [IsProbabilityMeasure μ]
   refine selected_event_bound _ budgets (fun b => μ (U b) ≤ p)
     (fun b => {z | k ≤ terminalPassCount (U b) I z}) _ ?_
   intro b hb hw
-  exact (iid_terminal_count_bound μ (hU b hb) I k).trans (mul_le_mul' le_rfl (pow_le_pow_left' hw k))
+  exact (iid_terminal_count_bound μ (hU b hb) I k).trans (mul_le_mul' le_rfl (pow_le_pow_left hw k))
 
 /-- Credit only successful original executions retained by an arbitrary audit.
 The retained indices may depend on every outcome and on the budget. Keeping
