@@ -17,7 +17,8 @@ stands in [`capri_milli_remove_waves`](../capri_milli_remove_waves#two-programs)
 
 ## In short
 
-- **Additive waves at `c`: used, in the three long runs.** After the last block 9, 11 and 13 waves carry the answer.
+- **Additive waves at `c`: used, in the three long runs.** After the last block the answer stands in the 9, 11 and 13
+  waves that hold 90% of the function of `x`. Fewer are enough: the 4 largest alone leave 96% to 99.9% right.
   Without them 0.5% to 1.5% of the triples are right, with them alone all are, and turned by `x → x + 37` they move
   every answer to `q + 37`. As many characters do none of the three. In `v3` 28 waves do it one block earlier.
 - **Characters before the last block: used, in the other four runs, but not in one row.** In `s4` and `s3` the last
@@ -316,7 +317,7 @@ The files of `runs/` also hold the doses of 1 to 48 components and all controls 
 
 - **More than five runs.** Each network is one run of one seed, and `path0` and `v3` start from the same weights.
 - **The scores are one matrix away from `c4`.** There a removal takes the components out of the scores and nothing
-  else. That the answer hangs on 9 to 13 waves is what a clock in the scores means, and the turn follows from the keep.
+  else. That the answer stands in waves is what a clock in the scores means, and the turn follows from the keep.
   The comparison with as many characters is the part that could have gone the other way.
 - **What a component does alone.** A changed row is one the network never saw. That an answer breaks shows that the row
   is read, not how. The turn is the stronger test, for it asks for one answer among 97.

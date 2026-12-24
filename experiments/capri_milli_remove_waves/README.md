@@ -17,17 +17,23 @@ Untouched, all five answer every one of the 903,264 triples right.
 
 ## The answer
 
-**The three long runs need 9, 11 and 13 of the 48 additive waves in the last row at `c`.** Without them about one
-answer in a hundred is right, as by guessing, and it does not matter whether the triple was seen in training, held out
-or of a hidden pair. Without as many characters, or as many random directions, all stay right. With these waves alone,
-the rest of the function of `x` gone, all stay right too. Turned by the phase of `x → x + d`, the few waves move every
-answer to `q + d`.
+**The three long runs read the answer from additive waves in the last row at `c`.** There 9, 11 and 13 of the 48 waves
+hold 90% of the function of `x`. Without them about one answer in a hundred is right, as by guessing, and it does not
+matter whether the triple was seen in training, held out or of a hidden pair. Without as many characters, or as many
+random directions, all stay right. With these waves alone, the rest of the function of `x` gone, all stay right too.
+Turned by the phase of `x → x + d`, they move every answer to `q + d`.
 
-| Run | Place | Taken out, or turned | Right without it: seen / held-out / hidden | Without as many of the other basis | Without as many random directions | Turned: on the shifted answer | As many of the other basis turned | So it needs there |
+**But none of these waves is needed by itself, and neither is their full number.** The answer is there twice over: in
+each network the chosen waves can be split into two parts, either of which alone leaves at least 97.7% right. Without
+any three of them at least 99.6% stay right, and with the best four alone 100%, 99.9% and 99.7%. So 9, 11 and 13 say how
+many waves hold the variance, not how many the answer needs. It breaks when most of them are gone, see
+[how many waves are enough](#how-many-waves-are-enough).
+
+| Run | Place | Taken out, or turned | Right without it: seen / held-out / hidden | Without as many of the other basis | Without as many random directions | Turned: on the shifted answer | As many of the other basis turned | Read there |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | --- |
-| `s4` | last row at `c` | 9 waves: 36, 39, 38, 42, 27, 44, 18, 48, 29 | 1.6 / 1.6 / 0.8 | 100 | 100 (100–100) | 100 | 0.0 | these waves |
-| `s3` | last row at `c` | 11 waves: 3, 48, 36, 8, 27, 43, 17, 23, 34, 42, 4 | 0.5 / 0.5 / 0.6 | 100 | 100 (99.5–100) | 100 | 0.0 | these waves |
-| `v3` | last row at `c` | 13 waves: 8, 22, 48, 9, 42, 37, 32, 2, 21, 13, 18, 39, 17 | 1.1 / 1.1 / 0.8 | 100 | 100 (99.7–100) | 100 | 2.6 | these waves |
+| `s4` | last row at `c` | 9 waves: 36, 39, 38, 42, 27, 44, 18, 48, 29 | 1.6 / 1.6 / 0.8 | 100 | 100 (100–100) | 100 | 0.0 | waves |
+| `s3` | last row at `c` | 11 waves: 3, 48, 36, 8, 27, 43, 17, 23, 34, 42, 4 | 0.5 / 0.5 / 0.6 | 100 | 100 (99.5–100) | 100 | 0.0 | waves |
+| `v3` | last row at `c` | 13 waves: 8, 22, 48, 9, 42, 37, 32, 2, 21, 13, 18, 39, 17 | 1.1 / 1.1 / 0.8 | 100 | 100 (99.7–100) | 100 | 2.6 | waves |
 | `v3` | at `c` after block 3 | 28 waves, 8, 48, 9, 22 and 42 the largest | 5.7 / 5.7 / 5.2 | 82.6 | 81.3 (78–85) | 100 | 66.7 | waves |
 | `s4` | at `b` after block 2 | 5 characters: 17, 42, 34, 8, 4 | 9.5 / 9.6 / 7.5 | 94.7 | 98.6 (97–99.8) | 62.6; 31 to 85 by the shift | 0.1 | characters |
 | `v3` | at `b` after block 1 | 4 characters: 28, 42, 16, 47 | 4.4 / 4.5 / 4.0 | 99.8 | 99.8 (99–100) | 80 to 95 if `log u` is even, 0.3 if odd | 0.0 | characters |
@@ -39,10 +45,10 @@ answer to `q + d`.
 
 Percent. The removals are over all triples. The random directions (the median of 20 draws, in brackets the least and
 the most) and the turns of the other basis are over a sample, and from the fifth column on the numbers are of held-out
-triples. Waves and characters are named by their frequencies `k`, the largest first. The rows of both rows at once take
-the characters that hold 99% of the function there, the others the components that hold 90%. A second program, written
-without this one's code, finds the same in every row, see [below](#two-programs); the random directions of the last
-five rows are its draws.
+triples. Waves and characters are named by their frequencies `k`, the largest first. Their number is that which holds
+90% of the function there, in the last five lines 99%, and not the least that would do. A second program, written without
+this one's code, finds the same in every line, see [below](#two-programs); the random directions of the last five are its
+draws.
 
 **What breaks when they go.** Everything at once. At the end of training no part of the table has a way of its own
 around the waves: seen, held-out and hidden triples fall together, to within 3 points of each other in every row above.
@@ -60,25 +66,34 @@ reaches the answer by a second road. In `s3` and `path1` after block 2 and in `p
 is read, a turn does not land, and the removals do not tell which basis is read. Turned in *both* rows after block 3,
 the characters that hold 99% of `x` there put 99% to 100% of the answers on `u x + c` in all five networks. In `s3`,
 `path0` and `path1` as many turned waves put only 30%, 38% and 44% on `q + d`, so what the last block reads there is
-characters. In `s4` and `v3` the waves do it as well, and nothing is shown for either basis.
+characters. In `s4` and `v3` the waves do it as well, and nothing is shown for either basis. The 99% are a second
+choice. The method fixes the characters that hold 90%, and with those the turn fails in the short runs: 15 and 10
+characters put 33% and 19% on `u x + c`, more than as many waves (3.5% and 2.4%) but short of one half. In `s4`, `s3`
+and `v3` they put 99%, 67% and 93% there.
 
-**What do the runs without hidden pairs need instead?** Characters, for longer, and then many waves in the place of a
-few. Up to the attention of block 4 they read `x` in characters: at `c` after block 3 the 18 and 16 largest taken out
-leave 3.4% and 4.4% right, as many waves 18% and 21%, and after that attention the 23 and 24 largest turned put 70% and
-66% on `u x + c`, as many waves 16% and 12% on `q + d` (this last step is measured by one program only). In the last
-row they do need waves, though characters hold more of the variance there: the 16 largest waves alone keep 89% and 88%
-right, the 16 largest characters 53% and 55%. But no small set carries the answer: without 16 waves no long run answers
-more than 1.1%, the short ones still answer 28% and 34%, and it takes 32 and 34 waves of 48 to bring them down to 5%
-and 4%.
+**What do the short runs read instead?** Characters, for longer, and then many waves in the place of a few. Up to the
+attention of block 4 they read `x` in characters: at `c` after block 3 the 18 and 16 largest taken out leave 3.4% and
+4.4% right, as many waves 18% and 21%, and after that attention the 23 and 24 largest turned put 70% and 66% on
+`u x + c`, as many waves 16% and 12% on `q + d` (this last step is measured by one program only). In the last row the
+answer hangs more on waves, though characters hold more of the variance there: the 16 largest waves alone keep 89% and
+88% right, the 16 largest characters 53% and 55%. But no small set carries it: without 16 waves no long run answers more
+than 1.1%, the short ones still answer 28% and 34%, and it takes 32 and 34 waves of 48 to bring them down to 5% and 4%.
+
+**That is not shown to be the work of the hidden pairs.** The short runs hide none, but they also stop at 100,000
+updates and the long ones at 441,000. `v3` itself at 100,000 updates, with its hidden pairs, is like the short runs and
+not like its own end: in its last row, too, no small set of waves carries the answer (the 16 largest alone keep 51%
+right, and without them 52% stay right), and before the last block it, too, leans on characters
+([the numbers](#a-long-run-at-the-length-of-the-short-ones)). Its few waves came later than that. Whether the short
+runs would come down to a few with more training, no run here can say.
 
 **A place can hold `x` in few characters and not be read.** At `b` after block 3 `v3` and the short runs hold it in 7,
 3 and 3 characters, and without any function of `x` there 100.0% of the answers stay right. This is why shares of
 variance alone could not answer the question.
 
-**What this cannot show**, in short: anything about other seeds, since each network is one run; which head or unit
-reads a component; and, where random directions of the same number *and* variance do as much harm as the characters (at
-nearly every place where characters were removed), that the harm is about characters at all. There only the turns speak
-for the basis. The last section has the rest.
+**What this cannot show**, in short: anything about other seeds, since each network is one run; what hiding pairs does,
+since the runs without them are shorter too; which head or unit reads a component; and, where random directions of the
+same number *and* variance do as much harm as the characters (at nearly every place where characters were removed), that
+the harm is about characters at all. There only the turns speak for the basis. The last section has the rest.
 
 ## What is done to the stream
 
@@ -128,11 +143,15 @@ added later, is `b6` and `c6` with the same change at once, in the components th
 ### Main table
 
 Percent of the triples answered right. *Chosen*: the place, the number of components and their share of the function's
-variance, over all 97 values of `x`. *Removed*: seen / held-out / hidden; every other cell is of the held-out triples.
+variance, over all 97 values of `x`. *Removed*: seen / held-out / hidden, all triples, as are the other basis removed,
+*Kept* and *Turned*; the random directions, and what is turned beside the chosen, are of the sample. Every cell but
+*Removed* is of the held-out triples.
 *Same number*, *same number and variance*: random directions, the median of 20 draws (least–most), then the overlap
 with the chosen space. *Turned*: the share of the answers that land on the shifted one, over three shifts. In the last
 column, by the rule fixed before the runs: `R`, use by removal; `T`, use by turning; `r`, use by removal, but the
-removal does no more harm than some draw of the same number *and* variance; `–`, neither.
+removal does no more harm than some draw of the same number *and* variance; `–`, neither. The removals are compared on
+the sample, where the random directions were run; for `T` the turn over all triples counts. (An earlier version took the
+sample there too and gave `path0` a `T` for its 16 waves at `c8`: 50.5% on the sample, 49.3% on all triples.)
 
 | Run | Chosen | Removed | Other basis removed | Random, same number removed | Random, same number and variance removed | Kept | Random, same number kept | Turned | Other basis turned | Random rotation | Use |
 | --- | --- | --- | ---: | --- | --- | ---: | --- | --- | --- | --- | --- |
@@ -154,7 +173,7 @@ removal does no more harm than some draw of the same number *and* variance; `–
 | `s4` | `s6`, 10 waves, 91% | 14.9 / 14.8 / 12.9 | 100 | 100 (100–100) | 13.2 (7–16), 0.97 | 100 | 34.4 (6–66) | 100 (99.9–100) | 0.0 (0–0) | 0.2 (0–4) | rT |
 | `s3` | `s6`, 28 waves, 90% | 2.1 / 2.2 / 2.8 | 72.0 | 77.7 (59–90) | 8.7 (1–21), 0.64 | 100 | 95.2 (76–99.8) | 99.9 (99.9–100) | 44.4 (43–50) | 0.5 (0–3) | rT |
 | `v3` | `s6`, 14 waves, 92% | 60.3 / 60.2 / 58.0 | 100 | 100 (99.6–100) | 69.2 (63–74), 0.92 | 100 | 96.2 (74–98) | 86.2 (58–99.7) | 0.0 (0–0) | 0.0 (0–6) | RT |
-| `path0` | `c8`, 16 waves, 44% | 28.9 / 28.2 / – | 64.2 | 86.7 (82–89) | 77.1 (75–80), 0.35 | 89.3 | 32.8 (31–37) | 49.3 (45–55) | 23.3 (20–28) | 1.2 (0–2) | RT |
+| `path0` | `c8`, 16 waves, 44% | 28.9 / 28.2 / – | 64.2 | 86.7 (82–89) | 77.1 (75–80), 0.35 | 89.3 | 32.8 (31–37) | 49.3 (45–55) | 23.3 (20–28) | 1.2 (0–2) | R |
 | `path0` | `c8`, 16 characters, 70% | 64.9 / 64.2 / – | 28.2 | 87.8 (86–90) | 52.7 (51–55), 0.62 | 53.1 | 33.2 (30–36) | 22.6 (22–28) | 50.5 (44–58) | 0.8 (0–1) | – |
 | `path0` | `c7`, 23 characters, 88% | 3.6 / 3.6 / – | 11.1 | 28.1 (25–33) | 3.1 (3–4), 0.72 | 91.1 | 22.2 (18–27) | 70.2 (70–71) | 16.1 (14–21) | 1.1 (1–2) | rT |
 | `path0` | `d6`, 15 characters, 65% | 4.6 / 4.6 / – | 31.9 | 44.8 (40–52) | 12.2 (9–14), 0.51 | 64.3 | 7.0 (6–9) | 33.2 (28–45) | 3.5 (3–5) | 0.9 (0–2) | R |
@@ -172,6 +191,39 @@ removal does no more harm than some draw of the same number *and* variance; `–
 The rows of `d6` and `c4` and those with 16 components were added after the first results, see the later predictions,
 and `d6` in `v3` and the short runs when the two programs were compared. A capital `R` or a `T` speaks for the basis. A
 small `r` says that the function is read there; that it is read in this basis it does not show.
+
+### How many waves are enough
+
+The chosen waves of the last row of the long runs, in every set of them: 510 sets in `s4`, 2,046 in `s3`, 8,190 in `v3`.
+Each was kept alone, with the other of the 48 waves gone, and each was removed, with all others left. Percent of the
+held-out triples of the sample answered right: the worst / the median / the best set of a size.
+
+| Waves in the set | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `s4`, kept alone | 3 / 4 / 5 | 10 / 25 / 36 | 27 / 78 / 98 | 57 / 99.6 / 100 | 91 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | |
+| `s4`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 99.9 / 100 / 100 | 93 / 100 / 100 | 60 / 99 / 100 | 32 / 79 / 95 | 13 / 28 / 37 | |
+| `s3`, kept alone | 1 / 2 / 4 | 6 / 15 / 28 | 21 / 50 / 86 | 35 / 87 / 99.8 | 55 / 99 / 100 | 80 / 100 / 100 | 99 / 100 / 100 | 99.8 / 100 / 100 | 100 / 100 / 100 |
+| `s3`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 98 / 100 / 100 | 81 / 100 / 100 | 52 / 98 / 100 | 31 / 81 / 99.6 | 16 / 39 / 85 | 4 / 9 / 18 |
+| `v3`, kept alone | 1 / 2 / 3 | 1 / 9 / 26 | 3 / 38 / 84 | 13 / 74 / 99.7 | 44 / 96 / 100 | 55 / 99.8 / 100 | 77 / 100 / 100 | 97 / 100 / 100 | 99.9 / 100 / 100 |
+| `v3`, removed | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 99 / 100 / 100 | 94 / 100 / 100 | 78 / 99.8 / 100 | 61 / 97 / 100 | 27 / 83 / 99.9 |
+
+**Enough to answer.** The best set of four leaves 100%, 99.9% and 99.7% of all held-out triples right (`36, 39, 38, 27`
+in `s4`, `3, 48, 36, 8` in `s3`, `8, 22, 42, 37` in `v3`), the best of three 98%, 86% and 85%, the best of two at most
+36%. The worst set of four leaves 58%, 35% and 14%, so it matters which. From 6, 8 and 9 waves on every set leaves at
+least 99.8%, whichever waves are in it. Nor does it take the largest wave, or any other: split into
+`39, 42, 44, 48` and `36, 38, 27, 18, 29`, the waves of `s4` leave 99.9% and 98% right by either part alone, those of
+`s3` (`48, 8, 43, 23, 42` and `3, 36, 27, 17, 34, 4`) 99.9% and 100%, those of `v3` (`22, 9, 37, 2, 13, 39` and
+`8, 48, 42, 32, 21, 18, 17`) 99.9% and 99.9%.
+
+**Enough to break it.** No single wave: each of the 33 removed alone leaves 100.00% right, and so does each of the 169
+pairs. Of the sets of four the worst leaves 99.9%, 98% and 100%. To bring the answers below one half it takes 7 of the
+9 waves in `s4`, 7 of the 11 in `s3` and 9 of the 13 in `v3`, and then only the most harmful sets do it (1 of 36, 14 of
+330, 29 of 715). Every set does from 8, 9 and 11 on. So a few waves are enough, and none of them has to be there.
+
+This count was made for the last row of the long runs alone. Elsewhere only the largest were tried, in their order, in
+the sweeps below, and there too fewer than the chosen can do: at `c` after block 3 in `v3` 8 waves alone leave 100%
+right, where 28 hold 90%. The characters at `b` have less to spare. In `v3` after block 1 the largest of the four
+removed alone leaves 66% right, and in `s4` after block 2 the four largest of the five alone leave 88% (on the sample).
 
 ### Few waves or few characters
 
@@ -221,6 +273,37 @@ characters leaves 64% and 68%, *more* than every draw with their number and vari
 variance seems to go into scores that do not decide the answer. `capri_milli_bases` concluded from the shares that the
 waves do not take over in these runs. For the last row that is wrong in use, though not complete: with 16 waves kept a
 tenth of the answers is lost.
+
+### A long run at the length of the short ones
+
+`v3` at 100,000 updates has the initial weights of `path0` and as many updates, but 500 hidden pairs. It answers 99.7% of
+the seen triples right, 99.6% of the held-out and 1.0% of the hidden ones. One more thing differs: every run lowers its
+learning rate to 0 over its last tenth, so the short runs have that behind them at 100,000 and `v3` has not. The files
+of 90,000 and 396,000, just before, are therefore here too; those were looked at afterwards, without a prediction. All
+held-out triples, percent right with the 4 / 8 / 16 largest:
+
+| Run, update | Place | Waves kept | Characters kept | Waves removed | Characters removed |
+| --- | --- | --- | --- | --- | --- |
+| `v3`, 100,000 | `c6` | 4 / 7 / 20 | 11 / 27 / 51 | 89 / 71 / 37 | 47 / 24 / 12 |
+| `v3`, 100,000 | `d6` | 2 / 4 / 17 | 5 / 23 / 46 | 96 / 81 / 44 | 75 / 29 / 16 |
+| `v3`, 100,000 | `c7` | 4 / 9 / 24 | 9 / 23 / 45 | 91 / 74 / 41 | 62 / 35 / 17 |
+| `v3`, 100,000 | `c8` | 6 / 18 / 51 | 8 / 20 / 43 | 96 / 85 / 52 | 93 / 80 / 54 |
+| `path0`, 90,000 | `c6` | 2 / 4 / 11 | 7 / 21 / 58 | 74 / 49 / 21 | 24 / 9 / 4 |
+| `path0`, 90,000 | `c8` | 10 / 34 / 71 | 7 / 16 / 41 | 86 / 56 / 19 | 88 / 72 / 41 |
+| `path1`, 90,000 | `c6` | 2 / 4 / 11 | 15 / 29 / 64 | 65 / 43 / 20 | 11 / 8 / 4 |
+| `path1`, 90,000 | `c8` | 13 / 40 / 68 | 8 / 17 / 41 | 84 / 53 / 23 | 87 / 72 / 45 |
+| `v3`, 396,000 | `c6` | 46 / 98 / 100 | 11 / 26 / 61 | 95 / 55 / 8 | 99.9 / 99 / 90 |
+| `v3`, 396,000 | `c8` | 51 / 99 / 100 | 3 / 10 / 43 | 91 / 29 / 1 | 100 / 99.7 / 93 |
+
+*In the last row* `v3` answers 95% with 4 waves alone at its end, and 1% without 16. At 100,000 it answers 6% and 52%,
+further from that end than the short runs, be it at theirs (17% and 28%, 23% and 34%) or before their rate goes down
+(10% and 19%, 13% and 23%). At 396,000, before its own rate goes down, 8 waves alone already leave 99% right and 4
+leave 51%. So its few waves came between 100,000 and 396,000 updates, and while the rate fell they became fewer still.
+
+*After block 3*, at `c6`, removing characters does more harm than removing waves at 100,000, as in the short runs and
+unlike at its end: 12% right against 37% without 16. With both rows after block 3 changed, 36 characters turned put 81%
+of the answers on `u x + c`, 36 waves 46% on `q + d`. A turn of all 48 gives no more than 94%: one target in 19 is the
+answer to a hidden pair, and those are still wrong.
 
 ### The road of `x`
 
@@ -289,10 +372,13 @@ The 9, 11 or 13 largest waves of the last row, as many as at the end, percent of
 The waves are used before the hidden pairs come right: at 120,000, 300,000 and 172,000 updates turning them already
 moves 32% to 54% of the seen triples. And they already carry hidden pairs that the network gets wrong. **Take
 everything else out of the function of `x` and the hidden pairs rise from 3% to 19%, from 10% to 49% and from 12% to
-36%**, while the seen ones fall. None of the controls does this: as many characters kept leave 0.8% to 2.4%, random
-directions at most 6.8% (on the sample). So a part of the sum is there before the answers show it, and something else
-in the last row outvotes it. I had not foretold this; it was seen in the tables, as was the row between the switch's
-two ends (124,000, 304,000, 181,000). The check gives the same numbers for all nine files.
+36%**, while the seen ones fall. None of the controls does this: as many characters kept leave 0.8% to 2.4%. On the
+sample, where the waves alone leave 18%, 45% and 39% of the hidden triples right and the untouched networks 5.8%, 11.0%
+and 13.3%, no draw of random directions made to match the waves gets above the untouched network: at most 6.8% are right
+with the waves' number, 9.5% with their variance and 9.3% with both. (Draws that hold as much as the 11 characters, 58%
+of the function against the waves' 38%, reach 15% in `s3`.) So a part of the sum is there before the answers show it,
+and something else in the last row outvotes it. I had not foretold this; it was seen in the tables, as was the row
+between the switch's two ends (124,000, 304,000, 181,000). The check gives the same numbers for all nine files.
 
 After the switch what is left without the waves does not answer the seen triples either: 1.4% to 7.3% of them stay
 right.
@@ -324,17 +410,25 @@ count blocks: `c4` is `c8` here, `c3` is `c6`, `c2` is `c4`, and `b1`, `b2`, `b3
 places of the five networks and in the nine files around the switch: every removal, with the size restored or not, once
 or after every later write, and every keep of waves gives the same percent right among seen, held-out and hidden
 triples to 0.01, the same loss and the same lead. So do the shares of variance, the numbers of components for 90%, the
-clock's shares and the commonest wrong answers. The random draws are other draws in each: of 240 medians 225 lie within
-the range of the other program's draws, 13 more differ for the first reason in the table, and 2 are outside by 0.2
-points. (`v3` was read from the file of update 441,000 here and in part from that of 441,047 there. At this precision
-it makes no difference.)
+clock's shares and the commonest wrong answers. (`v3` was read from the file of update 441,000 here and in part from
+that of 441,047 there. At this precision it makes no difference.)
+
+**What is drawn by lot differs from draw to draw.** `./compare.sh random` sets 272 medians of 20 draws against each
+other: as many random directions and those of the same variance, removed and kept, seen and held-out triples, every place
+that both programs changed. 246 of this program lie within the range of the check's 20 draws. Of the 26 others 24 are of
+characters kept, the first line of the table below. Every place where that happened was drawn again with the check's
+definition, and 50 of the 52 medians there now lie within its range. The other two are at `b` after block 1 in `s4`,
+with two random directions kept: 71% here, 69% and 70% there. That is what either sample leaves right without any
+function of `x` at all, 71% here and 69% and 70% there, against 70.5% of all triples; it is a difference of the samples.
+The last 2 of the 26, of characters removed at `c8` in the short runs, are outside by 0.05 and 0.2 points. (An earlier
+version counted 240 medians by a script that was not kept, and laid all the kept ones to the definition.)
 
 **Where they differed by more than the sampling error**, the cause was looked for by running both on the same file. No
 number was averaged.
 
 | Difference | Cause | What was done |
 | --- | --- | --- |
-| Characters kept: up to 1.6 points more right here (`s3` at `c8`, 11 kept: 29.7% against 28.1%), and up to 22 more with random directions of the same variance kept (`s3` at `c4`) | Two definitions. Here the contrast at 0, which no character can hold, stays; there it goes. With `--contrast-goes` this program gives the check's numbers to 0.01, and random keeps, drawn again in five of these cases, lie within its ranges | Both stand, each with its definition. No conclusion depends on it |
+| Characters kept: up to 1.6 points more right here (`s3` at `c8`, 11 kept: 29.7% against 28.1%), and up to 22 more with random directions of the same variance kept (`s3` at `c4`) | Two definitions. Here the contrast at 0, which no character can hold, stays; there it goes. With `--contrast-goes` this program gives the check's numbers to 0.01, and the random keeps lie within its ranges but at one place, where the two samples differ | Both stand, each with its definition. No conclusion depends on it |
 | Sweeps over the number of components: up to 4.6 points on seen and held-out triples (`path0` at `c6`), up to 18 on hidden ones (`v3` at `c8`, 8 waves removed) | This program's sample: 8 whole values of `c` out of 97, with some 40 of the 500 hidden pairs. On all triples it lies within 3.1 standard errors of the check's sample, which is drawn triple by triple, in all 210 comparisons | **Corrected here**: the sweeps are on all triples now. The random controls stay on the sample |
 | Turned characters: `s4` at `b4` 62.6% here, 46.4% there; `path1` at `c6` 45.0% and 34.1% | Other shifts. By the same one, `u = 5^37 = 56`, both give the same share to 0.01. How many land depends on the shift: over 20 of them 31% to 85% in `s4` at `b4` | The range is given with the median, not three shifts alone |
 | Both rows after block 3: turned characters 67% here, 72% there in `s3`, turned waves 78% and 83% in `s4` | One choice of components for both rows here, one for each row there. With one choice for both rows the check gives this program's numbers within 3 standard errors, in all five networks | Both stand |
@@ -344,7 +438,8 @@ number was averaged.
 **What only one program has.** The following numbers have no independent check: everything at `c7`, that is between the
 attention and the feed-forward of block 4, and with it the statement in which half of the block the basis changes; the
 function of the other summand, `s6`; the removals from many writes at once; random directions with the same number
-*and* variance. On the other side, the check alone changed `x` at every read of `b` by `c`.
+*and* variance; the sets of waves that are not the largest, and the files of 90,000, 100,000 and 396,000 updates in runs
+that go further. On the other side, the check alone changed `x` at every read of `b` by `c`.
 
 **Two rules for "uses".** Here a removal or a turn that beats its controls is enough. There the turn by one shift,
 named beforehand, has to move half of the answers, and removal and keep have to beat theirs as well. By that rule the
@@ -544,11 +639,20 @@ committed before their own runs.
 19. **Either half of the chosen waves is enough** (last row, all triples). Kept alone, `39, 42, 44, 48` and
     `36, 38, 27, 18, 29` in `s4`, `48, 8, 43, 23, 42` and `3, 36, 27, 17, 34, 4` in `s3`, `22, 9, 37, 2, 13, 39` and
     `8, 48, 42, 32, 21, 18, 17` in `v3` each leave at least 95% right, and each half removed at least 99%.
+
+    *Outcome.* **Held but for one half.** Kept alone 99.9% and 98.0%, 99.9% and 100%, 99.9% and 99.9%. Removed 100% and
+    100%, 100% and 98.5%, 100% and 100%: without `3, 36, 27, 17, 34, 4` `s3` falls short of the 99%.
 20. **No wave is needed, and no two are.** Each of the 33 chosen waves removed by itself leaves at least 99.9% right,
     and so does every pair of them, 169 in all; every three at least 99.5%.
+
+    *Outcome.* **Held.** Every one, every pair and every three leave 100.00% of the held-out triples of the sample.
 21. **How many are enough.** Of all sets of a size kept alone, the best one first leaves 99% right at 3, 4 and 4 waves
     (`s4`, `s3`, `v3`), and every one does from 6, 8 and 9 waves on, each number to within one. If it took nearly all of
     the 9, 11 and 13 before every set did, the word *need* would have been right.
+
+    *Outcome.* **Held.** The best set does it from 4, 4 and 4 on (the best three leave 98% in `s4`), every set from 6, 8
+    and 9 on. For the worst sets the forecast was too low, by up to 48 points (six waves in `v3`): with few waves the
+    network does better than its clock alone.
 
     The forecast, percent of all triples right for the worst / the median / the best set of a size:
 
@@ -568,6 +672,11 @@ committed before their own runs.
     waves at most 60% on `q + d` (`path0`: 99.6% and 38%). If it is the hidden pairs, at most 5% are right without 16
     waves at `c8`, and at least 80% without 16 characters at `c6`.
 
+    *Outcome.* **It is not like its own end, but three of the six numbers failed.** At `c8` 52% are right without 16
+    waves and 51% with them alone, 2 points above and 9 below what was asked: it leans on waves less than the short runs
+    do. 4 waves alone leave 6%, which held. At `c6` 12% are right without 16 characters, held. In both rows the 36
+    characters move 81%, not 90%, and the waves 46%, held. Neither sign of the other reading is there.
+
 ## Checks
 
 - On synthetic rows: all components of both bases, with the contrast at 0 for the characters, take out the same;
@@ -585,9 +694,10 @@ committed before their own runs.
 cargo test --release && cargo build --release
 ./collect.sh untouched s4 441047                         # the untouched network and its clock's forecast, half a minute
 ./collect.sh last s4 441047 --places c8                  # one place in both bases, a minute and a half
-./collect_all.sh                                         # every run, 2.5 hours on 3 threads of a busy machine, 0.6 GB
+./collect_all.sh                                         # every run, 3 hours on 3 threads of a busy machine, 0.6 GB
 ./table.sh                                               # the tables above
 ./compare.sh                                             # the comparison with the outputs of the check
+./compare.sh random                                      # the same for what is drawn by lot
 ```
 
 `WEIGHTS` names the folder with the runs of `capri_milli_mixed` and `capri_milli_v3` if it is not `..`. `runs/` has
@@ -598,6 +708,12 @@ seen, held-out and hidden triples.
 
 - **Other seeds.** Every run here is one seed of one recipe, and `v3` and `path0` start from the same weights. The
   random draws and the shifts are repeated, the networks are not.
+- **What hiding pairs does.** The long runs hide 500 pairs and have 441,000 updates, the short ones hide none and have
+  100,000. Only one side of the comparison exists: `v3` at 100,000 updates was read here, a run without hidden pairs at
+  441,000 was never trained.
+- **How few components are enough, but for the last row of the long runs.** A number of components in the tables is
+  that which holds 90% or 99% of a function. All sets were tried only there, on the sample; elsewhere only the largest,
+  in their order.
 - **Which operation reads a component.** A turn that moves the answer shows that something later reads the turned
   components as they are. It does not say which head or unit does.
 - **That a place without effect is without `x`.** Only the mean over the triples with the same `x` (and `c`) is
