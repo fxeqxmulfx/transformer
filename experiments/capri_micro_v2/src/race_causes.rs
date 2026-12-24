@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-mod host;
+pub(crate) mod host;
 mod origins;
 mod score;
 mod sufficient;
