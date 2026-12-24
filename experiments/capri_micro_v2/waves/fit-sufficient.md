@@ -1,0 +1,84 @@
+# What in the start is enough to keep the winners?
+
+Track *fit-sufficient* of S16. Code: `src/race_causes/sufficient.rs`, command `causes sufficient`.
+
+## Question
+
+The first weights decide about half of who wins. The powers of the 48 waves in the number table are one part of that. The rest was called "the fit" of the
+table, `Up` and `Down`, and no track says what it is. Here the start is taken apart by arms: each keeps exactly one thing of the start, draws the rest anew from the
+same Gaussian law, and trains on the same half with the same batches. What keeps the winners is enough.
+
+## What can be kept apart (derived)
+
+Write `e_k` for the wave `k` of the normalized rows (two vectors of 128 channels, cosine and sine), and `u_ik = Up_i·e_k`, `v_ik = Up_i·J e_k`, `w_ik = Down_i·e_k` for the readings.
+
+1. **Operations that do not leave the Gaussian law.** Let `Q` be a random orthogonal matrix.
+   - *Channels*: rows, `Up` and `Down` all turned by one `Q` that commutes with `J`. The logits, the loss and gradient flow do not change at all. Only Adam, which
+     treats each weight apart, can see it.
+   - *Rows turned*: the rows alone by any `Q`. Every power and every inner product of two rows stays; the readings are redrawn.
+   - *Units mixed together*: `Up → Q Up`, `Down → Q Down`, `Q` acting on the 128 units. `UpᵀUp`, `DownᵀDown` and `DownᵀUp` stay. So for every wave the sums over the units
+     `Σ|u_ik|²`, `Σ|v_ik|²`, `Σ|w_ik|²` and `Σ u_ik conj w_ik` (its real part is the *copy* `C_k`) stay to the last digit, and the odd part of the block, `h/2` to first order, is the same map.
+     Which unit reads what, every `A B C` and the drive `Σ A B C cos(φ_u − φ_v − φ_w)/8` are redrawn.
+   - *Units mixed apart*: two different `Q`. The three sums of squares stay, the copy goes too.
+   - *Signs*: the activation is `f = odd + even`. `Up_i → −Up_i` turns round the odd part of unit `i` and leaves the even one, with the clock's term `u v w`; `Down_i → −Down_i` turns round both;
+     the two together turn round the even part only. All amplitudes stay. Half of the units, drawn at random, get the sign.
+2. **Readings and rows are not free of each other.** A unit has 128 weights in `Up_i`, while its `u_i` and `v_i` on 97 rows are 194 numbers. So the readings of one table can
+   be had with other rows only if these span the same 64 of the 97 complex directions, that is `R' = R M` with `M` commuting with `J`, and to give the inner products of the rows a new draw (relative
+   size `1/√64` each) `M M*` would need eigenvalues `1 ± 2`, below 0. Arm (c) can therefore not be had exactly. It is had by least squares, and the arm says how well.
+
+## Arms
+
+`equal`: all first tables have their powers 1 to 47 made equal first (48 gets half, its expected share), so what is left is the fit alone. Its reference is the
+network trained from that whole start. `natural`: as drawn; reference: the shared runs. Starts 1001 on, each with its own half and batches.
+
+| letter of the task | arm | kept | drawn anew |
+|---|---|---|---|
+| ceiling | `order`, `half` | all weights | the batch order; the half |
+| control | `channels` | all that gradient flow sees | the numbers themselves |
+| a | `powers` | 48 powers | the rest |
+| b | `rows-turned` | all inner products of the rows | what the units read |
+| | `table`, `units`, `table-and-up`, `table-and-down` | these matrices | the others |
+| | `mixed-together`, `mixed-apart` | sums over the units, see above | what each unit reads |
+| | `up-signs`, `down-signs`, `both-signs` | table, amplitudes, and the even part / none / the odd part | the other part's sign |
+| | `totals`, `totals-and-copies` | 48 powers and 48 × 3 sums of squares (and 48 copies), nothing else | the rest, table too |
+| c | `readings` | the readings, by least squares, 48 powers | the rows |
+| d | `amplitudes` | table, `A`, `B`, `C` of each unit at each frequency | phases |
+| e | `phase-sums` | table, `φ_u − φ_v − φ_w` of each unit at each frequency, by least squares | amplitudes, single phases |
+| f | `own-units`, `other-units`, `random-units` | table and the units whose largest `A B C` is at a winner, all others, or as many drawn at random | the other units |
+| g | `moved-waves` | everything, but each winner changes its wave (rows and readings) with a random loser | the names |
+| g | `moved-readings` | the rows; `Up` and `Down` read each winner as they read a random loser, and the reverse | |
+| | `labels` | everything, but the waves 1 to 47 get each other's names at random | the names |
+
+*Overlap*: correlation over the 48 frequencies of the indicators of winning (5% of the units' strength at 300 epochs). *Agreement*: correlation of the shares of the rows' power at 300 epochs. Beside each
+the same number for other starts (chance).
+
+## Predictions, written before any network was trained
+
+The guess: most of the fit is in sums over the units and not in single units, because a wave's first pace is a sum over 128 units (`equations`, `ideal`) and the
+first gradient acts through the copy `C_k` (`prediction`).
+
+| arm | `equal` | `natural` |
+|---|---|---|
+| `order` | 0.80 (0.70 to 0.90) | 0.85 known |
+| `half` | 0.45 | 0.53 known |
+| `channels` | 0.80, as `order`: Adam's axes do not matter | 0.85 |
+| `powers` | 0 by construction | 0.15 (0.08 to 0.22) |
+| `rows-turned` | 0.05 | 0.22, as the table alone |
+| `table` | 0.08 | 0.24 known |
+| `units` | 0.00 ± 0.05 | 0.00 known |
+| `table-and-up`, `table-and-down` | 0.20 each | 0.31, 0.27 known |
+| `mixed-together` | 0.45 | 0.55 |
+| `mixed-apart` | 0.25 | 0.40 |
+| `up-signs` (even part kept) | 0.30 | 0.45 |
+| `both-signs` (odd part kept) | 0.50 | 0.60 |
+| `down-signs` (neither) | 0.25 | 0.40 |
+| `totals` | 0.18 | |
+| `totals-and-copies` | 0.35 | |
+| `readings` | 0.40 | |
+| `amplitudes` | 0.25 | |
+| `phase-sums` | 0.10 | |
+| `own-units` against `random-units` | 0.25 against 0.15 | |
+| `other-units` | 0.50 | |
+| `labels` | 0.40, as `half` | 0.45 |
+| `moved-waves` | half of the losers that got a winner's wave win, 15% of the winners stay | |
+| `moved-readings` | 40% of the losers win, 25% of the winners stay | |
