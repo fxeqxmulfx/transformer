@@ -290,6 +290,12 @@ Written after the tables of `timeline contest` on the 12 networks of `fine` and 
 23. **Steps.** On `fine` the largest gap between arrivals is 0.51 of their range, dealt sets give 0.43 [0.37, 0.50]: on the edge, and with 12 networks two crowds in half of the networks would be seen with
     chance 0.55 only. On the fresh networks the gap lies inside the dealt band.
 
+Written before any run with waves taken away was looked at:
+
+24. **Who moves up.** The losers that win when the winners are taken away are those next in line at epoch 45: the chance that a new winner's share is then above that of a loser that stays one is
+    between 0.80 and 0.92, as for the winners of the plain runs (0.86).
+
+
 
 ## What this says about the question
 
