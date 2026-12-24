@@ -276,3 +276,11 @@ waves sooner although they keep the list busy: none of 16 networks. So "price" w
     what stops the waves, `N = 2328` reaches half of the held-out cells within 8,000 updates on all of seeds 11, 17, 23 (it had at most 192 cells at 12,000),
     and 1862 on at least 2 of 3 within 12,000. If it is not, they stay under 1,000 cells. Where a list is paid more than a wave the push does not help:
     `N = 931` stays under 200 cells. At 1397, where 14.5% of the ascents end as waves, I do not know.
+
+## Predictions, set 7 (written when seed 11 of prediction 19 was read: at most 165 held-out cells at `N = 2328`, 100 at 1862, 92 at 1397)
+
+20. *Did the push stay on?* If it did, the trained cells' loss of the logits over 4 is above 0.01 at update 12,000 at `N = 2328`, where the loss that the runs above
+    train on is near 1e-6, and the gradient of the trained loss is at least 100 times longer than there.
+21. *Where waves do come.* The same temperature after update 500 at `N = 2794` and 3259, seeds 11, 17, 23 (without it: 11,500, 7,650, 9,500 and 3,525, 3,625, 3,400
+    updates to half of the held-out cells). If the end of the push is the brake, all three at 2794 are there within 5,000. After seed 11 above I expect no gain: no
+    run in less than two thirds of its time without the temperature.
