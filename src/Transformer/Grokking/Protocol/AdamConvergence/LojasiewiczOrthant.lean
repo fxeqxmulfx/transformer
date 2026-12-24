@@ -1,5 +1,6 @@
 module
 
+import Mathlib.Analysis.Analytic.IsolatedZeros
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Analysis.SpecialFunctions.Complex.Analytic
 public import Transformer.Grokking.FlatSpectrum.Training.AdamCritical

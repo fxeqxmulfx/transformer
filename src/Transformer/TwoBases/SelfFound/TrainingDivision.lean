@@ -1,5 +1,6 @@
 module
 
+public import Mathlib.Data.FunLike.Fintype
 public import Mathlib.NumberTheory.DirichletCharacter.Orthogonality
 public import Transformer.TwoBases.SelfFound.TrainingSum
 

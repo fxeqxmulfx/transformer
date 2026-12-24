@@ -52,14 +52,15 @@ theorem exists_dual_row [DecidableEq category] {rows : category → channel → 
       ∑ index, direction index * rows answer index = if answer = target then 1 else 0 := by
   classical
   obtain ⟨extended, agrees⟩ := LinearMap.exists_extend
-    ((Finsupp.lapply target).comp independent.repr)
+    ((FunLike.evalLinearMap ℝ (category →₀ ℝ) target).comp independent.repr)
   refine ⟨fun index => extended fun other => if index = other then 1 else 0, fun answer => ?_⟩
   have value : extended (rows answer) = if answer = target then 1 else 0 := by
     have member : rows answer ∈ Submodule.span ℝ (Set.range rows) :=
       Submodule.subset_span ⟨answer, rfl⟩
     have := LinearMap.congr_fun agrees ⟨rows answer, member⟩
     simp only [LinearMap.comp_apply, Submodule.subtype_apply] at this
-    rw [this, Finsupp.lapply_apply, independent.repr_eq_single answer _ rfl, Finsupp.single_apply]
+    rw [this, FunLike.evalLinearMap_apply, independent.repr_eq_single answer _ rfl, Finsupp.single_apply]
+    simp only [eq_comm]
   rw [← value, LinearMap.pi_apply_eq_sum_univ extended (rows answer)]
   exact Finset.sum_congr rfl fun index _ => mul_comm _ _
 

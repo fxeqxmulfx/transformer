@@ -1,5 +1,6 @@
 module
 
+import Mathlib.Dynamics.FixedPoints.Topology
 public import Transformer.TwoBases.SelfFound.DescentMass
 public import Transformer.TwoBases.SelfFound.TrainingScale
 

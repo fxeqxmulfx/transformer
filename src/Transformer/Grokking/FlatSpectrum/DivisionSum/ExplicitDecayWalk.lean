@@ -36,7 +36,7 @@ noncomputable def edgeChange (potential : vertex → ℂ) : Sym2 vertex → ℝ 
 lemma edgeChange_nonneg (potential : vertex → ℂ) (edge : Sym2 vertex) :
     0 ≤ edgeChange potential edge := by
   induction edge using Sym2.ind with
-  | h first second => exact sq_nonneg _
+  | mk first second => exact sq_nonneg _
 
 /-- `(α + β)² ≤ (L + 1) (α² + B)` when `β² ≤ L B`: one step of Cauchy–Schwarz along a walk. -/
 lemma add_sq_le_succ_mul {head tail total : ℝ} (length : ℕ) (total_nonneg : 0 ≤ total)
