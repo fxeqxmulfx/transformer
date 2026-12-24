@@ -29,7 +29,7 @@ const WHOLE_TABLE: &str = "-all";
 const SHAPE: Shape = Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 51] = [
+const ARMS: [&str; 53] = [
     "whole",
     "order",
     "half",
@@ -81,6 +81,8 @@ const ARMS: [&str; 51] = [
     "negated",
     "noise",
     "both-and-channels",
+    "up-coins",
+    "each-coins",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -587,6 +589,17 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 add_scaled(row, size, &gaussian(&mut random, WIDTH));
             }
             start.rows = with_powers(&start.rows, &powers);
+        }
+        "up-coins" | "each-coins" => {
+            // `up-signs` and `each-signs` with a coin for every unit, not half of the units: other signs of nearly the same law.
+            for unit in 0..HIDDEN {
+                if random.unit() < 0.5 {
+                    start.up[unit].iter_mut().for_each(|value| *value = -*value);
+                }
+                if arm == "each-coins" && random.unit() < 0.5 {
+                    start.down[unit].iter_mut().for_each(|value| *value = -*value);
+                }
+            }
         }
         "both-and-channels" => {
             // The signs of `both-signs`, and new axes for Adam.
@@ -1187,6 +1200,13 @@ mod tests {
         let mut negated = build("equal", "negated", 15, None)?.start;
         negated.rows.iter_mut().flatten().for_each(|value| *value = -*value);
         close(&logits(&negated), &logits(&whole), 1e-9);
+        let start = build("equal", "each-coins", 15, None)?.start;
+        let turned = |now: &Vectors, before: &Vectors| {
+            let signs = now.iter().zip(before).map(|(now, before)| dot(now, before) / dot(before, before));
+            signs.inspect(|sign| assert!((sign.abs() - 1.0).abs() < 1e-12)).filter(|&sign| sign < 0.0).count()
+        };
+        let counts = [turned(&start.up, &whole.up), turned(&start.down, &whole.down)];
+        assert!(counts.iter().all(|count| (40..=88).contains(count)), "{counts:?}");
         let [both, turned] = ["both-signs", "both-and-channels"].map(|arm| build("equal", arm, 15, None));
         close(&logits(&both?.start), &logits(&turned?.start), 1e-2);
         Ok(())

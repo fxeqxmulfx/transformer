@@ -214,6 +214,11 @@ score is not odd: `ρ_S(−1) = sin(0.283 π/2) = 0.43`, so about 0.7 of it is e
 
 What it foretells, if the score is moreover a *sum over the units*: `units-32`, `-64`, `-96` 0.161, 0.333, 0.540 (first dozen 0.229 ± 0.041, 0.251 ± 0.051, 0.549 ± 0.034).
 
+### The drive's class, a third drawing of the signs (written before it was trained)
+
+Read: `up-signs` less `each-signs` in the order is +0.024 ± 0.029 with my signs (48 starts, 1001 to 1048) and +0.141 ± 0.029 with the reviewer's (44 drawings), 2.9 errors apart. His signs are sound (64.5 of 128 turned, two starts agree by 0.001). His law is
+a coin for each unit, mine turns exactly 64. By the identity above that can matter by 1/127 at most, so I take the gap for chance. `up-coins` and `each-coins` are his law in my code, starts 1001 to 1024: expected +0.08 (the mean of all); at +0.14 the law would matter against the identity.
+
 # Results
 
 Two measures, network by network against the whole start: the *overlap* of the winners (correlation of the indicators), and the *order*: the correlation of the logarithms of the final strengths `Σ_i A B C` over the waves 1 to 47,
