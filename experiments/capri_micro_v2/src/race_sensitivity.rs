@@ -542,7 +542,7 @@ pub fn command(args: &[String]) -> Result<()> {
         ["relations", directory, updates, starts, recipe] => {
             degree::relations(Path::new(directory), updates.parse()?, starts, recipe)
         }
-        ["steer", out, directory, updates, starts, recipe, step, count, formula] => push::steer(
+        ["steer", out, directory, updates, starts, recipe, step, count, formula, kinds] => push::steer(
             Path::new(out),
             Path::new(directory),
             updates.parse()?,
@@ -551,6 +551,7 @@ pub fn command(args: &[String]) -> Result<()> {
             step.parse()?,
             count.parse()?,
             formula,
+            kinds,
         ),
         ["pushes", starts, ..] => push::pushes(starts, &words[2..]),
         ["valley", starts, recipe] => push::valley(starts, recipe),

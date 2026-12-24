@@ -64,8 +64,8 @@ fn unit(mut values: Vec<f32>) -> Vec<f32> {
     values
 }
 
-/// `sensitivity steer OUT.csv DIR UPDATES SEEDS RECIPE STEP COUNT NAME=WEIGHT,...`: for `COUNT` waves of every network the start is moved by a way of length `STEP` along the
-/// slope of the wave (`slope`), of the formula (`formula`) and at random (`random`), and trained for 3000 updates, read at `UPDATES` and at the end.
+/// `sensitivity steer OUT.csv DIR UPDATES SEEDS RECIPE STEP COUNT NAME=WEIGHT,... KIND,...`: for `COUNT` waves of every network the start is moved by a way of length `STEP` along the
+/// slope of the wave (`slope`), of the formula (`formula`), of the formula in `Up` and `Down` alone with the table left as it is (`units`) and at random (`random`), and trained for 3000 updates, read at `UPDATES` and at the end.
 #[expect(clippy::too_many_arguments)]
 pub fn steer(
     out: &Path,
@@ -76,6 +76,7 @@ pub fn steer(
     step: f32,
     count: usize,
     formula: &str,
+    kinds: &str,
 ) -> Result<()> {
     let (shape, fourier, weights) = (shape(), Fourier::new(), weighted(formula)?);
     let (mut file, done) = log(out)?;
@@ -97,9 +98,12 @@ pub fn steer(
             let chance = data::Random(u64::from(seed) * 100 + frequency as u64).normals(start.params.len(), 1.0);
             jobs.push((format!("slope-{frequency}/{seed}"), unit(slopes[frequency - 1].clone())));
             jobs.push((format!("formula-{frequency}/{seed}"), unit(sum[frequency - 1].clone())));
+            let mut units = sum[frequency - 1].clone();
+            units[..shape.up(0)].fill(0.0);
+            jobs.push((format!("units-{frequency}/{seed}"), unit(units)));
             jobs.push((format!("random-{frequency}/{seed}"), unit(chance)));
         }
-        jobs.retain(|(run, _)| !done.contains(run));
+        jobs.retain(|(run, _)| !done.contains(run) && kinds.split(',').any(|kind| run.starts_with(kind)));
         for (run, direction) in &jobs {
             let first: Vec<f32> = start.params.iter().zip(direction).map(|(own, way)| own + step * way).collect();
             let ends = on_card(&mut engine, &first, &batches, &[updates, 3000])?;
@@ -151,7 +155,7 @@ pub fn steered(base: &Path, recipe: &str, file: &Path) -> Result<()> {
     println!(
         "push,update,pushes,change of the wave's strength,wins,won before,wins if it lost before,strengths of the others,winners among the others"
     );
-    for kind in ["slope", "formula", "random"] {
+    for kind in ["slope", "formula", "units", "random"] {
         let updates: std::collections::BTreeSet<usize> = all.values().flat_map(|run| run.keys().copied()).collect();
         for update in updates {
             let mut columns = [const { Vec::new() }; 6];

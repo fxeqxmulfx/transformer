@@ -120,3 +120,8 @@ what it catches of the outcome, the caught part has the mean degree `1.90/0.71 =
 
 25. So the plain start turned by an angle towards another one keeps `0.71 c^2.7 + 0.29 c^12` of the outcome after 450 updates, `c` the cosine: 0.97 at 0.1, 0.90 at 0.2, 0.68 at 0.4, 0.28 at 0.8, 0.05 at 1.2
     (one component of degree 5.36: 0.97, 0.90, 0.64, 0.14, 0.004). Nothing is fitted to turned starts. Each value within 0.06.
+
+Written after `steer` had been read (along the formula 18 of 18 win) and before this arm was trained. The formula also lengthens the wave in the table, which is known to work (`planting`). The part that is new is in `Up` and `Down`:
+
+26. Steering in `Up` and `Down` alone, the table untouched to the last bit, by a way of length 0.1 (0.5% of the start's length, 1/3 of the step above): the strength after 450 updates grows by 0.35 (1.6 deviations of a network's
+    waves), and of the waves that lost before half win at 3000 updates (chance 0.12).
