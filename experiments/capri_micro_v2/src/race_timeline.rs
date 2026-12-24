@@ -100,8 +100,22 @@ fn times(values: &[f32], matrix: &[f32], columns: usize) -> Vec<f32> {
     sums
 }
 
+/// The two switches of prediction 12 and 13: how much of `⟨x₀, r_q⟩` stays in the logits, 1 in the model, and the
+/// gain of the block's write, `1/√2` in the model.
+#[derive(Clone, Copy, Debug)]
+pub struct Switches {
+    pub past: f32,
+    pub gain: f32,
+}
+
+impl Switches {
+    pub fn of_the_model(shape: Shape) -> Self {
+        Self { past: 1.0, gain: shape.gain() as f32 }
+    }
+}
+
 /// The logits of `cells`, 97 for each, on the processor in FP32.
-pub fn logits(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<f32> {
+pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Vec<f32> {
     let Shape { width, hidden, .. } = shape;
     let rows = normalized(&params[..P * width], width);
     let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
@@ -113,7 +127,7 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<f32> {
             [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
         })
         .collect();
-    let gain = shape.gain() as f32;
+    let Switches { past, gain } = switches;
     let mut all = Vec::with_capacity(cells.len() * P);
     for cell in cells {
         let (numerator, divisor) = (&read[cell[0] as usize], &read[cell[1] as usize]);
@@ -130,7 +144,7 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<f32> {
         let mean = write.iter().map(|value| value * value).sum::<f32>() / width as f32;
         let scale = gain / (mean + RMS_EPS as f32).sqrt();
         let state: Vec<f32> =
-            (0..width).map(|channel| numerator[0][channel] + divisor[3][channel] + scale * write[channel]).collect();
+            (0..width).map(|channel| past * (numerator[0][channel] + divisor[3][channel]) + scale * write[channel]).collect();
         all.extend(times(&state, &by_candidate, P));
     }
     all
@@ -162,10 +176,16 @@ fn answers(logits: &[f32], cells: &[Row], log: &[usize]) -> (f64, usize, Vec<f64
     (loss / cells.len() as f64, right, places)
 }
 
-/// Minus the derivative of the mean loss of `cells` by the logarithm of the amplitude of each frequency
-/// `0..=48` in the normalized rows, in all three roles: through `⟨r_a + J r_b, r_q⟩`, and through the block.
-/// The pull of the normalization, the same for all frequencies, is not in it.
-pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
+/// Minus the derivative of the summed loss of some cells.
+struct Wanted {
+    loss: f64,
+    /// By the normalized rows, past the block and through it.
+    rows: [Vec<f32>; 2],
+    up: Vec<f32>,
+    down: Vec<f32>,
+}
+
+fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wanted {
     let Shape { width, hidden, .. } = shape;
     let rows = normalized(&params[..P * width], width);
     let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
@@ -181,9 +201,10 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
             [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
         })
         .collect();
-    let gain = shape.gain() as f32;
-    // What each row should move by, past the block and through it.
+    let Switches { past, gain } = switches;
+    let mut loss = 0.0;
     let mut wanted = [vec![0.0f32; P * width], vec![0.0f32; P * width]];
+    let (mut wanted_up, mut wanted_down) = (vec![0.0f32; width * hidden], vec![0.0f32; width * hidden]);
     for &[numerator, divisor, label] in cells {
         let (numerator, divisor, label) = (numerator as usize, divisor as usize, label as usize);
         let raised: Vec<f32> =
@@ -203,11 +224,13 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
         let scale = (mean + RMS_EPS as f32).sqrt();
         let block: Vec<f32> = write.iter().map(|value| gain * value / scale).collect();
         let direct: Vec<f32> = read[numerator][0].iter().zip(&read[divisor][3]).map(|(x, y)| x + y).collect();
-        let state: Vec<f32> = direct.iter().zip(&block).map(|(x, y)| x + y).collect();
+        let kept: Vec<f32> = direct.iter().map(|value| past * value).collect();
+        let state: Vec<f32> = kept.iter().zip(&block).map(|(x, y)| x + y).collect();
         let logits = times(&state, &by_candidate, P);
         let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let mut residual: Vec<f32> = logits.iter().map(|value| (value - top).exp()).collect();
         let sum: f32 = residual.iter().sum();
+        loss += f64::from(top - logits[label]) + f64::from(sum).ln();
         residual.iter_mut().for_each(|value| *value /= -sum);
         // `1 − p` at the label, from the other classes, keeps its digits.
         residual[label] = -residual.iter().enumerate().filter(|&(class, _)| class != label).map(|(_, value)| value).sum::<f32>();
@@ -217,7 +240,14 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
         let mut units = times(&before_norm, &down_by_channel, hidden);
         units.iter_mut().zip(&slopes).for_each(|(value, slope)| *value *= slope);
         let through = times(&units, &up_by_unit, width);
-        for (wanted, (state, back)) in wanted.iter_mut().zip([(&direct, &back), (&block, &through)]) {
+        for (row, value) in wanted_up.chunks_mut(hidden).zip(&direct) {
+            row.iter_mut().zip(&units).for_each(|(sum, unit)| *sum += value * unit);
+        }
+        for (row, value) in wanted_down.chunks_mut(width).zip(&active) {
+            row.iter_mut().zip(&before_norm).for_each(|(sum, entry)| *sum += value * entry);
+        }
+        let straight: Vec<f32> = back.iter().map(|value| past * value).collect();
+        for (wanted, (state, back)) in wanted.iter_mut().zip([(&kept, &straight), (&block, &through)]) {
             for (row, value) in wanted.chunks_mut(width).zip(&residual) {
                 row.iter_mut().zip(state).for_each(|(sum, entry)| *sum += value * entry);
             }
@@ -226,6 +256,16 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
             wanted[divisor * width..][..width].iter_mut().zip(turned(back)).for_each(|(sum, value)| *sum -= value);
         }
     }
+    Wanted { loss, rows: wanted, up: wanted_up, down: wanted_down }
+}
+
+/// Minus the derivative of the mean loss of `cells` by the logarithm of the amplitude of each frequency
+/// `0..=48` in the normalized rows, in all three roles: through `⟨r_a + J r_b, r_q⟩`, and through the block.
+/// The pull of the normalization, the same for all frequencies, is not in it.
+pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
+    let width = shape.width;
+    let rows = normalized(&params[..P * width], width);
+    let wanted = wanted(params, shape, cells, Switches::of_the_model(shape)).rows;
     let (_, log) = discrete_log();
     (0..=FREQUENCIES)
         .map(|frequency| {
@@ -238,6 +278,57 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
             })
         })
         .collect()
+}
+
+/// Minus the gradient of the mean loss of `cells` by every weight, and the loss.
+fn descent(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> (Vec<f32>, f64) {
+    let width = shape.width;
+    let Wanted { loss, rows: [past, through], up, down } = wanted(params, shape, cells, switches);
+    let count = cells.len() as f32;
+    let mut all = Vec::with_capacity(params.len());
+    for (row, (past, through)) in params[..P * width].chunks(width).zip(past.chunks(width).zip(through.chunks(width))) {
+        let square = row.iter().map(|value| value * value).sum::<f32>() / width as f32 + RMS_EPS as f32;
+        let both: Vec<f32> = past.iter().zip(through).map(|(x, y)| (x + y) / count).collect();
+        let along = both.iter().zip(row).map(|(x, y)| x * y).sum::<f32>() / width as f32 / square;
+        all.extend(both.iter().zip(row).map(|(x, y)| (x - y * along) / square.sqrt()));
+    }
+    all.extend(up.iter().chain(&down).map(|value| value / count));
+    (all, loss / f64::from(count))
+}
+
+/// Trains `seed` on the processor as `train` does on the graphics card, with `switches`, and reads it every
+/// third epoch to 90 and every tenth.
+pub fn train_with(seed: u32, shape: Shape, adamw: AdamW, epochs: usize, switches: Switches) -> Race {
+    let split = Split::new(seed);
+    let mut sampler = data::Sampler::new(seed, split.train.len());
+    let updates = split.train.len().div_ceil(data::BATCH);
+    let mut params = data::initial(seed, shape.width, 1, shape.hidden);
+    let (mut moments, mut variances) = (vec![0.0f32; params.len()], vec![0.0f32; params.len()]);
+    let mut race = Race { run: seed.to_string(), ..Race::default() };
+    for update in 0..=epochs * updates {
+        if update > 0 {
+            let batch: Vec<Row> = sampler.next().iter().map(|&place| split.train[place]).collect();
+            let (step, _) = descent(&params, shape, &batch, switches);
+            let speed = (adamw.rate / (1.0 - adamw.beta1.powi(update as i32))) as f32;
+            let root = (1.0 - adamw.beta2.powi(update as i32)).sqrt() as f32;
+            let shrink = (1.0 - adamw.rate * adamw.decay) as f32;
+            let (first, second) = (adamw.beta1 as f32, adamw.beta2 as f32);
+            for (((param, moment), variance), value) in
+                params.iter_mut().zip(&mut moments).zip(&mut variances).zip(&step)
+            {
+                *moment += (1.0 - first) * (value - *moment);
+                *variance = second * *variance + (1.0 - second) * value * value;
+                *param = *param * shrink + speed * *moment / (variance.sqrt() / root + adamw.epsilon as f32);
+            }
+        }
+        let epoch = update / updates;
+        if update % updates == 0 && (epoch % 10 == 0 || epoch % 3 == 0 && epoch <= 90) {
+            let halves = [&split.train, &split.heldout].map(|cells| logits(&params, shape, cells, switches));
+            race.readings.push(read(update, &params, shape, &split, [&halves[0], &halves[1]]));
+        }
+    }
+    race.winners = winners(&params, shape);
+    race
 }
 
 /// Reads the weights after `update` updates, with the logits of the training and of the held-out half.
@@ -327,7 +418,8 @@ pub fn checkpoints(folder: &Path, seed: u32, shape: Shape) -> Result<Race> {
     let mut race = Race { run: seed.to_string(), ..Race::default() };
     for file in &files {
         let state = State::load(file)?;
-        let halves = [logits(&state.params, shape, &split.train), logits(&state.params, shape, &split.heldout)];
+        let switches = Switches::of_the_model(shape);
+        let halves = [&split.train, &split.heldout].map(|cells| logits(&state.params, shape, cells, switches));
         let mut reading = read(state.step as usize, &state.params, shape, &split, [&halves[0], &halves[1]]);
         let forces = forces(&state.params, shape, &split.train);
         reading.constant_forces = forces[0];
@@ -479,8 +571,12 @@ mod tests {
         (data::initial(11, 12, 1, 16), shape, Split::new(11))
     }
 
+    fn whole(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<f32> {
+        logits(params, shape, cells, Switches::of_the_model(shape))
+    }
+
     fn reading(params: &[f32], shape: Shape, split: &Split) -> Reading {
-        let halves = [logits(params, shape, &split.train), logits(params, shape, &split.heldout)];
+        let halves = [&split.train, &split.heldout].map(|cells| whole(params, shape, cells));
         read(0, params, shape, split, [&halves[0], &halves[1]])
     }
 
@@ -489,7 +585,7 @@ mod tests {
         let (params, shape, split) = small();
         let weights: Vec<f64> = params.iter().map(|&value| f64::from(value)).collect();
         let cells = &split.train[..20];
-        for (&[numerator, divisor, _], fast) in cells.iter().zip(logits(&params, shape, cells).chunks(P)) {
+        for (&[numerator, divisor, _], fast) in cells.iter().zip(whole(&params, shape, cells).chunks(P)) {
             let exact = model::logits(&weights, shape, numerator, divisor);
             assert!(exact.iter().zip(fast).all(|(x, &y)| (x - f64::from(y)).abs() < 2e-4));
         }
@@ -516,7 +612,7 @@ mod tests {
     fn the_pull_is_a_derivative() {
         let (params, shape, split) = small();
         let (_, log) = discrete_log();
-        let plain = logits(&params, shape, &split.train);
+        let plain = whole(&params, shape, &split.train);
         let frequency = 7;
         let shifted = |amplitude: f32| {
             let mut logits = plain.clone();
@@ -547,7 +643,7 @@ mod tests {
         let all = forces(&params, shape, cells);
         let width = shape.width;
         let rows = normalized(&params[..P * width], width);
-        let loss = |params: &[f32]| answers(&logits(params, shape, cells), cells, &log).0;
+        let loss = |params: &[f32]| answers(&whole(params, shape, cells), cells, &log).0;
         for frequency in [0, 3, 48] {
             let wave = coefficients(&rows, width, &log, frequency);
             let part = |number: usize, channel: usize| {
@@ -647,6 +743,33 @@ mod tests {
         let slope = (loss(1.0)? - loss(-1.0)?) / (2.0 * step);
         assert!((slope / square - 1.0).abs() < 0.03, "{slope} {square}");
         Ok(())
+    }
+
+    /// A step along `descent` changes the loss by its square, in the table, in `Up` and in `Down`, with both
+    /// settings of the switches.
+    #[test]
+    fn descent_is_the_gradient() {
+        let (params, shape, split) = small();
+        let (_, log) = discrete_log();
+        let cells = &split.train[..512];
+        for switches in [Switches::of_the_model(shape), Switches { past: 0.0, gain: 1.0 }] {
+            let (step, loss) = descent(&params, shape, cells, switches);
+            let measure = |params: &[f32]| answers(&logits(params, shape, cells, switches), cells, &log).0;
+            assert!((loss - measure(&params)).abs() < 1e-4 * loss);
+            for part in [0..shape.up(0), shape.up(0)..shape.down(0), shape.down(0)..params.len()] {
+                let square: f64 = step[part.clone()].iter().map(|&value| f64::from(value).powi(2)).sum();
+                let length = 0.02 / square.sqrt();
+                let moved = |sign: f64| {
+                    let mut params = params.clone();
+                    for place in part.clone() {
+                        params[place] += (sign * length * f64::from(step[place])) as f32;
+                    }
+                    measure(&params)
+                };
+                let slope = (moved(-1.0) - moved(1.0)) / (2.0 * length);
+                assert!((slope / square - 1.0).abs() < 0.03, "{part:?}: {slope} {square}");
+            }
+        }
     }
 
     #[test]

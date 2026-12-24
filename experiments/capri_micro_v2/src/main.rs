@@ -824,6 +824,8 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// of the first `FINE` epochs and after every epoch then; `timeline without` the same with `⟨x₀, r_q⟩` out of the logits, `GAIN` the gain
 /// of the block's write in place of `1/√2`.
 /// All three write `OUT-tones.csv` and `OUT-steps.csv`.
+/// `timeline switches WIDTH 1 HIDDEN OUT SEEDS EPOCHS LR:WD:EPS PAST GAIN` trains on the processor with
+/// `PAST` of `⟨x₀, r_q⟩` in the logits and that gain.
 /// `timeline report OUT` prints the tables of `waves/timeline.md`.
 fn timeline(args: &[String], variant: Variant) -> Result<()> {
     let [mode, rest @ ..] = args else {
@@ -881,6 +883,21 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 }
                 let times = (fine.parse()?, epochs.parse()?);
                 race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
+            }
+        }
+        ("switches", [seeds, epochs, trial, past, gain]) => {
+            let (adamw, epochs) = (adamw(trial)?, epochs.parse()?);
+            let switches = race_timeline::Switches { past: past.parse()?, gain: gain.parse()? };
+            let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+            for seeds in seeds.chunks(3) {
+                let races: Vec<_> = std::thread::scope(|scope| {
+                    let train = |seed| move || race_timeline::train_with(seed, shape, adamw, epochs, switches);
+                    let workers: Vec<_> = seeds.iter().map(|&seed| scope.spawn(train(seed))).collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker trains its seed")).collect()
+                });
+                for race in &races {
+                    race_timeline::write(race, &mut tones, &mut steps)?;
+                }
             }
         }
         _ => return Err("usage: timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS [GAIN]".into()),
