@@ -7,11 +7,12 @@ S16 (`task.md`). Code: `src/race_timeline.rs`.
 
 A wave of the number table pays a tax and earns interest. The logits hold the vote `⟨r_a, r_q⟩` for the wrong answer `q = a`; every wave of the table feeds it
 in proportion to its power, so training takes power from every wave alike (derived −251 per unit of share, measured −253). A wave earns only by the clock, in
-proportion to `D/S`, its drive over its share, which rises as its phases line up and its amplitude grows. For 45 epochs all waves shrink; then those above the
+proportion to `D/S`, its drive over its share, which rises as its phases line up and its amplitude grows. Until about epoch 45 all waves shrink; then those above the
 break-even point grow and the others are taxed away into a constant that votes for nobody. The constant takes `1 − g²` of the table, `g` the gain of the block:
 derived 0.75, 0.50, 0.25 and measured 0.74, 0.50, 0.26. Growth is exponential, then straight; it is not faster than exponential. Winners part from losers
-at epochs 45 to 100, before any held-out answer; they arrive one by one between epochs 70 and 300. Losers shrink because of the tax, not because the
-winners push them out: without the vote for `a` the winners grow as strongly, the losers stay, and the held-out half is answered 350 epochs later.
+at epochs 45 to 100, in 116 of 120 networks before a tenth of the held-out cells is right; they arrive one by one between epochs 70 and 300. Losers shrink because of the tax, not because the
+winners push them out: without the vote for `a` the winners grow as strongly, the losers stay, and half of the held-out cells
+are right about 380 epochs later (three networks).
 
 ## What is read
 
@@ -108,6 +109,7 @@ past the block is the tax, the rest is what the block earns.
     capri-micro-v2 timeline read 128 1 128 runs/race/timeline/forces FOLDER... --bound 6      # 120 shared networks, 15 checkpoints each
     capri-micro-v2 timeline watch 128 1 128 runs/race/timeline/fine 3001,...,3012 40 300 0.001:0.01:1e-8 --bound 6
     capri-micro-v2 timeline report runs/race/timeline/forces      # and .../fine: all tables below
+    capri-micro-v2 timeline switches 128 1 128 runs/race/timeline/processor-gain-0.5 1001,...,1006 300 0.001:0.01:1e-8 1 0.5 --bound 6      # PAST GAIN; without the vote: 0 0.70710678
 
 `fine` are 12 networks of their own, read after every update for 40 epochs and after every epoch to 300. The first
 tables came from 94 of the shared networks; the tables here are from 120 (seeds 1001 on and 1200 down, those that were
@@ -187,7 +189,7 @@ runs of `runs/bounded` 8 to 10 do at the end; there the constant holds 0.63 of t
 `−2 · 128 · S_k · (share of the cells whose answer is not a)`. The vote `⟨r_a, r_q⟩` is quadratic in the wave, hence the 2. That is
 `P_k/S_k = −256 · 0.98 = −251` for every `k`. Measured at epoch 0, mean over the frequencies and 120 networks: −253; at epoch 12 −236,
 at 20 −185, at 30 −18, at 45 −6. The tax is highest exactly when the waves pay nothing back. By epoch 30 half of the table has
-moved into the constant, which votes for nobody and pays no tax (its own fitness is under 0.2 of the loss at every epoch), and the block
+moved into the constant, which votes for nobody and pays no tax (its own fitness stays within 0.3 of the loss of zero at every epoch), and the block
 has cancelled the rest of the vote.
 
 **One line for all frequencies.** Over the 47 frequencies of a network (48 left out: its drive counts four times over) and an interval between two checkpoints,
@@ -221,6 +223,8 @@ At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-ou
 15. **More tax, earlier answers.** Written after the run at gain 1/2 (held-out right at epoch 300: 99.9%, against 91% at `1/√2`) and before the runs at `√3/2`
     and 1 were looked at: held-out at epoch 300 falls with the gain, to between 40% and 85% at `√3/2` and lower still, under 60%, at 1; the losers'
     amplitude left in the table rises with it, 0.21 at 1/2, 0.40 at `1/√2`, above 0.45 at `√3/2`, above 0.55 at 1.
+
+### Results of the switches (predictions 12 to 15)
 
 12. **Without the tax: held, with a surprise.** Nine networks (seeds 1001 to 1009, the same starts, halves and batches), trained on the processor by `timeline switches`,
     whose plain runs match the shared ones to six digits at epoch 30.
