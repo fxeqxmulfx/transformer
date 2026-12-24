@@ -577,7 +577,7 @@ mod tests {
     fn outcome(winners: &[usize]) -> Outcome {
         let mut wins = vec![0.0; FREQUENCIES];
         winners.iter().for_each(|&frequency| wins[frequency - 1] = 1.0);
-        Outcome { shares: wins.clone(), drives: wins.clone(), wins }
+        Outcome { shares: wins.clone(), drives: wins.clone(), sizes: wins.clone(), wins }
     }
 
     /// Two starts, two halves, two orders: the winners are set by the start on one half and by start and half on the other measure.
