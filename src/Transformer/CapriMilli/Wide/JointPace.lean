@@ -9,13 +9,9 @@ A step of gradient descent in which every weight has its own learning rate: `rat
 (`pacedStep`). With all paces `1` it is plain gradient descent (`pacedStep_one`). With small paces
 for some weights these weights train too, but more slowly.
 
-* The run depends continuously on the paces and on the start (`continuous_iterate_pacedStep`), so
-  what a run with some paces `0` has reached after a fixed number of steps, up to a strict
-  inequality, is also reached with all paces positive and small.
-* For a `C²` loss with a compact set below a level there is one bound of the rate for all paces
-  between `0` and `1`: below it no step from this set raises the loss (`exists_rate_pacedStep_le`).
-* If the weight decay bounds only some of the weights, the same holds for as long as the others stay
-  below a bound (`exists_rate_paced_le_or_escapes`).
+For a `C²` loss with a compact set below a level there is one bound of the rate for all paces
+between `0` and `1`: below it no step from this set raises the loss (`exists_rate_pacedStep_le`).
+Runs of many steps are in `JointPaceSchedule.lean`.
 
 Learning rates of their own for groups of weights are common in training. The program of
 `experiments/capri_milli_v3` has one rate for all weights.
@@ -29,7 +25,6 @@ open Transformer.Landscape.SaddleAvoidance
 namespace Transformer.CapriMilli.Wide
 
 variable {index : Type*} [Fintype index] {loss : EuclideanSpace ℝ index → ℝ}
-  {decayed : index → Bool}
 
 /-- A step of gradient descent in which each weight moves at `rate` times its `pace`. -/
 noncomputable def pacedStep (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) (pace : index → ℝ)
@@ -43,20 +38,6 @@ theorem pacedStep_one (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) :
   funext point
   ext coordinate
   simp [pacedStep, gradientStep]
-
-/-- **The run is continuous in the paces and the start together**, after any number of steps. -/
-theorem continuous_iterate_pacedStep (smooth : ContDiff ℝ 2 loss) (rate : ℝ) (step : ℕ) :
-    Continuous fun pair : (index → ℝ) × EuclideanSpace ℝ index =>
-      (pacedStep loss rate pair.1)^[step] pair.2 := by
-  have slope : Continuous (gradient loss) := (contDiff_gradient smooth).continuous
-  induction step with
-  | zero => exact continuous_snd
-  | succ step previous =>
-    simp only [Function.iterate_succ_apply']
-    refine (PiLp.continuous_toLp 2 _).comp (continuous_pi fun coordinate => ?_)
-    refine ((PiLp.continuous_apply 2 (fun _ : index => ℝ) coordinate).comp previous).sub ?_
-    exact (continuous_const.mul ((continuous_apply coordinate).comp continuous_fst)).mul
-      ((PiLp.continuous_apply 2 (fun _ : index => ℝ) coordinate).comp (slope.comp previous))
 
 /-- **No step below the bound of the rate raises the loss**, for all paces between `0` and `1` at
 once, from a compact set below a level. -/
@@ -126,55 +107,7 @@ theorem exists_rate_pacedStep_le (smooth : ContDiff ℝ 2 loss) {level : ℝ}
   have spare := mul_nonneg (mul_nonneg rate_nonneg (sub_nonneg.2 small_slope)) sum_nonneg
   linarith
 
-/-- **The loss does not rise until an undecayed weight escapes.** The loss is not negative and
-bounds a multiple of the square of every decayed weight. For every level and every `bound` there is
-a bound of the rate for all paces between `0` and `1`: along the run from a start with a loss at
-most `level`, at every step the loss is at most that of the start, or some undecayed weight has
-passed `bound` in size by then. -/
-theorem exists_rate_paced_le_or_escapes (smooth : ContDiff ℝ 2 loss)
-    (nonneg : ∀ point, 0 ≤ loss point) {pull : ℝ} (pull_pos : 0 < pull)
-    (pulls : ∀ point coordinate, decayed coordinate → pull * point coordinate ^ 2 ≤ loss point)
-    (level bound : ℝ) :
-    ∃ rateBound > 0, ∀ rate, 0 ≤ rate → rate < rateBound → ∀ pace : index → ℝ,
-      (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) → ∀ start, loss start ≤ level →
-      ∀ step, (∃ past ≤ step, ∃ coordinate, ¬ decayed coordinate ∧
-          bound < |(pacedStep loss rate pace)^[past] start coordinate|) ∨
-        loss ((pacedStep loss rate pace)^[step] start) ≤ loss start := by
-  obtain ⟨rateBound, rateBound_pos, lowers⟩ := exists_rate_pacedStep_le
-    (contDiff_guarded smooth decayed bound)
-    (isCompact_guarded_le smooth nonneg pull_pos pulls bound level)
-  refine ⟨rateBound, rateBound_pos, fun rate rate_nonneg rate_lt pace pace_mem start below step =>
-    or_iff_not_imp_left.2 fun free => ?_⟩
-  push Not at free
-  have same (past : ℕ) (before : past ≤ step) :=
-    guarded_eventuallyEq (loss := loss) (decayed := decayed) (bound := bound)
-      fun coordinate decays => free past before coordinate decays
-  have reached : ∀ past ≤ step, loss ((pacedStep loss rate pace)^[past] start) ≤ loss start := by
-    intro past before
-    induction past with
-    | zero => exact le_rfl
-    | succ past previous =>
-      have earlier := previous (Nat.le_of_succ_le before)
-      have here := same past (Nat.le_of_succ_le before)
-      have next := same (past + 1) before
-      set point := (pacedStep loss rate pace)^[past] start
-      have step_eq : pacedStep (guarded loss decayed bound) rate pace point =
-          pacedStep loss rate pace point := by
-        simp only [pacedStep, here.gradient_eq]
-      have lower := lowers rate rate_nonneg rate_lt pace pace_mem point
-        (here.self_of_nhds.trans_le (earlier.trans below))
-      rw [step_eq, here.self_of_nhds] at lower
-      rw [Function.iterate_succ_apply'] at next ⊢
-      exact (next.self_of_nhds.symm.trans_le lower).trans earlier
-  exact reached step le_rfl
-
-/-! The witnesses: two weights, of which the first is decayed, and the loss `x₀²`; for the compact
-set below a level the loss `‖x‖²`. -/
-
-private theorem contDiff_first : ContDiff ℝ 2 fun point : EuclideanSpace ℝ (Fin 2) => point 0 ^ 2 :=
-  (PiLp.proj (𝕜 := ℝ) 2 (fun _ : Fin 2 => ℝ) 0).contDiff.pow 2
-
-example := continuous_iterate_pacedStep contDiff_first (1 / 4) 3
+/-! The witness: two weights and the loss `‖x‖²`. -/
 
 example := exists_rate_pacedStep_le (loss := fun point : EuclideanSpace ℝ (Fin 2) => ‖point‖ ^ 2)
   (contDiff_norm_sq ℝ) (level := 1) (by
@@ -182,9 +115,5 @@ example := exists_rate_pacedStep_le (loss := fun point : EuclideanSpace ℝ (Fin
       (isClosed_le (by fun_prop) continuous_const) fun point below => ?_
     rw [mem_closedBall_zero_iff]
     exact (sq_le_one_iff₀ (norm_nonneg _)).1 below)
-
-example := exists_rate_paced_le_or_escapes (decayed := fun coordinate => coordinate = 0)
-  contDiff_first (fun point => sq_nonneg _) one_pos
-  (fun point coordinate decays => by simp_all) 1 1
 
 end Transformer.CapriMilli.Wide

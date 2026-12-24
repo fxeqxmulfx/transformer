@@ -2,6 +2,7 @@ module
 
 public import Transformer.CapriMilli.Wide.JointPaceFresh
 public import Transformer.CapriMilli.Wide.JointPacePrepared
+public import Transformer.CapriMilli.Wide.JointPaceSchedule
 
 /-!
 # A much wider Capri-Milli, all weights trained together: the limit run from almost every start
@@ -32,20 +33,20 @@ namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape}
 
-/-- The loss of all weights after `step` steps from the start, at the given paces. -/
+/-- The loss of all weights after `step` steps from the start, along a schedule of paces. -/
 noncomputable def pacedLoss (activationBound decay rate : ℝ)
-    (pace : Coordinate (divisionShape shape) → ℝ) (step : ℕ)
+    (pace : ℕ → Coordinate (divisionShape shape) → ℝ) (step : ℕ)
     (start : Weights (divisionShape shape)) : ℝ :=
   jointLoss (shape := shape) activationBound decay
-    ((pacedStep (jointLoss (shape := shape) activationBound decay) rate pace)^[step]
-      (WithLp.toLp 2 start))
+    (pacedRun (jointLoss (shape := shape) activationBound decay) rate pace (WithLp.toLp 2 start)
+      step)
 
-/-- The loss after a number of steps is continuous in the paces and the start. -/
+/-- The loss after a number of steps is continuous in the schedule and the start. -/
 theorem continuous_pacedLoss (activationBound decay rate : ℝ) (step : ℕ) :
-    Continuous fun pair : (Coordinate (divisionShape shape) → ℝ) × Weights (divisionShape shape) =>
-      pacedLoss activationBound decay rate pair.1 step pair.2 :=
+    Continuous fun pair : (ℕ → Coordinate (divisionShape shape) → ℝ) ×
+      Weights (divisionShape shape) => pacedLoss activationBound decay rate pair.1 step pair.2 :=
   (contDiff_jointLoss (shape := shape) activationBound decay (order := 0)).continuous.comp
-    ((continuous_iterate_pacedStep (contDiff_jointLoss (shape := shape) activationBound decay)
+    ((continuous_pacedRun (contDiff_jointLoss (shape := shape) activationBound decay)
       rate step).comp (continuous_fst.prodMk ((PiLp.continuous_toLp 2 _).comp continuous_snd)))
 
 /-- **From almost every prepared start the limit run ends with a small loss.** -/
@@ -57,7 +58,7 @@ theorem exists_rate_limit_run (one_block : shape.layers = 1) (one_pass : shape.p
       ∀ {variance : Coordinate (divisionShape shape) → NNReal},
       (∀ entry, 0 < variance (lastEntry _ entry)) → ∀ fixed : Coordinate (divisionShape shape) → ℝ,
       ∀ᵐ start ∂initialLaw decays variance fixed, Prepared activationBound gap size start →
-        ∀ᶠ step in atTop, pacedLoss activationBound decay rate (lastPace _) step start <
+        ∀ᶠ step in atTop, pacedLoss activationBound decay rate (fun _ => lastPace _) step start <
           96 * Real.exp (-((divisionShape shape).width / 32)) + tolerance := by
   obtain ⟨rateBound, rateBound_pos, ends⟩ := exists_rate_lastPace_lt one_pass room bound_pos
   refine ⟨rateBound, rateBound_pos, fun gap gap_pos size tolerance tolerance_pos => ?_⟩
@@ -65,12 +66,12 @@ theorem exists_rate_limit_run (one_block : shape.layers = 1) (one_pass : shape.p
   refine ⟨decayBound, decayBound_pos, fun decay decay_pos decay_lt rate rate_pos rate_lt variance
     variance_pos fixed => ?_⟩
   have low (step : ℕ) : MeasurableSet {start : Weights (divisionShape shape) |
-      pacedLoss activationBound decay rate (lastPace _) step start <
+      pacedLoss activationBound decay rate (fun _ => lastPace _) step start <
         96 * Real.exp (-((divisionShape shape).width / 32)) + tolerance} :=
     (isOpen_lt ((continuous_pacedLoss activationBound decay rate step).comp
       (continuous_const.prodMk continuous_id)) continuous_const).measurableSet
   have stays_low : MeasurableSet {start : Weights (divisionShape shape) | ∀ᶠ step in atTop,
-      pacedLoss activationBound decay rate (lastPace _) step start <
+      pacedLoss activationBound decay rate (fun _ => lastPace _) step start <
         96 * Real.exp (-((divisionShape shape).width / 32)) + tolerance} := by
     simp only [eventually_atTop, Set.ofPred_exists, Set.ofPred_forall]
     exact .iUnion fun first => .iInter fun step => .iInter fun _ => low step
@@ -87,7 +88,9 @@ theorem exists_rate_limit_run (one_block : shape.layers = 1) (one_pass : shape.p
           WithLp.toLp 2 (withLast weights down) :=
         embedLast_embedLast (WithLp.toLp 2 weights) first down
       rw [again] at small
-      exact small
+      exact small.mono fun step low => by
+        rw [pacedLoss, pacedRun_const]
+        exact low
     · exact .of_forall fun down bad => some_down ⟨down, bad.1⟩
   rw [ae_iff]
   refine measure_mono_null (fun start failed => ?_) null
@@ -98,7 +101,7 @@ theorem exists_rate_limit_run (one_block : shape.layers = 1) (one_pass : shape.p
 
 example : ∃ rate > 0, ∃ decay > 0, ∀ᵐ start ∂initialLaw decays 1 (0 : Weights oneBlockShape),
     Prepared (shape := oneBlockShape) 6 1 1 start → ∀ᶠ step in atTop,
-      pacedLoss (shape := oneBlockShape) 6 decay rate (lastPace _) step start <
+      pacedLoss (shape := oneBlockShape) 6 decay rate (fun _ => lastPace _) step start <
         96 * Real.exp (-((divisionShape oneBlockShape).width / 32)) + 1 := by
   obtain ⟨rateBound, rateBound_pos, ends⟩ := exists_rate_limit_run (shape := oneBlockShape) rfl rfl
     (by decide) (activationBound := 6) (by norm_num)
