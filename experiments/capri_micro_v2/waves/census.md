@@ -79,3 +79,13 @@ Predictions for seeds 1041 to 1200:
     cells) goes with the growth of the drive up to the next saved epoch at a fixed present drive: mean partial rank
     correlation at least +0.15; with the pressure of another network in its place, between −0.05 and +0.05. At epoch 45 there is none.
 13. The mean percentile of the least gap among random sets lies between 0.6 and 0.75.
+
+Two interventions, predicted before they were run. (Seen on the pilot by then: 48 never wins before epoch 45, wins 7.5% at 45, 30% at 100, 55% at 300;
+and the units hold 48 1.3 to 2.0 times as often as another frequency at epochs 45 to 100, as 9 says. On the pilot the pressure had no positive relation with growth at
+45 to 100, against 12, and +0.35 from 150 to 200.)
+
+14. *Continuing.* The 12 networks with the smallest and the 12 with the largest least gap at epoch 300, continued to 1200 (`resume`): the first make at least twice as
+    many clear changes of their set as the second, and the median epoch of the first full score is at least 1.5 times as late.
+15. *Another group.* If 48 wins because its character is real (one Gaussian, no phase) and not because of its place among the frequencies, then on the table of
+    `Z/2 × Z/48`, which has three real characters and 46 pairs of complex ones, each of the three wins in at least 35% of the networks at epoch 300,
+    and together at least 2.5 times as often as a complex one, instead of 48 alone.
