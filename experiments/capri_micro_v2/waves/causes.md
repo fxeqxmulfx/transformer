@@ -1,7 +1,7 @@
 # What decides which waves win: the start, the half that is trained on, or the batch order
 
-Track *causes* of S16. Everything above the line "Results" was written and committed before any run of the
-designs below was read. Networks: width 128, one block, 128 units, bounded-silu with c = 6, AdamW
+Track *causes* of S16. Every forecast above "Results" was committed before the runs it foretells were read;
+design 6 came after the crossed design had been read, the others before any. Networks: width 128, one block, 128 units, bounded-silu with c = 6, AdamW
 (0.9, 0.98), rate 0.001, decay 0.01, epsilon 1e-8, minibatches of 512, unless a recipe says otherwise.
 
 ## Measures
