@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod host;
+mod swap;
 
 use host::Host;
 
@@ -136,6 +137,7 @@ fn design(name: &str) -> Result<Vec<Job>> {
                 }
             }
         }
+        "swap" => jobs = swap::jobs(),
         "switch" => {
             for update in [450, 900, 1500] {
                 for start in STARTS {
@@ -683,6 +685,7 @@ pub fn command(args: &[String]) -> Result<()> {
         ["host", name, out, from, count] => host_design(name, Path::new(out), (from.parse()?, count.parse()?)),
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
+        ["swap", file] => swap::compare(Path::new(file)),
         _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
     }
 }
