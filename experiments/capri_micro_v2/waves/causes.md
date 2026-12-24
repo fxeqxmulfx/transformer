@@ -153,6 +153,39 @@ matrices says little too. The choice lies in how the three fit together, not in 
 What the network computes with, how fast it goes and whether it decays hardly matter. The cells it sees matter as much as leaving
 Adam altogether.
 
+
+## Second round: designs and forecasts (after a review)
+
+A reviewer recounted the tables above, trained 144 more networks and showed that the argument on leaks does not describe the real first push.
+The open question he left is *when* the half acts, if not at the first push. Written and committed before any number of this section was computed
+(I knew the reviewer's numbers and my own crossed table).
+
+7. `switch`, now with six times: the first 50, 150, 300, 450, 900 or 1500 updates on half 101, the rest on half 102, 8 starts, batches 201,
+   48 networks. Measured: the overlap with the plain run on 101 and with that on 102. The scale: two halves from the start on give
+   0.53, the same half in another order 0.81, and 0.81 is the most that the second half can give here because the order starts anew at the switch.
+   Where the two curves cross, half of the half's say has been spent. If the push that the half gives at the very start mattered, 50
+   updates would already cost the second half something.
+
+   | switched after | with 101's winners | with 102's winners |
+   |---|---|---|
+   | 50 | 0.54 | 0.80 |
+   | 150 | 0.57 | 0.74 |
+   | 300 | 0.65 | 0.65 |
+   | 450 | 0.70 | 0.60 |
+   | 900 | 0.80 | 0.55 |
+   | 1500 | 0.90 | 0.53 |
+
+8. `first-push`, no training: the real gradient at the first weights gives, for each half, the push of the units' `w` on the drive of every frequency.
+   For two halves and one start, does the difference of the two pushes foretell the difference of the winners? If the leaks of the first push
+   decide, the correlation over the frequencies is well above 0; I expect 0.05 +- 0.05 for the real gradient and the same for the product term alone. The
+   size of the difference itself, relative to the push of the whole table: 0.16 for the real gradient and 1.0 for the product, as the reviewer has it.
+9. From the crossed runs, no training: does the difference between two halves after 450, 900 and 1500 updates foretell the difference of the winners at the end? Correlation
+   of the difference of the drives with that of the winners: 0.4, 0.6, 0.75; and of a run's own winners at these times with its winners at the end 0.7, 0.8, 0.9.
+10. Recounts with errors over the starts (the unit is a start): the reviewer's numbers should come out again. `shares`: 16 starts (1009..1024), 35, 50 and 75% of the table, halves
+   301 and 302, orders 401 and 402, 144 networks, trained by the reviewer with this program. On the card, 8 of them should
+   repeat with overlap 0.95 or more.
+11. `whole-half` of design 3 (no batch noise), foretold 0.65 then. After the crossed result I would say 0.80, as for another batch order.
+
 ## What failed
 
 - "The start decides, 0.75 or more": 0.53 on a half. It is true on the whole table (0.84), where nothing else is left but the batch order.
