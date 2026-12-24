@@ -347,7 +347,8 @@ the token $x_t$ itself is close to $\lVert \Ehat[x_t]\rVert^2 \approx d = 128$, 
 first batch's digit loss is accordingly 132 nats.
 
 \paragraph{Parameters.} \Cref{tab:parameters} counts them. Of the 297{,}120 parameters of the smallest model, 2{,}176
-are the embedding and 16 are scalars that shape attention: the eight $\delta_j$ and, per block, eight gains.
+are the embedding and 32 are scalars that shape attention: the eight $\delta_j$ and eight gains in each of the three
+blocks.
 
 \begin{table}[t]
 \centering\small
@@ -788,6 +789,7 @@ compares against.
 \bibliography{references}
 
 \appendix
+\crefalias{section}{appendix}
 
 \section{The PyTorch program}\label{app:python}
 
