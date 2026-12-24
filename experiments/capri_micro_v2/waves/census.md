@@ -130,8 +130,9 @@ class but 48 departs from uniform. The second definition (by the rows) gives the
 The count: mean 6.14, deviation 1.07, range 4 to 11. Its variance is 0.22 (0.16 to 0.29) of that of independent frequencies.
 
 48 through training: it never wins before epoch 45 (pilot), and at 300 in 94 of 180. Units whose three waves peak at 48, over those of a frequency of gcd 1: 1.14 (0.21) at epoch 45,
-1.94 (0.25) at 70, 2.32 (0.22) at 100, 1.03 (0.07) at 300; the unit race gives 1.5. Where it wins it is the first wave in the logits: at epoch 100 its height in the mean logits is
-1.77 (median) against 0.22 for the other winners, at 300 it is 3.4 against 4.5. So these networks first learn whether `a/b` is a square.
+1.94 (0.25) at 70, 2.32 (0.22) at 100, 1.03 (0.07) at 300; the unit race gives 1.5. Where it wins it is early in the logits: at epoch 100 its height in the mean logits is
+1.77 (median) against 0.22 for the other winners, at 300 it is 3.4 against 4.5. At epoch 100 it is the highest wave of all in 49 of the 180 networks (chance 1 in 48, so 4): those
+learn first of all whether `a/b` is a square.
 
 Triples of winners with `k1 ± k2 ± k3 = 0`, against sets exchanged between networks (each count and each frequency's wins kept):
 
@@ -189,6 +190,16 @@ the other side). The newcomers are not chosen for the gap (percentile 0.519 amon
 
 One change after the first look: the drive-weighed gap counted 48 at a quarter of its clock amplitude; corrected, its percentile at 300 is 0.825 instead of 0.836 (fresh). I had also drawn the interim table of
 80 fresh networks before 14 to 17 were written; it held the pressures of 12 but not the time course of the triples or the cross pressure.
+
+## A flow of 48 numbers
+
+Written before it was run. Keep of a network at epoch 100 only the heights `D_k` of its 48 waves in the mean logits, and let each grow as three equal factors `D = κ x³` do under the pull of the
+loss, `x' = κ x² (1 − Σ_t p_t cos(2πkt/96))`, `p` the softmax of `Σ D_k cos(2πkt/96)`, `κ = 1` and `√2` at 48. Nothing is fitted: the flow stops when `Σ D` is the network's own at epoch 300, and the winners
+are its `n` largest `D / κ`, `n` the network's own count. The control is the same flow with every wave pulled by its own softmax alone.
+
+18. The sets of the flow hold `k1 + k2 + k3 = 0` 0.45 to 0.8 times as often as exchanged sets, those of the control 0.9 to 1.15 times, as the heights at epoch 100 do. The least gap: percentile 0.6 to 0.75 against
+    0.45 to 0.55.
+19. The flow names more of the winners at 300 than the largest heights at epoch 100 do (about 0.75), by at least 0.03, and more than the control.
 
 ## Limits
 
