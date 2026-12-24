@@ -1020,8 +1020,9 @@ impl Network {
         Ok((norms[0].sqrt(), norms[1] == 0.0))
     }
 
-    /// AdamW at `rate` on the gradient of the mean over `batch` examples.
-    pub fn adamw(&mut self, rate: f64, batch: usize) -> Result<(), Error> {
+    /// AdamW at `rate` on the gradient of the mean over `batch` examples, the decayed weights multiplied by
+    /// `1 − weight_decay rate` first.
+    pub fn adamw(&mut self, rate: f64, batch: usize, weight_decay: f64) -> Result<(), Error> {
         self.steps += 1;
         let steps = self.steps as f64;
         let bias1 = (1.0 - 0.9f64.powf(steps)) as f32;
@@ -1041,6 +1042,7 @@ impl Network {
                 bias1,
                 bias2,
                 1.0 / batch as f32,
+                weight_decay as f32,
             )
         }
     }

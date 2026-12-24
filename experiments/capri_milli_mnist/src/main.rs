@@ -25,6 +25,8 @@ struct Options {
     rate: f64,
     /// The share of the updates, in percent, over which the rate rises to its peak.
     warmup_percent: u64,
+    /// AdamW's decoupled weight decay: the decayed weights are multiplied by `1 − weight_decay rate` each update.
+    weight_decay: f64,
     seed: u32,
     /// Drawings of each digit.
     samples: usize,
@@ -52,6 +54,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
         limit: 0,
         rate: 0.003,
         warmup_percent: 2,
+        weight_decay: 0.1,
         seed: 17,
         samples: 10,
         resume: false,
@@ -82,6 +85,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
             "--limit" => options.limit = number()? as usize,
             "--seed" => options.seed = u32::try_from(number()?)?,
             "--warmup-percent" => options.warmup_percent = number()?,
+            "--weight-decay" => options.weight_decay = value.parse()?,
             "--samples" => options.samples = number()? as usize,
             other => return Err(format!("unknown option {other}").into()),
         }
@@ -95,7 +99,7 @@ fn parse(arguments: &[String]) -> Result<Options, Failure> {
 }
 
 /// The settings a checkpoint must agree with.
-fn settings(options: &Options) -> [u64; 9] {
+fn settings(options: &Options) -> [u64; SETTINGS] {
     let config = &options.config;
     [
         config.width as u64,
@@ -107,12 +111,15 @@ fn settings(options: &Options) -> [u64; 9] {
         u64::from(options.seed),
         (options.rate * 1e6).round() as u64,
         options.warmup_percent,
+        (options.weight_decay * 1e6).round() as u64,
     ]
 }
 
 /// A checkpoint: the settings, AdamW's steps, the updates done, the loss scale and its clean updates.
-const MAGIC: &[u8; 4] = b"CMM1";
-const HEADER_WORDS: usize = 13;
+const MAGIC: &[u8; 4] = b"CMM2";
+/// The checkpoints before the weight decay was a setting, of 0.1.
+const MAGIC_WITHOUT_DECAY: &[u8; 4] = b"CMM1";
+const SETTINGS: usize = 10;
 
 /// Writes the parameters, AdamW's moments and the counts of updates, through a file renamed into place.
 fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Result<(), Failure> {
@@ -142,15 +149,24 @@ fn save(network: &Network, path: &Path, options: &Options, updates: u64) -> Resu
 fn load(network: &mut Network, path: &Path, options: &Options, moments: bool) -> Result<u64, Failure> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?.read_to_end(&mut bytes)?;
-    let header = 4 + 8 * HEADER_WORDS;
-    if bytes.get(..4) != Some(MAGIC.as_slice()) || bytes.len() < header {
-        return Err(format!("{} is no checkpoint of this program", path.display()).into());
+    // Settings in the header, before the 4 counts.
+    let kept = match bytes.get(..4).unwrap_or_default() {
+        magic if magic == MAGIC => SETTINGS,
+        magic if magic == MAGIC_WITHOUT_DECAY => SETTINGS - 1,
+        _ => return Err(format!("{} is no checkpoint of this program", path.display()).into()),
+    };
+    let header = 4 + 8 * (kept + 4);
+    if bytes.len() < header {
+        return Err(format!("{} ends inside its header", path.display()).into());
     }
     let words: Vec<u64> = bytes[4..header].chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
-    let (stored, counts) = words.split_at(9);
+    let mut stored = words[..kept].to_vec();
+    // A checkpoint without the weight decay was written with 0.1 of it.
+    stored.resize(SETTINGS, 100_000);
+    let counts = &words[kept..];
     let expected = settings(options);
     // `eval` and `draw` read any checkpoint of the same shape.
-    let compared = if moments { 9 } else { 4 };
+    let compared = if moments { SETTINGS } else { 4 };
     if stored[..compared] != expected[..compared] {
         return Err(format!("{} was written with settings {stored:?}, not {expected:?}", path.display()).into());
     }
@@ -317,8 +333,9 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
     let last = options.steps.map_or(total, |steps| total.min(done + steps));
     let batch = options.batch;
     println!(
-        "updates={total} start={done} stop={last} batch={batch} peak_lr={} warmup_percent={} seed={} precision=fp16",
-        options.rate, options.warmup_percent, options.seed
+        "updates={total} start={done} stop={last} batch={batch} peak_lr={} warmup_percent={} weight_decay={} seed={} \
+         precision=fp16",
+        options.rate, options.warmup_percent, options.weight_decay, options.seed
     );
     let train = &splits.train;
     let count = train.len() as f64;
@@ -339,7 +356,7 @@ fn run(mode: &str, options: &Options) -> Result<(), Failure> {
         }
         retries += update.retries;
         let step_rate = rate(options.rate, total, options.warmup_percent, done + 1);
-        network.adamw(step_rate, batch)?;
+        network.adamw(step_rate, batch, options.weight_decay)?;
         done += 1;
         seen += batch;
         if done == 1 || done % options.log_every == 0 || done == last {

@@ -305,6 +305,8 @@ pub struct Network {
 
 /// Updates without a retry after which the loss scale doubles.
 const GROWTH: u64 = 20;
+/// AdamW's decoupled weight decay, as `centi-v5` has it.
+const WEIGHT_DECAY: f32 = 0.1;
 /// The smallest loss scale tried.
 const LOWEST_SCALE: f32 = 1.0 / (1u32 << 24) as f32;
 
@@ -1381,6 +1383,7 @@ impl Network {
                 bias1,
                 bias2,
                 1.0 / batch as f32,
+                WEIGHT_DECAY,
             )
         }
     }

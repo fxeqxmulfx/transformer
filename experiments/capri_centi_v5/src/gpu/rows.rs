@@ -1177,8 +1177,8 @@ pub mod kernels {
         }
     }
 
-    /// AdamW of `centi-v5` on the gradient times `scale`: `m = 0.9 m + 0.1 g`, `v = 0.98 v + 0.02 g²`, `p *= 1 − 0.1
-    /// rate` where `decays`, and `p −= rate / bias1 · m / (√v / bias2 + 1e-8)`.
+    /// AdamW of `centi-v5` on the gradient times `scale`: `m = 0.9 m + 0.1 g`, `v = 0.98 v + 0.02 g²`, `p *= 1 −
+    /// weight_decay rate` where `decays`, and `p −= rate / bias1 · m / (√v / bias2 + 1e-8)`; `centi-v5` decays by 0.1.
     #[allow(clippy::too_many_arguments)]
     pub unsafe extern "ptx-kernel" fn adamw(
         parameters: *mut f32,
@@ -1191,6 +1191,7 @@ pub mod kernels {
         bias1: f32,
         bias2: f32,
         scale: f32,
+        weight_decay: f32,
     ) {
         let (i, e): (u32, u32);
         let past: pred;
@@ -1225,7 +1226,7 @@ pub mod kernels {
         mad.wide.u32(at, i, 4, parameters);
         ld.global.f32(p, [at]);
         if decayed {
-            mul.rn.f32(t, rate, 0.1);
+            mul.rn.f32(t, rate, weight_decay);
             sub.rn.f32(t, 1.0, t);
             mul.rn.f32(p, p, t);
         }
