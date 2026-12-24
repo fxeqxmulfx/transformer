@@ -336,27 +336,40 @@ pub fn middle(mut values: Vec<f64>) -> [f64; 3] {
     [1, 5, 9].map(|tenth| values[(values.len() - 1) * tenth / 10])
 }
 
-/// What the arithmetic alone says of `m` equal waves on random frequencies: the least gap and the scale
-/// needed for each loss, medians over `draws` sets.
-pub fn arithmetic(count: usize, draws: u64, targets: &[f64]) -> (f64, Vec<f64>) {
-    let sets: Vec<Vec<usize>> = (0..draws)
-        .map(|draw| {
-            let mut all: Vec<usize> = (1..=FREQUENCIES).collect();
-            Random(draw ^ ((count as u64) << 32)).shuffle(&mut all);
-            all.truncate(count);
-            all
-        })
-        .collect();
+/// What the arithmetic alone says of `m` equal waves on random frequencies: the least gap, the median over `draws` sets, and for
+/// each loss the median and the least of the scale needed. For two waves the sets are all 1128 pairs, since more than a tenth of
+/// them never reach a small loss and the median of a few draws swings.
+pub fn arithmetic(count: usize, draws: u64, targets: &[f64]) -> (f64, Vec<[f64; 2]>) {
+    let pairs = (1..=FREQUENCIES).flat_map(|one| (one + 1..=FREQUENCIES).map(move |two| vec![one, two]));
+    let drawn = (0..draws).map(|draw| {
+        let mut all: Vec<usize> = (1..=FREQUENCIES).collect();
+        Random(draw ^ ((count as u64) << 32)).shuffle(&mut all);
+        all.truncate(count);
+        all
+    });
+    let sets: Vec<Vec<usize>> = if count == 2 { pairs.collect() } else { drawn.collect() };
     let gaps = middle(sets.iter().map(|set| least_gap(set)).collect())[1];
-    let scales =
-        targets.iter().map(|&target| middle(sets.iter().map(|set| needed_scale(set, target)).collect())[1]).collect();
-    (gaps, scales)
+    let scales = |&target: &f64| {
+        let scales: Vec<f64> = sets.iter().map(|set| needed_scale(set, target)).collect();
+        let least = scales.iter().copied().fold(f64::INFINITY, f64::min);
+        [middle(scales)[1], least]
+    };
+    (gaps, targets.iter().map(scales).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::data;
+
+    /// A pair costs ten times what six waves do, but its best choice a third of its median.
+    #[test]
+    fn two_waves_are_dear() {
+        let (_, two) = arithmetic(2, 1, &[0.1]);
+        assert!((two[0][0] - 106.7).abs() < 0.3 && (two[0][1] - 35.3).abs() < 0.1, "{two:?}");
+        let (_, six) = arithmetic(6, 101, &[0.1]);
+        assert!((six[0][0] - 9.5).abs() < 0.4, "{six:?}");
+    }
 
     #[test]
     fn equal_amplitudes_are_counted() {

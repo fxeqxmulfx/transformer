@@ -94,6 +94,10 @@ pub fn factors(first: &[f32], params: &[f32], shape: Shape) -> Vec<[f64; 6]> {
 }
 
 /// `Down` changed by the least change that multiplies the wave `k` of every `w_i(q) = ⟨Down_i, r_q⟩` by `gains[k − 1]`.
+///
+/// Even the least change is large: 97 rows nearly fill the 128 channels, so that a change of single waves of `w` leans on directions
+/// that the rows hardly have. At epoch 45 gains of `1.1^{±3}` triple the size of the write, and since the write is
+/// normalized every amplitude falls to a third at once, whatever its own gain.
 pub fn scale_down(params: &[f32], shape: Shape, gains: &[f64]) -> Vec<f32> {
     let width = shape.width;
     let weights = wide(params);

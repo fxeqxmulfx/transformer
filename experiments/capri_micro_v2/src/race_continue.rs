@@ -6,8 +6,9 @@
 //! - `raise=F` and `lower=F` multiply a random half of the 48 waves of the number table by `F` and the other half by
 //!   `1/F`, and the other way round: they give the same waves a head start and a handicap;
 //! - `raise-down=F` and `lower-down=F` do the same to the waves of `w` through `Down`, by `F³`, so that the first lead is
-//!   that of a table changed by `F`;
-//! - `level` gives all waves of the table one power and, through `Down`, all waves one amplitude in the answers (`race_lead`);
+//!   that of a table changed by `F`. Not a clean change, see `race_lead::scale_down`;
+//! - `level` gives all waves of the table one power and, through `Down`, all waves one amplitude in the answers (`race_lead`).
+//!   Not clean either;
 //! - `spread=F` multiplies the spread of the logarithms of the 48 amplitudes of the clock by about `F`, through the number
 //!   table alone: `0` makes the waves nearly level, `2` doubles every head start;
 //! - `sharpness=T` trains on the cross-entropy of `T` times the logits from here on;
@@ -454,9 +455,10 @@ pub fn exponent_across(first: &[f64], last: &[f64]) -> f64 {
 /// The lead between one reading and the next. Under `d ln y_k/dt = c_k y_k^θ`, `c_k` any speed of the wave's own, a small
 /// lead of the wave `k` grows as `exp(θ G_k)`, `G_k` the growth of `ln y_k` in the plain twin; the table gives the `θ`
 /// at which the leads of the first reading, each grown so, add up to those of the second. Beside it the part of the lead
-/// that the three tables in `S_k` hold, the rest, which the units hold, and the exponent across the waves of the plain twin.
+/// that the three tables in `S_k` hold, the rest, which the units hold, and the exponent across the waves of the plain twin. The last
+/// column takes for `G_k` the mean growth in the two tilted arms: where a tilt has changed all amplitudes at once, only that one is a growth of theirs.
 pub fn settled_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["arm from, first to second reading | exponent of the lead, wave by wave | exponent across the plain waves | lead held by the tables at the second | by the units".into()];
+    let mut lines = vec!["arm from, first to second reading | exponent of the lead, wave by wave | exponent across the plain waves | lead held by the tables at the second | by the units | exponent of the lead by the tilted arms' own growth".into()];
     let mut pairs = Vec::new();
     for (raise, lower) in tilted(all) {
         let ends: Vec<(usize, usize)> = all.keys().filter(|key| key.1 == raise).map(|key| (key.0, key.2)).collect();
@@ -472,7 +474,7 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
     }
     for (raise, lower, pair) in pairs {
         let (from, first, second) = (pair[0].0, pair[0].1, pair[1].1);
-        let [mut own, mut across, mut tables, mut units] = [const { Vec::new() }; 4];
+        let [mut own, mut across, mut tables, mut units, mut by_own] = [const { Vec::new() }; 5];
         let get = |name: &str, epoch: usize, seed: u32| all.get(&(from, name.into(), epoch))?.get(&seed);
         for &seed in all[&(from, raise.clone(), second)].keys() {
             let six = [&raise, &lower, "plain"].map(|name| [first, second].map(|epoch| get(name, epoch, seed)));
@@ -485,14 +487,19 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
                 (0..FREQUENCIES).filter(|&place| fields.iter().all(|field| field.amplitude[place] > 0.0)).collect();
             let marks = halves(seed);
             let ahead = |up: &[f64], down: &[f64], place: usize| marks[place] * (up[place] / down[place]).ln();
-            own.push(root(-3.0, 5.0, |exponent| {
-                let grown = |&place: &usize| {
-                    let growth = (later_plain.amplitude[place] / plain.amplitude[place]).ln();
-                    ahead(&up.amplitude, &down.amplitude, place) * (exponent * growth).exp()
-                        - ahead(&later_up.amplitude, &later_down.amplitude, place)
-                };
-                chosen.iter().map(grown).sum()
-            }));
+            let growth =
+                |now: &Field, later: &Field, place: usize| (later.amplitude[place] / now.amplitude[place]).ln();
+            let exponent_by = |growth: &dyn Fn(usize) -> f64| {
+                root(-3.0, 5.0, |exponent| {
+                    let grown = |&place: &usize| {
+                        ahead(&up.amplitude, &down.amplitude, place) * (exponent * growth(place)).exp()
+                            - ahead(&later_up.amplitude, &later_down.amplitude, place)
+                    };
+                    chosen.iter().map(grown).sum()
+                })
+            };
+            own.push(exponent_by(&|place| growth(plain, later_plain, place)));
+            by_own.push(exponent_by(&|place| (growth(up, later_up, place) + growth(down, later_down, place)) / 2.0));
             across.push(exponent_across(&plain.amplitude, &later_plain.amplitude));
             let mean = |x: &[f64], y: &[f64]| {
                 chosen.iter().map(|&place| ahead(x, y, place)).sum::<f64>() / chosen.len() as f64
@@ -502,11 +509,12 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
             units.push(mean(&later_up.amplitude, &later_down.amplitude) - of_tables);
         }
         lines.push(format!(
-            "{raise} {from}, {first} to {second} | {} | {} | {} | {}",
+            "{raise} {from}, {first} to {second} | {} | {} | {} | {} | {}",
             spread(own),
             spread(across),
             spread(tables),
-            spread(units)
+            spread(units),
+            spread(by_own)
         ));
     }
     lines
@@ -514,12 +522,13 @@ pub fn settled_table(all: &Fields) -> Vec<String> {
 
 /// Where the lead stands: for each pair of tilted arms and epoch the lead of the amplitude, those of the table's wave, of `Up` and of `Down`
 /// (the table's part of `u`, `v` and `w` taken off), the exponent that the flow would give it there (`race_lead::flow_exponent`), the shares of the table and of `Down`
-/// in the speed of the plain twin's waves, and how much of each of the plain twin's waves still lies along the wave at the parting.
+/// in the speed of the plain twin's waves, how much of each of the plain twin's waves still lies along the wave at the parting, and the sum of the
+/// amplitudes in the tilted arms over the plain twin's: a clean tilt leaves it at 1.
 pub fn place_table(all: &Fields) -> Vec<String> {
-    let mut lines = vec!["arm from epoch | lead of the amplitude | of the table | of Up | of Down | exponent of the flow | table's share of the speed | Down's | of the plain wave along the first one: table | u and v | w".into()];
+    let mut lines = vec!["arm from epoch | lead of the amplitude | of the table | of Up | of Down | exponent of the flow | table's share of the speed | Down's | of the plain wave along the first one: table | u and v | w | sum of amplitudes over the plain twin's".into()];
     for (raise, lower) in tilted(all) {
         for ((from, _, epoch), seeds) in all.iter().filter(|(key, _)| key.1 == raise) {
-            let mut columns = [const { Vec::new() }; 10];
+            let mut columns = [const { Vec::new() }; 11];
             for (seed, up) in seeds {
                 let get = |name: &str| all.get(&(*from, name.into(), *epoch))?.get(seed);
                 let (Some(down), Some(plain)) = (get(&lower), get("plain")) else { continue };
@@ -551,7 +560,10 @@ pub fn place_table(all: &Fields) -> Vec<String> {
                     shares[2],
                 ];
                 let along = [3, 4, 5].map(|which| mean(&|place| plain.more[place][which]));
-                columns.iter_mut().zip(row.into_iter().chain(along)).for_each(|(column, value)| column.push(value));
+                let sum = |field: &Field| field.amplitude.iter().filter(|&&value| value > 0.0).sum::<f64>();
+                let size = (sum(up) + sum(down)) / 2.0 / sum(plain);
+                let row = row.into_iter().chain(along).chain([size]);
+                columns.iter_mut().zip(row).for_each(|(column, value)| column.push(value));
             }
             if !columns[0].is_empty() {
                 let texts: Vec<String> = columns.iter().map(|column| mean_error(column)).collect();

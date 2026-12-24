@@ -838,11 +838,12 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
         [name] if name == "count-theory" => {
             let targets = [1.0, 0.1, 0.01, 0.001];
             println!(
-                "m waves of random frequencies, equal amplitudes: least gap, and the scale needed for a loss of {targets:?}"
+                "m waves of random frequencies, equal amplitudes: least gap, and the scale needed for a loss of {targets:?}, median and (least) over the sets"
             );
             for waves in (1..=16).chain([20, 24, 32, 48]) {
-                let (gap, scales) = race_count::arithmetic(waves, 201, &targets);
-                let scales: Vec<String> = scales.iter().map(|scale| format!("{scale:.1}")).collect();
+                let (gap, scales) = race_count::arithmetic(waves, 1001, &targets);
+                let scales: Vec<String> =
+                    scales.iter().map(|[median, least]| format!("{median:.1} ({least:.1})")).collect();
                 println!("{waves:3} {gap:.4} {}", scales.join(" "));
             }
             println!(
