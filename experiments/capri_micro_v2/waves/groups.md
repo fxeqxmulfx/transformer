@@ -96,3 +96,83 @@ Written after the last lines of the training logs were seen (held-out counts at 
 
 - L1. Longer runs on new seeds: matrices reaches ≥ 95% by 1500 epochs, isotope ≥ 60% by 1500, and triples passes 50% by 2000 epochs,
   because the wave of degree 6 still beats memory on half of the table (4.95 against 3.83 for one unit), if by less.
+
+## Results of round two (3 networks a table, 4 for triples and isotope; 500 epochs; medians, ranges in brackets)
+
+Commands: `groups tables DIR`; `train 128 1 128 runs/race/groups/NAME SEEDS 500 0.001:0.01:1e-8 --bound 6 --save-at 0,50,100,200,300,500 --table DIR/NAME.txt`;
+`groups read READ.csv BLOCKS.csv FILE... --bound 6`; `groups summary 500 READ.csv BLOCKS.csv`. *Share*: of a unit's power in its best block, by strength.
+*Other*: the same blocks under 20 random namings. *Characters*: the multiplicative characters of 97. At epoch 0 every table reads as its control.
+
+| table | held-out right | rows fill, own | other | characters | unit share, own | other | one block in 3 roles (chance) | alignment |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| elementary | 1.000 [1.000, 1.000] | 23.4 [23.2, 24.6] | 90.9 | 92.1 | 0.85 | 0.09 | 0.93 (0.01) | 0.98 |
+| two-cyclic | 0.996 [0.991, 0.999] | 23.4 [22.6, 23.5] | 91.8 | 91.8 | 0.83 | 0.09 | 0.92 (0.02) | 0.98 |
+| renamed | 0.987 [0.982, 0.999] | 24.8 [23.9, 24.8] | 92.2 | 92.3 | 0.82 | 0.09 | 0.92 (0.02) | 0.97 |
+| dihedral | 0.957 [0.949, 0.961] | 35.2 [33.5, 37.6] | 93.8 | 92.5 | 0.77 | 0.12 | 0.91 (0.03) | 0.95 |
+| matrices | 0.566 [0.301, 0.611] | 44.4 [37.0, 59.8] | 94.5 | 92.9 | 0.73 | 0.21 | 0.90 (0.09) | 0.86 |
+| scrambled-10 | 0.514 [0.433, 0.572] | 38.1 [35.8, 42.0] | 93.0 | own | 0.57 | 0.09 | 0.79 (0.02) | 0.95 |
+| isotope | 0.203 [0.120, 0.233] | 81.7 [79.5, 82.1] a naming | 93.6 | 93.7 | 0.48 | 0.09 | 0.70 (0.01) | 0.95 |
+| scrambled-20 | 0.169 [0.153, 0.191] | 47.7 [47.3, 51.3] | 93.5 | own | 0.44 | 0.09 | 0.63 (0.01) | 0.94 |
+| triples | 0.114 [0.088, 0.120] | 61.3 [55.6, 61.8] | 94.8 | 93.6 | 0.65 | 0.38 | 0.89 (0.12) | 0.72 |
+| scrambled-40 | 0.013 [0.012, 0.018] | 86.3 [84.4, 86.9] | 94.0 | own | 0.16 | 0.09 | 0.30 (0.00) | 0.87 |
+| scrambled-60 | 0.013 [0.011, 0.013] | 93.1 [93.0, 93.8] | 93.9 | own | 0.10 | 0.09 | 0.06 (0.00) | 0.69 |
+| latin | 0.002 [0.002, 0.003] | no group | 93.9 | 94.1 | no group | 0.09 | | |
+
+Every network answers its training half (≥ 4638 of 4656). The random square is learned by heart: its units have gain 1.85 on the trained cells and
+0.01 on the hidden ones, against 5.50 and 5.31 on renamed.
+
+**Which degrees win.** Share of the strength by degree, against the share of *free units* that end there (`groups gains … 100`, 300 starts a table, no network and
+no parameter to fit), and against the share of the dimensions:
+
+| table | degree | dimensions | free units, half | networks |
+| --- | --- | --- | --- | --- |
+| elementary | 1 | 0.33 | 0.66 | 0.54 [0.47, 0.59] |
+| two-cyclic | 1 | 0.03 | 0.10 | 0.17 [0.14, 0.19] |
+| dihedral | 1 | 0.03 | 0.09 | 0.13 [0.08, 0.16] |
+| renamed | 1 | 0.01 | 0.02 | 0.02 [0.00, 0.07] |
+| matrices | 1 / 2 / 3 / 4 | 0.03 / 0.08 / 0.38 / 0.51 | 0.09 / 0.16 / 0.43 / 0.32 | 0.08 / 0.22 / 0.37 / 0.33 |
+| triples | 1 / 2 / 3 / 6 | 0.01 / 0.04 / 0.19 / 0.76 | 0.04 / 0.10 / 0.28 / 0.58 | 0.07 / 0.13 / 0.23 / 0.57 |
+
+Mean absolute error over the 16 entries: 0.045 for the free units, 0.105 for the dimensions. The comparison by this table was
+thought of after the results of N5; the free shares themselves were in the notes before the networks.
+
+**Matrix waves.** Effective rank of the units' matrices, epoch 0 → 500: dihedral 1.24 → 1.03, matrices 1.95 → 1.16, triples 2.93 → 1.57. It falls
+in every one of the 10 networks. Rank one is what the bound asks for.
+
+**Coset first.** Hidden cells with the right coset of the kernel of the smaller blocks, then with the right answer: triples at 500
+epochs 0.53 and 0.11 (4 networks: 0.50/0.09, 0.53/0.11, 0.63/0.12, 0.27/0.09; chance 0.042 and 0.010); elementary at 100 epochs 0.45/0.08, 0.38/0.05, 0.24/0.05
+(chance 0.031, 0.010); dihedral at 100 epochs 0.55/0.02, 0.25/0.01, 0.65/0.02 (chance 0.25, 0.010); matrices at 500 epochs 0.78/0.61, 0.69/0.57, 0.50/0.30.
+
+### Predictions against results
+
+| | held | what came out |
+| --- | --- | --- |
+| N1 | partly | the four fast tables and the four that fail as said; matrices 57%, triples 11%, isotope 20%, scrambled-10 51%, scrambled-20 17% are all lower than predicted at 500 epochs |
+| N2 | partly | controls 91–95 and latin as said (participation 45); own waves fill 23–25 on the commutative groups, but 35, 44 and 61 on the others |
+| N3 | partly | shares 0.82–0.85 (said ≥ 0.85) and 0.65–0.77 (≥ 0.75); one block in all roles 0.89–0.93 (≥ 0.90); the control is 0.09, but 0.38 on triples, whose blocks are large |
+| N4 | partly | alignment 0.97–0.98 on commutative groups, 0.95, 0.86, 0.72 on the others; rank 1.57 on triples, not 1.15 |
+| N5 | half | signs take 0.54 on elementary as said; degree 6 takes 0.57 on triples, not ≤ 0.30: the free units had said 0.60 |
+| N6 | nearly | a block of degree 3 on triples is main in 75% of the networks (said ≥ 80%), a frequency on renamed in 13% (said 17%); shared main blocks 0.03 against 0.06 [0.00, 0.17] by chance |
+| N7 | yes | rank correlation 0.90 over 12 tables; isotope is the largest exception, as said |
+| N8 | on triples only | 0.18, 0.22, 0.14 at the first epoch with half of the cosets; matrices 0.78, 0.83; on elementary the saved epochs are too far apart (0.99, 0.49, 0.99) |
+
+## What this says about the question
+
+*Why waves.* Not because of the numbers, nor of 97, nor of addition of logarithms: a wave is the one unit that a table with symmetry pays
+best, by the bound `√(96/D)`, and on each of the seven groups the network finds that group's functions, not the characters of 97. A table
+without symmetry offers a unit 2.7 at best, below the 3.9 that it gets by learning a random half by heart, and there the network learns by heart.
+Between the two the scrambled tables cross where `(1 − s) · 6.93 ≈ 3.8`: at `s = 0.4` waves are still there (gain on hidden cells 0.20 [0.18, 0.24], too weak to answer), at 0.6
+they are gone (0.01).
+
+*Why different ones.* The table fixes the gain of a block, and blocks of equal degree are tied exactly. `ℤ/96` has 47 tied waves and a network needs about 7, so the start must choose.
+Where the group has few blocks, or some with a larger gain, the choice narrows: the 3 signs of two-cyclic take 5 times their share of the
+dimensions, and on triples every network uses the sign and the block of dimension 36.
+
+## Limits
+
+- 500 epochs. On matrices, triples and isotope the networks are still learning; nothing here says where they end.
+- 3 or 4 networks a table; with that few, the overlap of the main blocks cannot tell *tied* from *any* by itself. The strength by degree can.
+- The gain is second order and for one unit alone. It says nothing about how many waves are kept, and the free units ignore AdamW, the shared rows and the
+  competition through the loss.
+- Blocks of 18 and 36 dimensions hold 38% of any function by chance; on triples read the rank and the alignment, not the share.
+- `scrambled-40` and `isotope` are small effects against tight controls, not learned tables.

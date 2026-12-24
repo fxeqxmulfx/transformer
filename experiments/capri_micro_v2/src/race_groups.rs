@@ -85,7 +85,10 @@ impl Group {
 
     /// The symmetries of the regular polygon of 48 corners.
     fn dihedral() -> Self {
-        Self::generated(&[(0..48).map(|point| (point + 1) % 48).collect(), (0..48).map(|point| (48 - point) % 48).collect()])
+        Self::generated(&[
+            (0..48).map(|point| (point + 1) % 48).collect(),
+            (0..48).map(|point| (48 - point) % 48).collect(),
+        ])
     }
 
     /// `(ℤ/4 × ℤ/4) ⋊ S₃`: the triples of `ℤ/4` with sum 0, and the orders of the three places.
@@ -110,7 +113,12 @@ impl Group {
             let sign = if swap { [10, 9] } else { [9, 10] };
             (0..9).map(vector).chain(sign).collect()
         };
-        Self::generated(&[act([1, 1, 0, 1], false), act([1, 0, 1, 1], false), act([2, 0, 0, 1], false), act([1, 0, 0, 1], true)])
+        Self::generated(&[
+            act([1, 1, 0, 1], false),
+            act([1, 0, 1, 1], false),
+            act([2, 0, 0, 1], false),
+            act([1, 0, 0, 1], true),
+        ])
     }
 
     fn quotient(&self, numerator: usize, divisor: usize) -> usize {
@@ -137,9 +145,13 @@ pub struct Basis {
 /// The eigenvalues and eigenvectors of a symmetric matrix, by Jacobi's rotations.
 fn eigenvectors(mut matrix: Vec<Vec<f64>>) -> Vec<(f64, Vec<f64>)> {
     let size = matrix.len();
-    let mut vectors: Vec<Vec<f64>> = (0..size).map(|row| (0..size).map(|column| f64::from(u8::from(row == column))).collect()).collect();
+    let mut vectors: Vec<Vec<f64>> =
+        (0..size).map(|row| (0..size).map(|column| f64::from(u8::from(row == column))).collect()).collect();
     for _ in 0..60 {
-        let rest: f64 = (0..size).flat_map(|row| (0..row).map(move |column| (row, column))).map(|(row, column)| matrix[row][column].powi(2)).sum();
+        let rest: f64 = (0..size)
+            .flat_map(|row| (0..row).map(move |column| (row, column)))
+            .map(|(row, column)| matrix[row][column].powi(2))
+            .sum();
         if rest < 1e-24 {
             break;
         }
@@ -164,7 +176,8 @@ fn eigenvectors(mut matrix: Vec<Vec<f64>>) -> Vec<(f64, Vec<f64>)> {
             }
         }
     }
-    let mut pairs: Vec<(f64, Vec<f64>)> = vectors.into_iter().enumerate().map(|(place, vector)| (matrix[place][place], vector)).collect();
+    let mut pairs: Vec<(f64, Vec<f64>)> =
+        vectors.into_iter().enumerate().map(|(place, vector)| (matrix[place][place], vector)).collect();
     pairs.sort_by(|x, y| x.0.total_cmp(&y.0));
     pairs
 }
@@ -184,7 +197,8 @@ impl Basis {
                 }
             }
         }
-        let matrix = (0..ORDER).map(|x| (0..ORDER).map(|y| value[group.product[group.inverse[x]][y]]).collect()).collect();
+        let matrix =
+            (0..ORDER).map(|x| (0..ORDER).map(|y| value[group.product[group.inverse[x]][y]]).collect()).collect();
         let mut parts: Vec<(f64, Vec<Vec<f64>>)> = Vec::new();
         for (eigenvalue, vector) in eigenvectors(matrix) {
             match parts.last_mut() {
@@ -192,7 +206,8 @@ impl Basis {
                 _ => parts.push((eigenvalue, vec![vector])),
             }
         }
-        let is_constant = |part: &(f64, Vec<Vec<f64>>)| (part.1[0].iter().sum::<f64>().abs() - (ORDER as f64).sqrt()).abs() < 1e-6;
+        let is_constant =
+            |part: &(f64, Vec<Vec<f64>>)| (part.1[0].iter().sum::<f64>().abs() - (ORDER as f64).sqrt()).abs() < 1e-6;
         let constant = parts.iter().position(is_constant).expect("the constants are a block");
         let first = parts.remove(constant);
         parts.insert(0, first);
@@ -213,7 +228,10 @@ impl Basis {
             Block { dimension, degree: degree.round() as usize }
         };
         let blocks = parts.iter().map(block).collect();
-        let vectors = parts.into_iter().enumerate().flat_map(|(place, (_, vectors))| vectors.into_iter().map(move |vector| (place, vector)));
+        let vectors = parts
+            .into_iter()
+            .enumerate()
+            .flat_map(|(place, (_, vectors))| vectors.into_iter().map(move |vector| (place, vector)));
         Self { vectors: vectors.collect(), blocks }
     }
 
@@ -233,7 +251,8 @@ impl Basis {
     fn powers(&self, signal: &[f64], naming: &[usize]) -> Vec<f64> {
         let mut powers = vec![0.0; self.blocks.len()];
         for (block, vector) in &self.vectors {
-            powers[*block] += signal.iter().zip(naming).map(|(value, &element)| value * vector[element]).sum::<f64>().powi(2);
+            powers[*block] +=
+                signal.iter().zip(naming).map(|(value, &element)| value * vector[element]).sum::<f64>().powi(2);
         }
         powers
     }
@@ -252,7 +271,13 @@ impl Basis {
     /// constant, 95 for power spread evenly and the summed dimension of the blocks that share it evenly.
     fn filled(&self, powers: &[f64]) -> f64 {
         let total: f64 = powers[1..].iter().sum();
-        total * total / powers.iter().zip(&self.blocks).skip(1).map(|(power, block)| power * power / block.dimension as f64).sum::<f64>()
+        total * total
+            / powers
+                .iter()
+                .zip(&self.blocks)
+                .skip(1)
+                .map(|(power, block)| power * power / block.dimension as f64)
+                .sum::<f64>()
     }
 }
 
@@ -264,8 +289,19 @@ pub struct Task {
 }
 
 pub const NAMES: [&str; 13] = [
-    "division", "renamed", "two-cyclic", "elementary", "dihedral", "triples", "matrices", "isotope", "latin", "scrambled-10",
-    "scrambled-20", "scrambled-40", "scrambled-60",
+    "division",
+    "renamed",
+    "two-cyclic",
+    "elementary",
+    "dihedral",
+    "triples",
+    "matrices",
+    "isotope",
+    "latin",
+    "scrambled-10",
+    "scrambled-20",
+    "scrambled-40",
+    "scrambled-60",
 ];
 
 fn random_naming(random: &mut Random) -> Vec<usize> {
@@ -322,7 +358,8 @@ fn latin_square(random: &mut Random) -> Vec<Vec<usize>> {
         }
         improper = (cube[place(other)] == -1).then_some(other);
     }
-    let symbol = |row: usize, column: usize| (0..ORDER).find(|&symbol| cube[place([row, column, symbol])] == 1).unwrap();
+    let symbol =
+        |row: usize, column: usize| (0..ORDER).find(|&symbol| cube[place([row, column, symbol])] == 1).unwrap();
     (0..ORDER).map(|row| (0..ORDER).map(|column| symbol(row, column)).collect()).collect()
 }
 
@@ -444,7 +481,13 @@ struct Fit {
     own: Vec<usize>,
 }
 
-fn fit(rows: &[Vec<f64>], signals: &[[Vec<f64>; 3]], strength: &[f64], basis: &Basis, namings: &[Vec<usize>; 3]) -> Fit {
+fn fit(
+    rows: &[Vec<f64>],
+    signals: &[[Vec<f64>; 3]],
+    strength: &[f64],
+    basis: &Basis,
+    namings: &[Vec<usize>; 3],
+) -> Fit {
     let table = |naming: &Vec<usize>| {
         let mut sums = vec![0.0; basis.blocks.len()];
         for column in 0..rows[0].len() {
@@ -462,7 +505,11 @@ fn fit(rows: &[Vec<f64>], signals: &[[Vec<f64>; 3]], strength: &[f64], basis: &B
         share: 0.0,
         agree: 0.0,
         strengths: vec![0.0; basis.blocks.len()],
-        rows: tables[0].iter().enumerate().map(|(block, power)| if block == 0 { 0.0 } else { power / without }).collect(),
+        rows: tables[0]
+            .iter()
+            .enumerate()
+            .map(|(block, power)| if block == 0 { 0.0 } else { power / without })
+            .collect(),
         own: Vec::new(),
     };
     for (unit, strength) in signals.iter().zip(strength) {
@@ -483,9 +530,11 @@ fn fit(rows: &[Vec<f64>], signals: &[[Vec<f64>; 3]], strength: &[f64], basis: &B
     found
 }
 
-/// `Σ λ / max λ` of the rows' centered Gram matrix would be the stable rank; this is `(Σ λ)² / Σ λ²`.
+/// The number of directions the centered rows fill whatever the basis: `(Σ λ)² / Σ λ²` over the eigenvalues
+/// of their Gram matrix.
 fn participation(rows: &[Vec<f64>]) -> f64 {
-    let columns: Vec<Vec<f64>> = (0..rows[0].len()).map(|column| centered(&rows.iter().map(|row| row[column]).collect::<Vec<_>>())).collect();
+    let columns: Vec<Vec<f64>> =
+        (0..rows[0].len()).map(|column| centered(&rows.iter().map(|row| row[column]).collect::<Vec<_>>())).collect();
     let trace: f64 = columns.iter().map(|column| dot(column, column)).sum();
     let squares: f64 = columns.iter().flat_map(|left| columns.iter().map(|right| dot(left, right).powi(2))).sum();
     trace * trace / squares
@@ -497,14 +546,22 @@ pub const HEADER: &str = "table,run,epoch,held_right,held_clean_right,held_quoti
 pub const BLOCK_HEADER: &str = "table,run,epoch,block,dimension,degree,rows_share,strength_share";
 
 /// One checkpoint of a network trained on `task`: a row of `HEADER` and the rows of `BLOCK_HEADER`.
-pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &[f32], shape: Shape) -> Result<(String, Vec<String>)> {
+pub fn checkpoint(
+    name: &str,
+    run: &str,
+    (split, epoch): (u32, usize),
+    params: &[f32],
+    shape: Shape,
+) -> Result<(String, Vec<String>)> {
     let task = Task::named(name)?;
     let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
-    let rows: Vec<Vec<f64>> = (1..P).map(|label| model::rms_norm(&weights[label * shape.width..][..shape.width])).collect();
+    let rows: Vec<Vec<f64>> =
+        (1..P).map(|label| model::rms_norm(&weights[label * shape.width..][..shape.width])).collect();
     let logarithm = logarithms();
     // `neurons::signals` orders by the discrete logarithm; here a signal is over the labels.
     let by_label = |signal: Vec<f64>| centered(&logarithm.iter().map(|&place| signal[place]).collect::<Vec<_>>());
-    let signals: Vec<[Vec<f64>; 3]> = neurons::signals(&weights, shape).into_iter().map(|unit| unit.map(by_label)).collect();
+    let signals: Vec<[Vec<f64>; 3]> =
+        neurons::signals(&weights, shape).into_iter().map(|unit| unit.map(by_label)).collect();
     let sizes: Vec<f64> = signals.iter().map(|unit| unit.iter().map(|signal| length(signal)).product()).collect();
     let total: f64 = sizes.iter().sum();
     let strength: Vec<f64> = sizes.iter().map(|size| size / total).collect();
@@ -563,7 +620,9 @@ pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &
         let kept = clean.as_ref().is_none_or(|clean| clean.answer(numerator as usize, divisor as usize) == answer);
         if let (Some((group, namings)), Some(kernel)) = (&task.waves, &below_top) {
             let said = if said == 0 { None } else { Some(namings[2][said - 1]) };
-            in_coset += usize::from(said.is_some_and(|said| kernel[group.product[group.inverse[namings[2][answer - 1]]][said]]));
+            in_coset += usize::from(
+                said.is_some_and(|said| kernel[group.product[group.inverse[namings[2][answer - 1]]][said]]),
+            );
         }
         for (place, counts) in [true, kept].into_iter().enumerate() {
             counted[place] += usize::from(counts);
@@ -578,13 +637,20 @@ pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &
     let is_main = |strength: f64| strength >= MAIN_SHARE;
     let main = |fit: &Fit| fit.strengths.iter().filter(|&&strength| is_main(strength)).count() as f64;
     let dimension = |fit: &Fit| {
-        fit.strengths.iter().zip(&basis.blocks).filter(|(strength, _)| is_main(**strength)).map(|(_, block)| block.dimension).sum::<usize>() as f64
+        fit.strengths
+            .iter()
+            .zip(&basis.blocks)
+            .filter(|(strength, _)| is_main(**strength))
+            .map(|(_, block)| block.dimension)
+            .sum::<usize>() as f64
     };
     let row = [
         held[0],
         held[1],
         if below_top.is_some() { in_coset as f64 / counted[0] as f64 } else { f64::NAN },
-        below_top.as_ref().map_or(f64::NAN, |kernel| kernel.iter().filter(|&&inside| inside).count() as f64 / ORDER as f64),
+        below_top
+            .as_ref()
+            .map_or(f64::NAN, |kernel| kernel.iter().filter(|&&inside| inside).count() as f64 / ORDER as f64),
         participation(&rows),
         read(&|fit| fit.filled),
         other(&|fit| fit.filled).into_iter().fold(f64::INFINITY, f64::min),
@@ -620,7 +686,8 @@ pub fn checkpoint(name: &str, run: &str, (split, epoch): (u32, usize), params: &
 /// The effective rank `(Σ λ)² / Σ λ²` of the matrix `X` of `u(g) = tr(D(g) X)`, `λ` its squared singular
 /// values, from the correlation of `u` with its own shifts: 1 for a wave and for any rank-one matrix.
 fn effective_rank(group: &Group, signal: &[f64], degree: f64) -> f64 {
-    let correlation = |shift: usize| (0..ORDER).map(|element| signal[element] * signal[group.product[element][shift]]).sum::<f64>();
+    let correlation =
+        |shift: usize| (0..ORDER).map(|element| signal[element] * signal[group.product[element][shift]]).sum::<f64>();
     let squares: f64 = (0..ORDER).map(|shift| correlation(shift).powi(2)).sum();
     ORDER as f64 * correlation(0).powi(2) / (degree * squares)
 }
@@ -641,7 +708,8 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
     let mut random = Random(u64::from(split) ^ 0x756e697473);
     let mut out = Vec::new();
     for unit in 0..units {
-        let start: [Vec<f64>; 3] = [0; 3].map(|_| centered(&random.normals(ORDER, 1.0).into_iter().map(f64::from).collect::<Vec<_>>()));
+        let start: [Vec<f64>; 3] =
+            [0; 3].map(|_| centered(&random.normals(ORDER, 1.0).into_iter().map(f64::from).collect::<Vec<_>>()));
         for (label, cells) in [("whole", &whole), ("half", &trained)] {
             let mut signals = start.clone();
             let first: f64 = signals.iter().map(|signal| length(signal)).product();
@@ -649,13 +717,23 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
             for turn in 0..4000 {
                 let slopes = task.slopes([&signals[0], &signals[1], &signals[2]], cells).map(|slope| centered(&slope));
                 if flow {
-                    let step = 0.05 * (0..3).map(|role| length(&signals[role]) / length(&slopes[role])).fold(f64::INFINITY, f64::min);
+                    let step = 0.05
+                        * (0..3)
+                            .map(|role| length(&signals[role]) / length(&slopes[role]))
+                            .fold(f64::INFINITY, f64::min);
                     for (signal, slope) in signals.iter_mut().zip(&slopes) {
                         signal.iter_mut().zip(slope).for_each(|(value, slope)| *value += step * slope);
                     }
                     flow = signals.iter().map(|signal| length(signal)).product::<f64>() < 1e3 * first;
                     if !flow {
-                        out.push(gain_row((name, split, label, unit, "flow"), &task, &own, &signals, [cells, &whole, &hidden], share));
+                        out.push(gain_row(
+                            (name, split, label, unit, "flow"),
+                            &task,
+                            &own,
+                            &signals,
+                            [cells, &whole, &hidden],
+                            share,
+                        ));
                     }
                 } else {
                     let role = turn % 3;
@@ -663,7 +741,14 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
                     signals[role] = slopes[role].iter().map(|value| value / size).collect();
                 }
             }
-            out.push(gain_row((name, split, label, unit, "fixed"), &task, &own, &signals, [cells, &whole, &hidden], share));
+            out.push(gain_row(
+                (name, split, label, unit, "fixed"),
+                &task,
+                &own,
+                &signals,
+                [cells, &whole, &hidden],
+                share,
+            ));
         }
     }
     Ok(out)
@@ -678,13 +763,17 @@ fn gain_row(
     share: impl Fn(&[bool]) -> f64,
 ) -> String {
     let lengths: f64 = signals.iter().map(|signal| length(signal)).product();
-    let gains = cells.map(|cells| task.coupling([&signals[0], &signals[1], &signals[2]], cells) / lengths / share(cells));
+    let gains =
+        cells.map(|cells| task.coupling([&signals[0], &signals[1], &signals[2]], cells) / lengths / share(cells));
     let (concentration, degree) = own.as_ref().map_or((f64::NAN, 0), |(basis, namings)| {
         let powers = basis.powers(&signals[0], &namings[0]);
         let (block, power) = largest(&powers);
         (power / powers.iter().sum::<f64>(), basis.blocks[block].degree)
     });
-    format!("{name},{split},{label},{unit},{:.4},{:.4},{:.4},{concentration:.4},{degree},{stage}", gains[0], gains[1], gains[2])
+    format!(
+        "{name},{split},{label},{unit},{:.4},{:.4},{:.4},{concentration:.4},{degree},{stage}",
+        gains[0], gains[1], gains[2]
+    )
 }
 
 /// Runs `work` on every item, three at a time, and gives the results in order.
@@ -706,10 +795,15 @@ fn on_threads<Item: Sync, Output: Send>(items: &[Item], work: impl Fn(&Item) -> 
 fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
     let text = std::fs::read_to_string(read)?;
     let columns: Vec<&str> = HEADER.split(',').collect();
-    let rows: Vec<Vec<&str>> = text.lines().skip(1).map(|line| line.split(',').collect()).filter(|row: &Vec<&str>| row[2] == epoch).collect();
+    let rows: Vec<Vec<&str>> =
+        text.lines().skip(1).map(|line| line.split(',').collect()).filter(|row: &Vec<&str>| row[2] == epoch).collect();
     let block_text = std::fs::read_to_string(blocks)?;
-    let block_rows: Vec<Vec<&str>> =
-        block_text.lines().skip(1).map(|line| line.split(',').collect()).filter(|row: &Vec<&str>| row[2] == epoch).collect();
+    let block_rows: Vec<Vec<&str>> = block_text
+        .lines()
+        .skip(1)
+        .map(|line| line.split(',').collect())
+        .filter(|row: &Vec<&str>| row[2] == epoch)
+        .collect();
     for name in NAMES {
         let mine: Vec<&Vec<&str>> = rows.iter().filter(|row| row[0] == name).collect();
         if mine.is_empty() {
@@ -717,28 +811,42 @@ fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
         }
         println!("{name}, {} networks", mine.len());
         for (place, column) in columns.iter().enumerate().skip(3) {
-            let mut values: Vec<f64> = mine.iter().map(|row| row[place].parse()).collect::<std::result::Result<_, _>>()?;
+            let mut values: Vec<f64> =
+                mine.iter().map(|row| row[place].parse()).collect::<std::result::Result<_, _>>()?;
             values.sort_by(f64::total_cmp);
-            println!("  {column:<22} {:.3} [{:.3}, {:.3}]", median(values.clone()), values[0], values[values.len() - 1]);
+            println!(
+                "  {column:<22} {:.3} [{:.3}, {:.3}]",
+                median(values.clone()),
+                values[0],
+                values[values.len() - 1]
+            );
         }
         // For each network its blocks: degree, dimension, the share of the rows and of the strength.
         let networks: Vec<Vec<(usize, usize, f64, f64)>> = mine
             .iter()
             .map(|row| {
                 let own = block_rows.iter().filter(|block| block[0] == name && block[1] == row[1]);
-                own.map(|block| Ok((block[4].parse()?, block[5].parse()?, block[6].parse()?, block[7].parse()?))).collect::<Result<_>>()
+                own.map(|block| Ok((block[4].parse()?, block[5].parse()?, block[6].parse()?, block[7].parse()?)))
+                    .collect::<Result<_>>()
             })
             .collect::<Result<_>>()?;
         if networks[0].is_empty() {
             continue;
         }
-        let kinds: std::collections::BTreeSet<(usize, usize)> = networks[0].iter().map(|block| (block.1, block.0)).collect();
+        let kinds: std::collections::BTreeSet<(usize, usize)> =
+            networks[0].iter().map(|block| (block.1, block.0)).collect();
         for (degree, dimension) in kinds {
             let of_kind = |network: &Vec<(usize, usize, f64, f64)>| -> Vec<(f64, f64)> {
-                network.iter().filter(|block| (block.1, block.0) == (degree, dimension)).map(|block| (block.2, block.3)).collect()
+                network
+                    .iter()
+                    .filter(|block| (block.1, block.0) == (degree, dimension))
+                    .map(|block| (block.2, block.3))
+                    .collect()
             };
             let count = of_kind(&networks[0]).len();
-            let over = |read: &dyn Fn(&(f64, f64)) -> f64| networks.iter().map(|network| of_kind(network).iter().map(read).sum()).collect::<Vec<f64>>();
+            let over = |read: &dyn Fn(&(f64, f64)) -> f64| {
+                networks.iter().map(|network| of_kind(network).iter().map(read).sum()).collect::<Vec<f64>>()
+            };
             let (table, strength) = (over(&|block| block.0), over(&|block| block.1));
             let main = over(&|block| f64::from(u8::from(block.1 >= MAIN_SHARE)));
             println!(
@@ -752,7 +860,8 @@ fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
                 main.iter().sum::<f64>() / (count * networks.len()) as f64
             );
         }
-        let chosen: Vec<Vec<bool>> = networks.iter().map(|network| network.iter().map(|block| block.3 >= MAIN_SHARE).collect()).collect();
+        let chosen: Vec<Vec<bool>> =
+            networks.iter().map(|network| network.iter().map(|block| block.3 >= MAIN_SHARE).collect()).collect();
         let overlap = |chosen: &[Vec<bool>]| {
             let mut shares = Vec::new();
             for (place, first) in chosen.iter().enumerate() {
@@ -794,7 +903,12 @@ fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
             values.sort_by(f64::total_cmp);
             format!("{:.3} [{:.3}, {:.3}]", values[500], values[25], values[975])
         };
-        println!("  main blocks shared by two networks {:.3}, redrawn among tied {}, among any {}", overlap(&chosen), redrawn(true), redrawn(false));
+        println!(
+            "  main blocks shared by two networks {:.3}, redrawn among tied {}, among any {}",
+            overlap(&chosen),
+            redrawn(true),
+            redrawn(false)
+        );
     }
     Ok(())
 }
@@ -888,7 +1002,11 @@ mod tests {
         for name in NAMES {
             if let Some((group, _)) = Task::named(name).unwrap().waves {
                 assert_eq!(group.inverse.len(), ORDER, "{name}");
-                assert_eq!(Basis::of(&group).blocks.iter().map(|block| block.dimension).sum::<usize>(), ORDER, "{name}");
+                assert_eq!(
+                    Basis::of(&group).blocks.iter().map(|block| block.dimension).sum::<usize>(),
+                    ORDER,
+                    "{name}"
+                );
             }
         }
     }
@@ -907,8 +1025,16 @@ mod tests {
                         line.sort_unstable();
                         line
                     };
-                    assert_eq!(sorted((1..P).map(|other| task.answer(line, other)).collect()), (1..P).collect::<Vec<_>>(), "{name}");
-                    assert_eq!(sorted((1..P).map(|other| task.answer(other, line)).collect()), (1..P).collect::<Vec<_>>(), "{name}");
+                    assert_eq!(
+                        sorted((1..P).map(|other| task.answer(line, other)).collect()),
+                        (1..P).collect::<Vec<_>>(),
+                        "{name}"
+                    );
+                    assert_eq!(
+                        sorted((1..P).map(|other| task.answer(other, line)).collect()),
+                        (1..P).collect::<Vec<_>>(),
+                        "{name}"
+                    );
                 }
             }
         }
@@ -937,7 +1063,8 @@ mod tests {
                     let size = length(&part);
                     namings[0].iter().map(|&element| part[element] / size).collect::<Vec<f64>>()
                 };
-                let mut signals = [0; 3].map(|_| cut(&random.normals(ORDER, 1.0).into_iter().map(f64::from).collect::<Vec<_>>()));
+                let mut signals =
+                    [0; 3].map(|_| cut(&random.normals(ORDER, 1.0).into_iter().map(f64::from).collect::<Vec<_>>()));
                 for turn in 0..600 {
                     let slopes = task.slopes([&signals[0], &signals[1], &signals[2]], &whole);
                     let gain = dot(&slopes[0], &signals[0]);
@@ -947,7 +1074,10 @@ mod tests {
                 let gain = task.coupling([&signals[0], &signals[1], &signals[2]], &whole);
                 assert!((gain - bound).abs() < 1e-3 * bound, "{name} {block}: {gain} against {bound}");
                 let part = basis.part(&signals[0], &namings[0], block);
-                assert!((effective_rank(group, &part, basis.blocks[block].degree as f64) - 1.0).abs() < 1e-2, "{name} {block}");
+                assert!(
+                    (effective_rank(group, &part, basis.blocks[block].degree as f64) - 1.0).abs() < 1e-2,
+                    "{name} {block}"
+                );
             }
         }
     }
@@ -968,7 +1098,8 @@ mod tests {
     fn the_filled_dimension_counts_the_blocks() {
         let basis = Basis::of(&Group::cyclic());
         let naming: Vec<usize> = (0..ORDER).collect();
-        let wave = |frequency: usize, place: usize| (std::f64::consts::TAU * (frequency * place) as f64 / ORDER as f64).cos();
+        let wave =
+            |frequency: usize, place: usize| (std::f64::consts::TAU * (frequency * place) as f64 / ORDER as f64).cos();
         let signal: Vec<f64> = naming.iter().map(|&place| wave(5, place) + wave(11, place) + 3.0).collect();
         assert!((basis.filled(&basis.powers(&signal, &naming)) - 4.0).abs() < 1e-9);
         let even: Vec<f64> = basis.blocks.iter().map(|block| block.dimension as f64).collect();
