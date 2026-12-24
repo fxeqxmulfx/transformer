@@ -65,3 +65,21 @@ and has the same winners):
 5. `switch`: the same start, trained on half 101 for the first 450, 900 or 1500 updates and on half 102 after that, 24 networks. Which half's
    winners does it end with? Foretold: switched at 450, 0.45 with the first half's run and 0.45 with the second's; at 900,
    0.65 and 0.35; at 1500, 0.85 and 0.35.
+
+Added after the crossed design was read (nothing shared 0.02, half alone 0.02, start alone 0.53, start and half 0.81), before any run on more than a
+half was read. Why the half has no taste of its own and yet changes a quarter of the outcome, derived for the first push on the waves: let
+m(i, j) be 1 on the trained cells, i = log a, j = log b, and f their share of the table. The cross term u v w sends the waves
+(k1, k2) of the two operands into the wave k of the answer with the weight of the Fourier coefficient of m at (k1 - k, k2 - k), which is f at (0, 0)
+and, for cells drawn at random, a random number of mean square f (1 - f) / 9216 elsewhere. So
+
+- the push of k on itself is f for every k: the half does not prefer any frequency, whatever its cells;
+- each pair of other waves leaks into k with the relative size sqrt((1 - f) / f) / 96, 1% for a half. But there are about 96^2 such
+  pairs, so at the start, with all waves equally strong, the leaks add up to a push sqrt((1 - f) / f) times the size of the push of k on itself, 1 for a half.
+  Their sign and size depend on the start's own waves. So the half acts only together with the start, as it does in the runs.
+
+A minibatch leaks in the same way, but an epoch's minibatches add up to the half, so most of it cancels.
+
+6. `three-quarters`: 8 starts, the first 6984 cells (75%) of the tables of halves 101 and 102, batches 201, 16 networks, with the same 3000 updates.
+   The variance that the leaks put in goes as (1 - f) / f: 1 at a half, 1/3 at three quarters, 0 on the whole table. With
+   0.28 for the half and 0.19 for the batch order at f = 1/2, foretold for two runs that share the start alone (other cells, or
+   another order on the whole table): 0.53 at a half, 1 - 0.28/3 - 0.19 = 0.72 at three quarters, 0.81 on the whole table.
