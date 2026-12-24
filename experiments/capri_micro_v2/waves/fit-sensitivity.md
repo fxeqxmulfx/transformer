@@ -55,3 +55,9 @@ Written before any network of the recipe `others` was trained:
 10. A causal form of the same question. With equal powers keep the start's `Up`, `Down` and 24 of its 47 waves and take the other 23 from another start (`others:500`), same cells. If a wave's strength
     is its own affair with the units, the order among the 24 kept waves stays (correlation 0.8 or more after 1000 updates); if it is an affair among the waves it goes. From the shares of the slopes: 0.6
     after 450 updates and 0.45 after 1000 on the half; on the whole table 0.1 more. The 23 new waves against the old ones: 0 ± 0.1.
+
+Written before the operator and the reach were read:
+
+11. *One operator for all waves.* If early training acts on a wave as a linear map `e_k → M e_k` that is the same for the 47 waves (they are small guests in a network that all others make),
+    the slope of `F_k` in its own wave is `2 M e_k/⟨e_k, M e_k⟩`, and `M` learned from 46 waves foretells the slope at the 47th. With 92 examples in 128 channels at most 72% can be caught; expected 0.35 of
+    the part at right angles to the wave, control 0 or below.

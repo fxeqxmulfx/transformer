@@ -2,7 +2,8 @@
 //! the first weights whose slopes add up to them.
 
 use super::reading::{self, correlation, mean_error, ordered};
-use super::{FREQUENCIES, Fourier, Start, THREADS, Units, Weights, file_name, load, seeds, shape, wide};
+use super::{FREQUENCIES, Fourier, PLAIN, Start, THREADS, Trajectory, Units, Weights};
+use super::{file_name, load, seeds, shape, strengths, wide};
 use crate::Result;
 use crate::race_sensitivity::graph::{Matrix, Place};
 use std::path::Path;
@@ -464,12 +465,7 @@ pub fn judge(file: &Path, outcomes: &Path, sums: &[&str]) -> Result<()> {
         .map(|(place, name)| ((*name).to_string(), (0..FORMS.len()).map(|at| f64::from(at == place)).collect()))
         .collect();
     for sum in sums {
-        let mut weights = vec![0.0; FORMS.len()];
-        for term in sum.split(',') {
-            let (name, weight) = term.split_once('=').ok_or("a term is NAME=WEIGHT")?;
-            weights[FORMS.iter().position(|form| *form == name).ok_or("no such formula")?] = weight.parse()?;
-        }
-        columns.push(((*sum).to_string(), weights));
+        columns.push(((*sum).to_string(), weighted(sum)?));
     }
     let updates: std::collections::BTreeSet<usize> = outcomes.values().flat_map(|run| run.keys().copied()).collect();
     println!("formula,update,networks,strength,table,winner above loser");
@@ -491,6 +487,154 @@ pub fn judge(file: &Path, outcomes: &Path, sums: &[&str]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `sensitivity operator DIR UPDATES SEEDS RECIPE`: is the slope of every strength in its own wave one linear map of the
+/// wave, the same for the 47 waves of a network? The map is learned by ridge regression from 46 waves (a real and an imaginary row each, 92
+/// examples in 128 channels) and read on the wave left out, for the part of the slope at right angles to the wave. The control
+/// learns from slopes that are dealt out among the waves at random.
+pub fn operator(directory: &Path, updates: usize, starts: &str, recipe: &str) -> Result<()> {
+    const RIDGES: [f64; 5] = [0.03, 0.1, 0.3, 1.0, 3.0];
+    let (shape, fourier) = (shape(), Fourier::new());
+    let (width, count) = (shape.width, FREQUENCIES - 1);
+    let dot = |left: &[f64], right: &[f64]| left.iter().zip(right).map(|(l, r)| l * r).sum::<f64>();
+    let mut found = [const { Vec::new() }; 2 * RIDGES.len()];
+    for seed in seeds(starts)? {
+        let start = Start::new(seed, recipe, shape, &fourier)?;
+        let weights = Weights::new(&start.params, shape);
+        let (_, slopes) = load(&file_name(directory, recipe, updates, seed))?;
+        let waves: Vec<Vec<f64>> = (1..=count).map(|frequency| fourier.wave(&weights.rows, frequency).values).collect();
+        let own: Vec<Vec<f64>> = slopes[..count]
+            .iter()
+            .zip(&waves)
+            .enumerate()
+            .map(|(place, (slope, wave))| {
+                let mut slope = fourier.wave(&wide(&slope[..shape.up(0)]), place + 1).values;
+                let along = dot(&slope, wave) / power(wave);
+                slope.iter_mut().zip(wave).for_each(|(slope, wave)| *slope -= along * wave);
+                slope
+            })
+            .collect();
+        let mut dealt: Vec<usize> = (0..count).collect();
+        crate::data::Random(u64::from(seed)).shuffle(&mut dealt);
+        for control in [false, true] {
+            let target = |place: usize| &own[if control { dealt[place] } else { place }];
+            let whole: f64 = own.iter().map(|slope| power(slope)).sum();
+            for (which, ridge) in RIDGES.iter().enumerate() {
+                let mut left = 0.0;
+                for out in 0..count {
+                    let rest: Vec<(usize, usize)> =
+                        (0..count).filter(|&place| place != out).flat_map(|place| [(place, 0), (place, 1)]).collect();
+                    let row = |(place, half): (usize, usize)| &waves[place][half * width..][..width];
+                    let mean = power(&waves[0]) / 2.0;
+                    let matrix: Vec<Vec<f64>> = rest
+                        .iter()
+                        .map(|&one| {
+                            let line = |&two: &(usize, usize)| dot(row(one), row(two)) + if one == two { ridge * mean } else { 0.0 };
+                            rest.iter().map(line).collect()
+                        })
+                        .collect();
+                    for half in 0..2 {
+                        let near = solve(matrix.clone(), rest.iter().map(|&one| dot(row(one), row((out, half)))).collect());
+                        let mut guess = vec![0.0; width];
+                        for (&(place, half), factor) in rest.iter().zip(&near) {
+                            let slope = &target(place)[half * width..][..width];
+                            guess.iter_mut().zip(slope).for_each(|(guess, slope)| *guess += factor * slope);
+                        }
+                        let truth = &target(out)[half * width..][..width];
+                        left += truth.iter().zip(&guess).map(|(truth, guess)| (truth - guess).powi(2)).sum::<f64>();
+                    }
+                }
+                found[which + if control { RIDGES.len() } else { 0 }].push(1.0 - left / whole);
+            }
+        }
+    }
+    println!("ridge,caught in the wave left out,control");
+    for (which, ridge) in RIDGES.iter().enumerate() {
+        println!("{ridge},{},{}", mean_error(&found[which]), mean_error(&found[which + RIDGES.len()]));
+    }
+    Ok(())
+}
+
+/// `sensitivity reach DIR UPDATES SEEDS RECIPE NAME=WEIGHT,...`: every start is turned by an angle towards another one, `cos · start + sin · other`,
+/// and trained again: does the slope at the start foretell the change of the 47 strengths, and does the formula?
+pub fn reach(directory: &Path, updates: usize, starts: &str, recipe: &str, formula: &str) -> Result<()> {
+    const ANGLES: [f64; 7] = [0.03, 0.1, 0.2, 0.4, 0.8, 1.2, std::f64::consts::FRAC_PI_2];
+    let (shape, fourier, weighted) = (shape(), Fourier::new(), weighted(formula)?);
+    let count = FREQUENCIES - 1;
+    let score = |params: &[f32]| -> Result<Vec<f64>> {
+        let weights = Weights::new(params, shape);
+        (1..=count)
+            .map(|frequency| {
+                let mut units = Units::new(&weights, &fourier, frequency);
+                let mut sum = 0.0;
+                for (name, weight) in FORMS.iter().zip(&weighted).filter(|(_, weight)| **weight != 0.0) {
+                    let place = form(&mut units, name)?;
+                    sum += weight * units.graph.value(place);
+                }
+                Ok(sum)
+            })
+            .collect()
+    };
+    let one = |seed: u32| -> Result<Vec<[f64; 4]>> {
+        let start = Start::new(seed, recipe, shape, &fourier)?;
+        let other = crate::data::initial(seed + 700, shape.width, shape.depth, shape.hidden);
+        let (first, slopes) = load(&file_name(directory, recipe, updates, seed))?;
+        let (batches, scored) = (start.batches(updates), score(&start.params)?);
+        ANGLES
+            .iter()
+            .map(|angle| {
+                let (sine, cosine) = angle.sin_cos();
+                let turned: Vec<f32> = start
+                    .params
+                    .iter()
+                    .zip(&other)
+                    .map(|(own, other)| cosine as f32 * own + sine as f32 * other)
+                    .collect();
+                let last = Trajectory::passed(shape, &turned, &batches, PLAIN, &[updates]).remove(0);
+                let last = strengths(&last, shape, &fourier);
+                let seen: Vec<f64> = (0..count).map(|at| last[at] - first[at]).collect();
+                let linear: Vec<f64> = slopes[..count]
+                    .iter()
+                    .map(|slope| {
+                        slope.iter().zip(&turned).zip(&start.params).map(|((s, new), old)| f64::from(s * (new - old))).sum()
+                    })
+                    .collect();
+                let formula: Vec<f64> = score(&turned)?.iter().zip(&scored).map(|(new, old)| new - old).collect();
+                Ok([
+                    correlation(&linear, &seen),
+                    correlation(&formula, &seen),
+                    correlation(&first[..count], &last[..count]),
+                    (power(&linear) / power(&seen)).sqrt(),
+                ])
+            })
+            .collect()
+    };
+    let mut all = Vec::new();
+    for starts in seeds(starts)?.chunks(THREADS) {
+        let found: Vec<Result<Vec<[f64; 4]>>> = std::thread::scope(|scope| {
+            let one = &one;
+            let workers: Vec<_> = starts.iter().map(|&seed| scope.spawn(move || one(seed))).collect();
+            workers.into_iter().map(|worker| worker.join().expect("a worker turns a start")).collect()
+        });
+        all.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
+    }
+    println!("angle,change foretold by the slope,by the formula,old and new outcome,size of the foretold change over the seen");
+    for (place, angle) in ANGLES.iter().enumerate() {
+        let column = |which: usize| mean_error(&all.iter().map(|one| one[place][which]).collect::<Vec<f64>>());
+        println!("{angle:.2},{},{},{},{}", column(0), column(1), column(2), column(3));
+    }
+    Ok(())
+}
+
+/// `NAME=WEIGHT,...` as a weight for every formula.
+fn weighted(sum: &str) -> Result<Vec<f64>> {
+    let mut weights = vec![0.0; FORMS.len()];
+    for term in sum.split(',') {
+        let (name, weight) = term.split_once('=').ok_or("a term is NAME=WEIGHT")?;
+        weights[FORMS.iter().position(|form| *form == name).ok_or("no such formula")?] = weight.parse()?;
+    }
+    Ok(weights)
 }
 
 #[cfg(test)]

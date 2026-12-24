@@ -497,9 +497,15 @@ pub fn command(args: &[String]) -> Result<()> {
         ["forms", directory, updates, starts, recipe, names] => {
             forms::fit(Path::new(directory), updates.parse()?, starts, recipe, names)
         }
+        ["operator", directory, updates, starts, recipe] => {
+            forms::operator(Path::new(directory), updates.parse()?, starts, recipe)
+        }
+        ["reach", directory, updates, starts, recipe, formula] => {
+            forms::reach(Path::new(directory), updates.parse()?, starts, recipe, formula)
+        }
         ["score", out, starts, recipe] => forms::score(Path::new(out), starts, recipe),
         ["judge", scores, outcomes, ..] => forms::judge(Path::new(scores), Path::new(outcomes), &words[3..]),
-        _ => Err("sensitivity train|gradient|check|compare|shares|forms|score|judge ...".into()),
+        _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge ...".into()),
     }
 }
 
