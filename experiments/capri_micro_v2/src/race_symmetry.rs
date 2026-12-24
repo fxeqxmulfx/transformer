@@ -305,6 +305,8 @@ struct Pair {
     main: Vec<usize>,
     /// The shares of the units' strength at `1..=48` in the original, and here at their images.
     strengths: [Vec<f64>; 2],
+    /// The drive of the start at `1..=48`: the sum over the units of `A B C / 8` times the cosine of the phase.
+    drive: Vec<f64>,
 }
 
 impl Pair {
@@ -314,6 +316,17 @@ impl Pair {
             (1..ORDER / 2).filter(|&frequency| chosen(frequency)).map(|frequency| strengths[frequency - 1]).collect()
         });
         correlation(&first, &second)
+    }
+
+    /// The correlation, over the frequencies `1..=47` that `chosen` takes, of the start's drive with the
+    /// strength that this run lost against the original. Where an arm turns a drive over, it is positive if the drive
+    /// of the start had a part in the strength.
+    fn loss_by_drive(&self, chosen: impl Fn(usize) -> bool) -> f64 {
+        let over: Vec<usize> = (1..ORDER / 2).filter(|&frequency| chosen(frequency)).collect();
+        let drive: Vec<f64> = over.iter().map(|&frequency| self.drive[frequency - 1]).collect();
+        let [first, second] = &self.strengths;
+        let lost: Vec<f64> = over.iter().map(|&frequency| first[frequency - 1] - second[frequency - 1]).collect();
+        correlation(&drive, &lost)
     }
 
     fn images(&self) -> Vec<usize> {
@@ -365,6 +378,7 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
         let ended = load(seed, Arm::Original, last)?;
         let original = explain::main_frequencies(&ended, shape);
         let strong = strength_shares(&ended, shape)[1..].to_vec();
+        let drive: Vec<f64> = waves::strengths(&start, shape).iter().map(|strength| strength.drive).collect();
         let before: Vec<Option<Vec<f32>>> = SAVED
             .iter()
             .map(|&epoch| made(seed, Arm::Original, epoch).then(|| load(seed, Arm::Original, epoch)).transpose())
@@ -379,7 +393,16 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             let (main, found) = (explain::main_frequencies(&ended, shape), strength_shares(&ended, shape));
             let there = (1..=ORDER / 2).map(|frequency| found[image(frequency, power)]).collect();
             let strengths = [strong.clone(), there];
-            let pair = Pair { seed, arm, power, turn: arm.turn(place), original: original.clone(), main, strengths };
+            let pair = Pair {
+                seed,
+                arm,
+                power,
+                turn: arm.turn(place),
+                original: original.clone(),
+                main,
+                strengths,
+                drive: drive.clone(),
+            };
             let (as_image, as_own) = (kept(&pair.images(), &pair.main), kept(&original, &pair.main));
             let bare = kept(&without_sign(&pair.images()), &without_sign(&pair.main));
             for (moment, &epoch) in SAVED.iter().enumerate() {
@@ -517,6 +540,22 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             spread(&over(|pair| pair[1])),
             mean_and_error(&over(|pair| pair[0] - pair[1]))
         ));
+        for (name, rest) in [("even", 0), ("odd", 1)] {
+            let own = || pairs.iter().filter(|pair| pair.arm == Arm::Negative);
+            let by_drive: Vec<f64> = own().map(|pair| pair.loss_by_drive(|frequency| frequency % 2 == rest)).collect();
+            let counts = [true, false].map(|with| {
+                own().fold((0, 0), |sum, pair| {
+                    let there = without_sign(&pair.original)
+                        .into_iter()
+                        .filter(|&frequency| frequency % 2 == rest && (pair.drive[frequency - 1] > 0.0) == with);
+                    there.fold(sum, |sum, frequency| (sum.0 + usize::from(pair.main.contains(&frequency)), sum.1 + 1))
+                })
+            });
+            lines.push(format!(
+                "negative, {name} frequencies: correlation of the start's drive with the strength lost {}; winners kept, {} of {} with a positive drive at the start and {} of {} with a negative one",
+                mean_and_error(&by_drive), counts[0].0, counts[0].1, counts[1].0, counts[1].1
+            ));
+        }
     }
     let strong: Vec<Vec<f64>> = pairs
         .iter()
@@ -1520,6 +1559,12 @@ mod tests {
         for frequency in 1..=ORDER / 2 {
             let (old, new) = (before[frequency - 1], after[image(frequency, 5) - 1]);
             assert!((old.table - new.table).abs() < 1e-12 && (old.drive - new.drive).abs() < 1e-9);
+        }
+        // Half a turn of the logarithm turns the drive over at every odd frequency and leaves it at the even ones.
+        let negative = waves::strengths(&carried_weights(&weights, 12, &shift_map(ORDER / 2)), shape);
+        for frequency in 1..=ORDER / 2 {
+            let sign = if frequency % 2 == 1 { -1.0 } else { 1.0 };
+            assert!((negative[frequency - 1].drive - sign * before[frequency - 1].drive).abs() < 1e-9);
         }
         // A shift moves the phases alone.
         let shifted = waves::strengths(&carried_weights(&weights, 12, &shift_map(11)), shape);

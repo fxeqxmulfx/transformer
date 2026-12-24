@@ -162,6 +162,21 @@ were known when this was written, so only the lines marked *new* are forecasts.
 - `pull` by parts and with the probabilities held, `climb` with the constant left in, `thresholds` and `order`: the
   review's numbers are known, so these are repetitions and no forecasts.
 
+## Fifth round, written after `batches` and `negative` were read and before the runs of `negative` on other seeds
+
+`negative` on seeds 1019 to 1042 keeps 41 of 64 even winners and 28 of 69 odd ones (48 left out; difference per
+network 0.30, standard error 0.09). The review's 18 networks, seeds 1001 to 1018, have 27 of 43 and 36 of 59
+(0.07, standard error 0.10), from which it concluded that the phases do not decide. The two disagree, and the
+question is the one that the arm was made for. So: `negative` on 40 seeds that nobody has used for it, 1043 to 1082,
+and again on the review's 18 for the graded measures. The forecasts are for the 40.
+
+- Winners kept: even less odd 0.10 to 0.25. Correlation of the strengths: even less odd 0.05 to 0.25.
+- The dose. If the phase acts through the drive `Σ A B C cos(φ_u − φ_v − φ_w)` of the first weights, a frequency
+  whose drive is turned over must lose strength where that drive was positive and gain it where it was negative.
+  Correlation, over the 24 odd frequencies of a network, of the start's drive with the strength lost: +0.05 to
+  +0.25. Over the 23 even ones, whose drive is not turned: 0 ± 0.06.
+- If even less odd is under 0.05 in the 40, the first cohort was an accident and the review is right.
+
 # Results
 
 Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of
