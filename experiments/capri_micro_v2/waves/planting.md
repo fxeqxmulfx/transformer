@@ -81,3 +81,11 @@ share parts of total weight ρ then share the winners `P(Z₂ > t | Z₁ > t)` o
 | profile of B | 0.54 | 0.37 | 0.46 | 0.32 |
 
 If the amplitudes are all that matters in the rows, `rows` and `profile` come out alike.
+
+## Cut for time, before any result
+
+The GPU is shared, so only the first networks of each arm are trained (`planting/queue.sh`): 8 for the doses 1.05 to 1.20 and the sham,
+6 for 0.90, none for 1.30; 8 for `cut` and `flip`, 4 for the two others; 6 pairs a swap; 8 for the chosen seven at gain 2 and
+for the sets drawn, 6 at gain 1.5, 4 at 1.25 and at 3, 6 for each set that cannot divide; 3 long runs.
+
+Check: 8 untouched networks trained here have, at epoch 300, the drives of the shared runs in every printed digit (384 rows).
