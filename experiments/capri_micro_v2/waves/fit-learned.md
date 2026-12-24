@@ -125,3 +125,13 @@ decision this is, 30 of these test starts (1131 to 1160) are trained on another 
 
 26. `natural` and `twin` agree at 0.75 (0.70 to 0.82) at epoch 100 and at 0.65 (0.58 to 0.72) at 300; the frozen score has 0.76 with `twin` at 100. So at epoch 100 about 0.8 of what the start decides is read.
 27. A regression fitted to the outcome at 300 of 1001 to 1130 has 0.68 (0.64 to 0.72) on the test, AUC 0.89.
+
+### After the interventions on the phases were read
+
+`shaken` 0.988 (20 networks): the noise of normalizing again is nothing. 21 failed: `shifted` agrees with the untouched network at 0.51, no better than `turned` (0.52); with the untouched network on the *whole* table 0.54
+against 0.48, where the untouched one on the half has 0.77. So nearly all that turning destroys lies in the origin `x = 1`, that is in the phase of each wave against the clock, and the relations of three waves carry little.
+Yet waves left alone, whose own phases stay, lose their order when others turn. So what a wave's phase gives it depends on what the others' phases give them. When do the left alone part? `partly` and `shifted`
+again for 30 starts, saved on the way (`fit parting`).
+
+28. Among the waves left alone the sizes agree at 0.98 at epoch 3, 0.95 at 8, 0.85 at 20, 0.75 at 45, 0.55 at 100: a slow parting that the race then multiplies. Their drives part first: 0.9 at 3, 0.7 at 8.
+29. `shifted`: sizes 0.95 at 3, 0.85 at 8, 0.75 at 20, 0.65 at 45; the drives from about 0 at the start to 0.3 at 8 and 0.5 at 45: a drive grows anew in the units whose amplitudes are large, whatever the phases.

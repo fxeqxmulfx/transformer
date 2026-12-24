@@ -283,6 +283,38 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
     Ok(())
 }
 
+/// `fit parting DIR ARM FROM COUNT`: how a network of the arm parts from the untouched one, epoch by epoch, on the same cells: the correlation
+/// of a few quantities over the waves; for `Partly` among the waves left alone and among the turned.
+pub fn parting(directory: &Path, arm: Arm, seeds: std::ops::Range<u32>) -> Result<()> {
+    let names = ["size", "row_power", "copy_uw", "pace", "aligned", "drive", "fair_drive"];
+    println!("quantity,waves,{}", SAVED.map(|epoch| format!("epoch {epoch}")).join(","));
+    let mut lines = vec![vec![Vec::new(); SAVED.len()]; names.len() * 2];
+    for seed in seeds {
+        let order = order(seed);
+        for (when, epoch) in SAVED.into_iter().enumerate() {
+            let [plain, changed] = [Arm::First, arm].map(|arm| load(&arm.file(directory, seed, epoch)));
+            let (plain, changed) = (Waves::of(&plain?), Waves::of(&changed?));
+            let table = |waves: &Waves| -> Vec<Vec<f64>> { (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect() };
+            let (plain, changed) = (table(&plain), table(&changed));
+            for (which, name) in names.iter().enumerate() {
+                let place = NAMES.iter().position(|known| known == name).expect("a known quantity");
+                for (part, places) in [&order[COUNT / 2..], &order[..COUNT / 2]].into_iter().enumerate() {
+                    let of = |table: &[Vec<f64>]| standardized(&places.iter().map(|&wave| table[wave][place]).collect::<Vec<_>>());
+                    lines[2 * which + part][when].push(product(&of(&plain), &of(&changed)));
+                }
+            }
+        }
+    }
+    for (place, line) in lines.iter().enumerate() {
+        let cells: Vec<String> = line.iter().map(|values| {
+            let (value, error) = estimate(values);
+            format!("{value:.2}±{error:.2}")
+        }).collect();
+        println!("{},{},{}", names[place / 2], ["left alone", "turned"][place % 2], cells.join(","));
+    }
+    Ok(())
+}
+
 /// `fit kept FROM COUNT`: how much of every quantity of a start an intervention leaves, as a correlation over the waves.
 pub fn kept(seeds: std::ops::Range<u32>) {
     let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken];

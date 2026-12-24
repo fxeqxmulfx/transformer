@@ -176,7 +176,7 @@ impl Arm {
     }
 
     fn saved(self) -> &'static [usize] {
-        if matches!(self, Arm::First | Arm::Whole) { &SAVED } else { &SAVED[SAVED.len() - 1..] }
+        if matches!(self, Arm::First | Arm::Whole | Arm::Partly | Arm::Shifted) { &SAVED } else { &SAVED[SAVED.len() - 1..] }
     }
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
@@ -328,6 +328,10 @@ pub fn command(args: &[String]) -> Result<()> {
             quantities::read(Path::new(directory), Path::new(out), seeds(from, count)?)
         }
         ["effects", directory, from, count] => plant::effects(Path::new(directory), seeds(from, count)?),
+        ["parting", directory, arm, from, count] => {
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("no such arm")?;
+            plant::parting(Path::new(directory), arm, seeds(from, count)?)
+        }
         ["kept", from, count] => {
             plant::kept(seeds(from, count)?);
             Ok(())
