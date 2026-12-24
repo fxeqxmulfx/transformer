@@ -11,10 +11,12 @@ use crate::model::RMS_EPS;
 use crate::neurons;
 use crate::spectrum::discrete_log;
 use std::f64::consts::TAU;
-use std::fmt::Write;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+mod early;
+mod judge;
 
 const ORDER: usize = P - 1;
 const FREQUENCIES: usize = ORDER / 2;
@@ -155,6 +157,29 @@ fn transposed(matrix: &[f32], rows: usize, columns: usize, padded: usize) -> Vec
     out
 }
 
+/// What a unit does with `u + v`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Activation {
+    /// `6 tanh(h/6) sigmoid(h)`.
+    BoundedSilu,
+    /// Its even half, `3 tanh(h/6) tanh(h/2)`; the odd one is `3 tanh(h/6)`, about `h/2`.
+    EvenHalf,
+    /// `u v / 2`, the product that the even half makes.
+    Product,
+}
+
+/// What is done to the first table before training.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FirstTable {
+    Drawn,
+    /// The 48 waves get equal powers.
+    EqualPowers,
+    /// A random change of the same size that leaves every power as it was.
+    KeptPowers,
+    /// `r → −r`: every power, amplitude and self copy stays, every drive turns its sign.
+    Negated,
+}
+
 /// What the network is made of; `REAL` is the one of `task.md`, the ideal has every switch off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Recipe {
@@ -166,8 +191,7 @@ pub struct Recipe {
     pub write_normalized: bool,
     /// The path `⟨x₀, r_q⟩` past the block.
     pub past: bool,
-    /// Bounded SiLU, or `u v / 2`, the product its even part makes.
-    pub silu: bool,
+    pub activation: Activation,
     pub adam: bool,
     pub decay: f64,
     /// Training on half of the table, or on all of it.
@@ -181,8 +205,7 @@ pub struct Recipe {
     /// Added to the seed of the first table, and to that of the first `Up` and `Down`.
     pub other_table: u32,
     pub other_units: u32,
-    /// The 48 waves have equal powers in the first table.
-    pub equal_powers: bool,
+    pub first_table: FirstTable,
 }
 
 pub const REAL: Recipe = Recipe {
@@ -191,7 +214,7 @@ pub const REAL: Recipe = Recipe {
     rows_normalized: true,
     write_normalized: true,
     past: true,
-    silu: true,
+    activation: Activation::BoundedSilu,
     adam: true,
     decay: 0.01,
     half: true,
@@ -201,7 +224,7 @@ pub const REAL: Recipe = Recipe {
     other_batches: 0,
     other_table: 0,
     other_units: 0,
-    equal_powers: false,
+    first_table: FirstTable::Drawn,
 };
 
 impl Recipe {
@@ -241,11 +264,12 @@ pub struct Network {
 
 const BOUND: f32 = 6.0;
 
-/// The activation and its slope.
-fn activation(value: f32) -> (f32, f32) {
+/// The activation, or its even half, and its slope.
+fn activation(value: f32, even: bool) -> (f32, f32) {
     let gate = (1.0 + (-value).exp()).recip();
     let odd = (value / BOUND).tanh();
-    (BOUND * odd * gate, (1.0 - odd * odd) * gate + BOUND * odd * gate * (1.0 - gate))
+    let level = if even { gate - 0.5 } else { gate };
+    (BOUND * odd * level, (1.0 - odd * odd) * level + BOUND * odd * gate * (1.0 - gate))
 }
 
 impl Network {
@@ -256,9 +280,7 @@ impl Network {
             let other = data::initial(seed + recipe.other_table, WIDTH, 1, HIDDEN);
             first[..TABLE].copy_from_slice(&other[..TABLE]);
         }
-        if recipe.equal_powers {
-            equalize(&mut first[..TABLE]);
-        }
+        change_table(&mut first[..TABLE], recipe.first_table, seed);
         let (table, rest) = first.split_at(TABLE);
         let mut weights = if recipe.free {
             let (rows, _) = rows_of(table, true);
@@ -295,11 +317,12 @@ impl Network {
             let inputs = reads[a as usize * HIDDEN..][..HIDDEN].iter().zip(&divides[b as usize * HIDDEN..][..HIDDEN]);
             let outputs = values[line.clone()].iter_mut().zip(&mut slopes[line.clone()]).zip(&mut others[line]);
             for ((&read, &divide), ((value, slope), other)) in inputs.zip(outputs) {
-                if self.recipe.silu {
-                    (*value, *slope) = activation(read + divide);
-                    *other = *slope;
-                } else {
-                    (*value, *slope, *other) = (read * divide / 2.0, divide / 2.0, read / 2.0);
+                match self.recipe.activation {
+                    Activation::Product => (*value, *slope, *other) = (read * divide / 2.0, divide / 2.0, read / 2.0),
+                    kind => {
+                        (*value, *slope) = activation(read + divide, kind == Activation::EvenHalf);
+                        *other = *slope;
+                    }
                 }
             }
         }
@@ -429,19 +452,26 @@ impl Network {
     }
 }
 
-/// Gives the 48 waves of the rows of the 96 units equal powers, the mean of what they had.
-fn equalize(table: &mut [f32]) {
+/// The power of each wave in 97 unit rows times `√128`.
+fn powers_of(rows: &[f32]) -> Vec<f64> {
+    coefficients(rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect()
+}
+
+/// Scales the 48 waves of the rows of the 96 units until each has the power `goal` names, or, without a goal,
+/// the mean of all. The rows stay unit rows.
+fn settle(table: &mut [f32], goal: Option<&[f64]>) {
     let (numbers, waves) = (by_logarithm(), waves_table());
     // The norms of the rows are taken again after each round, so a few rounds settle both.
     for _ in 0..50 {
         table.copy_from_slice(&rows_of(table, true).0);
         let parts = coefficients(table, WIDTH);
-        let powers: Vec<f64> = parts.iter().map(|part| part.iter().copied().map(power).sum()).collect();
+        let powers = powers_of(table);
         // The last wave has one coefficient where the others have two, so its power counts half as much.
         let weight = |place: usize| if place + 1 == FREQUENCIES { 1.0 } else { 2.0 };
         let mean = powers.iter().sum::<f64>() / FREQUENCIES as f64;
         for (place, part) in parts.iter().enumerate() {
-            let change = (mean / powers[place]).sqrt() - 1.0;
+            let wanted = goal.map_or(mean, |goal| goal[place]);
+            let change = (wanted / powers[place]).sqrt() - 1.0;
             for (wave, &number) in waves[place * ORDER..][..ORDER].iter().zip(&numbers) {
                 for (value, coefficient) in table[number * WIDTH..][..WIDTH].iter_mut().zip(part) {
                     let signal = ORDER as f64 * (coefficient.0 * wave[0] + coefficient.1 * wave[1]);
@@ -452,6 +482,39 @@ fn equalize(table: &mut [f32]) {
     }
     let scale = (WIDTH as f32).sqrt().recip();
     table.iter_mut().for_each(|value| *value *= scale);
+}
+
+/// The distance of two tables over the length of the first.
+fn distance(one: &[f32], two: &[f32]) -> f64 {
+    let squares = |values: &mut dyn Iterator<Item = f32>| values.map(|value| f64::from(value).powi(2)).sum::<f64>();
+    (squares(&mut one.iter().zip(two).map(|(one, two)| one - two)) / squares(&mut one.iter().copied())).sqrt()
+}
+
+/// Changes the first table as `kind` says. Rows with equal or with kept powers become unit rows.
+fn change_table(table: &mut [f32], kind: FirstTable, seed: u32) {
+    match kind {
+        FirstTable::Drawn => {}
+        FirstTable::Negated => table.iter_mut().for_each(|value| *value = -*value),
+        FirstTable::EqualPowers => settle(table, None),
+        FirstTable::KeptPowers => {
+            let rows = rows_of(table, true).0;
+            let powers = powers_of(&rows);
+            let unit: Vec<f32> = rows.iter().map(|value| value / (WIDTH as f32).sqrt()).collect();
+            let mut even = unit.clone();
+            settle(&mut even, None);
+            let size = distance(&unit, &even);
+            let mut noise = data::Random(u64::from(seed) ^ 0x6b65_7074).normals(TABLE, 1.0);
+            // Row 0 is in no wave, and evening the powers leaves it alone.
+            noise[..WIDTH].fill(0.0);
+            let mut factor = size / (WIDTH as f64).sqrt();
+            for _ in 0..4 {
+                let moved = unit.iter().zip(&noise).map(|(value, noise)| value + factor as f32 * noise);
+                table.iter_mut().zip(moved).for_each(|(value, moved)| *value = moved);
+                settle(table, Some(&powers));
+                factor *= size / distance(&unit, table);
+            }
+        }
+    }
 }
 
 /// `u = Up · r`, `v = Up · J r`, `w = Down · r`.
@@ -614,17 +677,6 @@ pub fn drives(functions: &[Vec<f32>; 3]) -> Vec<f64> {
     unit_waves(functions).iter().map(|units| units.iter().map(of_unit).sum()).collect()
 }
 
-/// How fast the drive of each frequency grows at the start in tied rows of these powers, up to one factor:
-/// `|R|² Σ_i (|v̂ŵ|² + |ûŵ|² + |ûv̂|²)`, a sum of positive terms.
-fn speeds(functions: &[Vec<f32>; 3], powers: &[f64]) -> Vec<f64> {
-    let of_unit = |waves: &[Complex; 3]| {
-        let [read, divide, write] = waves.map(power);
-        divide * write + read * write + read * divide
-    };
-    let units = unit_waves(functions);
-    units.iter().zip(powers).map(|(units, power)| power * units.iter().map(of_unit).sum::<f64>()).collect()
-}
-
 /// The blow-up time of each wave of each unit, `[unit][frequency − 1]`.
 pub fn blow_ups(functions: &[Vec<f32>; 3], rate: f64) -> Vec<Vec<f64>> {
     let waves = unit_waves(functions);
@@ -637,6 +689,15 @@ pub fn blow_ups(functions: &[Vec<f32>; 3], rate: f64) -> Vec<Vec<f64>> {
 
 fn least(values: &[f64]) -> usize {
     (0..values.len()).min_by(|&one, &two| values[one].total_cmp(&values[two])).unwrap()
+}
+
+/// The strength of every unit: the product of the amplitudes of its three functions over the 96 units.
+fn strengths(functions: &[Vec<f32>; 3]) -> Vec<f64> {
+    let size = |function: &Vec<f32>, unit: usize| {
+        let squares = (1..P).map(|number| f64::from(function[number * HIDDEN + unit]).powi(2)).sum::<f64>();
+        (squares / ORDER as f64).sqrt()
+    };
+    (0..HIDDEN).map(|unit| functions.iter().map(|function| size(function, unit)).product()).collect()
 }
 
 /// How strong each frequency is among the units, as `neurons::summarize` counts it: a unit's whole strength
@@ -754,61 +815,6 @@ pub fn small_race(weights: &[f32], normalized: bool, adam: bool, steps: usize) -
     drives(&functions(&rows, &rows, &rows, &weights[TABLE..][..SQUARE], &weights[TABLE + SQUARE..]))
 }
 
-/// What the first weights say of each frequency. They are those of `start`, the real recipe with the first
-/// weights that the scored one trained from.
-struct Scores {
-    names: Vec<&'static str>,
-    values: Vec<Vec<f64>>,
-}
-
-/// How many units have their least time on each wave, a tie between counts going to the earlier one.
-fn counts(times: &[Vec<f64>]) -> Vec<f64> {
-    let mut counts = vec![0.0; FREQUENCIES];
-    times.iter().for_each(|unit| counts[least(unit)] += 1.0);
-    for (place, count) in counts.iter_mut().enumerate() {
-        *count += 1e-3 / (1.0 + times.iter().map(|unit| unit[place]).fold(f64::INFINITY, f64::min));
-    }
-    counts
-}
-
-/// The steps of the race of small logits before it is read, fixed before any was compared with a winner.
-const RACE_STEPS: usize = 100;
-
-fn scores(seed: u32, start: Recipe) -> Scores {
-    let network = Network::new(seed, start);
-    let first = network.functions();
-    let rows = rows_of(&network.weights[..TABLE], true).0;
-    let powers: Vec<f64> = coefficients(&rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect();
-    let times = blow_ups(&first, 1.0);
-    // With tied rows each wave runs at its own rate, its power in the rows.
-    let corrected: Vec<Vec<f64>> =
-        times.iter().map(|unit| unit.iter().zip(&powers).map(|(time, power)| time / power).collect()).collect();
-    let [chosen, chosen_tied] = [&times, &corrected].map(|times| counts(times));
-    let race = |normalized: bool, adam: bool| small_race(&network.weights, normalized, adam, RACE_STEPS);
-    Scores {
-        names: vec![
-            "row power",
-            "drive",
-            "drive's speed",
-            "units by T",
-            "units by T, tied rate",
-            "race",
-            "race, rows normalized",
-            "race, normalized, Adam",
-        ],
-        values: vec![
-            powers.clone(),
-            drives(&first),
-            speeds(&first, &powers),
-            chosen,
-            chosen_tied,
-            race(false, false),
-            race(true, false),
-            race(true, true),
-        ],
-    }
-}
-
 /// Runs `work` on every item on three threads, in order.
 fn spread<Item: Sync, Out: Send>(items: &[Item], work: impl Fn(&Item) -> Out + Sync) -> Vec<Out> {
     let next = AtomicUsize::new(0);
@@ -848,9 +854,10 @@ fn units_table() -> Vec<Row> {
 
 /// The ideal model against its closed form: free functions at a small start, the whole table, gradient flow
 /// of the full cross-entropy in its own time.
-pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
+pub fn check(seeds: &[u32], scale: f32, steps: usize, stride: f64) -> String {
     let cells = units_table();
-    let recipe = Recipe { free: true, silu: false, past: false, adam: false, half: false, scale, ..REAL };
+    let recipe =
+        Recipe { free: true, activation: Activation::Product, past: false, adam: false, half: false, scale, ..REAL };
     let reports = spread(seeds, |&seed| {
         let mut network = Network::new(seed, recipe);
         let first = network.functions();
@@ -859,6 +866,17 @@ pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
         let waves = unit_waves(&first);
         let foretold = blow_ups(&first, rate);
         let choices: Vec<usize> = foretold.iter().map(|unit| least(unit)).collect();
+        // Rivals of the blow-up time: the largest product of the three amplitudes, its real part, the largest `u`.
+        let rival = |of: fn(&[Complex; 3]) -> f64| -> Vec<usize> {
+            let best = |unit: usize| least(&waves.iter().map(|units| -of(&units[unit])).collect::<Vec<_>>());
+            (0..HIDDEN).map(best).collect()
+        };
+        let rivals = [
+            rival(|waves| waves.iter().copied().map(power).product()),
+            rival(|waves| times(waves[0], conjugate(times(waves[1], waves[2]))).0),
+            rival(|waves| power(waves[0])),
+        ];
+        let begun = strengths(&first);
         // Each unit's chosen wave is timed when its power has grown tenfold.
         let levels: Vec<f64> = (0..HIDDEN).map(|unit| 10.0 * power(waves[choices[unit]][unit][0])).collect();
         let mut crossed = vec![f64::INFINITY; HIDDEN];
@@ -877,7 +895,7 @@ pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
                 let norm = |values: &[f32]| {
                     (0..3 * P).map(|row| f64::from(values[row * HIDDEN + unit]).powi(2)).sum::<f64>().sqrt()
                 };
-                step = step.min(0.03 * norm(&network.weights) / norm(&gradient));
+                step = step.min(stride * norm(&network.weights) / norm(&gradient));
             }
             add(&mut network.weights, &gradient, -step as f32);
             (time, last) = (time + step, step);
@@ -897,7 +915,10 @@ pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
             };
             ends.push(neurons::read(&signal(0), &signal(1), &signal(2)).k[0] - 1);
         }
-        let hits = (0..HIDDEN).filter(|&unit| ends[unit] == choices[unit]).count();
+        let agree = |choices: &[usize]| (0..HIDDEN).filter(|&unit| ends[unit] == choices[unit]).count();
+        let hits = agree(&choices);
+        let rivals = rivals.map(|choices| format!("{:.3}", agree(&choices) as f64 / HIDDEN as f64)).join(",");
+        let grown = strengths(&last).iter().zip(&begun).filter(|(end, start)| **end >= 2.0 * **start).count();
         let mut order: Vec<usize> = (0..HIDDEN).collect();
         order.sort_by(|&one, &two| foretold[one][choices[one]].total_cmp(&foretold[two][choices[two]]));
         let early = order[..HIDDEN / 4].iter().filter(|&&unit| ends[unit] == choices[unit]).count();
@@ -913,16 +934,18 @@ pub fn check(seeds: &[u32], scale: f32, steps: usize) -> String {
         let shares = shares(&last);
         let held = shares.iter().filter(|&&share| share > 0.0).count();
         let main = main_waves(&shares).iter().filter(|&&main| main).count();
+        let loud = shares.iter().filter(|&&share| share > 0.001).count();
+        let effective = judge::effective_number(&shares);
         let cells_right = right(&network, &cells);
         format!(
-            "{seed},{scale},{steps},{before:.4},{cells_right:.3},{:.3},{:.3},{:.3},{},{held},{main}",
+            "{seed},{scale},{stride},{steps},{before:.4},{cells_right:.3},{:.3},{:.3},{:.3},{},{rivals},{grown},{held},{loud},{main},{effective:.1}",
             hits as f64 / HIDDEN as f64,
             early as f64 / (HIDDEN / 4) as f64,
             late as f64 / (HIDDEN / 4) as f64,
             median(ratios)
         )
     });
-    "seed,scale,steps,loss,right,hits,hits_early,hits_late,time_ratio_early,waves_held,main\n".to_owned()
+    "seed,scale,stride,steps,loss,right,hits,hits_early,hits_late,time_ratio_early,hits_of_product,hits_of_real_part,hits_of_u,units_doubled,waves_held,waves_0.1%,main,effective_number\n".to_owned()
         + &reports.join("\n")
 }
 
@@ -948,7 +971,7 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
         rows_normalized: false,
         write_normalized: false,
         past: false,
-        silu: false,
+        activation: Activation::Product,
         adam: false,
         decay: 0.0,
         half: false,
@@ -960,8 +983,12 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
     let rows = Recipe { rows_normalized: true, ..sized };
     let write = Recipe { write_normalized: true, ..rows };
     let past = Recipe { past: true, ..write };
-    let silu = Recipe { silu: true, ..past };
+    let silu = Recipe { activation: Activation::BoundedSilu, ..past };
     let adam = Recipe { adam: true, ..silu };
+    let product = Recipe { activation: Activation::Product, ..REAL };
+    let even = Recipe { activation: Activation::EvenHalf, ..REAL };
+    let without = Recipe { past: false, ..REAL };
+    let negated = |recipe: Recipe| Recipe { first_table: FirstTable::Negated, ..recipe };
     vec![
         ("1 ideal", ideal),
         ("2 tied rows", tied),
@@ -977,8 +1004,8 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
         ("whole table", Recipe { half: false, ..REAL }),
         ("no decay", Recipe { decay: 0.0, ..REAL }),
         ("flow for adam", Recipe { adam: false, ..REAL }),
-        ("product for silu", Recipe { silu: false, ..REAL }),
-        ("no path past", Recipe { past: false, ..REAL }),
+        ("product for silu", product),
+        ("no path past", without),
         ("write not normalized", Recipe { write_normalized: false, ..REAL }),
         ("rows not normalized", Recipe { rows_normalized: false, ..REAL }),
         ("three tables", Recipe { tied: false, ..REAL }),
@@ -987,13 +1014,24 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
         ("adam ideal, small", Recipe { free: true, adam: true, ..ideal }),
         ("table alone kept", Recipe { other_units: 5000, ..REAL }),
         ("units alone kept", Recipe { other_table: 5000, ..REAL }),
-        ("equal powers", Recipe { equal_powers: true, ..REAL }),
+        ("equal powers", Recipe { first_table: FirstTable::EqualPowers, ..REAL }),
+        ("kept powers", Recipe { first_table: FirstTable::KeptPowers, ..REAL }),
+        ("even half of silu", even),
+        ("negated real", negated(REAL)),
+        ("negated product for silu", negated(product)),
+        ("negated no path past", negated(without)),
+        ("negated even half of silu", negated(even)),
         ("tied, small, adam", Recipe { adam: true, ..tied }),
     ]
 }
 
 /// Trains `recipe` from the first weights of `seed` for `steps` updates.
 pub fn train(seed: u32, recipe: Recipe, steps: usize) -> (Network, f64) {
+    train_watched(seed, recipe, steps, &mut |_, _| ())
+}
+
+/// `train`, showing `watch` the network after each number of updates, from 0 on.
+fn train_watched(seed: u32, recipe: Recipe, steps: usize, watch: &mut dyn FnMut(usize, &Network)) -> (Network, f64) {
     let Split { train, heldout } = Split::new(seed + recipe.other_split);
     let cells: Vec<Row> = if recipe.half { train } else { train.into_iter().chain(heldout).collect() };
     let mut network = Network::new(seed, recipe);
@@ -1002,11 +1040,13 @@ pub fn train(seed: u32, recipe: Recipe, steps: usize) -> (Network, f64) {
     if recipe.free {
         optimizer.rate *= (WIDTH as f64).sqrt();
     }
-    for _ in 0..steps {
+    watch(0, &network);
+    for step in 1..=steps {
         let batch: Vec<Row> =
             if recipe.batches { sampler.next().iter().map(|&place| cells[place]).collect() } else { cells.clone() };
         let (loss, gradient) = network.gradient(&batch);
         optimizer.update(&mut network.weights, &gradient, loss);
+        watch(step, &network);
     }
     (network, optimizer.average)
 }
@@ -1040,84 +1080,6 @@ pub fn shared(folder: &Path, seeds: &[u32], epoch: usize) -> crate::Result<Strin
     Ok(lines.into_iter().collect::<crate::Result<Vec<_>>>()?.join("\n") + "\n")
 }
 
-/// Reads lines of `ladder`: for each recipe, how well each score of the first weights ranks its own winners,
-/// how many waves it keeps, and how many of the winners of `reference` from the same first weights are its own.
-pub fn judge(text: &str, reference: &str, scored: bool) -> String {
-    let mut networks: Vec<(String, u32, Vec<f64>)> = Vec::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        let fields: Vec<&str> = line.split(',').collect();
-        let shares = fields[4..].iter().map(|field| field.parse().unwrap()).collect();
-        networks.push((fields[0].into(), fields[1].parse().unwrap(), shares));
-    }
-    // The recipes that do not swap or even the first weights are scored from the real ones.
-    let start = |name: &str| {
-        let recipe = recipes().into_iter().find(|(known, _)| *known == name).map_or(REAL, |(_, recipe)| recipe);
-        let Recipe { other_table, other_units, equal_powers, .. } = recipe;
-        Recipe { other_table, other_units, equal_powers, ..REAL }
-    };
-    let mut starts: Vec<(u32, Recipe)> = Vec::new();
-    for (name, seed, _) in &networks {
-        if !starts.contains(&(*seed, start(name))) {
-            starts.push((*seed, start(name)));
-        }
-    }
-    let known = if scored { spread(&starts, |&(seed, start)| scores(seed, start)) } else { Vec::new() };
-    let mut names: Vec<&String> = Vec::new();
-    networks.iter().for_each(|network| {
-        if !names.contains(&&network.0) {
-            names.push(&network.0);
-        }
-    });
-    let mut out = String::new();
-    for name in names {
-        let own: Vec<_> = networks.iter().filter(|network| &network.0 == name).collect();
-        writeln!(out, "\n{name}: {} networks", own.len()).unwrap();
-        let count = |least: f64| median(own.iter().map(|n| n.2.iter().filter(|&&share| share > least).count() as f64));
-        writeln!(out, "  waves with a unit of 0.1% {}, main {}", count(0.001), count(MAIN_SHARE)).unwrap();
-        let (mut kept, mut chance, mut same) = (Vec::new(), Vec::new(), Vec::new());
-        for (_, seed, shares) in &own {
-            if let Some((.., real)) = networks.iter().find(|network| network.0 == reference && network.1 == *seed) {
-                let (real, mine) = (main_waves(real), main_waves(shares));
-                let both = real.iter().zip(&mine).filter(|(one, two)| **one && **two).count() as f64;
-                let wins = |waves: &[bool]| waves.iter().filter(|&&wins| wins).count() as f64;
-                kept.push(both / wins(&real));
-                chance.push(wins(&mine) / FREQUENCIES as f64);
-                same.push(ranking(shares, &real));
-            }
-        }
-        writeln!(
-            out,
-            "  winners of `{reference}` kept {}, by chance {}, ranked by this one's shares {}",
-            median(kept),
-            median(chance),
-            median(same)
-        )
-        .unwrap();
-        for score in 0..known.first().map_or(0, |scores| scores.names.len()) {
-            let pairs: Vec<(&[f64], Vec<bool>)> = own
-                .iter()
-                .map(|(name, seed, shares)| {
-                    let place = starts.iter().position(|other| *other == (*seed, start(name))).unwrap();
-                    (&known[place].values[score][..], main_waves(shares))
-                })
-                .collect();
-            let all = median(pairs.iter().map(|(scores, winners)| ranking(scores, winners)));
-            let top = median(pairs.iter().map(|(scores, winners)| hits(scores, winners)));
-            let mut wins = [0; 6];
-            for (scores, winners) in &pairs {
-                order(scores)
-                    .iter()
-                    .enumerate()
-                    .for_each(|(rank, &place)| wins[rank / 8] += usize::from(winners[place]));
-            }
-            let rates = wins.map(|wins| format!("{:.2}", wins as f64 / (8 * pairs.len()) as f64)).join(" ");
-            writeln!(out, "  {}: AUC {all}, winners at the top {top}, won by eights {rates}", known[0].names[score])
-                .unwrap();
-        }
-    }
-    out
-}
-
 fn numbers(text: &str) -> crate::Result<Vec<u32>> {
     let mut out = Vec::new();
     for part in text.split(',') {
@@ -1129,12 +1091,37 @@ fn numbers(text: &str) -> crate::Result<Vec<u32>> {
     Ok(out)
 }
 
-/// `ideal check SEEDS SCALE STEPS`, `ideal ladder NAME,... SEEDS STEPS`, `ideal shared FOLDER SEEDS EPOCH`,
-/// `ideal judge REFERENCE FILE...`, with `--plain` for no scores.
+fn moments(text: &str) -> crate::Result<Vec<usize>> {
+    Ok(numbers(text)?.into_iter().map(|number| number as usize).collect())
+}
+
+fn trained(files: &[&str]) -> crate::Result<Vec<judge::Trained>> {
+    let mut out = Vec::new();
+    for file in files {
+        out.extend(judge::parse(&std::fs::read_to_string(file)?));
+    }
+    Ok(out)
+}
+
+/// `ideal check SEEDS SCALE STEPS STRIDE`, `ideal ladder NAME,... SEEDS STEPS`, `ideal shared FOLDER SEEDS EPOCH`,
+/// `ideal judge REFERENCE FILE...` with `--plain` for no scores, `ideal slope SEEDS`,
+/// `ideal early NAME,... SEEDS UPDATE,... FILE...`, `ideal later FOLDER SEEDS EPOCH,... FILE`; the files hold lines
+/// of `ladder` or `shared` and name the winners.
 pub fn command(args: &[String]) -> crate::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        ["check", seeds, scale, steps] => println!("{}", check(&numbers(seeds)?, scale.parse()?, steps.parse()?)),
+        ["check", seeds, scale, steps, stride] => {
+            println!("{}", check(&numbers(seeds)?, scale.parse()?, steps.parse()?, stride.parse()?));
+        }
+        ["slope", seeds] => print!("{}", early::slope(&numbers(seeds)?)),
+        ["early", names, seeds, updates, ref files @ ..] => {
+            let names: Vec<&str> = names.split(',').collect();
+            print!("{}", early::early(&names, &numbers(seeds)?, &moments(updates)?, &trained(files)?));
+        }
+        ["later", folder, seeds, epochs, file] => {
+            let finals = trained(&[file])?;
+            print!("{}", early::later(Path::new(folder), &numbers(seeds)?, &moments(epochs)?, &finals)?);
+        }
         ["ladder", names, seeds, steps] => {
             print!("{}", ladder(&names.split(',').collect::<Vec<_>>(), &numbers(seeds)?, steps.parse()?));
         }
@@ -1146,9 +1133,9 @@ pub fn command(args: &[String]) -> crate::Result<()> {
             for file in files.iter().filter(|file| **file != "--plain") {
                 text += &std::fs::read_to_string(file)?;
             }
-            println!("{}", judge(&text, reference, !files.contains(&"--plain")));
+            println!("{}", judge::judge(&text, reference, !files.contains(&"--plain")));
         }
-        _ => return Err("usage: ideal check|ladder|shared|judge, see race_ideal.rs".into()),
+        _ => return Err("usage: ideal check|ladder|shared|judge|slope|early|later, see race_ideal.rs".into()),
     }
     Ok(())
 }
@@ -1234,8 +1221,14 @@ mod tests {
     /// small, up to one factor.
     #[test]
     fn the_small_race_is_the_flow_of_small_logits() {
-        let recipe =
-            Recipe { rows_normalized: false, write_normalized: false, past: false, silu: false, scale: 0.1, ..REAL };
+        let recipe = Recipe {
+            rows_normalized: false,
+            write_normalized: false,
+            past: false,
+            activation: Activation::Product,
+            scale: 0.1,
+            ..REAL
+        };
         let network = Network::new(3, recipe);
         let whole = network.gradient(&units_table()).1;
         let small = small_gradient(&network.weights, false);
