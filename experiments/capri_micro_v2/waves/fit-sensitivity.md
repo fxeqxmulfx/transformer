@@ -138,7 +138,7 @@ Numbers are means over networks ± the standard error. "Pairs": the chance that 
    pairs of 100 networks that no fit has used (0.847 before it), and with equal powers in 0.73 (0.49 before it, by construction).
 2. **The slopes of the training name the formula without seeing an outcome.** Six terms, their weights fitted to the slopes of three networks: correlation 0.845 ± 0.004 with the log strengths after 450 updates on 100 networks that no fit has used (1101 to 1200), 0.890 ± 0.007
    of the pairs (the best score fitted to outcomes: 0.895). Twelve terms from two networks of equal powers: 0.660 ± 0.012 and 0.785 ± 0.013 on 40 new ones (best known there: 0.66 of the pairs).
-3. **It is a cause.** A start moved by 1.6% of its length along the formula of a wave drawn at random makes this wave win in 18 of 18 networks; a random move of the same length changes nothing. With the table untouched and the same way gone in `Up` and `Down` alone, 11 of the 14 that had lost win.
+3. **It is a cause.** A start moved by 1.6% of its length along the formula of a wave drawn at random makes this wave win in 18 of 18 pushes (9 networks); a random move of the same length changes nothing. With the table untouched and the same way gone in `Up` and `Down` alone, 11 of the 14 that had lost win.
 4. **What is left has no simple formula.** The slopes give the mean degree of the outcome in the Gaussian start: 5.4 after 450 updates. The part that the formula holds has degree 2.7, the rest degree 12.
 5. **Waves do not meet by arithmetic.** The slope of `F_k` in another wave `j` points to the plane of `k` (5 to 6 times chance), and to `j ± k` no more than to any wave (1.0 times).
 
