@@ -140,3 +140,8 @@ A test of the regression by intervention: fitted anew to the starts 3061 to 3200
 
 30. It foretells the changed networks as well as untouched ones (0.55 to 0.60 on the half), the score of the old start foretells them worse (0.35 to 0.50), and the change of the score goes with the
     change of the outcome: 0.55 for `copies` (whose cause it reads), 0.25 for `turned`, `partly` and `shifted` (whose cause it reads badly).
+
+The waves left alone in `partly` keep every quantity of their own, so no score made of a wave's own quantities can have more of the variance than the agreement among them. On the half that bound (0.55) contains what
+the half does. On the whole table it does not; so 40 starts again there (`partly-whole`, `shifted-whole`, compared with `whole`, same batches).
+
+31. Among the waves left alone 0.62 (0.55 to 0.70), among the turned 0.42; `shifted-whole` 0.58.

@@ -126,7 +126,7 @@ pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
     let (mut weights, order) = (even_start(seed), order(seed));
     match arm {
         Arm::First | Arm::Second | Arm::Whole | Arm::Again | Arm::Twin | Arm::Natural => {}
-        Arm::Partly => {
+        Arm::Partly | Arm::PartlyWhole => {
             let mut random = data::Random(u64::from(seed) ^ 0x706172746c790001);
             let mut angles = vec![0.0; COUNT];
             let tau = std::f64::consts::TAU;
@@ -148,7 +148,7 @@ pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
             settle(&mut weights, &wanted);
             set_copies(&mut weights, &copies);
         }
-        Arm::Shifted => {
+        Arm::Shifted | Arm::ShiftedWhole => {
             let numbers = numbers_by_logarithm();
             let shift = shift(seed);
             let old = weights.clone();
@@ -251,14 +251,23 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
                 note(name, product(&result, plain));
             }
         }
+        let among = |places: &[usize], first: &[f64], second: &[f64]| {
+            let part = |values: &[f64]| standardized(&places.iter().map(|&place| values[place]).collect::<Vec<_>>());
+            product(&part(first), &part(second))
+        };
         if let (Some(result), Some(plain)) = (outcome(Arm::Partly, seed), &plain) {
-            let among = |places: &[usize]| {
-                let part = |values: &[f64]| standardized(&places.iter().map(|&place| values[place]).collect::<Vec<_>>());
-                product(&part(&result), &part(plain))
-            };
             note("partly turned: agreement with the untouched network", product(&result, plain));
-            note("partly turned: the same among the turned waves", among(&order[..COUNT / 2]));
-            note("partly turned: the same among the waves left alone", among(&order[COUNT / 2..]));
+            note("partly turned: the same among the turned waves", among(&order[..COUNT / 2], &result, plain));
+            note("partly turned: the same among the waves left alone", among(&order[COUNT / 2..], &result, plain));
+        }
+        if let Some(whole) = outcome(Arm::Whole, seed) {
+            if let Some(result) = outcome(Arm::ShiftedWhole, seed) {
+                note("logarithm shifted, whole table: agreement with the untouched network there", product(&result, &whole));
+            }
+            if let Some(result) = outcome(Arm::PartlyWhole, seed) {
+                note("partly turned, whole table: agreement among the turned waves", among(&order[..COUNT / 2], &result, &whole));
+                note("partly turned, whole table: agreement among the waves left alone", among(&order[COUNT / 2..], &result, &whole));
+            }
         }
         if let (Some(whole), Some(again)) = (outcome(Arm::Whole, seed), outcome(Arm::Again, seed)) {
             note("whole table, two orders of the batches: agreement", product(&whole, &again));

@@ -146,15 +146,18 @@ enum Arm {
     Shaken,
     /// As `Whole`, in another order: what the batches alone change.
     Again,
+    /// The starts of `Partly` and of `Shifted` on the whole table, with the batches of `Whole`.
+    PartlyWhole,
+    ShiftedWhole,
     /// The first weights of a shared network as they are, with another half in another order.
     Twin,
     /// The shared networks of the first round, with their natural powers; they are only read.
     Natural,
 }
 
-const ARMS: [Arm; 12] = [
+const ARMS: [Arm; 14] = [
     Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::Again,
-    Arm::Twin, Arm::Natural,
+    Arm::PartlyWhole, Arm::ShiftedWhole, Arm::Twin, Arm::Natural,
 ];
 
 impl Arm {
@@ -170,6 +173,8 @@ impl Arm {
             Arm::Shifted => "shifted",
             Arm::Shaken => "shaken",
             Arm::Again => "again",
+            Arm::PartlyWhole => "partly-whole",
+            Arm::ShiftedWhole => "shifted-whole",
             Arm::Twin => "twin",
             Arm::Natural => "natural",
         }
@@ -181,13 +186,13 @@ impl Arm {
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
         let own = match self {
-            Arm::Second | Arm::Whole | Arm::Twin => seed + OTHER,
+            Arm::Second | Arm::Whole | Arm::Twin | Arm::PartlyWhole | Arm::ShiftedWhole => seed + OTHER,
             Arm::Again => seed + 2 * OTHER,
             _ => seed,
         };
         let split = Split::new(own);
         let mut cells = split.train;
-        if matches!(self, Arm::Whole | Arm::Again) {
+        if matches!(self, Arm::Whole | Arm::Again | Arm::PartlyWhole | Arm::ShiftedWhole) {
             cells.extend(split.heldout);
         }
         let count = cells.len();
