@@ -14,13 +14,15 @@ mod measure;
 mod model;
 #[cfg(test)]
 mod reference;
+mod renamed;
 mod spectrum;
 mod split;
 
 use functions::{Clock, Found, Function, NAMES};
 use measure::Tally;
 use model::{BANDS, HEADS, LAYERS, Model, PARAMETERS, Program, SCALARS_AT, STATES, UNITS, WIDTH};
-use spectrum::{Random, Spectrum, largest, ninety};
+use renamed::{AtSummand, Renamed};
+use spectrum::{Null, Random, Spectrum, largest, ninety};
 use split::{MODULUS, Part, Split};
 use std::{env, fs, path::Path, time::Instant};
 
@@ -77,27 +79,38 @@ fn compare(tally: &Tally, split: &Split, program: Program, log: &str, update: &s
     }
 }
 
-/// The share of the stream and, in each basis, the largest share and the number for 90%.
+/// The share of the stream, for a function of `x` how much of it is the value at 0, and in each basis the largest
+/// share, bold if it is above that of every relabelling, and the number for 90%.
 fn cell(found: &[Found], function: Function, state: usize) -> String {
     let found = found.iter().find(|found| (found.function, found.state) == (function, state)).unwrap();
     let Some(reading) = &found.reading else { return "–".into() };
-    let [characters, waves] = [&reading.characters.shares, &reading.waves.shares]
-        .map(|shares| format!("{:.1} / {}", 100.0 * largest(shares), ninety(shares)));
-    format!("{:.1}: {characters}, {waves}", 100.0 * found.share)
+    let [characters, waves] = [&reading.characters, &reading.waves].map(|spectrum| {
+        let found = largest(&spectrum.shares);
+        let mark = if spectrum.stands_out() { "**" } else { "" };
+        format!("{mark}{:.1}{mark} / {}", 100.0 * found, ninety(&spectrum.shares))
+    });
+    let zero = match function {
+        Function::Summand | Function::Answer => String::new(),
+        _ => format!(" ({:.0})", 100.0 * reading.zero),
+    };
+    format!("{:.1}{zero}: {characters}, {waves}", 100.0 * found.share)
 }
 
-/// `largest share (null mean, null most) by the smallest number for 90% (null mean, null least): leaders`.
+/// `largest share (mean, most under each null) by the smallest number for 90% (mean, least under each null): leaders`,
+/// with a star if the largest share is above that of every relabelling. The scores have the first null alone.
 fn describe(spectrum: &Spectrum) -> String {
     let leaders = spectrum.leaders(4);
     let leaders = leaders.iter().map(|&frequency| format!("{frequency}:{:.1}", 100.0 * spectrum.shares[frequency - 1]));
+    let largest_of = |null: &Null| format!("{:4.1} {:4.1}", 100.0 * null.largest[0], 100.0 * null.largest[1]);
+    let ninety_of = |null: &Null| format!("{:4.1} {:2.0}", null.ninety[0], null.ninety[1]);
+    let all = |of: &dyn Fn(&Null) -> String| format!("({})", Vec::from_iter(spectrum.nulls.iter().map(of)).join(" | "));
     format!(
-        "{:5.1} ({:4.1} {:4.1}) {:2} ({:4.1} {:2.0}) [{}]",
+        "{:5.1}{} {} {:2} {} [{}]",
         100.0 * largest(&spectrum.shares),
-        100.0 * spectrum.null.largest[0],
-        100.0 * spectrum.null.largest[1],
+        if spectrum.stands_out() { '*' } else { ' ' },
+        all(&largest_of),
         ninety(&spectrum.shares),
-        spectrum.null.ninety[0],
-        spectrum.null.ninety[1],
+        all(&ninety_of),
         Vec::from_iter(leaders).join(" ")
     )
 }
@@ -110,7 +123,7 @@ fn state_name(state: usize) -> String {
     }
 }
 
-fn report(tally: &Tally, split: &Split, threads: usize, update: &str) {
+fn report(tally: &Tally, renamed: &Renamed, split: &Split, threads: usize, update: &str) {
     let mut rights = Vec::new();
     for (part, name, _) in PARTS {
         let triples = split.triples(part);
@@ -135,16 +148,23 @@ fn report(tally: &Tally, split: &Split, threads: usize, update: &str) {
     let cells = functions::cell_shares(tally).map(|share| format!("{:.1}", 100.0 * share));
     println!("  share of the stream at c that is a function of (x, c), after each write: {}", cells.join(" "));
     println!(
-        "  {:<23}{:<16}{:>6}  {:<68}{:<68}at 0",
-        "function", "after", "share", "characters: largest (null) by 90% (null)", "waves: the same"
+        "  {:<23}{:<16}{:>6}  {:<22}{:<112}{:<112}at 0",
+        "function",
+        "after",
+        "share",
+        "(renamed)",
+        "characters: largest (dealt | renamed) by 90% (dealt | renamed)",
+        "waves: the same"
     );
-    let all_found = functions::read_all(tally, threads);
+    let all_found = functions::read_all(tally, Some(renamed), threads);
     for found in &all_found {
         let (_, name) = NAMES.into_iter().find(|&(function, _)| function == found.function).unwrap();
         let after = if found.function == Function::Scores { state_name(STATES - 1) } else { state_name(found.state) };
         let reading = found.reading.as_ref().map_or("too small to read".into(), |reading| {
             let [characters, waves] = [&reading.characters, &reading.waves].map(describe);
-            format!("{characters:<68}{waves:<68}{:4.1}", 100.0 * reading.zero)
+            let spreads = reading.spreads.iter().map(|[mean, most]| format!("{:.1} {:.1}", 100.0 * mean, 100.0 * most));
+            let spreads = format!("({})", Vec::from_iter(spreads).join(" | "));
+            format!("{spreads:<22}{characters:<112}{waves:<112}{:4.1}", 100.0 * reading.zero)
         });
         println!("  {name:<23}{after:<16}{:6.1}  {reading}", 100.0 * found.share);
     }
@@ -185,17 +205,20 @@ fn main() {
         }
     }
     let program = program.expect("--program capri_milli_mixed or capri_milli_v3");
-    let split = Split::new(seed, pairs);
+    let (split, renamings) = (Split::new(seed, pairs), renamed::renamings());
     for file in files {
         let start = Instant::now();
         let name = Path::new(&file).file_stem().and_then(|name| name.to_str()).unwrap_or_default();
         let update = name.rsplit_once('-').map_or(name, |(_, update)| update);
-        let tally = Tally::new(&Model::new(&read_parameters(&file, program), program), threads);
+        let model = Model::new(&read_parameters(&file, program), program);
+        let mut at_summand = AtSummand::new(&renamings);
+        let tally = Tally::new(&model, threads, |summands, stream| at_summand.add(summands, stream, threads));
+        let renamed = Renamed::new(at_summand, &tally.pairs, threads);
         println!("{file}");
         if let Some(log) = &log {
             compare(&tally, &split, program, log, update);
         }
-        report(&tally, &split, threads, update);
+        report(&tally, &renamed, &split, threads, update);
         println!("  {:.1} s", start.elapsed().as_secs_f64());
     }
 }

@@ -4,12 +4,18 @@ use crate::{
     model::{Earlier, Memory, Model, STATES, WIDTH, product},
     split::{DENOMINATORS, MODULUS, TRIPLES, TRIPLES_OF_QUOTIENT, Triple},
 };
-use std::{sync::Mutex, thread};
+use std::{ops::Range, sync::Mutex, thread};
 
 /// The numbers of one quotient in [`Tally::pairs`], [`Tally::cells`] and [`Tally::scores`].
 pub const PAIRS_OF_QUOTIENT: usize = STATES * DENOMINATORS * WIDTH;
 pub const CELLS_OF_QUOTIENT: usize = STATES * MODULUS * WIDTH;
 pub const SCORES_OF_QUOTIENT: usize = MODULUS * MODULUS;
+
+/// The pairs `(a, b)`, and the writes, after which the stream at `c` depends on them.
+pub const PAIRS: usize = MODULUS * DENOMINATORS;
+pub const WRITES: usize = STATES - 1;
+/// The summands that run together. Their stream is in memory whole, 0.53 GB; that of all summands would take 3.7 GB.
+const SUMMANDS: usize = 14;
 
 /// What is kept of the stream and the scores. Write `x = a / b` for the quotient.
 pub struct Tally {
@@ -29,6 +35,22 @@ pub struct Tally {
     pub losses: Vec<f32>,
 }
 
+/// Does the work of every item on some threads.
+pub fn for_each<Item: Send>(threads: usize, items: impl Iterator<Item = Item> + Send, work: impl Fn(Item) + Sync) {
+    let items = Mutex::new(items);
+    thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let next = items.lock().unwrap().next();
+                    let Some(item) = next else { break };
+                    work(item);
+                }
+            });
+        }
+    });
+}
+
 /// The parts of a tally that belong to one quotient.
 struct Share<'tally> {
     quotient: usize,
@@ -43,9 +65,8 @@ struct Share<'tally> {
 type Squares = ([f64; STATES], f64);
 
 impl Tally {
-    /// `run` gets the quotient's share of the tally, zeros at first, and returns its sums of squares.
-    fn fill(threads: usize, run: impl Fn(Share) -> Squares + Sync) -> Self {
-        let mut tally = Self {
+    fn empty() -> Self {
+        Self {
             pairs: vec![0.0; MODULUS * PAIRS_OF_QUOTIENT],
             cells: vec![0.0; MODULUS * CELLS_OF_QUOTIENT],
             squares: [0.0; STATES],
@@ -53,45 +74,56 @@ impl Tally {
             score_square: 0.0,
             margins: vec![0.0; TRIPLES],
             losses: vec![0.0; TRIPLES],
-        };
-        let pairs = tally.pairs.chunks_exact_mut(PAIRS_OF_QUOTIENT);
-        let cells = tally.cells.chunks_exact_mut(CELLS_OF_QUOTIENT);
-        let scores = tally.scores.chunks_exact_mut(SCORES_OF_QUOTIENT);
-        let margins = tally.margins.chunks_exact_mut(TRIPLES_OF_QUOTIENT);
-        let losses = tally.losses.chunks_exact_mut(TRIPLES_OF_QUOTIENT);
+        }
+    }
+
+    /// `run` gets the quotient's share of the tally and its item of `rest`, and returns the squares to add.
+    fn fill<Rest: Send>(
+        &mut self,
+        threads: usize,
+        rest: impl Iterator<Item = Rest> + Send,
+        run: impl Fn(Share, Rest) -> Squares + Sync,
+    ) {
+        let pairs = self.pairs.chunks_exact_mut(PAIRS_OF_QUOTIENT);
+        let cells = self.cells.chunks_exact_mut(CELLS_OF_QUOTIENT);
+        let scores = self.scores.chunks_exact_mut(SCORES_OF_QUOTIENT);
+        let margins = self.margins.chunks_exact_mut(TRIPLES_OF_QUOTIENT);
+        let losses = self.losses.chunks_exact_mut(TRIPLES_OF_QUOTIENT);
         let shares = pairs.zip(cells).zip(scores).zip(margins).zip(losses).enumerate();
-        let shares = Mutex::new(shares.map(|(quotient, ((((pairs, cells), scores), margins), losses))| Share {
+        let shares = shares.map(|(quotient, ((((pairs, cells), scores), margins), losses))| Share {
             quotient,
             pairs,
             cells,
             scores,
             margins,
             losses,
-        }));
-        let sums = Mutex::new(([0.0; STATES], 0.0));
-        thread::scope(|scope| {
-            for _ in 0..threads {
-                scope.spawn(|| {
-                    loop {
-                        let next = shares.lock().unwrap().next();
-                        let Some(share) = next else { break };
-                        let (squares, score_square) = run(share);
-                        let mut sums = sums.lock().unwrap();
-                        sums.0.iter_mut().zip(squares).for_each(|(sum, square)| *sum += square);
-                        sums.1 += score_square;
-                    }
-                });
-            }
         });
-        (tally.squares, tally.score_square) = sums.into_inner().unwrap();
-        tally
+        let sums = Mutex::new((&mut self.squares, &mut self.score_square));
+        for_each(threads, shares.zip(rest), |(share, rest)| {
+            let (squares, score_square) = run(share, rest);
+            let mut sums = sums.lock().unwrap();
+            sums.0.iter_mut().zip(squares).for_each(|(sum, square)| *sum += square);
+            *sums.1 += score_square;
+        });
     }
 
-    /// Of a network.
-    pub fn new(model: &Model, threads: usize) -> Self {
+    /// Of a network. `visit` gets some summands at a time and the rows at `c` of their triples, by quotient,
+    /// denominator, write, summand and channel.
+    pub fn new(model: &Model, threads: usize, mut visit: impl FnMut(Range<usize>, &[f32])) -> Self {
         let mut numerators = model.look_up(0..MODULUS);
         let first = model.advance(&mut numerators, &[], |_, _| ());
-        Self::fill(threads, |share| run_quotient(model, &first, share))
+        let mut tally = Self::empty();
+        let mut stream = vec![0.0; PAIRS * WRITES * SUMMANDS * WIDTH];
+        for start in (0..MODULUS).step_by(SUMMANDS) {
+            let summands = start..MODULUS.min(start + SUMMANDS);
+            let size = DENOMINATORS * WRITES * summands.len() * WIDTH;
+            let stream = &mut stream[..MODULUS * size];
+            tally.fill(threads, stream.chunks_exact_mut(size), |share, stream| {
+                run_quotient(model, &first, summands.clone(), share, stream)
+            });
+            visit(summands, stream);
+        }
+        tally
     }
 
     /// Of any functions `at_denominator(x, b, state)` and `at_summand(x, b, c, state)` in the place of a stream, whose
@@ -102,7 +134,8 @@ impl Tally {
         at_denominator: impl Fn(usize, usize, usize) -> Vec<f32> + Sync,
         at_summand: impl Fn(usize, usize, usize, usize) -> Vec<f32> + Sync,
     ) -> Self {
-        Self::fill(threads, |share| {
+        let mut tally = Self::empty();
+        tally.fill(threads, std::iter::repeat(()), |share, ()| {
             let mut squares = [0.0; STATES];
             for denominator in 1..MODULUS {
                 for (state, square) in squares.iter_mut().enumerate() {
@@ -111,11 +144,12 @@ impl Tally {
                     let rows = Vec::from_iter(
                         (0..MODULUS).flat_map(|summand| at_summand(share.quotient, denominator, summand, state)),
                     );
-                    *square += add_rows(share.cells, state, &rows);
+                    *square += add_rows(share.cells, state, 0, &rows);
                 }
             }
             (squares, 0.0)
-        })
+        });
+        tally
     }
 
     /// Loss a triple and the share answered right.
@@ -135,26 +169,31 @@ fn keep_pair(pairs: &mut [f32], state: usize, denominator: usize, row: &[f32]) {
     pairs[at..at + WIDTH].copy_from_slice(row);
 }
 
-/// Adds the 97 rows of a denominator to the cells of a state and returns the sum of their squares.
-fn add_rows(cells: &mut [f64], state: usize, rows: &[f32]) -> f64 {
-    let cells = &mut cells[state * MODULUS * WIDTH..(state + 1) * MODULUS * WIDTH];
+/// Adds the rows of a denominator to the cells of a state from a summand on and returns the sum of their squares.
+fn add_rows(cells: &mut [f64], state: usize, summand: usize, rows: &[f32]) -> f64 {
+    let cells = &mut cells[(state * MODULUS + summand) * WIDTH..][..rows.len()];
     cells.iter_mut().zip(rows).for_each(|(sum, &value)| *sum += f64::from(value));
     rows.chunks_exact(WIDTH).map(|row| f64::from(product(row, row))).sum()
 }
 
-fn run_quotient(model: &Model, first: &Memory, share: Share) -> Squares {
+fn run_quotient(model: &Model, first: &Memory, summands: Range<usize>, share: Share, stream: &mut [f32]) -> Squares {
+    let size = summands.len() * WIDTH;
     let (mut squares, mut score_square) = ([0.0; STATES], 0.0);
     for denominator in 1..MODULUS {
         let numerator = share.quotient * denominator % MODULUS;
         let mut row = model.look_up([denominator].into_iter());
         let earlier = [Earlier { memory: first, row: numerator }];
         let second = model.advance(&mut row, &earlier, |state, row| keep_pair(share.pairs, state, denominator, row));
-        let mut rows = model.look_up(0..MODULUS);
+        let mut rows = model.look_up(summands.clone());
         let [numerator] = earlier;
+        let stream = &mut stream[(denominator - 1) * WRITES * size..][..WRITES * size];
         model.advance(&mut rows, &[numerator, Earlier { memory: &second, row: 0 }], |state, rows| {
-            squares[state] += add_rows(share.cells, state, rows);
+            squares[state] += add_rows(share.cells, state, summands.start, rows);
+            if state > 0 {
+                stream[(state - 1) * size..state * size].copy_from_slice(rows);
+            }
         });
-        for (summand, row) in rows.chunks_exact(WIDTH).enumerate() {
+        for (summand, row) in summands.clone().zip(rows.chunks_exact(WIDTH)) {
             let scores: [f32; MODULUS] =
                 std::array::from_fn(|class| product(row, &model.table[class * WIDTH..(class + 1) * WIDTH]));
             let mean = scores.iter().map(|&score| f64::from(score)).sum::<f64>() / MODULUS as f64;
@@ -176,7 +215,7 @@ fn run_quotient(model: &Model, first: &Memory, share: Share) -> Squares {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::{
         model::{PARAMETERS, Program, SCALARS_AT},
@@ -185,7 +224,7 @@ mod tests {
     };
 
     /// Weights of the size the programs draw, with offsets and gains away from their initial values.
-    fn drawn_parameters(program: Program) -> Vec<f32> {
+    pub fn drawn_parameters(program: Program) -> Vec<f32> {
         let mut random = Random(1);
         let mut parameters = Vec::from_iter((0..PARAMETERS).map(|_| (random.unit() as f32 - 0.5) * 0.4));
         for gain in &mut parameters[program.gains_at()..][..16] {
@@ -202,7 +241,7 @@ mod tests {
     fn states_and_scores_are_those_of_the_reference() {
         for program in [Program::Mixed, Program::Third] {
             let parameters = drawn_parameters(program);
-            let tally = Tally::new(&Model::new(&parameters, program), 6);
+            let tally = Tally::new(&Model::new(&parameters, program), 6, |_, _| ());
             let quotient = 5;
             let (summand, mut sums, mut score_sums) = (40, vec![0.0; STATES * WIDTH], [0.0; MODULUS]);
             for denominator in 1..MODULUS {

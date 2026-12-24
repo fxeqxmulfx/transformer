@@ -8,11 +8,15 @@
 //! to 1. A character says nothing at 0, so the shares of the characters are of the variance over `v ≠ 0`, and
 //! `Reading::zero` is what that leaves out.
 //!
-//! Only the products `g(u) · g(v)` of the values enter, so a function is given by their matrix, its Gram matrix. That
-//! also makes the null cheap: a relabelling of the values permutes the rows and columns of the matrix.
+//! Only the products `g(u) · g(v)` of the values enter, so a function is given by their matrix, its Gram matrix. A
+//! relabelling of the values permutes the rows and columns of the matrix.
+//!
+//! Each spectrum has several nulls beside it. In the first the values of the function are dealt out to the numbers at
+//! random. It asks whether *this function* is uneven, and an initial network can pass it, because a mean over the pairs
+//! `(a, b)` of one quotient leans to characters by itself. Those of `renamed.rs` have that lean too.
 
 use crate::split::MODULUS;
-use std::f64::consts::TAU;
+use std::{borrow::Borrow, f64::consts::TAU};
 
 /// The order of the group of the numbers from 1 to 96 under multiplication.
 pub const ORDER: usize = MODULUS - 1;
@@ -25,8 +29,8 @@ pub const RELABELLINGS: usize = 100;
 #[derive(Clone)]
 pub struct Gram(pub Vec<f64>);
 
-/// What the largest share and the number for 90% are after a random relabelling of the function's values.
-#[derive(Clone, Copy, Default)]
+/// What the largest share and the number for 90% are after a random relabelling.
+#[derive(Clone, Copy)]
 pub struct Null {
     /// The mean over the relabellings, and the most extreme of them.
     pub largest: [f64; 2],
@@ -36,7 +40,8 @@ pub struct Null {
 pub struct Spectrum {
     /// The share at each frequency from 1 on.
     pub shares: Vec<f64>,
-    pub null: Null,
+    /// With the values of the function dealt out to the numbers at random, and then those of [`Reading::compare`].
+    pub nulls: Vec<Null>,
 }
 
 pub struct Reading {
@@ -45,6 +50,15 @@ pub struct Reading {
     /// The share of the function's variance over all 97 numbers that is the contrast of its value at 0 with its mean
     /// over the others.
     pub zero: f64,
+    /// The mean and the largest spread under the renamings that the function was compared with.
+    pub spreads: Vec<[f64; 2]>,
+}
+
+/// A function under many relabellings of the network that it is of.
+pub struct Relabelled {
+    spread: [f64; 2],
+    characters: Null,
+    waves: Null,
 }
 
 /// `log v` to the base 5 modulo 97, for `v` from 1 on, and 0 for 0.
@@ -58,6 +72,48 @@ pub fn logarithms() -> Vec<usize> {
     logarithms
 }
 
+impl Null {
+    fn new(all: &[Vec<f64>]) -> Self {
+        let mut null = Self { largest: [0.0; 2], ninety: [0.0, f64::INFINITY] };
+        for shares in all {
+            let (largest, ninety) = (largest(shares), ninety(shares) as f64);
+            null.largest = [null.largest[0] + largest / all.len() as f64, null.largest[1].max(largest)];
+            null.ninety = [null.ninety[0] + ninety / all.len() as f64, null.ninety[1].min(ninety)];
+        }
+        null
+    }
+}
+
+pub fn mean_and_most(values: impl Iterator<Item = f64>) -> [f64; 2] {
+    let values = Vec::from_iter(values);
+    [values.iter().sum::<f64>() / values.len() as f64, values.into_iter().fold(f64::NEG_INFINITY, f64::max)]
+}
+
+impl Relabelled {
+    pub fn new(grams: impl Iterator<Item = impl Borrow<Gram>>) -> Self {
+        let (mut spreads, mut characters, mut waves) = (Vec::new(), Vec::new(), Vec::new());
+        for gram in grams {
+            let [in_characters, in_waves] = gram.borrow().shares();
+            spreads.push(gram.borrow().spread());
+            characters.push(in_characters);
+            waves.push(in_waves);
+        }
+        Self {
+            spread: mean_and_most(spreads.into_iter()),
+            characters: Null::new(&characters),
+            waves: Null::new(&waves),
+        }
+    }
+}
+
+impl Reading {
+    pub fn compare(&mut self, relabelled: &Relabelled) {
+        self.characters.nulls.push(relabelled.characters);
+        self.waves.nulls.push(relabelled.waves);
+        self.spreads.push(relabelled.spread);
+    }
+}
+
 impl Gram {
     /// Of a function given by `width` entries for each of the 97 numbers.
     pub fn new(values: &[f64], width: usize) -> Self {
@@ -69,11 +125,26 @@ impl Gram {
     /// Adds the products of further entries.
     pub fn add(&mut self, values: &[f64], width: usize) {
         assert_eq!(values.len(), MODULUS * width);
-        for (left, sums) in values.chunks_exact(width).zip(self.0.chunks_exact_mut(MODULUS)) {
-            for (right, sum) in values.chunks_exact(width).zip(sums) {
-                *sum += product(left, right);
+        for (place, left) in values.chunks_exact(width).enumerate() {
+            for (other, right) in values.chunks_exact(width).enumerate().take(place + 1) {
+                let product = product(left, right);
+                self.0[place * MODULUS + other] += product;
+                if other < place {
+                    self.0[other * MODULUS + place] += product;
+                }
             }
         }
+    }
+
+    /// Adds the products of further entries, given by their own matrix.
+    pub fn join(&mut self, other: &Self) {
+        self.0.iter_mut().zip(&other.0).for_each(|(sum, value)| *sum += value);
+    }
+
+    /// Of the function whose value at each number is this one's at the number's name.
+    pub fn renamed(&self, names: &[usize]) -> Self {
+        let rows = names.iter().map(|name| &self.0[name * MODULUS..(name + 1) * MODULUS]);
+        Self(rows.flat_map(|row| names.iter().map(|&name| row[name])).collect())
     }
 
     /// The products of the function less its mean over `numbers`, by their places in `numbers`.
@@ -94,11 +165,19 @@ impl Gram {
         self.centered(&all).iter().step_by(MODULUS + 1).sum()
     }
 
+    /// The matrix less the means, and the turns of its numbers, for the characters and for the waves.
+    fn bases(&self) -> [(Vec<f64>, Vec<usize>); 2] {
+        let (all, others) = (Vec::from_iter(0..MODULUS), Vec::from_iter(1..MODULUS));
+        [(self.centered(&others), logarithms().split_off(1)), (self.centered(&all), all)]
+    }
+
+    /// The shares of the characters and of the waves.
+    pub fn shares(&self) -> [Vec<f64>; 2] {
+        self.bases().map(|(gram, turns)| shares(&gram, &turns, &cosines(turns.len())))
+    }
+
     pub fn read(&self) -> Reading {
-        let logarithms = logarithms();
-        let all = Vec::from_iter(0..MODULUS);
         let others = Vec::from_iter(1..MODULUS);
-        let turns = Vec::from_iter(others.iter().map(|&number| logarithms[number]));
         let spread = self.spread();
         let mean_beside_zero = others.iter().map(|&number| self.0[number]).sum::<f64>() / ORDER as f64;
         let mean_square = {
@@ -106,11 +185,8 @@ impl Gram {
             others.iter().map(|&left| sum(left)).sum::<f64>() / (ORDER * ORDER) as f64
         };
         let contrast = self.0[0] - 2.0 * mean_beside_zero + mean_square;
-        Reading {
-            waves: Spectrum::new(&self.centered(&all), &all),
-            characters: Spectrum::new(&self.centered(&others), &turns),
-            zero: contrast * ORDER as f64 / MODULUS as f64 / spread,
-        }
+        let [characters, waves] = self.bases().map(|(gram, turns)| Spectrum::new(&gram, &turns));
+        Reading { characters, waves, zero: contrast * ORDER as f64 / MODULUS as f64 / spread, spreads: Vec::new() }
     }
 }
 
@@ -125,6 +201,10 @@ fn product(left: &[f64], right: &[f64]) -> f64 {
     }
     let rest = left_rest.iter().zip(right_rest).map(|(left, right)| left * right).sum::<f64>();
     sums.iter().sum::<f64>() + rest
+}
+
+fn cosines(period: usize) -> Vec<f64> {
+    (0..period).map(|step| (TAU * step as f64 / period as f64).cos()).collect()
 }
 
 /// The shares of a centered function whose value number `place` stands at `turns[place]` steps of a full turn.
@@ -170,21 +250,20 @@ pub fn ninety(shares: &[f64]) -> usize {
 
 impl Spectrum {
     fn new(gram: &[f64], turns: &[usize]) -> Self {
-        let period = turns.len();
-        let cosines = Vec::from_iter((0..period).map(|step| (TAU * step as f64 / period as f64).cos()));
-        let mut null = Null { largest: [0.0; 2], ninety: [0.0, f64::INFINITY] };
+        let cosines = cosines(turns.len());
         let mut random = Random(1);
-        for _ in 0..RELABELLINGS {
+        let dealt = (0..RELABELLINGS).map(|_| {
             let mut relabelled = turns.to_vec();
-            for last in (1..period).rev() {
-                relabelled.swap(last, (random.next() % (last as u64 + 1)) as usize);
-            }
-            let shares = shares(gram, &relabelled, &cosines);
-            let (largest, ninety) = (largest(&shares), ninety(&shares) as f64);
-            null.largest = [null.largest[0] + largest / RELABELLINGS as f64, null.largest[1].max(largest)];
-            null.ninety = [null.ninety[0] + ninety / RELABELLINGS as f64, null.ninety[1].min(ninety)];
-        }
-        Self { shares: shares(gram, turns, &cosines), null }
+            random.shuffle(&mut relabelled);
+            shares(gram, &relabelled, &cosines)
+        });
+        let nulls = vec![Null::new(&Vec::from_iter(dealt))];
+        Self { shares: shares(gram, turns, &cosines), nulls }
+    }
+
+    /// Whether the largest share is above that of every relabelling of every null.
+    pub fn stands_out(&self) -> bool {
+        self.nulls.iter().all(|null| largest(&self.shares) > null.largest[1])
     }
 
     /// The frequencies of the largest shares, the largest first.
@@ -206,6 +285,12 @@ impl Random {
         state = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         state = (state ^ (state >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         state ^ (state >> 31)
+    }
+
+    pub fn shuffle<Item>(&mut self, items: &mut [Item]) {
+        for last in (1..items.len()).rev() {
+            items.swap(last, (self.next() % (last as u64 + 1)) as usize);
+        }
     }
 
     /// A number from 0 to 1 with 24 bits.
@@ -270,7 +355,7 @@ mod tests {
         assert_eq!(ninety(&reading.waves.shares), 44);
         assert!(reading.zero.abs() < 1e-12);
         // Its relabellings are no character: the null of a function of two entries.
-        assert!(reading.characters.null.largest[1] < 0.25 && reading.characters.null.ninety[1] > 20.0);
+        assert!(reading.characters.nulls[0].largest[1] < 0.25 && reading.characters.nulls[0].ninety[1] > 20.0);
     }
 
     /// Random values: no basis stands out, and the function lies where its own relabellings do. With one entry the
@@ -291,7 +376,7 @@ mod tests {
         for spectrum in [&reading.waves, &reading.characters] {
             assert!((spectrum.shares.iter().sum::<f64>() - 1.0).abs() < 1e-9);
             let found = largest(&spectrum.shares);
-            assert!(found < 0.03 && found < 1.1 * spectrum.null.largest[1] && ninety(&spectrum.shares) > 40);
+            assert!(found < 0.03 && found < 1.1 * spectrum.nulls[0].largest[1] && ninety(&spectrum.shares) > 40);
         }
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Measures saved weights of the division runs of capri_milli_v3 and capri_milli_mixed, whose folders of runs are the
-# arguments, into runs/. About 7 minutes on 6 threads.
+# arguments, into runs/. 40 minutes on 6 threads of a busy machine.
 set -euo pipefail
 cd "$(dirname "$0")"
 third=${1:-../capri_milli_v3/runs}
@@ -18,6 +18,8 @@ measure --program capri_milli_mixed --seed 3 --hide-pairs 500 --log "$mixed/s3.l
 measure --program capri_milli_v3 --seed 0 --hide-pairs 500 --log "$third/division-hidden-long/seed0.log" initial-0 \
   $(files "$third/division-hidden-long/seed0" 20000 40000 100000 160000 172000 181000 189000 207000 300000 396000 441000) \
   > runs/third-hidden-seed0.txt
+# Ten more initial networks, to see how often a reading lies above its null where there is nothing to find.
+measure --program capri_milli_mixed $(printf "initial-%s\n" 5 6 7 8 9 10 11 12 13 14) > runs/initial.txt
 for seed in 0 1; do
   measure --program capri_milli_v3 --seed $seed --log "$third/division-path/seed$seed.log" \
     $(files "$third/division-path/seed$seed" 10000 20000 25000 30000 60000 90000 96000 100000) \

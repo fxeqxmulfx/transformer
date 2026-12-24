@@ -7,16 +7,17 @@
 //! and what that leaves of 1 depends on `a` and `b` beyond `x`.
 //!
 //! [`Function::Within`] is a wider reading of `x`: the function of `(x, c)` less its mean over `x` at each `c`. It
-//! takes in what `x` does alone, in `s` and in any other way together with `c`. A product of waves `ψ(x) ψ(c)` is a wave
-//! of `x` at each `c`, and a product `χ(x) f(c)` a character of it.
+//! takes in what `x` does alone, in `s` and in any other way together with `c`. A product of waves `ψ(x) ψ(c)` is a
+//! wave of `x` at each `c`, and a product `χ(x) f(c)` a character of it.
 
 use crate::{
-    measure::{CELLS_OF_QUOTIENT, PAIRS_OF_QUOTIENT, SCORES_OF_QUOTIENT, Tally},
+    measure::{CELLS_OF_QUOTIENT, PAIRS_OF_QUOTIENT, SCORES_OF_QUOTIENT, Tally, for_each},
     model::{STATES, WIDTH},
-    spectrum::{Gram, Reading},
+    renamed::Renamed,
+    spectrum::{Gram, Reading, Relabelled, mean_and_most},
     split::{DENOMINATORS, MODULUS, TRIPLES},
 };
-use std::{sync::Mutex, thread};
+use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Function {
@@ -122,29 +123,33 @@ impl Stream {
         }
         means
     }
+
+    /// The function of `x + c` with the summands alone renamed: what the network makes of `x` and of `c` stays, and
+    /// only their sum is lost. Its share of the stream says how much a function of `x + c` has without any adding. Its
+    /// spectrum is no null: where `x` stands in few waves, so does this function, whatever `c` does.
+    fn answers(&self, names: &[usize]) -> Gram {
+        let mut tokens = vec![0; MODULUS];
+        names.iter().enumerate().for_each(|(token, &name)| tokens[name] = token);
+        Gram::new(&self.means(|quotient, summand| (quotient + tokens[summand]) % MODULUS), WIDTH)
+    }
 }
 
-fn found(function: Function, state: usize, gram: Gram, share_of_spread: f64) -> Found {
-    let share = gram.spread() * share_of_spread;
-    Found { function, state, share, reading: (share > LEAST_SHARE).then(|| gram.read()) }
-}
-
-fn read(tally: &Tally, function: Function, state: usize) -> Found {
+/// A function at a state, and what to multiply its spread with for its share.
+pub fn gram(tally: &Tally, function: Function, state: usize) -> (Gram, f64) {
     let rows = (DENOMINATORS * MODULUS) as f64;
     match function {
         Function::QuotientAtDenominator => {
             let stream = Stream::at_denominator(tally, state);
             let means = stream.means(|quotient, _| quotient);
-            found(function, state, Gram::new(&means, WIDTH), DENOMINATORS as f64 / stream.total)
+            (Gram::new(&means, WIDTH), DENOMINATORS as f64 / stream.total)
         }
         Function::Within => {
             let stream = Stream::at_summand(tally, state);
-            found(function, state, Gram::new(&stream.values, MODULUS * WIDTH), DENOMINATORS as f64 / stream.total)
+            (Gram::new(&stream.values, MODULUS * WIDTH), DENOMINATORS as f64 / stream.total)
         }
         Function::Scores => {
-            let gram = Gram::new(&tally.scores, SCORES_OF_QUOTIENT);
             // The scores are sums over the denominators, so their squares are 96² those of the means.
-            found(function, state, gram, 1.0 / DENOMINATORS as f64 / tally.score_square)
+            (Gram::new(&tally.scores, SCORES_OF_QUOTIENT), 1.0 / DENOMINATORS as f64 / tally.score_square)
         }
         Function::Quotient | Function::Summand | Function::Answer => {
             let stream = Stream::at_summand(tally, state);
@@ -153,30 +158,47 @@ fn read(tally: &Tally, function: Function, state: usize) -> Found {
                 Function::Summand => summand,
                 _ => (quotient + summand) % MODULUS,
             });
-            found(function, state, Gram::new(&means, WIDTH), rows / stream.total)
+            (Gram::new(&means, WIDTH), rows / stream.total)
         }
     }
 }
 
+fn read(tally: &Tally, renamed: Option<&Renamed>, function: Function, state: usize) -> Found {
+    let (gram, share_of_spread) = gram(tally, function, state);
+    let share = gram.spread() * share_of_spread;
+    if share <= LEAST_SHARE {
+        return Found { function, state, share, reading: None };
+    }
+    let mut reading = gram.read();
+    if let Some(renamed) = renamed {
+        let names = renamed.renamings.iter().map(|renaming| &renaming.names);
+        if let Some(relabelled) = renamed.of(function, state) {
+            reading.compare(relabelled);
+        }
+        match function {
+            // Of a function of `c` alone, a renaming only deals out the values at 1 to 96.
+            Function::Summand => reading.compare(&Relabelled::new(names.map(|names| gram.renamed(names)))),
+            Function::Answer => {
+                let stream = Stream::at_summand(tally, state);
+                reading.spreads.push(mean_and_most(names.map(|names| stream.answers(names).spread())));
+            }
+            _ => (),
+        }
+        reading.spreads.iter_mut().flatten().for_each(|spread| *spread *= share_of_spread);
+    }
+    Found { function, state, share, reading: Some(reading) }
+}
+
 /// Every function at every state, in the order of [`NAMES`].
-pub fn read_all(tally: &Tally, threads: usize) -> Vec<Found> {
+pub fn read_all(tally: &Tally, renamed: Option<&Renamed>, threads: usize) -> Vec<Found> {
     let places = NAMES.iter().flat_map(|&(function, _)| {
         let states = if function == Function::Scores { STATES - 1..STATES } else { 0..STATES };
         states.map(move |state| (function, state))
     });
-    let places = Mutex::new(places.enumerate());
     let results = Mutex::new(Vec::new());
-    thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                loop {
-                    let next = places.lock().unwrap().next();
-                    let Some((place, (function, state))) = next else { break };
-                    let found = read(tally, function, state);
-                    results.lock().unwrap().push((place, found));
-                }
-            });
-        }
+    for_each(threads, places.enumerate(), |(place, (function, state))| {
+        let found = read(tally, renamed, function, state);
+        results.lock().unwrap().push((place, found));
     });
     let mut results = results.into_inner().unwrap();
     results.sort_by_key(|&(place, _)| place);
@@ -206,7 +228,10 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spectrum::{ORDER, Random, largest, logarithms, ninety};
+    use crate::{
+        renamed::Renaming,
+        spectrum::{ORDER, RELABELLINGS, Random, largest, logarithms, ninety},
+    };
     use std::f64::consts::TAU;
 
     fn turn(turns: usize, period: usize) -> [f32; 2] {
@@ -244,7 +269,7 @@ mod tests {
         );
         // The character is 0 at 0, so its mean square is 96/97.
         let (one, all) = (96.0 / 97.0, 96.0 / 97.0 + 15.0);
-        let all_found = read_all(&tally, 6);
+        let all_found = read_all(&tally, None, 6);
         assert_eq!(all_found.len(), 5 * STATES + 1);
         for found in &all_found {
             let (share, characters, waves): (f64, _, _) = match found.function {
@@ -275,7 +300,8 @@ mod tests {
     }
 
     /// A stream of noise at every triple: the function of `x` has 96 of 9,311 degrees of freedom at `b`, and the
-    /// readings of both bases lie where the relabelled function does.
+    /// readings of both bases lie where the relabelled function does. Noise of products of a function of `a` and one of
+    /// `b` does not; `random_products` in `renamed.rs` has that.
     #[test]
     fn a_stream_of_noise() {
         let noise = |place: usize| Random(place as u64).normals(WIDTH, 1.0);
@@ -285,14 +311,45 @@ mod tests {
             |_, _, _, _| vec![0.0; WIDTH],
         );
         for state in 0..STATES {
-            let found = read(&tally, Function::QuotientAtDenominator, state);
+            let found = read(&tally, None, Function::QuotientAtDenominator, state);
             assert!((found.share - 96.0 / 9311.0).abs() < 0.0005, "{}", found.share);
             let reading = found.reading.unwrap();
             for spectrum in [reading.characters, reading.waves] {
-                assert!(largest(&spectrum.shares) < 1.15 * spectrum.null.largest[1]);
-                assert!(ninety(&spectrum.shares) as f64 >= spectrum.null.ninety[1] - 1.0);
+                assert!(largest(&spectrum.shares) < 1.15 * spectrum.nulls[0].largest[1]);
+                assert!(ninety(&spectrum.shares) as f64 >= spectrum.nulls[0].ninety[1] - 1.0);
             }
         }
+    }
+
+    /// Products `u(x) v(c)` of random functions know no addition. In 100 streams of them the largest wave of `x + c`
+    /// lies above every dealing of the function's values far too often, but the spread of the function above every
+    /// renaming of `c` about once.
+    #[test]
+    fn random_products_at_the_summand() {
+        let mut random = Random(6);
+        let renamings = Vec::from_iter((0..RELABELLINGS).map(|_| Renaming::new(&mut random)));
+        let (mut above_dealt, mut above_renamed) = ([0; 2], 0);
+        for draw in 0..100 {
+            let mut values = vec![0.0; MODULUS * MODULUS * WIDTH];
+            for _ in 0..1 << (draw % 6) {
+                let [left, right] = [(); 2].map(|_| random.normals(MODULUS, 1.0));
+                let direction = random.normals(WIDTH, 1.0);
+                for (place, row) in values.chunks_exact_mut(WIDTH).enumerate() {
+                    let size = left[place / MODULUS] * right[place % MODULUS];
+                    row.iter_mut().zip(&direction).for_each(|(value, entry)| *value += f64::from(size * entry));
+                }
+            }
+            let stream = Stream { values, total: 1.0 };
+            let gram = stream.answers(&Vec::from_iter(0..MODULUS));
+            let reading = gram.read();
+            for (basis, spectrum) in [&reading.characters, &reading.waves].into_iter().enumerate() {
+                above_dealt[basis] += u32::from(spectrum.stands_out());
+            }
+            let renamed = renamings.iter().map(|renaming| stream.answers(&renaming.names).spread());
+            above_renamed += u32::from(gram.spread() > mean_and_most(renamed)[1]);
+        }
+        println!("above every dealing {above_dealt:?}, above every renaming {above_renamed}");
+        assert!(above_dealt[1] >= 20 && above_dealt[0] <= 5 && above_renamed <= 5);
     }
 
     /// Scores that are a clock: `spike` at the answer and a wave of `q - s` over the others.
