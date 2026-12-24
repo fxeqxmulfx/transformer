@@ -1,6 +1,9 @@
 module
 
 public import Transformer.TwoBases.Clocks
+public import Transformer.TwoBases.ConditionHiddenQuestions
+public import Transformer.TwoBases.ConditionShareLimits
+public import Transformer.TwoBases.ConditionSharp
 public import Transformer.TwoBases.Gauss
 public import Transformer.TwoBases.HiddenDecay
 public import Transformer.TwoBases.HiddenScale
@@ -50,6 +53,19 @@ Of the switch from the table of the pairs to the clock, `experiments/capri_milli
 * `TakeoverPace`: the clock and the table at that pace. The table dies without weight decay too.
 * `SelfFed`, `SelfFedRun`: if the clock gains on the table by its own share, the wait before the
   switch is as long as the clock starts small, and the end of it always as short.
+
+When the scores of a model answer every question, for a clock `F(d)`, the mean score at each
+distance `d` from the answer, and the rest that it leaves:
+
+* `ConditionClock`, `ConditionTilt`: a gap of the clock above twice the largest rest is enough, two
+  is the best constant, and right answers everywhere make the clock right.
+* `ConditionUnseen`, `ConditionSharp`: with a margin `m` on the seen questions, a rest below
+  `m / min (4, 2 N / |S|)` is enough for the unseen ones, and the constant is the best.
+* `ConditionShare`, `ConditionErrors`, `ConditionShareLimits`: the clock's share of the squares and
+  its gap bound the number of wrong answers; the share alone does not.
+* `ConditionPairs`, `ConditionHidden`, `ConditionHiddenQuestions`: a table of the pairs answers the
+  pairs that have a seen question, however large the rest, and what it gives them it takes from the
+  hidden pairs.
 
 The certificate that a held-out loss below `ln 2 / N` makes every held-out answer right is
 `Transformer.DirichletClocks.forall_correct_of_mean_lt`, for any scores.
