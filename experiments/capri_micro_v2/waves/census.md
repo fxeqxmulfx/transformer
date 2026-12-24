@@ -223,7 +223,7 @@ are its `n` largest `D / κ`, `n` the network's own count. The control is the sa
 
 A reviewer trained 11 pairs of networks with six waves of the starting table doubled: 5, 17, 29, 22, 34, 46, which hold three sums (and one doubling), or 5, 17, 29, 2, 14, 26, which hold
 none. The exchange of 22, 34, 46 with 2, 14, 26 (all of gcd 2) leaves the law of the start as it is, so only the arithmetic differs. Planted waves that still win at 300: 5.27 against 5.73
-(p 0.06). I read two more things off his files, which he did not report: with the sums fewer held-out cells are right at 300 in 11 of 11 pairs (median −183 of 4656) and 90% is reached later in 11 of 11 (median +38
+(p 0.06). I read two more things off his files, which he did not report: with the sums fewer held-out cells are right at 300 in 11 of 11 pairs (median −183 of 4656) and 90% is reached later in 11 of 11 (median +37
 epochs). That speaks against my "a small gap does not delay learning". But these two sets also differ in their least gap, 0.200 against 0.317. So three arms, 20 fresh networks each (seeds 3012 to 3031 of
 `data::initial`), the same six random coefficients doubled in each:
 
@@ -245,6 +245,18 @@ In both arms with sums each wave of gcd 1 sits in two sums and each of gcd 2 in 
 The review also found that part of a wave's height at epoch 100, read on the training cells, is fitted to the training half. Heights on held-out cells are read now as well. Predicted: the median winner is 1.5 to 3 times
 as high on the training cells at epoch 100; (26) the flow from the held-out heights loses the sums as well (0.55 to 0.8 of the null) and (27) names at least 0.02 more of the winners than the flow from the
 heights on training cells.
+
+## After the review: what I expect of the checks (written before `census checks` was run once)
+
+The reviewer read all 200 networks with his own code and nulls. `census checks` repeats his objections with the reader of this track, on the 200 networks. I expect his numbers back, within the
+error of the draws; where they do not come back I say so:
+
+28. Dealt shares: the variance of the count over that of networks whose shares are dealt and scaled to one is 1.0 to 1.25 at epoch 100 and 0.5 to 0.7 at 300, not 0.22.
+29. Frequencies of gcd 8 and more win 0.80 to 0.90 times as often as even draws from `1..=47`, z between −1.8 and −2.8.
+30. Of the triples missing at 300 at most 35% are triples whose three members were all winners at 100; the rest would have had a newcomer.
+31. Clear newcomers against the other winners of the *final* set: mean percentile of the gap 0.58 to 0.68, not 0.519.
+32. The flow with the frequencies dealt to the wrong waves keeps 0.9 to 1.05 of the zero triples.
+33. The cross pressure at a fixed size, height, alignment and share of the rows: within 0.05 of 0 from 70 to 100, and +0.08 to +0.15 from 100 to 150.
 
 ## After epoch 300
 

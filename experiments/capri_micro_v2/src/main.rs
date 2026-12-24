@@ -825,7 +825,9 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `census interplay WAVES.csv PRESSURE.csv`: whether that pull says which waves grow.
 /// `census group-table FILE`: the table of `Z/2 × Z/48` for `train --table`; `census group WIDTH 1 HIDDEN FILE.bin...`:
 /// the characters of that group which win in each checkpoint.
+/// `census plant WIDTH 1 HIDDEN DIR FROM TO`: the starts of three arms with planted waves for the seeds `FROM..=TO`.
 /// `census flow WAVES.csv PRESSURE.csv FROM TO`: the flow of the 48 heights from epoch `FROM` to `TO`.
+/// `census planted DIR`: what those networks did; `census checks WAVES.csv PRESSURE.csv`: the checks of the review.
 /// `census units`: how often one unit alone would end at 48 (`race_census::unit_race`).
 fn census(args: &[String], variant: Variant) -> Result<()> {
     match args {
@@ -846,6 +848,10 @@ fn census(args: &[String], variant: Variant) -> Result<()> {
                 }
             }
         }
+        [mode, width, depth, hidden, folder, from, to] if mode == "plant" => {
+            let seeds: Vec<u32> = (from.parse()?..=to.parse()?).collect();
+            race_census::planted::write_starts(Shape::parse(width, depth, hidden, variant)?, Path::new(folder), &seeds)?;
+        }
         [mode, file] if mode == "group-table" => std::fs::write(file, race_census::group_table())?,
         [mode, width, depth, hidden, files @ ..] if mode == "group" => {
             let shape = Shape::parse(width, depth, hidden, variant)?;
@@ -864,9 +870,11 @@ fn census(args: &[String], variant: Variant) -> Result<()> {
         [mode, waves, pressure, from, to] if mode == "flow" => {
             print!("{}", race_census::flows(waves, pressure, from.parse()?, to.parse()?)?)
         }
+        [mode, waves, pressure] if mode == "checks" => print!("{}", race_census::checks::report(waves, pressure)?),
+        [mode, folder] if mode == "planted" => print!("{}", race_census::planted::report(folder)?),
         [mode, waves, pressure] if mode == "interplay" => print!("{}", race_census::interplay(waves, pressure)?),
         [waves, curves, epoch] => print!("{}", race_census::report(waves, curves, epoch.parse()?)?),
-        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|flow|units|group-table|group ...".into()),
+        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|checks|flow|units|group-table|group|plant|planted ...".into()),
     }
     Ok(())
 }
