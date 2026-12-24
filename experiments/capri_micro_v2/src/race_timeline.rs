@@ -118,7 +118,8 @@ impl Switches {
 pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Vec<f32> {
     let Shape { width, hidden, .. } = shape;
     let rows = normalized(&params[..P * width], width);
-    let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
+    let by_candidate: Vec<f32> =
+        (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
     let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
     let read: Vec<[Vec<f32>; 4]> = rows
         .chunks(width)
@@ -143,8 +144,9 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -
         let write = times(&raised, down, width);
         let mean = write.iter().map(|value| value * value).sum::<f32>() / width as f32;
         let scale = gain / (mean + RMS_EPS as f32).sqrt();
-        let state: Vec<f32> =
-            (0..width).map(|channel| past * (numerator[0][channel] + divisor[3][channel]) + scale * write[channel]).collect();
+        let state: Vec<f32> = (0..width)
+            .map(|channel| past * (numerator[0][channel] + divisor[3][channel]) + scale * write[channel])
+            .collect();
         all.extend(times(&state, &by_candidate, P));
     }
     all
@@ -188,7 +190,8 @@ struct Wanted {
 fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wanted {
     let Shape { width, hidden, .. } = shape;
     let rows = normalized(&params[..P * width], width);
-    let by_candidate: Vec<f32> = (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
+    let by_candidate: Vec<f32> =
+        (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
     let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
     let by_unit = |matrix: &[f32], columns: usize| -> Vec<f32> {
         (0..columns).flat_map(|column| matrix[column..].iter().step_by(columns).copied()).collect()
@@ -233,7 +236,8 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
         loss += f64::from(top - logits[label]) + f64::from(sum).ln();
         residual.iter_mut().for_each(|value| *value /= -sum);
         // `1 − p` at the label, from the other classes, keeps its digits.
-        residual[label] = -residual.iter().enumerate().filter(|&(class, _)| class != label).map(|(_, value)| value).sum::<f32>();
+        residual[label] =
+            -residual.iter().enumerate().filter(|&(class, _)| class != label).map(|(_, value)| value).sum::<f32>();
         let back = times(&residual, &rows, width);
         let along = back.iter().zip(&write).map(|(x, y)| x * y).sum::<f32>() / width as f32 / (scale * scale);
         let before_norm: Vec<f32> = back.iter().zip(&write).map(|(x, y)| gain * (x - y * along) / scale).collect();
@@ -385,8 +389,7 @@ pub fn read(update: usize, params: &[f32], shape: Shape, split: &Split, logits: 
     Reading {
         update,
         tones,
-        row_norm: (table[width..].iter().map(|&value| f64::from(value).powi(2)).sum::<f64>()
-            / (ORDER * width) as f64)
+        row_norm: (table[width..].iter().map(|&value| f64::from(value).powi(2)).sum::<f64>() / (ORDER * width) as f64)
             .sqrt(),
         constant: power(&coefficients(&rows, width, &log, 0)) / total,
         constant_forces: [0.0; 2],
@@ -411,7 +414,9 @@ pub fn winners(params: &[f32], shape: Shape) -> Vec<bool> {
 
 /// Reads the checkpoints `DIR/e*.bin` of a run of `seed`, in the order of their epochs.
 pub fn checkpoints(folder: &Path, seed: u32, shape: Shape) -> Result<Race> {
-    let mut files: Vec<_> = std::fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.path())).collect::<std::result::Result<_, _>>()?;
+    let mut files: Vec<_> = std::fs::read_dir(folder)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::result::Result<_, _>>()?;
     files.retain(|path| path.extension().is_some_and(|extension| extension == "bin"));
     files.sort();
     let split = Split::new(seed);
@@ -669,7 +674,8 @@ mod tests {
             for number in 1..P {
                 let row = &rows[number * width..][..width];
                 let length: f64 =
-                    (0..width).map(|channel| part(number, channel) * f64::from(row[channel])).sum::<f64>() / width as f64;
+                    (0..width).map(|channel| part(number, channel) * f64::from(row[channel])).sum::<f64>()
+                        / width as f64;
                 correction += length * row_force(&params, shape, cells, number);
             }
             let found = all[frequency][0] + all[frequency][1] - correction;
@@ -695,15 +701,17 @@ mod tests {
                 let active: Vec<f64> = (0..shape.hidden)
                     .map(|unit| shape.activate((0..width).map(|c| state[c] * up[c * shape.hidden + unit]).sum()))
                     .collect();
-                let write: Vec<f64> =
-                    (0..width).map(|c| (0..shape.hidden).map(|unit| active[unit] * down[unit * width + c]).sum()).collect();
+                let write: Vec<f64> = (0..width)
+                    .map(|c| (0..shape.hidden).map(|unit| active[unit] * down[unit * width + c]).sum())
+                    .collect();
                 let write = model::rms_norm(&write);
                 let logits: Vec<f64> = rows
                     .iter()
                     .map(|row| (0..width).map(|c| row[c] * (state[c] + shape.gain() * write[c])).sum())
                     .collect();
                 let top = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                total += top - logits[label as usize] + logits.iter().map(|value| (value - top).exp()).sum::<f64>().ln();
+                total +=
+                    top - logits[label as usize] + logits.iter().map(|value| (value - top).exp()).sum::<f64>().ln();
             }
             total / cells.len() as f64
         };
@@ -740,7 +748,11 @@ mod tests {
     #[test]
     fn a_race_reads_back() -> Result<()> {
         let (params, shape, split) = small();
-        let race = Race { run: "11".into(), readings: vec![reading(&params, shape, &split)], winners: winners(&params, shape) };
+        let race = Race {
+            run: "11".into(),
+            readings: vec![reading(&params, shape, &split)],
+            winners: winners(&params, shape),
+        };
         let folder = std::env::temp_dir().join(format!("race-timeline-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let (tones, steps) = (folder.join("tones.csv"), folder.join("steps.csv"));

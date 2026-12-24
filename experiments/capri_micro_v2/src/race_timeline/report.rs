@@ -43,11 +43,19 @@ fn share_of(values: &[f64], holds: impl Fn(f64) -> bool) -> f64 {
 
 /// The chance that a winner's value is larger than a loser's: 0.5 when the names say nothing.
 fn separation(values: &[f64], winners: &[bool]) -> f64 {
-    let of = |wanted: bool| values.iter().zip(winners).filter(move |(_, winner)| **winner == wanted).map(|(&value, _)| value);
+    let of = |wanted: bool| {
+        values.iter().zip(winners).filter(move |(_, winner)| **winner == wanted).map(|(&value, _)| value)
+    };
     let (mut above, mut pairs) = (0.0, 0.0);
     for winner in of(true) {
         for loser in of(false) {
-            above += if winner > loser { 1.0 } else if winner == loser { 0.5 } else { 0.0 };
+            above += if winner > loser {
+                1.0
+            } else if winner == loser {
+                0.5
+            } else {
+                0.0
+            };
             pairs += 1.0;
         }
     }
@@ -57,8 +65,13 @@ fn separation(values: &[f64], winners: &[bool]) -> f64 {
 /// The medians of a value over the winners and over the losers of a reading.
 fn halves(reading: &Reading, winners: &[bool], value: impl Fn(&Tone) -> f64) -> [f64; 2] {
     [true, false].map(|wanted| {
-        let kept: Vec<f64> =
-            reading.tones.iter().zip(winners).filter(|(_, winner)| **winner == wanted).map(|(tone, _)| value(tone)).collect();
+        let kept: Vec<f64> = reading
+            .tones
+            .iter()
+            .zip(winners)
+            .filter(|(_, winner)| **winner == wanted)
+            .map(|(tone, _)| value(tone))
+            .collect();
         median(&kept)
     })
 }
@@ -144,7 +157,9 @@ fn over_time(races: &[Race]) {
     let each = |place: usize, value: &dyn Fn(&Race, &Reading) -> f64| -> Vec<f64> {
         races.iter().map(|race| value(race, &race.readings[place])).collect()
     };
-    println!("\nepoch | train loss | train right % | held-out right % | rows' norm over the first | constant's share % | winners' share % together");
+    println!(
+        "\nepoch | train loss | train right % | held-out right % | rows' norm over the first | constant's share % | winners' share % together"
+    );
     for &place in &shown {
         println!(
             "{} | {} | {} | {} | {} | {} | {}",
@@ -160,7 +175,9 @@ fn over_time(races: &[Race]) {
         );
     }
     println!("\nThe median winner / the median loser of a network, median over networks");
-    println!("epoch | share % | table before the norm, over the first | gain numerator | gain divisor | gain candidate | alignment | drive | pull");
+    println!(
+        "epoch | share % | table before the norm, over the first | gain numerator | gain divisor | gain candidate | alignment | drive | pull"
+    );
     for &place in &shown {
         let pair = |value: &dyn Fn(&Race, usize, &Tone) -> f64| {
             let [winner, loser] = [true, false].map(|wanted| {
@@ -189,8 +206,12 @@ fn over_time(races: &[Race]) {
             pair(&|_, _, tone| tone.pull),
         );
     }
-    println!("\nThe chance that a winner is above a loser; dealt: the winners' names dealt at random; missed: winners not among the n largest shares");
-    println!("epoch | share | drive | size | before the norm | share, dealt | networks with every winner above every loser, share | missed");
+    println!(
+        "\nThe chance that a winner is above a loser; dealt: the winners' names dealt at random; missed: winners not among the n largest shares"
+    );
+    println!(
+        "epoch | share | drive | size | before the norm | share, dealt | networks with every winner above every loser, share | missed"
+    );
     for &place in &shown {
         let mut line = format!("{}", first.readings[place].update as f64 / EPOCH);
         for (_, value) in VALUES {
@@ -208,7 +229,8 @@ fn over_time(races: &[Race]) {
             })
             .collect();
         let whole = each(place, &|race, reading| separation(&history_at(reading, |tone| tone.share), &race.winners));
-        let missed = each(place, &|race, reading| missed(&history_at(reading, |tone| tone.share), &race.winners) as f64);
+        let missed =
+            each(place, &|race, reading| missed(&history_at(reading, |tone| tone.share), &race.winners) as f64);
         println!("{line} | {} | {:.2} | {}", spread(&dealt), share_of(&whole, |value| value == 1.0), spread(&missed));
     }
 }
@@ -227,8 +249,12 @@ fn missed(values: &[f64], winners: &[bool]) -> usize {
 
 /// The law of growth across the frequencies: `ΔX/Δt ∝ X^p` inside an interval of one network.
 fn law(races: &[Race]) {
-    println!("\nThe exponent p of ΔX/Δt ∝ X^p over the winners that grow, epochs 5 on, until their median X is half of its last value");
-    println!("X | p over networks | networks with p > 1 | the slope of the growth rate Δln X/Δt on ln X over all 48, in the same intervals, epochs⁻¹ | networks with a positive slope");
+    println!(
+        "\nThe exponent p of ΔX/Δt ∝ X^p over the winners that grow, epochs 5 on, until their median X is half of its last value"
+    );
+    println!(
+        "X | p over networks | networks with p > 1 | the slope of the growth rate Δln X/Δt on ln X over all 48, in the same intervals, epochs⁻¹ | networks with a positive slope"
+    );
     let mut values = VALUES.to_vec();
     values.push(("gains' product", |tone| tone.gains.iter().product()));
     for (name, value) in values {
@@ -241,7 +267,8 @@ fn law(races: &[Race]) {
                     continue;
                 }
                 let time = (after.update - before.update) as f64 / EPOCH;
-                let pairs = || before.tones.iter().zip(&after.tones).map(|(x, y)| (value(x), value(y))).zip(&race.winners);
+                let pairs =
+                    || before.tones.iter().zip(&after.tones).map(|(x, y)| (value(x), value(y))).zip(&race.winners);
                 growing.push(
                     pairs()
                         .filter(|((x, y), winner)| **winner && *x > 0.0 && y > x)
@@ -249,7 +276,10 @@ fn law(races: &[Race]) {
                         .collect(),
                 );
                 all.push(
-                    pairs().filter(|((x, y), _)| *x > 0.0 && *y > 0.0).map(|((x, y), _)| [x.ln(), (y / x).ln() / time]).collect(),
+                    pairs()
+                        .filter(|((x, y), _)| *x > 0.0 && *y > 0.0)
+                        .map(|((x, y), _)| [x.ln(), (y / x).ln() / time])
+                        .collect(),
                 );
             }
             exponents.push(slope(&growing));
@@ -283,7 +313,9 @@ impl Race {
 /// How long a winner takes to double, at different heights: equal times are an exponential, times that double
 /// a straight line, times that shorten faster than either.
 fn doublings(races: &[Race]) {
-    println!("\nEpochs a winner takes from one level to twice it, the levels as parts of its largest value; the last column over all winners' own ratio of the time 1/4 → 1/2 to the time 1/8 → 1/4 (1 exponential, 2 straight, below 1 faster)");
+    println!(
+        "\nEpochs a winner takes from one level to twice it, the levels as parts of its largest value; the last column over all winners' own ratio of the time 1/4 → 1/2 to the time 1/8 → 1/4 (1 exponential, 2 straight, below 1 faster)"
+    );
     println!("X | 1/64 → 1/32 | 1/32 → 1/16 | 1/16 → 1/8 | 1/8 → 1/4 | 1/4 → 1/2 | 1/2 → 0.9 | ratio");
     for (name, value) in VALUES {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
@@ -311,7 +343,9 @@ fn doublings(races: &[Race]) {
 /// What makes a loser's share fall: `Δln share = 2 Δln(its amplitude before the norm) − 2 Δln(rows' norm) + rest`.
 fn losers(races: &[Race]) {
     println!("\nLosers between two epochs: medians over a network's losers");
-    println!("from → to | share falls × | own amplitude before the norm × | rows' norm × | part of the fall of ln share by the norm | power before the norm the winners add, over the first total | the losers | the constant");
+    println!(
+        "from → to | share falls × | own amplitude before the norm × | rows' norm × | part of the fall of ln share by the norm | power before the norm the winners add, over the first total | the losers | the constant"
+    );
     let total = |reading: &Reading| reading.row_norm.powi(2);
     for (from, to) in [(0.0, 300.0), (0.0, 12.0), (12.0, 45.0), (45.0, 100.0), (100.0, 300.0), (12.0, 300.0)] {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
@@ -330,7 +364,8 @@ fn losers(races: &[Race]) {
             let share = over(|tone| tone.share);
             let first = total(&race.readings[0]);
             let added = |wanted: bool| {
-                let sum = |reading: &Reading| places(race, wanted).iter().map(|&k| reading.tones[k].raw.powi(2)).sum::<f64>();
+                let sum =
+                    |reading: &Reading| places(race, wanted).iter().map(|&k| reading.tones[k].raw.powi(2)).sum::<f64>();
                 (sum(after) - sum(before)) / first
             };
             let whole = (total(after) - total(before)) / first;
@@ -350,8 +385,11 @@ fn arrivals(races: &[Race]) {
     let all: Vec<Vec<f64>> = races
         .iter()
         .map(|race| {
-            let mut times: Vec<f64> =
-                places(race, true).iter().map(|&place| halfway(race, place, |tone| tone.share)).filter(|time| !time.is_nan()).collect();
+            let mut times: Vec<f64> = places(race, true)
+                .iter()
+                .map(|&place| halfway(race, place, |tone| tone.share))
+                .filter(|time| !time.is_nan())
+                .collect();
             times.sort_by(f64::total_cmp);
             times
         })
@@ -362,7 +400,8 @@ fn arrivals(races: &[Race]) {
     let dealt: Vec<Vec<f64>> = all
         .iter()
         .map(|times| {
-            let mut times: Vec<f64> = times.iter().map(|_| pool[(random.unit() * pool.len() as f64) as usize]).collect();
+            let mut times: Vec<f64> =
+                times.iter().map(|_| pool[(random.unit() * pool.len() as f64) as usize]).collect();
             times.sort_by(f64::total_cmp);
             times
         })
@@ -371,7 +410,10 @@ fn arrivals(races: &[Race]) {
         all.iter().filter(|times| times.len() > 1).map(|times| value(times)).collect()
     };
     println!("\nArrivals: a winner's share halfway in the logarithm");
-    println!("winners in a network | {}", spread(&races.iter().map(|race| places(race, true).len() as f64).collect::<Vec<_>>()));
+    println!(
+        "winners in a network | {}",
+        spread(&races.iter().map(|race| places(race, true).len() as f64).collect::<Vec<_>>())
+    );
     println!("first | {}", spread(&of(&all, &|times| times[0])));
     println!("median | {}", spread(&of(&all, &|times| median(times))));
     println!("last | {}", spread(&of(&all, &|times| times[times.len() - 1])));
@@ -407,8 +449,11 @@ fn rank_correlation(first: &[f64], second: &[f64]) -> f64 {
 /// The time table: each event's epoch in each network.
 fn events(races: &[Race]) {
     let mut table: Vec<(&str, Vec<f64>)> = Vec::new();
-    let mut add = |name: &'static str, value: &dyn Fn(&Race) -> f64| table.push((name, races.iter().map(value).collect()));
-    let winner = |race: &Race, event: &dyn Fn(usize) -> f64| median(&places(race, true).iter().map(|&k| event(k)).collect::<Vec<_>>());
+    let mut add =
+        |name: &'static str, value: &dyn Fn(&Race) -> f64| table.push((name, races.iter().map(value).collect()));
+    let winner = |race: &Race, event: &dyn Fn(usize) -> f64| {
+        median(&places(race, true).iter().map(|&k| event(k)).collect::<Vec<_>>())
+    };
     fn level(race: &Race, value: &dyn Fn(&Reading) -> f64, level: f64) -> f64 {
         crossing(&times(race), &race.readings.iter().map(value).collect::<Vec<_>>(), level, true)
     }
@@ -457,8 +502,13 @@ fn events(races: &[Race]) {
     let of = |name: &str| &table.iter().find(|(other, _)| *other == name).expect("the event is listed").1;
     let before = |first: &str, second: &str| {
         let (x, y) = (of(first), of(second));
-        let pairs: Vec<bool> = x.iter().zip(y).filter(|(x, y)| !x.is_nan() || !y.is_nan()).map(|(x, y)| y.is_nan() || x < y).collect();
-        println!("{first} BEFORE {second}: {} of {} networks", pairs.iter().filter(|&&holds| holds).count(), pairs.len());
+        let pairs: Vec<bool> =
+            x.iter().zip(y).filter(|(x, y)| !x.is_nan() || !y.is_nan()).map(|(x, y)| y.is_nan() || x < y).collect();
+        println!(
+            "{first} BEFORE {second}: {} of {} networks",
+            pairs.iter().filter(|&&holds| holds).count(),
+            pairs.len()
+        );
     };
     println!();
     before("0.9 of the pairs in order, by share", "10%");
@@ -472,8 +522,8 @@ fn events(races: &[Race]) {
 
 /// `P_k/S_k` past the block (the tax) and through it, less the mean `Σ_j P_j` over all frequencies.
 fn fitness(reading: &Reading) -> (Vec<f64>, Vec<f64>, f64) {
-    let mean = reading.constant_forces.iter().sum::<f64>()
-        + reading.tones.iter().flat_map(|tone| tone.forces).sum::<f64>();
+    let mean =
+        reading.constant_forces.iter().sum::<f64>() + reading.tones.iter().flat_map(|tone| tone.forces).sum::<f64>();
     let part = |path: usize| reading.tones.iter().map(|tone| tone.forces[path] / tone.share).collect();
     (part(0), part(1), mean)
 }
@@ -484,8 +534,12 @@ fn fitnesses(races: &[Race]) {
     if races.is_empty() {
         return;
     }
-    println!("\nFitness P_k/S_k over the training loss: past the block (the tax), through it, whole; medians over networks of the median winner / the median loser; then the mean over the whole table and the constant's own");
-    println!("epoch | past, share of frequencies below 0 | past, deviation over mean | past, winner / loser | through, winner / loser | whole, winner / loser | mean Σ P | constant | whole fitness, chance that a winner is above a loser | winners above the mean, share | losers above the mean, share");
+    println!(
+        "\nFitness P_k/S_k over the training loss: past the block (the tax), through it, whole; medians over networks of the median winner / the median loser; then the mean over the whole table and the constant's own"
+    );
+    println!(
+        "epoch | past, share of frequencies below 0 | past, deviation over mean | past, winner / loser | through, winner / loser | whole, winner / loser | mean Σ P | constant | whole fitness, chance that a winner is above a loser | winners above the mean, share | losers above the mean, share"
+    );
     for place in 0..races[0].readings.len() {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 13];
         for race in &races {
@@ -538,7 +592,9 @@ fn fitnesses(races: &[Race]) {
             spread(&columns[12]),
         );
     }
-    println!("\nRank correlation over the 48 frequencies of Δ ln share in an interval with what was there at its start");
+    println!(
+        "\nRank correlation over the 48 frequencies of Δ ln share in an interval with what was there at its start"
+    );
     println!("epochs | whole fitness | through the block | past it | drive over share | drive | share | alignment");
     for place in 0..races[0].readings.len() - 1 {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
@@ -578,7 +634,9 @@ fn line(points: &[[f64; 2]]) -> [f64; 3] {
 /// frequency 48 left out: its drive counts four times over (`waves.rs`).
 fn interest(races: &[Race]) {
     println!("\nΔ ln(raw²)/Δt = interest · D/S − tax over the frequencies 1..=47 of a network, epochs⁻¹");
-    println!("epochs | interest | tax | explained | D/S of the median winner | of the median loser | winners with interest over tax, share | losers");
+    println!(
+        "epochs | interest | tax | explained | D/S of the median winner | of the median loser | winners with interest over tax, share | losers"
+    );
     let first = &races[0];
     for place in 0..first.readings.len() - 1 {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
@@ -652,7 +710,14 @@ mod tests {
         let mut readings = Vec::new();
         for update in 0..=1500 {
             if update % 10 == 0 {
-                let tones = values.iter().map(|&x| Tone { raw: x, share: x, gains: [x; 3], size: x, drive: x, ..Tone::default() });
+                let tones = values.iter().map(|&x| Tone {
+                    raw: x,
+                    share: x,
+                    gains: [x; 3],
+                    size: x,
+                    drive: x,
+                    ..Tone::default()
+                });
                 readings.push(Reading { update, tones: tones.collect(), row_norm: 1.0, ..Reading::default() });
             }
             for (value, _) in values.iter_mut().zip(&winners).filter(|(_, winner)| **winner) {

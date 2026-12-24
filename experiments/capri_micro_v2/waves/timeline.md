@@ -230,3 +230,17 @@ At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-ou
     tax clears the table of the losers. Without it they stay (66% of the table), the network answers its training cells all the same,
     and the held-out half waits. I had not foreseen that. From the same start the two trainings choose partly the same
     frequencies: 26 winners in common over the nine networks, 6.8 expected by chance, more than chance in each of the nine.
+13. **How much the constant takes: held at all three gains.** Six networks each (seeds 1001 to 1006), the constant's share at the epoch at which the loss first passes `ln 97`;
+    and what else the gain does, at epoch 300:
+
+    | gain `g` | derived `1 − g²` | measured | epoch | losers' amplitude left | winners | held-out right % at 150 / 200 / 300 | winners in common with `g = 1/√2` (chance) |
+    |---|---|---|---|---|---|---|---|
+    | 1/2 | 0.75 | 0.74 [0.73, 0.74] | 31.1 | 0.21 [0.19, 0.23] | 8.5 [6.5, 9.8] | 48 / 98 / 99.9 [99.7, 100] | 33 (6.8) |
+    | 1/√2, the model | 0.50 | 0.50 [0.49, 0.50] | 29.9 | 0.40 [0.37, 0.41] | 6.5 [6, 7] | 7 / 35 / 90 [83, 98] | |
+    | √3/2 | 0.25 | 0.26 [0.25, 0.27] | 28.8 | 0.64 [0.58, 0.65] | 5.5 [4, 6.8] | 3 / 9 / 31 [25, 51] | 29 (4.4) |
+    | 1 | 0 | 0.10 [0.08, 0.11] | 29.5 | 0.79 [0.75, 0.81] | 5.5 [4.3, 7.5] | 3 / 5 / 17 [12, 19] | 27 (4.6) |
+    | no `⟨x₀, r_q⟩` (nine networks) | no vote, no need | 0.03 | 10.3 | 0.90 | 5 [4, 8] | 2 / 4 / 9.5 [7, 21] | 26 of nine (6.8) |
+
+    The training half is answered at about the same epoch in all rows but one (all of it at 150 to 200).
+15. **More tax, earlier answers: the order held, one number failed.** Held-out right at epoch 300: 99.9, 90, 31, 17, 9.5% as the tax falls. At `√3/2` it is 31%, not 40% to 85%.
+    The losers' amplitudes held.
