@@ -7,17 +7,17 @@ public import Transformer.CapriMilli.Wide.JointRateDescent
 # A much wider Capri-Milli at one learning rate: gradient descent near its start
 
 Gradient descent on all weights, for a loss that bounds the decayed weights only. Each weight may
-move at its own pace between `0` and `1` times the rate, by any schedule. With all paces `1` it is
-plain gradient descent at one rate.
+move at its own pace between `0` and `1` times the rate, by any schedule, and the rate may change
+from step to step (`ratedRun`). With all paces `1` and one rate it is plain gradient descent.
 
 * Below a bound of the rate every step from a point with undecayed weights of at most `bound` lowers
   the loss by half the rate times the paced squares of the gradient (`exists_rate_lowers`).
-* In a time `k r` in which `2 k r` times the loss at the start is at most `1`, no weight moves by
-  more than `1`, so no undecayed weight reaches the bound, and the run stays within
-  `√(2 k r E₀)` of its start (`near_of_lowers`).
+* After the time `t`, the sum of the rates of the steps made, the run is within `√(2 t E₀)` of its
+  start, for the loss `E₀` there. So no undecayed weight can pass a bound in a time that is short
+  for this bound (`near_of_lowers`).
 
-The time is what the width controls: in `JointRateRun.lean` it is a fixed number divided by the
-number of units.
+In `JointRateFall.lean` the time is a fixed number divided by the number of units, and one bound
+does for all steps. In `JointFallRates.lean` the bound grows with the time, and the rate falls.
 -/
 
 @[expose] public section
@@ -77,44 +77,62 @@ theorem exists_rate_lowers (smooth : ContDiff ℝ 2 loss) (nonneg : ∀ point, 0
   split_ifs
   exacts [le_rfl, guard_nonneg _ _]
 
-/-- **In a short time the run stays near its start**, and every step lowers the loss. -/
-theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level rate : ℝ}
-    (rate_nonneg : 0 ≤ rate)
-    (lowers : ∀ pace : index → ℝ, (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) →
+/-- The run in which step `step` is made at the rate `rates step` times the paces `pace step`. -/
+noncomputable def ratedRun (loss : EuclideanSpace ℝ index → ℝ) (rates : ℕ → ℝ)
+    (pace : ℕ → index → ℝ) (start : EuclideanSpace ℝ index) : ℕ → EuclideanSpace ℝ index
+  | 0 => start
+  | step + 1 => pacedStep loss (rates step) (pace step) (ratedRun loss rates pace start step)
+
+/-- At one rate it is the run along the schedule of the paces. -/
+theorem ratedRun_const (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) (pace : ℕ → index → ℝ)
+    (start : EuclideanSpace ℝ index) :
+    ratedRun loss (fun _ => rate) pace start = pacedRun loss rate pace start := by
+  funext step
+  induction step with
+  | zero => rfl
+  | succ step previous => rw [ratedRun, pacedRun, previous]
+
+/-- **The run stays near its start for as long as the bound of the undecayed weights leaves room**,
+and every step lowers the loss. At step `step` the loss falls wherever the undecayed weights are at
+most `bound step`; the rates are such that no weight can have come that far by then. -/
+theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level : ℝ} {rates bound : ℕ → ℝ}
+    (rates_nonneg : ∀ step, 0 ≤ rates step) {last : ℕ}
+    (lowers : ∀ step < last, ∀ pace : index → ℝ,
+      (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) →
       ∀ point, loss point ≤ level →
-      (∀ coordinate, ¬ decayed coordinate → |point coordinate| ≤ 2) →
-        loss (pacedStep loss rate pace point) + rate / 2 * pacedSquares pace (gradient loss point) ≤
-          loss point)
+      (∀ coordinate, ¬ decayed coordinate → |point coordinate| ≤ bound step) →
+        loss (pacedStep loss (rates step) pace point) +
+          rates step / 2 * pacedSquares pace (gradient loss point) ≤ loss point)
     {pace : ℕ → index → ℝ}
     (pace_mem : ∀ step coordinate, 0 ≤ pace step coordinate ∧ pace step coordinate ≤ 1)
     {start : EuclideanSpace ℝ index} (below : loss start ≤ level)
-    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ 1) {last : ℕ}
-    (short : 2 * (last * rate) * level ≤ 1) :
-    (∀ step ≤ last, loss (pacedRun loss rate pace start step) ≤ loss start ∧
-        ‖pacedRun loss rate pace start step - start‖ ^ 2 ≤ 2 * (step * rate) * level) ∧
-      ∀ step < last, loss (pacedRun loss rate pace start (step + 1)) +
-        rate / 2 * pacedSquares (pace step) (gradient loss (pacedRun loss rate pace start step)) ≤
-          loss (pacedRun loss rate pace start step) := by
-  set run := pacedRun loss rate pace start with run_eq
-  have level_nonneg : 0 ≤ level := (nonneg start).trans below
-  have next (step : ℕ) : run (step + 1) = pacedStep loss rate (pace step) (run step) := rfl
+    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ 1)
+    (room : ∀ step < last, 1 + √(2 * elapsed rates step * level) ≤ bound step) :
+    (∀ step ≤ last, loss (ratedRun loss rates pace start step) ≤ loss start ∧
+        ‖ratedRun loss rates pace start step - start‖ ^ 2 ≤ 2 * elapsed rates step * level) ∧
+      ∀ step < last, loss (ratedRun loss rates pace start (step + 1)) + rates step / 2 *
+        pacedSquares (pace step) (gradient loss (ratedRun loss rates pace start step)) ≤
+          loss (ratedRun loss rates pace start step) := by
+  set run := ratedRun loss rates pace start with run_eq
+  have next (step : ℕ) : run (step + 1) = pacedStep loss (rates step) (pace step) (run step) := rfl
   have near (count : ℕ) (lowered : ∀ step < count, loss (run (step + 1)) +
-      rate / 2 * pacedSquares (pace step) (gradient loss (run step)) ≤ loss (run step)) (step : ℕ)
-      (before : step ≤ count) : loss (run step) ≤ loss start ∧
-        ‖run step - start‖ ^ 2 ≤ 2 * (step * rate) * level := by
+      rates step / 2 * pacedSquares (pace step) (gradient loss (run step)) ≤ loss (run step))
+      (step : ℕ) (before : step ≤ count) : loss (run step) ≤ loss start ∧
+        ‖run step - start‖ ^ 2 ≤ 2 * elapsed rates step * level := by
     obtain ⟨lower, close⟩ := norm_sub_sq_le_of_descent (run := run)
       (energy := fun step => loss (run step))
-      (slope := fun step => √(pacedSquares (pace step) (gradient loss (run step)))) rate_nonneg
-      (fun step _ => norm_pacedStep_sub_le rate_nonneg (pace_mem step) (run step))
+      (slope := fun step => √(pacedSquares (pace step) (gradient loss (run step)))) rates_nonneg
+      (fun step _ => norm_pacedStep_sub_le (rates_nonneg step) (pace_mem step) (run step))
       (fun step inside => by
         rw [Real.sq_sqrt (pacedSquares_nonneg (fun other => (pace_mem step other).1) _)]
         exact lowered step inside) step before
     refine ⟨lower, close.trans ?_⟩
+    have := elapsed_nonneg rates_nonneg step
     have : loss (run 0) - loss (run step) ≤ level :=
       (sub_le_self _ (nonneg _)).trans below
     gcongr
   have all : ∀ count ≤ last, ∀ step < count, loss (run (step + 1)) +
-      rate / 2 * pacedSquares (pace step) (gradient loss (run step)) ≤ loss (run step) := by
+      rates step / 2 * pacedSquares (pace step) (gradient loss (run step)) ≤ loss (run step) := by
     intro count
     induction count with
     | zero => exact fun _ step absurd_step => absurd absurd_step (Nat.not_lt_zero step)
@@ -125,15 +143,13 @@ theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level rate : ℝ}
       · exact lowered step old
       · obtain ⟨lower, close⟩ := near step lowered step le_rfl
         rw [next]
-        refine lowers _ (pace_mem step) _ (lower.trans below) fun coordinate undecayed => ?_
-        have total : ‖run step - start‖ ≤ 1 := by
-          refine (sq_le_one_iff₀ (norm_nonneg _)).1 (close.trans (le_trans ?_ short))
-          have : (step : ℝ) ≤ last := by exact_mod_cast Nat.le_of_succ_le before
-          gcongr
-        have moved := (PiLp.norm_apply_le (run step - start) coordinate).trans total
+        refine lowers _ before _ (pace_mem step) _ (lower.trans below)
+          fun coordinate undecayed => ?_
+        have moved := (PiLp.norm_apply_le (run step - start) coordinate).trans
+          (Real.le_sqrt_of_sq_le close)
         rw [PiLp.sub_apply, Real.norm_eq_abs] at moved
         have := abs_sub_abs_le_abs_sub (run step coordinate) (start coordinate)
-        linarith [inside coordinate undecayed]
+        linarith [inside coordinate undecayed, room step before]
   exact ⟨near last (all last le_rfl), all last le_rfl⟩
 
 /-! The witnesses: two weights of which the first is decayed, the loss `x₀²`, and the zero start at
@@ -145,9 +161,9 @@ example := exists_rate_lowers (loss := fun point : EuclideanSpace ℝ (Fin 2) =>
   (fun point coordinate decays => by simp_all) 1 1
 
 example := near_of_lowers (loss := fun point : EuclideanSpace ℝ (Fin 2) => point 0 ^ 2)
-  (decayed := fun coordinate => coordinate = 0) (fun _ => sq_nonneg _) (level := 1) (rate := 0)
-  le_rfl (fun pace _ point _ _ => by simp [pacedStep]) (pace := fun _ => 1) (by simp)
-  (start := 0) (by simp) (by simp) (last := 3)
-  (by norm_num)
+  (decayed := fun coordinate => coordinate = 0) (fun _ => sq_nonneg _) (level := 1)
+  (rates := fun _ => 0) (bound := fun _ => 1) (fun _ => le_rfl) (last := 3)
+  (fun _ _ pace _ point _ _ => by simp [pacedStep]) (pace := fun _ => 1) (by simp)
+  (start := 0) (by simp) (by simp) (by simp)
 
 end Transformer.CapriMilli.Wide

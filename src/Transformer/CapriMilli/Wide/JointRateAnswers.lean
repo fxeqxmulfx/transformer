@@ -1,9 +1,6 @@
 module
 
-public import Transformer.CapriMilli.Wide.JointAnswers
-public import Transformer.CapriMilli.Wide.JointRateBegin
-public import Transformer.CapriMilli.Wide.JointRateRun
-public import Transformer.CapriMilli.Wide.JointRateStartLaw
+public import Transformer.CapriMilli.Wide.JointRateLow
 
 /-!
 # A much wider Capri-Milli, all weights trained together at one learning rate: right answers
@@ -16,7 +13,7 @@ first step on (`JointRateOne.lean`). With enough channels and then enough units 
 layer, with probability at least `1 - chance` over the start, every question is answered right with
 a loss below `tolerance` at every step from `first` on, along every such schedule. The one way out:
 an offset or a gain passes `bound`, which can be chosen at will before the rate. The weight decay
-does not act on them.
+does not act on them. `JointFallAnswers.lean` closes it with a rate that falls slowly enough.
 
 What is chosen by hand and is not the recorded training (`experiments/capri_milli_v3`):
 
@@ -39,7 +36,7 @@ recorded training, which does learn its features, ends at right answers does not
 
 @[expose] public section
 
-open MeasureTheory
+open Filter MeasureTheory
 open Transformer.Capri (rowEps)
 open Transformer.CapriMilli.V3
 open Transformer.Grokking.Protocol.AdamConvergence (initialLaw undecayedStart)
@@ -73,59 +70,38 @@ theorem wide_joint_training_answers {chance tolerance level : ℝ} (chance_pos :
   set threshold := min tolerance (Real.log 2) / 903264 with threshold_eq
   have threshold_pos : 0 < threshold :=
     div_pos (lt_min tolerance_pos (Real.log_pos one_lt_two)) (by norm_num)
-  have eps_pos := rowEps_pos
-  obtain ⟨marginBound, margins⟩ :=
-    exists_channels_margin level_pos level_le (half_pos threshold_pos)
-  obtain ⟨startBound, starts⟩ := exists_rateStart chance_pos
-  refine ⟨max marginBound startBound, fun heads bands wide activationBound bound_pos table attention
-    out up table_eq attention_pos out_pos up_pos little => ?_⟩
-  obtain ⟨below, above⟩ := margins _ ((le_max_left _ _).trans wide)
-  have channels := channelsOf_pos heads bands
-  set size := rowSize level (channelsOf heads bands) with size_eq
-  have size_pos : 0 < size := by
-    rw [size_eq, rowSize]
-    positivity
-  have level_start : startLoss level (channelsOf heads bands) = 6 * size + 7 := rfl
-  set spread := 4 * rowEps / (25 * size * activationBound ^ 2) with spread_eq
-  have spread_pos : 0 < spread := by positivity
-  obtain ⟨share, share_pos, radius, radius_pos, downBound, downBound_pos, likely⟩ :=
-    starts heads bands ((le_max_right _ _).trans wide) bound_pos level_pos
-      (level_le.trans (by norm_num)) table attention out up table_eq attention_pos out_pos up_pos
-        little spread spread_pos
-  obtain ⟨unitBound, falls⟩ := exists_unitBound_low_loss (heads := heads) (bands := bands) bound_pos
-    size_pos share_pos radius_pos spread_pos.le (by rw [level_start]; positivity)
-      (half_pos threshold_pos) above below
-  refine ⟨max unitBound groupSize, downBound, downBound_pos, fun units enough down down_le => ?_⟩
-  obtain ⟨total, total_nonneg, most⟩ := likely units ((le_max_right _ _).trans enough) down down_le
-  obtain ⟨decayBound, decayBound_pos, rates⟩ := falls units ((le_max_left _ _).trans enough) total
-    total_nonneg
+  obtain ⟨channelBound, starts⟩ := exists_goodStarts chance_pos threshold_pos level_pos level_le
+  refine ⟨channelBound, fun heads bands wide activationBound bound_pos table attention out up
+    table_eq attention_pos out_pos up_pos little => ?_⟩
+  obtain ⟨unitBound, downBound, downBound_pos, highest, time, time_pos, wide_starts⟩ :=
+    starts heads bands wide bound_pos table attention out up table_eq attention_pos out_pos up_pos
+      little
+  refine ⟨unitBound, downBound, downBound_pos, fun units enough down down_le => ?_⟩
+  have count_pos : (0 : ℝ) < (units : ℕ) := by exact_mod_cast units.pos
+  obtain ⟨decayBound, decayBound_pos, rates⟩ := wide_starts units enough down down_le
   refine ⟨decayBound, decayBound_pos, fun decay decay_pos decay_lt bound => ?_⟩
-  obtain ⟨firstRate, firstRate_pos, runs⟩ := rates decay decay_pos decay_lt
+  obtain ⟨firstRate, firstRate_pos, good, runs, most⟩ := rates decay decay_pos decay_lt
   obtain ⟨secondRate, secondRate_pos, keeps⟩ := exists_rate_pacedRun_le_or_escapes
     (decayed := decays) (contDiff_jointLoss (shape := widened heads bands units) activationBound
       decay) (jointLoss_nonneg activationBound decay_pos.le) (half_pos decay_pos)
     (decay_mul_sq_le_jointLoss activationBound decay_pos.le) threshold bound
-  refine ⟨min firstRate secondRate, lt_min firstRate_pos secondRate_pos, fun rate rate_pos
-    rate_lt => ?_⟩
-  obtain ⟨first, reaches⟩ := runs rate rate_pos (rate_lt.trans_le (min_le_left _ _))
-  refine ⟨first, (measure_mono fun start => mt fun good pace own pace_mem => ?_).trans most⟩
-  obtain ⟨begins, bounded⟩ := good
-  intro run step late
-  have even := (begins.near start fun coordinate => by
-    rw [sub_self, abs_zero]
-    exact radius_pos.le).1
-  have low := meanLoss_start_le (shape := widened heads bands units) rfl bound_pos size_pos
-    (parameters := WithLp.toLp 2 start) even (by
-      have := mul_le_mul_of_nonneg_left begins.small
-        (by positivity : 0 ≤ 25 * size * activationBound ^ 2)
-      rw [spread_eq, mul_div_cancel₀ _ (by positivity)] at this
-      refine le_trans (le_of_eq ?_) this
-      rw [← mul_assoc]
-      rfl)
-  have reached := reaches (WithLp.toLp 2 start) begins bounded (by rw [level_start]; linarith) pace
-    own pace_mem
-  rw [mul_div_cancel₀ _ two_ne_zero] at reached
-  obtain ⟨more, rfl⟩ := Nat.exists_eq_add_of_le late
+  refine ⟨min (min firstRate secondRate) (1 / (units : ℕ)),
+    lt_min (lt_min firstRate_pos secondRate_pos) (by positivity), fun rate rate_pos rate_lt => ?_⟩
+  have short : (units : ℕ) * rate ≤ 1 := by
+    have := (rate_lt.trans_le (min_le_right _ _)).le
+    rwa [le_div_iff₀ count_pos, mul_comm] at this
+  replace rate_lt := rate_lt.trans_le (min_le_left _ _)
+  obtain ⟨first, late, soon⟩ := exists_elapsed_between (rates := fun _ => rate) count_pos
+    time_pos (fun _ => short) (by
+      simp only [funext (elapsed_const rate)]
+      exact tendsto_natCast_atTop_atTop.atTop_mul_const rate_pos)
+  refine ⟨first, (measure_mono fun start => mt fun begins pace own pace_mem => ?_).trans most⟩
+  intro run step after
+  have reached := runs.falls (fun _ => rate)
+    (fun _ => ⟨rate_pos, rate_lt.trans_le (min_le_left _ _)⟩) first late soon start begins pace own
+      pace_mem
+  rw [ratedRun_const] at reached
+  obtain ⟨more, rfl⟩ := Nat.exists_eq_add_of_le after
   rcases keeps rate rate_pos.le (rate_lt.trans_le (min_le_right _ _))
     (fun later => pace (first + later)) (fun later => pace_mem (first + later)) (run first)
       reached.le more with ⟨past, before, coordinate, undecayed, far⟩ | lower

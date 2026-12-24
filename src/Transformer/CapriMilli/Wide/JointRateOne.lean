@@ -10,6 +10,8 @@ Two cases of `wide_joint_training_answers`, whose file says what is chosen by ha
 * **One rate for all weights** (`one_rate_training_answers`): plain gradient descent, the same rate
   for the table, all matrices, the offsets and the gains, from the first step to the last. Every
   question is answered right from some step on, until an offset or a gain passes a bound.
+  Without this exception it holds for a rate that falls slowly enough (`JointFallAnswers.lean`), and
+  at one rate up to any time chosen beforehand (`JointFallOne.lean`).
 * **Right answers for good** (`one_rate_training_answers_held`): the table and all matrices move at
   one rate, and the offsets of the bands and the gains of the heads stay at their start, `0` and
   `1`. Then nothing can escape, because the weight decay bounds all weights that move.
