@@ -262,3 +262,18 @@ the path, or without the odd half, (4) is gone.
     the path (0.70) by epoch 12 to 30.
 18. A random change of the table as large as the one that evens the powers, with every power kept, leaves 0.9 or more of the winners and a correlation of at
     least 0.97 (12 seeds used by neither round).
+
+*Written after the shared runs were read (`ideal later`, `ideal slope`) and before anything of the other runs was.* In the 200 shared runs `ŵ` against `−û`
+goes from 0.00 to 0.73 in 50 updates and 0.83 in 120, and `û` and `ŵ` level off at a correlation of 0.69 and 0.71 with their first values. Equation (4) says
+why: its two modes are `û − ŵ`, which grows, and `û + ŵ`, which dies. What is left is `û = −ŵ = (û₀ − ŵ₀)/2 · growth`, which correlates with
+`û₀` and with `−ŵ₀` at `1/√2 = 0.707`. So the race (1) starts not from `(û₀, v̂₀, ŵ₀)` but, up to the size, from
+
+    û* = (û₀ − ŵ₀)/√2,    v̂* = v̂₀,    ŵ* = −û*,                                                 (5)
+
+still a formula of the first weights with nothing fitted. It holds the self copy: `Σ|û*|² = Σ(|û₀|² + |ŵ₀|²)/2 − C_k`.
+
+19. Read from (5), with the row power divided out, in the 200 real networks: `S` at least 0.66 (plain 0.566), blow-up times at least 0.65 (plain 0.596). With
+    the tied rate, blow-up times from (5) beat the row power by at least 0.02 in AUC (the plain ones by 0.002).
+20. In the networks without the path, with `u v / 2` and with the even half alone (5) is the wrong start: blow-up times without row power from (5) at most 0.62 and
+    at least 0.05 below the plain ones.
+21. In the networks with equal powers `S` from (5) has at least 0.66; the best score known to these notes there was the Adam race, 0.657.
