@@ -12,7 +12,7 @@ const COUNT: usize = FREQUENCIES - 1;
 const WINNERS: usize = 6;
 /// The starts from here on are the test.
 const TEST: u32 = 3201;
-/// The columns that are positive and are taken in logarithms.
+/// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
 const LOGARITHMIC: [&str; 14] = [
     "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
     "uw_square", "vw_square", "pace", "uvw_square", "participation",
@@ -83,7 +83,7 @@ impl Data {
         for tables in raw.values_mut() {
             for table in tables.values_mut() {
                 for (column, name) in table.iter_mut().zip(&names) {
-                    if LOGARITHMIC.contains(&name.as_str()) {
+                    if LOGARITHMIC.contains(&name.as_str()) || name.starts_with("crowd_") || name.contains("_in_") {
                         column.iter_mut().for_each(|value| *value = value.max(1e-300).ln());
                     }
                     *column = standardized(column);
@@ -250,7 +250,7 @@ fn foretold(weights: &[f64], inputs: &[Vec<f64>]) -> Vec<f64> {
     standardized(&out)
 }
 
-const RIDGES: [f64; 7] = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0];
+const RIDGES: [f64; 8] = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0];
 const FOLDS: u32 = 5;
 
 /// The ridge that foretells best over five folds of the cases, and its mean correlation there.

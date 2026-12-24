@@ -219,14 +219,15 @@ impl Waves {
     }
 }
 
-/// `fit read DIR OUT.csv FROM COUNT`: the quantities of the 48 waves in every checkpoint of the starts.
+/// `fit read DIR OUT.csv FROM COUNT`: the quantities of the 48 waves in every checkpoint there is of the starts.
 pub fn read(directory: &Path, out: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
     let mut jobs = Vec::new();
     for seed in seeds {
         for arm in ARMS {
             let start = (arm == Arm::First).then_some(0);
-            let last = arm.file(directory, seed, 300).exists().then_some(300);
-            jobs.extend(start.into_iter().chain(arm.saved().iter().copied()).chain(last).map(|epoch| (seed, arm, epoch)));
+            let saved = arm.saved().iter().copied().chain([300]);
+            let there = saved.filter(|&epoch| arm.file(directory, seed, epoch).exists());
+            jobs.extend(start.into_iter().chain(there).map(|epoch| (seed, arm, epoch)));
         }
     }
     let one = |&(seed, arm, epoch): &(u32, Arm, usize)| -> Result<String> {
