@@ -230,3 +230,35 @@ Twelve networks a rung, three or six for the ideal's own check; one width, one m
 steps along an averaged gradient, not flow in continuous time; only `check` uses the whole table each step. In rung 2 only 3 of 12
 networks came under a loss of 0.3, so its winners are the first one to three waves, not the final set. "Free functions" and "flow" change
 the speed of learning too, so part of their effect may be the clock. Equation (2) holds rows still and drops overlaps of about 9%.
+
+## 10. Second round, after a review: expectations written before its runs
+
+The review showed that every score with `|R_k|` in it ranks winners by the row power whatever the solution says. What the
+solution itself knows is `T_ik |R_k|`, the blow-up time with the length of `R_k` divided out of the three waves. The review's
+own code gives it an AUC of 0.60 in the real network, 0.69 to 0.70 without the path or without SiLU. The numbers it
+reports are to be reproduced here with this track's code; they are no predictions. New ones:
+
+*Why the first phases should be lost (derived; the term was found by the track fit-learned).* The path answers `a` in every
+cell of the first updates, so the loss is about `z_a − z_{a/b}`. The odd half of the activation is `h/2` to first order and adds
+`(g/2s) Σ_i (u_i(a) + v_i(b)) w_i(a)` to `z_a`, in the mean over the cells `(g/2s) Σ_k 2 C_k`, `C_k = Re Σ_i û_ik conj(ŵ_ik)`, the *self copy*. So the flow holds
+
+    ŵ_ik' ∋ −κ û_ik,    û_ik' ∋ −κ ŵ_ik,                                                          (4)
+
+a push of first order in the waves, where the race (1) is of second order: `ŵ` is drawn to `−û` whatever its first phase was, and (1)
+starts from there. Three things must be there together: the answer `a` (the path), the odd half, one table for `a` and `q`. Without
+the path, or without the odd half, (4) is gone.
+
+13. `−C_k/|R_k|²` at the first weights ranks the winners of the real network with a mean AUC of 0.60 to 0.66, and those of the networks
+    without the path, with `u v / 2`, or with the even half of SiLU alone with 0.45 to 0.55.
+14. New recipe, the even half of SiLU alone (`3 tanh(h/6) tanh(h/2)`), the path kept: `T |R|` has 0.66 or more and the drive 0.65 or more,
+    as with `u v / 2`. If not, it is not the odd half that matters.
+15. After 100 updates, correlation over all units and waves: `ŵ` with its own first value 0.5 (0.3 to 0.7) in the real network and 0.8 or more
+    in the three others; `ŵ` with `−û` 0.5 or more in the real network, under 0.15 in the others.
+16. *The sign of the table.* `r → −r` for all 97 rows leaves every power, every amplitude `|û|, |v̂|, |ŵ|`, the path, the odd half and all copies as they
+    are, to the last bit, and turns the sign of the even half, so of every drive. If the first phases of the race are forgotten, the winners stay.
+    Correlation of the final strengths with those of the unturned network: real 0.45 ± 0.1, the three others 0.2 ± 0.1 (what the row
+    power alone would leave: about 0.46² = 0.2).
+17. In the real network `T |R|`, read from the weights of a later update, tells the winners of epoch 300 as well as it does from the first weights without
+    the path (0.70) by epoch 12 to 30.
+18. A random change of the table as large as the one that evens the powers, with every power kept, leaves 0.9 or more of the winners and a correlation of at
+    least 0.97 (12 seeds used by neither round).
