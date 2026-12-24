@@ -15,7 +15,7 @@ With the 48 row powers made equal, what the start decides can be read far better
 - **Where the rest sits.** In phases, and not in one wave at a time. Turn 23 waves and the 24 *left alone*, with every quantity of their own unchanged, keep only 0.62 of the variance of their order (whole table; of 0.98). So no score that looks at each wave
   by itself can pass 0.79 there, however clever. Of the 0.98, 0.43 is read, at most 0.19 is a wave's own and unread, and at least 0.36 belongs to how the phases
   of the waves sit together.
-- **Since when.** There is no moment. The copy writes itself into the rows within ten updates, the rows make the pace, and the drives come last. Relations between waves do their part in the first 100 updates, the origin of the logarithm after them, through the drives.
+- **Since when.** There is no moment. The copy tells first, the row power within ten updates, the pace by update 30, the drives last (an order in time; the steps between them were not tested by intervention). Relations between waves do their part in the first 100 updates, the origin of the logarithm after them, through the drives.
 
 ## Question
 
@@ -257,7 +257,7 @@ Single quantities, against `whole` at 100:
 | drive | 0.12 | 0.17 | 0.23 | 0.32 | 0.47 | 0.69 |
 | `|Σ u v̄ w̄|²` | 0.03 | 0.10 | 0.20 | 0.32 | 0.48 | 0.69 |
 
-The chain is this. At epoch 0 the copy is there. In the first ten updates it writes itself into the rows: the row power at epoch 1 already tells 0.39. It goes from there into the pace of the wave (0.50 at epoch 3), and the drive comes last (0.47 at 20). Each of these is foretold well from
+The order is this. At epoch 0 the copy is there. Its pull is one on the rows (derived), and after ten updates the row power, equal at the start, already tells 0.39. The pace of the wave follows (0.50 at epoch 3), and the drive comes last (0.47 at 20). Each of these is foretold well from
 the start: row power at 8 by 0.91, `|û|²` 0.90, copy 0.92, size 0.86; the drive, which is the phases' part, least, 0.83 at 8 and 0.73 at 20. There is no epoch at which the choice falls. The knowledge that a list of low order can hold comes in evenly with the
 logarithm of the time, 0.06 to 0.10 for each factor of 2 to 3, and what the start could foretell fades at the same pace.
 
