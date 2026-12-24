@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 mod host;
+mod sufficient;
 mod swap;
 
 use host::Host;
@@ -189,6 +190,7 @@ trait Trainer {
     fn begin(&mut self, params: Vec<f32>) -> Result<()>;
     fn step(&mut self, batch: &[Row], adamw: AdamW) -> Result<()>;
     fn save(&self, path: &Path) -> Result<()>;
+    fn weights(&self) -> Result<Vec<f32>>;
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)>;
 }
 
@@ -206,6 +208,10 @@ impl Trainer for Engine {
 
     fn save(&self, path: &Path) -> Result<()> {
         self.state()?.save(path)
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Engine::weights(self)
     }
 
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
@@ -226,6 +232,10 @@ impl Trainer for Host {
 
     fn save(&self, path: &Path) -> Result<()> {
         self.state().save(path)
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Ok(self.state().params.clone())
     }
 
     fn answers(&mut self, cells: &[Row]) -> Result<(usize, f64)> {
@@ -686,6 +696,7 @@ pub fn command(args: &[String]) -> Result<()> {
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
         ["swap", file] => swap::compare(Path::new(file)),
+        ["sufficient", ref words @ ..] => sufficient::command(words),
         _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv".into()),
     }
 }
