@@ -7,8 +7,7 @@ public import Transformer.TwoBases.SelfFound.ForcedUnits
 # A layer close to the labels: every unit almost moves with the operation
 
 Source: the claims T8a and T8c of the question whether product units find their bases by themselves,
-for scores that only come within some precision `δ` of the labels. The constants are derived and
-written out; none comes from compactness.
+for scores that only come within some precision `δ` of the labels. All constants are written out.
 
 * `exists_dual`: if `2 |A| δ ≤ 1` and the layer has `|A|` units, the functions `out` still have a
   dual family. The table at the second input `base` is the identity up to `δ` in each entry, so its

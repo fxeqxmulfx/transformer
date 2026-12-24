@@ -14,8 +14,8 @@ of one group, written in the amounts of its characters.
 * `roleSize_descend`: a step pulls on the three squared sizes with the same force, so their
   differences move by at most `rate² · ‖gradient‖²`.
 * `turnUnit`, `turnTable`: the three functions of a unit play the same part. Turning them, and the
-  table with them, changes neither the loss nor the training (`iterate_descend_turnUnit`). So what is
-  proved for the last function holds for all three.
+  table with them, changes neither the loss nor the training (`iterate_descend_turnUnit`). So what
+  is proved for the last function holds for all three.
 -/
 
 @[expose] public section

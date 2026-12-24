@@ -184,4 +184,11 @@ theorem singleWave_of_critical (parts : IsParts part) (waves : IsOrthogonal wave
     rw [smul_smul] at value
     exact ⟨_, fun zero => last_ne (by rw [value, zero, zero_smul]), value⟩
 
+/-- The unit that answers at the only place of the diagonal table with one place. -/
+example := singleWave_of_critical (gain := 1) isParts_diagonal (isOrthogonal_diagonal (J := Fin 1))
+  (weights := unitOf.symm (diagonalUnit 0))
+  (critical_of_fits (by simp [squaredError, formTable, diagonalUnit, diagonalWave, diagonalPart])).1
+  (critical_of_fits (by simp [squaredError, formTable, diagonalUnit, diagonalWave, diagonalPart])).2
+  (by simp [diagonalUnit]) (by simp [diagonalUnit]) (by simp [diagonalUnit])
+
 end Transformer.TwoBases.SelfFound

@@ -116,7 +116,8 @@ lemma run_stays_even {table : A → B → C → ℂ} {level width rate : ℝ} (r
             2 * rate * tableLoss table start ≤
           |roleSize (unitOf now) role - roleSize (unitOf now) other| -
             2 * rate * tableLoss table now := by
-  have region (weights : UnitWeights A B C) (lower : tableLoss table weights ≤ tableLoss table start)
+  have region (weights : UnitWeights A B C)
+      (lower : tableLoss table weights ≤ tableLoss table start)
       (near : ∀ role other, |roleSize (unitOf weights) role - roleSize (unitOf weights) other| +
         2 * rate * tableLoss table weights ≤
           |roleSize (unitOf start) role - roleSize (unitOf start) other| +

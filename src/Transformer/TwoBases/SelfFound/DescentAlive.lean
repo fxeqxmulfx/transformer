@@ -16,9 +16,8 @@ rule `descend` of `TrainingDescent` on any table.
   the table all along (`ReadsTable`). Then no function of the limit is zero. Only one could be, for
   the sizes are different. By `FallingRun.reads_of_fades` the other two would still read the table,
   and by `isStrictSaddle_of_reads` the limit would be a strict saddle.
-* `ae_always_reads`: almost every run that stays in a compact region reads the table all along. The
-  weights that do not are a proper subspace, and the steps of gradient descent with a small rate
-  pull null sets back to null sets.
+
+`DescentTable` shows that almost every run reads the table all along.
 -/
 
 @[expose] public section
@@ -125,17 +124,31 @@ theorem functions_ne_zero (falling : FallingRun rate table run) (rate_pos : 0 < 
     (reads : ∀ round, ReadsTable table (run round)) :
     (unitOf limit).1 ≠ 0 ∧ (unitOf limit).2.1 ≠ 0 ∧ (unitOf limit).2.2 ≠ 0 := by
   obtain ⟨criticalOnce, saddleOnce, differentOnce⟩ := turn_critical critical saddle different
-  obtain ⟨criticalTwice, saddleTwice, differentTwice⟩ := turn_critical criticalOnce saddleOnce differentOnce
+  obtain ⟨criticalTwice, saddleTwice, differentTwice⟩ :=
+    turn_critical criticalOnce saddleOnce differentOnce
   have tendsOnce : Tendsto (fun round => turnUnit (run round)) atTop
       (𝓝 (unitOf (turnWeights limit))) := (continuous_turnUnit.tendsto _).comp tends
   have tendsTwice : Tendsto (fun round => turnUnit (turnUnit (run round))) atTop
-      (𝓝 (unitOf (turnWeights (turnWeights limit)))) := (continuous_turnUnit.tendsto _).comp tendsOnce
+      (𝓝 (unitOf (turnWeights (turnWeights limit)))) :=
+    (continuous_turnUnit.tendsto _).comp tendsOnce
   have one := falling.turn.last_ne_zero rate_pos tendsOnce criticalOnce saddleOnce differentOnce
     fun round => (reads round).2.1
-  have two := falling.turn.turn.last_ne_zero rate_pos tendsTwice criticalTwice saddleTwice differentTwice
-    fun round => (reads round).2.2
+  have two := falling.turn.turn.last_ne_zero rate_pos tendsTwice criticalTwice saddleTwice
+    differentTwice fun round => (reads round).2.2
   exact ⟨one, two, falling.last_ne_zero rate_pos tends critical saddle different
     fun round => (reads round).1⟩
+
+/-- A run that stands still at a unit that reproduces the table. -/
+example := functions_ne_zero (rate := 1) (table := fun _ _ _ : Fin 1 => 1)
+  (run := fun _ => (1, 2, fun _ => 1 / 2)) (limit := unitOf.symm (1, 2, fun _ => 1 / 2))
+  ⟨fun _ => by
+      norm_num [descend, pullLeft, pullRight, pullAnswer, size, Prod.ext_iff, funext_iff,
+        Complex.conj_ofNat],
+    fun _ => by norm_num [unitGradient, roleSize, pullLeft, pullRight, pullAnswer, size,
+      Fin.sum_univ_three, Complex.conj_ofNat]⟩ one_pos (by simp)
+  (critical_of_fits (by simp [squaredError])).1 (critical_of_fits (by simp [squaredError])).2
+  (by norm_num [Function.Injective, Fin.forall_fin_succ, roleSize, size])
+  fun _ => by simp [ReadsTable, readLeft, turnTable, funext_iff]
 
 end FallingRun
 

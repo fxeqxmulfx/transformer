@@ -10,9 +10,12 @@ Source: the question whether product units find the two bases of `a / b + c` by 
 rule `descend` of `TrainingDescent` on any table.
 
 `isStrictSaddle_of_reads`: a critical unit whose last function is zero, while the first or the
-second still reads the table, is a strict saddle. The loss falls when the last function and one of the
-others grow together. The hypothesis is needed: when the other two functions hold only characters
-that the table lacks, the loss does not curve down there, and `DescentReads` has to take over.
+second still reads the table, is a strict saddle. The loss falls when the last function and one of
+the others grow together. The hypothesis is needed: when the other two functions hold only
+characters that the table lacks, the loss does not curve down there, and `DescentReads` has to take
+over.
+
+`critical_of_fits`: a unit that reproduces the table is critical and no strict saddle.
 -/
 
 @[expose] public section
@@ -150,5 +153,38 @@ theorem isStrictSaddle_of_reads {table : A → B → C → ℂ} {weights : UnitW
     convert positive reads using 1
     simp only [correlation, Pi.single_apply]
     simp [readRight, sum_mul, mul_assoc]
+
+/-- A unit with one function only. It is critical, and its first function reads the table. -/
+example := isStrictSaddle_of_reads (table := fun _ _ _ : Fin 1 => 1)
+  (weights := unitOf.symm (1, 0, 0))
+  (unitOf.injective (by
+    rw [unitOf_gradient, map_zero]
+    simp [unitGradient, pullLeft, pullRight, pullAnswer, size, Prod.ext_iff, funext_iff]))
+  (by simp) (.inl (by simp [readLeft, funext_iff]))
+
+/-- **A unit that reproduces the table is critical and no strict saddle**, for its loss is the
+least. -/
+theorem critical_of_fits {table : A → B → C → ℂ} {weights : UnitWeights A B C}
+    (fits : squaredError table (unitOf weights) = 0) :
+    gradient (tableLoss table) weights = 0 ∧ ¬ IsStrictSaddle (tableLoss table) weights := by
+  have least : IsLocalMin (tableLoss table) weights := Eventually.of_forall fun other => by
+    rw [tableLoss, fits]
+    exact squaredError_nonneg table _
+  refine ⟨?_, not_isStrictSaddle_of_isLocalMin (analyticOnNhd_tableLoss table).contDiff least⟩
+  rw [gradient, least.fderiv_eq_zero, map_zero]
+
+example := critical_of_fits (table := fun _ _ _ : Fin 1 => 1) (weights := unitOf.symm (1, 1, 1))
+  (by simp [squaredError])
+
+/-- `FallingRun.reads_of_fades` for a run that stands still at a unit without a last function: the
+second one holds only what the table lacks, and the first one reads the table. -/
+example := FallingRun.reads_of_fades (rate := 1) (table := fun _ b _ => if b = 0 then 1 else 0)
+  (run := fun _ => ((1, Pi.single 1 1, 0) : ProductUnit (Fin 1) (Fin 2) (Fin 1)))
+  ⟨fun _ => by simp [descend, pullLeft, pullRight, pullAnswer, size, Prod.ext_iff, funext_iff,
+      Pi.single_apply],
+    fun _ => by simp [unitGradient, roleSize, pullLeft, pullRight, pullAnswer, size,
+      Pi.single_apply, Fin.sum_univ_three]⟩ one_pos tendsto_const_nhds (by simp)
+  (by simp [Pi.single_eq_zero_iff]) rfl
+  (fun _ zero => by simpa [readLeft] using congrFun (congrFun zero 0) 0)
 
 end Transformer.TwoBases.SelfFound

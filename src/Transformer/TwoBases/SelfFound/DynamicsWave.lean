@@ -14,17 +14,18 @@ labels: `1` at `first + second` modulo 97 and `0` elsewhere.
 `sum_unit_finds_wave`: from almost every start the training ends in a unit that multiplies an
 additive wave `addWave m` of the first input by the same wave of the second, and writes the
 conjugate wave at the answer (`CarriesAdditiveWave`). This holds for gradient descent with the rate
-`1 / (n + 1)` for every large `n`, and for the gradient flow. The waves appear in this conclusion
-only: `unitLoss` and the law of the start do not name them. Which wave is found depends on the
-start (`DynamicsChance`), and `m = 0`, the constant, is one of the 97. The landscape, the race and
-the chances are written in waves in `DynamicsWaveLandscape` and `DynamicsWaveRace`.
+`1 / (n + 1)` for every large `n`, how large depends on the start, and for the gradient flow. The
+waves appear in this conclusion only: `unitLoss` and the law of the start do not name them. Which
+wave is found depends on the start (`DynamicsChance`), and `m = 0`, the constant, is one of the 97.
+The landscape, the race and the chances are written in waves in `DynamicsWaveLandscape` and
+`DynamicsWaveRace`.
 
 What is built in, chosen by hand:
 
 * **The unit is given both summands.** The task `a / b + c` is split into two operations, and this
   unit reads the first summand directly. In a network that learns `a / b + c` the first summand is
-  the quotient `a / b`. It is not in the data: the second layer has to read it from what the first
-  layer writes. Training the two layers together is not treated here.
+  the quotient `a / b`. It is no input of the task: the second layer has to read it from what the
+  first layer writes. Training the two layers together is not treated here.
 * One unit alone with complex weights, a product of the two inputs, the squared error on the whole
   table, and full gradients, as in `DynamicsUnit`.
 -/
@@ -69,7 +70,7 @@ lemma CarriesCharacter.carriesAdditiveWave {weights : RoleWeights (ZMod 97)}
 
 /-- **A unit trained on the plain labels of the sums modulo 97 finds an additive wave**, from almost
 every start, by gradient descent with a small rate and by the gradient flow. The unit reads both
-summands directly. In `a / b + c` the first one is not in the data. -/
+summands directly. In `a / b + c` the first one is no input. -/
 theorem sum_unit_finds_wave {law : Measure (RoleWeights (ZMod 97))} (density : law ≪ volume) :
     ∀ᵐ start ∂law,
       (∀ᶠ count : ℕ in atTop, ∃ frequency limit, CarriesAdditiveWave limit frequency ∧

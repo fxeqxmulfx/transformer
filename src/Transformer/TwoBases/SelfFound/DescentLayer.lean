@@ -108,7 +108,8 @@ theorem ae_layer_of_descent (waves : IsOrthogonal wave mass)
     ∃ enough : (A → B → A → ℂ) × ProductUnit A B A → ℕ, Measurable enough ∧
       ∀ count : (A → B → A → ℂ) × ProductUnit A B A → ℕ, Measurable count →
         (∀ input, enough input ≤ count input) → ∀ᵐ start : Fin width → ProductUnit A B A,
-          let rule : Rule A B A := fun table start => descentRules (count (table, start)) table start
+          let rule : Rule A B A := fun table start =>
+            descentRules (count (table, start)) table start
           let layer := trained features (formData features wave part) (findLimit rule start)
           ∃ character : Fin width → I,
             (∀ j, SingleWave wave part (character j) (layer j)) ∧

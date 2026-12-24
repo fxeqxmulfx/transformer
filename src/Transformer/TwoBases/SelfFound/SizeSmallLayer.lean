@@ -17,7 +17,8 @@ weight decay.
   left over.
 
 The convergence is that of the global minima as `rate` goes to zero. Whether gradient descent
-reaches a global minimum is another question, and it is not answered here.
+reaches a global minimum is another question, and it is not answered here. What is built in: units
+that multiply, complex weights, and a loss that sees the whole table.
 -/
 
 @[expose] public section

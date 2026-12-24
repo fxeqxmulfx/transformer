@@ -8,9 +8,9 @@ public import Transformer.TwoBases.SelfFound.TrainingRule
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
 training of `TrainingDefs`.
 
-Gradient descent with a fixed rate leaves every bounded set from a start that is too large, so its
-theorems say that almost every start ends well for every small enough rate, and how small depends
-on the start. `ae_layer_of_small_rates` is `ae_layer_of_one_unit` of `TrainingRule` for this case.
+Gradient descent with a fixed rate may leave every bounded set from a start that is too large, so
+its theorems say that almost every start ends well for every small enough rate, and how small
+depends on the start. `ae_layer_of_small_rates` is `ae_layer_of_one_unit` of `TrainingRule` for this case.
 The rules are numbered, as gradient descent with the rates `1 / (count + 1)` is, and each unit may
 take any number that is large enough for the table that it meets and for its start.
 
@@ -19,14 +19,14 @@ theorem) is read off the ends of the runs, and there the proof asks whether a ru
 wave (`leastFrom`). So the threshold is a function that the training does not know. The choice
 of the numbers need not know it either: every measurable choice above the threshold will do.
 
-**What is not proved here** is the hypothesis on one unit for gradient descent. For the squared
-error of one unit without weight decay, `almost_every_start_finds_character` of
-`DynamicsAlmostEvery` proves it for one table only, the labels of `first + turn second` in a
-finite commutative group, where `turn` is a symmetry of the group. No unit of the two layers for
-`a / b + c` meets exactly this table. The first unit of the first layer meets the quotients with the
-numerator `0`, which are not the table of a group. The first unit of the second layer meets `96`
-times the table of a group, so a change of scale is missing. The later units of both layers meet
-residuals that lack some of the characters.
+**The hypothesis on one unit** is proved for gradient descent in `one_unit_of_descent` of
+`DescentUnit`, and `ae_layer_of_descent` of `DescentLayer` is the theorem without it.
+`almost_every_start_finds_character` of `DynamicsAlmostEvery` would not be enough: it is for the
+labels of `first + turn second` in a finite commutative group, where `turn` is a symmetry of the
+group, and no unit of the two layers for `a / b + c` meets exactly this table. The first unit of the
+first layer meets the quotients with the numerator `0`, the first unit of the second layer meets
+`96` times the table of a group, and the later units of both layers meet residuals that lack some of
+the characters.
 -/
 
 @[expose] public section
@@ -117,7 +117,7 @@ theorem ae_layer_of_small_rates (waves : IsOrthogonal wave mass)
     filter_upwards [oneUnit part parts nonzero] with start hstart
     have good := good_of_leastFrom_le (good := fun number => EndsWithWave wave scale (rules number)
       (seen features (formData features wave part)) start)
-      (by simpa only [EndsWithWave, scale, same] using hstart) 
+      (by simpa only [EndsWithWave, scale, same] using hstart)
       (late (seen features (formData features wave part), start))
     simpa only [EndsWithWave, scale, same] using good
 

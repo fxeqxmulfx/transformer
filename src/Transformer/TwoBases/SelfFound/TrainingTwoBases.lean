@@ -24,8 +24,9 @@ in the training or in the starts. They appear in the conclusions only.
 * The two layers together reproduce the labels of all questions.
 * The limits are not needed. There are stopping times, as late as wanted, with which the training
   has finite length and the right answer has the largest score at every one of the `903264`
-  questions (`finite_training_answers_all`). How long is enough depends on the starts, and no bound
-  is given.
+  questions (`finite_training_answers_all`). They depend on the starts, and no bound is given. That
+  every longer training does as well is not claimed: the times are chosen from the last unit to the
+  first.
 
 **The split into two operations is given, not found.** The network is told to compute `a / b` first.
 The first layer is trained alone, on the questions with `c = 0`, whose answers are the quotients
@@ -37,21 +38,18 @@ finds is the basis inside each of the two operations.
 **What else is chosen by hand.** The units multiply their inputs, and the weights are complex. The
 units are trained one after another, each on what the units before it left, and each gets its best
 scale before the next one starts. A round sets the three functions of a unit in turn to the best
-ones of size `1` (`TrainingBest`); it is not a small step of gradient descent. Every question is in
-the training data, so nothing is said of hidden questions. The widths, `97` and `97`, are the
-numbers of dimensions of the two tables of labels.
+ones of size `1` (`TrainingBest`); it is not a small step of gradient descent, for which see below.
+Every question is in the training data, so nothing is said of hidden questions. The widths, `97` and
+`97`, are the numbers of dimensions of the two tables of labels.
 
-**Gradient descent.** For one unit on the full table of labels of a group,
-`almost_every_start_finds_character` of `DynamicsAlmostEvery` proves that gradient descent with
-small steps ends with one character. If the same holds on every table that the units meet, a layer
-trained unit after unit finds its characters (`ae_layer_of_small_rates` in `TrainingRates`, with the
-rules of `TrainingDescent`). That is not proved here, not even for the first unit of a layer.
+**Gradient descent.** `two_bases_by_descent` in `Main` is the same theorem for a training by small
+steps of gradient descent, with a constant rate for each unit.
 
-**All units at once.** Then gradient descent with weight decay converges to a critical point, from
-almost every start to one that is not a strict saddle (`joint_descent_converges` in
-`TrainingJoint`). One such point is the network without weights, and a whole ball of starts ends in
-it (`joint_descent_empties` in `TrainingJointEmpty`), so there not almost every start finds the two
-bases. Whether the other limits have a single character in every unit is open.
+**All units at once.** Then gradient descent with weight decay and a small enough rate, how small
+depends on the loss at the start, converges to a critical point, from almost every start to one that
+is not a strict saddle (`joint_descent_converges` in `TrainingJoint`). One such point is the network
+without weights, and a whole ball of starts ends in it (`joint_descent_empties` in
+`TrainingJointEmpty`), so there not almost every start finds the two bases. Whether the other limits have a single character in every unit is open.
 -/
 
 @[expose] public section

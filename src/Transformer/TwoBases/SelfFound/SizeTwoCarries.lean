@@ -30,7 +30,8 @@ variable {k l channel : Type*}
   {read : l → channel → ℂ} {summand out : l → ZMod 97 → ℂ}
 
 /-- Unit `j` of the first layer is the Dirichlet character: its conjugate in `b`, itself at every
-nonzero `a`, and itself at `a = 0` too unless it is the trivial one. -/
+nonzero `a`, and itself at `a = 0` too unless it is the trivial one. For the trivial one the scale
+in `a` may be `0`: a unit that reads only whether `a = 0` counts as well. -/
 def IsDirichletUnit (numerator : k → ZMod 97 → ℂ) (denominator : k → (ZMod 97)ˣ → ℂ) (j : k)
     (character : MulChar (ZMod 97) ℂ) : Prop :=
   (∃ scale ≠ 0, ∀ b : (ZMod 97)ˣ, denominator j b = scale * conj (character b)) ∧

@@ -142,7 +142,6 @@ theorem ae_layer_of_one_unit (waves : IsOrthogonal wave mass)
   exact trained_units waves orthogonal parts dimensions fun j =>
     settles_of_ready settle (allReady j)
 
-
 /-- The rule `alternation` satisfies the hypothesis on one unit, on every table. -/
 lemma one_unit_of_alternation (waves : IsOrthogonal wave mass)
     (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (part : I → Matrix A A ℂ)

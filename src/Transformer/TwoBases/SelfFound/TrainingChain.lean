@@ -58,8 +58,8 @@ lemma exists_parts (waves : IsOrthogonal wave mass)
         ∀ l : Fin width, l.castSucc < j → SingleWave wave (rest l.castSucc) (character l)
           (find l (seen features (formData features wave (rest l.castSucc)))) := by
   classical
-  by_cases hN : width = 0
-  · subst hN
+  by_cases none : width = 0
+  · subst none
     refine ⟨fun _ => part, finZeroElim, fun j _ => ⟨parts, ?_, parts.mul_self, ?_, ?_, finZeroElim⟩⟩
     · rw [show j = 0 from Fin.fin_one_eq_zero j]; rfl
     · simp
@@ -68,7 +68,7 @@ lemma exists_parts (waves : IsOrthogonal wave mass)
     by_contra h
     rw [not_nonempty_iff] at h
     simp at dimensions
-    exact hN (by exact_mod_cast dimensions.symm)
+    exact none (by exact_mod_cast dimensions.symm)
   let unit (j : Fin width) (now : I → Matrix A A ℂ) :=
     find j (seen features (formData features wave now))
   let next (j : Fin width) (now : I → Matrix A A ℂ) : I :=

@@ -15,17 +15,18 @@ are given to the unit; see below.
 `quotient_unit_finds_dirichlet`: from almost every start the training ends in a unit that multiplies
 a Dirichlet character of the numerator by its conjugate at the denominator, and writes the conjugate
 at the answer (`CarriesDirichletCharacter`). This holds for gradient descent with the rate
-`1 / (n + 1)` for every large `n`, and for the gradient flow. The characters appear in this
-conclusion only. The landscape, the race and the chances are written in Dirichlet characters in
-`DynamicsDirichletLandscape` and `DynamicsDirichletRace`.
+`1 / (n + 1)` for every large `n`, how large depends on the start, and for the gradient flow. The
+characters appear in this conclusion only. The landscape, the race and the chances are written in
+Dirichlet characters in `DynamicsDirichletLandscape` and `DynamicsDirichletRace`.
 
 What is built in, chosen by hand:
 
 * **The unit is given the labels of the quotient.** The task `a / b + c` is split into two
   operations, and each has labels of its own. A network that learns `a / b + c` sees only the final
-  answer: the labels of `a / b` are not in its data. So the theorem says what training finds when it
-  is asked for the quotient. It does not say that a first layer finds a Dirichlet character when it
-  is trained through a second one. That training is not treated here.
+  answer. The labels of `a / b` are the answers of its questions with `c = 0`, but nothing tells it
+  to learn these first. So the theorem says what training finds when it is asked for the quotient. It
+  does not say that a first layer finds a Dirichlet character when it is trained through a second
+  one. That training is not treated here.
 * Numerators and answers run over the nonzero remainders. The numerator `0`, whose answer is `0`, is
   not treated here either.
 * One unit alone with complex weights, a product of the two inputs, the squared error on the whole
@@ -114,7 +115,7 @@ lemma CarriesCharacter.carriesDirichletCharacter {weights : RoleWeights Remainde
 
 /-- **A unit trained on the plain labels of the quotients modulo 97 finds a Dirichlet character**,
 from almost every start, by gradient descent with a small rate and by the gradient flow. The labels
-of the quotient are given to the unit. In the data of `a / b + c` they are not. -/
+of the quotient are given to the unit. -/
 theorem quotient_unit_finds_dirichlet {law : Measure (RoleWeights Remainders)}
     (density : law ≪ volume) :
     ∀ᵐ start ∂law,

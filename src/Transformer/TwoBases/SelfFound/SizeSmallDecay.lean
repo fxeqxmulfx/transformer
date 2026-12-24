@@ -62,8 +62,8 @@ example := exists_minimum (E := ℝ) (loss := fun x => (x - 1) ^ 2) (decay := fu
     rw [Metric.mem_closedBall, Real.dist_0_eq_abs]
     exact Real.abs_le_sqrt hx) one_pos
 
-/-- **What a global minimum costs, at any rate**: its loss is at most `rate` times the least decay of
-a fit, and its decay is at most that of the cheapest fit. -/
+/-- **What a global minimum costs, at any rate**: its loss is at most `rate` times the least decay
+of a fit, and its decay is at most that of the cheapest fit. -/
 theorem minimum_le {E : Type*} {loss decay : E → ℝ} (loss_nonneg : ∀ weights, 0 ≤ loss weights)
     (decay_nonneg : ∀ weights, 0 ≤ decay weights) {rate : ℝ} (rate_pos : 0 < rate) {weights fit : E}
     (fits : loss fit = 0)

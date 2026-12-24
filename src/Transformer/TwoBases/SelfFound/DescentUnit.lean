@@ -184,7 +184,8 @@ theorem one_unit_of_descent (waves : IsOrthogonal wave mass)
   filter_upwards [ae_descent_keeps_functions table_ne] with start found
   filter_upwards [found] with count found
   obtain ⟨limit, tends, critical, saddle, first_ne, second_ne, last_ne⟩ := found
-  obtain ⟨i, single⟩ := singleWave_of_critical parts waves critical saddle first_ne second_ne last_ne
+  obtain ⟨i, single⟩ := singleWave_of_critical parts waves critical saddle first_ne second_ne
+    last_ne
   exact ⟨i, _, single, tends⟩
 
 example := one_unit_of_descent (isOrthogonal_diagonal (J := Fin 2))

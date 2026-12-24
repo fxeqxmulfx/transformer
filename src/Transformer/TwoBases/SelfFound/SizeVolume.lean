@@ -16,10 +16,11 @@ norms. To bound the decay from below, follow a frame of `|ι|` columns through t
   box that the columns span.
 * `volume_le`: a frame of `|ι|` columns has volume at most `(‖frame‖² / |ι|) ^ |ι|`, by the
   inequality of the arithmetic and geometric means for the eigenvalues of the Gram matrix.
-* `exists_seen`: a matrix `layer` multiplies the volume of a frame by at most
-  `(seen / |ι|) ^ |ι|`, where `seen` is the part of `‖layer‖²` that acts on the span of the frame.
-  When all of `‖layer‖²` is seen, every row of `layer` lies in that span, and when the bound is
-  attained, `layer` stretches the span by one factor in all directions.
+* `exists_seen`: a matrix `layer` multiplies the volume of a frame with independent columns by at
+  most `(seen / |ι|) ^ |ι|`, for a number `seen` of at most `‖layer‖²`, the part of it that acts on
+  the span of the frame. When `seen` is all of `‖layer‖²`, the conjugate of every row of `layer`
+  lies in that span, and when the bound is attained, `layer` stretches the span by one factor in
+  all directions.
 
 For two factors the same bound is the nuclear norm (`nuclearNorm_le_of_eq_mul`), and for three it
 is `productCost_le`; the volume handles any number of factors at once and says what happens when

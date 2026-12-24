@@ -8,7 +8,7 @@ public import Transformer.TwoBases.SelfFound.ForcedCharacters
 Source: the claims T8a and T8c of the question whether product units find their bases by themselves.
 `units_are_characters` and `two_bases_forced` have two hypotheses that a trained network need not
 meet: the layer has exactly as many units as there are answers, and its scores are the labels. Each
-of them is needed, and here is what happens without it.
+is needed, and here is what happens without it. (Complex weights are a third; see `ForcedReal`.)
 
 * `one_more_unit_fits`: with one unit more than `|G|` the labels no longer force a character into
   every unit. No unit of the layer given here is idle.

@@ -101,6 +101,10 @@ theorem ae_always_reads {table : A → B → C → ℂ} (nonzero : table ≠ 0)
   by_contra silent
   exact outside step ⟨stays, silent⟩
 
+example := ae_always_reads (table := fun _ _ _ : Fin 1 => 1)
+  (fun zero => one_ne_zero (congrFun (congrFun (congrFun zero 0) 0) 0))
+  (isCompact_closedBall 0 1)
+
 /-- **Gradient descent on one unit keeps all three functions**, for every small rate and from almost
 every start in a ball whose three squared sizes are at least `gap` apart. -/
 theorem descent_keeps_functions {table : A → B → C → ℂ} (nonzero : table ≠ 0) (radius : ℝ) {gap : ℝ}
@@ -166,5 +170,8 @@ theorem descent_keeps_functions {table : A → B → C → ℂ} (nonzero : table
     have far := apart role other differ
     nlinarith [mul_nonneg rate_pos.le nonneg, mul_le_mul_of_nonneg_left start_low rate_pos.le]
   linarith
+
+example := descent_keeps_functions (table := fun _ _ _ : Fin 1 => 1)
+  (fun zero => one_ne_zero (congrFun (congrFun (congrFun zero 0) 0) 0)) 1 one_pos
 
 end Transformer.TwoBases.SelfFound
