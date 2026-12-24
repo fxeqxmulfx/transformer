@@ -89,3 +89,8 @@ the wave `k` out of `j` and `k − j`)? Three things are added:
 16. The columns through `G` raise the correlation over five folds at epoch 0 by 0.03 (0.01 to 0.05).
 17. All columns on 200 starts at epoch 0: 0.63 over five folds against the mean of `first` and `whole`; on the test starts 0.57 with `first`, 0.60 with `whole`.
 18. All products of two columns beside the columns add 0.02 or less: what is missing is not a low power of these quantities.
+
+A sweep without a choice of mine: every monomial of degree 1 to 4 in the six numbers `Re u, Im u, Re v, Im v, Re w, Im w` of a unit that `x → 1/x` leaves alone, summed over
+the 128 units (108 sums). If the start decides a wave's fate through a low power of what single units read and write of *that wave*, these hold it.
+
+19. The sums alone at epoch 0: 0.50 (0.45 to 0.55) over five folds; beside the listed columns they add 0.01 or less.

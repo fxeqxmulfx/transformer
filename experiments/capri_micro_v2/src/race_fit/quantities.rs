@@ -50,6 +50,29 @@ pub const NAMES: [&str; 92] = [
     "drive_square", "aligned", "aligned_square", "drive_bent", "drive_pace",
 ];
 
+/// The exponents of `Re u, Im u, Re v, Im v, Re w, Im w` in every monomial of degree 1 to 4 that `x → 1/x` leaves alone:
+/// the imaginary parts come an even number of times.
+pub fn monomials() -> Vec<[usize; 6]> {
+    let mut found = Vec::new();
+    for code in 1..5usize.pow(6) {
+        let exponents: [usize; 6] = std::array::from_fn(|place| code / 5usize.pow(place as u32) % 5);
+        if (1..=4).contains(&exponents.iter().sum::<usize>()) && (exponents[1] + exponents[3] + exponents[5]) % 2 == 0 {
+            found.push(exponents);
+        }
+    }
+    found.sort_by_key(|exponents| exponents.iter().sum::<usize>());
+    found
+}
+
+/// `sum_` and the exponents: the column of a monomial summed over the units.
+pub fn monomial_name(exponents: &[usize; 6]) -> String {
+    let parts = ["ur", "ui", "vr", "vi", "wr", "wi"].iter().zip(exponents).filter(|(_, exponent)| **exponent > 0);
+    format!("sum_{}", parts.map(|(part, exponent)| format!("{part}{exponent}")).collect::<Vec<_>>().join("_"))
+}
+
+/// The epochs at which the sums of monomials are written; elsewhere they are 0.
+const SUMMED: [usize; 3] = [0, 3, 8];
+
 fn times(first: Complex, second: Complex) -> Complex {
     (first.0 * second.0 - first.1 * second.1, first.0 * second.1 + first.1 * second.0)
 }
@@ -266,6 +289,19 @@ impl Waves {
         (square(along) + square(across)) / (power(first) * power(second))
     }
 
+    /// Every monomial of low degree in the readings of a unit, summed over the units.
+    pub fn sums(&self, frequency: usize, monomials: &[[usize; 6]]) -> Vec<f64> {
+        let mut out = vec![0.0; monomials.len()];
+        for unit in 0..HIDDEN {
+            let [u, v, w] = [0, 1, 2].map(|role| self.roles[role][frequency][unit]);
+            let powers = [u.0, u.1, v.0, v.1, w.0, w.1].map(|value| [1.0, value, value.powi(2), value.powi(3), value.powi(4)]);
+            for (sum, exponents) in out.iter_mut().zip(monomials) {
+                *sum += powers.iter().zip(exponents).map(|(powers, &exponent)| powers[exponent]).product::<f64>();
+            }
+        }
+        out
+    }
+
     /// The columns `NAMES` of one frequency.
     pub fn quantities(&self, frequency: usize) -> Vec<f64> {
         let wave = &self.rows[frequency];
@@ -413,16 +449,24 @@ pub fn read(directory: &Path, out: &Path, seeds: std::ops::Range<u32>) -> Result
     let one = |&(seed, arm, epoch): &(u32, Arm, usize)| -> Result<String> {
         let weights = weights_at(directory, arm, seed, epoch)?;
         let waves = Waves::of(&weights);
+        let monomials = monomials();
         let waves = if epoch == 0 { waves.with_pulls(&weights) } else { waves };
         let mut text = String::new();
         for frequency in 1..=FREQUENCIES {
-            let values: Vec<String> = waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
+            let mut values: Vec<String> =
+                waves.quantities(frequency).iter().map(|value| format!("{value:.4e}")).collect();
+            if SUMMED.contains(&epoch) {
+                values.extend(waves.sums(frequency, &monomials).iter().map(|value| format!("{value:.4e}")));
+            } else {
+                values.resize(NAMES.len() + monomials.len(), "0".into());
+            }
             text += &format!("{},{seed},{epoch},{frequency},{}\n", arm.name(), values.join(","));
         }
         Ok(text)
     };
     let mut output = std::io::BufWriter::new(std::fs::File::create(out)?);
-    writeln!(output, "arm,start,epoch,frequency,{}", NAMES.join(","))?;
+    let sums: Vec<String> = monomials().iter().map(monomial_name).collect();
+    writeln!(output, "arm,start,epoch,frequency,{},{}", NAMES.join(","), sums.join(","))?;
     for jobs in jobs.chunks(3) {
         let blocks: Vec<Result<String>> = std::thread::scope(|scope| {
             let workers: Vec<_> = jobs.iter().map(|job| scope.spawn(move || one(job))).collect();
@@ -536,6 +580,14 @@ mod tests {
                 let (first, second) = (before.quantities(frequency), after.quantities(target));
                 for ((first, second), name) in first.iter().zip(&second).zip(NAMES) {
                     assert!(close(*first, *second), "{name} {frequency}: {first} {second}");
+                }
+                if exponent == ORDER - 1 {
+                    let monomials = monomials();
+                    let (first, second) = (before.sums(frequency, &monomials), after.sums(target, &monomials));
+                    assert!(first.iter().zip(&second).all(|(first, second)| close(*first, *second)));
+                    let square = monomials.iter().map(monomial_name).position(|name| name == "sum_ur2").expect("a square");
+                    let expected = before.roles[0][frequency].iter().map(|value| value.0 * value.0).sum::<f64>();
+                    assert!(close(first[square], expected));
                 }
             }
         }

@@ -300,23 +300,34 @@ fn average(columns: &[&Vec<f64>]) -> Vec<f64> {
     standardized(&sums)
 }
 
-/// The columns named in `names`, with `all` for every one and `squares` for all of them and their products in pairs.
-fn inputs(data: &Data, table: &Table, names: &str) -> Result<Vec<Vec<f64>>> {
-    match names {
-        "all" => Ok(table.clone()),
-        "squares" => {
-            let mut inputs = table.clone();
-            for first in 0..table.len() {
-                for second in 0..=first {
-                    let column: Vec<f64> =
-                        table[first].iter().zip(&table[second]).map(|(first, second)| first * second).collect();
-                    inputs.push(standardized(&column));
-                }
-            }
-            Ok(inputs)
+/// The places of the columns named in `names`, joined by `+`: `all` for the listed quantities, `sums` for the sums of
+/// monomials over the units.
+fn places(data: &Data, names: &str) -> Result<Vec<usize>> {
+    let mut places = Vec::new();
+    for name in names.split('+') {
+        match name {
+            "all" => places.extend(0..NAMES.len()),
+            "sums" => places.extend(NAMES.len()..data.names.len()),
+            name => places.push(data.place(name)?),
         }
-        names => names.split('+').map(|name| Ok(table[data.place(name)?].clone())).collect(),
     }
+    Ok(places)
+}
+
+/// The columns named in `names`; after `squares:` also their products in pairs.
+fn inputs(data: &Data, table: &Table, names: &str) -> Result<Vec<Vec<f64>>> {
+    let (squares, names) = names.strip_prefix("squares:").map_or((false, names), |names| (true, names));
+    let mut inputs: Vec<Vec<f64>> = places(data, names)?.into_iter().map(|place| table[place].clone()).collect();
+    if squares {
+        for first in 0..inputs.len() {
+            for second in 0..=first {
+                let column: Vec<f64> =
+                    inputs[first].iter().zip(&inputs[second]).map(|(first, second)| first * second).collect();
+                inputs.push(standardized(&column));
+            }
+        }
+    }
+    Ok(inputs)
 }
 
 /// `learn joint FILES ARM EPOCH COLUMNS TARGETS [test]`: a ridge regression of the outcome, the mean over the arms
@@ -357,9 +368,8 @@ fn joint(data: &Data, arm: &str, epoch: usize, names: &str, targets: &str, test:
         }
     }
     println!();
-    if weights.len() <= NAMES.len() {
-        let names: Vec<&str> =
-            if names == "all" { data.names.iter().map(String::as_str).collect() } else { names.split('+').collect() };
+    if let Ok(places) = places(data, names) {
+        let names: Vec<&str> = places.iter().map(|&place| data.names[place].as_str()).collect();
         let mut order: Vec<usize> = (0..weights.len()).collect();
         order.sort_by(|&first, &second| weights[second].abs().total_cmp(&weights[first].abs()));
         let shown: Vec<String> =
