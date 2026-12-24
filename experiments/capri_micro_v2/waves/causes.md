@@ -13,7 +13,7 @@ designs below was read. Networks: width 128, one block, 128 units, bounded-silu 
 - *Agreement of strengths*: the correlation over the 48 frequencies of the shares of the rows' power
   (`table_share`).
 - Read before the predictions, to fix the time of reading: in the ten long runs of `runs/bounded` (seeds 11..53) the
-  winners at epoch 250 are 5 to 8, 59 of these 60 are still winners at the end (epochs 1340 to 9569), and 0 to 5
+  winners at epoch 250 are 5 to 8, 60 of these 62 are still winners at the end (epochs 1340 to 9569; the two lost are both 48), and 0 to 5
   more join later. So epoch 300 reads the first and larger part of the final set.
 
 ## Designs (`causes train DESIGN OUT`)
