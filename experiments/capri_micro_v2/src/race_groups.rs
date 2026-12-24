@@ -25,6 +25,8 @@ use crate::{Result, neurons};
 use std::collections::HashMap;
 use std::path::Path;
 
+mod rules;
+
 /// The number of nonzero labels, and the order of every group here.
 const ORDER: usize = P - 1;
 /// The random namings a share is compared with.
@@ -119,6 +121,13 @@ impl Group {
             act([2, 0, 0, 1], false),
             act([1, 0, 0, 1], true),
         ])
+    }
+
+    /// The group whose table `a b⁻¹` is given, its identity in place 0.
+    fn of_quotients(quotients: &[Vec<usize>]) -> Self {
+        let inverse = quotients[0].clone();
+        let product = quotients.iter().map(|row| inverse.iter().map(|&other| row[other]).collect()).collect();
+        Self { product, inverse }
     }
 
     fn quotient(&self, numerator: usize, divisor: usize) -> usize {
@@ -286,9 +295,12 @@ impl Basis {
 pub struct Task {
     pub answers: Vec<u32>,
     waves: Option<(Group, [Vec<usize>; 3])>,
+    /// For the tables of `rules`, whose product is no group: the element of each label, in every role.
+    naming: Option<Vec<usize>>,
 }
 
-pub const NAMES: [&str; 13] = [
+/// New names go at the end: a table's random draws follow from its place.
+pub const NAMES: [&str; 19] = [
     "division",
     "renamed",
     "two-cyclic",
@@ -302,6 +314,12 @@ pub const NAMES: [&str; 13] = [
     "scrambled-20",
     "scrambled-40",
     "scrambled-60",
+    "scrambled-45",
+    "scrambled-50",
+    "scrambled-55",
+    "cycles",
+    "twisted",
+    "squares",
 ];
 
 fn random_naming(random: &mut Random) -> Vec<usize> {
@@ -320,22 +338,22 @@ fn below(random: &mut Random, bound: usize) -> usize {
     (random.next() % bound as u64) as usize
 }
 
-/// A random Latin square of order 96 by the walk of Jacobson and Matthews from the cyclic one.
-fn latin_square(random: &mut Random) -> Vec<Vec<usize>> {
-    let place = |[row, column, symbol]: [usize; 3]| (row * ORDER + column) * ORDER + symbol;
-    let mut cube = vec![0i8; ORDER * ORDER * ORDER];
-    for row in 0..ORDER {
-        for column in 0..ORDER {
-            cube[place([row, column, (row + column) % ORDER])] = 1;
+/// A random Latin square by the walk of Jacobson and Matthews from the cyclic one.
+fn latin_square(random: &mut Random, order: usize) -> Vec<Vec<usize>> {
+    let place = |[row, column, symbol]: [usize; 3]| (row * order + column) * order + symbol;
+    let mut cube = vec![0i8; order * order * order];
+    for row in 0..order {
+        for column in 0..order {
+            cube[place([row, column, (row + column) % order])] = 1;
         }
     }
     let mut improper: Option<[usize; 3]> = None;
     let mut steps = 0;
-    while steps < 3 * ORDER * ORDER * ORDER || improper.is_some() {
+    while steps < 3 * order * order * order || improper.is_some() {
         steps += 1;
         let cell = improper.unwrap_or_else(|| {
             loop {
-                let cell = [0; 3].map(|_| below(random, ORDER));
+                let cell = [0; 3].map(|_| below(random, order));
                 if cube[place(cell)] == 0 {
                     break cell;
                 }
@@ -349,7 +367,7 @@ fn latin_square(random: &mut Random) -> Vec<Vec<usize>> {
                 moved[axis] = value;
                 moved
             };
-            let ones: Vec<usize> = (0..ORDER).filter(|&value| cube[place(along(value))] == 1).collect();
+            let ones: Vec<usize> = (0..order).filter(|&value| cube[place(along(value))] == 1).collect();
             other[axis] = ones[if ones.len() > 1 { below(random, ones.len()) } else { 0 }];
         }
         for corner in 0..8 {
@@ -359,8 +377,8 @@ fn latin_square(random: &mut Random) -> Vec<Vec<usize>> {
         improper = (cube[place(other)] == -1).then_some(other);
     }
     let symbol =
-        |row: usize, column: usize| (0..ORDER).find(|&symbol| cube[place([row, column, symbol])] == 1).unwrap();
-    (0..ORDER).map(|row| (0..ORDER).map(|column| symbol(row, column)).collect()).collect()
+        |row: usize, column: usize| (0..order).find(|&symbol| cube[place([row, column, symbol])] == 1).unwrap();
+    (0..order).map(|row| (0..order).map(|column| symbol(row, column)).collect()).collect()
 }
 
 impl Task {
@@ -371,6 +389,18 @@ impl Task {
             let naming = random_naming(random);
             [naming.clone(), naming.clone(), naming]
         };
+        if let Some(rule) = rules::Rule::named(name) {
+            let naming = random_naming(&mut random);
+            let mut label = vec![0; ORDER];
+            naming.iter().enumerate().for_each(|(place, &element)| label[element] = place as u32 + 1);
+            let mut answers = vec![0; ORDER];
+            for &numerator in &naming {
+                answers.extend(naming.iter().map(|&divisor| label[rule.product[numerator][divisor]]));
+            }
+            let group = (name == "cycles").then(|| Group::of_quotients(&rule.product));
+            let waves = group.map(|group| (group, [0; 3].map(|_| naming.clone())));
+            return Ok(Self { answers, waves, naming: Some(naming) });
+        }
         let (group, namings) = match name {
             "renamed" => (Group::cyclic(), one_name(&mut random)),
             "two-cyclic" => (Group::abelian(&[2, 48]), one_name(&mut random)),
@@ -380,9 +410,10 @@ impl Task {
             "matrices" => (Group::matrices(), one_name(&mut random)),
             "isotope" => (Group::cyclic(), [0; 3].map(|_| random_naming(&mut random))),
             "latin" => {
-                let square = latin_square(&mut random);
+                let square = latin_square(&mut random, ORDER);
                 let answers = square.into_iter().flatten().map(|symbol| symbol as u32 + 1);
-                return Ok(Self { answers: vec![0; ORDER].into_iter().chain(answers).collect(), waves: None });
+                let answers = vec![0; ORDER].into_iter().chain(answers).collect();
+                return Ok(Self { answers, waves: None, naming: None });
             }
             _ => (Group::cyclic(), [logarithms(), logarithms(), logarithms()]),
         };
@@ -400,7 +431,14 @@ impl Task {
             random.shuffle(&mut taken);
             cells.iter().zip(taken).for_each(|(&cell, answer)| answers[cell] = answer);
         }
-        Ok(Self { answers, waves: Some((group, namings)) })
+        Ok(Self { answers, waves: Some((group, namings)), naming: None })
+    }
+
+    /// The blocks that fit the table and the naming of each role, if there are any.
+    fn basis(&self, name: &str) -> Option<(Basis, [Vec<usize>; 3])> {
+        let of_group = self.waves.as_ref().map(|(group, namings)| (Basis::of(group), namings.clone()));
+        let of_rule = || self.naming.as_ref().map(|naming| (Basis::of_rule(name), [0; 3].map(|_| naming.clone())));
+        of_group.or_else(of_rule)
     }
 
     /// The 97 rows of 96 answers that `train --table` reads.
@@ -440,6 +478,16 @@ impl Task {
     fn coupling(&self, signals: [&[f64]; 3], cells: &[bool]) -> f64 {
         dot(&self.slopes(signals, cells)[0], signals[0])
     }
+
+    /// The gain of the units of a network over some cells, the mean by strength and per share of the cells.
+    fn mean_gain(&self, signals: &[[Vec<f64>; 3]], total: f64, cells: &[bool]) -> f64 {
+        let couplings = signals.iter().map(|[u, v, w]| self.coupling([u, v, w], cells));
+        couplings.sum::<f64>() / total / share_of(cells)
+    }
+}
+
+fn share_of(cells: &[bool]) -> f64 {
+    cells.iter().filter(|&&cell| cell).count() as f64 / cells.len() as f64
 }
 
 fn dot(left: &[f64], right: &[f64]) -> f64 {
@@ -541,9 +589,38 @@ fn participation(rows: &[Vec<f64>]) -> f64 {
 }
 
 pub const HEADER: &str = "table,run,epoch,held_right,held_clean_right,held_quotient,quotient_chance,participation,filled_own,filled_other_least,filled_other,\
-                          filled_multiplicative,share_own,share_other,share_other_most,share_multiplicative,agree,agree_chance,\
+                          filled_multiplicative,share_own,share_other,share_other_most,share_multiplicative,agree,agree_other,\
                           alignment,rank,gain,gain_trained,gain_hidden,main_blocks,main_dimension";
 pub const BLOCK_HEADER: &str = "table,run,epoch,block,dimension,degree,rows_share,strength_share";
+
+/// The normalized rows of the nonzero labels.
+fn rows_of(weights: &[f64], shape: Shape) -> Vec<Vec<f64>> {
+    (1..P).map(|label| model::rms_norm(&weights[label * shape.width..][..shape.width])).collect()
+}
+
+/// `u`, `v` and `w` of every unit over the labels, without their means; the share of each unit in the strength; and the
+/// strength of all.
+fn units_of(weights: &[f64], shape: Shape) -> (Vec<[Vec<f64>; 3]>, Vec<f64>, f64) {
+    let logarithm = logarithms();
+    // `neurons::signals` orders by the discrete logarithm; here a signal is over the labels.
+    let by_label = |signal: Vec<f64>| centered(&logarithm.iter().map(|&place| signal[place]).collect::<Vec<_>>());
+    let signals: Vec<[Vec<f64>; 3]> =
+        neurons::signals(weights, shape).into_iter().map(|unit| unit.map(by_label)).collect();
+    let sizes: Vec<f64> = signals.iter().map(|unit| unit.iter().map(|signal| length(signal)).product()).collect();
+    let total: f64 = sizes.iter().sum();
+    let strength = sizes.iter().map(|size| size / total).collect();
+    (signals, strength, total)
+}
+
+/// The table, the run, the seed and the epoch that the path `.../NAME/ckpt/RUN/eEPOCH.bin` tells.
+fn place_of(file: &str) -> Result<(String, String, u32, usize)> {
+    let path = Path::new(file);
+    let parts: Vec<&str> = path.iter().filter_map(|part| part.to_str()).collect();
+    let [.., name, _, run, _] = parts[..] else { return Err(format!("{file}: NAME/ckpt/RUN/eEPOCH.bin").into()) };
+    let epoch = path.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix('e'));
+    let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("no seed in the folder")?;
+    Ok((name.into(), run.into(), seed.parse()?, epoch.ok_or("e*.bin")?.parse()?))
+}
 
 /// One checkpoint of a network trained on `task`: a row of `HEADER` and the rows of `BLOCK_HEADER`.
 pub fn checkpoint(
@@ -555,19 +632,11 @@ pub fn checkpoint(
 ) -> Result<(String, Vec<String>)> {
     let task = Task::named(name)?;
     let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
-    let rows: Vec<Vec<f64>> =
-        (1..P).map(|label| model::rms_norm(&weights[label * shape.width..][..shape.width])).collect();
+    let rows = rows_of(&weights, shape);
+    let (signals, strength, total) = units_of(&weights, shape);
     let logarithm = logarithms();
-    // `neurons::signals` orders by the discrete logarithm; here a signal is over the labels.
-    let by_label = |signal: Vec<f64>| centered(&logarithm.iter().map(|&place| signal[place]).collect::<Vec<_>>());
-    let signals: Vec<[Vec<f64>; 3]> =
-        neurons::signals(&weights, shape).into_iter().map(|unit| unit.map(by_label)).collect();
-    let sizes: Vec<f64> = signals.iter().map(|unit| unit.iter().map(|signal| length(signal)).product()).collect();
-    let total: f64 = sizes.iter().sum();
-    let strength: Vec<f64> = sizes.iter().map(|size| size / total).collect();
-
     let multiplicative = (Basis::of(&Group::cyclic()), [logarithm.clone(), logarithm.clone(), logarithm]);
-    let own = task.waves.as_ref().map(|(group, namings)| (Basis::of(group), namings.clone()));
+    let own = task.basis(name);
     let on_multiplicative = fit(&rows, &signals, &strength, &multiplicative.0, &multiplicative.1);
     let basis = own.as_ref().map_or(&multiplicative.0, |(basis, _)| basis);
     let mut random = Random(0x636f6e74726f6c);
@@ -582,12 +651,7 @@ pub fn checkpoint(
     let trained = Task::trained(split);
     let hidden: Vec<bool> = trained.iter().map(|cell| !cell).collect();
     let whole = vec![true; ORDER * ORDER];
-    let gain = |cells: &[bool]| {
-        let share = cells.iter().filter(|&&cell| cell).count() as f64 / cells.len() as f64;
-        let couplings = signals.iter().map(|[u, v, w]| task.coupling([u, v, w], cells));
-        couplings.sum::<f64>() / total / share
-    };
-    let gains = [gain(&whole), gain(&trained), gain(&hidden)];
+    let gains = [&whole, &trained, &hidden].map(|cells| task.mean_gain(&signals, total, cells));
 
     // The alignment and the effective rank of each unit within its own block.
     let (mut alignment, mut rank) = (f64::NAN, f64::NAN);
@@ -633,7 +697,6 @@ pub fn checkpoint(
 
     let other = |read: &dyn Fn(&Fit) -> f64| others.iter().map(read).collect::<Vec<f64>>();
     let read = |read: &dyn Fn(&Fit) -> f64| found.as_ref().map_or(f64::NAN, read);
-    let chance = |fit: &Fit| fit.strengths.iter().map(|share| share.powi(3)).sum::<f64>();
     let is_main = |strength: f64| strength >= MAIN_SHARE;
     let main = |fit: &Fit| fit.strengths.iter().filter(|&&strength| is_main(strength)).count() as f64;
     let dimension = |fit: &Fit| {
@@ -661,7 +724,7 @@ pub fn checkpoint(
         other(&|fit| fit.share).into_iter().fold(0.0, f64::max),
         on_multiplicative.share,
         read(&|fit| fit.agree),
-        read(&chance),
+        median(other(&|fit| fit.agree)),
         alignment,
         rank,
         gains[0],
@@ -693,18 +756,17 @@ fn effective_rank(group: &Group, signal: &[f64], degree: f64) -> f64 {
 }
 
 pub const GAIN_HEADER: &str =
-    "table,split,cells,unit,gain_fitted,gain_whole,gain_hidden,best_block_share,best_degree,start";
+    "table,split,cells,unit,gain_fitted,gain_whole,gain_hidden,best_block_share,best_degree,start,best_block";
 
 /// The gain of single units fitted to a table with no network around them: from Gaussian `u`, `v`, `w` the
 /// flow `u̇ = ∂T/∂u` and so on, over all cells and over the training half of `split`, until it has grown a
 /// thousandfold; then alternating maximization to its fixed point.
 pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
     let task = Task::named(name)?;
-    let own = task.waves.as_ref().map(|(group, namings)| (Basis::of(group), namings));
+    let own = task.basis(name);
     let trained = Task::trained(split);
     let hidden: Vec<bool> = trained.iter().map(|cell| !cell).collect();
     let whole = vec![true; ORDER * ORDER];
-    let share = |cells: &[bool]| cells.iter().filter(|&&cell| cell).count() as f64 / cells.len() as f64;
     let mut random = Random(u64::from(split) ^ 0x756e697473);
     let mut out = Vec::new();
     for unit in 0..units {
@@ -732,7 +794,6 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
                             &own,
                             &signals,
                             [cells, &whole, &hidden],
-                            share,
                         ));
                     }
                 } else {
@@ -741,14 +802,7 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
                     signals[role] = slopes[role].iter().map(|value| value / size).collect();
                 }
             }
-            out.push(gain_row(
-                (name, split, label, unit, "fixed"),
-                &task,
-                &own,
-                &signals,
-                [cells, &whole, &hidden],
-                share,
-            ));
+            out.push(gain_row((name, split, label, unit, "fixed"), &task, &own, &signals, [cells, &whole, &hidden]));
         }
     }
     Ok(out)
@@ -757,23 +811,50 @@ pub fn gains(name: &str, split: u32, units: usize) -> Result<Vec<String>> {
 fn gain_row(
     (name, split, label, unit, stage): (&str, u32, &str, usize, &str),
     task: &Task,
-    own: &Option<(Basis, &[Vec<usize>; 3])>,
+    own: &Option<(Basis, [Vec<usize>; 3])>,
     signals: &[Vec<f64>; 3],
     cells: [&[bool]; 3],
-    share: impl Fn(&[bool]) -> f64,
 ) -> String {
     let lengths: f64 = signals.iter().map(|signal| length(signal)).product();
     let gains =
-        cells.map(|cells| task.coupling([&signals[0], &signals[1], &signals[2]], cells) / lengths / share(cells));
-    let (concentration, degree) = own.as_ref().map_or((f64::NAN, 0), |(basis, namings)| {
+        cells.map(|cells| task.coupling([&signals[0], &signals[1], &signals[2]], cells) / lengths / share_of(cells));
+    let (concentration, degree, block) = own.as_ref().map_or((f64::NAN, 0, 0), |(basis, namings)| {
         let powers = basis.powers(&signals[0], &namings[0]);
         let (block, power) = largest(&powers);
-        (power / powers.iter().sum::<f64>(), basis.blocks[block].degree)
+        (power / powers.iter().sum::<f64>(), basis.blocks[block].degree, block)
     });
     format!(
-        "{name},{split},{label},{unit},{:.4},{:.4},{:.4},{concentration:.4},{degree},{stage}",
+        "{name},{split},{label},{unit},{:.4},{:.4},{:.4},{concentration:.4},{degree},{stage},{block}",
         gains[0], gains[1], gains[2]
     )
+}
+
+/// The largest gain found for a unit whose `u`, `v` and `w` lie in one block, for every block but the constants, over
+/// some cells and per share of them: alternating maximization within the block from `starts` starts.
+pub fn block_gains(name: &str, cells: &[bool], starts: usize) -> Result<Vec<(Block, f64)>> {
+    let task = Task::named(name)?;
+    let (basis, namings) = task.basis(name).ok_or("a table with blocks")?;
+    let mut random = Random(0x74696573);
+    let mut out = Vec::new();
+    for block in 1..basis.blocks.len() {
+        let cut = |role: usize, signal: &[f64]| {
+            let part = basis.part(signal, &namings[role], block);
+            let size = length(&part);
+            namings[role].iter().map(|&element| part[element] / size).collect::<Vec<f64>>()
+        };
+        let mut most: f64 = 0.0;
+        for _ in 0..starts {
+            let mut signals = [0, 1, 2]
+                .map(|role| cut(role, &random.normals(ORDER, 1.0).into_iter().map(f64::from).collect::<Vec<_>>()));
+            for turn in 0..240 {
+                let slopes = task.slopes([&signals[0], &signals[1], &signals[2]], cells);
+                signals[turn % 3] = cut(turn % 3, &slopes[turn % 3]);
+            }
+            most = most.max(task.coupling([&signals[0], &signals[1], &signals[2]], cells) / share_of(cells));
+        }
+        out.push((basis.blocks[block], most));
+    }
+    Ok(out)
 }
 
 /// Runs `work` on every item, three at a time, and gives the results in order.
@@ -914,7 +995,8 @@ fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
 }
 
 /// The command `groups`: `tables DIR`, `blocks`, `gains OUT.csv SPLITS UNITS NAME...`,
-/// `summary EPOCH READ.csv BLOCKS.csv` and `read OUT.csv BLOCKS.csv FILE.bin...`, a file of the last being `.../NAME/ckpt/RUN/eEPOCH.bin`.
+/// `ties SPLITS NAME...`, `summary EPOCH READ.csv BLOCKS.csv`, `read OUT.csv BLOCKS.csv FILE.bin...`, `rules` and
+/// `rules-read EPOCH OUT.csv FILE.bin...`, a file being `.../NAME/ckpt/RUN/eEPOCH.bin`.
 pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match &words[..] {
@@ -951,15 +1033,34 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             }
             std::fs::write(out, text)?;
         }
+        ["ties", splits, names @ ..] => {
+            let splits: Vec<u32> = splits.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+            for name in names {
+                for split in std::iter::once(None).chain(splits.iter().map(Some)) {
+                    let cells = split.map_or(vec![true; ORDER * ORDER], |&split| Task::trained(split));
+                    let list: Vec<(Block, f64)> = block_gains(name, &cells, 4)?;
+                    let place = split.map_or("whole".into(), |split| format!("half {split}"));
+                    let kinds: std::collections::BTreeSet<(usize, usize)> =
+                        list.iter().map(|(block, _)| (block.degree, block.dimension)).collect();
+                    for (degree, dimension) in kinds {
+                        let of_kind = |(block, _): &&(Block, f64)| (block.degree, block.dimension) == (degree, dimension);
+                        let mut gains: Vec<f64> = list.iter().filter(of_kind).map(|(_, gain)| *gain).collect();
+                        gains.sort_by(f64::total_cmp);
+                        println!(
+                            "{name}, {place}: {} blocks of degree {degree} dimension {dimension}, gains {:.3} [{:.3}, {:.3}]",
+                            gains.len(), median(gains.clone()), gains[0], gains[gains.len() - 1]
+                        );
+                    }
+                }
+            }
+        }
+        ["rules"] => rules::describe(),
+        ["rules-read", epoch, out, files @ ..] => rules::report(epoch, out, files, Shape::parse("128", "1", "128", variant)?)?,
         ["read", out, blocks, files @ ..] => {
             let shape = Shape::parse("128", "1", "128", variant)?;
             let read = |file: &&str| -> Result<(String, Vec<String>)> {
-                let path = Path::new(file);
-                let parts: Vec<&str> = path.iter().filter_map(|part| part.to_str()).collect();
-                let [.., name, _, run, _] = parts[..] else { return Err(format!("{file}: NAME/ckpt/RUN/eEPOCH.bin").into()) };
-                let epoch = path.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix('e'));
-                let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("no seed in the folder")?;
-                checkpoint(name, run, (seed.parse()?, epoch.ok_or("e*.bin")?.parse()?), &State::load(path)?.params, shape)
+                let (name, run, seed, epoch) = place_of(file)?;
+                checkpoint(&name, &run, (seed, epoch), &State::load(Path::new(file))?.params, shape)
             };
             let (mut text, mut block_text) = (format!("{HEADER}\n"), format!("{BLOCK_HEADER}\n"));
             for result in on_threads(files, read) {
@@ -971,7 +1072,7 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             std::fs::write(blocks, block_text)?;
         }
         ["summary", epoch, read, blocks] => summary(epoch, read, blocks)?,
-        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | read OUT.csv BLOCKS.csv FILE.bin... | summary EPOCH READ.csv BLOCKS.csv".into()),
+        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | ties SPLITS NAME... | rules | rules-read EPOCH OUT.csv FILE.bin... | read OUT.csv BLOCKS.csv FILE.bin... | summary EPOCH READ.csv BLOCKS.csv".into()),
     }
     Ok(())
 }
@@ -1090,6 +1191,20 @@ mod tests {
             let (group, _) = Task::named(name).unwrap().waves.unwrap();
             let kernel = Basis::of(&group).common_kernel(&group);
             assert_eq!(kernel.iter().filter(|&&inside| inside).count(), order, "{name}");
+        }
+    }
+
+    /// `cycles` is the table of the group that `Group::of_quotients` finds in it.
+    #[test]
+    fn the_group_of_the_cycles() {
+        let task = Task::named("cycles").unwrap();
+        let (group, [naming, _, _]) = task.waves.as_ref().unwrap();
+        for numerator in 1..P {
+            for divisor in 1..P {
+                let answer = task.answer(numerator, divisor);
+                assert_eq!(group.quotient(naming[numerator - 1], naming[divisor - 1]), naming[answer - 1]);
+                assert_eq!(group.product[naming[answer - 1]][naming[divisor - 1]], naming[numerator - 1]);
+            }
         }
     }
 

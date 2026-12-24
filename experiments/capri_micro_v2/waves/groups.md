@@ -189,3 +189,29 @@ dimensions, and on triples the sign alone, 1% of the dimensions, is main in 4 of
   competition through the loss.
 - Blocks of 18 and 36 dimensions hold 38% of any function by chance; on triples read the rank and the alignment, not the share.
 - `scrambled-40` is a small effect against a tight control, not a learned table.
+
+## Round three: after the review
+
+The reviewer's objections are checked one by one below. The one missing test it names: *a table with a rule but no group*. Without it, "waves come from
+the symmetry" is not separated from "waves come when there is a rule to learn". An earlier session wrote the code of `src/race_groups/rules.rs` and was cut off
+before any run; it left no prediction. Three tables of the same size and the same kind of rule, each number being a pair:
+
+- `cycles`: `q = (x_a − x_b mod 8, y_a − y_b mod 12)`, the group `ℤ/8 × ℤ/12`: all of the symmetry.
+- `twisted`: `q = (x_a − x_b + c(s_a, s_b) mod 16, L(s_a, s_b))`, `c` a random table and `L` a random Latin square of order 6: only the turns of `ℤ/16` are left.
+- `squares`: `q = (F(x_a, x_b), G(y_a, y_b))`, `F` and `G` random Latin squares of orders 8 and 12 that no triple of renamings maps to themselves. The hidden cells
+  follow from the trained ones as they do on `cycles`, and no symmetry is left.
+
+*Derived.* `T` of a product of two tables is the product of their `T`s. A unit that looks at `x` alone gets `√12 g(F)`, at `y` alone `√8 g(G)`, at both `g(F) g(G)`, `g` being
+the gain on the small square. On a group a wave reaches `g(F) = √8`, `g(G) = √12` (signs) or both over `√2`, and looking at both parts costs nothing. On a square
+without symmetry `g` stays below the root of the order, so one part alone always pays more than both. On `twisted` the turns still commute with `T`, so by Schur the best
+units turn at one frequency along the cycle; how they go over the six values of `s` no symmetry says.
+
+So the claim to test is wider than the first one: *a unit ends where its coupling to the table has a maximum; symmetry makes those maxima waves.*
+
+### Predictions for single units (written before `groups gains` was run on these tables)
+
+- R1. `squares`, all cells: every free unit ends at a unit of `F` alone, of `G` alone, or at a product of both; at least 50% of them see one part alone, against at most
+  35% on `cycles` (19% of the dimensions on both).
+- R2. `twisted`, all cells: every free unit turns at one frequency (share ≥ 0.99 in one block); the largest gain is between 4.5 and 6.5, below the 6.93 of a wave.
+- R3. On a training half the best unit of each split keeps a gain of at least 4 on the hidden cells of `squares` and at least 3 on those of `twisted`.
+- R4. Scrambled shares of 45, 50 and 55% on my own tables, after the reviewer's 78, 58 and 21 of 90 were known: 70–95%, 45–80% and 10–40% of the free units end in a wave.
