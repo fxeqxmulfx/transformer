@@ -11,7 +11,8 @@ and two different rows pair to at most `size / 6`. Then the slope of the loss of
 its write
 
 * points away from the row of the right class, against every other row at once, by at least
-  `scale · size / 2` times the probability of the wrong classes (`EvenRows.costSlope_difference_le`);
+  `scale · size / 2` times the probability of the wrong classes
+  (`EvenRows.costSlope_difference_le`);
 * is at most `scale · 5 / 2 √size` times this probability
   (`EvenRows.abs_costSlope_dotProduct_le`).
 
