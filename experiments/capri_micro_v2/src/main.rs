@@ -19,6 +19,7 @@ mod neurons;
 mod probe;
 mod race_continue;
 mod race_count;
+mod race_lead;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -989,16 +990,18 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
             let cuda = Cuda::new()?;
             let mut engine = Engine::new(&cuda, shape, &data::initial(0, shape.width, shape.depth, shape.hidden))?;
             // The card trains the next arm while three threads read the waves of the last ones.
-            let (jobs, queue) = std::sync::mpsc::sync_channel::<(u32, &String, usize, Vec<f32>, Vec<f64>)>(12);
+            type Job<'a> = (u32, &'a String, usize, std::sync::Arc<Vec<f32>>, State, Vec<f64>);
+            let (jobs, queue) = std::sync::mpsc::sync_channel::<Job>(12);
             let (queue, out) = (std::sync::Mutex::new(queue), std::sync::Mutex::new(out));
             std::thread::scope(|scope| -> Result<()> {
                 for _ in 0..3 {
                     scope.spawn(|| {
                         loop {
                             let job = queue.lock().expect("no reader fails").recv();
-                            let Ok((seed, name, epoch, params, push)) = job else { break };
+                            let Ok((seed, name, epoch, first, state, push)) = job else { break };
                             let arm = name.parse().expect("parsed before");
-                            let rows = race_continue::rows((seed, from, name), arm, epoch, &params, &push, shape);
+                            let both = (&first[..], &state);
+                            let rows = race_continue::rows((seed, from, name), arm, epoch, both, &push, shape);
                             out.lock().expect("no reader fails").write_all(rows.as_bytes()).expect("the disk has room");
                         }
                     });
@@ -1011,8 +1014,10 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
                     );
                     let state = State::load(Path::new(&file))?;
                     for name in arms {
-                        let read = |epoch, params, push| {
-                            jobs.send((seed, name, epoch, params, push)).map_err(|_| "the readers stopped".into())
+                        let mut first = None;
+                        let read = |epoch, state: State, push| {
+                            let first = first.get_or_insert_with(|| std::sync::Arc::new(state.params.clone())).clone();
+                            jobs.send((seed, name, epoch, first, state, push)).map_err(|_| "the readers stopped".into())
                         };
                         race_continue::run(
                             &mut engine,

@@ -5,6 +5,9 @@
 //! - `plain` changes nothing;
 //! - `raise=F` and `lower=F` multiply a random half of the 48 waves of the number table by `F` and the other half by
 //!   `1/F`, and the other way round: they give the same waves a head start and a handicap;
+//! - `raise-down=F` and `lower-down=F` do the same to the waves of `w` through `Down`, by `F³`, so that the first lead is
+//!   that of a table changed by `F`;
+//! - `level` gives all waves of the table one power and, through `Down`, all waves one amplitude in the answers (`race_lead`);
 //! - `spread=F` multiplies the spread of the logarithms of the 48 amplitudes of the clock by about `F`, through the number
 //!   table alone: `0` makes the waves nearly level, `2` doubles every head start;
 //! - `sharpness=T` trains on the cross-entropy of `T` times the logits from here on;
@@ -19,18 +22,21 @@ use crate::explain::Spectrum;
 use crate::model::Shape;
 use crate::probe;
 use crate::race_count;
+use crate::race_lead;
 use crate::spectrum::discrete_log;
 use std::collections::BTreeMap;
 
 const ORDER: usize = P - 1;
 const FREQUENCIES: usize = ORDER / 2;
 
-pub const HEADER: &str = "seed,from,arm,epoch,frequency,mark,amplitude,table_share,push";
+pub const HEADER: &str = "seed,from,arm,epoch,frequency,mark,amplitude,table_share,push,numerator_read,divisor_read,write,\
+                          table_kept,up_kept,write_kept,table_slope,up_slope,down_slope";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Arm {
     Plain,
-    Tilt { factor: f64, raised: bool },
+    Tilt { factor: f64, raised: bool, down: bool },
+    Level,
     Spread(f64),
     Sharpness(f64),
     Epsilon(f64),
@@ -41,12 +47,18 @@ impl std::str::FromStr for Arm {
     type Err = Box<dyn std::error::Error + Send + Sync>;
 
     fn from_str(text: &str) -> Result<Self> {
-        if text == "plain" {
-            return Ok(Self::Plain);
+        match text {
+            "plain" => return Ok(Self::Plain),
+            "level" => return Ok(Self::Level),
+            _ => {}
         }
-        let (name, value) = text.split_once('=').ok_or("an arm is plain or NAME=VALUE")?;
+        let (name, value) = text.split_once('=').ok_or("an arm is plain, level or NAME=VALUE")?;
         match name {
-            "raise" | "lower" => Ok(Self::Tilt { factor: value.parse()?, raised: name == "raise" }),
+            "raise" | "lower" | "raise-down" | "lower-down" => Ok(Self::Tilt {
+                factor: value.parse()?,
+                raised: name.starts_with("raise"),
+                down: name.ends_with("-down"),
+            }),
             "spread" => Ok(Self::Spread(value.parse()?)),
             "sharpness" => Ok(Self::Sharpness(value.parse()?)),
             "epsilon" => Ok(Self::Epsilon(value.parse()?)),
@@ -88,10 +100,15 @@ impl Arm {
     /// The weights that the arm starts from.
     fn weights(self, seed: u32, params: &[f32], shape: Shape) -> Vec<f32> {
         let gains: Vec<f64> = match self {
-            Self::Tilt { factor, raised } => {
-                let sign = if raised { 1.0 } else { -1.0 };
-                halves(seed).iter().map(|mark| factor.powf(sign * mark)).collect()
+            Self::Tilt { factor, raised, down } => {
+                let power = if raised { 1.0 } else { -1.0 } * if down { 3.0 } else { 1.0 };
+                let gains: Vec<f64> = halves(seed).iter().map(|mark| factor.powf(power * mark)).collect();
+                if down {
+                    return race_lead::scale_down(params, shape, &gains);
+                }
+                gains
             }
+            Self::Level => return race_lead::level(params, shape),
             Self::Spread(factor) => spread_gains(&race_count::read(params, shape).clock, factor),
             _ => return params.to_vec(),
         };
@@ -160,7 +177,7 @@ fn push(engine: &mut Engine, rows: &[Row], log: &[usize]) -> Result<Vec<f64>> {
     Ok((1..=FREQUENCIES).map(|frequency| of(frequency).sum()).collect())
 }
 
-/// Trains one arm of `seed` on from `state`, the state after epoch `from`, and hands the weights and the push on
+/// Trains one arm of `seed` on from `state`, the state after epoch `from`, and hands the state and the push on
 /// every wave to `read` at each of `epochs`.
 pub fn run(
     engine: &mut Engine,
@@ -168,7 +185,7 @@ pub fn run(
     (seed, from, state): (u32, usize, &State),
     (arm, adamw): (Arm, AdamW),
     epochs: &[usize],
-    mut read: impl FnMut(usize, Vec<f32>, Vec<f64>) -> Result<()>,
+    mut read: impl FnMut(usize, State, Vec<f64>) -> Result<()>,
 ) -> Result<()> {
     let (_, log) = discrete_log();
     let split = Split::new(seed);
@@ -196,27 +213,31 @@ pub fn run(
         }
         if epochs.contains(&epoch) {
             let push = push(engine, &split.train, &log)?;
-            read(epoch, engine.weights()?, push)?;
+            read(epoch, engine.state()?, push)?;
         }
     }
     Ok(())
 }
 
-/// The 48 rows of one reading.
+/// The 48 rows of one reading; `first` holds the weights that the arm started from.
 pub fn rows(
     (seed, from, name): (u32, usize, &str),
     arm: Arm,
     epoch: usize,
-    params: &[f32],
+    (first, state): (&[f32], &State),
     push: &[f64],
     shape: Shape,
 ) -> String {
-    let reading = race_count::read(params, shape);
+    let reading = race_count::read(&state.params, shape);
+    let factors = race_lead::factors(first, &state.params, shape);
+    let kernel = race_lead::kernel(&state.params, state.under_root(), shape);
     let marks = arm.marks(seed);
     (0..FREQUENCIES)
         .map(|place| {
+            let more: String =
+                factors[place].iter().chain(&kernel[place][1..]).map(|value| format!(",{value:.6e}")).collect();
             format!(
-                "{seed},{from},{name},{epoch},{},{:.4},{:.6e},{:.6e},{:.6e}\n",
+                "{seed},{from},{name},{epoch},{},{:.4},{:.6e},{:.6e},{:.6e}{more}\n",
                 place + 1,
                 marks[place],
                 reading.clock[place],
@@ -234,6 +255,8 @@ pub struct Field {
     pub amplitude: Vec<f64>,
     pub table: Vec<f64>,
     pub push: Vec<f64>,
+    /// The nine columns after `push`, which files of 24 December do not have: empty for those.
+    pub more: Vec<[f64; 9]>,
 }
 
 impl Field {
@@ -250,8 +273,8 @@ pub fn fields(texts: &[String]) -> Result<Fields> {
     let mut all = Fields::new();
     for line in texts.iter().flat_map(|text| text.lines()).filter(|line| !line.starts_with("seed")) {
         let parts: Vec<&str> = line.split(',').collect();
-        let [seed, from, arm, epoch, _, mark, amplitude, table, push] = parts[..] else {
-            return Err(format!("{line}: nine columns").into());
+        let [seed, from, arm, epoch, _, mark, amplitude, table, push, ref more @ ..] = parts[..] else {
+            return Err(format!("{line}: nine columns or eighteen").into());
         };
         let of_seed = all.entry((from.parse()?, arm.into(), epoch.parse()?)).or_default();
         let field = of_seed.entry(seed.parse()?).or_default();
@@ -262,6 +285,10 @@ pub fn fields(texts: &[String]) -> Result<Fields> {
         field.amplitude.push(amplitude.parse()?);
         field.table.push(table.parse()?);
         field.push.push(push.parse()?);
+        if !more.is_empty() {
+            let values: Vec<f64> = more.iter().map(|value| value.parse()).collect::<std::result::Result<_, _>>()?;
+            field.more.push(values.try_into().map_err(|_| format!("{line}: nine columns or eighteen"))?);
+        }
     }
     Ok(all)
 }
@@ -687,7 +714,9 @@ mod tests {
 
     #[test]
     fn arms_parse() -> Result<()> {
-        assert_eq!("raise=1.1".parse::<Arm>()?, Arm::Tilt { factor: 1.1, raised: true });
+        assert_eq!("raise=1.1".parse::<Arm>()?, Arm::Tilt { factor: 1.1, raised: true, down: false });
+        assert_eq!("lower-down=1.1".parse::<Arm>()?, Arm::Tilt { factor: 1.1, raised: false, down: true });
+        assert_eq!("level".parse::<Arm>()?, Arm::Level);
         assert_eq!("epsilon=1e-12".parse::<Arm>()?, Arm::Epsilon(1e-12));
         assert_eq!("offset=1:6".parse::<Arm>()?, Arm::Offset { draw: 1, bonus: 6.0 });
         assert!("tilt=2".parse::<Arm>().is_err());

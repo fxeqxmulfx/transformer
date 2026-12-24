@@ -362,6 +362,30 @@ Refuted: a smaller `epsilon` does not feed the late stage. A larger one slows it
 A pattern seen afterwards and tested by nothing: over the plain, softer, sharper and `epsilon` twins the number goes with the total amplitude `Σ S`, whatever the arm (5.3 to 5.5 waves at 12 to 19;
 5.9 at 20; 6.8 at 29; 7.0 to 7.5 at 32 to 35; 7.8 to 8.0 at 37; 7.2 at 38; 10 at 45; 12 at 47). The linear loss breaks it (2 to 3 at 87).
 
+## Correction after the review: predictions (24 December, 23:15, before these arms were run)
+
+A reviewer recomputed the tables and ran 14 networks of his own (`runs/race/review-count`). His numbers are reproduced here; what they change is in "Withdrawn or
+corrected". Two tests he named as missing are made now. Seen before writing this: his tables, and the slopes of two waves of one network (1101).
+
+**F. The same lead in the table and in `Down`, in the same networks.** 12 networks nobody has read (1149 to 1160), parted at epoch 45. `raise=1.1`, `lower=1.1` as in A;
+`raise-down=1.1`, `lower-down=1.1` multiply the same halves of the waves of `w` by `1.1³` and `1/1.1³` through `Down`. The derivation says more than 2/3. Write `y` for a wave's
+amplitude, `s_T, s_U, s_D` for the shares of table, `Up` and `Down` in its speed `Σ (∂y/∂weight)²/√(second moment)`. Scaling the table's wave by `e^τ` multiplies `y` by `e^{3τ}`, the squared slopes for the table by
+`e^{4τ}` and those for the units by `e^{6τ}`, whatever the phases of the units. So the exponent of a lead is `1 − 2 s_T/3` when it stands in the table and `1 − 2 s_D` when it stands in `Down`: 2/3 each only when all six factors are balanced (`s = 1/2, 1/3, 1/6`).
+
+| | foretold | |
+|---|---|---|
+| lead at 150, table and `Down` | 1.33 and 1.9 | grown by a larger factor in `Down` in 10 of 12 networks |
+| exponent wave by wave, table; `Down`, epochs 45 to 70 | 0.36; 0.54 | as in A and in the review |
+| 70 to 100 | 0.55; 0.66 | |
+| 100 to 150 | 0.60; 0.66 | |
+| the flow with the shares read from the networks | from 70 on within 0.1 of the measured ones; 45 to 70 about 0.63 and 0.87, above the measured by 0.25 or more: a failure of the flow | |
+| share of a wave's power at 70 that lies along the wave of 45 | table 0.80, `w` 0.42 (0.46/0.57 and 0.24/0.57, what is left there of a lead) | if the table keeps 0.95 or more, overwriting is not what wears a lead off |
+
+**G. A start level in the table and in the answers.** `level` gives the 48 waves of the table one power and then sets `Down` so that their amplitudes are one, too; networks 1101 to 1116, against the plain and the `spread=0` twins of D. If the waves differ in
+nothing but head starts that the table hides in the units, `level` should no longer resemble its plain twin: rank correlation of the strengths, over the waves 1 to 47, at most 0.15 at epoch 100 (`spread=0`: 0.63). I expect a speed of the
+wave's own: 0.45 at epoch 100 and 0.40 at 300; with the plain twin's amplitudes at 45 held fixed 0.6 at epoch 100. N at the fall 8 to 9, 14 without the wave 48; the wave 48 largest at epoch 125 in at least 14 of 16;
+waves above 5% at epoch 300: 5.9, as in every other arm.
+
 ## Commands
 
 `B` is the binary, `F` are checkpoints; the outputs are in `runs/race/count`.
