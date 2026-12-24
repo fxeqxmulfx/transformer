@@ -44,12 +44,26 @@ pub enum Arm {
     Rounding,
     /// The channels turned by a random unitary matrix of the 64 pairs.
     Channels,
-    /// The rows and the cells carried by `x ↦ g x`, which moves the phases of the waves alone.
+    /// The rows and the cells carried by `x ↦ g x`: the same start, cells and batches with the table
+    /// `q = g a / b`, which moves the phases of the waves alone.
     Shift,
+    /// `Shift` by `g = −1`, which turns the phase of every odd frequency by half a turn and no even one.
+    Negative,
+    /// The same start and cells in another order of the minibatches.
+    Batches,
 }
 
 impl Arm {
-    pub const ALL: [Arm; 6] = [Arm::Original, Arm::Power, Arm::PowerStart, Arm::Rounding, Arm::Channels, Arm::Shift];
+    pub const ALL: [Arm; 8] = [
+        Arm::Original,
+        Arm::Power,
+        Arm::PowerStart,
+        Arm::Rounding,
+        Arm::Channels,
+        Arm::Shift,
+        Arm::Negative,
+        Arm::Batches,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -59,6 +73,27 @@ impl Arm {
             Arm::Rounding => "rounding",
             Arm::Channels => "channels",
             Arm::Shift => "shift",
+            Arm::Negative => "negative",
+            Arm::Batches => "batches",
+        }
+    }
+
+    /// The arms of these names, all of them if there is none.
+    fn named(names: &[String]) -> Vec<Arm> {
+        Arm::ALL.into_iter().filter(|arm| names.is_empty() || names.iter().any(|name| name == arm.name())).collect()
+    }
+
+    /// The seed of the minibatches of a run.
+    fn batches(self, seed: u32) -> u32 {
+        if self == Arm::Batches { seed + 5000 } else { seed }
+    }
+
+    /// The discrete log of the factor by which the arm shifts the numbers.
+    fn turn(self, place: usize) -> usize {
+        match self {
+            Arm::Shift => turn_of(place),
+            Arm::Negative => ORDER / 2,
+            _ => 0,
         }
     }
 }
@@ -188,7 +223,7 @@ pub fn orbit(shape: Shape, directory: &Path, seeds: &[(usize, u32)], arms: &[Arm
             let clock = std::time::Instant::now();
             let (weights, train, held) = changed(shape, place, seed, arm);
             let mut engine = Engine::new(&cuda, shape, &weights)?;
-            let mut sampler = Sampler::new(seed, train.len());
+            let mut sampler = Sampler::new(arm.batches(seed), train.len());
             std::fs::create_dir_all(checkpoint_path(directory, seed, arm, 0).parent().ok_or("a directory")?)?;
             for epoch in 1..=SAVED[SAVED.len() - 1] {
                 for _ in 0..train.len().div_ceil(BATCH) {
@@ -927,7 +962,7 @@ pub fn orbit_plain(shape: Shape, directory: &Path, seeds: &[(usize, u32)], arms:
             let clock = std::time::Instant::now();
             let (weights, train, _) = changed(shape, place, seed, arm);
             let mut trainer = processor::Trainer::new(weights);
-            let mut sampler = Sampler::new(seed, train.len());
+            let mut sampler = Sampler::new(arm.batches(seed), train.len());
             std::fs::create_dir_all(checkpoint_path(directory, seed, arm, 0).parent().ok_or("a directory")?)?;
             for epoch in 1..=SAVED[SAVED.len() - 1] {
                 for _ in 0..train.len().div_ceil(BATCH) {
@@ -962,7 +997,7 @@ fn changed(shape: Shape, place: usize, seed: u32, arm: Arm) -> (Vec<f32>, Vec<Ro
     let split = Split::new(seed);
     let map = match arm {
         Arm::Power | Arm::PowerStart => power_map(power_of(place)),
-        Arm::Shift => shift_map(turn_of(place)),
+        Arm::Shift | Arm::Negative => shift_map(arm.turn(place)),
         _ => (0..P).collect(),
     };
     let weights = match arm {
@@ -1028,8 +1063,8 @@ pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
         Ok((first..first + count).map(|seed| ((seed - 1001) as usize, seed)).collect())
     };
     match (mode.as_str(), rest) {
-        ("orbit", [directory, first, count, trial]) => {
-            orbit(shape, Path::new(directory), &seeds(first, count)?, &Arm::ALL, crate::adamw(trial)?)
+        ("orbit", [directory, first, count, trial, arms @ ..]) => {
+            orbit(shape, Path::new(directory), &seeds(first, count)?, &Arm::named(arms), crate::adamw(trial)?)
         }
         ("compare", [directory, first, count, out]) => {
             for line in compare(shape, Path::new(directory), &seeds(first, count)?, Path::new(out))? {
@@ -1050,9 +1085,7 @@ pub fn command(args: &[String], variant: crate::model::Variant) -> Result<()> {
             Ok(())
         }
         ("orbit-plain", [directory, first, count, trial, arms @ ..]) => {
-            let arms: Vec<Arm> =
-                Arm::ALL.into_iter().filter(|arm| arms.iter().any(|name| name == arm.name())).collect();
-            orbit_plain(shape, Path::new(directory), &seeds(first, count)?, &arms, crate::adamw(trial)?)
+            orbit_plain(shape, Path::new(directory), &seeds(first, count)?, &Arm::named(arms), crate::adamw(trial)?)
         }
         ("pull", [out, count, files @ ..]) if !files.is_empty() => {
             let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();

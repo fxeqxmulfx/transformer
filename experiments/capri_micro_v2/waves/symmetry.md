@@ -132,6 +132,28 @@ the other two at most 0.06 on both. For the loss: no expectation but that the ba
 `orbit` goes on with seeds 1006 to 1012 for the arms `power-start`, `channels` and `shift` on the
 processor (`orbit-plain`), 12 seeds and not 16, because the GPU is shared.
 
+## Fourth round, written after a review of the results and before the runs of `batches` and `negative`
+
+A review reran the track with its own code. Its objections, and what is run here to settle them; its numbers
+were known when this was written, so only the lines marked *new* are forecasts.
+
+- `batches`, seeds 1001 to 1012: the same start and half, another order of the minibatches. Without it
+  neither another half nor turned channels has a control. The review's processor runs keep 0.845. Expected on the
+  GPU: 0.80 to 0.90, more than `power-start` and `shift` by at least 0.1, more than `channels` by 0 to 0.15.
+- `negative`, *new*, 24 networks (seeds 1019 to 1042, which the review did not use): the same start, cells and
+  batches with the table `q = −a / b`. This turns the drive's phase by half a turn at every odd frequency and
+  not at all at an even one. If the starting phase decided, the odd winners would be kept no more often than
+  by chance (0.12 a frequency) and the even ones as in `batches`. Expected: kept 0.55 to 0.70 in all; even
+  winners more often than odd ones by 0 to 0.15.
+- `pull` by parts: the review finds that the noise of the half comes from the path past the block and not, as
+  guessed here, from the odd part of the activation. Derived for it: with `A(a, q) = 1` on the trained cells, a
+  matrix whose entries deviate from their mean by `±1/2`, a push `δr` of the rows is answered by four sums like
+  `Σ_q A(a, q) δr_q / |S|` (two terms of the logit, two rows each), of power `(96/4) |δr|² / |S|²` each. With
+  rows of RMS `1/√128` the answer per push is `128 √96 / 4656 = 0.269` in no direction of its own. The odd part
+  `h/2` is the same bilinear form with `g Down Up / 2s` between the rows, a random matrix that keeps lengths, so
+  it is `g / 2s ≈ 0.4` times that, 0.11, and a sixth of its power.
+- `census`, `climb` and the order of the first weights are read again on data that the review has read.
+
 # Results
 
 Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of
