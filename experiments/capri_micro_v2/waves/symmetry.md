@@ -177,6 +177,28 @@ and again on the review's 18 for the graded measures. The forecasts are for the 
   +0.25. Over the 23 even ones, whose drive is not turned: 0 ± 0.06.
 - If even less odd is under 0.05 in the 40, the first cohort was an accident and the review is right.
 
+## Sixth round, written after the 40 networks of the fifth had been read, and before the readings below
+
+The fifth round came out for the phase (results, section 5). Two things are missing, and neither needs a new run.
+
+9. **What the symmetry says about the phase.** Rename the numbers of a run by `x → −x`: the start `θ`, trained on
+   the cells `S` with the table `a / b`, becomes `σθ` trained on `−S` with the table `−a / b`, with the same strength at
+   every frequency. `σθ` and `−S` have the laws of `θ` and `S`, and by the formula of `a / b` the drive of `σθ` is that of
+   `θ` turned over at the odd frequencies. So the final strength under `−a / b` depends on the start's drive at an odd
+   frequency exactly as under `a / b`, with the sign reversed, on the average over starts and halves. In other
+   words: whatever link the odd drives of the start have with the final strengths over many networks *is* the effect
+   of turning them over, not a mark of something else. With `r` that correlation and `ρ` the correlation of the strengths of
+   `negative` with those of the original, the dose of the fifth round must be `2 r / √(2 (1 − ρ))`.
+
+- `order`, a graded measure over the 200 networks: the dose (0.18 to 0.22 at `ρ = 0.45`) asks for `r` = 0.08 to 0.13,
+  at odd and at even frequencies alike. (The review's order of 0.564 by the drive was known.)
+- `negative`, all 82 networks, odd frequencies: `r` with the original's strengths, and `−r` within 0.05 with its own;
+  even ones: `r` with both.
+- Control: that even frequencies agree better than odd ones must be absent where no phase is turned. `power-start`,
+  `channels`, `batches`, 12 networks each: 0 ± 0.1; the drive with the strength lost there: 0 ± 0.06.
+- `compare` on seeds 1001 to 1018 is made again: the pairs of different seeds for its chance level had some
+  originals twice (its largest value was 1.000).
+
 # Results
 
 Data in `runs/race/symmetry`. With `B` the release binary, `T = 0.001:0.01:1e-8`, `C` the checkpoints of

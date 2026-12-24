@@ -318,15 +318,21 @@ impl Pair {
         correlation(&first, &second)
     }
 
-    /// The correlation, over the frequencies `1..=47` that `chosen` takes, of the start's drive with the
-    /// strength that this run lost against the original. Where an arm turns a drive over, it is positive if the drive
-    /// of the start had a part in the strength.
-    fn loss_by_drive(&self, chosen: impl Fn(usize) -> bool) -> f64 {
+    /// The correlations, over the frequencies `1..=47` that `chosen` takes, of the start's drive with the
+    /// strength in the original, with the strength here, and with the strength that this run lost against the
+    /// original. Where an arm turns a drive over, the last is positive if the drive of the start had a part in the
+    /// strength.
+    fn by_drive(&self, chosen: impl Fn(usize) -> bool) -> [f64; 3] {
         let over: Vec<usize> = (1..ORDER / 2).filter(|&frequency| chosen(frequency)).collect();
-        let drive: Vec<f64> = over.iter().map(|&frequency| self.drive[frequency - 1]).collect();
-        let [first, second] = &self.strengths;
-        let lost: Vec<f64> = over.iter().map(|&frequency| first[frequency - 1] - second[frequency - 1]).collect();
-        correlation(&drive, &lost)
+        let at = |values: &[f64]| over.iter().map(|&frequency| values[frequency - 1]).collect::<Vec<f64>>();
+        let [drive, first, second] = [&self.drive, &self.strengths[0], &self.strengths[1]].map(|values| at(values));
+        let lost: Vec<f64> = first.iter().zip(&second).map(|(before, after)| before - after).collect();
+        [&first, &second, &lost].map(|strengths| correlation(&drive, strengths))
+    }
+
+    /// How much better the strengths agree over the even frequencies than over the odd ones.
+    fn even_less_odd(&self) -> f64 {
+        self.agreement(|frequency| frequency % 2 == 0) - self.agreement(|frequency| frequency % 2 == 1)
     }
 
     fn images(&self) -> Vec<usize> {
@@ -365,6 +371,7 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
     };
     let join = |set: &[usize]| set.iter().map(usize::to_string).collect::<Vec<_>>().join(" ");
     let mut mains = Vec::new();
+    let mut originals: Vec<Vec<f64>> = Vec::new();
     let mut pairs: Vec<Pair> = Vec::new();
     // Per arm and epoch the correlations and the distances.
     let arms = &Arm::ALL[1..];
@@ -436,6 +443,7 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             pairs.push(pair);
         }
         mains.push(original);
+        originals.push(strong);
     }
     let mut lines = vec![format!(
         "main frequencies of the originals: {}",
@@ -468,6 +476,13 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
             spread(&over(&|pair| pair.agreement(|_| true))),
             median(over(&|pair| pair.agreement(|_| true)))
         ));
+        if own.len() > 1 {
+            lines.push(format!(
+                "  the same over the even frequencies less over the odd ones: {}; correlation of the start's drive with the strength lost: {}",
+                mean_and_error(&over(&|pair| pair.even_less_odd())),
+                mean_and_error(&over(&|pair| pair.by_drive(|_| true)[2]))
+            ));
+        }
         for (moment, epoch) in SAVED.iter().enumerate() {
             if correlations[index][moment].is_empty() {
                 continue;
@@ -542,7 +557,8 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
         ));
         for (name, rest) in [("even", 0), ("odd", 1)] {
             let own = || pairs.iter().filter(|pair| pair.arm == Arm::Negative);
-            let by_drive: Vec<f64> = own().map(|pair| pair.loss_by_drive(|frequency| frequency % 2 == rest)).collect();
+            let by_drive: Vec<[f64; 3]> = own().map(|pair| pair.by_drive(|frequency| frequency % 2 == rest)).collect();
+            let of = |place: usize| mean_and_error(&by_drive.iter().map(|values| values[place]).collect::<Vec<_>>());
             let counts = [true, false].map(|with| {
                 own().fold((0, 0), |sum, pair| {
                     let there = without_sign(&pair.original)
@@ -552,19 +568,14 @@ pub fn compare(shape: Shape, directory: &Path, seeds: &[(usize, u32)], out: &Pat
                 })
             });
             lines.push(format!(
-                "negative, {name} frequencies: correlation of the start's drive with the strength lost {}; winners kept, {} of {} with a positive drive at the start and {} of {} with a negative one",
-                mean_and_error(&by_drive), counts[0].0, counts[0].1, counts[1].0, counts[1].1
+                "negative, {name} frequencies: correlation of the start's drive with the strength in the original {}, in the arm {}, lost {}; winners kept, {} of {} with a positive drive at the start and {} of {} with a negative one",
+                of(0), of(1), of(2), counts[0].0, counts[0].1, counts[1].0, counts[1].1
             ));
         }
     }
-    let strong: Vec<Vec<f64>> = pairs
-        .iter()
-        .filter(|pair| [Arm::Batches, Arm::Negative].contains(&pair.arm))
-        .map(|pair| pair.strengths[0].clone())
-        .collect();
     let mut strangers = Vec::new();
-    for (place, first) in strong.iter().enumerate() {
-        for second in &strong[..place] {
+    for (place, first) in originals.iter().enumerate() {
+        for second in &originals[..place] {
             strangers.push(correlation(&first[..ORDER / 2 - 1], &second[..ORDER / 2 - 1]));
         }
     }
@@ -949,7 +960,9 @@ pub fn thresholds(shape: Shape, files: &[PathBuf]) -> Result<Vec<String>> {
 }
 
 /// Which quantity of an early checkpoint tells the winners of the last one: for every network the share of
-/// its pairs of a winner and a loser, 48 left out, that the quantity puts in order. Chance is 0.5.
+/// its pairs of a winner and a loser, 48 left out, that the quantity puts in order, chance 0.5; and, without a
+/// threshold, its correlation with the last strengths over the frequencies `1..=47`, the odd and the even ones,
+/// chance 0.
 pub fn order(shape: Shape, epochs: &[usize], files: &[PathBuf]) -> Result<Vec<String>> {
     type Score = fn(&waves::Strength) -> f64;
     let scores: [(&str, Score); 7] = [
@@ -961,8 +974,9 @@ pub fn order(shape: Shape, epochs: &[usize], files: &[PathBuf]) -> Result<Vec<St
         ("drive, amplitudes and phases", |strength| strength.drive),
         ("drive / size, the phases alone", |strength| strength.drive / strength.size),
     ];
-    let mains = in_parallel(files, |path| {
-        State::load(path).map(|state| explain::main_frequencies(&state.params, shape)).expect("a checkpoint")
+    let last = in_parallel(files, |path| {
+        let params = State::load(path).expect("a checkpoint").params;
+        (explain::main_frequencies(&params, shape), strength_shares(&params, shape))
     });
     let mut lines = Vec::new();
     for &epoch in epochs {
@@ -973,8 +987,8 @@ pub fn order(shape: Shape, epochs: &[usize], files: &[PathBuf]) -> Result<Vec<St
         for (name, score) in &scores {
             let ordered: Vec<f64> = early
                 .iter()
-                .zip(&mains)
-                .map(|(strengths, main)| {
+                .zip(&last)
+                .map(|(strengths, (main, _))| {
                     let (mut right, mut all) = (0.0, 0.0);
                     for &winner in main.iter().filter(|&&frequency| frequency != ORDER / 2) {
                         for loser in (1..ORDER / 2).filter(|frequency| !main.contains(frequency)) {
@@ -991,6 +1005,20 @@ pub fn order(shape: Shape, epochs: &[usize], files: &[PathBuf]) -> Result<Vec<St
                 spread(&ordered),
                 median(ordered.clone()),
                 ordered.len()
+            ));
+            let linked = |step: usize, first: usize| -> String {
+                let over: Vec<usize> = (first..ORDER / 2).step_by(step).collect();
+                let link = |(strengths, (_, shares)): (&Vec<waves::Strength>, &(Vec<usize>, Vec<f64>))| {
+                    let early: Vec<f64> = over.iter().map(|&frequency| score(&strengths[frequency - 1])).collect();
+                    correlation(&early, &over.iter().map(|&frequency| shares[frequency]).collect::<Vec<f64>>())
+                };
+                mean_and_error(&early.iter().zip(&last).map(link).collect::<Vec<f64>>())
+            };
+            lines.push(format!(
+                "  correlation with the last strengths {}; odd frequencies {}; even {}",
+                linked(1, 1),
+                linked(2, 1),
+                linked(2, 2)
             ));
         }
     }
@@ -1575,6 +1603,34 @@ mod tests {
                 .all(|(old, new)| (old.table - new.table).abs() < 1e-12 && (old.size - new.size).abs() < 1e-9)
         );
         assert!(before.iter().zip(&shifted).any(|(old, new)| (old.drive - new.drive).abs() > 1e-3));
+    }
+
+    /// A strength that is the start's drive, and is turned over with it at the odd frequencies alone, is read as
+    /// that: the drive goes with the strength in the original everywhere, against it in the arm at the odd
+    /// frequencies, and with the strength lost there. No odd winner whose drive fell is kept.
+    #[test]
+    fn a_drive_turned_over_is_found_in_the_strengths() {
+        let drive: Vec<f64> = (1..=ORDER / 2).map(|frequency| (frequency * frequency % 7) as f64 - 3.0).collect();
+        let after = drive.iter().enumerate().map(|(place, &value)| if place % 2 == 0 { -value } else { value });
+        let after: Vec<f64> = after.collect();
+        let winners = |strengths: &[f64]| (1..=ORDER / 2).filter(|&k| strengths[k - 1] > 0.5).collect::<Vec<usize>>();
+        let pair = Pair {
+            seed: 1,
+            arm: Arm::Negative,
+            power: 1,
+            turn: ORDER / 2,
+            original: winners(&drive),
+            main: winners(&after),
+            strengths: [drive.clone(), after],
+            drive,
+        };
+        let odd = pair.by_drive(|frequency| frequency % 2 == 1);
+        assert!([1.0, -1.0, 1.0].iter().zip(odd).all(|(expected, found)| (expected - found).abs() < 1e-12));
+        let even = pair.by_drive(|frequency| frequency % 2 == 0);
+        assert!((even[0] - 1.0).abs() < 1e-12 && (even[1] - 1.0).abs() < 1e-12);
+        assert!((pair.even_less_odd() - 2.0).abs() < 1e-12);
+        let ((odd, odds), (even, evens)) = (pair.survivors((-1.1, 0.0)), pair.survivors((0.0, 1.1)));
+        assert!(odd == 0 && odds > 0 && even == evens && evens > 0);
     }
 
     /// Turned channels leave every logit where it was.
