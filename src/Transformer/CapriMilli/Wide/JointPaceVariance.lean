@@ -38,6 +38,16 @@ theorem exists_measure_compl_lt {space : Type*} [MeasurableSpace space] {law : M
     (fun _ _ le => Set.compl_subset_compl.2 (grows le)) ⟨0, measure_ne_top _ _⟩).eventually_lt_const
       small).exists
 
+/-- What fails with a probability below `1` holds somewhere. -/
+theorem exists_of_measure_compl_lt_one {space : Type*} [MeasurableSpace space]
+    {law : Measure space} [IsProbabilityMeasure law] {good : space → Prop}
+    (few : law {point | good point}ᶜ < 1) : ∃ point, good point := by
+  by_contra none
+  have all : {point | good point}ᶜ = Set.univ :=
+    Set.eq_univ_of_forall fun point holds => none ⟨point, holds⟩
+  rw [all, measure_univ] at few
+  exact few.false
+
 variable {shape : Shape}
 
 /-- The sum of the variances of the matrix of the values of a block. -/
@@ -111,6 +121,9 @@ question. -/
 example := exists_measure_compl_lt (law := (Measure.dirac 0 : Measure ℝ))
   (sets := fun _ => Set.univ) (fun _ _ _ => le_rfl) (fun _ => MeasurableSet.univ) (chance := 1)
   (by simp)
+
+example := exists_of_measure_compl_lt_one (law := (Measure.dirac 0 : Measure ℝ))
+  (good := fun number => number = 0) (by simp)
 
 example := initialLaw_matrix_le (shape := oneBlockShape) 1 0
   (entry := fun (_ : Fin 1) (_ : Fin 1) => .out 0 (0, 0, 0) (0, 0, 0))

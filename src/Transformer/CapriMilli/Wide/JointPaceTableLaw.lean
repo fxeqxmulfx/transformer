@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.Wide.GrowthPairs
+public import Transformer.CapriMilli.Wide.GrowthLong
 public import Transformer.CapriMilli.Wide.JointPaceTable
 
 /-!
@@ -10,8 +10,8 @@ A table of independent centered Gaussians of the variance `eps / 24`, with `eps`
 It is a `SmallTable` except with a probability that tends to `0` with the number of channels, for
 any fixed number of rows (`exists_channels_smallTable`). The mean square of a row is then between
 `8 / 9` and `8 / 7` of its mean, and the cosine of two rows is at most `1 / 10`. The rows are seldom
-short or nearly parallel by `GrowthPairs.lean`; that they are seldom long is `measure_long_le`, the
-same exponential inequality with the other sign.
+short or nearly parallel by `GrowthPairs.lean`, and seldom long by `measure_long_le` of
+`GrowthLong.lean`.
 
 The variance is chosen here. The program of `experiments/capri_milli_v2`, whose `initial` the
 network of `experiments/capri_milli_v3` shares, starts the table with the variance `1 / 128`.
@@ -26,41 +26,6 @@ open Transformer.CapriMilli.V3 (rowEps_pos)
 namespace Transformer.CapriMilli.Wide
 
 variable {token channel : Type*} [Fintype token] [Fintype channel]
-
-/-- The bound of `measure_long_le`, for a row of `channels` numbers. -/
-noncomputable def longBound (strength part : ℝ) (channels : ℕ) : ℝ :=
-  Real.exp (-(strength * part * channels)) * (√(1 - 2 * strength))⁻¹ ^ channels
-
-/-- **A Gaussian row is seldom long**: its squared length is at least the part `part` of its mean
-with at most the probability `longBound`. -/
-theorem measure_long_le {variance : NNReal} (variance_pos : 0 < variance) {strength : ℝ}
-    (strength_nonneg : 0 ≤ strength) (strength_lt : 2 * strength < 1) (part : ℝ) :
-    Measure.pi (fun _ : channel => gaussianReal 0 variance)
-        {row | part * Fintype.card channel * variance ≤ ∑ index, row index ^ 2} ≤
-      ENNReal.ofReal (longBound strength part (Fintype.card channel)) := by
-  have cast_pos : (0 : ℝ) < variance := by exact_mod_cast variance_pos
-  have scaled : 1 + 2 * (-(strength / variance)) * variance = 1 - 2 * strength := by
-    field_simp
-    ring
-  have total := lintegral_tilt_row (channel := channel) variance_pos
-    (quadratic := -(strength / variance)) (by rw [scaled]; linarith) 0
-  simp only [scaled, Pi.zero_apply, zero_mul, zero_sub, zero_pow two_ne_zero, Finset.sum_const_zero,
-    zero_div, Real.exp_zero, mul_one, neg_mul, neg_neg, ← Finset.mul_sum] at total
-  have markov := mul_meas_ge_le_lintegral
-    (μ := Measure.pi (fun _ : channel => gaussianReal 0 variance))
-    (f := fun row => ENNReal.ofReal (Real.exp (-(strength * part * Fintype.card channel))) *
-      ENNReal.ofReal (Real.exp (strength / variance * ∑ index, row index ^ 2))) (by fun_prop) 1
-  rw [one_mul, lintegral_const_mul _ (by fun_prop), total,
-    ← ENNReal.ofReal_mul (Real.exp_pos _).le] at markov
-  refine (measure_mono fun row long => ?_).trans markov
-  change 1 ≤ ENNReal.ofReal _ * ENNReal.ofReal _
-  rw [← ENNReal.ofReal_mul (Real.exp_pos _).le, ← Real.exp_add]
-  refine ENNReal.one_le_ofReal.2 (Real.one_le_exp ?_)
-  have := mul_le_mul_of_nonneg_left (Set.mem_ofPred.1 long)
-    (show 0 ≤ strength / variance by positivity)
-  have cancel : strength / variance * (part * Fintype.card channel * variance) =
-      strength * part * Fintype.card channel := by field_simp
-  linarith
 
 /-- A row of a Gaussian table is seldom long. -/
 theorem tableLaw_long_le {variance : NNReal} (variance_pos : 0 < variance) {strength : ℝ}
@@ -167,9 +132,6 @@ theorem exists_channels_smallTable (rows : ℕ) {chance : ENNReal} (chance_pos :
   eventually_atTop.1 ((tendsto_unevenBound rows).eventually_lt_const chance_pos)
 
 /-! The witnesses, for rows of two channels. -/
-
-example := measure_long_le (channel := Fin 2) one_pos (strength := 1 / 4) (by norm_num)
-  (by norm_num) 2
 
 example := tableLaw_long_le (channel := Fin 2) one_pos (strength := 1 / 4) (by norm_num)
   (by norm_num) 2 (0 : Fin 2)
