@@ -10,7 +10,7 @@ use super::{FREQUENCIES, Fourier, ORDER, PLAIN, Start, Weights, file_name, load,
 use crate::Result;
 use crate::data::{self, P, Random, Row};
 use crate::engine::{Engine, State};
-use crate::race_causes::host::{Host, normalized, turned};
+use crate::race_causes::host::{Host, normalized, through_norm, turned};
 use crate::waves;
 use kernite_cuda::Cuda;
 use std::collections::BTreeMap;
@@ -207,8 +207,9 @@ pub fn couplings(directory: &Path, updates: usize, starts: &str, recipe: &str) -
 }
 
 /// The losses: `as-is`; `answer-a`, the class `q = a` out of the softmax wherever it is wrong; `vote-a` and `vote-b`, the
-/// logits less `⟨r_a, r_q⟩` or less `⟨J r_b, r_q⟩`, the vote of one number, taken as a constant.
-const LOSSES: [&str; 4] = ["as-is", "answer-a", "vote-a", "vote-b"];
+/// logits less `⟨r_a, r_q⟩` or less `⟨J r_b, r_q⟩`, the vote of one number, taken as a constant; `cut-a`, `vote-a` whose gradient does not reach the
+/// rows through `⟨r_a, r_q⟩` either: the logits of a network that reads out `J r_b` and the block alone.
+const LOSSES: [&str; 5] = ["as-is", "answer-a", "vote-a", "vote-b", "cut-a"];
 
 /// `⟨r_a, r_q⟩` or `⟨J r_b, r_q⟩` for every pair of numbers.
 fn votes(table: &[f32], width: usize, loss: &str) -> Vec<f32> {
@@ -225,8 +226,8 @@ fn errors(loss: &str, mut logits: Vec<f32>, batch: &[Row], votes: &[f32]) -> Vec
     for (row, &[a, b, label]) in logits.chunks_exact_mut(P).zip(batch) {
         match loss {
             "answer-a" if a != label => row[a as usize] = f32::NEG_INFINITY,
-            "vote-a" | "vote-b" => {
-                let number = if loss == "vote-a" { a } else { b } as usize;
+            "vote-a" | "vote-b" | "cut-a" => {
+                let number = if loss == "vote-b" { b } else { a } as usize;
                 row.iter_mut().zip(&votes[number * P..]).for_each(|(value, vote)| *value -= vote);
             }
             _ => {}
@@ -238,6 +239,29 @@ fn errors(loss: &str, mut logits: Vec<f32>, batch: &[Row], votes: &[f32]) -> Vec
         row[label as usize] -= 1.0 / batch.len() as f32;
     }
     logits
+}
+
+/// What the errors of a batch send to the table through the votes `⟨r_a, r_q⟩` alone.
+fn through_vote(table: &[f32], width: usize, errors: &[f32], batch: &[Row]) -> Vec<f32> {
+    let (rows, scales) = normalized(table, width);
+    let mut by_number = vec![0.0f32; P * P];
+    for (row, &[a, _, _]) in errors.chunks_exact(P).zip(batch) {
+        by_number[a as usize * P..][..P].iter_mut().zip(row).for_each(|(sum, error)| *sum += error);
+    }
+    let mut slopes = vec![0.0f32; P * width];
+    for (place, &error) in by_number.iter().enumerate() {
+        let (a, q) = (place / P, place % P);
+        add_scaled(&mut slopes[a * width..][..width], &rows[q * width..][..width], error);
+        add_scaled(&mut slopes[q * width..][..width], &rows[a * width..][..width], error);
+    }
+    for ((slope, row), &scale) in slopes.chunks_exact_mut(width).zip(rows.chunks_exact(width)).zip(&scales) {
+        through_norm(row, scale, slope);
+    }
+    slopes
+}
+
+fn add_scaled(sum: &mut [f32], row: &[f32], factor: f32) {
+    sum.iter_mut().zip(row).for_each(|(sum, value)| *sum += factor * value);
 }
 
 /// The weights after each of the updates `reads`, trained on the graphics card with one of `LOSSES`.
@@ -257,13 +281,16 @@ fn trained(
     let mut found = Vec::new();
     for (place, batch) in batches.iter().enumerate() {
         engine.forward(batch)?;
-        let votes = if loss.starts_with("vote") {
-            votes(&engine.weights()?[..shape.up(0)], shape.width, loss)
-        } else {
-            Vec::new()
-        };
+        let table = if loss == "answer-a" { Vec::new() } else { engine.weights()?[..shape.up(0)].to_vec() };
+        let votes = votes(&table, shape.width, loss);
         let errors = errors(loss, engine.read_logits(batch.len())?, batch, &votes);
         engine.backward_logits(&errors)?;
+        if loss == "cut-a" {
+            let mut gradient = engine.gradient()?;
+            let through = through_vote(&table, shape.width, &errors, batch);
+            gradient.iter_mut().zip(through).for_each(|(slope, vote)| *slope -= vote);
+            engine.set_gradient(&gradient)?;
+        }
         engine.update(PLAIN)?;
         if reads.contains(&(place + 1)) {
             found.push(engine.weights()?);
@@ -422,6 +449,8 @@ pub fn lost(file: &Path, scores: &Path, formula: &str) -> Result<()> {
                     outcome.strength.iter().zip(&before.strength).map(|(after, before)| after - before).collect();
                 let others = (changes.iter().sum::<f64>() - changes[place]) / (changes.len() - 1) as f64;
                 columns.add(format!("{update} {loss}: change by {kind}"), changes[place] - others);
+                let share = outcome.table[place] - before.table[place];
+                columns.add(format!("{update} {loss}: change of the logarithm of the table share by {kind}"), share);
                 let won = if before.wins[place] > 0.0 { "won" } else { "lost" };
                 columns.add(format!("{update} {loss}: {kind}: wins of those that {won} before"), outcome.wins[place]);
                 continue;
@@ -556,6 +585,26 @@ mod tests {
         for row in even.chunks_exact(P).chain(hidden.chunks_exact(P)) {
             assert!(row.iter().sum::<f32>().abs() < 1e-6);
         }
+    }
+
+    /// What goes to the table through the vote of `a` is the slope of `Σ errors · ⟨r_a, r_q⟩`.
+    #[test]
+    fn the_path_of_the_vote_is_its_difference() {
+        let shape = shape();
+        let table = data::initial(1001, shape.width, 1, shape.hidden)[..shape.up(0)].to_vec();
+        let batch: Vec<Row> = vec![[3, 5, 20], [7, 1, 7], [3, 9, 11]];
+        let errors = Random(3).normals(3 * P, 1.0);
+        let slopes = through_vote(&table, shape.width, &errors, &batch);
+        let way = Random(4).normals(table.len(), 0.1);
+        let value = |step: f32| -> f64 {
+            let moved: Vec<f32> = table.iter().zip(&way).map(|(own, way)| own + step * way).collect();
+            let votes = votes(&moved, shape.width, "vote-a");
+            let row = |(row, cell): (&[f32], &Row)| dot(&wide(row), &wide(&votes[cell[0] as usize * P..][..P]));
+            errors.chunks_exact(P).zip(&batch).map(row).sum()
+        };
+        let seen = (value(1e-2) - value(-1e-2)) / 2e-2;
+        let foretold = dot(&wide(&slopes), &wide(&way));
+        assert!((seen - foretold).abs() < 1e-2 * foretold.abs(), "{seen} {foretold}");
     }
 
     /// The way against the copy lowers it, holds the sizes and leaves the table as it is.

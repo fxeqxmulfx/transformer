@@ -153,6 +153,10 @@ its gradient still reached the rows: where the block copies a wave, the classes 
 32. `cut-a`: `vote-a` with the gradient through `⟨r_a, r_q⟩` cut as well (the block and `J r_b` alone vote). The half difference between the way against the copy and the way towards it falls from 0.44 to below 0.10 (9 networks, 18 waves), and minus the copy correlates below 0.12 with the strengths of 12 networks.
 33. In the runs of `vote-a` that are there already, the logarithm of the wave's share of the table changes by at least +0.15 along the way against the copy and by −0.15 along the way towards it (`F` holds the wave three times, so the table then makes half of the change or more).
 
+Written after 32 and 33 had been read (both hold: −0.013 against the copy, −0.057 towards it, 0.02 ± 0.03 on 12 networks), before this control:
+
+34. Cutting the path must not kill every head start, or 32 says nothing about the copy. The way `size` (longer `û` and `ŵ`, the copy held), which gives +0.32 in the untouched loss, still gives at least +0.15 under `cut-a`.
+
 ## Results
 
 Numbers are means over networks ± the standard error. "Pairs": the chance that a winner scores above a loser at 3000 updates (0.5 by chance). 48 is left out everywhere.
