@@ -53,3 +53,29 @@ before as the instrument.
    units' strength; chance `n/48`, about 15%), and better than the order of `S_k` at epoch 70 itself.
 7. From the first weights alone, `S_k(0)` and the row powers foretell little: at most 35% of the winners at 300
    (chance 15%), since by epoch 45 the noise of the batches has moved each weight by more than its first size.
+
+## After the first reading (seeds 1001–1015 for the pull, 120 seeds for the sizes), before the closed run
+
+Prediction 5 failed, and usefully so: along `∇S_k` the training loss pulls with 0.02 to 0.1 of `|∇S_k|²`, not
+with `q ≈ 0.8`. The clock's pull is met by the path past the block (`⟨r_a, r_a⟩ = 128` answers `a`, so every wave
+of the rows is a cost) and by the block's norm. What is left has a threshold: at epoch 100 it is negative for
+drives below 0.03 and positive above. So (1)–(3) lack a cost per unit of `S`:
+
+    S_k' = β(t) q_k |∇S_k|² − Λ(t) S_k,    |∇S_k|² = m(P_k) + κ S_k^{5/3}.                             (4)
+
+The closed run (`equations run`) puts this back in the network's own variables. It moves the weights of a
+checkpoint by the clock's pull alone, `Σ_k q_k ∇S_k`, and keeps the budget of the rows. It takes from seeds
+1001–1050 only means over networks and frequencies, functions of time: the mean pull `q`, the share of it that
+survives in `f` (`χ`, foretold by Gaussian sums as `2 E f''(h)`), the inverse root of AdamW by layer, the size of
+the raw rows and the share of their constant. How the pull is shared among the frequencies is not measured but
+computed from the run's own drives by the softmax, `q_k ∝ 1 − ⟨cos kγ⟩`. Nothing is tuned to the outcome.
+
+8. From epoch 70 of seeds 1051 and up: median rank correlation with the real drives at 300 at least 0.75 and
+   at least 60% of the winners (chance about 15%); from epoch 100, 0.85 and 75%.
+9. The median over the networks of the summed drive of the run is within a factor 1.5 of the real one at 150
+   and at 300.
+10. The run beats the order at its start (drives of epoch 70, of 100) by at least 0.02 in rank correlation. This is
+   the one that I doubt.
+11. With the budget of the rows alone switched off (every row free to grow) the losers no longer shrink.
+12. Of the clock's exponents: over the frequencies with `S_k > 0.1` at epoch 100, `ln|∇S_k|²` has a slope of
+   1.4 to 1.7 on `ln S_k`.

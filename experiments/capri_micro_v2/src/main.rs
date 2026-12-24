@@ -17,6 +17,7 @@ mod lazy;
 mod model;
 mod neurons;
 mod probe;
+mod race_equations;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -970,6 +971,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "equations") {
+        return race_equations::command(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
