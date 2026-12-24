@@ -8,11 +8,13 @@ With the 48 row powers made equal, what the start decides can be read far better
 
 - **How much is decided.** On the whole table two networks from one even start end with wave sizes that correlate at 0.977: the start is nearly everything. With two different halves they agree at 0.670.
 - **How much is read.** A linear sum of 206 quantities of low order, fitted to 200 starts and frozen, foretells the sizes on 100 new starts with 0.62 on halves and 0.66 on the whole table, and puts the six largest above the others in 82 to 85% of
-  the pairs. That is 57% of what the start decides whatever the half, and 44% on the whole table. The best score known had 66% of the pairs at epoch 300; there this one has 76%.
+  the pairs. That is 57% of what the start decides whatever the half, and 44% on the whole table. The best score known had 66% of the pairs at epoch 300; there this one has 76%. With natural powers 74% of what the start decides about the
+  sizes is read at epoch 100 and 65% at 300, where the row power alone reads 48% and 41%.
 - **What it is.** First the *self copy* `C_k = Re Σ_i u_i w̄_i`, how much of the wave `Up` and `Down` together hand through (−0.40). At the first weights every cell answers `a`; the odd half of the activation adds `(g/4s) C_k` to that wrong answer, and the
   loss pushes the wave down in proportion. It is a cause: shuffle the copies and the winners go with them. After it, each worth 0.1 to 0.2: the pace `Σ (|uv|² + |uw|² + |vw|²)`, more cosine than sine, the overlaps with the other waves.
 - **Where the rest sits.** In phases, and not in one wave at a time. Turn 23 waves and the 24 *left alone*, with every quantity of their own unchanged, keep only 0.62 of the variance of their order (whole table; of 0.98). So no score that looks at each wave
-  by itself can pass 0.79 there, however clever. At least 0.36 of the variance belongs to how the phases of the waves sit together.
+  by itself can pass 0.79 there, however clever. Of the 0.98, 0.43 is read, at most 0.19 is a wave's own and unread, and at least 0.36 belongs to how the phases
+  of the waves sit together.
 - **Since when.** There is no moment. The copy writes itself into the rows within ten updates, the rows make the pace, and the drives come last. Relations between waves do their part in the first 100 updates, the origin of the logarithm after them, through the drives.
 
 ## Question
@@ -174,7 +176,7 @@ All numbers are means over networks with standard errors. "Test": the regression
 | the same even start, another half, another order | 100 (test) | 0.670 ± 0.010 | 0.03 |
 | the same even start, half against whole table | 100 (test) | 0.771, 0.767 ± 0.007 | 0.02 |
 | the same even start, whole table, another order | 60 | 0.977 ± 0.001 | |
-| the same start with natural powers, another half, at epoch 300 (runs of the track `prediction`) | 22 | 0.66 ± 0.02 | |
+| the same start with natural powers, another half, another order | 30 (test) | 0.836 ± 0.009; at epoch 300 0.723 ± 0.015 | 0.00 |
 
 **What the first weights foretell, equal powers.** Ridge regressions fitted to 3001 to 3200:
 
@@ -205,7 +207,8 @@ the planes of `2k` and `48 − k`, the copies `u v̄` and `v w̄`, the doublings
 | the 98 listed | 0.779 ± 0.006 | 0.899 | 0.659 ± 0.009 | 0.882 |
 | and the 108 sums | 0.789 ± 0.006 | 0.902 | 0.679 ± 0.010 | 0.879 |
 
-At epoch 300 that is `0.679² / 0.66` = 0.7 of what the start decides about the *sizes*. In naming the winners it is no better than the frozen score of `prediction` (AUC 0.890 without 48, another definition of winning).
+The same scores read the twins, which share the start alone, as well: 0.787 ± 0.012 at 100 and 0.686 ± 0.014 at 300 (30 starts; row power alone 0.631 and 0.546). So of what the start decides about the *sizes* the row power reads `0.631² / 0.836` = 48% at epoch 100
+and `0.546² / 0.723` = 41% at 300, all quantities together 74% and 65%. In naming the winners it is no better than the frozen score of `prediction` (AUC 0.890 without 48, another definition of winning).
 
 ### What the interventions say
 
@@ -307,7 +310,7 @@ So the phases act twice. *First, in some 100 updates, through the relations betw
 | 30 | own score 0.55 to 0.60, old 0.35 to 0.50, change 0.55 for copies, 0.25 for the others | 0.59, 0.33 to 0.50, 0.905, 0.32 to 0.35 | yes, the change more |
 | 32 | at 300: 0.52, AUC 0.80 (0.76 to 0.84) | 0.460 ± 0.023, 0.763 ± 0.019 | at the lower edge |
 | 31 | whole table: left alone 0.62, turned 0.42, shifted 0.58 | 0.616 ± 0.025, 0.473 ± 0.035 (40), 0.598 ± 0.023 (30) | yes |
-| 26 | natural twins | not trained: the card was taken for forty minutes | untested; at 300 the 22 twins of the track `prediction` have 0.66 |
+| 26 | natural twins 0.75 at 100, 0.65 at 300; the score on them 0.76, 0.8 of what the start decides read | 0.836, 0.723; 0.787; 74% | the twins agree more, the score as foretold |
 
 **On the whole table** the same two interventions (compared with `whole`, same batches, ceiling 0.977 for another order): waves left alone 0.616 ± 0.025, turned waves 0.473 ± 0.035 (40 starts), logarithm shifted 0.598 ± 0.023 (30).
 The frozen score has `0.657² = 0.43`, that is 70% of what any function of a wave's own quantities could have (0.616), and nothing of the 0.36 that is left.
