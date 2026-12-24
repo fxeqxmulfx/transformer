@@ -36,3 +36,47 @@ twice, as many as there are winners, and is their correlation with the winners.
 
 If 1 holds and 2's first branch too, both tracks are right: the strengths matter most of all that can be named, and most of the choice
 still lies in how the table and the matrices fit together.
+
+## Results
+
+All 96 networks answer the trained cells (4656 of 4656, or one cell short in the mean of the mixed ones). On the half 4257 of 4656 held-out cells are right in the plain
+networks and 4103 in the mixed. The 8 plain runs on the half that repeat `causes` have the same winners. Means over the 24 starts, with the
+standard error; *other starts* is the same number for runs that share no start; chance by 10,000 permutations.
+
+| cells | compared | value | least and most | other starts | chance |
+|---|---|---|---|---|---|
+| half | overlap, the table alone shared | 0.240 ± 0.051 | -0.16 to 0.83 | 0.049 | 0.0001 |
+| half | overlap, the matrices alone shared | 0.053 ± 0.030 | -0.17 to 0.43 | 0.057 | 0.53 |
+| half | foretold by the lengths, plain | 0.368 ± 0.036, squared 0.136 | 0.00 to 0.62 | | |
+| half | foretold, mixed, by the table that is in it | 0.375 ± 0.040, squared 0.141 | -0.09 to 0.67 | | |
+| half | foretold, mixed, by the matrices' start's table | -0.006 ± 0.028 | -0.20 to 0.43 | | |
+| whole table | overlap, the table alone shared | 0.246 ± 0.041 | -0.12 to 0.81 | 0.024 | 0.0001 |
+| whole table | overlap, the matrices alone shared | -0.004 ± 0.031 | -0.19 to 0.38 | 0.035 | 0.90 |
+| whole table | foretold by the lengths, plain | 0.455 ± 0.034, squared 0.207 | 0.16 to 0.81 | | |
+| whole table | foretold, mixed, by the table that is in it | 0.364 ± 0.037, squared 0.132 | 0.05 to 0.81 | | |
+| whole table | foretold, mixed, by the matrices' start's table | -0.033 ± 0.029 | -0.17 to 0.24 | | |
+
+| prediction | held |
+|---|---|
+| 1, half: foretold 0.35 to 0.45, overlap 0.10 to 0.25, not below the square | yes: 0.37, 0.24 against 0.14 |
+| 2, whole table: overlap 0.15 to 0.35 and foretold 0.40 to 0.55, not 0.6 or more | yes: 0.25 and 0.46. But the reason given, that the table's part grows with the start's, is not seen: 0.24 and 0.25 |
+| 3, the matrices alone -0.05 to 0.08 | yes: 0.05 and 0.00 |
+| 4, foretold in mixed networks as in plain ones, within 0.07; not by the other start | on the half yes; on the whole table 0.36 against 0.46, no; the second part yes |
+
+So the tracks do not contradict each other. A number table carries about a quarter of the choice into another network, and the strengths of its
+waves are at least half of that quarter. Naming 43% of the winners and handing on a seventh of the choice are the same fact. The conclusion of `causes`, that
+the choice is not in a wave that the table holds larger, is too strong: that is the one cause that can be named, and planting shows that it
+acts. Its other half stands: on the whole table the start decides 0.84 (`causes`), the table alone 0.25 and the matrices alone 0. About 0.6 is
+in how the table and the matrices fit together, and no track names what it is there.
+
+## Limits
+
+One half, one batch order, 300 epochs, one shape. Neighbours in the ring share a start, so the 24 pairs are not fully independent. The 0.84 comes from 8
+starts and two batch orders, the 0.25 from one batch order. The square is a lower bound for the one score that was tried; that 0.24 lies above
+0.14 is two standard errors. Overlaps contain the taste of all networks for 48, 0.02 to 0.06.
+
+## Commands
+
+    B causes train swap runs/race/swap/runs          # 96 networks, 11 minutes beside other work
+    B causes read runs/race/swap/all.csv runs/race/swap/runs
+    B causes swap runs/race/swap/all.csv
