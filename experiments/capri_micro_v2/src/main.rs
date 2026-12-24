@@ -26,6 +26,7 @@ mod race_prediction;
 mod race_planting;
 mod race_groups;
 mod race_ideal;
+mod race_memory;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -827,6 +828,127 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `memory` (`waves/memory.md`, `race_memory.rs`). NAME is a table: `division` (`a / b`), `shuffled`, `latin` (a random
+/// Latin square), `mixed-K` or `mixture-K` (the first K trained cells keep `a / b` or the Latin square, the answers of
+/// the others are shuffled).
+/// - `table NAME SEED OUT [--cells COUNT]` writes the table for `train --table`;
+/// - `prices OUT.csv STARTS SEED,... CELLS,... NAME...` what a unit pays on the trained cells of each table;
+/// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... NAME [--every N] [--temperature T --after UPDATE]`
+///   trains on the CPU, three runs at a time, scores after every N updates (25) and saves the states at the updates
+///   KEPT; after UPDATE the loss is that of the logits over T;
+/// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
+///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
+///   and `--table SEED` takes the answers of `table shuffled SEED`.
+/// - `push WIDTH 1 HIDDEN FILE.bin... --cells COUNT [--temperature T]` how much the trained cells still push a state;
+/// - `race CURVES.csv READINGS.csv...` the waves of each run of `train` when 99% of its trained cells are right.
+fn memory(args: &[String], variant: Variant) -> Result<()> {
+    let mut args = args.to_vec();
+    let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
+    let table = take_count(&mut args, "--table")?.map(|seed| race_memory::shuffled(seed as u32));
+    let between = take_count(&mut args, "--every")?.unwrap_or(25);
+    let temperature = take_text(&mut args, "--temperature")?.map_or(Ok(1.0), |text| text.parse())?;
+    let heat = (temperature, take_count(&mut args, "--after")?.unwrap_or(0));
+    let split_of = |seed: u32, cells: usize, table: Option<&Vec<u32>>| {
+        let mut split = Split::new(seed);
+        split.train.truncate(cells);
+        if let Some(table) = table {
+            let relabel = |row: &mut data::Row| row[2] = table[row[0] as usize * (data::P - 1) + row[1] as usize - 1];
+            split.train.iter_mut().chain(&mut split.heldout).for_each(relabel);
+        }
+        split
+    };
+    let list = |text: &str| text.split(',').map(str::parse::<usize>).collect::<std::result::Result<Vec<_>, _>>();
+    match &args[..] {
+        [command, name, seed, out] if command == "table" => {
+            let answers = race_memory::table(name, seed.parse()?, cells)?.ok_or("a / b needs no file")?;
+            let rows = answers.chunks(data::P - 1);
+            let lines = rows.map(|row| row.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+            std::fs::write(out, lines.collect::<Vec<_>>().join("\n") + "\n")?;
+        }
+        [command, out, starts, seeds, counts, names @ ..] if command == "prices" => {
+            let mut out = std::fs::File::create(out)?;
+            writeln!(out, "{}", race_memory::PRICE_HEADER)?;
+            for seed in list(seeds)? {
+                let tables: Vec<_> =
+                    names.iter().map(|name| race_memory::table(name, seed as u32, HALF)).collect::<Result<_>>()?;
+                for cells in list(counts)? {
+                    for (name, table) in names.iter().zip(&tables) {
+                        let mut split = split_of(seed as u32, HALF, table.as_ref());
+                        // Past the half, the first held-out cells too.
+                        split.train.append(&mut split.heldout);
+                        split.train.truncate(cells);
+                        writeln!(out, "{}", race_memory::price_row(name, seed as u32, &split.train, starts.parse()?))?;
+                    }
+                }
+            }
+        }
+        [command, width, depth, hidden, out, files @ ..] if command == "follow" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let mut out = std::fs::File::create(out)?;
+            writeln!(out, "{}", race_memory::HEADER)?;
+            for file in files {
+                let path = Path::new(file);
+                let name = |path: &Path| path.file_stem().and_then(|name| name.to_str()).unwrap_or("").to_string();
+                let epoch: usize = name(path).strip_prefix('e').ok_or("e*.bin")?.parse()?;
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("*-sSEED-*")?;
+                let split = split_of(seed.parse()?, cells, table.as_ref());
+                let reading = race_memory::follow(&State::load(path)?.params, shape, &split.train, &split.heldout);
+                writeln!(out, "{}", reading.row(run, epoch, cells))?;
+            }
+        }
+        [command, width, depth, hidden, out, updates, kept, seeds, counts, name] if command == "train" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let (out, kept, updates) = (Path::new(out), list(kept)?, updates.parse()?);
+            std::fs::create_dir_all(out)?;
+            let mut jobs = Vec::new();
+            for seed in list(seeds)? {
+                list(counts)?.into_iter().for_each(|cells| jobs.push((seed as u32, cells)));
+            }
+            let queue = std::sync::Mutex::new(jobs.into_iter());
+            let file = std::sync::Mutex::new(std::fs::File::create(out.join("curves.csv"))?);
+            writeln!(file.lock().expect("the file"), "{}", race_memory::CURVE_HEADER)?;
+            let work = || -> Result<()> {
+                while let Some((seed, cells)) = { queue.lock().expect("the queue").next() } {
+                    let table = race_memory::table(name, seed, cells)?;
+                    let split = split_of(seed, cells, table.as_ref());
+                    let folder = out.join(format!("{name}-{cells}-s{seed}-"));
+                    let adamw = adamw("0.001:0.01:1e-8")?;
+                    let job = (&split, race_memory::Course { adamw, updates, between, heat });
+                    let lines = race_memory::train((name, seed, shape), job, (&folder, &kept))?;
+                    writeln!(file.lock().expect("the file"), "{}", lines.join("\n"))?;
+                }
+                Ok(())
+            };
+            std::thread::scope(|scope| -> Result<()> {
+                let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+                workers.into_iter().try_for_each(|worker| worker.join().expect("a worker ends"))
+            })?;
+        }
+        [command, width, depth, hidden, files @ ..] if command == "push" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            println!("{}", race_memory::PUSH_HEADER);
+            for file in files {
+                let path = Path::new(file);
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("*-sSEED-*")?;
+                let split = split_of(seed.parse()?, cells, None);
+                let state = State::load(path)?;
+                let updates = state.step;
+                let line = race_memory::push_left(state, shape, (&split.train, heat.0));
+                println!("{run},{updates},{cells},{line}");
+            }
+        }
+        [command, curves, readings @ ..] if command == "race" => {
+            let readings = readings.iter().map(std::fs::read_to_string).collect::<std::io::Result<Vec<_>>>()?;
+            println!("{}", race_memory::RACE_HEADER);
+            race_memory::race(&std::fs::read_to_string(curves)?, &readings).iter().for_each(|line| println!("{line}"));
+        }
+        _ => return Err("usage: memory table | prices | train | follow | push | race, see main.rs".into()),
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -1006,6 +1128,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "groups") {
         return race_groups::command(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "memory") {
+        return memory(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
