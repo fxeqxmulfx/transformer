@@ -107,3 +107,8 @@ Written after the way of real networks was read (0.27 in `Up`, 0.32 in `Down`, 0
 
 21. The end of the push follows from the start: the loss over the whole table falls along the push and is least at a length of 0.3 to 0.4 (`valley`).
 22. The formulas read at the pushed start (`forms ... 0.25`) catch more of the square of the slopes after 450 updates than at the start: 0.45 against 0.34, and few of them are needed (three give 0.40).
+
+Written after the pushed formulas had been fitted to the slopes of equal starts (0.35 caught, no more than before: 22 failed), before any judging on more than the first 7 networks:
+
+23. Weights fitted to slopes at the pushed start (`self-copy=-0.1586,power=1.5901,drive=0.0392`, three terms) order as well as the twelve terms at the raw start: 0.62 at 450 updates on the 40 new networks.
+24. Plain starts: weights fitted to the slopes of 1001 to 1003 at 450 updates and tested on 1101 to 1200: correlation 0.78 with the strengths after 450 updates (power alone 0.54), 0.70 after 1000, and 0.89 of the pairs winner above loser at 3000.
