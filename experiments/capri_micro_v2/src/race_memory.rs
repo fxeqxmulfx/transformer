@@ -683,7 +683,7 @@ impl Trainer {
         self.prepare();
     }
 
-    /// How many of `rows` are answered, and their mean cross-entropy.
+    /// How many of `rows` are answered, and their mean cross-entropy at the temperature of the trainer.
     pub fn score(&self, rows: &[Row]) -> (usize, f64) {
         let (mut right, mut loss) = (0, 0.0);
         for row in rows {
@@ -691,8 +691,10 @@ impl Trainer {
             let answer = logits[row[2] as usize];
             let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             right += usize::from(answer == top);
-            let sum: f64 = logits.iter().map(|value| f64::from((value - top).exp())).sum();
-            loss += f64::from(top - answer) + sum.ln();
+            let over = |value: f32| f64::from(value - top) / f64::from(self.temperature);
+            // `ln_1p` keeps the digits of a loss under the rounding of 1.
+            let others = logits.iter().map(|&value| over(value).exp()).sum::<f64>() - 1.0;
+            loss += others.ln_1p() - over(answer);
         }
         (right, loss / rows.len() as f64)
     }
@@ -729,6 +731,7 @@ pub fn train(
             trainer.state().save(&folder.join(format!("e{update:05}.bin")))?;
         }
         if update % course.between == 0 {
+            trainer.temperature = 1.0;
             let ((train, train_loss), (heldout, heldout_loss)) =
                 (trainer.score(&split.train), trainer.score(&split.heldout));
             let cells = split.train.len();
@@ -739,6 +742,25 @@ pub fn train(
         }
     }
     Ok(lines)
+}
+
+pub const PUSH_HEADER: &str = "run,updates,cells,temperature,loss,gradient,moment,step";
+
+/// Whether the trained cells still push the network of a saved state (`PUSH_HEADER`): their loss at `temperature`, the
+/// length of its gradient, the length of Adam's mean gradient and the mean size of Adam's step over the rate.
+pub fn push_left(state: State, shape: Shape, (rows, temperature): (&[Row], f32)) -> String {
+    let count = state.params.len() as f64;
+    let (first, second) = (1.0 - 0.9f64.powi(state.step as i32), 1.0 - 0.98f64.powi(state.step as i32));
+    let length = |values: &[f32]| values.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>().sqrt();
+    let step = |(moment, variance): (&f32, &f32)| {
+        (f64::from(*moment) / first).abs() / ((f64::from(*variance) / second).sqrt() + 1e-8)
+    };
+    let steps = state.moments.iter().zip(&state.variances).map(step).sum::<f64>() / count;
+    let moment = length(&state.moments) / first;
+    let mut trainer = Trainer::new(shape, state.params);
+    trainer.temperature = temperature;
+    let loss = trainer.score(rows).1;
+    format!("{temperature},{loss:.4e},{:.4e},{moment:.4e},{steps:.4e}", length(&trainer.gradient(rows)))
 }
 
 /// The lift that waves give the answer, of a row of `HEADER`: a list that lifts only the trained cells, a share
@@ -909,6 +931,8 @@ mod tests {
         network.through_rows(&mut expected);
         let mut trainer = Trainer::new(shape, params);
         trainer.temperature = 4.0;
+        let loss = trainer.score(&[[92, 1, 50]]).1;
+        assert!((loss - residual(&cooled, 50).0).abs() < 1e-3 * loss, "{loss}");
         let largest = expected.iter().fold(0.0, |top: f64, value| top.max(value.abs()));
         for (value, expected) in trainer.gradient(&[[92, 1, 50]]).iter().zip(&expected) {
             assert!((f64::from(*value) - expected).abs() < 1e-4 * largest, "{value} {expected}");

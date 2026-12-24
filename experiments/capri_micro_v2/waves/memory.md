@@ -284,3 +284,12 @@ waves sooner although they keep the list busy: none of 16 networks. So "price" w
 21. *Where waves do come.* The same temperature after update 500 at `N = 2794` and 3259, seeds 11, 17, 23 (without it: 11,500, 7,650, 9,500 and 3,525, 3,625, 3,400
     updates to half of the held-out cells). If the end of the push is the brake, all three at 2794 are there within 5,000. After seed 11 above I expect no gain: no
     run in less than two thirds of its time without the temperature.
+
+## Prediction 22 (written when the prices of the Latin squares were read, before any state below `N = 2328` was read by frequency)
+
+Against the best list unit of a random Latin square an ordinary wave is paid more from 2,004 to 2,026 cells on (5 splits), and frequency 48, paid `√2` more, from
+1,312 to 1,358 on. So at `N = 1862` only frequency 48 is worth learning.
+
+22. In the networks trained at `N = 1862` (three of 60,000 updates, three of 12,000 with the temperature) frequency 48 has the largest drive of all 48 frequencies in at
+    least 5 of 6, and the median of the other frequencies is under a fifth of it. By chance one frequency named beforehand comes first in 1 network of 48. At
+    `N = 931` (the temperature, three networks) it comes first in none.

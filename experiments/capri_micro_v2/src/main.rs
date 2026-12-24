@@ -829,6 +829,7 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
 ///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
 ///   and `--table SEED` takes the answers of `table shuffled SEED`.
+/// - `push WIDTH 1 HIDDEN FILE.bin... --cells COUNT [--temperature T]` how much the trained cells still push a state;
 /// - `race CURVES.csv READINGS.csv...` the waves of each run of `train` when 99% of its trained cells are right.
 fn memory(args: &[String], variant: Variant) -> Result<()> {
     let mut args = args.to_vec();
@@ -914,12 +915,26 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
                 workers.into_iter().try_for_each(|worker| worker.join().expect("a worker ends"))
             })?;
         }
+        [command, width, depth, hidden, files @ ..] if command == "push" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            println!("{}", race_memory::PUSH_HEADER);
+            for file in files {
+                let path = Path::new(file);
+                let run = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or("");
+                let seed = run.split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("*-sSEED-*")?;
+                let split = split_of(seed.parse()?, cells, None);
+                let state = State::load(path)?;
+                let updates = state.step;
+                let line = race_memory::push_left(state, shape, (&split.train, heat.0));
+                println!("{run},{updates},{cells},{line}");
+            }
+        }
         [command, curves, readings @ ..] if command == "race" => {
             let readings = readings.iter().map(std::fs::read_to_string).collect::<std::io::Result<Vec<_>>>()?;
             println!("{}", race_memory::RACE_HEADER);
             race_memory::race(&std::fs::read_to_string(curves)?, &readings).iter().for_each(|line| println!("{line}"));
         }
-        _ => return Err("usage: memory table | prices | train | follow | race, see main.rs".into()),
+        _ => return Err("usage: memory table | prices | train | follow | push | race, see main.rs".into()),
     }
     Ok(())
 }
