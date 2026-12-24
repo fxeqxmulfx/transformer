@@ -28,7 +28,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 39] = [
+const ARMS: [&str; 40] = [
     "whole",
     "order",
     "half",
@@ -68,6 +68,7 @@ const ARMS: [&str; 39] = [
     "other-zero",
     "random-others",
     "each-signs",
+    "other-wave",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -423,6 +424,13 @@ fn exchange(waves: &Waves, pairs: &[(usize, usize)]) -> impl Fn(&Vectors) -> Vec
     }
 }
 
+/// A random place below `count`.
+fn place_of(random: &mut Random, count: usize) -> usize {
+    let mut places: Vec<usize> = (0..count).collect();
+    random.shuffle(&mut places);
+    places[0]
+}
+
 /// What a network is trained on and how its frequencies are named.
 struct Built {
     start: Start,
@@ -524,6 +532,17 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             start.rows = with_powers(&moved.rows(&start.rows), &powers);
         }
         "other-zero" => start.rows[0] = fresh.rows[0].clone(),
+        "other-wave" => {
+            // The control of `other-mean`: the plane of one wave drawn anew, twice the power of the constant.
+            let frequency = 1 + place_of(&mut random, FREQUENCIES - 1);
+            let mut moved = waves.clone();
+            (moved.cosine[frequency], moved.sine[frequency]) = (gaussian(&mut random, WIDTH), gaussian(&mut random, WIDTH));
+            for wave in [&mut moved.cosine[frequency], &mut moved.sine[frequency]] {
+                *wave = scaled(wave, (powers[frequency] / WIDTH as f64).sqrt());
+            }
+            marks[frequency] = 2;
+            start.rows = with_powers(&moved.rows(&start.rows), &powers);
+        }
         "powers" => {
             start = fresh;
             start.rows = with_powers(&start.rows, &powers);

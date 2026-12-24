@@ -163,3 +163,7 @@ Whether the score is a sum can be tested by signs. A sum over the units of produ
 (even, odd), `down-signs` (even, even) and (odd, even), and a new arm `each-signs`, the signs of `Up_i` and of `Down_i` drawn apart, (even, even) alone. For a sum
 `ρ(both) + ρ(up) + ρ(down) − 2 ρ(each) = ρ(order) = 0.98`. If the classes act only together it is well below. Expected: overlap `up-signs` 0.28, `down-signs` 0.22, `each-signs` 0.16, so ρ 0.62 + 0.52 + 0.43 − 2 · 0.34 = 0.9.
 `other-mean` and `together-and-mean` are expected in `equal-all` as in `equal`: 0.45, and 0.10 above `mixed-together`.
+
+Written after three networks of `other-mean` in `equal-all` had been seen (the logarithms of the final strengths of the 47 waves correlate with those of the whole start by 0.67, `order` 0.94): its two controls.
+`other-wave` draws the plane of one wave of the 47 anew, which is twice the power of the constant, and `other-zero` the row of 0. If the constant is special, both stay near `order`: expected 0.85 each. If any
+small change of the table does as much, they are at 0.67 too.
