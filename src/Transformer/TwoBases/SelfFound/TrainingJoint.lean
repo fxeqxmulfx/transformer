@@ -16,13 +16,15 @@ character, wave or power is given.
   from every start to a critical point, and from almost every start to one that is not a strict
   saddle. The widths are free.
 
-**What is open.** Whether the critical points that are not strict saddles have a single character
-in every unit is not proved here or, as far as this repository goes, anywhere. Two facts come near
-it. With the least widths, labels reproduced exactly force the characters (`two_bases_forced` in
-`ForcedBases`). With small weight decay every global minimum is close to a network with the two
-bases (`two_bases_of_small_decay` in `SizeSmallNetwork`). But nothing rules out that a run ends in
-another local minimum. So the run is known to converge, and it is not known whether almost every
-start finds the two bases when all units are trained at once.
+**What is false.** With weight decay not almost every start finds the two bases: a ball of starts
+around `0` ends in the network without weights (`joint_descent_empties` in `TrainingJointEmpty`).
+
+**What is open.** Whether every other limit that is not a strict saddle has a single character in
+each unit, and from which starts a run finds the two bases. Two facts come near it. With the least
+widths, labels reproduced exactly force the characters (`two_bases_forced` in `ForcedBases`). With
+small weight decay every global minimum is close to a network with the two bases
+(`two_bases_of_small_decay` in `SizeSmallNetwork`). But a run may end in a local minimum that is not
+a global one, and nothing is proved here about which of them it reaches.
 -/
 
 @[expose] public section
@@ -142,8 +144,8 @@ lemma analyticOnNhd_jointError :
       square ((score question candidate).sub analyticOnNhd_const))
 
 /-- **All units at once, with weight decay: the run converges to a critical point**, from almost
-every start to one that is not a strict saddle. Whether such a point has a single character in
-every unit is open. -/
+every start to one that is not a strict saddle. The network without weights is such a point
+(`joint_descent_empties`). Whether the others have a single character in every unit is open. -/
 theorem joint_descent_converges {decay : ℝ} (decay_pos : 0 < decay) (level : ℝ) :
     ∃ largest > 0, ∀ rate, 0 < rate → rate < largest →
       (∀ start : AllWeights k l, jointLoss decay start ≤ level →

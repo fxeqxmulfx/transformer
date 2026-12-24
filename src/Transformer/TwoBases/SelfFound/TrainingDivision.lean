@@ -17,7 +17,7 @@ character is `0` there, and the indicator of `a = 0` goes with the trivial chara
 (`trace_quotientPart`), the constants on `a ≠ 0` and the indicator of `a = 0`, and two units share
 it; every other character belongs to one unit. In each case the function of the denominator is one
 character, and off `a = 0` the function of the numerator is a multiple of the same character
-(`SingleWave.quotient`).
+(`SingleWave.quotient` in `TrainingStages`).
 -/
 
 @[expose] public section

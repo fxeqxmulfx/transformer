@@ -121,4 +121,17 @@ lemma SingleWave.sum {B : Type*} {wave : AddChar G ℂ → B → ℂ} {character
       fun x => ?_⟩⟩
   rw [out, Pi.smul_apply, Pi.star_apply, left, RCLike.star_def, map_mul, smul_eq_mul, mul_assoc]
 
+/-- The unit whose three functions are one character of the group. -/
+example (character : AddChar G ℂ) := SingleWave.sum
+  (wave := fun (character : AddChar G ℂ) (x : G) => character x) (character := character)
+  (unit := (fun x => character x, fun x => character x, star fun x => character x))
+  ⟨by
+    funext x
+    have total := sum_conj_mul_character character character
+    rw [ite_eq_left rfl] at total
+    simp only [sumPart, mulVec, dotProduct, of_apply, mul_assoc, ← mul_sum, total]
+    field_simp [card_ne_zero_complex (G := G)],
+    fun zero => one_ne_zero (character.map_zero_eq_one.symm.trans (congrFun zero 0)),
+    ⟨1, one_ne_zero, (one_smul _ _).symm⟩, ⟨1, one_ne_zero, (one_smul _ _).symm⟩⟩
+
 end Transformer.TwoBases.SelfFound

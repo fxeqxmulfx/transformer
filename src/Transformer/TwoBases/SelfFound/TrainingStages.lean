@@ -12,6 +12,7 @@ itself, for the two trainings of `TrainingNetwork` with the rule `alternation` o
   ends with one Dirichlet character in the denominator of every unit. Every character is found: the
   trivial one twice, for the numerator `0` stands apart, and every other one once. The frozen
   outputs are exactly `1` in the channel of `a / b` and `0` elsewhere.
+  `SingleWave.quotient` reads the three functions of such a unit.
 * `ae_second_finds_waves`: stage two, from almost every choice of the starts of its `97` units,
   ends with one additive wave in every unit, each wave once, and reproduces the labels of all
   questions.

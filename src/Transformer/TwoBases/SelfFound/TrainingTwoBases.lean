@@ -49,7 +49,9 @@ rules of `TrainingDescent`). That is not proved here, not even for the first uni
 
 **All units at once.** Then gradient descent with weight decay converges to a critical point, from
 almost every start to one that is not a strict saddle (`joint_descent_converges` in
-`TrainingJoint`). Whether such a point has a single character in every unit is open.
+`TrainingJoint`). One such point is the network without weights, and a whole ball of starts ends in
+it (`joint_descent_empties` in `TrainingJointEmpty`), so there not almost every start finds the two
+bases. Whether the other limits have a single character in every unit is open.
 -/
 
 @[expose] public section
