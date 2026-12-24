@@ -5,7 +5,7 @@ public import Transformer.TwoBases.SelfFound.TrainingBest
 public import Transformer.TwoBases.SelfFound.TrainingDescent
 
 /-!
-# The rule `descend` is a step of gradient descent
+# The rule `descend` is a step of gradient descent against a table
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
 rule `descend` of `TrainingDescent`. Here the table is any table of numbers. It may lack characters
@@ -119,7 +119,7 @@ private lemma re_pairing_smul (time : ℝ) (change function : A → ℂ) :
   simp only [Pi.smul_apply, Complex.real_smul, map_mul, Complex.conj_ofReal]
   ring
 
-private lemma size_sq_time_smul (time : ℝ) (change : A → ℂ) :
+lemma size_sq_time_smul (time : ℝ) (change : A → ℂ) :
     size (time • change) ^ 2 = time ^ 2 * size change ^ 2 := by
   have h : time • change = (time : ℂ) • change := by
     funext a

@@ -19,8 +19,9 @@ theorem) is read off the ends of the runs, and there the proof asks whether a ru
 wave (`leastFrom`). So the threshold is a function that the training does not know. The choice
 of the numbers need not know it either: every measurable choice above the threshold will do.
 
-**The hypothesis on one unit** is proved for gradient descent in `one_unit_of_descent` of
-`DescentUnit`, and `ae_layer_of_descent` of `DescentLayer` is the theorem without it.
+**The hypothesis on one unit** is proved for gradient descent on the data in `one_unit_of_descent`
+of `DescentOne`. `ae_layer_by_descent` of `DescentFinite` is the theorem on a layer that follows,
+with one constant rate for each unit.
 `almost_every_start_finds_character` of `DynamicsAlmostEvery` would not be enough: it is for the
 labels of `first + turn second` in a finite commutative group, where `turn` is a symmetry of the
 group, and no unit of the two layers for `a / b + c` meets exactly this table. The first unit of the

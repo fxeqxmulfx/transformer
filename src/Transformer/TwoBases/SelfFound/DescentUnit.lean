@@ -4,23 +4,22 @@ public import Transformer.TwoBases.SelfFound.DescentSpread
 public import Transformer.TwoBases.SelfFound.DescentTable
 
 /-!
-# Gradient descent on one unit finds one character, on every table that a unit meets
+# Gradient descent on one unit keeps its three functions, for almost every start
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
 rule `descend` of `TrainingDescent`.
 
-* `ae_descent_keeps_functions`: on any table that is not zero, for almost every start and every rate
-  `1 / (count + 1)` with a large `count`, the run of `descend` converges to a critical point that is
-  no strict saddle and keeps its three functions.
-* `one_unit_of_descent`: so on every table of the form that the residual of a layer has, almost
-  every start ends with a single character. This is the hypothesis `oneUnit` of
-  `ae_layer_of_small_rates` in `TrainingRates`.
+`ae_descent_keeps_functions`: on any table that is not zero, for almost every start and every late
+enough rate of a sequence that goes to `0`, the run of `descend` converges to a critical point that
+is no strict saddle and keeps its three functions. On a table of characters such a point has a
+single character (`singleWave_of_critical`). `one_unit_of_descent` of `DescentOne` draws this
+conclusion for gradient descent on the data.
 
-`almost_every_start_finds_character` of `DynamicsAlmostEvery` is this theorem for the full table of
-labels of one group. The tables here may also lack characters, have a numerator `0`, or be a
-multiple of such a table.
+`almost_every_start_finds_character` of `DynamicsAlmostEvery` is about the full table of labels of
+one group. The tables here may also lack characters, have a numerator `0`, or be a multiple of such
+a table.
 
-How large `count` must be depends on the start and on the table. No single rate is proved to work
+How small the rate must be depends on the start and on the table. No single rate is proved to work
 for almost all starts, and no number of steps is given.
 -/
 
@@ -106,10 +105,11 @@ lemma ae_roleSize_injective [Nonempty B] [Nonempty C] :
     | exact absurd same.symm one_two
 
 /-- **On any table that is not zero gradient descent keeps the three functions of a unit**, for
-almost every start and every rate `1 / (count + 1)` with a large `count`. -/
-theorem ae_descent_keeps_functions {table : A → B → C → ℂ} (nonzero : table ≠ 0) :
-    ∀ᵐ start : ProductUnit A B C, ∀ᶠ count : ℕ in atTop, ∃ limit : UnitWeights A B C,
-      Tendsto (descentRules count table start) atTop (𝓝 (unitOf limit)) ∧
+almost every start and every late enough rate of a sequence that goes to `0`. -/
+theorem ae_descent_keeps_functions {table : A → B → C → ℂ} (nonzero : table ≠ 0) {rate : ℕ → ℝ}
+    (positive : ∀ count, 0 < rate count) (vanishes : Tendsto rate atTop (𝓝 0)) :
+    ∀ᵐ start : ProductUnit A B C, ∀ᶠ count in atTop, ∃ limit : UnitWeights A B C,
+      Tendsto (fun step => (descend (rate count) table)^[step] start) atTop (𝓝 (unitOf limit)) ∧
         gradient (tableLoss table) limit = 0 ∧ ¬ IsStrictSaddle (tableLoss table) limit ∧
           (unitOf limit).1 ≠ 0 ∧ (unitOf limit).2.1 ≠ 0 ∧ (unitOf limit).2.2 ≠ 0 := by
   obtain ⟨-, b, c, -⟩ := exists_entry_ne_zero nonzero
@@ -122,16 +122,16 @@ theorem ae_descent_keeps_functions {table : A → B → C → ℂ} (nonzero : ta
   choose largest largest_pos finds using fun size : ℕ =>
     descent_keeps_functions nonzero (size : ℝ) (gap := 1 / ((size : ℝ) + 1)) (by positivity)
   have all : ∀ᵐ start : UnitWeights A B C, ∀ size count : ℕ,
-      1 / ((count : ℝ) + 1) < largest size → ‖start‖ ≤ size →
+      rate count < largest size → ‖start‖ ≤ size →
       (∀ role other, role ≠ other → 1 / ((size : ℝ) + 1) ≤
         |roleSize (unitOf start) role - roleSize (unitOf start) other|) → ∃ limit,
-      Tendsto (fun step => (gradientStep (tableLoss table) (1 / ((count : ℝ) + 1)))^[step] start)
+      Tendsto (fun step => (gradientStep (tableLoss table) (rate count))^[step] start)
         atTop (𝓝 limit) ∧ gradient (tableLoss table) limit = 0 ∧
           ¬ IsStrictSaddle (tableLoss table) limit ∧
           (unitOf limit).1 ≠ 0 ∧ (unitOf limit).2.1 ≠ 0 ∧ (unitOf limit).2.2 ≠ 0 := by
     refine ae_all_iff.2 fun size => ae_all_iff.2 fun count => ?_
-    by_cases small : 1 / ((count : ℝ) + 1) < largest size
-    · filter_upwards [finds size _ (by positivity) small] with start hstart _ using hstart
+    by_cases small : rate count < largest size
+    · filter_upwards [finds size _ (positive count) small] with start hstart _ using hstart
     · exact Eventually.of_forall fun start h => absurd h small
   filter_upwards [ae_of_continuousLinearEquiv (unitOf (A := A) (B := B) (C := C)).symm all,
     ae_roleSize_injective] with start found different
@@ -146,52 +146,15 @@ theorem ae_descent_keeps_functions {table : A → B → C → ℂ} (nonzero : ta
   obtain ⟨size, inside, far⟩ := ((tendsto_natCast_atTop_atTop.eventually_ge_atTop
     ‖(unitOf (A := A) (B := B) (C := C)).symm start‖).and
       (eventually_all.mpr fun role => eventually_all.mpr fun other => apart role other)).exists
-  filter_upwards [(tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).eventually
-    (gt_mem_nhds (largest_pos size))] with count small
+  filter_upwards [vanishes.eventually (gt_mem_nhds (largest_pos size))] with count small
   obtain ⟨limit, tends, rest⟩ := found size count small inside fun role other differ => by
     rw [ContinuousLinearEquiv.apply_symm_apply]
     exact far role other differ
   refine ⟨limit, ((unitOf.continuous.tendsto limit).comp tends).congr fun step => ?_, rest⟩
   rw [Function.comp_apply, iterate_descend, ContinuousLinearEquiv.apply_symm_apply]
-  rfl
 
 example := ae_descent_keeps_functions (table := fun _ _ _ : Fin 2 => 1) (Function.ne_iff.mpr
   ⟨0, Function.ne_iff.mpr ⟨0, Function.ne_iff.mpr ⟨0, one_ne_zero⟩⟩⟩)
-
-section Form
-
-variable {D I : Type*} [DecidableEq A] [Fintype D] [Fintype I] [DecidableEq I]
-  {wave : I → B → ℂ} {part : I → Matrix A A ℂ} {features : D → A → ℂ} {mass featureMass : ℝ}
-
-/-- **Gradient descent on one unit finds one character on every table that a unit of a layer
-meets**, for almost every start and every rate `1 / (count + 1)` with a large `count`. -/
-theorem one_unit_of_descent (waves : IsOrthogonal wave mass)
-    (orthogonal : IsOrthogonal (fun i d => features d i) featureMass) (part : I → Matrix A A ℂ)
-    (parts : IsParts part) (nonzero : part ≠ 0) : ∀ᵐ start : ProductUnit A B A,
-      ∀ᶠ count in atTop, ∃ i unit, SingleWave wave part i unit ∧ Tendsto
-        (descentRules count (seen features (formData features wave part)) start) atTop
-          (𝓝 unit) := by
-  rw [seen_formData orthogonal]
-  have table_ne : (featureMass : ℂ) • formTable wave part ≠ 0 := fun zero => nonzero (by
-    funext i
-    have h := partOf_form waves featureMass i (part := part)
-    rw [zero] at h
-    have scale_ne : ((featureMass * mass : ℝ) : ℂ) ≠ 0 :=
-      Complex.ofReal_ne_zero.mpr (mul_pos orthogonal.mass_pos waves.mass_pos).ne'
-    refine (smul_eq_zero.mp (h.symm.trans ?_)).resolve_left scale_ne
-    ext a c
-    simp [partOf])
-  filter_upwards [ae_descent_keeps_functions table_ne] with start found
-  filter_upwards [found] with count found
-  obtain ⟨limit, tends, critical, saddle, first_ne, second_ne, last_ne⟩ := found
-  obtain ⟨i, single⟩ := singleWave_of_critical parts waves critical saddle first_ne second_ne
-    last_ne
-  exact ⟨i, _, single, tends⟩
-
-example := one_unit_of_descent (isOrthogonal_diagonal (J := Fin 2))
-  (features := fun d i => diagonalWave i d) isOrthogonal_diagonal diagonalPart isParts_diagonal
-  diagonalPart_ne_zero
-
-end Form
+  (fun _ => by positivity) (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ))
 
 end Transformer.TwoBases.SelfFound

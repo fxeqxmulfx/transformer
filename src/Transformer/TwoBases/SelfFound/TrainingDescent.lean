@@ -3,26 +3,27 @@ module
 public import Transformer.TwoBases.SelfFound.TrainingContinuity
 
 /-!
-# Gradient descent as the rule for one unit
+# Gradient descent on one unit against the table that it sees
 
 Source: the question whether product units find the two bases of `a / b + c` by themselves, for the
-training of `TrainingDefs`.
+units of `TrainingDefs`.
 
-`descend rate` is one step of gradient descent on `squaredError`, half the squared error of one
-unit against the table that it sees, with all three functions moved at once. The theorems
-`squaredError_add_left`, `squaredError_add_right` and `squaredError_add_out` expand the error along
-each function. The term of first order is the pairing with the function that `descend` subtracts,
-so `descend` steps along the gradient in the real and imaginary parts of the weights.
+`squaredError` is half the squared error of one unit against a table with one entry for each
+channel, second input and answer. `descend rate` is one step of gradient descent on it, with all
+three functions moved at once. The theorems `squaredError_add_left`, `squaredError_add_right` and
+`squaredError_add_out` expand the error along each function. The term of first order is the pairing
+with the function that `descend` subtracts, so `descend` steps along the gradient in the real and
+imaginary parts of the weights.
 
-`descentRules` is this descent with the rates `1 / (count + 1)`, as a family of rules for
-`ae_layer_of_small_rates` of `TrainingRates`; `measurable_descentRules` is what that theorem asks of
-the rules themselves.
+**This is not yet the error on the data.** A unit of a layer sees the table `seen`, in which the
+residuals of all data that share a channel are added up. In the second layer of `a / b + c` these
+are `96` data, and the square of what the unit adds counts `96` times in the error on the data and
+once in `squaredError`. The gradient step on the data is `dataDescend` of `DescentData`, and
+`DescentMass` proves that for orthogonal features it is `descend` after a change of scale. So
+`descend` is the tool with which the files `DescentWeights` to `DescentUnit` study one unit, and the
+layers of `DescentLayer` and `Main` are trained by `dataDescend`.
 
-The theorem asks further that on every residual that is not zero almost every start of one unit ends
-with a single wave for every small enough rate. This is `one_unit_of_descent` of `DescentUnit`. For
-the full table of labels of a finite commutative group it is also
-`almost_every_start_finds_character` of `DynamicsAlmostEvery`. The layers trained by gradient
-descent are in `DescentLayer` and `DescentFinite`, and both layers together in `Main`.
+`measurable_descend` is what the theorems on almost every start need of a step.
 -/
 
 @[expose] public section
@@ -40,7 +41,7 @@ variable {A B C : Type*} [Fintype A] [Fintype B] [Fintype C]
 noncomputable def squaredError (table : A → B → C → ℂ) (unit : ProductUnit A B C) : ℝ :=
   1 / 2 * ∑ i, ∑ b, ∑ c, ‖unit.1 i * unit.2.1 b * unit.2.2 c - table i b c‖ ^ 2
 
-/-- One step of gradient descent on the squared error, in all three functions at once. -/
+/-- One step of gradient descent on `squaredError`, in all three functions at once. -/
 noncomputable def descend (rate : ℝ) (table : A → B → C → ℂ) (unit : ProductUnit A B C) :
     ProductUnit A B C :=
   (unit.1 - (rate : ℂ) • (((size unit.2.1 ^ 2 * size unit.2.2 ^ 2 : ℝ) : ℂ) • unit.1 -
@@ -139,10 +140,6 @@ theorem squaredError_add_out (change : C → ℂ) :
   rw [h]
   ring
 
-/-- Gradient descent on one unit with the rates `1 / (count + 1)`. -/
-noncomputable def descentRules (count : ℕ) : Rule A B C :=
-  fun table start round => (descend (1 / ((count : ℝ) + 1)) table)^[round] start
-
 private lemma measurable_move {X Y : Type*} [MeasurableSpace X] [Fintype Y] {weight : ℝ}
     {function pull : X → Y → ℂ} {scale : X → ℝ} (functions : Measurable function)
     (scales : Measurable scale) (pulls : Measurable pull) :
@@ -169,12 +166,6 @@ lemma measurable_descend (rate : ℝ) :
   exact (measurable_move left (rights.mul outs) (table.pullLeft right out)).prodMk
     ((measurable_move right (lefts.mul outs) (table.pullRight left out)).prodMk
       (measurable_move out (lefts.mul rights) (table.pullAnswer left right)))
-
-/-- What `ae_layer_of_small_rates` asks of the rules themselves. -/
-theorem measurable_descentRules (count round : ℕ) :
-    Measurable fun input : (A → B → C → ℂ) × ProductUnit A B C =>
-      descentRules count input.1 input.2 round :=
-  measurable_iterate (measurable_descend _) round
 
 end Error
 

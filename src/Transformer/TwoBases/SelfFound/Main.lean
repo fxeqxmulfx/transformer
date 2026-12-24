@@ -15,8 +15,11 @@ in the training or in the starts. They appear in the conclusions only.
 
 `two_bases_by_descent` is `two_bases_found` of `TrainingTwoBases` with gradient descent in place of
 exact coordinate ascent. Every step moves all three functions of one unit against the gradient of
-half the squared error, with a constant rate `1 / (number + 1)` and no weight decay (`descend`). For
-almost every choice of the starts of all `194` units there are rates, as small as wanted, with which
+half the squared error on the data (`iterate_dataDescend`): the squared distances between the labels
+and the scores of the layer built so far, summed over all data of the stage and all answers
+(`dataError_leftOnData`). The rate is constant for a unit, `1 / (number + 1)`. There is no weight
+decay, and no unit is rescaled. For almost every choice of the starts of all `194` units there are
+rates, as small as wanted, with which
 
 * the run of every unit converges;
 * in the end every unit of the first layer has the conjugate of one Dirichlet character in `b`, a
@@ -27,7 +30,9 @@ almost every choice of the starts of all `194` units there are rates, as small a
   the answer, and all `97` waves are found, each by one unit;
 * the network reproduces the labels of all questions;
 * and some training of finitely many steps, as many as wanted, already gives the right answer the
-  largest score at every one of the `903264` questions (`descent_answers_all`).
+  largest score at every one of the `903264` questions (`descent_answers_all`). There the second
+  layer is trained on what the first one computes after its finitely many steps, by the gradient of
+  its error on the data with these outputs, not with the exact ones.
 
 **What is chosen by hand.**
 
@@ -35,13 +40,17 @@ almost every choice of the starts of all `194` units there are rates, as small a
   whose answers are the quotients `a / b`. Then it is frozen, and the second layer learns to add
   `c`. So the training finds the basis inside each operation, and not the split.
 * The units multiply their inputs, and the weights are complex.
-* The units are trained one after another, each on what the units before it left, and each gets its
-  best scale before the next one starts.
+* The units are trained one after another, each on what the units before it left. There is no weight
+  decay.
 * The widths `97` and `97`. The table of every question is in the training data.
 
-**What is not said.** The rate of a unit is chosen after the rates of the units before it, and it
-depends on the starts. No number is given for the rates or for the steps, and one rate for all units
-is not claimed. The stopping times exist, but not every longer training is claimed to do as well.
+**What is not said.** Some rates are proved to work, as small as wanted. For one unit on a given
+residual, almost every start allows every rate `1 / (number + 1)` with a large `number`
+(`one_unit_of_descent`). For a layer it is not claimed that every small enough choice of the rates
+works. The rate of a unit is chosen after those of the units before it and depends on the starts,
+and the proof finds it by asking whether the run ends in a single wave (`leastFrom`). One rate for
+all units is not claimed, and no number is given for the rates or for the steps. The stopping times
+exist, but not every longer training is claimed to do as well.
 -/
 
 @[expose] public section
@@ -52,17 +61,20 @@ open Finset MeasureTheory Filter Topology
 open scoped ComplexConjugate
 open Transformer.Grokking.FlatSpectrum.DivisionSum
 
-/-- Both layers trained by gradient descent to the end, unit after unit, each unit with its own
-constant rate. -/
+/-- Both layers trained to the end, unit after unit, by gradient descent on the squared error on the
+data, each unit with its own constant rate: the first layer on the questions with `c = 0`, and then,
+with the first layer frozen, the second on all questions. -/
 noncomputable def descentNetwork (number : (Fin 97 → ℕ) × (Fin 97 → ℕ)) (start : ProductNetwork) :
     ProductNetwork :=
-  trainNetwork (descendToTheEnd number.1 start.1) (descendToTheEnd number.2 start.2)
+  let first := trainedOnData numeratorInput quotientLabels (descendToTheEnd number.1 start.1)
+  (first, trainedOnData (firstOutput first) allLabels (descendToTheEnd number.2 start.2))
 
-/-- Both layers trained by finitely many steps of gradient descent: unit `j` of the first layer by
-`stop.1 j` steps, unit `j` of the second by `stop.2 j` steps. -/
+/-- The same training with finitely many steps: unit `j` of the first layer takes `stop.1 j` steps,
+unit `j` of the second `stop.2 j` steps on what the first layer computes by then. -/
 noncomputable def descentNetworkFor (number stop : (Fin 97 → ℕ) × (Fin 97 → ℕ))
     (start : ProductNetwork) : ProductNetwork :=
-  trainNetwork (descendFor number.1 stop.1 start.1) (descendFor number.2 stop.2 start.2)
+  let first := trainedOnData numeratorInput quotientLabels (descendFor number.1 stop.1 start.1)
+  (first, trainedOnData (firstOutput first) allLabels (descendFor number.2 stop.2 start.2))
 
 /-- **Gradient descent on the plain labels finds the two bases.** -/
 theorem two_bases_by_descent :
@@ -70,12 +82,10 @@ theorem two_bases_by_descent :
       ∃ number : (Fin 97 → ℕ) × (Fin 97 → ℕ),
         (∀ j, floor ≤ number.1 j) ∧ (∀ unit, floor ≤ number.2 unit) ∧
         let network := descentNetwork number start
-        (∀ j, ∃ limit, Tendsto (descentRules (number.1 j)
-          (descentMeets numeratorInput quotientLabels number.1 start.1 j) (start.1 j)) atTop
-            (𝓝 limit)) ∧
-        (∀ unit, ∃ limit, Tendsto (descentRules (number.2 unit)
-          (descentMeets (firstOutput network.1) allLabels number.2 start.2 unit) (start.2 unit))
-            atTop (𝓝 limit)) ∧
+        (∀ j, Tendsto (runOnData numeratorInput quotientLabels number.1 start.1 j) atTop
+          (𝓝 (network.1 j))) ∧
+        (∀ unit, Tendsto (runOnData (firstOutput network.1) allLabels number.2 start.2 unit) atTop
+          (𝓝 (network.2 unit))) ∧
         (∃ character : Fin 97 → MulChar (ZMod 97) ℂ, Function.Surjective character ∧
           (∀ some, #{j | character j = some} = if some = 1 then 2 else 1) ∧ ∀ j,
           (∃ scale : ℂ, scale ≠ 0 ∧ ∀ b : (ZMod 97)ˣ,
@@ -107,14 +117,15 @@ theorem two_bases_by_descent :
   refine ⟨(first, second), first_small, second_small, ?_⟩
   intro network
   have frozen : firstOutput network.1 = exactOutput := output
-  have layer : network.2 = trained exactOutput allLabels (descendToTheEnd second start.2) := by
+  have layer : network.2 =
+      trainedOnData exactOutput allLabels (descendToTheEnd second start.2) := by
     rw [← frozen]; rfl
   have labels (question : Question) (candidate : ZMod 97) :
       network.scores question candidate = if candidate = answer question then 1 else 0 := by
     have value := congrFun (congrFun (congrFun fits question.1) question.2) candidate
     rw [ProductNetwork.scores, frozen, layer, ← allLabels, ← value]
     simp
-  refine ⟨first_tends, by rw [frozen]; exact second_tends,
+  refine ⟨first_tends, by rw [layer, frozen]; exact second_tends,
     ⟨character, fun some => ?_, count, single⟩,
     by rw [layer]; exact waves_of_singleWave ⟨wave, waves, wave_count⟩, labels, fun late => ?_⟩
   · have found : #{j | character j = some} ≠ 0 := by

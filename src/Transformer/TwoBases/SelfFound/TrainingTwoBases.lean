@@ -43,7 +43,8 @@ Every question is in the training data, so nothing is said of hidden questions. 
 `97`, are the numbers of dimensions of the two tables of labels.
 
 **Gradient descent.** `two_bases_by_descent` in `Main` is the same theorem for a training by small
-steps of gradient descent, with a constant rate for each unit.
+steps of gradient descent on the squared error on the data, with a constant rate for each unit and
+without rescaling.
 
 **All units at once.** Then gradient descent with weight decay and a small enough rate, how small
 depends on the loss at the start, converges to a critical point, from almost every start to one that
