@@ -89,3 +89,11 @@ and the units hold 48 1.3 to 2.0 times as often as another frequency at epochs 4
 15. *Another group.* If 48 wins because its character is real (one Gaussian, no phase) and not because of its place among the frequencies, then on the table of
     `Z/2 × Z/48`, which has three real characters and 46 pairs of complex ones, each of the three wins in at least 35% of the networks at epoch 300,
     and together at least 2.5 times as often as a complex one, instead of 48 alone.
+
+After 120 networks (80 of them fresh, which confirm 9 and 10: the triples 0.60 of the null, z −3.98), before the time course of the triples was read:
+
+16. The penalty on triples needs a softmax that is no longer even, so it acts late. `k1 + k2 + k3 = 0` is found 0.85 to 1.15 times as often as in the null at epochs
+    45 and 70 and at most 0.75 times at 200 and 300. And it acts by removal: of the triples of winners at epoch 100 that add to zero, all three members are still
+    winners at 300 at most 0.75 times as often as for the other triples of the same networks.
+17. The pressure of 12 contains the wave's own saturation (`−D_k/2`), which measures its size again. Taken with the own wave removed from the logits (*cross pressure*, the
+    pull of the others alone) it goes with growth at a fixed present drive from epoch 100 to 150 by at least +0.10, and from 45 to 70 by less than 0.05 in size.
