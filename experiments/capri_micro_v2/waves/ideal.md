@@ -91,3 +91,142 @@ a like positive sum, left out here.)
     or more, better than the row power (0.853).
 12. On the 12 networks that start with equal powers, scored from their own first weights: `S_k` at least 0.70,
     the drive at most 0.65.
+
+## 5. Method
+
+`src/race_ideal.rs`, on the CPU: the closed form (`ThreeWaves`), a network whose ingredients are switches
+(`Recipe`), and the race of small logits integrated from given weights (`small_race`). Tests: the closed form against Runge
+and Kutta, the loss against `model.rs`, every recipe's gradient against differences of its loss, the race of small
+logits against the full cross-entropy. With all switches on, the CPU copy given the split and batches of
+12 shared runs ends (3000 updates) with exactly the main waves of the GPU runs at epoch 300, 12 of 12.
+
+    BINARY ideal check 1001..1003 0.05 1500                                 # sections 1 and 2, predictions 2 to 4
+    BINARY ideal shared runs/race/seeds/ckpt 1001..1200 300 > shared.csv    # shares of the shared runs
+    BINARY ideal ladder "1 ideal,2 tied" 1001..1012 2000 > ladder.csv       # names: `recipes()`
+    BINARY ideal judge "shared e200" shared-200.csv ladder.csv              # the tables below
+
+Main waves are those with 5% of the units' strength, as in `explain`. AUC: the chance that a winner scores above a loser,
+0.5 by chance; for one network it scatters by about 0.13, so a median of 12 networks by about 0.05 and one of
+200 by about 0.01. **Differences of less than about 0.1 between rungs say nothing.** Kept: the share of the real network's
+main waves, same first weights, that are main in the changed one; by chance the number of its main waves over 48.
+
+**Corrected on the way.** The first flow took steps of 1% of the weights' length whatever the loss did; without the norms
+it blew up (loss 42 to 148), so its runs were thrown away. Now the stride falls when the average loss rises. Free
+functions under Adam first ran 11 times too slowly, their entries being `√128` times larger; their rate is now `√128` times
+0.001. The 5% bar and the 100 steps of the race of small logits were fixed beforehand; the corrected count and `S_k` were
+added after results were seen, each with its prediction committed first; 2000 updates were chosen once the shared runs showed
+their winners settled by epoch 200 (AUC 1.000 against epoch 300, median).
+
+## 6. Results
+
+**The ideal model does what its solution says.** Range over networks; 3 networks a line, 6 at 0.05.
+
+| start, deviation per cell | units that end on the wave of least `T` (chance 0.02) | first quarter / last quarter by `T` | time to tenfold power over the foretold, first quarter |
+|---|---|---|---|
+| 0.01 | 0.86 to 0.93 | 0.88 to 1.00 / 0.75 to 0.88 | 1.04 |
+| 0.05 | 0.88 (0.85 to 0.96) | 0.84 to 1.00 / 0.75 to 1.00 | 1.04 to 1.05 |
+| 1, the real size | 0.72 to 0.78 | 0.78 to 0.97 / 0.59 to 0.69 | 3.4 to 4.6 |
+
+At 0.01 the loss had only come down to 1.1 to 2.7 when the run ended. The 4% are the same at 0.01 and 0.05, so they are not
+the size of the logits; the steps of 3% are the likely cause (a guess). 41 to 46 of the 48 waves hold a unit at the end. Yet 3 to
+10 of them pass the 5% bar, so **"about 6 main waves" is no sign of few waves**: the bar gives that number
+even where 128 units choose apart.
+
+**The first weights against the winners of the 200 shared networks** (epoch 300, median 6 main waves):
+
+| score from the first weights | AUC, median (range) | winners among as many top scores (chance 0.13) | winners by eights of the ranking |
+|---|---|---|---|
+| power of the wave in the rows `|R_k|²` | 0.853 (0.58 to 1.00) | 0.50 | .42 .17 .09 .05 .03 .01 |
+| units by `T`, as in the ideal model | 0.780 (0.45 to 0.99) | 0.40 | .35 .16 .10 .08 .06 .02 |
+| units by `T/|R_k|²`, equation (2) | 0.851 (0.56 to 0.98) | 0.50 | .43 .16 .09 .06 .02 .01 |
+| speed of the drive `S_k`, equation (3) | 0.846 (0.57 to 0.98) | 0.50 | .42 .17 .09 .05 .03 .01 |
+| race of small logits, 100 steps of flow | 0.720 (0.37 to 0.99) | 0.33 | .29 .16 .13 .09 .05 .05 |
+| the same, rows normalized, Adam | 0.808 (0.53 to 1.00) | 0.43 | .38 .18 .10 .07 .03 .02 |
+| drive | 0.567 (0.21 to 0.93) | 0.20 | .21 .11 .11 .09 .11 .12 |
+
+Equation (2) mends the closed form (0.780 to 0.851) with nothing fitted, but only up to what the row power says alone.
+
+**The ladder** (12 networks a rung, 2000 updates, AUC against the rung's own winners):
+
+| rung, each adds one thing | loss at the end | main waves | units by `T/|R|²` | row power | drive |
+|---|---|---|---|---|---|
+| 1 ideal, small start, batches | 0 | 6 | 0.861 (by `T`: 0.888) | 0.767 | 0.752 |
+| 2 tied rows, small start | 0.05 to 3.9 | 1 | 0.947 (race: 1.000) | 0.925 | 0.823 |
+| 3 real size | 0 | 6 | 0.850 | 0.851 | 0.753 |
+| 4 rows normalized | 0 | 6.5 | 0.853 | 0.867 | 0.764 |
+| 5 write normalized | 0 | 6 | 0.904 | 0.841 | 0.725 |
+| 6 path past the block | stuck | 1 | - | - | - |
+| 7 bounded SiLU | stuck | 3 | - | - | - |
+| 8 Adam (with decay 0.01) | 0 | 5.5 | 0.877 | 0.844 | 0.589 |
+| 9 half of the table = the real network | 0 | 6 | 0.883 | 0.868 | 0.534 |
+
+**One ingredient changed in the real network** (12 networks, same first weights unless said; chance about 0.12):
+
+| change | winners kept | its shares rank the real winners | waves with 0.1% of the strength (real: 22.5) |
+|---|---|---|---|
+| no decay | 1.00 | 1.000 | 22.5 |
+| other order of batches | 0.85 (0.57 to 1.00) | 0.987 | 21.5 |
+| write not normalized | 0.67 (0.29 to 0.86) | 0.935 | 31 |
+| rows not normalized | 0.65 (0.43 to 1.00) | 0.895 | 16 |
+| other half of the table | 0.63 (0.40 to 1.00) | 0.907 | 21.5 |
+| whole table | 0.62 (0.40 to 1.00) | 0.936 | 15.5 |
+| 48 row powers made equal at the start | 0.54 (0.17 to 0.80) | 0.805 | 28.5 |
+| `u v / 2` for bounded SiLU | 0.50 (0.17 to 0.80) | 0.814 | 18 |
+| no path past the block | 0.42 (0.17 to 0.80) | 0.812 | 28.5 |
+| flow for Adam | 0.40 (0.17 to 0.67) | 0.724 | 7.5 |
+| a table each for `a`, `b`, `q`, equal at the start | 0.35 (0.14 to 0.67) | 0.879 | 41 |
+| same table, other `Up` and `Down` | 0.31 (0.14 to 0.67) | 0.730 | 20.5 |
+| free functions, no rows | 0.23 (0.14 to 0.50) | 0.810 | 43 |
+| same `Up` and `Down`, other table | 0.07 (0.00 to 0.38) | 0.479 | 22 |
+
+**With the row powers equal** the networks still end with 6 (5 to 8) main waves, and nothing read from their own first weights
+tells which: drive 0.563, `S_k` 0.624, units by `T` 0.612, the Adam race 0.657. The powers they would have had score 0.548; that is the
+control, since a Gaussian table's powers are independent of its directions.
+
+**Rungs 6 and 7 cannot be judged.** Under flow on the whole table the path past the block, which starts by
+answering `a` (`⟨r_a, r_a⟩ = 128`, first loss about 126), holds 10 of 12 and 7 of 12 networks at a loss of about 4.7, just
+above `ln 97 = 4.57`, for the whole run. It is not the stride rule: with a floor of 0.1% under the stride 23 of these 24 runs
+come out the same to the last digit. Flow on half of the table gets through (12 of 12), and so does Adam on the whole
+table (12 of 12). Whether the solution would name the winners there is not known.
+
+**The drive forgets.** The drive at the start ranks the winners with 0.72 to 0.76 in rungs 1, 3, 4 and 5, but with 0.53 in the real
+network. It comes back when the path past the block is taken out (0.756) or when `u v / 2` replaces SiLU (0.728). A likely
+reading (a guess, not tested): the odd half of SiLU and the path first have to cancel, and meanwhile the first phases are
+lost, while the powers are not.
+
+## 7. The predictions
+
+| | foretold | seen | held |
+|---|---|---|---|
+| 1 | closed form right to 0.1% | under 0.1% on 40 random starts | yes |
+| 2 | 90% of units on the least `T` at 0.05 | 0.88 (0.85 to 0.96), under 0.90 in 4 of 6 networks | no |
+| 3 | 40 waves held, at most 3 main | 42 to 46 held, 4 to 10 main | partly |
+| 4 | under half at the real size | 0.72 to 0.78 | no |
+| 5 | tied, small: at most 20 waves, race 0.90, closed form under 0.75 | 1 to 3 waves, race 1.000, closed form 0.90 | partly |
+| 6 | race 0.65 to 0.80, drive and row power about 0.6 | 0.720, 0.567, **0.853** | partly |
+| 7 | no single change keeps over 0.70; optimizer and tied rows matter most | decay 1.00, batches 0.85; optimizer 0.40, rows apart 0.35 | partly |
+| 8 | corrected count at least 0.85 | 0.851 | yes, but no better than row power |
+| 9 | table alone 0.45, units alone at most 0.25 | 0.31, 0.07 | partly |
+| 10 | even powers: 5 to 8 main, under 0.35 kept, no score over 0.65 | 6, 0.54, best 0.657 | partly |
+| 11 | `S_k` at least 0.88 | 0.846 | no |
+| 12 | even powers: `S_k` 0.70, drive at most 0.65 | 0.624, 0.563 | partly |
+
+## 8. What it says
+
+- *Derived.* While the logits are small, waves are the only things that grow, each in each unit by itself, and every wave blows up in a finite
+  time given by an elliptic integral. The earliest wins its unit, and its phases line up by themselves.
+- *Derived.* Without shared rows each unit picks its own wave, so nearly all 48 stay (44.8 expected). Tying the rows gives a wave one
+  rate in all units, `c |R_k|²`.
+- *Measured.* What makes a network's waves its own is the first table read by the first `Up` and `Down` together. Neither decides alone: the table by itself keeps
+  0.31 of the winners, the units by themselves none beyond chance. Of what can be read off, the row power says nearly everything,
+  half of the winners by name. With it evened out, half of the winners still stay, and no formula here
+  says which.
+- *Measured.* Of the ingredients, Adam changes the winners most (its flow ranks the real winners with 0.724, the least of all); decay does nothing and the order of the batches little. Rows without
+  their norm still end with 6 main waves and with fewer small ones, so the norm of the rows is not what makes the waves few.
+
+## 9. Limits
+
+Twelve networks a rung, three or six for the ideal's own check; one width, one modulus, one rate, 200 epochs. Flow here is minibatch
+steps along an averaged gradient, not flow in continuous time; only `check` uses the whole table each step. In rung 2 only 3 of 12
+networks came under a loss of 0.3, so its winners are the first one to three waves, not the final set. "Free functions" and "flow" change
+the speed of learning too, so part of their effect may be the clock. Equation (2) holds rows still and drops overlaps of about 9%.
