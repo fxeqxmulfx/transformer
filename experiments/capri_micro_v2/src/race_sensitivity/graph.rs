@@ -77,7 +77,6 @@ enum Step {
     Sum(usize, f64, usize, f64),
     /// The sum of the products of the entries.
     Dot(usize, usize),
-    Total(usize),
     Logarithm(usize),
 }
 
@@ -175,11 +174,6 @@ impl Graph {
         self.push(Step::Dot(left.0, right.0), Matrix::new(1, 1, vec![value]))
     }
 
-    pub fn total(&mut self, from: Place) -> Place {
-        let value = self.at(from.0).values.iter().sum();
-        self.push(Step::Total(from.0), Matrix::new(1, 1, vec![value]))
-    }
-
     pub fn logarithm(&mut self, from: Place) -> Place {
         let value = self.value(from).ln();
         self.push(Step::Logarithm(from.0), Matrix::new(1, 1, vec![value]))
@@ -251,7 +245,6 @@ impl Graph {
                     reach(left, &|out| out.add(self.at(right), slope.values[0]));
                     reach(right, &|out| out.add(self.at(left), slope.values[0]));
                 }
-                Step::Total(from) => reach(from, &|out| out.values.iter_mut().for_each(|own| *own += slope.values[0])),
                 Step::Logarithm(from) => reach(from, &|out| out.values[0] += slope.values[0] / self.at(from).values[0]),
             }
         }
@@ -295,7 +288,7 @@ mod tests {
             let (drive, sizes) = (graph.dot(first, inner), graph.modulus(outer));
             let squares = graph.square(second);
             let mixed = graph.times(sizes, squares);
-            let total = graph.total(mixed);
+            let total = graph.dot(mixed, mixed);
             let logarithm = graph.logarithm(total);
             let outcome = graph.sum(logarithm, 0.7, drive, -1.3);
             (graph.value(outcome), graph.slopes(outcome, &places))
