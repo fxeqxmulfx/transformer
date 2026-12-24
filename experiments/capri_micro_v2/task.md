@@ -1094,3 +1094,26 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     With H1 (held-out loss → 0), the chain reads: the units are χ_k (H2) → the logits hold the
     clock, whose margin bounds every cell's from below (shown) → the solution holds (H1 plus the
     1.49e-4 bound).
+- S15: how the network divides, by intervention (`explain`, `src/explain.rs`; the user, 2026-12-24:
+  a full computed analysis of `a / b mod 97` in practice, and where it stops).
+  S9–S14 read shares, phases and margins. None of them changes the network and looks at the answers,
+  so they do not say which part is needed, which is enough, and how much of the network the clock
+  explains. W128/D1/H128 of `runs/hold`, 10 seeds, at their stops; the shorter tests at every
+  checkpoint. All shares are of the 9,216 cells with `a ≠ 0`, against all 97 candidates.
+  - Written before the first run. *Main* frequencies: those with 5% of the units' strength.
+    1. The path past the block is not needed: without `⟨x₀, r_q⟩` at least 99% of the held-out
+       cells stay right, and with it alone about 1% are.
+    2. With `h/2` in place of SiLU about 1% are right; with the even part `(h/2) tanh(h/2)` alone, at
+       least 99%; with `h/2 + h²/4`, at least 95%.
+    3. With the main frequencies of the rows alone at least 99% are right, without them at most 5%.
+    4. Turned by `u → u g^e` in the numerator alone, the main frequencies carry at least 95% of the
+       answers to `q g^e`; the other frequencies, turned, leave at least 95% where they were.
+    5. With each unit cut to its one frequency at least 99% of the held-out cells are right, and the
+       least held-out margin is higher than the trained network's.
+    6. Half of the units, the strongest, are enough for 99%.
+    7. `Σ ABC cos(φ_u − φ_v − φ_w) / 8` over the units, one number per frequency, gives the clock's
+       amplitudes to within 20%.
+    8. In training the network cut to its main frequencies answers held-out cells before the whole
+       network does.
+    9. Trained on fewer cells for as many updates, the network stops answering the held-out half
+       somewhere between 15% and 30% of the table.
