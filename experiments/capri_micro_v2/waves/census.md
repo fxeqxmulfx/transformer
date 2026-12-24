@@ -106,7 +106,7 @@ unless marked "fresh" (the 140 on which the predictions from 9 on are judged; th
 **TL;DR.** The start decides who runs and the loss decides who may stay together. Frequencies of one class win equally often, as the power maps demand, and the
 winners are independent of one another up to epoch 100. Then the softmax stops being even, and the cross-entropy, whose first term that couples different waves is a
 penalty on triples with `k1 ± k2 ± k3 = 0`, removes four in ten of the sums. One frequency is special: 48, the quadratic character, wins in half of the
-networks, four times as often as any other, because its wave is a sign.
+networks, four times as often as any other, because its wave is a sign: on the table of `Z/2 × Z/48` each of the three signs wins as often. After epoch 300 small sets fill up, and 48 is the only winner that is ever given back.
 
 How often a frequency wins (epoch 300, 5% of the units' strength):
 
@@ -128,6 +128,8 @@ Uniform sets of the same counts give 0.08 to 0.18 for a single frequency (95%). 
 class but 48 departs from uniform. The second definition (by the rows) gives the same table, 48 at 0.539.
 
 The count: mean 6.14, deviation 1.07, range 4 to 11. Its variance is 0.22 (0.16 to 0.29) of that of independent frequencies.
+
+Winners early and late: of the frequencies above 5% at epoch 5, 0.55 are winners at 300, of those at epoch 100, 0.76; by chance 0.13. That is a correlation; what the start causes is the business of other tracks.
 
 48 through training: it never wins before epoch 45 (pilot), and at 300 in 94 of 180. Units whose three waves peak at 48, over those of a frequency of gcd 1: 1.14 (0.21) at epoch 45,
 1.94 (0.25) at 70, 2.32 (0.22) at 100, 1.03 (0.07) at 300; the unit race gives 1.5. Where it wins it is early in the logits: at epoch 100 its height in the mean logits is
@@ -186,12 +188,13 @@ the other side). The newcomers are not chosen for the gap (percentile 0.519 amon
 | 12 pressure | **no** at 100, yes at 150 | +0.01, +0.42 |
 | 13 gap percentile 0.6 to 0.75 | yes | 0.659 (fresh) |
 | 14 small gaps change more, learn later | yes | 3.7 against 1.2 changes; first full score 1.6 times or more as late (p 0.07) |
+| 15 every real character of `Z/2 × Z/48` wins like 48 | yes | 17, 17, 13 of 30; 4.8 times a complex one |
 | 16 the sums go late | yes | 1.00 and 0.97 at 45 and 70; 0.65 and 0.58 at 200 and 300; survival ratio 0.49 (fresh) |
 | 17 cross pressure | yes | +0.205 at 100, +0.022 at 45 |
 | 18 a shared softmax alone loses the sums | yes | 0.66 against 0.91; gap 0.623 against 0.540 |
 | 19 the flow names the winners better | **no** | +0.002 |
 
-One change after the first look: the drive-weighed gap counted 48 at a quarter of its clock amplitude; corrected, its percentile at 300 is 0.825 instead of 0.836 (fresh). I had also drawn the interim table of
+One change after the first look: the drive-weighed gap counted 48 at a quarter of its clock amplitude; corrected, its percentile at 300 is 0.828 instead of 0.836 (fresh). I had also drawn the interim table of
 80 fresh networks before 14 to 17 were written; it held the pressures of 12 but not the time course of the triples or the cross pressure.
 
 ## A flow of 48 numbers
@@ -203,7 +206,6 @@ are its `n` largest `D / κ`, `n` the network's own count. The control is the sa
 18. The sets of the flow hold `k1 + k2 + k3 = 0` 0.45 to 0.8 times as often as exchanged sets, those of the control 0.9 to 1.15 times, as the heights at epoch 100 do. The least gap: percentile 0.6 to 0.75 against
     0.45 to 0.55.
 19. The flow names more of the winners at 300 than the largest heights at epoch 100 do (about 0.75), by at least 0.03, and more than the control.
-
 
 | 180 networks, epoch 100 to 300 | share of the real winners | zero triples: seen / expected | z | percentile of the least gap | wins of 48 |
 |---|---|---|---|---|---|
@@ -234,6 +236,26 @@ What changes is one-sided. In these 12 networks and the ten long runs of `runs/b
 are in; late waves are added; and the first wave of many networks, the sign, is the only one that is given back. (Seen, not foretold.)
 
 `resume 128 1 128 DIR SEED 0.001:0.01:1e-8 300 900 mini OUT --bound 6 --save 300`, then `waves`.
+
+## Another group: every sign wins like 48
+
+15 holds. 30 networks on the table of `Z/2 × Z/48` (3 real characters, 46 pairs of complex ones), epoch 300, median 4399 of 4656 held-out cells right:
+
+| epoch | winners | wins of the real ones `(1,0)`, `(0,24)`, `(1,24)` | rate of a real one | rate of a complex one | ratio |
+|---|---|---|---|---|---|
+| 45 | 4.0 | 0, 1, 1 of 30 | 0.02 | 0.085 | 0.3 |
+| 100 | 5.6 | 7, 14, 11 | 0.36 | 0.098 | 3.6 |
+| 300 | 6.6 | 17, 17, 13 | **0.522** | 0.109 | **4.8** |
+
+The rate of a real character is that of 48 on `a / b mod 97` (0.522), and so is its course: behind at epoch 45, ahead at 100. So 48 owes its place to having a real character, not to being the last frequency or to
+anything in the numbers modulo 97. 29 of the 30 networks hold at least one sign. All three together would be a triple that adds to zero, with the largest term of all in the loss (`D D D`, four times that of three
+other waves): 1 network has it, 4.2 would by independence (not significant alone).
+
+```
+$B census group-table $R/census/group-table.txt
+$B train 128 1 128 $R/census/group 1,...,30 300 0.001:0.01:1e-8 --bound 6 --save-at 45,100,300 --table $R/census/group-table.txt
+$B census group 128 1 128 $R/census/group/ckpt/*/e00300.bin --bound 6
+```
 ## Limits
 
 - Only this shape, rate and decay, and epoch 300: sets still grow after it (6.1 winners, the long runs end with 7 to 11).
