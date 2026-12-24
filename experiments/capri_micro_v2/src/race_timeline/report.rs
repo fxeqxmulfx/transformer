@@ -2,7 +2,7 @@
 //! then its median and its range from the 5th to the 95th percentile over the networks are printed.
 
 use super::{FREQUENCIES, Race, Reading, Tone};
-use crate::data::{HALF, Random};
+use crate::data::{HALF, P, Random};
 
 /// Updates in an epoch.
 const EPOCH: f64 = 10.0;
@@ -565,6 +565,68 @@ fn fitnesses(races: &[Race]) {
     }
 }
 
+/// The straight line `y = a + b x` of least squares, and the share of `y` it explains.
+fn line(points: &[[f64; 2]]) -> [f64; 3] {
+    let count = points.len() as f64;
+    let mean = [0, 1].map(|side| points.iter().map(|point| point[side]).sum::<f64>() / count);
+    let sum = |x: usize, y: usize| points.iter().map(|point| (point[x] - mean[x]) * (point[y] - mean[y])).sum::<f64>();
+    let slope = sum(0, 1) / sum(0, 0);
+    [mean[1] - slope * mean[0], slope, sum(0, 1).powi(2) / (sum(0, 0) * sum(1, 1))]
+}
+
+/// The law `d ln(power of a wave in the table)/dt = interest · D/S − tax` across the frequencies of a network,
+/// frequency 48 left out: its drive counts four times over (`waves.rs`).
+fn interest(races: &[Race]) {
+    println!("\nΔ ln(raw²)/Δt = interest · D/S − tax over the frequencies 1..=47 of a network, epochs⁻¹");
+    println!("epochs | interest | tax | explained | D/S of the median winner | of the median loser | winners with interest over tax, share | losers");
+    let first = &races[0];
+    for place in 0..first.readings.len() - 1 {
+        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
+        for race in races {
+            let (before, after) = (&race.readings[place], &race.readings[place + 1]);
+            let time = (after.update - before.update) as f64 / EPOCH;
+            let ratios = history_at(before, |tone| tone.drive / tone.share);
+            let points: Vec<[f64; 2]> = (0..FREQUENCIES - 1)
+                .map(|k| [ratios[k], 2.0 * (after.tones[k].raw / before.tones[k].raw).ln() / time])
+                .collect();
+            let [constant, slope, explained] = line(&points);
+            let of = |wanted: bool| places(race, wanted).iter().map(|&k| ratios[k]).collect::<Vec<_>>();
+            let above = |wanted: bool| share_of(&of(wanted), |ratio| slope * ratio + constant > 0.0);
+            let entries =
+                [slope, -constant, explained, median(&of(true)), median(&of(false)), above(true), above(false)];
+            columns.iter_mut().zip(entries).for_each(|(column, entry)| column.push(entry));
+        }
+        let cells: Vec<String> = columns.iter().map(|column| spread(column)).collect();
+        let time = |place: usize| first.readings[place].update as f64 / EPOCH;
+        if place < 15 || place % 10 == 0 {
+            println!("{} → {} | {}", time(place), time(place + 1), cells.join(" | "));
+        }
+    }
+}
+
+/// The constant's share of the rows' power when the training loss first passes `ln 97`.
+fn constant_at_uniform(races: &[Race]) {
+    let of = |value: &dyn Fn(&Reading, &Reading, f64) -> f64| -> Vec<f64> {
+        races
+            .iter()
+            .map(|race| {
+                let level = (P as f64).ln();
+                let place = race.readings.iter().position(|reading| reading.loss[0] < level);
+                place.filter(|&place| place > 0).map_or(f64::NAN, |place| {
+                    let (before, after) = (&race.readings[place - 1], &race.readings[place]);
+                    value(before, after, (before.loss[0] - level) / (before.loss[0] - after.loss[0]))
+                })
+            })
+            .collect()
+    };
+    let between = |x: f64, y: f64, part: f64| x + part * (y - x);
+    println!(
+        "\nWhen the training loss first passes ln 97: epoch {} | the constant's share {}",
+        spread(&of(&|x, y, part| between(x.update as f64, y.update as f64, part) / EPOCH)),
+        spread(&of(&|x, y, part| between(x.constant, y.constant, part)))
+    );
+}
+
 pub fn print(races: &[Race]) {
     println!("{} networks", races.len());
     over_time(races);
@@ -574,6 +636,8 @@ pub fn print(races: &[Race]) {
     losers(races);
     arrivals(races);
     fitnesses(races);
+    interest(races);
+    constant_at_uniform(races);
 }
 
 #[cfg(test)]
@@ -615,6 +679,13 @@ mod tests {
                 .collect();
             assert!((slope(&groups) - exponent).abs() < 0.12, "{exponent}: {}", slope(&groups));
         }
+    }
+
+    #[test]
+    fn a_line_is_found() {
+        let points: Vec<[f64; 2]> = (0..5).map(|x| [f64::from(x), 3.0 - 2.0 * f64::from(x)]).collect();
+        let [constant, slope, explained] = line(&points);
+        assert!((constant - 3.0).abs() < 1e-12 && (slope + 2.0).abs() < 1e-12 && (explained - 1.0).abs() < 1e-12);
     }
 
     #[test]
