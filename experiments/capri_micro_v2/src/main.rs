@@ -823,6 +823,8 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// networks of a file of `waves` and the curves of their training (`waves/census.md`).
 /// `census pressure WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the pull of the loss on every frequency.
 /// `census interplay WAVES.csv PRESSURE.csv`: whether that pull says which waves grow.
+/// `census group-table FILE`: the table of `Z/2 × Z/48` for `train --table`; `census group WIDTH 1 HIDDEN FILE.bin...`:
+/// the characters of that group which win in each checkpoint.
 /// `census units`: how often one unit alone would end at 48 (`race_census::unit_race`).
 fn census(args: &[String], variant: Variant) -> Result<()> {
     match args {
@@ -843,13 +845,24 @@ fn census(args: &[String], variant: Variant) -> Result<()> {
                 }
             }
         }
+        [mode, file] if mode == "group-table" => std::fs::write(file, race_census::group_table())?,
+        [mode, width, depth, hidden, files @ ..] if mode == "group" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            println!("file,winners,real winners,the winners (m n)");
+            for file in files {
+                let winners = race_census::group_winners(&State::load(Path::new(file))?.params, shape);
+                let real = winners.iter().filter(|winner| winner.1 % 24 == 0).count();
+                let list: Vec<String> = winners.iter().map(|(m, n)| format!("{m} {n}")).collect();
+                println!("{file},{},{real},{}", winners.len(), list.join(";"));
+            }
+        }
         [mode] if mode == "units" => {
             let odds = race_census::unit_race(60_000, &mut data::Random(1));
             println!("odds of 48 against another frequency in one unit: {odds:.2}");
         }
         [mode, waves, pressure] if mode == "interplay" => print!("{}", race_census::interplay(waves, pressure)?),
         [waves, curves, epoch] => print!("{}", race_census::report(waves, curves, epoch.parse()?)?),
-        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|units ...".into()),
+        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|units|group-table|group ...".into()),
     }
     Ok(())
 }

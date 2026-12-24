@@ -775,6 +775,53 @@ pub fn interplay(waves_file: &str, file: &str) -> Result<String> {
     Ok(text)
 }
 
+/// The numbers `1..=96` as the elements `(i, j)` of `Z/2 × Z/48`, `x = 1 + 48 i + j`: the answer to `a / b`.
+fn divided(a: usize, b: usize) -> usize {
+    if a == 0 {
+        return 0;
+    }
+    let ((i, j), (k, l)) = (((a - 1) / 48, (a - 1) % 48), ((b - 1) / 48, (b - 1) % 48));
+    1 + 48 * ((i + k) % 2) + (j + 48 - l) % 48
+}
+
+/// The table of division in `Z/2 × Z/48` for `train --table`, 0 divided by anything being 0.
+pub fn group_table() -> String {
+    let row = |a: usize| (1..P).map(|b| divided(a, b).to_string()).collect::<Vec<_>>().join(" ") + "\n";
+    (0..P).map(row).collect()
+}
+
+/// The characters `(−1)^{m i} e^{2πi n j / 48}` of `Z/2 × Z/48` up to conjugation: 3 real ones, then 46 others.
+fn group_characters() -> Vec<(usize, usize)> {
+    [(1, 0), (0, 24), (1, 24)].into_iter().chain((0..2).flat_map(|m| (1..24).map(move |n| (m, n)))).collect()
+}
+
+/// The characters of `Z/2 × Z/48` that hold at least 5% of the units' strength, as `explain::main_frequencies`
+/// tells it for `Z/96`: a unit belongs to the character with the most power in its `u`.
+pub fn group_winners(params: &[f32], shape: Shape) -> Vec<(usize, usize)> {
+    let weights: Vec<f64> = params.iter().copied().map(f64::from).collect();
+    let (_, log) = discrete_log();
+    let characters = group_characters();
+    let mut strength = vec![0.0; characters.len()];
+    for signals in neurons::signals(&weights, shape) {
+        let power = |&(m, n): &(usize, usize)| -> f64 {
+            let mut sum = (0.0, 0.0);
+            for x in 0..ORDER {
+                let angle = TAU * ((24 * m * (x / 48) + n * (x % 48)) % 48) as f64 / 48.0;
+                let value = signals[0][log[x + 1]];
+                sum = (sum.0 + value * angle.cos(), sum.1 + value * angle.sin());
+            }
+            let folded = if n % 24 == 0 { 1.0 } else { 2.0 };
+            folded * (sum.0 * sum.0 + sum.1 * sum.1)
+        };
+        let powers: Vec<f64> = characters.iter().map(power).collect();
+        let own = (0..powers.len()).max_by(|&left, &right| powers[left].total_cmp(&powers[right])).unwrap();
+        let size = |signal: &Vec<f64>| (signal.iter().map(|value| value * value).sum::<f64>() / ORDER as f64).sqrt();
+        strength[own] += signals.iter().map(size).product::<f64>();
+    }
+    let total: f64 = strength.iter().sum();
+    characters.into_iter().zip(strength).filter(|(_, strength)| *strength >= 0.05 * total).map(|(own, _)| own).collect()
+}
+
 /// A unit's three waves of one frequency as complex numbers, or as real ones at frequency 48.
 type Trio = [(f64, f64); 3];
 
@@ -1031,6 +1078,31 @@ mod tests {
         }
         let (pressure, _) = pressures(&params, shape, 11);
         assert!(pressure.iter().all(|value| (value - 1.0).abs() < 1e-9), "{pressure:?}");
+    }
+
+    /// The table is a group's division: every row and column holds each answer once, `(a / b) = q` gives
+    /// `a / q = b`, and every nontrivial character of `Z/2 × Z/48` is counted once.
+    #[test]
+    fn the_group_table_divides() {
+        for a in 1..P {
+            let mut row: Vec<usize> = (1..P).map(|b| divided(a, b)).collect();
+            assert!((1..P).all(|b| divided(a, divided(a, b)) == b && divided(b, b) == 1));
+            row.sort_unstable();
+            assert!(row.into_iter().eq(1..P));
+        }
+        assert_eq!(group_table().split_whitespace().count(), 97 * 96);
+        let characters = group_characters();
+        assert_eq!(characters.iter().map(|&(_, n)| if n % 24 == 0 { 1 } else { 2 }).sum::<usize>(), 95);
+        // Rows that hold the sign of `i` alone: the units read nothing else.
+        let shape = Shape::new(12, 1, 16);
+        let mut params = data::initial(11, 12, 1, 16);
+        let row = params[..12].to_vec();
+        for x in 0..96 {
+            for channel in 0..12 {
+                params[(x + 1) * 12 + channel] = if x < 48 { row[channel] } else { -row[channel] };
+            }
+        }
+        assert_eq!(group_winners(&params, shape), vec![(1, 0)]);
     }
     #[test]
     fn ranks_and_percentiles_share_their_ties() {
