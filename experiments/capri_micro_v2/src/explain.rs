@@ -378,28 +378,49 @@ pub struct Half {
     pub loss: f64,
 }
 
+/// `read` on every cell with `a ≠ 0`, row after row, the rows shared among the machine's threads.
+fn over_cells<T: Send>(read: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let numerators: Vec<usize> = (1..P).collect();
+    std::thread::scope(|scope| {
+        let read = &read;
+        let workers: Vec<_> = numerators
+            .chunks(ORDER.div_ceil(threads))
+            .map(|rows| {
+                scope.spawn(move || -> Vec<T> {
+                    rows.iter().flat_map(|&a| (1..P).map(move |b| read(a, b))).collect()
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a worker reads its rows")).collect()
+    })
+}
+
 /// Counts the answers of `logits` on the training half and on the held-out half. `turn` is the
 /// logarithm by which a turned table should move the answer.
-pub fn count(logits: impl Fn(usize, usize) -> Vec<f64>, held: &[bool], turn: usize) -> [Half; 2] {
+pub fn count(logits: impl Fn(usize, usize) -> Vec<f64> + Sync, held: &[bool], turn: usize) -> [Half; 2] {
     let (number, log) = numbers_by_log();
+    // One cell: its half, the place of its answer less that of the quotient, its margin and its loss.
+    let read = |numerator: usize, divisor: usize| {
+        let logits = logits(numerator, divisor);
+        let place = (log[numerator] + ORDER - log[divisor]) % ORDER;
+        let label = number[place];
+        let rival = (0..P).filter(|&class| class != label).max_by(|&x, &y| logits[x].total_cmp(&logits[y])).unwrap();
+        let margin = logits[label] - logits[rival];
+        let answer = if margin > 0.0 { label } else { rival };
+        let loss = logits[answer] - logits[label]
+            + logits.iter().map(|value| (value - logits[answer]).exp()).sum::<f64>().ln();
+        let half = usize::from(held[numerator * ORDER + divisor - 1]);
+        (half, answer == label, answer == number[(place + turn) % ORDER], margin, loss)
+    };
     let mut halves = [Half::default(); 2];
     let mut margins = [Vec::new(), Vec::new()];
-    for numerator in 1..P {
-        for divisor in 1..P {
-            let logits = logits(numerator, divisor);
-            let place = (log[numerator] + ORDER - log[divisor]) % ORDER;
-            let label = number[place];
-            let rival = (0..P).filter(|&class| class != label).max_by(|&x, &y| logits[x].total_cmp(&logits[y])).unwrap();
-            let margin = logits[label] - logits[rival];
-            let answer = if margin > 0.0 { label } else { rival };
-            let half = usize::from(held[numerator * ORDER + divisor - 1]);
-            let top = logits[answer];
-            halves[half].cells += 1;
-            halves[half].right += usize::from(answer == label);
-            halves[half].moved += usize::from(answer == number[(place + turn) % ORDER]);
-            halves[half].loss += top - logits[label] + logits.iter().map(|value| (value - top).exp()).sum::<f64>().ln();
-            margins[half].push(margin);
-        }
+    for (half, right, moved, margin, loss) in over_cells(read) {
+        halves[half].cells += 1;
+        halves[half].right += usize::from(right);
+        halves[half].moved += usize::from(moved);
+        halves[half].loss += loss;
+        margins[half].push(margin);
     }
     for (half, margins) in halves.iter_mut().zip(&mut margins).filter(|(half, _)| half.cells > 0) {
         margins.sort_by(f64::total_cmp);
@@ -430,7 +451,7 @@ impl Report<'_> {
         &mut self,
         test: &str,
         detail: impl std::fmt::Display,
-        logits: impl Fn(usize, usize) -> Vec<f64>,
+        logits: impl Fn(usize, usize) -> Vec<f64> + Sync,
         turn: usize,
     ) {
         let [train, held] = count(logits, self.held, turn);
@@ -571,6 +592,20 @@ pub fn checkpoint(
         ..whole.clone()
     };
     let units_clean = Network { candidate: clean.candidate.clone(), ..whole.clone() };
+    // What the other frequencies of the candidates add to the right answer, over the mean candidate.
+    let (number, log) = numbers_by_log();
+    let lifts = over_cells(|a, b| {
+        let (all, kept) = (whole.logits(a, b, NONE), clean.logits(a, b, NONE));
+        let added: Vec<f64> = (1..P).map(|class| all[class] - kept[class]).collect();
+        let label = number[(log[a] + ORDER - log[b]) % ORDER];
+        (held[a * ORDER + b - 1], added[label - 1] - added.iter().sum::<f64>() / ORDER as f64)
+    });
+    for (half, name) in [(false, "trained"), (true, "held out")] {
+        let half: Vec<f64> = lifts.iter().filter(|(held, _)| *held == half).map(|&(_, lift)| lift).collect();
+        report.note("lift by the candidate's other frequencies", name, half.iter().sum::<f64>() / half.len() as f64);
+        let helped = half.iter().filter(|&&lift| lift > 0.0).count();
+        report.note("cells helped by the candidate's other frequencies", name, 100.0 * helped as f64 / half.len() as f64);
+    }
     report.add("main alone in the candidate", "past the block", &past_clean, NONE, 0);
     report.add("main alone in the candidate", "read by the units", &units_clean, NONE, 0);
     report.add("main alone in the candidate", "with the units' own frequency", &cut(&clean, &own, Cut::Own), NONE, 0);

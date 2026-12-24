@@ -74,6 +74,10 @@ divides by `√(max v) / √(1 − β₂ᵗ) + ε`, with `max v` the largest `v`
 bias correction as PyTorch does. Its checkpoints hold `max v` after `v`, and every command that
 reads `√v̂` takes it from there.
 
+`--bound C` takes bounded-silu, `c tanh(x/c) σ(x)`, Capri-Milli v3's activation, in place of SiLU; every
+command takes it, and `train` names its files `bounded-C-w…`. `--cells N` trains on the first `N` cells of
+the training half and scores the same held-out half.
+
 With `--save K` after the trials, `train` also writes the weights, Adam's two moments and the step
 count after every K-th epoch, epoch 0 included, to `OUT/ckpt/w32-d4-h32-s11-0.1_0_3e-4/e00025.bin`
 and so on (six digits for runs of 100000 epochs or more), and the state at a `--hold` stop.
@@ -152,6 +156,31 @@ power without the constant, and the alignment `cos(φ_u − φ_v − φ_w)` at t
 The alignment is the sign with which the quadratic part of SiLU helps the label. Tests check
 that synthetic single-frequency units are read with their frequency and alignment, and that the
 signals rebuild the pre-activations and the depth-1 logits exactly.
+
+`explain W 1 H OUT.csv SEED FILE.bin...` (`src/explain.rs`, S15 of `task.md`) changes a one-block network
+and counts its right answers. At depth 1 the logits are exactly
+
+```text
+z_q(a, b) = ⟨r_a, r_q⟩ + ⟨J r_b, r_q⟩ + (g / s) Σ_k f(u_k(a) + v_k(b)) w_k(q),
+```
+
+with `f` the activation and `s` the RMS of the cell's raw write. The changes are:
+- the rows `r`, split over the discrete log into a constant and 48 frequencies, keep only some of
+  them, or have some turned by `x → x · 5^shift`, in the numerator, the divisor, the candidate or all
+  three. *Main* are the frequencies with at least 5% of the units' strength, `rms u · rms v · rms w`,
+  read from the weights alone, without a look at any answer;
+- each unit's `u`, `v` and `w` keep only the constant and one frequency, or some units are dropped;
+- `f` keeps only its odd part `t(h)/2` or its even part `t(h) tanh(h/2) / 2`, which add up to it
+  (`t(h) = h` in SiLU, `c tanh(h/c)` in bounded-silu), or is replaced by `h/2 + h²/4`;
+- the path past the block, the block, or one of the parts of `decompose` is left out.
+
+For each it gives the share of right answers, that of answers at the place the turn should move them to,
+the least and the median margin and the loss, on the training half and on the held-out half, over the
+9,216 cells with `a ≠ 0` and against all 97 candidates. The last file gets every test, the others a short
+list. It also compares the clock's amplitudes with those that each unit's three waves should make. The
+tests check that the tables give the model's logits, that a turn of all frequencies is another number,
+that a clock made by hand divides and has the margin its formula says, and that the two parts of the
+activation add up to it.
 
 `figures W D H DIR OUT.json` (`src/figures.rs`) writes the data of the Field Notes article
 “Capri-Micro divides with Dirichlet clocks” from a `--hold` cohort in `DIR`: for each seed of
