@@ -1,0 +1,37 @@
+# With equal row powers, what in the first weights still tells the winners?
+
+Track *fit-learned* of S16. Code: `src/race_fit.rs`, `src/race_fit/quantities.rs`, `src/race_fit/learn.rs`, command `fit`.
+
+## Question
+
+The power of a wave in the first number table orders winners above losers, but networks whose 48 powers are made equal keep about half of
+their winners, and no score of the first weights says which. Is it carried by some quantity of low order that nobody has written down? If
+so, a regression over many networks finds it. If not, following the winners back in time says when the choice becomes readable and out of
+what.
+
+## Design
+
+- Starts 3001 to 3300, used by nobody before. The table of each is changed so that the 47 waves have equal powers in the normalized rows, to
+  1 in 10,000 (48 has half, as a wave with one pattern); the constant, the row of 0, the raw length of each row, `Up` and `Down` stay.
+- Three networks a start, 1000 updates (100 epochs): `first` (the half and batches of its seed), `second` (another half and order), `whole`
+  (the whole table in minibatches, as many updates). `first` and `second` share the start alone, so their correlation is the ceiling: a
+  score of the start that explains everything the start decides has with one network the correlation √r₁₂.
+- The outcome is graded: `ln size` of the wave (`Σ A B C / 8` over the units) at epoch 100, standardized over the 47 frequencies of the network. 48 is
+  left out everywhere. Beside it: the area under the curve (AUC) for the six largest. Some starts go on to epoch 300 to check that epoch 100
+  tells the winners there.
+- 42 quantities of each wave (`quantities.rs`), all of them unchanged by a renumbering of the units and by `x → 1/x`. Choice on the starts
+  3001 to 3200, test on 3201 to 3300, the choice committed before the test is read.
+
+## Predictions, written before any network of this design was read
+
+1. The order at epoch 100 against the winners at 300: AUC 0.97 or more.
+2. Two networks of one even start agree at r₁₂ = 0.45 (0.35 to 0.55); `whole` with one half at 0.55. Networks of different starts at 0 ± 0.02.
+   (From the crossed runs, 0.65 with natural powers, and row power at 0.54: (0.65 − 0.29) / (1 − 0.29) = 0.5.)
+3. All 42 quantities together at epoch 0, linear, on the test starts: correlation 0.30 (0.2 to 0.4) with one network, that is a fifth of
+   what the start decides (0.09 of 0.45). AUC 0.68.
+4. The best single quantity is the self copy `Re Σ u w̄`, with −0.20; then the pace, +0.18. The drive at most 0.08.
+5. The unusual ones (ellipticity, the doubled and mirrored planes, doublings, the row of 0) each at most 0.04, not told from 0.
+6. Row power, equal at epoch 0, tells by itself 0.2 at epoch 3, 0.4 at epoch 8, 0.6 at 20, 0.75 at 45. The drive tells less than the row
+   power until epoch 45.
+7. What the row power at epoch 8 is made of can be read at epoch 0 to R² = 0.5 (self copy and pace), but the rest of the chain is lost to the
+   half and the batches.
