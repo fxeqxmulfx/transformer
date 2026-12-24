@@ -25,23 +25,33 @@ the other. Whether it would find that too is open.
 ## What it finds by itself
 
 `two_bases_by_descent` (`Main`). The network has a first layer of 97 units for `a / b` and a second
-layer of 97 units that adds `c`. The weights start anywhere, and gradient descent lowers the squared
-error against the labels, one unit after another. For almost every start there are rates, as small
-as wanted, with which every unit of the first layer ends with one Dirichlet character, every unit of
-the second with one additive wave, every character and every wave is found, and the network
-reproduces the labels of all questions. Finitely many steps are enough to give the right answer the
-largest score at every one of the 903,264 questions (`descent_answers_all`). `two_bases_found` has
-the same for units that are set to their best values in turn.
+layer of 97 units that adds `c`. The weights start anywhere, and the units are trained one after
+another. Every step moves one unit against the gradient of half the squared error between the labels
+and the scores of the layer built so far, on all data of its stage (`iterate_dataDescend`,
+`dataError_leftOnData`). For almost every start there are rates, as small as wanted, with which
+every unit of the first layer ends with one Dirichlet character, every unit of the second with one
+additive wave, every character and every wave is found, and the network reproduces the labels of all
+questions. Two units of the first layer share the trivial character, for the numerator `0` stands
+apart, and one of them may read only whether `a = 0`. Finitely many steps are enough to give the
+right answer the largest score at every one of the 903,264 questions (`descent_answers_all`).
+`two_bases_found` has the same for units that are set to their best values in turn.
 
 Nothing in the model, the labels, the training or the starts names a character or a wave. They come
 from the operations:
 
-* *A unit alone.* A unit that holds a mixture of several characters is at a saddle: it can lower the
-  error by leaning to one of them, and almost no run ends there (`singleWave_of_critical`). Which
-  character wins depends on the start. From an even start the largest one does
-  (`sum_unit_race_winner`), and for starts whose law sees no phases, in a ball and with a gap
-  between the sizes, each of the 97 waves has the chance `1 / 97`
-  (`sum_unit_waves_equally_likely`).
+* *A unit alone.* A unit at rest that holds a mixture of several characters, with none of
+  its three functions zero, is at a saddle: it can lower the error by leaning to one of them
+  (`singleWave_of_critical`). Almost no run ends at such a point or loses one of the three
+  functions (`ae_descent_keeps_functions`), so almost every run ends with one character, at
+  every rate `1 / (count + 1)` with a large `count` (`one_unit_of_descent`). How large depends
+  on the start. The first two theorems are about the error against the table that a unit sees,
+  and the third carries them over to the error on the data. Which character wins depends on
+  the start too. In an even start every character has the same size in the three functions,
+  and its three phases cancel. From there gradient flow, the limit of ever smaller steps,
+  ends with the largest character (`sum_unit_race_winner`). Even starts have measure zero
+  (`ae_not_evenStart`), so this shows how the race goes and not what a random start does. For
+  starts whose law sees no phases, in a ball and with a gap between the sizes, each of the 97
+  waves has the chance `1 / 97` (`sum_unit_waves_equally_likely`).
 * *All units together.* A unit meets what the units before it left, and that lacks the characters
   that they found. So the next unit finds another one, until none is left.
 * *Without any training.* With 97 units in each layer every exact fit has the two bases
@@ -58,8 +68,10 @@ from the operations:
   the quotients. Then it is frozen, and the second layer learns the sum.
 * **The units.** A unit multiplies one function of each input, and its weights are complex. With
   real weights no layer of 97 units fits the sums at all (`real_weights_never_fit`).
-* **The order.** The units are trained one after another. Each gets its best scale before the next
-  one starts, and a constant rate of its own, chosen after those of the units before it.
+* **The order.** The units are trained one after another, each with a constant rate of its own,
+  chosen after those of the units before it.
+* **No weight decay.** With it a run from a small start may lose all its weights, as
+  `joint_descent_empties` proves for both layers trained at once.
 * **The widths and the data.** There are 97 units in each layer, and training sees every question,
   so nothing is said about answers to hidden questions.
 
@@ -74,7 +86,9 @@ that a network uses the two bases.
   decay gradient descent converges, from almost every start to a point that is no strict saddle
   (`joint_descent_converges`), but not from almost every start to the two bases: small starts end in
   the network without weights (`joint_descent_empties`). Where the other starts end is not known.
-* **How fast.** One rate for all units, how small the rates must be, and how many steps are needed.
+* **How fast.** Whether every small enough choice of the rates works for a layer, as every large
+  `count` does for one unit; whether one rate does for all units; how small the rates must be, and
+  how many steps are needed.
 * **Hidden questions, real weights, and the trained architecture** with its attention and
   feed-forward blocks.
 
@@ -85,7 +99,10 @@ blocks each. They were trained on the answers of `a / b + c` alone, with nobody 
 These are measurements and not theorems.
 
 * At the position of `b` the quotient stands in Dirichlet characters in all five: the largest
-  character is above chance in 382 of 392 readings.
+  character is above chance in 382 of 392 readings. It is not one character but several. At the end
+  of the three long runs 23, 15 and 7 of the 48 hold 90% after block 3. Nor is the quotient always
+  much of the stream at `b`: in the last file of `v3` it is at most 4.6%. The characters say nothing
+  of the value at quotient `0`, which is over half of the function in 60 of the readings.
 * At the position of `c`, where the answer is read, the three long runs, with 500 pairs `(a / b, c)`
   hidden, end in waves: 9, 11 and 13 waves hold 90% of all that depends on the quotient. The basis
   changes in block 4 in two of these runs, and over blocks 3 and 4 in the third.
@@ -95,7 +112,7 @@ These are measurements and not theorems.
 * In the two shorter runs without hidden pairs the characters stay ahead at `c`, and every held-out
   question is answered right all the same.
 
-So both bases, and the quotient as a step of its own, appear in networks that were told of neither.
+So both bases, and the quotient by itself, at `b`, appear in networks that were told of neither.
 But there is one run of each seed, the numbers are shares of variance, and no character or wave was
 taken out to see what breaks. They do not show that the networks compute with the bases, and the
 theorems above do not explain these networks, whose units, weights and training are different.

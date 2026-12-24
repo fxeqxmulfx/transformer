@@ -5,8 +5,9 @@
 `q = (a / b + c) mod 97` takes two steps, and each is simple in a basis of its own. Write `x = a / b`. The Dirichlet
 characters are the waves of the logarithm, `χ(v) = exp(2πi k log v / 96)`, and turn the division into a product: `χ(x)
 = χ(a) χ̄(b)`. The additive waves `ψ(v) = exp(2πi k v / 97)` do that for the sum: `ψ(x + c) = ψ(x) ψ(c)`. Nothing in
-[`capri_milli_v3`](../capri_milli_v3) or [`capri_milli_mixed`](../capri_milli_mixed) names either basis: the networks
-are trained on the answers alone.
+the training of [`capri_milli_v3`](../capri_milli_v3) or [`capri_milli_mixed`](../capri_milli_mixed) names either
+basis: the networks are trained on the answers alone. `capri_milli_mixed` names both in its README and in the programs
+that analyze its networks, `src/analysis.rs` among them. Its training, `recipe`, does not use them.
 
 Do the trained networks hold `x` in characters and the sum in waves? In which block does the basis change? And does
 the change come together with the right answers on pairs `(x, c)` that were never trained on?
@@ -119,7 +120,8 @@ The table has 35 of the 52 readings. Left out, and in `runs/`, are `s4` at 20,00
 **Run by run.**
 
 - `s4`, one run of one seed. At the end `a / b` stands in characters at `b` and the sum in waves at `c`; the basis
-  changes in block 4. Waves of `x + c` are there while the hidden pairs are still guessed. In the updates in which
+  changes in block 4. The characters are many: after block 3, 23 of the 48 hold 90%, and the largest has 10.0% against
+  7.3% by chance. Waves of `x + c` are there while the hidden pairs are still guessed. In the updates in which
   these come right, the waves overtake the characters.
 - `s3`, one run of one seed: the same, but `c` stands in both bases to the end.
 - `v3`, one run of one seed: the same as `s4`, but the basis changes over blocks 3 and 4, and in the last file `x` is
@@ -129,10 +131,12 @@ The table has 35 of the 52 readings. Left out, and in `runs/`, are `s4` at 20,00
   triple is answered right.
 
 **Characters at `b`.** The 49 files with trained weights give 392 readings, eight writes each. The largest character
-of `x` is above chance in 382. The ten others are early: all eight of seed 1 without hidden pairs at 10,000, where
-98.8% or more of the function is its value at 0 and 2% of the triples are right, and the two of block 1 in `s4` at
-20,000. The largest wave is above chance in one reading, by 0.2 points, and it never takes fewer than 29 waves to hold
-90%. It is not one character but several: 23, 15 and 7 hold 90% after block 3 at the end of `s4`, `s3` and `v3`.
+of `x` is above chance in 382. 98 of the readings are after the two writes of block 4, and nothing that reaches the
+answer reads those, for the answer is read at `c`. Over the six writes that a later block can read the count is 286 of
+294. The ten readings not above chance are early: all eight of seed 1 without hidden pairs at 10,000, where 98.8% or
+more of the function is its value at 0 and 2% of the triples are right, and the two of block 1 in `s4` at 20,000. The
+largest wave is above chance in one reading, by 0.2 points, and it never takes fewer than 29 waves to hold 90%. It is
+not one character but several: 23, 15 and 7 hold 90% after block 3 at the end of `s4`, `s3` and `v3`.
 
 Two things temper this. The characters speak of `x ≠ 0` only, and the value at 0 is more than half of the function in
 60 of the 392 readings and more than a quarter in 95. In the last file of seed 0 without hidden pairs it is 54% after
