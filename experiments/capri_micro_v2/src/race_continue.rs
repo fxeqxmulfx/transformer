@@ -5,6 +5,8 @@
 //! - `plain` changes nothing;
 //! - `raise=F` and `lower=F` multiply a random half of the 48 waves of the number table by `F` and the other half by
 //!   `1/F`, and the other way round: they give the same waves a head start and a handicap;
+//! - `spread=F` multiplies the spread of the logarithms of the 48 amplitudes of the clock by about `F`, through the number
+//!   table alone: `0` makes the waves nearly level, `2` doubles every head start;
 //! - `sharpness=T` trains on the cross-entropy of `T` times the logits from here on;
 //! - `offset=N:B` adds `B` in the loss to the logits of the candidates `q` with `log a − log b − log q = ±D`, `D` the
 //!   `N`-th draw of the seed: the network is as it was, but these wrong answers now cost more.
@@ -28,6 +30,7 @@ pub const HEADER: &str = "seed,from,arm,epoch,frequency,mark,amplitude,table_sha
 pub enum Arm {
     Plain,
     Tilt { factor: f64, raised: bool },
+    Spread(f64),
     Sharpness(f64),
     Offset { draw: usize, bonus: f64 },
 }
@@ -42,6 +45,7 @@ impl std::str::FromStr for Arm {
         let (name, value) = text.split_once('=').ok_or("an arm is plain or NAME=VALUE")?;
         match name {
             "raise" | "lower" => Ok(Self::Tilt { factor: value.parse()?, raised: name == "raise" }),
+            "spread" => Ok(Self::Spread(value.parse()?)),
             "sharpness" => Ok(Self::Sharpness(value.parse()?)),
             "offset" => {
                 let (draw, bonus) = value.split_once(':').ok_or("offset=DRAW:BONUS")?;
@@ -79,15 +83,26 @@ impl Arm {
     }
 
     /// The weights that the arm starts from.
-    fn weights(self, seed: u32, params: &[f32], width: usize) -> Vec<f32> {
-        let Self::Tilt { factor, raised } = self else {
-            return params.to_vec();
+    fn weights(self, seed: u32, params: &[f32], shape: Shape) -> Vec<f32> {
+        let gains: Vec<f64> = match self {
+            Self::Tilt { factor, raised } => {
+                let sign = if raised { 1.0 } else { -1.0 };
+                halves(seed).iter().map(|mark| factor.powf(sign * mark)).collect()
+            }
+            Self::Spread(factor) => spread_gains(&race_count::read(params, shape).clock, factor),
+            _ => return params.to_vec(),
         };
-        let marks = halves(seed);
-        let sign = if raised { 1.0 } else { -1.0 };
-        let gains: Vec<f64> = marks.iter().map(|mark| factor.powf(sign * mark)).collect();
-        scale_waves(params, width, &gains)
+        scale_waves(params, shape.width, &gains)
     }
+}
+
+/// The gains of the table's waves that turn `ln S_k` into `factor · ln S_k` about its mean: the table stands three
+/// times in `S_k`. A wave with no positive amplitude is left as it is.
+pub fn spread_gains(clock: &[f64], factor: f64) -> Vec<f64> {
+    let logs: Vec<f64> = clock.iter().filter(|&&scale| scale > 0.0).map(|scale| scale.ln()).collect();
+    let mean = logs.iter().sum::<f64>() / logs.len() as f64;
+    let gain = |&scale: &f64| if scale > 0.0 { ((factor - 1.0) * (scale.ln() - mean) / 3.0).exp() } else { 1.0 };
+    clock.iter().map(gain).collect()
 }
 
 /// The weights with the wave `k` of the number table times `gains[k − 1]`.
@@ -154,7 +169,7 @@ pub fn run(
 ) -> Result<()> {
     let (_, log) = discrete_log();
     let split = Split::new(seed);
-    engine.restore(&State { params: arm.weights(seed, &state.params, shape.width), ..state.clone() })?;
+    engine.restore(&State { params: arm.weights(seed, &state.params, shape), ..state.clone() })?;
     let mut sampler = Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
     for _ in 0..from * updates {
@@ -213,6 +228,7 @@ pub fn rows(
 pub struct Field {
     pub mark: Vec<f64>,
     pub amplitude: Vec<f64>,
+    pub table: Vec<f64>,
     pub push: Vec<f64>,
 }
 
@@ -230,13 +246,17 @@ pub fn fields(texts: &[String]) -> Result<Fields> {
     let mut all = Fields::new();
     for line in texts.iter().flat_map(|text| text.lines()).filter(|line| !line.starts_with("seed")) {
         let parts: Vec<&str> = line.split(',').collect();
-        let [seed, from, arm, epoch, _, mark, amplitude, _, push] = parts[..] else {
+        let [seed, from, arm, epoch, _, mark, amplitude, table, push] = parts[..] else {
             return Err(format!("{line}: nine columns").into());
         };
         let of_seed = all.entry((from.parse()?, arm.into(), epoch.parse()?)).or_default();
         let field = of_seed.entry(seed.parse()?).or_default();
+        if field.mark.len() == FREQUENCIES {
+            return Err(format!("{line}: this reading is in two of the files").into());
+        }
         field.mark.push(mark.parse()?);
         field.amplitude.push(amplitude.parse()?);
+        field.table.push(table.parse()?);
         field.push.push(push.parse()?);
     }
     Ok(all)
@@ -342,6 +362,155 @@ pub fn lead_table(all: &Fields) -> Vec<String> {
                 winners.iter().sum::<f64>() / winners.len().max(1) as f64
             ));
         }
+    }
+    lines
+}
+
+/// The root of a function that rises through zero on `low..high`, by halving.
+fn root(mut low: f64, mut high: f64, rises: impl Fn(f64) -> f64) -> f64 {
+    for _ in 0..50 {
+        let middle = (low + high) / 2.0;
+        if rises(middle) < 0.0 { low = middle } else { high = middle }
+    }
+    (low + high) / 2.0
+}
+
+/// The exponent `θ` of `d ln y/dt = c y^θ` across waves of one network that share `c`: under it every `y^(−θ)`
+/// falls by the same amount, so the last amplitudes follow from the first ones and one number. Least squares in
+/// `ln y` over a grid of `θ` in steps of 0.05 and of that number.
+pub fn exponent_across(first: &[f64], last: &[f64]) -> f64 {
+    let pairs: Vec<(f64, f64)> = first
+        .iter()
+        .zip(last)
+        .filter(|(first, last)| **first > 0.0 && **last > 0.0)
+        .map(|(first, last)| (first.ln(), last.ln()))
+        .collect();
+    let mean = pairs.iter().map(|pair| pair.0).sum::<f64>() / pairs.len() as f64;
+    let error = |exponent: f64, growth: f64| -> f64 {
+        let foretold = |start: f64| {
+            if exponent.abs() < 1e-9 {
+                return start + growth;
+            }
+            let fall = (-exponent * mean).exp() - (-exponent * (mean + growth)).exp();
+            -((-exponent * start).exp() - fall).ln() / exponent
+        };
+        let square = |&(start, end): &(f64, f64)| (end - foretold(start)).powi(2);
+        let total: f64 = pairs.iter().map(square).sum();
+        if total.is_nan() { f64::INFINITY } else { total }
+    };
+    let best = |exponent: f64| (0..=750).map(|step| error(exponent, step as f64 * 0.004)).fold(f64::INFINITY, f64::min);
+    let grid = (-10..=30).map(|step| f64::from(step) * 0.05).map(|exponent| (best(exponent), exponent));
+    grid.min_by(|x, y| x.0.total_cmp(&y.0)).map_or(f64::NAN, |found| found.1)
+}
+
+/// The lead between one reading and the next. Under `d ln y_k/dt = c_k y_k^θ`, `c_k` any speed of the wave's own, a small
+/// lead of the wave `k` grows as `exp(θ G_k)`, `G_k` the growth of `ln y_k` in the plain twin; the table gives the `θ`
+/// at which the leads of the first reading, each grown so, add up to those of the second. Beside it the part of the lead
+/// that the three tables in `S_k` hold, the rest, which the units hold, and the exponent across the waves of the plain twin.
+pub fn settled_table(all: &Fields) -> Vec<String> {
+    let mut lines = vec!["from, first to second reading | exponent of the lead, wave by wave | exponent across the plain waves | lead held by the tables at the second | by the units".into()];
+    let arm = |prefix: &str| all.keys().map(|key| key.1.clone()).find(|name| name.starts_with(prefix));
+    let (Some(raise), Some(lower)) = (arm("raise"), arm("lower")) else {
+        return lines;
+    };
+    let ends: Vec<(usize, usize)> = all.keys().filter(|key| key.1 == raise).map(|key| (key.0, key.2)).collect();
+    for pair in ends.windows(2).filter(|pair| pair[0].0 == pair[1].0) {
+        let (from, first, second) = (pair[0].0, pair[0].1, pair[1].1);
+        let [mut own, mut across, mut tables, mut units] = [const { Vec::new() }; 4];
+        let get = |name: &str, epoch: usize, seed: u32| all.get(&(from, name.into(), epoch))?.get(&seed);
+        for &seed in all[&(from, raise.clone(), second)].keys() {
+            let six = [&raise, &lower, "plain"].map(|name| [first, second].map(|epoch| get(name, epoch, seed)));
+            let [[Some(up), Some(later_up)], [Some(down), Some(later_down)], [Some(plain), Some(later_plain)]] = six
+            else {
+                continue;
+            };
+            let fields = [up, later_up, down, later_down, plain, later_plain];
+            let chosen: Vec<usize> =
+                (0..FREQUENCIES).filter(|&place| fields.iter().all(|field| field.amplitude[place] > 0.0)).collect();
+            let marks = halves(seed);
+            let ahead = |up: &[f64], down: &[f64], place: usize| marks[place] * (up[place] / down[place]).ln();
+            own.push(root(-3.0, 5.0, |exponent| {
+                let grown = |&place: &usize| {
+                    let growth = (later_plain.amplitude[place] / plain.amplitude[place]).ln();
+                    ahead(&up.amplitude, &down.amplitude, place) * (exponent * growth).exp()
+                        - ahead(&later_up.amplitude, &later_down.amplitude, place)
+                };
+                chosen.iter().map(grown).sum()
+            }));
+            across.push(exponent_across(&plain.amplitude, &later_plain.amplitude));
+            let mean = |x: &[f64], y: &[f64]| {
+                chosen.iter().map(|&place| ahead(x, y, place)).sum::<f64>() / chosen.len() as f64
+            };
+            let of_tables = 1.5 * mean(&later_up.table, &later_down.table);
+            tables.push(of_tables);
+            units.push(mean(&later_up.amplitude, &later_down.amplitude) - of_tables);
+        }
+        lines.push(format!(
+            "{from}, {first} to {second} | {} | {} | {} | {}",
+            spread(own),
+            spread(across),
+            spread(tables),
+            spread(units)
+        ));
+    }
+    lines
+}
+
+/// The spread of the head starts: for each `spread` arm and the plain twin the effective number at the start, the number that
+/// the race (`race_count::Race`, exponent 2/3, nothing fitted) run on from the network's own first clock has when the loss of
+/// the clock falls to 0.1, and the numbers of the networks: at the first reading with a loss of 0.1 or less, and at each epoch.
+pub fn spread_table(all: &Fields, shape: Shape) -> Vec<String> {
+    let mut lines = vec![];
+    let arms: std::collections::BTreeSet<(usize, String)> =
+        all.keys().filter(|key| key.1.starts_with("spread")).map(|key| (key.0, key.1.clone())).collect();
+    let starts: std::collections::BTreeSet<usize> = arms.iter().map(|arm| arm.0).collect();
+    let arms = starts.into_iter().map(|from| (from, "plain".to_string())).chain(arms);
+    let (mut every_race, mut every_fall) = (Vec::new(), Vec::new());
+    for (from, arm) in arms {
+        let Some(first) = all.get(&(from, arm.clone(), from)) else { continue };
+        let race = race_count::Race::of(shape.width, shape.hidden, 1.0);
+        let readings: Vec<(usize, &BTreeMap<u32, Field>)> =
+            all.iter().filter(|(key, _)| key.0 == from && key.1 == arm).map(|(key, seeds)| (key.2, seeds)).collect();
+        let [mut begun, mut foretold, mut fallen, mut epochs, mut raced] = [const { Vec::new() }; 5];
+        for (seed, field) in first {
+            begun.push(race_count::effective(&field.amplitude));
+            let finish = race.follow(&field.amplitude, 1.0, &[0.1]);
+            let foretells = finish.first().map(|finish| race_count::effective(&finish.scales));
+            foretold.extend(foretells);
+            let low = |&&(_, seeds): &&(usize, &BTreeMap<u32, Field>)| {
+                seeds.get(seed).is_some_and(|field| race_count::clock_loss(&field.amplitude).0 <= 0.1)
+            };
+            if let (Some(foretells), Some((epoch, seeds))) = (foretells, readings.iter().find(low)) {
+                raced.push(foretells.ln());
+                fallen.push(race_count::effective(&seeds[seed].amplitude));
+                epochs.push(*epoch as f64);
+            }
+        }
+        let logs: Vec<f64> = fallen.iter().map(|count: &f64| count.ln()).collect();
+        let within = if logs.len() > 2 { rank_correlation(&raced, &logs) } else { f64::NAN };
+        every_race.extend(raced);
+        every_fall.extend(logs);
+        lines.push(format!(
+            "{from} {arm} | at the start {} | foretold at 0.1 {} | at the fall {} | its epoch {} | rank correlation of the two {within:.2}",
+            spread(begun),
+            spread(foretold),
+            spread(fallen),
+            spread(epochs)
+        ));
+        for (epoch, seeds) in readings {
+            let numbers = seeds.values().map(|field| race_count::effective(&field.amplitude)).collect();
+            let above = seeds.values().map(|field| race_count::above(&field.amplitude, 0.05) as f64).collect();
+            let losses = seeds.values().map(|field| race_count::clock_loss(&field.amplitude).0).collect();
+            lines.push(format!(
+                "    epoch {epoch} | N {} | above 5% {} | loss of the clock {}",
+                spread(numbers),
+                spread(above),
+                spread(losses)
+            ));
+        }
+    }
+    if every_race.len() > 2 {
+        lines.push(format!("all arms together: rank correlation {:.2}", rank_correlation(&every_race, &every_fall)));
     }
     lines
 }
@@ -511,6 +680,39 @@ mod tests {
             let distance = (log[rows[0][2] as usize] + ORDER - log[candidate]) % ORDER;
             assert_eq!(distance.min(ORDER - distance), 7);
         }
+    }
+
+    /// Leads that grow by the law read as its exponent, across the waves and wave by wave, whatever the waves' own speeds.
+    #[test]
+    fn the_exponent_of_a_law_is_found() -> Result<()> {
+        let grown = |start: f64, speed: f64| (start.powf(-0.6) - 0.6 * speed).powf(-1.0 / 0.6);
+        let first: Vec<f64> = (0..FREQUENCIES).map(|place| 0.01 * (1.0 + place as f64 / 24.0)).collect();
+        let last: Vec<f64> = first.iter().map(|&start| grown(start, 8.0)).collect();
+        assert!((exponent_across(&first, &last) - 0.6).abs() < 1e-9);
+        let (marks, mut text) = (halves(3), String::new());
+        for (arm, sign) in [("plain", 0.0), ("raise=1.1", 1.0), ("lower=1.1", -1.0)] {
+            for (epoch, time) in [(10, 0.0), (20, 1.0)] {
+                for (place, start) in first.iter().enumerate() {
+                    let speed = time * (4.0 + 4.0 * (place % 5) as f64 / 5.0);
+                    let amplitude = grown(start * (sign * marks[place] * 0.001f64).exp(), speed);
+                    text += &format!("3,10,{arm},{epoch},{},{},{amplitude},1,0\n", place + 1, marks[place]);
+                }
+            }
+        }
+        let lines = settled_table(&fields(&[text])?);
+        assert!(lines[1].contains("10 to 20 | 0.60 (0.60 to 0.60) [1]"), "{}", lines[1]);
+        Ok(())
+    }
+
+    /// The gains bring the logarithms together or apart, three tables in each amplitude.
+    #[test]
+    fn a_spread_of_zero_makes_the_waves_level() {
+        let clock = [0.1, 0.2, 0.4, -0.1];
+        let after = |factor: f64| -> Vec<f64> {
+            clock.iter().zip(spread_gains(&clock, factor)).map(|(scale, gain)| scale * gain.powi(3)).collect()
+        };
+        assert!(after(0.0)[..3].iter().all(|scale| (scale - 0.2).abs() < 1e-12) && after(0.0)[3] == -0.1);
+        assert!((after(2.0)[2] / after(2.0)[0] - 16.0).abs() < 1e-9);
     }
 
     #[test]

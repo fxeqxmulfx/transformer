@@ -1030,9 +1030,13 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
         [name, files @ ..] if name == "count-arms" => {
             let texts = files.iter().map(std::fs::read_to_string).collect::<std::io::Result<Vec<_>>>()?;
             let all = race_continue::fields(&texts)?;
-            for table in
-                [race_continue::lead_table(&all), race_continue::late_table(&all), race_continue::offset_table(&all)]
-            {
+            for table in [
+                race_continue::lead_table(&all),
+                race_continue::settled_table(&all),
+                race_continue::spread_table(&all, Shape::parse("128", "1", "128", variant)?),
+                race_continue::late_table(&all),
+                race_continue::offset_table(&all),
+            ] {
                 println!("{}\n", table.join("\n"));
             }
             Ok(())
