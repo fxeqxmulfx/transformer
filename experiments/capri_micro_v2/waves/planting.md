@@ -1,6 +1,115 @@
 # Planting: can we choose the waves?
 
-## Question
+**Answer.** Yes. Double seven frequencies of our choice in the random number table, keep its total power, and in all 16 networks these
+seven are the seven strongest at epoch 300, each at least 200 times stronger than any other (with a gain of 1.5 in all 6 networks, at least 6
+times). The amplitude of a wave in the table at the start decides, steeply: 10% more wins in 53% of the cases, 20% more in 94%, 10% less in 4%,
+untouched in 16%. The odds
+read off untouched networks foretold these numbers, so the natural spread of 4.4% is the same cause at work. It is not the whole
+lottery: at equal amplitudes the rest is drawn anew by any change of the units, the data or the sign of a wave. And the task has a veto:
+a planted set that cannot divide always gets a stranger, mostly one the untouched network would have grown.
+
+Everything is measured on trained networks but the lines marked *derived* and *guess*. The predictions below were committed before
+the runs they speak of; failed ones are marked.
+
+## Results
+
+`won`: 5% of the units' strength at epoch 300. Trials are frequencies; the unit of evidence is the network.
+
+### Dose: four frequencies drawn from 1..47 in each network
+
+| rows' amplitude | networks | foretold | won | in one network, of 4 | others won (foretold from their amplitudes) |
+|---|---|---|---|---|---|
+| × 0.90 | 6 | 0.00 | 1/24 = 0.04 | 0 to 1 | 34 of 258 (38.5) |
+| sham of the size of × 1.20 | 6 | 0.12 ± 0.10 | 4/24 = 0.17 | 0 to 2 | 29 of 258 (31.6) |
+| × 1.10 | 8 | 0.63 | 17/32 = 0.53 | 0 to 4 | 26 of 344 (33.1) |
+| × 1.20 | 8 | 0.95 | 30/32 = 0.94 | 3 to 4 | 6 of 344 (25.3) |
+
+The same frequencies in the same networks, untouched: 0.16. The probit slope of the planted trials is 16.2 [11.7, 34.2], of the untouched
+networks 20.5 [19.4, 21.8]: within the 25% foretold, but the interval is wide. The sham keeps 91% of the untouched winners (foretold: at least 60%).
+Four waves raised by 20% push the others out four times more than their amplitudes alone foretell (6 against 25.3): the waves
+compete, they do not only race side by side.
+
+### The showpiece: 3, 5, 9, 14, 15, 26, 35, and sets drawn for each network
+
+| set, gain | networks | change / rows' norm | the seven are the strongest seven | strangers that won | exactly the seven won (foretold) |
+|---|---|---|---|---|---|
+| chosen, 2 | 8 | 0.30 | 8 | 0 | 3 (7): **failed** |
+| drawn, 2 | 8 | 0.30 | 8 | 0 | 5 (7): **failed** |
+| chosen, 1.5 | 6 | 0.16 | 6 | 0 | 0 (3): **failed** |
+
+What fails is not a stranger but a planted wave still below the 5% mark: every winner in all 22 networks is a planted one, 5 to 7 of
+the seven (an untouched network has 4 to 11 winners at this epoch, median 6, and 0 to 3 of these seven, over 182 networks). That the seven are the strongest seven was read after the marks had failed; it has
+no threshold, and by chance it is one in 74 million a network. Two networks that missed one member, 1021 and 1023, were trained on: at epochs 600 and 1000
+both have exactly the seven; at 1500 both also have frequency 10 (**failed**: exactly seven at 1500 was foretold). In both, 10 was the
+strongest loser at epoch 100 of the untouched network; that it is the same number in both may be chance or a need of the set, not tested.
+
+All 22 answer more held-out cells at epoch 300 than the same network untouched (median +124 to +212 of 4656); with the sham 1 of 6
+does, with gain 1.20 on four waves 2 of 8. Not foretold.
+
+### What the task needs
+
+| planted at gain 2 | networks | strangers of the missing kind | held out right at 300 |
+|---|---|---|---|
+| 2, 10, 14, 22, 26, 34, 38 | 5 | in 5 (7; 25; 19; 41; 7) | 2007 to 3101 |
+| 3, 9, 15, 21, 27, 33, 39 | 3 | in 3 (17; 25 and 46; 31) | 1366 to 2648 |
+| the 22 fair sets above | 22 | no stranger in any | 4505 to 4655 |
+
+*Derived:* on even frequencies `x` and `-x = 5^48 x` have the same waves, on multiples of 3 `x` and `5^32 x`, so the set alone cannot answer. As foretold,
+8 of 8 (against 0 of 22: 1.7e-7, Fisher). Which stranger comes is again the start's choice: 7 of the 9 had won in the same network untouched, where
+1.4 are expected by chance. Read afterwards, not foretold.
+
+### Removal, flip, swap
+
+| start | networks | the wave itself won | the other winners kept |
+|---|---|---|---|
+| a winner cut out of the rows | 6 | 0 (foretold at most 1 of 12) | 0.76 (at least 0.70) |
+| a loser cut out | 2 | 0 | 0.62 (at least 0.70): **failed**, two networks |
+| a winner times -1 | 5 | 1 (at least 60%): **failed** | 0.71 |
+
+The 10 newcomers after a cut have median rank 5 among the 41 or so losers of the untouched network by drive at epoch 100
+(foretold at most 8, chance 21). The arm that also blinds `Up` and `Down` was not run; units read nothing of a wave that is not in the rows.
+
+| start of A with | networks | A's winners kept (range) | B's winners got (range) | foretold A, B: first | then derived |
+|---|---|---|---|---|---|
+| rows of B | 4 | 0.08 | 0.43 (0.29 to 0.57) | 0.15, 0.45 | 0.37, 0.32 |
+| units of B | 4 | 0.35 (0.29 to 0.50) | 0.18 | 0.45, - | 0.57, 0.20; then 0.8 to 0.9: **failed** |
+| data of B | 4 | 0.35 (0.17 to 0.57) | 0.07 | 0.65, -: **failed** | 0.47, 0.26; then 0.35 |
+| only B's power profile | 4 | 0.31 | 0.25 (0.14 to 0.38) | 0.25, 0.35 | 0.37, 0.32 |
+
+By chance 0.12 to 0.20. The rows carry the winners more than anything else, but no part carries them alone.
+
+*Guess, made after these results:* the amplitudes in the table are 45% of the lottery (0.85 of 1.90 in the fit below) and all the rest is one draw that hangs on
+every detail at once, so changing the units, the data or the sign of a wave draws it anew, while a change of 6% of the table (the sham) does not.
+Then any such swap leaves P(Z₂ > 1.18 | Z₁ > 1.18) at correlation 0.45, that is 0.32. Seen: 9/26, 9/26, 12/28, 7/28 for the four swaps, 37/108 = 0.34 together,
+and 1/5 for the flip. The parts do not add up as separate shares of luck, which is what the derivation below assumed.
+
+## Limits
+
+- Few networks an arm (2 to 8). The swaps have 4 pairs; only the pooled number means much. The arms were cut for the GPU's time, before their
+  results except where said: after the first piece the sham, the doses, removal, swaps and the unfair sets were cut further, blind to their own results.
+- One shape (W128, H128, one block), one recipe, one table. `won` at epoch 300; latecomers join later (untouched networks: 5 to 8 winners at epoch 250, 8 to 10 at the end).
+- Four planted waves share a network, so trials within one are not independent; the interval of the slope draws networks again.
+- A gain of 2 is far outside the natural spread. Gains of 1.1 and 1.2 are 2 and 4 of its deviations.
+- Why the table's amplitude counts twelve times more than the units' is not explained here. A guess: the updates rewrite `Up` and `Down` along
+  the waves of the table, so a unit forgets its start and the table does not.
+- GPU time 14 minutes for 99 networks (10 of them checks), two above the 12 asked for, with other programs on the GPU.
+
+## Commands
+
+    waves/planting/plans.sh WAVES.csv                                       the plans (WAVES.csv: `waves` on seeds 1001..1012, epoch 300)
+    waves/planting/queue.sh BINARY OUTDIR GPU_SLOT                          the runs, OUTDIR/piece-1.csv to piece-7.csv
+    BINARY waves 128 1 128 natural.csv .../e00000.bin .../e00100.bin .../e00300.bin ... --bound 6      the untouched networks
+    BINARY planting-odds natural.csv 300 natural                            the odds
+    BINARY planting-odds piece-2.csv 300 planted                            the slope of the planted trials
+    BINARY planting-sets piece-N.csv 300 natural.csv -1.542 20.53           every table above, network by network
+
+Outputs: `runs/race/planting/` (ignored by git). A network trained here untouched repeats the shared run in every printed digit (8 seeds).
+
+---
+
+# The predictions as they were written
+
+## The question
 
 Does the random start decide which frequencies a network ends with, and which part of the start? If so, a start changed on
 purpose must give the waves we choose. Everything here trains networks; nothing is read off untouched ones but the first fit.
