@@ -277,3 +277,12 @@ still a formula of the first weights with nothing fitted. It holds the self copy
 20. In the networks without the path, with `u v / 2` and with the even half alone (5) is the wrong start: blow-up times without row power from (5) at most 0.62 and
     at least 0.05 below the plain ones.
 21. In the networks with equal powers `S` from (5) has at least 0.66; the best score known to these notes there was the Adam race, 0.657.
+
+*Written after 13 to 21 had been read, before any network of the two new recipes was trained.* An intervention for equation (5). `u_i(a) = Up_i · r_a` and `w_i(q) = Down_i · r_q` read
+the same rows, so `û ∓ ŵ` belong to `(Up_i ∓ Down_i)/√2`, two independent Gaussian matrices of one size. Either can be drawn anew (that of the seed 5000 higher)
+with the other kept: *kept difference* and *kept sum*. Both are Gaussian starts like any other, both change `Up` and `Down` by the same amount
+(each correlates with its first self at 0.707), the table stays.
+
+22. In the real network the kept difference keeps the outcome and the kept sum does not: correlation of the final strengths with the original's 0.60 (0.50 to 0.70)
+    against 0.35 (0.25 to 0.45; the table alone gave 0.29), paired difference at least 0.15.
+23. Without the path the two are alike: paired difference 0 ± 0.1.
