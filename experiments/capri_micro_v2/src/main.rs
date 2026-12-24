@@ -31,6 +31,7 @@ mod race_timeline;
 mod race_continue;
 mod race_count;
 mod race_lead;
+mod race_census;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -1330,6 +1331,66 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
             .into()),
     }
 }
+/// `census WAVES.csv CURVES.csv EPOCH`: which frequencies win at `EPOCH`, how many and with whom, over the
+/// networks of a file of `waves` and the curves of their training (`waves/census.md`).
+/// `census pressure WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the pull of the loss on every frequency.
+/// `census interplay WAVES.csv PRESSURE.csv`: whether that pull says which waves grow.
+/// `census group-table FILE`: the table of `Z/2 × Z/48` for `train --table`; `census group WIDTH 1 HIDDEN FILE.bin...`:
+/// the characters of that group which win in each checkpoint.
+/// `census plant WIDTH 1 HIDDEN DIR FROM TO`: the starts of three arms with planted waves for the seeds `FROM..=TO`.
+/// `census flow WAVES.csv PRESSURE.csv FROM TO`: the flow of the 48 heights from epoch `FROM` to `TO`.
+/// `census planted DIR`: what those networks did; `census checks WAVES.csv PRESSURE.csv`: the checks of the review.
+/// `census units`: how often one unit alone would end at 48 (`race_census::unit_race`).
+fn census(args: &[String], variant: Variant) -> Result<()> {
+    match args {
+        [mode, width, depth, hidden, out, files @ ..] if mode == "pressure" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+            writeln!(out, "{}", race_census::PRESSURE_HEADER)?;
+            for files in files.chunks(3) {
+                let blocks: Vec<Result<Vec<String>>> = std::thread::scope(|scope| {
+                    let read = |file| scope.spawn(move || race_census::pressure_rows(Path::new(file), shape));
+                    let workers: Vec<_> = files.iter().map(read).collect();
+                    workers.into_iter().map(|worker| worker.join().expect("a worker reads its file")).collect()
+                });
+                for block in blocks {
+                    for row in block? {
+                        writeln!(out, "{row}")?;
+                    }
+                }
+            }
+        }
+        [mode, width, depth, hidden, folder, from, to] if mode == "plant" => {
+            let seeds: Vec<u32> = (from.parse()?..=to.parse()?).collect();
+            race_census::planted::write_starts(Shape::parse(width, depth, hidden, variant)?, Path::new(folder), &seeds)?;
+        }
+        [mode, file] if mode == "group-table" => std::fs::write(file, race_census::group_table())?,
+        [mode, width, depth, hidden, files @ ..] if mode == "group" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            println!("file,winners,real winners,the winners (m n)");
+            for file in files {
+                let winners = race_census::group_winners(&State::load(Path::new(file))?.params, shape);
+                let real = winners.iter().filter(|winner| winner.1 % 24 == 0).count();
+                let list: Vec<String> = winners.iter().map(|(m, n)| format!("{m} {n}")).collect();
+                println!("{file},{},{real},{}", winners.len(), list.join(";"));
+            }
+        }
+        [mode] if mode == "units" => {
+            let odds = race_census::unit_race(60_000, &mut data::Random(1));
+            println!("odds of 48 against another frequency in one unit: {odds:.2}");
+        }
+        [mode, waves, pressure, from, to] if mode == "flow" => {
+            print!("{}", race_census::flows(waves, pressure, from.parse()?, to.parse()?)?)
+        }
+        [mode, waves, pressure] if mode == "checks" => print!("{}", race_census::checks::report(waves, pressure)?),
+        [mode, folder] if mode == "planted" => print!("{}", race_census::planted::report(folder)?),
+        [mode, waves, pressure] if mode == "interplay" => print!("{}", race_census::interplay(waves, pressure)?),
+        [waves, curves, epoch] => print!("{}", race_census::report(waves, curves, epoch.parse()?)?),
+        _ => return Err("usage: census WAVES.csv CURVES.csv EPOCH, or census pressure|interplay|checks|flow|units|group-table|group|plant|planted ...".into()),
+    }
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -1519,6 +1580,9 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|c| c.starts_with("count")) {
         return count(&args, variant);
     }
+    if args.first().is_some_and(|c| c == "census") {
+        return census(&args[1..], variant);
+    }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
     }
@@ -1533,14 +1597,14 @@ fn main() -> Result<()> {
     {
         return measure(cmd, &args[1..], variant);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--save-at EPOCH,...] [--cells COUNT] [--start FILE.bin (SEED in its name stands for the seed)] [--table FILE] [--mask 643|647] [--bound C]; a seed is S or WEIGHTS/SPLIT/BATCHES";
     let when = match (take_count(&mut args, "--save")?, take_text(&mut args, "--save-at")?) {
         (Some(count), None) => Some(When::Every(count)),
         (None, Some(list)) => Some(When::At(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?)),
         (None, None) => None,
         _ => return Err("--save and --save-at exclude each other".into()),
     };
-    let weights = take_text(&mut args, "--start")?.map(|file| State::load(Path::new(&file))).transpose()?;
+    let first = take_text(&mut args, "--start")?;
     let table = match take_text(&mut args, "--table")? {
         Some(file) => {
             let text = std::fs::read_to_string(file)?;
@@ -1552,7 +1616,6 @@ fn main() -> Result<()> {
         }
         None => None,
     };
-    let start = Start { weights: weights.map(|state| state.params), table };
     let hold = take_count(&mut args, "--hold")?;
     let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
@@ -1564,9 +1627,14 @@ fn main() -> Result<()> {
     let shape = Shape::parse(width, depth, hidden, variant)?;
     let epochs: usize = epochs.parse()?;
     let seeds: Vec<Seeds> = seeds.split(',').map(str::parse).collect::<Result<_>>()?;
-    if start.weights.as_ref().is_some_and(|weights| weights.len() != shape.parameters()) {
-        return Err("--start holds the weights of another shape".into());
-    }
+    let start = |seed: &Seeds| -> Result<Start> {
+        let load = |file: &String| State::load(Path::new(&file.replace("SEED", &seed.to_string())));
+        let weights = first.as_ref().map(load).transpose()?.map(|state| state.params);
+        if weights.as_ref().is_some_and(|weights| weights.len() != shape.parameters()) {
+            return Err("--start holds the weights of another shape".into());
+        }
+        Ok(Start { weights, table: table.clone() })
+    };
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
     // Runs of mask 643 keep the names they had before mask 647.
@@ -1598,7 +1666,7 @@ fn main() -> Result<()> {
             let s = run(
                 &cuda,
                 shape,
-                (seed, &start),
+                (seed, &start(seed)?),
                 (adamw, recipe::Recipe::parse(trial)?),
                 epochs,
                 &mut curve,
