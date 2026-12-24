@@ -94,3 +94,17 @@ A sweep without a choice of mine: every monomial of degree 1 to 4 in the six num
 the 128 units (108 sums). If the start decides a wave's fate through a low power of what single units read and write of *that wave*, these hold it.
 
 19. The sums alone at epoch 0: 0.50 (0.45 to 0.55) over five folds; beside the listed columns they add 0.01 or less.
+
+Seen since (choosing starts only): on the whole table two orders of the batches agree at 0.977 (60 starts), so there the start decides nearly everything; the listed quantities read
+0.605 of that at epoch 0, 0.70 at 3, 0.78 at 8. All sums over the units add 0.01, products of quantities nothing. And 14 failed: turning 23 waves lowers the agreement among the 24
+*left alone* to 0.55 (turned: 0.38). A wave's fate is not its own. Which joint property of all phases is it? Two more arms and six columns.
+
+- `shifted`: the rows are renamed `x → 5^τ x`, `τ` at random. Every wave turns, by `2πkτ/96`. This is exact: no row is normalized again, all copies, overlaps, the Gram matrix *and* the
+  relations of three waves `j + l = k` (`u_j u_l w̄_k`) stay. What changes is where the origin `x = 1` lies, that is the drive (by the phase `−kτ`) and the real parts.
+- `shaken`: turning disturbs the lengths of the rows, and normalizing them moves the waves left alone by a little. This control gives all waves as much noise without turning any.
+- `triad_*`: the square of the activation pushes `w` along `−(u²)_k` and `u` along `−(u w)_k`, sums over all `j + l = k`.
+
+20. `shaken`: 0.95 or more. If it is below 0.85, `partly` says little.
+21. `shifted` agrees with the untouched network at 0.70 (0.60 to 0.80), above `turned` (0.52): half of what turning destroys is in the relations of three waves, the other half in the
+    origin.
+22. The triads raise the correlation at epoch 0 by 0.01 to 0.03.

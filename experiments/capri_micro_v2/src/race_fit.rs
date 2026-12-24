@@ -140,14 +140,19 @@ enum Arm {
     Planted,
     /// As `First`, from a start in which half of the waves, drawn at random, are turned by random angles.
     Partly,
+    /// As `First`, from a start whose rows are renamed `x → 5^τ x`: the wave `k` turns by `2πkτ/96`, and nothing else changes.
+    Shifted,
+    /// As `First`, from a start whose waves get as much noise as `Partly` puts on those it leaves alone.
+    Shaken,
     /// As `Whole`, in another order: what the batches alone change.
     Again,
     /// The shared networks of the first round, with their natural powers; they are only read.
     Natural,
 }
 
-const ARMS: [Arm; 9] = [
-    Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Again, Arm::Natural,
+const ARMS: [Arm; 11] = [
+    Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::Again,
+    Arm::Natural,
 ];
 
 impl Arm {
@@ -160,6 +165,8 @@ impl Arm {
             Arm::Turned => "turned",
             Arm::Planted => "planted",
             Arm::Partly => "partly",
+            Arm::Shifted => "shifted",
+            Arm::Shaken => "shaken",
             Arm::Again => "again",
             Arm::Natural => "natural",
         }
@@ -310,7 +317,7 @@ pub fn command(args: &[String]) -> Result<()> {
     };
     match words[..] {
         [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
-            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly or again")?;
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly, shifted, shaken or again")?;
             let last = last.first().map(|last| last.parse()).transpose()?;
             train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
@@ -318,6 +325,10 @@ pub fn command(args: &[String]) -> Result<()> {
             quantities::read(Path::new(directory), Path::new(out), seeds(from, count)?)
         }
         ["effects", directory, from, count] => plant::effects(Path::new(directory), seeds(from, count)?),
+        ["kept", from, count] => {
+            plant::kept(seeds(from, count)?);
+            Ok(())
+        }
         ["learn", ref rest @ ..] => learn::command(rest),
         _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | learn ...".into()),
     }

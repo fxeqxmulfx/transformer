@@ -5,7 +5,7 @@ use super::*;
 use std::io::Write;
 
 /// The columns of `read` after the arm, the start, the epoch and the frequency.
-pub const NAMES: [&str; 92] = [
+pub const NAMES: [&str; 98] = [
     // What the network holds of the wave: its share of the rows' power, `Σ A B C / 8` and the drive.
     "row_power", "size", "drive",
     // Of the rows alone: `e·e` (more cosine than sine), its square (circle or line), `e* J e` squared, how few channels
@@ -48,6 +48,10 @@ pub const NAMES: [&str; 92] = [
     // The units one by one: with `d_i = u v̄ w̄`, `|Σ d_i|²`, the sum of the positive `Re d_i`, that of their squares, of
     // `Re d_i |Re d_i|`, and of `Re d_i` times the unit's own pace.
     "drive_square", "aligned", "aligned_square", "drive_bent", "drive_pace",
+    // Three waves at a time: the square of the activation writes `u_i(a)²` and pushes `w` along `−(u²)_k` and `u` along
+    // `−(u w)_k`, products of the other waves with `j + l = k`; what this adds to the drive, `−Re Σ u v̄ (u²)_k*` and
+    // `−Re Σ (u w)_k v̄ w̄`; the powers of the two pushes; how far they go along those through `G`.
+    "triad_drive_w", "triad_drive_u", "triad_w", "triad_u", "triad_gram_w", "triad_gram_u",
 ];
 
 /// The exponents of `Re u, Im u, Re v, Im v, Re w, Im w` in every monomial of degree 1 to 4 that `x → 1/x` leaves alone:
@@ -415,6 +419,15 @@ impl Waves {
             sum(&|unit| against(u[unit], times(v_push[unit], w[unit])).0),
             sum(&|unit| against(u[unit], times(v[unit], w_push[unit])).0),
         ]);
+        let (uu, uw) = (&self.squares[0][frequency], &self.squares[1][frequency]);
+        let triads = [
+            -sum(&|unit| against(u[unit], times(v[unit], uu[unit])).0),
+            -sum(&|unit| against(uw[unit], times(v[unit], w[unit])).0),
+            power(uu),
+            power(uw),
+            copy(uu, w_push).0,
+            copy(uw, u_push).0,
+        ];
         let pace = |unit: usize| {
             let [u, v, w] = [u, v, w].map(|role| square(role[unit]));
             u * v + u * w + v * w
@@ -426,6 +439,7 @@ impl Waves {
             sum(&|unit| product(unit).0 * product(unit).0.abs()),
             sum(&|unit| product(unit).0 * pace(unit)),
         ]);
+        values.extend(triads);
         assert_eq!(values.len(), NAMES.len());
         values
     }

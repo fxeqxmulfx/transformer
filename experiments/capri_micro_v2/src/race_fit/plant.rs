@@ -105,6 +105,19 @@ fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
     (0..5).for_each(|_| turn(weights, wanted));
 }
 
+/// By how much the logarithm is shifted in `Shifted`: 1 to 95.
+fn shift(seed: u32) -> usize {
+    1 + data::Random(u64::from(seed) ^ 0x7368696674000001).next() as usize % (ORDER - 1)
+}
+
+/// `|⟨first, second⟩|` of two waves of length one: 1 if they differ by a phase.
+fn closeness(first: &[Complex], second: &[Complex]) -> f64 {
+    let sum = first.iter().zip(second).fold((0.0, 0.0), |sum, (first, second)| {
+        (sum.0 + first.0 * second.0 + first.1 * second.1, sum.1 + first.1 * second.0 - first.0 * second.1)
+    });
+    sum.0.hypot(sum.1) / (power(first) * power(second)).sqrt()
+}
+
 /// The start of an arm.
 pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
     let (mut weights, order) = (even_start(seed), order(seed));
@@ -130,6 +143,31 @@ pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
             // Normalizing the turned rows shifts the copies a little; `Down` puts them back.
             let copies = column(&weights, "copy_uw");
             settle(&mut weights, &wanted);
+            set_copies(&mut weights, &copies);
+        }
+        Arm::Shifted => {
+            let numbers = numbers_by_logarithm();
+            let shift = shift(seed);
+            let old = weights.clone();
+            for (time, &number) in numbers.iter().enumerate() {
+                let from = numbers[(time + shift) % ORDER];
+                weights[number * WIDTH..][..WIDTH].copy_from_slice(&old[from * WIDTH..][..WIDTH]);
+            }
+        }
+        Arm::Shaken => {
+            // The share of a wave that `Partly` puts across the old one, on the waves it leaves alone.
+            let (old, new) = (row_waves(&weights[..P * WIDTH]), row_waves(&start(Arm::Partly, seed)[..P * WIDTH]));
+            let across = |place: usize| 1.0 - closeness(&old[place], &new[place]).powi(2);
+            let alone = &order[COUNT / 2..];
+            let share = alone.iter().map(|&place| across(place)).sum::<f64>() / alone.len() as f64;
+            let copies = column(&weights, "copy_uw");
+            let mut random = data::Random(u64::from(seed) ^ 0x7368616b65000001);
+            for row in weights[..P * WIDTH].chunks_exact_mut(WIDTH) {
+                let deviation = (row.iter().map(|value| value * value).sum::<f32>() / WIDTH as f32).sqrt();
+                let noise = random.normals(WIDTH, f64::from(deviation) * (share / (1.0 - share)).sqrt());
+                row.iter_mut().zip(noise).for_each(|(value, noise)| *value += noise);
+            }
+            equalize(&mut weights[..P * WIDTH]);
             set_copies(&mut weights, &copies);
         }
         Arm::Planted => {
@@ -168,6 +206,21 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
         if let Some(plain) = &plain {
             note("untouched: correlation with its copies", product(plain, &old));
         }
+        // The network on the whole table shares neither half nor batches with the others: what they have in common with it is
+        // the start's.
+        if let Some(whole) = outcome(Arm::Whole, seed) {
+            for (arm, name) in [
+                (Arm::First, "untouched: agreement with the network on the whole table"),
+                (Arm::Copies, "copies shuffled: agreement with the untouched network on the whole table"),
+                (Arm::Turned, "turned: agreement with the untouched network on the whole table"),
+                (Arm::Partly, "partly turned: agreement with the untouched network on the whole table"),
+                (Arm::Shifted, "logarithm shifted: agreement with the untouched network on the whole table"),
+            ] {
+                if let Some(result) = outcome(arm, seed) {
+                    note(name, product(&result, &whole));
+                }
+            }
+        }
         if let Some(result) = outcome(Arm::Copies, seed) {
             let new = standardized(&column(&start(Arm::Copies, seed), "copy_uw"));
             note("copies shuffled: correlation with the new copies", product(&result, &new));
@@ -185,6 +238,14 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
             if let Some(plain) = &plain {
                 note("turned: the same groups in the untouched network", product(plain, &group));
                 note("turned: agreement with the untouched network", product(&result, plain));
+            }
+        }
+        for (arm, name) in [
+            (Arm::Shifted, "logarithm shifted: agreement with the untouched network"),
+            (Arm::Shaken, "noise as in partly turned: agreement with the untouched network"),
+        ] {
+            if let (Some(result), Some(plain)) = (outcome(arm, seed), &plain) {
+                note(name, product(&result, plain));
             }
         }
         if let (Some(result), Some(plain)) = (outcome(Arm::Partly, seed), &plain) {
@@ -217,6 +278,32 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
         println!("{name},{},{value:.3},{error:.3}", values.len());
     }
     Ok(())
+}
+
+/// `fit kept FROM COUNT`: how much of every quantity of a start an intervention leaves, as a correlation over the waves.
+pub fn kept(seeds: std::ops::Range<u32>) {
+    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken];
+    let mut sums = vec![[0.0; 5]; NAMES.len()];
+    let count = f64::from(seeds.end - seeds.start);
+    for seed in seeds {
+        let table = |weights: &[f32]| -> Vec<Vec<f64>> {
+            let waves = Waves::of(weights).with_pulls(weights);
+            (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect()
+        };
+        let of = |table: &[Vec<f64>], place: usize| standardized(&table.iter().map(|line| line[place]).collect::<Vec<_>>());
+        let plain = table(&even_start(seed));
+        for (which, arm) in arms.into_iter().enumerate() {
+            let changed = table(&start(arm, seed));
+            for (place, sums) in sums.iter_mut().enumerate() {
+                sums[which] += product(&of(&plain, place), &of(&changed, place)) / count;
+            }
+        }
+    }
+    println!("quantity,copies,turned,partly,shifted,shaken");
+    for (name, sums) in NAMES.iter().zip(&sums) {
+        let cells: Vec<String> = sums.iter().map(|sum| format!("{sum:.2}")).collect();
+        println!("{name},{}", cells.join(","));
+    }
 }
 
 /// The share of the pairs of `area` in which the score is the same.
@@ -267,6 +354,41 @@ mod tests {
         assert!(angles[..COUNT / 2].iter().sum::<f64>() > 20.0 && angles[COUNT / 2..].iter().all(|&angle| angle < 0.1));
         let old = column(&plain, "copy_uw");
         assert!(largest(&old, &column(&partly, "copy_uw")) < 0.02 * estimate(&old).1 * (COUNT as f64).sqrt());
+    }
+
+    /// A shifted start answers as the old one would with other names: every steady column stays to the last digits, the drive of
+    /// the wave `k` turns by `−kτ`; the noise of a shaken start is that of the waves left alone in a partly turned one.
+    #[test]
+    fn a_shift_turns_the_waves_and_nothing_else() {
+        let (plain, shifted) = (even_start(13), start(Arm::Shifted, 13));
+        for name in ["copy_uw", "crowd_rows", "crowd_uw", "pace", "gram_copy_uw", "gram_w", "ellipticity", "w_in_u"] {
+            let (old, new) = (column(&plain, name), column(&shifted, name));
+            assert!(largest(&old, &new) < 1e-4 * old.iter().map(|value| value.abs()).fold(0.0, f64::max), "{name}");
+        }
+        assert!(largest(&column(&plain, "drive"), &column(&shifted, "drive")) > 1e-3);
+        let [old, partly, shaken] =
+            [Arm::First, Arm::Partly, Arm::Shaken].map(|arm| row_waves(&start(arm, 13)[..P * WIDTH]));
+        let lost = |new: &[Vec<Complex>]| {
+            order(13)[COUNT / 2..].iter().map(|&place| 1.0 - closeness(&old[place], &new[place]).powi(2)).sum::<f64>()
+        };
+        assert!((lost(&shaken) / lost(&partly) - 1.0).abs() < 0.3, "{} {}", lost(&shaken), lost(&partly));
+    }
+
+    /// The columns called steady do not change when the waves are turned, but for the little that normalizing the rows moves.
+    #[test]
+    fn steady_columns_do_not_see_a_turn() {
+        let plain = even_start(12);
+        let mut turned = plain.clone();
+        rotate(&mut turned, &(0..COUNT).map(|place| if place == 20 { 1.3 } else { 0.0 }).collect::<Vec<_>>());
+        for (place, name) in NAMES.iter().enumerate() {
+            if ["pull_", "step_", "triple_", "triad_"].iter().any(|part| name.starts_with(part)) {
+                continue;
+            }
+            let [old, new] = [&plain, &turned].map(|weights| column(weights, name));
+            let moved = (new[20] - old[20]).abs() / (estimate(&old).1 * (COUNT as f64).sqrt());
+            let phased = super::super::learn::PHASED.contains(name);
+            assert!(phased || moved < 0.6, "{name} {place} {moved}");
+        }
     }
 
     /// Turned waves are cosines and sines, with the powers equal and the copies as before.

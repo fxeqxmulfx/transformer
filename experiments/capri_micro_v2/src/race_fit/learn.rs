@@ -15,9 +15,10 @@ fn tested(start: u32) -> bool {
     start >= 3201 || (1131..2000).contains(&start)
 }
 /// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
-const LOGARITHMIC: [&str; 19] = [
+const LOGARITHMIC: [&str; 21] = [
     "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
-    "uw_square", "vw_square", "pace", "uvw_square", "participation", "gram_u", "gram_v", "gram_w", "aligned", "aligned_square",
+    "uw_square", "vw_square", "pace", "uvw_square", "participation", "gram_u", "gram_v", "gram_w", "aligned", "aligned_square", "triad_u",
+    "triad_w",
 ];
 
 /// One checkpoint: `columns[c][k - 1]`, standardized.
@@ -300,13 +301,30 @@ fn average(columns: &[&Vec<f64>]) -> Vec<f64> {
     standardized(&sums)
 }
 
-/// The places of the columns named in `names`, joined by `+`: `all` for the listed quantities, `sums` for the sums of
-/// monomials over the units.
+/// The quantities that change when a wave is turned as a whole, `e_k → e^{iθ} e_k`. All others, but for the pulls, which are the
+/// loss's own mixture, stay.
+pub const PHASED: [&str; 29] = [
+    "drive", "cosine_excess", "constant_along", "constant_turned", "zero_along", "twist_uw", "twist_vw", "twist_uv",
+    "doubling_u", "doubling_v", "doubling_uv", "fair_drive", "real_u", "real_v", "real_w", "real_drive_u",
+    "real_drive_w", "real_drive_uw", "triple_u", "triple_w", "gram_drive_u", "gram_drive_v", "gram_drive_w", "aligned",
+    "aligned_square", "drive_bent", "drive_pace", "triad_drive_w", "triad_drive_u",
+];
+
+/// The places of the columns named in `names`, joined by `+`: `all` for the listed quantities, `phased`, `pulls` and `steady`
+/// for the three parts of them, `sums` for the sums of monomials over the units.
 fn places(data: &Data, names: &str) -> Result<Vec<usize>> {
     let mut places = Vec::new();
     for name in names.split('+') {
         match name {
             "all" => places.extend(0..NAMES.len()),
+            "phased" | "pulls" | "steady" => {
+                let part = |known: &str| match known {
+                    known if known.starts_with("pull_") || known.starts_with("step_") => "pulls",
+                    known if PHASED.contains(&known) => "phased",
+                    _ => "steady",
+                };
+                places.extend((0..NAMES.len()).filter(|&place| part(NAMES[place]) == name));
+            }
             "sums" => places.extend(NAMES.len()..data.names.len()),
             name => places.push(data.place(name)?),
         }
@@ -403,6 +421,35 @@ fn chain(data: &Data, arm: &str, target: &str, names: &str) -> Result<()> {
     Ok(())
 }
 
+/// `learn trace FILES ARM TARGET`: the forecast of the outcome of `TARGET` that all quantities of the arm give at each epoch, itself
+/// foretold from the quantities at every earlier epoch: where on the way the knowledge comes in. Five folds, the starts before the test.
+fn trace(data: &Data, arm: &str, target: &str) -> Result<()> {
+    let (size, epochs) = (data.place("size")?, data.epochs(arm));
+    println!("forecast at,itself,{}", epochs.iter().map(|epoch| format!("from {epoch}")).collect::<Vec<_>>().join(","));
+    for &late in &epochs[1..] {
+        let mut lates = Vec::new();
+        for start in data.starts().into_iter().filter(|&start| !tested(start)) {
+            if let (Some(table), Some(outcome)) = (data.table(arm, late, start), data.column(target, END, start, size)) {
+                lates.push(Case { start, inputs: inputs(data, table, "all")?, outcome: outcome.clone() });
+            }
+        }
+        let (weights, _, itself) = fit(&lates.iter().collect::<Vec<_>>());
+        let mut cells = Vec::new();
+        for &early in epochs.iter().filter(|&&early| early < late) {
+            let mut cases = Vec::new();
+            for case in &lates {
+                if let Some(table) = data.table(arm, early, case.start) {
+                    let outcome = foretold(&weights, &case.inputs);
+                    cases.push(Case { start: case.start, inputs: inputs(data, table, "all")?, outcome });
+                }
+            }
+            cells.push(format!("{:.2}", choose(&cases.iter().collect::<Vec<_>>()).1));
+        }
+        println!("{late},{itself:.3},{}", cells.join(","));
+    }
+    Ok(())
+}
+
 pub fn command(words: &[&str]) -> Result<()> {
     let epochs = |list: &str| -> Result<Vec<usize>> { Ok(list.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?) };
     match *words {
@@ -417,6 +464,7 @@ pub fn command(words: &[&str]) -> Result<()> {
             }
             Ok(())
         }
+        ["trace", files, arm, target] => trace(&Data::load(files)?, arm, target),
         ["chain", files, arm, targets, names] => {
             let data = Data::load(files)?;
             targets.split(',').try_for_each(|target| chain(&data, arm, target, names))
