@@ -62,3 +62,25 @@ Medians over networks unless said otherwise.
    but at most one of them.
 8. **Pull.** Until epoch 30 the median pull on the winners is within 10% of the median pull on the losers;
    at epoch 300 both are below 0.1.
+
+## Predictions of the second round, written after the first tables of 94 shared networks
+
+The first tables (below, *Results*) broke predictions 1, 2 (its pace), 3 (its split) and 5. They suggest another
+law. The path past the block gives the candidate `q = a` the vote `⟨r_a, r_a⟩ = 128` on every cell, wrong unless
+`b = 1`. Wave `k` of the table takes part in this vote with `128 S_k cos k(log a − log q)`, `S_k` its share. So
+each wave pays a *tax*, proportional to its power, whatever its phases do; and it earns by the clock, `3 (g/s) F_k D_k`,
+which grows faster than its power. Let `P_k` be minus the derivative of the training loss by the logarithm of
+the amplitude of wave `k` in the normalized table, all three roles together. The *fitness* `P_k/S_k` then
+decides: under gradient descent `d ln S_k/dt` is proportional to `P_k/S_k − Σ_j P_j`. The part of `P_k` that comes
+past the block is the tax, the rest is what the block earns.
+
+9. **Tax.** Up to epoch 100 the part past the block is negative for at least 95% of the frequencies, and
+   `tax/S_k` is the same for all: its standard deviation over the frequencies of a network is under 25% of its mean.
+10. **Threshold.** The fitness of the median loser is below the mean `Σ_j P_j` at every epoch from 12 on. That
+    of the median winner goes above it between epochs 45 and 100. At epoch 70 the chance that a winner's fitness is
+    above a loser's is over 0.9.
+11. **It is the force that moves them.** Between epochs 45 → 70, 70 → 100, 100 → 150 the rank correlation, over
+    the 48 frequencies of a network, of the fitness at the start with the change of `ln S_k` is at least 0.7.
+12. **Without the tax.** A network trained with the path past the block taken out of the logits (`z = ⟨g·RMSNorm(Down f), r_q⟩`)
+    has no reason to put half of its table into a constant: at epoch 300 the constant holds under 10%, and the median loser
+    keeps at least half of its table amplitude, where it now keeps 0.40.
