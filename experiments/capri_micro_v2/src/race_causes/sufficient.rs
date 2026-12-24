@@ -1143,7 +1143,7 @@ mod tests {
         Ok(())
     }
 
-    /// Signs drawn apart keep the amplitudes alone; another constant leaves the waves, another plane all waves but one.
+    /// Signs drawn apart keep the amplitudes and lose the map; another constant leaves the waves, another plane all waves but one.
     #[test]
     fn what_is_drawn_anew_is_only_that() -> Result<()> {
         let whole = framed("equal", 13)?;

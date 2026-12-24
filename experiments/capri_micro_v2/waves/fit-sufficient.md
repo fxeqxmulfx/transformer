@@ -10,13 +10,18 @@ same Gaussian law, and trains on the same half with the same batches. What keeps
 
 ## Answer
 
-- **No single thing in the start is enough.** With the 48 row powers made equal and the whole table for training, where the start alone decides (a new batch order leaves 0.93 of the order of the final
-  strengths and 0.88 of the winners), no one kind of thing keeps half of that: the table alone keeps 0; the table and every size a unit reads 0.23; these and the map `Down·Up` 0.44 (winners 0.01, 0.14, 0.33).
-- **What can be named:** the sizes (0.23) and the linear map from what the units read to what they write (0.21 ± 0.03 more). The clock's own term, the drive `Σ_i u v w` at the start, adds 0.00 ± 0.04.
-- **Not one unit and not one wave.** What each unit reads of each wave, sizes and phase sums together, keeps 0.20 (on a half, where the most is 0.92); all sums of two and three readings of one wave 0.30, and three readings of *four different* waves do as well as
-  three of one. The units that read a winner best at the start are worth no more than others.
-- **The rest, a fifth to a half of the choice, is in no part by itself.** It is there only when table, `Up` and `Down` are the drawn ones together. Every wave feels the others: a new plane for one of the 47 waves changes a quarter of
-  the winners, a new direction for the constant of the rows, 1% of their power and no wave at all, more than a third. A new row for the number 0 changes none.
+(Corrected after a review; what was withdrawn is listed below. All numbers here: the 48 row powers made equal, training on the whole table, so that the start alone decides.)
+
+- **What a level means (derived).** An arm keeps a part of the start and draws the rest anew. Its *order* (correlation of the logarithms of the final strengths of the waves 1 to 47 with the untouched network) is, on average, the share of the
+  variance of the outcome that the kept part explains. It is no more than that and needs no scale.
+- **No tested part is enough, and the fit needs all three matrices.** The table explains 0 (−0.01 ± 0.04), table and `Up` 0.13 ± 0.03, table and `Down` 0.10 ± 0.04, `Up` and `Down` with all inner products of the rows 0.05 ± 0.03. So at least 0.72 ± 0.06 of the
+  outcome lies in terms that involve table, `Up` and `Down` at once.
+- **What can be named inside it.** All products of two weights, summed over the units, explain 0.28 ± 0.04; the sizes `A`, `B`, `C` of each unit at each wave 0.14 ± 0.05; all products even at every unit 0.42 ± 0.03. The class of the map `Down·Up` holds 0.20 ± 0.03, the
+  class of the starting drive `Σ u v w` 0.06 ± 0.02.
+- **The outcome is steep in the start.** A change of 2% of the power of `Up` and `Down` costs 0.15 of the outcome, 2% of the table's 0.16; 10% costs 0.37, and at a correlation of 0.5 with the first weights 0.88 is lost. Products of up to three weights hold at most about 0.7, and the mean degree is at least 15.
+- **A guess that fits, made after the fact:** a simple score and a race behind it. If each wave has a hidden score made of products of about *three* weights of `Up` and `Down`, and the outcome says little more than whether the score is above a line, the five changes should
+  leave 0.84, 0.66, 0.42, 0.22, 0.08; they leave 0.85, 0.63, 0.40, 0.23, 0.12. That the score is a sum over the units foretold what random shares of the units keep (0.16, 0.33, 0.54; a new dozen gave 0.12, 0.28, 0.53, errors 0.03 to 0.06). What the score is, is not known: it is not the starting drive, and not three readings of one wave.
+- **The constant of the rows is special, one wave is not.** A new direction for the constant (1% of the power) costs 0.26 of the order, noise of the same size over all rows 0.16, a new plane for one wave 0.18.
 
 ## What can be kept apart (derived)
 
@@ -165,7 +170,7 @@ If a winner won through the units that read it best at the start, `own-units` wo
 
 Read in `equal-all`: `order` 0.89 ± 0.03, `both-signs` 0.36 ± 0.06, `mixed-together` 0.26 ± 0.08, `together-and-thirds` 0.17 ± 0.04, its control 0.20 ± 0.05, `seconds-own` 0.15 ± 0.05, `table` 0.01 ± 0.05; `mixed-apart` 0.17 (5 networks).
 
-An overlap of winners understates what is shared. Let every wave have a hidden score, normal over the waves, and let the 13% with the highest win. Two networks whose scores correlate by `ρ` have the overlap (derived, bivariate normal):
+(The next two paragraphs are withdrawn, see "Withdrawn after the review": the sum over the classes is 1 for the outcome itself, no hidden score needed.) An overlap of winners understates what is shared. Let every wave have a hidden score, normal over the waves, and let the 13% with the highest win. Two networks whose scores correlate by `ρ` have the overlap (derived, bivariate normal):
 ρ = 0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95 give 0.14, 0.27, 0.34, 0.43, 0.53, 0.67, 0.76. If the score is a *sum* of a part that an arm keeps and one that it redraws, `ρ` is the share of its variance in the
 kept part. So 0.89 is ρ 0.98, 0.36 is 0.62, 0.26 is 0.49, 0.15 is 0.32.
 
@@ -222,19 +227,21 @@ a coin for each unit, mine turns exactly 64. By the identity above that can matt
 # Results
 
 Two measures, network by network against the whole start: the *overlap* of the winners (correlation of the indicators), and the *order*: the correlation of the logarithms of the final strengths `Σ_i A B C` over the waves 1 to 47,
-which has no threshold and leaves out 48. Means ± standard errors; other starts give 0.00 to 0.05 and −0.03 to 0.03. Six whole starts trained on the card and on the processor have the same winners and the order 1.000.
+which has no threshold and leaves out 48. Means ± standard errors; other starts give 0.00 to 0.05 and −0.03 to 0.03. Both are shares of explained variance, see "After the review". Six whole starts trained on the card and on the processor have the same winners and the order 1.000.
+R marks arms trained by the reviewer with his own code and recomputed here from his raw rows; the two codes, given the same signs, train the same networks (12 of 12: order 0.999, one win mark of 576 apart).
 
 ## The ladder
 
 | kept (all have the table, unless said) | arm | half, 12 starts: overlap | order | whole table: starts | overlap | order |
 |---|---|---|---|---|---|---|
 | all weights, new batch order | `order` | 0.81 ± 0.03 | 0.92 ± 0.01 | 24 | 0.88 ± 0.02 | 0.93 ± 0.01 |
-| all that gradient flow sees; new axes for Adam | `channels` | 0.62 ± 0.06 | 0.83 ± 0.02 | | | |
+| all that gradient flow sees; new axes for Adam | `channels` | 0.62 ± 0.06 | 0.83 ± 0.02 | 12 R | 0.65 ± 0.05 | 0.79 ± 0.02 |
 | all weights, another half | `half` | 0.37 ± 0.06 | 0.50 ± 0.05 | | | |
-| all products of an even number of weights | `both-signs` | 0.27 ± 0.07 | 0.47 ± 0.05 | 24 | **0.33 ± 0.04** | **0.44 ± 0.03** |
-| products even in `Up`: the sizes, and the drive's class | `up-signs` | 0.18 ± 0.06 | 0.29 ± 0.04 | 24 | 0.19 ± 0.03 | 0.24 ± 0.02 |
-| products even in `Down` | `down-signs` | | | 24 | 0.20 ± 0.04 | 0.27 ± 0.03 |
-| products even in both, the sizes `A`, `B`, `C` among them | `each-signs` | | | 24 | 0.14 ± 0.04 | 0.23 ± 0.03 |
+| products even at every unit | `both-signs` | 0.27 ± 0.07 | 0.47 ± 0.05 | 36, R | **0.31 ± 0.03** | **0.42 ± 0.03** |
+| the same, and new axes for Adam | `both-and-channels` | | | 24 R | 0.29 ± 0.04 | 0.39 ± 0.03 |
+| products even in `Up`: the drive's class | `up-signs` | 0.18 ± 0.06 | 0.29 ± 0.04 | 52 (116 drawings), R | 0.20 ± 0.02 | 0.27 ± 0.02 |
+| products even in `Down` | `down-signs` | | | 36, R | 0.18 ± 0.03 | 0.24 ± 0.03 |
+| products even in both: every weight up to a sign for each unit and matrix | `each-signs` | | | 52 (116 drawings), R | 0.14 ± 0.02 | 0.20 ± 0.02 |
 | all products of two weights | `mixed-together` | 0.29 ± 0.04 | 0.31 ± 0.04 | 24 | 0.25 ± 0.04 | 0.28 ± 0.04 |
 | the same, and three readings of a wave | `together-and-thirds` | 0.30 ± 0.05 | 0.36 ± 0.04 | 12 | 0.17 ± 0.04 | 0.30 ± 0.03 |
 | the same, and three readings of four waves (control) | `…-across` | 0.23 ± 0.05 | 0.32 ± 0.05 | 24 | 0.18 ± 0.03 | 0.30 ± 0.03 |
@@ -243,36 +250,72 @@ which has no threshold and leaves out 48. Means ± standard errors; other starts
 | products of two readings of one wave | `seconds-own` | 0.10 ± 0.05 | 0.20 ± 0.04 | 12 | 0.15 ± 0.05 | 0.16 ± 0.04 |
 | of two and of three readings of one wave | `moments-own` | 0.14 ± 0.05 | 0.30 ± 0.04 | | | |
 | 48 × 3 sums of squares and 48 copies, *new table* | `totals-and-copies` | 0.20 ± 0.05 | 0.18 ± 0.06 | | | |
-| `A`, `B`, `C` of each unit at each wave | `amplitudes` | 0.10 ± 0.05 | 0.15 ± 0.05 | | | |
+| `A`, `B`, `C` of each unit at each wave: the sizes | `amplitudes` | 0.10 ± 0.05 | 0.15 ± 0.05 | 12 R | 0.07 ± 0.05 | 0.14 ± 0.05 |
 | the same and the phase sums | `amplitudes-and-sums` | 0.10 ± 0.04 | 0.20 ± 0.03 | | | |
 | the phase sums | `phase-sums` | 0.04 ± 0.04 | 0.06 ± 0.04 | | | |
 | the readings (0.81 of them, by least squares), *new table* | `readings` | 0.20 ± 0.05 | 0.20 ± 0.03 | | | |
+| table and `Up` | `table-and-up` | | | 16 | 0.15 ± 0.04 | 0.13 ± 0.03 |
+| table and `Down` | `table-and-down` | | | 16 | 0.07 ± 0.04 | 0.10 ± 0.04 |
+| `Up`, `Down` and all inner products of the rows | `rows-turned` | | | 12 R | 0.05 ± 0.04 | 0.05 ± 0.03 |
 | the table | `table` | −0.03 ± 0.04 | 0.02 ± 0.04 | 12 | 0.01 ± 0.05 | −0.01 ± 0.04 |
 
-With natural powers, on a half, 16 starts: `mixed-together` 0.39 ± 0.06 and 0.53 ± 0.03, `mixed-apart` 0.38 ± 0.03 and 0.52 ± 0.03, the table alone 0.24 (`swap.md`). There the map adds nothing that can be seen.
+With natural powers, on a half, 16 starts: `mixed-together` 0.39 ± 0.06 and 0.53 ± 0.03, `mixed-apart` 0.38 ± 0.03 and 0.52 ± 0.03, the table alone 0.24 (`swap.md`). No effect of the map is seen there, but the error (0.03 to 0.07) does not tell that from the +0.10 ± 0.07 with equal powers.
 
-Start by start on the whole table (order, 24 starts): `both-signs` less `each-signs` +0.208 ± 0.032 (19 of 24), so what is odd in `Up` and in `Down`, to lowest order the map `Σ_i Down_i ⊗ Up_i`, holds a fifth;
-`up-signs` less `each-signs` +0.005 ± 0.043, so what is even in `Up` and odd in `Down`, to lowest order the drive, holds nothing; `both-signs` less `mixed-together` +0.163 ± 0.040 (20 of 24): products of four and more count;
-`together-and-mean` less `mixed-together` +0.048 ± 0.031, not told from 0.
+**Three matrices at once.** Table, `Up` and `Down` are drawn independently, so the outcome splits into parts that need one, two or all three. Those of (table, `Up`), (table, `Down`) and (`Up`, `Down`) hold at most 0.13 + 0.10 + 0.05 = 0.28 ± 0.06, which leaves at least 0.72 ± 0.06 for terms with all three.
 
-**Is the choice a sum of the classes of parity?** For a sum, both + up + down − 2 each would be `order`. By the order: 0.44 + 0.24 + 0.27 − 0.46 = 0.49 ± 0.07 against 0.93. By the overlaps, turned into the `ρ` of hidden normal scores: 0.58 + 0.38 + 0.41 − 0.57 = 0.80 (error about 0.1) against 0.98.
-The two measures disagree about how much, 0.45 or 0.18, but both say that a part acts only when the classes are the drawn ones together. The first assumes that the logarithms are the score, the second that the scores are normal; neither is shown.
+**The classes of parity**, start by start on the whole table, in the order:
 
-## The waves feel one another
+| class | difference | value | overlap |
+|---|---|---|---|
+| odd in `Up` and in `Down`; lowest member the map `Σ_i Down_i ⊗ Up_i` | `both` − `each`, 36 starts | +0.196 ± 0.027 | +0.193 ± 0.041 |
+| even in `Up`, odd in `Down`; lowest member the drive | `up` − `each`, 52 starts, 116 drawings | +0.062 ± 0.021 | +0.060 ± 0.023 |
+| odd in `Up`, even in `Down` | `down` − `each`, 36 starts | +0.009 ± 0.034 | +0.065 ± 0.038 |
 
-Whole table, 12 starts, everything kept but one thing (overlap; order):
+The drive's class was +0.005 ± 0.043 here at first, and +0.150 ± 0.032 (28 starts) and +0.126 ± 0.057 (16) in the review. Two more sets drawn here gave +0.043 ± 0.039 (24, starts 1025 to 1048) and −0.015 ± 0.045 (24, signs by coins as the reviewer's). The five sets scatter more than their errors
+(χ² 13.6 for 4, p = 0.01), so the error is rather 0.04 than 0.02. No cause was found: his signs are balanced and independent (`signs.rs`), and his very signs in this code give his networks. The reviewer is right that the class is not nothing, and by the identity it cannot be below 0; it is less than he found.
+
+*No sum.* both + up + down − 2 each is 0.48 ± 0.06 in the order and 0.47 ± 0.07 in the overlap (36 starts). By the identity the rest, half of the outcome, is in terms that join units of different odd classes. That is a statement about units acting together, not about a bond between the map and the drive: two random halves of
+the units leave as much out (1 − 2 · 0.263 = 0.47 ± 0.07, 24 starts).
+
+*Products of four and more.* `both-signs` less `mixed-together` was +0.163 ± 0.040, but mixing the units gives Adam new axes as well. With new axes for both (`both-and-channels`) +0.110 ± 0.046 is left in the order and +0.037 ± 0.050 in the winners. Not established.
+
+## How steep the outcome is
+
+`Up` and `Down` blended with fresh ones, the table kept, 16 starts; `t` is the correlation of each weight with its own first value:
+
+| `t` | change of the power | order | overlap | score of three weights and a line: `(2/π) asin t³` |
+|---|---|---|---|---|
+| 0.99 | 2% | 0.847 ± 0.018 | 0.79 ± 0.03 | 0.844 |
+| 0.95 | 10% | 0.627 ± 0.038 | 0.42 ± 0.05 | 0.656 |
+| 0.85 | 30% | 0.397 ± 0.030 | 0.29 ± 0.05 | 0.421 |
+| 0.70 | 60% | 0.234 ± 0.039 | 0.16 ± 0.06 | 0.223 |
+| 0.50 | 100% | 0.120 ± 0.038 | 0.06 ± 0.04 | 0.080 |
+| −1 (`negated`) | all signs | 0.283 ± 0.032 | 0.24 ± 0.03 | |
+
+- *Without a model (derived bounds).* The mean degree of the outcome in the weights is at least (1 − 0.847)/0.01 = 15 ± 2. Over all spectra `a_d ≥ 0` that fit the five points (χ² within 4 of the best), products of one weight hold at most 0.35, up to two 0.55, up to three 0.71, up to five 0.81, up to ten 0.92.
+  This bounds polynomials, not what can be *computed* from products of three: a threshold of a cubic has a high degree. `negated`: products of an even number of weights hold 0.64 ± 0.02, of an odd number 0.36 ± 0.02.
+- *With the model (a guess made after these five points).* `1 − ρ` grows as `√(1 − t)`, the law of a function with a jump, and 0.62 of the variance of the outcome is indeed the step between winners and losers (24 networks). A hidden normal score of `n` weights gives χ² 29, 8.5, **2.4**, 5.3, 13.6 for `n` = 2, 2.5, 3, 3.5, 4 (five points).
+  `n` is a mean: the score is about 0.7 even (`negated`), so twos and fours are in it.
+- *Tests of the model.* A score that is a sum over the units foretells for a share `s` of them `(2/π) asin s`: 0.161, 0.333, 0.540 for a quarter, a half, three quarters. Seen in a new dozen of starts 0.117 ± 0.053, 0.275 ± 0.055, 0.534 ± 0.033; with the reviewer's dozen 0.173 ± 0.035, 0.263 ± 0.037, 0.541 ± 0.023 (χ² 3.7 for 3).
+  Against it: for a pure sum over the units the parity classes, turned into scores by `sin(π ρ/2)`, would add up to 1; they add up to 0.75 ± 0.09. So some of the score joins units, or the line is too simple a picture.
+- In scores: `both` 0.62, `up` 0.41, `down` 0.36, `each` 0.32, all products of two 0.42 ± 0.05; terms with all three matrices at least 0.56 ± 0.10.
+
+## The constant and the waves
+
+Whole table, 24 starts, everything kept but one thing (the first dozen of `noise`: R):
 
 | drawn anew | share of the rows' power | overlap | order |
 |---|---|---|---|
-| the direction of the constant | 1% | 0.58 ± 0.06 | 0.73 ± 0.04 |
-| the plane of one wave of the 47 | 2% | 0.73 ± 0.04 | 0.81 ± 0.02 |
-| the row of the number 0 | none | 1.00 | 1.000 |
-| nothing but the batch order (`order`) | | 0.88 | 0.93 |
+| the direction of the constant (`other-mean`) | 1% | 0.58 ± 0.04 | 0.74 ± 0.02 |
+| noise in all rows with the same squared change (`noise`) | 2% change | 0.75 ± 0.02 | 0.84 ± 0.02 |
+| the plane of one wave of the 47 (`other-wave`) | 2%, a change of 4% | 0.71 ± 0.02 | 0.82 ± 0.01 |
+| the row of the number 0, 12 starts | none | 1.00 | 1.000 |
 
-The constant less `other-wave`: −0.080 ± 0.034 in the order (lower in 9 of 12), with half the power changed. So it counts for more than a wave, but one wave counts too, and there are 47.
+`noise` less `other-mean` +0.102 ± 0.017 in the order (19 of 24) and +0.168 ± 0.039 in the overlap; `noise` less `other-wave` +0.016 ± 0.015 and +0.044 ± 0.030. So six tenths of what the constant costs is what any change of that size costs, and the rest is its own;
+one wave's plane costs no more than noise. That the other waves notice a redrawn wave is true but not special to waves.
 
-*Units*, on a half (kept: units drawn at random or by owner, the others new): 13% of the units, the owners of the winners 0.07 ± 0.05 and 0.19 ± 0.05, drawn at random 0.17 ± 0.06 and 0.17 ± 0.07; 87%, not the owners 0.41 ± 0.05 and 0.61 ± 0.04 (11 starts),
-drawn at random 0.55 ± 0.05 and 0.70 ± 0.04. Owners are not told from others (+0.02 ± 0.07; +0.08 ± 0.06).
+*Units*, on a half (kept: units drawn at random or by owner, the others new): the owners of the winners, 14.7% of the units on average (8% to 23%), 0.07 ± 0.05 and 0.19 ± 0.05, as many drawn at random 0.17 ± 0.06 and 0.17 ± 0.07; the others, not owners 0.41 ± 0.05 and 0.61 ± 0.04 (11 starts), as many drawn at random 0.55 ± 0.05 and 0.70 ± 0.04.
+Paired, random less owners: +0.096 ± 0.054 and −0.018 ± 0.065 when kept alone, +0.127 ± 0.074 and +0.083 ± 0.057 when left out. The two tests point opposite ways. No difference is shown, and one of 0.1 to 0.15 cannot be excluded.
 
 *Transplants*, on a half; chance for a wave to win: 13%.
 
@@ -282,7 +325,26 @@ drawn at random 0.55 ± 0.05 and 0.70 ± 0.04. Owners are not told from others (
 | readings only (`one-readings`, `moved-readings`) | 3 of 12 | 2 of 12 | 13 of 74 | 13 of 74 |
 | plane only (`one-plane`) | 1 of 12 | 4 of 12 | | |
 
-A win goes with the wave as a whole and leaves with either half of it. Twelve pairs are few: only the first row is clearly above chance.
+A win goes with the wave as a whole. Twelve pairs are few: only the first row is clearly above chance (p = 0.002), and its difference from the second is not established.
+
+## Withdrawn after the review
+
+| claim of the first version | why it goes | what stands |
+|---|---|---|
+| the starting drive's class adds nothing (+0.005 ± 0.043), and no reading of the drive as a carrier finds support | chance of 24 drawings; 116 give more | +0.06 ± 0.02 (scatter: ± 0.04), a third of the map's class |
+| `each-signs` is "the sizes", 0.23 | it keeps every weight up to signs, so relative phases too | the sizes alone 0.14 ± 0.05 |
+| a fifth to a half of the choice is there only when table, `Up` and `Down` are together, shown by the parity classes | the table was kept in all these arms, and random halves of the units leave out as much | half of the outcome joins several units (identity); that all three matrices are needed is shown by `table-and-up`, `table-and-down`, `rows-turned`: at least 0.72 ± 0.06 |
+| the two measures disagree on that part (0.45 or 0.18) | the sum must be 1, not the level of `order`, and the hidden normal scores with a line at 13% are not needed for the outcome itself | 0.48 and 0.47 of 1: they agree |
+| products of four and more count, +0.163 | a third of it is Adam's axes | +0.11 ± 0.05, nothing seen in the winners |
+| every wave feels the others | one wave's plane costs no more than noise | only the constant is special |
+| units that read a winner best are worth no more than others | the errors are too large for that | no difference shown |
+| the row powers aside, `order` (0.93) is the ceiling of every arm | Adam's axes cost 0.14 on the whole table too | arms that mix units can reach about 0.8 |
+
+Where the review does not hold:
+
+- Its scale (what a random share of the units keeps) is not needed to read a level, and dividing by it mixes up two things: a level is a share of variance as it is. "Half of anything keeps 0.25" is itself a result: units act together, or a race stands behind the sum.
+- Its +0.141 ± 0.029 for the drive's class (44 drawings) is as much a chance result as the first +0.005: 48 later drawings give +0.014 ± 0.030.
+- `noise` beats `other-mean` in 11 of 12 starts in the winners but 9 of 12 in the order; the conclusion holds with 24.
 
 ## Predictions
 
@@ -305,23 +367,32 @@ A win goes with the wave as a whole and leaves with either half of it. Twelve pa
 | `together-and-thirds`, control as `mixed-together` | 0.45 | 0.30; 0.23 against 0.29 | **no**; yes |
 | whole table: `order`, `table`, `mixed-apart` | 0.85, 0.03, 0.12 | 0.88, 0.01, 0.16 | yes |
 | whole table: `mixed-together`, `both-signs`, `up-signs`, `together-and-thirds` | 0.40, 0.45, 0.10, 0.60 | 0.25, 0.33, 0.19, 0.17 | **no** |
-| `up-`, `down-`, `each-signs`, the sum | 0.28, 0.22, 0.16; 0.9 | 0.19, 0.20, 0.14; 0.80, by the order 0.49 | partly |
+| `up-`, `down-`, `each-signs` (overlap); their sum in hidden scores | 0.28, 0.22, 0.16; 0.9 | 0.19, 0.20, 0.14; the sum is withdrawn | partly |
 | `one-wave`, `one-readings`, `one-plane`: the loser wins | 40%, 30%, 12% | 50%, 25%, 8% of 12 | yes, few |
-| `other-mean` | 0.45 | 0.58 ± 0.06 | 2 errors high |
+| `other-mean` | 0.45 | 0.58 ± 0.04 | **no**, 3 errors high |
+| `other-zero`, first forecast (overlap) | 0.70 | 1.00 | **no**: the row of 0 does nothing (left out of the first version of this table) |
 | `together-and-mean` above `mixed-together` | +0.10 | +0.03 ± 0.05; order +0.05 ± 0.03 | not shown |
-| `other-wave`, `other-zero` (order) | 0.85 each | 0.81, 1.000 | about; the row of 0 does nothing at all |
+| `other-wave`, `other-zero`, second forecast (order) | 0.85 each | 0.82, 1.000 | about; **no** |
+| *after the review, order, whole table* | | | |
+| `blend-99`, `-95`, `-85`, `-70`, `-50` | 0.83, 0.65, 0.40, 0.18, 0.05 | 0.85, 0.63, 0.40, 0.23, 0.12 | yes; the last 1.8 errors high |
+| `negated` | +0.1 | +0.28 ± 0.03 | **no**: more of the outcome is even |
+| `table-and-up`, `table-and-down` | 0.10, 0.08 | 0.13, 0.10 | yes |
+| `up-signs` less `each-signs`, 1025 to 1048; by coins, 1001 to 1024 | +0.10; +0.08 | +0.043 ± 0.039; −0.015 ± 0.045 | 1.5 and 2.1 errors low |
+| `units-32`, `-64`, `-96`, second dozen; the same by the model | 0.15, 0.30, 0.55; 0.161, 0.333, 0.540 | 0.12, 0.28, 0.53 | yes, both |
+| `noise` less `other-mean`, less `other-wave`, second dozen | +0.10, +0.02 | +0.100 ± 0.022, +0.008 ± 0.019 | yes |
 
-Not run: `table-and-up`, `table-and-down`, `units`, `rows-turned`, `totals`, `down-signs` on a half, `other-mean`, `other-zero` and `together-and-mean` on a half, and the `natural` arms but two. For (b) of the task, the inner products of the rows alone, `table` is a bound: it keeps those products
-and all else about the rows, and keeps 0.
+Not run: `totals`; `units` (`Up` and `Down` with a new table); `down-signs`, `other-mean`, `other-zero` and `together-and-mean` on a half; and the `natural` arms but two.
 
 ## Limits
 
-- One recipe, 12 to 24 starts an arm. Differences below 0.1 in the overlap say nothing.
-- The arms that mix or redraw units also give Adam other axes. That alone costs 0.19 ± 0.07 of the overlap and 0.09 ± 0.02 of the order (`channels`), so an arm that kept all that matters would reach 0.62 and 0.83 on a half, not 0.81 and 0.92.
+- One recipe; 12 to 52 starts an arm. Differences below 0.1 in the overlap say nothing.
+- That a level is a share of variance is exact only where the rest is drawn from the law it has given the kept part. That fails for the arms made by least squares or by descent (`amplitudes`, `phase-sums`, `readings`, `totals-*`, the arms with sums of three or with the bias), for those of owners, and slightly for signs that turn exactly half of the units (a term with two odd units gets −1/127, not 0).
+- The hidden score was guessed after the blends had been read. Only the forecast for the shares of the units was made before its data, and there my forecast without the model did as well. Which products of three make up the score is open. Those of one wave (`together-and-thirds` less its control −0.007 ± 0.037 on the whole table) are not it.
+- The mean degree and the bounds on low products are in the weights of `Up` and `Down` with the table kept. In the table only one size of noise was tried.
+- The arms that mix or redraw units also give Adam other axes. That alone costs 0.21 ± 0.02 of the order on the whole table and 0.17 ± 0.02 on a half (`channels`, against 1), of which a new batch order would cost 0.07 and 0.08.
 - On a half an arm shares the half with the whole start, so what it keeps includes what that half makes of the kept part; on the whole table it does not. The two frames agree.
 - A sign turned round keeps *all* products of its class, of any degree. "The map" and "the drive" name the lowest one. `mixed-together`, which keeps the map to the last digit, agrees: 0.28 against 0.14 for `mixed-apart` (+0.11 ± 0.07, 12 starts).
-- The products of three were kept for one wave, for four fixed waves, and with the bias. All products of three have more entries than the weights; what lies in the others was not tested, nor what training makes of them.
-- The controls `other-wave` and `other-zero` were added after three networks of `other-mean` had been read, and the second dozen of starts on the whole table after the first had been.
+- `other-wave`, `other-zero` were added after three networks of `other-mean` had been read, the second dozen of starts on the whole table after the first, and the later drawings of the drive's class because the earlier ones disagreed; all are pooled.
 
 ## Commands
 
@@ -329,6 +400,8 @@ and all else about the rows, and keeps 0.
     BINARY causes sufficient train|host OUT.csv equal|natural|equal-all|natural-all ARM,ARM 1001..1012 [REFERENCE.csv]   # the reference holds the winners of the whole starts
     BINARY causes sufficient compare FILE.csv...
     BINARY causes sufficient differ equal-all both-signs each-signs FILE.csv...
+    BINARY causes sufficient combine equal-all 1:both-signs,1:up-signs,1:down-signs,-2:each-signs FILE.csv... / FILE.csv...   # sets of runs parted by /, a start counts once
 
 Outputs in `runs/race/fit-sufficient`: on a half `equal-whole.csv`, `equal-c1.csv`, `card-1.csv` to `card-8.csv`, `equal-g4.csv`; on the whole table `all-1.csv` to `all-9.csv`; `natural` from `shared.csv`, `natural-1.csv`; card against processor `check-card.csv`.
-The other files there are pieces of jobs that were stopped and are not used.
+After the review: `scale-1.csv`, `scale-2.csv` (blends, `negated`; card), `scale-3.csv` (two matrices), `scale-4.csv` (signs, 1025 to 1048, with `whole-fresh.csv`), `scale-5.csv` (units), `scale-6.csv` (constant), `scale-7.csv`, `scale-8.csv` (signs by coins; `coins-as-signs.csv` is the same under the names of the signs);
+bounds and the arcsine law `analysis/spectrum.rs`, the reviewer's signs `analysis/signs.rs`. The reviewer's rows and code are in `runs/race/review-fit-sufficient` (`fresh.csv`, `fresh-2.csv`, `same-starts.csv`, `card-b.csv`, `card-c.csv`, `amplitudes.csv`, `whole-only.csv`). The other files are pieces of jobs that were stopped and are not used.
