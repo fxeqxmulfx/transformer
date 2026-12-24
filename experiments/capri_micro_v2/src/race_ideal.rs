@@ -178,6 +178,11 @@ pub struct Recipe {
     /// Added to the seed of the split and to that of the batches.
     pub other_split: u32,
     pub other_batches: u32,
+    /// Added to the seed of the first table, and to that of the first `Up` and `Down`.
+    pub other_table: u32,
+    pub other_units: u32,
+    /// The 48 waves have equal powers in the first table.
+    pub equal_powers: bool,
 }
 
 pub const REAL: Recipe = Recipe {
@@ -194,6 +199,9 @@ pub const REAL: Recipe = Recipe {
     scale: 1.0,
     other_split: 0,
     other_batches: 0,
+    other_table: 0,
+    other_units: 0,
+    equal_powers: false,
 };
 
 impl Recipe {
@@ -243,7 +251,14 @@ fn activation(value: f32) -> (f32, f32) {
 impl Network {
     /// The start of `seed` under `recipe`: the functions, or the rows, are those of the real first weights.
     pub fn new(seed: u32, recipe: Recipe) -> Self {
-        let first = data::initial(seed, WIDTH, 1, HIDDEN);
+        let mut first = data::initial(seed + recipe.other_units, WIDTH, 1, HIDDEN);
+        if recipe.other_table != recipe.other_units {
+            let other = data::initial(seed + recipe.other_table, WIDTH, 1, HIDDEN);
+            first[..TABLE].copy_from_slice(&other[..TABLE]);
+        }
+        if recipe.equal_powers {
+            equalize(&mut first[..TABLE]);
+        }
         let (table, rest) = first.split_at(TABLE);
         let mut weights = if recipe.free {
             let (rows, _) = rows_of(table, true);
@@ -419,6 +434,31 @@ impl Network {
     }
 }
 
+/// Gives the 48 waves of the rows of the 96 units equal powers, the mean of what they had.
+fn equalize(table: &mut [f32]) {
+    let (numbers, waves) = (by_logarithm(), waves_table());
+    // The norms of the rows are taken again after each round, so a few rounds settle both.
+    for _ in 0..50 {
+        table.copy_from_slice(&rows_of(table, true).0);
+        let parts = coefficients(table, WIDTH);
+        let powers: Vec<f64> = parts.iter().map(|part| part.iter().copied().map(power).sum()).collect();
+        // The last wave has one coefficient where the others have two, so its power counts half as much.
+        let weight = |place: usize| if place + 1 == FREQUENCIES { 1.0 } else { 2.0 };
+        let mean = powers.iter().sum::<f64>() / FREQUENCIES as f64;
+        for (place, part) in parts.iter().enumerate() {
+            let change = (mean / powers[place]).sqrt() - 1.0;
+            for (wave, &number) in waves[place * ORDER..][..ORDER].iter().zip(&numbers) {
+                for (value, coefficient) in table[number * WIDTH..][..WIDTH].iter_mut().zip(part) {
+                    let signal = ORDER as f64 * (coefficient.0 * wave[0] + coefficient.1 * wave[1]);
+                    *value += (weight(place) * change * signal) as f32;
+                }
+            }
+        }
+    }
+    let scale = (WIDTH as f32).sqrt().recip();
+    table.iter_mut().for_each(|value| *value *= scale);
+}
+
 /// `u = Up · r`, `v = Up · J r`, `w = Down · r`.
 fn functions(first: &[f32], second: &[f32], third: &[f32], up: &[f32], down: &[f32]) -> [Vec<f32>; 3] {
     let mut out = [vec![0.0; P * HIDDEN], vec![0.0; P * HIDDEN], vec![0.0; P * HIDDEN]];
@@ -470,14 +510,21 @@ fn scatter(
     }
 }
 
-/// AdamW as `gpu.rs` has it, or gradient flow: a step of 1% of the weights' length along the average of the
-/// last gradients, which only changes the clock of the flow.
+/// AdamW as `gpu.rs` has it, or gradient flow: a step along the average of the last gradients, of at most 1% of
+/// the weights' length. The length of the steps only sets the clock of the flow, so it falls by 0.7 whenever the
+/// average loss has risen by 5% over its least value, and grows back by 0.5% a step.
 pub struct Optimizer {
     adam: bool,
     decay: f64,
     moments: Vec<f32>,
     variances: Vec<f32>,
     step: i32,
+    /// Adam's rate: the entries of free functions are `√128` times those of the rows' weights.
+    rate: f64,
+    stride: f64,
+    /// The average loss, and the least it has been since the stride last fell.
+    average: f64,
+    least: f64,
 }
 
 const RATE: f64 = 0.001;
@@ -485,17 +532,25 @@ const STRIDE: f64 = 0.01;
 
 impl Optimizer {
     pub fn new(count: usize, adam: bool, decay: f64) -> Self {
-        Self { adam, decay, moments: vec![0.0; count], variances: vec![0.0; count], step: 0 }
+        let (moments, variances) = (vec![0.0; count], vec![0.0; count]);
+        let (average, least) = (f64::NAN, f64::INFINITY);
+        Self { adam, decay, moments, variances, step: 0, rate: RATE, stride: STRIDE, average, least }
     }
 
-    pub fn update(&mut self, weights: &mut [f32], gradient: &[f32]) {
+    pub fn update(&mut self, weights: &mut [f32], gradient: &[f32], loss: f64) {
         self.step += 1;
+        self.average = if self.average.is_nan() { loss } else { 0.95 * self.average + 0.05 * loss };
+        if self.average > 1.05 * self.least {
+            (self.stride, self.least) = (0.7 * self.stride, self.average);
+        } else {
+            (self.stride, self.least) = ((1.005 * self.stride).min(STRIDE), self.least.min(self.average));
+        }
         for (moment, value) in self.moments.iter_mut().zip(gradient) {
             *moment += 0.1 * (value - *moment);
         }
         if self.adam {
-            let speed = (RATE / (1.0 - 0.9_f64.powi(self.step))) as f32;
-            let shrink = (1.0 - RATE * self.decay) as f32;
+            let speed = (self.rate / (1.0 - 0.9_f64.powi(self.step))) as f32;
+            let shrink = (1.0 - self.rate * self.decay) as f32;
             let root = (1.0 - 0.98_f64.powi(self.step)).sqrt() as f32;
             let state = self.moments.iter().zip(&mut self.variances);
             for ((weight, value), (moment, variance)) in weights.iter_mut().zip(gradient).zip(state) {
@@ -504,7 +559,7 @@ impl Optimizer {
             }
         } else {
             let length = |values: &[f32]| values.iter().map(|&value| f64::from(value).powi(2)).sum::<f64>().sqrt();
-            let factor = (STRIDE * length(weights) / length(&self.moments).max(1e-300)) as f32;
+            let factor = (self.stride * length(weights) / length(&self.moments).max(1e-300)) as f32;
             weights.iter_mut().zip(&self.moments).for_each(|(weight, moment)| *weight -= factor * moment);
         }
     }
@@ -666,7 +721,7 @@ pub fn small_race(weights: &[f32], normalized: bool, adam: bool, steps: usize) -
     let mut optimizer = Optimizer::new(weights.len(), adam, 0.0);
     for _ in 0..steps {
         let gradient = small_gradient(&weights, normalized);
-        optimizer.update(&mut weights, &gradient);
+        optimizer.update(&mut weights, &gradient, 0.0);
     }
     let rows = rows_of(&weights[..TABLE], normalized).0;
     drives(&functions(&rows, &rows, &rows, &weights[TABLE..][..SQUARE], &weights[TABLE + SQUARE..]))
@@ -678,6 +733,16 @@ struct Scores {
     values: Vec<Vec<f64>>,
 }
 
+/// How many units have their least time on each wave, a tie between counts going to the earlier one.
+fn counts(times: &[Vec<f64>]) -> Vec<f64> {
+    let mut counts = vec![0.0; FREQUENCIES];
+    times.iter().for_each(|unit| counts[least(unit)] += 1.0);
+    for (place, count) in counts.iter_mut().enumerate() {
+        *count += 1e-3 / (1.0 + times.iter().map(|unit| unit[place]).fold(f64::INFINITY, f64::min));
+    }
+    counts
+}
+
 /// The steps of the race of small logits before it is read, fixed before any was compared with a winner.
 const RACE_STEPS: usize = 100;
 
@@ -685,18 +750,17 @@ fn scores(seed: u32) -> Scores {
     let network = Network::new(seed, REAL);
     let first = network.functions();
     let rows = rows_of(&network.weights[..TABLE], true).0;
-    let powers = coefficients(&rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect();
+    let powers: Vec<f64> =
+        coefficients(&rows, WIDTH).iter().map(|row| row.iter().copied().map(power).sum()).collect();
     let times = blow_ups(&first, 1.0);
-    let mut chosen = vec![0.0; FREQUENCIES];
-    times.iter().for_each(|unit| chosen[least(unit)] += 1.0);
-    for (place, count) in chosen.iter_mut().enumerate() {
-        // Ties between counts go to the earlier blow-up.
-        *count += 1e-3 / (1.0 + times.iter().map(|unit| unit[place]).fold(f64::INFINITY, f64::min));
-    }
+    // With tied rows each wave runs at its own rate, its power in the rows.
+    let corrected: Vec<Vec<f64>> =
+        times.iter().map(|unit| unit.iter().zip(&powers).map(|(time, power)| time / power).collect()).collect();
+    let [chosen, chosen_tied] = [&times, &corrected].map(|times| counts(times));
     let race = |normalized: bool, adam: bool| small_race(&network.weights, normalized, adam, RACE_STEPS);
     Scores {
-        names: vec!["row power", "drive", "units by T", "race", "race, rows normalized", "race, normalized, Adam"],
-        values: vec![powers, drives(&first), chosen, race(false, false), race(true, false), race(true, true)],
+        names: vec!["row power", "drive", "units by T", "units by T, tied rate", "race", "race, rows normalized", "race, normalized, Adam"],
+        values: vec![powers, drives(&first), chosen, chosen_tied, race(false, false), race(true, false), race(true, true)],
     }
 }
 
@@ -877,6 +941,9 @@ pub fn recipes() -> Vec<(&'static str, Recipe)> {
         ("free functions", Recipe { free: true, ..REAL }),
         ("whole batch", Recipe { batches: false, ..REAL }),
         ("adam ideal, small", Recipe { free: true, adam: true, ..ideal }),
+        ("table alone kept", Recipe { other_units: 5000, ..REAL }),
+        ("units alone kept", Recipe { other_table: 5000, ..REAL }),
+        ("equal powers", Recipe { equal_powers: true, ..REAL }),
         ("tied, small, adam", Recipe { adam: true, ..tied }),
     ]
 }
@@ -888,15 +955,16 @@ pub fn train(seed: u32, recipe: Recipe, steps: usize) -> (Network, f64) {
     let mut network = Network::new(seed, recipe);
     let mut sampler = Sampler::new(seed + recipe.other_batches, cells.len());
     let mut optimizer = Optimizer::new(network.weights.len(), recipe.adam, recipe.decay);
-    let mut average = f64::NAN;
+    if recipe.free {
+        optimizer.rate *= (WIDTH as f64).sqrt();
+    }
     for _ in 0..steps {
         let batch: Vec<Row> =
             if recipe.batches { sampler.next().iter().map(|&place| cells[place]).collect() } else { cells.clone() };
         let (loss, gradient) = network.gradient(&batch);
-        average = if average.is_nan() { loss } else { 0.95 * average + 0.05 * loss };
-        optimizer.update(&mut network.weights, &gradient);
+        optimizer.update(&mut network.weights, &gradient, loss);
     }
-    (network, average)
+    (network, optimizer.average)
 }
 
 /// Trains the recipes whose names begin with one of `names` on every seed; one line of shares per network.
