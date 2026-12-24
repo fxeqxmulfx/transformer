@@ -24,6 +24,7 @@ mod race_symmetry;
 mod race_equations;
 mod race_prediction;
 mod race_planting;
+mod race_groups;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -998,6 +999,9 @@ fn main() -> Result<()> {
     }
     if let Some(cmd @ ("planting" | "planting-odds" | "planting-causes" | "planting-sets")) = args.first().map(String::as_str) {
         return race_planting::command(cmd, &args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "groups") {
+        return race_groups::command(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
