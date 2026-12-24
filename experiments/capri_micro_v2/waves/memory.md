@@ -310,3 +310,12 @@ the same share of cells shuffled). On `a / b` alone `R` is 0.94 at 1862, 1.12 at
 
 25. Prediction 20 was read at `N = 2328`, where the temperature did not bring the waves. At `N = 2794`, where it did, seeds 11, 17, 23: the mean step of Adam over the
     trained cells' push is at least 3 times larger with the temperature than without it at update 2,000, and at least 5 times at 4,000.
+
+## Prediction 26 (written when prediction 25 was read: it failed on seed 23)
+
+At `N = 2794` the step with the temperature is 14 and 15 times the one without it at update 2,000 on seeds 11 and 17 and 6.6 and 6.2 times at 4,000, but 0.8 and 0.3 times on
+seed 23. The curve of that run has a burst of the loss at both places (0.009 to 0.033 three epochs after the first, 0.03 around the second), so one saved state may say little. The test is many states:
+42 of them, evenly from update 1,500 to 3,960, the same seeds.
+
+26. The median step over the 42 states is at least 5 times larger with the temperature than without it on each of the three seeds, 23 included; without it at most a quarter of the states
+    have a trained loss above 0.01. If seed 23 fails again, the temperature did not keep the push on there, and its shorter time (2,375 against 9,500 updates) has another cause.
