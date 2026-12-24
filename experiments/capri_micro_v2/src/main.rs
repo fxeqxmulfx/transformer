@@ -19,6 +19,7 @@ mod neurons;
 mod probe;
 mod race_causes;
 mod race_sensitivity;
+mod race_fit;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -975,6 +976,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "sensitivity") {
         return race_sensitivity::command(&args[1..]);
+    }
+    if args.first().is_some_and(|c| c == "fit") {
+        return race_fit::command(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
