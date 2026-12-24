@@ -438,3 +438,4 @@ The runs of 3725 + 931 without the temperature that 24 was held against are the 
 2794 + 1862, with the plain loss, 12,000 updates on the GPU.
 
 27. 3725 + 931: none gets to half, at most 1,400 to 1,900 cells, and at update 8,000 each has fewer than the run with the temperature (2,365, 2,748, 2,559). 2794 + 1862: at most 150 cells.
+    (Before any of these runs started: the GPU queue did not move, so they run on the CPU trainer, that of the runs with the temperature, for the same 8,000 updates. The numbers above stay, with 8,000 for 12,000.)
