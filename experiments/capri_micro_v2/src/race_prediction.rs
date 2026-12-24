@@ -458,18 +458,26 @@ fn in_parallel<Item: Sync, Output: Send>(items: &[Item], work: impl Fn(&Item) ->
     all.into_iter().map(|(_, output)| output).collect()
 }
 
-/// `FIRST-LAST`, both included.
-fn range(text: &str) -> Result<std::ops::RangeInclusive<u32>> {
-    let (first, last) = text.split_once('-').ok_or("a range is FIRST-LAST")?;
-    Ok(first.parse()?..=last.parse()?)
+/// `FIRST-LAST`, both included, or a list `SEED,...`.
+fn range(text: &str) -> Result<Vec<u32>> {
+    match text.split_once('-') {
+        Some((first, last)) => Ok((first.parse()?..=last.parse()?).collect()),
+        None => Ok(text.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?),
+    }
 }
 
-/// The checkpoint of `epoch` of the run whose directory name holds `-s{seed}-` followed by the trial.
+/// The checkpoint of `epoch`, or the last one for `usize::MAX`, of the run whose directory name holds
+/// `-s{seed}-` followed by the trial, of decay 0.01.
 fn checkpoint(root: &Path, seed: &str, epoch: usize) -> Result<PathBuf> {
     for entry in std::fs::read_dir(root)? {
         let path = entry?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if name.contains(&format!("-s{seed}-0.")) {
+        if name.contains(&format!("-s{seed}-0.001_0.01_")) {
+            if epoch == usize::MAX {
+                let files = std::fs::read_dir(&path)?.map(|file| file.map(|file| file.path()));
+                let files: Vec<PathBuf> = files.collect::<std::result::Result<_, _>>()?;
+                return files.into_iter().max().ok_or_else(|| "an empty directory".into());
+            }
             return Ok(path.join(format!("e{epoch:05}.bin")));
         }
     }
@@ -477,12 +485,12 @@ fn checkpoint(root: &Path, seed: &str, epoch: usize) -> Result<PathBuf> {
 }
 
 /// `features WIDTH DEPTH HIDDEN OUT.csv ROOT FIRST-LAST EPOCH,... FINAL [--plain]`: every score of every
-/// frequency at each epoch, beside what the network holds at epoch `FINAL`. `--plain` leaves the scores
+/// frequency at each epoch, beside what the network holds at epoch `FINAL`, at its last checkpoint for `last`. `--plain` leaves the scores
 /// of the gradient out.
 fn write_features(shape: Shape, [out, root, seeds, epochs, last]: [&String; 5], plain: bool) -> Result<()> {
     let epochs: Vec<usize> = epochs.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
-    let last: usize = last.parse()?;
-    let seeds: Vec<u32> = range(seeds)?.collect();
+    let last = if last == "last" { usize::MAX } else { last.parse()? };
+    let seeds = range(seeds)?;
     let whole = whole_table();
     let read = |seed: &u32| -> Result<(String, Vec<String>)> {
         let seed = *seed;
@@ -533,7 +541,7 @@ struct Network {
 }
 
 /// The networks of a file of `features` at `epoch`, and the names of its columns.
-fn networks(file: &str, seeds: &std::ops::RangeInclusive<u32>, epoch: usize) -> Result<(Vec<String>, Vec<Network>)> {
+fn networks(file: &str, seeds: &[u32], epoch: usize) -> Result<(Vec<String>, Vec<Network>)> {
     let text = std::fs::read_to_string(file)?;
     let mut lines = text.lines();
     let names: Vec<String> = lines.next().ok_or("an empty file")?.split(',').skip(4).map(str::to_owned).collect();
@@ -609,7 +617,11 @@ impl std::fmt::Display for Spread {
 /// How well `score` foretells the winners of each network, and those of the next network, the control
 /// that keeps what the number of the frequency tells.
 fn report(name: &str, all: &[Network], score: impl Fn(&Network) -> Vec<f64>) {
-    let scores: Vec<Vec<f64>> = all.iter().map(score).collect();
+    report_scores(name, all, &all.iter().map(score).collect::<Vec<_>>());
+}
+
+/// `report` for scores in the order of the networks.
+fn report_scores(name: &str, all: &[Network], scores: &[Vec<f64>]) {
     let areas = |shift: usize| -> Vec<f64> {
         let winners = (0..all.len()).map(|place| &all[(place + shift) % all.len()].won);
         scores.iter().zip(winners).filter_map(|(scores, won)| area(scores, won)).collect()
@@ -641,12 +653,30 @@ fn judge([file, seeds, epoch]: [&String; 3]) -> Result<()> {
     Ok(())
 }
 
+/// The correlation of two values over all networks and frequencies, squared if asked, with its standard
+/// error over the networks by leaving one out in turn (the jackknife).
+fn shared_variance(first: &[Vec<f64>], second: &[Vec<f64>], squared: bool) -> String {
+    let without = |left_out: Option<usize>| {
+        let flat = |values: &[Vec<f64>]| -> Vec<f64> {
+            let kept = values.iter().enumerate().filter(|&(place, _)| Some(place) != left_out);
+            kept.flat_map(|(_, values)| values.iter().copied()).collect()
+        };
+        let value = correlation(&flat(first), &flat(second));
+        if squared { value * value } else { value }
+    };
+    let count = first.len() as f64;
+    let parts: Vec<f64> = (0..first.len()).map(|place| without(Some(place))).collect();
+    let mean = parts.iter().sum::<f64>() / count;
+    let error = (parts.iter().map(|part| (part - mean).powi(2)).sum::<f64>() * (count - 1.0) / count).sqrt();
+    format!("{:.3} ± {error:.3}", without(None))
+}
+
 /// `twins WIDTH DEPTH HIDDEN ROOT TWINS FIRST-LAST EPOCH PATTERN`: how well the end of another run foretells
 /// the winners. `PATTERN` names the twin of seed `S` with `S` for the seed and `T` for the seed plus 4000,
 /// `S-T-T` for the same weights with another split and other batches.
 fn judge_twins(shape: Shape, [root, twins, seeds, epoch, pattern]: [&String; 5]) -> Result<()> {
     let epoch: usize = epoch.parse()?;
-    let seeds: Vec<u32> = range(seeds)?.collect();
+    let seeds = range(seeds)?;
     let read = |&seed: &u32| -> Result<Network> {
         let name = pattern.replace('S', &seed.to_string()).replace('T', &(seed + 4000).to_string());
         let own = State::load(&checkpoint(Path::new(root), &seed.to_string(), epoch)?)?.params;
@@ -670,6 +700,10 @@ fn judge_twins(shape: Shape, [root, twins, seeds, epoch, pattern]: [&String; 5])
         [count(&|own, twin| own && twin) / count(&|own, _| own), count(&|_, twin| twin) / FREQUENCIES as f64]
     };
     let [common, chance] = [0, 1].map(|place| Spread::of(all.iter().map(|network| shared(network)[place]).collect()));
+    let own: Vec<Vec<f64>> =
+        all.iter().map(|network| network.won.iter().map(|&won| f64::from(u8::from(won))).collect()).collect();
+    let twin: Vec<Vec<f64>> = all.iter().map(|network| network.columns[2].clone()).collect();
+    println!("{pattern} correlation of the winners of the two {}", shared_variance(&own, &twin, false));
     println!("{pattern} share of the winners that the twin has too {common} | by chance {:.3}", chance.mean);
     Ok(())
 }
@@ -817,6 +851,8 @@ const FROZEN: [Frozen; 5] = [
         ],
     ),
 ];
+/// The constant of the logistic of the main score, fitted with it.
+const MAIN_CONSTANT: f64 = -3.134;
 /// The place of the main score in `FROZEN`.
 const MAIN: usize = 2;
 
@@ -837,8 +873,7 @@ fn test_frozen(file: &str, seeds: &str, epochs: &str) -> Result<()> {
         let scores: Vec<Vec<Vec<f64>>> =
             FROZEN.iter().map(|&frozen| all.iter().map(|own| frozen_score(&names, own, frozen)).collect()).collect();
         for (&(name, _), scores) in FROZEN.iter().zip(&scores) {
-            let first = all[0].seed;
-            report(name, &all, |network| scores[(network.seed - first) as usize].clone());
+            report_scores(name, &all, scores);
         }
         if turn > 0 {
             continue;
@@ -859,6 +894,18 @@ fn test_frozen(file: &str, seeds: &str, epochs: &str) -> Result<()> {
             let count = network.won.iter().filter(|&&won| won).count();
             own_count.push(order[..count].iter().filter(|&&k| network.won[k]).count() as f64 / count as f64);
         }
+        let zero_or_one = |won: &bool| f64::from(u8::from(*won));
+        let chances: Vec<Vec<f64>> = scores[MAIN]
+            .iter()
+            .map(|scores| scores.iter().map(|score| 1.0 / (1.0 + (-score - MAIN_CONSTANT).exp())).collect())
+            .collect();
+        let won: Vec<Vec<f64>> = all.iter().map(|network| network.won.iter().map(zero_or_one).collect()).collect();
+        println!(
+            "winners foretold by the main score's logistic {:.2} a network, seen {:.2}; it catches {} of the variance of winning",
+            chances.iter().flatten().sum::<f64>() / all.len() as f64,
+            won.iter().flatten().sum::<f64>() / all.len() as f64,
+            shared_variance(&chances, &won, true)
+        );
         println!("of as many picks as there are winners, right: {}", Spread::of(own_count));
         let shares: Vec<String> = wins.iter().map(|wins| format!("{:.2}", wins / all.len() as f64)).collect();
         println!("share of networks in which the frequency ranked 1, 2, ... by the main score wins: {}", shares.join(" "));
@@ -866,10 +913,8 @@ fn test_frozen(file: &str, seeds: &str, epochs: &str) -> Result<()> {
             network.won.truncate(FREQUENCIES - 1);
         }
         for (&(name, _), scores) in FROZEN.iter().zip(&scores) {
-            let first = all[0].seed;
-            report(&format!("{name}, 48 left out"), &all, |network| {
-                scores[(network.seed - first) as usize][..FREQUENCIES - 1].to_vec()
-            });
+            let cut: Vec<Vec<f64>> = scores.iter().map(|scores| scores[..FREQUENCIES - 1].to_vec()).collect();
+            report_scores(&format!("{name}, 48 left out"), &all, &cut);
         }
     }
     Ok(())
@@ -1027,6 +1072,40 @@ mod tests {
         let scores = scores_of_split(&weights, shape, &rows);
         let trained = scores.iter().find(|(name, _)| name == "trained_drive").unwrap().1[frequency - 1];
         assert!((sum / rows.len() as f64 / 2.0 - trained).abs() < 1e-9, "{sum} {trained}");
+    }
+
+    /// The logistic finds the column that decides, leaves the one that does not, and its chances add up to
+    /// the number of winners.
+    #[test]
+    fn the_logistic_finds_the_column_that_decides() {
+        let mut random = data::Random(7);
+        let all: Vec<Network> = (0..40)
+            .map(|seed| {
+                let columns: Vec<Vec<f64>> =
+                    (0..2).map(|_| random.normals(FREQUENCIES, 1.0).into_iter().map(f64::from).collect()).collect();
+                let noise = random.normals(FREQUENCIES, 0.5);
+                let won = columns[0].iter().zip(noise).map(|(value, noise)| value + f64::from(noise) > 1.0).collect();
+                Network { seed, won, columns }
+            })
+            .collect();
+        let weights = logistic(&all.iter().collect::<Vec<_>>(), &[0, 1]);
+        assert!(weights[0] > 2.0 && weights[1].abs() < 0.3, "{weights:?}");
+        let (mut foretold, mut seen) = (0.0, 0.0);
+        for network in &all {
+            let scores = combined(network, &[0, 1], &weights);
+            foretold += scores.iter().map(|score| 1.0 / (1.0 + (-score - weights[2]).exp())).sum::<f64>();
+            seen += network.won.iter().filter(|&&won| won).count() as f64;
+        }
+        assert!((foretold - seen).abs() < 1e-6 * seen, "{foretold} {seen}");
+    }
+
+    #[test]
+    fn the_correlation_of_ranks_sees_order_only() {
+        let values = [3.0, 1.0, 4.0, 1.5, 9.0];
+        let cubes = values.map(|value: f64| value.powi(3));
+        assert!((correlation(&ranks(&values), &ranks(&cubes)) - 1.0).abs() < 1e-12);
+        assert!(correlation(&values, &cubes) < 0.99);
+        assert!((correlation(&values, &values.map(|value| -2.0 * value)) + 1.0).abs() < 1e-12);
     }
 
     #[test]
