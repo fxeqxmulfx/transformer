@@ -36,3 +36,24 @@ the same function for every `k`, and the split enters only through the character
 6. Ceilings, by a twin network trained from the same first weights (the twin's units' strength at epoch
    300 as the score): other split and batches 0.78, same split and other batches 0.85, the same split and
    batches with other weights 0.50. No score from the weights alone can beat the first by much.
+
+## Notes while choosing the score (seeds 1001–1047 only, no test network read)
+
+Read so far, at epoch 0. Expectation 1 and 2 are too low and in the wrong order: `table_share` alone has a
+median AUC of 0.78, the drive 0.56. Frequency 48 wins in 23 of 43 networks, any other in about 5: its
+waves are signs, one real number where the others hold two, so its share is half of theirs by
+construction. On equal footing (all amplitudes at 48 doubled, derived in `Waves`) the share gives 0.86.
+A logistic score with the drive's gain and the first step of the share down the gradient of the whole
+table gives 0.91 on networks left out of the fit.
+
+**Derived, before it is computed: what that first step is.** At the start the softmax sits on `q = a`, so
+the loss is the mean of `z_a − z_{a/b}`. Its terms past the block are bilinear in the rows, and over the
+whole table they touch the constant wave only. Of the block, `mean (g/s) Σ_i f(u_i(a) + v_i(b)) (w_i(a) −
+w_i(a/b))`, the part linear in `f ≈ h/2` averages over `b` to `(g/2s) Σ_i u_i(a) w_i(a)`, the block's copy of the
+numerator into its own logit. At frequency `k` it is `C_k / 4 · g/s` with `C_k = Re Σ_i u_i w̄_i`, and
+gradient descent pushes it down. `C_k` is bilinear in `e_k`, so while the softmax is saturated each `e_k`
+grows or shrinks exponentially at a rate set by its own `−C_k`: a head start of random sign.
+Expected, for the new column `self_copy = C_k`:
+
+7. The correlation of `self_copy` with `flow_share_whole` over the 48 frequencies: median below −0.8.
+8. Put in place of `flow_share_whole` it does as well: AUC on left-out networks within 0.01 of it.
