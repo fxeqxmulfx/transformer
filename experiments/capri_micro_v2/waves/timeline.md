@@ -3,6 +3,16 @@
 When do the winning frequencies grow, by what law, and what happens to the others? Track `timeline` of
 S16 (`task.md`). Code: `src/race_timeline.rs`.
 
+## TL;DR
+
+A wave of the number table pays a tax and earns interest. The logits hold the vote `⟨r_a, r_q⟩` for the wrong answer `q = a`; every wave of the table feeds it
+in proportion to its power, so training takes power from every wave alike (derived −251 per unit of share, measured −253). A wave earns only by the clock, in
+proportion to `D/S`, its drive over its share, which rises as its phases line up and its amplitude grows. For 45 epochs all waves shrink; then those above the
+break-even point grow and the others are taxed away into a constant that votes for nobody. The constant takes `1 − g²` of the table, `g` the gain of the block:
+derived 0.75, 0.50, 0.25 and measured 0.74, 0.50, 0.26. Growth is exponential, then straight; it is not faster than exponential. Winners part from losers
+at epochs 45 to 100, before any held-out answer; they arrive one by one between epochs 70 and 300. Losers shrink because of the tax, not because the
+winners push them out: without the vote for `a` the winners grow as strongly, the losers stay, and the held-out half is answered 350 epochs later.
+
 ## What is read
 
 At a checkpoint, for each frequency `k = 1..48` of the discrete logarithm:
@@ -241,6 +251,28 @@ At epoch 300 the networks without `⟨x₀, r_q⟩` answered 9.5% of the held-ou
     | 1 | 0 | 0.10 [0.08, 0.11] | 29.5 | 0.79 [0.75, 0.81] | 5.5 [4.3, 7.5] | 3 / 5 / 17 [12, 19] | 27 (4.6) |
     | no `⟨x₀, r_q⟩` (nine networks) | no vote, no need | 0.03 | 10.3 | 0.90 | 5 [4, 8] | 2 / 4 / 9.5 [7, 21] | 26 of nine (6.8) |
 
-    The training half is answered at about the same epoch in all rows but one (all of it at 150 to 200).
+    The training half is answered between epochs 150 and 200 in every row.
 15. **More tax, earlier answers: the order held, one number failed.** Held-out right at epoch 300: 99.9, 90, 31, 17, 9.5% as the tax falls. At `√3/2` it is 31%, not 40% to 85%.
     The losers' amplitudes held.
+14. **A delay, not a wall: half held.** Without `⟨x₀, r_q⟩` seeds 1001, 1002, 1003 pass half of the held-out half at epochs 590, 630, 550; with it at 213, 234, 191. The
+    losers' share was then 0.51, 0.59, 0.58, not under 0.5. And at epoch 1500 they stand at 80%, 89%, 84%, nearly still: the training loss is exactly 0 in FP32 from
+    about epoch 800, nothing is left to clear the remaining losers (45% to 54% of the table). So the tax has to be collected while there is a loss.
+
+## What this says about the question
+
+- *Why few waves.* **Measured, and tested by switches:** the block would keep all waves; the vote for `a` removes those that do not pay. The less it takes, the more of the table the losers keep
+  (amplitude left 0.21, 0.40, 0.64, 0.79, 0.90) and the later the held-out half is answered.
+- *Why these waves.* The loss asks for all frequencies alike (pull 0.88 and 0.90 at epoch 70). What differs is the start: the amplitude in the table (0.77 of the winner–loser pairs already in order, chance 0.5)
+  more than the drive (0.57). The choice survives a change of the gain or of the vote (27 to 33 common winners of six networks, 4 to 7 by chance), so it
+  is mostly made by what these runs share: the start, the training half and the order of the batches.
+- *A guess, not tested here:* the head start in `S` counts early because the turning of the phases, and so the interest, grows with the size `Σ ABC/8` of a wave, before its drive says anything.
+
+## Limits
+
+- One width, rate, decay and activation. The winners are read at epoch 300, where 6 frequencies pass 5%; the long runs end with 8 to 10, so the last winners come after these tables.
+- The law `interest · D/S − tax` was fitted after its first form had been seen on 94 of the same networks. It explains 62% to 82% of the differences between frequencies at epochs 45 to 150,
+  5% to 14% before epoch 30, when nearly all of the change is common to all waves.
+- The break-even point was not derived from the optimizer: the forces are those of gradient descent, and that Adam keeps their order was measured (rank correlation 0.6 to 0.94), not proved.
+- `1 − g²` bounds what the block can cancel if its whole write points against the rows' common part of the vote. That the constant stops at the bound is measured. At `g = 1` the bound is 0 and 0.10 was found.
+- The switches were run on 9, 6 and 3 networks, on the seeds of the shared runs.
+- The processor trainer agrees with the shared runs on the seeds and epochs compared (three seeds, to epoch 30, six digits); after that it was not compared step by step.
