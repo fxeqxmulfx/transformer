@@ -194,7 +194,8 @@ example := exists_norm_psi_sub_le_of_grh Transformer.GRH.LFunction_eq_zero_re
 
 private theorem quadraticCharacter97_ne_one :
     (quadraticChar (ZMod 97)).ringHomComp (Int.castRingHom ℂ) ≠ 1 :=
-  DirichletCharacter.quadraticChar_ringHomComp_ne_one (by rw [ringChar.eq_zero]; decide) (by decide)
+  (MulChar.ringHomComp_ne_one_iff (RingHom.injective_int _)).2
+    (quadraticChar_ne_one (by rw [ZMod.ringChar_zmod_n]; decide))
 
 example := exists_norm_twist_vonMangoldt_le_of_grh Transformer.GRH.LFunction_eq_zero_re _
   (DirichletCharacter.isPrimitive_of_ne_one_of_prime Fact.out quadraticCharacter97_ne_one)

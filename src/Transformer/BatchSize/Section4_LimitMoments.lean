@@ -100,8 +100,8 @@ theorem fourthMoment_le_of_meanSquare_tendsto {Ω E : Type*} [MeasurableSpace Ω
     exact hω.norm.pow 4
   have hFbound : eLpNorm F 1 P ≤ ENNReal.ofReal R := Lp.eLpNorm_le_of_ae_tendsto hGbound
     (fun n => (hGi n).aestronglyMeasurable) hFm hGF
-  have hFi : Integrable F P := memLp_one_iff_integrable.mp (show MemLp F 1 P from
-    lt_of_le_of_lt hFbound ENNReal.ofReal_lt_top)
+  have hFi : Integrable F P := memLp_one_iff_integrable.mp
+    ((memLp_iff_eLpNorm_of_ne_zero one_ne_zero).2 (hFbound.trans_lt ENNReal.ofReal_lt_top))
   refine ⟨hFi, ?_⟩
   rw [hformula F hFi (fun ω => by dsimp [F]; positivity)] at hFbound
   exact (ENNReal.ofReal_le_ofReal_iff hR).mp hFbound

@@ -121,7 +121,6 @@ theorem exists_preparedGermDivision {n d : ℕ}
   simp only [Filter.Germ.coe_add, Filter.Germ.coe_mul] at hgerm
   rw [hsum] at hgerm
   convert hgerm using 1
-  congr 1
 
 
 end Transformer.Landscape.RealAnalyticGerms
