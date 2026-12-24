@@ -178,6 +178,33 @@ Written after three networks of `other-mean` in `equal-all` had been seen (the l
 `other-wave` draws the plane of one wave of the 47 anew, which is twice the power of the constant, and `other-zero` the row of 0. If the constant is special, both stay near `order`: expected 0.85 each. If any
 small change of the table does as much, they are at 0.67 too.
 
+### After the review: what a level means, and four scales (written before any of these was trained)
+
+Read before: all of the author's and the reviewer's networks. The reviewer asked for a scale: what does a level of 0.2 mean?
+
+*A level is a share of variance (derived).* Let `Z_k` be the outcome of a network at wave `k`, standardized over its waves (mean 0, variance 1): the logarithm of the final strength, or the indicator of winning. `Z` is a function of the
+start `X`, for given batches. An arm keeps `K` and draws the rest from the law it has given `K`, so `X` and `X'` are independent given `K`, and the expected order is `E mean_k Z_k(X) Z_k(X') = E mean_k (E[Z_k | K])²`: the share of the
+variance of the outcome that `K` explains, the most that any prediction from `K` can reach. No hidden score and no calibration is needed; a level of 0.44 is a predictor that correlates with the outcome by 0.66. This is exact for the signs, `mixed-*`, `channels`,
+`rows-turned`, `table`, `table-and-*`, shares of the units and the blends below; for the arms made by least squares (`amplitudes`, `readings`, sums of three) and for the units chosen by their owner it is not. Consequences:
+
+- *Units.* With the table kept, the 128 units are independent. If `b_d` is the share of the outcome in terms that need `d` units at once (Hoeffding), a random share `s` of the units keeps `Σ b_d s^d`.
+- *Parity.* Each unit has its own signs. A term joins some units, each through a function of one of four kinds. `both`, `up` and `down` keep the terms whose units are all of the even kind or of their one odd kind. So `1 − (both + up + down − 2 each)`
+  is the share in terms that join units of *different* odd kinds. Such a term has two units or more, so this says that units act jointly and nothing about a bond between "the map" and "the drive".
+- *Degree.* With the table kept, `Up` and `Down` are 32768 independent normal numbers. Replace each by `t` of itself and `√(1 − t²)` of a fresh one: the order is `ρ(t) = Σ a_d t^d`, `a_d ≥ 0` the share of the outcome in products of `d` weights (Hermite). So all
+  products of up to `m` weights, over all units and waves, hold at most `ρ(t)/t^m`, and the mean degree is at least `(1 − ρ(t))/(1 − t)`. `ρ(−1)` is the even share less the odd one.
+- *Matrices.* Table, `Up` and `Down` are independent. The share that is in none of (table, `Up`), (table, `Down`), (`Up`, `Down`) is `1 − ρ(table-and-up) − ρ(table-and-down) − ρ(units) + ρ(table) + …` (singles, each near 0).
+
+Expected on the whole table, equal powers, in the order:
+
+| arm | expected | why |
+|---|---|---|
+| `blend-99`, `-95`, `-85`, `-70`, `-50` (16 starts) | 0.83, 0.65, 0.40, 0.18, 0.05 | 0.99 changes the readings by 2%, as `noise` in the rows does (0.83) |
+| `negated` | +0.1 | products of an even number that are even at every unit hold 0.44, so it is at least −0.12 |
+| `table-and-up`, `table-and-down` (16 starts) | 0.10, 0.08 | so four fifths need all three matrices |
+| `up-signs` less `each-signs`, my signs, starts 1025 to 1048 | +0.10 | the reviewer's +0.14 and my first +0.005 have the mean +0.097 ± 0.026 |
+| `units-32`, `-64`, `-96`, starts 1013 to 1024 | 0.15, 0.30, 0.55 | the reviewer's 0.23, 0.25, 0.55 |
+| `noise` less `other-mean`, `noise` less `other-wave`, starts 1013 to 1024 | +0.10, +0.02 | as the reviewer's |
+
 # Results
 
 Two measures, network by network against the whole start: the *overlap* of the winners (correlation of the indicators), and the *order*: the correlation of the logarithms of the final strengths `Σ_i A B C` over the waves 1 to 47,

@@ -4,7 +4,8 @@
 //!
 //! `causes sufficient train|host OUT.csv FRAME ARMS SEEDS [REFERENCE.csv]` trains, `causes sufficient shared OUT.csv
 //! SEEDS` reads the shared runs in the same format, `causes sufficient compare FILE.csv...` prints the tables, `causes sufficient
-//! differ FRAME FIRST SECOND FILE.csv...` compares two arms start by start.
+//! differ FRAME FIRST SECOND FILE.csv...` compares two arms start by start, `causes sufficient combine FRAME FACTOR:ARM,...
+//! FILE.csv... [/ FILE.csv...]` takes any signed sum of arms, over several sets of runs.
 //! In the frame `natural` a start is what its seed draws; in the frame `equal` the 47 row powers are first made equal
 //! and the 48th half of that, its expected share. `equal-all` and `natural-all` train on the whole table.
 
@@ -28,7 +29,7 @@ const WHOLE_TABLE: &str = "-all";
 const SHAPE: Shape = Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 40] = [
+const ARMS: [&str; 51] = [
     "whole",
     "order",
     "half",
@@ -69,6 +70,17 @@ const ARMS: [&str; 40] = [
     "random-others",
     "each-signs",
     "other-wave",
+    "units-32",
+    "units-64",
+    "units-96",
+    "blend-50",
+    "blend-70",
+    "blend-85",
+    "blend-95",
+    "blend-99",
+    "negated",
+    "noise",
+    "both-and-channels",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -546,6 +558,43 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             marks[frequency] = 2;
             start.rows = with_powers(&moved.rows(&start.rows), &powers);
         }
+        "units-32" | "units-64" | "units-96" => {
+            // So many units, drawn at random, stay to the last digit.
+            let mut units: Vec<usize> = (0..HIDDEN).collect();
+            random.shuffle(&mut units);
+            for &unit in &units[arm["units-".len()..].parse()?..] {
+                start.up[unit] = fresh.up[unit].clone();
+                start.down[unit] = fresh.down[unit].clone();
+            }
+        }
+        "blend-50" | "blend-70" | "blend-85" | "blend-95" | "blend-99" => {
+            // `t` of every weight of `Up` and `Down` and `√(1 − t²)` of a fresh one: the same Gaussian law, correlation `t`.
+            let own = arm["blend-".len()..].parse::<f64>()? / 100.0;
+            let new = (1.0 - own * own).sqrt();
+            let weights = start.up.iter_mut().chain(&mut start.down).flatten();
+            let others = fresh.up.iter().chain(&fresh.down).flatten();
+            weights.zip(others).for_each(|(weight, other)| *weight = own * *weight + new * other);
+        }
+        // Correlation −1. Changing the sign of all weights changes nothing, so this is also the table's sign.
+        "negated" => {
+            start.up.iter_mut().chain(&mut start.down).flatten().for_each(|weight| *weight = -*weight);
+        }
+        "noise" => {
+            // The control of `other-mean`: the same squared change, twice the constant's power, spread over the rows at random.
+            let share = 2.0 * powers[0] / powers.iter().sum::<f64>();
+            for row in &mut start.rows[1..] {
+                let size = length(row) * (share / WIDTH as f64).sqrt();
+                add_scaled(row, size, &gaussian(&mut random, WIDTH));
+            }
+            start.rows = with_powers(&start.rows, &powers);
+        }
+        "both-and-channels" => {
+            // The signs of `both-signs`, and new axes for Adam.
+            start = build(frame, "both-signs", seed, None)?.start;
+            let turn = turn(&mut random, WIDTH, true);
+            start =
+                Start { rows: times(&start.rows, &turn), up: times(&start.up, &turn), down: times(&start.down, &turn) };
+        }
         "powers" => {
             start = fresh;
             start.rows = with_powers(&start.rows, &powers);
@@ -822,26 +871,39 @@ fn logarithms(first: &Network, second: &Network) -> f64 {
     correlation(&of(first), &of(second))
 }
 
-/// `causes sufficient differ FRAME FIRST SECOND FILE.csv...`: how much better the first arm agrees with the whole start
-/// than the second, start by start.
-fn differ(frame: &str, first: &str, second: &str, files: &[&str]) -> Result<()> {
-    let all = networks(files)?;
-    let runs =
-        |arm: &str| all.get(&(frame.to_string(), arm.to_string())).ok_or_else(|| format!("no networks of {arm}"));
-    let (whole, first_runs, second_runs) = (runs("whole")?, runs(first)?, runs(second)?);
+/// `causes sufficient combine FRAME FACTOR:ARM,... FILE.csv... [/ FILE.csv...]`: a sum of arms, each by its agreement
+/// with the whole start, start by start. A start that several sets of files hold (parted by `/`; the same arm, drawn
+/// again) counts once, with the mean of its values.
+fn combine(frame: &str, terms: &[(f64, &str)], files: &[&str]) -> Result<()> {
+    let sets = files.split(|&file| file == "/").map(networks).collect::<Result<Vec<Networks>>>()?;
+    let label: Vec<String> = terms.iter().map(|(factor, arm)| format!("{factor:+}:{arm}")).collect();
     for (name, measure) in [
         ("winners", (|one, other| overlap(&one.outcome, &other.outcome)) as fn(&Network, &Network) -> f64),
         ("logarithms", logarithms),
     ] {
-        let differences: Vec<f64> = whole
-            .iter()
-            .filter_map(|(seed, whole)| {
-                Some(measure(first_runs.get(seed)?, whole) - measure(second_runs.get(seed)?, whole))
-            })
-            .collect();
-        let (value, error) = estimate(&differences);
-        let higher = differences.iter().filter(|&&difference| difference > 0.0).count();
-        println!("{frame},{first},{second},{name},{value:.3},{error:.3},higher in {higher} of {}", differences.len());
+        let mut by_start: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
+        for all in &sets {
+            let runs = |arm: &str| {
+                all.get(&(frame.to_string(), arm.to_string())).ok_or_else(|| format!("no networks of {arm}"))
+            };
+            let arms = terms.iter().map(|&(factor, arm)| Ok((factor, runs(arm)?))).collect::<Result<Vec<_>>>()?;
+            for (&seed, whole) in runs("whole")? {
+                let value =
+                    |(factor, runs): &(f64, &BTreeMap<u32, Network>)| Some(factor * measure(runs.get(&seed)?, whole));
+                if let Some(sum) = arms.iter().map(value).sum::<Option<f64>>() {
+                    by_start.entry(seed).or_default().push(sum);
+                }
+            }
+        }
+        let draws: usize = by_start.values().map(Vec::len).sum();
+        let values: Vec<f64> = by_start.values().map(|values| mean(values)).collect();
+        let (value, error) = estimate(&values);
+        let higher = values.iter().filter(|&&value| value > 0.0).count();
+        println!(
+            "{frame},{},{name},{value:.3},{error:.3},above 0 in {higher} of {} starts,{draws} draws",
+            label.join(" "),
+            values.len()
+        );
     }
     Ok(())
 }
@@ -985,8 +1047,18 @@ pub fn command(words: &[&str]) -> Result<()> {
             Ok(())
         }
         ["compare", files @ ..] => compare(files),
-        ["differ", frame, first, second, files @ ..] => differ(frame, first, second, files),
-        _ => Err("usage: causes sufficient train|host|check|shared|compare|differ ...".into()),
+        ["differ", frame, first, second, files @ ..] => combine(frame, &[(1.0, first), (-1.0, second)], files),
+        ["combine", frame, terms, files @ ..] => {
+            let terms = terms
+                .split(',')
+                .map(|term| {
+                    let (factor, arm) = term.split_once(':').ok_or("a term is FACTOR:ARM")?;
+                    Ok((factor.parse()?, arm))
+                })
+                .collect::<Result<Vec<(f64, &str)>>>()?;
+            combine(frame, &terms, files)
+        }
+        _ => Err("usage: causes sufficient train|host|check|shared|compare|differ|combine ...".into()),
     }
 }
 
@@ -1079,6 +1151,44 @@ mod tests {
         assert!(constant.abs() < 0.4 && same == FREQUENCIES, "{constant} {same}");
         let (constant, same) = kept("other-wave")?;
         assert!(constant > 0.95 && same == FREQUENCIES - 1, "{constant} {same}");
+        Ok(())
+    }
+
+    /// A blend has the correlation of its name and the same law, a share of the units is kept whole, noise is of the size of
+    /// another constant, and turning every sign, the table's too, changes no logit.
+    #[test]
+    fn scales_are_what_they_say() -> Result<()> {
+        let whole = framed("equal", 15)?;
+        for (arm, own) in [("blend-50", 0.5), ("blend-85", 0.85), ("blend-99", 0.99), ("negated", -1.0)] {
+            let start = build("equal", arm, 15, None)?.start;
+            assert_eq!(start.rows, whole.rows);
+            for (now, before) in [(&start.up, &whole.up), (&start.down, &whole.down)] {
+                assert!((correlation(&flat(now), &flat(before)) - own).abs() < 0.02, "{arm}");
+                assert!((length(&flat(now)) / length(&flat(before)) - 1.0).abs() < 0.02, "{arm}");
+            }
+        }
+        let start = build("equal", "units-32", 15, None)?.start;
+        let same = |unit: &usize| start.up[*unit] == whole.up[*unit] && start.down[*unit] == whole.down[*unit];
+        assert_eq!((0..HIDDEN).filter(same).count(), 32);
+        let changed = |arm: &str| -> Result<f64> {
+            let rows = build("equal", arm, 15, None)?.start.rows;
+            let far = rows.iter().zip(&whole.rows).map(|(now, before)| {
+                let change: Vec<f64> = now.iter().zip(before).map(|(now, before)| now - before).collect();
+                dot(&change, &change) / dot(before, before)
+            });
+            Ok(far.sum::<f64>() / ORDER as f64)
+        };
+        let ratio = changed("noise")? / changed("other-mean")?;
+        assert!((0.7..1.4).contains(&ratio), "{ratio}");
+        let logits = |start: &Start| {
+            let weights: Vec<f64> = start.weights().into_iter().map(f64::from).collect();
+            crate::model::logits(&weights, SHAPE, 12, 7)
+        };
+        let mut negated = build("equal", "negated", 15, None)?.start;
+        negated.rows.iter_mut().flatten().for_each(|value| *value = -*value);
+        close(&logits(&negated), &logits(&whole), 1e-9);
+        let [both, turned] = ["both-signs", "both-and-channels"].map(|arm| build("equal", arm, 15, None));
+        close(&logits(&both?.start), &logits(&turned?.start), 1e-2);
         Ok(())
     }
 
