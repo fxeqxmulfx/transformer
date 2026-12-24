@@ -46,6 +46,22 @@ theorem downOf_withDown (weights : Weights shape) (block : Layer shape.toShape)
   ext entry
   simp [downOf, withDown]
 
+/-- What the matrices `Down` do not change holds after every stage of the training block by block if
+it holds at the beginning. -/
+theorem frozenState_property {property : Weights (divisionShape shape) → Prop}
+    (stays : ∀ weights block down, property weights → property (withDown weights block down))
+    (activationBound : ℝ) (plan : Timetable) {draw : Weights (divisionShape shape)}
+    (begins : property (silenced draw)) (stage : ℕ) :
+    property (frozenState activationBound plan draw stage) := by
+  induction stage with
+  | zero => exact begins
+  | succ stage previous =>
+    by_cases inside : stage < shape.layers
+    · rw [frozenState_succ _ _ _ inside]
+      exact stays _ _ _ previous
+    · rw [frozenState, releasedRun, dite_eq_right inside]
+      exact previous
+
 /-- The timetable with another weight decay and another length of one stage. -/
 noncomputable def Timetable.with (plan : Timetable) (stage : ℕ) (decay : ℝ) (steps : ℕ) :
     Timetable :=
@@ -136,5 +152,12 @@ theorem ae_next_stage (one_pass : shape.passes = 1) (room : 97 < shape.width)
     · refine .of_forall fun down bad => trained ?_
       have := bad.1
       rwa [Set.mem_ofPred_eq, same] at this
+
+/-! The witness: a weight that starts at `0`. `ae_next_stage` is applied in
+`JointBlocksTimetable.lean`. -/
+
+example := frozenState_property (shape := trainedShape)
+  (property := fun weights => weights (.table 0 (0, 0, 0)) = 0) (fun _ _ _ still => still) 6
+    ⟨1, 1, 1⟩ (draw := 0) rfl 3
 
 end Transformer.CapriMilli.Wide

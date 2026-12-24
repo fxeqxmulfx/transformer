@@ -95,7 +95,7 @@ theorem ratedRun_const (loss : EuclideanSpace ℝ index → ℝ) (rate : ℝ) (p
 /-- **The run stays near its start for as long as the bound of the undecayed weights leaves room**,
 and every step lowers the loss. At step `step` the loss falls wherever the undecayed weights are at
 most `bound step`; the rates are such that no weight can have come that far by then. -/
-theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level : ℝ} {rates bound : ℕ → ℝ}
+theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level size : ℝ} {rates bound : ℕ → ℝ}
     (rates_nonneg : ∀ step, 0 ≤ rates step) {last : ℕ}
     (lowers : ∀ step < last, ∀ pace : index → ℝ,
       (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) →
@@ -106,8 +106,8 @@ theorem near_of_lowers (nonneg : ∀ point, 0 ≤ loss point) {level : ℝ} {rat
     {pace : ℕ → index → ℝ}
     (pace_mem : ∀ step coordinate, 0 ≤ pace step coordinate ∧ pace step coordinate ≤ 1)
     {start : EuclideanSpace ℝ index} (below : loss start ≤ level)
-    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ 1)
-    (room : ∀ step < last, 1 + √(2 * elapsed rates step * level) ≤ bound step) :
+    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ size)
+    (room : ∀ step < last, size + √(2 * elapsed rates step * level) ≤ bound step) :
     (∀ step ≤ last, loss (ratedRun loss rates pace start step) ≤ loss start ∧
         ‖ratedRun loss rates pace start step - start‖ ^ 2 ≤ 2 * elapsed rates step * level) ∧
       ∀ step < last, loss (ratedRun loss rates pace start (step + 1)) + rates step / 2 *
@@ -164,6 +164,6 @@ example := near_of_lowers (loss := fun point : EuclideanSpace ℝ (Fin 2) => poi
   (decayed := fun coordinate => coordinate = 0) (fun _ => sq_nonneg _) (level := 1)
   (rates := fun _ => 0) (bound := fun _ => 1) (fun _ => le_rfl) (last := 3)
   (fun _ _ pace _ point _ _ => by simp [pacedStep]) (pace := fun _ => 1) (by simp)
-  (start := 0) (by simp) (by simp) (by simp)
+  (start := 0) (by simp) (size := 1) (by simp) (by simp)
 
 end Transformer.CapriMilli.Wide

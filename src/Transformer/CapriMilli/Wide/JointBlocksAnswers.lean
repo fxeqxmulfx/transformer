@@ -52,22 +52,6 @@ namespace Transformer.CapriMilli.Wide
 
 variable {shape : Shape}
 
-/-- What the matrices `Down` do not change holds after every stage of the training block by block if
-it holds at the beginning. -/
-theorem frozenState_property {property : Weights (divisionShape shape) → Prop}
-    (stays : ∀ weights block down, property weights → property (withDown weights block down))
-    (activationBound : ℝ) (plan : Timetable) {draw : Weights (divisionShape shape)}
-    (begins : property (silenced draw)) (stage : ℕ) :
-    property (frozenState activationBound plan draw stage) := by
-  induction stage with
-  | zero => exact begins
-  | succ stage previous =>
-    by_cases inside : stage < shape.layers
-    · rw [frozenState_succ _ _ _ inside]
-      exact stays _ _ _ previous
-    · rw [frozenState, releasedRun, dite_eq_right inside]
-      exact previous
-
 /-- **Nearly best writes of all blocks answer every question right**, if they are enough. -/
 theorem TrainedUpTo.largestLogit (one_pass : shape.passes = 1) {activationBound : ℝ}
     {weights : Weights (divisionShape shape)} (trained : TrainedUpTo activationBound
@@ -129,10 +113,6 @@ theorem released_training_answers (one_pass : shape.passes = 1) (room : 97 < sha
 
 /-! The witnesses: the recorded shape with one unit for each question, and for the nearly best
 writes `27` blocks and the variances of the program. -/
-
-example := frozenState_property (shape := wideRecordedShape)
-  (property := fun weights => weights (.table 0 (0, 0, 0)) = 0) (fun _ _ _ still => still) 6
-    ⟨1, 1, 1⟩ (draw := 0) rfl 3
 
 example : ∃ weights : Weights (divisionShape wideShape),
     ∀ question, LargestLogit 6 weights question := by

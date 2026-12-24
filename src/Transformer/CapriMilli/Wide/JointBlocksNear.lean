@@ -40,6 +40,24 @@ structure SlowOthers (paceBound : ℝ) (pace : ℕ → ℕ → Coordinate shape 
     (∀ block input output, coordinate = .down block input output → block.val ≠ stage) →
       0 ≤ pace stage step coordinate ∧ pace stage step coordinate ≤ paceBound
 
+/-- There are such schedules in which every weight moves at every step: those in which the other
+weights have the pace `paceBound`. -/
+theorem slowOthers_even {paceBound : ℝ} (positive : 0 < paceBound) :
+    SlowOthers (shape := shape) paceBound fun stage _ coordinate =>
+      paceBound + (1 - paceBound) * stagePace stage coordinate where
+  own block step input output := by
+    have full : stagePace block.val (Coordinate.down (shape := shape) block input output) = 1 :=
+      ite_eq_left rfl
+    rw [full]
+    ring
+  slow stage step coordinate other := by
+    have still : stagePace stage coordinate = 0 := by
+      cases coordinate with
+      | down block input output => exact ite_eq_right (other block input output rfl)
+      | _ => rfl
+    rw [still, mul_zero, add_zero]
+    exact ⟨positive.le, le_rfl⟩
+
 /-- Paces for the first `most` steps of the first `last` stages, continued with the pace of the
 matrix `Down` of the stage alone. -/
 def staged {last most : ℕ} (pace : Fin last → Fin most → Coordinate shape → ℝ)
@@ -111,23 +129,9 @@ theorem exists_paceBound (activationBound : ℝ) (plan : Timetable) (last : ℕ)
         before.trans_le (Finset.le_sup (f := plan.steps) (Finset.mem_range.2 early))
       rw [staged, dite_eq_left ⟨early, inside⟩]]
 
-/-! The witnesses: the schedule in which every other weight has the pace `1 / 2`, and the open set
-of all weights. -/
+/-! The witnesses: the pace `1 / 2` of the other weights, and the open set of all weights. -/
 
-example : SlowOthers (shape := trainedShape) (1 / 2) fun stage _ coordinate =>
-    max (1 / 2) (stagePace stage coordinate) where
-  own block step input output := by
-    have full : stagePace block.val (Coordinate.down (shape := trainedShape) block input output) =
-        1 := ite_eq_left rfl
-    rw [full]
-    norm_num
-  slow stage step coordinate other := by
-    have still : stagePace stage coordinate = 0 := by
-      cases coordinate with
-      | down block input output => exact ite_eq_right (other block input output rfl)
-      | _ => rfl
-    rw [still]
-    norm_num
+example := slowOthers_even (shape := trainedShape) (paceBound := 1 / 2) (by norm_num)
 
 example := exists_paceBound (shape := trainedShape) 6 ⟨1, fun _ => 1, fun _ => 2⟩ 4 isOpen_univ
   (law := Measure.dirac 0) (chance := 1) (by simp)

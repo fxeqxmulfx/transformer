@@ -99,7 +99,7 @@ theorem falling_rate_training_answers {chance tolerance level : ℝ} (chance_pos
   have nonneg := jointLoss_nonneg (shape := widened heads bands units) activationBound decay_pos.le
   obtain ⟨highCeiling, below⟩ := exists_ceiling (decayed := decays)
     (contDiff_jointLoss (shape := widened heads bands units) activationBound decay) nonneg
-    (half_pos decay_pos) (decay_mul_sq_le_jointLoss activationBound decay_pos.le) highest
+    (half_pos decay_pos) (decay_mul_sq_le_jointLoss activationBound decay_pos.le) 1 highest
   have top_pos : 0 < min (rateBound / 2) (1 / (units : ℕ)) := by positivity
   replace below := below.min top_pos
   refine ⟨_, below.positive, below.antitone, fun rates rates_mem endless => ?_⟩

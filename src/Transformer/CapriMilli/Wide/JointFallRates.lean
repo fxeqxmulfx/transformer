@@ -31,21 +31,21 @@ variable {index : Type*} [Fintype index] {loss : EuclideanSpace ℝ index → �
 
 /-- A ceiling for the rates: a positive number for each time, which only falls. At any rate below
 the ceiling of the time `t`, a step lowers the loss from every point with a loss of at most `level`
-whose undecayed weights are at most `1 + √(2 t level)` in size. -/
-structure CeilingFor (loss : EuclideanSpace ℝ index → ℝ) (decayed : index → Bool) (level : ℝ)
-    (ceiling : ℝ → ℝ) : Prop where
+whose undecayed weights are at most `size + √(2 t level)` in size. -/
+structure CeilingFor (loss : EuclideanSpace ℝ index → ℝ) (decayed : index → Bool)
+    (size level : ℝ) (ceiling : ℝ → ℝ) : Prop where
   positive : ∀ time, 0 < ceiling time
   antitone : Antitone ceiling
   step : ∀ time rate, 0 ≤ rate → rate ≤ ceiling time → ∀ pace : index → ℝ,
     (∀ coordinate, 0 ≤ pace coordinate ∧ pace coordinate ≤ 1) → ∀ point, loss point ≤ level →
-    (∀ coordinate, ¬ decayed coordinate → |point coordinate| ≤ 1 + √(2 * time * level)) →
+    (∀ coordinate, ¬ decayed coordinate → |point coordinate| ≤ size + √(2 * time * level)) →
       loss (pacedStep loss rate pace point) + rate / 2 * pacedSquares pace (gradient loss point) ≤
         loss point
 
 /-- A lower ceiling does as well. -/
-theorem CeilingFor.min {level : ℝ} {ceiling : ℝ → ℝ} (below : CeilingFor loss decayed level ceiling)
-    {top : ℝ} (top_pos : 0 < top) :
-    CeilingFor loss decayed level fun time => min (ceiling time) top where
+theorem CeilingFor.min {size level : ℝ} {ceiling : ℝ → ℝ}
+    (below : CeilingFor loss decayed size level ceiling) {top : ℝ} (top_pos : 0 < top) :
+    CeilingFor loss decayed size level fun time => min (ceiling time) top where
   positive time := lt_min (below.positive time) top_pos
   antitone _ _ later := min_le_min_right _ (below.antitone later)
   step time rate rate_nonneg rate_le :=
@@ -55,9 +55,9 @@ theorem CeilingFor.min {level : ℝ} {ceiling : ℝ → ℝ} (below : CeilingFor
 theorem exists_ceiling (smooth : ContDiff ℝ 2 loss) (nonneg : ∀ point, 0 ≤ loss point)
     {pull : ℝ} (pull_pos : 0 < pull)
     (pulls : ∀ point coordinate, decayed coordinate → pull * point coordinate ^ 2 ≤ loss point)
-    (level : ℝ) : ∃ ceiling, CeilingFor loss decayed level ceiling := by
+    (size level : ℝ) : ∃ ceiling, CeilingFor loss decayed size level ceiling := by
   choose rateBound rateBound_pos lowers using fun time : ℕ =>
-    exists_rate_lowers smooth nonneg pull_pos pulls level (1 + √(2 * time * level))
+    exists_rate_lowers smooth nonneg pull_pos pulls level (size + √(2 * time * level))
   have some_time (last : ℕ) : (Finset.range (last + 1)).Nonempty := ⟨0, by simp⟩
   set least : ℕ → ℝ := fun last => (Finset.range (last + 1)).inf' (some_time last) rateBound
     with least_eq
@@ -77,29 +77,29 @@ theorem exists_ceiling (smooth : ContDiff ℝ 2 loss) (nonneg : ∀ point, 0 ≤
   gcongr
 
 /-- **Below the ceiling no step ever raises the loss**, however long the run is. -/
-theorem CeilingFor.lowers {level : ℝ} {ceiling : ℝ → ℝ}
-    (below : CeilingFor loss decayed level ceiling) (nonneg : ∀ point, 0 ≤ loss point)
+theorem CeilingFor.lowers {size level : ℝ} {ceiling : ℝ → ℝ}
+    (below : CeilingFor loss decayed size level ceiling) (nonneg : ∀ point, 0 ≤ loss point)
     {rates : ℕ → ℝ} (rates_mem : ∀ step, 0 < rates step ∧ rates step ≤ ceiling (elapsed rates step))
     {pace : ℕ → index → ℝ}
     (pace_mem : ∀ step coordinate, 0 ≤ pace step coordinate ∧ pace step coordinate ≤ 1)
     {start : EuclideanSpace ℝ index} (low : loss start ≤ level)
-    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ 1) (step : ℕ) :
+    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ size) (step : ℕ) :
     loss (ratedRun loss rates pace start (step + 1)) + rates step / 2 *
         pacedSquares (pace step) (gradient loss (ratedRun loss rates pace start step)) ≤
       loss (ratedRun loss rates pace start step) :=
-  (near_of_lowers (bound := fun step => 1 + √(2 * elapsed rates step * level)) nonneg
+  (near_of_lowers (bound := fun step => size + √(2 * elapsed rates step * level)) nonneg
     (fun step => (rates_mem step).1.le) (fun step _ => below.step _ _ (rates_mem step).1.le
       (rates_mem step).2) pace_mem low inside (last := step + 1) fun _ _ => le_rfl).2 step
         (Nat.lt_succ_self step)
 
 /-- The loss of a later step is at most that of an earlier one. -/
-theorem CeilingFor.antitone_loss {level : ℝ} {ceiling : ℝ → ℝ}
-    (below : CeilingFor loss decayed level ceiling) (nonneg : ∀ point, 0 ≤ loss point)
+theorem CeilingFor.antitone_loss {size level : ℝ} {ceiling : ℝ → ℝ}
+    (below : CeilingFor loss decayed size level ceiling) (nonneg : ∀ point, 0 ≤ loss point)
     {rates : ℕ → ℝ} (rates_mem : ∀ step, 0 < rates step ∧ rates step ≤ ceiling (elapsed rates step))
     {pace : ℕ → index → ℝ}
     (pace_mem : ∀ step coordinate, 0 ≤ pace step coordinate ∧ pace step coordinate ≤ 1)
     {start : EuclideanSpace ℝ index} (low : loss start ≤ level)
-    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ 1) :
+    (inside : ∀ coordinate, ¬ decayed coordinate → |start coordinate| ≤ size) :
     Antitone fun step => loss (ratedRun loss rates pace start step) :=
   antitone_nat_of_succ_le fun step => (le_add_of_nonneg_right (mul_nonneg
     (div_nonneg (rates_mem step).1.le zero_le_two)
@@ -153,9 +153,9 @@ theorem exists_rates_below {ceiling : ℝ → ℝ} (positive : ∀ time, 0 < cei
 
 private theorem exists_ceiling_first : ∃ ceiling,
     CeilingFor (fun point : EuclideanSpace ℝ (Fin 2) => point 0 ^ 2)
-      (fun coordinate => coordinate = 0) 1 ceiling :=
+      (fun coordinate => coordinate = 0) 1 1 ceiling :=
   exists_ceiling ((PiLp.proj (𝕜 := ℝ) 2 (fun _ : Fin 2 => ℝ) 0).contDiff.pow 2)
-    (fun _ => sq_nonneg _) one_pos (fun point coordinate decays => by simp_all) 1
+    (fun _ => sq_nonneg _) one_pos (fun point coordinate decays => by simp_all) 1 1
 
 example : ∃ rates : ℕ → ℝ, Tendsto (elapsed rates) atTop atTop ∧
     Antitone fun step => ratedRun (fun point : EuclideanSpace ℝ (Fin 2) => point 0 ^ 2) rates
