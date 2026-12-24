@@ -109,3 +109,10 @@ at the start is not what decides; the table is. The derivation of the swap above
 wrong with it. Read again, still before any planted network: the table 0.85 / 1.90 = 45%, the units' size and phases 3%, 52% unknown to this
 fit. If the unknown half is the data, a network with B's units keeps 0.8 to 0.9 of A's winners and one with B's data 0.35; if it is
 finer detail of the units, the other way round.
+
+## After the first piece (22 planted networks), before the others
+
+The GPU is slower than foretold (8 s a network), so the rest is cut again: sham 6; `cut` 6, `flip` 5, `cut-loser` 2, no
+`cut-blind`, no gain 1.05 or 1.15; 4 pairs a swap; even 5, threes 3; no gain 1.25 or 3; long runs of 1021 and 1023.
+Those two miss one of the chosen seven at epoch 300 (26 and 14, below the 5% mark). Foretold: by epoch 1500 both hold exactly the chosen seven,
+since the missing one is already far above every frequency that was not chosen.
