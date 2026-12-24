@@ -252,6 +252,9 @@ struct Compared<'a> {
     order: &'a Set,
     powers: &'a Set,
     fit: &'a Set,
+    equal: &'a Set,
+    untouched: &'a Set,
+    shuffled: &'a Set,
 }
 
 const RESAMPLES: usize = 2000;
@@ -352,10 +355,6 @@ fn hidden_score(sets: &Compared, half_fit: &Set) {
         "    start less the line's powers: overlap {:.3}",
         score::overlap(scale.shared(mean(&start)) - by_line, winning)
     );
-    println!(
-        "    all powers made equal, half and batches kept: overlap {:.3} with the untouched",
-        score::overlap((1.0 - by_line).sqrt(), winning)
-    );
     if !half_fit.is_empty() {
         let fit = list(half_fit, sets.census, same);
         println!("    the fit: {}, share {}", shown(&fit), resampled(&[&fit], |means| scale.shared(means[0])));
@@ -367,11 +366,32 @@ fn hidden_score(sets: &Compared, half_fit: &Set) {
             resampled(&[&start, &table, &fit], |means| rest(means) - scale.shared(means[2]))
         );
     }
+    let start = scale.shared(mean(&start));
+    // Without its powers a score has the variance `1 - by_line`.
+    let left = (1.0 - by_line).sqrt();
+    println!("  all 47 powers made equal or shuffled (`equations`), half and batches of the untouched network");
+    for (name, first, second, forecast) in [
+        ("untouched and original", sets.untouched, sets.census, start),
+        ("equal and untouched", sets.equal, sets.untouched, left),
+        ("equal and original", sets.equal, sets.census, (start - by_line) / left),
+        ("shuffled and original", sets.shuffled, sets.census, start - by_line),
+        ("shuffled and untouched", sets.shuffled, sets.untouched, 1.0 - by_line),
+        ("shuffled and equal", sets.shuffled, sets.equal, left),
+    ] {
+        let values = list(first, second, same);
+        println!(
+            "    {name}: {} of {}, forecast {:.3}",
+            shown(&values),
+            values.len(),
+            score::overlap(forecast, winning)
+        );
+    }
 }
 
 /// `causes swap FOLDER`: the tables of `waves/swap.md`, from `all.csv` and `powers.csv` (`causes read`),
 /// `whole-table-order.csv` (the rows of that label in the track `causes`), and from `waves` for the networks of
-/// `runs/race/seeds` (`census.csv`) and of the review (`review-table.csv`, `review-power.csv`).
+/// `runs/race/seeds` (`census.csv`) and of the review (`review-table.csv`, `review-power.csv`), and of the arms of `equations`
+/// (`equal.csv`, `untouched.csv`, `shuffled.csv`).
 pub fn compare(folder: &Path) -> Result<()> {
     let mut all = BTreeMap::new();
     for file in ["all.csv", "powers.csv", "whole-table-order.csv"] {
@@ -531,6 +551,9 @@ pub fn compare(folder: &Path) -> Result<()> {
             order: &order,
             powers: &powers,
             fit: &fit,
+            equal: &by_seed(&folder.join("equal.csv"))?,
+            untouched: &by_seed(&folder.join("untouched.csv"))?,
+            shuffled: &by_seed(&folder.join("shuffled.csv"))?,
         },
         &runs("half-fit", 0),
     );
