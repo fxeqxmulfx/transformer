@@ -108,3 +108,14 @@ Seen since (choosing starts only): on the whole table two orders of the batches 
 21. `shifted` agrees with the untouched network at 0.70 (0.60 to 0.80), above `turned` (0.52): half of what turning destroys is in the relations of three waves, the other half in the
     origin.
 22. The triads raise the correlation at epoch 0 by 0.01 to 0.03.
+
+### The choice, frozen before the test starts were read
+
+On the choosing starts 3001 to 3200 (five folds, against the mean of `first` and `whole`): one quantity 0.42 (`copy_uw`) or 0.455 (`pull_rows`); six (`copy_uw`, `pace`, `cosine_excess`, `crowd_turned`, `crowd_rows`,
+`ellipticity`) 0.53; the 98 listed 0.637; these and the 108 sums over the units 0.648. The triads added 0.006 (22 failed: 0.01 to 0.03 expected). Frozen: ridge regressions fitted to 3001 to 3200
+with these five lists at epoch 0, and with the 98 at epochs 1, 3, 8, 20 and 45, by the commands `fit learn joint triads-one.csv,triads-two.csv,test.csv first 0 LISTS first+whole test`. For the shared
+networks with natural powers: the same lists with `row_power`, fitted to 1001 to 1130, tested on 1131 to 1200.
+
+23. Test, 3201 to 3300, epoch 0: the 98 and the sums together 0.60 with `first`, 0.60 with `second`, 0.62 with `whole` (each ± 0.03); AUC for the six largest 0.82; starts one further on 0.00 ± 0.02.
+24. `first` and `second` agree at 0.66 (0.62 to 0.70) on the test starts. So the forecast reads 0.36 of 0.66: 55% of what the start decides whatever the half, and on the whole table 0.38 of 0.98.
+25. Natural powers: `row_power` alone 0.50, with `copy_uw` 0.60, all 0.70 (AUC 0.90).
