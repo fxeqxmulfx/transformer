@@ -194,8 +194,8 @@ can that add? Three files, in FP64 (`--features double`), with the mean loss ove
 | rate 0.003, seed 1, 100,000 | 1.9 · 10⁻⁵ | −2.4 · 10⁻¹² |
 
 At the offsets −0.5, −1, −2 and −4 the change has the same sign and is smaller. So a wall without holes around
-one of the first two networks, with this offset put to 0, could be above it by no more than this. Around the
-third there is none at all, unless the loss rises between the offsets tried. These are not starts that the
+one of the first two networks, with this offset put to 0, could be above it by no more than this, and around the
+third there is none at all, in both cases unless the loss rises between the offsets tried. These are not starts that the
 theorems speak of: their other offsets and gains are trained, and their losses are 10 to 55 times
 `log 2 / 903264`. That the room is as small at such a start is a guess from these three.
 

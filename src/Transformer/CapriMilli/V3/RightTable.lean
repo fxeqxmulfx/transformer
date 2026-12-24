@@ -21,14 +21,19 @@ number: some initial point, with the offsets `0` and the gains `1`, has an energ
 offset or a gain reaches `bound`. To exclude the second, the energy must be at least `log 2 / N`
 wherever one of them is `bound` in absolute value and the others are at most `bound`. Then every
 initial point is below `log 2 / N` by at most what the offset `-bound` of any one band adds to its
-mean loss (`barrier_sub_energy_le_offset_bound` in `RightRoom`), which leaves hardly any room.
+mean loss (`barrier_sub_energy_le_offset_bound` in `RightRoom`). On three trained networks, which
+are not initial points, this was hardly anything; no theorem bounds it.
 
 **What is known.** `exists_trained_low_energy`: at the trained shape such weights exist for every
 small decay and every `ε` small enough for that decay. They are the hand-written weights of
 `ExistsTrained`, whose size is not bounded, so nothing places the recorded decay `0.01` and
 `ε = 10⁻⁸` below the bounds. The energy of given weights is a computation over all triples. That
-the energy is high where an offset or a gain is `bound` is not known for any `bound`. The recorded
-runs saw half of the triples and never the whole table.
+the energy is high where an offset or a gain is `bound` is not known for any `bound`, and for some
+it is false once such an initial point exists. At the trained shape, exchange two bands `k` apart in
+the queries and keys of every block and head, and move their offsets by `k log(10000) / 16`, one up
+and one down. No score and no penalty changes, so for `bound = k log(10000) / 16`, `k = 2, …, 15`,
+this is a point with an offset of `bound` and the same energy. This is an argument by hand, not a
+theorem here. The recorded runs saw half of the triples and never the whole table.
 -/
 
 @[expose] public section

@@ -26,10 +26,11 @@ may escape instead; with a complete wall it does not.
 is a statement about all points of a frontier, in `405664` dimensions at the trained shape. With
 holes the hypotheses hold for the trained shape with all triples seen, a small decay and a small `ε`
 (`RightTable`). A region with a complete wall is not known for any constants, and such a wall is
-hardly above the initial point: by at most what turning one band of LeRoPE less adds to the mean
-loss (`RightRoom`). The starts already answer everything right, the probability is only positive,
-and the bound of the rate is not computed. A run that ends at wrong answers starts outside `starts`,
-has a rate that is not below `rateBound`, or escapes.
+above the initial point by at most what turning one band of LeRoPE less adds to the mean loss
+(`RightRoom`). That this is little was measured on three trained networks, which are not initial
+points, and is not proved. The starts already answer everything right, the probability is only
+positive, and the bound of the rate is not computed. A run that ends at wrong answers starts outside
+`starts`, has a rate that is not below `rateBound`, or escapes.
 -/
 
 @[expose] public section
