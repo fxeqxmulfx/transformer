@@ -91,7 +91,7 @@ pub struct Experiment<'a> {
     /// What `a` and `b` offer to the attention of each block.
     dividend_memories: Vec<Memory>,
     divisor_memories: Vec<Memory>,
-    /// The rows at `b` of every pair at the place, or none.
+    /// The rows at `b` of every pair after as many blocks as the place says, or none after the last.
     divisor_rows: Vec<f32>,
     /// The rows at `c` of every triple after as many blocks as the place says.
     summand_rows: Vec<f32>,
@@ -148,6 +148,15 @@ fn variance(rows: &[f32]) -> f64 {
     square / count - sum.iter().map(|sum| (sum / count).powi(2)).sum::<f64>()
 }
 
+/// The tallies of all threads.
+fn together(counts: &[Counting]) -> Tallies {
+    let mut tallies = std::array::from_fn(|_| Tally::new());
+    for counting in counts {
+        tallies.iter_mut().zip(&counting.tallies).for_each(|(sum, part): (&mut Tally, _)| sum.add(part));
+    }
+    tallies
+}
+
 impl<'a> Experiment<'a> {
     pub fn new(network: &'a Network, task: &'a Task, threads: usize, place: Place) -> Self {
         let mut workspace = Workspace::default();
@@ -174,17 +183,17 @@ impl<'a> Experiment<'a> {
             variance: 0.0,
             untouched: Vec::new(),
         };
+        let blocks = match place {
+            Place::Divisor { blocks } | Place::Summand { blocks } => blocks,
+        };
         let mut divisor_rows: Vec<f32> = (0..PAIRS).flat_map(|pair| table_row(operands(pair).1)).copied().collect();
         for block in 0..BLOCKS {
-            if place == (Place::Divisor { blocks: block }) {
+            if block == blocks {
                 experiment.divisor_rows = divisor_rows.clone();
             }
             experiment.divisor_memories[block] = experiment.divisor_attention(block, &mut divisor_rows);
             experiment.divisor_feed_forward(block, &mut divisor_rows);
         }
-        let blocks = match place {
-            Place::Divisor { blocks } | Place::Summand { blocks } => blocks,
-        };
         experiment.summand_rows = experiment.summands(blocks);
         match place {
             Place::Divisor { .. } => {
@@ -282,10 +291,11 @@ impl<'a> Experiment<'a> {
     /// later write too, the function of `x` read afresh each time.
     fn changed_memories(&self, blocks: usize, change: &Change, rescale: bool, again: bool) -> Vec<Memory> {
         let mut rows = self.divisor_rows.clone();
+        let function = Function::new(sum_by_quotient(&rows, self.task), UNITS);
         let apply = |rows: &mut [f32], function: &Function| {
             add_change(rows, &function.changed(change), |pair| self.task.quotient[pair], rescale);
         };
-        apply(&mut rows, &self.function);
+        apply(&mut rows, &function);
         let apply_again = |rows: &mut [f32]| {
             if again {
                 apply(rows, &Function::new(sum_by_quotient(rows, self.task), UNITS));
@@ -314,11 +324,34 @@ impl<'a> Experiment<'a> {
                 self.count(triples, Some((&self.function.changed(change), rescale)), &self.divisor_memories, false)
             }
         };
-        let mut tallies = std::array::from_fn(|_| Tally::new());
-        for counting in &counts {
-            tallies.iter_mut().zip(&counting.tallies).for_each(|(sum, part): (&mut Tally, _)| sum.add(part));
+        together(&counts)
+    }
+
+    /// The answers when after the place's blocks the row at `c` and the row at `b` are both changed, each by the change
+    /// that `make` gives for its own function of `x`.
+    pub fn answers_to_both(&self, triples: &[u32], make: &dyn Fn(&Function) -> Change) -> Tallies {
+        let Place::Summand { blocks } = self.place else { panic!("the place is one at c") };
+        let at_divisor = make(&Function::new(sum_by_quotient(&self.divisor_rows, self.task), UNITS));
+        let memories = self.changed_memories(blocks, &at_divisor, false, false);
+        let at_summand = self.function.changed(&make(&self.function));
+        together(&self.count(triples, Some((&at_summand, false)), &memories, false))
+    }
+
+    /// The answers when `b` itself stays as it is, but every block after the place shows `c` a changed row of `b`: the
+    /// change that `make` gives for the function of `x` that the row holds then.
+    pub fn answers_to_changed_reads(&self, triples: &[u32], make: &dyn Fn(&Function) -> Change) -> Tallies {
+        let Place::Divisor { blocks } = self.place else { panic!("the reads are of the rows at b") };
+        let mut rows = self.divisor_rows.clone();
+        let mut memories = vec![Memory::default(); BLOCKS];
+        for (block, memory) in memories.iter_mut().enumerate().skip(blocks) {
+            let function = Function::new(sum_by_quotient(&rows, self.task), UNITS);
+            let mut shown = rows.clone();
+            add_change(&mut shown, &function.changed(&make(&function)), |pair| self.task.quotient[pair], false);
+            *memory = self.divisor_attention(block, &mut shown);
+            self.divisor_attention(block, &mut rows);
+            self.divisor_feed_forward(block, &mut rows);
         }
-        tallies
+        together(&self.count(triples, None, &memories, false))
     }
 
     /// The clock of the untouched network's scores over all triples.
@@ -516,6 +549,31 @@ mod tests {
         }
     }
 
+    /// The same with the rows at `b` and at `c` both changed after block 3.
+    fn both_changes_go_through(experiment: &Experiment, weights: &[f32], change: &Change) {
+        let task = experiment.task;
+        let at_divisor = Function::new(sum_by_quotient(&experiment.divisor_rows, task), UNITS).changed(change);
+        let at_summand = experiment.function.changed(change);
+        for &triple in &sample()[..12] {
+            let index = triple as usize;
+            let (dividend, divisor) = operands(index / MODULUS);
+            let (quotient, summand, right) = task.answer(index);
+            let changed = |rows: &[f32], row: usize, function: &[f32], entry: usize| -> Vec<f64> {
+                let row = rows[row * WIDTH..][..WIDTH].iter().zip(&function[entry * WIDTH..][..WIDTH]);
+                row.map(|(value, change)| f64::from(*value) + f64::from(*change)).collect()
+            };
+            let replaced = [
+                (6, 1, changed(&experiment.divisor_rows, index / MODULUS, &at_divisor, quotient)),
+                (6, 2, changed(&experiment.summand_rows, index, &at_summand, quotient * MODULUS + summand)),
+            ];
+            let (exact, _) = reference_changed(Program::Third, weights, [dividend, divisor, summand], &replaced);
+            let loss = exact.iter().map(|score| score.exp()).sum::<f64>().ln() - exact[right];
+            let tallies = experiment.answers_to_both(&[triple], &|_| change.clone());
+            let found = tallies.iter().map(|tally| tally.loss).sum::<f64>();
+            assert!((found - loss).abs() < 1e-3, "{found} {loss}");
+        }
+    }
+
     /// A change at `b` or `c` goes through the rest of the network as in the FP64 model with the changed row put in.
     #[test]
     fn a_change_goes_through_the_later_blocks() {
@@ -541,7 +599,7 @@ mod tests {
                 let row = row.map(|(value, change)| f64::from(*value) + f64::from(*change)).collect();
                 let window = [dividend, divisor, summand];
                 let (plain, _) = reference(Program::Third, &weights, window);
-                let (exact, _) = reference_changed(Program::Third, &weights, window, Some((writes, position, row)));
+                let (exact, _) = reference_changed(Program::Third, &weights, window, &[(writes, position, row)]);
                 let loss = |scores: &[f64]| scores.iter().map(|score| score.exp()).sum::<f64>().ln() - scores[right];
                 let tallies = experiment.answers(&[triple], &change, false, false);
                 let found = tallies.iter().map(|tally| tally.loss).sum::<f64>();
@@ -549,6 +607,9 @@ mod tests {
                 moved += usize::from((loss(&plain) - loss(&exact)).abs() > 1e-2);
             }
             assert!(moved > 6, "only {moved} of 12 losses moved");
+            if place == (Place::Summand { blocks: 3 }) {
+                both_changes_go_through(&experiment, &weights, &change);
+            }
         }
     }
 
@@ -579,6 +640,11 @@ mod tests {
             let removed_waves = Change::remove(&waves, &vec![1.0; waves.len()]);
             agree(&removed, &experiment.answers(&triples, &removed_waves, false, false));
             if place != (Place::Summand { blocks: 4 }) {
+                let nothing = |_: &Function| Change::nothing();
+                agree(&plain, &experiment.answers_to_changed_reads(&triples, &nothing));
+                // After block 3 `b` is read once more only, so changing the row or what is shown of it is the same.
+                let removed_reads = experiment.answers_to_changed_reads(&triples, &|_| Change::remove_all());
+                agree(&removed, &removed_reads);
                 agree(&plain, &experiment.answers(&triples, &Change::nothing(), false, true));
             }
         }

@@ -6,6 +6,7 @@
 //! capri-milli-remove-waves-check drawn      OPTIONS WEIGHTS
 //! capri-milli-remove-waves-check untouched  OPTIONS WEIGHTS
 //! capri-milli-remove-waves-check change     OPTIONS --place b2|b3|c3|c4 [--only main|doses|random] WEIGHTS
+//! capri-milli-remove-waves-check reads      OPTIONS WEIGHTS
 //! ```
 //!
 //! `OPTIONS`: `--program v2|v3`, `--seed S`, `--hide-pairs K`, `--threads N` (3). `WEIGHTS` is a file, or
@@ -19,7 +20,7 @@ mod matrix;
 mod network;
 mod task;
 
-use bases::{Basis, Change, DIMENSIONS, FREQUENCIES, Random, needed, ranked};
+use bases::{Basis, Change, DIMENSIONS, FREQUENCIES, Function, Random, needed, ranked};
 use experiment::{Experiment, Place, Tallies, Tally};
 use network::{BLOCKS, HEADS, Network, Program};
 use task::{HELD, HIDDEN, MODULUS, PARTS, SEEN, TRIPLES, Task, UNITS};
@@ -286,10 +287,11 @@ fn describe(experiment: &Experiment, task: &Task, place: Place) -> [Vec<usize>; 
             .map(|&frequency| format!("{frequency}: {}", percent(spectrum[frequency - 1] / total)))
             .collect();
         println!(
-            "  {:<10} {} % of it, {} hold 90 %; largest {}",
+            "  {:<10} {} % of it, {} hold 90 %, {} hold 99 %; largest {}",
             basis.name(),
             percent(total / experiment.function.size()),
             needed(&spectrum, 0.9),
+            needed(&spectrum, 0.99),
             largest.join(", ")
         );
         order
@@ -511,6 +513,91 @@ fn controls(experiment: &Experiment, task: &Task, sample: &[u32], sizes: &[f64; 
     }
 }
 
+/// Changes in more than one place at once, on the sample: at every read of `b` by `c` from block 2 on, while `b` itself
+/// stays as it is; and before the last block at `b` and at `c` together.
+fn reads(options: &Options, task: &Task) {
+    let network = network(options.program, &options.weights[0]);
+    println!("{}", options.weights[0]);
+    let sample = sample(task);
+    let experiment = Experiment::new(&network, task, options.threads, Place::Divisor { blocks: 1 });
+    println!("\nevery read of b by c from block 2 on; sample of {} triples", sample.len());
+    for share in [0.9, 0.99] {
+        several(task, share, &|make| experiment.answers_to_changed_reads(&sample, make));
+    }
+    drop(experiment);
+    let experiment = Experiment::new(&network, task, options.threads, Place::Summand { blocks: BLOCKS - 1 });
+    println!("\nafter block {} at b and at c together; sample of {} triples", BLOCKS - 1, sample.len());
+    for share in [0.9, 0.99] {
+        several(task, share, &|make| experiment.answers_to_both(&sample, make));
+    }
+}
+
+/// What change to make to a function of `x`.
+type Make<'a> = dyn Fn(&Function) -> Change + 'a;
+
+/// The changes that `reads` makes in several places, given how to run them: each place chooses its own components.
+/// The *chosen* characters hold `share` of the characters' part of the function there.
+fn several(task: &Task, share: f64, run: &dyn Fn(&Make) -> Tallies) {
+    println!("\nchosen: the largest characters that hold {} % in each place, or as many waves", percent(share));
+    let sizes = part_sizes(task);
+    let chosen = |function: &Function, basis: Basis| {
+        let count = needed(&function.spectrum(task, Basis::Characters), share);
+        let mut order = ranked(&function.spectrum(task, basis));
+        order.truncate(count);
+        order
+    };
+    let answers = |make: &Make, turn: Turn| read(task, &run(make), &sizes, turn);
+    println!("{HEAD_LINE}");
+    print_reading("nothing", 1.0, &answers(&|_| Change::nothing(), None));
+    print_reading("remove all of x", f64::NAN, &answers(&|_| Change::remove_all(), None));
+    for basis in [Basis::Characters, Basis::Waves] {
+        let span = |function: &Function| basis.span(task, &chosen(function, basis));
+        let remove = |function: &Function| Change::remove(&span(function), &[1.0; DIMENSIONS]);
+        let keep = |function: &Function| Change::keep(&span(function), &[1.0; DIMENSIONS]);
+        let turn = |function: &Function| Change::shift(task, basis, &chosen(function, basis), SHIFT);
+        print_reading(&format!("remove chosen {}", basis.name()), f64::NAN, &answers(&remove, None));
+        print_reading(&format!("keep chosen {}", basis.name()), f64::NAN, &answers(&keep, None));
+        print_reading(&format!("turn chosen {}", basis.name()), 1.0, &answers(&turn, Some((basis, SHIFT))));
+    }
+    let basis = Basis::Characters;
+    let mut random = Random(0x7265_6164_7300);
+    let (mut removals, mut keeps, mut shifts, mut phases) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut amounts = Vec::new();
+    for _ in 0..DRAWS {
+        // As many random directions as the chosen characters have dimensions, drawn afresh in each place.
+        let lot = std::cell::RefCell::new(Random(random.number()));
+        let space = |function: &Function| lot.borrow_mut().space(basis.span(task, &chosen(function, basis)).len());
+        removals.push(answers(&|function| Change::remove(&space(function), &[1.0; DIMENSIONS]), None));
+        keeps.push(answers(&|function| Change::keep(&space(function), &[1.0; DIMENSIONS]), None));
+        let amount = 1 + random.below(UNITS - 1);
+        let shift = |function: &Function| Change::shift(task, basis, &chosen(function, basis), amount);
+        shifts.push(answers(&shift, Some((basis, amount))));
+        amounts.push(amount);
+        // One phase for each character, the same at every read.
+        let drawn: Vec<f64> = (1..=FREQUENCIES)
+            .map(|frequency| match basis.width(frequency) {
+                1 => std::f64::consts::PI * random.below(2) as f64,
+                _ => std::f64::consts::TAU * random.unit(),
+            })
+            .collect();
+        let turn = |function: &Function| {
+            let frequencies = chosen(function, basis);
+            let own: Vec<f64> = frequencies.iter().map(|&frequency| drawn[frequency - 1]).collect();
+            Change::turn(task, basis, &frequencies, &own)
+        };
+        phases.push(answers(&turn, Some((basis, 1 + random.below(UNITS - 1)))));
+    }
+    print_draws("  remove as many random directions", &[f64::NAN], &removals);
+    print_draws("  keep as many random directions", &[f64::NAN], &keeps);
+    print_draws("  turn the chosen characters by a random shift", &[1.0], &shifts);
+    let mut landed: Vec<(usize, String)> =
+        amounts.iter().zip(&shifts).map(|(&amount, reading)| (amount, percent(reading.landed))).collect();
+    landed.sort();
+    let landed: Vec<String> = landed.iter().map(|(amount, share)| format!("{amount}: {share}")).collect();
+    println!("    landed by the shift's logarithm: {}", landed.join(", "));
+    print_draws("  turn the chosen characters by random phases", &[1.0], &phases);
+}
+
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let command = arguments.next().unwrap_or_default();
@@ -524,6 +611,7 @@ fn main() {
         "drawn" => drawn(&options),
         "untouched" => untouched(&options, &task),
         "change" => change(&options, &task),
-        _ => fail("the commands are accuracies, drawn, untouched and change"),
+        "reads" => reads(&options, &task),
+        _ => fail("the commands are accuracies, drawn, untouched, change and reads"),
     }
 }

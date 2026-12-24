@@ -14,6 +14,23 @@ network run on the changed row, and see what it answers.
 This folder is the second of two experiments on the question, written from the CUDA sources without the first one's
 code or numbers. Nothing is trained.
 
+## In short
+
+- **Additive waves at `c`: used, in the three long runs.** After the last block 9, 11 and 13 waves carry the answer.
+  Without them 0.5% to 1.5% of the triples are right, with them alone all are, and turned by `x → x + 37` they move
+  every answer to `q + 37`. As many characters do none of the three. In `v3` 28 waves do it one block earlier.
+- **Characters before the last block: used, in the other four runs, but not in one row.** In `s4` and `s3` the last
+  block reads `x` at `b` and at `c`, and either row covers for the other. Turning the characters that hold 99% of `x`
+  in both moves 99.8% of the answers or more to `5^k x + c` in the median of 20 shifts. This test was not planned. In
+  `s3`, `path0` and `path1` as many waves do much less; in `s4` they do about as much, so there the basis is not shown.
+- **A narrow share does not mean use.** After block 3 the function of `x` at `b` stands in 3 to 7 characters in `v3`,
+  `path0` and `path1`, and with all of it gone 100.00% of the answers stay right. After block 2 it is 99.99% in `path0`
+  and 97.8% in `v3`.
+- **In the two runs without hidden pairs** the last row holds 89% of its function of `x` in 32 or 34 characters and 75%
+  or 79% in as many waves, and yet the waves carry more of the answer.
+
+Five networks, one run a seed. Of thirteen predictions fixed beforehand three held in full.
+
 ## Method
 
 **Networks.** `s4` and `s3` (`capri_milli_mixed`, seeds 4 and 3) and `v3` (`capri_milli_v3`, seed 0), each after 441,047
@@ -132,3 +149,173 @@ named by lot; (b) their removal leaves fewer right answers than each of 20 remov
 (c) keeping them alone leaves more than each of 20 such keeps. If the turn lands under 10%, or the removal leaves more
 than 90% right, or random directions do as much, that counts against it, however large the components are. It uses the
 *basis* only if as many components of the other one do less in all three.
+
+## What it found
+
+Percent of all triples answered right after a removal and a keep; after a turn, percent that land on the answer the
+turn asks for (`5^37 x + c` for characters, `q + 37` for waves). *Lot* is the median of 20 random draws with the least
+and the most of them: as many random directions as the chosen components have dimensions, for the turn random phases
+scored on a shift named by lot. *Other* is as many components of the other basis. Every untouched network has 100.
+
+| Place | Run | Chosen | Removed | lot | other | Kept alone | lot | other | Turned | lot | other |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `c4` | `s4` | 9 waves | 1.5 | 100 [100, 100] | 100 | 100 | 27 [23, 34] | 28 | 100 | 0 [0, 88] | 0 |
+| | `s3` | 11 waves | 0.5 | 100 [99.7, 100] | 100 | 100 | 35 [29, 40] | 28 | 100 | 0 [0, 1.0] | 0.1 |
+| | `v3` | 13 waves | 1.1 | 100 [99.0, 100] | 100 | 100 | 52 [42, 60] | 38 | 100 | 0 [0, 0.2] | 2.1 |
+| | `path0` | 32 characters | 16 | 35 [33, 36] | 5.1 | 98 | 85 [83, 87] | 99.5 | 87 | 0.7 [0.1, 4.6] | 95 |
+| | `path1` | 34 characters | 16 | 28 [27, 31] | 3.9 | 99 | 92 [91, 93] | 99.9 | 94 | 1.0 [0.1, 6.8] | 96 |
+| `c3` | `s4` | 22 characters | 89 | 99 [98, 99.9] | 94 | 100 | 98 [96, 99.5] | 99.9 | 11 | 0.2 [0, 10] | 6.3 |
+| | `s3` | 12 characters | 63 | 96 [91, 98] | 92 | 97 | 63 [57, 72] | 71 | 6.2 | 0.6 [0, 10] | 1.9 |
+| | `v3` | 28 waves | 5.7 | 81 [75, 85] | 82 | 100 | 98 [94, 99] | 93 | 100 | 0 [0, 0.1] | 68 |
+| | `path0` | 18 characters | 3.4 | 34 [30, 39] | 18 | 80 | 9.7 [8.9, 12] | 16 | 52 | 0.9 [0.3, 2.3] | 8.0 |
+| | `path1` | 16 characters | 4.4 | 36 [29, 43] | 21 | 74 | 8.0 [5.9, 9.6] | 12 | 34 | 0.9 [0.4, 5.2] | 4.8 |
+| `b3` | `s4` | 23 characters | 89 | 99.7 [98.9, 99.9] | 96 | 100 | 99 [97, 99.9] | 99.9 | 23 | 0.3 [0, 2.6] | 26 |
+| | `s3` | 15 characters | 76 | 97 [95, 99] | 95 | 99.9 | 79 [75, 88] | 82 | 6.7 | 0.1 [0, 7.6] | 0.3 |
+| | `v3`, `path0`, `path1` | 7, 3, 3 characters | 100 | 100 [100, 100] | 100 | 100 | 100 [100, 100] | 100 | 0 | 0 [0, 0] | 0 |
+| `b2` | `s4` | 5 characters | 9.4 | 99 [96, 100] | 95 | 100 | 12 [9.2, 17] | 10 | 46 | 0.3 [0, 2.8] | 0.1 |
+| | `s3` | 2 characters | 9.1 | 75 [63, 89] | 62 | 39 | 7.9 [5.6, 9.5] | 7.8 | 0.1 | 0.4 [0, 4.2] | 1.0 |
+| | `v3` | 6 characters | 99.4 | 100 [99.8, 100] | 99 | 100 | 98 [97, 99.7] | 100 | 0 | 0 [0, 0] | 0 |
+| | `path0` | 3 characters | 100 | 100 [100, 100] | 100 | 100 | 100 [100, 100] | 100 | 0 | 0 [0, 0] | 0 |
+| | `path1` | 2 characters | 11 | 90 [68, 99.6] | 65 | 73 | 12 [7.8, 18] | 8.7 | 1.3 | 0.2 [0, 1.3] | 0.6 |
+
+The turn is that by 37. Of 20 random shifts the median lands 100, 100, 100, 91 and 92 at `c4`, 9.4, 7.2, 100, 50 and 45
+at `c3`, 22 and 6.7 at `b3` in `s4` and `s3`, and 56, 2.2, 0, 0 and 1.9 at `b2`. Random rotations of the chosen
+components land 3.7% at most on a shift named by lot, except 10.0% in one draw at `c3` in `s3`.
+
+The removal of the chosen components by part of the table, with the mean loss and lead of all triples:
+
+| Place, run | Trained on | Held out | Hidden pairs | Loss | Lead |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `c4` `s4` / `s3` / `v3` | 1.59 / 0.50 / 1.09 | 1.57 / 0.52 / 1.08 | 0.82 / 0.58 / 0.76 | 3.73 / 5.33 / 4.67 | −1.13 / −3.48 / −2.78 |
+| `c4` `path0` / `path1` | 15.97 / 15.93 | 15.58 / 15.24 | – | 3.86 / 4.06 | −2.51 / −2.73 |
+| `c3` `s4` / `s3` / `v3` | 89.04 / 63.46 / 5.68 | 88.99 / 63.50 / 5.68 | 89.34 / 60.04 / 5.16 | 0.49 / 2.24 / 5.57 | 6.17 / 1.48 / −3.60 |
+| `c3` `path0` / `path1` | 3.40 / 4.43 | 3.36 / 4.43 | – | 14.43 / 13.00 | −13.84 / −12.30 |
+| `b3` `s4` / `s3` / `v3` | 89.02 / 76.35 / 100 | 89.02 / 76.30 / 100 | 88.17 / 74.87 / 100 | 0.40 / 1.00 / 0.00 | 4.64 / 3.32 / 13.45 |
+| `b2` `s4` / `s3` / `v3` | 9.51 / 8.96 / 99.41 | 9.60 / 8.99 / 99.43 | 7.55 / 11.41 / 98.94 | 6.32 / 8.07 / 0.02 | −5.23 / −7.11 / 12.69 |
+| `b2` `path0` / `path1` | 100 / 11.37 | 100 / 11.30 | – | 0.00 / 14.30 | 11.45 / −13.31 |
+
+No part breaks alone: the hidden pairs go with the rest. The untouched leads are 13.9, 14.0, 13.7, 11.5 and 12.3.
+
+**After the last block (`c4`).** By the rule above the three long runs use their 9, 11 and 13 waves, and the basis with
+them: as many characters do nothing of the kind. Four waves can go and at least 99.9% stay right, with eight gone 21%,
+20% and 62% do; the clock with its noise had said 26%, 24% and 51%. Without the chosen waves the wrong answers scatter:
+no one sum takes more than 5.9% of them all. Turned, the network is nearly as sure of the wrong
+answer as it was of the right one: a margin of 12.7, 13.4 and 12.0. With random phases most answers still agree on one
+sum, 76% to 89% in the median, but the margin is 1.2 to 1.8. In `path0` and `path1` the chosen characters pass the
+three tests of the rule, and as many waves do better in all three. So these runs do not use the *characters* there,
+though those hold more of the variance. The largest 8 waves, too, matter more than the largest 8 characters: 80% and
+77% right without them, against 92% and 93%.
+
+**After block 3 at `c` (`c3`).** `v3` uses 28 waves here, before its last block. `path0` uses characters: all three
+tests, just, and as many waves do much less. In `path1` the turn lands 34%, 45% in the median of 20 shifts, which is
+short of the rule.
+
+**After block 3 at `b` (`b3`).** In `v3`, `path0` and `path1` nothing of `x` is read here: without *all* of its
+function 100.00% of the answers stay right. In `s4` and `s3` all of it can go and 72% and 57% stay right.
+
+**After block 2 at `b` (`b2`).** `s4`, `s3` and `path1` read `x` here: without it 7% to 10% stay right. In `s4` the
+turn lands 46%, 56% in the median of 20 shifts, just short of the rule and just past it. In `s3` and `path1` it does
+not land, so it is not shown that the two characters that hold 90% are what is read. They are not all of it: kept alone
+they leave 39% and 73%, while in `s3` four characters, 99.5% of the characters' part, leave 99.9%. The wrong answers
+say how the two are read. In `s3` they are the characters 23 and 46, and with them alone 26% of the answers are
+`13 x + c`. Now `13 = 5^25` and `23 · 25 = 6 · 96 − 1`, so the two characters hardly tell `13 x` from `x`. `v3` and
+`path0` do not use this place.
+
+**Again.** Removing the chosen characters after the later writes at `b` too changes at most 0.1 points. Block 3 writes
+no copy of them at `b` that `c` could use; the backup is elsewhere, see below. It does write other characters that are
+read: kept alone after the later writes too, the chosen ones leave 86% in `s4` and 27% in `s3`, not 100% and 39%.
+
+**Length.** Scaling the row back moves no share by more than 2.3 points. **Before training** no change moves a single
+answer: such a network answers `c` whatever `a` and `b` are.
+
+### Outcome of the predictions
+
+| | Held | Failed |
+| --- | --- | --- |
+| 1 | all | |
+| 2 | the waves alone 100%, as many characters 28%, 28%, 38%, random ones 27%, 35% | random ones 52% in `v3`, not 50% |
+| 3 | 100% land; random phases | the margin in `v3` is 12.5% down, not 10% |
+| 4 | kept alone; the turn of the waves; the turn of the characters in `path1` | 87% land in `path0`, not 90%; the largest 8 waves matter more than 8 characters |
+| 5 | `s4`, `s3` | 11.3% in `path1`, not 10%; `v3` and `path0` do not need them at all; as many waves break `s3` and `path1` too, random ones `s3` |
+| 6 | `v3`, `path0`, `path1`; controls | 89% and 76% in `s4` and `s3`, not 30% |
+| 7 | all of `b3`; the controls | 39% in `s3` and 73% in `path1` at `b2`, not 80% |
+| 8 | the last three at `b3`; the lots | 46%, 0.1% and 1.3% at `b2`, 23% and 6.7% at `b3`, not 50% |
+| 9 | | in the two runs it applies to, `v3` and `path0`, nothing more breaks |
+| 10 | `v3`, `path0`, `path1` | in `s4` the two are level (89.0%), in `s3` `c3` leaves less |
+| 11 | all | |
+| 12 | 11 of 15 cases that break at all | 11 to 12 points at `b3` in `s4` and `s3` and at `c3` in `s3` and `v3`; the number of directions was not printed |
+| 13 | all | |
+
+What failed most is the picture behind 5 to 9, that `c` reads the quotient from `b` in blocks 3 and 4.
+
+### Not planned: both rows at once
+
+At `b3` and `c3` either row covers for the other, so they were changed together, and the chosen characters taken to
+hold 90% or 99% in each (`reads.sh`; on the sample). All numbers in percent.
+
+| | `s4` | `s3` | `v3` | `path0` | `path1` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| all of `x` removed from both: right | 4.1 | 1.3 | 3.4 | 0.7 | 1.3 |
+| characters for 90%, at `b3` / `c3` | 23 / 22 | 15 / 12 | 7 / 37 | 3 / 18 | 3 / 16 |
+| turned: land, median of 20 shifts | 99.6 | 72 | 99.9 | 50 | 47 |
+| as many waves turned by 37 | 83 | 5.2 | 100 | 8.0 | 5.6 |
+| characters for 99% | 40 / 39 | 29 / 24 | 18 / 47 | 8 / 39 | 19 / 40 |
+| kept alone: right | 100 | 99 | 100 | 99 | 99 |
+| as many random directions kept alone | 100 [99, 100] | 55 [48, 61] | 100 [100, 100] | 66 [59, 71] | 68 [58, 78] |
+| turned: land, median and range of 20 shifts | 100 [100, 100] | 100 [99.9, 100] | 100 [100, 100] | 99.9 [98.9, 100] | 99.8 [99.4, 100] |
+| as many waves turned by 37 | 99 | 30 | 100 | 68 | 66 |
+| random phases, on a shift named by lot | 0.1 [0, 3.3] | 0.8 [0, 5.1] | 0.5 [0, 6.4] | 0.6 [0.3, 2.1] | 0.8 [0.4, 3.8] |
+
+So the last block finds `x` in these two rows, and the rule, applied afterwards, is met: with the characters for 90% in
+`s4`, `s3` and `path0`, with those for 99% in `path1`. In `s3`, `path0` and `path1` the characters are the better basis
+by far. In `s4` that is not shown: 40 of 48 is hardly a choice, and of the smaller sets the 23 and 22 waves break more
+when they go, 26% right against 36%. In `v3` the waves are the better basis, 28 of them at `c`; 47 characters are
+nearly all there are.
+
+**The backup.** The rows of `b` that `c` reads in blocks 2, 3 and 4 were also changed at every read, with `b` itself
+left alone. Without all of `x` there 3% to 14% stay right: `c` needs `b` for the quotient. In `v3`, where `b2` and `b3`
+hardly matter, that is the reading in block 2, of a function of `x` that is 0.5% of the stream: without the characters
+for 90%, 4 after block 1, 4% stay right, with them alone 95%, against 99.7% and 6% for as many random directions. But
+of the turns by 20 shifts only some land. With the characters for 99% turned, in `v3` the 10 shifts by an even power of
+5 land 98% to 99.6% and the 10 by an odd one under 3%; in `path1` 5^32 and 5^64 land 93% and 92%, the other 18 under
+8%; in `s3` 5^25 and 5^71 land 97% and 94%, the others under 25%; in `path0` the best is 76%, in `s4` all land 55% to
+79%. These are the shifts that leave one large character as it is or nearly so: 48, the sign that tells squares from
+the rest, in `v3`, 18 in `path1`, 23 in `s3`. So this character of `x` reaches `c` by another road too, not as a
+function of `x` at `b`. From where was not measured. It was noticed after looking.
+
+## Checks
+
+- The forward pass repeats the accuracies in the README of `capri_milli_bases` to the last digit at `s4` 0, 123,000 and
+  441,047, `s3` 396,000 and 441,047, `v3` 40,000 and the end, `path0` and `path1` 30,000 and 100,000, trained, held-out
+  and hidden triples apart (`accuracies.sh`). It and the split were written from the CUDA sources. The files of `s4`
+  and `s3` have the gains before the offsets, which is taken from `model.rs` of `capri_milli_mixed`.
+- Tests compare it, untouched and with a changed row at `b`, at `c` and at both, with an FP64 model written index by
+  index. Other tests: all waves and all characters with the function that tells `x = 0` are the same space; keeping
+  all, turning by nothing and mixing by the identity change nothing; turning all is a shift of `x`; random spaces take
+  the size asked for.
+- `capri_milli_v3` did not keep its initial weights. They were drawn again from the seed as its program does. Those of
+  seed 0 correlate 0.972 with the run's weights after 1,000 updates, those of seed 1 −0.002.
+
+```sh
+cargo test --release      # 1 to 2 minutes
+cargo build --release
+./accuracies.sh           # arguments of all four: the folders of runs of capri_milli_mixed and capri_milli_v3
+./untouched.sh
+./changes.sh              # an hour on 3 busy threads, 0.6 GB; a file of runs/ for each network and place
+./reads.sh
+```
+
+The files of `runs/` also hold the doses of 1 to 48 components and all controls at 1 and 4 components.
+
+## What it cannot show
+
+- **More than five runs.** Each network is one run of one seed, and `path0` and `v3` start from the same weights.
+- **The scores are one matrix away from `c4`.** There a removal takes the components out of the scores and nothing
+  else. That the answer hangs on 9 to 13 waves is what a clock in the scores means, and the turn follows from the keep.
+  The comparison with as many characters is the part that could have gone the other way.
+- **What a component does alone.** A changed row is one the network never saw. That an answer breaks shows that the row
+  is read, not how. The turn is the stronger test, for it asks for one answer among 97.
+- **The rest of the row.** Only functions of `x` (at `c`: at each `c`) were changed. What a row holds of `a` and `b`
+  beyond `x` was left in, and part of the quotient does come that way.
+- **How the waves are made of the characters.** Before the last block `x` is read in characters in three runs, perhaps
+  in `s4` too, and in `s4` and `s3` the answer stands in waves after it. Which weights turn the one into the other was not looked at.

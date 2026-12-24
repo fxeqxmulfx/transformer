@@ -264,15 +264,15 @@ pub mod tests {
     /// The scores of one window in FP64, written index by index from the kernels of `capri_milli_v2.cu`, and the
     /// row of every position after every write.
     pub fn reference(program: Program, weights: &[f32], window: [usize; 3]) -> (Vec<f64>, Vec<[Vec<f64>; 3]>) {
-        reference_changed(program, weights, window, None)
+        reference_changed(program, weights, window, &[])
     }
 
-    /// The same when after so many writes the row at a position is replaced.
+    /// The same when after so many writes the rows at some positions are replaced.
     pub fn reference_changed(
         program: Program,
         weights: &[f32],
         window: [usize; 3],
-        replaced: Option<(usize, usize, Vec<f64>)>,
+        replaced: &[(usize, usize, Vec<f64>)],
     ) -> (Vec<f64>, Vec<[Vec<f64>; 3]>) {
         let layout = Layout::new(program);
         let weight = |index: usize| f64::from(weights[index]);
@@ -340,7 +340,7 @@ pub mod tests {
                 for (row, write) in rows.iter_mut().zip(writes) {
                     row.iter_mut().zip(write).for_each(|(value, write)| *value += write / 8f64.sqrt());
                 }
-                if let Some((_, position, row)) = replaced.as_ref().filter(|(writes, ..)| *writes == states.len()) {
+                for (_, position, row) in replaced.iter().filter(|(writes, ..)| *writes == states.len()) {
                     rows[*position].clone_from(row);
                 }
                 states.push(rows.clone());
