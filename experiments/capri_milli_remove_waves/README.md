@@ -326,7 +326,8 @@ or after every later write, and every keep of waves gives the same percent right
 triples to 0.01, the same loss and the same lead. So do the shares of variance, the numbers of components for 90%, the
 clock's shares and the commonest wrong answers. The random draws are other draws in each: of 240 medians 225 lie within
 the range of the other program's draws, 13 more differ for the first reason in the table, and 2 are outside by 0.2
-points.
+points. (`v3` was read from the file of update 441,000 here and in part from that of 441,047 there. At this precision
+it makes no difference.)
 
 **Where they differed by more than the sampling error**, the cause was looked for by running both on the same file. No
 number was averaged.
