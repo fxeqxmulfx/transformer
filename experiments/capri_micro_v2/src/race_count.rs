@@ -31,7 +31,7 @@ pub fn above(values: &[f64], fraction: f64) -> usize {
 }
 
 /// `1 − cos(2πkΔ/96)`.
-fn gap(frequency: usize, offset: usize) -> f64 {
+pub fn gap(frequency: usize, offset: usize) -> f64 {
     static GAPS: std::sync::LazyLock<Vec<f64>> =
         std::sync::LazyLock::new(|| (0..ORDER).map(|step| 1.0 - (TAU * step as f64 / ORDER as f64).cos()).collect());
     GAPS[(frequency * offset) % ORDER]

@@ -219,3 +219,43 @@ B train W 1 H OUT SEEDS 300 0.001:0.01:1e-8 --bound 6 --save-at 0,20,45,70,100,1
 - The race treats the units as one number for each frequency, holds the six factors balanced, and leaves out AdamW,
   the minibatches and memorization. Its start at one size (0.60, 0.43) is measured, not derived.
 - Four exponents were tried on the clocks of epoch 45. 2/3 had been derived and committed before.
+
+## Twins that part at a saved epoch: predictions (24 December, 21:50, before any of these arms was run)
+
+Two sentences of the answer above rest on no intervention: "a wave ahead grows faster" (only the exponent across waves, 0.70, and the end
+of the race) and "then some waves come late". `src/race_continue.rs` takes the whole state of a network at a saved epoch, Adam's moments
+and the order of the minibatches included, changes one thing and trains on; the plain twin changes nothing. Networks: seeds 1101 to 1124,
+read by nobody on this track.
+
+**A. Does a wave ahead grow faster?** At epoch 45, and in another run at 70, a random half of the 48 waves of the number table is
+multiplied by 1.1 and the other half by 1/1.1 (`raise`), and the other way round (`lower`). The clock's amplitude has the table three times in it, so the
+raised waves are `6 ln 1.1 = 0.57` ahead of the same waves lowered, in `ln S`. For six factors `f_j` with `d ln f_j/dt ∝ y/f_j²`, a lead `δ` of
+`ln y` in any one of the factors obeys `dδ/dt = (2/3) δ · d ln y/dt`, so the lead must grow as the amplitude to the power 2/3. If each
+wave grew at its own speed whatever its size, the lead would stay at 0.57.
+
+| what | foretold | if a lead brings nothing |
+|---|---|---|
+| lead at once | 0.57 | 0.57 |
+| exponent `ln(lead/first lead) / ln(growth of the plain twin)`, 70 to 100 | 0.67, between 0.4 and 1.0 | 0 |
+| the same, 45 to 70 (across waves it was 0.20) | between 0.3 and 0.7 | 0 |
+| networks where the lead grows from 70 to 100 | at least 20 of 24 | 12 |
+| winners at epoch 150 out of the raised half | 0.70 | 0.50 |
+
+**B. Is it the loss that brings the late waves?** From epoch 150, when the race is over, on the loss at sharpness `T`, to epoch 500, 16 networks.
+
+| from epoch 150 on | N at epoch 300 | |
+|---|---|---|
+| T = 1, plain | 5.5 at 150, 6.2 at 300, 6.9 at 500 | 1 or 2 newcomers above 5% by epoch 500 |
+| T = 0, the linear loss, which wants no wave more than another | 3 or fewer: the race goes on | |
+| T = 0.3 | 8 or more | |
+| T = 3 | fewer than the plain twin, 5.6 (little trust) | |
+
+Which of the losers come: the loss pushes the wave `k` with `Σ_Δ p(Δ) (1 − cos(2πkΔ/96))`, `p(Δ)` the probability that the network gives the wrong
+answer `Δ` steps off. After the race the wrong answers left are those where the winners come round together, so the losers out of step there get
+more push than the winners. Rank correlation, over the waves below 5% at epoch 150, of the amplitude at epoch 500 with the amplitude at 150: 0.4;
+with the push at 150: 0.4; with `amplitude^(2/3) · push`: 0.6.
+
+**C. Does the wrong answer that is left choose the late wave?** From epoch 150 the loss sees 6 added to the logits of the two wrong answers `±D` steps off,
+`D` drawn for each network; the twin has another `D'`. The network and the cells are the same, only the price of these answers changes. Rank
+correlation over the losers of the difference of the amplitudes with the difference of `1 − cos(2πkD/96)`: 0.3 at epoch 300, above 0 in 20 of 24;
+with the offsets of other networks 0. Newcomers have a mean `1 − cos(2πkD/96)` of 1.3 or more at their own `D`, 1.0 at the twin's.
