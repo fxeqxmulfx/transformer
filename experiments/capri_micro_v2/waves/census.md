@@ -247,6 +247,15 @@ Added when the 60 networks had been trained and before their report was read (se
 
 34. A graded measure beside the winners, the share of the units' strength that the six planted waves hold at 300: `sums-narrow` less `free` −0.02 to −0.10, `sums-wide` less `free` −0.01 to −0.08.
 
+Written after the report of the 60 networks and before anything below was computed. The report refutes 21: `sums-wide` holds as many sums as `sums-narrow` and loses nothing (+0.05 ± 0.09 planted winners against `free`). So a sum by itself
+does not cost a wave; what does is seen in the full softmax. For six *equal* waves of height 1 the pull `1 − Σ_t p_t cos(2πkt/96)` is weakest at 17 in `sums-narrow` (0.117, against 0.206 to 0.301), and 17 is the wave that is lost there. I saw this
+pull and the mean heights by arm in one table, so on the planted networks it is an explanation after the fact. Two readings of the 200 natural networks test it, both at epoch 300:
+
+35. If the natural networks avoided sums only because sums narrow the gap, the zero triples would be as frequent as in random sets *of the same least gap*. I expect part of the deficit to go and part to stay: 0.70 to 0.85 of that null (0.60 without holding the gap),
+    z at most −2.5.
+36. The pull of a winner in its own set, all winners taken equally high (height 1), goes with its measured height among the winners of that network (48 left out, networks with at least four others): mean rank correlation within a network +0.2 to +0.5; for the pull in
+    a random set of the same count, −0.05 to +0.05.
+
 The review also found that part of a wave's height at epoch 100, read on the training cells, is fitted to the training half. Heights on held-out cells are read now as well. Predicted: the median winner is 1.5 to 3 times
 as high on the training cells at epoch 100; (26) the flow from the held-out heights loses the sums as well (0.55 to 0.8 of the null) and (27) names at least 0.02 more of the winners than the flow from the
 heights on training cells.
