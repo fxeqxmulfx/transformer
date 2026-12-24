@@ -76,3 +76,16 @@ Written before any network of seeds 1101–1200 was read, medians over the netwo
 11. The frequency ranked first wins in about 70% of the networks, those ranked 25 to 48 in 1.5% each.
 12. The score of the weights alone, read later: 0.93 at epoch 5, 0.95 by epoch 20, 0.97 at 45, 0.99 at 100.
     `main` dips at epochs 20 and 30, where the first step of the share changes its meaning.
+
+## Two more questions, with expectations written after the test but before their own results
+
+- The winners at epoch 300 are 6 of 48, fewer than the 7 to 11 of long runs. Do the first weights foretell the
+  end of a long run too? The ten long runs of `runs/bounded` (seeds 11 to 53, decay 0.01, never read here), their
+  winners at the last checkpoint, 8 of them or so:
+  13. `main` at epoch 0 has a median AUC of 0.85 (0.78 to 0.90) there, 0.50 among the top 8 (chance 0.17).
+- How much of the outcome do the weights fix, and how much of that does the score catch? For two networks
+  from the same weights with other splits and batches, the correlation of their winners (1 or 0, over
+  frequencies and networks) is the share of the variance of winning that the weights fix. The squared
+  correlation of the winners with the chance that the logistic score gives them is the share the score
+  catches. Seen already on ten twins: they share 0.52 of the winners (chance 0.12).
+  14. The weights fix 0.45 of the variance, with the split as well 0.50, and the score catches 0.32.
