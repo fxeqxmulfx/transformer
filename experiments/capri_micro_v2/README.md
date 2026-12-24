@@ -374,6 +374,8 @@ listed.
 | confirm | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 2500 | {0.1, 0.2} : 0 : {3e-4, 1e-3}; 0.1 : 0.001 : 3e-4; 0.03 : 0 : 3e-4 |
 | recipe | W32/D4/H32 | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 700–2500 | 0.1 : 0 : 3e-4 : {cap=6, cap=7, wsd=300-600, wsd=600-1200, wsd=1200-2400}; ls=0.01 on 29, 37 |
 | recipe | W32/D4/H32 | 29 | 2600 | 0.1 : 0 : 3e-4 : wsd=1500-2500 |
+| bounded | W128/D1/H128, `--bound 6` | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 10000, `--hold 1000` | 0.001 : {0.01, 0} : 1e-8 |
+| bounded/cells-N | W128/D1/H128, `--bound 6`, `--cells N` | 11, 17, 23, 29 | 20000 updates | 0.001 : 0.01 : 1e-8 |
 
 A run *holds* when it has no miss in the last third of its epochs.
 
@@ -537,6 +539,64 @@ So the rest is intermodulation distortion. The SiLU of a sum of characters makes
 every pair of them, and the RMSNorm multiplies each write by a function of the cell. Some of
 these products survive the write and are read through the clock's own characters. Its column
 half rescales each column's clock; its broadband part is what the late flow moves.
+
+**How one block divides, by intervention.** `explain` (S15 of `task.md`) changes one-block networks,
+W128/D1/H128, and counts the right answers among the held-out cells with `a ≠ 0`. Three cohorts of the same
+ten seeds at their stops: SiLU without decay (`runs/hold`), and bounded-silu, `c = 6`, with Capri-Milli v3's
+decay 0.01 and without (`runs/bounded`). The norm is v3's in all of them. Medians, and the range over the
+ten networks:
+
+| Change | SiLU, decay 0 | bounded, 0.01 | bounded, 0 |
+| --- | --- | --- | --- |
+| none | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) | 100.0% (99.9 to 100.0) |
+| the main frequencies of the rows alone | 99.9% (99.9 to 100.0) | 99.9% (99.8 to 100.0) | 100.0% (99.8 to 100.0) |
+| without them | 3.5% (0.8 to 10.3) | 3.1% (1.7 to 7.4) | 3.7% (1.7 to 11.1) |
+| the four strongest frequencies alone | 99.4% (97.6 to 99.9) | 99.4% (97.7 to 99.9) | 99.3% (0.0 to 100.0) |
+| the main ones turned in the numerator: at the foretold answer | 99.3% (96.3 to 100.0) | 99.5% (88.7 to 100.0) | 99.3% (91.0 to 100.0) |
+| the odd part of the activation alone | 1.2% (1.0 to 1.6) | 1.6% (1.4 to 1.8) | 1.5% (1.2 to 1.9) |
+| the even part alone | 1.0% (0.8 to 1.2) | 1.0% (0.8 to 1.2) | 1.0% (0.9 to 1.2) |
+| without the path past the block | 96.3% (94.4 to 97.8) | 97.3% (96.1 to 98.1) | 97.0% (95.9 to 97.8) |
+| each unit cut to one wave | 99.5% (98.1 to 99.7) | 98.9% (15.9 to 99.8) | 99.5% (98.6 to 99.8) |
+| the 64 strongest units of 128 alone | 91.3% (86.4 to 99.0) | 95.0% (15.2 to 98.0) | 95.8% (84.2 to 98.2) |
+| the candidates' rows cut to the main frequencies | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) | 100.0% (100.0 to 100.0) |
+
+
+- **The waves carry the answer.** The main frequencies, 7 to 10 of 48, hold 28% to 29% of the rows' power
+  and are enough; the rows' constant has 63%, the other frequencies the rest. As many additive waves answer
+  1.2% to 1.5%. Turned by `x → x · 5^shift` in one role, the main frequencies move the answer by that shift;
+  the others, turned, leave it where it is. Four frequencies are enough for 99% in the median, but not on
+  seed 23 of the third cohort, where the four strongest, 6, 36, 16 and 32, are all even: even characters
+  cannot tell `q` from `−q`, the two tie, and a tie is counted as wrong; with the fifth, 13, 99.98% are
+  right. No single frequency is needed: at least 98.9% stay right without any one.
+- **The even part of the activation divides, the odd part cancels.** The clock, the part of the logits that
+  depends on `a / (b q)` alone, comes from the even part. The odd part is as needed all the same: the path
+  past the block votes for `q = a` and the even part adds functions of one number, and the odd part takes
+  both away. In the numerator's part of the logits the three have the sizes 9.6, 10.2 and 16.0, and 2.8 is
+  left (bounded, 0.01). `h/2 + h²/4` in place of the activation answers 37%, 57% and 44% in the three
+  cohorts: the inputs, median 1.0 in SiLU, are too large for it.
+- **The units' waves give the clock.** With each unit's `u`, `v` and `w` reduced to one wave at the
+  frequency of `u`, the activation of their sum gives the clock's margin to a few percent in the median, 80%
+  to 105% over the networks. The formula to second order, `Σ ABC cos(φ_u − φ_v − φ_w) / 8`, is 1.2 to 1.8
+  times too large.
+- **What limits the hidden cells is kept in part in the candidates' rows.** The clock alone has a margin of
+  24 on every cell, and the least held-out margin is 0.9, 1.5 and 1.7 in the medians. With the candidates'
+  rows cut to the main frequencies it rises to 4.6, 5.3 and 4.7, on all 30 networks and at all 106 trained
+  checkpoints of the SiLU cohort, and every held-out cell is right; the least trained margin falls from 19
+  to 7, 9 and 8. One network, bounded without decay on seed 11, still missed 3 held-out cells after 10,000
+  epochs: so cut, it answers all. The frequencies are read from the weights, not from the answers. The other
+  frequencies add 2.8 to the right answer's score on trained cells and 1.2 on held-out ones (medians,
+  bounded, 0.01).
+- **Decay changes little.** Between 0.01 and 0 neither the share of the other frequencies nor the least
+  margin over the clock's differs (4 networks one way, 3 or 6 the other). The units are the purer waves
+  *without* it on 9 networks, with one tie; on seeds 11 and 43 only the ones trained with decay fall to 16%
+  and 89% when each unit is cut to one wave. That was not predicted.
+
+Of the nine predictions written before the SiLU networks were read, the second (either part of SiLU alone,
+and its second-order form), the fifth in its second half (units of one wave have the larger least margin)
+and the sixth (half of the units are enough) failed, and the seventh as a formula to second order. Of the
+seven written before the bounded networks were read, a to f held as medians and g, that decay makes the
+solution cleaner, failed. Limits: one shape, one block, no attention; the 5% that makes a frequency main is
+a choice; the clock is a mean over all cells, so that it answers all of them is no evidence by itself.
 
 **Mask 647: the input norm does not remove the rest.** Bit 4 of the normalization search puts
 an RMSNorm before `Up`, so SiLU sees a state of the same length on every cell. Under ReLU with
