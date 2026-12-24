@@ -38,7 +38,8 @@ The GPU code is that of `capri_centi_v5`, a path dependency: its products, atten
 kernite 0.11.0, and its f64 reference. Its stack runs here without the prefix, the forks and the tiles. A batch runs in
 chunks of at most 128 sequences of one order. Each chunk's gradient is checked for values that are not finite and is
 worked out again at a 16th of its loss scale if it has any, as Capri-Centi v5 does per example. The gradient is that of
-`Σ CE`, and AdamW (β = 0.9, 0.98, ε = 1e-5, decay of all but δ and κ) scales it by `1/B`. The rate rises over the
+`Σ CE`, and AdamW scales it by `1/B`: β = 0.9 and 0.98, ε = 1e-8, and a decoupled weight decay of 0.1, `p *= 1 −
+0.1 rate` before each step, of all but δ and κ. The rate rises over the
 first 2% of the updates, stays at its peak and falls along a cosine over the last tenth.
 
 For this model `capri_centi_v5` gained two things. Its Config takes the vocabulary as a setting. Its products of
