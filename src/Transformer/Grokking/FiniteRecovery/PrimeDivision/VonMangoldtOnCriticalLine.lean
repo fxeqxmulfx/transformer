@@ -44,7 +44,7 @@ private theorem exists_norm_rieszDifference_dirichlet_le
     exact hg z
   have hline (z : ℂ) (hz : F z = 0) : z.re = 1 / 2 := by
     have hz' := re_mem_Ioo_of_dirichletData_entireCompletion_eq_zero χ hp hz
-    exact hzeros z hz'.1 hz'.2 ((dirichletData_entireCompletion_eq_zero_iff χ hp hχ hz'.1).1 hz)
+    exact hzeros z hz'.1 hz'.2 ((dirichletData_entireCompletion_eq_zero_iff χ hp hz'.1).1 hz)
   obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_zeroSeries_le hd hF₀ hC hFg hline
   have ha : 1 ≤ χ.gammaPoleOffset := by
     rcases χ.even_or_odd with he | ho

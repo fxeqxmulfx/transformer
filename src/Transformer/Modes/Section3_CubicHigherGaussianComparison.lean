@@ -77,7 +77,6 @@ theorem iteratedFDeriv_cubicCharacteristicCorrection_stdGauss2 (k : ℕ) (ξ : �
   have he : cubicCharacteristicCorrection stdGauss2 = fun _ => 0 :=
     funext cubicCharacteristicCorrection_stdGauss2
   rw [he, iteratedFDeriv_fun_zero]
-  exact Pi.zero_apply ξ
 
 /-- The full second characteristic derivative error after the literal cubic subtraction is quadratic.
 Source: arXiv:2412.09080v3, §3 `thm:br`, `s = 3`, and §5.4

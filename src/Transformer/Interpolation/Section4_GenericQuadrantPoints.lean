@@ -2,6 +2,7 @@ module
 
 public import Transformer.Interpolation.Section4_QuadrantTransfers
 public import Mathlib.Topology.Algebra.Module.FiniteDimension
+public import Mathlib.Topology.Baire.CompleteMetrizable
 public import Mathlib.Topology.Baire.Lemmas
 public import Mathlib.LinearAlgebra.Dimension.Constructions
 
