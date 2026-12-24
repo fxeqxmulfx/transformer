@@ -31,15 +31,21 @@ pub fn shuffled(seed: u32) -> Vec<u32> {
     answers
 }
 
-/// The table of `a / b` in which the trained cells from the `kept`-th to the `cells`-th have their answers shuffled
-/// among themselves (`a = 0` stays): `kept` cells agree on the waves and the others can only be listed.
-pub fn mixed(seed: u32, kept: usize, cells: usize) -> Vec<u32> {
-    let split = Split::new(seed);
+/// The table of `a / b`.
+fn division() -> Vec<u32> {
     let mut answers = vec![0; P * ORDER];
+    let split = Split::new(0);
+    split.train.iter().chain(&split.heldout).for_each(|&[a, b, q]| answers[a as usize * ORDER + b as usize - 1] = q);
+    answers
+}
+
+/// The table `answers` in which the trained cells from the `kept`-th to the `cells`-th have their answers shuffled
+/// among themselves (`a = 0` stays): of `a / b`, `kept` cells agree on the waves and the others can only be listed.
+pub fn mixed(mut answers: Vec<u32>, seed: u32, kept: usize, cells: usize) -> Vec<u32> {
+    let split = Split::new(seed);
     let place = |row: &Row| row[0] as usize * ORDER + row[1] as usize - 1;
-    split.train.iter().chain(&split.heldout).for_each(|row| answers[place(row)] = row[2]);
     let changed: Vec<&Row> = split.train[kept..cells].iter().filter(|row| row[0] != 0).collect();
-    let mut drawn: Vec<u32> = changed.iter().map(|row| row[2]).collect();
+    let mut drawn: Vec<u32> = changed.iter().map(|row| answers[place(row)]).collect();
     Random(u64::from(seed) ^ 0x6d656d6f72790003).shuffle(&mut drawn);
     changed.into_iter().zip(drawn).for_each(|(row, answer)| answers[place(row)] = answer);
     answers
@@ -88,15 +94,16 @@ pub fn latin(seed: u32) -> Vec<u32> {
     (0..ORDER).map(|_| 0).chain(cube.chunks(ORDER).map(answer)).collect()
 }
 
-/// The answers of the table called `name`, or `None` for `a / b` itself: `shuffled`, `latin`, or `mixed-K`, where the
-/// first `K` of the `cells` trained cells keep `a / b`.
+/// The answers of the table called `name`, or `None` for `a / b` itself: `shuffled`, `latin`, or `mixed-K` and
+/// `mixture-K`, where the first `K` of the `cells` trained cells keep `a / b` or the Latin square.
 pub fn table(name: &str, seed: u32, cells: usize) -> Result<Option<Vec<u32>>> {
     Ok(match name.split_once('-').unwrap_or((name, "")) {
         ("division", "") => None,
         ("shuffled", "") => Some(shuffled(seed)),
         ("latin", "") => Some(latin(seed)),
-        ("mixed", kept) => Some(mixed(seed, kept.parse()?, cells)),
-        _ => return Err("a table is division, shuffled, latin or mixed-KEPT".into()),
+        ("mixed", kept) => Some(mixed(division(), seed, kept.parse()?, cells)),
+        ("mixture", kept) => Some(mixed(latin(seed), seed, kept.parse()?, cells)),
+        _ => return Err("a table is division, shuffled, latin, mixed-KEPT or mixture-KEPT".into()),
     })
 }
 
@@ -880,7 +887,12 @@ mod tests {
         climb(&cells(&relabeled), &mut unit);
         assert!(wave_share(&unit).1 < 0.5);
 
-        let answers = mixed(11, 1000, 3000);
+        let square = answers;
+        let answers = table("mixture-1000", 11, 3000).unwrap().unwrap();
+        let same = |rows: &[Row]| rows.iter().filter(|row| answers[place(row)] == square[place(row)]).count();
+        assert!(same(&split.train[..1000]) == 1000 && same(&split.heldout) == HALF);
+        assert!(same(&split.train[1000..3000]) < 100);
+        let answers = mixed(division(), 11, 1000, 3000);
         let same = |rows: &[Row]| rows.iter().filter(|row| answers[place(row)] == row[2]).count();
         assert!(same(&split.train[..1000]) == 1000 && same(&split.heldout) == HALF);
         assert!(same(&split.train[3000..]) == HALF - 3000 && same(&split.train[1000..3000]) < 100);

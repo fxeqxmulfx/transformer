@@ -820,7 +820,8 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// `memory` (`waves/memory.md`, `race_memory.rs`). NAME is a table: `division` (`a / b`), `shuffled`, `latin` (a random
-/// Latin square), or `mixed-K` (the first K trained cells keep `a / b`, the answers of the others are shuffled).
+/// Latin square), `mixed-K` or `mixture-K` (the first K trained cells keep `a / b` or the Latin square, the answers of
+/// the others are shuffled).
 /// - `table NAME SEED OUT [--cells COUNT]` writes the table for `train --table`;
 /// - `prices OUT.csv STARTS SEED,... CELLS,... NAME...` what a unit pays on the trained cells of each table;
 /// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... NAME [--every N] [--temperature T --after UPDATE]`
