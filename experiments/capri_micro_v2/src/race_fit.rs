@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 mod learn;
 mod plant;
 mod quantities;
+mod rules;
 
 const WIDTH: usize = 128;
 const HIDDEN: usize = 128;
@@ -149,15 +150,22 @@ enum Arm {
     /// The starts of `Partly` and of `Shifted` on the whole table, with the batches of `Whole`.
     PartlyWhole,
     ShiftedWhole,
+    /// On the whole table, with the batches of `Whole`: every wave turned by a random angle; 24 waves drawn at random with their sign changed;
+    /// the rows renamed `x → −x`, which changes the sign of the odd waves; every row with its sign changed.
+    AllTurnedWhole,
+    SignsWhole,
+    ReversedWhole,
+    NegatedWhole,
     /// The first weights of a shared network as they are, with another half in another order.
     Twin,
     /// The shared networks of the first round, with their natural powers; they are only read.
     Natural,
 }
 
-const ARMS: [Arm; 14] = [
+const ARMS: [Arm; 18] = [
     Arm::First, Arm::Second, Arm::Whole, Arm::Copies, Arm::Turned, Arm::Planted, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::Again,
-    Arm::PartlyWhole, Arm::ShiftedWhole, Arm::Twin, Arm::Natural,
+    Arm::PartlyWhole, Arm::ShiftedWhole, Arm::AllTurnedWhole, Arm::SignsWhole, Arm::ReversedWhole, Arm::NegatedWhole, Arm::Twin,
+    Arm::Natural,
 ];
 
 impl Arm {
@@ -175,24 +183,35 @@ impl Arm {
             Arm::Again => "again",
             Arm::PartlyWhole => "partly-whole",
             Arm::ShiftedWhole => "shifted-whole",
+            Arm::AllTurnedWhole => "all-turned-whole",
+            Arm::SignsWhole => "signs-whole",
+            Arm::ReversedWhole => "reversed-whole",
+            Arm::NegatedWhole => "negated-whole",
             Arm::Twin => "twin",
             Arm::Natural => "natural",
         }
     }
 
     fn saved(self) -> &'static [usize] {
-        if matches!(self, Arm::First | Arm::Whole | Arm::Partly | Arm::Shifted) { &SAVED } else { &SAVED[SAVED.len() - 1..] }
+        let on_the_way = matches!(self, Arm::First | Arm::Whole | Arm::Partly | Arm::Shifted) || (self.is_whole() && self != Arm::Again);
+        if on_the_way { &SAVED } else { &SAVED[SAVED.len() - 1..] }
+    }
+
+    /// Whether the arm is trained on the whole table.
+    fn is_whole(self) -> bool {
+        matches!(self, Arm::Whole | Arm::Again) || self.name().ends_with("-whole")
     }
 
     fn cells(self, seed: u32) -> (Vec<Row>, Sampler) {
         let own = match self {
-            Arm::Second | Arm::Whole | Arm::Twin | Arm::PartlyWhole | Arm::ShiftedWhole => seed + OTHER,
             Arm::Again => seed + 2 * OTHER,
+            Arm::Second | Arm::Twin => seed + OTHER,
+            _ if self.is_whole() => seed + OTHER,
             _ => seed,
         };
         let split = Split::new(own);
         let mut cells = split.train;
-        if matches!(self, Arm::Whole | Arm::Again | Arm::PartlyWhole | Arm::ShiftedWhole) {
+        if self.is_whole() {
             cells.extend(split.heldout);
         }
         let count = cells.len();
@@ -325,7 +344,9 @@ pub fn command(args: &[String]) -> Result<()> {
     };
     match words[..] {
         [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
-            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second, whole, copies, turned, planted, partly, shifted, shaken, again or twin")?;
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or_else(|| {
+                format!("an arm is one of {}", ARMS.map(Arm::name).join(", "))
+            })?;
             let last = last.first().map(|last| last.parse()).transpose()?;
             train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
@@ -341,8 +362,12 @@ pub fn command(args: &[String]) -> Result<()> {
             plant::kept(seeds(from, count)?);
             Ok(())
         }
+        ["rules", from, count] => {
+            rules::compare(seeds(from, count)?);
+            Ok(())
+        }
         ["learn", ref rest @ ..] => learn::command(rest),
-        _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | learn ...".into()),
+        _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | effects DIR FROM COUNT | parting DIR ARM FROM COUNT | kept FROM COUNT | rules FROM COUNT | learn ...".into()),
     }
 }
 

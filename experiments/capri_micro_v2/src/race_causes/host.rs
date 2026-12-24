@@ -67,10 +67,22 @@ fn add(sum: &mut [f32], row: &[f32]) {
     sum.iter_mut().zip(row).for_each(|(sum, value)| *sum += value);
 }
 
+/// What an experiment changes in the training: the share of the activation's even half that is kept, and whether AdamW takes one variance
+/// for each matrix, the mean over its weights, in place of one for each weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rule {
+    pub even: f32,
+    pub one_variance: bool,
+}
+
+/// The training as it is.
+pub const PLAIN: Rule = Rule { even: 1.0, one_variance: false };
+
 /// The weights and moments of one network of one block.
 pub struct Host {
     shape: Shape,
     state: State,
+    rule: Rule,
 }
 
 /// What the forward pass of a batch leaves for the backward one.
@@ -89,7 +101,11 @@ impl Host {
     pub fn new(shape: Shape, params: Vec<f32>) -> Self {
         assert!(shape.depth == 1 && !shape.input_norm && params.len() == shape.parameters());
         let zeros = vec![0.0; params.len()];
-        Self { shape, state: State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 } }
+        Self { shape, state: State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 }, rule: PLAIN }
+    }
+
+    pub fn with_rule(self, rule: Rule) -> Self {
+        Self { rule, ..self }
     }
 
     pub fn shape(&self) -> Shape {
@@ -122,6 +138,7 @@ impl Host {
         let raised = pair(&numerators, &divisors, hidden);
         let activate = |&value: &f32| {
             let gate = 1.0 / (1.0 + (-value).exp());
+            let gate = if self.rule.even == 1.0 { gate } else { 0.5 + self.rule.even * (gate - 0.5) };
             bound.map_or(value, |bound| bound as f32 * (value / bound as f32).tanh()) * gate
         };
         let active: Vec<f32> = raised.iter().map(activate).collect();
@@ -163,7 +180,12 @@ impl Host {
                 let tanh = (value / bound as f32).tanh();
                 (bound as f32 * tanh, 1.0 - tanh * tanh)
             });
-            *slope *= gate * (odd_slope + odd * (1.0 - gate));
+            let even = self.rule.even;
+            *slope *= if even == 1.0 {
+                gate * (odd_slope + odd * (1.0 - gate))
+            } else {
+                (0.5 + even * (gate - 0.5)) * odd_slope + even * gate * (1.0 - gate) * odd
+            };
         }
         // By number: what reaches `Up` and the rows through the numerator and through the divisor.
         let (mut by_numerator, mut by_divisor) = (vec![0.0; P * hidden], vec![0.0; P * hidden]);
@@ -195,15 +217,24 @@ impl Host {
     /// One update of AdamW on `batch`.
     pub fn update(&mut self, batch: &[Row], adamw: AdamW) {
         let gradient = self.gradient(batch);
+        let mut squares: Vec<f32> = gradient.iter().map(|slope| slope * slope).collect();
+        if self.rule.one_variance {
+            let (up, down) = (self.shape.up(0), self.shape.down(0));
+            for part in [0..up, up..down, down..gradient.len()] {
+                let mean = squares[part.clone()].iter().sum::<f32>() / part.len() as f32;
+                squares[part].fill(mean);
+            }
+        }
         let State { params, moments, variances, step, .. } = &mut self.state;
         *step += 1;
         let (first, second) = (adamw.beta1 as f32, adamw.beta2 as f32);
         let rate = (adamw.rate / (1.0 - adamw.beta1.powi(*step as i32))) as f32;
         let root = (1.0 - adamw.beta2.powi(*step as i32)).sqrt() as f32;
         let (kept, epsilon) = ((1.0 - adamw.rate * adamw.decay) as f32, adamw.epsilon as f32);
-        for (((weight, moment), variance), slope) in params.iter_mut().zip(moments).zip(variances).zip(gradient) {
+        let slopes = gradient.into_iter().zip(squares);
+        for (((weight, moment), variance), (slope, square)) in params.iter_mut().zip(moments).zip(variances).zip(slopes) {
             *moment = first * *moment + (1.0 - first) * slope;
-            *variance = second * *variance + (1.0 - second) * slope * slope;
+            *variance = second * *variance + (1.0 - second) * square;
             *weight = *weight * kept - rate * *moment / (variance.sqrt() / root + epsilon);
         }
     }
@@ -253,6 +284,36 @@ mod tests {
                 let numerical = (model::loss(&plus, shape, &batch) - model::loss(&minus, shape, &batch)) / 2e-6;
                 assert!((analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0), "{analytic} {numerical}");
             }
+        }
+    }
+
+    /// The gradient with half of the even half kept, by central differences of the loss; and a network whose rows change their sign is the
+    /// network with the even half reversed.
+    #[test]
+    fn the_even_half_can_be_taken_out_or_reversed() {
+        let shape = Shape { bound: Some(6.0), ..Shape::new(16, 1, 24) };
+        let start = data::initial(12, 16, 1, 24);
+        let batch = &data::Split::new(12).train[..64];
+        let half = Rule { even: 0.5, one_variance: false };
+        let gradient = Host::new(shape, start.clone()).with_rule(half).gradient(batch);
+        let loss = |sign: f32| {
+            let moved = start.iter().zip(&gradient).map(|(weight, slope)| weight + sign * 1e-3 * slope).collect();
+            Host::new(shape, moved).with_rule(half).score(batch).1
+        };
+        let expected = gradient.iter().map(|slope| f64::from(*slope).powi(2)).sum::<f64>();
+        let numerical = (loss(1.0) - loss(-1.0)) / 2e-3;
+        assert!((numerical / expected - 1.0).abs() < 0.02, "{numerical} {expected}");
+        let mirrored = start.iter().enumerate().map(|(place, &weight)| if place < shape.up(0) { -weight } else { weight }).collect();
+        let mut one = Host::new(shape, mirrored);
+        let mut other = Host::new(shape, start).with_rule(Rule { even: -1.0, one_variance: false });
+        let adamw = AdamW { rate: 1e-3, decay: 0.01, beta1: 0.9, beta2: 0.98, epsilon: 1e-8 };
+        (0..5).for_each(|_| {
+            one.update(batch, adamw);
+            other.update(batch, adamw);
+        });
+        for (place, (one, other)) in one.state.params.iter().zip(&other.state.params).enumerate() {
+            let sign = if place < shape.up(0) { -1.0 } else { 1.0 };
+            assert!((sign * one - other).abs() < 1e-3, "{place}: {one} {other}");
         }
     }
 

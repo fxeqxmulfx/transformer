@@ -15,7 +15,7 @@ fn tested(start: u32) -> bool {
     start >= 3201 || (1131..2000).contains(&start)
 }
 /// The columns that are taken in logarithms, beside the crowding and the weighted sums; all are positive.
-const LOGARITHMIC: [&str; 21] = [
+pub const LOGARITHMIC: [&str; 21] = [
     "row_power", "size", "u_square", "v_square", "w_square", "u_fourth", "v_fourth", "w_fourth", "uv_square",
     "uw_square", "vw_square", "pace", "uvw_square", "participation", "gram_u", "gram_v", "gram_w", "aligned", "aligned_square", "triad_u",
     "triad_w",
@@ -320,13 +320,37 @@ pub const PHASED: [&str; 29] = [
     "aligned_square", "drive_bent", "drive_pace", "triad_drive_w", "triad_drive_u",
 ];
 
+/// The quantities beside the pulls that see the phases of other waves, through products of three.
+const JOINED: [&str; 11] = [
+    "doubling_u", "doubling_v", "doubling_uv", "triple_u", "triple_w", "triad_drive_w", "triad_drive_u", "triad_w", "triad_u",
+    "triad_gram_w", "triad_gram_u",
+];
+
+/// Those of them that a shift of the logarithm keeps, for their three waves have `j + l = k`.
+pub const RELATED: [&str; 9] = [
+    "doubling_u", "doubling_v", "doubling_uv", "triple_u", "triple_w", "triad_w", "triad_u", "triad_gram_w", "triad_gram_u",
+];
+
 /// The places of the columns named in `names`, joined by `+`: `all` for the listed quantities, `phased`, `pulls` and `steady`
-/// for the three parts of them, `sums` for the sums of monomials over the units.
+/// for three parts of them (`steady`: what no turn of the wave itself changes), `phaseless` for those that see no phase of any wave, `related` for
+/// these and what a shift keeps, `apart` for those that see no phase of another wave, `sums` for the sums of monomials over the units.
 fn places(data: &Data, names: &str) -> Result<Vec<usize>> {
     let mut places = Vec::new();
     for name in names.split('+') {
         match name {
             "all" => places.extend(0..NAMES.len()),
+            "phaseless" | "related" | "apart" => {
+                let wanted = |known: &str| {
+                    let pull = known.starts_with("pull_") || known.starts_with("step_");
+                    let phaseless = !pull && !PHASED.contains(&known) && !JOINED.contains(&known);
+                    match name {
+                        "phaseless" => phaseless,
+                        "related" => phaseless || RELATED.contains(&known),
+                        _ => !pull && !JOINED.contains(&known),
+                    }
+                };
+                places.extend((0..NAMES.len()).filter(|&place| wanted(NAMES[place])));
+            }
             "phased" | "pulls" | "steady" => {
                 let part = |known: &str| match known {
                     known if known.starts_with("pull_") || known.starts_with("step_") => "pulls",
@@ -462,26 +486,27 @@ fn trace(data: &Data, arm: &str, target: &str) -> Result<()> {
 /// The first of the starts that the interventions leave out of the fit of `foretell`.
 const UNTOUCHED: u32 = 3061;
 
-/// `learn foretell FILES DIR FROM COUNT`: the regression on all quantities of the even starts 3061 to 3200, which had no intervention,
-/// read at the starts that an intervention changed: does it foretell the changed network, and what changed?
-fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
+/// `learn foretell FILES DIR FROM COUNT [COLUMNS]`: the regression on the columns (`all` if none are given) of the even starts 3061 to 3200,
+/// which had no intervention, read at the starts that an intervention changed: does it foretell the changed network, and what changed? The
+/// networks of the whole table are compared with `Whole`, among the waves left alone where there are some.
+fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>, columns: &str) -> Result<()> {
     let mut cases = Vec::new();
     for start in data.starts().into_iter().filter(|&start| start >= UNTOUCHED && !tested(start)) {
         let outcomes: Vec<&Vec<f64>> = ["first", "whole"].iter().filter_map(|target| data.outcome(target, start)).collect();
         if let Some(table) = data.table("first", 0, start).filter(|_| !outcomes.is_empty()) {
-            cases.push(Case { start, inputs: inputs(data, table, "all")?, outcome: average(&outcomes) });
+            cases.push(Case { start, inputs: inputs(data, table, columns)?, outcome: average(&outcomes) });
         }
     }
     let (weights, _, value) = fit(&cases.iter().collect::<Vec<_>>());
-    println!("fitted to {} starts, five folds {value:.3}", cases.len());
-    println!("arm,networks,score of its own start,score of the untouched start,change of the score with the change of the outcome");
+    println!("{columns}: fitted to {} starts, five folds {value:.3}", cases.len());
+    let chosen = places(data, columns)?;
     let names: Vec<String> = NAMES.iter().map(|name| name.to_string()).collect();
     let score = |weights_of_start: &[f32]| {
         let waves = quantities::Waves::of(weights_of_start).with_pulls(weights_of_start);
         let lines: Vec<Vec<f64>> = (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect();
         let mut table: Table = (0..NAMES.len()).map(|place| lines.iter().map(|line| line[place]).collect()).collect();
         prepare(&names, &mut table);
-        foretold(&weights, &table)
+        foretold(&weights, &chosen.iter().map(|&place| table[place].clone()).collect::<Vec<_>>())
     };
     let size = NAMES.iter().position(|name| *name == "size").expect("a known quantity");
     let outcome_at = |arm: Arm, seed: u32, epoch: usize| -> Option<Vec<f64>> {
@@ -490,35 +515,65 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>) -> Resul
     };
     let outcome = |arm: Arm, seed: u32| outcome_at(arm, seed, END);
     for epoch in [END, 300] {
-        let (mut values, mut areas) = (Vec::new(), Vec::new());
-        for seed in seeds.clone() {
-            let Some(result) = outcome_at(Arm::First, seed, 300).and_then(|_| outcome_at(Arm::First, seed, epoch)) else { continue };
-            let score = score(&even_start(seed));
-            values.push(product(&score, &result));
-            areas.push(area(&score, &result));
+        for arm in [Arm::First, Arm::Second] {
+            let (mut values, mut areas) = (Vec::new(), Vec::new());
+            for seed in seeds.clone() {
+                let Some(result) = outcome_at(arm, seed, 300).and_then(|_| outcome_at(arm, seed, epoch)) else { continue };
+                let score = score(&even_start(seed));
+                values.push(product(&score, &result));
+                areas.push(area(&score, &result));
+            }
+            if values.len() > 1 {
+                let ((value, error), (area, area_error)) = (estimate(&values), estimate(&areas));
+                println!("{} at epoch {epoch},{},{value:.3}±{error:.3},AUC {area:.3}±{area_error:.3}", arm.name(), values.len());
+            }
         }
-        if values.len() > 1 {
-            let ((value, error), (area, area_error)) = (estimate(&values), estimate(&areas));
-            println!("untouched at epoch {epoch},{},{value:.3}±{error:.3},AUC {area:.3}±{area_error:.3}", values.len());
+        let both = seeds.clone().filter(|&seed| outcome_at(Arm::Second, seed, 300).is_some());
+        let twins: Vec<f64> =
+            both.filter_map(|seed| Some(product(&outcome_at(Arm::First, seed, epoch)?, &outcome_at(Arm::Second, seed, epoch)?))).collect();
+        if twins.len() > 1 {
+            let (value, error) = estimate(&twins);
+            println!("first with second at epoch {epoch},{},{value:.3}±{error:.3}", twins.len());
         }
     }
-    for arm in [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted] {
-        let mut found = [const { Vec::new() }; 3];
+    println!(
+        "arm,waves,networks,score of its own start,score of the untouched start,change of the score with the change of the outcome,\
+         change of the copies alone with it"
+    );
+    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::PartlyWhole, Arm::ShiftedWhole, Arm::AllTurnedWhole, Arm::NegatedWhole];
+    for arm in arms {
+        let mut found = [const { Vec::new() }; 4];
+        let untouched = if arm.is_whole() { Arm::Whole } else { Arm::First };
+        let mut alone_only = false;
         for seed in seeds.clone() {
-            let (Some(plain), Some(changed)) = (outcome(Arm::First, seed), outcome(arm, seed)) else { continue };
-            let (old, new) = (score(&even_start(seed)), score(&plant::start(arm, seed)));
+            let (Some(plain), Some(changed)) = (outcome(untouched, seed), outcome(arm, seed)) else { continue };
+            let starts = [even_start(seed), plant::start(arm, seed)];
+            let [mut old, mut new] = [&starts[0], &starts[1]].map(|start| score(start));
+            let [mut old_copies, mut new_copies] = [&starts[0], &starts[1]].map(|start| standardized(&plant::column(start, "copy_uw")));
+            let (mut plain, mut changed) = (plain, changed);
+            let alone = plant::changed(arm, seed).1;
+            if arm.is_whole() && !alone.is_empty() {
+                alone_only = true;
+                for values in [&mut old, &mut new, &mut old_copies, &mut new_copies, &mut plain, &mut changed] {
+                    *values = standardized(&alone.iter().map(|&place| values[place]).collect::<Vec<_>>());
+                }
+            }
             let change = |first: &[f64], second: &[f64]| {
                 standardized(&first.iter().zip(second).map(|(first, second)| second - first).collect::<Vec<_>>())
             };
             found[0].push(product(&new, &changed));
             found[1].push(product(&old, &changed));
             found[2].push(product(&change(&old, &new), &change(&plain, &changed)));
+            found[3].push(product(&change(&old_copies, &new_copies), &change(&plain, &changed)));
+        }
+        if found[0].is_empty() {
+            continue;
         }
         let cells: Vec<String> = found.iter().map(|values| {
             let (value, error) = estimate(values);
             format!("{value:.3}±{error:.3}")
         }).collect();
-        println!("{},{},{}", arm.name(), found[0].len(), cells.join(","));
+        println!("{},{},{},{}", arm.name(), if alone_only { "left alone" } else { "all" }, found[0].len(), cells.join(","));
     }
     Ok(())
 }
@@ -537,9 +592,10 @@ pub fn command(words: &[&str]) -> Result<()> {
             }
             Ok(())
         }
-        ["foretell", files, directory, from, count] => {
+        ["foretell", files, directory, from, count, ref columns @ ..] if columns.len() < 2 => {
             let from: u32 = from.parse()?;
-            foretell(&Data::load(files)?, Path::new(directory), from..from + count.parse::<u32>()?)
+            let columns = columns.first().copied().unwrap_or("all");
+            foretell(&Data::load(files)?, Path::new(directory), from..from + count.parse::<u32>()?, columns)
         }
         ["trace", files, arm, target] => trace(&Data::load(files)?, arm, target),
         ["chain", files, arm, targets, names] => {

@@ -1,7 +1,7 @@
 //! Interventions on the first weights: even starts whose self copies are shuffled among the waves, whose waves are
 //! turned to cosines or to sines, or in which six waves are given both advantages.
 
-use super::learn::{area, estimate, product, solve, standardized};
+use super::learn::{LOGARITHMIC, area, estimate, product, solve, standardized};
 use super::quantities::{NAMES, Waves};
 use super::*;
 
@@ -17,7 +17,25 @@ fn order(seed: u32) -> Vec<usize> {
     order
 }
 
-fn column(weights: &[f32], name: &str) -> Vec<f64> {
+/// The waves whose sign or angle the arm changes, and those it leaves alone.
+pub fn changed(arm: Arm, seed: u32) -> (Vec<usize>, Vec<usize>) {
+    let mut order = order(seed);
+    match arm {
+        Arm::Partly | Arm::PartlyWhole => {
+            let alone = order.split_off(COUNT / 2);
+            (order, alone)
+        }
+        Arm::SignsWhole => {
+            let alone = order.split_off(COUNT.div_ceil(2));
+            (order, alone)
+        }
+        // The wave `k` stands at the place `k - 1`.
+        Arm::ReversedWhole => (0..COUNT).partition(|place| place % 2 == 0),
+        _ => (order, Vec::new()),
+    }
+}
+
+pub fn column(weights: &[f32], name: &str) -> Vec<f64> {
     let place = NAMES.iter().position(|known| *known == name).expect("a known quantity");
     let waves = Waves::of(weights);
     (1..=COUNT).map(|frequency| waves.quantities(frequency)[place]).collect()
@@ -105,8 +123,11 @@ fn settle(weights: &mut [f32], wanted: &[Option<bool>]) {
     (0..5).for_each(|_| turn(weights, wanted));
 }
 
-/// By how much the logarithm is shifted in `Shifted`: 1 to 95.
-fn shift(seed: u32) -> usize {
+/// By how much the logarithm is shifted: 1 to 95 in `Shifted`; 48 in `Reversed`, for `5^48 = −1`.
+fn shift(arm: Arm, seed: u32) -> usize {
+    if arm == Arm::ReversedWhole {
+        return ORDER / 2;
+    }
     1 + data::Random(u64::from(seed) ^ 0x7368696674000001).next() as usize % (ORDER - 1)
 }
 
@@ -135,6 +156,18 @@ pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
             rotate(&mut weights, &angles);
             set_copies(&mut weights, &copies);
         }
+        Arm::AllTurnedWhole | Arm::SignsWhole => {
+            let mut random = data::Random(u64::from(seed) ^ 0x616c6c7475726e01);
+            let pi = std::f64::consts::PI;
+            let mut angles = vec![0.0; COUNT];
+            for place in changed(arm, seed).0 {
+                angles[place] = if arm == Arm::SignsWhole { pi } else { 2.0 * pi * random.unit() };
+            }
+            let copies = column(&weights, "copy_uw");
+            rotate(&mut weights, &angles);
+            set_copies(&mut weights, &copies);
+        }
+        Arm::NegatedWhole => weights[..P * WIDTH].iter_mut().for_each(|value| *value = -*value),
         Arm::Copies => {
             let copies = column(&weights, "copy_uw");
             let wanted: Vec<f64> = order.iter().map(|&place| copies[place]).collect();
@@ -148,9 +181,9 @@ pub fn start(arm: Arm, seed: u32) -> Vec<f32> {
             settle(&mut weights, &wanted);
             set_copies(&mut weights, &copies);
         }
-        Arm::Shifted | Arm::ShiftedWhole => {
+        Arm::Shifted | Arm::ShiftedWhole | Arm::ReversedWhole => {
             let numbers = numbers_by_logarithm();
-            let shift = shift(seed);
+            let shift = shift(arm, seed);
             let old = weights.clone();
             for (time, &number) in numbers.iter().enumerate() {
                 let from = numbers[(time + shift) % ORDER];
@@ -268,6 +301,14 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
                 note("partly turned, whole table: agreement among the turned waves", among(&order[..COUNT / 2], &result, &whole));
                 note("partly turned, whole table: agreement among the waves left alone", among(&order[COUNT / 2..], &result, &whole));
             }
+            for (arm, name) in [
+                (Arm::AllTurnedWhole, "all turned, whole table: agreement with the untouched network there"),
+                (Arm::NegatedWhole, "rows negated, whole table: agreement with the untouched network there"),
+            ] {
+                if let Some(result) = outcome(arm, seed) {
+                    note(name, product(&result, &whole));
+                }
+            }
         }
         if let (Some(whole), Some(again)) = (outcome(Arm::Whole, seed), outcome(Arm::Again, seed)) {
             note("whole table, two orders of the batches: agreement", product(&whole, &again));
@@ -293,57 +334,65 @@ pub fn effects(directory: &Path, seeds: std::ops::Range<u32>) -> Result<()> {
 }
 
 /// `fit parting DIR ARM FROM COUNT`: how a network of the arm parts from the untouched one, epoch by epoch, on the same cells: the correlation
-/// of a few quantities over the waves; for `Partly` among the waves left alone and among the turned.
+/// of a few quantities over the waves (of their logarithms where they are positive), among all, among those that the arm changes and among those
+/// it leaves alone.
 pub fn parting(directory: &Path, arm: Arm, seeds: std::ops::Range<u32>) -> Result<()> {
     let names = ["size", "row_power", "copy_uw", "pace", "aligned", "drive", "fair_drive"];
     println!("quantity,waves,{}", SAVED.map(|epoch| format!("epoch {epoch}")).join(","));
-    let mut lines = vec![vec![Vec::new(); SAVED.len()]; names.len() * 2];
+    let parts = ["left alone", "changed", "all"];
+    let mut lines = vec![vec![Vec::new(); SAVED.len()]; names.len() * parts.len()];
+    let untouched = if arm.is_whole() { Arm::Whole } else { Arm::First };
     for seed in seeds {
-        let order = order(seed);
+        let (turned, alone) = changed(arm, seed);
+        let every: Vec<usize> = (0..COUNT).collect();
         for (when, epoch) in SAVED.into_iter().enumerate() {
-            let [plain, changed] = [Arm::First, arm].map(|arm| load(&arm.file(directory, seed, epoch)));
+            let [plain, changed] = [untouched, arm].map(|arm| load(&arm.file(directory, seed, epoch)));
             let (plain, changed) = (Waves::of(&plain?), Waves::of(&changed?));
             let table = |waves: &Waves| -> Vec<Vec<f64>> { (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect() };
             let (plain, changed) = (table(&plain), table(&changed));
             for (which, name) in names.iter().enumerate() {
                 let place = NAMES.iter().position(|known| known == name).expect("a known quantity");
-                for (part, places) in [&order[COUNT / 2..], &order[..COUNT / 2]].into_iter().enumerate() {
-                    let of = |table: &[Vec<f64>]| standardized(&places.iter().map(|&wave| table[wave][place]).collect::<Vec<_>>());
-                    lines[2 * which + part][when].push(product(&of(&plain), &of(&changed)));
+                let read = |value: f64| if LOGARITHMIC.contains(name) { value.ln() } else { value };
+                for (part, places) in [&alone, &turned, &every].into_iter().enumerate().filter(|(_, places)| !places.is_empty()) {
+                    let of = |table: &[Vec<f64>]| standardized(&places.iter().map(|&wave| read(table[wave][place])).collect::<Vec<_>>());
+                    lines[parts.len() * which + part][when].push(product(&of(&plain), &of(&changed)));
                 }
             }
         }
     }
-    for (place, line) in lines.iter().enumerate() {
+    for (place, line) in lines.iter().enumerate().filter(|(_, line)| !line[0].is_empty()) {
         let cells: Vec<String> = line.iter().map(|values| {
             let (value, error) = estimate(values);
-            format!("{value:.2}±{error:.2}")
+            format!("{value:.3}±{error:.3}")
         }).collect();
-        println!("{},{},{}", names[place / 2], ["left alone", "turned"][place % 2], cells.join(","));
+        println!("{},{},{}", names[place / parts.len()], parts[place % parts.len()], cells.join(","));
     }
     Ok(())
 }
 
-/// `fit kept FROM COUNT`: how much of every quantity of a start an intervention leaves, as a correlation over the waves.
+/// `fit kept FROM COUNT`: how much of every quantity of a start an intervention leaves, as a correlation over the waves; the last two
+/// columns only over the waves that `Partly` leaves alone.
 pub fn kept(seeds: std::ops::Range<u32>) {
-    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken];
-    let mut sums = vec![[0.0; 5]; NAMES.len()];
+    let arms = [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted, Arm::Shaken, Arm::NegatedWhole, Arm::Partly, Arm::Shaken];
+    let mut sums = vec![[0.0; 8]; NAMES.len()];
     let count = f64::from(seeds.end - seeds.start);
     for seed in seeds {
         let table = |weights: &[f32]| -> Vec<Vec<f64>> {
             let waves = Waves::of(weights).with_pulls(weights);
             (1..=COUNT).map(|frequency| waves.quantities(frequency)).collect()
         };
-        let of = |table: &[Vec<f64>], place: usize| standardized(&table.iter().map(|line| line[place]).collect::<Vec<_>>());
+        let (every, alone) = ((0..COUNT).collect::<Vec<_>>(), changed(Arm::Partly, seed).1);
         let plain = table(&even_start(seed));
         for (which, arm) in arms.into_iter().enumerate() {
             let changed = table(&start(arm, seed));
+            let waves = if which < 6 { &every } else { &alone };
+            let of = |table: &[Vec<f64>], place: usize| standardized(&waves.iter().map(|&wave| table[wave][place]).collect::<Vec<_>>());
             for (place, sums) in sums.iter_mut().enumerate() {
                 sums[which] += product(&of(&plain, place), &of(&changed, place)) / count;
             }
         }
     }
-    println!("quantity,copies,turned,partly,shifted,shaken");
+    println!("quantity,copies,turned,partly,shifted,shaken,negated,left alone in partly,the same waves in shaken");
     for (name, sums) in NAMES.iter().zip(&sums) {
         let cells: Vec<String> = sums.iter().map(|sum| format!("{sum:.2}")).collect();
         println!("{name},{}", cells.join(","));
@@ -416,6 +465,38 @@ mod tests {
             order(13)[COUNT / 2..].iter().map(|&place| 1.0 - closeness(&old[place], &new[place]).powi(2)).sum::<f64>()
         };
         assert!((lost(&shaken) / lost(&partly) - 1.0).abs() < 0.3, "{} {}", lost(&shaken), lost(&partly));
+    }
+
+    /// Changed signs are changed signs; `x → −x` changes those of the odd waves alone; and what the lists of columns say they see is so: a
+    /// shift keeps `related`, negated rows keep every column but those with an odd number of waves in it.
+    #[test]
+    fn signs_change_where_they_should() {
+        let plain = even_start(14);
+        let old = row_waves(&plain[..P * WIDTH]);
+        for arm in [Arm::SignsWhole, Arm::ReversedWhole, Arm::NegatedWhole] {
+            let new = row_waves(&start(arm, 14)[..P * WIDTH]);
+            let (turned, alone) = changed(arm, 14);
+            assert_eq!(turned.len() + alone.len(), COUNT);
+            for (places, sign) in [(turned, -1.0), (alone, 1.0)] {
+                for place in places {
+                    let along: f64 = new[place].iter().zip(&old[place]).map(|(new, old)| new.0 * old.0 + new.1 * old.1).sum();
+                    assert!((sign * along / power(&old[place]) - 1.0).abs() < 0.02, "{} {place}", arm.name());
+                }
+            }
+        }
+        let shifted = start(Arm::Shifted, 14);
+        for name in NAMES {
+            let kept = !super::super::learn::PHASED.contains(&name) && !name.starts_with("pull_") && !name.starts_with("step_");
+            if kept || super::super::learn::RELATED.contains(&name) {
+                let (old, new) = (column(&plain, name), column(&shifted, name));
+                assert!(largest(&old, &new) < 1e-4 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max), "{name}");
+            }
+        }
+        for name in ["drive", "triple_u", "doubling_u"] {
+            let (old, new) = (column(&plain, name), column(&start(Arm::NegatedWhole, 14), name));
+            let mirrored: Vec<f64> = new.iter().map(|value| -value).collect();
+            assert!(largest(&old, &mirrored) < 1e-6 * old.iter().map(|value| value.abs()).fold(1e-12, f64::max), "{name}");
+        }
     }
 
     /// The columns called steady do not change when the waves are turned, but for the little that normalizing the rows moves.
