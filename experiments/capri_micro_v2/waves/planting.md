@@ -1,11 +1,10 @@
 # Planting: can we choose the waves?
 
 **Answer.** Yes. Double seven frequencies of our choice in the random number table, keep its total power, and in all 16 networks these
-seven are the seven strongest at epoch 300, each at least 200 times stronger than any other (with a gain of 1.5 in all 6 networks, at least 6
-times). The amplitude of a wave in the table at the start decides, steeply: 10% more wins in 53% of the cases, 20% more in 94%, 10% less in 4%,
-untouched in 16%. The odds
-read off untouched networks foretold these numbers, so the natural spread of 4.4% is the same cause at work. It is not the whole
-lottery: at equal amplitudes the rest is drawn anew by any change of the units, the data or the sign of a wave. And the task has a veto:
+seven are the seven strongest at epoch 300, each at least 167 times stronger than any other (with a gain of 1.5 in all 6 networks, at
+least 5 times). The amplitude of a wave in the table at the start decides, steeply: 10% more wins in 53% of the cases, 20% more in 94%,
+10% less in 4%, untouched in 16%. The odds read off untouched networks foretold these numbers, so in them too the natural spread of 4.4%
+works as a cause. It is not the whole lottery: at equal amplitudes the rest seems to be drawn anew by any change of the units, the data or the sign of a wave. And the task has a veto:
 a planted set that cannot divide always gets a stranger, mostly one the untouched network would have grown.
 
 Everything is measured on trained networks but the lines marked *derived* and *guess*. The predictions below were committed before
