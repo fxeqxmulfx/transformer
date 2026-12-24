@@ -113,3 +113,21 @@ order (a table of no group). Expected:
 - each `k < 48` takes 2% of the units within noise, 48 fewer than that: its larger `c` does not make up
   for its power at the start being half. So a unit alone does not explain why 48 is favoured;
 - rows in random order: fewer than 5% of the units above 0.5 in one frequency.
+
+## Third round, written after `push` on four seeds and `orbit` on five were read, before `pull`
+
+`push` contradicts the predictions for epochs 30 to 100: of the answer of the loss's slope to a push of a
+character only 0.13 stays in it, less than for additive waves (0.33) and random planes (0.25), on the half
+and on the full table alike. Two faults of the measurement, found afterwards: each plane was pushed by its own
+content, so the three bases were pushed along different directions of the channels, and the additive and
+random planes hold a part of the row of 0; and the whole slope answers, of which the table is only a part.
+The Schur argument speaks of a state that the shifts keep, and of the table's part. So:
+
+`pull`: twelve planes of each basis, on the 96 units alone, pushed along the *same* random directions of the
+channels by a tenth of the rows' RMS; the answer of the slope of the table's rows, for the loss as it is and
+for the residual `1/97 − answer`, in which only the table pulls. Chance is 2/95 = 0.021. Expected, for the
+table's pull at epochs 5, 30, 70: characters at least 0.6 on the full table and 0.3 to 0.5 on the half,
+the other two at most 0.06 on both. For the loss: no expectation but that the bases differ less.
+
+`orbit` goes on with seeds 1006 to 1012 for the arms `power-start`, `channels` and `shift` on the
+processor (`orbit-plain`), 12 seeds and not 16, because the GPU is shared.
