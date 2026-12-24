@@ -9,8 +9,8 @@ The theorems on many stages assume that the write of every stage has mean square
 comes within a tolerance of the best loss of such a write. For every stream and every tolerance
 `> 0` there is such a write, because the loss is not negative (`exists_nearly_best_write`), and so
 there is such a sequence of stages from every start (`exists_nearly_best_stages`). So the
-assumptions are never empty. That gradient descent finds such writes is target T9b of
-`WideTargets.lean` and not shown here.
+assumptions are never empty. That gradient descent finds such writes is target T9b
+(`Stage.lean`) and not shown here.
 -/
 
 @[expose] public section

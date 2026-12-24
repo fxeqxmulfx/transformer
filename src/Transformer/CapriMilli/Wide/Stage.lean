@@ -26,10 +26,9 @@ weight decay is the same for all rows of the stream and all targets, but it does
 features, so in the network on the random matrix `Up` and on the rows that enter the block.
 `target_stage` is the target T9b in its own form, for one stage and the starts below a level.
 
-Two things in `target_stage` differ from the first text of `WideTargets.lean`. The rate is a real
-number here; there `rate` had no written type and was read as a natural number, for which
-`rateBound = 1` leaves no rate at all. And the scale of the write need not be positive, so that
-hypothesis is gone.
+The rate in `target_stage` is a real number, and its type is written out: without it Lean reads
+`rate` as a natural number, for which `rateBound = 1` leaves no rate at all. The scale of the write
+need not be positive.
 
 What is chosen by hand and is not the recorded training (`experiments/capri_milli_v3`):
 
