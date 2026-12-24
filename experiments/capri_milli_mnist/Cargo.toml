@@ -1,0 +1,28 @@
+[package]
+name = "capri-milli-mnist"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "Capri-Milli with the 2D LeRoPE of Capri-Centi on black and white MNIST digits, each one snake of pixel tokens"
+
+[workspace]
+
+[dependencies]
+capri-centi-v5 = { path = "../capri_centi_v5" }
+kernite-cuda = "=0.11.0"
+png = "=0.18.1"
+
+[profile.release]
+opt-level = 3
+debug = 1
+
+[profile.dev]
+opt-level = 1
+
+# kernite's macros compile and prove the kernels of capri-centi-v5: optimized, they take a fraction of the time.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
+opt-level = 3

@@ -1,0 +1,868 @@
+% Capri-Milli MNIST: one small causal transformer that reads and draws MNIST digits, pixel by pixel.
+% Build: ./build.sh here (figures from the runs, then latexmk -lualatex); ./build.sh --pdf-only skips the figures.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amsthm,mathtools}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Roman}
+\setmathfont{Latin Modern Math}
+\setmonofont{DejaVu Sans Mono}[Scale=0.84]
+\usepackage{microtype}
+\usepackage{booktabs,array}
+\usepackage{siunitx}
+\sisetup{group-separator={,}, group-minimum-digits=4, group-digits=integer}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\captionsetup{font=small,labelfont=bf}
+% Line numbers of every algorithm, apart for hyperref.
+\makeatletter\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}\makeatother
+\newcommand{\token}[1]{\texttt{#1}}
+\newcommand{\rms}{\operatorname{rms}}
+\newcommand{\Emb}{\mathrm{Emb}}
+\newcommand{\Ehat}{\hat{E}}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\CE}{CE}
+% Rows of a table from a file: the primitive \input, which a table can expand before its rules.
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+
+% One digit of a figure: its image, its label, the digit read, and the probability of the digit read.
+\newcommand{\digitcell}[4]{%
+  \begin{tabular}{@{}c@{}}\includegraphics[width=1.12cm,interpolate=false]{#1}\\[-2pt]
+  {\scriptsize #2${\to}$#3}\\[-4pt]{\tiny\num{#4}\%}\end{tabular}}
+
+% The PyTorch replica's results as plain numbers (\ReplicaTest and the like), which paper_figures.py reads from the logs of
+% runs/python-depth3-feedforward128-updates30000.
+\input{figures/replica.tex}
+\input{figures/misread-count.tex}
+
+\lstdefinestyle{program}{
+  language=Python, basicstyle=\ttfamily\fontsize{7.2}{8.6}\selectfont, columns=fullflexible, keepspaces=true,
+  extendedchars=true, upquote=true, showstringspaces=false, breaklines=true, breakatwhitespace=true,
+  postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
+  keywordstyle=\color{blue!55!black}\bfseries, commentstyle=\color{green!35!black},
+  stringstyle=\color{red!40!black}, numbers=left, numberstyle=\tiny\color{gray}, numbersep=6pt,
+  frame=lines, framesep=3pt, xleftmargin=1.6em, framexleftmargin=1.6em}
+
+\title{Reading and Drawing MNIST Digits Pixel by Pixel\\with One Small Causal Transformer}
+\author{Mikhail Borisov\\\normalsize\href{mailto:mikhail.boriso2014@gmail.com}{\texttt{mikhail.boriso2014@gmail.com}}}
+\date{24 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Can one small causal transformer, which reads every pixel of a digit as a token of its own, both recognize
+handwritten digits and draw the digit it is asked for, and how small can it be? We write each MNIST example as one
+sequence of 789 tokens over a vocabulary of 17: the 784 binarized pixels along a boustrophedon path (a \emph{snake}),
+the digit, and delimiters, in one of two orders, the image before the digit (recognition) or the digit before the image
+(drawing). One model learns both orders at once. Every row carries two indices: its place in the sequence, which sets
+the causal mask and a logarithmic sharpening of attention, and a point of the plane, which sets two-dimensional rotary
+position embeddings with learned frequencies. A model of 3 blocks, width 128 and feed-forward width 128, 297{,}120
+parameters in all, trained for 30{,}000 updates, recognizes 99.09\% of the MNIST test set. With classifier-free guidance
+of strength 2, whose unconditional model is the recognition order's own image model, 996 of 1{,}000 of its drawings are
+read as the digit asked by an independently trained model, against 929 of 1{,}000 for plain sampling from the
+4-block model. Two blocks recognize at most 98.66\%, yet draw as well. A PyTorch port, listed in the appendix with a small
+web interface, reproduces the original program's numbers on its checkpoint, and, trained from scratch, recognizes
+\ReplicaTest\% of the test set and \ReplicaValidation\% of the validation set.
+\end{abstract}
+
+\section{Introduction}\label{sec:introduction}
+
+Recognizing MNIST digits~\citep{lecun1998gradient} is a solved problem, and so, in a sense, is drawing them: autoregressive
+pixel models such as NADE~\citep{larochelle2011neural} and PixelRNN~\citep{oord2016pixel} were benchmarked on binarized
+MNIST a decade ago. This paper asks a narrower question about economy. Take a decoder-only transformer~\citep{vaswani2017attention}
+that sees nothing but a stream of tokens, one per pixel, with no convolution and no patch embedding, and train it on two
+tasks written in one vocabulary, reading a digit and drawing one. Does one such model reach 99\% on both, and what is the
+smallest that does?
+
+Two targets make the question concrete. \emph{Recognition}: at least 99\% of the 10{,}000 test digits read correctly.
+\emph{Drawing}: at least 99\% of the model's drawings read as the digit that was asked for, by a reader other than the
+drawer itself. A model that only memorizes images fails the first target; one that only classifies cannot attempt the
+second.
+
+A pixel transformer has to recover the image's geometry from positions alone. A one-dimensional index along the reading
+path hides it badly. Along our snake the pixel directly above another lies between 1 and 55 steps back, depending on the
+column (\cref{sec:indexing}), so one spatial relation is spread over 28 different offsets. We therefore give each row a
+point of the plane, and rotate queries and keys by both of its coordinates~\citep{su2024roformer,heo2024rotary}, with
+frequencies the model may adjust. The causal order remains the sequence index, end to end.
+
+The answer is yes. A model of 297{,}120 parameters meets both targets: 99.09\% on the test set, and 996 of 1{,}000 guided
+drawings read as asked by an independent reader. On the way we find that depth matters more for recognition than
+feed-forward width, that a two-block model draws as well as the larger ones but cannot recognize 99\%, and that plain
+sampling is not enough for the drawing target. About 7\% of plain samples come out as a different, well-formed digit.
+Classifier-free guidance~\citep{ho2022classifier,sanchez2023stay} removes most of these failures, and here it costs no
+extra training: the unconditional image model it needs is already the prefix of the recognition order.
+
+\paragraph{Contributions.}
+(i)~A layout of digits as single token sequences, with a snake that keeps consecutive pixels adjacent and a
+two-index scheme (\cref{sec:task,sec:indexing}). (ii)~Two-dimensional rotary embeddings with learned log-frequencies
+(\cref{sec:rope}). (iii)~A complete specification of the model, its initialization and training (\cref{sec:model}).
+(iv)~A size search and drawing experiments with an independent reader (\cref{sec:experiments,sec:examples}). (v)~A PyTorch
+implementation that reads the original checkpoints and reproduces their numbers, with a web interface
+(\cref{app:python,app:web}).
+
+\section{The task as one sequence}\label{sec:task}
+
+\paragraph{Black and white pixels.} An MNIST image is $28\times28$ bytes, 0 for the background and up to 255 for ink. We
+binarize at the midpoint: a pixel is \token{WHITE} if its byte is at least 128 and \token{BLACK} otherwise. Every pixel
+thus becomes one of two tokens, and an image is a string of 784 of them.
+
+\paragraph{The snake.} The pixels are read row by row from the top, the even rows from left to right and the odd rows
+from right to left (\cref{fig:layout}a). Step $s$ of the snake visits the pixel
+\begin{equation}\label{eq:snake}
+  (y, x) = \begin{cases} (\lfloor s/28\rfloor,\; s \bmod 28) & \text{if } \lfloor s/28\rfloor \text{ is even},\\
+  (\lfloor s/28\rfloor,\; 27 - s \bmod 28) & \text{if it is odd,}\end{cases}
+\end{equation}
+so that consecutive steps are always neighbours, also at the turn from one row to the next. Each pixel is visited exactly
+once, from $(0,0)$ to $(27,0)$.
+
+\paragraph{The vocabulary.} Seventeen tokens suffice (\cref{tab:vocabulary}): \token{TEXT}, the ten digits, \token{END\_TEXT},
+\token{IMAGE}, \token{BLACK}, \token{WHITE}, \token{END\_IMAGE} and \token{END\_OF\_SEQUENCE}. The digit $c$ is token $1+c$.
+
+\begin{table}[t]
+\centering\small
+\caption{The vocabulary.}\label{tab:vocabulary}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+token & \token{TEXT} & digit $c$ & \token{END\_TEXT} & \token{IMAGE} & \token{BLACK} & \token{WHITE} & \token{END\_IMAGE} & \token{END\_OF\_SEQUENCE}\\
+id & 0 & $1+c$ & 11 & 12 & 13 & 14 & 15 & 16\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Two orders, one model.} An example of digit $c$ and image $x_0,\dots,x_{783}$ (in the snake's order) is
+written in one of two orders, each of 789 rows:
+\begin{align*}
+\text{recognition:}\quad & \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE},\ \token{TEXT},\ c,\ \token{END\_TEXT};\\
+\text{drawing:}\quad & \token{TEXT},\ c,\ \token{END\_TEXT},\ \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE}.
+\end{align*}
+Row $t$ predicts the token of row $t+1$, and the last row predicts \token{END\_OF\_SEQUENCE}. Within one model, then, four
+distributions are trained at once. The recognition order's pixel rows model the image alone, $p(x)$, and its
+\token{TEXT} row models the digit given the image, $p(c \mid x)$, which is recognition. The drawing order's \token{TEXT}
+row models the digit before anything is seen, $p(c)$, which can do no better than $\ln 10 \approx 2.30$ nats, and its
+pixel rows model the image given the digit, $p(x \mid c)$, which is drawing. The remaining targets (\token{END\_IMAGE},
+\token{TEXT}, \token{END\_TEXT}, \token{END\_OF\_SEQUENCE}) are determined by their place and are learned in a few
+hundred updates. Half of each batch is written in each order.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[b]{0.28\textwidth}\centering
+\begin{tikzpicture}[scale=0.55]
+  \foreach \row in {0,...,5} \foreach \column in {0,...,5}
+    \draw[gray!50] (\column,-\row) rectangle ++(1,-1);
+  \draw[-{Stealth[length=4pt]}, thick, blue!60!black]
+    (0.5,-0.5) -- (5.5,-0.5) -- (5.5,-1.5) -- (0.5,-1.5) -- (0.5,-2.5) -- (5.5,-2.5) -- (5.5,-3.5)
+    -- (0.5,-3.5) -- (0.5,-4.5) -- (5.5,-4.5) -- (5.5,-5.5) -- (0.5,-5.5);
+  \fill[blue!60!black] (0.5,-0.5) circle (2.5pt);
+  \node[font=\scriptsize, above] at (0.5,0) {$s=0$};
+\end{tikzpicture}
+\caption{The snake, on $6\times6$ pixels.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (1,-1) rectangle (29,-29);
+  \node[label] at (15,-15) {pixels};
+  \node[label, anchor=north west] at (1.3,-1.3) {$(1,1)$};
+  \node[label, anchor=south east] at (28.7,-28.7) {$(28,28)$};
+  \foreach \point in {0,29,30,31,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west] at (1.5,0.4) {\token{IMAGE}: $(0,0)$};
+  \node[label, anchor=north east, align=right] at (29,-33.5)
+    {\token{END\_IMAGE}, \token{TEXT}, $c$,\\ \token{END\_TEXT}: $(29,29)$ to $(32,32)$};
+\end{tikzpicture}
+\caption{Recognition order.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (4,-4) rectangle (32,-32);
+  \node[label] at (18,-18) {pixels};
+  \node[label, anchor=north west] at (4.3,-4.3) {$(4,4)$};
+  \node[label, anchor=south east] at (31.7,-31.7) {$(31,31)$};
+  \foreach \point in {0,1,2,3,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west, align=left] at (4.5,0.4)
+    {\token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE}:\\ $(0,0)$ to $(3,3)$};
+  \node[label, anchor=north east] at (32,-35.5) {\token{END\_IMAGE}: $(32,32)$};
+\end{tikzpicture}
+\caption{Drawing order.}
+\end{subfigure}
+\caption{Where the rows sit. (a)~The reading path of the pixels. (b, c)~The 2D position of every row: word tokens on the
+diagonal, the pixel $(y, x)$ at $(c+y, c+x)$ for the row $c$ after \token{IMAGE}, and the rows after the image further
+along the diagonal, past the image's corner. The rows are read in the causal order of the sequence, not of the plane.}
+\label{fig:layout}
+\end{figure}
+
+\section{Indexing: two numbers for every row}\label{sec:indexing}
+
+Each row $t$ of a sequence carries two indices, which do different jobs.
+
+\paragraph{The causal index.} The first is its place in the sequence, $t = 0,1,\dots,788$, the same for every row
+kind, end to end. It sets the causal mask (row $t$ attends to rows $0$ to $t$) and a sharpening factor $\ln(t+e)$ of the
+attention logits (\cref{sec:attention}). It is never used to rotate anything.
+
+\paragraph{The 2D position.} The second is a point $p_t = (p^y_t, p^x_t)$ of the plane, which sets the rotary
+embedding. Let $c$ be the row after \token{IMAGE} ($c=1$ in recognition, $c=4$ in drawing). Then
+\begin{itemize}
+\item a row $t < c$ before the image sits on the diagonal at $(t, t)$;
+\item the pixel visited at snake step $s$, row $t = c + s$, sits at $(c + y, c + x)$ for its $(y,x)$ of \cref{eq:snake};
+\item the $i$-th row after the last pixel, $i = 0, 1, \dots$, continues the diagonal past the image's corner at
+$(c + 28 + i,\; c + 28 + i)$.
+\end{itemize}
+\Cref{tab:positions} lists both orders and \cref{fig:layout} draws them. No two rows of an order share a point, and the
+words sit above and to the left of the image when they come before it and below and to the right when they come after.
+
+\begin{table}[t]
+\centering\small
+\caption{Causal index $t$ and 2D position $p_t$ of every row.}\label{tab:positions}
+\begin{tabular}{@{}lll@{\qquad}lll@{}}
+\toprule
+\multicolumn{3}{c}{recognition} & \multicolumn{3}{c}{drawing}\\
+\cmidrule(r){1-3}\cmidrule(l){4-6}
+row & $t$ & $p_t$ & row & $t$ & $p_t$\\
+\midrule
+\token{IMAGE} & 0 & $(0,0)$ & \token{TEXT} & 0 & $(0,0)$\\
+pixel $(y,x)$, step $s$ & $1+s$ & $(1+y,\,1+x)$ & digit $c$ & 1 & $(1,1)$\\
+\token{END\_IMAGE} & 785 & $(29,29)$ & \token{END\_TEXT} & 2 & $(2,2)$\\
+\token{TEXT} & 786 & $(30,30)$ & \token{IMAGE} & 3 & $(3,3)$\\
+digit $c$ & 787 & $(31,31)$ & pixel $(y,x)$, step $s$ & $4+s$ & $(4+y,\,4+x)$\\
+\token{END\_TEXT} & 788 & $(32,32)$ & \token{END\_IMAGE} & 788 & $(32,32)$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why two dimensions.} Consider the pixel directly above $(y,x)$. Along the snake its distance back is
+\begin{equation}\label{eq:above}
+  s(y,x) - s(y-1,x) = \begin{cases} (28y + x) - (28(y-1) + 27 - x) = 2x + 1 & y \text{ even},\\
+  (28y + 27 - x) - (28(y-1) + x) = 55 - 2x & y \text{ odd},\end{cases}
+\end{equation}
+which takes each odd value from 1 to 55 as $x$ runs along the row. A one-dimensional position code would have to learn
+the relation ``directly above'' 28 times, once per offset. In the plane the same relation has one offset, $(-1, 0)$,
+everywhere. The left neighbour is $(0,-1)$ in the plane, whereas along the snake it is one step back on even rows and
+one step ahead on odd rows. The snake is kept for what it does well: each step of the generation goes to a neighbour,
+so the newest pixel always lies next to the one being predicted.
+
+\section{Rotary positions in two dimensions}\label{sec:rope}
+
+\paragraph{One band.} A head has 16 channels, which we pair into eight \emph{bands}: band $j\in\{0,\dots,7\}$ is the
+pair of channels $(j, j+8)$. Band $j$ rotates its pair by an angle that depends on one coordinate of the row's point,
+\begin{equation}\label{eq:angle}
+  \theta_j(p) = \omega_j \cdot \begin{cases} p^y & j \text{ even},\\ p^x & j \text{ odd},\end{cases}
+  \qquad \omega_j = \exp(\delta_j + b_j),\qquad b_j = -\tfrac{4}{16}\ln(10^4)\,\lfloor j/2 \rfloor = -\lfloor j/2\rfloor \ln 10.
+\end{equation}
+In words: the even bands turn with the row coordinate and the odd bands with the column coordinate, and the two bands
+of each pair $\{2m, 2m+1\}$ share the base frequency $e^{b_j} = 10^{-m}$, $m = 0,1,2,3$. Each axis therefore starts with
+the four frequencies $1, 0.1, 0.01$ and $0.001$ radians per pixel, a fast one that tells neighbours apart and slow ones
+that measure the whole canvas. The eight numbers $\delta_j$ are learned, shared by all heads and blocks, start at 0 and
+are not decayed; they move each frequency by a factor $e^{\delta_j}$. This is the learned-frequency variant of rotary
+embeddings that the project calls LeRoPE, applied per axis.
+
+\paragraph{The rotation.} With $R(\alpha) = \bigl(\begin{smallmatrix}\cos\alpha & -\sin\alpha\\ \sin\alpha & \cos\alpha\end{smallmatrix}\bigr)$,
+a head's normalized query $\hat q\in\mathbb R^{16}$ becomes
+\begin{equation}\label{eq:rotation}
+  \bigl(\tilde q_j,\ \tilde q_{j+8}\bigr) = R\bigl(\theta_j(p)\bigr)\,\bigl(\hat q_j,\ \hat q_{j+8}\bigr)^{\!\top},\qquad j = 0,\dots,7,
+\end{equation}
+and keys alike. Write $\mathcal R(p)$ for the block rotation of all eight bands.
+
+\paragraph{Only differences of position matter.} The score between a query at $p$ and a key at $p'$ is
+$\langle \mathcal R(p)\hat q, \mathcal R(p')\hat k\rangle = \hat q^\top \mathcal R(p)^\top \mathcal R(p')\,\hat k$. For
+one band, the angle-difference identities give
+\[
+R(\alpha)^\top R(\beta) =
+\begin{pmatrix}\cos\alpha\cos\beta + \sin\alpha\sin\beta & -\cos\alpha\sin\beta + \sin\alpha\cos\beta\\
+-\sin\alpha\cos\beta + \cos\alpha\sin\beta & \sin\alpha\sin\beta + \cos\alpha\cos\beta\end{pmatrix} = R(\beta - \alpha),
+\]
+and $\theta_j$ is linear in $p$, so $\theta_j(p') - \theta_j(p) = \theta_j(p' - p)$. Hence
+\begin{equation}\label{eq:relative}
+  \langle \mathcal R(p)\hat q,\ \mathcal R(p')\hat k\rangle = \hat q^\top\, \mathcal R(p' - p)\, \hat k:
+\end{equation}
+the score sees the two rows' positions only through their offset in the plane. A head that has learned to look at
+``the pixel above'' uses the same offset $(-1,0)$ at every pixel of the canvas, in either order.
+
+\paragraph{Attention.}\label{sec:attention} Queries and keys are normalized per head before the rotation~\citep{henry2020query},
+$\hat q = q / \rms(q)$ with $\rms(v) = (\tfrac1{16}\sum_i v_i^2 + \varepsilon)^{1/2}$, $\varepsilon = 10^{-5}$. The logit of
+row $t$ for an earlier row $s\le t$ in head $h$ is
+\begin{equation}\label{eq:logit}
+  \ell_{t,s} = \kappa_h\,\frac{\ln(t+e)}{\sqrt{16}}\,\bigl\langle \tilde q_t, \tilde k_s\bigr\rangle,
+\end{equation}
+with a learned gain $\kappa_h$ per head and block, started at 1 and not decayed. Since a normalized vector has
+$\lVert\hat q\rVert^2 = 16\, m/(m+\varepsilon) < 16$ for $m$ the mean square of $q$, and rotations preserve length,
+$\lvert\langle\tilde q_t,\tilde k_s\rangle\rvert < 16$ and $\lvert \ell_{t,s}\rvert < 4\kappa_h \ln(t+e)$. The gain sets
+how sharp a head can be. The factor $\ln(t+e)$, which is 1 at $t=0$ and $\ln 790.7 \approx 6.67$ at the last row, is the
+Scalable-Softmax of \citet{nakanishi2025scalable}. A row that sees $t+1$ keys can still concentrate its attention as $t$
+grows, which a fixed scale cannot~\citep{chiang2022overcoming}.
+
+\section{The model}\label{sec:model}
+
+\paragraph{Shape.} Width $d = 128$, $H = 8$ heads of 16 channels, $E$ blocks and feed-forward width $f$; the smallest
+model of 99\% has $E = 3$ and $f = 128$. The embedding is normalized row by row, $\Ehat = \rms(\Emb)$, and is tied: it
+both embeds the tokens and gives the logits~\citep{press2017using}. There is no normalization before a block and none
+before the logits. Instead each residual branch writes its output normalized~\citep{zhang2019root}, scaled by
+$\gamma = 1/\sqrt{2E}$:
+\[ h \leftarrow h + \gamma\,\rms\bigl(\text{branch}(h)\bigr). \]
+Each block adds two vectors of RMS just under $\gamma$, so after $E$ blocks the stream's RMS is at most
+$1 + 2E\gamma = 1 + \sqrt{2E}$; if the additions were orthogonal it would be $(1 + 2E\gamma^2)^{1/2} = \sqrt2$. The feed-forward layer
+uses the bounded SiLU $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$, which behaves like the SiLU $u\,\sigma(u)$~\citep{elfwing2018sigmoid}
+near 0, and whose values lie between $-6$ and $6$. \Cref{alg:forward} is the whole forward pass.
+
+\begin{algorithm}[t]
+\caption{Forward pass over the rows of one sequence.}\label{alg:forward}
+\begin{algorithmic}[1]
+\Require tokens $x_0,\dots,x_{T-1}$; 2D positions $p_0,\dots,p_{T-1}$ (\cref{tab:positions})
+\State $\Ehat \gets \rms(\Emb)$ \Comment{row by row; $\Emb\in\mathbb R^{17\times d}$}
+\State $h_t \gets \Ehat[x_t]$ for every $t$ \Comment{float32 residual stream}
+\For{block $b = 1,\dots,E$}
+  \State $[q_t; k_t; v_t] \gets h_t W^{(b)}_{qkv}$, split into $H$ heads of 16 \Comment{$W_{qkv}\in\mathbb R^{d\times 3d}$}
+  \State $\tilde q_{t,h} \gets \mathcal R(p_t)\,\rms(q_{t,h})$,\quad $\tilde k_{t,h} \gets \mathcal R(p_t)\,\rms(k_{t,h})$ \Comment{\cref{eq:angle,eq:rotation}}
+  \State $\ell_{t,s,h} \gets \kappa^{(b)}_h \ln(t+e)\,\langle\tilde q_{t,h}, \tilde k_{s,h}\rangle/4$ for $s \le t$ \Comment{\cref{eq:logit}}
+  \State $a_{t,h} \gets \sum_{s\le t} \softmax_s(\ell_{t,\cdot,h})_s\; v_{s,h}$
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(a_t W^{(b)}_O\bigr)$ \Comment{$W_O\in\mathbb R^{d\times d}$}
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(\varphi(h_t W^{(b)}_{\mathrm{up}})\,W^{(b)}_{\mathrm{down}}\bigr)$ \Comment{$W_{\mathrm{up}}\in\mathbb R^{d\times f}$}
+\EndFor
+\State \Return logits $z_t \gets h_t \Ehat^{\top} \in \mathbb R^{17}$ \Comment{row $t$ predicts the token of row $t+1$}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Initialization.} $\Emb$, $W_{qkv}$, $W_O$ and $W_{\mathrm{up}}$ are drawn from $\mathcal N(0, 1/d)$,
+$W_{\mathrm{down}}$ from $\mathcal N(0, 1/f)$, $\delta = 0$ and $\kappa = 1$. The Rust program draws them in this order,
+block after block, from \texttt{std::mt19937} with seed 17 as GCC's \texttt{std::normal\_distribution<float>} would. At
+this start the model predicts every row's own token. The stream is $\Ehat[x_t]$ plus small additions, and the logit for
+the token $x_t$ itself is close to $\lVert \Ehat[x_t]\rVert^2 \approx d = 128$, against $O(\sqrt d)$ for the others. The
+first batch's digit loss is accordingly 132 nats.
+
+\paragraph{Parameters.} \Cref{tab:parameters} counts them. Of the 297{,}120 parameters of the smallest model, 2{,}176
+are the embedding and 32 are scalars that shape attention: the eight $\delta_j$ and eight gains in each of the three
+blocks.
+
+\begin{table}[t]
+\centering\small
+\caption{Parameters, for width $d=128$, $H=8$, depth $E$ and feed-forward width $f$.}\label{tab:parameters}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+tensor & shape & $E=3$, $f=128$ & $E=4$, $f=512$\\
+\midrule
+$\Emb$ & $17\times d$ & 2{,}176 & 2{,}176\\
+$\delta$ & $8$ & 8 & 8\\
+$W_{qkv}$, per block & $d\times 3d$ & 49{,}152 & 49{,}152\\
+$W_O$, per block & $d\times d$ & 16{,}384 & 16{,}384\\
+$W_{\mathrm{up}}$, $W_{\mathrm{down}}$, per block & $d\times f$, $f\times d$ & 32{,}768 & 131{,}072\\
+$\kappa$, per block & $H$ & 8 & 8\\
+\midrule
+total & $17d + 8 + E(4d^2 + 2df + H)$ & \textbf{297{,}120} & 788{,}648\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Objective.} A batch holds $B = 256$ training digits, drawn without replacement from a shuffle of the 50{,}000
+that is renewed each epoch. The even examples of a batch are written in the recognition order and the odd ones in the
+drawing order. The loss is the cross-entropy of every row's next token, summed over the 789 rows and averaged over the
+batch,
+\begin{equation}\label{eq:loss}
+  \mathcal L = \frac1B \sum_{n=1}^{B} \sum_{t=0}^{788} -\ln \softmax(z^{(n)}_t)\bigl[x^{(n)}_{t+1}\bigr],
+\end{equation}
+so a digit and its 784 pixels weigh by their nats, with no reweighting of the one digit target against the image.
+\Cref{alg:train} is one update, and \cref{tab:hyperparameters} lists every setting.
+
+\begin{algorithm}[t]
+\caption{One training update.}\label{alg:train}
+\begin{algorithmic}[1]
+\Require update number $u$ of $K$; the epoch's shuffle
+\State take the next $B$ digits; write the even ones in the recognition order and the odd ones in the drawing order
+\State forward pass (\cref{alg:forward}) and loss $\mathcal L$ (\cref{eq:loss}); gradient $g = \nabla\mathcal L$
+\State $\eta_u \gets$ the schedule: $\eta \min(u/W, 1)$ for $u \le K - C$, else $\tfrac\eta2\bigl(1 + \cos\tfrac{\pi(u - K + C)}{C + 1}\bigr)$
+\State $m \gets 0.9\,m + 0.1\,g$,\quad $v \gets 0.98\,v + 0.02\,g^2$
+\State $w \gets w\,(1 - \lambda\eta_u)$ for every weight but $\delta$ and $\kappa$ \Comment{decoupled decay~\citep{loshchilov2019decoupled}}
+\State $w \gets w - \eta_u\, \dfrac{m/(1 - 0.9^u)}{\sqrt{v/(1 - 0.98^u)} + 10^{-8}}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[t]
+\centering\small
+\caption{Every setting of the smallest model of 99\% (\texttt{w128-d3-f128-u30000-wd0.1-lr0.003}).}\label{tab:hyperparameters}
+\begin{tabular}{@{}lp{9.6cm}@{}}
+\toprule
+width $d$, heads $H$, head width & 128, 8, 16\\
+blocks $E$, feed-forward width $f$ & 3, 128\\
+residual scale $\gamma$ & $1/\sqrt{6} \approx 0.408$\\
+activation & $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$\\
+RMS $\varepsilon$ & $10^{-5}$ (embedding rows, $q$, $k$, branch outputs)\\
+rotary bands, base frequencies & 8 per head; $10^{-\lfloor j/2\rfloor}$ rad per pixel; band $j$ on $y$ if $j$ even, else $x$\\
+attention scale & $\kappa_h \ln(t+e)/4$\\
+vocabulary, rows per sequence & 17, 789\\
+training digits; validation; test & first 50{,}000 of MNIST's training file; its last 10{,}000; the 10{,}000 of \texttt{t10k}\\
+batch $B$ & 256 (128 recognition, 128 drawing), 201{,}984 rows\\
+updates $K$, epochs & 30{,}000, 153.6\\
+optimizer & AdamW, $\beta = (0.9, 0.98)$, $\epsilon = 10^{-8}$\\
+peak rate $\eta$ & 0.003\\
+warmup $W$ & 600 updates (2\%), linear from $\eta/600$\\
+cool-down $C$ & 3{,}000 updates (the last tenth), cosine\\
+weight decay $\lambda$ & 0.1, decoupled, all weights but $\delta$ and $\kappa$\\
+precision & FP16 products, float32 stream, norms, gradients and logits; dynamic loss scale $\le 1$\\
+seed & 17 (initialization and the shuffles)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Precision.} The Rust program multiplies in FP16 on tensor cores, the partial sums leaving FP16 for float32
+every 128 products, and keeps the residual stream, every normalization, every summed gradient and the logits in
+float32~\citep{micikevicius2018mixed}. The gradient of $\sum\CE$ is formed at a loss scale of at most 1. A chunk of the
+batch whose gradient overflows is worked out again at a sixteenth of the scale, which halves after an update that
+needed it and doubles back after 20 that did not. A test of the program compares the whole batch gradient on the GPU
+against a float64 reference implementation: every parameter's gradient agrees within $2.3\times10^{-3}$ relative.
+
+\paragraph{Reading.} To read an image, the model runs the recognition order up to \token{TEXT}, 787 rows, and takes the
+most probable of the ten digit tokens there, from the softmax over the whole vocabulary.
+
+\paragraph{Drawing, and guidance.} To draw a digit $c$, the model runs the drawing order and samples one pixel at a time,
+in the snake's order, from the two pixel tokens at the row before it. Let
+\[ \ell_{\text{given}} = z[\token{WHITE}] - z[\token{BLACK}] \]
+be the log-odds of white at that row, after the digit, and $\ell_{\text{alone}}$ the same log-odds at the matching row of
+the recognition order, which holds the same pixels so far but no digit. Plain sampling takes white with probability
+$\sigma(\ell_{\text{given}})$. Classifier-free guidance~\citep{ho2022classifier} of strength $g$ and temperature $T$
+samples from
+\begin{equation}\label{eq:guidance}
+  P(\token{WHITE}) = \sigma\bigl(\ell/T\bigr),\qquad \ell = \ell_{\text{alone}} + g\,(\ell_{\text{given}} - \ell_{\text{alone}}).
+\end{equation}
+At $g=1$ this is the model's own distribution, at $g=0$ the digit plays no part, and at $g > 1$ each pixel leans further
+toward what sets the digit asked apart. Bayes' rule makes ``what sets it apart'' precise, if the two orders are taken as
+one consistent model of $(x, c)$. Writing $x_{<s}$ for the pixels so far,
+$p(\token{WHITE}\mid x_{<s}, c) = p(c \mid x_{<s}, \token{WHITE})\, p(\token{WHITE}\mid x_{<s})/p(c\mid x_{<s})$, and
+likewise for \token{BLACK}, so
+\[
+\ell_{\text{given}} - \ell_{\text{alone}} = \ln\frac{p(c \mid x_{<s}, \token{WHITE})}{p(c \mid x_{<s}, \token{BLACK})}:
+\]
+the gain in evidence for $c$ if the pixel is white rather than black. The difference is that of two orders of one network,
+which need not agree exactly with each other, so the identity is a reading of \cref{eq:guidance} rather than a property the
+training enforces. The point that matters in practice is that $\ell_{\text{alone}}$ comes for free. Guidance usually needs
+a model trained also without its condition, for instance by dropping labels; here the recognition order's prefix is
+exactly that model. \Cref{alg:draw} draws a batch; the log-probability it reports is that of the drawing under the model's own
+distribution after the digit, whatever the sampling.
+
+\begin{algorithm}[t]
+\caption{Drawing with guidance $g$ and temperature $T$.}\label{alg:draw}
+\begin{algorithmic}[1]
+\Require digit $c$
+\State drawing rows: \token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE};\quad recognition rows: \token{IMAGE}
+\For{step $s = 0,\dots,783$}
+  \State $\ell_{\text{given}} \gets$ log-odds of \token{WHITE} at the last drawing row, after the digit
+  \State $\ell_{\text{alone}} \gets$ log-odds of \token{WHITE} at the last recognition row \Comment{skipped if $g=1$}
+  \State $x_s \gets \token{WHITE}$ with probability $\sigma\bigl((\ell_{\text{alone}} + g(\ell_{\text{given}} - \ell_{\text{alone}}))/T\bigr)$, else \token{BLACK}
+  \State $\log P \gets \log P + \ln\sigma(\pm\ell_{\text{given}})$ \Comment{$+$ for white, $-$ for black}
+  \State append $x_s$ to both sequences
+\EndFor
+\State \Return the image, $x_s$ at the pixel of snake step $s$, and $\log P$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experiments}\label{sec:experiments}
+
+\paragraph{Setup.} All runs use one GeForce RTX 5070 Ti (16 GB, 300 W). The original program is written in Rust with
+hand-written CUDA kernels; the PyTorch port of \cref{app:python} reads its checkpoints. Every run has width 128, 8 heads,
+batch 256, 2\% warmup, peak rate 0.003, weight decay 0.1 and seed 17, and differs only in depth, feed-forward width and
+length. The validation split is MNIST's last 10{,}000 training digits, never trained on; the test split is used only for
+the reported numbers. The Rust program trains the smallest model in 0.027 seconds an update, 9{,}441 digits a second:
+30{,}000 updates in 13.6 minutes.
+
+\subsection{Training}
+
+\Cref{fig:curves} shows the training batches' losses of the smallest model, from the Rust run and from an independent
+PyTorch run of the same recipe (\cref{sec:replica}). Both leave the start of \cref{sec:model} within 100 updates. Both
+jump when the rate reaches its peak at update 600: the image loss, averaged over the two orders, rises to 888 nats in
+the Rust run and to 683 in the PyTorch run (the Rust run also to 520 at update 300), and both are back below 100 nats
+by update 900. The digit's cross-entropy after the image then falls by two orders of magnitude, to between 0.004 and
+0.18 nats on the Rust run's training batches from update 10{,}000 on. The image's loss settles near 55 nats a digit,
+0.07 nats a pixel, and is about 2.7 nats lower after the digit than without it. The drawing order's digit target stays
+at $\ln 10$, as it must, since nothing precedes it.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=0.475\textwidth, height=5.6cm,
+  xlabel={update}, xmin=0, xmax=30000, scaled x ticks=false, xtick={0,10000,20000,30000}, xticklabel style={/pgf/number format/1000 sep={,}},
+  grid=major, grid style={gray!20}, legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85,
+  text opacity=1}, tick label style={font=\scriptsize}, label style={font=\small}, each nth point=1]
+\nextgroupplot[ymode=log, ymin=0.002, ymax=200, ylabel={digit cross-entropy, nats}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=digit] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=digit] {figures/curve-python.dat};
+  \addplot[gray, dashed, domain=0:30000] {ln(10)};
+  \legend{Rust, PyTorch, $\ln 10$}
+\nextgroupplot[ymin=45, ymax=110, ylabel={image, nats per digit}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=image] {figures/curve-rust.dat};
+  \addplot[blue!40, thin] table[x=update, y=given] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=image] {figures/curve-python.dat};
+  \addplot[orange!45, thin] table[x=update, y=given] {figures/curve-python.dat};
+  \legend{Rust alone, Rust after the digit, PyTorch alone, PyTorch after the digit}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Training losses of the smallest model, on the training batches every 100 updates. Left: the digit's
+cross-entropy after the image (recognition). Right: the image's cross-entropy, summed over its 788 targets, without
+the digit (recognition order) and after it (drawing order). The rate is constant from update 600 to 27{,}000 and falls
+along a cosine after.}\label{fig:curves}
+\end{figure}
+
+\subsection{Recognition, and the size of the model}
+
+\Cref{tab:runs} lists the size search. The first model, of 4 blocks and feed-forward width 512 (788{,}648 parameters),
+recognizes 99.13\% of the validation digits and 99.07\% of the test digits in 20{,}000 updates. Its accuracy rose through
+the run: 98.09\% at update 7{,}000, 98.47\% at 11{,}000, 99.13\% at the end, the last 2{,}000 updates of which bring the
+rate down. A quarter of its feed-forward width keeps 99\% at half the parameters. Halving the depth instead does not, at
+the same count. At about 395{,}000 parameters, four blocks of feed-forward width 128 recognize 99.05\% of validation and two blocks of feed-forward
+width 512 98.42\%. Depth counts for more than feed-forward width here. Three blocks of feed-forward width 128 reach 98.95\% in 20{,}000 updates and 99.12\% in 30{,}000, which
+makes them the smallest model of 99\% we found: \textbf{99.09\% of the test digits with 297{,}120 parameters}. Two blocks
+of feed-forward width 128 fall short even with 40{,}000 updates, at 98.66\% of the test digits.
+
+\begin{table}[t]
+\centering\small
+\caption{The size search. All runs: width 128, 8 heads, batch 256, rate 0.003, seed 17. Image columns: validation
+cross-entropy of the 788 targets after \token{IMAGE}, nats per digit, without the digit and after it. Last column:
+100 plain samples at the end of the run, read by the model that drew them.}\label{tab:runs}
+\setlength{\tabcolsep}{3.2pt}\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+blocks & FFN & parameters & updates & decay & validation & test & image & after digit & drawings\\
+\midrule
+4 & 512 & 788{,}648 & 2{,}000 & 0.1 & 96.42 & 96.14 & 59.4 & 55.7 & 79\\
+4 & 512 & 788{,}648 & 20{,}000 & 0.1 & 99.13 & 99.07 & 55.9 & 53.3 & 91\\
+4 & 512 & 788{,}648 & 4{,}300 of 20{,}000 & 1.0 & \multicolumn{5}{l}{stopped: digit loss 2.34 nats at updates 1{,}000 and 4{,}000}\\
+4 & 128 & 395{,}432 & 20{,}000 & 0.1 & 99.05 & 99.09 & 55.1 & 52.4 & 91\\
+2 & 512 & 395{,}416 & 20{,}000 & 0.1 & 98.42 & 98.44 & 55.9 & 52.9 & 93\\
+3 & 128 & 297{,}120 & 20{,}000 & 0.1 & 98.95 & 98.90 & 55.3 & 52.5 & 95\\
+\textbf{3} & \textbf{128} & \textbf{297{,}120} & \textbf{30{,}000} & 0.1 & \textbf{99.12} & \textbf{99.09} & 55.4 & 52.7 & 91\\
+2 & 128 & 198{,}808 & 40{,}000 & 0.1 & 98.66 & 98.64 & 55.8 & 52.8 & 91\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A weight decay of 1.0, ten times the default, left the digit at chance: its loss was 2.34 nats at updates 1{,}000 and
+4{,}000, against $\ln 10 = 2.30$, and the run was stopped at update 4{,}300. We did not test why. One candidate is that
+almost every weight here feeds a normalization that undoes its scale, so decay shrinks the weights' norm and makes each
+step of the same rate larger relative to it.
+
+\Cref{fig:accuracy} follows the validation accuracy of the PyTorch run of the smallest recipe through training.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=5.4cm, xlabel={update}, ylabel={validation accuracy, \%}, xmin=0,
+  xmax=30500, ymin=94, ymax=99.6, scaled x ticks=false, xtick={0,5000,10000,15000,20000,25000,30000}, xticklabel style={/pgf/number format/1000 sep={,}},
+  grid=major, grid style={gray!20}, tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1}, legend pos=south east]
+  \addplot[orange!85!black, mark=*, mark size=1.1pt] table[x=update, y=accuracy] {figures/accuracy-python.dat};
+  \addplot[only marks, mark=square*, mark size=2pt, orange!85!black] coordinates {(30000, \ReplicaValidation)};
+  \addplot[only marks, mark=diamond*, mark size=3pt, blue!70!black] coordinates {(30000, 99.12)};
+  \addplot[gray, dashed, domain=0:30500] {99};
+  \legend{PyTorch run, PyTorch at the end, Rust run at the end, 99\%}
+\end{axis}
+\end{tikzpicture}
+\caption{Validation accuracy of the smallest recipe (3 blocks, FFN 128) through training: the PyTorch run, every 500
+updates, and both runs at the end. The step after update 27{,}000 is the cosine cool-down.}\label{fig:accuracy}
+\end{figure}
+
+\subsection{Drawing}
+
+Sampled from its own distribution ($g = 1$, $T = 1$), the 4-block model's 1{,}000 drawings (100 of each digit) are read as
+asked 925 times by itself and 929 times by another model, the 4-block model of FFN 128 (\cref{tab:drawings}). Most of
+the misread drawings are, to the eye, a different digit drawn whole and well. Asked for an 8, the model drew 5s, 3s, 6s,
+a 0 and a 9; asked for a 9, 4s, 7s, 0s and 8s. The drawing seems to lose hold of the digit once the first strokes, at the
+top of the snake, lean another way. Lowering the temperature to 0.7 made it worse, 903, although the drawings became more
+probable ($-38.3$ nats against $-49.0$).
+
+Guidance of strength 2 brings every model past 99\%. The reader that matters is the second one, since guidance pushes
+toward what the drawing model itself takes for the digit. For the model of 788{,}648 parameters the second reader takes
+996 of 1{,}000 drawings for the digit asked; for the smallest model of 99\%, 996 as well, and for the two-block model of
+198{,}808 parameters, 998. The Wilson 95\% interval~\citep{wilson1927probable} of 996 of 1{,}000 is 98.98\% to 99.84\%,
+and of 998 it is 99.26\% to 99.94\%. Guided drawings are not less probable under the model than its own samples:
+$-47.9$ nats against $-49.0$ for the first model. In \cref{sec:examples} they look like handwriting of varied slant and
+stroke, not like one prototype per digit. Guidance of 3 reads the same as 2 (995). Drawing does not need the depth that
+recognition does: every model of the search draws $\ge 994$ of 1{,}000 as asked, by itself, and $\ge 996$ by the other reader.
+
+\begin{table}[t]
+\centering\small
+\caption{1{,}000 drawings (100 of each digit, seed 17), read by the drawing model and by another. The other reader is
+the 4-block, FFN-128 model for the first model's drawings and the first model for every other's. Log-probability: of
+the drawing under the drawing model after the digit, per drawing.}\label{tab:drawings}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+blocks & FFN & parameters & $T$ & $g$ & read by itself & read by the other & log-probability\\
+\midrule
+4 & 512 & 788{,}648 & 1 & 1 & 925 & 929 & $-48.95$\\
+4 & 512 & 788{,}648 & 0.7 & 1 & 903 & & $-38.29$\\
+4 & 512 & 788{,}648 & 1 & 2 & 995 & 996 & $-47.93$\\
+4 & 512 & 788{,}648 & 1 & 3 & 995 & & $-51.00$\\
+4 & 128 & 395{,}432 & 1 & 1 & 948 & 945 & $-51.03$\\
+4 & 128 & 395{,}432 & 1 & 2 & 998 & 998 & $-49.30$\\
+2 & 512 & 395{,}416 & 1 & 2 & 999 & 998 & $-51.24$\\
+3 & 128 & 297{,}120 (20k updates) & 1 & 2 & 995 & 996 & $-51.01$\\
+\textbf{3} & \textbf{128} & \textbf{297{,}120} & 1 & 2 & \textbf{994} & \textbf{996} & $-49.01$\\
+2 & 128 & 198{,}808 & 1 & 2 & 998 & 998 & $-51.27$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Two implementations}\label{sec:replica}
+
+The PyTorch port of \cref{app:python} implements \cref{alg:forward,alg:train,alg:draw} independently of the Rust program
+and reads and writes its checkpoint format. Two checks compare them.
+
+\paragraph{One checkpoint, two programs.} Evaluated by both programs, the Rust-trained smallest model gives the numbers of
+\cref{tab:agreement}. In FP16 the two agree to the last digit of accuracy and within $2\times10^{-5}$ nats of digit loss.
+In bfloat16 the port misreads two more test digits, because bfloat16 keeps 8 significant bits against FP16's 11, and the
+logits, which no final norm bounds, reach about 110. The port's drawing step, which reads cached keys and values one row
+at a time, agrees with its full forward pass within $1.3\times10^{-4}$ on every logit of 6 test digits in either order, in float32.
+
+\begin{table}[t]
+\centering\small
+\caption{The Rust-trained smallest model, evaluated by the Rust program and by the PyTorch port.}\label{tab:agreement}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+split & program & accuracy & digit, nats & image, nats & after digit, nats\\
+\midrule
+validation & Rust (FP16) & 99.12\% & 0.0287027 & 55.372 & 52.714\\
+validation & PyTorch, FP16 & 99.12\% & 0.0286998 & 55.373 & 52.713\\
+validation & PyTorch, bfloat16 & 99.12\% & 0.0288065 & 55.382 & 52.722\\
+test & Rust (FP16) & 99.09\% & 0.0323056 & 55.068 & 52.419\\
+test & PyTorch, FP16 & 99.09\% & 0.0322927 & 55.066 & 52.416\\
+test & PyTorch, bfloat16 & 99.07\% & 0.0324192 & 55.075 & 52.425\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{One recipe, two trainings.} The port trained the smallest recipe from its own random start (PyTorch's
+generator, seed 17), with its own shuffles and its own rounding, for 30{,}000 updates in \ReplicaMinutes\ minutes
+(\num{\ReplicaRate} digits a second). It recognizes \ReplicaValidation\% of the validation digits and \ReplicaTest\% of the test
+digits, with a test digit loss of \ReplicaTestDigit\ nats and image losses of \ReplicaTestImage\ and
+\ReplicaTestGiven\ nats; \cref{fig:accuracy} follows its validation accuracy. The second training of the recipe thus
+lands on the 99\% line from both sides: three validation digits short of it, five test digits past it. The first
+training's margin, 12 validation digits, had suggested as much (\cref{sec:discussion}). The Rust program, reading its
+checkpoint, recognizes \ReplicaRustValidation\% of the validation digits and \ReplicaRustTest\% of the test digits, one
+test digit more, for the same reason as the bfloat16 row of \cref{tab:agreement}. Its 1{,}000 drawings at guidance 2 are
+read as asked \ReplicaDrawSelf\ times by itself and \ReplicaDrawJudge\ times by the Rust-trained model, at a mean
+log-probability of \num{\ReplicaDrawLog} nats.
+
+\paragraph{Speed.} The port compiles its training step with \texttt{torch.compile} and attends with FlexAttention~\citep{dong2024flex}.
+For one block of the model, heads of 16 channels on blocks of 64 rows take 3.8\,ms for the forward and backward pass of
+a batch, against 7.8\,ms for the flash-attention kernel, which runs heads of 16 channels as heads of 32. An update then
+takes \ReplicaUpdateSeconds\,s in the full run, against the Rust program's 0.027\,s. Drawing is where the port is faster. The Rust program runs the whole prefix again for every pixel
+and takes 34.3\,s for the smallest model's 1{,}000 guided drawings. The port caches keys and values, compiles the
+one-row step, and replays one pixel of all drawings as a single CUDA graph, which takes 3.3\,s for 1{,}000 drawings and
+0.11\,s for 8.
+
+\subsection{What the positions learned}
+
+\Cref{tab:frequencies} gives the eight learned frequencies of both trainings of the smallest model, and \cref{tab:gains}
+the gains. The two trainings started from different weights and saw the digits in different orders, yet they moved the
+four faster frequencies alike. The fastest bands slowed a little, to between 0.70 and 0.94 radians a pixel, a period of
+7 to 9 pixels. The bands that started at 0.1 nearly doubled in both trainings, to between 0.18 and 0.20, which shortens
+their period from 63 pixels to about 33, close to the extent of the plane the rows occupy (positions 0 to 32). The
+trainings differ on the slow bands. Those that started at 0.01 rose by factors between 1.05 and 4.8, more in the Rust
+training. Of the slowest, three stayed within a third of their start and one, the PyTorch training's $x$ band, rose to
+0.0037. Even that band turns by at most 0.12 radians over the whole plane, so it acts almost linearly in the offset.
+
+Most gains stayed between 0.25 and 2.6: 23 of the 24 in the Rust training and 21 of 24 in the PyTorch one. The rest
+became sharp: one head of the Rust training's first block at 7.3, and three heads of the PyTorch training's last block
+at 5.3, 27.3 and 36.7. At the last row a gain of 36.7 allows logits up to $4 \cdot 36.7 \cdot \ln(788 + e) \approx 979$,
+enough for the head to attend to a single row. We did not examine which rows these heads attend to.
+
+\begin{table}[t]
+\centering\small
+\caption{Rotary frequencies $\omega_j = e^{\delta_j + b_j}$, radians per pixel, at the start and after training.}\label{tab:frequencies}
+\begin{tabular}{@{}cccrr@{}}
+\toprule
+band $j$ & axis & start & Rust & PyTorch\\
+\midrule
+\tablerows{figures/frequencies.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Attention gains $\kappa_h$ after training, per block and head (start: 1).}\label{tab:gains}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+training & block & \multicolumn{8}{c}{heads 1 to 8}\\
+\midrule
+\tablerows{figures/gains.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Examples}\label{sec:examples}
+
+\paragraph{Image $\to$ digit.} \Cref{fig:reading} shows the first 24 test digits as the smallest model reads them, and
+24 of the \misreadcount\ test digits it misreads. Each cell gives the label, the digit read and that digit's probability.
+
+\begin{figure}[t]
+\centering\setlength{\tabcolsep}{1.5pt}
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/reading.tex}
+\end{tabular}
+\par\medskip
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/misread.tex}
+\end{tabular}
+\caption{Top: the first 24 test digits, label $\to$ digit read, and the probability of the digit read. Bottom: 24 of the
+test digits the smallest model misreads, as binarized and shown to it.}\label{fig:reading}
+\end{figure}
+
+\paragraph{Digit $\to$ image.} \Cref{fig:drawings} shows the smallest model's drawings, ten of each digit, sampled from
+its own distribution and with guidance 2, and \cref{fig:misdrawn} the drawings that were misread.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17.png}
+\caption{Plain sampling ($g = 1$, $T = 1$): 91 of these 100 read as asked.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17-t1-g2.png}
+\caption{Guidance 2: the first ten of each digit of 1{,}000, of which 994 read as asked by the model itself and 996 by
+the 4-block model.}
+\end{subfigure}
+\caption{Drawings of the smallest model (297{,}120 parameters), the digits 0 to 9 in columns. Each was drawn pixel by
+pixel along the snake.}\label{fig:drawings}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17.png}
+\caption{The 9 of 100 plain samples the model misread, in the column of the digit asked.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17-t1-g2.png}
+\caption{The 4 of 1{,}000 guided drawings the other reader misread.}
+\end{subfigure}
+\caption{Drawings read as another digit, in the column of the digit asked. To the eye, the plain samples that fail
+are partly other digits drawn whole (asked for a 9, a 7 and a 1; asked for a 7, something like a 9) and partly
+malformed shapes; the four guided failures are all malformed 4s.}\label{fig:misdrawn}
+\end{figure}
+
+\section{Discussion and limitations}\label{sec:discussion}
+
+\paragraph{The margins are thin.} 99.12\% of 10{,}000 validation digits is 12 digits above the line, about 1.3 standard
+errors of 0.09 points, and every size ran once, with one seed. The 99\% recognition boundary between 2 and 3 blocks is
+therefore an observation about these runs, not a sharp threshold. The PyTorch training of the same recipe from another
+random start is a second sample, and it lands on the line: \ReplicaValidation\% of validation, \ReplicaTest\% of test
+(\cref{sec:replica}).
+
+\paragraph{The readers are relatives.} The independent reader of the drawings is another model of this paper, trained
+on the same 50{,}000 digits. It agreed with the drawing model within 4 drawings of 1{,}000 at every setting, but a reader
+of another kind, a convolutional classifier or a person, could disagree with both.
+
+\paragraph{What was not tested.} We did not compare the 2D positions with 1D positions along the snake, or the snake
+with a raster order; \cref{sec:indexing} motivates the design but does not measure it. The width is 128 because the Rust
+program's matrix kernels work on tiles of 128 by 128, not because a narrower model was tried. Binarization at 128 removes
+the grey levels of MNIST's anti-aliased strokes; the accuracies are those of binarized digits, without augmentation, and
+below the 99.7\% and more of convolutional networks trained for recognition alone.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Both targets were met by one model, and with a small one. A causal transformer of 297{,}120 parameters reads every pixel
+of a digit as its own token. Given the image, it names the digit for 99.09\% of the MNIST test set; given a digit,
+it draws one that an independent reader takes for that digit 996 times in 1{,}000. Nothing in it is specific to images
+except where its rows sit: a snake that keeps the newest pixel next to the one being drawn, and a plane in which ``above''
+and ``to the left'' are the same offsets everywhere.
+
+The more surprising half was the drawing. The model learned to draw before it learned to read as well as we asked:
+even two blocks draw 99.8\% of digits as asked, while recognition needs three. What it lacked was not the skill but the
+will to stay on topic, and the remedy was already inside it. A model that reads images before their labels has
+learned, as a by-product, what an image looks like with no label at all, which is the reference classifier-free guidance
+compares against.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\crefalias{section}{appendix}
+
+\section{The PyTorch program}\label{app:python}
+
+\texttt{python/capri\_milli\_mnist.py} trains the model, evaluates it and draws with it, and reads and writes the Rust
+program's checkpoints (\texttt{model.bin}: a header of settings and counts, then the parameters and AdamW's two moments
+as little-endian float32, in the order $\Emb$, $\delta$, and per block $W_{qkv}$, $W_O$, $W_{\mathrm{up}}$,
+$W_{\mathrm{down}}$, $\kappa$). It needs Python~3.15 and PyTorch~2.16 (\texttt{uv sync} in \texttt{python/}), MNIST's four IDX
+files in \texttt{data/}, and runs on the GPU if there is one.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+uv run capri_milli_mnist.py eval --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+uv run capri_milli_mnist.py draw --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge ../runs/w128-u20000-lr0.003
+\end{lstlisting}
+\texttt{CapriMilli.forward} is \cref{alg:forward} over whole sequences and \texttt{CapriMilli.step} the same for one row
+with a cache of keys and values; \texttt{objective}, \texttt{rate} and \texttt{train} are \cref{alg:train}, with
+PyTorch's fused AdamW and a gradient scaler at the Rust program's loss scale of 1 that never grows; \texttt{draw} is
+\cref{alg:draw}. The products are FP16 on the GPU and float32 on the CPU.
+
+\lstinputlisting[style=program]{../python/capri_milli_mnist.py}
+
+\section{The web interface}\label{app:web}
+
+\texttt{python/web.py} serves one page for a trained checkpoint of either program:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+uv run web.py --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+# then open http://localhost:8000
+\end{lstlisting}
+On the left one draws a digit with the mouse or a finger. When the stroke ends, the page puts the ink into MNIST's
+frame: its bounding box is scaled to fit $20\times20$ pixels, averaged over each pixel it covers, and moved so that its
+centre of mass lies at the centre of the $28\times28$ image. It then binarizes at 128, shows the image the model will
+read, and plots the model's probabilities of the ten digits. A button loads a random test digit instead. On the right
+one picks a digit, a guidance and a temperature, and the server draws eight of that digit (\cref{alg:draw}), with the
+step compiled and captured as a CUDA graph when the server starts. The page unveils each drawing pixel by pixel along
+the snake, as it was drawn, and shows what the model reads it as.
+
+\lstinputlisting[style=program]{../python/web.py}
+
+\section{Reproduction}\label{app:reproduction}
+
+The Rust program and its runs are in \texttt{experiments/capri\_milli\_mnist}:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cargo build --release
+./target/release/capri-milli-mnist train --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --depth 3 --ffn 128 --updates 30000 --lr 0.003 --warmup-percent 2
+./target/release/capri-milli-mnist eval --run runs/w128-d3-f128-u30000-wd0.1-lr0.003
+./target/release/capri-milli-mnist draw --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge runs/w128-u20000-lr0.003
+\end{lstlisting}
+The PyTorch training of \cref{sec:replica}, the Rust program's evaluation of its checkpoint, and its guided drawings,
+read by the Rust-trained model:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd python
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+cd ..
+./target/release/capri-milli-mnist eval \
+    --run runs/python-depth3-feedforward128-updates30000 \
+    > runs/python-depth3-feedforward128-updates30000/rust-eval.log
+cd python
+uv run capri_milli_mnist.py draw --run ../runs/python-depth3-feedforward128-updates30000 \
+    --samples 100 --guidance 2 --judge ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    > ../runs/python-depth3-feedforward128-updates30000/draw-guided.log
+\end{lstlisting}
+Then \texttt{paper/build.sh} writes the figures and tables of this paper from the two runs and typesets it, with its
+French and Russian translations.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd paper && ./build.sh
+\end{lstlisting}
+MNIST's files are those of the PyTorch mirror \url{https://ossci-datasets.s3.amazonaws.com/mnist/}, whose MD5 sums are
+those torchvision checks, unpacked into \texttt{data/}.
+
+\end{document}

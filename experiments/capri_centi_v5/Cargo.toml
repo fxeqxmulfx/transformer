@@ -1,0 +1,31 @@
+[package]
+name = "capri-centi-v5"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "Capri-Centi v5, the two-pass model of model_v5.md, trained on NIST SD19 digits by kernels of kernite's"
+
+[workspace]
+
+[workspace.metadata.kernite]
+name = "capri_centi_v5"
+
+[dependencies]
+kernite-cuda = "=0.11.0"
+kernite-macros = "=0.11.0"
+png = "=0.18.1"
+
+[profile.release]
+opt-level = 3
+debug = 1
+
+[profile.dev]
+opt-level = 1
+
+# kernite's macros compile and prove the kernels: optimized, they take a fraction of the time.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
+opt-level = 3

@@ -1,0 +1,12 @@
+# The figures come from the runs (`uv run paper_figures.py` in ../python), the PDF from LuaLaTeX.
+/figures/
+*.pdf
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.synctex.gz

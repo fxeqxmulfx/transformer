@@ -1,0 +1,931 @@
+% Capri-Milli MNIST, the French translation of paper.tex. Build: ./build.sh here (all three languages).
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amsthm,mathtools}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Latin Modern Roman}
+\setmathfont{Latin Modern Math}
+\setmonofont{DejaVu Sans Mono}[Scale=0.84]
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}}
+\usepackage{microtype}
+\usepackage{booktabs,array}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}, group-separator={\,}, group-minimum-digits=4, group-digits=integer}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing,babel}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18, /pgf/number format/use comma, /pgf/number format/1000 sep={\,}}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\floatname{algorithm}{Algorithme}
+\algrenewcommand\algorithmicrequire{\textbf{Entrées :}}
+\algrenewcommand\algorithmicfor{\textbf{pour}}
+\algrenewcommand\algorithmicdo{\textbf{faire}}
+\algrenewcommand\algorithmicend{\textbf{fin}}
+\algrenewcommand\algorithmicreturn{\textbf{renvoyer}}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[noabbrev]{cleveref}
+\crefname{section}{section}{sections}\Crefname{section}{Section}{Sections}
+\crefname{subsection}{section}{sections}\Crefname{subsection}{Section}{Sections}
+\crefname{appendix}{annexe}{annexes}\Crefname{appendix}{Annexe}{Annexes}
+\crefname{figure}{figure}{figures}\Crefname{figure}{Figure}{Figures}
+\crefname{table}{tableau}{tableaux}\Crefname{table}{Tableau}{Tableaux}
+\crefname{algorithm}{algorithme}{algorithmes}\Crefname{algorithm}{Algorithme}{Algorithmes}
+\crefname{equation}{équation}{équations}\Crefname{equation}{Équation}{Équations}
+\newcommand{\crefpairconjunction}{ et }
+\newcommand{\crefmiddleconjunction}{, }
+\newcommand{\creflastconjunction}{ et }
+\newcommand{\crefrangeconjunction}{ à }
+
+\captionsetup{font=small,labelfont=bf}
+% Line numbers of every algorithm, apart for hyperref.
+\makeatletter\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}\makeatother
+\newcommand{\token}[1]{\texttt{#1}}
+\newcommand{\rms}{\operatorname{rms}}
+\newcommand{\Emb}{\mathrm{Emb}}
+\newcommand{\Ehat}{\hat{E}}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\CE}{CE}
+% Rows of a table from a file: the primitive \input, which a table can expand before its rules.
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+
+% One digit of a figure: its image, its label, the digit read, and the probability of the digit read.
+\newcommand{\digitcell}[4]{%
+  \begin{tabular}{@{}c@{}}\includegraphics[width=1.12cm,interpolate=false]{#1}\\[-2pt]
+  {\scriptsize #2${\to}$#3}\\[-4pt]{\tiny\num{#4}\,\%}\end{tabular}}
+
+% The PyTorch replica's results as plain numbers (\ReplicaTest and the like), which paper_figures.py reads from the
+% logs of runs/python-depth3-feedforward128-updates30000.
+\input{figures/replica.tex}
+\input{figures/misread-count.tex}
+
+\lstdefinestyle{program}{
+  language=Python, basicstyle=\ttfamily\fontsize{7.2}{8.6}\selectfont, columns=fullflexible, keepspaces=true,
+  extendedchars=true, upquote=true, showstringspaces=false, breaklines=true, breakatwhitespace=true,
+  postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
+  keywordstyle=\color{blue!55!black}\bfseries, commentstyle=\color{green!35!black},
+  stringstyle=\color{red!40!black}, numbers=left, numberstyle=\tiny\color{gray}, numbersep=6pt,
+  frame=lines, framesep=3pt, xleftmargin=1.6em, framexleftmargin=1.6em}
+
+\title{Lire et dessiner les chiffres de MNIST pixel par pixel\\avec un seul petit transformeur causal}
+\author{Mikhail Borisov\\\normalsize\href{mailto:mikhail.boriso2014@gmail.com}{\texttt{mikhail.boriso2014@gmail.com}}}
+\date{24 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Un seul petit transformeur causal, qui lit chaque pixel d'un chiffre comme un jeton à part entière, peut-il à la fois
+reconnaître des chiffres manuscrits et dessiner le chiffre qu'on lui demande, et jusqu'où peut-on le réduire ? Nous
+écrivons chaque exemple de MNIST comme une seule séquence de 789 jetons sur un vocabulaire de 17 : les 784 pixels
+binarisés le long d'un parcours en boustrophédon (un \emph{serpent}), le chiffre et des délimiteurs, dans l'un de deux
+ordres, l'image avant le chiffre (reconnaissance) ou le chiffre avant l'image (dessin). Un seul modèle apprend les deux
+ordres à la fois. Chaque ligne de la séquence porte deux indices : sa place dans la séquence, qui fixe le masque causal
+et un affûtage logarithmique de l'attention, et un point du plan, qui fixe des plongements positionnels rotatifs
+bidimensionnels aux fréquences apprises. Un modèle de 3 blocs, de largeur 128 et de largeur feed-forward 128, soit
+297\,120 paramètres au total, entraîné pendant 30\,000 mises à jour, reconnaît 99,09\,\% du jeu de test de MNIST. Avec un
+guidage sans classifieur d'intensité 2, dont le modèle inconditionnel est le propre modèle d'image de l'ordre de
+reconnaissance, 996 de ses 1\,000 dessins sont lus comme le chiffre demandé par un modèle entraîné indépendamment,
+contre 929 sur 1\,000 pour l'échantillonnage simple du modèle à 4 blocs. Deux blocs reconnaissent au plus 98,66\,\%, mais
+dessinent aussi bien. Un portage en PyTorch, reproduit en annexe avec une petite interface web, retrouve les résultats
+du programme d'origine sur son point de contrôle et, entraîné depuis zéro, reconnaît \num{\ReplicaTest}\,\% du jeu de
+test et \num{\ReplicaValidation}\,\% du jeu de validation.
+\end{abstract}
+
+\section{Introduction}\label{sec:introduction}
+
+Reconnaître les chiffres de MNIST~\citep{lecun1998gradient} est un problème résolu et, en un sens, les dessiner aussi :
+des modèles autorégressifs de pixels comme NADE~\citep{larochelle2011neural} et PixelRNN~\citep{oord2016pixel} ont été
+évalués sur MNIST binarisé il y a une dizaine d'années. Cet article pose une question plus étroite, d'économie. Prenons
+un transformeur à décodeur seul~\citep{vaswani2017attention} qui ne voit qu'un flux de jetons, un par pixel, sans
+convolution ni plongement de patchs, et entraînons-le sur deux tâches écrites dans un même vocabulaire : lire un chiffre
+et en dessiner un. Un seul tel modèle atteint-il 99\,\% sur les deux, et quel est le plus petit qui y parvient ?
+
+Deux objectifs rendent la question concrète. \emph{Reconnaissance} : au moins 99\,\% des 10\,000 chiffres de test lus
+correctement. \emph{Dessin} : au moins 99\,\% des dessins du modèle lus comme le chiffre demandé, par un lecteur autre que
+le dessinateur lui-même. Un modèle qui ne fait que mémoriser des images échoue au premier objectif ; un modèle qui ne
+fait que classer ne peut pas tenter le second.
+
+Un transformeur de pixels doit retrouver la géométrie de l'image à partir des seules positions. Un indice
+unidimensionnel le long du chemin de lecture la restitue mal. Le long de notre serpent, le pixel situé juste au-dessus
+d'un autre se trouve entre 1 et 55 pas en arrière selon la colonne (\cref{sec:indexing}) : une seule relation spatiale
+est ainsi dispersée sur 28 décalages différents. Nous donnons donc à chaque ligne un point du plan, et nous faisons
+tourner requêtes et clés selon ses deux coordonnées~\citep{su2024roformer,heo2024rotary}, avec des fréquences que le
+modèle peut ajuster. L'ordre causal reste l'indice dans la séquence, de bout en bout.
+
+La réponse est oui. Un modèle de 297\,120 paramètres atteint les deux objectifs : 99,09\,\% sur le jeu de test, et 996
+dessins guidés sur 1\,000 lus comme demandé par un lecteur indépendant. En chemin, nous constatons que la profondeur compte
+davantage pour la reconnaissance que la largeur feed-forward, qu'un modèle à deux blocs dessine aussi bien que les plus
+grands mais ne reconnaît pas 99\,\%, et que l'échantillonnage simple ne suffit pas pour l'objectif de dessin. Environ 7\,\%
+des échantillons simples donnent un autre chiffre, bien formé. Le guidage sans
+classifieur~\citep{ho2022classifier,sanchez2023stay} supprime la plupart de ces échecs, et ici il ne coûte aucun
+entraînement supplémentaire : le modèle d'image inconditionnel dont il a besoin est déjà le préfixe de l'ordre de
+reconnaissance.
+
+\paragraph{Contributions.}
+(i)~Une disposition des chiffres en séquences uniques de jetons, avec un serpent qui garde voisins les pixels consécutifs
+et un schéma à deux indices (\cref{sec:task,sec:indexing}). (ii)~Des plongements rotatifs bidimensionnels aux
+log-fréquences apprises (\cref{sec:rope}). (iii)~Une spécification complète du modèle, de son initialisation et de son
+entraînement (\cref{sec:model}). (iv)~Une recherche de taille et des expériences de dessin avec un lecteur indépendant
+(\cref{sec:experiments,sec:examples}). (v)~Une implémentation en PyTorch qui lit les points de contrôle d'origine et en
+reproduit les résultats, avec une interface web (\cref{app:python,app:web}).
+
+\section{La tâche comme une seule séquence}\label{sec:task}
+
+\paragraph{Pixels noirs et blancs.} Une image de MNIST compte $28\times28$ octets, 0 pour le fond et jusqu'à 255 pour
+l'encre. Nous binarisons au milieu de l'intervalle : un pixel est \token{WHITE} si son octet vaut au moins 128, et
+\token{BLACK} sinon. Chaque pixel devient ainsi l'un de deux jetons, et une image une chaîne de 784 jetons.
+
+\paragraph{Le serpent.} Les pixels sont lus rangée par rangée depuis le haut, les rangées paires de gauche à droite et
+les rangées impaires de droite à gauche (\cref{fig:layout}a). Le pas $s$ du serpent visite le pixel
+\begin{equation}\label{eq:snake}
+  (y, x) = \begin{cases} (\lfloor s/28\rfloor,\; s \bmod 28) & \text{si } \lfloor s/28\rfloor \text{ est pair},\\
+  (\lfloor s/28\rfloor,\; 27 - s \bmod 28) & \text{s'il est impair,}\end{cases}
+\end{equation}
+de sorte que deux pas consécutifs mènent toujours à des pixels voisins, y compris au passage d'une rangée à la suivante.
+Chaque pixel est visité exactement une fois, de $(0,0)$ à $(27,0)$.
+
+\paragraph{Le vocabulaire.} Dix-sept jetons suffisent (\cref{tab:vocabulary}) : \token{TEXT}, les dix chiffres,
+\token{END\_TEXT}, \token{IMAGE}, \token{BLACK}, \token{WHITE}, \token{END\_IMAGE} et \token{END\_OF\_SEQUENCE}. Le
+chiffre $c$ est le jeton $1+c$.
+
+\begin{table}[t]
+\centering\small
+\caption{Le vocabulaire.}\label{tab:vocabulary}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+jeton & \token{TEXT} & chiffre $c$ & \token{END\_TEXT} & \token{IMAGE} & \token{BLACK} & \token{WHITE} & \token{END\_IMAGE} & \token{END\_OF\_SEQUENCE}\\
+numéro & 0 & $1+c$ & 11 & 12 & 13 & 14 & 15 & 16\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Deux ordres, un modèle.} Un exemple de chiffre $c$ et d'image $x_0,\dots,x_{783}$ (dans l'ordre du serpent)
+s'écrit dans l'un de deux ordres, chacun de 789 lignes :
+\begin{align*}
+\text{reconnaissance :}\quad & \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE},\ \token{TEXT},\ c,\ \token{END\_TEXT}\,;\\
+\text{dessin :}\quad & \token{TEXT},\ c,\ \token{END\_TEXT},\ \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE}.
+\end{align*}
+La ligne $t$ prédit le jeton de la ligne $t+1$, et la dernière ligne prédit \token{END\_OF\_SEQUENCE}. Un seul modèle
+apprend donc quatre distributions à la fois. Les lignes de pixels de l'ordre de reconnaissance modélisent l'image seule,
+$p(x)$, et sa ligne \token{TEXT} modélise le chiffre sachant l'image, $p(c \mid x)$ : c'est la reconnaissance. La ligne
+\token{TEXT} de l'ordre de dessin modélise le chiffre avant que rien ne soit vu, $p(c)$, qui ne peut faire mieux que
+$\ln 10 \approx 2{,}30$ nats, et ses lignes de pixels modélisent l'image sachant le chiffre, $p(x \mid c)$ : c'est le
+dessin. Les autres cibles (\token{END\_IMAGE}, \token{TEXT}, \token{END\_TEXT}, \token{END\_OF\_SEQUENCE}) sont
+déterminées par leur place et s'apprennent en quelques centaines de mises à jour. La moitié de chaque lot est écrite
+dans chaque ordre.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[b]{0.28\textwidth}\centering
+\begin{tikzpicture}[scale=0.55]
+  \foreach \row in {0,...,5} \foreach \column in {0,...,5}
+    \draw[gray!50] (\column,-\row) rectangle ++(1,-1);
+  \draw[-{Stealth[length=4pt]}, thick, blue!60!black]
+    (0.5,-0.5) -- (5.5,-0.5) -- (5.5,-1.5) -- (0.5,-1.5) -- (0.5,-2.5) -- (5.5,-2.5) -- (5.5,-3.5)
+    -- (0.5,-3.5) -- (0.5,-4.5) -- (5.5,-4.5) -- (5.5,-5.5) -- (0.5,-5.5);
+  \fill[blue!60!black] (0.5,-0.5) circle (2.5pt);
+  \node[font=\scriptsize, above] at (0.5,0) {$s=0$};
+\end{tikzpicture}
+\caption{Le serpent, sur $6\times6$ pixels.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (1,-1) rectangle (29,-29);
+  \node[label] at (15,-15) {pixels};
+  \node[label, anchor=north west] at (1.3,-1.3) {$(1,1)$};
+  \node[label, anchor=south east] at (28.7,-28.7) {$(28,28)$};
+  \foreach \point in {0,29,30,31,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west] at (1.5,0.4) {\token{IMAGE} : $(0,0)$};
+  \node[label, anchor=north east, align=right] at (29,-33.5)
+    {\token{END\_IMAGE}, \token{TEXT}, $c$,\\ \token{END\_TEXT} : de $(29,29)$ à $(32,32)$};
+\end{tikzpicture}
+\caption{Ordre de reconnaissance.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (4,-4) rectangle (32,-32);
+  \node[label] at (18,-18) {pixels};
+  \node[label, anchor=north west] at (4.3,-4.3) {$(4,4)$};
+  \node[label, anchor=south east] at (31.7,-31.7) {$(31,31)$};
+  \foreach \point in {0,1,2,3,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west, align=left] at (4.5,0.4)
+    {\token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE} :\\ de $(0,0)$ à $(3,3)$};
+  \node[label, anchor=north east] at (32,-35.5) {\token{END\_IMAGE} : $(32,32)$};
+\end{tikzpicture}
+\caption{Ordre de dessin.}
+\end{subfigure}
+\caption{Où se placent les lignes. (a)~Le chemin de lecture des pixels. (b, c)~La position 2D de chaque ligne : les
+jetons de mots sur la diagonale, le pixel $(y, x)$ en $(c+y, c+x)$, où $c$ est la ligne qui suit \token{IMAGE}, et les
+lignes qui suivent l'image plus loin sur la diagonale, au-delà du coin de l'image. Les lignes sont lues dans l'ordre
+causal de la séquence, non dans celui du plan.}
+\label{fig:layout}
+\end{figure}
+
+\section{Indexation : deux nombres pour chaque ligne}\label{sec:indexing}
+
+Chaque ligne $t$ d'une séquence porte deux indices, qui remplissent des rôles différents.
+
+\paragraph{L'indice causal.} Le premier est sa place dans la séquence, $t = 0,1,\dots,788$, la même pour tout type de
+ligne, de bout en bout. Il fixe le masque causal (la ligne $t$ voit les lignes $0$ à $t$) et un facteur d'affûtage
+$\ln(t+e)$ des logits d'attention (\cref{sec:attention}). Il ne sert jamais à faire tourner quoi que ce soit.
+
+\paragraph{La position 2D.} Le second est un point $p_t = (p^y_t, p^x_t)$ du plan, qui fixe le plongement rotatif. Soit
+$c$ la ligne qui suit \token{IMAGE} ($c=1$ en reconnaissance, $c=4$ en dessin). Alors
+\begin{itemize}
+\item une ligne $t < c$ située avant l'image se place sur la diagonale, en $(t, t)$ ;
+\item le pixel visité au pas $s$ du serpent, ligne $t = c + s$, se place en $(c + y, c + x)$, où $(y,x)$ est donné par
+l'\cref{eq:snake} ;
+\item la $i$-ième ligne après le dernier pixel, $i = 0, 1, \dots$, prolonge la diagonale au-delà du coin de l'image, en
+$(c + 28 + i,\; c + 28 + i)$.
+\end{itemize}
+Le \cref{tab:positions} donne les deux ordres et la \cref{fig:layout} les dessine. Deux lignes d'un même ordre n'ont
+jamais le même point, et les mots se placent au-dessus et à gauche de l'image lorsqu'ils la précèdent, en dessous et à
+droite lorsqu'ils la suivent.
+
+\begin{table}[t]
+\centering\small
+\caption{Indice causal $t$ et position 2D $p_t$ de chaque ligne.}\label{tab:positions}
+\begin{tabular}{@{}lll@{\qquad}lll@{}}
+\toprule
+\multicolumn{3}{c}{reconnaissance} & \multicolumn{3}{c}{dessin}\\
+\cmidrule(r){1-3}\cmidrule(l){4-6}
+ligne & $t$ & $p_t$ & ligne & $t$ & $p_t$\\
+\midrule
+\token{IMAGE} & 0 & $(0,0)$ & \token{TEXT} & 0 & $(0,0)$\\
+pixel $(y,x)$, pas $s$ & $1+s$ & $(1+y,\,1+x)$ & chiffre $c$ & 1 & $(1,1)$\\
+\token{END\_IMAGE} & 785 & $(29,29)$ & \token{END\_TEXT} & 2 & $(2,2)$\\
+\token{TEXT} & 786 & $(30,30)$ & \token{IMAGE} & 3 & $(3,3)$\\
+chiffre $c$ & 787 & $(31,31)$ & pixel $(y,x)$, pas $s$ & $4+s$ & $(4+y,\,4+x)$\\
+\token{END\_TEXT} & 788 & $(32,32)$ & \token{END\_IMAGE} & 788 & $(32,32)$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Pourquoi deux dimensions.} Considérons le pixel situé juste au-dessus de $(y,x)$. Le long du serpent, il se
+trouve en arrière de
+\begin{equation}\label{eq:above}
+  s(y,x) - s(y-1,x) = \begin{cases} (28y + x) - (28(y-1) + 27 - x) = 2x + 1 & y \text{ pair},\\
+  (28y + 27 - x) - (28(y-1) + x) = 55 - 2x & y \text{ impair},\end{cases}
+\end{equation}
+pas, valeur qui prend chaque nombre impair de 1 à 55 lorsque $x$ parcourt la rangée. Un code de position
+unidimensionnel devrait apprendre la relation \og juste au-dessus \fg{} 28 fois, une par décalage. Dans le plan, la même
+relation a un seul décalage, $(-1, 0)$, partout. Le voisin de gauche est en $(0,-1)$ dans le plan, alors que le long du
+serpent il est un pas en arrière sur les rangées paires et un pas en avant sur les rangées impaires. Le serpent est
+conservé pour ce qu'il fait bien : chaque pas de la génération va vers un voisin, si bien que le pixel le plus récent est
+toujours à côté de celui qu'on prédit.
+
+\section{Positions rotatives en deux dimensions}\label{sec:rope}
+
+\paragraph{Une bande.} Une tête a 16 canaux, que nous groupons par paires en huit \emph{bandes} : la bande
+$j\in\{0,\dots,7\}$ est la paire de canaux $(j, j+8)$. La bande $j$ fait tourner sa paire d'un angle qui dépend d'une
+coordonnée du point de la ligne,
+\begin{equation}\label{eq:angle}
+  \theta_j(p) = \omega_j \cdot \begin{cases} p^y & j \text{ pair},\\ p^x & j \text{ impair},\end{cases}
+  \qquad \omega_j = \exp(\delta_j + b_j),\qquad b_j = -\tfrac{4}{16}\ln(10^4)\,\lfloor j/2 \rfloor = -\lfloor j/2\rfloor \ln 10.
+\end{equation}
+Autrement dit, les bandes paires tournent avec la coordonnée de rangée et les bandes impaires avec celle de colonne, et
+les deux bandes de chaque paire $\{2m, 2m+1\}$ partagent la fréquence de base $e^{b_j} = 10^{-m}$, $m = 0,1,2,3$. Chaque
+axe commence donc avec les quatre fréquences $1$ ; $0{,}1$ ; $0{,}01$ et $0{,}001$ radian par pixel : une rapide, qui
+distingue les voisins, et des lentes, qui mesurent toute la toile. Les huit nombres $\delta_j$ sont appris, partagés par
+toutes les têtes et tous les blocs, partent de 0 et ne subissent pas de décroissance des poids ; ils multiplient chaque
+fréquence par $e^{\delta_j}$. C'est la variante à fréquences apprises des plongements rotatifs que le projet appelle
+LeRoPE, appliquée axe par axe.
+
+\paragraph{La rotation.} Avec $R(\alpha) = \bigl(\begin{smallmatrix}\cos\alpha & -\sin\alpha\\ \sin\alpha & \cos\alpha\end{smallmatrix}\bigr)$,
+la requête normalisée d'une tête, $\hat q\in\mathbb R^{16}$, devient
+\begin{equation}\label{eq:rotation}
+  \bigl(\tilde q_j,\ \tilde q_{j+8}\bigr) = R\bigl(\theta_j(p)\bigr)\,\bigl(\hat q_j,\ \hat q_{j+8}\bigr)^{\!\top},\qquad j = 0,\dots,7,
+\end{equation}
+et de même pour les clés. Notons $\mathcal R(p)$ la rotation par blocs des huit bandes.
+
+\paragraph{Seules les différences de position comptent.} Le score entre une requête en $p$ et une clé en $p'$ vaut
+$\langle \mathcal R(p)\hat q, \mathcal R(p')\hat k\rangle = \hat q^\top \mathcal R(p)^\top \mathcal R(p')\,\hat k$. Pour
+une bande, les formules de soustraction des angles donnent
+\[
+R(\alpha)^\top R(\beta) =
+\begin{pmatrix}\cos\alpha\cos\beta + \sin\alpha\sin\beta & -\cos\alpha\sin\beta + \sin\alpha\cos\beta\\
+-\sin\alpha\cos\beta + \cos\alpha\sin\beta & \sin\alpha\sin\beta + \cos\alpha\cos\beta\end{pmatrix} = R(\beta - \alpha),
+\]
+et $\theta_j$ est linéaire en $p$, donc $\theta_j(p') - \theta_j(p) = \theta_j(p' - p)$. Ainsi
+\begin{equation}\label{eq:relative}
+  \langle \mathcal R(p)\hat q,\ \mathcal R(p')\hat k\rangle = \hat q^\top\, \mathcal R(p' - p)\, \hat k :
+\end{equation}
+le score ne voit les positions des deux lignes qu'à travers leur décalage dans le plan. Une tête qui a appris à regarder
+\og le pixel du dessus \fg{} utilise le même décalage $(-1,0)$ en tout pixel de la toile, dans l'un ou l'autre ordre.
+
+\paragraph{Attention.}\label{sec:attention} Requêtes et clés sont normalisées par tête avant la
+rotation~\citep{henry2020query}, $\hat q = q / \rms(q)$ avec $\rms(v) = (\tfrac1{16}\sum_i v_i^2 + \varepsilon)^{1/2}$,
+$\varepsilon = 10^{-5}$. Le logit de la ligne $t$ pour une ligne antérieure $s\le t$ dans la tête $h$ vaut
+\begin{equation}\label{eq:logit}
+  \ell_{t,s} = \kappa_h\,\frac{\ln(t+e)}{\sqrt{16}}\,\bigl\langle \tilde q_t, \tilde k_s\bigr\rangle,
+\end{equation}
+avec un gain appris $\kappa_h$ par tête et par bloc, initialisé à 1 et sans décroissance des poids. Comme un vecteur
+normalisé vérifie $\lVert\hat q\rVert^2 = 16\, m/(m+\varepsilon) < 16$, où $m$ est le carré moyen de $q$, et que les
+rotations conservent la longueur, on a $\lvert\langle\tilde q_t,\tilde k_s\rangle\rvert < 16$ et
+$\lvert \ell_{t,s}\rvert < 4\kappa_h \ln(t+e)$. Le gain fixe la netteté que peut atteindre une tête. Le facteur
+$\ln(t+e)$, qui vaut 1 en $t=0$ et $\ln 790{,}7 \approx 6{,}67$ à la dernière ligne, est le Scalable-Softmax de
+\citet{nakanishi2025scalable}. Une ligne qui voit $t+1$ clés peut encore concentrer son attention quand $t$ croît, ce
+qu'une échelle fixe ne permet pas~\citep{chiang2022overcoming}.
+
+\section{Le modèle}\label{sec:model}
+
+\paragraph{Forme.} Largeur $d = 128$, $H = 8$ têtes de 16 canaux, $E$ blocs et largeur feed-forward $f$ ; le plus petit
+modèle à 99\,\% a $E = 3$ et $f = 128$. Le plongement est normalisé ligne par ligne, $\Ehat = \rms(\Emb)$, et il est
+lié : il sert à la fois à plonger les jetons et à produire les logits~\citep{press2017using}. Il n'y a de normalisation
+ni avant un bloc ni avant les logits. À la place, chaque branche résiduelle écrit sa sortie
+normalisée~\citep{zhang2019root}, mise à l'échelle par $\gamma = 1/\sqrt{2E}$ :
+\[ h \leftarrow h + \gamma\,\rms\bigl(\text{branche}(h)\bigr). \]
+Chaque bloc ajoute deux vecteurs de RMS juste inférieure à $\gamma$, si bien qu'après $E$ blocs la RMS du flux vaut au
+plus $1 + 2E\gamma = 1 + \sqrt{2E}$ ; si les ajouts étaient orthogonaux, elle vaudrait $(1 + 2E\gamma^2)^{1/2} = \sqrt2$.
+La couche feed-forward utilise la SiLU bornée $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$, qui se comporte comme la SiLU
+$u\,\sigma(u)$~\citep{elfwing2018sigmoid} près de 0 et dont les valeurs restent entre $-6$ et $6$. L'\cref{alg:forward}
+est la passe avant complète.
+
+\begin{algorithm}[t]
+\caption{Passe avant sur les lignes d'une séquence.}\label{alg:forward}
+\begin{algorithmic}[1]
+\Require jetons $x_0,\dots,x_{T-1}$ ; positions 2D $p_0,\dots,p_{T-1}$ (\cref{tab:positions})
+\State $\Ehat \gets \rms(\Emb)$ \Comment{ligne par ligne ; $\Emb\in\mathbb R^{17\times d}$}
+\State $h_t \gets \Ehat[x_t]$ pour tout $t$ \Comment{flux résiduel en float32}
+\For{bloc $b = 1,\dots,E$}
+  \State $[q_t; k_t; v_t] \gets h_t W^{(b)}_{qkv}$, découpé en $H$ têtes de 16 \Comment{$W_{qkv}\in\mathbb R^{d\times 3d}$}
+  \State $\tilde q_{t,h} \gets \mathcal R(p_t)\,\rms(q_{t,h})$,\quad $\tilde k_{t,h} \gets \mathcal R(p_t)\,\rms(k_{t,h})$ \Comment{\cref{eq:angle,eq:rotation}}
+  \State $\ell_{t,s,h} \gets \kappa^{(b)}_h \ln(t+e)\,\langle\tilde q_{t,h}, \tilde k_{s,h}\rangle/4$ pour $s \le t$ \Comment{\cref{eq:logit}}
+  \State $a_{t,h} \gets \sum_{s\le t} \softmax_s(\ell_{t,\cdot,h})_s\; v_{s,h}$
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(a_t W^{(b)}_O\bigr)$ \Comment{$W_O\in\mathbb R^{d\times d}$}
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(\varphi(h_t W^{(b)}_{\mathrm{up}})\,W^{(b)}_{\mathrm{down}}\bigr)$ \Comment{$W_{\mathrm{up}}\in\mathbb R^{d\times f}$}
+\EndFor
+\State \Return les logits $z_t \gets h_t \Ehat^{\top} \in \mathbb R^{17}$ \Comment{la ligne $t$ prédit le jeton de la ligne $t+1$}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Initialisation.} $\Emb$, $W_{qkv}$, $W_O$ et $W_{\mathrm{up}}$ sont tirés de $\mathcal N(0, 1/d)$,
+$W_{\mathrm{down}}$ de $\mathcal N(0, 1/f)$, $\delta = 0$ et $\kappa = 1$. Le programme Rust les tire dans cet ordre,
+bloc après bloc, avec \texttt{std::mt19937} de graine 17, comme le ferait \texttt{std::normal\_distribution<float>} de
+GCC. Dans cet état initial, le modèle prédit pour chaque ligne son propre jeton. Le flux vaut $\Ehat[x_t]$ plus de
+petits ajouts, et le logit du jeton $x_t$ lui-même est proche de $\lVert \Ehat[x_t]\rVert^2 \approx d = 128$, contre
+$O(\sqrt d)$ pour les autres. La perte sur le chiffre du premier lot vaut en conséquence 132 nats.
+
+\paragraph{Paramètres.} Le \cref{tab:parameters} les dénombre. Des 297\,120 paramètres du plus petit modèle, 2\,176
+forment le plongement et 32 sont des scalaires qui façonnent l'attention : les huit $\delta_j$ et huit gains dans
+chacun des trois blocs.
+
+\begin{table}[t]
+\centering\small
+\caption{Paramètres, pour une largeur $d=128$, $H=8$, une profondeur $E$ et une largeur feed-forward $f$.}\label{tab:parameters}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+tenseur & forme & $E=3$, $f=128$ & $E=4$, $f=512$\\
+\midrule
+$\Emb$ & $17\times d$ & 2\,176 & 2\,176\\
+$\delta$ & $8$ & 8 & 8\\
+$W_{qkv}$, par bloc & $d\times 3d$ & 49\,152 & 49\,152\\
+$W_O$, par bloc & $d\times d$ & 16\,384 & 16\,384\\
+$W_{\mathrm{up}}$, $W_{\mathrm{down}}$, par bloc & $d\times f$, $f\times d$ & 32\,768 & 131\,072\\
+$\kappa$, par bloc & $H$ & 8 & 8\\
+\midrule
+total & $17d + 8 + E(4d^2 + 2df + H)$ & \textbf{297\,120} & 788\,648\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Objectif.} Un lot contient $B = 256$ chiffres d'entraînement, tirés sans remise d'un mélange des 50\,000,
+renouvelé à chaque époque. Les exemples pairs d'un lot sont écrits dans l'ordre de reconnaissance et les impairs dans
+l'ordre de dessin. La perte est l'entropie croisée du jeton suivant de chaque ligne, sommée sur les 789 lignes et
+moyennée sur le lot,
+\begin{equation}\label{eq:loss}
+  \mathcal L = \frac1B \sum_{n=1}^{B} \sum_{t=0}^{788} -\ln \softmax(z^{(n)}_t)\bigl[x^{(n)}_{t+1}\bigr],
+\end{equation}
+si bien qu'un chiffre et ses 784 pixels pèsent selon leurs nats, sans repondération de l'unique cible chiffre face à
+l'image. L'\cref{alg:train} est une mise à jour, et le \cref{tab:hyperparameters} donne tous les réglages.
+
+\begin{algorithm}[t]
+\caption{Une mise à jour d'entraînement.}\label{alg:train}
+\begin{algorithmic}[1]
+\Require numéro de mise à jour $u$ sur $K$ ; le mélange de l'époque
+\State prendre les $B$ chiffres suivants ; écrire les pairs dans l'ordre de reconnaissance, les impairs dans l'ordre de dessin
+\State passe avant (\cref{alg:forward}) et perte $\mathcal L$ (\cref{eq:loss}) ; gradient $g = \nabla\mathcal L$
+\State $\eta_u \gets$ le calendrier : $\eta \min(u/W, 1)$ pour $u \le K - C$, sinon $\tfrac\eta2\bigl(1 + \cos\tfrac{\pi(u - K + C)}{C + 1}\bigr)$
+\State $m \gets 0{,}9\,m + 0{,}1\,g$,\quad $v \gets 0{,}98\,v + 0{,}02\,g^2$
+\State $w \gets w\,(1 - \lambda\eta_u)$ pour tout poids sauf $\delta$ et $\kappa$ \Comment{décroissance découplée~\citep{loshchilov2019decoupled}}
+\State $w \gets w - \eta_u\, \dfrac{m/(1 - 0{,}9^u)}{\sqrt{v/(1 - 0{,}98^u)} + 10^{-8}}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[t]
+\centering\small
+\caption{Tous les réglages du plus petit modèle à 99\,\% (\texttt{w128-d3-f128-u30000-wd0.1-lr0.003}).}\label{tab:hyperparameters}
+\begin{tabular}{@{}lp{9.2cm}@{}}
+\toprule
+largeur $d$, têtes $H$, largeur de tête & 128 ; 8 ; 16\\
+blocs $E$, largeur feed-forward $f$ & 3 ; 128\\
+échelle résiduelle $\gamma$ & $1/\sqrt{6} \approx 0{,}408$\\
+activation & $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$\\
+$\varepsilon$ des RMS & $10^{-5}$ (lignes du plongement, $q$, $k$, sorties des branches)\\
+bandes rotatives, fréquences de base & 8 par tête ; $10^{-\lfloor j/2\rfloor}$ rad par pixel ; bande $j$ sur $y$ si $j$ est pair, sinon sur $x$\\
+échelle de l'attention & $\kappa_h \ln(t+e)/4$\\
+vocabulaire, lignes par séquence & 17 ; 789\\
+entraînement ; validation ; test & les 50\,000 premiers chiffres du fichier d'entraînement de MNIST ; ses 10\,000 derniers ; les 10\,000 de \texttt{t10k}\\
+lot $B$ & 256 (128 en reconnaissance, 128 en dessin), 201\,984 lignes\\
+mises à jour $K$, époques & 30\,000 ; 153,6\\
+optimiseur & AdamW, $\beta = (0{,}9 ;\ 0{,}98)$, $\epsilon = 10^{-8}$\\
+taux maximal $\eta$ & 0,003\\
+échauffement $W$ & 600 mises à jour (2\,\%), linéaire depuis $\eta/600$\\
+refroidissement $C$ & 3\,000 mises à jour (le dernier dixième), en cosinus\\
+décroissance des poids $\lambda$ & 0,1, découplée, sur tous les poids sauf $\delta$ et $\kappa$\\
+précision & produits en FP16 ; flux, normes, gradients et logits en float32 ; échelle de perte dynamique $\le 1$\\
+graine & 17 (initialisation et mélanges)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Précision numérique.} Le programme Rust multiplie en FP16 sur les cœurs tensoriels, les sommes partielles
+passant de FP16 à float32 tous les 128 produits, et garde en float32 le flux résiduel, chaque normalisation, chaque
+gradient sommé et les logits~\citep{micikevicius2018mixed}. Le gradient de $\sum\CE$ est formé avec une échelle de perte
+d'au plus 1. Une tranche du lot dont le gradient déborde est recalculée à un seizième de l'échelle ; celle-ci est divisée
+par deux après une mise à jour qui en a eu besoin et doublée de nouveau après 20 mises à jour qui n'en ont pas eu
+besoin. Un test du programme compare le gradient de tout le lot sur le GPU à une implémentation de référence en
+float64 : le gradient de chaque paramètre concorde à $2{,}3\times10^{-3}$ près en valeur relative.
+
+\paragraph{Lecture.} Pour lire une image, le modèle déroule l'ordre de reconnaissance jusqu'à \token{TEXT}, soit 787
+lignes, et y prend le plus probable des dix jetons de chiffre, d'après le softmax sur tout le vocabulaire.
+
+\paragraph{Dessin et guidage.} Pour dessiner un chiffre $c$, le modèle déroule l'ordre de dessin et tire les pixels un
+par un, dans l'ordre du serpent, parmi les deux jetons de pixel, à la ligne qui précède chacun. Soit
+\[ \ell_{\text{cond}} = z[\token{WHITE}] - z[\token{BLACK}] \]
+le logarithme du rapport des chances (log-odds) du blanc à cette ligne, après le chiffre, et $\ell_{\text{incond}}$ le même
+log-odds à la ligne correspondante de l'ordre de reconnaissance, qui contient les mêmes pixels jusque-là mais aucun
+chiffre. L'échantillonnage simple prend le blanc avec la probabilité $\sigma(\ell_{\text{cond}})$. Le guidage sans
+classifieur~\citep{ho2022classifier} d'intensité $g$ et de température $T$ tire selon
+\begin{equation}\label{eq:guidance}
+  P(\token{WHITE}) = \sigma\bigl(\ell/T\bigr),\qquad \ell = \ell_{\text{incond}} + g\,(\ell_{\text{cond}} - \ell_{\text{incond}}).
+\end{equation}
+Pour $g=1$, c'est la distribution propre du modèle ; pour $g=0$, le chiffre ne joue aucun rôle ; pour $g > 1$, chaque
+pixel penche davantage vers ce qui distingue le chiffre demandé. La règle de Bayes précise ce \og ce qui distingue \fg{},
+si l'on prend les deux ordres pour un seul modèle cohérent de $(x, c)$. En notant $x_{<s}$ les pixels déjà tirés,
+$p(\token{WHITE}\mid x_{<s}, c) = p(c \mid x_{<s}, \token{WHITE})\, p(\token{WHITE}\mid x_{<s})/p(c\mid x_{<s})$, et de
+même pour \token{BLACK}, donc
+\[
+\ell_{\text{cond}} - \ell_{\text{incond}} = \ln\frac{p(c \mid x_{<s}, \token{WHITE})}{p(c \mid x_{<s}, \token{BLACK})} :
+\]
+c'est ce que gagne l'hypothèse $c$ lorsque le pixel est blanc plutôt que noir. La différence est celle de deux ordres
+d'un même réseau, qui n'ont pas à concorder exactement entre eux ; l'identité est donc une lecture de
+l'\cref{eq:guidance} plutôt qu'une propriété garantie par l'entraînement. Ce qui compte en pratique, c'est que
+$\ell_{\text{incond}}$ ne coûte rien. Le guidage demande d'ordinaire un modèle entraîné aussi sans sa condition, par
+exemple en supprimant une partie des étiquettes ; ici, le préfixe de l'ordre de reconnaissance est exactement ce modèle.
+L'\cref{alg:draw} dessine un lot ; la log-probabilité qu'il rapporte est celle du dessin sous la distribution propre du
+modèle après le chiffre, quel que soit l'échantillonnage.
+
+\begin{algorithm}[t]
+\caption{Dessin avec un guidage $g$ et une température $T$.}\label{alg:draw}
+\begin{algorithmic}[1]
+\Require chiffre $c$
+\State lignes de dessin : \token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE} ;\quad lignes de reconnaissance : \token{IMAGE}
+\For{pas $s = 0,\dots,783$}
+  \State $\ell_{\text{cond}} \gets$ log-odds de \token{WHITE} à la dernière ligne de dessin, après le chiffre
+  \State $\ell_{\text{incond}} \gets$ log-odds de \token{WHITE} à la dernière ligne de reconnaissance \Comment{omis si $g=1$}
+  \State $x_s \gets \token{WHITE}$ avec la probabilité $\sigma\bigl((\ell_{\text{incond}} + g(\ell_{\text{cond}} - \ell_{\text{incond}}))/T\bigr)$, sinon \token{BLACK}
+  \State $\log P \gets \log P + \ln\sigma(\pm\ell_{\text{cond}})$ \Comment{$+$ pour le blanc, $-$ pour le noir}
+  \State ajouter $x_s$ aux deux séquences
+\EndFor
+\State \Return l'image, avec $x_s$ au pixel du pas $s$ du serpent, et $\log P$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Expériences}\label{sec:experiments}
+
+\paragraph{Cadre.} Toutes les exécutions utilisent une GeForce RTX 5070 Ti (16 Go, 300 W). Le programme d'origine est
+écrit en Rust avec des noyaux CUDA écrits à la main ; le portage en PyTorch de l'\cref{app:python} lit ses points de
+contrôle. Toutes les exécutions ont une largeur de 128, 8 têtes, un lot de 256, 2\,\% d'échauffement, un taux maximal de
+0,003, une décroissance des poids de 0,1 et la graine 17, et ne diffèrent que par la profondeur, la largeur feed-forward
+et la durée. La partie de validation est formée des 10\,000 derniers chiffres d'entraînement de MNIST, jamais utilisés
+pour l'entraînement ; la partie de test ne sert qu'aux résultats rapportés. Le programme Rust entraîne le plus petit
+modèle en 0,027 seconde par mise à jour, soit 9\,441 chiffres par seconde : 30\,000 mises à jour en 13,6 minutes.
+
+\subsection{Entraînement}
+
+La \cref{fig:curves} montre les pertes du plus petit modèle sur les lots d'entraînement, pour l'exécution Rust et pour
+une exécution PyTorch indépendante de la même recette (\cref{sec:replica}). Toutes deux quittent l'état initial décrit
+à la \cref{sec:model} en moins de 100 mises à jour. Toutes deux font un saut lorsque le taux atteint son maximum, à la
+mise à jour 600 : la perte d'image, moyennée sur les deux ordres, monte à 888 nats dans l'exécution Rust et à 683 dans
+l'exécution PyTorch (l'exécution Rust monte aussi à 520 à la mise à jour 300), et toutes deux repassent sous 100 nats
+avant la mise à jour 900. L'entropie croisée du chiffre après l'image chute ensuite de deux ordres de grandeur, entre
+0,004 et 0,18 nat sur les lots d'entraînement de l'exécution Rust à partir de la mise à jour 10\,000. La perte d'image se
+stabilise vers 55 nats par chiffre, soit 0,07 nat par pixel, et elle est inférieure d'environ 2,7 nats après le chiffre
+à ce qu'elle est sans lui. La cible chiffre de l'ordre de dessin reste à $\ln 10$, comme il se doit, puisque rien ne la
+précède.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=0.475\textwidth, height=5.6cm,
+  xlabel={mise à jour}, xmin=0, xmax=30000, scaled x ticks=false, xtick={0,10000,20000,30000},
+  grid=major, grid style={gray!20}, legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85,
+  text opacity=1}, tick label style={font=\scriptsize}, label style={font=\small}, each nth point=1]
+\nextgroupplot[ymode=log, ymin=0.002, ymax=200, ylabel={entropie croisée du chiffre, nats}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=digit] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=digit] {figures/curve-python.dat};
+  \addplot[gray, dashed, domain=0:30000] {ln(10)};
+  \legend{Rust, PyTorch, $\ln 10$}
+\nextgroupplot[ymin=45, ymax=110, ylabel={image, nats par chiffre}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=image] {figures/curve-rust.dat};
+  \addplot[blue!40, thin] table[x=update, y=given] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=image] {figures/curve-python.dat};
+  \addplot[orange!45, thin] table[x=update, y=given] {figures/curve-python.dat};
+  \legend{Rust sans le chiffre, Rust après le chiffre, PyTorch sans le chiffre, PyTorch après le chiffre}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Pertes d'entraînement du plus petit modèle, sur les lots d'entraînement, toutes les 100 mises à jour. À
+gauche : l'entropie croisée du chiffre après l'image (reconnaissance). À droite : l'entropie croisée de l'image, sommée
+sur ses 788 cibles, sans le chiffre (ordre de reconnaissance) et après lui (ordre de dessin). Le taux est constant de la
+mise à jour 600 à la mise à jour 27\,000, puis décroît selon un cosinus.}\label{fig:curves}
+\end{figure}
+
+\subsection{Reconnaissance et taille du modèle}
+
+Le \cref{tab:runs} présente la recherche de taille. Le premier modèle, à 4 blocs et de largeur feed-forward 512
+(788\,648 paramètres), reconnaît 99,13\,\% des chiffres de validation et 99,07\,\% des chiffres de test en 20\,000 mises
+à jour. Son taux de reconnaissance a augmenté tout au long de l'exécution : 98,09\,\% à la mise à jour 7\,000, 98,47\,\%
+à 11\,000, 99,13\,\% à la fin, les 2\,000 dernières mises à jour étant celles où le taux d'apprentissage décroît. Un quart
+de sa largeur feed-forward conserve 99\,\% avec moitié moins de paramètres. Diviser plutôt la profondeur par deux, à
+nombre de paramètres égal, n'y parvient pas. Vers 395\,000 paramètres, quatre blocs de largeur feed-forward 128
+reconnaissent 99,05\,\% de la validation, et deux blocs de largeur feed-forward 512, 98,42\,\%. La profondeur compte ici
+davantage que la largeur feed-forward. Trois blocs de largeur feed-forward 128 atteignent 98,95\,\% en 20\,000 mises à
+jour et 99,12\,\% en 30\,000, ce qui en fait le plus petit modèle à 99\,\% que nous ayons trouvé : \textbf{99,09\,\% des
+chiffres de test avec 297\,120 paramètres}. Deux blocs de largeur feed-forward 128 restent en deçà même avec 40\,000
+mises à jour, à 98,66\,\% des chiffres de test.
+
+\begin{table}[t]
+\centering\small
+\caption{La recherche de taille. Toutes les exécutions : largeur 128, 8 têtes, lot de 256, taux 0,003, graine 17.
+Colonnes d'image : entropie croisée en validation des 788 cibles après \token{IMAGE}, en nats par chiffre, sans le
+chiffre et après lui. Dernière colonne : 100 échantillons simples en fin d'exécution, lus par le modèle qui les a
+dessinés.}\label{tab:runs}
+\setlength{\tabcolsep}{3.2pt}\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+blocs & FFN & paramètres & mises à jour & $\lambda$ & validation & test & image & après chiffre & dessins\\
+\midrule
+4 & 512 & 788\,648 & 2\,000 & 0,1 & 96,42 & 96,14 & 59,4 & 55,7 & 79\\
+4 & 512 & 788\,648 & 20\,000 & 0,1 & 99,13 & 99,07 & 55,9 & 53,3 & 91\\
+4 & 512 & 788\,648 & 4\,300 sur 20\,000 & 1,0 & \multicolumn{5}{l}{arrêtée : perte du chiffre de 2,34 nats à 1\,000 et 4\,000}\\
+4 & 128 & 395\,432 & 20\,000 & 0,1 & 99,05 & 99,09 & 55,1 & 52,4 & 91\\
+2 & 512 & 395\,416 & 20\,000 & 0,1 & 98,42 & 98,44 & 55,9 & 52,9 & 93\\
+3 & 128 & 297\,120 & 20\,000 & 0,1 & 98,95 & 98,90 & 55,3 & 52,5 & 95\\
+\textbf{3} & \textbf{128} & \textbf{297\,120} & \textbf{30\,000} & 0,1 & \textbf{99,12} & \textbf{99,09} & 55,4 & 52,7 & 91\\
+2 & 128 & 198\,808 & 40\,000 & 0,1 & 98,66 & 98,64 & 55,8 & 52,8 & 91\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Une décroissance des poids de 1,0, dix fois la valeur par défaut, a laissé le chiffre au niveau du hasard : sa perte
+était de 2,34 nats aux mises à jour 1\,000 et 4\,000, contre $\ln 10 = 2{,}30$, et l'exécution a été arrêtée à la mise à
+jour 4\,300. Nous n'en avons pas cherché la cause. Une piste possible : presque chaque poids alimente ici une
+normalisation qui annule son échelle ; la décroissance réduit donc la norme des poids et rend chaque pas, à taux égal,
+plus grand par rapport à elle.
+
+La \cref{fig:accuracy} suit le taux de reconnaissance en validation de l'exécution PyTorch de la plus petite recette au
+fil de l'entraînement.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=5.4cm, xlabel={mise à jour}, ylabel={exactitude en validation, \%}, xmin=0,
+  xmax=30500, ymin=94, ymax=99.6, scaled x ticks=false, xtick={0,5000,10000,15000,20000,25000,30000},
+  grid=major, grid style={gray!20}, tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1}, legend pos=south east]
+  \addplot[orange!85!black, mark=*, mark size=1.1pt] table[x=update, y=accuracy] {figures/accuracy-python.dat};
+  \addplot[only marks, mark=square*, mark size=2pt, orange!85!black] coordinates {(30000, \ReplicaValidation)};
+  \addplot[only marks, mark=diamond*, mark size=3pt, blue!70!black] coordinates {(30000, 99.12)};
+  \addplot[gray, dashed, domain=0:30500] {99};
+  \legend{exécution PyTorch, PyTorch à la fin, Rust à la fin, 99\,\%}
+\end{axis}
+\end{tikzpicture}
+\caption{Taux de reconnaissance en validation de la plus petite recette (3 blocs, FFN 128) au fil de l'entraînement :
+l'exécution PyTorch, toutes les 500 mises à jour, et les deux exécutions à la fin. La marche après la mise à jour
+27\,000 est le refroidissement en cosinus.}\label{fig:accuracy}
+\end{figure}
+
+\subsection{Dessin}
+
+Échantillonnés selon sa propre distribution ($g = 1$, $T = 1$), les 1\,000 dessins du modèle à 4 blocs (100 de chaque
+chiffre) sont lus comme demandé 925 fois par lui-même et 929 fois par un autre modèle, le modèle à 4 blocs de FFN 128
+(\cref{tab:drawings}). À l'œil, la plupart des dessins mal lus sont un autre chiffre, dessiné entier et bien. Quand on
+lui demandait un 8, le modèle a dessiné des 5, des 3, des 6, un 0 et un 9 ; pour un 9, des 4, des 7, des 0 et des 8. Le
+dessin semble perdre le fil du chiffre dès que les premiers traits, en haut du serpent, penchent d'un autre côté.
+Abaisser la température à 0,7 a aggravé les choses, 903, bien que les dessins soient devenus plus probables
+($-38{,}3$ nats contre $-49{,}0$).
+
+Un guidage d'intensité 2 fait passer chaque modèle au-delà de 99\,\%. Le lecteur qui compte est le second, puisque le
+guidage pousse vers ce que le modèle dessinateur lui-même prend pour le chiffre. Pour le modèle de 788\,648 paramètres,
+le second lecteur prend 996 dessins sur 1\,000 pour le chiffre demandé ; pour le plus petit modèle à 99\,\%, 996
+également, et pour le modèle à deux blocs de 198\,808 paramètres, 998. L'intervalle de Wilson à
+95\,\%~\citep{wilson1927probable} de 996 sur 1\,000 va de 98,98\,\% à 99,84\,\%, et celui de 998, de 99,26\,\% à 99,94\,\%.
+Les dessins guidés ne sont pas moins probables sous le modèle que ses propres échantillons : $-47{,}9$ nats contre
+$-49{,}0$ pour le premier modèle. Dans la \cref{sec:examples}, ils ressemblent à une écriture manuscrite d'inclinaison
+et de trait variés, et non à un prototype unique par chiffre. Un guidage de 3 donne le même résultat que 2 (995). Le
+dessin n'a pas besoin de la profondeur qu'exige la reconnaissance : chaque modèle de la recherche dessine au moins 994
+chiffres sur 1\,000 comme demandé selon lui-même, et au moins 996 selon l'autre lecteur.
+
+\begin{table}[t]
+\centering\small
+\caption{1\,000 dessins (100 de chaque chiffre, graine 17), lus par le modèle dessinateur et par un autre. L'autre
+lecteur est le modèle à 4 blocs et FFN 128 pour les dessins du premier modèle, et le premier modèle pour tous les
+autres. Log-probabilité : celle du dessin sous le modèle dessinateur après le chiffre, par dessin.}\label{tab:drawings}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+blocs & FFN & paramètres & $T$ & $g$ & lus par lui-même & lus par l'autre & log-probabilité\\
+\midrule
+4 & 512 & 788\,648 & 1 & 1 & 925 & 929 & $-48{,}95$\\
+4 & 512 & 788\,648 & 0,7 & 1 & 903 & & $-38{,}29$\\
+4 & 512 & 788\,648 & 1 & 2 & 995 & 996 & $-47{,}93$\\
+4 & 512 & 788\,648 & 1 & 3 & 995 & & $-51{,}00$\\
+4 & 128 & 395\,432 & 1 & 1 & 948 & 945 & $-51{,}03$\\
+4 & 128 & 395\,432 & 1 & 2 & 998 & 998 & $-49{,}30$\\
+2 & 512 & 395\,416 & 1 & 2 & 999 & 998 & $-51{,}24$\\
+3 & 128 & 297\,120 (20\,000 m.~à~j.) & 1 & 2 & 995 & 996 & $-51{,}01$\\
+\textbf{3} & \textbf{128} & \textbf{297\,120} & 1 & 2 & \textbf{994} & \textbf{996} & $-49{,}01$\\
+2 & 128 & 198\,808 & 1 & 2 & 998 & 998 & $-51{,}27$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deux implémentations}\label{sec:replica}
+
+Le portage en PyTorch de l'\cref{app:python} implémente les \cref{alg:forward,alg:train,alg:draw} indépendamment du
+programme Rust, et lit et écrit son format de point de contrôle. Deux vérifications les comparent.
+
+\paragraph{Un point de contrôle, deux programmes.} Évalué par les deux programmes, le plus petit modèle entraîné en Rust
+donne les résultats du \cref{tab:agreement}. En FP16, les deux concordent jusqu'au dernier chiffre du taux de
+reconnaissance et à $2\times10^{-5}$ nat près pour la perte du chiffre. En bfloat16, le portage lit mal deux chiffres de
+test de plus, car bfloat16 garde 8 bits significatifs contre 11 pour FP16, et les logits, qu'aucune normalisation finale
+ne borne, atteignent environ 110. Le pas de dessin du portage, qui lit les clés et les valeurs en cache une ligne à la
+fois, concorde avec sa passe avant complète à $1{,}3\times10^{-4}$ près sur chaque logit de 6 chiffres de test, dans l'un
+et l'autre ordre, en float32.
+
+\begin{table}[t]
+\centering\small
+\caption{Le plus petit modèle entraîné en Rust, évalué par le programme Rust et par le portage PyTorch.}\label{tab:agreement}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+partie & programme & exactitude & chiffre, nats & image, nats & après chiffre, nats\\
+\midrule
+validation & Rust (FP16) & 99,12\,\% & 0,0287027 & 55,372 & 52,714\\
+validation & PyTorch, FP16 & 99,12\,\% & 0,0286998 & 55,373 & 52,713\\
+validation & PyTorch, bfloat16 & 99,12\,\% & 0,0288065 & 55,382 & 52,722\\
+test & Rust (FP16) & 99,09\,\% & 0,0323056 & 55,068 & 52,419\\
+test & PyTorch, FP16 & 99,09\,\% & 0,0322927 & 55,066 & 52,416\\
+test & PyTorch, bfloat16 & 99,07\,\% & 0,0324192 & 55,075 & 52,425\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Une recette, deux entraînements.} Le portage a entraîné la plus petite recette depuis son propre départ
+aléatoire (générateur de PyTorch, graine 17), avec ses propres mélanges et ses propres arrondis, pendant 30\,000 mises à
+jour en \num{\ReplicaMinutes} minutes (\num{\ReplicaRate} chiffres par seconde). Il reconnaît
+\num{\ReplicaValidation}\,\% des chiffres de validation et \num{\ReplicaTest}\,\% des chiffres de test, avec une perte du
+chiffre en test de \num{\ReplicaTestDigit} nat et des pertes d'image de \num{\ReplicaTestImage} et
+\num{\ReplicaTestGiven} nats ; la \cref{fig:accuracy} suit son taux de reconnaissance en validation. Le second
+entraînement de la recette tombe donc sur la ligne des 99\,\%, de part et d'autre : trois chiffres de validation en deçà,
+cinq chiffres de test au-delà. La marge du premier entraînement, 12 chiffres de validation, le laissait prévoir
+(\cref{sec:discussion}). Le programme Rust, lisant son point de contrôle, reconnaît \num{\ReplicaRustValidation}\,\% des
+chiffres de validation et \num{\ReplicaRustTest}\,\% des chiffres de test, soit un chiffre de test de plus, pour la même
+raison que la ligne bfloat16 du \cref{tab:agreement}. Ses 1\,000 dessins avec un guidage de 2 sont lus comme demandé
+\ReplicaDrawSelf{} fois par lui-même et \ReplicaDrawJudge{} fois par le modèle entraîné en Rust, avec une log-probabilité
+moyenne de \num{\ReplicaDrawLog} nats.
+
+\paragraph{Vitesse.} Le portage compile son pas d'entraînement avec \texttt{torch.compile} et calcule l'attention avec
+FlexAttention~\citep{dong2024flex}. Pour un bloc du modèle, des têtes de 16 canaux sur des tuiles de 64 lignes prennent
+3,8\,ms pour la passe avant et arrière d'un lot, contre 7,8\,ms pour le noyau flash-attention, qui traite les têtes de 16
+canaux comme des têtes de 32. Une mise à jour prend alors \num{\ReplicaUpdateSeconds}\,s dans l'exécution complète, contre
+0,027\,s pour le programme Rust. C'est au dessin que le portage est plus rapide. Le programme Rust recalcule tout le
+préfixe à chaque pixel et met 34,3\,s pour les 1\,000 dessins guidés du plus petit modèle. Le portage met en cache les
+clés et les valeurs, compile le pas d'une ligne et rejoue un pixel de tous les dessins sous la forme d'un seul graphe
+CUDA, ce qui prend 3,3\,s pour 1\,000 dessins et 0,11\,s pour 8.
+
+\subsection{Ce que les positions ont appris}
+
+Le \cref{tab:frequencies} donne les huit fréquences apprises par les deux entraînements du plus petit modèle, et le
+\cref{tab:gains} les gains. Les deux entraînements sont partis de poids différents et ont vu les chiffres dans des ordres
+différents ; ils ont pourtant déplacé de la même façon les quatre fréquences les plus rapides. Les bandes les plus
+rapides ont un peu ralenti, entre 0,70 et 0,94 radian par pixel, soit une période de 7 à 9 pixels. Les bandes parties de
+0,1 ont presque doublé dans les deux entraînements, entre 0,18 et 0,20, ce qui raccourcit leur période de 63 pixels à
+environ 33, proche de l'étendue du plan qu'occupent les lignes (positions 0 à 32). Les entraînements diffèrent sur les
+bandes lentes. Celles parties de 0,01 ont été multipliées par des facteurs compris entre 1,05 et 4,8, davantage dans
+l'entraînement Rust. Parmi les plus lentes, trois sont restées à moins d'un tiers de leur valeur initiale et une, la
+bande $x$ de l'entraînement PyTorch, est montée à 0,0037. Même cette bande tourne d'au plus 0,12 radian sur tout le
+plan ; elle agit donc de façon presque linéaire dans le décalage.
+
+La plupart des gains sont restés entre 0,25 et 2,6 : 23 sur 24 dans l'entraînement Rust et 21 sur 24 dans
+l'entraînement PyTorch. Les autres sont devenus nets : une tête du premier bloc de l'entraînement Rust à 7,3, et trois
+têtes du dernier bloc de l'entraînement PyTorch à 5,3 ; 27,3 et 36,7. À la dernière ligne, un gain de 36,7 autorise des
+logits jusqu'à $4 \cdot 36{,}7 \cdot \ln(788 + e) \approx 979$, assez pour que la tête porte son attention sur une seule
+ligne. Nous n'avons pas examiné vers quelles lignes se tournent ces têtes.
+
+\begin{table}[t]
+\centering\small
+\caption{Fréquences rotatives $\omega_j = e^{\delta_j + b_j}$, en radians par pixel, au départ et après l'entraînement.}\label{tab:frequencies}
+\begin{tabular}{@{}cccrr@{}}
+\toprule
+bande $j$ & axe & départ & Rust & PyTorch\\
+\midrule
+\tablerows{figures/frequencies.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Gains d'attention $\kappa_h$ après l'entraînement, par bloc et par tête (départ : 1).}\label{tab:gains}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+entraînement & bloc & \multicolumn{8}{c}{têtes 1 à 8}\\
+\midrule
+\tablerows{figures/gains.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Exemples}\label{sec:examples}
+
+\paragraph{Image $\to$ chiffre.} La \cref{fig:reading} montre les 24 premiers chiffres de test tels que les lit le plus
+petit modèle, et 24 des \misreadcount{} chiffres de test qu'il lit mal. Chaque case donne l'étiquette, le chiffre lu et
+la probabilité de ce chiffre.
+
+\begin{figure}[t]
+\centering\setlength{\tabcolsep}{1.5pt}
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/reading.tex}
+\end{tabular}
+\par\medskip
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/misread.tex}
+\end{tabular}
+\caption{En haut : les 24 premiers chiffres de test, étiquette $\to$ chiffre lu, et la probabilité du chiffre lu. En
+bas : 24 des chiffres de test que le plus petit modèle lit mal, binarisés tels qu'il les voit.}\label{fig:reading}
+\end{figure}
+
+\paragraph{Chiffre $\to$ image.} La \cref{fig:drawings} montre les dessins du plus petit modèle, dix de chaque chiffre,
+tirés selon sa propre distribution et avec un guidage de 2, et la \cref{fig:misdrawn} les dessins mal lus.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17.png}
+\caption{Échantillonnage simple ($g = 1$, $T = 1$) : 91 de ces 100 dessins sont lus comme demandé.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17-t1-g2.png}
+\caption{Guidage 2 : les dix premiers de chaque chiffre sur 1\,000, dont 994 sont lus comme demandé par le modèle
+lui-même et 996 par le modèle à 4 blocs.}
+\end{subfigure}
+\caption{Dessins du plus petit modèle (297\,120 paramètres), les chiffres 0 à 9 en colonnes. Chacun a été dessiné pixel
+par pixel le long du serpent.}\label{fig:drawings}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17.png}
+\caption{Les 9 des 100 échantillons simples que le modèle a mal lus, dans la colonne du chiffre demandé.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17-t1-g2.png}
+\caption{Les 4 des 1\,000 dessins guidés que l'autre lecteur a mal lus.}
+\end{subfigure}
+\caption{Dessins lus comme un autre chiffre, dans la colonne du chiffre demandé. À l'œil, les échantillons simples qui
+échouent sont pour partie d'autres chiffres dessinés entiers (pour un 9, un 7 et un 1 ; pour un 7, quelque chose comme
+un 9) et pour partie des formes informes ; les quatre échecs guidés sont tous des 4 mal formés.}\label{fig:misdrawn}
+\end{figure}
+
+\section{Discussion et limites}\label{sec:discussion}
+
+\paragraph{Les marges sont minces.} 99,12\,\% des 10\,000 chiffres de validation, c'est 12 chiffres au-dessus de la ligne,
+environ 1,3 erreur type de 0,09 point, et chaque taille n'a été exécutée qu'une fois, avec une seule graine. La frontière
+de 99\,\% en reconnaissance entre 2 et 3 blocs est donc une observation sur ces exécutions, non un seuil net.
+L'entraînement PyTorch de la même recette depuis un autre départ aléatoire en est un second échantillon, et il tombe sur
+la ligne : \num{\ReplicaValidation}\,\% en validation, \num{\ReplicaTest}\,\% en test (\cref{sec:replica}).
+
+\paragraph{Les lecteurs sont apparentés.} Le lecteur indépendant des dessins est un autre modèle de cet article, entraîné
+sur les mêmes 50\,000 chiffres. Il a concordé avec le modèle dessinateur à 4 dessins sur 1\,000 près dans chaque réglage,
+mais un lecteur d'une autre nature, un classifieur convolutif ou une personne, pourrait être en désaccord avec les deux.
+
+\paragraph{Ce qui n'a pas été testé.} Nous n'avons comparé ni les positions 2D à des positions 1D le long du serpent, ni
+le serpent à un balayage rangée par rangée ; la \cref{sec:indexing} motive la conception mais ne la mesure pas. La
+largeur est de 128 parce que les noyaux matriciels du programme Rust travaillent sur des tuiles de 128 sur 128, et non
+parce qu'un modèle plus étroit aurait été essayé. La binarisation à 128 supprime les niveaux de gris des traits
+anticrénelés de MNIST ; les taux de reconnaissance sont ceux de chiffres binarisés, sans augmentation de données, et
+restent en dessous des 99,7\,\% et plus des réseaux convolutifs entraînés pour la seule reconnaissance.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Les deux objectifs ont été atteints par un seul modèle, et un petit. Un transformeur causal de 297\,120 paramètres lit
+chaque pixel d'un chiffre comme un jeton à part entière. Étant donné l'image, il nomme le chiffre pour 99,09\,\% du jeu
+de test de MNIST ; étant donné un chiffre, il en dessine un qu'un lecteur indépendant prend pour ce chiffre 996 fois sur
+1\,000. Rien en lui n'est propre aux images, sauf l'endroit où se placent ses lignes : un serpent qui garde le pixel le
+plus récent à côté de celui qu'on dessine, et un plan dans lequel \og au-dessus \fg{} et \og à gauche \fg{} sont partout
+les mêmes décalages.
+
+La moitié la plus surprenante fut le dessin. Le modèle a appris à dessiner avant d'apprendre à lire aussi bien que nous
+le demandions : même deux blocs dessinent 99,8\,\% des chiffres comme demandé, alors que la reconnaissance en exige trois.
+Ce qui lui manquait n'était pas le savoir-faire mais la volonté de rester dans le sujet, et le remède était déjà en lui.
+Un modèle qui lit les images avant leurs étiquettes a appris, par surcroît, à quoi ressemble une image sans aucune
+étiquette, ce qui est précisément la référence à laquelle se compare le guidage sans classifieur.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\crefalias{section}{appendix}
+
+\section{Le programme PyTorch}\label{app:python}
+
+\texttt{python/capri\_milli\_mnist.py} entraîne le modèle, l'évalue et dessine avec lui, et lit et écrit les points de
+contrôle du programme Rust (\texttt{model.bin} : un en-tête de réglages et de comptes, puis les paramètres et les deux
+moments d'AdamW en float32 petit-boutiste, dans l'ordre $\Emb$, $\delta$, puis par bloc $W_{qkv}$, $W_O$,
+$W_{\mathrm{up}}$, $W_{\mathrm{down}}$, $\kappa$). Il nécessite Python~3.15 et PyTorch~2.16 (\texttt{uv sync} dans
+\texttt{python/}), les quatre fichiers IDX de MNIST dans \texttt{data/}, et s'exécute sur le GPU s'il y en a un.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+uv run capri_milli_mnist.py eval --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+uv run capri_milli_mnist.py draw --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge ../runs/w128-u20000-lr0.003
+\end{lstlisting}
+\texttt{CapriMilli.forward} est l'\cref{alg:forward} sur des séquences entières, et \texttt{CapriMilli.step} la même
+chose pour une ligne, avec un cache de clés et de valeurs ; \texttt{objective}, \texttt{rate} et \texttt{train} forment
+l'\cref{alg:train}, avec l'AdamW fusionné de PyTorch et un gradient scaler maintenu à l'échelle de perte 1 du programme
+Rust, qui ne croît jamais ; \texttt{draw} est l'\cref{alg:draw}. Les produits sont en FP16 sur le GPU et en float32 sur
+le CPU. Le programme est reproduit tel quel, avec ses commentaires en anglais.
+
+\lstinputlisting[style=program]{../python/capri_milli_mnist.py}
+
+\section{L'interface web}\label{app:web}
+
+\texttt{python/web.py} sert une page pour un point de contrôle entraîné par l'un ou l'autre programme :
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+uv run web.py --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+# puis ouvrir http://localhost:8000
+\end{lstlisting}
+Sur la gauche, on dessine un chiffre à la souris ou au doigt. Quand le trait se termine, la page place l'encre dans le
+cadre de MNIST : sa boîte englobante est mise à l'échelle pour tenir dans $20\times20$ pixels, moyennée sur chaque pixel
+qu'elle couvre, et déplacée pour que son centre de masse tombe au centre de l'image $28\times28$. La page binarise
+ensuite à 128, montre l'image que le modèle va lire et trace les probabilités que le modèle donne aux dix chiffres. Un
+bouton charge à la place un chiffre de test au hasard. Sur la droite, on choisit un chiffre, un guidage et une
+température, et le serveur dessine huit exemplaires de ce chiffre (\cref{alg:draw}), avec un pas compilé et capturé sous
+forme de graphe CUDA au démarrage du serveur. La page dévoile chaque dessin pixel par pixel le long du serpent, dans
+l'ordre où il a été dessiné, et indique comment le modèle le lit.
+
+\lstinputlisting[style=program]{../python/web.py}
+
+\section{Reproduction}\label{app:reproduction}
+
+Le programme Rust et ses exécutions se trouvent dans \texttt{experiments/capri\_milli\_mnist} :
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cargo build --release
+./target/release/capri-milli-mnist train --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --depth 3 --ffn 128 --updates 30000 --lr 0.003 --warmup-percent 2
+./target/release/capri-milli-mnist eval --run runs/w128-d3-f128-u30000-wd0.1-lr0.003
+./target/release/capri-milli-mnist draw --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge runs/w128-u20000-lr0.003
+\end{lstlisting}
+L'entraînement PyTorch de la \cref{sec:replica}, l'évaluation de son point de contrôle par le programme Rust, et ses
+dessins guidés, lus par le modèle entraîné en Rust :
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd python
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+cd ..
+./target/release/capri-milli-mnist eval \
+    --run runs/python-depth3-feedforward128-updates30000 \
+    > runs/python-depth3-feedforward128-updates30000/rust-eval.log
+cd python
+uv run capri_milli_mnist.py draw --run ../runs/python-depth3-feedforward128-updates30000 \
+    --samples 100 --guidance 2 --judge ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    > ../runs/python-depth3-feedforward128-updates30000/draw-guided.log
+\end{lstlisting}
+Ensuite, \texttt{paper/build.sh} écrit les figures et les tableaux de cet article à partir des deux exécutions et le
+compose, en anglais, en français et en russe.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd paper && ./build.sh
+\end{lstlisting}
+Les fichiers de MNIST sont ceux du miroir de PyTorch \url{https://ossci-datasets.s3.amazonaws.com/mnist/}, dont les
+sommes MD5 sont celles que vérifie torchvision, décompressés dans \texttt{data/}.
+
+\end{document}
