@@ -170,4 +170,21 @@ theorem frozenState_withDown (activationBound : ℝ) (plan : Timetable)
     rw [frozenState_succ _ _ _ inside, frozenState_succ _ _ _ inside,
       previous (Nat.le_of_succ_le early), unchanged]
 
+/-! The witnesses, at the recorded shape: the first of two stages at the zero start. -/
+
+example (pace : ℕ → ℕ → Coordinate (divisionShape trainedShape) → ℝ) :=
+  releasedRun_succ (shape := trainedShape) 6 ⟨1, 1, 1⟩ pace 0 (stage := 3) (by decide)
+
+example (pace : ℕ → ℕ → Coordinate (divisionShape trainedShape) → ℝ) :=
+  releasedRun_congr (shape := trainedShape) 6 (plan := ⟨1, 1, 1⟩)
+    (other := ⟨1, 1, fun stage => stage + 1⟩) rfl (pace := pace) (replaced := pace) 0 (stage := 1)
+    (fun _ _ => rfl) (fun past early => by simp [Nat.lt_one_iff.1 early]) fun _ _ _ _ _ => rfl
+
+example := continuous_withDown (shape := trainedShape) (source := ℝ)
+  (weights := fun number _ => number) (by fun_prop) 1 (down := fun _ => 0) continuous_const
+
+example := frozenState_succ (shape := trainedShape) 6 ⟨1, 1, 1⟩ 0 (stage := 3) (by decide)
+
+example := frozenState_withDown (shape := trainedShape) 6 ⟨1, 1, 1⟩ 0 2 0 (stage := 1) (by decide)
+
 end Transformer.CapriMilli.Wide

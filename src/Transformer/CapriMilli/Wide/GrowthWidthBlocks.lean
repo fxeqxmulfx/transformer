@@ -11,7 +11,8 @@ network of `experiments/capri_milli_v3/capri_milli_v3.cu` with one pass. On a ba
 channels, with the unit `keptSize * n` of `GrowthWidth.lean`,
 
 * the gap is at least `3 / 4` of the unit (`Balanced.separated`);
-* at the row of a token plus one scaled write no class leads another by more than `16` units;
+* at the row of a token plus one scaled write no class leads another by more than `16` units
+  (`Balanced.start_behind_le`);
 * `log (2 classes)` is assumed to be at most `6` units, which is so for `97` classes and the
   variance `1 / n` at every `n ≥ 97` (`TrainingWidths.lean`).
 

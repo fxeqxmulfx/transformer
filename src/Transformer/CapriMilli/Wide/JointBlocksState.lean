@@ -182,4 +182,17 @@ theorem TrainedUpTo.exists_writes (one_pass : shape.passes = 1) {activationBound
   · simp only [dite_eq_left inside]
     exact trained.nearly ⟨stage, inside⟩ inside question write write_le
 
+/-! The witnesses, at the recorded shape. `TrainedUpTo.exists_writes` is applied to trained weights
+in `JointBlocksAnswers.lean`. -/
+
+example (unit : Inner (divisionShape trainedShape).toShape) :=
+  analyticAt_unitsOn (shape := trainedShape) 6 1 (rows := fun _ _ _ => 1) (point := 0)
+    (fun _ _ => analyticAt_const) ((0, 1), 0) unit
+
+example := analyticAt_blockWrite (shape := trainedShape) 6 1 (rows := fun _ _ _ => 1) (point := 0)
+  (fun _ _ => analyticAt_const) ((0, 1), 0) (0, 0, 0)
+
+example := continuous_crossEntropy_after (shape := trainedShape) 6 2 ((0, 1), 0)
+  (write := fun _ _ => 1) fun _ _ => analyticAt_const
+
 end Transformer.CapriMilli.Wide

@@ -18,6 +18,9 @@ number of blocks serves all widths from `97` on (`exists_blocks_enoughStages_eve
 * below the width where that probability is small enough there are finitely many pairs of numbers of
   heads and bands, and each has its number of blocks. The largest of these and `1800` is the number.
 
+The argument works for any property of the start that all balanced tables have
+(`exists_blocks_everyWidth`).
+
 The number is not computed. The network has one pass, as in `GrowthNetwork.lean`, and `Out` is zero
 in every block after the first.
 -/

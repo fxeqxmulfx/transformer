@@ -121,4 +121,7 @@ theorem exists_goodStarts {chance threshold level : ℝ} (chance_pos : 0 < chanc
   have reached := runs steps steps_mem last late soon _ good.1 good.2 (low good.1) pace own pace_mem
   rwa [mul_div_cancel₀ _ two_ne_zero] at reached
 
+/-! `JointRateAnswers.lean` and `JointFallAnswers.lean` apply the theorem, and `JointRateOne.lean`
+and `JointFallOne.lean` apply theirs to numbers. -/
+
 end Transformer.CapriMilli.Wide

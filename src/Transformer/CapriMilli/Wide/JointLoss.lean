@@ -153,4 +153,12 @@ theorem restsAt_stageLoss (one_pass : shape.passes = 1) {activationBound decay :
     (norm_embedLast_sub parameters)).of_add_const _
       (jointLoss_embedLast one_pass activationBound decay parameters)
 
+/-! The witnesses, at the recorded shape. `restsAt_stageLoss` is applied to zero weights in
+`JointTrap.lean`. -/
+
+example := embedLast_apply_of_notMem (shape := trainedShape) 0 0 (coordinate := .table 0 (0, 0, 0))
+  fun ⟨_, same⟩ => by cases same
+
+example := jointLoss_embedLast (shape := trainedShape) rfl 6 (1 / 100) 0 0
+
 end Transformer.CapriMilli.Wide
