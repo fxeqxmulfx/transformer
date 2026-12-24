@@ -49,3 +49,9 @@ planes of the own wave 0.14, outside them 0.22), before the slopes of any other:
    `−Upᵀ G` (they lower the wrong answer `q = a`), and `G e_k` is not along `e_k`: 96 random rows in 128 channels mix the waves by `|e_j·e_k|`, 95 terms of 1/11 each, about as much as the own
    term. So the formulas with `G` in them (`⟨Upᵀ G e, Down e⟩` and the like) should raise what is caught by at least 0.05 beyond all formulas without.
 9. The rest is what the half of the cells leaks between the waves. On the whole table (`equal+whole`) the share outside the own planes falls from 0.49 to 0.30.
+
+Written before any network of the recipe `others` was trained:
+
+10. A causal form of the same question. With equal powers keep the start's `Up`, `Down` and 24 of its 47 waves and take the other 23 from another start (`others:500`), same cells. If a wave's strength
+    is its own affair with the units, the order among the 24 kept waves stays (correlation 0.8 or more after 1000 updates); if it is an affair among the waves it goes. From the shares of the slopes: 0.6
+    after 450 updates and 0.45 after 1000 on the half; on the whole table 0.1 more. The 23 new waves against the old ones: 0 ± 0.1.

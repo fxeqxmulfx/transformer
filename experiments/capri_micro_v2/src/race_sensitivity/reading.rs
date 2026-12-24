@@ -70,10 +70,10 @@ pub fn compare(file: &Path, words: &[&str]) -> Result<()> {
     let updates: Vec<usize> = all[&format!("{base}/{}", seeds[0])].keys().copied().collect();
     let mut recipes: Vec<&str> = all.keys().filter_map(|run| Some(run.split_once('/')?.0)).collect();
     recipes.dedup();
-    println!("recipe,update,networks,strength,table,wins");
+    println!("recipe,update,networks,strength,table,wins,strengths of the kept waves,of the replaced");
     for recipe in recipes.iter().filter(|recipe| words.len() == 1 || words.contains(recipe)) {
         for update in &updates {
-            let mut columns = [const { Vec::new() }; 3];
+            let mut columns = [const { Vec::new() }; 5];
             for (place, seed) in seeds.iter().enumerate() {
                 // The base against itself says nothing: it is compared with the next seed's.
                 let other = if *recipe == base { seeds[(place + 1) % seeds.len()] } else { seed };
@@ -84,11 +84,18 @@ pub fn compare(file: &Path, words: &[&str]) -> Result<()> {
                     columns[0].push(correlation(&first.strength, &second.strength));
                     columns[1].push(correlation(&first.table, &second.table));
                     columns[2].push(correlation(&first.wins, &second.wins));
+                    let kept = super::kept(seed.parse()?);
+                    for (column, wanted) in [(3, true), (4, false)] {
+                        let part = |all: &[f64]| -> Vec<f64> {
+                            all.iter().zip(&kept).filter(|(_, kept)| **kept == wanted).map(|(value, _)| *value).collect()
+                        };
+                        columns[column].push(correlation(&part(&first.strength), &part(&second.strength)));
+                    }
                 }
             }
             let name = if *recipe == base { "next seed" } else { recipe };
-            let [strength, table, wins] = columns.each_ref().map(|column| mean_error(column));
-            println!("{name},{update},{},{strength},{table},{wins}", columns[0].len());
+            let [strength, table, wins, kept, replaced] = columns.each_ref().map(|column| mean_error(column));
+            println!("{name},{update},{},{strength},{table},{wins},{kept},{replaced}", columns[0].len());
         }
     }
     Ok(())

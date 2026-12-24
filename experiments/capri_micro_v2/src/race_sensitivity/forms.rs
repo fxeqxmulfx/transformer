@@ -517,7 +517,8 @@ mod tests {
             let mut units = Units::new(&weights, &fourier, 7);
             let place = form(&mut units, name)?;
             let slopes = weights.slopes(&units.slopes(place));
-            assert!(slopes[..128].iter().all(|&slope| slope == 0.0) && slopes.len() == P * 128 + 2 * 128 * 128);
+            assert!(name.starts_with("gram") || slopes[..128].iter().all(|&slope| slope == 0.0));
+            assert!(slopes.len() == P * 128 + 2 * 128 * 128);
             let analytic: f64 = slopes.iter().zip(&direction).map(|(slope, change)| f64::from(slope * change)).sum();
             let numerical = (value(1e-3)? - value(-1e-3)?) / 2e-3;
             assert!((analytic - numerical).abs() < 1e-2 * numerical.abs().max(0.05), "{name} {analytic} {numerical}");

@@ -206,6 +206,27 @@ fn equalize(table: &mut [f32], width: usize, fourier: &Fourier) {
     }
 }
 
+/// Which of the frequencies 1 to 47, from place 0, the recipe `others` keeps: 24 of them, drawn by the seed.
+fn kept(seed: u32) -> Vec<bool> {
+    let mut all: Vec<bool> = (0..FREQUENCIES - 1).map(|place| place < FREQUENCIES / 2).collect();
+    data::Random(0x6f74686572730000 + u64::from(seed)).shuffle(&mut all);
+    all
+}
+
+/// The waves of `table` at the places that `taken` names are given over to those of `other`; the rows keep their lengths.
+fn exchange(table: &mut [f32], other: &[f32], width: usize, fourier: &Fourier, taken: impl Fn(usize) -> bool) {
+    let [(rows, scales), (others, _)] = [&*table, other].map(|table| normalized(table, width));
+    let (mut rows, others) = (wide(&rows), wide(&others));
+    for frequency in (1..FREQUENCIES).filter(|frequency| taken(frequency - 1)) {
+        let (own, mut change) = (fourier.wave(&rows, frequency), fourier.wave(&others, frequency));
+        change.values.iter_mut().zip(&own.values).for_each(|(change, own)| *change -= own);
+        fourier.add_rows(&mut rows, &change, frequency);
+    }
+    for ((table, row), scale) in table.chunks_exact_mut(width).zip(rows.chunks_exact(width)).zip(scales) {
+        table.iter_mut().zip(row).for_each(|(table, row)| *table = *row as f32 * scale);
+    }
+}
+
 /// A network to train: its first weights, its cells and their order.
 struct Start {
     params: Vec<f32>,
@@ -216,7 +237,7 @@ struct Start {
 impl Start {
     /// The start of `seed`, changed by the words of `recipe`, joined by `+`, one after another: `plain`, `equal` (the
     /// row powers), `flip-PART` (its sign), `mix-PART:COSINE:SHIFT` (cosine times it, sine times that of the seed
-    /// plus the shift), `half:SHIFT` (cells and order of another seed), `order:SHIFT`, `whole` (the whole table). A part is
+    /// plus the shift), `others:SHIFT` (the waves outside `kept` from that seed), `half:SHIFT` (cells and order of another seed), `order:SHIFT`, `whole` (the whole table). A part is
     /// `table`, `up`, `down` or `units`.
     fn new(seed: u32, recipe: &str, shape: Shape, fourier: &Fourier) -> Result<Self> {
         let first = |seed| data::initial(seed, shape.width, shape.depth, shape.hidden);
@@ -237,6 +258,11 @@ impl Start {
                 ["plain"] => {}
                 ["equal"] => equalize(&mut params[..shape.up(0)], shape.width, fourier),
                 ["whole"] => whole = true,
+                ["others", shift] => {
+                    let other = first(seed + shift.parse::<u32>()?);
+                    let kept = kept(seed);
+                    exchange(&mut params[..shape.up(0)], &other[..shape.up(0)], shape.width, fourier, |at| !kept[at]);
+                }
                 ["half", shift] => (half, order) = (half + shift.parse::<u32>()?, order + shift.parse::<u32>()?),
                 ["order", shift] => order += shift.parse::<u32>()?,
                 [flip] if flip.starts_with("flip-") => params[part("flip-")?].iter_mut().for_each(|value| *value = -*value),
@@ -506,6 +532,24 @@ mod tests {
         let sizes = waves::strengths(&params, shape);
         let gap = |place: usize| own[place] - sizes[place].size.ln();
         assert!((0..FREQUENCIES - 1).all(|place| (gap(place) - gap(0)).abs() < 1e-5));
+    }
+
+    /// `others` leaves the kept waves as they were, up to the lengths of the rows, and replaces the rest.
+    #[test]
+    fn other_waves_are_exchanged() -> Result<()> {
+        let (shape, fourier, kept) = (shape(), Fourier::new(), kept(1001));
+        let rows = |seed, recipe| -> Result<Vec<f64>> {
+            Ok(Weights::new(&Start::new(seed, recipe, shape, &fourier)?.params, shape).rows)
+        };
+        let (own, other, mixed) = (rows(1001, "plain")?, rows(1501, "plain")?, rows(1001, "others:500")?);
+        assert_eq!(kept.iter().filter(|kept| **kept).count(), 24);
+        for (place, kept) in kept.iter().enumerate() {
+            let [own, other, mixed] = [&own, &other, &mixed].map(|rows| fourier.wave(rows, place + 1).values);
+            let near = |wave: &[f64]| reading::correlation(wave, &mixed);
+            let (same, new) = if *kept { (near(&own), near(&other)) } else { (near(&other), near(&own)) };
+            assert!(same > 0.98 && new < 0.5, "{place} {same} {new}");
+        }
+        Ok(())
     }
 
     #[test]
