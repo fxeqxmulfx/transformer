@@ -588,22 +588,25 @@ fn report(tickets: &[Ticket]) {
     }
 }
 
-/// The held-out cells answered right at each epoch by the untouched networks, from a file of curves of `train`.
-fn heldout_curves(file: &str) -> Result<BTreeMap<(String, usize), usize>> {
+/// The held-out cells answered right at each epoch by the untouched networks, from the comma-separated
+/// curves of `train`.
+fn heldout_curves(files: &str) -> Result<BTreeMap<(String, usize), usize>> {
     let mut all = BTreeMap::new();
-    for line in std::fs::read_to_string(file)?.lines().skip(1) {
-        let fields: Vec<&str> = line.split(',').collect();
-        all.insert((fields[3].to_string(), fields[7].parse()?), fields[10].parse()?);
+    for file in files.split(',') {
+        for line in std::fs::read_to_string(file)?.lines().skip(1) {
+            let fields: Vec<&str> = line.split(',').collect();
+            all.insert((fields[3].to_string(), fields[7].parse()?), fields[10].parse()?);
+        }
     }
     Ok(all)
 }
 
 fn median(values: &mut [f64]) -> f64 {
     values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
+    (values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0
 }
 
-/// `planting-causes WAVES.csv CURVES.csv FILE.csv[,FILE.csv...]`: each arm of `planting` against the same networks
+/// `planting-causes WAVES.csv CURVES.csv[,...] FILE.csv[,FILE.csv...]`: each arm of `planting` against the same networks
 /// untouched (`waves` at epochs 0, 100 and 300, and the curves of `train`): what its start changed of the
 /// rows and of the units' readings, how much of a head start the named frequencies had, the wins at epoch
 /// 300 beside those the odds of the untouched networks foretell, from the rows alone and from all causes
@@ -717,14 +720,17 @@ fn causes(args: &[String]) -> Result<()> {
                 .iter()
                 .filter_map(|(course, _)| {
                     let own = *curves.get(&(course.seed().to_string(), epoch))?;
-                    Some(course.heldout[&epoch] as f64 - own as f64)
+                    Some(*course.heldout.get(&epoch)? as f64 - own as f64)
                 })
                 .collect();
+            if leads.is_empty() {
+                continue;
+            }
             let middle = median(&mut leads);
             println!(
                 "  held out right at epoch {epoch}, more than untouched: median {middle:+.0}, {:+.0} to {:+.0}, more in {} of {}",
-                leads.first().unwrap_or(&f64::NAN),
-                leads.last().unwrap_or(&f64::NAN),
+                leads[0],
+                leads[leads.len() - 1],
                 leads.iter().filter(|&&lead| lead > 0.0).count(),
                 leads.len()
             );
