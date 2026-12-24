@@ -1,7 +1,110 @@
 # Why not a list
 
-The network could learn the trained cells of `a / b` one by one. Why do the waves win?
-Code: `src/race_memory.rs`, command `memory`. Outputs: `runs/race/memory/` (ignored by git).
+The network could learn the trained cells of `a / b` one by one; it has the room. Why do the waves win?
+
+**Answer.** They do not win at the start, and not because the network likes them. At the first step a push toward the wave
+common to all cells buys as much as a push toward one cell's own answer, and for about 1,000 updates the network writes the
+same list that it writes when the answers are shuffled. Two things turn it. *Price*: every trained cell pays the same wave,
+`N √48 / 96²` for a unit of norm 1, while the best list unit is paid about the same, 2.1 to 2.5 for `N` from 1862 to 4656; the wave is worth
+more from about 2,000 to 2,700 of the 9,312 cells on. *Time*: the waves feed themselves and grow by nearly the same clock at every `N`; the
+list is finished the sooner the fewer the cells, and what is finished stops pushing. If the list is done first, the waves freeze or crawl.
+So a network that is slower at lists needs fewer cells: one three times smaller answers at `N = 2328`, where the larger never does.
+
+Code: `src/race_memory.rs`, command `memory` (`shuffled`, `prices`, `train`, `follow`, `race`). Outputs: `runs/race/memory/`
+(ignored by git). Predictions were committed before the runs they speak of; they are kept word for word below, with what became of them.
+
+## The race, measured
+
+All runs: `W 128, H 128, --bound 6`, rate 0.001, decay 0.01, `ε` 1e-8, seeds 11, 17, 23, 29, 12,000 updates at most. Trained on the
+CPU by `memory train` (same weights, minibatches and AdamW; its times to 99% of the trained and to half of the held-out cells are the GPU's for the four seeds at `N = 4656` to
+35 updates; it scores every 25). Median (least to greatest) over four networks. *Waves*: the lift of the answer over the mean candidate that all
+cells share, less what a pure list would show there.
+
+| `N` | 99% of trained, `a / b` | 99%, shuffled answers | waves at that update | half of the held-out | predicted (5) |
+|---|---|---|---|---|---|
+| 1397 | 275 (275–275) | – | – | none of 4 | never |
+| 1862 | 325 (325–325) | 325 (325–325) | 0.13 (0.10–0.16) | none of 4 | never |
+| 2328 | 425 (425–450) | – | 0.16 (0.11–0.23) | none of 4 | 18,000 |
+| 2794 | 612 (575–625) | 562 (550–575) | 0.39 (0.25–0.49) | 8,575 (5,525–11,500) | 6,600 |
+| 3259 | 812 (800–850) | – | 0.97 (0.73–1.33) | 3,462 (2,675–3,625) | 4,100 |
+| 3725 | 988 (950–1,075) | 1,075 (1,025–1,150) | 2.8 (2.4–3.5) | 2,288 (2,175–2,400) | 3,000 |
+| 4190 | 1,162 (1,125–1,250) | – | 4.2 (3.7–5.6) | 2,138 (1,775–2,275) | 2,400 |
+| 4656 | 1,375 (1,350–1,475) | 2,350 (2,300–2,550) | 7.1 (6.4–8.1) | 1,925 (1,875–2,025) | 2,050 (fitted here) |
+
+The GPU runs of `runs/bounded/cells-N` that were there (seed 11, and 17 from 1397 on, 20,000 updates) agree: 94 and 91 held-out cells of 4,656 at most at `N = 1397`,
+179 and 430 at 2328, half of them after 10,662 and 6,726 updates at 2794, 3,521 and 3,640 at 3259, 2,264 and 2,304 at 3725. At 466 and 931 (seed 11): 89
+at most. A network that knows only `0 / b = 0` answers about 48, and one that guesses the rest too about 96.
+
+- **The first 700 updates are the list's, the same one as for shuffled answers.** What only trained cells are lifted by, `a / b` against shuffled (seed 11):
+  3.6 and 3.5 at update 450, 4.8 and 4.6 at 700, 6.3 and 6.1 at 1000 (`N = 4656`). Then they part: 6.1 and 11.1 at 2000.
+- **The last half of the trained cells is not learned by the list.** With shuffled answers half of the 4656 cells are right after 1,025 updates, as on `a / b` (1,025),
+  but 99% after 2,350, not 1,375. On `a / b` the waves bring the rest.
+- **The waves keep one clock while the push lasts.** At update 450 the median lift is 0.11 at 4656 and 0.13 to 0.18 at the other `N` from 1862 on. From 450 to 1000 it
+  grows `e^4.8`, `e^5.5`, `e^5.4`, `e^4.7` per 1,000 updates at 4656, 4190, 3725, 3259, and `e^3.7`, `e^2.5`, `e^1.4` at 2794, 2328, 1862, where the list is done before the middle of that time.
+- **What a list can hold falls with `N`.** Lift of the shuffled answers after 5,000 updates (2 seeds): 32.0 and 29.9 at 1862, 23.3 and 23.6 at 2794, 19.6 and 19.1 at 3725,
+  16.0 and 16.4 at 4656, near `N^-0.7`. On `a / b` at 4656 the lift is 35 to 38 after 5,000 updates (10 GPU runs), of it 32 to 35 on held-out cells too.
+
+## A network slower at lists needs fewer cells (predictions 12, 13 and 15, made before the runs)
+
+Seeds 11 and 17; updates to 99% of the trained cells, then to half of the held-out ones.
+
+| `N` | `W 64, H 64` (14,400 weights) | `W 128, H 128` (45,184) | `W 128, H 256` (77,952) |
+|---|---|---|---|
+| 1862 | 1,100, 1,125: never, never | 325, 325: never, never | – |
+| 2328 | 1,800, 1,575: 6,050, 6,800 | 425, 425: never, never | – |
+| 2794 | 2,250, 1,925: 3,075, 2,800 | 625, 575: 11,500, 7,650 | – |
+| 3259 | 2,350, 2,300: 2,975, 2,825 | 800, 800: 3,525, 3,625 | 475, 475: 5,025, 7,150 |
+| 4190 | – | 1,150, 1,125: 2,050, 1,775 | 725, 750: 2,525, 2,925 |
+
+More room makes the network generalize later, less room sooner, in each of the 10 pairs of neighbouring shapes where one of the two answers (1 in 1,024 if the
+shapes were alike and the pairs independent, which two seeds at four `N` are not). The waves of the small network are not faster: 0.41 to 0.96 at update 1000 at 2794, against 0.75 to 2.4.
+It is the list that is slower.
+The small network fails at 1862, where a wave is paid no more than a list.
+
+## What became of the predictions
+
+| | prediction | result |
+|---|---|---|
+| 1 | best shuffled unit paid 1.0 for `N ≤ 900`, 1.7 to 2.4 at 4656; best wave at most 30% over `N / 1330` | failed: 1.6 to 1.9 for `N ≤ 931`, 2.3 to 2.6 at 4656; the best wave is frequency 48, paid `√96 N / 96²`, 44% over |
+| 2 | ascents that end in waves: 0 at 466, half between 1400 and 2000, over 0.9 at 4656 | held: 0; 0.15 at 1397 and 0.99 at 1862; 1.00 |
+| 3 | epoch 0: the shared part has 0.25 of the push and of the gradient; list over 5 times the shared lift at epoch 100 and below it at 200 | the push 0.250 on 8 networks (held), the gradient 0.004 (failed), the lifts held |
+| 4 | shared part of the gradient over 0.5 by epoch 100, 0.7 at 150 to 200, under 0.3 at 300; the rest takes nothing off the held-out loss | failed: 0.05, 0.19 and 0.27, 0.46 (4 networks); the rest helps held-out cells, for it holds the unlearning of the first answer, `a` |
+| 5 | updates to half of the held-out cells `∝ 1 / (A(N) − 1)` | partly: within 31% at the five `N` that generalize, 8,575 against 6,600 the worst; at 2328 none by 20,000, not 18,000. The rivals are worse: a constant is 4.2 times off at 2794, `1 / N` 2.5 times, `1 / (1 − 1550 / N)` 2.8 times and it lets 2328 generalize by 4,100 |
+| 6 | shuffled 4656 learned within 3,000 updates and at least 1.3 times slower; the same speed for `N ≤ 2328` | held: 2,350, 1.7 times; 325 and 325 at 1862 |
+| 7 | lift of trained answers 1.6 times the shuffled one at 4656, the same at 1862 | 2.2 times at 4656 (failed, larger), 0.97 at 1862 (held, read at update 2,000) |
+| 8 | yields of clock and list equal at epochs 0 to 3, 5 to 1 at 100, 20 to 1 at 150; pairs 50 to 1 at epoch 0 | held at the start (1.01, 1.00, 0.95) and for the pairs (266), failed later (2.3 and 6.5) |
+| 9 | the list's yield changes under 3 times from epoch 30 to 150 | failed: 10 times |
+| 10 | shuffled 4656: 40% as soon as `a / b`, 99% twice as late | half held: the first half as soon, 99% 1.7 times as late |
+| 11 | waves grow at one rate at `N ≥ 2328` (25%), the list's lift at 450 `∝ 1 / N` | partly: one rate for `N ≥ 2794` (24% less there), half of it at 2328; the list goes like `N^-2.4` (5.3 times from 4656 to 2328, not 2) |
+| 12 | `W 64, H 64`: list 1.5 times slower; half of the held-out under 5,000 at 2794, under 2,800 at 3259 | list 2.9 to 3.6 times slower, 2,800 to 3,075 at 2794 (held); 2,825 and 2,975 at 3259, sooner than the larger network but missing 2,800 |
+| 13 | `H 256`: list in 0.85 of the time or less, over 5,000 at 3259, over 1.1 times at 4190 | held: 0.59 to 0.67; 5,025 and 7,150; 1.23 and 1.65 times |
+| 14 | the waves at the 99% mark give the time by one rule for all shapes, 6 of 8 within 1.5 | failed: 3 of 8. The rule orders the `N` of one shape, not the shapes, nor the seeds of one `N` |
+| 15 | the small network answers half at 2328 within 8,000 updates, and not at 1862 | held: 6,050 and 6,800; at most 148 and 154 of 4,656 |
+
+## What is derived, measured and guessed
+
+- *Derived*: the pay of a wave `√48 N / 96²` and of a single cell 1; that the shared part of the first push has a quarter of its power. *Computed*, not derived: what the
+  best list unit is paid and where ascents end.
+- *Measured*: the tables above. *A guess that fits*: that the form `1 / (A(N) − 1)` is the law of the time; it has no derivation and misses `N = 2328`.
+- *Not separated*: the smaller network differs in `W` and in `H`, and its room for a list goes with its speed. "Slower at lists" is read from the 99% mark, not set by hand.
+- The price is that of free signals `u, v, w` and of the product `u v w` alone. The network has one table for all three, 128 units and a bounded activation.
+- One rate, one decay, one task; the critical `N` depends on them. "Never" means not within 12,000 updates (20,000 on the GPU runs), when the trained loss
+  is near 1e-6 and a gradient is close to Adam's `ε`; training of 100,000 updates was not tried.
+
+## Commands
+
+```
+memory shuffled SEED OUT                 # a table for train --table
+memory prices prices.csv 200 11,17,23,29,31 466,931,...,4656,9312
+memory train 128 1 128 division 12000 300,450,700,1000,1500,2000 11,17,23,29 4656,...,1397 division --bound 6
+memory train 128 1 128 shuffled 5000 300,450,700,1000,1500,2000,5000 11,17,23,29 4656,1862,2794,3725 shuffled --bound 6
+memory train 64 1 64 small 12000 300,450,600,800,1000,1250,1500,2000,2500 11,17 2794,3259 division --bound 6     # fewer: 2328,1862
+memory train 128 1 256 large 8000 (the same) 11,17 3259,4190 division --bound 6
+memory follow 128 1 128 OUT.csv FOLDER/e*.bin --bound 6 --cells N [--table SEED]
+memory race CURVES.csv READINGS.csv...   # the race table
+```
+
+# The log: argument and predictions as committed before the runs
 
 ## The argument, before any run
 

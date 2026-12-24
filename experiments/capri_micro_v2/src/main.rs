@@ -820,7 +820,7 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 }
 
 /// `memory` (`waves/memory.md`, `race_memory.rs`):
-/// - `shuffled | prices | follow | train, see main.rsSEED OUT` writes the table with its answers shuffled, for `train --table`;
+/// - `shuffled | prices | train | follow | race, see main.rsSEED OUT` writes the table with its answers shuffled, for `train --table`;
 /// - `prices OUT.csv STARTS SEED,... CELLS,...` what a unit pays on the trained cells, of `a / b` and of
 ///   the shuffled table;
 /// - `train WIDTH 1 HIDDEN OUT UPDATES KEPT,... SEED,... CELLS,... division|shuffled` trains on the CPU, three
@@ -828,6 +828,7 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// - `follow WIDTH 1 HIDDEN OUT.csv FILE.bin... [--cells COUNT] [--table SEED]` the shared and the cells'
 ///   own part of the network and of its gradient; the seed of the split is read from the directory `*-sSEED-*`,
 ///   and `--table SEED` takes the answers of `shuffled SEED`.
+/// - `race CURVES.csv READINGS.csv...` the waves of each run of `train` when 99% of its trained cells are right.
 fn memory(args: &[String], variant: Variant) -> Result<()> {
     let mut args = args.to_vec();
     let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
@@ -906,6 +907,11 @@ fn memory(args: &[String], variant: Variant) -> Result<()> {
                 let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
                 workers.into_iter().try_for_each(|worker| worker.join().expect("a worker ends"))
             })?;
+        }
+        [command, curves, readings @ ..] if command == "race" => {
+            let readings = readings.iter().map(std::fs::read_to_string).collect::<std::io::Result<Vec<_>>>()?;
+            println!("{}", race_memory::RACE_HEADER);
+            race_memory::race(&std::fs::read_to_string(curves)?, &readings).iter().for_each(|line| println!("{line}"));
         }
         _ => return Err("usage: memory shuffled | prices | follow, see main.rs".into()),
     }

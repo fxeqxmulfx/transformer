@@ -265,9 +265,9 @@ fn residual(logits: &[f64], answer: usize) -> (f64, Vec<f64>) {
 
 /// What `follow` reads at a checkpoint. The cells are those with `a ≠ 0`.
 ///
-/// The parts are the clock, the pairs and the list: of the push `y − p` and of the logits over the 96 units (`decompose.rs`): a function of
-/// `a / (b q)`, the same for every cell; functions of `(a, q)`, of `(b, q)` and of `q`; and what is left,
-/// which differs from cell to cell.
+/// The push `y − p` and the logits over the 96 units are cut in three orthogonal parts (`decompose.rs`): the
+/// clock, a function of `a / (b q)`, the same for every cell; the pairs, functions of `(a, q)`, of `(b, q)` and of
+/// `q`; and the list, what is left, which differs from cell to cell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     /// Of the trained and of the held-out cells: the share answered and the mean loss.
@@ -493,12 +493,9 @@ impl Trainer {
             .clone()
             .map(|row| (row.iter().map(|value| value * value).sum::<f32>() / width as f32 + RMS_EPS as f32).sqrt())
             .collect();
-        self.rows = table
-            .zip(&self.scales)
-            .map(|(row, scale)| row.iter().map(|value| value / scale).collect())
-            .collect();
-        self.channels =
-            (0..width).map(|channel| self.rows.iter().map(|row| row[channel]).collect()).collect();
+        self.rows =
+            table.zip(&self.scales).map(|(row, scale)| row.iter().map(|value| value / scale).collect()).collect();
+        self.channels = (0..width).map(|channel| self.rows.iter().map(|row| row[channel]).collect()).collect();
         self.up_by_unit = transposed(&weights[self.shape.up(0)..self.shape.down(0)], hidden);
         self.down_by_channel = transposed(&weights[self.shape.down(0)..], width);
     }
@@ -652,15 +649,70 @@ pub fn train(
             let ((train, train_loss), (heldout, heldout_loss)) =
                 (trainer.score(&split.train), trainer.score(&split.heldout));
             let cells = split.train.len();
-            lines.push(format!(
-                "{name},{seed},{cells},{update},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}"
-            ));
+            lines.push(format!("{name},{seed},{cells},{update},{train},{train_loss:.6e},{heldout},{heldout_loss:.6e}"));
             if 100 * heldout >= 99 * split.heldout.len() && kept.iter().all(|&kept| kept <= update) {
                 break;
             }
         }
     }
     Ok(lines)
+}
+
+/// The lift that waves give the answer, of a row of `HEADER`: a list that lifts only the trained cells, a share
+/// `s` of the table, by `x` has the clock lift `s x` and on them the list lift `(1 − s) x`, so the waves are the
+/// clock lift less `s / (1 − s)` of the list lift. At least 0.001, for the logarithm.
+fn waves_lift(cells: f64, clock: f64, list: f64) -> f64 {
+    // The trained cells with `a ≠ 0`, 96 of 97 on average, as a share of the 96² of the table.
+    let share = cells / (P * ORDER) as f64;
+    (clock - share / (1.0 - share) * list).max(1e-3)
+}
+
+pub const RACE_HEADER: &str = "run,train50,train99,heldout50,last,waves_at_train99,waves_at_450,waves_at_1000";
+
+/// One row of `RACE_HEADER` for each run of `curves` (the file of `train`) whose saved states are read in
+/// `readings` (files of `follow`): the updates to half and to 99% of the trained cells and to half of the
+/// held-out ones, and the waves then, between two saved states in the logarithm.
+pub fn race(curves: &str, readings: &[String]) -> Vec<String> {
+    let fields = |line: &str| line.split(',').map(str::to_string).collect::<Vec<_>>();
+    let number = |text: &str| text.parse::<f64>().unwrap_or(f64::NAN);
+    let mut waves: std::collections::BTreeMap<String, Vec<(f64, f64)>> = Default::default();
+    for line in readings.iter().flat_map(|text| text.lines()).filter(|line| !line.starts_with("run,")) {
+        let line = fields(line);
+        let lift = waves_lift(number(&line[2]), number(&line[7]), number(&line[11]));
+        waves.entry(line[0].clone()).or_default().push((number(&line[1]), lift));
+    }
+    let mut runs: std::collections::BTreeMap<String, Vec<[f64; 3]>> = Default::default();
+    for line in curves.lines().skip(1) {
+        let line = fields(line);
+        let (trained, heldout) = (number(&line[4]) / number(&line[2]), number(&line[6]) / data::HALF as f64);
+        runs.entry(format!("{}-{}-s{}-", line[0], line[2], line[1])).or_default().push([
+            number(&line[3]),
+            trained,
+            heldout,
+        ]);
+    }
+    let mut lines = Vec::new();
+    for (run, points) in runs {
+        let Some(states) = waves.get(&run).filter(|states| states.len() > 1) else { continue };
+        let first = |part: usize, share: f64| points.iter().find(|point| point[part] >= share).map(|point| point[0]);
+        let at = |update: f64| {
+            let place = states.iter().position(|state| state.0 >= update).unwrap_or(states.len() - 1).max(1);
+            let ((start, low), (end, high)) = (states[place - 1], states[place]);
+            low * (high / low).powf((update - start) / (end - start))
+        };
+        let text = |update: Option<f64>| update.map_or(String::new(), |update| update.to_string());
+        lines.push(format!(
+            "{run},{},{},{},{},{:.3},{:.3},{:.3}",
+            text(first(1, 0.5)),
+            text(first(1, 0.99)),
+            text(first(2, 0.5)),
+            points[points.len() - 1][0],
+            first(1, 0.99).map_or(f64::NAN, at),
+            at(450.0),
+            at(1000.0)
+        ));
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -754,6 +806,19 @@ mod tests {
         for ((new, old), slope) in trainer.state().params.iter().zip(&params).zip(&gradient) {
             assert!(slope.abs() < 1e-4 || (new - old + 1e-3 * slope.signum()).abs() < 1e-5);
         }
+    }
+
+    /// A pure list has no waves, and the time of a run and its waves are read between two saved states.
+    #[test]
+    fn the_race_is_read_from_the_curves_and_the_states() {
+        let share = 4656.0 / 9312.0;
+        assert!(waves_lift(4656.0, share * 3.0, (1.0 - share) * 3.0) <= 1e-3);
+        let curves =
+            "header\ndivision,11,100,400,40,1,0,1\ndivision,11,100,500,99,1,10,1\ndivision,11,100,600,100,1,2328,1\n";
+        let state = |update: usize, clock: f64| format!("division-100-s11-,{update},100,0,0,0,0,{clock},0,0,0,0,0\n");
+        let readings = [state(300, 1.0), state(700, 4.0)].concat();
+        let expected = "division-100-s11-,500,500,600,600,2.000,1.682,11.314";
+        assert_eq!(race(curves, &[readings]), [expected]);
     }
 
     /// At equal residuals the shared part of the push has the share `cells / 96²` of its power.
