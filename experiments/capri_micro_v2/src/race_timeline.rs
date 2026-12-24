@@ -113,8 +113,7 @@ pub struct Switches {
 
 impl Switches {
     pub fn of_the_model(shape: Shape) -> Self {
-        Self { numerator: 1.0, divisor: 1.0, gain
-: shape.gain() as f32 }
+        Self { numerator: 1.0, divisor: 1.0, gain: shape.gain() as f32 }
     }
 }
 
@@ -133,8 +132,7 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -
         })
         .collect();
     let Switches { numerator: numerator_vote, divisor: divisor_vote, gain } = switches;
-    let mut all
- = Vec::with_capacity(cells.len() * P);
+    let mut all = Vec::with_capacity(cells.len() * P);
     for cell in cells {
         let (numerator, divisor) = (&read[cell[0] as usize], &read[cell[1] as usize]);
         let raised: Vec<f32> = numerator[1]
@@ -153,7 +151,6 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -
             .map(|channel| {
                 numerator_vote * numerator[0][channel] + divisor_vote * divisor[3][channel] + scale * write[channel]
             })
-
             .collect();
         all.extend(times(&state, &by_candidate, P));
     }
@@ -214,8 +211,7 @@ fn wanted(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row], switches: S
         })
         .collect();
     let Switches { numerator: numerator_vote, divisor: divisor_vote, gain } = switches;
-    let mut loss
- = 0.0;
+    let mut loss = 0.0;
     let mut wanted = [vec![0.0f32; P * width], vec![0.0f32; P * width]];
     let (mut wanted_up, mut wanted_down) = (vec![0.0f32; width * hidden], vec![0.0f32; width * hidden]);
     for &[numerator, divisor, label] in cells {
@@ -268,7 +264,6 @@ fn wanted(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row], switches: S
         }
         let paths = [(&kept, &back, [numerator_vote, divisor_vote]), (&block, &through, [1.0, 1.0])];
         for (wanted, (state, back, votes)) in wanted.iter_mut().zip(paths) {
-
             for (row, value) in wanted.chunks_mut(width).zip(&residual) {
                 row.iter_mut().zip(state).for_each(|(sum, entry)| *sum += value * entry);
             }
@@ -277,7 +272,6 @@ fn wanted(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row], switches: S
             // The transpose of `J` is `−J`.
             let own = wanted[divisor * width..][..width].iter_mut().zip(turned(back));
             own.for_each(|(sum, value)| *sum -= votes[1] * value);
-
         }
     }
     Wanted { loss, rows: wanted, up: wanted_up, down: wanted_down }
@@ -309,7 +303,6 @@ fn forces_on(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row]) -> (Vec<
         .collect();
     (forces, loss / cells.len() as f64)
 }
-
 
 /// Minus the gradient of the mean loss of `cells` by every weight, and the loss.
 fn descent(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> (Vec<f32>, f64) {
@@ -381,7 +374,6 @@ pub fn train_with(
     epochs: usize,
     (switches, meddling): (Switches, &Meddling),
 ) -> Race {
-
     let split = Split::new(seed);
     let mut sampler = data::Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
@@ -416,8 +408,7 @@ pub fn train_with(
         {
             without(&mut params[..P * shape.width], shape.width, &log, marked);
         }
-        if update % updates == 0 && (epoch % 10
- == 0 || epoch % 3 == 0 && epoch <= 90) {
+        if update % updates == 0 && (epoch % 10 == 0 || epoch % 3 == 0 && epoch <= 90) {
             let halves = [&split.train, &split.heldout].map(|cells| logits(&params, shape, cells, switches));
             race.readings.push(read(update, &params, shape, &split, [&halves[0], &halves[1]]));
         }
@@ -839,8 +830,7 @@ mod tests {
         let (params, shape, split) = small();
         let (_, log) = discrete_log();
         let cells = &split.train[..512];
-        for switches in [Switches::of_the_model(shape), Switches { numerator: 0.25, divisor: 0.5, gain: 1.0 }
-] {
+        for switches in [Switches::of_the_model(shape), Switches { numerator: 0.25, divisor: 0.5, gain: 1.0 }] {
             let (step, loss) = descent(&params, shape, cells, switches);
             let measure = |params: &[f32]| answers(&logits(params, shape, cells, switches), cells, &log).0;
             assert!((loss - measure(&params)).abs() < 1e-4 * loss);
@@ -879,7 +869,6 @@ mod tests {
 
     #[test]
     fn a_race_reads_back() -> Result<()> {
-
         let (params, shape, split) = small();
         let race = Race {
             run: "11".into(),

@@ -442,12 +442,15 @@ fn rank_correlation(first: &[f64], second: &[f64]) -> f64 {
     let ranks = |values: &[f64]| -> Vec<f64> {
         values.iter().map(|value| values.iter().filter(|other| *other < value).count() as f64).collect()
     };
-    let (first, second) = (ranks(first), ranks(second));
+    correlation(&ranks(first), &ranks(second))
+}
+
+pub(super) fn correlation(first: &[f64], second: &[f64]) -> f64 {
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len() as f64;
-    let (centre, middle) = (mean(&first), mean(&second));
+    let (centre, middle) = (mean(first), mean(second));
     let sum = |x: &[f64], a: f64, y: &[f64], b: f64| x.iter().zip(y).map(|(x, y)| (x - a) * (y - b)).sum::<f64>();
-    sum(&first, centre, &second, middle)
-        / (sum(&first, centre, &first, centre) * sum(&second, middle, &second, middle)).sqrt()
+    sum(first, centre, second, middle)
+        / (sum(first, centre, first, centre) * sum(second, middle, second, middle)).sqrt()
 }
 
 /// The time table: each event's epoch in each network.
@@ -634,13 +637,15 @@ pub(super) fn line(points: &[[f64; 2]]) -> [f64; 3] {
     [mean[1] - slope * mean[0], slope, sum(0, 1).powi(2) / (sum(0, 0) * sum(1, 1))]
 }
 
-/// The law `d ln(power of a wave in the table)/dt = interest · D/S − tax` across the frequencies of a network,
-/// frequency 48 left out: its drive counts four times over (`waves.rs`).
+/// The line `d ln(power of a wave in the table)/dt = interest · D/S − common loss` across the frequencies of a network,
+/// frequency 48 left out: its drive counts four times over (`waves.rs`). The common loss is a fitted intercept, not
+/// the tax of `fitnesses`.
 fn interest(races: &[Race]) {
-    println!("\nΔ ln(raw²)/Δt = interest · D/S − tax over the frequencies 1..=47 of a network, epochs⁻¹");
+    println!("\nΔ ln(raw²)/Δt = interest · D/S − common loss over the frequencies 1..=47 of a network, epochs⁻¹");
     println!(
-        "epochs | interest | tax | explained | D/S of the median winner | of the median loser | winners with interest over tax, share | losers"
+        "epochs | interest | common loss | explained | D/S of the median winner | of the median loser | winners with interest over the loss, share | losers"
     );
+
     let first = &races[0];
     for place in 0..first.readings.len() - 1 {
         let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 7];
@@ -666,27 +671,21 @@ fn interest(races: &[Race]) {
     }
 }
 
-/// The constant's share of the rows' power when the training loss first passes `ln 97`.
+/// The epoch at which the training loss first passes `ln 97`, and the constant's share of the rows' power then.
+pub(super) fn at_uniform(race: &Race) -> [f64; 2] {
+    let level = (P as f64).ln();
+    let place = race.readings.iter().position(|reading| reading.loss[0] < level);
+    place.filter(|&place| place > 0).map_or([f64::NAN; 2], |place| {
+        let (before, after) = (&race.readings[place - 1], &race.readings[place]);
+        let part = (before.loss[0] - level) / (before.loss[0] - after.loss[0]);
+        let between = |x: f64, y: f64| x + part * (y - x);
+        [between(before.update as f64, after.update as f64) / EPOCH, between(before.constant, after.constant)]
+    })
+}
+
 fn constant_at_uniform(races: &[Race]) {
-    let of = |value: &dyn Fn(&Reading, &Reading, f64) -> f64| -> Vec<f64> {
-        races
-            .iter()
-            .map(|race| {
-                let level = (P as f64).ln();
-                let place = race.readings.iter().position(|reading| reading.loss[0] < level);
-                place.filter(|&place| place > 0).map_or(f64::NAN, |place| {
-                    let (before, after) = (&race.readings[place - 1], &race.readings[place]);
-                    value(before, after, (before.loss[0] - level) / (before.loss[0] - after.loss[0]))
-                })
-            })
-            .collect()
-    };
-    let between = |x: f64, y: f64, part: f64| x + part * (y - x);
-    println!(
-        "\nWhen the training loss first passes ln 97: epoch {} | the constant's share {}",
-        spread(&of(&|x, y, part| between(x.update as f64, y.update as f64, part) / EPOCH)),
-        spread(&of(&|x, y, part| between(x.constant, y.constant, part)))
-    );
+    let of = |side: usize| spread(&races.iter().map(|race| at_uniform(race)[side]).collect::<Vec<_>>());
+    println!("\nWhen the training loss first passes ln 97: epoch {} | the constant's share {}", of(0), of(1));
 }
 
 pub fn print(races: &[Race]) {

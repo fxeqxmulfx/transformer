@@ -2,8 +2,10 @@
 //! numbers tell the growth of a wave, and the law along a winner's own time.
 
 use super::report::{
-    alignment, crossing, figure, history, history_at, line, median, places, separation, share_of, slope, spread, times,
+    alignment, at_uniform, correlation, crossing, figure, history, history_at, line, median, places, separation,
+    share_of, slope, spread, times,
 };
+
 use super::{FREQUENCIES, Race, Reading, Silenced, Tone};
 use crate::data::{HALF, Random};
 
@@ -72,6 +74,24 @@ fn own_law(times: &[f64], drive: &[f64], (from, to): (f64, f64)) -> [f64; 2] {
     [of(&samples, 0), of(late, 2) / of(early, 2)]
 }
 
+/// The exponent of `D' ∝ D^p` across the winners of a network at one time, in one phase of the training: the slope inside
+/// intervals of `STEP` epochs. The law of `report` takes all phases together.
+fn across_winners(race: &Race, (from, to): (usize, usize)) -> f64 {
+    let intervals: Vec<Vec<[f64; 2]>> = (from..to)
+        .step_by(STEP)
+        .filter_map(|epoch| Some((reading_at(race, epoch)?, reading_at(race, epoch + STEP)?)))
+        .map(|(before, after)| {
+            places(race, true)
+                .iter()
+                .map(|&k| [before.tones[k].drive, after.tones[k].drive])
+                .filter(|[low, high]| *low > 0.0 && high > low)
+                .map(|[low, high]| [(low * high).sqrt().ln(), ((high - low) / STEP as f64).ln()])
+                .collect()
+        })
+        .collect();
+    slope(&intervals)
+}
+
 fn along_time(races: &[Race]) {
     // Networks read after every epoch only.
     let dense = |race: &&Race| race.readings.len() > 250;
@@ -110,6 +130,17 @@ fn along_time(races: &[Race]) {
             share_of(&of(0), |value| value > 1.0),
             spread(&of(1)),
             share_of(&of(1), |value| value > 1.0)
+        );
+    }
+    println!("Across the winners of a network at one time: epochs | exponent p of D' ∝ D^p | networks with p > 1");
+    for phase in [(45, 70), (70, 110), (110, 150), (150, 200), (200, 300)] {
+        let exponents: Vec<f64> = races.iter().map(|race| across_winners(race, phase)).collect();
+        println!(
+            "{} → {} | {} | {:.2}",
+            phase.0,
+            phase.1,
+            spread(&exponents),
+            share_of(&exponents, |value| value > 1.0)
         );
     }
     let level = 0.5;
@@ -166,13 +197,18 @@ fn steps(arrivals: &[Vec<f64>]) {
     );
     for crowds in [0.25, 0.5, 0.75, 1.0] {
         let found: Vec<f64> = (0..2000).map(|_| deal(crowds)).collect();
-        println!("  with two crowds in {crowds} of the networks: seen with chance {:.2}", share_of(&found, |gap| gap > bound));
+        println!(
+            "  with two crowds in {crowds} of the networks: seen with chance {:.2}",
+            share_of(&found, |gap| gap > bound)
+        );
     }
 }
 
 /// Inside a network: does the loss ask more for winners than for losers?
 fn pulls(races: &[Race]) {
-    println!("\nThe chance that a winner's pull is above a loser's of its network; and the largest over the smallest pull");
+    println!(
+        "\nThe chance that a winner's pull is above a loser's of its network; and the largest over the smallest pull"
+    );
     for epoch in [0, 12, 30, 45, 70, 100, 150] {
         let readings: Vec<(&Race, &Reading)> =
             races.iter().filter_map(|race| Some((race, reading_at(race, epoch)?))).collect();
@@ -197,7 +233,9 @@ fn taxes(races: &[Race]) {
     if races.is_empty() {
         return;
     }
-    println!("\nThe force past the block over the share, mean over the frequencies; waves that do not pay; networks with one; mean fitness Σ P of the table below 0 in networks");
+    println!(
+        "\nThe force past the block over the share, mean over the frequencies; waves that do not pay; networks with one; mean fitness Σ P of the table below 0 in networks"
+    );
     for place in 0..races[0].readings.len() {
         let readings: Vec<&Reading> = races.iter().map(|race| &race.readings[place]).collect();
         let means: Vec<f64> = readings
@@ -268,88 +306,99 @@ pub fn print(races: &[Race]) {
     along_time(races);
 }
 
-/// Other trainings of the same seeds beside `base`, at epoch 300; the winners of `base` are named by it, and
-/// amplitudes are those of the table before the norm.
-pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
-    println!(
-        "run | networks | constant % | its own losers' amplitude, 300 over 0 | the base's losers', 300 over {since} | winners of a network | all winners | new: losers of the base | winner's drive | held-out right % | training right % | winners in common, all networks | by chance | base winners | networks above chance | chance that a new winner's share at {since} is above a remaining loser's | new winners' amplitude, 300 over {since} | theirs in the base run"
+const COMPARED: [&str; 14] = [
+    "the constant's share %",
+    "amplitude of its own losers, 300 over 0",
+    "amplitude of the base's losers, 300 over the epoch",
+    "the same waves in the base's run",
+    "winners",
+    "of them losers of the base",
+    "drive of the median winner",
+    "held-out cells right %",
+    "training cells right %",
+    "correlation of the final sizes with the base's",
+    "chance that a new winner's share at the epoch is above a remaining loser's",
+    "amplitude of the new winners, 300 over the epoch",
+    "the same waves in the base's run",
+    "the constant's share % when the loss passes ln 97",
+];
 
+/// Whether a wave was held at zero at the end of a training.
+fn held(tone: &Tone) -> bool {
+    tone.raw < 1e-5
+}
 
-    );
-    let show = |name: &str, races: &[Race]| {
-
-        let pairs: Vec<(&Race, &Race)> = races
-            .iter()
-            .filter_map(|race| Some((base.iter().find(|other| other.run == race.run)?, race)))
-            .collect();
-        let (mut common, mut chance, mut named, mut above) = (0, 0.0, 0, 0);
-        let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 11];
-        for (base, race) in &pairs {
-
-
-            let [first, from, last] = [0, since, 300].map(|epoch| reading_at(race, epoch).expect("the epoch was read"));
-            let ratio = |before: &Reading, wanted: &[usize]| {
-                // A wave that is held at zero is left out.
-                let kept = wanted.iter().filter(|&&k| last.tones[k].raw > 1e-5);
-                median(&kept.map(|&k| last.tones[k].raw / before.tones[k].raw).collect::<Vec<_>>())
-            };
-            let (own, others) = (places(race, true), places(base, true));
-            let new: Vec<usize> = own.iter().copied().filter(|k| !others.contains(k)).collect();
-            let of_base = |k: usize| {
-                let raw = |epoch: usize| reading_at(base, epoch).expect("the epoch was read").tones[k].raw;
-                raw(300) / raw(since)
-            };
-
-            let both = own.iter().filter(|k| others.contains(k)).count();
-            let expected = (own.len() * others.len()) as f64 / FREQUENCIES as f64;
-            common += both;
-            chance += expected;
-            named += others.len();
-            above += usize::from(both as f64 > expected);
-            let entries = [
-                100.0 * last.constant,
-                ratio(first, &places(race, false)),
-                ratio(from, &places(base, false)),
-                own.len() as f64,
-                (own.len() - both) as f64,
-                median(&own.iter().map(|&k| last.tones[k].drive).collect::<Vec<_>>()),
-                100.0 * last.right[1] as f64 / HALF as f64,
-                100.0 * last.right[0] as f64 / HALF as f64,
-                separation(
-                    &places(base, false).iter().map(|&k| from.tones[k].share).collect::<Vec<_>>(),
-                    &places(base, false).iter().map(|&k| race.winners[k]).collect::<Vec<_>>(),
-                ),
-                ratio(from, &new),
-                median(&new.iter().map(|&k| of_base(k)).collect::<Vec<_>>()),
-            ];
-
-
-            columns.iter_mut().zip(entries).for_each(|(column, entry)| column.push(entry));
-        }
-        let c: Vec<String> = columns.iter().map(|column| spread(column)).collect();
-        let all: f64 = columns[3].iter().sum();
-        println!(
-            "{name} | {} | {} | {} | {} | {} | {all} | {} | {} | {} | {} | {common} | {chance:.1} | {named} | {above} | {} | {} | {}",
-
-
-            pairs.len(),
-            c[0],
-            c[1],
-            c[2],
-            c[3],
-            c[4],
-            c[5],
-            c[6],
-            c[7],
-            c[8],
-            c[9],
-            c[10]
-        );
-
+/// One training beside `base`, the same seed trained in another way, since the epoch at which something was changed.
+/// Amplitudes are those of the table before the norm; a wave held at zero in either is left out of every ratio.
+fn beside(base: &Race, race: &Race, since: usize) -> [f64; COMPARED.len()] {
+    let at = |race: &'_ Race, epoch: usize| reading_at(race, epoch).expect("the epoch was read").tones.clone();
+    let (first, from, last) = (at(race, 0), at(race, since), at(race, 300));
+    let (base_from, base_last) = (at(base, since), at(base, 300));
+    let there = |k: &usize| !held(&last[*k]) && !held(&base_last[*k]);
+    let ratio = |after: &[Tone], before: &[Tone], waves: &[usize]| {
+        median(&waves.iter().filter(|k| there(k)).map(|&k| after[k].raw / before[k].raw).collect::<Vec<_>>())
     };
+    let (own, losers) = (places(race, true), places(base, false));
+    let new: Vec<usize> = own.iter().copied().filter(|k| losers.contains(k)).collect();
+    let end = reading_at(race, 300).expect("the epoch was read");
+    let sizes = |tones: &[Tone]| (0..FREQUENCIES).filter(there).map(|k| tones[k].size).collect::<Vec<_>>();
+    let left: Vec<usize> = losers.iter().copied().filter(there).collect();
+    [
+        100.0 * end.constant,
+        ratio(&last, &first, &places(race, false)),
+        ratio(&last, &from, &losers),
+        ratio(&base_last, &base_from, &losers),
+        own.len() as f64,
+        new.len() as f64,
+        median(&own.iter().map(|&k| last[k].drive).collect::<Vec<_>>()),
+        100.0 * end.right[1] as f64 / HALF as f64,
+        100.0 * end.right[0] as f64 / HALF as f64,
+        correlation(&sizes(&last), &sizes(&base_last)),
+        separation(
+            &left.iter().map(|&k| from[k].share).collect::<Vec<_>>(),
+            &left.iter().map(|&k| race.winners[k]).collect::<Vec<_>>(),
+        ),
+        ratio(&last, &from, &new),
+        ratio(&base_last, &base_from, &new),
+        100.0 * at_uniform(race)[1],
+    ]
+}
 
+/// Other trainings of the same seeds beside `base`, at epoch 300.
+pub fn compare(base: &[Race], others: &[(String, Vec<Race>)], since: usize) {
+    let mut lines: Vec<String> = COMPARED.iter().map(|name| name.replace("the epoch", &since.to_string())).collect();
+    let mut counts = String::from("all winners; common with the base, by chance, of the base's; networks above chance");
+    let mut head = String::from("at epoch 300");
+    let mut show = |name: &str, races: &[Race]| {
+        let pairs: Vec<(&Race, &Race)> =
+            races.iter().filter_map(|race| Some((base.iter().find(|other| other.run == race.run)?, race))).collect();
+        let entries: Vec<_> = pairs.iter().map(|(base, race)| beside(base, race, since)).collect();
+        for (place, line) in lines.iter_mut().enumerate() {
+            *line += &format!(" | {}", spread(&entries.iter().map(|entries| entries[place]).collect::<Vec<_>>()));
+        }
+        let common =
+            |(base, race): &(&Race, &Race)| places(race, true).iter().filter(|&&k| base.winners[k]).count() as f64;
+        let count = |race: &Race| places(race, true).len() as f64;
+        // A wave held at zero cannot win, so chance deals the winners to the others.
+        let chance = |(base, race): &(&Race, &Race)| {
+            let end = &reading_at(race, 300).expect("the epoch was read").tones;
+            let open: Vec<usize> = (0..FREQUENCIES).filter(|&k| !held(&end[k])).collect();
+            count(race) * open.iter().filter(|&&k| base.winners[k]).count() as f64 / open.len() as f64
+        };
+        counts += &format!(
+            " | {}; {}, {:.1}, {}; {} of {}",
+            pairs.iter().map(|(_, race)| count(race)).sum::<f64>(),
+            pairs.iter().map(common).sum::<f64>(),
+            pairs.iter().map(chance).sum::<f64>(),
+            pairs.iter().map(|(base, _)| count(base)).sum::<f64>(),
+            pairs.iter().filter(|pair| common(pair) > chance(pair)).count(),
+            pairs.len()
+        );
+        head += &format!(" | {name}");
+    };
     show("base", base);
-    others.iter().for_each(|(name, races)| show(name, races));
+    others.iter().for_each(|(name, races)| show(name.rsplit('/').next().unwrap_or(name), races));
+    println!("{head}\n{counts}\n{}", lines.join("\n"));
 }
 
 /// What silencing the winners does at once to the forces on the losers. `all` holds a network's row of an epoch.
@@ -357,7 +406,9 @@ pub fn print_silence(all: &[(usize, Vec<(Race, Silenced)>)]) {
     println!(
         "Forces P_k/S_k on the median loser, medians over networks; the strongest losers, which the third row silences, are left out of all three"
     );
-    println!("epoch | silenced | training loss | past the block | through it | both | mean over the table | loser less the mean | losers above the mean, share | losers whose force the silence raised, share");
+    println!(
+        "epoch | silenced | training loss | past the block | through it | both | mean over the table | loser less the mean | losers above the mean, share | losers whose force the silence raised, share"
+    );
     for (epoch, networks) in all {
         for (row, name) in ["nothing", "the winners", "as many losers"].into_iter().enumerate() {
             let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 8];
@@ -415,6 +466,51 @@ mod tests {
         let [exponent, ratio] = made(1.0, 0.02);
         assert!(exponent > 1.1 && (ratio - 1.0).abs() < 0.02, "{exponent} {ratio}");
         assert!(made(1.3, 0.02)[1] > 1.2);
+    }
+
+    /// A race of `amplitudes` before the norm, at the first reading and at the last; the first two waves win.
+    fn raced(amplitudes: [[f64; 4]; 2]) -> Race {
+        let reading = |update: usize, few: [f64; 4]| Reading {
+            update,
+            tones: (0..FREQUENCIES)
+                .map(|k| few.get(k).copied().unwrap_or(1.0 + k as f64 / 100.0))
+                .map(|raw| Tone { raw, share: raw, size: raw, drive: raw, ..Tone::default() })
+                .collect(),
+            ..Reading::default()
+        };
+        let [first, last] = amplitudes;
+        let readings = vec![reading(0, first), reading(450, first), reading(3000, last)];
+        Race {
+            run: "1".into(),
+            readings,
+            winners: (0..FREQUENCIES).map(|k| last.get(k).is_some_and(|&x| x > 5.0)).collect(),
+        }
+    }
+
+    /// The new winner is the one that won when the first was held at zero, and no ratio counts a wave held at zero.
+    #[test]
+    fn a_training_stands_beside_its_base() {
+        let base = raced([[2.0, 2.0, 1.5, 1.0], [10.0, 8.0, 0.75, 0.5]]);
+        let other = raced([[2.0, 2.0, 1.5, 1.0], [0.0, 8.0, 6.0, 0.5]]);
+        let found = beside(&base, &other, 45);
+        assert_eq!([found[4], found[5]], [2.0, 1.0]);
+        assert!((found[11] - 4.0).abs() < 1e-12 && (found[12] - 0.5).abs() < 1e-12, "{found:?}");
+        assert_eq!(found[10], 1.0);
+        assert!((beside(&base, &base, 45)[9] - 1.0).abs() < 1e-12);
+    }
+
+    /// Across waves that grow by `D' = D^p` the exponent is found from one interval on.
+    #[test]
+    fn the_exponent_across_winners_is_found() {
+        let mut race = raced([[1.0, 1.2, 1.4, 1.6], [6.0; 4]]);
+        let first = race.readings[0].tones.clone();
+        race.readings = vec![race.readings[0].clone(), Reading { update: 50, ..race.readings[0].clone() }];
+        race.readings[1]
+            .tones
+            .iter_mut()
+            .zip(&first)
+            .for_each(|(tone, first)| tone.drive += 0.01 * first.drive.powf(1.4));
+        assert!((across_winners(&race, (0, 5)) - 1.4).abs() < 0.02, "{}", across_winners(&race, (0, 5)));
     }
 
     #[test]

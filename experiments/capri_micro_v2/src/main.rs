@@ -831,7 +831,6 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `timeline curves FILE` gives the epochs of the time table from the curves of `train`;
 /// `timeline compare EPOCH BASE OTHER...` puts other trainings of the same seeds beside `BASE`;
 /// `timeline silence WIDTH 1 HIDDEN RACES EPOCHS FOLDER...` prints the forces with the winners' waves taken away.
-
 fn timeline(args: &[String], variant: Variant) -> Result<()> {
     let [mode, rest @ ..] = args else {
         return Err("usage: timeline read|watch|switches|report ...".into());
@@ -843,7 +842,6 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
         ("report", [out]) => return Ok(race_timeline::report::print(&load(out)?)),
         ("contest", [out]) => return Ok(race_timeline::contest::print(&load(out)?)),
         ("curves", [file]) => return Ok(race_timeline::contest::print_curves(&std::fs::read_to_string(file)?)),
-
         ("compare", [since, base, others @ ..]) => {
             let others = others.iter().map(|out| Ok((out.clone(), load(out)?))).collect::<Result<Vec<_>>>()?;
             return Ok(race_timeline::contest::compare(&load(base)?, &others, since.parse()?));
@@ -945,7 +943,6 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 }
                 _ => return Err("nudge SIZE or remove EPOCH winners|half|losers RACES".into()),
             };
-
             for seeds in seeds.chunks(3) {
                 let runs = seeds.iter().map(|&seed| Ok((seed, meddling(seed)?))).collect::<Result<Vec<_>>>()?;
                 let races: Vec<_> = std::thread::scope(|scope| {
@@ -953,7 +950,6 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                         race_timeline::train_with(*seed, shape, adamw, epochs, (switches, meddling))
                     };
                     let workers: Vec<_> = runs.iter().map(|run| scope.spawn(move || train(run))).collect();
-
                     workers.into_iter().map(|worker| worker.join().expect("a worker trains its seed")).collect()
                 });
                 for race in &races {
