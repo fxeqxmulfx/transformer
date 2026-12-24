@@ -17,6 +17,7 @@ mod lazy;
 mod model;
 mod neurons;
 mod probe;
+mod race_census;
 mod recipe;
 mod rest;
 mod row_zero;
@@ -818,6 +819,16 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
     Ok(())
 }
 
+/// `census WAVES.csv CURVES.csv EPOCH`: which frequencies win at `EPOCH`, how many and with whom, over the
+/// networks of a file of `waves` and the curves of their training (`waves/census.md`).
+fn census(args: &[String]) -> Result<()> {
+    let [waves, curves, epoch] = args else {
+        return Err("usage: census WAVES.csv CURVES.csv EPOCH".into());
+    };
+    print!("{}", race_census::report(waves, curves, epoch.parse()?)?);
+    Ok(())
+}
+
 /// `readout WIDTH DIR`: for each checkpoint `DIR/e*.bin`, the geometry of the readout rows of the
 /// units in `DIR/readout.csv` (S7 of `task.md`): `d_Δ` for `Δ = 1..48` and `p_k` for `k = 0..48`,
 /// `p_k` with its conjugate `96 − k` added (`spectrum::readout_geometry`).
@@ -970,6 +981,9 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|c| c == "waves") {
         return waves(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "census") {
+        return census(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
