@@ -241,9 +241,18 @@ fn grow(
     Ok(rows)
 }
 
+/// `planting`, `planting-odds` and `planting-sets`.
+pub fn command(command: &str, args: &[String], variant: Variant) -> Result<()> {
+    match command {
+        "planting" => planting(args, variant),
+        "planting-odds" => odds(args),
+        _ => sets(args),
+    }
+}
+
 /// `planting WIDTH 1 HIDDEN OUT.csv PLAN EPOCHS EPOCH,EPOCH,... THREADS RATE:DECAY:EPSILON`: trains the
 /// networks of `PLAN` and writes the strength of each frequency at the listed epochs.
-pub fn command(args: &[String], variant: Variant) -> Result<()> {
+fn planting(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, out, file, epochs, read_at, threads, trial] = args else {
         return Err("usage: planting WIDTH 1 HIDDEN OUT.csv PLAN EPOCHS EPOCH,... THREADS RATE:DECAY:EPSILON".into());
     };
@@ -327,7 +336,7 @@ fn probit(tickets: &[Ticket]) -> (f64, f64) {
 /// start, from a file of `waves` (`KIND` is `natural`) or of `planting` (`planted`: only the frequencies
 /// named by a gain, of the arms named). Prints the probit fit with its 95% interval over networks drawn
 /// again, and the wins in bins. Frequency 48, a single sign, is left out.
-pub fn odds(args: &[String]) -> Result<()> {
+fn odds(args: &[String]) -> Result<()> {
     let [file, epoch, kind, arms @ ..] = args else {
         return Err("usage: planting-odds FILE.csv EPOCH natural|planted [ARM...]".into());
     };
@@ -422,6 +431,141 @@ fn report(tickets: &[Ticket], networks: usize) {
             );
         }
     }
+}
+
+/// The winners of a network at one epoch and the drive of every frequency at another.
+#[derive(Clone, Debug, Default)]
+struct Outcome {
+    won: Vec<usize>,
+    drives: Vec<(usize, f64)>,
+    heldout: usize,
+}
+
+/// `(arm, network, changes)` and the outcome of each network of a file of `planting`, or `("", seed, "")`
+/// and that of each run of a file of `waves`.
+fn outcomes(file: &str, planted: bool, epoch: &str, drive_epoch: &str) -> Result<Vec<([String; 3], Outcome)>> {
+    let shift = if planted { HEADER.split(',').count() } else { 0 };
+    let mut all: Vec<([String; 3], Outcome)> = Vec::new();
+    for line in std::fs::read_to_string(file)?.lines().skip(1) {
+        let fields: Vec<&str> = line.split(',').collect();
+        let key = if planted {
+            [fields[0].to_string(), fields[1].to_string(), fields[2].to_string()]
+        } else {
+            // A run is named `...-sSEED-RATE_DECAY_EPSILON`.
+            let seed = fields[0].split("-s").nth(1).and_then(|rest| rest.split('-').next()).ok_or("a run's name")?;
+            [String::new(), seed.to_string(), String::new()]
+        };
+        let place = all.iter().rposition(|(name, _)| *name == key).unwrap_or_else(|| {
+            all.push((key, Outcome::default()));
+            all.len() - 1
+        });
+        let (outcome, frequency) = (&mut all[place].1, fields[shift + 2].parse()?);
+        if fields[shift + 1] == drive_epoch {
+            outcome.drives.push((frequency, fields[shift + 4].parse()?));
+        }
+        if fields[shift + 1] == epoch {
+            if planted {
+                outcome.heldout = fields[5].parse()?;
+            }
+            if fields[shift + 9] == "1" {
+                outcome.won.push(frequency);
+            }
+        }
+    }
+    Ok(all)
+}
+
+fn common(first: &[usize], second: &[usize]) -> usize {
+    first.iter().filter(|frequency| second.contains(frequency)).count()
+}
+
+/// `planting-sets FILE.csv EPOCH WAVES.csv`: which frequencies won in each network of a plan, how many of
+/// them were named by its changes, and how many the untouched networks `A` and `B` of its name
+/// `A` or `A-B` had won with (`waves` at epochs 0, 100 and 300). Chance is the mean share of another
+/// untouched network's winners. A newcomer won in neither; its rank is by the drive at epoch 100 in `A`
+/// among the frequencies that lost there.
+fn sets(args: &[String]) -> Result<()> {
+    let [file, epoch, natural] = args else {
+        return Err("usage: planting-sets FILE.csv EPOCH WAVES.csv".into());
+    };
+    let natural = outcomes(natural, false, "300", "100")?;
+    let mut planted = outcomes(file, true, epoch, "100")?;
+    planted.sort_by(|first, second| first.0.cmp(&second.0));
+    let mut totals: Vec<(String, [usize; 9], f64, Vec<usize>)> = Vec::new();
+    for ([arm, network, changes], outcome) in &planted {
+        let mut named = Vec::new();
+        for change in changes.split_whitespace() {
+            if let Change::Gain(_, list) | Change::Blind(list) | Change::Turn(_, list) = change.parse()? {
+                named.extend(list);
+            }
+        }
+        named.sort_unstable();
+        named.dedup();
+        let own: Vec<&Outcome> = network
+            .split('-')
+            .map(|seed| natural.iter().find(|(key, _)| key[1] == *seed).map(|(_, outcome)| outcome))
+            .collect::<Option<_>>()
+            .unwrap_or_default();
+        let kept = |place: usize| {
+            own.get(place).map_or((0, 0), |other| {
+                let others: Vec<usize> = other.won.iter().copied().filter(|frequency| !named.contains(frequency)).collect();
+                (common(&others, &outcome.won), others.len())
+            })
+        };
+        let (first, second) = (kept(0), kept(1));
+        let strangers: Vec<f64> = natural
+            .iter()
+            .filter(|(key, _)| !network.split('-').any(|seed| key[1] == seed))
+            .map(|(_, other)| common(&other.won, &outcome.won) as f64 / other.won.len() as f64)
+            .collect();
+        let chance = strangers.iter().sum::<f64>() / strangers.len() as f64;
+        let inside = common(&named, &outcome.won);
+        let named_before = own.first().map_or(0, |other| common(&named, &other.won));
+        let mut ranks = Vec::new();
+        if let [other] = own[..] {
+            let mut losers: Vec<(usize, f64)> =
+                other.drives.iter().copied().filter(|(frequency, _)| !other.won.contains(frequency)).collect();
+            losers.sort_by(|first, second| second.1.total_cmp(&first.1));
+            let new = outcome.won.iter().filter(|frequency| !other.won.contains(frequency) && !named.contains(frequency));
+            ranks.extend(new.filter_map(|new| losers.iter().position(|(frequency, _)| frequency == new)).map(|place| place + 1));
+        }
+        let exact = usize::from(inside == named.len() && outcome.won.len() == named.len());
+        println!(
+            "{arm} {network}: named {named:?} won {:?}: {inside} of {} named ({named_before} untouched), {} others, kept {}/{} of A, {}/{} of B, chance {chance:.2}, newcomers' ranks {ranks:?}, held out {}",
+            outcome.won,
+            named.len(),
+            outcome.won.len() - inside,
+            first.0,
+            first.1,
+            second.0,
+            second.1,
+            outcome.heldout
+        );
+        if totals.last().is_none_or(|(name, ..)| name != arm) {
+            totals.push((arm.clone(), [0; 9], 0.0, Vec::new()));
+        }
+        let (_, sums, chances, all_ranks) = totals.last_mut().expect("just pushed");
+        let counts = [1, exact, inside, named.len(), named_before, first.0, first.1, second.0, second.1];
+        sums.iter_mut().zip(counts).for_each(|(sum, count)| *sum += count);
+        *chances += chance;
+        all_ranks.extend(ranks);
+    }
+    println!();
+    for (arm, [networks, exact, inside, named, before, first, first_all, second, second_all], chance, mut ranks) in totals {
+        ranks.sort_unstable();
+        let share = |part: usize, whole: usize| part as f64 / whole.max(1) as f64;
+        println!(
+            "{arm}: {networks} networks, exactly the named {exact}, named won {inside} of {named} = {:.2} (untouched {before} = {:.2}), kept of A {:.2}, of B {:.2}, chance {:.2}, {} newcomers of median rank {}",
+            share(inside, named),
+            share(before, named),
+            share(first, first_all),
+            share(second, second_all),
+            chance / networks as f64,
+            ranks.len(),
+            ranks.get(ranks.len() / 2).copied().unwrap_or(0)
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -62,3 +62,22 @@ Plans: `planting/*.plan`, written by `planting/plans.sh`. Commands:
 
     planting 128 1 128 OUT.csv PLAN 300 0,100,300 4 0.001:0.01:1e-8 --bound 6
     planting-odds WAVES.csv 300 natural        planting-odds OUT.csv 300 planted ARM...
+
+## Swap, derived (written after the plans were queued, before any planted network was read)
+
+On 122 untouched networks the fit is Φ(-1.54 + 20.5 · advantage). So everything but the table's amplitudes is a luck of
+spread 1/20.5 = 4.9% of an amplitude, and the amplitudes themselves spread by 4.5%. The summed `A B C` of a frequency is
+cubic in the table's amplitude and linear in the root sums over the units of `Up`'s readings of `u` and `v` and `Down`'s of
+`w`, each with 256 independent Gaussians, a spread of 1/√512 = 4.4%: together √3 · 4.4% = 7.7%, as units differ 9.1% (the coefficient of variation
+of a product of three Rayleigh variables, √((4/π)³ - 1) = 1.03, over √128). Divided by the cube, 3.0% of the table's amplitude. What is
+left for the data, √(4.9² - 3.0²) = 3.9%. So the shares of the lottery are 46% table, 21% units, 33% data. Two networks that
+share parts of total weight ρ then share the winners `P(Z₂ > t | Z₁ > t)` of a Gaussian pair of correlation ρ, t = 1.18:
+
+| start | ρ with A | A's winners | ρ with B | B's winners |
+|---|---|---|---|---|
+| rows of B | 0.54 | 0.37 | 0.46 | 0.32 |
+| units of B | 0.79 | 0.57 | 0.21 | 0.20 |
+| data of B | 0.67 | 0.47 | 0.33 | 0.26 |
+| profile of B | 0.54 | 0.37 | 0.46 | 0.32 |
+
+If the amplitudes are all that matters in the rows, `rows` and `profile` come out alike.
