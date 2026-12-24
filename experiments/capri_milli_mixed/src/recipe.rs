@@ -21,7 +21,7 @@
 
 use crate::Result;
 use crate::attend::kernels::Kernels as Attend;
-use crate::model::{P, QK_EPS, ROW_EPS, Shape};
+use crate::model::{Activation, P, QK_EPS, ROW_EPS, Shape};
 use crate::rows::kernels::Kernels as Rows;
 use crate::tensor::kernels::Kernels as Tensor;
 use crate::tensor::{bf16, pack, value};
@@ -410,8 +410,14 @@ fn block(
         by_run!(fit.run, k.rows, add_norm(by_rows(r), &x, &v.o.part(0..rw)?, &mut kept.x1.part_mut(aw..aw + rw)?,
                 &mut v.ro.part_mut(0..r)?, r as u32, active, eps, inverse_width, gamma))?;
     }
-    mm!(t, 0, 1, 3, (r, width, h, 1), &kept.x1.part(aw..aw + rw)?, &weight(s.up(l), h * width)?, &spare.u,
-        &mut v.u.part_mut(0..rh)?, &mut kept.s.part_mut(ah..ah + rh)?, &mut spare.f)?;
+    let (x1, up) = (kept.x1.part(aw..aw + rw)?, weight(s.up(l), h * width)?);
+    let (mut u, mut silu) = (v.u.part_mut(0..rh)?, kept.s.part_mut(ah..ah + rh)?);
+    match s.activation {
+        Activation::Silu => mm!(t, 0, 1, 3, (r, width, h, 1), &x1, &up, &spare.u, &mut u, &mut silu, &mut spare.f)?,
+        Activation::BoundedSilu => {
+            mm!(t, 0, 1, 6, (r, width, h, 1), &x1, &up, &spare.u, &mut u, &mut silu, &mut spare.f)?
+        }
+    }
     mm!(t, 0, 1, 0, (r, h, width, 1), &kept.s.part(ah..ah + rh)?, &weight(s.down(l), width * h)?, &spare.u,
         &mut v.f.part_mut(0..rw)?, &mut spare.w, &mut spare.f)?;
     #[rustfmt::skip]
@@ -712,7 +718,11 @@ impl Recipe {
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.f, &a.rf, &mut df, sf, r as u32, active,
                     inverse_width, gamma))?;
-            mm!(t, 0, 0, 4, (r, width, h, 1), &df, &weight(s.down(l), width * h)?, &a.u, &mut ds, sx, sf)?;
+            let down = weight(s.down(l), width * h)?;
+            match s.activation {
+                Activation::Silu => mm!(t, 0, 0, 4, (r, width, h, 1), &df, &down, &a.u, &mut ds, sx, sf)?,
+                Activation::BoundedSilu => mm!(t, 0, 0, 7, (r, width, h, 1), &df, &down, &a.u, &mut ds, sx, sf)?,
+            }
             mm!(t, 0, 0, 1, (r, h, width, 1), &ds, &weight(s.up(l), h * width)?, &*u, dx, sx, sf)?;
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.o, &a.ro, &mut dout, sf, r as u32, active,

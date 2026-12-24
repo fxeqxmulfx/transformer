@@ -21,7 +21,9 @@ pub mod kernels {
     /// of `d = C` and `u` in `aux`, each rounded to BF16 first; 5, `C` in FP32 to `cf`, from
     /// `ctaid.z · cstride4` runs of 4 on, rows `8 cols8` values apart: of one split, a layer's
     /// product where its gradient is, and of more a split's part of a sum, which `sum_parts` sums
-    /// in the splits' order, so that a run gives the same sum as any other.
+    /// in the splits' order, so that a run gives the same sum as any other; 6 and 7, those of 3
+    /// and 4 of Capri-Milli v3's bounded SiLU, `f(u) = c tanh(u / c) σ(u)` of `c = 6`, in place
+    /// of SiLU.
     ///
     /// A block is `[4][8][W]`, `W` warps, 4 or 8, `tid.x = c` and `tid.y = g` of lane `l = c + 4 g`
     /// of warp `w = tid.z`, of a tile of 64 columns, `64 ctaid.x` on, and `16 W` rows, two parts of
@@ -52,7 +54,8 @@ pub mod kernels {
     /// bank alike. At the end the four lanes of a row trade their values by `shfl`, so that each
     /// writes 16 columns in a row.
     #[instances(
-        (0, 1, 0, 4), (0, 1, 2, 4), (0, 1, 3, 4), (0, 0, 0, 4), (0, 0, 1, 4), (0, 0, 4, 4), (1, 0, 5, 4), (1, 0, 5, 8)
+        (0, 1, 0, 4), (0, 1, 2, 4), (0, 1, 3, 4), (0, 0, 0, 4), (0, 0, 1, 4), (0, 0, 4, 4), (1, 0, 5, 4), (1, 0, 5, 8),
+        (0, 1, 6, 4), (0, 0, 7, 4)
     )]
     #[reqntid(4, 8, W)]
     pub extern "ptx-kernel" fn gemm<const TA: usize, const TB: usize, const OUT: usize, const W: usize>(
@@ -628,7 +631,7 @@ pub mod kernels {
                 ld.global.v4.b32((ol[0], ol[1], ol[2], ol[3]), [at]);
                 ld.global.v4.b32((ol[4], ol[5], ol[6], ol[7]), [at + 16]);
             }
-            if OUT == 4 {
+            if OUT == 4 || OUT == 7 {
                 mad.wide.u32(at, word, 4, aux);
                 ld.global.nc.v4.b32((ol[0], ol[1], ol[2], ol[3]), [at]);
                 ld.global.nc.v4.b32((ol[4], ol[5], ol[6], ol[7]), [at + 16]);
@@ -645,7 +648,7 @@ pub mod kernels {
                     add.rn.f32(x1, x1, y1);
                 }
                 cvt.rn.bf16x2.f32(packed[v], x1, x0);
-                if OUT == 4 {
+                if OUT == 4 || OUT == 7 {
                     // `d` as BF16, times the slope at `u` of `aux`.
                     mov.b32(old, packed[v]);
                     shl.b32(bits, old, 16);
@@ -656,8 +659,13 @@ pub mod kernels {
                     mov.b32(y0, bits);
                     and.b32(bits, ol[v], 0xffff0000);
                     mov.b32(y1, bits);
-                    silu_slope(s0, y0);
-                    silu_slope(s1, y1);
+                    if OUT == 4 {
+                        silu_slope(s0, y0);
+                        silu_slope(s1, y1);
+                    } else {
+                        bounded_silu_slope(s0, y0);
+                        bounded_silu_slope(s1, y1);
+                    }
                     mul.rn.f32(x0, x0, s0);
                     mul.rn.f32(x1, x1, s1);
                     cvt.rn.bf16x2.f32(packed[v], x1, x0);
@@ -666,16 +674,21 @@ pub mod kernels {
             mad.wide.u32(at, word, 4, cb);
             st.global.v4.b32([at], (packed[0], packed[1], packed[2], packed[3]));
             st.global.v4.b32([at + 16], (packed[4], packed[5], packed[6], packed[7]));
-            if OUT == 3 {
-                // `silu` of `u` as BF16, as the next kernel would read it.
+            if OUT == 3 || OUT == 6 {
+                // `silu` of `u`, or the bounded one, as BF16, as the next kernel would read it.
                 for v in 0..8 {
                     mov.b32(old, packed[v]);
                     shl.b32(bits, old, 16);
                     mov.b32(x0, bits);
                     and.b32(bits, old, 0xffff0000);
                     mov.b32(x1, bits);
-                    silu(s0, x0);
-                    silu(s1, x1);
+                    if OUT == 3 {
+                        silu(s0, x0);
+                        silu(s1, x1);
+                    } else {
+                        bounded_silu(s0, x0);
+                        bounded_silu(s1, x1);
+                    }
                     cvt.rn.bf16x2.f32(packed[v], s1, s0);
                 }
                 mad.wide.u32(at, word, 4, cs);
@@ -714,6 +727,42 @@ pub mod kernels {
         sub.rn.f32(one_minus, one_minus, z);
         fma.rn.f32(one_minus, x, one_minus, 1.0);
         mul.rn.f32(s, z, one_minus);
+    }
+
+    /// Capri-Milli v3's bounded SiLU, `s = c tanh(x / c) σ(x)` of `c = 6`, near 0 SiLU and never
+    /// past `c`: `σ` as [`silu`] has it, and `tanh` that of the special function units, within
+    /// about `2^-11` of it relative, a quarter of the BF16 that `s` is rounded to.
+    fn bounded_silu(s: f32, x: f32) {
+        let (z, t): (f32, f32);
+        mul.rn.f32(z, x, -1.4426950408889634);
+        ex2.approx.ftz.f32(z, z);
+        add.rn.f32(z, z, 1.0);
+        rcp.approx.ftz.f32(z, z);
+        mul.rn.f32(t, x, 0.16666666666666666);
+        tanh.approx.f32(t, t);
+        mul.rn.f32(t, t, 6.0);
+        mul.rn.f32(s, t, z);
+    }
+
+    /// The slope of [`bounded_silu`], `σ(x) ((1 − t)(1 + t) + c t (1 − σ(x)))` of `t = tanh(x / c)`,
+    /// into `s`, `σ` and `tanh` as it has them.
+    fn bounded_silu_slope(s: f32, x: f32) {
+        let (z, t, below, above, bend): (f32, f32, f32, f32, f32);
+        mul.rn.f32(z, x, -1.4426950408889634);
+        ex2.approx.ftz.f32(z, z);
+        add.rn.f32(z, z, 1.0);
+        rcp.approx.ftz.f32(z, z);
+        mul.rn.f32(t, x, 0.16666666666666666);
+        tanh.approx.f32(t, t);
+        mov.f32(below, 1.0);
+        sub.rn.f32(below, below, t);
+        add.rn.f32(above, t, 1.0);
+        mul.rn.f32(below, below, above);
+        mov.f32(bend, 1.0);
+        sub.rn.f32(bend, bend, z);
+        mul.rn.f32(bend, bend, t);
+        fma.rn.f32(bend, bend, 6.0, below);
+        mul.rn.f32(s, z, bend);
     }
 }
 

@@ -5,6 +5,7 @@ use super::kernels::Kernels;
 use super::{bf16, pack, unpack, value};
 use crate::Result;
 use crate::data::Random;
+use crate::model;
 use kernite_cuda::{Buffer, Cuda, Grid};
 
 /// What `gemm` leaves past `C`: a word of two BF16 NaNs.
@@ -12,6 +13,9 @@ const BEYOND: u32 = 0x7fc1_7fc1;
 
 /// How many words past `C` the output buffers have.
 const PAST: usize = 96;
+
+/// What `tanh.approx.f32` may be off by, relative: `2^-10.987` by the PTX ISA, rounded up.
+const TANH: f64 = 1.0 / 1900.0;
 
 /// `n` BF16 values uniform in `(−scale, scale)`, as binary64.
 fn values(random: &mut Random, n: usize, scale: f64) -> Vec<f64> {
@@ -155,6 +159,17 @@ fn gemm_matches_plain_products() -> Result<()> {
         check(&format!("NT silu {what}"), &unpack(&got_s)[..n], &silu, &slack_s);
         past(&format!("NT u {what}"), &got_u, n / 2);
         past(&format!("NT silu {what}"), &got_s, n / 2);
+        // The bounded SiLU, whose slope is at most 1.1 as SiLU's is, of `tanh` within `2^-10.9`.
+        let (mut cu, mut cs) = (fresh(&cuda)?, fresh(&cuda)?);
+        gemm!(k, 0, 1, 6, s, &ga, &gb, &none_u, &mut cu, &mut cs, &mut none_f)?;
+        let (got_u, got_s) = (cu.read()?, cs.read()?);
+        check(&format!("NT bounded u {what}"), &unpack(&got_u)[..n], &want, &slack);
+        let bounded: Vec<f64> = want.iter().map(|&x| model::bounded_silu(x)).collect();
+        let slack_bounded: Vec<f64> =
+            bounded.iter().zip(&slack).map(|(y, e)| rounding(*y) + 1.1 * e + y.abs() * TANH + 1e-6).collect();
+        check(&format!("NT bounded silu {what}"), &unpack(&got_s)[..n], &bounded, &slack_bounded);
+        past(&format!("NT bounded u {what}"), &got_u, n / 2);
+        past(&format!("NT bounded silu {what}"), &got_s, n / 2);
         // B along k, `inner × cols`: the products of the backward pass.
         let b = values(&mut random, inner * cols, 1.0);
         let gb = cuda.upload(&words(&b))?;
@@ -185,6 +200,25 @@ fn gemm_matches_plain_products() -> Result<()> {
             back.iter().zip(&slack).map(|(y, e)| rounding(*y) + 1.1 * e + 1e-6 * y.abs()).collect();
         check(&format!("NN silu back {what}"), &unpack(&got)[..n], &back, &slack_back);
         past(&format!("NN silu back {what}"), &got, n / 2);
+        // The bounded SiLU's slope, which crosses 0 near `u = −1`: off by what an error of `tanh`
+        // within `2^-10.9` of `t` moves `σ ((1 − t)(1 + t) + c t (1 − σ))` by.
+        let mut cb = fresh(&cuda)?;
+        gemm!(k, 0, 0, 7, s, &ga, &gb, &gu, &mut cb, &mut none_s, &mut none_f)?;
+        let got = cb.read()?;
+        let c = model::SILU_BOUND;
+        let slope = |x: f64| {
+            let (t, z) = ((x / c).tanh(), sigma(x));
+            (z * ((1.0 - t) * (1.0 + t) + c * t * (1.0 - z)), z * (2.0 * t.abs() + c * (1.0 - z)) * t.abs() * TANH)
+        };
+        let back: Vec<f64> = want.iter().zip(&u).map(|(d, &x)| d * slope(x).0).collect();
+        let slack_back: Vec<f64> = back
+            .iter()
+            .zip(&slack)
+            .zip(want.iter().zip(&u))
+            .map(|((y, e), (d, &x))| rounding(*y) + 1.1 * e + d.abs() * slope(x).1 + 1e-6 * y.abs())
+            .collect();
+        check(&format!("NN bounded silu back {what}"), &unpack(&got)[..n], &back, &slack_back);
+        past(&format!("NN bounded silu back {what}"), &got, n / 2);
     }
     // A down k, `inner × rows`, in FP32 parts of splits, `rows × cols` apart: the products of the weights'
     // gradients, over batches of any rows, 8s or not.

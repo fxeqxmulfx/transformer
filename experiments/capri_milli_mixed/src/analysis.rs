@@ -33,7 +33,7 @@
 
 use crate::Result;
 use crate::data::{Divide, inverses};
-use crate::model::{self, P, Shape};
+use crate::model::{self, Activation, P, Shape};
 use std::f64::consts::TAU;
 use std::path::Path;
 use std::sync::Mutex;
@@ -241,6 +241,12 @@ pub(crate) fn shape_of(dir: &Path) -> Result<(Shape, u64)> {
         Ok(words.get(at + 1).ok_or("shape.txt ends early")?.parse()?)
     };
     let shape = Shape::new(field("width")?, field("heads")?, field("ffn")?, field("layers")?).window(field("tokens")?, field("positions")?);
+    // Of the runs before the activation was a choice, SiLU.
+    let activation = match words.iter().position(|w| *w == "activation") {
+        Some(at) => Activation::named(words.get(at + 1).ok_or("shape.txt ends early")?)?,
+        None => Activation::Silu,
+    };
+    let shape = shape.with_activation(activation);
     Ok((shape.check()?, field("seed")? as u64))
 }
 

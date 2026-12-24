@@ -36,12 +36,19 @@ pub struct Shape {
     pub tokens: usize,
     /// The positions of a window.
     pub positions: usize,
+    /// The function between Up and Down.
+    pub activation: Activation,
 }
 
 impl Shape {
     /// A model of the window `a, b, c` of the 97 numbers.
     pub fn new(width: usize, heads: usize, ffn: usize, layers: usize) -> Self {
-        Shape { width, heads, ffn, layers, tokens: P, positions: POSITIONS }
+        Shape { width, heads, ffn, layers, tokens: P, positions: POSITIONS, activation: Activation::Silu }
+    }
+
+    /// This model with `activation` between Up and Down.
+    pub fn with_activation(self, activation: Activation) -> Self {
+        Shape { activation, ..self }
     }
 
     /// This model with a table of `tokens` rows, over windows of `positions`.
@@ -117,7 +124,7 @@ impl Shape {
     /// Checks what the kernels assume: whole heads of even width, an FFN no narrower than the
     /// residual stream, a row of the table for each number, and a window of 2 positions or more.
     pub fn check(self) -> crate::Result<Self> {
-        let Shape { width, heads, ffn, layers, tokens, positions } = self;
+        let Shape { width, heads, ffn, layers, tokens, positions, .. } = self;
         if heads == 0 || !width.is_multiple_of(heads) || !self.head().is_multiple_of(2) || layers == 0 || ffn < width {
             return Err(format!("{self:?}: need whole heads of even width, layers ≥ 1, ffn ≥ width").into());
         }
@@ -136,6 +143,49 @@ pub fn rms_norm(row: &[f64], eps: f64) -> Vec<f64> {
 
 pub fn silu(x: f64) -> f64 {
     x / (1.0 + (-x).exp())
+}
+
+/// The bound `c` of Capri-Milli v3's bounded SiLU, as `capri_milli_v3.cu` has it since commit
+/// 6c5a72d26 (its recorded runs took 6.07676355567).
+pub const SILU_BOUND: f64 = 6.0;
+
+/// Capri-Milli v3's bounded SiLU, `c tanh(x / c) σ(x)`: near 0 SiLU, and never past `c`.
+pub fn bounded_silu(x: f64) -> f64 {
+    SILU_BOUND * (x / SILU_BOUND).tanh() / (1.0 + (-x).exp())
+}
+
+/// The function between Up and Down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activation {
+    /// `x σ(x)`, of Capri-Milli v2.
+    Silu,
+    /// [`bounded_silu`], of Capri-Milli v3.
+    BoundedSilu,
+}
+
+impl Activation {
+    /// The activation of `name`, as `--activation` and `shape.txt` write it.
+    pub fn named(name: &str) -> crate::Result<Self> {
+        match name {
+            "silu" => Ok(Activation::Silu),
+            "bounded-silu" => Ok(Activation::BoundedSilu),
+            other => Err(format!("unknown activation {other}: silu or bounded-silu").into()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Activation::Silu => "silu",
+            Activation::BoundedSilu => "bounded-silu",
+        }
+    }
+
+    pub fn of(self, x: f64) -> f64 {
+        match self {
+            Activation::Silu => silu(x),
+            Activation::BoundedSilu => bounded_silu(x),
+        }
+    }
 }
 
 /// `m · x` for `m` stored output by input.
@@ -212,7 +262,8 @@ pub fn trace(w: &[f64], shape: Shape, tokens: &[u32]) -> Trace {
         }
         states.push(x.clone());
         for t in 0..n {
-            let act: Vec<f64> = apply(matrix(shape.up(l), ffn, d), &x[t], ffn).into_iter().map(silu).collect();
+            let raised = apply(matrix(shape.up(l), ffn, d), &x[t], ffn);
+            let act: Vec<f64> = raised.into_iter().map(|x| shape.activation.of(x)).collect();
             let write = rms_norm(&apply(matrix(shape.down(l), d, ffn), &act, d), ROW_EPS);
             x[t].iter_mut().zip(write).for_each(|(x, v)| *x += g * v);
             acts.push(act);

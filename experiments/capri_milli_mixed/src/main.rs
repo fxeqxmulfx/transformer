@@ -65,7 +65,7 @@ mod tests;
 use data::{BATCH, Batches, Divide, Row, Split};
 use engine::{AdamW, Engine};
 use kernite_cuda::Cuda;
-use model::Shape;
+use model::{Activation, Shape};
 use recipe::{Decayed, NONE, Recipe};
 use std::time::Instant;
 
@@ -408,6 +408,7 @@ fn on_pairs<const N: usize>(cuda: &Cuda, shape: Shape, run: &Run, tasks: &[Task<
 fn recipe_bench(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (32, 128, 500, 512);
     let (mut width, mut heads) = (128, 4);
+    let mut activation = Activation::Silu;
     for pair in args.chunks(2) {
         let [name, value] = pair else { return Err(format!("recipe-bench: {} needs a value", pair[0]).into()) };
         match name.as_str() {
@@ -417,10 +418,11 @@ fn recipe_bench(args: &[String]) -> Result<()> {
             "--ffn" => ffn = value.parse()?,
             "--updates" => updates = value.parse()?,
             "--batch" => batch = value.parse()?,
+            "--activation" => activation = Activation::named(value)?,
             other => return Err(format!("recipe-bench: unknown option {other}").into()),
         }
     }
-    let shape = Shape::new(width, heads, ffn, layers).check()?;
+    let shape = Shape::new(width, heads, ffn, layers).with_activation(activation).check()?;
     let data = Divide::new(0);
     let cuda = Cuda::new()?;
     let mut model = Recipe::new(&cuda, shape, &data::initial(0, shape), batch, SCORE_WINDOWS, EVERY)?;
@@ -461,7 +463,8 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
     std::fs::create_dir_all(dir)?;
     let (w, h, f, l, t, n) = (shape.width, shape.heads, shape.ffn, shape.layers, shape.tokens, shape.positions);
     let hide = if hide > 0 { format!(" hide {hide}") } else { String::new() };
-    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} seed {seed}{hide}\n"))?;
+    let activation = shape.activation.name();
+    std::fs::write(dir.join("shape.txt"), format!("width {w} heads {h} ffn {f} layers {l} tokens {t} positions {n} activation {activation} seed {seed}{hide}\n"))?;
     let bytes: Vec<u8> = model.weights()?.iter().flat_map(|x| x.to_le_bytes()).collect();
     std::fs::write(dir.join(format!("weights-{step}.f32")), bytes)?;
     Ok(())
@@ -503,6 +506,7 @@ fn saved(dir: &std::path::Path, shape: Shape, seed: u64, hide: usize, step: usiz
 fn recipe(args: &[String]) -> Result<()> {
     let (mut layers, mut ffn, mut updates, mut batch) = (2, 128, 10_000, 512);
     let (mut width, mut heads) = (128, 4);
+    let mut activation = Activation::Silu;
     let (mut rate, mut decay, mut seed) = (1e-2, 0.0, 0u64);
     let mut phases = Phases { first: false, learned: 1.0, switched: 0 };
     let (mut only, mut both, mut then, mut epochs) = (false, false, false, None::<f64>);
@@ -522,6 +526,7 @@ fn recipe(args: &[String]) -> Result<()> {
             "--updates" => updates = value()?.parse()?,
             "--epochs" => epochs = Some(value()?.parse()?),
             "--batch" => batch = value()?.parse()?,
+            "--activation" => activation = Activation::named(value()?)?,
             "--rate" => rate = value()?.parse()?,
             "--decay" => decay = value()?.parse()?,
             "--decay-until" => decay_until = value()?.parse()?,
@@ -596,7 +601,7 @@ fn recipe(args: &[String]) -> Result<()> {
     if then_decay != Then::Nothing && decay_until % EVERY != 0 {
         return Err(format!("recipe: --then-decay needs --decay-until at a multiple of {EVERY}").into());
     }
-    let shape = Shape::new(width, heads, ffn, layers).check()?;
+    let shape = Shape::new(width, heads, ffn, layers).with_activation(activation).check()?;
     let data = Divide::hiding(seed, hide);
     let (half, p) = (data.seen.len(), model::P);
     // The run, of `E` epochs of `examples` windows if given.

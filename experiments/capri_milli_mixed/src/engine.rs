@@ -5,7 +5,7 @@
 use crate::Result;
 use crate::data::Row;
 use crate::gpu::kernels::Kernels;
-use crate::model::{P, POSITIONS as T, QK_EPS, ROW_EPS, Shape};
+use crate::model::{Activation, P, POSITIONS as T, QK_EPS, ROW_EPS, Shape};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
 /// AdamW of `experiments/capri_milli_v2`: `β = (0.9, 0.98)`, `ε = 10⁻⁸`, decoupled decay of the
@@ -118,6 +118,9 @@ impl Engine {
         let shape = shape.check()?;
         if (shape.tokens, shape.positions) != (P, T) {
             return Err(format!("{shape:?}: the FP32 engine takes the window a, b, c of the {P} numbers").into());
+        }
+        if shape.activation != Activation::Silu {
+            return Err(format!("{shape:?}: the FP32 engine has SiLU alone between Up and Down").into());
         }
         assert_eq!(weights.len(), shape.parameters());
         let (d, h, r) = (shape.width, shape.ffn, seqs * T);

@@ -143,8 +143,19 @@ products run over the same `k` in the same order.
 target/release/capri-milli-mixed recipe [--width D --heads H] --layers 32 --ffn 128 [--updates N | --epochs E] \
     [--batch B] [--quotient-first [--learned A] | --quotient-only | --quotient-and-sum |
     --quotient-then-sum] \
-    [--rate R] [--decay W] [--seed S] | tee runs/LABEL.log
+    [--rate R] [--decay W] [--seed S] [--activation silu|bounded-silu] | tee runs/LABEL.log
 ```
+
+`--activation bounded-silu` puts the function of Capri-Milli v3
+([`capri_milli_v3`](../capri_milli_v3)) between Up and Down in place of SiLU: `f(u) = c tanh(u / c) σ(u)`
+of `c = 6`, near 0 SiLU and never past `c`, as `capri_milli_v3.cu` has it since 6c5a72d26 (its
+recorded runs took 6.07676355567). Up's product writes `f(u)` and Down's input gradient takes
+`f'(u) = σ(u) ((1 − t)(1 + t) + c t (1 − σ(u)))`, `t = tanh(u / c)`, in their epilogues, as of SiLU;
+`tanh` is `tanh.approx.f32`, within `2^-10.987` of it relative by the PTX ISA, a quarter of the BF16
+that `f` is rounded to. It costs nothing measured: 0.524 ms an update of width 128, 4 blocks and
+2,048 windows on the RTX 5070 Ti, against 0.525 of SiLU. SiLU stays the default and gives the bits
+it gave before; `shape.txt` names the activation, and one that names none is of SiLU. The FP32
+engine of `train` has SiLU alone.
 
 The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_v2.cu`: of the rates
 `10⁻³`, `10⁻²` and `10⁻¹`, `--quotient-only` below learns `a / b` of half of the pairs at the
@@ -201,12 +212,23 @@ rounded up.
   heads, FFNs of 48 to 512 and 1 to 3 blocks, each weight's gradient within 0.5–1.4%, the
   gains' 2.0%, the offsets' 4.1%; and on 39 windows, padded to 64, at widths 128 and 32, each
   weight's gradient within 0.6–1.3%, the gains' 2.5%, the offsets' 4.7%;
-- the CUDA-compatible halves split the table and the pairs answer `a / b`.
+- the CUDA-compatible halves split the table and the pairs answer `a / b`;
+- of the bounded SiLU: `gemm`'s two instances of it against binary64 on the shapes above, of a
+  slack of `tanh`'s `2^-10.987` more; at 6 positions and 101 tokens, the 2-block model's logits
+  and loss as of SiLU, its gradient within 0.25–6.7% of central differences of the binary64 loss,
+  Up's and Down's within 0.48–0.89%, where SiLU's is within 0.008–4.3%, the most of both in Q, K
+  and V; and both checks of the same logits in any batch, of a scoring batch and of saved weights,
+  with it.
 
 A mutation of each kernel test (the sign of the angles' gradient, the mean of the norm, the
 position of SSMax's factor) and of the engine's wiring (the wrong activation for Down's
-gradient) makes its test fail. compute-sanitizer's memcheck, initcheck, synccheck and racecheck
-report 0 errors and 0 hazards over every test.
+gradient) makes its test fail, and so does a bound of 5 in the bounded SiLU's slope, of both its
+`gemm` test and its binary64 one. compute-sanitizer's memcheck, initcheck, synccheck and racecheck
+report 0 errors and 0 hazards over every test, those of the bounded SiLU included, but for
+racecheck over the two tests of scoring saved weights, of SiLU and of the bounded SiLU: of 2,048
+windows and 50 updates, each holds more than 32 GB of host memory under racecheck within 15 s to
+2 minutes, even of the bounded SiLU's two `gemm` instances alone, and the host's 121 GB ran out
+under it on 2026-12-24.
 
 ### Speed
 

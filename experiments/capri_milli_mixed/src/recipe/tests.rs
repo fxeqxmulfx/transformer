@@ -8,7 +8,7 @@ use super::{Decayed, NONE, Recipe};
 use crate::Result;
 use crate::data::{self, BOS, Divide, EOS, OVER, PLUS};
 use crate::engine::Engine;
-use crate::model::{self, P, Shape};
+use crate::model::{self, Activation, P, Shape};
 use crate::tensor::{bf16, value};
 use kernite_cuda::Cuda;
 
@@ -120,8 +120,10 @@ fn one_step_of(cuda: &Cuda, shape: Shape, windows: usize) -> Result<()> {
 #[ignore = "requires NVIDIA CUDA"]
 fn a_windows_logits_are_the_same_in_any_batch() -> Result<()> {
     let cuda = Cuda::new()?;
-    for (width, heads, ffn, layers) in [(128, 4, 128, 2), (32, 2, 48, 3), (512, 16, 512, 1)] {
-        let shape = Shape::new(width, heads, ffn, layers);
+    let shapes = [(128, 4, 128, 2), (32, 2, 48, 3), (512, 16, 512, 1)];
+    let activations = [Activation::Silu, Activation::BoundedSilu];
+    for (activation, (width, heads, ffn, layers)) in activations.into_iter().flat_map(|a| shapes.map(|s| (a, s))) {
+        let shape = Shape::new(width, heads, ffn, layers).with_activation(activation);
         let weights = data::initial(7, shape);
         let windows = 512;
         let rows: Vec<_> = Divide::new(3).seen[..windows].to_vec();
@@ -208,7 +210,18 @@ fn two_runs_end_in_the_same_weights() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn six_positions_match_binary64() -> Result<()> {
-    let shape = Shape::new(128, 4, 128, 2).window(data::TOKENS, data::OP_POSITIONS);
+    six_positions_of(Activation::Silu)
+}
+
+/// The same of Capri-Milli v3's bounded SiLU between Up and Down.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn the_bounded_silu_matches_binary64() -> Result<()> {
+    six_positions_of(Activation::BoundedSilu)
+}
+
+fn six_positions_of(activation: Activation) -> Result<()> {
+    let shape = Shape::new(128, 4, 128, 2).window(data::TOKENS, data::OP_POSITIONS).with_activation(activation);
     let mut weights = data::initial(9, shape);
     weights[..shape.gains()].iter_mut().for_each(|x| *x = value(bf16(*x)));
     for (i, x) in weights[shape.gains()..].iter_mut().enumerate() {
@@ -300,8 +313,19 @@ fn training_against_scoring(cuda: &Cuda, recipe: &mut Recipe, rows: &[[u32; 4]])
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn scoring_saved_weights_is_the_training_pass() -> Result<()> {
+    scoring_saved_weights_of(Activation::Silu)
+}
+
+/// The same of Capri-Milli v3's bounded SiLU between Up and Down.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn scoring_saved_weights_of_the_bounded_silu_is_the_training_pass() -> Result<()> {
+    scoring_saved_weights_of(Activation::BoundedSilu)
+}
+
+fn scoring_saved_weights_of(activation: Activation) -> Result<()> {
     let cuda = Cuda::new()?;
-    let shape = Shape::new(128, 4, 128, 4);
+    let shape = Shape::new(128, 4, 128, 4).with_activation(activation);
     let (windows, updates) = (2048, 50);
     let rows = Divide::new(3).seen;
     let mut recipe = Recipe::new(&cuda, shape, &data::initial(7, shape), windows, 32, 1)?;
