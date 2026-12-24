@@ -9,12 +9,14 @@
 //!   every training margin reaches `M`;
 //! - `freeze=E`: no gradient to `Up` from epoch `E` on;
 //! - `wsd=S-E`: the rate constant to epoch `S`, then falling linearly to 0 at epoch `E`, 0 after.
+//! - `sharpness=T`: the cross-entropy of `T` times the logits, and at `T = 0` its limit, the linear loss
+//!   `mean_q z_q − z_y` that no answer ever satisfies (`waves/count.md`).
 //!
 //! `amsgrad` alone, with no value, divides by the root of the largest second moment so far instead of
 //! the current one.
 
 use crate::Result;
-use crate::data::Row;
+use crate::data::{self, Row};
 use crate::engine::{AdamW, Engine};
 use crate::model::Shape;
 
@@ -26,6 +28,23 @@ pub struct Recipe {
     pub freeze_up: Option<usize>,
     pub wsd: Option<(usize, usize)>,
     pub amsgrad: bool,
+    pub sharpness: Option<f64>,
+}
+
+/// `p − e_y` over the rows, `p` the softmax of `sharpness` times the logits. It is the gradient of the
+/// mean cross-entropy of the sharpened logits over `sharpness`, a factor that AdamW does not see.
+fn sharp_residual(logits: &[f32], rows: &[Row], sharpness: f32) -> Vec<f32> {
+    let mut residual = Vec::with_capacity(logits.len());
+    let scale = 1.0 / rows.len() as f32;
+    for (row, &[_, _, label]) in logits.chunks(data::P).zip(rows) {
+        let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let weights: Vec<f32> = row.iter().map(|logit| (sharpness * (logit - top)).exp()).collect();
+        let total: f32 = weights.iter().sum();
+        residual.extend(weights.iter().zip(0..).map(|(weight, candidate)| {
+            scale * (weight / total - if candidate == label { 1.0 } else { 0.0 })
+        }));
+    }
+    residual
 }
 
 impl Recipe {
@@ -44,6 +63,7 @@ impl Recipe {
             match name {
                 "ls" => recipe.smooth = value.parse()?,
                 "cap" => recipe.cap = Some(value.parse()?),
+                "sharpness" => recipe.sharpness = Some(value.parse()?),
                 "up" => recipe.up_decay = value.parse()?,
                 "freeze" => recipe.freeze_up = Some(value.parse()?),
                 "wsd" => {
@@ -67,7 +87,13 @@ impl Recipe {
     /// One update on `rows` during `epoch`.
     pub fn step(&self, engine: &mut Engine, shape: Shape, rows: &[Row], adamw: AdamW, epoch: usize) -> Result<()> {
         engine.forward(rows)?;
-        engine.backward_shaped(rows.len(), self.smooth, self.cap)?;
+        match self.sharpness {
+            Some(sharpness) => {
+                let logits = engine.read_logits(rows.len())?;
+                engine.backward_logits(&sharp_residual(&logits, rows, sharpness as f32))?;
+            }
+            None => engine.backward_shaped(rows.len(), self.smooth, self.cap)?,
+        }
         let frozen = self.freeze_up.is_some_and(|e| epoch >= e);
         if frozen || self.up_decay > 0.0 {
             let (mut g, w) = (engine.gradient()?, engine.weights()?);
@@ -99,11 +125,31 @@ mod tests {
                 up_decay: 1e-4,
                 freeze_up: Some(1250),
                 wsd: Some((600, 1200)),
-                amsgrad: true
+                amsgrad: true,
+                sharpness: None
             }
         );
         assert_eq!((r.rate(0.1, 600), r.rate(0.1, 900), r.rate(0.1, 1200), r.rate(0.1, 5000)), (0.1, 0.05, 0.0, 0.0));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod sharpness_tests {
+    use super::*;
+
+    /// At sharpness 0 every candidate pulls alike; at any sharpness a row's residual adds up to 0, and at 1
+    /// it is the softmax less the label.
+    #[test]
+    fn the_residual_is_that_of_the_sharpened_softmax() {
+        let mut logits = vec![0.0f32; data::P];
+        logits[3] = 2.0;
+        let rows = [[3, 1, 3]];
+        let flat = sharp_residual(&logits, &rows, 0.0);
+        assert!((flat[0] - 1.0 / 97.0).abs() < 1e-7 && (flat[3] - (1.0 / 97.0 - 1.0)).abs() < 1e-7);
+        let plain = sharp_residual(&logits, &rows, 1.0);
+        let total = 96.0 + 2.0f32.exp();
+        assert!((plain[0] - 1.0 / total).abs() < 1e-7 && plain.iter().sum::<f32>().abs() < 1e-5);
     }
 }
 

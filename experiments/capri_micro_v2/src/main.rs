@@ -822,7 +822,8 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `count WIDTH 1 HIDDEN OUT.csv FILE.bin...`: the number of waves of each checkpoint
 /// (`race_count::HEADER`), in the order of the files. `count-theory`: what `race_count` foretells, before
 /// any network is read. `count-start WIDTH 1 HIDDEN SEED TABLE UP DOWN OUT.bin`: the initial weights of
-/// `SEED` with the table, `Up` and `Down` times these factors. See `waves/count.md`.
+/// `SEED` with the table, `Up` and `Down` times these factors. `count-race WIDTH 1 HIDDEN SHARPNESS
+/// FILE.bin...`: the race of `race_count::Race` run on from each checkpoint's clock, for four exponents. See `waves/count.md`.
 fn count(args: &[String], variant: Variant) -> Result<()> {
     match args {
         [name] if name == "count-theory" => {
@@ -833,13 +834,13 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
                 let scales: Vec<String> = scales.iter().map(|scale| format!("{scale:.1}")).collect();
                 println!("{waves:3} {gap:.4} {}", scales.join(" "));
             }
-            println!("the race: effective number of waves (10%, median, 90%) and waves above 5%, at each loss");
+            println!("the race, set at W = H = 128: effective number of waves (10%, median, 90%) and waves above 5%, at each loss");
             let sizes = [32, 64, 128, 256, 512];
             let networks = sizes.iter().map(|&hidden| (128, hidden, 1.0));
             let networks = networks.chain(sizes.iter().map(|&width| (width, 128, 1.0)));
             let networks = networks.chain([(64, 64, 1.0), (256, 256, 1.0)]);
-            for (width, hidden, factor) in networks.chain([0.25, 0.5, 2.0].map(|factor| (128, 128, factor))) {
-                let race = race_count::Race::of(width, hidden, factor);
+            for (width, hidden, factor) in networks.chain([0.5, 2.0].map(|factor| (128, 128, factor))) {
+                let race = race_count::Race::calibrated(width, hidden, factor);
                 let runs: Vec<_> = std::thread::scope(|scope| {
                     let targets = &targets;
                     let run = |part: u64| move || (0..17).map(|seed| race.run(3 * seed + part, targets)).collect::<Vec<_>>();
@@ -864,6 +865,28 @@ fn count(args: &[String], variant: Variant) -> Result<()> {
                     print!(" {low:.1} {median:.1} {high:.1} ({above}) |");
                 }
                 println!();
+            }
+            Ok(())
+        }
+        [name, width, depth, hidden, sharpness, files @ ..] if name == "count-race" => {
+            let shape = Shape::parse(width, depth, hidden, variant)?;
+            let sharpness: f64 = sharpness.parse()?;
+            let targets = [1.0, 0.1, 0.01, 0.001];
+            println!("exponent,file,start_effective,start_sum,effective_1,above_1,effective_0.1,above_0.1,effective_0.01,above_0.01,effective_0.001,above_0.001");
+            for file in files {
+                let clock = race_count::read(&State::load(Path::new(file))?.params, shape).clock;
+                let sum: f64 = clock.iter().filter(|&&scale| scale > 0.0).sum();
+                for (name, exponent) in [("1/3", 1.0 / 3.0), ("2/3", 2.0 / 3.0), ("1", 1.0), ("4/3", 4.0 / 3.0)] {
+                    let race = race_count::Race { exponent, ..race_count::Race::of(shape.width, shape.hidden, 1.0) };
+                    let ends: Vec<String> = race
+                        .follow(&clock, sharpness, &targets)
+                        .iter()
+                        .map(|end| {
+                            format!("{:.2},{}", race_count::effective(&end.scales), race_count::above(&end.scales, 0.05))
+                        })
+                        .collect();
+                    println!("{name},{file},{:.2},{sum:.3},{}", race_count::effective(&clock), ends.join(","));
+                }
             }
             Ok(())
         }

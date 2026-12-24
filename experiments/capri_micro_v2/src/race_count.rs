@@ -137,20 +137,35 @@ impl Race {
         }
     }
 
+    /// The same with the two numbers that this start gets wrong set at one size: at epoch 45 of twelve networks of
+    /// width and hidden width 128 the amplitudes added up to 0.60 and their effective number was 39.9, a spread
+    /// of 0.43. Other sizes keep the scaling of `of`.
+    pub fn calibrated(width: usize, hidden: usize, up_factor: f64) -> Self {
+        let (race, base) = (Self::of(width, hidden, up_factor), Self::of(128, 128, 1.0));
+        Self { start: race.start * 0.60 / base.start, spread: race.spread * 0.43 / base.spread, ..race }
+    }
+
     /// Runs the race from the draw `seed` until the loss falls to each of `targets`, largest first.
     pub fn run(self, seed: u64, targets: &[f64]) -> Vec<Finish> {
         let draws = Random(seed ^ 0x7261_6365).normals(FREQUENCIES, self.spread);
-        let mut logs: Vec<f64> = draws.into_iter().map(f64::from).collect();
-        let total: f64 = logs.iter().map(|log| log.exp()).sum();
-        logs.iter_mut().for_each(|log| *log += (self.start / total).ln());
-        // `B Σy / (N + Σy) = start` at the start, where `Σy = start`.
-        let beside = self.bound - self.start.min(0.99 * self.bound);
+        let total: f64 = draws.iter().map(|&log| f64::from(log).exp()).sum();
+        let scales: Vec<f64> = draws.into_iter().map(|log| self.start / total * f64::from(log).exp()).collect();
+        self.follow(&scales, 1.0, targets)
+    }
+
+    /// Runs the race from these amplitudes, on the cross-entropy of `sharpness` times the logits, until
+    /// that loss falls to each of `targets`. A wave with no positive amplitude does not start.
+    pub fn follow(self, scales: &[f64], sharpness: f64, targets: &[f64]) -> Vec<Finish> {
+        let mut logs: Vec<f64> = scales.iter().map(|&scale| scale.max(1e-12).ln()).collect();
+        let start: f64 = logs.iter().map(|log| log.exp()).sum();
+        // `B Σy / (N + Σy) = Σy` at the start.
+        let beside = self.bound - start.min(0.99 * self.bound);
         let mut finishes = Vec::new();
         for _ in 0..40_000 {
             let sizes: Vec<f64> = logs.iter().map(|log| log.exp()).collect();
             let sum: f64 = sizes.iter().sum();
             let scales: Vec<f64> = sizes.iter().map(|size| self.bound * size / (beside + sum)).collect();
-            let (loss, push) = clock_loss(&scales);
+            let (loss, push) = clock_loss(&scales.iter().map(|scale| sharpness * scale).collect::<Vec<_>>());
             while finishes.len() < targets.len() && loss <= targets[finishes.len()] {
                 finishes.push(Finish { scales: scales.clone() });
             }
@@ -160,7 +175,7 @@ impl Race {
             let speeds: Vec<f64> =
                 sizes.iter().zip(&push).map(|(size, push)| (size / sum).powf(self.exponent) * push).collect();
             let fastest = speeds.iter().copied().fold(0.0, f64::max);
-            logs.iter_mut().zip(speeds).for_each(|(log, speed)| *log += 0.01 * speed / fastest);
+            logs.iter_mut().zip(speeds).for_each(|(log, speed)| *log += 0.02 * speed / fastest);
         }
         finishes
     }
