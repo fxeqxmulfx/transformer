@@ -28,7 +28,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 34] = [
+const ARMS: [&str; 37] = [
     "whole",
     "order",
     "half",
@@ -63,6 +63,9 @@ const ARMS: [&str; 34] = [
     "one-wave",
     "one-readings",
     "one-plane",
+    "together-and-mean",
+    "other-mean",
+    "other-zero",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -499,6 +502,21 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
             (start.up, start.down) = (times(&turn, &start.up), times(&turn, &start.down));
             kept = moments::mix_until(&mut start, &whole, &both, arm == "together-and-thirds");
         }
+        "together-and-mean" => {
+            let turn = turn(&mut random, HIDDEN, false);
+            (start.up, start.down) = (times(&turn, &start.up), times(&turn, &start.down));
+            // What the units read of the constant of every input, `m + J m`.
+            let mean: Vec<f64> = waves.cosine[0].iter().zip(quarter(&waves.cosine[0])).map(|(one, turned)| one + turned).collect();
+            kept = moments::mix_until_mean(&mut start, &whole, &both, &mean);
+        }
+        "other-mean" => {
+            // Another constant of the same length, no wave touched.
+            let mut moved = waves.clone();
+            let mean = gaussian(&mut random, WIDTH);
+            moved.cosine[0] = scaled(&mean, length(&waves.cosine[0]) / length(&mean));
+            start.rows = with_powers(&moved.rows(&start.rows), &powers);
+        }
+        "other-zero" => start.rows[0] = fresh.rows[0].clone(),
         "powers" => {
             start = fresh;
             start.rows = with_powers(&start.rows, &powers);

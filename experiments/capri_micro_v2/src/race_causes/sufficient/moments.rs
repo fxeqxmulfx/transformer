@@ -144,17 +144,14 @@ fn all_readings(start: &Start, both: &Vectors) -> Vectors {
         .collect()
 }
 
-/// Mix the units of `start` by one orthogonal matrix, so that every sum of products of two weights stays, until the sums of three
-/// readings are those of `whole`. The share of the squared distance that is gone.
-pub(super) fn mix_until(start: &mut Start, whole: &Start, both: &Vectors, own: bool) -> f64 {
-    let groups = groups(own);
-    let target = sums(&all_readings(whole, both), &groups);
-    let present = all_readings(start, both);
+/// Mix the units of `start` by one orthogonal matrix, by which every sum of products of two weights stays, down the slope of a function
+/// of what the units read, `present` before the mixing. The share of its first value that is gone.
+fn mix(start: &mut Start, present: &Vectors, slope_in: impl Fn(&Vectors) -> (f64, Vectors)) -> f64 {
     // The point is the matrix; its slope is taken along turns, `A Q` with `A` skew.
     let mut mixing: Vectors = (0..HIDDEN).map(|row| (0..HIDDEN).map(|column| f64::from(u8::from(row == column))).collect()).collect();
     let slope_at = |mixing: &Vectors| {
-        let readings = times(mixing, &present);
-        let (value, slope) = distance(&readings, &groups, &target, Wanted::Thirds);
+        let readings = times(mixing, present);
+        let (value, slope) = slope_in(&readings);
         let product = read_along(&slope, &readings);
         let turned = transposed(&product);
         let skew = product
@@ -180,6 +177,73 @@ pub(super) fn mix_until(start: &mut Start, whole: &Start, both: &Vectors, own: b
     let left = descend(&mut mixing, slope_at, moved);
     (start.up, start.down) = (times(&mixing, &start.up), times(&mixing, &start.down));
     1.0 - left
+}
+
+/// Mix the units until the sums of three readings of one wave (or of four waves) are those of `whole`.
+pub(super) fn mix_until(start: &mut Start, whole: &Start, both: &Vectors, own: bool) -> f64 {
+    let groups = groups(own);
+    let target = sums(&all_readings(whole, both), &groups);
+    let present = all_readings(start, both);
+    mix(start, &present, |readings| distance(readings, &groups, &target, Wanted::Thirds))
+}
+
+/// Mix the units until the sums of two readings of one wave and one of the constant are those of `whole`.
+pub(super) fn mix_until_mean(start: &mut Start, whole: &Start, both: &Vectors, mean: &[f64]) -> f64 {
+    let mut directions = both.clone();
+    directions.push(mean.to_vec());
+    let target = mean_sums(&all_readings(whole, &directions));
+    let present = all_readings(start, &directions);
+    mix(start, &present, |readings| mean_distance(readings, &target))
+}
+
+/// The columns of a wave's eight readings when each matrix has one direction more, the constant, after its waves.
+fn beside_mean() -> Groups {
+    let shift = |column: usize| column + column / (4 * FREQUENCIES);
+    groups(true).into_iter().map(|group| group.map(shift)).collect()
+}
+
+/// By reading of the constant (with `Up`, with `Down`) and wave: the sums of its products with two readings of the wave.
+fn mean_sums(readings: &Vectors) -> Vec<f64> {
+    let (groups, square, each) = (beside_mean(), READINGS * READINGS, readings[0].len() / 2);
+    let weight = (readings.len() as f64).sqrt().recip();
+    let mut sums = vec![0.0; 2 * FREQUENCIES * square];
+    for unit in readings {
+        for side in 0..2 {
+            let mean = weight * unit[(side + 1) * each - 1];
+            for (place, group) in groups.iter().enumerate() {
+                let own = group.map(|column| unit[column]);
+                for first in 0..READINGS {
+                    let from = ((side * FREQUENCIES + place) * READINGS + first) * READINGS;
+                    add_scaled(&mut sums[from..from + READINGS], mean * own[first], &own);
+                }
+            }
+        }
+    }
+    sums
+}
+
+/// Half the squared distance of these sums from `target`, and its slope in the readings.
+fn mean_distance(readings: &Vectors, target: &[f64]) -> (f64, Vectors) {
+    let (groups, each) = (beside_mean(), readings[0].len() / 2);
+    let weight = (readings.len() as f64).sqrt().recip();
+    let missing: Vec<f64> = mean_sums(readings).iter().zip(target).map(|(sum, target)| sum - target).collect();
+    let slope = |unit: &Vec<f64>| -> Vec<f64> {
+        let mut slope = vec![0.0; unit.len()];
+        for side in 0..2 {
+            let at = (side + 1) * each - 1;
+            for (place, group) in groups.iter().enumerate() {
+                let own = group.map(|column| unit[column]);
+                for first in 0..READINGS {
+                    let from = ((side * FREQUENCIES + place) * READINGS + first) * READINGS;
+                    let along = weight * dot(&missing[from..from + READINGS], &own);
+                    slope[at] += own[first] * along;
+                    slope[group[first]] += 2.0 * unit[at] * along;
+                }
+            }
+        }
+        slope
+    };
+    (dot(&missing, &missing) / 2.0, readings.iter().map(slope).collect())
 }
 
 /// Move the weights of the units of `start`, as little as the slope leads, until the sums over the units are those of `whole`.
@@ -233,6 +297,25 @@ mod tests {
                     assert!((difference / slope[unit][column] - 1.0).abs() < 1e-4, "{difference} {}", slope[unit][column]);
                 }
             }
+        }
+    }
+
+    /// The same for the sums with the constant.
+    #[test]
+    fn the_slope_with_the_constant_is_right() {
+        let mut random = Random(6);
+        let mut readings: Vectors = (0..6).map(|_| gaussian(&mut random, 8 * FREQUENCIES + 2)).collect();
+        let target = mean_sums(&(0..6).map(|_| gaussian(&mut random, 8 * FREQUENCIES + 2)).collect());
+        let (_, slope) = mean_distance(&readings, &target);
+        for (unit, column) in [(0, 3), (1, 192), (2, 193), (5, 385)] {
+            let mut at = |change: f64| {
+                readings[unit][column] += change;
+                let value = mean_distance(&readings, &target).0;
+                readings[unit][column] -= change;
+                value
+            };
+            let difference = (at(1e-4) - at(-1e-4)) / 2e-4;
+            assert!((difference / slope[unit][column] - 1.0).abs() < 1e-4, "{difference} {}", slope[unit][column]);
         }
     }
 

@@ -132,3 +132,15 @@ Read since: in `equal`, `half` 0.37 ± 0.06, `labels` 0.26 ± 0.06, `moved-waves
   drawn at random, change places: `one-wave` (its plane in the table with all that is read of it), `one-readings` (only what `Up` and `Down` read along the two planes), `one-plane` (only the planes: the
   units still read at each name what they read before). Expected: the loser wins in 40% (`one-wave`), 30% (`one-readings`), 12% (`one-plane`, chance 12%); the winner stays in 15%, 25%, 60%.
   If the readings carry the fit, `one-readings` is like `one-wave`. If the wave's place among the other rows does, `one-plane` is.
+
+### The constant (written before `mixed-together` in `equal` and any network of `equal-all` was read)
+
+Read since, in `equal`, overlap: `together-and-thirds` 0.30 ± 0.05, `together-and-thirds-across` 0.23 ± 0.05, `moments-own` 0.14 ± 0.05, `seconds-own` 0.10 ± 0.05, `totals-and-copies` 0.20 ± 0.05,
+`readings` 0.20 ± 0.05, `amplitudes` 0.10 ± 0.05, `phase-sums` 0.04 ± 0.04. So the products of three readings of a wave add little, against my forecast, and what one unit reads of one wave is not what keeps the winners.
+
+A candidate for the rest that is no wave at all: the constant `m` of the rows. It holds 1% of their power at the start, 5% after 8 epochs, half after 45 (`prediction`), and it grows along itself, so the
+start draws its direction. Every unit then works around its own bias `Up_i·(m + J m)`, and the slope and the curvature of the activation there weigh what the unit does for each wave.
+
+- `other-mean`: everything kept but the direction of `m`. Expected overlap in `equal` 0.45 (0.81 if the constant does not matter).
+- `other-zero`: everything kept but the row of the number 0, which is no wave either. Expected 0.70.
+- `together-and-mean`: table, all products of two, and the products of two readings of a wave with the bias of the unit (and with `Down_i·(m + J m)`), 72 a wave. Expected 0.10 above `mixed-together`.
