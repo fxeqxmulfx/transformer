@@ -110,7 +110,6 @@ theorem coe_remainderPolynomialGerm_ofFunction {n d : ℕ}
         apply Finset.sum_congr rfl
         intro i _
         simp only [terms, Filter.Germ.coe_mul, Filter.Germ.coe_pow]
-        congr 1
     _ = ((∑ i : Fin d, terms i) :
         Base (n + 1) → ℝ) :=
       (functionGerm_coe_fin_sum terms).symm
