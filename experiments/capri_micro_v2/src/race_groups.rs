@@ -995,7 +995,7 @@ fn summary(epoch: &str, read: &str, blocks: &str) -> Result<()> {
 }
 
 /// The command `groups`: `tables DIR`, `blocks`, `gains OUT.csv SPLITS UNITS NAME...`,
-/// `ties SPLITS NAME...`, `summary EPOCH READ.csv BLOCKS.csv`, `read OUT.csv BLOCKS.csv FILE.bin...`, `rules` and
+/// `ties SPLITS STARTS NAME...`, `summary EPOCH READ.csv BLOCKS.csv`, `read OUT.csv BLOCKS.csv FILE.bin...`, `rules` and
 /// `rules-read EPOCH OUT.csv FILE.bin...`, a file being `.../NAME/ckpt/RUN/eEPOCH.bin`.
 pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1033,12 +1033,13 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             }
             std::fs::write(out, text)?;
         }
-        ["ties", splits, names @ ..] => {
+        ["ties", splits, starts, names @ ..] => {
+            let starts: usize = starts.parse()?;
             let splits: Vec<u32> = splits.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
             for name in names {
                 for split in std::iter::once(None).chain(splits.iter().map(Some)) {
                     let cells = split.map_or(vec![true; ORDER * ORDER], |&split| Task::trained(split));
-                    let list: Vec<(Block, f64)> = block_gains(name, &cells, 4)?;
+                    let list: Vec<(Block, f64)> = block_gains(name, &cells, starts)?;
                     let place = split.map_or("whole".into(), |split| format!("half {split}"));
                     let kinds: std::collections::BTreeSet<(usize, usize)> =
                         list.iter().map(|(block, _)| (block.degree, block.dimension)).collect();
@@ -1054,7 +1055,7 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
                 }
             }
         }
-        ["rules"] => rules::describe(),
+        ["rules"] => rules::describe()?,
         ["rules-read", epoch, out, files @ ..] => rules::report(epoch, out, files, Shape::parse("128", "1", "128", variant)?)?,
         ["read", out, blocks, files @ ..] => {
             let shape = Shape::parse("128", "1", "128", variant)?;
@@ -1072,7 +1073,7 @@ pub fn command(args: &[String], variant: model::Variant) -> Result<()> {
             std::fs::write(blocks, block_text)?;
         }
         ["summary", epoch, read, blocks] => summary(epoch, read, blocks)?,
-        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | ties SPLITS NAME... | rules | rules-read EPOCH OUT.csv FILE.bin... | read OUT.csv BLOCKS.csv FILE.bin... | summary EPOCH READ.csv BLOCKS.csv".into()),
+        _ => return Err("usage: groups tables DIR | blocks | gains OUT.csv SPLITS UNITS NAME... | ties SPLITS STARTS NAME... | rules | rules-read EPOCH OUT.csv FILE.bin... | read OUT.csv BLOCKS.csv FILE.bin... | summary EPOCH READ.csv BLOCKS.csv".into()),
     }
     Ok(())
 }

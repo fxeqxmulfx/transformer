@@ -389,32 +389,47 @@ pub fn read(name: &str, ends: &[End], split: u32, params: &[f32], shape: Shape) 
     Ok((numbers, ends_used))
 }
 
-/// The mean, over the pairs of networks, of the main places that two share among those that either has; `chosen` holds the
-/// places of each network.
-pub fn overlap(chosen: &[Vec<bool>]) -> f64 {
-    let mut shares = Vec::new();
-    for (place, first) in chosen.iter().enumerate() {
-        for second in &chosen[..place] {
-            let both = first.iter().zip(second).filter(|(x, y)| **x && **y).count() as f64;
-            let either = first.iter().zip(second).filter(|(x, y)| **x || **y).count() as f64;
-            shares.push(both / either.max(1.0));
+/// How alike two networks spread their strength over the places, the mean over the pairs of networks: the main places that both
+/// have among those that either has, and the correlation of the strengths.
+fn likeness(networks: &[Vec<f64>]) -> [f64; 2] {
+    let mut sums = [0.0; 2];
+    let mut pairs = 0.0;
+    for (place, first) in networks.iter().enumerate() {
+        for second in &networks[..place] {
+            let count = |is_counted: &dyn Fn(bool, bool) -> bool| {
+                let main = first.iter().zip(second).map(|(x, y)| (*x >= MAIN_SHARE, *y >= MAIN_SHARE));
+                main.filter(|&(x, y)| is_counted(x, y)).count() as f64
+            };
+            let (left, right) = (centered(first), centered(second));
+            sums[0] += count(&|x, y| x && y) / count(&|x, y| x || y).max(1.0);
+            sums[1] += dot(&left, &right) / (length(&left) * length(&right));
+            pairs += 1.0;
         }
     }
-    shares.iter().sum::<f64>() / shares.len().max(1) as f64
+    sums.map(|sum| sum / f64::max(pairs, 1.0))
 }
 
-/// `overlap` with the places of every network drawn anew: the median and the middle 95% of 1000 draws.
-fn redrawn(chosen: &[Vec<bool>]) -> [f64; 3] {
+/// `likeness` with the strengths of every network dealt anew among the places of one kind: for both numbers the median and the
+/// middle 95% of 1000 draws.
+fn redealt(networks: &[Vec<f64>], kinds: &[usize]) -> [[f64; 3]; 2] {
     let mut random = Random(0x72656472);
-    let mut values: Vec<f64> = (0..1000)
-        .map(|_| {
-            let mut chosen = chosen.to_vec();
-            chosen.iter_mut().for_each(|set| random.shuffle(set));
-            overlap(&chosen)
-        })
-        .collect();
-    values.sort_by(f64::total_cmp);
-    [values[500], values[25], values[975]]
+    let mut draws: [Vec<f64>; 2] = Default::default();
+    for _ in 0..1000 {
+        let mut networks = networks.to_vec();
+        for network in &mut networks {
+            for kind in 0..=kinds.iter().copied().max().unwrap_or(0) {
+                let places: Vec<usize> = (0..kinds.len()).filter(|&place| kinds[place] == kind).collect();
+                let mut values: Vec<f64> = places.iter().map(|&place| network[place]).collect();
+                random.shuffle(&mut values);
+                places.into_iter().zip(values).for_each(|(place, value)| network[place] = value);
+            }
+        }
+        draws.iter_mut().zip(likeness(&networks)).for_each(|(values, value)| values.push(value));
+    }
+    draws.map(|mut values| {
+        values.sort_by(f64::total_cmp);
+        [values[500], values[25], values[975]]
+    })
 }
 
 /// `rules-read EPOCH OUT.csv FILE...`: a row for each file, and for each table the medians and ranges at `EPOCH` and how much the
@@ -454,16 +469,34 @@ pub fn report(epoch: &str, out: &str, files: &[&str], shape: Shape) -> Result<()
             let used: Vec<String> = row.4.iter().map(|share| format!("{share:.2}")).collect();
             println!("  strength of {}: {}", row.1.split('-').nth(5).unwrap_or(&row.1), used.join(" "));
         }
-        let chosen: Vec<Vec<bool>> =
-            mine.iter().map(|row| row.4.iter().map(|&share| share >= MAIN_SHARE).collect()).collect();
-        let [middle, least, most] = redrawn(&chosen);
-        println!("  shared by two networks {:.3}, redrawn {middle:.3} [{least:.3}, {most:.3}]", overlap(&chosen));
+        let networks: Vec<Vec<f64>> = mine.iter().map(|row| row.4.clone()).collect();
+        // The places are the units of `F` and those of `G`, or the blocks of `Basis::of_rule`, by dimension.
+        let kinds: Vec<usize> = match &ends.iter().find(|(known, _)| *known == name).unwrap().1 {
+            ends if ends.is_empty() => Basis::of_rule(name).blocks.iter().map(|block| block.dimension).collect(),
+            ends => ends.iter().map(|(factor, _)| *factor).collect(),
+        };
+        let numbers = likeness(&networks).into_iter().zip(redealt(&networks, &kinds));
+        for (label, (value, [middle, least, most])) in ["main places shared", "correlation"].iter().zip(numbers) {
+            println!("  {label} by two networks {value:.3}, dealt anew {middle:.3} [{least:.3}, {most:.3}]");
+        }
     }
     Ok(())
 }
 
 /// `rules`: the symmetries of the two tables that are no group's, and the best units of the small squares.
-pub fn describe() {
+pub fn describe() -> Result<()> {
+    let task = Task::named("cycles")?;
+    let (basis, namings) = task.basis("cycles").ok_or("the group of the cycles")?;
+    let parts = Basis::of_rule("cycles");
+    for part in [1, 2] {
+        let sees_one = |block: &usize| {
+            let (_, vector) = basis.vectors.iter().find(|(place, _)| place == block).unwrap();
+            let signal: Vec<f64> = namings[0].iter().map(|&element| vector[element]).collect();
+            parts.powers(&signal, &namings[0])[part] > 0.99
+        };
+        let list: Vec<String> = (1..basis.blocks.len()).filter(sees_one).map(|block| block.to_string()).collect();
+        println!("cycles: of {} blocks these see part {part} alone: {}", basis.blocks.len() - 1, list.join(" "));
+    }
     for name in ["twisted", "squares"] {
         let rule = Rule::named(name).expect("a rule");
         println!("{name}: {} triples of renamings keep the table", self_maps(&rule.product));
@@ -480,6 +513,7 @@ pub fn describe() {
             }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -549,6 +583,18 @@ mod tests {
         assert!((first - 12f64.sqrt() * ends[0].gain).abs() < 1e-9);
         assert!((second - 8f64.sqrt() * ends[1].gain).abs() < 1e-9);
         assert!((both - ends[0].gain * ends[1].gain).abs() < 1e-9);
+    }
+
+    /// Two networks with the same strengths are alike in full, and dealing the strengths anew keeps each kind's.
+    #[test]
+    fn the_likeness_of_networks() {
+        let network = vec![0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3, 0.2];
+        let [shared, correlation] = likeness(&[network.clone(), network.clone()]);
+        assert!((shared - 1.0).abs() < 1e-12 && (correlation - 1.0).abs() < 1e-12);
+        let places: Vec<usize> = (0..8).collect();
+        assert_eq!(redealt(&[network.clone(), network.clone()], &places)[0], [1.0; 3]);
+        let [[middle, _, most], _] = redealt(&[network.clone(), network], &[0; 8]);
+        assert!(middle < 0.5 && most <= 1.0);
     }
 
     /// The best units of the square of `ℤ/8` are its characters: gain `√8` for the sign and `√(8/2)` for a wave.

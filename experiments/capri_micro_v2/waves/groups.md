@@ -7,6 +7,8 @@ cause is the symmetry of the table, then on the table `q = a b⁻¹` of any othe
 network must find that group's own waves (matrix-valued ones when the group does not commute), and on a table
 without symmetry none.
 
+*Corrected after a review. The answer is in the section "What this says about the question", the withdrawn claims in "Withdrawn". The predictions stand as they were committed.*
+
 ## Derived before any run
 
 A unit reads `u(a) + v(b)` and writes `w(q)`. To second order it meets the table in
@@ -21,11 +23,13 @@ A unit reads `u(a) + v(b)` and writes `w(q)`. To second order it meets the table
 
 `D = 1` (a sign): 9.80. `D = 2` (a cosine wave; a 2 × 2 real matrix): 6.93. `D = 3`: 5.66. `D = 4`: 4.90.
 `D = 6`: 4.00. The test `the_gain_of_a_block_is_bounded_by_its_degree` checks the bound, that it is reached and that rank one reaches
-it, on every block of five groups. This is why a wave: it is the single unit that a table with symmetry pays best.
+it, on every block of five groups.
 
-It also says when the choice of waves is free. Blocks of the same degree are tied exactly, and only the random start
-can break a tie. Blocks of different degree are not tied. So *different waves in each network* should be a property of
-the cyclic table, which has 47 tied blocks, and not of training as such.
+What this says and what it does not. The coupling splits into the blocks, and in each one the best units have rank one. It does not say that the best-paid unit wins:
+on `ℤ/96` that is the sign, and a network is made of cosines. Single units grown on `T` end in one block and at its bound (round one, 100%): *waves are the places where a unit's growth can end.*
+
+Blocks of the same degree are tied exactly on the whole table. On the half that a network sees they are not: the best unit inside a cosine's block has 7.09
+[6.96, 7.23] over the 47 cosines and 3 splits (`groups ties 1,2,3 4 renamed`), a spread of 4%, and the sign 9.80 on every half.
 
 ## Predictions, round one: single units without a network (`groups gains`)
 
@@ -60,8 +64,7 @@ G1 holds. G2 fails in number, in favour of the waves: the best unit of the rando
 5. G3 holds for the best unit of each split; over all units the blocks of degree 6 keep only 61% on the hidden
 cells, not 80%. G4 holds at 10% and 20% (0.913, 0.823 of a cosine's gain) and drifts up by the fit to the noise at 40% and 60%.
 
-So the choice between a wave and memory is a comparison of two numbers: `(1 − s) √(96/D)` for the wave and about 3.8, the
-gain of a unit fitted to a random half, for memory. They cross near `s = 0.45`.
+The first version said here that a wave gives way to memory where `(1 − s) √(96/D)` falls to 3.8, near `s = 0.45`. That is withdrawn: see round three, where the shares in between were run.
 
 ## Predictions, round two: the networks (written before any network on these tables was read)
 
@@ -103,38 +106,42 @@ Commands: `groups tables DIR`; `train 128 1 128 runs/race/groups/NAME SEEDS 500 
 `groups read READ.csv BLOCKS.csv FILE... --bound 6`; `groups summary 500 READ.csv BLOCKS.csv`. *Share*: of a unit's power in its best block, by strength.
 *Other*: the same blocks under 20 random namings. *Characters*: the multiplicative characters of 97. At epoch 0 every table reads as its control.
 
-| table | held-out right | rows fill, own | other | characters | unit share, own | other | one block in 3 roles (chance) | alignment |
+| table | held-out right | rows fill, own | other | characters | unit share, own | other | one block in 3 roles (other) | alignment |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| elementary | 1.000 [1.000, 1.000] | 23.4 [23.2, 24.6] | 90.9 | 92.1 | 0.85 | 0.09 | 0.93 (0.01) | 0.98 |
-| two-cyclic | 0.996 [0.991, 0.999] | 23.4 [22.6, 23.5] | 91.8 | 91.8 | 0.83 | 0.09 | 0.92 (0.02) | 0.98 |
-| renamed | 0.987 [0.982, 0.999] | 24.8 [23.9, 24.8] | 92.2 | 92.3 | 0.82 | 0.09 | 0.92 (0.02) | 0.97 |
-| dihedral | 0.957 [0.949, 0.961] | 35.2 [33.5, 37.6] | 93.8 | 92.5 | 0.77 | 0.12 | 0.91 (0.03) | 0.95 |
-| matrices | 0.566 [0.301, 0.611] | 44.4 [37.0, 59.8] | 94.5 | 92.9 | 0.73 | 0.21 | 0.90 (0.09) | 0.86 |
-| scrambled-10 | 0.514 [0.433, 0.572] | 38.1 [35.8, 42.0] | 93.0 | own | 0.57 | 0.09 | 0.79 (0.02) | 0.95 |
-| isotope | 0.203 [0.120, 0.233] | 81.7 [79.5, 82.1] a naming | 93.6 | 93.7 | 0.48 | 0.09 | 0.70 (0.01) | 0.95 |
-| scrambled-20 | 0.169 [0.153, 0.191] | 47.7 [47.3, 51.3] | 93.5 | own | 0.44 | 0.09 | 0.63 (0.01) | 0.94 |
-| triples | 0.114 [0.088, 0.120] | 61.3 [55.6, 61.8] | 94.8 | 93.6 | 0.65 | 0.38 | 0.89 (0.12) | 0.72 |
-| scrambled-40 | 0.013 [0.012, 0.018] | 86.3 [84.4, 86.9] | 94.0 | own | 0.16 | 0.09 | 0.30 (0.00) | 0.87 |
+| elementary | 1.000 [1.000, 1.000] | 23.4 [23.2, 24.6] | 90.9 | 92.1 | 0.85 | 0.09 | 0.93 (0.32) | 0.98 |
+| two-cyclic | 0.996 [0.991, 0.999] | 23.4 [22.6, 23.5] | 91.8 | 91.8 | 0.83 | 0.09 | 0.92 (0.15) | 0.98 |
+| renamed | 0.987 [0.982, 0.999] | 24.8 [23.9, 24.8] | 92.2 | 92.3 | 0.82 | 0.09 | 0.92 (0.08) | 0.97 |
+| dihedral | 0.957 [0.949, 0.961] | 35.2 [33.5, 37.6] | 93.8 | 92.5 | 0.77 | 0.12 | 0.91 (0.16) | 0.95 |
+| matrices | 0.566 [0.301, 0.611] | 44.4 [37.0, 59.8] | 94.5 | 92.9 | 0.73 | 0.21 | 0.90 (0.24) | 0.86 |
+| scrambled-10 | 0.514 [0.433, 0.572] | 38.1 [35.8, 42.0] | 93.0 | own | 0.57 | 0.09 | 0.79 (0.05) | 0.95 |
+| isotope | 0.203 [0.120, 0.233] | 81.7 [79.5, 82.1] a naming | 93.6 | 93.7 | 0.48 | 0.09 | 0.70 (0.00) | 0.95 |
+| scrambled-20 | 0.169 [0.153, 0.191] | 47.7 [47.3, 51.3] | 93.5 | own | 0.44 | 0.09 | 0.63 (0.03) | 0.94 |
+| triples | 0.114 [0.088, 0.120] | 61.3 [55.6, 61.8] | 94.8 | 93.6 | 0.65 | 0.38 | 0.89 (0.84) | 0.72 |
+| scrambled-40 | 0.013 [0.012, 0.018] | 86.3 [84.4, 86.9] | 94.0 | own | 0.16 | 0.09 | 0.30 (0.01) | 0.87 |
 | scrambled-60 | 0.013 [0.011, 0.013] | 93.1 [93.0, 93.8] | 93.9 | own | 0.10 | 0.09 | 0.06 (0.00) | 0.69 |
 | latin | 0.002 [0.002, 0.003] | no group | 93.9 | 94.1 | no group | 0.09 | | |
 
+The control in the column *one block in 3 roles* was wrong in the first version: it cubed the shares of the blocks, but a unit that holds one sign has the same function in all three roles under
+any naming, and a large block is the largest by its size. It is now the same units under the 20 random namings (every other number of the re-read files is unchanged). So 0.89 on triples is no evidence,
+and 0.93 on elementary is weaker than it looked.
+
 Every network answers its training half (at least 4638 of 4656). The random square is learned by heart: its units have gain 1.85 on the trained cells and
-0.01 on the hidden ones, against 5.50 and 5.31 on renamed.
+0.01 on the hidden ones, against 5.50 and 5.31 on renamed. That it does not generalize says nothing by itself: no short rule gives the hidden cells of a random square (a row and a column still allow about 24 answers in each).
 
 **Which degrees win.** Share of the strength by degree, against the share of *free units* that end there (`groups gains … 100`, 300 starts a table, no network and
-no parameter to fit), and against the share of the dimensions:
+no parameter to fit), against the share of the dimensions, and against the *copies*: dimension over degree, how often the representation comes among the functions on the group. Means over the networks.
 
-| table | degree | dimensions | free units, half | networks |
-| --- | --- | --- | --- | --- |
-| elementary | 1 | 0.33 | 0.66 | 0.54 [0.47, 0.59] |
-| two-cyclic | 1 | 0.03 | 0.10 | 0.17 [0.14, 0.19] |
-| dihedral | 1 | 0.03 | 0.09 | 0.13 [0.08, 0.16] |
-| renamed | 1 | 0.01 | 0.02 | 0.02 [0.00, 0.07] |
-| matrices | 1 / 2 / 3 / 4 | 0.03 / 0.08 / 0.38 / 0.51 | 0.09 / 0.16 / 0.43 / 0.32 | 0.08 / 0.22 / 0.37 / 0.33 |
-| triples | 1 / 2 / 3 / 6 | 0.01 / 0.04 / 0.19 / 0.76 | 0.04 / 0.10 / 0.28 / 0.58 | 0.07 / 0.13 / 0.23 / 0.57 |
+| table | degree | dimensions | copies | free units, half | networks |
+| --- | --- | --- | --- | --- | --- |
+| elementary | 1 | 0.33 | 0.49 | 0.66 | 0.54 [0.47, 0.59] |
+| two-cyclic | 1 | 0.03 | 0.06 | 0.10 | 0.17 [0.14, 0.19] |
+| dihedral | 1 | 0.03 | 0.06 | 0.09 | 0.13 [0.08, 0.16] |
+| renamed | 1 | 0.01 | 0.02 | 0.02 | 0.02 [0.00, 0.07] |
+| matrices | 1 / 2 / 3 / 4 | 0.03 / 0.08 / 0.38 / 0.51 | 0.10 / 0.13 / 0.39 / 0.39 | 0.09 / 0.16 / 0.43 / 0.32 | 0.08 / 0.22 / 0.37 / 0.33 |
+| triples | 1 / 2 / 3 / 6 | 0.01 / 0.04 / 0.19 / 0.76 | 0.05 / 0.10 / 0.29 / 0.57 | 0.04 / 0.10 / 0.28 / 0.58 | 0.07 / 0.13 / 0.23 / 0.57 |
 
-Mean absolute error over the 16 entries: 0.045 for the free units, 0.105 for the dimensions. The comparison by this table was
-thought of after the results of N5; the free shares themselves were in the notes before the networks.
+Mean absolute error over the 16 entries, of which 10 are independent: 0.045 for the free units, 0.047 for the copies, 0.105 for the dimensions. So a plain count does as well as the simulation, and both lie outside
+the range of the networks on two-cyclic (0.17 against 0.10 and 0.06); on elementary the count lies inside it and the simulation above it. The comparison was thought of after the results of N5.
 
 **Matrix waves.** Effective rank of the units' matrices, epoch 0 → 500: dihedral 1.24 → 1.03, matrices 1.95 → 1.16, triples 2.93 → 1.57. It falls
 in every one of the 10 networks. Rank one is what the bound asks for.
@@ -153,7 +160,7 @@ epochs 0.53 and 0.11 (4 networks: 0.50/0.09, 0.53/0.11, 0.63/0.12, 0.27/0.09; ch
 | N4 | partly | alignment 0.97–0.98 on commutative groups, 0.95, 0.86, 0.72 on the others; rank 1.57 on triples, not 1.15 |
 | N5 | half | signs take 0.54 on elementary as said; degree 6 takes 0.57 on triples, not ≤ 0.30: the free units had said 0.60 |
 | N6 | nearly | a block of degree 3 on triples is main in 75% of the networks (said ≥ 80%), a frequency on renamed in 13% (said 17%); shared main blocks 0.03 against 0.06 [0.00, 0.17] by chance |
-| N7 | yes | rank correlation 0.90 over 12 tables; isotope is the largest exception, as said |
+| N7 | as worded | rank correlation 0.89 over 12 tables, but five of them are scrambled or random and come last by any measure of noise; over the seven clean group tables 0.68, which seven tables cannot tell from chance. Isotope is fourth by gain and has 0.20 |
 | N8 | on triples only | 0.18, 0.22, 0.14 at the first epoch with half of the cosets; matrices 0.78, 0.83; on elementary the saved epochs are too far apart (0.99, 0.49, 0.99) |
 
 ### The longer runs (one new network each, seed 12, after the text above was written)
@@ -166,29 +173,9 @@ epochs 0.53 and 0.11 (4 networks: 0.50/0.09, 0.53/0.11, 0.63/0.12, 0.27/0.09; ch
 
 L1 holds for matrices (said ≥ 95%) and isotope (≥ 60%) and fails narrowly for triples (said > 50%), which was still rising. So the network does learn
 division in a group that does not commute, with matrices of rank one, and it learns a table whose rows, columns and answers are named
-by three unrelated permutations, by keeping three sets of waves in one table of numbers. This triples network gives the sign and the block of
+by three unrelated permutations, by keeping three sets of waves in one table of numbers. The reviewer trained one more network on each table (seed 21): matrices 0.985 and isotope 0.861 at 1500 epochs, triples 0.858 at 3000.
+So triples is learned too, later, and at 1500 epochs isotope has 0.86 to 0.99. This triples network gives the sign and the block of
 degree 2 no strength and puts 0.59 on degree 3 at 500 epochs (the four others 0.19–0.31): the shares by degree are averages, not laws for one network.
-
-## What this says about the question
-
-*Why waves.* Not because of the numbers, nor of 97, nor of addition of logarithms: a wave is the one unit that a table with symmetry pays
-best, by the bound `√(96/D)`, and on each of the six groups the network finds that group's functions, not the characters of 97. A table
-without symmetry offers a unit 2.7 at best among 96 starts, below the 3.9 that it gets by learning a random half by heart, and there the network learns by heart.
-Between the two the scrambled tables cross where `(1 − s) · 6.93 ≈ 3.8`: at `s = 0.4` waves are still there (gain on hidden cells 0.20 [0.18, 0.24], too weak to answer), at 0.6
-they are gone (0.01).
-
-*Why different ones.* The table fixes the gain of a block, and blocks of equal degree are tied exactly. `ℤ/96` has 47 tied waves and a network needs about 7, so the start must choose.
-Where the group has few blocks, or some with a larger gain, the choice narrows: the 3 signs of two-cyclic take 5 times their share of the
-dimensions, and on triples the sign alone, 1% of the dimensions, is main in 4 of 5 networks.
-
-## Limits
-
-- The table of round two is at 500 epochs, where matrices, triples and isotope are still learning; where they end is seen on one network each, and on triples not at all.
-- 3 or 4 networks a table; with that few, the overlap of the main blocks cannot tell *tied* from *any* by itself. The strength by degree can.
-- The gain is second order and for one unit alone. It says nothing about how many waves are kept, and the free units ignore AdamW, the shared rows and the
-  competition through the loss.
-- Blocks of 18 and 36 dimensions hold 38% of any function by chance; on triples read the rank and the alignment, not the share.
-- `scrambled-40` is a small effect against a tight control, not a learned table.
 
 ## Round three: after the review
 
@@ -231,3 +218,86 @@ The hidden gain after the growth on a half is 1.58 on `cycles`, 0.64 on `twisted
 - W3. If "a rule" were enough for waves, `squares` would be learned with functions of both parts as `cycles` is; if "symmetry" were needed to learn, it would not be learned. I expect neither.
 - W4. Which ones: on `squares` the ends are few and not tied, so two networks share more of them than sets drawn anew do, by at least 0.1; on `cycles` they share what chance gives.
 - W5. `scrambled-50`, 3 networks at 500 epochs: units with one block in all roles hold 0.10–0.25 of the strength (the reviewer's three have 0.15 to 0.20), against ≤ 0.02 under random namings.
+
+### Results for the networks (3 a table; medians, ranges in brackets)
+
+Commands: `groups rules`; `groups gains gains-rules.csv 1,2,3 32 cycles twisted squares scrambled-45 scrambled-50 scrambled-55`; `groups ties 1,2,3 24 twisted squares`;
+`train 128 1 128 runs/race/groups/NAME 1,2,3 EPOCHS 0.001:0.01:1e-8 --bound 6 --save-at 0,100,200,300,500,1000,1500 --table runs/race/groups/tables/NAME.txt`;
+`groups rules-read EPOCH OUT.csv runs/race/groups/NAME/ckpt/*/e*.bin`, and `groups read`, `groups summary` for `cycles` and `scrambled-50`; each with `--bound 6`.
+
+| table | symmetry | held-out, 500 epochs | held-out, last | gain, hidden | what a unit is made of | under random namings |
+| --- | --- | --- | --- | --- | --- | --- |
+| cycles | all | 1.000 [0.979, 1.000] | the same (500) | 5.57 | 0.84 [0.81, 0.86] of its power in one wave of the group | 0.09 |
+| twisted | the turns of `ℤ/16` | 0.15 [0.05, 0.33] | 0.68 [0.41, 0.92] (1500) | 3.12 | 0.81 [0.72, 0.85] at one turning frequency, the same in all roles for 0.95 | 0.21; 0.05 |
+| squares | none | 0.03 [0.01, 0.39] | 0.94 [0.78, 1.00] (1500) | 3.65 | 0.90 [0.86, 0.97] in functions of one part alone (`cycles`: 0.26) | 0.19 |
+
+**A rule without symmetry is learned, and without waves.** `squares` has as short a rule as `cycles`, and no renaming but the trivial one maps it to itself. Two of three networks answer 94% or more of its hidden cells and the third 78%, still
+rising. What the units are follows the derivation: with one part alone paid best, 0.90 of their power sees one part alone; on `cycles`, where both parts cost nothing, 0.26. On `twisted` the units are waves along the
+cycle, the one direction in which the table is symmetric.
+
+**Without symmetry a unit is not one pure thing.** I expected the units of `squares` to sit at the 24 best units of `F` and `G`; they hold only 0.41 [0.38, 0.43] of a unit's power, against 0.24 when the points of `F` and `G` are renamed.
+On a group a unit has 0.8 or more in one block. The 24 ends lie close in gain (2.13 to 1.94 and 2.27 to 1.98) and are not orthogonal, 8 of them in 7 dimensions and 16 in 11, while on a group no two blocks meet in `T`. I take that
+for the reason, but did not test it.
+
+| | held | what came out |
+| --- | --- | --- |
+| R1 | partly | every end is of one part or a product; one part alone in 42% (said ≥ 50%), 26% on `cycles` (said ≤ 35%) |
+| R2 | partly | one frequency in 96 of 96; largest gain 7.46, not 4.5 to 6.5 |
+| R3 | yes | 6.64 to 6.70 and 6.81 to 6.86 |
+| R4 | yes | 88, 55 and 32% |
+| W1 | partly | `cycles` as said; `twisted` 0.92, 0.68, 0.41 at 1500 epochs (said ≥ 0.80) and at 500 one of three below 0.10; `squares` as said at 1500, one of three below 0.02 at 500 |
+| W2 | partly | the shares on all three tables as said (one network of `twisted` at 0.72); the best units of `F` and `G` hold 0.41, not ≥ 0.50 |
+| W3 | yes | neither: learned, but not as `cycles` is |
+| W4 | no | on `squares` two networks share 0.31 of their main units, dealt anew 0.25 [0.18, 0.40]; the correlation of the strengths is 0.42 against 0.18 [0.00, 0.40], just outside. On `cycles` 0.12 against 0.09 [0.03, 0.20], as said |
+| W5 | yes | 0.145 [0.143, 0.174] at 50% scrambled, 0.00 under random namings |
+
+### The scrambled tables again
+
+One table for each share; free units on a training half, 96 a table, and networks at 500 epochs. A free unit is a wave with more than half of its power in one block.
+
+| scrambled | free units that are waves | gain fitted: waves | the others | networks: one block in all roles | random namings |
+| --- | --- | --- | --- | --- | --- |
+| 40% | 93 of 96 | 4.99 | 4.41 | 0.30 [0.29, 0.36] | 0.01 |
+| 45% | 84 | 4.75 | 4.29 | 0.28, 0.28 (the reviewer's two networks) | 0.00 |
+| 50% | 53 | 4.50 | 4.32 | 0.15 [0.14, 0.17]; the reviewer's three 0.15 to 0.20 | 0.00 |
+| 55% | 31 | 4.34 | 4.35 | not run | |
+| 60% | 5 | 4.16 | 4.31 | 0.06 [0.05, 0.08] | 0.00 |
+
+Waves fade; there is no step. Free units cross one half between 50 and 55%, and a network at 60% still holds faint waves. The formula `(1 − s) · 6.93` against 3.8 errs on both sides: on the half a wave also fits the noise
+(4.99 at 40%, not 4.16), and a unit that memorizes a scrambled table gets 4.3, not the 3.8 of the random square. The measured gains do meet, at 55%. That comparison was made after the results.
+
+## What this says about the question
+
+*Why waves.* Because the table has symmetry, and not because there is a rule to learn, nor because of the numbers or of 97. On seven groups the network finds that group's functions, with unrelated names too, and the characters of 97 are at
+the level of chance. With part of the symmetry, waves come along that part. With a rule and no symmetry the network learns the rule, from functions that are not waves of any group and that no unit holds in pure form. The table is
+the only thing that was changed (`cycles` had 500 epochs, the others 1500), so the symmetry of the table is the cause of the waves.
+
+What symmetry does (derived): it splits the coupling into blocks that do not meet, and within a block the best units have rank one. So a unit's growth ends in one wave (measured on free units: always, on every group). "The best-paid unit" is not the
+reason: the sign of `ℤ/96` is paid 9.80 against 6.93, and it holds 0.00 to 0.07 of the strength.
+
+*Why different ones.* The 47 cosines are tied on the whole table and within 4% on a half, so the table does not choose. What does is seen in other tracks, not here: the start alone settles about half of the
+choice, the start and the half together most of it (overlap 0.53 and 0.81), and the half alone nothing. So those 4% do not pick the waves by themselves; the half acts through the start. The sign is not tied, and it is main in 52% of the 200 networks of the shared census at
+epoch 300, against 9 to 13% for a cosine of any order (`waves` on seeds 1001 to 1200). Over the groups, the strength by degree goes roughly as the copies of each representation.
+On `squares`, where nothing is tied, the three networks agree a little more than chance and no more: exact ties are not needed for networks to differ.
+
+## Withdrawn
+
+- *A wave is the unit that the table pays best.* The sign is paid better and is not what networks are made of. What stands: waves are where a unit's growth ends.
+- *Blocks of equal degree are tied, so the start must choose.* The tie is exact only on the whole table, and the half plays a part, through the start. This track varied neither alone.
+- *Waves disappear near 45% scrambled, by `(1 − s) · 6.93 ≈ 3.8`; at 60% they are gone.* Free units cross at 50 to 55%, networks fade without a step, and faint waves are left at 60%.
+- *Free units predict the kinds of representation better than a count.* Better than dimensions, not better than copies.
+- *The hidden gain of free units orders the tables by how well networks generalize, 0.90.* Mostly noise against no noise; 0.68 over the seven clean group tables.
+- *Without symmetry the network learns by heart.* True of a square without a rule. With a rule it generalizes.
+- The control 0.00 to 0.12 for "one block in three roles", and with it 0.89 on triples as evidence.
+
+The reviewer's numbers were checked on my own tables or by my own code, except the longer runs of seed 21 and the two networks at 45%, which I take from the reviewer's logs, and the overlaps 0.53 and 0.81, which come from other tracks. Nothing in the review was found wrong; in one place it is
+milder here: on elementary the count of copies lies inside the range of the networks.
+
+## Limits
+
+- 3 or 4 networks a table; where matrices, triples and isotope end rests on two networks each. With so few, the overlap of the main blocks cannot tell *tied* from *any*.
+- `twisted` and `squares` are one table each. Two of the three networks on `twisted` were far from finished at 1500 epochs, and what its units do over the six values of `s` was not looked at.
+- `squares` and `cycles` differ in symmetry, and with it in every gain: one part alone pays 7.4 and 6.4 there, 6.9 for a cosine here. The slower learning on `squares` cannot be laid to one of the two.
+- The gain is second order and for one unit alone. It says nothing about how many waves are kept, and the free units ignore AdamW, the shared rows and the competition through the loss.
+- Blocks of 18 and 36 dimensions hold 38% of any function by chance; on triples read the rank and the alignment, not the share. The fall of the rank on dihedral, 1.24 to 1.03, starts close to 1 and is weak evidence.
+- One scrambled table for each share. The best gain on a random square is the best of the starts tried, not a proven maximum.
