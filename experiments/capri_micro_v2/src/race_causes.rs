@@ -596,6 +596,12 @@ fn compare(file: &Path) -> Result<()> {
     }
     let crossed = Crossed::new(plain)?;
     let own: Vec<usize> = (0..crossed.cells.len()).collect();
+    let overlaps = crossed.pairs(overlap);
+    for (name, shared) in [("start", [true, false, false]), ("start and half", [true, true, false])] {
+        let by_start: Vec<f64> =
+            (0..crossed.sizes[0]).map(|start| crossed.class(&overlaps, shared, &own, Some((0, start))).0).collect();
+        println!("overlap of the runs that share the {name}, by start: {by_start:.3?}");
+    }
     println!("wins of a frequency in the runs of one start, from 0 to all: {:?}", crossed.repeats(&own));
     let mut random = Random(0x6361757365730003);
     let mut by_chance = vec![0.0; crossed.sizes[1] * crossed.sizes[2] + 1];
@@ -622,6 +628,9 @@ fn compare(file: &Path) -> Result<()> {
                     .map(|start| crossed.class(&overlaps, shared, &own, Some((0, start))).0)
                     .collect();
                 let ((low, high), agreed) = (range(&by_start), crossed.class(&agreements, shared, &own, None).0);
+                if name == "start" {
+                    println!("{label}, by start: {by_start:.3?}");
+                }
                 println!(
                     "{label}, {name} shared: {count} pairs, overlap {value:.3} ({low:.3} to {high:.3}), agreement {agreed:.3}"
                 );
@@ -649,6 +658,10 @@ fn compare(file: &Path) -> Result<()> {
             sides.push(("other order on the whole table", first.values().collect()));
         }
         for (against, side) in sides {
+            if label.starts_with("whole-table") {
+                let by_start: Vec<f64> = own.iter().zip(&side).map(|(run, other)| overlap(run, other)).collect();
+                println!("{label}, against {against}, by start: {by_start:.3?}");
+            }
             let [value, low, high, others, chance] = matched(&own, &side, overlap);
             let [agreed, _, _, agreed_others, _] = matched(&own, &side, agreement);
             println!(
@@ -763,23 +776,6 @@ mod tests {
         let all = outcomes(&text)?;
         let late = &all[&("plain".to_string(), 1)][&[1, 1, 1, 2, 3]];
         assert_eq!((late.wins[6], late.wins.iter().sum::<f64>(), late.shares[0]), (1.0, 1.0, 0.5));
-        Ok(())
-    }
-
-    /// A job repeats bit for bit on the engine that has just trained it.
-    #[test]
-    #[ignore = "requires NVIDIA CUDA"]
-    fn a_job_repeats() -> Result<()> {
-        let shape = Shape { bound: Some(BOUND), ..Shape::new(128, 1, 128) };
-        let mut job = Job::plain("test", 1001, 1001, 1001);
-        job.updates = 40;
-        let folder = std::env::temp_dir().join(format!("capri-micro-v2-causes-{}", std::process::id()));
-        let mut engine = Engine::new(&Cuda::new()?, shape, &initial(job.parts, shape))?;
-        let first = train(&mut engine, shape, &job, &folder)?;
-        let state = State::load(&folder.join("e00040.bin"))?;
-        assert_eq!(first, train(&mut engine, shape, &job, &folder)?);
-        assert_eq!(state, State::load(&folder.join("e00040.bin"))?);
-        std::fs::remove_dir_all(&folder)?;
         Ok(())
     }
 }

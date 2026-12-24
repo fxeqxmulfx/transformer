@@ -83,3 +83,101 @@ A minibatch leaks in the same way, but an epoch's minibatches add up to the half
    The variance that the leaks put in goes as (1 - f) / f: 1 at a half, 1/3 at three quarters, 0 on the whole table. With
    0.28 for the half and 0.19 for the batch order at f = 1/2, foretold for two runs that share the start alone (other cells, or
    another order on the whole table): 0.53 at a half, 1 - 0.28/3 - 0.19 = 0.72 at three quarters, 0.81 on the whole table.
+
+## Results
+
+168 networks, all trained cells answered in 156 of them at the end of training, the median plain network with 4312 of 4656
+held-out cells. Overlap and agreement are means over pairs; `chance` is the permutation test (10,000 permutations, so 0.0001 is the least it can say).
+
+**The crossed design at 3000 updates** (64 networks, 6.0 winners each, 4 to 9):
+
+| shared | pairs | overlap | range over the 8 starts | chance | agreement of strengths | winners in common |
+|---|---|---|---|---|---|---|
+| nothing | 672 | 0.025 | -0.06 to 0.07 | | 0.02 | 0.9 |
+| batches alone | 672 | 0.027 | -0.06 to 0.08 | 0.09 | 0.02 | 0.9 |
+| half alone | 224 | 0.022 | -0.05 to 0.07 | 0.75 | 0.02 | 0.9 |
+| start alone | 96 | **0.534** | 0.31 to 0.78 | 0.0001 | 0.65 | 3.5 |
+| start and half | 32 | **0.812** | 0.64 to 0.95 | 0.0001 | 0.94 | 4.9 |
+
+As shares of the variance of who wins: the start 51%, the start and the half together 28%, the half by itself 0%, the batch order
+(only through the other two) and what is left 19%, a taste common to all networks 2%. Of the strengths: 63%, 29%, 0%, 6%, 2%.
+
+- A start has waves of its own: 15 pairs of a start and a frequency win in all 8 runs of the start, 22 in at least 7. With the starts
+  permuted it is 0.08 and 0.7. Start 1005 wins with 1, 14, 18 and 21 on every half, start 1006 with 21, 39 and 40, start 1004 with none always.
+- The half comes in while the network trains: agreement of the runs that share the start alone is 0.94, 0.84, 0.70, 0.65 after 450, 900,
+  1500 and 3000 updates, that of the runs that share the half too 0.99, 0.98, 0.96, 0.94.
+- Not chaos: a rate larger by 1/1000 leaves the overlap at 0.96, and the rounding of another processor grows from
+  2e-7 to 1.5e-6 of the shares over the first 1500 updates. The outcome is a smooth function of its causes until late.
+- Derived from the table: a predictor that sees the first weights alone cannot correlate with the winners better than about sqrt(0.534) =
+  0.73, or with the strengths better than sqrt(0.652) = 0.81; on the whole table 0.92 and 0.97. (About, because the correlations are taken within
+  each pair of networks and then averaged.)
+
+**More cells, less say for the choice of cells** (runs that share the start alone):
+
+| cells | networks | foretold | overlap | the 8 starts | agreement |
+|---|---|---|---|---|---|
+| half | 64 | (0.53, given) | 0.534 | 0.43 0.44 0.45 0.31 0.78 0.61 0.60 0.65 | 0.65 |
+| three quarters | 16 | 0.72 | 0.657 | 0.61 0.56 0.79 0.36 0.68 0.74 0.74 0.80 | 0.72 |
+| the whole table, two batch orders | 16 | 0.81 | 0.842 | 0.83 0.81 1.00 0.83 0.92 0.85 0.81 0.70 | 0.95 |
+
+By start, the whole table is above the half on 8 of 8 (sign test 0.004) and three quarters above the half on 7 of 8 (0.035). The half is an
+input of the forecast, the whole table comes out as foretold, and three quarters lies between them but lower than foretold.
+More cells also change when the network stops learning by heart, so this supports the leaks and does not single them out.
+
+**Which part of the start** (8 networks each, half 101, batches 201; the overlap of runs of different starts there is 0.05 to 0.11):
+
+| kept from a start | overlap with its plain run | least and most | chance |
+|---|---|---|---|
+| table and `Up` | 0.31 | -0.11 to 0.81 | 0.001 |
+| table and `Down` | 0.27 | -0.17 to 0.56 | 0.0002 |
+| `Up` and `Down` | 0.05 | -0.12 to 0.44 | 0.50 |
+| table alone | 0.14 | -0.16 to 0.43 | 0.05 |
+| `Up` alone, `Down` alone | 0.00, -0.02 | -0.16 to 0.20 | 0.99, 0.99 |
+
+The matrices without their table say nothing, as they must: a unit's waves are its weights read against the rows. But the table without its
+matrices says little too. The choice lies in how the three fit together, not in a wave that the table holds larger.
+
+**Another recipe, same start, half and batches** (8 networks each; every chance 0.0001; other starts 0.00 to 0.07):
+
+| recipe | foretold | overlap | least and most | agreement |
+|---|---|---|---|---|
+| decay 0 | 0.9 | 0.98 | 0.88 to 1.00 | 1.00 |
+| rate x 1.001 | 0.9 | 0.96 | 0.88 to 1.00 | 1.00 |
+| SiLU for bounded-silu | 0.6 | 0.93 | 0.81 to 1.00 | 0.99 |
+| rate x 2, half the updates | 0.5 | 0.85 | 0.70 to 1.00 | 0.97 |
+| rate x 1/2, twice the updates | 0.55 | 0.80 | 0.57 to 0.92 | 0.92 |
+| whole table for the half | 0.35 | 0.53 | 0.20 to 0.92 | 0.67 |
+| gradient descent with momentum (rate 0.3, 6000 updates) | 0.3 | 0.48 | 0.30 to 0.76 | 0.55 |
+| whole half in every update | 0.65 | not run | | |
+
+What the network computes with, how fast it goes and whether it decays hardly matter. The cells it sees matter as much as leaving
+Adam altogether.
+
+## What failed
+
+- "The start decides, 0.75 or more": 0.53 on a half. It is true on the whole table (0.84), where nothing else is left but the batch order.
+- My 0.35 for the start alone was too low, and so was 0.65 for start and half. My 0.10 for the half alone was wrong: there is no such effect, and the
+  argument on leaks says why; I found that argument after seeing the number, and the test on more cells is what it was then put to.
+- Every recipe changes the winners less than I foretold.
+- `Up` and `Down` together were foretold 0.25 to 0.35 and give 0.05.
+
+## Limits
+
+- Eight starts, four halves; recipes and parts on one half and one batch order. Winners are read at 300 epochs, when 0 to 5 more are still to
+  join (`runs/bounded`), and a winner is a frequency above 5%: some of the change between runs is a wave on that edge.
+- The leak argument is for the first push at the start, with waves of equal strength; I extend it to the whole training by
+  assuming that the leaks add variance in proportion to (1 - f) / f. The 0.28 and 0.19 in the forecast are measured, not derived.
+- Gradient descent ended with 1740 to 3240 held-out cells of 4656: its race may not be over. Its rate comes from a pilot on start 1009 (rates
+  0.3, 1, 3, 10; the lowest had the lowest losses).
+- `switch` (change the half in the middle) and the whole half in every update are in the code and were not run: the card was taken.
+- 40 of the 64 plain networks and all the others were trained on the processor (`race_causes/host.rs`, checked against the binary64 model).
+  Seed 1001 has the same winners on both.
+
+## Commands
+
+`B` is the binary built with `RUSTFLAGS="-C target-cpu=native"`, `O` is `runs/race/causes/runs`; `train` in place of `host` uses the card.
+
+    B causes host crossed O;  B causes host parts O;  B causes host orders O;  B causes host three-quarters O
+    B causes host recipes O 0 40;  B causes host recipes O 48 8;  B causes host descent:0.3:6000 O
+    B causes read runs/race/causes/all.csv O
+    B causes compare runs/race/causes/all.csv      # every number above
