@@ -23,7 +23,7 @@ const SHAPE: Shape =
     Shape { width: WIDTH, depth: 1, hidden: HIDDEN, input_norm: false, bound: Some(BOUND) };
 
 /// Every arm; its place here is a part of the seed of what it draws anew.
-const ARMS: [&str; 26] = [
+const ARMS: [&str; 27] = [
     "whole",
     "order",
     "half",
@@ -50,6 +50,7 @@ const ARMS: [&str; 26] = [
     "random-units",
     "moved-waves",
     "moved-readings",
+    "amplitudes-and-sums",
 ];
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -327,6 +328,35 @@ fn phase_sums(up: &[f64], down: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// Turn each wave that the units of `start` write by what its phase sum lacks to that of `whole`, as nearly as the rows allow, the
+/// lengths of the rows of `Down` kept; the mean cosine of what is still lacking.
+fn keep_sums(start: &mut Start, whole: &Start, waves: &Waves) -> f64 {
+    let (both, plain) = (directions(waves, true), directions(waves, false));
+    let sums = |start: &Start| -> Vectors {
+        let (up, down) = (read_along(&start.up, &both), read_along(&start.down, &plain));
+        up.iter().zip(&down).map(|(up, down)| phase_sums(up, down)).collect()
+    };
+    let (own, now) = (sums(whole), sums(start));
+    let wanted: Vectors = read_along(&start.down, &plain)
+        .iter()
+        .zip(now.iter().zip(&own))
+        .map(|(down, (now, own))| {
+            let turned = |(place, pair): (usize, &[f64])| {
+                let (length, phase) = (pair[0].hypot(pair[1]), phase(pair) + now[place] - own[place]);
+                [length * phase.cos(), -length * phase.sin()]
+            };
+            down.chunks_exact(2).enumerate().flat_map(turned).collect()
+        })
+        .collect();
+    let before: Vec<f64> = start.down.iter().map(|unit| length(unit)).collect();
+    bring(&mut start.down, &plain, 0.4, 60, |_| wanted.clone());
+    for (unit, before) in start.down.iter_mut().zip(before) {
+        *unit = scaled(unit, before / length(unit));
+    }
+    let cosines: Vec<f64> = flat(&sums(start)).iter().zip(flat(&own)).map(|(now, own)| (now - own).cos()).collect();
+    mean(&cosines)
+}
+
 /// The frequency with the largest `A B C` in each unit.
 fn strongest(start: &Start) -> Vec<usize> {
     let waves = Waves::of(&start.rows);
@@ -488,7 +518,7 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 kept = kept.min(correlation(&copies(&up, &down), &own_copies));
             }
         }
-        "amplitudes" => {
+        "amplitudes" | "amplitudes-and-sums" => {
             (start.up, start.down) = (fresh.up, fresh.down);
             for (units, whole, directions, step) in
                 [(&mut start.up, &whole.up, &both, 0.3), (&mut start.down, &whole.down, &plain, 0.4)]
@@ -500,35 +530,17 @@ fn build(frame: &str, arm: &str, seed: u32, winners: Option<&[usize]>) -> Result
                 let now: Vectors = read_along(units, directions).iter().map(|unit| lengths(unit)).collect();
                 kept = f64::min(kept, correlation(&flat(&now), &flat(&own)));
             }
+            if arm == "amplitudes-and-sums" {
+                kept = kept.min(keep_sums(&mut start, &whole, &waves));
+                let amplitudes = |units: &Vectors| -> Vec<f64> {
+                    read_along(units, &plain).iter().flat_map(|unit| lengths(unit)).collect()
+                };
+                kept = kept.min(correlation(&amplitudes(&start.down), &amplitudes(&whole.down)));
+            }
         }
         "phase-sums" => {
-            let sums = |start: &Start| -> Vectors {
-                let (up, down) = (read_along(&start.up, &both), read_along(&start.down, &plain));
-                up.iter().zip(&down).map(|(up, down)| phase_sums(up, down)).collect()
-            };
-            let own = sums(&whole);
             (start.up, start.down) = (fresh.up, fresh.down);
-            let now = sums(&start);
-            // Turn each wave that is written by what its phase sum lacks, as nearly as the rows allow.
-            let wanted: Vectors = read_along(&start.down, &plain)
-                .iter()
-                .zip(now.iter().zip(&own))
-                .map(|(down, (now, own))| {
-                    let turned = |(place, pair): (usize, &[f64])| {
-                        let (length, phase) = (pair[0].hypot(pair[1]), phase(pair) + now[place] - own[place]);
-                        [length * phase.cos(), -length * phase.sin()]
-                    };
-                    down.chunks_exact(2).enumerate().flat_map(turned).collect()
-                })
-                .collect();
-            let before: Vec<f64> = start.down.iter().map(|unit| length(unit)).collect();
-            bring(&mut start.down, &plain, 0.4, 60, |_| wanted.clone());
-            for (unit, before) in start.down.iter_mut().zip(before) {
-                *unit = scaled(unit, before / length(unit));
-            }
-            let cosines: Vec<f64> =
-                flat(&sums(&start)).iter().zip(flat(&own)).map(|(now, own)| (now - own).cos()).collect();
-            kept = mean(&cosines);
+            kept = keep_sums(&mut start, &whole, &waves);
         }
         "readings" => {
             let (up, down) = (read_along(&whole.up, &both), read_along(&whole.down, &plain));

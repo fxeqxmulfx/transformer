@@ -82,3 +82,9 @@ first gradient acts through the copy `C_k` (`prediction`).
 | `labels` | 0.40, as `half` | 0.45 |
 | `moved-waves` | half of the losers that got a winner's wave win, 15% of the winners stay | |
 | `moved-readings` | 40% of the losers win, 25% of the winners stay | |
+
+Added after `mixed-together` and `mixed-apart` were read in `natural` (0.39 and 0.38, 16 starts each: the second as foretold, the first far below) and nothing of `equal`:
+
+- `amplitudes-and-sums`: table, `A`, `B`, `C` *and* `φ_u − φ_v − φ_w` of every unit at every frequency kept, the single phases drawn anew. This is all that the term `u v w` of
+  each unit says about one wave at a time. If the choice is made by each wave for itself, through `Σ A B C cos(...)` and the way that sum grows, this arm keeps nearly all that can be kept: 0.55 in `equal` (0.45 to 0.65).
+- As mixing the units costs more than I thought, single units matter: I now expect `up-signs` (the even part kept) at 0.5 and not 0.3, and above `both-signs` (the odd part kept).
