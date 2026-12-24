@@ -12,6 +12,9 @@ use crate::model::{self, Shape};
 use crate::spectrum::discrete_log;
 use std::f64::consts::TAU;
 
+mod late;
+mod start;
+
 const ORDER: usize = P - 1;
 pub const WAVES: usize = ORDER / 2;
 /// The paths through which the cells pull: `⟨r_a, r_q⟩`, `⟨J r_b, r_q⟩`, the block through the odd and
@@ -46,6 +49,13 @@ impl Weights {
             up: (0..hidden * width).map(|at| value(shape.up(0) + (at % width) * hidden + at / width)).collect(),
             down: (0..hidden * width).map(|at| value(shape.down(0) + at)).collect(),
         }
+    }
+
+    /// The weights in the layout of a checkpoint.
+    pub fn params(&self) -> Vec<f32> {
+        let hidden = self.up.len() / self.width;
+        let up = (0..self.up.len()).map(|at| self.up[at % hidden * self.width + at / hidden]);
+        self.table.iter().copied().chain(up).chain(self.down.iter().copied()).map(|value| value as f32).collect()
     }
 
     pub fn zeros(&self) -> Self {
@@ -123,6 +133,20 @@ fn weight(place: usize) -> f64 {
     conjugates / ORDER as f64
 }
 
+/// `e_k` of 97 rows, for `k = 1..=48`: the real parts, then the imaginary ones, one row of channels each.
+fn waves_of(rows: &[f64], width: usize, clock: &Clock) -> [Vec<f64>; 2] {
+    let mut waves = [vec![0.0; WAVES * width], vec![0.0; WAVES * width]];
+    for (time, &number) in clock.numbers.iter().enumerate() {
+        let row = &rows[number * width..][..width];
+        for place in 0..WAVES {
+            let at = time * WAVES + place;
+            add(&mut waves[0][place * width..][..width], weight(place) * clock.circle[0][at], row);
+            add(&mut waves[1][place * width..][..width], -weight(place) * clock.circle[1][at], row);
+        }
+    }
+    waves
+}
+
 /// The waves of the rows and the drives.
 pub struct Waves {
     /// `e_k` for `k = 1..=48`: the real parts, then the imaginary ones, one row of channels each.
@@ -140,15 +164,7 @@ impl Waves {
     pub fn of(weights: &Weights, clock: &Clock) -> Self {
         let width = weights.width;
         let (rows, scales) = weights.rows();
-        let mut waves = [vec![0.0; WAVES * width], vec![0.0; WAVES * width]];
-        for (time, &number) in clock.numbers.iter().enumerate() {
-            let row = &rows[number * width..][..width];
-            for place in 0..WAVES {
-                let at = time * WAVES + place;
-                add(&mut waves[0][place * width..][..width], weight(place) * clock.circle[0][at], row);
-                add(&mut waves[1][place * width..][..width], -weight(place) * clock.circle[1][at], row);
-            }
-        }
+        let waves = waves_of(&rows, width, clock);
         let turned = turned(&weights.up);
         let read = |units: &[f64]| -> [Vec<f64>; 2] {
             [0, 1].map(|part| {
@@ -410,7 +426,7 @@ pub fn seed_of(run: &str) -> Option<u32> {
     run.split('-').find_map(|part| part.strip_prefix('s')?.parse().ok())
 }
 
-pub const PULL_HEADER: &str = "seed,epoch,frequency,drive,share,clock,square,foretold,true,adamw,past_numerator,past_divisor,odd,even,scale,heldout_true";
+pub const PULL_HEADER: &str = "seed,epoch,frequency,drive,share,clock,square,foretold,true,adamw,past_numerator,past_divisor,odd,even,scale,heldout_true,true_table,true_up,true_down";
 
 /// For each frequency of a checkpoint: its drive, its share of the rows, `q_k` and `|∇S_k|²`; then, along
 /// `∇S_k` and over `|∇S_k|²`, the diagonal pull foretold by `q` and the true pull of the training half;
@@ -445,6 +461,7 @@ pub fn pull_rows(run: &str, epoch: usize, state: &State, shape: Shape) -> (Vec<S
         ];
         values.extend(truth.paths.iter().map(|path| path.dot(&slope) / square));
         values.push(hidden_gradient.dot(&slope) / square);
+        values.extend(gradient.parts().iter().zip(slope.parts()).map(|(pull, slope)| product(pull, slope)));
         let values: Vec<String> = values.iter().map(|value| format!("{value:.6e}")).collect();
         out.push(format!("{seed},{epoch},{},{}", place + 1, values.join(",")));
     }
@@ -729,7 +746,7 @@ fn read_waves(file: &str) -> crate::Result<Real> {
     let mut real = Real::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let words: Vec<&str> = line.split(',').collect();
-        let entry = real.entry((words[0].parse()?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
+        let entry = real.entry((start::seed_in(words[0])?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
         entry.0[words[2].parse::<usize>()? - 1] = words[4].parse()?;
         entry.1 += words[9].parse::<usize>()?;
     }
@@ -976,7 +993,7 @@ fn early(file: &str) -> crate::Result<Vec<String>> {
     let mut shares: Real = Real::new();
     for line in std::fs::read_to_string(file)?.lines().skip(1) {
         let words: Vec<&str> = line.split(',').collect();
-        let entry = shares.entry((words[0].parse()?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
+        let entry = shares.entry((start::seed_in(words[0])?, words[1].parse()?)).or_insert_with(|| (vec![0.0; WAVES], 0));
         entry.0[words[2].parse::<usize>()? - 1] = words[3].parse()?;
     }
     let mut seeds: Vec<u32> =
@@ -986,7 +1003,8 @@ fn early(file: &str) -> crate::Result<Vec<String>> {
     let mut lines = vec!["reading".to_string()];
     // The wave of 48 has half the degrees of freedom of the others and is left out of all fits.
     let known = WAVES - 1;
-    for epoch in [3, 5, 8, 12, 20, 45, 70, 100] {
+    for epoch in [1, 2, 3, 5, 8, 12, 20, 30, 45, 70, 100] {
+        let mut explained = Vec::new();
         let slopes: Vec<[f64; 2]> = whole
             .iter()
             .map(|&seed| {
@@ -997,15 +1015,21 @@ fn early(file: &str) -> crate::Result<Vec<String>> {
                 let drives = &real[&(seed, epoch)].0;
                 let mean = drives[..known].iter().sum::<f64>() / known as f64;
                 let first: Vec<f64> = real[&(seed, 0)].0[..known].iter().map(|drive| drive / mean).collect();
-                two_slopes(&relative(&shares[&(seed, 0)].0), &first, &relative(drives))
+                let power = relative(&shares[&(seed, 0)].0);
+                let gain: Vec<f64> = drives[..known].iter().zip(&real[&(seed, 0)].0).map(|(now, then)| now - then).collect();
+                explained.push(correlation(&power, &gain).powi(2));
+                two_slopes(&power, &first, &relative(drives))
             })
             .collect();
         let column = |place: usize| summary(slopes.iter().map(|slope| slope[place]).collect());
         lines.push(format!(
-            "epoch {epoch}, {} networks: elasticity to P(0) {}; memory of S(0) {}",
+            "epoch {epoch}, {} networks: elasticity to P(0) {}, mean {}; memory of S(0) {}; P(0) explains {} of the variance of the gain; summed drive {}",
             whole.len(),
             column(0),
-            column(1)
+            start::spread(slopes.iter().map(|slope| slope[0]).collect()),
+            column(1),
+            summary(explained),
+            summary(whole.iter().map(|&seed| real[&(seed, epoch)].0.iter().sum()).collect())
         ));
     }
     for (name, read) in [("drive", &real), ("row power", &shares)] {
@@ -1116,7 +1140,7 @@ fn each<T: Send>(files: &[String], work: impl Fn(&str, usize, &State) -> T + Syn
 /// their judgement (`judge`), the speed of the units (`speeds`) and the readings of the race (`early`).
 pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
     let [what, width, depth, hidden, out, files @ ..] = args else {
-        return Err("usage: equations pull|order|early|judge|speeds|scalar:...|run:ORDERS.csv[:budget|:softmax|:cost] WIDTH 1 HIDDEN OUT.csv FILE.bin...".into());
+        return Err("usage: equations WHAT WIDTH 1 HIDDEN OUT.csv FILE... (`race_equations::command`)".into());
     };
     let shape = Shape::parse(width, depth, hidden, variant)?;
     if shape.depth != 1 || variant.input_norm {
@@ -1166,6 +1190,57 @@ pub fn command(args: &[String], variant: model::Variant) -> crate::Result<()> {
                 return Err("equations judge WIDTH 1 HIDDEN OUT.csv RUN.csv WAVES.csv".into());
             };
             lines = judge(run, waves)?;
+        }
+        what if what.starts_with("first") || what.starts_with("start:") || what.starts_with("exchange") => {
+            // The last three write one line a checkpoint; `start` and `exchange` also write weights beside OUT.
+            let directory = std::path::Path::new(out).with_extension("");
+            let directory = directory.to_str().ok_or("a name in Unicode")?;
+            let kind = what.split_once(':').map_or("", |words| words.1);
+            let header = match what {
+                "first" => start::FIRST_HEADER,
+                "exchange" => late::EXCHANGE_HEADER,
+                _ => start::START_HEADER,
+            };
+            lines.push(header.to_string());
+            for rows in each(files, |run, epoch, state| -> crate::Result<Vec<String>> {
+                match what {
+                    "first" => Ok(start::first_rows(run, state, shape)),
+                    "exchange" => Ok(vec![late::exchange(run, epoch, state, shape, directory)?]),
+                    _ => Ok(vec![start::write_start(run, state, shape, kind, directory)?]),
+                }
+            })? {
+                lines.extend(rows?);
+            }
+        }
+        what if what.starts_with("paces:") || what.starts_with("agree:") || what.starts_with("fates:") => {
+            let (what, order) = what.split_once(':').expect("a colon");
+            let (file, epoch) = order.rsplit_once('@').ok_or("ORDERS.csv@EPOCH")?;
+            let roots = Order::at(&read_orders(file)?, epoch.parse()?).roots;
+            lines = match what {
+                "paces" => start::paces(files.first().ok_or("FIRST.csv")?, roots)?,
+                "agree" => start::agreement(files, roots)?,
+                _ => late::fates(files, roots)?,
+            };
+            lines.iter().for_each(|line| println!("{line}"));
+        }
+        "persistence" => {
+            lines = late::persistence(&read_waves(files.first().ok_or("WAVES.csv")?)?);
+            lines.iter().for_each(|line| println!("{line}"));
+        }
+        "paths" => {
+            lines = late::paths(files.first().ok_or("PULL.csv")?)?;
+            lines.iter().for_each(|line| println!("{line}"));
+        }
+        "states" => {
+            let [pull, orders, waves] = files else {
+                return Err("equations states WIDTH 1 HIDDEN OUT.txt PULL.csv ORDERS.csv WAVES.csv".into());
+            };
+            lines = late::states(pull, &read_waves(waves)?, &read_orders(orders)?)?;
+            lines.iter().for_each(|line| println!("{line}"));
+        }
+        what if what.starts_with("straight:") => {
+            let start = what.trim_start_matches("straight:").parse()?;
+            lines = late::straight(start, &read_waves(files.first().ok_or("WAVES.csv")?)?);
         }
         what if what.starts_with("scalar:") => {
             let words: Vec<&str> = what.split(':').skip(1).collect();
