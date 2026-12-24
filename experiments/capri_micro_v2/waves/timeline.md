@@ -1,0 +1,64 @@
+# The timeline of the race
+
+When do the winning frequencies grow, by what law, and what happens to the others? Track `timeline` of
+S16 (`task.md`). Code: `src/race_timeline.rs`.
+
+## What is read
+
+At a checkpoint, for each frequency `k = 1..48` of the discrete logarithm:
+
+- `raw`: the amplitude of `k` in the table `E` before its rows are normalized (root mean square over the
+  96 units and the channels), `share`: its share of the power of the normalized rows;
+- `u`, `v`, `w`: the root of the summed squares over the units of the amplitudes of what a unit reads of
+  `a` and of `b` and of what it writes; divided by the amplitude of `k` in the normalized rows they are the
+  *gains* of `Up` (for `a`, for `b`) and of `Down`: all three gains are 1 on average at the start;
+- `size = Σ ABC/8`, `drive = Σ ABC cos(φ_u − φ_v − φ_w)/8`, *alignment* `= drive/size`;
+- `pull`: how much the training loss still asks for `k`:
+  the mean over the training cells with `a ≠ 0` of `Σ_q (label_q − p_q) cos(2πk(log a − log b − log q)/96)`,
+  `p` the network's probabilities. It is minus the derivative of the loss by the clock's amplitude at `k`.
+
+*Winners* of a network: the main frequencies (5% of the units' strength) of its last checkpoint, epoch 300.
+This is read from the end, so every statement "winners were larger at epoch t" is compared with the same
+statistic with the winners' names dealt at random inside the network.
+
+## Derived before the runs
+
+On one unit the clock's amplitude at `k` gets `ABC cos(Δ)/8`, `Δ = φ_u − φ_v − φ_w`. With the pull `F_k`
+the force on `A` is `F BC cos Δ/8`, and so on in turn, and on `Δ` it is
+`−F ABC sin Δ/8 (1/A² + 1/B² + 1/C²)`. Adam divides the gradient of a weight by its own recent size, and
+one weight of `Up` serves all frequencies, so the division is common to them: it changes the clock on the
+wall, not the comparison between frequencies. So at one moment, across the frequencies of one network:
+
+1. if `A = B = C` and the table stood still, `dD/dt ∝ D^{4/3}`; if the three table factors and the three
+   gains grow alike, `D` is a product of six factors and `dD/dt ∝ D^{5/3}`. Exponential growth is the
+   exponent 1, Adam's equal steps the exponent 0.
+2. For small waves `Δ` turns at a rate `3F A cos…/8` per unit amplitude, the same order as `d log A/dt`:
+   phases line up not later than the amplitudes grow.
+3. The pull is `1 − ⟨cos kθ⟩_p` averaged over the cells. While the network answers nothing it is 1 for all
+   frequencies; when the training cells are answered it is 0 for all. A loser is therefore not refused by
+   the loss: it is late.
+
+## Predictions, written before any wave was looked at
+
+Medians over networks unless said otherwise.
+
+1. **Law.** Within a network, over the winners in the epochs in which they grow, the slope `p` of
+   `log(ΔD/Δt)` on `log D` is between 1.2 and 1.7: faster than exponential, in at least 90% of the networks
+   above 1.
+2. **Separation.** The chance that a winner's table share is larger than a loser's: 0.60 at epoch 0 (chance
+   0.50), 0.9 at epoch 45, 1 at epoch 100 (every winner above every loser in half of the networks).
+3. **Losers.** They do shrink, and not only through the normalization: from epoch 12 to epoch 300 the power
+   share of the median loser falls at least 5-fold; the growth of the rows' norm makes between 25% and 60%
+   of the fall of its logarithm, a real fall of the wave in `E` the rest.
+4. **Arrivals.** A winner arrives when its share is halfway (in the logarithm) between epoch 0 and epoch 300.
+   The winners of one network arrive within a factor of 3 in epochs of each other, as a crowd: the largest gap
+   between arrivals in a row is no larger than for as many arrivals dealt from the pool of all networks.
+5. **Order.** For a winner: alignment past 0.5 first (epoch 12 to 20), then the gains of `Up` and `Down` at
+   half of their rise, the table's share last.
+6. **Training.** The loss is under `ln 97 = 4.57` by epoch 12. Half of the training cells are answered at
+   epoch 45, half of the held-out cells at epoch 120. In at least 90% of the networks the winners are set
+   (nine tenths of the winner–loser pairs in their final order) before 10% of the held-out cells are answered.
+7. **Late winners.** At epoch 100 the strongest `n` shares of a network, `n` its number of winners, hold all
+   but at most one of them.
+8. **Pull.** Until epoch 30 the median pull on the winners is within 10% of the median pull on the losers;
+   at epoch 300 both are below 0.1.
