@@ -69,9 +69,21 @@ in 8.3 s. Evaluating 10,000 digits takes 1.9 s, and drawing 100 digits 2.5 s.
 
 ## Runs
 
-| run | updates | epochs | peak rate | validation | test | image, nats | given the digit | drawings read as asked |
-|---|---|---|---|---|---|---|---|---|
-| `probe-u2000-lr0.003` | 2,000 | 10.2 | 0.003 | 96.42% | 96.14% | 59.4 | 55.7 | 79 of 100 |
+| run | blocks | FFN | parameters | updates | epochs | peak rate | weight decay | validation | test | image, nats | given the digit | drawings read as asked |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `probe-u2000-lr0.003` | 4 | 512 | 788,648 | 2,000 | 10.2 | 0.003 | 0.1 | 96.42% | 96.14% | 59.4 | 55.7 | 79 of 100 |
+| `w128-u20000-lr0.003` | 4 | 512 | 788,648 | 20,000 | 102.4 | 0.003 | 0.1 | 99.13% | 99.07% | 55.9 | 53.3 | 91 of 100 |
+
+All runs are of width 128 and 8 heads, batch 256, 2% of warmup and seed 17. The width is the smallest the products
+take: they run on tiles of 128 by 128, as do the feed-forward widths of 128 to 512, 1 to 4 times the width.
+
+Checkpoints of `w128-u20000-lr0.003` copied during the run:
+
+| update | validation | validation digit loss | image, nats | drawings read as asked |
+|---|---|---|---|---|
+| 7,000 | 98.09% | 0.062 | 57.3 | 95 of 100 |
+| 11,000 | 98.47% | 0.054 | 56.2 | 92 of 100 |
+| 20,000 | 99.13% | 0.035 | 55.9 | 91 of 100 |
 
 The image columns are the validation split's cross-entropy of the 788 targets after IMAGE, in nats per digit: in the
 recognition order, and in the drawing order after the digit.
@@ -87,3 +99,10 @@ In 2,000 updates, 1.5 minutes, the probe recognizes 96.4% of the validation digi
 the model takes 79 of its 100 drawings for the digit asked, against 16 and 28 for the tiled Capri-Centi models, and
 every digit comes out as asked at least 4 times of 10, the eights most rarely. Knowing the digit lowers the image's loss
 by 3.7 nats.
+
+In 20,000 updates, 102 epochs and 15 minutes, the same model recognizes 99.13% of the validation digits and 99.07% of
+the test digits. Validation accuracy rose through the run: 98.09% at update 7,000, 98.47% at 11,000 and 99.13% at the
+end, the last 2,000 updates of which bring the rate down along the cosine. The training batches' digit loss was between
+0.005 and 0.09 from update 10,000 on, against 0.035 on validation at the end. The drawings read as asked 95, 92 and 91
+times of 100 at updates 7,000, 11,000 and 20,000: differences within the binomial noise of 100 drawings, near 2.5 each.
+The model grew surer of what it draws: −56.4, −51.1 and −48.0 nats per drawing.
