@@ -102,6 +102,8 @@ struct Outcome {
     strangers: f64,
     /// The share of the units' strength that the planted waves hold at the last epoch.
     share: f64,
+    /// The heights of the planted waves in the mean logits at the last epoch.
+    heights: Vec<f64>,
     /// The planted waves with 5% of the summed heights at the last epoch, in the network and after the flow.
     high: [Vec<bool>; 2],
     /// The first epoch with 90% of the held-out cells right; one past the last if there is none.
@@ -137,6 +139,7 @@ fn outcomes(folder: &std::path::Path, arm: &Arm) -> Result<BTreeMap<u32, Outcome
             Outcome {
                 held,
                 strangers: strangers as f64,
+                heights: arm.waves.iter().map(|&k| end[k - 1]).collect(),
                 share: arm.waves.iter().map(|&k| last[k - 1].strength).sum(),
                 high: [&end, &grown].map(|heights| planted(&|k| heights[k - 1] >= 0.05 * total)),
                 learned: crossing(curve, 0.9).unwrap_or(curve.len() + 1) as f64,
@@ -182,6 +185,15 @@ pub fn report(folder: &str) -> Result<String> {
             .map(|(place, k)| format!("{k}: {}", outcomes.values().filter(|outcome| outcome.held[2][place]).count()))
             .collect();
         writeln!(text, "{}  wins at 300 by wave  {}", arm.name, waves.join(", "))?;
+        // The pull of one softmax on each of the six, all equally high, beside the heights they reached.
+        let pulls = checks::even_pulls(&arm.waves, 1.0);
+        let height = |place: usize| mean(&outcomes.values().map(|outcome| outcome.heights[place]).collect::<Vec<_>>());
+        let beside: Vec<String> =
+            (0..6).map(|place| format!("{}: {:.3} {:.2}", arm.waves[place], pulls[place], height(place))).collect();
+        writeln!(text, "{}  pull on equal waves of height 1, mean height at 300  {}", arm.name, beside.join(", "))?;
+        let within: Vec<f64> =
+            outcomes.values().map(|outcome| correlation(&ranks(&pulls), &ranks(&outcome.heights))).collect();
+        writeln!(text, "{}  their rank correlation within a network: {}", arm.name, spread(&within))?;
     }
     writeln!(
         text,

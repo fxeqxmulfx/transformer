@@ -385,6 +385,88 @@ fn heights(courses: &BTreeMap<u32, Course>, epochs: &[usize], text: &mut String)
     Ok(())
 }
 
+/// The pull of one shared softmax on every member of `set`, all of them at one height: what the arithmetic of the set
+/// alone asks of each wave.
+pub fn even_pulls(set: &[usize], height: f64) -> Vec<f64> {
+    let logits: Vec<f64> =
+        (0..ORDER).map(|offset| set.iter().map(|k| height * cosine(k * offset)).sum::<f64>()).collect();
+    let wave = |k: usize| (0..ORDER).map(|offset| cosine(k * offset)).collect::<Vec<f64>>();
+    set.iter().map(|&k| pull(&logits, &wave(k), 0.0)).collect()
+}
+
+/// The zero triples against even draws of nearly the network's own least gap: is a sum avoided for more than
+/// the gap it narrows? Of `CANDIDATES` draws the `NEAREST` in the gap are kept.
+fn at_the_gap(sets: &[Set], random: &mut Random, text: &mut String) -> Result<()> {
+    const CANDIDATES: usize = 4000;
+    const NEAREST: usize = 100;
+    let signed =
+        |set: Set| triples(set).iter().filter(|(three, zero)| *zero && three.contains(&FREQUENCIES)).count() as f64;
+    let mut parts = [[0.0; 3]; 2];
+    let mut shift = 0.0;
+    for &set in sets {
+        let own = even_gap(set);
+        let mut near: Vec<(f64, Set)> = (0..CANDIDATES)
+            .map(|_| {
+                let other = redrawn(random, every(), set);
+                (even_gap(other) - own, other)
+            })
+            .collect();
+        near.sort_by(|left, right| left.0.abs().total_cmp(&right.0.abs()));
+        near.truncate(NEAREST);
+        shift += mean(&near.iter().map(|other| other.0).collect::<Vec<_>>()) / sets.len() as f64;
+        for (part, count) in parts.iter_mut().zip([&zeros as &dyn Fn(Set) -> f64, &signed]) {
+            let null: Vec<f64> = near.iter().map(|other| count(other.1)).collect();
+            *part = [part[0] + count(set), part[1] + mean(&null), part[2] + deviation(&null).powi(2)];
+        }
+    }
+    writeln!(
+        text,
+        "\n== zero triples against draws of the same least gap (their mean gap less the network's {shift:+.4}): seen  expected  ratio  z"
+    )?;
+    for (name, [seen, expected, variance]) in ["all", "with 48"].iter().zip(parts) {
+        writeln!(
+            text,
+            "{name}: {seen}  {expected:.1}  {:.2}  {:+.2}",
+            seen / expected,
+            (seen - expected) / variance.sqrt()
+        )?;
+    }
+    Ok(())
+}
+
+/// Does the pull on equal waves order the heights of the winners inside a network? And with the pulls of a random set?
+fn order_of_heights(last: &[&Vec<Pull>], random: &mut Random, text: &mut String) -> Result<()> {
+    writeln!(
+        text,
+        "\n== rank correlation within a network of a winner's height with the pull on it in its set of equal waves, 48 left out (standard error, \
+         networks): its own set, a random set"
+    )?;
+    for height in [0.5, 1.0, 2.0] {
+        let (mut own, mut other) = (vec![], vec![]);
+        for pulls in last {
+            let set = holding(pulls, WON);
+            let read = |random_set: Set| -> Vec<f64> {
+                let members = random_set.members();
+                let pulls = even_pulls(&members, height);
+                members.iter().zip(pulls).filter(|(k, _)| **k != FREQUENCIES).map(|(_, pull)| pull).collect()
+            };
+            let heights: Vec<f64> =
+                set.members().iter().filter(|&&k| k != FREQUENCIES).map(|&k| pulls[k - 1].height).collect();
+            if heights.len() < 4 {
+                continue;
+            }
+            for (column, set) in [(&mut own, set), (&mut other, redrawn(random, every(), set))] {
+                let value = correlation(&ranks(&read(set)), &ranks(&heights));
+                if value.is_finite() {
+                    column.push(value);
+                }
+            }
+        }
+        writeln!(text, "height {height}: {}  {}", with_error(&own), with_error(&other))?;
+    }
+    Ok(())
+}
+
 /// Every check for the networks of a file of `waves` and a file of `census pressure`.
 pub fn report(waves_file: &str, file: &str) -> Result<String> {
     let runs = read_waves(waves_file)?;
@@ -437,6 +519,9 @@ pub fn report(waves_file: &str, file: &str) -> Result<String> {
             .collect();
         writeln!(text, "{name}: {}", against(count(&sets), &null))?;
     }
+    let sets: Vec<Set> = final_pulls.iter().map(|pulls| holding(pulls, WON)).collect();
+    at_the_gap(&sets, &mut random, &mut text)?;
+    order_of_heights(&final_pulls, &mut random, &mut text)?;
     Ok(text)
 }
 
@@ -455,6 +540,15 @@ mod tests {
         let plain = redrawn(&mut random, every(), Set::of([5, 31]));
         assert!(plain.count() == 2 && !plain.holds(48));
         assert_eq!(union(Set::of([1]), Set::of([2])), Set::of([1, 2]));
+    }
+
+    /// Of the six planted waves of `sums-narrow` the pull is weakest at 17, the wave that is nearly in step again at the
+    /// nearest rival; a wave alone is pulled by `1 - I_1(D) / I_0(D)`, near `1 - D / 2` for a low one.
+    #[test]
+    fn equal_waves_are_not_pulled_alike() {
+        let pulls = even_pulls(&[5, 17, 29, 22, 34, 46], 1.0);
+        assert!([0, 2, 3, 4, 5].iter().all(|&place| pulls[place] > 1.5 * pulls[1]), "{pulls:?}");
+        assert!((even_pulls(&[5], 0.01)[0] - 0.995).abs() < 1e-6);
     }
 
     /// With one column taken out it is the partial correlation of the census, and what is taken out no longer counts.
