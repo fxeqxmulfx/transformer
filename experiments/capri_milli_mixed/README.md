@@ -161,12 +161,24 @@ engine of `train` has SiLU alone.
 `--trainer fused` trains by the fused trainer, built for the runs of width 128, 4 blocks and
 2,048 windows, and measured of the bounded SiLU; `recipe` is the default and gives the bits it
 gave before. Its gradients are not the recipe's bits, so its runs are a set of their own; the
-log's first line names the trainer. So far it differs in one sum (see "Speed"): attention's
-backward stores a run of 32 sums of the gains' and the offsets' gradients a block, 2,048 blocks
-a layer at 2,048 windows, which `sum_blocks` summed on one block of 1,024 threads a layer; the
-fused trainer sums them in a tree of two levels, `fan` chunks of a layer's blocks, each in their
-order, `fan` the greatest power of two up to 32 that divides the blocks, then the chunks in
-theirs, by the same kernel.
+log's first line names the trainer. So far it differs in two things (see "Speed"):
+
+- attention's backward stores a run of 32 sums of the gains' and the offsets' gradients a block,
+  2,048 blocks a layer at 2,048 windows, which `sum_blocks` summed on one block of 1,024 threads a
+  layer; the fused trainer sums them in a tree of two levels, `fan` chunks of a layer's blocks,
+  each in their order, `fan` the greatest power of two up to 32 that divides the blocks, then the
+  chunks in theirs, by the same kernel;
+- the weights' gradients, which the recipe makes at the end of the backward pass, a launch of all
+  blocks for each matrix, it makes block by block on a stream apart, each as soon as the null
+  stream has written the gradient of its product's output: Down's after the first `norm_back`,
+  Up's after Down's input gradient, Out's after the second `norm_back`, Q, K and V's after
+  attention's backward. They run beside the input gradients of the blocks below, whose small
+  launches leave SMs idle, of the splits that `weight_launch` prices for one block alone; AdamW
+  and the host's reads wait for them by an event. The sums are in an order of their own still,
+  the same in any run.
+
+At 32 blocks the launches of one block are not worth their splits: 3.856 ms an update against the
+recipe's 3.679 of width 128 and 2,048 windows, so the recipe is the trainer there.
 
 The peak rate is `10⁻²` unless given, not the `3 · 10⁻³` of `capri_milli_v2.cu`: of the rates
 `10⁻³`, `10⁻²` and `10⁻¹`, `--quotient-only` below learns `a / b` of half of the pairs at the
@@ -231,10 +243,11 @@ rounded up.
   and V; and both checks of the same logits in any batch, of a scoring batch and of saved weights,
   with it;
 - of the fused trainer: of the bounded SiLU at the runs' shape, 2,048 windows, a tree of 32 chunks
-  of 64 blocks, the gradient of the table and the matrices the recipe's bit for bit and the gains'
-  and the offsets' `2.3 · 10⁻⁷` apart from it; the one step against the FP32 engine, of SiLU, of
-  the gains and offsets within 1.4–2.5% and 0.6–4.7%, as the recipe's; the 6 positions against
-  binary64 of the bounded SiLU; and two runs of the same weights.
+  of 64 blocks, the table's gradient the recipe's bit for bit, each matrix's of each block
+  `1.9–9.3 · 10⁻⁷` apart from it, Q, K and V's the most, and the gains' and the offsets'
+  `2.3 · 10⁻⁷`; the one step against the FP32 engine, of SiLU, as the recipe's; the 6 positions
+  against binary64 of the bounded SiLU; and two runs of the same weights. memcheck and initcheck
+  report 0 errors over the first.
 
 A mutation of each kernel test (the sign of the angles' gradient, the mean of the norm, the
 position of SSMax's factor) and of the engine's wiring (the wrong activation for Down's
@@ -322,9 +335,23 @@ memory and 95 registers a thread allow.
 | --- | ---: | ---: |
 | `recipe` | 0.526, 0.526, 0.527 | 7.30 + 7.33 |
 | their sums in a tree of two levels | 0.520, 0.520, 0.519 | 2.69 + 1.12 + 2.69 + 0.93 |
+| and the weights' gradients block by block on a stream apart, each when its input is written | 0.501, 0.502, 0.501 | |
 
 The runs of `recipe-bench --layers 4 --batch 2048 --updates 1000 --activation bounded-silu`
-alternated the two trainers.
+alternated the two trainers; of the last row, the recipe's took 0.525, 0.526 and 0.525 ms, and of
+SiLU 0.502 against 0.526. Of the stream apart, what did not pay, in ms an update:
+
+- the splits priced for all 4 blocks at once, which gave the recipe's bits: 0.564. A block's
+  launch had a quarter of the blocks of all four's, each as long, and its Q, K and V took 24.9 µs
+  where all four took 43; the input gradients waited behind them, and the null stream was idle
+  270 µs an update under `nsys`. Priced for 2 blocks, 0.506;
+- the four of a block launched at once after its attention's backward: 0.503, where block 0's
+  four were a tail of 50 µs that AdamW waited for;
+- the backward pass on an urgent stream apart, so that the GPU starts its blocks first, and the
+  null stream waiting for it by events: 0.507 to 0.509.
+
+Under `nsys` the products of the input gradients took 138 µs an update beside the stream apart,
+against 112 alone, and the weights' gradients 215 µs against 131.
 
 ### Widths, depths and batches
 

@@ -25,7 +25,7 @@ use crate::model::{Activation, P, QK_EPS, ROW_EPS, Shape};
 use crate::rows::kernels::Kernels as Rows;
 use crate::tensor::kernels::Kernels as Tensor;
 use crate::tensor::{bf16, pack, value};
-use kernite_cuda::{Buffer, Cuda, Grid};
+use kernite_cuda::{Buffer, Cuda, Event, Grid, Stream};
 
 /// The classifier's rows: the classes, then zeros.
 const PADDED: usize = 128;
@@ -37,9 +37,11 @@ pub const NONE: u32 = u32::MAX;
 pub enum Trainer {
     /// The recipe's, of the bits it gave before the fused trainer.
     Recipe,
-    /// The fused trainer, for runs of width 128: the attention's blocks' sums of the gains' and the
-    /// offsets' gradients summed in a tree of two levels, `fan` chunks of a layer's blocks each in
-    /// their order, then the chunks in theirs. Its gradients are not the recipe's bits.
+    /// The fused trainer, for runs of width 128 and 4 blocks: the attention's blocks' sums of the
+    /// gains' and the offsets' gradients summed in a tree of two levels, `fan` chunks of a layer's
+    /// blocks each in their order, then the chunks in theirs; and the weights' gradients made block
+    /// by block on a stream apart, beside the input gradients, each as soon as its input is
+    /// written, of the splits of one block alone. Its gradients are not the recipe's bits.
     Fused,
 }
 
@@ -131,12 +133,14 @@ macro_rules! weight_gemm {
 /// memory, `C` `cstride` values past block `l − 1`'s, of the warps and the splits `weight_launch`
 /// says of a GPU of `sms` SMs. One split stores its products where they go; more, or `ADD = 1`,
 /// each its part in `parts`, which `sum_parts` sums in their order: no atomics, so that two runs
-/// of an update give the same gradient, bit for bit.
+/// of an update give the same gradient, bit for bit. Of `($layers, $priced)`, the splits are
+/// those of `$priced` layers at once, so that a launch of each block's alone sums as the
+/// launch of all of them does.
 macro_rules! weights {
-    ($k:expr, $add:literal, $layers:expr, $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr,
-     $cstride:expr, $aux:expr, $cb:expr, $cs:expr, $parts:expr, $cf:expr) => {{
+    ($k:expr, $add:literal, ($layers:expr, $priced:expr), $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr,
+     $b:expr, $cstride:expr, $aux:expr, $cb:expr, $cs:expr, $parts:expr, $cf:expr) => {{
         let (layers, rows, inner, cols): (usize, usize, usize, usize) = ($layers, $rows, $inner, $cols);
-        let (warps, splits) = weight_launch(rows, cols, inner, layers, $sms);
+        let (warps, splits) = weight_launch(rows, cols, inner, $priced, $sms);
         let grid = Grid::of([cols.div_ceil(64), rows.div_ceil(16 * warps), layers * splits], [4, 8, warps]);
         let s8 = inner.div_ceil(8).div_ceil(splits).next_multiple_of(4) as u32;
         let (astride, bstride) = ((inner * rows / 8) as u32, (inner * cols / 8) as u32);
@@ -157,6 +161,12 @@ macro_rules! weights {
             let strides = (layers as u32, astride, bstride, (cstride / 4) as u32);
             weight_gemm!($k.ten, warps, grid, $a, $b, $aux, $cb, $cs, $cf, (rows, cols, inner), scalars, strides)
         }
+    }};
+    ($k:expr, $add:literal, $layers:expr, $sms:expr, ($rows:expr, $inner:expr, $cols:expr), $a:expr, $b:expr,
+     $cstride:expr, $aux:expr, $cb:expr, $cs:expr, $parts:expr, $cf:expr) => {{
+        let layers: usize = $layers;
+        weights!($k, $add, (layers, layers), $sms, ($rows, $inner, $cols), $a, $b, $cstride, $aux, $cb, $cs, $parts,
+                 $cf)
     }};
 }
 
@@ -332,6 +342,20 @@ struct Spare {
     f2: Buffer<f32>,
 }
 
+/// What the fused trainer's weights' gradients take on a stream apart, beside the input gradients
+/// on the null stream: the stream, the events that order the two, parts of the splits of its own,
+/// and its own buffers for the outputs that `gemm` of `OUT = 5` does not write.
+struct Side {
+    stream: Stream,
+    /// Recorded on the null stream once a block's gradients of its four products' outputs are written.
+    written: Event,
+    /// Recorded on the side stream after the weights' gradients of the last block.
+    weighed: Event,
+    parts: Buffer<f32>,
+    unwritten_products: Buffer<u32>,
+    unwritten_activations: Buffer<u32>,
+}
+
 /// Which of the table and the matrices AdamW's decay shrinks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decayed {
@@ -404,6 +428,7 @@ pub struct Recipe {
     ssums: Buffer<f32>,
     shits: Buffer<u32>,
     spare: Spare,
+    side: Side,
 }
 
 /// Block `l` forward over `w` windows, from the stream `x` words into `xs` on into the stream `y`
@@ -500,7 +525,12 @@ impl Recipe {
             (_, splits) if splits > 1 || rows == PADDED => splits * layers * rows * cols,
             _ => 0,
         };
-        let parts = cuda.alloc(products.iter().map(part).max().unwrap_or(0).max(1))?;
+        let parts_length = products.iter().map(part).max().unwrap_or(0).max(1);
+        // Of the fused trainer's side stream, the parts of one block's splits, priced alone.
+        let alone =
+            |&(rows, cols, _): &(usize, usize, usize)| weight_launch(rows, cols, r, 1, fit.sms).1 * rows * cols;
+        let side_length = products.iter().map(alone).max().unwrap_or(0).max(parts_length);
+        let parts = cuda.alloc(parts_length)?;
         let blocks = padded / fit.attention(s, padded).1 as usize;
         Ok(Self {
             shape,
@@ -563,6 +593,14 @@ impl Recipe {
                 x: cuda.alloc(64)?,
                 f: cuda.alloc(64)?,
                 f2: cuda.alloc(64)?,
+            },
+            side: Side {
+                stream: cuda.stream_apart(false)?,
+                written: cuda.event()?,
+                weighed: cuda.event()?,
+                parts: cuda.alloc(side_length)?,
+                unwritten_products: cuda.alloc(64)?,
+                unwritten_activations: cuda.alloc(64)?,
             },
         })
     }
@@ -742,7 +780,7 @@ impl Recipe {
         let (rw, rh) = (r * words, r * h / 2);
         #[rustfmt::skip]
         let Recipe { k, p, g, low, dgain, doffset, ang, tn, rt, dtn, tokens, xs, acts, kept, grads, dlogits, dx, da,
-                     parts, offset_parts, gain_parts, layer_offsets, tree, spare, .. } = self;
+                     parts, offset_parts, gain_parts, layer_offsets, tree, spare, side, .. } = self;
         let Spare { u, w: sw, x: sx, f: sf, f2 } = spare;
         let t = &k.ten;
         let gamma = s.gamma() as f32;
@@ -754,6 +792,35 @@ impl Recipe {
         let Grads { df, ds, dout, dqkv } = grads;
         let (grid, slots) = fit.attention(s, w);
         let runs = w / slots as usize * 32;
+        let (n, per, end, sms) = (s.layers, s.q(1) - s.q(0), s.gains(), fit.sms);
+        // Of the fused trainer, the weights' gradient of `$rows × $cols` of a block, of `$a`, the
+        // gradient of a product's output, and `$b`, its input, into `g` from `$at` on: on the side
+        // stream, once the null stream's work so far is done, beside the input gradients after it,
+        // of the splits of one block alone. SAFETY of each: the side stream's work reads a gradient
+        // that the null stream wrote before `written` and only reads after, and the stream and the
+        // activations of the forward pass, which no work writes until the null stream waits for
+        // `weighed`; it writes the block's weights' gradient in `g`, its own parts and its own
+        // unwritten outputs, which the null stream's work does not reach: of `g` it writes the
+        // table's alone.
+        macro_rules! beside {
+            (($rows:expr, $cols:expr), $a:expr, $b:expr, $at:expr) => {
+                if trainer == Trainer::Fused {
+                    side.written.record()?;
+                    #[rustfmt::skip]
+                    let Side { stream, written, parts: side_parts, unwritten_products: cb, unwritten_activations: cs,
+                               .. } = &mut *side;
+                    unsafe {
+                        stream.run(|| -> Result<()> {
+                            written.wait()?;
+                            #[rustfmt::skip]
+                            weights!(k, 0, (1, 1), sms, ($rows, r, $cols), $a, $b, per, &*u, cb, cs, side_parts,
+                                     &mut g.part_mut($at..end)?)?;
+                            Ok(())
+                        })?;
+                    }
+                }
+            };
+        }
         for l in (0..s.layers).rev() {
             let a = &acts[l];
             let (lw, lh) = (l * rw, l * rh);
@@ -764,15 +831,18 @@ impl Recipe {
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.f, &a.rf, &mut df, sf, r as u32, active,
                     inverse_width, gamma))?;
+            beside!((width, h), &df, &kept.s.part(lh..lh + rh)?, s.down(l));
             let down = weight(s.down(l), width * h)?;
             match s.activation {
                 Activation::Silu => mm!(t, 0, 0, 4, (r, width, h, 1), &df, &down, &a.u, &mut ds, sx, sf)?,
                 Activation::BoundedSilu => mm!(t, 0, 0, 7, (r, width, h, 1), &df, &down, &a.u, &mut ds, sx, sf)?,
             }
+            beside!((h, width), &ds, &kept.x1.part(lw..lw + rw)?, s.up(l));
             mm!(t, 0, 0, 1, (r, h, width, 1), &ds, &weight(s.up(l), h * width)?, &*u, dx, sx, sf)?;
             #[rustfmt::skip]
             by_run!(fit.run, k.rows, norm_back<0>(by_rows(r), &*dx, &*f2, &a.o, &a.ro, &mut dout, sf, r as u32, active,
                     inverse_width, gamma))?;
+            beside!((width, width), &dout, &kept.a.part(lw..lw + rw)?, s.out(l));
             mm!(t, 0, 0, 0, (r, width, width, 1), &dout, &weight(s.out(l), width * width)?, &*u, da, sx, sf)?;
             let gains = p.part(s.gains() + l * heads..s.gains() + (l + 1) * heads)?;
             #[rustfmt::skip]
@@ -781,7 +851,12 @@ impl Recipe {
                       &mut offset_parts.part_mut(l * runs..(l + 1) * runs)?,
                       &mut gain_parts.part_mut(l * runs..(l + 1) * runs)?, heads as u32, words as u32, slots,
                       QK_EPS as f32))?;
+            beside!((3 * width, width), &dqkv, &xs.part(lw..lw + rw)?, s.q(l));
             mm!(t, 0, 0, 1, (r, 3 * width, width, 1), &dqkv, &weight(s.q(l), 3 * width * width)?, &*u, dx, sx, sf)?;
+        }
+        if trainer == Trainer::Fused {
+            // SAFETY: a record reaches no memory.
+            unsafe { side.stream.run(|| side.weighed.record()) }?;
         }
         // The gains' and the offsets' gradients, of the blocks' sums in their order, the offsets' a
         // layer's after another's.
@@ -807,19 +882,20 @@ impl Recipe {
         let one = Grid::of([1, 1, 1], [256, 1, 1]);
         k.rows.sum_parts::<0>(one, doffset, &*layer_offsets, bands, 1, bands, layers, 32)?;
         // The weights' gradients of every block, each matrix of all of them at once.
-        let (n, per, end, sms) = (s.layers, s.q(1) - s.q(0), s.gains(), fit.sms);
-        #[rustfmt::skip]
-        weights!(k, 0, n, sms, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, parts,
-                 &mut g.part_mut(s.q(0)..end)?)?;
-        #[rustfmt::skip]
-        weights!(k, 0, n, sms, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, parts,
-                 &mut g.part_mut(s.out(0)..end)?)?;
-        #[rustfmt::skip]
-        weights!(k, 0, n, sms, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, parts,
-                 &mut g.part_mut(s.up(0)..end)?)?;
-        #[rustfmt::skip]
-        weights!(k, 0, n, sms, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, parts,
-                 &mut g.part_mut(s.down(0)..end)?)?;
+        if trainer == Trainer::Recipe {
+            #[rustfmt::skip]
+            weights!(k, 0, n, sms, (3 * width, r, width), &*dqkv, &*xs, per, &*u, sw, sx, parts,
+                     &mut g.part_mut(s.q(0)..end)?)?;
+            #[rustfmt::skip]
+            weights!(k, 0, n, sms, (width, r, width), &*dout, &kept.a, per, &*u, sw, sx, parts,
+                     &mut g.part_mut(s.out(0)..end)?)?;
+            #[rustfmt::skip]
+            weights!(k, 0, n, sms, (h, r, width), &*ds, &kept.x1, per, &*u, sw, sx, parts,
+                     &mut g.part_mut(s.up(0)..end)?)?;
+            #[rustfmt::skip]
+            weights!(k, 0, n, sms, (width, r, h), &*df, &kept.s, per, &*u, sw, sx, parts,
+                     &mut g.part_mut(s.down(0)..end)?)?;
+        }
         let tokens = tokens.part(i * r..(i + 1) * r)?;
         // The lookup's backward, of the tokens as rows of ones at them, in `dlogits`, read no more.
         k.rows.onehot(Grid::of([r.div_ceil(8), 1, 1], [64, 8, 1]), &tokens, dlogits, r as u32)?;
@@ -828,6 +904,10 @@ impl Recipe {
         by_run!(fit.run, k.rows, norm_back<1>(by_rows(vocab), &*u, &dtn.part(0..vocab * width)?,
                 &low.part(0..vocab * words)?, &*rt, sw, &mut g.part_mut(0..vocab * width)?, vocab as u32, active,
                 inverse_width, 1.0))?;
+        if trainer == Trainer::Fused {
+            // The null stream's work after, AdamW and the reads of the gradient, waits for the side stream's.
+            side.weighed.wait()?;
+        }
         Ok(())
     }
 

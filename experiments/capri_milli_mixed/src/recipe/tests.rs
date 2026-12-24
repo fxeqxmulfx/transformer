@@ -186,9 +186,10 @@ fn two_runs_of_the_fused_trainer_end_in_the_same_weights() -> Result<()> {
 }
 
 /// At the shape of the runs, 2,048 windows of width 128 and 4 blocks, of 2,048 attention blocks a
-/// layer, so that the fused trainer's tree is 32 chunks of 64 blocks: its gradient is the recipe's,
-/// bit for bit, but for the gains' and the offsets', the tree's sums, which are within FP32's
-/// rounding of the recipe's and not all the same.
+/// layer, so that the fused trainer's tree is 32 chunks of 64 blocks: its gradient is the recipe's
+/// but for the order of its sums. The table's, of the null stream, is the recipe's bit for bit;
+/// each matrix's of each block, of the side stream's splits of one block, and the gains' and the
+/// offsets', of the tree, are within FP32's rounding of the recipe's, and not all the same.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn the_fused_trainers_gradient_is_the_recipes_but_for_its_sums() -> Result<()> {
@@ -206,15 +207,26 @@ fn the_fused_trainers_gradient_is_the_recipes_but_for_its_sums() -> Result<()> {
         recipe.loss_gradient(0)
     };
     let (recipe, fused) = (gradient(Trainer::Recipe)?, gradient(Trainer::Fused)?);
-    let (matrices, summed) = (0..shape.gains(), shape.gains()..shape.parameters());
-    let differ = matrices.clone().filter(|&i| recipe[i].to_bits() != fused[i].to_bits()).count();
-    let summed_apart = apart(&fused[summed.clone()], &recipe[summed.clone()]);
-    println!(
-        "{differ} of the {} values of the table and the matrices differ, the sums {summed_apart:.2e}",
-        matrices.len()
-    );
+    let table = 0..shape.tokens * shape.width;
+    let differ = table.clone().filter(|&i| recipe[i].to_bits() != fused[i].to_bits()).count();
+    println!("{differ} of the table's {} values differ", table.len());
     assert_eq!(differ, 0);
-    assert!(0.0 < summed_apart && summed_apart < 1e-5, "{summed_apart}");
+    let (width, ffn) = (shape.width, shape.ffn);
+    let mut summed = vec![("gains and offsets", shape.gains()..shape.parameters())];
+    for l in 0..shape.layers {
+        summed.push(("Q, K and V", shape.q(l)..shape.q(l) + 3 * width * width));
+        summed.push(("Out", shape.out(l)..shape.out(l) + width * width));
+        summed.push(("Up", shape.up(l)..shape.up(l) + ffn * width));
+        summed.push(("Down", shape.down(l)..shape.down(l) + width * ffn));
+    }
+    let mut most = 0.0f64;
+    for (name, range) in summed {
+        let distance = apart(&fused[range.clone()], &recipe[range.clone()]);
+        println!("{name:>17} {:>7} {distance:.2e}", range.start);
+        assert!(distance < 1e-5, "{name} at {}: {distance}", range.start);
+        most = most.max(distance);
+    }
+    assert!(most > 0.0, "the fused trainer's sums are the recipe's");
     Ok(())
 }
 
