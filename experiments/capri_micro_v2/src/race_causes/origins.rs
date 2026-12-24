@@ -188,47 +188,219 @@ fn timing(designs: &Designs) {
     }
 }
 
-/// The runs whose half was changed on the way, against the plain runs of the two halves.
+/// Of the frequencies that win in just one of two runs, how many of the first's own and of the second's win in `run`.
+fn followed(run: &Outcome, first: &Outcome, second: &Outcome) -> [[usize; 2]; 2] {
+    let own = |one: &Outcome, other: &Outcome| {
+        let places = (0..FREQUENCIES).filter(|&place| one.wins[place] > other.wins[place]);
+        places.fold([0, 0], |[kept, all], place| [kept + usize::from(run.wins[place] > 0.0), all + 1])
+    };
+    [own(first, second), own(second, first)]
+}
+
+/// The runs whose half was changed on the way, against the plain runs of the two halves; first the scale: the plain run
+/// of the second half (changed after 0 updates) and the two halves' runs in the other order.
 fn switched(designs: &Designs) {
     let plain = &designs[&("plain".to_string(), 3)];
-    println!(
-        "switched after,measure,with the first half,error,with the second half,error,first less second,error,starts above 0"
-    );
-    for (update, measure) in SWITCHES.into_iter().flat_map(|update| [0, 1].map(|measure| (update, measure))) {
-        let Some(runs) = designs.get(&(format!("switch-{update}"), 3)) else { continue };
-        let mut sides = [const { Vec::new() }; 3];
-        for (causes, run) in runs {
-            let with = |half: u32| over(run, &plain[&[causes[0], causes[1], causes[2], half, ORDERS[0]]], measure, 48);
-            let (first, second) = (with(*HALVES.start()), with(*HALVES.start() + 1));
-            [first, second, first - second].into_iter().zip(&mut sides).for_each(|(value, side)| side.push(value));
+    let (one, two) = (*HALVES.start(), *HALVES.start() + 1);
+    let of = |half: u32, order: u32| -> Vec<&Outcome> {
+        STARTS.map(|start| &plain[&[start, start, start, half, order]]).collect()
+    };
+    let (first, second) = (of(one, ORDERS[0]), of(two, ORDERS[0]));
+    let mut rows = vec![
+        ("switch-0".to_string(), second.clone()),
+        ("second half, other order".into(), of(two, ORDERS[1])),
+        ("first half, other order".into(), of(one, ORDERS[1])),
+    ];
+    let changed = SWITCHES.map(|update| format!("switch-{update}"));
+    for label in changed.into_iter().chain(["whole-half", "whole-table"].map(String::from)) {
+        if let Some(runs) = designs.get(&(label.clone(), 3)) {
+            rows.push((label, runs.values().collect()));
         }
-        let above = sides[2].iter().filter(|&&value| value > 0.0).count();
-        let [first, second, gap] = sides.map(|side| with_error(&side));
+    }
+    println!(
+        "runs,measure,with the first half,error,with the second half,error,first less second,error,starts above 0,won of the first's own,won of the second's own,won of the first's all"
+    );
+    for (name, runs) in rows {
+        for measure in [0, 1] {
+            let with = |side: &[&Outcome]| -> Vec<f64> {
+                runs.iter().zip(side).map(|(run, plain)| over(run, plain, measure, FREQUENCIES)).collect()
+            };
+            let (left, right) = (with(&first), with(&second));
+            let gaps = difference(&left, &right);
+            let above = gaps.iter().filter(|&&gap| gap > 0.0).count();
+            let mut kept = [[0; 2]; 2];
+            for ((run, first), second) in runs.iter().zip(&first).zip(&second) {
+                for (sum, new) in kept.iter_mut().zip(followed(run, first, second)) {
+                    *sum = [sum[0] + new[0], sum[1] + new[1]];
+                }
+            }
+            let won: f64 = runs.iter().zip(&first).map(|(run, first)| super::common(run, first)).sum();
+            let all = format!("{won} of {}", first.iter().flat_map(|run| &run.wins).sum::<f64>());
+            let [first, second, gap] = [&left, &right, &gaps].map(|side| with_error(side));
+            println!(
+                "{name},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{above} of {},{} of {},{} of {},{all}",
+                MEASURES[measure],
+                first.0,
+                first.1,
+                second.0,
+                second.1,
+                gap.0,
+                gap.1,
+                runs.len(),
+                kept[0][0],
+                kept[0][1],
+                kept[1][0],
+                kept[1][1]
+            );
+        }
+    }
+}
+
+/// The parts and the recipes with errors over the starts, beside the control that has only its batches in another order.
+fn recipes(designs: &Designs) {
+    let plain = &designs[&("plain".to_string(), 3)];
+    let base = |start: u32, order: u32| &plain[&[start, start, start, *HALVES.start(), order]];
+    let control = |measure: usize| -> Vec<f64> {
+        STARTS.map(|start| over(base(start, ORDERS[0]), base(start, ORDERS[1]), measure, FREQUENCIES)).collect()
+    };
+    println!(
+        "label,kept from the plain run,measure,winners,with it,error,less another batch order,error,starts above 0"
+    );
+    for ((label, _), runs) in designs.iter().filter(|((_, time), runs)| *time == 3 && runs.len() == 8) {
+        // The start of the named part and that of the two others; one start for all but the parts.
+        let sides = match ["table", "up", "down"].iter().position(|part| part == label) {
+            Some(place) => vec![("the part", place), ("the two others", (place + 1) % 3)],
+            None => vec![("the start", 0)],
+        };
+        let winners = mean(&runs.values().map(|run| run.wins.iter().sum()).collect::<Vec<f64>>());
+        for ((kept, place), measure) in sides.into_iter().flat_map(|side| [0, 1].map(|measure| (side, measure))) {
+            let by_seed: BTreeMap<u32, f64> = runs
+                .iter()
+                .map(|(causes, run)| (causes[place], over(run, base(causes[place], ORDERS[0]), measure, FREQUENCIES)))
+                .collect();
+            let own: Vec<f64> = by_seed.into_values().collect();
+            let gaps = difference(&own, &control(measure));
+            let ((middle, error), (gap, gap_error)) = (with_error(&own), with_error(&gaps));
+            println!(
+                "{label},{kept},{},{winners:.2},{middle:.3},{error:.3},{gap:.3},{gap_error:.3},{} of 8",
+                MEASURES[measure],
+                gaps.iter().filter(|&&gap| gap > 0.0).count()
+            );
+        }
+    }
+    let Some((first, second)) =
+        designs.get(&("whole-table".to_string(), 3)).zip(designs.get(&("whole-table-order".to_string(), 3)))
+    else {
+        return;
+    };
+    for measure in [0, 1] {
+        let table: Vec<f64> =
+            first.values().zip(second.values()).map(|(one, two)| over(one, two, measure, FREQUENCIES)).collect();
+        let half: Vec<f64> = by_start(plain, measure, FREQUENCIES).iter().map(|kinds| kinds[1]).collect();
+        let gaps = difference(&table, &half);
         println!(
-            "{update},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{above} of {}",
+            "two orders on the whole table, {}: {:.3?}, less two orders on one half {:.3?}, above 0 on {} of 8",
             MEASURES[measure],
-            first.0,
-            first.1,
-            second.0,
-            second.1,
-            gap.0,
-            gap.1,
-            runs.len()
+            with_error(&table),
+            with_error(&gaps),
+            gaps.iter().filter(|&&gap| gap > 0.0).count()
         );
     }
+}
+
+/// How far two trainings of the same causes come apart: at each time the largest difference of a row share in a network
+/// (the median and the largest over the networks), and the correlations of the winners and of the strengths.
+fn apart(name: &str, first: &Designs, second: &Designs, labels: [&str; 2]) {
+    for time in 0..4 {
+        let of = |designs: &Designs, label: &str| designs.get(&(label.to_string(), time)).cloned();
+        let (Some(left), Some(right)) = (of(first, labels[0]), of(second, labels[1])) else { continue };
+        let pairs: Vec<(&Outcome, &Outcome)> =
+            left.iter().filter_map(|(causes, run)| Some((run, right.get(causes)?))).collect();
+        let mut largest: Vec<f64> = pairs
+            .iter()
+            .map(|(one, two)| difference(&one.shares, &two.shares).iter().fold(0.0, |most, gap| gap.abs().max(most)))
+            .collect();
+        let alike = |measure: usize| {
+            let values: Vec<f64> = pairs.iter().map(|(one, two)| over(one, two, measure, FREQUENCIES)).collect();
+            values.iter().copied().fold(f64::INFINITY, f64::min)
+        };
+        println!(
+            "{name}, time {time}: {} networks, largest difference of a row share {:.1e} (median) {:.1e} (most), least overlap {:.3}, least agreement {:.4}",
+            pairs.len(),
+            quantile(&mut largest, 0.5),
+            quantile(&mut largest, 1.0),
+            alike(0),
+            alike(1)
+        );
+    }
+}
+
+fn load(file: &str) -> Result<Designs> {
+    outcomes(&std::fs::read_to_string(file)?)
+}
+
+/// `causes twins FIRST.csv SECOND.csv`: the same networks trained twice, as on the card and on the processor.
+pub fn twins(first: &str, second: &str) -> Result<()> {
+    let (first, second) = (load(first)?, load(second)?);
+    let labels: BTreeSet<&String> = first.keys().map(|(label, _)| label).collect();
+    labels.into_iter().for_each(|label| apart(label, &first, &second, [label, label]));
+    Ok(())
+}
+
+/// The runs of `waves` on the networks of `runs/race/seeds`, whose three seeds are one, named as `causes read` names them.
+fn renamed(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    let mut out = format!("{}\n", lines.next()?);
+    for line in lines {
+        let (run, rest) = line.split_once(',')?;
+        let seed = run.split_once("-s")?.1.split('-').next()?;
+        out += &format!("seeds/{seed}-{seed}-{seed}-{seed}-{seed},{rest}\n");
+    }
+    Some(out)
+}
+
+/// `causes seeds WAVES.csv`: in networks that share nothing, how even the frequencies are, and what the first weights'
+/// simple numbers say of the winners.
+pub fn seeds(file: &str) -> Result<()> {
+    let designs = outcomes(&renamed(&std::fs::read_to_string(file)?).ok_or("a run names its seed as -sSEED-")?)?;
+    let last = designs.keys().map(|(_, time)| *time).max().ok_or("no runs")?;
+    let [start, end] = [0, last].map(|time| &designs[&("seeds".to_string(), time)]);
+    let wins: Vec<usize> =
+        (0..FREQUENCIES).map(|place| end.values().filter(|run| run.wins[place] > 0.0).count()).collect();
+    println!("{} networks, wins by frequency {wins:?}", end.len());
+    for count in [48, 47] {
+        let expected = wins[..count].iter().sum::<usize>() as f64 / count as f64;
+        let spread = expected * (1.0 - expected / end.len() as f64);
+        let square: f64 = wins[..count].iter().map(|&wins| (wins as f64 - expected).powi(2) / spread).sum();
+        // The unit is a network: its mean overlap with all others.
+        let alike: Vec<f64> = by_start(end, 0, count).iter().map(|kinds| kinds[2]).collect();
+        println!(
+            "the first {count} frequencies: {expected:.1} wins each, chi square {square:.0} on {}, overlap of two networks {:.4}",
+            count - 1,
+            mean(&alike)
+        );
+    }
+    for measure in [1, 2] {
+        let found: Vec<f64> =
+            start.iter().map(|(causes, run)| correlation(values(run, measure), &end[causes].wins)).collect();
+        println!("{} of the first weights with the winners at the end: {:.3?}", MEASURES[measure], with_error(&found));
+    }
+    Ok(())
 }
 
 /// `causes origins FILE.csv...`: the tables of the second round.
 pub fn origins(files: &[&str]) -> Result<()> {
     let mut designs = Designs::new();
     for file in files {
-        designs.extend(outcomes(&std::fs::read_to_string(file)?)?);
+        designs.extend(load(file)?);
     }
     errors(&designs);
     let plain = &designs[&("plain".to_string(), 3)];
     edges(plain);
     timing(&designs);
     switched(&designs);
+    recipes(&designs);
+    apart("rate x 1.001", &designs, &designs, ["push", "plain"]);
     Ok(())
 }
 
@@ -322,16 +494,20 @@ pub fn push(file: &str, later: Option<(&str, &str)>) -> Result<()> {
     let halves: Vec<Split> = HALVES.map(Split::new).collect();
     let table: Vec<Row> = halves[0].train.iter().chain(&halves[0].heldout).copied().collect();
     println!(
-        "weights,push,distance of a half from the table (least median most),drives half with half (least median most)"
+        "weights,push,distance of a half from the table (least median most),drives half with half: `w` alone (least median most),every weight"
     );
     let report = |name: &str, kind: &str, starts: &[(Push, Vec<Push>)]| {
         let mut distances: Vec<f64> =
             starts.iter().flat_map(|(whole, own)| own.iter().flat_map(|push| distance(push, whole))).collect();
-        let mut alike: Vec<f64> = starts.iter().map(|(_, own)| correlation(&own[0].whole, &own[1].whole)).collect();
-        println!(
-            "{name},{kind},{:.2?},{:.2?}",
-            [0.0, 0.5, 1.0].map(|part| quantile(&mut distances, part)),
+        let [alone, whole] = [false, true].map(|whole| {
+            let drives = |push: &Push| if whole { push.whole.clone() } else { push.drives.clone() };
+            let mut alike: Vec<f64> =
+                starts.iter().map(|(_, own)| correlation(&drives(&own[0]), &drives(&own[1]))).collect();
             [0.0, 0.5, 1.0].map(|part| quantile(&mut alike, part))
+        });
+        println!(
+            "{name},{kind},{:.2?},{alone:.2?},{whole:.2?}",
+            [0.0, 0.5, 1.0].map(|part| quantile(&mut distances, part))
         );
     };
     for (kind, of) in [("real", real_push as fn(&[f32], &[Row]) -> Push), ("product", product_push)] {
@@ -424,6 +600,21 @@ mod tests {
         let (middle, error) = with_error(&[1.0, 2.0, 3.0]);
         assert!((middle - 2.0).abs() < 1e-12 && (error - (1.0f64 / 3.0).sqrt()).abs() < 1e-12);
         assert_eq!(ratio(&[2.0, 4.0], &[1.0, 2.0]), [2.0, 2.0, 2.0]);
+    }
+
+    /// A run that wins with one of the first run's two own waves and with the second's only own one.
+    #[test]
+    fn a_changed_run_follows_the_waves_of_one_side() {
+        let [first, second, run] = [vec![1, 2, 3], vec![3, 4], vec![2, 3, 4, 9]].map(|winners| outcome(&winners));
+        assert_eq!(followed(&run, &first, &second), [[1, 2], [1, 1]]);
+    }
+
+    #[test]
+    fn the_shared_networks_are_named_by_their_seed() -> Result<()> {
+        let row = "bounded-6-w128-d1-h128-s1041-0.001_0.01_1e-8,300,2,0.5,0,0,0,0,0,1";
+        let text = renamed(&format!("{}\n{row}\n", waves::HEADER)).ok_or("the run has a seed")?;
+        assert_eq!(outcomes(&text)?[&("seeds".to_string(), 0)][&[1041; 5]].wins[1], 1.0);
+        Ok(())
     }
 
     /// On the whole table the product pushes a wave of `w` only by the same waves of `u` and `v`, a half leaks the others in

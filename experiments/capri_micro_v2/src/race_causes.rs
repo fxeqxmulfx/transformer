@@ -696,7 +696,8 @@ fn compare(file: &Path) -> Result<()> {
 }
 
 /// `causes train|host DESIGN OUT [FROM COUNT]`, `causes read OUT.csv DIR`, `causes compare FILE.csv`,
-/// `causes origins FILE.csv...` or `causes push FILE.csv [CHECKPOINTS EPOCHS]`.
+/// `causes origins FILE.csv...`, `causes push FILE.csv [CHECKPOINTS EPOCHS]`, `causes twins FIRST.csv SECOND.csv` or
+/// `causes seeds WAVES.csv`.
 pub fn command(args: &[String]) -> Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
@@ -707,9 +708,11 @@ pub fn command(args: &[String]) -> Result<()> {
         ["read", out, directory] => read(Path::new(out), Path::new(directory)),
         ["compare", file] => compare(Path::new(file)),
         ["origins", ref files @ ..] if !files.is_empty() => origins::origins(files),
+        ["twins", first, second] => origins::twins(first, second),
+        ["seeds", file] => origins::seeds(file),
         ["push", file] => origins::push(file, None),
         ["push", file, folder, epochs] => origins::push(file, Some((folder, epochs))),
-        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv | origins FILE.csv... | push FILE.csv [CHECKPOINTS EPOCHS]".into()),
+        _ => Err("usage: causes train|host DESIGN OUT [FROM COUNT] | read OUT.csv DIR | compare FILE.csv | origins FILE.csv... | push FILE.csv [CHECKPOINTS EPOCHS] | twins FIRST.csv SECOND.csv | seeds WAVES.csv".into()),
     }
 }
 
