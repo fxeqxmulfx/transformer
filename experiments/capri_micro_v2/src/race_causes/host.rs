@@ -44,9 +44,11 @@ fn transposed(matrix: &[f32], columns: usize) -> Vec<f32> {
 
 /// Each row over its root mean square, and those roots.
 fn normalized(matrix: &[f32], columns: usize) -> (Vec<f32>, Vec<f32>) {
-    let root = |row: &[f32]| (row.iter().map(|value| value * value).sum::<f32>() / columns as f32 + RMS_EPS as f32).sqrt();
+    let root =
+        |row: &[f32]| (row.iter().map(|value| value * value).sum::<f32>() / columns as f32 + RMS_EPS as f32).sqrt();
     let scales: Vec<f32> = matrix.chunks_exact(columns).map(root).collect();
-    let rows = matrix.chunks_exact(columns).zip(&scales).flat_map(|(row, scale)| row.iter().map(move |value| value / scale));
+    let rows =
+        matrix.chunks_exact(columns).zip(&scales).flat_map(|(row, scale)| row.iter().map(move |value| value / scale));
     (rows.collect(), scales)
 }
 
@@ -110,7 +112,8 @@ impl Host {
         let turned_rows = turned(&rows);
         let (numerators, divisors) = (product(&rows, up, width, hidden), product(&turned_rows, up, width, hidden));
         let pair = |numerator: &[f32], divisor: &[f32], columns: usize| -> Vec<f32> {
-            let of = |matrix: &'_ [f32], place: u32| -> Vec<f32> { matrix[place as usize * columns..][..columns].to_vec() };
+            let of =
+                |matrix: &'_ [f32], place: u32| -> Vec<f32> { matrix[place as usize * columns..][..columns].to_vec() };
             batch
                 .iter()
                 .flat_map(|&[a, b, _]| of(numerator, a).into_iter().zip(of(divisor, b)).map(|(a, b)| a + b))
@@ -211,7 +214,8 @@ impl Host {
         for batch in cells.chunks(512) {
             for (row, &[_, _, label]) in self.forward(batch).logits.chunks_exact(P).zip(batch) {
                 let own = row[label as usize];
-                hits += usize::from(row.iter().enumerate().all(|(place, &value)| place == label as usize || value < own));
+                hits +=
+                    usize::from(row.iter().enumerate().all(|(place, &value)| place == label as usize || value < own));
                 loss += row.iter().map(|&value| f64::from(value - own).exp()).sum::<f64>().ln();
             }
         }

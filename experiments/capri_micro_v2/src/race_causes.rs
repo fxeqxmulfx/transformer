@@ -53,6 +53,8 @@ struct Job {
     bound: Option<f64>,
     sample: Sample,
     updates: usize,
+    /// After how many updates another half takes over, and which.
+    switch: Option<(usize, u32)>,
 }
 
 impl Job {
@@ -66,6 +68,7 @@ impl Job {
             bound: Some(BOUND),
             sample: Sample::Half,
             updates: UPDATES,
+            switch: None,
         }
     }
 
@@ -115,11 +118,30 @@ fn design(name: &str) -> Result<Vec<Job>> {
                 }
             }
         }
+        "orders" => {
+            for start in STARTS {
+                let mut job = Job::plain("whole-table-order", start, *HALVES.start(), ORDERS[1]);
+                job.sample = Sample::Table;
+                jobs.push(job);
+            }
+        }
+        "switch" => {
+            for update in [450, 900, 1500] {
+                for start in STARTS {
+                    let mut job = Job::plain(&format!("switch-{update}"), start, *HALVES.start(), ORDERS[0]);
+                    job.switch = Some((update, *HALVES.start() + 1));
+                    jobs.push(job);
+                }
+            }
+        }
         // Gradient descent with momentum: `descent:RATE:UPDATES[:START]`.
         name => {
             let fields: Vec<&str> = name.split(':').collect();
             let ["descent", rate, updates, only @ ..] = &fields[..] else {
-                return Err("a design is crossed, repeat, parts, recipes or descent:RATE:UPDATES[:START]".into());
+                return Err(
+                    "a design is crossed, repeat, parts, recipes, orders, switch or descent:RATE:UPDATES[:START]"
+                        .into(),
+                );
             };
             let starts = match only {
                 [] => STARTS.collect(),
@@ -201,8 +223,8 @@ impl Trainer for Host {
 /// Train one network, saving it after 15%, 30%, 50% and all of its updates; its scores at the end on the
 /// training half and on the other one, as counts and mean losses.
 fn train(trainer: &mut impl Trainer, shape: Shape, job: &Job, folder: &Path) -> Result<[(usize, f64); 2]> {
-    let split = Split::new(job.half);
-    let cells: Vec<Row> = match job.sample {
+    let mut split = Split::new(job.half);
+    let mut cells: Vec<Row> = match job.sample {
         Sample::Table => split.train.iter().chain(&split.heldout).copied().collect(),
         _ => split.train.clone(),
     };
@@ -211,6 +233,10 @@ fn train(trainer: &mut impl Trainer, shape: Shape, job: &Job, folder: &Path) -> 
     std::fs::create_dir_all(folder)?;
     let saved = [3, 6, 10, 20].map(|twentieths| job.updates * twentieths / 20);
     for update in 1..=job.updates {
+        if let Some((_, half)) = job.switch.filter(|&(last, _)| update == last + 1) {
+            split = Split::new(half);
+            (cells, sampler) = (split.train.clone(), Sampler::new(job.order, split.train.len()));
+        }
         let batch: Vec<Row> = match job.sample {
             Sample::WholeHalf => cells.clone(),
             _ => sampler.next().iter().map(|&place| cells[place]).collect(),
@@ -419,7 +445,13 @@ impl Crossed {
     /// The mean of `pairs` over the pairs of places that agree in exactly the factors marked in `shared`,
     /// the run at each place being `placed[place]`; with `one`, over the pairs whose first place has that
     /// level of `one.0`.
-    fn class(&self, pairs: &[Vec<f64>], shared: [bool; 3], placed: &[usize], one: Option<(usize, usize)>) -> (f64, usize) {
+    fn class(
+        &self,
+        pairs: &[Vec<f64>],
+        shared: [bool; 3],
+        placed: &[usize],
+        one: Option<(usize, usize)>,
+    ) -> (f64, usize) {
         let (mut sum, mut count) = (0.0, 0);
         for first in 0..self.cells.len() {
             let levels = self.levels(first);
@@ -524,13 +556,11 @@ fn compare(file: &Path) -> Result<()> {
     for time in 0..=last {
         let crossed = Crossed::new(&all[&("plain".to_string(), time)])?;
         let own: Vec<usize> = (0..crossed.cells.len()).collect();
-        let (overlaps, agreements, commons) =
-            (crossed.pairs(overlap), crossed.pairs(agreement), crossed.pairs(common));
+        let (overlaps, agreements, commons) = (crossed.pairs(overlap), crossed.pairs(agreement), crossed.pairs(common));
         for (name, shared, factor) in classes {
             let (value, count) = crossed.class(&overlaps, shared, &own, None);
-            let by_start: Vec<f64> = (0..crossed.sizes[0])
-                .map(|start| crossed.class(&overlaps, shared, &own, Some((0, start))).0)
-                .collect();
+            let by_start: Vec<f64> =
+                (0..crossed.sizes[0]).map(|start| crossed.class(&overlaps, shared, &own, Some((0, start))).0).collect();
             let (low, high) = range(&by_start);
             let chance = factor.map_or("".into(), |factor| format!("{:.4}", crossed.chance(&overlaps, shared, factor)));
             println!(
@@ -541,7 +571,10 @@ fn compare(file: &Path) -> Result<()> {
         }
     }
     println!("label,against,runs,winners,overlap,least,most,other starts,chance,agreement,other starts");
-    let base: Vec<&Outcome> = plain.iter().filter(|(causes, _)| causes[3..] == [101, 201]).map(|(_, run)| run).collect();
+    let plain_on = |half: u32| -> Vec<&Outcome> {
+        plain.iter().filter(|(causes, _)| causes[3..] == [half, ORDERS[0]]).map(|(_, run)| run).collect()
+    };
+    let base = plain_on(*HALVES.start());
     for ((label, time), runs) in &all {
         if *time != last || label == "plain" || runs.len() != base.len() {
             continue;
@@ -557,6 +590,12 @@ fn compare(file: &Path) -> Result<()> {
             let mut rest = base.clone();
             rest.rotate_left(1);
             sides = vec![("start of the one part", base.clone()), ("start of the two others", rest)];
+        }
+        if label.starts_with("switch") {
+            sides = vec![("first half", base.clone()), ("second half", plain_on(*HALVES.start() + 1))];
+        }
+        if let Some(first) = all.get(&("whole-table".to_string(), last)).filter(|_| label == "whole-table-order") {
+            sides.push(("other order on the whole table", first.values().collect()));
         }
         for (against, side) in sides {
             let [value, low, high, others, chance] = matched(&own, &side, overlap);
@@ -601,7 +640,9 @@ mod tests {
 
     #[test]
     fn designs_have_their_sizes_and_distinct_folders() -> Result<()> {
-        for (name, count) in [("crossed", 64), ("parts", 24), ("recipes", 56), ("descent:1:3000", 8)] {
+        for (name, count) in
+            [("crossed", 64), ("parts", 24), ("recipes", 56), ("orders", 8), ("switch", 24), ("descent:1:3000", 8)]
+        {
             let jobs = design(name)?;
             let folders: BTreeSet<PathBuf> = jobs.iter().map(|job| job.folder(Path::new("out"))).collect();
             assert_eq!((jobs.len(), folders.len()), (count, count), "{name}");
