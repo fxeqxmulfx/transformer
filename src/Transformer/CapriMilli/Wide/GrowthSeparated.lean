@@ -59,7 +59,8 @@ theorem exists_dual_row [DecidableEq category] {rows : category → channel → 
       Submodule.subset_span ⟨answer, rfl⟩
     have := LinearMap.congr_fun agrees ⟨rows answer, member⟩
     simp only [LinearMap.comp_apply, Submodule.subtype_apply] at this
-    rw [this, FunLike.evalLinearMap_apply, independent.repr_eq_single answer _ rfl, Finsupp.single_apply]
+    rw [this, FunLike.evalLinearMap_apply, independent.repr_eq_single answer _ rfl,
+      Finsupp.single_apply]
     simp only [eq_comm]
   rw [← value, LinearMap.pi_apply_eq_sum_univ extended (rows answer)]
   exact Finset.sum_congr rfl fun index _ => mul_comm _ _
