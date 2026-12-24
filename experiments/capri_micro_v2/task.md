@@ -1156,3 +1156,11 @@ Runs for S1–S5: W32/D4/H32, lr 0.1, 2500 epochs, checkpoints every 25 epochs.
     fail, 5 holds in its first half alone (every unit one wave: 99.5% right, but the least margin falls), 7 fails as
     written and holds with the activation in place of its second order; 9 holds (`runs/bounded/cells-N`, README).
     a to f on bounded-silu hold as medians, g fails.
+  - S16, outcome: README, "Why training finds waves, and why each network finds others"; notes on the branches
+    `waves-<track>`. Of the hypothesis: (a) holds in part, the first weights rank a winner above a loser in about 0.88
+    to 0.90 of the pairs, not in all; (b) holds for a frequency made larger (20%: 56 of 64 win) and nearly for one made
+    smaller (10%: 1 of 24 wins); (c) fails for the split, which changes about half of the winners, and holds for the
+    batch order; (d) holds but for 48, a sign and not a wave, which wins often and weakly; (e) holds, with three
+    networks a table. Wrong in its reasoning: the frequencies do not grow each by itself, and the normalized rows do
+    not set how many there are. The final comparison of the tracks and the reviews are in
+    `runs/race/reviews/third-round` (ignored by git), with the scripts of the budget.

@@ -376,6 +376,7 @@ listed.
 | recipe | W32/D4/H32 | 29 | 2600 | 0.1 : 0 : 3e-4 : wsd=1500-2500 |
 | bounded | W128/D1/H128, `--bound 6` | 11, 17, 23, 29, 31, 37, 41, 43, 47, 53 | 10000, `--hold 1000` | 0.001 : {0.01, 0} : 1e-8 |
 | bounded/cells-N | W128/D1/H128, `--bound 6`, `--cells N` | 11, 17, 23, 29 | 20000 updates | 0.001 : 0.01 : 1e-8 |
+| race/seeds | W128/D1/H128, `--bound 6` | weights, split and batches 1001–1200 each | 300 | 0.001 : 0.01 : 1e-8 |
 
 A run *holds* when it has no miss in the last third of its epochs.
 
@@ -606,6 +607,61 @@ and the sixth (half of the units are enough) failed, and the seventh as a formul
 seven written before the bounded networks were read, a to f held as medians and g, that decay makes the
 solution cleaner, failed. Limits: one shape, one block, no attention; the 5% that makes a frequency main is
 a choice; the clock is a mean over all cells, so that it answers all of them is no evidence by itself.
+
+**Why training finds waves, and why each network finds others.** S16 of `task.md`; fifteen tracks of
+runs, each attacked by a reviewer with runs of its own and corrected. The notes of a track are
+`waves/<track>.md` on the branch `waves-<track>`: `symmetry`, `equations`, `causes`, `prediction`,
+`planting`, `census`, `timeline`, `groups`, `memory`, `count`, `ideal`, `swap`, `fit-sufficient`,
+`fit-sensitivity`, `fit-learned`. Networks are W128/D1/H128 with bounded SiLU at c = 6, half of the
+table and 300 epochs unless said otherwise. A *winner* is a frequency with at least 5% of the units'
+strength. The *start* is the random first weights. A *cause* below was changed on purpose; what was
+only read off is called a reading.
+
+In short: waves come from the symmetry of the table. That symmetry treats the frequencies alike, so it
+cannot choose among them, and the accidents of the first weights and of the training half do. About a
+third of the final strengths is traced to two causes in the first weights, another 0.29 is decided by
+the start in a way these scores do not read, 0.25 by the half together with the start, by an unknown
+mechanism.
+
+| Step | Status | Number |
+| --- | --- | --- |
+| The table couples a wave only to itself, so a single free unit ends in one wave | derived; seen on free units | 100% of the units with the constant removed |
+| With the symmetry the network uses waves; on a rule without it, it learns the rule without waves | intervention on the table, 3 networks a table | 0.84 of a unit's power in one wave; without symmetry 94% held out (median; one network 78%) and no waves |
+| A whole network ends in waves *because* a single unit does | guess | |
+| Training first writes a list of the cells; a wave is paid by all cells at once and overtakes a list unit near 2,000 cells | price derived and computed; that it is the reason is a guess | no rule at 1862 cells, late at 2328, always at 2794 |
+| Renaming `x` to `x^m` sends winners `K` to `mK`: the task has no favourite among frequencies of one gcd | derived; checked | 0.99 of the winners |
+| Every network first answers `q = a`. That vote taxes all waves alike | derived; tested by taking the vote out | tax −253.4 derived, −253 measured |
+| Cause 1: how strong a wave happens to be in the number table | intervention | four waves raised by 20%: 56 of 64 win, 7 of 64 untouched |
+| Cause 2: the self copy `Re Σ u w̄`. A wave that `Down` writes as `Up` reads it adds to the vote for `a` and loses, one written with a minus gains | sign derived; intervention | table untouched, sizes held: 11 of 15 losers win; copies shuffled among the waves: strengths follow the new ones at −0.38, the old at 0.00 |
+| Waves act on one another through the even half of the activation, in updates 10 to 200 | intervention, equal row powers | waves left alone while others are turned keep 0.62 of their order |
+| The training half acts only through the start, mostly in epochs 5 to 45 | intervention; mechanism unknown | the half alone 0.02 |
+| A wave that is ahead pulls away, and winners keep losers out | intervention | the lead grew in 74 of 74 pairs; winners held at zero from epoch 45: 74 new ones for 77 |
+| The number of winners is where training stops, not a target | growth measured; loss by intervention | 4 to 5 at epoch 150, 6 at 300, 7 at 500, 7.5 to 8 at 1000; at epoch 500 a softer loss has 11, a sharper one 5 |
+
+What decides the logarithm of a frequency's final strength (24 starts of the crossed design, frequency 48
+left out; scores fitted on 176 other networks):
+
+| Part | Share |
+| --- | --- |
+| strength in the number table | 0.289 ± 0.015 |
+| self copy, on top of it | 0.061 ± 0.007 |
+| other readings of the first weights | 0.057 ± 0.008 |
+| rest of the start, not read by these scores | 0.294 ± 0.017 |
+| the start together with the training half | 0.248 ± 0.016 |
+| batch order | 0.051 |
+
+The unread rest is not one hidden number. With equal strengths in the table, at least 0.72 ± 0.06 of the
+outcome needs the table, `Up` and `Down` at once. It has to be run rather than read: 206 readings of the
+first weights foretell the strengths at epoch 100 with correlation 0.66, the same readings after 200
+imitated updates with 0.87. On natural starts, winners are ranked above losers in 0.88 of the pairs by a
+closed-form race that starts after the vote for `a` is cancelled, with nothing fitted (`ideal`), against
+0.84 by the strength in the table.
+
+Open: how the half acts; what gives each wave its own speed; what the waves compete for; whether the self
+copy is punished through the rows or through the units (`fit-sensitivity` and `ideal` disagree, and the
+former cut the path only in a loss without the vote for `a`). Weak points: the 5% mark (frequency 48 wins
+4.3 times as often as another wave at 5% and 0.2 times at 10%), three networks a table behind the second
+step, one shape and one recipe throughout.
 
 **Mask 647: the input norm does not remove the rest.** Bit 4 of the normalization search puts
 an RMSNorm before `Up`, so SiLU sees a state of the same length on every cell. Under ReLU with
