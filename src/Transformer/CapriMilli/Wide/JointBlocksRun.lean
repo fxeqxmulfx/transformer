@@ -4,7 +4,7 @@ public import Transformer.CapriMilli.Wide.FeaturesReady
 public import Transformer.CapriMilli.Wide.JointBlocksStep
 
 /-!
-# A much wider Capri-Milli, all weights trained together: a training in stages that freezes nothing
+# A much wider Capri-Milli, all weights trained together: stages in which every weight may move
 
 `releasedRun`: all weights of the network are drawn at once (`draw`). `Out` of the blocks after the
 first and `Down` of all blocks are set to `0` at the beginning (`silenced`). There is one stage for
@@ -41,8 +41,8 @@ structure Timetable where
   decay : ℕ → ℝ
   steps : ℕ → ℕ
 
-/-- **The weights after `stage` stages** of a training that freezes nothing. `pace stage step` are
-the paces of the weights at a step of a stage. -/
+/-- **The weights after `stage` stages** of a training in which every weight has its own pace.
+`pace stage step` are the paces at a step of a stage. The pace `0` freezes a weight. -/
 noncomputable def releasedRun (activationBound : ℝ) (plan : Timetable)
     (pace : ℕ → ℕ → Coordinate (divisionShape shape) → ℝ) (draw : Weights (divisionShape shape)) :
     ℕ → Weights (divisionShape shape)

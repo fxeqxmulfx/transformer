@@ -24,8 +24,11 @@ now. Then:
   the next one after any number of steps of gradient descent, at any rate with `rate · decay ≠ 1`
   (`ae_stageReady_after`).
 
-So the hypothesis of a stage, independent features, never fails by itself. That a stage ends near
-its best write, and that enough stages give right answers, are targets T9b and T9c.
+So the hypothesis of a stage, independent features, fails only on null sets. The statements are
+nested: for almost every start of the weights, and then at each stage for almost every start of its
+`Down` in the sense of Lebesgue measure, with everything before it fixed. Nothing here is about one
+law of the starts of all stages; that is `JointBlocksTimetable.lean`. That a stage ends near its
+best write, and that enough stages give right answers, are targets T9b and T9c.
 -/
 
 @[expose] public section
@@ -158,27 +161,27 @@ theorem ae_stageReady_after {stage : ℕ} (ready : StageReady activationBound we
 /-! The witnesses: the recorded shape with one unit for each question in place of `128`, and
 weights that are ready for the first stage because almost all starts are. -/
 
-private abbrev wideShape : Shape := ⟨⟨97, 4, 16, 4, 3, some 903264⟩, 1⟩
+private abbrev oneUnitEach : Shape := ⟨⟨97, 4, 16, 4, 3, some 903264⟩, 1⟩
 
-example := ae_stageReady_silenced (shape := wideShape)
+example := ae_stageReady_silenced (shape := oneUnitEach)
   Transformer.Grokking.FlatSpectrum.DivisionSum.card_question.le (activationBound := 6)
   (by norm_num) (variance := 1) fun _ _ => one_pos
 
 private theorem exists_ready :
-    ∃ weights : Weights (divisionShape wideShape), StageReady 6 weights 0 := by
+    ∃ weights : Weights (divisionShape oneUnitEach), StageReady 6 weights 0 := by
   have probability := isProbabilityMeasure_initialLaw decays 1
-    (undecayedStart (divisionShape wideShape))
-  obtain ⟨start, ready⟩ := (ae_stageReady_silenced (shape := wideShape)
+    (undecayedStart (divisionShape oneUnitEach))
+  obtain ⟨start, ready⟩ := (ae_stageReady_silenced (shape := oneUnitEach)
     Transformer.Grokking.FlatSpectrum.DivisionSum.card_question.le (activationBound := 6)
     (by norm_num) (variance := 1) fun _ _ => one_pos).exists
   exact ⟨_, ready⟩
 
 example := exists_ready.choose_spec.rows_different
 
-example := stageRow_succ_withDown (shape := wideShape) (activationBound := 6) (weights := 0)
+example := stageRow_succ_withDown (shape := oneUnitEach) (activationBound := 6) (weights := 0)
   (stage := 0) (by decide) 0
 
-example := stageLoss_eq_meanLoss (shape := wideShape) rfl exists_ready.choose_spec (by decide)
+example := stageLoss_eq_meanLoss (shape := oneUnitEach) rfl exists_ready.choose_spec (by decide)
   (1 / 100)
 
 example := ae_stageReady_after exists_ready.choose_spec (by decide) (rate := 1 / 1000)

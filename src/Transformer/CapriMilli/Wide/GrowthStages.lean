@@ -28,7 +28,8 @@ attention and of the feed-forward layer (`V3.visit`). So the stream here is that
 if the matrix `Out` of the attention is zero in every block after the first. This and the training
 stage by stage are chosen by hand for target T9 (`Defs.lean`) and are not those of the recorded
 runs. `GrowthStart.lean` has the numbers for the table of the program: with `128` channels `27` such
-blocks are enough.
+blocks are enough if every stage ends within `1 / (4 blocks)` of the best write, outside a set of
+starts of probability at most `1 / 900`.
 -/
 
 @[expose] public section

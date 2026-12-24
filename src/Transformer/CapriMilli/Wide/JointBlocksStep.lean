@@ -14,7 +14,8 @@ it is the run in which `Down` of this block has the pace `1` and every other wei
 (`pacedRun_stagePace`).
 
 So the training block by block is one point in a family of trainings, one for each choice of the
-paces. In `JointBlocksAnswers.lean` all paces are positive: nothing is frozen.
+paces. In `JointBlocksAnswers.lean` the paces of the other weights lie between `0` and a small
+bound, so all of them may be positive, and then nothing is frozen (`slowOthers_even`).
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
 of `CapriMilli.V3`; the paces are chosen here.

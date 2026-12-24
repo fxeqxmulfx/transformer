@@ -13,8 +13,8 @@ public import Transformer.CapriMilli.Wide.TrainingLaw
 below `threshold`, with decayed squares that add up to less than `size`, and with offsets and gains
 below `2` in size. It is open (`isOpen_lowRegion`).
 
-`exists_lowRegion`: all weights trained at every step in one stage for each block (`releasedRun`),
-the other weights slowly, end in such a region with one `size` and by one timetable, for all draws
+`exists_lowRegion`: trainings of all weights in one stage for each block (`releasedRun`), with slow
+other weights, end in such a region with one `size` and by one timetable, for all draws
 but a part that is at most that of the tables for which nearly best writes do not give a low loss,
 plus a `chance` as small as one likes. `JointBlocksGood.lean` goes on from there with one rate for
 all weights.

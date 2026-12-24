@@ -12,7 +12,10 @@ of the block (`feedForwardWrite_eq_written`). The scores of the classes after th
 `scoresAfter` with the scale of the program and the normalized rows of the table
 (`tiedReadout_addScaled`). Both hold by definition. The second is about the last block that writes:
 the blocks after it have to leave the stream alone, which they do while their `Out` and `Down` are
-`0`; that is not proved here.
+`0` (`visit_of_still` in `Training.lean`). With more than one pass the same `Down` writes again in
+every pass, so the rows before the block depend on it, and the loss of the stage with fixed rows is
+not that of the network. The link to the network (`stageLoss_eq_meanLoss` in `FeaturesReady.lean`)
+is for one pass, as in the recorded runs on this task.
 
 The two bounds that `StageRate` asks for hold for all weights. A unit is below the bound of the
 activation, `V3.abs_boundedSilu_lt`, and a number of a class row is below the root of the width

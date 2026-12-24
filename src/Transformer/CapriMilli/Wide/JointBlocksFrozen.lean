@@ -21,7 +21,7 @@ The draws for which a given weight decay and a given length do are a measurable 
 part of the draws at once.
 
 This is still the training in which everything but one matrix `Down` is frozen. It is a tool of the
-proof: `JointBlocksNear.lean` goes from it to trainings that freeze nothing.
+proof: `JointBlocksNear.lean` goes from it to trainings in which the other weights are slow.
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, `struct Reference`, in the real arithmetic
 of `CapriMilli.V3`; the training is chosen here.

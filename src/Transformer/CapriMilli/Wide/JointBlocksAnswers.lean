@@ -10,20 +10,23 @@ public import Transformer.CapriMilli.Wide.TrainingWidths
 
 **`released_training_answers`.** Capri-Milli v3 with one pass, any number of blocks, more than `97`
 channels and at least one unit of the feed-forward layer for each of the `903264` questions
-`q = (a / b + c) mod 97`. All numbers are drawn at once and nothing is ever frozen: at every step
-all weights of the network train, by gradient descent on the loss of all weights (`releasedRun`).
-There is one stage for each block, in which `Down` of this block moves at the full rate and every
-other weight at any pace between `0` and `paceBound` times the rate, by any schedule. After the last
-stage every question is answered right, for all draws outside of a set whose probability exceeds by
-less than `chance` that of the tables for which nearly best writes are not enough (`EnoughStages`).
+`q = (a / b + c) mod 97`. All numbers are drawn at once, and every weight of the network may train
+at every step, by gradient descent on the loss of all weights (`releasedRun`). There is one stage
+for each block, in which `Down` of this block moves at the full rate and every other weight at any
+pace between `0` and `paceBound` times the rate, by any schedule. All these paces may be positive,
+and then nothing is ever frozen (`slowOthers_even`); with the pace `0` it is the training of
+`MainOneDraw.lean`. After the last stage every question is answered right, for all draws outside of
+a set whose probability exceeds by at most `chance` that of the tables for which nearly best writes
+are not enough (`EnoughStages`).
 
 `JointBlocksWidths.lean` counts the blocks: with enough of them, and with `27` at the recorded `128`
 channels, few tables are left out.
 
-So the end-to-end theorem of `Main.lean` does not rest on the frozen weights. Unlike the theorems of
-`JointRateOne.lean` for one rate from the first step on, which ask for a table of a variance below
-`10⁻¹⁶ eps` and more than `10¹⁶` channels, it holds at the start and the number of channels of the
-program.
+So the end-to-end theorem stays true if the frozen weights move a little. The proof is a
+perturbation of that training: the other weights are nearly frozen, by a factor that is not
+computed. Unlike the theorems of `JointRateOne.lean` for one rate from the first step on, which ask
+for a table of a variance below `10⁻¹⁶ eps` and more than `10¹⁶` channels, it allows the variance of
+the program's table and its `128` channels. The start is not that of the program, as the list says.
 
 What is chosen by hand and is not the recorded training (`experiments/capri_milli_v3`):
 
@@ -76,8 +79,9 @@ theorem isOpen_largestLogit (activationBound : ℝ) :
   exact isOpen_iInter_of_finite fun question => isOpen_iInter_of_finite fun token =>
     isOpen_iInter_of_finite fun _ => isOpen_lt (logit _ _) (logit _ _)
 
-/-- **All weights trained at every step, many blocks: every question is answered right.** The head
-of the file says what is chosen by hand. -/
+/-- **All weights may train at every step, many blocks: every question is answered right.** The
+weights other than `Down` of the block of the stage are slow. The head of the file says what is
+chosen by hand. -/
 theorem released_training_answers (one_pass : shape.passes = 1) (room : 97 < shape.width)
     (units : 903264 ≤ shape.projectedWidth) {activationBound : ℝ}
     (bound_pos : 0 < activationBound) :

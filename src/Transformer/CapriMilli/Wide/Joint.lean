@@ -23,7 +23,10 @@ about training in which every weight of Capri-Milli v3 moves.
 
 * Many blocks, more than `97` channels, the table of the program, one stage for each block with the
   other weights slow, then one rate for all weights: `blocks_training_answers_for_good`
-  (`JointBlocksGood.lean`). With `27` blocks at the recorded `128` channels all questions are
+  (`JointBlocksGood.lean`). There are at least `903264` units, where the recorded network has `128`.
+  `Out` of the later blocks and all `Down` are set to `0` at the beginning, and `Down` of a block
+  takes its drawn value at the beginning of its stage. How slow the other weights have to be comes
+  from continuity and is not computed. With `27` blocks and `128` channels all questions are
   answered right after the stages with the probability `449 / 450` at least
   (`twenty_seven_blocks_released_answers`, `JointBlocksWidths.lean`).
 * One block and one rate for all weights from the first step on, with a very small start of the
@@ -31,11 +34,13 @@ about training in which every weight of Capri-Milli v3 moves.
   (`JointFallAnswers.lean`) for ever with a rate that falls, `one_rate_training_answers_until`
   (`JointFallOne.lean`) at a constant rate up to any time chosen beforehand.
   `joint_training_answers` (`JointAnswers.lean`) and `one_rate_training_answers`
-  (`JointRateOne.lean`) are their forerunners.
+  (`JointRateOne.lean`) are their forerunners, in which the answers stay right only until an offset
+  or a gain passes a bound.
 
 **Where the loss of all weights rests.** At a critical point that is no strict saddle and whose last
 features are independent every question has nearly the best last write, by a bound in the decay and
-the gap of the features (`joint_excess_le`, `JointPoint.lean`). Right answers need more: a margin
+the gap of the features (`joint_excess_le`, `JointPoint.lean`). Whether there is any such point with
+independent last features is not decided. Right answers need more: a margin
 that one write can make (`joint_right_of_margin`, `JointEnough.lean`), and enough blocks that write
 (`last_block_not_enough`, `writers_of_right`).
 

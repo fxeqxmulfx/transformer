@@ -10,8 +10,8 @@ public import Transformer.CapriMilli.Wide.JointFallAnswers
 **`blocks_training_answers_for_good`.** Capri-Milli v3 with one pass, enough blocks, more than `97`
 channels and at least one unit of the feed-forward layer for each of the `903264` questions
 `q = (a / b + c) mod 97`; the table starts with the variance `1 / width` of the program. No weight
-is ever frozen: every step of the training is a step of gradient descent on the loss of all weights
-over all questions. The training has two parts.
+has to be frozen: every step of the training is a step of gradient descent on the loss of all
+weights over all questions, in which every weight may move. The training has two parts.
 
 * One stage for each block (`releasedRun`). `Down` of this block moves at the full rate, every
   other weight at any pace between `0` and `paceBound` times the rate, by any schedule.
@@ -76,8 +76,8 @@ theorem exists_ceiling_lowRegion {activationBound tolerance size decay : ℝ}
   rw [descentRun_eq]
   exact allRight_of_jointLoss_lt decay_pos.le (lower.trans_lt start)
 
-/-- **Many blocks, all weights trained at every step: right answers for good.** The head of the file
-says what is chosen by hand and what is not claimed. -/
+/-- **Many blocks, all weights may train at every step: right answers for good.** The head of the
+file says what is chosen by hand and what is not claimed. -/
 theorem blocks_training_answers_for_good {chance : ENNReal} (chance_pos : 0 < chance)
     {tolerance : ℝ} (tolerance_pos : 0 < tolerance) :
     ∃ least : ℕ, ∀ shape : Shape, shape.passes = 1 → least ≤ shape.layers → 97 < shape.width →

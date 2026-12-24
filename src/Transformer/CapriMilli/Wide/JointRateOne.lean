@@ -31,8 +31,9 @@ open Transformer.Landscape.SaddleAvoidance (gradientStep)
 
 namespace Transformer.CapriMilli.Wide
 
-/-- **Gradient descent on all weights at one rate answers every question right**, with probability
-as close to `1` as one likes, for a wide enough layer. -/
+/-- **Gradient descent on all weights at one rate answers every question right until an offset or a
+gain passes `bound`**, with probability as close to `1` as one likes, for a wide enough layer. The
+bound is free and is chosen before the rate. That no offset or gain ever passes it is not proved. -/
 theorem one_rate_training_answers {chance tolerance level : ℝ} (chance_pos : 0 < chance)
     (tolerance_pos : 0 < tolerance) (level_pos : 0 < level) (level_le : level ≤ 1 / 10 ^ 16) :
     ∃ channelBound : ℕ, ∀ heads bands : ℕ+, channelBound ≤ channelsOf heads bands →
@@ -119,9 +120,13 @@ theorem one_rate_training_answers_held {chance tolerance level : ℝ} (chance_po
   rw [same coordinate undecayed] at far
   exact far.not_ge (abs_undecayedStart_le_one coordinate)
 
-/-! The witness: a network, a law of the start with a positive variance for every matrix, a decay
-and a rate for which gradient descent at one rate answers all questions with a loss below `1 / 100`,
-except with a probability of at most `1 / 100`. -/
+/-! The witnesses. The first is for the conditions before the network. The second has a network, a
+law of the start with a positive variance for every matrix, a decay and a rate for which gradient
+descent at one rate answers all questions with a loss below `1 / 100`, except with a probability of
+at most `1 / 100`; they satisfy the conditions inside both statements, which are the same. -/
+
+example := one_rate_training_answers (chance := 1 / 100) (tolerance := 1 / 100)
+  (level := 1 / 10 ^ 16) (by norm_num) (by norm_num) (by norm_num) le_rfl
 
 example : ∃ heads bands units : ℕ+, ∃ table attention out up down : NNReal,
     (0 < table ∧ 0 < attention ∧ 0 < out ∧ 0 < up ∧ 0 < down) ∧

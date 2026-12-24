@@ -80,8 +80,9 @@ theorem allRight_of_jointLoss_lt {activationBound decay tolerance : ℝ} (decay_
   · rw [count]
     linarith [min_le_left tolerance (Real.log 2)]
 
-/-- **All weights trained together answer every question right, with probability as close to `1` as
-one likes.** The head of the file says what is chosen by hand. -/
+/-- **All weights trained together answer every question right until, after the step `last`, an
+offset or a gain passes `bound`, with probability as close to `1` as one likes.** That none ever
+passes it is not proved. The head of the file says what is chosen by hand. -/
 theorem joint_training_answers {chance tolerance : ℝ} (chance_pos : 0 < chance)
     (tolerance_pos : 0 < tolerance) :
     ∃ channelBound : ℕ, ∀ shape : Shape, shape.layers = 1 → shape.passes = 1 →

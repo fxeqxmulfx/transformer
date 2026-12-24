@@ -24,14 +24,17 @@ of `CapriMilli.V3.Defs`. The training of a stage is chosen here and is not the r
 * a stage adds one write to the stream, and no other write comes between two stages. A block of the
   network adds two, of attention and of the feed-forward layer (`V3.visit`). So the matrix `Out` is
   set to zero in every block after the first and kept there, and `Down` is zero until the stage of
-  its block. The program draws `Out` and `Down` of every block at random and trains them;
+  its block, which begins with a random start of it. The program draws `Out` and `Down` of every
+  block at random at once and trains them;
 * the step is plain gradient descent at a constant rate, and the weight decay is a term of the loss,
   where the program runs AdamW, with the decay outside of the gradient, and with a warmup and a
   cooldown of the rate;
 * each step reads all questions, `903264` for `q = (a / b + c) mod 97`, where an update of the
   program draws `2048` of the `451632` questions of its training half;
 * the theorems on a stage ask for features that are independent over the questions, so for at least
-  as many units as questions. The recorded network has `128` units.
+  as many units as questions. The recorded network has `128` units;
+* the number of blocks has to be large. It is `27` in the case with numbers (`GrowthStart.lean`),
+  and the recorded network has `4`.
 -/
 
 @[expose] public section
