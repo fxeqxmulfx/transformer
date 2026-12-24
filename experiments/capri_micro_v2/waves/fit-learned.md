@@ -35,3 +35,11 @@ what.
    power until epoch 45.
 7. What the row power at epoch 8 is made of can be read at epoch 0 to R² = 0.5 (self copy and pace), but the rest of the chain is lost to the
    half and the batches.
+
+Added while the first networks were training, before any was read. The first loss is about 126 because every cell answers `a`; once that is
+cancelled, the logits `⟨r_a + J r_b, r_q⟩` of the other classes are still random numbers of size 16 and the loss wants all of them small. The row waves
+that overlap with other waves make more of these numbers, so they should be pushed down more. So 20 columns more, 62 in all: *crowding*, the power of the
+overlaps of `e_k`, of `J e_k`, and of what the units make of them, with the 46 other waves; and `Σ_i |u|²` and so on weighted by the unit's
+whole content.
+
+8. Crowding of the rows at epoch 0: −0.10 (both columns); of the units, up to −0.10. If they are 0, the second push is common to all waves.

@@ -1,7 +1,7 @@
 //! S16 of `task.md`, track *fit-learned*: with the powers of the 48 waves made equal in the first table, what in the
 //! first weights still tells the winners (`waves/fit-learned.md`).
 //!
-//! `fit train DIR FROM COUNT` trains the networks on the graphics card, `fit read DIR OUT.csv FROM COUNT` writes the
+//! `fit train DIR ARM FROM COUNT` trains the networks on the graphics card (`fit host`: on the processor), `fit read DIR OUT.csv FROM COUNT` writes the
 //! quantities of every wave in their checkpoints (`quantities.rs`), `fit learn` and `fit chain` say what foretells what
 //! (`learn.rs`).
 
@@ -9,6 +9,7 @@ use crate::Result;
 use crate::data::{self, BATCH, P, Row, Sampler, Split};
 use crate::engine::{AdamW, Engine, State};
 use crate::model::Shape;
+use crate::race_causes::host::Host;
 use crate::spectrum::discrete_log;
 use kernite_cuda::Cuda;
 use std::path::{Path, PathBuf};
@@ -177,51 +178,93 @@ fn weights_at(directory: &Path, arm: Arm, seed: u32, epoch: usize) -> Result<Vec
     if epoch == 0 { Ok(even_start(seed)) } else { load(&arm.file(directory, seed, epoch)) }
 }
 
-/// `fit train DIR FROM COUNT [LAST]`: the three networks of each start to epoch 100, or on to the epoch `LAST`.
-fn train(directory: &Path, seeds: std::ops::Range<u32>, last: Option<usize>) -> Result<()> {
-    let cuda = Cuda::new()?;
-    let mut engine: Option<Engine> = None;
-    for arm in ARMS {
-        std::fs::create_dir_all(directory.join(arm.name()))?;
+/// Whatever trains: the graphics card or the processor.
+trait Trainer {
+    fn begin(&mut self, weights: Vec<f32>) -> Result<()>;
+    fn step(&mut self, batch: &[Row]) -> Result<()>;
+    fn weights(&self) -> Result<Vec<f32>>;
+}
+
+impl Trainer for Engine {
+    fn begin(&mut self, params: Vec<f32>) -> Result<()> {
+        let zeros = vec![0.0; params.len()];
+        self.restore(&State { params, moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 })
     }
-    for seed in seeds {
-        let clock = std::time::Instant::now();
-        let start = even_start(seed);
-        for arm in ARMS {
-            let mut saved = arm.saved().to_vec();
-            saved.extend(last);
-            let end = *saved.last().expect("every arm is saved");
-            if arm.file(directory, seed, end).exists() {
-                continue;
-            }
-            if engine.is_none() {
-                engine = Some(Engine::new(&cuda, shape(), &start)?);
-            }
-            let engine = engine.as_mut().expect("the engine was built above");
-            let zeros = vec![0.0; start.len()];
-            engine.restore(&State {
-                params: start.clone(),
-                moments: zeros.clone(),
-                variances: zeros,
-                maxima: Vec::new(),
-                step: 0,
-            })?;
-            let (cells, mut sampler) = arm.cells(seed);
-            for epoch in 1..=end {
-                for _ in 0..UPDATES {
-                    let batch: Vec<Row> = sampler.next().iter().map(|&place| cells[place]).collect();
-                    engine.forward(&batch)?;
-                    engine.backward(batch.len())?;
-                    engine.update(PLAIN)?;
-                }
-                if saved.contains(&epoch) {
-                    save(&arm.file(directory, seed, epoch), &engine.weights()?)?;
-                }
-            }
+
+    fn step(&mut self, batch: &[Row]) -> Result<()> {
+        self.forward(batch)?;
+        self.backward(batch.len())?;
+        self.update(PLAIN)
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Engine::weights(self)
+    }
+}
+
+impl Trainer for Host {
+    fn begin(&mut self, weights: Vec<f32>) -> Result<()> {
+        *self = Host::new(shape(), weights);
+        Ok(())
+    }
+
+    fn step(&mut self, batch: &[Row]) -> Result<()> {
+        self.update(batch, PLAIN);
+        Ok(())
+    }
+
+    fn weights(&self) -> Result<Vec<f32>> {
+        Ok(self.state().params.clone())
+    }
+}
+
+/// Trains one network of a start to epoch 100, or on to the epoch `last`, and saves it on the way.
+fn train(trainer: &mut impl Trainer, directory: &Path, seed: u32, arm: Arm, last: Option<usize>) -> Result<()> {
+    let clock = std::time::Instant::now();
+    let mut saved = arm.saved().to_vec();
+    saved.extend(last);
+    let end = *saved.last().expect("every arm is saved");
+    if arm.file(directory, seed, end).exists() {
+        return Ok(());
+    }
+    trainer.begin(even_start(seed))?;
+    let (cells, mut sampler) = arm.cells(seed);
+    for epoch in 1..=end {
+        for _ in 0..UPDATES {
+            let batch: Vec<Row> = sampler.next().iter().map(|&place| cells[place]).collect();
+            trainer.step(&batch)?;
         }
-        println!("{seed} {:.1} s", clock.elapsed().as_secs_f64());
+        if saved.contains(&epoch) {
+            save(&arm.file(directory, seed, epoch), &trainer.weights()?)?;
+        }
     }
+    println!("{} {seed} {:.1} s", arm.name(), clock.elapsed().as_secs_f64());
     Ok(())
+}
+
+/// `fit train|host DIR ARM FROM COUNT [LAST]`: the network `ARM` of each start, on the graphics card or on three threads
+/// of the processor.
+fn train_all(directory: &Path, seeds: std::ops::Range<u32>, arm: Arm, last: Option<usize>, card: bool) -> Result<()> {
+    std::fs::create_dir_all(directory.join(arm.name()))?;
+    if card {
+        let mut engine = Engine::new(&Cuda::new()?, shape(), &even_start(seeds.start))?;
+        return seeds.into_iter().try_for_each(|seed| train(&mut engine, directory, seed, arm, last));
+    }
+    let next = std::sync::atomic::AtomicU32::new(seeds.start);
+    std::thread::scope(|scope| {
+        let work = || -> Result<()> {
+            let mut host = Host::new(shape(), even_start(seeds.start));
+            loop {
+                let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if seed >= seeds.end {
+                    return Ok(());
+                }
+                train(&mut host, directory, seed, arm, last)?;
+            }
+        };
+        let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+        workers.into_iter().try_for_each(|worker| worker.join().expect("a worker trains its networks"))
+    })
 }
 
 pub fn command(args: &[String]) -> Result<()> {
@@ -231,15 +274,16 @@ pub fn command(args: &[String]) -> Result<()> {
         Ok(from..from + count.parse::<u32>()?)
     };
     match words[..] {
-        ["train", directory, from, count] => train(Path::new(directory), seeds(from, count)?, None),
-        ["train", directory, from, count, last] => {
-            train(Path::new(directory), seeds(from, count)?, Some(last.parse()?))
+        [how @ ("train" | "host"), directory, arm, from, count, ref last @ ..] if last.len() < 2 => {
+            let arm = ARMS.into_iter().find(|known| known.name() == arm).ok_or("an arm is first, second or whole")?;
+            let last = last.first().map(|last| last.parse()).transpose()?;
+            train_all(Path::new(directory), seeds(from, count)?, arm, last, how == "train")
         }
         ["read", directory, out, from, count] => {
             quantities::read(Path::new(directory), Path::new(out), seeds(from, count)?)
         }
         ["learn", ref rest @ ..] => learn::command(rest),
-        _ => Err("usage: fit train DIR FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | learn ...".into()),
+        _ => Err("usage: fit train|host DIR ARM FROM COUNT [LAST] | read DIR OUT.csv FROM COUNT | learn ...".into()),
     }
 }
 

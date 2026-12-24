@@ -5,7 +5,7 @@ use super::*;
 use std::io::Write;
 
 /// The columns of `read` after the arm, the start, the epoch and the frequency.
-pub const NAMES: [&str; 42] = [
+pub const NAMES: [&str; 62] = [
     // What the network holds of the wave: its share of the rows' power, `Σ A B C / 8` and the drive.
     "row_power", "size", "drive",
     // Of the rows alone: `e·e` (more cosine than sine), its square (circle or line), `e* J e` squared, how few channels
@@ -25,6 +25,12 @@ pub const NAMES: [&str; 42] = [
     "doubling_u", "doubling_v", "doubling_uv",
     // The drive of units weighted by one over the power of all that they read and write.
     "fair_drive",
+    // Crowding: the power of the overlaps of the wave, or of its quarter turn, with the 46 others, over its own; the same
+    // for what the units read and write of it (`crowd_uw`: the copies of this wave that come out in the others).
+    "crowd_rows", "crowd_turned", "crowd_uu", "crowd_uv", "crowd_uw", "crowd_vu", "crowd_vv", "crowd_vw", "crowd_wu",
+    "crowd_wv", "crowd_ww",
+    // `Σ |u|²` over the units, weighted by the power of all that they read as `a`, as `b` and write, and so on.
+    "u_in_u", "u_in_v", "u_in_w", "v_in_u", "v_in_v", "v_in_w", "w_in_u", "w_in_v", "w_in_w",
 ];
 
 fn times(first: Complex, second: Complex) -> Complex {
@@ -149,7 +155,14 @@ impl Waves {
             sum(&|unit| square(u[unit]) * square(w[unit])),
             sum(&|unit| square(v[unit]) * square(w[unit])),
         ];
-        let values = vec![
+        let crowd = |own: &[Complex], waves: &[Vec<Complex>]| {
+            let power_of = |other: usize| {
+                let other = &waves[other];
+                square(copy(own, other)) + square(twist(own, other))
+            };
+            (1..FREQUENCIES).filter(|&other| other != frequency).map(power_of).sum::<f64>() / power(own)
+        };
+        let mut values = vec![
             length,
             sizes,
             sum(&drive),
@@ -193,6 +206,14 @@ impl Waves {
             sum(&|unit| against(times(u[unit], v[unit]), double[unit]).0),
             sum(&|unit| drive(unit) / (content(0, unit) + content(1, unit)) / content(2, unit)),
         ];
+        values.extend([crowd(wave, &self.rows), crowd(&turned(wave), &self.rows)]);
+        for own in 0..3 {
+            values.extend((0..3).map(|other| crowd(&self.roles[own][frequency], &self.roles[other])));
+        }
+        for own in 0..3 {
+            let own = &self.roles[own][frequency];
+            values.extend((0..3).map(|other| sum(&|unit| square(own[unit]) * content(other, unit))));
+        }
         assert_eq!(values.len(), NAMES.len());
         values
     }
