@@ -617,6 +617,17 @@ pub fn drives(functions: &[Vec<f32>; 3]) -> Vec<f64> {
     unit_waves(functions).iter().map(|units| units.iter().map(of_unit).sum()).collect()
 }
 
+/// How fast the drive of each frequency grows at the start in tied rows of these powers, up to one factor:
+/// `|R|² Σ_i (|v̂ŵ|² + |ûŵ|² + |ûv̂|²)`, a sum of positive terms.
+fn speeds(functions: &[Vec<f32>; 3], powers: &[f64]) -> Vec<f64> {
+    let of_unit = |waves: &[Complex; 3]| {
+        let [read, divide, write] = waves.map(power);
+        divide * write + read * write + read * divide
+    };
+    let units = unit_waves(functions);
+    units.iter().zip(powers).map(|(units, power)| power * units.iter().map(of_unit).sum::<f64>()).collect()
+}
+
 /// The blow-up time of each wave of each unit, `[unit][frequency − 1]`.
 pub fn blow_ups(functions: &[Vec<f32>; 3], rate: f64) -> Vec<Vec<f64>> {
     let waves = unit_waves(functions);
@@ -661,6 +672,19 @@ pub fn ranking(scores: &[f64], winners: &[bool]) -> f64 {
         }
     }
     if pairs > 0.0 { sum / pairs } else { f64::NAN }
+}
+
+/// The frequencies from the highest score down.
+fn order(scores: &[f64]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&one, &two| scores[two].total_cmp(&scores[one]));
+    order
+}
+
+/// Of `m` winners, the share that is among the `m` highest scores.
+fn hits(scores: &[f64], winners: &[bool]) -> f64 {
+    let count = winners.iter().filter(|&&wins| wins).count();
+    order(scores)[..count].iter().filter(|&&place| winners[place]).count() as f64 / count as f64
 }
 
 /// The gradient of `−F`, the loss while the logits are small, for the tied network: the race without the
@@ -727,7 +751,8 @@ pub fn small_race(weights: &[f32], normalized: bool, adam: bool, steps: usize) -
     drives(&functions(&rows, &rows, &rows, &weights[TABLE..][..SQUARE], &weights[TABLE + SQUARE..]))
 }
 
-/// What the first weights say of each frequency.
+/// What the first weights say of each frequency. They are those of `start`, the real recipe with the first
+/// weights that the scored one trained from.
 struct Scores {
     names: Vec<&'static str>,
     values: Vec<Vec<f64>>,
@@ -746,8 +771,8 @@ fn counts(times: &[Vec<f64>]) -> Vec<f64> {
 /// The steps of the race of small logits before it is read, fixed before any was compared with a winner.
 const RACE_STEPS: usize = 100;
 
-fn scores(seed: u32) -> Scores {
-    let network = Network::new(seed, REAL);
+fn scores(seed: u32, start: Recipe) -> Scores {
+    let network = Network::new(seed, start);
     let first = network.functions();
     let rows = rows_of(&network.weights[..TABLE], true).0;
     let powers: Vec<f64> =
@@ -759,8 +784,8 @@ fn scores(seed: u32) -> Scores {
     let [chosen, chosen_tied] = [&times, &corrected].map(|times| counts(times));
     let race = |normalized: bool, adam: bool| small_race(&network.weights, normalized, adam, RACE_STEPS);
     Scores {
-        names: vec!["row power", "drive", "units by T", "units by T, tied rate", "race", "race, rows normalized", "race, normalized, Adam"],
-        values: vec![powers, drives(&first), chosen, chosen_tied, race(false, false), race(true, false), race(true, true)],
+        names: vec!["row power", "drive", "drive's speed", "units by T", "units by T, tied rate", "race", "race, rows normalized", "race, normalized, Adam"],
+        values: vec![powers.clone(), drives(&first), speeds(&first, &powers), chosen, chosen_tied, race(false, false), race(true, false), race(true, true)],
     }
 }
 
@@ -1005,10 +1030,19 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
         let shares = fields[4..].iter().map(|field| field.parse().unwrap()).collect();
         networks.push((fields[0].into(), fields[1].parse().unwrap(), shares));
     }
-    let mut seeds: Vec<u32> = networks.iter().map(|network| network.1).collect();
-    seeds.sort_unstable();
-    seeds.dedup();
-    let known = if scored { spread(&seeds, |&seed| scores(seed)) } else { Vec::new() };
+    // The recipes that do not swap or even the first weights are scored from the real ones.
+    let start = |name: &str| {
+        let recipe = recipes().into_iter().find(|(known, _)| *known == name).map_or(REAL, |(_, recipe)| recipe);
+        let Recipe { other_table, other_units, equal_powers, .. } = recipe;
+        Recipe { other_table, other_units, equal_powers, ..REAL }
+    };
+    let mut starts: Vec<(u32, Recipe)> = Vec::new();
+    for (name, seed, _) in &networks {
+        if !starts.contains(&(*seed, start(name))) {
+            starts.push((*seed, start(name)));
+        }
+    }
+    let known = if scored { spread(&starts, |&(seed, start)| scores(seed, start)) } else { Vec::new() };
     let mut names: Vec<&String> = Vec::new();
     networks.iter().for_each(|network| {
         if !names.contains(&&network.0) {
@@ -1041,11 +1075,22 @@ pub fn judge(text: &str, reference: &str, scored: bool) -> String {
         )
         .unwrap();
         for score in 0..known.first().map_or(0, |scores| scores.names.len()) {
-            let values = own.iter().map(|(_, seed, shares)| {
-                let place = seeds.iter().position(|other| other == seed).unwrap();
-                ranking(&known[place].values[score], &main_waves(shares))
-            });
-            writeln!(out, "  AUC of {}: {}", known[0].names[score], median(values)).unwrap();
+            let pairs: Vec<(&[f64], Vec<bool>)> = own
+                .iter()
+                .map(|(name, seed, shares)| {
+                    let place = starts.iter().position(|other| *other == (*seed, start(name))).unwrap();
+                    (&known[place].values[score][..], main_waves(shares))
+                })
+                .collect();
+            let all = median(pairs.iter().map(|(scores, winners)| ranking(scores, winners)));
+            let top = median(pairs.iter().map(|(scores, winners)| hits(scores, winners)));
+            let mut wins = [0; 6];
+            for (scores, winners) in &pairs {
+                order(scores).iter().enumerate().for_each(|(rank, &place)| wins[rank / 8] += usize::from(winners[place]));
+            }
+            let rates = wins.map(|wins| format!("{:.2}", wins as f64 / (8 * pairs.len()) as f64)).join(" ");
+            writeln!(out, "  {}: AUC {all}, winners at the top {top}, won by eights {rates}", known[0].names[score])
+                .unwrap();
         }
     }
     out
