@@ -6,6 +6,7 @@
 //! drive and size of `waves.rs`, and the *pull*: minus the derivative of the training loss by the clock's
 //! amplitude, `mean Σ_q (label_q − p_q) cos(2πk(log a − log b − log q)/96)`.
 
+pub mod contest;
 pub mod report;
 
 use crate::Result;
@@ -100,17 +101,20 @@ fn times(values: &[f32], matrix: &[f32], columns: usize) -> Vec<f32> {
     sums
 }
 
-/// The two switches of prediction 12 and 13: how much of `⟨x₀, r_q⟩` stays in the logits, 1 in the model, and the
-/// gain of the block's write, `1/√2` in the model.
+/// The switches of predictions 12, 13 and 20: how much of the votes `⟨r_a, r_q⟩` and `⟨J r_b, r_q⟩` stays in the
+/// logits, 1 in the model, and the gain of the block's write, `1/√2` in the model.
 #[derive(Clone, Copy, Debug)]
 pub struct Switches {
-    pub past: f32,
+    pub numerator: f32,
+    pub divisor: f32,
+
     pub gain: f32,
 }
 
 impl Switches {
     pub fn of_the_model(shape: Shape) -> Self {
-        Self { past: 1.0, gain: shape.gain() as f32 }
+        Self { numerator: 1.0, divisor: 1.0, gain
+: shape.gain() as f32 }
     }
 }
 
@@ -128,8 +132,9 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -
             [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
         })
         .collect();
-    let Switches { past, gain } = switches;
-    let mut all = Vec::with_capacity(cells.len() * P);
+    let Switches { numerator: numerator_vote, divisor: divisor_vote, gain } = switches;
+    let mut all
+ = Vec::with_capacity(cells.len() * P);
     for cell in cells {
         let (numerator, divisor) = (&read[cell[0] as usize], &read[cell[1] as usize]);
         let raised: Vec<f32> = numerator[1]
@@ -145,7 +150,10 @@ pub fn logits(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -
         let mean = write.iter().map(|value| value * value).sum::<f32>() / width as f32;
         let scale = gain / (mean + RMS_EPS as f32).sqrt();
         let state: Vec<f32> = (0..width)
-            .map(|channel| past * (numerator[0][channel] + divisor[3][channel]) + scale * write[channel])
+            .map(|channel| {
+                numerator_vote * numerator[0][channel] + divisor_vote * divisor[3][channel] + scale * write[channel]
+            })
+
             .collect();
         all.extend(times(&state, &by_candidate, P));
     }
@@ -187,9 +195,10 @@ struct Wanted {
     down: Vec<f32>,
 }
 
-fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wanted {
+/// With `rows` in the place of the normalized table.
+fn wanted(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wanted {
     let Shape { width, hidden, .. } = shape;
-    let rows = normalized(&params[..P * width], width);
+
     let by_candidate: Vec<f32> =
         (0..width).flat_map(|channel| rows[channel..].iter().step_by(width).copied()).collect();
     let (up, down) = (&params[shape.up(0)..shape.down(0)], &params[shape.down(0)..][..width * hidden]);
@@ -204,8 +213,9 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
             [row.to_vec(), times(row, up, hidden), times(&quarter, up, hidden), quarter]
         })
         .collect();
-    let Switches { past, gain } = switches;
-    let mut loss = 0.0;
+    let Switches { numerator: numerator_vote, divisor: divisor_vote, gain } = switches;
+    let mut loss
+ = 0.0;
     let mut wanted = [vec![0.0f32; P * width], vec![0.0f32; P * width]];
     let (mut wanted_up, mut wanted_down) = (vec![0.0f32; width * hidden], vec![0.0f32; width * hidden]);
     for &[numerator, divisor, label] in cells {
@@ -227,7 +237,12 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
         let scale = (mean + RMS_EPS as f32).sqrt();
         let block: Vec<f32> = write.iter().map(|value| gain * value / scale).collect();
         let direct: Vec<f32> = read[numerator][0].iter().zip(&read[divisor][3]).map(|(x, y)| x + y).collect();
-        let kept: Vec<f32> = direct.iter().map(|value| past * value).collect();
+        let kept: Vec<f32> = read[numerator][0]
+            .iter()
+            .zip(&read[divisor][3])
+            .map(|(x, y)| numerator_vote * x + divisor_vote * y)
+            .collect();
+
         let state: Vec<f32> = kept.iter().zip(&block).map(|(x, y)| x + y).collect();
         let logits = times(&state, &by_candidate, P);
         let top = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -238,7 +253,8 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
         // `1 − p` at the label, from the other classes, keeps its digits.
         residual[label] =
             -residual.iter().enumerate().filter(|&(class, _)| class != label).map(|(_, value)| value).sum::<f32>();
-        let back = times(&residual, &rows, width);
+        let back = times(&residual, rows, width);
+
         let along = back.iter().zip(&write).map(|(x, y)| x * y).sum::<f32>() / width as f32 / (scale * scale);
         let before_norm: Vec<f32> = back.iter().zip(&write).map(|(x, y)| gain * (x - y * along) / scale).collect();
         let mut units = times(&before_norm, &down_by_channel, hidden);
@@ -250,14 +266,18 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
         for (row, value) in wanted_down.chunks_mut(width).zip(&active) {
             row.iter_mut().zip(&before_norm).for_each(|(sum, entry)| *sum += value * entry);
         }
-        let straight: Vec<f32> = back.iter().map(|value| past * value).collect();
-        for (wanted, (state, back)) in wanted.iter_mut().zip([(&kept, &straight), (&block, &through)]) {
+        let paths = [(&kept, &back, [numerator_vote, divisor_vote]), (&block, &through, [1.0, 1.0])];
+        for (wanted, (state, back, votes)) in wanted.iter_mut().zip(paths) {
+
             for (row, value) in wanted.chunks_mut(width).zip(&residual) {
                 row.iter_mut().zip(state).for_each(|(sum, entry)| *sum += value * entry);
             }
-            wanted[numerator * width..][..width].iter_mut().zip(back).for_each(|(sum, value)| *sum += value);
+            let own = wanted[numerator * width..][..width].iter_mut().zip(back);
+            own.for_each(|(sum, value)| *sum += votes[0] * value);
             // The transpose of `J` is `−J`.
-            wanted[divisor * width..][..width].iter_mut().zip(turned(back)).for_each(|(sum, value)| *sum -= value);
+            let own = wanted[divisor * width..][..width].iter_mut().zip(turned(back));
+            own.for_each(|(sum, value)| *sum -= votes[1] * value);
+
         }
     }
     Wanted { loss, rows: wanted, up: wanted_up, down: wanted_down }
@@ -267,13 +287,18 @@ fn wanted(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> Wa
 /// `0..=48` in the normalized rows, in all three roles: through `⟨r_a + J r_b, r_q⟩`, and through the block.
 /// The pull of the normalization, the same for all frequencies, is not in it.
 pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
+    forces_on(&normalized(&params[..P * shape.width], shape.width), params, shape, cells).0
+}
+
+/// `forces` with `rows` in the place of the normalized table, and the mean loss.
+fn forces_on(rows: &[f32], params: &[f32], shape: Shape, cells: &[Row]) -> (Vec<[f64; 2]>, f64) {
     let width = shape.width;
-    let rows = normalized(&params[..P * width], width);
-    let wanted = wanted(params, shape, cells, Switches::of_the_model(shape)).rows;
+    let Wanted { rows: wanted, loss, .. } = wanted(rows, params, shape, cells, Switches::of_the_model(shape));
     let (_, log) = discrete_log();
-    (0..=FREQUENCIES)
+    let forces = (0..=FREQUENCIES)
         .map(|frequency| {
-            let wave = coefficients(&rows, width, &log, frequency);
+            let wave = coefficients(rows, width, &log, frequency);
+
             let weight = if frequency == 0 || frequency == FREQUENCIES { 1.0 } else { 2.0 } / ORDER as f64;
             [0, 1].map(|path| {
                 let other = coefficients(&wanted[path], width, &log, frequency);
@@ -281,13 +306,17 @@ pub fn forces(params: &[f32], shape: Shape, cells: &[Row]) -> Vec<[f64; 2]> {
                 sum / weight / cells.len() as f64
             })
         })
-        .collect()
+        .collect();
+    (forces, loss / cells.len() as f64)
 }
+
 
 /// Minus the gradient of the mean loss of `cells` by every weight, and the loss.
 fn descent(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> (Vec<f32>, f64) {
     let width = shape.width;
-    let Wanted { loss, rows: [past, through], up, down } = wanted(params, shape, cells, switches);
+    let rows = normalized(&params[..P * width], width);
+    let Wanted { loss, rows: [past, through], up, down } = wanted(&rows, params, shape, cells, switches);
+
     let count = cells.len() as f32;
     let mut all = Vec::with_capacity(params.len());
     for (row, (past, through)) in params[..P * width].chunks(width).zip(past.chunks(width).zip(through.chunks(width))) {
@@ -300,14 +329,70 @@ fn descent(params: &[f32], shape: Shape, cells: &[Row], switches: Switches) -> (
     (all, loss / f64::from(count))
 }
 
-/// Trains `seed` on the processor as `train` does on the graphics card, with `switches`, and reads it every
-/// third epoch to 90 and every tenth.
-pub fn train_with(seed: u32, shape: Shape, adamw: AdamW, epochs: usize, switches: Switches) -> Race {
+/// Takes the marked frequencies out of the 96 rows of the units of a table.
+fn without(table: &mut [f32], width: usize, log: &[usize], marked: &[bool]) {
+    let parts: Vec<_> = (1..=FREQUENCIES)
+        .filter(|&frequency| marked[frequency - 1])
+        .map(|frequency| (frequency, coefficients(table, width, log, frequency)))
+        .collect();
+    for (frequency, [real, imaginary]) in parts {
+        for number in 1..P {
+            let (sine, cosine) = (TAU * ((frequency * log[number]) % ORDER) as f64 / ORDER as f64).sin_cos();
+            for (channel, value) in table[number * width..][..width].iter_mut().enumerate() {
+                *value -= (real[channel] * cosine - imaginary[channel] * sine) as f32;
+            }
+        }
+    }
+}
+
+/// What is done to the weights of a run, apart from the switches.
+#[derive(Clone, Debug)]
+pub enum Meddling {
+    Nothing,
+    /// Each initial weight times `1 + size · ξ`, `ξ` standard normal.
+    Nudge(f32),
+    /// The marked waves are held at zero in the table from this epoch on.
+    Removal(usize, Vec<bool>),
+}
+
+/// Which waves of a race are to be taken out at a reading.
+pub fn chosen(race: &Race, epoch: usize, which: &str) -> Result<Vec<bool>> {
+    let reading = race.readings.iter().find(|reading| reading.update == epoch * 10).ok_or("no reading at the epoch")?;
+    let mut order: Vec<usize> = (0..FREQUENCIES).collect();
+    order.sort_by(|&x, &y| reading.tones[y].share.total_cmp(&reading.tones[x].share));
+    let (winners, losers): (Vec<usize>, Vec<usize>) = order.iter().partition(|&&place| race.winners[place]);
+    let kept: Vec<usize> = match which {
+        "winners" => winners,
+        // Every second one from the strongest on.
+        "half" => winners.iter().copied().step_by(2).collect(),
+        // As many, and the strongest of the others.
+        "losers" => losers[..winners.len()].to_vec(),
+        other => return Err(format!("{other}: winners, half or losers").into()),
+    };
+    Ok((0..FREQUENCIES).map(|place| kept.contains(&place)).collect())
+}
+
+/// Trains `seed` on the processor as `train` does on the graphics card, with `switches` and `meddling`, and reads
+/// it every third epoch to 90 and every tenth.
+pub fn train_with(
+    seed: u32,
+    shape: Shape,
+    adamw: AdamW,
+    epochs: usize,
+    (switches, meddling): (Switches, &Meddling),
+) -> Race {
+
     let split = Split::new(seed);
     let mut sampler = data::Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
     let mut params = data::initial(seed, shape.width, 1, shape.hidden);
+    if let Meddling::Nudge(size) = *meddling {
+        let noise = data::Random(u64::from(seed) + 777).normals(params.len(), f64::from(size));
+        params.iter_mut().zip(noise).for_each(|(value, noise)| *value *= 1.0 + noise);
+    }
+    let (_, log) = discrete_log();
     let (mut moments, mut variances) = (vec![0.0f32; params.len()], vec![0.0f32; params.len()]);
+
     let mut race = Race { run: seed.to_string(), ..Race::default() };
     for update in 0..=epochs * updates {
         if update > 0 {
@@ -326,7 +411,13 @@ pub fn train_with(seed: u32, shape: Shape, adamw: AdamW, epochs: usize, switches
             }
         }
         let epoch = update / updates;
-        if update % updates == 0 && (epoch % 10 == 0 || epoch % 3 == 0 && epoch <= 90) {
+        if let Meddling::Removal(from, marked) = meddling
+            && update >= from * updates
+        {
+            without(&mut params[..P * shape.width], shape.width, &log, marked);
+        }
+        if update % updates == 0 && (epoch % 10
+ == 0 || epoch % 3 == 0 && epoch <= 90) {
             let halves = [&split.train, &split.heldout].map(|cells| logits(&params, shape, cells, switches));
             race.readings.push(read(update, &params, shape, &split, [&halves[0], &halves[1]]));
         }
@@ -398,7 +489,30 @@ pub fn read(update: usize, params: &[f32], shape: Shape, split: &Split, logits: 
     }
 }
 
+/// The forces on every frequency of one checkpoint, as it is and with some waves silenced: taken out of the
+/// normalized rows and nothing put in their place, so the other waves keep their amplitudes.
+pub struct Silenced {
+    /// As it is; without the winners; without as many of the strongest losers.
+    pub forces: [Vec<[f64; 2]>; 3],
+    pub loss: [f64; 3],
+    pub removed: [Vec<bool>; 3],
+}
+
+/// `silence` for one reading of `race`, which names the winners and gives the shares.
+pub fn silence(params: &[f32], shape: Shape, split: &Split, race: &Race, epoch: usize) -> Result<Silenced> {
+    let (_, log) = discrete_log();
+    let removed = [vec![false; FREQUENCIES], chosen(race, epoch, "winners")?, chosen(race, epoch, "losers")?];
+    let all = removed.each_ref().map(|marked| {
+        let mut rows = normalized(&params[..P * shape.width], shape.width);
+        without(&mut rows, shape.width, &log, marked);
+        forces_on(&rows, params, shape, &split.train)
+    });
+    let loss = all.each_ref().map(|(_, loss)| *loss);
+    Ok(Silenced { forces: all.map(|(forces, _)| forces), loss, removed })
+}
+
 /// A network through time.
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Race {
     pub run: String,
@@ -725,7 +839,8 @@ mod tests {
         let (params, shape, split) = small();
         let (_, log) = discrete_log();
         let cells = &split.train[..512];
-        for switches in [Switches::of_the_model(shape), Switches { past: 0.0, gain: 1.0 }] {
+        for switches in [Switches::of_the_model(shape), Switches { numerator: 0.25, divisor: 0.5, gain: 1.0 }
+] {
             let (step, loss) = descent(&params, shape, cells, switches);
             let measure = |params: &[f32]| answers(&logits(params, shape, cells, switches), cells, &log).0;
             assert!((loss - measure(&params)).abs() < 1e-4 * loss);
@@ -745,8 +860,26 @@ mod tests {
         }
     }
 
+    /// The waves that are taken out are gone and the others are as they were.
+    #[test]
+    fn waves_are_taken_out() {
+        let (params, shape, _) = small();
+        let (_, log) = discrete_log();
+        let width = shape.width;
+        let mut table = params[..P * width].to_vec();
+        let marked: Vec<bool> = (1..=FREQUENCIES).map(|frequency| [3, 48].contains(&frequency)).collect();
+        without(&mut table, width, &log, &marked);
+        for frequency in 0..=FREQUENCIES {
+            let [before, after] =
+                [&params[..P * width], &table].map(|table| power(&coefficients(table, width, &log, frequency)));
+            let expected = if [3, 48].contains(&frequency) { 0.0 } else { before };
+            assert!((after - expected).abs() < 1e-6 * before, "{frequency}: {before} {after}");
+        }
+    }
+
     #[test]
     fn a_race_reads_back() -> Result<()> {
+
         let (params, shape, split) = small();
         let race = Race {
             run: "11".into(),

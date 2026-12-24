@@ -7,7 +7,7 @@ use crate::data::{HALF, P, Random};
 /// Updates in an epoch.
 const EPOCH: f64 = 10.0;
 
-fn quantile(values: &[f64], part: f64) -> f64 {
+pub(super) fn quantile(values: &[f64], part: f64) -> f64 {
     let mut values: Vec<f64> = values.iter().copied().filter(|value| !value.is_nan()).collect();
     if values.is_empty() {
         return f64::NAN;
@@ -18,11 +18,11 @@ fn quantile(values: &[f64], part: f64) -> f64 {
     if low == high { low } else { low + (high - low) * place.fract() }
 }
 
-fn median(values: &[f64]) -> f64 {
+pub(super) fn median(values: &[f64]) -> f64 {
     quantile(values, 0.5)
 }
 
-fn figure(value: f64) -> String {
+pub(super) fn figure(value: f64) -> String {
     match value.abs() {
         size if size == 0.0 || size >= 100.0 => format!("{value:.0}"),
         size if size >= 10.0 => format!("{value:.1}"),
@@ -33,16 +33,16 @@ fn figure(value: f64) -> String {
 }
 
 /// `median [5th, 95th percentile]`.
-fn spread(values: &[f64]) -> String {
+pub(super) fn spread(values: &[f64]) -> String {
     format!("{} [{}, {}]", figure(median(values)), figure(quantile(values, 0.05)), figure(quantile(values, 0.95)))
 }
 
-fn share_of(values: &[f64], holds: impl Fn(f64) -> bool) -> f64 {
+pub(super) fn share_of(values: &[f64], holds: impl Fn(f64) -> bool) -> f64 {
     values.iter().filter(|&&value| holds(value)).count() as f64 / values.len().max(1) as f64
 }
 
 /// The chance that a winner's value is larger than a loser's: 0.5 when the names say nothing.
-fn separation(values: &[f64], winners: &[bool]) -> f64 {
+pub(super) fn separation(values: &[f64], winners: &[bool]) -> f64 {
     let of = |wanted: bool| {
         values.iter().zip(winners).filter(move |(_, winner)| **winner == wanted).map(|(&value, _)| value)
     };
@@ -76,13 +76,13 @@ fn halves(reading: &Reading, winners: &[bool], value: impl Fn(&Tone) -> f64) -> 
     })
 }
 
-fn alignment(tone: &Tone) -> f64 {
+pub(super) fn alignment(tone: &Tone) -> f64 {
     tone.drive / tone.size
 }
 
 /// The first time, in epochs, at which `reached` holds of the straight line between two readings, from which
 /// on it holds at every reading when `stays`.
-fn crossing(times: &[f64], values: &[f64], level: f64, stays: bool) -> f64 {
+pub(super) fn crossing(times: &[f64], values: &[f64], level: f64, stays: bool) -> f64 {
     let mut found = f64::NAN;
     for place in 0..values.len() {
         if values[place] >= level {
@@ -104,15 +104,15 @@ fn crossing(times: &[f64], values: &[f64], level: f64, stays: bool) -> f64 {
     found
 }
 
-fn times(race: &Race) -> Vec<f64> {
+pub(super) fn times(race: &Race) -> Vec<f64> {
     race.readings.iter().map(|reading| reading.update as f64 / EPOCH).collect()
 }
 
-fn history(race: &Race, place: usize, value: impl Fn(&Tone) -> f64) -> Vec<f64> {
+pub(super) fn history(race: &Race, place: usize, value: impl Fn(&Tone) -> f64) -> Vec<f64> {
     race.readings.iter().map(|reading| value(&reading.tones[place])).collect()
 }
 
-fn places(race: &Race, wanted: bool) -> Vec<usize> {
+pub(super) fn places(race: &Race, wanted: bool) -> Vec<usize> {
     (0..FREQUENCIES).filter(|&place| race.winners[place] == wanted).collect()
 }
 
@@ -124,7 +124,7 @@ fn halfway(race: &Race, place: usize, value: impl Fn(&Tone) -> f64) -> f64 {
 }
 
 /// The slope of `y` on `x` once each group's means are taken off both.
-fn slope(groups: &[Vec<[f64; 2]>]) -> f64 {
+pub(super) fn slope(groups: &[Vec<[f64; 2]>]) -> f64 {
     let (mut product, mut square) = (0.0, 0.0);
     for group in groups.iter().filter(|group| group.len() > 1) {
         let mean = [0, 1].map(|side| group.iter().map(|point| point[side]).sum::<f64>() / group.len() as f64);
@@ -235,7 +235,7 @@ fn over_time(races: &[Race]) {
     }
 }
 
-fn history_at(reading: &Reading, value: impl Fn(&Tone) -> f64) -> Vec<f64> {
+pub(super) fn history_at(reading: &Reading, value: impl Fn(&Tone) -> f64) -> Vec<f64> {
     reading.tones.iter().map(value).collect()
 }
 
@@ -622,7 +622,7 @@ fn fitnesses(races: &[Race]) {
 }
 
 /// The straight line `y = a + b x` of least squares, and the share of `y` it explains.
-fn line(points: &[[f64; 2]]) -> [f64; 3] {
+pub(super) fn line(points: &[[f64; 2]]) -> [f64; 3] {
     let count = points.len() as f64;
     let mean = [0, 1].map(|side| points.iter().map(|point| point[side]).sum::<f64>() / count);
     let sum = |x: usize, y: usize| points.iter().map(|point| (point[x] - mean[x]) * (point[y] - mean[y])).sum::<f64>();

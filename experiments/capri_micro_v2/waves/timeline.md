@@ -282,6 +282,15 @@ the controls that were missing.
     changes it by more than 10%. The mean over the table is negative up to epoch 150 in at least 95% of the networks: then the normalization hands power back to every wave, and the winners
     cannot take the losers down through it, only through the loss.
 
+Written after the tables of `timeline contest` on the 12 networks of `fine` and before 24 fresh ones (seeds 3013 to 3036, read after every epoch) were trained:
+
+22. **The law along a winner's own time.** On `fine`, from 1/64 to 1/8 of its top, the exponent `p` is 1.18 [1.07, 1.29] (over 1 in 12 of 12), as the reviewer found. But a steady background in the drive
+    gives this for an exponential too. The growth rate of `D'` itself, which no steady background changes, is 1.17 [0.81, 1.35] times as large in the later half of the rise as in the earlier (over 1 in 8 of 12).
+    On the fresh networks: `p` between 1.13 and 1.23 and over 1 in at least 22 of 24; the ratio between 1.05 and 1.25, over 1 in 14 to 20 of 24. From 1/8 to 3/4: `p` under 0.4 and the ratio under 1 in at least 22.
+23. **Steps.** On `fine` the largest gap between arrivals is 0.51 of their range, dealt sets give 0.43 [0.37, 0.50]: on the edge, and with 12 networks two crowds in half of the networks would be seen with
+    chance 0.55 only. On the fresh networks the gap lies inside the dealt band.
+
+
 ## What this says about the question
 
 

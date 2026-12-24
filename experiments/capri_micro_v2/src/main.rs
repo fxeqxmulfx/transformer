@@ -822,19 +822,32 @@ fn waves(args: &[String], variant: Variant) -> Result<()> {
 /// `timeline read WIDTH 1 HIDDEN OUT FOLDER...`: every frequency of every checkpoint of each run folder `...-sSEED-...`;
 /// `timeline watch WIDTH 1 HIDDEN OUT SEEDS FINE EPOCHS LR:WD:EPS`: of runs trained here, after every update
 /// of the first `FINE` epochs and after every epoch then.
-/// `timeline switches WIDTH 1 HIDDEN OUT SEEDS EPOCHS LR:WD:EPS PAST GAIN` trains on the processor with
-/// `PAST` of `⟨x₀, r_q⟩` in the logits and that gain.
+/// `timeline switches WIDTH 1 HIDDEN OUT SEEDS EPOCHS LR:WD:EPS NUMERATOR DIVISOR GAIN [nudge SIZE | remove EPOCH
+/// winners|half|losers RACES]` trains on the processor with `NUMERATOR` of `⟨r_a, r_q⟩`, `DIVISOR` of `⟨J r_b, r_q⟩` in
+/// the logits and that gain; from weights nudged by a part `SIZE`, or with waves held at zero in the table from
+/// `EPOCH` on, those that `RACES`, an `OUT` of the same seeds, names.
 /// All three write `OUT-tones.csv` and `OUT-steps.csv`.
-/// `timeline report OUT` prints the tables of `waves/timeline.md`.
+/// `timeline report OUT` and `timeline contest OUT` print the tables of `waves/timeline.md`;
+/// `timeline compare EPOCH BASE OTHER...` puts other trainings of the same seeds beside `BASE`;
+/// `timeline silence WIDTH 1 HIDDEN RACES EPOCHS FOLDER...` prints the forces with the winners' waves taken away.
+
 fn timeline(args: &[String], variant: Variant) -> Result<()> {
     let [mode, rest @ ..] = args else {
         return Err("usage: timeline read|watch|switches|report ...".into());
     };
-    if let ("report", [out]) = (mode.as_str(), rest) {
-        let races = race_timeline::load(Path::new(&format!("{out}-tones.csv")), Path::new(&format!("{out}-steps.csv")))?;
-        race_timeline::report::print(&races);
-        return Ok(());
+    let load = |out: &String| {
+        race_timeline::load(Path::new(&format!("{out}-tones.csv")), Path::new(&format!("{out}-steps.csv")))
+    };
+    match (mode.as_str(), rest) {
+        ("report", [out]) => return Ok(race_timeline::report::print(&load(out)?)),
+        ("contest", [out]) => return Ok(race_timeline::contest::print(&load(out)?)),
+        ("compare", [since, base, others @ ..]) => {
+            let others = others.iter().map(|out| Ok((out.clone(), load(out)?))).collect::<Result<Vec<_>>>()?;
+            return Ok(race_timeline::contest::compare(&load(base)?, &others, since.parse()?));
+        }
+        _ => {}
     }
+
     let [width, depth, hidden, out, rest @ ..] = rest else {
         return Err("usage: timeline read|watch|switches WIDTH 1 HIDDEN OUT ...".into());
     };
@@ -842,6 +855,35 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
     if shape.depth != 1 || variant.input_norm {
         return Err("timeline reads one block under mask 643".into());
     }
+    if let ("silence", [epochs, folders @ ..]) = (mode.as_str(), rest) {
+        let races = load(out)?;
+        let mut all = Vec::new();
+        for epoch in epochs.split(',') {
+            let epoch: usize = epoch.parse()?;
+            let queue = std::sync::Mutex::new(folders.iter());
+            let found = std::sync::Mutex::new(Vec::new());
+            std::thread::scope(|scope| -> Result<()> {
+                let work = || -> Result<()> {
+                    loop {
+                        let Some(folder) = queue.lock().expect("no worker panics").next() else { return Ok(()) };
+                        let seed = folder.rsplit("-s").next().and_then(|text| text.split('-').next());
+                        let seed = seed.ok_or("...-sSEED-...")?;
+                        let race = races.iter().find(|race| race.run == seed).ok_or("the race was not read")?;
+                        let state = State::load(&Path::new(folder).join(format!("e{epoch:05}.bin")))?;
+                        let split = Split::new(seed.parse()?);
+                        let silenced = race_timeline::silence(&state.params, shape, &split, race, epoch)?;
+                        found.lock().expect("no worker panics").push((race.clone(), silenced));
+                    }
+                };
+                let workers: Vec<_> = (0..3).map(|_| scope.spawn(work)).collect();
+                workers.into_iter().try_for_each(|worker| worker.join().expect("a worker reads its runs"))
+            })?;
+            all.push((epoch, found.into_inner().expect("no worker panics")));
+        }
+        race_timeline::contest::print_silence(&all);
+        return Ok(());
+    }
+
     let open = |name: &str, header: &str| -> Result<std::io::BufWriter<std::fs::File>> {
         let mut file = std::io::BufWriter::new(std::fs::File::create(format!("{out}-{name}.csv"))?);
         writeln!(file, "{header}")?;
@@ -878,14 +920,37 @@ fn timeline(args: &[String], variant: Variant) -> Result<()> {
                 race_timeline::write(&race_timeline::watch(&mut engine, shape, seed, adamw, times)?, &mut tones, &mut steps)?;
             }
         }
-        ("switches", [seeds, epochs, trial, past, gain]) => {
+        ("switches", [seeds, epochs, trial, numerator, divisor, gain, meddling @ ..]) => {
+            use race_timeline::Meddling;
             let (adamw, epochs) = (adamw(trial)?, epochs.parse()?);
-            let switches = race_timeline::Switches { past: past.parse()?, gain: gain.parse()? };
+            let (numerator, divisor, gain) = (numerator.parse()?, divisor.parse()?, gain.parse()?);
+            let switches = race_timeline::Switches { numerator, divisor, gain };
             let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+            let meddling: Box<dyn Fn(u32) -> Result<Meddling>> = match meddling {
+                [] => Box::new(|_| Ok(Meddling::Nothing)),
+                [name, size] if name == "nudge" => {
+                    let size = size.parse()?;
+                    Box::new(move |_| Ok(Meddling::Nudge(size)))
+                }
+                [name, epoch, which, races] if name == "remove" => {
+                    let (races, epoch, which) = (load(races)?, epoch.parse()?, which.clone());
+                    Box::new(move |seed| {
+                        let race = races.iter().find(|race| race.run == seed.to_string());
+                        let race = race.ok_or("the race of the seed was not read")?;
+                        Ok(Meddling::Removal(epoch, race_timeline::chosen(race, epoch, &which)?))
+                    })
+                }
+                _ => return Err("nudge SIZE or remove EPOCH winners|half|losers RACES".into()),
+            };
+
             for seeds in seeds.chunks(3) {
+                let runs = seeds.iter().map(|&seed| Ok((seed, meddling(seed)?))).collect::<Result<Vec<_>>>()?;
                 let races: Vec<_> = std::thread::scope(|scope| {
-                    let train = |seed| move || race_timeline::train_with(seed, shape, adamw, epochs, switches);
-                    let workers: Vec<_> = seeds.iter().map(|&seed| scope.spawn(train(seed))).collect();
+                    let train = |(seed, meddling): &(u32, Meddling)| {
+                        race_timeline::train_with(*seed, shape, adamw, epochs, (switches, meddling))
+                    };
+                    let workers: Vec<_> = runs.iter().map(|run| scope.spawn(move || train(run))).collect();
+
                     workers.into_iter().map(|worker| worker.join().expect("a worker trains its seed")).collect()
                 });
                 for race in &races {
