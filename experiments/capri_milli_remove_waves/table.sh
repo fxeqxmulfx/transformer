@@ -22,12 +22,13 @@ row() {
   awk -F'\t' -v name="$1" -v place="$3" -v basis="$4" "$shared"'
     # R: the removal leaves 10 points fewer right than the worst draw of as many random directions, and fewer than the
     # other basis; r: so it does, but not fewer than every draw of the same number and variance. T: a turn puts more
-    # than half on the shifted answer, and neither the other basis nor a random rotation does. All on the sample.
+    # than half on the shifted answer, and neither the other basis nor a random rotation does. The removals are compared
+    # on the sample, where the random directions were run; the turn of the chosen counts on all triples.
     function verdict(   own, letters) {
       own = held["remove", "sample"] + 0
       if (own < least(held["remove random, same number", "sample"]) - 10 && own < held["remove other basis", "sample"] + 0)
         letters = own < least(held["remove random, same number and variance", "sample"]) ? "R" : "r"
-      if (moved["turn", "sample"] + 0 > 50 && moved["turn other basis", "sample"] + 0 < 50 &&
+      if (moved["turn", "all"] + 0 > 50 && moved["turn other basis", "sample"] + 0 < 50 &&
           moved["turn by a random rotation", "sample"] + 0 < 50)
         letters = letters "T"
       return letters == "" ? "–" : letters
@@ -145,10 +146,25 @@ for one in s4-120000 s4-124000 s4-127250 s3-300000 s3-304000 s3-307000 v3-172000
   switch "\`${one%-*}\`, ${one#*-}" switch/$one.txt
 done
 
-echo "Subsets of the chosen waves"
-for change in "keep a set" "remove a set"; do
+echo "How many waves are enough"
+for one in s4-441047 s3-441047 v3-441000; do
+  subsets "\`${one%-*}\`, kept alone" $one "keep a set" measured
+  subsets "\`${one%-*}\`, removed" $one "remove a set" measured
+done
+
+echo "The clock's forecast of the same"
+for change in keep remove; do
   for one in s4-441047 s3-441047 v3-441000; do
-    subsets "\`${one%-*}\`, $change, forecast" $one "$change" forecast
-    subsets "\`${one%-*}\`, $change, measured" $one "$change" measured
+    name="kept alone"; [ $change = remove ] && name=removed
+    subsets "\`${one%-*}\`, $name" $one "$change a set" forecast
   done
 done
+
+echo "A long run at the length of the short ones"
+for place in c6 d6 c7 c8; do
+  folder=exact; [ $place = d6 ] && folder=exact-both
+  sweep "\`v3\`, 100,000" $folder/v3-100000.txt $place
+done
+for one in path0-90000 path1-90000 v3-396000; do
+  for place in c6 c8; do sweep "\`${one%-*}\`, ${one#*-}" exact/$one.txt $place; done
+done | sed "s/000 |/,000 |/"
