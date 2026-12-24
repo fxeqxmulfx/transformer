@@ -205,6 +205,15 @@ Expected on the whole table, equal powers, in the order:
 | `units-32`, `-64`, `-96`, starts 1013 to 1024 | 0.15, 0.30, 0.55 | the reviewer's 0.23, 0.25, 0.55 |
 | `noise` less `other-mean`, `noise` less `other-wave`, starts 1013 to 1024 | +0.10, +0.02 | as the reviewer's |
 
+### A race behind a simple score? (written after the blends and `negated` were read, before `table-and-up`, `table-and-down`, the second dozen of `units-*` and the new `up-signs`, `each-signs`)
+
+Read: `blend-99` to `-50` 0.847 ± 0.018, 0.627 ± 0.038, 0.397 ± 0.030, 0.234 ± 0.039, 0.120 ± 0.038; `negated` 0.283 ± 0.032. The loss grows as the root of the change, `1 − ρ ≈ 1.5 √(1 − t)`, as it does for a function with a
+jump. A model made after the fact: each wave has a hidden normal score, and the outcome says little more than on which side of a line the score lies. Then `ρ = (2/π) asin ρ_S` (arcsine law), `ρ_S` the correlation of the
+scores. A score of products of *three* weights, `ρ_S = t³`, gives 0.845, 0.656, 0.421, 0.223, 0.080 (χ² 2.4 for 4 free); of two 0.873, 0.717, 0.514, … and of four 0.821, 0.606, 0.350, 0.154, 0.040 fit badly (χ² above 13). `negated` says that the
+score is not odd: `ρ_S(−1) = sin(0.283 π/2) = 0.43`, so about 0.7 of it is even, and three can only be a mean of twos, threes and fours.
+
+What it foretells, if the score is moreover a *sum over the units*: `units-32`, `-64`, `-96` 0.161, 0.333, 0.540 (first dozen 0.229 ± 0.041, 0.251 ± 0.051, 0.549 ± 0.034).
+
 # Results
 
 Two measures, network by network against the whole start: the *overlap* of the winners (correlation of the indicators), and the *order*: the correlation of the logarithms of the final strengths `Σ_i A B C` over the waves 1 to 47,
