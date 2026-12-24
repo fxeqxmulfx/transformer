@@ -145,3 +145,7 @@ The waves left alone in `partly` keep every quantity of their own, so no score m
 the half does. On the whole table it does not; so 40 starts again there (`partly-whole`, `shifted-whole`, compared with `whole`, same batches).
 
 31. Among the waves left alone 0.62 (0.55 to 0.70), among the turned 0.42; `shifted-whole` 0.58.
+
+Added with it: 24 of the untouched even networks (3001 to 3024) went on to epoch 300. The same regression, fitted to 3061 to 3200, read there:
+
+32. At epoch 300: correlation 0.52 (0.46 to 0.58), AUC 0.80 (0.76 to 0.84); the best score known before had 0.66.

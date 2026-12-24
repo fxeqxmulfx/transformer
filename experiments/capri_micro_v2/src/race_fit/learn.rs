@@ -484,10 +484,24 @@ fn foretell(data: &Data, directory: &Path, seeds: std::ops::Range<u32>) -> Resul
         foretold(&weights, &table)
     };
     let size = NAMES.iter().position(|name| *name == "size").expect("a known quantity");
-    let outcome = |arm: Arm, seed: u32| -> Option<Vec<f64>> {
-        let waves = quantities::Waves::of(&load(&arm.file(directory, seed, END)).ok()?);
+    let outcome_at = |arm: Arm, seed: u32, epoch: usize| -> Option<Vec<f64>> {
+        let waves = quantities::Waves::of(&load(&arm.file(directory, seed, epoch)).ok()?);
         Some(standardized(&(1..=COUNT).map(|frequency| waves.quantities(frequency)[size].ln()).collect::<Vec<_>>()))
     };
+    let outcome = |arm: Arm, seed: u32| outcome_at(arm, seed, END);
+    for epoch in [END, 300] {
+        let (mut values, mut areas) = (Vec::new(), Vec::new());
+        for seed in seeds.clone() {
+            let Some(result) = outcome_at(Arm::First, seed, 300).and_then(|_| outcome_at(Arm::First, seed, epoch)) else { continue };
+            let score = score(&even_start(seed));
+            values.push(product(&score, &result));
+            areas.push(area(&score, &result));
+        }
+        if values.len() > 1 {
+            let ((value, error), (area, area_error)) = (estimate(&values), estimate(&areas));
+            println!("untouched at epoch {epoch},{},{value:.3}±{error:.3},AUC {area:.3}±{area_error:.3}", values.len());
+        }
+    }
     for arm in [Arm::Copies, Arm::Turned, Arm::Partly, Arm::Shifted] {
         let mut found = [const { Vec::new() }; 3];
         for seed in seeds.clone() {
