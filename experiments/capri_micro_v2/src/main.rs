@@ -9,6 +9,7 @@ mod decompose;
 mod drift;
 mod edge;
 mod engine;
+mod explain;
 mod figures;
 mod flow;
 mod gpu;
@@ -26,7 +27,7 @@ mod velocity;
 use data::{HALF, Sampler, Split};
 use engine::{AdamW, Engine, State};
 use kernite_cuda::Cuda;
-use model::Shape;
+use model::{Shape, Variant};
 use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
@@ -46,17 +47,28 @@ struct Summary {
     epochs: usize,
     /// Consecutive epochs, up to the last one, at which both halves were answered.
     streak: usize,
+    /// The cells of the training part, `HALF` unless `--cells` asks for fewer.
+    cells: usize,
 }
 
 impl Summary {
-    fn new() -> Self {
-        Summary { first_full: None, lapses: 0, last_miss: 0, final_train: 0, final_heldout: 0, epochs: 0, streak: 0 }
+    fn new(cells: usize) -> Self {
+        Summary {
+            first_full: None,
+            lapses: 0,
+            last_miss: 0,
+            final_train: 0,
+            final_heldout: 0,
+            epochs: 0,
+            streak: 0,
+            cells,
+        }
     }
 
     /// Record the scores after `epoch`; true once both halves have been answered for `hold`
     /// consecutive epochs.
     fn record(&mut self, epoch: usize, train: usize, heldout: usize, hold: Option<usize>) -> bool {
-        if train == HALF && heldout == HALF {
+        if train == self.cells && heldout == HALF {
             self.first_full.get_or_insert(epoch);
             self.streak += 1;
         } else {
@@ -75,8 +87,9 @@ const CURVE: &str = "width,depth,hidden,seed,lr,wd,eps,epoch,train_correct,train
 const SUMMARY: &str =
     "width,depth,hidden,seed,lr,wd,eps,epochs,first_full,lapses_after,last_miss,final_train,final_heldout,seconds";
 
-/// Train `seed` for `epochs` epochs of ten updates at a constant `adamw.rate`, scoring both halves
-/// after each epoch, and append each epoch's row to `curve`. With `save = Some((dir, k))`, write
+/// Train `seed` on the first `cells` cells of its training half (all of them make ten updates an
+/// epoch) for `epochs` epochs at a constant `adamw.rate`, scoring them and the held-out half after each
+/// epoch, and append each epoch's row to `curve`. With `save = Some((dir, k))`, write
 /// the state after every `k`-th epoch, epoch 0 included, to `dir/e{epoch:05}.bin` (six digits when
 /// `epochs` has six). With `hold = Some(k)`, stop once both halves have been answered for `k`
 /// consecutive epochs, saving that last state too.
@@ -87,13 +100,14 @@ fn run(
     (adamw, recipe): (AdamW, recipe::Recipe),
     epochs: usize,
     curve: &mut impl Write,
-    (save, hold): (Option<(&Path, usize)>, Option<usize>),
+    (save, hold, cells): (Option<(&Path, usize)>, Option<usize>, usize),
 ) -> Result<Summary> {
-    let split = Split::new(seed);
+    let mut split = Split::new(seed);
+    split.train.truncate(cells);
     let mut engine = Engine::new(cuda, shape, &data::initial(seed, shape.width, shape.depth, shape.hidden))?;
     let mut sampler = Sampler::new(seed, split.train.len());
     let updates = split.train.len().div_ceil(data::BATCH);
-    let mut summary = Summary::new();
+    let mut summary = Summary::new(split.train.len());
     let Shape { width, depth, hidden, .. } = shape;
     let digits = epochs.to_string().len().max(5);
     let checkpoint = |engine: &Engine, epoch: usize, last: bool| -> Result<()> {
@@ -142,11 +156,11 @@ fn adamw(trial: &str) -> Result<AdamW> {
 /// that run, one row of `probe::HEADER` in `DIR/metrics.csv` (S1, S2 of `task.md`), or one row of
 /// `spectrum::HEADER` in `DIR/spectra.csv` (S3), or one row of `drift::HEADER` per pair of
 /// consecutive checkpoints in `DIR/drift.csv` (S7a).
-fn measure(cmd: &str, args: &[String], input_norm: bool) -> Result<()> {
+fn measure(cmd: &str, args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial] = args else {
         return Err(format!("usage: {cmd} WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS").into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let mut files: Vec<_> = std::fs::read_dir(dir)?
         .map(|e| e.map(|e| e.path()))
@@ -254,11 +268,11 @@ fn measure(cmd: &str, args: &[String], input_norm: bool) -> Result<()> {
 
 /// `attribute WIDTH DEPTH HIDDEN EARLY LATE A B RIVAL`: the weights that carry the change of the
 /// margin of cell `(A, B)` against `RIVAL` between two checkpoints (S7b of `task.md`).
-fn attribute(args: &[String], input_norm: bool) -> Result<()> {
+fn attribute(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, early, late, a, b, rival] = args else {
         return Err("usage: attribute WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B RIVAL".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (a, b, rival): (u32, u32, usize) = (a.parse()?, b.parse()?, rival.parse()?);
     let p = data::P as u32;
     let label = a * (1..p).find(|i| b * i % p == 1).ok_or("b = 0")? % p;
@@ -285,14 +299,14 @@ fn adam_regime(state: &State, adamw: AdamW) -> (f64, f64) {
 /// the whole training half. Writes `OUT/curve.csv`, a line per epoch, and the state every `every`
 /// epochs (`--save EVERY`, 25 by default), `FROM` and the last included; prints the share of
 /// weights with `√v̂ ≥ ε` at the start and the end.
-fn resume(args: &[String], input_norm: bool, every: usize) -> Result<()> {
+fn resume(args: &[String], variant: Variant, every: usize) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, epochs, mode, out] = args else {
         return Err("usage: resume WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM EPOCHS MODE OUT [--save EVERY]".into());
     };
     if every == 0 {
         return Err("--save needs a positive count".into());
     }
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, out, adamw, seed) = (Path::new(dir), Path::new(out), adamw(trial)?, seed.parse::<u32>()?);
     let recipe = recipe::Recipe::parse(trial)?;
     let (from, epochs): (usize, usize) = (from.parse()?, epochs.parse()?);
@@ -351,11 +365,11 @@ fn resume(args: &[String], input_norm: bool, every: usize) -> Result<()> {
 /// `DIR` update by update from its checkpoint of epoch `FROM`, in `WINDOWS` windows of `EPOCHS`
 /// epochs, and compares the motion of the windows' centers with three averaged models (S7e of
 /// `task.md`, `average::rows`), in `DIR/average-EPOCHS.csv`.
-fn average(args: &[String], input_norm: bool) -> Result<()> {
+fn average(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, windows, epochs] = args else {
         return Err("usage: average WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM WINDOWS EPOCHS".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, adamw, seed) = (Path::new(dir), adamw(trial)?, seed.parse::<u32>()?);
     let (from, windows, epochs): (usize, usize, usize) = (from.parse()?, windows.parse()?, epochs.parse()?);
     let split = Split::new(seed);
@@ -404,7 +418,7 @@ fn checkpoints(dir: &Path, from: usize, to: usize) -> Result<Vec<(usize, std::pa
 /// of epochs `FROM, FROM + STRIDE, …` up to `TO`, the change of the effective rank of `K̂` through
 /// `χ_1` and its first-order parts (S7d of `task.md`, `flow::rows`), in `DIR/flow.csv`, or
 /// `DIR/flow-STRIDE.csv` when `STRIDE` is given.
-fn flow(args: &[String], input_norm: bool) -> Result<()> {
+fn flow(args: &[String], variant: Variant) -> Result<()> {
     let usage = "usage: flow WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS FROM TO [STRIDE]";
     let (fixed, stride) = match args {
         [fixed @ .., stride] if args.len() == 9 => (fixed, Some(stride.parse::<usize>()?)),
@@ -413,7 +427,7 @@ fn flow(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, from, to] = fixed else {
         return Err(usage.into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let from: usize = from.parse()?;
     let mut found = checkpoints(dir, from, to.parse()?)?;
@@ -433,11 +447,11 @@ fn flow(args: &[String], input_norm: bool) -> Result<()> {
 /// `DIR/e*.bin` of epochs `FROM..=TO`, which training cells move the margin of `(A, B)` against
 /// `RIVAL` (S7c of `task.md`, `drift::influence`). Writes `DIR/influence-A-B.csv`, a line per
 /// pair of checkpoints, and `DIR/influence-A-B-cells.csv`, a line per training cell.
-fn influence(args: &[String], input_norm: bool) -> Result<()> {
+fn influence(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, dir, seed, trial, a, b, rival, from, to] = args else {
         return Err("usage: influence WIDTH DEPTH HIDDEN DIR SEED LR:WD:EPS A B RIVAL FROM TO".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, adamw, split) = (Path::new(dir), adamw(trial)?, Split::new(seed.parse()?));
     let (a, b, rival, from, to): (u32, u32, usize, usize, usize) =
         (a.parse()?, b.parse()?, rival.parse()?, from.parse()?, to.parse()?);
@@ -464,11 +478,11 @@ fn influence(args: &[String], input_norm: bool) -> Result<()> {
 /// `linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...` (S7i of `task.md`, `lazy::row`): prints, for
 /// each `TO`, how well the model linearized at `DIR/e{FROM}.bin` gives the logits of
 /// `DIR/e{TO}.bin`, with central-difference steps `10⁻⁴` and `10⁻³` of `‖θ‖`.
-fn linear(args: &[String], input_norm: bool) -> Result<()> {
+fn linear(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, dir, seed, from, tos @ ..] = args else {
         return Err("usage: linear WIDTH DEPTH HIDDEN DIR SEED FROM TO...".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (dir, split, from) = (Path::new(dir), Split::new(seed.parse()?), from.parse::<usize>()?);
     let load = |epoch: usize| State::load(&dir.join(format!("e{epoch:05}.bin")));
     let start = load(from)?;
@@ -488,11 +502,11 @@ fn linear(args: &[String], input_norm: bool) -> Result<()> {
 /// `units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B` (S7l of `task.md`): the hidden units whose
 /// pre-activation on `a / b` changes sign from `EARLY` to `LATE`, block after block, with both
 /// values, in binary64.
-fn units(args: &[String], input_norm: bool) -> Result<()> {
+fn units(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, early, late, a, b] = args else {
         return Err("usage: units WIDTH DEPTH HIDDEN EARLY.bin LATE.bin A B".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
     let load = |path: &str| -> Result<Vec<f64>> {
         Ok(State::load(Path::new(path))?.params.into_iter().map(f64::from).collect())
@@ -514,7 +528,7 @@ fn units(args: &[String], input_norm: bool) -> Result<()> {
 /// each checkpoint's logits split between its sources (`rest::sources`), one row per source in
 /// `OUT.csv`, with its share, its power and its part of the margin of cell `(A, B)` against
 /// `RIVAL`, and a summary with the rest's spectrum on the standard output.
-fn rest(args: &[String], input_norm: bool) -> Result<()> {
+fn rest(args: &[String], variant: Variant) -> Result<()> {
     let (args, cell) = match args {
         [rest @ .., flag, a, b, rival] if flag == "--cell" => (rest, Some((a.parse()?, b.parse()?, rival.parse()?))),
         _ => (args, None),
@@ -522,7 +536,7 @@ fn rest(args: &[String], input_norm: bool) -> Result<()> {
     let [width, depth, hidden, out, files @ ..] = args else {
         return Err("usage: rest WIDTH DEPTH HIDDEN OUT.csv FILE.bin... [--cell A B RIVAL]".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let mut out = std::fs::File::create(out)?;
     writeln!(out, "epoch,source,share,power,cell,column_share,other_share,cell_column,cell_other")?;
     for file in files {
@@ -595,11 +609,11 @@ fn rest(args: &[String], input_norm: bool) -> Result<()> {
 /// `decompose::HEADER` per checkpoint in `OUT.csv`, with the change since the previous file, and
 /// the task part's character amplitudes and phases in `OUT-frequencies.csv`. The split of `SEED`
 /// marks the held-out cells.
-fn decompose(args: &[String], input_norm: bool) -> Result<()> {
+fn decompose(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, seed, out, files @ ..] = args else {
         return Err("usage: decompose WIDTH DEPTH HIDDEN SEED OUT FILE.bin...".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let held = decompose::held_mask(&Split::new(seed.parse()?));
     let mut rows = std::fs::File::create(format!("{out}.csv"))?;
     writeln!(rows, "{}", decompose::HEADER)?;
@@ -625,11 +639,11 @@ fn decompose(args: &[String], input_norm: bool) -> Result<()> {
 /// SiLU and write channel of each checkpoint read through products of characters, one row of
 /// `characters::HEADER` each in `OUT.csv`, and a summary per block on the standard output. The
 /// epoch is read from the file name `e*.bin`.
-fn characters(args: &[String], input_norm: bool) -> Result<()> {
+fn characters(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, out, files @ ..] = args else {
         return Err("usage: characters WIDTH DEPTH HIDDEN OUT.csv FILE.bin...".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let mut out = std::fs::File::create(out)?;
     writeln!(out, "{}", characters::HEADER)?;
     for file in files {
@@ -648,12 +662,12 @@ fn characters(args: &[String], input_norm: bool) -> Result<()> {
 /// `neurons WIDTH DEPTH HIDDEN OUT.csv FILE.bin...` (S14 of `task.md`): each unit of block 0 read
 /// as a max-margin neuron of arXiv 2311.07568, one row of `neurons::HEADER` per unit and checkpoint
 /// in `OUT.csv`, and a summary line per checkpoint.
-fn neurons(args: &[String], input_norm: bool) -> Result<()> {
+fn neurons(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, out, files @ ..] = args else {
         return Err("usage: neurons WIDTH DEPTH HIDDEN OUT.csv FILE.bin...".into());
     };
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
-    if input_norm {
+    let shape = Shape::parse(width, depth, hidden, variant)?;
+    if variant.input_norm {
         return Err("neurons reads mask 643, where block 0 reads x₀ itself".into());
     }
     let mut out = std::fs::File::create(out)?;
@@ -673,15 +687,42 @@ fn neurons(args: &[String], input_norm: bool) -> Result<()> {
 
 /// `figures WIDTH DEPTH HIDDEN DIR OUT.json`: the data of the Field Notes article on Dirichlet
 /// clocks from the `--hold` cohort in `DIR` (`figures::export`).
-fn figures(args: &[String], input_norm: bool) -> Result<()> {
+fn figures(args: &[String], variant: Variant) -> Result<()> {
     let [width, depth, hidden, dir, out] = args else {
         return Err("usage: figures WIDTH DEPTH HIDDEN DIR OUT.json".into());
     };
-    if input_norm {
+    if variant.input_norm {
         return Err("figures reads mask 643, where block 0 reads x₀ itself".into());
     }
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     std::fs::write(out, figures::export(shape, Path::new(dir))?)?;
+    Ok(())
+}
+
+/// `explain WIDTH 1 HIDDEN OUT.csv SEED FILE.bin...`: the interventions of S15 of `task.md` on the
+/// checkpoints of one seed (`explain::checkpoint`), all of them on the last file and the short list on
+/// the others. The main frequencies are those of the last file.
+fn explain(args: &[String], variant: Variant) -> Result<()> {
+    let [width, depth, hidden, out, seed, files @ .., last] = args else {
+        return Err("usage: explain WIDTH 1 HIDDEN OUT.csv SEED FILE.bin...".into());
+    };
+    let shape = Shape::parse(width, depth, hidden, variant)?;
+    if shape.depth != 1 || variant.input_norm {
+        return Err("explain reads one block under mask 643".into());
+    }
+    let seed: u32 = seed.parse()?;
+    let main = explain::main_frequencies(&State::load(Path::new(last))?.params, shape);
+    let mut out = std::io::BufWriter::new(std::fs::File::create(out)?);
+    writeln!(out, "{}", explain::HEADER)?;
+    for (place, file) in files.iter().chain([last]).enumerate() {
+        let path = Path::new(file);
+        let epoch: usize =
+            path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix('e')).ok_or("e*.bin")?.parse()?;
+        let state = State::load(path)?;
+        for row in explain::checkpoint((seed, epoch), &state.params, shape, &main, place == files.len()) {
+            writeln!(out, "{row}")?;
+        }
+    }
     Ok(())
 }
 
@@ -765,6 +806,16 @@ fn take_mask(args: &mut Vec<String>) -> Result<bool> {
     }
 }
 
+/// Takes `--bound C` out of `args`: the bound of bounded-silu, or `None`, SiLU, without the option.
+fn take_bound(args: &mut Vec<String>) -> Result<Option<f64>> {
+    let Some(place) = args.iter().position(|argument| argument == "--bound") else {
+        return Ok(None);
+    };
+    let bound: f64 = args.get(place + 1).ok_or("--bound needs a number")?.parse()?;
+    args.drain(place..place + 2);
+    if bound > 0.0 && bound.is_finite() { Ok(Some(bound)) } else { Err("--bound needs a positive number".into()) }
+}
+
 /// Strip `FLAG N` from `args`: `Some(N)`, or `None` without the flag.
 fn take_count(args: &mut Vec<String>, flag: &str) -> Result<Option<usize>> {
     let Some(i) = args.iter().position(|a| a == flag) else {
@@ -777,46 +828,49 @@ fn take_count(args: &mut Vec<String>, flag: &str) -> Result<Option<usize>> {
 
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let input_norm = take_mask(&mut args)?;
+    let variant = Variant { input_norm: take_mask(&mut args)?, bound: take_bound(&mut args)? };
     if args.first().is_some_and(|c| c == "attribute") {
-        return attribute(&args[1..], input_norm);
+        return attribute(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "units") {
-        return units(&args[1..], input_norm);
+        return units(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "linear") {
-        return linear(&args[1..], input_norm);
+        return linear(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "resume") {
         let every = take_count(&mut args, "--save")?.unwrap_or(25);
-        return resume(&args[1..], input_norm, every);
+        return resume(&args[1..], variant, every);
     }
     if args.first().is_some_and(|c| c == "average") {
-        return average(&args[1..], input_norm);
+        return average(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "flow") {
-        return flow(&args[1..], input_norm);
+        return flow(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "influence") {
-        return influence(&args[1..], input_norm);
+        return influence(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "rest") {
-        return rest(&args[1..], input_norm);
+        return rest(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "decompose") {
-        return decompose(&args[1..], input_norm);
+        return decompose(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "characters") {
-        return characters(&args[1..], input_norm);
+        return characters(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "neurons") {
-        return neurons(&args[1..], input_norm);
+        return neurons(&args[1..], variant);
+    }
+    if args.first().is_some_and(|c| c == "explain") {
+        return explain(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "readout") {
         return readout(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "figures") {
-        return figures(&args[1..], input_norm);
+        return figures(&args[1..], variant);
     }
     if args.first().is_some_and(|c| c == "edge") {
         return edge(&args[1..]);
@@ -824,25 +878,27 @@ fn main() -> Result<()> {
     if let Some(cmd @ ("metrics" | "spectra" | "drift" | "rivals" | "margins" | "velocity")) =
         args.first().map(String::as_str)
     {
-        return measure(cmd, &args[1..], input_norm);
+        return measure(cmd, &args[1..], variant);
     }
-    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--mask 643|647]";
+    let usage = "usage: train WIDTH DEPTH HIDDEN OUT SEEDS EPOCHS LR:WD[:EPS]... [--save EVERY] [--hold EPOCHS] [--cells COUNT] [--mask 643|647] [--bound C]";
     let every = take_count(&mut args, "--save")?;
     let hold = take_count(&mut args, "--hold")?;
+    let cells = take_count(&mut args, "--cells")?.unwrap_or(HALF).min(HALF);
     let [cmd, width, depth, hidden, out, seeds, epochs, trials @ ..] = &args[..] else {
         return Err(usage.into());
     };
     if cmd != "train" || trials.is_empty() {
         return Err(usage.into());
     }
-    let shape = Shape::parse(width, depth, hidden, input_norm)?;
+    let shape = Shape::parse(width, depth, hidden, variant)?;
     let epochs: usize = epochs.parse()?;
     let seeds: Vec<u32> = seeds.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
     // Runs of mask 643 keep the names they had before mask 647.
-    let prefix = if input_norm { "m647-" } else { "" };
-    let name = format!("{prefix}w{}-d{}-h{}", shape.width, shape.depth, shape.hidden);
+    let prefix = if variant.input_norm { "m647-" } else { "" };
+    let activation = variant.bound.map_or(String::new(), |bound| format!("bounded-{bound}-"));
+    let name = format!("{prefix}{activation}w{}-d{}-h{}", shape.width, shape.depth, shape.hidden);
     let open = |file: String, header: &str| -> Result<std::fs::File> {
         let path = out.join(file);
         let fresh = !path.exists();
@@ -872,7 +928,7 @@ fn main() -> Result<()> {
                 (adamw, recipe::Recipe::parse(trial)?),
                 epochs,
                 &mut curve,
-                (every.map(|k| (dir.as_path(), k)), hold),
+                (every.map(|k| (dir.as_path(), k)), hold, cells),
             )?;
             curve.flush()?;
             let seconds = start.elapsed().as_secs_f64();
@@ -884,8 +940,8 @@ fn main() -> Result<()> {
             )?;
             println!(
                 "lr {rate} wd {decay} eps {epsilon} seed {seed}: first full {first:>4}, lapses after {:>4}, last miss {:>4}, \
-                 {} epochs, final {}/{} train, {}/{} held out, {seconds:.1}s",
-                s.lapses, s.last_miss, s.epochs, s.final_train, HALF, s.final_heldout, HALF
+                 {} epochs, final {}/{cells} train, {}/{} held out, {seconds:.1}s",
+                s.lapses, s.last_miss, s.epochs, s.final_train, s.final_heldout, HALF
             );
         }
     }
@@ -900,7 +956,7 @@ mod tests {
     /// after the first full epoch.
     #[test]
     fn hold_counts_consecutive_full_epochs() {
-        let mut s = Summary::new();
+        let mut s = Summary::new(HALF);
         let scores = [(HALF, HALF - 1), (HALF, HALF), (HALF, HALF), (HALF - 1, HALF), (HALF, HALF), (HALF, HALF)];
         let held: Vec<bool> = (1..).zip(scores).map(|(epoch, (t, h))| s.record(epoch, t, h, Some(3))).collect();
         assert_eq!(held, [false; 6]);
@@ -915,7 +971,9 @@ mod tests {
     #[test]
     #[ignore = "requires NVIDIA CUDA"]
     fn gpu_matches_the_binary64_reference() -> Result<()> {
-        let masks = |shape: Shape| [shape, Shape { input_norm: true, ..shape }];
+        let masks = |shape: Shape| {
+            [shape, Shape { input_norm: true, ..shape }, Shape { bound: Some(6.0), ..shape }, Shape { bound: Some(0.5), ..shape }]
+        };
         for shape in [Shape::new(16, 4, 16), Shape::new(24, 2, 32)].into_iter().flat_map(masks) {
             let weights = data::initial(11, shape.width, shape.depth, shape.hidden);
             let mut engine = Engine::new(&Cuda::new()?, shape, &weights)?;

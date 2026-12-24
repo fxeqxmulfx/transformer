@@ -209,7 +209,7 @@ impl Engine {
         self.a.part_mut(0..n)?.write(&column(0))?;
         self.b.part_mut(0..n)?.write(&column(1))?;
         self.labels.part_mut(0..n)?.write(&column(2))?;
-        let Shape { width: w, depth, hidden: h, input_norm } = self.shape;
+        let Shape { width: w, depth, hidden: h, input_norm, .. } = self.shape;
         let (k, eps) = (&self.k, RMS_EPS as f32);
         k.norm_rows(matrix(P, w), &self.params.part(0..P * w)?, &mut self.table, P, w, eps)?;
         k.operands(matrix(n, w), &self.a, &self.b, &self.table, &mut self.states[0].part_mut(0..n * w)?, n, P, w)?;
@@ -225,7 +225,11 @@ impl Engine {
                 x.part(0..n * w)?
             };
             k.mm_nn(matrix(n, h), &input, &up, &mut self.pres[l].part_mut(0..n * h)?, n, w, h)?;
-            k.silu(line(n * h), &self.pres[l].part(0..n * h)?, &mut self.acts[l].part_mut(0..n * h)?, n * h)?;
+            let (raised, mut act) = (self.pres[l].part(0..n * h)?, self.acts[l].part_mut(0..n * h)?);
+            match self.shape.bound {
+                None => k.silu(line(n * h), &raised, &mut act, n * h)?,
+                Some(c) => k.bounded_silu(line(n * h), &raised, &mut act, n * h, c as f32, (2.0 / c) as f32)?,
+            }
             k.mm_nn(
                 matrix(n, w),
                 &self.acts[l].part(0..n * h)?,
@@ -336,7 +340,7 @@ impl Engine {
 
     /// The gradient of every weight from the gradient of the logits of the `n` rows in `dlogits`.
     fn backprop(&mut self, n: usize) -> Result<()> {
-        let Shape { width: w, depth, hidden: h, input_norm } = self.shape;
+        let Shape { width: w, depth, hidden: h, input_norm, .. } = self.shape;
         let (k, eps) = (&self.k, RMS_EPS as f32);
         let dlogits = self.dlogits.part(0..n * P)?;
         let [d0, d1] = &mut self.dx;
@@ -367,13 +371,14 @@ impl Engine {
                 w,
                 h,
             )?;
-            k.silu_back(
-                line(n * h),
-                &self.pres[l].part(0..n * h)?,
-                &self.dact.part(0..n * h)?,
-                &mut self.dpre.part_mut(0..n * h)?,
-                n * h,
-            )?;
+            let (raised, dact) = (self.pres[l].part(0..n * h)?, self.dact.part(0..n * h)?);
+            let mut dpre = self.dpre.part_mut(0..n * h)?;
+            match self.shape.bound {
+                None => k.silu_back(line(n * h), &raised, &dact, &mut dpre, n * h)?,
+                Some(c) => {
+                    k.bounded_silu_back(line(n * h), &raised, &dact, &mut dpre, n * h, c as f32, (2.0 / c) as f32)?
+                }
+            }
             let dpre = self.dpre.part(0..n * h)?;
             let x = self.states[l].part(0..n * w)?;
             let input = if input_norm { self.inputs[l].part(0..n * w)? } else { self.states[l].part(0..n * w)? };

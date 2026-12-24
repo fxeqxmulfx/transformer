@@ -224,7 +224,7 @@ mod tests {
             }
             for q in 1..P {
                 let direct: f64 = row(q).iter().zip(&x0).map(|(r, x)| r * x).sum();
-                let units: f64 = s.iter().zip(&block.pre).map(|([_, _, o], &p)| model::silu(p) * o[log[q]]).sum();
+                let units: f64 = s.iter().zip(&block.pre).map(|([_, _, o], &p)| shape.activate(p) * o[log[q]]).sum();
                 let rebuilt = direct + shape.gain() / block.scale * units;
                 assert!((rebuilt - z[q]).abs() < 1e-12, "q {q}: {rebuilt} against {}", z[q]);
             }

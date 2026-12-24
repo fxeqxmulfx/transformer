@@ -177,7 +177,7 @@ pub fn signals(w: &[f64], shape: Shape) -> Vec<(usize, &'static str, usize, Vec<
             out.push((l, "pre", k, traces.iter().map(|t| t[l].0[k]).collect()));
         }
         for k in 0..shape.hidden {
-            out.push((l, "act", k, traces.iter().map(|t| model::silu(t[l].0[k])).collect()));
+            out.push((l, "act", k, traces.iter().map(|t| shape.activate(t[l].0[k])).collect()));
         }
         for c in 0..shape.width {
             out.push((l, "write", c, traces.iter().map(|t| t[l].1[c]).collect()));
