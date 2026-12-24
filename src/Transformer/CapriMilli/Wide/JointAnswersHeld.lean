@@ -2,6 +2,7 @@ module
 
 public import Transformer.CapriMilli.Wide.JointAnswers
 public import Transformer.CapriMilli.Wide.Features
+public import Transformer.CapriMilli.Wide.JointRateSquares
 
 /-!
 # A much wider Capri-Milli, the table and all matrices trained together: right answers for good
@@ -26,11 +27,6 @@ open Transformer.Grokking.FlatSpectrum.DivisionSum (Question)
 open Transformer.Grokking.Protocol.AdamConvergence (initialLaw undecayedStart)
 
 namespace Transformer.CapriMilli.Wide
-
-/-- The offsets and the gains start at `0` and `1`. -/
-theorem abs_undecayedStart_le_one {shape : Shape} (coordinate : Coordinate shape) :
-    |undecayedStart shape coordinate| ≤ 1 := by
-  cases coordinate <;> simp [undecayedStart]
 
 /-- **The table and all matrices trained together answer every question right from some step on**,
 with probability as close to `1` as one likes, if the offsets and the gains stay at their start.

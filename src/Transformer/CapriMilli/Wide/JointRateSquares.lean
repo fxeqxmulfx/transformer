@@ -1,13 +1,15 @@
 module
 
 public import Transformer.CapriMilli.V3.Cap
+public import Transformer.Grokking.Protocol.AdamConvergence.RegionNetwork
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
 /-!
 # A much wider Capri-Milli at one learning rate: the squares of the decayed weights
 
 The weight decay of `jointLoss` is `decay / 2` times `decayedSquares`: the sum of the squares of the
-table and of all matrices. Near a point with small squares they stay small (`decayedSquares_le`).
+table and of all matrices. Near a point with small squares they stay small (`decayedSquares_le`). The
+other weights, the offsets and the gains, start at `0` and `1` (`abs_undecayedStart_le_one`).
 
 Source: `experiments/capri_milli_v3/capri_milli_v3.cu`, which decays the table and the matrices and
 not the offsets and the gains.
@@ -16,6 +18,7 @@ not the offsets and the gains.
 @[expose] public section
 
 open Transformer.CapriMilli.V3
+open Transformer.Grokking.Protocol.AdamConvergence (undecayedStart)
 
 namespace Transformer.CapriMilli.Wide
 
@@ -39,6 +42,11 @@ theorem decayedSquares_le {shape : Shape} (first second : EuclideanSpace ℝ (Co
   split_ifs
   · nlinarith [sq_nonneg (first coordinate - 2 * second coordinate)]
   · positivity
+
+/-- The offsets and the gains start at `0` and `1`. -/
+theorem abs_undecayedStart_le_one {shape : Shape} (coordinate : Coordinate shape) :
+    |undecayedStart shape coordinate| ≤ 1 := by
+  cases coordinate <;> simp [undecayedStart]
 
 /-! The witness: the zero weights of a shape with `128` channels. -/
 
