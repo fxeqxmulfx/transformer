@@ -110,4 +110,12 @@ theorem abs_thinned_sub_le (chosen : Fin few → Fin units)
     simpa [thinned, withLast, only] using radius_nonneg
   | _ => exact near _
 
+/-! The witnesses: a network of `3` units and the first two units of it. -/
+
+example : Function.Injective (groupPlace (heads := 1) (bands := 1) (few := 2) (units := 3)
+    (Fin.castLE (by decide))) := groupPlace_injective (Fin.castLE_injective _)
+
+example := abs_thinned_sub_le (heads := 1) (bands := 1) (few := 2) (units := 3)
+  (Fin.castLE (by decide)) (first := 0) (second := 0) le_rfl (by simp)
+
 end Transformer.CapriMilli.Wide

@@ -175,4 +175,24 @@ theorem exists_good (enough : 903264 ≤ (few : ℕ)) {activationBound : ℝ}
         ((dist_pi_le_iff radius_pos.le).2 fun coordinate => close coordinate)
     exact ⟨(near inner).1, has other inner⟩
 
+/-! The witnesses: `903264` units, all variances `1`, and the trivial probability `1`. -/
+
+example := startLaw_map_thinned (heads := 1) (bands := 1) (few := 2) (units := 2) (chosen := id)
+  Function.injective_id 1 1 1 1 1
+
+example := isOpen_independent_of_continuous (features := fun (point : ℝ) (_ _ : Fin 1) => point)
+  fun _ _ => continuous_id
+
+example := ae_independent_of_group (heads := 1) (bands := 1) (few := 903264) le_rfl
+  (activationBound := 6) (by norm_num) (table := 1) (attention := 1) (out := 1) (up := 1) one_pos
+  one_pos one_pos one_pos
+
+example := exists_good (heads := 1) (bands := 1) (few := 903264) le_rfl (activationBound := 6)
+  (by norm_num) (table := 1) (attention := 1) (out := 1) (up := 1) one_pos one_pos one_pos one_pos
+  (level := 1) (chance := 1) one_pos (by
+    have := isProbabilityMeasure_initialLaw decays (startVariance (heads := 1) (bands := 1)
+      (units := 903264) 1 1 1 1 0) (undecayedStart (divisionShape (widened 1 1 903264)))
+    rw [ENNReal.ofReal_one]
+    exact prob_le_one)
+
 end Transformer.CapriMilli.Wide

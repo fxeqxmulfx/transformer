@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriMilli.Wide.JointRateMost
+public import Transformer.CapriMilli.Wide.JointRateStartFit
 public import Transformer.CapriMilli.Wide.JointRateSquares
 
 /-!
@@ -33,19 +33,6 @@ open Transformer.Grokking.Protocol.AdamConvergence (initialLaw isProbabilityMeas
 namespace Transformer.CapriMilli.Wide
 
 variable {heads bands units : ℕ+}
-
-theorem card_channel_widened : Fintype.card
-    (Capri.Channel (divisionShape (widened heads bands units)).toShape) = channelsOf heads bands :=
-  card_channel _
-
-/-- The sum of one number over the entries of a square matrix. -/
-theorem sum_channels (value : ℝ) :
-    (∑ _output : Capri.Channel (divisionShape (widened heads bands units)).toShape,
-      ∑ _input : Capri.Channel (divisionShape (widened heads bands units)).toShape, value) =
-        (channelsOf heads bands : ℝ) ^ 2 * value := by
-  rw [Finset.sum_const, Finset.sum_const, Finset.card_univ, card_channel_widened, nsmul_eq_mul,
-    nsmul_eq_mul]
-  ring
 
 /-- The matrix `Down` starts small enough, except with a small probability. -/
 theorem down_event {table attention out up down : NNReal} {spread chance : ℝ}
@@ -94,36 +81,15 @@ theorem exists_rateStart {chance : ℝ} (chance_pos : 0 < chance) :
           (undecayedStart (divisionShape (widened heads bands units))) {start |
             ¬ (RateStart activationBound (rowSize level (channelsOf heads bands)) share radius
               spread start ∧ decayedSquares start ≤ total)} ≤ ENNReal.ofReal chance := by
-  set part := chance / 16 with part_eq
-  have part_pos : 0 < part := by positivity
-  obtain ⟨channelBound, fits⟩ := exists_channels_fit part_pos
+  obtain ⟨channelBound, groups⟩ := exists_goodGroup (chance := chance / 8) (by positivity)
   refine ⟨channelBound, fun heads bands wide activationBound bound_pos level level_pos level_le
     table attention out up table_eq attention_pos out_pos up_pos little spread spread_pos => ?_⟩
   have eps_pos := rowEps_pos
   have channels := channelsOf_pos heads bands
-  have table_pos : 0 < table := by
-    rw [← NNReal.coe_pos, table_eq]
-    positivity
-  have attention_real : (0 : ℝ) < attention := attention_pos
-  have value_eq : valueVariance (startVariance (heads := heads) (bands := bands)
-      (units := groupSize) table attention out up 0) (lastBlock _) =
-        (channelsOf heads bands : ℝ) ^ 2 * attention :=
-      sum_channels (heads := heads) (bands := bands) (units := groupSize) (attention : ℝ)
-  have out_eq : outVariance (startVariance (heads := heads) (bands := bands)
-      (units := groupSize) table attention out up 0) (lastBlock _) =
-        (channelsOf heads bands : ℝ) ^ 2 * out :=
-      sum_channels (heads := heads) (bands := bands) (units := groupSize) (out : ℝ)
-  have fit := fits (widened heads bands groupSize) wide level level_pos
-    (startVariance table attention out up 0)
-    (undecayedStart (divisionShape (widened heads bands groupSize))) (fun _ _ => table_eq)
-    (by rw [value_eq]; positivity) (by
-      rw [value_eq, out_eq]
+  obtain ⟨good, good_closed, seldom, radius, radius_pos, gap, gap_pos, near⟩ := groups heads bands
+    wide bound_pos level_pos table attention out up table_eq attention_pos out_pos up_pos (by
       have : 0 ≤ level * rowEps * chance ^ 2 := by positivity
-      rw [part_eq]
       linarith)
-  obtain ⟨good, good_closed, seldom, radius, radius_pos, gap, gap_pos, near⟩ := exists_good
-    (heads := heads) (bands := bands) (few := groupSize) le_rfl bound_pos table_pos attention_pos
-      out_pos up_pos part_pos fit
   refine ⟨gap ^ 2 / (4 * 903264), by positivity, radius, radius_pos,
     chance / 4 * spread / channelsOf heads bands, by positivity,
     fun units enough down down_le => ?_⟩
@@ -142,7 +108,7 @@ theorem exists_rateStart {chance : ℝ} (chance_pos : 0 < chance) :
   have group_event := measure_most_le (law := law)
     (good := fun each => groupNetwork each ⁻¹' good) (fun each =>
       good_closed.measurableSet.preimage (measurable_thinned _)) (chance :=
-        ENNReal.ofReal (2 * part)) fun each => by
+        ENNReal.ofReal (chance / 8)) fun each => by
       refine (le_of_eq (Measure.map_apply (μ := law) (measurable_thinned (groupOf each))
         good_closed.measurableSet.compl).symm).trans ?_
       exact (congrArg (fun measure => measure goodᶜ) (startLaw_map_thinned
@@ -179,7 +145,6 @@ theorem exists_rateStart {chance : ℝ} (chance_pos : 0 < chance) :
     rw [← ENNReal.ofReal_ofNat 2, ← ENNReal.ofReal_mul (by norm_num), ← ENNReal.ofReal_add
       (by positivity) (by positivity), ← ENNReal.ofReal_add (by positivity) (by positivity)]
     refine ENNReal.ofReal_le_ofReal ?_
-    rw [part_eq]
     linarith
 
 end Transformer.CapriMilli.Wide

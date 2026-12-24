@@ -144,4 +144,12 @@ theorem norm_gradient_lastStageLoss_ge (one_pass : shape.passes = 1) {activation
   have := rootSize_last_le bound_pos (WithLp.ofLp parameters) question
   gcongr
 
+/-! The witnesses: the recorded shape and the weights `0`. `JointRateWitness.lean` applies
+`norm_gradient_lastStageLoss_ge` to a random start. -/
+
+example := sq_norm_gradient_lastStageLoss_le (shape := trainedShape) rfl 6 1 (pace := fun _ => 1)
+  (fun _ => rfl) (fun _ => zero_le_one) 0
+
+example := rootSize_last_le (shape := trainedShape) (activationBound := 6) (by norm_num) 0
+
 end Transformer.CapriMilli.Wide

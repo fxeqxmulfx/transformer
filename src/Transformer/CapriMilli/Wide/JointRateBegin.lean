@@ -53,20 +53,21 @@ theorem log_classes_lt : Real.log 97 < 5 := by
 
 variable {shape : Shape}
 
-/-- **The mean loss at a start with a small last matrix.** -/
-theorem meanLoss_start_le (one_pass : shape.passes = 1) {activationBound : ℝ}
+/-- **At a start with a small last matrix the logits of a question are nearly equal.** -/
+theorem abs_logits_sub_le (one_pass : shape.passes = 1) {activationBound : ℝ}
     (bound_pos : 0 < activationBound) {size : ℝ} (size_pos : 0 < size)
     {parameters : EuclideanSpace ℝ (Coordinate (divisionShape shape))}
     (even : EvenNetwork size activationBound (WithLp.ofLp parameters))
     (small : 25 * size * (activationBound ^ 2 * ((divisionShape shape).projectedWidth *
-      ‖lastDown (WithLp.ofLp parameters)‖ ^ 2)) ≤ 4 * rowEps) :
-    meanLoss activationBound Finset.univ parameters ≤ 6 * size + 6 := by
+      ‖lastDown (WithLp.ofLp parameters)‖ ^ 2)) ≤ 4 * rowEps)
+    (question : Question) (other target : Token (divisionShape shape).toShape) :
+    |questionLogits activationBound (WithLp.ofLp parameters) question other -
+      questionLogits activationBound (WithLp.ofLp parameters) question target| ≤ 6 * size + 1 := by
   have eps_pos := rowEps_pos
   set width := activationBound ^ 2 * ((divisionShape shape).projectedWidth *
     ‖lastDown (WithLp.ofLp parameters)‖ ^ 2) with width_eq
   have width_nonneg : 0 ≤ width := by positivity
-  refine (meanLoss_lt_of_questionLoss_lt (fun question => ?_) ⟨((0, 1), 0), by simp⟩).le
-  rw [questionLoss, questionLogits_eq_scoresAfter one_pass]
+  rw [questionLogits_eq_scoresAfter one_pass]
   set vector := product (lastFeatures activationBound (WithLp.ofLp parameters))
     (lastDown (WithLp.ofLp parameters)) question with vector_eq
   set write := written rowEps (lastFeatures activationBound (WithLp.ofLp parameters))
@@ -93,8 +94,7 @@ theorem meanLoss_start_le (one_pass : shape.passes = 1) {activationBound : ℝ}
       exact_mod_cast (divisionShape shape).passes.pos
     nlinarith [sq_nonneg (writeScale (divisionShape shape)), mul_le_mul layers passes zero_le_one
       (zero_le_one.trans layers)]
-  set target := residueToken (shape := shape) (answer question) with target_eq
-  have moved (other : Token (divisionShape shape).toShape) :
+  have moved :
       |writeScale (divisionShape shape) * (write ⬝ᵥ (tableRow (WithLp.ofLp parameters) other -
         tableRow (WithLp.ofLp parameters) target))| ≤ 1 := by
     refine abs_le_of_sq_le_sq ?_ zero_le_one
@@ -116,18 +116,36 @@ theorem meanLoss_start_le (one_pass : shape.passes = 1) {activationBound : ℝ}
         _ ≤ 1 := by
             rw [one_mul, div_mul_eq_mul_div, div_le_one eps_pos]
             linarith
-  have cost := crossEntropy_le_of_behind (target := target) (behind := 6 * size + 1)
-    (scores := scoresAfter (writeScale (divisionShape shape)) (tableRow (WithLp.ofLp parameters))
-      (lastStream activationBound (WithLp.ofLp parameters) question) write) fun other => by
-    have step := (abs_le.1 (moved other)).2
-    have first := (abs_le.1 (even.lead question other)).2
-    have second := (abs_le.1 (even.lead question target)).1
-    rw [dotProduct_sub, dotProduct_comm write, dotProduct_comm write, mul_sub] at step
-    rw [scoresAfter_eq, scoresAfter_eq]
-    linarith
+  rw [dotProduct_sub, dotProduct_comm write, dotProduct_comm write, mul_sub] at moved
+  have first := abs_le.1 (even.lead question other)
+  have second := abs_le.1 (even.lead question target)
+  rw [scoresAfter_eq, scoresAfter_eq, abs_le]
+  constructor <;> linarith [first.1, first.2, second.1, second.2, (abs_le.1 moved).1,
+    (abs_le.1 moved).2]
+
+/-- **The mean loss at a start with a small last matrix.** -/
+theorem meanLoss_start_le (one_pass : shape.passes = 1) {activationBound : ℝ}
+    (bound_pos : 0 < activationBound) {size : ℝ} (size_pos : 0 < size)
+    {parameters : EuclideanSpace ℝ (Coordinate (divisionShape shape))}
+    (even : EvenNetwork size activationBound (WithLp.ofLp parameters))
+    (small : 25 * size * (activationBound ^ 2 * ((divisionShape shape).projectedWidth *
+      ‖lastDown (WithLp.ofLp parameters)‖ ^ 2)) ≤ 4 * rowEps) :
+    meanLoss activationBound Finset.univ parameters ≤ 6 * size + 6 := by
+  refine (meanLoss_lt_of_questionLoss_lt (fun question => ?_) ⟨((0, 1), 0), by simp⟩).le
+  have cost := crossEntropy_le_of_behind (target := residueToken (shape := shape) (answer question))
+    (behind := 6 * size + 1) (scores := questionLogits activationBound (WithLp.ofLp parameters)
+      question) fun other => by
+    linarith [(abs_le.1 (abs_logits_sub_le one_pass bound_pos size_pos even small question other
+      (residueToken (answer question)))).2]
   have classes : (Fintype.card (Token (divisionShape shape).toShape) : ℝ) = 97 := by
     exact_mod_cast Fintype.card_fin 97
   rw [classes] at cost
+  rw [questionLoss]
   linarith [log_classes_lt]
+
+/-! The witness for two classes. `JointRateWitness.lean` has starts for the two bounds. -/
+
+example := crossEntropy_le_of_behind (scores := fun _ : Fin 2 => 0) (target := 0) (behind := 0)
+  fun _ => by norm_num
 
 end Transformer.CapriMilli.Wide
