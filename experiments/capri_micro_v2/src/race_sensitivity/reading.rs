@@ -46,7 +46,13 @@ pub fn ordered(score: &[f64], wins: &[f64]) -> f64 {
     let (mut above, mut pairs) = (0.0, 0.0);
     for (winner, _) in score.iter().zip(wins).filter(|(_, win)| **win > 0.0) {
         for (loser, _) in score.iter().zip(wins).filter(|(_, win)| **win == 0.0) {
-            above += if winner > loser { 1.0 } else if winner == loser { 0.5 } else { 0.0 };
+            above += if winner > loser {
+                1.0
+            } else if winner == loser {
+                0.5
+            } else {
+                0.0
+            };
             pairs += 1.0;
         }
     }
@@ -87,7 +93,11 @@ pub fn compare(file: &Path, words: &[&str]) -> Result<()> {
                     let kept = super::kept(seed.parse()?);
                     for (column, wanted) in [(3, true), (4, false)] {
                         let part = |all: &[f64]| -> Vec<f64> {
-                            all.iter().zip(&kept).filter(|(_, kept)| **kept == wanted).map(|(value, _)| *value).collect()
+                            all.iter()
+                                .zip(&kept)
+                                .filter(|(_, kept)| **kept == wanted)
+                                .map(|(value, _)| *value)
+                                .collect()
                         };
                         columns[column].push(correlation(&part(&first.strength), &part(&second.strength)));
                     }

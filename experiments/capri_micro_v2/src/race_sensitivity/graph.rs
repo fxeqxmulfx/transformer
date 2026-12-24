@@ -14,12 +14,12 @@ impl Matrix {
         Self { rows, columns, values }
     }
 
-    fn zeros(rows: usize, columns: usize) -> Self {
+    pub fn zeros(rows: usize, columns: usize) -> Self {
         Self::new(rows, columns, vec![0.0; rows * columns])
     }
 
     /// `self += factor · left · right`.
-    fn add_product(&mut self, left: &Self, right: &Self) {
+    pub fn add_product(&mut self, left: &Self, right: &Self) {
         assert!(left.columns == right.rows && self.rows == left.rows && self.columns == right.columns);
         for (row, out) in left.values.chunks_exact(left.columns).zip(self.values.chunks_exact_mut(right.columns)) {
             for (&factor, right) in row.iter().zip(right.values.chunks_exact(right.columns)) {
@@ -31,7 +31,7 @@ impl Matrix {
     }
 
     /// `self += left · rightᵀ`.
-    fn add_product_back(&mut self, left: &Self, right: &Self) {
+    pub fn add_product_back(&mut self, left: &Self, right: &Self) {
         assert!(left.columns == right.columns && self.rows == left.rows && self.columns == right.rows);
         for (row, out) in left.values.chunks_exact(left.columns).zip(self.values.chunks_exact_mut(right.rows)) {
             for (out, right) in out.iter_mut().zip(right.values.chunks_exact(right.columns)) {
@@ -41,7 +41,7 @@ impl Matrix {
     }
 
     /// `self += leftᵀ · right`.
-    fn add_front_product(&mut self, left: &Self, right: &Self) {
+    pub fn add_front_product(&mut self, left: &Self, right: &Self) {
         assert!(left.rows == right.rows && self.rows == left.columns && self.columns == right.columns);
         for (left, right) in left.values.chunks_exact(left.columns).zip(right.values.chunks_exact(right.columns)) {
             for (&factor, out) in left.iter().zip(self.values.chunks_exact_mut(right.len())) {
@@ -52,7 +52,7 @@ impl Matrix {
         }
     }
 
-    fn add(&mut self, other: &Self, factor: f64) {
+    pub fn add(&mut self, other: &Self, factor: f64) {
         self.values.iter_mut().zip(&other.values).for_each(|(own, value)| *own += factor * value);
     }
 }
@@ -235,7 +235,9 @@ impl Graph {
                 Step::Times(left, right) => {
                     for (target, other) in [(left, right), (right, left)] {
                         reach(target, &|out| {
-                            for ((out, slope), other) in out.values.iter_mut().zip(&slope.values).zip(&self.at(other).values) {
+                            for ((out, slope), other) in
+                                out.values.iter_mut().zip(&slope.values).zip(&self.at(other).values)
+                            {
                                 *out += slope * other;
                             }
                         });
@@ -257,7 +259,10 @@ impl Graph {
             .iter()
             .map(|leaf| {
                 let shape = self.at(leaf.0);
-                slopes.get_mut(leaf.0).and_then(Option::take).unwrap_or_else(|| Matrix::zeros(shape.rows, shape.columns))
+                slopes
+                    .get_mut(leaf.0)
+                    .and_then(Option::take)
+                    .unwrap_or_else(|| Matrix::zeros(shape.rows, shape.columns))
             })
             .collect()
     }
@@ -268,7 +273,11 @@ mod tests {
     use super::*;
 
     fn waving(rows: usize, columns: usize, seed: usize) -> Matrix {
-        Matrix::new(rows, columns, (0..rows * columns).map(|at| ((at * 7 + seed * 5) % 13) as f64 / 6.0 - 0.9).collect())
+        Matrix::new(
+            rows,
+            columns,
+            (0..rows * columns).map(|at| ((at * 7 + seed * 5) % 13) as f64 / 6.0 - 0.9).collect(),
+        )
     }
 
     /// Every step in one formula, against central differences.

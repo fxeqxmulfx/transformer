@@ -104,11 +104,9 @@ impl Norm<'_> {
             let (along, along_change) = (dot(&row, &outer), dot(&turn, &outer) + dot(&row, change));
             let (scale, stretch) = (self.scales[place], scale_change[place]);
             for column in 0..columns {
-                change[column] = (change[column]
-                    - along * turn[column]
-                    - along_change * row[column]
-                    - stretch * inner[column])
-                    / scale;
+                change[column] =
+                    (change[column] - along * turn[column] - along_change * row[column] - stretch * inner[column])
+                        / scale;
             }
         }
     }
@@ -180,7 +178,8 @@ impl<'a> Pass<'a> {
         let (rows, row_scales) = normalized(&weights[..shape.up(0)], width);
         let turned_rows = turned(&rows);
         let (rows_back, turned_back) = (transposed(&rows, width), transposed(&turned_rows, width));
-        let raised = gather(&product(&rows, &up, width, hidden), &product(&turned_rows, &up, width, hidden), batch, hidden);
+        let raised =
+            gather(&product(&rows, &up, width, hidden), &product(&turned_rows, &up, width, hidden), batch, hidden);
         let parts: Vec<[f32; 3]> = raised.iter().map(|&value| activation(bound, value)).collect();
         let [active, slope, bend] = [0, 1, 2].map(|part| parts.iter().map(|all| all[part]).collect::<Vec<f32>>());
         let (write, write_scales) = normalized(&product(&active, &down, hidden, width), width);
@@ -413,8 +412,7 @@ impl Trajectory {
                         } else {
                             0.0
                         };
-                    push[index] =
-                        (1.0 - first) * by_moment + 2.0 * (1.0 - second) * pass.gradient[index] * by_variance;
+                    push[index] = (1.0 - first) * by_moment + 2.0 * (1.0 - second) * pass.gradient[index] * by_variance;
                     moment[index] = first * by_moment;
                     variance[index] = second * by_variance;
                 }
@@ -457,8 +455,7 @@ mod tests {
             let differences: Vec<f32> = plus.iter().zip(&minus).map(|(plus, minus)| (plus - minus) / 2e-3).collect();
             let size = |values: &[f32]| values.iter().map(|value| value * value).sum::<f32>().sqrt();
             for part in [0..shape.up(0), shape.up(0)..shape.down(0), shape.down(0)..shape.parameters()] {
-                let gap: Vec<f32> =
-                    part.clone().map(|place| differences[place] - bent[place]).collect();
+                let gap: Vec<f32> = part.clone().map(|place| differences[place] - bent[place]).collect();
                 let relative = size(&gap) / size(&bent[part]);
                 assert!(relative < 2e-3, "{relative}");
             }

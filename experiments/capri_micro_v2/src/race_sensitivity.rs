@@ -16,8 +16,10 @@ use std::f64::consts::TAU;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+mod degree;
 mod forms;
 mod graph;
+mod push;
 mod reading;
 mod reverse;
 
@@ -121,7 +123,8 @@ impl Weights {
     fn slopes(&self, [rows, up, down]: &[Matrix; 3]) -> Vec<f32> {
         let mut table: Vec<f32> = rows.values.iter().map(|&value| value as f32).collect();
         let width = rows.columns;
-        for ((slope, row), &scale) in table.chunks_exact_mut(width).zip(self.rows.chunks_exact(width)).zip(&self.scales) {
+        for ((slope, row), &scale) in table.chunks_exact_mut(width).zip(self.rows.chunks_exact(width)).zip(&self.scales)
+        {
             let row: Vec<f32> = row.iter().map(|&value| value as f32).collect();
             through_norm(&row, scale, slope);
         }
@@ -265,7 +268,9 @@ impl Start {
                 }
                 ["half", shift] => (half, order) = (half + shift.parse::<u32>()?, order + shift.parse::<u32>()?),
                 ["order", shift] => order += shift.parse::<u32>()?,
-                [flip] if flip.starts_with("flip-") => params[part("flip-")?].iter_mut().for_each(|value| *value = -*value),
+                [flip] if flip.starts_with("flip-") => {
+                    params[part("flip-")?].iter_mut().for_each(|value| *value = -*value)
+                }
                 [mix, cosine, shift] if mix.starts_with("mix-") => {
                     let cosine: f32 = cosine.parse()?;
                     let (sine, other) = ((1.0 - cosine * cosine).sqrt(), first(seed + shift.parse::<u32>()?));
@@ -319,8 +324,13 @@ fn train(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Result<
             }
             let start = Start::new(seed, recipe, shape, &fourier)?;
             let zeros = vec![0.0; start.params.len()];
-            let state =
-                State { params: start.params.clone(), moments: zeros.clone(), variances: zeros, maxima: Vec::new(), step: 0 };
+            let state = State {
+                params: start.params.clone(),
+                moments: zeros.clone(),
+                variances: zeros,
+                maxima: Vec::new(),
+                step: 0,
+            };
             engine.restore(&state)?;
             let mut rows = Vec::new();
             for (place, batch) in start.batches(*reads.last().ok_or("no updates")?).iter().enumerate() {
@@ -346,7 +356,12 @@ fn train_host(out: &Path, updates: &str, starts: &str, recipes: &[String]) -> Re
     let (mut file, done) = log(out)?;
     let mut runs = Vec::new();
     for seed in seeds(starts)? {
-        runs.extend(recipes.iter().map(|recipe| (seed, recipe)).filter(|(seed, recipe)| !done.contains(&format!("{recipe}/{seed}"))));
+        runs.extend(
+            recipes
+                .iter()
+                .map(|recipe| (seed, recipe))
+                .filter(|(seed, recipe)| !done.contains(&format!("{recipe}/{seed}"))),
+        );
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -395,10 +410,8 @@ fn gradient(start: &Start, shape: Shape, updates: usize, fourier: &Fourier) -> (
     };
     let (values, slopes): (Vec<f64>, Vec<Vec<f32>>) = (1..=FREQUENCIES).map(read).unzip();
     let parts: Vec<Vec<Vec<f32>>> = std::thread::scope(|scope| {
-        let workers: Vec<_> = slopes
-            .chunks(FREQUENCIES.div_ceil(THREADS))
-            .map(|part| scope.spawn(|| run.back(part.to_vec())))
-            .collect();
+        let workers: Vec<_> =
+            slopes.chunks(FREQUENCIES.div_ceil(THREADS)).map(|part| scope.spawn(|| run.back(part.to_vec()))).collect();
         workers.into_iter().map(|worker| worker.join().expect("a worker goes back")).collect()
     });
     (values, parts.concat())
@@ -431,7 +444,8 @@ fn gradients(directory: &Path, updates: usize, starts: &str, recipe: &str) -> Re
 /// The strengths and slopes of a file of `gradients`.
 fn load(path: &Path) -> Result<(Vec<f64>, Vec<Vec<f32>>)> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let numbers: Vec<f32> = bytes.chunks_exact(4).map(|four| f32::from_le_bytes([four[0], four[1], four[2], four[3]])).collect();
+    let numbers: Vec<f32> =
+        bytes.chunks_exact(4).map(|four| f32::from_le_bytes([four[0], four[1], four[2], four[3]])).collect();
     let (values, slopes) = numbers.split_at(FREQUENCIES);
     Ok((wide(values), slopes.chunks_exact(shape().parameters()).map(<[f32]>::to_vec).collect()))
 }
@@ -449,12 +463,15 @@ fn check(directory: &Path, updates: usize, seed: u32, recipe: &str, steps: &str)
         values
     };
     let random = |place: u64| unit(data::Random(0x64697265637400 + place).normals(shape.parameters(), 1.0));
-    let mut directions: Vec<(String, Vec<f32>)> = (0..3).map(|place| (format!("random-{place}"), random(place))).collect();
+    let mut directions: Vec<(String, Vec<f32>)> =
+        (0..3).map(|place| (format!("random-{place}"), random(place))).collect();
     directions.extend([4, 19].map(|place| (format!("slope-{}", place + 1), unit(slopes[place].clone()))));
     println!("direction,step,correlation,slope,rms_foretold,rms_seen");
     let steps: Vec<f32> = steps.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
-    let jobs: Vec<(&String, &Vec<f32>, f32)> =
-        directions.iter().flat_map(|(name, direction)| steps.iter().map(move |&step| (name, direction, step))).collect();
+    let jobs: Vec<(&String, &Vec<f32>, f32)> = directions
+        .iter()
+        .flat_map(|(name, direction)| steps.iter().map(move |&step| (name, direction, step)))
+        .collect();
     let one = |&(name, direction, step): &(&String, &Vec<f32>, f32)| -> String {
         let end = |sign: f32| {
             let first = start.params.iter().zip(direction).map(|(own, change)| own + sign * step * change).collect();
@@ -463,13 +480,20 @@ fn check(directory: &Path, updates: usize, seed: u32, recipe: &str, steps: &str)
             strengths(&host.state().params, shape, &fourier)
         };
         let (plus, minus) = (end(1.0), end(-1.0));
-        let seen: Vec<f64> = plus.iter().zip(&minus).map(|(plus, minus)| (plus - minus) / f64::from(2.0 * step)).collect();
+        let seen: Vec<f64> =
+            plus.iter().zip(&minus).map(|(plus, minus)| (plus - minus) / f64::from(2.0 * step)).collect();
         let dot = |slope: &Vec<f32>| slope.iter().zip(direction).map(|(slope, change)| f64::from(slope * change)).sum();
         let foretold: Vec<f64> = slopes.iter().map(dot).collect();
         let sum = |left: &[f64], right: &[f64]| left.iter().zip(right).map(|(left, right)| left * right).sum::<f64>();
         let (cross, own, other) = (sum(&seen, &foretold), sum(&foretold, &foretold), sum(&seen, &seen));
         let root = |square: f64| (square / FREQUENCIES as f64).sqrt();
-        format!("{name},{step},{:.4},{:.4},{:.4},{:.4}", cross / (own * other).sqrt(), cross / own, root(own), root(other))
+        format!(
+            "{name},{step},{:.4},{:.4},{:.4},{:.4}",
+            cross / (own * other).sqrt(),
+            cross / own,
+            root(own),
+            root(other)
+        )
     };
     for jobs in jobs.chunks(THREADS) {
         let lines: Vec<String> = std::thread::scope(|scope| {
@@ -503,9 +527,28 @@ pub fn command(args: &[String]) -> Result<()> {
         ["reach", directory, updates, starts, recipe, formula] => {
             forms::reach(Path::new(directory), updates.parse()?, starts, recipe, formula)
         }
-        ["score", out, starts, recipe] => forms::score(Path::new(out), starts, recipe),
+        ["score", out, starts, recipe] => forms::score(Path::new(out), starts, recipe, 0.0),
+        ["score", out, starts, recipe, push] => forms::score(Path::new(out), starts, recipe, push.parse()?),
+        ["degree", directory, updates, starts, recipe] => {
+            degree::degree(Path::new(directory), updates.parse()?, starts, recipe)
+        }
+        ["classes", file, base, up, down, both] => degree::sign_classes(Path::new(file), base, [up, down, both]),
+        ["relations", directory, updates, starts, recipe] => {
+            degree::relations(Path::new(directory), updates.parse()?, starts, recipe)
+        }
+        ["steer", out, directory, updates, starts, recipe, step, count, formula] => push::steer(
+            Path::new(out),
+            Path::new(directory),
+            updates.parse()?,
+            starts,
+            recipe,
+            step.parse()?,
+            count.parse()?,
+            formula,
+        ),
+        ["steered", base, recipe, file] => push::steered(Path::new(base), recipe, Path::new(file)),
         ["judge", scores, outcomes, ..] => forms::judge(Path::new(scores), Path::new(outcomes), &words[3..]),
-        _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge ...".into()),
+        _ => Err("sensitivity train|gradient|check|compare|shares|forms|operator|reach|score|judge|degree|classes|relations|steer|steered ...".into()),
     }
 }
 
@@ -584,7 +627,10 @@ mod tests {
                     strengths(&params, shape, &fourier)[frequency - 1]
                 };
                 let numerical = (moved(1e-3) - moved(-1e-3)) / 2e-3;
-                assert!((f64::from(slopes[at]) - numerical).abs() < 1e-2 * numerical.abs().max(0.05), "{frequency} {at}");
+                assert!(
+                    (f64::from(slopes[at]) - numerical).abs() < 1e-2 * numerical.abs().max(0.05),
+                    "{frequency} {at}"
+                );
             }
         }
     }

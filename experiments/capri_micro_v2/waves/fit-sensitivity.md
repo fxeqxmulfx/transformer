@@ -87,3 +87,13 @@ kind of run with nothing fitted. A formula of degree 2 catches at most `2 W_2 / 
     1.5 times for the sums and differences, 1 for all others.
 17. *Steering* (`steer`): a wave drawn at random is pushed by moving the start along its slope by 0.3 (the start has length 19: 1.6% of it). It wins at 3000 updates in 0.8 of the networks (chance 0.13); along the
     slope of the formula by the same length in 0.4; a random direction of the same length changes nothing (0.13), and all winners but one stay.
+
+*The first push (derived).* At the first weights every cell answers `a` (`⟨r_a, r_a⟩ = 128`), so the loss is about `z_a − z_{a/b}`. The odd half of the activation, `h/2`, gives `z_a` the term `⟨r_a, M r_a⟩/2`,
+`M = Up · Down`; summed over the cells it is the trace of `G M / 2`, `G = Σ_t r_t r_tᵀ`. Its gradient is `G Downᵀ` in `Up`, `Upᵀ G` in `Down`, `r (M + Mᵀ)` in the row `r`. While a gradient keeps its sign, Adam moves every
+weight by the rate, whatever the gradient's size: 0.001 against a deviation of `1/√128 = 0.088`, one deviation in 88 updates. So after some 90 updates every start has been moved by a way that can be written
+down from the start alone (`push.rs`), with one number, its length `τ`, and that is about 1. The formulas with `self-copy` and `gram` are the first terms of this in `τ`: `|ŵ − τ û'|² = |ŵ|² − 2τ Re⟨û', ŵ⟩ + τ² |û'|²`.
+The score that has no fitted weight: `size` (the strength itself) read at the pushed start.
+
+18. With equal powers `size` at the pushed start correlates with the strengths after 450 updates by 0.55 at `τ` = 1 (0.28 at `τ` = 0), more than any quantity of the first weights alone (0.48), with a flat top between 0.7 and 1.5; and the drive, worthless
+    at the start (0.05), gives 0.25 at the pushed start. Two waves of a network differ in the pushed drive because the drives have the classes odd in `Up` alone and odd in `Down` alone.
+19. On the 40 new networks (1008 to 1047) the formula fitted to slopes gives 0.62 at 450 updates, 0.50 at 1000, and 0.70 of the pairs at 3000.

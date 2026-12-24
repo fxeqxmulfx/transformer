@@ -9,7 +9,7 @@ use crate::race_sensitivity::graph::{Matrix, Place};
 use std::path::Path;
 
 /// Every row less the mean of the rows: only what sets a frequency apart from the others chooses.
-fn centered(mut rows: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+pub fn centered(mut rows: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
     let count = rows.len() as f32;
     let mut mean = vec![0.0f32; rows[0].len()];
     rows.iter().for_each(|row| mean.iter_mut().zip(row).for_each(|(mean, value)| *mean += value / count));
@@ -17,12 +17,12 @@ fn centered(mut rows: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
     rows
 }
 
-fn power(values: &[f64]) -> f64 {
+pub fn power(values: &[f64]) -> f64 {
     values.iter().map(|value| value * value).sum()
 }
 
 /// Orthonormal rows that span the given ones.
-fn basis(rows: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+pub fn basis(rows: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
     let mut all: Vec<Vec<f64>> = Vec::new();
     for mut row in rows {
         for _ in 0..2 {
@@ -39,7 +39,7 @@ fn basis(rows: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
     all
 }
 
-fn within(rows: &[Vec<f64>], vector: &[f64]) -> f64 {
+pub fn within(rows: &[Vec<f64>], vector: &[f64]) -> f64 {
     rows.iter().map(|row| row.iter().zip(vector).map(|(row, value)| row * value).sum::<f64>().powi(2)).sum()
 }
 
@@ -87,8 +87,7 @@ pub fn shares(directory: &Path, updates: usize, starts: &str, recipe: &str) -> R
                 }
             }
             found[4] = power(&table[..width]);
-            let (single, double) =
-                (basis(halves(&own.values)), basis([halves(&own.values), halves(&turned)].concat()));
+            let (single, double) = (basis(halves(&own.values)), basis([halves(&own.values), halves(&turned)].concat()));
             let by_unit = |unit: usize| (0..width).map(|row| up[row * shape.hidden + unit]).collect::<Vec<f64>>();
             found[5] = (0..shape.hidden).map(|unit| within(&double, &by_unit(unit))).sum();
             found[6] = power(up) - found[5];
@@ -282,7 +281,7 @@ fn form(units: &mut Units, name: &str) -> Result<Place> {
 }
 
 /// The slopes of a formula for every frequency, less their mean.
-fn form_slopes(weights: &Weights, fourier: &Fourier, name: &str) -> Result<Vec<Vec<f32>>> {
+pub fn form_slopes(weights: &Weights, fourier: &Fourier, name: &str) -> Result<Vec<Vec<f32>>> {
     let mut rows = Vec::new();
     for frequency in 1..=FREQUENCIES {
         let mut units = Units::new(weights, fourier, frequency);
@@ -319,7 +318,10 @@ struct Products {
 
 fn products(slopes: &[Vec<f32>], forms: &[Vec<Vec<f32>>]) -> Products {
     let dot = |left: &[Vec<f32>], right: &[Vec<f32>]| -> f64 {
-        (0..FREQUENCIES - 1).map(|at| left[at].iter().zip(&right[at]).map(|(l, r)| l * r).sum::<f32>()).map(f64::from).sum()
+        (0..FREQUENCIES - 1)
+            .map(|at| left[at].iter().zip(&right[at]).map(|(l, r)| l * r).sum::<f32>())
+            .map(f64::from)
+            .sum()
     };
     Products {
         matrix: forms.iter().map(|left| forms.iter().map(|right| dot(left, right)).collect()).collect(),
@@ -410,12 +412,12 @@ pub fn fit(directory: &Path, updates: usize, starts: &str, recipe: &str, names: 
     Ok(())
 }
 
-/// `sensitivity score OUT.csv SEEDS RECIPE`: every formula of the first weights for every frequency.
-pub fn score(out: &Path, starts: &str, recipe: &str) -> Result<()> {
+/// `sensitivity score OUT.csv SEEDS RECIPE [LENGTH]`: every formula of the first weights for every frequency, or of the weights after a first push of this length (`push.rs`).
+pub fn score(out: &Path, starts: &str, recipe: &str, push: f64) -> Result<()> {
     let (shape, fourier, starts) = (shape(), Fourier::new(), seeds(starts)?);
     let one = |seed: u32| -> Result<String> {
         let start = Start::new(seed, recipe, shape, &fourier)?;
-        let weights = Weights::new(&start.params, shape);
+        let weights = super::push::pushed(&Weights::new(&start.params, shape), push);
         let mut lines = String::new();
         for frequency in 1..=FREQUENCIES {
             let mut units = Units::new(&weights, &fourier, frequency);
@@ -474,8 +476,10 @@ pub fn judge(file: &Path, outcomes: &Path, sums: &[&str]) -> Result<()> {
             let mut found = [const { Vec::new() }; 3];
             for (run, rows) in &scores {
                 let Some(outcome) = outcomes.get(run).and_then(|run| run.get(update)) else { continue };
-                let score: Vec<f64> =
-                    rows.iter().map(|row| row.iter().zip(weights).map(|(value, weight)| value * weight).sum()).collect();
+                let score: Vec<f64> = rows
+                    .iter()
+                    .map(|row| row.iter().zip(weights).map(|(value, weight)| value * weight).sum())
+                    .collect();
                 found[0].push(correlation(&score, &outcome.strength));
                 found[1].push(correlation(&score, &outcome.table));
                 if outcome.wins.contains(&1.0) {
@@ -530,12 +534,15 @@ pub fn operator(directory: &Path, updates: usize, starts: &str, recipe: &str) ->
                     let matrix: Vec<Vec<f64>> = rest
                         .iter()
                         .map(|&one| {
-                            let line = |&two: &(usize, usize)| dot(row(one), row(two)) + if one == two { ridge * mean } else { 0.0 };
+                            let line = |&two: &(usize, usize)| {
+                                dot(row(one), row(two)) + if one == two { ridge * mean } else { 0.0 }
+                            };
                             rest.iter().map(line).collect()
                         })
                         .collect();
                     for half in 0..2 {
-                        let near = solve(matrix.clone(), rest.iter().map(|&one| dot(row(one), row((out, half)))).collect());
+                        let near =
+                            solve(matrix.clone(), rest.iter().map(|&one| dot(row(one), row((out, half)))).collect());
                         let mut guess = vec![0.0; width];
                         for (&(place, half), factor) in rest.iter().zip(&near) {
                             let slope = &target(place)[half * width..][..width];
@@ -597,7 +604,12 @@ pub fn reach(directory: &Path, updates: usize, starts: &str, recipe: &str, formu
                 let linear: Vec<f64> = slopes[..count]
                     .iter()
                     .map(|slope| {
-                        slope.iter().zip(&turned).zip(&start.params).map(|((s, new), old)| f64::from(s * (new - old))).sum()
+                        slope
+                            .iter()
+                            .zip(&turned)
+                            .zip(&start.params)
+                            .map(|((s, new), old)| f64::from(s * (new - old)))
+                            .sum()
                     })
                     .collect();
                 let formula: Vec<f64> = score(&turned)?.iter().zip(&scored).map(|(new, old)| new - old).collect();
@@ -619,7 +631,9 @@ pub fn reach(directory: &Path, updates: usize, starts: &str, recipe: &str, formu
         });
         all.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
     }
-    println!("angle,change foretold by the slope,by the formula,old and new outcome,size of the foretold change over the seen");
+    println!(
+        "angle,change foretold by the slope,by the formula,old and new outcome,size of the foretold change over the seen"
+    );
     for (place, angle) in ANGLES.iter().enumerate() {
         let column = |which: usize| mean_error(&all.iter().map(|one| one[place][which]).collect::<Vec<f64>>());
         println!("{angle:.2},{},{},{},{}", column(0), column(1), column(2), column(3));
@@ -628,7 +642,7 @@ pub fn reach(directory: &Path, updates: usize, starts: &str, recipe: &str, formu
 }
 
 /// `NAME=WEIGHT,...` as a weight for every formula.
-fn weighted(sum: &str) -> Result<Vec<f64>> {
+pub fn weighted(sum: &str) -> Result<Vec<f64>> {
     let mut weights = vec![0.0; FORMS.len()];
     for term in sum.split(',') {
         let (name, weight) = term.split_once('=').ok_or("a term is NAME=WEIGHT")?;
