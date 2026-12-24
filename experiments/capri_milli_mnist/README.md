@@ -101,10 +101,12 @@ uv run capri_milli_mnist.py draw --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
 uv run web.py --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003     # http://127.0.0.1:8000
 ```
 
-`paper/` holds the paper in LuaLaTeX, `paper.tex` and `references.bib`. `paper/build.sh` runs `paper_figures.py`,
-which needs the runs `w128-d3-f128-u30000-wd0.1-lr0.003` and `python-depth3-feedforward128-updates30000` with the
-latter's `rust-eval.log` and `draw-guided.log` (the commands are in the paper's appendix C), then `latexmk -lualatex`;
-`--pdf-only` skips the figures and `--clean` removes what the build wrote. The figures and the PDF are not committed.
+`paper/` holds the paper in LuaLaTeX, `paper.tex` and `references.bib`, with its French and Russian translations,
+`paper-french.tex` and `paper-russian.tex`, which set numbers in their own convention through siunitx.
+`paper/build.sh` runs `paper_figures.py`, which needs the runs `w128-d3-f128-u30000-wd0.1-lr0.003` and
+`python-depth3-feedforward128-updates30000` with the latter's `rust-eval.log` and `draw-guided.log` (the commands are
+in the paper's appendix C), then `latexmk -lualatex` on the three; `--pdf-only` skips the figures and `--clean`
+removes what the build wrote. The figures and the PDFs are not committed.
 
 ## Runs
 

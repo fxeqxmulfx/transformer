@@ -10,6 +10,8 @@
 \setmonofont{DejaVu Sans Mono}[Scale=0.84]
 \usepackage{microtype}
 \usepackage{booktabs,array}
+\usepackage{siunitx}
+\sisetup{group-separator={,}, group-minimum-digits=4, group-digits=integer}
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{tikz}
@@ -41,9 +43,9 @@
 % One digit of a figure: its image, its label, the digit read, and the probability of the digit read.
 \newcommand{\digitcell}[4]{%
   \begin{tabular}{@{}c@{}}\includegraphics[width=1.12cm,interpolate=false]{#1}\\[-2pt]
-  {\scriptsize #2${\to}$#3}\\[-4pt]{\tiny #4\%}\end{tabular}}
+  {\scriptsize #2${\to}$#3}\\[-4pt]{\tiny\num{#4}\%}\end{tabular}}
 
-% The PyTorch replica's results (\ReplicaTest and the like), which paper_figures.py reads from the logs of
+% The PyTorch replica's results as plain numbers (\ReplicaTest and the like), which paper_figures.py reads from the logs of
 % runs/python-depth3-feedforward128-updates30000.
 \input{figures/replica.tex}
 \input{figures/misread-count.tex}
@@ -643,8 +645,8 @@ test & PyTorch, bfloat16 & 99.07\% & 0.0324192 & 55.075 & 52.425\\
 \end{table}
 
 \paragraph{One recipe, two trainings.} The port trained the smallest recipe from its own random start (PyTorch's
-generator, seed 17), with its own shuffles and its own rounding, for 30{,}000 updates in \ReplicaSeconds\ minutes
-(\ReplicaRate\ digits a second). It recognizes \ReplicaValidation\% of the validation digits and \ReplicaTest\% of the test
+generator, seed 17), with its own shuffles and its own rounding, for 30{,}000 updates in \ReplicaMinutes\ minutes
+(\num{\ReplicaRate} digits a second). It recognizes \ReplicaValidation\% of the validation digits and \ReplicaTest\% of the test
 digits, with a test digit loss of \ReplicaTestDigit\ nats and image losses of \ReplicaTestImage\ and
 \ReplicaTestGiven\ nats; \cref{fig:accuracy} follows its validation accuracy. The second training of the recipe thus
 lands on the 99\% line from both sides: three validation digits short of it, five test digits past it. The first
@@ -652,7 +654,7 @@ training's margin, 12 validation digits, had suggested as much (\cref{sec:discus
 checkpoint, recognizes \ReplicaRustValidation\% of the validation digits and \ReplicaRustTest\% of the test digits, one
 test digit more, for the same reason as the bfloat16 row of \cref{tab:agreement}. Its 1{,}000 drawings at guidance 2 are
 read as asked \ReplicaDrawSelf\ times by itself and \ReplicaDrawJudge\ times by the Rust-trained model, at a mean
-log-probability of \ReplicaDrawLog\ nats.
+log-probability of \num{\ReplicaDrawLog} nats.
 
 \paragraph{Speed.} The port compiles its training step with \texttt{torch.compile} and attends with FlexAttention~\citep{dong2024flex}.
 For one block of the model, heads of 16 channels on blocks of 64 rows take 3.8\,ms for the forward and backward pass of
@@ -855,7 +857,8 @@ uv run capri_milli_mnist.py draw --run ../runs/python-depth3-feedforward128-upda
     --samples 100 --guidance 2 --judge ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
     > ../runs/python-depth3-feedforward128-updates30000/draw-guided.log
 \end{lstlisting}
-Then \texttt{paper/build.sh} writes the figures and tables of this paper from the two runs and typesets it.
+Then \texttt{paper/build.sh} writes the figures and tables of this paper from the two runs and typesets it, with its
+French and Russian translations.
 \begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
 cd paper && ./build.sh
 \end{lstlisting}

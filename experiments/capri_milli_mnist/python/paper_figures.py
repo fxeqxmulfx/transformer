@@ -86,27 +86,28 @@ def reading(model: program.CapriMilli, device: torch.device) -> None:
 
 def frequencies(models: dict[str, program.CapriMilli]) -> None:
     """Of each band: its axis, its first frequency exp(base_j), and the learned exp(δ_j + base_j) of each model, in
-    radians a pixel; and the gains κ of each block's heads."""
+    radians a pixel; and the gains κ of each block's heads. The numbers go through siunitx's num command, so that
+    each language's paper sets them in its own convention."""
     rows = []
     first = next(iter(models.values()))
     for band in range(program.BANDS):
         axis = "y" if band % 2 == 0 else "x"
         start = math.exp(first.base[band].item())
         learned = [math.exp(model.delta[band].item() + model.base[band].item()) for model in models.values()]
-        rows.append(f"{band} & ${axis}$ & {start:.4f} & " + " & ".join(f"{value:.4f}" for value in learned) + r" \\")
+        rows.append(rf"{band} & ${axis}$ & \num{{{start:.4f}}} & " + " & ".join(rf"\num{{{value:.4f}}}" for value in learned) + r" \\")
     (FIGURES / "frequencies.tex").write_text("\n".join(rows) + "\n")
     rows = []
     for name, model in models.items():
         for block in range(model.depth):
             gains = model.gain[block].detach().float().cpu()
-            values = " & ".join(f"{value:.2f}" for value in gains.tolist())
+            values = " & ".join(rf"\num{{{value:.2f}}}" for value in gains.tolist())
             rows.append(f"{name} & {block + 1} & {values} \\\\")
     (FIGURES / "gains.tex").write_text("\n".join(rows) + "\n")
 
 
 def replica() -> None:
-    """The replica's results as macros, from its logs: the end of its training (train.log), the Rust program's
-    evaluation of its checkpoint (rust-eval.log) and its guided drawings, read also by the Rust-trained model
+    """The replica's results as macros of plain numbers, from its logs: the end of its training (train.log), the Rust
+    program's evaluation of its checkpoint (rust-eval.log) and its guided drawings, read also by the Rust-trained model
     (draw-guided.log)."""
     end, last = {}, {}
     for line in (REPLICA / "train.log").read_text().splitlines():
@@ -133,14 +134,14 @@ def replica() -> None:
         "ReplicaTestDigit": f"{float(end['test']['digit_cross_entropy']):.4f}",
         "ReplicaTestImage": f"{float(end['test']['image_nats']):.1f}",
         "ReplicaTestGiven": f"{float(end['test']['given_image_nats']):.1f}",
-        "ReplicaSeconds": f"{float(last['seconds']) / 60:.1f}",
-        "ReplicaRate": f"{float(last['images_per_second']):,.0f}".replace(",", "{,}"),
+        "ReplicaMinutes": f"{float(last['seconds']) / 60:.1f}",
+        "ReplicaRate": f"{float(last['images_per_second']):.0f}",
         "ReplicaUpdateSeconds": f"{float(last['seconds']) / float(last['update']):.4f}",
         "ReplicaRustValidation": percent(rust["validation"]["accuracy"]),
         "ReplicaRustTest": percent(rust["test"]["accuracy"]),
         "ReplicaDrawSelf": drawn["read_as_asked"],
         "ReplicaDrawJudge": drawn["judge_read_as_asked"],
-        "ReplicaDrawLog": f"$-{abs(float(drawn['mean_log_probability'])):.2f}$",
+        "ReplicaDrawLog": f"{float(drawn['mean_log_probability']):.2f}",
     }
     (FIGURES / "replica.tex").write_text("".join(rf"\newcommand{{\{name}}}{{{value}}}" + "\n" for name, value in macros.items()))
 

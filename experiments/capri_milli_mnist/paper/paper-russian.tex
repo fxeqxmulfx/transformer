@@ -1,0 +1,914 @@
+% Capri-Milli MNIST, the Russian translation of paper.tex. Build: ./build.sh here (all three languages).
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amsthm,mathtools}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+% Computer Modern Unicode: the Latin Modern design with Cyrillic letters.
+\setmainfont{cmunrm.otf}[BoldFont=cmunbx.otf, ItalicFont=cmunti.otf, BoldItalicFont=cmunbi.otf]
+\setmathfont{Latin Modern Math}
+\setmonofont{DejaVu Sans Mono}[Scale=0.84]
+\usepackage[russian]{babel}
+\usepackage{microtype}
+\usepackage{booktabs,array}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,}, group-separator={\,}, group-minimum-digits=5, group-digits=integer}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing,babel}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18, /pgf/number format/use comma, /pgf/number format/1000 sep={\,},
+  /pgf/number format/min exponent for 1000 sep=4}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\floatname{algorithm}{Алгоритм}
+\algrenewcommand\algorithmicrequire{\textbf{Вход:}}
+\algrenewcommand\algorithmicfor{\textbf{для}}
+\algrenewcommand\algorithmicdo{\textbf{выполнить}}
+\algrenewcommand\algorithmicreturn{\textbf{вернуть}}
+\algrenewtext{EndFor}{\textbf{конец цикла}}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[noabbrev]{cleveref}
+% Abbreviated names, which Russian does not decline: «в табл. 2», «на рис. 1».
+\crefname{section}{разд.}{разд.}\Crefname{section}{Разд.}{Разд.}
+\crefname{subsection}{разд.}{разд.}\Crefname{subsection}{Разд.}{Разд.}
+\crefname{appendix}{прил.}{прил.}\Crefname{appendix}{Прил.}{Прил.}
+\crefname{figure}{рис.}{рис.}\Crefname{figure}{Рис.}{Рис.}
+\crefname{table}{табл.}{табл.}\Crefname{table}{Табл.}{Табл.}
+\crefname{algorithm}{алг.}{алг.}\Crefname{algorithm}{Алг.}{Алг.}
+\newcommand{\crefpairconjunction}{ и~}
+\newcommand{\crefmiddleconjunction}{, }
+\newcommand{\creflastconjunction}{ и~}
+\newcommand{\crefrangeconjunction}{--}
+
+\captionsetup{font=small,labelfont=bf}
+% Line numbers of every algorithm, apart for hyperref.
+\makeatletter\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}\makeatother
+\newcommand{\token}[1]{\texttt{#1}}
+\newcommand{\rms}{\operatorname{rms}}
+\newcommand{\Emb}{\mathrm{Emb}}
+\newcommand{\Ehat}{\hat{E}}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\CE}{CE}
+% Rows of a table from a file: the primitive \input, which a table can expand before its rules.
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+
+% One digit of a figure: its image, its label, the digit read, and the probability of the digit read.
+\newcommand{\digitcell}[4]{%
+  \begin{tabular}{@{}c@{}}\includegraphics[width=1.12cm,interpolate=false]{#1}\\[-2pt]
+  {\scriptsize #2${\to}$#3}\\[-4pt]{\tiny\num{#4}\,\%}\end{tabular}}
+
+% The PyTorch replica's results as plain numbers (\ReplicaTest and the like), which paper_figures.py reads from the
+% logs of runs/python-depth3-feedforward128-updates30000.
+\input{figures/replica.tex}
+\input{figures/misread-count.tex}
+
+\lstdefinestyle{program}{
+  language=Python, basicstyle=\ttfamily\fontsize{7.2}{8.6}\selectfont, columns=fullflexible, keepspaces=true,
+  extendedchars=true, upquote=true, showstringspaces=false, breaklines=true, breakatwhitespace=true,
+  postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
+  keywordstyle=\color{blue!55!black}\bfseries, commentstyle=\color{green!35!black},
+  stringstyle=\color{red!40!black}, numbers=left, numberstyle=\tiny\color{gray}, numbersep=6pt,
+  frame=lines, framesep=3pt, xleftmargin=1.6em, framexleftmargin=1.6em}
+
+\title{Чтение и рисование цифр MNIST пиксель за пикселем\\одним небольшим каузальным трансформером}
+\author{Mikhail Borisov}
+\date{24 декабря 2026~г.}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Может ли один небольшой каузальный трансформер, который читает каждый пиксель цифры как отдельный токен, и
+распознавать рукописные цифры, и рисовать заданную цифру~--- и насколько маленьким он может быть? Мы записываем каждый
+пример MNIST как одну последовательность из 789 токенов словаря из 17: 784 бинаризованных пикселя вдоль пути
+бустрофедоном (\emph{змейки}), цифра и разделители, в одном из двух порядков~--- изображение перед цифрой
+(распознавание) или цифра перед изображением (рисование). Одна модель учит оба порядка сразу. У каждой строки
+последовательности два индекса: её место в последовательности, которое задаёт каузальную маску и логарифмическое
+заострение внимания, и точка плоскости, которая задаёт двумерные ротационные позиционные кодировки с обучаемыми
+частотами. Модель из 3 блоков шириной 128 с шириной FFN 128, всего 297\,120 параметров, после 30\,000 шагов обучения
+распознаёт 99,09\,\% тестовой выборки MNIST. С наведением без классификатора силы 2, безусловной моделью для которого
+служит собственная модель изображения в порядке распознавания, независимо обученная модель читает как заданную цифру
+996 из 1000 её рисунков, против 929 из 1000 при простом сэмплировании из 4-блочной модели. Два блока распознают не
+более 98,66\,\%, но рисуют не хуже. Версия на PyTorch, приведённая в приложении вместе с небольшим веб-интерфейсом,
+воспроизводит числа исходной программы на её чекпойнте, а обученная с нуля распознаёт \num{\ReplicaTest}\,\% тестовой и
+\num{\ReplicaValidation}\,\% валидационной выборки.
+\end{abstract}
+
+\section{Введение}\label{sec:introduction}
+
+Распознавание цифр MNIST~\citep{lecun1998gradient}~--- решённая задача, и в каком-то смысле их рисование тоже:
+авторегрессионные пиксельные модели, такие как NADE~\citep{larochelle2011neural} и PixelRNN~\citep{oord2016pixel},
+сравнивали на бинаризованном MNIST ещё десять лет назад. Эта статья задаёт более узкий вопрос~--- об экономии. Возьмём
+трансформер-декодер~\citep{vaswani2017attention}, который не видит ничего, кроме потока токенов, по одному на пиксель,
+без свёрток и без эмбеддинга патчей, и обучим его двум задачам, записанным в одном словаре: читать цифру и рисовать её.
+Достигает ли одна такая модель 99\,\% в обеих задачах, и какая самая маленькая из них на это способна?
+
+Конкретным вопрос делают две цели. \emph{Распознавание}: не менее 99\,\% из 10\,000 тестовых цифр прочитаны верно.
+\emph{Рисование}: не менее 99\,\% рисунков модели читаются как заданная цифра, причём читает их не сама рисующая модель,
+а другая. Модель, которая только запоминает изображения, не достигнет первой цели; модель, которая только
+классифицирует, не может даже взяться за вторую.
+
+Пиксельный трансформер должен восстановить геометрию изображения по одним позициям. Одномерный индекс вдоль пути чтения
+передаёт её плохо. Вдоль нашей змейки пиксель прямо над другим отстоит от него на 1--55 шагов назад, в зависимости от
+столбца (\cref{sec:indexing}), так что одно пространственное отношение размазано по 28 разным смещениям. Поэтому мы
+даём каждой строке точку плоскости и поворачиваем запросы и ключи по обеим её координатам~\citep{su2024roformer,heo2024rotary},
+с частотами, которые модель может подстраивать. Каузальным порядком остаётся индекс в последовательности, от начала до
+конца.
+
+Ответ~--- да. Модель из 297\,120 параметров достигает обеих целей: 99,09\,\% на тестовой выборке, и 996 из 1000 рисунков
+с наведением независимый читатель читает как заданную цифру. По пути мы находим, что для распознавания глубина важнее
+ширины FFN, что двухблочная модель рисует не хуже больших, но не распознаёт 99\,\%, и что простого сэмплирования для цели
+рисования недостаточно. Около 7\,\% простых сэмплов оказываются другой, хорошо нарисованной цифрой. Наведение без
+классификатора~\citep{ho2022classifier,sanchez2023stay} устраняет большинство таких неудач, и здесь оно не требует
+дополнительного обучения: нужная ему безусловная модель изображения~--- это уже префикс порядка распознавания.
+
+\paragraph{Вклад.}
+(i)~Запись цифры одной последовательностью токенов, со змейкой, которая сохраняет соседство последовательных пикселей,
+и схемой из двух индексов (\cref{sec:task,sec:indexing}). (ii)~Двумерные ротационные кодировки с обучаемыми логарифмами
+частот (\cref{sec:rope}). (iii)~Полное описание модели, её инициализации и обучения (\cref{sec:model}). (iv)~Поиск
+размера и эксперименты с рисованием и независимым читателем (\cref{sec:experiments,sec:examples}). (v)~Реализация на
+PyTorch, которая читает исходные чекпойнты и воспроизводит их числа, с веб-интерфейсом (\cref{app:python,app:web}).
+
+\section{Задача как одна последовательность}\label{sec:task}
+
+\paragraph{Чёрные и белые пиксели.} Изображение MNIST~--- это $28\times28$ байт: 0 для фона и до 255 для чернил. Мы
+бинаризуем по середине диапазона: пиксель~--- \token{WHITE}, если его байт не меньше 128, и \token{BLACK} иначе. Так
+каждый пиксель становится одним из двух токенов, а изображение~--- цепочкой из 784 таких токенов.
+
+\paragraph{Змейка.} Пиксели читаются по рядам сверху вниз: чётные ряды слева направо, нечётные справа налево
+(\cref{fig:layout}a). Шаг $s$ змейки посещает пиксель
+\begin{equation}\label{eq:snake}
+  (y, x) = \begin{cases} (\lfloor s/28\rfloor,\; s \bmod 28), & \text{если } \lfloor s/28\rfloor \text{ чётно},\\
+  (\lfloor s/28\rfloor,\; 27 - s \bmod 28), & \text{если нечётно,}\end{cases}
+\end{equation}
+так что соседние шаги всегда ведут в соседние пиксели, в том числе при переходе с ряда на ряд. Каждый пиксель
+посещается ровно один раз, от $(0,0)$ до $(27,0)$.
+
+\paragraph{Словарь.} Хватает семнадцати токенов (\cref{tab:vocabulary}): \token{TEXT}, десять цифр, \token{END\_TEXT},
+\token{IMAGE}, \token{BLACK}, \token{WHITE}, \token{END\_IMAGE} и \token{END\_OF\_SEQUENCE}. Цифра $c$~--- это
+токен $1+c$.
+
+\begin{table}[t]
+\centering\small
+\caption{Словарь.}\label{tab:vocabulary}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+токен & \token{TEXT} & цифра $c$ & \token{END\_TEXT} & \token{IMAGE} & \token{BLACK} & \token{WHITE} & \token{END\_IMAGE} & \token{END\_OF\_SEQUENCE}\\
+номер & 0 & $1+c$ & 11 & 12 & 13 & 14 & 15 & 16\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Два порядка, одна модель.} Пример с цифрой $c$ и изображением $x_0,\dots,x_{783}$ (в порядке змейки)
+записывается в одном из двух порядков, по 789 строк в каждом:
+\begin{align*}
+\text{распознавание:}\quad & \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE},\ \token{TEXT},\ c,\ \token{END\_TEXT};\\
+\text{рисование:}\quad & \token{TEXT},\ c,\ \token{END\_TEXT},\ \token{IMAGE},\ x_0,\dots,x_{783},\ \token{END\_IMAGE}.
+\end{align*}
+Строка $t$ предсказывает токен строки $t+1$, а последняя строка предсказывает \token{END\_OF\_SEQUENCE}. Тем самым одна
+модель учит сразу четыре распределения. Строки пикселей в порядке распознавания моделируют само изображение, $p(x)$, а
+строка \token{TEXT} того же порядка~--- цифру при данном изображении, $p(c \mid x)$, то есть распознавание. Строка
+\token{TEXT} в порядке рисования моделирует цифру до того, как что-либо увидено, $p(c)$, и не может дать меньше
+$\ln 10 \approx 2{,}30$ нат, а строки пикселей этого порядка моделируют изображение при данной цифре, $p(x \mid c)$, то
+есть рисование. Остальные цели (\token{END\_IMAGE}, \token{TEXT}, \token{END\_TEXT}, \token{END\_OF\_SEQUENCE})
+определяются своим местом и выучиваются за несколько сотен шагов. Половина каждого батча записана в одном порядке,
+половина~--- в другом.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[b]{0.28\textwidth}\centering
+\begin{tikzpicture}[scale=0.55]
+  \foreach \row in {0,...,5} \foreach \column in {0,...,5}
+    \draw[gray!50] (\column,-\row) rectangle ++(1,-1);
+  \draw[-{Stealth[length=4pt]}, thick, blue!60!black]
+    (0.5,-0.5) -- (5.5,-0.5) -- (5.5,-1.5) -- (0.5,-1.5) -- (0.5,-2.5) -- (5.5,-2.5) -- (5.5,-3.5)
+    -- (0.5,-3.5) -- (0.5,-4.5) -- (5.5,-4.5) -- (5.5,-5.5) -- (0.5,-5.5);
+  \fill[blue!60!black] (0.5,-0.5) circle (2.5pt);
+  \node[font=\scriptsize, above] at (0.5,0) {$s=0$};
+\end{tikzpicture}
+\caption{Змейка на $6\times6$ пикселях.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (1,-1) rectangle (29,-29);
+  \node[label] at (15,-15) {пиксели};
+  \node[label, anchor=north west] at (1.3,-1.3) {$(1,1)$};
+  \node[label, anchor=south east] at (28.7,-28.7) {$(28,28)$};
+  \foreach \point in {0,29,30,31,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west] at (1.5,0.4) {\token{IMAGE}: $(0,0)$};
+  \node[label, anchor=north east, align=right] at (29,-33.5)
+    {\token{END\_IMAGE}, \token{TEXT}, $c$,\\ \token{END\_TEXT}: от $(29,29)$ до $(32,32)$};
+\end{tikzpicture}
+\caption{Порядок распознавания.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.34\textwidth}\centering
+\begin{tikzpicture}[scale=0.1, label/.style={font=\scriptsize, inner sep=1pt}]
+  \draw[->, gray] (0,0) -- (37,0) node[right, label] {$x$};
+  \draw[->, gray] (0,0) -- (0,-37) node[below, label] {$y$};
+  \fill[gray!25] (4,-4) rectangle (32,-32);
+  \node[label] at (18,-18) {пиксели};
+  \node[label, anchor=north west] at (4.3,-4.3) {$(4,4)$};
+  \node[label, anchor=south east] at (31.7,-31.7) {$(31,31)$};
+  \foreach \point in {0,1,2,3,32}
+    \fill[red!70!black] (\point+0.5,-\point-0.5) circle (9pt);
+  \node[label, anchor=south west, align=left] at (4.5,0.4)
+    {\token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE}:\\ от $(0,0)$ до $(3,3)$};
+  \node[label, anchor=north east] at (32,-35.5) {\token{END\_IMAGE}: $(32,32)$};
+\end{tikzpicture}
+\caption{Порядок рисования.}
+\end{subfigure}
+\caption{Где стоят строки. (a)~Путь чтения пикселей. (b, c)~Двумерная позиция каждой строки: токены слов на
+диагонали, пиксель $(y, x)$ в точке $(c+y, c+x)$, где $c$~--- строка после \token{IMAGE}, и строки после изображения
+дальше по диагонали, за углом изображения. Строки читаются в каузальном порядке последовательности, а не плоскости.}
+\label{fig:layout}
+\end{figure}
+
+\section{Индексация: два числа на каждую строку}\label{sec:indexing}
+
+У каждой строки $t$ последовательности два индекса, и делают они разную работу.
+
+\paragraph{Каузальный индекс.} Первый~--- её место в последовательности, $t = 0,1,\dots,788$, одинаковое для строк
+любого вида, от начала до конца. Он задаёт каузальную маску (строка $t$ видит строки с $0$ по $t$) и множитель
+заострения $\ln(t+e)$ логитов внимания (\cref{sec:attention}). Для поворотов он не используется никогда.
+
+\paragraph{Двумерная позиция.} Второй~--- точка $p_t = (p^y_t, p^x_t)$ плоскости, которая задаёт ротационную
+кодировку. Пусть $c$~--- номер строки после \token{IMAGE} ($c=1$ при распознавании, $c=4$ при рисовании). Тогда
+\begin{itemize}
+\item строка $t < c$ перед изображением стоит на диагонали, в точке $(t, t)$;
+\item пиксель, посещённый на шаге $s$ змейки (строка $t = c + s$), стоит в точке $(c + y, c + x)$, где $(y,x)$ даёт
+формула~\eqref{eq:snake};
+\item $i$-я строка после последнего пикселя, $i = 0, 1, \dots$, продолжает диагональ за углом изображения: она стоит в
+точке $(c + 28 + i,\; c + 28 + i)$.
+\end{itemize}
+Оба порядка перечислены в \cref{tab:positions} и нарисованы на \cref{fig:layout}. Никакие две строки одного порядка не
+делят одну точку, а слова стоят выше и левее изображения, когда идут перед ним, и ниже и правее, когда идут после.
+
+\begin{table}[t]
+\centering\small
+\caption{Каузальный индекс $t$ и двумерная позиция $p_t$ каждой строки.}\label{tab:positions}
+\begin{tabular}{@{}lll@{\qquad}lll@{}}
+\toprule
+\multicolumn{3}{c}{распознавание} & \multicolumn{3}{c}{рисование}\\
+\cmidrule(r){1-3}\cmidrule(l){4-6}
+строка & $t$ & $p_t$ & строка & $t$ & $p_t$\\
+\midrule
+\token{IMAGE} & 0 & $(0,0)$ & \token{TEXT} & 0 & $(0,0)$\\
+пиксель $(y,x)$, шаг $s$ & $1+s$ & $(1+y,\,1+x)$ & цифра $c$ & 1 & $(1,1)$\\
+\token{END\_IMAGE} & 785 & $(29,29)$ & \token{END\_TEXT} & 2 & $(2,2)$\\
+\token{TEXT} & 786 & $(30,30)$ & \token{IMAGE} & 3 & $(3,3)$\\
+цифра $c$ & 787 & $(31,31)$ & пиксель $(y,x)$, шаг $s$ & $4+s$ & $(4+y,\,4+x)$\\
+\token{END\_TEXT} & 788 & $(32,32)$ & \token{END\_IMAGE} & 788 & $(32,32)$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Почему два измерения.} Рассмотрим пиксель прямо над $(y,x)$. Вдоль змейки он отстоит назад на
+\begin{equation}\label{eq:above}
+  s(y,x) - s(y-1,x) = \begin{cases} (28y + x) - (28(y-1) + 27 - x) = 2x + 1, & y \text{ чётно},\\
+  (28y + 27 - x) - (28(y-1) + x) = 55 - 2x, & y \text{ нечётно}\end{cases}
+\end{equation}
+шагов, и это число принимает каждое нечётное значение от 1 до 55, пока $x$ пробегает ряд. Одномерному позиционному коду
+пришлось бы выучить отношение «прямо над» 28 раз, по разу на каждое смещение. На плоскости у того же отношения одно
+смещение, $(-1, 0)$, всюду. Левый сосед на плоскости~--- это $(0,-1)$, а вдоль змейки он на шаг позади в чётных рядах и
+на шаг впереди в нечётных. Змейку мы сохраняем за то, что она делает хорошо: каждый шаг генерации переходит к соседу,
+так что самый свежий пиксель всегда лежит рядом с предсказываемым.
+
+\section{Ротационные позиции в двух измерениях}\label{sec:rope}
+
+\paragraph{Одна полоса.} У головы 16 каналов, которые мы объединяем в восемь пар~--- \emph{полос}: полоса
+$j\in\{0,\dots,7\}$~--- это пара каналов $(j, j+8)$. Полоса $j$ поворачивает свою пару на угол, зависящий от одной
+координаты точки строки:
+\begin{equation}\label{eq:angle}
+  \theta_j(p) = \omega_j \cdot \begin{cases} p^y, & j \text{ чётно},\\ p^x, & j \text{ нечётно},\end{cases}
+  \qquad \omega_j = \exp(\delta_j + b_j),\qquad b_j = -\tfrac{4}{16}\ln(10^4)\,\lfloor j/2 \rfloor = -\lfloor j/2\rfloor \ln 10.
+\end{equation}
+Словами: чётные полосы поворачиваются вместе с координатой ряда, нечётные~--- с координатой столбца, а две полосы каждой
+пары $\{2m, 2m+1\}$ делят базовую частоту $e^{b_j} = 10^{-m}$, $m = 0,1,2,3$. Поэтому каждая ось начинает с четырёх
+частот $1$; $0{,}1$; $0{,}01$ и $0{,}001$ радиана на пиксель: быстрой, которая различает соседей, и медленных, которые
+измеряют весь холст. Восемь чисел $\delta_j$ обучаются, общие для всех голов и блоков, начинаются с 0 и не подвергаются
+затуханию весов; они умножают каждую частоту на $e^{\delta_j}$. Это вариант ротационных кодировок с обучаемыми
+частотами, который в проекте называется LeRoPE, применённый по каждой оси отдельно.
+
+\paragraph{Поворот.} При $R(\alpha) = \bigl(\begin{smallmatrix}\cos\alpha & -\sin\alpha\\ \sin\alpha & \cos\alpha\end{smallmatrix}\bigr)$
+нормированный запрос головы $\hat q\in\mathbb R^{16}$ становится
+\begin{equation}\label{eq:rotation}
+  \bigl(\tilde q_j,\ \tilde q_{j+8}\bigr) = R\bigl(\theta_j(p)\bigr)\,\bigl(\hat q_j,\ \hat q_{j+8}\bigr)^{\!\top},\qquad j = 0,\dots,7,
+\end{equation}
+и так же для ключей. Обозначим через $\mathcal R(p)$ блочный поворот всех восьми полос.
+
+\paragraph{Значат только разности позиций.} Оценка между запросом в точке $p$ и ключом в точке $p'$ равна
+$\langle \mathcal R(p)\hat q, \mathcal R(p')\hat k\rangle = \hat q^\top \mathcal R(p)^\top \mathcal R(p')\,\hat k$. Для
+одной полосы формулы косинуса и синуса разности дают
+\[
+R(\alpha)^\top R(\beta) =
+\begin{pmatrix}\cos\alpha\cos\beta + \sin\alpha\sin\beta & -\cos\alpha\sin\beta + \sin\alpha\cos\beta\\
+-\sin\alpha\cos\beta + \cos\alpha\sin\beta & \sin\alpha\sin\beta + \cos\alpha\cos\beta\end{pmatrix} = R(\beta - \alpha),
+\]
+а $\theta_j$ линейна по $p$, поэтому $\theta_j(p') - \theta_j(p) = \theta_j(p' - p)$. Следовательно,
+\begin{equation}\label{eq:relative}
+  \langle \mathcal R(p)\hat q,\ \mathcal R(p')\hat k\rangle = \hat q^\top\, \mathcal R(p' - p)\, \hat k,
+\end{equation}
+то есть оценка видит позиции двух строк только через их смещение на плоскости. Голова, которая научилась смотреть на
+«пиксель сверху», использует одно и то же смещение $(-1,0)$ в каждом пикселе холста, в любом из порядков.
+
+\paragraph{Внимание.}\label{sec:attention} Запросы и ключи нормируются по головам перед поворотом~\citep{henry2020query}:
+$\hat q = q / \rms(q)$, где $\rms(v) = (\tfrac1{16}\sum_i v_i^2 + \varepsilon)^{1/2}$, $\varepsilon = 10^{-5}$. Логит
+строки $t$ для более ранней строки $s\le t$ в голове $h$ равен
+\begin{equation}\label{eq:logit}
+  \ell_{t,s} = \kappa_h\,\frac{\ln(t+e)}{\sqrt{16}}\,\bigl\langle \tilde q_t, \tilde k_s\bigr\rangle,
+\end{equation}
+с обучаемым усилением $\kappa_h$ для каждой головы и блока, которое начинается с 1 и не подвергается затуханию весов.
+Поскольку у нормированного вектора $\lVert\hat q\rVert^2 = 16\, m/(m+\varepsilon) < 16$, где $m$~--- средний квадрат $q$,
+а повороты сохраняют длину, $\lvert\langle\tilde q_t,\tilde k_s\rangle\rvert < 16$ и
+$\lvert \ell_{t,s}\rvert < 4\kappa_h \ln(t+e)$. Усиление задаёт, насколько острой может быть голова. Множитель
+$\ln(t+e)$, равный 1 при $t=0$ и $\ln 790{,}7 \approx 6{,}67$ в последней строке,~--- это Scalable-Softmax из работы
+\citet{nakanishi2025scalable}. Строка, которая видит $t+1$ ключей, по-прежнему может сосредоточить внимание при росте
+$t$, чего не может фиксированный масштаб~\citep{chiang2022overcoming}.
+
+\section{Модель}\label{sec:model}
+
+\paragraph{Форма.} Ширина $d = 128$, $H = 8$ голов по 16 каналов, $E$ блоков и ширина FFN $f$; у самой маленькой модели
+с 99\,\% $E = 3$ и $f = 128$. Эмбеддинг нормируется построчно, $\Ehat = \rms(\Emb)$, и он связанный: он и превращает
+токены в векторы, и даёт логиты~\citep{press2017using}. Нормировки нет ни перед блоками, ни перед логитами. Вместо этого
+каждая остаточная ветвь записывает свой выход нормированным~\citep{zhang2019root} и умноженным на $\gamma = 1/\sqrt{2E}$:
+\[ h \leftarrow h + \gamma\,\rms\bigl(\text{ветвь}(h)\bigr). \]
+Каждый блок добавляет два вектора с RMS чуть меньше $\gamma$, так что после $E$ блоков RMS потока не больше
+$1 + 2E\gamma = 1 + \sqrt{2E}$; будь добавки ортогональны, она была бы равна $(1 + 2E\gamma^2)^{1/2} = \sqrt2$. Слой FFN
+использует ограниченную SiLU $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$, которая около нуля ведёт себя как SiLU
+$u\,\sigma(u)$~\citep{elfwing2018sigmoid}, а её значения лежат между $-6$ и $6$. Весь прямой проход записан
+в \cref{alg:forward}.
+
+\begin{algorithm}[t]
+\caption{Прямой проход по строкам одной последовательности.}\label{alg:forward}
+\begin{algorithmic}[1]
+\Require токены $x_0,\dots,x_{T-1}$; двумерные позиции $p_0,\dots,p_{T-1}$ (\cref{tab:positions})
+\State $\Ehat \gets \rms(\Emb)$ \Comment{построчно; $\Emb\in\mathbb R^{17\times d}$}
+\State $h_t \gets \Ehat[x_t]$ для каждого $t$ \Comment{остаточный поток во float32}
+\For{блок $b = 1,\dots,E$}
+  \State $[q_t; k_t; v_t] \gets h_t W^{(b)}_{qkv}$, разбить на $H$ голов по 16 \Comment{$W_{qkv}\in\mathbb R^{d\times 3d}$}
+  \State $\tilde q_{t,h} \gets \mathcal R(p_t)\,\rms(q_{t,h})$,\quad $\tilde k_{t,h} \gets \mathcal R(p_t)\,\rms(k_{t,h})$ \Comment{формулы \eqref{eq:angle}, \eqref{eq:rotation}}
+  \State $\ell_{t,s,h} \gets \kappa^{(b)}_h \ln(t+e)\,\langle\tilde q_{t,h}, \tilde k_{s,h}\rangle/4$ для $s \le t$ \Comment{формула \eqref{eq:logit}}
+  \State $a_{t,h} \gets \sum_{s\le t} \softmax_s(\ell_{t,\cdot,h})_s\; v_{s,h}$
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(a_t W^{(b)}_O\bigr)$ \Comment{$W_O\in\mathbb R^{d\times d}$}
+  \State $h_t \gets h_t + \gamma\,\rms\bigl(\varphi(h_t W^{(b)}_{\mathrm{up}})\,W^{(b)}_{\mathrm{down}}\bigr)$ \Comment{$W_{\mathrm{up}}\in\mathbb R^{d\times f}$}
+\EndFor
+\State \Return логиты $z_t \gets h_t \Ehat^{\top} \in \mathbb R^{17}$ \Comment{строка $t$ предсказывает токен строки $t+1$}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Инициализация.} $\Emb$, $W_{qkv}$, $W_O$ и $W_{\mathrm{up}}$ берутся из $\mathcal N(0, 1/d)$,
+$W_{\mathrm{down}}$~--- из $\mathcal N(0, 1/f)$, $\delta = 0$ и $\kappa = 1$. Программа на Rust генерирует их в этом
+порядке, блок за блоком, из \texttt{std::mt19937} с зерном 17~--- так, как это сделал бы
+\texttt{std::normal\_distribution<float>} из GCC. В такой начальной точке модель предсказывает для каждой строки её
+собственный токен. Поток равен $\Ehat[x_t]$ плюс малые добавки, и логит самого токена $x_t$ близок к
+$\lVert \Ehat[x_t]\rVert^2 \approx d = 128$, против $O(\sqrt d)$ для остальных. Соответственно, потери на цифре в первом
+батче составляют 132 нат.
+
+\paragraph{Параметры.} Они подсчитаны в \cref{tab:parameters}. Из 297\,120 параметров самой маленькой модели 2176
+приходятся на эмбеддинг, а 32~--- скаляры, которые формируют внимание: восемь $\delta_j$ и по восемь усилений в каждом
+из трёх блоков.
+
+\begin{table}[t]
+\centering\small
+\caption{Параметры при ширине $d=128$, $H=8$, глубине $E$ и ширине FFN $f$.}\label{tab:parameters}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+тензор & форма & $E=3$, $f=128$ & $E=4$, $f=512$\\
+\midrule
+$\Emb$ & $17\times d$ & 2176 & 2176\\
+$\delta$ & $8$ & 8 & 8\\
+$W_{qkv}$, на блок & $d\times 3d$ & 49\,152 & 49\,152\\
+$W_O$, на блок & $d\times d$ & 16\,384 & 16\,384\\
+$W_{\mathrm{up}}$, $W_{\mathrm{down}}$, на блок & $d\times f$, $f\times d$ & 32\,768 & 131\,072\\
+$\kappa$, на блок & $H$ & 8 & 8\\
+\midrule
+всего & $17d + 8 + E(4d^2 + 2df + H)$ & \textbf{297\,120} & 788\,648\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Целевая функция.} Батч содержит $B = 256$ обучающих цифр, взятых без возвращения из перемешивания всех
+50\,000, которое обновляется каждую эпоху. Чётные примеры батча записаны в порядке распознавания, нечётные~--- в порядке
+рисования. Потери~--- это перекрёстная энтропия следующего токена каждой строки, просуммированная по 789 строкам и
+усреднённая по батчу:
+\begin{equation}\label{eq:loss}
+  \mathcal L = \frac1B \sum_{n=1}^{B} \sum_{t=0}^{788} -\ln \softmax(z^{(n)}_t)\bigl[x^{(n)}_{t+1}\bigr],
+\end{equation}
+так что цифра и её 784 пикселя весят столько, сколько в них нат, без перевзвешивания единственной цели-цифры
+относительно изображения. Один шаг обучения записан в \cref{alg:train}, а все настройки перечислены
+в \cref{tab:hyperparameters}.
+
+\begin{algorithm}[t]
+\caption{Один шаг обучения.}\label{alg:train}
+\begin{algorithmic}[1]
+\Require номер шага $u$ из $K$; перемешивание текущей эпохи
+\State взять следующие $B$ цифр; чётные записать в порядке распознавания, нечётные~--- в порядке рисования
+\State прямой проход (\cref{alg:forward}) и потери $\mathcal L$ \eqref{eq:loss}; градиент $g = \nabla\mathcal L$
+\State $\eta_u \gets$ расписание: $\eta \min(u/W, 1)$ при $u \le K - C$, иначе $\tfrac\eta2\bigl(1 + \cos\tfrac{\pi(u - K + C)}{C + 1}\bigr)$
+\State $m \gets 0{,}9\,m + 0{,}1\,g$,\quad $v \gets 0{,}98\,v + 0{,}02\,g^2$
+\State $w \gets w\,(1 - \lambda\eta_u)$ для всех весов, кроме $\delta$ и $\kappa$ \Comment{раздельное затухание~\citep{loshchilov2019decoupled}}
+\State $w \gets w - \eta_u\, \dfrac{m/(1 - 0{,}9^u)}{\sqrt{v/(1 - 0{,}98^u)} + 10^{-8}}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[t]
+\centering\small
+\caption{Все настройки самой маленькой модели с 99\,\% (\texttt{w128-d3-f128-u30000-wd0.1-lr0.003}).}\label{tab:hyperparameters}
+\begin{tabular}{@{}lp{9.2cm}@{}}
+\toprule
+ширина $d$, головы $H$, ширина головы & 128; 8; 16\\
+блоки $E$, ширина FFN $f$ & 3; 128\\
+остаточный масштаб $\gamma$ & $1/\sqrt{6} \approx 0{,}408$\\
+активация & $\varphi(u) = 6\tanh(u/6)\,\sigma(u)$\\
+$\varepsilon$ в RMS & $10^{-5}$ (строки эмбеддинга, $q$, $k$, выходы ветвей)\\
+ротационные полосы, базовые частоты & 8 на голову; $10^{-\lfloor j/2\rfloor}$ рад на пиксель; полоса $j$ по $y$ при чётном $j$, иначе по $x$\\
+масштаб внимания & $\kappa_h \ln(t+e)/4$\\
+словарь, строк в последовательности & 17; 789\\
+обучение; валидация; тест & первые 50\,000 цифр обучающего файла MNIST; его последние 10\,000; 10\,000 цифр из \texttt{t10k}\\
+батч $B$ & 256 (128 распознавание, 128 рисование), 201\,984 строки\\
+шаги $K$, эпохи & 30\,000; 153,6\\
+оптимизатор & AdamW, $\beta = (0{,}9;\ 0{,}98)$, $\epsilon = 10^{-8}$\\
+пиковая скорость обучения $\eta$ & 0,003\\
+прогрев $W$ & 600 шагов (2\,\%), линейно от $\eta/600$\\
+спад $C$ & 3000 шагов (последняя десятая), косинусный\\
+затухание весов $\lambda$ & 0,1, раздельное, все веса, кроме $\delta$ и $\kappa$\\
+числовой формат & произведения в FP16; поток, нормы, градиенты и логиты во float32; динамический масштаб потерь $\le 1$\\
+зерно & 17 (инициализация и перемешивания)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Числовой формат.} Программа на Rust умножает в FP16 на тензорных ядрах; частичные суммы переводятся из FP16
+во float32 каждые 128 произведений, а остаточный поток, все нормировки, все суммарные градиенты и логиты хранятся во
+float32~\citep{micikevicius2018mixed}. Градиент $\sum\CE$ вычисляется при масштабе потерь не больше 1. Часть батча,
+градиент которой переполнился, пересчитывается при одной шестнадцатой масштаба; масштаб уменьшается вдвое после шага,
+которому это понадобилось, и снова удваивается после 20 шагов, которым не понадобилось. Тест программы сравнивает
+градиент всего батча на GPU с эталонной реализацией во float64: градиенты всех параметров совпадают с относительной
+точностью $2{,}3\times10^{-3}$.
+
+\paragraph{Чтение.} Чтобы прочитать изображение, модель проходит порядок распознавания до \token{TEXT}, 787 строк, и
+берёт там самый вероятный из десяти токенов цифр по softmax над всем словарём.
+
+\paragraph{Рисование и наведение.} Чтобы нарисовать цифру $c$, модель проходит порядок рисования и сэмплирует пиксели по
+одному, в порядке змейки, из двух пиксельных токенов в строке перед каждым. Пусть
+\[ \ell_{\text{усл}} = z[\token{WHITE}] - z[\token{BLACK}] \]
+~--- логарифм отношения шансов (log-odds) белого в этой строке, после цифры, а $\ell_{\text{безусл}}$~--- тот же логарифм
+в соответствующей строке порядка распознавания, где уже стоят те же пиксели, но нет цифры. Простое сэмплирование берёт
+белый с вероятностью $\sigma(\ell_{\text{усл}})$. Наведение без классификатора~\citep{ho2022classifier} силы $g$ при
+температуре $T$ сэмплирует из
+\begin{equation}\label{eq:guidance}
+  P(\token{WHITE}) = \sigma\bigl(\ell/T\bigr),\qquad \ell = \ell_{\text{безусл}} + g\,(\ell_{\text{усл}} - \ell_{\text{безусл}}).
+\end{equation}
+При $g=1$ это собственное распределение модели, при $g=0$ цифра не играет никакой роли, а при $g > 1$ каждый пиксель
+сильнее склоняется к тому, что отличает заданную цифру. Формула Байеса уточняет, что значит «отличает», если считать оба
+порядка одной согласованной моделью пары $(x, c)$. Обозначив через $x_{<s}$ уже нарисованные пиксели, имеем
+$p(\token{WHITE}\mid x_{<s}, c) = p(c \mid x_{<s}, \token{WHITE})\, p(\token{WHITE}\mid x_{<s})/p(c\mid x_{<s})$, и так же
+для \token{BLACK}, поэтому
+\[
+\ell_{\text{усл}} - \ell_{\text{безусл}} = \ln\frac{p(c \mid x_{<s}, \token{WHITE})}{p(c \mid x_{<s}, \token{BLACK})},
+\]
+то есть это выигрыш гипотезы $c$ от того, что пиксель белый, а не чёрный. Разность берётся между двумя порядками одной
+сети, которые не обязаны точно согласовываться друг с другом, так что это тождество~--- прочтение
+формулы~\eqref{eq:guidance}, а не свойство, которое гарантирует обучение. На практике важно то, что
+$\ell_{\text{безусл}}$ достаётся бесплатно. Обычно наведению нужна модель, обученная также без условия, например с
+выбрасыванием части меток; здесь именно такой моделью служит префикс порядка распознавания. Батч рисуется
+по \cref{alg:draw}; логарифм вероятности, который он сообщает, вычислен для рисунка в собственном распределении модели
+после цифры, каким бы ни было сэмплирование.
+
+\begin{algorithm}[t]
+\caption{Рисование с наведением $g$ и температурой $T$.}\label{alg:draw}
+\begin{algorithmic}[1]
+\Require цифра $c$
+\State строки рисования: \token{TEXT}, $c$, \token{END\_TEXT}, \token{IMAGE};\quad строки распознавания: \token{IMAGE}
+\For{шаг $s = 0,\dots,783$}
+  \State $\ell_{\text{усл}} \gets$ log-odds \token{WHITE} в последней строке рисования, после цифры
+  \State $\ell_{\text{безусл}} \gets$ log-odds \token{WHITE} в последней строке распознавания \Comment{пропускается при $g=1$}
+  \State $x_s \gets \token{WHITE}$ с вероятностью $\sigma\bigl((\ell_{\text{безусл}} + g(\ell_{\text{усл}} - \ell_{\text{безусл}}))/T\bigr)$, иначе \token{BLACK}
+  \State $\log P \gets \log P + \ln\sigma(\pm\ell_{\text{усл}})$ \Comment{$+$ для белого, $-$ для чёрного}
+  \State дописать $x_s$ в обе последовательности
+\EndFor
+\State \Return изображение ($x_s$ в пикселе шага $s$ змейки) и $\log P$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Эксперименты}\label{sec:experiments}
+
+\paragraph{Условия.} Все запуски идут на одной GeForce RTX 5070 Ti (16 ГБ, 300 Вт). Исходная программа написана на Rust
+с написанными вручную ядрами CUDA; версия на PyTorch из \cref{app:python} читает её чекпойнты. У всех запусков ширина
+128, 8 голов, батч 256, прогрев 2\,\%, пиковая скорость обучения 0,003, затухание весов 0,1 и зерно 17; различаются они
+только глубиной, шириной FFN и длительностью. Валидационная выборка~--- последние 10\,000 обучающих цифр MNIST, на
+которых модель никогда не обучалась; тестовая используется только для итоговых чисел. Программа на Rust обучает самую
+маленькую модель за 0,027 секунды на шаг, 9441 цифра в секунду: 30\,000 шагов за 13,6 минуты.
+
+\subsection{Обучение}
+
+На \cref{fig:curves} показаны потери самой маленькой модели на обучающих батчах~--- в запуске на Rust и в независимом
+запуске той же конфигурации на PyTorch (\cref{sec:replica}). Оба покидают начальную точку из \cref{sec:model} за 100
+шагов. Оба делают скачок, когда скорость обучения достигает пика на шаге 600: потери изображения, усреднённые по двум
+порядкам, вырастают до 888 нат в запуске на Rust и до 683 в запуске на PyTorch (запуск на Rust подскакивает ещё и до 520
+на шаге 300), и оба возвращаются ниже 100 нат к шагу 900. Затем перекрёстная энтропия цифры после изображения падает на
+два порядка~--- до значений от 0,004 до 0,18 нат на обучающих батчах запуска на Rust начиная с шага 10\,000. Потери
+изображения устанавливаются около 55 нат на цифру, 0,07 нат на пиксель, и после цифры они примерно на 2,7 нат ниже, чем
+без неё. Цель-цифра в порядке рисования остаётся на уровне $\ln 10$, как и должна, ведь ей ничего не предшествует.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.5cm}, width=0.475\textwidth, height=5.6cm,
+  xlabel={шаг}, xmin=0, xmax=30000, scaled x ticks=false, xtick={0,10000,20000,30000},
+  grid=major, grid style={gray!20}, legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85,
+  text opacity=1}, tick label style={font=\scriptsize}, label style={font=\small}, each nth point=1]
+\nextgroupplot[ymode=log, ymin=0.002, ymax=200, ylabel={потери на цифре, нат}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=digit] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=digit] {figures/curve-python.dat};
+  \addplot[gray, dashed, domain=0:30000] {ln(10)};
+  \legend{Rust, PyTorch, $\ln 10$}
+\nextgroupplot[ymin=45, ymax=110, ylabel={изображение, нат на цифру}, legend pos=north east]
+  \addplot[blue!70!black, thin] table[x=update, y=image] {figures/curve-rust.dat};
+  \addplot[blue!40, thin] table[x=update, y=given] {figures/curve-rust.dat};
+  \addplot[orange!85!black, thin] table[x=update, y=image] {figures/curve-python.dat};
+  \addplot[orange!45, thin] table[x=update, y=given] {figures/curve-python.dat};
+  \legend{Rust без цифры, Rust после цифры, PyTorch без цифры, PyTorch после цифры}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Потери самой маленькой модели на обучающих батчах, каждые 100 шагов. Слева: перекрёстная энтропия цифры после
+изображения (распознавание). Справа: перекрёстная энтропия изображения, просуммированная по его 788 целям, без цифры
+(порядок распознавания) и после неё (порядок рисования). Скорость обучения постоянна с шага 600 по шаг 27\,000 и затем
+спадает по косинусу.}\label{fig:curves}
+\end{figure}
+
+\subsection{Распознавание и размер модели}
+
+Поиск размера сведён в \cref{tab:runs}. Первая модель, из 4 блоков с шириной FFN 512 (788\,648 параметров), распознаёт
+99,13\,\% валидационных и 99,07\,\% тестовых цифр за 20\,000 шагов. Её точность росла на протяжении всего запуска:
+98,09\,\% на шаге 7000, 98,47\,\% на шаге 11\,000, 99,13\,\% в конце, причём на последних 2000 шагах скорость обучения
+спадает. Четверть её ширины FFN сохраняет 99\,\% при вдвое меньшем числе параметров. Если же при том же числе параметров
+вдвое уменьшить глубину, 99\,\% не сохраняется. Около 395\,000 параметров четыре блока с шириной FFN 128 распознают
+99,05\,\% валидационной выборки, а два блока с шириной FFN 512~--- 98,42\,\%. Глубина здесь важнее ширины FFN. Три блока
+с шириной FFN 128 достигают 98,95\,\% за 20\,000 шагов и 99,12\,\% за 30\,000, и это самая маленькая модель с 99\,\%,
+которую мы нашли: \textbf{99,09\,\% тестовых цифр при 297\,120 параметрах}. Два блока с шириной FFN 128 не дотягивают
+даже за 40\,000 шагов: 98,66\,\% тестовых цифр.
+
+\begin{table}[t]
+\centering\small
+\caption{Поиск размера. Все запуски: ширина 128, 8 голов, батч 256, скорость обучения 0,003, зерно 17. Столбцы
+изображения: валидационная перекрёстная энтропия 788 целей после \token{IMAGE}, нат на цифру, без цифры и после неё.
+Последний столбец: 100 простых сэмплов в конце запуска, прочитанных моделью, которая их нарисовала.}\label{tab:runs}
+\setlength{\tabcolsep}{2.7pt}\begin{tabular}{@{}rrrrrrrrrr@{}}
+\toprule
+& & & & & & & \multicolumn{2}{c}{изображение} &\\
+\cmidrule(lr){8-9}
+блоки & FFN & параметры & шаги & $\lambda$ & валидация & тест & без цифры & после цифры & рисунки\\
+\midrule
+4 & 512 & 788\,648 & 2000 & 0,1 & 96,42 & 96,14 & 59,4 & 55,7 & 79\\
+4 & 512 & 788\,648 & 20\,000 & 0,1 & 99,13 & 99,07 & 55,9 & 53,3 & 91\\
+4 & 512 & 788\,648 & 4300 из 20\,000 & 1,0 & \multicolumn{5}{l}{остановлен: потери на цифре 2,34 нат (шаги 1000 и 4000)}\\
+4 & 128 & 395\,432 & 20\,000 & 0,1 & 99,05 & 99,09 & 55,1 & 52,4 & 91\\
+2 & 512 & 395\,416 & 20\,000 & 0,1 & 98,42 & 98,44 & 55,9 & 52,9 & 93\\
+3 & 128 & 297\,120 & 20\,000 & 0,1 & 98,95 & 98,90 & 55,3 & 52,5 & 95\\
+\textbf{3} & \textbf{128} & \textbf{297\,120} & \textbf{30\,000} & 0,1 & \textbf{99,12} & \textbf{99,09} & 55,4 & 52,7 & 91\\
+2 & 128 & 198\,808 & 40\,000 & 0,1 & 98,66 & 98,64 & 55,8 & 52,8 & 91\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Затухание весов 1,0, вдесятеро больше обычного, оставило цифру на уровне случайного угадывания: её потери были 2,34 нат
+на шагах 1000 и 4000 против $\ln 10 = 2{,}30$, и запуск был остановлен на шаге 4300. Причину мы не проверяли. Одно из
+возможных объяснений: почти каждый вес здесь питает нормировку, которая отменяет его масштаб, так что затухание
+уменьшает норму весов, и каждый шаг той же скорости становится относительно неё больше.
+
+Валидационная точность запуска самой маленькой конфигурации на PyTorch по ходу обучения показана на \cref{fig:accuracy}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.8\textwidth, height=5.4cm, xlabel={шаг}, ylabel={точность на валидации, \%}, xmin=0,
+  xmax=30500, ymin=94, ymax=99.6, scaled x ticks=false, xtick={0,5000,10000,15000,20000,25000,30000},
+  grid=major, grid style={gray!20}, tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1}, legend pos=south east]
+  \addplot[orange!85!black, mark=*, mark size=1.1pt] table[x=update, y=accuracy] {figures/accuracy-python.dat};
+  \addplot[only marks, mark=square*, mark size=2pt, orange!85!black] coordinates {(30000, \ReplicaValidation)};
+  \addplot[only marks, mark=diamond*, mark size=3pt, blue!70!black] coordinates {(30000, 99.12)};
+  \addplot[gray, dashed, domain=0:30500] {99};
+  \legend{запуск на PyTorch, PyTorch в конце, Rust в конце, 99\,\%}
+\end{axis}
+\end{tikzpicture}
+\caption{Валидационная точность самой маленькой конфигурации (3 блока, FFN 128) по ходу обучения: запуск на PyTorch
+каждые 500 шагов и оба запуска в конце. Ступенька после шага 27\,000~--- косинусный спад скорости
+обучения.}\label{fig:accuracy}
+\end{figure}
+
+\subsection{Рисование}
+
+При сэмплировании из собственного распределения ($g = 1$, $T = 1$) 1000 рисунков 4-блочной модели (по 100 каждой
+цифры) читаются как заданная цифра 925 раз ею самой и 929 раз другой моделью~--- 4-блочной моделью с FFN 128
+(\cref{tab:drawings}). На глаз большинство неверно прочитанных рисунков~--- другая цифра, нарисованная целиком и хорошо.
+Когда модель просили нарисовать 8, она рисовала 5, 3, 6, 0 и 9; когда просили 9~--- 4, 7, 0 и 8. Похоже, рисунок теряет
+связь с цифрой, как только первые штрихи в начале змейки уходят в другую сторону. Снижение температуры до 0,7 сделало
+только хуже, 903, хотя рисунки стали вероятнее ($-38{,}3$ нат против $-49{,}0$).
+
+Наведение силы 2 выводит каждую модель за 99\,\%. Важен второй читатель, потому что наведение подталкивает к тому, что
+сама рисующая модель принимает за цифру. Для модели из 788\,648 параметров второй читатель принимает за заданную цифру
+996 рисунков из 1000; для самой маленькой модели с 99\,\%~--- тоже 996, а для двухблочной модели из 198\,808
+параметров~--- 998. 95-процентный интервал Уилсона~\citep{wilson1927probable} для 996 из 1000~--- от 98,98\,\% до
+99,84\,\%, для 998~--- от 99,26\,\% до 99,94\,\%. Рисунки с наведением не менее вероятны для модели, чем её собственные
+сэмплы: $-47{,}9$ нат против $-49{,}0$ для первой модели. В \cref{sec:examples} видно, что они похожи на почерк с разным
+наклоном и нажимом, а не на один прототип на каждую цифру. Наведение силы 3 читается так же, как 2 (995). Рисованию не
+нужна та глубина, которая нужна распознаванию: каждая модель из поиска рисует не меньше 994 из 1000 цифр так, что сама
+читает их как заданные, и не меньше 996~--- по мнению другого читателя.
+
+\begin{table}[t]
+\centering\small
+\caption{1000 рисунков (по 100 каждой цифры, зерно 17), прочитанных рисующей моделью и другой. Другой читатель~---
+4-блочная модель с FFN 128 для рисунков первой модели и первая модель для всех остальных. $\log P$~--- логарифм
+вероятности рисунка в рисующей модели после цифры (\cref{alg:draw}), в среднем на один рисунок.}\label{tab:drawings}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+& & & & & \multicolumn{2}{c}{прочитано} &\\
+\cmidrule(lr){6-7}
+блоки & FFN & параметры & $T$ & $g$ & собой & другой & $\log P$\\
+\midrule
+4 & 512 & 788\,648 & 1 & 1 & 925 & 929 & $-48{,}95$\\
+4 & 512 & 788\,648 & 0,7 & 1 & 903 & & $-38{,}29$\\
+4 & 512 & 788\,648 & 1 & 2 & 995 & 996 & $-47{,}93$\\
+4 & 512 & 788\,648 & 1 & 3 & 995 & & $-51{,}00$\\
+4 & 128 & 395\,432 & 1 & 1 & 948 & 945 & $-51{,}03$\\
+4 & 128 & 395\,432 & 1 & 2 & 998 & 998 & $-49{,}30$\\
+2 & 512 & 395\,416 & 1 & 2 & 999 & 998 & $-51{,}24$\\
+3 & 128 & 297\,120 (20\,000 шагов) & 1 & 2 & 995 & 996 & $-51{,}01$\\
+\textbf{3} & \textbf{128} & \textbf{297\,120} & 1 & 2 & \textbf{994} & \textbf{996} & $-49{,}01$\\
+2 & 128 & 198\,808 & 1 & 2 & 998 & 998 & $-51{,}27$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Две реализации}\label{sec:replica}
+
+Версия на PyTorch из \cref{app:python} реализует \cref{alg:forward,alg:train,alg:draw} независимо от программы на Rust,
+читает и пишет её формат чекпойнтов. Их сравнивают две проверки.
+
+\paragraph{Один чекпойнт, две программы.} Самая маленькая модель, обученная на Rust, при оценке обеими программами даёт
+числа из \cref{tab:agreement}. В FP16 программы совпадают до последнего знака точности и с точностью до
+$2\times10^{-5}$ нат в потерях на цифре. В bfloat16 версия на PyTorch ошибается ещё на двух тестовых цифрах, потому что
+bfloat16 хранит 8 значащих битов против 11 у FP16, а логиты, которые не ограничивает финальная нормировка, доходят
+примерно до 110. Шаг рисования версии на PyTorch, который читает закэшированные ключи и значения по одной строке,
+совпадает с её полным прямым проходом с точностью $1{,}3\times10^{-4}$ на каждом логите 6 тестовых цифр в любом из
+порядков во float32.
+
+\begin{table}[t]
+\centering\small
+\caption{Самая маленькая модель, обученная на Rust, в оценке программы на Rust и версии на PyTorch.}\label{tab:agreement}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+выборка & программа & точность & цифра, нат & изображение, нат & после цифры, нат\\
+\midrule
+валидация & Rust (FP16) & 99,12\,\% & 0,0287027 & 55,372 & 52,714\\
+валидация & PyTorch, FP16 & 99,12\,\% & 0,0286998 & 55,373 & 52,713\\
+валидация & PyTorch, bfloat16 & 99,12\,\% & 0,0288065 & 55,382 & 52,722\\
+тест & Rust (FP16) & 99,09\,\% & 0,0323056 & 55,068 & 52,419\\
+тест & PyTorch, FP16 & 99,09\,\% & 0,0322927 & 55,066 & 52,416\\
+тест & PyTorch, bfloat16 & 99,07\,\% & 0,0324192 & 55,075 & 52,425\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Одна конфигурация, два обучения.} Версия на PyTorch обучила самую маленькую конфигурацию из собственной
+случайной начальной точки (генератор PyTorch, зерно 17), со своими перемешиваниями и своими округлениями: 30\,000 шагов
+за \num{\ReplicaMinutes} минуты (\num{\ReplicaRate} цифр в секунду). Она распознаёт \num{\ReplicaValidation}\,\%
+валидационных и \num{\ReplicaTest}\,\% тестовых цифр, с потерями на цифре на тесте \num{\ReplicaTestDigit} нат и
+потерями изображения \num{\ReplicaTestImage} и \num{\ReplicaTestGiven} нат; её валидационная точность показана
+на \cref{fig:accuracy}. Таким образом, второе обучение той же конфигурации ложится на линию 99\,\% с обеих сторон: на три
+валидационные цифры ниже неё и на пять тестовых цифр выше. Запас первого обучения, 12 валидационных цифр, это и
+предвещал (\cref{sec:discussion}). Программа на Rust, прочитав её чекпойнт, распознаёт \num{\ReplicaRustValidation}\,\%
+валидационных и \num{\ReplicaRustTest}\,\% тестовых цифр~--- на одну тестовую цифру больше, по той же причине, что и в
+строке bfloat16 из \cref{tab:agreement}. Её 1000 рисунков с наведением 2 читаются как заданная цифра \ReplicaDrawSelf{}
+раз ею самой и \ReplicaDrawJudge{} раз моделью, обученной на Rust, при среднем логарифме вероятности
+\num{\ReplicaDrawLog} нат.
+
+\paragraph{Скорость.} Версия на PyTorch компилирует шаг обучения через \texttt{torch.compile} и считает внимание через
+FlexAttention~\citep{dong2024flex}. Для одного блока модели головы по 16 каналов на тайлах по 64 строки занимают
+3,8\,мс на прямой и обратный проход батча, против 7,8\,мс у ядра flash-attention, которое обрабатывает головы по 16
+каналов как головы по 32. В итоге шаг в полном запуске занимает \num{\ReplicaUpdateSeconds}\,с против 0,027\,с у
+программы на Rust. Быстрее версия на PyTorch при рисовании. Программа на Rust заново прогоняет весь префикс для каждого
+пикселя и тратит 34,3\,с на 1000 рисунков с наведением у самой маленькой модели. Версия на PyTorch кэширует ключи и
+значения, компилирует шаг на одну строку и воспроизводит один пиксель всех рисунков одним CUDA-графом, что занимает
+3,3\,с на 1000 рисунков и 0,11\,с на 8.
+
+\subsection{Чему научились позиции}
+
+Восемь выученных частот обоих обучений самой маленькой модели приведены в \cref{tab:frequencies}, а усиления~---
+в \cref{tab:gains}. Два обучения стартовали с разных весов и видели цифры в разном порядке, и всё же четыре более
+быстрые частоты сдвинулись у них одинаково. Самые быстрые полосы немного замедлились, до 0,70--0,94 радиана на пиксель,
+то есть до периода в 7--9 пикселей. Полосы, начинавшие с 0,1, в обоих обучениях почти удвоились, до 0,18--0,20, что
+укорачивает их период с 63 пикселей примерно до 33~--- близко к протяжённости плоскости, которую занимают строки
+(позиции от 0 до 32). На медленных полосах обучения расходятся. Полосы, начинавшие с 0,01, выросли в 1,05--4,8 раза,
+сильнее в обучении на Rust. Из самых медленных три остались в пределах трети от начального значения, а одна, полоса $x$
+обучения на PyTorch, выросла до 0,0037. Даже она поворачивается не больше чем на 0,12 радиана по всей плоскости, так что
+действует почти линейно по смещению.
+
+Большинство усилений осталось между 0,25 и 2,6: 23 из 24 в обучении на Rust и 21 из 24 в обучении на PyTorch. Остальные
+стали острыми: одна голова первого блока обучения на Rust~--- 7,3, и три головы последнего блока обучения на
+PyTorch~--- 5,3; 27,3 и 36,7. В последней строке усиление 36,7 допускает логиты до
+$4 \cdot 36{,}7 \cdot \ln(788 + e) \approx 979$~--- достаточно, чтобы голова смотрела на одну-единственную строку. Какие
+именно строки видят эти головы, мы не исследовали.
+
+\begin{table}[t]
+\centering\small
+\caption{Ротационные частоты $\omega_j = e^{\delta_j + b_j}$, радиан на пиксель, в начале и после обучения.}\label{tab:frequencies}
+\begin{tabular}{@{}cccrr@{}}
+\toprule
+полоса $j$ & ось & начало & Rust & PyTorch\\
+\midrule
+\tablerows{figures/frequencies.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Усиления внимания $\kappa_h$ после обучения, по блокам и головам (в начале: 1).}\label{tab:gains}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+обучение & блок & \multicolumn{8}{c}{головы 1--8}\\
+\midrule
+\tablerows{figures/gains.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Примеры}\label{sec:examples}
+
+\paragraph{Изображение $\to$ цифра.} На \cref{fig:reading} показаны первые 24 тестовые цифры так, как их читает самая
+маленькая модель, и 24 тестовые цифры из тех, что она читает неверно (всего их \misreadcount). В каждой клетке~---
+метка, прочитанная цифра и вероятность этой цифры.
+
+\begin{figure}[t]
+\centering\setlength{\tabcolsep}{1.5pt}
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/reading.tex}
+\end{tabular}
+\par\medskip
+\begin{tabular}{cccccccccccc}
+\tablerows{figures/misread.tex}
+\end{tabular}
+\caption{Сверху: первые 24 тестовые цифры, метка $\to$ прочитанная цифра и вероятность прочитанной цифры. Снизу: 24
+тестовые цифры, которые самая маленькая модель читает неверно, бинаризованные так, как их видит модель.}\label{fig:reading}
+\end{figure}
+
+\paragraph{Цифра $\to$ изображение.} На \cref{fig:drawings} показаны рисунки самой маленькой модели, по десять каждой
+цифры, сэмплированные из её собственного распределения и с наведением 2, а на \cref{fig:misdrawn}~--- рисунки,
+прочитанные неверно.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17.png}
+\caption{Простое сэмплирование ($g = 1$, $T = 1$): 91 из этих 100 рисунков читается как заданная цифра.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-drawings-seed17-t1-g2.png}
+\caption{Наведение 2: первые десять рисунков каждой цифры из 1000, из которых 994 читаются как заданная цифра самой
+моделью и 996~--- 4-блочной моделью.}
+\end{subfigure}
+\caption{Рисунки самой маленькой модели (297\,120 параметров), цифры от 0 до 9 по столбцам. Каждый нарисован пиксель
+за пикселем вдоль змейки.}\label{fig:drawings}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17.png}
+\caption{9 из 100 простых сэмплов, которые модель прочитала неверно, в столбце заданной цифры.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}\centering
+\includegraphics[width=\textwidth,interpolate=false]{figures/smallest-misread-seed17-t1-g2.png}
+\caption{4 из 1000 рисунков с наведением, которые другой читатель прочитал неверно.}
+\end{subfigure}
+\caption{Рисунки, прочитанные как другая цифра, в столбце заданной цифры. На глаз неудачные простые сэмплы~--- отчасти
+другие цифры, нарисованные целиком (вместо 9~--- 7 и 1; вместо 7~--- что-то похожее на 9), отчасти бесформенные
+фигуры; все четыре неудачи с наведением~--- плохо нарисованные четвёрки.}\label{fig:misdrawn}
+\end{figure}
+
+\section{Обсуждение и ограничения}\label{sec:discussion}
+
+\paragraph{Запас мал.} 99,12\,\% из 10\,000 валидационных цифр~--- это 12 цифр выше линии, около 1,3 стандартной ошибки
+в 0,09 процентного пункта, и каждый размер запускался один раз, с одним зерном. Поэтому граница 99\,\% распознавания
+между 2 и 3 блоками~--- наблюдение об этих запусках, а не чёткий порог. Обучение той же конфигурации на PyTorch из другой
+случайной начальной точки~--- вторая выборка, и она ложится на линию: \num{\ReplicaValidation}\,\% на валидации,
+\num{\ReplicaTest}\,\% на тесте (\cref{sec:replica}).
+
+\paragraph{Читатели~--- родственники.} Независимый читатель рисунков~--- другая модель из этой статьи, обученная на тех
+же 50\,000 цифр. При каждой настройке он расходился с рисующей моделью не больше чем на 4 рисунка из 1000, но читатель
+другого рода, свёрточный классификатор или человек, мог бы не согласиться с обоими.
+
+\paragraph{Что не проверялось.} Мы не сравнивали двумерные позиции с одномерными вдоль змейки, а змейку~--- с
+построчной развёрткой; в \cref{sec:indexing} этот выбор обоснован, но не измерен. Ширина равна 128, потому что матричные
+ядра программы на Rust работают на тайлах 128 на 128, а не потому, что пробовали более узкую модель. Бинаризация по
+порогу 128 убирает оттенки серого сглаженных штрихов MNIST; точности получены на бинаризованных цифрах, без
+аугментации, и уступают 99,7\,\% и более у свёрточных сетей, обученных только распознаванию.
+
+\section{Заключение}\label{sec:conclusion}
+
+Обе цели достигнуты одной моделью, и небольшой. Каузальный трансформер из 297\,120 параметров читает каждый пиксель
+цифры как отдельный токен. По изображению он называет цифру для 99,09\,\% тестовой выборки MNIST; по цифре он рисует
+такую, которую независимый читатель принимает за эту цифру в 996 случаях из 1000. Ничто в нём не специфично для
+изображений, кроме того, где стоят его строки: змейки, которая держит самый свежий пиксель рядом с рисуемым, и плоскости,
+в которой «сверху» и «слева» всюду означают одни и те же смещения.
+
+Неожиданной оказалась половина, связанная с рисованием. Модель научилась рисовать раньше, чем научилась читать так
+хорошо, как мы требовали: даже два блока рисуют 99,8\,\% цифр как заданные, тогда как распознаванию нужно три. Ей не
+хватало не умения, а желания держаться темы, и лекарство уже было внутри неё. Модель, которая читает изображения до их
+меток, попутно узнаёт, как выглядит изображение вообще без метки,~--- а именно с этим и сравнивает наведение без
+классификатора.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\crefalias{section}{appendix}
+
+\section{Программа на PyTorch}\label{app:python}
+
+\texttt{python/capri\_milli\_mnist.py} обучает модель, оценивает её и рисует ею, а также читает и пишет чекпойнты
+программы на Rust (\texttt{model.bin}: заголовок с настройками и счётчиками, затем параметры и два момента AdamW во
+float32 с порядком байтов little-endian, в порядке $\Emb$, $\delta$, затем по блокам $W_{qkv}$, $W_O$, $W_{\mathrm{up}}$,
+$W_{\mathrm{down}}$, $\kappa$). Ей нужны Python~3.15 и PyTorch~2.16 (\texttt{uv sync} в \texttt{python/}) и четыре
+IDX-файла MNIST в \texttt{data/}; она работает на GPU, если он есть.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+uv run capri_milli_mnist.py eval --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+uv run capri_milli_mnist.py draw --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge ../runs/w128-u20000-lr0.003
+\end{lstlisting}
+\texttt{CapriMilli.forward}~--- это \cref{alg:forward} на целых последовательностях, а \texttt{CapriMilli.step}~--- то же
+для одной строки с кэшем ключей и значений; \texttt{objective}, \texttt{rate} и \texttt{train}~--- это \cref{alg:train},
+со слитым (fused) AdamW из PyTorch и масштабированием градиента, которое держит масштаб потерь программы на Rust, равный
+1, и никогда его не увеличивает; \texttt{draw}~--- это \cref{alg:draw}. Произведения считаются в FP16 на GPU и во
+float32 на CPU. Программа приведена как есть, с комментариями на английском.
+
+\lstinputlisting[style=program]{../python/capri_milli_mnist.py}
+
+\section{Веб-интерфейс}\label{app:web}
+
+\texttt{python/web.py} обслуживает одну страницу для обученного чекпойнта любой из двух программ:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none, columns=fullflexible, keepspaces=true]
+uv run web.py --run ../runs/w128-d3-f128-u30000-wd0.1-lr0.003
+# затем открыть http://localhost:8000
+\end{lstlisting}
+Слева цифру рисуют мышью или пальцем. Когда штрих заканчивается, страница переводит чернила в рамку MNIST:
+ограничивающий прямоугольник масштабируется так, чтобы поместиться в $20\times20$ пикселей, с усреднением по каждому
+накрытому пикселю, и сдвигается так, чтобы центр масс попал в центр изображения $28\times28$. Затем страница бинаризует
+по порогу 128, показывает изображение, которое прочитает модель, и строит вероятности десяти цифр. Кнопка вместо этого
+загружает случайную тестовую цифру. Справа выбирают цифру, силу наведения и температуру, и сервер рисует восемь
+экземпляров этой цифры (\cref{alg:draw}); шаг компилируется и записывается в CUDA-граф при запуске сервера. Страница
+проявляет каждый рисунок пиксель за пикселем вдоль змейки, в том порядке, в котором он рисовался, и показывает, как его
+читает модель.
+
+\lstinputlisting[style=program]{../python/web.py}
+
+\section{Воспроизведение}\label{app:reproduction}
+
+Программа на Rust и её запуски находятся в \texttt{experiments/capri\_milli\_mnist}:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cargo build --release
+./target/release/capri-milli-mnist train --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --depth 3 --ffn 128 --updates 30000 --lr 0.003 --warmup-percent 2
+./target/release/capri-milli-mnist eval --run runs/w128-d3-f128-u30000-wd0.1-lr0.003
+./target/release/capri-milli-mnist draw --run runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    --samples 100 --guidance 2 --judge runs/w128-u20000-lr0.003
+\end{lstlisting}
+Обучение на PyTorch из \cref{sec:replica}, оценка его чекпойнта программой на Rust и его рисунки с наведением,
+прочитанные моделью, обученной на Rust:
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd python
+uv run capri_milli_mnist.py train --run ../runs/python-depth3-feedforward128-updates30000 \
+    --depth 3 --feed-forward 128 --updates 30000 --evaluate-every 500
+cd ..
+./target/release/capri-milli-mnist eval \
+    --run runs/python-depth3-feedforward128-updates30000 \
+    > runs/python-depth3-feedforward128-updates30000/rust-eval.log
+cd python
+uv run capri_milli_mnist.py draw --run ../runs/python-depth3-feedforward128-updates30000 \
+    --samples 100 --guidance 2 --judge ../runs/w128-d3-f128-u30000-wd0.1-lr0.003 \
+    > ../runs/python-depth3-feedforward128-updates30000/draw-guided.log
+\end{lstlisting}
+Затем \texttt{paper/build.sh} строит из двух запусков рисунки и таблицы этой статьи и верстает её на английском,
+французском и русском языках.
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\small, numbers=none, frame=none]
+cd paper && ./build.sh
+\end{lstlisting}
+Файлы MNIST взяты с зеркала PyTorch \url{https://ossci-datasets.s3.amazonaws.com/mnist/}; их суммы MD5 совпадают с
+теми, что проверяет torchvision. Файлы распакованы в \texttt{data/}.
+
+\end{document}
