@@ -121,6 +121,6 @@ with nearly its best write (`target_stage`, `stage_nearly_best`).
 proves and what stays open. In short: the frozen weights may move slowly instead; one rate for all
 weights from the first step on is proved to be enough only for a start and a width that are far from
 the program's; at every width such a training, with weight decay, ends without any right answer with
-a positive probability, which is not computed; and that it succeeds from the program's start with probability near `1`, at any width, is not
-proved.
+a positive probability, which is not computed; and that it succeeds from the program's start with
+probability near `1`, at any width, is not proved.
 -/
